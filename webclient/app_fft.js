@@ -471,15 +471,29 @@ $("fftBody").addEventListener("keydown", ev => {
 });
 // TRLC-LINKS: REQ-DSO-070
 $("fftClear").onclick = () => clearPeaksCh(pkChannel());
-// typing, the spinner and a pasted value (input) or an edit committed elsewhere (change)
+// peakCountApply lists as many peaks as the count field holds (1..64, else 8).
 // TRLC-LINKS: REQ-DSO-070
-$("fftN").oninput = $("fftN").onchange = () => {
+function peakCountApply() {
   const v = Math.round(+$("fftN").value);
   maxPeaks = Number.isFinite(v) && v >= 1 ? Math.min(64, v) : 8;
   peakListLastT = 0;
   for (const ch of chanNums()) computePeaksCh(ch);
   updateFFTLists(); redraw();
-};
+}
+// Typing, the spinner and a pasted value (input) list at once; a committed
+// edit (change) is the scope's peak count too (view.peaks), as on the LCD.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+$("fftN").oninput = () => { $("fftN")._userAt = performance.now(); peakCountApply(); };
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+$("fftN").onchange = () => { $("fftN")._userAt = performance.now(); peakCountApply(); sheetSet("view.peaks", maxPeaks); };
+// pkCountFollow shows the scope's peak count (view.peaks, set on the LCD, a
+// phone or this page) as the count listed here.
+// TRLC-LINKS: REQ-DSO-216
+function pkCountFollow(n) {
+  const el = $("fftN"), before = el.value;
+  setFromStatus(el, n);
+  if (el.value !== before) peakCountApply();
+}
 // pkShow shows SPECTRUM's peak table for the channel chosen.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
 function pkShow() { $("fftBody").dataset.sig = ""; $("fftSel").textContent = ""; computePeaksCh(pkChannel()); updateFFTLists(); }

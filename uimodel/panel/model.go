@@ -416,6 +416,7 @@ type sv struct {
 	maskMsg        string
 	meas           []measItem
 	fftSrc         int
+	peakN          int
 	stackN         int
 	stacking       bool
 	slotUsed       [setupSlots + 1]bool

@@ -665,7 +665,7 @@ func (c *Controller) defaultSetupUI() {
 	ws := old.ws
 	c.ui.statT = c.now()
 	c.viewMode = c.ui.views[ws]
-	c.meas, c.fftSrc, c.stackN = nil, 0, 64
+	c.meas, c.fftSrc, c.peakN, c.stackN = nil, 0, defPeaks, 64
 	c.mu.Unlock()
 	c.amu.Lock()
 	c.ana = anaState{}

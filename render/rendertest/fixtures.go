@@ -5,6 +5,7 @@ package rendertest
 import (
 	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
@@ -546,6 +547,29 @@ func sceneSpectrumPeaks() Scene {
 	h := UIHUD(v)
 	h.ViewMode, h.SampleS = 2, 50e-9
 	return Scene{Name: "ws_spectrum", Frame: f, HUD: h, Prefill: true}
+}
+
+// sceneSpectrumWindow pins SPECTRUM with more peaks listed than the table
+// shows: eight rows around the marker, numbered from the list, and the
+// readout naming the stretch shown.
+// TRLC-LINKS: REQ-DSO-216
+func sceneSpectrumWindow() Scene {
+	sc := sceneSpectrumPeaks()
+	s := *sc.HUD.UI.Spec
+	s.Caption = "SPGM C1  span 0-10MHz  RBW 4.88kHz  floor -71dBV"
+	s.Rows = nil
+	for k := 9; k <= 16; k++ {
+		h := 2*k - 1
+		s.Rows = append(s.Rows, wsview.SpecRow{
+			Num: k, Freq: strconv.Itoa(h) + "MHz", Level: fmt.Sprintf("%.1fdBV", 8.9-20*math.Log10(float64(h))),
+			Rel: fmt.Sprintf("%.1fdB", -20*math.Log10(float64(h))), Sel: k == 12,
+		})
+	}
+	s.Readout = append(append([]wsview.Span(nil), s.Readout...), wsview.Span{Text: "peaks 9-16 of 24", Col: wsview.Dim})
+	s.Marker, s.MarkHz, s.MarkText = "MKR 23MHz  -18.3dBV", 2.3e7, "M 23MHz -18.3dBV"
+	sc.HUD.UI.Spec = &s
+	sc.Name = "ws_spectrum_window"
+	return sc
 }
 
 // sceneMeasureStats pins MEASURE: the statistics table, the cursor

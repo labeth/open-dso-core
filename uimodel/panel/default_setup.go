@@ -93,9 +93,9 @@ func (c *Controller) DefaultSetup() {
 	// reset here like every other setting
 	c.maskN, c.maskTol = 32, 1
 	c.srCh, c.srK, c.srStopMode, c.srStopVal = 0, 32, 0, 4
-	// no measurement chosen (MEASURE then measures Vpp and Freq), the FFT on C1,
-	// a master of 64 captures, a stream stopped by an error
-	c.meas, c.fftSrc, c.stackN = nil, 0, 64
+	// no measurement chosen (MEASURE then measures Vpp and Freq), the FFT on C1
+	// listing 8 peaks, a master of 64 captures, a stream stopped by an error
+	c.meas, c.fftSrc, c.peakN, c.stackN = nil, 0, defPeaks, 64
 	c.decTrig, c.decValue = 0, 0
 	streaming := c.decMode == decModeStream
 	c.decProto, c.decMode = 0, decModeView

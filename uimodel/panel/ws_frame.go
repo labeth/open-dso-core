@@ -74,6 +74,7 @@ type anaState struct {
 	specCh   int
 	specVPC  float64 // the volts per code specDBV was read at
 	peaks    []Peak
+	peaksN   int // the peak count peaks was searched for
 	thd      THD
 	floorDBV float64
 
@@ -142,6 +143,7 @@ type needKey struct {
 	ws           wsview.WS
 	measTab, eye bool
 	refs         [2]RefTag // a reference stored, shown or cleared while stopped is compared at once
+	peaks        int       // SPECTRUM's peak count: a stopped spectrum lists the new count at once
 }
 
 // need reads the needKey (c.mu).
@@ -149,7 +151,7 @@ type needKey struct {
 func (c *Controller) need() needKey {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	k := needKey{ws: c.ui.ws, measTab: c.ui.open && sheetTabs[c.ui.tab].id == tabIDMeas, eye: c.ui.busEye}
+	k := needKey{ws: c.ui.ws, measTab: c.ui.open && sheetTabs[c.ui.tab].id == tabIDMeas, eye: c.ui.busEye, peaks: c.peakN}
 	for i, r := range c.refs {
 		k.refs[i] = RefTag{Has: r.has, Show: r.has && r.show, Gen: r.gen}
 	}

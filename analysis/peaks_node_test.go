@@ -40,6 +40,7 @@ func TestPeaksJSParity(t *testing.T) {
 	add("square", tones(4096, squareComps(31.7, 80, 41), 0.5, 3, true), 8)
 	add("square, 16 peaks", tones(4096, squareComps(31.7, 80, 41), 0.5, 3, true), 16)
 	add("square, 3 peaks", tones(4096, squareComps(31.7, 80, 41), 0.5, 3, true), 3)
+	add("square, 64 peaks", tones(4096, squareComps(31.7, 80, 41), 0.5, 3, true), 64)
 	add("triangle", tones(2048, triangleComps(23.4, 90, 31), 0.3, 4, true), 8)
 	add("noise only", tones(2048, nil, 3, 5, true), 8)
 	add("flat", make([]float64, 512), 8)

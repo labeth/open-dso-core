@@ -21,8 +21,15 @@ import (
 // Position push back to the largest peak, the Adjust push sets a delta
 // reference. SPECTRUM again cycles FFT, spectrogram and Bode.
 
-// maxPeaks is the peak table's length.
-const maxPeaks = 8
+// The peak table: defPeaks peaks found by default, up to maxPeaks (the
+// VIEW tab's Peaks listed, the web's peak count); the pane shows
+// specTableRows of them at a time, the window following the marker as
+// Adjust steps it through the list.
+const (
+	defPeaks      = 8
+	maxPeaks      = 64
+	specTableRows = 8
+)
 
 // specFrame computes the FFT source's spectrum in dBV and its peaks.
 // TRLC-LINKS: REQ-DSO-216
@@ -43,7 +50,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	// the display holding the spectrum it analysed: its levels and peaks stand
 	vpc := voltsPerCodeIn(f, s, ch)
 	if ok && a.specOK && a.specCh == ch && len(sp.Mags) > 0 && len(a.spec.Mags) == len(sp.Mags) &&
-		&a.spec.Mags[0] == &sp.Mags[0] && a.specVPC == vpc {
+		&a.spec.Mags[0] == &sp.Mags[0] && a.specVPC == vpc && a.peaksN == s.peakN {
 		return
 	}
 	a.specOK, a.specCh = ok, ch
@@ -68,7 +75,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	c.mu.Unlock()
 	// The strongest peaks in frequency order: the table holds still frame to
 	// frame where a ranking by level would jitter.
-	a.peaks = anaPeaks(db, sp.BinHz, maxPeaks)
+	a.peaks, a.peaksN = anaPeaks(db, sp.BinHz, clampInt(s.peakN, 1, maxPeaks)), s.peakN
 	a.thd = anaHarmonics(a.peaks, 0) // against the largest peak
 	if len(db) > 2 {
 		a.floorDBV = median(db[1:])
@@ -293,6 +300,29 @@ func harmName(p Peak) string {
 	return "H" + strconv.Itoa(p.Harm)
 }
 
+// specWindow is the stretch of the peak list the table shows: its first
+// index and length, specTableRows peaks at most, around the marker's row
+// (between peaks: around the nearest one) so Adjust stepping past the
+// table's edge brings the next peaks into view.
+// TRLC-LINKS: REQ-DSO-216
+func specWindow(peaks []Peak, f float64, row int, mk bool) (i0, n int) {
+	n = min(len(peaks), specTableRows)
+	if len(peaks) <= n {
+		return 0, n
+	}
+	at := row
+	if at < 0 && mk {
+		best := math.Inf(1)
+		for i, p := range peaks {
+			if d := math.Abs(p.Freq - f); d < best {
+				best, at = d, i
+			}
+		}
+	}
+	at = max(at, 0)
+	return clampInt(at-(specTableRows/2-1), 0, len(peaks)-n), n
+}
+
 // specPane builds the SPECTRUM pane.
 // TRLC-LINKS: REQ-DSO-216
 func (c *Controller) specPane(s *sv) *wsview.SpecPane {
@@ -335,8 +365,10 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		p.TimeLabel = fmt.Sprintf("TIME (ZOOM %dx; FFT: all)", s.zoom)
 	}
 	p.Head = [4]string{"FREQ", "LEVEL", "VS TOP", "HARM"}
-	p.Rows = make([]wsview.SpecRow, 0, len(peaks))
-	for i, q := range peaks {
+	i0, n := specWindow(peaks, f, row, mk)
+	p.Rows = make([]wsview.SpecRow, 0, n)
+	for i := i0; i < i0+n; i++ {
+		q := peaks[i]
 		rel := "0dB"
 		if q.RelDB != 0 {
 			rel = strconv.FormatFloat(q.RelDB, 'f', 1, 64) + "dB" // %.1f
@@ -361,6 +393,9 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	}
 	if ok && sp.EffNyq > 0 {
 		p.Readout = append(p.Readout, wsview.Span{Text: "fs " + si(2*sp.EffNyq, "Sa/s"), Col: wsview.Dim})
+	}
+	if len(peaks) > n {
+		p.Readout = append(p.Readout, wsview.Span{Text: fmt.Sprintf("peaks %d-%d of %d", i0+1, i0+n, len(peaks)), Col: wsview.Dim})
 	}
 	if mk && top >= 0 {
 		p.HasMark, p.MarkHz, p.MarkRel = true, f, db-peaks[top].DB

@@ -970,6 +970,21 @@ func viewRows() []*row {
 		},
 	}
 	src.def = func(c *Controller) error { return src.set(c, 0) }
+	peaks := numRow("view.peaks", "Peaks listed", "", func(s *sv) float64 { return float64(s.peakN) },
+		constLim(1, maxPeaks), constStep(1),
+		func(c *Controller, v float64) error {
+			c.mu.Lock()
+			c.peakN = clampInt(int(math.Round(v)), 1, maxPeaks)
+			c.mu.Unlock()
+			return nil
+		},
+		func(v float64) string { return strconv.Itoa(int(math.Round(v))) })
+	peaks.help = "How many of the strongest peaks the SPECTRUM peak table lists and the marker steps through (FFT and spectrogram)."
+	peaks.knob = "The table shows " + strconv.Itoa(specTableRows) + " at a time, following the marker."
+	peaks.presets = func(*sv) []preset {
+		return []preset{{t: "8", v: defPeaks}, {t: "16", v: 16}, {t: "32", v: 32}, {t: "64", v: maxPeaks}}
+	}
+	peaks.def = func(c *Controller) error { return peaks.setN(c, defPeaks) }
 	persist := &row{
 		id: "view.persist", label: "Persistence", kind: wsview.Enum,
 		help: "Keep old traces fading on screen (Y-T).",
@@ -1020,7 +1035,7 @@ func viewRows() []*row {
 	}
 	xyX := pairRow("view.xy_x", "X-Y across", "The channel X-Y plots across.", func(c *Controller) *[2]int { return &c.xyCh }, func(s *sv) [2]int { return s.xyCh }, 0)
 	xyY := pairRow("view.xy_y", "X-Y up", "The channel X-Y plots up.", func(c *Controller) *[2]int { return &c.xyCh }, func(s *sv) [2]int { return s.xyCh }, 1)
-	return []*row{view, src, xyX, xyY, persist, bodeRef, bodeDut, bodeClear, marker}
+	return []*row{view, src, peaks, xyX, xyY, persist, bodeRef, bodeDut, bodeClear, marker}
 }
 
 // pairRow is role k of a channel pair's row (math's operands, X-Y's axes):

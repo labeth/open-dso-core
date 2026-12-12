@@ -22,9 +22,13 @@ func (c *Controller) SettingsView() settings.ViewState {
 	ser := serialSettingsOf(s) // the engine's serial trigger, as snap read it
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	peaks := c.peakN
+	if peaks == defPeaks {
+		peaks = 0 // the factory count is left out: a file at it keeps its bytes
+	}
 	ui := settings.UI{
 		Set: true, Workspace: int(c.ui.ws), BusEye: c.ui.busEye, BusStream: c.ui.busStream, BusVisual: c.ui.busVisual,
-		MeasAll: c.ui.measAll, FFTSource: c.fftSrc, MasterDepth: c.stackN, RemoteNotices: c.remoteNotices,
+		MeasAll: c.ui.measAll, FFTSource: c.fftSrc, Peaks: peaks, MasterDepth: c.stackN, RemoteNotices: c.remoteNotices,
 		MaskFrames: c.maskN, MaskTol: c.maskTol + 1, SrCh: c.srCh + 1, SrGrid: c.srK, SrStop: c.srStopMode + 1, SrTarget: c.srStopVal,
 	}
 	for i := range ui.Views {
@@ -328,6 +332,10 @@ func (c *Controller) applyUILocked(u settings.UI) (restream bool) {
 		}
 	}
 	c.fftSrc = c.chOf(u.FFTSource)
+	c.peakN = defPeaks
+	if u.Peaks >= 1 && u.Peaks <= maxPeaks {
+		c.peakN = u.Peaks
+	}
 	c.stackN = 64
 	for _, n := range stackDepths {
 		if n == u.MasterDepth {

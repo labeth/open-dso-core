@@ -221,6 +221,7 @@ type Controller struct {
 	viewMode int        // 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram (the VIEW tab's View)
 	mathMode int        // 0 = off, 1 = C1+C2, 2 = C1-C2, 3 = C2-C1, 4 = C1×C2
 	fftSrc   int        // the channel SPECTRUM and the spectrogram analyse
+	peakN    int        // the peaks SPECTRUM lists (VIEW tab Peaks listed)
 	mathCh   [2]int     // the channels math combines (A, B)
 	xyCh     [2]int     // the channels X-Y plots (X, Y)
 	inverter Inverter   // the display invert (SCPI Cn:INVS state); nil without one
@@ -409,6 +410,7 @@ func New(eng Engine, fe Analog, lv Levels, hw Hardware, tdivs []float64, startTd
 		videoLine: 0, videoNeg: true,
 		ui:            freshUI(),
 		stackN:        64,
+		peakN:         defPeaks,
 		remoteNotices: true,
 		saverMin:      defSaverMin,
 		offMin:        defOffMin,

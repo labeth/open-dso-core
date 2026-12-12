@@ -718,6 +718,8 @@ async function sheetsFollow() {
     for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
     const fftSrc = rows["view.fft_source"];
     if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
+    const peaks = rows["view.peaks"];
+    if (peaks && peaks.Value !== undefined && typeof pkCountFollow === "function") pkCountFollow(+peaks.Value); // SPECTRUM's peak count
     const clock = rows["bus.spi_clock"];
     if (clock && typeof stShowClock === "function") stShowClock(+clock.Value || 0, clock.Text); // MHz in the field, Auto's rate as its placeholder
     sheetsSeqSeen = seq;

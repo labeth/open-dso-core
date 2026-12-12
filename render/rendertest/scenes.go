@@ -51,6 +51,7 @@ func Scenes() []Scene {
 		sceneBusEye(),
 		sceneBusStream(),
 		sceneSpectrumPeaks(),
+		sceneSpectrumWindow(),
 		sceneMeasureStats(),
 		sceneCompare(),
 		sceneSheet(),

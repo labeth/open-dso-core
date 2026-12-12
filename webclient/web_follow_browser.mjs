@@ -1,7 +1,7 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // Real-browser e2e: the desktop page follows the scope's own sheet (argv[2] = the app server of a real panel
 // controller). Settings changed on the scope (its keys, the phone: here /api/sheets/set) show on the page
-// without a reload - the bandwidth limit, the invert and the master's depth - and the page's controls set
+// without a reload - the bandwidth limit, the invert, the master's depth and SPECTRUM's peak count - and the page's controls set
 // the scope's rows; COMPARE shows the scope's word on whether the trigger source repeats. SKIP/exit 0
 // without a browser.
 import { openScope, run } from "./scope_po.mjs";
@@ -22,17 +22,20 @@ run(async (t) => {
 
   t.ok(await po.isVisible("bwl1") && await po.isVisible("inv2"), "the Vertical pane has the BW limit and Invert rows");
   // the scope changes them: the page follows without a reload
-  for (const [row, v] of [["ch1.bwl", 1], ["ch2.invert", 1], ["cmp.master_depth", 16]]) {
+  for (const [row, v] of [["ch1.bwl", 1], ["ch2.invert", 1], ["cmp.master_depth", 16], ["view.peaks", 24]]) {
     const r = await set(row, v);
     t.ok(r && r.OK !== false, `the scope's ${row} set to ${v}: ${JSON.stringify(r).slice(0, 80)}`);
   }
-  await t.until(async () => (await po.value("bwl1")) === "1" && (await po.value("inv2")) === "1" && (await po.value("masterN")) === "16",
-    "the page shows the scope's BW limit, invert and master depth", 6000);
+  await t.until(async () => (await po.value("bwl1")) === "1" && (await po.value("inv2")) === "1" && (await po.value("masterN")) === "16" && (await po.value("fftN")) === "24",
+    "the page shows the scope's BW limit, invert, master depth and peak count", 6000);
+  t.ok(await page.evaluate(() => maxPeaks) === 24, "…and lists that many peaks");
   // the page sets them on the scope
   await po.seg("bwl2", "1");
   await t.until(async () => (await sheet("ch2.bwl")) === 1, "the page's CH2 BW limit reaches the scope's CH2 tab", 4000);
   await po.seg("inv2", "0");
   await t.until(async () => (await sheet("ch2.invert")) === 0, "…and its invert", 4000);
+  await page.evaluate(() => { const e = document.getElementById("fftN"); e.value = "12"; e.dispatchEvent(new Event("change")); });
+  await t.until(async () => (await sheet("view.peaks")) === 12, "…and its peak count, SPECTRUM's Peaks listed", 4000);
   // COMPARE shows the scope's word on the trigger source, as the LCD's caption
   await page.evaluate(() => setWs("compare"));
   await t.until(async () => /^Trigger source C1/.test(await po.text("cmpRepeat")), "COMPARE shows whether the trigger source repeats", 4000);

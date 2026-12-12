@@ -309,7 +309,7 @@ func (c *Controller) snap() *sv {
 	}
 	s.maskN, s.maskTol, s.maskBusy, s.maskMsg = c.maskN, c.maskTol, c.maskBuilding, c.maskMsg
 	s.meas = append([]measItem(nil), c.meas...)
-	s.fftSrc, s.stackN, s.stacking = c.fftSrc, c.stackN, c.stack != nil
+	s.fftSrc, s.peakN, s.stackN, s.stacking = c.fftSrc, c.peakN, c.stackN, c.stack != nil
 	s.slotUsed, s.slotSum = c.slotUsed, c.slotSum
 	s.remoteNotices, s.hasHardcopy = c.remoteNotices, c.hardcopy != nil
 	s.boot, s.bootNext = c.bootTarget != nil, c.bootNextLocked()

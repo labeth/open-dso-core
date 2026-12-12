@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -242,5 +243,87 @@ func TestSpectrogramCaptionNamesTheRowRBW(t *testing.T) {
 	want := "RBW " + si(sp.BinHz, "Hz") + " (rows " + si(sp.BinHz*float64(sp.N/framecalc.RowFFT), "Hz") + ")"
 	if v := c.View().Spec; sp.N < 2*framecalc.RowFFT || !strings.Contains(v.Caption, want) {
 		t.Fatalf("spectrogram caption %q, want %q (N %d)", v.Caption, want, sp.N)
+	}
+}
+
+// The VIEW tab's Peaks listed sets how many peaks the spectrogram's (and the
+// FFT's) table lists and the marker steps through: 8 by default, up to 64.
+// The table shows eight at a time, its window following the marker, and
+// the count survives a restart; Default Setup puts it back to 8.
+// TRLC-LINKS: REQ-DSO-216
+func TestSpectrumPeakCount(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f3", "f3") // SPECTRUM, then the spectrogram
+	r.show(toneFrame(""))
+	v := c.View().Spec
+	if c.viewMode != viewSpectrogram || len(v.Rows) != defPeaks || v.Rows[len(v.Rows)-1].Num != defPeaks {
+		t.Fatalf("default table (view %d): %+v", c.viewMode, v.Rows)
+	}
+	for _, sp := range v.Readout {
+		if strings.HasPrefix(sp.Text, "peaks ") {
+			t.Fatalf("the default table names a window: %q", sp.Text)
+		}
+	}
+	for _, bad := range []float64{0, maxPeaks + 1} {
+		if res := c.SheetSet("view.peaks", bad, ""); res.OK {
+			t.Fatalf("%g peaks taken: %+v", bad, res)
+		}
+	}
+	if res := c.SheetSet("view.peaks", 24.0, ""); !res.OK {
+		t.Fatalf("24 peaks: %+v", res)
+	}
+	r.show(toneFrame(""))
+	c.amu.Lock()
+	n := len(c.ana.peaks)
+	c.amu.Unlock()
+	if n <= specTableRows || n > 24 {
+		t.Fatalf("%d peaks listed, want more than %d and at most 24", n, specTableRows)
+	}
+	v = c.View().Spec
+	if len(v.Rows) != specTableRows || !strings.Contains(v.Readout[len(v.Readout)-1].Text, fmt.Sprintf(" of %d", n)) {
+		t.Fatalf("table %+v readout %+v", v.Rows, v.Readout)
+	}
+	// Adjust steps the marker through every peak; the window keeps it shown.
+	c.mu.Lock() // the marker below the first peak
+	c.ui.specF, c.ui.specFSet = 0, true
+	c.mu.Unlock()
+	for i := range n + 2 {
+		turn(c, "adjust", 1)
+		v = c.View().Spec
+		sel := -1
+		for _, row := range v.Rows {
+			if row.Sel {
+				sel = row.Num
+			}
+		}
+		if want := min(i+1, n); sel != want {
+			t.Fatalf("step %d: marker on peak %d, want %d (rows %d..%d)", i+1, sel, want, v.Rows[0].Num, v.Rows[len(v.Rows)-1].Num)
+		}
+	}
+	if v.Rows[len(v.Rows)-1].Num != n {
+		t.Fatalf("at the last peak the table ends at %d of %d", v.Rows[len(v.Rows)-1].Num, n)
+	}
+	sv := c.SettingsView()
+	if sv.UI.Peaks != 24 {
+		t.Fatalf("saved %d peaks", sv.UI.Peaks)
+	}
+	r2 := newViewRig(t)
+	r2.c.ApplySettingsView(sv)
+	if got := r2.c.snap().peakN; got != 24 {
+		t.Fatalf("restored %d peaks", got)
+	}
+	c.DefaultSetup()
+	if got := c.snap().peakN; got != defPeaks {
+		t.Fatalf("Default Setup: %d peaks", got)
+	}
+	// the factory count is not written, so a file at it keeps its bytes; a
+	// file without it (older, or at the factory count) lists 8
+	if sv = c.SettingsView(); sv.UI.Peaks != 0 {
+		t.Fatalf("the factory count saved as %d", sv.UI.Peaks)
+	}
+	r2.c.ApplySettingsView(sv)
+	if got := r2.c.snap().peakN; got != defPeaks {
+		t.Fatalf("a file without the count: %d peaks", got)
 	}
 }

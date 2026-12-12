@@ -49,6 +49,7 @@ var PageRows = []RowSpec{
 	{"acq.run", KindEnum, ""},
 	{"view.view", KindEnum, ""},
 	{"view.fft_source", KindEnum, ""},
+	{"view.peaks", KindNumber, ""},
 	{"curs.mode", KindEnum, ""},
 	{"curs.a", KindNumber, "s"},
 	{"curs.b", KindNumber, "s"},
