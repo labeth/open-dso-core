@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -158,34 +159,61 @@ func specMarker(u *uiState, a *anaState) (f, db float64, row int, ok bool) {
 	return f, a.specDBV[k], -1, true
 }
 
-// specAdjust is Adjust in SPECTRUM: the marker to the next or previous peak
-// (Bode: point).
+// specAdjust is Adjust in SPECTRUM: the marker steps peaks to the next or
+// previous peak in frequency, one a detent (Bode: points). It steps from
+// the marker's frequency, not its row: a running scope's peak list changes
+// frame to frame, and a row looked up in a shorter list would send the
+// marker back. With no peak further that way it stays where it is.
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-213
-func (c *Controller) specAdjust(dir int) {
+func (c *Controller) specAdjust(dir, steps int) {
 	s := c.snap()
 	if s.viewMode == viewSound {
 		c.soundAdjust(dir)
 		return
 	}
 	if s.viewMode == viewBode {
-		c.bodeMove(dir)
+		c.bodeMove(dir * steps)
 		return
 	}
 	c.amu.Lock()
-	_, _, row, ok := specMarker(&s.ui, &c.ana)
+	f, _, _, ok := specMarker(&s.ui, &c.ana)
 	peaks := append([]Peak(nil), c.ana.peaks...)
+	bin := c.ana.spec.BinHz
 	c.amu.Unlock()
 	if !ok || len(peaks) == 0 {
 		c.toast("No peaks above the noise floor", 1200*time.Millisecond)
 		return
 	}
-	if row < 0 {
-		row = choose(dir > 0, -1, 0)
+	i, moved := peakStep(peaks, f, 0.75*bin, dir, steps)
+	if !moved {
+		return
 	}
-	i := clampInt(row+dir, 0, len(peaks)-1)
 	c.mu.Lock()
 	c.ui.specF, c.ui.specFSet = peaks[i].Freq, true
 	c.mu.Unlock()
+}
+
+// peakStep is the peak steps away from frequency f in direction dir, in a
+// list in frequency order: a peak within tol of f is the one the marker is
+// on (a tone moves a fraction of a bin frame to frame). It answers false
+// with no peak beyond f that way; past the list's end it stops on the last.
+// TRLC-LINKS: REQ-DSO-216
+func peakStep(peaks []Peak, f, tol float64, dir, steps int) (int, bool) {
+	steps = max(steps, 1)
+	if dir > 0 {
+		for i, p := range peaks {
+			if p.Freq > f+tol {
+				return min(i+steps-1, len(peaks)-1), true
+			}
+		}
+		return 0, false
+	}
+	for i, p := range slices.Backward(peaks) {
+		if p.Freq < f-tol {
+			return max(i-steps+1, 0), true
+		}
+	}
+	return 0, false
 }
 
 // specFine is Position's second job in SPECTRUM: the marker bin by bin

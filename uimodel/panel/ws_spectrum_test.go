@@ -327,3 +327,88 @@ func TestSpectrumPeakCount(t *testing.T) {
 		t.Fatalf("a file without the count: %d peaks", got)
 	}
 }
+
+// TestPeakStep pins how Adjust walks a peak list in frequency order: from
+// the marker's frequency, a detent a peak, stopping on the last, and not at
+// all with no peak further that way.
+// TRLC-LINKS: REQ-DSO-216
+func TestPeakStep(t *testing.T) {
+	ps := []Peak{{Freq: 100}, {Freq: 200}, {Freq: 300}, {Freq: 400}}
+	for _, tc := range []struct {
+		name       string
+		f          float64
+		dir, steps int
+		want       int
+		moved      bool
+	}{
+		{"on a peak, up one", 200, 1, 1, 2, true},
+		{"a tone a fraction of a bin off its peak", 203, 1, 1, 2, true},
+		{"between peaks, up", 250, 1, 1, 2, true},
+		{"between peaks, down", 250, -1, 1, 1, true},
+		{"below the list", 0, 1, 1, 0, true},
+		{"three detents at once", 100, 1, 3, 3, true},
+		{"past the end stops on the last", 300, 1, 5, 3, true},
+		{"past the start stops on the first", 300, -1, 9, 0, true},
+		{"on the last peak, up", 400, 1, 1, 0, false},
+		{"above a shorter list, up", 900, 1, 1, 0, false},
+		{"on the first peak, down", 100, -1, 1, 0, false},
+		{"no steps is one", 100, 1, 0, 1, true},
+	} {
+		got, moved := peakStep(ps, tc.f, 7.5, tc.dir, tc.steps)
+		if moved != tc.moved || moved && got != tc.want {
+			t.Errorf("%s: peak %d moved %v, want %d moved %v", tc.name, got, moved, tc.want, tc.moved)
+		}
+	}
+}
+
+// TestSpectrumAdjustLiveList: a running scope's peak list changes between
+// detents; the marker steps on from its frequency and never back, and one
+// turn of several detents steps that many peaks.
+// TRLC-LINKS: REQ-DSO-216
+func TestSpectrumAdjustLiveList(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f3", "f3")
+	if res := c.SheetSet("view.peaks", 24.0, ""); !res.OK {
+		t.Fatalf("24 peaks: %+v", res)
+	}
+	r.show(toneFrame(""))
+	c.amu.Lock()
+	full := append([]Peak(nil), c.ana.peaks...)
+	c.amu.Unlock()
+	if len(full) < 6 {
+		t.Fatalf("%d peaks, want at least 6", len(full))
+	}
+	marker := func() float64 {
+		f, _, _, ok := specMarker(&c.ui, &c.ana)
+		if !ok {
+			t.Fatal("no marker")
+		}
+		return f
+	}
+	c.mu.Lock()
+	c.ui.specF, c.ui.specFSet = full[3].Freq, true
+	c.mu.Unlock()
+	// the next frame lists only the two lowest peaks: up has nowhere to go
+	c.amu.Lock()
+	c.ana.peaks = append([]Peak(nil), full[:2]...)
+	c.amu.Unlock()
+	turn(c, "adjust", 1)
+	if f := marker(); f != full[3].Freq {
+		t.Fatalf("with a shorter list the marker moved from %g to %g", full[3].Freq, f)
+	}
+	// down steps to the nearest lower peak the frame has
+	turn(c, "adjust", -1)
+	if f := marker(); f != full[1].Freq {
+		t.Fatalf("down from %g: %g, want %g", full[3].Freq, f, full[1].Freq)
+	}
+	// the full list again: one turn of three detents steps three peaks
+	c.amu.Lock()
+	c.ana.peaks = full
+	c.amu.Unlock()
+	c.resync()
+	c.dispatch("adjust", 1, 3)
+	if f := marker(); f != full[4].Freq {
+		t.Fatalf("three detents from %g: %g, want %g", full[1].Freq, f, full[4].Freq)
+	}
+}

@@ -714,13 +714,16 @@ func drawSpecPane(sf Canvas, p plotArea, f *sample.Frame, hud HUD, s *wsview.Spe
 		if y > p.y0-30 {
 			break
 		}
+		// Numbers right-align on the single digit's column, so a long list's
+		// 10.. line up with 1..9; the cursor steps left past a second digit.
+		num := itoa(r.Num)
 		numCol := colInfo
 		if r.Sel {
 			fillRect(sf, X-6, y-1, 296, 10, colGrid)
-			DrawText(sf, X-4, y, ">", colTrig, 1)
+			DrawText(sf, X-4-2*min(len(num)-1, 1), y, ">", colTrig, 1)
 			numCol = colTrig
 		}
-		DrawText(sf, X+6, y, itoa(r.Num), numCol, 1)
+		DrawTextRight(sf, X+12, y, num, numCol, 1)
 		if s.Bode {
 			DrawText(sf, hx[0], y, r.Freq, colInfo, 1)
 			DrawText(sf, hx[1], y, r.Level, colC1, 1)

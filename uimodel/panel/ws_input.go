@@ -228,7 +228,7 @@ func (c *Controller) adjustTurn(dir, steps int) {
 	case ws == wsview.Bus:
 		c.busAdjust(dir)
 	case ws == wsview.Spectrum:
-		c.specAdjust(dir)
+		c.specAdjust(dir, steps)
 	case ws == wsview.Measure:
 		c.measCursor(0, dir, steps)
 	case ws == wsview.Compare:
