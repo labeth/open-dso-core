@@ -4,6 +4,7 @@ import (
 	"image"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/halfake"
@@ -148,5 +149,24 @@ func TestHALScopeTrigTypes(t *testing.T) {
 	}
 	if err := m.SetTrigTypeOf(instrument.TrigVideo); err == nil || !strings.Contains(err.Error(), "no video node") {
 		t.Fatalf("video on a board without: %v", err)
+	}
+}
+
+// The views whose readers read no more than the samples they lease (a bus
+// search's looks, a spectrum's transform) say so, so a board that records
+// its whole memory records about that many a screen; the spectrum was
+// taken three times as seldom.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-214, REQ-DSO-010
+func TestViewLeasesSayTheyAreEnough(t *testing.T) {
+	_, m, _ := halRig(t, 2)
+	e := halEngine{Model: m}
+	for name, lease := range map[string]func(time.Duration){
+		"sample": e.LeaseSampleView, "search": e.LeaseSearchView, "spectrum": e.LeaseSpectrumView,
+	} {
+		lease(time.Minute)
+		if n := m.RecordNeed(); !n.Enough || n.Samples <= 0 {
+			t.Errorf("%s lease: %+v", name, n)
+		}
+		lease(0)
 	}
 }

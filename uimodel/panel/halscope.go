@@ -199,10 +199,13 @@ func (e halEngine) LeaseSearchView(d time.Duration) {
 	e.Lease("search", instrument.RecordNeed{Samples: searchViewSamples, Enough: true}, d)
 }
 
-// LeaseSpectrumView asks for records a spectrum is taken of, for d.
+// LeaseSpectrumView asks for records a spectrum is taken of, for d: a
+// screen of spectrumViewSamples is all the transform reads, so a board that
+// records its whole memory records that many instead, a spectrum about
+// three times as often.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-010
 func (e halEngine) LeaseSpectrumView(d time.Duration) {
-	e.Lease("spectrum", instrument.RecordNeed{Samples: spectrumViewSamples}, d)
+	e.Lease("spectrum", instrument.RecordNeed{Samples: spectrumViewSamples, Enough: true}, d)
 }
 
 // LeaseBusSamples asks for records sampled every sampleS at the coarsest
