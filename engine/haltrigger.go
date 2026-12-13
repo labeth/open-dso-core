@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/prototrig"
 	"github.com/labeth/open-dso-core/instrument"
@@ -81,22 +82,50 @@ func (c *HALCycle) learn(f *sample.Frame) {
 	}
 }
 
-// wordExtent is trace t's least and greatest word over its valid samples:
-// an integer scan, as a frame a pass is learned from holds thousands.
+// wordExtent is trace t's least and greatest word over its valid samples
+// without the sparse tails at either end (decode.Extent's: an 8-bit view
+// code under one sample in a thousand). A probe's ringing past each edge
+// (spikes a division beyond the levels) stretched the plain extent, and
+// the levels placed on it with it: a video trigger's sync slice, 30 % up
+// from the tip, fell into the tip's noise and lost count of the lines (a
+// late line came seldom or never). A trace without two such levels gives its
+// plain extent. Integer scans, as a frame a pass is learned from holds
+// thousands.
 // TRLC-LINKS: REQ-DSO-011
 func wordExtent(t *sample.Trace) (lo, hi uint32) {
-	if t.Format.Storage == sample.U16 {
-		w := t.Codes16[:t.Valid]
+	if t.Format.Storage != sample.U16 {
+		w := t.Codes8[:t.Valid]
+		if l, h, ok := decode.Extent(w); ok {
+			return uint32(l), uint32(h) //nolint:gosec // G115: codes of the 8-bit view
+		}
 		l, h := w[0], w[0]
 		for _, v := range w {
 			l, h = min(l, v), max(h, v)
 		}
 		return uint32(l), uint32(h)
 	}
-	w := t.Codes8[:t.Valid]
-	l, h := w[0], w[0]
+	w := t.Codes16[:t.Valid]
+	var counts [256]int
 	for _, v := range w {
-		l, h = min(l, v), max(h, v)
+		counts[t.Format.Code8(uint32(v))]++
+	}
+	floor := max(1, len(w)/1000)
+	l8, h8 := 0, 255
+	for l8 < 255 && counts[l8] < floor {
+		l8++
+	}
+	for h8 > 0 && counts[h8] < floor {
+		h8--
+	}
+	keep := func(uint16) bool { return true }
+	if len(w) >= 8 && h8 > l8 {
+		keep = func(v uint16) bool { c := int(t.Format.Code8(uint32(v))); return c >= l8 && c <= h8 }
+	}
+	l, h := uint16(0xFFFF), uint16(0)
+	for _, v := range w {
+		if keep(v) {
+			l, h = min(l, v), max(h, v)
+		}
 	}
 	return uint32(l), uint32(h)
 }
