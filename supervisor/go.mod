@@ -1,6 +1,6 @@
 module github.com/labeth/open-dso-core/supervisor
 
-go 1.26.10
+go 1.26.12
 
 require github.com/labeth/open-dso-core v0.0.0
 

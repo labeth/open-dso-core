@@ -56,7 +56,9 @@ jobs:
   # composition in two hosts must answer the same. The diff is the job's
   # artifact; a field that differs fails it.
   sessions:
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04, not ubuntu-latest: the pinned Playwright has no Chromium
+    # build for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       PW_VERSION: 1.58.2 # pin: the scope repositories' browser lane uses the same
