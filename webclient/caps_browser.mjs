@@ -181,4 +181,7 @@ if (wide) {
 out.errors = errors;
 out.requests = [...requests].sort();
 console.log(JSON.stringify(out));
+// the page keeps polling: a routed status fetch still in flight when the
+// browser closes would end the run with its rejection
+await page.unrouteAll({ behavior: "ignoreErrors" });
 await browser.close();
