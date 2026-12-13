@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 )
 
@@ -74,7 +75,28 @@ func (c *Controller) setTrigType(v int) error {
 		}
 		return c.armSerial()
 	}
-	c.setTrigTypeIndex(st, clampInt(v, 0, 3))
+	v = clampInt(v, 0, 3)
+	if err := c.trigTypeRefused(instrument.TrigType(v)); err != nil {
+		return err
+	}
+	c.setTrigTypeIndex(st, v)
+	return nil
+}
+
+// trigTypeRefused is why the engine refuses trigger type t, nil when it
+// runs it or does not say: a refused type stays as it was, and its row says
+// why instead of reading the old type back as if set.
+// TRLC-LINKS: REQ-DSO-011
+func (c *Controller) trigTypeRefused(t instrument.TrigType) error {
+	l, ok := c.eng.(interface{ TrigTypes() []instrument.TypeAvail })
+	if !ok {
+		return nil
+	}
+	for _, a := range l.TrigTypes() {
+		if a.Type == t && !a.OK {
+			return hal.Refuse("the "+t.String()+" trigger", a.Why)
+		}
+	}
 	return nil
 }
 

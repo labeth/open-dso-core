@@ -448,7 +448,7 @@ func (c controls) trigType(m *instrument.Model, req webserver.Control) (any, boo
 	} else if float64(int(v)) != v {
 		return nil, false, fmt.Errorf("trigger type %g: not a trigger type", v)
 	}
-	if ok, why := t.Avail(b.Trigger().Caps()); !ok {
+	if ok, why := t.Avail(hal.ReachableTrigCaps(b)); !ok {
 		return nil, false, hal.Refuse("the "+t.String()+" trigger", why)
 	}
 	if err := m.SetTrigTypeOf(t); err != nil {

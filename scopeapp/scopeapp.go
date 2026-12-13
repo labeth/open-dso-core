@@ -407,8 +407,9 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 func buildModel(env *Env, o Options) {
 	b := env.Board
 	m := instrument.New(o.Defaults(b.Profile().Channels), o.Check)
-	// A trigger type the board cannot run is refused when it is chosen.
-	m.SetTrigCaps(b.Trigger().Caps)
+	// A trigger type no image of the board runs is refused when it is
+	// chosen; one another image runs loads that image (hal.ImageChooser).
+	m.SetTrigCaps(func() hal.TrigCaps { return hal.ReachableTrigCaps(b) })
 	m.SetTimebases(b.Profile().Timebase.TdivS)
 	env.Model, env.Controls = m, m
 	if o.SoftwareMask {

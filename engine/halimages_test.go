@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/halfake"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // imageBoard is the fake with two images: the general one and a qualifier
@@ -31,6 +33,7 @@ type fakeImages struct {
 	due      bool
 	checks   int
 	reloaded bool
+	pulses   int // pulse triggers programmed on the qualifier image
 }
 
 func newImageBoard() imageBoard {
@@ -69,7 +72,7 @@ func (im *fakeImages) Load(_ context.Context, f []string) error {
 func (im *fakeImages) Choose(t hal.TriggerSpec, keep bool) []string {
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	if len(t.Stages) > 0 && len(t.Stages[0].Zones) > 0 || keep && im.current == "qualify" {
+	if len(t.Stages) > 0 && (len(t.Stages[0].Zones) > 0 || t.Stages[0].Node == hal.NodePulse) || keep && im.current == "qualify" {
 		return []string{"qualify"}
 	}
 	return []string{"general"}
@@ -87,6 +90,17 @@ type zoneTrigger struct {
 }
 
 func (t zoneTrigger) Program(s hal.TriggerSpec) error {
+	if len(s.Stages) == 1 && s.Stages[0].Node == hal.NodePulse {
+		t.im.mu.Lock()
+		on := t.im.current == "qualify"
+		if on {
+			t.im.pulses++
+		}
+		t.im.mu.Unlock()
+		if !on {
+			return hal.Refuse("pulse trigger", "this image has no pulse trigger")
+		}
+	}
 	if len(s.Stages) == 1 && len(s.Stages[0].Zones) > 0 {
 		t.im.mu.Lock()
 		on := t.im.current == "qualify"
@@ -164,6 +178,64 @@ func TestHALZonesLoadTheirImage(t *testing.T) {
 	waitUntil(t, "back on the general image", func() bool { return b.im.Current().Name == "general" })
 	if st := inst.Snapshot(); st.ZoneBackend != "" {
 		t.Fatalf("zone backend %q with the zones off", st.ZoneBackend)
+	}
+}
+
+// A pulse trigger chosen on the general image, as a restored setup has it
+// (not placed on a learned swing), loads the qualifier image it runs on,
+// the edge pacing captures meanwhile, and is programmed there: the general
+// image's refusal of it never undoes the choice.
+// TRLC-LINKS: REQ-DSO-011
+func TestHALPulseLoadsItsImage(t *testing.T) {
+	b := newImageBoard()
+	inst := instrument.New(instrument.State{
+		Channels: []hal.Channel{{On: true, VoltsDiv: 1}, {VoltsDiv: 1}}, TimeDivS: 1e-6, Running: true, Sweep: hal.Auto,
+	}, nil)
+	c := &collector{done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	c.cancel = cancel
+	var refused []string
+	var rmu sync.Mutex
+	l, _ := NewHALLoop(HALConfig{
+		Board: b, Instrument: inst, IdleWait: time.Millisecond, WaitSlice: time.Millisecond,
+		Logf: func(f string, a ...any) {
+			if strings.HasPrefix(f, "settings refused") {
+				rmu.Lock()
+				refused = append(refused, fmt.Sprintf(f, a...))
+				rmu.Unlock()
+			}
+		},
+		Publish: func(f *sample.Frame) { c.mu.Lock(); c.frames = append(c.frames, f); c.mu.Unlock() },
+	})
+	go func() { l.Run(ctx); close(c.done) }()
+	defer c.stop()
+	c.waitFor(t, 1)
+	// as a settings file restores it: the pulse trigger not placed on a
+	// learned swing, programmed as it is
+	if err := inst.Change(func(s *instrument.State) error {
+		s.Trigger.Configs[instrument.TrigPulse].Placed = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := inst.SetTrigTypeOf(instrument.TrigPulse); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the pulse trigger on the qualifier image", func() bool {
+		b.im.mu.Lock()
+		defer b.im.mu.Unlock()
+		return b.im.pulses > 0
+	})
+	if got := b.im.loaded(); !slices.Equal(got, []string{"qualify"}) {
+		t.Fatalf("loads %v", got)
+	}
+	if st := inst.Snapshot(); st.TrigType != int(instrument.TrigPulse) || st.Image != "qualify" {
+		t.Fatalf("type %d on %q, want pulse on the qualifier image", st.TrigType, st.Image)
+	}
+	rmu.Lock()
+	defer rmu.Unlock()
+	if len(refused) != 0 {
+		t.Fatalf("the general image's refusal reached the instrument: %q", refused)
 	}
 }
 

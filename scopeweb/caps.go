@@ -82,7 +82,7 @@ func (s *Scope) capsDoc() wire.Caps {
 		c.Vertical.Couplings = append(c.Vertical.Couplings, couplingName(int(o.Coupling)))
 	}
 	c.Vertical.BWLimits = s.cfg.BWLimits
-	tc := b.Trigger().Caps()
+	tc := hal.ReachableTrigCaps(b) // the types another image runs are the user's to pick too
 	c.Trigger = wire.CapsTrigger{
 		Sources: sources, Modes: []string{"auto", "normal", sweepSingle}, HoldoffS: [2]float64{0, 10},
 	}
@@ -206,7 +206,7 @@ func (s *Scope) streamWhy(p hal.Profile, why string) string {
 // (they are a board trigger's qualifier, hal.TrigStage.Zones); else why.
 // TRLC-LINKS: REQ-DSO-164
 func (s *Scope) zonesWhy(p hal.Profile, why string) string {
-	if b := s.cfg.Board; b != nil && !b.Trigger().Caps().Has(hal.NodeZone) {
+	if b := s.cfg.Board; b != nil && !hal.ReachableTrigCaps(b).Has(hal.NodeZone) {
 		return p.AbsentReason("zones")
 	}
 	if s.cfg.Board != nil && s.cfg.Instrument != nil {

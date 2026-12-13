@@ -356,11 +356,38 @@ func (c *HALCycle) programPlain(s instrument.State, spec hal.TriggerSpec, zones 
 		}
 		be.Zone = "none: " + why
 	}
-	c.inst.SetBackends(*be)
 	if !zones { // the zones chose their image
-		c.imageDue(spec, false)
+		if name, due := c.imageDue(spec, false); due {
+			// the type runs on another image, loaded before the next pass
+			// commits this state again: the edge paces captures until then,
+			// where programming the type now would be refused and undo it
+			setBackend(be, "trigger", "none: loading the "+name+" FPGA image")
+			c.inst.SetBackends(*be)
+			return c.programEdgeMeanwhile(s, spec)
+		}
 	}
+	c.inst.SetBackends(*be)
 	return c.b.Trigger().Program(spec)
+}
+
+// programEdgeMeanwhile programs state s's edge trigger, free-running where
+// the board takes it, while the image the running type needs loads.
+// TRLC-LINKS: REQ-DSO-011
+func (c *HALCycle) programEdgeMeanwhile(s instrument.State, spec hal.TriggerSpec) error {
+	edge := s.Trigger.Configs[instrument.TrigEdge]
+	es := s.Trigger.Spec(spec.Sweep)
+	es.Coupling, es.NoiseReject, es.HoldoffS = edge.Coupling, edge.NoiseReject, edge.HoldoffS
+	es.Stages = slices.Clone(edge.Stages)
+	if len(es.Stages) > 1 {
+		es.Stages = es.Stages[:1]
+	}
+	tr := c.b.Trigger()
+	es.FreeRun = true
+	if err := tr.Program(es); err != nil {
+		es.FreeRun = false
+		return tr.Program(es)
+	}
+	return nil
 }
 
 // tryProgram programs ws when the board is on the image it runs on and
