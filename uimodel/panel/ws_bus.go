@@ -17,6 +17,7 @@ import (
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -511,10 +512,33 @@ func (c *Controller) detectOnScreen() (decode.Result, float64, bool) {
 	if f == nil {
 		return decode.Result{}, 0, false
 	}
+	f = framecalc.Thin(f, c.leasedSamples(f))
 	var res decode.Result
 	pair := c.busPair(f)
 	atSearchPriority(func() { res = framecalc.DetectPair(f, "hex", pair) })
 	return res, f.SampleS, res.OK && res.Proto != "" && res.Proto != "off"
+}
+
+// leasedSamples is the samples a screen of f the record needs leased now
+// ask for (instrument.RecordNeed), as the engine asks the board for them:
+// a decimated look's search reads no more than that of a deeper record
+// (framecalc.Thin). 0 (all of it) while a full-rate record is asked for,
+// or none is.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-010
+func (c *Controller) leasedSamples(f *sample.Frame) int {
+	e, ok := c.eng.(interface{ RecordNeed() instrument.RecordNeed })
+	if !ok {
+		return 0
+	}
+	n := e.RecordNeed()
+	if n.FullRate {
+		return 0
+	}
+	want := n.Samples
+	if span := float64(f.WinPoints) * f.SampleS; n.SampleS > 0 && span > 0 {
+		want = max(want, int(math.Ceil(span/n.SampleS)))
+	}
+	return want
 }
 
 // searchable reports a frame a bus search or a decode can read: samples in

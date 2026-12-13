@@ -189,14 +189,14 @@ const (
 // detection's decimated look): a screen of sampleViewSamples.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-010
 func (e halEngine) LeaseSampleView(d time.Duration) {
-	e.Lease("sample", instrument.RecordNeed{Samples: sampleViewSamples}, d)
+	e.Lease("sample", instrument.RecordNeed{Samples: sampleViewSamples, Enough: true}, d)
 }
 
 // LeaseSearchView asks for the records a bus search reads whole frames of
 // slow buses in, for d.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-010
 func (e halEngine) LeaseSearchView(d time.Duration) {
-	e.Lease("search", instrument.RecordNeed{Samples: searchViewSamples}, d)
+	e.Lease("search", instrument.RecordNeed{Samples: searchViewSamples, Enough: true}, d)
 }
 
 // LeaseSpectrumView asks for records a spectrum is taken of, for d.

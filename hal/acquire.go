@@ -23,6 +23,12 @@ type Request struct {
 	// ETS asks for equivalent-time sampling where the board has it; the
 	// plan's ETSFactor says whether it does (1: real time).
 	ETS bool
+	// ScreenSamples, when not 0, is all a reader of the record reads: about
+	// that many samples a screen (a bus search's quick look). A board whose
+	// record is deeper than that may record fewer, decimated further, so
+	// the record is captured and read sooner; one that does not keeps its
+	// record. 0: the board's record.
+	ScreenSamples int
 }
 
 // Feature names a core consumer and the content it accepts, so the engine

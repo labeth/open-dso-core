@@ -667,7 +667,9 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 // request is what the planner is asked for in state s: the state's own
 // request, as deep as the leased record need asks (RecordNeed) within the
 // board's record. A need the timebase cannot serve at the full rate gets
-// the finest record the board holds.
+// the finest record the board holds. A need that is all its readers read
+// (RecordNeed.Enough) asks a running scope's board for about that many
+// samples a screen (ScreenSamples).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
 func (c *HALCycle) request(s instrument.State) hal.Request {
 	r, avg := c.averaged(s.Request(), s.Averages)
@@ -706,6 +708,11 @@ func (c *HALCycle) request(s instrument.State) hal.Request {
 	}
 	if want > r.Depth {
 		r.Depth = min(want, deepest)
+	}
+	// a single shot keeps the board's record, however little a lease reads
+	// of it: SINGLE is what is looked at later
+	if c.need.Enough && !c.need.FullRate && !s.Single && s.Running {
+		r.ScreenSamples = want
 	}
 	return r
 }

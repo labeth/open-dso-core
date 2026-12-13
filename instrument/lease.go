@@ -20,11 +20,20 @@ type RecordNeed struct {
 	SampleS float64
 	// FullRate asks for every converter sample, as deep as a record goes.
 	FullRate bool
+	// Enough says Samples is all the reader reads (a bus search's quick
+	// look, autoset): a record decimated to about Samples a screen serves
+	// it as well as a deeper one, read sooner. Merged, it holds while every
+	// lease says it.
+	Enough bool
 }
 
 // merge is the need that serves both n and o.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
 func (n RecordNeed) merge(o RecordNeed) RecordNeed {
+	if n == (RecordNeed{}) {
+		return o
+	}
+	n.Enough = n.Enough && o.Enough
 	n.Samples = max(n.Samples, o.Samples)
 	if o.SampleS > 0 && (n.SampleS <= 0 || o.SampleS < n.SampleS) {
 		n.SampleS = o.SampleS

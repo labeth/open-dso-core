@@ -211,3 +211,33 @@ func TestHALBusLevelsAreSet(t *testing.T) {
 		t.Fatalf("why %q, bus %+v", why, st.Proto)
 	}
 }
+
+// A need that is all its readers read (a bus search's look) asks a running
+// scope's board for about that many samples a screen; a need with a
+// full-rate reader, a single shot, or a need that is not all asks for the
+// board's own record.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
+func TestHALRequestScreenSamples(t *testing.T) {
+	w := newWholeBoard(false)
+	s := loopState(hal.Auto)
+	s.Running = true
+	_, c := NewHALLoop(HALConfig{Board: w, Instrument: instrument.New(s, nil)})
+	c.need = instrument.RecordNeed{Samples: 8192, Enough: true}
+	if r := c.request(s); r.ScreenSamples != 8192 {
+		t.Fatalf("a search's look asked for %d samples a screen, want 8192", r.ScreenSamples)
+	}
+	for name, n := range map[string]instrument.RecordNeed{
+		"a reader that is not all": {Samples: 8192},
+		"a full-rate reader":       {Samples: 8192, Enough: true, FullRate: true},
+	} {
+		c.need = n
+		if r := c.request(s); r.ScreenSamples != 0 {
+			t.Fatalf("%s asked for %d samples a screen", name, r.ScreenSamples)
+		}
+	}
+	c.need = instrument.RecordNeed{Samples: 8192, Enough: true}
+	s.Single = true
+	if r := c.request(s); r.ScreenSamples != 0 {
+		t.Fatalf("a single shot asked for %d samples a screen", r.ScreenSamples)
+	}
+}
