@@ -660,8 +660,10 @@ const serialVerdictWait = 10 * time.Second
 
 // serialRefusal is why the board cannot take the serial trigger just
 // armed, "" when it takes it or the engine says nothing of it (an engine
-// with no instrument state: its own matcher takes every bus). The levels
-// still being learned are no refusal: it is waited out.
+// with no instrument state: its own matcher takes every bus). A wait (the
+// levels still being learned, the frame start's FPGA image loading) is no
+// refusal: it is waited out, or AUTO would name a bus the board has a
+// receiver for as having none.
 // TRLC-LINKS: REQ-DSO-223, REQ-DSO-013
 func (c *Controller) serialRefusal() string {
 	if _, ok := c.eng.(typeLister); !ok {
@@ -676,7 +678,7 @@ func (c *Controller) serialRefusal() string {
 			return ""
 		case st.SerialBackend == "hardware":
 			return ""
-		case refused && !strings.HasPrefix(why, "learning the signal levels"):
+		case refused && !engine.Waiting(why):
 			return why
 		case !c.now().Before(end):
 			return ""

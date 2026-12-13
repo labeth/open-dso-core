@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/hal"
@@ -135,7 +136,7 @@ func wordExtent(t *sample.Trace) (lo, hi uint32) {
 // TRLC-LINKS: REQ-DSO-011
 func (c *HALCycle) swing(ch int) (extent, string) {
 	if ch < 0 || ch >= len(c.ext) || !c.ext[ch].have {
-		return extent{}, fmt.Sprintf("learning the signal levels on C%d", ch+1)
+		return extent{}, fmt.Sprintf("learning the signal levels on C%d", ch+1) // a wait (Waiting)
 	}
 	e := c.ext[ch]
 	if e.hi-e.lo < minSwingDivs*e.vdiv {
@@ -390,7 +391,7 @@ func (c *HALCycle) programPlain(s instrument.State, spec hal.TriggerSpec, zones 
 			// the type runs on another image, loaded before the next pass
 			// commits this state again: the edge paces captures until then,
 			// where programming the type now would be refused and undo it
-			setBackend(be, "trigger", "none: loading the "+name+" FPGA image")
+			setBackend(be, "trigger", "none: "+imageLoading+name+" FPGA image")
 			c.inst.SetBackends(*be)
 			return c.programEdgeMeanwhile(s, spec)
 		}
@@ -419,13 +420,29 @@ func (c *HALCycle) programEdgeMeanwhile(s instrument.State, spec hal.TriggerSpec
 	return nil
 }
 
+// imageLoading is the start of the reason a trigger waits on its image's
+// load ("loading the qualifier FPGA image").
+const imageLoading = "loading the "
+
+// Waiting reports whether why, a trigger's backend reason without its
+// "none: ", is a wait and not the board's refusal: the levels still being
+// learned, the trigger's FPGA image loading, or a served SPI clock being
+// measured again. Each ends within about a second of records, and the
+// board then takes the trigger or says why it does not.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-013
+func Waiting(why string) bool {
+	return strings.HasPrefix(why, "learning the signal levels") ||
+		strings.HasPrefix(why, imageLoading) && strings.HasSuffix(why, " FPGA image") ||
+		why == SPIMeasuring
+}
+
 // tryProgram programs ws when the board is on the image it runs on and
 // says why it does not run: the image's load (due at the next pass), the
 // board's refusal, or its error.
 // TRLC-LINKS: REQ-DSO-011
 func (c *HALCycle) tryProgram(ws hal.TriggerSpec) string {
 	if name, due := c.imageDue(ws, false); due {
-		return "loading the " + name + " FPGA image"
+		return imageLoading + name + " FPGA image"
 	}
 	err := c.b.Trigger().Program(ws)
 	if err == nil {

@@ -272,3 +272,55 @@ func TestUARTIdleWhereverTheScreenStarts(t *testing.T) {
 		}
 	}
 }
+
+// loadingEng is a scope whose board takes the bus's frame start on another
+// FPGA image: the serial trigger armed, its backend says the image loads
+// for the first looks at it, then that the board runs it.
+type loadingEng struct {
+	*bodeEng
+	looks *int
+}
+
+// TrigTypes marks a scope whose instrument state says what decides the
+// trigger (Stats.SerialBackend).
+func (loadingEng) TrigTypes() []instrument.TypeAvail { return nil }
+
+// Snapshot is the state with the image loading until the third look.
+func (e loadingEng) Snapshot() instrument.Stats {
+	st := e.bodeEng.Snapshot()
+	if st.SerialMode != 0 {
+		*e.looks++
+		st.SerialBackend = "hardware"
+		if *e.looks < 3 {
+			st.SerialBackend = "none: loading the frame FPGA image"
+		}
+	}
+	return st
+}
+
+// A frame-start trigger whose FPGA image is still loading is a wait, not
+// the board's refusal: AUTO keeps the serial trigger, where it took the
+// load for a board with no receiver and fell back to an edge (SENT on the
+// frame image).
+// TRLC-LINKS: REQ-DSO-223, REQ-DSO-013
+func TestFrameStartWaitsForItsImage(t *testing.T) {
+	r := newViewRig(t)
+	looks := 0
+	eng := loadingEng{r.eng, &looks}
+	r.c.eng = eng
+	set(t, r.c, "bus.protocol", "DMX512")
+	note, _, own := r.c.frameTriggerAt(busMsgs{startW: 600e-6, startHigh: true})
+	if st := r.eng.Snapshot(); own || st.SerialMode == 0 || !strings.Contains(note, "frame start") || looks < 3 {
+		t.Fatalf("framed with %q after %d looks (own %v): %+v", note, looks, own, st)
+	}
+	for _, why := range []string{"learning the signal levels on C1", "loading the qualifier FPGA image", engine.SPIMeasuring} {
+		if !engine.Waiting(why) {
+			t.Errorf("%q is a wait", why)
+		}
+	}
+	for _, why := range []string{"no receiver for this protocol: decode only", "loading the frame", ""} {
+		if engine.Waiting(why) {
+			t.Errorf("%q is no wait", why)
+		}
+	}
+}
