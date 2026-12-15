@@ -707,7 +707,19 @@ func (c *HALCycle) request(s instrument.State) hal.Request {
 		}
 	}
 	if want > r.Depth {
-		r.Depth = min(want, deepest)
+		deeper := r
+		deeper.Depth = min(want, deepest)
+		// A board whose decimated record holds fewer samples than its
+		// deepest full-rate one refuses that depth at a slow timebase: the
+		// request then asks for the record the timebase has.
+		if _, err := c.b.Planner().Plan(deeper); err != nil {
+			if pl, err := c.b.Planner().Plan(r); err == nil && pl.Depth > r.Depth {
+				deeper.Depth = min(deeper.Depth, pl.Depth)
+			} else {
+				deeper = r
+			}
+		}
+		r = deeper
 	}
 	// a single shot keeps the board's record, however little a lease reads
 	// of it: SINGLE is what is looked at later

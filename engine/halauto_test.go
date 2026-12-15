@@ -241,3 +241,45 @@ func TestHALRequestScreenSamples(t *testing.T) {
 		t.Fatalf("a single shot asked for %d samples a screen", r.ScreenSamples)
 	}
 }
+
+// shallowBoard's decimated record holds fewer samples than its deepest
+// full-rate one: deeper requests are refused, as on a board with an
+// on-chip record (8192 decimated samples against 16384 at the full rate).
+type shallowBoard struct{ wholeBoard }
+
+func (b shallowBoard) Planner() hal.Planner { return shallowPlanner{b.wholeBoard.Planner()} }
+
+type shallowPlanner struct{ hal.Planner }
+
+const shallowRecord = 1000
+
+func (p shallowPlanner) Plan(r hal.Request) (hal.Plan, error) {
+	if r.Depth > shallowRecord {
+		return hal.Plan{}, hal.Refuse("record depth", "the record at this time/div holds less")
+	}
+	pl, err := p.Planner.Plan(r)
+	pl.Depth = shallowRecord
+	return pl, err
+}
+
+// A need deeper than the timebase's record asks for that record, not the
+// profile's deepest one the planner refuses (a bus search's look on a board
+// whose decimated record is shallower than its full-rate one).
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
+func TestHALRequestWithinTheTimebasesRecord(t *testing.T) {
+	b := shallowBoard{newWholeBoard(false)}
+	if b.Profile().MaxDepth <= shallowRecord {
+		t.Skipf("the fake's deepest record %d is not deeper than %d", b.Profile().MaxDepth, shallowRecord)
+	}
+	s := loopState(hal.Auto)
+	s.Running = true
+	_, c := NewHALLoop(HALConfig{Board: b, Instrument: instrument.New(s, nil)})
+	c.need = instrument.RecordNeed{Samples: 32768, Enough: true}
+	r := c.request(s)
+	if r.Depth != shallowRecord {
+		t.Fatalf("asked for %d samples; the timebase's record holds %d", r.Depth, shallowRecord)
+	}
+	if _, err := b.Planner().Plan(r); err != nil {
+		t.Fatalf("the request is refused: %v", err)
+	}
+}
