@@ -19,7 +19,8 @@ type TakeoverOpts struct {
 	DryRun bool `json:"dry_run"`
 	// Force skips the board's stop and idle-confirm gates. Only for a unit
 	// whose vendor app is already dead/hung and unreachable. The engine may
-	// be mid-frame: expect a possible wedge; have the power plug ready.
+	// be mid-frame: expect a possible wedge; have the power plug ready. It
+	// never skips the board's identity check: another board is refused.
 	Force bool `json:"force"`
 }
 
