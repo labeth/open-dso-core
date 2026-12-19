@@ -3,7 +3,6 @@
 package panel
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -119,16 +118,20 @@ func TestKnobResyncFromEngine(t *testing.T) {
 	}
 }
 
-// The knob pushes do their printed jobs: V/DIV push is Variable (the front
-// end has no fine V/div, so it says so and changes nothing), the Level and
+// The knob pushes do their jobs: V/DIV push opens the channel's tab and
+// changes nothing, the Level and
 // Position pushes are Zero, the S/DIV push is Zoom.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-213
 func TestKnobPushPrintedJobs(t *testing.T) {
 	c, eng, fe := newC(t)
 	withClock(c)
 	c.Input(key(KeyCh1VdivPush))
-	if len(eng.calls) != 0 || len(fe.calls) != 0 || !strings.Contains(c.View().Notice, "no fine V/div") {
-		t.Fatalf("V/DIV push: engine %v fe %v notice %q", eng.calls, fe.calls, c.View().Notice)
+	if len(eng.calls) != 0 || len(fe.calls) != 0 || !c.PanelStatus().Sheet.Open || c.PanelStatus().Sheet.Tab != "ch1" {
+		t.Fatalf("V/DIV push: engine %v fe %v sheet %+v", eng.calls, fe.calls, c.PanelStatus().Sheet)
+	}
+	c.Input(key(KeyCh1VdivPush)) // again: the tab closes
+	if c.PanelStatus().Sheet.Open {
+		t.Fatal("V/DIV push again: the tab stayed")
 	}
 	eng.stats.TrigCode = 30000
 	c.Input(key(KeyTrigLvlPush))

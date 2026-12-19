@@ -52,7 +52,7 @@
   const jobName = (j) => JOB[j] || cap(j || "");
   // the menu keys printed on the panel: each opens its tab here, never on the scope
   const MENU_KEYS = [["menu", "Menu On/Off", "", ""], ["trigmenu", "Trig Menu", "trig", ""], ["horizmenu", "Hori Menu", "time", ""],
-    ["ch1", "1", "ch1", ""], ["ch2", "2", "ch2", ""], ["math", "Math", "cmp", "cmp.math"], ["ref", "Ref", "cmp", "cmp.store_a"],
+    ["ch1", "CH1", "ch1", ""], ["ch2", "CH2", "ch2", ""], ["math", "Math", "cmp", "cmp.math"], ["ref", "Ref", "cmp", "cmp.store_a"],
     ["acquire", "Acquire", "acq", ""], ["display", "Display", "view", ""], ["measure", "Measure", "meas", ""], ["cursors", "Cursors", "curs", ""],
     ["utility", "Utility", "bus", ""], ["saverecall", "Save/Recall", "file", ""], ["help", "Help", "sys", "sys.help"]];
   // TRLC-LINKS: REQ-DSO-220
@@ -1212,7 +1212,7 @@
       h("h3", { text: "History" }),
       P("Every change of a setting, made here or on the scope (its knobs, keys and menus), newest first, with where it came from. Undo puts the old value back, and the undo is itself a change you can undo. Steps on one setting in a row make one entry. Tap an entry for its details and to go back to before it (a 1 s hold). History is kept on this phone."),
       h("h3", { text: "Keys" }),
-      P("Force, Set to 50 %, Print, the knob pushes (Zero, Zoom, Variable), the Adjust and Position jobs, the menu keys (they open the menu here) and Default Setup (hold it for 1 s)."),
+      P("Force, Set to 50 %, Print, the 1 and 2 keys (channel on / off), the knob pushes (Zero, Zoom), the Adjust and Position jobs, the menu keys (they open the menu here) and Default Setup (hold it for 1 s)."),
       h("h3", { text: "The phone" }),
       P("The eye keeps the screen on: with a wake lock where the browser has one, else (the scope serves plain HTTP, where browsers have none) with a muted video behind the remote, or, on an iPhone or with Stronger keep-awake in Keys, a video with a silent sound track. The corner button goes fullscreen on Android. An iPhone has no fullscreen for pages: Share, Add to Home Screen opens the remote without browser bars."));
     // TRLC-LINKS: REQ-DSO-220
@@ -1595,8 +1595,8 @@
     const group = (title, cls, items) => { wrap.append(h("div", { class: "sec", text: title }), h("div", { class: cls }, items)); };
     // TRLC-LINKS: REQ-DSO-220
     const key = (k, label, sub, fn) => { const b = button({ label, sub, onTap: fn }); b.dataset.k = k; return b; };
-    const v1 = key("ch1vdivpush", "CH1 V/DIV", "Variable", () => pressKey("ch1vdivpush"));
-    const v2 = key("ch2vdivpush", "CH2 V/DIV", "Variable", () => pressKey("ch2vdivpush"));
+    const v1 = key("ch1", "1", "CH1 on / off", () => pressKey("ch1"));
+    const v2 = key("ch2", "2", "CH2 on / off", () => pressKey("ch2"));
     const zoomB = key("tdivpush", "S/DIV push", "Zoom", () => pressKey("tdivpush"));
     const hposB = key("horizpospush", "Position push", "centre", () => pressKey("horizpospush", "", true));
     group("Trigger", "k3", [key("force", "Force", "trigger now", () => pressKey("force")),

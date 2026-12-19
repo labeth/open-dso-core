@@ -100,8 +100,9 @@ var guideCommon = []gl{
 	gT("ANY WORKSPACE"),
 	gN("F1-F5 .......... switch workspace (the pictogram rail beside the keys)"),
 	gD("                 the active key again: the next view (tool line, right)"),
-	gN("Keys (Trig Menu, 1, 2, Acquire ...) open their sheet tab; again closes"),
-	gN("V/DIV, Position, Level, S/DIV as printed; pushes Variable, Zero, Zoom"),
+	gN("Keys (Trig Menu, Acquire ...) open their sheet tab; again closes"),
+	gN("1, 2 ........... channel on / off; V/DIV push: the channel's tab"),
+	gN("V/DIV, Position, Level, S/DIV as printed; pushes Menu, Zero, Zoom"),
 	gD("                 (BUS, SPECTRUM, MEASURE: the Position push = 2nd job)"),
 }
 
@@ -115,7 +116,7 @@ var guideSheets = []gl{
 	gN("Menu On/Off ........ close: back to the workspace"),
 	gN("Same key again ..... closes the sheet"),
 	gT("THE WORKSPACE'S OWN TABS COME FIRST, THE REST AFTER THE BAR"),
-	gN("Trig Menu TRIG   1 CH1   2 CH2   Hori Menu TIME   Acquire ACQ"),
+	gN("Trig Menu TRIG   V/DIV push CH1 CH2   Hori Menu TIME   Acquire ACQ"),
 	gN("Display VIEW   Measure MEAS   Cursors CURS   Math/Ref MATH/REF"),
 	gN("Utility BUS   Save/Recall FILE   Help SYS (this guide)"),
 }
@@ -123,7 +124,7 @@ var guideSheets = []gl{
 var guideKnobs = []gl{
 	gT("NO MENU OPEN: KNOBS AND KEYS AS PRINTED"),
 	gN("V/DIV ....... volts/div       (clockwise toward mV, as the printed arc)"),
-	gD("              push Variable: no fine V/div here (12 calibrated steps)"),
+	gD("              push: the channel's tab (coupling, probe, offset)"),
 	gN("Position .... trace offset    push Zero: offset 0 V"),
 	gN("S/DIV ....... time/div        push Zoom: zoom on/off"),
 	gD("              (clockwise toward nS; zoomed: more zoom; BUS: on the packet)"),

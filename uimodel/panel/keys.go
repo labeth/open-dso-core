@@ -44,8 +44,8 @@ const (
 	KeyTrigNormal = "trignormal"
 
 	// Knob pushes, with their printed jobs.
-	KeyCh1VdivPush  = "ch1vdivpush" // CH1 V/DIV push: Variable
-	KeyCh2VdivPush  = "ch2vdivpush" // CH2 V/DIV push: Variable
+	KeyCh1VdivPush  = "ch1vdivpush" // CH1 V/DIV push: CH1 menu
+	KeyCh2VdivPush  = "ch2vdivpush" // CH2 V/DIV push: CH2 menu
 	KeyCh1PosPush   = "ch1pospush"  // CH1 POSITION push: Zero
 	KeyCh2PosPush   = "ch2pospush"  // CH2 POSITION push: Zero
 	KeyCh3VdivPush  = "ch3vdivpush"

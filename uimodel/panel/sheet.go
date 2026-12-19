@@ -140,27 +140,24 @@ func (c *Controller) keyTab(key string) {
 	}
 }
 
-// chanKey is the 1 or 2 key: the channel's tab, switching an off channel on;
-// on its own tab it closes the sheet (also right after Channel = Off).
+// chanKey is the 1 or 2 key: it switches the channel on or off, a notice
+// saying which, and leaves any sheet as it is. The V/DIV push opens the
+// channel's tab (chanMenu).
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) chanKey(ch int) {
-	ti := tabCh1 + ch
+	c.mu.Lock()
+	on := !c.chDisp[ch]
+	c.toastLocked(fmt.Sprintf("CH%d %s", ch+1, choose(on, "on", "off")), 900*time.Millisecond)
+	c.mu.Unlock()
+	_ = c.setChanShown(ch, on) // never fails
+}
+
+// chanMenu is the V/DIV push: the channel's tab (coupling, probe, offset,
+// the channel on or off); on that tab it closes the sheet.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) chanMenu(ch int) {
 	c.mu.Lock()
 	c.closePickLocked()
-	if c.ui.open && c.ui.tab == ti {
-		c.closeSheetLocked()
-		c.mu.Unlock()
-		return
-	}
-	shown := c.chDisp[ch]
-	if !shown {
-		c.chDisp[ch] = true
-		c.openSheetLocked(ti, fmt.Sprintf("ch%d", ch+1))
-		c.toastLocked(fmt.Sprintf("CH%d on", ch+1), 900*time.Millisecond)
-		c.mu.Unlock()
-		_ = c.setChanShown(ch, true) // never fails
-		return
-	}
 	c.mu.Unlock()
 	c.keyTab(fmt.Sprintf("ch%d", ch+1))
 }

@@ -4,7 +4,6 @@ package panel
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -98,13 +97,17 @@ func TestMenuKeyOpensTheWorkspaceSheet(t *testing.T) {
 }
 
 // The printed keys open their tab (Math and Ref on their rows, Help on the
-// guide) and close it again; 1 and 2 switch an off channel on.
+// guide) and close it again, a channel's tab by its V/DIV push; 1 and 2
+// switch the channel on and off and leave the sheet as it is.
 // TRLC-LINKS: REQ-DSO-212
 func TestPrintedKeysOpenAndCloseTheirTabs(t *testing.T) {
 	c, _, _ := newC(t)
 	for key, ti := range keyTabs {
 		if !tabShown(ti, c.nch) { // CH3 and CH4 on a two-channel scope: no key
 			continue
+		}
+		if ti >= tabCh1 && ti <= tabCh4 {
+			key += "vdivpush" // the channel's tab is its V/DIV push
 		}
 		press(t, c, key)
 		st := mustState(t, c, "SCOPE", "sheet")
@@ -117,12 +120,19 @@ func TestPrintedKeysOpenAndCloseTheirTabs(t *testing.T) {
 		press(t, c, key)
 		mustState(t, c, "SCOPE", "workspace")
 	}
-	c.SetTraceOn(1, false)
 	press(t, c, "ch2")
-	if st := mustState(t, c, "SCOPE", "sheet"); st.Sheet.Tab != "ch2" || !c.TraceOn(1) {
-		t.Fatalf("2 on an off channel: tab %s on %v", st.Sheet.Tab, c.TraceOn(1))
+	if mustState(t, c, "SCOPE", "workspace"); c.TraceOn(1) || c.View().Notice != "CH2 off" {
+		t.Fatalf("2 on a channel on: on %v notice %q", c.TraceOn(1), c.View().Notice)
 	}
 	press(t, c, "ch2")
+	if mustState(t, c, "SCOPE", "workspace"); !c.TraceOn(1) || c.View().Notice != "CH2 on" {
+		t.Fatalf("2 on a channel off: on %v notice %q", c.TraceOn(1), c.View().Notice)
+	}
+	press(t, c, "ch2vdivpush", "ch2") // with its tab open, 2 switches it off and the tab stays
+	if st := mustState(t, c, "SCOPE", "sheet"); st.Sheet.Tab != "ch2" || c.TraceOn(1) {
+		t.Fatalf("2 with its tab open: tab %s on %v", st.Sheet.Tab, c.TraceOn(1))
+	}
+	press(t, c, "ch2", "ch2vdivpush")
 	mustState(t, c, "SCOPE", "workspace")
 	press(t, c, "trigmenu", "acquire") // another key moves to its tab
 	if st := mustState(t, c, "SCOPE", "sheet"); st.Sheet.Tab != "acq" {
@@ -326,11 +336,11 @@ func TestNoticesFollowTheClock(t *testing.T) {
 	if c.View().RailNote != nil {
 		t.Fatal("the rail label stayed")
 	}
-	press(t, c, "ch1vdivpush")
-	if !strings.Contains(c.View().Notice, "no fine V/div") {
-		t.Fatalf("Variable notice %q", c.View().Notice)
+	press(t, c, "print")
+	if !strings.Contains(c.View().Notice, "PRINT") {
+		t.Fatalf("PRINT notice %q", c.View().Notice)
 	}
-	k.advance(1801 * time.Millisecond)
+	k.advance(3001 * time.Millisecond)
 	if n := c.View().Notice; n != "" {
 		t.Fatalf("notice stayed: %q", n)
 	}
@@ -461,18 +471,20 @@ func TestLampsMeanFunctionInUse(t *testing.T) {
 	check("INTENSITY", ledIntens, false)
 }
 
-// V/DIV push (Variable): the front end has only its calibrated detents.
-// TRLC-LINKS: REQ-DSO-213
-func TestVariablePushSaysSo(t *testing.T) {
+// V/DIV push: the channel's tab, again closes it; it changes no setting.
+// TRLC-LINKS: REQ-DSO-212
+func TestVdivPushOpensTheChannelTab(t *testing.T) {
 	c, eng, fe := newC(t)
-	for ch, key := range []string{"ch1vdivpush", "ch2vdivpush"} {
-		press(t, c, key)
-		if n := c.View().Notice; n != fmt.Sprintf("CH%d Variable: no fine V/div on this instrument (12 calibrated steps)", ch+1) {
-			t.Fatalf("%s notice %q", key, n)
+	for _, ch := range []string{"ch1", "ch2"} {
+		press(t, c, ch+"vdivpush")
+		if st := mustState(t, c, "SCOPE", "sheet"); st.Sheet.Tab != ch {
+			t.Fatalf("%s V/DIV push: tab %s", ch, st.Sheet.Tab)
 		}
+		press(t, c, ch+"vdivpush")
+		mustState(t, c, "SCOPE", "workspace")
 	}
 	if len(eng.calls) != 0 || len(fe.calls) != 0 {
-		t.Fatalf("Variable changed something: %v %v", eng.calls, fe.calls)
+		t.Fatalf("the V/DIV push changed something: %v %v", eng.calls, fe.calls)
 	}
 }
 

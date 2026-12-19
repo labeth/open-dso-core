@@ -3,7 +3,6 @@
 package panel
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
@@ -490,13 +489,6 @@ func (c *Controller) tdivPush() {
 		}
 	}
 	c.zoomToggle()
-}
-
-// variablePush is the V/DIV push (Variable). The front end has only its 12
-// calibrated V/div steps, so a fine V/div is not offered: the push says so.
-// TRLC-LINKS: REQ-DSO-213
-func (c *Controller) variablePush(ch int) {
-	c.toast(fmt.Sprintf("CH%d Variable: no fine V/div on this instrument (12 calibrated steps)", ch+1), 1800*time.Millisecond)
 }
 
 // eyeThresholdTurn moves the eye's threshold cursor n codes (0.04 div each).

@@ -56,9 +56,9 @@ func TestFourChannelScopeControlsEveryChannel(t *testing.T) {
 	if got := m.State().Channels[2].OffsetV; !(got > 0) {
 		t.Fatalf("CH3 position up: offset %g", got)
 	}
-	c.Input(key(KeyCh4))
+	c.Input(key(KeyCh4VdivPush))
 	if st := c.PanelStatus(); !st.Sheet.Open || st.Sheet.Tab != "ch4" {
-		t.Fatalf("the 4 key: sheet %+v", st.Sheet)
+		t.Fatalf("the CH4 V/DIV push: sheet %+v", st.Sheet)
 	}
 	if r := c.SheetSet("ch3.on", "Off", ""); !r.OK || c.TraceOn(2) {
 		t.Fatalf("ch3.on Off: %+v, shown %v", r, c.TraceOn(2))

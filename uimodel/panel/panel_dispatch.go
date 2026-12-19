@@ -168,7 +168,7 @@ func (c *Controller) button(key string) {
 		c.printScreen()
 	case KeyCh1VdivPush, KeyCh2VdivPush, KeyCh3VdivPush, KeyCh4VdivPush:
 		ch, _, _ := keyChan(key)
-		c.variablePush(ch)
+		c.chanMenu(ch)
 	case KeyCh1PosPush, KeyCh2PosPush, KeyCh3PosPush, KeyCh4PosPush:
 		ch, _, _ := keyChan(key)
 		if c.fe != nil {

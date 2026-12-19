@@ -48,13 +48,10 @@ func (p *eventPanel) press(name string) {
 	p.ev <- hal.InputEvent{Source: hal.FromPanel, Kind: hal.Overload}
 }
 
-// A channel's key on the scope's panel loop: on a channel switched off it
-// switches the channel on, lights its lamp and opens its tab; on the tab
-// it opened it closes the sheet and the channel stays on; another
-// channel's key moves the sheet to that channel's tab; the key's release
-// does nothing. A channel is switched off on its tab (Channel = Off), its
-// lamp then dark, and its key switches it on again. Two-channel and
-// four-channel panels alike.
+// A channel's key on the scope's panel loop switches the channel on or off,
+// its lamp following, and leaves any sheet as it is; the key's release does
+// nothing. The V/DIV push opens the channel's tab and closes it again.
+// Two-channel and four-channel panels alike.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-212
 func TestChannelKeysOnThePanelLoop(t *testing.T) {
 	for _, chans := range []int{2, 4} {
@@ -71,65 +68,39 @@ func TestChannelKeysOnThePanelLoop(t *testing.T) {
 				return st.Sheet.Open, st.Sheet.Tab
 			}
 			on := func(ch int) bool { return m.State().Channels[ch].On }
-			last := fmt.Sprintf("ch%d", chans)
+			p.press("ch1vdivpush") // settle: the lamps of the state above
+			p.press("ch1vdivpush")
 
-			if r := c.SheetSet(last+".on", "Off", ""); !r.OK || on(chans-1) {
-				t.Fatalf("%s.on Off: %+v", last, r)
-			}
-			p.press("ch1") // settle: the lamps of the state above
-			p.press("ch1")
-			if p.lit(last) {
-				t.Fatalf("%s off, its lamp lit", last)
-			}
-			for ch := range chans - 1 {
-				if !p.lit(fmt.Sprintf("ch%d", ch+1)) {
-					t.Fatalf("CH%d on, its lamp dark", ch+1)
-				}
-			}
-
-			// off → on
-			p.press(last)
-			if !on(chans-1) || !p.lit(last) {
-				t.Fatalf("%s key on a channel off: on %v, lamp %v", last, on(chans-1), p.lit(last))
-			}
-			if open, tab := sheet(); !open || tab != last {
-				t.Fatalf("%s key on a channel off: sheet open %v tab %q", last, open, tab)
-			}
-
-			// on its own tab: the sheet closes, the channel stays on
-			p.press(last)
-			if open, _ := sheet(); open || !on(chans-1) || !p.lit(last) {
-				t.Fatalf("%s key on its tab: sheet open %v, on %v, lamp %v", last, open, on(chans-1), p.lit(last))
-			}
-
-			// select: each channel's key opens that channel's tab
 			for ch := range chans {
 				name := fmt.Sprintf("ch%d", ch+1)
-				p.press(name)
-				if open, tab := sheet(); !open || tab != name {
-					t.Fatalf("%s key: sheet open %v tab %q", name, open, tab)
-				}
 				if !on(ch) || !p.lit(name) {
+					t.Fatalf("%s at the start: on %v, lamp %v", name, on(ch), p.lit(name))
+				}
+				p.press(name) // on → off
+				if on(ch) || p.lit(name) {
 					t.Fatalf("%s key on a channel on: on %v, lamp %v", name, on(ch), p.lit(name))
 				}
-			}
+				if open, _ := sheet(); open {
+					t.Fatalf("%s key opened a sheet", name)
+				}
+				p.press(name) // off → on
+				if !on(ch) || !p.lit(name) {
+					t.Fatalf("%s key on a channel off: on %v, lamp %v", name, on(ch), p.lit(name))
+				}
 
-			// on → off on the channel's tab, then the key closes the sheet
-			// and the next press switches it on again
-			p.press("ch1")
-			if r := c.SheetSet("ch1.on", "Off", ""); !r.OK || on(0) {
-				t.Fatalf("ch1.on Off: %+v", r)
-			}
-			p.press("ch1")
-			if open, _ := sheet(); open || p.lit("ch1") || on(0) {
-				t.Fatalf("CH1 key on its tab after Channel = Off: sheet open %v, lamp %v, on %v", open, p.lit("ch1"), on(0))
-			}
-			p.press("ch1")
-			if !on(0) || !p.lit("ch1") {
-				t.Fatalf("CH1 key on CH1 off: on %v, lamp %v", on(0), p.lit("ch1"))
-			}
-			if open, tab := sheet(); !open || tab != "ch1" {
-				t.Fatalf("CH1 key on CH1 off: sheet open %v tab %q", open, tab)
+				p.press(name + "vdivpush") // the channel's tab
+				if open, tab := sheet(); !open || tab != name {
+					t.Fatalf("%s V/DIV push: sheet open %v tab %q", name, open, tab)
+				}
+				p.press(name) // off with its tab open: the tab stays
+				if open, tab := sheet(); !open || tab != name || on(ch) {
+					t.Fatalf("%s key on its tab: sheet open %v tab %q, on %v", name, open, tab, on(ch))
+				}
+				p.press(name)
+				p.press(name + "vdivpush") // again: the tab closes
+				if open, _ := sheet(); open || !on(ch) {
+					t.Fatalf("%s V/DIV push again: sheet open %v, on %v", name, open, on(ch))
+				}
 			}
 		})
 	}

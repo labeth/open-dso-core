@@ -630,8 +630,8 @@ func (c *Controller) touchRun(m *render.Metrics, id string) {
 		c.matchMoveCursor(n)
 	case "mclear":
 		c.matchClear()
-	case "open": // a channel's chip: its key; the timebase's and the trigger's: their menu keys
-		key := arg
+	case "open": // a channel's chip: its V/DIV push (its tab); the timebase's and the trigger's: their menu keys
+		key := arg + "vdivpush"
 		switch arg {
 		case "time":
 			key = KeyHorizMenu

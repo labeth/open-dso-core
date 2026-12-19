@@ -510,7 +510,7 @@ run(async (t) => {
     await P.tap('[data-k="set50"]');
     await P.until(async () => (await P.toast()) === "Set to 50 %: no signal on C1", "Set to 50 % without a signal: the scope's notice");
     P.ok((await rows())["trig.level"].Value === lvl, "and the level stays where it was");
-    for (const [k, said] of [["print", /^PRINT: unavailable$/], ["ch1vdivpush", /^CH1 Variable: no fine V\/div/]]) {
+    for (const [k, said] of [["print", /^PRINT: unavailable$/], ["ch2", /^CH2 off$/], ["ch2", /^CH2 on$/]]) {
       await clearToast();
       await P.tap(`[data-k="${k}"]`);
       await P.until(async () => said.test(await P.toast()), "the " + k + " key: the scope's notice");
