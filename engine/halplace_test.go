@@ -69,6 +69,28 @@ func TestHALPlacesCoarseEdgeTriggers(t *testing.T) {
 	}
 }
 
+// An edge trigger on a channel that is off is the board's: the frame holds
+// no samples of the channel (placeChannels' flat stand-in), so it is
+// neither placed nor dropped, and nothing is counted as noise.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-016
+func TestHALKeepsTheTriggerOfAnOffChannel(t *testing.T) {
+	s := edgeState(hal.NormalSweep, 0)
+	s.Trigger.Configs[instrument.TrigEdge].Stages[0].Source.Index = 1
+	s.Channels[1].On = false
+	inst := instrument.New(s, nil)
+	c := startLoop(coarseBoard{halfake.New(halfake.Config{})}, inst)
+	fs := c.waitFor(t, 3)
+	c.stop()
+	for _, f := range fs {
+		if !f.Status.Triggered || f.TrigKind != sample.HardwareNode {
+			t.Fatalf("a trigger on C2, off: triggered %v kind %v", f.Status.Triggered, f.TrigKind)
+		}
+	}
+	if st := inst.Snapshot(); st.FalseTriggers != 0 {
+		t.Fatalf("%d false triggers counted on an off channel", st.FalseTriggers)
+	}
+}
+
 // exactBoard is coarseBoard with an exact trigger index.
 type exactBoard struct{ coarseBoard }
 

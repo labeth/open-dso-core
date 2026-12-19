@@ -3,6 +3,8 @@
 package engine
 
 import (
+	"slices"
+
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
@@ -16,7 +18,7 @@ import (
 // on raw codes firing on converter noise at a small signal's rail) is no
 // trigger, shown untriggered in AUTO and waited past in NORMAL, and
 // counted. A decimated record whose averages hide the crossing keeps the
-// board's index. An envelope is checked, not placed: its buckets hold
+// board's index, as does a trigger on a channel that is off. An envelope is checked, not placed: its buckets hold
 // extremes, not samples in time order.
 
 // placeSpan is the samples either side of the hardware index placeEdge
@@ -38,6 +40,12 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 		return true
 	}
 	st := spec.Stages[0]
+	if !slices.Contains(c.cur.Request().Channels, st.Source.Index) {
+		// the source is off: the board read none of its samples, and its
+		// trace is placeChannels' flat stand-in, so there is nothing to
+		// check the board's trigger on
+		return true
+	}
 	var t *sample.Trace
 	for i := range f.Traces {
 		if f.Traces[i].Ch == st.Source.Index {
