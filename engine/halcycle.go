@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -419,7 +420,47 @@ func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error
 	for _, g := range fs[1:] {
 		f.Traces = append(f.Traces, g.Traces...)
 	}
+	placeChannels(f, len(c.cur.Channels))
 	return f, nil
+}
+
+// placeChannels puts frame f's traces in channel order, one a channel of
+// the n the scope has: the frame's readers take trace i as channel i. A
+// channel off, which the board did not read, gets a flat trace at the
+// format's centre, as long as the others, that nothing shows.
+// TRLC-LINKS: REQ-DSO-001, REQ-DSO-1003
+func placeChannels(f *sample.Frame, n int) {
+	if len(f.Traces) == 0 || len(f.Traces) >= n {
+		return
+	}
+	have := f.Traces
+	placed := make([]sample.Trace, n)
+	got := make([]bool, n)
+	for _, t := range have {
+		if t.Ch >= 0 && t.Ch < n && !got[t.Ch] {
+			placed[t.Ch], got[t.Ch] = t, true
+		}
+	}
+	tmpl := have[0]
+	for ch := range placed {
+		if got[ch] {
+			continue
+		}
+		t := sample.Trace{Ch: ch, Format: tmpl.Format, PrecisionFrac: tmpl.PrecisionFrac, Valid: tmpl.Valid, Scale: tmpl.Scale, CodesPerDiv: tmpl.CodesPerDiv}
+		mid := tmpl.Format.Mid
+		if tmpl.Format.Storage == sample.U16 {
+			t.Codes16 = slices.Repeat([]uint16{uint16(mid)}, len(tmpl.Codes16)) //nolint:gosec // G115: a code of the format
+		}
+		if len(tmpl.Codes8) > 0 {
+			t.Codes8 = slices.Repeat([]uint8{tmpl.Format.Code8(mid)}, len(tmpl.Codes8))
+		}
+		if len(tmpl.Min8) > 0 {
+			t.Min8 = slices.Repeat([]uint8{tmpl.Format.Code8(mid)}, len(tmpl.Min8))
+			t.Max8 = slices.Clone(t.Min8)
+		}
+		placed[ch] = t
+	}
+	f.Traces = placed
 }
 
 // posFrac is the trigger's place across the screen in the committed
