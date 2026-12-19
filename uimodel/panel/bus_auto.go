@@ -815,9 +815,12 @@ func busTrigPosFor(lead, tdiv float64) float64 {
 // the records it reads at each: a message falls across a record's end on one
 // and whole on the next. Three steps: a message just under a step's screen
 // after the trigger (the bench DCF77's 174 ms minute at 20ms/div, 180 ms
-// past the trigger) is cut there as often as not, whole one step up.
+// past the trigger) is cut there as often as not, whole one step up. A
+// fourth for a shallow memory, whose record is little more than its screen:
+// a 333 us SPI message at 200 kHz, found at 5us/div on a 16k record, is
+// whole first on 100us/div's.
 const (
-	messageLooks   = 3
+	messageLooks   = 4
 	messageRecords = 3
 )
 
