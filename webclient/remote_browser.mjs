@@ -521,7 +521,7 @@ run(async (t) => {
     P.ok((await P.toast()) === "", "Force changes nothing the phone could read back: no toast of its own (" + await P.toast() + ")");
     // SCOPE's Adjust push opens the row the scope's Adjust tunes, by its id: CH2's Offset and V/div, not CH1's
     for (const id of ["ch2.offset", "ch2.vdiv"]) {
-      await ctrl("/button?name=ch2");
+      await ctrl("/button?name=ch2vdivpush");
       for (let i = 0; i < 12 && ((await ctrl("/status")).Sheet.Row || {}).ID !== id; i++) await ctrl("/knob?name=adjust&dir=1");
       await ctrl("/knob?name=horizpos&dir=1");
       await ctrl("/button?name=menu");
