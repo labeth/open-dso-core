@@ -115,10 +115,12 @@ func (m *Model) Change(fn func(*State) error) error {
 }
 
 // commitLocked makes s and the run memory r the wanted state once the
-// check passes; m.mu is held.
+// check passes, the trigger moved off a channel the change switched off
+// (followShownChannel); m.mu is held.
 // TRLC-LINKS: REQ-DSO-008
 func (m *Model) commitLocked(s State, r runMemory) error {
 	s.Trigger.Fill(len(s.Channels))
+	followShownChannel(m.want, &s)
 	if s.Trigger.Type != m.want.Trigger.Type && m.caps != nil {
 		if ok, why := s.Trigger.Type.Avail(m.caps()); !ok {
 			return hal.Refuse("the "+s.Trigger.Type.String()+" trigger", why)

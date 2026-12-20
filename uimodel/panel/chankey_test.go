@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/instrument"
 )
 
 // eventPanel is a board's front panel as the panel loop reads it: its
@@ -103,5 +104,28 @@ func TestChannelKeysOnThePanelLoop(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The 2 key switching off the trigger's channel moves the trigger to C1,
+// and its notice says so.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-300
+func TestChannelKeyMovesTheTrigger(t *testing.T) {
+	c, m, _ := halRig(t, 2)
+	if err := m.Change(func(st *instrument.State) error {
+		return st.Trigger.SetSource(hal.Source{Kind: hal.Analog, Index: 1}, len(st.Channels))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c.Input(key(KeyCh2))
+	if src := m.State().Trigger.Source(); src.Index != 0 || m.State().Channels[1].On {
+		t.Fatalf("2 on the trigger's channel: source %+v, C2 on %v", src, m.State().Channels[1].On)
+	}
+	if n := c.View().Notice; n != "CH2 off, trigger on C1" {
+		t.Fatalf("notice %q", n)
+	}
+	c.Input(key(KeyCh2))
+	if n := c.View().Notice; n != "CH2 on" || m.State().Trigger.Source().Index != 0 {
+		t.Fatalf("2 again: notice %q, source %+v", n, m.State().Trigger.Source())
 	}
 }

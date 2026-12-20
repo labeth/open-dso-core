@@ -141,15 +141,21 @@ func (c *Controller) keyTab(key string) {
 }
 
 // chanKey is the 1 or 2 key: it switches the channel on or off, a notice
-// saying which, and leaves any sheet as it is. The V/DIV push opens the
+// saying which (and where the trigger went, when the channel switched off
+// was its source), and leaves any sheet as it is. The V/DIV push opens the
 // channel's tab (chanMenu).
-// TRLC-LINKS: REQ-DSO-212
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-300
 func (c *Controller) chanKey(ch int) {
 	c.mu.Lock()
 	on := !c.chDisp[ch]
-	c.toastLocked(fmt.Sprintf("CH%d %s", ch+1, choose(on, "on", "off")), 900*time.Millisecond)
 	c.mu.Unlock()
+	src := c.eng.Snapshot().TrigSource
 	_ = c.setChanShown(ch, on) // never fails
+	note := fmt.Sprintf("CH%d %s", ch+1, choose(on, "on", "off"))
+	if now := c.eng.Snapshot().TrigSource; now != src {
+		note += fmt.Sprintf(", trigger on C%d", now+1)
+	}
+	c.toast(note, 1500*time.Millisecond)
 }
 
 // chanMenu is the V/DIV push: the channel's tab (coupling, probe, offset,

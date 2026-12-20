@@ -5128,3 +5128,22 @@ requirements:
   verificationCriteria: Touch goldens for every workspace and an open sheet; panel tests reach every workspace, view
     and sheet by touch and show no engine or front-end call from any gesture; the simulator's ui area and the demo
     matrix drive taps and multi-touch gestures and read no setting row changed by a gesture.
+- id: REQ-DSO-300
+  title: The trigger follows the shown channel
+  text: The instrument shall move a one-channel analog trigger off a channel being switched off to the first channel
+    still on.
+  status: implemented
+  realizes:
+  - CAP-DSO-TRIGGER
+  category: functional
+  appliesTo:
+  - FU-DSO-INSTRUMENT
+  - FU-DSO-PANEL
+  verificationMethods:
+  - test
+  verificationCriteria: An edge, pulse or runt trigger on C1 moves to C2 with its level when C1 is switched off and
+    stays on C2 when C1 comes back; a trigger set on a channel already off, the last channel switched off and a UART
+    trigger keep their source; the 2 key on the trigger's channel moves the trigger to C1 and its notice says so.
+  notes: The trigger on a channel nobody looks at fires on a signal off the screen, and a board's one-channel mode
+    (the SDS1000CML+'s 1 GS/s) runs only with the trigger on the one channel shown. Protocol, pattern and two-input
+    triggers and the serial trigger keep their sources.
