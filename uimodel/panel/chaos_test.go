@@ -69,7 +69,7 @@ func TestPanelChaos(t *testing.T) {
 				}()
 				switch rng.Intn(5) {
 				case 0, 1:
-					c.button(buttons[rng.Intn(len(buttons))])
+					tapKey(c, buttons[rng.Intn(len(buttons))])
 				case 2, 3:
 					dir := 1
 					if rng.Intn(2) == 0 {
@@ -88,7 +88,7 @@ func TestPanelChaos(t *testing.T) {
 			busy := c.autosetBusy
 			c.mu.Unlock()
 			if busy { // AUTO ran without a front end: let it finish before the next key
-				c.button(KeyAuto)
+				tapKey(c, KeyAuto)
 			}
 		}
 		close(stopRender)

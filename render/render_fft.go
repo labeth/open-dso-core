@@ -236,3 +236,24 @@ func binMax(mags []float64, k0, k1 int) float64 {
 	}
 	return m
 }
+
+// fftRange is the frequencies at the FFT plot's left and right edges, as
+// drawFFT spans them (the source channel's spectrum, the zoomed band).
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-216
+func fftRange(f *sample.Frame, hud HUD) (fLo, fHi float64, ok bool) {
+	n := hud.numChans()
+	src := (hud.FFTSrc%n + n) % n
+	for _, ch := range [2]int{src, 0} {
+		if !hud.shown(ch) {
+			continue
+		}
+		sp, good := framecalc.SpectrumHeld(f, ch, hud.SampleS)
+		if !good || len(sp.Mags) == 0 {
+			continue
+		}
+		half := len(sp.Mags)
+		kLo, kHi := fftBand(half, hud.Zoom, hud.ZoomOff)
+		return float64(kLo) / float64(half) * sp.SpanHz, float64(kHi) / float64(half) * sp.SpanHz, true
+	}
+	return 0, 0, false
+}

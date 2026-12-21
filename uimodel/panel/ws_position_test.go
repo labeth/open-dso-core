@@ -36,7 +36,7 @@ func TestPositionMovesTheTriggerInEveryWorkspace(t *testing.T) {
 	}
 	for _, p := range []place{
 		{"SCOPE", "f1", ""},
-		{"BUS packets", "f2", "next match"},
+		{"BUS packets", "f2 adjustpush", "next match"}, // entry detects nothing: the Adjust push does
 		{"BUS eye", "f2", "sample point"},
 		{"SPECTRUM FFT", "f3", "fine marker"},
 		{"SPECTRUM spectrogram", "f3", "fine marker"},
@@ -44,7 +44,7 @@ func TestPositionMovesTheTriggerInEveryWorkspace(t *testing.T) {
 		{"MEASURE", "f4", "cursor B"},
 		{"COMPARE", "f5", ""},
 	} {
-		press(t, c, p.keys)
+		press(t, c, strings.Fields(p.keys)...)
 		uart()
 		r.eng.SetTrigPosFrac(0.5)
 		if strings.HasPrefix(p.name, "SPECTRUM") && p.name != "SPECTRUM FFT" {
@@ -145,7 +145,7 @@ func TestPickerAdjustPushTriggers(t *testing.T) {
 	c := r.c
 	uart := func() { r.show(uartFrame([]string{"Hi!\r\n", "OK\r\n"}, 460800, 100e-6, 100e-9, 20000)) }
 	uart()
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	turn(c, "adjust", 1) // the second packet: "OK\r\n"
 	press(t, c, "adjustpush")

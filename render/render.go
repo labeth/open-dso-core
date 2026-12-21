@@ -301,8 +301,8 @@ func drawLine(sf Canvas, x0, y0, x1, y1 int, c Color) {
 			// arguments on the stack, and a sparse trace is a short segment
 			// per column.
 			px, p := m.pix, pack565(c)
-			step := sy * int(w)
-			o := y0*int(w) + x0
+			step := sy * m.s
+			o := y0*m.s + x0
 			for {
 				px[o] = p
 				if x0 == x1 && y0 == y1 {
@@ -323,7 +323,7 @@ func drawLine(sf Canvas, x0, y0, x1, y1 int, c Color) {
 		}
 	case *Image32:
 		if w, h := uint(m.w), uint(m.h); uint(x0) < w && uint(x1) < w && uint(y0) < h && uint(y1) < h {
-			linePx(m.pix, m.w, x0, y0, x1, y1, m.native(c))
+			linePx(m.pix, m.s, x0, y0, x1, y1, m.native(c))
 			return
 		}
 	}
@@ -474,6 +474,13 @@ func drawTraceHeld(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, 
 		}
 		if prevX >= 0 {
 			drawLine(sf, prevX, prevY, x, y, c)
+			if p.thick { // a second stroke a row lower, a column right when steep
+				if dy := y - prevY; dy > 1 || dy < -1 {
+					drawLine(sf, prevX+1, prevY, x+1, y, c)
+				} else {
+					drawLine(sf, prevX, prevY+1, x, y+1, c)
+				}
+			}
 		} else {
 			sf.SetPixel(x, y, c)
 		}
@@ -566,6 +573,11 @@ func drawDenseTrace(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool,
 		top[x], bot[x], cc[x] = int16(yTop), int16(yBot), c //nolint:gosec // G115: clamped to the plot rows (0..last) just above
 		prevY = y(cols.last[x])
 	}
+	if p.thick { // a row lower: flat runs read two pixels; edges stay one column, so dense bursts keep their gaps
+		for x := range w {
+			bot[x] = min(bot[x]+1, int16(last)) //nolint:gosec // G115: last is a plot row
+		}
+	}
 	fillSpans(sf, top[:w], bot[:w], cc[:w])
 }
 
@@ -610,7 +622,7 @@ func fillSpans(sf Canvas, top, bot []int16, cc []Color) {
 		for i, c := range cc[:min(len(cc), MaxW)] {
 			nc[i] = pack565(c)
 		}
-		fillSpansPx(m.pix, m.w, m.h, top, bot, nc[:len(cc)])
+		fillSpansPx(m.pix, m.s, m.w, m.h, top, bot, nc[:len(cc)])
 	case *Image32:
 		sc := getSpanScratch()
 		defer spanScratchPool.Put(sc)
@@ -618,7 +630,7 @@ func fillSpans(sf Canvas, top, bot []int16, cc []Color) {
 		for i, c := range cc[:min(len(cc), MaxW)] {
 			nc[i] = m.native(c)
 		}
-		fillSpansPx(m.pix, m.w, m.h, top, bot, nc[:len(cc)])
+		fillSpansPx(m.pix, m.s, m.w, m.h, top, bot, nc[:len(cc)])
 	default:
 		for x := range top {
 			vline(sf, x, int(top[x]), int(bot[x]), cc[x])
@@ -629,12 +641,12 @@ func fillSpans(sf Canvas, top, bot []int16, cc []Color) {
 // fillSpansPx is fillSpans on a w×h page of pixels px, the colours in its
 // format.
 // TRLC-LINKS: REQ-DSO-021
-func fillSpansPx[P pixel](px []P, w, h int, top, bot []int16, cc []P) {
+func fillSpansPx[P pixel](px []P, s, w, h int, top, bot []int16, cc []P) {
 	// Spans arrive clipped to [0,h) by drawDenseTrace; clip again for any
 	// other caller so vlinePx may assume it.
 	vl := func(x, y0, y1 int, c P) {
 		if x < w {
-			vlinePx(px, w, x, max(y0, 0), min(y1, h-1), c)
+			vlinePx(px, s, x, max(y0, 0), min(y1, h-1), c)
 		}
 	}
 	var line [spanBlock]P // a row of the block's colour
@@ -650,7 +662,7 @@ func fillSpansPx[P pixel](px []P, w, h int, top, bot []int16, cc []P) {
 			}
 		}
 		if cBot-cTop < 8 { // little in common
-			if denseBlock(px, w, h, top[x0:x1], bot[x0:x1], cc[x0:x1], x0) {
+			if denseBlock(px, s, w, h, top[x0:x1], bot[x0:x1], cc[x0:x1], x0) {
 				continue
 			}
 			for x := x0; x < x1; x++ { // a column at a time
@@ -665,7 +677,7 @@ func fillSpansPx[P pixel](px []P, w, h int, top, bot []int16, cc []P) {
 			lineC, lined = c, true
 		}
 		for r := int(cTop); r <= int(cBot); r++ {
-			copy(px[r*w+x0:r*w+x1], line[:x1-x0])
+			copy(px[r*s+x0:r*s+x1], line[:x1-x0])
 		}
 		for x := x0; x < x1; x++ {
 			vl(x, int(top[x]), int(cTop)-1, c)
@@ -679,7 +691,7 @@ func fillSpansPx[P pixel](px []P, w, h int, top, bot []int16, cc []P) {
 // columns), and reports whether it did: a row costs a compare a column but
 // its stores are sequential, where a column's each wait on a cache line.
 // TRLC-LINKS: REQ-DSO-021
-func denseBlock[P pixel](px []P, w, h int, top, bot []int16, cc []P, x0 int) bool {
+func denseBlock[P pixel](px []P, s, w, h int, top, bot []int16, cc []P, x0 int) bool {
 	nb := len(top)
 	if nb > spanBlock || x0+nb > w {
 		return false
@@ -700,7 +712,7 @@ func denseBlock[P pixel](px []P, w, h int, top, bot []int16, cc []P, x0 int) boo
 		return false
 	}
 	for r := rTop; r <= rBot; r++ {
-		spanRow(px[int(r)*w+x0:int(r)*w+x0+nb], t0[:nb], ht[:nb], cc[:nb], r)
+		spanRow(px[int(r)*s+x0:int(r)*s+x0+nb], t0[:nb], ht[:nb], cc[:nb], r)
 	}
 	return true
 }
@@ -980,6 +992,14 @@ func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 		renderTouch(sf, f, hud, live, persist)
 		return
 	}
+	// The frame's plot is its own: over a hardware waveform renderer, whose
+	// plane sits where the earlier layout's plot is, the earlier layout stays.
+	if hud.UI.Layout.Shell && underOf(sf).Empty() {
+		shellSlotShown.Store(true)
+		renderShell(sf, f, hud, live, persist)
+		return
+	}
+	shellSlotShown.Store(false)
 	render(sf, f, hud, live, persist...)
 }
 
@@ -1151,7 +1171,9 @@ func drawYT(sf, traceTarget Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		drawMath(traceTarget, p, f, hud, win, xc, posFrac)
 	}
 	drawRefs(traceTarget, p, hud)
-	if hud.DecProto != 0 {
+	if hud.DecProto != 0 && p.m.window {
+		drawShellDecode(sf, p, f, hud, win, xc, posFrac)
+	} else if hud.DecProto != 0 {
 		drawDecode(sf, p, f, hud, win, xc, posFrac)
 	}
 }
@@ -1167,7 +1189,7 @@ func drawEnvelopes(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		if hud.Ch[ch].Inv { // INVS mirrors the band: min'=inv(max), max'=inv(min)
 			mn, mx = invertCodes(mx), invertCodes(mn)
 		}
-		drawEnvelope(sf, p, mn, mx, f.Min8Len(), chanColor(ch), hud.Ch[ch].Zoom)
+		drawEnvelope(sf, p, mn, mx, f.Min8Len(), p.chanCol(ch), hud.Ch[ch].Zoom)
 	}
 }
 
@@ -1187,11 +1209,11 @@ func drawChan(traceTarget Canvas, p plotArea, f *sample.Frame, hud HUD, ch, vali
 		codes = invertCodes(codes)
 	}
 	if zoomed {
-		drawTraceID(traceTarget, p, traceID{f.Seq, zoomTraceID + ch, c.Cpl, c.Inv}, codes, zw.win, zw.xc, false, chanColor(ch), zw.posFrac, c.Zoom)
+		drawTraceID(traceTarget, p, traceID{f.Seq, zoomTraceID + ch, c.Cpl, c.Inv}, codes, zw.win, zw.xc, false, p.chanCol(ch), zw.posFrac, c.Zoom)
 	} else if q := fineQ(p, f, c, ch, valid); q != nil {
-		drawFineTrace(traceTarget, p, q, heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), chanColor(ch), rec.posFrac, c.Zoom)
+		drawFineTrace(traceTarget, p, q, heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.Zoom)
 	} else {
-		drawTraceHeld(traceTarget, p, traceID{f.Seq, 1 + ch, c.Cpl, c.Inv}, codes, heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), chanColor(ch), rec.posFrac, c.Zoom)
+		drawTraceHeld(traceTarget, p, traceID{f.Seq, 1 + ch, c.Cpl, c.Inv}, codes, heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.Zoom)
 	}
 }
 

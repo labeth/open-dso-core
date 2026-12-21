@@ -577,19 +577,19 @@ func drawEyePlot(sf Canvas, p plotArea, e *wsview.EyePane) {
 		for i, c := range sh {
 			n[i] = pack565(c)
 		}
-		eyeCells(sf, m.pix, sm.W, sm.H, e, x0, y1, sh, n, i1, i2, i3)
+		eyeCells(sf, m.pix, m.s, m.w, m.h, e, x0, y1, eh, sh, n, i1, i2, i3)
 	case *Image32:
 		var n [4]uint32
 		for i, c := range sh {
 			n[i] = m.native(c)
 		}
-		eyeCells(sf, m.pix, sm.W, sm.H, e, x0, y1, sh, n, i1, i2, i3)
+		eyeCells(sf, m.pix, m.s, m.w, m.h, e, x0, y1, eh, sh, n, i1, i2, i3)
 	default:
-		eyeCells[uint16](sf, nil, sm.W, sm.H, e, x0, y1, sh, [4]uint16{}, i1, i2, i3)
+		eyeCells[uint16](sf, nil, 0, sm.W, sm.H, e, x0, y1, eh, sh, [4]uint16{}, i1, i2, i3)
 	}
 	if e.HasBox {
 		xa, xb := x0+2*e.Box[0], x0+2*e.Box[2]
-		ya, yb := y1+2*e.Box[1], y1+2*e.Box[3]
+		ya, yb := y1+eyeRowY(e.Box[1], e.Rows, eh), y1+eyeRowY(e.Box[3], e.Rows, eh)
 		if xb > xa && yb > ya {
 			dashRect(sf, xa, ya, xb-xa+1, yb-ya+1, colTrig)
 			fillRect(sf, xa+3, ya+3, TextWidth("EYE OPENING", 1)+4, 10, colBG)
@@ -597,7 +597,7 @@ func drawEyePlot(sf Canvas, p plotArea, e *wsview.EyePane) {
 		}
 	}
 	xs := x0 + 2*e.SampleCol
-	yt := y1 + 2*e.ThreshRow
+	yt := y1 + eyeRowY(e.ThreshRow, e.Rows, eh)
 	vdash(sf, xs, y1, y1+eh-1, colCursor)
 	hdash(sf, x0, x0+2*cols, yt, colCursor)
 	DrawText(sf, xs+3, y1+3, "S", colCursor, 1)
@@ -610,11 +610,14 @@ func drawEyePlot(sf Canvas, p plotArea, e *wsview.EyePane) {
 // shades sh, the counts' thresholds i1..i3: straight into a w×h page of
 // pixels px (n the shades in its format), else through sf.
 // TRLC-LINKS: REQ-DSO-215
-func eyeCells[P pixel](sf Canvas, px []P, w, h int, e *wsview.EyePane, x0, y1 int, sh [4]Color, n [4]P, i1, i2, i3 uint64) {
+func eyeCells[P pixel](sf Canvas, px []P, s, w, h int, e *wsview.EyePane, x0, y1, eh int, sh [4]Color, n [4]P, i1, i2, i3 uint64) {
 	for r := range e.Rows {
-		y := y1 + 2*r
+		y := y1 + eyeRowY(r, e.Rows, eh)
 		if y+1 >= h-12 {
 			break
+		}
+		if y1+eyeRowY(r+1, e.Rows, eh) == y {
+			continue // squeezed: the row shares its pixels with the next
 		}
 		for c, v := range e.Grid[r*e.Cols : (r+1)*e.Cols] {
 			if v == 0 {
@@ -632,9 +635,9 @@ func eyeCells[P pixel](sf Canvas, px []P, w, h int, e *wsview.EyePane, x0, y1 in
 			}
 			x := x0 + 2*c
 			if px != nil && x >= 0 && x+1 < w && y >= 0 { // the 2x2 cell straight into the pixels
-				o := y*w + x
+				o := y*s + x
 				px[o], px[o+1] = n[k], n[k]
-				o += w
+				o += s
 				px[o], px[o+1] = n[k], n[k]
 				continue
 			}
@@ -1468,4 +1471,15 @@ func busErrorHint(err string) string {
 		return "Its frames come but fail their check: a corrupt line, or the BUS sheet's settings (Utility)."
 	}
 	return "Use a faster time/div, or check the protocol on the BUS sheet (Utility)."
+}
+
+// eyeRowY is the eye's row r from the plot's top: 2 px a row, or squeezed
+// to rows rows in eh pixels when they do not fit (the instrument frame's
+// plot is lower than the grid the panel folds).
+// TRLC-LINKS: REQ-DSO-215
+func eyeRowY(r, rows, eh int) int {
+	if 2*rows <= eh || rows <= 0 {
+		return 2 * r
+	}
+	return r * eh / rows
 }

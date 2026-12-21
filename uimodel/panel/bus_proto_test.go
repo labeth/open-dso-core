@@ -76,7 +76,7 @@ func linFrameRecord() *sample.Frame {
 func TestBusEntryFramesALINBus(t *testing.T) {
 	r := newViewRig(t)
 	r.show(linFrameRecord())
-	press(t, r.c, "f2")
+	press(t, r.c, "f2", "adjustpush")
 	r.show(linFrameRecord())
 	s := r.c.snap()
 	if s.decProto != framecalc.ProtoLIN || s.decBaud != 19200 || s.decChA != 0 {

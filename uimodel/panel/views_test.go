@@ -316,12 +316,13 @@ func TestWorkspaceScreens(t *testing.T) {
 		t.Fatalf("SCOPE Adjust tag %+v", v.Scope)
 	}
 
-	// BUS: auto-detects the UART and lists its packets.
+	// BUS: entered, it detects nothing; the Adjust push auto-detects the
+	// UART and lists its packets.
 	uart := func() {
 		r.show(uartFrame([]string{"Hello, scope!\r\n", "T=21.5C\r\n"}, 460800, 120e-6, 100e-9, 20000))
 	}
 	uart()
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	v := r.shot("bus_packets")
 	if v.Bus == nil || v.Bus.Off || len(v.Bus.Lines) == 0 {
@@ -403,7 +404,7 @@ func TestWorkspaceScreens(t *testing.T) {
 	r.shot("measure_all")
 	press(t, c, "f4")
 
-	// COMPARE: the rows; stacking a master; the master tested.
+	// COMPARE: the rows; the master's review; stacking it; the master tested.
 	press(t, c, "f5")
 	for range 8 {
 		tone()
@@ -412,7 +413,11 @@ func TestWorkspaceScreens(t *testing.T) {
 	if v := r.shot("compare"); v.Cmp == nil {
 		t.Fatal("COMPARE pane missing")
 	}
-	press(t, c, "f5")
+	press(t, c, "f5") // again: the master review
+	if v := r.shot("compare_review"); v.Confirm == nil || v.Confirm.Keys[4].Label != "Start" {
+		t.Fatalf("master review %+v", v.Confirm)
+	}
+	press(t, c, "f5") // Start
 	r.show(toneFrame("block average 20/64 (waveform aligned)"))
 	if v := r.shot("compare_stacking"); !v.Cmp.Rows[cmpMaster].Bar {
 		t.Fatalf("stacking row %+v", v.Cmp.Rows[cmpMaster])

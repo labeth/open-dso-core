@@ -25,7 +25,7 @@ func EncodePNGOver(ui Canvas, under *image.RGBA) []byte {
 	for y := range sm.H {
 		src := under.Pix[y*under.Stride : y*under.Stride+4*sm.W]
 		for x := range sm.W {
-			c := m.pix[y*sm.W+x] | m.opaque
+			c := m.pix[y*m.s+x] | m.opaque
 			o, so := (y*sm.W+x)*4, 4*x
 			a := c >> 24
 			for i, v := range [3]uint32{c >> 16 & 0xff, c >> 8 & 0xff, c & 0xff} {

@@ -77,10 +77,11 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 func (c *Controller) Input(ev hal.InputEvent) {
 	switch ev.Kind {
 	case hal.KeyEvent:
+		key, _ := KeyName(ev.Key)
 		if !ev.Down {
+			c.keyUp(key) // a review the key opened is armed; its presses count again
 			return
 		}
-		key, _ := KeyName(ev.Key)
 		if !c.hasKey(key) {
 			return
 		}
@@ -136,6 +137,9 @@ func (c *Controller) button(key string) {
 		return
 	}
 	defer c.afterInput()
+	if !c.keyDown(key) || c.confirmKey(key) {
+		return // a held key's auto-repeat, or the open review's key
+	}
 	switch key {
 	case KeyRunStop:
 		if c.streaming() { // Stream: STOP ends the stream (manual trigger), RUN restarts it
@@ -360,5 +364,6 @@ func (c *Controller) touch(x, y int) {
 	}
 	if key, ok := KeyName(fn(x, y)); ok {
 		c.lcdButton(key)
+		c.keyUp(key) // a tap is press and release
 	}
 }

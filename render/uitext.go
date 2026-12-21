@@ -1,0 +1,206 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-RENDER
+
+package render
+
+import "github.com/labeth/open-dso-core/design"
+
+// The instrument frame's text (design-system.md, Typography): Noto Sans and
+// Noto Sans Mono rasterised at 11 to 13 px with 4-bit coverage
+// (design.UIFaces), blended over what is under each glyph. A glyph's fully
+// covered pixels are a store; the edges cost a read and a blend.
+
+// Face is a design face (design.Sans12, …).
+type Face = design.Face
+
+// The faces the frame draws with.
+const (
+	fSans   = design.Sans12
+	fSansB  = design.Sans12B
+	fChoice = design.Sans13B
+	fMono   = design.Mono12
+	fMonoB  = design.Mono12B
+	fAxis   = design.Sans11
+)
+
+// uiFace is face f's glyph table.
+func uiFace(f Face) *design.UIFace { return design.UIFaces[f] }
+
+// UIWidth is the width string s takes in face f.
+// TRLC-LINKS: REQ-DSO-021
+func UIWidth(s string, f Face) int {
+	ft := uiFace(f)
+	w := 0
+	for _, r := range s {
+		if g := ft.Glyph(r); g != nil {
+			w += int(g.Adv)
+		}
+	}
+	return w
+}
+
+// capBox is face f's capital height and its top row in the text cell: text
+// centred in a bar centres its capitals, not the cell with its descender.
+// TRLC-LINKS: REQ-DSO-021
+func capBox(f Face) (top, h int) {
+	g := uiFace(f).Glyph('H')
+	return int(g.Y), int(g.H)
+}
+
+// textY is the cell top that centres face f's capitals in rows y0..y0+h-1.
+// TRLC-LINKS: REQ-DSO-021
+func textY(f Face, y0, h int) int {
+	top, ch := capBox(f)
+	return y0 + (h-ch+1)/2 - top
+}
+
+// UIText draws s in face f and colour c with its text cell's top-left at
+// (x, y), and returns the pen's x after it.
+// TRLC-LINKS: REQ-DSO-021
+func UIText(sf Canvas, x, y int, s string, c Color, f Face) int {
+	ft := uiFace(f)
+	for _, r := range s {
+		g := ft.Glyph(r)
+		if g == nil {
+			continue
+		}
+		if g.W > 0 {
+			drawUIGlyph(sf, x+int(g.X), y+int(g.Y), g, c)
+		}
+		x += int(g.Adv)
+	}
+	return x
+}
+
+// UITextRight draws s ending at xr; it returns where it starts.
+// TRLC-LINKS: REQ-DSO-021
+func UITextRight(sf Canvas, xr, y int, s string, c Color, f Face) int {
+	x := xr - UIWidth(s, f)
+	UIText(sf, x, y, s, c, f)
+	return x
+}
+
+// UITextMid draws s centred on column xm.
+// TRLC-LINKS: REQ-DSO-021
+func UITextMid(sf Canvas, xm, y int, s string, c Color, f Face) {
+	UIText(sf, xm-UIWidth(s, f)/2, y, s, c, f)
+}
+
+// fitText is s cut to width w in face f, ending in "…" when cut.
+// TRLC-LINKS: REQ-DSO-021
+func fitText(s string, w int, f Face) string {
+	if UIWidth(s, f) <= w {
+		return s
+	}
+	ell := UIWidth("…", f)
+	ft := uiFace(f)
+	x := 0
+	for i, r := range s {
+		if g := ft.Glyph(r); g != nil {
+			if x+int(g.Adv)+ell > w {
+				return s[:i] + "…"
+			}
+			x += int(g.Adv)
+		}
+	}
+	return s
+}
+
+// drawUIGlyph draws glyph g's coverage with its top-left at (x, y).
+// TRLC-LINKS: REQ-DSO-021
+func drawUIGlyph(sf Canvas, x, y int, g *design.UIGlyph, c Color) {
+	w, h := int(g.W), int(g.H)
+	cov := g.Coverage()
+	switch m := sf.(type) {
+	case *Image565:
+		if x >= 0 && y >= 0 && x+w <= m.w && y+h <= m.h {
+			glyph565(m.pix, m.s, y*m.s+x, w, h, cov, c)
+			return
+		}
+	case *Image32:
+		if x >= 0 && y >= 0 && x+w <= m.w && y+h <= m.h {
+			glyph32(m.pix, m.s, y*m.s+x, w, h, cov, c, m.opaque)
+			return
+		}
+	}
+	for r := range h {
+		for k := range w {
+			a := cov[r*w+k]
+			if a == 0 {
+				continue
+			}
+			if a == 15 {
+				sf.SetPixel(x+k, y+r, c)
+				continue
+			}
+			sf.SetPixel(x+k, y+r, blend(sf.At(x+k, y+r), c, uint32(a)))
+		}
+	}
+}
+
+// blend is c over dst at coverage a of 15.
+// TRLC-LINKS: REQ-DSO-021
+func blend(dst, c Color, a uint32) Color {
+	dr, dg, db := dst.channels()
+	cr, cg, cb := c.channels()
+	mix := func(d, s uint8) uint8 { return uint8((uint32(d)*(15-a) + uint32(s)*a + 7) / 15) } //nolint:gosec // a blend of two bytes is a byte
+	return RGB(mix(dr, cr), mix(dg, cg), mix(db, cb))
+}
+
+// glyph565 blends a glyph's coverage into RGB565 pixels from offset o, rows
+// s apart: in 5- and 6-bit channels, so no colour is unpacked a pixel.
+// TRLC-LINKS: REQ-DSO-021
+func glyph565(px []uint16, s, o, w, h int, cov string, c Color) {
+	p := pack565(c)
+	// The three channels spread apart in one word (green high, red, blue
+	// low), with room above each for a 4-bit factor: one multiply blends
+	// all three.
+	src := (uint32(p) | uint32(p)<<16) & mask565
+	i := 0
+	for range h {
+		row := px[o : o+w]
+		for k := range row {
+			a := uint32(cov[i])
+			i++
+			switch a {
+			case 0:
+			case 15:
+				row[k] = p
+			default:
+				d := (uint32(row[k]) | uint32(row[k])<<16) & mask565
+				d = (d + (src-d)*(a+a>>3)>>4) & mask565
+				row[k] = uint16(d | d>>16) //nolint:gosec // the 16 bits of a 565 colour
+			}
+		}
+		o += s
+	}
+}
+
+// mask565 picks RGB565's channels out of a pixel spread over 32 bits.
+const mask565 = 0x07e0f81f
+
+// glyph32 is glyph565 on 32-bit pixels.
+// TRLC-LINKS: REQ-DSO-021
+func glyph32(px []uint32, s, o, w, h int, cov string, c Color, opaque uint32) {
+	p := uint32(c) | opaque
+	cr, cg, cb := p>>16&0xff, p>>8&0xff, p&0xff
+	i := 0
+	for range h {
+		row := px[o : o+w]
+		for k := range row {
+			a := uint32(cov[i])
+			i++
+			switch a {
+			case 0:
+			case 15:
+				row[k] = p
+			default:
+				d := row[k]
+				r := ((d>>16&0xff)*(15-a) + cr*a + 7) / 15
+				g := ((d>>8&0xff)*(15-a) + cg*a + 7) / 15
+				b := ((d&0xff)*(15-a) + cb*a + 7) / 15
+				row[k] = 0xff000000 | r<<16 | g<<8 | b
+			}
+		}
+		o += s
+	}
+}

@@ -53,14 +53,14 @@ func TestMasterRefusedWhileTheSourceDoesNotRepeat(t *testing.T) {
 	if !strings.Contains(c.View().Cmp.Again, "needs a stable trigger") {
 		t.Fatalf("again: %q", c.View().Cmp.Again)
 	}
-	press(t, c, "f5")
+	press(t, c, "f5", "f5") // again: the review, then its Start
 	if c.stack != nil || r.eng.Snapshot().AcqMode != 0 || !strings.Contains(c.View().Notice, "set a stable trigger, or quieten its noise") {
 		t.Fatalf("stacked on noise: stack %v acq %d notice %q", c.stack != nil, r.eng.Snapshot().AcqMode, c.View().Notice)
 	}
 }
 
-// A master: COMPARE again averages N captures of the trigger source with
-// the engine's Average, stores the result as REF A, builds the mask from
+// A master: COMPARE again opens its review, whose Start averages N captures
+// of the trigger source with the engine's Average, stores the result as REF A, builds the mask from
 // it, restores the acquisition and starts the test with zeroed counters;
 // COMPARE again while stacking cancels and restores.
 // TRLC-LINKS: REQ-DSO-218
@@ -72,7 +72,7 @@ func TestMasterStacksStoresAndTests(t *testing.T) {
 	for range 8 {
 		r.show(toneFrame(""))
 	}
-	press(t, c, "f5")
+	press(t, c, "f5", "f5") // again: the review, then its Start
 	if st := r.eng.Snapshot(); c.stack == nil || st.AcqMode != engine.AcqAverage || st.AvgCount != 64 {
 		t.Fatalf("not stacking: acq %d avg %d", st.AcqMode, st.AvgCount)
 	}
@@ -80,7 +80,7 @@ func TestMasterStacksStoresAndTests(t *testing.T) {
 	if st := r.eng.Snapshot(); c.stack != nil || st.AcqMode != 0 || st.AvgCount != 4 {
 		t.Fatalf("cancel: acq %d avg %d", st.AcqMode, st.AvgCount)
 	}
-	press(t, c, "f5")
+	press(t, c, "f5", "f5")
 	r.show(toneFrame("block average 30/64 (waveform aligned)"))
 	if n, of, _, ok := c.stackStatus(); !ok || n != 30 || of != 64 {
 		t.Fatalf("progress %d/%d", n, of)
@@ -161,7 +161,7 @@ func TestMasterRefusedInAverage(t *testing.T) {
 	r.eng.SetAcqMode(engine.AcqAverage)
 	r.eng.set(func(st *instrument.Stats) { st.AvgCount = 16 })
 	press(t, c, "f5")
-	press(t, c, "f5") // again: stack
+	press(t, c, "f5", "f5") // again: the review, then its Start
 	st := r.eng.Snapshot()
 	if c.stack != nil || st.AcqMode != engine.AcqAverage || st.AvgCount != 16 {
 		t.Fatalf("stacked from Average: stack %v acq %d avg %d", c.stack != nil, st.AcqMode, st.AvgCount)
@@ -300,7 +300,7 @@ func TestRingingAcrossAColumnStillRepeats(t *testing.T) {
 		step()
 		r.show(spikeFrame([]int{-8, -2}[i%2])) // the spike at -3 or +3 about the boundary
 	}
-	if again := c.View().Cmp.Again; !strings.HasSuffix(again, "stack master") {
+	if again := c.View().Cmp.Again; !strings.HasSuffix(again, "review master") {
 		t.Fatalf("again: %q, caption %q", again, func() string { s, _ := c.RepeatCaption(); return s }())
 	}
 }

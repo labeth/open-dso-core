@@ -24,7 +24,7 @@ func TestBusPacketTools(t *testing.T) {
 	c := r.c
 	uart := func() { r.show(uartFrame([]string{"AB\r\n", "Hi!\r\n", "OK\r\n"}, 460800, 100e-6, 100e-9, 20000)) }
 	uart()
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	v := c.View()
 	if len(v.Bus.Lines) < 6 || v.Bus.Lines[0].Str != "AB.." || v.Bus.Lines[0].Hex[0] != "41" || !v.Bus.Lines[0].Sel {
@@ -78,7 +78,7 @@ func TestBusEyeTools(t *testing.T) {
 	c := r.c
 	uart := func() { r.show(uartFrame([]string{"Hello, eye!\r\n"}, 460800, 60e-6, 100e-9, 20000)) }
 	uart()
-	press(t, c, "f2", "f2")
+	press(t, c, "f2", "adjustpush", "f2")
 	for range 4 {
 		uart()
 	}
@@ -153,7 +153,7 @@ func TestBusEyeAccumulatesAnSPIBus(t *testing.T) {
 	c := r.c
 	frame := func(k int) *sample.Frame { return prbsSPIFrame(500e-9, 24e-9, 5000, 3+float64(k)*0.37) }
 	r.show(frame(0))
-	press(t, c, "f2") // BUS finds the bus
+	press(t, c, "f2", "adjustpush") // BUS finds the bus
 	if d, _ := c.Snapshot(); d.DecProto == 0 {
 		t.Fatalf("BUS found no bus: %q", c.View().Notice)
 	}
@@ -194,7 +194,7 @@ func TestBusEyeFoldsOnlyFullRateFrames(t *testing.T) {
 	c := r.c
 	raw := func(k int) *sample.Frame { return prbsSPIFrame(500e-9, 24e-9, 5000, 3+float64(k)*0.37) }
 	r.show(raw(0))
-	press(t, c, "f2") // BUS finds the bus
+	press(t, c, "f2", "adjustpush") // BUS finds the bus
 	if d, _ := c.Snapshot(); d.DecProto == 0 {
 		t.Fatalf("BUS found no bus: %q", c.View().Notice)
 	}
@@ -300,7 +300,7 @@ func TestBusListNamesAddressAndFault(t *testing.T) {
 		r.show(f)
 	}
 	show(false)
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	show(false)
 	ln := c.View().Bus.Lines
 	if len(ln) == 0 || ln[0].Addr != "24 W" || ln[0].Fault != "" {

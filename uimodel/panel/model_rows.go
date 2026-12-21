@@ -1478,7 +1478,7 @@ func cmpRows() []*row {
 			if s.stacking {
 				return []act{{id: "cancel", t: "Cancel", run: func(c *Controller) error { c.stackCancel("", false); return nil }}}
 			}
-			return []act{{id: "stack", t: "Stack now", run: (*Controller).stackStart}}
+			return []act{{id: "stack", t: "Stack now", run: (*Controller).stackMasterAct}}
 		},
 		status: func(s *sv) string {
 			if s.stacking {
@@ -1859,6 +1859,7 @@ func busTabRows() []*row {
 	rows := append([]*row{proto, format}, streamRows()...)
 	rows = append(rows, baud, rate, parity, uartLineRow(), line, scl, sda, clk, data, spiMode, bitOrder)
 	rows = append(rows, spiTimingRows(isSPI)...)
+	rows = append(rows, busDetectRow())
 	rows = append(rows, layerRows()...)
 	return append(rows, match, arm, addr, receiverRow())
 }
@@ -2004,6 +2005,36 @@ func depthText(n int) string {
 	return strconv.Itoa(n)
 }
 
+// busDetectRow is the BUS tab's explicit Auto-detect: entering BUS detects
+// nothing, so this (or the BUS pane's Adjust push, or AUTO in BUS) is how a
+// detection starts. Its help warns of the time/div first and names the
+// manual route.
+// TRLC-LINKS: REQ-DSO-214
+func busDetectRow() *row {
+	return &row{
+		id: "bus.auto_detect", label: "Auto-detect", kind: wsview.Action,
+		help: "Detect the bus on CH1/CH2 and fill in the protocol and its settings. It may change the time/div " +
+			"(restored when no bus is found). By hand instead: set Protocol, the lines and the rate above.",
+		acts: func(s *sv) []act {
+			return []act{{id: "detect", t: "Auto-detect", dim: s.ui.busDetecting, run: func(c *Controller) error {
+				if !c.snap().ui.busDetecting {
+					c.autoDecodeBus()
+				}
+				return nil
+			}}}
+		},
+		status: func(s *sv) string {
+			switch {
+			case s.ui.busDetecting:
+				return "Detecting..."
+			case s.ui.busFailed:
+				return "No bus found"
+			}
+			return "Ready"
+		},
+	}
+}
+
 // ---- FILE ----
 
 // fileRows are the FILE tab's setup slots.
@@ -2013,10 +2044,10 @@ func fileRows() []*row {
 	for n := 1; n <= setupSlots; n++ {
 		rows = append(rows, &row{
 			id: fmt.Sprintf("file.setup%d", n), label: fmt.Sprintf("Setup %2d", n), kind: wsview.Slot, slot: n,
-			help: fmt.Sprintf("Setup memory %d: Save stores every setting and the workspace; Recall restores them.", n),
+			help: fmt.Sprintf("Setup memory %d: Save stores every setting and the workspace (over a used slot, Replace asks first); Recall restores them, not a waveform.", n),
 			acts: func(s *sv) []act {
 				return []act{
-					{id: "save", t: "Save", run: func(c *Controller) error { return c.saveSlot(n) }},
+					{id: "save", t: choose(s.slotUsed[n], "Replace", "Save"), run: func(c *Controller) error { return c.saveSlotAct(n) }},
 					{id: "recall", t: "Recall", dim: !s.slotUsed[n], run: func(c *Controller) error { return c.recallSlot(n) }},
 				}
 			},

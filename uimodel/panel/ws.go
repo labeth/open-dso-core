@@ -148,6 +148,13 @@ type uiState struct {
 	masterT      time.Time
 	hasMaster    bool
 
+	// confirm is the review open before a write (confirm.go); keyNow is the
+	// key being handled, mute a key whose presses count for nothing until
+	// it is released (its auto-repeat).
+	confirm confirmState
+	keyNow  string
+	mute    string
+
 	// The touch-first layout's state the view shows (touch.go): a selection
 	// box being drawn, each tab's first row shown and the focus it followed,
 	// a row's open chooser (its row, presets or options, first choice

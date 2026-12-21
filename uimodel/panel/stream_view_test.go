@@ -113,7 +113,7 @@ func streamRig(t *testing.T) (*viewRig, *viewStream, func()) {
 func TestBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	if d, _ := c.Snapshot(); d.DecProto != 2 {
 		t.Fatalf("BUS entry decoded protocol %d, want UART", d.DecProto)
@@ -191,7 +191,7 @@ func TestBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 func TestBusStreamViewEndsWithTheWorkspace(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	press(t, c, "f2", "f2")
 	if n, _ := rs.counts(); n != 1 {
@@ -225,7 +225,7 @@ func TestBusStreamViewWithNoBus(t *testing.T) {
 	rs := &viewStream{}
 	c.SetDecodeStream(rs)
 	r.show(smallFrame())
-	press(t, c, "f2") // finds no bus
+	press(t, c, "f2", "adjustpush") // finds no bus
 	press(t, c, "f2", "f2")
 	v := c.View()
 	if v.Bus == nil || !v.Bus.Off || v.Bus.Msg[0].Text != "NO BUS FOUND" || !strings.HasPrefix(v.Bus.Msg[1].Text, "Push Adjust: detect the bus") {
@@ -251,7 +251,7 @@ func TestBusStreamViewWithNoBus(t *testing.T) {
 func TestStreamRowShowsTheStreamView(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	press(t, c, "f1")
 	set(t, c, "bus.stream", "On")
@@ -277,7 +277,7 @@ func TestStreamStartWaitsForAFrameOfTheBus(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, rs, uart := streamRig(t)
 		c := r.c
-		press(t, c, "f2")
+		press(t, c, "f2", "adjustpush")
 		uart() // the bus decoded
 		r.show(smallFrame())
 		go func() {

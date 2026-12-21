@@ -31,6 +31,9 @@ type Metrics struct {
 	SaverW, SaverH int
 	// DivsH and DivsV are the graticule's divisions across and down.
 	DivsH, DivsV int
+	// window marks a window's table (winMetrics): a plot inside the
+	// instrument frame, not a screen.
+	window bool
 }
 
 // defaultCodesPerDiv is the codes a division on the 8-bit view of a trace

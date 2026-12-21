@@ -94,13 +94,14 @@ type Image565 struct {
 	pix  []uint16
 	m    *Metrics
 	w, h int // m's, held here: the fast paths read them per segment
+	s    int // the row pitch in pixels: w, or the whole page's in a window (windowOf)
 }
 
 // NewImage565 returns a blank (black) RGB565 page of screen m's size.
 // TRLC-LINKS: REQ-DSO-021
 func NewImage565(m *Metrics) *Image565 {
 	pix := make([]uint16, m.W*m.H)
-	return &Image565{Pix: unsafe.Slice((*byte)(unsafe.Pointer(&pix[0])), 2*len(pix)), pix: pix, m: m, w: m.W, h: m.H} //nolint:gosec // the words' own bytes, little-endian as the panel takes them
+	return &Image565{Pix: unsafe.Slice((*byte)(unsafe.Pointer(&pix[0])), 2*len(pix)), pix: pix, m: m, w: m.W, h: m.H, s: m.W} //nolint:gosec // the words' own bytes, little-endian as the panel takes them
 }
 
 // Format is RGB565.
@@ -117,7 +118,7 @@ func (m *Image565) SetPixel(x, y int, c Color) {
 	if uint(x) >= uint(m.w) || uint(y) >= uint(m.h) {
 		return
 	}
-	m.pix[y*m.w+x] = pack565(c)
+	m.pix[y*m.s+x] = pack565(c)
 }
 
 // px is the page's pixels as RGB565 words (little-endian, native on ARM and
@@ -129,11 +130,11 @@ func (m *Image565) px() []uint16 { return m.pix }
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image565) Fill(c Color) {
 	p := pack565(c)
-	if p == 0 { // black: a memclr, not the row copies
+	if p == 0 && m.s == m.w { // black: a memclr, not the row copies
 		clear(m.pix)
 		return
 	}
-	fillPx(m.pix, m.w, m.h, 0, 0, m.w, m.h, p)
+	fillPx(m.pix, m.s, m.w, m.h, 0, 0, m.w, m.h, p)
 }
 
 // At reads one pixel (Transparent off the page).
@@ -142,7 +143,7 @@ func (m *Image565) At(x, y int) Color {
 	if uint(x) >= uint(m.w) || uint(y) >= uint(m.h) {
 		return Transparent
 	}
-	return c565(m.pix[y*m.w+x])
+	return c565(m.pix[y*m.s+x])
 }
 
 // FadeToBlack dims every pixel toward black by 1/4 (the persistence decay
@@ -150,15 +151,17 @@ func (m *Image565) At(x, y int) Color {
 // full brightness thus glow and fade over ~8 frames.
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image565) FadeToBlack() {
-	p := m.px()
-	for i, c := range p {
-		if c == 0 {
-			continue
+	for y := range m.h {
+		p := m.pix[y*m.s : y*m.s+m.w]
+		for i, c := range p {
+			if c == 0 {
+				continue
+			}
+			r := ((c >> 11) & 0x1f) * 3 / 4
+			g := ((c >> 5) & 0x3f) * 3 / 4
+			b := (c & 0x1f) * 3 / 4
+			p[i] = r<<11 | g<<5 | b
 		}
-		r := ((c >> 11) & 0x1f) * 3 / 4
-		g := ((c >> 5) & 0x3f) * 3 / 4
-		b := (c & 0x1f) * 3 / 4
-		p[i] = r<<11 | g<<5 | b
 	}
 }
 
@@ -167,18 +170,20 @@ func (m *Image565) FadeToBlack() {
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image565) BlitBright(src Canvas) {
 	sm, ok := src.(*Image565)
-	if !ok {
+	if !ok || sm.w != m.w || sm.h != m.h {
 		return
 	}
-	d, s := m.px(), sm.px()
-	for i, c := range s {
-		if c == 0 {
-			continue
+	for y := range m.h {
+		d, s := m.pix[y*m.s:y*m.s+m.w], sm.pix[y*sm.s:y*sm.s+m.w]
+		for i, c := range s {
+			if c == 0 {
+				continue
+			}
+			if (c>>11)&0x1f+(c>>6)&0x1f+c&0x1f < 3 { // too dim → let the graticule show
+				continue
+			}
+			d[i] = c
 		}
-		if (c>>11)&0x1f+(c>>6)&0x1f+c&0x1f < 3 { // too dim → let the graticule show
-			continue
-		}
-		d[i] = c
 	}
 }
 
@@ -196,6 +201,7 @@ type Image32 struct {
 	opaque uint32          // or-ed into every pixel: the alpha byte on XRGB8888
 	under  image.Rectangle // a hardware renderer's plane shows here (SetUnder)
 	w, h   int             // m's, held here: the fast paths read them per segment
+	s      int             // the row pitch in pixels: w, or the whole page's in a window (windowOf)
 }
 
 // NewImage32 returns a blank 32-bit page of screen m's size: black on
@@ -203,7 +209,7 @@ type Image32 struct {
 // TRLC-LINKS: REQ-DSO-021
 func NewImage32(m *Metrics, format hal.PixelFormat) *Image32 {
 	pix := make([]uint32, m.W*m.H)
-	img := &Image32{Pix: unsafe.Slice((*byte)(unsafe.Pointer(&pix[0])), 4*len(pix)), pix: pix, m: m, format: format, w: m.W, h: m.H} //nolint:gosec // the words' own bytes, little-endian as a framebuffer takes them
+	img := &Image32{Pix: unsafe.Slice((*byte)(unsafe.Pointer(&pix[0])), 4*len(pix)), pix: pix, m: m, format: format, w: m.W, h: m.H, s: m.W} //nolint:gosec // the words' own bytes, little-endian as a framebuffer takes them
 	if format != hal.ARGB8888 {
 		img.format, img.opaque = hal.XRGB8888, 0xff000000
 		img.Fill(Transparent)
@@ -245,16 +251,16 @@ func (m *Image32) SetPixel(x, y int, c Color) {
 	if uint(x) >= uint(m.w) || uint(y) >= uint(m.h) {
 		return
 	}
-	m.pix[y*m.w+x] = m.native(c)
+	m.pix[y*m.s+x] = m.native(c)
 }
 
 // Fill sets every pixel of the page to c.
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image32) Fill(c Color) {
-	if p := m.native(c); p == 0 {
+	if p := m.native(c); p == 0 && m.s == m.w {
 		clear(m.pix)
 	} else {
-		fillPx(m.pix, m.w, m.h, 0, 0, m.w, m.h, p)
+		fillPx(m.pix, m.s, m.w, m.h, 0, 0, m.w, m.h, p)
 	}
 }
 
@@ -264,18 +270,21 @@ func (m *Image32) At(x, y int) Color {
 	if uint(x) >= uint(m.w) || uint(y) >= uint(m.h) {
 		return Transparent
 	}
-	return Color(m.pix[y*m.w+x])
+	return Color(m.pix[y*m.s+x])
 }
 
 // FadeToBlack dims every pixel toward black by 1/4, as Image565's does.
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image32) FadeToBlack() {
-	for i, c := range m.pix {
-		if c&0xffffff == 0 {
-			continue
+	for y := range m.h {
+		p := m.pix[y*m.s : y*m.s+m.w]
+		for i, c := range p {
+			if c&0xffffff == 0 {
+				continue
+			}
+			r, g, b := (c>>16&0xff)*3/4, (c>>8&0xff)*3/4, (c&0xff)*3/4
+			p[i] = c&0xff000000 | r<<16 | g<<8 | b
 		}
-		r, g, b := (c>>16&0xff)*3/4, (c>>8&0xff)*3/4, (c&0xff)*3/4
-		m.pix[i] = c&0xff000000 | r<<16 | g<<8 | b
 	}
 }
 
@@ -283,14 +292,17 @@ func (m *Image32) FadeToBlack() {
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image32) BlitBright(src Canvas) {
 	s, ok := src.(*Image32)
-	if !ok {
+	if !ok || s.w != m.w || s.h != m.h {
 		return
 	}
-	for i, c := range s.pix {
-		if c&0xffffff == 0 || (c>>19&0x1f)+(c>>11&0x1f)+(c>>3&0x1f) < 3 { // too dim → let the graticule show
-			continue
+	for y := range m.h {
+		d, sr := m.pix[y*m.s:y*m.s+m.w], s.pix[y*s.s:y*s.s+m.w]
+		for i, c := range sr {
+			if c&0xffffff == 0 || (c>>19&0x1f)+(c>>11&0x1f)+(c>>3&0x1f) < 3 { // too dim → let the graticule show
+				continue
+			}
+			d[i] = c | m.opaque
 		}
-		m.pix[i] = c | m.opaque
 	}
 }
 
@@ -306,7 +318,10 @@ func EncodePNG(sf Canvas) []byte {
 	d := img.Pix
 	switch m := sf.(type) {
 	case *Image565:
-		for i, c := range m.pix {
+		for i, c := range m.pix[:m.w*m.h] {
+			if m.s != m.w {
+				c = m.pix[i/m.w*m.s+i%m.w]
+			}
 			o := i * 4
 			d[o] = uint8((c>>11)&0x1f) << 3
 			d[o+1] = uint8((c>>5)&0x3f) << 2
@@ -314,7 +329,10 @@ func EncodePNG(sf Canvas) []byte {
 			d[o+3] = 255
 		}
 	case *Image32:
-		for i, c := range m.pix {
+		for i, c := range m.pix[:m.w*m.h] {
+			if m.s != m.w {
+				c = m.pix[i/m.w*m.s+i%m.w]
+			}
 			o := i * 4
 			d[o], d[o+1], d[o+2], d[o+3] = uint8(c>>16), uint8(c>>8), uint8(c), uint8(c>>24) //nolint:gosec // a byte each
 		}
@@ -341,27 +359,27 @@ const StatusSlotRows = 11
 // pixel is a memory canvas's pixel word.
 type pixel interface{ ~uint16 | ~uint32 }
 
-// fillPx fills rows [y0,y1) of columns [x0,x1) of a w×h page of pixels px,
-// clipped: the sheets, panes and the F-key column fill most of the screen,
-// which pixel by pixel cost most of a frame.
+// fillPx fills rows [y0,y1) of columns [x0,x1) of a w×h page of pixels px
+// whose rows lie s pixels apart, clipped: the sheets, panes and the F-key
+// column fill most of the screen, which pixel by pixel cost most of a frame.
 // TRLC-LINKS: REQ-DSO-021
-func fillPx[P pixel](px []P, w, h, x0, y0, x1, y1 int, c P) {
+func fillPx[P pixel](px []P, s, w, h, x0, y0, x1, y1 int, c P) {
 	x0, x1 = max(x0, 0), min(x1, w)
 	y0, y1 = max(y0, 0), min(y1, h)
 	if x0 >= x1 || y0 >= y1 {
 		return
 	}
-	row := px[y0*w+x0 : y0*w+x1]
+	row := px[y0*s+x0 : y0*s+x1]
 	for i := range row {
 		row[i] = c
 	}
 	for y := y0 + 1; y < y1; y++ {
-		copy(px[y*w+x0:y*w+x1], row)
+		copy(px[y*s+x0:y*s+x1], row)
 	}
 }
 
-// vlinePx draws column x from y0 to y1 inclusive of a page w pixels wide,
-// already clipped to it: x in [0,w), 0 <= y0, y1 < h. Walking a slice of
+// vlinePx draws column x from y0 to y1 inclusive of a page whose rows lie
+// w pixels apart, already clipped to it: x in [0,w), 0 <= y0, y1 < h. Walking a slice of
 // exactly the column's extent lets the compiler drop the per-pixel bounds
 // check.
 // TRLC-LINKS: REQ-DSO-021
@@ -381,10 +399,10 @@ func vlinePx[P pixel](px []P, w, x, y0, y1 int, c P) {
 func fillSpan(sf Canvas, x0, y0, x1, y1 int, c Color) bool {
 	switch m := sf.(type) {
 	case *Image565:
-		fillPx(m.pix, m.w, m.h, x0, y0, x1, y1, pack565(c))
+		fillPx(m.pix, m.s, m.w, m.h, x0, y0, x1, y1, pack565(c))
 		return true
 	case *Image32:
-		fillPx(m.pix, m.w, m.h, x0, y0, x1, y1, m.native(c))
+		fillPx(m.pix, m.s, m.w, m.h, x0, y0, x1, y1, m.native(c))
 		return true
 	}
 	return false
@@ -397,9 +415,9 @@ func fillSpan(sf Canvas, x0, y0, x1, y1 int, c Color) bool {
 func vline(sf Canvas, x, y0, y1 int, c Color) {
 	switch m := sf.(type) {
 	case *Image565:
-		vlineClip(m.pix, m.w, m.h, x, y0, y1, pack565(c))
+		vlineClip(m.pix, m.s, m.w, m.h, x, y0, y1, pack565(c))
 	case *Image32:
-		vlineClip(m.pix, m.w, m.h, x, y0, y1, m.native(c))
+		vlineClip(m.pix, m.s, m.w, m.h, x, y0, y1, m.native(c))
 	default:
 		for y := y0; y <= y1; y++ {
 			sf.SetPixel(x, y, c)
@@ -407,9 +425,9 @@ func vline(sf Canvas, x, y0, y1 int, c Color) {
 	}
 }
 
-// vlineClip is vlinePx clipped to a w×h page.
+// vlineClip is vlinePx clipped to a w×h page whose rows lie s apart.
 // TRLC-LINKS: REQ-DSO-021
-func vlineClip[P pixel](px []P, w, h, x, y0, y1 int, c P) {
+func vlineClip[P pixel](px []P, s, w, h, x, y0, y1 int, c P) {
 	if x < 0 || x >= w {
 		return
 	}
@@ -417,7 +435,7 @@ func vlineClip[P pixel](px []P, w, h, x, y0, y1 int, c P) {
 	if y0 > y1 {
 		return
 	}
-	vlinePx(px, w, x, y0, y1, c)
+	vlinePx(px, s, x, y0, y1, c)
 }
 
 // atPrecision is c as a canvas of format f holds it, its low bits clear: the

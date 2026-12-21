@@ -18,7 +18,7 @@ import (
 func TestPageStreamEndsWhenThePageIsGone(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	press(t, c, "f2", "f2", "f2")
 	if st := mustState(t, c, "BUS", "workspace"); st.View != "Visual" {
@@ -77,7 +77,7 @@ func TestPageStreamEndsWhenThePageIsGone(t *testing.T) {
 func TestPageLeaveEndsOnlyItsStream(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	press(t, c, "f2", "f2", "f2")
 	c.PageStream(true)
@@ -98,7 +98,7 @@ func TestPageLeaveEndsOnlyItsStream(t *testing.T) {
 func TestPhysicalKeyTakesThePagesStream(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	c.PageStream(true)
 	if !c.page.on || !rs.Active() {

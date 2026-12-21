@@ -202,7 +202,7 @@ func TestBytePickers(t *testing.T) {
 	c := r.c
 	uart := func() { r.show(uartFrame([]string{"Hi!\r\n", "OK\r\n"}, 460800, 100e-6, 100e-9, 20000)) }
 	uart()
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	uart()
 	turn(c, "adjust", 1) // the second packet: "OK\r\n"
 	press(t, c, "adjustpush")

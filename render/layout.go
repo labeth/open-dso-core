@@ -21,6 +21,8 @@ type plotArea struct {
 	cpd      float64 // codes a division on the 8-bit view
 	span     float64 // the codes the DivsV divisions span (sy): worked out once, sy runs per column
 	fine     bool    // the frame's traces carry Q8.8 words finer than their codes (fine.go)
+	dim      bool    // the record is from before the trigger now armed: traces dimmed (shellPending)
+	thick    bool    // traces stroke two pixels (the instrument frame: 1.6 px in the design)
 }
 
 // plotOf is the plot area a layout leaves. With no pane the trace keeps the
@@ -43,7 +45,31 @@ func plotOf(m *Metrics, l wsview.Layout) plotArea {
 // PlotColumns is how many columns wide the waveform views draw on screen m
 // under layout l.
 // TRLC-LINKS: REQ-DSO-211
-func PlotColumns(m *Metrics, l wsview.Layout) int { return plotOf(m, l).w }
+func PlotColumns(m *Metrics, l wsview.Layout) int {
+	if l.Shell && !l.Touch {
+		return ShellPlotColumns(m)
+	}
+	return plotOf(m, l).w
+}
+
+// chanCol is channel ch's trace colour on this plot: dimmed while the
+// record is from before the trigger now armed (design-system.md: 0.44
+// alpha when pending).
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-304
+func (p plotArea) chanCol(ch int) Color {
+	if p.dim {
+		return dimChans[ch%len(dimChans)]
+	}
+	return chanColor(ch)
+}
+
+// dimChans are the channels' colours at 0.44 over the plot.
+var dimChans = func() (d [MaxChans]Color) {
+	for ch := range d {
+		d[ch] = blend(tok("plot"), chanColor(ch), 7)
+	}
+	return d
+}()
 
 // decodeStripTop is the first row of the decode strip (drawDecode): the
 // label, byte and span rows, above the bottom readout row.

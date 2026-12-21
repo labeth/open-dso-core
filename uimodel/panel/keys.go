@@ -180,7 +180,7 @@ func (c *Controller) InjectButton(name string) bool {
 		return false
 	}
 	select {
-	case c.inject <- func() { c.lcdButton(key) }:
+	case c.inject <- func() { c.lcdButton(key); c.keyUp(key) }: // a remote press has no release: press and release
 		return true
 	default:
 		return false
@@ -198,7 +198,7 @@ func (c *Controller) InjectButtonWait(name string, timeout time.Duration) bool {
 	}
 	done := make(chan struct{})
 	select {
-	case c.inject <- func() { c.lcdButton(key); close(done) }:
+	case c.inject <- func() { c.lcdButton(key); c.keyUp(key); close(done) }:
 	case <-time.After(timeout):
 		return false
 	}

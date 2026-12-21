@@ -5,7 +5,6 @@ package panel
 import (
 	"time"
 
-	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -19,8 +18,8 @@ import (
 // jobs, as do the pushes Variable, Zero and Zoom.
 
 // switchWS is F1..F5 with no menu open: that workspace, or its next view
-// when it is the active one.
-// TRLC-LINKS: REQ-DSO-211
+// when it is the active one. Entering BUS issues no bus detection.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-214
 func (c *Controller) switchWS(i wsview.WS) {
 	c.mu.Lock()
 	if i == c.ui.ws {
@@ -31,7 +30,6 @@ func (c *Controller) switchWS(i wsview.WS) {
 	c.ui.views[c.ui.ws] = c.viewMode
 	c.ui.ws, c.ui.posJob = i, false
 	c.viewMode = c.ui.views[i]
-	dec := c.decProto
 	c.mu.Unlock()
 	if i != wsview.Bus {
 		c.endEyeRaw() // the eye left with BUS
@@ -40,11 +38,9 @@ func (c *Controller) switchWS(i wsview.WS) {
 	switch i {
 	case wsview.Measure:
 		c.seedMeas()
-	case wsview.Bus:
-		if dec == framecalc.ProtoOff {
-			c.autoDecodeBus()
-		}
-	case wsview.Scope, wsview.Spectrum, wsview.Compare: // nothing to seed
+	case wsview.Bus, wsview.Scope, wsview.Spectrum, wsview.Compare:
+		// nothing to seed; BUS detects only when asked (its Auto-detect,
+		// the Adjust push, AUTO): a detection may change the time/div
 	}
 	s := c.snap()
 	again := wsDefs[i].cycle
@@ -57,8 +53,8 @@ func (c *Controller) switchWS(i wsview.WS) {
 }
 
 // nextView is the active workspace's key again: its next view (COMPARE:
-// stack a master, or cancel one).
-// TRLC-LINKS: REQ-DSO-211
+// the review of a master, or cancel one stacking).
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-218
 func (c *Controller) nextView() {
 	c.mu.Lock()
 	ws := c.ui.ws
@@ -95,10 +91,13 @@ func (c *Controller) nextView() {
 	case wsview.Compare:
 		stacking := c.stack != nil
 		c.mu.Unlock()
-		if stacking {
-			c.stackCancel("", false)
-		} else {
-			_ = c.stackStart() // it toasts why it cannot start
+		switch {
+		case stacking:
+			c.stackCancel("", false) // stops the averaging: nothing stored is written
+		case c.touchLayout() != nil:
+			_ = c.stackStart() // the touch-first layout draws no review: it starts (it toasts why it cannot)
+		default:
+			c.openMasterReview() // what a master replaces; Start in it stacks
 		}
 		return
 	}
@@ -638,9 +637,9 @@ func (c *Controller) InjectAutoFor(id string) bool {
 
 // defaultSetupUI is Default Setup: factory settings, any menu closes, the
 // workspace stays and re-applies its entry behaviour (FFT in SPECTRUM, Vpp
-// and Freq in MEASURE, the bus detection in BUS). Run from a remote, it
+// and Freq in MEASURE; BUS, entered, detects nothing). Run from a remote, it
 // leaves the LCD's menus as they are.
-// TRLC-LINKS: REQ-DSO-136, REQ-DSO-211
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-211, REQ-DSO-214
 func (c *Controller) defaultSetupUI() {
 	c.stackCancel("", false)
 	c.DefaultSetup()
@@ -665,9 +664,7 @@ func (c *Controller) defaultSetupUI() {
 	switch ws {
 	case wsview.Measure:
 		c.seedMeas()
-	case wsview.Bus:
-		c.autoDecodeBus()
-	case wsview.Scope, wsview.Spectrum, wsview.Compare: // nothing to seed
+	case wsview.Bus, wsview.Scope, wsview.Spectrum, wsview.Compare: // nothing to seed
 	}
 }
 

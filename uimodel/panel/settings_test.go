@@ -287,7 +287,7 @@ func TestSettingsViewFrameStartMatchRoundTrip(t *testing.T) {
 func TestSettingsViewKeepsTheBusView(t *testing.T) {
 	r, _, uart := streamRig(t)
 	a := r.c
-	press(t, a, "f2")
+	press(t, a, "f2", "adjustpush")
 	uart()
 	press(t, a, "f2", "f2", "f2") // Eye diagram, Stream, Visual
 	if v := mustState(t, a, "BUS", "workspace").View; v != "Visual" {

@@ -54,7 +54,7 @@ func fuzzAlphabet() []fuzzAction {
 		"tdivpush", "horizpospush", "set50", "force", "print",
 	} {
 		code, _ := KeyName(n)
-		acts = append(acts, fuzzAction{"press:" + n, func(r *viewRig) { r.c.button(code) }})
+		acts = append(acts, fuzzAction{"press:" + n, func(r *viewRig) { tapKey(r.c, code) }})
 	}
 	for name := range knobNames {
 		for _, dir := range []int{+1, -1} {
@@ -81,7 +81,7 @@ func fuzzAlphabet() []fuzzAction {
 		// row and a key, which a uniform walk reaches too rarely.
 		fuzzAction{"nav:match-editor", func(r *viewRig) {
 			if reachRow(r.c, "bus.match") {
-				r.c.button(KeyF1)
+				tapKey(r.c, KeyF1)
 			}
 		}},
 		// the web page's stream: asked for, ended, left, read, unread for long
@@ -92,15 +92,15 @@ func fuzzAlphabet() []fuzzAction {
 		fuzzAction{"page:gone", func(r *viewRig) { r.clk.advance(pageStreamAbandon) }},
 		fuzzAction{"nav:sheet-picker", func(r *viewRig) {
 			if reachRow(r.c, "bus.match") {
-				r.c.button(KeyF2)
+				tapKey(r.c, KeyF2)
 			}
 		}},
 		fuzzAction{"nav:bus-picker", func(r *viewRig) {
 			for i := 0; i < 2 && (r.c.ui.open || r.c.ui.wpick); i++ {
-				r.c.button(KeyMenu)
+				tapKey(r.c, KeyMenu)
 			}
 			for i := 0; i < 4 && !busPackets(&r.c.ui); i++ {
-				r.c.button(KeyF2) // BUS, then round its views to the packets
+				tapKey(r.c, KeyF2) // BUS, then round its views to the packets
 			}
 			if s := r.c.snap(); s.decProto != framecalc.ProtoUART || s.decBaud != 460800 || s.decChA != 0 {
 				// the walk may have left another bus decoding: the frame below is UART
@@ -110,7 +110,7 @@ func fuzzAlphabet() []fuzzAction {
 				r.c.mu.Unlock()
 			}
 			r.show(uartFrame([]string{"Hello\r\n", "OK\r\n"}, 460800, 80e-6, 100e-9, 8000))
-			r.c.button(KeyAdjustPush)
+			tapKey(r.c, KeyAdjustPush)
 		}})
 	// F1-F5 switch workspaces only while no sheet or picker is open, which a
 	// walk this full of menu keys leaves too rarely to reach every workspace:
@@ -118,9 +118,9 @@ func fuzzAlphabet() []fuzzAction {
 	for i, key := range []string{KeyF1, KeyF2, KeyF3, KeyF4, KeyF5} {
 		acts = append(acts, fuzzAction{fmt.Sprintf("nav:ws%d", i+1), func(r *viewRig) {
 			for j := 0; j < 3 && (r.c.ui.open || r.c.ui.wpick || r.c.ui.sub != subNone); j++ {
-				r.c.button(KeyMenu)
+				tapKey(r.c, KeyMenu)
 			}
-			r.c.button(key)
+			tapKey(r.c, key)
 		}})
 	}
 	return acts
@@ -131,10 +131,10 @@ func fuzzAlphabet() []fuzzAction {
 // TRLC-LINKS: REQ-DSO-136
 func reachRow(c *Controller, id string) bool {
 	if c.ui.wpick {
-		c.button(KeyMenu) // closes the BUS picker
+		tapKey(c, KeyMenu) // closes the BUS picker
 	}
 	if !c.ui.open {
-		c.button(KeyMenu)
+		tapKey(c, KeyMenu)
 	}
 	ti := rowTab[id]
 	for i := 0; i <= numTabs && c.ui.tab != ti; i++ {
@@ -239,8 +239,14 @@ func checkUIInvariants(c *Controller) []string {
 	}
 	c.mu.Unlock()
 
-	// The view agrees with the mode.
+	// The view agrees with the mode; a review before a write covers it all.
 	v := c.View()
+	if u.confirm.kind != confirmNone {
+		if v.Confirm == nil || v.Rail || v.Keys != nil || c.PanelStatus().Mode != "review" {
+			fail("review open: view confirm %v rail %v keys %v", v.Confirm != nil, v.Rail, v.Keys != nil)
+		}
+		return bad
+	}
 	menu := u.open || u.wpick
 	if v.Rail == menu || (v.Keys != nil) != menu || (v.Sheet != nil) != u.open || (v.Picker != nil) != u.wpick {
 		fail("view rail %v keys %v sheet %v picker %v for open %v picker %v", v.Rail, v.Keys != nil, v.Sheet != nil, v.Picker != nil, u.open, u.wpick)

@@ -135,7 +135,7 @@ func TestRemoteWorkspaceClosesTheBusPicker(t *testing.T) {
 	r := newViewRig(t)
 	c := r.c
 	r.show(uartFrame([]string{"Hi!\r\n"}, 460800, 100e-6, 100e-9, 20000))
-	press(t, c, "f2")
+	press(t, c, "f2", "adjustpush")
 	r.show(uartFrame([]string{"Hi!\r\n"}, 460800, 100e-6, 100e-9, 20000))
 	press(t, c, "adjustpush")
 	if st := c.PanelStatus(); st.Mode != "picker" {

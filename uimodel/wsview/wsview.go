@@ -84,6 +84,12 @@ type Layout struct {
 	HideMeas         bool // no MEAS boxes (the MEASURE pane shows them)
 	HideViewCaptions bool // the analysis views' captions are in the pane
 	Sheet            bool // a full-screen settings sheet is open
+	// Shell is the instrument frame of open-dso/docs/ux (design-system.md,
+	// "Native 800 × 480 Non-Touch LCD"): a head and a foot, the 30 px rail
+	// (92 px of choices under a sheet), a sub-bar, the workspace's data pane,
+	// the plot inside its axis margins, the Scope navigator and the tool row.
+	// MenuW and PlotTop are then the renderer's own.
+	Shell bool
 	// Touch is the touch-first layout (a scope with a touch screen and no
 	// F-keys): no rail and no F-key column; a bar of readouts on top that
 	// open their sheets, a touch bar at the bottom (Bar), and a sheet as a
@@ -173,6 +179,7 @@ type View struct {
 	Meas        *MeasPane
 	Cmp         *CmpPane
 	Sound       *SoundPane
+	Confirm     *Confirm  // a review before a write (the instrument frame): over everything but the head and foot
 	Bar         *TouchBar // the touch-first layout's bottom bar
 	Box         *Box      // a selection box being drawn (touch-first layout)
 }
@@ -183,8 +190,10 @@ type VisualPane struct {
 	Pane // its tool line and "F2 again" (the LCD draws the picture alone)
 }
 
-// ScopePane is SCOPE's chrome: its name in the top bar and the Adjust tag.
+// ScopePane is SCOPE's chrome: its name in the top bar and the Adjust tag;
+// under the instrument frame its tool row (Pane.Tool, Pane.Again).
 type ScopePane struct {
+	Pane
 	AdjustTag string // "Adjust: Holdoff 2.00 ms"; "" when Adjust has no target
 	Hot       bool   // just turned: draw it amber
 }
@@ -496,4 +505,24 @@ type Sheet struct {
 	Scroll int
 	Choose *Chooser
 	Keys   []Btn
+}
+
+// ConfirmRow is one line of a review: what the write touches.
+type ConfirmRow struct {
+	Label, Value string
+	Col          Col // the value's colour (0: Text)
+}
+
+// Confirm is a review before a write that cannot be undone (a reference
+// replaced, a setup overwritten): the resource and the consequence, Cancel
+// on F1 and the labelled action on F5 (implementation.md, Compatibility
+// decisions). Keys holds the F-keys' labels; the panel ignores the action
+// until its key has been released since the review opened.
+type Confirm struct {
+	WSName string // the head's name
+	Tabs   []Tab  // the sheet's tabs, the one the review belongs to active
+	Rows   []ConfirmRow
+	Title  string // the help box's title (the resource)
+	Help   string // the consequence
+	Keys   [5]Key
 }

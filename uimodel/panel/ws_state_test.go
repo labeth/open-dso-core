@@ -488,21 +488,38 @@ func TestVdivPushOpensTheChannelTab(t *testing.T) {
 	}
 }
 
-// Leaving BUS keeps decoding on; entering BUS with decode off detects the
-// bus and says so.
+// Entering BUS with decode off detects nothing (a detection may change the
+// time/div) and says how to start; the Adjust push detects the bus and says
+// so; leaving BUS keeps decoding on, and coming back detects nothing again.
 // TRLC-LINKS: REQ-DSO-214
 func TestBusEntryDetectsAndStaysDecoding(t *testing.T) {
 	r := newViewRig(t)
 	c := r.c
 	uart := uartFrame([]string{"Hello\r\n"}, 115200, 200e-6, 200e-9, 20000)
 	r.show(uart)
+	tdiv0 := r.eng.Snapshot().TdivSet()
 	press(t, c, "f2")
+	if d, _ := c.Snapshot(); d.DecProto != 0 || c.snap().ui.busDetecting || r.eng.Snapshot().TdivSet() != tdiv0 {
+		t.Fatalf("BUS entry detected: proto %d detecting %v tdiv %g -> %g", d.DecProto, c.snap().ui.busDetecting, tdiv0, r.eng.Snapshot().TdivSet())
+	}
+	if v := c.View(); v.Bus == nil || len(v.Bus.Msg) < 3 || !strings.Contains(v.Bus.Msg[1].Text, "Auto-detect") ||
+		!strings.Contains(v.Bus.Msg[1].Text, "time/div") || !strings.Contains(v.Bus.Msg[2].Text, "BUS sheet") {
+		t.Fatalf("decode off: the pane does not say how to start: %+v", v.Bus)
+	}
+	press(t, c, "adjustpush")
 	if d, _ := c.Snapshot(); d.DecProto != 2 || !strings.HasPrefix(c.View().Notice, "AUTO: UART") {
-		t.Fatalf("BUS entry: proto %d notice %q", d.DecProto, c.View().Notice)
+		t.Fatalf("Adjust push: proto %d notice %q", d.DecProto, c.View().Notice)
 	}
 	press(t, c, "f1")
 	if d, _ := c.Snapshot(); d.DecProto != 2 {
 		t.Fatalf("leaving BUS turned decode off: %d", d.DecProto)
+	}
+	c.mu.Lock()
+	c.ui.busNote = ""
+	c.mu.Unlock()
+	press(t, c, "f2")
+	if d, _ := c.Snapshot(); d.DecProto != 2 || c.snap().ui.busDetecting || c.snap().ui.busNote != "" {
+		t.Fatalf("back in BUS: proto %d detecting %v note %q", d.DecProto, c.snap().ui.busDetecting, c.snap().ui.busNote)
 	}
 }
 

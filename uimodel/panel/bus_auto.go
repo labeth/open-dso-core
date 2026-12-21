@@ -205,8 +205,9 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 	c.publish()
 }
 
-// autoDecodeBus is BUS's own detection (entry with decode off, Adjust when
-// no bus was found): Auto, then the frame-start trigger.
+// autoDecodeBus is BUS's own detection, run only when asked (the BUS tab's
+// Auto-detect, the Adjust push in BUS with no decode): Auto, then the
+// frame-start trigger.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func (c *Controller) autoDecodeBus() {
 	c.mu.Lock()

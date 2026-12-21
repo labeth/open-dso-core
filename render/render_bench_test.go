@@ -214,3 +214,44 @@ func TestDrawSaver(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkRenderShell is the instrument frame's full picture: SCOPE with
+// both channels, the margins, the navigator and the bars.
+func BenchmarkRenderShell(b *testing.B) {
+	s := rendertest.ShellScenes()[0]
+	sf := render.NewImage565(&render.Metrics800x480)
+	b.ReportAllocs()
+	for b.Loop() {
+		render.Render(sf, s.Frame, s.HUD, true)
+	}
+}
+
+// BenchmarkRenderShellSheet is the frame with a settings sheet open.
+func BenchmarkRenderShellSheet(b *testing.B) {
+	var s rendertest.Scene
+	for _, sc := range rendertest.ShellScenes() {
+		if sc.Name == "shell_ws_sheet" {
+			s = sc
+		}
+	}
+	sf := render.NewImage565(&render.Metrics800x480)
+	b.ReportAllocs()
+	for b.Loop() {
+		render.Render(sf, s.Frame, s.HUD, true)
+	}
+}
+
+// BenchmarkRenderShellBus is the frame's BUS packets with the decode strip.
+func BenchmarkRenderShellBus(b *testing.B) {
+	var s rendertest.Scene
+	for _, sc := range rendertest.ShellScenes() {
+		if sc.Name == "shell_ws_bus_packets" {
+			s = sc
+		}
+	}
+	sf := render.NewImage565(&render.Metrics800x480)
+	b.ReportAllocs()
+	for b.Loop() {
+		render.Render(sf, s.Frame, s.HUD, true)
+	}
+}

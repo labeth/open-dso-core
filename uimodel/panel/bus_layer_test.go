@@ -145,7 +145,7 @@ func i2cEEPROMFrame() *sample.Frame {
 func TestBusEntryNamesAnSPIFlashLayer(t *testing.T) {
 	r := newViewRig(t)
 	r.show(spiFlashFrame())
-	press(t, r.c, "f2")
+	press(t, r.c, "f2", "adjustpush")
 	r.show(spiFlashFrame())
 	s := r.c.snap()
 	if s.decProto != framecalc.ProtoSPI || s.decLayer != "spiflash" || !strings.Contains(s.ui.busNote, "layer SPI flash") {
@@ -184,7 +184,7 @@ func TestBusEntryNamesAnSPIFlashLayer(t *testing.T) {
 func TestBusEntryNamesAnEEPROMLayer(t *testing.T) {
 	r := newViewRig(t)
 	r.show(i2cEEPROMFrame())
-	press(t, r.c, "f2")
+	press(t, r.c, "f2", "adjustpush")
 	r.show(i2cEEPROMFrame())
 	s := r.c.snap()
 	if s.decProto != framecalc.ProtoI2C || s.decLayer != "eeprom24xx" {
@@ -291,7 +291,7 @@ func TestSBUSLayerSetsTheFraming(t *testing.T) {
 func TestMatchFromLayer(t *testing.T) {
 	r := newViewRig(t)
 	r.show(spiFlashFrame())
-	press(t, r.c, "f2")
+	press(t, r.c, "f2", "adjustpush")
 	r.show(spiFlashFrame())
 	// select the READ
 	for range 20 {
@@ -309,7 +309,7 @@ func TestMatchFromLayer(t *testing.T) {
 	}
 	r2 := newViewRig(t)
 	r2.show(i2cEEPROMFrame())
-	press(t, r2.c, "f2")
+	press(t, r2.c, "f2", "adjustpush")
 	r2.show(i2cEEPROMFrame())
 	for range 20 {
 		p, ok := r2.c.selectedPacket()
@@ -369,7 +369,7 @@ func sbusLineFrame() *sample.Frame {
 func TestBusEntryNamesSBUS(t *testing.T) {
 	r := newViewRig(t)
 	r.show(sbusLineFrame())
-	press(t, r.c, "f2")
+	press(t, r.c, "f2", "adjustpush")
 	r.show(sbusLineFrame())
 	s := r.c.snap()
 	if s.decProto != framecalc.ProtoUART || s.decLayer != "sbus" || s.decBaud != 100000 || s.decParity != "even" || !s.decInv {

@@ -24,18 +24,18 @@ func TextWidth(s string, scale int) int {
 func DrawText(sf Canvas, x, y int, s string, c Color, scale int) {
 	switch m := sf.(type) {
 	case *Image565:
-		textPx(sf, m.pix, m.w, m.h, x, y, s, pack565(c), c, scale)
+		textPx(sf, m.pix, m.s, m.w, m.h, x, y, s, pack565(c), c, scale)
 	case *Image32:
-		textPx(sf, m.pix, m.w, m.h, x, y, s, m.native(c), c, scale)
+		textPx(sf, m.pix, m.s, m.w, m.h, x, y, s, m.native(c), c, scale)
 	default:
-		textPx[uint16](sf, nil, 0, 0, x, y, s, 0, c, scale)
+		textPx[uint16](sf, nil, 0, 0, 0, x, y, s, 0, c, scale)
 	}
 }
 
 // textPx is DrawText on a w×h page of pixels px, n being c in its format;
 // glyphs off the page, or every glyph without pixels, go through sf.
 // TRLC-LINKS: REQ-DSO-021
-func textPx[P pixel](sf Canvas, px []P, w, h, x, y int, s string, n P, c Color, scale int) {
+func textPx[P pixel](sf Canvas, px []P, stride, w, h, x, y int, s string, n P, c Color, scale int) {
 	mem := px != nil
 	for _, r := range s {
 		var g [5]byte
@@ -49,11 +49,11 @@ func textPx[P pixel](sf Canvas, px []P, w, h, x, y int, s string, n P, c Color, 
 		case !ok:
 		case mem && scale == 1 && x >= 0 && y >= 0 && x+5 <= w && y+8 <= h:
 			// Most of the HUD: one pixel a set bit, a column at a time.
-			glyphPx(px, w, y*w+x, &g, n)
+			glyphPx(px, stride, y*stride+x, &g, n)
 		case mem && x >= 0 && y >= 0 && x+5*scale <= w && y+8*scale <= h:
 			// The glyph's box is on the screen: its pixels written
 			// directly, as SetPixel would write them.
-			glyphPix(px, w, x, y, &g, scale, n)
+			glyphPix(px, stride, x, y, &g, scale, n)
 		default:
 			glyphAt(sf, x, y, &g, scale, c)
 		}

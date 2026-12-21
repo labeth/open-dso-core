@@ -127,13 +127,13 @@ func TestUserMatchWinsOverFrameStart(t *testing.T) {
 	}
 }
 
-// BUS entry with decode off detects the bus and arms the frame start: a
-// UART's first character after the idle between its messages.
+// BUS's own detection (the Adjust push in BUS, decode off) arms the frame
+// start: a UART's first character after the idle between its messages.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func TestBusEntryArmsTheFrameStart(t *testing.T) {
 	r := newViewRig(t)
 	r.show(fastUART())
-	press(t, r.c, "f2")
+	press(t, r.c, "f2", "adjustpush")
 	r.show(fastUART())
 	if r.c.snapProto() != framecalc.ProtoUART || !strings.Contains(r.c.snap().ui.busNote, "TRIG: UART first byte") {
 		t.Fatalf("entry: protocol %d note %q", r.c.snapProto(), r.c.snap().ui.busNote)

@@ -757,6 +757,10 @@ func DrawStatusSlot(sf Canvas, hud HUD) {
 // frame — which would steal the CPU from the very readout being shown.
 // TRLC-LINKS: REQ-DSO-168
 func RedrawStatusSlot(sf Canvas, hud HUD) {
+	if hud.UI.Layout.Shell || hud.UI.Layout == (wsview.Layout{}) && shellSlotShown.Load() {
+		redrawShellSlot(sf, hud)
+		return
+	}
 	idle := hud
 	idle.Busy = ""
 	busy := hud

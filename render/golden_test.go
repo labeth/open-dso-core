@@ -141,3 +141,17 @@ func TestGoldenTouch(t *testing.T) {
 
 // hdPlane is the SDS800X HD's waveform plane (its board's Renderer.Area).
 var hdPlane = image.Rect(19, 50, 1019, 530)
+
+// The instrument frame's scenes (open-dso/docs/ux): the design's states
+// and every workspace on the 800×480 RGB565 panel of the SDS1000CML+ and
+// the SDS1000DL+.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-309
+func TestGoldenShell(t *testing.T) {
+	for _, s := range rendertest.ShellScenes() {
+		t.Run(s.Name, func(t *testing.T) {
+			sf := render.NewImage565(&render.Metrics800x480)
+			s.Draw(sf)
+			goldenCheck(t, "shell/"+s.Name, render.EncodePNG(sf))
+		})
+	}
+}

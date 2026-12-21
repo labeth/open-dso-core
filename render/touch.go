@@ -194,14 +194,14 @@ func touchBand(m *Metrics, under image.Rectangle) *Metrics {
 func bandOf(sf Canvas, y0 int, bm *Metrics) Canvas {
 	switch c := sf.(type) {
 	case *Image565:
-		if c.w == bm.W && y0+bm.H <= c.h {
+		if c.w == bm.W && c.s == c.w && y0+bm.H <= c.h {
 			pix := c.pix[y0*c.w : (y0+bm.H)*c.w]
-			return &Image565{Pix: c.Pix[2*y0*c.w : 2*(y0+bm.H)*c.w], pix: pix, m: bm, w: bm.W, h: bm.H}
+			return &Image565{Pix: c.Pix[2*y0*c.w : 2*(y0+bm.H)*c.w], pix: pix, m: bm, w: bm.W, h: bm.H, s: bm.W}
 		}
 	case *Image32:
-		if c.w == bm.W && y0+bm.H <= c.h {
+		if c.w == bm.W && c.s == c.w && y0+bm.H <= c.h {
 			pix := c.pix[y0*c.w : (y0+bm.H)*c.w]
-			b := &Image32{Pix: c.Pix[4*y0*c.w : 4*(y0+bm.H)*c.w], pix: pix, m: bm, format: c.format, opaque: c.opaque, w: bm.W, h: bm.H}
+			b := &Image32{Pix: c.Pix[4*y0*c.w : 4*(y0+bm.H)*c.w], pix: pix, m: bm, format: c.format, opaque: c.opaque, w: bm.W, h: bm.H, s: bm.W}
 			if !c.under.Empty() {
 				b.under = c.under.Sub(image.Pt(0, y0)).Intersect(image.Rect(0, 0, bm.W, bm.H))
 			}

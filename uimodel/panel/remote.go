@@ -169,6 +169,8 @@ func (c *Controller) status(s *sv) Status {
 	c.mu.Unlock()
 	st.Refs = c.RefTags()
 	switch {
+	case u.confirm.kind != confirmNone:
+		st.Mode = "review" // a review before a write covers the screen (confirm.go)
 	case u.open && u.sub == subMatch:
 		st.Mode = "editor"
 	case u.open && u.sub == subPick, u.wpick:
@@ -178,7 +180,11 @@ func (c *Controller) status(s *sv) Status {
 	default:
 		st.Mode = rowWorkspace
 	}
-	if v.Keys != nil {
+	if v.Confirm != nil {
+		for i, k := range v.Confirm.Keys {
+			st.FKeys[i] = KeyStatus{Label: k.Label, Value: k.Value, Sel: k.Sel, Dim: k.Dim}
+		}
+	} else if v.Keys != nil {
 		for i, k := range v.Keys.Items {
 			st.FKeys[i] = KeyStatus{Label: k.Label, Value: k.Value, Sel: k.Sel, Dim: k.Dim}
 		}
@@ -872,6 +878,7 @@ func (c *Controller) RemoteKey(name string, nomenu bool) SetResult {
 		c.apiDepth++
 		c.mu.Unlock()
 		c.button(code)
+		c.keyUp(code) // a remote press has no release: press and release
 		c.mu.Lock()
 		c.apiDepth--
 		c.mu.Unlock()

@@ -57,8 +57,13 @@ func (c *Controller) keysView(s *sv) wsview.View {
 	} else if n := c.snd.remoteNotice(c.wallNow(s)); n != "" {
 		v.Notice = n // the LCD's captures wait while a page streams SOUND
 	}
+	if cf := c.confirmView(s); cf != nil { // a review before a write covers everything
+		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true}
+		v.Confirm = cf
+		return v
+	}
 	if u.open {
-		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}
+		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true}
 		v.Sheet = c.sheetView(s)
 		title, keys := c.sheetKeys(s)
 		flash := -1
@@ -68,7 +73,7 @@ func (c *Controller) keysView(s *sv) wsview.View {
 		v.Keys = keyColumn(title, 30, keys, flash)
 		return v
 	}
-	v.Layout = wsview.Layout{MenuW: 30, PlotTop: wsDefs[u.ws].plotTop}
+	v.Layout = wsview.Layout{MenuW: 30, PlotTop: wsDefs[u.ws].plotTop, Shell: true}
 	v.Rail = !u.wpick
 	if v.Rail && s.now.Before(u.noteUntil) {
 		v.RailNote = &wsview.Note{WS: u.noteWS, Head: u.noteHead, Text: u.noteText}
@@ -480,10 +485,15 @@ func pickerView(s *sv) *wsview.Picker {
 // TRLC-LINKS: REQ-DSO-213
 func (c *Controller) scopePane(s *sv) *wsview.ScopePane {
 	p := &wsview.ScopePane{}
+	p.Title = wsview.Names[wsview.Scope]
+	p.Again = "F1 again: " + viewName(choose(s.viewMode == viewYT, viewXY, viewYT))
+	adj := wsview.Seg{Key: ctlAdjust, Job: "nothing to tune"}
 	if r := adjTarget(s); r != nil {
 		p.AdjustTag = cut("Adjust: "+r.label+" "+r.valueText(s), 38)
 		p.Hot = s.now.Sub(s.ui.adjT) < 1500*time.Millisecond
+		adj.Job = r.label + " " + r.valueText(s)
 	}
+	p.Tool = toolLine(s, adj)
 	return p
 }
 
@@ -640,8 +650,8 @@ func busOffPane(s *sv, p *wsview.BusPane) {
 		p.Caption, p.CapCol = choose(failed, "no bus found - decode is off", "decode is off"), wsview.Dim
 		p.Msg = []wsview.Span{
 			{Text: choose(failed, "NO BUS FOUND", "DECODE IS OFF"), Col: wsview.Text},
-			{Text: "Push Adjust: try again - auto-detects UART, I2C, SPI and more on CH1/CH2 and decodes it", Col: wsview.Amber},
-			{Text: "Utility or Menu On/Off: set the protocol, baud and lines by hand on the BUS sheet", Col: wsview.Dim},
+			{Text: choose(failed, "Push Adjust: try again", "Push Adjust: Auto-detect") + " - finds UART, I2C, SPI and more on CH1/CH2; it may change the time/div", Col: wsview.Amber},
+			{Text: "Or Utility: set the protocol, baud and lines by hand on the BUS sheet", Col: wsview.Dim},
 		}
 		if failed {
 			if u.busNote != "" { // what the search did: AUTO, BUS entry or Adjust
@@ -652,7 +662,7 @@ func busOffPane(s *sv, p *wsview.BusPane) {
 	}
 	p.Right = "Utility: BUS sheet"
 	p.Off = true
-	p.Tool = append(toolLine(s, wsview.Seg{Key: "Adjust push", Job: "try again"}), wsview.Seg{Key: "S/DIV push", Job: "zoom"})
+	p.Tool = append(toolLine(s, wsview.Seg{Key: "Adjust push", Job: choose(failed, "try again", "detect the bus")}), wsview.Seg{Key: "S/DIV push", Job: "zoom"})
 }
 
 // packetCaption is the BUS caption over the packet list: the bus's name,

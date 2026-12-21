@@ -564,7 +564,7 @@ func (c *Controller) cmpAgainText(s *sv) string {
 	if known && !stable && s.st.AcqMode != engine.AcqAverage {
 		return "needs a stable trigger"
 	}
-	return "stack master"
+	return "review master"
 }
 
 // RepeatCaption is COMPARE's word on the trigger source: whether it repeats

@@ -583,7 +583,15 @@ func press(t *testing.T, c *Controller, names ...string) {
 			t.Fatalf("no button %q", n)
 		}
 		c.button(code)
+		c.keyUp(code) // a press is a press and a release
 	}
+}
+
+// tapKey presses and releases a key by its code.
+// TRLC-LINKS: REQ-DSO-135
+func tapKey(c *Controller, code string) {
+	c.button(code)
+	c.keyUp(code)
 }
 
 // turn turns a knob n detents (negative: counter-clockwise), one event each.
@@ -633,6 +641,7 @@ func pickKey(t *testing.T, c *Controller, label string) {
 	for i, l := range keyLabels(c) {
 		if l == label {
 			c.button(softkeys[i])
+			c.keyUp(softkeys[i]) // a press is a press and a release
 			return
 		}
 	}

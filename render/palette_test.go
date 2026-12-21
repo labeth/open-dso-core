@@ -2,26 +2,76 @@
 
 package render
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
-// TestPaletteMatchesTokens holds the LCD colours to the values they had when
-// they were generated into this package, so the move to the shared palette
-// changed no pixel.
+// TestPaletteMatchesTokens holds the LCD colours to the design system's
+// palette (open-dso/docs/ux/design-system.md, Design Tokens), so a token's
+// value cannot drift from the design unnoticed.
 // TRLC-LINKS: REQ-DSO-021
 func TestPaletteMatchesTokens(t *testing.T) {
 	for name, c := range map[string]struct {
 		got     Color
 		r, g, b uint8
 	}{
-		"axis": {colAxis, 80, 80, 110}, "screen": {colBG, 5, 8, 12}, "lcd-box": {colBoxBg, 6, 10, 22},
-		"c1": {colC1, 245, 217, 10}, "c2": {colC2, 240, 108, 196}, "cursor": {colCursor, 230, 236, 242},
-		"dim": {colDim, 124, 136, 148}, "grid": {colGrid, 24, 36, 48}, "text": {colInfo, 214, 221, 228},
-		"math": {colMath, 185, 140, 255}, "lcd-menu": {colMenuBg, 8, 12, 28}, "run": {colOK, 63, 185, 80},
-		"sr": {colSR, 53, 200, 232}, "stop": {colStale, 213, 94, 0}, "trigger": {colTrig, 242, 166, 59},
-		"warn": {colWarn, 245, 162, 76},
+		"axis": {colAxis, 0x40, 0x52, 0x64}, "screen": {colBG, 0x06, 0x0b, 0x11}, "lcd-box": {colBoxBg, 0x10, 0x19, 0x21},
+		"c1": {colC1, 0xf5, 0xd9, 0x0a}, "c2": {colC2, 0xf0, 0x6c, 0xc4}, "cursor": {colCursor, 0xde, 0xf7, 0xfa},
+		"dim": {colDim, 0xa1, 0xb3, 0xc5}, "grid": {colGrid, 0x22, 0x32, 0x40}, "text": {colInfo, 0xe4, 0xed, 0xf6},
+		"math": {colMath, 185, 140, 255}, "lcd-menu": {colMenuBg, 0x17, 0x21, 0x2b}, "run": {colOK, 0x68, 0xdf, 0xac},
+		"sr": {colSR, 53, 200, 232}, "stop": {colStale, 0xff, 0xad, 0xa5}, "trigger": {colTrig, 0xff, 0xb5, 0x52},
+		"warn": {colWarn, 245, 162, 76}, "accent": {cAccent, 0x64, 0xd6, 0xc1}, "ref": {cRef, 0xa8, 0xa0, 0xfe},
+		"fft-cursor": {cFFTCursor, 0x71, 0xeb, 0xd0}, "pending": {cPending, 0xff, 0xb5, 0x52},
 	} {
 		if want := rgb(c.r, c.g, c.b); c.got != want {
 			t.Errorf("%s = %#08x, want %#08x", name, c.got, want)
+		}
+	}
+}
+
+// TestPalette565Separation: the dark surfaces and the graticule stay
+// distinct after RGB565 truncation (design-system.md names the five), and
+// key text and marks keep their contrast on the plot after conversion
+// (4.5:1 text, 3:1 graphical marks).
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-309
+func TestPalette565Separation(t *testing.T) {
+	surfaces := []Color{rgb(0x06, 0x0b, 0x11), rgb(0x09, 0x0f, 0x15), rgb(0x10, 0x18, 0x20), rgb(0x17, 0x21, 0x2b), rgb(0x22, 0x32, 0x40)}
+	seen := map[uint16]int{}
+	for i, c := range surfaces {
+		p := pack565(c)
+		if j, dup := seen[p]; dup {
+			t.Errorf("surfaces %d and %d are one RGB565 colour %#04x", j, i, p)
+		}
+		seen[p] = i
+	}
+	lum := func(c Color) float64 {
+		r, g, b := c565(pack565(c)).channels()
+		lin := func(v uint8) float64 {
+			x := float64(v) / 255
+			if x <= 0.04045 {
+				return x / 12.92
+			}
+			return math.Pow((x+0.055)/1.055, 2.4)
+		}
+		return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+	}
+	ratio := func(a, b Color) float64 {
+		la, lb := lum(a), lum(b)
+		return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+	}
+	for name, c := range map[string]struct {
+		fg, bg Color
+		min    float64
+	}{
+		"fg on head": {cFg, cHead, 4.5}, "dim on head": {cDim, cHead, 4.5}, "accent-ink on accent": {cAccentInk, cAccent, 4.5},
+		"pick-fg on pick": {cPickFg, cPickBg, 4.5}, "info on info-bg": {cInfoFg, cInfoBg, 4.5}, "tool on sub": {cToolFg, cSub, 4.5},
+		"CH1 on plot": {cAxisC1, cPlot, 4.5}, "CH2 on plot": {cAxisC2, cPlot, 4.5}, "ruler on plot": {cRuler, cPlot, 4.5},
+		"badge ink on trigger": {cBadgeInk, cTrig, 4.5}, "trace C1": {chanColor(0), cPlot, 3}, "trace C2": {chanColor(1), cPlot, 3},
+		"grid on plot": {cGridMaj, cPlot, 1.2}, "running": {cRun, cHead, 4.5}, "stopped": {cStopped, cHead, 4.5},
+	} {
+		if r := ratio(c.fg, c.bg); r < c.min {
+			t.Errorf("%s: contrast %.2f below %.1f after RGB565", name, r, c.min)
 		}
 	}
 }

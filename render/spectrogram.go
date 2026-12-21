@@ -194,7 +194,7 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 		defer sg.mu565.Unlock()
 		// Row by row from the image's pixels: the full-screen plot is a
 		// straight copy, a smaller one maps its columns once.
-		w := m.w
+		w := m.s
 		dst := m.pix
 		var xmap []int
 		if cols != sgCols {
@@ -223,7 +223,7 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 			copy(drow, line[:cols])
 		}
 	} else if m, ok := sf.(*Image32); ok && x0 >= 0 && x1 <= m.w && y0 >= 0 && y1 <= m.h {
-		w := m.w
+		w := m.s
 		for y := range rows {
 			r := sg.imgRow(y * sgRows / rows)
 			srow := sg.img[r*sgCols : (r+1)*sgCols]

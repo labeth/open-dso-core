@@ -198,7 +198,7 @@ func TestRenderKeysSelectedFilled(t *testing.T) {
 
 // TRLC-LINKS: REQ-DSO-021
 func TestRenderMeasPanel(t *testing.T) {
-	box := rgb(6, 10, 22) // drawMeasPanel background fill
+	box := colBoxBg // drawMeasPanel background fill
 	// Off: no MEASURE panel box.
 	off := NewImage565(m800)
 	Render(off, testFrame(2048), defaultHUD(), true)
@@ -230,7 +230,7 @@ func TestRenderMeasPanel(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-021
 func TestRenderCursors(t *testing.T) {
 	// Off: no cursor readout box.
-	box := rgb(6, 10, 22)
+	box := colBoxBg
 	off := NewImage565(m800)
 	Render(off, testFrame(2048), defaultHUD(), true)
 	baseline := countColor(off, box)
