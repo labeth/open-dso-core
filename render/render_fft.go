@@ -40,7 +40,8 @@ func fftBand(half, zoom int, zoomOff float64) (kLo, kHi int) {
 func drawFFT(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	n := hud.numChans()
 	src := (hud.FFTSrc%n + n) % n
-	order := make([]int, 0, n) // the others from the last, the source last, on top
+	var orderBuf [MaxChans]int
+	order := orderBuf[:0] // the others from the last, the source last, on top
 	for ch := n - 1; ch >= 0; ch-- {
 		if ch != src {
 			order = append(order, ch)
@@ -51,7 +52,8 @@ func drawFFT(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		s string
 		c Color
 	}
-	var labels []label
+	var labelBuf [MaxChans + 1]label
+	labels := labelBuf[:0]
 	var effNyq float64
 	var kLo, kHi, half int
 	for _, ch := range order {
@@ -67,10 +69,13 @@ func drawFFT(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		kLo, kHi = fftBand(half, hud.Zoom, hud.ZoomOff)
 		col, name := chanColor(ch), "FFT "+chanName(ch)+" peak "
 		fpk := drawSpectrum(sf, p, sp.Mags, sp.Peak, col, effNyq, kLo, kHi)
-		labels = append([]label{{name + fmtFreq(fpk), col}}, labels...)
+		labels = append(labels, label{name + fmtFreq(fpk), col})
 	}
 	if half == 0 {
 		return
+	}
+	for i, j := 0, len(labels)-1; i < j; i, j = i+1, j-1 {
+		labels[i], labels[j] = labels[j], labels[i]
 	}
 	fLo := float64(kLo) / float64(half) * effNyq
 	fHi := float64(kHi) / float64(half) * effNyq
@@ -124,16 +129,75 @@ func drawSpecMarker(sf Canvas, p plotArea, m *wsview.SpecPane, fLo, fHi float64)
 // vdash draws a dotted vertical line (every other pixel).
 // TRLC-LINKS: REQ-DSO-021
 func vdash(sf Canvas, x, y0, y1 int, c Color) {
-	for y := y0; y <= y1; y += 2 {
-		sf.SetPixel(x, y, c)
+	switch m := sf.(type) {
+	case *Image565:
+		vdashPx(m.pix, m.s, m.w, m.h, x, y0, y1, pack565(c))
+	case *Image32:
+		vdashPx(m.pix, m.s, m.w, m.h, x, y0, y1, m.native(c))
+	default:
+		for y := y0; y <= y1; y += 2 {
+			sf.SetPixel(x, y, c)
+		}
+	}
+}
+
+// vdashPx draws every other pixel of column x from y0 to y1 inclusive onto a
+// w×h pixel page (rows s apart), preserving y0's parity when clipped.
+// TRLC-LINKS: REQ-DSO-021
+func vdashPx[P pixel](px []P, s, w, h, x, y0, y1 int, c P) {
+	if x < 0 || x >= w || y0 > y1 {
+		return
+	}
+	if y0 < 0 {
+		y0 &= 1
+	}
+	if y1 >= h {
+		y1 = h - 1
+	}
+	if y0 > y1 {
+		return
+	}
+	step := 2 * s
+	col := px[y0*s+x : y1*s+x+1]
+	for o := 0; o < len(col); o += step {
+		col[o] = c
 	}
 }
 
 // hdash draws a dotted horizontal line (every other pixel).
 // TRLC-LINKS: REQ-DSO-021
 func hdash(sf Canvas, x0, x1, y int, c Color) {
-	for x := x0; x <= x1; x += 2 {
-		sf.SetPixel(x, y, c)
+	switch m := sf.(type) {
+	case *Image565:
+		hdashPx(m.pix, m.s, m.w, m.h, x0, x1, y, pack565(c))
+	case *Image32:
+		hdashPx(m.pix, m.s, m.w, m.h, x0, x1, y, m.native(c))
+	default:
+		for x := x0; x <= x1; x += 2 {
+			sf.SetPixel(x, y, c)
+		}
+	}
+}
+
+// hdashPx draws every other pixel of row y from x0 to x1 inclusive onto a w×h
+// pixel page (rows s apart), preserving x0's parity when clipped.
+// TRLC-LINKS: REQ-DSO-021
+func hdashPx[P pixel](px []P, s, w, h, x0, x1, y int, c P) {
+	if y < 0 || y >= h || x0 > x1 {
+		return
+	}
+	if x0 < 0 {
+		x0 &= 1
+	}
+	if x1 >= w {
+		x1 = w - 1
+	}
+	if x0 > x1 {
+		return
+	}
+	row := px[y*s+x0 : y*s+x1+1]
+	for i := 0; i < len(row); i += 2 {
+		row[i] = c
 	}
 }
 
@@ -166,33 +230,38 @@ func drawSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col Color
 		kHi = kLo + 1
 	}
 	span := kHi - kLo
-	const floorDb = -80.0 // match the web FFT full-scale span
-	yFor := func(m float64) int {
-		r := m/peak + 1e-12
-		if r < 0.99e-4 { // below -80.04 dB: the floor, without the logarithm
-			return p.bot
-		}
-		db := 20 * framecalc.Log10(r)
-		if db < floorDb {
-			db = floorDb
-		}
-		return p.top + int(-db/-floorDb*float64(p.bot-p.top))
-	}
+	invPeak := 1.0 / peak
+	dy := float64(p.bot - p.top)
 	// Draw over the VISIBLE band [kLo,kHi] (magnified across the plot). A
 	// column holding several bins draws their largest: a narrow tone between
 	// two sampled bins would otherwise be drawn tens of dB low or not at all
 	// (the web draws the same per-pixel maxima).
-	prevY := -1
-	next := kLo // column x's first bin; the next column's is one past its last
-	for x := range p.w {
-		k0 := next
-		next = kLo + (x+1)*span/(p.w-1)
-		k1 := next - 1
-		y := yFor(binMax(mags, min(k0, kHi), min(k1, kHi)))
-		if prevY >= 0 {
-			drawLine(sf, x-1, prevY, x, y, col)
+	if p.w > 1 {
+		switch m := sf.(type) {
+		case *Image565:
+			drawSpectrumTracePx(m.pix, m.s, m.w, m.h, p, mags, invPeak, dy, kLo, kHi, pack565(col))
+		case *Image32:
+			drawSpectrumTracePx(m.pix, m.s, m.w, m.h, p, mags, invPeak, dy, kLo, kHi, m.native(col))
+		default:
+			den := p.w - 1
+			q, rem := span/den, span%den
+			prevY := -1
+			next, acc := kLo, 0
+			for x := range p.w {
+				k0 := next
+				next += q
+				acc += rem
+				if acc >= den {
+					acc -= den
+					next++
+				}
+				y := specY(p, binMax(mags, min(k0, kHi), min(next-1, kHi)), invPeak, dy)
+				if prevY >= 0 {
+					drawLine(sf, x-1, prevY, x, y, col)
+				}
+				prevY = y
+			}
 		}
-		prevY = y
 	}
 	peakK := kLo
 	for k := max(kLo, 2); k <= kHi; k++ {
@@ -201,13 +270,12 @@ func drawSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col Color
 		}
 	}
 	// Mark significant peaks (local maxima > -40 dBc) in the visible band.
-	markFloor := peak * math.Pow(10, -40.0/20)
+	markFloor := peak * 0.01 // 10^(-40/20)
 	for k, marks := kLo+1, 0; k < kHi && marks < 8; k++ {
 		if mags[k] > mags[k-1] && mags[k] >= mags[k+1] && mags[k] > markFloor {
 			mx := (k - kLo) * (p.w - 1) / span
-			for d := 2; d < 6; d++ {
-				sf.SetPixel(mx, yFor(mags[k])-d, col)
-			}
+			y := specY(p, mags[k], invPeak, dy)
+			vline(sf, mx, y-5, y-2, col)
 			marks++
 		}
 	}
@@ -224,14 +292,59 @@ func drawSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col Color
 	return kref / float64(half) * effNyq
 }
 
+// specY maps magnitude m (with invPeak = 1/peak and dy = p.bot-p.top) to a
+// plot row on the -80..0 dB scale.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-070
+func specY(p plotArea, m, invPeak, dy float64) int {
+	r := m*invPeak + 1e-12
+	if r < 0.99e-4 { // below -80.04 dB: the floor, without the logarithm
+		return p.bot
+	}
+	lg := framecalc.Log10(r)
+	if lg <= -4.0 { // 20*lg <= -80 dB
+		return p.bot
+	}
+	return p.top + int((-0.25*lg)*dy)
+}
+
+// drawSpectrumTracePx plots the spectrum polyline straight into pixel buffer
+// px using incremental bin bounds (no integer division) and stepLinePx.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-070
+func drawSpectrumTracePx[P pixel](px []P, s, mw, mh int, p plotArea, mags []float64, invPeak, dy float64, kLo, kHi int, colP P) {
+	span := kHi - kLo
+	den := p.w - 1
+	q, rem := span/den, span%den
+	prevY := -1
+	next, acc := kLo, 0
+	for x := range p.w {
+		k0 := next
+		next += q
+		acc += rem
+		if acc >= den {
+			acc -= den
+			next++
+		}
+		y := specY(p, binMax(mags, min(k0, kHi), min(next-1, kHi)), invPeak, dy)
+		if prevY >= 0 {
+			stepLinePx(px, s, mw, mh, x, prevY, y, colP)
+		}
+		prevY = y
+	}
+}
+
 // binMax is the largest of mags[k0..k1] (mags[k0] when the range is empty):
 // the level one plot column or waterfall pixel holding those bins shows.
 // TRLC-LINKS: REQ-DSO-068, REQ-DSO-070
 func binMax(mags []float64, k0, k1 int) float64 {
 	m := mags[k0]
-	for k := k0 + 1; k <= k1 && k < len(mags); k++ {
-		if mags[k] > m {
-			m = mags[k]
+	if k1 >= len(mags) {
+		k1 = len(mags) - 1
+	}
+	if k1 > k0 {
+		for _, v := range mags[k0+1 : k1+1] {
+			if v > m {
+				m = v
+			}
 		}
 	}
 	return m

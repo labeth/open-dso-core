@@ -35,14 +35,16 @@ const (
 // writer.
 // TRLC-LINKS: REQ-DSO-068
 type Spectrogram struct {
-	img     []Color    // sgRows rows of sgCols, a ring (imgRow)
-	mu565   sync.Mutex // the RGB565 rows: a screen grab blits beside the display
-	img565  []uint16   // img in RGB565, a row converted when an RGB565 canvas first shows it
-	ok565   []bool     // the rows of img565 that hold their img row
-	top     int        // the image row the newest row is on (imgRow)
-	effNyq  float64    // Hz at the right edge of the heatmap
-	rows    int        // rows painted so far (for the "warming up" hint)
-	floorDB float64    // colour-map floor (dB below the row peak)
+	img      []Color    // sgRows rows of sgCols, a ring (imgRow)
+	mu565    sync.Mutex // the RGB565 rows and cached column scale map
+	img565   []uint16   // img in RGB565, a row converted when an RGB565 canvas first shows it
+	ok565    []bool     // the rows of img565 that hold their img row
+	xmapCols int        // width cached in xmap (0 = none)
+	xmap     []int      // column mapping when cols != sgCols
+	top      int        // the image row the newest row is on (imgRow)
+	effNyq   float64    // Hz at the right edge of the heatmap
+	rows     int        // rows painted so far (for the "warming up" hint)
+	floorDB  float64    // colour-map floor (dB below the row peak)
 }
 
 // NewSpectrogram allocates the waterfall image.
@@ -50,6 +52,22 @@ type Spectrogram struct {
 func NewSpectrogram() *Spectrogram {
 	return &Spectrogram{img: make([]Color, sgCols*sgRows), img565: make([]uint16, sgCols*sgRows), ok565: make([]bool, sgRows), floorDB: -60}
 }
+
+// inferno-like ramp segments: monotone in brightness so higher dB reads hotter.
+var (
+	heatBase = [6][3]float64{
+		{0, 0, 0}, {40, 0, 90}, {130, 20, 90}, {200, 50, 20}, {240, 150, 10}, {250, 220, 80},
+	}
+	heatDelta = [6][3]float64{
+		{40, 0, 90}, {90, 20, 0}, {70, 30, -70}, {40, 100, -10}, {10, 70, 70}, {5, 35, 175},
+	}
+	sgKeyCols = func() (cols [40]Color) {
+		for i := range cols {
+			cols[i] = heat(float64(i) / 39)
+		}
+		return cols
+	}()
+)
 
 // heat maps t∈[0,1] to a perceptual black→blue→cyan→green→yellow→red→white
 // ramp (RGB565). Monotone in brightness so higher dB always reads "hotter".
@@ -69,13 +87,8 @@ func heat(t float64) Color {
 	// defensive: keep the index in range whatever float slips through
 	i := min(max(int(s), 0), 5)
 	f := s - float64(i)
-	lerp := func(a, b uint8) uint8 { return uint8(float64(a) + (float64(b)-float64(a))*f) }
-	// inferno-like ramp: monotone in brightness so higher dB always reads hotter
-	stops := [7][3]uint8{
-		{0, 0, 0}, {40, 0, 90}, {130, 20, 90}, {200, 50, 20}, {240, 150, 10}, {250, 220, 80}, {255, 255, 255},
-	}
-	a, b := stops[i], stops[i+1]
-	return rgb(lerp(a[0], b[0]), lerp(a[1], b[1]), lerp(a[2], b[2]))
+	b, d := &heatBase[i], &heatDelta[i]
+	return rgb(uint8(b[0]+d[0]*f), uint8(b[1]+d[1]*f), uint8(b[2]+d[2]*f))
 }
 
 // Push takes the frame's record as spectrogram rows, scrolls the image down
@@ -153,10 +166,36 @@ func (sg *Spectrogram) paintRow(y int, mags []float64, peak float64) {
 		floor = -60
 	}
 	invFloor := 1.0 / (-floor)
+	black := rgb(0, 0, 0)
+	// Conservative linear cutoff strictly below floorDB so quiet bins skip
+	// division, Log10, and heat while remaining bit-exact.
+	mCut := -1.0
+	if peak > 0 && !math.IsInf(peak, 0) && !math.IsNaN(peak) && floor > -200 {
+		floorLin := 0.95e-3
+		if floor != -60 {
+			floorLin = 0.95 * math.Pow(10, floor/20)
+		}
+		if c := (floorLin - 1e-12) * peak; c > 0 {
+			mCut = c
+		}
+	}
+	q, rem := half/sgCols, half%sgCols
+	k0, acc := 0, 0
 	for x := range sgCols {
-		k0 := x * half / sgCols
-		k1 := min((x+1)*half/sgCols-1, half-1) // a pixel shows the largest of its bins
-		db := 20 * framecalc.Log10(binMax(mags, k0, k1)/peak+1e-12)
+		next := k0 + q
+		acc += rem
+		if acc >= sgCols {
+			acc -= sgCols
+			next++
+		}
+		k1 := min(next-1, half-1) // a pixel shows the largest of its bins
+		m := binMax(mags, k0, k1)
+		k0 = next
+		if m <= mCut {
+			row[x] = black
+			continue
+		}
+		db := 20 * framecalc.Log10(m/peak+1e-12)
 		t := 1 + db*invFloor // db=0 → 1, db=floorDB → 0
 		row[x] = heat(t)
 	}
@@ -193,24 +232,26 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 		sg.mu565.Lock()
 		defer sg.mu565.Unlock()
 		// Row by row from the image's pixels: the full-screen plot is a
-		// straight copy, a smaller one maps its columns once.
+		// straight copy, a smaller one reuses its cached column map.
 		w := m.s
 		dst := m.pix
-		var xmap []int
-		if cols != sgCols {
-			xmap = make([]int, cols)
-			for x := range xmap {
-				xmap[x] = x * sgCols / cols
-			}
-		}
+		xmap := sg.xMap(cols)
 		// The row buffer from the pool, not the stack: a MaxW-word array
 		// puts this frame's slots past the ARM's 4 KB load offsets, and
 		// every access then goes through the literal pool.
 		sc := getSpanScratch()
 		defer spanScratchPool.Put(sc)
 		line := &sc.n16
+		syQ, syRem := sgRows/rows, sgRows%rows
+		sy, syAcc := 0, 0
 		for y := range rows {
-			srow := sg.row565(sg.imgRow(y * sgRows / rows))
+			srow := sg.row565(sg.imgRow(sy))
+			sy += syQ
+			syAcc += syRem
+			if syAcc >= rows {
+				syAcc -= rows
+				sy++
+			}
 			drow := dst[(y0+y)*w+x0 : (y0+y)*w+x0+cols]
 			if xmap == nil {
 				copy(drow, srow[:cols])
@@ -224,14 +265,32 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 		}
 	} else if m, ok := sf.(*Image32); ok && x0 >= 0 && x1 <= m.w && y0 >= 0 && y1 <= m.h {
 		w := m.s
+		sg.mu565.Lock()
+		xmap := sg.xMap(cols)
+		syQ, syRem := sgRows/rows, sgRows%rows
+		sy, syAcc := 0, 0
 		for y := range rows {
-			r := sg.imgRow(y * sgRows / rows)
+			r := sg.imgRow(sy)
+			sy += syQ
+			syAcc += syRem
+			if syAcc >= rows {
+				syAcc -= rows
+				sy++
+			}
 			srow := sg.img[r*sgCols : (r+1)*sgCols]
 			drow := m.pix[(y0+y)*w+x0 : (y0+y)*w+x0+cols]
-			for x := range drow {
-				drow[x] = m.native(srow[x*sgCols/cols])
+			if xmap == nil {
+				for x, c := range srow[:cols] {
+					drow[x] = m.native(c)
+				}
+			} else {
+				_ = drow[cols-1]
+				for x, sx := range xmap[:cols] {
+					drow[x] = m.native(srow[sx])
+				}
 			}
 		}
+		sg.mu565.Unlock()
 	} else {
 		for y := range rows {
 			sr := sg.imgRow(y * sgRows / rows)
@@ -273,12 +332,40 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 	}
 	// dB colour key along the top-right, clear of the status bar
 	ky := max(p.y0+6, 13)
-	for i := range 40 {
-		c := heat(float64(i) / 39)
-		fillRect(sf, x1-44+i, ky, 1, 8, c)
+	for i, c := range sgKeyCols {
+		vline(sf, x1-44+i, ky, ky+7, c)
 	}
 	DrawText(sf, x1-64, ky, "dB", colDim, 1)
 	DrawText(sf, x0+2, ky, fmt.Sprintf("spgm %.0fdB floor", sg.floorDB), colDim, 1)
+}
+
+// xMap returns the nearest-neighbour column index map for cols columns (nil
+// when 1:1 with sgCols), cached across frames; caller holds mu565.
+// TRLC-LINKS: REQ-DSO-068
+func (sg *Spectrogram) xMap(cols int) []int {
+	if cols == sgCols {
+		return nil
+	}
+	if sg.xmapCols != cols {
+		if cap(sg.xmap) < cols {
+			sg.xmap = make([]int, cols)
+		} else {
+			sg.xmap = sg.xmap[:cols]
+		}
+		q, rem := sgCols/cols, sgCols%cols
+		sx, acc := 0, 0
+		for x := range sg.xmap {
+			sg.xmap[x] = sx
+			sx += q
+			acc += rem
+			if acc >= cols {
+				acc -= cols
+				sx++
+			}
+		}
+		sg.xmapCols = cols
+	}
+	return sg.xmap
 }
 
 // row565 is heatmap image row r in RGB565, converted once after its paint;
@@ -301,6 +388,10 @@ func (sg *Spectrogram) row565(r int) []uint16 {
 //
 //go:noinline
 func scaleRow(out, src []uint16, xmap []int) {
+	if len(out) == 0 {
+		return
+	}
+	_ = out[len(out)-1]
 	for x, sx := range xmap[:len(out)] {
 		out[x] = src[sx]
 	}

@@ -5,6 +5,7 @@ package render
 import (
 	"math"
 	"sync"
+	"sync/atomic"
 
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -131,35 +132,44 @@ func (p plotArea) sy(v float64) int {
 // floating-point steps a point, which are slow on this ARM.
 // TRLC-LINKS: REQ-DSO-021
 //
-// The last few tables are kept: every trace of every frame asks for one, and
-// the plot and zoom rarely change.
-func (p plotArea) codeRows(z float64) (rows [256]int16) {
+// The last few tables are kept as immutable entries so callers share the
+// pointer with zero copy and no lock on the steady-state hit.
+func (p plotArea) codeRows(z float64) *[256]int16 {
+	if e := codeRowLast.Load(); e != nil && e.p == p && e.z == z {
+		return &e.rows
+	}
 	codeRowCache.Lock()
-	defer codeRowCache.Unlock()
-	for i := range codeRowCache.e {
-		if e := &codeRowCache.e[i]; e.ok && e.p == p && e.z == z {
-			return e.rows
+	for _, e := range codeRowCache.e {
+		if e != nil && e.p == p && e.z == z {
+			codeRowCache.Unlock()
+			codeRowLast.Store(e)
+			return &e.rows
 		}
 	}
-	for v := range rows {
-		rows[v] = int16(min(max(p.sy(128+(float64(v)-128)*z), math.MinInt16), math.MaxInt16))
+	e := &codeRowEntry{p: p, z: z}
+	for v := range e.rows {
+		e.rows[v] = int16(min(max(p.sy(128+(float64(v)-128)*z), math.MinInt16), math.MaxInt16))
 	}
-	e := &codeRowCache.e[codeRowCache.next]
+	codeRowCache.e[codeRowCache.next] = e
 	codeRowCache.next = (codeRowCache.next + 1) % len(codeRowCache.e)
-	e.p, e.z, e.rows, e.ok = p, z, rows, true
-	return rows
+	codeRowCache.Unlock()
+	codeRowLast.Store(e)
+	return &e.rows
 }
 
-// codeRowCache holds recent codeRows tables, oldest replaced first.
+type codeRowEntry struct {
+	p    plotArea
+	z    float64
+	rows [256]int16
+}
+
+var codeRowLast atomic.Pointer[codeRowEntry]
+
+// codeRowCache holds recent immutable codeRows tables, oldest replaced first.
 var codeRowCache struct {
 	sync.Mutex
 	next int
-	e    [4]struct {
-		p    plotArea
-		z    float64
-		rows [256]int16
-		ok   bool
-	}
+	e    [4]*codeRowEntry
 }
 
 // gridY is the row of graticule line r (0..DivsV, top to bottom).

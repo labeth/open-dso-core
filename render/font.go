@@ -38,71 +38,131 @@ func DrawText(sf Canvas, x, y int, s string, c Color, scale int) {
 func textPx[P pixel](sf Canvas, px []P, stride, w, h, x, y int, s string, n P, c Color, scale int) {
 	mem := px != nil
 	for _, r := range s {
-		var g [5]byte
-		ok := false
-		if r >= 0 && r < 128 {
-			g, ok = asciiGlyphs[r], asciiHave[r]
-		} else {
-			g, ok = glyphs[r]
+		var g *[8]uint8
+		var nonASCII [8]uint8
+		if uint32(r) < 128 {
+			if asciiHave[r] {
+				g = &asciiRows[r]
+			}
+		} else if v, ok := nonASCIIRows[r]; ok {
+			nonASCII = v
+			g = &nonASCII
 		}
 		switch {
-		case !ok:
+		case g == nil:
 		case mem && scale == 1 && x >= 0 && y >= 0 && x+5 <= w && y+8 <= h:
-			// Most of the HUD: one pixel a set bit, a column at a time.
-			glyphPx(px, stride, y*stride+x, &g, n)
-		case mem && x >= 0 && y >= 0 && x+5*scale <= w && y+8*scale <= h:
+			// Most of the HUD: one pixel a set bit, sequential along each row.
+			glyphPx(px, stride, y*stride+x, g, n)
+		case mem && scale == 2 && x >= 0 && y >= 0 && x+10 <= w && y+16 <= h:
+			// Scale-2 headings and readouts: 2×2 blocks along each row.
+			glyphPx2(px, stride, y*stride+x, g, n)
+		case mem && scale > 0 && x >= 0 && y >= 0 && x+5*scale <= w && y+8*scale <= h:
 			// The glyph's box is on the screen: its pixels written
 			// directly, as SetPixel would write them.
-			glyphPix(px, stride, x, y, &g, scale, n)
+			glyphPix(px, stride, x, y, g, scale, n)
 		default:
-			glyphAt(sf, x, y, &g, scale, c)
+			glyphAt(sf, x, y, g, scale, c)
 		}
 		x += 6 * scale
 	}
 }
 
-// glyphPx writes a glyph at scale 1 into a page w pixels wide from offset o
-// (its top-left pixel): one pixel a set bit, a column at a time.
+// glyphPx writes a row-major glyph at scale 1 into a page whose rows lie w
+// pixels apart from offset o (its top-left pixel): sequential stores with one
+// bounds check per non-empty row.
 // TRLC-LINKS: REQ-DSO-021
-func glyphPx[P pixel](px []P, w, o int, g *[5]byte, c P) {
-	for col := range 5 {
-		p := o + col
-		for bits := g[col]; bits != 0; bits >>= 1 {
+func glyphPx[P pixel](px []P, w, o int, g *[8]uint8, c P) {
+	for _, bits := range g {
+		if bits != 0 {
+			row := px[o : o+5]
+			_ = row[4]
 			if bits&1 != 0 {
-				px[p] = c
+				row[0] = c
 			}
-			p += w
+			if bits&2 != 0 {
+				row[1] = c
+			}
+			if bits&4 != 0 {
+				row[2] = c
+			}
+			if bits&8 != 0 {
+				row[3] = c
+			}
+			if bits&16 != 0 {
+				row[4] = c
+			}
 		}
+		o += w
 	}
 }
 
-// glyphPix writes a scaled glyph whose box is on a page w pixels wide
-// straight into its pixels, as SetPixel would write them.
+// glyphPx2 writes a row-major glyph at scale 2 into a page whose rows lie w
+// pixels apart from offset o as 2×2 blocks without inner dx/dy loops.
 // TRLC-LINKS: REQ-DSO-021
-func glyphPix[P pixel](px []P, w, x, y int, g *[5]byte, scale int, c P) {
-	for col := range 5 {
-		bits := g[col]
-		for row := range 8 {
-			if bits&(1<<uint(row)) == 0 {
-				continue
+func glyphPx2[P pixel](px []P, w, o int, g *[8]uint8, c P) {
+	step := 2 * w
+	for _, bits := range g {
+		if bits != 0 {
+			r0 := px[o : o+10]
+			r1 := px[o+w : o+w+10]
+			_ = r0[9]
+			_ = r1[9]
+			if bits&1 != 0 {
+				r0[0], r0[1], r1[0], r1[1] = c, c, c, c
 			}
+			if bits&2 != 0 {
+				r0[2], r0[3], r1[2], r1[3] = c, c, c, c
+			}
+			if bits&4 != 0 {
+				r0[4], r0[5], r1[4], r1[5] = c, c, c, c
+			}
+			if bits&8 != 0 {
+				r0[6], r0[7], r1[6], r1[7] = c, c, c, c
+			}
+			if bits&16 != 0 {
+				r0[8], r0[9], r1[8], r1[9] = c, c, c, c
+			}
+		}
+		o += step
+	}
+}
+
+// glyphPix writes a scaled row-major glyph whose box is on a page whose rows
+// lie w pixels apart straight into its pixels, as SetPixel would write them.
+// TRLC-LINKS: REQ-DSO-021
+func glyphPix[P pixel](px []P, w, x, y int, g *[8]uint8, scale int, c P) {
+	o := y*w + x
+	step := scale * w
+	rowW := 5 * scale
+	for _, bits := range g {
+		if bits != 0 {
 			for dy := range scale {
-				o := (y+row*scale+dy)*w + x + col*scale
-				for dx := range scale {
-					px[o+dx] = c
+				row := px[o+dy*w : o+dy*w+rowW]
+				for col := range 5 {
+					if bits&(1<<uint(col)) == 0 {
+						continue
+					}
+					dst := row[col*scale : (col+1)*scale]
+					for dx := range dst {
+						dst[dx] = c
+					}
 				}
 			}
 		}
+		o += step
 	}
 }
 
-// glyphAt draws a glyph pixel by pixel through the surface, clipped by it.
+// glyphAt draws a row-major glyph pixel by pixel through the surface, clipped
+// by it.
 // TRLC-LINKS: REQ-DSO-021
-func glyphAt(sf Canvas, x, y int, g *[5]byte, scale int, c Color) {
-	for col := range 5 {
-		bits := g[col]
-		for row := range 8 { // row 7: descenders (g j p q y)
-			if bits&(1<<uint(row)) == 0 {
+func glyphAt(sf Canvas, x, y int, g *[8]uint8, scale int, c Color) {
+	for row, bits := range g { // row 7: descenders (g j p q y)
+		if bits == 0 {
+			continue
+		}
+		for col := range 5 {
+			if bits&(1<<uint(col)) == 0 {
 				continue
 			}
 			for dy := range scale {
@@ -114,15 +174,34 @@ func glyphAt(sf Canvas, x, y int, g *[5]byte, scale int, c Color) {
 	}
 }
 
-// asciiGlyphs and asciiHave are the glyph table's ASCII part as arrays: a
-// lookup a character without the map.
-var asciiGlyphs, asciiHave = func() (g [128][5]byte, have [128]bool) {
-	for r, v := range glyphs {
-		if r >= 0 && r < 128 {
-			g[r], have[r] = v, true
+// transposeGlyph converts a column-major 5×8 glyph (col 0..4, bit 0..7 = row)
+// into row-major form (row 0..7, bit 0..4 = col).
+// TRLC-LINKS: REQ-DSO-021
+func transposeGlyph(g [5]byte) (rows [8]uint8) {
+	for col := range 5 {
+		bits := g[col]
+		for row := range 8 {
+			if bits&(1<<uint(row)) != 0 {
+				rows[row] |= 1 << uint(col)
+			}
 		}
 	}
-	return g, have
+	return rows
+}
+
+// asciiRows, asciiHave and nonASCIIRows hold the glyph table transposed into
+// row-major form at init: ASCII is looked up directly without a map.
+var asciiRows, asciiHave, nonASCIIRows = func() (rows [128][8]uint8, have [128]bool, nonASCII map[rune][8]uint8) {
+	nonASCII = make(map[rune][8]uint8)
+	for r, v := range glyphs {
+		tr := transposeGlyph(v)
+		if r >= 0 && r < 128 {
+			rows[r], have[r] = tr, true
+		} else {
+			nonASCII[r] = tr
+		}
+	}
+	return rows, have, nonASCII
 }()
 
 // DrawTextRight right-aligns: draws ending at xr.

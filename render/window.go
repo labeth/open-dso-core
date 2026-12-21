@@ -5,9 +5,31 @@ package render
 import (
 	"image"
 	"sync"
+	"sync/atomic"
 
 	"github.com/labeth/open-dso-core/hal"
 )
+
+type win565Entry struct {
+	x0, y0 int
+	wm     *Metrics
+	sub    *Image565
+}
+
+type win565Cache struct {
+	e [3]win565Entry
+}
+
+type win32Entry struct {
+	x0, y0 int
+	wm     *Metrics
+	under  image.Rectangle
+	sub    *Image32
+}
+
+type win32Cache struct {
+	e [3]win32Entry
+}
 
 // A window is a rectangle of a canvas drawn on as a canvas of its own: the
 // instrument frame's plot is the graticule's rectangle inside the frame's
@@ -22,18 +44,47 @@ func windowOf(sf Canvas, x0, y0 int, wm *Metrics) Canvas {
 	w, h := wm.W, wm.H
 	switch c := sf.(type) {
 	case *Image565:
-		if x0 >= 0 && y0 >= 0 && x0+w <= c.w && y0+h <= c.h {
+		if x0 >= 0 && y0 >= 0 && x0+w <= c.w && y0+h <= c.h && h > 0 {
+			prev := c.win.Load()
+			if prev != nil {
+				for i := range prev.e {
+					if e := &prev.e[i]; e.wm == wm && e.x0 == x0 && e.y0 == y0 {
+						return e.sub
+					}
+				}
+			}
 			o := y0*c.s + x0
-			return &Image565{pix: c.pix[o : o+(h-1)*c.s+w], m: wm, w: w, h: h, s: c.s}
+			sub := &Image565{pix: c.pix[o : o+(h-1)*c.s+w], m: wm, w: w, h: h, s: c.s}
+			next := &win565Cache{}
+			next.e[0] = win565Entry{x0: x0, y0: y0, wm: wm, sub: sub}
+			if prev != nil {
+				next.e[1], next.e[2] = prev.e[0], prev.e[1]
+			}
+			c.win.Store(next)
+			return sub
 		}
 	case *Image32:
-		if x0 >= 0 && y0 >= 0 && x0+w <= c.w && y0+h <= c.h {
-			o := y0*c.s + x0
-			win := &Image32{pix: c.pix[o : o+(h-1)*c.s+w], m: wm, format: c.format, opaque: c.opaque, w: w, h: h, s: c.s}
-			if !c.under.Empty() {
-				win.under = c.under.Sub(image.Pt(x0, y0)).Intersect(image.Rect(0, 0, w, h))
+		if x0 >= 0 && y0 >= 0 && x0+w <= c.w && y0+h <= c.h && h > 0 {
+			prev := c.win.Load()
+			if prev != nil {
+				for i := range prev.e {
+					if e := &prev.e[i]; e.wm == wm && e.x0 == x0 && e.y0 == y0 && e.under == c.under {
+						return e.sub
+					}
+				}
 			}
-			return win
+			o := y0*c.s + x0
+			sub := &Image32{pix: c.pix[o : o+(h-1)*c.s+w], m: wm, format: c.format, opaque: c.opaque, w: w, h: h, s: c.s}
+			if !c.under.Empty() {
+				sub.under = c.under.Sub(image.Pt(x0, y0)).Intersect(image.Rect(0, 0, w, h))
+			}
+			next := &win32Cache{}
+			next.e[0] = win32Entry{x0: x0, y0: y0, wm: wm, under: c.under, sub: sub}
+			if prev != nil {
+				next.e[1], next.e[2] = prev.e[0], prev.e[1]
+			}
+			c.win.Store(next)
+			return sub
 		}
 	}
 	return winCanvas{sf, x0, y0, wm}
@@ -77,26 +128,40 @@ func (o winCanvas) At(x, y int) Color {
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func winMetrics(m *Metrics, w, h int) *Metrics {
 	k := winKey{m, w, h}
+	if snap := winMetricsFast.Load(); snap != nil {
+		for i := range snap {
+			if snap[i].t != nil && snap[i].k == k {
+				return snap[i].t
+			}
+		}
+	}
 	winTables.Lock()
 	defer winTables.Unlock()
-	if t, ok := winTables.m[k]; ok {
-		return t
+	t, ok := winTables.m[k]
+	if !ok {
+		t = &Metrics{
+			W: w, H: h, TraceTop: 0, TraceBot: h - 1,
+			MinPlotW: w, MaxPlotTop: 0,
+			DecodeStripH: m.DecodeStripH,
+			SoftkeyY:     m.SoftkeyY,
+			ChanLabelDX:  m.ChanLabelDX, ReadoutDX: m.ReadoutDX,
+			StatusSlotX: w,
+			SaverW:      m.SaverW, SaverH: m.SaverH,
+			DivsH: m.DivsH, DivsV: m.DivsV,
+			window: true,
+		}
+		if winTables.m == nil {
+			winTables.m = map[winKey]*Metrics{}
+		}
+		winTables.m[k] = t
 	}
-	t := &Metrics{
-		W: w, H: h, TraceTop: 0, TraceBot: h - 1,
-		MinPlotW: w, MaxPlotTop: 0,
-		DecodeStripH: m.DecodeStripH,
-		SoftkeyY:     m.SoftkeyY,
-		ChanLabelDX:  m.ChanLabelDX, ReadoutDX: m.ReadoutDX,
-		StatusSlotX: w,
-		SaverW:      m.SaverW, SaverH: m.SaverH,
-		DivsH: m.DivsH, DivsV: m.DivsV,
-		window: true,
+	var next [8]winMetricEntry
+	if prev := winMetricsFast.Load(); prev != nil {
+		next = *prev
 	}
-	if winTables.m == nil {
-		winTables.m = map[winKey]*Metrics{}
-	}
-	winTables.m[k] = t
+	next[winTables.next] = winMetricEntry{k: k, t: t}
+	winTables.next = (winTables.next + 1) % len(next)
+	winMetricsFast.Store(&next)
 	return t
 }
 
@@ -105,7 +170,15 @@ type winKey struct {
 	w, h int
 }
 
+type winMetricEntry struct {
+	k winKey
+	t *Metrics
+}
+
+var winMetricsFast atomic.Pointer[[8]winMetricEntry]
+
 var winTables struct {
 	sync.Mutex
-	m map[winKey]*Metrics
+	next int
+	m    map[winKey]*Metrics
 }

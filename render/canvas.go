@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -95,6 +96,7 @@ type Image565 struct {
 	m    *Metrics
 	w, h int // m's, held here: the fast paths read them per segment
 	s    int // the row pitch in pixels: w, or the whole page's in a window (windowOf)
+	win  atomic.Pointer[win565Cache]
 }
 
 // NewImage565 returns a blank (black) RGB565 page of screen m's size.
@@ -130,11 +132,17 @@ func (m *Image565) px() []uint16 { return m.pix }
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image565) Fill(c Color) {
 	p := pack565(c)
-	if p == 0 && m.s == m.w { // black: a memclr, not the row copies
-		clear(m.pix)
+	if m.s == m.w {
+		if p == 0 {
+			clear(m.pix)
+			return
+		}
+		if len(m.pix) > 0 {
+			fill16(&m.pix[0], len(m.pix), p)
+		}
 		return
 	}
-	fillPx(m.pix, m.s, m.w, m.h, 0, 0, m.w, m.h, p)
+	fillPx16(m.pix, m.s, m.w, m.h, 0, 0, m.w, m.h, p)
 }
 
 // At reads one pixel (Transparent off the page).
@@ -151,16 +159,62 @@ func (m *Image565) At(x, y int) Color {
 // full brightness thus glow and fade over ~8 frames.
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image565) FadeToBlack() {
+	if m.w <= 0 || m.h <= 0 {
+		return
+	}
+	if m.s == m.w {
+		fade565Slice(m.pix[:m.w*m.h])
+		return
+	}
 	for y := range m.h {
-		p := m.pix[y*m.s : y*m.s+m.w]
-		for i, c := range p {
-			if c == 0 {
+		fade565Slice(m.pix[y*m.s : y*m.s+m.w])
+	}
+}
+
+// SWAR masks for exact floor(3*x/4) = (x>>1) + (x>>2) + (x & (x>>1) & 1)
+// across packed RGB565 channels without carry between channels or pixels.
+const (
+	fade565Mask1 = uint64(0x7bef7bef7bef7bef)
+	fade565Mask2 = uint64(0x39e739e739e739e7)
+	fade565MaskB = uint64(0x0821082108210821)
+)
+
+// fade565One dims one non-zero RGB565 pixel toward black by 1/4.
+// TRLC-LINKS: REQ-DSO-021
+func fade565One(c uint16) uint16 {
+	c1 := c >> 1
+	return (c1 & 0x7bef) + ((c >> 2) & 0x39e7) + (c & c1 & 0x0821)
+}
+
+// fade565Slice dims a contiguous span of RGB565 pixels toward black by 1/4,
+// skipping 4 black pixels per 64-bit load and decaying non-zero chunks via
+// branchless SWAR without unpacking channels.
+// TRLC-LINKS: REQ-DSO-021
+func fade565Slice(p []uint16) {
+	if len(p) == 0 {
+		return
+	}
+	i := 0
+	for i < len(p) && uintptr(unsafe.Pointer(&p[i]))&7 != 0 {
+		if c := p[i]; c != 0 {
+			p[i] = fade565One(c)
+		}
+		i++
+	}
+	if n4 := (len(p) - i) / 4; n4 > 0 {
+		p64 := unsafe.Slice((*uint64)(unsafe.Pointer(&p[i])), n4) //nolint:gosec // 8-byte aligned by the prefix loop
+		for k, w := range p64 {
+			if w == 0 {
 				continue
 			}
-			r := ((c >> 11) & 0x1f) * 3 / 4
-			g := ((c >> 5) & 0x3f) * 3 / 4
-			b := (c & 0x1f) * 3 / 4
-			p[i] = r<<11 | g<<5 | b
+			w1 := w >> 1
+			p64[k] = (w1 & fade565Mask1) + ((w >> 2) & fade565Mask2) + (w & w1 & fade565MaskB)
+		}
+		i += n4 * 4
+	}
+	for ; i < len(p); i++ {
+		if c := p[i]; c != 0 {
+			p[i] = fade565One(c)
 		}
 	}
 }
@@ -170,18 +224,58 @@ func (m *Image565) FadeToBlack() {
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image565) BlitBright(src Canvas) {
 	sm, ok := src.(*Image565)
-	if !ok || sm.w != m.w || sm.h != m.h {
+	if !ok || sm.w != m.w || sm.h != m.h || m.w <= 0 || m.h <= 0 {
+		return
+	}
+	if m.s == m.w && sm.s == sm.w {
+		blitBright565(m.pix[:m.w*m.h], sm.pix[:sm.w*sm.h])
 		return
 	}
 	for y := range m.h {
-		d, s := m.pix[y*m.s:y*m.s+m.w], sm.pix[y*sm.s:y*sm.s+m.w]
-		for i, c := range s {
-			if c == 0 {
+		blitBright565(m.pix[y*m.s:y*m.s+m.w], sm.pix[y*sm.s:y*sm.s+m.w])
+	}
+}
+
+// blitBright565 copies bright RGB565 pixels from s onto d, skipping runs of
+// 4 black pixels per 64-bit load without touching d's cache lines.
+// TRLC-LINKS: REQ-DSO-021
+func blitBright565(d, s []uint16) {
+	if len(s) == 0 {
+		return
+	}
+	_ = d[len(s)-1]
+	i := 0
+	for i < len(s) && uintptr(unsafe.Pointer(&s[i]))&7 != 0 {
+		if c := s[i]; c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+			d[i] = c
+		}
+		i++
+	}
+	if n4 := (len(s) - i) / 4; n4 > 0 {
+		s64 := unsafe.Slice((*uint64)(unsafe.Pointer(&s[i])), n4) //nolint:gosec // 8-byte aligned by the prefix loop
+		dp := d[i : i+n4*4]
+		for k, w := range s64 {
+			if w == 0 {
 				continue
 			}
-			if (c>>11)&0x1f+(c>>6)&0x1f+c&0x1f < 3 { // too dim → let the graticule show
-				continue
+			dj := dp[k*4 : k*4+4]
+			if c := uint16(w); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+				dj[0] = c
 			}
+			if c := uint16(w >> 16); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+				dj[1] = c
+			}
+			if c := uint16(w >> 32); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+				dj[2] = c
+			}
+			if c := uint16(w >> 48); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+				dj[3] = c
+			}
+		}
+		i += n4 * 4
+	}
+	for ; i < len(s); i++ {
+		if c := s[i]; c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
 			d[i] = c
 		}
 	}
@@ -202,6 +296,7 @@ type Image32 struct {
 	under  image.Rectangle // a hardware renderer's plane shows here (SetUnder)
 	w, h   int             // m's, held here: the fast paths read them per segment
 	s      int             // the row pitch in pixels: w, or the whole page's in a window (windowOf)
+	win    atomic.Pointer[win32Cache]
 }
 
 // NewImage32 returns a blank 32-bit page of screen m's size: black on
@@ -229,7 +324,10 @@ func (m *Image32) Format() hal.PixelFormat { return m.format }
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image32) SetUnder(r image.Rectangle) {
 	if m.format == hal.ARGB8888 {
-		m.under = r
+		if m.under != r {
+			m.under = r
+			m.win.Store(nil)
+		}
 	}
 }
 
@@ -276,14 +374,60 @@ func (m *Image32) At(x, y int) Color {
 // FadeToBlack dims every pixel toward black by 1/4, as Image565's does.
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image32) FadeToBlack() {
+	if m.w <= 0 || m.h <= 0 {
+		return
+	}
+	if m.s == m.w {
+		fade32Slice(m.pix[:m.w*m.h])
+		return
+	}
 	for y := range m.h {
-		p := m.pix[y*m.s : y*m.s+m.w]
-		for i, c := range p {
-			if c&0xffffff == 0 {
+		fade32Slice(m.pix[y*m.s : y*m.s+m.w])
+	}
+}
+
+// fade32One dims one 32-bit pixel's RGB channels toward black by 1/4 while
+// preserving its alpha byte.
+// TRLC-LINKS: REQ-DSO-021
+func fade32One(c uint32) uint32 {
+	rgb := c & 0x00ffffff
+	r1 := (rgb >> 1) & 0x007f7f7f
+	r2 := (rgb >> 2) & 0x003f3f3f
+	rb := rgb & (rgb >> 1) & 0x00010101
+	return (c & 0xff000000) | (r1 + r2 + rb)
+}
+
+// fade32Slice dims a contiguous span of 32-bit pixels toward black by 1/4,
+// skipping 2 black pixels per 64-bit load and preserving alpha bytes.
+// TRLC-LINKS: REQ-DSO-021
+func fade32Slice(p []uint32) {
+	if len(p) == 0 {
+		return
+	}
+	i := 0
+	if uintptr(unsafe.Pointer(&p[0]))&7 != 0 {
+		if c := p[0]; c&0xffffff != 0 {
+			p[0] = fade32One(c)
+		}
+		i = 1
+	}
+	if n2 := (len(p) - i) / 2; n2 > 0 {
+		p64 := unsafe.Slice((*uint64)(unsafe.Pointer(&p[i])), n2) //nolint:gosec // 8-byte aligned by the prefix check
+		for k, w := range p64 {
+			rgb := w & 0x00ffffff00ffffff
+			if rgb == 0 {
 				continue
 			}
-			r, g, b := (c>>16&0xff)*3/4, (c>>8&0xff)*3/4, (c&0xff)*3/4
-			p[i] = c&0xff000000 | r<<16 | g<<8 | b
+			r1 := (rgb >> 1) & 0x007f7f7f007f7f7f
+			r2 := (rgb >> 2) & 0x003f3f3f003f3f3f
+			rb := rgb & (rgb >> 1) & 0x0001010100010101
+			p64[k] = (w & 0xff000000ff000000) | (r1 + r2 + rb)
+		}
+		i += n2 * 2
+	}
+	if i < len(p) {
+		if c := p[i]; c&0xffffff != 0 {
+			p[i] = fade32One(c)
 		}
 	}
 }
@@ -292,16 +436,53 @@ func (m *Image32) FadeToBlack() {
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image32) BlitBright(src Canvas) {
 	s, ok := src.(*Image32)
-	if !ok || s.w != m.w || s.h != m.h {
+	if !ok || s.w != m.w || s.h != m.h || m.w <= 0 || m.h <= 0 {
+		return
+	}
+	if m.s == m.w && s.s == s.w {
+		blitBright32(m.pix[:m.w*m.h], s.pix[:s.w*s.h], m.opaque)
 		return
 	}
 	for y := range m.h {
-		d, sr := m.pix[y*m.s:y*m.s+m.w], s.pix[y*s.s:y*s.s+m.w]
-		for i, c := range sr {
-			if c&0xffffff == 0 || (c>>19&0x1f)+(c>>11&0x1f)+(c>>3&0x1f) < 3 { // too dim → let the graticule show
+		blitBright32(m.pix[y*m.s:y*m.s+m.w], s.pix[y*s.s:y*s.s+m.w], m.opaque)
+	}
+}
+
+// blitBright32 copies bright 32-bit pixels from s onto d, skipping pairs of
+// black pixels per 64-bit load without writing to d.
+// TRLC-LINKS: REQ-DSO-021
+func blitBright32(d, s []uint32, opaque uint32) {
+	if len(s) == 0 {
+		return
+	}
+	_ = d[len(s)-1]
+	i := 0
+	if uintptr(unsafe.Pointer(&s[0]))&7 != 0 {
+		if c := s[0]; c&0xffffff != 0 && (c>>19&0x1f)+(c>>11&0x1f)+(c>>3&0x1f) >= 3 {
+			d[0] = c | opaque
+		}
+		i = 1
+	}
+	if n2 := (len(s) - i) / 2; n2 > 0 {
+		s64 := unsafe.Slice((*uint64)(unsafe.Pointer(&s[i])), n2) //nolint:gosec // 8-byte aligned by the prefix check
+		dp := d[i : i+n2*2]
+		for k, w := range s64 {
+			if w&0x00ffffff00ffffff == 0 {
 				continue
 			}
-			d[i] = c | m.opaque
+			dj := dp[k*2 : k*2+2]
+			if c := uint32(w); c&0xffffff != 0 && (c>>19&0x1f)+(c>>11&0x1f)+(c>>3&0x1f) >= 3 {
+				dj[0] = c | opaque
+			}
+			if c := uint32(w >> 32); c&0xffffff != 0 && (c>>19&0x1f)+(c>>11&0x1f)+(c>>3&0x1f) >= 3 {
+				dj[1] = c | opaque
+			}
+		}
+		i += n2 * 2
+	}
+	if i < len(s) {
+		if c := s[i]; c&0xffffff != 0 && (c>>19&0x1f)+(c>>11&0x1f)+(c>>3&0x1f) >= 3 {
+			d[i] = c | opaque
 		}
 	}
 }
@@ -359,6 +540,44 @@ const StatusSlotRows = 11
 // pixel is a memory canvas's pixel word.
 type pixel interface{ ~uint16 | ~uint32 }
 
+// fillPx16 fills rows [y0,y1) of columns [x0,x1) of an RGB565 page using
+// write-only fill16 (avoiding the row-to-row read+write traffic of copy).
+// TRLC-LINKS: REQ-DSO-021
+func fillPx16(px []uint16, s, w, h, x0, y0, x1, y1 int, c uint16) {
+	x0, x1 = max(x0, 0), min(x1, w)
+	y0, y1 = max(y0, 0), min(y1, h)
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	rw := x1 - x0
+	if rw == s {
+		if c == 0 {
+			clear(px[y0*s : y1*s])
+			return
+		}
+		fill16(&px[y0*s], (y1-y0)*s, c)
+		return
+	}
+	if c == 0 {
+		for y := y0; y < y1; y++ {
+			clear(px[y*s+x0 : y*s+x1])
+		}
+		return
+	}
+	if rw >= 16 {
+		for y := y0; y < y1; y++ {
+			fill16(&px[y*s+x0], rw, c)
+		}
+		return
+	}
+	for y := y0; y < y1; y++ {
+		row := px[y*s+x0 : y*s+x1]
+		for i := range row {
+			row[i] = c
+		}
+	}
+}
+
 // fillPx fills rows [y0,y1) of columns [x0,x1) of a w×h page of pixels px
 // whose rows lie s pixels apart, clipped: the sheets, panes and the F-key
 // column fill most of the screen, which pixel by pixel cost most of a frame.
@@ -367,6 +586,10 @@ func fillPx[P pixel](px []P, s, w, h, x0, y0, x1, y1 int, c P) {
 	x0, x1 = max(x0, 0), min(x1, w)
 	y0, y1 = max(y0, 0), min(y1, h)
 	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	if x1-x0 == s && c == 0 {
+		clear(px[y0*s : y1*s])
 		return
 	}
 	row := px[y0*s+x0 : y0*s+x1]
@@ -399,7 +622,7 @@ func vlinePx[P pixel](px []P, w, x, y0, y1 int, c P) {
 func fillSpan(sf Canvas, x0, y0, x1, y1 int, c Color) bool {
 	switch m := sf.(type) {
 	case *Image565:
-		fillPx(m.pix, m.s, m.w, m.h, x0, y0, x1, y1, pack565(c))
+		fillPx16(m.pix, m.s, m.w, m.h, x0, y0, x1, y1, pack565(c))
 		return true
 	case *Image32:
 		fillPx(m.pix, m.s, m.w, m.h, x0, y0, x1, y1, m.native(c))

@@ -5,8 +5,10 @@ package render
 import (
 	"fmt"
 	"math"
+	"sync"
 
 	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -75,6 +77,20 @@ func mathScale(hud HUD) float64 {
 // The math trace has its own zero at screen centre.
 // TRLC-LINKS: REQ-DSO-021
 func mathCodes(c1, c2 []uint8, hud HUD, cpd float64) []uint8 {
+	m := make([]uint8, min(len(c1), len(c2)))
+	mathCodesRawInto(m, c1, c2, hud, cpd, dsp.CoupleDC, 0, dsp.CoupleDC, 0)
+	return m
+}
+
+// mathCodesRawInto computes calibrated math codes into m, folding optional
+// display coupling (cplA/shiftA, cplB/shiftB) into the 256-entry voltage LUTs
+// so drawMath avoids O(N) CoupleDisplay copies.
+// TRLC-LINKS: REQ-DSO-021
+func mathCodesRawInto(m, c1, c2 []uint8, hud HUD, cpd float64, cplA, shiftA, cplB, shiftB int) {
+	n := len(m)
+	if n == 0 {
+		return
+	}
 	scale := mathScale(hud) / cpd
 	ca, cb := hud.chanPair(hud.MathCh)
 	ka, kb := &hud.Ch[ca], &hud.Ch[cb]
@@ -93,52 +109,253 @@ func mathCodes(c1, c2 []uint8, hud HUD, cpd float64) []uint8 {
 	if kb.Cpl != 0 {
 		off2 = 0
 	}
-	// Each input's volts per code, tabled once; the mode chosen outside the
-	// sample loop.
+	// Each input's volts per code, tabled once (with optional coupling folded in);
+	// the mode chosen outside the sample loop.
 	var va, vb [256]float64
 	for c := range va {
-		va[c] = (float64(c)-sample.Mid8)*v1 - off1
-		vb[c] = (float64(c)-sample.Mid8)*v2 - off2
+		a, b := c, c
+		switch cplA {
+		case dsp.CoupleAC:
+			a = min(max(c+shiftA, 0), 255)
+		case dsp.CoupleGND:
+			a = 128
+		}
+		switch cplB {
+		case dsp.CoupleAC:
+			b = min(max(c+shiftB, 0), 255)
+		case dsp.CoupleGND:
+			b = 128
+		}
+		va[c] = (float64(a)-sample.Mid8)*v1 - off1
+		vb[c] = (float64(b)-sample.Mid8)*v2 - off2
 	}
-	m := make([]uint8, min(len(c1), len(c2)))
-	c1, c2 = c1[:len(m)], c2[:len(m)]
-	put := func(i int, v float64) { m[i] = uint8(math.Round(max(0, min(255, sample.Mid8+v/scale)))) } // builtins: NaN propagates as in math.Max
+	c1, c2 = c1[:n], c2[:n]
+	_ = m[n-1]
+	_ = c2[n-1]
+	// Inline rounding is bit-exact to uint8(math.Round(max(0, min(255, x))))
+	// for every float64 (including NaN, ±Inf, half-integers, and 0.5-ulp).
 	switch hud.MathMode {
 	case 1:
-		for i := range m {
-			put(i, va[c1[i]]+vb[c2[i]]) //nolint:gosec // c1, c2 are cut to len(m) above
+		for i, a := range c1 {
+			x := sample.Mid8 + (va[a]+vb[c2[i]])/scale
+			if x >= 255 {
+				m[i] = 255
+			} else if x >= 0.5 {
+				m[i] = uint8(x + 0.5)
+			} else {
+				m[i] = 0
+			}
 		}
 	case 2:
-		for i := range m {
-			put(i, va[c1[i]]-vb[c2[i]]) //nolint:gosec // c1, c2 are cut to len(m) above
+		for i, a := range c1 {
+			x := sample.Mid8 + (va[a]-vb[c2[i]])/scale
+			if x >= 255 {
+				m[i] = 255
+			} else if x >= 0.5 {
+				m[i] = uint8(x + 0.5)
+			} else {
+				m[i] = 0
+			}
 		}
 	case 3:
-		for i := range m {
-			put(i, vb[c2[i]]-va[c1[i]]) //nolint:gosec // c1, c2 are cut to len(m) above
+		for i, a := range c1 {
+			x := sample.Mid8 + (vb[c2[i]]-va[a])/scale
+			if x >= 255 {
+				m[i] = 255
+			} else if x >= 0.5 {
+				m[i] = uint8(x + 0.5)
+			} else {
+				m[i] = 0
+			}
 		}
 	case 4:
-		for i := range m {
-			put(i, va[c1[i]]*vb[c2[i]]) //nolint:gosec // c1, c2 are cut to len(m) above
+		for i, a := range c1 {
+			x := sample.Mid8 + (va[a]*vb[c2[i]])/scale
+			if x >= 255 {
+				m[i] = 255
+			} else if x >= 0.5 {
+				m[i] = uint8(x + 0.5)
+			} else {
+				m[i] = 0
+			}
 		}
 	default:
-		for i := range m {
-			put(i, 0)
+		x := sample.Mid8 + 0/scale
+		var v0 uint8
+		if x >= 255 {
+			v0 = 255
+		} else if x >= 0.5 {
+			v0 = uint8(x + 0.5)
+		}
+		if v0 == 0 {
+			clear(m)
+		} else {
+			for i := range m {
+				m[i] = v0
+			}
 		}
 	}
-	return m
+}
+
+var mathBufPool sync.Pool
+
+// getMathBuf borrows a reusable []uint8 scratch buffer of length n for drawMath.
+// TRLC-LINKS: REQ-DSO-021
+func getMathBuf(n int) *[]uint8 {
+	if p, ok := mathBufPool.Get().(*[]uint8); ok {
+		if cap(*p) >= n {
+			*p = (*p)[:n]
+			return p
+		}
+	}
+	b := make([]uint8, n)
+	return &b
+}
+
+// putMathBuf returns a drawMath scratch buffer to the pool unless oversized.
+// TRLC-LINKS: REQ-DSO-021
+func putMathBuf(p *[]uint8) {
+	if cap(*p) <= 1<<20 {
+		mathBufPool.Put(p)
+	}
+}
+
+type mathDenseKey struct {
+	seq        uint64
+	valid      int
+	ca, cb     int
+	mode       int
+	vdivA      uint64
+	zoomA      int
+	probeA     uint64
+	offA       uint64
+	cplA       int
+	shiftA     int
+	vdivB      uint64
+	zoomB      int
+	probeB     uint64
+	offB       uint64
+	cplB       int
+	shiftB     int
+	cpd        uint64
+	left       uint64
+	win, ncols int
+	ptr1, ptr2 *uint8
+	probe1     [8]uint8
+	probe2     [8]uint8
+}
+
+// mathDenseCache caches the per-column extremes of the dense math trace across
+// HUD redraws of the same frame so mathCodes is not recomputed every frame.
+var mathDenseCache struct {
+	sync.Mutex
+	key  mathDenseKey
+	cols denseCols
+}
+
+// drawDenseColsSolid draws precomputed dense columns in a single solid colour.
+// TRLC-LINKS: REQ-DSO-021
+func drawDenseColsSolid(sf Canvas, p plotArea, cols *denseCols, col Color) {
+	rows := p.codeRows(1)
+	sc := getSpanScratch()
+	defer spanScratchPool.Put(sc)
+	top, bot := &sc.top, &sc.bot
+	w := min(p.w, MaxW)
+	last := p.m.H - 1
+	mn, mx, end := cols.mn[:w], cols.mx[:w], cols.last[:w]
+	prevY := -1
+	for x := range w {
+		yTop, yBot := int(rows[mx[x]]), int(rows[mn[x]])
+		if prevY >= 0 {
+			yTop, yBot = min(yTop, prevY), max(yBot, prevY)
+		}
+		yTop, yBot = max(yTop, 0), min(yBot, last)
+		top[x], bot[x] = int16(yTop), int16(yBot) //nolint:gosec // clamped to plot rows 0..last
+		prevY = int(rows[end[x]])
+	}
+	if p.thick {
+		for x := range w {
+			bot[x] = min(bot[x]+1, int16(last)) //nolint:gosec // last is a plot row
+		}
+	}
+	fillSpansSolid(sf, top[:w], bot[:w], col)
 }
 
 // TRLC-LINKS: REQ-DSO-021
 func drawMath(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, posFrac float64) {
 	valid := frameValid(f)
 	ca, cb := hud.chanPair(hud.MathCh)
-	if len(f.Codes8(ca)) < valid || len(f.Codes8(cb)) < valid {
+	if valid <= 0 || len(f.Codes8(ca)) < valid || len(f.Codes8(cb)) < valid {
 		return
 	}
-	c1 := coupledDisplay(f.Codes8(ca)[:valid], hud.Ch[ca].Cpl)
-	c2 := coupledDisplay(f.Codes8(cb)[:valid], hud.Ch[cb].Cpl)
-	m := mathCodes(c1, c2, hud, p.cpd)
-	drawTraceID(sf, p, traceID{}, m, win, xc, f.Flags.Has(sample.Interp), colMath, posFrac)
+	raw1, raw2 := f.Codes8(ca)[:valid], f.Codes8(cb)[:valid]
+	ka, kb := &hud.Ch[ca], &hud.Ch[cb]
+	cplA, cplB := ka.Cpl, kb.Cpl
+	shiftA, shiftB := 0, 0
+	if cplA == dsp.CoupleAC {
+		shiftA = dcShiftCached(traceID{seq: f.Seq, ch: 1 + ca}, raw1)
+	}
+	if cplB == dsp.CoupleAC {
+		shiftB = dcShiftCached(traceID{seq: f.Seq, ch: 1 + cb}, raw2)
+	}
+	w := min(win, valid)
+	pf := posFrac
+	if !(pf >= 0 && pf <= 1) {
+		pf = 0.5
+	}
+	left := xc - float64(w)*pf
+	interp := f.Flags.Has(sample.Interp)
+	// Restrict math evaluation to the visible sample range when zoomed into a
+	// deep record, keeping full-record semantics whenever the range would clamp.
+	s0, s1 := 0, valid
+	if w < valid {
+		lo := max(0, floorInt(left)-1)
+		hi := min(valid, floorInt(left+float64(w))+2)
+		if hi-lo >= w && (lo > 0 || hi < valid) {
+			s0, s1 = lo, hi
+		}
+	}
+	if f.Seq != 0 && !interp && float64(w) > 1.5*float64(p.w) {
+		ncols := min(max(p.w, 1), MaxW)
+		key := mathDenseKey{
+			seq: f.Seq, valid: valid, ca: ca, cb: cb, mode: hud.MathMode,
+			vdivA: math.Float64bits(ka.VdivV), zoomA: ka.Zoom, probeA: math.Float64bits(ka.Probe), offA: math.Float64bits(ka.OffV), cplA: cplA, shiftA: shiftA,
+			vdivB: math.Float64bits(kb.VdivV), zoomB: kb.Zoom, probeB: math.Float64bits(kb.Probe), offB: math.Float64bits(kb.OffV), cplB: cplB, shiftB: shiftB,
+			cpd: math.Float64bits(p.cpd), left: math.Float64bits(left), win: w, ncols: ncols,
+			ptr1: &raw1[0], ptr2: &raw2[0],
+		}
+		for i := range key.probe1 {
+			idx := i * (valid - 1) / (len(key.probe1) - 1)
+			key.probe1[i], key.probe2[i] = raw1[idx], raw2[idx]
+		}
+		mathDenseCache.Lock()
+		if mathDenseCache.key == key {
+			drawDenseColsSolid(sf, p, &mathDenseCache.cols, colMath)
+			mathDenseCache.Unlock()
+		} else {
+			mathDenseCache.Unlock()
+			buf := getMathBuf(s1 - s0)
+			mathCodesRawInto(*buf, raw1[s0:s1], raw2[s0:s1], hud, p.cpd, cplA, shiftA, cplB, shiftB)
+			cols, pooled := denseColumns(traceID{}, *buf, left-float64(s0), w, ncols)
+			putMathBuf(buf)
+			mathDenseCache.Lock()
+			mathDenseCache.cols.grow(ncols)
+			copy(mathDenseCache.cols.mn[:ncols], cols.mn[:ncols])
+			copy(mathDenseCache.cols.mx[:ncols], cols.mx[:ncols])
+			copy(mathDenseCache.cols.last[:ncols], cols.last[:ncols])
+			mathDenseCache.key = key
+			if pooled {
+				denseColsPool.Put(cols)
+			}
+			drawDenseColsSolid(sf, p, &mathDenseCache.cols, colMath)
+			mathDenseCache.Unlock()
+		}
+	} else {
+		buf := getMathBuf(s1 - s0)
+		mathCodesRawInto(*buf, raw1[s0:s1], raw2[s0:s1], hud, p.cpd, cplA, shiftA, cplB, shiftB)
+		drawTraceID(sf, p, traceID{}, *buf, w, xc-float64(s0), interp, colMath, pf)
+		putMathBuf(buf)
+	}
 	unit := "V/div"
 	if hud.MathMode == 4 {
 		unit = "V^2/div"
@@ -251,60 +468,86 @@ func drawDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, po
 	headEnd := 10 + TextWidth(head, 1) + 6 // the label row's marks start right of it
 	// Map a sample index to screen x via the same window the trace uses.
 	left := xc - float64(win)*posFrac
-	sx := func(s float64) int { return int((s - left) * float64(p.w) / float64(win)) }
+	fW, fWin := float64(p.w), float64(win)
+	sx := func(s float64) int { return int((s - left) * fW / fWin) }
 	lastEnd, lastLen := -1<<30, 0 // the last label drawn
 	// A bus layer's notes caption the packets in the byte row instead of
 	// their bytes (the bars stay): one transaction read as a whole.
 	captions := hud.UI.Bus != nil && layerNotes(hud.UI.Bus.Marks)
-	// A span enclosing others (a caliper's reading over its bytes, Wiegand's
-	// length over its facility and card) is written in the label row above
-	// them, its parts in the byte row: both read.
-	encl := enclosingSpans(res.Spans)
-	sumEnd := headEnd
-	for i, s := range res.Spans {
-		if !encl[i] || s.Text == "" {
-			continue
-		}
-		x0 := sx(float64(s.I0))
-		if tx := max(x0+1, sumEnd); x0 < p.w && tx+len(s.Text)*6 <= p.w && tx < sx(float64(s.I1)) {
-			DrawText(sf, tx, yLbl, s.Text, decodeColor(s.Kind), 1)
-			sumEnd = tx + len(s.Text)*6 + 6
+	// Restrict enclosing-span detection and drawing to the index window
+	// covering spans visible on screen (±64 neighbours for enclosingSpans).
+	visMin, visMax := len(res.Spans), -1
+	for i := range res.Spans {
+		s := &res.Spans[i]
+		if sx(float64(s.I1)) >= 0 && sx(float64(s.I0)) < p.w {
+			if i < visMin {
+				visMin = i
+			}
+			visMax = i
 		}
 	}
-	for i, s := range res.Spans {
-		x0, x1 := sx(float64(s.I0)), sx(float64(s.I1))
-		if x1 < 0 || x0 >= p.w {
-			continue // off-screen
+	if visMin <= visMax {
+		w0 := max(0, visMin-64)
+		w1 := min(len(res.Spans), visMax+65)
+		nw := w1 - w0
+		var enclBuf [256]bool
+		var encl []bool
+		if nw <= len(enclBuf) {
+			encl = enclBuf[:nw]
+		} else {
+			encl = make([]bool, nw)
 		}
-		col := decodeColor(s.Kind)
-		if x1 < x0+2 {
-			x1 = x0 + 2
+		// A span enclosing others (a caliper's reading over its bytes, Wiegand's
+		// length over its facility and card) is written in the label row above
+		// them, its parts in the byte row: both read.
+		fillEnclosingSpans(res.Spans[w0:w1], encl)
+		sumEnd := headEnd
+		for i := visMin; i <= visMax; i++ {
+			s := &res.Spans[i]
+			if !encl[i-w0] || s.Text == "" {
+				continue
+			}
+			x0 := sx(float64(s.I0))
+			if tx := max(x0+1, sumEnd); x0 < p.w && tx+len(s.Text)*6 <= p.w && tx < sx(float64(s.I1)) {
+				DrawText(sf, tx, yLbl, s.Text, decodeColor(s.Kind), 1)
+				sumEnd = tx + len(s.Text)*6 + 6
+			}
 		}
-		for x := max(x0, 0); x <= x1 && x < p.w; x++ { // span bar
-			sf.SetPixel(x, yBar, col)
-			sf.SetPixel(x, yBar+1, col)
-		}
-		// Byte text, but only if it fits before the next span — otherwise a
-		// dense stream turns the strip into unreadable mush; the coloured bars
-		// remain. Next to a multi-character label keep three blank columns
-		// (one between a label's own characters), so back-to-back bytes do not
-		// read as one number ("4869205555AA"); a label that then no longer
-		// fits its span is skipped.
-		nextX0 := p.w
-		if i+1 < len(res.Spans) {
-			nextX0 = sx(float64(res.Spans[i+1].I0))
-		}
-		if encl[i] {
-			continue // its label went in the label row; its bar is drawn
-		}
-		gap := 0
-		if len(s.Text) > 1 || lastLen > 1 {
-			gap = 2
-		}
-		tx := max(x0+1, lastEnd+gap)
-		if end := tx + len(s.Text)*6; !captions && x0 >= 0 && s.Text != "" && end <= p.w && end <= nextX0 {
-			DrawText(sf, tx, yTxt, s.Text, col, 1)
-			lastEnd, lastLen = end, len(s.Text)
+		for i := visMin; i <= visMax; i++ {
+			s := &res.Spans[i]
+			x0, x1 := sx(float64(s.I0)), sx(float64(s.I1))
+			if x1 < 0 || x0 >= p.w {
+				continue // off-screen
+			}
+			col := decodeColor(s.Kind)
+			if x1 < x0+2 {
+				x1 = x0 + 2
+			}
+			if bx0, bx1 := max(x0, 0), min(x1, p.w-1); bx0 <= bx1 { // span bar
+				fillRect(sf, bx0, yBar, bx1-bx0+1, 2, col)
+			}
+			// Byte text, but only if it fits before the next span — otherwise a
+			// dense stream turns the strip into unreadable mush; the coloured bars
+			// remain. Next to a multi-character label keep three blank columns
+			// (one between a label's own characters), so back-to-back bytes do not
+			// read as one number ("4869205555AA"); a label that then no longer
+			// fits its span is skipped.
+			nextX0 := p.w
+			if i+1 < len(res.Spans) {
+				nextX0 = sx(float64(res.Spans[i+1].I0))
+			}
+			if encl[i-w0] {
+				continue // its label went in the label row; its bar is drawn
+			}
+			gap := 0
+			if len(s.Text) > 1 || lastLen > 1 {
+				gap = 2
+			}
+			tx := max(x0+1, lastEnd+gap)
+			if end := tx + len(s.Text)*6; !captions && x0 >= 0 && s.Text != "" && end <= p.w && end <= nextX0 {
+				DrawText(sf, tx, yTxt, s.Text, col, 1)
+				lastEnd, lastLen = end, len(s.Text)
+			}
 		}
 	}
 	// BUS: the selected packet boxed (with its list number), the matches ticked
@@ -429,28 +672,95 @@ func drawZoneMask(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, 
 // TRLC-LINKS: REQ-DSO-021
 func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, left float64) {
 	mw := hud.MaskWin
-	if hud.MaskMode <= 0 || mw <= 0 || len(hud.MaskLo) != mw || len(hud.MaskHi) != mw {
+	if hud.MaskMode <= 0 || mw <= 0 || len(hud.MaskLo) != mw || len(hud.MaskHi) != mw || p.w <= 0 {
 		return
 	}
-	mark := func(x, j int) {
-		sf.SetPixel(x, p.sy(float64(hud.MaskLo[j])), colMask)
-		sf.SetPixel(x, p.sy(float64(hud.MaskHi[j])), colMask)
+	rows := p.codeRows(1)
+	switch m := sf.(type) {
+	case *Image565:
+		drawMaskBoundsPx(m.pix, m.s, m.w, m.h, p, f, hud, win, left, rows, pack565(colMask))
+		return
+	case *Image32:
+		drawMaskBoundsPx(m.pix, m.s, m.w, m.h, p, f, hud, win, left, rows, m.native(colMask))
+		return
 	}
+	lo, hi := hud.MaskLo, hud.MaskHi
 	switch {
 	case mw == win:
+		q, rem := win/p.w, win%p.w
+		j, acc := 0, 0
 		for x := range p.w {
-			mark(x, x*win/p.w)
+			sf.SetPixel(x, int(rows[lo[j]]), colMask)
+			sf.SetPixel(x, int(rows[hi[j]]), colMask)
+			j += q
+			acc += rem
+			if acc >= p.w {
+				acc -= p.w
+				j++
+			}
 		}
 	case hud.MaskSampleS > 0 && f.SampleS > 0 && f.TriggerAt >= 0 && hud.MaskTdivS == f.Snapshot.TdivS:
 		maskPos := hud.TrigPosFrac
 		if !(maskPos >= 0 && maskPos <= 1) {
 			maskPos = 0.5
 		}
+		fWin, fW := float64(win), float64(p.w)
+		posOff := float64(mw) * maskPos
 		for x := range p.w {
-			s := left + float64(x)*float64(win)/float64(p.w)
-			j := int(math.Round((s-f.TriggerAt)*f.SampleS/hud.MaskSampleS + float64(mw)*maskPos))
+			s := left + float64(x)*fWin/fW
+			j := int(math.Round((s-f.TriggerAt)*f.SampleS/hud.MaskSampleS + posOff))
 			if j >= 0 && j < mw {
-				mark(x, j)
+				sf.SetPixel(x, int(rows[lo[j]]), colMask)
+				sf.SetPixel(x, int(rows[hi[j]]), colMask)
+			}
+		}
+	}
+}
+
+// drawMaskBoundsPx plots the mask boundary pixels straight into pixel buffer
+// px using the precomputed codeRows table (no virtual SetPixel or p.sy calls).
+// TRLC-LINKS: REQ-DSO-021
+func drawMaskBoundsPx[P pixel](px []P, stride, mwPx, mhPx int, p plotArea, f *sample.Frame, hud HUD, win int, left float64, rows *[256]int16, colP P) {
+	mw := hud.MaskWin
+	lo, hi := hud.MaskLo, hud.MaskHi
+	uw, uh := uint(mwPx), uint(mhPx)
+	switch {
+	case mw == win:
+		q, rem := win/p.w, win%p.w
+		j, acc := 0, 0
+		for x := range p.w {
+			if uint(x) < uw {
+				if y := int(rows[lo[j]]); uint(y) < uh {
+					px[y*stride+x] = colP
+				}
+				if y := int(rows[hi[j]]); uint(y) < uh {
+					px[y*stride+x] = colP
+				}
+			}
+			j += q
+			acc += rem
+			if acc >= p.w {
+				acc -= p.w
+				j++
+			}
+		}
+	case hud.MaskSampleS > 0 && f.SampleS > 0 && f.TriggerAt >= 0 && hud.MaskTdivS == f.Snapshot.TdivS:
+		maskPos := hud.TrigPosFrac
+		if !(maskPos >= 0 && maskPos <= 1) {
+			maskPos = 0.5
+		}
+		fWin, fW := float64(win), float64(p.w)
+		posOff := float64(mw) * maskPos
+		for x := range p.w {
+			s := left + float64(x)*fWin/fW
+			j := int(math.Round((s-f.TriggerAt)*f.SampleS/hud.MaskSampleS + posOff))
+			if j >= 0 && j < mw && uint(x) < uw {
+				if y := int(rows[lo[j]]); uint(y) < uh {
+					px[y*stride+x] = colP
+				}
+				if y := int(rows[hi[j]]); uint(y) < uh {
+					px[y*stride+x] = colP
+				}
 			}
 		}
 	}
@@ -511,18 +821,34 @@ func drawMaskHUD(sf Canvas, hud HUD) {
 // TRLC-LINKS: REQ-DSO-021
 func enclosingSpans(sp []decode.Span) []bool {
 	out := make([]bool, len(sp))
-	for i, a := range sp {
+	fillEnclosingSpans(sp, out)
+	return out
+}
+
+// fillEnclosingSpans fills out (len(out) >= len(sp), zeroed) with enclosing
+// span flags, checking integer containment before string comparisons.
+// TRLC-LINKS: REQ-DSO-021
+func fillEnclosingSpans(sp []decode.Span, out []bool) {
+	n := len(sp)
+	for i := range sp {
+		a := &sp[i]
 		if a.Text == "" || a.Kind == "start" || a.Kind == "stop" || a.Kind == "sof" {
 			continue // a frame's start marker is not a field it sums up
 		}
-		for k := max(0, i-64); k < len(sp) && k <= i+64; k++ {
-			b := sp[k]
-			if k != i && b.Kind != "start" && b.Kind != "stop" && b.I0 <= a.I0 && b.I1 >= a.I1 && b.I1-b.I0 > a.I1-a.I0 {
+		a0, a1 := a.I0, a.I1
+		aLen := a1 - a0
+		k0 := max(0, i-64)
+		k1 := min(n, i+65)
+		for k := k0; k < k1; k++ {
+			if out[k] || k == i {
+				continue
+			}
+			b := &sp[k]
+			if b.I0 <= a0 && b.I1 >= a1 && b.I1-b.I0 > aLen && b.Kind != "start" && b.Kind != "stop" {
 				out[k] = true
 			}
 		}
 	}
-	return out
 }
 
 // decodeFrame decodes the frame's protocol through the shared per-frame

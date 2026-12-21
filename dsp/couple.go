@@ -64,27 +64,65 @@ func RemoveDC(sig []uint8) []uint8 {
 	return shifted(sig, dcShift(sig))
 }
 
+// DCShift is the integer code shift that moves sig's mean to mid-scale
+// (code 128), returning 0 for an empty slice.
+// TRLC-LINKS: REQ-DSO-096
+func DCShift(sig []uint8) int {
+	if len(sig) == 0 {
+		return 0
+	}
+	return dcShift(sig)
+}
+
+// coupleBulk is the shortest run dcShift hands to sumU8Block (matching
+// minMaxBulk so the NEON->ARM transfer cost is amortized). sumChunk caps each
+// call so the 32-bit NEON accumulator never overflows.
+const (
+	coupleBulk = 64
+	sumChunk   = 1 << 20
+)
+
 // dcShift is what moves sig's mean to mid-scale (code 128).
 // TRLC-LINKS: REQ-DSO-096
 func dcShift(sig []uint8) int {
-	var sum int
-	for _, v := range sig {
-		sum += int(v)
+	var sum uint64
+	s := sig
+	for len(s) >= coupleBulk {
+		n := min(len(s)&^31, sumChunk)
+		sum += uint64(sumU8Block(&s[0], n))
+		s = s[n:]
+	}
+	for _, v := range s {
+		sum += uint64(v)
 	}
 	return 128 - int(math.Round(float64(sum)/float64(len(sig))))
 }
 
-// shifted is a copy of sig moved by shift codes, clamped to [0,255]: through
-// a table of the 256 codes, a lookup a sample in place of a clamp.
+// shifted is a copy of sig moved by shift codes, clamped to [0,255].
 // TRLC-LINKS: REQ-DSO-096
 func shifted(sig []uint8, shift int) []uint8 {
-	var lut [256]uint8
-	for v := range lut {
-		lut[v] = uint8(min(max(v+shift, 0), 255))
-	}
 	out := make([]uint8, len(sig))
-	for i, v := range sig {
-		out[i] = lut[v]
+	if len(sig) == 0 {
+		return out
+	}
+	switch {
+	case shift == 0:
+		copy(out, sig)
+		return out
+	case shift <= -255:
+		return out
+	case shift >= 255:
+		for i := range out {
+			out[i] = 255
+		}
+		return out
+	}
+	n := len(sig) &^ 31
+	if n >= 32 {
+		shiftU8Block(&out[0], &sig[0], n, shift)
+	}
+	for i := n; i < len(sig); i++ {
+		out[i] = uint8(min(max(int(sig[i])+shift, 0), 255)) //nolint:gosec // clamped to 0..255
 	}
 	return out
 }
