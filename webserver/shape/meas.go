@@ -10,14 +10,15 @@ import (
 )
 
 // MeasKey is what a frame's auto-measurements depend on, by value: the
-// frame, each channel's coupling, the volts per code, the offsets and the
-// sample interval. A change from any path (the web, SCPI, the panel)
-// changes the key and refreshes the measurements.
+// frame, each channel's coupling and inversion, the volts per code, the
+// offsets and the sample interval. A change from any path (the web, SCPI,
+// the panel) changes the key and refreshes the measurements.
 type MeasKey struct {
 	Seq        uint64
 	Cpl1, Cpl2 int
 	Vpc, Off   [2]float64
 	SampleS    float64
+	Inv        [2]bool // the channels measured as their inverted trace shows them
 }
 
 // MeasVal is a frame's measurements: each channel's result and whether it
@@ -56,7 +57,7 @@ func (c *MeasCache) Get(key MeasKey, throttle bool, compute func() MeasVal) Meas
 	defer c.mu.Unlock()
 	if c.key != key {
 		sameCfg := key.Cpl1 == c.key.Cpl1 && key.Cpl2 == c.key.Cpl2 &&
-			key.Vpc == c.key.Vpc && key.Off == c.key.Off && key.SampleS == c.key.SampleS
+			key.Vpc == c.key.Vpc && key.Off == c.key.Off && key.SampleS == c.key.SampleS && key.Inv == c.key.Inv
 		if !throttle || !sameCfg || c.val.M1 == nil || time.Since(c.at) >= 100*time.Millisecond {
 			c.key = key
 			c.at = time.Now()

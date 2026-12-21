@@ -192,33 +192,19 @@ type Frame struct {
 	Header FrameHeader
 	Traces []FrameTrace
 
-	// Reusable scratch storage retained across Reset so pooled Frames avoid
-	// per-frame slice and pointer allocations.
+	// The header's own storage, kept across Reset. A slice a scope set in
+	// Header stays the scope's: it is never taken over.
 	flagsBuf  []string
 	tracesBuf []TraceHeader
 	segsBuf   []Seg
+	heldBuf   [][2]int
 	matchEnd  float64
 }
 
-// Reset empties f for reuse, keeping its trace and header slice storage.
+// Reset empties f for reuse, keeping its own storage.
 // TRLC-LINKS: REQ-DSO-163
 func (f *Frame) Reset() {
-	if cap(f.Header.Flags) > cap(f.flagsBuf) {
-		f.flagsBuf = f.Header.Flags
-	}
-	if cap(f.Header.Traces) > cap(f.tracesBuf) {
-		f.tracesBuf = f.Header.Traces
-	}
-	if cap(f.Header.Segs) > cap(f.segsBuf) {
-		f.segsBuf = f.Header.Segs
-	}
-	clear(f.tracesBuf)
-	for i := range f.Traces {
-		f.Traces[i].Meas = nil
-	}
-	traces := f.Traces[:0]
-	flagsBuf, tracesBuf, segsBuf := f.flagsBuf[:0], f.tracesBuf[:0], f.segsBuf[:0]
-	*f = Frame{Traces: traces, flagsBuf: flagsBuf, tracesBuf: tracesBuf, segsBuf: segsBuf}
+	*f = Frame{Traces: f.Traces[:0], flagsBuf: f.flagsBuf, tracesBuf: f.tracesBuf, segsBuf: f.segsBuf, heldBuf: f.heldBuf}
 }
 
 // flagNames are sample.ContentFlag's bits by name, low bit first.

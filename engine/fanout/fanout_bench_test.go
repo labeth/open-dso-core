@@ -112,3 +112,52 @@ func TestPublishDoubleBufferConcurrent(t *testing.T) {
 	close(done)
 	wg.Wait()
 }
+
+// BenchmarkPublishToWake is the time from a source's publish to its parked
+// waiter running with the frame copied, at a scope's frame rate, polled and
+// notified.
+// TRLC-LINKS: REQ-DSO-020
+func BenchmarkPublishToWake(b *testing.B) {
+	run := func(b *testing.B, src Source[sample.Frame], publish func()) {
+		fo := NewFrames()
+		stop := make(chan struct{})
+		defer close(stop)
+		go fo.Run(src, stop)
+		type wake struct {
+			seq uint64
+			at  time.Time
+		}
+		woke := make(chan wake)
+		go func() {
+			for seq := uint64(0); ; {
+				seq = fo.WaitNext(seq, time.Minute)
+				select {
+				case woke <- wake{seq, time.Now()}:
+				case <-stop:
+					return
+				}
+			}
+		}()
+		var sum, worst time.Duration
+		lo := time.Hour
+		for i := range b.N {
+			time.Sleep(23*time.Millisecond + time.Duration(i*1700%10000)*time.Microsecond)
+			at := time.Now()
+			publish()
+			d := (<-woke).at.Sub(at)
+			sum, worst, lo = sum+d, max(worst, d), min(lo, d)
+		}
+		b.ReportMetric(float64(sum.Microseconds())/float64(b.N), "us-mean")
+		b.ReportMetric(float64(worst.Microseconds()), "us-max")
+		b.ReportMetric(float64(lo.Microseconds()), "us-min")
+		b.ReportMetric(0, "ns/op")
+	}
+	b.Run("polled", func(b *testing.B) {
+		src := &tickSource{}
+		run(b, src, func() { src.fresh.Store(true) })
+	})
+	b.Run("notified", func(b *testing.B) {
+		src := &notifySource{news: make(chan struct{}, 1)}
+		run(b, src, src.publish)
+	})
+}

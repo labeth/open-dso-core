@@ -24,6 +24,15 @@ type Source[F any] interface {
 	Consume() (*F, bool)
 }
 
+// Notifier is optional on a Source: Published receives after a frame was
+// published. One unread notice stands for any number of frames, so the
+// publisher never blocks (a channel of capacity 1, sent to without waiting
+// once Consume would return the frame). The fan-out is its one reader.
+// TRLC-LINKS: REQ-DSO-020
+type Notifier interface {
+	Published() <-chan struct{}
+}
+
 // Fanout holds the newest engine frame for every reader (display, web) and
 // wakes those waiting for a fresh one.
 // TRLC-LINKS: REQ-DSO-020
@@ -67,23 +76,62 @@ func (fo *Fanout[F]) publish(f *F) {
 	fo.mu.Unlock()
 }
 
-// Run snapshots fresh frames at up to 100 Hz so the live preview is not
-// limited by the display cadence. Blocks; run as a goroutine.
+// snapshotEvery is the least time between two snapshots: a source faster
+// than that costs no more copies, and its readers get its newest frame.
+const snapshotEvery = 10 * time.Millisecond
+
+// Run snapshots fresh frames, at most one every snapshotEvery, so the live
+// preview is not limited by the display cadence. A Notifier's frame is
+// snapshotted as it is published; any other source is polled. Blocks; run
+// as a goroutine.
 // TRLC-LINKS: REQ-DSO-020
 func (fo *Fanout[F]) Run(src Source[F], stop <-chan struct{}) {
-	t := time.NewTicker(10 * time.Millisecond)
+	n, ok := src.(Notifier)
+	if !ok {
+		fo.poll(src, stop)
+		return
+	}
+	published := n.Published()
+	rest := time.NewTimer(0)
+	defer rest.Stop()
+	for {
+		// The rest first, then the news: a frame published in the rest has
+		// left its news in the channel.
+		select {
+		case <-stop:
+			return
+		case <-rest.C:
+		}
+		select {
+		case <-stop:
+			return
+		case <-published:
+		}
+		rest.Reset(snapshotEvery)
+		fo.take(src)
+	}
+}
+
+// poll looks for a fresh frame every snapshotEvery.
+// TRLC-LINKS: REQ-DSO-020
+func (fo *Fanout[F]) poll(src Source[F], stop <-chan struct{}) {
+	t := time.NewTicker(snapshotEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-stop:
 			return
 		case <-t.C:
-			f, fresh := src.Consume()
-			if f == nil || !fresh {
-				continue
-			}
-			fo.publish(f)
+			fo.take(src)
 		}
+	}
+}
+
+// take snapshots src's frame when it is a fresh one.
+// TRLC-LINKS: REQ-DSO-020
+func (fo *Fanout[F]) take(src Source[F]) {
+	if f, fresh := src.Consume(); f != nil && fresh {
+		fo.publish(f)
 	}
 }
 
@@ -96,13 +144,24 @@ func (fo *Fanout[F]) Run(src Source[F], stop <-chan struct{}) {
 func (fo *Fanout[F]) WaitNext(last uint64, timeout time.Duration) uint64 {
 	// A newer frame already there needs no timer or waiter registration.
 	fo.mu.RLock()
-	var seq uint64
 	if fo.has {
-		seq = fo.seqFn(&fo.latest)
-		if seq != 0 && seq != last {
+		if seq := fo.seqFn(&fo.latest); seq != 0 && seq != last {
 			fo.mu.RUnlock()
 			return seq
 		}
+	}
+	return fo.park(last, timeout)
+}
+
+// park is WaitNext's wait. It is called with the read lock held, and lets it
+// go: the waiter is counted and has its channel under the lock its frame was
+// looked at under, so publish either comes before the look or sees the
+// waiter and closes that channel.
+// TRLC-LINKS: REQ-DSO-020
+func (fo *Fanout[F]) park(last uint64, timeout time.Duration) uint64 {
+	var seq uint64
+	if fo.has {
+		seq = fo.seqFn(&fo.latest)
 	}
 	fo.waiters.Add(1)
 	wake := fo.wake

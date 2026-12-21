@@ -4,7 +4,9 @@ package shape
 
 import (
 	"math"
+	"math/rand/v2"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -57,8 +59,8 @@ func refWindow(sig []uint8, valid, winCols int, edgeX float64, interp bool, n in
 func refResampleEnv(v []uint8, envCols, n int) []int16 {
 	out := make([]int16, n)
 	for x := range n {
-		c := x * envCols / n
-		if c < len(v) {
+		c := int64(x) * int64(envCols) / int64(n) // int64: the product outgrows a 32-bit int
+		if c < int64(len(v)) {
 			out[x] = int16(v[c])
 		}
 	}
@@ -164,7 +166,7 @@ func TestResampleEnvParity(t *testing.T) {
 	} {
 		want := refResampleEnv(v[:tc.vLen], tc.envCols, tc.n)
 		got := ResampleEnv(v[:tc.vLen], tc.envCols, tc.n)
-		if !reflect.DeepEqual(got, want) {
+		if !slices.Equal(got, want) {
 			t.Fatalf("vLen=%d envCols=%d n=%d mismatch", tc.vLen, tc.envCols, tc.n)
 		}
 	}
@@ -213,10 +215,6 @@ func TestIntoVariantsParity(t *testing.T) {
 	for i := range sig {
 		sig[i] = uint8((i*41 + 9) & 0xff)
 	}
-	dirtyU8 := make([]uint8, 900)
-	for i := range dirtyU8 {
-		dirtyU8[i] = 0xAA
-	}
 	dirtyI16 := make([]int16, 900)
 	for i := range dirtyI16 {
 		dirtyI16[i] = -777
@@ -227,27 +225,12 @@ func TestIntoVariantsParity(t *testing.T) {
 		if !reflect.DeepEqual(gotI16, want) {
 			t.Fatalf("WindowInto interp=%v mismatch", interp)
 		}
-		gotU8 := WindowU8Into(dirtyU8, sig, 1024, 1000, 300.25, interp, 800, 0.5)
-		for i, w := range want {
-			if int16(gotU8[i]) != w {
-				t.Fatalf("WindowU8Into interp=%v col %d: got %d want %d", interp, i, gotU8[i], w)
-			}
-		}
-	}
-	if empty := WindowU8Into(dirtyU8, sig, 0, 100, 0, false, 64, 0.5); len(empty) != 0 {
-		t.Fatalf("WindowU8Into empty valid: len=%d", len(empty))
 	}
 
 	wantEnv := ResampleEnv(sig[:500], 800, 800)
 	gotEnvI16 := ResampleEnvInto(dirtyI16, sig[:500], 800, 800)
 	if !reflect.DeepEqual(gotEnvI16, wantEnv) {
 		t.Fatal("ResampleEnvInto mismatch with dirty dst")
-	}
-	gotEnvU8 := ResampleEnvU8Into(dirtyU8, sig[:500], 800, 800)
-	for i, w := range wantEnv {
-		if int16(gotEnvU8[i]) != w {
-			t.Fatalf("ResampleEnvU8Into col %d: got %d want %d", i, gotEnvU8[i], w)
-		}
 	}
 
 	srcQ := []uint16{0, 1000, 32768, 65000, 65535}
@@ -261,6 +244,104 @@ func TestIntoVariantsParity(t *testing.T) {
 	}
 }
 
+// TestWindowParityRandom compares Window with the reference over random
+// records, windows, anchors (whole, half and arbitrary sample positions, off
+// both ends) and column counts.
+// TRLC-LINKS: REQ-DSO-163
+func TestWindowParityRandom(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	sig := make([]uint8, 5000)
+	for i := range sig {
+		sig[i] = uint8(rng.UintN(256))
+	}
+	cols := []int{1, 2, 3, 64, 100, 333, 777, 800, 1024, 2048, 4096}
+	for i := range 20000 {
+		valid := 1 + rng.IntN(len(sig))
+		win := rng.IntN(valid + 200)
+		n := cols[rng.IntN(len(cols))]
+		edge := rng.Float64()*float64(valid)*1.4 - 0.2*float64(valid)
+		if i%3 == 0 {
+			edge = math.Round(edge*2) / 2
+		}
+		posFrac := []float64{0, 0.1, 0.5, 0.3, 1}[rng.IntN(5)]
+		interp := i%2 == 0
+		want := refWindow(sig, valid, win, edge, interp, n, posFrac)
+		if got := Window(sig, valid, win, edge, interp, n, posFrac); !slices.Equal(got, want) {
+			t.Fatalf("valid %d win %d edge %v interp %v n %d posFrac %v differs", valid, win, edge, interp, n, posFrac)
+		}
+	}
+}
+
+// Every pair of codes at fractions on and beside the rounding halves.
+// TRLC-LINKS: REQ-DSO-163
+func TestWindowRounding(t *testing.T) {
+	for a := range 256 {
+		for _, b := range []int{0, 1, a, a ^ 1, 255 - a, 255} {
+			sig := []uint8{uint8(a), uint8(b), 0}
+			for _, at := range []float64{0.5, math.Nextafter(0.5, 0), math.Nextafter(0.5, 1), 0.25, 1.0 / 3, 0.1, 1e-17} {
+				// one column, at the anchor
+				want := refWindow(sig, 3, 3, at, true, 1, 0)
+				if got := Window(sig, 3, 3, at, true, 1, 0); got[0] != want[0] {
+					t.Fatalf("codes %d, %d at %v: %d, want %d", a, b, at, got[0], want[0])
+				}
+			}
+		}
+	}
+}
+
+// Column steps whose x*envCols is past a 32-bit int.
+// TRLC-LINKS: REQ-DSO-163
+func TestResampleEnvWide(t *testing.T) {
+	v := make([]uint8, 3<<20)
+	for i := range v {
+		v[i] = uint8(i * 31 >> 3)
+	}
+	for _, n := range []int{64, 1000, 4095, 4096} {
+		if !slices.Equal(ResampleEnv(v, len(v), n), refResampleEnv(v, len(v), n)) {
+			t.Fatalf("n %d differs", n)
+		}
+	}
+}
+
+// TestCoupleQ8ParityRandom compares random records' AC coupling with the
+// reference, their means whole, half and arbitrary, at both rails.
+// TRLC-LINKS: REQ-DSO-163
+func TestCoupleQ8ParityRandom(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	for range 5000 {
+		src := make([]uint16, 1+rng.IntN(64))
+		base, span := rng.IntN(65536), 1+rng.IntN(65536)
+		for i := range src {
+			src[i] = uint16(min(base+rng.IntN(span), 65535))
+		}
+		if !slices.Equal(CoupleQ8(src, CouplingAC), refCoupleQ8(src, CouplingAC)) {
+			t.Fatalf("%v differs", src)
+		}
+	}
+}
+
+// The Into forms keep storage that is large enough.
+// TRLC-LINKS: REQ-DSO-163
+func TestIntoAllocsNothing(t *testing.T) {
+	sig, q, held := make([]uint8, 4096), make([]uint16, 4096), make([]bool, 4096)
+	held[7], held[9] = true, true
+	i16, u16, runs := make([]int16, 4096), make([]uint16, 4096), make([][2]int, 0, 8)
+	if n := testing.AllocsPerRun(20, func() {
+		i16 = WindowInto(i16, sig, 4096, 4000, 2000.3, true, 2048, 0.5)
+		i16 = ResampleEnvInto(i16, sig, 4096, 2048)
+		i16 = RawInt16Into(i16, sig)
+		for cpl := range 3 {
+			u16 = CoupleQ8Into(u16, q, cpl)
+		}
+		runs = HeldRangesInto(runs, held, len(held))
+	}); n != 0 {
+		t.Fatalf("%v allocations", n)
+	}
+	if want := [][2]int{{7, 8}, {9, 10}}; !slices.Equal(runs, want) {
+		t.Fatalf("held %v, want %v", runs, want)
+	}
+}
+
 // TRLC-LINKS: REQ-DSO-163
 func BenchmarkWindowNearest(b *testing.B) {
 	sig := make([]uint8, 5000)
@@ -269,7 +350,7 @@ func BenchmarkWindowNearest(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = Window(sig, 5000, 5000, 2500, false, 800, 0.5)
+		benchOut = Window(sig, 5000, 5000, 2500, false, 800, 0.5)
 	}
 }
 
@@ -281,7 +362,7 @@ func BenchmarkWindowInterp(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = Window(sig, 5000, 1000, 2500.37, true, 800, 0.5)
+		benchOut = Window(sig, 5000, 1000, 2500.37, true, 800, 0.5)
 	}
 }
 
@@ -293,7 +374,7 @@ func BenchmarkWindowRailExtend(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = Window(sig, 2048, 2048, 500.25, true, 800, 0.5)
+		benchOut = Window(sig, 2048, 2048, 500.25, true, 800, 0.5)
 	}
 }
 
@@ -305,7 +386,7 @@ func BenchmarkResampleEnv(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = ResampleEnv(v, 1000, 800)
+		benchOut = ResampleEnv(v, 1000, 800)
 	}
 }
 
@@ -317,7 +398,7 @@ func BenchmarkRawInt16(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = RawInt16(src)
+		benchOut = RawInt16(src)
 	}
 }
 
@@ -362,3 +443,20 @@ func BenchmarkHeldRanges(b *testing.B) {
 		_ = HeldRanges(held, 20480)
 	}
 }
+
+// The page's column count, its deep window drawn on it.
+// TRLC-LINKS: REQ-DSO-163
+func BenchmarkWindowPage(b *testing.B) {
+	sig := make([]uint8, 5000)
+	for i := range sig {
+		sig[i] = uint8(i)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		benchOut = Window(sig, 5000, 1000, 2500.37, true, 2048, 0.5)
+	}
+}
+
+// benchOut keeps a result reachable, so its storage is allocated as a
+// caller's is.
+var benchOut []int16

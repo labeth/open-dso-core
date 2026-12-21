@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"math"
-	"reflect"
 	"testing"
 
 	"github.com/labeth/open-dso-core/measure"
@@ -206,7 +205,13 @@ func TestEncodeBinFrameHeaderMatchesStdJSON(t *testing.T) {
 			if err := json.Unmarshal(gotJSON, &round); err != nil {
 				t.Fatalf("invalid json: %v\n%s", err, gotJSON)
 			}
-			wantJSON, err := json.Marshal(round)
+			// Against the reply given, not the header read back: a field the
+			// encoder left out would be missing from both.
+			hdr := rep
+			hdr.C1, hdr.C2, hdr.VC1, hdr.VC2 = nil, nil, nil, nil
+			hdr.E1Min, hdr.E1Max, hdr.E2Min, hdr.E2Max = nil, nil, nil, nil
+			hdr.Head, hdr.Tail = round.Head, round.Tail
+			wantJSON, err := json.Marshal(hdr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -413,27 +418,39 @@ func TestFrameReuseAcrossCalls(t *testing.T) {
 	}
 }
 
-// TestManualJSONFieldCounts guards the manual JSON encoders against silent
-// struct field additions.
+// Reset never takes a slice the scope set in the header for its own storage:
+// the next frame would be written over the scope's memory.
 // TRLC-LINKS: REQ-DSO-163
-func TestManualJSONFieldCounts(t *testing.T) {
-	checks := []struct {
-		name string
-		typ  reflect.Type
-		want int
-	}{
-		{"measure.Result", reflect.TypeOf(measure.Result{}), 24},
-		{"CodeFormat", reflect.TypeOf(CodeFormat{}), 7},
-		{"TraceScale", reflect.TypeOf(TraceScale{}), 4},
-		{"TraceHeader", reflect.TypeOf(TraceHeader{}), 8},
-		{"Seg", reflect.TypeOf(Seg{}), 5},
-		{"FrameHeader", reflect.TypeOf(FrameHeader{}), 44},
-		{"FrameReply", reflect.TypeOf(FrameReply{}), 63},
+func TestFrameResetLeavesForeignSlices(t *testing.T) {
+	flags, held := []string{"mine", "too"}, [][2]int{{1, 2}, {3, 4}}
+	var f Frame
+	f.Header.Flags, f.Header.Held = flags, held
+	f.Reset()
+	f.FromSample(richSampleFrame(8, false))
+	f.Reset()
+	f.FromReply(FrameReply{Seq: 1, Ordered: true, Held: [][2]int{{7, 8}}, C1: []int16{1}, C2: []int16{2}})
+	if flags[0] != "mine" || held[0] != [2]int{1, 2} {
+		t.Fatalf("overwritten: %v %v", flags, held)
 	}
-	for _, c := range checks {
-		if got := c.typ.NumField(); got != c.want {
-			t.Errorf("%s has %d fields, manual JSON encoder expects %d", c.name, got, c.want)
-		}
+}
+
+// A frame filled from a reply outlives the reply's storage.
+// TRLC-LINKS: REQ-DSO-163
+func TestFromReplyCopies(t *testing.T) {
+	rep := richReply()
+	rep.Buf = &ReplyBuf{MatchEnd: 1.25e-5, Held: [][2]int{{1, 2}, {4, 5}}}
+	rep.MatchEndS, rep.Held = &rep.Buf.MatchEnd, rep.Buf.Held
+	var f Frame
+	f.FromReply(rep)
+	want, err := EncodeFrame2(&f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep.Buf.MatchEnd, rep.Buf.Held[0] = 9, [2]int{9, 9} // the next borrower writes
+	clear(rep.C1)
+	clear(rep.VC1)
+	if got, err := EncodeFrame2(&f); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("the frame changed with the reply's storage (%v)", err)
 	}
 }
 

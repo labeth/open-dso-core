@@ -49,9 +49,6 @@ var frames2 = sync.Pool{New: func() any { return new(wire.Frame) }}
 // TRLC-LINKS: REQ-DSO-163
 func appendEncodeV2(dst []byte, fr FramesV2, q FrameQueryV2) []byte {
 	f, _ := frames2.Get().(*wire.Frame)
-	if f == nil {
-		f = new(wire.Frame)
-	}
 	defer frames2.Put(f)
 	f.Reset()
 	fr.FrameV2(q, f)

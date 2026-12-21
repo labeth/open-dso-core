@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,18 +18,15 @@ import (
 // screenCols is the frame's column count when a page names none.
 const screenCols = 800
 
-// frameWireBufCap is the initial pooled buffer size for /api/frame.bin replies.
-// frameWireBufMax bounds pooled buffers so a single huge raw frame does not
-// pin RAM on a 64 MB ARM device.
-const (
-	frameWireBufCap = 64 << 10
-	frameWireBufMax = 512 << 10
-)
+// frameWireBufMax bounds the reply buffers kept: a scope of 64 MB sends at
+// most about 90 KB a frame (two channels of 20480 precision words), and one
+// huge record must not pin its size.
+const frameWireBufMax = 512 << 10
 
-// frameWireBufs lends per-request wire buffers for /api/frame.bin replies.
-// Buffers are checked out only after Wait returns and returned only after
-// WriteWithin finishes, so concurrent and slow readers never share a buffer.
-var frameWireBufs = sync.Pool{New: func() any { b := make([]byte, 0, frameWireBufCap); return &b }}
+// frameWireBufs lends each /api/frame.bin request its reply buffer: taken
+// after the wait, given back when the write has returned, so no two requests
+// share one and a parked request holds none.
+var frameWireBufs = sync.Pool{New: func() any { return new([]byte) }}
 
 var (
 	hdrOctetStream = []string{"application/octet-stream"}
@@ -59,107 +57,64 @@ type frameParams struct {
 	v2     bool
 }
 
-// parseFrameParams parses all /api/frame.bin query parameters in one pass,
-// avoiding url.Values map allocations for the common unescaped query case.
+// frameKeys are the query's keys.
+var frameKeys = [...]string{"since", "cols", "full", "waitms", "epoch", "view", "v", "raw", "lease", "end"}
+
+// parseFrameParams reads the /api/frame.bin query in one pass, by net/url's
+// rules (the first of a repeated key counts, a pair with a bad escape or a
+// semicolon is dropped) without its map.
 // TRLC-LINKS: REQ-DSO-163
 func parseFrameParams(rawQuery string) frameParams {
 	p := frameParams{cols: screenCols}
-	if rawQuery == "" {
-		return p
-	}
-	if strings.ContainsAny(rawQuery, "%+;") {
-		q, _ := url.ParseQuery(rawQuery)
-		p.epoch = q.Get("epoch")
-		p.lease = q.Get("lease")
-		p.end = q.Get("end") == "1"
-		p.view = q.Get("view")
-		p.since, _ = strconv.ParseUint(q.Get("since"), 10, 64)
-		if c := q.Get("cols"); c != "" {
-			if v, err := strconv.Atoi(c); err == nil {
-				p.cols = v
-			}
+	var seen [len(frameKeys)]bool
+	for rest := rawQuery; rest != ""; {
+		var pair string
+		pair, rest, _ = strings.Cut(rest, "&")
+		if strings.Contains(pair, ";") {
+			continue
 		}
-		p.full = q.Get("full") == "1"
-		p.waitms, _ = strconv.Atoi(q.Get("waitms"))
-		p.raw = q.Get("raw") == "1"
-		p.v2 = q.Get("v") == "2"
-	} else {
-		var seen uint16
-		for rest := rawQuery; rest != ""; {
-			var part string
-			part, rest, _ = strings.Cut(rest, "&")
-			if part == "" {
-				continue
+		k, v, _ := strings.Cut(pair, "=")
+		k, errK := url.QueryUnescape(k) // the string itself when it has no escape
+		v, errV := url.QueryUnescape(v)
+		if errK != nil || errV != nil {
+			continue
+		}
+		i := slices.Index(frameKeys[:], k)
+		if i < 0 || seen[i] {
+			continue
+		}
+		seen[i] = true
+		switch k {
+		case "epoch":
+			p.epoch = v
+		case "lease":
+			p.lease = v
+		case "end":
+			p.end = v == "1"
+		case "view":
+			p.view = v
+		case "since":
+			if n, err := strconv.ParseUint(v, 10, 64); err == nil {
+				p.since = n
 			}
-			k, v, _ := strings.Cut(part, "=")
-			switch k {
-			case "epoch":
-				if seen&(1<<0) == 0 {
-					seen |= 1 << 0
-					p.epoch = v
-				}
-			case "lease":
-				if seen&(1<<1) == 0 {
-					seen |= 1 << 1
-					p.lease = v
-				}
-			case "end":
-				if seen&(1<<2) == 0 {
-					seen |= 1 << 2
-					p.end = v == "1"
-				}
-			case "view":
-				if seen&(1<<3) == 0 {
-					seen |= 1 << 3
-					p.view = v
-				}
-			case "since":
-				if seen&(1<<4) == 0 {
-					seen |= 1 << 4
-					p.since, _ = strconv.ParseUint(v, 10, 64)
-				}
-			case "cols":
-				if seen&(1<<5) == 0 {
-					seen |= 1 << 5
-					if c, err := strconv.Atoi(v); err == nil {
-						p.cols = c
-					}
-				}
-			case "full":
-				if seen&(1<<6) == 0 {
-					seen |= 1 << 6
-					p.full = v == "1"
-				}
-			case "waitms":
-				if seen&(1<<7) == 0 {
-					seen |= 1 << 7
-					p.waitms, _ = strconv.Atoi(v)
-				}
-			case "raw":
-				if seen&(1<<8) == 0 {
-					seen |= 1 << 8
-					p.raw = v == "1"
-				}
-			case "v":
-				if seen&(1<<9) == 0 {
-					seen |= 1 << 9
-					p.v2 = v == "2"
-				}
+		case "cols":
+			if n, err := strconv.Atoi(v); err == nil {
+				p.cols = n
 			}
+		case "full":
+			p.full = v == "1"
+		case "waitms":
+			if n, err := strconv.Atoi(v); err == nil {
+				p.waitms = n
+			}
+		case "raw":
+			p.raw = v == "1"
+		case "v":
+			p.v2 = v == "2"
 		}
 	}
-	if p.cols < 64 {
-		p.cols = 64
-	}
-	if p.cols > 4096 {
-		p.cols = 4096
-	}
-	if p.waitms < 0 {
-		p.waitms = 0
-	}
-	if p.waitms > 2000 {
-		p.waitms = 2000
-	}
+	p.cols = min(max(p.cols, 64), 4096)
+	p.waitms = min(max(p.waitms, 0), 2000)
 	return p
 }
 
@@ -196,19 +151,15 @@ func encodeFrameQuiet(dst []byte, fr Frames, p frameParams) []byte {
 		return appendEncodeV2(dst, v2, FrameQueryV2{FrameQuery: FrameQuery{Since: p.since, Cols: p.cols, Full: p.full}, Raw: p.raw})
 	}
 	if p.raw {
-		return wire.AppendRawFrame(dst, fr.RawFrame(p.since))
+		raw := fr.RawFrame(p.since)
+		dst = wire.AppendRawFrame(dst, raw)
+		raw.Header.Release()
+		return dst
 	}
-	return wire.AppendBinFrame(dst, fr.Frame(FrameQuery{Since: p.since, Cols: p.cols, Full: p.full}))
-}
-
-// putFrameWireBuf returns bp to frameWireBufs unless its buffer grew past the
-// pool capacity bound.
-// TRLC-LINKS: REQ-DSO-163
-func putFrameWireBuf(bp *[]byte) {
-	if cap(*bp) <= frameWireBufMax {
-		*bp = (*bp)[:0]
-		frameWireBufs.Put(bp)
-	}
+	rep := fr.Frame(FrameQuery{Since: p.since, Cols: p.cols, Full: p.full})
+	dst = wire.AppendBinFrame(dst, rep)
+	rep.Release()
+	return dst
 }
 
 // hFrameBin is the long-poll binary frame endpoint: a small JSON header and
@@ -262,21 +213,19 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	if p.waitms > 0 {
 		fr.Wait(p.since, time.Duration(p.waitms)*time.Millisecond)
 	}
-	bp, ok := frameWireBufs.Get().(*[]byte)
-	if !ok {
-		b := make([]byte, 0, frameWireBufCap)
-		bp = &b
-	}
-	defer putFrameWireBuf(bp)
+	bp, _ := frameWireBufs.Get().(*[]byte)
 	// Serialize under the quiet READ-lock so this CPU burst pauses during the
 	// scope's load-sensitive windows (an arm-settle and drain it would
 	// otherwise corrupt on a single core). Held only for the ~ms of
 	// serialization, not the network write.
 	buf := encodeFrameQuiet((*bp)[:0], fr, p)
-	*bp = buf
 	hdr := w.Header()
 	hdr["Content-Type"] = hdrOctetStream
 	hdr["Cache-Control"] = hdrNoStore
 	hdr.Set("Content-Length", strconv.Itoa(len(buf)))
 	WriteWithin(w, buf, 5*time.Second)
+	if cap(buf) <= frameWireBufMax {
+		*bp = buf
+		frameWireBufs.Put(bp)
+	}
 }

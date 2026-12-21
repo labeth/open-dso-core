@@ -158,6 +158,10 @@ type FrameReply struct {
 	// index into that record.
 	SampleS float64 `json:"sample_s,omitempty"`
 	WinCols int     `json:"win_cols,omitempty"`
+
+	// Buf, when set, is the borrowed storage of the reply's arrays: whoever
+	// encodes the reply hands it back with Release.
+	Buf *ReplyBuf `json:"-"`
 }
 
 // EncodeBinFrame serializes a built reply to the binary wire format. It runs
@@ -247,9 +251,6 @@ func AppendBinFrame(dst []byte, rep FrameReply) []byte {
 	}
 	dst = out
 	binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(len(dst)-(base+8))) //nolint:gosec // G115: a JSON header of a few KB
-	if payloadBytes == 0 {
-		return dst
-	}
 	dst = slices.Grow(dst, payloadBytes)
 	// The payload written in place: the precision words as their
 	// little-endian bytes, the codes a byte each.
@@ -262,7 +263,6 @@ func AppendBinFrame(dst []byte, rep FrameReply) []byte {
 		for si := range nSegs {
 			out := dst[at : at+segLen]
 			src := segs[si][head : head+segLen]
-			_ = out[segLen-1]
 			for i, v := range src {
 				out[i] = uint8(v & 0xff) // a display code, 0..255
 			}
@@ -275,7 +275,6 @@ func AppendBinFrame(dst []byte, rep FrameReply) []byte {
 		dst = dst[:at+2*rep.ViewN]
 		for _, seg := range views {
 			out := dst[at : at+len(seg)]
-			_ = out[len(seg)-1]
 			for i, v := range seg {
 				out[i] = uint8(v & 0xff) // a display code, 0..255
 			}

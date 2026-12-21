@@ -13,7 +13,8 @@ import (
 // off). Its -1 margins become each trace's head and tail, its envelope the
 // min and max segments, its Q8.8 precision words u16 codes with 8 fraction
 // bits, and its view window the view segments. A scope that builds v1
-// replies serves v2 with it until it fills f from its own frames.
+// replies serves v2 with it until it fills f from its own frames. f copies
+// all it keeps but the measurements, so rep may be released after it.
 // TRLC-LINKS: REQ-DSO-163
 func (f *Frame) FromReply(rep FrameReply) {
 	f.Reset()
@@ -22,8 +23,8 @@ func (f *Frame) FromReply(rep FrameReply) {
 		SampleS: rep.SampleS, CaptureS: rep.CaptureSampleS, AcqDecim: int(rep.Decimation), TriggerAt: rep.EdgeX,
 		TrigKind: rep.TriggerKind, TdivS: rep.TdivS, DisplayedS: rep.DisplayedS, Cols: rep.Cols, ColSpanS: rep.ColSpanS,
 		DtS: rep.DtS, Depth: rep.Depth, CaptureDep: rep.CaptureDepth, WinCols: rep.WinCols, EdgeX: rep.EdgeX,
-		EdgeFrac: rep.EdgeFrac, WinFrac: rep.WinFrac, Held: rep.Held, StreamSeq: rep.StreamSeq,
-		WindowNs: rep.WindowNs, GapNs: rep.GapNs, MatchEndS: rep.MatchEndS, Ptp: rep.Ptp, Interp: rep.Interp,
+		EdgeFrac: rep.EdgeFrac, WinFrac: rep.WinFrac, StreamSeq: rep.StreamSeq,
+		WindowNs: rep.WindowNs, GapNs: rep.GapNs, Ptp: rep.Ptp, Interp: rep.Interp,
 		Norm: rep.Norm, Trigd: rep.Trigd, Coherent: rep.Coherent, Degraded: rep.Degraded,
 		Filter: rep.Filter, FilterGuard: rep.FilterGuard, BandwidthHz: rep.BandwidthHz, PassbandHz: rep.PassbandHz,
 		NoiseGainIdeal: rep.NoiseGainIdeal, MeasSeq: rep.MeasSeq, EdgeRead: rep.EdgeRead,
@@ -37,6 +38,14 @@ func (f *Frame) FromReply(rep FrameReply) {
 	if rep.Ordered {
 		f.flagsBuf = append(f.flagsBuf[:0], "ordered")
 		f.Header.Flags = f.flagsBuf
+	}
+	if len(rep.Held) > 0 {
+		f.heldBuf = append(f.heldBuf[:0], rep.Held...)
+		f.Header.Held = f.heldBuf
+	}
+	if rep.MatchEndS != nil {
+		f.matchEnd = *rep.MatchEndS
+		f.Header.MatchEndS = &f.matchEnd
 	}
 	if rep.Unchanged {
 		return
@@ -120,15 +129,11 @@ func margins(c []int16) (head, tail int) {
 // TRLC-LINKS: REQ-DSO-163
 func codes8Into(dst []uint8, c []int16) []uint8 {
 	n := len(c)
-	if n == 0 {
-		return dst[:0]
-	}
 	if cap(dst) >= n {
 		dst = dst[:n]
 	} else {
 		dst = make([]uint8, n)
 	}
-	_ = dst[n-1]
 	for i, v := range c {
 		dst[i] = uint8(v & 0xff)
 	}
@@ -167,10 +172,14 @@ func (f RawFrame) Reply() FrameReply {
 	if f.Unchanged {
 		return rep
 	}
+	b := rep.Buf
+	if b == nil {
+		b = new(ReplyBuf)
+	}
 	if f.Precision {
 		n := len(f.Payload) / 4
-		rep.Q1, rep.Q2 = make([]uint16, n), make([]uint16, n)
-		rep.C1, rep.C2 = make([]int16, n), make([]int16, n)
+		rep.Q1, rep.Q2 = b.words(0, n), b.words(1, n)
+		rep.C1, rep.C2 = b.codes(0, n), b.codes(1, n)
 		for i := range n {
 			q1 := binary.LittleEndian.Uint16(f.Payload[2*i:])
 			q2 := binary.LittleEndian.Uint16(f.Payload[2*(n+i):])
@@ -181,7 +190,7 @@ func (f RawFrame) Reply() FrameReply {
 		return rep
 	}
 	n := len(f.Payload) / 2
-	rep.C1, rep.C2 = make([]int16, n), make([]int16, n)
+	rep.C1, rep.C2 = b.codes(0, n), b.codes(1, n)
 	for i := range n {
 		rep.C1[i], rep.C2[i] = int16(f.Payload[i]), int16(f.Payload[n+i])
 	}

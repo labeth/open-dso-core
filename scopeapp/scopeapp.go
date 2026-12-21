@@ -132,7 +132,8 @@ type Settings struct {
 
 // Owner is a scope's own acquisition owner: its controls, the frames it
 // publishes (the fan-out's one source) and its loop. Beats, when it has
-// it, is the health token's heartbeat.
+// it, is the health token's heartbeat; with Published (fanout.Notifier) its
+// frames reach the readers as they are published, not at the next 10 ms poll.
 type Owner interface {
 	instrument.Controls
 	fanout.Source[sample.Frame]

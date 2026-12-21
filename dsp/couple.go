@@ -20,34 +20,32 @@ const (
 // trigger/decode). Callers zero the channel's offset for AC/GND so the ground
 // marker sits at the centred baseline.
 // TRLC-LINKS: REQ-DSO-096
-func CoupleDisplay(sig []uint8, mode int) []uint8 {
-	switch mode {
-	case CoupleAC:
-		return RemoveDC(sig)
-	case CoupleGND:
-		out := make([]uint8, len(sig))
-		for i := range out {
-			out[i] = 128
-		}
-		return out
-	default:
-		return sig
-	}
-}
+func CoupleDisplay(sig []uint8, mode int) []uint8 { return CoupleDisplayInto(nil, sig, sig, mode) }
 
 // CoupleDisplayBy is CoupleDisplay for part, a stretch of sig drawn on its own
 // (a zoom's detail): AC moves it by what takes sig's DC away, so it sits where
 // the whole trace does. part is never mutated.
 // TRLC-LINKS: REQ-DSO-096
 func CoupleDisplayBy(part, sig []uint8, mode int) []uint8 {
+	return CoupleDisplayInto(nil, part, sig, mode)
+}
+
+// CoupleDisplayInto is CoupleDisplayBy with its copy in dst's storage; DC
+// passes part itself through and leaves dst alone.
+// TRLC-LINKS: REQ-DSO-096
+func CoupleDisplayInto(dst, part, sig []uint8, mode int) []uint8 {
 	switch mode {
 	case CoupleAC:
 		if len(sig) == 0 {
 			return part
 		}
-		return shifted(part, dcShift(sig))
+		return shiftedInto(dst, part, dcShift(sig))
 	case CoupleGND:
-		return CoupleDisplay(part, CoupleGND)
+		out := sized(dst, len(part))
+		for i := range out {
+			out[i] = 128
+		}
+		return out
 	default:
 		return part
 	}
@@ -77,14 +75,27 @@ func dcShift(sig []uint8) int {
 // shifted is a copy of sig moved by shift codes, clamped to [0,255]: through
 // a table of the 256 codes, a lookup a sample in place of a clamp.
 // TRLC-LINKS: REQ-DSO-096
-func shifted(sig []uint8, shift int) []uint8 {
+func shifted(sig []uint8, shift int) []uint8 { return shiftedInto(nil, sig, shift) }
+
+// shiftedInto is shifted with its copy in dst's storage.
+// TRLC-LINKS: REQ-DSO-096
+func shiftedInto(dst, sig []uint8, shift int) []uint8 {
 	var lut [256]uint8
 	for v := range lut {
 		lut[v] = uint8(min(max(v+shift, 0), 255))
 	}
-	out := make([]uint8, len(sig))
+	out := sized(dst, len(sig))
 	for i, v := range sig {
 		out[i] = lut[v]
 	}
 	return out
+}
+
+// sized is dst at length n, its storage kept when it is large enough.
+// TRLC-LINKS: REQ-DSO-096
+func sized(dst []uint8, n int) []uint8 {
+	if cap(dst) >= n {
+		return dst[:n]
+	}
+	return make([]uint8, n)
 }
