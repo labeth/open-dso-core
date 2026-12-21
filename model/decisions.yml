@@ -1806,3 +1806,34 @@ decisions:
   - 'The bench checks the switched device against 1.2 (the HAL migration''s bench checklist).'
   - 'The CML engine and its private-loop tests are removed. Recorded hardware configurations, HUD and SCPI
     expectations preserve compatibility without retaining a second acquisition owner.'
+
+- id: ADR-GUI-CML-DL-DESIGN
+  title: 'The SDS1000CML+ and SDS1000DL+ GUI follows the approved paired web and panel design'
+  status: accepted
+  date: '2026-12-21'
+  context: 'The owner delegated the choice of a GUI rebuild for the CML+ and DL+ scopes after a three-way review
+    and asked for a desktop web page and the non-touch 800 x 480 panel designed together. The design, its 20 bench
+    workflows with acceptance checks, its state and recovery rules and its release checks are in docs/ux of open-dso
+    on branch cml-dl-gui (implementation.md, design-system.md, tasks.md, evidence.md, workflows/01-20.md). Two of
+    its rules contradicted the model: BUS entry detected the bus when decoding was off, which can step the timebase
+    (REQ-DSO-214), and F5 again in COMPARE started a master that replaces REF A and starts a mask test (REQ-DSO-218),
+    so a repeated workspace shortcut could write a reference.'
+  decision: 'Adopt the design (its decisions D8-D12) before code. On the web, the tall plot over its overview with
+    the readings at the right and the fixed bottom strip kept in every workspace (REQ-DSO-308); on the LCD, the
+    30 px F1-F5 rail and labelled knob jobs on the tool line (REQ-DSO-309). BUS entry issues no detection; an explicit
+    Auto-detect warns about the timebase beside a manual route, and BUS''s own AUTO stays (REQ-DSO-214). F5 or Alt+5
+    again in COMPARE opens a review naming REF A and the mask test, Start needs a separate activation after release,
+    auto-repeat is ignored and Cancel writes nothing (REQ-DSO-211, REQ-DSO-218, REQ-DSO-306). The state rules
+    become requirements: one pending action per control with refusals restoring the confirmed value and the scope''s
+    reason, no automatic replay, a stale picture on disconnect, Frozen apart from Stopped, confirmation before
+    replacing an occupied setup slot or reference (REQ-DSO-301 to REQ-DSO-307), and the workflows'' remaining checks
+    (REQ-DSO-310 to REQ-DSO-320). The input model stays: REQ-DSO-212, REQ-DSO-213 and REQ-DSO-219, SOUND as the
+    fourth SPECTRUM view on the LCD and Alt+6 on the web (REQ-DSO-273, REQ-DSO-274), AUTO from a page framing the
+    page''s workspace (REQ-DSO-226) and the scope''s references shown on the page (REQ-DSO-227).'
+  consequences:
+  - 'REQ-DSO-211, REQ-DSO-214 and REQ-DSO-218 go back from implemented to approved until the code and its tests
+    follow; the scopes'' REQ-SDS-211, REQ-SDS-214 and REQ-SDS-218 change with them.'
+  - 'BUS entry''s detection in the scopes'' ADR-TASK-WORKSPACES and ADR-BUS-READABLE-DECODE is superseded; their
+    search and readable-timebase rules still hold for the explicit Auto-detect and for AUTO in BUS.'
+  - 'The design''s references use simulated signals; each scope is qualified separately on its own hardware, the
+    DL+ panel map against open-sds1000dl specs/14-bring-up.md B6.'
