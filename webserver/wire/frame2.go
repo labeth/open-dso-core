@@ -4,8 +4,8 @@ package wire
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
@@ -54,9 +54,16 @@ type CodeFormat struct {
 // FormatOf is f as the wire names it.
 // TRLC-LINKS: REQ-DSO-163
 func FormatOf(f sample.CodeFormat) CodeFormat {
-	st := ""
-	if b, err := f.Storage.MarshalText(); err == nil {
-		st = string(b)
+	var st string
+	switch f.Storage {
+	case sample.U8:
+		st = "u8"
+	case sample.U16:
+		st = "u16"
+	default:
+		if b, err := f.Storage.MarshalText(); err == nil {
+			st = string(b)
+		}
 	}
 	return CodeFormat{Bits: f.Bits, Storage: st, Shift: f.Shift, Frac: f.Frac, Mid: f.Mid, Min: f.Min, Max: f.Max}
 }
@@ -184,13 +191,34 @@ type FrameTrace struct {
 type Frame struct {
 	Header FrameHeader
 	Traces []FrameTrace
+
+	// Reusable scratch storage retained across Reset so pooled Frames avoid
+	// per-frame slice and pointer allocations.
+	flagsBuf  []string
+	tracesBuf []TraceHeader
+	segsBuf   []Seg
+	matchEnd  float64
 }
 
-// Reset empties f for reuse, keeping its trace storage.
+// Reset empties f for reuse, keeping its trace and header slice storage.
 // TRLC-LINKS: REQ-DSO-163
 func (f *Frame) Reset() {
+	if cap(f.Header.Flags) > cap(f.flagsBuf) {
+		f.flagsBuf = f.Header.Flags
+	}
+	if cap(f.Header.Traces) > cap(f.tracesBuf) {
+		f.tracesBuf = f.Header.Traces
+	}
+	if cap(f.Header.Segs) > cap(f.segsBuf) {
+		f.segsBuf = f.Header.Segs
+	}
+	clear(f.tracesBuf)
+	for i := range f.Traces {
+		f.Traces[i].Meas = nil
+	}
 	traces := f.Traces[:0]
-	*f = Frame{Traces: traces}
+	flagsBuf, tracesBuf, segsBuf := f.flagsBuf[:0], f.tracesBuf[:0], f.segsBuf[:0]
+	*f = Frame{Traces: traces, flagsBuf: flagsBuf, tracesBuf: tracesBuf, segsBuf: segsBuf}
 }
 
 // flagNames are sample.ContentFlag's bits by name, low bit first.
@@ -214,14 +242,17 @@ func (f *Frame) FromSample(src *sample.Frame) {
 	if src.Content != 0 {
 		h.Content = src.Content.String()
 	}
-	h.Flags = h.Flags[:0]
+	flags := f.flagsBuf[:0]
 	for i, n := range flagNames {
 		if src.Flags&(1<<i) != 0 {
-			h.Flags = append(h.Flags, n)
+			flags = append(flags, n)
 		}
 	}
-	if len(h.Flags) == 0 {
+	f.flagsBuf = flags
+	if len(flags) == 0 {
 		h.Flags = nil
+	} else {
+		h.Flags = flags
 	}
 	h.SampleS, h.CaptureS, h.AcqDecim = src.SampleS, src.CaptureS, src.AcqDecim
 	h.TriggerAt = src.TriggerAt
@@ -241,8 +272,8 @@ func (f *Frame) FromSample(src *sample.Frame) {
 	h.GapNs = int64(src.Stream.GapS * 1e9)
 	h.MatchEndS = nil
 	if src.Match != nil {
-		end := src.Match.EndS
-		h.MatchEndS = &end
+		f.matchEnd = src.Match.EndS
+		h.MatchEndS = &f.matchEnd
 	}
 	precision := src.Flags&sample.Precision != 0
 	f.Traces = f.Traces[:0]
@@ -254,26 +285,31 @@ func (f *Frame) FromSample(src *sample.Frame) {
 			f.Traces = append(f.Traces, FrameTrace{})
 		}
 		out := &f.Traces[i]
-		out.TraceHeader = TraceHeader{
-			Ch: t.Ch, Fmt: FormatOf(t.Format),
-			Scale: TraceScale{Zero: t.Scale.Zero, PerCodeV: t.Scale.PerCode, OffV: t.Scale.OffsetV, CodesPerDiv: t.CodesPerDiv},
-		}
 		n := t.Valid
-		out.Codes = Samples{U8: reuse(out.Codes.U8, t.Codes8, n), U16: reuse(out.Codes.U16, t.Codes16, n)}
 		out.Min = Samples{U8: reuse(out.Min.U8, t.Min8, n), U16: reuse(out.Min.U16, t.Min16, n)}
 		out.Max = Samples{U8: reuse(out.Max.U8, t.Max8, n), U16: reuse(out.Max.U16, t.Max16, n)}
 		out.View = Samples{U8: out.View.U8[:0], U16: out.View.U16[:0]}
 		if precision && len(t.Precision) > 0 && t.PrecisionFrac > 0 {
 			k := float64(uint32(1) << t.PrecisionFrac)
 			fr := t.PrecisionFrac
-			out.Fmt = CodeFormat{
-				Bits: t.Format.Bits, Storage: "u16", Shift: t.Format.Shift, Frac: t.Format.Frac + fr,
-				Mid: t.Format.Mid << fr, Min: t.Format.Min << fr, Max: t.Format.Max << fr,
+			out.TraceHeader = TraceHeader{
+				Ch: t.Ch,
+				Fmt: CodeFormat{
+					Bits: t.Format.Bits, Storage: "u16", Shift: t.Format.Shift, Frac: t.Format.Frac + fr,
+					Mid: t.Format.Mid << fr, Min: t.Format.Min << fr, Max: t.Format.Max << fr,
+				},
+				Scale: TraceScale{
+					Zero: t.Scale.Zero * k, PerCodeV: t.Scale.PerCode / k,
+					OffV: t.Scale.OffsetV, CodesPerDiv: t.CodesPerDiv * k,
+				},
 			}
-			out.Scale.Zero *= k
-			out.Scale.PerCodeV /= k
-			out.Scale.CodesPerDiv *= k
 			out.Codes = Samples{U8: out.Codes.U8[:0], U16: reuse(out.Codes.U16, t.Precision, n)}
+		} else {
+			out.TraceHeader = TraceHeader{
+				Ch: t.Ch, Fmt: FormatOf(t.Format),
+				Scale: TraceScale{Zero: t.Scale.Zero, PerCodeV: t.Scale.PerCode, OffV: t.Scale.OffsetV, CodesPerDiv: t.CodesPerDiv},
+			}
+			out.Codes = Samples{U8: reuse(out.Codes.U8, t.Codes8, n), U16: reuse(out.Codes.U16, t.Codes16, n)}
 		}
 	}
 }
@@ -289,13 +325,21 @@ func reuse[T uint8 | uint16](buf, src []T, n int) []T {
 // page would read its words with the wrong width).
 // TRLC-LINKS: REQ-DSO-163
 func EncodeFrame2(f *Frame) ([]byte, error) {
+	return AppendFrame2(nil, f)
+}
+
+// AppendFrame2 appends f laid out as wire v2 to dst and returns the extended
+// slice, avoiding per-frame allocations when dst is reused. It fills
+// f.Header.Traces and Segs.
+// TRLC-LINKS: REQ-DSO-163
+func AppendFrame2(dst []byte, f *Frame) ([]byte, error) {
 	h := &f.Header
-	h.Traces, h.Segs = h.Traces[:0], h.Segs[:0]
+	traces, segs := f.tracesBuf[:0], f.segsBuf[:0]
 	payload := 0
 	if !h.Unchanged {
 		for i := range f.Traces {
 			t := &f.Traces[i]
-			h.Traces = append(h.Traces, t.TraceHeader)
+			traces = append(traces, t.TraceHeader)
 			codes := RoleCodes
 			if h.Raw {
 				codes = RoleRaw
@@ -309,49 +353,65 @@ func EncodeFrame2(f *Frame) ([]byte, error) {
 					continue
 				}
 				if st != t.Fmt.Storage {
+					f.tracesBuf, f.segsBuf = traces, segs
 					return nil, fmt.Errorf("wire: channel %d %s words are %s, its format says %q", t.Ch, s.role, st, t.Fmt.Storage)
 				}
 				n := s.w.Len()
-				h.Segs = append(h.Segs, Seg{Ch: t.Ch, Role: s.role, Storage: st, N: n, At: payload})
+				segs = append(segs, Seg{Ch: t.Ch, Role: s.role, Storage: st, N: n, At: payload})
 				payload = align8(payload + n*storageBytes(st))
 			}
 		}
 	}
-	if len(h.Traces) == 0 {
+	f.tracesBuf, f.segsBuf = traces, segs
+	if len(traces) == 0 {
 		h.Traces = nil
+	} else {
+		h.Traces = traces
 	}
-	if len(h.Segs) == 0 {
+	if len(segs) == 0 {
 		h.Segs = nil
+	} else {
+		h.Segs = segs
 	}
-	hj, err := json.Marshal(h)
+	hdrEst := 256
+	if !h.Unchanged {
+		hdrEst = 384 + 384*len(traces) + 64*len(segs)
+	}
+	dst = slices.Grow(dst, 8+hdrEst+8+payload)
+	base := len(dst)
+	dst = append(dst, FrameMagic2[0], FrameMagic2[1], FrameMagic2[2], FrameMagic2[3], 0, 0, 0, 0)
+	var err error
+	dst, err = appendFrameHeaderJSON(dst, h)
 	if err != nil {
 		return nil, err
 	}
-	start := align8(8 + len(hj))
-	buf := make([]byte, start+payload)
-	copy(buf, FrameMagic2[:])
-	binary.LittleEndian.PutUint32(buf[4:8], uint32(len(hj))) //nolint:gosec // G115: a JSON header of a few KB
-	copy(buf[8:], hj)
-	if h.Unchanged {
-		return buf, nil
+	hlen := len(dst) - (base + 8)
+	binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(hlen)) //nolint:gosec // G115: a JSON header of a few KB
+	var zeros [8]byte
+	if rem := (8 + hlen) & 7; rem != 0 {
+		dst = append(dst, zeros[:8-rem]...)
 	}
-	k := 0
+	if h.Unchanged {
+		return dst, nil
+	}
+	dst = slices.Grow(dst, payload)
 	for i := range f.Traces {
 		t := &f.Traces[i]
 		for _, w := range [...]Samples{t.Codes, t.Min, t.Max, t.View} {
 			if w.storage() == "" {
 				continue
 			}
-			at := start + h.Segs[k].At
 			if len(w.U16) > 0 {
-				copy(buf[at:], LEBytes(w.U16))
+				dst = append(dst, LEBytes(w.U16)...)
 			} else {
-				copy(buf[at:], w.U8)
+				dst = append(dst, w.U8...)
 			}
-			k++
+			if rem := (len(dst) - base) & 7; rem != 0 {
+				dst = append(dst, zeros[:8-rem]...)
+			}
 		}
 	}
-	return buf, nil
+	return dst, nil
 }
 
 // align8 rounds n up to a multiple of 8.

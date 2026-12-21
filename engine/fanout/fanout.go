@@ -12,6 +12,7 @@ package fanout
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/labeth/open-dso-core/sample"
@@ -27,12 +28,14 @@ type Source[F any] interface {
 // wakes those waiting for a fresh one.
 // TRLC-LINKS: REQ-DSO-020
 type Fanout[F any] struct {
-	mu     sync.RWMutex
-	latest F
-	has    bool
-	wake   chan struct{} // closed+replaced under mu on every fresh snapshot
-	copyFn func(dst, src *F)
-	seqFn  func(*F) uint64
+	mu      sync.RWMutex
+	latest  F
+	back    F // Run's private staging copy, swapped with latest under mu
+	has     bool
+	wake    chan struct{} // closed+replaced under mu on every fresh snapshot with waiters
+	waiters atomic.Int32
+	copyFn  func(dst, src *F)
+	seqFn   func(*F) uint64
 }
 
 // New returns an empty fan-out. copyFrame deep-copies a frame into another
@@ -47,6 +50,21 @@ func New[F any](copyFrame func(dst, src *F), seq func(*F) uint64) *Fanout[F] {
 // TRLC-LINKS: REQ-DSO-020
 func NewFrames() *Fanout[sample.Frame] {
 	return New((*sample.Frame).CopyFrom, func(f *sample.Frame) uint64 { return f.Seq })
+}
+
+// publish deep-copies f into Run's private back buffer outside the lock and
+// swaps it with latest under mu, so readers never stall behind the copy.
+// TRLC-LINKS: REQ-DSO-020
+func (fo *Fanout[F]) publish(f *F) {
+	fo.copyFn(&fo.back, f)
+	fo.mu.Lock()
+	fo.latest, fo.back = fo.back, fo.latest
+	fo.has = true
+	if fo.waiters.Load() > 0 {
+		close(fo.wake)                // wake WaitNext parkers; close never blocks,
+		fo.wake = make(chan struct{}) // so a stuck waiter can't stall this tick
+	}
+	fo.mu.Unlock()
 }
 
 // Run snapshots fresh frames at up to 100 Hz so the live preview is not
@@ -64,12 +82,7 @@ func (fo *Fanout[F]) Run(src Source[F], stop <-chan struct{}) {
 			if f == nil || !fresh {
 				continue
 			}
-			fo.mu.Lock()
-			fo.copyFn(&fo.latest, f)
-			fo.has = true
-			close(fo.wake)                // wake WaitNext parkers; close never blocks,
-			fo.wake = make(chan struct{}) // so a stuck waiter can't stall this tick
-			fo.mu.Unlock()
+			fo.publish(f)
 		}
 	}
 }
@@ -81,31 +94,36 @@ func (fo *Fanout[F]) Run(src Source[F], stop <-chan struct{}) {
 // the wake channel). The timer is created once, not per wake iteration.
 // TRLC-LINKS: REQ-DSO-020
 func (fo *Fanout[F]) WaitNext(last uint64, timeout time.Duration) uint64 {
-	// A newer frame already there needs no timer.
+	// A newer frame already there needs no timer or waiter registration.
 	fo.mu.RLock()
+	var seq uint64
 	if fo.has {
-		if seq := fo.seqFn(&fo.latest); seq != 0 && seq != last {
+		seq = fo.seqFn(&fo.latest)
+		if seq != 0 && seq != last {
 			fo.mu.RUnlock()
 			return seq
 		}
 	}
+	fo.waiters.Add(1)
+	wake := fo.wake
 	fo.mu.RUnlock()
+	defer fo.waiters.Add(-1)
+
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	for {
-		fo.mu.RLock()
-		var seq uint64
-		if fo.has {
-			seq = fo.seqFn(&fo.latest)
-		}
-		wake := fo.wake
-		fo.mu.RUnlock()
-		if seq != 0 && seq != last {
-			return seq
-		}
 		select {
 		case <-wake:
 		case <-deadline.C:
+			return seq
+		}
+		fo.mu.RLock()
+		if fo.has {
+			seq = fo.seqFn(&fo.latest)
+		}
+		wake = fo.wake
+		fo.mu.RUnlock()
+		if seq != 0 && seq != last {
 			return seq
 		}
 	}

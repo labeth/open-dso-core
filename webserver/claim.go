@@ -3,7 +3,6 @@
 package webserver
 
 import (
-	"fmt"
 	"net/http"
 	"strconv"
 	"sync/atomic"
@@ -44,8 +43,11 @@ func (e *Epoch) ServeClaim(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	// The encoder's text for the map, written directly.
 	// A write to a client that went away has no one to report to.
-	_, _ = w.Write(strconv.AppendUint([]byte(`{"epoch":`), n, 10))
-	_, _ = w.Write([]byte("}\n"))
+	var buf [40]byte
+	b := append(buf[:0], `{"epoch":`...)
+	b = strconv.AppendUint(b, n, 10)
+	b = append(b, "}\n"...)
+	_, _ = w.Write(b)
 }
 
 // Superseded reports whether a request's ?epoch is not the active client's
@@ -54,12 +56,19 @@ func (e *Epoch) ServeClaim(w http.ResponseWriter, _ *http.Request) {
 // tests) is exempt, and so is every page until a claim in this run.
 // TRLC-LINKS: REQ-DSO-161
 func (e *Epoch) Superseded(r *http.Request) bool {
-	q := r.URL.Query().Get("epoch")
+	return e.supersededValue(r.URL.Query().Get("epoch"))
+}
+
+// supersededValue reports whether a parsed ?epoch query value is superseded.
+// TRLC-LINKS: REQ-DSO-161
+func (e *Epoch) supersededValue(q string) bool {
 	if q == "" {
 		return false
 	}
-	var n uint64
-	_, _ = fmt.Sscanf(q, "%d", &n) // unparsable: 0, exempt like an absent epoch
+	n, err := strconv.ParseUint(q, 10, 64)
+	if err != nil || n == 0 {
+		return false
+	}
 	cur := e.cur.Load()
-	return n != 0 && cur != e.start && n != cur
+	return cur != e.start && n != cur
 }

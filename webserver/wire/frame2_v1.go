@@ -35,7 +35,8 @@ func (f *Frame) FromReply(rep FrameReply) {
 		f.Header.Content = "raw-full-rate"
 	}
 	if rep.Ordered {
-		f.Header.Flags = []string{"ordered"}
+		f.flagsBuf = append(f.flagsBuf[:0], "ordered")
+		f.Header.Flags = f.flagsBuf
 	}
 	if rep.Unchanged {
 		return
@@ -55,38 +56,49 @@ func (f *Frame) FromReply(rep FrameReply) {
 		if len(c.c) == 0 && len(c.emin) == 0 {
 			continue
 		}
-		t := FrameTrace{TraceHeader: TraceHeader{
+		idx := len(f.Traces)
+		if idx < cap(f.Traces) {
+			f.Traces = f.Traces[:idx+1]
+		} else {
+			f.Traces = append(f.Traces, FrameTrace{})
+		}
+		t := &f.Traces[idx]
+		t.TraceHeader = TraceHeader{
 			Ch: ch, Fmt: CodeFormat{Bits: 8, Storage: "u8", Mid: 128, Max: 255},
 			Scale: TraceScale{Zero: 128, PerCodeV: c.vpc, OffV: c.off, CodesPerDiv: 25}, Clip: c.clip,
-		}}
+		}
 		if ch == 0 {
 			t.Meas = rep.M1
 		} else {
 			t.Meas = rep.M2
 		}
+		t.Codes = Samples{U8: t.Codes.U8[:0], U16: t.Codes.U16[:0]}
+		t.Min = Samples{U8: t.Min.U8[:0], U16: t.Min.U16[:0]}
+		t.Max = Samples{U8: t.Max.U8[:0], U16: t.Max.U16[:0]}
+		t.View = Samples{U8: t.View.U8[:0], U16: t.View.U16[:0]}
 		head, tail := margins(c.c)
 		switch {
 		case rep.IsEnv:
-			t.Min.U8, t.Max.U8 = codes8(c.emin), codes8(c.emax)
+			t.Min.U8, t.Max.U8 = codes8Into(t.Min.U8, c.emin), codes8Into(t.Max.U8, c.emax)
 		case precision:
 			t.Fmt = CodeFormat{Bits: 8, Storage: "u16", Frac: 8, Mid: 128 << 8, Max: 255 << 8}
 			t.Scale = TraceScale{Zero: 128 << 8, PerCodeV: c.vpc / 256, OffV: c.off, CodesPerDiv: 25 << 8}
-			t.Codes.U16 = append([]uint16(nil), c.q[head:len(c.q)-tail]...)
+			t.Codes.U16 = reuse(t.Codes.U16, c.q[head:len(c.q)-tail], len(c.q)-head-tail)
 			t.Head, t.Tail = head, tail
 		default:
-			t.Codes.U8 = codes8(c.c[head : len(c.c)-tail])
+			t.Codes.U8 = codes8Into(t.Codes.U8, c.c[head:len(c.c)-tail])
 			t.Head, t.Tail = head, tail
 		}
 		if !rep.IsEnv && rep.ViewN > 0 && len(c.view) == rep.ViewN && !precision {
-			t.View.U8 = codes8(c.view)
+			t.View.U8 = codes8Into(t.View.U8, c.view)
 		}
-		f.Traces = append(f.Traces, t)
 	}
 	if len(f.Traces) == 2 && (len(f.Traces[0].View.U8) == 0) == (len(f.Traces[1].View.U8) == 0) && len(f.Traces[0].View.U8) > 0 {
 		f.Header.ViewA, f.Header.ViewB, f.Header.ViewN = rep.ViewA, rep.ViewB, rep.ViewN
 	} else {
 		for i := range f.Traces {
-			f.Traces[i].View = Samples{}
+			f.Traces[i].View.U8 = f.Traces[i].View.U8[:0]
+			f.Traces[i].View.U16 = f.Traces[i].View.U16[:0]
 		}
 	}
 }
@@ -103,14 +115,24 @@ func margins(c []int16) (head, tail int) {
 	return head, tail
 }
 
-// codes8 is c as bytes (display codes, 0..255).
+// codes8Into narrows c into dst as bytes (display codes, 0..255), reusing
+// dst's backing array when large enough.
 // TRLC-LINKS: REQ-DSO-163
-func codes8(c []int16) []uint8 {
-	out := make([]uint8, len(c))
-	for i, v := range c {
-		out[i] = uint8(v & 0xff)
+func codes8Into(dst []uint8, c []int16) []uint8 {
+	n := len(c)
+	if n == 0 {
+		return dst[:0]
 	}
-	return out
+	if cap(dst) >= n {
+		dst = dst[:n]
+	} else {
+		dst = make([]uint8, n)
+	}
+	_ = dst[n-1]
+	for i, v := range c {
+		dst[i] = uint8(v & 0xff)
+	}
+	return dst
 }
 
 // DecodeRawFrame reads a v1 raw-shape frame as EncodeRawFrame wrote it.
