@@ -987,7 +987,10 @@ func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 // touch-first layout the band between its bars (renderTouch).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
-	fine := f != nil && f.Wide()
+	// fine: a wider converter's words, or an 8-bit record's precision words
+	// (a converter calibration's sub-code corrections, a decimation
+	// filter's extra bits), which rounding back to codes would lose
+	fine := f != nil && (f.Wide() || hasPrecision(f))
 	f = view8(f)
 	sf.Fill(colBG)
 	ui := &hud.UI
@@ -1062,6 +1065,8 @@ func render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 	switch {
 	case hud.AutosetBusy:
 		drawAutosetBanner(sf, p, hud.AutosetMsg)
+	case hud.Notice != "" && hud.UI.HasProgress:
+		drawProgress(sf, p, hud.Notice, hud.UI.Progress)
 	case hud.Notice != "":
 		drawNotice(sf, p, hud.Notice)
 	}

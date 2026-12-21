@@ -34,3 +34,25 @@ func TestADCFaultNotice(t *testing.T) {
 		t.Errorf("notice %q after the converters came back", n)
 	}
 }
+
+// Long work's notice (SetBusy) shows with its share done over a tool's
+// notice and the converter fault, until it is cleared.
+// TRLC-LINKS: REQ-DSO-211
+func TestBusyNotice(t *testing.T) {
+	c, eng, _ := newC(t)
+	eng.set(func(st *instrument.Stats) { st.ADCFault = "ADC fault" })
+	c.toast("AUTO: done", time.Second)
+	c.SetBusy("Zero calibration: 1 V/div", .4)
+	v := c.View()
+	if v.Notice != "Zero calibration: 1 V/div" || !v.HasProgress || v.Progress != .4 {
+		t.Errorf("busy view %q %v %g", v.Notice, v.HasProgress, v.Progress)
+	}
+	c.SetBusy("x", 3)
+	if p := c.View().Progress; p != 1 {
+		t.Errorf("progress %g past the end, want 1", p)
+	}
+	c.SetBusy("", 0)
+	if v := c.View(); v.HasProgress || v.Notice != "AUTO: done" {
+		t.Errorf("after clearing: %q %v", v.Notice, v.HasProgress)
+	}
+}

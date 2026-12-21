@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -404,18 +405,54 @@ func drawAutosetBanner(sf Canvas, p plotArea, msg string) {
 }
 
 // drawNotice is a short notice over the plot: what a tool just did (a
-// workspace's entry behaviour, a zoom, PRINT's saved file name).
+// workspace's entry behaviour, a zoom, PRINT's saved file name), or the
+// lines of long work's result (a calibration's table).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func drawNotice(sf Canvas, p plotArea, msg string) {
+	maxC := (p.w - 40) / 6
+	lines := strings.Split(msg, "\n")
+	if most := (p.m.H - 20) / 12; len(lines) > most {
+		lines = lines[:most]
+	}
+	w := 0
+	for i, l := range lines {
+		if len(l) > maxC {
+			l = l[:maxC-2] + ".."
+			lines[i] = l
+		}
+		w = max(w, TextWidth(l, 1))
+	}
+	bw, bh := w+16, 8+12*len(lines)
+	x0, y0 := (p.w-bw)/2, (p.m.H-bh)/2
+	fillRect(sf, x0, y0, bw, bh, colMenuBg)
+	strokeRect(sf, x0, y0, bw, bh, colInfo)
+	for i, l := range lines {
+		DrawText(sf, x0+8, y0+6+12*i, l, colInfo, 1)
+	}
+}
+
+// drawProgress is long work's notice over the plot (a calibration): its
+// text, and under it a bar filled to done (0 to 1) with the percentage.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
+func drawProgress(sf Canvas, p plotArea, msg string, done float64) {
 	maxC := (p.w - 40) / 6
 	if len(msg) > maxC {
 		msg = msg[:maxC-2] + ".."
 	}
-	bw, bh := TextWidth(msg, 1)+16, 20
+	bw := max(TextWidth(msg, 1)+16, 200)
+	bh := 44
 	x0, y0 := (p.w-bw)/2, (p.m.H-bh)/2
 	fillRect(sf, x0, y0, bw, bh, colMenuBg)
 	strokeRect(sf, x0, y0, bw, bh, colInfo)
-	DrawText(sf, x0+8, y0+6, msg, colInfo, 1)
+	DrawText(sf, x0+(bw-TextWidth(msg, 1))/2, y0+7, msg, colInfo, 1)
+	barX, barY, barW, barH := x0+8, y0+22, bw-16, 14
+	strokeRect(sf, barX, barY, barW, barH, colInfo)
+	done = min(max(done, 0), 1)
+	if fill := int(done * float64(barW-4)); fill > 0 {
+		fillRect(sf, barX+2, barY+2, fill, barH-4, colOK)
+	}
+	pct := fmt.Sprintf("%d %%", int(done*100+.5))
+	DrawText(sf, barX+(barW-TextWidth(pct, 1))/2, barY+4, pct, colInfo, 1)
 }
 
 // drawRemote is the one-line note of a change made from the phone remote,

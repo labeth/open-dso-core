@@ -120,7 +120,9 @@ type uiState struct {
 	noteHead  string
 	noteText  string
 	noteUntil time.Time
-	notice    string // a short notice over the plot
+	notice    string  // a short notice over the plot
+	busy      string  // long work under way (SetBusy): shown until cleared, over any notice
+	busyDone  float64 // its share done, 0 to 1; -1: no bar
 	noticeUnt time.Time
 	remote    string // the last remote change ("REMOTE  TRIG level 1.25 V")
 	remoteRow string
@@ -197,6 +199,23 @@ func (c *Controller) toastLocked(msg string, d time.Duration) {
 func (c *Controller) toast(msg string, d time.Duration) {
 	c.mu.Lock()
 	c.toastLocked(msg, d)
+	c.mu.Unlock()
+}
+
+// SetBusy shows text over the plot with a progress bar at done (0 to 1)
+// until it is cleared with text "": long work the application runs, such
+// as a calibration, which the user should not disturb. A done below 0
+// shows the text without a bar (the work's result); text may hold several
+// lines.
+// TRLC-LINKS: REQ-DSO-211
+func (c *Controller) SetBusy(text string, done float64) {
+	if done >= 0 {
+		done = min(done, 1)
+	} else {
+		done = -1
+	}
+	c.mu.Lock()
+	c.ui.busy, c.ui.busyDone = text, done
 	c.mu.Unlock()
 }
 

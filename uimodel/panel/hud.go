@@ -28,6 +28,9 @@ func (c *Controller) FillHUD(hud *render.HUD) {
 	c.mu.Unlock()
 	hud.AutosetBusy, hud.AutosetMsg = d.AutosetBusy, d.AutosetMsg
 	hud.Notice, hud.Remote = v.Notice, d.Remote
+	if v.HasProgress {
+		hud.Remote = "" // long work's own setting changes are not the user's
+	}
 	hud.UI = v
 	hud.Match = render.MatchView(c.MatchEditor())
 	hud.Zoom, hud.ZoomOff = d.Zoom, d.ZoomOff

@@ -14,7 +14,22 @@ import (
 // more rows a division than the view has codes shows every row the
 // converter resolves: a 12-bit trace at 30 codes a division on a 600-row
 // screen steps one row, not two. An 8-bit scope's traces are drawn from
-// their codes as they always were.
+// their precision words where the record carries them (a converter
+// calibration's sub-code corrections: rounded back to codes, an interleaved
+// scope's cores a fraction of a code apart step a whole code, two rows on a
+// 25-code division), else from their codes.
+
+// hasPrecision reports whether a trace of f carries a precision word for
+// every sample.
+// TRLC-LINKS: REQ-DSO-021
+func hasPrecision(f *sample.Frame) bool {
+	for ch := range f.Traces {
+		if n := f.Len(); n > 0 && len(f.Precision(ch)) >= n {
+			return true
+		}
+	}
+	return false
+}
 
 // fineQ is channel ch's first valid Q8.8 words as the display shows them
 // (coupling and invert applied), nil when the frame was not of wider words

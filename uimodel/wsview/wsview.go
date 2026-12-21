@@ -158,19 +158,23 @@ type View struct {
 	Rail     bool  // draw the pictogram rail (workspace mode)
 	RailNote *Note // nil when none is showing
 	Notice   string
-	Keys     *Keys // menu mode: the text column of choices
-	Sheet    *Sheet
-	Picker   *Picker // the BUS workspace byte picker (pane form)
-	Scope    *ScopePane
-	Bus      *BusPane
-	Eye      *EyePane
-	Visual   *VisualPane
-	Spec     *SpecPane
-	Meas     *MeasPane
-	Cmp      *CmpPane
-	Sound    *SoundPane
-	Bar      *TouchBar // the touch-first layout's bottom bar
-	Box      *Box      // a selection box being drawn (touch-first layout)
+	// Progress is, with HasProgress, the share done (0 to 1) of the work
+	// Notice names (a calibration): drawn as a bar under it.
+	Progress    float64
+	HasProgress bool
+	Keys        *Keys // menu mode: the text column of choices
+	Sheet       *Sheet
+	Picker      *Picker // the BUS workspace byte picker (pane form)
+	Scope       *ScopePane
+	Bus         *BusPane
+	Eye         *EyePane
+	Visual      *VisualPane
+	Spec        *SpecPane
+	Meas        *MeasPane
+	Cmp         *CmpPane
+	Sound       *SoundPane
+	Bar         *TouchBar // the touch-first layout's bottom bar
+	Box         *Box      // a selection box being drawn (touch-first layout)
 }
 
 // VisualPane is BUS's Visual view: the frame's decode drawn as what the bus

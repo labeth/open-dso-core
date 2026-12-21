@@ -47,7 +47,10 @@ func (c *Controller) keysView(s *sv) wsview.View {
 	v := wsview.View{WS: u.ws}
 	inSound := u.ws == wsview.Spectrum && s.viewMode == viewSound
 	c.snd.setLCD(!u.open && inSound, inSound)
-	if s.now.Before(u.noticeUnt) {
+	if u.busy != "" {
+		v.Notice = u.busy
+		v.Progress, v.HasProgress = u.busyDone, u.busyDone >= 0
+	} else if s.now.Before(u.noticeUnt) {
 		v.Notice = u.notice
 	} else if s.st.ADCFault != "" {
 		v.Notice = s.st.ADCFault // stays while converters do not convert
