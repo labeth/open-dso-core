@@ -203,15 +203,132 @@ function capsApply() {
   for (const h of CAPS_HOOKS) h();
   // the instrument's name, and why a feature the page shows is missing
   const name = scopeName(), model = scopeModel();
-  const brand = document.querySelector(".brand > b"), sub = document.querySelector(".brand > span");
-  if (brand) brand.textContent = name;
-  if (sub && model) sub.textContent = model;
+  // the header names the project (open-dso) and, under it, the model
+  const sub = $("modelLbl");
+  if (sub) { sub.textContent = model || name; sub.title = name + (model ? " on the " + model : ""); }
   document.title = model ? name + " / " + model : name;
   const meas = feature("measure");
   for (const id of ["quickBody", "measBody"]) { const el = $(id); if (el) el.title = meas.ok ? "" : meas.why || ""; }
   if (typeof measDomSig !== "undefined") measDomSig = "";
+  capsAcq();
+  capsSound();
   if (typeof applyStatus === "function" && st) applyStatus();
   if (typeof redraw === "function") redraw();
+}
+
+// ---- what the connected scope offers (REQ-DSO-313) ----------------------------
+
+// ACQ_MODES are the #acq options' modes in their value order.
+const ACQ_MODES = ["normal", "average", "eres", "peak", "precision"];
+// MEM_DEPTHS are the record depths the page knows, smallest first; a
+// depth of SRAM_MIN or more needs the external SRAM.
+const MEM_DEPTHS = [2048, 6144, 14336, 16384, 20480, 524288, 1048576];
+const SRAM_MIN = 524288;
+
+// recordMax is the longest record the scope reports (0: it reports none).
+// TRLC-LINKS: REQ-DSO-313
+function recordMax() { return (caps.limits && caps.limits.record_max) || 0; }
+
+// capsOnChipOnly reports a scope that records in on-chip memory only: one
+// whose longest record is short of the external SRAM's depths.
+// TRLC-LINKS: REQ-DSO-313
+function capsOnChipOnly() { const m = recordMax(); return capsServed && m > 0 && m < SRAM_MIN; }
+
+// capsIsDL reports the SDS1000DL+ (its model as its caps name it).
+// TRLC-LINKS: REQ-DSO-313
+function capsIsDL() { return /DL\+?$/i.test(scopeModel()); }
+
+// fmtDepth is a depth as the Memory list names it (16k, 1M).
+// TRLC-LINKS: REQ-DSO-313
+function fmtDepth(n) { return n >= 1048576 ? n / 1048576 + "M" : n >= 1024 ? Math.round(n / 1024) + "k" : String(n); }
+
+// soundNA is "" when the scope has SOUND, else why it has not.
+// TRLC-LINKS: REQ-DSO-313
+function soundNA() {
+  const f = feature("sound");
+  if (f.ok) return "";
+  if (capsIsDL()) return "the SDS1000DL+ has no external SRAM for the gap-free audio stream";
+  return f.why || "this scope has no gap-free audio stream";
+}
+
+// capsNote is the ticker's short note on what the scope lacks ("" none).
+// TRLC-LINKS: REQ-DSO-313
+function capsNote() { return capsIsDL() ? "On-chip memory only" : ""; }
+
+// capsAcq makes the Acquisition panel the scope's: only the modes it reports
+// can be chosen (the others stay listed, disabled, with the reason), the
+// Memory list offers the depths it can record and names why the deeper ones
+// are missing, ETS says why it is unavailable, and an on-chip-only scope says
+// what that costs. Nothing is changed on the scope here: a mode or depth the
+// scope holds is shown as it is, never swapped for another.
+// TRLC-LINKS: REQ-DSO-313
+function capsAcq() {
+  const model = scopeModel() || "this scope";
+  const acq = $("acq");
+  const modes = capsServed && caps.acquisition && Array.isArray(caps.acquisition.modes) ? caps.acquisition.modes : null;
+  if (acq) for (const o of acq.options) {
+    const m = ACQ_MODES[+o.value], ok = !modes || modes.includes(m);
+    o.disabled = !ok;
+    o.title = ok ? "" : "Not offered by the " + model;
+    o.textContent = o.textContent.replace(/ \(not here\)$/, "") + (ok ? "" : " (not here)");
+  }
+  const md = $("memdepth"), max = recordMax();
+  if (md && capsServed && max > 0) {
+    const was = md.value;
+    md.replaceChildren();
+    const depths = MEM_DEPTHS.filter((d) => d !== 16384 || max === 16384);
+    if (!depths.includes(max)) depths.push(max);
+    depths.sort((a, b) => a - b);
+    for (const d of depths) {
+      const o = document.createElement("option");
+      o.value = String(d);
+      const ok = d <= max;
+      let why = "";
+      if (!ok) why = d >= SRAM_MIN ? "needs the external SRAM: the " + model + " records in on-chip memory only" : "longer than the " + model + "'s " + fmtDepth(max) + " record";
+      o.textContent = fmtDepth(d) + (d >= SRAM_MIN ? " (SRAM)" : "") + (ok ? "" : " — unavailable");
+      o.disabled = !ok;
+      o.title = why;
+      md.appendChild(o);
+    }
+    // the scope's depth when it reports one; else the longest it can record
+    const cur = st && st.mem_depth ? String(st.mem_depth) : md._capsSet ? was : String(max);
+    md._capsSet = true;
+    md.value = cur;
+    if (md.value !== cur) { // a depth the list does not hold is shown as it is
+      const o = document.createElement("option"); o.value = cur; o.textContent = fmtDepth(+cur); md.appendChild(o); md.value = cur;
+    }
+  }
+  const ets = $("ets"), fe = feature("ets");
+  if (ets) { ets.hidden = !fe.ok; ets.title = fe.ok ? "Equivalent-time sampling (≤50 ns/div)" : "ETS: " + (fe.why || "unavailable"); }
+  const note = $("capsNote");
+  if (note) {
+    let t = "";
+    if (capsIsDL()) t = "DL+ uses on-chip memory. Deep SRAM, BUS Stream and Sound are unavailable. BUS packets remain available.";
+    else if (capsOnChipOnly()) t = "This scope records in on-chip memory (" + fmtDepth(max) + " points); the SRAM depths are unavailable.";
+    note.textContent = t;
+    note.hidden = !t;
+  }
+}
+
+// capsSound gives SOUND its reason when the scope has no sound: the
+// explanation shows where the listening controls usually are, and those
+// controls are set aside (inert) rather than offered.
+// TRLC-LINKS: REQ-DSO-313
+function capsSound() {
+  const why = soundNA();
+  const na = $("p-snd-na");
+  if (na) {
+    na.hidden = !why;
+    const t = $("sndNA");
+    if (t && why) t.textContent = "SOUND is unavailable: " + why + ". Every other workspace works as usual; BUS still decodes packets.";
+  }
+  for (const p of document.querySelectorAll('[id^="p-snd-"]')) {
+    if (p.id === "p-snd-na") continue;
+    p.inert = !!why;
+    p.classList.toggle("is-na", !!why);
+  }
+  const tab = $("tab-sound");
+  if (tab && typeof WS_DOT_SHOWN !== "undefined") delete WS_DOT_SHOWN.sound; // wsDots writes the tab again
 }
 
 // chanStyles defines the cc<n> colour classes of channels past the two the
@@ -315,7 +432,7 @@ function mirrorRebuild(src) {
 // ("CH2", "C2") and colour classes (cc2).
 // TRLC-LINKS: REQ-DSO-204
 function chanRename(root, n) {
-  const idRe = /^(tC|vdiv|off|zero|cpl|probe|bwl|inv)2(Dn|Up|v)?$/;
+  const idRe = /^(tC|vdiv|off|zero|cpl|probe|bwl|inv|chHint)2(Dn|Up|v|In)?$/;
   // TRLC-LINKS: REQ-DSO-1004
   const txt = (s) => s.replace(/\bCH2\b/g, "CH" + n).replace(/\bC2\b/g, "C" + n).replace(/◂2\b/g, "◂" + n);
   const els = [root, ...root.querySelectorAll("*")];
@@ -333,7 +450,10 @@ function chanRename(root, n) {
       el.replaceWith(ph);
       continue;
     }
-    if (el.children.length === 0 && el.textContent) el.textContent = txt(el.textContent);
+    if (el.classList.contains("b2")) { el.classList.remove("b2"); el.style.background = chanColor(n); }
+    if (el.classList.contains("badge") && el.textContent.trim() === "2") { el.textContent = String(n); continue; }
+    // every text of its own (a label beside a badge too)
+    for (const t of el.childNodes) if (t.nodeType === 3 && t.nodeValue.trim()) t.nodeValue = txt(t.nodeValue);
   }
 }
 
@@ -365,6 +485,15 @@ function chanControls(n) {
     }
     vg._cols = cols + 1;
   }
+  // its offset slider and readout, which the value field and the plot's
+  // badge drive (kept out of sight beside channel 2's)
+  const o2 = $("off2"), o2v = $("off2v");
+  if (o2 && o2v && !$("off" + n)) {
+    const o = o2.cloneNode(true), ov = o2v.cloneNode(true);
+    chanRename(o, n); chanRename(ov, n);
+    const host = o2v.parentElement;
+    host.append(o, ov);
+  }
   chanBuilt.add(n);
   view["c" + n] = true;
   // its key shows and hides it, as 1 and 2 do channels 1 and 2
@@ -386,6 +515,7 @@ function chanControlsRemove(n) {
   const gone = [];
   const strip = document.querySelector(`.sg[aria-label="CH${n}"]`);
   if (strip) gone.push(strip);
+  for (const id of ["off" + n, "off" + n + "v"]) if ($(id)) gone.push($(id));
   const vg = document.querySelector("#p-vert .vg") || document.querySelector(".vg");
   if (vg) {
     const cells = vg.querySelectorAll(`:scope > [data-ch="${n}"]`);
@@ -420,6 +550,10 @@ function chanLayout() {
   const cols = vg._cols || 3;
   vg.style.gridTemplateColumns = cols > 3 ? "58px" + " minmax(0, 1fr)".repeat(cols - 1) : "";
   vg.classList.toggle("vg-n", cols > 3);
+  // the strip gives more channels room: their steppers step aside (the
+  // V/div list and the wheel remain)
+  const strip = $("strip");
+  if (strip) strip.classList.toggle("is-n", cols > 3);
 }
 
 if (typeof module !== "undefined") {

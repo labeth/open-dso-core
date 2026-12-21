@@ -59,7 +59,7 @@ let reqCols = 2048;   // full-resolution both channels (decode + navigator); cli
 const nav = $("nav");
 let navCtx = null; // WebGL 2D facade, set by glInit (the navigator is a GL canvas)
 let NW = 0, NH = 0;
-const NAVH_CSS = 56, MINSPAN = 0.004;
+const NAVH_CSS = 46, MINSPAN = 0.004;
 const navDrag = { active: false, grab: 0, a0: 0, b0: 0 };
 
 // ---- protocol decode ----

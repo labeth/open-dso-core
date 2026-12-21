@@ -94,17 +94,20 @@ export async function openScope(url, opts = {}) {
   const page = await browser.newPage({ viewport: opts.viewport || { width: 1400, height: 900 } });
   const pageErrors = [];
   page.on("pageerror", (e) => pageErrors.push(e.message));
-  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15000 });
+  // generous: a loaded host takes a while to start Chromium and parse the page
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
   // Wait for the first real frame unless the caller wants the bare page.
   if (opts.waitFrame !== false)
-    await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.c1, null, { timeout: 15000 });
+    await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.c1, null, { timeout: 45000 });
   // TRLC-LINKS: REQ-DSO-180
   return { browser, page, pageErrors, po: pageObject(page), close: () => browser.close() };
 }
 
 // ---- the page-object: intent methods over the UI, no per-driver DOM knowledge -
-// The UI is five task workspaces (SCOPE, BUS, SPECTRUM, MEASURE, COMPARE) over
-// a fixed instrument strip; a control lives in one workspace's pane. reveal()
+// The UI is six task workspaces (SCOPE, BUS, SPECTRUM, MEASURE, COMPARE,
+// SOUND) over a fixed instrument strip: each the tall plot with a lower panel
+// and an inspector column; a control lives in one workspace's pane or in a
+// contextual editor (Position, Setups, Export, Start master). reveal()
 // brings it on screen the way All settings' arrows do (workspace, view, pane).
 // TRLC-LINKS: REQ-DSO-180
 export function pageObject(page) {
@@ -134,10 +137,23 @@ export function pageObject(page) {
     // TRLC-LINKS: REQ-DSO-180
     toggle: async (id) => { await reveal(id); await page.click($(id)); },
     // TRLC-LINKS: REQ-DSO-180
-    click: async (id) => { await reveal(id); await page.click($(id)); },
-    // an Export menu entry: open the menu, then click it
-    // TRLC-LINKS: REQ-DSO-180
-    exportClick: async (id) => { await page.click("#exportBtn"); await page.click($(id)); },
+    // a strip step (±) a many-channel strip hides for room (its list is
+    // there) is pressed through the DOM: the same step reaches the scope
+    click: async (id) => {
+      await reveal(id);
+      if (await page.evaluate((i) => { const el = document.getElementById(i); return !!el && el.classList.contains("stb") && !el.getClientRects().length && (el.click(), true); }, id)) return;
+      await page.click($(id));
+    },
+    // an Export entry: open the Export editor (it holds the frame), choose the
+    // format, then press Download (PNG, CSV) or the entry under More
+    // TRLC-LINKS: REQ-DSO-180, REQ-DSO-314
+    exportClick: async (id) => {
+      if ((await page.getAttribute("#exportBtn", "aria-expanded")) !== "true") await page.click("#exportBtn");
+      await page.waitForFunction(() => ws.editor && ws.editor.id === "p-export", null, { timeout: 4000 });
+      const fmt = id === "ePNG" ? "png" : id === "eCSV" ? "csv" : "more";
+      await page.click(`#expFmt > button[data-value="${fmt}"]`);
+      await page.click(fmt === "more" ? $(id) : "#expGo");
+    },
     // form controls
     // TRLC-LINKS: REQ-DSO-180
     setSelect: async (id, value) => { await reveal(id); await page.selectOption($(id), String(value)); },

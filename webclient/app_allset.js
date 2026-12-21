@@ -13,10 +13,10 @@ const ALL_GROUPS = [
   ["Run control", [["run", "Run / Stop", "acquisition start halt space"], ["single", "Single shot", "one capture"], ["autoset", "Autoset", "auto fit"]]],
   ["Timebase & horizontal", [["tdiv", "Time/div", "timebase sweep horizontal scale", ["tdivDn", "tdivUp"]], ["tpos", "Trigger position", "horizontal position delay"],
     ["tposCentre", "Trigger to centre", "position"], ["zoomSeg", "Zoom", "magnify window"], ["rollStream", "Roll mode", "chunked stream slow"]]],
-  ["Channel 1", [["tC1", "CH1 display", "show hide on off"], ["vdiv1", "CH1 V/div", "volts scale sensitivity", ["vdiv1Dn", "vdiv1Up"]], ["off1", "CH1 offset", "position"],
+  ["Channel 1", [["tC1", "CH1 display", "show hide on off"], ["vdiv1", "CH1 V/div", "volts scale sensitivity", ["vdiv1Dn", "vdiv1Up"]], ["off1In", "CH1 offset", "position"],
     ["zero1", "CH1 offset to 0 V", "zero"], ["cpl1", "CH1 coupling", "dc ac gnd"], ["probe1", "CH1 probe", "attenuation 10x"],
     ["bwl1", "CH1 bandwidth limit", "20 mhz bwl filter"], ["inv1", "CH1 invert", "upside down polarity"]]],
-  ["Channel 2", [["tC2", "CH2 display", "show hide on off"], ["vdiv2", "CH2 V/div", "volts scale sensitivity", ["vdiv2Dn", "vdiv2Up"]], ["off2", "CH2 offset", "position"],
+  ["Channel 2", [["tC2", "CH2 display", "show hide on off"], ["vdiv2", "CH2 V/div", "volts scale sensitivity", ["vdiv2Dn", "vdiv2Up"]], ["off2In", "CH2 offset", "position"],
     ["zero2", "CH2 offset to 0 V", "zero"], ["cpl2", "CH2 coupling", "dc ac gnd"], ["probe2", "CH2 probe", "attenuation 10x"],
     ["bwl2", "CH2 bandwidth limit", "20 mhz bwl filter"], ["inv2", "CH2 invert", "upside down polarity"]]],
   ["Trigger", [["ttype", "Trigger type", "edge pulse slope video"], ["source", "Trigger source", "c1 c2"], ["slope", "Trigger slope", "rising falling edge"],
@@ -73,14 +73,22 @@ const ALL_GROUPS = [
     ["sndPre", "Take pre-trigger", "seconds before"], ["sndPost", "Take post-trigger", "seconds after"], ["sndTrigFrom", "Take trigger", "trig edge gate"],
     ["sndLoop", "Take loop", "listen replay"], ["sndSpeed", "Take playback speed", "half quarter slow listen"], ["sndTakeTrig", "Take: trigger to centre", ""],
     ["sndTakeAll", "Take: all of it", "zoom out"]]],
-  ["Export & system", [["ePNG", "Export PNG", "image screenshot"], ["eCSV", "Export CSV", "data"], ["eSR", "Export sigrok .sr", "pulseview"], ["eVCD", "Export VCD", "gtkwave"],
+  ["Export & system", [["expFmt", "Export format", "png csv image screenshot data more"], ["eSR", "Export sigrok .sr", "pulseview"], ["eVCD", "Export VCD", "gtkwave"],
     ["eWAV", "Export WAV", "audio"], ["ePrint", "Device screenshot (PRINT)", "lcd"], ["defaultBtn", "Default setup", "reset factory"], ["helpBtn", "Help", "keys mouse"]]],
 ];
 // Controls that are not settings: navigation, menus, dialogs, the read-only
 // decode transcript and SOUND's Take the scope (shown only while paused).
 const ALL_EXCLUDE = new Set(["decodeText", "tab-scope", "tab-bus", "tab-spectrum", "tab-measure", "tab-compare", "tab-sound", "allBtn", "allClose", "allFilter", "helpClose",
   "exportBtn", "setupsBtn", "quickMore", "pkDetect", "streamDetect", "tdivDn", "tdivUp", "vdiv1Dn", "vdiv1Up", "vdiv2Dn", "vdiv2Up", "mYT", "mXY", "mFFT", "mSPG", "mBODE",
-  "sndTakeScope", "visFull"]);
+  "sndTakeScope", "visFull",
+  // the plot's toolbar actions and the editors' own buttons (Position, Setups,
+  // Export, a master's and a reference's reviews): navigation and dialogs
+  "trigSum", "posBtn", "resetZoom", "maxBtn", "cmpA", "cmpB", "cmpMath", "slotSave", "slotRecall", "slotConfirmNo", "slotConfirmYes",
+  "expCancel", "expGo", "ePNG", "eCSV", "mrCancel", "mrStart", "refConfirmNo", "refConfirmYes",
+  // the toolbar's REF A / REF B / Math copy Show REF A, Show REF B and Math
+  // the typed copies of a listed setting (the trigger level's fields) and the
+  // offsets' hidden ranges behind the offset fields
+  "lvlIn", "lvlIn2", "off1", "off2"]);
 
 // allChans makes the catalogue the scope's channels: a "Channel n" group
 // for every channel past the second, made from channel 2's (its controls
@@ -97,11 +105,11 @@ function allChans() {
   for (const n of nums) {
     if (n <= 2 || !base || ALL_GROUPS.some(([g]) => g === "Channel " + n)) continue;
     // TRLC-LINKS: REQ-DSO-219
-    const ren = (t) => t.replace(/^(tC|vdiv|off|zero|cpl|probe|bwl|inv)2(Dn|Up)?$/, "$1" + n + "$2").replace(/\bCH2\b/g, "CH" + n);
+    const ren = (t) => t.replace(/^(tC|vdiv|off|zero|cpl|probe|bwl|inv)2(Dn|Up|In)?$/, "$1" + n + "$2").replace(/\bCH2\b/g, "CH" + n);
     const list = base[1].map(([id, label, kw, also]) => [ren(id), ren(label), kw].concat(also ? [also.map(ren)] : []));
     const after = ALL_GROUPS.findIndex(([g]) => /^Channel (\d+)$/.test(g) && +g.slice(8) === n - 1);
     ALL_GROUPS.splice(after + 1, 0, ["Channel " + n, list]);
-    ALL_EXCLUDE.add("vdiv" + n + "Dn"); ALL_EXCLUDE.add("vdiv" + n + "Up");
+    ALL_EXCLUDE.add("vdiv" + n + "Dn"); ALL_EXCLUDE.add("vdiv" + n + "Up"); ALL_EXCLUDE.add("off" + n);
   }
   const disp = ALL_GROUPS.find(([g]) => g === "Display")[1];
   for (const [id, label] of [["xyX", "X-Y horizontal channel"], ["xyY", "X-Y vertical channel"]]) {
@@ -257,9 +265,9 @@ function allFilterApply() {
 // allFit keeps the workspace at least as wide as its panes need.
 // TRLC-LINKS: REQ-DSO-219
 function allFit() {
-  if ($("allcol").hidden || !ws.cur || !ws.trees[ws.cur]) return;
+  if ($("allcol").hidden || !ws.cur) return;
   const inner = $("wsbody").clientWidth - 12;
-  const need = minOf(ws.trees[ws.cur], "row");
+  const need = MIN_PLOT_W + (WS_LAYOUT[ws.cur].side.length ? 326 + PGAP : 0);
   const w = Math.max(280, Math.min(allW, inner - PGAP - need, 640));
   $("allcol").style.width = w + "px";
 }
@@ -299,59 +307,250 @@ $("allgut").addEventListener("keydown", (ev) => {
 window.addEventListener("resize", allFit);
 
 // ---- setups ------------------------------------------------------------------------
-// setupOp saves or recalls a whole setup in the scope's numbered slots (the
-// same store as the front panel's SAVE/RECALL and SCPI *SAV/*RCL).
-// TRLC-LINKS: REQ-DSO-219
+// The Setups editor (open-dso docs/ux, Setups): the scope's 20 numbered setup
+// slots (the same store as the front panel's SAVE/RECALL and SCPI *SAV/*RCL)
+// as a 5 x 4 grid, each marked empty, occupied or unknown; the picked slot's
+// facts; Save (Replace over an occupied slot, after a review) and Recall.
+// Nothing here is ever sent again by itself: a lost answer reads the slots
+// and the status again and waits for a fresh press.
+const setups = { slots: null, pick: 1, confirm: null, armed: false, keyHeld: false };
+const SLOT_N = 20;
+
+// slotLabel is a slot's two-digit name.
+// TRLC-LINKS: REQ-DSO-307
+function slotLabel(n) { return String(n).padStart(2, "0"); }
+
+// slotState is "empty", "occupied" or "unknown" (the slots could not be read).
+// TRLC-LINKS: REQ-DSO-307
+function slotState(n) {
+  if (!setups.slots) return "unknown";
+  const s = setups.slots.find((x) => x.slot === n);
+  return !s ? "unknown" : s.used ? "occupied" : "empty";
+}
+
+// setupsRead reads every slot's occupancy; false when the scope did not say.
+// TRLC-LINKS: REQ-DSO-307, REQ-DSO-306
+async function setupsRead() {
+  try {
+    const j = await (await fetch("/api/setup")).json();
+    if (j && j.ok && Array.isArray(j.slots)) { setups.slots = j.slots; return true; }
+    setups.slots = null;
+    setups.err = (j && j.err) || "setup memory is not available on this scope";
+  } catch (e) { setups.slots = null; setups.err = "no answer from the scope"; }
+  return false;
+}
+
+// setupsRefresh reads the slots again and shows them.
+// TRLC-LINKS: REQ-DSO-307
+async function setupsRefresh() {
+  await setupsRead();
+  setupsShow();
+}
+
+// setupsShow writes the grid and the picked slot's facts and actions.
+// TRLC-LINKS: REQ-DSO-307
+function setupsShow() {
+  for (const b of $("setSlots").children) {
+    const n = +b.dataset.slot, state = slotState(n), sel = n === setups.pick;
+    b.classList.toggle("used", state === "occupied");
+    b.classList.toggle("unk", state === "unknown");
+    b.setAttribute("aria-selected", String(sel));
+    b.tabIndex = sel ? 0 : -1;
+    b.setAttribute("aria-label", "Slot " + slotLabel(n) + ", " + state);
+  }
+  const n = setups.pick, state = slotState(n), s = setups.slots && setups.slots.find((x) => x.slot === n);
+  $("slotName").textContent = "Slot " + slotLabel(n);
+  $("slotState").textContent = state === "occupied" ? "Occupied" : state === "empty" ? "Empty" : "Unknown";
+  $("slotState").className = state === "occupied" ? "acc" : state === "unknown" ? "o" : "";
+  $("slotSum").textContent = state === "occupied" ? (s.summary || "a saved setup") : state === "empty" ? "—" : "not read";
+  const tb = st ? (st.tdiv_s || st.displayed_sdiv_s) : 0;
+  $("slotNow").textContent = tb ? fmtTdiv(tb) + "/div" : "—";
+  $("setSub").textContent = setups.slots ? "Device · 20 slots" : "Slots unknown";
+  const save = $("slotSave"), rec = $("slotRecall");
+  save.textContent = state === "empty" ? "Save " + slotLabel(n) : "Replace";
+  save.title = state === "empty" ? "Save the current settings in slot " + slotLabel(n) : "Replace slot " + slotLabel(n) + " with the current settings (asks first)";
+  rec.textContent = "Recall " + slotLabel(n);
+  rec.disabled = state === "empty";
+  rec.title = state === "empty" ? "Slot " + slotLabel(n) + " is empty: there is nothing to recall" : "Restore the settings saved in slot " + slotLabel(n);
+  if (!setups.confirm && !setups.msg) {
+    $("slotInfo").textContent = !setups.slots ? "The slots could not be read (" + (setups.err || "unknown") + "). Their occupancy is read again before any write." :
+      "Recall restores instrument settings. Captured waveforms stay separate.";
+  }
+}
+
+// setupsPick picks slot n (the grid is a listbox: arrows move, Home/End).
+// TRLC-LINKS: REQ-DSO-307, REQ-DSO-317
+function setupsPick(n, focus) {
+  setups.pick = Math.max(1, Math.min(SLOT_N, n));
+  setups.msg = "";
+  if (setups.confirm) setupsConfirmClose(false);
+  setupsShow();
+  if (focus) $("setSlots").children[setups.pick - 1].focus();
+}
+
+// setupOp saves or recalls one slot, once. A refusal or a lost answer says
+// so and reads the slots and status again; it is never sent again by itself.
+// TRLC-LINKS: REQ-DSO-307, REQ-DSO-302
 async function setupOp(op, slot) {
+  if (typeof shell !== "undefined" && shell.stale) { setupsSay("Not sent: the scope is not connected.", true); return false; }
+  let j = null;
   try {
     const r = await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, slot }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.ok) { toast((op === "save" ? "Save" : "Recall") + " slot " + slot + ": " + (j.err || "setup memory is not available on this device"), "warn"); return false; }
-    toast(op === "save" ? "Setup saved in slot " + slot : "Setup " + slot + " recalled");
+    j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) {
+      setupsSay((op === "save" ? "Slot " + slotLabel(slot) + " was not saved: " : "Slot " + slotLabel(slot) + " was not recalled: ") + (j.err || "setup memory is not available on this scope"), true);
+      await setupsRefresh();
+      return false;
+    }
+  } catch (e) {
+    setupsSay("No answer from the scope. The slots and settings were read again; press again to retry.", true);
     kickStatus();
-    setupsRefresh();
-    return true;
-  } catch (e) { toast("Setups: no connection", "err"); return false; }
-}
-// setupsRefresh shows what each slot holds, as the scope's FILE tab does: an
-// empty slot cannot be recalled, and saving over a used one replaces it (the
-// tiles named no slot's setup, so the owner's could be overwritten unseen).
-// TRLC-LINKS: REQ-DSO-219
-async function setupsRefresh() {
-  let slots = null;
-  try { const j = await (await fetch("/api/setup")).json(); if (j && j.ok && Array.isArray(j.slots)) slots = j.slots; } catch (e) { /* the tiles stay plain */ }
-  for (const el of document.querySelectorAll("#setSlots [data-slot]")) {
-    const n = +el.dataset.slot, s = slots && slots.find((x) => x.slot === n), used = !!(s && s.used);
-    const info = el.querySelector(".i");
-    info.textContent = slots ? (used ? s.summary || "used" : "empty") : "";
-    info.title = info.textContent;
-    el.querySelector('[data-op="recall"]').disabled = !!slots && !used;
-    const save = el.querySelector('[data-op="save"]');
-    save.textContent = used ? "Replace" : "Save";
-    save.setAttribute("aria-label", (used ? "Replace setup " : "Save setup ") + n);
+    await setupsRefresh();
+    return false;
   }
+  await setupsRead();
+  if (op === "save") setupsSay("Slot " + slotLabel(slot) + " now holds the current settings.");
+  else {
+    // every control follows the scope's status again: no recent edit holds one
+    for (const el of document.querySelectorAll("[id]")) if (el._userAt) el._userAt = 0;
+    kickStatus();
+    setupsSay("Slot " + slotLabel(slot) + "'s settings were restored. No waveform was recalled; the plot shows the next capture.");
+  }
+  setupsShow();
+  return true;
 }
-// TRLC-LINKS: REQ-DSO-219
-(function setupsInit() {
-  let html = "";
-  for (let n = 1; n <= 20; n++) html += `<div class="slot-t" data-slot="${n}"><div class="h"><b>Slot ${n}</b></div><div class="i"></div><div class="b">` +
-    `<button type="button" class="xs" data-op="save" aria-label="Save setup ${n}">Save</button><button type="button" class="xs" data-op="recall" aria-label="Recall setup ${n}">Recall</button></div></div>`;
-  $("setSlots").innerHTML = html;
-  $("setSlots").addEventListener("click", (ev) => {
-    const b = ev.target.closest("button[data-op]");
-    if (!b) return;
-    setupOp(b.dataset.op, +b.closest("[data-slot]").dataset.slot);
-  });
-})();
-// TRLC-LINKS: REQ-DSO-219
-$("setupsBtn").onclick = () => { popToggle($("setpop"), $("setupsBtn")); if (!$("setpop").hidden) setupsRefresh(); };
 
-// Default setup is the front panel's DEFAULT SETUP key: one implementation.
-// TRLC-LINKS: REQ-DSO-219
-$("defaultBtn").onclick = async () => {
-  if (await panelPress("defaultsetup")) {
-    toast("Default setup applied"); setTimeout(goHome, 400);
-    if (typeof stFollowScope === "function") stFollowScope(); // the match it cleared, not this page's
+// setupsSay puts a result in the editor's note and announces it.
+// TRLC-LINKS: REQ-DSO-307
+function setupsSay(msg, warn) {
+  setups.msg = msg;
+  const i = $("slotInfo");
+  i.textContent = msg;
+  i.classList.toggle("o", !!warn);
+  toast(msg, warn ? "warn" : undefined);
+  clearTimeout(setups.msgT);
+  setups.msgT = setTimeout(() => { setups.msg = ""; i.classList.remove("o"); setupsShow(); }, 9000);
+}
+
+// setupsConfirm opens the review for a replacing write: it names the slot
+// (or the default setup) and the consequence; the focus is on Cancel, and
+// the labelled action takes effect only on a separate activation after the
+// one that opened the review is released.
+// TRLC-LINKS: REQ-DSO-306
+function setupsConfirm(kind, msg, yes) {
+  setups.confirm = { kind, slot: setups.pick };
+  $("slotConfirmMsg").textContent = msg;
+  $("slotConfirmYes").textContent = yes;
+  $("slotConfirm").hidden = false;
+  $("slotActs").hidden = true;
+  setups.armed = false;
+  // a press released already (a click, Space) arms at once; a held Enter
+  // arms on its release
+  if (!setups.keyHeld) setTimeout(() => { setups.armed = true; }, 0);
+  $("slotConfirmNo").focus();
+}
+// TRLC-LINKS: REQ-DSO-306
+function setupsConfirmClose(refocus) {
+  const c = setups.confirm;
+  setups.confirm = null;
+  $("slotConfirm").hidden = true;
+  $("slotActs").hidden = false;
+  if (refocus && c) (c.kind === "default" ? $("defaultBtn") : $("slotSave")).focus();
+}
+
+// setupsSave saves in the picked slot: the occupancy is read again first;
+// an occupied (or still unknown) slot is replaced only after the review.
+// TRLC-LINKS: REQ-DSO-306, REQ-DSO-307
+async function setupsSave() {
+  const n = setups.pick;
+  await setupsRead();
+  setupsShow();
+  const state = slotState(n);
+  if (state === "empty") { await setupOp("save", n); return; }
+  setupsConfirm("save", state === "occupied"
+    ? "Replace slot " + slotLabel(n) + "? Its saved setup (" + ((setups.slots.find((x) => x.slot === n) || {}).summary || "settings") + ") is overwritten with the current settings. This cannot be undone."
+    : "Slot " + slotLabel(n) + "'s occupancy could not be read. Saving may overwrite a stored setup. Replace it?", "Replace " + slotLabel(n));
+}
+
+// setupsRecall restores the picked slot; an empty slot is refused.
+// TRLC-LINKS: REQ-DSO-307
+async function setupsRecall() {
+  const n = setups.pick;
+  if (slotState(n) === "empty") { setupsSay("Slot " + slotLabel(n) + " is empty: there is nothing to recall.", true); return; }
+  await setupOp("recall", n);
+}
+
+// TRLC-LINKS: REQ-DSO-307, REQ-DSO-317
+(function setupsInit() {
+  const grid = $("setSlots");
+  for (let n = 1; n <= SLOT_N; n++) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.slot = String(n); b.textContent = slotLabel(n);
+    b.setAttribute("role", "option");
+    grid.appendChild(b);
   }
-  else toast("Default setup is not available on this server", "warn");
-};
+  grid.addEventListener("click", (ev) => { const b = ev.target.closest("[data-slot]"); if (b) setupsPick(+b.dataset.slot, true); });
+  grid.addEventListener("dblclick", (ev) => { const b = ev.target.closest("[data-slot]"); if (b && slotState(+b.dataset.slot) !== "empty") setupsRecall(); });
+  grid.addEventListener("keydown", (ev) => {
+    const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -5, ArrowDown: 5 }[ev.key];
+    if (d) { ev.preventDefault(); ev.stopPropagation(); setupsPick(setups.pick + d, true); }
+    else if (ev.key === "Home") { ev.preventDefault(); setupsPick(1, true); }
+    else if (ev.key === "End") { ev.preventDefault(); setupsPick(SLOT_N, true); }
+  });
+  $("slotSave").onclick = () => setupsSave();
+  $("slotRecall").onclick = () => setupsRecall();
+  // Cancel writes nothing
+  $("slotConfirmNo").onclick = () => setupsConfirmClose(true);
+  // TRLC-LINKS: REQ-DSO-306
+  $("slotConfirmYes").onclick = async () => {
+    const c = setups.confirm;
+    if (!c || !setups.armed) return; // the opening press is not the confirming one
+    setupsConfirmClose(false);
+    if (c.kind === "default") await defaultSetup();
+    else { await setupOp("save", c.slot); $("slotSave").focus(); }
+  };
+  const ed = $("p-setups");
+  // a held key is one press: auto-repeat activates nothing in the editor
+  ed.addEventListener("keydown", (ev) => {
+    if (ev.repeat && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); ev.stopPropagation(); }
+    if (ev.key === "Escape" && setups.confirm) { ev.preventDefault(); ev.stopPropagation(); setupsConfirmClose(true); }
+  }, true);
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") setups.keyHeld = true; }, true);
+  document.addEventListener("keyup", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") { setups.keyHeld = false; if (setups.confirm && !setups.armed) setTimeout(() => { setups.armed = true; }, 0); }
+  }, true);
+  // the review arms on a pointer press's release too
+  document.addEventListener("pointerup", () => { if (setups.confirm && !setups.armed) setTimeout(() => { setups.armed = true; }, 0); }, true);
+})();
+
+// TRLC-LINKS: REQ-DSO-307
+$("setupsBtn").dataset.editor = "p-setups";
+// TRLC-LINKS: REQ-DSO-307
+$("setupsBtn").onclick = () => toggleEditor("p-setups", $("setupsBtn"));
+// The Setups editor takes the Trigger panel's place while it is open, reads
+// the slots when it opens and drops an open review when it closes.
+WS_HOOKS.push({
+  // TRLC-LINKS: REQ-DSO-307
+  editor(id, open) {
+    if (id !== "p-setups") return;
+    $("p-trig").hidden = open;
+    if (open) { setups.msg = ""; setupsShow(); setupsRefresh(); $("setSlots").children[setups.pick - 1].focus(); }
+    else if (setups.confirm) setupsConfirmClose(false);
+  },
+});
+
+// Default setup is the front panel's DEFAULT SETUP key: one implementation,
+// after the same review as a replacing save.
+// TRLC-LINKS: REQ-DSO-306
+$("defaultBtn").onclick = () => setupsConfirm("default",
+  "Return the instrument to its power-on settings? Every current setting (timebase, channels, trigger, acquisition) is replaced. Saved slots are kept.", "Default setup");
+// TRLC-LINKS: REQ-DSO-306, REQ-DSO-302
+async function defaultSetup() {
+  if (await panelPress("defaultsetup")) {
+    for (const el of document.querySelectorAll("[id]")) if (el._userAt) el._userAt = 0;
+    setupsSay("Default setup applied: the power-on settings are restored.");
+    setTimeout(goHome, 400);
+    if (typeof stFollowScope === "function") stFollowScope(); // the match it cleared, not this page's
+  } else setupsSay("Default setup is not available on this scope.", true);
+  $("defaultBtn").focus();
+}

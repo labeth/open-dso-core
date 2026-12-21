@@ -1,6 +1,7 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
-// app_bus.js — the BUS workspace: entering it with decoding off auto-detects the
-// bus and turns decoding on (decoding then stays on); the packet table lists
+// app_bus.js — the BUS workspace: entering it sends nothing to the scope (with
+// decoding off the packet panel offers the Decoder and an explicit
+// Auto-detect that warns it can change the timebase); the packet table lists
 // complete packets as hex plus a separate string column and holds still while
 // the same messages repeat; a click zooms onto a packet; BUS again (or the
 // pane's view switch) shows the eye diagram of the decoded line, then the
@@ -9,7 +10,8 @@
 
 const busPk = new PacketList(200);
 let busLive = [];           // the last capture's packets, cut ones included
-let busSel = null;          // {i0, i1, n} of the packet zoomed onto, drawn on the trace
+let busSel = null;          // {i0, i1, n} of the packet zoomed onto, drawn on the trace ({stale} without a match)
+let busSelId = null;        // the selected row's id: one row, though others repeat its content
 let busRenderT = 0, busRenderedV = -1, busDetecting = false;
 
 // busListKey is the decoder settings and the timebase the packet list belongs
@@ -76,7 +78,7 @@ function busRenderTable() {
   const shown = busShownRows(busPk.rows, busLive);
   const layer = dcfg.layer && typeof LAYERS !== "undefined" ? (LAYERS.find((l) => l[0] === dcfg.layer) || [])[1] : "";
   const strHead = $("pkStrHead");
-  if (strHead.textContent !== (layer || "String")) strHead.textContent = layer || "String";
+  if (strHead.textContent !== (layer || "Text")) strHead.textContent = layer || "Text";
   // TRLC-LINKS: REQ-DSO-214, REQ-DSO-241
   const cell = (p, str) => (layer ? `<td class="str${p.noteErr ? " bad" : ""}" title="${escHTML(p.note || "")}">${escHTML(p.note || "")}</td>` : `<td class="str" title="${escHTML(str)}">${escHTML(str)}</td>`);
   const sig = busPk.version + "|" + toks.join(" ") + "|" + layer + "|" + (r && !r.ok ? r.error : "") +
@@ -93,52 +95,71 @@ function busRenderTable() {
   const n = frame && frame.c1 ? frame.c1.length : 0;
   const dt = frame && n ? frameDtS(frame, n) : 0;
   const edge = frame && frame.edge_frac >= 0 ? frame.edge_frac * (n - 1) : 0;
-  let html = "";
+  let html = "", anyAddr = false;
   if (shown.partial) {
     shown.rows.forEach((p, i) => {
       const t = dt > 0 ? eng((p.i0 - edge) * dt, "s", 3) : "—";
       const addr = pkAddrText(r && r.proto, p);
       const hex = pkHex(p), hit = toks.length && pkMatch(p, toks);
-      html += `<tr class="cut${hit ? " hit" : ""}" title="Cut by the record edges"><td class="n">${i + 1}${hit ? " ◆" : ""}</td><td>${t}</td><td class="addr">${addr}</td>` +
-        `<td class="hex${p.err ? " bad" : ""}">${escHTML(hex)}</td>${cell(p, pkString(p))}<td>${p.bytes.length}</td></tr>`;
+      if (addr) anyAddr = true;
+      html += `<tr class="cut${hit ? " hit" : ""}" title="Cut by the record edges"><td class="n">${pkNum(i)}${hit ? " ◆" : ""}</td><td>${t}</td><td class="addr">${addr}</td>` +
+        `<td class="hex${p.err ? " bad" : ""}">${escHTML(hex)}</td>${cell(p, pkString(p))}<td class="stat">Cut</td></tr>`;
     });
   }
   busPk.rows.forEach((p, i) => {
     const t = dt > 0 ? eng((p.i0 - edge) * dt, "s", 3) : "—";
     const addr = pkAddrText(r && r.proto, p);
     const hex = pkHex(p), str = pkString(p), hit = toks.length && pkMatch(p, toks);
-    html += `<tr data-i="${i}" data-id="${p.id}" tabindex="0" class="${busPk.selKey === p.key ? "is-sel" : ""}${hit ? " hit" : ""}" title="Zoom onto this packet (Enter)">` +
-      `<td class="n">${i + 1}${hit ? " ◆" : ""}</td><td>${t}</td><td class="addr">${addr}</td>` +
+    if (addr) anyAddr = true;
+    const sel = busSelId === p.id, stale = sel && busSel && busSel.stale;
+    html += `<tr data-i="${i}" data-id="${p.id}" tabindex="0" aria-selected="${sel}" class="${sel ? "is-sel" : ""}${stale ? " is-stale" : ""}${hit ? " hit" : ""}" title="Select: the page holds this frame and marks the packet on the plot (Enter)">` +
+      `<td class="n">${pkNum(i)}${hit ? " ◆" : ""}</td><td>${t}</td><td class="addr">${addr}</td>` +
       `<td class="hex${p.err ? " bad" : ""}" title="${escHTML(hex)}">${escHTML(hex) || "(no data bytes)"}</td>` +
-      `${cell(p, str)}<td>${p.bytes.length}</td></tr>`;
+      `${cell(p, str)}<td class="stat${p.err ? " bad" : ""}">${stale ? "Stale" : p.err ? "Error" : "OK"}</td></tr>`;
   });
   if (!shown.rows.length) html = `<tr><td class="e" colspan="6">No packet in this capture yet. A slower timebase shows more of the bus.</td></tr>`;
   tb.innerHTML = html;
+  table.classList.toggle("no-addr", !anyAddr);
   if (focusId) { const row = tb.querySelector(`tr[data-id="${focusId}"]`); if (row) row.focus({ preventScroll: true }); }
   $("pkNote").textContent = shown.partial && shown.rows.length ? "Cut by the record edges: no whole message in this capture. A slower timebase shows them whole." + (toks.length ? " ◆ marks packets holding the trigger pattern." : "") :
-    busPk.rows.length ? (frozen ? "Click a packet to zoom onto it." : "Click a packet to zoom onto it (the display freezes so it holds still).") +
+    busSel && busSel.stale ? "The selected packet has no complete match in the held frame: it is marked stale. Unfreeze clears the selection." :
+    busPk.rows.length ? (frozen ? "Select a packet to mark it on the plot. Unfreeze clears the selection." : "Select a packet to mark it on the plot: the page holds its frame (no Stop is sent).") +
     (toks.length ? " ◆ marks packets holding the trigger pattern." : "") : "";
 }
+
+// pkNum is a packet's number as the table shows it: two digits at least.
+// TRLC-LINKS: REQ-DSO-214
+function pkNum(i) { return String(i + 1).padStart(2, "0"); }
 
 // TRLC-LINKS: REQ-DSO-214
 function escHTML(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 
-// busZoom zooms the scope onto a packet: the display freezes first (a running
-// scope moves its packets with every trigger), the frozen capture is decoded
-// again and the packet with the same content nearest the row is framed.
-// TRLC-LINKS: REQ-DSO-214
+// busZoom selects a packet: the page holds its frame (Freeze: this page
+// only, no Stop is sent to the scope), the held capture is decoded again and
+// the packet with the same content nearest the row is framed and marked on
+// the plot. A row whose packet has no complete match in the held frame is
+// flagged stale and nothing else is selected in its place.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
 function busZoom(i) {
   const row = busPk.select(i);
   if (!row || !frame || !frame.c1) return;
+  busSelId = row.id;
   if (!frozen) {
     frozen = true; $("freeze").classList.add("on"); refreshAria();
-    toast("Display frozen so the packet holds still — Freeze (Z) resumes the live view");
+    toast("The page holds this frame so the packet stays put (the scope keeps running). Unfreeze (Z) clears the selection.");
   }
   computeDecode();
   const n = frame.c1.length;
   const cands = decodePackets(dcfg.result, n).filter((p) => p.complete && pkKey(p) === row.key);
-  let p = row;
-  for (const c of cands) if (p === row || Math.abs(c.i0 - row.i0) < Math.abs(p.i0 - row.i0)) p = c;
+  if (!cands.length) {
+    busSel = { stale: true, n };
+    busRenderedV = -1; busRenderTable();
+    toast("That packet has no complete match in the held frame: the selection is marked stale.", "warn");
+    redraw();
+    return;
+  }
+  let p = cands[0];
+  for (const c of cands) if (Math.abs(c.i0 - row.i0) < Math.abs(p.i0 - row.i0)) p = c;
   const a = p.i0 / (n - 1), b = p.i1 / (n - 1), pad = Math.max((b - a) * 0.15, 8 / n);
   view.win.a = a - pad; view.win.b = b + pad; view.vwin.a = 0; view.vwin.b = 1;
   userZoomed = true;
@@ -148,9 +169,9 @@ function busZoom(i) {
 }
 
 // busDrawSel outlines the zoomed packet on the decode strip (called by drawDecode).
-// TRLC-LINKS: REQ-DSO-214
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
 function busDrawSel(g, bandY, bandH) {
-  if (!busSel || !frame || !frame.c1 || frame.c1.length !== busSel.n) return;
+  if (!busSel || busSel.stale || !frame || !frame.c1 || frame.c1.length !== busSel.n) return;
   const x0 = xForCol(busSel.i0, busSel.n), x1 = xForCol(busSel.i1, busSel.n);
   if (x1 < 0 || x0 > CW) return;
   g.strokeStyle = TRIGCOL; g.lineWidth = 2 * dpr;
@@ -171,8 +192,30 @@ $("pkBody").addEventListener("keydown", (ev) => {
     if (nx && nx.tabIndex === 0) { ev.preventDefault(); nx.focus(); }
   }
 });
-// Unfreezing (or leaving the zoom) releases the packet highlight.
-$("freeze").addEventListener("click", () => { if (!frozen) { busSel = null; busRenderedV = -1; } });
+// Unfreezing clears the packet selection; the decoder settings stay.
+$("freeze").addEventListener("click", () => { if (!frozen) busUnselect(); });
+// TRLC-LINKS: REQ-DSO-316
+function busUnselect() {
+  if (!busSel && busPk.selKey === null) return;
+  busSel = null; busPk.selKey = null; busSelId = null; busRenderedV = -1; busRenderTable(); redraw();
+}
+
+// busStreamOk reports whether the scope can stream its bus (caps feature
+// "streamer"); busStreamNA says why not in the Stream view, where the
+// operator looks for it, while packet decoding stays available.
+// TRLC-LINKS: REQ-DSO-313
+function busStreamOk() { return feature("streamer").ok !== false; }
+// TRLC-LINKS: REQ-DSO-313
+function busStreamNA() {
+  const ok = busStreamOk(), na = $("streamNA"), why = feature("streamer").why || "this scope has no gap-free stream";
+  const t = ok ? "" : "BUS Stream is unavailable on this scope: " + why + ". Packets, the log, the eye and the visual view remain available.";
+  if (na.textContent !== t) na.textContent = t;
+  na.hidden = ok;
+  for (const id of ["streamStops", "streamWebDec"]) { const r = $(id) && $(id).closest(".r"); if (r) r.hidden = !ok; }
+  const b = document.querySelector('#busView > button[data-value="stream"]');
+  if (b) { b.classList.toggle("na", !ok); b.title = ok ? "The scope streams the bus in hardware" : "Unavailable: " + why; }
+}
+if (typeof CAPS_HOOKS !== "undefined") CAPS_HOOKS.push(busStreamNA);
 
 // ---- views: packets / log / eye / stream ----------------------------------------
 // The Stream view is the scope's: choosing it puts the scope's BUS on its
@@ -196,7 +239,8 @@ function busSetView(v, byScope) {
     if (visStreamed(dcfg.proto) && vis.gapless !== false && !busScopeStreaming()) { vis.autoStream = true; visAskStream(true); }
     visSide(true); setTimeout(() => visDraw(true), 30);
   }
-  if (!byScope && v === "stream") busAskStream(true);
+  if (!byScope && v === "stream" && busStreamOk()) busAskStream(true);
+  busStreamNA();
   // the Stream view and the Visual view of a bus it reads byte for byte follow
   // the scope's stream: going between them keeps it, leaving them ends it
   // TRLC-LINKS: REQ-DSO-228, REQ-DSO-278
@@ -228,14 +272,7 @@ $("busView").onchange = () => { if (ws.cur !== "bus") setWs("bus"); busSetView($
 // least half the column while one is shown and returns to its size after.
 // TRLC-LINKS: REQ-DSO-215, REQ-DSO-278
 function busRoom(room) {
-  const n = paneNode($("p-packets"));
-  if (!n || !n.parent) return;
-  if (room) {
-    const col = n.parent.el.getBoundingClientRect().height;
-    if (n.sizeBeforeEye === undefined) n.sizeBeforeEye = n.size;
-    n.size = Math.max(n.size, Math.round(col * 0.55));
-  } else if (n.sizeBeforeEye !== undefined) { n.size = n.sizeBeforeEye; delete n.sizeBeforeEye; }
-  applySizes(n.parent);
+  lowerRoom("p-packets", room, 0.55);
 }
 
 // The eye folds the decoded data line: arm it on that channel when the eye view
@@ -253,11 +290,12 @@ function busEyeOn() {
 // TRLC-LINKS: REQ-DSO-215
 function busEyeOff() { if (ej.armed) ejStop("eye view closed"); }
 
-// ---- detection on entry ---------------------------------------------------------
+// ---- detection -------------------------------------------------------------------
 // BUS decodes the bus the scope decodes (the page follows the scope's decoder
-// settings: decFollowScope). With the scope's decode off, entering BUS asks
-// the scope's Auto to find the bus and fill in its settings, as F2 on the
-// scope does; the scope steps its timebase to one that reads the bus.
+// settings: decFollowScope). Entering BUS sends nothing: with decode off the
+// packet panel offers the manual route (the Decoder panel) and an explicit
+// Auto-detect, which asks the scope's Auto to find the bus and warns that it
+// can change the timebase.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
 async function busDetect(onEntry) {
   if (busDetecting) return;
@@ -287,8 +325,7 @@ WS_HOOKS.push({
   enter(id) {
     if (id !== "bus") return;
     // the bus decoded, when one is, is kept (and a scope streaming is not
-    // stopped); else the scope's Auto finds it
-    if (dcfg.proto === "off" && !(st && st.stream)) busDetect(true);
+    // stopped); entering BUS issues no detection command (REQ-DSO-214)
     if (ws.busView === "eye") busEyeOn();
     busRenderedV = -1; busRenderTable();
     // back on BUS: the view that followed the scope's stream asks for it again
@@ -327,7 +364,7 @@ async function busScopeStream() {
     else if (!on && ws.busView === "stream") busSetView("packets", true);
   }
   const d = st && st.panel && st.panel.Display;
-  $("streamEmpty").hidden = !(ws.busView === "stream" && d && d.DecProto === 0 && !d.DecDetecting);
+  $("streamEmpty").hidden = !(ws.busView === "stream" && busStreamOk() && d && d.DecProto === 0 && !d.DecDetecting);
   const s = st && st.stream, box = $("scopeStream");
   if (!s || !s.state) { if (!box.hidden) { box.hidden = true; $("scopeStreamText").textContent = ""; } return; }
   box.hidden = false;
@@ -404,7 +441,8 @@ function busStatusLine() {
     const name = $("decProto").selectedOptions[0].textContent;
     t = name + (r && r.ok ? " · " + r.bytes.length + " units" + (r.meta && r.meta.baud ? " · " + r.meta.baud + " bd" : "") : r ? " · " + (r.error || "no decode") : "");
   }
-  if ($("busSub").textContent !== t) $("busSub").textContent = t;
+  const pk = $("pkTitleSub");
+  if (pk && pk.textContent !== t) pk.textContent = t;
   const d = p === "off" ? "off" : $("decProto").selectedOptions[0].textContent;
   if ($("decSub").textContent !== d) $("decSub").textContent = d;
 }

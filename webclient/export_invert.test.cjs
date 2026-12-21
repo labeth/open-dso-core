@@ -8,6 +8,8 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const src = fs.readFileSync('app_controls.js', 'utf8');
 const csv = src.slice(src.indexOf('$("eCSV").onclick'), src.indexOf('// ---- sigrok exports'));
 const inv = src.slice(src.indexOf('// exportInvert is'), src.indexOf('// TRLC-LINKS: REQ-DSO-069\nfunction exportName('));
+// the CSV the held frame gives (the Export editor's plan, REQ-DSO-314)
+const plan = /function expCsvPlan\([\s\S]*?\n}\n/.exec(src)[0];
 // TRLC-LINKS: REQ-DSO-069
 function exportCSV(st) {
   let out = null;
@@ -23,7 +25,7 @@ function exportCSV(st) {
   };
   vm.createContext(c);
   vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
-  vm.runInContext(inv + '\n' + csv, c);
+  vm.runInContext('var frozen = false; function toast() {}\n' + plan + inv + '\n' + csv, c);
   handlers.eCSV.onclick();
   return out.trim().split('\n');
 }
@@ -50,7 +52,7 @@ function exportCSV4(st) {
   vm.createContext(c);
   vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
   vm.runInContext('caps = capsNormalize({ channels: [1, 2, 3, 4].map((n) => ({ ch: n - 1, name: "C" + n })) }); capsServed = true;', c);
-  vm.runInContext(inv + '\n' + csv, c);
+  vm.runInContext('var frozen = false; function toast() {}\n' + plan + inv + '\n' + csv, c);
   handlers.eCSV.onclick();
   return out.trim().split('\n');
 }

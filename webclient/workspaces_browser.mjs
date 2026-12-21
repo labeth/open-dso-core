@@ -27,12 +27,14 @@ run(async (t) => {
   t.ok(await page.evaluate(() => [...document.querySelectorAll("#wstabs [role=tab]")].filter((b) => b.tabIndex === 0).map((b) => b.id).join() === "tab-scope"),
     "one tab (the selected one) is in the tab order");
 
+  // each workspace: the plot (#display, one element moved between them), its
+  // lower panel and its inspector column (REQ-DSO-308)
   const PANES = {
-    scope: ["p-scope", "p-horiz", "p-quick", "p-vert", "p-trig", "p-acq"],
-    bus: ["p-bus-scope", "p-packets", "p-decoder", "p-match"],
-    spectrum: ["p-analysis", "p-time", "p-peaks", "p-readout"],
-    measure: ["p-meas-scope", "p-stats", "p-cursors", "p-mask", "p-acq", "p-sr", "p-prec"],
-    compare: ["p-cmp-scope", "p-diff", "p-refs", "p-math", "p-mask"],
+    scope: ["display", "p-quick", "p-trig", "p-vert", "p-acq"],
+    bus: ["display", "p-packets", "p-decoder", "p-match"],
+    spectrum: ["display", "p-time", "p-peaks", "p-readout"],
+    measure: ["display", "p-stats", "p-cursors", "p-mctl", "p-mask", "p-acq", "p-sr", "p-prec"],
+    compare: ["display", "p-diff", "p-refs", "p-math", "p-mask", "p-masterp"],
   };
   for (const [w, panes] of Object.entries(PANES)) {
     await page.click("#tab-" + w);
@@ -136,7 +138,7 @@ run(async (t) => {
   // ---- dots ---------------------------------------------------------------------------------
   // TRLC-LINKS: REQ-DSO-219
   const dot = (w) => page.evaluate((x) => !document.querySelector("#tab-" + x + " .tdot").hidden, w);
-  // (BUS's entry detection may have found something on the square: start from decode off)
+  // (opening BUS detects nothing (REQ-DSO-214); start from decode off anyway)
   await po.eval(() => { const e = document.getElementById("decProto"); e.value = "off"; e.dispatchEvent(new Event("change")); });
   await po.wait(1200);
   t.ok(!(await dot("bus")) && !(await dot("compare")), "no dots while nothing runs");
@@ -160,29 +162,34 @@ run(async (t) => {
     document.querySelector("#p-stats > .ph > .pc").getAttribute("aria-expanded") === "false"), "…the pane shows collapsed (caret aria-expanded=false)");
   await page.click("#p-stats > .ph > .pc");
   await t.until(async () => Math.abs((await canvas()).h - m0.h) <= 2, "expanding it gives the canvas its height back", 2000);
-  await page.dblclick("#p-meas-scope > .ph .pt");
-  await t.until(async () => (await canvas()).w > m0.w * 1.2, "double-clicking the scope pane's title maximizes it (wider canvas)", 2000);
+  await page.click("#maxBtn");
+  await t.until(async () => (await canvas()).w > m0.w * 1.2, "the toolbar's maximize gives the plot the whole workspace (wider canvas)", 2000);
+  t.ok(await page.getAttribute("#maxBtn", "aria-pressed") === "true", "…the maximize button shows pressed");
   // TRLC-LINKS: REQ-DSO-219
-  const inert = () => page.evaluate(() => [!!document.querySelector("#p-stats").closest("[inert]"), !!document.querySelector("#p-meas-scope").closest("[inert]")]);
-  t.ok(JSON.stringify(await inert()) === "[true,false]", "the panes under the maximized one are inert (no focus, no clicks), it is not: " + JSON.stringify(await inert()));
+  const inert = () => page.evaluate(() => [!!document.querySelector("#p-stats").closest("[inert]"), !!document.querySelector("#p-cursors").closest("[inert]"), !!document.querySelector("#display").closest("[inert]")]);
+  t.ok(JSON.stringify(await inert()) === "[true,true,false]", "the panes under the maximized plot are inert (no focus, no clicks), the plot is not: " + JSON.stringify(await inert()));
   await key("Escape");
-  await t.until(async () => Math.abs((await canvas()).w - m0.w) <= 2, "Esc restores the maximized pane", 2000);
-  t.ok(JSON.stringify(await inert()) === "[false,false]", "restored, no pane is inert");
-  // the gutter between the scope column and the side column is a separator the keyboard moves
-  const gut = await page.$("#ws-measure > .split > .gut");
-  t.ok(!!gut && (await gut.getAttribute("role")) === "separator", "the column gutter is a separator");
+  await t.until(async () => Math.abs((await canvas()).w - m0.w) <= 2, "Esc restores the maximized plot", 2000);
+  t.ok(JSON.stringify(await inert()) === "[false,false,false]", "restored, no pane is inert");
+  await page.dblclick("#p-stats > .ph .pt");
+  await t.until(async () => (await canvas()).h === 0 || !(await po.isVisible("scope")), "double-clicking the lower panel's title gives it the whole column", 2000);
+  await key("Escape");
+  await t.until(async () => Math.abs((await canvas()).h - m0.h) <= 2, "Esc gives the plot its place back", 2000);
+  // the gutter between the plot and the lower panel is a separator the keyboard moves
+  const gut = await page.$("#ws-measure .wl > .gut");
+  t.ok(!!gut && (await gut.getAttribute("role")) === "separator", "the gutter under the plot is a separator");
   await gut.focus();
-  await page.keyboard.press("Shift+ArrowLeft");
-  await page.keyboard.press("Shift+ArrowLeft");
-  await t.until(async () => (await canvas()).cw < m0.cw - 100, "Shift+ArrowLeft on the gutter widens the side column (canvas narrower)", 2000);
+  await page.keyboard.press("Shift+ArrowUp");
+  await page.keyboard.press("Shift+ArrowUp");
+  await t.until(async () => (await canvas()).ch < m0.ch - 100, "Shift+ArrowUp on the gutter grows the lower panel (canvas shorter)", 2000);
   await page.keyboard.press("Enter");
-  await t.until(async () => Math.abs((await canvas()).cw - m0.cw) <= 2, "Enter on the gutter resets the split", 2000);
+  await t.until(async () => Math.abs((await canvas()).ch - m0.ch) <= 2, "Enter on the gutter resets the split", 2000);
 
   // ---- help ------------------------------------------------------------------------------------
   await key("?");
   t.ok(await po.hasClass("help", "show"), "? opens the help sheet");
   const help = await po.text("helpBody") + " " + await po.text("helpKeys") + " " + await po.text("helpMouse");
-  t.ok(["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "SCOPE", "BUS", "SPECTRUM", "MEASURE", "COMPARE", "Ctrl+,"].every((s) => help.includes(s)), "help lists the five workspaces, their keys and Ctrl+,");
+  t.ok(["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "SCOPE", "BUS", "SPECTRUM", "MEASURE", "COMPARE", "SOUND", "Ctrl+,"].every((s) => help.includes(s)), "help lists the six workspaces, their keys and Ctrl+,");
   t.ok(/Again: FFT → spectrogram → Bode/.test(help) && /Again: packets → eye diagram → stream → visual/.test(help), "help says what each workspace's key does again");
   await page.keyboard.press("Tab");
   t.ok(await page.evaluate(() => document.activeElement.id) === "helpClose", "Tab stays in the help sheet");

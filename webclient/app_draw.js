@@ -29,8 +29,8 @@ function plotH() {
 
 // TRLC-LINKS: REQ-DSO-071
 function drawGrid(g) {
-  g.fillStyle = "#05080c"; g.fillRect(0, 0, CW, CH);
-  g.strokeStyle = "#182430"; g.lineWidth = dpr;
+  g.fillStyle = "#060b11"; g.fillRect(0, 0, CW, CH);
+  g.strokeStyle = "#1c2a37"; g.lineWidth = dpr;
   const PH = plotH();
   // TRLC-LINKS: REQ-DSO-071
   const vline = xf => { const px = Math.round(xf) + .5; g.beginPath(); g.moveTo(px, 0); g.lineTo(px, PH); g.stroke(); };
@@ -53,10 +53,17 @@ function drawGrid(g) {
     g.beginPath(); g.moveTo(0, y); g.lineTo(CW, y); g.stroke();
   }
   if (PH < CH) { const y = Math.round(PH) - .5; g.beginPath(); g.moveTo(0, y); g.lineTo(CW, y); g.stroke(); } // the plot's bottom edge
-  g.strokeStyle = "#26384a";
+  g.strokeStyle = "#33465a";
   vline(CW / 2);                                                    // screen-centre reference
   const yMid = yFor(128, 1);                                        // code-128 (0 V) reference
   if (yMid >= 0 && yMid <= PH) { g.beginPath(); g.moveTo(0, yMid); g.lineTo(CW, yMid); g.stroke(); }
+  // minor ticks: five a division along the centre lines (the design's graticule)
+  g.strokeStyle = "#4e6378";
+  const tk = 3 * dpr, xc = Math.round(CW / 2) + .5;
+  g.beginPath();
+  for (let i = 1; i < DIVX * 5; i++) { if (i % 5) { const x = Math.round(i * CW / (DIVX * 5)) + .5; if (yMid >= 0 && yMid <= PH) { g.moveTo(x, yMid - tk); g.lineTo(x, yMid + tk); } } }
+  for (let i = 1; i < DIVY * 5; i++) { if (i % 5) { const y = Math.round(i * PH / (DIVY * 5)) + .5; g.moveTo(xc - tk, y); g.lineTo(xc + tk, y); } }
+  g.stroke();
 }
 
 // yFor maps a code to a screen y through the VOLTAGE window (vwin) — box
@@ -89,7 +96,7 @@ function codeAtY(cy, zoom) {
 // TRLC-LINKS: REQ-DSO-071
 function drawTrace(g, cols, color, zoom, inv) {
   if (!cols || !cols.length) return;
-  g.strokeStyle = color; g.lineWidth = 1.4 * dpr; g.lineJoin = "round";
+  g.strokeStyle = color; g.lineWidth = 1.6 * dpr; g.lineJoin = "round";
   const n = cols.length, [iLo, iHi] = winRange(n);
   if (iHi - iLo > 4 * CW) {
     // DENSE view (superres stacks reach 1.3M points; deep records zoomed
@@ -207,8 +214,7 @@ function drawTrigMarkers(g) {
     if (y >= 0 && y <= plotH()) {
       g.strokeStyle = TRIGCOL; g.globalAlpha = 0.7; g.setLineDash([6 * dpr, 5 * dpr]); g.lineWidth = dpr;
       g.beginPath(); g.moveTo(0, y + .5); g.lineTo(CW, y + .5); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
-      g.fillStyle = TRIGCOL; // level handle on the right edge (drag it to move the level)
-      g.beginPath(); g.moveTo(CW, y - 6 * dpr); g.lineTo(CW - 10 * dpr, y); g.lineTo(CW, y + 6 * dpr); g.fill();
+      // the level's handle is the T badge in the right margin (app_shell.js)
     }
   }
   // Vertical trigger-POSITION marker (where in time the trigger sits), mapped
@@ -221,29 +227,14 @@ function drawTrigMarkers(g) {
     const tx = (frac - view.win.a) / (view.win.b - view.win.a) * CW;
     g.strokeStyle = "rgba(255,159,46,.35)"; g.lineWidth = dpr;
     g.beginPath(); g.moveTo(tx + .5, 0); g.lineTo(tx + .5, plotH()); g.stroke();
-    g.fillStyle = CURCOL; g.font = "bold " + (10 * dpr) + "px system-ui"; g.textBaseline = "top";
-    g.beginPath(); g.moveTo(tx - 6 * dpr, 0); g.lineTo(tx + 6 * dpr, 0); g.lineTo(tx, 10 * dpr); g.fill();
-    g.fillText("T", tx + 7 * dpr, 1 * dpr);
+    // its handle is the T badge in the top margin (app_shell.js)
   }
 }
 
-// Per-channel GROUND (0 V) markers on the left edge: where each channel's zero
-// sits after its offset. Ground code = 128 + offV/vpc (V = (code-128)·vpc - offV).
+// Per-channel GROUND (0 V) markers are the offset badges in the plot's left
+// margin (app_shell.js shellMarks); the plot itself carries none.
 // TRLC-LINKS: REQ-DSO-071
-function drawChannelMarkers(g) {
-  if (!frame) return;
-  g.textBaseline = "middle"; g.font = "bold " + (10 * dpr) + "px system-ui";
-  const chans = chanNums().map((n) => [view["c" + n], frame["vpc" + n], frame["off" + n + "_v"], st ? st["zoom" + n] : 1, chanColor(n), String(n)]);
-  for (const [en, vpc, offV, zoom, col, lbl] of chans) {
-    if (!en || !vpc) continue;
-    const y = yFor(128 + (offV || 0) / vpc, zoom || 1);
-    const yc = Math.max(6 * dpr, Math.min(plotH() - 6 * dpr, y));
-    g.fillStyle = col;
-    g.beginPath(); g.moveTo(0, yc - 5 * dpr); g.lineTo(9 * dpr, yc); g.lineTo(0, yc + 5 * dpr); g.fill();
-    g.fillText(lbl, 12 * dpr, yc);
-  }
-  g.textBaseline = "alphabetic";
-}
+function drawChannelMarkers(g) { /* the DOM badges mark the offsets */ }
 
 // TRLC-LINKS: REQ-DSO-203
 function componentMemo(src, cyclesPerLen) {

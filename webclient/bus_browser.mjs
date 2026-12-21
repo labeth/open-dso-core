@@ -1,10 +1,13 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // Real-browser e2e for the BUS workspace (argv[2]=URL of a scope serving a
 // 115200-baud UART on C1: "Hi" twice, then a third "Hi" cut by the record end).
-// Entering BUS with decoding off finds the UART and turns decoding on with a
+// Entering BUS sends nothing to the scope (REQ-DSO-214): with decoding off the
+// packet panel offers the manual route and an explicit Auto-detect that warns
+// about the timebase; Auto-detect finds the UART and turns decoding on with a
 // notice; the packet table lists only the two complete messages in fixed
-// columns (hex, then a left-aligned string) and holds still while they repeat;
-// a click (or Enter) freezes the display and zooms onto the packet; the strip's
+// columns (hex, then a left-aligned text) and holds still while they repeat;
+// a click (or Enter) holds the page's frame without Stop and zooms onto the
+// packet, Unfreeze clears the selection (REQ-DSO-316); the strip's
 // format is a setting (hex by default); BUS again shows the eye of the decoded
 // line with its figures, then the Stream and Visual views, and again goes back. SKIP/exit 0 without a browser.
 import { openScope, run } from "./scope_po.mjs";
@@ -15,10 +18,16 @@ run(async (t) => {
   // TRLC-LINKS: REQ-DSO-214
   const rows = () => page.evaluate(() => [...document.querySelectorAll("#pkBody tr[data-i]")].map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent)));
 
-  // ---- entry: detection turns decoding on ---------------------------------------
+  // ---- entry sends nothing; Auto-detect turns decoding on ---------------------------
+  const panelPosts = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/panel\b/.test(r.url())) panelPosts.push(r.postData() || ""); });
   t.ok(await po.value("decProto") === "off", "decoding starts off");
   await page.click("#tab-bus");
-  await t.until(async () => (await po.value("decProto")) === "uart", "entering BUS finds the UART and turns decoding on", 10000);
+  await po.wait(1500);
+  t.ok(await po.value("decProto") === "off" && panelPosts.length === 0, "entering BUS issues no detection command (no panel press): " + panelPosts.join(" "));
+  t.ok(await po.isVisible("pkEmpty") && /timebase/.test(await po.text("pkEmpty")), "the packet panel offers Auto-detect and says it can change the timebase");
+  await page.click("#pkDetect");
+  await t.until(async () => (await po.value("decProto")) === "uart", "Auto-detect finds the UART and turns decoding on", 10000);
   await t.until(async () => /BUS: detected .*UART.*decoding is on/i.test(await po.text("toast")), "…and says so in a notice", 3000);
   const note = await po.text("toast"), baud = +(await po.value("decBaud"));
   t.ok(/115/.test(note) && (baud === 0 || Math.abs(baud - 115200) < 3000), `…naming the stream's rate, the decoder following it (bit rate ${baud === 0 ? "auto" : baud}): "${note}"`);
@@ -38,7 +47,7 @@ run(async (t) => {
   // ---- the packet table ------------------------------------------------------------
   await t.until(async () => (await rows()).length === 2, "the table lists the two complete messages, not the one the record end cuts", 6000);
   const r0 = await rows();
-  t.ok(r0.every((c) => c[3] === "48 69" && c[4] === "Hi" && c[5] === "2"), "each row reads hex 48 69, string Hi, 2 bytes: " + JSON.stringify(r0));
+  t.ok(r0.every((c) => c[3] === "48 69" && c[4] === "Hi" && c[5] === "OK"), "each row reads hex 48 69, text Hi, status OK: " + JSON.stringify(r0));
   t.ok(r0.every((c) => /s$/.test(c[1])), "each row has its time from the trigger");
   const lay = await page.evaluate(() => {
     const tb = document.getElementById("pktable"), r = document.querySelector("#pkBody tr[data-i]");
@@ -50,7 +59,7 @@ run(async (t) => {
     };
   });
   t.ok(lay.layout === "fixed", "the table's columns are fixed (table-layout: fixed)");
-  t.ok(lay.heads === "#|Time|Addr|Hex|String|Bytes", "columns # Time Addr Hex String Bytes: " + lay.heads);
+  t.ok(lay.heads === "Packet|Start|Addr|Hex|Text|Status", "columns Packet Start Addr Hex Text Status: " + lay.heads);
   t.ok(/left|start/.test(lay.hex) && /left|start/.test(lay.str), `hex and string are left-aligned (${lay.hex}, ${lay.str})`);
   // the rows hold still while the same message repeats
   await page.evaluate(() => { for (const r of document.querySelectorAll("#pkBody tr[data-i]")) r.dataset.keep = "1"; });
@@ -76,7 +85,8 @@ run(async (t) => {
   // ---- a packet click zooms onto it -------------------------------------------------
   const span0 = await page.evaluate(() => view.win.b - view.win.a);
   await page.click('#pkBody tr[data-i="1"]');
-  await t.until(() => page.evaluate(() => frozen), "clicking a packet freezes the display so it holds still", 2000);
+  await t.until(() => page.evaluate(() => frozen), "clicking a packet holds the page's frame so it holds still", 2000);
+  t.ok(await page.evaluate(async () => (await (await fetch("/api/status")).json()).running), "…without stopping the scope (REQ-DSO-316)");
   const z = await page.evaluate(() => ({ a: view.win.a, b: view.win.b, sel: busSel, n: frame.c1.length }));
   t.ok(z.b - z.a < span0 * 0.5, `…and zooms in (window ${(z.b - z.a).toFixed(3)} of ${span0.toFixed(3)})`);
   t.ok(z.sel && z.sel.i0 >= 900 && z.sel.i1 <= 1500 && z.a * (z.n - 1) <= z.sel.i0 && z.b * (z.n - 1) >= z.sel.i1,
@@ -86,7 +96,9 @@ run(async (t) => {
   await page.keyboard.press("Enter");
   await t.until(() => page.evaluate(() => busSel && busSel.i0 < 900), "Enter on a focused row zooms onto that packet", 2000);
   await po.click("freeze");
-  await t.until(() => page.evaluate(() => !frozen), "Freeze resumes the live view", 2000);
+  await t.until(() => page.evaluate(() => !frozen), "Unfreeze resumes the live view", 2000);
+  t.ok(await page.evaluate(() => !busSel && !document.querySelector("#pkBody tr.is-sel")) && await po.value("decProto") === "uart",
+    "…clearing the packet selection and keeping the decoder (REQ-DSO-316)");
 
   // ---- BUS again: the eye of the decoded line -----------------------------------------
   await page.evaluate(() => document.activeElement.blur());

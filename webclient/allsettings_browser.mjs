@@ -3,8 +3,9 @@
 // in its catalogue or named as navigation (ALL_EXCLUDE); every row's arrow
 // shows its control where it lives — workspace, view, pane or menu — or says
 // when it shows; a row's edit is the control's edit and follows edits made
-// elsewhere; the filter finds settings by words; Default setup answers; the
-// Setups popover saves and recalls slot 3 (the Go wrapper checks the store).
+// elsewhere; the filter finds settings by words; the Setups editor saves and
+// recalls slot 3, replaces only after a review, and Default setup asks first
+// (the Go wrapper checks the store).
 // SKIP/exit 0 without a browser.
 import { openScope, run } from "./scope_po.mjs";
 
@@ -40,7 +41,7 @@ run(async (t) => {
   t.ok(rows === entries.length, `one row per setting (${rows} of ${entries.length})`);
   t.ok(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth + 1), "the page does not scroll sideways with the column open");
 
-  // decoding on (UART) so entering BUS does not run its detection mid-test
+  // decoding on (UART): the BUS rows' controls show
   await po.eval(() => { const e = document.getElementById("decProto"); e.value = "uart"; e.dispatchEvent(new Event("change")); });
 
   // ---- every arrow shows its control -----------------------------------------------
@@ -68,9 +69,11 @@ run(async (t) => {
   await page.locator('#allList .ar[data-entry="p-min"] .go').click();
   t.ok(/trigger type is Pulse/.test(await po.text("toast")) && await page.evaluate(() => document.getElementById("ttype").contains(document.activeElement)),
     "a pulse qualifier's arrow lands on the trigger type and says Pulse");
-  await page.locator('#allList .ar[data-entry="eCSV"] .go').click();
-  t.ok(await po.isVisible("exportpop") && await page.evaluate(() => document.activeElement.id) === "eCSV", "an Export entry's arrow opens the Export menu on it");
+  await page.locator('#allList .ar[data-entry="expFmt"] .go').click();
+  t.ok(await po.isVisible("p-export") && await page.evaluate(() => document.getElementById("expFmt").contains(document.activeElement)),
+    "the Export format's arrow opens the Export editor on it");
   await page.keyboard.press("Escape");
+  t.ok(!(await po.isVisible("p-export")), "Esc closes the Export editor");
 
   // ---- a row edits its control, and follows edits made elsewhere -------------------
   await po.eval(() => { const e = document.getElementById("allFilter"); e.value = ""; e.dispatchEvent(new Event("input")); });
@@ -100,33 +103,49 @@ run(async (t) => {
   await page.click("#allClose");
   t.ok(!(await po.isVisible("allcol")), "Close hides the column");
 
-  // ---- top bar: Default setup and Setups ---------------------------------------------
-  await page.click("#defaultBtn");
-  await t.until(async () => /Default setup/.test(await po.text("toast")), "Default setup answers (this test server has no panel key for it)", 3000);
+  // ---- Setups: the editor at the top of the inspector (REQ-DSO-306, 307) ---------------
   await page.click("#setupsBtn");
-  t.ok(await po.isVisible("setpop") && (await page.getAttribute("#setupsBtn", "aria-expanded")) === "true", "Setups opens its slots");
+  t.ok(await po.isVisible("p-setups") && (await page.getAttribute("#setupsBtn", "aria-expanded")) === "true", "Setups opens its editor");
+  t.ok(!(await po.isVisible("p-trig")), "…in the Trigger panel's place");
   t.ok(await page.evaluate(() => document.querySelectorAll("#setSlots [data-slot]").length) === 20, "20 slots");
-  // Each tile says what its slot holds, as the scope's FILE tab: an empty one
-  // cannot be recalled, saving over a used one replaces it.
-  // TRLC-LINKS: REQ-DSO-219
-  const tile = (n) => page.evaluate((n) => {
-    const el = document.querySelector(`#setSlots [data-slot="${n}"]`);
-    return { info: el.querySelector(".i").textContent, save: el.querySelector('[data-op="save"]').textContent,
-      recall: !el.querySelector('[data-op="recall"]').disabled };
-  }, n);
-  await t.until(async () => (await tile(20)).info === "MEASURE  20us/div  C1^ 1.37V  C1 1V C2 1V  UART",
+  // The picked slot says what it holds, as the scope's FILE tab: an empty one
+  // cannot be recalled, saving over a used one replaces it after a review.
+  // TRLC-LINKS: REQ-DSO-307
+  const slot = async (n) => {
+    await page.click(`#setSlots [data-slot="${n}"]`);
+    return page.evaluate(() => ({ state: document.getElementById("slotState").textContent, sum: document.getElementById("slotSum").textContent,
+      save: document.getElementById("slotSave").textContent, recall: !document.getElementById("slotRecall").disabled }));
+  };
+  await t.until(async () => (await slot(20)).sum === "MEASURE  20us/div  C1^ 1.37V  C1 1V C2 1V  UART",
     "slot 20 shows the setup it holds", 3000);
-  t.ok((await tile(20)).save === "Replace" && (await tile(20)).recall, "a used slot: Replace and Recall");
-  const empty = await tile(3);
-  t.ok(empty.info === "empty" && empty.save === "Save" && !empty.recall, "an empty slot: Save, no Recall: " + JSON.stringify(empty));
-  await page.click('#setSlots [data-slot="3"] button[data-op="save"]');
-  await t.until(async () => /Setup saved in slot 3/.test(await po.text("toast")), "Save slot 3 stores the setup", 3000);
-  await t.until(async () => { const s3 = await tile(3); return s3.info === "SCOPE  1ms/div  C1^ 0V  C1 1V C2 1V" && s3.recall && s3.save === "Replace"; },
+  const s20 = await slot(20);
+  t.ok(s20.state === "Occupied" && s20.save === "Replace" && s20.recall, "a used slot: Occupied, Replace and Recall: " + JSON.stringify(s20));
+  const empty = await slot(3);
+  t.ok(empty.state === "Empty" && empty.save === "Save 03" && !empty.recall, "an empty slot: Save, no Recall: " + JSON.stringify(empty));
+  await page.click("#slotSave");
+  await t.until(async () => /Slot 03 now holds the current settings/.test(await po.text("toast")), "Save slot 3 stores the setup", 3000);
+  await t.until(async () => { const s3 = await slot(3); return s3.sum === "SCOPE  1ms/div  C1^ 0V  C1 1V C2 1V" && s3.recall && s3.save === "Replace"; },
     "slot 3 then shows its setup and can be recalled", 3000);
-  await page.click('#setSlots [data-slot="3"] button[data-op="recall"]');
-  await t.until(async () => /Setup 3 recalled/.test(await po.text("toast")), "Recall slot 3 brings it back", 3000);
+  // replacing it asks first; Cancel writes nothing (the Go wrapper checks one save)
+  const nSetup = () => posts.filter((p) => p.op === "save").length;
+  const saves = nSetup();
+  await page.click("#slotSave");
+  await t.until(() => po.isVisible("slotConfirm"), "Save over an occupied slot opens a review", 3000);
+  t.ok(/Replace slot 03\?/.test(await po.text("slotConfirmMsg")) && await page.evaluate(() => document.activeElement.id) === "slotConfirmNo",
+    "the review names slot 03 and the focus is on Cancel");
+  await page.click("#slotConfirmNo");
+  await po.wait(400);
+  t.ok(!(await po.isVisible("slotConfirm")) && nSetup() === saves, "Cancel closes the review and writes nothing");
+  await page.click("#slotRecall");
+  await t.until(async () => /settings were restored\. No waveform was recalled/.test(await po.text("toast")), "Recall slot 3 restores its settings and says no waveform was", 3000);
+  // Default setup: the same review, then the scope's key
+  await page.click("#defaultBtn");
+  t.ok(await po.isVisible("slotConfirm") && await page.evaluate(() => document.activeElement.id) === "slotConfirmNo", "Default setup asks first, focus on Cancel");
+  await page.click("#slotConfirmYes");
+  await t.until(async () => /Default setup/.test(await po.text("toast")), "Default setup answers (this test server has no panel key for it)", 3000);
   await page.keyboard.press("Escape");
-  t.ok(!(await po.isVisible("setpop")), "Esc closes the Setups menu");
+  t.ok(!(await po.isVisible("p-setups")) && await po.isVisible("p-trig"), "Esc closes the Setups editor and the Trigger panel is back");
+  t.ok(await page.evaluate(() => document.activeElement.id) === "setupsBtn", "…and the focus goes back to Setups");
 
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

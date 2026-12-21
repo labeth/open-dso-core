@@ -14,17 +14,17 @@ run(async (t) => {
   // TRLC-LINKS: REQ-DSO-217
   const stat = (key) => page.evaluate((k) => {
     const r = document.querySelector(`#statsBody tr[data-stat="${k}"]`);
-    return r ? { unit: r.querySelector("th .unit").textContent, td: [...r.querySelectorAll("td")].map((c) => c.textContent) } : null;
+    return r ? { td: [...r.querySelectorAll("td")].map((c) => c.textContent) } : null;
   }, key);
 
   await page.click("#tab-measure");
   t.ok(await po.isVisible("statsTable") && !(await po.isVisible("valuesTable")), "MEASURE opens on the statistics");
-  t.ok(await page.evaluate(() => [...document.querySelectorAll("#statsTable thead th")].map((h) => h.textContent).join("|")) === "Measurement|Now|Mean|Min|Max|Sdev|N",
-    "columns: now, mean, min, max, sdev, N");
+  t.ok(await page.evaluate(() => [...document.querySelectorAll("#statsTable thead th")].map((h) => h.textContent).join("|")) === "Source|Now|Mean|Min|Max|σ|N",
+    "columns: source, now, mean, min, max, σ, N");
   t.ok(await page.evaluate(() => document.querySelectorAll("#statsBody tr[data-stat]").length) === 36, "18 parameters × 2 channels (preshoot too)");
   await t.until(async () => { const s = await stat("1:Freq"); return s && +s.td[5] >= 5; }, "N counts the captures", 8000);
   const f = await stat("1:Freq");
-  t.ok(f.unit === "kHz", "the row carries its unit: " + f.unit);
+  t.ok(f.td.slice(0, 5).every((c) => /kHz$/.test(c)), "every reading carries its unit (REQ-DSO-311): " + f.td.join(" | "));
   t.near(parseFloat(f.td[1]), 6.4, 0.05, "mean frequency (kHz)");
   t.ok(f.td[2] === f.td[3] && f.td[3] === f.td[1], "identical captures: min = max = mean");
   t.ok(parseFloat(f.td[4]) === 0, "…and sdev 0: " + f.td[4]);
@@ -64,10 +64,12 @@ run(async (t) => {
   const n5 = +(await stat("1:Freq")).td[5];
   await t.until(async () => +(await stat("1:Freq")).td[5] > n5, "…and counting again in MEASURE", 3000);
   // the channel choice
+  const nBefore = +(await stat("1:Freq")).td[5];
   await po.seg("measCh", "2");
   await t.until(() => page.evaluate(() => document.querySelectorAll('#statsBody tr[data-stat^="1:"]').length === 0 && document.querySelectorAll('#statsBody tr[data-stat^="2:"]').length === 18),
     "C2 shows only CH2's rows", 2000);
   await po.seg("measCh", "0");
+  await t.until(async () => +((await stat("1:Freq")) || { td: [] }).td[5] >= nBefore, "the channel filter keeps the accumulated readings (REQ-DSO-312)", 2000);
 
   // MEASURE again: every value of both channels
   await page.evaluate(() => document.activeElement.blur());
@@ -109,9 +111,9 @@ run(async (t) => {
 
   // the collapsed panes open
   for (const id of ["p-sr", "p-prec"]) {
-    t.ok(await page.evaluate((p) => document.getElementById(p).parentElement.classList.contains("is-collapsed"), id), `${id} starts collapsed (header only)`);
+    t.ok(await page.evaluate((p) => document.getElementById(p).classList.contains("is-collapsed"), id), `${id} starts collapsed (header only)`);
     await page.click(`#${id} > .ph > .pc`);
-    t.ok(await page.evaluate((p) => !document.getElementById(p).parentElement.classList.contains("is-collapsed") && document.getElementById(p).querySelector(".pb").getClientRects().length > 0, id), `${id} opens from its caret`);
+    t.ok(await page.evaluate((p) => !document.getElementById(p).classList.contains("is-collapsed") && document.getElementById(p).querySelector(".pb").getClientRects().length > 0, id), `${id} opens from its caret`);
   }
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

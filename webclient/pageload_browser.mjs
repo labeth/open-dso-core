@@ -63,12 +63,27 @@ const trig = await (async () => {
   await page.waitForTimeout(400); // the rows of the type are built from the status
   // The rows are rebuilt when the caps or the type move: a setting is
   // named by its data-trig and looked up again for each step.
+  // The caps' rows leave out what the panel's own rows show (source, slope,
+  // level, holdoff): a type whose only number is its level is set there,
+  // in the Trigger panel's level field.
   const setting = await page.evaluate(() => {
     const e = document.querySelector("#trigAll input[type=number]");
-    return e ? e.dataset.trig : "";
+    return e ? e.dataset.trig : document.getElementById("lvlIn2") ? "level" : "";
   });
   const value = 0.125;
-  if (setting) {
+  const own = await page.evaluate((k) => !document.querySelector(`#trigAll [data-trig="${k}"]`), setting);
+  if (setting && own) {
+    for (let i = 0; i < 40; i++) {
+      await page.evaluate(() => { const r = document.getElementById("p-trig"); if (typeof revealControl === "function") revealControl(document.getElementById("lvlIn2")); return !!r; });
+      try {
+        await page.locator("#lvlIn2").fill(String(value), { timeout: 2000 });
+        await page.locator("#lvlIn2").press("Enter");
+      } catch (e) { await page.waitForTimeout(100); continue; }
+      await page.waitForTimeout(150);
+      s = (await status()).trig || {};
+      if (s.params && s.params[setting] === value) break;
+    }
+  } else if (setting) {
     const sel = `#trigAll input[data-trig="${setting}"]`;
     for (let i = 0; i < 40; i++) {
       try {

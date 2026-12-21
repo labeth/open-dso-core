@@ -12,13 +12,11 @@ let trigRefusedSeen = 0; // the status's refusal count last shown
 
 // trigSend applies one control and says a refusal.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-162
+// TRLC-LINKS: REQ-DSO-301
 async function trigSend(body) {
-  try {
-    const r = await (await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
-    if (!r.ok && typeof toast === "function") toast(r.err || "refused", "warn");
-    if (typeof kickStatus === "function") kickStatus();
-    return r;
-  } catch (e) { return { ok: false }; }
+  // sendBody (app_controls.js, wrapped by app_shell.js) shows the pending
+  // state and a refusal's reason beside the control
+  return sendBody(body, "Trigger");
 }
 
 // trigEl makes an element with a class and text.
@@ -49,6 +47,10 @@ function trigTypeLabel(id) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+// TRIG_ELSEWHERE are the settings the panel's own rows and the strip show
+// (Source, Slope, Level, Holdoff): the caps' rows leave them out.
+const TRIG_ELSEWHERE = new Set(["source", "slope", "level", "holdoff"]);
+
 // trigInput is one setting's control.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-162
 function trigInput(p, ch) {
@@ -70,11 +72,21 @@ function trigInput(p, ch) {
       e.onchange = () => send(e.value);
       break;
     }
-    case "bool":
-      e = trigEl("input"); e.type = "checkbox";
-      // TRLC-LINKS: REQ-DSO-011
-      e.onchange = () => send(e.checked ? 1 : 0);
+    case "bool": {
+      // Off / On as a segmented choice, as every two-way setting is shown
+      e = trigEl("span", "seg");
+      e.setAttribute("role", "radiogroup");
+      e.dataset.kind = "bool";
+      for (const [v, t] of [[0, "Off"], [1, "On"]]) {
+        const b = trigEl("button", "", t);
+        b.type = "button"; b.dataset.value = String(v);
+        b.setAttribute("role", "radio"); b.setAttribute("aria-checked", "false");
+        // TRLC-LINKS: REQ-DSO-011
+        b.onclick = () => { trigBoolShow(e, v); send(v); };
+        e.appendChild(b);
+      }
       break;
+    }
     case "states":
       e = trigEl("input", "w-md"); e.type = "text"; e.title = "H, L or X per input, comma separated";
       // TRLC-LINKS: REQ-DSO-011
@@ -91,7 +103,14 @@ function trigInput(p, ch) {
   return e;
 }
 
-// trigBuild lays the type list and the running type's rows out in box.
+// trigBoolShow marks an Off/On choice's value.
+// TRLC-LINKS: REQ-DSO-011
+function trigBoolShow(e, v) {
+  for (const b of e.children) { const on = +b.dataset.value === (v ? 1 : 0); b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }
+}
+
+// trigBuild lays the type list (in the Type row above Level) and the running
+// type's other rows out in box.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-164
 function trigBuild(box, tc, type) {
   box.replaceChildren();
@@ -105,9 +124,12 @@ function trigBuild(box, tc, type) {
   sel.value = type;
   // TRLC-LINKS: REQ-DSO-011
   sel.onchange = () => trigSend({ control: "trigtype", text: sel.value });
+  sel.className = "grow";
   row.append(trigEl("span", "l", "Type"), sel);
-  box.appendChild(row);
+  const tb = document.getElementById("trigTypeBox");
+  if (tb) tb.replaceChildren(row); else box.appendChild(row);
   for (const p of (tc.params[type] || [])) {
+    if (TRIG_ELSEWHERE.has(p.id) && !p.per_channel) continue;
     const r = trigEl("div", "r");
     r.appendChild(trigEl("span", "l", TRIG_LABELS[p.id] || p.id.replace(/_/g, " ")));
     if (p.per_channel) {
@@ -125,11 +147,11 @@ function trigBuild(box, tc, type) {
 function trigFill(box, tr) {
   const vals = tr.params || {};
   for (const e of box.querySelectorAll("[data-trig]")) {
-    if (e === document.activeElement) continue;
+    if (e === document.activeElement || e.contains(document.activeElement) || (e._userAt && performance.now() - e._userAt < 1500)) continue;
     let v = vals[e.dataset.trig];
     if (Array.isArray(v)) v = v[+e.dataset.ch];
     if (v === undefined) continue;
-    if (e.type === "checkbox") e.checked = !!v; else e.value = String(v);
+    if (e.dataset.kind === "bool") trigBoolShow(e, v); else if (e.type === "checkbox") e.checked = !!v; else e.value = String(v);
   }
   const why = box.querySelector("#trigRefused");
   if (why && tr.refused && (tr.refused_seq || 0) !== trigRefusedSeen) {

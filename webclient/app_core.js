@@ -62,23 +62,21 @@ function redraw() {
 }
 
 // updateMeas refreshes the measurement readouts the shown workspace has: SCOPE's
-// quick readouts (the core set, both channels) and MEASURE's all-values table.
-// Every value cell carries data-meas="<ch>:<key>" so one reader finds it
-// wherever it is shown.
-// TRLC-LINKS: REQ-DSO-204, REQ-DSO-217
+// quick table (the core set, a column per channel) and MEASURE's all-values
+// table. Every value cell carries data-meas="<ch>:<key>" so one reader finds
+// it wherever it is shown. A reading that is unavailable is a dash with its
+// reason (the cell's title); the channel heads say CLIP in text, not colour
+// alone.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-217, REQ-DSO-308, REQ-DSO-311
 function updateMeas() {
   const nums = chanNums(), clips = nums.map((n) => !!(frame && frame["clip" + n]));
-  const sig = clips.join(":");
+  const sig = nums.join(",") + "|" + clips.join(":");
   if (sig !== measDomSig || !measCells) {
     measDomSig = sig;
-    // TRLC-LINKS: REQ-DSO-204
-    const clipTag = c => c ? ` <span class="clip" title="signal is clipping — increase V/div or probe; measurements unreliable">⚠ CLIP</span>` : "";
-    // more channels than the stylesheet's two columns: one column each
-    const qcols = nums.length > 2 ? ` style="grid-template-columns: 58px repeat(${nums.length}, minmax(0, 104px))"` : "";
-    // TRLC-LINKS: REQ-DSO-204
-    const half = (keys) => `<div class="qcol"${qcols}><span></span>` + nums.map((n, i) => `<span class="hd cc${n}">${chanName(n)}${clipTag(clips[i])}</span>`).join("") +
-      keys.map((k) => `<span class="k">${k}</span>` + nums.map((n) => `<span class="v cc${n}" data-meas="${n}:${k}"></span>`).join("")).join("") + `</div>`;
-    $("quickBody").innerHTML = half(MEAS_CORE.slice(0, 4)) + half(MEAS_CORE.slice(4));
+    // TRLC-LINKS: REQ-DSO-204, REQ-DSO-311
+    const clipTag = c => c ? ` <span class="clip" title="signal is clipping — increase V/div or probe; measurements unreliable">CLIP</span>` : "";
+    const qh = `<thead><tr><th>Metric</th>` + nums.map((n, i) => `<th class="cc${n}">${chanName(n)}${clipTag(clips[i])}</th>`).join("") + `</tr></thead>`;
+    $("quickBody").innerHTML = qh + "<tbody>" + MEAS_CORE.map((k) => `<tr><th>${k}</th>` + nums.map((n) => `<td class="cc${n}" data-meas="${n}:${k}"></td>`).join("") + "</tr>").join("") + "</tbody>";
     // all values: every parameter in two columns side by side, nine and nine as
     // on the scope, so every value shows without scrolling and the channels sit
     // close to their names
@@ -91,13 +89,27 @@ function updateMeas() {
     $("measBody").innerHTML = html;
     measCells = [...document.querySelectorAll("#quickBody [data-meas], #measBody [data-meas]")].map((el) => {
       const [ch, k] = el.dataset.meas.split(":");
-      return { el, ch: +ch, k };
+      return { el, ch: +ch, k, why: "" };
     });
   }
   for (const c of measCells) {
-    const t = fmtMeas(c.k, frame ? frame["m" + c.ch] : undefined);
+    const m = frame ? frame["m" + c.ch] : undefined;
+    const t = fmtMeas(c.k, m);
     if (c.el.textContent !== t) c.el.textContent = t;
+    const why = t === "—" ? measWhy(c.k, m, c.ch) : "";
+    if (c.why !== why) { c.why = why; c.el.title = why; c.el.classList.toggle("na", !!why); }
   }
+}
+
+// measWhy is the reason a reading shows a dash.
+// TRLC-LINKS: REQ-DSO-311
+function measWhy(key, m, ch) {
+  if (!frame) return "No capture yet";
+  if (!view["c" + ch]) return chanName(ch) + " is hidden";
+  if (!m) return "No reading for " + chanName(ch) + " in this capture";
+  if (m.env_aliased && /mean|rms/i.test(key)) return "The record is decimated to an envelope: a mean or RMS would be wrong";
+  if (/Freq|Period|Duty|Width|Rise|Fall/.test(key)) return "No complete period or edge in the record";
+  return "Unavailable for this capture";
 }
 
 let lastCurHTML = "";
@@ -269,10 +281,9 @@ function applyStatus() {
   }
   // The button shows the ACTION you can take: running → press to STOP, stopped →
   // press to RUN (green run / red stop). Redundant glyph + word.
-  upd($("run"), "textContent", st.running ? "STOP ■" : "RUN ▶");
+  upd($("run"), "textContent", st.running ? "Stop" : "Run");
   $("run").classList.toggle("is-stop", !!st.running);
   $("run").classList.toggle("is-run", !st.running);
-  upd($("stopped").style, "display", st.running ? "none" : "block");
   setFromStatus($("mode"), st.norm ? 1 : 0);
   setFromStatus($("slope"), st.trig_rising ? 1 : 0);
   setFromStatus($("source"), capsServed ? st.trig_source || 0 : st.trig_source === 1 ? 1 : 0);
@@ -367,10 +378,7 @@ function applyStatus() {
     for (const ch of chans) if (Number.isFinite(st["off" + ch + "_v"])) $("off" + ch).value = st["off" + ch + "_v"];
   }
   updateStatusLine();
-  const state = trigState();
-  const chip = $("trigChip");
-  upd(chip, "textContent", state);
-  upd(chip.dataset, "state", state);
+  if (typeof shellStatus === "function") shellStatus();
   refreshAria();
   syncMirrors();
 }
@@ -422,6 +430,7 @@ function updateStatusLine() {
   if (html !== lastLineHTML) { lastLineHTML = html; $("line").innerHTML = html; }
   const aria = "oscilloscope — trigger " + trigState() + ", " + fmtTdiv(b) + "/div";
   if (aria !== lastAria) { lastAria = aria; $("scope").setAttribute("aria-label", aria); }
+  if (typeof shellFrame === "function") shellFrame();
 }
 
 // awaitFrame resolves when a fresh frame satisfying `pred` arrives (the global
@@ -473,7 +482,10 @@ function updateAcqN() {
   else if (m === 2) { fillAcqN([3, 7, 15, 31, 63], st ? st.eres_len : 1); row.hidden = false; $("acqnLbl").textContent = "ERes length"; }
   else row.hidden = true;
   const names = ["normal", "average", "ERes", "peak detect", "precision"];
-  $("acqSub").textContent = names[m] + (m === 1 || m === 4 ? " ×" + $("acqn").value : m === 2 ? " " + $("acqn").value : "");
+  // the model's memory class (DL+) leads the sub-label when the caps name one
+  const cls = typeof capsNote === "function" && capsNote() ? "DL+ · " : "";
+  const sub = cls + names[m] + (m === 1 || m === 4 ? " ×" + $("acqn").value : m === 2 ? " " + $("acqn").value : "");
+  if ($("acqSub").textContent !== sub) $("acqSub").textContent = sub;
 }
 
 // TRLC-LINKS: REQ-DSO-204
@@ -639,8 +651,7 @@ async function pollStatus() {
 async function sheetSet(row, value) {
   try {
     const r = await (await fetch("/api/sheets/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row, value }) })).json();
-    if (r && r.ok === false && r.error) toast(r.error, "warn");
-    kickStatus();
+    kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
     return r;
   } catch (e) { return null; }
 }
@@ -652,8 +663,7 @@ async function pageStream(on) {
   try {
     const r = await (await fetch("/api/stream/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) })).json();
     pageStreamHeld = on && !!(r && r.ok);
-    if (r && r.ok === false && r.error) toast(r.error, "warn");
-    kickStatus();
+    kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
     return r;
   } catch (e) { return null; }
 }
@@ -749,7 +759,7 @@ const AUTOSET_WAIT_MS = 30000;
 // autoset runs the scope's AUTO for the workspace this page shows, or for
 // workspace forWs ("scope": the eye's fit wants SCOPE's edge-triggered
 // framing, not BUS's frame-start trigger).
-// TRLC-LINKS: REQ-DSO-204, REQ-DSO-226
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-226, REQ-DSO-315
 async function autoset(forWs) {
   if (autosetBusy) return;
   autosetBusy = true;

@@ -353,36 +353,52 @@ function specFloor(ch) {
   return spec._floor;
 }
 
-// Selected-peak measurement lines under the peak table: exact frequency,
-// level re the channel's strongest line, absolute amplitude, and the tone's SNR
-// above the noise floor (with the equivalent bits of resolution, 6.02 dB/bit).
-// TRLC-LINKS: REQ-DSO-070
+// updateFFTSel fills SPECTRUM's Selected tone panel for the picked peaks of
+// the table's channel: the tone's frequency, its level in dBV, its level
+// relative to the channel's strongest peak (dB), the amplitude and the SNR
+// above the noise floor. A pick follows its frequency, never its row, so a
+// table that reorders keeps the same tone; a tone gone from the spectrum is
+// shown as lost until it is cleared.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-320
 function updateFFTSel(ch) {
   const el = $("fftSel");
   const S = fftCh[ch];
   if (ch !== pkChannel()) return;
   const lost = [...(S.lostSince || new Map()).keys()];
-  if (!peaksVisible() || (!S.selIdx.size && !lost.length)) { el.textContent = ""; return; }
-  const spec = specMemo[ch] && specMemo[ch].spec, floor = specFloor(ch);
-  const rows = [], topL = S.peaks.reduce((m, q) => Math.max(m, peakLvl(q)), -Infinity);
-  for (const i of [...S.selIdx].sort((a, b) => a - b)) {
-    const p = S.peaks[i];
-    if (!p) continue;
-    let snrStr = "";
-    if (spec && floor > 0) {
-      const snr = 20 * Math.log10((spec.peak * Math.pow(10, peakLvl(p) / 20)) / floor);
-      snrStr = " · " + snr.toFixed(0) + " dB SNR (~" + Math.max(0, snr / 6.02).toFixed(1) + " bit)";
+  let html = "", sub = "";
+  if (!peaksVisible() || (!S.selIdx.size && !lost.length)) {
+    html = `<div class="sub">No tone picked. Click a peak in the table or on the plot.</div>`;
+  } else {
+    const spec = specMemo[ch] && specMemo[ch].spec, floor = specFloor(ch);
+    const H = spec ? harmonics(S.peaks, spec) : { harm: [], topDb: S.peaks.reduce((m, q) => Math.max(m, peakLvl(q)), -Infinity) };
+    const picked = [...S.selIdx].sort((a, b) => a - b).filter((i) => S.peaks[i]);
+    for (const i of picked) {
+      const p = S.peaks[i], lv = peakDBV(ch, p), hn = H.harm[i];
+      const name = hn ? "H" + hn : "#" + (i + 1);
+      if (!sub) sub = name;
+      let snr = "—";
+      if (spec && floor > 0) {
+        const d = 20 * Math.log10((spec.peak * Math.pow(10, peakLvl(p) / 20)) / floor);
+        snr = d.toFixed(0) + " dB (≈" + Math.max(0, d / 6.02).toFixed(1) + " bit)";
+      }
+      // TRLC-LINKS: REQ-DSO-320
+      const fact = (k, v, cls) => `<div class="fact"><span>${k}</span><b${cls ? ` class="${cls}"` : ""}>${escHTML(v)}</b></div>`;
+      if (picked.length > 1) html += `<div class="cap cc${ch}">CH${ch} · ${name}</div>`;
+      html += fact("Frequency", eng(p.freq, "Hz", 4), "cc" + ch) +
+        fact("Level", Number.isFinite(lv) ? lv.toFixed(2) + " dBV" : "—") +
+        fact("Relative", (peakLvl(p) - H.topDb).toFixed(2) + " dB") +
+        fact("Amplitude", "≈" + eng(peakVolts(ch, p), "Vpk", 3)) +
+        fact("SNR", snr);
     }
-    rows.push(eng(p.freq, "Hz", 4) + " · " + (peakLvl(p) - topL).toFixed(1) + " dBc · ≈" + eng(peakVolts(ch, p), "Vpk", 3) + snrStr);
+    if (picked.length >= 2) {
+      const fs = picked.map((i) => S.peaks[i].freq).sort((a, b) => a - b);
+      html += `<div class="fact"><span>Δf · ratio</span><b>${eng(fs[1] - fs[0], "Hz", 3)} · ${(fs[1] / fs[0]).toFixed(3)}</b></div>`;
+    }
+    for (const f of lost) html += `<div class="fact pk-lost"><span>Lost</span><b>${eng(f, "Hz", 4)} · the tone is gone</b></div>`;
   }
-  // Harmonic/delta line when 2+ peaks are picked: spacing and ratio.
-  if (S.selIdx.size >= 2) {
-    const fs = [...S.selIdx].map(i => S.peaks[i] && S.peaks[i].freq).filter(Boolean).sort((a, b) => a - b);
-    if (fs.length >= 2) rows.push("Δf " + eng(fs[1] - fs[0], "Hz", 3) + " · f2/f1 " + (fs[1] / fs[0]).toFixed(3));
-  }
-  // TRLC-LINKS: REQ-DSO-070
-  const line = (text, cls) => { const d = document.createElement("div"); d.textContent = text; if (cls) d.className = cls; return d; };
-  el.replaceChildren(...rows.map((r) => line(r)), ...lost.map((f) => line(eng(f, "Hz", 4) + " · lost: the tone is gone", "pk-lost")));
+  if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; }
+  const ts = $("toneSub");
+  if (ts && ts.textContent !== sub) ts.textContent = sub;
 }
 
 // pkChannel is the channel SPECTRUM's peak table shows (its C1/C2 choice).
@@ -412,7 +428,7 @@ function updateFFTListCh(ch) {
   if (ch !== pkChannel()) return;
   const body = $("fftBody");
   if (!(chOn(ch) && chHas(ch))) {
-    const t = `<tr><td class="e" colspan="5">${chHas(ch) ? "CH" + ch + " is off — turn it on to list its peaks." : "No sampled CH" + ch + " record yet."}</td></tr>`;
+    const t = `<tr><td class="e" colspan="4">${chHas(ch) ? "CH" + ch + " is off — turn it on to list its peaks." : "No sampled CH" + ch + " record yet."}</td></tr>`;
     if (body.dataset.sig !== t) { body.dataset.sig = t; body.innerHTML = t; }
     $("pkSub").textContent = "";
     updateFFTSel(ch);
@@ -423,8 +439,8 @@ function updateFFTListCh(ch) {
   let rows = body.querySelectorAll("tr.pk");
   if (rows.length !== need || body.dataset.sig !== "rows") {
     let html = "";
-    for (let i = 0; i < need; i++) html += `<tr class="pk pick" data-i="${i}" tabindex="0"><td class="l n">${i + 1}</td><td class="pf cc${ch}"></td><td class="pl"></td><td class="pr"></td><td class="ph n"></td></tr>`;
-    if (!need) html = `<tr><td class="e" colspan="5">No peaks above the floor.</td></tr>`;
+    for (let i = 0; i < need; i++) html += `<tr class="pk pick" data-i="${i}" tabindex="0" aria-selected="false"><td class="ph l"></td><td class="pf cc${ch}"></td><td class="pl"></td><td class="pr"></td></tr>`;
+    if (!need) html = `<tr><td class="e" colspan="4">No peaks above the floor.</td></tr>`;
     body.innerHTML = html;
     body.dataset.sig = need ? "rows" : "none";
     rows = body.querySelectorAll("tr.pk");
@@ -439,9 +455,9 @@ function updateFFTListCh(ch) {
     // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
     const set = (cls, t) => { const c = tr.querySelector(cls); if (c.textContent !== t) c.textContent = t; };
     set(".pf", eng(p.freq, "Hz", 4));
-    set(".pl", Number.isFinite(lv) ? lv.toFixed(1) + " dBV" : "—");
-    set(".pr", (peakLvl(p) - H.topDb).toFixed(1) + " dB");
-    set(".ph", hn ? "H" + hn : "");
+    set(".pl", Number.isFinite(lv) ? lv.toFixed(2) + " dBV" : "—");
+    set(".pr", (peakLvl(p) - H.topDb).toFixed(2) + " dB");
+    set(".ph", hn ? "H" + hn : "#" + (i + 1));
   }
   $("pkSub").textContent = "CH" + ch;
   updateFFTSel(ch);
@@ -469,8 +485,10 @@ $("fftBody").addEventListener("keydown", ev => {
     if (nx) { ev.preventDefault(); nx.focus(); }
   }
 });
-// TRLC-LINKS: REQ-DSO-070
-$("fftClear").onclick = () => clearPeaksCh(pkChannel());
+// Clear selection drops the picks of the shown channel: the view only, no
+// acquisition setting is sent.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-320
+$("fftClear").onclick = () => { clearPeaksCh(pkChannel()); const S = fftCh[pkChannel()]; if (S.lostSince) S.lostSince.clear(); updateFFTLists(); };
 // peakCountApply lists as many peaks as the count field holds (1..64, else 8).
 // TRLC-LINKS: REQ-DSO-070
 function peakCountApply() {

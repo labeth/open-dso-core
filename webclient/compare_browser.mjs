@@ -3,8 +3,11 @@
 //   * the difference readout: the scope's REF A (stored from the page) against
 //     the live channels (max |Δ|, RMS, % within 0.5 div), following Show/Clear;
 //     math draws;
-//   * Stack master has the scope stack its master (the scope's Stack master
-//     row, mocked here: the panel's master has its own tests): the page sets
+//   * COMPARE again (Alt+5) and Stack master… open the "Start master?" review
+//     (REQ-DSO-218, 306): the focus on Cancel, which writes nothing; a held
+//     key never starts it; Start, a separate press, has the scope stack its
+//     master (the scope's Stack master row, mocked here: the panel's master
+//     has its own tests): the page sets
 //     the depth, starts the stack, follows the row and takes the scope's REF A
 //     ("master ×64"); a refusal is said in the scope's words; Esc cancels.
 //     The page no longer averages itself (it timed out on the SRAM image).
@@ -55,25 +58,45 @@ run(async (t) => {
   await page.route("**/api/refs", (route) => route.fulfill({ status: 200, contentType: "application/json",
     body: JSON.stringify({ ok: true, refs: [{ has: true, show: true, cols: 800, c1: sq, vdiv: [1, 1], off: [0, 0], tdiv_s: 0.0005, pos_frac: 0.5 }, { has: false }] }) }));
   await page.evaluate(() => document.activeElement.blur());
-  await page.keyboard.press("Alt+5"); // COMPARE again: Stack master
-  await t.until(async () => stackAsked === 1, "COMPARE again starts the scope's stack", 4000);
+  await page.keyboard.press("Alt+5"); // COMPARE again: the master review
+  await t.until(() => po.isVisible("p-master"), "COMPARE again opens the master review", 3000);
+  t.ok(await page.evaluate(() => document.activeElement.id) === "mrCancel" && await page.evaluate(() => view.mode) === "YT", "…with the focus on Cancel, the view unchanged");
+  await page.keyboard.press("Enter"); // Cancel
+  await po.wait(400);
+  t.ok(!(await po.isVisible("p-master")) && stackAsked === 0 && posts.length === 0, "Cancel closes it and writes nothing");
+  // a held Alt+5: the review opens, Start does nothing until the key is released
+  await page.keyboard.down("Alt");
+  await page.keyboard.down("5");
+  await page.keyboard.down("5"); // auto-repeat
+  await t.until(() => po.isVisible("p-master"), "a held Alt+5 opens the review once", 3000);
+  await page.evaluate(() => document.getElementById("mrStart").click());
+  await po.wait(300);
+  t.ok(stackAsked === 0, "…and Start does nothing while the key is held");
+  await page.keyboard.up("5");
+  await page.keyboard.up("Alt");
+  await page.click("#mrStart"); // a separate press after the release
+  await t.until(async () => stackAsked === 1, "Start, pressed after the key's release, starts the scope's stack", 4000);
   t.ok(posts.some((p) => /"row":"cmp.master_depth","value":64/.test(p)), "…at the page's depth (64): " + JSON.stringify(posts));
   await t.until(async () => /The scope is averaging 64 captures/.test(await po.text("masterStat")), "the pane follows the scope's stack", 4000);
   rowText = "REF A: 64 x C1";
   await t.until(async () => /master ×64/.test(await po.text("refInfoA")), "the scope's REF A is this page's REF A, \"master ×64\"", 6000);
   t.ok(/Master ×64 of C1 stored as REF A/.test(await po.text("masterStat")), "the pane says what was done: " + await po.text("masterStat"));
   await t.until(async () => (await diff(page)).some((r) => r.ref === "A"), "the master is compared with the live trace", 3000);
-  t.ok(await po.text("masterBtn") === "Stack master" && !(await po.hasClass("masterBtn", "on")), "the button is ready again");
+  t.ok(await po.text("masterBtn") === "Stack master…" && !(await po.hasClass("masterBtn", "on")), "the button is ready again");
   // Esc cancels: the scope's stack is cancelled
   rowText = "none"; stackAsked = 0;
   await po.click("masterBtn");
+  await t.until(() => po.isVisible("p-master"), "Stack master… opens the review", 3000);
+  await page.click("#mrStart");
   await t.until(async () => stackAsked === 1, "a second master starts", 4000);
   await page.keyboard.press("Escape");
   await t.until(async () => posts.some((p) => /"action":"cancel"/.test(p)), "Esc cancels the scope's stack", 6000);
-  await t.until(async () => /cancelled/i.test(await po.text("masterStat")) && await po.text("masterBtn") === "Stack master", "…and says so", 6000);
+  await t.until(async () => /cancelled/i.test(await po.text("masterStat")) && await po.text("masterBtn") === "Stack master…", "…and says so", 6000);
   // the scope refuses: its words
   actionReply = { ok: false, error: "No master: C1 differs between captures (1/3 repeat) - set a stable trigger, or quieten its noise and glitches" };
   await po.click("masterBtn");
+  await t.until(() => po.isVisible("p-master"), "the review again", 3000);
+  await page.click("#mrStart");
   await t.until(async () => /Master refused: No master: C1 differs between captures/.test(await po.text("masterStat")), "a refusal is said in the scope's words", 6000);
   t.ok(/Master refused/.test(await po.text("toast")), "…with a notice");
   await page.unrouteAll({ behavior: "ignoreErrors" });

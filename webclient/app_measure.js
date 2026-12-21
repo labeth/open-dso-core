@@ -14,6 +14,9 @@ const MEAS_UNIT = { Vpp: "V", Vmax: "V", Vmin: "V", Vmean: "V", Vrms: "V", ACrms
   Freq: "Hz", Period: "s", Duty: "%", Rise: "s", Fall: "s", "+Width": "s", "-Width": "s", Overshoot: "%", Preshoot: "%" };
 const measStats = new Map();
 let measSeq = -1, measEdge = 0, measKeyCfg = "", measRenderT = 0;
+// measNewWhy says why the population last restarted ("" none since the
+// page opened); measCaptures counts the captures in the population.
+let measNewWhy = "", measCaptures = 0;
 // the parameters a live envelope frame takes from its edge windows, as its
 // result marks them: the edge shape, the timing and the mean of a signal the
 // envelope does not resolve
@@ -41,8 +44,10 @@ function measValue(key, m) {
   return NaN;
 }
 
-// TRLC-LINKS: REQ-DSO-217
-function measReset() { measStats.clear(); measRenderT = 0; measRender(true); }
+// measReset starts a new population: every count from zero, the spread
+// unavailable until two readings.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
+function measReset(why) { measStats.clear(); measCaptures = 0; measNewWhy = why || ""; measRenderT = 0; measRender(true); }
 
 // MEAS_IDS are the readouts' statistics keys ("1:Vpp"), per channel number,
 // made once a channel.
@@ -50,11 +55,12 @@ const MEAS_IDS = {};
 // TRLC-LINKS: REQ-DSO-217
 function measIds(ch) { return MEAS_IDS[ch] || (MEAS_IDS[ch] = MEAS_ALL.map((k) => ch + ":" + k)); }
 
-// measAccumulate adds a new reading's values once: by the frame measured
+// measAccumulate adds a new reading's values once, and only while MEASURE
+// is shown (the population is MEASURE's captures): by the frame measured
 // (meas_seq: the server reuses a reading for the frames of the next 100 ms
 // while running), and the edge shape by its edge-window read (edge_read:
 // carried to the frames between reads).
-// TRLC-LINKS: REQ-DSO-217
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
 function measAccumulate() {
   if (!frame || frame.sr_view || ws.cur !== "measure") return;
   const seq = frame.meas_seq || frame.seq;
@@ -67,7 +73,15 @@ function measAccumulate() {
   const per = (k) => chanNums().map((n) => st[k.replace("#", n)]);
   const cfg = st ? [st.tdiv_s, ...per("vdiv#"), ...per("off#_v"), ...per("probe#"), ...per("cpl#"),
     st.trig_source, st.trig_rising, st.trig_type, capsControl("triglevel") ? st.trig_volts : st.trig_code, st.acq_mode, st.avg_count, st.eres_len, ...per("inv#")].join("|") : "";
-  if (cfg !== measKeyCfg) { measKeyCfg = cfg; measStats.clear(); }
+  if (cfg !== measKeyCfg) {
+    // a change that alters the readings: a new population, said so (the
+    // first one on opening is not a change)
+    const first = measKeyCfg === "";
+    measKeyCfg = cfg;
+    measStats.clear(); measCaptures = 0;
+    if (!first) measNewWhy = "settings changed";
+  }
+  measCaptures++;
   for (const ch of chanNums()) {
     const m = frame["m" + ch];
     if (!m) continue;
@@ -101,35 +115,46 @@ function measBare(v, k, digits) {
   return Math.abs(x) < 1e-9 ? "0" : x.toPrecision(digits || 4);
 }
 
-// measRender draws the statistics table (rows grouped by channel) — only while
-// MEASURE shows it, and at most four times a second.
-// TRLC-LINKS: REQ-DSO-217
+// measFmt is one statistics cell: the value with its unit, a dash when the
+// reading is unavailable.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+function measFmt(v, unit, digits) {
+  if (!Number.isFinite(v)) return "—";
+  if (unit === "%") return v.toFixed(1) + " %";
+  return eng(v, unit, digits || 3);
+}
+
+// measRender draws the statistics table, a row per channel and parameter
+// ("CH1 Vpp"): now, mean, min, max, σ (a dash until two readings) and the
+// count — only while MEASURE shows it, and at most four times a second. The
+// channel filter only chooses the rows: the readings stay accumulated.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
 function measRender(force) {
+  const cnt = $("measCount");
+  if (cnt && cnt.textContent !== String(measCaptures)) cnt.textContent = String(measCaptures);
   if (ws.cur !== "measure" || ws.measView !== "stats") return;
   const now = performance.now();
   if (!force && now - measRenderT < 250) return;
   measRenderT = now;
   const sel = +$("measCh").value || 0;
-  let html = "", total = 0;
+  let html = "", rows = 0;
   for (const ch of chanNums()) {
     if (sel && sel !== ch) continue;
-    html += `<tr class="grp"><th colspan="7" class="l cc${ch}">CH${ch}${chanShown(ch) ? "" : " (hidden)"}</th></tr>`;
+    const name = chanName(ch).replace(/^C(\d)$/, "CH$1");
     for (const k of MEAS_ALL) {
       const s = measStats.get(ch + ":" + k);
-      const n = s ? s.n : 0;
-      total = Math.max(total, n);
-      const vals = s ? [s.last, s.mean, s.min, s.max] : [];
-      const U = measRowUnit(vals, MEAS_UNIT[k]);
-      // TRLC-LINKS: REQ-DSO-217
-      const cell = (v, d) => `<td>${n ? measBare(v, U.k, d) : "—"}</td>`;
-      html += `<tr data-stat="${ch}:${k}"><th class="l">${k}<span class="unit">${U.u}</span></th>` +
-        `<td>${s ? measBare(s.last, U.k) : "—"}</td>` + cell(s && s.mean) + cell(s && s.min) + cell(s && s.max) +
-        `<td>${n > 1 ? measBare(s.sdev(), U.k, 3) : "—"}</td><td class="n">${n}</td></tr>`;
+      const n = s ? s.n : 0, u = MEAS_UNIT[k];
+      rows++;
+      html += `<tr data-stat="${ch}:${k}"><th class="l"><span class="cc${ch}">${name}</span> ${k}${chanShown(ch) ? "" : ' <span class="unit">hidden</span>'}</th>` +
+        `<td>${s ? measFmt(s.last, u) : "—"}</td><td>${n ? measFmt(s.mean, u) : "—"}</td><td>${n ? measFmt(s.min, u) : "—"}</td><td>${n ? measFmt(s.max, u) : "—"}</td>` +
+        `<td>${n > 1 ? measFmt(s.sdev(), u, 2) : "—"}</td><td class="n">${n}</td></tr>`;
     }
   }
   const body = $("statsBody");
   if (body.dataset.sig !== html) { body.dataset.sig = html; body.innerHTML = html; }
-  const sub = total ? total + " captures" : "waiting for captures";
+  const who = sel ? chanName(sel).replace(/^C(\d)$/, "CH$1") : "Both channels";
+  let sub = who + " · " + rows + " readings · " + (measCaptures ? measCaptures + (measCaptures === 1 ? " capture" : " captures") : "waiting for captures");
+  if (measNewWhy && measCaptures < 3) sub = "New population: " + measNewWhy + " · " + sub;
   if ($("measSub").textContent !== sub) $("measSub").textContent = sub;
 }
 
@@ -142,20 +167,32 @@ function measSetView(v) {
   $("statsTable").hidden = v !== "stats";
   $("valuesTable").hidden = v !== "values";
   $("measTitle").textContent = v === "stats" ? "Statistics" : "All values";
-  $("measCh").hidden = v !== "stats";
-  $("statsReset").hidden = v !== "stats";
   if (v === "values") { $("measSub").textContent = "this capture"; updateMeas(); }
   else measRender(true);
 }
 // TRLC-LINKS: REQ-DSO-217
 $("measView").onchange = () => { if (ws.cur !== "measure") setWs("measure"); measSetView($("measView").value); };
 // TRLC-LINKS: REQ-DSO-217
-$("measCh").onchange = () => measRender(true);
+$("measCh").onchange = () => measRender(true); // a filter: the readings stay accumulated (REQ-DSO-312)
 // TRLC-LINKS: REQ-DSO-217
-$("statsReset").onclick = () => { measReset(); toast("Statistics restarted"); };
+$("statsReset").onclick = () => { measReset("reset"); toast("Statistics restarted: a new population"); };
 // TRLC-LINKS: REQ-DSO-217
 $("quickMore").onclick = () => { setWs("measure"); if (ws.measView !== "stats") measSetView("stats"); };
 
 // TRLC-LINKS: REQ-DSO-217
 WS_HOOKS.push({ enter(id) { if (id === "measure") measSetView(ws.measView); } });
-WS_TICKS.push(() => { measAccumulate(); measRender(false); });
+// measCurSub names the cursors' state in the Cursors panel's header: the
+// cursors keep their signal coordinates (app_core.js curSync), so the panel
+// reads A, B, Δt, 1/Δt and each channel's ΔV even with a cursor off screen.
+// TRLC-LINKS: REQ-DSO-319
+function measCurSub() {
+  const el = $("curSub");
+  if (!el) return;
+  let t = "Off";
+  if (view.cursors) {
+    const off = [cur.t1, cur.t2].some((x) => x < 0 || x > 1) || [cur.v1, cur.v2].some((y) => y < 0 || y > 1);
+    t = (view.mode === "YT" ? "Time · voltage" : "On") + (off ? " · one outside the view" : "");
+  }
+  if (el.textContent !== t) el.textContent = t;
+}
+WS_TICKS.push(() => { measAccumulate(); measRender(false); if (ws.cur === "measure") measCurSub(); });

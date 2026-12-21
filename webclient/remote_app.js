@@ -650,10 +650,41 @@
     if (wsNow() === id) { doAgain(); return; }
     RN.workspace(id).then((res) => answer(res, res.ok ? WS_BY[id].name + (res.notice ? ": " + res.notice : "") : ""));
   }
-  // TRLC-LINKS: REQ-DSO-220
+  // TRLC-LINKS: REQ-DSO-220, REQ-DSO-218
   function doAgain() {
     const name = wsName();
+    if (wsNow() === "compare") { masterReview(); return; }
     RN.again().then((res) => answer(res, res.ok ? name + ": " + res.view : ""));
+  }
+
+  // masterReview is COMPARE again on the phone, as on the scope: a review of
+  // what a master replaces, Cancel focused and writing nothing; Start takes
+  // effect only on a separate tap after the opening one is released, and is
+  // sent once (never again by itself).
+  // TRLC-LINKS: REQ-DSO-218, REQ-DSO-306, REQ-DSO-302
+  function masterReview() {
+    let armed = false;
+    const arm = () => { armed = true; start.disabled = false; };
+    const cancel = h("button", { type: "button", class: "btn" }, "Cancel");
+    const start = h("button", { type: "button", class: "btn danger", disabled: true }, "Start");
+    sh.body.textContent = "";
+    sh.body.append(
+      h("p", { class: "msg" }, "Stacking averages the trigger source into REF A, replaces REF A and the mask, then tests live captures."),
+      h("div", { class: "row" }, cancel, start));
+    S.sheet = "master";
+    sh.open("Stack master?");
+    cancel.focus({ preventScroll: true });
+    // the activation that opened the review must end first
+    const rel = () => { setTimeout(arm, 250); document.removeEventListener("pointerup", rel, true); document.removeEventListener("keyup", rel, true); };
+    document.addEventListener("pointerup", rel, true); document.addEventListener("keyup", rel, true);
+    press(cancel, { onTap: () => sh.close() });
+    start.addEventListener("keydown", (e) => { if (e.repeat) e.preventDefault(); });
+    press(start, { onTap: () => {
+      if (!armed || start.disabled) return;
+      start.disabled = true; armed = false;
+      sh.close();
+      actRow("cmp.stack_master", "stack", "Stacking a master");
+    } });
   }
 
   // what the Adjust push does here: on the scope, or, where it would open a

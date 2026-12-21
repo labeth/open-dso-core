@@ -1,75 +1,60 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
-// app_ws.js — task workspaces (ADR-TASK-WORKSPACES): the five workspaces SCOPE,
-// BUS, SPECTRUM, MEASURE and COMPARE, each a split tree of panes over the fixed
-// instrument strip. One instrument: every setting is shared; only the screen
-// view is remembered per workspace. Owns the pane engine (resizable splits,
-// collapse, maximize), workspace switching and "again", the keyboard and the
-// help sheet. Classic script; shares app.js globals.
+// app_ws.js — task workspaces (ADR-TASK-WORKSPACES): SCOPE, BUS, SPECTRUM,
+// MEASURE, COMPARE and SOUND over the fixed acquisition strip. One
+// instrument: every setting is shared; only the screen view is remembered per
+// workspace. Each workspace is the tall plot (#display) with an optional
+// lower panel on the left and an inspector column of panels on the right
+// (open-dso docs/ux design-system.md, REQ-DSO-308). Owns the layout, the
+// contextual editors that open at the top of the inspector, workspace
+// switching and "again", the keyboard and the help sheet. Classic script;
+// shares app.js globals.
 "use strict";
 
 const WSDEF = [
   { id: "scope", name: "SCOPE", alt: "Alt+1", view: "YT",
-    blurb: "The scope with its horizontal, vertical, trigger and acquisition settings and quick measurements.",
+    blurb: "The plot with its trigger, vertical and acquisition settings and both channels' measurements.",
     again: "Y-T ⇄ X-Y" },
   { id: "bus", name: "BUS", alt: "Alt+2", view: "YT",
-    blurb: "Decode a bus (entering it with decoding off auto-detects the bus), read its packets and trigger on bytes.",
+    blurb: "Decode a bus, read its packets and trigger on bytes. Opening BUS sends nothing to the scope: Auto-detect is a separate action.",
     again: "packets → eye diagram → stream → visual" },
   { id: "spectrum", name: "SPECTRUM", alt: "Alt+3", view: "FFT",
     blurb: "A large FFT with a peak table, harmonics and THD beside a small time trace.",
     again: "FFT → spectrogram → Bode" },
   { id: "measure", name: "MEASURE", alt: "Alt+4", view: "YT",
-    blurb: "Every measurement on both channels with statistics, cursors, the mask test, acquisition, super-res and precision.",
+    blurb: "Every measurement on both channels with statistics, cursors, the mask test, acquisition, super-resolution and precision.",
     again: "statistics ⇄ all values" },
   { id: "compare", name: "COMPARE", alt: "Alt+5", view: "YT",
     blurb: "References A and B, math and the mask against the live trace, with a live difference readout.",
-    again: "stack a master (average, REF A, mask, test)" },
+    again: "review a master (average, REF A, mask, test); Start is a separate press" },
   { id: "sound", name: "SOUND", alt: "Alt+6", view: "SOUND",
     blurb: "Listen to the probe, level meters, a tuner with V/oct tracking, envelope, modulation, the audio spectrum and input against output, from the gap-free audio stream (triggered captures pause while it runs).",
     again: "cycle → envelope → modulation → spectrum → A/B" },
 ];
 const WSBY = Object.fromEntries(WSDEF.map((w) => [w.id, w]));
 
-// Layout trees. In every split exactly one item grows (the main pane) and the
-// others keep their pixel size, like an IDE's side bars.
-// TRLC-LINKS: REQ-DSO-219
-const lp = (pane, size, o) => Object.assign({ kind: "pane", pane, size }, o || {});
-// TRLC-LINKS: REQ-DSO-219
-const lr = (items, size, o) => Object.assign({ kind: "split", dir: "row", items, size }, o || {});
-// TRLC-LINKS: REQ-DSO-219
-const lc = (items, size, o) => Object.assign({ kind: "split", dir: "col", items, size }, o || {});
-const SIDE = 372;
+// Layouts. left: the column under the header — the plot ("display") or a
+// pane, one growing item and the others at a pixel size behind a gutter;
+// side: the inspector panels in order (natural height, the column scrolls);
+// view: the view chooser the plot's toolbar shows; collapsed: panels shut by
+// default.
 const WS_LAYOUT = {
-  // TRLC-LINKS: REQ-DSO-219
-  scope: () => lr([
-    lc([lp("p-scope", 470, { grow: true, min: 200 }), lr([lp("p-horiz", 340, { minW: 270 }), lp("p-quick", 520, { grow: true, minW: 300 })], 168)], 900, { grow: true }),
-    lc([lp("p-vert", 268), lp("p-trig", 300, { grow: true }), lp("p-acq", 196)], SIDE, { minW: 330 })]),
-  // TRLC-LINKS: REQ-DSO-219
-  bus: () => lr([
-    lc([lp("p-bus-scope", 420, { grow: true, min: 200 }), lp("p-packets", 290, { minW: 420, min: 120 })], 900, { grow: true }),
-    lc([lp("p-decoder", 340), lp("p-match", 360, { grow: true })], SIDE, { minW: 330 })]),
-  // TRLC-LINKS: REQ-DSO-219
-  spectrum: () => lr([
-    lc([lp("p-analysis", 470, { grow: true, min: 200 }), lp("p-time", 190, { min: 110 })], 900, { grow: true }),
-    lc([lp("p-peaks", 360, { grow: true }), lp("p-readout", 300)], SIDE, { minW: 330 })]),
-  // TRLC-LINKS: REQ-DSO-219
-  measure: () => lr([
-    lc([lp("p-meas-scope", 400, { grow: true, min: 200 }), lp("p-stats", 300, { minW: 440, min: 120 })], 900, { grow: true }),
-    lc([lp("p-cursors", 218), lp("p-mask", 300, { grow: true }), lp("p-acq", 196), lp("p-sr", 330, { collapsed: true }), lp("p-prec", 230, { collapsed: true })], SIDE, { minW: 330 })]),
-  // TRLC-LINKS: REQ-DSO-219
-  compare: () => lr([
-    lc([lp("p-cmp-scope", 500, { grow: true, min: 200 }), lp("p-diff", 150, { minW: 380, min: 100 })], 900, { grow: true }),
-    lc([lp("p-refs", 222), lp("p-math", 104), lp("p-mask", 300, { grow: true })], SIDE, { minW: 330 })]),
-  // TRLC-LINKS: REQ-DSO-274
-  sound: () => lr([
-    lc([lp("p-snd-listen", 168, { min: 120 }), lp("p-snd-view", 470, { grow: true, min: 200 }), lp("p-snd-ctx", 150, { min: 80 })], 900, { grow: true }),
-    lc([lp("p-snd-tuner", 270), lp("p-snd-meters", 196), lp("p-snd-read", 300, { grow: true })], SIDE, { minW: 330 })]),
+  scope: { left: [{ display: true, grow: true }], side: ["p-quick", "p-trig", "p-vert", "p-acq"], view: "scopeViewWrap" },
+  bus: { left: [{ display: true, grow: true }, { pane: "p-packets", size: 262, min: 90 }], side: ["p-decoder", "p-match"], view: "busViewWrap" },
+  spectrum: { left: [{ display: true, grow: true }, { pane: "p-time", size: 172, min: 90 }], side: ["p-peaks", "p-tone", "p-readout"], view: "specViewWrap" },
+  measure: { left: [{ display: true, grow: true }, { pane: "p-stats", size: 166, min: 90 }], side: ["p-cursors", "p-mctl", "p-acq", "p-mask", "p-sr", "p-prec"], view: "measViewWrap", collapsed: ["p-sr", "p-prec"] },
+  compare: { left: [{ display: true, grow: true }, { pane: "p-diff", size: 116, min: 80 }], side: ["p-refs", "p-math", "p-mask", "p-masterp"], view: "cmpViewWrap" },
+  sound: { left: [{ pane: "p-snd-listen", size: 160, min: 110 }, { pane: "p-snd-view", grow: true }, { pane: "p-snd-ctx", size: 150, min: 70 }], side: ["p-snd-na", "p-snd-tuner", "p-snd-meters", "p-snd-read"] },
 };
-const SCOPE_PANES = { scope: "p-scope", bus: "p-bus-scope", spectrum: "p-analysis", measure: "p-meas-scope", compare: "p-cmp-scope" };
+// EDITORS are the contextual panels that open at the top of the inspector.
+const EDITORS = ["p-horiz", "p-setups", "p-export", "p-master"];
+// PGAP is the gap between columns and panels; MIN_PLOT_W the narrowest the
+// left column gets beside All settings.
+const PGAP = 5, MIN_PLOT_W = 560;
 
 // The per-workspace screen view and sub-views. Only the view is per workspace:
 // the instrument (and its settings) is one.
 const WSV = { scope: "YT", bus: "YT", spectrum: "FFT", measure: "YT", compare: "YT", sound: "SOUND" };
-const ws = { cur: null, trees: {}, built: {}, maxed: {}, busView: "packets", measView: "stats", flashT: 0 };
+const ws = { cur: null, built: {}, lay: {}, maxed: {}, busView: "packets", measView: "stats", flashT: 0, editor: null, editorBack: null };
 // Workspace modules (app_bus.js, app_spectrum.js…) register enter/leave/view
 // hooks here; setWs and setWsView call them in order. WS_TICKS run once per
 // rendered frame (scheduleRender) and must stay cheap.
@@ -77,240 +62,252 @@ const WS_HOOKS = [], WS_TICKS = [];
 // TRLC-LINKS: REQ-DSO-219
 function wsTick(now) { for (const f of WS_TICKS) f(now); }
 
-// ---- pane engine ----------------------------------------------------------------
-const PHEAD = 30, PGAP = 6;
-// TRLC-LINKS: REQ-DSO-219
-const isOpen = (n) => n.kind === "split" || !n.collapsed;
-// minOf: the smallest a node can be along dir — a split sums its children along
-// its own axis and takes the largest across it, so nothing inside is clipped.
-// TRLC-LINKS: REQ-DSO-219
-function minOf(n, dir) {
-  if (n.kind === "pane") return n.collapsed ? PHEAD : dir === "row" ? (n.minW || 200) : (n.min || 80);
-  const v = n.items.map((it) => minOf(it, dir));
-  const kids = n.dir === dir ? v.reduce((a, b) => a + b, 0) + PGAP * (v.length - 1) : Math.max(...v);
-  return Math.max(kids, (dir === "row" ? n.minW : n.min) || 0); // a split's own minimum (the side column's)
-}
-// TRLC-LINKS: REQ-DSO-219
-function growOf(node) {
-  const g = node.items.find((x) => x.grow) || node.items[0];
-  return isOpen(g) ? g : (node.items.find(isOpen) || g);
-}
-// TRLC-LINKS: REQ-DSO-219
-function neighbours(node, gi) {
-  let a = null, b = null;
-  for (let j = gi - 1; j >= 0; j--) if (isOpen(node.items[j])) { a = node.items[j]; break; }
-  for (let j = gi; j < node.items.length; j++) if (isOpen(node.items[j])) { b = node.items[j]; break; }
-  return a && b ? [a, b] : null;
-}
-// TRLC-LINKS: REQ-DSO-219
-function applySizes(node) {
-  const grow = growOf(node);
-  for (const it of node.items) {
-    const shut = it.kind === "pane" && !!it.collapsed;
-    it.el.style.flex = shut ? "0 0 " + PHEAD + "px" : it === grow ? "1 1 0px" : "0 1 " + Math.round(Math.max(minOf(it, node.dir), it.size)) + "px";
-    it.el.style[node.dir === "row" ? "minWidth" : "minHeight"] = minOf(it, node.dir) + "px";
-    if (it.kind === "pane") { it.el.classList.toggle("is-collapsed", shut); syncCaret(it); }
-  }
-  node.gutters.forEach((g, i) => {
-    const ok = !!neighbours(node, i + 1);
-    g.classList.toggle("is-idle", !ok);
-    g.tabIndex = ok ? 0 : -1;
-  });
-}
-// TRLC-LINKS: REQ-DSO-219
-function syncCaret(n) {
-  const pane = $(n.pane);
-  if (!pane || pane.parentElement !== n.el) return;
-  const c = pane.querySelector(":scope > .ph > .pc");
-  if (!c) return;
-  c.textContent = n.collapsed ? "▸" : "▾";
-  c.setAttribute("aria-expanded", String(!n.collapsed));
-  const t = pane.dataset.title || "pane";
-  c.setAttribute("aria-label", (n.collapsed ? "Expand " : "Collapse ") + t);
-  c.title = n.collapsed ? "Expand this pane" : "Collapse this pane";
-}
-// TRLC-LINKS: REQ-DSO-219
-function resizePair(node, gi, delta, base) {
-  const pair = neighbours(node, gi);
-  if (!pair) return;
-  const [a, b] = pair, dir = node.dir, grow = growOf(node);
-  const lo = minOf(a, dir), hi = base.a0 + base.b0 - minOf(b, dir);
-  if (hi < lo) return;
-  const na = Math.max(lo, Math.min(hi, base.a0 + delta));
-  if (a !== grow) a.size = na;
-  if (b !== grow) b.size = base.a0 + base.b0 - na;
-  applySizes(node);
-}
-// TRLC-LINKS: REQ-DSO-219
-function pairBase(node, gi) {
-  const p = neighbours(node, gi);
-  if (!p) return null;
-  // TRLC-LINKS: REQ-DSO-219
-  const m = (el) => el.getBoundingClientRect()[node.dir === "row" ? "width" : "height"];
-  return { a0: m(p[0].el), b0: m(p[1].el) };
-}
-// TRLC-LINKS: REQ-DSO-219
-function resetSplit(node) {
-  for (const it of node.items) { it.size = it.def; if (it.kind === "pane") it.collapsed = it.defCollapsed; }
-  applySizes(node);
-}
-// TRLC-LINKS: REQ-DSO-219
-function makeGutter(node, gi) {
-  const vert = node.dir === "row";
-  const g = document.createElement("div");
-  g.className = "gut";
-  g.setAttribute("role", "separator");
-  g.setAttribute("aria-orientation", vert ? "vertical" : "horizontal");
-  g.setAttribute("aria-label", "Resize panes");
-  g.title = "Drag to resize, double-click to reset";
-  g.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0) return;
-    ev.preventDefault();
-    const base = pairBase(node, gi);
-    if (!base) return;
-    const p0 = vert ? ev.clientX : ev.clientY;
-    g.classList.add("is-drag");
-    try { g.setPointerCapture(ev.pointerId); } catch (e) { /* synthetic pointer */ }
-    // TRLC-LINKS: REQ-DSO-219
-    const move = (e2) => { if (e2.pointerId === ev.pointerId) resizePair(node, gi, (vert ? e2.clientX : e2.clientY) - p0, base); };
-    // TRLC-LINKS: REQ-DSO-219
-    const end = (e2) => {
-      if (e2.pointerId !== ev.pointerId) return;
-      g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", end); g.removeEventListener("pointercancel", end);
-      g.classList.remove("is-drag");
-    };
-    g.addEventListener("pointermove", move); g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
-  });
-  g.addEventListener("dblclick", () => resetSplit(node));
-  g.addEventListener("keydown", (ev) => {
-    let d = 0;
-    if ((vert && ev.key === "ArrowLeft") || (!vert && ev.key === "ArrowUp")) d = -1;
-    else if ((vert && ev.key === "ArrowRight") || (!vert && ev.key === "ArrowDown")) d = 1;
-    else if (ev.key === "Enter" || ev.key === "Home") { ev.preventDefault(); ev.stopPropagation(); resetSplit(node); return; }
-    if (!d) return;
-    ev.preventDefault(); ev.stopPropagation();
-    const base = pairBase(node, gi);
-    if (base) resizePair(node, gi, d * (ev.shiftKey ? 64 : 16), base);
-  });
-  return g;
-}
-// TRLC-LINKS: REQ-DSO-219
-function buildNode(wsId, node, parent) {
-  node.parent = parent; node.def = node.size; node.ws = wsId;
-  if (node.kind === "pane") {
-    node.defCollapsed = !!node.collapsed;
-    const slot = document.createElement("div");
-    slot.className = "slot";
-    slot.dataset.pane = node.pane;
-    slot._node = node;
-    node.el = slot;
-    return slot;
-  }
-  const el = document.createElement("div");
-  el.className = "split " + node.dir;
-  node.el = el; node.gutters = [];
-  node.items.forEach((it, i) => {
-    if (i) { const g = makeGutter(node, i); node.gutters.push(g); el.appendChild(g); }
-    el.appendChild(buildNode(wsId, it, node));
-  });
-  return el;
-}
-// TRLC-LINKS: REQ-DSO-219
-function leaves(node, out) {
-  out = out || [];
-  if (node.kind === "pane") out.push(node); else node.items.forEach((n) => leaves(n, out));
-  return out;
-}
-// TRLC-LINKS: REQ-DSO-219
-function sizeTree(node) { if (node.kind !== "split") return; node.items.forEach(sizeTree); applySizes(node); }
-
-// placePanes moves each pane of a workspace into its slot. Panes shared by two
-// workspaces (Acquisition, Mask & zones) move to whichever is shown.
-// TRLC-LINKS: REQ-DSO-219
-function placePanes(wsId) {
-  for (const n of leaves(ws.trees[wsId])) {
-    const pane = $(n.pane);
-    if (pane && pane.parentElement !== n.el) n.el.appendChild(pane);
-  }
-  sizeTree(ws.trees[wsId]);
-}
-
-// TRLC-LINKS: REQ-DSO-219
-function paneNode(pane) { const s = pane && pane.parentElement; return s && s._node ? s._node : null; }
-
-// TRLC-LINKS: REQ-DSO-219
-function toggleCollapse(n, force) {
-  const want = force === undefined ? !n.collapsed : !!force;
-  if (want === !!n.collapsed) return;
-  if (want && ws.maxed[n.ws] === n) toggleMax(n);
-  if (want && !n.parent.items.some((x) => x !== n && isOpen(x))) { toast("The last open pane of a column stays open"); return; }
-  if (!want) n.size = n.def;
-  n.collapsed = want;
-  applySizes(n.parent);
-}
-// toggleMax lays a pane over its whole workspace (double-click its title); again,
-// or Esc, restores it.
-// TRLC-LINKS: REQ-DSO-219
-function toggleMax(n) {
-  const cur = ws.maxed[n.ws];
-  if (cur) {
-    cur.el.classList.remove("is-max");
-    ws.maxed[n.ws] = null;
-    if (cur === n) { maxInert(n.ws); return; }
-  }
-  if (n.collapsed) toggleCollapse(n, false);
-  n.el.classList.add("is-max");
-  ws.maxed[n.ws] = n;
-  maxInert(n.ws);
-}
-
-// maxInert makes the panes a maximized one lies over inert (no focus, no
-// clicks: Tab went on through controls nobody could see), and lets them be
-// again once it is restored.
-// TRLC-LINKS: REQ-DSO-219
-function maxInert(id) {
-  const m = ws.maxed[id], root = $("ws-" + id);
-  if (!root) return;
-  for (const s of root.querySelectorAll(".slot")) s.inert = !!m && s !== m.el && !s.contains(m.el) && !m.el.contains(s);
-}
-
-// Every pane header gets a caret (collapse), a double-click (maximize) and a
-// click-to-expand while collapsed.
-// TRLC-LINKS: REQ-DSO-219
-function decoratePane(pane) {
-  const ph = pane.querySelector(":scope > .ph");
-  if (!ph || ph.querySelector(":scope > .pc")) return;
-  const c = document.createElement("button");
-  c.type = "button"; c.className = "pc"; c.textContent = "▾";
-  c.setAttribute("aria-expanded", "true");
-  ph.insertBefore(c, ph.firstChild);
-  c.addEventListener("click", (ev) => { ev.stopPropagation(); const n = paneNode(pane); if (n) toggleCollapse(n); });
-  ph.addEventListener("click", (ev) => {
-    const n = paneNode(pane);
-    if (n && n.collapsed && !ev.target.closest(".pa")) toggleCollapse(n, false);
-  });
-  ph.addEventListener("dblclick", (ev) => {
-    if (ev.target.closest(".pa, .pc, button, select, input")) return;
-    const n = paneNode(pane);
-    if (n) toggleMax(n);
-  });
-  const t = ph.querySelector(".pt");
-  if (t) t.title = "Double-click the title bar to maximize this pane (Esc restores)";
-}
-
-// ---- workspace switching ------------------------------------------------------------
-// TRLC-LINKS: REQ-DSO-219
+// ---- layout -----------------------------------------------------------------------
+// wsBuild makes a workspace's two columns once: the left column's slots and
+// gutters, and the inspector.
+// TRLC-LINKS: REQ-DSO-308, REQ-DSO-219
 function wsBuild(id) {
   if (ws.built[id]) return;
-  const tree = WS_LAYOUT[id]();
-  ws.trees[id] = tree;
-  $("ws-" + id).appendChild(buildNode(id, tree, null));
+  const L = WS_LAYOUT[id], root = $("ws-" + id);
+  const wl = document.createElement("div");
+  wl.className = "wl";
+  const items = L.left.map((it) => Object.assign({ def: it.size }, it));
+  items.forEach((it, i) => {
+    if (i) wl.appendChild(makeGutter(id, items, i));
+    const slot = document.createElement("div");
+    slot.className = "slot" + (it.grow ? " grow" : " lower");
+    if (it.pane) slot.dataset.pane = it.pane; else slot.dataset.display = "1";
+    it.el = slot;
+    wl.appendChild(slot);
+  });
+  const insp = document.createElement("div");
+  insp.className = "insp";
+  insp.setAttribute("role", "region");
+  insp.setAttribute("aria-label", "Inspector");
+  root.append(wl, insp);
+  root.classList.toggle("no-insp", !L.side.length);
+  ws.lay[id] = { items, wl, insp };
+  for (const p of L.collapsed || []) setCollapsed($(p), true);
   ws.built[id] = true;
 }
 
-// setWs shows a workspace: its panes, the scope display in its scope pane, the
-// view it had, and its activity. Settings are untouched (one instrument).
+// sizeLeft writes each left-column slot's flex from its size (a pane keeps its
+// size across workspace changes: REQ-DSO-308).
+// TRLC-LINKS: REQ-DSO-308
+function sizeLeft(id) {
+  const lay = ws.lay[id];
+  if (!lay) return;
+  const m = ws.maxed[id];
+  for (const it of lay.items) {
+    const pane = it.pane && $(it.pane), shut = !!(pane && pane.classList.contains("is-collapsed"));
+    const away = !!m && (m === "plot" ? !!it.pane : it.pane !== m);
+    it.el.style.display = away ? "none" : "";
+    it.el.classList.toggle("is-collapsed", shut);
+    it.el.style.flex = it.grow || (m && m === it.pane) ? "1 1 0px" : shut ? "0 0 auto" : "0 0 " + Math.round(Math.max(it.min || 60, it.size)) + "px";
+  }
+  for (const g of lay.wl.querySelectorAll(":scope > .gut")) g.style.display = m ? "none" : "";
+}
+
+// lowerRoom gives a lower panel at least frac of the column while room is
+// true (BUS's eye and Visual views) and its own size back after.
+// TRLC-LINKS: REQ-DSO-308
+function lowerRoom(paneId, room, frac) {
+  const id = wsOfPane(paneId), lay = id && ws.lay[id];
+  const it = lay && lay.items.find((x) => x.pane === paneId);
+  if (!it) return;
+  if (room) {
+    const col = lay.wl.getBoundingClientRect().height;
+    if (it.sizeBefore === undefined) it.sizeBefore = it.size;
+    it.size = Math.max(it.size, Math.round(col * (frac || 0.55)));
+  } else if (it.sizeBefore !== undefined) { it.size = it.sizeBefore; delete it.sizeBefore; }
+  sizeLeft(id);
+}
+
+// makeGutter is the separator above left item i: drag, arrows or Home/Enter
+// (reset) resize the lower panel; the plot takes the rest.
+// TRLC-LINKS: REQ-DSO-308, REQ-DSO-317
+function makeGutter(id, items, i) {
+  const g = document.createElement("div");
+  g.className = "gut";
+  g.tabIndex = 0;
+  g.setAttribute("role", "separator");
+  g.setAttribute("aria-orientation", "horizontal");
+  g.setAttribute("aria-label", "Resize the panel below the plot");
+  g.title = "Drag to resize, double-click to reset";
+  // the item that keeps a pixel size: the one after the gutter unless it grows
+  // TRLC-LINKS: REQ-DSO-308
+  const sized = () => (items[i].grow ? items[i - 1] : items[i]);
+  // TRLC-LINKS: REQ-DSO-308
+  const sign = () => (items[i].grow ? 1 : -1); // dragging down grows the item above
+  // TRLC-LINKS: REQ-DSO-308
+  const setSize = (v) => {
+    const it = sized(), col = ws.lay[id].wl.clientHeight;
+    it.size = Math.max(it.min || 60, Math.min(col - 200, v));
+    sizeLeft(id);
+  };
+  g.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const y0 = ev.clientY, s0 = sized().el.getBoundingClientRect().height;
+    g.classList.add("is-drag");
+    try { g.setPointerCapture(ev.pointerId); } catch (e) { /* synthetic pointer */ }
+    // TRLC-LINKS: REQ-DSO-308
+    const move = (e2) => setSize(s0 + sign() * (e2.clientY - y0));
+    // TRLC-LINKS: REQ-DSO-308
+    const end = () => { g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", end); g.removeEventListener("pointercancel", end); g.classList.remove("is-drag"); };
+    g.addEventListener("pointermove", move); g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
+  });
+  g.addEventListener("dblclick", () => { const it = sized(); it.size = it.def; sizeLeft(id); });
+  g.addEventListener("keydown", (ev) => {
+    let d = 0;
+    if (ev.key === "ArrowUp") d = -1; else if (ev.key === "ArrowDown") d = 1;
+    else if (ev.key === "Enter" || ev.key === "Home") { ev.preventDefault(); ev.stopPropagation(); const it = sized(); it.size = it.def; sizeLeft(id); return; }
+    if (!d) return;
+    ev.preventDefault(); ev.stopPropagation();
+    setSize(sized().size + sign() * d * (ev.shiftKey ? 64 : 16));
+  });
+  return g;
+}
+
+// placePanes moves the plot and each pane of a workspace into place. Panes
+// shared by two workspaces (Acquisition, Mask test) move to whichever is shown.
+// TRLC-LINKS: REQ-DSO-308
+function placePanes(id) {
+  const L = WS_LAYOUT[id], lay = ws.lay[id];
+  for (const it of lay.items) {
+    const el = it.pane ? $(it.pane) : $("display");
+    if (el && el.parentElement !== it.el) it.el.appendChild(el);
+  }
+  // the inspector: an open editor first, then the panels in their order
+  const want = (ws.editor ? [ws.editor] : []).concat(L.side.map((p) => $(p)).filter(Boolean));
+  const have = [...lay.insp.children];
+  if (want.length !== have.length || want.some((p, k) => have[k] !== p)) for (const p of want) lay.insp.appendChild(p);
+  // the toolbar's view chooser
+  const bv = $("barView"), vw = L.view && $(L.view);
+  for (const c of [...bv.children]) if (c !== vw) $("panelib").appendChild(c);
+  if (vw && vw.parentElement !== bv) bv.appendChild(vw);
+  sizeLeft(id);
+}
+
+// paneOf is the pane (or editor) an element lies in.
 // TRLC-LINKS: REQ-DSO-219
+function paneOf(el) { return el ? el.closest(".pane") : null; }
+
+// setCollapsed shuts or opens a panel (its caret); a lower panel gives the
+// plot its room while shut.
+// TRLC-LINKS: REQ-DSO-308
+function setCollapsed(pane, shut) {
+  if (!pane) return;
+  pane.classList.toggle("is-collapsed", !!shut);
+  const c = pane.querySelector(":scope > .ph > .pc");
+  if (c) {
+    c.textContent = shut ? "▸" : "▾";
+    c.setAttribute("aria-expanded", String(!shut));
+    c.setAttribute("aria-label", (shut ? "Expand " : "Collapse ") + (pane.dataset.title || "panel"));
+  }
+  if (ws.cur) sizeLeft(ws.cur);
+}
+
+// toggleMax lays the plot ("plot") or a lower panel over the whole workspace:
+// the inspector and the other left panels step aside. null restores.
+// TRLC-LINKS: REQ-DSO-308, REQ-DSO-317
+function toggleMax(what) {
+  const id = ws.cur, root = $("ws-" + id);
+  if (!root) return;
+  const next = what || null;
+  ws.maxed[id] = next;
+  root.classList.toggle("is-max", !!next);
+  sizeLeft(id);
+  const mb = $("maxBtn");
+  if (mb) {
+    mb.setAttribute("aria-pressed", String(next === "plot"));
+    mb.setAttribute("aria-label", next === "plot" ? "Restore the inspector" : "Maximize the plot");
+    mb.title = next === "plot" ? "Restore the inspector (Esc)" : "Maximize the plot";
+    mb.classList.toggle("on", next === "plot");
+  }
+  maxInert(id);
+}
+
+// maxInert makes what a maximized item lies over inert (no focus, no clicks).
+// TRLC-LINKS: REQ-DSO-317
+function maxInert(id) {
+  const lay = ws.lay[id];
+  if (!lay) return;
+  const m = ws.maxed[id];
+  lay.insp.inert = !!m;
+  for (const it of lay.items) it.el.inert = !!m && (m === "plot" ? !!it.pane : it.pane !== m);
+}
+
+// Every pane header gets a caret (collapse) and a click-to-expand while
+// collapsed; a lower panel's title maximizes it on a double-click.
+// TRLC-LINKS: REQ-DSO-308
+function decoratePane(pane) {
+  const ph = pane.querySelector(":scope > .ph");
+  if (!ph || ph.querySelector(":scope > .pc") || pane.classList.contains("ed")) return; // an editor closes, it does not fold
+  const c = document.createElement("button");
+  c.type = "button"; c.className = "pc"; c.textContent = "▾";
+  c.setAttribute("aria-expanded", "true");
+  c.setAttribute("aria-label", "Collapse " + (pane.dataset.title || "panel"));
+  ph.insertBefore(c, ph.firstChild);
+  c.addEventListener("click", (ev) => { ev.stopPropagation(); setCollapsed(pane, !pane.classList.contains("is-collapsed")); });
+  ph.addEventListener("click", (ev) => {
+    if (pane.classList.contains("is-collapsed") && !ev.target.closest(".pa")) setCollapsed(pane, false);
+  });
+  if (pane.classList.contains("lowp")) {
+    ph.addEventListener("dblclick", (ev) => {
+      if (ev.target.closest(".pa, .pc, button, select, input")) return;
+      toggleMax(ws.maxed[ws.cur] === pane.id ? null : pane.id);
+    });
+    const t = ph.querySelector(".pt");
+    if (t) t.title = "Double-click the title to give this panel the whole column (Esc restores)";
+  }
+}
+
+// ---- contextual editors -----------------------------------------------------------
+// openEditor shows an editor at the top of the inspector (one at a time) and
+// focuses it; closeEditor removes it and gives focus back to its opener.
+// TRLC-LINKS: REQ-DSO-317, REQ-DSO-308
+function openEditor(id, opener) {
+  const ed = $(id);
+  if (!ed) return;
+  if (ws.editor && ws.editor !== ed) closeEditor(true);
+  if (ws.cur === "sound") setWs("scope");
+  if (ws.maxed[ws.cur]) toggleMax(null);
+  ws.editor = ed;
+  ws.editorBack = opener || document.activeElement;
+  document.body.dataset.editor = id;
+  for (const b of document.querySelectorAll("[data-editor]")) if (b.dataset.editor === id) b.setAttribute("aria-expanded", "true");
+  placePanes(ws.cur);
+  ws.lay[ws.cur].insp.scrollTop = 0;
+  for (const h of WS_HOOKS) if (h.editor) h.editor(id, true);
+  const first = ed.querySelector(".pb [data-autofocus]") || ed.querySelector(".pb button:not([disabled]):not([hidden]), .pb select, .pb input:not([type=range])");
+  if (first) { try { first.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+}
+// TRLC-LINKS: REQ-DSO-317
+function closeEditor(silent) {
+  const ed = ws.editor;
+  if (!ed) return false;
+  ws.editor = null;
+  delete document.body.dataset.editor;
+  for (const b of document.querySelectorAll("[data-editor]")) if (b.dataset.editor === ed.id) b.setAttribute("aria-expanded", "false");
+  $("panelib").appendChild(ed);
+  for (const h of WS_HOOKS) if (h.editor) h.editor(ed.id, false);
+  const back = ws.editorBack;
+  ws.editorBack = null;
+  if (!silent && back && back.isConnected && back.getClientRects().length) { try { back.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+  return true;
+}
+// TRLC-LINKS: REQ-DSO-317
+function toggleEditor(id, opener) { if (ws.editor && ws.editor.id === id) closeEditor(); else openEditor(id, opener); }
+for (const id of EDITORS) {
+  const ed = $(id);
+  if (ed) ed.addEventListener("click", (ev) => { if (ev.target.closest("[data-close]")) closeEditor(); });
+}
+
+// ---- workspace switching ------------------------------------------------------------
+// setWs shows a workspace: its panes, the plot in its column, the view it had,
+// and its activity. Settings are untouched (one instrument).
+// TRLC-LINKS: REQ-DSO-219, REQ-DSO-308
 function setWs(id) {
   if (!WSBY[id] || id === ws.cur) return;
   const prev = ws.cur;
@@ -318,6 +315,10 @@ function setWs(id) {
   const a = document.activeElement;
   const stranded = !!(prev && a && $("ws-" + prev).contains(a));
   if (prev) for (const h of WS_HOOKS) if (h.leave) h.leave(prev, id);
+  // an editor belongs to the workspace it was opened in, except Setups and
+  // Export, which follow the page
+  if (ws.editor && !["p-setups", "p-export"].includes(ws.editor.id)) closeEditor(true);
+  if (ws.editor && id === "sound") closeEditor(true);
   ws.cur = id;
   for (const w of WSDEF) {
     $("ws-" + w.id).hidden = w.id !== id;
@@ -327,13 +328,6 @@ function setWs(id) {
   }
   document.body.dataset.ws = id;
   placePanes(id);
-  // the one scope display moves into this workspace's scope pane (SOUND has
-  // none: the audio stream owns the fabric while it is shown)
-  const sp = SCOPE_PANES[id] ? $(SCOPE_PANES[id]) : null;
-  const slot = sp && sp.querySelector("[data-scope-slot]");
-  if (slot && $("scopeunit").parentElement !== slot) slot.appendChild($("scopeunit"));
-  const tools = sp && sp.querySelector("[data-tools-slot]");
-  if (tools && $("scopetools").parentElement !== tools) tools.appendChild($("scopetools"));
   if (stranded) { try { $("tab-" + id).focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
   popClose();
   applyWsView(id);
@@ -368,45 +362,54 @@ function setWsView(v) {
 // TRLC-LINKS: REQ-DSO-219
 function anaTools(v) {
   for (const t of document.querySelectorAll(".anatools")) t.hidden = t.dataset.ana !== v;
-  const sub = { FFT: "FFT of the shown channels (Hann window, dB re each channel's peak)", SPG: "the spectrum over time, newest on top", BODE: "gain and phase against log frequency" }[v] || "";
-  $("anaSub").textContent = sub;
 }
 
 // "Again": pressing the shown workspace's key once more shows its next view,
-// as F1-F5 do on the scope.
-// TRLC-LINKS: REQ-DSO-219
+// as F1-F5 do on the scope. COMPARE's again opens the master review and
+// changes no view; Start is a separate press after the key is released.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-218
 function wsAgain(id) {
   if (id === "scope") setWsView(WSV.scope === "XY" ? "YT" : "XY");
   else if (id === "bus") busSetView({ packets: "eye", eye: "stream", stream: "visual", visual: "packets" }[ws.busView] || "eye");
   else if (id === "spectrum") setWsView({ FFT: "SPG", SPG: "BODE", BODE: "FFT" }[WSV.spectrum] || "FFT");
   else if (id === "measure") measSetView(ws.measView === "stats" ? "values" : "stats");
-  else if (id === "compare") stackMaster();
+  else if (id === "compare") { if (typeof masterReview === "function") masterReview($("tab-compare"), true); }
   else if (id === "sound") sndNextView();
 }
 
-// TRLC-LINKS: REQ-DSO-219
+// wsKey is a workspace key: the shown one again shows its next view. Alt+6
+// on a scope without SOUND keeps the current workspace and says why.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-313
 function wsKey(id) {
+  if (id === "sound" && typeof soundNA === "function" && soundNA()) {
+    toast("SOUND is unavailable on this scope: " + soundNA() + ".", "warn");
+    return;
+  }
   if (ws.cur === id) wsAgain(id); else setWs(id);
 }
 
 // WS_DOT_SHOWN is each tab's dot state as last written.
 const WS_DOT_SHOWN = {};
 // wsDots marks a workspace whose feature is active (decoding, a running mask
-// test, a shown reference…): a dot on its tab, red when the mask test fails.
-// TRLC-LINKS: REQ-DSO-219
+// test, a shown reference…): a dot on its tab, red when the mask test fails;
+// a workspace the scope cannot run is drawn dimmed with its reason.
+// TRLC-LINKS: REQ-DSO-219, REQ-DSO-313
 function wsDots() {
-  // TRLC-LINKS: REQ-DSO-219
+  // TRLC-LINKS: REQ-DSO-219, REQ-DSO-313
   const set = (id, on, bad, why) => {
     // a tab is written only when its state changes: this runs every second
-    const key = (on ? "1" : "0") + (bad ? "1" : "0") + (on && why ? why : "");
+    const na = id === "sound" && typeof soundNA === "function" ? soundNA() : "";
+    const key = (on ? "1" : "0") + (bad ? "1" : "0") + (on && why ? why : "") + na;
     if (WS_DOT_SHOWN[id] === key) return;
     const t = $("tab-" + id);
     if (!t) return;
     WS_DOT_SHOWN[id] = key;
     const dot = t.querySelector(".tdot");
     dot.hidden = !on; dot.classList.toggle("is-bad", !!bad);
+    t.classList.toggle("na", !!na);
+    if (na) t.setAttribute("aria-description", "unavailable: " + na); else t.removeAttribute("aria-description");
     const w = WSBY[id];
-    t.title = w.blurb + " Again: " + w.again + "." + (on && why ? " Now: " + why + "." : "") + " Key: " + w.alt + ".";
+    t.title = (na ? "Unavailable on this scope: " + na + ". " : "") + w.blurb + " Again: " + w.again + "." + (on && why ? " Now: " + why + "." : "") + " Key: " + w.alt + ".";
   };
   const decoding = typeof dcfg !== "undefined" && dcfg.proto !== "off";
   const serial = typeof stArmed === "function" && stArmed();
@@ -426,45 +429,56 @@ function wsDots() {
 }
 setInterval(wsDots, 1000);
 
-// revealControl shows the workspace, view and pane where an element lives, so
+// wsOfPane is the workspace that lays a pane out: the current one when it
+// does, else the first that does.
+// TRLC-LINKS: REQ-DSO-219
+function wsOfPane(pid) {
+  // TRLC-LINKS: REQ-DSO-219
+  const has = (w) => WS_LAYOUT[w].side.includes(pid) || WS_LAYOUT[w].left.some((it) => it.pane === pid);
+  if (ws.cur && has(ws.cur)) return ws.cur;
+  return WSDEF.map((w) => w.id).find(has) || null;
+}
+
+// VIEW_WS: the workspace whose toolbar shows a view chooser.
+const VIEW_WS = Object.fromEntries(Object.entries(WS_LAYOUT).filter(([, L]) => L.view).map(([id, L]) => [L.view, id]));
+
+// revealControl shows the workspace, view and panel where an element lives, so
 // it is visible and can take focus (All settings' "go" arrows use it).
 // TRLC-LINKS: REQ-DSO-219
 function revealControl(el) {
   if (!el) return false;
   if (el.closest("#strip, #top")) return true;
-  // a menu entry (Export, Setups): open its menu under its top-bar button
-  const pop = el.closest(".pop");
-  if (pop) {
-    const btn = $(pop.id === "exportpop" ? "exportBtn" : pop.id === "setpop" ? "setupsBtn" : "");
-    if (btn && pop.hidden) btn.click(); // as its button opens it (Setups reads the slots)
-    return !pop.hidden;
+  // a toolbar view chooser: its workspace
+  const vw = el.closest("#panelib > .hl, #barView > .hl");
+  if (vw && VIEW_WS[vw.id]) {
+    if (ws.cur !== VIEW_WS[vw.id]) setWs(VIEW_WS[vw.id]);
+    const at = el.closest(".anatools");
+    if (at && at.hidden) setWsView(at.dataset.ana);
+    return true;
   }
-  const pane = el.closest(".pane");
+  // the plot's toolbar: a workspace with the plot that shows the control
+  if (el.closest("#display")) {
+    if (ws.cur === "sound") setWs("scope");
+    if (!el.getClientRects().length) setWs("scope");
+    return true;
+  }
+  const pane = paneOf(el);
   if (!pane) return false;
-  let wsId = null;
-  const host = pane.closest(".ws");
-  if (host) wsId = host.id.replace(/^ws-/, "");
-  else {
-    // a pane still in the library or shared: find a workspace that lays it out
-    for (const w of WSDEF) if (leaves(WS_LAYOUT[w.id]()).some((n) => n.pane === pane.id)) { wsId = w.id; break; }
+  if (EDITORS.includes(pane.id)) {
+    if (ws.editor !== pane) openEditor(pane.id);
+  } else {
+    const wsId = wsOfPane(pane.id);
+    if (!wsId) return false;
+    if (ws.cur !== wsId) setWs(wsId);
   }
-  if (!wsId) return false;
-  // a shared pane already shown in the current workspace stays put
-  if (ws.cur !== wsId && !leaves(ws.trees[ws.cur] || { kind: "pane" }).some((n) => n.pane === pane.id)) setWs(wsId);
   const bv = el.closest(".bview");
   if (bv && bv.hidden) busSetView(bv.dataset.view);
-  const at = el.closest(".anatools");
-  if (at && at.hidden) setWsView(at.dataset.ana);
   if (el.closest("#valuesTable") && ws.measView !== "values") measSetView("values");
-  // controls a view hides: the peak controls under Bode, Persist on a spectrum
   if (!el.getClientRects().length) {
     if (el.closest("#p-peaks") && !el.closest("#bodeTable") && WSV.spectrum === "BODE") setWsView("FFT");
-    else if (el.closest("#scopetools") && ws.cur === "spectrum") { setWs("scope"); return revealControl(el); }
   }
-  const n = paneNode(pane);
-  if (n && n.collapsed) toggleCollapse(n, false);
-  const mx = ws.maxed[ws.cur];
-  if (mx && mx !== n) toggleMax(mx);
+  if (pane.classList.contains("is-collapsed")) setCollapsed(pane, false);
+  if (ws.maxed[ws.cur]) toggleMax(null);
   const q = el.closest(".qb");
   if (q && getComputedStyle(q).display === "none") return false;
   return true;
@@ -481,9 +495,11 @@ function flash(el) {
 // ---- keyboard ---------------------------------------------------------------------
 // One keydown handler for the whole app. Alt+1..6 are matched on the key CODE so
 // macOS Option+digit (which types a symbol) works too; F1-F5 are deliberately
-// not bound (F5 is the browser's reload). Single letters are ignored while
-// typing, and Space/Enter keep their meaning on a focused control.
-// TRLC-LINKS: REQ-DSO-219, REQ-DSO-204
+// not bound (F5 is the browser's reload). A held key is one press. Single
+// letters are ignored while typing, and Space/Enter keep their meaning on a
+// focused control. Esc: an uncommitted edit first (the field's own handler
+// stops the event), then the editor or menu, then a maximized pane.
+// TRLC-LINKS: REQ-DSO-317, REQ-DSO-211, REQ-DSO-204
 function wsKeydown(e) {
   const k = e.key;
   if (k === "Escape") {
@@ -491,7 +507,8 @@ function wsKeydown(e) {
     if (popOpenEl) { const b = popClose(); if (b) b.focus(); e.preventDefault(); return; }
     if (!$("ejBigWrap").classList.contains("hidden")) { $("ejBigWrap").classList.add("hidden"); e.preventDefault(); return; }
     if (typeof master !== "undefined" && master.busy) { masterCancel(); e.preventDefault(); return; }
-    if (ws.maxed[ws.cur] && !editableFocused()) { toggleMax(ws.maxed[ws.cur]); e.preventDefault(); return; }
+    if (ws.editor) { closeEditor(); e.preventDefault(); return; }
+    if (ws.maxed[ws.cur]) { toggleMax(null); e.preventDefault(); return; }
     return;
   }
   const dg = /^(?:Digit|Numpad)([1-6])$/.exec(e.code || "");
@@ -499,6 +516,7 @@ function wsKeydown(e) {
     // while typing, an Option+digit that produces a character belongs to the field
     if (editableFocused() && k.length === 1 && !/^[1-6]$/.test(k)) return;
     e.preventDefault();
+    if (e.repeat) return; // auto-repeat of a held key changes nothing
     wsKey(WSDEF[+dg[1] - 1].id);
     return;
   }
@@ -506,10 +524,11 @@ function wsKeydown(e) {
   if ($("help").classList.contains("show")) return;
   if (editableFocused() || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target;
-  if ((k === " " || k === "Enter") && t && t.closest && t.closest("button, [role=tab], [role=radio], [role=separator], a, summary")) return;
+  if ((k === " " || k === "Enter") && t && t.closest && t.closest("button, [role=tab], [role=radio], [role=separator], [role=option], a, summary, .mk")) return;
+  if (t && t.closest && t.closest("#marks .mk") && k.startsWith("Arrow")) return; // a focused marker steps itself
   const key = k.length === 1 ? k.toLowerCase() : k;
   const m = KEYMAP.find((x) => x.key === key || x.key === k);
-  if (m) { e.preventDefault(); m.run(); }
+  if (m) { e.preventDefault(); if (!e.repeat || key === "ArrowLeft" || key === "ArrowRight") m.run(); }
 }
 window.addEventListener("keydown", wsKeydown);
 
@@ -527,7 +546,7 @@ $("wstabs").addEventListener("keydown", (ev) => {
   setWs(WSDEF[j].id);
   $("tab-" + WSDEF[j].id).focus();
 });
-for (const w of WSDEF) $("tab-" + w.id).addEventListener("click", () => setWs(w.id));
+for (const w of WSDEF) $("tab-" + w.id).addEventListener("click", () => { if (ws.cur !== w.id) wsKey(w.id); });
 
 // ---- help sheet ---------------------------------------------------------------------
 let helpBack = null;
@@ -548,7 +567,8 @@ function toggleHelp(force) {
     $("helpKeys").innerHTML = `<tr><th colspan="2" class="cap">Keys</th></tr>` +
       rows([{ label: "Alt+1 – 6", desc: "Workspace; the shown workspace's key again shows its next view" },
         { label: "Ctrl+,", desc: "All settings" }]) + rows(KEYMAP) +
-      rows([{ label: "Esc", desc: "Close help, menus, a maximized pane; cancel a master" }]);
+      rows([{ label: "Esc", desc: "Cancel an edit, then close an editor or menu, then restore a maximized plot; cancel a master" },
+        { label: "Arrows", desc: "On a value field or a plot marker: step it (Shift: ten steps)" }]);
     $("helpMouse").innerHTML = `<tr><th colspan="2" class="cap">Mouse</th></tr>` +
       MOUSEMAP.map((x) => `<tr><td class="ml">${esc(x.label)}</td><td>${esc(x.desc)}</td></tr>`).join("");
     helpBack = document.activeElement;
@@ -573,6 +593,8 @@ $("help").addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventD
 $("viewScope").onchange = () => { if (ws.cur === "scope") setWsView($("viewScope").value); else { WSV.scope = $("viewScope").value; setWs("scope"); } };
 // TRLC-LINKS: REQ-DSO-219
 $("viewSpec").onchange = () => { if (ws.cur === "spectrum") setWsView($("viewSpec").value); else { WSV.spectrum = $("viewSpec").value; setWs("spectrum"); } };
+// TRLC-LINKS: REQ-DSO-308
+$("maxBtn").onclick = () => toggleMax(ws.maxed[ws.cur] === "plot" ? null : "plot");
 
 // Y / X / F (and the old view buttons) reach the workspace that owns the view.
 // TRLC-LINKS: REQ-DSO-219, REQ-DSO-204

@@ -79,8 +79,10 @@ const out = await page.evaluate(() => {
     meas: document.getElementById("measBody").innerHTML.replace(/>[^<]*</g, "><"),
     cursorRows: [...document.querySelectorAll("#curBody th")].map((th) => th.textContent),
     vgCells: document.querySelector(".vg").children.length,
-    brand: document.querySelector(".brand > span").textContent,
-    brandName: document.querySelector(".brand > b").textContent,
+    // the header names the project in bold and the model under it; the
+    // firmware's name is the model line's title ("<name> on the <model>")
+    brand: document.getElementById("modelLbl").textContent,
+    brandName: (document.getElementById("modelLbl").title || document.querySelector(".brand .bt > b").textContent).split(" on the ")[0],
     title: document.title,
   };
 });

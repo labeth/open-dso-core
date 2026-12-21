@@ -101,7 +101,7 @@ function masterSay(t, kind) {
 // TRLC-LINKS: REQ-DSO-218
 function masterUI() {
   const b = $("masterBtn");
-  b.textContent = master.busy ? "Cancel master" : "Stack master";
+  b.textContent = master.busy ? "Cancel master" : "Stack master…";
   b.classList.toggle("on", master.busy);
   wsDots();
 }
@@ -268,5 +268,139 @@ async function stackMaster() {
     masterUI();
   }
 }
-// TRLC-LINKS: REQ-DSO-218
-$("masterBtn").onclick = () => stackMaster();
+// ---- reviews: a separate activation after the opening one is released -------
+// releaseGate arms btn (Start, Replace) only after the activation that opened
+// its review has been released: a key held, auto-repeated or still down, or
+// the pointer press that opened it, never reaches the confirming button.
+// byKey: the review was opened from the keyboard (a key is still down).
+// TRLC-LINKS: REQ-DSO-218, REQ-DSO-306
+function releaseGate(btn, byKey) {
+  const g = { armed: !byKey, off: null };
+  btn.dataset.armed = g.armed ? "1" : "";
+  // TRLC-LINKS: REQ-DSO-306
+  const arm = () => { g.armed = true; btn.dataset.armed = "1"; g.off(); };
+  g.off = () => { window.removeEventListener("keyup", arm, true); window.removeEventListener("pointerup", arm, true); };
+  if (!g.armed) { window.addEventListener("keyup", arm, true); window.addEventListener("pointerup", arm, true); }
+  return g;
+}
+// openedByKey: the event that opened a review came from a key (a click a key
+// fires has detail 0).
+// TRLC-LINKS: REQ-DSO-306
+function openedByKey(ev) { return !ev || ev.type === "keydown" || (ev.type === "click" && ev.detail === 0); }
+
+// gateGuard makes a confirming button ignore auto-repeated keys and any
+// activation before its gate is armed.
+// TRLC-LINKS: REQ-DSO-218, REQ-DSO-306
+function gateGuard(btn, gateOf, run) {
+  btn.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e._repeat = true; } });
+  btn.addEventListener("click", (e) => {
+    const g = gateOf();
+    if (!g || !g.armed) { e.preventDefault(); return; }
+    run();
+  });
+}
+
+// ---- the master review (COMPARE again, or Stack master…) ---------------------
+let mrGate = null;
+// masterReview opens "Start master?" at the top of the inspector: what it
+// replaces (REF A), the trigger source and the depth, with the focus on
+// Cancel. Start takes effect only on its own activation after the opening key
+// or press is released; Cancel and Esc write nothing. Opening it changes no
+// view; while a master runs it says so and offers nothing to start.
+// TRLC-LINKS: REQ-DSO-218, REQ-DSO-306, REQ-DSO-302
+function masterReview(opener, fromKey) {
+  if (ws.cur !== "compare") setWs("compare");
+  const ev = window.event;
+  const byKey = !!fromKey || openedByKey(ev);
+  $("mrSrc").textContent = st ? chanName(trigChan()) : "—";
+  $("mrN").textContent = (+$("masterN").value || 64) + " captures";
+  const a = refs.A;
+  $("mrRef").textContent = a ? (a.label || refChans(a).map(chanName).join("+") || "stored") + " · replaced" : "empty";
+  $("mrStart").disabled = master.busy;
+  $("mrNote").textContent = master.busy ? "A master is running: Esc or Cancel master stops it." :
+    byKey ? "Start waits for the key to be released: a held key never starts it." : "Cancel writes nothing.";
+  if (mrGate) mrGate.off();
+  mrGate = releaseGate($("mrStart"), byKey);
+  openEditor("p-master", opener || $("masterBtn"));
+  $("mrCancel").focus({ preventScroll: true });
+}
+gateGuard($("mrStart"), () => mrGate, () => {
+  if (master.busy) return; // never a second master over a running one
+  if (mrGate) mrGate.off();
+  mrGate = null;
+  closeEditor();
+  stackMaster();
+});
+// TRLC-LINKS: REQ-DSO-218, REQ-DSO-306
+$("masterBtn").onclick = (e) => { if (master.busy) masterCancel(); else masterReview($("masterBtn"), openedByKey(e)); };
+$("masterBtn").dataset.editor = "p-master";
+WS_HOOKS.push({
+  // TRLC-LINKS: REQ-DSO-306
+  editor(id, open) { if (id === "p-master" && !open && mrGate) { mrGate.off(); mrGate = null; } },
+});
+
+// ---- storing over an occupied reference ---------------------------------------
+let refPending = null, refGate = null;
+// refStore stores the screen as REF slot: an empty slot at once; an occupied
+// one after the inline review names it and what replaces it, focus on Cancel.
+// TRLC-LINKS: REQ-DSO-306, REQ-DSO-227
+function refStore(slot, ev) {
+  if (!refs[slot]) { refConfirmClose(); saveRef(slot); return; }
+  refPending = slot;
+  const r = refs[slot];
+  $("refConfirmMsg").textContent = "Replace REF " + slot + " (" + (r.label || refChans(r).map(chanName).join("+") || "stored") + ") with the scope's screen now?";
+  $("refConfirmYes").textContent = "Replace " + slot;
+  if (refGate) refGate.off();
+  refGate = releaseGate($("refConfirmYes"), openedByKey(ev));
+  $("refConfirm").hidden = false;
+  $("refConfirmNo").focus({ preventScroll: true });
+}
+// TRLC-LINKS: REQ-DSO-306
+function refConfirmClose(back) {
+  const slot = refPending;
+  refPending = null;
+  if (refGate) { refGate.off(); refGate = null; }
+  $("refConfirm").hidden = true;
+  if (back && slot) $("refSave" + slot).focus({ preventScroll: true });
+}
+for (const slot of ["A", "B"]) $("refSave" + slot).onclick = (e) => refStore(slot, e);
+// TRLC-LINKS: REQ-DSO-306
+$("refConfirmNo").onclick = () => refConfirmClose(true);
+gateGuard($("refConfirmYes"), () => refGate, () => {
+  const slot = refPending;
+  refConfirmClose(true);
+  if (slot) saveRef(slot);
+});
+$("refConfirm").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); refConfirmClose(true); } });
+
+// ---- the toolbar's REF A / REF B / Math ------------------------------------------
+let cmpLastMath = "c1-c2";
+// cmpBar keeps the toolbar's toggles on what is shown.
+// TRLC-LINKS: REQ-DSO-218, REQ-DSO-203
+function cmpBar() {
+  for (const [id, on, dis] of [["cmpA", !!(refs.A && refs.A.show), !refs.A], ["cmpB", !!(refs.B && refs.B.show), !refs.B], ["cmpMath", mathFn !== "off", false]]) {
+    const b = $(id), v = String(on);
+    if (b.getAttribute("aria-pressed") !== v) b.setAttribute("aria-pressed", v);
+    if (b.disabled !== dis) b.disabled = dis;
+  }
+  $("cmpA").title = refs.A ? "Show or hide REF A" : "REF A is empty: Store A in the References panel";
+  $("cmpB").title = refs.B ? "Show or hide REF B" : "REF B is empty: Store B in the References panel";
+}
+for (const slot of ["A", "B"]) {
+  // TRLC-LINKS: REQ-DSO-203
+  $("cmp" + slot).onclick = () => { const r = refs[slot]; if (r) refAct(slot, r.show ? "hide" : "show"); };
+}
+// TRLC-LINKS: REQ-DSO-203
+$("cmpMath").onclick = () => {
+  const el = $("mathFn");
+  if (mathFn !== "off") cmpLastMath = mathFn;
+  el.value = mathFn !== "off" ? "off" : cmpLastMath;
+  el.dispatchEvent(new Event("change"));
+  cmpBar();
+};
+$("mathFn").addEventListener("change", () => { if ($("mathFn").value !== "off") cmpLastMath = $("mathFn").value; cmpBar(); });
+setInterval(() => { if (ws.cur === "compare") cmpBar(); }, 300);
+WS_HOOKS.push({
+  // TRLC-LINKS: REQ-DSO-203
+  enter(id) { if (id === "compare") cmpBar(); },
+});

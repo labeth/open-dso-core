@@ -112,8 +112,7 @@ async function sendBody(body, what) {
   if (autosetBusy && !await autosetDone) return { ok: false };
   try {
     const r = await (await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
-    if (r && r.ok === false && r.err) toast(what + ": " + r.err, "warn");
-    kickStatus();
+    kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
     return r;
   } catch (e) { return { ok: false }; }
 }
@@ -240,7 +239,8 @@ $("ePNG").onclick = () => {
 };
 // TRLC-LINKS: REQ-DSO-069
 $("eCSV").onclick = () => {
-  if (!frame || !frame.c1) return;
+  const plan = expCsvPlan(frame);
+  if (plan.why) { toast("CSV is unavailable: " + plan.why, "warn"); return; }
   // dt_s is the true capture pitch; col_span_s is a display nominal on the
   // 1–200 ns/div bands (2 ns/sample shown at 1 ns — see frameReply.DtS).
   // Fall back for client-synthesized frames and captures saved before dt_s.
@@ -265,7 +265,7 @@ $("eCSV").onclick = () => {
   const t0 = frame.edge_frac >= 0 ? frame.edge_frac * N * dt : 0;
   const invd = cols.filter((c) => c.inv).map((c) => "c" + c.k);
   rows[0] = "# " + scopeName() + " capture seq=" + frame.seq +
-    " tdiv_s=" + (frame.tdiv_s || 0) + cols.map((c) => " probe_c" + c.k + "=" + (st ? st["probe" + c.k] || 1 : 1)).join("") +
+    " tdiv_s=" + (frame.tdiv_s || 0) + " sample_interval_s=" + (dt * step) + " extent_s=" + (N * dt) + " stride=" + step + (frozen ? " held=1" : "") + cols.map((c) => " probe_c" + c.k + "=" + (st ? st["probe" + c.k] || 1 : 1)).join("") +
     (frame.edge_frac >= 0 ? " t0=trigger" : " t0=first_point") +
     (frame.peak_detect ? " peak_detect=1_rows_alternate_bucket_min_max" : "") +
     (step > 1 ? " decimated=" + step + "x_of_" + N + "_pts" : "") +
@@ -339,9 +339,110 @@ $("ePrint").onclick = async () => {
     if (/^PRINT/.test(n)) { toast("The scope could not save its screenshot (" + n + ")", "warn"); return; }
   }
 };
-// TRLC-LINKS: REQ-DSO-069
-$("exportBtn").onclick = () => popToggle($("exportpop"), $("exportBtn"));
-for (const id of ["ePNG", "eCSV", "eSR", "eVCD", "eWAV"]) $(id).addEventListener("click", () => popClose());
+// ---- the Export editor -----------------------------------------------------------
+// Export opens at the top of the inspector and holds the picture (Freeze: this
+// page only, nothing is sent), so the file is of the frame it names: PNG of
+// the plot as rendered, CSV of the held frame's arrays at their actual sample
+// interval, or the sigrok/VCD/WAV files and the scope's own Print.
+const expo = { froze: false, t: 0 };
+
+// expCsvPlan is the CSV the held frame gives: rows, stride and extent, or the
+// reason there is none.
+// TRLC-LINKS: REQ-DSO-314
+function expCsvPlan(f) {
+  if (!f) return { why: "There is no frame yet." };
+  if (!f.c1 || !f.c1.length) return { why: "This frame carries no sampled data." };
+  if (f.is_env) return { why: "This frame is a min/max envelope, not samples. Use a faster timebase or Stop, then export." };
+  const N = f.c1.length, CAP = 131072, step = N > CAP ? Math.ceil(N / CAP) : 1;
+  const dt = f.dt_s > 0 ? f.dt_s : (f.col_span_s || 0) / N;
+  return { N, step, rows: Math.ceil(N / step), dt, span: N * dt, trig: f.edge_frac >= 0 };
+}
+
+// expFact is one label/value line of the editor.
+// TRLC-LINKS: REQ-DSO-314
+function expFact(k, v) { return `<div class="fact"><span>${k}</span><b>${v}</b></div>`; }
+
+// expShow writes the editor for the chosen format and the held frame.
+// TRLC-LINKS: REQ-DSO-314
+function expShow() {
+  const fmt = $("expFmt").value || "png", f = frame;
+  $("expSub").textContent = f ? (frozen ? "Held frame " : "Frame ") + f.seq : "No frame";
+  $("expMore").hidden = fmt !== "more";
+  $("expGo").hidden = fmt === "more";
+  let facts = "", info = "", ok = !!f, warn = false;
+  const zoomed = f && view.mode === "YT" && typeof shellZoom === "function" && Math.abs(shellZoom() - 1) > 0.02;
+  if (fmt === "png") {
+    const vis = f && f.col_span_s > 0 && view.mode === "YT" ? eng((view.win.b - view.win.a) * f.col_span_s, "s") : (VIEW_NAMES[view.mode] || view.mode);
+    facts = expFact("Source", "Visible plot") + expFact(view.mode === "YT" ? "Time span" : "View", vis);
+    info = "PNG includes the plotted traces and markers as shown. Use Print (More) for the device screen.";
+    $("expGo").textContent = "Download PNG";
+  } else if (fmt === "csv") {
+    const p = expCsvPlan(f);
+    if (p.why) { ok = false; warn = true; info = "CSV is unavailable: " + p.why; facts = expFact("Source", "Frame arrays"); }
+    else {
+      facts = expFact("Source", "Frame arrays") + expFact("Time span", eng(p.span, "s")) + expFact("Rows", p.rows.toLocaleString("en").replace(/,/g, " ")) +
+        expFact("Stride", p.step > 1 ? p.step + " · every " + p.step + "th sample" : "1 · every sample") +
+        expFact("Interval", eng(p.dt * p.step, "s")) + expFact("Time origin", p.trig ? "Trigger at 0 s" : "First sample");
+      if (p.step > 1) { warn = true; info = "Large record: " + p.N.toLocaleString("en") + " points. Every " + p.step + "th sample is written; the file header says so."; }
+      else if (zoomed) info = "The " + eng((view.win.b - view.win.a) * f.col_span_s, "s") + " view is part of this frame. CSV includes samples outside the view.";
+      else info = "Calibrated volts at the probe tip, one column per channel, at the frame's actual sample interval.";
+    }
+    $("expGo").textContent = "Download CSV";
+  } else {
+    facts = expFact("Source", "Frame arrays");
+    info = "sigrok, VCD and WAV hold the frame's samples in volts. Print saves the scope's own screen to its USB stick.";
+    const p = expCsvPlan(f);
+    for (const id of ["eSR", "eVCD", "eWAV"]) { $(id).disabled = !!p.why; $(id).title = p.why ? "Unavailable: " + p.why : $(id).title.replace(/^Unavailable: .*$/, ""); }
+  }
+  if ($("expFacts").innerHTML !== facts) $("expFacts").innerHTML = facts;
+  if ($("expInfo").textContent !== info) $("expInfo").textContent = info;
+  $("expInfo").classList.toggle("o", warn);
+  $("expGo").disabled = !ok;
+}
+
+// expGo writes the chosen file of the held frame, says which, and closes.
+// TRLC-LINKS: REQ-DSO-314
+function expDownload() {
+  const fmt = $("expFmt").value, f = frame;
+  if (!f) return;
+  if (fmt === "csv") {
+    const p = expCsvPlan(f);
+    if (p.why) { toast("CSV is unavailable: " + p.why, "warn"); return; }
+    $("eCSV").click();
+    toast("CSV of " + (frozen ? "held " : "") + "frame " + f.seq + ": " + p.rows + " rows over " + eng(p.span, "s") + (p.step > 1 ? ", every " + p.step + "th sample" : ""));
+  } else {
+    $("ePNG").click();
+    toast("PNG of " + (frozen ? "held " : "") + "frame " + f.seq + " as shown");
+  }
+  closeEditor();
+}
+
+// TRLC-LINKS: REQ-DSO-314
+$("exportBtn").dataset.editor = "p-export";
+// TRLC-LINKS: REQ-DSO-314
+$("exportBtn").onclick = () => toggleEditor("p-export", $("exportBtn"));
+// TRLC-LINKS: REQ-DSO-314
+$("expGo").onclick = expDownload;
+$("expFmt").addEventListener("change", expShow);
+// app_ws.js (WS_HOOKS) loads after this script: register once the page is parsed
+document.addEventListener("DOMContentLoaded", () => WS_HOOKS.push({
+  // TRLC-LINKS: REQ-DSO-314, REQ-DSO-305
+  editor(id, open) {
+    if (id !== "p-export") return;
+    clearInterval(expo.t);
+    if (open) {
+      // hold the picture the file is of; Freeze sends nothing to the scope
+      expo.froze = !frozen;
+      if (!frozen) $("freeze").click();
+      expShow();
+      expo.t = setInterval(expShow, 500); // the frame can be released meanwhile
+    } else if (expo.froze) {
+      expo.froze = false;
+      if (frozen) $("freeze").click(); // Unfreeze sends no Run
+    }
+  },
+}));
+for (const id of ["eSR", "eVCD", "eWAV", "ePrint"]) $(id).addEventListener("click", () => { if (id !== "ePrint") closeEditor(); });
 // TRLC-LINKS: REQ-DSO-203
 $("mathFn").onchange = () => { mathFn = $("mathFn").value; updateMathHint(); redraw(); };
 

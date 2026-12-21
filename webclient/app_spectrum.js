@@ -17,7 +17,7 @@ function specViewChanged(v) {
   if (v !== "SPG" && spg.armed && specArmedSpg) { $("spgArm").click(); }
   if (v !== "SPG") specArmedSpg = false;
   $("peakTable").hidden = v === "BODE";
-  $("fftSel").hidden = v === "BODE";
+  $("p-tone").hidden = v === "BODE";
   $("peaksNote").hidden = v === "BODE";
   $("bodeTable").hidden = v !== "BODE";
   $("peaksTitle").textContent = v === "BODE" ? "Bode points" : "Peaks";
@@ -25,8 +25,10 @@ function specViewChanged(v) {
   $("fftN").closest("label").hidden = v === "BODE";
   if (v === "BODE") $("pkSub").textContent = "";
   $("tPersist").hidden = true; // no afterglow on a spectrum (shown again on leaving)
-  $("timeSub").textContent = v === "BODE" ? "the live inputs (the sweep runs on its own)" : "the timebase sets the span and the resolution";
+  specTimeSub();
   $("roTdiv").hidden = v === "BODE";
+  $("spgStats").hidden = v !== "SPG";
+  $("bodeStats").hidden = v !== "BODE";
   if (v === "BODE") bodeRenderNow();
   specSideT = 0;
 }
@@ -120,30 +122,29 @@ function specReadout() {
     if (st && st.bode_mode > 0 && st.bode_valid) rows.push(["Live", eng(st.bode_freq_hz, "Hz", 3) + " · " + st.bode_gain_db.toFixed(2) + " dB · " + st.bode_phase_deg.toFixed(1) + "°"]);
   } else {
     const ch = pkChannel(), spec = specMemo[ch] && specMemo[ch].spec;
-    const nyq = displayNyq();
+    const nyq = displayNyq(), fw = view.fwin;
     rows.push(["Source", "CH" + ch + (chOn(ch) ? "" : " (off)")]);
-    rows.push(["Span", "0 – " + eng(nyq, "Hz", 3) + (spec && spec.half < spec.points / 2 ? " (the decimation filter's band)" : "")]);
+    rows.push(["Visible range", eng(fw.a * nyq, "Hz", 3).replace(/ Hz$/, "") + " – " + eng(fw.b * nyq, "Hz", 3)]);
+    rows.push(["Window", "Hann"]);
     if (spec) {
-      rows.push(["Resolution", eng(spec.binHz, "Hz", 3) + " per bin · Hann · " + spec.points + " points"]);
+      rows.push(["Resolution", eng(spec.binHz, "Hz", 3) + " · " + spec.points + " pt"]);
       const fl = specFloor(ch);
-      if (fl > 0) rows.push(["Noise floor", (20 * Math.log10(fl / spec.peak)).toFixed(1) + " dB re the largest peak"]);
+      if (fl > 0) rows.push(["Noise floor", (20 * Math.log10(fl / spec.peak)).toFixed(1) + " dB"]);
       const P = fftCh[ch].peaks;
       if (P.length) {
         const H = harmonics(P, spec);
-        const top = H.fund >= 0 ? P[H.fund] : P.reduce((a, b) => (peakLvl(b) > peakLvl(a) ? b : a), P[0]);
-        const lv = peakDBV(ch, top);
-        rows.push(["Largest peak", eng(top.freq, "Hz", 4) + (Number.isFinite(lv) ? " · " + lv.toFixed(1) + " dBV" : "")]);
-        rows.push(["THD", H.count ? (H.thd * 100).toFixed(2) + " % (" + H.count + (H.count === 1 ? " harmonic" : " harmonics") + " of the " + P.length + " peaks listed)" : "— (no harmonic among the listed peaks)"]);
+        rows.push(["THD", H.count ? (H.thd * 100).toFixed(2) + " % · " + H.count + " harm." : "—"]);
       }
     }
     // the transform's rate, as the LCD's "fs": the record's, over the block mean
-    if (spec && spec.fs > 0) rows.push(["Sample rate", eng(spec.fs, "Sa/s", 3)]);
+    if (spec && spec.fs > 0) rows.push(["Rate", eng(spec.fs, "Sa/s", 4)]);
+    if (spec && spec.half < spec.points / 2) rows.push(["Band", "the decimation filter's"]);
     if (v === "SPG" && spg.sg) rows.push(["Waterfall", spg.sg.rows + " / " + spg.sg.h + " rows, newest on top"]);
   }
   const html = rows.map(([a, b]) => `<tr><th>${a}</th><td>${escHTML(b)}</td></tr>`).join("");
   const body = $("roBody");
   if (body.dataset.sig !== html) { body.dataset.sig = html; body.innerHTML = html; }
-  const sub = { FFT: "FFT", SPG: "Spectrogram", BODE: "Bode" }[v] || "";
+  const sub = v === "BODE" ? "Bode" : "CH" + pkChannel() + (v === "SPG" ? " · spectrogram" : "");
   if ($("roSub").textContent !== sub) $("roSub").textContent = sub;
 }
 
@@ -161,6 +162,15 @@ function specOnBode(p) {
   specReadout();
 }
 
+// specTimeSub names the time trace's span: the screen at the hardware
+// timebase (which sets the spectrum's resolution).
+// TRLC-LINKS: REQ-DSO-216
+function specTimeSub() {
+  const td = frame && frame.tdiv_s;
+  const t = WSV.spectrum === "BODE" ? "the live inputs (the sweep runs on its own)" : td > 0 ? eng(td * DIVX, "s", 3) + " at " + fmtTdiv(td) + "/div" : "";
+  if ($("timeSub").textContent !== t) $("timeSub").textContent = t;
+}
+
 WS_TICKS.push((now) => {
   if (ws.cur !== "spectrum") return;
   if (now - specTraceT > 60) { specTraceT = now; drawMiniTrace(); }
@@ -169,5 +179,6 @@ WS_TICKS.push((now) => {
     // outside the FFT view drawFFT does not run: keep the peak table current here
     if (view.mode !== "FFT" && view.mode !== "BODE") { const ch = pkChannel(); computePeaksCh(ch); updateFFTListCh(ch); }
     specReadout();
+    specTimeSub();
   }
 });

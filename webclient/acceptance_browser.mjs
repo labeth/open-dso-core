@@ -1,7 +1,7 @@
 // Acceptance suite for the scope web-UI paths NOT already covered by the
 // decode/fft/deepmem drivers: boot/liveness, acquire, trigger, vertical/
-// horizontal, cursors, X-Y, export, references, keys, panes and the narrow
-// layout. Driven through the shared page-object (scope_po.mjs) against
+// horizontal, cursors, X-Y, export, references, keys, panes and the
+// smallest desktop size. Driven through the shared page-object (scope_po.mjs) against
 // httptest+fakeScope over the task-workspace UI (SCOPE, BUS, SPECTRUM,
 // MEASURE, COMPARE over the instrument strip).
 // SKIP/exit 0 when the browser is unavailable; ALL PASS/exit 1 otherwise.
@@ -18,20 +18,22 @@ run(async (t) => {
     "tokens.css loaded (palette custom properties resolve)");
   t.ok((await po.statusLine() || "").length > 0, "status line shows a connection state");
   t.ok(await po.eval(() => typeof frame !== "undefined" && !!frame.c1), "a live frame is present");
-  t.ok(await po.eval(() => getComputedStyle(document.getElementById("stopped")).display) === "none",
-    "STOPPED overlay hidden while running");
+  // the acquisition state is shown apart from the Run/Stop action (REQ-DSO-304)
+  await t.until(async () => /^Running/.test(await po.text("trigChip")), "the plot's toolbar shows the acquisition state: Running", 4000);
   t.ok((await po.curWs()) === "scope" && await po.isVisible("scope"), "the app opens in SCOPE with the scope shown");
 
   // --- acquire (RUN / SINGLE) — the strip --------------------------------------
   // the button shows the ACTION you can take, not the current state
-  t.ok((await po.text("run")).includes("STOP") && await po.hasClass("run", "is-stop"),
-    "while running, the button offers STOP");
+  t.ok((await po.text("run")) === "Stop" && await po.hasClass("run", "is-stop"),
+    "while running, the button offers Stop");
   await po.click("run"); // stop
-  await t.until(async () => (await po.text("run")).includes("RUN") && await po.hasClass("run", "is-run"),
-    "after stopping, the button offers RUN (the correct way round)");
+  await t.until(async () => (await po.text("run")) === "Run" && await po.hasClass("run", "is-run"),
+    "after stopping, the button offers Run (the correct way round)");
+  await t.until(async () => (await po.text("trigChip")) === "Stopped" && await po.hasClass("trigChip", "is-stop"),
+    "…and the toolbar's state says Stopped (REQ-DSO-304)");
   await po.click("run"); // run again
-  await t.until(async () => (await po.text("run")).includes("STOP") && await po.hasClass("run", "is-stop"),
-    "running again offers STOP");
+  await t.until(async () => (await po.text("run")) === "Stop" && await po.hasClass("run", "is-stop"),
+    "running again offers Stop");
   await po.click("single");
   await t.until(() => po.hasClass("single", "on"), "SINGLE arms (on state)");
   // AUTOSET delegates to the DEVICE autoset routine (one robust implementation,
@@ -53,8 +55,8 @@ run(async (t) => {
   const src0 = await po.value("source");
   await po.seg("source", src0 === "1" ? "0" : "1");
   await t.until(async () => (await po.value("source")) !== src0, "trig source switches");
-  await t.until(async () => (await po.eval(() => document.querySelector('#p-trig [data-mirror-of="source"]').value)) === await po.value("source"),
-    "the Trigger pane's source mirrors the strip's");
+  await t.until(async () => (await po.text("trigSum")).includes(await po.eval(() => chanName(trigChan()))),
+    "the plot's trigger summary names the strip's source");
   await po.seg("ttype", "1"); // PULSE
   await t.until(async () => (await po.isCardVisible("qualrow")) && (await po.isCardVisible("qp-pulse")),
     "PULSE type reveals the pulse qualifiers");
@@ -79,8 +81,11 @@ run(async (t) => {
   t.ok(Math.abs(zeroLvl) < 1e-9, `the trigger level slider stops on 0 V with an offset channel (${zeroLvl})`);
 
   // --- vertical / horizontal -------------------------------------------------
+  // a scope whose status names each channel's on/off switches it (On/Off); one
+  // whose does not only hides the trace here, and the toggle says Show (REQ-DSO-318)
+  const served = await po.eval(() => chanOnServed(1));
   await po.click("tC1");
-  t.ok(!(await po.hasClass("tC1", "on")) && (await po.text("tC1")) === "Off", "C1 display toggles off (the button says so)");
+  t.ok(!(await po.hasClass("tC1", "on")) && (await po.text("tC1")) === (served ? "Off" : "Show"), "C1 display toggles off (the button says so)");
   await po.click("tC1");
   t.ok(await po.hasClass("tC1", "on"), "C1 display toggles back on");
   const tdivOpts = await po.eval(() => document.getElementById("tdiv").options.length);
@@ -130,7 +135,7 @@ run(async (t) => {
   t.ok((await po.eval(() => document.getElementById("scope").toDataURL("image/png"))).startsWith("data:image/png"),
     "canvas exports a PNG data URL");
   await po.exportClick("eCSV"); // must not throw
-  t.ok(true, "CSV export click completes without error");
+  await t.until(() => po.eval(() => !ws.editor), "CSV export completes and the Export editor closes", 3000);
   t.ok(await po.eval(() => {
     const s = sigrokSeries(frame);
     const wav = s && sigrokWAV(s);
@@ -140,7 +145,8 @@ run(async (t) => {
   await po.exportClick("eSR"); // the three sigrok entries must not throw
   await po.exportClick("eVCD");
   await po.exportClick("eWAV");
-  t.ok(await po.eval(() => document.getElementById("exportpop").hidden), "the Export menu closes after a choice");
+  if (await po.eval(() => !!ws.editor)) await po.page.keyboard.press("Escape");
+  t.ok(await po.eval(() => !ws.editor && !frozen), "the Export editor closes and gives the live picture back (it held the frame only while open)");
 
   // --- accessibility ---------------------------------------------------------
   t.ok(await po.eval(() => document.getElementById("hstat").getAttribute("aria-live")) === "polite",
@@ -162,11 +168,12 @@ run(async (t) => {
     document.querySelectorAll('#wstabs [role="tab"][aria-selected="true"]').length === 1), "the workspace tabs are a tablist with one selected tab");
 
   // --- trigger-state chip (mirrors the LCD state machine) --------------------
+  // the acquisition state, apart from the action (REQ-DSO-304)
   const chip = await po.text("trigChip");
-  t.ok(["AUTO", "NORM", "SNGL", "WAIT", "T'D", "STOP"].includes(chip) || /^WAIT \d+ s$/.test(chip),
-    `top bar shows a trigger-state chip mirroring the LCD (${chip})`);
-  t.ok((await po.text("run")).includes("▶") || (await po.text("run")).includes("■"),
-    "RUN/STOP button carries a redundant glyph (not colour-only)");
+  t.ok(/^(Running · (triggered|auto|roll)|Waiting for trigger|Single · armed|Stopped|Frozen · (running|stopped)|Autoset · searching)$/.test(chip),
+    `the toolbar shows the acquisition state (${chip})`);
+  t.ok(await po.eval(() => { const r = document.getElementById("run"); return getComputedStyle(r, "::before").content !== "none" && (r.classList.contains("is-run") || r.classList.contains("is-stop")); }),
+    "Run/Stop carries a redundant shape (triangle or square), not colour only");
 
   // --- keyboard shortcuts ----------------------------------------------------
   await po.page.evaluate(() => document.activeElement && document.activeElement.blur());
@@ -190,15 +197,15 @@ run(async (t) => {
   // --- panes: collapse + maximize ----------------------------------------------
   await po.ws("scope");
   await po.eval(() => document.querySelector("#p-quick .pc").click());
-  t.ok(await po.eval(() => document.getElementById("p-quick").parentElement.classList.contains("is-collapsed")),
+  t.ok(await po.eval(() => document.getElementById("p-quick").classList.contains("is-collapsed")),
     "a pane's caret collapses it");
   await po.eval(() => document.querySelector("#p-quick .pc").click());
-  t.ok(!(await po.eval(() => document.getElementById("p-quick").parentElement.classList.contains("is-collapsed"))),
+  t.ok(!(await po.eval(() => document.getElementById("p-quick").classList.contains("is-collapsed"))),
     "the caret expands it again");
   const wBefore = await po.eval(() => document.getElementById("scope").width);
-  await po.page.dblclick("#p-scope .pt");
+  await po.click("maxBtn");
   await t.until(async () => (await po.eval(() => document.getElementById("scope").width)) > wBefore,
-    "double-clicking the title maximizes the scope pane (the GL canvas grows with it)");
+    "the toolbar's maximize gives the plot the whole workspace (the GL canvas grows with it)");
   await po.page.keyboard.press("Escape");
   await t.until(async () => (await po.eval(() => document.getElementById("scope").width)) === wBefore,
     "Esc restores the pane (the canvas shrinks back)");
@@ -237,6 +244,8 @@ run(async (t) => {
   const divsZoom = await po.eval(() => (view.win.b - view.win.a) * frame.col_span_s / frame.tdiv_s);
   t.ok(lineZoom.split(" · ")[0] === tdHome, `time/div label stays the hardware value at any zoom (${tdHome})`);
   t.ok(lineZoom.includes("zoom ×"), "a zoom factor is shown");
+  await t.until(async () => /^.+\/div · view .+\/div$/.test(await po.text("tbSum")) && (await po.text("tkZoom")) === "Zoom 2×",
+    "the toolbar shows the zoomed view's time/div apart from the hardware's, the ticker the zoom (REQ-DSO-310)", 3000);
   t.ok(Math.abs(divsZoom - divsHome / 2) < 0.5, `zoom 2× halves the visible grid divisions (${divsHome.toFixed(1)} → ${divsZoom.toFixed(1)}) — dividers spread 2×`);
   await po.seg("zoomSeg", "10");
   t.ok(await po.eval(() => Math.abs((view.win.b - view.win.a) - (homeWindow(frame).b - homeWindow(frame).a) / 10) < 1e-6), "the Horizontal pane's Zoom 10× narrows the window ten times");
@@ -287,15 +296,15 @@ run(async (t) => {
   }
   t.ok(rose, `dragging the level handle UP raises the level (from ${g0.before.toFixed(2)}V) — correct direction`);
 
-  // --- responsive (narrow window) ----------------------------------------------
-  await po.page.setViewportSize({ width: 700, height: 900 });
-  await po.wait(300);
-  t.ok(await po.eval(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
-    "body never scrolls horizontally at 700px");
-  t.ok(await po.eval(() => getComputedStyle(document.getElementById("strip")).overflowX) === "auto",
-    "the strip scrolls sideways instead of wrapping into rows");
-  t.ok(await po.eval(() => document.getElementById("scope").getBoundingClientRect().width > 600),
-    "the panes stack: the scope keeps the full width");
+  // --- the smallest desktop size of the design (1366 × 768, REQ-DSO-308) ---------
+  await po.page.setViewportSize({ width: 1366, height: 768 });
+  await po.wait(400);
+  t.ok(await po.eval(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 &&
+    document.documentElement.scrollHeight <= document.documentElement.clientHeight + 1), "the page fits 1366×768 without scrolling");
+  t.ok(await po.eval(() => { const s = document.getElementById("strip"); return s.scrollWidth <= s.clientWidth + 1; }),
+    "the strip's five banks fit in one row");
+  t.ok(await po.eval(() => document.getElementById("scope").getBoundingClientRect().width > 800),
+    "the plot keeps most of the width beside the inspector");
   await po.page.setViewportSize({ width: 1400, height: 900 });
 
   // --- no uncaught page errors across the whole run --------------------------
