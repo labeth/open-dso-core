@@ -180,8 +180,8 @@ func BenchmarkDrawDenseTrace(b *testing.B) {
 	}
 	sf := NewImage565(m800)
 	for b.Loop() {
-		drawDenseTrace(sf, fullPlot, traceID{0, 0, 0, false}, sig, nil, 0, len(sig), c565(0xffe0), 1)
-		drawDenseTrace(sf, fullPlot, traceID{0, 1, 0, false}, sig, nil, 0, len(sig), c565(0x07ff), 0.5)
+		drawDenseTrace(sf, fullPlot, traceID{0, 0}, sig, nil, 0, len(sig), c565(0xffe0), 1)
+		drawDenseTrace(sf, fullPlot, traceID{0, 1}, sig, nil, 0, len(sig), c565(0x07ff), 0.5)
 	}
 }
 

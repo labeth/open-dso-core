@@ -115,3 +115,46 @@ func TestDrawMaskBoundsMatchesPixelSurface(t *testing.T) {
 		}
 	}
 }
+
+// mathCodes is mathCodesInto over whole records of codes already shown.
+// TRLC-LINKS: REQ-DSO-021
+func mathCodes(c1, c2 []uint8, hud HUD, cpd float64) []uint8 {
+	m := make([]uint8, min(len(c1), len(c2)))
+	mathCodesInto(m, c1, c2, hud, cpd, codeView{}, codeView{})
+	return m
+}
+
+// coupledDisplay applies the software coupling model for a channel (mirrors the
+// Y-T path so the alternate views see the same trace).
+// TRLC-LINKS: REQ-DSO-021
+func coupledDisplay(sig []uint8, cpl int) []uint8 {
+	if cpl != dsp.CoupleDC {
+		return dsp.CoupleDisplay(sig, cpl)
+	}
+	return sig
+}
+
+// TestXYCouplesAsACopyDoes draws X-Y under each coupling of both channels
+// and compares it with the coupled records drawn as they are.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+func TestXYCouplesAsACopyDoes(t *testing.T) {
+	f := deepFrame(9000, 77, 1, false)
+	for cx := range 3 {
+		for cy := range 3 {
+			h := defaultHUD()
+			h.Ch[0].Cpl, h.Ch[1].Cpl = cx, cy
+			g := *f
+			g.Seq = 0
+			g.Traces = []sample.Trace{f.Traces[0], f.Traces[1]}
+			g.Traces[0].Codes8 = coupledDisplay(f.Codes8(0), cx)
+			g.Traces[1].Codes8 = coupledDisplay(f.Codes8(1), cy)
+			got, want := NewImage565(m800), NewImage565(m800)
+			drawXY(got, fullPlot, f, h)
+			h.Ch[0].Cpl, h.Ch[1].Cpl = dsp.CoupleDC, dsp.CoupleDC
+			drawXY(want, fullPlot, &g, h)
+			if !bytes.Equal(got.Pix, want.Pix) {
+				t.Errorf("X coupling %d, Y %d: not the coupled records' picture", cx, cy)
+			}
+		}
+	}
+}

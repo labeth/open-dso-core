@@ -3,7 +3,6 @@
 package render
 
 import (
-	"image"
 	"testing"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -210,38 +209,5 @@ func TestFadeAndBlit32Exact(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-// TestWindowCacheAndSetUnder verifies zero-allocation windowOf/winMetrics
-// caching across alternating sub-windows and SetUnder invalidation on Image32.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
-func TestWindowCacheAndSetUnder(t *testing.T) {
-	sf := NewImage565(m800)
-	wm1 := winMetrics(m800, 700, 300)
-	wm2 := winMetrics(m800, 770, 120)
-	// Warm up both windows.
-	w1 := windowOf(sf, 20, 40, wm1)
-	w2 := windowOf(sf, 0, 340, wm2)
-	if windowOf(sf, 20, 40, wm1) != w1 || windowOf(sf, 0, 340, wm2) != w2 {
-		t.Fatal("windowOf did not reuse cached *Image565 windows")
-	}
-	if allocs := testing.AllocsPerRun(50, func() {
-		_ = windowOf(sf, 20, 40, winMetrics(m800, 700, 300))
-		_ = windowOf(sf, 0, 340, winMetrics(m800, 770, 120))
-	}); allocs != 0 {
-		t.Fatalf("steady-state windowOf+winMetrics allocated %.1f times/op, want 0", allocs)
-	}
-	// Image32 SetUnder must invalidate/update the window's Under rectangle.
-	sf32 := NewImage32(m800, hal.ARGB8888)
-	sf32.SetUnder(image.Rect(30, 50, 400, 300))
-	subA := windowOf(sf32, 20, 40, wm1).(*Image32)
-	if want := image.Rect(10, 10, 380, 260); subA.Under() != want {
-		t.Fatalf("subA.Under() = %v, want %v", subA.Under(), want)
-	}
-	sf32.SetUnder(image.Rect(50, 60, 200, 200))
-	subB := windowOf(sf32, 20, 40, wm1).(*Image32)
-	if want := image.Rect(30, 20, 180, 160); subB.Under() != want {
-		t.Fatalf("after SetUnder, subB.Under() = %v, want %v", subB.Under(), want)
 	}
 }

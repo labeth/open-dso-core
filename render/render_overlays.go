@@ -28,18 +28,17 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		}
 		return
 	}
-	c1 := coupledDisplay(f.Codes8(xa)[:valid], hud.Ch[xa].Cpl)
-	c2 := coupledDisplay(f.Codes8(ya)[:valid], hud.Ch[ya].Cpl)
+	c1, c2 := f.Codes8(xa)[:valid], f.Codes8(ya)[:valid]
 	step := 1
 	if valid > 4000 {
 		step = valid / 4000
 	}
-	// a code's column and row from a table: two floating-point steps a
-	// point were most of an X-Y picture on this ARM
-	rows := p.codeRows(1)
-	var cols [256]int16
-	for c := range cols {
-		cols[c] = int16(float64(c) * float64(p.w-1) / 255.0)
+	// a code's column and row from a table, coupled in it: two
+	// floating-point steps a point were most of an X-Y picture on this ARM
+	var buf, cols [256]int16
+	rows := p.viewRows(1, coupledView(hud, f.Seq, ya, c2), &buf)
+	for i, c := range coupledView(hud, f.Seq, xa, c1).table() {
+		cols[i] = int16(float64(c) * float64(p.w-1) / 255.0)
 	}
 	px, py := -1, -1
 	for i := 0; i < valid; i += step {
@@ -52,6 +51,17 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	if captions {
 		DrawText(sf, 10, p.y0+10, "X:"+chanName(xa)+"  Y:"+chanName(ya), colDim, 1)
 	}
+}
+
+// coupledView is channel ch's codes of frame seq as its coupling shows them,
+// not inverted.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+func coupledView(hud HUD, seq uint64, ch int, codes []uint8) codeView {
+	v := codeView{cpl: hud.Ch[ch].Cpl}
+	if v.cpl == dsp.CoupleAC {
+		v.shift = dcShifts.of(traceID{seq, 1 + ch}, codes, dsp.DCShift)
+	}
+	return v
 }
 
 // mathScale is the math trace's displayed units per division. Products use
@@ -73,20 +83,11 @@ func mathScale(hud HUD) float64 {
 	return a
 }
 
-// mathCodes combines calibrated input voltages, not offset display codes.
-// The math trace has its own zero at screen centre.
+// mathCodesInto combines the calibrated input voltages, not the offset
+// display codes, of raw codes c1 and c2 shown as viewA and viewB, into m (as
+// long as they are). The math trace has its own zero at screen centre.
 // TRLC-LINKS: REQ-DSO-021
-func mathCodes(c1, c2 []uint8, hud HUD, cpd float64) []uint8 {
-	m := make([]uint8, min(len(c1), len(c2)))
-	mathCodesRawInto(m, c1, c2, hud, cpd, dsp.CoupleDC, 0, dsp.CoupleDC, 0)
-	return m
-}
-
-// mathCodesRawInto computes calibrated math codes into m, folding optional
-// display coupling (cplA/shiftA, cplB/shiftB) into the 256-entry voltage LUTs
-// so drawMath avoids O(N) CoupleDisplay copies.
-// TRLC-LINKS: REQ-DSO-021
-func mathCodesRawInto(m, c1, c2 []uint8, hud HUD, cpd float64, cplA, shiftA, cplB, shiftB int) {
+func mathCodesInto(m, c1, c2 []uint8, hud HUD, cpd float64, viewA, viewB codeView) {
 	n := len(m)
 	if n == 0 {
 		return
@@ -109,178 +110,81 @@ func mathCodesRawInto(m, c1, c2 []uint8, hud HUD, cpd float64, cplA, shiftA, cpl
 	if kb.Cpl != 0 {
 		off2 = 0
 	}
-	// Each input's volts per code, tabled once (with optional coupling folded in);
-	// the mode chosen outside the sample loop.
+	// Each input's volts per code, tabled once; the mode chosen outside the
+	// sample loop.
+	ta, tb := viewA.table(), viewB.table()
 	var va, vb [256]float64
 	for c := range va {
-		a, b := c, c
-		switch cplA {
-		case dsp.CoupleAC:
-			a = min(max(c+shiftA, 0), 255)
-		case dsp.CoupleGND:
-			a = 128
-		}
-		switch cplB {
-		case dsp.CoupleAC:
-			b = min(max(c+shiftB, 0), 255)
-		case dsp.CoupleGND:
-			b = 128
-		}
-		va[c] = (float64(a)-sample.Mid8)*v1 - off1
-		vb[c] = (float64(b)-sample.Mid8)*v2 - off2
+		va[c] = (float64(ta[c])-sample.Mid8)*v1 - off1
+		vb[c] = (float64(tb[c])-sample.Mid8)*v2 - off2
 	}
 	c1, c2 = c1[:n], c2[:n]
-	_ = m[n-1]
-	_ = c2[n-1]
-	// Inline rounding is bit-exact to uint8(math.Round(max(0, min(255, x))))
-	// for every float64 (including NaN, ±Inf, half-integers, and 0.5-ulp).
 	switch hud.MathMode {
 	case 1:
 		for i, a := range c1 {
-			x := sample.Mid8 + (va[a]+vb[c2[i]])/scale
-			if x >= 255 {
-				m[i] = 255
-			} else if x >= 0.5 {
-				m[i] = uint8(x + 0.5)
-			} else {
-				m[i] = 0
-			}
+			m[i] = roundCode(sample.Mid8 + (va[a]+vb[c2[i]])/scale) //nolint:gosec // m, c2 are as long as c1
 		}
 	case 2:
 		for i, a := range c1 {
-			x := sample.Mid8 + (va[a]-vb[c2[i]])/scale
-			if x >= 255 {
-				m[i] = 255
-			} else if x >= 0.5 {
-				m[i] = uint8(x + 0.5)
-			} else {
-				m[i] = 0
-			}
+			m[i] = roundCode(sample.Mid8 + (va[a]-vb[c2[i]])/scale) //nolint:gosec // m, c2 are as long as c1
 		}
 	case 3:
 		for i, a := range c1 {
-			x := sample.Mid8 + (vb[c2[i]]-va[a])/scale
-			if x >= 255 {
-				m[i] = 255
-			} else if x >= 0.5 {
-				m[i] = uint8(x + 0.5)
-			} else {
-				m[i] = 0
-			}
+			m[i] = roundCode(sample.Mid8 + (vb[c2[i]]-va[a])/scale) //nolint:gosec // m, c2 are as long as c1
 		}
 	case 4:
 		for i, a := range c1 {
-			x := sample.Mid8 + (va[a]*vb[c2[i]])/scale
-			if x >= 255 {
-				m[i] = 255
-			} else if x >= 0.5 {
-				m[i] = uint8(x + 0.5)
-			} else {
-				m[i] = 0
-			}
+			m[i] = roundCode(sample.Mid8 + (va[a]*vb[c2[i]])/scale) //nolint:gosec // m, c2 are as long as c1
 		}
 	default:
-		x := sample.Mid8 + 0/scale
-		var v0 uint8
-		if x >= 255 {
-			v0 = 255
-		} else if x >= 0.5 {
-			v0 = uint8(x + 0.5)
-		}
-		if v0 == 0 {
-			clear(m)
-		} else {
-			for i := range m {
-				m[i] = v0
-			}
+		for i := range m {
+			m[i] = sample.Mid8
 		}
 	}
 }
 
-var mathBufPool sync.Pool
-
-// getMathBuf borrows a reusable []uint8 scratch buffer of length n for drawMath.
+// roundCode is v rounded to a code, held to 0..255 (0 for a NaN): what
+// math.Round gives, without its bit work a sample. v+0.5 is exact here: it
+// has no more bits than v, but below 0.5, which is 0.
 // TRLC-LINKS: REQ-DSO-021
-func getMathBuf(n int) *[]uint8 {
-	if p, ok := mathBufPool.Get().(*[]uint8); ok {
-		if cap(*p) >= n {
-			*p = (*p)[:n]
-			return p
-		}
+func roundCode(v float64) uint8 {
+	if v >= 255 {
+		return 255
 	}
-	b := make([]uint8, n)
-	return &b
+	if v >= 0.5 {
+		return uint8(v + 0.5)
+	}
+	return 0
 }
 
-// putMathBuf returns a drawMath scratch buffer to the pool unless oversized.
-// TRLC-LINKS: REQ-DSO-021
-func putMathBuf(p *[]uint8) {
-	if cap(*p) <= 1<<20 {
-		mathBufPool.Put(p)
-	}
+// mathChan is what of a channel's settings the math trace is worked out
+// with; mathKey names a dense math trace's columns by all that goes into
+// them: the two records, the settings and the window.
+type mathChan struct {
+	vdiv, probe, off float64
+	zoom, cpl        int
 }
 
-type mathDenseKey struct {
-	seq        uint64
-	valid      int
-	ca, cb     int
+type mathKey struct {
+	recA, recB recordKey[uint8]
+	a, b       mathChan
 	mode       int
-	vdivA      uint64
-	zoomA      int
-	probeA     uint64
-	offA       uint64
-	cplA       int
-	shiftA     int
-	vdivB      uint64
-	zoomB      int
-	probeB     uint64
-	offB       uint64
-	cplB       int
-	shiftB     int
-	cpd        uint64
-	left       uint64
-	win, ncols int
-	ptr1, ptr2 *uint8
-	probe1     [8]uint8
-	probe2     [8]uint8
+	cpd, left  float64
+	win, cols  int
 }
 
-// mathDenseCache caches the per-column extremes of the dense math trace across
-// HUD redraws of the same frame so mathCodes is not recomputed every frame.
-var mathDenseCache struct {
-	sync.Mutex
-	key  mathDenseKey
-	cols denseCols
+// mathCache keeps the last dense math trace's columns, as denseCache does a
+// channel's.
+var mathCache struct {
+	mu   sync.Mutex
+	key  mathKey
+	cols denseCols[uint8]
 }
 
-// drawDenseColsSolid draws precomputed dense columns in a single solid colour.
-// TRLC-LINKS: REQ-DSO-021
-func drawDenseColsSolid(sf Canvas, p plotArea, cols *denseCols, col Color) {
-	rows := p.codeRows(1)
-	sc := getSpanScratch()
-	defer spanScratchPool.Put(sc)
-	top, bot := &sc.top, &sc.bot
-	w := min(p.w, MaxW)
-	last := p.m.H - 1
-	mn, mx, end := cols.mn[:w], cols.mx[:w], cols.last[:w]
-	prevY := -1
-	for x := range w {
-		yTop, yBot := int(rows[mx[x]]), int(rows[mn[x]])
-		if prevY >= 0 {
-			yTop, yBot = min(yTop, prevY), max(yBot, prevY)
-		}
-		yTop, yBot = max(yTop, 0), min(yBot, last)
-		top[x], bot[x] = int16(yTop), int16(yBot) //nolint:gosec // clamped to plot rows 0..last
-		prevY = int(rows[end[x]])
-	}
-	if p.thick {
-		for x := range w {
-			bot[x] = min(bot[x]+1, int16(last)) //nolint:gosec // last is a plot row
-		}
-	}
-	fillSpansSolid(sf, top[:w], bot[:w], col)
-}
+// mathBufPool holds the math trace's codes between frames.
+var mathBufPool = sync.Pool{New: func() any { return new([]uint8) }}
 
+// drawMath draws the math trace of channels MathCh over the record window.
 // TRLC-LINKS: REQ-DSO-021
 func drawMath(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, posFrac float64) {
 	valid := frameValid(f)
@@ -288,79 +192,73 @@ func drawMath(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, posF
 	if valid <= 0 || len(f.Codes8(ca)) < valid || len(f.Codes8(cb)) < valid {
 		return
 	}
-	raw1, raw2 := f.Codes8(ca)[:valid], f.Codes8(cb)[:valid]
-	ka, kb := &hud.Ch[ca], &hud.Ch[cb]
-	cplA, cplB := ka.Cpl, kb.Cpl
-	shiftA, shiftB := 0, 0
-	if cplA == dsp.CoupleAC {
-		shiftA = dcShiftCached(traceID{seq: f.Seq, ch: 1 + ca}, raw1)
-	}
-	if cplB == dsp.CoupleAC {
-		shiftB = dcShiftCached(traceID{seq: f.Seq, ch: 1 + cb}, raw2)
-	}
-	w := min(win, valid)
-	pf := posFrac
-	if !(pf >= 0 && pf <= 1) {
-		pf = 0.5
-	}
-	left := xc - float64(w)*pf
-	interp := f.Flags.Has(sample.Interp)
-	// Restrict math evaluation to the visible sample range when zoomed into a
-	// deep record, keeping full-record semantics whenever the range would clamp.
-	s0, s1 := 0, valid
-	if w < valid {
-		lo := max(0, floorInt(left)-1)
-		hi := min(valid, floorInt(left+float64(w))+2)
-		if hi-lo >= w && (lo > 0 || hi < valid) {
-			s0, s1 = lo, hi
-		}
-	}
-	if f.Seq != 0 && !interp && float64(w) > 1.5*float64(p.w) {
-		ncols := min(max(p.w, 1), MaxW)
-		key := mathDenseKey{
-			seq: f.Seq, valid: valid, ca: ca, cb: cb, mode: hud.MathMode,
-			vdivA: math.Float64bits(ka.VdivV), zoomA: ka.Zoom, probeA: math.Float64bits(ka.Probe), offA: math.Float64bits(ka.OffV), cplA: cplA, shiftA: shiftA,
-			vdivB: math.Float64bits(kb.VdivV), zoomB: kb.Zoom, probeB: math.Float64bits(kb.Probe), offB: math.Float64bits(kb.OffV), cplB: cplB, shiftB: shiftB,
-			cpd: math.Float64bits(p.cpd), left: math.Float64bits(left), win: w, ncols: ncols,
-			ptr1: &raw1[0], ptr2: &raw2[0],
-		}
-		for i := range key.probe1 {
-			idx := i * (valid - 1) / (len(key.probe1) - 1)
-			key.probe1[i], key.probe2[i] = raw1[idx], raw2[idx]
-		}
-		mathDenseCache.Lock()
-		if mathDenseCache.key == key {
-			drawDenseColsSolid(sf, p, &mathDenseCache.cols, colMath)
-			mathDenseCache.Unlock()
-		} else {
-			mathDenseCache.Unlock()
-			buf := getMathBuf(s1 - s0)
-			mathCodesRawInto(*buf, raw1[s0:s1], raw2[s0:s1], hud, p.cpd, cplA, shiftA, cplB, shiftB)
-			cols, pooled := denseColumns(traceID{}, *buf, left-float64(s0), w, ncols)
-			putMathBuf(buf)
-			mathDenseCache.Lock()
-			mathDenseCache.cols.grow(ncols)
-			copy(mathDenseCache.cols.mn[:ncols], cols.mn[:ncols])
-			copy(mathDenseCache.cols.mx[:ncols], cols.mx[:ncols])
-			copy(mathDenseCache.cols.last[:ncols], cols.last[:ncols])
-			mathDenseCache.key = key
-			if pooled {
-				denseColsPool.Put(cols)
-			}
-			drawDenseColsSolid(sf, p, &mathDenseCache.cols, colMath)
-			mathDenseCache.Unlock()
-		}
-	} else {
-		buf := getMathBuf(s1 - s0)
-		mathCodesRawInto(*buf, raw1[s0:s1], raw2[s0:s1], hud, p.cpd, cplA, shiftA, cplB, shiftB)
-		drawTraceID(sf, p, traceID{}, *buf, w, xc-float64(s0), interp, colMath, pf)
-		putMathBuf(buf)
-	}
+	drawMathTrace(sf, p, f, hud, ca, cb, f.Codes8(ca)[:valid], f.Codes8(cb)[:valid], win, xc, posFrac)
 	unit := "V/div"
 	if hud.MathMode == 4 {
 		unit = "V^2/div"
 	}
 	DrawText(sf, 300, 12, "M "+fmt.Sprintf("%.3g %s", mathScale(hud), unit), colMath, 1)
+}
+
+// drawMathTrace is drawMath's trace, of channels ca and cb's codes c1 and c2.
+// TRLC-LINKS: REQ-DSO-021
+func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, c1, c2 []uint8, win int, xc, posFrac float64) {
+	n := len(c1)
+	win = min(win, n)
+	if !(posFrac >= 0 && posFrac <= 1) {
+		posFrac = 0.5
+	}
+	left := xc - float64(win)*posFrac
+	interp := f.Flags.Has(sample.Interp)
+	dense := !interp && float64(win) > 1.5*float64(p.w)
+	keep := dense && f.Seq != 0
+	var key mathKey
+	cols := getDenseCols()
+	defer denseColsPool.Put(cols)
+	if keep {
+		of := func(k *Channel) mathChan { return mathChan{k.VdivV, k.Probe, k.OffV, k.Zoom, k.Cpl} }
+		key = mathKey{
+			recA: recordKeyOf(traceID{f.Seq, 1 + ca}, c1), recB: recordKeyOf(traceID{f.Seq, 1 + cb}, c2), a: of(&hud.Ch[ca]), b: of(&hud.Ch[cb]),
+			mode: hud.MathMode, cpd: p.cpd, left: left, win: win, cols: p.w,
+		}
+		mathCache.mu.Lock()
+		hit := mathCache.key == key
+		if hit {
+			cols.copyFrom(&mathCache.cols, min(p.w, MaxW))
+		}
+		mathCache.mu.Unlock()
+		if hit {
+			drawDenseCols(sf, p, cols, p.codeRows(1), false, nil, left, win, colMath)
+			return
+		}
+	}
+	buf, ok := mathBufPool.Get().(*[]uint8)
+	if !ok {
+		buf = new([]uint8)
+	}
+	defer mathBufPool.Put(buf)
+	if cap(*buf) < n {
+		*buf = make([]uint8, n)
+	}
+	// Only the samples the window shows are worked out, each at its own
+	// place in the record: the columns map as over the whole of it. Off the
+	// record's ends its first or last sample is what shows.
+	m := (*buf)[:n]
+	i0 := min(max(floorInt(left)-1, 0), n-1)
+	i1 := max(min(floorInt(left+float64(win))+2, n), i0+1)
+	mathCodesInto(m[i0:i1], c1[i0:i1], c2[i0:i1], hud, p.cpd, coupledView(hud, f.Seq, ca, c1), coupledView(hud, f.Seq, cb, c2))
+	if !dense {
+		drawTraceID(sf, p, traceID{}, m, win, xc, interp, colMath, posFrac)
+		return
+	}
+	denseColumns(cols, traceID{}, m, left, win, p.w)
+	if keep {
+		mathCache.mu.Lock()
+		mathCache.key = key
+		mathCache.cols.copyFrom(cols, min(p.w, MaxW))
+		mathCache.mu.Unlock()
+	}
+	drawDenseCols(sf, p, cols, p.codeRows(1), false, nil, left, win, colMath)
 }
 
 // drawRefs overlays the saved reference waveforms (REF A/B) as dim traces for
@@ -676,28 +574,16 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 		return
 	}
 	rows := p.codeRows(1)
-	switch m := sf.(type) {
-	case *Image565:
-		drawMaskBoundsPx(m.pix, m.s, m.w, m.h, p, f, hud, win, left, rows, pack565(colMask))
-		return
-	case *Image32:
-		drawMaskBoundsPx(m.pix, m.s, m.w, m.h, p, f, hud, win, left, rows, m.native(colMask))
-		return
+	mark := func(x, j int) {
+		sf.SetPixel(x, int(rows[hud.MaskLo[j]]), colMask)
+		sf.SetPixel(x, int(rows[hud.MaskHi[j]]), colMask)
 	}
-	lo, hi := hud.MaskLo, hud.MaskHi
 	switch {
 	case mw == win:
-		q, rem := win/p.w, win%p.w
-		j, acc := 0, 0
+		at := steps(win, p.w)
 		for x := range p.w {
-			sf.SetPixel(x, int(rows[lo[j]]), colMask)
-			sf.SetPixel(x, int(rows[hi[j]]), colMask)
-			j += q
-			acc += rem
-			if acc >= p.w {
-				acc -= p.w
-				j++
-			}
+			mark(x, at.v)
+			at.next()
 		}
 	case hud.MaskSampleS > 0 && f.SampleS > 0 && f.TriggerAt >= 0 && hud.MaskTdivS == f.Snapshot.TdivS:
 		maskPos := hud.TrigPosFrac
@@ -710,57 +596,7 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 			s := left + float64(x)*fWin/fW
 			j := int(math.Round((s-f.TriggerAt)*f.SampleS/hud.MaskSampleS + posOff))
 			if j >= 0 && j < mw {
-				sf.SetPixel(x, int(rows[lo[j]]), colMask)
-				sf.SetPixel(x, int(rows[hi[j]]), colMask)
-			}
-		}
-	}
-}
-
-// drawMaskBoundsPx plots the mask boundary pixels straight into pixel buffer
-// px using the precomputed codeRows table (no virtual SetPixel or p.sy calls).
-// TRLC-LINKS: REQ-DSO-021
-func drawMaskBoundsPx[P pixel](px []P, stride, mwPx, mhPx int, p plotArea, f *sample.Frame, hud HUD, win int, left float64, rows *[256]int16, colP P) {
-	mw := hud.MaskWin
-	lo, hi := hud.MaskLo, hud.MaskHi
-	uw, uh := uint(mwPx), uint(mhPx)
-	switch {
-	case mw == win:
-		q, rem := win/p.w, win%p.w
-		j, acc := 0, 0
-		for x := range p.w {
-			if uint(x) < uw {
-				if y := int(rows[lo[j]]); uint(y) < uh {
-					px[y*stride+x] = colP
-				}
-				if y := int(rows[hi[j]]); uint(y) < uh {
-					px[y*stride+x] = colP
-				}
-			}
-			j += q
-			acc += rem
-			if acc >= p.w {
-				acc -= p.w
-				j++
-			}
-		}
-	case hud.MaskSampleS > 0 && f.SampleS > 0 && f.TriggerAt >= 0 && hud.MaskTdivS == f.Snapshot.TdivS:
-		maskPos := hud.TrigPosFrac
-		if !(maskPos >= 0 && maskPos <= 1) {
-			maskPos = 0.5
-		}
-		fWin, fW := float64(win), float64(p.w)
-		posOff := float64(mw) * maskPos
-		for x := range p.w {
-			s := left + float64(x)*fWin/fW
-			j := int(math.Round((s-f.TriggerAt)*f.SampleS/hud.MaskSampleS + posOff))
-			if j >= 0 && j < mw && uint(x) < uw {
-				if y := int(rows[lo[j]]); uint(y) < uh {
-					px[y*stride+x] = colP
-				}
-				if y := int(rows[hi[j]]); uint(y) < uh {
-					px[y*stride+x] = colP
-				}
+				mark(x, j)
 			}
 		}
 	}

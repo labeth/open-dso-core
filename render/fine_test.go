@@ -152,3 +152,9 @@ func TestFineTraceMatchesRef(t *testing.T) {
 		}
 	}
 }
+
+// drawFineTrace is drawFineTraceID for words shown as they are, nothing kept.
+// TRLC-LINKS: REQ-DSO-021
+func drawFineTrace(sf Canvas, p plotArea, q []uint16, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, zoom int) {
+	drawFineTraceID(sf, p, traceID{}, q, held, win, xc, interp, col, posFrac, zoom, dsp.CoupleDC, false)
+}

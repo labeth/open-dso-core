@@ -230,38 +230,33 @@ func drawSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col Color
 		kHi = kLo + 1
 	}
 	span := kHi - kLo
-	invPeak := 1.0 / peak
-	dy := float64(p.bot - p.top)
+	const floorDb = -80.0 // match the web FFT full-scale span
+	yFor := func(m float64) int {
+		r := m/peak + 1e-12
+		if r < 0.99e-4 { // below -80.04 dB: the floor, without the logarithm
+			return p.bot
+		}
+		db := 20 * framecalc.Log10(r)
+		if db < floorDb {
+			db = floorDb
+		}
+		return p.top + int(-db/-floorDb*float64(p.bot-p.top))
+	}
 	// Draw over the VISIBLE band [kLo,kHi] (magnified across the plot). A
 	// column holding several bins draws their largest: a narrow tone between
 	// two sampled bins would otherwise be drawn tens of dB low or not at all
 	// (the web draws the same per-pixel maxima).
 	if p.w > 1 {
-		switch m := sf.(type) {
-		case *Image565:
-			drawSpectrumTracePx(m.pix, m.s, m.w, m.h, p, mags, invPeak, dy, kLo, kHi, pack565(col))
-		case *Image32:
-			drawSpectrumTracePx(m.pix, m.s, m.w, m.h, p, mags, invPeak, dy, kLo, kHi, m.native(col))
-		default:
-			den := p.w - 1
-			q, rem := span/den, span%den
-			prevY := -1
-			next, acc := kLo, 0
-			for x := range p.w {
-				k0 := next
-				next += q
-				acc += rem
-				if acc >= den {
-					acc -= den
-					next++
-				}
-				y := specY(p, binMax(mags, min(k0, kHi), min(next-1, kHi)), invPeak, dy)
-				if prevY >= 0 {
-					drawLine(sf, x-1, prevY, x, y, col)
-				}
-				prevY = y
-			}
+		sc := getSpanScratch()
+		defer spanScratchPool.Put(sc)
+		ys := sc.top[:min(p.w, MaxW)]
+		at := steps(span, p.w-1) // column x's first bin; the next column's is one past its last
+		for x := range ys {
+			k0 := kLo + at.v
+			at.next()
+			ys[x] = int16(yFor(binMax(mags, min(k0, kHi), min(kLo+at.v-1, kHi)))) //nolint:gosec // a plot row
 		}
+		drawSteps(sf, ys, nil, col, false)
 	}
 	peakK := kLo
 	for k := max(kLo, 2); k <= kHi; k++ {
@@ -274,7 +269,7 @@ func drawSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col Color
 	for k, marks := kLo+1, 0; k < kHi && marks < 8; k++ {
 		if mags[k] > mags[k-1] && mags[k] >= mags[k+1] && mags[k] > markFloor {
 			mx := (k - kLo) * (p.w - 1) / span
-			y := specY(p, mags[k], invPeak, dy)
+			y := yFor(mags[k])
 			vline(sf, mx, y-5, y-2, col)
 			marks++
 		}
@@ -290,46 +285,6 @@ func drawSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col Color
 		}
 	}
 	return kref / float64(half) * effNyq
-}
-
-// specY maps magnitude m (with invPeak = 1/peak and dy = p.bot-p.top) to a
-// plot row on the -80..0 dB scale.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-070
-func specY(p plotArea, m, invPeak, dy float64) int {
-	r := m*invPeak + 1e-12
-	if r < 0.99e-4 { // below -80.04 dB: the floor, without the logarithm
-		return p.bot
-	}
-	lg := framecalc.Log10(r)
-	if lg <= -4.0 { // 20*lg <= -80 dB
-		return p.bot
-	}
-	return p.top + int((-0.25*lg)*dy)
-}
-
-// drawSpectrumTracePx plots the spectrum polyline straight into pixel buffer
-// px using incremental bin bounds (no integer division) and stepLinePx.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-070
-func drawSpectrumTracePx[P pixel](px []P, s, mw, mh int, p plotArea, mags []float64, invPeak, dy float64, kLo, kHi int, colP P) {
-	span := kHi - kLo
-	den := p.w - 1
-	q, rem := span/den, span%den
-	prevY := -1
-	next, acc := kLo, 0
-	for x := range p.w {
-		k0 := next
-		next += q
-		acc += rem
-		if acc >= den {
-			acc -= den
-			next++
-		}
-		y := specY(p, binMax(mags, min(k0, kHi), min(next-1, kHi)), invPeak, dy)
-		if prevY >= 0 {
-			stepLinePx(px, s, mw, mh, x, prevY, y, colP)
-		}
-		prevY = y
-	}
 }
 
 // binMax is the largest of mags[k0..k1] (mags[k0] when the range is empty):
