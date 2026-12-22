@@ -133,6 +133,7 @@ type shellGeo struct {
 	noSub          bool // no sub-bar: the pane's own header carries its caption
 	inPlot         bool // Scope's readings and status are written inside the plot
 	focus          bool // the plot takes the whole screen (Layout.Focus)
+	noteT          int  // the notes' own strip over the foot begins here (0: none, shell_notes.go)
 	tight          bool // a Y-T plot: margins as wide as their numbers, the ruler and the T badges inside
 }
 
@@ -145,15 +146,16 @@ func (g *shellGeo) setMargins(l, r, t, b int) {
 	g.gh = g.cvB - b - g.gy
 }
 
-// shellGeoOf lays the frame out on screen m for view v.
+// shellGeoOf lays the frame out on screen m for view v, strip rows left
+// free over the foot.
 // TRLC-LINKS: REQ-DSO-211
-func shellGeoOf(m *Metrics, v *wsview.View) shellGeo {
+func shellGeoOf(m *Metrics, v *wsview.View, strip int) shellGeo {
 	g := shellGeo{m: m, wsW: m.W - shRailW}
 	if v.Sheet != nil || v.Confirm != nil || v.Keys != nil {
 		g.wsW = m.W - shKeysW
 	}
 	g.footT = m.H - shFootH
-	g.toolT = g.footT
+	g.toolT = g.footT - strip
 	g.paneT = shHeadH + shSubH
 	if shellBusBare(v) || shellSpecBare(v) { // the pane carries its caption: no sub-bar
 		g.paneT, g.noSub = shHeadH, true
@@ -296,8 +298,19 @@ func ShellPlotColumns(m *Metrics) int { return m.W - shRailW - 2*shMarMin }
 // while the plot shows less than the record. f is the 8-bit view.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-321
 func shellLayout(sm *Metrics, f *sample.Frame, hud HUD) shellGeo {
+	g := shellLayoutOver(sm, f, hud, 0)
+	if h := noteStripH(hud, g); h > 0 {
+		g = shellLayoutOver(sm, f, hud, h)
+		g.noteT = g.toolT
+	}
+	return g
+}
+
+// shellLayoutOver is shellLayout with strip rows left free over the foot.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-321
+func shellLayoutOver(sm *Metrics, f *sample.Frame, hud HUD, strip int) shellGeo {
 	ui := &hud.UI
-	g := shellGeoOf(sm, ui)
+	g := shellGeoOf(sm, ui, strip)
 	switch {
 	case ui.Layout.Focus && ui.Keys == nil && shellTight(hud):
 		g = shellGeo{m: sm, wsW: sm.W, footT: sm.H, toolT: sm.H, cvB: sm.H, tight: true, focus: true}
@@ -369,7 +382,7 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		drawShellConfirm(sf, f, hud, g)
 	case ui.Sheet != nil:
 		drawShellFoot(sf, f, hud, g, false)
-		said = drawShellSheet(sf, f, hud, g)
+		drawShellSheet(sf, f, hud, g)
 	case g.focus:
 		pf := f
 		if acquiring {
@@ -396,16 +409,7 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 	if !g.focus {
 		drawShellHead(sf, f, hud, g)
 	}
-	switch {
-	case hud.AutosetBusy && !g.focus, said: // the head and the sub-bar say it
-	case hud.Notice != "" && ui.HasProgress:
-		drawShellNotice(sf, g, hud.Notice, ui.Progress, true)
-	case hud.Notice != "":
-		drawShellNotice(sf, g, hud.Notice, 0, false)
-	}
-	if hud.Remote != "" {
-		drawShellRemote(sf, g, hud.Remote)
-	}
+	drawShellNotes(sf, g, hud, said)
 }
 
 // drawShellFocus writes inside the focus view's plot what the bars said:
@@ -849,7 +853,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	}
 	note := shellStatusNote(hud)
 	notice := ""
-	if hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy {
+	if hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && g.noteT == 0 {
 		notice = shText(hud.Notice)
 	}
 	switch {
@@ -910,7 +914,7 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	note := shellStatusNote(hud)
 	pn := shellPaneOf(ui)
 	switch {
-	case hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && UIWidth(shText(hud.Notice), fSansB) <= xr-xl:
+	case hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && g.noteT == 0 && UIWidth(shText(hud.Notice), fSansB) <= xr-xl:
 		return right(shText(hud.Notice), cAccent)
 	case note != "":
 		right(note, cTrig)
@@ -1204,54 +1208,6 @@ func toolJob(b []byte, s wsview.Seg, hud HUD) []byte {
 		b = append(b, '%')
 	}
 	return b
-}
-
-// ---- notices ----
-
-// drawShellNotice draws a notice over the top of the plot, with a progress
-// bar under it when it has one.
-// TRLC-LINKS: REQ-DSO-021
-func drawShellNotice(sf Canvas, g shellGeo, msg string, done float64, bar bool) {
-	maxW := min(g.wsW-80, 560)
-	var lines [4]string
-	n := wrapPx(shText(msg), maxW-24, fSans, lines[:])
-	w := 0
-	for _, l := range lines[:n] {
-		w = max(w, UIWidth(l, fSans))
-	}
-	w += 24
-	h := 12 + 18*n
-	if bar {
-		h += 12
-		w = max(w, 260)
-	}
-	x := (g.wsW - w) / 2
-	y := shHeadH + shSubH + 10
-	if top := g.cvT + 26; g.paneB > g.paneT && top+h < g.cvB { // over the plot, not the pane's table
-		y = top
-	}
-	fillRect(sf, x, y, w, h, cInfoBg)
-	strokeRect(sf, x, y, w, h, cInfoEdge)
-	fillRect(sf, x, y, 2, h, cTrig)
-	for i, l := range lines[:n] {
-		UIText(sf, x+14, y+5+18*i, l, cFg, fSans)
-	}
-	if bar {
-		by := y + h - 14
-		fillRect(sf, x+14, by, w-28, 6, cPaneBg)
-		fillRect(sf, x+14, by, int(float64(w-28)*min(max(done, 0), 1)), 6, cAccent)
-	}
-}
-
-// drawShellRemote draws a remote change's note at the bottom of the plot.
-// TRLC-LINKS: REQ-DSO-021
-func drawShellRemote(sf Canvas, g shellGeo, msg string) {
-	msg = fitText(shText(msg), g.wsW-60, fSans)
-	w := UIWidth(msg, fSans) + 24
-	x, y := (g.wsW-w)/2, g.toolT-30
-	fillRect(sf, x, y, w, 22, cInfoBg)
-	strokeRect(sf, x, y, w, 22, cInfoEdge)
-	UIText(sf, x+12, textY(fSans, y, 22), msg, cInfoFg, fSans)
 }
 
 // wrapPx wraps s into lines no wider than w in face f, at most len(out);

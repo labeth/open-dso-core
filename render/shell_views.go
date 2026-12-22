@@ -295,7 +295,8 @@ func drawShellStream(sf Canvas, hud HUD, g shellGeo) {
 // left of the choices: the pattern with its cursor, its text, the key grid
 // with the highlighted key and what the keys mean.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
-func drawShellMatch(sf Canvas, m MatchView, g shellGeo) {
+func drawShellMatch(sf Canvas, hud HUD, g shellGeo) {
+	m := &hud.Match
 	W, top := g.wsW, shHeadH
 	fillRect(sf, 0, top, W, g.toolT-top, cPlot)
 	fillRect(sf, 0, top, W, shSubH-1, cSub)
@@ -379,8 +380,11 @@ func drawShellMatch(sf Canvas, m MatchView, g shellGeo) {
 	if m.Msg != "" {
 		UIText(sf, 12, g.toolT-22, fitText(shText(m.Msg), W-24, fSansB), cTrig, fSansB)
 	}
+	if noted(hud) { // the note takes the hints' row for its time
+		return
+	}
 	segs := [...]wsview.Seg{{Key: keyAdjustName, Job: "Key"}, {Key: "push", Job: "type it"}, {Key: "Position", Job: "Cursor"}, {Key: "push", Job: "clear"}}
-	t := g.toolT
+	t := g.footT
 	fillRect(sf, 0, t+1, W, shToolH-1, cSub)
 	hline(sf, 0, W-1, t, cToolLine)
 	yt := textY(fSans, t+1, shToolH-1)

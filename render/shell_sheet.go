@@ -45,12 +45,12 @@ func sheetCols(g shellGeo) (lx, lr, rx, rr int) {
 // drawShellSheet draws the open sheet: tabs, rows, preview and help, the
 // choices on F1–F5 and the sheet's key hints.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-309
-func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
+func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	sh := hud.UI.Sheet
 	if hud.Match.Open { // the editor takes the sheet's place, its keys the column
-		drawShellMatch(sf, hud.Match, g)
+		drawShellMatch(sf, hud, g)
 		drawShellKeys(sf, hud.UI.Keys, g)
-		return false
+		return
 	}
 	drawShellTabs(sf, sh.Tabs, g)
 	lx, lr, rx, rr := sheetCols(g)
@@ -121,7 +121,8 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	if sh.Sub != nil { // the byte picker takes the preview's side: the row stays in view
 		drawShellSheetPick(sf, sh.Sub, rx, rr, top, bottom)
 		drawShellKeys(sf, hud.UI.Keys, g)
-		return drawSheetHints(sf, g, sh, hud)
+		drawSheetHints(sf, g, sh, hud)
+		return
 	}
 	// the preview and the help
 	if len(sh.Guide) > 0 {
@@ -136,7 +137,7 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 		drawHelpBox(sf, rx, rr, py, bottom, label, sh.Side)
 	}
 	drawShellKeys(sf, hud.UI.Keys, g)
-	return drawSheetHints(sf, g, sh, hud)
+	drawSheetHints(sf, g, sh, hud)
 }
 
 // sheetHead is a section header in sentence case: "PULSE  (used when …)"
@@ -483,21 +484,18 @@ func drawShellKeys(sf Canvas, k *wsview.Keys, g shellGeo) {
 // drawSheetHints draws the sheet's tool row: how the knobs and keys work
 // here (an edit's or a sub-mode's own hint in its place).
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
-func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet, hud HUD) bool {
-	t := g.toolT
+func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet, hud HUD) {
+	if noted(hud) { // the note takes the row for its time
+		return
+	}
+	t := g.footT
 	y := textY(fSans, t+1, shToolH-1)
 	cy := t + shToolH/2
 	parts, menu := sheetHintsFor(sh)
 	xr := UITextRight(sf, g.wsW-9, y, menu, cToolFg, fSans) - 16
-	if hud.Notice != "" && !hud.UI.HasProgress {
-		if n := shText(hud.Notice); UIWidth(n, fSansB) <= xr-9 { // what a key just did, for its time
-			UIText(sf, 9, textY(fSansB, t+1, shToolH-1), n, cAccent, fSansB)
-			return true
-		}
-	}
 	if sh != nil && sh.Hint.Col == wsview.Amber {
 		UIText(sf, 9, y, fitText(shText(sh.Hint.Text), xr-9, fSans), cTrig, fSans)
-		return false
+		return
 	}
 	x := 9
 	for i, h := range parts {
@@ -508,7 +506,6 @@ func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet, hud HUD) bool {
 		}
 		x = UIText(sf, x, y, h, cToolFg, fSans)
 	}
-	return false
 }
 
 // sheetHintsFor are the tool row's hints for the sheet as it stands, and
@@ -569,7 +566,10 @@ func drawShellConfirm(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	drawHelpBox(sf, rx, rr, py, bottom, cf.Title, sd)
 	keys := wsview.Keys{Items: cf.Keys}
 	drawShellKeys(sf, &keys, g)
-	t := g.toolT
+	if noted(hud) { // the note takes the hints' row for its time
+		return
+	}
+	t := g.footT
 	ty := textY(fSans, t+1, shToolH-1)
 	UIText(sf, 9, ty, "F1 · cancel, nothing is written", cToolFg, fSans)
 	if cf.Keys[4].Dim {

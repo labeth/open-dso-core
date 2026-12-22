@@ -306,7 +306,11 @@ func (t touchDraw) chrome(f *sample.Frame, hud HUD, live bool) {
 	if ui.Sheet != nil {
 		t.sheet(ui.Sheet)
 		if hud.Notice != "" {
-			drawNotice(t.sf, fullPlotOf(sm), hud.Notice)
+			p := fullPlotOf(sm)
+			if left := sm.W - touchSheetW; left >= 240 { // beside the panel, not on its rows
+				p.w = left
+			}
+			drawNotice(t.sf, p, hud.Notice)
 		}
 	}
 	if hud.Match.Open { // the keyboard over everything, its choices in the bar

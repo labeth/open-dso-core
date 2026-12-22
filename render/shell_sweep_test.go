@@ -4,7 +4,6 @@ package render_test
 
 import (
 	"fmt"
-	"image"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -91,10 +90,9 @@ func (w *sweeper) check(state string, f *sample.Frame, hud render.HUD) []render.
 			}
 		}
 	}
-	box := notedOver(runs, hud)
 	for i := range runs {
 		r := &runs[i]
-		if r.Ink.Empty() || r.Ink.Overlaps(box) {
+		if r.Ink.Empty() {
 			continue
 		}
 		if hud.NumChans > 2 && len(r.S) == 1 && r.S >= "1" && r.S <= "4" {
@@ -133,24 +131,6 @@ func (w *sweeper) check(state string, f *sample.Frame, hud render.HUD) []render.
 	return runs
 }
 
-// notedOver is the box a notice or a remote note takes over the picture:
-// what is under it is covered on purpose.
-// TRLC-LINKS: REQ-DSO-321
-func notedOver(runs []render.TextRun, hud render.HUD) (box image.Rectangle) {
-	for i := range runs {
-		r := &runs[i]
-		s := strings.TrimSuffix(r.S, "…")
-		if r.Ink.Min.Y < 50 || r.Ink.Min.Y > 470 || len(s) < 4 {
-			continue
-		}
-		if strings.Contains(hud.Notice, s) || hud.Remote != "" && strings.HasPrefix(s, "REMOTE") {
-			right := max(r.Ink.Max.X, r.Ink.Min.X+240, r.X+render.UIWidth(r.S, r.F)) // the box is as wide as the default typeface needs
-			box = box.Union(image.Rect(r.Ink.Min.X-24, r.Ink.Min.Y-20, right+24, r.Ink.Max.Y+30))
-		}
-	}
-	return box
-}
-
 // report fails the test for each rule broken; with -shell-shots it writes
 // their first pictures.
 // TRLC-LINKS: REQ-DSO-321
@@ -165,7 +145,7 @@ func (w *sweeper) report(t *testing.T) {
 		h := w.found[k]
 		t.Errorf("%02d %s — %d×, first at %s", i, k, h.n, h.state)
 		if *shellShots != "" {
-			if err := os.WriteFile(filepath.Join(*shellShots, fmt.Sprintf("%s_%02d.png", t.Name(), i)), h.pix, 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(*shellShots, fmt.Sprintf("%s_%02d.png", strings.ReplaceAll(t.Name(), "/", "-"), i)), h.pix, 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -298,9 +278,6 @@ func (w *sweeper) sweep(rng *rand.Rand, n int, look wsview.Layout) {
 		if i%2 == 1 {
 			s = scenes[rng.Intn(len(scenes))]
 		}
-		if s.HUD.UI.Confirm != nil {
-			continue
-		}
 		if ui := s.HUD.UI; i%10 == 8 { // a scope with four channels, or one
 			s = rendertest.Scene{Name: "four", Frame: rendertest.FourChanFrame(), HUD: rendertest.FourChanHUD()}
 			s.HUD.UI = ui
@@ -322,4 +299,47 @@ func (w *sweeper) sweep(rng *rand.Rand, n int, look wsview.Layout) {
 		s.HUD.UI.Layout.Skin, s.HUD.UI.Layout.Typeface = look.Skin, look.Typeface
 		w.check(state, &f, s.HUD)
 	}
+}
+
+// A note never sits on a text: every scene, with a short notice, a long
+// one, long work's progress, a remote change and both, keeps the layout
+// rules, which take a text drawn over for a defect; the note is there whole.
+// The scenes take in a review, the sheets, the match editor, the byte
+// picker, the eye, the stream and the panes.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212, REQ-DSO-306
+func TestNotesCoverNoText(t *testing.T) {
+	w := newSweeper()
+	const measuring = "Measuring Vpp and Freq – the Measure key picks others"
+	for _, s := range rendertest.ShellScenes() {
+		for _, n := range []struct {
+			name, notice, remote string
+			progress             bool
+		}{
+			{"short", "Saved", "", false},
+			{"measuring", measuring, "", false},
+			{"sound", sweepNotes[6], "", false},
+			{"long", sweepNotes[7], "", false},
+			{"progress", "Calibrating the zero of both channels", "", true},
+			{"remote", "", "REMOTE  CH1 200 mV/div", false},
+			{"both", measuring, "REMOTE  CH1 200 mV/div", false},
+		} {
+			for _, focus := range []bool{false, true} {
+				h := s.HUD
+				h.AutosetBusy, h.UI.Layout.Focus = false, focus
+				h.Notice, h.Remote, h.UI.HasProgress, h.UI.Progress = n.notice, n.remote, n.progress, 0.4
+				state := fmt.Sprintf("%s, %s, focus %v", s.Name, n.name, focus)
+				said := ""
+				for _, r := range w.check(state, s.Frame, h) {
+					said += r.S + " "
+				}
+				said = strings.Join(strings.Fields(said), " ")
+				for _, want := range []string{n.notice, n.remote} {
+					if want = strings.Join(strings.Fields(want), " "); !strings.Contains(said, want) {
+						w.hit(state, "the note is not whole: %.30q", want)
+					}
+				}
+			}
+		}
+	}
+	w.report(t)
 }
