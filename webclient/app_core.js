@@ -373,7 +373,9 @@ function applyStatus() {
     const el = $("vdiv" + ch), p = probeOf(ch);
     if (el._probe !== p) { el._probe = p; for (const o of el.options) o.textContent = fmtVdiv(+(o.value * p).toPrecision(3)); }
   }
-  for (const [id, val] of [["tdiv", st.tdiv_s]].concat(chans.map((ch) => ["vdiv" + ch, st["vdiv" + ch]]))) {
+  // the control is the setting: stopped, or on a slow sweep, the picture shown
+  // still has the time/div it was taken at (tdiv_s, the plot's)
+  for (const [id, val] of [["tdiv", st.tdiv_set_s || st.tdiv_s]].concat(chans.map((ch) => ["vdiv" + ch, st["vdiv" + ch]]))) {
     const el = $(id);
     if (val && !held(el))
       for (const o of el.options) if (Math.abs(+o.value - val) <= val * 1e-6) { o.selected = true; break; }

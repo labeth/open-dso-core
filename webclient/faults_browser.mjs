@@ -241,6 +241,19 @@ add("autosetfail", async (t, { page }) => {
   t.ok(await page.evaluate(() => !autosetBusy), "and the controls are free again");
 });
 
+add("stoppedtdiv", async (t, { page }) => {
+  // stopped, the picture keeps its own time/div; the control is what the scope is set to
+  const sel = () => page.evaluate(() => +document.getElementById("tdiv").value);
+  await page.evaluate(() => { if (st.running) document.getElementById("run").click(); });
+  await t.until(() => page.evaluate(() => !st.running), "stopped", 10000);
+  await page.evaluate(() => { for (const id of ["tdivUp", "tdivUp"]) document.getElementById(id).click(); });
+  const want = await sel();
+  await t.until(() => page.evaluate((w) => st.tdiv_set_s === w, want), "the scope takes the time/div while stopped", 10000);
+  await page.waitForTimeout(3000);
+  t.ok((await sel()) === want, "while stopped the time/div control stays at the scope's setting: " + (await sel()) + ", set " + want);
+  await page.evaluate(() => { document.getElementById("tdivDn").click(); document.getElementById("tdivDn").click(); document.getElementById("run").click(); });
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
