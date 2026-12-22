@@ -163,12 +163,12 @@ if(typeof document!=="undefined") {
         " ("+(100*rms/vpp).toFixed(2)+"% of Vpp). "+(rms>.05*vpp?"Poor model match. ":"")+(model==="periodic"?fit.harmonics+" harmonics removed; residual-equivalent "+Math.log2(256/(Math.sqrt(12)*fit.rms)).toFixed(2)+" bits over the original ADC range. Harmonic distortion excluded; not SINAD ENOB or accuracy. ":"Residual is noise + distortion + timing/model error, not ADC ENOB. ")+
         (w.samples>y.length?"The visible "+w.samples+" samples, averaged to "+y.length+" points":"The visible "+y.length+" samples")+"; snapshot only. "+(src.filter||frame.filter||"");
       const cv=document.getElementById("precisionFitCanvas");cv.hidden=false;const ctx=cv.getContext("2d"),wd=cv.width,h=cv.height;
-      ctx.fillStyle="#071014";ctx.fillRect(0,0,wd,h);
+      ctx.fillStyle=ink("card", "#071014");ctx.fillRect(0,0,wd,h);
       const lo=Math.min(...y),hi=Math.max(...y),rr=Math.max(...fit.residual.map(Math.abs),.001);
       // TRLC-LINKS: REQ-DSO-205
       function line(a,color,fn){ctx.strokeStyle=color;ctx.beginPath();a.forEach((v,i)=>{const x=i/(a.length-1)*wd, yy=fn(v);if(i)ctx.lineTo(x,yy);else ctx.moveTo(x,yy);});ctx.stroke();}
-      line(y,"#e8c546",v=>100-(v-lo)/(hi-lo)*80);line(fit.fitted,"#e6ecf2",v=>100-(v-lo)/(hi-lo)*80);
-      line(fit.residual,"#35c8e8",v=>155-v/rr*30);ctx.fillStyle="#ddd";ctx.fillText("Captured (yellow), fit (white)",8,12);ctx.fillText("Residual (cyan), ±"+eng(rr*vpc,"V"),8,122);
+      line(y,ink("c1", "#e8c546"),v=>100-(v-lo)/(hi-lo)*80);line(fit.fitted,ink("text", "#e6ecf2"),v=>100-(v-lo)/(hi-lo)*80);
+      line(fit.residual,ink("sr"),v=>155-v/rr*30);ctx.fillStyle=ink("text", "#dddddd");ctx.fillText("Captured (yellow), fit (white)",8,12);ctx.fillText("Residual (cyan), ±"+eng(rr*vpc,"V"),8,122);
     } catch(e) {out.textContent=e.message;}
   };
 }

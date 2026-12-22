@@ -28,7 +28,7 @@ const ALL_GROUPS = [
   ["Acquisition", [["acq", "Acquisition mode", "normal average eres peak precision"], ["acqn", "Averages / ERes length", "count"], ["memdepth", "Memory depth", "record length deep"],
     ["precisionRate", "Precision rate", "samples per second"], ["ets", "Equivalent time (ETS)", "sampling"]]],
   ["Display", [["viewScope", "Scope view", "y-t x-y xy lissajous"], ["tCursors", "Cursors", "measure time voltage", ["curTime", "curVolt"]], ["tPersist", "Persistence", "afterglow"],
-    ["freeze", "Freeze display", "hold"]]],
+    ["freeze", "Freeze display", "hold"], ["skinSel", "Colours", "skin theme night day dark high contrast colour-blind"]]],
   ["Measure", [["measView", "Measurement view", "statistics values"], ["measCh", "Statistics channels", "c1 c2"], ["statsReset", "Reset statistics", "zero clear"]]],
   ["Spectrum", [["viewSpec", "Spectrum view", "fft spectrogram bode frequency"], ["pkCh", "Peaks channel", "fft"], ["fftN", "Peaks listed", "top count"],
     ["fftClear", "Clear picked peaks", "fft"], ["spgArm", "Spectrogram", "waterfall run"], ["spgCh", "Spectrogram channel", ""], ["spgFloor", "Spectrogram floor", "db"],

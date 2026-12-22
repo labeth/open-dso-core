@@ -156,7 +156,7 @@ function drawFFTHover() {
   const ptrDb = -fftHover.y * 80;
   const px = fftHover.x * CW, py = fftHover.y * CH;
   ctx.save();
-  ctx.strokeStyle = "rgba(255,210,63,.4)"; ctx.lineWidth = dpr; ctx.setLineDash([3 * dpr, 3 * dpr]);
+  ctx.strokeStyle = hexA(ink("trigger", "#ffd23f"), .4); ctx.lineWidth = dpr; ctx.setLineDash([3 * dpr, 3 * dpr]);
   ctx.beginPath(); ctx.moveTo(px + .5, 0); ctx.lineTo(px + .5, CH); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(0, py + .5); ctx.lineTo(CW, py + .5); ctx.stroke();
   ctx.setLineDash([]);
@@ -175,11 +175,11 @@ function drawFFTHover() {
   const h = lines.length * 14 * dpr + 8 * dpr;
   const bx = px + 12 * dpr + w > CW ? px - 12 * dpr - w : px + 12 * dpr;
   const by = Math.max(4 * dpr, Math.min(CH - h - 4 * dpr, py - h / 2));
-  ctx.fillStyle = "rgba(5,8,12,.88)";
+  ctx.fillStyle = hexA(ink("card"), .88);
   ctx.fillRect(bx, by, w, h);
-  ctx.strokeStyle = "rgba(255,210,63,.5)"; ctx.strokeRect(bx + .5, by + .5, w - 1, h - 1);
+  ctx.strokeStyle = hexA(ink("trigger", "#ffd23f"), .5); ctx.strokeRect(bx + .5, by + .5, w - 1, h - 1);
   lines.forEach((t, i) => {
-    ctx.fillStyle = i === 0 ? "#ffd24f" : chanColor(+t.slice(2, t.indexOf(" ")));
+    ctx.fillStyle = i === 0 ? ink("trigger", "#ffd24f") : chanColor(+t.slice(2, t.indexOf(" ")));
     ctx.fillText(t, bx + 6 * dpr, by + (i + 1) * 14 * dpr - 2 * dpr);
   });
   ctx.restore();
@@ -333,11 +333,11 @@ function drawFFT() {
   if (sr.showing && sr.st && sr.st.sampleS > 0) {
     const measF3 = typeof SRCOMP_MEAS_F3_HZ !== "undefined" ? SRCOMP_MEAS_F3_HZ : 16.4e6;
     const marks = [
-      { f: 1 / (2 * sr.st.sampleS), label: "raw Nyquist — no real content beyond", col: "rgba(232,96,76,.8)" },
-      { f: measF3, label: "chain −3 dB (measured analog rolloff)", col: "rgba(245,162,76,.7)" },
+      { f: 1 / (2 * sr.st.sampleS), label: "raw Nyquist — no real content beyond", col: hexA(ink("dec-bad"), .8) },
+      { f: measF3, label: "chain −3 dB (measured analog rolloff)", col: hexA(ink("dec-warn"), .7) },
     ];
     if (sr.comp && sr.compInfo && sr.compInfo.recoveredF3 > 0) {
-      marks.push({ f: sr.compInfo.recoveredF3, label: "BW-comp −3 dB (recovered)", col: "rgba(120,220,140,.85)" });
+      marks.push({ f: sr.compInfo.recoveredF3, label: "BW-comp −3 dB (recovered)", col: hexA(ink("dec-good", "#78dc8c"), .85) });
     }
     ctx.font = (10 * dpr) + "px system-ui";
     for (const mk2 of marks) {
@@ -380,7 +380,7 @@ function drawYTPeaks(g) {
     const S = fftCh[ch];
     // a pick whose tone is gone: its frequency, greyed, until it is cleared
     for (const f of (S.lostSince || new Map()).keys()) {
-      g.fillStyle = "rgba(150,150,150,.8)";
+      g.fillStyle = hexA(ink("dim", "#969696"), .8);
       g.fillText(chanName(ch) + " f = " + eng(f, "Hz", 4) + " lost", CW - 165 * dpr, (18 + row * 15) * dpr);
       row++;
     }

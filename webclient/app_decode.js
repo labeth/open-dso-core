@@ -222,7 +222,7 @@ function updateCaptureList() {
     const c = dcfg.captures[i], sel = i === dcfg.reviewIdx, err = c.reason.startsWith("error");
     html += `<div class="cap" data-i="${i}" style="cursor:pointer;padding:2px 4px;border-radius:3px;${sel ? "background:rgba(255,210,63,.18)" : ""}">` +
       `<span style="color:var(--dim)">${new Date(c.t).toLocaleTimeString()} </span>` +
-      `<span style="color:${err ? "#e8604c" : "#35c8e8"}">${c.reason}</span> ` +
+      `<span style="color:var(--dec-${err ? "bad" : "data"})">${c.reason}</span> ` +
       `<span style="color:var(--text)">${c.text.slice(0, 46)}${c.text.length > 46 ? "…" : ""}</span></div>`;
   }
   if (!dcfg.captures.length) html = `<div style="color:var(--dim);padding:2px 4px">${dcfg.watch ? "watching — no matches yet" : "watch off"}</div>`;
@@ -305,7 +305,7 @@ function drawDecode(g) {
   const PH = plotH(), n = frame.c1.length, bandH = 20 * dpr, bandY = PH + 4 * dpr;
   const spans = r.spans, rows = decRows(r), two = rows.some((v) => v > 0);
   g.save();
-  g.fillStyle = "#05080c"; g.fillRect(0, PH, CW, CH - PH);
+  g.fillStyle = ink("card"); g.fillRect(0, PH, CW, CH - PH);
   g.textBaseline = "middle";
   // TRLC-LINKS: REQ-DSO-207
   const font = (row) => "bold " + ((row ? 9 : 11) * dpr) + "px system-ui";
@@ -313,7 +313,7 @@ function drawDecode(g) {
     const s = spans[i];
     let x0 = xForCol(s.i0, n), x1 = xForCol(s.i1, n);
     if (x1 < 0 || x0 > CW) continue;
-    const col = DECCOL[s.kind] || "#7c8894";
+    const col = DECCOL[s.kind] || DECCOL.gap;
     if (s.kind === "start" || s.kind === "stop") {
       g.fillStyle = col; g.fillRect(x0 - dpr, bandY, 2 * dpr, bandH);
       g.beginPath(); g.moveTo(x0 - 4 * dpr, bandY); g.lineTo(x0 + 4 * dpr, bandY); g.lineTo(x0, bandY + 5 * dpr); g.fill();
@@ -402,7 +402,7 @@ function setDetectMsg(t, err) {
   const el = $("decDetectMsg");
   el.style.display = t ? "" : "none";
   el.textContent = t || "";
-  el.style.color = err ? "#e8604c" : "var(--dim)";
+  el.style.color = err ? "var(--dec-bad)" : "var(--dim)";
 }
 
 // ---- the scope's decoder settings ----

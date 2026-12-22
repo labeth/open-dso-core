@@ -49,13 +49,13 @@ function drawNavTrace(cols, color) {
 // TRLC-LINKS: REQ-DSO-071, REQ-DSO-310
 function navWindow(x0, x1) {
   const g = navCtx, a = Math.max(0, x0), b = Math.min(NW, x1), h = 14 * dpr;
-  g.fillStyle = "rgba(5,11,20,.68)";
+  g.fillStyle = hexA(ink("nav-shade"), .68);
   if (a > 0) g.fillRect(0, 0, a, NH);
   if (b < NW) g.fillRect(b, 0, NW - b, NH);
-  g.fillStyle = "rgba(131,206,246,.13)"; g.fillRect(a, 0, Math.max(1, b - a), NH);
-  g.strokeStyle = "#8fd7ff"; g.lineWidth = dpr;
+  g.fillStyle = hexA(ink("nav-fill"), .13); g.fillRect(a, 0, Math.max(1, b - a), NH);
+  g.strokeStyle = ink("nav-edge"); g.lineWidth = dpr;
   g.strokeRect(a + .5, .5, Math.max(1, b - a - 1), NH - 1);
-  g.fillStyle = "#96d9fc";
+  g.fillStyle = ink("nav-handle");
   for (const x of [a, b]) g.fillRect(Math.max(0, Math.min(NW - 4 * dpr, x - 2 * dpr)), NH / 2 - h / 2, 4 * dpr, h);
 }
 
@@ -86,7 +86,7 @@ function drawNavFFT() {
 
 // TRLC-LINKS: REQ-DSO-071
 function drawNavYT() {
-  navCtx.strokeStyle = "#182430"; navCtx.lineWidth = 1;
+  navCtx.strokeStyle = ink("card-grid"); navCtx.lineWidth = 1;
   navCtx.beginPath(); navCtx.moveTo(0, NH / 2 + .5); navCtx.lineTo(NW, NH / 2 + .5); navCtx.stroke();
   if (frame && !frame.is_env) {
     // the channels drawn last first, so C1 lies on top
@@ -102,7 +102,7 @@ nav.addEventListener("webglcontextlost", () => { navWas = []; });
 // navSame reports that the overview would be drawn as it stands.
 // TRLC-LINKS: REQ-DSO-071
 function navSame() {
-  const w = view.mode === "FFT" ? view.fwin : view.win, now = [view.mode, NW, NH, w.a, w.b, frame, dcfg.proto, dcfg.result];
+  const w = view.mode === "FFT" ? view.fwin : view.win, now = [view.mode, NW, NH, w.a, w.b, frame, dcfg.proto, dcfg.result, skinNow];
   for (const n of chanNums()) now.push(chanShown(n) && chanColor(n), view.mode === "FFT" ? specMemo[n].spec : frame && frame["c" + n]);
   const same = now.length === navWas.length && now.every((v, i) => v === navWas[i]);
   navWas = now;
@@ -112,7 +112,7 @@ function navSame() {
 // TRLC-LINKS: REQ-DSO-071
 function drawNav() {
   if (nav.style.display === "none" || !NAVR || NAVR.lost() || navSame()) return;
-  NAVR.begin("#060b11");            // clears to the navigator background
+  NAVR.begin(ink("plot"));            // clears to the navigator background
   if (view.mode === "FFT") drawNavFFT();
   else drawNavYT();
   NAVR.end();
@@ -128,18 +128,18 @@ function drawNavDecode() {
   const r = dcfg.result;
   if (!r || !r.ok || !r.spans.length) return;
   const n = frame.c1.length, laneH = 13 * dpr, laneY = NH - laneH;
-  navCtx.fillStyle = "rgba(5,8,12,0.66)"; navCtx.fillRect(0, laneY, NW, laneH);
+  navCtx.fillStyle = hexA(ink("card"), 0.66); navCtx.fillRect(0, laneY, NW, laneH);
   navCtx.textBaseline = "middle"; navCtx.textAlign = "center"; navCtx.font = "bold " + (9 * dpr) + "px system-ui";
   // TRLC-LINKS: REQ-DSO-071
   const nx = i => i / (n - 1) * NW, spans = r.spans, cy = laneY + laneH / 2;
   for (let k = 0; k < spans.length; k++) {
-    const s = spans[k], col = DECCOL[s.kind] || "#7c8894";
+    const s = spans[k], col = DECCOL[s.kind] || DECCOL.gap;
     let x0 = nx(s.i0), x1 = Math.max(nx(s.i1), x0 + 1.5 * dpr);
     if (s.kind === "start" || s.kind === "stop") { navCtx.fillStyle = col; navCtx.fillRect(x0 - dpr, laneY, 1.6 * dpr, laneH); continue; }
     navCtx.fillStyle = hexA(col, 0.85); navCtx.fillRect(x0, laneY + dpr, x1 - x0, laneH - 2 * dpr);
     // Fit inside the token box, else spill right into the gap to the next token.
     if (navCtx.measureText(s.text).width <= x1 - x0 - 2 * dpr) {
-      navCtx.fillStyle = "#05080c"; navCtx.textAlign = "center"; navCtx.fillText(s.text, (x0 + x1) / 2, cy);
+      navCtx.fillStyle = ink("card"); navCtx.textAlign = "center"; navCtx.fillText(s.text, (x0 + x1) / 2, cy);
     } else {
       const nextX0 = k + 1 < spans.length ? nx(spans[k + 1].i0) : NW;
       const label = fitLabel(navCtx, s.text, nextX0 - x0 - 2 * dpr);

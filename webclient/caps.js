@@ -344,14 +344,14 @@ function capsSound() {
   if (tab && typeof WS_DOT_SHOWN !== "undefined") delete WS_DOT_SHOWN.sound; // wsDots writes the tab again
 }
 
-// chanStyles defines the cc<n> colour classes of channels past the two the
+// chanStyles defines the cc<n> and b<n> colour classes of channels past the two the
 // stylesheet has.
 // TRLC-LINKS: REQ-DSO-204
 function chanStyles() {
   let el = document.getElementById("chanStyles");
   if (!el) { el = document.createElement("style"); el.id = "chanStyles"; document.head.appendChild(el); }
   el.textContent = chanNums().filter((n) => n > 2).map((n) =>
-    `.cc${n}{color:${chanColor(n)}} button.cc${n}:not(.on){color:inherit} .seg>button.on.cc${n}{color:${chanColor(n)}}`).join("\n");
+    `.cc${n}{color:${chanColor(n)}} button.cc${n}:not(.on){color:inherit} .seg>button.on.cc${n}{color:${chanColor(n)}} .badge.b${n}{background:${chanColor(n)}}`).join("\n");
 }
 
 // CHAN_LISTS are the page's channel choosers: the element, its option
@@ -463,7 +463,7 @@ function chanRename(root, n) {
       el.replaceWith(ph);
       continue;
     }
-    if (el.classList.contains("b2")) { el.classList.remove("b2"); el.style.background = chanColor(n); }
+    if (el.classList.contains("b2")) { el.classList.remove("b2"); el.classList.add("b" + n); }
     if (el.classList.contains("badge") && el.textContent.trim() === "2") { el.textContent = String(n); continue; }
     // every text of its own (a label beside a badge too)
     for (const t of el.childNodes) if (t.nodeType === 3 && t.nodeValue.trim()) t.nodeValue = txt(t.nodeValue);

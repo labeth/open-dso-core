@@ -36,6 +36,27 @@ run(async (t) => {
   await t.until(async () => (await sheet("ch2.invert")) === 0, "…and its invert", 4000);
   await page.evaluate(() => { const e = document.getElementById("fftN"); e.value = "12"; e.dispatchEvent(new Event("change")); });
   await t.until(async () => (await sheet("view.peaks")) === 12, "…and its peak count, SPECTRUM's Peaks listed", 4000);
+  // the scope's colour skin is the page's too: chosen on the scope it colours the page and its canvases,
+  // nothing moving; chosen on the page it is the scope's own Colours row; Night is the page without a skin
+  // TRLC-LINKS: REQ-DSO-323
+  const look = () => page.evaluate(() => ({ skin: document.documentElement.dataset.skin || "", bg: getComputedStyle(document.body).backgroundColor,
+    trace: chanColor(1), ink: ink("plot"), grid: GRIDCOL, dec: DECCOL.data, comp: COMPCOLS[1][0] }));
+  // TRLC-LINKS: REQ-DSO-323
+  const boxes = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#top *, #wsbody *, #mast *, .pane, .pane *, #scopebox")].map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.tagName, b.x, b.y, b.width, b.height]; })));
+  await page.evaluate(() => { setWs("scope"); scheduleRender(); }); // painted once: this rig sends no frames
+  await new Promise((r) => setTimeout(r, 500));
+  const night = await look(), at = await boxes();
+  t.ok(night.skin === "" && night.ink === "#060b11", "the page starts in Night: " + JSON.stringify(night));
+  t.ok((await set("sys.skin", 1)).OK !== false, "Day chosen on the scope");
+  await t.until(async () => (await look()).skin === "day" && (await po.value("skinSel")) === "1", "the page wears Day, its Colours control shows it", 6000);
+  const day = await look();
+  for (const k of ["bg", "trace", "ink", "grid", "dec", "comp"]) t.ok(day[k] !== night[k] && day[k] !== "", `Day has its own ${k}: ${night[k]} -> ${day[k]}`);
+  const moved = JSON.parse(await boxes()).filter((b, i) => JSON.stringify(b) !== JSON.stringify(JSON.parse(at)[i]));
+  t.ok(moved.length === 0, "nothing on the page moved: " + JSON.stringify(moved.slice(0, 4)));
+  t.ok(await page.evaluate(() => [...document.getElementById("skinSel").options].map((o) => o.text).join()) === "Night,Day,High contrast,Dark room,Colour-blind", "the control lists the scope's skins");
+  await page.evaluate(() => { const e = document.getElementById("skinSel"); e.value = "0"; e.dispatchEvent(new Event("change")); });
+  await t.until(async () => (await sheet("sys.skin")) === 0, "Night chosen on the page is the scope's", 4000);
+  await t.until(async () => JSON.stringify(await look()) === JSON.stringify(night), "…and the page is as it was", 4000);
   // COMPARE shows the scope's word on the trigger source, as the LCD's caption
   await page.evaluate(() => setWs("compare"));
   await t.until(async () => /^Trigger source C1/.test(await po.text("cmpRepeat")), "COMPARE shows whether the trigger source repeats", 4000);

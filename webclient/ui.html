@@ -262,6 +262,7 @@
     </div>
     <div class="hr"></div>
     <div class="r"><button type="button" id="defaultBtn" class="btn" title="Default setup: return the instrument to its power-on settings (asks first)">Default setup…</button><span class="hint grow">power-on settings</span></div>
+    <div class="r"><label class="l" for="skinSel">Colours</label><select id="skinSel" title="The colours of the scope's display and of this page (SYS, Colours, on the scope)"></select></div>
   </div>
 </section>
 
@@ -772,6 +773,7 @@
 <script src="app.js"></script>            <!-- shared state + globals + small helpers -->
 <script src="app_ui.js"></script>         <!-- segmented controls, mirrors, popovers, toast -->
 <script src="caps.js"></script>           <!-- the scope's capabilities; channel lists, colours, wire choice -->
+<script src="app_skin.js"></script>       <!-- the scope's colour skin: data-skin, the canvases' colours -->
 <script src="app_gl.js"></script>         <!-- WebGL 2D renderer + facade (all graphics boxes) -->
 <script src="app_geom.js"></script>       <!-- viewport/window/marker geometry (pure) -->
 <script src="app_draw.js"></script>       <!-- trace/grid/math/ref/cursor drawing (pure) -->

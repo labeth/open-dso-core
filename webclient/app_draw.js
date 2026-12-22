@@ -29,7 +29,7 @@ function plotH() {
 
 // TRLC-LINKS: REQ-DSO-071
 function drawGrid(g) {
-  g.fillStyle = "#060b11"; g.fillRect(0, 0, CW, CH);
+  g.fillStyle = ink("plot"); g.fillRect(0, 0, CW, CH);
   g.strokeStyle = GRIDCOL; g.lineWidth = dpr;
   const PH = plotH();
   // TRLC-LINKS: REQ-DSO-071
@@ -600,8 +600,8 @@ function drawBoxZoom(g) {
   if (!boxZoom.active || !boxZoom.moved) return;
   const b = boxRect();
   g.save();
-  g.strokeStyle = "rgba(255,159,46,.9)"; g.lineWidth = dpr; g.setLineDash([5 * dpr, 4 * dpr]);
-  g.fillStyle = "rgba(255,159,46,.08)";
+  g.strokeStyle = hexA(ink("pending", "#ff9f2e"), .9); g.lineWidth = dpr; g.setLineDash([5 * dpr, 4 * dpr]);
+  g.fillStyle = hexA(ink("pending", "#ff9f2e"), .08);
   const x = b.x0 * CW, y = b.y0 * CH, w = (b.x1 - b.x0) * CW, h = (b.y1 - b.y0) * CH;
   g.fillRect(x, y, w, h); g.strokeRect(x, y, w, h);
   g.restore();
