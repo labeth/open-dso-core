@@ -28,6 +28,9 @@ const (
 // scaleCol scales a colour's brightness by k (0..1).
 // TRLC-LINKS: REQ-DSO-273
 func scaleCol(f hal.PixelFormat, c Color, k float64) Color {
+	if skin.light { // toward the ground, which is not black
+		return blend(cPlot, c, uint32(k*15))
+	}
 	r, g, b := atPrecision(f, c).channels()
 	return rgb(uint8(float64(r)*k), uint8(float64(g)*k), uint8(float64(b)*k))
 }

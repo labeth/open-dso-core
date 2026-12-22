@@ -45,7 +45,7 @@ function plotHeld() { return view.mode === "SPG" || view.mode === "BODE" || (vie
 function redraw() {
   refreshAria(); // keep aria-pressed in sync with view toggles (which call redraw)
   updateStatusLine(); // time/div follows the zoom → keep it live, not just per status poll
-  glBeginFrame("#060b11"); // clear the scope's WebGL frame; ctx routes every draw to the GPU
+  glBeginFrame(ink("plot")); // clear the scope's WebGL frame; ctx routes every draw to the GPU
   if (view.mode === "SPG") { drawSpgMain(); glEndFrame(); return; }   // SPECTRUM's waterfall (app_views.js)
   if (view.mode === "BODE") { drawBodeMain(); glEndFrame(); return; } // SPECTRUM's Bode plot (app_views.js)
   if (view.mode === "XY") { drawXY(); drawCursors(); drawBoxZoom(ctx); glEndFrame(); return; }
@@ -725,7 +725,7 @@ async function pollStatus() {
   if (superseded) return; // taken over by another browser; stop loading the device
   clearTimeout(pollTimer);
   pollBusy = true; pollKick = false;
-  try { st = await (await fetch("/api/status")).json(); capsFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow(); }
+  try { st = await (await fetch("/api/status")).json(); capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow(); }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
   pollBusy = false;
   // While a SINGLE is armed or the device is loading, poll fast so the self-stop
@@ -814,6 +814,7 @@ async function sheetsFollow() {
     const rows = {};
     for (const t of m.Tabs || []) for (const r of t.Rows || []) rows[r.ID] = r;
     for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
+    skinRow(rows["sys.skin"]);
     const fftSrc = rows["view.fft_source"];
     if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
     const peaks = rows["view.peaks"];

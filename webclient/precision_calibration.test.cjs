@@ -20,7 +20,10 @@ const c={document:{
   // TRLC-LINKS: REQ-DSO-205
   getElementById:id=>els[id]},frame:{seq:1,c1:Array.from({length:200},(_,i)=>128+30*Math.sin(i*2*Math.PI/20)),m1:{freq:50},sample_s:.001,cols:200,col_span_s:.2,vpc1:.04},view:{win:{a:0,b:1}},st:{vdiv1:1,probe1:1,running:true},
   // TRLC-LINKS: REQ-DSO-205
-  eng:(v,u)=>v.toFixed(4)+u};
+  eng:(v,u)=>v.toFixed(4)+u,
+  // the page's colours (app_skin.js)
+  // TRLC-LINKS: REQ-DSO-323
+  ink:(t,night)=>night||'#000000'};
 vm.createContext(c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(fs.readFileSync('app_precision.js','utf8'),c);
 (async()=>{
 await els.precisionFit.onclick();const before=els.precisionFitResult.textContent;assert.match(before,/2\.4000V pp/);

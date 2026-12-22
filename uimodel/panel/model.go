@@ -428,6 +428,7 @@ type sv struct {
 	bootNext       int    // its next power-up: bootOpen or bootVendor
 	autoBusy       bool   // AUTO runs (its sweep's frames need no spectrum)
 	saverMin       int    // the Screen saver row (minutes, 0 = off)
+	skin           int    // the Colours row (an index of design.Skins)
 	offMin         int    // the Screen off row
 	screen         Screen // what the LCD shows now
 	hasHardcopy    bool

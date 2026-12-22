@@ -423,6 +423,9 @@ func drawTraceID(sf Canvas, p plotArea, id traceID, sig []uint8, win int, xc flo
 // view no capture covered, drawn at the last value held.
 // TRLC-LINKS: REQ-DSO-021
 func heldColor(f hal.PixelFormat, col Color) Color {
+	if skin.light { // toward the ground, which is not black
+		return blend(cPlot, col, 6)
+	}
 	r, g, b := atPrecision(f, col).channels()
 	if f == hal.RGB565 { // RGB565's own steps
 		return RGB(r>>3*2/5<<3, g>>2*2/5<<2, b>>3*2/5<<3)
@@ -1174,7 +1177,19 @@ func drawTraces(sf Canvas, p plotArea, f *sample.Frame, hud HUD, pb Layer) {
 		pb.FadeToBlack()
 		traceTarget = pb
 	}
+	// A light skin's layer is kept inverted (a trace fades to white, not to
+	// black, and an empty layer is black in every skin): it is turned over
+	// for the drawing alone.
+	light := persisting && skin.light
+	if light {
+		invertLayer(pb)
+	}
 	drawViews(sf, traceTarget, p, f, hud)
+	if light {
+		invertLayer(pb)
+		blitInverted(sf, pb)
+		return
+	}
 	if persisting { // composite the decayed trace layer over the graticule
 		if l, ok := sf.(Layer); ok {
 			l.BlitBright(pb)
@@ -1185,9 +1200,11 @@ func drawTraces(sf Canvas, p plotArea, f *sample.Frame, hud HUD, pb Layer) {
 // Render draws one complete frame into the back buffer (spec 07 §3.2):
 // fill → graticule → trace/envelope → liveness strip → readouts → the
 // workspace UI (the pane, the rail, a sheet or the picker). Never blanks on
-// a held frame; the strip goes red instead.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
+// a held frame; the strip goes red instead. The colours are the view's skin's.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-322
 func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
+	useSkin(hud.UI.Layout.Skin)
+	defer skin.RUnlock()
 	if hud.UI.Layout.Touch {
 		renderTouch(sf, f, hud, live, persist)
 		return

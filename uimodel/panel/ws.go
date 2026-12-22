@@ -374,6 +374,7 @@ func (c *Controller) snapInto(s *sv) {
 	s.remoteNotices, s.hasHardcopy = c.remoteNotices, c.hardcopy != nil
 	s.boot, s.bootNext = c.bootTarget != nil, c.bootNextLocked()
 	s.autoBusy = c.autosetBusy
+	s.skin = c.skin
 	s.saverMin, s.offMin, s.screen = c.saverMin, c.offMin, c.screenLocked(s.now)
 	s.ui = c.ui
 	s.snd, s.sndRow = c.snd.Settings(), c.snd.rowInfo()

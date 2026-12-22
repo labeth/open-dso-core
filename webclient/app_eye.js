@@ -96,8 +96,8 @@ function ejRender(force) {
 // the eye's background, dim to full (lcd eyeShades).
 // TRLC-LINKS: REQ-DSO-215
 function ejShades(ch) {
-  const hex = chanColor(ch) || "#f5d90a", bg = [5, 8, 12];
-  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const hex = chanColor(ch) || "#f5d90a";
+  const [c, bg] = [hex, ink("card")].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
   return [0.3, 0.52, 0.76, 1].map((f) => bg.map((b, i) => Math.round(b + (c[i] - b) * f)));
 }
 
@@ -129,7 +129,7 @@ function ejDrawEye(st2, res) {
   }
   const cv = $("ejEye");
   if (!fitCanvas(cv)) return; // the eye view is not shown: nothing to paint
-  const g = glCardCtx(cv, "#05080c");
+  const g = glCardCtx(cv, ink("card"));
   if (!g) return;
   ejDrawEyeTo(g, cv, st2, false, res);
   glCardEnd(cv);
@@ -139,7 +139,7 @@ function ejDrawEye(st2, res) {
 function ejDrawHist(st2, res) {
   const cv = $("ejHist");
   if (!fitCanvas(cv)) return;
-  const g = glCardCtx(cv, "#05080c");
+  const g = glCardCtx(cv, ink("card"));
   if (!g) return;
   ejDrawHistTo(g, cv, st2, res, false);
   glCardEnd(cv);
@@ -157,18 +157,18 @@ function ejDrawHistTo(g, cv, st2, res, detailed) {
   let hmax = 0;
   for (const h of hist) if (h > hmax) hmax = h;
   const pad = detailed ? 26 : 0;
-  g.fillStyle = "#35c8e8";
+  g.fillStyle = ink("sr");
   const bw = (cv.width - pad) / NB;
   for (let i = 0; i < NB; i++) {
     const h = hist[i] / hmax * (cv.height - 14 - pad);
     g.fillRect(pad + i * bw, cv.height - pad - h, Math.max(1, bw - 1), h);
   }
   const fs = detailed ? 14 : 10;
-  g.fillStyle = "#8899aa"; g.font = fs + "px sans-serif";
+  g.fillStyle = ink("card-fg"); g.font = fs + "px sans-serif";
   g.fillText("TIE histogram — " + eng(mx - mn, "s", 2) + " pp · " + tie.length + " edges", 6 + pad, fs + 2);
   if (detailed) {
     // x-axis ticks (TIE in engineering units) + zero marker when in range
-    g.strokeStyle = "rgba(255,255,255,0.2)";
+    g.strokeStyle = hexA(ink("text", "#ffffff"), 0.2);
     for (const t of [0, 0.25, 0.5, 0.75, 1]) {
       const x = pad + t * (cv.width - pad);
       g.beginPath(); g.moveTo(x, cv.height - pad); g.lineTo(x, cv.height - pad + 6); g.stroke();
@@ -177,7 +177,7 @@ function ejDrawHistTo(g, cv, st2, res, detailed) {
     }
     if (mn < 0 && mx > 0) {
       const x0 = pad + (0 - mn) / (mx - mn) * (cv.width - pad);
-      g.strokeStyle = "rgba(255,255,255,0.35)";
+      g.strokeStyle = hexA(ink("text", "#ffffff"), 0.35);
       g.setLineDash([4, 5]);
       g.beginPath(); g.moveTo(x0, 0); g.lineTo(x0, cv.height - pad); g.stroke();
       g.setLineDash([]);
@@ -189,7 +189,7 @@ function ejDrawHistTo(g, cv, st2, res, detailed) {
 function ejDrawSpec(res) {
   const cv = $("ejSpec");
   if (!fitCanvas(cv)) return;
-  const g = glCardCtx(cv, "#05080c");
+  const g = glCardCtx(cv, ink("card"));
   if (!g) return;
   ejDrawSpecTo(g, cv, res, false);
   glCardEnd(cv);
@@ -203,7 +203,7 @@ function ejDrawSpecTo(g, cv, res, detailed) {
   for (let k = 2; k < sp.length; k++) if (sp[k] > mx) mx = sp[k];
   if (!(mx > 0)) return;
   const pad = detailed ? 26 : 0;
-  g.strokeStyle = "#f5d90a";
+  g.strokeStyle = ink("c1");
   g.beginPath();
   for (let k = 2; k < sp.length; k++) {
     const x = pad + (k - 2) / (sp.length - 2) * (cv.width - pad);
@@ -212,13 +212,13 @@ function ejDrawSpecTo(g, cv, res, detailed) {
   }
   g.stroke();
   const fs = detailed ? 14 : 10;
-  g.fillStyle = "#8899aa"; g.font = fs + "px sans-serif";
+  g.fillStyle = ink("card-fg"); g.font = fs + "px sans-serif";
   g.fillText("TIE spectrum — pk " + eng(res.specPeakHz, "Hz", 3) + " / " + eng(res.specPeakAmp, "s", 2), 6 + pad, fs + 2);
   if (detailed) {
     // frequency axis ticks + the measured CDR corner (below it the linear-fit
     // clock absorbs jitter — the honest measurement floor)
     const fMax = res.specDf * (sp.length - 2);
-    g.strokeStyle = "rgba(255,255,255,0.2)";
+    g.strokeStyle = hexA(ink("text", "#ffffff"), 0.2);
     for (const t of [0, 0.25, 0.5, 0.75, 1]) {
       const x = pad + t * (cv.width - pad);
       g.beginPath(); g.moveTo(x, cv.height - pad); g.lineTo(x, cv.height - pad + 6); g.stroke();
@@ -226,7 +226,7 @@ function ejDrawSpecTo(g, cv, res, detailed) {
     }
     if (res.tieHpHz && res.tieHpHz < fMax) {
       const xc = pad + res.tieHpHz / fMax * (cv.width - pad);
-      g.strokeStyle = "rgba(242,166,59,0.5)";
+      g.strokeStyle = hexA(ink("warn", "#f2a63b"), 0.5);
       g.setLineDash([4, 5]);
       g.beginPath(); g.moveTo(xc, 0); g.lineTo(xc, cv.height - pad); g.stroke();
       g.setLineDash([]);
@@ -234,7 +234,7 @@ function ejDrawSpecTo(g, cv, res, detailed) {
     }
     if (res.specPeakHz) {
       const xp = pad + res.specPeakHz / fMax * (cv.width - pad);
-      g.fillStyle = "#f5d90a";
+      g.fillStyle = ink("c1");
       g.fillText("▼", xp - 5, 16);
     }
   }
@@ -306,7 +306,7 @@ function ejDrawBig() {
     cv.height = Math.round(r.height * dpr2);
   }
   const res = ejResult(st2);
-  const g = glCardCtx(cv, "#05080c");
+  const g = glCardCtx(cv, ink("card"));
   if (g) {
     if (ejBigKind === "hist") ejDrawHistTo(g, cv, st2, res, true);
     else if (ejBigKind === "spec") ejDrawSpecTo(g, cv, res, true);
@@ -337,16 +337,16 @@ function ejDrawEyeTo(g, cv, st2, detailed, res) {
   // TRLC-LINKS: REQ-DSO-215
   const line = (x0, y0, x1, y1) => { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
   for (let k = 0; k <= 4; k++) {
-    g.strokeStyle = k === 2 ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.13)";
+    g.strokeStyle = k === 2 ? hexA(ink("text", "#ffffff"), 0.32) : hexA(ink("text", "#ffffff"), 0.13);
     const x = Math.min(W - 1, k / 4 * W);
     line(x, 0, x, H);
   }
   for (let r = 0; r <= 8; r++) {
-    g.strokeStyle = r === 4 ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.13)";
+    g.strokeStyle = r === 4 ? hexA(ink("text", "#ffffff"), 0.32) : hexA(ink("text", "#ffffff"), 0.13);
     const y = Math.min(H - 1, r / 8 * H);
     line(0, y, W, y);
   }
-  g.fillStyle = "#8899aa"; g.font = fs + "px sans-serif";
+  g.fillStyle = ink("card-fg"); g.font = fs + "px sans-serif";
   ["-1 UI", "-0.5", "0", "+0.5", "+1 UI"].forEach((s, k) => {
     const w = g.measureText(s).width;
     g.fillText(s, Math.max(2, Math.min(W - w - 2, k / 4 * W - (k === 0 ? 0 : k === 4 ? w : w / 2))), H - 3);
@@ -355,18 +355,18 @@ function ejDrawEyeTo(g, cv, st2, detailed, res) {
   const em = res.eyeMetrics, box = em && em.box;
   if (box) {
     const xa = box.left / 2 * W, xb = box.right / 2 * W, ya = yOf(box.hi), yb = yOf(box.lo);
-    g.strokeStyle = "#f2a63b"; g.setLineDash([3, 2]);
+    g.strokeStyle = ink("warn", "#f2a63b"); g.setLineDash([3, 2]);
     g.beginPath(); g.rect(xa, ya, xb - xa, yb - ya); g.stroke(); // a path: strokeRect draws no dashes
     g.setLineDash([]);
-    g.fillStyle = "#f2a63b"; g.fillText("EYE OPENING", xa + 5, ya + fs + 3);
+    g.fillStyle = ink("warn", "#f2a63b"); g.fillText("EYE OPENING", xa + 5, ya + fs + 3);
   }
   if (st2.hi > st2.lo) {
     const th = Number.isFinite(res.crossing) ? st2.lo + res.crossing * (st2.hi - st2.lo) : (st2.lo + st2.hi) / 2;
-    g.strokeStyle = "rgba(230,230,230,0.7)"; g.setLineDash([2, 3]);
+    g.strokeStyle = hexA(ink("text", "#e6e6e6"), 0.7); g.setLineDash([2, 3]);
     line(W / 2, 0, W / 2, H);
     line(0, yOf(th), W, yOf(th));
     g.setLineDash([]);
-    g.fillStyle = "rgba(230,230,230,0.85)";
+    g.fillStyle = hexA(ink("text", "#e6e6e6"), 0.85);
     g.fillText("S", W / 2 + 3, fs + 2);
     g.fillText("T", 3, yOf(th) + fs + 1);
   }

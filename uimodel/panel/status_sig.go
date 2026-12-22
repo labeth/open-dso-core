@@ -184,6 +184,7 @@ func (h *sig64) display(d *Display) {
 	h.num(d.Zoom)
 	h.flt(d.ZoomOff)
 	h.flag(d.Persist)
+	h.text(d.Skin)
 	h.num(d.FFTSrc)
 	h.num(d.DecProto)
 	h.num(d.DecBaud)

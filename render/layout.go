@@ -67,12 +67,15 @@ func (p plotArea) chanCol(ch int) Color {
 }
 
 // dimChans are the channels' colours at 0.44 over the plot.
-var dimChans = func() (d [MaxChans]Color) {
-	for ch := range d {
-		d[ch] = blend(tok("plot"), chanColor(ch), 7)
+var dimChans [MaxChans]Color
+
+// dimColours are dimChans in the skin shown (setSkin).
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
+func dimColours() {
+	for ch := range dimChans {
+		dimChans[ch] = blend(tok("plot"), chanColor(ch), 7)
 	}
-	return d
-}()
+}
 
 // decodeStripTop is the first row of the decode strip (drawDecode): the
 // label, byte and span rows, above the bottom readout row.

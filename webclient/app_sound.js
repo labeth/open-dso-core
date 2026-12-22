@@ -446,7 +446,7 @@ function sndRenderTuner() {
   $("sndTunerSub").textContent = `A4 = ${set.a4} Hz · ${chanName(set.ch + 1)}` + (snd.hz > 0 ? ` · clarity ${snd.clarity.toFixed(2)}` : "");
   const cv = $("sndTunerCv");
   if (!fitCanvas(cv)) return;
-  const g = glCardCtx(cv, "#05080c");
+  const g = glCardCtx(cv, ink("card"));
   if (!g) return;
   const W = cv.width, H = cv.height, d = window.devicePixelRatio || 1;
   const col = chanColor(set.ch + 1);
@@ -454,13 +454,13 @@ function sndRenderTuner() {
   const ny = 6 * d, nh = 30 * d;
   // TRLC-LINKS: REQ-DSO-267
   const cx = (c) => W * (0.5 + Math.max(-50, Math.min(50, c)) / 100);
-  g.fillStyle = "rgba(63,185,80,0.25)"; g.fillRect(cx(-2), ny, cx(2) - cx(-2), nh);
-  g.strokeStyle = "#50506e"; g.lineWidth = d;
+  g.fillStyle = hexA(ink("dec-good"), 0.25); g.fillRect(cx(-2), ny, cx(2) - cx(-2), nh);
+  g.strokeStyle = ink("axis", "#50506e"); g.lineWidth = d;
   g.beginPath(); g.moveTo(0, ny + nh / 2); g.lineTo(W, ny + nh / 2); g.stroke();
   for (const c of [-50, -25, -10, 0, 10, 25, 50]) { const h = c === 0 ? nh : nh / 3; g.beginPath(); g.moveTo(cx(c), ny + nh / 2 - h / 2); g.lineTo(cx(c), ny + nh / 2 + h / 2); g.stroke(); }
   if (snd.hz > 0) {
     const c = sndNote(snd.hz, set.a4).cents;
-    g.fillStyle = Math.abs(c) < 2 ? "#3fb950" : Math.abs(c) < 10 ? "#f2a63b" : "#d6dde4";
+    g.fillStyle = Math.abs(c) < 2 ? ink("dec-good") : Math.abs(c) < 10 ? ink("warn", "#f2a63b") : ink("text", "#d6dde4");
     g.fillRect(cx(c) - 1.5 * d, ny - 2 * d, 3 * d, nh + 4 * d);
   }
   // strobe
@@ -472,7 +472,7 @@ function sndRenderTuner() {
   }
   // the ten-second strip
   const py = sy + sh + 6 * d, ph = H - py - 2 * d;
-  g.strokeStyle = "#182430"; g.beginPath(); g.moveTo(0, py + ph / 2); g.lineTo(W, py + ph / 2); g.stroke();
+  g.strokeStyle = ink("card-grid"); g.beginPath(); g.moveTo(0, py + ph / 2); g.lineTo(W, py + ph / 2); g.stroke();
   g.fillStyle = DIMCOL; g.font = (10 * d) + "px monospace"; g.fillText("pitch, 10 s ±50 c", 4 * d, py + 10 * d);
   const t1 = snd.lastT;
   g.strokeStyle = col; g.lineWidth = 1.5 * d; g.beginPath();
@@ -514,7 +514,7 @@ function sndAxisLog(f, W) { return W * sndLogX(f, 10, snd.rate / 2); }
 function sndRenderView() {
   const cv = $("sndViewCv");
   if (!fitCanvas(cv)) return;
-  const g = glCardCtx(cv, "#05080c");
+  const g = glCardCtx(cv, ink("card"));
   if (!g) return;
   const W = cv.width, H = cv.height, d = window.devicePixelRatio || 1, set = snd.settings;
   const col = chanColor(set.ch + 1);
@@ -523,7 +523,7 @@ function sndRenderView() {
   const msg = (t) => { g.fillStyle = DIMCOL; g.textAlign = "center"; g.fillText(t, W / 2, H / 2); g.textAlign = "left"; };
   // TRLC-LINKS: REQ-DSO-272
   const grid = () => {
-    g.strokeStyle = "#182430"; g.lineWidth = 1;
+    g.strokeStyle = ink("card-grid"); g.lineWidth = 1;
     for (let i = 1; i < 10; i++) { g.beginPath(); g.moveTo(i * W / 10, 0); g.lineTo(i * W / 10, H); g.stroke(); }
     for (let i = 1; i < 8; i++) { g.beginPath(); g.moveTo(0, i * H / 8); g.lineTo(W, i * H / 8); g.stroke(); }
   };
@@ -566,8 +566,8 @@ function sndRenderView() {
       for (const [t, lab] of [[r.Start, "start"], [r.PeakAt, "peak"], [r.DecayEnd, "decay"], [r.ReleaseAt, "release"], [r.End, "end"]]) {
         if (typeof t !== "number") continue;
         const x = W * t / T;
-        g.strokeStyle = "#f2a63b"; g.lineWidth = d; g.setLineDash([4 * d, 4 * d]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.setLineDash([]);
-        g.fillStyle = "#f2a63b"; g.fillText(lab, x + 3 * d, 14 * d);
+        g.strokeStyle = ink("warn", "#f2a63b"); g.lineWidth = d; g.setLineDash([4 * d, 4 * d]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.setLineDash([]);
+        g.fillStyle = ink("warn", "#f2a63b"); g.fillText(lab, x + 3 * d, 14 * d);
       }
       if (typeof r.Sustain === "number" && r.HasSustain) { g.strokeStyle = DIMCOL; g.beginPath(); g.moveTo(0, y(r.Sustain)); g.lineTo(W, y(r.Sustain)); g.stroke(); }
       break;
@@ -586,7 +586,7 @@ function sndRenderView() {
       const fc = (snd.mod && snd.mod.fc) || dm.fc, cs = dm.freq.map((f) => sndCents(f, fc));
       let span = 5;
       for (const c of cs) if (Number.isFinite(c)) span = Math.max(span, Math.abs(c));
-      line(cs, 0, W, (c) => H * 0.75 - (Number.isFinite(c) ? c : 0) / (span * 1.1) * (H / 4 - 4 * d), "#35c8e8");
+      line(cs, 0, W, (c) => H * 0.75 - (Number.isFinite(c) ? c : 0) / (span * 1.1) * (H / 4 - 4 * d), ink("sr"));
       g.fillStyle = DIMCOL; g.fillText("±" + span.toFixed(0) + " c", 4 * d, H / 2 + 14 * d);
       break;
     }
@@ -597,12 +597,12 @@ function sndRenderView() {
       const top = 20, bot = -120;
       // TRLC-LINKS: REQ-DSO-270
       const y = (db) => H * (top - Math.max(bot, Math.min(top, db))) / (top - bot);
-      g.strokeStyle = "#182430"; g.lineWidth = 1;
+      g.strokeStyle = ink("card-grid"); g.lineWidth = 1;
       for (let db = 0; db >= bot; db -= 20) { g.beginPath(); g.moveTo(0, y(db)); g.lineTo(W, y(db)); g.stroke(); g.fillStyle = DIMCOL; g.fillText(db + " dBV", 4 * d, y(db) - 2 * d); }
-      for (const n of sndNoteGrid(10, snd.rate / 2, set.a4)) { const x = sndAxisLog(n.f, W); g.strokeStyle = "#24364a"; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.fillStyle = DIMCOL; g.fillText(n.name, x + 2 * d, H - 4 * d); }
+      for (const n of sndNoteGrid(10, snd.rate / 2, set.a4)) { const x = sndAxisLog(n.f, W); g.strokeStyle = ink("grid", "#24364a"); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.fillStyle = DIMCOL; g.fillText(n.name, x + 2 * d, H - 4 * d); }
       // the floor at this range
       const fl = sndFloorDBV(sp.binHz, snd.lastVpc[lane]);
-      g.strokeStyle = "#7c8894"; g.setLineDash([3 * d, 3 * d]); g.beginPath(); g.moveTo(0, y(fl)); g.lineTo(W, y(fl)); g.stroke(); g.setLineDash([]);
+      g.strokeStyle = ink("dec-gap"); g.setLineDash([3 * d, 3 * d]); g.beginPath(); g.moveTo(0, y(fl)); g.lineTo(W, y(fl)); g.stroke(); g.setLineDash([]);
       for (const ch of [1 - lane, lane]) {
         const s2 = snd.spec[ch];
         if (!s2) continue;
@@ -620,7 +620,7 @@ function sndRenderView() {
       }
       g.globalAlpha = 1;
       const h = snd.harm;
-      if (h && h.ok) for (const x of h.h) if (x.found) { const xx = sndAxisLog(x.hz, W); g.fillStyle = "#f2a63b"; g.fillText("H" + x.n, xx - 6 * d, y(x.dbv) - 6 * d); }
+      if (h && h.ok) for (const x of h.h) if (x.found) { const xx = sndAxisLog(x.hz, W); g.fillStyle = ink("warn", "#f2a63b"); g.fillText("H" + x.n, xx - 6 * d, y(x.dbv) - 6 * d); }
       break;
     }
     case "ab": {
@@ -630,7 +630,7 @@ function sndRenderView() {
       const half = W / 2;
       let al = Infinity, ah = -Infinity, bl = Infinity, bh = -Infinity;
       for (let i = 0; i < a.length; i++) { al = Math.min(al, a[i]); ah = Math.max(ah, a[i]); bl = Math.min(bl, b[i]); bh = Math.max(bh, b[i]); }
-      g.fillStyle = "rgba(240,108,196,0.5)";
+      g.fillStyle = hexA(ink("c2"), 0.5);
       const step = Math.max(1, Math.floor(a.length / 6000));
       for (let i = 0; i < a.length; i += step) g.fillRect((a[i] - al) / (ah - al || 1) * (half - 8 * d), H - (b[i] - bl) / (bh - bl || 1) * H, 1.5 * d, 1.5 * d);
       g.fillStyle = DIMCOL; g.fillText("out vs in", 4 * d, 14 * d);
@@ -804,12 +804,12 @@ function sndRenderReadouts() {
     $("sndDriftSub").textContent = pts.length ? `${Math.round(pts[pts.length - 1].t + 1)} s · now ${pts[pts.length - 1].cents.toFixed(2)} c from the first second (${pts[pts.length - 1].hz.toFixed(3)} Hz)` : "the pitch of the tuned channel, once a second";
     const cv = $("sndDriftCv");
     if (!fitCanvas(cv)) return;
-    const g = glCardCtx(cv, "#05080c");
+    const g = glCardCtx(cv, ink("card"));
     if (!g) return;
     const W = cv.width, H = cv.height;
     let span = 2;
     for (const p of pts) if (p && Number.isFinite(p.cents)) span = Math.max(span, Math.abs(p.cents));
-    g.strokeStyle = "#182430"; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+    g.strokeStyle = ink("card-grid"); g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
     g.strokeStyle = chanColor(snd.settings.ch + 1); g.beginPath();
     const t0 = pts.length ? pts[0].t : 0;
     const tSpan = pts.length ? Math.max(1, pts[pts.length - 1].t - t0) : 1;

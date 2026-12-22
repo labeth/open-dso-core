@@ -9,10 +9,9 @@
   --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px);
   --shadow: 0 10px 30px rgba(0, 0, 0, .5); --kb: 0px;
-  /* text on the control colours at 4.5:1 or more: dim on --ctrl (and --edge, pressed), dim on --on-bg, Stop's label */
-  --dim-ctrl: #919dab; --dim-on: #a9c3dc; --stop-text: #f07a2c;
   color-scheme: dark;
 }
+:root[data-skin="day"] { color-scheme: light; }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overscroll-behavior: none; }

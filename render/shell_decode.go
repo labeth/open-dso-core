@@ -82,8 +82,10 @@ func drawShellDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, x
 }
 
 // The pills' colours.
-var (
-	cPill    = tok("pill")
-	cPillSel = tok("pill-sel")
-	cPillFg  = tok("pill-fg")
-)
+var cPill, cPillSel, cPillFg Color
+
+// pillColours are the decode lane's colours in the skin shown (setSkin).
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
+func pillColours() {
+	cPill, cPillSel, cPillFg = tok("pill"), tok("pill-sel"), tok("pill-fg")
+}

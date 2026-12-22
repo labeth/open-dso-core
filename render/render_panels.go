@@ -621,7 +621,7 @@ func drawHUD(sf Canvas, f *sample.Frame, hud HUD) {
 	// on the top bar in the dead zone between the math legend (ends ≤ ~345) and
 	// the trigger readout (starts ≥ ~670) — clear of the trace band, readouts
 	// and the menu panel in every view. No network → nothing.
-	DrawStatusSlot(sf, hud)
+	drawStatusSlot(sf, hud)
 	if hud.Counter != "" {
 		DrawTextRight(sf, sm.StatusSlotX, 14, hud.Counter, colInfo, 1)
 	}
@@ -743,11 +743,11 @@ func frameClipped(f *sample.Frame) [MaxChans]bool {
 	return clip
 }
 
-// DrawStatusSlot draws the top bar's status slot (between the math legend and
+// drawStatusSlot draws the top bar's status slot (between the math legend and
 // the trigger readout): the loading indicator while a frame is being read or
 // processed, else the device URL.
 // TRLC-LINKS: REQ-DSO-168
-func DrawStatusSlot(sf Canvas, hud HUD) {
+func drawStatusSlot(sf Canvas, hud HUD) {
 	if txt := statusSlotText(hud); txt != "" {
 		c := colDim
 		if hud.Busy != "" {
@@ -762,6 +762,8 @@ func DrawStatusSlot(sf Canvas, hud HUD) {
 // frame — which would steal the CPU from the very readout being shown.
 // TRLC-LINKS: REQ-DSO-168
 func RedrawStatusSlot(sf Canvas, hud HUD) {
+	useSkinOf(&hud)
+	defer skin.RUnlock()
 	if hud.UI.Layout.Shell || hud.UI.Layout == (wsview.Layout{}) && shellSlotShown.Load() {
 		redrawShellSlot(sf, hud)
 		return
@@ -772,7 +774,7 @@ func RedrawStatusSlot(sf Canvas, hud HUD) {
 	busy.Busy, busy.BusyPct = "x", 100
 	w := max(TextWidth(statusSlotText(idle), 1), TextWidth(statusSlotText(busy), 1))
 	fillRect(sf, metricsOf(sf).StatusSlotX-w, 0, w, StatusSlotRows, colBG)
-	DrawStatusSlot(sf, hud)
+	drawStatusSlot(sf, hud)
 }
 
 // TRLC-LINKS: REQ-DSO-168

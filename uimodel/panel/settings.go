@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/labeth/open-dso-core/analysis"
+	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/settings"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -14,9 +15,10 @@ import (
 
 // SettingsView reports the controller-owned slice of the persisted setup
 // (settings.Panel surface): the decode setup, the display state, the
-// workspace UI and the screen saver's times, so a restart or a recalled setup
-// returns where it was (a setup memory leaves the screen saver out).
-// TRLC-LINKS: REQ-DSO-136, REQ-DSO-211, REQ-DSO-221
+// workspace UI, the screen saver's times and the colour skin, so a restart or
+// a recalled setup returns where it was (a setup memory leaves the screen's
+// own settings out).
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-211, REQ-DSO-221, REQ-DSO-322
 func (c *Controller) SettingsView() settings.ViewState {
 	s := c.snap()
 	ser := serialSettingsOf(s) // the engine's serial trigger, as snap read it
@@ -85,7 +87,7 @@ func (c *Controller) SettingsView() settings.ViewState {
 		},
 		UI:     ui,
 		Serial: ser,
-		Screen: settings.Screen{Set: true, SaverMin: c.saverMin, OffMin: c.offMin},
+		Screen: settings.Screen{Set: true, SaverMin: c.saverMin, OffMin: c.offMin, Skin: skinName(c.skin)},
 		Sound:  soundSettingsOut(s.snd),
 	}
 }
@@ -167,7 +169,7 @@ func (c *Controller) restoreSerial(s settings.Serial) {
 // degrade to defaults — never a panic, never an out-of-domain field. A
 // recalled workspace is entered as F1..F5 enters it (its view applied). A
 // screen saver time the rows do not offer is the factory time.
-// TRLC-LINKS: REQ-DSO-136, REQ-DSO-211, REQ-DSO-221, REQ-DSO-222
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-211, REQ-DSO-221, REQ-DSO-222, REQ-DSO-322
 func (c *Controller) ApplySettingsView(v settings.ViewState) {
 	d := v.Decode
 	if d.Proto < framecalc.ProtoOff || d.Proto >= framecalc.NumProtos {
@@ -234,6 +236,7 @@ func (c *Controller) ApplySettingsView(v settings.ViewState) {
 		c.snd.update(func(s *SoundSettings) { *s = snd })
 	}
 	if sc := v.Screen; sc.Set {
+		c.skin = design.SkinIndex(sc.Skin) // Night for an older file and an unknown name
 		c.saverMin = oneOf(sc.SaverMin, saverMins, defSaverMin)
 		c.offMin = oneOf(sc.OffMin, offMins, defOffMin)
 	}
