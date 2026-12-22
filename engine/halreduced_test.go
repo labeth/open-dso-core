@@ -217,7 +217,8 @@ func TestReducedLivePicture(t *testing.T) {
 			t.Errorf("a live picture read %+v", r.w)
 		}
 	}
-	inst.Lease("test", instrument.RecordNeed{FullRate: true}, 10*time.Second)
+	renew := func() { inst.Lease("test", instrument.RecordNeed{FullRate: true}, 10*time.Second) } // the most a lease lasts
+	renew()
 	from := time.Now()
 	c.last(t, "samples under the lease", isSamples)
 	c.last(t, "an envelope between", isEnvelope)
@@ -235,6 +236,7 @@ func TestReducedLivePicture(t *testing.T) {
 		if raw, _ := count(); raw >= 3 {
 			break
 		}
+		renew()
 		time.Sleep(10 * time.Millisecond)
 	}
 	c.stop()
