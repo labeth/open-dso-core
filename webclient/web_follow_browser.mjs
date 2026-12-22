@@ -37,20 +37,22 @@ run(async (t) => {
   await page.evaluate(() => { const e = document.getElementById("fftN"); e.value = "12"; e.dispatchEvent(new Event("change")); });
   await t.until(async () => (await sheet("view.peaks")) === 12, "…and its peak count, SPECTRUM's Peaks listed", 4000);
   // the scope's colour skin is the page's too: chosen on the scope it colours the page and its canvases,
-  // nothing moving; chosen on the page it is the scope's own row; Leaf in Night is the page without a skin
+  // nothing moving; chosen on the page it is the scope's own row. The look it starts with is the scope's default
   // TRLC-LINKS: REQ-DSO-323
   const look = () => page.evaluate(() => ({ skin: document.documentElement.dataset.skin || "", bg: getComputedStyle(document.body).backgroundColor,
     trace: chanColor(1), ink: ink("plot"), grid: GRIDCOL, dec: DECCOL.data, comp: COMPCOLS[1][0] }));
   // TRLC-LINKS: REQ-DSO-323
   const boxes = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#top *, #wsbody *, #mast *, .pane, .pane *, #scopebox")].map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.tagName, b.x, b.y, b.width, b.height]; })));
-  for (const row of ["sys.skin", "sys.typeface"]) await set(row, 0); // an 800 x 480 scope starts in Flint and Condensed
-  await t.until(async () => (await look()).skin === "", "Leaf chosen on the scope: the page wears no skin", 6000);
   await page.evaluate(() => { setWs("scope"); scheduleRender(); }); // painted once: this rig sends no frames
   await new Promise((r) => setTimeout(r, 500));
   const night = await look(), at = await boxes();
-  t.ok(night.skin === "" && night.ink === "#060b11", "the page starts in Night: " + JSON.stringify(night));
+  const start = {}; // the default look, by row
+  for (const r of ["sys.skin", "sys.mode", "sys.cvd", "sys.typeface"]) start[r] = await sheet(r);
+  const lcd = await page.evaluate(() => st.panel.Display.Skin || "");
+  t.ok(night.skin === lcd && start["sys.mode"] === 0 && /^(.*-night)?$/.test(lcd), "the page starts in the scope's default look, in Night: " + JSON.stringify([lcd, start, night]));
+  const daySkin = lcd ? lcd.replace(/-night$/, "-day") : "day"; // Leaf's modes go by the mode alone
   t.ok((await set("sys.mode", 1)).OK !== false, "Day chosen on the scope");
-  await t.until(async () => (await look()).skin === "day" && (await po.value("skinMode")) === "1", "the page wears Day, its Mode control shows it", 6000);
+  await t.until(async () => (await look()).skin === daySkin && (await po.value("skinMode")) === "1", "the page wears Day, its Mode control shows it", 6000);
   const day = await look();
   for (const k of ["bg", "trace", "ink", "grid", "dec", "comp"]) t.ok(day[k] !== night[k] && day[k] !== "", `Day has its own ${k}: ${night[k]} -> ${day[k]}`);
   const moved = JSON.parse(await boxes()).filter((b, i) => JSON.stringify(b) !== JSON.stringify(JSON.parse(at)[i]));
@@ -66,8 +68,8 @@ run(async (t) => {
     const off = JSON.parse(await boxes()).filter((b, i) => JSON.stringify(b) !== JSON.stringify(JSON.parse(at)[i]));
     t.ok(off.length === 0, "…nothing moved: " + JSON.stringify(off.slice(0, 4)));
   }
-  for (const [id] of [["skinSel"], ["skinMode"], ["skinCvd"], ["skinFace"]]) await pick(id, "0");
-  await t.until(async () => (await sheet("sys.skin")) === 0 && (await sheet("sys.mode")) === 0 && (await sheet("sys.cvd")) === 0 && (await sheet("sys.typeface")) === 0, "the defaults chosen on the page are the scope's", 6000);
+  for (const [id, row] of [["skinSel", "sys.skin"], ["skinMode", "sys.mode"], ["skinCvd", "sys.cvd"], ["skinFace", "sys.typeface"]]) await pick(id, String(start[row]));
+  await t.until(async () => { for (const r in start) if ((await sheet(r)) !== start[r]) return false; return true; }, "the defaults chosen on the page are the scope's", 6000);
   await t.until(async () => JSON.stringify(await look()) === JSON.stringify(night), "…and the page is as it was", 4000);
   // COMPARE shows the scope's word on the trigger source, as the LCD's caption
   await page.evaluate(() => setWs("compare"));

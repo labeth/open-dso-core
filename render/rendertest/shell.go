@@ -5,6 +5,7 @@ package rendertest
 import (
 	"math"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
@@ -17,6 +18,15 @@ import (
 // sine two divisions lower; 500 µs/div at 1.024 MS/s, the view 5 ms of a
 // 20 ms record — in the states the reference pictures show, and every
 // workspace scene of Scenes laid out in the frame.
+
+// contents numbers the fixtures' records.
+var contents atomic.Uint64
+
+// newContent is a record's ContentID, never given twice: the renderer keeps
+// what it measured by it, and a scene changes its record's codes or volts.
+// With one number for all, a scene read the volts of the scene drawn first.
+// TRLC-LINKS: REQ-DSO-021
+func newContent() uint64 { return 1000 + contents.Add(1) }
 
 // DesignFrame is the design's example record: 20 ms at 1.024 MS/s, the
 // trigger (a CH1 rising edge) in its middle, frame 102.
@@ -33,7 +43,7 @@ func DesignFrame() *sample.Frame {
 		CaptureS:  1 / rate,
 		Depth:     n,
 		Seq:       102,
-		ContentID: 102,
+		ContentID: newContent(),
 		Snapshot:  sample.Settings{TdivS: 500e-6},
 		Status:    sample.Status{Triggered: true},
 		Traces:    []sample.Trace{{Codes8: make([]uint8, n), Valid: n}, {Ch: 1, Codes8: make([]uint8, n), Valid: n}},
@@ -198,7 +208,7 @@ func PacketFrame() *sample.Frame {
 			}
 		}
 	}
-	f.Seq, f.ContentID = 104, 104
+	f.Seq, f.ContentID = 104, newContent()
 	f.TriggerAt, f.WinPoints, f.Snapshot.TdivS = lead+2*packetPitch, 4000, 200e-6
 	return f
 }
