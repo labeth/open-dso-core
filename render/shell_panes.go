@@ -331,6 +331,21 @@ func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g sh
 	}
 	// the facts: the time trace and the marker
 	mx, my, mw := fx, g.paneT+8, g.wsW-fx-10
+	if g.noSub { // the caption: the source, its span, the bin width and the floor; or what the capture waits for
+		text, col := shText(s.Caption), cAccent
+		if s.CapCol != wsview.Text {
+			col = colorOf(s.CapCol)
+		}
+		if note := shellStatusNote(hud); note != "" {
+			text, col = note, cTrig
+		}
+		var lines [2]string
+		for _, l := range lines[:wrapPx(text, mw, fSans, lines[:])] {
+			l = strings.TrimSuffix(strings.TrimPrefix(l, "· "), " ·") // a line ends at a fact, not at its divider
+			UIText(sf, mx, textY(fSans, my-4, shRowH), fitText(l, mw, fSans), col, fSans)
+			my += shRowH
+		}
+	}
 	mh := g.paneB - my - 36
 	if f != nil && mh >= 48 && hud.ViewMode != 0 { // over a Y-T plot it would be the plot again
 		hud.Zoom, hud.ZoomOff = 1, 0 // the zoom is the spectrum's: the whole time trace

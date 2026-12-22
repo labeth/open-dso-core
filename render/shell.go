@@ -137,7 +137,7 @@ func shellGeoOf(m *Metrics, v *wsview.View) shellGeo {
 	g.footT = m.H - shFootH
 	g.toolT = g.footT
 	g.paneT = shHeadH + shSubH
-	if shellBusBare(v) { // the packet table says it all: no sub-bar
+	if shellBusBare(v) || shellSpecBare(v) { // the pane carries its caption: no sub-bar
 		g.paneT, g.noSub = shHeadH, true
 	}
 	g.paneB = g.paneT + shellPaneH(m, v)
@@ -158,6 +158,14 @@ func shellBusBare(v *wsview.View) bool {
 	b := v.Bus
 	return b != nil && v.Sheet == nil && v.Confirm == nil && v.Picker == nil && v.Eye == nil && v.Visual == nil &&
 		!b.Off && b.Error == "" && !b.Stream && b.Pane.CapCol == wsview.Text
+}
+
+// shellSpecBare: SPECTRUM shows its peak table, whose facts column carries
+// the caption.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-321
+func shellSpecBare(v *wsview.View) bool {
+	return v.Spec != nil && v.Sheet == nil && v.Confirm == nil && v.Keys == nil && v.Picker == nil && v.Eye == nil &&
+		v.Visual == nil && v.Sound == nil && v.Bus == nil
 }
 
 // shellNav: the view shows the Scope navigator (the record's overview).
