@@ -2696,11 +2696,15 @@ requirements:
 - id: REQ-DSO-212
   title: Full-screen settings sheets
   text: The instrument shall open a full-screen settings sheet on Menu On/Off or a menu key, with tabs that cover
-    every setting and each row's options written out, pick the highlighted row's option with F1-F5, edit it with the
-    Adjust push (Adjust then changes it, F1 brings back the value it had, F4 sets its factory value and F5 ends the
-    edit), change tab with S/DIV, move rows with Adjust, close the sheet on the key of the open tab, run actions
-    only from labelled F-keys, and in every review, editor and picker cancel with F1 without a change and commit
-    with F5.
+    every setting and each row's options written out, the rows of the trigger types not running and the limits their
+    condition does not use left out, the pulse trigger given the condition "shorter than" just over the source's
+    measured pulse when it is chosen without one, and a help guide whose workspaces, views, tabs and keys are those
+    the instrument has, pick the highlighted row's option with F1-F5, edit it with the Adjust push (Adjust then
+    changes it, a number whose values are no ladder digit by digit, the push again, Horizontal Position and F2/F3
+    choosing the digit, so that any value in its range is set exactly; F1 brings back the value it had, F4 sets its
+    factory value and F5 ends the edit), change tab with S/DIV, move rows with Adjust, close the sheet on the key of
+    the open tab, run actions only from labelled F-keys, and in every review, editor and picker cancel with F1
+    without a change and commit with F5.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL
@@ -2726,7 +2730,9 @@ requirements:
     second push or 10 s without use releases, move the trigger position with Horizontal Position in every workspace
     and centre the trigger with its push always, whatever menu is open, and keep the printed jobs of V/DIV, vertical
     Position, S/DIV and their pushes (Variable, Zero, Zoom), with V/DIV and S/DIV turning the way their printed arcs
-    show, and with the Level push setting the trigger level to 50 % of the source's signal, as the 50 % key does.
+    show, with a detent of the Level knob going on to the next round multiple of a 1-2-5 step of at most a twentieth
+    of the source's V/div, and with the Level push setting the trigger level to 50 % of the source's signal, as the
+    50 % key does.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL
@@ -5570,12 +5576,12 @@ requirements:
   notes: Added on the owner's review of the frame on the SDS1102CML+ (2026-12-22).
 - id: REQ-DSO-322
   title: Selectable colour scheme, mode and colour-blind traces
-  text: The instrument shall draw its LCD and its web page in the colour scheme (Leaf, Flint, Birch, Copper or Fjord),
-    in the mode (Night, Day, High contrast or Dark room) and with or without the colour-blind traces that the SYS
-    tab's Colours, Mode and Colour-blind traces rows choose, each on its own, Leaf in Night without them at the first
-    power-on; apply a choice at the next picture; keep a trace's colour the same in every scheme of a mode; keep the
-    choices over a restart as instrument preferences that a saved setup and Default Setup leave as they are; and let
-    the web page read and set the same settings.
+  text: The instrument shall draw its LCD and its web page in the colour scheme (Leaf, Flint, Birch, Copper or
+    Fjord), in the mode (Night, Day, High contrast or Dark room) and with or without the colour-blind traces that
+    the VIEW tab's Colours, Mode and Colour-blind traces rows choose, each on its own, Leaf in Night without them at
+    the first power-on; apply a choice at the next picture; keep a trace's colour the same in every scheme of a
+    mode; keep the choices over a restart as instrument preferences that a saved setup and Default Setup leave as
+    they are; and let the web page read and set the same settings.
   status: approved
   realizes:
   - CAP-DSO-FRONT-PANEL
@@ -5610,12 +5616,12 @@ requirements:
   notes: Added on the owner's request for night, day and high contrast colours (2026-12-22).
 - id: REQ-DSO-324
   title: Selectable typeface
-  text: The instrument shall draw its LCD's text in the typeface chosen in the SYS tab's Typeface row, one of Standard
-    (the power-on typeface), Mono, Serif, Condensed and Rounded, whatever the colours; apply a choice at the next
-    picture; keep everything on the screen at its place, and every text as whole, as in Standard; keep a reading's
-    digits all as wide; keep the choice over a restart as an instrument preference that a saved setup and Default
-    Setup leave as it is; say which typeface goes with the colour scheme without setting it; and let the web page
-    read and set the same setting.
+  text: The instrument shall draw its LCD's text in the typeface chosen in the VIEW tab's Typeface row, one of
+    Standard (the power-on typeface), Mono, Serif, Condensed and Rounded, whatever the colours; apply a choice at
+    the next picture; keep everything on the screen at its place, and every text as whole, as in Standard; keep a
+    reading's digits all as wide; keep the choice over a restart as an instrument preference that a saved setup and
+    Default Setup leave as it is; say which typeface goes with the colour scheme without setting it; and let the web
+    page read and set the same setting.
   status: approved
   realizes:
   - CAP-DSO-FRONT-PANEL

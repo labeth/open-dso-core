@@ -39,7 +39,7 @@ func viewName(v int) string {
 	case viewBode:
 		return "Bode"
 	case viewSpectrogram:
-		return "Spectrogram"
+		return "Waterfall"
 	case viewSound:
 		return "Sound"
 	}
@@ -105,7 +105,8 @@ type uiState struct {
 	edit  bool              // Adjust-push edit mode on the row
 	// editWas is the row's value when the edit began, for its Cancel
 	editWas float64
-	sub     int // subNone / subMatch / subPick
+	digits  digitEdit // a number edited digit by digit
+	sub     int       // subNone / subMatch / subPick
 	pick    pickState
 	wpick   bool // the workspace picker (BUS pane) is open
 	focus   bool // the plot takes the whole screen (DISPLAY switches it)
@@ -307,11 +308,10 @@ func (c *Controller) snapInto(s *sv) {
 			s.probe[ch], s.vert[ch], s.offRange[ch] = 1, noFrontEnd, 40
 		}
 	}
-	step := int(panelTrigStepsPerVdiv) // trigSteps, on the V/div and source read above
-	if c.fe != nil {
-		step = trigStepsAt(s.vert[src].vdiv)
+	s.trigGrid = math.Abs(c.lv.TrigStepsV(1)) * s.probe[src]
+	if s.trigStep = levelStep(s.vdivTip(src), s.trigGrid); s.trigStep == 0 {
+		s.trigStep = s.trigGrid
 	}
-	s.trigStep = c.lv.TrigStepsV(step) * s.probe[src]
 	if c.inverter != nil {
 		s.hasInv = true
 		for ch := range c.nch {

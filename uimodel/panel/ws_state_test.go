@@ -46,7 +46,7 @@ func TestWorkspaceKeysSwitchAndCycleViews(t *testing.T) {
 	}
 	again("f1", "SCOPE", "X-Y", "Y-T") // F1 on SCOPE: its next view
 	again("f2", "BUS", "Packets", "Eye diagram", "Stream", "Visual", "Packets")
-	again("f3", "SPECTRUM", "FFT", "Spectrogram", "Bode", "Sound", "FFT")
+	again("f3", "SPECTRUM", "FFT", "Waterfall", "Bode", "Sound", "FFT")
 	again("f4", "MEASURE", "Statistics", "All values", "Statistics")
 	// The workspaces remember their views.
 	press(t, c, "f3", "f3") // SPECTRUM: spectrogram
@@ -55,7 +55,7 @@ func TestWorkspaceKeysSwitchAndCycleViews(t *testing.T) {
 		t.Fatalf("SCOPE took SPECTRUM's view: %s %d", st.View, c.viewMode)
 	}
 	press(t, c, "f3")
-	if st := mustState(t, c, "SPECTRUM", "workspace"); st.View != "Spectrogram" || c.viewMode != viewSpectrogram {
+	if st := mustState(t, c, "SPECTRUM", "workspace"); st.View != "Waterfall" || c.viewMode != viewSpectrogram {
 		t.Fatalf("SPECTRUM lost its view: %s", st.View)
 	}
 }
@@ -151,9 +151,8 @@ func TestSheetKnobs(t *testing.T) {
 	c, eng, _ := newC(t)
 	eng.stats.TrigRising = true
 	press(t, c, "menu")
-	n := len(sheetTabs[tabTrig].rows)
-	turn(c, "adjust", -1)
-	if r := c.PanelStatus().Sheet.Row.ID; r != sheetTabs[tabTrig].rows[n-1].id {
+	turn(c, "adjust", -1) // past the first row: the last one in use (the pulse, slope and video rows are not drawn)
+	if r := c.PanelStatus().Sheet.Row.ID; r != "trig.force" {
 		t.Fatalf("Adjust back from the first row: %s", r)
 	}
 	turn(c, "adjust", 1)
@@ -179,7 +178,7 @@ func TestSheetKnobs(t *testing.T) {
 	if r := c.PanelStatus().Sheet.Row.ID; r != "trig.holdoff" || eng.Snapshot().HoldoffS != 200e-6 {
 		t.Fatalf("edit turn: row %s holdoff %g", r, eng.Snapshot().HoldoffS)
 	}
-	press(t, c, "adjustpush")
+	pickKey(t, c, "Done") // the push goes on to the next digit
 	goRow(t, c, "trig.force")
 	before := len(eng.calls)
 	press(t, c, "adjustpush")

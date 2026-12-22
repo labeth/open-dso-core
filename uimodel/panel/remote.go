@@ -211,6 +211,9 @@ func (c *Controller) status(s *sv) Status {
 		st.Tool = []ToolSeg{{Knob: "S/DIV", Job: "tab"}, {Knob: ctlAdjust, Job: "row"}, {Knob: ctlPush, Job: "edit"}, {Knob: ctlPosition, Job: "change the row"}, {Knob: ctlPush, Job: jobCentre}}
 		if u.edit {
 			st.Tool[1].Job, st.Tool[2].Job = "change the value", "done"
+			if r := curRow(u); u.digits.on {
+				st.Tool[1].Job, st.Tool[2].Job, st.Tool[3].Job = "digit "+digitText(s, r, digitsNow(s, r).at), "next digit", "digit"
+			}
 		}
 		switch u.sub {
 		case subMatch:

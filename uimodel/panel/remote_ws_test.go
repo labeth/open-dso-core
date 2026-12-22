@@ -87,7 +87,7 @@ func TestRemoteAgainLeavesTheLCDSheet(t *testing.T) {
 	steps := []struct{ ws, view, next string }{
 		{"scope", "X-Y", "Y-T"},
 		{"bus", "Eye diagram", "Stream"},
-		{"spectrum", "Spectrogram", "Bode"},
+		{"spectrum", "Waterfall", "Bode"},
 		{"measure", "All values", "Statistics"},
 	}
 	for _, s := range steps {

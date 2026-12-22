@@ -203,12 +203,15 @@ func (c *Controller) sheetKeys(s *sv) (string, []fkey) {
 func (c *Controller) openEdit(s *sv, r *row) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.ui.edit = true
+	c.ui.edit, c.ui.digits = true, digitEdit{}
 	switch r.kind { //nolint:exhaustive // only these are edited
 	case wsview.Enum:
 		c.ui.editWas = float64(r.get(s))
 	case wsview.Number:
 		c.ui.editWas = r.val(s)
+		if r.byDigits() && s.frame {
+			c.ui.digits = newDigits(s, r, c.ui.editWas)
+		}
 	}
 }
 
@@ -220,8 +223,8 @@ func (c *Controller) endEdit() {
 	c.mu.Unlock()
 }
 
-// editKeys are the F-keys while a row is edited: Cancel, its factory value,
-// Done.
+// editKeys are the F-keys while a row is edited: Cancel, a larger and a
+// finer digit of a number, its factory value, Done.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) editKeys(s *sv, r *row) []fkey {
 	was := s.ui.editWas
@@ -254,6 +257,15 @@ func (c *Controller) editKeys(s *sv, r *row) []fkey {
 		{},
 		{},
 		{label: "Done", value: r.valueText(s), run: func() error { c.endEdit(); c.setAdjTarget(r); return nil }},
+	}
+	if d := digitsNow(s, r); d.on {
+		move := func(n int) func() error { return func() error { c.digitMove(n, false); return nil } }
+		if d.at < d.top {
+			out[1] = fkey{label: "Larger", value: "digit " + digitText(s, r, d.at+1), run: move(-1)}
+		}
+		if d.at > d.fine {
+			out[2] = fkey{label: "Finer", value: "digit " + digitText(s, r, d.at-1), run: move(1)}
+		}
 	}
 	if r.def != nil {
 		out[3] = fkey{label: "Default", value: "factory value", run: func() error {
@@ -409,9 +421,8 @@ func (c *Controller) sheetAdjust(dir, steps int) {
 	c.mu.Lock()
 	sub, edit := c.ui.sub, c.ui.edit
 	if sub == subNone && !edit {
-		n := len(tabRows(c.ui.tab, c.shape()))
-		c.ui.rowAt[c.ui.tab] = ((c.ui.rowAt[c.ui.tab]+dir*steps)%n + n) % n
 		c.mu.Unlock()
+		c.sheetRowMove(dir * steps)
 		return
 	}
 	c.mu.Unlock()
@@ -421,6 +432,14 @@ func (c *Controller) sheetAdjust(dir, steps int) {
 	case subPick:
 		c.pickMove(dir * steps)
 	default:
+		if s := c.snap(); s.ui.digits.on && s.ui.edit {
+			r := curRow(&s.ui)
+			if err := c.digitTurn(s, r, dir*max(steps, 1)); err != nil {
+				c.toast(err.Error(), 2000*time.Millisecond)
+			}
+			c.setAdjTarget(r)
+			return
+		}
 		c.sheetValueTurn(dir, steps)
 	}
 }
@@ -438,8 +457,34 @@ func (c *Controller) sheetPosition(dir, steps int) {
 	case subPick:
 		c.pickMove(dir * steps)
 	default:
+		if s := c.snap(); s.ui.edit && s.ui.digits.on { // along the digits: clockwise finer
+			c.digitMove(dir*steps, false)
+			return
+		}
 		c.sheetValueTurn(dir, steps)
 	}
+}
+
+// sheetRowMove moves the row cursor n rows on, round the ends, over the rows
+// that are not drawn.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) sheetRowMove(n int) {
+	s := c.snap()
+	rows := tabRows(s.ui.tab, s.shape())
+	at := clampInt(s.ui.rowAt[s.ui.tab], 0, len(rows)-1)
+	shown, k := make([]int, 0, len(rows)), 0
+	for i, r := range rows {
+		if i == at {
+			k = len(shown)
+		}
+		if i == at || !s.frame || !r.hidden(s) {
+			shown = append(shown, i)
+		}
+	}
+	m := len(shown)
+	c.mu.Lock()
+	c.ui.rowAt[s.ui.tab] = shown[((k+n)%m+m)%m]
+	c.mu.Unlock()
 }
 
 // sheetValueTurn steps the highlighted row: as many options on or back as
@@ -497,7 +542,11 @@ func (c *Controller) sheetAdjustPush() {
 	case wsview.Bytes:
 		c.openMatchSub()
 	default:
-		if s.ui.edit {
+		switch {
+		case s.ui.edit && s.ui.digits.on:
+			c.digitMove(1, true)
+			return
+		case s.ui.edit:
 			c.endEdit()
 			return
 		}

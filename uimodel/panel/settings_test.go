@@ -65,7 +65,7 @@ func TestSettingsViewWorkspaceRoundTrip(t *testing.T) {
 	press(t, b, "menu") // a sheet open on the LCD closes on a panel recall
 	b.ApplySettingsView(saved)
 	st := b.PanelStatus()
-	if st.Workspace != "SPECTRUM" || st.View != "Spectrogram" || st.Mode != "workspace" || st.Views[1] != "Eye diagram" {
+	if st.Workspace != "SPECTRUM" || st.View != "Waterfall" || st.Mode != "workspace" || st.Views[1] != "Eye diagram" {
 		t.Fatalf("restored %s/%s mode %s views %v", st.Workspace, st.View, st.Mode, st.Views)
 	}
 	b.mu.Lock()

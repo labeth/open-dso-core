@@ -329,7 +329,7 @@ func TestRemoteKeysAnswerWhatTheyDid(t *testing.T) {
 	if res := c.RemoteAgain("bus"); res.OK || res.Error != "BUS again: the scope shows SPECTRUM now" || c.PanelStatus().View != "FFT" {
 		t.Fatalf("BUS again in SPECTRUM: %+v view %s", res, c.PanelStatus().View)
 	}
-	if res := c.RemoteAgain("spec"); !res.OK || res.Text != "Spectrogram" {
+	if res := c.RemoteAgain("spec"); !res.OK || res.Text != "Waterfall" {
 		t.Fatalf("SPECTRUM again: %+v", res)
 	}
 }
@@ -771,7 +771,7 @@ func TestTypedValueUnderTheLowestIsRefused(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-162, REQ-DSO-220
 func TestRemoteKnobHugeStepsKeepTheirDirection(t *testing.T) {
 	c, _, _ := newC(t)
-	step := c.trigSteps()
+	step := 4                         // about a detent's codes at 100 mV/div
 	steps := 2 * (math.MaxInt / step) // step*steps wraps to a small negative
 	if res := c.RemoteKnob("triglevel", 1, steps, true); !res.OK {
 		t.Fatalf("knob: %+v", res)

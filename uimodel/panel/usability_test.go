@@ -263,3 +263,46 @@ func TestRunAfterSingleRestoresTheMode(t *testing.T) {
 		t.Fatal("Run undid a mode chosen after the Single")
 	}
 }
+
+// Choosing Pulse gives it a condition: "< min" just over the pulse measured
+// on the source, said in a notice; a condition the user set stays. The sheet
+// shows the running type's rows alone, and of the limits the ones its
+// condition reads.
+// TRLC-LINKS: REQ-DSO-212
+func TestPulseStartsUsable(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	r.show(toneFrame("")) // 1 kHz square: 500 µs high
+	goRow(t, c, "trig.edge")
+	rows := func() string {
+		var out []string
+		for _, w := range c.View().Sheet.Rows {
+			if w.Kind != wsview.Header {
+				out = append(out, w.Label)
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	const edge = "Source/slope, Level, Mode, Type, Holdoff, Force trigger"
+	if got := rows(); got != edge {
+		t.Fatalf("Edge's rows: %s", got)
+	}
+	c.SheetSet("trig.type", nil, "Pulse")
+	if q := c.snap().pulse; q[3] != 1 || q[1] < 550e3 || q[1] > 1.5e6 || !strings.Contains(c.View().Notice, "widths under") {
+		t.Fatalf("Pulse began with condition %g, min %g ns, notice %q", q[3], q[1], c.View().Notice)
+	}
+	for cond, want := range map[string]string{
+		"Any": "", "< min": ", Min width", "> max": ", Max width", "In range": ", Min width, Max width",
+	} {
+		c.SheetSet("trig.pulse_when", nil, cond)
+		if got := rows(); got != edge+", Pulse when, Pulse level"+want {
+			t.Errorf("Pulse when %s: rows %s", cond, got)
+		}
+	}
+	c.SheetSet("trig.pulse_when", nil, "> max")
+	c.SheetSet("trig.type", nil, "Edge")
+	c.SheetSet("trig.type", nil, "Pulse")
+	if q := c.snap().pulse; q[3] != 2 {
+		t.Fatalf("the condition set before was changed to %g", q[3])
+	}
+}

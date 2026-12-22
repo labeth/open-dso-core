@@ -207,6 +207,9 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	}
 	sh.Rows = make([]wsview.Row, 0, nrows)
 	for i, r := range rows {
+		if frame && i != focus && r.hidden(s) {
+			continue
+		}
 		if r.hdr != "" {
 			sh.Rows = append(sh.Rows, wsview.Row{Kind: wsview.Header, Header: r.hdr})
 		}
@@ -217,7 +220,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	}
 	sh.Status = tabStatus(c, s, t)
 	cur := curRow(u)
-	if t.id == "sys" && !cur.look { // a row of the look shows its own side, with the preview in it
+	if t.id == "sys" {
 		sh.Guide = guidePage(s)
 	}
 	sh.Side = c.sideView(s, cur)
@@ -261,6 +264,10 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans]
 		}
 	case wsview.Number:
 		rv.Value, rv.Gauge = r.valueText(s), r.gauge(s)
+		if edit && s.ui.digits.on {
+			t, i := digitsNow(s, r).text(s, r)
+			rv.Value, rv.Digit = t, i+1
+		}
 	case wsview.Action, wsview.Slot:
 		fl := flashIndex(s, r.id)
 		for i, a := range r.acts(s) {
@@ -314,6 +321,10 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 		sd.Label = fmt.Sprintf("Setup %02d", r.slot)
 		sd.Value = strings.NewReplacer("1^ ", "1 rising ", "1v ", "1 falling ", "2^ ", "2 rising ", "2v ", "2 falling ").Replace(sd.Value)
 	}
+	if u.edit && u.digits.on {
+		t, i := digitsNow(s, r).text(s, r)
+		sd.Value, sd.Digit = t, i+1
+	}
 	sd.Lines = make([]wsview.Span, 0, 16)
 	sd.Big = len(sd.Value) <= 15
 	if !sd.Big {
@@ -348,6 +359,12 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 		}
 	}
 	switch {
+	case u.edit && u.digits.on:
+		d := digitsNow(s, r)
+		sd.Hints = []wsview.Span{
+			{Text: "EDITING", Col: wsview.Amber}, dim("Turn Adjust: " + digitText(s, r, d.at) + " a click"),
+			dim("Push it: the next digit"), dim("F5: done  F1: cancel"),
+		}
 	case u.edit:
 		sd.Hints = []wsview.Span{{Text: "EDITING", Col: wsview.Amber}, dim("Turn Adjust: change"), dim("Push Adjust or F5: done"), dim("F1: cancel  F4: default")}
 	case r.kind == wsview.Action || r.kind == wsview.Slot:
@@ -369,6 +386,9 @@ func sheetHint(s *sv, t *tab) wsview.Span {
 	switch {
 	case u.sub != subNone:
 		return wsview.Span{Text: "Menu On/Off: close and discard   S/DIV: other tab (discard)", Col: wsview.Dim}
+	case u.edit && u.digits.on:
+		r := curRow(u)
+		return wsview.Span{Text: join("EDIT: turn Adjust to change by ", digitText(s, r, digitsNow(s, r).at), ", push it for the next digit   F5: done   F1: cancel"), Col: wsview.Amber}
 	case u.edit:
 		return wsview.Span{Text: join("EDIT: turn Adjust to change, push it when done   F1: cancel   ", back), Col: wsview.Amber}
 	}
@@ -520,7 +540,7 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 		out = append(out, dim(line))
 	case "view":
 		out = append(out, dim("Y-T: volts over time      X-Y: CH1 across, CH2 up"), dim("FFT: spectrum of the shown channels"),
-			dim("Bode: frequency response sweep (gain and phase)"), dim("Spectrogram: FFT of the source over time, newest at the top"),
+			dim("Bode: frequency response sweep (gain and phase)"), dim("Waterfall: FFT of the source over time, newest at the top"),
 			dim("SPECTRUM (F3) shows the analysis views with a peak table."))
 	}
 	return out

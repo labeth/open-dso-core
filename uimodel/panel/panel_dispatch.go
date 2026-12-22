@@ -296,10 +296,7 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 		v := c.fe.OffsetReqV(ch) + float64(dir*steps)*panelOffsetStepDiv*c.fe.VdivV(ch)
 		c.lv.SetOffset(ch, v)
 	case "triglevel":
-		// CW raises the level. The step is 40 level steps (DAC codes) per
-		// accel step at 1 V/div, scaled by the source's displayed V/div (at
-		// least one): a fixed 40 was 22 div at 2 mV/div.
-		c.lv.StepTrigLevel(dir*c.trigSteps()*steps, c.chOf(c.eng.Snapshot().TrigSource))
+		_ = c.stepTrigLevel(dir * steps) // CW raises the level; cannot fail
 	case "adjust":
 		// The workspace's tool, the sheet's row, or the picker's byte.
 		c.adjustTurn(dir, steps)
@@ -311,27 +308,6 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 
 // panelOffsetStepDiv is the position knob's step in displayed divisions.
 const panelOffsetStepDiv = 0.2
-
-// panelTrigStepsPerVdiv is the trigger-level knob's step in level steps
-// (TrigLevelGrid, one DAC code) per volt of the source channel's V/div at
-// the BNC (40 at 1 V/div, 0.044 div).
-const panelTrigStepsPerVdiv = 40.0
-
-// trigSteps is the trigger-level knob step for the current source.
-// TRLC-LINKS: REQ-DSO-135
-func (c *Controller) trigSteps() int {
-	if c.fe == nil {
-		return int(panelTrigStepsPerVdiv)
-	}
-	return trigStepsAt(c.fe.VdivV(c.chOf(c.eng.Snapshot().TrigSource)))
-}
-
-// trigStepsAt is trigSteps for the trigger source's V/div at the BNC vdiv
-// already read (snap holds it).
-// TRLC-LINKS: REQ-DSO-135
-func trigStepsAt(vdiv float64) int {
-	return max(1, int(math.Round(panelTrigStepsPerVdiv*vdiv)))
-}
 
 // setTrigMid is SET TO 50 % and the Level knob's push: the trigger level at
 // the midpoint of the source channel's latest frame, said with the level it

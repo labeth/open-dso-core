@@ -165,6 +165,7 @@ func TestTriggerQualifierLimitsStayOrdered(t *testing.T) {
 		}
 	}
 	c.SheetSet("trig.type", nil, "Slope")
+	c.SheetSet("trig.slope_when", nil, "In range") // both limits in use
 	goRow(t, c, "trig.slope_high")
 	for range 20 {
 		turn(c, "horizpos", -1)

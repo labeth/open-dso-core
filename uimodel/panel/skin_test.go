@@ -45,6 +45,7 @@ func TestLookRowsWithTheKeys(t *testing.T) {
 	if c.View().Sheet.Guide == nil {
 		t.Fatal("the Help row shows no guide")
 	}
+	press(t, c, "display") // the VIEW tab, where how the screen looks is set
 	to("sys.skin")
 	if sh := c.View().Sheet; sh.Guide != nil || sh.Side.Value != "Leaf" {
 		t.Fatalf("the Colours row's side: %+v, guide %d lines", sh.Side, len(sh.Guide))

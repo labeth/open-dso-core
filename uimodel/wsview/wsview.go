@@ -27,6 +27,9 @@ const Count = uimodel.WorkspaceCount
 var (
 	Names = [Count]string{"SCOPE", "BUS", "SPECTRUM", "MEASURE", "COMPARE"}
 	Tags  = [Count]string{"SCOP", "BUS", "SPEC", "MEAS", "COMP"}
+	// Short are the names for a rail column of five letters: no four-letter
+	// stump, and SPECTRUM by what it first shows.
+	Short = [Count]string{"Scope", "Bus", "FFT", "Meas", "Comp"}
 	IDs   = [Count]string{"scope", "bus", "spectrum", "measure", "compare"}
 )
 
@@ -479,6 +482,7 @@ type Row struct {
 	Meas [4]string // MEAS rows: the live C1..C4 values ("" = channel off)
 	// Number
 	Value string
+	Digit int     // 1 + the byte of Value that is the digit Adjust turns, to be marked; 0: none (not edited digit by digit)
 	Gauge float64 // 0..1
 	// Action
 	Acts   []Act
@@ -500,6 +504,7 @@ type Side struct {
 	Title string // sub-mode title (match editor, picker); "" for a row
 	Label string
 	Value string
+	Digit int  // 1 + the byte of Value that is the digit Adjust turns, as Row.Digit; 0: none
 	Big   bool // the value fits at scale 2
 	Lines []Span
 	Hints []Span
