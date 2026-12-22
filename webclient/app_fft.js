@@ -385,7 +385,7 @@ function drawYTPeaks(g) {
       row++;
     }
     if (!S.selIdx.size) continue;
-    const src = peakSrcCh(ch), zoom = st ? st["zoom" + ch] : 1, pal = COMPCOLS[ch];
+    const src = peakSrcCh(ch), zoom = chanZoom(ch), pal = COMPCOLS[ch];
     if (!src) continue; // selections can outlive a channel being toggled off
     let k = 0;
     for (const i of [...S.selIdx].sort((a, b) => a - b)) {

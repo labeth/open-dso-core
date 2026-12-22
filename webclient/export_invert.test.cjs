@@ -9,9 +9,10 @@ const src = fs.readFileSync('app_controls.js', 'utf8');
 const csv = src.slice(src.indexOf('$("eCSV").onclick'), src.indexOf('// ---- sigrok exports'));
 const inv = src.slice(src.indexOf('// exportInvert is'), src.indexOf('// TRLC-LINKS: REQ-DSO-069\nfunction exportName('));
 // the CSV the held frame gives (the Export editor's plan, REQ-DSO-314)
+const disp = /function chanDisp[^]*?function chanInv[^\n]*\n/.exec(fs.readFileSync('app_draw.js','utf8'))[0];
 const plan = /function expCsvPlan\([\s\S]*?\n}\n/.exec(src)[0];
 // TRLC-LINKS: REQ-DSO-069
-function exportCSV(st) {
+function exportCSV(st, held) {
   let out = null;
   const handlers = {};
   const c = {
@@ -25,13 +26,15 @@ function exportCSV(st) {
   };
   vm.createContext(c);
   vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
-  vm.runInContext('var frozen = false; function toast() {}\n' + plan + inv + '\n' + csv, c);
+  vm.runInContext('var frozen = false; function toast() {}\n' + disp + plan + inv + '\n' + csv, c);
+  if (held) { c.frozen = true; c.frame.disp = held; }
   handlers.eCSV.onclick();
   return out.trim().split('\n');
 }
 const plain = exportCSV({ inv1: false, inv2: false });
 assert.ok(!/inverted/.test(plain[0]), 'no invert: no note');
 assert.equal(plain[2], '0.000000e+0,1.000000e+0,1.000000e+0');
+assert.equal(exportCSV({ inv1: true, probe1: 10 }, { inv1: false }).join('|').replace(' held=1', ''), plain.join('|'), 'a held frame is exported as it is shown, not as the scope is set since');
 const shown = exportCSV({ inv1: true, inv2: false });
 assert.match(shown[0], / inverted=c1_as_displayed/);
 assert.equal(shown[2], '0.000000e+0,-1.000000e+0,1.000000e+0', 'C1 negated, C2 as acquired');
@@ -52,7 +55,7 @@ function exportCSV4(st) {
   vm.createContext(c);
   vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
   vm.runInContext('caps = capsNormalize({ channels: [1, 2, 3, 4].map((n) => ({ ch: n - 1, name: "C" + n })) }); capsServed = true;', c);
-  vm.runInContext('var frozen = false; function toast() {}\n' + plan + inv + '\n' + csv, c);
+  vm.runInContext('var frozen = false; function toast() {}\n' + disp + plan + inv + '\n' + csv, c);
   handlers.eCSV.onclick();
   return out.trim().split('\n');
 }

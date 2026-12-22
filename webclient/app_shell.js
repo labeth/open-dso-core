@@ -114,11 +114,21 @@ applyStatus = function () {
   if (st) shellNotes();
   return r;
 };
+// ANSWER_WAIT_MS bounds the wait for the start of an answer to any request that
+// names no end of its own: longer than whatever the scope does before it
+// answers. What a request holds (a list's "reading" mark, a queue) is let go
+// when the scope went meanwhile. A long download has its time.
+const ANSWER_WAIT_MS = 60000;
+// TRLC-LINKS: REQ-DSO-303
+function answeredFetch(u, o) {
+  const c = new AbortController(), tm = setTimeout(() => c.abort(), ANSWER_WAIT_MS);
+  return _fetch.call(window, u, { ...o, signal: c.signal }).finally(() => clearTimeout(tm));
+}
 // a status read that fails marks the loss; one that answers, the scope
 const _fetch = window.fetch;
 // TRLC-LINKS: REQ-DSO-303
-window.fetch = function (u) {
-  const p = _fetch.apply(this, arguments);
+window.fetch = function (u, o) {
+  const p = typeof u === "string" && u.startsWith("/api/") && !(o && o.signal) ? answeredFetch(u, o) : _fetch.apply(this, arguments);
   if (typeof u === "string" && u.startsWith("/api/status")) {
     p.then((r) => { if (r.ok) shell.okAt = performance.now(); else shell.failAt = performance.now(); },
       () => { shell.failAt = performance.now(); });
@@ -144,6 +154,8 @@ function shellWatch() {
   }
 }
 setInterval(shellWatch, 700);
+// TRLC-LINKS: REQ-DSO-303
+$("updBar").onclick = () => location.reload();
 // shellReconnected: the scope answers again. The capabilities and status
 // are read again before fresh frames are trusted; nothing sent before the
 // loss is sent again.
@@ -214,6 +226,11 @@ function shellNotes() {
   now.sig = st.trig_volts + "|" + st.trig_source + "|" + chanNums().map((n) => st["off" + n + "_v"] + "," + st["vdiv" + n]).join();
   const was = shell.seen;
   shell.seen = now;
+  // the scope runs other software than when the page was loaded: its scripts
+  // are the old ones until it is loaded again
+  if (shell.version === undefined) shell.version = st.version;
+  const upd = $("updBar"), other = !!st.version && st.version !== shell.version;
+  if (upd.hidden === other) { upd.hidden = !other; if (other) { upd.textContent = "The scope was updated to " + st.version + ": press to load its new page"; announce(upd.textContent); } }
   if (shell.recs !== st.frames) { shell.recs = st.frames; shell.recsAt = performance.now(); }
   if (was && was.sig !== now.sig && (!st.running || st.norm)) scheduleRender();
   if (st.running) shell.oneShot = false;
@@ -249,7 +266,7 @@ function shellStatus() {
   if (frozen && !shell.frozenSeq && frame) shell.frozenSeq = frame.seq;
   if (!frozen) shell.frozenSeq = 0;
   shellHold($("trigSum"), trigSummary());
-  shellText($("quickSub"), s.prev && !frozen ? "Previous" : frozen ? "Held frame" : "This capture");
+  shellText($("quickSub"), s.prev && !frozen ? "Previous" : frozen ? "Held frame" : shell.stale ? "Last capture" : "This capture");
   shellText($("trigSub"), st ? chanName(trigChan()) + " · " + (st.trig_rising ? "Rising" : "Falling") : "");
   shellTb();
   shellTicker(s);
@@ -375,9 +392,9 @@ function shellWarn() {
 // gives back its value on Esc (before Esc closes anything else).
 // TRLC-LINKS: REQ-DSO-317
 function parseSI(txt) {
-  const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([GMkmuµnp]?)\s*[a-zA-Z/]*\s*$/.exec(String(txt).replace(",", "."));
+  const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([GMKkmuµnp]?)\s*(?:[vVwW]|[hH][zZ]|[sS](?:\/[sS])?)?(?:\/[dD][iI][vV])?\s*$/.exec(String(txt).replace(",", "."));
   if (!m) return NaN;
-  const k = { G: 1e9, M: 1e6, k: 1e3, "": 1, m: 1e-3, u: 1e-6, "µ": 1e-6, n: 1e-9, p: 1e-12 }[m[2]];
+  const k = { G: 1e9, M: 1e6, K: 1e3, k: 1e3, "": 1, m: 1e-3, u: 1e-6, "µ": 1e-6, n: 1e-9, p: 1e-12 }[m[2]];
   return parseFloat(m[1]) * k;
 }
 
@@ -542,9 +559,9 @@ function ruNum(v, k) { const x = v / k; return String(Math.abs(x) < 1e-6 ? 0 : +
 // would outgrow the margin (five characters; a sixth where two divisions
 // would read alike without it).
 // TRLC-LINKS: REQ-DSO-308
-function ruDecimals(lo, step, k) {
+function ruDecimals(lo, step, k, steps) {
   const v = [], u = step / k;
-  for (let i = 0; i <= DIVY; i++) v.push(lo / k + i * u);
+  for (let i = 0; i <= steps; i++) v.push(lo / k + i * u);
   let d = Math.max(0, Math.min(4, Math.ceil(-Math.log10(u / 20) - 1e-9)));
   const round = (n) => v.every((x) => Math.abs(x - +x.toFixed(n)) < u * 1e-3);
   const long = (n) => Math.max(...v.map((x) => x.toFixed(n).length));
@@ -558,15 +575,17 @@ function ruSide(host, head, n, right, ph) {
   const on = n && view["c" + n] && frame["vpc" + n];
   let k = 0, unit = "";
   if (on) {
-    const vpc = frame["vpc" + n], off = frame["off" + n + "_v"] || 0, z = (st && st["zoom" + n]) || 1;
+    const vpc = frame["vpc" + n], off = frame["off" + n + "_v"] || 0, z = chanZoom(n), sub = gridSubV();
     const lo = -100 / z * vpc - off, hi = 100 / z * vpc - off, u = ruUnit(Math.max(Math.abs(lo), Math.abs(hi)));
     unit = u[1] + "V";
-    const dec = ruDecimals(lo, 25 / z * vpc, u[0]);
-    for (let i = 0; i <= DIVY; i++) {
-      const y = yFor(128 + (i - DIVY / 2) * 25, 1) / CH * box.h;
+    const step = 25 / z * vpc / sub, w = view.vwin, i0 = sub > 1 ? Math.max(0, Math.ceil(w.a * DIVY * sub)) : 0;
+    const i1 = sub > 1 ? Math.min(DIVY * sub, Math.floor(w.b * DIVY * sub)) : DIVY;
+    const dec = ruDecimals(lo + i0 * step, step, u[0], i1 - i0);
+    for (let i = i0; i <= i1; i++) {
+      const y = yFor(128 + (i / sub - DIVY / 2) * 25, 1) / CH * box.h;
       // the badges stand where they mark: a label under one is left out
       if (y < -2 || y > ph + 2 || badgeAt(right ? 1 : 0, y, 13)) continue;
-      const v = ((i - DIVY / 2) * 25 / z * vpc - off) / u[0];
+      const v = (lo + i * step) / u[0];
       ruLabel(host, k++, (Math.abs(v) < 0.5 * 10 ** -dec ? 0 : v).toFixed(dec), 0, y - 6, "");
     }
   }
@@ -586,8 +605,8 @@ function shellRulers() {
     const span = w.b - w.a;
     a[6] = Math.round(((frame.edge_frac >= 0 ? frame.edge_frac : 0.5) - w.a) / span * 2e3); // half a pixel
     a[7] = span * frame.col_span_s; a[8] = frame.tdiv_s;
-    a[9] = view["c" + n1] ? frame["vpc" + n1] : 0; a[10] = frame["off" + n1 + "_v"]; a[11] = (st && st["zoom" + n1]) || 1;
-    if (n2) { a[12] = view["c" + n2] ? frame["vpc" + n2] : 0; a[13] = frame["off" + n2 + "_v"]; a[14] = (st && st["zoom" + n2]) || 1; }
+    a[9] = view["c" + n1] ? frame["vpc" + n1] : 0; a[10] = frame["off" + n1 + "_v"]; a[11] = chanZoom(n1);
+    if (n2) { a[12] = view["c" + n2] ? frame["vpc" + n2] : 0; a[13] = frame["off" + n2 + "_v"]; a[14] = chanZoom(n2); }
     a[15] = Math.round(shell.lvlY); a[16] = shell.lvlSide;
     if (nums.length > 2) { a[17] = Math.round(shell.offY[nums[2]]); a[18] = Math.round(shell.offY[nums[3]]); }
   } else if (fft) { a[6] = view.fwin.a; a[7] = view.fwin.b; a[8] = displayNyq(); }
@@ -688,7 +707,7 @@ function shellMarks() {
   const ys = shell.offY;
   for (const n of chanNums()) {
     const on = yt && view["c" + n] && frame["vpc" + n];
-    ys[n] = on ? yFor(128 + (frame["off" + n + "_v"] || 0) / frame["vpc" + n], (st["zoom" + n]) || 1) / CH * H : NaN;
+    ys[n] = on ? yFor(128 + (frame["off" + n + "_v"] || 0) / frame["vpc" + n], chanZoom(n)) / CH * H : NaN;
     if (on) ys[n] = Math.max(0, Math.min(ph, ys[n]));
   }
   let showL = false, ly = 0;
@@ -747,7 +766,7 @@ function markWire(el, key) {
   // TRLC-LINKS: REQ-DSO-317
   const begin = () => {
     if (key === "lvl") { mk = { kind: "level" }; lvlDragging = true; return true; }
-    if (key.startsWith("off")) { const n = +key.slice(3); mk = { kind: key, vpc: frame["vpc" + n], zoom: (st && st["zoom" + n]) || 1 }; offDragging = true; return true; }
+    if (key.startsWith("off")) { const n = +key.slice(3); mk = { kind: key, vpc: frame["vpc" + n], zoom: chanZoom(n) }; offDragging = true; return true; }
     if (key === "tpos") return true;
     cur.drag = key; return true;
   };

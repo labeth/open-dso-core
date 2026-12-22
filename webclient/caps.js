@@ -156,6 +156,8 @@ function feature(name) {
 function capsNormalize(c) {
   const out = Object.assign({}, CAPS_FALLBACK, c);
   if (!Array.isArray(out.channels) || !out.channels.length) out.channels = CAPS_FALLBACK.channels;
+  // a name is written into the page's tables: no markup comes with it
+  if (out.channels.some((ch) => /[<>&"]/.test(ch.name))) out.channels = out.channels.map((ch) => Object.assign({}, ch, { name: String(ch.name).replace(/[<>&"]/g, "") }));
   out.codes = Object.assign({}, CAPS_FALLBACK.codes, c.codes);
   out.trigger = Object.assign({}, CAPS_FALLBACK.trigger, c.trigger);
   if (!Array.isArray(out.trigger.sources) || !out.trigger.sources.length) out.trigger.sources = out.channels.map((ch) => ch.name);
@@ -173,7 +175,7 @@ async function capsFollow() {
   const gen = st.caps_gen;
   let got = null;
   try {
-    const r = await fetch("/api/caps");
+    const r = await fetch("/api/caps", within(STATUS_WAIT_MS)); // without an end, a scope that goes now would never be asked again
     if (r.ok) got = await r.json();
     else if (r.status === 404) capsGenSeen = gen; // a status that names caps the scope does not serve: the fallback stays
   } catch (e) { /* the next status poll tries again */ } finally { capsBusy = false; }

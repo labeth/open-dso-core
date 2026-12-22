@@ -103,19 +103,34 @@ function sndRangeOf(ch, from, n) { return sndClientRange(snd, ch, from, n); }
 // TRLC-LINKS: REQ-DSO-274
 async function sndPost(body) {
   try {
-    const r = await fetch("/api/sound", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await fetch("/api/sound", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...within(WRITE_WAIT_MS) });
     const j = await r.json();
     if (j.report) sndTakeReport(j.report);
     if (!j.ok && j.err) toast(j.err, "warn");
   } catch (e) { toast("SOUND: " + e.message, "err"); }
 }
 
+// Settings go to the scope one request at a time, those changed meanwhile
+// together in the next: sent at once, an early value could arrive last.
+let sndWait = null, sndBusy = false, sndSeq = 0;
+// TRLC-LINKS: REQ-DSO-274, REQ-DSO-023
+async function sndPostSettings(part) {
+  sndWait = Object.assign(sndWait || {}, part);
+  sndSeq++;
+  if (sndBusy) return;
+  sndBusy = true;
+  try {
+    while (sndWait) { const s = sndWait; sndWait = null; await sndPost({ settings: s }); sndSeq++; }
+  } finally { sndBusy = false; }
+}
+
 // TRLC-LINKS: REQ-DSO-274
 async function sndPoll() {
+  const seq = sndSeq;
   try {
-    const r = await fetch("/api/sound" + (snd.view === "cycle" ? "?marks=1" : ""), { cache: "no-store" });
+    const r = await fetch("/api/sound" + (snd.view === "cycle" ? "?marks=1" : ""), { cache: "no-store", ...within(STATUS_WAIT_MS) });
     const j = await r.json();
-    if (j.report) sndTakeReport(j.report);
+    if (j.report && seq === sndSeq) sndTakeReport(j.report); // one asked for before a setting still has the old value
   } catch (e) { /* the stream's own errors show in the status line */ }
 }
 
@@ -127,7 +142,7 @@ function sndTakeReport(rep) {
   snd.paused = !!rep.paused;
   sndClientSync(snd, rep.info);
   const s = rep.settings || {};
-  snd.settings = Object.assign(snd.settings, s);
+  snd.settings = Object.assign(snd.settings, s, sndWait);
   const set = snd.settings;
   // A control being typed into keeps what is typed.
   if (!held($("sndA4"))) $("sndA4").value = set.a4;
@@ -149,7 +164,7 @@ function sndSet(part) {
   Object.assign(snd.settings, part);
   if ("ch" in part || "range" in part || "slow" in part) { snd.tuner = sndTuner(snd.settings.slow); snd.strip = []; snd.cycles = []; }
   if ("cycles" in part) snd.cycles = [];
-  sndPost({ settings: part });
+  sndPostSettings(part);
 }
 
 // ---- Listen -----------------------------------------------------------------------
@@ -660,7 +675,7 @@ function sndRenderView() {
 
 // sndRow is a table row of label and value(s).
 // TRLC-LINKS: REQ-DSO-273
-function sndRow(k, ...v) { return `<tr><td class="k">${k}</td>${v.map((x) => `<td>${x}</td>`).join("")}</tr>`; }
+function sndRow(k, ...v) { return `<tr><td class="k">${escHTML(k)}</td>${v.map((x) => `<td>${escHTML(x)}</td>`).join("")}</tr>`; }
 
 // TRLC-LINKS: REQ-DSO-269, REQ-DSO-270, REQ-DSO-271, REQ-DSO-272
 function sndRenderCtx() {
@@ -795,7 +810,7 @@ function sndRenderReadouts() {
     $("sndAdsrBody").innerHTML = rows.join("");
   } else if (snd.read === "voct") {
     const f = rep.voct_fit || {}, rows = f.Rows || [];
-    $("sndVoctBody").innerHTML = rows.map((r) => `<tr><td>${r.V.toFixed(3)} V</td><td>${r.Hz.toFixed(2)}</td><td>${r.Note}</td><td>${(r.ErrCents >= 0 ? "+" : "") + r.ErrCents.toFixed(1)} c</td><td>${(r.ResidCents >= 0 ? "+" : "") + r.ResidCents.toFixed(1)} c</td></tr>`).join("");
+    $("sndVoctBody").innerHTML = rows.map((r) => `<tr><td>${r.V.toFixed(3)} V</td><td>${r.Hz.toFixed(2)}</td><td>${escHTML(r.Note)}</td><td>${(r.ErrCents >= 0 ? "+" : "") + r.ErrCents.toFixed(1)} c</td><td>${(r.ResidCents >= 0 ? "+" : "") + r.ResidCents.toFixed(1)} c</td></tr>`).join("");
     $("sndVoctFit").textContent = f.OK ? `scale ${f.ScaleCents >= 0 ? "+" : ""}${f.ScaleCents.toFixed(1)} c/V · trim the scale by ${f.TrimPct >= 0 ? "+" : ""}${f.TrimPct.toFixed(2)} % · ${f.SpanOctaves.toFixed(2)} octaves` +
       (rows.length >= 4 ? ` · top against the lower half's fit ${f.HFDevCents >= 0 ? "+" : ""}${f.HFDevCents.toFixed(1)} c` : "") :
       `CV on ${sndLaneName(1 - sndLaneOf(snd.settings.ch))}, VCO on ${chanName(snd.settings.ch + 1)}: take points at several CVs`;

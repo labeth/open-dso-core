@@ -226,7 +226,10 @@ function updateCaptureList() {
       `<span style="color:var(--text)">${escHTML(c.text.slice(0, 46))}${c.text.length > 46 ? "…" : ""}</span></div>`;
   }
   if (!dcfg.captures.length) html = `<div style="color:var(--dim);padding:2px 4px">${dcfg.watch ? "watching — no matches yet" : "watch off"}</div>`;
-  $("captureList").innerHTML = html;
+  const list = $("captureList");
+  if (pressedIn(list)) { setTimeout(updateCaptureList, 300); return; } // a row pressed stays: its click would be lost
+  list.innerHTML = html;
+  for (const e of list.querySelectorAll(".cap")) e._cap = dcfg.captures[+e.dataset.i]; // the list may move on before the click
   $("capLive").hidden = dcfg.reviewIdx < 0;
 }
 
@@ -505,7 +508,7 @@ async function decDetect() {
   // no longer is says it has ended.
   for (const t0 = performance.now(); performance.now() - t0 < 30000;) {
     let s = null;
-    try { s = await (await fetch("/api/status")).json(); } catch (e) { break; }
+    try { s = await readStatus(); } catch (e) { break; }
     const d = (s && s.panel && s.panel.Display) || {};
     if (!d.DecDetecting) {
       st = s; applyStatus();
@@ -604,7 +607,7 @@ async function decDetect() {
   $("decWatchErr").onchange = () => { dcfg.watchErr = $("decWatchErr").checked; };
   // TRLC-LINKS: REQ-DSO-207
   $("decWatchMatch").oninput = () => { dcfg.watchMatch = $("decWatchMatch").value; };
-  $("captureList").addEventListener("click", ev => { const d = ev.target.closest(".cap"); if (d) reviewCapture(+d.dataset.i); });
+  $("captureList").addEventListener("click", ev => { const d = ev.target.closest(".cap"); if (d) reviewCapture(dcfg.captures.indexOf(d._cap)); });
   $("capLive").onclick = reviewLive;
   // TRLC-LINKS: REQ-DSO-207
   $("capClear").onclick = () => { dcfg.captures = []; dcfg.reviewIdx = -1; dcfg.lastCapKey = ""; if (frozen) reviewLive(); updateCaptureList(); };

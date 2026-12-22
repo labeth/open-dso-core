@@ -157,7 +157,7 @@ function markerHit(p) {
   }
   for (const n of chanNums()) {
     if (chanSide(n) !== side || !view["c" + n] || !frame["vpc" + n]) continue;
-    const zoom = st["zoom" + n] || 1, vpc = frame["vpc" + n];
+    const zoom = chanZoom(n), vpc = frame["vpc" + n];
     const e = Math.abs(p.y - yFor(128 + (frame["off" + n + "_v"] || 0) / vpc, zoom) / CH);
     if (e < d) { best = { kind: "off" + n, vpc, zoom }; d = e; }
   }

@@ -143,7 +143,7 @@ function zmPointerUp() {
 
 // TRLC-LINKS: REQ-DSO-014
 function zmPushZones() {
-  fetch("/api/zones", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(zm.zones) }).catch(() => {});
+  postOrdered("/api/zones", "zones", zm.zones); // whole lists, the newest last
   zmZoneList();
 }
 
@@ -435,7 +435,7 @@ setInterval(() => {
     const line = b.startsWith("none: ") ? "zone trigger ON — no hardware trigger yet: " + b.slice(6) : b === "hardware" ? "zone trigger ON — decided in the FPGA" : "";
     if (line && zm.lastZoneLine !== line) { zmStatus(line); zm.lastZoneLine = line; }
   } else zm.lastZoneLine = "";
-  if ((st.mask_ring || 0) !== zm.lastRing) {
+  if ((st.mask_ring || 0) !== zm.lastRing && !pressedIn($("zmGallery"))) {
     zm.lastRing = st.mask_ring || 0;
     let html = "";
     for (let i = 0; i < zm.lastRing; i++) html += `<button class="btn-mini zmf" data-i="${i}">fail ${i + 1}</button> `;

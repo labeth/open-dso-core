@@ -27,7 +27,9 @@ $("single").onclick = async () => {
   let n = 0;
   // TRLC-LINKS: REQ-DSO-204
   const chk = async () => {
-    try { st = await readStatus(); applyStatus(); } catch (e) {}
+    const seq = setWrites.seq;
+    // one asked for before a setting made meanwhile still has the old value
+    try { const got = await readStatus(); if (seq === setWrites.seq) { st = got; applyStatus(); } } catch (e) {}
     if (st && st.running && st.single && n++ < 50) setTimeout(chk, 200);
   };
   setTimeout(chk, 200);
@@ -224,7 +226,7 @@ function sendParams(control, extra) {
   // Each edit contains the entire qualifier group. Preserve edit order so an
   // earlier request cannot overwrite the last condition/limit the user chose.
   const request = qualifierQueue.then(() => fetch("/api/set", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body, ...within(20000),
+    method: "POST", headers: { "Content-Type": "application/json" }, body, ...within(WRITE_WAIT_MS),
   })).then((r) => r.json()).catch(() => ({ ok: false })).finally(() => { qualifierPending--; });
   qualifierQueue = request;
   return request;
@@ -320,7 +322,7 @@ $("eCSV").onclick = () => {
   const t0 = frame.edge_frac >= 0 ? frame.edge_frac * N * dt : 0;
   const invd = cols.filter((c) => c.inv).map((c) => "c" + c.k);
   rows[0] = "# " + scopeName() + " capture seq=" + frame.seq +
-    " tdiv_s=" + (frame.tdiv_s || 0) + " sample_interval_s=" + (dt * step) + " extent_s=" + (N * dt) + " stride=" + step + (frozen ? " held=1" : "") + cols.map((c) => " probe_c" + c.k + "=" + (st ? st["probe" + c.k] || 1 : 1)).join("") +
+    " tdiv_s=" + (frame.tdiv_s || 0) + " sample_interval_s=" + (dt * step) + " extent_s=" + (N * dt) + " stride=" + step + (frozen ? " held=1" : "") + cols.map((c) => " probe_c" + c.k + "=" + (chanDisp("probe" + c.k) || 1)).join("") +
     (frame.edge_frac >= 0 ? " t0=trigger" : " t0=first_point") +
     (frame.peak_detect ? " peak_detect=1_rows_alternate_bucket_min_max" : "") +
     (step > 1 ? " decimated=" + step + "x_of_" + N + "_pts" : "") +
@@ -344,7 +346,7 @@ $("eCSV").onclick = () => {
 // files export what the screen shows; SCPI WF? keeps the acquired volts.
 // TRLC-LINKS: REQ-DSO-069
 function exportInvert() {
-  return chanNums().map((n) => !!(st && st["inv" + n]));
+  return chanNums().map(chanInv);
 }
 // TRLC-LINKS: REQ-DSO-069
 function exportName(seq, ext) {
@@ -380,7 +382,7 @@ $("eWAV").onclick = () => {
 $("ePrint").onclick = async () => {
   popClose();
   // TRLC-LINKS: REQ-DSO-069
-  const notice = async () => { try { return ((await (await fetch("/api/status")).json()).panel || {}).Notice || ""; } catch (e) { return null; } };
+  const notice = async () => { try { return ((await readStatus()).panel || {}).Notice || ""; } catch (e) { return null; } };
   const before = await notice();
   const asked = await panelAsk("print");
   if (asked.none) toast("Device screenshot is not available on this server", "warn");

@@ -32,6 +32,7 @@ add("hang", async (t, { page }) => {
   await page.route("**/api/frame.bin**", () => {});
   await page.waitForFunction(() => document.body.classList.contains("is-stale"), null, { timeout: 25000 }).catch(() => {});
   t.ok(await page.evaluate(() => document.body.classList.contains("is-stale") && acqState().t === "Disconnected"), "a scope that stops answering is shown as disconnected");
+  t.ok((await page.textContent("#quickSub")) === "Last capture", "and the measurements are the last capture's, not this one's");
   await page.unroute("**/api/status");
   await page.unroute("**/api/frame.bin**");
   const seq = await page.evaluate(() => frame.seq);
@@ -201,7 +202,7 @@ add("packetclick", async (t, { page, po }) => {
     frozen = true; dcfg.proto = "uart"; dcfg.result = { ok: true, proto: "uart", spans: [], text: "", bytes: [], meta: {} };
     let n = 0;
     window.next = () => { n++; busPk.replace ? 0 : 0; busPk.rows = Array.from({ length: 6 }, (_, i) => ({ id: n * 10 + i, key: "k" + n + i, bytes: [n & 255, i], byteErr: [], i0: 100 * i, i1: 100 * i + 50, complete: true, spans: [] })); busPk.version++; busRenderTable(); };
-    window.zoomed = null; busZoom = (i) => { window.zoomed = busPk.rows[i].id; };
+    window.zoomed = null; busZoom = (i) => { window.zoomed = busSelId = busPk.rows[i].id; busRenderedV = -1; busRenderTable(); };
     computeDecode = () => {}; window.next();
     const r = document.querySelector("#pkBody tr[data-i='1']").getBoundingClientRect();
     return { x: r.left + 40, y: r.top + r.height / 2 };
@@ -210,6 +211,7 @@ add("packetclick", async (t, { page, po }) => {
   await page.evaluate(() => { for (let i = 0; i < 3; i++) busRenderTable(); busPk.version++; busPk.rows = [{ ...busPk.rows[0], id: 999, key: "new" }, ...busPk.rows]; busRenderTable(); });
   await page.mouse.up();
   t.ok((await page.evaluate(() => window.zoomed)) === 11, "a click on a packet selects it although the list changed under the press");
+  t.ok(await page.evaluate(() => document.querySelector("#pkBody tr[data-id='11']").getAttribute("aria-selected") === "true"), "and shows it selected at once");
 });
 
 add("watchtext", async (t, { page }) => {
@@ -356,6 +358,84 @@ add("armlate", async (t, { page, po }) => {
   await page.waitForTimeout(3000);
   t.ok(await mode() === 1, "and stays");
   await api("/api/set", { control: "serialmode", value: 0 });
+});
+
+add("autosethang", async (t, { page }) => {
+  // the scope goes while the page waits for its AUTO: the controls come free
+  await page.route("**/api/status", () => {});
+  await page.click("#autoset");
+  await t.until(() => page.evaluate(() => !autosetBusy && /Autoset did not finish/.test(document.getElementById("toast").textContent)), "an Autoset whose status never comes ends and says so", 15000);
+});
+
+add("capshang", async (t, { page }) => {
+  // the capabilities are asked for as the scope goes: they are asked for again
+  let n = 0;
+  await page.route("**/api/caps", (r) => (n++ === 0 ? undefined : r.continue()));
+  await page.evaluate(() => { capsGenSeen = undefined; });
+  await t.until(() => n >= 2, "the capabilities are asked for again after a request that was never answered", 25000);
+  await t.until(() => page.evaluate(() => capsGenSeen !== undefined), "and taken", 10000);
+});
+
+add("sheetorder", async (t, { page }) => {
+  // the scope's own rows and SOUND's settings: the first write is slow on its way
+  for (const [path, set, val] of [["/api/sheets/set", (v) => sheetSet("view.peaks", v), (b) => b.value], ["/api/sound", (v) => sndSet({ a4: v }), (b) => b.settings && b.settings.a4]]) {
+    const seen = [];
+    let n = 0;
+    await page.route("**" + path, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      const v = val(route.request().postDataJSON());
+      if (n++ === 0) await new Promise((r) => setTimeout(r, 1500));
+      seen.push(v);
+      await route.fulfill({ json: { ok: true } });
+    });
+    for (const v of [441, 442, 443]) await page.evaluate(`(${set})(${v}); 0`);
+    await t.until(() => seen.length >= 2, path + ": the settings are sent", 8000);
+    await page.waitForTimeout(600);
+    t.ok(seen.join() === "441,443", path + ": the last of quick settings is the last the scope gets: " + seen);
+    await page.unroute("**" + path);
+  }
+});
+
+add("heldview", async (t, { page }) => {
+  // a held picture keeps the magnification and inversion it was taken with
+  const look = () => page.evaluate(() => { shell.rulersOk = false; redraw(); shellMarks(); shellRulers(); return JSON.stringify([chanZoom(1), chanInv(1), [...document.querySelectorAll("#ruL > i:not([hidden])")].map((e) => e.textContent)]); });
+  await page.click("#freeze");
+  const was = await look();
+  await statusAs(page, (j) => { j.zoom1 = 5; j.inv1 = true; });
+  await page.waitForFunction(() => st.zoom1 === 5 && st.inv1, null, { timeout: 15000 });
+  const now = await look();
+  t.ok(now === was, "a frozen picture is drawn as it was taken: " + was + " then " + now);
+  await page.click("#freeze");
+  await t.until(() => page.evaluate(() => chanZoom(1) === 5 && chanInv(1)), "the live one as the scope is set", 5000);
+});
+
+add("deepzoom", async (t, { page }) => {
+  const bad = await page.evaluate(() => { frozen = true; view.c1 = true; const out = [];
+    for (const h of [1, 0.5, 0.2, 0.11, 0.05, 0.013, 0.004]) for (const at of [0.1, 0.431, 0.8]) {
+      view.vwin.a = at; view.vwin.b = Math.min(1, at + h); if (h === 1) view.vwin.a = 0;
+      shell.rulersOk = false; redraw(); shellMarks(); shellRulers();
+      const L = [...document.querySelectorAll("#ruL > i:not([hidden])")].map((e) => e.textContent);
+      if (L.length < 1 || new Set(L).size < L.length || gridSubV() * DIVY * (view.vwin.b - view.vwin.a) < 1.99) out.push(h + "@" + at + ": " + L.join(" "));
+    }
+    view.vwin.a = 0; view.vwin.b = 1; frozen = false; redraw(); return out; });
+  t.ok(!bad.length, "however far the voltage is zoomed the axis has labels that differ: " + bad.join("; "));
+});
+
+add("units", async (t, { page }) => {
+  const r = await page.evaluate(() => ["3K", "3k", "200 mV", "1.5V", "-0.3", "200mV/div", "2 kHz", "3 foo", "3Q"].map(parseSI));
+  t.ok(JSON.stringify(r) === JSON.stringify([3000, 3000, 0.2, 1.5, -0.3, 0.2, 2000, null, null]), "a prefix is read in either case, and a text that is no unit is no value: " + JSON.stringify(r));
+});
+
+add("updated", async (t, { page }) => {
+  // the scope comes back with other software: this page's scripts are the old ones
+  t.ok(await page.isHidden("#updBar"), "the page of the scope's own software says nothing");
+  await statusAs(page, (j) => { j.version = "9.9<img src=x>"; });
+  await t.until(() => page.isVisible("#updBar"), "a scope that was updated is said, with a way to load its page", 8000);
+  t.ok(await page.evaluate(() => !document.querySelector("#line img, #updBar img")), "the version is text");
+  await page.evaluate(() => { window.oldPage = true; });
+  await Promise.all([page.waitForEvent("load", { timeout: 60000 }), page.click("#updBar")]);
+  await page.waitForFunction(() => typeof st !== "undefined" && st && frame, null, { timeout: 60000 });
+  t.ok(await page.evaluate(() => !window.oldPage && /^9\.9/.test(st.version) && document.getElementById("updBar").hidden), "pressing it loads the page again, which is then the scope's own");
 });
 
 run(async (t) => {

@@ -53,8 +53,9 @@ function drawGrid(g) {
     drewTime = true;
   }
   if (!drewTime) for (let i = 1; i < DIVX; i++) vline(i * CW / DIVX);
-  for (let i = 1; i < DIVY; i++) { // one line per 25 codes, mapped through the voltage window
-    const y = Math.round(yFor(128 + (i - DIVY / 2) * 25, 1)) + .5;
+  const sub = gridSubV();
+  for (let i = 1; i < DIVY * sub; i++) { // one line per 25 codes, mapped through the voltage window
+    const y = Math.round(yFor(128 + (i / sub - DIVY / 2) * 25, 1)) + .5;
     if (y < 0 || y > PH) continue;
     g.beginPath(); g.moveTo(0, y); g.lineTo(CW, y); g.stroke();
   }
@@ -70,6 +71,17 @@ function drawGrid(g) {
   g.beginPath();
   for (let i = 1; i < DIVX * 5; i++) if (i % 5) { const x = Math.round(i * CW / (DIVX * 5)) + .5; g.moveTo(x, yMid - tk); g.lineTo(x, yMid + tk); }
   g.stroke();
+}
+
+// gridSubV is the parts a voltage division is drawn in: one, or a round number
+// of them once the voltage zoom shows fewer than two whole divisions, so the
+// graticule and the volt axes always have lines to read from.
+// TRLC-LINKS: REQ-DSO-071, REQ-DSO-308
+function gridSubV() {
+  const divs = DIVY * (view.vwin.b - view.vwin.a);
+  if (!(divs > 0) || divs >= 2) return 1;
+  const p = 10 ** Math.floor(Math.log10(2 / divs));
+  return p * [1, 2, 5, 10].find((m) => m * p * divs >= 2);
 }
 
 // yFor maps a code to a screen y through the VOLTAGE window (vwin) — box
@@ -92,6 +104,26 @@ function codeAtY(cy, zoom) {
   return 128 + (v01 - 0.5) * 200 / zoom;
 }
 
+// dispKeep notes with the live frame how the scope shows its channels: the
+// magnification of the 2 and 5 mV/div detents and the inversion. A held frame
+// is drawn and exported with its own, whatever the scope is set to since: its
+// volts a code are its own too.
+// TRLC-LINKS: REQ-DSO-071, REQ-DSO-305
+function dispKeep() {
+  if (!frame || !st || frozen || (typeof shell !== "undefined" && shell.stale)) return;
+  const d = frame.disp || (frame.disp = {});
+  for (const n of chanNums()) for (const k of ["zoom", "inv", "probe"]) d[k + n] = st[k + n];
+}
+// chanDisp is the status' field k ("probe1") for the picture shown: the held
+// frame's own, else the scope's.
+// TRLC-LINKS: REQ-DSO-071, REQ-DSO-305
+function chanDisp(k) { const d = frozen && frame && frame.disp || st; return d ? d[k] : undefined; }
+// chanZoom and chanInv are channel n's magnification and inversion as drawn.
+// TRLC-LINKS: REQ-DSO-071, REQ-DSO-305
+function chanZoom(n) { return chanDisp("zoom" + n) || 1; }
+// TRLC-LINKS: REQ-DSO-071, REQ-DSO-305
+function chanInv(n) { return !!chanDisp("inv" + n); }
+
 // levelY is the screen y of a trigger level of volts at the probe tip, on the
 // source channel's trace as drawn: with its offset and its detent's zoom (2
 // and 5 mV/div are zooms of the 10 mV range); levelAt inverts it for the
@@ -99,12 +131,12 @@ function codeAtY(cy, zoom) {
 // TRLC-LINKS: REQ-DSO-204
 function levelY(volts) {
   const n = trigChan(), vpc = (frame && frame["vpc" + n]) || 1 / 25, off = (frame && frame["off" + n + "_v"]) || 0;
-  return yFor(128 + (volts + off) / vpc, (st && st["zoom" + n]) || 1);
+  return yFor(128 + (volts + off) / vpc, chanZoom(n));
 }
 // TRLC-LINKS: REQ-DSO-204
 function levelAt(cy) {
   const n = trigChan(), vpc = (frame && frame["vpc" + n]) || 1 / 25, off = (frame && frame["off" + n + "_v"]) || 0;
-  return (codeAtY(cy, (st && st["zoom" + n]) || 1) - 128) * vpc - off;
+  return (codeAtY(cy, chanZoom(n)) - 128) * vpc - off;
 }
 
 // inv (optional): display-level trace invert (SCPI Cn:INVS, st.inv1/st.inv2 —
@@ -332,7 +364,7 @@ function computeMathRaw(p) {
 function mathScale() {
   const p = mathParse(mathFn) || { op: "-", a: 1, b: 2 };
   // TRLC-LINKS: REQ-DSO-203
-  const vd = (n) => chanVpc(frame, n)*25/((st && st["zoom" + n]) || 1);
+  const vd = (n) => chanVpc(frame, n)*25/chanZoom(n);
   return p.op === "*" ? 4*vd(p.a)*vd(p.b) : vd(p.op === "res" ? 1 : Math.min(p.a, p.b));
 }
 
@@ -342,7 +374,7 @@ function drawMath(g) {
   const residual = !!p && p.op === "res";
   const label = $("mathScale");
   if (label) shellText(label, m && !residual ? `${eng(mathScale(), p && p.op === "*" ? "V²" : "V")}/div · zero at centre` : "");
-  if (m) drawTrace(g, m, MATHCOL, residual ? ((st && st["zoom" + p.a]) || 1) : 1);
+  if (m) drawTrace(g, m, MATHCOL, residual ? chanZoom(p.a) : 1);
 }
 
 // mathOptions offers the math functions of the caps' channels: for each
@@ -426,7 +458,7 @@ function drawRefs(g) {
     // each channel the reference holds, on that channel's live scale
     for (const k of refChans(r)) {
       const v = r["vpc" + k];
-      drawRefTrace(g, r["c" + k], v, r["off" + k], frame ? frame["vpc" + k] : v, frame ? frame["off" + k + "_v"] || 0 : 0, REFCOL[slot], st ? st["zoom" + k] : 1, tm && Object.assign({}, tm));
+      drawRefTrace(g, r["c" + k], v, r["off" + k], frame ? frame["vpc" + k] : v, frame ? frame["off" + k + "_v"] || 0 : 0, REFCOL[slot], chanZoom(k), tm && Object.assign({}, tm));
     }
   }
 }
@@ -500,18 +532,14 @@ function drawYT(g) {
   if (frame) {
     // the channels drawn last first, so C1 lies on top
     const shown = chanNums().reverse().filter((n) => view["c" + n]);
-    // TRLC-LINKS: REQ-DSO-071
-    const zoom = (n) => st ? st["zoom" + n] : 1;
-    // TRLC-LINKS: REQ-DSO-071
-    const inv = (n) => !!(st && st["inv" + n]);
     if (frame.is_env) {
-      for (const n of shown) drawEnv(g, frame["e" + n + "min"], frame["e" + n + "max"], chanColor(n), zoom(n), inv(n));
+      for (const n of shown) drawEnv(g, frame["e" + n + "min"], frame["e" + n + "max"], chanColor(n), chanZoom(n), chanInv(n));
     } else if (viewCovers(frame)) {
       // zoomed into a live envelope: the stretch read again at full detail
-      for (const n of shown) drawViewTrace(g, frame["vc" + n], frame.view_a, frame.view_b, chanColor(n), zoom(n), inv(n));
+      for (const n of shown) drawViewTrace(g, frame["vc" + n], frame.view_a, frame.view_b, chanColor(n), chanZoom(n), chanInv(n));
       drawMath(g);
     } else {
-      for (const n of shown) drawTraceHeld(g, frame["c" + n], frame.held, chanColor(n), zoom(n), inv(n));
+      for (const n of shown) drawTraceHeld(g, frame["c" + n], frame.held, chanColor(n), chanZoom(n), chanInv(n));
       drawMath(g);
     }
   }

@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const text=fs.readFileSync('app_draw.js','utf8');
 const code=text.slice(text.indexOf('function mathParse('),text.indexOf('function drawRefTrace'));
 const c={frame:{c1:[103,153],c2:[103,128],vpc1:.04,vpc2:.08,off1_v:-1,off2_v:-2},st:{},mathMemo:{},fftCh:{},mathFn:''};
-vm.createContext(c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);
+vm.createContext(c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext('var frozen=false;'+/function chanDisp[^]*?function chanInv[^\n]*\n/.exec(fs.readFileSync('app_draw.js','utf8'))[0]+code,c);
 for(const [mode,want] of [['c1+c2',[128,228]],['c1-c2',[128,128]],['c2-c1',[128,128]],['c1*c2',[128,140.5]]]){
  c.mathFn=mode;assert.deepEqual(Array.from(c.computeMath()),want,mode);
 }

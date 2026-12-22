@@ -23,7 +23,7 @@ function ejIngest(f) {
   if (!raw || !f.full_rate) return; // only full-rate raw records fold (ejLoop holds the eye meanwhile)
   // the codes as the scope draws them (inverted, magnified at 2 and 5 mV/div),
   // as the LCD's eye folds them; a change of either starts the eye over
-  const z = (st && st["zoom" + ch]) || 1, inv = !!(st && st["inv" + ch]);
+  const z = chanZoom(ch), inv = chanInv(ch);
   if (ej.disp !== undefined && ej.disp !== z + "/" + inv) ej.st = ejNew({ eyeW: EJ_EYE_W, eyeH: EJ_EYE_H });
   ej.disp = z + "/" + inv;
   const sig = ejDisplayCodes(raw, z, inv);

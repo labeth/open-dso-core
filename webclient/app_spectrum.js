@@ -63,7 +63,7 @@ function drawMiniTrace() {
     const h = homeWindow(f);
     // TRLC-LINKS: REQ-DSO-216
     const yOf = (code, zoom) => H * (1 - (0.5 + (code - 128) * zoom / 200));
-    const chans = chanNums().reverse().map((n) => [n, chanShown(n), chanColor(n), (st && st["zoom" + n]) || 1]);
+    const chans = chanNums().reverse().map((n) => [n, chanShown(n), chanColor(n), chanZoom(n)]);
     for (const [ch, on, col, zoom] of chans) {
       if (!on) continue;
       g.strokeStyle = col; g.lineWidth = 1.2 * (window.devicePixelRatio || 1);

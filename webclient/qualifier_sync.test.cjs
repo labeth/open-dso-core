@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-072
 const src=fs.readFileSync('app_controls.js','utf8'),els={};const c={$:id=>els[id]||=( {value:'stale'}),document:{activeElement:null}};
-c.performance=performance;c.within=()=>({});vm.createContext(c);vm.runInContext(/function held[^]*?\n}\n/.exec(fs.readFileSync('app_ui.js','utf8'))[0],c);vm.runInContext(src.slice(src.indexOf('let qualifierQueue'),src.indexOf('for (const id of ["p-lvl"'))+src.slice(src.indexOf('function updateTriggerQualifiers(')),c);
+c.performance=performance;c.within=()=>({});c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext(/function held[^]*?\n}\n/.exec(fs.readFileSync('app_ui.js','utf8'))[0],c);vm.runInContext(src.slice(src.indexOf('let qualifierQueue'),src.indexOf('for (const id of ["p-lvl"'))+src.slice(src.indexOf('function updateTriggerQualifiers(')),c);
 const q={pulse_lvl:.4,pulse_min_ns:105000,pulse_max_ns:120000,pulse_cond:3,slope_lo:.3,slope_hi:.7,slope_min_ns:1200,slope_max_ns:3400,slope_cond:2,video_std:1,video_line:42,video_neg:false};
 c.updateTriggerQualifiers(q);assert.equal(els['p-min'].value,105);assert.equal(els['p-max'].value,120);assert.equal(els['p-lvl'].value,40);assert.equal(els['s-min'].value,1.2);assert.equal(els['v-line'].value,42);assert.equal(els['v-neg'].value,0);
 c.document.activeElement=els['p-min'];els['p-min'].value='editing';els['p-min']._holdAt=performance.now();c.updateTriggerQualifiers(q);assert.equal(els['p-min'].value,'editing');console.log('ALL PASS');

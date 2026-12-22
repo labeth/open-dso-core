@@ -153,7 +153,7 @@ $("bodeArm").onclick = () => {
   const ref = +$("bodeRef").value || 0, dut = +$("bodeDut").value || 0;
   if (ref === dut) { bodeStatus("REF and DUT must be different channels"); }
   // /api/set bodemode carries ref/dut in lo/hi
-  fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ control: "bodemode", value: bode.armed ? 1 : 0, lo: ref, hi: dut }) }).catch(() => {});
+  sendBody({ control: "bodemode", value: bode.armed ? 1 : 0, lo: ref, hi: dut }, "Bode");
   bodeStatus(bode.armed ? "armed — sweep the source frequency to add points" : "stopped");
 };
 // TRLC-LINKS: REQ-DSO-125
@@ -174,7 +174,7 @@ for (const id of ["bodeRef", "bodeDut"]) $(id).onchange = () => {
     $("bodeRef").value = String(ref); $("bodeDut").value = String(dut);
   }
   bode.pendingCh = { ref, dut, until: Date.now() + 3000 };
-  fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ control: "bodemode", value: bode.armed ? 1 : 0, lo: ref, hi: dut }) }).catch(() => {});
+  sendBody({ control: "bodemode", value: bode.armed ? 1 : 0, lo: ref, hi: dut }, "Bode");
 };
 // bodeFollow shows the scope's own Bode state: armed (its Bode view arms it
 // too) and the channels set on the scope or the phone.

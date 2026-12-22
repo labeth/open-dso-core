@@ -56,7 +56,7 @@ function redraw() {
     // grid; channel/trigger markers sit on top. See R.persistFade/Composite.
     drawGrid(ctx); drawRefs(ctx);
     GLR.persistFade(0.14);
-    for (const n of chanNums().reverse()) if (view["c" + n]) drawTrace(ctx, frame["c" + n], chanColor(n), st ? st["zoom" + n] : 1, !!(st && st["inv" + n]));
+    for (const n of chanNums().reverse()) if (view["c" + n]) drawTrace(ctx, frame["c" + n], chanColor(n), chanZoom(n), chanInv(n));
     drawMath(ctx);
     GLR.persistComposite();
     drawChannelMarkers(ctx); drawTrigMarkers(ctx);
@@ -155,7 +155,7 @@ function curXAt(t) {
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
 function curScale(ch) {
   const n = ch > 1 ? ch : 1;
-  return { vpc: frame["vpc" + n] || 1 / 25, z: (st && st["zoom" + n]) || 1, off: frame["off" + n + "_v"] || 0 };
+  return { vpc: frame["vpc" + n] || 1 / 25, z: chanZoom(n), off: frame["off" + n + "_v"] || 0 };
 }
 
 // curVoltAt is channel ch's volts at canvas fraction y.
@@ -264,6 +264,7 @@ function applyFrame(f) {
     $("srShow").classList.remove("on");
   }
   frame = f; lastSeq = f.seq;
+  dispKeep();
  if (typeof updatePrecisionLimits === "function") updatePrecisionLimits(f);
   const sig = acqSig(f);
   if (sig !== lastSig) { userZoomed = false; lastSig = sig; } // band/depth/run change → re-home
@@ -317,6 +318,7 @@ function upd(o, k, v) { if (o[k] != v) o[k] = v; } // eslint-disable-line eqeqeq
 
 // TRLC-LINKS: REQ-DSO-204
 function applyStatus() {
+  dispKeep();
   const counter = $("counterReadout");
   if (counter) {
     counter.hidden = !st.counter;
@@ -474,10 +476,10 @@ function updateStatusLine() {
   // this page's own SOUND tab the holder is this page.
   const heldTxt = st.sound_held && !(typeof ws !== "undefined" && ws.cur === "sound") ? ' · <b style="color:var(--stale,#e66)">⚠ ' + escHTML(st.sound_held) + "</b>" : "";
   const html =
-    "<b>" + fmtTdiv(b) + "/div</b>" + zoomTxt + " · " + st.band + " · " + st.fps.toFixed(0) + " fps · seq <b>" + st.seq + "</b>" +
+    "<b>" + fmtTdiv(b) + "/div</b>" + zoomTxt + " · " + escHTML(st.band) + " · " + st.fps.toFixed(0) + " fps · seq <b>" + st.seq + "</b>" +
     " · cols " + reqCols + (st.mmap_drain ? "" : " (ioctl)") + (st.dead_runs ? " · DEAD " + st.dead_runs : "") +
     degradedTxt + adcTxt + heldTxt +
-    " · cal:" + (st.cal_source || "?") + " · " + st.version;
+    " · cal:" + escHTML(st.cal_source || "?") + " · " + escHTML(st.version);
   if (html !== lastLineHTML) { lastLineHTML = html; $("line").innerHTML = html; }
   const aria = "oscilloscope — trigger " + trigState() + ", " + fmtTdiv(b) + "/div";
   if (aria !== lastAria) { lastAria = aria; $("scope").setAttribute("aria-label", aria); }
@@ -764,13 +766,7 @@ async function pollStatus() {
 // sheetSet sets one of the scope's sheet rows, as the phone does, and polls
 // the status soon after.
 // TRLC-LINKS: REQ-DSO-211
-async function sheetSet(row, value) {
-  try {
-    const r = await (await fetch("/api/sheets/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row, value }) })).json();
-    kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
-    return r;
-  } catch (e) { return null; }
-}
+async function sheetSet(row, value) { return postOrdered("/api/sheets/set", "row " + row, { row, value }); }
 
 // pageStream asks the scope for its stream for this page, which then reads
 // it (on), or ends it: the scope ends a stream its page stopped reading.
@@ -838,7 +834,7 @@ async function sheetsFollow() {
   if (seq === undefined || seq === sheetsSeqSeen || sheetsBusy) return;
   sheetsBusy = true;
   try {
-    const m = await (await fetch("/api/sheets")).json();
+    const m = await (await fetch("/api/sheets", within(STATUS_WAIT_MS))).json();
     const rows = {};
     for (const t of m.Tabs || []) for (const r of t.Rows || []) rows[r.ID] = r;
     for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
@@ -868,17 +864,20 @@ async function send(control, value) {
   if (autosetBusy && !await autosetDone) return { ok: false, err: AUTOSET_FAILED };
   return postSet({ control, value });
 }
-// postSet posts one /api/set body. One write of a control is on its way at a
-// time: requests sent together may reach the scope in any order, and an early
+// postSet posts one /api/set body, in order with the control's others.
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
+function postSet(body) { return postOrdered("/api/set", body.control + "/" + (body.ch || 0), body); }
+// postOrdered posts body to url. One write of a setting (key) is on its way at
+// a time: requests sent together may reach the scope in any order, and an early
 // one arriving last would undo the newest. A newer value waits for the answer,
 // and only the newest waiting one is sent.
 // TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
-function postSet(body) {
-  const key = body.control + "/" + (body.ch || 0), w = setWrites.get(key);
-  if (!w) return postSetNow(key, body);
+function postOrdered(url, key, body) {
+  const w = setWrites.get(key);
+  if (!w) return postNow(url, key, body);
   w.body = body;
   if (!w.next) w.next = w.now.then(() => {
-    if (typeof shell === "undefined" || !shell.stale) return postSetNow(key, w.body);
+    if (typeof shell === "undefined" || !shell.stale) return postNow(url, key, w.body);
     setWrites.delete(key);
     return { ok: false, stale: true }; // the scope was lost meanwhile: nothing is sent when it is back
   });
@@ -888,17 +887,23 @@ const setWrites = new Map();
 setWrites.seq = 0; // counts the settings sent and answered
 // within gives a request an end after ms.
 // TRLC-LINKS: REQ-DSO-303
-function within(ms) { return typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}; }
+function within(ms) {
+  if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) return { signal: AbortSignal.timeout(ms) };
+  if (typeof AbortController === "undefined") return {};
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return { signal: c.signal };
+}
 const WRITE_WAIT_MS = 20000;
 // TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
-function postSetNow(key, body) {
+function postNow(url, key, body) {
   const w = { now: null, next: null, body: null };
   setWrites.set(key, w);
   setWrites.seq++;
   w.now = (async () => {
     let r;
     try {
-      r = await (await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...within(WRITE_WAIT_MS) })).json();
+      r = await (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...within(WRITE_WAIT_MS) })).json();
       kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
     } catch (e) { r = { ok: false }; }
     setWrites.seq++;
@@ -928,7 +933,7 @@ async function autoset(forWs) {
     // sweep's end is named by AutosetDone moving on.
     let doneBefore = 0, noticeBefore = "";
     try {
-      const p = (await (await fetch("/api/status")).json()).panel || {};
+      const p = (await readStatus()).panel || {};
       doneBefore = p.AutosetDone || 0;
       noticeBefore = p.Notice || "";
     } catch (e) { return; }
@@ -936,7 +941,7 @@ async function autoset(forWs) {
     // framed for the workspace this page shows, whichever the LCD shows
     if (typeof forWs !== "string") forWs = typeof ws !== "undefined" ? ws.cur : "";
     try {
-      const response = await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ button: "auto", for: forWs }) });
+      const response = await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ button: "auto", for: forWs }), ...within(WRITE_WAIT_MS) });
       const got = response.ok ? await response.json() : { err: "the scope answered " + response.status };
       if (!got.ok) { why = got.err || got.error || "the scope did not take it"; return; }
     }
@@ -947,7 +952,7 @@ async function autoset(forWs) {
     let sawBusy = false;
     while (Date.now() - t0 < AUTOSET_WAIT_MS) {
       await new Promise(resolve => setTimeout(resolve, 100));
-      const status = await (await fetch("/api/status")).json();
+      const status = await readStatus();
       if (status.panel && status.panel.AutosetBusy) sawBusy = true;
       else if (sawBusy || (status.panel && (status.panel.AutosetDone || 0) !== doneBefore)) {
         st = status;

@@ -80,7 +80,7 @@ function held(el) {
   const now = performance.now();
   if (el._userAt && now - el._userAt < 1500) return true;
   if (!el._holdAt || document.activeElement !== el) return false;
-  return el.tagName !== "SELECT" || now - el._holdAt < 15000; // a list closed without a choice says nothing
+  return (el.tagName !== "SELECT" && el.type !== "range") || now - el._holdAt < 15000; // a list closed without a choice, or a slider let go where it was taken, says nothing
 }
 for (const ev of ["pointerdown", "keydown", "input", "change", "focusout"]) {
   document.addEventListener(ev, (e) => {
@@ -96,7 +96,11 @@ for (const ev of ["pointerdown", "keydown", "input", "change", "focusout"]) {
 // again then would take the row away and the click with it (a click goes only to
 // an element that was there from press to release): the list waits.
 let pressedOn = null;
-document.addEventListener("pointerdown", (e) => { pressedOn = e.target; }, true);
+document.addEventListener("pointerdown", (e) => { pressedOn = e.button ? null : e.target; }, true);
+// a release outside the window, or under a menu, is not told: the next move is
+document.addEventListener("pointermove", (e) => { if (pressedOn && !e.buttons) pressedOn = null; }, true);
+addEventListener("blur", () => { pressedOn = null; });
+document.addEventListener("click", () => { pressedOn = null; }, true); // what the click does may write the list
 for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => setTimeout(() => { pressedOn = null; }, 0), true);
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
 function pressedIn(list) { return !!pressedOn && list.contains(pressedOn); }

@@ -374,7 +374,9 @@ body.alldock .bar .tools, body.alldock .bar .barview, body.alldock .bar .posgrp 
 #marks > .mk.is-edge { opacity: .7; }
 .stale { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); padding: 6px 12px; border-radius: 3px; background: var(--dz-bg);
   border: 1px solid var(--dz-edge); color: var(--dz-fg); font-size: 12px; font-weight: 600; pointer-events: none; }
+#updBar { height: auto; pointer-events: auto; cursor: pointer; white-space: nowrap; }
 body.is-stale #scopebox { opacity: .6; }
+body.is-stale #updBar { display: none; }
 body.is-prev #scopebox { opacity: .62; }
 body.is-prev .pane.meas table.qt tbody td { opacity: .6; }
 .refuse-tip { position: fixed; z-index: 45; max-width: 330px; white-space: normal; padding: 6px 10px; font-size: 12px; border-radius: 3px;
