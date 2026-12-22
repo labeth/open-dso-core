@@ -57,14 +57,14 @@ const ownWord = 5
 // ownSpace is the narrowest a space gets, one less where the letters would
 // touch otherwise; ownDot one beside a "·", which parts the words by itself.
 const (
-	ownSpace = 4
+	ownSpace = 5
 	ownDot   = 2
 )
 
 // fit is how one text goes into its room.
 type fit struct {
 	w     int  // its width as drawn
-	glyph int  // the width of its glyphs but the spaces, at their own advance
+	glyph int  // the width of the glyphs that may stand closer, at their own advance
 	room  int  // the room for those
 	space int  // how much each space gives up
 	dot   int  // and each space beside a "·"
@@ -87,6 +87,18 @@ func besideDot(s string, i int, last rune) bool {
 	return last == '·' || strings.HasPrefix(s[i+1:], "·")
 }
 
+// atPoint reports that the glyph at s[i] keeps its distance to the next: it
+// is a figure's decimal point or the digit before it. Closer, the digits
+// would cover the point and 2.5 read as 25.
+// TRLC-LINKS: REQ-DSO-324
+func atPoint(s string, i int) bool {
+	digit := func(i int) bool { return i >= 0 && i < len(s) && s[i] >= '0' && s[i] <= '9' }
+	if s[i] != '.' {
+		i++
+	}
+	return i < len(s) && s[i] == '.' && digit(i-1) && digit(i+1)
+}
+
 // fitOwn fits s, in capitals with caps, in face f of the typeface shown into
 // w columns: the spaces beside a "·" give way first, then the other spaces,
 // then all glyphs stand a little closer. It depends on the text's letters
@@ -95,12 +107,14 @@ func besideDot(s string, i int, last rune) bool {
 // TRLC-LINKS: REQ-DSO-324
 func fitOwn(s string, f Face, w int, caps bool) fit {
 	ft := own.Faces[f]
-	all, spaces, dots := 0, 0, 0
+	all, spaces, dots, fixed := 0, 0, 0, 0
 	last := rune(0)
 	for i, r := range s {
 		if g := ownGlyph(ft, r, caps); g != nil {
 			all += int(g.Adv)
 			switch {
+			case atPoint(s, i):
+				fixed += int(g.Adv)
 			case r != ' ':
 			case besideDot(s, i, last):
 				dots++
@@ -111,7 +125,7 @@ func fitOwn(s string, f Face, w int, caps bool) fit {
 		last = r
 	}
 	adv := int(ft.Glyph(' ').Adv)
-	t := fit{w: all, glyph: all - (spaces+dots)*adv, caps: caps}
+	t := fit{w: all, glyph: all - (spaces+dots)*adv - fixed, caps: caps}
 	t.room = t.glyph
 	over := all - w - ownSlack
 	if len(s) <= 3 && spaces+dots == 0 {
@@ -137,7 +151,7 @@ func fitOwn(s string, f Face, w int, caps bool) fit {
 	if over > 0 {
 		t.room = max(0, t.glyph-over)
 	}
-	t.w = (spaces+dots)*adv - spaces*t.space - dots*t.dot + t.room
+	t.w = (spaces+dots)*adv - spaces*t.space - dots*t.dot + fixed + t.room
 	return t
 }
 
@@ -153,7 +167,7 @@ func drawOwn(sf Canvas, x, y int, s string, c Color, f Face, t fit) {
 	if own.LightUnits && f == fMonoB {
 		unit = unitStart(s)
 	}
-	at := 0 // over the glyphs but the spaces
+	at := 0 // over the glyphs that may stand closer
 	last := rune(0)
 	for i, r := range s {
 		g, before := ownGlyph(ft, r, t.caps), last
@@ -172,7 +186,11 @@ func drawOwn(sf Canvas, x, y int, s string, c Color, f Face, t fit) {
 		if t.room < t.glyph {
 			gx = x + at*t.room/t.glyph
 		}
-		at += int(g.Adv)
+		if atPoint(s, i) {
+			x += int(g.Adv)
+		} else {
+			at += int(g.Adv)
+		}
 		if i > unit {
 			g = own.Faces[fMono].Glyph(r)
 		}

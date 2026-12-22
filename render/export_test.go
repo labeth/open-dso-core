@@ -93,11 +93,16 @@ func RecordTexts(sf *Image565, draw func()) []TextRun {
 }
 
 // Crowded reports two neighbouring glyphs of the run that run into each
-// other by more than a column over what the face itself has them do.
+// other by more than a column over what the face itself has them do, or a
+// figure's decimal point nearer to a digit than the face has it.
 // TRLC-LINKS: REQ-DSO-324
 func (r *TextRun) Crowded() bool {
 	for i := 1; i < len(r.glyphs); i++ {
 		a, b := r.glyphs[i-1], r.glyphs[i]
+		digit := func(g *design.UIGlyph) bool { return g.R >= '0' && g.R <= '9' }
+		if near := (b.x - int(b.g.X)) - (a.x - int(a.g.X)) - int(a.g.Adv); near < 0 && (a.g.R == '.' && digit(b.g) && i > 1 && digit(r.glyphs[i-2].g) || b.g.R == '.' && digit(a.g) && i+1 < len(r.glyphs) && digit(r.glyphs[i+1].g)) {
+			return true
+		}
 		own := max(0, int(a.g.X)+int(a.g.W)-int(a.g.Adv)-int(b.g.X)) // the face's letters may lean over the next
 		if a.x+int(a.g.W) > b.x+1+own && a.g.W > 0 && b.g.W > 0 {
 			return true
