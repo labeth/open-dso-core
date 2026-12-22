@@ -345,3 +345,17 @@ func TestParamsFromDecodeARINC(t *testing.T) {
 		t.Fatalf("ARINC 429: %+v, %v", p, err)
 	}
 }
+
+// A PWM stream is planned for the frequency the decode measured, not the
+// settings' nominal 1 kHz: at that a 200 kHz line was sampled twice a period
+// and a servo's 50 Hz outlasted the longest frame.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
+func TestParamsFromDecodePWM(t *testing.T) {
+	for _, hz := range []int{50, 1000, 200000} {
+		const sampleS = 4e-9
+		p, err := ParamsFromDecode(engine.SerialParams{Proto: engine.SerPWM, Baud: 1000}, decode.Result{OK: true, Proto: "pwm", Thr: 128, SPB: 1 / (float64(hz) * sampleS)}, sampleS)
+		if err != nil || p.Baud != hz {
+			t.Errorf("%d Hz: planned for %d Hz, %v", hz, p.Baud, err)
+		}
+	}
+}
