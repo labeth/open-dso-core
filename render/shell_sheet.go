@@ -54,6 +54,9 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	}
 	drawShellTabs(sf, sh.Tabs, g)
 	lx, lr, rx, rr := sheetCols(g)
+	if len(sh.Guide) > 0 { // the help's lines need the room, its rows are short
+		lr, rx = 252, 264
+	}
 	top := shHeadH + shTabsH + 12
 	bottom := g.toolT - 6
 	statusH := 0
@@ -111,14 +114,7 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	}
 	// the preview and the help
 	if len(sh.Guide) > 0 {
-		gy := top
-		for _, s := range sh.Guide {
-			if gy+17 > bottom {
-				break
-			}
-			UIText(sf, rx, gy, fitText(shText(s.Text), rr-rx, fSans), colorOf(s.Col), fSans)
-			gy += 17
-		}
+		drawGuide(sf, sh.Guide, rx, rr, top, bottom)
 	} else {
 		title := "Signal preview"
 		py := drawPreview(sf, f, hud, sh, rx, rr, top, title)
@@ -149,6 +145,32 @@ func sheetHead(s string) string {
 	t := head + " " + strings.TrimSpace(rest)
 	shTexts.heads[strings.Clone(s)] = t // shHeading bounds the kept ones
 	return t
+}
+
+// drawGuide draws the Help page on show, every line whole: in the small face,
+// a line too long for the column goes on under itself.
+// TRLC-LINKS: REQ-DSO-212
+func drawGuide(sf Canvas, guide []wsview.Span, rx, rr, y, bottom int) {
+	const pitch, step = 14, 14
+	var lines [4]string
+	for _, s := range guide {
+		t := shText(s.Text)
+		body := strings.TrimLeft(t, " ")
+		x := rx
+		if body != t { // a line that goes on keeps a step in
+			x += step
+		}
+		for i, l := range lines[:wrapPx(body, rr-rx-step, fAxis, lines[:])] {
+			if y+pitch > bottom+4 {
+				return
+			}
+			if i == 1 {
+				x = rx + step
+			}
+			UIText(sf, x, y, l, colorOf(s.Col), fAxis)
+			y += pitch
+		}
+	}
 }
 
 // drawShellSheetPick draws the sheet's byte picker beside the rows: the
