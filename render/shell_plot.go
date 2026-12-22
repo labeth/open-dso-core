@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -80,7 +81,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 		if tx >= 0 {
 			vline(pw, tx, 0, p.last(), cTrigZero)
 		}
-		if ly := p.sy(sample.Mid8 + hud.TrigLvlDiv*p.cpd); ly >= 0 && ly <= p.last() {
+		if ly := p.sy(sample.Mid8 + asDrawn(hud).TrigLvlDiv*p.cpd); ly >= 0 && ly <= p.last() {
 			for x := 0; x < p.w; x += 10 {
 				hline(pw, x, min(x+3, p.w-1), ly, cTrigLevel)
 			}
@@ -119,7 +120,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 			drawSuperresHUD(pw, p, hud)
 		}
 		drawMaskHUD(pw, hud)
-		drawShellMargins(sf, p, f, hud, g, tx, bus)
+		drawShellMargins(sf, p, f, asDrawn(hud), g, tx, bus)
 	}
 	if traces && hud.ViewMode == 1 {
 		xa, ya := hud.chanPair(hud.XYCh)
@@ -257,6 +258,27 @@ func axisNumber(b []byte, c Channel, r, mid int, scale float64, dec int) []byte 
 	return appendNum(b, (float64(mid-r)*c.VdivV-c.OffV)*max(c.Probe, 1)*scale, dec)
 }
 
+// asDrawn is hud with each channel's offset, and the trigger's level, where
+// the traces are drawn: a grounded channel's trace is at the centre whatever
+// its offset, an inverted one's is mirrored about it. The zero badges, the
+// axis numbers and the level's marker follow the trace.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
+func asDrawn(hud HUD) HUD {
+	for ch := range hud.Ch {
+		c := &hud.Ch[ch]
+		if c.Cpl == dsp.CoupleGND {
+			c.OffV = 0
+		}
+		if c.Inv {
+			c.OffV = -c.OffV
+			if hud.TrigSrc == ch {
+				hud.TrigLvlDiv = -hud.TrigLvlDiv
+			}
+		}
+	}
+	return hud
+}
+
 // axisSide is the side of the plot channel ch's zero badge and numbers
 // take: the odd channels left (CH1, CH3), the even right.
 // TRLC-LINKS: REQ-DSO-021
@@ -267,6 +289,7 @@ func axisSide(ch int) int { return ch & 1 }
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func axisMargins(hud HUD, m *Metrics) (l, r int) {
 	bus := hud.UI.WS == wsview.Bus
+	hud = asDrawn(hud)
 	mar := [2]int{shMarMin, shMarMin}
 	var buf [24]byte
 	for ch := range hud.numChans() {

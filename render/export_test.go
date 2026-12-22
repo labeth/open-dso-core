@@ -23,6 +23,7 @@ var (
 	ColOK             = colOK
 	At565             = at565
 	Pack565           = pack565
+	ChanColor         = chanColor
 )
 
 // The saver box's size on the 800×480 screen.

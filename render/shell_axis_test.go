@@ -116,3 +116,59 @@ func TestRulerTellsTheTime(t *testing.T) {
 		}
 	}
 }
+
+// The zero badges and the level's badge sit on their traces' rows: a trace at
+// 0 V runs into its badge, one at the level into the level's, also grounded,
+// AC coupled or inverted.
+// TRLC-LINKS: REQ-DSO-321
+func TestBadgesSitOnTheirTraces(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(c *render.Channel)
+	}{
+		{"DC", func(*render.Channel) {}},
+		{"inverted", func(c *render.Channel) { c.Inv = true }},
+		{"GND", func(c *render.Channel) { c.Cpl = 2 }},
+	} {
+		for ch := range 2 {
+			for _, div := range []float64{-3, -0.52, 0, 1.24, 2.8} {
+				h := rendertest.DesignHUD()
+				h.Ch[1-ch].Show, h.TrigSrc, h.TrigLvlDiv = false, ch, 0
+				c := &h.Ch[ch]
+				c.OffV = div * c.VdivV
+				tc.edit(c)
+				if tc.name != "GND" { // the level at 0 V: its row too
+					h.TrigLvlDiv = div
+				}
+				f := rendertest.DesignFrame()
+				codes := f.Codes8(ch)
+				for i := range codes {
+					codes[i] = rendertest.Clamp(128 + 25*div)
+				}
+				sf := render.NewImage565(&render.Metrics800x480)
+				runs := render.RecordTexts(sf, func() { render.Render(sf, f, h, true) })
+				g := render.ShellRegionsOf(&render.Metrics800x480, h)
+				trace := -1
+				for y := g.Plot.Min.Y; y < g.Plot.Max.Y && trace < 0; y++ {
+					if render.Pack565(sf.At(g.Plot.Min.X+100, y)) == render.Pack565(render.ChanColor(ch)) {
+						trace = y
+					}
+				}
+				marks := map[string]string{"1": "zero", "2": "zero", "T": "level"}
+				found := 0
+				for _, r := range runs {
+					if marks[r.S] == "" || r.F != design.Sans12B || r.S == "T" && r.Y < g.Plot.Min.Y+5 {
+						continue
+					}
+					found++
+					if mid := (r.Ink.Min.Y + r.Ink.Max.Y) / 2; (tc.name != "GND" || r.S != "T") && (mid < trace-2 || mid > trace+2) {
+						t.Errorf("%s CH%d at %g divisions: the %s badge is at row %d, the trace at %d", tc.name, ch+1, div, marks[r.S], mid, trace)
+					}
+				}
+				if trace < 0 || found == 0 {
+					t.Errorf("%s CH%d at %g: trace row %d, %d badges", tc.name, ch+1, div, trace, found)
+				}
+			}
+		}
+	}
+}
