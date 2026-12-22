@@ -593,7 +593,6 @@ table.ejt td.bnd { color: var(--pend); }
   #top .utils #setupsBtn > .ico, #top .utils #exportBtn > .ico, #top .utils #allBtn > .ico { display: none; }
   #strip select { min-width: 0; width: 72px; }
   #strip #tdiv { width: 80px; }
-  #strip .vfield { width: 54px; }
   .sg { padding: 0 6px; gap: 4px; }
   .sgb { gap: 3px; }
   #strip .btn, #strip .seg > button { padding: 0 5px; }

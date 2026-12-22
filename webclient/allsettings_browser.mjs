@@ -47,15 +47,17 @@ run(async (t) => {
     for (const width of [1600, 1500, 1440, 1400, 1320]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.waitForTimeout(120);
-      const over = await page.evaluate(() => {
+      const over = await page.evaluate((apart) => {
         const end = document.getElementById("strip").getBoundingClientRect();
         const out = [...document.querySelectorAll("#strip button, #strip select, #strip input")].filter((e) => {
           const b = e.getBoundingClientRect();
           return b.width > 0 && (b.right > end.right + 1 || b.left < end.left - 1 || b.bottom > end.bottom + 1);
         }).map((e) => e.id || e.textContent);
+        const l = document.getElementById("lvlIn"), was = l.value; // the level with its unit
+        l.value = "-3.29 mV"; if (!apart && l.scrollWidth > l.clientWidth) out.push("the level's unit is cut"); l.value = was;
         if (document.body.scrollWidth > window.innerWidth + 1) out.push("the page scrolls to " + document.body.scrollWidth);
         return out;
-      });
+      }, em);
       t.ok(over.length === 0, `${width} px, letters ${em} em apart: the strip fits` + (over.length ? " — " + over.join(", ") : ""));
     }
     await wide.evaluate((e) => e.remove());
