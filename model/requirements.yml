@@ -2666,8 +2666,8 @@ requirements:
     SCOPE and MEASURE and, in BUS and SPECTRUM, open a list of its views from which F1-F4 show the one they name and
     no other, F5 runs the shown view's own action and Menu, or 10 s without a press, leaves the view as it was,
     except that F5 pressed again in COMPARE opens the master review of REQ-DSO-218 and changes no view, and a key
-    held down counts as one press, its auto-repeat ignored; and shall give the trigger channel's frequency on every
-    screen and say which readings are of an earlier capture while it waits for a trigger.
+    held down counts as one press, its auto-repeat ignored, and give the trigger channel's frequency on every screen
+    and say which readings are of an earlier capture while it waits for a trigger.
   status: approved
   realizes:
   - CAP-DSO-FRONT-PANEL
