@@ -100,7 +100,7 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	for i := first; i < n && i < first+room; i++ {
 		r := &sh.Rows[i]
 		if r.Kind == wsview.Header {
-			UILabel(sf, lx+4, textY(fSansB, y, shSheetH), fitText(shText(sheetHead(r.Header)), lr-lx-8, fSansB), cTitle, fSansB)
+			UIText(sf, lx+4, textY(fSansB, y, shSheetH), fitText(shText(sheetHead(r.Header)), lr-lx-8, fSansB), cTitle, fSansB)
 			hline(sf, lx, lr, y+shSheetH-1, cEdge)
 			y += shSheetH
 			continue
@@ -189,7 +189,7 @@ func drawGuide(sf Canvas, guide []wsview.Span, rx, rr, y, bottom int) {
 // bytes in rows of cells around the current one, and how to pick.
 // TRLC-LINKS: REQ-DSO-214
 func drawShellSheetPick(sf Canvas, s *wsview.Sub, rx, rr, top, bottom int) {
-	UILabel(sf, rx, top+2, "Pick from the screen", cTitle, fChoice)
+	UIText(sf, rx, top+2, "Pick from the screen", cTitle, fChoice)
 	drawShellTokens(sf, rx, rr, top+32, s.Toks, s.Cur)
 	y := top + 66
 	var lines [4]string
@@ -236,7 +236,7 @@ func drawSheetRow(sf Canvas, r *wsview.Row, lx, lr, y int) {
 		vc = cTrig
 	}
 	ty := textY(fSans, y, shSheetH-1)
-	x := UILabel(sf, lx+10, ty, shText(r.Label), lc, fSans)
+	x := UIText(sf, lx+10, ty, shText(r.Label), lc, fSans)
 	val := rowValue(r)
 	if r.Kind != wsview.Bytes { // a match's bytes are data
 		val = shText(val)
@@ -358,7 +358,7 @@ func drawTab(sf Canvas, x, w, y int, name string, c Color) {
 	if uiTextSeen != nil {
 		uiTextSeen(sf, x, y, strings.Clone(name), c, fAxis) // a copy, as in UIText
 	}
-	t := fitOwn(name, fAxis, w, capitals(name))
+	t := fitOwn(name, fAxis, w)
 	drawOwn(sf, x+(w-t.w)/2, y, name, c, fAxis, t)
 }
 
@@ -366,7 +366,7 @@ func drawTab(sf Canvas, x, w, y int, name string, c Color) {
 // signal; it returns the row under it.
 // TRLC-LINKS: REQ-DSO-212
 func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, top int, title string) int {
-	UILabel(sf, rx, top+2, title, cTitle, fChoice)
+	UIText(sf, rx, top+2, title, cTitle, fChoice)
 	y0, h := top+28, 149
 	w := rr - rx
 	view := 0
@@ -395,7 +395,7 @@ func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, 
 // TRLC-LINKS: REQ-DSO-212
 func drawHelpBox(sf Canvas, rx, rr, y, bottom int, label string, sd wsview.Side) {
 	if label != "" {
-		UILabel(sf, rx, y, fitText(shText(label), rr-rx, fChoice), cTitle, fChoice)
+		UIText(sf, rx, y, fitText(shText(label), rr-rx, fChoice), cTitle, fChoice)
 		y += 24
 	}
 	sd.Lines = reflow(sd.Lines, rr-rx-24)

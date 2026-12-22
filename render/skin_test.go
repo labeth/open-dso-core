@@ -248,3 +248,25 @@ func TestSweepTypefaces(t *testing.T) {
 		})
 	}
 }
+
+// Every typeface follows one case rule: a label is written with the letters
+// it has, in none in capitals, and the head names a workspace as the tabs
+// name theirs.
+// TRLC-LINKS: REQ-DSO-324
+func TestNoTypefaceShoutsItsLabels(t *testing.T) {
+	keep := map[string]bool{"UART": true, "SCP": true, "BUS": true, "FFT": true, "MEA": true, "CMP": true, "CH1": true, "CH2": true, "TIE": true, "SAMPLES/UI": true}
+	for face := range design.Typefaces {
+		for _, s := range rendertest.ShellScenes() {
+			s.HUD.UI.Layout.Typeface = face
+			sf := render.NewImage565(&render.Metrics800x480)
+			for _, r := range render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD, true) }) {
+				if r.Ink.Max.Y < 24 && r.X < 12 && r.S == strings.ToUpper(r.S) && !keep[r.S] {
+					t.Errorf("%s in %s: the head shouts %q", s.Name, design.Typefaces[face].Name, r.S)
+				}
+				if drawn := r.Letters(); drawn != "" && drawn != strings.ReplaceAll(r.S, " ", "") {
+					t.Errorf("%s in %s: %q is drawn as %q", s.Name, design.Typefaces[face].Name, r.S, drawn)
+				}
+			}
+		}
+	}
+}

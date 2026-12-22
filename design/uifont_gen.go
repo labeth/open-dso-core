@@ -6306,7 +6306,7 @@ const uiFontData = "\x00\x0f\x03\x00\x0e\x03\x00\x0e\x02\x00\x0d\x01\x00\x0c\x00
 // Typefaces are the sets of faces a user picks from, in the order offered; the
 // layout is measured in the first.
 var Typefaces = [...]Typeface{
-	{Name: "standard", Label: "Standard", Caps: false, LightUnits: false, Faces: [nFaces]*UIFace{
+	{Name: "standard", Label: "Standard", Faces: [nFaces]*UIFace{
 		// Sans12: NotoSans-Regular.ttf at 12 px.
 		{Name: "Sans12", Size: 12, Ascent: 13, Descent: 4, Glyphs: []UIGlyph{
 			{R: 32, Adv: 3, X: 0, Y: 0, W: 0, H: 0, Off: 0},
@@ -7011,7 +7011,7 @@ var Typefaces = [...]Typeface{
 			{R: 8212, Adv: 30, X: 1, Y: 22, W: 28, H: 4, Off: 39971},
 		}},
 	}},
-	{Name: "mono", Label: "Mono", Caps: false, LightUnits: true, Faces: [nFaces]*UIFace{
+	{Name: "mono", Label: "Mono", Faces: [nFaces]*UIFace{
 		// Sans12: NotoSansMono-ExtraCondensedMedium.ttf at 12 px.
 		{Name: "Sans12", Size: 12, Ascent: 13, Descent: 4, Glyphs: []UIGlyph{
 			{R: 32, Adv: 6, X: 0, Y: 0, W: 0, H: 0, Off: 0},
@@ -7732,7 +7732,7 @@ var Typefaces = [...]Typeface{
 			{R: 8212, Adv: 16, X: 0, Y: 22, W: 16, H: 4, Off: 78553},
 		}},
 	}},
-	{Name: "serif", Label: "Serif", Caps: false, LightUnits: true, Faces: [nFaces]*UIFace{
+	{Name: "serif", Label: "Serif", Faces: [nFaces]*UIFace{
 		// Sans12: NotoSerif-Medium.ttf at 11.5 px.
 		{Name: "Sans12", Size: 11, Ascent: 13, Descent: 4, Glyphs: []UIGlyph{
 			{R: 32, Adv: 3, X: 0, Y: 0, W: 0, H: 0, Off: 0},
@@ -8437,7 +8437,7 @@ var Typefaces = [...]Typeface{
 			{R: 8212, Adv: 28, X: -1, Y: 24, W: 30, H: 2, Off: 118589},
 		}},
 	}},
-	{Name: "condensed", Label: "Condensed", Caps: true, LightUnits: false, Faces: [nFaces]*UIFace{
+	{Name: "condensed", Label: "Condensed", Faces: [nFaces]*UIFace{
 		// Sans12: NotoSans-ExtraCondensedSemiBold.ttf at 14 px.
 		{Name: "Sans12", Size: 14, Ascent: 13, Descent: 4, Glyphs: []UIGlyph{
 			{R: 32, Adv: 3, X: 0, Y: 0, W: 0, H: 0, Off: 0},
@@ -9142,7 +9142,7 @@ var Typefaces = [...]Typeface{
 			{R: 8212, Adv: 34, X: 1, Y: 21, W: 32, H: 5, Off: 164048},
 		}},
 	}},
-	{Name: "rounded", Label: "Rounded", Caps: false, LightUnits: false, Faces: [nFaces]*UIFace{
+	{Name: "rounded", Label: "Rounded", Faces: [nFaces]*UIFace{
 		// Sans12: Comfortaa-Bold.otf at 11 px.
 		{Name: "Sans12", Size: 11, Ascent: 13, Descent: 4, Glyphs: []UIGlyph{
 			{R: 32, Adv: 3, X: 0, Y: 0, W: 0, H: 0, Off: 0},

@@ -536,14 +536,14 @@ func shellWSName(ui *wsview.View) string {
 	if ui.Sheet != nil {
 		for _, t := range ui.Sheet.Tabs {
 			if t.Active {
-				return strings.ToUpper(tabTitle(t.Name))
+				return tabTitle(t.Name)
 			}
 		}
 	}
 	if ui.Confirm != nil && ui.Confirm.WSName != "" {
-		return ui.Confirm.WSName
+		return shHeading(ui.Confirm.WSName)
 	}
-	return wsview.Names[clampI(int(ui.WS), 0, wsview.Count-1)]
+	return shHeading(wsview.Names[clampI(int(ui.WS), 0, wsview.Count-1)])
 }
 
 // The head's fields right of the address, each in a slot as wide as its
@@ -1071,7 +1071,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	xr := UITextRight(sf, g.wsW-9, y, fitText(right, 260, fSans), cFg, fSans) - 12
 	x := 9
 	if !scope {
-		x = UILabel(sf, 9, y, shellPaneTitle(ui, pn), cTitle, fSansB) + 12
+		x = UIText(sf, 9, y, shellPaneTitle(ui, pn), cTitle, fSansB) + 12
 	} else {
 		x = drawSubReadings(sf, f, hud, 9, y, cy, false, &g.meas)
 	}

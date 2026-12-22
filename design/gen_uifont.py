@@ -36,19 +36,19 @@ FACES = ["Sans12", "Sans12B", "Sans13B", "Mono12", "Mono12B", "Sans11", "Sans30B
 
 # name, label, capital labels, light units, and a file and pixel size a face.
 SETS = [
-    ("standard", "Standard", False, False, [
+    ("standard", "Standard", [
         (NOTO + "Sans-Regular.ttf", 12), (NOTO + "Sans-SemiBold.ttf", 12), (NOTO + "Sans-Bold.ttf", 13),
         (NOTO + "SansMono-Medium.ttf", 12), (NOTO + "SansMono-Bold.ttf", 12), (NOTO + "Sans-Regular.ttf", 11), (NOTO + "Sans-SemiBold.ttf", 30)]),
-    ("mono", "Mono", False, True, [
+    ("mono", "Mono", [
         (NOTO + "SansMono-ExtraCondensedMedium.ttf", 12), (NOTO + "SansMono-ExtraCondensedExtraBold.ttf", 12), (NOTO + "SansMono-ExtraCondensedExtraBold.ttf", 14),
         (NOTO + "SansMono-ExtraCondensedMedium.ttf", 14), (NOTO + "SansMono-ExtraCondensedBold.ttf", 14), (NOTO + "SansMono-ExtraCondensedMedium.ttf", 11), (NOTO + "SansMono-ExtraCondensedBold.ttf", 32)]),
-    ("serif", "Serif", False, True, [
+    ("serif", "Serif", [
         (NOTO + "Serif-Medium.ttf", 11.5), (NOTO + "Serif-Bold.ttf", 12), (NOTO + "Serif-Bold.ttf", 13),
         (LIBERATION + "Regular.ttf", 12), (LIBERATION + "Bold.ttf", 12), (NOTO + "Serif-Medium.ttf", 11), (NOTO + "Serif-Bold.ttf", 28)]),
-    ("condensed", "Condensed", True, False, [
+    ("condensed", "Condensed", [
         (NOTO + "Sans-ExtraCondensedSemiBold.ttf", 14), (NOTO + "Sans-ExtraCondensedExtraBold.ttf", 14), (NOTO + "Sans-ExtraCondensedExtraBold.ttf", 15),
         (NOTO + "SansMono-CondensedBold.ttf", 14), (NOTO + "SansMono-CondensedExtraBold.ttf", 14), (NOTO + "Sans-ExtraCondensedSemiBold.ttf", 13), (NOTO + "Sans-ExtraCondensedExtraBold.ttf", 34)]),
-    ("rounded", "Rounded", False, False, [
+    ("rounded", "Rounded", [
         (COMFORTAA + "Bold.otf", 11), (COMFORTAA + "Bold.otf", 11.5), (COMFORTAA + "Bold.otf", 12.5),
         (HACK + "Regular.ttf", 12), (HACK + "Bold.ttf", 12), (COMFORTAA + "Bold.otf", 11), (COMFORTAA + "Bold.otf", 28)]),
 ]
@@ -109,10 +109,10 @@ def main():
     blob = bytearray()
     kept = {}  # a coverage's offset: alike glyphs are kept once
     sets = []
-    for name, label, caps, units, files in SETS:
+    for name, label, files in SETS:
         faces = []
         for i, (file, size) in enumerate(files):
-            ref = ImageFont.truetype(os.path.join(FONTS, SETS[0][4][i][0]), SETS[0][4][i][1])
+            ref = ImageFont.truetype(os.path.join(FONTS, SETS[0][2][i][0]), SETS[0][2][i][1])
             font = ImageFont.truetype(os.path.join(FONTS, file), size)
             asc, desc = ref.getmetrics()
             notdef = coverage(font, "\uffff", asc)[5]
@@ -138,14 +138,14 @@ def main():
                     blob.extend(data)
                 glyphs.append((ch, len(rows[0]) + 1, 0, asc - len(rows), len(rows[0]), len(rows), kept[data]))
             faces.append((FACES[i], file, size, asc, desc, glyphs))
-        sets.append((name, label, caps, units, faces))
+        sets.append((name, label, faces))
 
     out.append("\n// uiFontData is every face's glyph coverage, 0..15 a pixel, row by row.\n")
     chunks = ["\"" + "".join("\\x%02x" % b for b in blob[i:i + 32]) + "\"" for i in range(0, len(blob), 32)]
     out.append("const uiFontData = " + " +\n\t".join(chunks) + "\n")
     out.append("\n// Typefaces are the sets of faces a user picks from, in the order offered; the\n// layout is measured in the first.\nvar Typefaces = [...]Typeface{\n")
-    for name, label, caps, units, faces in sets:
-        out.append("\t{Name: \"%s\", Label: \"%s\", Caps: %s, LightUnits: %s, Faces: [nFaces]*UIFace{\n" % (name, label, str(caps).lower(), str(units).lower()))
+    for name, label, faces in sets:
+        out.append("\t{Name: \"%s\", Label: \"%s\", Faces: [nFaces]*UIFace{\n" % (name, label))
         for face, file, size, asc, desc, glyphs in faces:
             out.append("\t\t// %s: %s at %g px.\n" % (face, os.path.basename(file), size))
             out.append("\t\t{Name: \"%s\", Size: %d, Ascent: %d, Descent: %d, Glyphs: []UIGlyph{\n" % (face, int(size), asc, desc))

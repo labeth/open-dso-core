@@ -116,6 +116,18 @@ func (r *TextRun) Crowded() bool {
 	return false
 }
 
+// Letters are the letters the run was drawn with, without its spaces.
+// TRLC-LINKS: REQ-DSO-324
+func (r *TextRun) Letters() string {
+	var b strings.Builder
+	for _, g := range r.glyphs {
+		if g.g.R != ' ' {
+			b.WriteRune(g.g.R)
+		}
+	}
+	return b.String()
+}
+
 // pageOffset is where canvas c, sf or a window of it, starts on sf.
 // TRLC-LINKS: REQ-DSO-321
 func pageOffset(sf *Image565, c Canvas) (x, y int) {

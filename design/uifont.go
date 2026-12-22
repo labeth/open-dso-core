@@ -29,8 +29,6 @@ const (
 type Typeface struct {
 	Name, Label string // as the settings keep it; for people
 	Faces       [nFaces]*UIFace
-	Caps        bool // labels and titles in capitals
-	LightUnits  bool // a reading's unit lighter than its number
 }
 
 // UIFaces are the faces the layout is measured in.

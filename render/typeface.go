@@ -4,7 +4,6 @@ package render
 
 import (
 	"strings"
-	"unicode"
 
 	"github.com/labeth/open-dso-core/design"
 )
@@ -68,17 +67,7 @@ type fit struct {
 	room   int  // the room for those
 	space  int  // how much each space gives up
 	dot    int  // and each space beside a "·"
-	caps   bool // in capitals
 	unseen bool // no text of its own: the tests are not told
-}
-
-// ownGlyph is r's glyph in ft, as a capital with caps.
-// TRLC-LINKS: REQ-DSO-324
-func ownGlyph(ft *design.UIFace, r rune, caps bool) *design.UIGlyph {
-	if caps {
-		r = unicode.ToUpper(r)
-	}
-	return ft.Glyph(r)
 }
 
 // besideDot reports that the space at s[i] is beside a "·"; last is the rune
@@ -100,18 +89,18 @@ func atPoint(s string, i int) bool {
 	return i < len(s) && s[i] == '.' && digit(i-1) && digit(i+1)
 }
 
-// fitOwn fits s, in capitals with caps, in face f of the typeface shown into
+// fitOwn fits s in face f of the typeface shown into
 // w columns: the spaces beside a "·" give way first, then the other spaces,
 // then all glyphs stand a little closer. It depends on the text's letters
 // only, not on its figures, which are all as wide: a reading stands still
 // while it changes.
 // TRLC-LINKS: REQ-DSO-324
-func fitOwn(s string, f Face, w int, caps bool) fit {
+func fitOwn(s string, f Face, w int) fit {
 	ft := own.Faces[f]
 	all, spaces, dots, fixed := 0, 0, 0, 0
 	last := rune(0)
 	for i, r := range s {
-		if g := ownGlyph(ft, r, caps); g != nil {
+		if g := ft.Glyph(r); g != nil {
 			all += int(g.Adv)
 			switch {
 			case atPoint(s, i):
@@ -126,7 +115,7 @@ func fitOwn(s string, f Face, w int, caps bool) fit {
 		last = r
 	}
 	adv := int(ft.Glyph(' ').Adv)
-	t := fit{w: all, glyph: all - (spaces+dots)*adv - fixed, caps: caps}
+	t := fit{w: all, glyph: all - (spaces+dots)*adv - fixed}
 	t.room = t.glyph
 	over := all - w - ownSlack
 	if len(s) <= 3 && spaces+dots == 0 {
@@ -164,14 +153,10 @@ var uiGlyphSeen func(x, y int, g *design.UIGlyph)
 // TRLC-LINKS: REQ-DSO-324
 func drawOwn(sf Canvas, x, y int, s string, c Color, f Face, t fit) {
 	ft := own.Faces[f]
-	unit := len(s)
-	if own.LightUnits && f == fMonoB {
-		unit = unitStart(s)
-	}
 	at := 0 // over the glyphs that may stand closer
 	last := rune(0)
 	for i, r := range s {
-		g, before := ownGlyph(ft, r, t.caps), last
+		g, before := ft.Glyph(r), last
 		last = r
 		if g == nil {
 			continue
@@ -192,9 +177,6 @@ func drawOwn(sf Canvas, x, y int, s string, c Color, f Face, t fit) {
 		} else {
 			at += int(g.Adv)
 		}
-		if i > unit {
-			g = own.Faces[fMono].Glyph(r)
-		}
 		if uiGlyphSeen != nil && !t.unseen {
 			uiGlyphSeen(gx+int(g.X), y+int(g.Y), g)
 		}
@@ -202,46 +184,4 @@ func drawOwn(sf Canvas, x, y int, s string, c Color, f Face, t fit) {
 			drawUIGlyph(sf, gx+int(g.X), y+int(g.Y), g, c)
 		}
 	}
-}
-
-// unitStart is where the unit of a reading such as "1.50 V" starts, len(s)
-// for any other text.
-// TRLC-LINKS: REQ-DSO-324
-func unitStart(s string) int {
-	i := strings.LastIndexByte(s, ' ')
-	if i < 1 || s[i-1] < '0' || s[i-1] > '9' {
-		return len(s)
-	}
-	switch strings.TrimLeft(s[i+1:], "nmkMGµ") {
-	case "V", "s", "Hz", "S/s", "s/div", "V/div", "%", "bytes":
-		return i
-	}
-	return len(s)
-}
-
-// UILabel draws a label or a title, s, as UIText does; a typeface with
-// capital labels writes it in capitals. It returns the layout's x after s.
-// TRLC-LINKS: REQ-DSO-324
-func UILabel(sf Canvas, x, y int, s string, c Color, f Face) int {
-	if !capitals(s) {
-		return UIText(sf, x, y, s, c, f)
-	}
-	if uiTextSeen != nil {
-		uiTextSeen(sf, x, y, strings.Clone(s), c, f) // a copy, as in UIText
-	}
-	w := UIWidth(s, f)
-	drawOwn(sf, x, y, s, c, f, fitOwn(s, f, w+labelRoom, true))
-	return x + w
-}
-
-// labelRoom is what a label in capitals may take of the room after it: a
-// value or a caption never starts nearer.
-const labelRoom = 6
-
-// capitals reports that the typeface shown writes the label s in capitals.
-// One with a Greek letter keeps its case: "µ" is a unit's, "Δ" and "σ" name
-// a figure.
-// TRLC-LINKS: REQ-DSO-324
-func capitals(s string) bool {
-	return own != nil && own.Caps && !strings.ContainsAny(s, "µΔσ")
 }
