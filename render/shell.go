@@ -203,6 +203,7 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		g.setMargins(l, r, 1, 1)
 		g.tight = true
 	}
+	shellFocusShown.Store(g.focus)
 	sf.Fill(cPlot)
 
 	acquiring := hud.Running && f != nil && f.Snapshot.TdivS > 0 && hud.TdivS > 0 &&
@@ -298,10 +299,34 @@ func drawShellFocus(sf Canvas, hud HUD, g shellGeo) {
 			fillRect(sf, 3, y0, x+2, h, cPlot)
 		}
 	}
-	const back = "Display · frame"
+	const back = focusBack
 	w := UIWidth(back, fSans)
 	fillRect(sf, g.m.W-w-12, y0, w+9, h, cPlot)
 	UIText(sf, g.m.W-w-8, textY(fSans, y0, h), back, cDim, fSans)
+	if hud.Busy != "" {
+		drawFocusBusy(sf, hud)
+	}
+}
+
+// focusBack names the key that brings the frame back.
+const focusBack = "Display · frame"
+
+// drawFocusBusy draws the loading indicator in the focus view, left of the
+// key's name: the percentage, or a bar that travels when it is not known; not
+// busy, the cell is cleared.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-321
+func drawFocusBusy(sf Canvas, hud HUD) {
+	const y0, h, w = 3, 17, 36
+	x := metricsOf(sf).W - UIWidth(focusBack, fSans) - 12 - w
+	fillRect(sf, x, y0, w, h, cPlot)
+	switch {
+	case hud.Busy == "":
+	case hud.BusyPct < 0:
+		fillRect(sf, x+(hud.BusyPhase&3)*(w/4), y0+h/2, w/4, 2, cTrig)
+	default:
+		var buf [8]byte
+		UITextRight(sf, x+w-4, textY(fSansB, y0, h), bstr(appendPct(buf[:0], hud.BusyPct)), cTrig, fSansB)
+	}
 }
 
 // ---- the head ----
@@ -1010,6 +1035,9 @@ const shSlotL, shSlotR = 240, 440
 
 var shellSlotShown atomic.Bool
 
+// shellFocusShown records that it was the focus view's, which has no head.
+var shellFocusShown atomic.Bool
+
 // shSlotMid splits the slot: the loading percentage left of it, the page's
 // address right, each in its own cell so neither hides the other.
 const shSlotMid = 286
@@ -1036,13 +1064,22 @@ func drawShellSlot(sf Canvas, hud HUD, m *Metrics) {
 	}
 	fillRect(sf, x0, y, int(math.Round(min(hud.BusyPct, 100)/100*float64(w))), h, cTrig)
 	var buf [8]byte
-	b := append(appendInt(buf[:0], int(math.Round(hud.BusyPct))), '%')
-	UITextRight(sf, shSlotMid-6, textY(fSansB, 0, shHeadH-1), bstr(b), cTrig, fSansB)
+	UITextRight(sf, shSlotMid-6, textY(fSansB, 0, shHeadH-1), bstr(appendPct(buf[:0], hud.BusyPct)), cTrig, fSansB)
+}
+
+// appendPct appends a loading percentage, 100 at most: "42%".
+// TRLC-LINKS: REQ-DSO-168
+func appendPct(b []byte, pct float64) []byte {
+	return append(appendInt(b, int(math.Round(min(pct, 100)))), '%')
 }
 
 // redrawShellSlot clears the head's slot and draws it again.
 // TRLC-LINKS: REQ-DSO-168
 func redrawShellSlot(sf Canvas, hud HUD) {
+	if shellFocusShown.Load() {
+		drawFocusBusy(sf, hud)
+		return
+	}
 	m := metricsOf(sf)
 	r := m.W - (800 - shSlotR)
 	fillRect(sf, shSlotL, 0, r-shSlotL+1, shHeadH-1, cHead)
