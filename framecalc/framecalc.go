@@ -522,8 +522,15 @@ func PairStride(f *sample.Frame, stride int) int {
 // plot (a 1 MHz square's harmonics and the 200 MHz interleave spur at stride 2).
 // TRLC-LINKS: REQ-DSO-070
 func BlockMeans(src []uint8, n, stride int) []float64 {
-	stride = max(stride, 1)
 	out := make([]float64, n)
+	blockMeans(out, src, stride)
+	return out
+}
+
+// blockMeans is BlockMeans into out, every sample of it written.
+// TRLC-LINKS: REQ-DSO-070
+func blockMeans(out []float64, src []uint8, stride int) {
+	stride = max(stride, 1)
 	for i := range out {
 		sum := 0
 		for _, v := range src[i*stride : (i+1)*stride] {
@@ -531,7 +538,6 @@ func BlockMeans(src []uint8, n, stride int) []float64 {
 		}
 		out[i] = float64(sum) / float64(stride)
 	}
-	return out
 }
 
 // Resample is src linearly interpolated onto n samples spanning it, first
@@ -539,14 +545,23 @@ func BlockMeans(src []uint8, n, stride int) []float64 {
 // TRLC-LINKS: REQ-DSO-070
 func Resample(src []uint8, n int) []float64 {
 	out := make([]float64, n)
+	resample(out, src)
+	return out
+}
+
+// resample is Resample into out, every sample of it written.
+// TRLC-LINKS: REQ-DSO-070
+func resample(out []float64, src []uint8) {
+	n := len(out)
 	if len(src) == 0 || n == 0 {
-		return out
+		clear(out)
+		return
 	}
 	if len(src) == 1 || n == 1 {
 		for i := range out {
 			out[i] = float64(src[0])
 		}
-		return out
+		return
 	}
 	k := float64(len(src)-1) / float64(n-1)
 	for i := range out {
@@ -555,7 +570,44 @@ func Resample(src []uint8, n int) []float64 {
 		fr := x - float64(j)
 		out[i] = float64(src[j])*(1-fr) + float64(src[j+1])*fr
 	}
-	return out
+}
+
+// twiddles is one FFT level's: h of each, by the recurrence from 1 that every
+// block of the level would run.
+type twiddles struct{ re, im []float64 }
+
+// fftLevels holds the twiddles of the levels the spectrum's transforms have
+// (up to MaxFFT/2 points), made at first use and never changed: a level's
+// are the same in a transform of any length, so all lengths share them.
+// Full, 64 KB.
+var fftLevels [12]atomic.Pointer[twiddles]
+
+// levelTwiddles is the twiddles of level lg, whose blocks are 2<<lg points.
+// TRLC-LINKS: REQ-DSO-070
+func levelTwiddles(lg int) *twiddles {
+	if lg >= len(fftLevels) {
+		return makeTwiddles(1 << lg) // longer than any spectrum's: not kept
+	}
+	if t := fftLevels[lg].Load(); t != nil {
+		return t
+	}
+	t := makeTwiddles(1 << lg)
+	fftLevels[lg].Store(t) // two makers at once store equal tables
+	return t
+}
+
+// makeTwiddles is the h twiddles of a level with blocks of 2h points.
+// TRLC-LINKS: REQ-DSO-070
+func makeTwiddles(h int) *twiddles {
+	t := &twiddles{re: make([]float64, h), im: make([]float64, h)}
+	ang := -2 * math.Pi / float64(2*h)
+	wr, wi := math.Cos(ang), math.Sin(ang)
+	cr, ci := 1.0, 0.0
+	for k := range h {
+		t.re[k], t.im[k] = cr, ci
+		cr, ci = cr*wr-ci*wi, cr*wi+ci*wr
+	}
+	return t
 }
 
 // FFT is an in-place iterative radix-2 Cooley-Tukey transform (len must be
@@ -577,17 +629,10 @@ func FFT(re, im []float64) {
 	// Each level's twiddles follow one recurrence from 1 at every block's
 	// start: made once a level, they are the very values each block made
 	// for itself, and the butterflies no longer wait on the recurrence.
-	twr, twi := make([]float64, n/2), make([]float64, n/2)
-	for l := 2; l <= n; l <<= 1 {
-		ang := -2 * math.Pi / float64(l)
-		wr, wi := math.Cos(ang), math.Sin(ang)
+	for l, lg := 2, 0; l <= n; l, lg = l<<1, lg+1 {
+		tw := levelTwiddles(lg)
 		h := l / 2
-		cr, ci := 1.0, 0.0
-		for k := range h {
-			twr[k], twi[k] = cr, ci
-			cr, ci = cr*wr-ci*wi, cr*wi+ci*wr
-		}
-		wre, wim := twr[:h], twi[:h]
+		wre, wim := tw.re, tw.im
 		for i := 0; i < n; i += l {
 			ar, ai := re[i:i+h], im[i:i+h]
 			br, bi := re[i+h:i+l], im[i+h:i+l]
@@ -606,6 +651,18 @@ func FFT(re, im []float64) {
 	}
 }
 
+// fftScratch is the working room of one spectrum of up to MaxFFT points
+// (128 KB): its samples and the half-length complex transform. It is lent
+// to one computation at a time, and nothing of it is in a result.
+type fftScratch struct {
+	samples [MaxFFT]float64
+	zr, zi  [MaxFFT / 2]float64
+}
+
+// fftScratches lends the scratch: one for each spectrum being computed at
+// once, dropped by the garbage collector when no spectrum is shown.
+var fftScratches = sync.Pool{New: func() any { return new(fftScratch) }}
+
 // Mags Hann-windows samples (mean removed), transforms them and returns the
 // half-spectrum magnitudes and the largest of them, DC excluded (Hann
 // leakage at DC would otherwise become a false 0 dB anchor). The samples are
@@ -614,6 +671,22 @@ func FFT(re, im []float64) {
 // an 8192-point spectrum took 86 ms on the scope's ARM, two a SPECTRUM frame.
 // TRLC-LINKS: REQ-DSO-070
 func Mags(samples []float64) ([]float64, float64, int) {
+	half := len(samples) / 2
+	mags := make([]float64, half)
+	if half > MaxFFT/2 { // longer than any spectrum's
+		peak, peakK := magsInto(mags, samples, make([]float64, half), make([]float64, half))
+		return mags, peak, peakK
+	}
+	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert // the pool holds nothing else
+	peak, peakK := magsInto(mags, samples, sc.zr[:half:half], sc.zi[:half:half])
+	fftScratches.Put(sc)
+	return mags, peak, peakK
+}
+
+// magsInto is Mags into mags, half as long as samples, as are the working
+// rooms zr and zi.
+// TRLC-LINKS: REQ-DSO-070
+func magsInto(mags, samples, zr, zi []float64) (float64, int) {
 	n := len(samples)
 	half := n / 2
 	tab := magsTables(n)
@@ -622,13 +695,11 @@ func Mags(samples []float64) ([]float64, float64, int) {
 		mean += v
 	}
 	mean /= float64(n)
-	zr, zi := make([]float64, half), make([]float64, half)
 	for k := range half {
 		zr[k] = (samples[2*k] - mean) * tab.win[2*k]
 		zi[k] = (samples[2*k+1] - mean) * tab.win[2*k+1]
 	}
 	FFT(zr, zi)
-	mags := make([]float64, half)
 	peak, peakK := 1e-9, 1
 	for k := range half {
 		j := half - k // (half-k) mod half, without a division a bin
@@ -643,27 +714,49 @@ func Mags(samples []float64) ([]float64, float64, int) {
 			peak, peakK = mags[k], k
 		}
 	}
-	return mags, peak, peakK
+	return peak, peakK
 }
 
-// magsTable is Mags' Hann window and unpacking twiddles for one length.
+// magsTable is Mags' Hann window and unpacking twiddles for one length (16
+// bytes a sample), never changed once made.
 type magsTable struct {
 	win, cos, sin []float64
 }
 
+// magsCache keeps the tables of the lengths used last, the latest first: a
+// picture needs the record's own and the waterfall rows', of each channel's
+// the same. Full, at most 224 KB (8192, 4096 and 2048 samples).
 var magsCache struct {
 	sync.Mutex
-	byN map[int]*magsTable
+	last [3]*magsTable
 }
 
-// magsTables is the table for n samples, made once.
+// magsTables is the table for n samples; one longer than any spectrum's is
+// not kept.
 // TRLC-LINKS: REQ-DSO-070
 func magsTables(n int) *magsTable {
+	if n > MaxFFT {
+		return makeMagsTable(n)
+	}
 	magsCache.Lock()
 	defer magsCache.Unlock()
-	if t := magsCache.byN[n]; t != nil {
-		return t
+	last := &magsCache.last
+	for i, t := range last {
+		if t != nil && len(t.win) == n {
+			copy(last[1:i+1], last[:i])
+			last[0] = t
+			return t
+		}
 	}
+	t := makeMagsTable(n)
+	copy(last[1:], last[:])
+	last[0] = t
+	return t
+}
+
+// makeMagsTable is the table for n samples.
+// TRLC-LINKS: REQ-DSO-070
+func makeMagsTable(n int) *magsTable {
 	t := &magsTable{win: make([]float64, n), cos: make([]float64, n/2), sin: make([]float64, n/2)}
 	for i := range t.win {
 		t.win[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(n-1))
@@ -671,10 +764,6 @@ func magsTables(n int) *magsTable {
 	for k := range t.cos {
 		t.cos[k], t.sin[k] = math.Cos(2*math.Pi*float64(k)/float64(n)), math.Sin(2*math.Pi*float64(k)/float64(n))
 	}
-	if magsCache.byN == nil {
-		magsCache.byN = map[int]*magsTable{}
-	}
-	magsCache.byN[n] = t
 	return t
 }
 
@@ -702,8 +791,10 @@ type specSlot struct {
 }
 
 // Spectrum returns channel ch's spectrum of frame f at sampleS seconds per
-// sample, cached per channel by frame content. ok is false for a frame
-// without per-sample data (an envelope) or too few samples.
+// sample, cached per channel by frame content. Its Mags are shared by every
+// caller and never written again: a caller may keep them, not change them.
+// ok is false for a frame without per-sample data (an envelope) or too few
+// samples.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
 func Spectrum(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 	return spectrum(f, ch, sampleS, 0)
@@ -727,25 +818,51 @@ func SpectrumHeld(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 	return spectrum(f, ch, sampleS, time.Duration(specHold.Load()))
 }
 
-// spectrum is Spectrum, a cached one of the same acquisition answering for
-// hold after it was taken.
+// specPlan is how a channel's record becomes its spectrum's samples.
+type specPlan struct {
+	valid  int // record samples
+	n      int // spectrum samples
+	stride int // record samples in each
+	// between: the record is between two powers of two and is resampled onto
+	// the upper one (n), so the transform spans all of it: cutting it to the
+	// power below kept half of a 2000-sample screen, one period of a tone
+	// shown for two
+	between bool
+}
+
+// planSpectrum is the plan for channel ch of f, false where it has no
+// spectrum.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
-func spectrum(f *sample.Frame, ch int, sampleS float64, hold time.Duration) (Spec, bool) {
+func planSpectrum(f *sample.Frame, ch int) (specPlan, bool) {
 	if f == nil || f.Flags.Has(sample.Envelope) || ch < 0 || ch >= len(f.Traces) || len(codes8(f, ch)) == 0 {
-		return Spec{}, false
+		return specPlan{}, false
 	}
 	valid := Valid(f)
 	if len(codes8(f, ch)) < valid {
-		return Spec{}, false
+		return specPlan{}, false
 	}
 	n := 1
 	for n*2 <= valid/EnvPair(f) && n < MaxFFT {
 		n <<= 1
 	}
 	if n < 16 {
+		return specPlan{}, false
+	}
+	if EnvPair(f) == 1 && valid > n && 2*n <= MaxFFT {
+		return specPlan{valid: valid, n: 2 * n, stride: 1, between: true}, true
+	}
+	return specPlan{valid: valid, n: n, stride: PairStride(f, valid/n)}, true
+}
+
+// spectrum is Spectrum, a cached one of the same acquisition answering for
+// hold after it was taken.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+func spectrum(f *sample.Frame, ch int, sampleS float64, hold time.Duration) (Spec, bool) {
+	p, ok := planSpectrum(f, ch)
+	if !ok {
 		return Spec{}, false
 	}
-	key := specKey{valid: valid, ch: ch, sampleS: sampleS, pd: f.Content == sample.PeakPairs}
+	key := specKey{valid: p.valid, ch: ch, sampleS: sampleS, pd: f.Content == sample.PeakPairs}
 	switch {
 	case f.ContentID != 0:
 		key.id, key.ident = true, f.ContentID
@@ -771,34 +888,30 @@ func spectrum(f *sample.Frame, ch int, sampleS float64, hold time.Duration) (Spe
 			return s.spec, true
 		}
 	}
-	var sp Spec
-	if EnvPair(f) == 1 && valid > n && 2*n <= MaxFFT {
-		// a record between two powers of two (a 2000-sample screen) is
-		// resampled onto the next one, so the transform spans all of it:
-		// cutting it to the power below kept half of it, one period of a
-		// tone shown for two
-		sp = specOfStep(Resample(Channel(f, ch, valid), 2*n), 1, float64(valid-1)/float64(2*n-1), sampleS, f.Cond.BandwidthHz)
+	src, step := Channel(f, ch, p.valid), float64(p.stride)
+	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert // the pool holds nothing else
+	samples := sc.samples[:p.n]
+	if p.between {
+		resample(samples, src)
+		step = float64(p.valid-1) / float64(p.n-1)
 	} else {
-		stride := PairStride(f, valid/n)
-		sp = specOf(BlockMeans(Channel(f, ch, valid), n, stride), stride, sampleS, f.Cond.BandwidthHz)
+		blockMeans(samples, src, p.stride)
 	}
+	// the magnitudes in memory of their own: readers keep them past the lock
+	sp := specOf(make([]float64, p.n/2), samples, sc, p.stride, step, sampleS, f.Cond.BandwidthHz)
+	fftScratches.Put(sc)
 	s.key, s.spec, s.ok, s.at = key, sp, cacheable, now
 	return sp, true
 }
 
-// specOf is the spectrum of samples, each the mean of stride record samples
-// sampleS apart, cut at a decimated capture's filter bandwidth bw (0: none).
+// specOf is the spectrum of samples, step record samples apart (a resampled
+// record's step is not a whole number) at sampleS a record sample, cut at a
+// decimated capture's filter bandwidth bw (0: none). Its magnitudes are
+// written into mags, half as long as samples; stride is the Spec's.
 // TRLC-LINKS: REQ-DSO-070
-func specOf(samples []float64, stride int, sampleS, bw float64) Spec {
-	return specOfStep(samples, stride, float64(stride), sampleS, bw)
-}
-
-// specOfStep is specOf of samples step record samples apart (a resampled
-// record's step is not a whole number); stride is the Spec's.
-// TRLC-LINKS: REQ-DSO-070
-func specOfStep(samples []float64, stride int, step, sampleS, bw float64) Spec {
+func specOf(mags, samples []float64, sc *fftScratch, stride int, step, sampleS, bw float64) Spec {
 	n := len(samples)
-	mags, peak, peakK := Mags(samples)
+	peak, peakK := magsInto(mags, samples, sc.zr[:n/2], sc.zi[:n/2])
 	sp := Spec{Mags: mags, N: n, Stride: stride, Peak: peak, PeakK: peakK}
 	if sampleS > 0 {
 		sp.EffNyq = 0.5 / sampleS / step
@@ -824,31 +937,50 @@ func specOfStep(samples []float64, stride int, step, sampleS, bw float64) Spec {
 // spectrum has 1024 bins, more than the waterfall's columns.
 const RowFFT = 2048
 
+// RowBuf is the room SpectrumRows writes its rows into, reused by the next
+// call (at most 32 KB: MaxFFT/RowFFT rows). One waterfall owns it.
+type RowBuf struct {
+	specs []Spec
+	mags  []float64
+}
+
 // SpectrumRows is channel ch's record of frame f as spectrogram rows, oldest
 // first: the record in consecutive stretches, each transformed at RowFFT
 // points with the stride and span of the record's own spectrum (Spectrum),
 // so one capture paints several rows of the time it spans. A record whose
-// spectrum is shorter than two rows' gives that spectrum alone.
+// spectrum is shorter than two rows' gives that spectrum alone. The rows are
+// in buf and hold until the next call with it.
 // TRLC-LINKS: REQ-DSO-068, REQ-DSO-070
-func SpectrumRows(f *sample.Frame, ch int, sampleS float64) []Spec {
-	full, ok := Spectrum(f, ch, sampleS)
+func SpectrumRows(f *sample.Frame, ch int, sampleS float64, buf *RowBuf) []Spec {
+	p, ok := planSpectrum(f, ch)
 	if !ok {
 		return nil
 	}
-	src := Channel(f, ch, Valid(f))
-	n := full.N
-	if n > len(src) { // resampled onto the power above: the rows take the one below
+	n := p.n
+	if p.between { // resampled onto the power above: the rows take the one below
 		n /= 2
 	}
+	out := buf.specs[:0]
 	k := n / RowFFT
 	if k < 2 {
-		return []Spec{full}
+		full, _ := Spectrum(f, ch, sampleS) // it has a plan, so a spectrum
+		buf.specs = append(out, full)
+		return buf.specs
 	}
-	seg := RowFFT * full.Stride
-	out := make([]Spec, 0, k)
+	const bins = RowFFT / 2
+	if len(buf.mags) < k*bins {
+		buf.mags = make([]float64, k*bins)
+	}
+	src := Channel(f, ch, p.valid)
+	seg := RowFFT * p.stride
+	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert // the pool holds nothing else
+	samples := sc.samples[:RowFFT]
 	for i := range k {
-		out = append(out, specOf(BlockMeans(src[i*seg:(i+1)*seg], RowFFT, full.Stride), full.Stride, sampleS, f.Cond.BandwidthHz))
+		blockMeans(samples, src[i*seg:(i+1)*seg], p.stride)
+		out = append(out, specOf(buf.mags[i*bins:(i+1)*bins], samples, sc, p.stride, float64(p.stride), sampleS, f.Cond.BandwidthHz))
 	}
+	fftScratches.Put(sc)
+	buf.specs = out
 	return out
 }
 

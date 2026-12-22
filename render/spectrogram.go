@@ -36,13 +36,15 @@ const (
 // TRLC-LINKS: REQ-DSO-068
 type Spectrogram struct {
 	img     []Color    // sgRows rows of sgCols, a ring (imgRow)
-	mu565   sync.Mutex // the RGB565 rows: a screen grab blits beside the display
+	mu565   sync.Mutex // the image: a screen grab blits beside the display, which pushes rows
 	img565  []uint16   // img in RGB565, a row converted when an RGB565 canvas first shows it
 	ok565   []bool     // the rows of img565 that hold their img row
 	top     int        // the image row the newest row is on (imgRow)
 	effNyq  float64    // Hz at the right edge of the heatmap
 	rows    int        // rows painted so far (for the "warming up" hint)
 	floorDB float64    // colour-map floor (dB below the row peak)
+
+	rowBuf framecalc.RowBuf // room for a push's spectra
 }
 
 // NewSpectrogram allocates the waterfall image.
@@ -109,7 +111,7 @@ func (sg *Spectrogram) Push(f *sample.Frame, ch int, effNyq float64) {
 	if !(sampleS > 0) && effNyq > 0 {
 		sampleS = 0.5 / effNyq
 	}
-	rows := framecalc.SpectrumRows(f, ch, sampleS)
+	rows := framecalc.SpectrumRows(f, ch, sampleS, &sg.rowBuf)
 	n := 0
 	for _, sp := range rows {
 		if len(sp.Mags) >= 2 && sp.Peak > 0 {
@@ -120,6 +122,8 @@ func (sg *Spectrogram) Push(f *sample.Frame, ch int, effNyq float64) {
 	if n == 0 {
 		return
 	}
+	sg.mu565.Lock() // a screen grab gets the waterfall before the push or after it
+	defer sg.mu565.Unlock()
 	sg.effNyq = rows[n-1].SpanHz
 	sg.scroll(n)
 	for i := range n { // the newest (last) stretch on the top row
@@ -150,14 +154,13 @@ func (sg *Spectrogram) imgRow(r int) int {
 }
 
 // paintRow paints the half spectrum mags (peak its largest) on heatmap row
-// y (sgY0 the newest): column x is a frequency bin, dB a colour.
+// y (sgY0 the newest): column x is a frequency bin, dB a colour. The caller
+// holds mu565.
 // TRLC-LINKS: REQ-DSO-068
 func (sg *Spectrogram) paintRow(y int, mags []float64, peak float64) {
 	r := sg.imgRow(y - sgY0)
 	row := sg.img[r*sgCols : (r+1)*sgCols]
-	sg.mu565.Lock()
 	sg.ok565[r] = false
-	sg.mu565.Unlock()
 	half := len(mags)
 	floor := sg.floorDB
 	if !(floor < 0) { // NaN or >=0 would make invFloor Inf/NaN → poison the paint
@@ -185,10 +188,10 @@ func (sg *Spectrogram) paintRow(y int, mags []float64, peak float64) {
 // Clear blanks the waterfall.
 // TRLC-LINKS: REQ-DSO-068
 func (sg *Spectrogram) Clear() {
-	clear(sg.img)
 	sg.mu565.Lock()
+	defer sg.mu565.Unlock()
+	clear(sg.img)
 	clear(sg.ok565)
-	sg.mu565.Unlock()
 	sg.rows, sg.top = 0, 0
 }
 
@@ -197,6 +200,10 @@ func (sg *Spectrogram) Clear() {
 // SPECTRUM's marker when one is given.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-068, REQ-DSO-216
 func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bool, m *wsview.SpecPane) {
+	if sg != nil {
+		sg.mu565.Lock()
+		defer sg.mu565.Unlock()
+	}
 	if sg == nil || sg.rows == 0 {
 		msg := "SPECTROGRAM - FFT over time; needs a triggered signal"
 		DrawText(sf, (p.w-TextWidth(msg, 1))/2, p.y0+p.h/2, msg, colDim, 1)
@@ -210,8 +217,6 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 	}
 	// blit the heatmap region, nearest neighbour when the plot is smaller
 	if m, ok := sf.(*Image565); ok && x0 >= 0 && x1 <= m.w && y0 >= 0 && y1 <= m.h {
-		sg.mu565.Lock()
-		defer sg.mu565.Unlock()
 		// Row by row from the image's pixels: the full-screen plot is a
 		// straight copy, a smaller one maps its columns once.
 		w := m.s

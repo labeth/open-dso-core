@@ -60,7 +60,8 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	a.specVPC = vpc
-	db := make([]float64, len(sp.Mags))
+	// Reused by the next frame: like every reader of it, this holds amu.
+	db := slices.Grow(a.specDBV[:0], len(sp.Mags))[:len(sp.Mags)]
 	for k, m := range sp.Mags {
 		// a sine of amplitude A codes reads A*N/4 through the Hann window
 		db[k] = 20 * framecalc.Log10(4*m/float64(sp.N)*vpc/math.Sqrt2+1e-15)
@@ -79,7 +80,8 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	a.peaks, a.peaksN = anaPeaks(db, sp.BinHz, clampInt(s.peakN, 1, maxPeaks)), s.peakN
 	a.thd = anaHarmonics(a.peaks, 0) // against the largest peak
 	if len(db) > 2 {
-		a.floorDBV = median(db[1:])
+		a.specMed = append(a.specMed[:0], db[1:]...)
+		a.floorDBV = median(a.specMed)
 	}
 }
 

@@ -152,3 +152,26 @@ func BenchmarkMathLog10(b *testing.B) {
 }
 
 var sinkLog float64
+
+// A new record's spectrum, as each picture of SPECTRUM takes one a channel.
+// TRLC-LINKS: REQ-DSO-070
+func BenchmarkSpectrum(b *testing.B) {
+	f := refFrame(rand.New(rand.NewSource(1)), 20000)
+	b.ReportAllocs()
+	for b.Loop() {
+		f.Seq++
+		Spectrum(f, 0, f.SampleS)
+	}
+}
+
+// A new record's waterfall rows.
+// TRLC-LINKS: REQ-DSO-068
+func BenchmarkSpectrumRows(b *testing.B) {
+	f := refFrame(rand.New(rand.NewSource(1)), 20000)
+	var buf RowBuf
+	b.ReportAllocs()
+	for b.Loop() {
+		f.Seq++
+		SpectrumRows(f, 0, f.SampleS, &buf)
+	}
+}

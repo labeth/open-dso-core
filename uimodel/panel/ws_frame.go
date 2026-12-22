@@ -73,7 +73,8 @@ type anaState struct {
 	// SPECTRUM
 	specOK   bool
 	spec     framecalc.Spec
-	specDBV  []float64 // per bin, dBV (rms)
+	specDBV  []float64 // per bin, dBV (rms); written over by the next spectrum
+	specMed  []float64 // room for the noise floor's median of them
 	specCh   int
 	specVPC  float64 // the volts per code specDBV was read at
 	peaks    []Peak
@@ -523,13 +524,12 @@ func qtyMeas(p int, v float64) string {
 	return qty(v, measParams[p].unit, 3)
 }
 
-// median is the median of xs (NaN for none).
+// median is the median of s (NaN for none), which it reorders.
 // TRLC-LINKS: REQ-DSO-216
-func median(xs []float64) float64 {
-	if len(xs) == 0 {
+func median(s []float64) float64 {
+	if len(s) == 0 {
 		return math.NaN()
 	}
-	s := append([]float64(nil), xs...)
 	for _, v := range s {
 		if v != v { // NaN: sorting's order (NaN first) decides
 			slices.Sort(s)
