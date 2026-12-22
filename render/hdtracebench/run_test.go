@@ -3,6 +3,8 @@
 package hdtracebench
 
 import (
+	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +12,7 @@ import (
 
 // The benchmark draws every scene onto the page it is given and says whether
 // they were quick enough.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func TestRun(t *testing.T) {
 	if testing.Short() {
 		t.Skip("draws a deep record")
@@ -37,9 +39,27 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// A display's own back buffer and way to the screen are used, a chosen scene
+// alone is drawn, and Next can end the run.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
+func TestRunOnADisplay(t *testing.T) {
+	back, shown := make([]byte, PageBytes), 0
+	o := Options{
+		Back: back, Present: func() error { shown++; return nil }, Each: time.Nanosecond, Least: 2,
+		Scenes: Scenes()[:2], Next: func(s Scene) bool { return s.Name == Scenes()[0].Name },
+	}
+	ts := Run(io.Discard, o)
+	if len(ts) != 1 || ts[0].N != 2 {
+		t.Fatalf("%d scenes: %+v", len(ts), ts)
+	}
+	if shown < 2 || !slices.ContainsFunc(back, func(b byte) bool { return b != 0 }) {
+		t.Errorf("the display showed %d pictures of its own back buffer", shown)
+	}
+}
+
 // The verdict counts the time a picture takes and the slowest ones, and leaves
 // the stress scenes out.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func TestFast(t *testing.T) {
 	ok := Times{Picture: 19 * time.Millisecond, Worst: 39 * time.Millisecond}
 	slow := Times{Picture: 21 * time.Millisecond, Worst: 22 * time.Millisecond}

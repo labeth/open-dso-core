@@ -22,7 +22,7 @@ var hdTestGround = RGB(5, 10, 16)
 var hdFormat12 = sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Max: 0xfff0, Mid: 0x8000}
 
 // hdRecord is n samples of a ringing square on a sine, with spikes.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func hdRecord(n int, seed uint64) *sample.Trace {
 	r := rand.New(rand.NewPCG(seed, 1))
 	q := make([]uint16, n)
@@ -41,7 +41,7 @@ func hdRecord(n int, seed uint64) *sample.Trace {
 
 // checkTraces draws traces ts by the tracer and one after another by fine.go,
 // and wants the same page.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func checkTraces(t *testing.T, tr *HDTracer, p *HDPlot, what string) {
 	t.Helper()
 	got, want := NewImage32(&Metrics1024x600, hal.ARGB8888), NewImage32(&Metrics1024x600, hal.ARGB8888)
@@ -68,7 +68,7 @@ func checkTraces(t *testing.T, tr *HDTracer, p *HDPlot, what string) {
 // pixelCanvas hides an Image32 from the paths that write its memory.
 type pixelCanvas struct{ *Image32 }
 
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func hdPixelsApart(a, b *Image32) int {
 	n := 0
 	for i, v := range a.pix {
@@ -82,7 +82,7 @@ func hdPixelsApart(a, b *Image32) int {
 // Four traces have the pixels of fine.go, drawn one after the other: in every
 // width of the touch layout, dense and sparse, zoomed, coupled, inverted, with
 // the window anywhere on the record.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326, REQ-DSO-096
 func TestHDTracesMatchFine(t *testing.T) {
 	recs := map[int][4]*sample.Trace{}
 	for _, n := range []int{300, 1700, 20000} {
@@ -116,7 +116,7 @@ func TestHDTracesMatchFine(t *testing.T) {
 
 // A record of other words has the pixels of its 8-bit view with the Q8.8
 // words, though no copy of it is made.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func TestHDTracesReadEveryFormat(t *testing.T) {
 	base := hdRecord(9000, 5)
 	base.Held = nil
@@ -155,7 +155,7 @@ func TestHDTracesReadEveryFormat(t *testing.T) {
 
 // A peak-detect record's columns reach from its least to its greatest value,
 // joined where they do not touch, and no pixel is missing between.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func TestHDEnvelope(t *testing.T) {
 	const pairs = 5000
 	tr := sample.Trace{Format: hdFormat12, Valid: 2 * pairs, CodesPerDiv: 30 * 256}
@@ -203,7 +203,7 @@ func TestHDEnvelope(t *testing.T) {
 
 // The halo lies on the free pixels above, below and left of the line, and
 // changes no pixel of a line.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func TestHDHalo(t *testing.T) {
 	r := image.Rect(19, 50, 823, 530)
 	line, halo := RGB(250, 250, 0), RGB(60, 60, 10)
@@ -234,7 +234,7 @@ func TestHDHalo(t *testing.T) {
 // An old trace fades with time, step by step toward the ground, in its own
 // hue and under the new trace, and is gone when its time is up; for ever, it
 // stays; and a cleared or resized plot has none.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func TestHDAfterglow(t *testing.T) {
 	r := image.Rect(19, 50, 823, 530)
 	flat := func(w uint16) *sample.Trace {
@@ -290,7 +290,7 @@ func TestHDAfterglow(t *testing.T) {
 }
 
 // Nothing to draw, or a plot off the canvas, draws nothing it should not.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func TestHDNothingToDraw(t *testing.T) {
 	im := NewImage32(&Metrics1024x600, hal.ARGB8888)
 	var d HDTracer
@@ -307,7 +307,7 @@ func TestHDNothingToDraw(t *testing.T) {
 
 // The columns' extremes are those of a plain search, for every length and
 // alignment of a column.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func TestHDMinMax(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	s := make([]uint16, 3000)
@@ -342,7 +342,7 @@ func TestHDMinMax(t *testing.T) {
 
 // A window in parts of the record is the same one in samples; one that means
 // a whole sample is that sample, whatever the division's rounding.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func TestHDSetWindow(t *testing.T) {
 	var p HDPlot
 	for i := range 1000 {

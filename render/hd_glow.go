@@ -38,7 +38,7 @@ type hdShades struct {
 const hdGlowMax, hdGlowMin = 176, 40
 
 // clear forgets every pixel.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (g *hdGlow) clear() {
 	for y := g.y0; y <= g.y1 && y < len(g.used); y++ {
 		if g.used[y] {
@@ -51,7 +51,7 @@ func (g *hdGlow) clear() {
 
 // start takes the time since the last picture off the levels and looks up
 // the shades for plot p's first n traces.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (g *hdGlow) start(p *HDPlot, n int) {
 	g.on = p.Persist > 0
 	w, h := min(p.R.Dx(), MaxW), p.R.Dy()
@@ -94,7 +94,7 @@ func (g *hdGlow) start(p *HDPlot, n int) {
 }
 
 // shades makes the colour of every byte.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (g *hdGlow) shades() {
 	gr, gg, gb := g.of.ground.channels()
 	for b := range g.shade {
@@ -107,7 +107,7 @@ func (g *hdGlow) shades() {
 
 // fade ages the pixels of row y, but those just drawn (fresh), and draws what
 // is left of them where the row is free.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (g *hdGlow) fade(page *hdPage, y int, fresh, cover []uint64) {
 	if !g.used[y] {
 		return
@@ -135,7 +135,7 @@ func (g *hdGlow) fade(page *hdPage, y int, fresh, cover []uint64) {
 }
 
 // put notes the fresh pixels m of mask word k in row y, drawn by trace i.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (g *hdGlow) put(y, k int, m uint64, i int) {
 	if !g.used[y] {
 		g.used[y] = true

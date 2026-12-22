@@ -37,8 +37,19 @@ type Options struct {
 	// Page is the mapped framebuffer, PageBytes long; nil: ordinary memory,
 	// which a copy reaches faster than a scope's screen.
 	Page []byte
+	// Back and Present are a display's own back buffer, PageBytes long, and
+	// its way from there to the screen; without Present, Page is used.
+	Back    []byte
+	Present func() error
 	// Each is the time a scene is drawn for; 0: two seconds.
 	Each time.Duration
+	// Least is how many pictures of a scene are drawn whatever the time; 0:
+	// twenty.
+	Least int
+	// Scenes are the scenes drawn; nil: Scenes().
+	Scenes []Scene
+	// Next is told of every scene before it is made ready; false ends the run.
+	Next func(Scene) bool
 }
 
 // Times are a scene's times a picture, medians but for Worst.
@@ -53,16 +64,16 @@ type Times struct {
 }
 
 // Rate is the pictures a second one core draws, doing nothing else.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t Times) Rate() float64 { return float64(time.Second) / float64(max(t.Picture, 1)) }
 
 // Share is the part of a core that WantRate pictures a second take.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t Times) Share() float64 { return WantRate / t.Rate() }
 
 // Fast reports whether every scene but the stress ones is drawn within its
 // share, its slowest pictures in the time of one.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func Fast(ts []Times) bool {
 	for _, t := range ts {
 		if !t.Scene.Stress && (t.Share() > WantShare || t.Worst > time.Second/WantRate) {
@@ -75,7 +86,7 @@ func Fast(ts []Times) bool {
 // Run draws every scene for a while as the display does (a canvas, copied to
 // the framebuffer's back buffer, copied to the screen), writes a table to w
 // and returns the times.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func Run(w io.Writer, o Options) []Times {
 	page := o.Page
 	if len(page) < PageBytes {
@@ -85,12 +96,19 @@ func Run(w io.Writer, o Options) []Times {
 	if each <= 0 {
 		each = 2 * time.Second
 	}
-	r := newRig(page)
+	scenes := o.Scenes
+	if scenes == nil {
+		scenes = Scenes()
+	}
+	r := newRig(page, o)
 	_, _ = fmt.Fprintf(w, "interface %s, ground %s, copy to the back buffer %s, copy to the screen %s\n\n",
 		ms(r.ui), ms(r.median(r.ground)), ms(r.median(r.toBack)), ms(r.median(r.toPage)))
 	_, _ = fmt.Fprintf(w, "%-22s %9s %9s %9s %9s %8s\n", "four channels", "traces", "picture", "1 in 20", "a second", "core")
 	var out []Times
-	for _, s := range Scenes() {
+	for _, s := range scenes {
+		if o.Next != nil && !o.Next(s) {
+			break
+		}
 		t := r.scene(s, each)
 		out = append(out, t)
 		note := ""
@@ -108,7 +126,7 @@ func Run(w io.Writer, o Options) []Times {
 }
 
 // ms is d in milliseconds.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func ms(d time.Duration) string { return fmt.Sprintf("%.2f ms", float64(d)/1e6) }
 
 // rig is the display Run draws on.
@@ -116,15 +134,23 @@ type rig struct {
 	canvas *render.Image32
 	back   []byte
 	page   []byte
+	show   func() error  // the display's own way to the screen; nil: page
+	least  int           // pictures a scene, at least
 	ui     time.Duration // the interface around a plot
 }
 
 // newRig times the interface: the dearest of today's touch workspaces, its
 // plot left to the hardware. The new one's head, dock and drawer take its place
 // when they are drawn.
-// TRLC-LINKS: REQ-DSO-021
-func newRig(page []byte) *rig {
-	r := &rig{canvas: render.NewImage32(&render.Metrics1024x600, hal.ARGB8888), back: make([]byte, PageBytes), page: page[:PageBytes]}
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
+func newRig(page []byte, o Options) *rig {
+	r := &rig{canvas: render.NewImage32(&render.Metrics1024x600, hal.ARGB8888), back: o.Back, page: page[:PageBytes], show: o.Present, least: o.Least}
+	if len(r.back) < PageBytes {
+		r.back = make([]byte, PageBytes)
+	}
+	if r.least <= 0 {
+		r.least = leastPictures
+	}
 	for _, s := range rendertest.TouchScenes() {
 		if s.Name != "touch_scope" && s.Name != "touch_bus_packets" && s.Name != "touch_measure" {
 			continue
@@ -137,9 +163,9 @@ func newRig(page []byte) *rig {
 }
 
 // median is do's median time.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (r *rig) median(do func()) time.Duration {
-	ts := make([]time.Duration, leastPictures)
+	ts := make([]time.Duration, r.least)
 	for i := range ts {
 		t0 := time.Now()
 		do()
@@ -150,26 +176,33 @@ func (r *rig) median(do func()) time.Duration {
 }
 
 // ground paints the plot.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (r *rig) ground() { r.canvas.Fill(Ground) }
 
 // toBack copies the canvas to the framebuffer's back buffer, as
 // scopeapp's screen does.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (r *rig) toBack() { copy(r.back, r.canvas.Pix) }
 
-// toPage copies the back buffer to the screen, as the board does.
-// TRLC-LINKS: REQ-DSO-021
-func (r *rig) toPage() { copy(r.page, r.back) }
+// toPage copies the back buffer to the screen, as the board does. A display
+// that fails to is not timed the worse for it: its owner sees the error.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
+func (r *rig) toPage() {
+	if r.show != nil {
+		_ = r.show()
+		return
+	}
+	copy(r.page, r.back)
+}
 
 // scene draws scene s for a time.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (r *rig) scene(s Scene, each time.Duration) Times {
 	p := New(s)
 	r.ground()
 	p.Next(r.canvas) // the first picture finds its buffers
 	var traces, whole []time.Duration
-	for t0 := time.Now(); len(whole) < leastPictures || time.Since(t0) < each; {
+	for t0 := time.Now(); len(whole) < r.least || time.Since(t0) < each; {
 		a := time.Now()
 		r.ground()
 		b := time.Now()

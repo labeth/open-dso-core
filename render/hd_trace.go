@@ -66,7 +66,7 @@ type HDPlot struct {
 
 // SetWindow shows the part w of the record (touchui.View.Window: 0 its
 // start, 1 its end), of n samples.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (p *HDPlot) SetWindow(n int, w [2]float64) {
 	p.From = w[0] * float64(n)
 	if r := math.Round(p.From); math.Abs(r-p.From) < 1e-6 { // a whole sample stays one
@@ -126,12 +126,12 @@ type hdIndex struct {
 }
 
 // Clear forgets the afterglow: the settings changed, old traces mean nothing.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t *HDTracer) Clear() { t.glow.clear() }
 
 // Draw draws the plot's traces, over what is on the canvas. It leaves every
 // other pixel as it is.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t *HDTracer) Draw(sf Canvas, p *HDPlot) {
 	w, h := min(p.R.Dx(), MaxW), p.R.Dy()
 	if w <= 0 || h <= 0 || h > math.MaxInt16-2 {
@@ -148,7 +148,7 @@ func (t *HDTracer) Draw(sf Canvas, p *HDPlot) {
 }
 
 // resize gives the tracer room for w columns and h rows.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t *HDTracer) resize(sf Canvas, w, h int) {
 	if t.w == w && t.h == h {
 		return
@@ -162,7 +162,7 @@ func (t *HDTracer) resize(sf Canvas, w, h int) {
 }
 
 // room gives the lane its buffers for w columns and h rows.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (l *hdLane) room(w, h, words int) {
 	if len(l.top) == w {
 		return
@@ -176,7 +176,7 @@ func (l *hdLane) room(w, h, words int) {
 }
 
 // prepare works out the rows each column of trace tr covers and marks them.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326, REQ-DSO-096
 func (t *HDTracer) prepare(l *hdLane, tr *HDTrace, p *HDPlot) {
 	l.y0, l.y1 = 1, 0 // nothing
 	if tr.Rec == nil {
@@ -221,7 +221,7 @@ type hdTable struct {
 }
 
 // rowsOf is the mapping for trace tr.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326, REQ-DSO-096
 func (t *HDTracer) rowsOf(tr *HDTrace, mean float64) hdRows {
 	r := hdRows{
 		view: wordView{cpl: tr.Cpl, inv: tr.Inv, mean: mean}, z: float64(max(tr.Zoom, 1)), p: &t.plot,
@@ -243,14 +243,14 @@ func (t *HDTracer) rowsOf(tr *HDTrace, mean float64) hdRows {
 // hdDirect reports whether trace tr's words are Q8.8 as they are: a
 // converter's whose codes stand left-aligned about 0x8000, or words the lane
 // reads as Q8.8 already.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func hdDirect(tr *sample.Trace) bool {
 	f := &tr.Format
 	return f.Storage != sample.U16 || f.Mid == sample.Mid8<<8 && int(f.Bits)+int(f.Shift)+int(f.Frac) == 16
 }
 
 // code is word w on the 8-bit view, coupled and inverted.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326, REQ-DSO-096
 func (r *hdRows) code(w uint16) float64 {
 	if !r.direct {
 		w = r.format.Q88(uint32(w))
@@ -259,13 +259,13 @@ func (r *hdRows) code(w uint16) float64 {
 }
 
 // at is the row of a code of the 8-bit view, as drawFineTraceID's.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (r *hdRows) at(code float64) int16 {
 	return int16(r.p.sy(sample.Mid8 + (code-sample.Mid8)*r.z)) //nolint:gosec // a plot row
 }
 
 // of is the row of word w.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (r *hdRows) of(w uint16) int16 {
 	if r.table != nil && w&15 == 0 {
 		return r.table[w>>4]
@@ -274,12 +274,12 @@ func (r *hdRows) of(w uint16) int16 {
 }
 
 // far is of worked out.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (r *hdRows) far(w uint16) int16 { return r.at(r.code(w)) }
 
 // words are trace tr's samples as the lane reads them: a 16-bit record's own
 // (no copy), an 8-bit one's precision words, or its codes widened.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (l *hdLane) words(tr *sample.Trace) []uint16 {
 	if tr.Format.Storage == sample.U16 {
 		return tr.Codes16[:min(max(tr.Valid, 0), len(tr.Codes16))]
@@ -302,7 +302,7 @@ func (l *hdLane) words(tr *sample.Trace) []uint16 {
 // record finds the rows of a record's samples: each column's extent joined
 // to the last column's end, or with few samples the line through them. It
 // reports whether there is anything.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326, REQ-DSO-096
 func (t *HDTracer) record(l *hdLane, tr *HDTrace, p *HDPlot) bool {
 	q := l.words(tr.Rec)
 	n := len(q)
@@ -338,7 +338,7 @@ func (t *HDTracer) record(l *hdLane, tr *HDTrace, p *HDPlot) bool {
 }
 
 // hdMean is the mean of trace tr's words q as Q8.8.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326, REQ-DSO-096
 func hdMean(tr *sample.Trace, q []uint16) float64 {
 	m := meanQ16(q)
 	if hdDirect(tr) {
@@ -350,7 +350,7 @@ func hdMean(tr *sample.Trace, q []uint16) float64 {
 // find works out the columns' samples: span samples from left on, across a
 // record of n. The last ones found are kept: the channels of a frame share
 // them.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (d *hdIndex) find(n int, left, span float64) {
 	w := len(d.lo)
 	if d.n == n && d.w == w && d.left == left && d.span == span {
@@ -367,7 +367,7 @@ func (d *hdIndex) find(n int, left, span float64) {
 }
 
 // dense finds each column's rows from its extremes.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (l *hdLane) dense(rows *hdRows) {
 	mn, mx := l.mn, l.mx
 	if rows.view.inv {
@@ -383,7 +383,7 @@ func (l *hdLane) dense(rows *hdRows) {
 // line finds each column's rows from the line through the samples (interp),
 // or through the nearest one of each column. A step between two columns is
 // shared by them, as stepLinePx draws it.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (l *hdLane) line(q []uint16, rows *hdRows, left, span float64, interp bool) {
 	n, w := len(q), float64(len(l.top))
 	prev := int16(0)
@@ -410,7 +410,7 @@ func (l *hdLane) line(q []uint16, rows *hdRows, left, span float64, interp bool)
 }
 
 // markHeld notes the columns whose sample no capture covered.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (l *hdLane) markHeld(tr *sample.Trace, n int, left, span float64, w int) {
 	l.anyHeld = false
 	if len(tr.Held) < n {
@@ -427,7 +427,7 @@ func (l *hdLane) markHeld(tr *sample.Trace, n int, left, span float64, w int) {
 
 // hdEnvelopeLen is how many pairs of extremes trace tr's display envelope
 // has.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func hdEnvelopeLen(tr *sample.Trace) int {
 	return max(min(len(tr.Min16), len(tr.Max16)), min(len(tr.Min8), len(tr.Max8)))
 }
@@ -436,7 +436,7 @@ func hdEnvelopeLen(tr *sample.Trace) int {
 // of each column. Peak pairs lie two codes apart, so the plot's window counts
 // them by halves; an envelope without codes is the whole screen's. A column
 // that would not touch the one before it reaches for it.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t *HDTracer) envelope(l *hdLane, tr *HDTrace, p *HDPlot) {
 	n := hdEnvelopeLen(tr.Rec)
 	left, span := 0.0, float64(n)
@@ -477,7 +477,7 @@ func (t *HDTracer) envelope(l *hdLane, tr *HDTrace, p *HDPlot) {
 }
 
 // mark puts each column's two marks into the rows' lists.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (l *hdLane) mark() {
 	clear(l.head)
 	y0, y1 := l.top[0], l.bot[0]
@@ -495,7 +495,7 @@ func (l *hdLane) mark() {
 }
 
 // step moves the lane's masks a row down: ahead becomes row y.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (l *hdLane) step(y int) {
 	l.prev, l.cur, l.ahead = l.cur, l.ahead, l.prev
 	copy(l.ahead, l.cur)
@@ -510,7 +510,7 @@ func (l *hdLane) step(y int) {
 
 // rows draws the first n lanes, going down, and where they leave room the
 // afterglow.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t *HDTracer) rows(page *hdPage, n int) {
 	y0, y1 := t.glow.y0, t.glow.y1
 	for i := range t.lanes[:n] {
@@ -529,7 +529,7 @@ func (t *HDTracer) rows(page *hdPage, n int) {
 
 // row draws the lanes' pixels of row y, the top one first: what it covers the
 // others leave out.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t *HDTracer) row(page *hdPage, y, n int) {
 	clear(t.cover)
 	clear(t.fresh)
@@ -552,7 +552,7 @@ func (t *HDTracer) row(page *hdPage, y, n int) {
 }
 
 // paintLine draws lane l's own pixels of the row.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t *HDTracer) paintLine(page *hdPage, l *hdLane, y, i int) {
 	cover := t.cover[:len(l.cur)]
 	for k, m := range l.cur {
@@ -577,7 +577,7 @@ func (t *HDTracer) paintLine(page *hdPage, l *hdLane, y, i int) {
 
 // paintHalo draws what is left free a pixel above, below and left of the
 // line. Not right of it: an edge is two pixels wide with its halo.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (t *HDTracer) paintHalo(page *hdPage, l *hdLane) {
 	cur := l.cur
 	prev, ahead, cover := l.prev[:len(cur)], l.ahead[:len(cur)], t.cover[:len(cur)]
@@ -606,7 +606,7 @@ type hdPage struct {
 }
 
 // hdPageOf is rectangle r of canvas sf.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func hdPageOf(sf Canvas, r image.Rectangle) hdPage {
 	p := hdPage{sf: sf, x0: r.Min.X, y0: r.Min.Y, w: min(r.Dx(), MaxW)}
 	if m, ok := sf.(*Image32); ok && r.In(image.Rect(0, 0, m.w, m.h)) {
@@ -616,7 +616,7 @@ func hdPageOf(sf Canvas, r image.Rectangle) hdPage {
 }
 
 // row makes y the row drawn.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (p *hdPage) row(y int) {
 	p.y = y
 	if p.pix != nil {
@@ -625,7 +625,7 @@ func (p *hdPage) row(y int) {
 }
 
 // paint draws the pixels of mask word k (bit 0 is column 64k) in colour c.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (p *hdPage) paint(k int, m uint64, c Color) {
 	if p.pix != nil {
 		hdRuns(p.line[64*k:], m, uint32(c)|p.opaque)
@@ -638,7 +638,7 @@ func (p *hdPage) paint(k int, m uint64, c Color) {
 
 // hdRuns writes v where m has bits: the short runs of an edge or a halo bit
 // by bit, a longer one at once.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func hdRuns[P uint8 | uint32](px []P, m uint64, v P) {
 	if len(px) < 64 { // the row's last columns
 		for ; m != 0; m &= m - 1 {
@@ -664,7 +664,7 @@ func hdRuns[P uint8 | uint32](px []P, m uint64, v P) {
 }
 
 // set draws one pixel.
-// TRLC-LINKS: REQ-DSO-021
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
 func (p *hdPage) set(x int, c Color) {
 	if p.pix == nil {
 		p.sf.SetPixel(p.x0+x, p.y0+p.y, c)
