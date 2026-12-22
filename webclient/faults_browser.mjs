@@ -181,6 +181,19 @@ add("still", async (t, { page }) => {
   t.ok(!moved.length, "a reading that changes width moves nothing beside it: " + moved.join(" "));
 });
 
+add("slotsave", async (t, { page }) => {
+  t.ok((await api("/api/setup", { op: "save", slot: 3 })).ok, "slot 03 holds a setup");
+  const saves = [];
+  page.on("request", (q) => { if (q.url().endsWith("/api/setup") && q.method() === "POST") saves.push(q.postDataJSON()); });
+  await page.click("#allBtn");
+  await page.selectOption("#allSlot", "3");
+  await page.click("#allSave");
+  await t.until(() => page.evaluate(() => { const c = document.getElementById("slotConfirm"); return !c.hidden && c.getClientRects().length > 0 && /Replace slot 03/.test(c.textContent); }), "Save in All settings asks before it replaces slot 03", 5000);
+  t.ok(!saves.length, "and has written nothing: " + JSON.stringify(saves));
+  await page.click("#slotConfirmYes");
+  await t.until(() => saves.length === 1 && saves[0].slot === 3, "the review's Replace saves it", 5000);
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

@@ -222,7 +222,13 @@ function allBuild() {
     `<button type="button" class="xs" id="allSave">Save</button><button type="button" class="xs" id="allRecall">Recall</button></span></div></div>`;
   list.appendChild(sec);
   // TRLC-LINKS: REQ-DSO-219
-  $("allSave").onclick = () => setupOp("save", +$("allSlot").value);
+  $("allSave").onclick = () => {
+    // through the Setups editor: it shows the slots, and an occupied one is
+    // replaced only after its review
+    openEditor("p-setups", $("setupsBtn"));
+    setupsPick(+$("allSlot").value, false);
+    return setupsSave();
+  };
   // TRLC-LINKS: REQ-DSO-219
   $("allRecall").onclick = () => setupOp("recall", +$("allSlot").value);
   syncMirrors();
