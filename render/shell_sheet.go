@@ -355,10 +355,9 @@ func drawTab(sf Canvas, x, w, y int, name string, c Color) {
 		return
 	}
 	if uiTextSeen != nil {
-		uiTextSeen(sf, x, y, name, c, fAxis)
+		uiTextSeen(sf, x, y, strings.Clone(name), c, fAxis) // a copy, as in UIText
 	}
-	name = capitals(name)
-	t := fitOwn(name, fAxis, w)
+	t := fitOwn(name, fAxis, w, capitals(name))
 	drawOwn(sf, x+(w-t.w)/2, y, name, c, fAxis, t)
 }
 

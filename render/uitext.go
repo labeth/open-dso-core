@@ -80,7 +80,7 @@ func UIText(sf Canvas, x, y int, s string, c Color, f Face) int {
 	}
 	if own != nil {
 		w := UIWidth(s, f)
-		drawOwn(sf, x, y, s, c, f, fitOwn(s, f, w))
+		drawOwn(sf, x, y, s, c, f, fitOwn(s, f, w, false))
 		return x + w
 	}
 	ft := uiFace(f)
@@ -103,7 +103,7 @@ func UITextRight(sf Canvas, xr, y int, s string, c Color, f Face) int {
 	w := UIWidth(s, f)
 	x := xr - w
 	if own != nil {
-		x = xr - fitOwn(s, f, w).w
+		x = xr - fitOwn(s, f, w, false).w
 	}
 	UIText(sf, x, y, s, c, f)
 	return xr - w
@@ -114,7 +114,7 @@ func UITextRight(sf Canvas, xr, y int, s string, c Color, f Face) int {
 func UITextMid(sf Canvas, xm, y int, s string, c Color, f Face) {
 	w := UIWidth(s, f)
 	if own != nil {
-		w = fitOwn(s, f, w).w
+		w = fitOwn(s, f, w, false).w
 	}
 	UIText(sf, xm-w/2, y, s, c, f)
 }

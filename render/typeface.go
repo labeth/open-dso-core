@@ -4,6 +4,7 @@ package render
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/labeth/open-dso-core/design"
 )
@@ -49,51 +50,95 @@ func drawnFace(f Face) *design.UIFace {
 // than the gap to what is beside it.
 const ownSlack = 2
 
+// ownWord is that for a word of three letters or less, too few to stand
+// closer ("it)").
+const ownWord = 5
+
 // ownSpace is the narrowest a space gets, one less where the letters would
-// touch otherwise.
-const ownSpace = 4
+// touch otherwise; ownDot one beside a "·", which parts the words by itself.
+const (
+	ownSpace = 4
+	ownDot   = 2
+)
 
 // fit is how one text goes into its room.
 type fit struct {
-	w     int // its width as drawn
-	glyph int // the width of its glyphs but the spaces, at their own advance
-	room  int // the room for those
-	space int // how much each space gives up
+	w     int  // its width as drawn
+	glyph int  // the width of its glyphs but the spaces, at their own advance
+	room  int  // the room for those
+	space int  // how much each space gives up
+	dot   int  // and each space beside a "·"
+	caps  bool // in capitals
 }
 
-// fitOwn fits s in face f of the typeface shown into w columns: the spaces
-// give way first, then all glyphs stand a little closer. It depends on the
-// text's letters only, not on its figures, which are all as wide: a reading
-// stands still while it changes.
+// ownGlyph is r's glyph in ft, as a capital with caps.
 // TRLC-LINKS: REQ-DSO-324
-func fitOwn(s string, f Face, w int) fit {
+func ownGlyph(ft *design.UIFace, r rune, caps bool) *design.UIGlyph {
+	if caps {
+		r = unicode.ToUpper(r)
+	}
+	return ft.Glyph(r)
+}
+
+// besideDot reports that the space at s[i] is beside a "·"; last is the rune
+// before it.
+// TRLC-LINKS: REQ-DSO-324
+func besideDot(s string, i int, last rune) bool {
+	return last == '·' || strings.HasPrefix(s[i+1:], "·")
+}
+
+// fitOwn fits s, in capitals with caps, in face f of the typeface shown into
+// w columns: the spaces beside a "·" give way first, then the other spaces,
+// then all glyphs stand a little closer. It depends on the text's letters
+// only, not on its figures, which are all as wide: a reading stands still
+// while it changes.
+// TRLC-LINKS: REQ-DSO-324
+func fitOwn(s string, f Face, w int, caps bool) fit {
 	ft := own.Faces[f]
-	all, spaces := 0, 0
-	for _, r := range s {
-		if g := ft.Glyph(r); g != nil {
+	all, spaces, dots := 0, 0, 0
+	last := rune(0)
+	for i, r := range s {
+		if g := ownGlyph(ft, r, caps); g != nil {
 			all += int(g.Adv)
-			if r == ' ' {
+			switch {
+			case r != ' ':
+			case besideDot(s, i, last):
+				dots++
+			default:
 				spaces++
 			}
 		}
+		last = r
 	}
 	adv := int(ft.Glyph(' ').Adv)
-	ft1 := fit{w: all, glyph: all - spaces*adv}
-	ft1.room = ft1.glyph
-	if over := all - w - ownSlack; over > 0 {
-		if spaces > 0 {
-			ft1.space = min((over+spaces-1)/spaces, max(0, adv-ownSpace))
-		}
-		if over -= spaces * ft1.space; over*8 > ft1.glyph && spaces > 0 { // an eighth: letters would touch
-			ft1.space++
-			over -= spaces
-		}
-		if over > 0 {
-			ft1.room = max(0, ft1.glyph-over)
-		}
-		ft1.w = spaces*(adv-ft1.space) + ft1.room
+	t := fit{w: all, glyph: all - (spaces+dots)*adv, caps: caps}
+	t.room = t.glyph
+	over := all - w - ownSlack
+	if len(s) <= 3 && spaces+dots == 0 {
+		over = all - w - ownWord
 	}
-	return ft1
+	if over <= 0 {
+		return t
+	}
+	give := func(n, least int) int { // what each of n spaces gives up
+		if n == 0 || over <= 0 {
+			return 0
+		}
+		g := min((over+n-1)/n, max(0, adv-least))
+		over -= n * g
+		return g
+	}
+	t.dot = give(dots, ownDot)
+	t.space = give(spaces, ownSpace)
+	if over*8 > t.glyph && spaces > 0 { // an eighth: letters would touch
+		t.space++
+		over -= spaces
+	}
+	if over > 0 {
+		t.room = max(0, t.glyph-over)
+	}
+	t.w = (spaces+dots)*adv - spaces*t.space - dots*t.dot + t.room
+	return t
 }
 
 // uiGlyphSeen, set by tests only, sees where drawOwn puts each glyph of the
@@ -109,13 +154,18 @@ func drawOwn(sf Canvas, x, y int, s string, c Color, f Face, t fit) {
 		unit = unitStart(s)
 	}
 	at := 0 // over the glyphs but the spaces
+	last := rune(0)
 	for i, r := range s {
-		g := ft.Glyph(r)
+		g, before := ownGlyph(ft, r, t.caps), last
+		last = r
 		if g == nil {
 			continue
 		}
 		if r == ' ' {
 			x += int(g.Adv) - t.space
+			if besideDot(s, i, before) {
+				x += t.space - t.dot
+			}
 			continue
 		}
 		gx := x + at
@@ -154,15 +204,14 @@ func unitStart(s string) int {
 // capital labels writes it in capitals. It returns the layout's x after s.
 // TRLC-LINKS: REQ-DSO-324
 func UILabel(sf Canvas, x, y int, s string, c Color, f Face) int {
-	if own == nil || !own.Caps {
+	if !capitals(s) {
 		return UIText(sf, x, y, s, c, f)
 	}
 	if uiTextSeen != nil {
-		uiTextSeen(sf, x, y, s, c, f)
+		uiTextSeen(sf, x, y, strings.Clone(s), c, f) // a copy, as in UIText
 	}
 	w := UIWidth(s, f)
-	t := capitals(s)
-	drawOwn(sf, x, y, t, c, f, fitOwn(t, f, w+labelRoom))
+	drawOwn(sf, x, y, s, c, f, fitOwn(s, f, w+labelRoom, true))
 	return x + w
 }
 
@@ -170,12 +219,10 @@ func UILabel(sf Canvas, x, y int, s string, c Color, f Face) int {
 // value or a caption never starts nearer.
 const labelRoom = 6
 
-// capitals is s as a typeface with capital labels writes it. A letter after
-// a figure or beside "µ" is a unit and stays as it is.
+// capitals reports that the typeface shown writes the label s in capitals.
+// One with a Greek letter keeps its case: "µ" is a unit's, "Δ" and "σ" name
+// a figure.
 // TRLC-LINKS: REQ-DSO-324
-func capitals(s string) string {
-	if own == nil || !own.Caps || strings.ContainsAny(s, "µΔσ") {
-		return s
-	}
-	return strings.ToUpper(s)
+func capitals(s string) bool {
+	return own != nil && own.Caps && !strings.ContainsAny(s, "µΔσ")
 }
