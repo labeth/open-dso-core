@@ -94,13 +94,21 @@ export async function run(body) {
   process.exit(fails ? 1 : 0);
 }
 
-// patient lengthens a page's own deadlines by SLOW.
+// patient lengthens a page's own deadlines by SLOW, and lets a route's handler
+// outlive its route.
 // TRLC-LINKS: REQ-DSO-180
 export function patient(page) {
   page.setDefaultTimeout(30000 * SLOW);
   const wait = page.waitForFunction.bind(page);
   // TRLC-LINKS: REQ-DSO-180
   page.waitForFunction = (fn, arg, o) => wait(fn, arg, o && o.timeout ? { ...o, timeout: o.timeout * SLOW } : o);
+  // A handler still at work when its route is removed or its page closes has no
+  // one left to answer: its error would end the driver between two checks.
+  const route = page.route.bind(page);
+  // TRLC-LINKS: REQ-DSO-180
+  page.route = (glob, fn, o) => route(glob, async (r, q) => {
+    try { await fn(r, q); } catch (e) { if (!/already handled|has been closed|context disposed|aborted/i.test(e.message)) throw e; }
+  }, o);
   return page;
 }
 
