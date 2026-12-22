@@ -847,7 +847,10 @@ async function sheetsFollow() {
     if (win && win.Value !== undefined && typeof fftWinFollow === "function") fftWinFollow(+win.Value); // the spectra's window
     const clock = rows["bus.spi_clock"];
     if (clock && typeof stShowClock === "function") stShowClock(+clock.Value || 0, clock.Text); // MHz in the field, Auto's rate as its placeholder
-    sheetsSeqSeen = seq;
+    // a control the user has hold of kept its own value: asked for again, or a
+    // change made on the scope just after one made here never showed
+    const ids = SHEET_FOLLOW.concat(SKINROWS).map(([id]) => id).concat("pkCh", "fftN", "fftWin");
+    if (!ids.some((id) => $(id) && held($(id)))) sheetsSeqSeen = seq;
   } catch (e) { /* the next status poll tries again */ } finally { sheetsBusy = false; }
 }
 

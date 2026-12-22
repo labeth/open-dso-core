@@ -488,7 +488,7 @@ run(async (t) => {
     await P.until(async () => { const r = await rows(); return !zero(r["trig.level"].Text) && !zero(r["ch1.offset"].Text); }, "the level and CH1's offset off 0 V");
     await P.tap('[data-tabbar="keys"]');
     await P.tap('[data-k="triglvlpush"]');
-    P.ok(await P.text('[data-k="triglvlpush"] small') === "50 %", "Level push says what it does on the scope: 50 %");
+    P.ok(await P.text('[data-k="triglvlpush"] .sub') === "50 %", "Level push says what it does on the scope: 50 %");
     await P.until(async () => (await P.toast()) === "Set to 50 %: no signal on C1", "without a signal the phone shows the scope's own notice");
     await P.tap('[data-k="ch1pospush"]');
     await P.until(async () => zero((await rows())["ch1.offset"].Text), "CH1 Position push puts the offset to 0 V");
@@ -518,7 +518,7 @@ run(async (t) => {
     await clearToast();
     await P.tap('[data-k="force"]');
     await sleep(600);
-    P.ok((await P.toast()) === "", "Force changes nothing the phone could read back: no toast of its own (" + await P.toast() + ")");
+    P.ok((await P.toast()) === "Force: this scope has no forced trigger", "Force on a scope without one: the scope's notice, no text of the phone's own (" + await P.toast() + ")");
     // SCOPE's Adjust is free until its push takes the value set last in a sheet, by its id: CH2's Offset and
     // V/div, not CH1's; the push lets go of it again
     for (const id of ["ch2.offset", "ch2.vdiv"]) {
