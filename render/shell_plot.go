@@ -427,30 +427,39 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	n := p.m.DivsH
 	span := tdiv * float64(n)
+	if hud.Zoom > 1 && f != nil && f.Codes8Len() > 0 { // the zoomed view is whole samples, 8 at least
+		all := hud
+		all.Zoom = 1
+		win, _, _ := traceWindow(f, hud, frameValid(f))
+		full, _, _ := traceWindow(f, all, frameValid(f))
+		span = hud.TdivS * float64(n) * float64(win) / float64(full)
+	}
+	far := span * max(1, math.Abs(frac), math.Abs(1-frac)) // panned away, the numbers are longer than the span
 	unit, scale := "s", 1.0
 	for _, u := range [...]struct {
 		s string
 		v float64
 	}{{"ns", 1e9}, {"µs", 1e6}, {"ms", 1e3}} {
-		if span*u.v < 2000 {
+		if far*u.v < 2000 {
 			unit, scale = u.s, u.v
 			break
 		}
 	}
-	step := tdiv * scale
+	step := span / float64(n) * scale
+	at := func(i int) float64 { return (float64(i)/float64(n) - frac) * span * scale }
 	dec := 0
-	for dec < 3 {
-		v := step * pow10(dec)
-		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) {
-			break
+	for i := 0; i <= n && dec < 5; { // each number within a twentieth of a division
+		if v := at(i) * pow10(dec); math.Abs(v-math.Round(v)) > 0.05*step*pow10(dec) {
+			i, dec = 0, dec+1
+			continue
 		}
-		dec++
+		i++
 	}
 	y := g.gy + p.last() - 14 // inside the plot, along its bottom
 	var buf [24]byte
 	for i := range n + 1 {
-		t := (float64(i)/float64(n) - frac) * span * scale
-		if math.Abs(t) < step*1e-6 {
+		t := at(i)
+		if math.Abs(t) < 0.5*pow10(-dec) {
 			t = 0
 		}
 		b := appendNum(buf[:0], t, dec)
