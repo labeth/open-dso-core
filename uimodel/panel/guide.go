@@ -68,7 +68,7 @@ func guideJobs(ws wsview.WS) []viewJob {
 	case wsview.Measure:
 		return []viewJob{{"Statistics", jobNone, "time cursors"}, {"All values", "", ""}, cursors("Either")}
 	}
-	return []viewJob{{"Compare", "choose a row", "its action, written at the row's right end"}}
+	return []viewJob{{"Compare", "choose a row", "run its action"}}
 }
 
 // guideKeys says what each key does with no menu open; keyed by the panel's
@@ -125,7 +125,7 @@ func guideWS(ws wsview.WS, nch int) []gl {
 	default:
 		out = append(out, guideLine(f+" again", jobs[0].view+" / "+jobs[1].view))
 	}
-	out = append(out, gT("ADJUST (each view's line names the job it has now)"))
+	out = append(out, gT("ADJUST: the view's line tells what it does now"))
 	for _, j := range jobs {
 		switch {
 		case j.turn == "" && j.push == "":
