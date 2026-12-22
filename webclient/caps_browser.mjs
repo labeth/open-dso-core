@@ -65,7 +65,12 @@ const n = await page.evaluate(() => chanNums().length);
 // the last channel's V/div steps and its display toggles
 await po.click("vdiv" + n + "Up");
 await po.click("tC" + n);
-await page.waitForTimeout(600);
+// both tables say so on their next refresh, however long a busy host takes
+await page.waitForFunction((k) => ["quickBody", "measBody"].every((id) => {
+  const c = [...document.querySelectorAll(`#${id} td[data-meas^="${k}:"]`)];
+  return c.length > 0 && c.every((e) => / is hidden$/.test(e.title));
+}), n, { timeout: 5000 }).catch(() => {}); // what differs then shows in the comparison
+await page.waitForTimeout(100);
 const out = await page.evaluate(() => {
   // TRLC-LINKS: REQ-DSO-1004
   const f = frame, arr = (a) => a ? { type: a.constructor.name, n: a.length, head: Array.from(a.slice(0, 40)) } : null;
@@ -152,7 +157,12 @@ await po.click("allClose");
 if (await page.evaluate(() => !!soundNA())) await page.evaluate(() => setWs("sound")); else await po.ws("sound");
 if (wide) soundLanes = [last - 1, 0];
 await page.evaluate((k) => document.querySelector(`#sndCh > button[data-value="${k - 1}"]`).click(), last);
-await page.waitForTimeout(1500);
+// the labels follow the stream's next reply, however long a busy host takes
+const t0 = Date.now();
+await page.waitForFunction((want) => [1, 2].every((k) => document.querySelector(`#sndMeter${k} .snd-mh > b`).textContent === "CH" + want[k - 1]),
+  wide ? [last, 1] : [1, 2], { timeout: 15000 }).catch(() => {}); // what is wrong then shows in the report
+if (process.env.BROWSER_LOG_DIR) (await import("node:fs")).appendFileSync(process.env.BROWSER_LOG_DIR + "/caps_sound_wait.log", `${wide ? "four" : "two"} channels: lanes named after ${Date.now() - t0} ms\n`);
+await page.waitForTimeout(100);
 const sound = await page.evaluate(() => ({
   src: [...document.querySelectorAll('#sndSrc > button[data-value^="c"]')].map((b) => b.textContent),
   meters: [1, 2].map((k) => document.querySelector(`#sndMeter${k} .snd-mh > b`).textContent),
