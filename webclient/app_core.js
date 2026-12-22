@@ -838,7 +838,7 @@ async function sheetsFollow() {
     const rows = {};
     for (const t of m.Tabs || []) for (const r of t.Rows || []) rows[r.ID] = r;
     for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
-    skinRow(rows["sys.skin"]);
+    for (const [id, row] of SKINROWS) skinRow($(id), rows[row]);
     const fftSrc = rows["view.fft_source"];
     if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
     const peaks = rows["view.peaks"];

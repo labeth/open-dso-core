@@ -3,6 +3,7 @@
 package render
 
 import (
+	"math"
 	"sync"
 
 	"github.com/labeth/open-dso-core/design"
@@ -21,6 +22,7 @@ import (
 var skin struct {
 	sync.RWMutex // held for reading while drawing, for writing to change skin
 	n            int
+	face         int  // the typeface, an index of design.Typefaces
 	light        bool // dark ink on a light plot
 	dim          bool // for a dark room: no bright colour
 }
@@ -35,6 +37,7 @@ func init() { setSkin(0) }
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
 func setSkin(n int) {
 	skin.n = skinOf(n)
+	sty = styleOf(design.Skins[skin.n].Scheme)
 	bright := func(c Color) int {
 		r, g, b := c.channels()
 		return (int(r) + int(g) + int(b)) / 3
@@ -48,6 +51,25 @@ func setSkin(n int) {
 	visualColours()
 }
 
+// contrast is the WCAG contrast of two colours as an RGB565 display shows
+// them.
+// TRLC-LINKS: REQ-DSO-322
+func contrast(a, b Color) float64 {
+	lum := func(c Color) float64 {
+		r, g, b := c565(pack565(c)).channels()
+		lin := func(v uint8) float64 {
+			x := float64(v) / 255
+			if x <= 0.04045 {
+				return x / 12.92
+			}
+			return math.Pow((x+0.055)/1.055, 2.4)
+		}
+		return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+	}
+	la, lb := lum(a), lum(b)
+	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+}
+
 // skinOf is n when it is a skin, else the default.
 // TRLC-LINKS: REQ-DSO-322
 func skinOf(n int) int {
@@ -57,21 +79,24 @@ func skinOf(n int) int {
 	return n
 }
 
-// useSkin puts the package's colours in skin n and holds them until the
-// caller, done drawing, calls skin.RUnlock. In the skin already it costs an
-// uncontended read lock.
-// TRLC-LINKS: REQ-DSO-322
-func useSkin(n int) {
-	n = skinOf(n)
+// useSkin puts the package's colours in l's skin and its text in l's
+// typeface, and holds them until the caller, done drawing, calls
+// skin.RUnlock. In both already it costs an uncontended read lock.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
+func useSkin(l *wsview.Layout) {
+	n, face := skinOf(l.Skin), typefaceOf(l.Typeface)
 	for {
 		skin.RLock()
-		if skin.n == n {
+		if skin.n == n && skin.face == face {
 			return
 		}
 		skin.RUnlock()
 		skin.Lock()
 		if skin.n != n {
 			setSkin(n)
+		}
+		if skin.face != face {
+			setTypeface(face)
 		}
 		skin.Unlock()
 	}
@@ -85,17 +110,19 @@ func useSkinOf(hud *HUD) {
 		skin.RLock()
 		return
 	}
-	useSkin(hud.UI.Layout.Skin)
+	useSkin(&hud.UI.Layout)
 }
 
 // useDarkSkin is useSkin for a picture that is black by design (the screen
 // saver): Night's colours in place of a light skin's dark ink.
 // TRLC-LINKS: REQ-DSO-221, REQ-DSO-322
 func useDarkSkin(hud *HUD) {
-	useSkin(hud.UI.Layout.Skin)
+	useSkin(&hud.UI.Layout)
 	if skin.light {
 		skin.RUnlock()
-		useSkin(0)
+		l := hud.UI.Layout
+		l.Skin = 0
+		useSkin(&l)
 	}
 }
 

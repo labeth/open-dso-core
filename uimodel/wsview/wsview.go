@@ -107,6 +107,9 @@ type Layout struct {
 	// Skin is the colour skin (an index of design.Skins, 0 the default): it
 	// changes colours, never the layout.
 	Skin int
+	// Typeface is the text's (an index of design.Typefaces, 0 the default):
+	// it changes the letters' shapes, never the layout.
+	Typeface int
 }
 
 // Btn is one button of the touch bar: its id (what a tap runs), its label,

@@ -76,12 +76,12 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 		v.Notice = n // the LCD's captures wait while a page streams SOUND
 	}
 	if cf := c.confirmView(s); cf != nil { // a review before a write covers everything
-		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true, Skin: s.skin}
+		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true, Skin: s.skin, Typeface: s.typeface}
 		v.Confirm = cf
 		return v
 	}
 	if u.open {
-		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true, Skin: s.skin}
+		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true, Skin: s.skin, Typeface: s.typeface}
 		if sheet {
 			v.Sheet = c.sheetView(s)
 		}
@@ -93,7 +93,7 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 		v.Keys = keyColumn(title, 30, keys, flash)
 		return v
 	}
-	v.Layout = wsview.Layout{MenuW: 30, PlotTop: wsDefs[u.ws].plotTop, Shell: true, Focus: u.focus, Skin: s.skin}
+	v.Layout = wsview.Layout{MenuW: 30, PlotTop: wsDefs[u.ws].plotTop, Shell: true, Focus: u.focus, Skin: s.skin, Typeface: s.typeface}
 	v.Rail = !u.wpick
 	if v.Rail && s.now.Before(u.noteUntil) {
 		v.RailNote = &wsview.Note{WS: u.noteWS, Head: u.noteHead, Text: u.noteText}
@@ -211,10 +211,11 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 		}
 	}
 	sh.Status = tabStatus(c, s, t)
-	if t.id == "sys" {
+	cur := curRow(u)
+	if t.id == "sys" && !cur.look { // a row of the look shows its own side, with the preview in it
 		sh.Guide = guidePage(s)
 	}
-	sh.Side = c.sideView(s, curRow(u))
+	sh.Side = c.sideView(s, cur)
 	if u.sub == subPick {
 		sh.Sub = &wsview.Sub{
 			Title: fmt.Sprintf("PICK FROM SCREEN  (%d bytes decoded)", len(u.pick.toks)), Toks: u.pick.toks, Cur: u.pick.start,

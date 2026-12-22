@@ -2,6 +2,8 @@
 
 package design
 
+import "slices"
+
 //go:generate sh -c "python3 gen_uifont.py && gofmt -w uifont_gen.go"
 
 // Face names one of the instrument screen's anti-aliased faces
@@ -17,7 +19,28 @@ const (
 	Mono12              // readouts: tabular digits
 	Mono12B             // emphasised readouts (values in tables and rows)
 	Sans11              // graticule axis numbers
+	nFaces
 )
+
+// Typeface is a set of the faces, one the user can have the screen's text
+// in. Every set has the first one's runes, text cells and baselines, digits
+// all as wide, and no font the firmware may not carry (gen_uifont.py).
+type Typeface struct {
+	Name, Label string // as the settings keep it; for people
+	Faces       [nFaces]*UIFace
+	Caps        bool // labels and titles in capitals
+	LightUnits  bool // a reading's unit lighter than its number
+}
+
+// UIFaces are the faces the layout is measured in.
+var UIFaces = &Typefaces[0].Faces
+
+// TypefaceIndex is the typeface of that name in Typefaces, the default (0)
+// for a name that is none's.
+// TRLC-LINKS: REQ-DSO-324
+func TypefaceIndex(name string) int {
+	return max(0, slices.IndexFunc(Typefaces[:], func(t Typeface) bool { return t.Name == name }))
+}
 
 // UIGlyph is one glyph of a face: its advance, and its coverage W×H pixels
 // at (X, Y) from the pen's position at the top of the text cell, read from
@@ -69,13 +92,15 @@ func (f *UIFace) Height() int { return f.Ascent + f.Descent }
 // init indexes each face's glyphs by ASCII rune for Glyph.
 // TRLC-LINKS: REQ-DSO-021
 func init() {
-	for _, f := range UIFaces {
-		f.nonASCII = len(f.Glyphs)
-		for i, g := range f.Glyphs {
-			if g.R >= 0 && g.R < 128 {
-				f.ascii[g.R] = int16(i + 1)
-			} else if i < f.nonASCII {
-				f.nonASCII = i
+	for t := range Typefaces {
+		for _, f := range Typefaces[t].Faces {
+			f.nonASCII = len(f.Glyphs)
+			for i, g := range f.Glyphs {
+				if g.R >= 0 && g.R < 128 {
+					f.ascii[g.R] = int16(i + 1)
+				} else if i < f.nonASCII {
+					f.nonASCII = i
+				}
 			}
 		}
 	}
