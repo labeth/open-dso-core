@@ -354,7 +354,7 @@ func idleTool(s *sv) []wsview.Seg {
 // TRLC-LINKS: REQ-DSO-213
 func toolLine(s *sv, head ...wsview.Seg) []wsview.Seg {
 	trig := "trigger position"
-	if s.zoom > 1 {
+	if s.zoom > 1 && zoomDrawn(s.viewMode) {
 		trig = "zoom position"
 	}
 	pos, push := trig, "centre"
@@ -374,7 +374,7 @@ func toolLine(s *sv, head ...wsview.Seg) []wsview.Seg {
 func (c *Controller) trigPosTurn(n int) {
 	c.mu.Lock()
 	z := c.zoom
-	if z > 1 {
+	if z > 1 && zoomDrawn(c.viewMode) {
 		c.zoomOff = clampF(c.zoomOff+float64(n)*0.02, -0.5, 0.5)
 		c.mu.Unlock()
 		return
@@ -461,7 +461,7 @@ func (c *Controller) positionPush() {
 func (c *Controller) posJobToggle(s *sv) {
 	j := posJob2(s)
 	trig := "trigger position"
-	if s.zoom > 1 {
+	if s.zoom > 1 && zoomDrawn(s.viewMode) {
 		trig = "zoom position"
 	}
 	c.mu.Lock()
@@ -481,7 +481,7 @@ func (c *Controller) posJobToggle(s *sv) {
 	c.toast("Position: "+trig+"  (push: "+j+")", 1400*time.Millisecond)
 }
 
-// tdivTurn is S/DIV: the sheet's tab, the zoom factor while zoomed
+// tdivTurn is S/DIV: the sheet's tab, the zoom factor while the view is zoomed
 // (clockwise = more zoom), else the timebase (clockwise toward nS).
 // TRLC-LINKS: REQ-DSO-213
 func (c *Controller) tdivTurn(dir int) {
@@ -494,7 +494,7 @@ func (c *Controller) tdivTurn(dir int) {
 		c.sheetTurnTab(dir)
 	case s.ui.ws == wsview.Spectrum && s.viewMode == viewSound && c.snd.takeZoom(dir):
 		// a SOUND take: S/DIV zooms it
-	case z > 1:
+	case z > 1 && zoomDrawn(s.viewMode):
 		i := 0
 		for k, f := range zoomFactors {
 			if f == z {
@@ -526,8 +526,18 @@ func (c *Controller) tdivPush() {
 	if s.frame && !s.ui.open && !s.ui.wpick && s.ui.ws == wsview.Spectrum && s.viewMode == viewFFT && c.specZoom(s) {
 		return
 	}
+	if !zoomDrawn(s.viewMode) {
+		c.toast("No zoom in this view: it is on Y-T and the FFT", 1400*time.Millisecond)
+		return
+	}
 	c.zoomToggle()
 }
+
+// zoomDrawn reports whether view mode draws the zoom window: Y-T (and the
+// panes over it) and the FFT. The others show the whole record, so a zoom
+// there would take S/DIV and Position from their jobs unseen.
+// TRLC-LINKS: REQ-DSO-213
+func zoomDrawn(mode int) bool { return mode == viewYT || mode == viewFFT }
 
 // eyeThresholdTurn moves the eye's threshold cursor n codes (0.04 div each).
 // TRLC-LINKS: REQ-DSO-215
