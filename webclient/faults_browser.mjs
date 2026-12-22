@@ -166,6 +166,21 @@ add("sides", async (t, { page }) => {
   t.ok((await at()).lvl === "R", "the level of a CH2 trigger is marked on the right");
 });
 
+add("still", async (t, { page }) => {
+  // the readings of the toolbar and the ticker change; what stands beside them,
+  // the buttons above all, stays where it is
+  const moved = await page.evaluate(() => {
+    clearTimeout(pollTimer); pollStatus = async () => {}; frozen = false;
+    const was = frame.seq, at = () => ["trigSum", "tbSum", "posBtn", "tposCentre", "tkZoom", "tkRate"].map((id) => [id, Math.round(document.getElementById(id).getBoundingClientRect().left)]);
+    const put = (trigd, volts, frac, seq) => { st.running = true; st.norm = false; st.roll = false; st.single = false; st.waiting = false; frame.trigd = trigd; st.trig_volts = volts; st.trig_pos_frac = frac; frame.seq = seq; shell.recsAt = performance.now(); shellStatus(); };
+    put(true, -0.385, 1, 123456); const a = at();
+    put(false, 1, 0.05, 7); const b = at();
+    frame.seq = was;
+    return a.filter((x, i) => x[1] !== b[i][1]).map((x) => x[0]);
+  });
+  t.ok(!moved.length, "a reading that changes width moves nothing beside it: " + moved.join(" "));
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

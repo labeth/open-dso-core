@@ -235,8 +235,8 @@ function shellStatus() {
   const chip = $("trigChip");
   if (shell.chip !== s.t + s.c) {
     shell.chip = s.t + s.c;
-    chip.textContent = s.t;
     chip.className = "state " + s.c;
+    shellHold(chip, s.t);
     chip.dataset.state = st ? trigState() : "";
   }
   const b = document.body.classList;
@@ -248,7 +248,7 @@ function shellStatus() {
   if (fl) shellText(fl, frozen ? "Unfreeze" : "Freeze");
   if (frozen && !shell.frozenSeq && frame) shell.frozenSeq = frame.seq;
   if (!frozen) shell.frozenSeq = 0;
-  shellText($("trigSum"), trigSummary());
+  shellHold($("trigSum"), trigSummary());
   shellText($("quickSub"), s.prev && !frozen ? "Previous" : frozen ? "Held frame" : "This capture");
   shellText($("trigSub"), st ? chanName(trigChan()) + " · " + (st.trig_rising ? "Rising" : "Falling") : "");
   shellTb();
@@ -259,6 +259,26 @@ function shellStatus() {
 // shellText writes an element's text only when it changes.
 // TRLC-LINKS: REQ-DSO-308
 function shellText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+
+// shellHold writes a text whose neighbours must stay where they are: the place
+// keeps the width of the longest text it has shown, until the window or the
+// workspace changes. The width is read only when a text is longer than any before.
+// TRLC-LINKS: REQ-DSO-308
+function shellHold(el, t) {
+  shellText(el, t);
+  if (t.length <= (el._long || 0)) return;
+  el._long = t.length;
+  const w = Math.ceil(el.getBoundingClientRect().width);
+  if (w > (el._wide || 0)) { el._wide = w; el.style.minWidth = w + "px"; }
+}
+const HELD_TEXTS = ["trigChip", "trigSum", "tbSum", "posBtn", "tkView", "tkZoom", "tkRate", "tkFrame"];
+// TRLC-LINKS: REQ-DSO-308
+function shellHoldNone() { for (const id of HELD_TEXTS) { const el = $(id); el._long = el._wide = 0; el.style.minWidth = ""; } }
+addEventListener("resize", shellHoldNone);
+document.addEventListener("DOMContentLoaded", () => WS_HOOKS.push({
+  // TRLC-LINKS: REQ-DSO-308
+  enter() { shellHoldNone(); },
+}));
 
 // shellZoom is the view's zoom against the whole screen record (1: none).
 // TRLC-LINKS: REQ-DSO-310
@@ -273,11 +293,11 @@ function shellZoom() {
 function shellTb() {
   const hw = frame ? (frame.tdiv_s || frame.displayed_sdiv_s) : st ? (st.tdiv_s || st.displayed_sdiv_s) : 0;
   const z = shellZoom();
-  let t = hw ? fmtTdiv(hw) + "/div" : "—";
-  if (hw && Math.abs(z - 1) > 0.02) t += " · view " + fmtTdiv(gridStepS(frame)) + "/div";
-  shellText($("tbSum"), t);
+  const t = hw ? fmtTdiv(hw) + "/div" : "—";
+  if (hw && Math.abs(z - 1) > 0.02) shellText($("tbSum"), t + " · view " + fmtTdiv(gridStepS(frame)) + "/div");
+  else shellHold($("tbSum"), t);
   const pos = st && Number.isFinite(st.trig_pos_frac) ? Math.round(st.trig_pos_frac * 100) : 50;
-  shellText($("posBtn"), "Position " + pos + "%");
+  shellHold($("posBtn"), "Position " + pos + "%");
 }
 
 const VIEW_NAMES = { YT: "View", XY: "X-Y", FFT: "FFT", SPG: "Spectrogram", BODE: "Bode" };
@@ -302,10 +322,10 @@ function engTrim(x, unit) {
 // TRLC-LINKS: REQ-DSO-304, REQ-DSO-305, REQ-DSO-310, REQ-DSO-313
 function shellTicker(s) {
   shellText($("tkName"), VIEW_NAMES[view.mode] || view.mode);
-  shellText($("tkView"), shellSpan());
+  shellHold($("tkView"), shellSpan());
   const z = shellZoom();
-  shellText($("tkZoom"), view.mode === "FFT" ? fftRangeText() : view.mode === "YT" ? "Zoom " + (Math.abs(z - 1) < 0.02 ? "1×" : z >= 1 ? (z < 10 ? +z.toFixed(1) : Math.round(z)) + "×" : "÷" + (1 / z).toFixed(1)) : "");
-  shellText($("tkRate"), view.mode !== "BODE" && frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + " per channel" : "");
+  shellHold($("tkZoom"), view.mode === "FFT" ? fftRangeText() : view.mode === "YT" ? "Zoom " + (Math.abs(z - 1) < 0.02 ? "1×" : z >= 1 ? (z < 10 ? +z.toFixed(1) : Math.round(z)) + "×" : "÷" + (1 / z).toFixed(1)) : "");
+  shellHold($("tkRate"), view.mode !== "BODE" && frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + " per channel" : "");
   shellFrameNo(s);
   // the note: a warning first, then what the picture is
   let note = "", cls = "";
@@ -335,7 +355,7 @@ function shellFrameNo(s) {
     else if (st && !st.running) fr = "Final frame " + frame.seq;
     else fr = "Frame " + frame.seq;
   }
-  shellText($("tkFrame"), fr);
+  shellHold($("tkFrame"), fr);
 }
 
 // shellWarn is a capture-integrity warning, as the status line has it.
