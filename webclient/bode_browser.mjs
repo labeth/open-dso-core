@@ -37,9 +37,9 @@ run(async (t) => {
   t.ok(await po.hasClass("bodeArm", "on"), "bodeArm goes active on click");
   t.ok((await po.text("bodeArm")) === "Stop", "bodeArm label becomes Stop");
   // a status read before the click must not undo it
-  t.ok(await page.evaluate(() => { const was = st.bode_mode; bode.pending = { armed: true, until: Date.now() + 3000 }; st.bode_mode = 0; bodeFollow(); st.bode_mode = was;
+  t.ok(await page.evaluate(() => { const was = st.bode_mode; bode.pending = { armed: true, until: Infinity }; st.bode_mode = 0; bodeFollow(); st.bode_mode = was;
     return bode.armed && $("bodeArm").textContent === "Stop"; }), "a stale status does not undo the click");
-  await po.wait(200);
+  await t.until(() => bodeModePost, "ARM posts bodemode", 2000);
   t.ok(bodeModePost && bodeModePost.value === 1, "ARM posts bodemode value=1");
   t.ok(bodeModePost && bodeModePost.lo === 0 && bodeModePost.hi === 1, "bodemode carries ref/dut in lo/hi");
 
@@ -73,7 +73,7 @@ run(async (t) => {
   // picking the other's channel swaps them, and the scope gets both
   bodeModePost = null;
   await page.selectOption("#bodeDut", "1");
-  await po.wait(300);
+  await t.until(() => bodeModePost, "the channels are posted", 2000);
   t.ok((await po.value("bodeRef")) === "0" && bodeModePost && bodeModePost.lo === 0 && bodeModePost.hi === 1,
     "DUT C2 over REF C2 swaps the REF to C1, sent to the scope disarmed: " + JSON.stringify(bodeModePost));
 

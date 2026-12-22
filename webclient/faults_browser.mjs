@@ -360,6 +360,23 @@ add("armlate", async (t, { page, po }) => {
   await api("/api/set", { control: "serialmode", value: 0 });
 });
 
+add("bodeslow", async (t, { page }) => {
+  // the scope answers Bode's Arm after 6 s: the statuses read meanwhile still have the old state
+  await page.route("**/api/set", async (r) => { await new Promise((ok) => setTimeout(ok, 6000)); await r.continue(); });
+  const seen = await page.evaluate(async () => {
+    const b = document.getElementById("bodeArm"), out = [];
+    b.click();
+    const asked = statusAsked, t0 = performance.now();
+    while (performance.now() - t0 < 5000 || (statusAsked === asked && performance.now() - t0 < 60000)) { await new Promise((r) => setTimeout(r, 100)); out.push(b.textContent); }
+    return [...new Set(out)].join();
+  });
+  t.ok(seen === "Stop", "Bode's Arm stays as pressed until the scope has answered: " + seen);
+  await t.until(() => page.evaluate(() => st.bode_mode > 0), "the scope is armed", 15000);
+  await page.unroute("**/api/set");
+  await api("/api/set", { control: "bodemode", value: 0, lo: 0, hi: 1 });
+  await t.until(() => page.evaluate(() => document.getElementById("bodeArm").textContent === "Arm"), "and disarmed at the scope it shows so", 10000);
+});
+
 add("autosethang", async (t, { page }) => {
   // the scope goes while the page waits for its AUTO: the controls come free
   await page.route("**/api/status", () => {});

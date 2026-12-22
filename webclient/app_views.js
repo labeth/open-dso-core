@@ -144,16 +144,28 @@ async function bodeRenderNow() {
   return pts.n || 0;
 }
 
+// bodeSend sends the Bode state and channels as this page shows them; pend (what
+// was picked here) is shown until the write is answered and a status asked for
+// after that says what the scope has: an earlier one still has the old state,
+// however long the answer took.
+// TRLC-LINKS: REQ-DSO-125, REQ-DSO-301
+function bodeSend(pend, ref, dut) {
+  pend.until = Infinity;
+  // /api/set bodemode carries ref/dut in lo/hi
+  sendBody({ control: "bodemode", value: bode.armed ? 1 : 0, lo: ref, hi: dut }, "Bode")
+    .then((r) => { pend.until = r && r.ok === false ? 0 : Date.now() + 1500; });
+}
+// TRLC-LINKS: REQ-DSO-125
+function bodePending(p) { return statusAsked < p.until; }
 // TRLC-LINKS: REQ-DSO-125
 $("bodeArm").onclick = () => {
   bode.armed = !bode.armed;
-  bode.pending = { armed: bode.armed, until: Date.now() + 3000 };
+  bode.pending = { armed: bode.armed };
   $("bodeArm").classList.toggle("on", bode.armed);
   $("bodeArm").textContent = bode.armed ? "Stop" : "Arm";
   const ref = +$("bodeRef").value || 0, dut = +$("bodeDut").value || 0;
   if (ref === dut) { bodeStatus("REF and DUT must be different channels"); }
-  // /api/set bodemode carries ref/dut in lo/hi
-  sendBody({ control: "bodemode", value: bode.armed ? 1 : 0, lo: ref, hi: dut }, "Bode");
+  bodeSend(bode.pending, ref, dut);
   bodeStatus(bode.armed ? "armed — sweep the source frequency to add points" : "stopped");
 };
 // TRLC-LINKS: REQ-DSO-125
@@ -173,8 +185,8 @@ for (const id of ["bodeRef", "bodeDut"]) $(id).onchange = () => {
     if (id === "bodeRef") dut = 1 - ref; else ref = 1 - dut;
     $("bodeRef").value = String(ref); $("bodeDut").value = String(dut);
   }
-  bode.pendingCh = { ref, dut, until: Date.now() + 3000 };
-  sendBody({ control: "bodemode", value: bode.armed ? 1 : 0, lo: ref, hi: dut }, "Bode");
+  bode.pendingCh = { ref, dut };
+  bodeSend(bode.pendingCh, ref, dut);
 };
 // bodeFollow shows the scope's own Bode state: armed (its Bode view arms it
 // too) and the channels set on the scope or the phone.
@@ -184,7 +196,7 @@ function bodeFollow() {
   // a click is shown until the scope's status agrees with it: the status read
   // before it would undo it for a poll
   if (bode.pending) {
-    if (armed !== bode.pending.armed && Date.now() < bode.pending.until) return;
+    if (armed !== bode.pending.armed && bodePending(bode.pending)) return;
     bode.pending = null;
   }
   if (armed !== bode.armed) {
@@ -196,7 +208,7 @@ function bodeFollow() {
   // focus, and ARM would send what it shows)
   const pc = bode.pendingCh;
   if (pc) {
-    if (!((st.bode_ref & 1) === pc.ref && (st.bode_dut & 1) === pc.dut) && Date.now() < pc.until) return;
+    if (!((st.bode_ref & 1) === pc.ref && (st.bode_dut & 1) === pc.dut) && bodePending(pc)) return;
     bode.pendingCh = null;
   }
   for (const [id, v] of [["bodeRef", st.bode_ref], ["bodeDut", st.bode_dut]]) {
