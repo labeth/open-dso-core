@@ -79,7 +79,7 @@ const ALL_GROUPS = [
 ];
 // Controls that are not settings: navigation, menus, dialogs, the read-only
 // decode transcript and SOUND's Take the scope (shown only while paused).
-const ALL_EXCLUDE = new Set(["decodeText", "tab-scope", "tab-bus", "tab-spectrum", "tab-measure", "tab-compare", "tab-sound", "allBtn", "allClose", "allFilter", "helpClose",
+const ALL_EXCLUDE = new Set(["decodeText", "tab-scope", "tab-bus", "tab-spectrum", "tab-measure", "tab-compare", "tab-sound", "allBtn", "updBar", "allClose", "allFilter", "helpClose",
   "exportBtn", "setupsBtn", "quickMore", "pkDetect", "streamDetect", "tdivDn", "tdivUp", "vdiv1Dn", "vdiv1Up", "vdiv2Dn", "vdiv2Up", "mYT", "mXY", "mFFT", "mSPG", "mBODE",
   "sndTakeScope", "visFull",
   // the plot's toolbar actions and the editors' own buttons (Position, Setups,
