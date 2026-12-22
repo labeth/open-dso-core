@@ -11,6 +11,7 @@ import (
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -431,6 +432,7 @@ type sv struct {
 	maskMsg        string
 	meas           []measItem // the controller's own list: never changed in place, replaced whole or appended to
 	fftSrc         int
+	fftWin         framecalc.Window
 	peakN          int
 	stackN         int
 	stacking       bool

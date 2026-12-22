@@ -996,6 +996,22 @@ func viewRows() []*row {
 		},
 	}
 	src.def = func(c *Controller) error { return src.set(c, 0) }
+	win := &row{
+		id: "view.fft_window", label: "FFT window", kind: wsview.Enum,
+		help: "Hann: for most signals. Flat top: a tone's level right to 0.1 dB, close tones run together. Rectangular: parts two close tones, or a burst inside the record; other tones spread.",
+		knob: "Its name stands beside RBW, the bandwidth one point takes in: 1.5 bins with Hann, 3.8 Flat top, 1 Rectangular.",
+		opts: staticOpts(labelOpts(framecalc.WindowNames[:])),
+		get:  func(s *sv) int { return int(s.fftWin) },
+		set: func(c *Controller, v int) error {
+			w := framecalc.Window(clampInt(v, 0, int(framecalc.NumWindows)-1))
+			c.mu.Lock()
+			c.fftWin = w
+			c.mu.Unlock()
+			framecalc.SetSpectrumWindow(w)
+			return nil
+		},
+	}
+	win.def = func(c *Controller) error { return win.set(c, int(framecalc.Hann)) }
 	peaks := numRow("view.peaks", "Peaks listed", "", func(s *sv) float64 { return float64(s.peakN) },
 		constLim(1, maxPeaks), constStep(1),
 		func(c *Controller, v float64) error {
@@ -1061,7 +1077,7 @@ func viewRows() []*row {
 	}
 	xyX := pairRow("view.xy_x", "X-Y across", "The channel X-Y plots across.", func(c *Controller) *[2]int { return &c.xyCh }, func(s *sv) [2]int { return s.xyCh }, 0)
 	xyY := pairRow("view.xy_y", "X-Y up", "The channel X-Y plots up.", func(c *Controller) *[2]int { return &c.xyCh }, func(s *sv) [2]int { return s.xyCh }, 1)
-	return append([]*row{view, src, peaks, xyX, xyY, persist, bodeRef, bodeDut, bodeClear, marker}, lookRows()...)
+	return append([]*row{view, src, win, peaks, xyX, xyY, persist, bodeRef, bodeDut, bodeClear, marker}, lookRows()...)
 }
 
 // pairRow is role k of a channel pair's row (math's operands, X-Y's axes):

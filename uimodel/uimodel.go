@@ -88,6 +88,7 @@ type Display struct {
 	Skin             string `json:",omitempty"` // the colour skin (design.Skins' name), "" the default
 	Typeface         string `json:",omitempty"` // the typeface (design.Typefaces' name), "" the default
 	FFTSrc           int
+	FFTWindow        string // the spectrum's window: Hann, Flat top, Rectangular (framecalc.WindowNames)
 	DecProto         int
 	DecBaud          int
 	DecChA, DecChB   int

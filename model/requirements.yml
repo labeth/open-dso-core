@@ -1098,7 +1098,9 @@ requirements:
     checks.
 - id: REQ-DSO-070
   title: Spectral analysis
-  text: The instrument shall compute the selected channel spectrum with frequency-scaled peak output.
+  text: The instrument shall compute the selected channel spectrum with frequency-scaled peak output, through a
+    Hann, flat top or rectangular window chosen by the user, each scaled so that a sine on a bin reads its own
+    amplitude, and with the resolution bandwidth of the window used.
   status: implemented
   realizes:
   - CAP-DSO-SIGNAL-ANALYSIS
@@ -2850,8 +2852,8 @@ requirements:
 - id: REQ-DSO-216
   title: SPECTRUM workspace
   text: The instrument shall show the FFT with a peak table (frequency, level, level relative to the largest peak,
-    harmonic number), THD and a movable peak marker, beside a small time trace, and offer the FFT, its waterfall
-    (spectrogram), Bode and SOUND when F3 is pressed again.
+    harmonic number), THD and a movable peak marker, beside a small time trace, with the window's name and its
+    resolution bandwidth, and offer the FFT, its waterfall (spectrogram), Bode and SOUND when F3 is pressed again.
   status: implemented
   realizes:
   - CAP-DSO-SIGNAL-ANALYSIS

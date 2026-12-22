@@ -187,6 +187,7 @@ func (h *sig64) display(d *Display) {
 	h.text(d.Skin)
 	h.text(d.Typeface)
 	h.num(d.FFTSrc)
+	h.str(d.FFTWindow)
 	h.num(d.DecProto)
 	h.num(d.DecBaud)
 	h.num(d.DecChA)

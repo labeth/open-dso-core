@@ -240,7 +240,7 @@ func TestSpectrogramCaptionNamesTheRowRBW(t *testing.T) {
 	c.mu.Lock()
 	c.viewMode = viewSpectrogram
 	c.mu.Unlock()
-	want := "RBW " + qty(sp.BinHz, "Hz", 3) + " (rows " + qty(sp.BinHz*float64(sp.N/framecalc.RowFFT), "Hz", 3) + ")"
+	want := "RBW " + qty(sp.RBWHz, "Hz", 3) + " (rows " + qty(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz", 3) + ")"
 	if v := c.View().Spec; sp.N < 2*framecalc.RowFFT || !strings.Contains(v.Caption, want) {
 		t.Fatalf("spectrogram caption %q, want %q (N %d)", v.Caption, want, sp.N)
 	}
@@ -410,5 +410,51 @@ func TestSpectrumAdjustLiveList(t *testing.T) {
 	c.dispatch("adjust", 1, 3)
 	if f := marker(); f != full[4].Freq {
 		t.Fatalf("three detents from %g: %g, want %g", full[1].Freq, f, full[4].Freq)
+	}
+}
+
+// The FFT window is a row of the VIEW tab: its name and the bandwidth it
+// gives stand in the caption, the status names it, a setup keeps it and
+// Default Setup goes back to Hann. A tone off the bins reads its level with
+// the flat top.
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-070, REQ-DSO-136
+func TestFFTWindowRow(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	tapKey(c, KeyF3)
+	level := map[string]float64{}
+	for _, name := range []string{"Hann", "Flat top", "Rectangular"} {
+		if res := c.SheetSet("view.fft_window", nil, name); !res.OK {
+			t.Fatal(res.Error)
+		}
+		r.show(toneFrame(""))
+		c.amu.Lock()
+		sp := c.ana.spec
+		c.amu.Unlock()
+		if want := name + " · RBW " + c.texts().q(sp.RBWHz, "Hz"); !strings.Contains(c.View().Spec.Caption, want) {
+			t.Errorf("caption %q does not say %q", c.View().Spec.Caption, want)
+		}
+		if d, _ := c.Snapshot(); d.FFTWindow != name {
+			t.Errorf("the status names %q, not %q", d.FFTWindow, name)
+		}
+		_, db, _, _ := specMarker(&c.snap().ui, &c.ana)
+		level[name] = db
+	}
+	if level["Flat top"] < level["Hann"] || level["Hann"] < level["Rectangular"] {
+		t.Errorf("levels %v: the flat top loses least between bins", level)
+	}
+	v := c.SettingsView()
+	tapKey(c, KeyDefaultSetup)
+	if got := rowText(c, "view.fft_window"); got != "Hann" {
+		t.Errorf("after Default Setup %s", got)
+	}
+	c.ApplySettingsView(v)
+	if got := rowText(c, "view.fft_window"); got != "Rectangular" {
+		t.Errorf("restored %s", got)
+	}
+	v.UI.FFTWindow = 99
+	c.ApplySettingsView(v)
+	if got := rowText(c, "view.fft_window"); got != "Hann" {
+		t.Errorf("window 99 restored as %s", got)
 	}
 }

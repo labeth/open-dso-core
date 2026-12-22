@@ -201,7 +201,8 @@ type UI struct {
 	// (0 = none).
 	Meas          [12]int `json:"meas"`
 	FFTSource     int     `json:"fft_source,omitempty"`
-	Peaks         int     `json:"peaks,omitempty"` // SPECTRUM's peak count (0: the factory 8, left out)
+	FFTWindow     int     `json:"fft_window,omitempty"` // framecalc.Window: 0 Hann, 1 flat top, 2 rectangular
+	Peaks         int     `json:"peaks,omitempty"`      // SPECTRUM's peak count (0: the factory 8, left out)
 	MasterDepth   int     `json:"master_depth,omitempty"`
 	RemoteNotices bool    `json:"remote_notices"`
 	// The mask build's frames and tolerance, and super-res's channel, grid and

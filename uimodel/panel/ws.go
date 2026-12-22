@@ -385,6 +385,7 @@ func (c *Controller) snapInto(s *sv) {
 	}
 	s.maskN, s.maskTol, s.maskBusy, s.maskMsg = c.maskN, c.maskTol, c.maskBuilding, c.maskMsg
 	s.meas = c.meas[:len(c.meas):len(c.meas)]
+	s.fftWin = c.fftWin
 	s.fftSrc, s.peakN, s.stackN, s.stacking = c.fftSrc, c.peakN, c.stackN, c.stack != nil
 	s.slotUsed, s.slotSum = c.slotUsed, c.slotSum
 	s.remoteNotices, s.hasHardcopy = c.remoteNotices, c.hardcopy != nil

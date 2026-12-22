@@ -47,6 +47,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 		}
 	}
 	ch := s.chOf(s.fftSrc)
+	framecalc.SetSpectrumWindow(s.fftWin) // the drawing's too: it asks for the same spectrum
 	sp, ok := framecalc.SpectrumHeld(f, ch, f.SampleS)
 	// the display holding the spectrum it analysed: its levels and peaks stand
 	vpc := voltsPerCodeIn(f, s, ch)
@@ -63,7 +64,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	// Reused by the next frame: like every reader of it, this holds amu.
 	db := slices.Grow(a.specDBV[:0], len(sp.Mags))[:len(sp.Mags)]
 	for k, m := range sp.Mags {
-		// a sine of amplitude A codes reads A*N/4 through the Hann window
+		// a sine of amplitude A codes reads A*N/4 through any window
 		db[k] = 20 * framecalc.Log10(4*m/float64(sp.N)*vpc/math.Sqrt2+1e-15)
 	}
 	a.spec, a.specDBV = sp, db
@@ -526,22 +527,22 @@ func (c *Controller) specZoom(s *sv) bool {
 	return true
 }
 
-// specCaption is SPECTRUM's caption: the source, its span, the bin width and
-// the noise floor.
+// specCaption is SPECTRUM's caption: the source, its span, the window
+// with its resolution bandwidth, and the noise floor.
 // TRLC-LINKS: REQ-DSO-216
 func specCaption(s *sv, t texts, kind string, sp framecalc.Spec, floor float64) string {
-	rbw := t.q(sp.BinHz, "Hz")
+	rbw := t.q(sp.RBWHz, "Hz")
 	if s.viewMode == viewSpectrogram && sp.N >= 2*framecalc.RowFFT { // a row a 2048-point stretch of the record
-		rbw += " (rows " + t.q(sp.BinHz*float64(sp.N/framecalc.RowFFT), "Hz") + ")"
+		rbw += " (rows " + t.q(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz") + ")"
 	}
 	if t.frame {
 		lvl := fixed(floor, 0)
 		if strings.HasPrefix(lvl, "-") {
 			lvl = join("−", lvl[1:])
 		}
-		return join("CH", itoa(s.fftSrc+1), " · RBW ", rbw, " · floor ", lvl, " dBV")
+		return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV")
 	}
-	return fmt.Sprintf("%s C%d  span 0-%s  RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), rbw, floor)
+	return fmt.Sprintf("%s C%d  span 0-%s  %s RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), sp.Win.Name(), rbw, floor)
 }
 
 // bodePane fills the pane with the Bode sweep around the marker.

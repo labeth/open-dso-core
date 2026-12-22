@@ -474,10 +474,56 @@ func Unresolved(res decode.Result) bool {
 // the render budget on the ARM.
 const MaxFFT = 8192
 
-// Spec is one channel's Hann-windowed magnitude spectrum: the record
+// Window is the spectrum's window function.
+type Window int
+
+// The windows. Hann is the default: it parts close tones and keeps a strong
+// one from hiding a weak one. FlatTop reads a level right wherever the tone
+// falls between two bins (Hann up to 1.4 dB low, Rectangular 3.9) and parts
+// tones the least. Rectangular parts two close equal tones the most, and is
+// the one for a burst that begins and ends inside the record; the skirts of
+// any other tone cover the weak ones.
+const (
+	Hann Window = iota
+	FlatTop
+	Rectangular
+	NumWindows
+)
+
+// WindowNames are the windows' names, in the page's and the screen's words.
+var WindowNames = [NumWindows]string{"Hann", "Flat top", "Rectangular"}
+
+// Name is the window's name.
+// TRLC-LINKS: REQ-DSO-070
+func (w Window) Name() string { return WindowNames[cleanWindow(int(w))] }
+
+// cleanWindow is window n, Hann for a number that is none.
+// TRLC-LINKS: REQ-DSO-070
+func cleanWindow(n int) Window {
+	if n < 0 || n >= int(NumWindows) {
+		return Hann
+	}
+	return Window(n)
+}
+
+// specWindow is the window every spectrum is taken with.
+var specWindow atomic.Int64
+
+// SetSpectrumWindow chooses the window of every spectrum from here on: the
+// screen's trace, its waterfall and its peak table are then of one window. A
+// number that is no window is Hann.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+func SetSpectrumWindow(w Window) { specWindow.Store(int64(cleanWindow(int(w)))) }
+
+// spectrumWindow is the window chosen.
+// TRLC-LINKS: REQ-DSO-070
+func spectrumWindow() Window { return Window(specWindow.Load()) }
+
+// Spec is one channel's windowed magnitude spectrum: the record
 // block-mean decimated to N (a power of two, at most MaxFFT) samples, mean
 // removed, transformed. Mags is the half spectrum (bin 0 = DC) in code
-// units; a sine of amplitude A codes reads A·N/4 at its bin.
+// units; a sine of amplitude A codes reads A·N/4 at its bin, whatever the
+// window: each is scaled to the gain of Hann.
 type Spec struct {
 	Mags   []float64
 	N      int
@@ -488,8 +534,12 @@ type Spec struct {
 	// hold the filter's stopband, not the signal).
 	SpanHz float64
 	BinHz  float64
-	Peak   float64 // the largest magnitude, DC excluded
-	PeakK  int
+	Win    Window // the window it was taken with
+	// RBWHz is the resolution bandwidth: the window's equivalent noise
+	// bandwidth (1.5 bins of Hann, 3.8 of the flat top, 1 rectangular)
+	RBWHz float64
+	Peak  float64 // the largest magnitude, DC excluded
+	PeakK int
 }
 
 // EnvPair is 2 for a peak-detect envelope, whose values come in (min, max)
@@ -662,7 +712,8 @@ type fftScratch struct {
 // once, dropped by the garbage collector when no spectrum is shown.
 var fftScratches = sync.Pool{New: func() any { return new(fftScratch) }}
 
-// Mags Hann-windows samples (mean removed), transforms them and returns the
+// Mags windows samples (mean removed; the window SetSpectrumWindow chose),
+// transforms them and returns the
 // half-spectrum magnitudes and the largest of them, DC excluded (Hann
 // leakage at DC would otherwise become a false 0 dB anchor). The samples are
 // real: their even and odd ones go through one complex transform of half the
@@ -678,22 +729,21 @@ func Mags(samples []float64) ([]float64, float64, int) {
 	}
 	mags := make([]float64, half)
 	if half > MaxFFT/2 { // longer than any spectrum's
-		peak, peakK := magsInto(mags, samples, make([]float64, half), make([]float64, half))
+		peak, peakK := magsInto(mags, samples, make([]float64, half), make([]float64, half), magsTables(len(samples), spectrumWindow()))
 		return mags, peak, peakK
 	}
 	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert // the pool holds nothing else
-	peak, peakK := magsInto(mags, samples, sc.zr[:half:half], sc.zi[:half:half])
+	peak, peakK := magsInto(mags, samples, sc.zr[:half:half], sc.zi[:half:half], magsTables(len(samples), spectrumWindow()))
 	fftScratches.Put(sc)
 	return mags, peak, peakK
 }
 
 // magsInto is Mags into mags, half as long as samples, as are the working
-// rooms zr and zi.
+// rooms zr and zi; tab is the length's table.
 // TRLC-LINKS: REQ-DSO-070
-func magsInto(mags, samples, zr, zi []float64) (float64, int) {
+func magsInto(mags, samples, zr, zi []float64, tab *magsTable) (float64, int) {
 	n := len(samples)
 	half := n / 2
-	tab := magsTables(n)
 	var mean float64
 	for _, v := range samples {
 		mean += v
@@ -721,9 +771,11 @@ func magsInto(mags, samples, zr, zi []float64) (float64, int) {
 	return peak, peakK
 }
 
-// magsTable is Mags' Hann window and unpacking twiddles for one length (16
+// magsTable is a window and Mags' unpacking twiddles for one length (16
 // bytes a sample), never changed once made.
 type magsTable struct {
+	w             Window
+	enbw          float64 // the window's equivalent noise bandwidth, in bins
 	win, cos, sin []float64
 }
 
@@ -738,33 +790,52 @@ var magsCache struct {
 // magsTables is the table for n samples; one longer than any spectrum's is
 // not kept.
 // TRLC-LINKS: REQ-DSO-070
-func magsTables(n int) *magsTable {
+func magsTables(n int, w Window) *magsTable {
 	if n > MaxFFT {
-		return makeMagsTable(n)
+		return makeMagsTable(n, w)
 	}
 	magsCache.Lock()
 	defer magsCache.Unlock()
 	last := &magsCache.last
 	for i, t := range last {
-		if t != nil && len(t.win) == n {
+		if t != nil && len(t.win) == n && t.w == w {
 			copy(last[1:i+1], last[:i])
 			last[0] = t
 			return t
 		}
 	}
-	t := makeMagsTable(n)
+	t := makeMagsTable(n, w)
 	copy(last[1:], last[:])
 	last[0] = t
 	return t
 }
 
-// makeMagsTable is the table for n samples.
+// flatTop are the five cosine terms of the flat top window (the HFT and
+// SR785 kind, sidelobes under -90 dB, 0.01 dB of ripple across a bin).
+var flatTop = [5]float64{0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368}
+
+// makeMagsTable is the table for n samples through window w, scaled to
+// Hann's gain of a half.
 // TRLC-LINKS: REQ-DSO-070
-func makeMagsTable(n int) *magsTable {
-	t := &magsTable{win: make([]float64, n), cos: make([]float64, n/2), sin: make([]float64, n/2)}
+func makeMagsTable(n int, w Window) *magsTable {
+	t := &magsTable{w: w, win: make([]float64, n), cos: make([]float64, n/2), sin: make([]float64, n/2)}
 	for i := range t.win {
-		t.win[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(n-1))
+		x := 2 * math.Pi * float64(i) / float64(n-1)
+		switch w {
+		case FlatTop:
+			t.win[i] = (flatTop[0] - flatTop[1]*math.Cos(x) + flatTop[2]*math.Cos(2*x) - flatTop[3]*math.Cos(3*x) + flatTop[4]*math.Cos(4*x)) / (2 * flatTop[0])
+		case Rectangular:
+			t.win[i] = 0.5
+		default:
+			t.win[i] = 0.5 - 0.5*math.Cos(x)
+		}
 	}
+	var sum, sq float64
+	for _, v := range t.win {
+		sum += v
+		sq += v * v
+	}
+	t.enbw = float64(n) * sq / (sum * sum)
 	for k := range t.cos {
 		t.cos[k], t.sin[k] = math.Cos(2*math.Pi*float64(k)/float64(n)), math.Sin(2*math.Pi*float64(k)/float64(n))
 	}
@@ -779,6 +850,7 @@ type specKey struct {
 	ch      int
 	sampleS float64
 	pd      bool
+	win     Window
 }
 
 var specCache struct {
@@ -866,7 +938,7 @@ func spectrum(f *sample.Frame, ch int, sampleS float64, hold time.Duration) (Spe
 	if !ok {
 		return Spec{}, false
 	}
-	key := specKey{valid: p.valid, ch: ch, sampleS: sampleS, pd: f.Content == sample.PeakPairs}
+	key := specKey{valid: p.valid, ch: ch, sampleS: sampleS, pd: f.Content == sample.PeakPairs, win: spectrumWindow()}
 	switch {
 	case f.ContentID != 0:
 		key.id, key.ident = true, f.ContentID
@@ -902,25 +974,26 @@ func spectrum(f *sample.Frame, ch int, sampleS float64, hold time.Duration) (Spe
 		blockMeans(samples, src, p.stride)
 	}
 	// the magnitudes in memory of their own: readers keep them past the lock
-	sp := specOf(make([]float64, p.n/2), samples, sc, p.stride, step, sampleS, f.Cond.BandwidthHz)
+	sp := specOf(make([]float64, p.n/2), samples, sc, key.win, p.stride, step, sampleS, f.Cond.BandwidthHz)
 	fftScratches.Put(sc)
 	s.key, s.spec, s.ok, s.at = key, sp, cacheable, now
 	return sp, true
 }
 
-// specOf is the spectrum of samples, step record samples apart (a resampled
+// specOf is the spectrum of samples through window w, step record samples apart (a resampled
 // record's step is not a whole number) at sampleS a record sample, cut at a
 // decimated capture's filter bandwidth bw (0: none). Its magnitudes are
 // written into mags, half as long as samples; stride is the Spec's.
 // TRLC-LINKS: REQ-DSO-070
-func specOf(mags, samples []float64, sc *fftScratch, stride int, step, sampleS, bw float64) Spec {
+func specOf(mags, samples []float64, sc *fftScratch, w Window, stride int, step, sampleS, bw float64) Spec {
 	n := len(samples)
-	peak, peakK := magsInto(mags, samples, sc.zr[:n/2], sc.zi[:n/2])
-	sp := Spec{Mags: mags, N: n, Stride: stride, Peak: peak, PeakK: peakK}
+	tab := magsTables(n, w)
+	peak, peakK := magsInto(mags, samples, sc.zr[:n/2], sc.zi[:n/2], tab)
+	sp := Spec{Mags: mags, Win: w, N: n, Stride: stride, Peak: peak, PeakK: peakK}
 	if sampleS > 0 {
 		sp.EffNyq = 0.5 / sampleS / step
 		sp.BinHz = sp.EffNyq / float64(n/2)
-		sp.SpanHz = sp.EffNyq
+		sp.SpanHz, sp.RBWHz = sp.EffNyq, tab.enbw*sp.BinHz
 		// A decimated capture's filter ends the spectrum at its bandwidth: past
 		// it the bins hold nothing (a capture filtered at 4.2 MHz drawn to
 		// 15.6 MHz shows its harmonics above 4.2 MHz gone)
@@ -976,12 +1049,12 @@ func SpectrumRows(f *sample.Frame, ch int, sampleS float64, buf *RowBuf) []Spec 
 		buf.mags = make([]float64, k*bins)
 	}
 	src := Channel(f, ch, p.valid)
-	seg := RowFFT * p.stride
+	seg, win := RowFFT*p.stride, spectrumWindow()
 	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert // the pool holds nothing else
 	samples := sc.samples[:RowFFT]
 	for i := range k {
 		blockMeans(samples, src[i*seg:(i+1)*seg], p.stride)
-		out = append(out, specOf(buf.mags[i*bins:(i+1)*bins], samples, sc, p.stride, float64(p.stride), sampleS, f.Cond.BandwidthHz))
+		out = append(out, specOf(buf.mags[i*bins:(i+1)*bins], samples, sc, win, p.stride, float64(p.stride), sampleS, f.Cond.BandwidthHz))
 	}
 	fftScratches.Put(sc)
 	buf.specs = out

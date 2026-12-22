@@ -125,6 +125,7 @@ func setupPrint(s *sv) string {
 	}
 	b = append(b, "] "...)
 	n(s.fftSrc)
+	n(int(s.fftWin))
 	n(int(s.ui.ws))
 	return string(b)
 }
