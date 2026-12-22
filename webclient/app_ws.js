@@ -608,8 +608,29 @@ function keyView(v) {
   else if (ws.cur === "spectrum") { WSV.scope = "YT"; setWs("scope"); }
 }
 
+// stripFit makes the acquisition strip fit the window with whatever font the
+// system gives and whatever its controls show: it takes the first step at
+// which nothing passes the strip's end, the last being a second row
+// (design/base.css). A strip of more than two channels scrolls in itself.
+// TRLC-LINKS: REQ-DSO-308
+function stripFit() {
+  const s = $("strip"), steps = ["fit1", "fit2", "fit3", "fit4"];
+  s.classList.remove(...steps);
+  if (s.classList.contains("is-n")) return;
+  for (const c of steps) {
+    if (s.scrollWidth <= s.clientWidth) return;
+    s.classList.add(c);
+  }
+}
+
 // TRLC-LINKS: REQ-DSO-219
 function wsInit() {
   for (const p of document.querySelectorAll("#panelib > .pane")) decoratePane(p);
   setWs("scope");
+  stripFit();
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(stripFit); // the window, a group's new text, a font come late
+    ro.observe($("strip"));
+    for (const g of document.querySelectorAll("#strip > .sg")) ro.observe(g);
+  } else addEventListener("resize", stripFit);
 }

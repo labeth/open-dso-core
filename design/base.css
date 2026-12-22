@@ -459,6 +459,19 @@ table.qt.is-n tbody td { font-size: 11px; }
 
 .vg.vg-n .seg > button { font-size: 10px; padding: 0 1px; }
 @media (max-width: 1400px) { .sgh { display: none; } }
+/* The strip's own fit (stripFit, app_ws.js): a wider system font, or a probe
+   hint beside V/div, needs more than the window has. Closer first, then
+   without what stands elsewhere, at last on a second row: never cut off. */
+#strip.fit1 .sg { padding: 0 7px; gap: 6px; }
+#strip.fit1 .btn:not(.stb), #strip.fit1 .seg > button { padding: 0 6px; }
+#strip.fit1 .sg .badge { display: none; }
+#strip.fit2 .sg { padding: 0 5px; gap: 4px; }
+#strip.fit2 .sgb { gap: 3px; }
+#strip.fit2 .btn:not(.stb), #strip.fit2 .seg > button { padding: 0 4px; }
+#strip.fit2 button.stb { width: 22px; }
+#strip.fit2 .sgh { display: none; }
+#strip.fit3 .sg:not(.sg-trig):not([aria-label^="CH"]) > .sgc { display: none; }
+#strip.fit4 { flex: 0 0 auto; height: auto; min-height: var(--mast-h); flex-wrap: wrap; row-gap: 4px; padding-block: 4px; }
 
 /* setups/export (F1) */
 .slots > button.unk { color: var(--tdim); box-shadow: inset 0 -2px var(--pend); }
