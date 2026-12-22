@@ -49,7 +49,7 @@
   --tab-key: var(--dim); --ruler-fg: var(--ruler); --flat-fg: var(--tab-fg); --util-fg: var(--tab-fg);
   --tk-fg: var(--fg); --tab-on-fg: var(--fg); --used-fg: var(--fg); --tab-hover: var(--row-hover);
 }
-:root[data-skin="dark"] { color-scheme: dark; } /* the browser's own slider tracks and scrollbars */
+:root[data-skin*="dark"] { color-scheme: dark; } /* the browser's own slider tracks and scrollbars */
 :root[data-skin] ::placeholder { color: var(--dim); }
 * { box-sizing: border-box; }
 html { height: 100%; overflow: auto; background: var(--bg); }
@@ -78,7 +78,7 @@ button, select, .btn {
 select { display: inline-block; padding: 0 22px 0 8px; appearance: none; text-align: left; max-width: 100%;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M.8.8 4 4 7.2.8' fill='none' stroke='%23a1b3c5' stroke-width='1.2'/%3E%3C/svg%3E");
   background-position: right 8px center; background-repeat: no-repeat; }
-:root[data-skin="day"] select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M.8.8 4 4 7.2.8' fill='none' stroke='%23485a6a' stroke-width='1.2'/%3E%3C/svg%3E"); }
+:root[data-skin*="day"] select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M.8.8 4 4 7.2.8' fill='none' stroke='%23485a6a' stroke-width='1.2'/%3E%3C/svg%3E"); }
 select option { background: var(--panel); color: var(--fg); }
 button:hover:not(:disabled), .btn:hover, select:hover:not(:disabled) { border-color: var(--btn-hover); }
 button:active:not(:disabled) { filter: brightness(1.15); }

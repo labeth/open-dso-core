@@ -3,11 +3,19 @@
 # instrument screen draws its text with (open-dso/docs/ux/design-system.md:
 # 12 px sans, 12-13 px mono readouts, 13 px bold rail choices).
 #
-# The faces are rasterised once, here, from Noto Sans and Noto Sans Mono
-# (SIL Open Font License 1.1, https://openfontlicense.org): the glyphs are
-# hinted by FreeType at their pixel size and kept as 4-bit coverage, so the
-# firmware carries no font engine and draws them with a table lookup and a
-# blend. Run on a machine with Pillow and the Noto fonts:
+# The faces are rasterised once, here: the glyphs are hinted by FreeType at
+# their pixel size and kept as 4-bit coverage, so the firmware carries no font
+# engine and draws them with a table lookup and a blend. The first set is the
+# one the layout is measured in; the others are the typefaces a user can have
+# in its place, drawn on the same baseline in the same text cell.
+#
+# Fonts and licences (the glyphs' pictures are embedded, no font file is):
+#   Noto Sans, Noto Sans Mono, Noto Serif   SIL Open Font License 1.1
+#   Comfortaa                               SIL Open Font License 1.1
+#   Liberation Mono                         SIL Open Font License 1.1
+#   Hack                                    MIT, and Bitstream Vera's licence
+#
+# Run on a machine with Pillow and those fonts:
 #
 #   cd design && python3 gen_uifont.py && gofmt -w uifont_gen.go
 #
@@ -17,16 +25,32 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-NOTO = os.environ.get("NOTO_DIR", "/usr/share/fonts/google-noto")
+FONTS = os.environ.get("FONTS_DIR", "/usr/share/fonts")
+NOTO = "google-noto/Noto"
+COMFORTAA = "aajohan-comfortaa-fonts/Comfortaa-"
+LIBERATION = "liberation-mono-fonts/LiberationMono-"
+HACK = "source-foundry-hack-fonts/Hack-"
 
-# name, file, pixel size. The order is the Face constants' order.
-FACES = [
-    ("Sans12", "NotoSans-Regular.ttf", 12),
-    ("Sans12B", "NotoSans-SemiBold.ttf", 12),
-    ("Sans13B", "NotoSans-Bold.ttf", 13),
-    ("Mono12", "NotoSansMono-Medium.ttf", 12),
-    ("Mono12B", "NotoSansMono-Bold.ttf", 12),
-    ("Sans11", "NotoSans-Regular.ttf", 11),
+# The order is the Face constants' order.
+FACES = ["Sans12", "Sans12B", "Sans13B", "Mono12", "Mono12B", "Sans11"]
+
+# name, label, capital labels, light units, and a file and pixel size a face.
+SETS = [
+    ("standard", "Standard", False, False, [
+        (NOTO + "Sans-Regular.ttf", 12), (NOTO + "Sans-SemiBold.ttf", 12), (NOTO + "Sans-Bold.ttf", 13),
+        (NOTO + "SansMono-Medium.ttf", 12), (NOTO + "SansMono-Bold.ttf", 12), (NOTO + "Sans-Regular.ttf", 11)]),
+    ("mono", "Mono", False, True, [
+        (NOTO + "SansMono-ExtraCondensedMedium.ttf", 12), (NOTO + "SansMono-ExtraCondensedExtraBold.ttf", 12), (NOTO + "SansMono-ExtraCondensedExtraBold.ttf", 14),
+        (NOTO + "SansMono-ExtraCondensedMedium.ttf", 14), (NOTO + "SansMono-ExtraCondensedBold.ttf", 14), (NOTO + "SansMono-ExtraCondensedMedium.ttf", 11)]),
+    ("serif", "Serif", False, True, [
+        (NOTO + "Serif-Medium.ttf", 11.5), (NOTO + "Serif-Bold.ttf", 12), (NOTO + "Serif-Bold.ttf", 13),
+        (LIBERATION + "Regular.ttf", 12), (LIBERATION + "Bold.ttf", 12), (NOTO + "Serif-Medium.ttf", 11)]),
+    ("condensed", "Condensed", True, False, [
+        (NOTO + "Sans-ExtraCondensedSemiBold.ttf", 14), (NOTO + "Sans-ExtraCondensedExtraBold.ttf", 14), (NOTO + "Sans-ExtraCondensedExtraBold.ttf", 15),
+        (NOTO + "SansMono-CondensedBold.ttf", 14), (NOTO + "SansMono-CondensedExtraBold.ttf", 14), (NOTO + "Sans-ExtraCondensedSemiBold.ttf", 13)]),
+    ("rounded", "Rounded", False, False, [
+        (COMFORTAA + "Bold.otf", 11), (COMFORTAA + "Bold.otf", 11.5), (COMFORTAA + "Bold.otf", 12.5),
+        (HACK + "Regular.ttf", 12), (HACK + "Bold.ttf", 12), (COMFORTAA + "Bold.otf", 11)]),
 ]
 
 EXTRA = "·×µ−–—Δ°±²…→←↑↓σ"
@@ -34,14 +58,15 @@ RUNES = [chr(c) for c in range(32, 127)] + list(EXTRA)
 
 
 # TRLC-LINKS: REQ-DSO-021
-def coverage(font, ch, asc):
-    """The glyph's 4-bit coverage, cropped, and its offset from the pen."""
+def coverage(font, ch, base, cell=None):
+    """The glyph's 4-bit coverage, cropped, and its offset from the pen, its
+    baseline on row base; centred in a cell that many pixels wide, if given."""
     adv = font.getlength(ch)
     w = int(adv) + 8
-    h = asc + 12
+    h = base + 12
     im = Image.new("L", (w + 8, h), 0)
     d = ImageDraw.Draw(im)
-    d.text((4, 0), ch, font=font, fill=255)
+    d.text((4, base), ch, font=font, fill=255, anchor="ls")
     box = im.getbbox()
     if box is None:
         return round(adv), 0, 0, 0, 0, b""
@@ -50,44 +75,63 @@ def coverage(font, ch, asc):
     for y in range(y0, y1):
         for x in range(x0, x1):
             data.append((im.getpixel((x, y)) * 15 + 127) // 255)
-    return round(adv), x0 - 4, y0, x1 - x0, y1 - y0, bytes(data)
+    if cell is None:
+        return round(adv), x0 - 4, y0, x1 - x0, y1 - y0, bytes(data)
+    return cell, (cell - (x1 - x0) + 1) // 2, y0, x1 - x0, y1 - y0, bytes(data)
 
 
-# TRLC-LINKS: REQ-DSO-021
+# TRLC-LINKS: REQ-DSO-021, REQ-DSO-324
 def main():
     out = []
-    out.append("// Code generated by gen_uifont.py from Noto Sans and Noto Sans Mono (SIL Open Font License 1.1). DO NOT EDIT.\n")
+    out.append("// Code generated by gen_uifont.py. DO NOT EDIT.\n//\n")
+    out.append("// Glyphs of Noto Sans, Noto Sans Mono, Noto Serif, Comfortaa and\n")
+    out.append("// Liberation Mono (SIL Open Font License 1.1) and of Hack (MIT, and Bitstream\n// Vera's licence).\n\n")
     out.append("package design\n")
     blob = bytearray()
-    faces = []
-    for name, file, size in FACES:
-        font = ImageFont.truetype(os.path.join(NOTO, file), size)
-        asc, desc = font.getmetrics()
-        notdef = coverage(font, "\uffff", asc)[5]
-        glyphs = []
-        for ch in RUNES:
-            adv, x, y, w, h, data = coverage(font, ch, asc)
-            if ch != " " and data == notdef:
-                continue  # the face lacks it
-            off = len(blob)
-            blob.extend(data)
-            glyphs.append((ch, adv, x, y, w, h, off))
-        faces.append((name, file, size, asc, desc, glyphs))
+    kept = {}  # a coverage's offset: alike glyphs are kept once
+    sets = []
+    for name, label, caps, units, files in SETS:
+        faces = []
+        for i, (file, size) in enumerate(files):
+            ref = ImageFont.truetype(os.path.join(FONTS, SETS[0][4][i][0]), SETS[0][4][i][1])
+            font = ImageFont.truetype(os.path.join(FONTS, file), size)
+            asc, desc = ref.getmetrics()
+            notdef = coverage(font, "\uffff", asc)[5]
+            digits = [coverage(font, c, asc)[0] for c in "0123456789"]
+            glyphs = []
+            for ch in RUNES:
+                # digits are as wide as each other in every face, so a reading stands still
+                cell = max(digits) if ch.isdigit() and len(set(digits)) > 1 else None
+                adv, x, y, w, h, data = coverage(font, ch, asc, cell)
+                if ch != " " and data == notdef:
+                    adv, x, y, w, h, data = coverage(ref, ch, asc)  # the layout's own
+                    if data == coverage(ref, "\uffff", asc)[5]:
+                        continue  # no face of the row has it
+                off = kept.get(data)
+                if off is None:
+                    off = kept[data] = len(blob)
+                    blob.extend(data)
+                glyphs.append((ch, adv, x, y, w, h, off))
+            faces.append((FACES[i], file, size, asc, desc, glyphs))
+        sets.append((name, label, caps, units, faces))
 
-    out.append("// uiFontData is every face's glyph coverage, 0..15 a pixel, row by row.\n")
+    out.append("\n// uiFontData is every face's glyph coverage, 0..15 a pixel, row by row.\n")
     chunks = ["\"" + "".join("\\x%02x" % b for b in blob[i:i + 32]) + "\"" for i in range(0, len(blob), 32)]
     out.append("const uiFontData = " + " +\n\t".join(chunks) + "\n")
-    out.append("\n// UIFaces are the faces by Face, rasterised at their pixel size.\nvar UIFaces = [...]*UIFace{\n")
-    for name, file, size, asc, desc, glyphs in faces:
-        out.append("\t// %s: %s at %d px.\n" % (name, file, size))
-        out.append("\t{Name: \"%s\", Size: %d, Ascent: %d, Descent: %d, Glyphs: []UIGlyph{\n" % (name, size, asc, desc))
-        for ch, adv, x, y, w, h, off in glyphs:
-            out.append("\t\t{R: %d, Adv: %d, X: %d, Y: %d, W: %d, H: %d, Off: %d},\n" % (ord(ch), adv, x, y, w, h, off))
+    out.append("\n// Typefaces are the sets of faces a user picks from, in the order offered; the\n// layout is measured in the first.\nvar Typefaces = [...]Typeface{\n")
+    for name, label, caps, units, faces in sets:
+        out.append("\t{Name: \"%s\", Label: \"%s\", Caps: %s, LightUnits: %s, Faces: [nFaces]*UIFace{\n" % (name, label, str(caps).lower(), str(units).lower()))
+        for face, file, size, asc, desc, glyphs in faces:
+            out.append("\t\t// %s: %s at %g px.\n" % (face, os.path.basename(file), size))
+            out.append("\t\t{Name: \"%s\", Size: %d, Ascent: %d, Descent: %d, Glyphs: []UIGlyph{\n" % (face, int(size), asc, desc))
+            for ch, adv, x, y, w, h, off in glyphs:
+                out.append("\t\t\t{R: %d, Adv: %d, X: %d, Y: %d, W: %d, H: %d, Off: %d},\n" % (ord(ch), adv, x, y, w, h, off))
+            out.append("\t\t}},\n")
         out.append("\t}},\n")
     out.append("}\n")
     with open("uifont_gen.go", "w") as f:
         f.write("".join(out))
-    print("generated uifont_gen.go: %d faces, %d bytes of coverage" % (len(faces), len(blob)), file=sys.stderr)
+    print("generated uifont_gen.go: %d typefaces, %d bytes of coverage" % (len(sets), len(blob)), file=sys.stderr)
 
 
 if __name__ == "__main__":

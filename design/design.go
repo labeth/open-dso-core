@@ -21,22 +21,25 @@ var CSS embed.FS
 // own pixel format.
 type RGB struct{ R, G, B uint8 }
 
-// Skin is a named set of colours: Tokens override the palette's, so a skin
-// changes colours and nothing else. Label is its name for people.
+// Skin is a set of colours for the palette's tokens: one colour scheme in one
+// mode, with or without traces a colour-blind user tells apart. It changes
+// colours, never the layout.
 type Skin struct {
-	Name, Label string
-	Tokens      map[string]RGB
+	Name         string // as the settings, the status and the page's data-skin have it
+	Scheme, Mode int    // indices of Schemes and Modes
+	CVD          bool   // colour-blind traces
+	colours      string // three bytes a token, in TokenNames' order
 }
 
 // Colour is token name's colour in the skin, ok false when the palette has
 // no such token.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
 func (s *Skin) Colour(name string) (c RGB, ok bool) {
-	if c, ok = s.Tokens[name]; ok {
-		return c, true
+	i, ok := slices.BinarySearch(TokenNames, name)
+	if !ok {
+		return RGB{}, false
 	}
-	c, ok = Tokens[name]
-	return c, ok
+	return RGB{s.colours[3*i], s.colours[3*i+1], s.colours[3*i+2]}, true
 }
 
 // SkinIndex is the skin of that name in Skins, the default (0) for a name
@@ -44,4 +47,11 @@ func (s *Skin) Colour(name string) (c RGB, ok bool) {
 // TRLC-LINKS: REQ-DSO-322
 func SkinIndex(name string) int {
 	return max(0, slices.IndexFunc(Skins, func(s Skin) bool { return s.Name == name }))
+}
+
+// SkinOf is the index in Skins of a scheme in a mode, with or without
+// colour-blind traces.
+// TRLC-LINKS: REQ-DSO-322
+func SkinOf(scheme, mode int, cvd bool) int {
+	return max(0, slices.IndexFunc(Skins, func(s Skin) bool { return s.Scheme == scheme && s.Mode == mode && s.CVD == cvd }))
 }
