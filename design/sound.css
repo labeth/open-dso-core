@@ -3,10 +3,10 @@
   .snd-listen .r { flex-wrap: wrap; gap: 6px; }
   button.snd-big { font-size: 15px; font-weight: 600; padding: 6px 16px; min-width: 112px; }
   button.snd-big.on { background: var(--on-bg); border-color: var(--run); color: var(--run); }
-  .snd-note { display: flex; align-items: baseline; gap: 14px; padding: 2px 4px 4px; font-variant-numeric: tabular-nums; }
+  .snd-note { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 2px 4px 4px; font-variant-numeric: tabular-nums; }
   #sndNote { font: 700 44px/1 var(--mono); min-width: 2.6em; color: var(--dim); }
   #sndNote.in { color: var(--run); } #sndNote.near { color: var(--trigger); } #sndNote.off { color: var(--text); }
-  .snd-cents { font: 600 20px/1 var(--mono); min-width: 5em; }
+  .snd-cents { font: 600 20px/1 var(--mono); min-width: 4.2em; }
   .snd-hz { font: 14px/1 var(--mono); color: var(--dim); }
   canvas.snd-tunercv { display: block; width: 100%; height: 150px; border-radius: 4px; }
   canvas.snd-driftcv { display: block; width: 100%; height: 140px; border-radius: 4px; }

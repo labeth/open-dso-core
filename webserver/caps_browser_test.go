@@ -65,7 +65,7 @@ type pageRun struct {
 	Brand         string                     `json:"brand"`
 	BrandName     string                     `json:"brandName"`
 	Title         string                     `json:"title"`
-	VertOver      int                        `json:"vertOver"`
+	PaneOver      []string                   `json:"paneOver"`
 	Areas         pageAreas                  `json:"areas"`
 	AllGroups     []string                   `json:"allGroups"`
 	AllRows       bool                       `json:"allRows"`
@@ -292,8 +292,19 @@ func checkTwoChannelAreas(t *testing.T, p pageRun) {
 		!reflect.DeepEqual(p.Sound.Gate, []string{"Signal level", "Gate CH1", "Gate CH2"}) {
 		t.Errorf("SOUND %+v", p.Sound)
 	}
-	if p.VertOver != 0 || p.Fewer != nil {
-		t.Errorf("vertical overflow %d, fewer %v", p.VertOver, p.Fewer)
+	if p.Fewer != nil {
+		t.Errorf("fewer %v", p.Fewer)
+	}
+	checkPanes(t, p)
+}
+
+// checkPanes: no pane cuts off what it shows, at the desktop's widths and
+// with a wider system font than this machine's.
+// TRLC-LINKS: REQ-DSO-164, REQ-DSO-308
+func checkPanes(t *testing.T, p pageRun) {
+	t.Helper()
+	if len(p.PaneOver) > 0 {
+		t.Errorf("%d texts do not fit their pane:\n%s", len(p.PaneOver), strings.Join(p.PaneOver, "\n"))
 	}
 }
 
@@ -344,9 +355,7 @@ func checkFourChannelAreas(t *testing.T, w pageRun) {
 	if !reflect.DeepEqual(w.Sound.Src, []string{"CH4", "CH1"}) || !reflect.DeepEqual(w.Sound.Meters, []string{"CH4", "CH1"}) || len(w.Sound.Gate) != 5 {
 		t.Errorf("SOUND %+v", w.Sound)
 	}
-	if w.VertOver != 0 {
-		t.Errorf("%d cells of the Vertical pane overflow", w.VertOver)
-	}
+	checkPanes(t, w)
 	f := w.Fewer
 	if f == nil {
 		t.Fatal("no caps change")

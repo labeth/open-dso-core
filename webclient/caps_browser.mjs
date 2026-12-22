@@ -3,7 +3,7 @@
 // for, as JSON, for webserver.TestCapsBrowser to compare: the requests it
 // made, the channel lists, the measurement and cursor tables and the frame
 // it draws. Prints SKIP when no browser is available.
-import { findPlaywright, pageObject, patient } from "./scope_po.mjs";
+import { findPlaywright, pageObject, paneOverflows, patient } from "./scope_po.mjs";
 
 const url = process.argv[2];
 const pw = findPlaywright();
@@ -97,10 +97,6 @@ const out = await page.evaluate(() => {
 // ---- the parts that follow the caps' channels, on the last channel ----
 const last = n;
 await po.click("tC" + last); // shown again
-const vert = await page.evaluate(() => {
-  const vg = document.querySelector("#p-vert .vg");
-  return { over: [...vg.children].filter((c) => c.scrollWidth > c.clientWidth + 1).length + (vg.scrollWidth > vg.clientWidth + 1 ? 1 : 0) };
-});
 if (process.env.CAPS_SHOT) await page.locator("#p-vert").screenshot({ path: process.env.CAPS_SHOT + "-" + last + ".png" });
 // the trigger level, in volts
 await page.evaluate(() => { const l = document.getElementById("lvl"); l.value = "0.25"; l.dispatchEvent(new Event("change")); });
@@ -169,7 +165,10 @@ const sound = await page.evaluate(() => ({
   gate: [...document.getElementById("sndGate").options].map((o) => o.textContent),
 }));
 await po.ws("scope");
-Object.assign(out, { cursorRows, vertOver: vert.over, areas, allGroups, allRows, sound });
+Object.assign(out, { cursorRows, areas, allGroups, allRows, sound });
+out.requests = [...requests].sort();
+// every pane holds its texts, whatever the system font's width
+out.paneOver = await paneOverflows(page);
 // a caps document of fewer channels takes the last one's controls away
 if (wide) {
   const fewer = Object.assign({}, capsDoc, { caps_gen: 99, channels: capsDoc.channels.slice(0, 3) });
@@ -193,9 +192,10 @@ if (wide) {
     keys: KEYMAP.filter((k) => /^Show \/ hide channel/.test(k.desc)).map((k) => k.key),
     stale: MIRRORS.filter((r) => !r.src.isConnected).length,
   }));
+  await po.click("allClose");
+  out.paneOver.push(...(await paneOverflows(page)).map((f) => "three channels: " + f));
 }
 out.errors = errors;
-out.requests = [...requests].sort();
 console.log(JSON.stringify(out));
 // the page keeps polling: a routed status fetch still in flight when the
 // browser closes would end the run with its rejection

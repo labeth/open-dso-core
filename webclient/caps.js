@@ -563,7 +563,7 @@ function chanLayout() {
   const vg = document.querySelector("#p-vert .vg") || document.querySelector(".vg");
   if (!vg) return;
   const cols = vg._cols || 3;
-  vg.style.gridTemplateColumns = cols > 3 ? "58px" + " minmax(0, 1fr)".repeat(cols - 1) : "";
+  vg.style.gridTemplateColumns = cols > 3 ? "minmax(58px, max-content)" + " minmax(0, 1fr)".repeat(cols - 1) : "";
   vg.classList.toggle("vg-n", cols > 3);
   // the strip gives more channels room: their steppers step aside (the
   // V/div list and the wheel remain)
