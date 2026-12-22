@@ -333,6 +333,7 @@ func TestWorkspaceScreens(t *testing.T) {
 	if v := r.shot("bus_picker"); v.Picker == nil || len(v.Picker.Toks) == 0 || v.Keys == nil {
 		t.Fatalf("BUS picker %+v", v.Picker)
 	}
+	pickKey(t, c, "More")
 	pickKey(t, c, "Trig on 2")
 	if got := matchText(c.snap()); got == "any byte" {
 		t.Fatal("picker set no match")

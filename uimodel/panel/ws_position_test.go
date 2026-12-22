@@ -136,7 +136,7 @@ func TestPositionJobResets(t *testing.T) {
 }
 
 // The byte picker: the Adjust push triggers on the highlighted byte (the
-// match set, the hardware serial trigger armed, a notice); F5 and Menu
+// match set, the hardware serial trigger armed, a notice); F1 and Menu
 // On/Off leave it with a notice and the trigger as it was; the tool line
 // says so.
 // TRLC-LINKS: REQ-DSO-214
@@ -152,7 +152,7 @@ func TestPickerAdjustPushTriggers(t *testing.T) {
 	if st := c.PanelStatus(); st.Mode != "picker" {
 		t.Fatalf("Adjust push: mode %s", st.Mode)
 	}
-	if tl := toolText(c); tl != "Adjust:byte push:trigger on it Position:byte push:back to start Menu:back" {
+	if tl := toolText(c); tl != "Adjust:byte push:trigger on them Position:byte push:back to start Menu:back" {
 		t.Fatalf("picker tool line %q", tl)
 	}
 	press(t, c, "adjustpush")
@@ -162,7 +162,7 @@ func TestPickerAdjustPushTriggers(t *testing.T) {
 	if st := c.PanelStatus(); st.Mode != "workspace" || c.View().Notice != "TRIG ON 4F" {
 		t.Fatalf("after the push: %s notice %q", st.Mode, c.View().Notice)
 	}
-	for _, key := range []string{"f5", "menu"} {
+	for _, key := range []string{"f1", "menu"} {
 		press(t, c, "adjustpush")
 		turn(c, "adjust", 1)
 		press(t, c, key)

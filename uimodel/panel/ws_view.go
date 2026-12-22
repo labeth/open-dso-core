@@ -218,12 +218,12 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	sh.Side = c.sideView(s, cur)
 	if u.sub == subPick {
 		sh.Sub = &wsview.Sub{
-			Title: fmt.Sprintf("PICK FROM SCREEN  (%d bytes decoded)", len(u.pick.toks)), Toks: u.pick.toks, Cur: u.pick.start,
+			Title: fmt.Sprintf("PICK FROM SCREEN  (%d bytes decoded)", len(u.pick.toks)), Toks: u.pick.toks, Cur: u.pick.start, Count: u.pick.count() * max(u.pick.unit, 1),
 			Lines: []wsview.Span{
 				{Text: "| = idle gap (message start).  Underlined: the next bytes.", Col: wsview.Dim},
-				{Text: "Turn Adjust/Position: first byte.  F1..F4: trigger on", Col: wsview.Dim},
-				{Text: "1..4 bytes from it (sets the match, type Serial).", Col: wsview.Dim},
-				{Text: "Push Adjust: on 1 byte.  F5: cancel.   Now: " + matchText(s), Col: wsview.Text},
+				{Text: "Turn Adjust/Position: first byte.  F3 more, F2 fewer.", Col: wsview.Dim},
+				{Text: "F5 or push Adjust: trigger on them (type Serial).", Col: wsview.Dim},
+				{Text: "F1: cancel.   Now: " + matchText(s), Col: wsview.Text},
 			},
 		}
 	}
@@ -293,14 +293,14 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 	case subMatch:
 		return wsview.Side{Title: "MATCH EDITOR", Lines: []wsview.Span{
 			text("Turn Adjust: the key."), text("Position < >: the cursor."),
-			text(""), text("F2 or push Adjust: type it;"), text("F1 changes the key set."), text(""),
-			text("?? = any byte, A? = nibble,"), text("ERR = a framing error."), text(""), text("F4: use. Menu On/Off: discard."),
+			text(""), text("F3 or push Adjust: type it;"), text("F2 changes the key set."), text(""),
+			text("?? = any byte, A? = nibble,"), text("ERR = a framing error."), text(""), text("F5: trigger on them."), text("F1 or Menu: cancel."),
 		}}
 	case subPick:
 		return wsview.Side{Title: "PICK FROM SCREEN", Lines: []wsview.Span{
 			text("Bytes decoded on screen,"), text("starting at the first"),
 			text("complete message."), text(""), text("Turn Adjust or Position:"), text("the first byte to match."), text(""),
-			text("Push Adjust or F1: trigger"), text("on it (Serial); F2-F4: on"), text("2-4 bytes. F5/Menu: back."),
+			text("F3 more bytes, F2 fewer."), text("F5 or push Adjust: trigger"), text("on them. F1 or Menu: cancel."),
 		}}
 	}
 	rel := r.relevant(s)
@@ -526,11 +526,11 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 func pickerView(s *sv) *wsview.Picker {
 	p := s.ui.pick
 	return &wsview.Picker{
-		Caption: fmt.Sprintf("to trigger on  (%d decoded on screen)", len(p.toks)), Toks: p.toks, Cur: p.start,
+		Caption: fmt.Sprintf("to trigger on  (%d decoded on screen)", len(p.toks)), Toks: p.toks, Cur: p.start, Count: p.count() * max(p.unit, 1),
 		Lines: []wsview.Span{
-			{Text: "| = idle gap (a message starts).  Underlined: the bytes the F-keys would add.", Col: wsview.Dim},
-			{Text: "Turn Adjust or Position: the first byte.  Push Adjust (or F1): trigger on it; F2-F4: on 2-4 bytes.", Col: wsview.Text},
-			{Text: "F5 or Menu On/Off: back, the trigger as it was.", Col: wsview.Dim},
+			{Text: "| = idle gap (a message starts).  Underlined: the next bytes.", Col: wsview.Dim},
+			{Text: "Turn Adjust or Position: the first byte.  F3 more bytes, F2 fewer.  F5 or push Adjust: trigger on them.", Col: wsview.Text},
+			{Text: "F1 or Menu On/Off: cancel, the trigger as it was.", Col: wsview.Dim},
 		},
 		Now: "Now: " + matchText(s) + choose(s.st.SerialMode != 0, "  (serial trigger on)", ""),
 	}

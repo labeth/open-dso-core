@@ -267,7 +267,8 @@ func (c *Controller) rowKeys(s *sv, r *row) []fkey {
 func (c *Controller) sheetPressF(i int) {
 	s := c.snap()
 	_, keys := c.sheetKeys(s)
-	if i >= len(keys) {
+	if i >= len(keys) || keys[i].run == nil {
+		c.noKeyHere(i)
 		return
 	}
 	k := keys[i]
@@ -291,6 +292,13 @@ func (c *Controller) sheetPressF(i int) {
 	if k.row && s.ui.sub == subNone {
 		c.setAdjTarget(r)
 	}
+}
+
+// noKeyHere says that F-key i has no choice beside it now: a press is never
+// left unanswered.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) noKeyHere(i int) {
+	c.toast(fmt.Sprintf("F%d has no choice here", i+1), 1000*time.Millisecond)
 }
 
 // setAdjTarget makes a number row SCOPE's Adjust target (the last value set).
@@ -404,7 +412,7 @@ func (c *Controller) sheetAdjustPush() {
 		c.matchTypeKey()
 		return
 	case subPick:
-		c.pickUseKey(1)
+		c.pickUseKey()
 		return
 	}
 	s := c.snap()

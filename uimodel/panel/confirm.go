@@ -25,6 +25,7 @@ const (
 	confirmNone   confirmKind = iota
 	confirmMaster             // COMPARE again: stack a master into REF A and build the mask
 	confirmSlot               // the FILE tab: save over an occupied (or unknown) setup slot
+	numConfirms               // how many there are
 )
 
 // confirmState is the open review: what it writes, the key that opened it
@@ -185,7 +186,7 @@ func (c *Controller) confirmRun(cs confirmState) {
 		if err := c.saveSlot(cs.slot); err != nil {
 			c.toast(err.Error(), 2000*time.Millisecond)
 		}
-	case confirmNone:
+	case confirmNone, numConfirms:
 	}
 }
 
@@ -315,7 +316,7 @@ func (c *Controller) confirmView(s *sv) *wsview.Confirm {
 			v.Help = fmt.Sprintf("Setup %02d could not be read and may hold settings. Replace it with current settings? This discards anything it held.", cs.slot)
 		}
 		v.Keys[4] = wsview.Key{Label: "Replace", Dim: !cs.armed}
-	case confirmNone:
+	case confirmNone, numConfirms:
 	}
 	return v
 }

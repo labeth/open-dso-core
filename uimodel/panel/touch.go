@@ -884,6 +884,9 @@ func (c *Controller) toolRun(arg string) {
 func fkeyBtns(keys []fkey) []wsview.Btn {
 	out := make([]wsview.Btn, 0, len(keys))
 	for i, k := range keys {
+		if k.run == nil {
+			continue // an F-key without a choice
+		}
 		label := k.label
 		if k.value != "" && k.value != "-" && len(label)+len(k.value) < 20 {
 			label += " " + k.value
@@ -990,8 +993,8 @@ var touchWords = strings.NewReplacer(
 
 // touchPickLines are the byte picker's lines for a finger.
 var touchPickLines = []wsview.Span{
-	{Text: "| = idle gap (a message starts).  Underlined: the bytes Trig on would add.", Col: wsview.Dim},
-	{Text: "< byte and byte >: the first byte.  Trig on 1-4: trigger on 1-4 bytes from it.", Col: wsview.Text},
+	{Text: "| = idle gap (a message starts).  Underlined: the next bytes.", Col: wsview.Dim},
+	{Text: "< byte and byte >: the first byte.  More, Fewer: how many.  Trig on: trigger on them.", Col: wsview.Text},
 	{Text: "Cancel: back, the trigger as it was.", Col: wsview.Dim},
 }
 

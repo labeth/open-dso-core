@@ -433,6 +433,7 @@ type Picker struct {
 	Caption string
 	Toks    []PickTok
 	Cur     int // the first byte
+	Count   int // the bytes picked, from Cur on: what F5 triggers on
 	Lines   []Span
 	Now     string
 }
@@ -509,6 +510,7 @@ type Sub struct {
 	Title string
 	Toks  []PickTok
 	Cur   int
+	Count int // the bytes picked, from Cur on: what F5 triggers on
 	Lines []Span
 }
 

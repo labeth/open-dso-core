@@ -334,7 +334,7 @@ func TestTouchKeysAreButtons(t *testing.T) {
 	if toks := r.c.MatchEditor().Toks; len(toks) != 1 {
 		t.Fatalf("a key of the match editor typed %v", toks)
 	}
-	r.tap("key:4") // Cancel
+	r.tap("key:0") // Cancel
 	if r.c.MatchEditor().Open {
 		t.Fatal("Cancel left the match editor open")
 	}

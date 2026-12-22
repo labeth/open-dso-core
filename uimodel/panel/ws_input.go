@@ -176,10 +176,12 @@ func (c *Controller) fKey(i int) {
 		c.mu.Lock()
 		c.ui.flashRow, c.ui.flashI, c.ui.flashUntil = "wpick", i, c.now().Add(350*time.Millisecond)
 		c.mu.Unlock()
-		if i < len(keys) {
-			if err := keys[i].run(); err != nil {
-				c.toast(err.Error(), 2000*time.Millisecond)
-			}
+		if i >= len(keys) || keys[i].run == nil {
+			c.noKeyHere(i)
+			return
+		}
+		if err := keys[i].run(); err != nil {
+			c.toast(err.Error(), 2000*time.Millisecond)
 		}
 	case open:
 		c.sheetPressF(i)
@@ -419,7 +421,7 @@ func (c *Controller) adjustPush() {
 	c.mu.Unlock()
 	switch {
 	case wpick:
-		c.pickUseKey(1)
+		c.pickUseKey()
 	case open:
 		c.sheetAdjustPush()
 	case ws == wsview.Bus && eye:

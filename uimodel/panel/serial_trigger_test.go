@@ -193,8 +193,8 @@ func TestMatchEditor(t *testing.T) {
 }
 
 // The BUS workspace's picker: the decoded bytes of the listed packets, the
-// selected packet's first byte highlighted, F1..F4 trigger on 1..4 bytes
-// from it (setting the match and the type Serial); the sheet's From screen
+// selected packet's first byte highlighted, More and Fewer choose 1..4 bytes
+// from it and F5 triggers on them (setting the match and the type Serial); the sheet's From screen
 // picks the same way.
 // TRLC-LINKS: REQ-DSO-214
 func TestBytePickers(t *testing.T) {
@@ -207,10 +207,12 @@ func TestBytePickers(t *testing.T) {
 	turn(c, "adjust", 1) // the second packet: "OK\r\n"
 	press(t, c, "adjustpush")
 	st := c.PanelStatus()
-	if st.Mode != "picker" || st.Picker.Tokens[st.Picker.Cursor] != "4F" || st.FKeys[1].Value != "4F 4B" {
+	if st.Mode != "picker" || st.Picker.Tokens[st.Picker.Cursor] != "4F" || st.FKeys[4].Value != "4F" || st.FKeys[2].Value != "4F 4B" {
 		t.Fatalf("picker at %d of %v, keys %+v", st.Picker.Cursor, st.Picker.Tokens, st.FKeys)
 	}
 	turn(c, "horizpos", 1) // the first byte one on: 4B
+	pickKey(t, c, "More")
+	pickKey(t, c, "More")
 	pickKey(t, c, "Trig on 3")
 	if p := r.eng.SerialConfig(); !reflect.DeepEqual(p.Bytes, []int{0x4B, 0x0D, 0x0A}) || r.eng.stats.SerialMode == 0 {
 		t.Fatalf("picked %+v mode %d", p, r.eng.stats.SerialMode)
@@ -218,7 +220,7 @@ func TestBytePickers(t *testing.T) {
 	if st := c.PanelStatus(); st.Mode != "workspace" || !strings.HasPrefix(c.View().Bus.Right, "TRIG ON 4B 0D 0A") {
 		t.Fatalf("after the pick: %s %q", st.Mode, c.View().Bus.Right)
 	}
-	press(t, c, "adjustpush", "f5") // Cancel keeps the match
+	press(t, c, "adjustpush", "f1") // Cancel keeps the match
 	if p := r.eng.SerialConfig(); len(p.Bytes) != 3 {
 		t.Fatalf("cancel changed the match: %+v", p)
 	}
@@ -228,6 +230,7 @@ func TestBytePickers(t *testing.T) {
 	if st := c.PanelStatus(); st.Mode != "picker" || st.Picker.Tokens[st.Picker.Cursor] != "48" {
 		t.Fatalf("sheet picker %+v", st.Picker)
 	}
+	pickKey(t, c, "More")
 	pickKey(t, c, "Trig on 2")
 	if p := r.eng.SerialConfig(); !reflect.DeepEqual(p.Bytes, []int{0x48, 0x69}) {
 		t.Fatalf("sheet pick %+v", p)
@@ -251,7 +254,7 @@ func TestMatchEditorOKNamesTheArmedMatch(t *testing.T) {
 	c.kb.toks, c.kb.cur = []string{"55", "A"}, 2
 	c.mu.Unlock()
 	pickKey(t, c, "OK")
-	if n := c.View().Notice; n != "Match: 55 0A" {
+	if n := c.View().Notice; n != "TRIG ON 55 0A" {
 		t.Fatalf("OK's notice %q", n)
 	}
 }

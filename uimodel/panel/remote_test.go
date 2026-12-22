@@ -69,7 +69,7 @@ func TestPanelStatusFields(t *testing.T) {
 	press(t, c, "adjustpush")
 	st = c.PanelStatus()
 	if st.Mode != "picker" || !st.Picker.Open || st.Picker.Mode != "pick" || len(st.Picker.Tokens) < 5 || st.Picker.Tokens[0] != "48" ||
-		st.FKeys[0].Label != "Trig on 1" || st.FKeys[0].Value != "48" {
+		st.FKeys[0].Label != "Cancel" || st.FKeys[4].Label != "Trig on 1" || st.FKeys[4].Value != "48" {
 		t.Fatalf("picker %+v keys %+v", st.Picker, st.FKeys)
 	}
 	press(t, c, "menu", "utility")

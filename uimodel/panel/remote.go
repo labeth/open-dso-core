@@ -239,7 +239,7 @@ func (c *Controller) status(s *sv) Status {
 }
 
 // pickTool is the byte picker's tool line.
-var pickTool = []ToolSeg{{Knob: ctlAdjust, Job: "byte"}, {Knob: ctlPush, Job: "trigger on it"}, {Knob: ctlPosition, Job: "byte"}, {Knob: ctlPush, Job: "back to start"}, {Knob: "Menu", Job: "back"}}
+var pickTool = []ToolSeg{{Knob: ctlAdjust, Job: "byte"}, {Knob: ctlPush, Job: "trigger on them"}, {Knob: ctlPosition, Job: "byte"}, {Knob: ctlPush, Job: "back to start"}, {Knob: "Menu", Job: "back"}}
 
 // paneTool is the tool line in workspace mode (SCOPE's from its Adjust tag).
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212

@@ -3,9 +3,13 @@
 package panel
 
 import (
+	"fmt"
 	"math"
+	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
 )
 
@@ -44,5 +48,156 @@ func TestLevelPushIsFiftyPercent(t *testing.T) {
 	pickKey(t, r.c, "0 V")
 	if v := r.c.snap().trigV; math.Abs(v) > 0.01 {
 		t.Fatalf("the Level row's 0 V key: %g V", v)
+	}
+}
+
+// modalState is one review, editor or picker: how it is opened and what its
+// F5 commits.
+type modalState struct {
+	name   string
+	open   func(t *testing.T, r *viewRig)
+	up     func(u *uiState) bool
+	commit func(r *viewRig) error // what F5 must have done
+}
+
+// modalStates are all of them. TestModalStatesAreAllListed fails when the
+// controller gains one that is missing here.
+func modalStates() []modalState {
+	uart := func(r *viewRig) { r.show(uartFrame([]string{"Hi!\r\n", "OK\r\n"}, 460800, 100e-6, 100e-9, 20000)) }
+	bus := func(r *viewRig) {
+		_ = r.c.setDecProto(framecalc.ProtoUART)
+		r.c.mu.Lock()
+		r.c.decBaud = 460800
+		r.c.mu.Unlock()
+		uart(r)
+	}
+	armed := func(want ...int) func(r *viewRig) error {
+		return func(r *viewRig) error {
+			if p := r.eng.SerialConfig(); !reflect.DeepEqual(p.Bytes, want) || r.eng.Snapshot().SerialMode == 0 {
+				return fmt.Errorf("match %v, serial mode %d; want %v armed", p.Bytes, r.eng.Snapshot().SerialMode, want)
+			}
+			return nil
+		}
+	}
+	return []modalState{
+		{"match editor", func(t *testing.T, r *viewRig) {
+			bus(r)
+			goRow(t, r.c, "bus.match")
+			tapKey(r.c, KeyAdjustPush)
+			r.c.mu.Lock()
+			r.c.kb.toks, r.c.kb.cur = []string{"41", "42"}, 2
+			r.c.mu.Unlock()
+		}, func(u *uiState) bool { return u.open && u.sub == subMatch }, armed(0x41, 0x42)},
+		{"sheet picker", func(t *testing.T, r *viewRig) {
+			bus(r)
+			goRow(t, r.c, "bus.match")
+			pickKey(t, r.c, "From screen")
+		}, func(u *uiState) bool { return u.open && u.sub == subPick }, armed(0x48)},
+		{"BUS picker", func(t *testing.T, r *viewRig) {
+			bus(r)
+			tapKey(r.c, KeyF2)
+			uart(r)
+			tapKey(r.c, KeyAdjustPush)
+		}, func(u *uiState) bool { return u.wpick }, armed(0x48)},
+		{"setup overwrite", func(t *testing.T, r *viewRig) {
+			r.c.SetSetupMemory(&memSlots{saved: map[int]bool{1: true}})
+			goRow(t, r.c, "file.setup1")
+			tapKey(r.c, KeyF1) // Save or Replace
+		}, func(u *uiState) bool { return u.confirm.kind == confirmSlot }, func(r *viewRig) error {
+			if n := r.c.View().Notice; n != "Setup saved to slot 1" {
+				return fmt.Errorf("notice %q", n)
+			}
+			return nil
+		}},
+		{"master", func(_ *testing.T, r *viewRig) {
+			for range 6 {
+				r.show(toneFrame(""))
+			}
+			tapKey(r.c, KeyF5)
+			tapKey(r.c, KeyF5)
+		}, func(u *uiState) bool { return u.confirm.kind == confirmMaster }, func(r *viewRig) error {
+			if !r.c.snap().stacking {
+				return fmt.Errorf("no master is stacking, notice %q", r.c.View().Notice)
+			}
+			return nil
+		}},
+	}
+}
+
+// In every review, editor and picker F1 is Cancel, which changes nothing of
+// the trigger, and F5 commits, as their labels say; Menu cancels too. The
+// match editor and the byte pickers commit alike: the match set and armed.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-214, REQ-DSO-306
+func TestModalKeysCancelOnF1CommitOnF5(t *testing.T) {
+	for _, m := range modalStates() {
+		for _, key := range []string{KeyF1, KeyMenu, KeyF5} {
+			r := newViewRig(t)
+			m.open(t, r)
+			u := r.c.snap().ui
+			if !m.up(&u) {
+				t.Fatalf("%s did not open (%q)", m.name, r.c.View().Notice)
+			}
+			keys := r.c.PanelStatus().FKeys
+			if keys[0].Label != "Cancel" || keys[4].Label == "" || strings.HasPrefix(keys[4].Label, "Cancel") {
+				t.Fatalf("%s: F1 %q, F5 %q", m.name, keys[0].Label, keys[4].Label)
+			}
+			match, mode := r.eng.SerialConfig(), r.eng.Snapshot().SerialMode
+			tapKey(r.c, key)
+			if u = r.c.snap().ui; m.up(&u) {
+				t.Fatalf("%s: %s left it open (%q)", m.name, key, r.c.View().Notice)
+			}
+			if key == KeyF5 {
+				if err := m.commit(r); err != nil {
+					t.Fatalf("%s: F5: %v", m.name, err)
+				}
+				continue
+			}
+			if st := r.eng.Snapshot(); !reflect.DeepEqual(r.eng.SerialConfig(), match) || st.SerialMode != mode || r.c.snap().stacking {
+				t.Fatalf("%s: %s changed something", m.name, key)
+			}
+			if n := r.c.View().Notice; !strings.Contains(strings.ToLower(n), "cancelled") && key == KeyF1 {
+				t.Fatalf("%s: F1 said %q", m.name, n)
+			}
+		}
+	}
+}
+
+// Every sub-mode and review kind the controller has is in modalStates.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-306
+func TestModalStatesAreAllListed(t *testing.T) {
+	kinds, subs := map[confirmKind]bool{}, map[int]bool{}
+	for _, m := range modalStates() {
+		for k := confirmNone + 1; k < numConfirms; k++ {
+			if m.up(&uiState{confirm: confirmState{kind: k}}) {
+				kinds[k] = true
+			}
+		}
+		for sub := subNone + 1; sub < numSubs; sub++ {
+			if m.up(&uiState{open: true, sub: sub}) {
+				subs[sub] = true
+			}
+		}
+	}
+	if len(kinds) != int(numConfirms)-1 || len(subs) != numSubs-1 {
+		t.Fatalf("reviews %v of %d, sub-modes %v of %d", kinds, numConfirms-1, subs, numSubs-1)
+	}
+}
+
+// With no bus decoded the match editor's F5 says beforehand, on its key, and
+// afterwards, in the notice, that the match is kept but not armed.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func TestMatchEditorSaysNotArmed(t *testing.T) {
+	r := newViewRig(t)
+	goRow(t, r.c, "bus.match")
+	tapKey(r.c, KeyAdjustPush)
+	r.c.mu.Lock()
+	r.c.kb.toks, r.c.kb.cur = []string{"41"}, 1
+	r.c.mu.Unlock()
+	if k := r.c.PanelStatus().FKeys[4]; k.Label != "OK" || k.Value != "not armed" {
+		t.Fatalf("F5 %+v", k)
+	}
+	tapKey(r.c, KeyF5)
+	if p, n := r.eng.SerialConfig(), r.c.View().Notice; !reflect.DeepEqual(p.Bytes, []int{0x41}) || r.eng.Snapshot().SerialMode != 0 || !strings.HasPrefix(n, "Match kept, not armed: 41") {
+		t.Fatalf("match %v mode %d notice %q", p.Bytes, r.eng.Snapshot().SerialMode, n)
 	}
 }
