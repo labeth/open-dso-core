@@ -243,7 +243,7 @@ func drawPlotNote(sf Canvas, m *Metrics, y int, msg string) {
 }
 
 // ShellStreamRows is how many transcript lines the frame's plot shows.
-const ShellStreamRows = 14
+const ShellStreamRows = 18
 
 // drawShellStream draws the stream's transcript over the canvas: its
 // column header, the page of lines (the trigger's lit) and where the page

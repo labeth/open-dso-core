@@ -185,6 +185,18 @@ func shellPaneH(m *Metrics, v *wsview.View) int {
 		if b := v.Bus; !b.Off && b.Error == "" { // as tall as its packets
 			return fit(holdBus, len(b.Lines), 2)
 		}
+		if b := v.Bus; b.Error == "" && len(b.Msg) > 0 { // a message: as tall as its lines
+			n := 0
+			for i, s := range b.Msg {
+				face, text := fSans, shText(s.Text)
+				if i == 0 {
+					face, text = fSansB, shHeading(text)
+				}
+				var lines [3]string
+				n += wrapPx(text, m.W-shRailW-28, face, lines[:])
+			}
+			return min(rows(5), 8+4+18*n+6)
+		}
 		return rows(5)
 	case v.Sound != nil:
 		return min(m.H*5/8, 250) - shHeadH - shSubH + 12
