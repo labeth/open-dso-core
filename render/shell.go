@@ -531,19 +531,12 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 
 	var buf [48]byte
 	xr := W - 9
-	if hud.SampleS > 0 {
-		// the rate is each channel's: "2× 500 MS/s" with two shown, the
-		// same rate alone with one (the converters are not combined)
-		b, shown := buf[:0], 0
-		for ch := range hud.numChans() {
-			if hud.shown(ch) {
-				shown++
-			}
+	if hz := headRate(hud); hz > 0 {
+		b, n := buf[:0], headSampled(hud)
+		if n > 1 {
+			b = append(appendInt(b, n), "× "...)
 		}
-		if shown > 1 {
-			b = append(appendInt(b, shown), "× "...)
-		}
-		b = appendQ(b, 1/hud.SampleS, "S/s", 4, false)
+		b = appendQ(b, hz, "S/s", 4, true) // "1 GS/s", "1.024 MS/s"
 		xr = UITextRight(sf, xr, y, bstr(b), cFg, fMonoB) - 9
 		xr = headDivider(sf, xr) - 9
 	}
@@ -567,6 +560,32 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	drawSlope(sf, xr, cy-4, hud.TrigRising, cTrig)
 	xr -= 6
 	UITextRight(sf, xr, y, chanLongName(hud.TrigSrc), cTrig, fSansB)
+}
+
+// headRate is the record's sample rate a channel, not the share of it the
+// display was given; 0 unknown.
+// TRLC-LINKS: REQ-DSO-211
+func headRate(hud HUD) float64 {
+	if hud.RecordHz > 0 || hud.SampleS <= 0 {
+		return hud.RecordHz
+	}
+	return 1 / hud.SampleS
+}
+
+// headSampled is how many channels are sampled at that rate: those shown,
+// and the hidden one something still reads (RateNote; the foot says what).
+// TRLC-LINKS: REQ-DSO-211
+func headSampled(hud HUD) int {
+	n := 0
+	for ch := range hud.numChans() {
+		if hud.shown(ch) {
+			n++
+		}
+	}
+	if n == 1 && hud.RateNote != "" {
+		n++
+	}
+	return n
 }
 
 // headDivider draws a bar's 14 px divider ending at column xr and returns
@@ -646,7 +665,12 @@ func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, ws bool) (x,
 		x = UIText(sf, x, y, chanLongName(ch), col, fSansB) + 7
 		c := hud.Ch[ch]
 		if !hud.shown(ch) {
-			x = UIText(sf, x, y, "Off", col, fSansB) + 9
+			x = UIText(sf, x, y, "Off", col, fSansB)
+			if hud.RateNote != "" && hud.numChans() == 2 { // off the screen, and sampled still
+				x = UIText(sf, x, y, " · ", cDim, fSans)
+				x = UIText(sf, x, y, hud.RateNote, cDim, fSans)
+			}
+			x += 9
 			continue
 		}
 		probe := max(c.Probe, 1)

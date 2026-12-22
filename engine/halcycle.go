@@ -713,7 +713,13 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 	}
 	c.plan = plan
 	s.ETS = s.ETS && plan.ETSFactor > 1 // the plan says whether the board samples in equivalent time
-	return s, c.programTrigger(s)
+	err = c.programTrigger(s)
+	note := ""
+	if rn, ok := c.b.Acquirer().(hal.RateNoter); ok {
+		note = rn.RateNote()
+	}
+	c.inst.SetRateNote(note)
+	return s, err
 }
 
 // request is what the planner is asked for in state s: the state's own
