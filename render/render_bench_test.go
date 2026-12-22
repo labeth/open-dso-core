@@ -217,6 +217,7 @@ func TestDrawSaver(t *testing.T) {
 
 // BenchmarkRenderShell is the instrument frame's full picture: SCOPE with
 // both channels, the margins, the navigator and the bars.
+// TRLC-LINKS: REQ-DSO-309
 func BenchmarkRenderShell(b *testing.B) {
 	s := rendertest.ShellScenes()[0]
 	sf := render.NewImage565(&render.Metrics800x480)
@@ -227,6 +228,7 @@ func BenchmarkRenderShell(b *testing.B) {
 }
 
 // BenchmarkRenderShellSheet is the frame with a settings sheet open.
+// TRLC-LINKS: REQ-DSO-212
 func BenchmarkRenderShellSheet(b *testing.B) {
 	var s rendertest.Scene
 	for _, sc := range rendertest.ShellScenes() {
@@ -242,6 +244,7 @@ func BenchmarkRenderShellSheet(b *testing.B) {
 }
 
 // BenchmarkRenderShellBus is the frame's BUS packets with the decode strip.
+// TRLC-LINKS: REQ-DSO-214
 func BenchmarkRenderShellBus(b *testing.B) {
 	var s rendertest.Scene
 	for _, sc := range rendertest.ShellScenes() {

@@ -151,8 +151,17 @@ func shUnitAt(s string) (string, int) {
 	return "", 0
 }
 
-func shDigit(c byte) bool    { return c >= '0' && c <= '9' }
-func shAlpha(c byte) bool    { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+// shDigit is whether c is an ASCII digit.
+// TRLC-LINKS: REQ-DSO-021
+func shDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// shAlpha is whether c is an ASCII letter.
+// TRLC-LINKS: REQ-DSO-021
+func shAlpha(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+// shWordByte is whether c is part of a word: a letter, a digit, "_" or a
+// byte of a non-ASCII rune.
+// TRLC-LINKS: REQ-DSO-021
 func shWordByte(c byte) bool { return shDigit(c) || shAlpha(c) || c == '_' || c >= 0x80 }
 
 // shHeading is a pane's shouted first line in sentence case ("NO BUS

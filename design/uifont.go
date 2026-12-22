@@ -66,6 +66,8 @@ func (f *UIFace) Glyph(r rune) *UIGlyph {
 // TRLC-LINKS: REQ-DSO-021
 func (f *UIFace) Height() int { return f.Ascent + f.Descent }
 
+// init indexes each face's glyphs by ASCII rune for Glyph.
+// TRLC-LINKS: REQ-DSO-021
 func init() {
 	for _, f := range UIFaces {
 		f.nonASCII = len(f.Glyphs)

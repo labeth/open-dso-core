@@ -1110,6 +1110,7 @@ func drawShellVisual(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 }
 
 // upperFirstText is s with its first letter capitalised.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-281
 func upperFirstText(s string) string {
 	if s == "" || s[0] < 'a' || s[0] > 'z' {
 		return s

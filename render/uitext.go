@@ -28,6 +28,7 @@ const (
 )
 
 // uiFace is face f's glyph table.
+// TRLC-LINKS: REQ-DSO-021
 func uiFace(f Face) *design.UIFace { return design.UIFaces[f] }
 
 // UIWidth is the width string s takes in face f.
