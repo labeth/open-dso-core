@@ -171,7 +171,7 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsv
 	for i, q := range live {
 		marks = append(marks, wsview.PacketMark{
 			I0: q.I0, I1: q.I1, Sel: i == liveSel, Match: len(toks) > 0 && tokMatch(toks, q),
-			Text: q.Note, Err: q.NoteErr,
+			Text: q.Note, Err: q.Bad(),
 		})
 	}
 	a.marks = busMarks{live: first, n: len(live), sel: liveSel, toks: key, marks: marks, gen: marksGen.Add(1), have: true}

@@ -103,6 +103,8 @@ type anaState struct {
 	curV     [maxChans][2]float64   // each channel's volts at the time cursors A and B
 	curOK    [maxChans]bool
 
+	trig trigFreq // the trigger channel's frequency, on every screen
+
 	// COMPARE
 	stabLows, stabHighs []float64    // the last tested capture's column extremes
 	stabBuf             [2][]float64 // their room, taken in turn: [1] holds the last tested capture's
@@ -185,6 +187,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	c.amu.Lock()
 	if k != (frameKey{}) && k == c.ana.key && need == c.ana.need {
 		c.amu.Unlock()
+		c.trigFreqOwed(f)
 		return
 	}
 	c.amu.Unlock()
@@ -229,6 +232,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	// whether the trigger source repeats, for COMPARE and the web's COMPARE
 	// alike (400 columns a frame: cheap enough to keep up everywhere)
 	c.stabFrame(a, s, f)
+	c.trigFreqFrame(a, s, f)
 	if measTabOpen(s) && s.ui.ws != wsview.Measure && !f.Flags.Has(sample.Envelope) {
 		measVals(a, s, f, s.chDisp) // the MEAS tab's live values
 	}

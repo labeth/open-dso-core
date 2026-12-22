@@ -232,6 +232,9 @@ func (c *Controller) displayKey() {
 		c.closePickLocked()
 		c.ui.vlist = false
 		c.ui.focus = !c.ui.focus
+		if c.ui.focus {
+			c.toastLocked("The plot alone  (Display again: back)", 1500*time.Millisecond)
+		}
 	}
 	c.mu.Unlock()
 	if open {

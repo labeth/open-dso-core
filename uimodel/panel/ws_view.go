@@ -62,7 +62,7 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 	if u.ws != wsview.Bus {
 		c.endBusRaw() // BUS left: its decode wants no sampled records
 	}
-	v := wsview.View{WS: u.ws, Single: c.singleCaptured(s)}
+	v := wsview.View{WS: u.ws, Single: c.singleCaptured(s), TrigCh: s.chOf(s.st.TrigSource), TrigFreq: c.trigFreqText(s), Stale: c.readingsStale(s)}
 	inSound := u.ws == wsview.Spectrum && s.viewMode == viewSound
 	c.snd.setLCD(!u.open && inSound, inSound)
 	if u.busy != "" {
@@ -187,7 +187,7 @@ func keyColumn(title string, top int, keys []fkey, flash int) *wsview.Keys {
 func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	u := &s.ui
 	t := sheetTabs[u.tab]
-	sh := &wsview.Sheet{WSName: wsview.Names[u.ws], ThumbView: s.viewMode, FFTCh: s.fftSrc}
+	sh := &wsview.Sheet{WSName: wsview.Names[u.ws], ThumbView: s.viewMode, FFTCh: s.fftSrc, Trig: c.trigMark(s)}
 	order, own := tabOrder(u.ws, s.nch)
 	sh.Tabs = make([]wsview.Tab, 0, len(order))
 	for i, ti := range order {
@@ -271,7 +271,11 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans]
 	case wsview.Action, wsview.Slot:
 		fl := flashIndex(s, r.id)
 		for i, a := range r.acts(s) {
-			rv.Acts = append(rv.Acts, wsview.Act{Text: a.t, Dim: a.dim || !rel, Flash: i == fl})
+			t := a.t
+			if c.undoOn(a.undo) {
+				t = "Undo"
+			}
+			rv.Acts = append(rv.Acts, wsview.Act{Text: t, Dim: a.dim || !rel, Flash: i == fl})
 		}
 		if r.status != nil {
 			rv.Status = r.status(s)
@@ -895,7 +899,7 @@ type busLineMem struct {
 // with a layer, toks the match, proto the decoder's name).
 // TRLC-LINKS: REQ-DSO-214
 func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool, toks []string, proto string) wsview.BusLine {
-	bl := wsview.BusLine{Sel: ln.pi == sel, More: ln.more, Fault: q.Err}
+	bl := wsview.BusLine{Sel: ln.pi == sel, More: ln.more, Fault: q.Err, Bad: q.Bad()}
 	if ln.note {
 		bl.Note, bl.NoteErr = q.Note, q.NoteErr
 		if bl.Note == "" {
