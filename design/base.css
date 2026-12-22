@@ -299,7 +299,7 @@ table.kv tbody tr + tr > * { border-top: 0; }
 
 /* ---- the plot ------------------------------------------------------------- */
 .display { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1 1 auto; background: var(--plot);
-  border: 1px solid var(--edge); border-radius: 5px; overflow: hidden; }
+  border: 1px solid var(--edge); border-radius: 5px; overflow: hidden; overflow: clip; } /* clip: the focus never scrolls it sideways */
 #panelib .display, body > .display { display: none; }
 .bar { flex: 0 0 var(--bar-h); height: var(--bar-h); display: flex; align-items: center; gap: 7px; padding: 0 10px; background: var(--toolbar);
   border-bottom: 1px solid var(--edge); font-size: 12px; min-width: 0; }
@@ -308,7 +308,15 @@ table.kv tbody tr + tr > * { border-top: 0; }
 .bar .barview .hl { gap: 7px; }
 .bar .anatools { display: inline-flex; align-items: center; gap: 5px; }
 .bar .cmpview { display: inline-flex; gap: 7px; }
-#tbSum { font-size: 12px; }
+#tbSum { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* All settings docked: the plot is narrower than the window says, so its
+   toolbar goes compact, and to a second row before a tool falls off its end */
+body.alldock .bar { flex: 0 0 auto; flex-wrap: wrap; height: auto; min-height: var(--bar-h); gap: 4px 5px; padding-block: 3px; }
+body.alldock .bar .btn { padding: 0 6px; }
+body.alldock .bar .btn.sq { padding: 0; }
+body.alldock .bar .btn:not(.sq) > .ico { display: none; }
+body.alldock .bar .div { margin: 0; }
+body.alldock .bar .tools, body.alldock .bar .barview, body.alldock .bar .posgrp { gap: 5px; }
 #trigSum { padding: 0 2px; height: 24px; font-weight: 600; color: var(--pend); gap: 5px; }
 #trigSum:hover { background: transparent; text-decoration: underline; }
 .state { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--live); flex: 0 0 auto; }

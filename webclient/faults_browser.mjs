@@ -269,6 +269,31 @@ add("nostream", async (t, { page }) => {
   t.ok(r.off && /no gap-free stream/.test(r.title) && r.msg === r.title, "Stream + trigger is off and says why: " + JSON.stringify(r));
 });
 
+add("dockbar", async (t, { page, po }) => {
+  // All settings docked leaves the plot narrower: its toolbar still fits, every tool in reach
+  for (const vp of [{ width: 1600, height: 960 }, { width: 1320, height: 800 }]) {
+    await page.setViewportSize(vp);
+    for (const id of ["scope", "bus", "spectrum", "measure", "compare"]) {
+      await po.ws(id);
+      const r = await page.evaluate(async () => {
+        allToggle(true); goHome(); { const w = (view.win.b - view.win.a) * 0.35; view.win.a += w; view.win.b -= w; } shellStatus();
+        await new Promise((r) => setTimeout(r, 400));
+        const bar = document.getElementById("bar"), d = document.getElementById("display"), end = d.getBoundingClientRect().right;
+        const kids = [...bar.querySelectorAll("button, #tbSum, #trigChip")].filter((e) => e.getClientRects().length);
+        const out = kids.filter((e) => e.getBoundingClientRect().right > end + 1).map((e) => e.id || e.textContent);
+        const boxes = kids.map((e) => [e.id || e.textContent, e.getBoundingClientRect()]).sort((a, b) => a[1].left - b[1].left);
+        const hit = (p, q) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1;
+        const over = boxes.filter(([, b], i) => boxes.some(([, c], k) => k > i && hit(b, c)) || b.bottom > bar.getBoundingClientRect().bottom).map(([n]) => n);
+        const cut = document.getElementById("tbSum"), spill = cut.scrollWidth > cut.clientWidth + 1 && getComputedStyle(cut).overflowX === "visible";
+        d.scrollLeft = 200;
+        const moved = d.scrollLeft; d.scrollLeft = 0;
+        return { w: Math.round(d.clientWidth), out, over, spill, moved };
+      });
+      t.ok(!r.out.length && !r.over.length && !r.spill && !r.moved, vp.width + " " + id + ": the toolbar fits beside All settings: " + JSON.stringify(r));
+    }
+  }
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

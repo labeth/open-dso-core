@@ -284,6 +284,8 @@ function allToggle(force) {
   const open = force === undefined ? $("allcol").hidden : !!force;
   if (open && !allBuilt) allBuild();
   $("allcol").hidden = !open; $("allgut").hidden = !open;
+  document.body.classList.toggle("alldock", open);
+  shellHoldNone(); // the toolbar's readings take their room anew
   $("allBtn").classList.toggle("on", open);
   $("allBtn").setAttribute("aria-pressed", String(open));
   if (open) { allFit(); syncMirrors(); $("allFilter").focus(); }
