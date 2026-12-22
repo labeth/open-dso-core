@@ -39,6 +39,7 @@ func draw(s rendertest.Scene) ([]render.TextRun, *render.Image565) {
 // TRLC-LINKS: REQ-DSO-214
 func TestABadByteMakesThePacketAnError(t *testing.T) {
 	s := busScene(t)
+	render.Night()
 	fault := render.PlainToken("danger-fg")
 	for _, sel := range []bool{false, true} {
 		b := *s.HUD.UI.Bus

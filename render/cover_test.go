@@ -51,7 +51,9 @@ func TestRenderCoversTheWholeCanvas(t *testing.T) {
 				clean, cp := mk()
 				dirty, dp := mk()
 				dirty.Fill(render.RGB(255, 0, 255))
+				render.ResetShellHold() // each as its first picture: a held place may give way between two
 				render.Render(clean, s.Frame, hud, true)
+				render.ResetShellHold()
 				render.Render(dirty, s.Frame, hud, true)
 				if !bytes.Equal(cp, dp) {
 					t.Errorf("%s on %s %s: the last picture shows through", s.Name, cn, on)

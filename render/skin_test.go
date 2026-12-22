@@ -149,6 +149,7 @@ func TestSkinsOfTheOtherLayouts(t *testing.T) {
 // middle of a change) each hold one skin.
 // TRLC-LINKS: REQ-DSO-322
 func TestSkinsAtOnce(t *testing.T) {
+	render.ResetShellHold()
 	live := rendertest.ShellScenes()[0]
 	draw := func(n int) []byte {
 		hud := live.HUD
