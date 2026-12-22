@@ -318,7 +318,7 @@ func (c *Controller) busAdjust(dir int) {
 // busNextMatch is Position < > in BUS: the next or previous packet holding
 // the match bytes.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-213
-func (c *Controller) busNextMatch(dir int) {
+func (c *Controller) busNextMatch(dir, steps int) {
 	s := c.snap()
 	toks := matchTokens(s)
 	c.amu.Lock()
@@ -334,18 +334,23 @@ func (c *Controller) busNextMatch(dir int) {
 	}
 	rows, partial := busRows(&c.ana)
 	sel := busSelected(&c.ana, rows, partial)
-	for j := sel + dir; j >= 0 && j < len(rows); j += dir {
+	hit := -1
+	for j := sel + dir; j >= 0 && j < len(rows) && steps > 0; j += dir {
 		if tokMatch(toks, rows[j]) {
-			if !partial {
-				c.ana.list.Select(j)
-			}
-			p, g := rows[j], c.ana.g
-			c.amu.Unlock()
-			if s.zoom > 1 {
-				c.panToPacket(g, p)
-			}
-			return
+			hit = j
+			steps--
 		}
+	}
+	if hit >= 0 {
+		if !partial {
+			c.ana.list.Select(hit)
+		}
+		p, g := rows[hit], c.ana.g
+		c.amu.Unlock()
+		if s.zoom > 1 {
+			c.panToPacket(g, p)
+		}
+		return
 	}
 	c.amu.Unlock()
 	where := "below"

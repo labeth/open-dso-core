@@ -171,7 +171,7 @@ func (c *Controller) specAdjust(dir, steps int) {
 	s := c.snap()
 	if s.viewMode == viewSound {
 		if !c.saysAbsent(featSound) {
-			c.soundAdjust(dir)
+			c.soundAdjust(dir * steps)
 		}
 		return
 	}
