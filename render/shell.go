@@ -252,12 +252,12 @@ func ResetShellHold() {
 // TRLC-LINKS: REQ-DSO-211
 func ShellPlotColumns(m *Metrics) int { return m.W - shRailW - 2*shMarMin }
 
-// renderShell is Render under the instrument frame.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-309
-func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer) {
-	fine := f != nil && (f.Wide() || hasPrecision(f))
-	f = view8(f)
-	sm := metricsOf(sf)
+// shellLayout lays the frame out for one picture: shellGeoOf's bars and
+// panes, then what the frame and the settings decide — the focus view, a
+// Y-T plot's margins, Scope's readings inside the plot, the navigator only
+// while the plot shows less than the record. f is the 8-bit view.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-321
+func shellLayout(sm *Metrics, f *sample.Frame, hud HUD) shellGeo {
 	ui := &hud.UI
 	g := shellGeoOf(sm, ui)
 	switch {
@@ -276,6 +276,18 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		g.setMargins(l, r, 1, 1)
 		g.tight = true
 	}
+	return g
+}
+
+// renderShell is Render under the instrument frame.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-309
+func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer) {
+	fine := f != nil && (f.Wide() || hasPrecision(f))
+	f = view8(f)
+	sm := metricsOf(sf)
+	ui := &hud.UI
+	g := shellLayout(sm, f, hud)
+	shellFocusShown.Store(g.focus)
 	sf.Fill(cPlot)
 
 	acquiring := hud.Running && f != nil && f.Snapshot.TdivS > 0 && hud.TdivS > 0 &&
@@ -371,10 +383,34 @@ func drawShellFocus(sf Canvas, hud HUD, g shellGeo) {
 			fillRect(sf, 3, y0, x+2, h, cPlot)
 		}
 	}
-	const back = "Display · frame"
+	const back = focusBack
 	w := UIWidth(back, fSans)
 	fillRect(sf, g.m.W-w-12, y0, w+9, h, cPlot)
 	UIText(sf, g.m.W-w-8, textY(fSans, y0, h), back, cDim, fSans)
+	if hud.Busy != "" {
+		drawFocusBusy(sf, hud)
+	}
+}
+
+// focusBack names the key that brings the frame back.
+const focusBack = "Display · frame"
+
+// drawFocusBusy draws the loading indicator in the focus view, left of the
+// key's name: the percentage, or a bar that travels when it is not known; not
+// busy, the cell is cleared.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-321
+func drawFocusBusy(sf Canvas, hud HUD) {
+	const y0, h, w = 3, 17, 36
+	x := metricsOf(sf).W - UIWidth(focusBack, fSans) - 12 - w
+	fillRect(sf, x, y0, w, h, cPlot)
+	switch {
+	case hud.Busy == "":
+	case hud.BusyPct < 0:
+		fillRect(sf, x+(hud.BusyPhase&3)*(w/4), y0+h/2, w/4, 2, cTrig)
+	default:
+		var buf [8]byte
+		UITextRight(sf, x+w-4, textY(fSansB, y0, h), bstr(appendPct(buf[:0], hud.BusyPct)), cTrig, fSansB)
+	}
 }
 
 // ---- the head ----
@@ -455,7 +491,11 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	// the trigger: source, slope and level, or the qualified trigger's tag
 	if tag := trigTag(hud); tag != "" {
-		UITextRight(sf, xr, y, fitText(shText(tag), xr-shSlotR-8, fSansB), cTrig, fSansB)
+		tag, w := shText(tag), xr-(W-800+shSlotR)-8
+		if first, last := strings.IndexByte(tag, ' '), strings.LastIndexByte(tag, ' '); hud.TrigType != 0 && !hud.SerialArmed && last > first && UIWidth(tag, fSansB) > w {
+			tag = tag[:first] + tag[last:] // its type and source rather than a cut condition
+		}
+		UITextRight(sf, xr, y, fitText(tag, w, fSansB), cTrig, fSansB)
 		return
 	}
 	b := appendQ(buf[:0], hud.TrigLvlV, "V", 3, false)
@@ -676,7 +716,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	if !scope {
 		x = UIText(sf, 9, y, shellPaneTitle(ui, pn), cAccent, fSansB) + 12
 	} else {
-		x = drawSubReadings(sf, f, hud, 9, y, cy)
+		x = drawSubReadings(sf, f, hud, 9, y, cy, false)
 	}
 	mid := func(msg string, c Color) {
 		msg = fitText(msg, xr-x, fSansB)
@@ -713,55 +753,62 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	return false
 }
 
-// drawShellInPlot writes Scope's sub-bar inside the plot: the channels'
-// readings at the bottom left over the ruler, the zoomed span at the bottom
-// right, and a status or notice at the top's middle. It reports whether a
+// drawShellInPlot writes Scope's sub-bar inside the plot, in one row over
+// the ruler: the channels' readings left, the zoomed span right, and a
+// status, notice or the cursors' readout between them. It reports whether a
 // notice was written.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-311, REQ-DSO-321
 func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
-	const h = 16
-	y0 := g.gy + g.gh - 15 - h
+	// one row over the ruler, clear of the badges at the plot's two ends
+	const h, end = shStatusH - 1, 24
+	y0 := g.gy + g.gh - 15 - shStatusH
 	y := textY(fSansB, y0, h)
-	fillRect(sf, g.gx+2, y0, subReadingsW(hud)+4, h, cPlot)
-	drawSubReadings(sf, f, hud, g.gx+5, y, y0+h/2)
+	xl := g.gx + end
+	fillRect(sf, xl-3, y0, subReadingsW(hud, true)+4, h, cPlot)
+	xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, true) + 8
+	xr := g.gx + g.gw - end
 	var buf [96]byte
-	if hud.Zoom > 1 {
-		s := bstr(appendSpan(buf[:0], hud))
+	if s := bstr(appendSpan(buf[:0], hud)); hud.Zoom > 1 && UIWidth(s, fSans)+14 <= xr-xl {
 		w := UIWidth(s, fSans)
-		fillRect(sf, g.gx+g.gw-w-8, y0, w+6, h, cPlot)
-		UITextRight(sf, g.gx+g.gw-5, textY(fSans, y0, h), s, cFg, fSans)
+		fillRect(sf, xr-w-3, y0, w+6, h, cPlot)
+		UITextRight(sf, xr, textY(fSans, y0, h), s, cFg, fSans)
+		xr -= w + 14
 	}
-	ty0 := g.gy + 15
-	mid := func(msg string, c Color) {
-		msg = fitText(msg, g.gw-40, fSansB)
+	right := func(msg string, c Color) bool { // right of the readings
+		if xr-xl < 60 {
+			return false
+		}
+		msg = fitText(msg, xr-xl, fSansB)
 		w := UIWidth(msg, fSansB)
-		x := g.gx + (g.gw-w)/2
-		fillRect(sf, x-4, ty0, w+8, h, cPlot)
-		UIText(sf, x, textY(fSansB, ty0, h), msg, c, fSansB)
+		fillRect(sf, xr-w-4, y0, w+8, h, cPlot)
+		UITextRight(sf, xr, y, msg, c, fSansB)
+		return true
 	}
 	ui := &hud.UI
 	note := shellStatusNote(hud)
 	switch {
-	case hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && UIWidth(shText(hud.Notice), fSansB) <= g.gw-40:
-		mid(shText(hud.Notice), cAccent)
-		return true
+	case hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && UIWidth(shText(hud.Notice), fSansB) <= xr-xl:
+		return right(shText(hud.Notice), cAccent)
 	case note != "":
-		mid(note, cTrig)
+		right(note, cTrig)
 	case !hud.Running && ui.Single && f != nil && f.Seq > 0:
 		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
-		mid(bstr(b), cAccent)
+		right(bstr(b), cAccent)
 	case hud.CurOn && hud.ViewMode == 0:
-		mid(bstr(cursorReadout(buf[:0], hud, g.m)), cFg)
+		right(bstr(cursorReadout(buf[:0], hud, g.m)), cFg)
 	}
 	return false
 }
 
 // subReadingsW is the width drawSubReadings takes.
 // TRLC-LINKS: REQ-DSO-311
-func subReadingsW(hud HUD) int {
+func subReadingsW(hud HUD, shownOnly bool) int {
 	w := 0
 	for ch := range hud.numChans() {
-		if ch > 0 {
+		if shownOnly && !hud.shown(ch) {
+			continue
+		}
+		if w > 0 {
 			w += 9
 		}
 		w += UIWidth(chanLongName(ch), fSansB) + 8 + UIWidth("888 mVpp", fSansB) + 8 + UIWidth("888 MHz", fSansB) + 8
@@ -772,12 +819,15 @@ func subReadingsW(hud HUD) int {
 // drawSubReadings draws Scope's readings: each channel's Vpp and frequency,
 // or Off; it returns the first free column.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
-func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int) int {
+func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, shownOnly bool) int {
 	var buf [48]byte
 	x := x0
 	// fixed cells: a reading that changes width moves nothing beside it
 	vw, fw := UIWidth("888 mVpp", fSansB), UIWidth("888 MHz", fSansB)
 	for ch := range hud.numChans() {
+		if shownOnly && !hud.shown(ch) {
+			continue
+		}
 		if x > x0 {
 			divider(sf, x, cy)
 			x += 9
@@ -952,8 +1002,10 @@ func drawToolSegs(sf Canvas, x, xr, y, cy int, segs []wsview.Seg, hud HUD) {
 			x = UIText(sf, x, y, shText(s.Job), cToolFg, fSans)
 			continue
 		}
-		if x+UIWidth(shText(s.Key), fSansB) > xr {
-			return
+		var buf [64]byte
+		job := toolJob(buf[:0], s, hud)
+		if kw := UIWidth(shText(s.Key), fSansB); x+kw > xr || !first && x+19+kw+6+UIWidth(bstr(job), fSans) > xr {
+			return // a knob whose job would be cut is left out, but the first
 		}
 		if !first {
 			x += 9
@@ -962,8 +1014,6 @@ func drawToolSegs(sf Canvas, x, xr, y, cy int, segs []wsview.Seg, hud HUD) {
 		}
 		first = false
 		x = UIText(sf, x, y, shText(s.Key), cToolKey, fSansB) + 6
-		var buf [64]byte
-		job := toolJob(buf[:0], s, hud)
 		x = UIText(sf, x, y, fitText(bstr(job), max(xr-x, 0), fSans), cToolFg, fSans)
 	}
 }
@@ -1137,6 +1187,9 @@ const shSlotL, shSlotR = 240, 440
 
 var shellSlotShown atomic.Bool
 
+// shellFocusShown records that it was the focus view's, which has no head.
+var shellFocusShown atomic.Bool
+
 // shSlotMid splits the slot: the loading percentage left of it, the page's
 // address right, each in its own cell so neither hides the other.
 const shSlotMid = 286
@@ -1147,8 +1200,11 @@ const shSlotMid = 286
 // TRLC-LINKS: REQ-DSO-168
 func drawShellSlot(sf Canvas, hud HUD, m *Metrics) {
 	r := m.W - (800 - shSlotR)
-	if hud.URL != "" {
-		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(hud.URL, r-shSlotMid-2, fSans), cDim, fSans)
+	if u := hud.URL; u != "" {
+		if UIWidth(u, fSans) > r-shSlotMid-2 { // the address whole rather than its scheme
+			u = strings.TrimPrefix(u, "http://")
+		}
+		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(u, r-shSlotMid-2, fSans), cDim, fSans)
 	}
 	if hud.Busy == "" {
 		return
@@ -1163,13 +1219,22 @@ func drawShellSlot(sf Canvas, hud HUD, m *Metrics) {
 	}
 	fillRect(sf, x0, y, int(math.Round(min(hud.BusyPct, 100)/100*float64(w))), h, cTrig)
 	var buf [8]byte
-	b := append(appendInt(buf[:0], int(math.Round(hud.BusyPct))), '%')
-	UITextRight(sf, shSlotMid-6, textY(fSansB, 0, shHeadH-1), bstr(b), cTrig, fSansB)
+	UITextRight(sf, shSlotMid-6, textY(fSansB, 0, shHeadH-1), bstr(appendPct(buf[:0], hud.BusyPct)), cTrig, fSansB)
+}
+
+// appendPct appends a loading percentage, 100 at most: "42%".
+// TRLC-LINKS: REQ-DSO-168
+func appendPct(b []byte, pct float64) []byte {
+	return append(appendInt(b, int(math.Round(min(pct, 100)))), '%')
 }
 
 // redrawShellSlot clears the head's slot and draws it again.
 // TRLC-LINKS: REQ-DSO-168
 func redrawShellSlot(sf Canvas, hud HUD) {
+	if shellFocusShown.Load() {
+		drawFocusBusy(sf, hud)
+		return
+	}
 	m := metricsOf(sf)
 	r := m.W - (800 - shSlotR)
 	fillRect(sf, shSlotL, 0, r-shSlotL+1, shHeadH-1, cHead)

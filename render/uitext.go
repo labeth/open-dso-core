@@ -59,10 +59,17 @@ func textY(f Face, y0, h int) int {
 	return y0 + (h-ch+1)/2 - top
 }
 
+// uiTextSeen, set by tests only, sees every text drawn (the layout sweep's
+// overlap and clipping checks).
+var uiTextSeen func(sf Canvas, x, y int, s string, c Color, f Face)
+
 // UIText draws s in face f and colour c with its text cell's top-left at
 // (x, y), and returns the pen's x after it.
 // TRLC-LINKS: REQ-DSO-021
 func UIText(sf Canvas, x, y int, s string, c Color, f Face) int {
+	if uiTextSeen != nil {
+		uiTextSeen(sf, x, y, s, c, f)
+	}
 	ft := uiFace(f)
 	for _, r := range s {
 		g := ft.Glyph(r)

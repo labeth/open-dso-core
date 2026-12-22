@@ -607,8 +607,27 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 // build/status line.
 // TRLC-LINKS: REQ-DSO-021
 func drawMaskHUD(sf Canvas, hud HUD) {
-	if hud.MaskMode == 0 && hud.MaskMsg == "" && hud.ZoneMode == 0 {
+	line, col := maskLine(hud)
+	if line == "" {
 		return
+	}
+	// Second row, right-aligned under the address: on the top row a status
+	// over ~30 characters runs into the device URL. Under a
+	// workspace pane it sits at the top of the plot instead.
+	y := 14
+	if t := hud.UI.Layout.PlotTop; t > 0 {
+		y = t + 14
+	}
+	sm := metricsOf(sf)
+	DrawTextRight(sf, min(sm.StatusSlotX, plotOf(sm, hud.UI.Layout).w-4), y, line, col, 1)
+}
+
+// maskLine is the mask test's and the zones' status and its colour, "" when
+// neither is on.
+// TRLC-LINKS: REQ-DSO-021
+func maskLine(hud HUD) (string, Color) {
+	if hud.MaskMode == 0 && hud.MaskMsg == "" && hud.ZoneMode == 0 {
+		return "", 0
 	}
 	line := ""
 	if hud.MaskMode > 0 {
@@ -639,15 +658,7 @@ func drawMaskHUD(sf Canvas, hud HUD) {
 	if hud.MaskFail > 0 || hud.MaskStopped {
 		col = colStale // failures flash the meter red/orange
 	}
-	// Second row, right-aligned under the address: on the top row a status
-	// over ~30 characters runs into the device URL. Under a
-	// workspace pane it sits at the top of the plot instead.
-	y := 14
-	if t := hud.UI.Layout.PlotTop; t > 0 {
-		y = t + 14
-	}
-	sm := metricsOf(sf)
-	DrawTextRight(sf, min(sm.StatusSlotX, plotOf(sm, hud.UI.Layout).w-4), y, line, col, 1)
+	return line, col
 }
 
 // enclosingSpans marks the spans that enclose a labelled other (longer,

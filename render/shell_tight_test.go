@@ -73,9 +73,8 @@ func TestBadgesTakeTheirChannelsSide(t *testing.T) {
 		h.TrigSrc = src
 		sf := NewImage565(m800)
 		renderShell(sf, &sample.Frame{}, h, true, nil)
-		g := shellGeoOf(m800, &h.UI)
-		l, r := axisMargins(h, m800)
-		g.setMargins(l, r, 1, 1)
+		g := shellLayout(m800, &sample.Frame{}, h)
+		_, r := axisMargins(h, m800)
 		top, rows := g.gy, g.gh
 		if count(sf, 0, top, g.gx, rows, chanColor(0)) == 0 || count(sf, g.gx+g.gw, top, r, rows, chanColor(0)) != 0 {
 			t.Fatalf("source %d: CH1's badge is not left only", src)

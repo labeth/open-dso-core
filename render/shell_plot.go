@@ -3,9 +3,12 @@
 package render
 
 import (
+	"image"
 	"math"
+	"strconv"
 	"sync"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -79,7 +82,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 		if tx >= 0 {
 			vline(pw, tx, 0, p.last(), cTrigZero)
 		}
-		if ly := p.sy(sample.Mid8 + hud.TrigLvlDiv*p.cpd); ly >= 0 && ly <= p.last() {
+		if ly := p.sy(sample.Mid8 + asDrawn(hud).TrigLvlDiv*p.cpd); ly >= 0 && ly <= p.last() {
 			for x := 0; x < p.w; x += 10 {
 				hline(pw, x, min(x+3, p.w-1), ly, cTrigLevel)
 			}
@@ -113,12 +116,12 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 		drawShellVisual(pw, full, rec, hud)
 	}
 	if yt {
-		drawShellCursors(sf, pw, p, hud, g)
+		drawShellCursors(sf, pw, p, hud, g, tx)
 		if hud.SRActive {
-			drawSuperresHUD(pw, p, hud)
+			drawSRGate(pw, p, hud)
 		}
-		drawMaskHUD(pw, hud)
-		drawShellMargins(sf, p, f, hud, g, tx, bus)
+		drawPlotStatus(sf, p, hud, g)
+		drawShellMargins(sf, p, f, asDrawn(hud), g, tx, bus)
 	}
 	if traces && hud.ViewMode == 1 {
 		xa, ya := hud.chanPair(hud.XYCh)
@@ -230,7 +233,9 @@ func shellTight(hud HUD) bool {
 }
 
 // axisScale is how channel c's axis numbers read on a plot of 2·mid
-// divisions: their unit, its scale and the decimals a step needs.
+// divisions: their unit, its scale and the decimals a step needs; with an
+// offset, as many as keep a number within a twentieth of a division, whatever
+// the offset, so turning it does not widen the margins.
 // TRLC-LINKS: REQ-DSO-021
 func axisScale(c Channel, mid int) (unit string, scale float64, dec int) {
 	step := c.VdivV * max(c.Probe, 1)
@@ -240,7 +245,7 @@ func axisScale(c Channel, mid int) (unit string, scale float64, dec int) {
 	}
 	for dec < 3 {
 		v := step * scale * pow10(dec)
-		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) {
+		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) && (math.Abs(c.OffV) <= 0.01*c.VdivV || v >= 10*(1-1e-6)) {
 			break
 		}
 		dec++
@@ -254,6 +259,27 @@ func axisNumber(b []byte, c Channel, r, mid int, scale float64, dec int) []byte 
 	return appendNum(b, (float64(mid-r)*c.VdivV-c.OffV)*max(c.Probe, 1)*scale, dec)
 }
 
+// asDrawn is hud with each channel's offset, and the trigger's level, where
+// the traces are drawn: a grounded channel's trace is at the centre whatever
+// its offset, an inverted one's is mirrored about it. The zero badges, the
+// axis numbers and the level's marker follow the trace.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
+func asDrawn(hud HUD) HUD {
+	for ch := range hud.Ch {
+		c := &hud.Ch[ch]
+		if c.Cpl == dsp.CoupleGND {
+			c.OffV = 0
+		}
+		if c.Inv {
+			c.OffV = -c.OffV
+			if hud.TrigSrc == ch {
+				hud.TrigLvlDiv = -hud.TrigLvlDiv
+			}
+		}
+	}
+	return hud
+}
+
 // axisSide is the side of the plot channel ch's zero badge and numbers
 // take: the odd channels left (CH1, CH3), the even right.
 // TRLC-LINKS: REQ-DSO-021
@@ -264,6 +290,7 @@ func axisSide(ch int) int { return ch & 1 }
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func axisMargins(hud HUD, m *Metrics) (l, r int) {
 	bus := hud.UI.WS == wsview.Bus
+	hud = asDrawn(hud)
 	mar := [2]int{shMarMin, shMarMin}
 	var buf [24]byte
 	for ch := range hud.numChans() {
@@ -279,10 +306,70 @@ func axisMargins(hud HUD, m *Metrics) (l, r int) {
 		mid := m.DivsV / 2
 		_, scale, dec := axisScale(c, mid)
 		for r := range m.DivsV + 1 {
-			mar[side] = max(mar[side], UIWidth(bstr(axisNumber(buf[:0], c, r, mid, scale, dec)), fAxis)+6)
+			v := (float64(mid-r)*c.VdivV - c.OffV) * max(c.Probe, 1) * scale // with its trailing zeros: the margin holds at a whole offset
+			mar[side] = max(mar[side], UIWidth(bstr(strconv.AppendFloat(buf[:0], v, 'f', dec, 64)), fAxis)+6)
 		}
 	}
 	return mar[0], mar[1]
+}
+
+// plotMarks are the boxes on the page of the badges inside the plot, which
+// its texts give way to: the trigger's time (0) and level (1) and, in the
+// focus view, the channels' zeros. An empty box is no badge.
+type plotMarks [2 + MaxChans]image.Rectangle
+
+// shFocusH is the focus view's text line, which the badges stay under.
+const shFocusH = 20
+
+// trigMarks are the trigger's badges: its time at the plot's top, at column
+// tx (-1 none), its level at row ly on its source's side, under the time's
+// where both meet in a corner.
+// TRLC-LINKS: REQ-DSO-321
+func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
+	if tx >= 0 {
+		x, y := min(max(g.gx+tx-6, g.gx), g.gx+g.gw-13), g.gy
+		if g.focus {
+			y = shFocusH
+		}
+		m[0] = image.Rect(x, y, x+13, y+13)
+	}
+	if ly >= 0 && ly <= p.last() {
+		y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13)
+		left := hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0
+		x := g.gx + g.gw - 13
+		if left {
+			x = g.gx
+		}
+		if g.focus { // beside the zero badges
+			if y = max(y, shFocusH); left {
+				x += shBadgeW + 1
+			} else {
+				x -= shBadgeW + 1
+			}
+		}
+		m[1] = image.Rect(x, y, x+13, y+14)
+		if m[1].Overlaps(m[0]) {
+			m[1] = m[1].Add(image.Pt(0, m[0].Max.Y-y))
+		}
+	}
+	return m
+}
+
+// clearX moves the box of a text w wide at (x, y) past the marks it would
+// touch, to the right (dir 1) or the left (-1), and gives its column.
+// TRLC-LINKS: REQ-DSO-321
+func (m *plotMarks) clearX(x, y, w, dir int) int {
+	for range m {
+		at := image.Rect(x-2, y+2, x+w+2, y+14) // the figures' rows of a text cell
+		for _, b := range m {
+			if b.Overlaps(at) && dir > 0 {
+				x = b.Max.X + 3
+			} else if b.Overlaps(at) {
+				x = b.Min.X - 3 - w
+			}
+		}
+	}
+	return x
 }
 
 // drawShellMargins draws round the Y-T plot: the first two channels' axis
@@ -293,7 +380,14 @@ func axisMargins(hud HUD, m *Metrics) (l, r int) {
 func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, tx int, bus bool) {
 	mid := float64(p.m.DivsV) / 2
 	divOf := func(y int) float64 { return mid - float64(y)*float64(p.m.DivsV)/float64(p.last()) } // divisions above centre
-	ly := p.sy(sample.Mid8 + hud.TrigLvlDiv*p.cpd)
+	// an inverted trace is drawn at 255-code: its centre is one code lower
+	invBias := func(ch int) float64 {
+		if ch >= 0 && ch < MaxChans && hud.Ch[ch].Inv {
+			return -1
+		}
+		return 0
+	}
+	ly := p.sy(sample.Mid8 + hud.TrigLvlDiv*p.cpd + invBias(hud.TrigSrc))
 	var zero [MaxChans]int
 	var zeroOK [MaxChans]bool
 	for ch := range min(hud.numChans(), MaxChans) {
@@ -301,17 +395,10 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		if !hud.shown(ch) || c.VdivV <= 0 {
 			continue
 		}
-		zero[ch] = min(max(p.sy(sample.Mid8+c.OffV*p.cpd/c.VdivV), 0), p.last())
+		zero[ch] = min(max(p.sy(sample.Mid8+c.OffV*p.cpd/c.VdivV+invBias(ch)), 0), p.last())
 		zeroOK[ch] = true
 	}
-	if !bus && !g.focus {
-		for ch := range min(hud.numChans(), 2) {
-			if zeroOK[ch] {
-				drawAxisNumbers(sf, p, hud, g, ch, zero, zeroOK, divOf)
-			}
-		}
-	}
-	drawRuler(sf, p, f, hud, g)
+	marks := trigMarks(p, hud, g, tx, ly)
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
 		if !zeroOK[ch] || bus && ch != hud.DecChA {
 			continue
@@ -334,30 +421,27 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		}
 		if g.focus { // no margins: inside the plot's ends
 			bx += shBadgeW + 1 - 2*axisSide(ch)*(shBadgeW+1)
-			y = max(y, 27) // under the focus line
+			if y = max(y, shFocusH+8); image.Rect(bx, y-8, bx+bw, y+8).Overlaps(marks[0]) {
+				y = marks[0].Max.Y + 8 // the trigger's time is at that end
+			}
 		}
+		marks[2+ch] = image.Rect(bx, y-8, bx+bw, y+8)
 		fillRect(sf, bx, y-8, bw, 16, chanColor(ch))
 		UITextMid(sf, bx+bw/2, textY(fSansB, y-8, 16), chanDigits[ch], cBadgeInk, fSansB)
 	}
-	// the trigger's badges, inside the plot: its time at the top, its level
-	// at the side of its source
-	if tx >= 0 {
-		x := min(max(g.gx+tx-6, g.gx), g.gx+g.gw-13)
-		fillRect(sf, x, g.gy, 13, 13, cTrig)
-		UITextMid(sf, x+6, textY(fSansB, g.gy, 13), "T", cBadgeInk, fSansB)
+	if !bus && !g.focus {
+		for ch := range min(hud.numChans(), 2) {
+			if zeroOK[ch] {
+				drawAxisNumbers(sf, p, hud, g, ch, zero, zeroOK, divOf, &marks)
+			}
+		}
 	}
-	if ly >= 0 && ly <= p.last() {
-		y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13)
-		x := g.gx + g.gw - 13
-		if hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0 {
-			x = g.gx
+	drawRuler(sf, p, f, hud, g, &marks)
+	for _, b := range marks[:2] {
+		if !b.Empty() {
+			fillRect(sf, b.Min.X, b.Min.Y, b.Dx(), b.Dy(), cTrig)
+			UITextMid(sf, b.Min.X+6, textY(fSansB, b.Min.Y, b.Dy()), "T", cBadgeInk, fSansB)
 		}
-		if g.focus { // beside the zero badges
-			x += (shBadgeW + 1) * (1 - 2*(x-g.gx)/max(g.gw-13, 1))
-			y = max(y, 19)
-		}
-		fillRect(sf, x, y, 13, 14, cTrig)
-		UITextMid(sf, x+6, textY(fSansB, y, 14), "T", cBadgeInk, fSansB)
 	}
 }
 
@@ -368,7 +452,7 @@ var chanDigits = [MaxChans]string{"1", "2", "3", "4"}
 // gives way to a zero badge on its side; odd ones are left out on a short
 // plot.
 // TRLC-LINKS: REQ-DSO-021
-func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [MaxChans]int, zeroOK [MaxChans]bool, divOf func(int) float64) {
+func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [MaxChans]int, zeroOK [MaxChans]bool, divOf func(int) float64, marks *plotMarks) {
 	c := hud.Ch[ch]
 	mid := p.m.DivsV / 2
 	unit, scale, dec := axisScale(c, mid)
@@ -377,10 +461,10 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [M
 	if right {
 		col = cAxisC2
 	}
-	if right {
-		UITextRight(sf, g.gx+g.gw-16, g.gy+1, unit, col, fAxis)
+	if uw := UIWidth(unit, fAxis); right {
+		UIText(sf, marks.clearX(g.gx+g.gw-16-uw, g.gy+1, uw, -1), g.gy+1, unit, col, fAxis)
 	} else {
-		UIText(sf, g.gx+16, g.gy+1, unit, col, fAxis)
+		UIText(sf, marks.clearX(g.gx+16, g.gy+1, uw, 1), g.gy+1, unit, col, fAxis)
 	}
 	var buf [24]byte
 	short := p.h <= 150
@@ -412,7 +496,7 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [M
 // drawRuler draws the time ruler inside the plot along its bottom: the time
 // at each division from the trigger, 0 in amber, the unit with the last.
 // TRLC-LINKS: REQ-DSO-021
-func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
+func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, marks *plotMarks) {
 	if hud.TdivS <= 0 {
 		return
 	}
@@ -423,30 +507,44 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	n := p.m.DivsH
 	span := tdiv * float64(n)
+	if hud.Zoom > 1 && f != nil && f.Codes8Len() > 0 { // the zoomed view is whole samples, 8 at least
+		all := hud
+		all.Zoom = 1
+		win, _, _ := traceWindow(f, hud, frameValid(f))
+		full, _, _ := traceWindow(f, all, frameValid(f))
+		span = hud.TdivS * float64(n) * float64(win) / float64(full)
+	}
+	far := span * max(1, math.Abs(frac), math.Abs(1-frac)) // panned away, the numbers are longer than the span
 	unit, scale := "s", 1.0
 	for _, u := range [...]struct {
 		s string
 		v float64
 	}{{"ns", 1e9}, {"µs", 1e6}, {"ms", 1e3}} {
-		if span*u.v < 2000 {
+		if far*u.v < 2000 {
 			unit, scale = u.s, u.v
 			break
 		}
 	}
-	step := tdiv * scale
+	step := span / float64(n) * scale
+	at := func(i int) float64 { return (float64(i)/float64(n) - frac) * span * scale }
 	dec := 0
-	for dec < 3 {
-		v := step * pow10(dec)
-		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) {
-			break
+	for i := 0; i <= n && dec < 5; { // each number within a twentieth of a division
+		if v := at(i) * pow10(dec); math.Abs(v-math.Round(v)) > 0.05*step*pow10(dec) {
+			i, dec = 0, dec+1
+			continue
 		}
-		dec++
+		i++
 	}
 	y := g.gy + p.last() - 14 // inside the plot, along its bottom
 	var buf [24]byte
+	from, end := 0, 0 // the columns between the first number and the last
+	{
+		w := UIWidth(bstr(append(append(appendNum(buf[:0], at(n), dec), ' '), unit...)), fAxis)
+		end = marks.clearX(g.gx+g.gw-4-w, y, w, -1)
+	}
 	for i := range n + 1 {
-		t := (float64(i)/float64(n) - frac) * span * scale
-		if math.Abs(t) < step*1e-6 {
+		t := at(i)
+		if math.Abs(t) < 0.5*pow10(-dec) {
 			t = 0
 		}
 		b := appendNum(buf[:0], t, dec)
@@ -454,35 +552,92 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 		if t == 0 {
 			col = cTrig
 		}
-		x := g.gx + shGridX(p, i)
 		if i == n {
 			b = append(append(b, ' '), unit...)
 		}
-		// each number on a ground of its own: a dense trace must not hide it
 		w := UIWidth(bstr(b), fAxis)
+		x := g.gx + shGridX(p, i) - w/2
 		switch i {
 		case 0:
-			x += 3
+			x = marks.clearX(g.gx+3, y, w, 1)
+			from = x + w + 4
 		case n:
-			x -= 3 + w
+			x = end
 		default:
-			x -= w / 2
+			if x < from || x+w+4 > end || marks.clearX(x, y, w, 1) != x { // beside a moved end or under a badge
+				continue
+			}
 		}
-		fillRect(sf, x-2, y+2, w+4, 12, cPlot)
+		fillRect(sf, x-2, y+2, w+4, 12, cPlot) // a ground of its own: a dense trace must not hide it
 		UIText(sf, x, y, bstr(b), col, fAxis)
 	}
 }
 
 // drawShellCursors draws the cursors (design-system.md): dashed lines with
 // their A and B badges inside the plot's top; the volts cursors' badges at
-// the plot's left end. A cursor beyond the plot keeps the older arrow.
+// the plot's left end. A badge keeps clear of the trigger's, the axes' units,
+// the ruler and the other cursor's. A cursor beyond the plot keeps the older
+// arrow.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
-func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo) {
+func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int) {
 	if !hud.CurOn {
 		return
 	}
+	top := g.gy
+	if g.focus {
+		top = shFocusH
+	}
+	end := g.gx + g.gw
+	bottom := g.gy + p.last() - 13 // over the ruler
+	if mask, _ := maskLine(hud); hud.SRActive || mask != "" {
+		bottom -= shStatusH // and over the status line
+	}
+	if g.inPlot {
+		bottom -= shStatusH // and over Scope's readings
+	}
+	taken := trigMarks(p, asDrawn(hud), g, tx, p.sy(sample.Mid8+asDrawn(hud).TrigLvlDiv*p.cpd))
+	switch {
+	case g.focus: // the zero badges are inside the plot: beside the ends
+		taken[2], taken[3] = image.Rect(0, top, shBadgeW+1, bottom), image.Rect(end-shBadgeW-1, top, end, bottom)
+	default: // the units
+		taken[2], taken[3] = image.Rect(g.gx+14, g.gy, g.gx+48, g.gy+14), image.Rect(end-48, g.gy, end-14, g.gy+14)
+	}
+	for k := range 2 { // the lines under both badges
+		if fx := hud.CurX[k]; hud.CurType == 0 && fx >= 0 && fx <= 1 {
+			for y := 0; y <= p.last(); y += 8 {
+				vline(pw, int(fx*float64(p.w-1)), y, min(y+3, p.last()), cCurLine)
+			}
+		}
+		if fy := hud.CurY[k]; hud.CurType != 0 && fy >= 0 && fy <= 1 {
+			for x := 0; x < p.w; x += 8 {
+				hline(pw, x, min(x+3, p.w-1), int(fy*float64(p.last())), cCurLine)
+			}
+		}
+	}
+	// place moves a box by (dx, dy) until it is clear, and takes its place
+	place := func(k, x, y, w, h, dx, dy int) (int, int) {
+		b := image.Rect(x, y, x+w, y+h)
+		for range 8 {
+			hit := false
+			for _, o := range taken {
+				hit = hit || o.Overlaps(b)
+			}
+			if !hit {
+				break
+			}
+			b = b.Add(image.Pt(dx, dy))
+		}
+		taken[4+k] = b
+		return b.Min.X, b.Min.Y
+	}
+	badge := func(k, x, y int) {
+		if hud.CurSel == k {
+			fillRect(sf, x-1, y-1, 19, 19, cTrig)
+		}
+		fillRect(sf, x, y, 17, 17, cCurBadge)
+		UITextMid(sf, x+9, textY(fSansB, y, 17), cursorNames[k], cCurInk, fSansB)
+	}
 	for k := range 2 {
-		lab := cursorNames[k]
 		col := cDim
 		if hud.CurSel == k {
 			col = cTrig
@@ -490,51 +645,82 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo) {
 		if hud.CurType == 0 {
 			fx := hud.CurX[k]
 			if fx < 0 || fx > 1 { // beyond the plot: an arrow at its side
-				x, dx := 0, -1
-				if fx > 1 {
-					x, dx = p.w-1, 1
+				in := 0
+				if g.focus { // beside the zero badges
+					in = shBadgeW + 1
 				}
-				y := 34 + 16*k
-				edgeArrow(pw, x, y, dx, 0, col)
-				UIText(pw, x-dx*14-4, y-9, lab, col, fSansB)
+				x, dx, x0 := in, -1, g.gx+in
+				if fx > 1 {
+					x, dx, x0 = p.w-1-in, 1, end-24-in
+				}
+				_, y := place(k, x0, top+26+16*k, 24, 16, 0, 16)
+				edgeArrow(pw, x, y+8-g.gy, dx, 0, col)
+				UIText(pw, x-dx*14-4, y-1-g.gy, cursorNames[k], col, fSansB)
 				continue
 			}
 			x := int(fx * float64(p.w-1))
-			for y := 0; y <= p.last(); y += 8 {
-				vline(pw, x, y, min(y+3, p.last()), cCurLine)
+			bx := g.gx + x + 2
+			if bx+19 > end { // at the right end: left of its line
+				bx = g.gx + x - 20
 			}
-			bx := g.gx + x + 3
-			if hud.CurSel == k {
-				fillRect(sf, bx-1, g.gy+2, 19, 19, cTrig)
+			if g.focus { // beside the zero badges
+				bx = min(max(bx, g.gx+shBadgeW+1), end-shBadgeW-20)
 			}
-			fillRect(sf, bx, g.gy+3, 17, 17, cCurBadge)
-			UITextMid(sf, bx+9, textY(fSansB, g.gy+3, 17), lab, cCurInk, fSansB)
+			bx, by := place(k, bx, top+2, 19, 19, 0, 13)
+			badge(k, bx+1, by+1)
 			continue
 		}
 		fy := hud.CurY[k]
 		if fy < 0 || fy > 1 {
-			y, dy := 0, -1
+			y, dy, y0 := top-g.gy, -1, top
 			if fy > 1 {
-				y, dy = p.last(), 1
+				y, dy, y0 = bottom-1-g.gy, 1, bottom-16
 			}
-			x := p.w/2 + 60 + 22*k
-			edgeArrow(pw, x, y, 0, dy, col)
-			UIText(pw, x+8, max(y-14, 0), lab, col, fSansB)
+			x, _ := place(k, g.gx+p.w/2+56+22*k, y0, 22, 16, 22, 0)
+			edgeArrow(pw, x+4-g.gx, y, 0, dy, col)
+			UIText(sf, x+12, y0, cursorNames[k], col, fSansB)
 			continue
 		}
 		y := int(fy * float64(p.last()))
-		for x := 0; x < p.w; x += 8 {
-			hline(pw, x, min(x+3, p.w-1), y, cCurLine)
-		}
 		by := g.gy + y - 19
-		if y < 20 {
-			by = g.gy + y + 3
+		if by < top+1 {
+			by = max(g.gy+y+3, top+1)
 		}
-		if hud.CurSel == k {
-			fillRect(sf, g.gx+2, by-1, 19, 19, cTrig)
+		bx, by := place(k, g.gx+2, min(by, bottom-18)-1, 19, 19, 13, 0)
+		badge(k, bx+1, by+1)
+	}
+}
+
+// shStatusH is the plot's status line's height.
+const shStatusH = 18
+
+// drawPlotStatus draws the super-res status (left) and the mask test's and
+// zones' (right) on a line over the time ruler, clear of the badges.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
+func drawPlotStatus(sf Canvas, p plotArea, hud HUD, g shellGeo) {
+	in := 18
+	if g.focus { // the zero and level badges are both inside the ends
+		in = 2*shBadgeW + 6
+	}
+	x0, x1, y := g.gx+in, g.gx+g.gw-in, g.gy+p.last()-14-shStatusH
+	if g.inPlot { // over Scope's readings
+		y -= shStatusH
+	}
+	mask, col := maskLine(hud)
+	if hud.SRActive {
+		w := x1 - x0
+		if mask != "" {
+			w /= 2
 		}
-		fillRect(sf, g.gx+3, by, 17, 17, cCurBadge)
-		UITextMid(sf, g.gx+12, textY(fSansB, by, 17), lab, cCurInk, fSansB)
+		s := fitText(shText(srLine(hud)), w-8, fSans)
+		fillRect(sf, x0, y, UIWidth(s, fSans)+8, shStatusH-1, cPlot)
+		x0 = UIText(sf, x0+4, textY(fSans, y, shStatusH-1), s, colSR, fSans) + 8
+	}
+	if mask != "" {
+		s := fitText(shText(mask), x1-x0-8, fSans)
+		w := UIWidth(s, fSans)
+		fillRect(sf, x1-w-8, y, w+8, shStatusH-1, cPlot)
+		UIText(sf, x1-w-4, textY(fSans, y, shStatusH-1), s, col, fSans)
 	}
 }
 
