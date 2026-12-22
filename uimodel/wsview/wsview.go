@@ -104,6 +104,9 @@ type Layout struct {
 	// Focus (the non-touch frame): a Y-T plot takes the whole screen, the
 	// bars, the rail and the margins away, until it is switched off.
 	Focus bool
+	// Skin is the colour skin (an index of design.Skins, 0 the default): it
+	// changes colours, never the layout.
+	Skin int
 }
 
 // Btn is one button of the touch bar: its id (what a tap runs), its label,

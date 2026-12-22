@@ -43,6 +43,8 @@ func bounce(t, span int) int {
 // its run state and time/div, and a running mask test's counts or the hint.
 // TRLC-LINKS: REQ-DSO-221
 func DrawSaver(sf Canvas, f *sample.Frame, hud HUD, step int) {
+	useDarkSkin(&hud)
+	defer skin.RUnlock()
 	f = view8(f)
 	sf.Fill(RGB(0, 0, 0)) // black: a memclr on a memory canvas
 	sm := metricsOf(sf)

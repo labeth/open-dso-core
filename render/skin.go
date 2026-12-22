@@ -1,0 +1,165 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-RENDER
+
+package render
+
+import (
+	"sync"
+
+	"github.com/labeth/open-dso-core/design"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
+)
+
+// A colour skin (design.Skins) is a set of token overrides. The package's
+// colours are variables, set from the tokens in one place (setSkin); a
+// picture names its skin in its view (wsview.Layout.Skin), and every entry
+// point that draws holds that skin for as long as it draws (useSkin). The
+// display loop, a screen grab for the web page and the touch input's layout
+// may draw at the same time: with one skin they do not wait for each other,
+// and a change of skin waits until the pictures under way are done.
+
+// skin is the skin the package's colours are in now.
+var skin struct {
+	sync.RWMutex // held for reading while drawing, for writing to change skin
+	n            int
+	light        bool // dark ink on a light plot
+	dim          bool // for a dark room: no bright colour
+}
+
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
+func init() { setSkin(0) }
+
+// setSkin puts every colour of the package, and what is mixed from them, in
+// skin n (the default for one there is not). skin is held for writing. A
+// colour is a variable that one of the functions called here sets
+// (TestEveryColourFollowsTheSkin).
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
+func setSkin(n int) {
+	skin.n = skinOf(n)
+	bright := func(c Color) int {
+		r, g, b := c.channels()
+		return (int(r) + int(g) + int(b)) / 3
+	}
+	skin.light, skin.dim = bright(tok("plot")) > 127, bright(tok("text")) > 127 && bright(tok("text")) < 170
+	paletteColours()
+	shellColours()
+	pillColours()
+	dimColours()
+	plotColours()
+	visualColours()
+}
+
+// skinOf is n when it is a skin, else the default.
+// TRLC-LINKS: REQ-DSO-322
+func skinOf(n int) int {
+	if n < 0 || n >= len(design.Skins) {
+		return 0
+	}
+	return n
+}
+
+// useSkin puts the package's colours in skin n and holds them until the
+// caller, done drawing, calls skin.RUnlock. In the skin already it costs an
+// uncontended read lock.
+// TRLC-LINKS: REQ-DSO-322
+func useSkin(n int) {
+	n = skinOf(n)
+	for {
+		skin.RLock()
+		if skin.n == n {
+			return
+		}
+		skin.RUnlock()
+		skin.Lock()
+		if skin.n != n {
+			setSkin(n)
+		}
+		skin.Unlock()
+	}
+}
+
+// useSkinOf is useSkin for hud's picture. The loading indicator's HUD holds
+// only the busy state: it keeps the skin of the picture it is drawn into.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-322
+func useSkinOf(hud *HUD) {
+	if hud.UI.Layout == (wsview.Layout{}) {
+		skin.RLock()
+		return
+	}
+	useSkin(hud.UI.Layout.Skin)
+}
+
+// useDarkSkin is useSkin for a picture that is black by design (the screen
+// saver): Night's colours in place of a light skin's dark ink.
+// TRLC-LINKS: REQ-DSO-221, REQ-DSO-322
+func useDarkSkin(hud *HUD) {
+	useSkin(hud.UI.Layout.Skin)
+	if skin.light {
+		skin.RUnlock()
+		useSkin(0)
+	}
+}
+
+// invertLayer turns every pixel of a trace layer into its complement.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
+func invertLayer(l Canvas) {
+	switch m := l.(type) {
+	case *Image565:
+		for y := range m.h {
+			p := m.pix[y*m.s : y*m.s+m.w]
+			for i := range p {
+				p[i] = ^p[i]
+			}
+		}
+	case *Image32:
+		for y := range m.h {
+			p := m.pix[y*m.s : y*m.s+m.w]
+			for i := range p {
+				p[i] ^= 0xffffff
+			}
+		}
+	}
+}
+
+// blitInverted copies the complement of src's bright enough pixels onto d:
+// BlitBright for an inverted trace layer.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
+func blitInverted(d, src Canvas) {
+	switch m := d.(type) {
+	case *Image565:
+		s, ok := src.(*Image565)
+		if !ok || s.w != m.w || s.h != m.h {
+			return
+		}
+		for y := range m.h {
+			dr := m.pix[y*m.s : y*m.s+m.w]
+			for i, c := range s.pix[y*s.s : y*s.s+m.w] {
+				if c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+					dr[i] = ^c
+				}
+			}
+		}
+	case *Image32:
+		s, ok := src.(*Image32)
+		if !ok || s.w != m.w || s.h != m.h {
+			return
+		}
+		for y := range m.h {
+			dr := m.pix[y*m.s : y*m.s+m.w]
+			for i, c := range s.pix[y*s.s : y*s.s+m.w] {
+				if c&0xffffff != 0 && (c>>19&0x1f)+(c>>11&0x1f)+(c>>3&0x1f) >= 3 {
+					dr[i] = (c ^ 0xffffff) | m.opaque
+				}
+			}
+		}
+	}
+}
+
+// picture is a colour of a thing drawn as it looks (a piano's keys): the
+// same in every skin but the dark room's, where it is half as bright.
+// TRLC-LINKS: REQ-DSO-281, REQ-DSO-322
+func picture(c Color) Color {
+	if skin.dim {
+		return blend(c, RGB(0, 0, 0), 8)
+	}
+	return c
+}

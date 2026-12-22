@@ -20,12 +20,17 @@ var (
 	PlotOf            = plotOf
 	DrawSuperresTrace = drawSuperresTrace
 	SRResampleArray   = srResampleArray
-	ColC1             = colC1
-	ColOK             = colOK
+	ColC1, ColOK      Color // Night's
 	At565             = at565
 	Pack565           = pack565
 	ChanColor         = chanColor
 )
+
+// TRLC-LINKS: REQ-DSO-322
+func init() {
+	setSkin(0)
+	ColC1, ColOK = colC1, colOK
+}
 
 // The saver box's size on the 800×480 screen.
 const (

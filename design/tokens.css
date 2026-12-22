@@ -125,7 +125,7 @@
   --c2: #a8127f;
   --c3: #0a5cc0;
   --c4: #166b26;
-  --card: #fbfcfe;
+  --card: #ffffff;
   --card-fg: #4d5d6c;
   --card-grid: #cbd5de;
   --centre: #97a6b4;
@@ -191,7 +191,7 @@
   --pill: #d3e0ec;
   --pill-fg: #152638;
   --pill-sel: #9fd8ca;
-  --plot: #fbfcfe;
+  --plot: #ffffff;
   --rail-fg: #2d3c4a;
   --rail-line: #aebbc7;
   --ref: #5548b8;
@@ -200,7 +200,7 @@
   --row-hover: #e2eaf0;
   --ruler: #33505f;
   --run: #10703d;
-  --screen: #fbfcfe;
+  --screen: #ffffff;
   --slot-empty: #7b8997;
   --slot-mark: #2f6f8c;
   --sr: #006e8b;
@@ -287,7 +287,7 @@
   --math: #cfa8ff;
   --muted: #a3b1be;
   --nav-edge: #a8e4ff;
-  --nav-fill: #83cef6;
+  --nav-fill: #a8e4ff;
   --nav-handle: #ffffff;
   --nav-shade: #000000;
   --on-bg: #004a3e;
@@ -368,7 +368,7 @@
   --dec-idle: #3a271f;
   --dec-rw: #96786a;
   --dec-warn: #c67a2c;
-  --dim: #9a725a;
+  --dim: #a87e66;
   --dim-ctrl: #a0775e;
   --dim-on: #b88a6c;
   --divider: #4a2d21;
@@ -409,7 +409,7 @@
   --pane-line: #40261c;
   --panel: #120907;
   --pending: #c9702e;
-  --pick-bg: #3a1f10;
+  --pick-bg: #29150a;
   --pick-edge: #8a5426;
   --pick-fg: #d09a6a;
   --pill: #2e1a12;
