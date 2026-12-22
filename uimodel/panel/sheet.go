@@ -157,6 +157,9 @@ func (c *Controller) chanKey(ch int) {
 	if now := c.eng.Snapshot().TrigSource; now != src {
 		note += fmt.Sprintf(", trigger on C%d", now+1)
 	}
+	if why := c.hiddenUseNote(ch); why != "" && !on {
+		note += ", " + why
+	}
 	c.toast(note, 1500*time.Millisecond)
 }
 

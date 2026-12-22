@@ -182,7 +182,7 @@ func stabKey(s *sv) stabK {
 // TRLC-LINKS: REQ-DSO-218
 func (c *Controller) stabFrame(a *anaState, s *sv, f *sample.Frame) {
 	src := s.chOf(s.st.TrigSource)
-	if s.st.AcqMode == engine.AcqAverage || !s.chDisp[src] || f.Flags.Has(sample.Envelope) {
+	if s.st.AcqMode == engine.AcqAverage || !s.captured[src] || f.Flags.Has(sample.Envelope) {
 		a.stabLows, a.stabHighs = nil, nil
 		return
 	}
@@ -247,7 +247,7 @@ func (c *Controller) refDiffFrame(a *anaState, s *sv, f *sample.Frame) {
 		d := refDiffResult{}
 		switch {
 		case !r.has:
-		case !s.chDisp[src]:
+		case !s.captured[src]:
 			d.why = fmt.Sprintf("C%d is off", src+1)
 		case r.tdiv > 0 && math.Abs(r.tdiv-s.st.TdivS) > r.tdiv*1e-6:
 			d.why = "stored at " + si(r.tdiv, "s") + "/div"

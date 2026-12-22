@@ -120,6 +120,17 @@ func (x *FrameMask) MaskFails() []MaskFail {
 	return append([]MaskFail(nil), x.ring...)
 }
 
+// Channel is the channel the installed mask tests, -1 without one.
+// TRLC-LINKS: REQ-DSO-014
+func (x *FrameMask) Channel() int {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.mask == nil {
+		return -1
+	}
+	return x.mask.Ch
+}
+
 // MaskEnvelope is a copy of the installed mask, nil without one.
 // TRLC-LINKS: REQ-DSO-014
 func (x *FrameMask) MaskEnvelope() *Mask {

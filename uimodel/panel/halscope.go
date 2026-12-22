@@ -135,6 +135,15 @@ func (e halEngine) SetMask(m *engine.Mask) {
 	}
 }
 
+// MaskChannel is the channel the installed mask tests, -1 without one.
+// TRLC-LINKS: REQ-DSO-014
+func (e halEngine) MaskChannel() int {
+	if e.mask == nil {
+		return -1
+	}
+	return e.mask.Channel()
+}
+
 // TRLC-LINKS: REQ-DSO-014
 func (e halEngine) SetMaskMode(m int) {
 	if e.mask != nil {

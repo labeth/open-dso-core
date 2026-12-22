@@ -1287,6 +1287,7 @@ func (c *Controller) afterInput() {
 	c.mu.Lock()
 	c.setupSameAt = time.Time{} // the input may have changed a saved setting
 	c.mu.Unlock()
+	c.syncUses()
 	c.pushLEDs()
 	c.publish()
 }

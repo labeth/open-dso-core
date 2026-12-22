@@ -276,6 +276,7 @@ func (c *Controller) setInvert(ch int, on bool) error {
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) setChanShown(ch int, on bool) error {
 	ch = c.chOf(ch)
+	c.syncUses() // before it is hidden: what still reads it is captured on
 	c.mu.Lock()
 	c.chDisp[ch] = on
 	c.mu.Unlock()

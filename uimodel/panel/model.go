@@ -361,6 +361,7 @@ type sv struct {
 	serial    engine.SerialParams
 
 	chDisp            [maxChans]bool
+	captured          [maxChans]bool // shown, or hidden and still captured for what reads it (syncUses)
 	showMeas, persist bool
 	viewMode          int
 	mathMode          int

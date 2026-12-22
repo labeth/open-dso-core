@@ -5153,14 +5153,18 @@ requirements:
     and sheet by touch and show no engine or front-end call from any gesture; the simulator's ui area and the demo
     matrix drive taps and multi-touch gestures and read no setting row changed by a gesture.
 - id: REQ-DSO-300
-  title: The trigger follows the shown channel
+  title: A channel switched off
   text: The instrument shall move a one-channel analog trigger off a channel being switched off to the first channel
-    still on.
+    still on, keep capturing a channel that is off while the trigger, a decoder, a chosen measurement, math, X-Y,
+    the FFT, Bode, SOUND, the mask test, a master, a reference comparison or super-resolution reads it, name that
+    reader beside the channel and in the notice of the key that switched it off, and capture a lone channel in a
+    faster one-channel mode only while nothing reads another.
   status: implemented
   realizes:
   - CAP-DSO-TRIGGER
   category: functional
   appliesTo:
+  - FU-DSO-ENGINE
   - FU-DSO-INSTRUMENT
   - FU-DSO-PANEL
   verificationMethods:

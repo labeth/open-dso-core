@@ -40,7 +40,7 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 		return true
 	}
 	st := spec.Stages[0]
-	if !slices.Contains(c.cur.Request().Channels, st.Source.Index) {
+	if !slices.Contains(StateRequest(c.cur).Channels, st.Source.Index) {
 		// the source is off: the board read none of its samples, and its
 		// trace is placeChannels' flat stand-in, so there is nothing to
 		// check the board's trigger on

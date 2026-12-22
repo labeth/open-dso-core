@@ -1996,7 +1996,7 @@ func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	case proto == framecalc.ProtoSPI || proto == framecalc.ProtoI2C:
 		ch = chB
 		bit = res.SPB * a.g.sampleS
-		if !s.chDisp[s.chOf(chA)] {
+		if !s.captured[s.chOf(chA)] {
 			return 0, 0, fmt.Sprintf("The clock channel C%d is off", chA+1)
 		}
 	default:
@@ -2005,7 +2005,7 @@ func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	if !(bit > 0) {
 		return 0, 0, "No bit period yet"
 	}
-	if !s.chDisp[s.chOf(ch)] {
+	if !s.captured[s.chOf(ch)] {
 		return 0, 0, fmt.Sprintf("The data channel C%d is off", ch+1)
 	}
 	return s.chOf(ch), bit, ""

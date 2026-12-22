@@ -146,6 +146,7 @@ func (c *Controller) SyncLEDs() {
 	if webTook { // the acquisition stops while a web page streams decoded captures: say why, and how to end it
 		c.toast("A web page streams decoded captures - RUN here ends it", 4*time.Second)
 	}
+	c.syncUses()
 	c.pushLEDs()
 	c.rmu.Lock()
 	at, waiting := c.remote.pubAt, c.remote.waiting > 0

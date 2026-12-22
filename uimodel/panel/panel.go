@@ -357,18 +357,20 @@ type Controller struct {
 	// Mask testing (device flow, docs/zonemask-plan.md §3): build a golden
 	// envelope from N live frames on the trigger-source channel, dilate by the
 	// selected tolerance preset, install in the engine. All guarded by mu.
-	maskN        int         // frames per build
-	setups       SetupMemory // SAVE/RECALL slots (nil = unavailable)
-	maskTol      int         // index into maskTols presets
-	maskBuilding bool        // a build goroutine is running
-	maskGen      uint64      // counts mask clears: a build running when the mask is cleared installs nothing
-	maskMsg      string      // build/status line for the LCD HUD
-	srFrames     int         // stacked frame count (guarded by mu — srStack.Frames races)
-	srRejected   int         // rejected (non-matching) frame count (guarded by mu)
-	srResetReq   bool        // Reset softkey → srLoop clears the accumulation next tick
-	srWinLo      int         // the selected span (frozen on-screen window / manual gate):
-	srWinHi      int         // the review renders exactly this span, so the view is unchanged
-	srPeriod     int         // detected period within the span (samples); >0 → the stack is
+	maskN        int              // frames per build
+	setups       SetupMemory      // SAVE/RECALL slots (nil = unavailable)
+	maskTol      int              // index into maskTols presets
+	maskBuilding bool             // a build goroutine is running
+	usesMu       sync.Mutex       // guards usesSent
+	usesSent     [maxChans]string // what the front end was last told reads each channel (syncUses)
+	maskGen      uint64           // counts mask clears: a build running when the mask is cleared installs nothing
+	maskMsg      string           // build/status line for the LCD HUD
+	srFrames     int              // stacked frame count (guarded by mu — srStack.Frames races)
+	srRejected   int              // rejected (non-matching) frame count (guarded by mu)
+	srResetReq   bool             // Reset softkey → srLoop clears the accumulation next tick
+	srWinLo      int              // the selected span (frozen on-screen window / manual gate):
+	srWinHi      int              // the review renders exactly this span, so the view is unchanged
+	srPeriod     int              // detected period within the span (samples); >0 → the stack is
 	// ONE period and the review TILES it across the span (fast multi-wave cheat)
 
 	// Trigger-qualifier shadows (an engine without getters for these), edited
