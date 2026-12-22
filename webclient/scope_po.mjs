@@ -31,8 +31,9 @@ export const SLOW = Math.max(1, Math.min(10, loadavg()[0] / availableParallelism
 // shows nothing of its driver's output, which it collects to the end.
 if (process.env.BROWSER_LOG_DIR) {
   const file = path.join(process.env.BROWSER_LOG_DIR, path.basename(process.argv[1] || "driver", ".mjs") + "-" + process.pid + ".log"), log = console.log;
-  console.log = (...a) => { log(...a); appendFileSync(file, `${process.uptime().toFixed(1)}s load ${loadavg()[0].toFixed(0)} ${a.join(" ")}\n`); };
-  console.log("SLOW " + SLOW.toFixed(1) + " " + process.argv.slice(2).join(" "));
+  const keep = (...a) => appendFileSync(file, `${process.uptime().toFixed(1)}s load ${loadavg()[0].toFixed(0)} ${a.join(" ")}\n`);
+  console.log = (...a) => { log(...a); keep(...a); };
+  keep("SLOW " + SLOW.toFixed(1) + " " + process.argv.slice(2).join(" ")); // the file only: a driver's own output may be read as JSON
 }
 
 // ---- Playwright discovery (identical policy to the original drivers) ---------

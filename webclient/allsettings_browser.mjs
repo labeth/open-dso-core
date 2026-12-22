@@ -46,7 +46,8 @@ run(async (t) => {
 
   // ---- every arrow shows its control -----------------------------------------------
   const bad = [];
-  for (const id of entries) {
+  for (const [n, id] of entries.entries()) {
+    console.log(`..  - arrow ${n + 1} of ${entries.length}: ${id}`); // a control that hangs the page is named by the last line
     await page.evaluate(() => { const tt = document.getElementById("toast"); tt.hidden = true; tt.textContent = ""; });
     const go = page.locator(`#allList .ar[data-entry="${id}"] .go`);
     await go.scrollIntoViewIfNeeded();
