@@ -65,4 +65,5 @@ function skinRow(row) {
 }
 
 skinInks();
+// TRLC-LINKS: REQ-DSO-323
 $("skinSel").onchange = () => sheetSet("sys.skin", +$("skinSel").value);
