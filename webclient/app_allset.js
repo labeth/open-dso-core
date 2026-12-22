@@ -550,11 +550,12 @@ $("defaultBtn").onclick = () => setupsConfirm("default",
   "Return the instrument to its power-on settings? Every current setting (timebase, channels, trigger, acquisition) is replaced. Saved slots are kept.", "Default setup");
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-302
 async function defaultSetup() {
-  if (await panelPress("defaultsetup")) {
+  const asked = await panelAsk("defaultsetup");
+  if (asked.ok) {
     for (const el of document.querySelectorAll("[id]")) if (el._userAt) el._userAt = 0;
     setupsSay("Default setup applied: the power-on settings are restored.");
     setTimeout(goHome, 400);
     if (typeof stFollowScope === "function") stFollowScope(); // the match it cleared, not this page's
-  } else setupsSay("Default setup is not available on this scope.", true);
+  } else setupsSay(asked.none ? "Default setup is not available on this scope." : "Default setup was not applied.", true);
   $("defaultBtn").focus();
 }

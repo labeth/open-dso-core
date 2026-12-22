@@ -115,6 +115,23 @@ add("latestatus", async (t, { page }) => {
   t.ok(!back, "a status that left the scope before the new level does not put the old one back (" + back + " looks)");
 });
 
+add("refused", async (t, { page, po }) => {
+  const why = "the scope says no to this";
+  const tip = () => page.evaluate(() => { const e = document.getElementById("refuseTip"); return e.hidden ? "" : e.textContent; });
+  const posts = [];
+  await page.route("**/api/set", (r) => { posts.push(r.request().postDataJSON().control); return r.fulfill({ json: { ok: false, err: why } }); });
+  await page.route("**/api/panel", (r) => { posts.push(r.request().postDataJSON().button); return r.fulfill({ json: { ok: false, err: why } }); });
+  // a pulse condition is a write like any other
+  await page.evaluate(() => { const e = document.getElementById("p-cond"); e.selectedIndex = 1; e.dispatchEvent(new Event("change", { bubbles: true })); });
+  await t.until(async () => (await tip()) === why, "a refused pulse condition is said (" + posts + ")", 4000);
+  await page.evaluate(() => { document.getElementById("refuseTip").hidden = true; });
+  posts.length = 0;
+  await page.click("#set50");
+  await t.until(async () => (await tip()) === why, "a refused 50 % is said", 4000);
+  await page.waitForTimeout(500);
+  t.ok(posts.join() === "set50", "and no level of the page's own is sent in its place: " + posts);
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

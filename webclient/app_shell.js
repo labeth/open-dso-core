@@ -26,7 +26,9 @@ for (const ev of ["pointerdown", "keydown", "change", "click"]) {
   }, true);
 }
 
-// pendWrap wraps a write (send, sendBody, sheetSet): the control shows
+const NOT_SENT = "Not sent: the scope is not connected. Settings are suspended until it is back.";
+
+// pendWrap wraps a write (send, sendBody, sheetSet, sendParams): the control shows
 // pending after a short grace until the answer, a refusal restores the
 // confirmed value with the scope's reason beside the control, and a lost
 // answer reads the status again before a retry is offered.
@@ -34,7 +36,7 @@ for (const ev of ["pointerdown", "keydown", "change", "click"]) {
 function pendWrap(fn) {
   return async function (...args) {
     if (shell.stale) {
-      shellRefuse(pendRecent(), "Not sent: the scope is not connected. Settings are suspended until it is back.");
+      shellRefuse(pendRecent(), NOT_SENT);
       return { ok: false, stale: true };
     }
     const el = pendRecent(), session = pend.session;
@@ -98,6 +100,7 @@ function announce(msg) { const a = $("announce"); if (a) a.textContent = msg; }
 send = pendWrap(send);
 sendBody = pendWrap(sendBody);
 sheetSet = pendWrap(sheetSet);
+sendParams = pendWrap(sendParams);
 
 // ---- connection: the stale picture ---------------------------------------------
 const shell = { okAt: performance.now(), failAt: 0, stale: false, frozenSeq: 0, chip: "", rulersOk: false, lvlY: -99, key: new Float64Array(12), frameT: 0 };

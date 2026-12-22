@@ -64,17 +64,30 @@ function wireStepper(id, step) {
 wireStepper("tdiv", (dir) => stepSelect($("tdiv"), dir, "tdiv"));
 // 50 % and Force are the front panel's keys: one implementation, on the device.
 // TRLC-LINKS: REQ-DSO-204
-async function panelPress(name) {
+async function panelPress(name) { return (await panelAsk(name)).ok; }
+// panelAsk presses a front panel key: none tells a scope without that key. A
+// refusal, a lost answer and a scope not connected are said here, as a
+// setting's are, and are no missing key.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-301, REQ-DSO-302
+async function panelAsk(name) {
+  const el = pendRecent();
+  if (shell.stale) { shellRefuse(el, NOT_SENT); return { ok: false }; }
+  let j = null, status = 0;
   try {
-    const r = await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ button: name }) });
-    const j = await r.json();
-    kickStatus();
-    return !!(j && j.ok);
-  } catch (e) { return false; }
+    const r = await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ button: name }), ...within(WRITE_WAIT_MS) });
+    status = r.status;
+    j = await r.json();
+  } catch (e) { j = null; }
+  kickStatus();
+  if (j && j.ok) return { ok: true };
+  const why = j && (j.err || j.error);
+  if (status === 404 || (j && (!why || why === "no panel"))) return { ok: false, none: true };
+  if (why) shellRefuse(el, why); else shellLost(el);
+  return { ok: false };
 }
 // TRLC-LINKS: REQ-DSO-204
 $("set50").onclick = async () => {
-  if (await panelPress("set50")) return;
+  if (!(await panelAsk("set50")).none) return;
   // No panel (bench server): place the level at the source's mid-swing here.
   const m = frame && frame["m" + trigChan()];
   if (!m || !(m.vmax > m.vmin)) { toast("50 %: no signal on the trigger source", "warn"); return; }
@@ -83,7 +96,7 @@ $("set50").onclick = async () => {
   sendTrigLevel(mid); redraw();
 };
 // TRLC-LINKS: REQ-DSO-204
-$("force").onclick = async () => { if (!(await panelPress("force"))) toast("Force trigger is not available on this server", "warn"); };
+$("force").onclick = async () => { if ((await panelAsk("force")).none) toast("Force trigger is not available on this server", "warn"); };
 // Zoom about the trigger: the client-side window, the same one wheel and box
 // zoom move (the hardware timebase is untouched).
 // TRLC-LINKS: REQ-DSO-202
@@ -206,13 +219,13 @@ $("ttype").onchange = () => { send("trigtype", +$("ttype").value); if (st) st.tr
 let qualifierQueue = Promise.resolve(), qualifierPending = 0;
 // TRLC-LINKS: REQ-DSO-023
 function sendParams(control, extra) {
-  const body = JSON.stringify(Object.assign({ control, value: 0 }, extra));
+  const body = JSON.stringify({ control, value: 0, ...extra });
   qualifierPending++;
   // Each edit contains the entire qualifier group. Preserve edit order so an
   // earlier request cannot overwrite the last condition/limit the user chose.
   const request = qualifierQueue.then(() => fetch("/api/set", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body,
-  })).catch(() => {}).finally(() => { qualifierPending--; });
+    method: "POST", headers: { "Content-Type": "application/json" }, body, ...within(20000),
+  })).then((r) => r.json()).catch(() => ({ ok: false })).finally(() => { qualifierPending--; });
   qualifierQueue = request;
   return request;
 }
@@ -346,7 +359,9 @@ $("ePrint").onclick = async () => {
   // TRLC-LINKS: REQ-DSO-069
   const notice = async () => { try { return ((await (await fetch("/api/status")).json()).panel || {}).Notice || ""; } catch (e) { return null; } };
   const before = await notice();
-  if (!(await panelPress("print"))) { toast("Device screenshot is not available on this server", "warn"); return; }
+  const asked = await panelAsk("print");
+  if (asked.none) toast("Device screenshot is not available on this server", "warn");
+  if (!asked.ok) return;
   toast("The scope is saving a screenshot of its screen (PRINT)");
   // The scope names the file it saved, or says why not, on its own screen:
   // say it here too, not just "saving".
