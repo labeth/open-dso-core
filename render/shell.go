@@ -11,6 +11,7 @@ import (
 
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -509,14 +510,26 @@ func drawFocusBusy(sf Canvas, hud HUD) {
 
 // ---- the head ----
 
+// streamLive reports a decoded stream under way or starting: the instrument
+// runs, though the display's captures are stopped for it.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-228
+func streamLive(hud HUD) bool {
+	return hud.StreamOn && (hud.Stream.State == streamwire.Streaming || hud.Stream.State == streamwire.Starting)
+}
+
 // shellState is the head's acquisition state: its text, colour and whether
 // the marker is the stopped square. Waiting stays apart from triggered and
-// a stopped record never reads as live (implementation.md, State rules).
+// a stopped record never reads as live (implementation.md, State rules); a
+// stream is running, not stopped with the captures it stands in for.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-304, REQ-DSO-315
 func shellState(hud HUD) (text string, c Color, square bool) {
 	switch {
 	case hud.AutosetBusy:
 		return "Autoset · searching", cWait, false
+	case streamLive(hud) && hud.Stream.State == streamwire.Starting:
+		return "Stream · starting", cWait, false
+	case streamLive(hud):
+		return "Running · stream", cRun, false
 	case !hud.Running && hud.UI.Single:
 		return "Stopped · single", cStopped, true
 	case !hud.Running:

@@ -53,6 +53,8 @@ func DrawSaver(sf Canvas, f *sample.Frame, hud HUD, step int) {
 	drawMiniScope(sf, f, hud, x, y, sm.SaverW, saverH)
 	state, col := "RUN", colOK
 	switch {
+	case streamLive(hud):
+		state = "STREAM"
 	case !hud.Running:
 		state, col = "STOP", colStale
 	case hud.Single:

@@ -177,7 +177,10 @@ function acqState() {
   if (!st) return { t: "Connecting…", c: "is-off" };
   if (autosetBusy) return { t: "Autoset · searching", c: "is-pend" };
   let s;
-  if (!st.running) s = { t: shell.oneShot ? "Stopped · single" : "Stopped", c: "is-stop" };
+  const ds = st.stream && st.stream.state; // a decoded stream runs, the captures stopped for it
+  if (ds === "STREAM") s = { t: "Running · stream", c: "" };
+  else if (ds === "START") s = { t: "Stream · starting", c: "is-pend" };
+  else if (!st.running) s = { t: shell.oneShot ? "Stopped · single" : "Stopped", c: "is-stop" };
   else if (st.single) s = { t: "Single · waiting", c: "is-pend", prev: true };
   else if (st.roll) s = { t: "Running · roll", c: "" };
   else if (trigWaits() || (st.norm && !(frame && frame.trigd))) s = { t: "Running · waiting", c: "is-pend", prev: !!st.norm };

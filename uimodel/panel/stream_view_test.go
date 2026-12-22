@@ -144,6 +144,11 @@ func TestBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 	if tl := toolText(c); !strings.Contains(tl, "Adjust:stops on value push:transcript Position:trigger position push:centre Run/Stop:stop") {
 		t.Fatalf("Stream tool line %q", tl)
 	}
+	// the captures are stopped for the stream; the instrument is not
+	r.eng.SetRunning(false)
+	if w := c.lampWord(c.snap()); w&(ledRun|ledStop) != ledRun {
+		t.Fatalf("streaming: lamps %#x, want Run", w)
+	}
 	// Adjust: what stops it; a stream under way starts again with it
 	turn(c, "adjust", 1)
 	if n, _ := rs.counts(); n != 2 || rs.last().trig != engine.StreamManual || rowText(c, "bus.stream_trigger") != "By hand" {
@@ -151,6 +156,10 @@ func TestBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 	}
 	// Run/Stop stops it (the record to the display), again streams again
 	press(t, c, "runstop")
+	r.eng.SetRunning(false)
+	if c.lampWord(c.snap())&(ledRun|ledStop) != ledStop {
+		t.Fatalf("stream stopped: lamps %#x", c.lampWord(c.snap()))
+	}
 	if rs.Active() || !strings.Contains(toolText(c), "Run/Stop:stream again") || !strings.Contains(toolText(c), "Zoom:list") {
 		t.Fatalf("Run/Stop did not stop the stream: %q", toolText(c))
 	}

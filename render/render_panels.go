@@ -719,6 +719,8 @@ func trigParts(hud HUD) (what, state string) {
 		state = "NORM"
 	}
 	switch {
+	case streamLive(hud):
+		state = "STREAM"
 	case hud.Single && hud.Running:
 		state = "SNGL" // armed, waiting for the single trigger
 	case !hud.Running && hud.Single:
