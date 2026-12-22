@@ -255,11 +255,24 @@ func (d *display) Render(dst render.Canvas) {
 	hud := d.hud()
 	fo.WithFrame(func(f *sample.Frame) {
 		if f != nil {
-			hud.SampleS = f.SampleS
+			hud.SampleS, hud.RecordHz = f.SampleS, recordHz(f)
 			hud.Trigd = f.Status.Triggered
 		}
 		render.Render(dst, f, hud, true)
 	})
+}
+
+// recordHz is the rate frame f's record was stored at: the converters' rate
+// over the decimation, whatever the readout reduced it to for the screen.
+// TRLC-LINKS: REQ-DSO-168
+func recordHz(f *sample.Frame) float64 {
+	if f.CaptureS > 0 {
+		return 1 / (f.CaptureS * float64(max(f.AcqDecim, 1)))
+	}
+	if f.SampleS > 0 {
+		return 1 / f.SampleS
+	}
+	return 0
 }
 
 // metricsFor is the layout table of a display spec.
@@ -463,6 +476,7 @@ func hudExtraSig(hud *render.HUD) uint64 {
 	flag(hud.AutosetBusy)
 	h.str(hud.AutosetMsg)
 	h.str(hud.Remote)
+	h.str(hud.RateNote)
 	num(len(hud.MeasItems))
 	for _, m := range hud.MeasItems {
 		h.str(m)
@@ -638,7 +652,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			}
 			if f != nil { //nolint:nestif // the frame's fields copied into the HUD only with a frame
 				hud.Trigd = f.Status.Triggered // the on-screen TRIG'd indicator
-				hud.SampleS = f.SampleS
+				hud.SampleS, hud.RecordHz = f.SampleS, recordHz(f)
 				if d.cfg.OnFrame != nil {
 					d.cfg.OnFrame(f, &hud)
 				} else {

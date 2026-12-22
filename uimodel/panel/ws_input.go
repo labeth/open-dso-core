@@ -253,25 +253,25 @@ func (c *Controller) adjustTurn(dir, steps int) {
 	c.mu.Unlock()
 	switch {
 	case wpick:
-		c.pickMove(dir)
+		c.pickMove(dir * steps)
 	case open:
 		c.sheetAdjust(dir, steps)
 	case ws == wsview.Bus && eye:
 		c.eyeThresholdTurn(dir * steps)
 	case ws == wsview.Bus && stream:
 		if !c.saysAbsent(featStream) {
-			c.streamStopsTurn(dir)
+			c.streamStopsTurn(dir * steps)
 		}
 	case ws == wsview.Bus && visual:
 		c.toast(visualAdjustToast, 1500*time.Millisecond)
 	case ws == wsview.Bus:
-		c.busAdjust(dir)
+		c.busAdjust(dir * steps)
 	case ws == wsview.Spectrum:
 		c.specAdjust(dir, steps)
 	case ws == wsview.Measure:
 		c.measCursor(0, dir, steps)
 	case ws == wsview.Compare:
-		c.cmpAdjust(dir)
+		c.cmpAdjust(dir * steps)
 	default:
 		c.adjustScope(dir, steps)
 	}
@@ -284,12 +284,12 @@ func (c *Controller) positionTurn(dir, steps int) {
 	s := c.snap()
 	switch {
 	case s.ui.wpick:
-		c.pickMove(dir)
+		c.pickMove(dir * steps)
 	case s.ui.open:
 		c.sheetPosition(dir, steps)
 	case s.ui.ws == wsview.Spectrum && s.viewMode == viewSound:
 		if !c.saysAbsent(featSound) {
-			c.soundPosition(dir)
+			c.soundPosition(dir * steps)
 		}
 	case s.ui.posJob && posJob2(s) != "":
 		c.posJobTurn(s, dir, steps)
@@ -341,7 +341,7 @@ func (c *Controller) posJobTurn(s *sv, dir, steps int) {
 			c.scrollStreamList(dir * steps)
 		case s.ui.busVisual:
 		default:
-			c.busNextMatch(dir)
+			c.busNextMatch(dir, steps)
 		}
 	case wsview.Spectrum:
 		c.specFine(dir, steps)
@@ -500,18 +500,18 @@ func (c *Controller) posJobToggle(s *sv) {
 	c.toast("Position: "+trig+"  (push: "+j+")", 1400*time.Millisecond)
 }
 
-// tdivTurn is S/DIV: the sheet's tab, the zoom factor while the view is zoomed
+// tdivTurn is S/DIV turned n detents: the sheet's tab, the zoom factor while the view is zoomed
 // (clockwise = more zoom), else the timebase (clockwise toward nS).
 // TRLC-LINKS: REQ-DSO-213
-func (c *Controller) tdivTurn(dir int) {
+func (c *Controller) tdivTurn(n int) {
 	c.mu.Lock()
 	open, z := c.ui.open, c.zoom
 	c.mu.Unlock()
 	s := c.snap()
 	switch {
 	case open:
-		c.sheetTurnTab(dir)
-	case s.ui.ws == wsview.Spectrum && s.viewMode == viewSound && c.snd.takeZoom(dir):
+		c.sheetTurnTab(n)
+	case s.ui.ws == wsview.Spectrum && s.viewMode == viewSound && c.snd.takeZoom(n):
 		// a SOUND take: S/DIV zooms it
 	case z > 1 && zoomDrawn(s.viewMode):
 		i := 0
@@ -520,9 +520,9 @@ func (c *Controller) tdivTurn(dir int) {
 				i = k
 			}
 		}
-		_ = c.setZoom(zoomFactors[clampInt(i+dir, 1, len(zoomFactors)-1)]) // an offered zoom
+		_ = c.setZoom(zoomFactors[clampInt(i+n, 1, len(zoomFactors)-1)]) // an offered zoom
 	default:
-		_ = c.stepTdiv(-dir) // at the ladder's end it stays
+		_ = c.stepTdiv(-n) // at the ladder's end it stays
 	}
 }
 

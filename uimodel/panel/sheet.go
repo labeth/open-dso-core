@@ -328,7 +328,7 @@ func (c *Controller) sheetAdjust(dir, steps int) {
 	sub, edit := c.ui.sub, c.ui.edit
 	if sub == subNone && !edit {
 		n := len(tabRows(c.ui.tab, c.shape()))
-		c.ui.rowAt[c.ui.tab] = ((c.ui.rowAt[c.ui.tab]+dir)%n + n) % n
+		c.ui.rowAt[c.ui.tab] = ((c.ui.rowAt[c.ui.tab]+dir*steps)%n + n) % n
 		c.mu.Unlock()
 		return
 	}
@@ -337,7 +337,7 @@ func (c *Controller) sheetAdjust(dir, steps int) {
 	case subMatch:
 		c.matchMoveKey(dir * min(steps, 16))
 	case subPick:
-		c.pickMove(dir)
+		c.pickMove(dir * steps)
 	default:
 		c.sheetValueTurn(dir, steps)
 	}
@@ -352,16 +352,16 @@ func (c *Controller) sheetPosition(dir, steps int) {
 	c.mu.Unlock()
 	switch sub {
 	case subMatch:
-		c.matchMoveCursor(dir)
+		c.matchMoveCursor(dir * steps)
 	case subPick:
-		c.pickMove(dir)
+		c.pickMove(dir * steps)
 	default:
 		c.sheetValueTurn(dir, steps)
 	}
 }
 
-// sheetValueTurn steps the highlighted row: the next or previous option, or
-// the value by the knob's accelerated steps.
+// sheetValueTurn steps the highlighted row: as many options on or back as
+// the knob clicked, or the value by its steps.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) sheetValueTurn(dir, steps int) {
 	s := c.snap()
@@ -371,7 +371,7 @@ func (c *Controller) sheetValueTurn(dir, steps int) {
 	case wsview.Enum:
 		o := r.options(s)
 		i := r.optIndex(s)
-		j := clampInt(max(i, 0)+dir, 0, len(o)-1)
+		j := clampInt(max(i, 0)+dir*max(steps, 1), 0, len(o)-1)
 		if i < 0 && dir < 0 {
 			j = 0
 		}

@@ -254,7 +254,9 @@ func (c *Controller) resyncInto(st *instrument.Stats) (vdiv [maxChans]float64, o
 	return vdiv, true
 }
 
-// dispatch turns knob name dir (+1 clockwise) by steps detents.
+// dispatch turns knob name dir (+1 clockwise) by steps detents. Every
+// detent counts: a read that came late carries several, and a list, a
+// ladder or a tab moves as many places as the knob clicked.
 // TRLC-LINKS: REQ-DSO-135
 func (c *Controller) dispatch(name string, dir, steps int) {
 	if !c.hasKey(name) {
@@ -274,7 +276,7 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 	case "tdiv":
 		// CW (+1) → faster timebase, toward "nS" on the knob's printed arc
 		// ("S ... nS"); a sheet turns its tab instead, a zoom its factor.
-		c.tdivTurn(dir)
+		c.tdivTurn(dir * steps)
 	case KnobCh1Vdiv, KnobCh2Vdiv, KnobCh3Vdiv, KnobCh4Vdiv:
 		ch, _, _ := keyChan(name)
 		if c.fe == nil {
@@ -283,7 +285,7 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 		// CW (+1) → smaller V/div, toward "mV" on the knob's printed arc
 		// ("V ... mV"); the detents are ascending. It turned the other way,
 		// against the marking.
-		if err := c.setVpos(ch, clampInt(c.vpos(ch)-dir, 0, len(c.ladder(ch))-1)); err != nil {
+		if err := c.setVpos(ch, clampInt(c.vpos(ch)-dir*steps, 0, len(c.ladder(ch))-1)); err != nil {
 			c.logf("panel: SetVdiv: %v", err)
 		}
 	case KnobCh1Pos, KnobCh2Pos, KnobCh3Pos, KnobCh4Pos:
