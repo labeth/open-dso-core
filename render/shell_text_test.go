@@ -28,6 +28,8 @@ func TestShellText(t *testing.T) {
 		{"SDS00012.PNG", "SDS00012.PNG"},
 		{"8N1", "8N1"},
 		{"48 69 A5", "48 69 A5"},
+		{"48 69 20 55 AA 0F F0 0A", "48 69 20 55 AA 0F F0 0A"},
+		{"0A", "0A"}, {"0x0A 1B 2C 3D 4E 5F", "0x0A 1B 2C 3D 4E 5F"}, {"100A", "100A"},
 		{"S/DIV: span", "Time/Div: span"},
 		{"3.00 V", "3.00 V"},
 		{"+-50 cents", "±50 cents"},

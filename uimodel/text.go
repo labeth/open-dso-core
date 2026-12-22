@@ -40,10 +40,10 @@ func ZeroAt(v float64, dec int) float64 {
 var halves = [...]float64{0.5, 0.05, 0.005, 0.0005, 0.00005}
 
 // units are the words that follow a number and are read with it, without
-// their SI prefix.
+// their SI prefix; none is a hex digit ("20 0A" are a bus's bytes).
 var units = []string{
 	"V", "Vpp", "Vrms", "V/div", "V/us", "V/µs", "dB", "dBV", "dBu", "s", "s/div", "Hz", "Sa/s", "S/s", "samples/s", "pts", "bit/s", "Bd",
-	"div", "deg", "°", "%", "×", "W", "A", "F", "Ω", "UI", "samples", "bytes", "bits", "captures", "cent", "cents", "min", "h",
+	"div", "deg", "°", "%", "×", "W", "Ω", "UI", "samples", "bytes", "bits", "captures", "cent", "cents", "min", "h",
 }
 
 // isUnit reports a word that is a unit, with an SI prefix or without.

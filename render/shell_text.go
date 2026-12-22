@@ -46,8 +46,9 @@ var shTexts = struct {
 	m, heads map[string]string // the rewritten texts and headings
 }{m: make(map[string]string, 256), heads: map[string]string{}}
 
-// shUnits are the units a number is followed by, the longest first.
-var shUnits = [...]string{"samples/s", "bit/s", "V/div", "s/div", "Sa/s", "S/s", "Vpp", "Vrms", "dBV", "dBu", "div", "deg", "dB", "Bd", "Hz", "V", "s", "W", "A"}
+// shUnits are the units a number is followed by, the longest first. No unit
+// is a hex digit: "0A" and "100A" are a bus's bytes and words, never amperes.
+var shUnits = [...]string{"samples/s", "bit/s", "V/div", "s/div", "Sa/s", "S/s", "Vpp", "Vrms", "dBV", "dBu", "div", "deg", "dB", "Bd", "Hz", "V", "s", "W"}
 
 // shWords are whole words the frame writes otherwise.
 var shWords = map[string]string{

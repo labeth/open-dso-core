@@ -30,6 +30,12 @@ func spiBus(t float64) (data, clock bool) {
 // envelope of 4096 points (peak pairs), or samples every sampleS.
 // TRLC-LINKS: REQ-DSO-214
 func spiFrame(seq uint64, tdiv, sampleS float64, envelope bool) *sample.Frame {
+	return spiFrameFrom(seq, tdiv, sampleS, 0, envelope)
+}
+
+// spiFrameFrom is spiFrame of a record that begins at t0 of the signal.
+// TRLC-LINKS: REQ-DSO-214
+func spiFrameFrom(seq uint64, tdiv, sampleS, t0 float64, envelope bool) *sample.Frame {
 	n := int(10 * tdiv / sampleS)
 	if envelope {
 		n, sampleS = 4096, 10*tdiv/4096
@@ -42,7 +48,7 @@ func spiFrame(seq uint64, tdiv, sampleS float64, envelope bool) *sample.Frame {
 	}
 	c1, c2 := make([]uint8, n), make([]uint8, n)
 	at := func(t float64) [2]uint8 {
-		d, k := spiBus(t)
+		d, k := spiBus(t0 + t)
 		return [2]uint8{code(d), code(k)}
 	}
 	for i := 0; i < n; i++ {
@@ -209,5 +215,24 @@ func TestLeaseRetryBacksOff(t *testing.T) {
 	}
 	if a.leaseBegun("other", 1e-6, now); a.rawWait != leaseRetryMin {
 		t.Fatalf("other settings wait %v", a.rawWait)
+	}
+}
+
+// A record that begins inside a byte decodes a byte of its own before the
+// packet; the sheet's summary and the packet list count the same bytes.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
+func TestSheetSummaryCountsTheListsBytes(t *testing.T) {
+	c, _, _ := spiCtl(t, wsview.Bus)
+	c.OnFrame(spiFrameFrom(1, 100e-6, 32e-9, 275e-6, false)) // inside a burst: its tail, then two whole ones
+	if n := len(c.ana.res.Bytes); n <= 16 {
+		t.Fatalf("%d bytes decoded: the record holds no cut byte", n)
+	}
+	rows, _ := busRows(&c.ana)
+	if len(rows) != 2 || len(rows[0].Bytes) != 8 || len(rows[1].Bytes) != 8 {
+		t.Fatalf("list %+v", rows)
+	}
+	count, text := screenPackets(c.ana.res, c.ana.live)
+	if count != "2 packets, 16 bytes on screen" || text != "48 69 20 55 AA 0F F0 0A 48 69 20 55 AA 0F F0 0A" {
+		t.Errorf("summary %q, %q", count, text)
 	}
 }
