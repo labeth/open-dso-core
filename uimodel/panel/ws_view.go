@@ -222,7 +222,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 				{Text: "| = idle gap (message start).  Underlined: the next bytes.", Col: wsview.Dim},
 				{Text: "Turn Adjust/Position: first byte.  F1..F4: trigger on", Col: wsview.Dim},
 				{Text: "1..4 bytes from it (sets the match, type Serial).", Col: wsview.Dim},
-				{Text: "F5 or push Adjust: cancel.   Now: " + matchText(s), Col: wsview.Text},
+				{Text: "Push Adjust: on 1 byte.  F5: cancel.   Now: " + matchText(s), Col: wsview.Text},
 			},
 		}
 	}
