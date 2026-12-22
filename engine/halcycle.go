@@ -72,6 +72,8 @@ type HALCycle struct {
 	stopped stoppedRecord         // the stopped record shown whole (halstopped.go)
 	plan    hal.Plan              // the plan committed last
 	edges   edgeCarry             // the edge windows read last, carried to the frames between reads (haldetail.go)
+	from    hal.RecordID          // the record every read must be of (halstopped.go); zero: the newest
+	lastRaw time.Time             // when a live picture was last read as samples (liveEnvelope)
 	eresLen int                   // the boxcar a board that filters nothing gets in software (haleres.go)
 	gate    *Liveness             // AUTO's rule for a protocol or zone trigger the board runs; nil: none (Liveness)
 	gates   [2]Liveness           // the protocol trigger's, the zones'
@@ -340,14 +342,16 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	}
 	if s, _ := c.wanted(); c.keepsRecords() && c.stopOnly(s) {
 		c.stopped.due = true // the STOP landed in this capture: it shows whole
+		c.stopped.at = c.settings(st.Record)
 		return c.stoppedFrame(ctx)
 	}
-	w := hal.Window{Role: hal.Main}
+	w, envelope := hal.Window{Role: hal.Main}, false
 	if sr, ok := c.recordReader(); ok {
 		var err error
-		// a peak envelope of the screen, unless a lease or the filter needs the samples
-		env := c.need == (instrument.RecordNeed{}) && c.eresLen <= 1 // a filter needs the samples
-		if w, err = sr.ScreenWindow(hal.ScreenRequest{PosFrac: c.posFrac(), PreRoom: c.preRoom(), Envelope: env}); err != nil {
+		q := hal.ScreenRequest{PosFrac: c.posFrac(), PreRoom: c.preRoom()}
+		envelope = c.liveEnvelope(sr, q, len(on))
+		q.Envelope = envelope
+		if w, err = sr.ScreenWindow(q); err != nil {
 			c.cfg.Logf("readout: %v", err)
 			_ = c.b.Acquirer().Stop()
 			return nil, Verdict{}, false
@@ -362,7 +366,11 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		return nil, Verdict{}, false
 	}
 	c.times.read = time.Now()
+	if !envelope {
+		c.lastRaw = c.times.read
+	}
 	c.stopped.due = c.keepsRecords()
+	c.stopped.at = c.settings(f.Status.Record)
 	c.snd.last = f
 	// A FORCE press the wait had no time to take is this frame's: shown
 	// even in NORMAL. AUTO's own forced trigger is no user's: its frame
@@ -380,6 +388,9 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		c.placeMatchStart(f)
 	}
 	if c.avg.on {
+		if c.reduces() {
+			sortPairs(f)
+		}
 		c.avg.add(f)
 	}
 	v := Verdict{Qualified: st.Triggered && !forced && placed, Complete: true, UserForced: user}
@@ -394,6 +405,83 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	}
 	c.times.proc = time.Now()
 	return f, v, true
+}
+
+// The live picture of a board that reads it reduced (RawAccess.WholeMost)
+// while something needs its samples.
+const (
+	// samplesAlways is the samples, over every channel, up to which each
+	// live picture is read as samples while they are needed.
+	samplesAlways = 1_000_000
+	// samplesEvery is the least time from one longer picture's read as
+	// samples to the next: the envelopes between keep the picture live.
+	samplesEvery = 500 * time.Millisecond
+)
+
+// reduces reports a board that reads its live picture reduced and its long
+// stopped records as envelopes (RawAccess.WholeMost).
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-1003
+func (c *HALCycle) reduces() bool {
+	_, ok := c.recordReader()
+	return ok && c.b.Profile().RawAccess.WholeMost > 0
+}
+
+// liveEnvelope reports that this pass reads the screen window q, of n
+// channels, as a peak envelope: unless a lease or the filter needs the
+// samples. On a board that reads its picture reduced (reduces) the
+// frequency response and the software average need them too, and a window of
+// more than samplesAlways samples comes as samples to a lease or the
+// response once in samplesEvery, as an envelope in the passes between; the
+// average of such a window is that of its envelopes, whose memory the
+// record does not set.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-012, REQ-DSO-1003
+func (c *HALCycle) liveEnvelope(sr hal.ScreenReader, q hal.ScreenRequest, n int) bool {
+	leased := c.need != (instrument.RecordNeed{})
+	if c.eresLen > 1 {
+		return false // a filter needs the samples
+	}
+	if !c.reduces() {
+		return !leased
+	}
+	bode := c.cfg.Bode != nil && c.cfg.Bode.Armed()
+	if !leased && !bode && !c.avg.on {
+		return true
+	}
+	if leased && c.avg.on {
+		return false // the average starts again when the kind of its frames changes
+	}
+	q.Envelope = false
+	w, err := sr.ScreenWindow(q)
+	if err != nil {
+		return false // Frame's own request reports it
+	}
+	span := w.Span
+	if span <= 0 {
+		span = int64(c.plan.WinSamples)
+	}
+	if span*int64(n) <= samplesAlways {
+		return false
+	}
+	return c.avg.on || time.Since(c.lastRaw) < samplesEvery
+}
+
+// sortPairs puts an envelope's pairs as (min, max): the average of a value
+// is then of minima or of maxima, not of whichever came first.
+// TRLC-LINKS: REQ-DSO-012
+func sortPairs(f *sample.Frame) {
+	if f.Content != sample.PeakPairs || !f.Flags.Has(sample.Ordered) {
+		return
+	}
+	for i := range f.Traces {
+		t := &f.Traces[i]
+		for k := 0; k+1 < len(t.Codes16); k += 2 {
+			t.Codes16[k], t.Codes16[k+1] = min(t.Codes16[k], t.Codes16[k+1]), max(t.Codes16[k], t.Codes16[k+1])
+		}
+		for k := 0; k+1 < len(t.Codes8); k += 2 {
+			t.Codes8[k], t.Codes8[k+1] = min(t.Codes8[k], t.Codes8[k+1]), max(t.Codes8[k], t.Codes8[k+1])
+		}
+	}
+	f.Flags.Set(sample.Ordered, false)
 }
 
 // read reads window w of every enabled channel of the stored record into
@@ -418,7 +506,7 @@ func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error
 		fs[i] = &sample.Frame{}
 	}
 	c.inst.SetBusy("reading") // the loading indicator of a long read (a progress the board reports)
-	if err := c.b.Readout().Read(ctx, hal.ReadRequest{Windows: ws}, fs, c.b.Platform().Service); err != nil {
+	if err := c.b.Readout().Read(ctx, hal.ReadRequest{Record: c.from, Windows: ws}, fs, c.b.Platform().Service); err != nil {
 		c.inst.SetBusy("")
 		return nil, err
 	}

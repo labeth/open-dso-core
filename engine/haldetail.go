@@ -24,6 +24,8 @@ import (
 //     an envelope cannot hold; read every EdgeDetailEvery under one
 //     committed state and carried to the frames between reads (Detail.Read
 //     numbers the reads, so statistics count each once).
+// A stopped record held as an envelope has the same windows, read from the
+// stored record (halstopped.go).
 // A window's Detail.From, To are where it lies among the frame's samples.
 // A detail read the board refuses or fails costs the frame nothing.
 
@@ -137,7 +139,7 @@ func (c *HALCycle) viewWindow(ctx context.Context, f *sample.Frame, role sample.
 	span := math.Ceil((v.B - v.A) * screen)
 	w := hal.Window{Role: role, StartSample: int64(from), Span: int64(span), Points: int(buckets), Want: sample.PeakPairs}
 	if span <= 2*float64(buckets) {
-		w.Points, w.Want = 0, c.rawContent()
+		w.Points, w.Want = 0, c.wordContent()
 	}
 	g, err := c.read(ctx, w)
 	if err != nil || g.Len() < 2 {
@@ -166,6 +168,17 @@ func (c *HALCycle) rawContent() sample.Content {
 		return sample.RawDecimated
 	}
 	return sample.RawFullRate
+}
+
+// wordContent is the content of the committed plan's record read word for
+// word: raw samples, or the pairs a board that reads its picture reduced
+// recorded in peak detect.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-1003
+func (c *HALCycle) wordContent() sample.Content {
+	if raw := c.rawContent(); !c.reduces() || c.plan.Content == 0 || c.plan.Content.Has(raw) {
+		return raw
+	}
+	return sample.PeakPairs
 }
 
 // edgesOf is where frame f's edge windows go, in acquired samples from the
