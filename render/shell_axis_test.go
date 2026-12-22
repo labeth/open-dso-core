@@ -211,3 +211,33 @@ func TestTriggerBadgesHideNoText(t *testing.T) {
 		}
 	}
 }
+
+// The cursors' badges and arrows hide no text and no other badge, wherever
+// the cursors and the trigger are, and stay in the plot.
+// TRLC-LINKS: REQ-DSO-321, REQ-DSO-212
+func TestCursorBadgesHideNoText(t *testing.T) {
+	places := []float64{-0.1, 0, 0.01, 0.04, 0.2, 0.21, 0.5, 0.97, 1, 1.1}
+	for _, focus := range []bool{false, true} {
+		for typ := range 2 {
+			for i, a := range places {
+				for _, b := range places[i:] {
+					h := rendertest.DesignHUD()
+					h.UI.Layout.Focus = focus
+					h.CurOn, h.CurType, h.CurSel = true, typ, i%2
+					h.CurX, h.CurY = [2]float64{a, b}, [2]float64{a, b}
+					h.TrigPosFrac, h.TrigSrc, h.TrigLvlDiv = min(max(a, 0.02), 1), i%2, 4-8*b
+					h.TrigLvlDiv = min(max(h.TrigLvlDiv, -4), 4)
+					runs, g, sf := drawnTexts(h)
+					if c := clash(runs, sf); c != "" {
+						t.Errorf("focus %v, cursors %d at %g and %g: %s", focus, typ, a, b, c)
+					}
+					for _, r := range runs {
+						if (r.S == "A" || r.S == "B") && !r.Ink.In(g.Plot) {
+							t.Errorf("focus %v, cursors %d at %g and %g: %s at %v, off the plot", focus, typ, a, b, r.S, r.Ink)
+						}
+					}
+				}
+			}
+		}
+	}
+}

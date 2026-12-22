@@ -116,7 +116,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 		drawShellVisual(pw, full, rec, hud)
 	}
 	if yt {
-		drawShellCursors(sf, pw, p, hud, g)
+		drawShellCursors(sf, pw, p, hud, g, tx)
 		if hud.SRActive {
 			drawSuperresHUD(pw, p, hud)
 		}
@@ -567,14 +567,63 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, mark
 
 // drawShellCursors draws the cursors (design-system.md): dashed lines with
 // their A and B badges inside the plot's top; the volts cursors' badges at
-// the plot's left end. A cursor beyond the plot keeps the older arrow.
+// the plot's left end. A badge keeps clear of the trigger's, the axes' units,
+// the ruler and the other cursor's. A cursor beyond the plot keeps the older
+// arrow.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
-func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo) {
+func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int) {
 	if !hud.CurOn {
 		return
 	}
+	top := g.gy
+	if g.focus {
+		top = shFocusH
+	}
+	end := g.gx + g.gw
+	bottom := g.gy + p.last() - 13 // over the ruler
+	taken := trigMarks(p, asDrawn(hud), g, tx, p.sy(sample.Mid8+asDrawn(hud).TrigLvlDiv*p.cpd))
+	switch {
+	case g.focus: // the zero badges are inside the plot: beside the ends
+		taken[2], taken[3] = image.Rect(0, top, shBadgeW+1, bottom), image.Rect(end-shBadgeW-1, top, end, bottom)
+	default: // the units
+		taken[2], taken[3] = image.Rect(g.gx+14, g.gy, g.gx+48, g.gy+14), image.Rect(end-48, g.gy, end-14, g.gy+14)
+	}
+	for k := range 2 { // the lines under both badges
+		if fx := hud.CurX[k]; hud.CurType == 0 && fx >= 0 && fx <= 1 {
+			for y := 0; y <= p.last(); y += 8 {
+				vline(pw, int(fx*float64(p.w-1)), y, min(y+3, p.last()), cCurLine)
+			}
+		}
+		if fy := hud.CurY[k]; hud.CurType != 0 && fy >= 0 && fy <= 1 {
+			for x := 0; x < p.w; x += 8 {
+				hline(pw, x, min(x+3, p.w-1), int(fy*float64(p.last())), cCurLine)
+			}
+		}
+	}
+	// place moves a box by (dx, dy) until it is clear, and takes its place
+	place := func(k, x, y, w, h, dx, dy int) (int, int) {
+		b := image.Rect(x, y, x+w, y+h)
+		for range 8 {
+			hit := false
+			for _, o := range taken {
+				hit = hit || o.Overlaps(b)
+			}
+			if !hit {
+				break
+			}
+			b = b.Add(image.Pt(dx, dy))
+		}
+		taken[4+k] = b
+		return b.Min.X, b.Min.Y
+	}
+	badge := func(k, x, y int) {
+		if hud.CurSel == k {
+			fillRect(sf, x-1, y-1, 19, 19, cTrig)
+		}
+		fillRect(sf, x, y, 17, 17, cCurBadge)
+		UITextMid(sf, x+9, textY(fSansB, y, 17), cursorNames[k], cCurInk, fSansB)
+	}
 	for k := range 2 {
-		lab := cursorNames[k]
 		col := cDim
 		if hud.CurSel == k {
 			col = cTrig
@@ -582,51 +631,49 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo) {
 		if hud.CurType == 0 {
 			fx := hud.CurX[k]
 			if fx < 0 || fx > 1 { // beyond the plot: an arrow at its side
-				x, dx := 0, -1
-				if fx > 1 {
-					x, dx = p.w-1, 1
+				in := 0
+				if g.focus { // beside the zero badges
+					in = shBadgeW + 1
 				}
-				y := 34 + 16*k
-				edgeArrow(pw, x, y, dx, 0, col)
-				UIText(pw, x-dx*14-4, y-9, lab, col, fSansB)
+				x, dx, x0 := in, -1, g.gx+in
+				if fx > 1 {
+					x, dx, x0 = p.w-1-in, 1, end-24-in
+				}
+				_, y := place(k, x0, top+26+16*k, 24, 16, 0, 16)
+				edgeArrow(pw, x, y+8-g.gy, dx, 0, col)
+				UIText(pw, x-dx*14-4, y-1-g.gy, cursorNames[k], col, fSansB)
 				continue
 			}
 			x := int(fx * float64(p.w-1))
-			for y := 0; y <= p.last(); y += 8 {
-				vline(pw, x, y, min(y+3, p.last()), cCurLine)
+			bx := g.gx + x + 2
+			if bx+19 > end { // at the right end: left of its line
+				bx = g.gx + x - 20
 			}
-			bx := g.gx + x + 3
-			if hud.CurSel == k {
-				fillRect(sf, bx-1, g.gy+2, 19, 19, cTrig)
+			if g.focus { // beside the zero badges
+				bx = min(max(bx, g.gx+shBadgeW+1), end-shBadgeW-20)
 			}
-			fillRect(sf, bx, g.gy+3, 17, 17, cCurBadge)
-			UITextMid(sf, bx+9, textY(fSansB, g.gy+3, 17), lab, cCurInk, fSansB)
+			bx, by := place(k, bx, top+2, 19, 19, 0, 13)
+			badge(k, bx+1, by+1)
 			continue
 		}
 		fy := hud.CurY[k]
 		if fy < 0 || fy > 1 {
-			y, dy := 0, -1
+			y, dy, y0 := top-g.gy, -1, top
 			if fy > 1 {
-				y, dy = p.last(), 1
+				y, dy, y0 = bottom-1-g.gy, 1, bottom-16
 			}
-			x := p.w/2 + 60 + 22*k
-			edgeArrow(pw, x, y, 0, dy, col)
-			UIText(pw, x+8, max(y-14, 0), lab, col, fSansB)
+			x, _ := place(k, g.gx+p.w/2+56+22*k, y0, 22, 16, 22, 0)
+			edgeArrow(pw, x+4-g.gx, y, 0, dy, col)
+			UIText(sf, x+12, y0, cursorNames[k], col, fSansB)
 			continue
 		}
 		y := int(fy * float64(p.last()))
-		for x := 0; x < p.w; x += 8 {
-			hline(pw, x, min(x+3, p.w-1), y, cCurLine)
-		}
 		by := g.gy + y - 19
-		if y < 20 {
-			by = g.gy + y + 3
+		if by < top+1 {
+			by = max(g.gy+y+3, top+1)
 		}
-		if hud.CurSel == k {
-			fillRect(sf, g.gx+2, by-1, 19, 19, cTrig)
-		}
-		fillRect(sf, g.gx+3, by, 17, 17, cCurBadge)
-		UITextMid(sf, g.gx+12, textY(fSansB, by, 17), lab, cCurInk, fSansB)
+		bx, by := place(k, g.gx+2, min(by, bottom-18)-1, 19, 19, 13, 0)
+		badge(k, bx+1, by+1)
 	}
 }
 
