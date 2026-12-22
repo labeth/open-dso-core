@@ -138,10 +138,12 @@ function measRender(force) {
   measRenderT = now;
   const sel = +$("measCh").value || 0;
   let html = "", rows = 0;
-  for (const ch of chanNums()) {
+  // each channel's Vpp and frequency lead: what the panel's own height shows
+  const lead = ["Vpp", "Freq"], rest = MEAS_ALL.filter((k) => !lead.includes(k));
+  for (const keys of [lead, rest]) for (const ch of chanNums()) {
     if (sel && sel !== ch) continue;
-    const name = chanName(ch).replace(/^C(\d)$/, "CH$1");
-    for (const k of MEAS_ALL) {
+    const name = chanName(ch);
+    for (const k of keys) {
       const s = measStats.get(ch + ":" + k);
       const n = s ? s.n : 0, u = MEAS_UNIT[k];
       rows++;
@@ -152,10 +154,19 @@ function measRender(force) {
   }
   const body = $("statsBody");
   if (body.dataset.sig !== html) { body.dataset.sig = html; body.innerHTML = html; }
-  const who = sel ? chanName(sel).replace(/^C(\d)$/, "CH$1") : "Both channels";
+  const who = sel ? chanName(sel) : "Both channels";
   let sub = who + " · " + rows + " readings · " + (measCaptures ? measCaptures + (measCaptures === 1 ? " capture" : " captures") : "waiting for captures");
   if (measNewWhy && measCaptures < 3) sub = "New population: " + measNewWhy + " · " + sub;
   if ($("measSub").textContent !== sub) $("measSub").textContent = sub;
+}
+
+// valuesRoom gives All values its nine rows' height (REQ-DSO-312: every value
+// without scrolling) and Statistics its own size back.
+// TRLC-LINKS: REQ-DSO-308, REQ-DSO-312
+function valuesRoom() {
+  if (ws.cur !== "measure") return;
+  const col = ws.lay.measure.wl.getBoundingClientRect().height;
+  lowerRoom("p-stats", ws.measView === "values" && col > 560, 262 / Math.max(col, 1));
 }
 
 // measSetView switches the measurements pane between statistics and all values
@@ -167,6 +178,7 @@ function measSetView(v) {
   $("statsTable").hidden = v !== "stats";
   $("valuesTable").hidden = v !== "values";
   $("measTitle").textContent = v === "stats" ? "Statistics" : "All values";
+  valuesRoom();
   if (v === "values") { $("measSub").textContent = "this capture"; updateMeas(); }
   else measRender(true);
 }
@@ -180,7 +192,7 @@ $("statsReset").onclick = () => { measReset("reset"); toast("Statistics restarte
 $("quickMore").onclick = () => { setWs("measure"); if (ws.measView !== "stats") measSetView("stats"); };
 
 // TRLC-LINKS: REQ-DSO-217
-WS_HOOKS.push({ enter(id) { if (id === "measure") measSetView(ws.measView); } });
+WS_HOOKS.push({ enter(id) { if (id === "measure") { measSetView(ws.measView); updateCursors(); } } });
 // measCurSub names the cursors' state in the Cursors panel's header: the
 // cursors keep their signal coordinates (app_core.js curSync), so the panel
 // reads A, B, Δt, 1/Δt and each channel's ΔV even with a cursor off screen.
@@ -190,8 +202,8 @@ function measCurSub() {
   if (!el) return;
   let t = "Off";
   if (view.cursors) {
-    const off = [cur.t1, cur.t2].some((x) => x < 0 || x > 1) || [cur.v1, cur.v2].some((y) => y < 0 || y > 1);
-    t = (view.mode === "YT" ? "Time · voltage" : "On") + (off ? " · one outside the view" : "");
+    const t0 = curShows("t"), off = (t0 && [cur.t1, cur.t2].some((x) => x < 0 || x > 1)) || (curShows("v") && [cur.v1, cur.v2].some((y) => y < 0 || y > 1));
+    t = (view.mode === "XY" ? "On" : t0 ? "Time" : "Voltage") + (off ? " · one outside the view" : "");
   }
   if (el.textContent !== t) el.textContent = t;
 }

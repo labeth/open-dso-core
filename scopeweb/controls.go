@@ -171,15 +171,18 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 			if !ok {
 				return errors.New("vdiv not in ladder")
 			}
-			ch.VoltsDiv, vd = got, got
+			// the wire carries the range at the BNC, the state the volts at the probe tip
+			ch.VoltsDiv, vd = got*probeFactor(ch.Probe), got
 			return nil
 		})
 		return vd, false, err
 	case "offset":
 		var off float64
 		err := edit(func(st *instrument.State) error {
-			off = b.FrontEnd().OffsetGrid(req.Ch).Snap(v)
-			st.Channels[req.Ch].OffsetV = off
+			ch := &st.Channels[req.Ch]
+			p := probeFactor(ch.Probe)
+			ch.OffsetV = b.FrontEnd().OffsetGrid(req.Ch).Snap(v * p) // at the BNC on the wire, at the tip in the state
+			off = ch.OffsetV / p
 			return nil
 		})
 		return off, false, err
@@ -189,13 +192,16 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		}
 		return v, false, edit(func(st *instrument.State) error {
 			ch := &st.Channels[req.Ch]
-			old := ch.Probe
-			if !(old > 0) {
-				old = 1
-			}
-			ch.VoltsDiv *= v / old // the same analog range: V/div at the tip follows the probe
-			ch.OffsetV *= v / old
+			old := probeFactor(ch.Probe)
+			k := v / old // the same analog range: the volts at the tip follow the probe
+			ch.VoltsDiv *= k
+			ch.OffsetV *= k
 			ch.Probe = v
+			// the level too, when the trigger watches this channel. Only a probe
+			// picked here moves it: a restored setup carries its own level.
+			if src := st.Trigger.Source(); k != 1 && src.Kind == hal.Analog && src.Index == req.Ch {
+				_ = st.Trigger.SetLevel(st.Trigger.LevelV()*k, len(st.Channels)) // refused: the level stays
+			}
 			return nil
 		})
 	case "coupling":

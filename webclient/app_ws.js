@@ -39,10 +39,10 @@ const WSBY = Object.fromEntries(WSDEF.map((w) => [w.id, w]));
 // default.
 const WS_LAYOUT = {
   scope: { left: [{ display: true, grow: true }], side: ["p-quick", "p-trig", "p-vert", "p-acq"], view: "scopeViewWrap" },
-  bus: { left: [{ display: true, grow: true }, { pane: "p-packets", size: 262, min: 90 }], side: ["p-decoder", "p-match"], view: "busViewWrap" },
+  bus: { left: [{ display: true, grow: true }, { pane: "p-packets", size: 262, min: 90 }], side: ["p-decoder", "p-packet", "p-match"], view: "busViewWrap" },
   spectrum: { left: [{ display: true, grow: true }, { pane: "p-time", size: 172, min: 90 }], side: ["p-peaks", "p-tone", "p-readout"], view: "specViewWrap" },
-  measure: { left: [{ display: true, grow: true }, { pane: "p-stats", size: 166, min: 90 }], side: ["p-cursors", "p-mctl", "p-acq", "p-mask", "p-sr", "p-prec"], view: "measViewWrap", collapsed: ["p-sr", "p-prec"] },
-  compare: { left: [{ display: true, grow: true }, { pane: "p-diff", size: 116, min: 80 }], side: ["p-refs", "p-math", "p-mask", "p-masterp"], view: "cmpViewWrap" },
+  measure: { left: [{ display: true, grow: true }, { pane: "p-stats", size: 174, min: 90 }], side: ["p-cursors", "p-mctl", "p-acq", "p-mask", "p-sr", "p-prec"], view: "measViewWrap", collapsed: ["p-sr", "p-prec"] },
+  compare: { left: [{ display: true, grow: true }, { pane: "p-diff", size: 126, min: 80 }], side: ["p-refs", "p-math", "p-mask", "p-masterp"], view: "cmpViewWrap" },
   sound: { left: [{ pane: "p-snd-listen", size: 160, min: 110 }, { pane: "p-snd-view", grow: true }, { pane: "p-snd-ctx", size: 150, min: 70 }], side: ["p-snd-na", "p-snd-tuner", "p-snd-meters", "p-snd-read"] },
 };
 // EDITORS are the contextual panels that open at the top of the inspector.
@@ -469,6 +469,7 @@ function revealControl(el) {
   } else {
     const wsId = wsOfPane(pane.id);
     if (!wsId) return false;
+    if (ws.editor) closeEditor(true); // an open editor covers the inspector
     if (ws.cur !== wsId) setWs(wsId);
   }
   const bv = el.closest(".bview");

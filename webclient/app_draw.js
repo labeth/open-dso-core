@@ -30,21 +30,27 @@ function plotH() {
 // TRLC-LINKS: REQ-DSO-071
 function drawGrid(g) {
   g.fillStyle = "#060b11"; g.fillRect(0, 0, CW, CH);
-  g.strokeStyle = "#1c2a37"; g.lineWidth = dpr;
+  g.strokeStyle = GRIDCOL; g.lineWidth = dpr;
   const PH = plotH();
   // TRLC-LINKS: REQ-DSO-071
   const vline = xf => { const px = Math.round(xf) + .5; g.beginPath(); g.moveTo(px, 0); g.lineTo(px, PH); g.stroke(); };
-  // Vertical (TIME) divisions. In Y-T each line marks one tdiv_s of SIGNAL,
-  // anchored to the trigger — so the marker SPACING scales with zoom (further
-  // apart zoomed in, closer zoomed out) while the time/div LABEL stays the fixed
-  // hardware value. FFT/X-Y/no-frame keep the fixed DIVX graticule.
+  // Vertical (TIME) divisions. In Y-T the lines are anchored to the trigger,
+  // one a hardware division at home and a round fraction of it zoomed
+  // (gridStepS), so there are always about ten; the toolbar names the view's
+  // own scale apart from the hardware's. FFT/X-Y/no-frame keep the fixed DIVX
+  // graticule.
   const w = view.win, span = w.b - w.a;
   let drewTime = false;
   if (view.mode === "YT" && frame && frame.tdiv_s > 0 && frame.col_span_s > 0 && span > 0) {
-    const dtFrac = frame.tdiv_s / frame.col_span_s;                 // one division as a record fraction
+    const dtFrac = gridStepS(frame) / frame.col_span_s;            // one division as a record fraction
     const anchor = (frame.edge_frac >= 0) ? frame.edge_frac : 0.5; // the trigger
     const nLo = Math.ceil((w.a - anchor) / dtFrac), nHi = Math.floor((w.b - anchor) / dtFrac);
     if (nHi - nLo <= 400) { for (let n = nLo; n <= nHi; n++) vline((anchor + n * dtFrac - w.a) / span * (CW - 1)); drewTime = true; }
+  }
+  if (view.mode === "FFT") { // round frequencies, as the ruler under the plot
+    const nyq = displayNyq(), f0 = view.fwin.a * nyq, f1 = view.fwin.b * nyq, step = freqStep(f1 - f0);
+    if (step > 0) for (let i = Math.ceil(f0 / step); i * step < f1; i++) vline((i * step - f0) / (f1 - f0) * (CW - 1));
+    drewTime = true;
   }
   if (!drewTime) for (let i = 1; i < DIVX; i++) vline(i * CW / DIVX);
   for (let i = 1; i < DIVY; i++) { // one line per 25 codes, mapped through the voltage window
@@ -53,16 +59,16 @@ function drawGrid(g) {
     g.beginPath(); g.moveTo(0, y); g.lineTo(CW, y); g.stroke();
   }
   if (PH < CH) { const y = Math.round(PH) - .5; g.beginPath(); g.moveTo(0, y); g.lineTo(CW, y); g.stroke(); } // the plot's bottom edge
-  g.strokeStyle = "#33465a";
-  vline(CW / 2);                                                    // screen-centre reference
+  if (view.mode === "FFT") return;
+  g.strokeStyle = AXISCOL;
   const yMid = yFor(128, 1);                                        // code-128 (0 V) reference
   if (yMid >= 0 && yMid <= PH) { g.beginPath(); g.moveTo(0, yMid); g.lineTo(CW, yMid); g.stroke(); }
-  // minor ticks: five a division along the centre lines (the design's graticule)
-  g.strokeStyle = "#4e6378";
-  const tk = 3 * dpr, xc = Math.round(CW / 2) + .5;
+  // minor ticks: five a division along the centre line (the design's graticule)
+  if (yMid < 0 || yMid > PH) return;
+  g.strokeStyle = GRIDMINOR;
+  const tk = 2.5 * dpr;
   g.beginPath();
-  for (let i = 1; i < DIVX * 5; i++) { if (i % 5) { const x = Math.round(i * CW / (DIVX * 5)) + .5; if (yMid >= 0 && yMid <= PH) { g.moveTo(x, yMid - tk); g.lineTo(x, yMid + tk); } } }
-  for (let i = 1; i < DIVY * 5; i++) { if (i % 5) { const y = Math.round(i * PH / (DIVY * 5)) + .5; g.moveTo(xc - tk, y); g.lineTo(xc + tk, y); } }
+  for (let i = 1; i < DIVX * 5; i++) if (i % 5) { const x = Math.round(i * CW / (DIVX * 5)) + .5; g.moveTo(x, yMid - tk); g.lineTo(x, yMid + tk); }
   g.stroke();
 }
 
@@ -204,7 +210,7 @@ function drawTrigMarkers(g) {
   if (!st) return;
   // Horizontal trigger-LEVEL line (where the level sits on the trace = the
   // point the display now anchors on).
-  if (st.trig_code) {
+  if (levelKnown()) {
     const tc = trigChan(), vpc = (frame && frame["vpc" + tc]) || (1 / 25);
     // Include the source channel's offset so the level line sits where the
     // trigger actually is on the offset-shifted trace (matches the engine's
@@ -212,7 +218,7 @@ function drawTrigMarkers(g) {
     const off = (frame && frame["off" + tc + "_v"]) || 0;
     const y = yFor(128 + (st.trig_volts + off) / vpc, 1);
     if (y >= 0 && y <= plotH()) {
-      g.strokeStyle = TRIGCOL; g.globalAlpha = 0.7; g.setLineDash([6 * dpr, 5 * dpr]); g.lineWidth = dpr;
+      g.strokeStyle = TRIGLEVEL; g.globalAlpha = 1; g.setLineDash([4 * dpr, 6 * dpr]); g.lineWidth = dpr;
       g.beginPath(); g.moveTo(0, y + .5); g.lineTo(CW, y + .5); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
       // the level's handle is the T badge in the right margin (app_shell.js)
     }
@@ -225,7 +231,7 @@ function drawTrigMarkers(g) {
              : (Number.isFinite(st.trig_pos_frac) && st.trig_pos_frac >= 0 && st.trig_pos_frac <= 1 ? st.trig_pos_frac : 0.5);
   if (frac >= view.win.a && frac <= view.win.b) {
     const tx = (frac - view.win.a) / (view.win.b - view.win.a) * CW;
-    g.strokeStyle = "rgba(255,159,46,.35)"; g.lineWidth = dpr;
+    g.strokeStyle = TRIGZERO; g.lineWidth = dpr;
     g.beginPath(); g.moveTo(tx + .5, 0); g.lineTo(tx + .5, plotH()); g.stroke();
     // its handle is the T badge in the top margin (app_shell.js)
   }
@@ -443,6 +449,9 @@ function updateRefRows() {
     const show = $("refShow" + slot), clr = $("refClear" + slot), info = $("refInfo" + slot);
     if (!show) continue;
     show.disabled = !r; clr.disabled = !r;
+    const word = r && r.show ? "Shown" : "Show", store = r ? "Replace" : "Store " + slot;
+    if (show.textContent !== word) show.textContent = word;
+    if ($("refSave" + slot).textContent !== store) $("refSave" + slot).textContent = store;
     show.classList.toggle("on", !!(r && r.show));
     show.setAttribute("aria-pressed", r && r.show ? "true" : "false");
     const held = r ? refChans(r) : [];
@@ -564,22 +573,25 @@ function drawCursors() {
   // TRLC-LINKS: REQ-DSO-217
   const onY = (v) => v >= 0 && v * CH <= PH;
   g.lineWidth = dpr; g.strokeStyle = CURCOL; g.setLineDash([4 * dpr, 4 * dpr]);
-  for (const t of [cur.t1, cur.t2]) { if (!onX(t)) continue; const x = t * CW; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, PH); g.stroke(); }
-  for (const v of [cur.v1, cur.v2]) { if (!onY(v)) continue; const y = v * CH; g.beginPath(); g.moveTo(0, y); g.lineTo(CW, y); g.stroke(); }
+  const ts = curShows("t"), vs = curShows("v"); // the kind that is on (app_core.js curShows)
+  if (ts) for (const t of [cur.t1, cur.t2]) { if (!onX(t)) continue; const x = Math.round(t * CW) + .5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, PH); g.stroke(); }
+  if (vs) for (const v of [cur.v1, cur.v2]) { if (!onY(v)) continue; const y = Math.round(v * CH) + .5; g.beginPath(); g.moveTo(0, y); g.lineTo(CW, y); g.stroke(); }
   g.setLineDash([]);
-  // handles; a cursor beyond the screen keeps its value and shows an arrow
-  // at the side it is beyond
+  // the letters beside the guides are badges (app_shell.js shellMarks); a
+  // cursor beyond the screen keeps its value and shows an arrow at the side it
+  // is beyond
   g.fillStyle = CURCOL; g.font = "bold " + (10 * dpr) + "px system-ui";
-  for (const [i, t] of [[1, cur.t1], [2, cur.t2]]) {
-    if (onX(t)) { g.fillRect(t * CW - 4 * dpr, 0, 8 * dpr, 8 * dpr); continue; }
+  if (ts) for (const [i, t] of [[1, cur.t1], [2, cur.t2]]) {
+    if (onX(t)) continue;
     const x = t < 0 ? 0 : CW, d = t < 0 ? 1 : -1, y = (14 + 12 * i) * dpr;
     g.beginPath(); g.moveTo(x, y); g.lineTo(x + d * 10 * dpr, y - 6 * dpr); g.lineTo(x + d * 10 * dpr, y + 6 * dpr); g.fill();
     g.fillText(i === 1 ? "A" : "B", x + d * 12 * dpr - (d < 0 ? 7 * dpr : 0), y + 4 * dpr);
   }
-  for (const [i, v] of [[1, cur.v1], [2, cur.v2]]) {
-    if (onY(v)) { g.fillRect(0, v * CH - 4 * dpr, 8 * dpr, 8 * dpr); continue; }
+  if (vs) for (const [i, v] of [[1, cur.v1], [2, cur.v2]]) {
+    if (onY(v)) continue;
     const y = v < 0 ? 0 : PH, d = v < 0 ? 1 : -1, x = (20 + 16 * i) * dpr;
     g.beginPath(); g.moveTo(x, y); g.lineTo(x - 6 * dpr, y + d * 10 * dpr); g.lineTo(x + 6 * dpr, y + d * 10 * dpr); g.fill();
+    g.fillText(i === 1 ? "A" : "B", x + 8 * dpr, y + d * 8 * dpr + 4 * dpr);
   }
 }
 

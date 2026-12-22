@@ -10,7 +10,7 @@
 // The Go wrapper asserts the server-side effects (zones/mask/zonemode POSTs).
 // SKIP/exit 0 when the browser is absent.
 import path from "node:path";
-import { findPlaywright } from "./scope_po.mjs";
+import { findPlaywright, patient } from "./scope_po.mjs";
 
 const URL = process.argv[2];
 if (!URL) { console.log("SKIP: no URL argument"); process.exit(0); }
@@ -21,7 +21,7 @@ let chromium;
 try { ({ chromium } = (await import(pwPath)).default); }
 catch (e) { console.log("SKIP: cannot load playwright:", e.message); process.exit(0); }
 let browser;
-try { browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] }); }
+try { browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--use-gl=egl", "--enable-gpu", "--ignore-gpu-blocklist"] }); }
 catch (e) { console.log("SKIP: cannot launch chromium:", e.message); process.exit(0); }
 
 let fails = 0;
@@ -29,7 +29,7 @@ let fails = 0;
 const ok = (c, m) => { console.log((c ? "ok  - " : "FAIL- ") + m); if (!c) fails++; };
 
 try {
-  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const page = patient(await browser.newPage({ viewport: { width: 1400, height: 900 } }));
   page.on("pageerror", e => { console.log("PAGEERROR:", e.message); fails++; });
   await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
   await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.c1 && frame.c1.length > 0, null, { timeout: 15000 });

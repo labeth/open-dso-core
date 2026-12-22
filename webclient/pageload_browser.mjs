@@ -7,9 +7,9 @@
 // judges the numbers against what it injected. On a scope whose caps list
 // its trigger types and settings it also reports the type list (types, how
 // many are disabled and the first one's reason), picks the first other type
-// the trigger runs and sets its first numeric setting, and reports what the
-// status then says. Prints SKIP when no browser is available.
-import { findPlaywright, pageObject } from "./scope_po.mjs";
+// the trigger runs and sets its first numeric setting, and reports what it
+// sent and what the status then says. Prints SKIP when no browser is available.
+import { findPlaywright, pageObject, patient } from "./scope_po.mjs";
 
 const url = process.argv[2];
 const pw = findPlaywright();
@@ -19,13 +19,19 @@ let browser;
 try {
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--use-gl=egl", "--enable-gpu", "--ignore-gpu-blocklist"] });
 } catch (e) { console.log("SKIP " + e.message.split("\n")[0]); process.exit(0); }
-const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+const page = patient(await browser.newPage({ viewport: { width: 1400, height: 900 } }));
 const errors = [], failed = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("response", (r) => {
   const u = new URL(r.url());
   // a part the scope lacks answers 404 by design; anything else is a failure
   if (u.pathname.startsWith("/api/") && r.status() >= 400 && r.status() !== 404) failed.push(r.status() + " " + u.pathname);
+});
+const levels = []; // the trigger levels the page sent
+page.on("request", (r) => {
+  if (r.method() !== "POST" || !r.url().endsWith("/api/set")) return;
+  const b = JSON.parse(r.postData() || "{}");
+  if (b.control === "triglevel") levels.push(b.value_v !== undefined ? b.value_v : b.value);
 });
 // the scope's status now, as the page reads it
 // TRLC-LINKS: REQ-DSO-164
@@ -67,11 +73,12 @@ const trig = await (async () => {
   // level, holdoff): a type whose only number is its level is set there,
   // in the Trigger panel's level field.
   const setting = await page.evaluate(() => {
-    const e = document.querySelector("#trigAll input[type=number]");
+    const e = document.querySelector("#trigAll input[type=number][data-trig]");
     return e ? e.dataset.trig : document.getElementById("lvlIn2") ? "level" : "";
   });
   const value = 0.125;
   const own = await page.evaluate((k) => !document.querySelector(`#trigAll [data-trig="${k}"]`), setting);
+  levels.length = 0;
   if (setting && own) {
     for (let i = 0; i < 40; i++) {
       await page.evaluate(() => { const r = document.getElementById("p-trig"); if (typeof revealControl === "function") revealControl(document.getElementById("lvlIn2")); return !!r; });
@@ -81,7 +88,7 @@ const trig = await (async () => {
       } catch (e) { await page.waitForTimeout(100); continue; }
       await page.waitForTimeout(150);
       s = (await status()).trig || {};
-      if (s.params && s.params[setting] === value) break;
+      if (s.params && Math.abs(s.params[setting] - value) < 1e-3) break;
     }
   } else if (setting) {
     const sel = `#trigAll input[data-trig="${setting}"]`;
@@ -92,10 +99,10 @@ const trig = await (async () => {
       } catch (e) { await page.waitForTimeout(100); continue; }
       await page.waitForTimeout(100);
       s = (await status()).trig || {};
-      if (s.params && s.params[setting] === value) break;
+      if (s.params && Math.abs(s.params[setting] - value) < 1e-3) break;
     }
   }
-  return { ...list, type: s.type, setting, value: s.params ? s.params[setting] : undefined };
+  return { ...list, type: s.type, setting, sent: [...levels], value: s.params ? s.params[setting] : undefined };
 })();
 const out = await page.evaluate(() => {
   // TRLC-LINKS: REQ-DSO-1004

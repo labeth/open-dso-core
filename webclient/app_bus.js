@@ -42,7 +42,7 @@ function busOnDecode() {
   if (frozen && dcfg.reviewIdx < 0 && busSel) return; // a zoomed packet holds the list
   busLive = decodePackets(r, frame.c1.length);
   if (dcfg.layer && typeof layerApply === "function") busLive = layerApply(dcfg.layer, r.proto, busLive, { addr: dcfg.layerAddr, dir: dcfg.layerDir });
-  busPk.update(busLive);
+  if (frozen && !busSel) busPk.relist(busLive); else busPk.update(busLive);
   busRenderTable();
   if (typeof visOnDecode === "function") visOnDecode();
 }
@@ -119,6 +119,7 @@ function busRenderTable() {
   });
   if (!shown.rows.length) html = `<tr><td class="e" colspan="6">No packet in this capture yet. A slower timebase shows more of the bus.</td></tr>`;
   tb.innerHTML = html;
+  busPacketPanel();
   table.classList.toggle("no-addr", !anyAddr);
   if (focusId) { const row = tb.querySelector(`tr[data-id="${focusId}"]`); if (row) row.focus({ preventScroll: true }); }
   $("pkNote").textContent = shown.partial && shown.rows.length ? "Cut by the record edges: no whole message in this capture. A slower timebase shows them whole." + (toks.length ? " ◆ marks packets holding the trigger pattern." : "") :
@@ -164,17 +165,37 @@ function busZoom(i) {
   view.win.a = a - pad; view.win.b = b + pad; view.vwin.a = 0; view.vwin.b = 1;
   userZoomed = true;
   busSel = { i0: p.i0, i1: p.i1, n };
+  busPk.relist(busLive); // the held frame's packets, in time order
+  const held = busPk.rows.find((r) => r.i0 === p.i0 && r.key === row.key);
+  if (held) busSelId = held.id;
   busRenderedV = -1; busRenderTable();
   clearPersist(); redraw();
 }
 
-// busDrawSel outlines the zoomed packet on the decode strip (called by drawDecode).
+// busPacketPanel is the inspector's panel of the selected packet: its number,
+// start from the trigger, length and bytes. Away while nothing is selected.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
+function busPacketPanel() {
+  const pane = $("p-packet"), k = busPk.rows.findIndex((p) => p.id === busSelId), on = !!busSel && k >= 0;
+  if (pane.hidden === on) pane.hidden = !on;
+  if (!on) return;
+  const p = busPk.rows[k], n = busSel.n, dt = frameDtS(frame, n), edge = frame.edge_frac >= 0 ? frame.edge_frac * (n - 1) : 0;
+  shellText($("pkSelTitle"), "Packet " + pkNum(k));
+  shellText($("pkSelSub"), busSel.stale ? "Stale" : "Selected");
+  shellText($("pkSelStart"), busSel.stale || !(dt > 0) ? "—" : eng((busSel.i0 - edge) * dt, "s", 4));
+  shellText($("pkSelLen"), busSel.stale || !(dt > 0) ? "—" : eng((busSel.i1 - busSel.i0) * dt, "s", 4));
+  shellText($("pkSelData"), (pkHex(p) || "—") + " hex" + (pkString(p) ? " · " + pkString(p) : ""));
+}
+
+// busDrawSel outlines the selected packet on the decode strip and shades its
+// time on the plot (called by drawDecode).
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
 function busDrawSel(g, bandY, bandH) {
   if (!busSel || busSel.stale || !frame || !frame.c1 || frame.c1.length !== busSel.n) return;
   const x0 = xForCol(busSel.i0, busSel.n), x1 = xForCol(busSel.i1, busSel.n);
   if (x1 < 0 || x0 > CW) return;
-  g.strokeStyle = TRIGCOL; g.lineWidth = 2 * dpr;
+  g.fillStyle = "rgba(100,214,193,.14)"; g.fillRect(x0, 0, Math.max(dpr, x1 - x0), bandY - 4 * dpr);
+  g.strokeStyle = FFTCUR; g.lineWidth = 2 * dpr;
   g.strokeRect(x0 - 2 * dpr, bandY - 4 * dpr, Math.max(4 * dpr, x1 - x0 + 4 * dpr), bandH + 8 * dpr);
   g.lineWidth = dpr;
 }
@@ -250,13 +271,13 @@ function busSetView(v, byScope) {
 }
 
 // busAskStream puts the scope on its Stream view or back on its packets. Until
-// the status shows the scope there (or 5 s pass), a status from before is
-// not the scope's view changing.
+// the scope answered and the status shows it there (or 5 s pass after the
+// answer), a status from before is not the scope's view changing.
 // TRLC-LINKS: REQ-DSO-228
 function busAskStream(on) {
-  busStreamAsk = { on, until: Date.now() + 5000 };
+  const ask = busStreamAsk = { on, busy: true, until: Date.now() + 5000 };
   busScopeWas = on;
-  pageStream(on);
+  pageStream(on).finally(() => { ask.busy = false; ask.until = Date.now() + 5000; });
 }
 
 // busScopeStreaming reports the scope's BUS on its Stream view.
@@ -356,7 +377,7 @@ let busStreamBusy = false, busScopeWas = false, busStreamAsk = null;
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 async function busScopeStream() {
   const on = busScopeStreaming();
-  if (busStreamAsk && (on === busStreamAsk.on || Date.now() > busStreamAsk.until)) busStreamAsk = null;
+  if (busStreamAsk && !busStreamAsk.busy && (on === busStreamAsk.on || Date.now() > busStreamAsk.until)) busStreamAsk = null;
   if (!busStreamAsk && on !== busScopeWas) {
     busScopeWas = on;
     // the Visual view follows the scope's stream itself: it stays
@@ -420,7 +441,7 @@ function busSummary() {
     "IR RC-6", "DALI", "USB PD", "S/PDIF", "PS/2", "SWD", "MDIO", "Wiegand", "Quadrature", "Stepper", "PWM", "RC encode", "OOK",
     "Miller", "Morse", "DCF77", "EM4100", "EM4305", "T55xx", "SWIM", "SDQ", "PJON", "DSI", "Qi", "SD card", "PDI", "cJTAG", "Maple",
     "Caliper", "IR multi"][stScopeProto] || "";
-  if (!armed) txt = "Not armed — the trigger is " + ["Edge", "Pulse", "Slope", "Video"][(st && st.trig_type) || 0] + " on C" + ((st && st.trig_source) === 1 ? 2 : 1) + ".";
+  if (!armed) txt = "Not armed — the trigger is " + ["Edge", "Pulse", "Slope", "Video"][(st && st.trig_type) || 0] + " on " + chanName(((st && st.trig_source) || 0) + 1) + ".";
   else if (dcfg.proto === "off" && !stOwn && scopeProto) { cls += " is-on"; txt = "Armed on the scope: triggering on " + pat + " in its " + scopeProto + " decode (decode here to list the packets)."; }
   else if (dcfg.proto === "off") { cls += " is-warn"; txt = "Armed, but decoding is off — choose a protocol."; }
   else if (stBandInactive()) { cls += " is-warn"; txt = "Armed, but inactive on this band (envelope, roll, stream or ETS)."; }
@@ -436,14 +457,16 @@ function busSummary() {
 // TRLC-LINKS: REQ-DSO-214
 function busStatusLine() {
   const p = dcfg.proto, r = dcfg.result;
-  let t = "decode off";
+  let t = "Off";
   if (p !== "off") {
-    const name = $("decProto").selectedOptions[0].textContent;
-    t = name + (r && r.ok ? " · " + r.bytes.length + " units" + (r.meta && r.meta.baud ? " · " + r.meta.baud + " bd" : "") : r ? " · " + (r.error || "no decode") : "");
+    const line = $("decLine").selectedOptions[0];
+    t = $("decProto").selectedOptions[0].textContent;
+    if (r && !r.ok) t += " · " + (r.error || "no decode");
+    else if (p === "uart" && line) t = line.textContent + " · " + $("decBaud").value + " baud · " + $("decBits").value + ({ even: "E", odd: "O" }[$("decParity").value] || "N") + "1";
+    else if (r && r.meta && r.meta.baud) t += " · " + r.meta.baud + " baud";
   }
-  const pk = $("pkTitleSub");
-  if (pk && pk.textContent !== t) pk.textContent = t;
-  const d = p === "off" ? "off" : $("decProto").selectedOptions[0].textContent;
+  shellText($("pkSubT"), t);
+  const d = p === "off" ? "Off" : $("decProto").selectedOptions[0].textContent;
   if ($("decSub").textContent !== d) $("decSub").textContent = d;
 }
 setInterval(() => { busSummary(); busStatusLine(); }, 500);

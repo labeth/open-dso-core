@@ -14,7 +14,7 @@ run(async (t) => {
 
   await po.setMode("SPG");
   t.ok(await po.hasClass("spgArm", "on"), "the spectrogram view runs the waterfall (spgArm on)");
-  t.ok((await po.text("spgArm")) === "STOP", "spgArm label becomes STOP");
+  t.ok((await po.text("spgArm")) === "Stop", "spgArm label becomes Stop");
 
   // the 80 ms tick pushes each fresh frame's spectrum as a new waterfall row
   await po.waitFor(() => typeof spg !== "undefined" && spg.sg && spg.sg.rows > 2, null, 8000);

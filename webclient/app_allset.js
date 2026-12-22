@@ -27,7 +27,7 @@ const ALL_GROUPS = [
     ["v-neg", "Video sync", "negative positive polarity"], ["v-line", "Video line", "tv"]]],
   ["Acquisition", [["acq", "Acquisition mode", "normal average eres peak precision"], ["acqn", "Averages / ERes length", "count"], ["memdepth", "Memory depth", "record length deep"],
     ["precisionRate", "Precision rate", "samples per second"], ["ets", "Equivalent time (ETS)", "sampling"]]],
-  ["Display", [["viewScope", "Scope view", "y-t x-y xy lissajous"], ["tCursors", "Cursors", "measure time voltage"], ["tPersist", "Persistence", "afterglow"],
+  ["Display", [["viewScope", "Scope view", "y-t x-y xy lissajous"], ["tCursors", "Cursors", "measure time voltage", ["curTime", "curVolt"]], ["tPersist", "Persistence", "afterglow"],
     ["freeze", "Freeze display", "hold"]]],
   ["Measure", [["measView", "Measurement view", "statistics values"], ["measCh", "Statistics channels", "c1 c2"], ["statsReset", "Reset statistics", "zero clear"]]],
   ["Spectrum", [["viewSpec", "Spectrum view", "fft spectrogram bode frequency"], ["pkCh", "Peaks channel", "fft"], ["fftN", "Peaks listed", "top count"],
@@ -150,13 +150,14 @@ const ALL_WHEN = [
 // — its row here edits it either way.
 // TRLC-LINKS: REQ-DSO-219
 function allGo(id) {
-  const el = $(id);
+  // the trigger type: the scope's own type list where its caps carry one
+  const types = $("trigType") || $("ttype"), el = id === "ttype" ? types : $(id);
   if (!el) return false;
   const label = (allEntries().find((e) => e.id === id) || { label: id }).label;
   if (!revealControl(el)) {
     // a trigger qualifier shows only under its trigger type: land on the type
     const q = el.closest(".qb");
-    if (q) { revealControl($("ttype")); flash($("p-trig")); $("ttype").querySelector("button.on, button").focus(); toast("That setting shows when the trigger type is " + { "qp-pulse": "Pulse", "qp-slope": "Slope", "qp-video": "Video" }[q.id] + " — pick it here"); return true; }
+    if (q) { revealControl(types); flash($("p-trig")); (types.querySelector("button.on, button") || types).focus(); toast("That setting shows when the trigger type is " + { "qp-pulse": "Pulse", "qp-slope": "Slope", "qp-video": "Video" }[q.id] + " — pick it here"); return true; }
     return false;
   }
   const pane = el.closest(".pane") || el.closest(".pop") || el.closest(".sg") || el;

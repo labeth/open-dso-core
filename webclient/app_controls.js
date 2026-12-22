@@ -4,8 +4,19 @@
 // ---- acquisition, trigger, timebase, vertical + view/channel/export controls ----
 "use strict";
 $("autoset").onclick = autoset;
-// TRLC-LINKS: REQ-DSO-204
-$("run").onclick = async () => { if (autosetBusy && !await autosetDone) return; const r = await send("runtoggle", 0); if (r.ok && st) { st.running = !!r.applied; st.single = false; applyStatus(); } };
+// Run/Stop is a toggle at the scope: one press sends one, and another press
+// before the scope has answered is not a second one (it would undo the first).
+let runAsked = false;
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-301
+$("run").onclick = async () => {
+  if (runAsked) return;
+  runAsked = true;
+  try {
+    if (autosetBusy && !await autosetDone) return;
+    const r = await send("runtoggle", 0);
+    if (r.ok && st) { st.running = !!r.applied; st.single = false; applyStatus(); }
+  } finally { runAsked = false; }
+};
 // TRLC-LINKS: REQ-DSO-204
 $("single").onclick = async () => {
   if (!(await send("single", 1)).ok) return;
@@ -214,16 +225,28 @@ for (const id of ["s-lo", "s-hi", "s-min", "s-max", "s-cond"]) $(id).onchange = 
 for (const id of ["v-std", "v-line", "v-neg"]) $(id).onchange = sendVideo;
 
 // TRLC-LINKS: REQ-DSO-204
-$("acq").onchange = () => { send("acqmode", +$("acq").value); if (st) st.acq_mode = +$("acq").value; updateAcqN(); };
+$("acq").onchange = () => { send("acqmode", +$("acq").value); if (+$("acq").value === 1 && st && acqCounted("avgcount") && !(st.avg_count > 1)) send("avgcount", 16); /* one capture is no average */ if (st) st.acq_mode = +$("acq").value; updateAcqN(); };
 // TRLC-LINKS: REQ-DSO-204
 $("acqn").onchange = () => send([1,4].includes(+$("acq").value) ? "avgcount" : "eres", +$("acqn").value);
 // TRLC-LINKS: REQ-DSO-204
-$("memdepth").onchange = () => { send("memdepth", +$("memdepth").value); userZoomed = false; }; // deeper = more to scroll, fewer fps
+$("memdepth").onchange = async () => { // deeper = more to scroll, fewer fps
+  const md = $("memdepth"), want = md.value;
+  userZoomed = false;
+  const r = await send("memdepth", +want);
+  if (r && r.ok) { md._kept = want; return; }
+  // refused: the depth in use shows again (a scope at its default reports none)
+  const kept = st && st.mem_depth ? String(st.mem_depth) : md._kept || String(recordMax() || "");
+  if (md.value === want && kept) md.value = kept;
+};
 
 // TRLC-LINKS: REQ-DSO-204
 $("tPersist").onclick = () => { view.persist = !view.persist; $("tPersist").classList.toggle("on", view.persist); clearPersist(); redraw(); };
 // TRLC-LINKS: REQ-DSO-204
-$("tCursors").onclick = () => { view.cursors = !view.cursors; $("tCursors").classList.toggle("on", view.cursors); updateCursors(); redraw(); };
+$("tCursors").onclick = () => curSet(view.cursors ? "" : cur.mode || "t");
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-319
+$("curTime").onclick = () => curSet("t");
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-319
+$("curVolt").onclick = () => curSet("v");
 // TRLC-LINKS: REQ-DSO-204
 $("freeze").onclick = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); };
 
@@ -335,8 +358,9 @@ $("ePrint").onclick = async () => {
     await new Promise((r) => setTimeout(r, 250));
     const n = await notice();
     if (n === null || n === before) continue;
-    if (/^SAVED /.test(n)) { toast("Saved on the scope's USB stick as " + n.slice(6)); return; }
-    if (/^PRINT/.test(n)) { toast("The scope could not save its screenshot (" + n + ")", "warn"); return; }
+    const saved = /^(?:SAVED |Print · screenshot saved to USB · )(.+)$/.exec(n);
+    if (saved) { toast("Saved on the scope's USB stick as " + saved[1]); return; }
+    if (/^PRINT/i.test(n)) { toast("The scope could not save its screenshot (" + n + ")", "warn"); return; }
   }
 };
 // ---- the Export editor -----------------------------------------------------------

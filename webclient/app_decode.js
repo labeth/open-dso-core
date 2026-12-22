@@ -528,7 +528,7 @@ async function decDetect() {
 // TRLC-LINKS: REQ-DSO-207
 (function initDecode() {
   for (const sel of document.querySelectorAll(".rolesel")) {
-    sel.innerHTML = '<option value="1">C1</option><option value="2">C2</option>';
+    sel.innerHTML = '<option value="1">CH1</option><option value="2">CH2</option>';
   }
   $("decSda").value = "2"; $("decData").value = "2"; $("decLine").value = "1";
   // TRLC-LINKS: REQ-DSO-207

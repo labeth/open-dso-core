@@ -167,7 +167,7 @@ function drawFFTHover() {
     const k = Math.round(frac * (spec.half - 1));
     if (k < 0 || k >= spec.half) continue;
     const db = 20 * Math.log10(spec.mags[k] / spec.peak + 1e-12);
-    lines.push("C" + ch + " " + Math.max(-99.9, db).toFixed(1) + " dB");
+    lines.push(chanName(ch) + " " + Math.max(-99.9, db).toFixed(1) + " dB");
   }
   ctx.font = (11 * dpr) + "px system-ui";
   const w = Math.max(...lines.map(t => ctx.measureText(t).width)) + 12 * dpr;
@@ -178,24 +178,94 @@ function drawFFTHover() {
   ctx.fillRect(bx, by, w, h);
   ctx.strokeStyle = "rgba(255,210,63,.5)"; ctx.strokeRect(bx + .5, by + .5, w - 1, h - 1);
   lines.forEach((t, i) => {
-    ctx.fillStyle = i === 0 ? "#ffd24f" : chanColor(+t.slice(1, t.indexOf(" ")));
+    ctx.fillStyle = i === 0 ? "#ffd24f" : chanColor(+t.slice(2, t.indexOf(" ")));
     ctx.fillText(t, bx + 6 * dpr, by + (i + 1) * 14 * dpr - 2 * dpr);
   });
   ctx.restore();
 }
 
+// specFine is a spectrum's curve between its bins (the same windowed samples,
+// zero-padded eight times), for a view so narrow that straight lines from bin
+// to bin would show as corners. Only drawn: peaks, levels and the table stay
+// the bins'. Kept on the spectrum, so a held one is transformed once.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-320
+function specFine(spec) {
+  if (spec.fine !== undefined) return spec.fine;
+  const N = spec.points, x = spec.x, M = Math.min(65536, 8 * N), k = M / N;
+  if (!x || k < 2) return (spec.fine = null);
+  const re = new Float64Array(M), im = new Float64Array(M), w = hannWindow(N);
+  let mean = 0;
+  for (let i = 0; i < N; i++) mean += x[i];
+  mean /= N;
+  for (let i = 0; i < N; i++) re[i] = (x[i] - mean) * w[i];
+  fftInPlace(re, im);
+  const mags = new Float64Array((spec.half - 1) * k + 1);
+  let peak = 1e-9;
+  for (let i = 0; i < mags.length; i++) { mags[i] = Math.hypot(re[i], im[i]); if (i >= k && mags[i] > peak) peak = mags[i]; }
+  return (spec.fine = { mags, half: mags.length, peak });
+}
+
+// freqStep is the round step (1, 2 or 5) that puts about ten lines on a span.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-308
+function freqStep(span) {
+  if (!(span > 0)) return 0;
+  const raw = span / 12, dec = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / dec;
+  return dec * (m <= 1.001 ? 1 : m <= 2.001 ? 2 : m <= 5.001 ? 5 : 10);
+}
+
+// The spectrum opens on the strongest tone's first ten harmonics (a 1 kHz
+// signal: 0 to 10 kHz) and follows the signal until the user zooms or pans.
+const fftOpen = { auto: true, span: 0, a: 0, b: 1 };
+// fftOpenView sets that opening window from the peaks just found.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+function fftOpenView() {
+  const w = view.fwin, o = fftOpen;
+  if (!o.auto) return;
+  if (Math.abs(w.a - o.a) > 1e-9 || Math.abs(w.b - o.b) > 1e-9) { o.auto = false; return; } // the user's own window
+  let top = null;
+  for (const p of fftCh[pkChannel()].peaks) if (!top || p.db > top.db) top = p;
+  const nyq = displayNyq();
+  if (!top || !(top.freq > 0) || !(nyq > 0)) return;
+  if (!(o.span > 0) || top.freq < o.span / 40 || top.freq > o.span / 3) { // moved well away: a new span
+    const want = 9 * top.freq, dec = Math.pow(10, Math.floor(Math.log10(want))), m = want / dec;
+    o.span = dec * (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10);
+  }
+  o.a = w.a = 0; o.b = w.b = Math.min(1, o.span / nyq);
+}
+// fftSpan is Reset zoom on a spectrum: the whole span to Nyquist, or from
+// there back to the opening view.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+function fftSpan() {
+  const w = view.fwin, full = w.a <= 0 && w.b >= 1;
+  w.a = 0; w.b = 1;
+  fftOpen.auto = full; fftOpen.a = 0; fftOpen.b = 1;
+  redraw();
+}
+// fftRangeText is the shown span in one unit: 0–10 kHz.
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-310
+function fftRangeText() {
+  const nyq = displayNyq(), a = view.fwin.a * nyq, b = view.fwin.b * nyq;
+  if (!(b > 0)) return "";
+  const u = ruUnit(b);
+  return ruNum(a, u[0]) + "–" + ruNum(b, u[0]) + " " + u[1] + "Hz";
+}
+
 // TRLC-LINKS: REQ-DSO-070
 function drawFFT() {
+  const specs = {};
+  for (const ch of chanNums()) specs[ch] = computePeaksCh(ch);
+  fftOpenView();
   drawGrid(ctx);
   const nyq = displayNyq();
   const fw = view.fwin, fspan = fw.b - fw.a;
   // TRLC-LINKS: REQ-DSO-070
-  const yAt = db => CH * Math.min(1, -db / 80); // 80 dB span
+  const yAt = db => CH * Math.max(0, Math.min(1, -db / 80)); // 80 dB span
   for (const ch of chanNums()) {
-    const spec = computePeaksCh(ch);
+    const spec = specs[ch];
     updateFFTListCh(ch);
     if (!spec) continue;
-    const { mags, half, peak } = spec;
+    const fine = (spec.half * fspan < CW / 3 && specFine(spec)) || null;
+    const { mags, half, peak } = fine || spec;
     // TRLC-LINKS: REQ-DSO-070
     const dbAt = k => 20 * Math.log10(mags[k] / peak + 1e-12);
     // bin (fractional) → screen x through the frequency window
@@ -226,20 +296,23 @@ function drawFFT() {
     ctx.textBaseline = "bottom"; ctx.font = "bold " + (11 * dpr) + "px system-ui";
     const topL = fftCh[ch].peaks.reduce((m, q) => Math.max(m, peakLvl(q)), -Infinity); // labels read re the strongest tone, as Rel
     for (let i = 0; i < fftCh[ch].peaks.length; i++) {
-      const p = fftCh[ch].peaks[i], px = xAt(p.frac), py = yAt(p.db), col = selColorCh(ch, i), r = (col ? 6 : 3) * dpr;
+      const p = fftCh[ch].peaks[i], px = (p.freq / nyq - fw.a) / fspan * (CW - 1), py = Math.max(0, yAt(fine ? peakLvl(p) - topL : p.db)), col = selColorCh(ch, i), r = 3 * dpr;
       if (px < -20 || px > CW + 20) continue;
-      ctx.fillStyle = col || base;
-      ctx.beginPath(); ctx.moveTo(px, py - r * 2); ctx.lineTo(px - r, py - r * 0.5); ctx.lineTo(px + r, py - r * 0.5); ctx.closePath(); ctx.fill();
-      if (col) {
-        const tx = Math.min(px + 8 * dpr, CW - 96 * dpr);
-        ctx.fillText("C" + ch + " " + eng(p.freq, "Hz", 4) + "  " + (peakLvl(p) - topL).toFixed(1) + " dB", tx, Math.max(py - 10 * dpr, 30 * dpr));
+      if (col) { // a pick: its line, and its frequency in a label by the tone
+        ctx.strokeStyle = FFTCUR; ctx.lineWidth = dpr;
+        ctx.beginPath(); ctx.moveTo(Math.round(px) + .5, 0); ctx.lineTo(Math.round(px) + .5, CH); ctx.stroke();
+        const text = eng(p.freq, "Hz") + "  " + (peakLvl(p) - topL).toFixed(1) + " dB", tw = ctx.measureText(text).width + 14 * dpr, h = 20 * dpr;
+        const tx = px + 6 * dpr + tw > CW ? px - 6 * dpr - tw : px + 6 * dpr, ty = Math.min(CH - h - 4 * dpr, Math.max(4 * dpr, py + 4 * dpr) + (ch - 1) * (h + 4 * dpr));
+        ctx.fillStyle = FFTMARK; ctx.fillRect(tx, ty, tw, h);
+        ctx.fillStyle = base; ctx.fillRect(tx, ty, 2 * dpr, h);
+        ctx.fillStyle = FFTCUR; ctx.fillText(text, tx + 8 * dpr, ty + h - 4 * dpr);
+        continue;
       }
+      ctx.fillStyle = base;
+      ctx.beginPath(); ctx.moveTo(px, py - r * 2); ctx.lineTo(px - r, py - r * 0.5); ctx.lineTo(px + r, py - r * 0.5); ctx.closePath(); ctx.fill();
     }
     ctx.textBaseline = "alphabetic";
   }
-  ctx.fillStyle = "#9fb0c0"; ctx.font = (12 * dpr) + "px system-ui";
-  ctx.fillText("FFT  " + eng(fw.a * nyq, "Hz", 3) + " – " + eng(fw.b * nyq, "Hz", 3) +
-    (fspan < 0.999 ? "  · drag/wheel to zoom, double-click resets" : "   (dB re each channel's own peak)"), 8 * dpr, 16 * dpr);
   // Physics markers on a superres stack: the fine grid extends the axis K×
   // past the RAW Nyquist (no real signal beyond it), and the MEASURED analog
   // rolloff (chain −3 dB ≈ 16 MHz on this bench — see superres_comp.js) bounds
@@ -296,7 +369,7 @@ function drawYTPeaks(g) {
     // a pick whose tone is gone: its frequency, greyed, until it is cleared
     for (const f of (S.lostSince || new Map()).keys()) {
       g.fillStyle = "rgba(150,150,150,.8)";
-      g.fillText("C" + ch + " f = " + eng(f, "Hz", 4) + " lost", CW - 165 * dpr, (18 + row * 15) * dpr);
+      g.fillText(chanName(ch) + " f = " + eng(f, "Hz", 4) + " lost", CW - 165 * dpr, (18 + row * 15) * dpr);
       row++;
     }
     if (!S.selIdx.size) continue;
@@ -309,7 +382,7 @@ function drawYTPeaks(g) {
         const col = pal[k % pal.length];
         drawTrace(g, comp, col, zoom);
         g.fillStyle = col;
-        g.fillText("C" + ch + " f = " + eng(f, "Hz", 4), CW - 165 * dpr, (18 + row * 15) * dpr);
+        g.fillText(chanName(ch) + " f = " + eng(f, "Hz", 4), CW - 165 * dpr, (18 + row * 15) * dpr);
         row++;
       }
       k++;

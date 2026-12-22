@@ -170,7 +170,7 @@ run(async (t) => {
   // --- trigger-state chip (mirrors the LCD state machine) --------------------
   // the acquisition state, apart from the action (REQ-DSO-304)
   const chip = await po.text("trigChip");
-  t.ok(/^(Running · (triggered|auto|roll)|Waiting for trigger|Single · armed|Stopped|Frozen · (running|stopped)|Autoset · searching)$/.test(chip),
+  t.ok(/^(Running · (triggered|auto|roll)|Running · waiting|Single · waiting|Stopped( · single)?|Frozen · (running|stopped)|Autoset · searching)$/.test(chip),
     `the toolbar shows the acquisition state (${chip})`);
   t.ok(await po.eval(() => { const r = document.getElementById("run"); return getComputedStyle(r, "::before").content !== "none" && (r.classList.contains("is-run") || r.classList.contains("is-stop")); }),
     "Run/Stop carries a redundant shape (triangle or square), not colour only");

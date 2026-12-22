@@ -30,7 +30,7 @@ function scheduleRender() {
 function redraw() {
   refreshAria(); // keep aria-pressed in sync with view toggles (which call redraw)
   updateStatusLine(); // time/div follows the zoom → keep it live, not just per status poll
-  glBeginFrame();     // clear the scope's WebGL frame; ctx routes every draw to the GPU
+  glBeginFrame("#060b11"); // clear the scope's WebGL frame; ctx routes every draw to the GPU
   if (view.mode === "SPG") { drawSpgMain(); glEndFrame(); return; }   // SPECTRUM's waterfall (app_views.js)
   if (view.mode === "BODE") { drawBodeMain(); glEndFrame(); return; } // SPECTRUM's Bode plot (app_views.js)
   if (view.mode === "XY") { drawXY(); drawCursors(); drawBoxZoom(ctx); glEndFrame(); return; }
@@ -82,7 +82,7 @@ function updateMeas() {
     // close to their names
     // TRLC-LINKS: REQ-DSO-217
     const cell = (k) => k ? `<th>${k}</th>` + nums.map((n) => `<td class="cc${n}" data-meas="${n}:${k}"></td>`).join("") : "<th></th>" + nums.map(() => "<td></td>").join("");
-    const hd = `<th></th>` + nums.map((n, i) => `<td class="cc${n}">${chanName(n)}${clipTag(clips[i])}</td>`).join("");
+    const hd = `<th>Metric</th>` + nums.map((n, i) => `<td class="cc${n}">${chanName(n)}${clipTag(clips[i])}</td>`).join("");
     let html = `<tr class="hd">${hd}<td></td>${hd}</tr>`;
     const rows = Math.ceil(MEAS_ALL.length / 2);
     for (let i = 0; i < rows; i++) html += `<tr>${cell(MEAS_ALL[i])}<td></td>${cell(MEAS_ALL[rows + i])}</tr>`;
@@ -94,7 +94,7 @@ function updateMeas() {
   }
   for (const c of measCells) {
     const m = frame ? frame["m" + c.ch] : undefined;
-    const t = fmtMeas(c.k, m);
+    const t = view["c" + c.ch] ? fmtMeas(c.k, m) : "—"; // a hidden channel has no reading
     if (c.el.textContent !== t) c.el.textContent = t;
     const why = t === "—" ? measWhy(c.k, m, c.ch) : "";
     if (c.why !== why) { c.why = why; c.el.title = why; c.el.classList.toggle("na", !!why); }
@@ -185,32 +185,59 @@ function curAnchor(k) {
   cur.at[k] = k[0] === "t" ? curTimeAt(cur[k]) : curVoltAt(cur[k], cur.at.ch);
 }
 
-// updateCursors fills MEASURE's cursor table: the A/B time and voltage cursor
-// positions and their differences, per channel.
-// TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
+// curShows reports whether the cursors of kind "t" (time) or "v" (voltage)
+// are the ones on: one kind at a time, as on the scope; X-Y has both.
+// TRLC-LINKS: REQ-DSO-319
+function curShows(kind) { return view.mode === "XY" || (cur.mode || "t") === kind; }
+
+// eng34 is a value to four digits, or three where the fourth is a zero.
+// TRLC-LINKS: REQ-DSO-311
+function eng34(v, unit) { const t = eng(v, unit, 4); return /0(?= )/.test(t.slice(0, t.indexOf(" ") + 1)) && /\./.test(t) ? eng(v, unit, 3) : t; }
+
+// updateCursors fills MEASURE's Cursors panel: the time cursors' A, B, Δt and
+// 1/Δt, or the voltage cursors' A, B and ΔV for each channel at its own scale.
+// TRLC-LINKS: REQ-DSO-202, REQ-DSO-217, REQ-DSO-319
 function updateCursors() {
+  if (ws.cur !== "measure") return;
   const body = $("curBody");
-  if (!view.cursors || !frame) {
-    const t = `<tr><td class="e" colspan="3">${view.cursors ? "Waiting for a capture." : "Cursors are off — turn them on (C) and drag the dashed lines on the scope."}</td></tr>`;
-    if (lastCurHTML !== t) { lastCurHTML = t; body.innerHTML = t; }
-    return;
+  const kind = view.cursors ? cur.mode || "t" : "";
+  for (const [id, k] of [["curTime", "t"], ["curVolt", "v"]]) {
+    const b = $(id), on = kind === k;
+    if (b.classList.contains("on") !== on) { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
   }
-  curSync();
-  // Time of a cursor relative to the trigger (t = 0 at the edge), volts at a
-  // channel's tip: the anchored values themselves.
-  const ta = curTimeAt(cur.t1), tb = curTimeAt(cur.t2), dt = Math.abs(tb - ta);
-  // TRLC-LINKS: REQ-DSO-217
-  const v = (y, ch) => cur.at && ch === cur.at.ch && curAnchored() ? cur.at[y] : curVoltAt(cur[y], ch);
-  const html =
-    `<tr><th>A / B</th><td>${eng(ta, "s")}</td><td>${eng(tb, "s")}</td></tr>` +
-    `<tr><th>Δt</th><td colspan="2">${eng(dt, "s")}</td></tr>` +
-    `<tr><th>1/Δt</th><td colspan="2">${dt > 0 ? eng(1 / dt, "Hz") : "—"}</td></tr>` +
-    chanNums().map((n) => {
-      const name = chanName(n), dv = Math.abs(v("v2", n) - v("v1", n));
-      return `<tr><th class="cc${n}">${name} A / B</th><td class="cc${n}">${eng(v("v1", n), "V")}</td><td class="cc${n}">${eng(v("v2", n), "V")}</td></tr>` +
-        `<tr><th>ΔV ${name}</th><td colspan="2" class="cc${n}">${eng(dv, "V")}</td></tr>`;
-    }).join("");
+  let html;
+  if (!view.cursors) html = `<div class="info">Cursors are off. Press C or choose Time or Voltage to show the rulers, then drag A and B.</div>`;
+  else if (!frame) html = `<div class="sub">Waiting for a capture.</div>`;
+  else {
+    curSync();
+    // TRLC-LINKS: REQ-DSO-319
+    const fact = (k, v, cls) => `<div class="fact"><span>${k}</span><b${cls ? ` class="${cls}"` : ""}>${v}</b></div>`;
+    if (kind === "t") {
+      // from the trigger (0 at the edge): the anchored values themselves
+      const ta = curTimeAt(cur.t1), tb = curTimeAt(cur.t2), d = Math.abs(tb - ta), dt = d < 1e-15 ? 0 : d;
+      html = fact("A", eng34(ta, "s")) + fact("B", eng34(tb, "s")) + fact("Δt", eng34(dt, "s"), "acc") + fact("1/Δt", dt > 0 ? eng34(1 / dt, "Hz") : "—", "acc");
+    } else {
+      // TRLC-LINKS: REQ-DSO-217
+      const v = (y, ch) => cur.at && ch === cur.at.ch && curAnchored() ? cur.at[y] : curVoltAt(cur[y], ch);
+      const nums = chanNums().filter((n) => view["c" + n]);
+      // TRLC-LINKS: REQ-DSO-319
+      const row = (k, f) => `<tr><th>${k}</th>` + nums.map((n) => `<td class="cc${n}">${eng34(f(n), "V")}</td>`).join("") + "</tr>";
+      html = `<table class="grid curv"><thead><tr><th></th>${nums.map((n) => `<th class="cc${n}">${chanName(n)}</th>`).join("")}</tr></thead><tbody>` +
+        row("A", (n) => v("v1", n)) + row("B", (n) => v("v2", n)) + row("ΔV", (n) => Math.abs(v("v2", n) - v("v1", n))) + "</tbody></table>";
+    }
+  }
   if (lastCurHTML !== html) { lastCurHTML = html; body.innerHTML = html; }
+}
+
+// curSet turns the cursors of a kind on ("t" time, "v" voltage), or all off
+// ("").
+// TRLC-LINKS: REQ-DSO-319
+function curSet(kind) {
+  view.cursors = !!kind;
+  if (kind) cur.mode = kind;
+  $("tCursors").classList.toggle("on", view.cursors);
+  updateCursors(); redraw();
+  if (ws.cur === "measure" && typeof measCurSub === "function") measCurSub();
 }
 
 // TRLC-LINKS: REQ-DSO-023, REQ-DSO-202
@@ -249,7 +276,7 @@ function trigState() {
   if (!st.running) return "STOP";
   if (st.single) return "SNGL";
   if (st.roll) return "ROLL"; // untriggered scrolling view at slow timebases
-  if (st.waiting) return st.wait_s >= 2 ? "WAIT " + st.wait_s + " s" : "WAIT"; // the held frame's T'D is stale; the trigger has waited this long
+  if (trigWaits()) return st.wait_s >= 2 ? "WAIT " + st.wait_s + " s" : "WAIT"; // the held frame's T'D is stale; the trigger has waited this long
   if (frame && frame.trigd) return "T'D";
   if (st.norm) return "WAIT";
   return "AUTO";
@@ -312,6 +339,7 @@ function applyStatus() {
   upd($("memdepth"), "disabled", st.band === "sram");
   upd($("memdepth"), "title", st.band === "sram" ? "Full SRAM retained; RUN transfers a preview, STOP recalls the complete record" : "Memory depth");
   if (document.activeElement !== $("holdoff")) $("holdoff").value = st.holdoff_s || 0;
+  upd($("holdHint"), "textContent", st.holdoff_s > 0 ? "s" : "s · Off");
   // the level in volts: a scope with caps names no DAC code
   if (!lvlDragging && (st.trig_code || (capsServed && Number.isFinite(st.trig_volts)))) { $("lvl").value = st.trig_volts; $("lvlv").textContent = eng(st.trig_volts, "V"); }
   // the ladders the status carries, else the scope's caps'
@@ -349,7 +377,7 @@ function applyStatus() {
     const types = ["Edge", "Pulse", "Slope", "Video"];
     const serial = !!st.serial_mode && typeof stArmed === "function";
     const pat = serial ? ($("stBytes").value.trim() || "any") : "";
-    const cap = "Trigger · " + (serial ? "Serial " + pat : types[st.trig_type || 0] || "Edge");
+    const cap = (serial ? "Serial " + pat : types[st.trig_type || 0] || "Edge");
     if ($("trigCap").textContent !== cap) $("trigCap").textContent = cap;
   }
   // Sliders read/emit tip-referred volts. Their span and step follow each
@@ -391,6 +419,10 @@ function applyStatus() {
 // TRLC-LINKS: REQ-DSO-204
 function updateStatusLine() {
   if (!st) return;
+  // the line's text once a status read or a change of the view, not a frame
+  const vk = (view.win.b - view.win.a) * 1e3 + (view.vwin.b - view.vwin.a) + (view.mode === "YT" ? 0 : 7);
+  if (lastLineSt === st && Math.abs(vk - lastLineView) < 1e-4 && lastLineHTML) { if (typeof shellFrame === "function") shellFrame(); return; }
+  lastLineSt = st; lastLineView = vk;
   // Time/div is ALWAYS the HARDWARE timebase — zoom NEVER changes it. Zoom instead
   // spreads/compresses the on-screen grid dividers (drawGrid), and a "zoom ×N" tag
   // reports the factor.
@@ -468,6 +500,15 @@ function updateQualRow() {
   if (noise) $("trigNoise").textContent = `${Math.round(100 * st.noise_triggers)}% of triggers dropped as noise: raise the gain or move the level`;
 }
 
+// acqCounted reports whether this scope has a settable count for the
+// averages ("avgcount") or the ERes length ("eres"): one whose caps list its
+// controls without it, and whose status gives none, averages as it does.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-313
+function acqCounted(control) {
+  if (st && (control === "eres" ? st.eres_len : st.avg_count) !== undefined) return true;
+  return !capsServed || !Array.isArray(caps.controls) || !!capsControl(control);
+}
+
 // TRLC-LINKS: REQ-DSO-204
 function updateAcqN() {
   const rate=$("precisionRate");
@@ -478,13 +519,25 @@ function updateAcqN() {
   if(document.activeElement!==rate) rate.value=(st && st.precision_rate_hz)||31250000;
 
   const m = +$("acq").value, row = $("acqnRow");
-  if (m === 1 || m === 4) { fillAcqN([1, 4, 16, 32, 64, 128, 256], st ? st.avg_count : 16); row.hidden = false; $("acqnLbl").textContent = "Averages"; }
+  const counted = acqCounted(m === 2 ? "eres" : "avgcount");
+  if (!counted) row.hidden = true;
+  else if (m === 1 || m === 4) { fillAcqN([1, 4, 16, 32, 64, 128, 256], st ? st.avg_count : 16); row.hidden = false; $("acqnLbl").textContent = "Averages"; }
   else if (m === 2) { fillAcqN([3, 7, 15, 31, 63], st ? st.eres_len : 1); row.hidden = false; $("acqnLbl").textContent = "ERes length"; }
   else row.hidden = true;
   const names = ["normal", "average", "ERes", "peak detect", "precision"];
-  // the model's memory class (DL+) leads the sub-label when the caps name one
-  const cls = typeof capsNote === "function" && capsNote() ? "DL+ · " : "";
-  const sub = cls + names[m] + (m === 1 || m === 4 ? " ×" + $("acqn").value : m === 2 ? " " + $("acqn").value : "");
+  // the header: the model's memory class (DL+), the rate each channel samples
+  // at, or the reduction a mode does
+  const dl = typeof capsNote === "function" && capsNote(), perCh = frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + " per channel" : "";
+  const red = m === 1 || m === 4 ? names[m] + (counted ? " ×" + $("acqn").value : "") : m === 2 ? "ERes " + (counted ? $("acqn").value : "") : m === 3 ? "peak detect" : "";
+  const sub = red ? red.charAt(0).toUpperCase() + red.slice(1).trim() : dl ? "DL+" : perCh;
+  // equivalent time is a choice at fast timebases only; the DL+ names its rate here
+  const td = (frame && frame.tdiv_s) || (st && st.tdiv_s) || 0, ets = td > 0 && td <= 50.5e-9 && feature("ets").ok;
+  const on = !!(st && st.ets) || $("ets").classList.contains("on");
+  if ($("ets").hidden !== !(ets || on)) $("ets").hidden = !(ets || on);
+  const rowOff = !(ets || on || dl);
+  if ($("etsRow").hidden !== rowOff) $("etsRow").hidden = rowOff;
+  const an = m === 1 ? "Use a repeatable, stable trigger for averaging. Return to Normal to inspect individual captures." : "";
+  if ($("avgNote").textContent !== an) { $("avgNote").textContent = an; $("avgNote").hidden = !an; }
   if ($("acqSub").textContent !== sub) $("acqSub").textContent = sub;
 }
 

@@ -53,7 +53,7 @@ run(async (t) => {
     await go.click();
     await page.waitForTimeout(40);
     const r = await page.evaluate((i) => {
-      const el = document.getElementById(i), a = document.activeElement, tt = document.getElementById("toast");
+      const el = (i === "ttype" && document.getElementById("trigType")) || document.getElementById(i), a = document.activeElement, tt = document.getElementById("toast");
       return {
         vis: el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden",
         focused: a === el || el.contains(a), disabled: !!el.disabled, said: tt.hidden ? "" : tt.textContent,
@@ -67,8 +67,8 @@ run(async (t) => {
   await page.locator('#allList .ar[data-entry="decScl"] .go').click();
   t.ok(/I²C SCL channel shows with I²C decoding/.test(await po.text("toast")), "an I²C role's arrow says it shows with I²C decoding");
   await page.locator('#allList .ar[data-entry="p-min"] .go').click();
-  t.ok(/trigger type is Pulse/.test(await po.text("toast")) && await page.evaluate(() => document.getElementById("ttype").contains(document.activeElement)),
-    "a pulse qualifier's arrow lands on the trigger type and says Pulse");
+  t.ok(/trigger type is Pulse/.test(await po.text("toast")) && await page.evaluate(() => (document.getElementById("trigType") || document.getElementById("ttype")).contains(document.activeElement)),
+    "a pulse qualifier's arrow lands on the trigger type and says Pulse: " + await po.text("toast") + " / " + await page.evaluate(() => (document.activeElement.id || document.activeElement.outerHTML).slice(0, 90)));
   await page.locator('#allList .ar[data-entry="expFmt"] .go').click();
   t.ok(await po.isVisible("p-export") && await page.evaluate(() => document.getElementById("expFmt").contains(document.activeElement)),
     "the Export format's arrow opens the Export editor on it");

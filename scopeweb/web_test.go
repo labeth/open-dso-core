@@ -269,6 +269,66 @@ func TestV1Scope(t *testing.T) {
 	}
 }
 
+// At a 10x probe the wire keeps the analog range: V/div and offset are set
+// and V/div reported at the BNC (the page writes both at the probe tip), the
+// status's offset and the instrument's settings are at the tip.
+// TRLC-LINKS: REQ-DSO-163
+func TestProbeFactorOnTheWire(t *testing.T) {
+	r := newRig(t, halfake.Config{Channels: 4, Format: format12})
+	r.set(t, `{"control":"vdiv2","value":1}`)
+	r.set(t, `{"control":"probe2","value":10}`)
+	st := r.json(t, http.MethodGet, "/api/status", "")
+	if st["vdiv2"] != 1.0 || st["probe2"] != 10.0 || r.m.State().Channels[1].VoltsDiv != 10 {
+		t.Fatalf("10x: status %v V/div at %vx, instrument %g V/div", st["vdiv2"], st["probe2"], r.m.State().Channels[1].VoltsDiv)
+	}
+	if out := r.set(t, `{"control":"vdiv2","value":0.5}`); out["applied"] != 0.5 || r.m.State().Channels[1].VoltsDiv != 5 {
+		t.Fatalf("0.5 V range at 10x: %v, instrument %g V/div", out, r.m.State().Channels[1].VoltsDiv)
+	}
+	r.set(t, `{"control":"offset2","value":0.25}`)
+	if st = r.json(t, http.MethodGet, "/api/status", ""); !near(st["off2_v"].(float64), 2.5) {
+		t.Fatalf("0.25 V at the BNC reads %v V at the tip", st["off2_v"])
+	}
+}
+
+// A probe picked on the page applies once to the channel's scale, offset and
+// trigger level; the other channel's probe leaves the level alone, 1x brings
+// every value back, and recalling a setup restores the level it was saved with.
+// TRLC-LINKS: REQ-DSO-318
+func TestProbePickMovesTheLevelOnce(t *testing.T) {
+	r := newRig(t, halfake.Config{Channels: 4, Format: format12})
+	if err := r.m.Change(func(st *instrument.State) error {
+		st.Channels[0].VoltsDiv, st.Channels[0].OffsetV = 1, 0.5
+		if err := st.Trigger.SetSource(hal.Source{Kind: hal.Analog}, len(st.Channels)); err != nil {
+			return err
+		}
+		return st.Trigger.SetLevel(1.5, len(st.Channels))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(what string, vdiv, off, level float64) {
+		t.Helper()
+		st := r.m.State()
+		if ch := st.Channels[0]; !near(ch.VoltsDiv, vdiv) || !near(ch.OffsetV, off) || !near(st.Trigger.LevelV(), level) {
+			t.Errorf("%s: %g V/div, offset %g, level %g; want %g, %g, %g", what, ch.VoltsDiv, ch.OffsetV, st.Trigger.LevelV(), vdiv, off, level)
+		}
+	}
+	r.set(t, `{"control":"probe1","value":10}`)
+	check("10x", 10, 5, 15)
+	r.set(t, `{"control":"probe1","value":10}`)
+	check("10x picked again", 10, 5, 15)
+	r.set(t, `{"control":"probe2","value":10}`)
+	check("CH2 at 10x", 10, 5, 15)
+	if out := r.json(t, http.MethodPost, "/api/setup", `{"op":"save","slot":5}`); out["ok"] != true {
+		t.Fatalf("save: %v", out)
+	}
+	r.set(t, `{"control":"probe1","value":1}`)
+	check("back at 1x", 1, 0.5, 1.5)
+	if out := r.json(t, http.MethodPost, "/api/setup", `{"op":"recall","slot":5}`); out["ok"] != true {
+		t.Fatalf("recall: %v", out)
+	}
+	check("the 10x setup recalled at 1x", 10, 5, 15)
+}
+
 // Setups keep the instrument state in the board's setup slots and recall
 // it.
 // TRLC-LINKS: REQ-DSO-219

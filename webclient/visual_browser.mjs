@@ -1,6 +1,6 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // Real-browser e2e for BUS's Visual view (argv[2]=URL, argv[3]=midi|audio).
-// midi: a scope serving a MIDI bus (notes C4 and E4 on, C4 off): entering BUS
+// midi: a scope serving a MIDI bus (notes C4 and E4 on, C4 off): Auto-detect
 // finds it, the Visual view shows the keyboard with E4 held, the messages, the
 // canvas drawn, and Sound plays the notes. audio: a scope serving I2S records
 // while the bus samples are leased: Digital audio captures one, reads 48 kHz
@@ -16,7 +16,8 @@ run(async (t) => {
   const ev = (fn, arg) => page.evaluate(fn, arg);
   await page.click("#tab-bus");
   if (mode === "midi") {
-    await t.until(async () => (await po.value("decProto")) === "midi", "entering BUS finds the MIDI bus", 12000);
+    await page.click("#pkDetect"); // entering BUS alone detects nothing (REQ-DSO-214)
+    await t.until(async () => (await po.value("decProto")) === "midi", "Auto-detect finds the MIDI bus", 12000);
     await page.click('#busView button[data-value="visual"]');
     await t.until(async () => await ev(() => ws.busView === "visual" && !document.querySelector('.bview[data-view="visual"]').hidden), "the Visual view shows", 3000);
     await t.until(async () => (await ev(() => vis.s && vis.s.roll.length)) >= 2, "the notes reach the piano roll", 6000);

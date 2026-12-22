@@ -100,13 +100,15 @@ sendBody = pendWrap(sendBody);
 sheetSet = pendWrap(sheetSet);
 
 // ---- connection: the stale picture ---------------------------------------------
-const shell = { okAt: performance.now(), failAt: 0, stale: false, frozenSeq: 0, chip: "", sig: {}, rulers: "", marks: {}, editing: null };
+const shell = { okAt: performance.now(), failAt: 0, stale: false, frozenSeq: 0, chip: "", rulersOk: false, lvlY: -99, key: new Float64Array(12), frameT: 0 };
 // applyStatus runs on every status read: the scope is there.
 const _applyStatus = applyStatus;
 applyStatus = function () {
   shell.okAt = performance.now();
   if (shell.stale) shellReconnected();
-  return _applyStatus.apply(this, arguments);
+  const r = _applyStatus.apply(this, arguments);
+  if (st) shellNotes();
+  return r;
 };
 // a status read that fails marks the loss; one that answers, the scope
 const _fetch = window.fetch;
@@ -151,6 +153,18 @@ function shellReconnected() {
   toast("The scope is back: capabilities and settings were read again.");
 }
 
+// trigWaits reports a trigger waited for: the scope says so, or, on one that
+// has no such field, Normal mode acquires and its record count stands still
+// for longer than a record at this timebase takes. The last frame's own mark
+// ("triggered") is then of the past.
+// TRLC-LINKS: REQ-DSO-304
+function trigWaits() {
+  if (!st || !st.running) return false;
+  if (st.waiting !== undefined) return !!st.waiting;
+  if (!st.norm || !(st.frames >= 0) || shell.recs !== st.frames) return false;
+  return performance.now() - shell.recsAt > Math.max(1200, 25e3 * (st.tdiv_s || st.displayed_sdiv_s || 0));
+}
+
 // ---- acquisition state, trigger and timebase summaries -------------------------
 // acqState is the scope's acquisition state, apart from Run/Stop and Single
 // (the actions), and apart from Freeze, which holds only this page's picture.
@@ -160,10 +174,10 @@ function acqState() {
   if (!st) return { t: "Connecting…", c: "is-off" };
   if (autosetBusy) return { t: "Autoset · searching", c: "is-pend" };
   let s;
-  if (!st.running) s = { t: "Stopped", c: "is-stop" };
-  else if (st.single) s = { t: "Single · armed", c: "is-pend", prev: true };
+  if (!st.running) s = { t: shell.oneShot ? "Stopped · single" : "Stopped", c: "is-stop" };
+  else if (st.single) s = { t: "Single · waiting", c: "is-pend", prev: true };
   else if (st.roll) s = { t: "Running · roll", c: "" };
-  else if (st.waiting || (st.norm && !(frame && frame.trigd))) s = { t: "Waiting for trigger", c: "is-pend", prev: !!st.norm };
+  else if (trigWaits() || (st.norm && !(frame && frame.trigd))) s = { t: "Running · waiting", c: "is-pend", prev: !!st.norm };
   else if (frame && frame.trigd) s = { t: "Running · triggered", c: "" };
   else s = { t: "Running · auto", c: "" };
   if (frozen) return { t: "Frozen · " + (st.running ? "running" : "stopped"), c: "is-pend", frozen: true };
@@ -174,10 +188,36 @@ function acqState() {
 // TRLC-LINKS: REQ-DSO-304
 function trigSummary() {
   if (!st) return "—";
-  const tc = trigChan(), lvl = Number.isFinite(st.trig_volts) ? eng(st.trig_volts, "V") : "—";
+  const lvl = Number.isFinite(st.trig_volts) ? eng(st.trig_volts, "V") : "—";
   const type = (st.trig && st.trig.type) || "edge";
-  const slope = st.trig_rising ? "↑" : "↓";
-  return (type === "edge" ? "Edge " : type.charAt(0).toUpperCase() + type.slice(1) + " ") + chanName(tc) + " " + slope + " " + lvl;
+  return (type === "edge" ? "" : type.charAt(0).toUpperCase() + type.slice(1) + " ") + chanName(trigChan()) + " " + (st.trig_rising ? "↗" : "↘") + "  " + lvl;
+}
+
+// shellSay shows a short note in the ticker: what just changed.
+// TRLC-LINKS: REQ-DSO-310
+function shellSay(text) { shell.say = text; shell.sayAt = performance.now(); shell.frameT = 0; if (st) shellStatus(); }
+
+// shellNotes says in the ticker what a status read changed: the trigger's
+// place, a channel hidden or shown, a probe factor, a finished single shot.
+// It follows the scope, so a change made at the panel is named too.
+// TRLC-LINKS: REQ-DSO-304, REQ-DSO-310
+function shellNotes() {
+  const now = { pos: Math.round((Number.isFinite(st.trig_pos_frac) ? st.trig_pos_frac : 0.5) * 100), single: !!st.single, run: !!st.running, ch: chanNums().map((n) => [n, !!st["on" + n], st["probe" + n] || 1]) };
+  // with no frames coming, a setting the plot draws (the level's line, an
+  // offset) shows with a redraw of the held picture
+  now.sig = st.trig_volts + "|" + st.trig_source + "|" + chanNums().map((n) => st["off" + n + "_v"] + "," + st["vdiv" + n]).join();
+  const was = shell.seen;
+  shell.seen = now;
+  if (shell.recs !== st.frames) { shell.recs = st.frames; shell.recsAt = performance.now(); }
+  if (was && was.sig !== now.sig && (!st.running || st.norm)) scheduleRender();
+  if (st.running) shell.oneShot = false;
+  if (!was || was.ch.length !== now.ch.length) return;
+  if (was.single && !st.running) { shell.oneShot = true; return; }
+  if (now.pos !== was.pos) return shellSay(now.pos === 50 ? "Trigger centered" : "Pre-trigger " + now.pos + "%");
+  now.ch.forEach(([n, on, p], i) => {
+    if (on !== was.ch[i][1]) shellSay(chanName(n) + (on ? " shown" : " hidden"));
+    else if (p !== was.ch[i][2]) shellSay(p === 1 ? chanName(n) + " · probe 1×" : chanName(n) + " · tip volts at " + p + "×");
+  });
 }
 
 // shellStatus writes the toolbar, ticker and value fields from the status
@@ -202,8 +242,9 @@ function shellStatus() {
   if (fl) shellText(fl, frozen ? "Unfreeze" : "Freeze");
   if (frozen && !shell.frozenSeq && frame) shell.frozenSeq = frame.seq;
   if (!frozen) shell.frozenSeq = 0;
-  // Run/Stop shows the action; Autoset is its own action, named so
   shellText($("trigSum"), trigSummary());
+  shellText($("quickSub"), s.prev && !frozen ? "Previous" : frozen ? "Held frame" : "This capture");
+  shellText($("trigSub"), st ? chanName(trigChan()) + " · " + (st.trig_rising ? "Rising" : "Falling") : "");
   shellTb();
   shellTicker(s);
   shellFields();
@@ -227,22 +268,59 @@ function shellTb() {
   const hw = frame ? (frame.tdiv_s || frame.displayed_sdiv_s) : st ? (st.tdiv_s || st.displayed_sdiv_s) : 0;
   const z = shellZoom();
   let t = hw ? fmtTdiv(hw) + "/div" : "—";
-  if (hw && Math.abs(z - 1) > 0.02) t += " · view " + eng(hw / z, "s") + "/div";
+  if (hw && Math.abs(z - 1) > 0.02) t += " · view " + fmtTdiv(gridStepS(frame)) + "/div";
   shellText($("tbSum"), t);
   const pos = st && Number.isFinite(st.trig_pos_frac) ? Math.round(st.trig_pos_frac * 100) : 50;
   shellText($("posBtn"), "Position " + pos + "%");
 }
 
-const VIEW_NAMES = { YT: "Y-T", XY: "X-Y", FFT: "FFT", SPG: "Spectrogram", BODE: "Bode" };
+const VIEW_NAMES = { YT: "View", XY: "X-Y", FFT: "FFT", SPG: "Spectrogram", BODE: "Bode" };
+// shellSpan is what the plot shows, beside the view's name: the time across
+// it, or an FFT's channel.
+// TRLC-LINKS: REQ-DSO-310
+function shellSpan() {
+  if (view.mode === "FFT" || view.mode === "SPG") return chanName(pkChannel());
+  if (view.mode === "XY") return chanName(xyPair[0]) + " · " + chanName(xyPair[1]);
+  const s = frame && view.mode === "YT" ? (view.win.b - view.win.a) * (frame.col_span_s || 0) : 0;
+  return s > 0 ? engTrim(s, "s") : "";
+}
+// engTrim is eng to four digits without trailing zeros (5 ms, 1.024 MS/s).
+// TRLC-LINKS: REQ-DSO-310, REQ-DSO-311
+function engTrim(x, unit) {
+  let s = eng(x, unit, 4);
+  if (/^-?1000 /.test(s)) s = eng(x * 1.0002, unit, 4); // 999.97 µs reads 1 ms
+  return s.replace(/(\.\d*?)0+(?= )/, "$1").replace(/\.(?= )/, "");
+}
 // shellTicker is the line under the overview: the view, its zoom, a note,
 // the sample rate and the frame's identity (fresh, previous, held or stale).
 // TRLC-LINKS: REQ-DSO-304, REQ-DSO-305, REQ-DSO-310, REQ-DSO-313
 function shellTicker(s) {
-  shellText($("tkView"), VIEW_NAMES[view.mode] || view.mode);
+  shellText($("tkName"), VIEW_NAMES[view.mode] || view.mode);
+  shellText($("tkView"), shellSpan());
   const z = shellZoom();
-  shellText($("tkZoom"), view.mode === "YT" ? "Zoom " + (Math.abs(z - 1) < 0.02 ? "1×" : z >= 1 ? (z < 10 ? +z.toFixed(1) : Math.round(z)) + "×" : "÷" + (1 / z).toFixed(1)) : "");
-  const rate = frame && frame.sample_s > 0 ? eng(1 / frame.sample_s, "Sa/s") : "";
-  shellText($("tkRate"), rate);
+  shellText($("tkZoom"), view.mode === "FFT" ? fftRangeText() : view.mode === "YT" ? "Zoom " + (Math.abs(z - 1) < 0.02 ? "1×" : z >= 1 ? (z < 10 ? +z.toFixed(1) : Math.round(z)) + "×" : "÷" + (1 / z).toFixed(1)) : "");
+  shellText($("tkRate"), view.mode !== "BODE" && frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + " per channel" : "");
+  shellFrameNo(s);
+  // the note: a warning first, then what the picture is
+  let note = "", cls = "";
+  const warn = shellWarn();
+  if (warn) { note = warn; cls = "is-bad"; }
+  else if (shell.stale) { note = "Connection lost · settings suspended"; cls = "is-bad"; }
+  else if (frozen) { note = "Frozen · acquisition continues on the scope"; cls = "is-pend"; }
+  else if (s.prev) { note = st.single ? "Armed · previous frame" : "Waiting · previous frame"; cls = "is-pend"; }
+  else if (autosetBusy) { note = "Autoset · searching"; cls = "is-pend"; }
+  else if (shell.say && performance.now() - shell.sayAt < 6000) { note = shell.say; cls = "is-say"; }
+  else if (shell.oneShot && frame) { note = "Single captured · frame " + frame.seq; cls = "is-say"; }
+  else if (typeof capsNote === "function" && capsNote()) { note = capsNote(); cls = "is-pend"; }
+  const tn = $("tkNote");
+  shellText(tn, note);
+  if (tn.className !== "notice " + cls) tn.className = "notice " + cls;
+}
+
+// shellFrameNo is the shown frame's identity, the one text that moves with
+// every capture.
+// TRLC-LINKS: REQ-DSO-304, REQ-DSO-305
+function shellFrameNo(s) {
   let fr = "";
   if (frame) {
     if (shell.stale) fr = "Stale frame " + frame.seq;
@@ -252,18 +330,6 @@ function shellTicker(s) {
     else fr = "Frame " + frame.seq;
   }
   shellText($("tkFrame"), fr);
-  // the note: a warning first, then what the picture is
-  let note = "", cls = "";
-  const warn = shellWarn();
-  if (warn) { note = warn; cls = "is-bad"; }
-  else if (shell.stale) { note = "Connection lost · settings suspended"; cls = "is-bad"; }
-  else if (frozen) { note = "Frozen · acquisition continues on the scope"; cls = "is-pend"; }
-  else if (s.prev) { note = st.single ? "Armed · previous frame" : "Waiting · previous frame"; cls = "is-pend"; }
-  else if (autosetBusy) { note = "Autoset · searching"; cls = "is-pend"; }
-  else if (typeof capsNote === "function" && capsNote()) note = capsNote();
-  const tn = $("tkNote");
-  shellText(tn, note);
-  if (tn.className !== "notice " + cls) tn.className = "notice " + cls;
 }
 
 // shellWarn is a capture-integrity warning, as the status line has it.
@@ -321,12 +387,16 @@ function fieldInit(id) {
   if (!el) return;
   // TRLC-LINKS: REQ-DSO-317
   const commit = () => {
+    // the field shows three digits: a text the operator did not change (a
+    // bare Enter, or the change event that follows a commit) is not a value
+    // they chose, so it sends nothing
+    if (el.value === el._shown) return true;
     const v = parseSI(el.value);
     if (!Number.isFinite(v)) { el.setAttribute("aria-invalid", "true"); return false; }
     el.removeAttribute("aria-invalid");
     el._userAt = performance.now();
     if (v !== F.get()) F.set(v);
-    el.value = fmtField(v, F.unit);
+    el.value = el._shown = el._orig = fmtField(v, F.unit);
     return true;
   };
   // TRLC-LINKS: REQ-DSO-317
@@ -337,10 +407,11 @@ function fieldInit(id) {
     clearTimeout(el._stepT);
     el._stepT = setTimeout(commit, 220); // a run of steps sends once
   };
-  el.addEventListener("focus", () => { el._orig = el.value; el.select(); });
+  el.addEventListener("focus", () => { el._orig = el._shown = el.value; el.select(); });
   el.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); if (commit()) el._orig = el.value; }
+    if (e.key === "Enter") { e.preventDefault(); clearTimeout(el._stepT); commit(); }
     else if (e.key === "Escape") {
+      clearTimeout(el._stepT); // a step not sent yet is cancelled too
       if (el.value !== el._orig) { e.preventDefault(); e.stopPropagation(); el.value = el._orig; el.removeAttribute("aria-invalid"); }
       else el.blur();
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); stepBy((e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1)); }
@@ -359,9 +430,11 @@ for (const id of Object.keys(FIELDS)) fieldInit(id);
 function shellFields() {
   for (const id in FIELDS) {
     const el = $(id);
-    if (!el || document.activeElement === el || (el._userAt && performance.now() - el._userAt < 1500)) continue;
+    if (!el || (el._userAt && performance.now() - el._userAt < 1500)) continue;
+    const focused = document.activeElement === el;
+    if (focused && el.value !== el._shown) continue; // being edited
     const t = fmtField(FIELDS[id].get(), FIELDS[id].unit);
-    if (el.value !== t) el.value = t;
+    if (el.value !== t) { el.value = t; if (focused) { el._shown = el._orig = t; el.select(); } }
   }
 }
 
@@ -371,64 +444,114 @@ function shellFields() {
 // the trigger level and position, and the cursors. They are DOM elements
 // positioned by transform, rewritten only when their place or text changes.
 const box = { w: 0, h: 0 };
-const ro = new ResizeObserver(() => { const r = $("scopebox").getBoundingClientRect(); box.w = r.width; box.h = r.height; shell.rulers = ""; });
+const ro = new ResizeObserver(() => { const r = $("scopebox").getBoundingClientRect(); box.w = r.width; box.h = r.height; shell.rulersOk = false; });
 ro.observe($("scopebox"));
 
-// TRLC-LINKS: REQ-DSO-308, REQ-DSO-310
-function shellRulers() {
-  const yt = view.mode === "YT" && !!frame;
-  const chs = chanNums().slice(0, 2);
-  const parts = [view.mode, box.w, box.h, view.vwin.a, view.vwin.b, view.win.a, view.win.b, decLaneOn()];
-  if (yt) {
-    parts.push(frame.tdiv_s, frame.col_span_s, frame.edge_frac);
-    for (const n of chs) parts.push(view["c" + n], frame["vpc" + n], frame["off" + n + "_v"], st && st["zoom" + n]);
-  }
-  const sig = parts.join("|");
-  if (sig === shell.rulers) return;
-  shell.rulers = sig;
-  $("rulers").classList.toggle("no-time", !yt);
-  const H = box.h, ph = CH > 0 ? plotH() / CH * H : H;
-  // one side's volts at each division line
-  // TRLC-LINKS: REQ-DSO-308
-  const side = (el, ul, n) => {
-    let html = "";
-    const on = yt && n && view["c" + n] && frame["vpc" + n];
-    if (on) {
-      const vpc = frame["vpc" + n], off = frame["off" + n + "_v"] || 0, z = (st && st["zoom" + n]) || 1;
-      for (let i = 0; i <= DIVY; i++) {
-        const code = 128 + (i - DIVY / 2) * 25;
-        const y = yFor(code, 1) / CH * H;
-        if (y < -2 || y > ph + 2) continue;
-        const volts = ((128 + (code - 128) / z) - 128) * vpc - off;
-        html += `<i style="transform:translateY(${(y - 5).toFixed(1)}px)">${engShort(volts)}</i>`;
-      }
-    }
-    el.innerHTML = html;
-    ul.textContent = on ? chanName(n) + " · V" : "";
-  };
-  side($("ruL"), $("ruUL"), chs[0]);
-  side($("ruR"), $("ruUR"), chs[1]);
-  let tb = "";
-  if (yt && frame.tdiv_s > 0 && frame.col_span_s > 0) {
-    const w = view.win, span = w.b - w.a, dt = frame.tdiv_s / frame.col_span_s, anchor = frame.edge_frac >= 0 ? frame.edge_frac : 0.5;
-    const nLo = Math.ceil((w.a - anchor) / dt), nHi = Math.floor((w.b - anchor) / dt);
-    const every = Math.max(1, Math.ceil((nHi - nLo + 1) / 12));
-    for (let k = nLo; k <= nHi; k++) {
-      if ((k - nLo) % every) continue;
-      const x = (anchor + k * dt - w.a) / span * box.w;
-      tb += `<i style="transform:translateX(${(x - 14).toFixed(1)}px)">${engShort(k * frame.tdiv_s)}</i>`;
-    }
-  }
-  $("ruB").innerHTML = tb;
-  $("ruUB").textContent = yt ? "s" : "";
-}
-// engShort is a ruler label: engineering, no unit, no trailing zeros.
+// The rulers' inputs as last drawn: numbers in one array, so a frame that
+// moves nothing costs a comparison and no text or DOM work. Times go in as
+// what decides the labels' places (the trigger's place in the view and the
+// view's length), which a trigger-locked picture keeps from frame to frame.
+const RU = { now: new Float64Array(20), was: new Float64Array(20), pool: new Map() };
+
+// ruLabel writes label k of a ruler (its text, place and class), reusing the
+// elements; ruEnd hides the ones past the last.
 // TRLC-LINKS: REQ-DSO-308
-function engShort(x) {
-  if (!Number.isFinite(x)) return "";
-  if (Math.abs(x) < 1e-15) return "0";
-  const t = eng(x, "", 3).trim();
-  return t.replace(" ", "").replace(/\.0+(?=[a-zµ]?$)|(\.\d*?)0+(?=[a-zµ]?$)/i, "$1");
+function ruLabel(host, k, text, x, y, cls) {
+  let p = RU.pool.get(host);
+  if (!p) RU.pool.set(host, p = []);
+  let e = p[k];
+  if (!e) { e = p[k] = document.createElement("i"); host.appendChild(e); }
+  if (e.hidden) e.hidden = false;
+  if (e.textContent !== text) e.textContent = text;
+  const t = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+  if (e.style.transform !== t) e.style.transform = t;
+  if (e.className !== cls) e.className = cls;
+}
+// TRLC-LINKS: REQ-DSO-308
+function ruEnd(host, k) { const p = RU.pool.get(host); if (p) for (; k < p.length; k++) if (!p[k].hidden) p[k].hidden = true; }
+
+// RU_UNITS: the prefix a ruler's labels share, chosen from its largest value.
+const RU_UNITS = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]];
+// TRLC-LINKS: REQ-DSO-308
+function ruUnit(max) { return RU_UNITS.find((u) => max >= u[0] * 0.999) || RU_UNITS[RU_UNITS.length - 1]; }
+// ruNum is a label in the ruler's unit: no more digits than it needs.
+// TRLC-LINKS: REQ-DSO-308
+function ruNum(v, k) { const x = v / k; return String(Math.abs(x) < 1e-6 ? 0 : +x.toPrecision(4)); }
+
+// ruSide labels one side with channel n's volts at each division line.
+// TRLC-LINKS: REQ-DSO-308
+function ruSide(host, head, n, right, ph) {
+  const on = n && view["c" + n] && frame["vpc" + n];
+  let k = 0, unit = "";
+  if (on) {
+    const vpc = frame["vpc" + n], off = frame["off" + n + "_v"] || 0, z = (st && st["zoom" + n]) || 1;
+    const lo = -100 / z * vpc - off, hi = 100 / z * vpc - off, u = ruUnit(Math.max(Math.abs(lo), Math.abs(hi)));
+    unit = u[1] + "V";
+    // the badges stand where they mark: a label under one is left out
+    const by = right ? shell.lvlY : yFor(128 + off / vpc, z) / CH * box.h;
+    for (let i = 0; i <= DIVY; i++) {
+      const y = yFor(128 + (i - DIVY / 2) * 25, 1) / CH * box.h;
+      if (y < -2 || y > ph + 2 || Math.abs(y - by) < 13) continue;
+      ruLabel(host, k++, ruNum((i - DIVY / 2) * 25 / z * vpc - off, u[0]), 0, y - 6, "");
+    }
+  }
+  ruEnd(host, k);
+  shellText(head, on ? n + " · " + unit : "");
+  const c = on ? chanColor(n) : "";
+  if (head.style.color !== c) head.style.color = c;
+}
+
+// TRLC-LINKS: REQ-DSO-308, REQ-DSO-310, REQ-DSO-320
+function shellRulers() {
+  const yt = view.mode === "YT" && !!frame, fft = view.mode === "FFT" && !!frame;
+  const nums = chanNums(), n1 = nums[0], n2 = nums[1] || 0, a = RU.now, w = view.win;
+  a.fill(0);
+  a[0] = yt ? 1 : fft ? 2 : 0; a[1] = box.w; a[2] = box.h; a[3] = view.vwin.a; a[4] = view.vwin.b; a[5] = decLaneOn() ? 1 : 0;
+  if (yt) {
+    const span = w.b - w.a;
+    a[6] = Math.round(((frame.edge_frac >= 0 ? frame.edge_frac : 0.5) - w.a) / span * 2e3); // half a pixel
+    a[7] = span * frame.col_span_s; a[8] = frame.tdiv_s;
+    a[9] = view["c" + n1] ? frame["vpc" + n1] : 0; a[10] = frame["off" + n1 + "_v"]; a[11] = (st && st["zoom" + n1]) || 1;
+    if (n2) { a[12] = view["c" + n2] ? frame["vpc" + n2] : 0; a[13] = frame["off" + n2 + "_v"]; a[14] = (st && st["zoom" + n2]) || 1; }
+    a[15] = Math.round(shell.lvlY);
+  } else if (fft) { a[6] = view.fwin.a; a[7] = view.fwin.b; a[8] = displayNyq(); }
+  let same = shell.rulersOk;
+  for (let i = 0; i < a.length; i++) {
+    const v = a[i], o = RU.was[i];
+    // the view's length is a product of floats: a millionth is no change
+    if (v !== o && !(i === 7 && Math.abs(v - o) < 1e-6 * Math.abs(o)) && !(v !== v && o !== o)) { same = false; RU.was[i] = v; }
+  }
+  if (same) return;
+  shell.rulersOk = true;
+  $("rulers").classList.toggle("no-time", !yt && !fft);
+  const H = box.h, ph = CH > 0 ? plotH() / CH * H : H, L = $("ruL"), R = $("ruR"), B = $("ruB");
+  if (yt) { ruSide(L, $("ruUL"), n1, false, ph); ruSide(R, $("ruUR"), n2, true, ph); }
+  else {
+    let k = 0;
+    if (fft) for (; k <= 8; k++) ruLabel(L, k, String(-10 * k), 0, k * H / 8 - 6, "ax");
+    ruEnd(L, k); ruEnd(R, 0);
+    shellText($("ruUL"), fft ? "dB" : ""); $("ruUL").style.color = "";
+    shellText($("ruUR"), "");
+  }
+  let k = 0, unit = "";
+  // TRLC-LINKS: REQ-DSO-308, REQ-DSO-320
+  const at = (x, text, cls) => { // the end labels stay inside the plot's width
+    const wd = text.length * 6.6;
+    ruLabel(B, k++, text, Math.max(0, Math.min(box.w - wd, x - wd / 2)), 0, cls);
+  };
+  if (yt && frame.tdiv_s > 0 && frame.col_span_s > 0) {
+    const span = w.b - w.a, step = gridStepS(frame), dt = step / frame.col_span_s, anchor = frame.edge_frac >= 0 ? frame.edge_frac : 0.5;
+    const nLo = Math.ceil((w.a - anchor) / dt - 1e-3), nHi = Math.floor((w.b - anchor) / dt + 1e-3);
+    const u = ruUnit(Math.max(Math.abs(nLo), Math.abs(nHi)) * step), every = Math.max(1, Math.ceil((nHi - nLo + 1) / 13));
+    unit = u[1] + "s";
+    for (let i = Math.ceil(nLo / every) * every; i <= nHi; i += every) at((anchor + i * dt - w.a) / span * box.w, ruNum(i * step, u[0]), i ? "" : "o");
+  } else if (fft) {
+    const nyq = a[8], f0 = view.fwin.a * nyq, f1 = view.fwin.b * nyq, step = freqStep(f1 - f0), u = ruUnit(Math.max(f1, 1));
+    unit = u[1] + "Hz";
+    if (step > 0) for (let i = Math.ceil(f0 / step - 1e-3); i * step <= f1 + step * 1e-3; i++) at((i * step - f0) / (f1 - f0) * box.w, ruNum(i * step, u[0]), "");
+  }
+  ruEnd(B, k);
+  shellText($("ruUB"), unit);
 }
 
 // MARKS: the badges, made once.
@@ -450,15 +573,15 @@ function markEl(key, cls, label, aria) {
   return el;
 }
 
-// markPlace puts a badge at (x, y) px of #plotwrap, or hides it.
+// markPlace puts a badge at (x, y) px of #plotwrap, or hides it; title makes
+// its tip, asked for only when the badge moved.
 // TRLC-LINKS: REQ-DSO-308
 function markPlace(el, show, x, y, title) {
-  const pos = show ? x.toFixed(0) + "," + y.toFixed(0) : "-";
-  if (el._pos === pos) return;
-  el._pos = pos;
-  el.hidden = !show;
-  if (show) el.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
-  if (title !== undefined && el.title !== title) el.title = title;
+  const px = show ? Math.round(x) : -1e6, py = show ? Math.round(y) : 0;
+  if (el._x === px && el._y === py) return;
+  el._x = px; el._y = py;
+  if (el.hidden === show) el.hidden = !show;
+  if (show) { el.style.transform = `translate(${px}px,${py}px)`; if (title) el.title = title(); }
 }
 
 const PAD = { l: 38, r: 42, t: 24, b: 27 };
@@ -468,16 +591,23 @@ function shellMarks() {
   if (!box.w) return;
   const yt = view.mode === "YT" && !!frame && !!st;
   const H = box.h, W = box.w, ph = CH > 0 ? plotH() / CH * H : H;
-  // channel offsets, left margin
+  // channel offsets, left margin: the margin's full width, or side by side
+  // where two would cover each other
+  const ys = shell.offY || (shell.offY = []);
+  for (const n of chanNums()) {
+    const on = yt && view["c" + n] && frame["vpc" + n];
+    ys[n] = on ? yFor(128 + (frame["off" + n + "_v"] || 0) / frame["vpc" + n], (st["zoom" + n]) || 1) / CH * H : NaN;
+  }
   for (const n of chanNums()) {
     const el = markEl("off" + n, "off", String(n), chanName(n) + " offset: arrow keys move it");
-    if (el.style.background !== chanColor(n)) el.style.background = chanColor(n);
-    const on = yt && view["c" + n] && frame["vpc" + n];
-    let y = 0;
-    if (on) y = yFor(128 + (frame["off" + n + "_v"] || 0) / frame["vpc" + n], (st["zoom" + n]) || 1) / CH * H;
-    const cy = Math.max(0, Math.min(ph, y));
-    el.classList.toggle("is-edge", cy !== y);
-    markPlace(el, on, 2 + ((n - 1) % 2) * 18, PAD.t + cy - 8.5, chanName(n) + " offset " + eng(frame && frame["off" + n + "_v"] || 0, "V") + " (drag, or arrow keys)");
+    const col = chanColor(n);
+    if (el._col !== col) { el._col = col; el.style.background = col; }
+    const y = ys[n], on = y === y, cy = on ? Math.max(0, Math.min(ph, y)) : 0;
+    let near = false, left = 0; // a neighbour within the badge's height, and how many lie left of it
+    if (on) for (const m of chanNums()) if (m !== n && ys[m] === ys[m] && Math.abs(Math.max(0, Math.min(ph, ys[m])) - cy) < 17) { near = true; if (m < n) left++; }
+    markClass(el, "is-edge", on && cy !== y);
+    markClass(el, "is-half", near);
+    markPlace(el, on, 2 + (near ? (left % 2) * 17 : 0), PAD.t + cy - 8, () => chanName(n) + " offset " + eng((frame && frame["off" + n + "_v"]) || 0, "V") + " (drag, or arrow keys)");
   }
   // trigger level, right margin
   const lv = markEl("lvl", "lvl", "T", "Trigger level: arrow keys move it");
@@ -488,8 +618,9 @@ function shellMarks() {
     showL = true;
   }
   const cly = Math.max(0, Math.min(ph, ly));
-  lv.classList.toggle("is-edge", cly !== ly);
-  markPlace(lv, showL, 0, PAD.t + cly - 8.5, "Trigger level " + (st ? eng(st.trig_volts, "V") : "") + " (drag, or arrow keys)");
+  shell.lvlY = showL ? cly : -99;
+  markClass(lv, "is-edge", cly !== ly);
+  markPlace(lv, showL, 0, PAD.t + cly - 8, () => "Trigger level " + (st ? eng(st.trig_volts, "V") : "") + " (drag, or arrow keys)");
   // trigger position, top margin
   const tp = markEl("tpos", "tpos", "T", "Trigger position: arrow keys move it");
   let showT = false, tx = 0;
@@ -498,20 +629,22 @@ function shellMarks() {
     showT = frac >= view.win.a && frac <= view.win.b;
     tx = (frac - view.win.a) / (view.win.b - view.win.a) * W;
   }
-  markPlace(tp, showT, PAD.l + tx - 8.5, 4, "Trigger position (drag, or arrow keys)");
-  // cursors: time cursors on the top edge, voltage cursors on the left
+  markPlace(tp, showT, PAD.l + tx - 9, 1, () => "Trigger position (drag, or arrow keys)");
+  // cursors: a letter beside each guide of the kind that shows, inside the
+  // plot; B steps aside where A and B meet
   const cOn = view.cursors && (view.mode === "YT" || view.mode === "XY") && !!frame;
-  for (const k of ["t1", "t2"]) {
-    const el = markEl(k, "cur", k === "t1" ? "A" : "B", "Time cursor " + (k === "t1" ? "A" : "B") + ": arrow keys move it");
-    const x = cur[k] * W, inside = cur[k] >= 0 && cur[k] <= 1;
-    markPlace(el, cOn && inside, PAD.l + x - 8.5, 4);
-  }
-  for (const k of ["v1", "v2"]) {
-    const el = markEl(k, "curv", k === "v1" ? "A" : "B", "Voltage cursor " + (k === "v1" ? "A" : "B") + ": arrow keys move it");
-    const y = cur[k] * H, inside = y >= 0 && y <= ph;
-    markPlace(el, cOn && inside, W + PAD.l + 4, PAD.t + y - 8.5);
-  }
+  const tOn = cOn && curShows("t"), vOn = cOn && curShows("v");
+  const xa = cur.t1 * W, xb = cur.t2 * W, ya = cur.v1 * H, yb = cur.v2 * H;
+  const right = (x) => (x + 22 > W ? x - 20 : x + 3); // TRLC-LINKS: REQ-DSO-319
+  const below = (y) => (y + 22 > ph ? y - 20 : y + 3); // TRLC-LINKS: REQ-DSO-319
+  markPlace(markEl("t1", "cur", "A", "Time cursor A: arrow keys move it"), tOn && cur.t1 >= 0 && cur.t1 <= 1, PAD.l + right(xa), PAD.t + 3);
+  markPlace(markEl("t2", "cur", "B", "Time cursor B: arrow keys move it"), tOn && cur.t2 >= 0 && cur.t2 <= 1, PAD.l + right(xb), PAD.t + (Math.abs(xa - xb) < 20 ? 23 : 3));
+  markPlace(markEl("v1", "curv", "A", "Voltage cursor A: arrow keys move it"), vOn && ya >= 0 && ya <= ph, PAD.l + W - 21, PAD.t + below(ya));
+  markPlace(markEl("v2", "curv", "B", "Voltage cursor B: arrow keys move it"), vOn && yb >= 0 && yb <= ph, PAD.l + W - (Math.abs(ya - yb) < 20 ? 41 : 21), PAD.t + below(yb));
 }
+// markClass sets a class only when it changes.
+// TRLC-LINKS: REQ-DSO-308
+function markClass(el, c, on) { if (el["_" + c] !== on) { el["_" + c] = on; el.classList.toggle(c, on); } }
 
 // markWire makes a badge draggable with the pointer and steppable with the
 // arrow keys (Shift: ten steps), sending once when the drag or the run of
@@ -578,7 +711,23 @@ function markWire(el, key) {
 
 // shellFrame follows a drawn frame: the summaries, the rulers and the badges.
 // TRLC-LINKS: REQ-DSO-308
-function shellFrame() { shellStatus(); shellRulers(); shellMarks(); }
+function shellFrame() {
+  // the summaries follow a status read; between two, only what a frame or the
+  // view itself moves is looked at, and the frame's number ten times a second
+  const k = shell.key, f = frame, m = view.mode;
+  let same = true;
+  // TRLC-LINKS: REQ-DSO-304
+  const put = (i, v) => { if (k[i] !== v) { k[i] = v; same = false; } };
+  put(0, f ? (f.trigd ? 1 : 0) + (f.degraded ? 2 : 0) + 4 : 0);
+  put(1, f ? f.tdiv_s || f.displayed_sdiv_s || 0 : 0); put(2, f ? f.sample_s || 0 : 0); put(3, f ? Math.fround((view.win.b - view.win.a) * (f.col_span_s || 0)) : 0);
+  put(4, m === "YT" ? 1 : m === "XY" ? 2 : m === "FFT" ? 3 : m === "SPG" ? 4 : 5); put(5, m === "FFT" ? view.fwin.a : 0); put(6, m === "FFT" ? view.fwin.b : 0);
+  put(7, (frozen ? 1 : 0) + (autosetBusy ? 2 : 0) + (shell.stale ? 4 : 0) + (st && st.running ? 8 : 0) + (st && st.single ? 16 : 0));
+  put(8, st ? st.trig_volts || 0 : 0); put(9, m === "FFT" ? displayNyq() : 0); put(10, shell.sayAt && performance.now() - shell.sayAt < 6000 ? 1 : 0);
+  const now = performance.now();
+  if (!same) { shell.frameT = now; shellStatus(); }
+  else if (now - shell.frameT > 100) { shell.frameT = now; shellFrameNo(acqState()); }
+  shellMarks(); shellRulers();
+}
 
 // ---- toolbar actions -----------------------------------------------------------
 // TRLC-LINKS: REQ-DSO-308
@@ -597,8 +746,9 @@ $("posBtn").dataset.editor = "p-horiz";
 // Reset zoom: the whole record again; the view only (no acquisition change).
 // TRLC-LINKS: REQ-DSO-310
 $("resetZoom").onclick = () => {
-  if (view.mode === "FFT") { view.fwin.a = 0; view.fwin.b = 1; redraw(); }
+  if (view.mode === "FFT") fftSpan();
   else goHome();
+  shellSay("Zoom reset");
 };
 // Freeze holds this page's picture only; Unfreeze sends nothing (no Run).
 // TRLC-LINKS: REQ-DSO-305

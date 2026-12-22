@@ -106,7 +106,7 @@ function fftReduce(g, nyq0, bandHz, maxN) {
 function fftFinish(x, nyq, bandHz) {
   const s = spectrum(x, nyq);
   if (!s) return null;
-  s.points = 2 * s.half; s.fs = 2 * nyq; s.binHz = nyq / s.half;
+  s.x = x; s.points = 2 * s.half; s.fs = 2 * nyq; s.binHz = nyq / s.half;
   if (bandHz > 0 && bandHz < nyq) {
     const kb = Math.min(s.half, Math.max(4, Math.ceil(bandHz / s.binHz)));
     s.mags = s.mags.subarray(0, kb); s.half = kb; s.nyq = kb * s.binHz;

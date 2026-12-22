@@ -36,13 +36,13 @@ run(async (t) => {
   // level: (4/π)·60 codes × 1/25 V per code, rms = 6.7 dBV
   t.near(parseFloat(T[0].cells[2]), 20 * Math.log10(4 / Math.PI * 60 / 25 / Math.SQRT2), 0.3, "the fundamental's level in dBV");
   // the readout refreshes on the workspace's tick, up to 400 ms after the table
-  await t.until(async () => { const r = await readout(); return /^CH1/.test(r.Source || "") && /harmonics/.test(r.THD || ""); },
+  await t.until(async () => { const r = await readout(); return /^CH1/.test(r.Source || "") && /harm\./.test(r.THD || ""); },
     "the readout fills in", 3000);
   const ro = await readout();
   t.ok(/^CH1/.test(ro.Source || ""), "the readout names the source channel");
   t.near(parseFloat(ro.THD), 42.88, 1.0, "THD of H2..H10 of the square (≈ 42.9 %)");
-  t.ok(/4 harmonics/.test(ro.THD), "…counting the four listed harmonics: " + ro.THD);
-  t.ok(/Hz/.test(ro["Largest peak"] || "") && /dBV/.test(ro["Largest peak"] || ""), "the readout gives the largest peak: " + ro["Largest peak"]);
+  t.ok(/· 4 harm\./.test(ro.THD), "…counting the four listed harmonics: " + ro.THD);
+  t.ok(/Hz/.test(ro["Visible range"] || "") && ro.Window === "Hann" && /Hz/.test(ro.Resolution || "") && /S\/s/.test(ro.Rate || ""), "the readout gives the range, window, resolution and rate: " + JSON.stringify(ro));
 
   // the small time trace draws both channels
   const lit = await page.evaluate(() => {
@@ -60,14 +60,14 @@ run(async (t) => {
   // pick a peak; the picked line reads it; Clear
   await page.click("#fftBody tr.pk:nth-child(2)");
   await t.until(() => page.evaluate(() => document.querySelector("#fftBody tr.pk:nth-child(2)").classList.contains("is-sel")), "a row click picks that peak", 2000);
-  t.ok(/dBc/.test(await po.text("fftSel")), "the picked peak's line reads its level: " + await po.text("fftSel"));
+  t.ok(/dBV.*Relative.* dB/.test(await po.text("fftSel")), "the picked peak's line reads its level: " + await po.text("fftSel"));
   await po.click("fftClear");
-  t.ok(!(await po.text("fftSel")), "Clear drops the picks");
+  t.ok(/^No tone picked/.test(await po.text("fftSel")), "Clear drops the picks");
 
   // settings: how many peaks, which channel
   await po.eval(() => { const e = document.getElementById("fftN"); e.value = "3"; e.dispatchEvent(new Event("change")); });
   await t.until(async () => (await table()).length === 3, "top: 3 lists three peaks", 3000);
-  await t.until(async () => /2 harmonics of the 3 /.test((await readout()).THD || ""), "…and the THD counts what is listed", 3000);
+  await t.until(async () => /· 2 harm\./.test((await readout()).THD || ""), "…and the THD counts what is listed", 3000);
   await po.eval(() => { const e = document.getElementById("fftN"); e.value = "8"; e.dispatchEvent(new Event("change")); });
   await po.seg("pkCh", "2");
   // C2: a 30-code sine of 6.006 cycles in the record, 409.6 kSa/s: 1.20 kHz

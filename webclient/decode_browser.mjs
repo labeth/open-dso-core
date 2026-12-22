@@ -1,8 +1,8 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // Real-browser e2e for the protocol-decode UI + navigator in the BUS workspace,
 // driven by headless Chromium against a local server serving a synthetic I2C
-// frame (argv[2]=URL). Asserts: entering BUS with decoding off detects the bus
-// and decodes it; the decode transcript (Log view), byte count and Copy; the
+// frame (argv[2]=URL). Asserts: Auto-detect in BUS finds the bus and
+// decodes it; the decode transcript (Log view), byte count and Copy; the
 // packet table; and the navigator wheel-zoom + reset with the decode staying
 // valid. SKIP/exit 0 when the browser is unavailable.
 import { openScope, run } from "./scope_po.mjs";
@@ -16,10 +16,14 @@ run(async (t) => {
 
   t.ok(await po.eval(() => typeof decodeI2C === "function"), "decode.js loaded in the page");
 
-  // Entering BUS with decoding off auto-detects the bus (I²C here: SCL=C1, SDA=C2).
+  // Auto-detect in BUS finds the bus (I²C here: SCL=C1, SDA=C2); entering BUS
+  // alone detects nothing (REQ-DSO-214).
   await po.ws("bus");
+  await po.wait(800);
+  t.ok(await po.value("decProto") === "off", "entering BUS leaves decoding off");
+  await po.click("pkDetect");
   await po.waitFor(() => dcfg.proto === "i2c" && dcfg.result && dcfg.result.ok, null, 15000);
-  t.ok(await po.value("decProto") === "i2c", "BUS entry detected I²C and turned decoding on");
+  t.ok(await po.value("decProto") === "i2c", "Auto-detect found I²C and turned decoding on");
 
   // The transcript lives in the Log view.
   await po.seg("busView", "log");
@@ -39,7 +43,7 @@ run(async (t) => {
   await po.seg("busView", "packets");
   await po.waitFor(() => document.querySelectorAll("#pkBody tr[data-i]").length === 1, null, 8000);
   const row = await po.eval(() => [...document.querySelectorAll("#pkBody tr[data-i] td")].map((c) => c.textContent));
-  t.ok(row[2] === "50 W" && row[3] === "00 FF" && row[4] === ".." && row[5] === "2", "packet row: addr 50 W, hex 00 FF, string .., 2 bytes: " + row.join(" | "));
+  t.ok(row[2] === "50 W" && row[3] === "00 FF" && row[4] === ".." && row[5] === "OK", "packet row: addr 50 W, hex 00 FF, string .., status OK: " + row.join(" | "));
 
   // Navigator: wheel-zoom narrows the window; the decode result stays valid and
   // its spans still map through xForCol; double-click the nav resets to full.

@@ -163,5 +163,19 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   assert.ok(!P.pkMatch(man, ["SOF", "34"]) && P.pkMatch(man, ["34", "56"]), "34 does not open the frame");
   assert.ok(P.pkMatch(mil[0], ["CMD"]) && P.pkMatch(mil[0], ["CMD", "5A", "A5"]), "CMD on a message");
   assert.ok(!P.pkMatch({ bytes: [0x5A, 0xA5], byteErr: [false, false], hasAddr: false }, ["CMD"]), "data words only are no command");
+  // a held capture's list: its packets in time order, each row its own id,
+  // the rows of the same content keeping theirs
+  // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
+  const pk = (b, i0) => ({ bytes: [b], byteErr: [false], complete: true, i0, i1: i0 + 5 });
+  const pl = new P.PacketList(10);
+  pl.update([pk(0x55, 100), pk(0xAA, 200), pk(0x55, 300)]);
+  assert.equal(new Set(pl.rows.map((r) => r.id)).size, 3, "rows of the same content have their own ids");
+  const ids = pl.rows.map((r) => r.id);
+  pl.update([pk(0xAA, 50), pk(0x55, 150)]); // shifted: the rows hold still
+  assert.deepEqual(pl.rows.map((r) => r.id), ids);
+  assert.ok(pl.relist([pk(0xAA, 50), pk(0x55, 150)]), "the held capture replaces them");
+  assert.deepEqual(pl.rows.map((r) => r.i0), [50, 150], "in time order");
+  assert.deepEqual(pl.rows.map((r) => r.id), [ids[1], ids[0]]);
+  assert.ok(!pl.relist([pk(0xAA, 50), pk(0x55, 150)]), "the same capture again changes nothing");
 }
 console.log("ALL PASS");

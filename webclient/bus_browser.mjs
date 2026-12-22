@@ -92,11 +92,14 @@ run(async (t) => {
   t.ok(z.sel && z.sel.i0 >= 900 && z.sel.i1 <= 1500 && z.a * (z.n - 1) <= z.sel.i0 && z.b * (z.n - 1) >= z.sel.i1,
     "…framing the second message: " + JSON.stringify(z));
   t.ok(await page.evaluate(() => document.querySelector('#pkBody tr[data-i="1"]').classList.contains("is-sel")), "the clicked row is marked");
+  t.ok(await po.isVisible("p-packet") && /^Packet 02$/.test(await po.text("pkSelTitle")) && /48 69 hex/.test(await po.text("pkSelData")) && / [mµn]?s$/.test(await po.text("pkSelLen")),
+    "the inspector names the packet, its start, length and bytes: " + await po.text("p-packet"));
   await page.focus('#pkBody tr[data-i="0"]');
   await page.keyboard.press("Enter");
   await t.until(() => page.evaluate(() => busSel && busSel.i0 < 900), "Enter on a focused row zooms onto that packet", 2000);
   await po.click("freeze");
   await t.until(() => page.evaluate(() => !frozen), "Unfreeze resumes the live view", 2000);
+  t.ok(!(await po.isVisible("p-packet")), "…its panel goes with the selection");
   t.ok(await page.evaluate(() => !busSel && !document.querySelector("#pkBody tr.is-sel")) && await po.value("decProto") === "uart",
     "…clearing the packet selection and keeping the decoder (REQ-DSO-316)");
 

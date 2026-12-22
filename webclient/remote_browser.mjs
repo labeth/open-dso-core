@@ -10,7 +10,7 @@
 // shown control is at least 44 px, every text at least 13 px, nothing
 // scrolls sideways. No console errors. SKIP/exit 0 without a browser.
 // REMOTE_SHOTS=<dir> saves screenshots of every tab and sheet.
-import { findPlaywright, run } from "./scope_po.mjs";
+import { findPlaywright, run, patient } from "./scope_po.mjs";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -63,7 +63,7 @@ run(async (t) => {
       // TRLC-LINKS: REQ-DSO-220
       else Navigator.prototype.vibrate = function (p) { window.__vib.push(p); return true; };
     }, /iPhone/.test(devName));
-    const page = await ctx.newPage();
+    const page = patient(await ctx.newPage());
     const errors = [];
     // while the test drops the scope's server the browser logs the failed requests: expected there only
     page.on("console", (m) => {
@@ -510,7 +510,7 @@ run(async (t) => {
     await P.tap('[data-k="set50"]');
     await P.until(async () => (await P.toast()) === "Set to 50 %: no signal on C1", "Set to 50 % without a signal: the scope's notice");
     P.ok((await rows())["trig.level"].Value === lvl, "and the level stays where it was");
-    for (const [k, said] of [["print", /^PRINT: unavailable$/], ["ch2", /^CH2 off$/], ["ch2", /^CH2 on$/]]) {
+    for (const [k, said] of [["print", /^Print unavailable: /], ["ch2", /^CH2 off$/], ["ch2", /^CH2 on$/]]) {
       await clearToast();
       await P.tap(`[data-k="${k}"]`);
       await P.until(async () => said.test(await P.toast()), "the " + k + " key: the scope's notice");

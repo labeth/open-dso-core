@@ -149,7 +149,7 @@ $("bodeArm").onclick = () => {
   bode.armed = !bode.armed;
   bode.pending = { armed: bode.armed, until: Date.now() + 3000 };
   $("bodeArm").classList.toggle("on", bode.armed);
-  $("bodeArm").textContent = bode.armed ? "STOP" : "ARM";
+  $("bodeArm").textContent = bode.armed ? "Stop" : "Arm";
   const ref = +$("bodeRef").value || 0, dut = +$("bodeDut").value || 0;
   if (ref === dut) { bodeStatus("REF and DUT must be different channels"); }
   // /api/set bodemode carries ref/dut in lo/hi
@@ -190,7 +190,7 @@ function bodeFollow() {
   if (armed !== bode.armed) {
     bode.armed = armed;
     $("bodeArm").classList.toggle("on", armed);
-    $("bodeArm").textContent = armed ? "STOP" : "ARM";
+    $("bodeArm").textContent = armed ? "Stop" : "Arm";
   }
   // the channels picked here alike (the other selector, swapped, had no
   // focus, and ARM would send what it shows)
@@ -225,7 +225,7 @@ setInterval(async () => {
 $("spgArm").onclick = () => {
   spg.armed = !spg.armed;
   $("spgArm").classList.toggle("on", spg.armed);
-  $("spgArm").textContent = spg.armed ? "STOP" : "ARM";
+  $("spgArm").textContent = spg.armed ? "Stop" : "Arm";
   if (spg.armed) spgEnsure();
   spgStatus(spg.armed ? "armed — building the waterfall from each capture" : "stopped");
 };

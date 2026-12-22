@@ -31,7 +31,7 @@ run(async (t) => {
   // lower panel and its inspector column (REQ-DSO-308)
   const PANES = {
     scope: ["display", "p-quick", "p-trig", "p-vert", "p-acq"],
-    bus: ["display", "p-packets", "p-decoder", "p-match"],
+    bus: ["display", "p-packets", "p-decoder", "p-match"] /* and p-packet while one is selected: bus_browser.mjs */,
     spectrum: ["display", "p-time", "p-peaks", "p-readout"],
     measure: ["display", "p-stats", "p-cursors", "p-mctl", "p-mask", "p-acq", "p-sr", "p-prec"],
     compare: ["display", "p-diff", "p-refs", "p-math", "p-mask", "p-masterp"],

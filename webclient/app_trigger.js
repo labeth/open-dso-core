@@ -65,9 +65,9 @@ function trigInput(p, ch) {
   switch (p.kind) {
     case "choice":
     case "source": {
-      e = trigEl("select");
+      e = trigEl("select", p.per_channel ? "" : "grow");
       const opts = p.kind === "choice" ? p.choices : (caps.trigger.sources || []);
-      for (const o of opts) { const op = trigEl("option", "", o.replace(/_/g, " ")); op.value = o; e.appendChild(op); }
+      for (const o of opts) { const op = trigEl("option", "", trigChoiceLabel(o)); op.value = o; e.appendChild(op); }
       // TRLC-LINKS: REQ-DSO-011
       e.onchange = () => send(e.value);
       break;
@@ -103,6 +103,14 @@ function trigInput(p, ch) {
   return e;
 }
 
+// trigChoiceLabel writes a choice of the caps for people: dc reads DC,
+// hf_reject HF reject, rising Rising.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-308
+function trigChoiceLabel(o) {
+  const t = String(o).replace(/_/g, " ").replace(/\b(ac|dc|hf|lf)\b/gi, (m) => m.toUpperCase()).replace(/^c(\d)$/i, "CH$1");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 // trigBoolShow marks an Off/On choice's value.
 // TRLC-LINKS: REQ-DSO-011
 function trigBoolShow(e, v) {
@@ -113,6 +121,8 @@ function trigBoolShow(e, v) {
 // type's other rows out in box.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-164
 function trigBuild(box, tc, type) {
+  const hold = document.getElementById("holdRow"); // kept, below the coupling
+  if (hold && box.contains(hold)) box.before(hold);
   box.replaceChildren();
   const row = trigEl("div", "r"), sel = trigEl("select");
   sel.id = "trigType"; sel.setAttribute("aria-label", "trigger type");
@@ -137,6 +147,10 @@ function trigBuild(box, tc, type) {
     } else r.appendChild(trigInput(p, 0));
     if (p.unit) r.appendChild(trigEl("span", "hint", p.unit));
     box.appendChild(r);
+  }
+  if (hold) {
+    const c = box.querySelector('[data-trig="coupling"]');
+    if (c) c.closest(".r").after(hold); else box.prepend(hold);
   }
   const why = trigEl("div", "sub warn"); why.id = "trigRefused"; why.hidden = true; why.setAttribute("aria-live", "polite");
   box.appendChild(why);

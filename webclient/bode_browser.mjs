@@ -35,10 +35,10 @@ run(async (t) => {
 
   await po.click("bodeArm");
   t.ok(await po.hasClass("bodeArm", "on"), "bodeArm goes active on click");
-  t.ok((await po.text("bodeArm")) === "STOP", "bodeArm label becomes STOP");
+  t.ok((await po.text("bodeArm")) === "Stop", "bodeArm label becomes Stop");
   // a status read before the click must not undo it
-  t.ok(await page.evaluate(() => { const was = st.bode_mode; st.bode_mode = 0; bodeFollow(); st.bode_mode = was;
-    return bode.armed && $("bodeArm").textContent === "STOP"; }), "a stale status does not undo the click");
+  t.ok(await page.evaluate(() => { const was = st.bode_mode; bode.pending = { armed: true, until: Date.now() + 3000 }; st.bode_mode = 0; bodeFollow(); st.bode_mode = was;
+    return bode.armed && $("bodeArm").textContent === "Stop"; }), "a stale status does not undo the click");
   await po.wait(200);
   t.ok(bodeModePost && bodeModePost.value === 1, "ARM posts bodemode value=1");
   t.ok(bodeModePost && bodeModePost.lo === 0 && bodeModePost.hi === 1, "bodemode carries ref/dut in lo/hi");
@@ -66,7 +66,7 @@ run(async (t) => {
   // (here a direct /api/set) disarms it and swaps the channels
   await po.eval(() => fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ control: "bodemode", value: 0, lo: 1, hi: 0 }) }));
-  await t.until(async () => (await po.text("bodeArm")) === "ARM" && !(await po.hasClass("bodeArm", "on")),
+  await t.until(async () => (await po.text("bodeArm")) === "Arm" && !(await po.hasClass("bodeArm", "on")),
     "the ARM button follows the scope disarming", 4000);
   await t.until(async () => (await po.value("bodeRef")) === "1" && (await po.value("bodeDut")) === "0",
     "the REF / DUT selectors follow the scope's channels", 4000);

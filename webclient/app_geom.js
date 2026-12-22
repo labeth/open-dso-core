@@ -102,6 +102,19 @@ function homeWindow(f) {
   return { a, b };
 }
 
+// gridStepS is the time (s) one drawn division stands for: the hardware
+// time/div at home; zoomed, that timebase over 1, 2 or 5 decades so the view
+// keeps about ten divisions with round labels.
+// TRLC-LINKS: REQ-DSO-202, REQ-DSO-310
+function gridStepS(f) {
+  const td = f && f.tdiv_s, span = (view.win.b - view.win.a) * ((f && f.col_span_s) || 0);
+  if (!(td > 0) || !(span > 0)) return 0;
+  const r = span / (DIVX * td); // screens of the hardware timebase shown
+  if (Math.abs(r - 1) < 0.02) return td;
+  const dec = Math.pow(10, Math.floor(Math.log10(r))), m = r / dec;
+  return td * dec * (m < 1.15 ? 1 : m < 2.3 ? 2 : m < 5.75 ? 5 : 10);
+}
+
 // TRLC-LINKS: REQ-DSO-202
 function goHome() { if (frame) { const h = homeWindow(frame); view.win.a = h.a; view.win.b = h.b; } view.vwin.a = 0; view.vwin.b = 1; userZoomed = false; clearPersist(); redraw(); }
 
@@ -125,11 +138,16 @@ function ptToNorm(ev) {
   return { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height };
 }
 
+// levelKnown reports whether the scope says its trigger level: a v1 scope by
+// a DAC code, one with caps by the volts.
+// TRLC-LINKS: REQ-DSO-202
+function levelKnown() { return !!st && (!!st.trig_code || (capsServed && Number.isFinite(st.trig_volts))); }
+
 // TRLC-LINKS: REQ-DSO-202
 function markerHit(p) {
   if (!st || view.mode !== "YT" || !frame) return null;
   const vpcT = frame["vpc" + trigChan()] || (1 / 25);
-  if (st.trig_code && p.x > 0.85) {                 // trigger LEVEL handle (right edge)
+  if (levelKnown() && p.x > 0.85) {                 // trigger LEVEL handle (right edge)
     const offT = frame["off" + trigChan() + "_v"] || 0; // the level sits on the offset-shifted trace, as drawn
     const ly = yFor(128 + (st.trig_volts + offT) / vpcT, 1) / CH;
     if (Math.abs(p.y - ly) < 0.06) return { kind: "level", vpc: vpcT, off: offT };

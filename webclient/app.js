@@ -44,7 +44,7 @@ let lastSig = "";         // acquisition signature; a change re-homes even if zo
 let lastEdgeFrac = null;  // previous frame's edge_frac, for EDGE-FOLLOW when zoomed
 // Cursor positions (fractions of width/height); in Y-T taken from their
 // signal times and levels (at: see curSync) on each draw.
-const cur = { t1: 0.33, t2: 0.66, v1: 0.4, v2: 0.6, drag: null, at: null };
+const cur = { t1: 0.33, t2: 0.66, v1: 0.4, v2: 0.6, drag: null, at: null, mode: "t" };
 // Super-res GATE markers: which region to super-res. a/b are EDGE-RELATIVE record
 // offsets — the record fraction FROM the trigger edge (see srGateRF), not an
 // absolute fraction. The served raw record is not phase-stable, so the display
@@ -291,7 +291,7 @@ const PRESSED = ["tPersist", "tCursors", "tC1", "tC2", "freeze", "ets", "single"
   "ejArm", "srArm", "srShow", "srGate", "srFpga", "spgArm", "bodeArm", "zmDraw", "zmTrig", "stArm", "refShowA", "refShowB"];
 
 
-let lastLineHTML = "", lastAria = "";
+let lastLineHTML = "", lastAria = "", lastLineSt = null, lastLineView = 0; // the status line as last written, and for what
 
 
 // AUTOSET — one click fits the whole scope to the live signal. It delegates to
@@ -347,7 +347,7 @@ const KEYMAP = [
   // TRLC-LINKS: REQ-DSO-204
   { key: "a", label: "A", desc: "AUTO / NORM trigger mode", run: () => segNext($("mode")) },
   // TRLC-LINKS: REQ-DSO-204
-  { key: "t", label: "T", desc: "Trigger source C1 / C2", run: () => segNext($("source")) },
+  { key: "t", label: "T", desc: "Trigger source CH1 / CH2", run: () => segNext($("source")) },
   // TRLC-LINKS: REQ-DSO-204
   { key: "e", label: "E", desc: "Trigger slope rising / falling", run: () => segNext($("slope")) },
   // TRLC-LINKS: REQ-DSO-204
@@ -355,7 +355,7 @@ const KEYMAP = [
   // TRLC-LINKS: REQ-DSO-204
   { key: "2", label: "2", desc: "Show / hide channel 2", run: () => $("tC2").click() },
   // TRLC-LINKS: REQ-DSO-204
-  { key: "c", label: "C", desc: "Cursors", run: () => $("tCursors").click() },
+  { key: "c", label: "C", desc: "Cursors on / off", run: () => $("tCursors").click() },
   // TRLC-LINKS: REQ-DSO-204
   { key: "p", label: "P", desc: "Persistence", run: () => $("tPersist").click() },
   // TRLC-LINKS: REQ-DSO-204
@@ -415,6 +415,10 @@ let ejBigKind = "eye";
 // ---- Bode / Frequency-Response-Analysis (engine-accumulated; this is the
 // control + render surface) ------------------------------------------------
 const bode = { armed: false, lastN: -1, timer: 0, pending: null, pendingCh: null };
+const FFTCUR = css.getPropertyValue("--fft-cursor").trim() || "#71ebd0", FFTMARK = css.getPropertyValue("--fft-mark-bg").trim() || "#14423d";
+const GRIDMINOR = css.getPropertyValue("--grid-minor").trim() || "#4e6378";
+const TRIGLEVEL = css.getPropertyValue("--trig-level").trim() || "#76532f";
+const TRIGZERO = css.getPropertyValue("--trig-zero").trim() || "#885827";
 const GRIDCOL = css.getPropertyValue("--grid").trim() || "#243";
 const AXISCOL = css.getPropertyValue("--axis").trim() || "#456";
 const DIMCOL = css.getPropertyValue("--dim").trim() || "#9ab";

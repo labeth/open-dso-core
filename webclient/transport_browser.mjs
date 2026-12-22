@@ -10,7 +10,7 @@
 //     (the single path self-heals).
 // SKIP/exit 0 when the browser is absent.
 import path from "node:path";
-import { findPlaywright } from "./scope_po.mjs";
+import { findPlaywright, patient } from "./scope_po.mjs";
 
 const URL = process.argv[2];
 if (!URL) { console.log("SKIP: no URL argument"); process.exit(0); }
@@ -37,7 +37,7 @@ const seqAdvances = async (page, ms) => {
 
 try {
   // (1) the binary transport is the one path and is delivering.
-  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  const page = patient(await browser.newPage({ viewport: { width: 1200, height: 800 } }));
   page.on("pageerror", e => { console.log("PAGEERROR:", e.message); fails++; });
   await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
   await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.c1 && frame.c1.length > 0, null, { timeout: 15000 });

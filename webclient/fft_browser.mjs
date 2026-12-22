@@ -31,8 +31,8 @@ run(async (t) => {
   await po.waitFor((n) => document.querySelectorAll("#fftBody .pk").length === n, peaks.length, 4000).catch(() => {});
   const nrows = await po.count("#fftBody .pk");
   t.ok(nrows === peaks.length, `table row per peak (${nrows})`);
-  t.ok(await po.eval(() => [...document.querySelectorAll("#peakTable thead th")].map((th) => th.textContent).join("|") === "#|Frequency|Level|Rel|Harm"),
-    "columns: frequency, level, level re the largest, harmonic number");
+  t.ok(await po.eval(() => [...document.querySelectorAll("#peakTable thead th")].map((th) => th.textContent).join("|") === "Harmonic|Frequency|Level|Relative"),
+    "columns: harmonic number, frequency, level, level re the largest");
 
   // Configurable list length: "top N" caps the number of peaks shown.
   const full = await po.count("#fftBody .pk");
@@ -70,13 +70,13 @@ run(async (t) => {
   sel = await selFn();
   t.ok(sel.length === 2 && sel.some(f => near(f, mHi)), `a second click ADDS a peak (multi-select, ${sel.length} picked)`);
   t.ok(await po.count("#fftBody .pk.is-sel") === 2, "picked rows are marked");
-  t.ok(/dBc/.test(await po.text("fftSel")), "the picked-peak readout under the table");
+  t.ok(/Frequency.*kHz.*Level.*dBV.*Relative.* dB/.test(await po.text("fftSel")), "the Selected tone panel reads the picks: " + await po.text("fftSel"));
   // a pick whose tone is gone reads greyed as lost, beside the held picks
   t.ok(await page.evaluate(() => {
     fftCh[1].lostSince = new Map([[123456, Date.now()]]);
     updateFFTSel(1);
     const l = document.querySelector("#fftSel .pk-lost");
-    const shown = !!l && /lost/.test(l.textContent) && +getComputedStyle(l).opacity < 1;
+    const shown = !!l && /lost/i.test(l.textContent) && +getComputedStyle(l).opacity < 1;
     fftCh[1].lostSince = new Map();
     return shown;
   }), "a lost pick reads greyed as lost");

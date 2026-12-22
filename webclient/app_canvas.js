@@ -48,8 +48,8 @@ scope.addEventListener("pointerdown", ev => {
     // TRLC-LINKS: REQ-DSO-202
     const near = (a, b) => Math.abs(a - b) < 0.025;
     let drag = null;
-    if (near(p.y, cur.v1)) drag = "v1"; else if (near(p.y, cur.v2)) drag = "v2";
-    else if (near(p.x, cur.t1)) drag = "t1"; else if (near(p.x, cur.t2)) drag = "t2";
+    if (curShows("v")) { if (near(p.y, cur.v1)) drag = "v1"; else if (near(p.y, cur.v2)) drag = "v2"; }
+    if (!drag && curShows("t")) { if (near(p.x, cur.t1)) drag = "t1"; else if (near(p.x, cur.t2)) drag = "t2"; }
     if (drag) {
       cur.drag = drag;
       scope.setPointerCapture(ev.pointerId);
@@ -135,14 +135,33 @@ nav.addEventListener("pointermove", ev => {
   scheduleRender();
 });
 nav.addEventListener("pointerup", () => navDrag.active = false);
+// the overview by keyboard: arrows pan a tenth of the window (Shift: a whole
+// one), + and - zoom about its middle, Home and Enter reset. Nothing is sent
+// to the scope.
+// TRLC-LINKS: REQ-DSO-202, REQ-DSO-317, REQ-DSO-320
+nav.addEventListener("keydown", (ev) => {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey || (view.mode !== "YT" && view.mode !== "FFT")) return;
+  const w = navWin(), s = w.b - w.a, c = (w.a + w.b) / 2;
+  let na = w.a, ns = s;
+  if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") na = w.a + (ev.key === "ArrowLeft" ? -1 : 1) * s * (ev.shiftKey ? 1 : 0.1);
+  else if (ev.key === "+" || ev.key === "=") { ns = Math.max(1e-5, s / 2); na = c - ns / 2; }
+  else if (ev.key === "-") { ns = Math.min(1, s * 2); na = c - ns / 2; }
+  else if (ev.key === "Home" || ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); $("resetZoom").click(); return; }
+  else return;
+  ev.preventDefault(); ev.stopPropagation();
+  if (view.mode === "YT") userZoomed = true;
+  na = Math.max(0, Math.min(1 - ns, na));
+  w.a = na; w.b = na + ns;
+  clearPersist(); redraw();
+});
 nav.addEventListener("dblclick", () => {
-  if (view.mode === "FFT") { view.fwin.a = 0; view.fwin.b = 1; redraw(); }
+  if (view.mode === "FFT") fftSpan();
   else goHome();
 });
 
 scope.addEventListener("dblclick", () => {
   if (view.mode === "YT") goHome();
-  else if (view.mode === "FFT") { view.fwin.a = 0; view.fwin.b = 1; redraw(); }
+  else if (view.mode === "FFT") fftSpan();
 }); // reset zoom to full
 scope.addEventListener("wheel", ev => {
   if (view.mode === "FFT") { // zoom the frequency axis about the pointer; shift = pan

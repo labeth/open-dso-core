@@ -44,6 +44,21 @@ function drawNavTrace(cols, color) {
   navCtx.globalAlpha = 1;
 }
 
+// navWindow marks the shown part of the record, x0..x1: the rest is shaded,
+// the window outlined with a handle at each end.
+// TRLC-LINKS: REQ-DSO-071, REQ-DSO-310
+function navWindow(x0, x1) {
+  const g = navCtx, a = Math.max(0, x0), b = Math.min(NW, x1), h = 14 * dpr;
+  g.fillStyle = "rgba(5,11,20,.68)";
+  if (a > 0) g.fillRect(0, 0, a, NH);
+  if (b < NW) g.fillRect(b, 0, NW - b, NH);
+  g.fillStyle = "rgba(131,206,246,.13)"; g.fillRect(a, 0, Math.max(1, b - a), NH);
+  g.strokeStyle = "#8fd7ff"; g.lineWidth = dpr;
+  g.strokeRect(a + .5, .5, Math.max(1, b - a - 1), NH - 1);
+  g.fillStyle = "#96d9fc";
+  for (const x of [a, b]) g.fillRect(Math.max(0, Math.min(NW - 4 * dpr, x - 2 * dpr)), NH / 2 - h / 2, 4 * dpr, h);
+}
+
 // The navigator overview redraws fully each frame on the GPU (no offscreen-canvas
 // cache: a full-record downsample is a few hundred batched fillRects — cheap on
 // WebGL, and a GL canvas can't be blit-cached the way a 2D one was).
@@ -66,13 +81,7 @@ function drawNavFFT() {
     }
     navCtx.globalAlpha = 1;
   }
-  // viewport rectangle = the visible frequency window
-  const x0 = view.fwin.a * NW, x1 = view.fwin.b * NW;
-  navCtx.fillStyle = "rgba(255,159,46,.13)"; navCtx.fillRect(x0, 0, x1 - x0, NH);
-  navCtx.strokeStyle = "rgba(255,159,46,.85)"; navCtx.lineWidth = 1;
-  navCtx.strokeRect(x0 + .5, .5, Math.max(1, x1 - x0 - 1), NH - 1);
-  navCtx.fillStyle = "rgba(255,159,46,.95)";
-  navCtx.fillRect(x0 - 1, 0, 2, NH); navCtx.fillRect(x1 - 1, 0, 2, NH);
+  navWindow(view.fwin.a * NW, view.fwin.b * NW); // the visible frequency window
 }
 
 // TRLC-LINKS: REQ-DSO-071
@@ -84,19 +93,13 @@ function drawNavYT() {
     for (const n of chanNums().reverse()) if (chanShown(n)) drawNavTrace(frame["c" + n], chanColor(n));
   }
   drawNavDecode(); // decode tokens across the WHOLE record (small-window view)
-  // viewport rectangle = the visible [a,b] window.
-  const x0 = view.win.a * NW, x1 = view.win.b * NW;
-  navCtx.fillStyle = "rgba(255,159,46,.13)"; navCtx.fillRect(x0, 0, x1 - x0, NH);
-  navCtx.strokeStyle = "rgba(255,159,46,.85)"; navCtx.lineWidth = 1;
-  navCtx.strokeRect(x0 + .5, .5, Math.max(1, x1 - x0 - 1), NH - 1);
-  navCtx.fillStyle = "rgba(255,159,46,.95)";
-  navCtx.fillRect(x0 - 1, 0, 2, NH); navCtx.fillRect(x1 - 1, 0, 2, NH);
+  navWindow(view.win.a * NW, view.win.b * NW); // the visible window
 }
 
 // TRLC-LINKS: REQ-DSO-071
 function drawNav() {
   if (nav.style.display === "none" || !NAVR || NAVR.lost()) return;
-  NAVR.begin("#05080c");            // clears to the navigator background
+  NAVR.begin("#060b11");            // clears to the navigator background
   if (view.mode === "FFT") drawNavFFT();
   else drawNavYT();
   NAVR.end();

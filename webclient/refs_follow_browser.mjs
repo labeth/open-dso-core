@@ -28,7 +28,7 @@ run(async (t) => {
   t.ok(await po.text("refInfoA") === "empty" && await po.text("refInfoB") === "empty", "both slots start empty");
   let r = await post("/api/sheets/action", { row: "cmp.store_a", action: "store" });
   t.ok(r && r.ok, "the scope stores REF A (its COMPARE row, as the phone runs it): " + JSON.stringify(r));
-  await t.until(async () => /^C1\+C2 · 500 µs\/div/.test(await po.text("refInfoA")) && await po.hasClass("refShowA", "on"),
+  await t.until(async () => /^CH1\+CH2 · 500 µs\/div/.test(await po.text("refInfoA")) && await po.hasClass("refShowA", "on"),
     "the page shows the scope's REF A, shown: " + await po.text("refInfoA"), RT);
   t.ok(await po.eval(() => refs.A && refs.A.c1.length === 800 && refs.A.gen > 0), "…its 800 screen columns, as the LCD holds them");
   await t.until(async () => (await page.evaluate(() => [...document.querySelectorAll("#diffBody tr[data-ref='A'] td")].map((c) => c.textContent))).length === 6,
@@ -38,7 +38,7 @@ run(async (t) => {
 
   await po.click("refSaveB");
   await t.until(async () => /^holds C1 and C2 at /.test(((await row("cmp.store_b")) || {}).Text || ""), "Save B on the page stores REF B on the scope (the phone's row says so)", RT);
-  await t.until(async () => /^C1\+C2/.test(await po.text("refInfoB")), "…and the page shows it", RT);
+  await t.until(async () => /^CH1\+CH2/.test(await po.text("refInfoB")), "…and the page shows it", RT);
   await po.click("refShowB");
   await t.until(async () => ((await row("cmp.show_b")) || {}).Value === 0, "Show on the page hides REF B on the scope", RT);
   r = await post("/api/sheets/set", { row: "cmp.show_b", value: 1 });

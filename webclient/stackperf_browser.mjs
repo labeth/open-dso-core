@@ -8,7 +8,7 @@
 // cold≈warm and the ratio collapses toward 1. Machine-independent by design.
 // SKIP/exit 0 when the browser is absent.
 import path from "node:path";
-import { findPlaywright } from "./scope_po.mjs";
+import { findPlaywright, patient } from "./scope_po.mjs";
 
 const URL = process.argv[2];
 if (!URL) { console.log("SKIP: no URL argument"); process.exit(0); }
@@ -27,7 +27,7 @@ let fails = 0;
 const ok = (c, m) => { console.log((c ? "ok  - " : "FAIL- ") + m); if (!c) fails++; };
 
 try {
-  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const page = patient(await browser.newPage({ viewport: { width: 1400, height: 900 } }));
   page.on("pageerror", e => { console.log("PAGEERROR:", e.message); fails++; });
   await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
   await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.c1 && frame.c1.length > 0, null, { timeout: 15000 });

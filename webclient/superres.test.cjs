@@ -681,13 +681,13 @@ function frame(n, period, shift, noise, amp, harmonics) {
   // TRLC-LINKS: REQ-DSO-019, REQ-DSO-181
   const pat=i=>128+45*Math.sin(i*.001)+20*Math.sin(i*.007)+12*Math.sin(i*.0003);
   for(let i=0;i<L;i++){sig[1000+i]=pat(i);sig[65012+i]=pat(i);}
-  const started=performance.now();
+  const started=process.cpuUsage(); // the work itself, whatever else the host runs
   const st=srNew(N,2);st.align=0;st.kernel="interp";
   check("evt long: seed",srSeedRef(st,sig,sig,-1,{lo:1000,hi:1000+L}));
   const before=st.hits;
   srGateFeed(st,sig,sig,{hitCenters:[65000],centerR:4340});
   check("evt long: timestamp refined and byte accumulated",st.hits===before+1);
-  check("evt long: bounded interactive work",performance.now()-started<2000);
+  check("evt long: bounded interactive work",process.cpuUsage(started).user<2e6);
 }
 
 if (fails) { console.log(fails + " FAILURES"); process.exit(1); }

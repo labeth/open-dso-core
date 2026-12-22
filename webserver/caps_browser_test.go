@@ -213,11 +213,11 @@ func TestCapsBrowser(t *testing.T) {
 			t.Fatalf("C%d: %+v %v", k, a, err)
 		}
 	}
-	want := []string{"C1=0", "C2=1", "C3=2", "C4=3"}
+	want := []string{"CH1=0", "CH2=1", "CH3=2", "CH4=3"}
 	if !reflect.DeepEqual(w.Source, want) || !reflect.DeepEqual(w.ZmCh, want) {
 		t.Fatalf("source %v, mask channel %v", w.Source, w.ZmCh)
 	}
-	if want := []string{"C1=1", "C2=2", "C3=3", "C4=4"}; !reflect.DeepEqual(w.DecScl, want) || !reflect.DeepEqual(w.EjCh, want) {
+	if want := []string{"CH1=1", "CH2=2", "CH3=3", "CH4=4"}; !reflect.DeepEqual(w.DecScl, want) || !reflect.DeepEqual(w.EjCh, want) {
 		t.Fatalf("decode %v, eye %v", w.DecScl, w.EjCh)
 	}
 	if w.MeasCh[0] != "Both=0" || len(w.MeasCh) != 5 {
@@ -229,10 +229,10 @@ func TestCapsBrowser(t *testing.T) {
 	if !reflect.DeepEqual(w.Toggles, []string{"tC1", "tC2", "tC3", "tC4"}) || !reflect.DeepEqual(w.Shown, []bool{true, true, true, false}) {
 		t.Fatalf("toggles %v shown %v", w.Toggles, w.Shown)
 	}
-	if w.VgCells != 9*5 || !strings.Contains(w.Meas, `data-meas="4:Vpp"`) || !strings.Contains(w.Quick, `class="hd cc4"`) {
+	if w.VgCells != 6*5 || !strings.Contains(w.Meas, `data-meas="4:Vpp"`) || !strings.Contains(w.Quick, `class="cc4"`) {
 		t.Fatalf("vertical cells %d, tables %s %s", w.VgCells, w.Quick, w.Meas)
 	}
-	if !slices.Contains(w.CursorRows, "C4 A / B") || !slices.Contains(w.CursorRows, "ΔV C3") {
+	if !slices.Contains(w.CursorRows, "CH4") || !slices.Contains(w.CursorRows, "ΔV") {
 		t.Fatalf("cursor rows %v", w.CursorRows)
 	}
 	if !slices.ContainsFunc(w.Requests, func(r string) bool { return strings.HasPrefix(r, `POST /api/set {"control":"vdiv","ch":3,`) }) {
@@ -276,20 +276,20 @@ func checkTwoChannelAreas(t *testing.T, p pageRun) {
 	if a.XYOpts != nil || !reflect.DeepEqual(a.XYPair, []int{1, 2}) {
 		t.Errorf("X-Y %v %v", a.XYOpts, a.XYPair)
 	}
-	if !a.Peaks || a.PkSub != "CH2" || !reflect.DeepEqual(a.SpgCh, []string{"C1", "C2"}) {
+	if !a.Peaks || a.PkSub != "CH2" || !reflect.DeepEqual(a.SpgCh, []string{"CH1", "CH2"}) {
 		t.Errorf("peaks %v %q, spectrogram %v", a.Peaks, a.PkSub, a.SpgCh)
 	}
 	if a.CSVHead != "t_s,c1_v,c2_v" || a.CSVVolts != 3 || a.WAVCh != 2 || a.VCDVars != 2 {
 		t.Errorf("exports %q %d %d %d", a.CSVHead, a.CSVVolts, a.WAVCh, a.VCDVars)
 	}
-	if !reflect.DeepEqual(a.RefChans, []int{1}) || !strings.HasPrefix(a.RefInfo, "C1") {
+	if !reflect.DeepEqual(a.RefChans, []int{1}) || !strings.HasPrefix(a.RefInfo, "CH1") {
 		t.Errorf("references %v %q", a.RefChans, a.RefInfo)
 	}
 	if len(p.AllGroups) != 2 || !p.AllRows {
 		t.Errorf("All settings %v %v", p.AllGroups, p.AllRows)
 	}
-	if !reflect.DeepEqual(p.Sound.Src, []string{"C1", "C2"}) || !reflect.DeepEqual(p.Sound.Meters, []string{"C1", "C2"}) ||
-		!reflect.DeepEqual(p.Sound.Gate, []string{"Signal level", "Gate C1", "Gate C2"}) {
+	if !reflect.DeepEqual(p.Sound.Src, []string{"CH1", "CH2"}) || !reflect.DeepEqual(p.Sound.Meters, []string{"CH1", "CH2"}) ||
+		!reflect.DeepEqual(p.Sound.Gate, []string{"Signal level", "Gate CH1", "Gate CH2"}) {
 		t.Errorf("SOUND %+v", p.Sound)
 	}
 	if p.VertOver != 0 || p.Fewer != nil {
@@ -329,10 +329,10 @@ func checkFourChannelAreas(t *testing.T, w pageRun) {
 	if len(a.MathOpts) != 1+6*4+4 || a.MathFn != "c3-c4" || a.MathN == 0 || !slices.Contains(a.MathOpts, "res4") {
 		t.Errorf("math %v %q %d", a.MathOpts, a.MathFn, a.MathN)
 	}
-	if !reflect.DeepEqual(a.XYOpts, []string{"C1", "C2", "C3", "C4"}) || !reflect.DeepEqual(a.XYPair, []int{3, 4}) {
+	if !reflect.DeepEqual(a.XYOpts, []string{"CH1", "CH2", "CH3", "CH4"}) || !reflect.DeepEqual(a.XYPair, []int{3, 4}) {
 		t.Errorf("X-Y %v %v", a.XYOpts, a.XYPair)
 	}
-	if !reflect.DeepEqual(a.RefChans, []int{1, 2, 3, 4}) || !strings.HasPrefix(a.RefInfo, "C1+C2+C3+C4") {
+	if !reflect.DeepEqual(a.RefChans, []int{1, 2, 3, 4}) || !strings.HasPrefix(a.RefInfo, "CH1+CH2+CH3+CH4") {
 		t.Errorf("references %v %q", a.RefChans, a.RefInfo)
 	}
 	if a.CSVHead != "t_s,c1_v,c2_v,c3_v,c4_v" || a.CSVVolts != 5 || a.WAVCh != 4 || a.VCDVars != 4 {
@@ -341,7 +341,7 @@ func checkFourChannelAreas(t *testing.T, w pageRun) {
 	if !reflect.DeepEqual(w.AllGroups, []string{"Channel 1", "Channel 2", "Channel 3", "Channel 4"}) || !w.AllRows {
 		t.Errorf("All settings %v %v", w.AllGroups, w.AllRows)
 	}
-	if !reflect.DeepEqual(w.Sound.Src, []string{"C4", "C1"}) || !reflect.DeepEqual(w.Sound.Meters, []string{"C4", "C1"}) || len(w.Sound.Gate) != 5 {
+	if !reflect.DeepEqual(w.Sound.Src, []string{"CH4", "CH1"}) || !reflect.DeepEqual(w.Sound.Meters, []string{"CH4", "CH1"}) || len(w.Sound.Gate) != 5 {
 		t.Errorf("SOUND %+v", w.Sound)
 	}
 	if w.VertOver != 0 {
@@ -351,8 +351,8 @@ func checkFourChannelAreas(t *testing.T, w pageRun) {
 	if f == nil {
 		t.Fatal("no caps change")
 	}
-	if !reflect.DeepEqual(f.Toggles, []string{"tC1", "tC2", "tC3"}) || f.VgCells != 9*4 || !reflect.DeepEqual(f.AllGroups, []string{"Channel 1", "Channel 2", "Channel 3"}) ||
-		f.MathOpts != 1+3*4+3 || f.Gate != 4 || !reflect.DeepEqual(f.Source, []string{"C1", "C2", "C3"}) ||
+	if !reflect.DeepEqual(f.Toggles, []string{"tC1", "tC2", "tC3"}) || f.VgCells != 6*4 || !reflect.DeepEqual(f.AllGroups, []string{"Channel 1", "Channel 2", "Channel 3"}) ||
+		f.MathOpts != 1+3*4+3 || f.Gate != 4 || !reflect.DeepEqual(f.Source, []string{"CH1", "CH2", "CH3"}) ||
 		!reflect.DeepEqual(f.Keys, []string{"1", "2", "3"}) || f.Stale != 0 {
 		t.Errorf("after a caps document of three channels: %+v", *f)
 	}

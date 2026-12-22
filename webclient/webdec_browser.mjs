@@ -6,14 +6,14 @@
 // server has played every stream, and prints the worker's last status per
 // stream ("STAT {json}"). Output protocol: "SKIP: ..." when the browser is
 // absent, else "ALL PASS".
-import { findPlaywright, run } from "./scope_po.mjs";
+import { findPlaywright, run, patient } from "./scope_po.mjs";
 
 run(async (t) => {
   const base = process.argv[2];
   const { chromium } = (await import(findPlaywright())).default;
-  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--use-gl=egl", "--enable-gpu", "--ignore-gpu-blocklist"] });
   t.browser = browser;
-  const page = await browser.newPage();
+  const page = patient(await browser.newPage());
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

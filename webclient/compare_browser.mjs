@@ -26,10 +26,10 @@ run(async (t) => {
   await page.click("#tab-compare");
   t.ok(/Save and show a reference/.test(await po.text("diffBody")), "with no reference the readout says what to do");
   await po.click("refSaveA"); // the scope stores it; the page shows the scope's REF A
-  await t.until(async () => /C1\+C2/.test(await po.text("refInfoA")), "Save A stores both channels on the scope", 6000);
+  await t.until(async () => /CH1\+CH2/.test(await po.text("refInfoA")), "Save A stores both channels on the scope", 6000);
   await t.until(async () => (await diff(page)).filter((r) => r.ref === "A" && r.cells.length === 3).length === 2, "REF A is compared with C1 and C2", 3000);
   const d0 = await diff(page);
-  const a1 = d0.find((r) => r.head === "REF A vs C1");
+  const a1 = d0.find((r) => r.head === "REF A vs CH1");
   t.ok(a1 && /^0 V \(0\.00 div\)$/.test(a1.cells[0]) && a1.cells[2] === "100.0 %", "identical captures: max |Δ| 0, 100 % within 0.5 div: " + JSON.stringify(a1));
   await po.click("refShowA");
   await t.until(async () => (await diff(page)).every((r) => r.ref !== "A"), "a hidden reference leaves the readout", 6000);
@@ -80,7 +80,7 @@ run(async (t) => {
   await t.until(async () => /The scope is averaging 64 captures/.test(await po.text("masterStat")), "the pane follows the scope's stack", 4000);
   rowText = "REF A: 64 x C1";
   await t.until(async () => /master ×64/.test(await po.text("refInfoA")), "the scope's REF A is this page's REF A, \"master ×64\"", 6000);
-  t.ok(/Master ×64 of C1 stored as REF A/.test(await po.text("masterStat")), "the pane says what was done: " + await po.text("masterStat"));
+  t.ok(/Master ×64 of CH1 stored as REF A/.test(await po.text("masterStat")), "the pane says what was done: " + await po.text("masterStat"));
   await t.until(async () => (await diff(page)).some((r) => r.ref === "A"), "the master is compared with the live trace", 3000);
   t.ok(await po.text("masterBtn") === "Stack master…" && !(await po.hasClass("masterBtn", "on")), "the button is ready again");
   // Esc cancels: the scope's stack is cancelled

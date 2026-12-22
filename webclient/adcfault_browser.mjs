@@ -13,6 +13,6 @@ run(async (t) => {
   await po.waitFor(() => typeof st !== "undefined" && st && st.adc_fault);
   await t.until(async () => /ADC fault: converter E2 not converting - restart the scope/.test(await po.statusLine()),
     "the status line names the converter: " + await po.statusLine(), 8000);
-  await po.eval(() => { delete st.adc_fault; updateStatusLine(); });
+  await po.eval(() => { st = { ...st }; delete st.adc_fault; updateStatusLine(); });
   t.ok(!/ADC fault/.test(await po.statusLine()), "a status without the fault shows none");
 });

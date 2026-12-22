@@ -7,7 +7,7 @@
 // reach); at the end the render loop must still be alive (seq advancing).
 // SKIP/exit 0 when the browser is absent.
 import path from "node:path";
-import { findPlaywright } from "./scope_po.mjs";
+import { findPlaywright, patient } from "./scope_po.mjs";
 
 const URL = process.argv[2];
 const SEED = +(process.argv[3] || 1337);
@@ -20,7 +20,7 @@ let chromium;
 try { ({ chromium } = (await import(pwPath)).default); }
 catch (e) { console.log("SKIP: cannot load playwright:", e.message); process.exit(0); }
 let browser;
-try { browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] }); }
+try { browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--use-gl=egl", "--enable-gpu", "--ignore-gpu-blocklist"] }); }
 catch (e) { console.log("SKIP: cannot launch chromium:", e.message); process.exit(0); }
 
 // mulberry32: reproducible chaos — the failing seed is the repro recipe
@@ -34,7 +34,7 @@ let fails = 0;
 // TRLC-LINKS: REQ-DSO-180
 const ok = (c, m) => { console.log((c ? "ok  - " : "FAIL- ") + m); if (!c) fails++; };
 try {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+  const page = patient(await browser.newPage({ viewport: { width: 1500, height: 950 } }));
   const errs = [];
   page.on("pageerror", e => errs.push(e.message));
   await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });

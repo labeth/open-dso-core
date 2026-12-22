@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http/httptest"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +35,7 @@ type pageLoad struct {
 		Why, Pick       string
 		Type, Setting   string
 		Value           float64
+		Sent            []float64
 	} `json:"trig"`
 	Errors []string `json:"errors"`
 	Failed []string `json:"failed"`
@@ -84,8 +86,13 @@ func TestPageBrowser(t *testing.T) {
 	}
 	// The trigger's types from caps: the fake board runs edge and pulse.
 	if tr := p.Trig; tr == nil || tr.Types != 18 || tr.Disabled != 16 || !strings.Contains(tr.Why, "node") ||
-		tr.Pick != "pulse" || tr.Type != "pulse" || tr.Value != 0.125 {
+		tr.Pick != "pulse" || tr.Type != "pulse" || math.Abs(tr.Value-0.125) > 1e-3 {
 		t.Fatalf("trigger %+v", p.Trig)
+	}
+	// the page sends what was typed, once; the scope rounds the level to its own
+	// grid (LevelGrid), so its status may read a hair beside it
+	if tr := p.Trig; tr.Setting == "level" && !slices.Equal(tr.Sent, []float64{0.125}) {
+		t.Fatalf("the level typed as 0.125 was sent as %v", tr.Sent)
 	}
 	if st := r.m.State(); st.Trigger.Type.String() != "pulse" {
 		t.Fatalf("instrument trigger %v", st.Trigger.Type)

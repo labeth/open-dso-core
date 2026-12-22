@@ -41,7 +41,7 @@ function ctx(extra) {
   assert.equal(c.sndLaneOf(3), 0, "C4 is on lane 0");
   assert.equal(c.sndLaneOf(0), 1, "C1 on lane 1");
   assert.equal(c.sndLaneOf(2), 0, "C3 is in no lane: the first");
-  assert.equal(c.sndLaneName(0), "C4");
+  assert.equal(c.sndLaneName(0), "CH4");
   c.snd = {};
   assert.equal(c.sndLaneOf(1), 1, "no lanes named: C1 and C2");
 }

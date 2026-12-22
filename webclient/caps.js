@@ -58,8 +58,13 @@ function chanNums() { return caps.channels.map((c) => c.ch + 1); }
 // TRLC-LINKS: REQ-DSO-204
 function chanName(n) {
   const c = caps.channels[n - 1];
-  return (c && c.name) || "C" + n;
+  return chanLabel((c && c.name) || "C" + n);
 }
+
+// chanLabel is a channel's name as the page writes it: the C1 of the
+// scope's caps and settings reads CH1, as the keys on the front panel do.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-308
+function chanLabel(name) { return String(name).replace(/^C(\d+)$/, "CH$1"); }
 
 // chanColorCache holds each channel's colour token as computed once.
 const chanColorCache = {};
@@ -298,13 +303,21 @@ function capsAcq() {
       const o = document.createElement("option"); o.value = cur; o.textContent = fmtDepth(+cur); md.appendChild(o); md.value = cur;
     }
   }
+  // shown at the timebases it works at (app_core.js updateAcqN)
   const ets = $("ets"), fe = feature("ets");
-  if (ets) { ets.hidden = !fe.ok; ets.title = fe.ok ? "Equivalent-time sampling (≤50 ns/div)" : "ETS: " + (fe.why || "unavailable"); }
+  if (ets) { ets.title = fe.ok ? "Equivalent-time sampling (≤50 ns/div)" : "ETS: " + (fe.why || "unavailable"); }
+  // the DL+'s memory limits lead its inspector
+  const side = WS_LAYOUT.scope.side, first = capsIsDL();
+  if ((side[0] === "p-acq") !== first) {
+    side.splice(side.indexOf("p-acq"), 1);
+    if (first) side.unshift("p-acq"); else side.push("p-acq");
+    if (ws.cur === "scope") placePanes("scope");
+  }
   const note = $("capsNote");
   if (note) {
     let t = "";
     if (capsIsDL()) t = "DL+ uses on-chip memory. Deep SRAM, BUS Stream and Sound are unavailable. BUS packets remain available.";
-    else if (capsOnChipOnly()) t = "This scope records in on-chip memory (" + fmtDepth(max) + " points); the SRAM depths are unavailable.";
+    else if (capsOnChipOnly() && md) md.title = "This scope records in on-chip memory (" + fmtDepth(max) + " points); the SRAM depths are unavailable.";
     note.textContent = t;
     note.hidden = !t;
   }
@@ -364,7 +377,7 @@ function setChanOptions(el, base, seg) {
   if (!el) return;
   const nums = chanNums(), tag = seg ? "button" : "option";
   // TRLC-LINKS: REQ-DSO-1004
-  const isChan = (o) => /^C\d+$/.test(o.textContent.trim());
+  const isChan = (o) => /^CH?\d+$/.test(o.textContent.trim());
   const have = [...el.querySelectorAll(":scope > " + tag)].filter(isChan);
   if (have.length === nums.length && have.every((o, i) => o.textContent.trim() === chanName(nums[i]))) return;
   const keep = el.value;
@@ -388,12 +401,12 @@ function trigLists() {
   if (src) {
     const names = caps.trigger.sources;
     const cur = [...src.querySelectorAll(":scope > button")].map((b) => b.textContent.trim());
-    if (cur.join() !== names.join()) {
+    if (cur.join() !== names.map(chanLabel).join()) {
       const keep = src.value;
       src.innerHTML = "";
       names.forEach((name, i) => {
         const b = document.createElement("button");
-        b.type = "button"; b.setAttribute("role", "radio"); b.dataset.value = String(i); b.textContent = name;
+        b.type = "button"; b.setAttribute("role", "radio"); b.dataset.value = String(i); b.textContent = chanLabel(name);
         const n = caps.channels.findIndex((c) => c.name === name) + 1;
         if (n > 0) b.className = "cc" + n;
         src.appendChild(b);
@@ -554,6 +567,7 @@ function chanLayout() {
   // V/div list and the wheel remain)
   const strip = $("strip");
   if (strip) strip.classList.toggle("is-n", cols > 3);
+  $("quickBody").classList.toggle("is-n", chanNums().length > 2);
 }
 
 if (typeof module !== "undefined") {

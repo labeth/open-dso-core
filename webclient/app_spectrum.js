@@ -24,7 +24,7 @@ function specViewChanged(v) {
   for (const id of ["pkCh", "fftClear"]) $(id).hidden = v === "BODE";
   $("fftN").closest("label").hidden = v === "BODE";
   if (v === "BODE") $("pkSub").textContent = "";
-  $("tPersist").hidden = true; // no afterglow on a spectrum (shown again on leaving)
+  $("tPersist").hidden = true; $("tCursors").hidden = v !== "YT"; $("freeze").hidden = v === "BODE"; // no afterglow on a spectrum (shown again on leaving)
   specTimeSub();
   $("roTdiv").hidden = v === "BODE";
   $("spgStats").hidden = v !== "SPG";
@@ -40,7 +40,7 @@ WS_HOOKS.push({
   leave(prev) {
     if (prev !== "spectrum") return;
     if (spg.armed && specArmedSpg) { $("spgArm").click(); specArmedSpg = false; }
-    $("tPersist").hidden = false;
+    $("tPersist").hidden = $("tCursors").hidden = $("freeze").hidden = false;
   },
   // TRLC-LINKS: REQ-DSO-216
   view(id, v) { if (id === "spectrum") specViewChanged(v); },
@@ -122,9 +122,8 @@ function specReadout() {
     if (st && st.bode_mode > 0 && st.bode_valid) rows.push(["Live", eng(st.bode_freq_hz, "Hz", 3) + " · " + st.bode_gain_db.toFixed(2) + " dB · " + st.bode_phase_deg.toFixed(1) + "°"]);
   } else {
     const ch = pkChannel(), spec = specMemo[ch] && specMemo[ch].spec;
-    const nyq = displayNyq(), fw = view.fwin;
     rows.push(["Source", "CH" + ch + (chOn(ch) ? "" : " (off)")]);
-    rows.push(["Visible range", eng(fw.a * nyq, "Hz", 3).replace(/ Hz$/, "") + " – " + eng(fw.b * nyq, "Hz", 3)]);
+    rows.push(["Visible range", fftRangeText()]);
     rows.push(["Window", "Hann"]);
     if (spec) {
       rows.push(["Resolution", eng(spec.binHz, "Hz", 3) + " · " + spec.points + " pt"]);
@@ -137,7 +136,7 @@ function specReadout() {
       }
     }
     // the transform's rate, as the LCD's "fs": the record's, over the block mean
-    if (spec && spec.fs > 0) rows.push(["Rate", eng(spec.fs, "Sa/s", 4)]);
+    if (spec && spec.fs > 0) rows.push(["Rate", engTrim(spec.fs, "S/s")]);
     if (spec && spec.half < spec.points / 2) rows.push(["Band", "the decimation filter's"]);
     if (v === "SPG" && spg.sg) rows.push(["Waterfall", spg.sg.rows + " / " + spg.sg.h + " rows, newest on top"]);
   }

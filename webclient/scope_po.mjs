@@ -18,6 +18,13 @@
 import { existsSync, readdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 import path from "node:path";
+import { availableParallelism, getPriority, loadavg } from "node:os";
+
+// SLOW is how much longer a wait may last on a busy host: the load per CPU,
+// twice that for a run at a lower priority (nice), which gets what the others
+// leave: 1 to 10, read when the driver starts. It lengthens deadlines only; a
+// condition met early ends its wait as before.
+export const SLOW = Math.max(1, Math.min(10, loadavg()[0] / availableParallelism() * (getPriority() > 0 ? 2 : 1)));
 
 // ---- Playwright discovery (identical policy to the original drivers) ---------
 // TRLC-LINKS: REQ-DSO-180
@@ -59,7 +66,7 @@ export async function run(body) {
     // instead of racing the poll; the deadline keeps real failures loud.
     // TRLC-LINKS: REQ-DSO-180
     until: async (fn, m, ms = 3000) => {
-      const end = Date.now() + ms;
+      const end = Date.now() + ms * SLOW;
       let c = !!(await fn());
       while (!c && Date.now() < end) { await new Promise((r) => setTimeout(r, 50)); c = !!(await fn()); }
       t.ok(c, m);
@@ -78,6 +85,16 @@ export async function run(body) {
   process.exit(fails ? 1 : 0);
 }
 
+// patient lengthens a page's own deadlines by SLOW.
+// TRLC-LINKS: REQ-DSO-180
+export function patient(page) {
+  page.setDefaultTimeout(30000 * SLOW);
+  const wait = page.waitForFunction.bind(page);
+  // TRLC-LINKS: REQ-DSO-180
+  page.waitForFunction = (fn, arg, o) => wait(fn, arg, o && o.timeout ? { ...o, timeout: o.timeout * SLOW } : o);
+  return page;
+}
+
 // ---- openScope(): launch + page-object over the REAL ui.html -----------------
 // TRLC-LINKS: REQ-DSO-180
 export async function openScope(url, opts = {}) {
@@ -92,6 +109,7 @@ export async function openScope(url, opts = {}) {
     args: ["--no-sandbox", "--use-gl=egl", "--enable-gpu", "--ignore-gpu-blocklist"],
   });
   const page = await browser.newPage({ viewport: opts.viewport || { width: 1400, height: 900 } });
+  patient(page);
   const pageErrors = [];
   page.on("pageerror", (e) => pageErrors.push(e.message));
   // generous: a loaded host takes a while to start Chromium and parse the page

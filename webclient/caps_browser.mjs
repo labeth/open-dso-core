@@ -3,7 +3,7 @@
 // for, as JSON, for webserver.TestCapsBrowser to compare: the requests it
 // made, the channel lists, the measurement and cursor tables and the frame
 // it draws. Prints SKIP when no browser is available.
-import { findPlaywright, pageObject } from "./scope_po.mjs";
+import { findPlaywright, pageObject, patient } from "./scope_po.mjs";
 
 const url = process.argv[2];
 const pw = findPlaywright();
@@ -13,7 +13,7 @@ let browser;
 try {
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--use-gl=egl", "--enable-gpu", "--ignore-gpu-blocklist"] });
 } catch (e) { console.log("SKIP " + e.message.split("\n")[0]); process.exit(0); }
-const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+const page = patient(await browser.newPage({ viewport: { width: 1400, height: 900 } }));
 const errors = [], requests = new Set();
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("request", (r) => {
@@ -56,7 +56,11 @@ await page.goto(url, { waitUntil: "domcontentloaded" });
 await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.c1 && document.getElementById("tdiv").options.length > 0, null, { timeout: 15000 });
 await page.waitForTimeout(1500); // the caps a status names are read and applied
 const po = pageObject(page);
-await po.click("tCursors");
+await po.ws("measure"); // the cursor table is MEASURE's: a column per channel
+await po.click("curVolt");
+await page.waitForTimeout(300);
+const cursorRows = await page.evaluate(() => [...document.querySelectorAll("#curBody th")].map((th) => th.textContent));
+await po.ws("scope");
 const n = await page.evaluate(() => chanNums().length);
 // the last channel's V/div steps and its display toggles
 await po.click("vdiv" + n + "Up");
@@ -77,7 +81,6 @@ const out = await page.evaluate(() => {
     ttypeDisabled: [...document.querySelectorAll("#ttype > button")].map((b) => b.disabled),
     quick: document.getElementById("quickBody").innerHTML.replace(/>[^<]*</g, "><"),
     meas: document.getElementById("measBody").innerHTML.replace(/>[^<]*</g, "><"),
-    cursorRows: [...document.querySelectorAll("#curBody th")].map((th) => th.textContent),
     vgCells: document.querySelector(".vg").children.length,
     // the header names the project in bold and the model under it; the
     // firmware's name is the model line's title ("<name> on the <model>")
@@ -145,7 +148,8 @@ const allGroups = await page.evaluate(() => [...document.querySelectorAll("#allL
 const allRows = await page.evaluate((k) => ["tC", "vdiv", "cpl", "inv"].every((p) => !!document.querySelector(`#allList .ar[data-entry="${p}${k}"]`)), last);
 await po.click("allClose");
 // SOUND tuned to the last channel: the lanes it streams name its choices
-await po.ws("sound");
+// (a scope without SOUND keeps the workspace on its tab: opened from the page)
+if (await page.evaluate(() => !!soundNA())) await page.evaluate(() => setWs("sound")); else await po.ws("sound");
 if (wide) soundLanes = [last - 1, 0];
 await page.evaluate((k) => document.querySelector(`#sndCh > button[data-value="${k - 1}"]`).click(), last);
 await page.waitForTimeout(1500);
@@ -155,7 +159,7 @@ const sound = await page.evaluate(() => ({
   gate: [...document.getElementById("sndGate").options].map((o) => o.textContent),
 }));
 await po.ws("scope");
-Object.assign(out, { vertOver: vert.over, areas, allGroups, allRows, sound });
+Object.assign(out, { cursorRows, vertOver: vert.over, areas, allGroups, allRows, sound });
 // a caps document of fewer channels takes the last one's controls away
 if (wide) {
   const fewer = Object.assign({}, capsDoc, { caps_gen: 99, channels: capsDoc.channels.slice(0, 3) });
