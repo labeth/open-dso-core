@@ -140,56 +140,100 @@ export async function openScope(url, opts = {}) {
   return { browser, page, pageErrors, po: pageObject(page), close: () => browser.close() };
 }
 
-// paneOverflows walks every workspace and names each thing in a pane that its
-// pane cuts off or whose text needs more than its box. steps are the window's
-// width and how far apart the letters are set, in em: a system font wider than
-// this machine's. A text that ends in an ellipsis and a box that scrolls in
-// itself are meant to.
+// ---- does every text fit? -----------------------------------------------------
+// fitFaults runs in the page: what the boxes on screen (roots, a selector) do
+// not show whole. A box's edge must not cut a thing off, and a text must have
+// the room it needs, a field's and a list's shown text too. An ellipsis may
+// shorten a name, when a tooltip (touch: a label) has all of it; it may never
+// hide a number or its unit. What scrolls in a box of its own is reached there.
+// TRLC-LINKS: REQ-DSO-308
+export function fitFaults(roots) {
+  const out = [], pen = document.createElement("canvas").getContext("2d");
+  // TRLC-LINKS: REQ-DSO-308
+  const plain = (t) => (t || "").replace(/\s+/g, " ").trim();
+  // TRLC-LINKS: REQ-DSO-308
+  const scrolls = (cs) => /auto|scroll/.test(cs.overflowX) && !/auto|scroll/.test(cs.overflowY); // sideways by design
+  // TRLC-LINKS: REQ-DSO-308
+  const name = (e, text) => {
+    const x = e.closest("[id]");
+    return `#${x ? x.id : ""}${x === e ? "" : ` ${e.tagName.toLowerCase()}.${e.className}`} "${plain(text).slice(0, 40)}"`;
+  };
+  // a number that stands alone or with a unit; CH1, REF A and H3 are names
+  // TRLC-LINKS: REQ-DSO-308
+  const value = (t) => /(^|[^\p{L}\d])[\d.,]*\d/u.test(t);
+  // TRLC-LINKS: REQ-DSO-308
+  const told = (e, t) => { for (let x = e; x; x = x.parentElement) if ([x.title, x.getAttribute("aria-label")].some((s) => plain(s).includes(t))) return true; return false; };
+  // TRLC-LINKS: REQ-DSO-308
+  const field = (e, cs) => { // a field's or a list's text against its box
+    const text = e.tagName === "SELECT" ? (e.selectedOptions[0] || {}).textContent : /^(checkbox|radio|range|color|file|button)$/.test(e.type) ? "" : e.value || e.placeholder;
+    if (!plain(text)) return;
+    pen.font = cs.font; pen.letterSpacing = cs.letterSpacing === "normal" ? "0px" : cs.letterSpacing;
+    const need = pen.measureText(plain(text)).width, has = e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (need > has + 1) out.push(`${name(e, text)} needs ${Math.round(need)} of ${Math.round(has)} px`);
+  };
+  // TRLC-LINKS: REQ-DSO-308
+  const walk = (e, end) => {
+    if (e.matches("svg, canvas, video, .visually-hidden") || !e.getClientRects().length) return;
+    const cs = getComputedStyle(e);
+    if (cs.visibility === "hidden") return;
+    const past = e.getBoundingClientRect().right - end;
+    if (past > 1) out.push(`${name(e, e.textContent)} ends ${Math.round(past)} px past its box`);
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) { if (e.tagName !== "TEXTAREA") field(e, cs); return; }
+    if (scrolls(cs)) return;
+    if (past <= 1 && cs.display !== "inline" && e.scrollWidth > e.clientWidth + 1) {
+      const t = plain(e.textContent);
+      if (cs.textOverflow !== "ellipsis") out.push(`${name(e, t)} needs ${e.scrollWidth} of ${e.clientWidth} px`);
+      else if (value(t)) out.push(`${name(e, t)} hides a value behind an ellipsis`);
+      else if (!told(e, t)) out.push(`${name(e, t)} is shortened and no tooltip has it whole`);
+    }
+    for (const c of e.children) walk(c, end);
+  };
+  for (const r of document.querySelectorAll(roots)) {
+    if (r.getClientRects().length) for (const c of r.children) walk(c, r.getBoundingClientRect().right);
+  }
+  return out;
+}
+
+// apartCSS sets the page's letters apart: a system font wider than this
+// machine's.
+// TRLC-LINKS: REQ-DSO-308
+export const apartCSS = (em) => `body * { letter-spacing: ${em}em !important; }`;
+
+// pageFit shows every workspace, each of its views, the editors, All settings,
+// the view list and the help, and names what does not fit there. steps are the
+// window's width and how far apart the letters are set, in em.
 // TRLC-LINKS: REQ-DSO-308, REQ-DSO-204
-export async function paneOverflows(page, steps = [[1320, 0], [1600, 0], [1320, 0.12]]) {
+export async function pageFit(page, steps = [[1320, 0], [1600, 0], [1320, 0.12]]) {
   const was = page.viewportSize(), found = [];
-  const [first, all] = await page.evaluate(() => [ws.cur, WSDEF.map((w) => w.id)]);
+  const [first, ids, lists] = await page.evaluate(() => [ws.cur, WSDEF.map((w) => w.id), Object.entries(VIEW_LISTS).map(([id, l]) => [id, l.cur(), l.views.map((v) => v[0])])]);
+  // where to look: a name, how to open it and how to leave it
+  const places = [];
+  for (const id of ids) places.push([id, (i) => setWs(i), id]);
+  // TRLC-LINKS: REQ-DSO-308
+  const view = ([i, v]) => { setWs(i); VIEW_LISTS[i].show(v); };
+  for (const [id, cur, views] of lists) {
+    for (const v of views) if (v !== cur) places.push([`${id} ${v}`, view, [id, v]]);
+    places.push([`${id} view list`, ([i, v]) => { setWs(i); VIEW_LISTS[i].show(v); viewListOpen(i); }, [id, cur], () => viewListClose()]);
+  }
+  places.push(["measure's other view", () => { setWs("measure"); measSetView(ws.measView === "stats" ? "values" : "stats"); }, null, () => measSetView(ws.measView === "stats" ? "values" : "stats")]);
+  for (const ed of ["p-horiz", "p-setups", "p-export", "p-master"]) places.push([ed, (i) => { setWs("compare"); openEditor(i); }, ed, () => closeEditor()]);
+  places.push(["All settings", () => { setWs("scope"); if ($("allcol").hidden) $("allBtn").click(); }, null, () => $("allClose").click()]);
+  places.push(["help", () => toggleHelp(true), null, () => toggleHelp(false)]);
   for (const [width, em] of steps) {
-    const style = em ? await page.addStyleTag({ content: `.pane, .pane * { letter-spacing: ${em}em !important; }` }) : null;
+    const style = em ? await page.addStyleTag({ content: apartCSS(em) }) : null;
     await page.setViewportSize({ width, height: 900 });
-    for (const id of all) {
-      await page.evaluate((i) => setWs(i), id);
+    for (const [where, open, arg, leave] of places) {
+      await page.evaluate(open, arg);
       await page.waitForTimeout(150);
-      const over = await page.evaluate(paneOverflowsNow);
-      found.push(...over.map((f) => `${id}, ${width} px, letters ${em} em apart: ${f}`));
+      const over = await page.evaluate(fitFaults, ".pane, .pop, #help .sheet, #strip, #top");
+      found.push(...over.map((f) => `${where}, ${width} px, letters ${em} em apart: ${f}`));
+      if (leave) await page.evaluate(leave);
     }
     if (style) await style.evaluate((e) => e.remove());
   }
   await page.setViewportSize(was);
   await page.evaluate((i) => setWs(i), first);
-  return found;
-}
-
-// paneOverflowsNow runs in the page: what the panes on screen cut off now.
-// TRLC-LINKS: REQ-DSO-308
-function paneOverflowsNow() {
-  const out = [], scrolls = (e) => !e.classList.contains("pb") && /auto|scroll/.test(getComputedStyle(e).overflowX);
-  // TRLC-LINKS: REQ-DSO-308
-  const name = (e) => {
-    const x = e.closest("[id]"), text = e.textContent.trim().replace(/\s+/g, " ").slice(0, 16);
-    return `#${x ? x.id : ""}${x === e ? "" : ` ${e.tagName.toLowerCase()}.${e.className}`} "${text}"`;
-  };
-  // TRLC-LINKS: REQ-DSO-308
-  const walk = (e, end) => {
-    if (e.matches("svg, .visually-hidden") || !e.getClientRects().length) return;
-    const cs = getComputedStyle(e);
-    if (cs.visibility === "hidden" || cs.position === "absolute") return;
-    const past = e.getBoundingClientRect().right - end, own = !/^(INPUT|CANVAS|TEXTAREA|SELECT)$/.test(e.tagName);
-    if (past > 1) out.push(`${name(e)} ends ${Math.round(past)} px past its pane`);
-    else if (own && cs.display !== "inline" && cs.textOverflow !== "ellipsis" && !scrolls(e) && e.scrollWidth > e.clientWidth + 1) {
-      out.push(`${name(e)} needs ${e.scrollWidth} of ${e.clientWidth} px`);
-    }
-    if (own && !scrolls(e)) for (const c of e.children) walk(c, end);
-  };
-  for (const p of document.querySelectorAll(".pane")) {
-    if (p.getClientRects().length) for (const c of p.children) walk(c, p.getBoundingClientRect().right);
-  }
-  return out;
+  return [...new Set(found)];
 }
 
 // ---- the page-object: intent methods over the UI, no per-driver DOM knowledge -

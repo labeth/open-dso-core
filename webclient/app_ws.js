@@ -697,7 +697,6 @@ function keyView(v) {
 function stripFit() {
   const s = $("strip"), steps = ["fit1", "fit2", "fit3", "fit4"];
   s.classList.remove(...steps);
-  if (s.classList.contains("is-n")) return;
   for (const c of steps) {
     if (s.scrollWidth <= s.clientWidth) return;
     s.classList.add(c);

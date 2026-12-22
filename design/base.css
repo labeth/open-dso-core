@@ -233,7 +233,7 @@ button.pc:hover { color: var(--fg); background: transparent; }
 
 /* rows */
 .r { display: flex; align-items: center; gap: 7px; min-height: 26px; flex-wrap: wrap; }
-.r > .l, .l { flex: 0 0 82px; width: 82px; font-size: 12px; color: var(--tdim); white-space: nowrap; }
+.r > .l, .l { flex: 0 0 auto; min-width: 82px; font-size: 12px; color: var(--tdim); white-space: nowrap; }
 .r > select.grow, .r > input.grow { flex: 1 1 0; }
 .r.acts { gap: 6px; }
 .l.refa { color: var(--refa); font-weight: 600; } .l.refb { color: var(--ref-b); font-weight: 600; }
@@ -241,7 +241,7 @@ button.pc:hover { color: var(--fg); background: transparent; }
 .vg .vc { display: flex; align-items: center; gap: 4px; min-width: 0; }
 /* A choice whose texts need more than their cell (a wide system font, four
    channels) takes a second row in it: never cut, never into the next cell. */
-.vg > .l { width: auto; }
+.vg > .l { min-width: 0; }
 .vg .vc > .seg { flex: 1 1 0; display: flex; flex-wrap: wrap; row-gap: 1px; min-width: 0; }
 .vg .vc > .seg > button { flex: 1 1 0; padding: 0 2px; min-width: max-content; }
 .vg .vc > .vfield { flex: 1 1 auto; }
@@ -439,7 +439,8 @@ button.agh:hover { color: var(--fg); }
 .agn { margin-left: auto; font: 500 10px/1 var(--mono); }
 .agb { padding: 3px 0 6px; }
 .ar { display: grid; grid-template-columns: 118px minmax(0, 1fr) 24px; align-items: center; column-gap: 6px; min-height: 32px; }
-.al { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--tdim); }
+.al { font-size: 12px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; color: var(--tdim); }
+#allList .seg { flex: 0 1 auto; flex-wrap: wrap; row-gap: 1px; min-width: 0; } /* a long choice takes another row, never past the column */
 .ar .ac { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; padding: 2px 0; }
 button.go { width: 24px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--tdim); }
 button.go:hover { background: var(--ctrl); color: var(--fg); }
@@ -464,11 +465,10 @@ button.go:hover { background: var(--ctrl); color: var(--fg); }
 #capsNote { margin-top: 2px; }
 #strip.is-n .sg[aria-label^="CH"] .stb { display: none; }
 #strip.is-n .sg[aria-label^="CH"] select { min-width: 64px; }
-#strip.is-n { overflow-x: auto; scrollbar-width: thin; }
 #strip.is-n .sg { padding: 0 8px; gap: 6px; }
 #strip.is-n .sg .badge { display: none; }
 #strip.is-n .sg:not(.sg-trig):not([aria-label^="CH"]) > .sgc { display: none; }
-#strip.is-n #tdiv { min-width: 72px; width: 76px; }
+#strip.is-n #tdiv { min-width: 72px; }
 .vg.vg-n .seg > button { flex: 1 1 auto; padding: 0 1px; font-size: 10px; }
 table.qt.is-n tbody td { font-size: 11px; }
 
@@ -505,6 +505,7 @@ table.pkt td.stat.bad { color: var(--err); }
 table.pkt tbody tr.is-stale td { color: var(--pend); background: transparent; box-shadow: inset 0 1px var(--pend), inset 0 -1px var(--pend); font-style: italic; }
 #busView > button.na { color: var(--muted); }
 table.pkt2 col.c-hn { width: 61px; } table.pkt2 col.c-lv { width: 87px; }
+#bodeTable th, #bodeTable td { padding-inline: 4px; }
 table.pkt2 th { overflow: hidden; text-overflow: ellipsis; }
 table.pkt2 td.ph { color: var(--tdim); }
 table.pkt2 tr.is-sel td.ph { color: var(--pick-fg); }
@@ -596,8 +597,8 @@ table.ejt td.bnd { color: var(--pend); }
 }
 @media (max-width: 1400px) {
   #top .utils #setupsBtn > .ico, #top .utils #exportBtn > .ico, #top .utils #allBtn > .ico { display: none; }
-  #strip select { min-width: 0; width: 72px; }
-  #strip #tdiv { width: 80px; }
+  #strip select { min-width: 72px; }
+  #strip #tdiv { min-width: 80px; }
   .sg { padding: 0 6px; gap: 4px; }
   .sgb { gap: 3px; }
   #strip .btn, #strip .seg > button { padding: 0 5px; }

@@ -275,7 +275,11 @@ function shellStatus() {
 
 // shellText writes an element's text only when it changes.
 // TRLC-LINKS: REQ-DSO-308
-function shellText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+function shellText(el, t) {
+  if (!el || el.textContent === t) return;
+  el.textContent = t;
+  if (el.classList.contains("ps")) el.title = t; // a pane's note may be shortened
+}
 
 // shellHold writes a text whose neighbours must stay where they are: the place
 // keeps the width of the longest text it has shown, until the window or the

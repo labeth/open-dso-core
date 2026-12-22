@@ -10,7 +10,7 @@
 // shown control is at least 44 px, every text at least 13 px, nothing
 // scrolls sideways. No console errors. SKIP/exit 0 without a browser.
 // REMOTE_SHOTS=<dir> saves screenshots of every tab and sheet.
-import { findPlaywright, run, patient } from "./scope_po.mjs";
+import { findPlaywright, fitFaults, apartCSS, run, patient } from "./scope_po.mjs";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -125,7 +125,7 @@ run(async (t) => {
 
   // the layout rules on what is shown now: targets of 44 px, text of 13 px, no sideways scroll
   // TRLC-LINKS: REQ-DSO-220
-  async function layout(P, where) {
+  async function layout(P, where, ems = [0, 0.06]) {
     const r = await P.page.evaluate(() => {
       const small = [], tiny = [];
       // TRLC-LINKS: REQ-DSO-220
@@ -147,6 +147,17 @@ run(async (t) => {
     P.ok(!r.small.length, where + ": every shown control is at least 44 px" + (r.small.length ? " - " + r.small.slice(0, 6).join(", ") : ""));
     P.ok(!r.tiny.length, where + ": no text under 13 px" + (r.tiny.length ? " - " + r.tiny.slice(0, 6).join(", ") : ""));
     P.ok(!r.side, where + ": nothing scrolls sideways");
+    // every text has its room, also (ems) where the phone's font is wider than this machine's
+    for (const em of ems) {
+      const apart = em ? await P.page.addStyleTag({ content: apartCSS(em) }) : null;
+      // the page fits its quick buttons' values when it is laid out
+      // TRLC-LINKS: REQ-DSO-220
+      const relay = async () => { await P.page.evaluate(() => dispatchEvent(new Event("resize"))); await P.page.waitForTimeout(300); };
+      if (apart) await relay();
+      const over = await P.page.evaluate(fitFaults, "#app, .sheet, .toast");
+      if (apart) { await apart.evaluate((e) => e.remove()); await relay(); }
+      P.ok(!over.length, `${where}, letters ${em} em apart: every text fits` + (over.length ? " - " + over.join("; ") : ""));
+    }
     // every shown text against what is drawn under it: 4.5:1 (3:1 large), disabled controls aside (WCAG AA)
     const low = await P.page.evaluate(() => {
       // TRLC-LINKS: REQ-DSO-220
@@ -918,11 +929,11 @@ run(async (t) => {
   {
     await ctrl("/reset");
     const P = await phone("Pixel 7", { viewport: { width: 240, height: 520 }, label: "240x520" });
-    await layout(P, "Home at 150 % zoom");
+    await layout(P, "Home at 150 % zoom", [0]);
     await P.shot("home");
     t.ok(!(await P.visible("#awake")) && await P.visible('[data-ws="compare"]'), "240 px: the five chips keep 44 px, the eye moves to Keys");
     await P.tap('[data-tabbar="keys"]');
-    await layout(P, "Keys at 150 % zoom");
+    await layout(P, "Keys at 150 % zoom", [0]);
     t.ok(P.errors.length === 0, "240x520: no console errors" + (P.errors.length ? " - " + P.errors.slice(0, 3).join(" | ") : ""));
     await P.ctx.close();
   }

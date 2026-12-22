@@ -3,7 +3,7 @@
 // for, as JSON, for webserver.TestCapsBrowser to compare: the requests it
 // made, the channel lists, the measurement and cursor tables and the frame
 // it draws. Prints SKIP when no browser is available.
-import { findPlaywright, pageObject, paneOverflows, patient } from "./scope_po.mjs";
+import { findPlaywright, pageObject, pageFit, patient } from "./scope_po.mjs";
 
 const url = process.argv[2];
 const pw = findPlaywright();
@@ -168,7 +168,7 @@ await po.ws("scope");
 Object.assign(out, { cursorRows, areas, allGroups, allRows, sound });
 out.requests = [...requests].sort();
 // every pane holds its texts, whatever the system font's width
-out.paneOver = await paneOverflows(page);
+out.paneOver = await pageFit(page);
 // a caps document of fewer channels takes the last one's controls away
 if (wide) {
   const fewer = Object.assign({}, capsDoc, { caps_gen: 99, channels: capsDoc.channels.slice(0, 3) });
@@ -193,7 +193,7 @@ if (wide) {
     stale: MIRRORS.filter((r) => !r.src.isConnected).length,
   }));
   await po.click("allClose");
-  out.paneOver.push(...(await paneOverflows(page)).map((f) => "three channels: " + f));
+  out.paneOver.push(...(await pageFit(page)).map((f) => "three channels: " + f));
 }
 out.errors = errors;
 console.log(JSON.stringify(out));
