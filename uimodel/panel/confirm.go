@@ -86,7 +86,8 @@ func (c *Controller) keyUp(key string) {
 }
 
 // confirmKey routes a key while a review is open: F1 and Menu cancel, F5
-// writes once armed, the other F-keys and the Adjust push do nothing.
+// writes once armed, the other F-keys and the pushes of the knobs a sheet
+// uses (reviewHolds) do nothing.
 // Other keys keep their jobs (handled false).
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-218, REQ-DSO-307
 func (c *Controller) confirmKey(key string) (handled bool) {
@@ -113,12 +114,24 @@ func (c *Controller) confirmKey(key string) (handled bool) {
 		c.mu.Unlock()
 		c.confirmRun(cs)
 		return true
-	case KeyF2, KeyF3, KeyF4, KeyAdjustPush:
+	case KeyF2, KeyF3, KeyF4, KeyAdjustPush, KeyHorizPosPush, KeyTdivPush:
 		c.mu.Unlock()
 		return true
 	}
 	c.mu.Unlock()
 	return false
+}
+
+// reviewHolds reports whether knob name is still while a review is open:
+// Adjust, Position and S/DIV would work the menu the review hides.
+// TRLC-LINKS: REQ-DSO-306, REQ-DSO-212
+func (c *Controller) reviewHolds(name string) bool {
+	if name != KnobAdjust && name != KnobHorizPos && name != KnobTdiv {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ui.confirm.kind != confirmNone
 }
 
 // confirmCancelText is the notice a cancelled review leaves.
