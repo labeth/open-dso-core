@@ -115,6 +115,15 @@ type Acquirer interface {
 	State() AcqState // ANY
 }
 
+// RateNoter is an Acquirer that says what holds a record of one channel at
+// the rate of more: the board combines its converters on a channel shown
+// alone, unless something else needs them.
+type RateNoter interface {
+	// RateNote is what holds the staged plan and trigger back, in a word or
+	// two ("bus trigger"); "" when nothing does. OWNER.
+	RateNote() string
+}
+
 // AutoWaiter is an Acquirer whose hardware does not sweep AUTO itself:
 // the owner forces a capture armed in AUTO that has not triggered once
 // AutoWait has passed since its arm (Force between the polls of Wait).

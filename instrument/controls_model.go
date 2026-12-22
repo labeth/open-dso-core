@@ -63,6 +63,7 @@ func (m *Model) Snapshot() Stats {
 	}
 	st, run, last, be := m.wantStats, m.run, m.last, m.backends
 	trig, bz, count := m.trig, m.busy, m.count
+	st.RateNote = m.rateNote
 	if m.haveCounter {
 		counter := m.hardwareCounter
 		st.Counter = &counter

@@ -37,18 +37,21 @@ type Stats struct {
 	TdivS         float64 `json:"tdiv_s"`
 	TdivSetS      float64 `json:"tdiv_set_s"` // the timebase asked for: a new one waits for the next capture (TdivS until then)
 	DisplayedS    float64 `json:"displayed_sdiv_s"`
-	RecordS       float64 `json:"record_s"`  // planned SRAM record duration: how long one capture takes to fill
-	TrigCode      uint16  `json:"trig_code"` // 0 = boot-inherited comparator untouched
-	OffC1         uint16  `json:"off_c1"`    // 0 = boot-inherited offset untouched
-	OffC2         uint16  `json:"off_c2"`
-	TrigRising    bool    `json:"trig_rising"`
-	TrigSource    int     `json:"trig_source"` // 0=C1, 1=C2
-	LastPtp       int     `json:"last_ptp"`
-	LastTrigPos   int     `json:"last_trigpos"`
-	ArmToLatch    float64 `json:"arm_to_latch_ms"`
-	DrainMs       float64 `json:"drain_ms"`
-	LCDFrames     uint64  `json:"lcd_frames"`
-	SRAMRecallMs  float64 `json:"sram_recall_ms"`
+	RecordS       float64 `json:"record_s"` // planned SRAM record duration: how long one capture takes to fill
+	// RateNote is what keeps the one channel on from the rate the scope has
+	// for a channel alone ("bus trigger"): the other channel is sampled too.
+	RateNote     string  `json:"rate_note,omitempty"`
+	TrigCode     uint16  `json:"trig_code"` // 0 = boot-inherited comparator untouched
+	OffC1        uint16  `json:"off_c1"`    // 0 = boot-inherited offset untouched
+	OffC2        uint16  `json:"off_c2"`
+	TrigRising   bool    `json:"trig_rising"`
+	TrigSource   int     `json:"trig_source"` // 0=C1, 1=C2
+	LastPtp      int     `json:"last_ptp"`
+	LastTrigPos  int     `json:"last_trigpos"`
+	ArmToLatch   float64 `json:"arm_to_latch_ms"`
+	DrainMs      float64 `json:"drain_ms"`
+	LCDFrames    uint64  `json:"lcd_frames"`
+	SRAMRecallMs float64 `json:"sram_recall_ms"`
 	// Envelope recall diagnostics: rejected commands and the last rejection.
 	EnvelopeRejects int      `json:"envelope_rejects,omitempty"`
 	EnvelopeLast    string   `json:"envelope_last,omitempty"`

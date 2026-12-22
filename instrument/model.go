@@ -39,6 +39,7 @@ type Model struct {
 	views     [ViewSurfaces]viewLease // each surface's view window lease (LeaseView)
 	trig      trigHealth              // the hardware triggers dropped (NoteTrigger)
 	backends  Backends
+	rateNote  string // SetRateNote
 	caps      func() hal.TrigCaps
 	busy      busy                            // what the owner is busy with, the image (SetBusy, SetImage)
 	count     counters                        // the frames read, held and matched, the pass's stages (CountFrame)

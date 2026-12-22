@@ -55,6 +55,15 @@ func (m *Model) SetBackends(b Backends) {
 	m.mu.Unlock()
 }
 
+// SetRateNote records what holds a channel shown alone at the rate of more
+// (hal.RateNoter), "" for nothing (OWNER).
+// TRLC-LINKS: REQ-DSO-010
+func (m *Model) SetRateNote(s string) {
+	m.mu.Lock()
+	m.rateNote = s
+	m.mu.Unlock()
+}
+
 // trigHealth counts the hardware edge triggers whose record had no
 // crossing at the index, and their recent share.
 type trigHealth struct {

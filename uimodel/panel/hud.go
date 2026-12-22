@@ -75,7 +75,7 @@ func (c *Controller) HUD(chans int) render.HUD {
 		TrigType: st.TrigType, TrigQual: render.TrigQual(st.TrigQual), SerialArmed: st.SerialMode != 0, ZoneTrig: st.ZoneMode != 0,
 		Running: st.Running, Norm: st.Norm, Single: st.Single, RecordS: st.RecordS,
 		TrigPosFrac: st.TrigPosFrac, NumChans: min(max(chans, 1), render.MaxChans),
-		ViewPending: st.ViewPending, Roll: st.Roll,
+		ViewPending: st.ViewPending, Roll: st.Roll, RateNote: st.RateNote,
 	}
 	if st.Counter != nil {
 		hud.Counter = st.Counter.Text()
