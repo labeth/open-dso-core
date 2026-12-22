@@ -338,7 +338,7 @@ function applyStatus() {
   upd($("decStream"), "title", st.band === "sram" ? "Use Stream + trigger (Trigger on bytes pane) for continuous FPGA decoding and a retained capture" : "Stitch back-to-back captures into a continuous history");
   $("single").classList.toggle("on", !!st.single);
   setFromStatus($("rollStream"), st.roll_stream ? 1 : 0);
-  if (document.activeElement !== $("tpos") && Number.isFinite(st.trig_pos_frac) && st.trig_pos_frac >= 0 && st.trig_pos_frac <= 1) {
+  if (!held($("tpos")) && Number.isFinite(st.trig_pos_frac) && st.trig_pos_frac >= 0 && st.trig_pos_frac <= 1) {
     $("tpos").value = st.trig_pos_frac;
     $("tposv").textContent = Math.round(st.trig_pos_frac * 100) + " %";
   }
@@ -352,10 +352,10 @@ function applyStatus() {
   updateQualRow();
   setFromStatus($("acq"), st.acq_mode || 0);
   updateAcqN();
-  if (document.activeElement !== $("memdepth") && st.mem_depth) $("memdepth").value = st.mem_depth;
+  if (!held($("memdepth")) && st.mem_depth) $("memdepth").value = st.mem_depth;
   upd($("memdepth"), "disabled", st.band === "sram");
   upd($("memdepth"), "title", st.band === "sram" ? "Full SRAM retained; RUN transfers a preview, STOP recalls the complete record" : "Memory depth");
-  if (document.activeElement !== $("holdoff")) $("holdoff").value = st.holdoff_s || 0;
+  if (!held($("holdoff"))) $("holdoff").value = st.holdoff_s || 0;
   upd($("holdHint"), "textContent", st.holdoff_s > 0 ? "s" : "s · Off");
   // the level in volts: a scope with caps names no DAC code
   if (!lvlDragging && (st.trig_code || (capsServed && Number.isFinite(st.trig_volts)))) { $("lvl").value = st.trig_volts; $("lvlv").textContent = eng(st.trig_volts, "V"); }
@@ -375,7 +375,7 @@ function applyStatus() {
   }
   for (const [id, val] of [["tdiv", st.tdiv_s]].concat(chans.map((ch) => ["vdiv" + ch, st["vdiv" + ch]]))) {
     const el = $(id);
-    if (val && document.activeElement !== el && !(el._userAt && performance.now() - el._userAt < 1500))
+    if (val && !held(el))
       for (const o of el.options) if (Math.abs(+o.value - val) <= val * 1e-6) { o.selected = true; break; }
   }
   // a channel switched on or off at the scope (its key, SCPI, another page)
@@ -533,7 +533,7 @@ function updateAcqN() {
     const hz=500e6/2**log,o=document.createElement("option");o.value=hz;o.textContent=hz.toLocaleString(undefined,{maximumFractionDigits:6})+" S/s";rate.appendChild(o);
   }
   $("precisionRateLabel").hidden = +$("acq").value !== 4;
-  if(document.activeElement!==rate) rate.value=(st && st.precision_rate_hz)||31250000;
+  if(!held(rate)) rate.value=(st && st.precision_rate_hz)||31250000;
 
   const m = +$("acq").value, row = $("acqnRow");
   const counted = acqCounted(m === 2 ? "eres" : "avgcount");
@@ -562,7 +562,7 @@ function updateAcqN() {
 function fillAcqN(opts, sel) {
   const n = $("acqn");
   if (n.dataset.opts !== opts.join()) { n.innerHTML = ""; for (const v of opts) { const o = document.createElement("option"); o.value = v; o.textContent = v; n.appendChild(o); } n.dataset.opts = opts.join(); }
-  if (document.activeElement !== n && sel) n.value = sel;
+  if (!held(n) && sel) n.value = sel;
 }
 
 // ---- view ----

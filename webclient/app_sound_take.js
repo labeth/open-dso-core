@@ -303,10 +303,10 @@ function sndTakeTick() {
   $("sndRun").textContent = running ? "STOP ■" : "RUN ▶";
   $("sndRun").classList.toggle("on", running);
   $("sndSingle").classList.toggle("on", single);
-  if (document.activeElement !== $("sndTrigMode")) $("sndTrigMode").value = norm ? "norm" : "auto";
+  if (!held($("sndTrigMode"))) $("sndTrigMode").value = norm ? "norm" : "auto";
   const set = snd.settings;
-  if (document.activeElement !== $("sndPre") && set.pre_s !== undefined) $("sndPre").value = set.pre_s;
-  if (document.activeElement !== $("sndPost") && set.post_s !== undefined) $("sndPost").value = set.post_s;
+  if (!held($("sndPre")) && set.pre_s !== undefined) $("sndPre").value = set.pre_s;
+  if (!held($("sndPost")) && set.post_s !== undefined) $("sndPost").value = set.post_s;
   $("sndTrigFrom").value = set.trig_gate ? "1" : "0";
   const m = snd.mode, t = snd.take;
   $("sndTakeSt").textContent = m === "live" ? "live" : m === "stopped" ? "stopped" + (t ? ` · take ${(t.n / t.rate).toFixed(1)} s` : "") :

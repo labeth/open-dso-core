@@ -161,7 +161,7 @@ function trigBuild(box, tc, type) {
 function trigFill(box, tr) {
   const vals = tr.params || {};
   for (const e of box.querySelectorAll("[data-trig]")) {
-    if (e === document.activeElement || e.contains(document.activeElement) || (e._userAt && performance.now() - e._userAt < 1500)) continue;
+    if (held(e)) continue;
     let v = vals[e.dataset.trig];
     if (Array.isArray(v)) v = v[+e.dataset.ch];
     if (v === undefined) continue;

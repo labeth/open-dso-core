@@ -47,6 +47,16 @@ add("status500", async (t, { page, pageErrors }) => {
   t.ok(!pageErrors.length, "and nothing throws " + pageErrors.slice(0, 2).join(" | "));
 });
 
+add("focus", async (t, { page, po }) => {
+  const vals = await page.evaluate(() => [...document.getElementById("tdiv").options].map((o) => +o.value));
+  await page.selectOption("#tdiv", String(vals[10]));
+  await page.focus("#tdiv");
+  await page.waitForTimeout(2500 * SLOW);
+  await api("/api/set", { control: "tdiv", value: vals[13] });
+  await page.waitForFunction((v) => Math.abs(st.tdiv_s - v) < v * 1e-6, vals[13], { timeout: 15000 });
+  await t.until(() => page.evaluate((v) => +document.getElementById("tdiv").value === v, vals[13]), "time/div last set on the page follows a change made at the scope", 4000);
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

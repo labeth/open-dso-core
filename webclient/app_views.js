@@ -200,7 +200,7 @@ function bodeFollow() {
     bode.pendingCh = null;
   }
   for (const [id, v] of [["bodeRef", st.bode_ref], ["bodeDut", st.bode_dut]]) {
-    if (Number.isInteger(v) && document.activeElement !== $(id) && $(id).value !== String(v & 1)) $(id).value = String(v & 1);
+    if (Number.isInteger(v) && !held($(id)) && $(id).value !== String(v & 1)) $(id).value = String(v & 1);
   }
 }
 // 1 Hz: refresh the curve + the live-point readout while armed (or non-empty),

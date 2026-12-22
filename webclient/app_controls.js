@@ -486,6 +486,6 @@ function updateTriggerQualifiers(q) {
     const el = $(id);
     // written only when it differs (loosely: the input reads back a string):
     // every status carries the qualifiers
-    if (el && document.activeElement !== el && !(el._userAt && performance.now() - el._userAt < 1500) && Number.isFinite(value) && el.value != value) el.value = value; // eslint-disable-line eqeqeq
+    if (el && !held(el) && Number.isFinite(value) && el.value != value) el.value = value; // eslint-disable-line eqeqeq
   }
 }

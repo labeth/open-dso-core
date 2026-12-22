@@ -52,7 +52,9 @@ const c = {
   },
   // TRLC-LINKS: REQ-DSO-206
   setInterval: f => { tick = f; }};
+c.performance = performance;
 vm.createContext(c);
+vm.runInContext(/function held[^]*?\n}\n/.exec(fs.readFileSync('app_ui.js','utf8'))[0],c);
 vm.runInContext(source, c);
 // TRLC-LINKS: REQ-DSO-206
 const settle = () => new Promise(r => setTimeout(r, 5));

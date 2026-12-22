@@ -409,7 +409,7 @@ setInterval(() => {
   // the test mode and the mask as the scope has them, set on the LCD, a phone or another page
   // (not for 3 s after a pick here: the status poll may still show the mode before it)
   const mode = String(st.mask_mode || 0), z = $("zmMode"), picked = typeof performance !== "undefined" && z._userAt && performance.now() - z._userAt < 3000;
-  if (z.value !== mode && !z.contains(document.activeElement) && !picked) z.value = mode;
+  if (z.value !== mode && !picked) z.value = mode;
   const idle = /^(no mask|mask cleared|the scope's mask was cleared|the scope has a mask|re-anchored)/.test($("zmStats").textContent);
   if (!zm.mask && idle && st.mask_set && !/^the scope has a mask/.test($("zmStats").textContent)) zmStatus("the scope has a mask, built on the LCD, a phone or another page");
   else if (!zm.mask && idle && !st.mask_set && /^the scope has a mask/.test($("zmStats").textContent)) zmStatus("no mask — build one from a clean signal first");

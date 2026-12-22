@@ -70,14 +70,33 @@ function segNext(el) {
   list[(i + 1) % list.length].click();
 }
 
+// held tells whether the user has hold of a control, so that no status value is
+// written into it: an open list, a field typed in and not yet entered, or a
+// change of the last 1.5 s (a status reply that left the device before it
+// would flip it back). The focus alone holds nothing: it stays on a control
+// long after its use, and what the scope's keys or another page set must show.
+// TRLC-LINKS: REQ-DSO-204
+function held(el) {
+  const now = performance.now();
+  if (el._userAt && now - el._userAt < 1500) return true;
+  if (!el._holdAt || document.activeElement !== el) return false;
+  return el.tagName !== "SELECT" || now - el._holdAt < 15000; // a list closed without a choice says nothing
+}
+for (const ev of ["pointerdown", "keydown", "input", "change", "focusout"]) {
+  document.addEventListener(ev, (e) => {
+    const el = e.target, tag = el && el.tagName;
+    if (tag !== "SELECT" && tag !== "INPUT") return;
+    if (ev === "change" || ev === "focusout" || (ev === "keydown" && e.key === "Escape")) el._holdAt = 0;
+    else if (ev === "input" || tag === "SELECT") el._holdAt = performance.now();
+    if (ev === "change") el._userAt = performance.now();
+  }, true);
+}
+
 // setFromStatus writes an instrument-status value into a control unless the
-// user is editing it (focused select/input) or changed it in the last 1.5 s: a
-// status reply that left the device before the change would flip it back.
+// user has hold of it.
 // TRLC-LINKS: REQ-DSO-219
 function setFromStatus(el, v) {
-  if (!el || v === undefined || v === null) return;
-  if (document.activeElement === el) return;
-  if (el._userAt && performance.now() - el._userAt < 1500) return;
+  if (!el || v === undefined || v === null || held(el)) return;
   const s = String(v);
   if (el.value !== s) el.value = s;
 }
@@ -187,13 +206,13 @@ function mirrorSync(r) {
       m.innerHTML = "";
       for (const o of src.options) { const c = document.createElement("option"); c.value = o.value; c.textContent = o.textContent; m.appendChild(c); }
     }
-    if (document.activeElement !== m && m.value !== src.value) m.value = src.value;
+    if (!held(m) && m.value !== src.value) m.value = src.value;
     if (m.disabled !== src.disabled) m.disabled = src.disabled;
   } else if (kind.startsWith("input:")) {
     if (kind === "input:checkbox") { if (m.checked !== src.checked) m.checked = src.checked; }
     else {
       for (const a of ["min", "max", "step"]) if (src[a] !== m[a]) m[a] = src[a];
-      if (document.activeElement !== m && m.value !== src.value) m.value = src.value;
+      if (!held(m) && m.value !== src.value) m.value = src.value;
     }
     if (m.disabled !== src.disabled) m.disabled = src.disabled;
   } else {
