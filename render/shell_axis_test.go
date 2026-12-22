@@ -241,3 +241,37 @@ func TestCursorBadgesHideNoText(t *testing.T) {
 		}
 	}
 }
+
+// The mask test's and super-res status lines are readable in the plot: they
+// hide no other text and nothing hides them, with cursors and in the focus
+// view too.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
+func TestPlotStatusLines(t *testing.T) {
+	for _, focus := range []bool{false, true} {
+		for _, fail := range []int64{0, 67} {
+			for typ := range 2 {
+				for _, at := range []float64{0, 0.3, 0.9, 1} {
+					h := rendertest.DesignHUD()
+					h.UI.Layout.Focus = focus
+					h.MaskMode, h.MaskPass, h.MaskFail, h.MaskStopped = 2, 12345, fail, fail > 0
+					h.SRActive, h.SRStatus, h.SRk, h.SRBits = true, "stacking 12/64", 8, 2.4
+					h.CurOn, h.CurType, h.CurX, h.CurY = true, typ, [2]float64{at, 0.95}, [2]float64{at, 0.95}
+					h.TrigLvlDiv, h.Ch[0].OffV = -3.4, -3.4
+					runs, _, sf := drawnTexts(h)
+					if c := clash(runs, sf); c != "" {
+						t.Errorf("focus %v, cursors %d at %g: %s", focus, typ, at, c)
+					}
+					seen := 0
+					for _, r := range runs {
+						if strings.HasPrefix(r.S, "MASK pass 12345") || strings.Contains(r.S, "stacking 12/64") {
+							seen++
+						}
+					}
+					if seen != 2 {
+						t.Errorf("focus %v: %d of the two status lines", focus, seen)
+					}
+				}
+			}
+		}
+	}
+}

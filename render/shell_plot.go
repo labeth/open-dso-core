@@ -118,9 +118,9 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 	if yt {
 		drawShellCursors(sf, pw, p, hud, g, tx)
 		if hud.SRActive {
-			drawSuperresHUD(pw, p, hud)
+			drawSRGate(pw, p, hud)
 		}
-		drawMaskHUD(pw, hud)
+		drawPlotStatus(sf, p, hud, g)
 		drawShellMargins(sf, p, f, asDrawn(hud), g, tx, bus)
 	}
 	if traces && hud.ViewMode == 1 {
@@ -581,6 +581,9 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int) {
 	}
 	end := g.gx + g.gw
 	bottom := g.gy + p.last() - 13 // over the ruler
+	if mask, _ := maskLine(hud); hud.SRActive || mask != "" {
+		bottom -= shStatusH // and over the status line
+	}
 	taken := trigMarks(p, asDrawn(hud), g, tx, p.sy(sample.Mid8+asDrawn(hud).TrigLvlDiv*p.cpd))
 	switch {
 	case g.focus: // the zero badges are inside the plot: beside the ends
@@ -674,6 +677,36 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int) {
 		}
 		bx, by := place(k, g.gx+2, min(by, bottom-18)-1, 19, 19, 13, 0)
 		badge(k, bx+1, by+1)
+	}
+}
+
+// shStatusH is the plot's status line's height.
+const shStatusH = 18
+
+// drawPlotStatus draws the super-res status (left) and the mask test's and
+// zones' (right) on a line over the time ruler, clear of the badges.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
+func drawPlotStatus(sf Canvas, p plotArea, hud HUD, g shellGeo) {
+	in := 18
+	if g.focus { // the zero and level badges are both inside the ends
+		in = 2*shBadgeW + 6
+	}
+	x0, x1, y := g.gx+in, g.gx+g.gw-in, g.gy+p.last()-14-shStatusH
+	mask, col := maskLine(hud)
+	if hud.SRActive {
+		w := x1 - x0
+		if mask != "" {
+			w /= 2
+		}
+		s := fitText(shText(srLine(hud)), w-8, fSans)
+		fillRect(sf, x0, y, UIWidth(s, fSans)+8, shStatusH-1, cPlot)
+		x0 = UIText(sf, x0+4, textY(fSans, y, shStatusH-1), s, colSR, fSans) + 8
+	}
+	if mask != "" {
+		s := fitText(shText(mask), x1-x0-8, fSans)
+		w := UIWidth(s, fSans)
+		fillRect(sf, x1-w-8, y, w+8, shStatusH-1, cPlot)
+		UIText(sf, x1-w-4, textY(fSans, y, shStatusH-1), s, col, fSans)
 	}
 }
 

@@ -17,6 +17,19 @@ import (
 // markers over the live trace with the active edge highlighted.
 // TRLC-LINKS: REQ-DSO-021
 func drawSuperresHUD(sf Canvas, p plotArea, hud HUD) {
+	drawSRGate(sf, p, hud)
+	drawSRLine(sf, p, srLine(hud))
+}
+
+// srLine is the super-res status.
+// TRLC-LINKS: REQ-DSO-021
+func srLine(hud HUD) string {
+	return fmt.Sprintf("SR %s  +%.1fb  x%d  %s", srFocusTag(hud.SRFocus), hud.SRBits, hud.SRk, hud.SRStatus)
+}
+
+// drawSRGate draws the edges of the super-res span.
+// TRLC-LINKS: REQ-DSO-021
+func drawSRGate(sf Canvas, p plotArea, hud HUD) {
 	// Gate overlay while watching/editing (focus 0/1/2): two vertical markers at
 	// the SELECTED span's edges (the user's region — not the internal one-period
 	// stack gate, which would jump after arming); the edge being edited is drawn
@@ -40,9 +53,6 @@ func drawSuperresHUD(sf Canvas, p plotArea, hud HUD) {
 		marker(xAt(mLo), hud.SRFocus == 1)
 		marker(xAt(mHi), hud.SRFocus == 2)
 	}
-
-	tag := "SR " + srFocusTag(hud.SRFocus)
-	drawSRLine(sf, p, fmt.Sprintf("%s  +%.1fb  x%d  %s", tag, hud.SRBits, hud.SRk, hud.SRStatus))
 }
 
 // drawSRLine is the super-res status line.
