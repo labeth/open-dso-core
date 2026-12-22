@@ -112,6 +112,7 @@ type shellGeo struct {
 	navT           int  // the Scope navigator's top (0: none)
 	gx, gy, gw, gh int  // the graticule's rectangle: the plot window
 	marL, marR     int  // the plot's side margins
+	noSub          bool // no sub-bar: the pane's own header carries its caption
 	inPlot         bool // Scope's readings and status are written inside the plot
 	focus          bool // the plot takes the whole screen (Layout.Focus)
 	tight          bool // a Y-T plot: margins as wide as their numbers, the ruler and the T badges inside
@@ -136,6 +137,9 @@ func shellGeoOf(m *Metrics, v *wsview.View) shellGeo {
 	g.footT = m.H - shFootH
 	g.toolT = g.footT
 	g.paneT = shHeadH + shSubH
+	if shellBusBare(v) { // the packet table says it all: no sub-bar
+		g.paneT, g.noSub = shHeadH, true
+	}
 	g.paneB = g.paneT + shellPaneH(m, v)
 	g.cvT, g.cvB = g.paneB, g.toolT
 	if shellNav(v) {
@@ -144,6 +148,16 @@ func shellGeoOf(m *Metrics, v *wsview.View) shellGeo {
 	}
 	g.setMargins(shMarL, shMarR-1, shMarT, shMarB)
 	return g
+}
+
+// shellBusBare: BUS shows its packet table with a plain caption (a count),
+// which the table's header row carries; a warning or an error keeps the
+// sub-bar.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-321
+func shellBusBare(v *wsview.View) bool {
+	b := v.Bus
+	return b != nil && v.Sheet == nil && v.Confirm == nil && v.Picker == nil && v.Eye == nil && v.Visual == nil &&
+		!b.Off && b.Error == "" && !b.Stream && b.Pane.CapCol == wsview.Text
 }
 
 // shellNav: the view shows the Scope navigator (the record's overview).
@@ -638,6 +652,9 @@ func drawShellRail(sf Canvas, active wsview.WS, g shellGeo) {
 func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	if g.inPlot {
 		return drawShellInPlot(sf, f, hud, g)
+	}
+	if g.noSub {
+		return false
 	}
 	t := shHeadH
 	fillRect(sf, 0, t, g.wsW, shSubH-1, cSub)
