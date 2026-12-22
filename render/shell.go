@@ -733,7 +733,11 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	if pn != nil && pn.Right != "" {
 		right = shText(pn.Right)
 	} else {
-		right = bstr(appendSpan(buf[:0], hud))
+		whole := hud
+		if hud.ViewMode == 1 { // X-Y plots the whole record, whatever the zoom
+			whole.Zoom = 1
+		}
+		right = bstr(appendSpan(buf[:0], whole))
 	}
 	xr := UITextRight(sf, g.wsW-9, y, fitText(right, 260, fSans), cFg, fSans) - 12
 	x := 9
@@ -922,6 +926,9 @@ func shellPending(hud HUD) bool {
 func appendSpan(b []byte, hud HUD) []byte {
 	z := max(hud.Zoom, 1)
 	b = appendQ(b, hud.TdivS*10/float64(z), "s", 3, true)
+	if z == 1 && hud.ViewMode == 1 {
+		return b
+	}
 	b = append(b, " · "...)
 	b = appendInt(b, z)
 	return append(b, "×"...)

@@ -79,3 +79,20 @@ func TestHeadCutsNeitherAddressNorTrigger(t *testing.T) {
 		}
 	}
 }
+
+// X-Y plots the whole record: its sub-bar tells that span, whatever zoom
+// the Y-T view was left at.
+// TRLC-LINKS: REQ-DSO-211
+func TestXYSpanIgnoresALeftoverZoom(t *testing.T) {
+	h := rendertest.DesignHUD()
+	h.TdivS, h.ViewMode, h.Zoom = 1e-3, 1, 10
+	runs, _, _ := drawnTexts(h)
+	for _, r := range runs {
+		if r.Ink.Min.Y >= 24 && r.Ink.Max.Y <= 46 && strings.Contains(r.S, "×") {
+			t.Errorf("the X-Y sub-bar tells a zoom: %q", r.S)
+		}
+	}
+	if !slices.ContainsFunc(runs, func(r render.TextRun) bool { return r.Ink.Max.Y <= 46 && strings.HasPrefix(r.S, "10") && strings.HasSuffix(r.S, "ms") }) {
+		t.Error("the X-Y sub-bar does not tell the record's 10 ms")
+	}
+}
