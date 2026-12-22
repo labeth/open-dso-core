@@ -703,7 +703,7 @@ func sceneSheetPicker() Scene {
 		Title: "PICK FROM SCREEN  (16 bytes decoded)", Toks: toks, Cur: 6,
 		Lines: []wsview.Span{
 			{Text: "| = idle gap (message start).  Underlined: the next bytes.", Col: wsview.Dim},
-			{Text: "F5 or push Adjust: cancel.   Now: 55 AA", Col: wsview.Text},
+			{Text: "Push Adjust: on 1 byte.  F5: cancel.   Now: 55 AA", Col: wsview.Text},
 		},
 	}
 	sh.Side = wsview.Side{Title: "PICK FROM SCREEN", Lines: []wsview.Span{{Text: "Bytes decoded on screen,", Col: wsview.Text}}}

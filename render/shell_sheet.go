@@ -448,7 +448,8 @@ func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet, hud HUD) bool {
 	t := g.toolT
 	y := textY(fSans, t+1, shToolH-1)
 	cy := t + shToolH/2
-	xr := UITextRight(sf, g.wsW-9, y, "Menu · close", cToolFg, fSans) - 16
+	parts, menu := sheetHintsFor(sh)
+	xr := UITextRight(sf, g.wsW-9, y, menu, cToolFg, fSans) - 16
 	if hud.Notice != "" && !hud.UI.HasProgress {
 		if n := shText(hud.Notice); UIWidth(n, fSansB) <= xr-9 { // what a key just did, for its time
 			UIText(sf, 9, textY(fSansB, t+1, shToolH-1), n, cAccent, fSansB)
@@ -460,7 +461,7 @@ func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet, hud HUD) bool {
 		return false
 	}
 	x := 9
-	for i, h := range sheetHintParts {
+	for i, h := range parts {
 		if i > 0 {
 			x += 9
 			divider(sf, x, cy)
@@ -470,6 +471,30 @@ func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet, hud HUD) bool {
 	}
 	return false
 }
+
+// sheetHintsFor are the tool row's hints for the sheet as it stands, and
+// what Menu does: the knobs' jobs differ while bytes are picked from the
+// screen, and a row of actions has nothing for Position to change.
+// TRLC-LINKS: REQ-DSO-212
+func sheetHintsFor(sh *wsview.Sheet) (parts []string, menu string) {
+	if sh == nil {
+		return sheetHintParts[:], "Menu · close"
+	}
+	if sh.Sub != nil {
+		return sheetPickHints[:], "Menu · back"
+	}
+	for i := range sh.Rows {
+		if r := &sh.Rows[i]; r.Focus && (r.Kind == wsview.Action || r.Kind == wsview.Slot || r.Kind == wsview.Bytes) {
+			return sheetActHints[:], "Menu · close"
+		}
+	}
+	return sheetHintParts[:], "Menu · close"
+}
+
+var (
+	sheetPickHints = [...]string{"Adjust · choose byte", "Push Adjust · trigger on it", "Push Position · first byte", "Time/Div · tab (discards)"}
+	sheetActHints  = [...]string{"Adjust · choose row", "Time/Div · tab", "F1–F5 · run"}
+)
 
 var sheetHintParts = [...]string{"Adjust · choose row", "Time/Div · tab", "F1–F5 · choose", "Position · change"}
 
