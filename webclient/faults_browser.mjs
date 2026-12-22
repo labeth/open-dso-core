@@ -300,6 +300,7 @@ run(async (t) => {
     console.log("-- " + name);
     const o = await openScope(URL, { viewport: { width: 1600, height: 960 } });
     t.browser = o.browser;
+    await o.page.waitForFunction(() => st && frame, null, { timeout: 60000 }); // a case starts on a live picture
     try { await fn(t, o); } catch (e) { t.ok(false, name + " threw: " + (e && e.message)); }
     await o.close();
     t.browser = null;
