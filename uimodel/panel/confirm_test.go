@@ -264,3 +264,37 @@ func (m *blindSlots) SaveSetup(int) error { m.saves++; return nil }
 
 // TRLC-LINKS: REQ-DSO-307
 func (m *blindSlots) RecallSetup(int) error { return nil }
+
+// With a mask there, the master's review offers Clear mask on F3: it turns
+// the test off, removes the mask and leaves the review, and starts nothing.
+// Without a mask the key is not offered and does nothing.
+// TRLC-LINKS: REQ-DSO-218, REQ-DSO-139, REQ-DSO-306
+func TestMasterReviewClearsTheMask(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f5")
+	for range 8 {
+		r.show(toneFrame(""))
+	}
+	press(t, c, "f5") // again: the review, its key released
+	cf := c.View().Confirm
+	if cf == nil || cf.Keys[2].Label != "" {
+		t.Fatalf("with no mask the review offers %+v", cf)
+	}
+	press(t, c, "f3")
+	if c.View().Confirm == nil {
+		t.Fatal("F3 with no mask left the review")
+	}
+	press(t, c, "f1")
+	installTestMask(c, 1)
+	r.show(toneFrame(""))
+	press(t, c, "f5")
+	cf = c.View().Confirm
+	if cf == nil || cf.Keys[2].Label != "Clear mask" || cf.Keys[2].Dim {
+		t.Fatalf("with a mask the review offers %+v", cf)
+	}
+	press(t, c, "f3")
+	if st := r.eng.Snapshot(); st.MaskSet || st.MaskMode != 0 || c.View().Confirm != nil || c.stack != nil {
+		t.Fatalf("Clear mask: mask %v mode %d review %v stack %v", st.MaskSet, st.MaskMode, c.View().Confirm != nil, c.stack != nil)
+	}
+}
