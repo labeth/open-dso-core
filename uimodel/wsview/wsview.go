@@ -101,6 +101,10 @@ type Layout struct {
 	// open their sheets, a touch bar at the bottom (Bar), and a sheet as a
 	// panel of touch-sized rows (render's touch geometry).
 	Touch bool
+	// HD is the touch layout with a drawer beside the plot (uimodel/touchui),
+	// which replaces Touch. It stays false until that layout is complete;
+	// nothing reads it before.
+	HD bool
 	// Focus (the non-touch frame): a Y-T plot takes the whole screen, the
 	// bars, the rail and the margins away, until it is switched off.
 	Focus bool
