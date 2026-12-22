@@ -117,6 +117,8 @@ func (f *Frame) TriggerName() string {
 	switch {
 	case f.Flags.Has(Roll):
 		return "roll"
+	case f.TrigKind == HardwareNode && f.TrigNode == "edge": // the common one, without building it
+		return "hardware-edge"
 	case f.TrigKind == HardwareNode:
 		return "hardware-" + f.TrigNode
 	case f.TrigKind == SoftwareRefined:

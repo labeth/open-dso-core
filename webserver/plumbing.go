@@ -34,6 +34,24 @@ func WriteJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v) // a client that went away has no one to report to
 }
 
+// unwrapWriteDeadliner finds a SetWriteDeadline implementation through any
+// http.ResponseWriter Unwrap chain, avoiding ResponseController's error
+// allocations on writers without deadlines (test and WASM recorders).
+// TRLC-LINKS: REQ-DSO-163
+func unwrapWriteDeadliner(w http.ResponseWriter) (interface{ SetWriteDeadline(time.Time) error }, bool) {
+	for w != nil {
+		if wd, ok := w.(interface{ SetWriteDeadline(time.Time) error }); ok {
+			return wd, true
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil, false
+		}
+		w = u.Unwrap()
+	}
+	return nil, false
+}
+
 // WriteWithin writes b with a write deadline d away, cleared afterwards.
 // The server sets no global timeouts (the long-polls depend on that), so a
 // half-open peer must not hold the goroutine for minutes; with
@@ -43,10 +61,13 @@ func WriteJSON(w http.ResponseWriter, v any) {
 // recorder) writes unbounded, and a failed write has no one to report to.
 // TRLC-LINKS: REQ-DSO-163
 func WriteWithin(w http.ResponseWriter, b []byte, d time.Duration) {
-	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Now().Add(d))
+	if wd, ok := unwrapWriteDeadliner(w); ok {
+		_ = wd.SetWriteDeadline(time.Now().Add(d))
+		_, _ = w.Write(b)
+		_ = wd.SetWriteDeadline(time.Time{})
+		return
+	}
 	_, _ = w.Write(b)
-	_ = rc.SetWriteDeadline(time.Time{})
 }
 
 // DecodeSmall decodes the first JSON value of a body of at most 4 KB, as

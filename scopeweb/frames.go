@@ -3,8 +3,8 @@
 package scopeweb
 
 import (
-	"encoding/binary"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
@@ -73,22 +73,112 @@ func (fr frames) Wait(since uint64, timeout time.Duration) {
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func (fr frames) Frame(q webserver.FrameQuery) wire.FrameReply {
 	s := fr.s
-	sc := s.scales()
-	off, vpc := sc.Scales()
-	posFrac, running, single := sc.Position()
+	posFrac, running, single := s.scales().Position()
 	if !(posFrac >= 0 && posFrac <= 1) {
 		posFrac = 0.5
 	}
-	var rep wire.FrameReply
-	s.cfg.Frames.WithFrame(func(f *sample.Frame) {
-		rep = s.BuildReply(f, ReplyQuery{Cols: q.Cols, Full: q.Full, Since: q.Since, Off: off, Vpc: vpc, PosFrac: posFrac, MeasThrottle: running && !single})
-	})
-	return rep
+	j := s.newJob()
+	defer j.done()
+	j.q.Cols, j.q.Full, j.q.Since, j.q.PosFrac, j.q.MeasThrottle = q.Cols, q.Full, q.Since, posFrac, running && !single
+	s.cfg.Frames.WithFrame(j.reply)
+	return j.rep
 }
 
 // RawFrame builds the raw shape (?raw=1).
 // TRLC-LINKS: REQ-DSO-163
-func (fr frames) RawFrame(since uint64) wire.RawFrame { return fr.s.rawFrame(since) }
+func (fr frames) RawFrame(since uint64) wire.RawFrame {
+	s := fr.s
+	if !s.v1Wire() {
+		return wire.RawFrame{Header: wire.FrameReply{Seq: since, Unchanged: true, EdgeX: -1}, Unchanged: true}
+	}
+	j := s.newJob()
+	defer j.done()
+	j.q.Since = since
+	s.cfg.Frames.WithFrame(j.raw)
+	return j.rawRep
+}
+
+// job is one request's work under the fan-out's lock. reply and raw are its
+// methods bound once: a closure a request, with all it captures, would be
+// the frame path's garbage (WithFrame is called through an interface).
+type job struct {
+	s         *Scope
+	q         ReplyQuery
+	ownScales bool // the scales are the frame's own, not in q yet
+
+	rep    wire.FrameReply
+	rawRep wire.RawFrame
+
+	reply, raw func(*sample.Frame)
+}
+
+var jobs = sync.Pool{New: func() any {
+	j := new(job)
+	j.reply, j.raw = j.buildReply, j.buildRaw
+	return j
+}}
+
+// newJob borrows a job, with the scope's own scales read (they may take the
+// fan-out's lock themselves).
+// TRLC-LINKS: REQ-DSO-163
+func (s *Scope) newJob() *job {
+	j, _ := jobs.Get().(*job)
+	j.s = s
+	if s.cfg.Scales == nil {
+		j.ownScales = true
+	} else {
+		j.q.Off, j.q.Vpc = s.cfg.Scales.Scales()
+	}
+	return j
+}
+
+// done hands the job back.
+// TRLC-LINKS: REQ-DSO-163
+func (j *job) done() {
+	*j = job{reply: j.reply, raw: j.raw}
+	jobs.Put(j)
+}
+
+// buildReply builds the display's reply in borrowed storage.
+// TRLC-LINKS: REQ-DSO-163
+func (j *job) buildReply(f *sample.Frame) {
+	if rep, none := noNews(f, j.q.Since); none {
+		j.rep = rep
+		return
+	}
+	if j.ownScales {
+		j.q.Off, j.q.Vpc = frameScales(f)
+	}
+	b := wire.BorrowReplyBuf()
+	j.rep = j.s.buildReply(f, j.q, b)
+	j.rep.Buf = b
+}
+
+// buildRaw builds the raw shape in borrowed storage.
+// TRLC-LINKS: REQ-DSO-163
+func (j *job) buildRaw(f *sample.Frame) {
+	if rep, none := noNews(f, j.q.Since); none {
+		j.rawRep = wire.RawFrame{Header: rep, Unchanged: true}
+		return
+	}
+	if j.ownScales {
+		j.q.Off, j.q.Vpc = frameScales(f)
+	}
+	j.rawRep = rawFrame(f, j.q.Off, j.q.Vpc)
+}
+
+// noNews is the unchanged reply when f is not a frame after since.
+// TRLC-LINKS: REQ-DSO-163
+func noNews(f *sample.Frame, since uint64) (wire.FrameReply, bool) {
+	if f != nil && f.Seq != 0 && f.Seq != since {
+		return wire.FrameReply{}, false
+	}
+	var seq uint64
+	if f != nil {
+		seq = f.Seq
+	}
+	return wire.FrameReply{Seq: seq, Unchanged: true, EdgeX: -1}, true
+}
 
 // Lease renews or ends one of the engine's consumer leases.
 // TRLC-LINKS: REQ-DSO-163
@@ -105,12 +195,15 @@ func (fr frames) Lease(n webserver.Need) bool {
 func (fr frames) FrameV2(q webserver.FrameQueryV2, dst *wire.Frame) {
 	s := fr.s
 	if s.v1Wire() {
-		if !q.Raw {
-			dst.FromReply(fr.Frame(q.FrameQuery))
-			return
+		var rep wire.FrameReply
+		if q.Raw {
+			rep = fr.RawFrame(q.Since).Reply()
+		} else {
+			rep = fr.Frame(q.FrameQuery)
 		}
-		dst.FromReply(fr.RawFrame(q.Since).Reply())
-		dst.Header.Raw = true
+		dst.FromReply(rep)
+		dst.Header.Raw = q.Raw
+		rep.Release()
 		return
 	}
 	st := s.state()
@@ -202,14 +295,16 @@ type ReplyQuery struct {
 // measured exactly).
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
-	cols, since, off, vpc, posFrac := q.Cols, q.Since, q.Off, q.Vpc, q.PosFrac
-	if f == nil || f.Seq == 0 || f.Seq == since {
-		seq := uint64(0)
-		if f != nil {
-			seq = f.Seq
-		}
-		return wire.FrameReply{Seq: seq, Unchanged: true, EdgeX: -1}
+	if rep, none := noNews(f, q.Since); none {
+		return rep
 	}
+	return s.buildReply(f, q, new(wire.ReplyBuf))
+}
+
+// buildReply is BuildReply for a frame with news, its arrays in b.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
+func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire.FrameReply {
+	cols, off, vpc, posFrac := q.Cols, q.Off, q.Vpc, q.PosFrac
 	// Clamp Valid to what the sample slices actually hold. Valid > len is an
 	// engine-invariant violation, but every downstream f.C1[:f.Valid] would
 	// panic the serve goroutine and crash the UI on one bad frame (frame-serve
@@ -238,10 +333,10 @@ func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
 	if f.Len() > 0 && !f.Flags.Has(sample.Envelope) {
 		cpl[0], cpl[1] = sc.Coupling(0), sc.Coupling(1)
 		if cpl[0] != 0 {
-			c1, moff[0] = dsp.CoupleDisplay(f.Codes8(0)[:f.Len()], cpl[0]), 0
+			c1, moff[0] = couple(b, 0, c1[:f.Len()], c1[:f.Len()], cpl[0]), 0
 		}
 		if cpl[1] != 0 {
-			c2, moff[1] = dsp.CoupleDisplay(f.Codes8(1)[:f.Len()], cpl[1]), 0
+			c2, moff[1] = couple(b, 1, c2[:f.Len()], c2[:f.Len()], cpl[1]), 0
 		}
 	}
 	rep := wire.FrameReply{
@@ -271,10 +366,10 @@ func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
 	switch {
 	case f.Flags.Has(sample.Envelope):
 		rep.IsEnv = true
-		rep.E1Min = shape.ResampleEnv(f.Min8(0), len(f.Min8(0)), cols)
-		rep.E1Max = shape.ResampleEnv(f.Max8(0), len(f.Min8(0)), cols)
-		rep.E2Min = shape.ResampleEnv(f.Min8(1), len(f.Min8(0)), cols)
-		rep.E2Max = shape.ResampleEnv(f.Max8(1), len(f.Min8(0)), cols)
+		for i, v := range [...][]uint8{f.Min8(0), f.Max8(0), f.Min8(1), f.Max8(1)} {
+			b.Codes[i] = shape.ResampleEnvInto(b.Codes[i], v, len(f.Min8(0)), cols)
+		}
+		rep.E1Min, rep.E1Max, rep.E2Min, rep.E2Max = b.Codes[0], b.Codes[1], b.Codes[2], b.Codes[3]
 		rep.EdgeFrac, rep.WinFrac = -1, 1
 	case q.Full && (f.Depth > 0 || (!f.Flags.Has(sample.Interp) && f.Len() > f.WinPoints)):
 		// A deep record: serve the whole record verbatim (not re-centred) and
@@ -285,10 +380,12 @@ func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
 		// once per acquisition instead of chasing the edge; col_span_s is the
 		// whole record's time so the page's Nyquist, Δt, decode and CSV agree.
 		n := f.Len()
-		rep.C1, rep.C2 = shape.RawInt16(c1[:n]), shape.RawInt16(c2[:n])
+		b.Codes[0], b.Codes[1] = shape.RawInt16Into(b.Codes[0], c1[:n]), shape.RawInt16Into(b.Codes[1], c2[:n])
+		rep.C1, rep.C2 = b.Codes[0], b.Codes[1]
 		if len(f.Precision(0)) == n && len(f.Precision(1)) == n {
-			rep.Q1 = shape.CoupleQ8(f.Precision(0), cpl[0])
-			rep.Q2 = shape.CoupleQ8(f.Precision(1), cpl[1])
+			b.Words[0] = shape.CoupleQ8Into(b.Words[0], f.Precision(0), cpl[0])
+			b.Words[1] = shape.CoupleQ8Into(b.Words[1], f.Precision(1), cpl[1])
+			rep.Q1, rep.Q2 = b.Words[0], b.Words[1]
 			rep.FractionBits = 8
 		}
 		if f.TriggerAt >= 0 {
@@ -299,20 +396,25 @@ func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
 		rep.Cols, rep.ColSpanS, rep.Depth = n, float64(n)*f.SampleS, n
 		rep.DtS = f.SampleS
 		rep.WinFrac = float64(f.WinPoints) / float64(n)
-		rep.Held = shape.HeldRanges(f.Held(0), n)
+		b.Held = shape.HeldRangesInto(b.Held, f.Held(0), n)
+		rep.Held = b.Held
 		if d := engine.ViewDetail(f, engine.ViewWeb); d != nil && f.Content == sample.PeakPairs && n > 1 {
 			v, vn := d.Frame, d.Frame.Len()
 			if vn > 1 && vn <= len(v.Codes8(0)) && vn <= len(v.Codes8(1)) && d.To > d.From {
 				last := d.To - (d.To-d.From)/float64(vn) // where its last value lies
 				rep.ViewA, rep.ViewB, rep.ViewN = d.From/float64(n-1), last/float64(n-1), vn
-				rep.VC1 = shape.RawInt16(dsp.CoupleDisplayBy(v.Codes8(0)[:vn], f.Codes8(0)[:n], cpl[0]))
-				rep.VC2 = shape.RawInt16(dsp.CoupleDisplayBy(v.Codes8(1)[:vn], f.Codes8(1)[:n], cpl[1]))
+				for ch := range 2 {
+					b.Codes[2+ch] = shape.RawInt16Into(b.Codes[2+ch], couple(b, 2+ch, v.Codes8(ch)[:vn], f.Codes8(ch)[:n], cpl[ch]))
+				}
+				rep.VC1, rep.VC2 = b.Codes[2], b.Codes[3]
 			}
 		}
 	default:
 		// A record no deeper than the screen: the windowed screen slice.
-		rep.C1 = shape.Window(c1, f.Len(), f.WinPoints, f.TriggerAt, f.Flags.Has(sample.Interp), cols, posFrac)
-		rep.C2 = shape.Window(c2, f.Len(), f.WinPoints, f.TriggerAt, f.Flags.Has(sample.Interp), cols, posFrac)
+		for ch, c := range [...][]uint8{c1, c2} {
+			b.Codes[ch] = shape.WindowInto(b.Codes[ch], c, f.Len(), f.WinPoints, f.TriggerAt, f.Flags.Has(sample.Interp), cols, posFrac)
+		}
+		rep.C1, rep.C2 = b.Codes[0], b.Codes[1]
 		// True per-column time: the window really spans min(WinCols, Valid)
 		// samples (mirrors Window's clamp) at SampleS each — not
 		// col_span_s/cols, which is nominal on interpolated timebases.
@@ -331,14 +433,15 @@ func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
 	}
 	rep.StreamSeq, rep.WindowNs, rep.GapNs = f.Stream.Seq, int64(math.Round(f.Stream.WindowS*1e9)), int64(math.Round(f.Stream.GapS*1e9))
 	if f.Match != nil && rep.EdgeFrac >= 0 {
-		end := f.Match.EndS
-		rep.MatchEndS = &end
+		b.MatchEnd = f.Match.EndS
+		rep.MatchEndS = &b.MatchEnd
 	}
 	// Measurements over the raw record (accurate, band-independent),
 	// computed once per published frame via the value-keyed cache: repeat
 	// requests for the same seq (several clients, or a v2 and a v1 read)
 	// reuse it.
-	key := shape.MeasKey{Seq: f.Seq, Cpl1: cpl[0], Cpl2: cpl[1], Vpc: vpc, Off: moff, SampleS: f.SampleS}
+	inv := sc.Inverted() // measure what the inverted trace shows
+	key := shape.MeasKey{Seq: f.Seq, Cpl1: cpl[0], Cpl2: cpl[1], Vpc: vpc, Off: moff, SampleS: f.SampleS, Inv: inv}
 	mv := s.meas.Get(key, q.MeasThrottle, func() shape.MeasVal {
 		a, b := measure.Range(f) // a roll view's captured stretch
 		qa := func(q []uint16) []uint16 {
@@ -358,18 +461,28 @@ func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
 			v.M1 = v.M1.WithEnvelopeTiming(c1[:f.Len()], vpc[0], moff[0], f.SampleS).WithEdgeDetail(vpc[0], moff[0], measure.EdgeWindows(f, 0)...)
 			v.M2 = v.M2.WithEnvelopeTiming(c2[:f.Len()], vpc[1], moff[1], f.SampleS).WithEdgeDetail(vpc[1], moff[1], measure.EdgeWindows(f, 1)...)
 		}
+		if inv[0] {
+			v.M1 = v.M1.Inverted()
+		}
+		if inv[1] {
+			v.M2 = v.M2.Inverted()
+		}
 		return v
 	})
 	rep.M1, rep.M2, rep.Clip1, rep.Clip2 = mv.M1, mv.M2, mv.Clip1, mv.Clip2
 	rep.MeasSeq, rep.EdgeRead = mv.Seq, mv.EdgeRead
-	inv := sc.Inverted() // measure what the inverted trace shows
-	if inv[0] {
-		rep.M1 = rep.M1.Inverted()
-	}
-	if inv[1] {
-		rep.M2 = rep.M2.Inverted()
-	}
 	return rep
+}
+
+// couple is part under a coupling's display transform, moved as sig is
+// (dsp.CoupleDisplayBy), in b's array i; DC is part itself.
+// TRLC-LINKS: REQ-DSO-163
+func couple(b *wire.ReplyBuf, i int, part, sig []uint8, mode int) []uint8 {
+	if len(sig) == 0 || mode != dsp.CoupleAC && mode != dsp.CoupleGND {
+		return part // never kept in b: it is the frame's memory
+	}
+	b.Coupled[i] = dsp.CoupleDisplayByInto(b.Coupled[i], part, sig, mode)
+	return b.Coupled[i]
 }
 
 // captureSampleS reports a frame's converter interval when it is not sample_s.
@@ -381,67 +494,44 @@ func captureSampleS(f *sample.Frame) float64 {
 	return 0
 }
 
-// rawFrame assembles the raw-shape frame (?raw=1): the un-windowed,
+// rawFrame assembles the raw-shape frame (?raw=1) of f: the un-windowed,
 // un-interpolated, pre-coupling record — what the page's super-resolution
 // stacker aligns and drizzles. Payload = c1[n] c2[n] codes (or both
 // channels' Q8.8 precision words), copied under the fan-out lock (the
-// arrays are reused by the next snapshot); the header carries sample_s and
-// the sub-sample edge_x. No measurements: the stacker computes its own
-// statistics, and skipping the measurement keeps the raw feed cheap next to
-// the display path.
+// arrays are reused by the next snapshot) into borrowed storage; the header
+// carries sample_s and the sub-sample edge_x. No measurements: the stacker
+// computes its own statistics, and skipping the measurement keeps the raw
+// feed cheap next to the display path.
 // TRLC-LINKS: REQ-DSO-163
-func (s *Scope) rawFrame(since uint64) wire.RawFrame {
-	if !s.v1Wire() {
-		return wire.RawFrame{Header: wire.FrameReply{Seq: since, Unchanged: true, EdgeX: -1}, Unchanged: true}
+func rawFrame(f *sample.Frame, off, vpc [2]float64) wire.RawFrame {
+	// clamp to the sample slices: Valid > len is an engine-invariant
+	// violation, but a serve-path slice panic on one bad frame must never
+	// crash the UI (frame-serve fuzz). C2 may be shorter than C1.
+	n := min(f.Len(), len(f.Codes8(0)), len(f.Codes8(1)))
+	if n <= 0 {
+		return wire.RawFrame{Header: wire.FrameReply{Seq: f.Seq, Unchanged: true, EdgeX: -1}, Unchanged: true, Empty: true}
 	}
-	off, vpc := s.scales().Scales()
-	var rf wire.RawFrame
-	s.cfg.Frames.WithFrame(func(f *sample.Frame) {
-		if f == nil || f.Seq == 0 || f.Seq == since {
-			var seq uint64
-			if f != nil {
-				seq = f.Seq
-			}
-			rf = wire.RawFrame{Header: wire.FrameReply{Seq: seq, Unchanged: true, EdgeX: -1}, Unchanged: true}
-			return
-		}
-		// clamp to the sample slices: Valid > len is an engine-invariant
-		// violation, but a serve-path slice panic on one bad frame must never
-		// crash the UI (frame-serve fuzz). C2 may be shorter than C1.
-		n := min(f.Len(), len(f.Codes8(0)), len(f.Codes8(1)))
-		if n <= 0 {
-			rf = wire.RawFrame{Header: wire.FrameReply{Seq: f.Seq, Unchanged: true, EdgeX: -1}, Unchanged: true, Empty: true}
-			return
-		}
-		hdr := wire.FrameReply{
-			Seq: f.Seq, EdgeX: f.TriggerAt, Ptp: f.SourcePtp, TdivS: f.Snapshot.TdivS, WinCols: min(f.WinPoints, n),
-			DisplayedS: f.Snapshot.DisplayedS, Interp: f.Flags.Has(sample.Interp), Norm: f.Snapshot.Norm,
-			Trigd: f.Status.Triggered, Coherent: f.Status.Coherent, IsEnv: f.Flags.Has(sample.Envelope), PeakDetect: f.Content == sample.PeakPairs, Ordered: f.Flags.Has(sample.Ordered), CaptureSampleS: captureSampleS(f),
-			Degraded: f.Status.Degraded, // a half capture's flag travels with the raw record it describes
-			Cols:     n, ColSpanS: float64(n) * f.SampleS, SampleS: f.SampleS,
-			EdgeFrac: -1, WinFrac: 1,
-			Vpc1: vpc[0], Vpc2: vpc[1], Off1V: off[0], Off2V: off[1],
-		}
-		hdr.StreamSeq, hdr.WindowNs, hdr.GapNs = f.Stream.Seq, int64(math.Round(f.Stream.WindowS*1e9)), int64(math.Round(f.Stream.GapS*1e9))
-		hdr.BandwidthHz, hdr.FilterGuard, hdr.Filter = f.Cond.BandwidthHz, f.Cond.Guard, f.Cond.Filter
-		hdr.NoiseGainIdeal, hdr.PassbandHz = f.Cond.NoiseGain, f.Cond.PassbandHz
-		hdr.Decimation, hdr.CaptureDepth, hdr.TriggerKind = uint32(f.AcqDecim), f.Depth, f.TriggerName() //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
-		hdr.FullRate = f.Content == sample.RawFullRate
-		if len(f.Precision(0)) == n && len(f.Precision(1)) == n {
-			hdr.FractionBits = 8
-			payload := make([]byte, 4*n)
-			for ch, q := range [][]uint16{f.Precision(0), f.Precision(1)} {
-				for i, v := range q {
-					binary.LittleEndian.PutUint16(payload[2*(ch*n+i):], v)
-				}
-			}
-			rf = wire.RawFrame{Header: hdr, Precision: true, Payload: payload}
-			return
-		}
-		payload := make([]byte, 2*n)
-		copy(payload[:n], f.Codes8(0)[:n])
-		copy(payload[n:], f.Codes8(1)[:n])
-		rf = wire.RawFrame{Header: hdr, Payload: payload}
-	})
-	return rf
+	hdr := wire.FrameReply{
+		Seq: f.Seq, EdgeX: f.TriggerAt, Ptp: f.SourcePtp, TdivS: f.Snapshot.TdivS, WinCols: min(f.WinPoints, n),
+		DisplayedS: f.Snapshot.DisplayedS, Interp: f.Flags.Has(sample.Interp), Norm: f.Snapshot.Norm,
+		Trigd: f.Status.Triggered, Coherent: f.Status.Coherent, IsEnv: f.Flags.Has(sample.Envelope), PeakDetect: f.Content == sample.PeakPairs, Ordered: f.Flags.Has(sample.Ordered), CaptureSampleS: captureSampleS(f),
+		Degraded: f.Status.Degraded, // a half capture's flag travels with the raw record it describes
+		Cols:     n, ColSpanS: float64(n) * f.SampleS, SampleS: f.SampleS,
+		EdgeFrac: -1, WinFrac: 1,
+		Vpc1: vpc[0], Vpc2: vpc[1], Off1V: off[0], Off2V: off[1],
+	}
+	hdr.StreamSeq, hdr.WindowNs, hdr.GapNs = f.Stream.Seq, int64(math.Round(f.Stream.WindowS*1e9)), int64(math.Round(f.Stream.GapS*1e9))
+	hdr.BandwidthHz, hdr.FilterGuard, hdr.Filter = f.Cond.BandwidthHz, f.Cond.Guard, f.Cond.Filter
+	hdr.NoiseGainIdeal, hdr.PassbandHz = f.Cond.NoiseGain, f.Cond.PassbandHz
+	hdr.Decimation, hdr.CaptureDepth, hdr.TriggerKind = uint32(f.AcqDecim), f.Depth, f.TriggerName() //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
+	hdr.FullRate = f.Content == sample.RawFullRate
+	b := wire.BorrowReplyBuf()
+	hdr.Buf = b
+	if len(f.Precision(0)) == n && len(f.Precision(1)) == n {
+		hdr.FractionBits = 8
+		b.Payload = append(append(b.Payload[:0], wire.LEBytes(f.Precision(0))...), wire.LEBytes(f.Precision(1))...)
+		return wire.RawFrame{Header: hdr, Precision: true, Payload: b.Payload}
+	}
+	b.Payload = append(append(b.Payload[:0], f.Codes8(0)[:n]...), f.Codes8(1)[:n]...)
+	return wire.RawFrame{Header: hdr, Payload: b.Payload}
 }

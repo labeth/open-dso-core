@@ -4,7 +4,7 @@ package wire
 
 import (
 	"encoding/binary"
-	"encoding/json"
+	"slices"
 
 	"github.com/labeth/open-dso-core/measure"
 )
@@ -158,22 +158,35 @@ type FrameReply struct {
 	// index into that record.
 	SampleS float64 `json:"sample_s,omitempty"`
 	WinCols int     `json:"win_cols,omitempty"`
+
+	// Buf, when set, is the borrowed storage of the reply's arrays: whoever
+	// encodes the reply hands it back with Release.
+	Buf *ReplyBuf `json:"-"`
 }
 
 // EncodeBinFrame serializes a built reply to the binary wire format. It runs
 // after WithFrame returns — rep owns its data, so no lock is held here.
 // TRLC-LINKS: REQ-DSO-163
 func EncodeBinFrame(rep FrameReply) []byte {
+	return AppendBinFrame(nil, rep)
+}
+
+// AppendBinFrame appends a serialized v1 binary frame to dst and returns the
+// extended slice, avoiding per-frame allocations when dst is reused.
+// TRLC-LINKS: REQ-DSO-163
+func AppendBinFrame(dst []byte, rep FrameReply) []byte {
 	var flags byte
 	precision := rep.FractionBits == 8 && len(rep.Q1) == len(rep.C1) && len(rep.Q2) == len(rep.C2) && len(rep.Q1) > 0
-	var segs [][]int16
+	var segs [4][]int16
+	nSegs := 0
 	head, tail := 0, 0
 	switch {
 	case rep.Unchanged:
 		flags |= FlagUnchanged
 	case rep.IsEnv:
 		flags |= FlagEnv
-		segs = [][]int16{rep.E1Min, rep.E1Max, rep.E2Min, rep.E2Max}
+		segs = [4][]int16{rep.E1Min, rep.E1Max, rep.E2Min, rep.E2Max}
+		nSegs = 4
 	default:
 		if rep.Depth > 0 {
 			flags |= FlagDeep
@@ -188,7 +201,8 @@ func EncodeBinFrame(rep FrameReply) []byte {
 			for rep.C1[n-1-tail] < 0 {
 				tail++
 			}
-			segs = [][]int16{rep.C1, rep.C2}
+			segs[0], segs[1] = rep.C1, rep.C2
+			nSegs = 2
 		}
 	}
 	if precision {
@@ -203,55 +217,71 @@ func EncodeBinFrame(rep FrameReply) []byte {
 	if !view {
 		hdr.ViewA, hdr.ViewB, hdr.ViewN = 0, 0, 0
 	}
-	hj, err := json.Marshal(hdr)
-	if err != nil { // unreachable with finite inputs; keep the wire well-formed
-		flags = FlagUnchanged
-		segs, head, tail = nil, 0, 0
-		hj = []byte(`{"seq":0,"unchanged":true,"edge_x":-1}`)
-	}
 	segLen := 0
-	if len(segs) > 0 {
+	if nSegs > 0 {
 		segLen = len(segs[0]) - head - tail
 	}
-	payloadBytes := segLen * len(segs)
+	payloadBytes := segLen * nSegs
 	if precision {
 		payloadBytes = 2 * (len(rep.Q1) + len(rep.Q2))
 	}
 	if view {
 		payloadBytes += 2 * rep.ViewN
 	}
-	buf := make([]byte, 8, 8+len(hj)+payloadBytes)
-	buf[0] = BinMagic
-	buf[1] = flags
-	binary.LittleEndian.PutUint32(buf[4:8], uint32(len(hj))) //nolint:gosec // G115: a JSON header of a few KB
-	buf = append(buf, hj...)
+	hdrEst := 256
+	if !rep.Unchanged {
+		hdrEst = 512
+		if rep.M1 != nil {
+			hdrEst += 420
+		}
+		if rep.M2 != nil {
+			hdrEst += 420
+		}
+	}
+	dst = slices.Grow(dst, 8+hdrEst+payloadBytes)
+	base := len(dst)
+	dst = append(dst, BinMagic, flags, 0, 0, 0, 0, 0, 0)
+	out, err := appendFrameReplyJSON(dst, &hdr)
+	if err != nil { // unreachable with finite inputs; keep the wire well-formed
+		dst = dst[:base+8]
+		dst[base+1] = FlagUnchanged
+		dst = append(dst, `{"seq":0,"unchanged":true,"edge_x":-1}`...)
+		binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(len(dst)-(base+8))) //nolint:gosec // G115: fixed fallback header
+		return dst
+	}
+	dst = out
+	binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(len(dst)-(base+8))) //nolint:gosec // G115: a JSON header of a few KB
+	dst = slices.Grow(dst, payloadBytes)
 	// The payload written in place: the precision words as their
 	// little-endian bytes, the codes a byte each.
-	at := len(buf)
-	buf = buf[:at+payloadBytes]
 	if precision {
-		for _, seg := range [][]uint16{rep.Q1, rep.Q2} {
-			at += copy(buf[at:], LEBytes(seg))
-		}
-	} else {
-		for _, seg := range segs {
-			out := buf[at : at+segLen]
-			for i, v := range seg[head : head+segLen] {
+		dst = append(dst, LEBytes(rep.Q1)...)
+		dst = append(dst, LEBytes(rep.Q2)...)
+	} else if segLen > 0 {
+		at := len(dst)
+		dst = dst[:at+segLen*nSegs]
+		for si := range nSegs {
+			out := dst[at : at+segLen]
+			src := segs[si][head : head+segLen]
+			for i, v := range src {
 				out[i] = uint8(v & 0xff) // a display code, 0..255
 			}
 			at += segLen
 		}
 	}
 	if view {
-		for _, seg := range [][]int16{rep.VC1, rep.VC2} {
-			out := buf[at : at+len(seg)]
+		views := [2][]int16{rep.VC1, rep.VC2}
+		at := len(dst)
+		dst = dst[:at+2*rep.ViewN]
+		for _, seg := range views {
+			out := dst[at : at+len(seg)]
 			for i, v := range seg {
 				out[i] = uint8(v & 0xff) // a display code, 0..255
 			}
 			at += len(seg)
 		}
 	}
-	return buf
+	return dst
 }
 
 // RawFrame is the raw shape (/api/frame.bin?raw=1) as a scope built it
@@ -270,6 +300,13 @@ type RawFrame struct {
 // with the raw flag, then the payload as built.
 // TRLC-LINKS: REQ-DSO-163
 func EncodeRawFrame(f RawFrame) []byte {
+	return AppendRawFrame(nil, f)
+}
+
+// AppendRawFrame appends a serialized v1 raw-shape frame to dst and returns
+// the extended slice, avoiding per-frame allocations when dst is reused.
+// TRLC-LINKS: REQ-DSO-163
+func AppendRawFrame(dst []byte, f RawFrame) []byte {
 	var flags byte = FlagRaw
 	if f.Unchanged {
 		flags |= FlagUnchanged
@@ -280,15 +317,18 @@ func EncodeRawFrame(f RawFrame) []byte {
 	if f.Precision {
 		flags |= FlagPrecision
 	}
-	payload := f.Payload
-	hj, err := json.Marshal(f.Header)
+	dst = slices.Grow(dst, 8+512+len(f.Payload))
+	base := len(dst)
+	dst = append(dst, BinMagic, flags, 0, 0, 0, 0, 0, 0)
+	out, err := appendFrameReplyJSON(dst, &f.Header)
 	if err != nil { // unreachable with finite inputs
-		hj, payload, flags = []byte(`{"seq":0,"unchanged":true,"edge_x":-1}`), nil, FlagRaw|FlagUnchanged
+		dst = dst[:base+8]
+		dst[base+1] = FlagRaw | FlagUnchanged
+		dst = append(dst, `{"seq":0,"unchanged":true,"edge_x":-1}`...)
+		binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(len(dst)-(base+8))) //nolint:gosec // G115: fixed fallback header
+		return dst
 	}
-	buf := make([]byte, 8, 8+len(hj)+len(payload))
-	buf[0] = BinMagic
-	buf[1] = flags
-	binary.LittleEndian.PutUint32(buf[4:8], uint32(len(hj))) //nolint:gosec // G115: a JSON header of a few KB
-	buf = append(buf, hj...)
-	return append(buf, payload...)
+	dst = out
+	binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(len(dst)-(base+8))) //nolint:gosec // G115: a JSON header of a few KB
+	return append(dst, f.Payload...)
 }

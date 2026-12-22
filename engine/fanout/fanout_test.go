@@ -163,3 +163,84 @@ func TestOtherFrameType(t *testing.T) {
 		t.Fatalf("seq %d copies %d", seq, copies)
 	}
 }
+
+// notifySource is a tickSource that says when it published.
+type notifySource struct {
+	tickSource
+	news chan struct{}
+}
+
+// TRLC-LINKS: REQ-DSO-020
+func (s *notifySource) Published() <-chan struct{} { return s.news }
+
+// TRLC-LINKS: REQ-DSO-020
+func (s *notifySource) publish() {
+	s.fresh.Store(true)
+	select {
+	case s.news <- struct{}{}:
+	default:
+	}
+}
+
+// A Notifier's frame wakes its waiter as it is published; a polled source's
+// at the next tick. The bubble's clock moves only while every goroutine
+// waits, so a wait of no time is exactly 0.
+// TRLC-LINKS: REQ-DSO-020
+func TestPublishToWake(t *testing.T) {
+	after := func(t *testing.T, src Source[sample.Frame], publish func()) (took time.Duration) {
+		synctest.Test(t, func(t *testing.T) {
+			if n, ok := src.(*notifySource); ok {
+				n.news = make(chan struct{}, 1)
+			}
+			fo := NewFrames()
+			stop := make(chan struct{})
+			defer close(stop)
+			go fo.Run(src, stop)
+			time.Sleep(23 * time.Millisecond) // between two ticks
+			at := time.Now()
+			publish()
+			if fo.WaitNext(0, time.Second) != 1 {
+				t.Fatal("no frame")
+			}
+			took = time.Since(at)
+		})
+		return took
+	}
+	n := &notifySource{}
+	if d := after(t, n, n.publish); d != 0 {
+		t.Errorf("notified: woke %v after the publish, want at once", d)
+	}
+	p := &tickSource{}
+	if d := after(t, p, func() { p.fresh.Store(true) }); d != 7*time.Millisecond {
+		t.Errorf("polled: woke %v after the publish, want 7ms", d)
+	}
+}
+
+// A source faster than the snapshots is taken at most every 10 ms, its
+// newest frame at the end of the rest, none lost.
+// TRLC-LINKS: REQ-DSO-020
+func TestNotifiedSnapshotsRest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		src := &notifySource{news: make(chan struct{}, 1)}
+		fo := NewFrames()
+		stop := make(chan struct{})
+		defer close(stop)
+		src.publish() // before Run: its notice waits
+		go fo.Run(src, stop)
+		if seq := fo.WaitNext(0, time.Second); seq != 1 {
+			t.Fatalf("the frame before Run: seq %d", seq)
+		}
+		start := time.Now()
+		for range 5 { // in the rest: one snapshot
+			time.Sleep(time.Millisecond)
+			src.publish()
+		}
+		if seq := fo.WaitNext(1, time.Second); seq != 2 || time.Since(start) != 10*time.Millisecond {
+			t.Fatalf("seq %d after %v, want 2 after 10ms", seq, time.Since(start))
+		}
+		src.publish()
+		if fo.WaitNext(2, time.Second) != 3 || time.Since(start) != 20*time.Millisecond {
+			t.Fatalf("the last frame came after %v, want 20ms", time.Since(start))
+		}
+	})
+}

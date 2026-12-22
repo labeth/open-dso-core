@@ -75,6 +75,27 @@ func CoupleDisplayBy(part, sig []uint8, mode int) []uint8 {
 	}
 }
 
+// CoupleDisplayByInto is CoupleDisplayBy with its copy in dst's storage, kept
+// when it is large enough; DC passes part itself through and leaves dst alone.
+// TRLC-LINKS: REQ-DSO-096
+func CoupleDisplayByInto(dst, part, sig []uint8, mode int) []uint8 {
+	if mode != CoupleAC && mode != CoupleGND || mode == CoupleAC && len(sig) == 0 {
+		return part
+	}
+	if cap(dst) < len(part) {
+		dst = make([]uint8, len(part))
+	}
+	out := dst[:len(part)]
+	if mode == CoupleGND {
+		for i := range out {
+			out[i] = 128
+		}
+		return out
+	}
+	shiftInto(out, part, dcShift(sig))
+	return out
+}
+
 // RemoveDC returns a copy of sig with its DC component removed: the record mean
 // is shifted to mid-scale (code 128), clamped to [0,255]. The input is never
 // mutated.

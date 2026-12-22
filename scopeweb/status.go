@@ -133,7 +133,7 @@ func (s *Scope) status() any {
 	if s.cfg.Instrument != nil {
 		run = s.cfg.Instrument.Acquisition().String()
 	}
-	pos := posFrac(st, s.divsH())
+	pos := posFrac(&st, s.divsH())
 	out := map[string]any{
 		"version": s.cfg.Version, "seq": seq, "fps": fps, "frames": seq, "published": seq,
 		"running": st.Running, sweepSingle: st.Running && st.Single, "norm": st.Sweep == hal.NormalSweep,

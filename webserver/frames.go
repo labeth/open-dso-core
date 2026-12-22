@@ -3,8 +3,13 @@
 package webserver
 
 import (
-	"fmt"
+	"math"
 	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/webserver/wire"
@@ -12,6 +17,21 @@ import (
 
 // screenCols is the frame's column count when a page names none.
 const screenCols = 800
+
+// frameWireBufMax bounds the reply buffers kept: a scope of 64 MB sends at
+// most about 90 KB a frame (two channels of 20480 precision words), and one
+// huge record must not pin its size.
+const frameWireBufMax = 512 << 10
+
+// frameWireBufs lends each /api/frame.bin request its reply buffer: taken
+// after the wait, given back when the write has returned, so no two requests
+// share one and a parked request holds none.
+var frameWireBufs = sync.Pool{New: func() any { return new([]byte) }}
+
+var (
+	hdrOctetStream = []string{"application/octet-stream"}
+	hdrNoStore     = []string{"no-store"}
+)
 
 // V2Only is optional on Frames (with FramesV2): frames that wire v1 cannot
 // carry (more than two channels, words wider than 8 bits). Every frame
@@ -23,16 +43,137 @@ type V2Only interface {
 	V2Only()
 }
 
+// frameParams holds the query parameters parsed once per /api/frame.bin request.
+type frameParams struct {
+	epoch  string
+	lease  string
+	view   string
+	since  uint64
+	cols   int
+	waitms int
+	end    bool
+	full   bool
+	raw    bool
+	v2     bool
+}
+
+// frameKeys are the query's keys.
+var frameKeys = [...]string{"since", "cols", "full", "waitms", "epoch", "view", "v", "raw", "lease", "end"}
+
+// parseFrameParams reads the /api/frame.bin query in one pass, by net/url's
+// rules (the first of a repeated key counts, a pair with a bad escape or a
+// semicolon is dropped) without its map.
+// TRLC-LINKS: REQ-DSO-163
+func parseFrameParams(rawQuery string) frameParams {
+	p := frameParams{cols: screenCols}
+	var seen [len(frameKeys)]bool
+	for rest := rawQuery; rest != ""; {
+		var pair string
+		pair, rest, _ = strings.Cut(rest, "&")
+		if strings.Contains(pair, ";") {
+			continue
+		}
+		k, v, _ := strings.Cut(pair, "=")
+		k, errK := url.QueryUnescape(k) // the string itself when it has no escape
+		v, errV := url.QueryUnescape(v)
+		if errK != nil || errV != nil {
+			continue
+		}
+		i := slices.Index(frameKeys[:], k)
+		if i < 0 || seen[i] {
+			continue
+		}
+		seen[i] = true
+		switch k {
+		case "epoch":
+			p.epoch = v
+		case "lease":
+			p.lease = v
+		case "end":
+			p.end = v == "1"
+		case "view":
+			p.view = v
+		case "since":
+			if n, err := strconv.ParseUint(v, 10, 64); err == nil {
+				p.since = n
+			}
+		case "cols":
+			if n, err := strconv.Atoi(v); err == nil {
+				p.cols = n
+			}
+		case "full":
+			p.full = v == "1"
+		case "waitms":
+			if n, err := strconv.Atoi(v); err == nil {
+				p.waitms = n
+			}
+		case "raw":
+			p.raw = v == "1"
+		case "v":
+			p.v2 = v == "2"
+		}
+	}
+	p.cols = min(max(p.cols, 64), 4096)
+	p.waitms = min(max(p.waitms, 0), 2000)
+	return p
+}
+
+// parseViewWindow parses "a,b,cols" (view= query parameter) without fmt.Sscanf.
+// TRLC-LINKS: REQ-DSO-163
+func parseViewWindow(v string) (ViewWindow, bool) {
+	sa, rest, ok := strings.Cut(v, ",")
+	if !ok {
+		return ViewWindow{}, false
+	}
+	sb, sc, ok := strings.Cut(rest, ",")
+	if !ok {
+		return ViewWindow{}, false
+	}
+	a, errA := strconv.ParseFloat(sa, 64)
+	b, errB := strconv.ParseFloat(sb, 64)
+	cols, errC := strconv.Atoi(sc)
+	if errA != nil || errB != nil || errC != nil ||
+		math.IsNaN(a) || math.IsInf(a, 0) || math.IsNaN(b) || math.IsInf(b, 0) {
+		return ViewWindow{}, false
+	}
+	return ViewWindow{A: a, B: b, Cols: cols}, true
+}
+
+// encodeFrameQuiet serializes a frame into dst under fr's Quiet read-lock when
+// present, so the CPU burst pauses during load-sensitive acquisition windows.
+// TRLC-LINKS: REQ-DSO-163
+func encodeFrameQuiet(dst []byte, fr Frames, p frameParams) []byte {
+	if q, ok := fr.(Quiet); ok {
+		q.QuietRLock()
+		defer q.QuietRUnlock()
+	}
+	if v2, ok := wantV2(fr, p.v2); ok {
+		return appendEncodeV2(dst, v2, FrameQueryV2{FrameQuery: FrameQuery{Since: p.since, Cols: p.cols, Full: p.full}, Raw: p.raw})
+	}
+	if p.raw {
+		raw := fr.RawFrame(p.since)
+		dst = wire.AppendRawFrame(dst, raw)
+		raw.Header.Release()
+		return dst
+	}
+	rep := fr.Frame(FrameQuery{Since: p.since, Cols: p.cols, Full: p.full})
+	dst = wire.AppendBinFrame(dst, rep)
+	rep.Release()
+	return dst
+}
+
 // hFrameBin is the long-poll binary frame endpoint: a small JSON header and
-// the raw code payload (wire.EncodeBinFrame) — about 1 ms on a scope's ARM
-// against 50-150 ms of reflective JSON over int16 arrays, which capped the
-// browser at a few fps. With since= and waitms= the request parks (no locks
-// held) until the scope publishes a newer frame, so delivery latency is one
-// response write and the client needs no poll timer: request-when-ready IS
-// the backpressure, and a slow client simply skips to the newest frame.
+// the raw code payload (wire.AppendBinFrame / wire.AppendFrame2) — about 1 ms
+// on a scope's ARM against 50-150 ms of reflective JSON over int16 arrays,
+// which capped the browser at a few fps. With since= and waitms= the request
+// parks (no locks held) until the scope publishes a newer frame, so delivery
+// latency is one response write and the client needs no poll timer:
+// request-when-ready IS the backpressure, and a slow client simply skips to
+// the newest frame.
 // TRLC-LINKS: REQ-DSO-163
 func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
-	if s.claims.Superseded(r) {
+	p := parseFrameParams(r.URL.RawQuery)
+	if s.claims.supersededValue(p.epoch) {
 		w.WriteHeader(http.StatusConflict) // 409 — a newer browser claimed the device
 		return
 	}
@@ -45,79 +186,46 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	// evenly sampled ones, lease=search for the whole records BUS's search
 	// reads at slow timebases (no roll). Live frames are otherwise time-ordered envelopes,
 	// fast whatever is enabled.
-	switch kind := r.URL.Query().Get("lease"); kind {
+	switch p.lease {
 	case NeedRaw, NeedSpectrum, NeedSamples, NeedSearch:
-		if r.URL.Query().Get("end") == "1" { // a consumer done with it: the live view back at once
-			if fr.Lease(Need{Kind: kind}) {
+		if p.end { // a consumer done with it: the live view back at once
+			if fr.Lease(Need{Kind: p.lease}) {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 		} else {
-			fr.Lease(Need{Kind: kind, Hold: 3 * time.Second})
+			fr.Lease(Need{Kind: p.lease, Hold: 3 * time.Second})
 		}
 	}
 	// The page zoomed into a live envelope asks for its stretch at full detail
 	// (view=a,b,cols: screen widths from the trigger and the canvas columns,
 	// renewed with every poll); view=off ends it.
-	if v := r.URL.Query().Get("view"); v != "" {
-		var a, b float64
-		var cols int
-		if n, _ := fmt.Sscanf(v, "%g,%g,%d", &a, &b, &cols); n == 3 {
-			fr.Lease(Need{Kind: NeedView, Hold: 2 * time.Second, View: ViewWindow{A: a, B: b, Cols: cols}})
+	if p.view != "" {
+		if vw, ok := parseViewWindow(p.view); ok {
+			fr.Lease(Need{Kind: NeedView, Hold: 2 * time.Second, View: vw})
 		} else {
 			fr.Lease(Need{Kind: NeedView})
 		}
 	}
-	var since uint64
-	// An absent or bad number leaves its default.
-	_, _ = fmt.Sscanf(r.URL.Query().Get("since"), "%d", &since)
-	cols := screenCols
-	if c := r.URL.Query().Get("cols"); c != "" {
-		_, _ = fmt.Sscanf(c, "%d", &cols)
-	}
-	if cols < 64 {
-		cols = 64
-	}
-	if cols > 4096 {
-		cols = 4096
-	}
-	full := r.URL.Query().Get("full") == "1"
-	waitms := 0
-	_, _ = fmt.Sscanf(r.URL.Query().Get("waitms"), "%d", &waitms)
-	if waitms < 0 {
-		waitms = 0
-	}
-	if waitms > 2000 {
-		waitms = 2000
-	}
 	// Park even for since=0: the wait returns immediately once ANY frame has
 	// published, and blocks when none has — otherwise a fresh page against an
 	// idle scope hot-loops instant unchanged replies at the client's tick.
-	if waitms > 0 {
-		fr.Wait(since, time.Duration(waitms)*time.Millisecond)
+	if p.waitms > 0 {
+		fr.Wait(p.since, time.Duration(p.waitms)*time.Millisecond)
 	}
-	var buf []byte
+	bp, _ := frameWireBufs.Get().(*[]byte)
 	// Serialize under the quiet READ-lock so this CPU burst pauses during the
 	// scope's load-sensitive windows (an arm-settle and drain it would
 	// otherwise corrupt on a single core). Held only for the ~ms of
 	// serialization, not the network write.
-	func() {
-		if q, ok := fr.(Quiet); ok {
-			q.QuietRLock()
-			defer q.QuietRUnlock()
-		}
-		raw := r.URL.Query().Get("raw") == "1"
-		if v2, ok := wantV2(fr, r); ok {
-			buf = encodeV2(v2, FrameQueryV2{FrameQuery: FrameQuery{Since: since, Cols: cols, Full: full}, Raw: raw})
-			return
-		}
-		if raw {
-			buf = wire.EncodeRawFrame(fr.RawFrame(since))
-			return
-		}
-		buf = wire.EncodeBinFrame(fr.Frame(FrameQuery{Since: since, Cols: cols, Full: full})) // encode inside the quiet lock; network write is outside
-	}()
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Cache-Control", "no-store")
+	buf := encodeFrameQuiet((*bp)[:0], fr, p)
+	hdr := w.Header()
+	hdr["Content-Type"] = hdrOctetStream
+	hdr["Cache-Control"] = hdrNoStore
+	hdr.Set("Content-Length", strconv.Itoa(len(buf)))
 	WriteWithin(w, buf, 5*time.Second)
+	if cap(buf) <= frameWireBufMax {
+		*bp = buf
+		frameWireBufs.Put(bp)
+	}
 }

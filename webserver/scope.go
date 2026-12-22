@@ -53,7 +53,9 @@ type Frames interface {
 	// Wait parks until a frame after since has published, or timeout.
 	Wait(since uint64, timeout time.Duration)
 	// Frame builds the reply for q under the scope's frame lock; the reply
-	// owns its data (no lock is held when it is encoded and written).
+	// owns its data (no lock is held when it is encoded and written), or
+	// borrows it (wire.FrameReply.Buf), which the server releases once the
+	// reply is encoded. The raw frame's header does the same.
 	Frame(q FrameQuery) wire.FrameReply
 	// RawFrame builds the raw shape (?raw=1): the un-windowed, pre-coupling
 	// record, or an unchanged reply when no frame after since published.

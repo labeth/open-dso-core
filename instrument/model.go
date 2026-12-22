@@ -97,6 +97,16 @@ func (m *Model) State() State {
 	return m.want.Clone()
 }
 
+// View runs fn on the wanted state itself, under the model's lock and
+// without State's copy: fn only reads it, keeps nothing of it, and calls
+// nothing of the model.
+// TRLC-LINKS: REQ-DSO-008
+func (m *Model) View(fn func(s *State)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	fn(&m.want)
+}
+
 // Change edits a copy of the wanted state (its Channels are the copy's own)
 // and stages it; an error from fn or from the check leaves the state as it
 // was. A change that alters nothing moves no generation. The edit keeps the

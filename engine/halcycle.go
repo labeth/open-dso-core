@@ -113,6 +113,7 @@ type HALCycle struct {
 	latest   *sample.Frame // the newest published frame
 	latestAt time.Time     // when it was published (SincePublish)
 	fresh    bool          // published since the last Consume
+	news     chan struct{} // holds a notice while a published frame waits (Published)
 }
 
 var _ Cycle = (*HALCycle)(nil)
@@ -133,6 +134,7 @@ func NewHALLoop(cfg HALConfig) (*Loop, *HALCycle) {
 	c := &HALCycle{
 		cfg: cfg, b: cfg.Board, inst: cfg.Instrument, good: cfg.Instrument.State(),
 		ext: make([]extent, n), placed: make([]bool, n), quietAcq: cfg.Board.Profile().Budget.QuietAcquire,
+		news: make(chan struct{}, 1),
 	}
 	if ctr, ok := cfg.Board.Counter(); ok && ctr != nil {
 		c.counter = ctr
@@ -163,6 +165,11 @@ func (c *HALCycle) Consume() (*sample.Frame, bool) {
 	c.fresh = false
 	return c.latest, fresh
 }
+
+// Published receives once a frame was published since it last did: the
+// consumer waits on it instead of polling Consume (fanout.Notifier).
+// TRLC-LINKS: REQ-DSO-007, REQ-DSO-020
+func (c *HALCycle) Published() <-chan struct{} { return c.news }
 
 // Open hands the board the heartbeat its LONG work beats between steps
 // (hal.BeatBoard) and attaches the cycle to the board's own stream
@@ -559,6 +566,10 @@ func (c *HALCycle) Publish(f *sample.Frame, v Verdict, publish bool) {
 	c.mu.Lock()
 	c.latest, c.fresh, c.latestAt = f, true, c.pubAt
 	c.mu.Unlock()
+	select {
+	case c.news <- struct{}{}:
+	default: // the consumer has not taken the last notice yet: it finds this frame
+	}
 	c.inst.Published(f)
 	if c.cfg.Publish != nil {
 		c.cfg.Publish(f)

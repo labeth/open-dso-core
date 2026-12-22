@@ -45,18 +45,19 @@ type FrameQueryV2 struct {
 // frames2 lends the server's v2 frames, reused across requests.
 var frames2 = sync.Pool{New: func() any { return new(wire.Frame) }}
 
-// encodeV2 builds and encodes one v2 frame.
+// appendEncodeV2 builds and appends one v2 frame to dst.
 // TRLC-LINKS: REQ-DSO-163
-func encodeV2(fr FramesV2, q FrameQueryV2) []byte {
+func appendEncodeV2(dst []byte, fr FramesV2, q FrameQueryV2) []byte {
 	f, _ := frames2.Get().(*wire.Frame)
 	defer frames2.Put(f)
 	f.Reset()
 	fr.FrameV2(q, f)
-	buf, err := wire.EncodeFrame2(f)
+	origLen := len(dst)
+	buf, err := wire.AppendFrame2(dst, f)
 	if err != nil { // a scope's inconsistent frame: served as no news, never as misread words
 		f.Reset()
 		f.Header = wire.FrameHeader{Seq: q.Since, Unchanged: true, EdgeX: -1, TriggerAt: -1}
-		buf, _ = wire.EncodeFrame2(f)
+		buf, _ = wire.AppendFrame2(dst[:origLen], f)
 	}
 	return buf
 }
@@ -64,7 +65,7 @@ func encodeV2(fr FramesV2, q FrameQueryV2) []byte {
 // wantV2 reports a request to serve in frame wire v2: one asking for it
 // that the scope can serve, or any request to a scope that serves v2 only.
 // TRLC-LINKS: REQ-DSO-163
-func wantV2(fr Frames, r *http.Request) (FramesV2, bool) {
+func wantV2(fr Frames, askV2 bool) (FramesV2, bool) {
 	v2, ok := fr.(FramesV2)
 	if !ok {
 		return nil, false
@@ -72,7 +73,7 @@ func wantV2(fr Frames, r *http.Request) (FramesV2, bool) {
 	if _, only := fr.(V2Only); only {
 		return v2, true
 	}
-	return v2, r.URL.Query().Get("v") == "2"
+	return v2, askV2
 }
 
 // hCaps serves the capabilities document.
