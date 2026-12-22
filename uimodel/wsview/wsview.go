@@ -40,7 +40,7 @@ func (w WS) Workspace() touchui.Workspace {
 	if w < 0 || w >= Count {
 		return touchui.Scope
 	}
-	return touchui.Workspace(w) //nolint:gosec // G115: below Count
+	return touchui.Workspace(w)
 }
 
 // WSOf is the workspace w of the touch layout; a number that is no workspace

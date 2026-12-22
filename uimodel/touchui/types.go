@@ -30,7 +30,7 @@ const (
 //	NarrowPlane  FastTraces  the drawer  traces (own-colour skin: software)
 //	yes          any         squeezed    FPGA, 804 columns
 //	no           yes         squeezed    software
-//	no           no          still       FPGA, 1000 columns, the last 196 covered
+//	no           also no     still       FPGA, 1000 columns, the last 196 covered
 //
 // Bus, Measure, FFT, Zoom and Focus are drawn by software on every board and
 // are always squeezed. The skin never counts: State.OwnColours changes
