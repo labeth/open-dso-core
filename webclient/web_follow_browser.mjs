@@ -43,6 +43,8 @@ run(async (t) => {
     trace: chanColor(1), ink: ink("plot"), grid: GRIDCOL, dec: DECCOL.data, comp: COMPCOLS[1][0] }));
   // TRLC-LINKS: REQ-DSO-323
   const boxes = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll("#top *, #wsbody *, #mast *, .pane, .pane *, #scopebox")].map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.tagName, b.x, b.y, b.width, b.height]; })));
+  for (const row of ["sys.skin", "sys.typeface"]) await set(row, 0); // an 800 x 480 scope starts in Flint and Condensed
+  await t.until(async () => (await look()).skin === "", "Leaf chosen on the scope: the page wears no skin", 6000);
   await page.evaluate(() => { setWs("scope"); scheduleRender(); }); // painted once: this rig sends no frames
   await new Promise((r) => setTimeout(r, 500));
   const night = await look(), at = await boxes();
