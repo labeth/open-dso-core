@@ -217,6 +217,23 @@ add("watchtext", async (t, { page }) => {
   t.ok(!r.tags && r.text.includes("A<img src=x>B"), "a watch match shows its bytes as text, not as markup: " + JSON.stringify(r));
 });
 
+add("png", async (t, { page }) => {
+  // the picture carries what gives it a scale: the axes' numbers and the badges
+  const r = await page.evaluate(async () => {
+    frozen = true; shellMarks();
+    let href = "";
+    HTMLAnchorElement.prototype.click = function () { href = this.href; };
+    document.getElementById("ePNG").click();
+    const im = new Image(); im.src = href; await im.decode();
+    const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
+    const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+    const w = document.getElementById("plotwrap").getBoundingClientRect(), k = im.width / w.width;
+    const lit = (e) => { const b = e.getBoundingClientRect(), d = g.getImageData((b.left - w.left) * k, (b.top - w.top) * k, b.width * k, b.height * k).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 200) n++; return n; };
+    return { w: im.width, h: im.height, label: lit(document.querySelector("#ruL > i:not([hidden])")), badge: lit(document.querySelector("#marks .off")), href: href.length };
+  });
+  t.ok(r.label > 10 && r.badge > 50, "the PNG shows the axis' numbers and the channel badges: " + JSON.stringify(r));
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

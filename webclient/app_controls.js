@@ -259,15 +259,38 @@ $("curVolt").onclick = () => curSet("v");
 // TRLC-LINKS: REQ-DSO-204
 $("freeze").onclick = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); pollWake(); };
 
-// TRLC-LINKS: REQ-DSO-069
-$("ePNG").onclick = () => {
+// plotPicture is the plot as shown: the traces, and the axes' numbers and the
+// badges in its margins, which are page elements over and beside the canvas.
+// TRLC-LINKS: REQ-DSO-314
+function plotPicture() {
   // The scope is a WebGL canvas without preserveDrawingBuffer, so its buffer is
-  // cleared after compositing — repaint synchronously in THIS tick so toDataURL
+  // cleared after compositing — repaint synchronously in THIS tick so drawImage
   // reads a live frame instead of a blank buffer.
   redraw();
+  const wrap = $("plotwrap").getBoundingClientRect(), r = scope.getBoundingClientRect(), k = CW / r.width;
+  const cv = document.createElement("canvas"), g = cv.getContext("2d");
+  cv.width = Math.round(wrap.width * k); cv.height = Math.round(wrap.height * k);
+  g.fillStyle = getComputedStyle($("plotwrap")).backgroundColor;
+  g.fillRect(0, 0, cv.width, cv.height);
+  g.drawImage(scope, Math.round((r.left - wrap.left) * k), Math.round((r.top - wrap.top) * k));
+  g.textBaseline = "middle"; g.textAlign = "center";
+  for (const e of document.querySelectorAll("#rulers .ru, #rulers i, #marks > .mk")) {
+    const b = e.getBoundingClientRect();
+    if (!b.width || !e.textContent) continue;
+    const c = getComputedStyle(e), x = (b.left - wrap.left) * k, y = (b.top - wrap.top) * k, w = b.width * k, h = b.height * k;
+    if (c.visibility === "hidden") continue;
+    if (e.classList.contains("mk")) { g.fillStyle = c.backgroundColor; g.fillRect(x, y, w, h); }
+    g.fillStyle = c.color;
+    g.font = `${c.fontWeight} ${parseFloat(c.fontSize) * k}px ${c.fontFamily}`;
+    g.fillText(e.textContent, x + w / 2, y + h / 2);
+  }
+  return cv;
+}
+// TRLC-LINKS: REQ-DSO-069
+$("ePNG").onclick = () => {
   const a = document.createElement("a");
   a.download = "scope-" + (frame ? frame.seq : 0) + ".png";
-  a.href = scope.toDataURL("image/png"); a.click();
+  a.href = plotPicture().toDataURL("image/png"); a.click();
 };
 // TRLC-LINKS: REQ-DSO-069
 $("eCSV").onclick = () => {
