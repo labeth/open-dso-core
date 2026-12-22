@@ -663,7 +663,7 @@ async function pollFrameBin() {
   if (frozen || document.hidden) { pollIdleT = setTimeout(pollFrameBin, 90); return; } // idle tick; hidden tabs stop hitting the device
   const asked = performance.now();
   try {
-    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + viewParam() + frameWireQuery());
+    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + viewParam() + frameWireQuery(), within(FRAME_WAIT_MS));
     if (r.status === 409) { showSuperseded(); return; } // a newer browser claimed the device — stop loading it
     if (!r.ok) throw new Error("http " + r.status);
     const f = decodeFrameReply(await r.arrayBuffer());
@@ -714,10 +714,18 @@ async function fetchFftRaw() {
   try {
     fftLeased = true;
     const since = fftRaw && st && st.running ? "&since=" + fftRaw.seq : "";
-    const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since + frameWireQuery());
+    const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since + frameWireQuery(), within(FRAME_WAIT_MS));
     if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && f.c1 && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
   } catch (e) { /* transient — the next tick retries */ } finally { fftRawBusy = false; }
 }
+
+// within bounds a read of the scope: one whose power or network went answers
+// nothing at all, and a request without an end would hold the page's polls,
+// and its claim that the scope runs, for good.
+const STATUS_WAIT_MS = 8000;
+const FRAME_WAIT_MS = 12000;
+// TRLC-LINKS: REQ-DSO-303
+function within(ms) { return typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}; }
 
 let pollTimer = 0, pollBusy = false, pollKick = false;
 // TRLC-LINKS: REQ-DSO-023
@@ -725,7 +733,7 @@ async function pollStatus() {
   if (superseded) return; // taken over by another browser; stop loading the device
   clearTimeout(pollTimer);
   pollBusy = true; pollKick = false;
-  try { st = await (await fetch("/api/status")).json(); capsFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow(); }
+  try { st = await (await fetch("/api/status", within(STATUS_WAIT_MS))).json(); capsFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow(); }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
   pollBusy = false;
   // While a SINGLE is armed or the device is loading, poll fast so the self-stop
