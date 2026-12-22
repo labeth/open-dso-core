@@ -491,6 +491,7 @@ function shellFields() {
     if (!el || (el._userAt && performance.now() - el._userAt < 1500)) continue;
     const focused = document.activeElement === el;
     if (focused && el.value !== el._shown) continue; // being edited
+    if (!focused) el.removeAttribute("aria-invalid"); // left with a text that is no value: its own is back
     const t = fmtField(FIELDS[id].get(), FIELDS[id].unit);
     if (el.value !== t) { el.value = t; if (focused) { el._shown = el._orig = t; el.select(); } }
   }

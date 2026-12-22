@@ -254,6 +254,14 @@ add("stoppedtdiv", async (t, { page }) => {
   await page.evaluate(() => { document.getElementById("tdivDn").click(); document.getElementById("tdivDn").click(); document.getElementById("run").click(); });
 });
 
+add("badtext", async (t, { page }) => {
+  await page.click("#lvlIn"); await page.keyboard.type("abc"); await page.keyboard.press("Enter");
+  t.ok((await page.getAttribute("#lvlIn", "aria-invalid")) === "true", "a text that is no value is marked");
+  await page.focus("#run");
+  await t.until(() => page.evaluate(() => document.getElementById("lvlIn").value !== "abc"), "the field gives its value back on leaving", 8000);
+  t.ok((await page.getAttribute("#lvlIn", "aria-invalid")) === null, "and is no longer marked as wrong");
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
