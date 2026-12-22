@@ -880,6 +880,11 @@ func (c *HALCycle) request(s instrument.State) hal.Request {
 	// of it: SINGLE is what is looked at later
 	if c.need.Enough && !c.need.FullRate && !s.Single && s.Running {
 		r.ScreenSamples = want
+		if n.SampleS > 0 && s.TimeDivS > 0 {
+			// a board decimates by powers of two until a screen fits the
+			// count: twice it, so that none is sampled coarser than SampleS
+			r.ScreenSamples = max(n.Samples, 2*want)
+		}
 	}
 	return r
 }

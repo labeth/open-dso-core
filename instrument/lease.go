@@ -20,7 +20,7 @@ type RecordNeed struct {
 	SampleS float64
 	// FullRate asks for every converter sample, as deep as a record goes.
 	FullRate bool
-	// Enough says Samples is all the reader reads (a bus search's quick
+	// Enough says Samples (or SampleS) is all the reader reads (a bus search's quick
 	// look, autoset): a record decimated to about Samples a screen serves
 	// it as well as a deeper one, read sooner. Merged, it holds while every
 	// lease says it.

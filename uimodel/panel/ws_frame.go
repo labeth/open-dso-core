@@ -47,14 +47,20 @@ type anaState struct {
 	live    []Packet // this frame's packets (complete and cut)
 	list    PacketList
 	listKey string
-	rawKey  string   // the bus settings whose live view was too coarse: sampled frames leased (busRawFrames)
-	rawNo   string   // the bus settings whose full-rate records were too coarse as well
-	rawFull string   // the bus settings whose decimated records were too coarse: the full rate
-	featKey string   // what featS was measured for (busFeatureKey)
-	featS   float64  // the bus's shortest feature in seconds, as its last decode measured it
-	featEnv float64  // the same in a live envelope (decode.EnvelopeFeatureSamples), seconds
-	hits    busHits  // the rows the match tokens hit, for the caption
-	marks   busMarks // the strip's marks of live
+	rawKey  string // the bus settings whose live view was too coarse: sampled frames leased (busRawFrames)
+	rawNo   string // the bus settings whose full-rate records were too coarse as well
+	rawFull string // the bus settings whose decimated records were too coarse: the full rate
+	// the lease's reason, proved again as time goes by (leaseRetry)
+	rawJudged string        // the settings rawWait is of
+	rawPointS float64       // the live view's points then, seconds apart
+	rawAt     time.Time     // when the lease began
+	rawWait   time.Duration // how long it stands unproved
+	busReads  string        // what BUS reads instead of the live view, "" for the live view
+	featKey   string        // what featS was measured for (busFeatureKey)
+	featS     float64       // the bus's shortest feature in seconds, as its last decode measured it
+	featEnv   float64       // the same in a live envelope (decode.EnvelopeFeatureSamples), seconds
+	hits      busHits       // the rows the match tokens hit, for the caption
+	marks     busMarks      // the strip's marks of live
 	// BUS eye
 	eye    *Eye
 	eyeKey eyeK
@@ -211,6 +217,10 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	}
 	if g := a.g.valid; g > 0 { // the cursors' zoomed screen: its pan is a fraction of the record
 		c.curRecords.Store(math.Float64bits(float64(g) / float64(max(min(f.WinPoints, g), 1))))
+	}
+	if s.ui.ws != wsview.Bus && a.rawKey+a.rawFull+a.rawNo != "" { // BUS left: opened again, its live view is tried first
+		a.rawKey, a.rawFull, a.rawNo = "", "", ""
+		c.endBusRaw()
 	}
 	switch s.ui.ws {
 	case wsview.Bus:

@@ -638,7 +638,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	toks := matchTokens(s)
 	hits := a.matchHits(rows, toks)
 	marks, marksGen := a.packetMarks(live, liveSel, toks)
-	g := a.g
+	g, reads := a.g, a.busReads
 	c.amu.Unlock()
 	if !dec {
 		busOffPane(s, p)
@@ -764,6 +764,9 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		if n := len(rows); n > 0 && p.CapCol == wsview.Text && p.Error == "" { // the bus is named in the facts
 			p.Caption = join(itoa(n), " ", plural(n, "packet"), choose(partial, ", cut by the record's edges", ""))
 		}
+	}
+	if reads != "" && p.CapCol == wsview.Text { // the pictures come slower: say why
+		p.Caption = join(p.Caption, c.texts().sep(), "reading ", reads, " to decode")
 	}
 	p.Up, p.Dn = top > 0, top+8 < nLines
 	// the strip: the selected packet boxed (found by its message), matches ticked
