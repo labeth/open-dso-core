@@ -65,6 +65,7 @@ func drawSel(sf Canvas, x, y, w, h int, bg, edge Color, bar bool) Color {
 		fillRect(sf, x, y, 3, h, cAccent)
 	case selSoft:
 		roundOff(sf, x, y, w, h)
+	case selBlock: // drawn above
 	}
 	return cPickFg
 }

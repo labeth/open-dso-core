@@ -16,7 +16,7 @@ func TestFill16(t *testing.T) {
 	const val = 0x0042
 	buf := make([]uint16, 128)
 	for off := 1; off <= 8; off++ {
-		for n := 0; n <= 100; n++ {
+		for n := range 101 {
 			for i := range buf {
 				buf[i] = guard
 			}
@@ -70,7 +70,7 @@ func TestFadeToBlack565Exact(t *testing.T) {
 				}
 				orig[i] = page.pix[i]
 			}
-			win := windowOf(page, x0, 1, winMetrics(page.m, w, 4)).(*Image565)
+			win := window565(t, page, x0, 1, winMetrics(page.m, w, 4))
 			win.FadeToBlack()
 			for y := range 6 {
 				for x := range 32 {
@@ -125,8 +125,8 @@ func TestBlitBright565Exact(t *testing.T) {
 					dp.pix[i] = bg
 				}
 				wm := winMetrics(dp.m, w, 3)
-				sw := windowOf(sp, sx0, 1, wm).(*Image565)
-				dw := windowOf(dp, dx0, 1, wm).(*Image565)
+				sw := window565(t, sp, sx0, 1, wm)
+				dw := window565(t, dp, dx0, 1, wm)
 				dw.BlitBright(sw)
 				for y := range 5 {
 					for x := range 32 {
@@ -178,8 +178,8 @@ func TestFadeAndBlit32Exact(t *testing.T) {
 					dp.pix[i] = 0x55112233
 				}
 				wm := winMetrics(sp.m, w, 2)
-				sw := windowOf(sp, x0, 1, wm).(*Image32)
-				dw := windowOf(dp, x0, 1, wm).(*Image32)
+				sw := window32(t, sp, x0, 1, wm)
+				dw := window32(t, dp, x0, 1, wm)
 				dw.BlitBright(sw)
 				for y := range 4 {
 					for x := range 20 {
@@ -210,4 +210,26 @@ func TestFadeAndBlit32Exact(t *testing.T) {
 			}
 		}
 	}
+}
+
+// window565 is windowOf a 565 page, as the page type it is.
+// TRLC-LINKS: REQ-DSO-021
+func window565(t *testing.T, page *Image565, x, y int, m *Metrics) *Image565 {
+	t.Helper()
+	w, ok := windowOf(page, x, y, m).(*Image565)
+	if !ok {
+		t.Fatal("the window of a 565 page is not one")
+	}
+	return w
+}
+
+// window32 is windowOf a 32-bit page, as the page type it is.
+// TRLC-LINKS: REQ-DSO-021
+func window32(t *testing.T, page *Image32, x, y int, m *Metrics) *Image32 {
+	t.Helper()
+	w, ok := windowOf(page, x, y, m).(*Image32)
+	if !ok {
+		t.Fatal("the window of a 32-bit page is not one")
+	}
+	return w
 }

@@ -4,6 +4,7 @@ package render
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -15,12 +16,13 @@ import (
 // TRLC-LINKS: REQ-DSO-021
 func TestDrawTextMatchesPixelSurface(t *testing.T) {
 	// Include printable ASCII, descenders (g, j, p, q, y), and any non-ASCII glyph.
-	var nonASCII string
+	var other strings.Builder
 	for r := range glyphs {
 		if r >= 128 {
-			nonASCII += string(r)
+			other.WriteRune(r)
 		}
 	}
+	nonASCII := other.String()
 	sampleStr := "Time/div 200us gjpqy 0123456789 " + nonASCII
 	for _, scale := range []int{1, 2, 3} {
 		for _, pos := range [][2]int{{0, 0}, {10, 20}, {-3, 5}, {5, -2}, {785, 470}, {795, 475}} {
@@ -36,7 +38,7 @@ func TestDrawTextMatchesPixelSurface(t *testing.T) {
 			rw := NewImage565(m800)
 			wm := winMetrics(m800, 120, 60)
 			DrawText(windowOf(fw, 37, 23, wm), pos[0]/8, pos[1]/8, "gjpqy AUTO "+nonASCII, colC1, scale)
-			DrawText(pixelSurface{windowOf(rw, 37, 23, wm).(*Image565)}, pos[0]/8, pos[1]/8, "gjpqy AUTO "+nonASCII, colC1, scale)
+			DrawText(pixelSurface{window565(t, rw, 37, 23, wm)}, pos[0]/8, pos[1]/8, "gjpqy AUTO "+nonASCII, colC1, scale)
 			if !bytes.Equal(fw.Pix, rw.Pix) {
 				t.Fatalf("Image565 window scale=%d pos=%v differs from pixelSurface", scale, pos)
 			}
@@ -81,7 +83,7 @@ func TestDashMatchesPixelSurface(t *testing.T) {
 		}
 		fw, rw := NewImage565(m), NewImage565(m)
 		vdash(windowOf(fw, 7, 5, wm), coords[0], coords[1], coords[2], colTrig)
-		vdash(pixelSurface{windowOf(rw, 7, 5, wm).(*Image565)}, coords[0], coords[1], coords[2], colTrig)
+		vdash(pixelSurface{window565(t, rw, 7, 5, wm)}, coords[0], coords[1], coords[2], colTrig)
 		if !bytes.Equal(fw.Pix, rw.Pix) {
 			t.Fatalf("vdash(%v) window differs", coords)
 		}
@@ -94,7 +96,7 @@ func TestDashMatchesPixelSurface(t *testing.T) {
 		}
 		fw, rw = NewImage565(m), NewImage565(m)
 		hdash(windowOf(fw, 7, 5, wm), coords[1], coords[2], coords[0], colC2)
-		hdash(pixelSurface{windowOf(rw, 7, 5, wm).(*Image565)}, coords[1], coords[2], coords[0], colC2)
+		hdash(pixelSurface{window565(t, rw, 7, 5, wm)}, coords[1], coords[2], coords[0], colC2)
 		if !bytes.Equal(fw.Pix, rw.Pix) {
 			t.Fatalf("hdash(%v) window differs", coords)
 		}

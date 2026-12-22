@@ -5,7 +5,6 @@ package render
 import (
 	"math"
 	"strconv"
-	"unicode/utf8"
 	"unsafe"
 )
 
@@ -154,8 +153,4 @@ func appendDepth(b []byte, n int) []byte {
 // bstr is b as a string without a copy: for drawing a buffer the caller
 // keeps unchanged while it is drawn.
 // TRLC-LINKS: REQ-DSO-021
-func bstr(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
-
-// runeCount is s's runes.
-// TRLC-LINKS: REQ-DSO-021
-func runeCount(s string) int { return utf8.RuneCountInString(s) }
+func bstr(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) } //nolint:gosec // G103: the caller keeps b unchanged (above)

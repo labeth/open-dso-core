@@ -13,6 +13,9 @@ import (
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
+// labelCancel is the way out every menu, editor and review offers.
+const labelCancel = "Cancel"
+
 // Every fixture is fully synthetic and deterministic: fixed waveform math (no
 // randomness, no clock), and Frame.Seq left at 0 — a hand-built frame bypasses
 // the time-based measurement cache in the renderer, so the HUD/MEASURE readouts are
@@ -409,7 +412,7 @@ func sceneBusPicker() Scene {
 		{Label: "Trig on 2", Value: "48 69"},
 		{Label: "Trig on 3", Value: "48 69 ERR"},
 		{Label: "Trig on 4", Value: "48 69 ERR AA"},
-		{Label: "Cancel", Value: "keep the match"},
+		{Label: labelCancel, Value: "keep the match"},
 	}}
 	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, PlotTop: 136}, Picker: pk, Keys: keys}
 	h := UIHUD(v)
@@ -561,12 +564,12 @@ func sceneSpectrumWindow() Scene {
 	for k := 9; k <= 16; k++ {
 		h := 2*k - 1
 		s.Rows = append(s.Rows, wsview.SpecRow{
-			Num: k, Freq: strconv.FormatFloat(float64(h)/4, 'f', -1, 64) + "MHz", Level: fmt.Sprintf("%.1fdBV", 8.9-20*math.Log10(float64(h))),
+			Num: k, Freq: strconv.Itoa(h) + "MHz", Level: fmt.Sprintf("%.1fdBV", 8.9-20*math.Log10(float64(h))),
 			Rel: fmt.Sprintf("%.1fdB", -20*math.Log10(float64(h))), Sel: k == 12,
 		})
 	}
 	s.Readout = append(append([]wsview.Span(nil), s.Readout...), wsview.Span{Text: "peaks 9-16 of 24", Col: wsview.Dim})
-	s.Marker, s.MarkHz, s.MarkText = "MKR 5.75MHz  -18.3dBV", 5.75e6, "M 5.75MHz -18.3dBV"
+	s.Marker, s.MarkHz, s.MarkText = "MKR 23MHz  -18.3dBV", 2.3e7, "M 23MHz -18.3dBV"
 	sc.HUD.UI.Spec = &s
 	sc.Name = "ws_spectrum_window"
 	return sc
@@ -712,7 +715,7 @@ func sceneSheetPicker() Scene {
 		{Label: "Trig on 2", Value: "55 AA"},
 		{Label: "Trig on 3", Value: "55 AA 48"},
 		{Label: "Trig on 4", Value: "55 AA 48 69"},
-		{Label: "Cancel", Value: "keep the match"},
+		{Label: labelCancel, Value: "keep the match"},
 	}}
 	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: sh, Keys: keys}
 	h := UIHUD(v)
@@ -729,7 +732,7 @@ func sceneMatchEditor() Scene {
 		{Label: "Type", Value: "A"},
 		{Label: "Delete", Value: "<"},
 		{Label: "OK", Value: "use these bytes"},
-		{Label: "Cancel", Value: "keep the match"},
+		{Label: labelCancel, Value: "keep the match"},
 	}}
 	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: &wsview.Sheet{WSName: "BUS"}, Keys: keys}
 	h := UIHUD(v)
@@ -879,7 +882,7 @@ func sceneSoundHarmonics() Scene {
 		{Text: "odd (symmetric)", Col: wsview.Dim},
 		{Text: "hum 50 Hz -60.0 dBV", Col: wsview.Text},
 	})
-	s.PageNum, s.Cents, s.Note, s.Hz = 3, -27, "C#3", "136.45 Hz" // 27 cent under 138.59 Hz
+	s.PageNum, s.Cents, s.Note = 3, -27, "C#3"
 	s.State = "starting the audio stream (the stream image loads)"
 	s.Traces, s.TraceWhy = nil, "waiting for the edge marks"
 	return soundScene("ws_sound_harm", s)

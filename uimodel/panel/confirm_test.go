@@ -155,8 +155,10 @@ func TestMasterReviewCancelWritesNothing(t *testing.T) {
 		}
 	}
 	// the remote's presses: press and release each
-	if !c.InjectButton("f5") || !c.InjectButton("f5") {
-		t.Fatal("inject")
+	for i := range 2 {
+		if !c.InjectButton("f5") {
+			t.Fatalf("remote press %d of F5 refused", i+1)
+		}
 	}
 	for range 2 {
 		(<-c.inject)()

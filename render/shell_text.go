@@ -90,36 +90,40 @@ func shRewrite(s string) string {
 				b.WriteString(s[i:n])
 			}
 			i = n
-		case c == '-' && i+1 < len(s) && shDigit(s[i+1]) && (prev == ' ' || prev == '(' || prev == '=' || prev == ':') && (i < 2 || s[i-1] != ' ' || s[i-2] != '-'):
-			b.WriteString("−") // a figure's sign
-			i++
-		case strings.HasPrefix(s[i:], "/us") && (i+3 == len(s) || !shWordByte(s[i+3])):
-			b.WriteString("/µs")
-			i += 3
-		case strings.HasPrefix(s[i:], "---"):
-			b.WriteString("—") // no reading
-			i += 3
-		case strings.HasPrefix(s[i:], "+-"):
-			b.WriteString("±")
-			i += 2
-		case strings.HasPrefix(s[i:], " us") && i > 0 && shDigit(s[i-1]) && (i+3 == len(s) || !shWordByte(s[i+3])):
-			b.WriteString(" µs") // already spaced: "100 us"
-			i += 3
-		case strings.HasPrefix(s[i:], " - "):
-			b.WriteString(" – ")
-			i += 3
-		case strings.HasPrefix(s[i:], "|d|"):
-			b.WriteString(" |Δ|")
-			i += 3
-		case strings.HasPrefix(s[i:], "..."):
-			b.WriteString("…")
-			i += 3
 		default:
-			b.WriteByte(c)
-			i++
+			sign, n := shSignAt(s, i)
+			b.WriteString(sign)
+			i += n
 		}
 	}
 	return b.String()
+}
+
+// shSigns are the signs written in ASCII, as the frame writes them.
+var shSigns = [...][2]string{
+	{"---", "—"}, // no reading
+	{"+-", "±"}, {" - ", " – "}, {"|d|", " |Δ|"}, {"...", "…"},
+}
+
+// shSignAt is what the frame writes for the sign at s[i], and its length in
+// s: that byte itself when it is none.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
+func shSignAt(s string, i int) (string, int) {
+	for _, g := range shSigns {
+		if strings.HasPrefix(s[i:], g[0]) {
+			return g[1], len(g[0])
+		}
+	}
+	end := i+3 >= len(s) || !shWordByte(s[i+3])
+	switch {
+	case end && strings.HasPrefix(s[i:], "/us"):
+		return "/µs", 3
+	case end && strings.HasPrefix(s[i:], " us") && i > 0 && shDigit(s[i-1]): // already spaced: "100 us"
+		return " µs", 3
+	case s[i] == '-' && i+1 < len(s) && shDigit(s[i+1]) && (i == 0 || strings.IndexByte(" (=:", s[i-1]) >= 0): // a figure's sign
+		return "−", 1
+	}
+	return s[i : i+1], 1
 }
 
 // shUnitAt is the unit s starts with as the frame writes it after a number

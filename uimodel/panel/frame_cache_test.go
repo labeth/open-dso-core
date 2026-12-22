@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,7 +24,7 @@ import (
 // TRLC-LINKS: REQ-DSO-211
 func mutations(t *testing.T, v reflect.Value, path string, try func(path string)) {
 	t.Helper()
-	switch v.Kind() {
+	switch v.Kind() { //nolint:exhaustive // default: a kind no view holds fails the test
 	case reflect.Struct:
 		for i := range v.NumField() {
 			mutations(t, v.Field(i), path+"."+v.Type().Field(i).Name, try)
@@ -123,7 +124,7 @@ func TestFrameTextsReadAsFmt(t *testing.T) {
 		for dec := range 4 {
 			eq(fixed(v, dec), fmt.Sprintf("%.*f", dec, v))
 		}
-		eq(itoa(n), fmt.Sprint(n))
+		eq(itoa(n), strconv.Itoa(n))
 		eq(itoa2(n), fmt.Sprintf("%02d", n))
 		a, b := strings.Repeat("µ", rng.Intn(90)), fmt.Sprint(v)
 		eq(join(a, "", b), a+b)
@@ -271,7 +272,7 @@ func TestScreenExtremesCoupled(t *testing.T) {
 		sig := framecalc.Channel(f, 0, framecalc.Valid(f))
 		base := rng.Intn(256)
 		for i := range sig {
-			sig[i] = uint8(min(max(base+rng.Intn(80)-40, 0), 255)) //nolint:gosec // G115: clamped to a code
+			sig[i] = uint8(min(max(base+rng.Intn(80)-40, 0), 255))
 		}
 		if it%4 == 0 {
 			copy(sig[len(sig)/2:], slices.Repeat([]uint8{255}, len(sig)/3))
@@ -325,15 +326,15 @@ func TestHUDKeepsItsValues(t *testing.T) {
 // dumpValue appends every value under v, without the pointers' addresses.
 // TRLC-LINKS: REQ-DSO-211
 func dumpValue(b []byte, v reflect.Value) []byte {
-	switch v.Kind() {
+	switch v.Kind() { //nolint:exhaustive // the plain kinds are printed below
 	case reflect.Pointer, reflect.Interface:
 		if v.IsNil() || strings.HasSuffix(v.Type().String(), "Spectrogram") {
 			return append(b, "nil "...)
 		}
 		return dumpValue(b, v.Elem())
 	case reflect.Struct:
-		for i := range v.NumField() {
-			b = dumpValue(b, v.Field(i))
+		for _, field := range v.Fields() {
+			b = dumpValue(b, field)
 		}
 		return b
 	case reflect.Slice, reflect.Array:
@@ -361,11 +362,11 @@ func TestHUDFromSeveralGoroutines(t *testing.T) {
 		wg.Go(func() {
 			f := *frames[g%2]
 			for i := range 60 {
-				switch {
-				case g == 3:
+				switch g {
+				case 3:
 					tapKey(c, []string{KeyF1, KeyF2, KeyF3, KeyF4, KeyF5, KeyMenu}[i%6])
 				default:
-					f.Seq, f.ContentID = uint64(1000*g+i+1), uint64(1000*g+i+1) //nolint:gosec // G115: small counts
+					f.Seq, f.ContentID = uint64(1000*g+i+1), uint64(1000*g+i+1)
 					c.OnFrame(&f)
 					hud := c.HUD(2)
 					st := c.PanelStatus()
@@ -385,7 +386,11 @@ func TestHUDFromSeveralGoroutines(t *testing.T) {
 func TestScopeFrameAllocations(t *testing.T) {
 	for _, st := range frameStates()[:2] {
 		c, fe := stateC(t)
-		st.set(c, c.eng.(*fakeEng), fe)
+		eng, ok := c.eng.(*fakeEng)
+		if !ok {
+			t.Fatal("the panel's engine is not the fake one")
+		}
+		st.set(c, eng, fe)
 		f := *st.frame
 		f.Seq, f.ContentID = 1, 1
 		tick := func() { f.Seq++; f.ContentID++; c.OnFrame(&f) }

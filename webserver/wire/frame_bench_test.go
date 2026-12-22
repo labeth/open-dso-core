@@ -336,7 +336,7 @@ func TestEncodeFrame2HeaderMatchesStdJSON(t *testing.T) {
 			WinFrac:        1.0 / 3.0,
 			BandwidthHz:    math.Copysign(0, -1), // omitempty -0.0 must be omitted
 			NoiseGainIdeal: 1e-100,
-			TriggerAt:      -0.0,
+			TriggerAt:      math.Copysign(0, -1),
 		}
 		check(t, &f)
 	})

@@ -4,6 +4,7 @@ package panel
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -368,7 +369,7 @@ func (c *Controller) snapInto(s *sv) {
 		s.srGateLo, s.srGateHi, s.srN = c.srStack.GateLo, c.srStack.GateHi, c.srStack.N
 	}
 	s.maskN, s.maskTol, s.maskBusy, s.maskMsg = c.maskN, c.maskTol, c.maskBuilding, c.maskMsg
-	s.meas = c.meas[:len(c.meas):len(c.meas)]
+	s.meas = slices.Clip(c.meas)
 	s.fftSrc, s.peakN, s.stackN, s.stacking = c.fftSrc, c.peakN, c.stackN, c.stack != nil
 	s.slotUsed, s.slotSum = c.slotUsed, c.slotSum
 	s.remoteNotices, s.hasHardcopy = c.remoteNotices, c.hardcopy != nil

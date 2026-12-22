@@ -681,7 +681,7 @@ func Mags(samples []float64) ([]float64, float64, int) {
 		peak, peakK := magsInto(mags, samples, make([]float64, half), make([]float64, half))
 		return mags, peak, peakK
 	}
-	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert // the pool holds nothing else
+	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert,errcheck // the pool holds nothing else
 	peak, peakK := magsInto(mags, samples, sc.zr[:half:half], sc.zi[:half:half])
 	fftScratches.Put(sc)
 	return mags, peak, peakK
@@ -893,7 +893,7 @@ func spectrum(f *sample.Frame, ch int, sampleS float64, hold time.Duration) (Spe
 		}
 	}
 	src, step := Channel(f, ch, p.valid), float64(p.stride)
-	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert // the pool holds nothing else
+	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert,errcheck // the pool holds nothing else
 	samples := sc.samples[:p.n]
 	if p.between {
 		resample(samples, src)
@@ -921,20 +921,25 @@ func specOf(mags, samples []float64, sc *fftScratch, stride int, step, sampleS, 
 		sp.EffNyq = 0.5 / sampleS / step
 		sp.BinHz = sp.EffNyq / float64(n/2)
 		sp.SpanHz = sp.EffNyq
-		// A decimated capture's filter ends the spectrum at its bandwidth: past
-		// it the bins hold nothing (a capture filtered at 4.2 MHz drawn to
-		// 15.6 MHz shows its harmonics above 4.2 MHz gone)
 		if bw > 0 && bw < sp.EffNyq {
-			kb := min(len(mags), max(4, int(math.Ceil(bw/sp.BinHz))))
-			sp.Mags, sp.SpanHz, sp.Peak, sp.PeakK = mags[:kb], float64(kb)*sp.BinHz, 1e-9, 1
-			for k := 1; k < kb; k++ {
-				if mags[k] > sp.Peak {
-					sp.Peak, sp.PeakK = mags[k], k
-				}
-			}
+			sp.cutAt(bw)
 		}
 	}
 	return sp
+}
+
+// cutAt ends the spectrum at a decimated capture's filter bandwidth bw: past
+// it the bins hold nothing (a capture filtered at 4.2 MHz drawn to 15.6 MHz
+// shows its harmonics above 4.2 MHz gone).
+// TRLC-LINKS: REQ-DSO-070
+func (sp *Spec) cutAt(bw float64) {
+	kb := min(len(sp.Mags), max(4, int(math.Ceil(bw/sp.BinHz))))
+	sp.Mags, sp.SpanHz, sp.Peak, sp.PeakK = sp.Mags[:kb], float64(kb)*sp.BinHz, 1e-9, 1
+	for k := 1; k < kb; k++ {
+		if m := sp.Mags[k]; m > sp.Peak {
+			sp.Peak, sp.PeakK = m, k
+		}
+	}
 }
 
 // RowFFT is the length of a spectrogram row's transform: a 2048-point
@@ -968,8 +973,9 @@ func SpectrumRows(f *sample.Frame, ch int, sampleS float64, buf *RowBuf) []Spec 
 	k := n / RowFFT
 	if k < 2 {
 		full, _ := Spectrum(f, ch, sampleS) // it has a plan, so a spectrum
-		buf.specs = append(out, full)
-		return buf.specs
+		out = append(out, full)
+		buf.specs = out
+		return out
 	}
 	const bins = RowFFT / 2
 	if len(buf.mags) < k*bins {
@@ -977,7 +983,7 @@ func SpectrumRows(f *sample.Frame, ch int, sampleS float64, buf *RowBuf) []Spec 
 	}
 	src := Channel(f, ch, p.valid)
 	seg := RowFFT * p.stride
-	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert // the pool holds nothing else
+	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert,errcheck // the pool holds nothing else
 	samples := sc.samples[:RowFFT]
 	for i := range k {
 		blockMeans(samples, src[i*seg:(i+1)*seg], p.stride)

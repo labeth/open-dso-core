@@ -51,13 +51,16 @@ func panelStates(t *testing.T) []panelState {
 	up := make(chan *scopeapp.Env, 1)
 	ended := make(chan error, 1)
 	go func() {
+		defer close(ended) // read once below, or here when it did not start
 		ended <- simdemo.Run(ctx, profile, d, simdemo.Options{
 			Version: "test", Started: func(_ *simboard.Board, env *scopeapp.Env) { up <- env },
 		})
 	}()
 	defer func() { // its display draws until it ended: only then record
 		stop()
-		<-ended
+		if err := <-ended; err != nil {
+			t.Errorf("the demo ended: %v", err)
+		}
 	}()
 	var env *scopeapp.Env
 	select {

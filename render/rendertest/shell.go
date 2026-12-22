@@ -4,6 +4,7 @@ package rendertest
 
 import (
 	"math"
+	"strconv"
 
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
@@ -125,7 +126,7 @@ func ShellScenes() []Scene {
 				},
 				Title: "Replace setup 03?",
 				Help:  "Replace saves the current setup over slot 03. Cancel keeps the saved setup.",
-				Keys:  [5]wsview.Key{{Label: "Cancel", Sel: true}, {}, {}, {}, {Label: "Replace", Dim: true}},
+				Keys:  [5]wsview.Key{{Label: labelCancel, Sel: true}, {}, {}, {}, {Label: "Replace", Dim: true}},
 			},
 		}
 	})
@@ -142,6 +143,18 @@ func ShellScenes() []Scene {
 			s.Frame = PacketFrame()
 			packetTexts(b, s.Frame)
 			s.HUD.TdivS = 200e-6
+		}
+		switch s.Name { // figures that agree with the picture's
+		case "ws_spectrum_window": // peaks inside the plot's 10 MHz
+			sp := *s.HUD.UI.Spec
+			sp.Rows = append(sp.Rows[:0:0], sp.Rows...)
+			for i := range sp.Rows {
+				sp.Rows[i].Freq = strconv.FormatFloat(float64(2*sp.Rows[i].Num-1)/4, 'f', -1, 64) + "MHz"
+			}
+			sp.Marker, sp.MarkHz, sp.MarkText = "MKR 5.75MHz  -18.3dBV", 5.75e6, "M 5.75MHz -18.3dBV"
+			s.HUD.UI.Spec = &sp
+		case "ws_sound_harm": // 27 cent under C#3's 138.59 Hz
+			s.HUD.UI.Sound.Hz = "136.45 Hz"
 		}
 		s.Name = "shell_" + s.Name
 		out = append(out, s)

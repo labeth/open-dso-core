@@ -17,4 +17,4 @@ func sumU8Block(p *uint8, n int) uint32
 // TRLC-LINKS: REQ-DSO-096
 //
 //go:noescape
-func shiftU8Block(dst, src *uint8, n int, shift int)
+func shiftU8Block(dst, src *uint8, n, shift int)

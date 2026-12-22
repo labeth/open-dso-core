@@ -181,7 +181,7 @@ func TestSweepSkins(t *testing.T) {
 	for i := 1; i < len(design.Skins)/2; i++ { // the colour-blind traces are drawn as the others
 		t.Run(design.Skins[i].Name, func(t *testing.T) {
 			w := newSweeper()
-			rng := rand.New(rand.NewSource(int64(i))) //nolint:gosec // a repeatable sweep
+			rng := rand.New(rand.NewSource(int64(i)))
 			w.sweep(rng, 150, wsview.Layout{Skin: i})
 			w.report(t)
 		})
@@ -235,7 +235,7 @@ func TestSweepTypefaces(t *testing.T) {
 			w := newSweeper()
 			w.also = w.asStandard
 			for k, name := range []string{"night", "day", "birch-night", "birch-day"} {
-				rng := rand.New(rand.NewSource(int64(10*i + k))) //nolint:gosec // a repeatable sweep
+				rng := rand.New(rand.NewSource(int64(10*i + k)))
 				w.sweep(rng, 150, wsview.Layout{Skin: design.SkinIndex(name), Typeface: i})
 			}
 			for _, s := range rendertest.ShellScenes() {

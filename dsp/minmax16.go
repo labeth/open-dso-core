@@ -11,12 +11,8 @@ func MinMax16Spans(s []uint16, lo, hi []int32, mn, mx []uint16) {
 	if len(s) == 0 || n == 0 {
 		return
 	}
-	maxIdx := uint32(len(s) - 1)
-	for i := range n {
-		a, b := lo[i], hi[i]
-		if uint32(a) > maxIdx || uint32(b) > maxIdx || a > b {
-			panic("dsp: MinMax16Spans index out of range")
-		}
+	if !spansInside(lo[:n], hi[:n], len(s)) {
+		panic("dsp: MinMax16Spans index out of range")
 	}
 	minMax16Spans(&s[0], &lo[0], &hi[0], &mn[0], &mx[0], n)
 }

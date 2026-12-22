@@ -32,7 +32,7 @@ func TestBoardWalkKeepsItsWayOut(t *testing.T) {
 		r := rig(t)
 		c := r.c
 		c.SetSetupMemory(&memSlots{saved: map[int]bool{1: true, 2: true}})
-		rng := rand.New(rand.NewSource(int64(7 + i))) //nolint:gosec // G404: a seeded walk, not a secret
+		rng := rand.New(rand.NewSource(int64(7 + i)))
 		reviews := 0
 		for step := range 2500 {
 			before := c.snap().ui

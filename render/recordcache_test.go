@@ -268,9 +268,7 @@ func TestConcurrentRendersKeepTheirPictures(t *testing.T) {
 func TestStepsAreTheQuotients(t *testing.T) {
 	dens := []int{1, 2, 3, 7, sgCols, sgRows}
 	for _, m := range []*Metrics{&Metrics800x480, &Metrics1024x600, &Metrics1280x800} {
-		for _, w := range []int{m.W, m.W - 1, m.W - 30, m.W - 116, m.W - 117, ShellPlotColumns(m), ShellPlotColumns(m) - 1} {
-			dens = append(dens, w)
-		}
+		dens = append(dens, m.W, m.W-1, m.W-30, m.W-116, m.W-117, ShellPlotColumns(m), ShellPlotColumns(m)-1)
 	}
 	nums := []int{1<<20 - 1, 1 << 20, 1<<24 + 7, 1<<31 - 1}
 	for n := range 4200 {

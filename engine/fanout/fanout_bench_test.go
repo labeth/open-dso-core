@@ -64,9 +64,7 @@ func TestPublishDoubleBufferConcurrent(t *testing.T) {
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-done:
@@ -86,11 +84,9 @@ func TestPublishDoubleBufferConcurrent(t *testing.T) {
 					}
 				})
 			}
-		}()
+		})
 	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		var last uint64
 		for {
 			select {
@@ -100,7 +96,7 @@ func TestPublishDoubleBufferConcurrent(t *testing.T) {
 			}
 			last = fo.WaitNext(last, 5*time.Millisecond)
 		}
-	}()
+	})
 	for seq := uint64(1); seq <= 200; seq++ {
 		src.Seq = seq
 		v := byte(seq)
@@ -119,6 +115,7 @@ func TestPublishDoubleBufferConcurrent(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-020
 func BenchmarkPublishToWake(b *testing.B) {
 	run := func(b *testing.B, src Source[sample.Frame], publish func()) {
+		b.Helper()
 		fo := NewFrames()
 		stop := make(chan struct{})
 		defer close(stop)

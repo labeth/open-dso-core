@@ -63,7 +63,7 @@ func TestLongChoicesBesideTheKeys(t *testing.T) {
 		}
 	})
 	for _, n := range names {
-		for _, w := range strings.Fields(n) {
+		for w := range strings.FieldsSeq(n) {
 			if !strings.Contains(got, w+" ") {
 				t.Errorf("%q: %q is not shown", n, w)
 			}

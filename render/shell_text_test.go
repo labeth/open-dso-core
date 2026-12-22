@@ -31,7 +31,8 @@ func TestShellText(t *testing.T) {
 		{"S/DIV: span", "Time/Div: span"},
 		{"3.00 V", "3.00 V"},
 		{"+-50 cents", "±50 cents"},
-		{"0.0315 V/us", "0.0315 V/µs"}, {"C1 ---", "CH1 —"},
+		{"0.0315 V/us", "0.0315 V/µs"},
+		{"C1 ---", "CH1 —"},
 		{"DC -10mV", "DC −10 mV"},
 		{"F2-F4 at 10-90%", "F2-F4 at 10-90%"},
 	} {

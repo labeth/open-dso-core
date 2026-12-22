@@ -50,8 +50,8 @@ var (
 	cPaneBg, cPaneLine, cToolLine, cToolFg, cToolKey, cTabFg      Color
 	cTabOn, cPickBg, cPickFg, cPickEdge, cInfoBg, cInfoEdge       Color
 	cInfoFg, cSlotEmpty, cGridMaj, cGridMinor, cCentre, cTrigZero Color
-	cTrigLevel, cAxisC1, cAxisC2, cRuler, cBadgeInk, cNavShade    Color
-	cNavEdge, cNavFill, cNavHandle, cCurLine, cCurBadge, cCurInk  Color
+	cTrigLevel, cAxisC1, cAxisC2, cRuler, cBadgeInk               Color
+	cNavEdge, cNavHandle, cCurLine, cCurBadge, cCurInk            Color
 	cRef, cFFTCursor, cFFTMarkBg, cDangerFg, cWarnText, cSelBg    Color
 	cSelEdge, cDisabledFg, cTitle, cDangerBg                      Color
 )
@@ -101,9 +101,7 @@ func shellColours() {
 	cAxisC2 = tok("axis-c2")
 	cRuler = tok("ruler")
 	cBadgeInk = tok("badge-ink")
-	cNavShade = tok("nav-shade")
 	cNavEdge = tok("nav-edge")
-	cNavFill = tok("nav-fill")
 	cNavHandle = tok("nav-handle")
 	cCurLine = tok("cursor")
 	cCurBadge = tok("cursor-badge")
@@ -182,7 +180,7 @@ func shellGeoOf(m *Metrics, v *wsview.View, strip int) shellGeo {
 func shellBusBare(v *wsview.View) bool {
 	b := v.Bus
 	return b != nil && v.Sheet == nil && v.Confirm == nil && v.Picker == nil && v.Eye == nil && v.Visual == nil &&
-		!b.Off && b.Error == "" && !b.Stream && b.Pane.CapCol == wsview.Text
+		!b.Off && b.Error == "" && !b.Stream && b.CapCol == wsview.Text
 }
 
 // shellSpecBare: SPECTRUM shows its peak table, whose facts column carries
@@ -381,7 +379,7 @@ func viewMargins(hud HUD) (l, r, t, b int, ok bool) {
 
 // renderShell is Render under the instrument frame.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-309
-func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer) {
+func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 	fine := f != nil && (f.Wide() || hasPrecision(f))
 	f = view8(f)
 	sm := metricsOf(sf)
@@ -405,10 +403,10 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		drawShellFoot(sf, f, hud, g, false)
 		drawShellSheet(sf, f, hud, g)
 	case g.focus:
-		drawShellPlot(sf, pf, f, hud, g, fine, live, persist, acquiring)
+		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring)
 		drawShellFocus(sf, pf, hud, g)
 	default:
-		drawShellPlot(sf, pf, f, hud, g, fine, live, persist, acquiring)
+		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring)
 		drawShellPane(sf, f, hud, g)
 		said = drawShellSub(sf, f, hud, g)
 		drawShellFoot(sf, f, hud, g, true)
@@ -1024,7 +1022,7 @@ func drawShellRail(sf Canvas, active wsview.WS, g shellGeo) {
 				fillRect(sf, x0+3, t+3, shRailW-6, b-t-7, cSelBg)
 				roundOff(sf, x0+3, t+3, shRailW-6, b-t-7)
 				fg, fg2 = cPickFg, cPickFg
-			default:
+			case selFrame, selBlock:
 				fillRect(sf, x0+1, t, shRailW-1, b-t-1, cAccent)
 				fg, fg2 = cAccentInk, cAccentInk
 			}
@@ -1100,7 +1098,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	case note != "" && xr-x > 40:
 		mid(note, cWait)
 	case scope && !hud.Running && ui.Single && f != nil && f.Seq > 0 && xr-x > 40:
-		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
+		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000))
 		mid(bstr(b), cFg)
 	case !scope && pn.Caption != "":
 		c := cFg
@@ -1198,7 +1196,7 @@ func shellPaneOf(v *wsview.View) *wsview.Pane {
 // pickerPane is the byte picker's sub-bar and knob jobs.
 var pickerPane = wsview.Pane{
 	Right: "Menu · back",
-	Tool:  []wsview.Seg{{Key: "Adjust", Job: "First byte"}, {Key: "push", Job: "trigger on it"}, {Key: "Position", Job: "First byte"}},
+	Tool:  []wsview.Seg{{Key: "Adjust", Job: "First byte"}, {Key: keyPushName, Job: "trigger on it"}, {Key: "Position", Job: "First byte"}},
 }
 
 // againText is "F2 again: Eye diagram" as the tool row says it: "F2 again ·
@@ -1226,7 +1224,7 @@ const pushSign = "⤓"
 // "push" in it is that push alone ("Adjust push").
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-333
 func segPush(s wsview.Seg) (name string, push bool) {
-	if s.Key == "push" {
+	if s.Key == keyPushName {
 		return "", true
 	}
 	if name, ok := strings.CutSuffix(s.Key, " push"); ok {
@@ -1242,7 +1240,7 @@ func segPush(s wsview.Seg) (name string, push bool) {
 func drawToolSegs(sf Canvas, x, xr, y, cy int, segs []wsview.Seg, hud HUD) {
 	for len(segs) > 0 && toolSegsW(segs, hud) > xr-x {
 		n := len(segs) - 1
-		for n > 0 && segs[n].Key == "push" {
+		for n > 0 && segs[n].Key == keyPushName {
 			n--
 		}
 		if n == 0 {
@@ -1301,7 +1299,7 @@ func toolJob(b []byte, s wsview.Seg, hud HUD) []byte {
 	if job == "" {
 		return b
 	}
-	if s.Key == "push" { // it goes on from the knob's job
+	if s.Key == keyPushName { // it goes on from the knob's job
 		return append(b, job...)
 	}
 	if job[0] >= 'a' && job[0] <= 'z' {
