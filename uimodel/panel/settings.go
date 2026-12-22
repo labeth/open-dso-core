@@ -87,7 +87,7 @@ func (c *Controller) SettingsView() settings.ViewState {
 		},
 		UI:     ui,
 		Serial: ser,
-		Screen: settings.Screen{Set: true, SaverMin: c.saverMin, OffMin: c.offMin, Skin: skinName(c.skin)},
+		Screen: settings.Screen{Set: true, SaverMin: c.saverMin, OffMin: c.offMin, Skin: skinName(c.skin), Typeface: typefaceName(c.typeface)},
 		Sound:  soundSettingsOut(s.snd),
 	}
 }
@@ -236,7 +236,8 @@ func (c *Controller) ApplySettingsView(v settings.ViewState) {
 		c.snd.update(func(s *SoundSettings) { *s = snd })
 	}
 	if sc := v.Screen; sc.Set {
-		c.skin = design.SkinIndex(sc.Skin) // Night for an older file and an unknown name
+		// the default for an older file and an unknown name
+		c.skin, c.typeface = design.SkinIndex(sc.Skin), design.TypefaceIndex(sc.Typeface)
 		c.saverMin = oneOf(sc.SaverMin, saverMins, defSaverMin)
 		c.offMin = oneOf(sc.OffMin, offMins, defOffMin)
 	}

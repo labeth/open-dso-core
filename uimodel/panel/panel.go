@@ -255,6 +255,7 @@ type Controller struct {
 	bootTarget     hal.BootTarget         // the board's next-boot choice; nil: the board has none
 	saverMin       int                    // Screen saver after this many minutes without input (0 = off)
 	skin           int                    // the colour skin, an index of design.Skins
+	typeface       int                    // the text's typeface, an index of design.Typefaces
 	offMin         int                    // Screen off after this many minutes without input (0 = off)
 	lastInput      time.Time              // the last input run on the panel goroutine (zero: none yet)
 	wakeUntil      time.Time              // until then the scope's keys and knobs only wake the screen
