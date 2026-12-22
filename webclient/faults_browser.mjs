@@ -311,6 +311,53 @@ add("maskslow", async (t, { page, po }) => {
   await t.until(() => page.evaluate(() => !zm.mask), "a status asked for since, without the mask, does", 20000);
 });
 
+add("armlate", async (t, { page, po }) => {
+  // the arm gets no answer within the page's 20 s and the operator cancels it:
+  // the disarm follows, and the arm that reaches the scope after it, late, is
+  // taken back
+  const mode = async () => (await (await fetch(URL + "/api/status")).json()).serial_mode || 0;
+  await po.ws("bus");
+  await po.waitFor(() => !busDetecting, null, 20000);
+  await po.setSelect("decProto", "uart");
+  await page.evaluate(() => { const e = document.getElementById("stBytes"); e.value = "55"; e.dispatchEvent(new Event("change", { bubbles: true })); });
+  // both presses are made in the page, the second as the arm goes out: a click
+  // from here can take a busy browser longer than the 20 s the arm is given,
+  // and would then be a new arm. The link is held to be up: a lost one is
+  // another case (what is pressed then is not sent).
+  await page.evaluate(() => {
+    const was = window.fetch;
+    window.armSent = [];
+    setInterval(() => { shell.failAt = 0; }, 200);
+    window.fetch = function (u, o) {
+      const b = u === "/api/set" && o && o.body ? JSON.parse(o.body) : {};
+      if (b.control !== "serialmode") return was.apply(this, arguments);
+      armSent.push(b.value);
+      if (b.value !== 1 || window.armLate) return was.apply(this, arguments);
+      window.armLate = b; // on its way: no answer before its time is up
+      setTimeout(() => document.getElementById("stArm").click(), 300);
+      return new Promise((_, no) => o.signal.addEventListener("abort", () => no(o.signal.reason)));
+    };
+    document.getElementById("stArm").click();
+  });
+  const sent = () => page.evaluate(() => armSent.join());
+  await t.until(() => page.evaluate(() => window.armLate), "the arm is sent", 30000);
+  await t.until(async () => (await sent()) === "1,0", "the cancel reaches the scope though the arm got no answer", 40000);
+  t.ok((await sent()) === "1,0", "one arm, one disarm: " + await sent());
+  await t.until(async () => !(await page.evaluate(() => stArmed())), "the page shows it off", 5000);
+  const late = await page.evaluate(() => window.armLate);
+  await api("/api/set", late); // the arm arrives after all
+  t.ok(await mode() === 1, "the late arm has armed the scope");
+  await t.until(async () => (await mode()) === 0, "and is taken back", 15000);
+  t.ok((await sent()) === "1,0,0", "with one more disarm and no arm: " + await sent());
+  // one armed at the scope itself with another match is left alone, and shown
+  await api("/api/serial", { ...(await (await fetch(URL + "/api/serial")).json()).params, bytes: [0x66] });
+  await api("/api/set", { control: "serialmode", value: 1 });
+  await t.until(() => page.evaluate(() => stArmed()), "a trigger armed at the scope shows as armed", 15000);
+  await page.waitForTimeout(3000);
+  t.ok(await mode() === 1, "and stays");
+  await api("/api/set", { control: "serialmode", value: 0 });
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

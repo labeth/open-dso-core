@@ -15,7 +15,7 @@
 //     await po.setMode("FFT");             // SPECTRUM workspace, FFT view
 //     t.ok(await po.isVisible("peakTable"), "the peak table shows in SPECTRUM");
 //   });
-import { existsSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { availableParallelism, getPriority, loadavg } from "node:os";
@@ -25,6 +25,15 @@ import { availableParallelism, getPriority, loadavg } from "node:os";
 // leave: 1 to 10, read when the driver starts. It lengthens deadlines only; a
 // condition met early ends its wait as before.
 export const SLOW = Math.max(1, Math.min(10, loadavg()[0] / availableParallelism() * (getPriority() > 0 ? 2 : 1)));
+
+// BROWSER_LOG_DIR (environment) keeps each driver's lines as they come, with the
+// seconds since its start and the host's load: a test killed at its time limit
+// shows nothing of its driver's output, which it collects to the end.
+if (process.env.BROWSER_LOG_DIR) {
+  const file = path.join(process.env.BROWSER_LOG_DIR, path.basename(process.argv[1] || "driver", ".mjs") + "-" + process.pid + ".log"), log = console.log;
+  console.log = (...a) => { log(...a); appendFileSync(file, `${process.uptime().toFixed(1)}s load ${loadavg()[0].toFixed(0)} ${a.join(" ")}\n`); };
+  console.log("SLOW " + SLOW.toFixed(1) + " " + process.argv.slice(2).join(" "));
+}
 
 // ---- Playwright discovery (identical policy to the original drivers) ---------
 // TRLC-LINKS: REQ-DSO-180

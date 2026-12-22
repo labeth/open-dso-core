@@ -19,7 +19,8 @@ import (
 
 // TestFaultsBrowser holds the page to a scope and a network that misbehave
 // (faults_browser.mjs): replies that never come, errors, late answers and a
-// real board's status, on the SDS1102CML+'s demo.
+// real board's status, on the SDS1102CML+'s demo. FAULTS_CASES names the cases to
+// run (comma separated), all without it.
 // TRLC-LINKS: REQ-DSO-204, REQ-DSO-301, REQ-DSO-302, REQ-DSO-303
 func TestFaultsBrowser(t *testing.T) {
 	testenv.NeedNode(t)
@@ -47,7 +48,7 @@ func TestFaultsBrowser(t *testing.T) {
 	srv := httptest.NewServer(web)
 	defer srv.Close()
 
-	cmd := exec.CommandContext(t.Context(), "node", "faults_browser.mjs", srv.URL)
+	cmd := exec.CommandContext(t.Context(), "node", "faults_browser.mjs", srv.URL, os.Getenv("FAULTS_CASES"))
 	cmd.Dir = webclient.Dir()
 	out, err := cmd.CombinedOutput()
 	t.Logf("faults_browser.mjs:\n%s", out)
