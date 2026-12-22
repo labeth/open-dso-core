@@ -735,12 +735,22 @@ async function readStatus() {
 }
 
 let pollTimer = 0, pollBusy = false, pollKick = false;
+let statusAt = 0; // when a status was last taken
 // TRLC-LINKS: REQ-DSO-023
 async function pollStatus() {
   if (superseded) return; // taken over by another browser; stop loading the device
   clearTimeout(pollTimer);
   pollBusy = true; pollKick = false;
-  try { st = await readStatus(); capsFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow(); }
+  const seq = setWrites.seq;
+  try {
+    const got = await readStatus();
+    // It may have left the scope before a setting sent meanwhile and would put
+    // the old value back until the next read: read again (at least every 5 s
+    // one is taken, whatever is being dragged).
+    if (seq !== setWrites.seq && st && performance.now() - statusAt < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
+    statusAt = performance.now();
+    st = got; capsFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
+  }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
   pollBusy = false;
   // While a SINGLE is armed or the device is loading, poll fast so the self-stop
@@ -871,6 +881,7 @@ function postSet(body) {
   return w.next;
 }
 const setWrites = new Map();
+setWrites.seq = 0; // counts the settings sent and answered
 // within gives a request an end after ms.
 // TRLC-LINKS: REQ-DSO-303
 function within(ms) { return typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}; }
@@ -879,12 +890,14 @@ const WRITE_WAIT_MS = 20000;
 function postSetNow(key, body) {
   const w = { now: null, next: null, body: null };
   setWrites.set(key, w);
+  setWrites.seq++;
   w.now = (async () => {
     let r;
     try {
       r = await (await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...within(WRITE_WAIT_MS) })).json();
       kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
     } catch (e) { r = { ok: false }; }
+    setWrites.seq++;
     if (!w.next) setWrites.delete(key);
     return r;
   })();

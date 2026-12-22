@@ -95,6 +95,26 @@ add("order", async (t, { page }) => {
   t.ok(seen[seen.length - 1] === want, "the last of quick time/div steps is the last the scope gets: " + seen.join(" ") + ", want " + want);
 });
 
+add("latestatus", async (t, { page }) => {
+  // each status answer is a second and a half on its way
+  await page.route("**/api/status", async (route) => {
+    const r = await route.fetch();
+    await new Promise((f) => setTimeout(f, 1500));
+    await route.fulfill({ response: r }).catch(() => {});
+  });
+  await page.waitForRequest((q) => q.url().endsWith("/api/status"));
+  await page.waitForTimeout(300);
+  const back = await page.evaluate(async () => {
+    const from = st.trig_volts, to = from + 0.5;
+    const seen = [];
+    st.trig_volts = to; sendTrigLevel(to);
+    const t0 = performance.now();
+    while (performance.now() - t0 < 3000) { if (Math.abs(st.trig_volts - from) < 0.1) seen.push(Math.round(performance.now() - t0)); await new Promise((r) => setTimeout(r, 20)); }
+    return seen.length;
+  });
+  t.ok(!back, "a status that left the scope before the new level does not put the old one back (" + back + " looks)");
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
