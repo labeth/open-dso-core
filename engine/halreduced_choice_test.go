@@ -66,8 +66,8 @@ func TestLiveEnvelopeChoice(t *testing.T) {
 			}
 			want := false
 			switch {
-			case eres, lease && avg:
-			case !lease && !avg && !bode:
+			case eres, lease:
+			case !avg && !bode:
 				want = true
 			case deep:
 				want = avg || recent

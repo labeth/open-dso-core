@@ -81,10 +81,6 @@ func (r loggedReadout) Read(ctx context.Context, q hal.ReadRequest, dst []*sampl
 	return r.Readout.Read(ctx, q, dst, yield)
 }
 
-// samplesEvery is the engine's least time between two reads of a deep
-// record's samples for the live picture.
-const samplesEvery = 500 * time.Millisecond
-
 // frameLog runs a HAL loop over b and keeps what it publishes.
 type frameLog struct {
 	mu     sync.Mutex
@@ -202,9 +198,9 @@ func (c *frameLog) last(t *testing.T, what string, ok func(*sample.Frame) bool) 
 func isEnvelope(f *sample.Frame) bool { return f.Content == sample.PeakPairs }
 func isSamples(f *sample.Frame) bool  { return f.Content == sample.RawFullRate }
 
-// The live picture of a deep record moves its envelope alone; a lease gets
-// samples at once and then at most twice a second, envelopes keeping the
-// picture live between; without the lease no samples are read.
+// The live picture of a deep record moves its envelope alone; under a lease
+// every picture is samples, as its holders read the newest frame; when the
+// lease ends the envelope is back.
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-1003
 func TestReducedLivePicture(t *testing.T) {
 	const screen = 300_000 // four channels: over samplesAlways
@@ -219,41 +215,23 @@ func TestReducedLivePicture(t *testing.T) {
 	}
 	renew := func() { inst.Lease("test", instrument.RecordNeed{FullRate: true}, 10*time.Second) } // the most a lease lasts
 	renew()
-	from := time.Now()
 	c.last(t, "samples under the lease", isSamples)
-	c.last(t, "an envelope between", isEnvelope)
-	count := func() (raw, env int) {
-		for _, f := range c.now()[3:] {
-			if isSamples(f) {
-				raw++
-			} else {
-				env++
-			}
-		}
-		return raw, env
-	}
-	for time.Since(from) < 90*time.Second {
-		if raw, _ := count(); raw >= 3 {
-			break
-		}
+	first := slices.IndexFunc(c.now(), isSamples)
+	for deadline := time.Now().Add(90 * time.Second); len(c.now()) < first+4 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 		renew()
-		time.Sleep(10 * time.Millisecond)
 	}
+	got := c.now()[first:]
+	if len(got) < 4 {
+		t.Fatalf("%d pictures under the lease", len(got))
+	}
+	for i, f := range got {
+		if !isSamples(f) {
+			t.Errorf("picture %d under the lease is %v", i, f.Content)
+		}
+	}
+	inst.Lease("test", instrument.RecordNeed{}, 0)
+	c.last(t, "the envelope after the lease", isEnvelope)
 	c.stop()
-	raw, env := count()
-	if raw < 3 || env == 0 {
-		t.Errorf("%d pictures of samples and %d envelopes under the lease", raw, env)
-	}
-	var at time.Time
-	for _, r := range b.log.all() {
-		if r.w.Role != hal.Main || r.w.Want == sample.PeakPairs {
-			continue
-		}
-		if !at.IsZero() && r.at.Sub(at) < samplesEvery {
-			t.Errorf("samples read again after %v", r.at.Sub(at))
-		}
-		at = r.at
-	}
 }
 
 // The average of a deep record is that of its envelopes, minima with

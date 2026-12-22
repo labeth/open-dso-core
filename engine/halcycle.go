@@ -408,13 +408,14 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 }
 
 // The live picture of a board that reads it reduced (RawAccess.WholeMost)
-// while something needs its samples.
+// while the frequency response or the average needs its samples.
 const (
 	// samplesAlways is the samples, over every channel, up to which each
-	// live picture is read as samples while they are needed.
+	// live picture is read as samples for them.
 	samplesAlways = 1_000_000
 	// samplesEvery is the least time from one longer picture's read as
-	// samples to the next: the envelopes between keep the picture live.
+	// samples for the response to the next: the envelopes between keep the
+	// picture live.
 	samplesEvery = 500 * time.Millisecond
 )
 
@@ -428,27 +429,21 @@ func (c *HALCycle) reduces() bool {
 
 // liveEnvelope reports that this pass reads the screen window q, of n
 // channels, as a peak envelope: unless a lease or the filter needs the
-// samples. On a board that reads its picture reduced (reduces) the
-// frequency response and the software average need them too, and a window of
-// more than samplesAlways samples comes as samples to a lease or the
-// response once in samplesEvery, as an envelope in the passes between; the
-// average of such a window is that of its envelopes, whose memory the
-// record does not set.
+// samples. A lease gets samples in every pass, however long the window: its
+// holders (a bus search, the spectrum, the bus list) read the newest frame,
+// more than once, and take an envelope between for the record's own. On a
+// board that reads its picture reduced (reduces) the frequency response and
+// the software average need samples too; a window of more than samplesAlways
+// comes as samples to the response once in samplesEvery, and its average is
+// that of its envelopes, whose memory the record does not set.
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-012, REQ-DSO-1003
 func (c *HALCycle) liveEnvelope(sr hal.ScreenReader, q hal.ScreenRequest, n int) bool {
-	leased := c.need != (instrument.RecordNeed{})
-	if c.eresLen > 1 {
-		return false // a filter needs the samples
-	}
-	if !c.reduces() {
-		return !leased
+	if c.need != (instrument.RecordNeed{}) || c.eresLen > 1 {
+		return false
 	}
 	bode := c.cfg.Bode != nil && c.cfg.Bode.Armed()
-	if !leased && !bode && !c.avg.on {
+	if !c.reduces() || !bode && !c.avg.on {
 		return true
-	}
-	if leased && c.avg.on {
-		return false // the average starts again when the kind of its frames changes
 	}
 	q.Envelope = false
 	w, err := sr.ScreenWindow(q)
