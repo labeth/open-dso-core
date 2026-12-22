@@ -1987,7 +1987,7 @@ func eyeConfig(s *sv, a *anaState) (ch int, bit float64, measured bool, why stri
 // TRLC-LINKS: REQ-DSO-215
 func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	if !busDecoding(s) {
-		return 0, 0, "No bus decoded: F2 again, Packets, then push Adjust to find it"
+		return 0, 0, "No bus decoded: show Packets (" + viewWay(wsview.Bus, labelPackets) + "), then push Adjust to find it"
 	}
 	res := a.res
 	if !res.OK {
@@ -2137,7 +2137,7 @@ func (c *Controller) eyeFrame(a *anaState, s *sv, f *sample.Frame) {
 	a.eyeRes = r
 	a.eyeOK = r.Records > 0
 	a.eyeWhy = ""
-	a.eyeAt = c.now()
+	a.eyeAt, a.eyeRecS, a.eyeStride = c.now(), f.SampleS, stride
 	if !a.eyeOK {
 		a.eyeWhy = eyeWhyText(r.LastErr, ch)
 	}

@@ -343,6 +343,11 @@ func UIHUD(v wsview.View) render.HUD {
 	return h
 }
 
+// The scenes of the older full-screen layout keep the texts they were made
+// with (a board's own goldens hold them too); the layouts the scopes show
+// take theirs from the panel's tables (panel.SceneTexts in ShellScenes and
+// TouchScenes).
+
 // PaneLayout is a workspace layout: the rail and a pane above the plot.
 // TRLC-LINKS: REQ-DSO-211
 func PaneLayout(top int) wsview.Layout { return wsview.Layout{MenuW: 30, PlotTop: top} }

@@ -11,6 +11,7 @@ import (
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -64,7 +65,7 @@ func spiMarginNs(s *sv) (fpgaNs, marginNs float64, ok bool) {
 // after the edge from the one before it (decode.SPIEye.Resolve).
 // TRLC-LINKS: REQ-DSO-230
 func spiDelayText(s *sv) string {
-	t := fmt.Sprintf("%+.1f ns", s.spiDelayNs())
+	t := fmt.Sprintf("%+.1f ns", uimodel.ZeroAt(s.spiDelayNs(), 1))
 	if s.decDelayAuto {
 		t = "Auto " + t
 		if s.spiEye.PeriodS <= 0 {
@@ -73,10 +74,10 @@ func spiDelayText(s *sv) string {
 	}
 	fpga, margin, ok := spiMarginNs(s)
 	if math.Abs(fpga-s.spiDelayNs()) > 1.0/32 {
-		t += fmt.Sprintf(" (FPGA %+.1f ns)", fpga)
+		t += fmt.Sprintf(" (FPGA %+.1f ns)", uimodel.ZeroAt(fpga, 1))
 	}
 	if ok {
-		t += fmt.Sprintf(", margin %+.1f ns", margin)
+		t += fmt.Sprintf(", margin %+.1f ns", uimodel.ZeroAt(margin, 1))
 	}
 	if s.decDelayAuto && s.spiEye.Resolving {
 		t += ", resolving"

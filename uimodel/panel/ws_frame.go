@@ -65,6 +65,10 @@ type anaState struct {
 	eyeFed frameKey  // the frame folded last (each is folded once)
 	eyeOff int       // captures in a row off the folded bit period
 	eyeAt  time.Time // when the eye last folded a full-rate capture
+	// The record folded last: its sample interval, and every how many-th of
+	// its samples the eye was fed. The eye's own SamplesPerUI counts those.
+	eyeRecS   float64
+	eyeStride int
 	// specLease: SPECTRUM's FFT or spectrogram holds the spectrum lease; the
 	// first frame after it is left gives it back (its decimated frames are
 	// filtered: MEASURE's statistics took them for 3 s after)

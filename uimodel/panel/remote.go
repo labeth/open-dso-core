@@ -1027,7 +1027,7 @@ func (c *Controller) againNext(s *sv) string {
 		// the key's job: whether the trigger is stable enough is said when it
 		// is pressed (a verdict that flickers with the signal would wake every
 		// remote on every frame)
-		return choose(s.stacking, "cancel stack", "stack master")
+		return choose(s.stacking, labelCancelStack, "stack master")
 	case wsview.Scope: // its key again toggles YT and XY (below)
 	}
 	return viewName(choose(s.viewMode == viewYT, viewXY, viewYT))

@@ -491,7 +491,7 @@ func (c *Controller) cmpAction() {
 	switch s.ui.cmpRow {
 	case cmpMaster:
 		if s.stacking {
-			c.toast("Stacking the master: F5 again cancels", 1400*time.Millisecond)
+			c.stackCancel("", false) // as F5 again does
 			return
 		}
 		next := stackDepths[0]
@@ -543,7 +543,7 @@ func cmpActionText(s *sv, row int) string {
 	switch row {
 	case cmpMaster:
 		if s.stacking {
-			return "F5: cancel"
+			return pushCancelStack
 		}
 		next := stackDepths[0]
 		for i, n := range stackDepths {
@@ -567,11 +567,18 @@ func cmpActionText(s *sv, row int) string {
 	return "push: math " + mathNames[mathNext[s.mathMode]]
 }
 
+// labelCancelStack is what F5 again, and the push on the master's row, do
+// while a master is stacked.
+const (
+	labelCancelStack = "cancel stack"
+	pushCancelStack  = "push: " + labelCancelStack
+)
+
 // cmpAgainText is what COMPARE again does now.
 // TRLC-LINKS: REQ-DSO-218
 func (c *Controller) cmpAgainText(s *sv) string {
 	if s.stacking {
-		return "cancel stack"
+		return labelCancelStack
 	}
 	c.amu.Lock()
 	_, _, stable, known := stabVerdict(&c.ana)

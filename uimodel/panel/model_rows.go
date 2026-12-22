@@ -62,6 +62,7 @@ const (
 	labelClear     = "Clear"
 	labelStats     = "Statistics"
 	labelAllValues = "All values"
+	labelPackets   = "Packets"
 	labelStream    = "Stream"
 	actClear       = "clear"
 )
@@ -1120,7 +1121,7 @@ var mathOptsBy = func() (o [maxChans][maxChans][]opt) {
 func bodeChanRow(id, label, help string, dut bool) *row {
 	r := &row{
 		id: id, label: label, kind: wsview.Enum, help: help,
-		knob: "SPECTRUM again (F3) shows Bode, which measures with these.",
+		knob: "Bode measures with these. In SPECTRUM: " + viewWay(wsview.Spectrum, viewName(viewBode)) + ".",
 		opts: chNameChoices,
 		get: func(s *sv) int {
 			if dut {
@@ -1947,7 +1948,7 @@ func streamRows() []*row {
 	stream := &row{
 		id: "bus.stream", label: labelStream, kind: wsview.Enum,
 		help: "Decode the bus continuously into a transcript (Stream mode says how), with the settings below: BUS's Stream view, which On shows and Off leaves.",
-		knob: "F2 again in BUS, then F3 Stream starts it; another view ends it. Run/Stop stops and restarts a stream.",
+		knob: "In BUS: " + viewWay(wsview.Bus, labelStream) + " starts it; another view ends it. Run/Stop stops and restarts a stream.",
 		rel:  isAuto, why: whyDecodeOn,
 		opts: staticOpts(onOff),
 		get:  func(s *sv) int { return b2ic(s.decMode == decModeStream) },

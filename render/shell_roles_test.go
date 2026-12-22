@@ -5,12 +5,14 @@ package render_test
 import (
 	"image"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // shellTexts are the texts of scene s in look look, as drawn.
@@ -99,24 +101,48 @@ func TestRolesShareNoColour(t *testing.T) {
 	}
 }
 
-// The key column holds its tags, whole words, in every typeface, clear of
-// both edges.
+// The key column holds its tags, whole words, in every typeface and every
+// scheme, whichever of them is selected: two columns are clear on each side
+// of the letters, of the rail's line, the selection's mark and the edge.
 // TRLC-LINKS: REQ-DSO-334, REQ-DSO-324
 func TestTheKeyColumnHoldsItsTags(t *testing.T) {
-	for face, tf := range design.Typefaces {
-		runs, _ := shellTexts(rendertest.ShellScenes()[0], design.Look{Typeface: face})
-		left, tags := 800-render.ShellRailW, 0
-		for _, r := range runs {
-			if r.X < left || r.Y < 24 || r.Y > 456 {
-				continue
-			}
-			tags++
-			if r.Ink.Min.X < left+2 || r.Ink.Max.X > 799 {
-				t.Errorf("%s: %q spans %d–%d in the column %d–800", tf.Name, r.S, r.Ink.Min.X, r.Ink.Max.X, left)
-			}
+	const left, gap = 800 - render.ShellRailW, 2
+	for skin, sk := range design.Skins {
+		if sk.Mode != 0 || sk.CVD { // its colours differ, not the selection's shape
+			continue
 		}
-		if tags != 10 {
-			t.Fatalf("%s: %d texts in the key column", tf.Name, tags)
+		for face, tf := range design.Typefaces {
+			for ws := range wsview.Short {
+				s := rendertest.ShellScenes()[0]
+				s.HUD.UI.WS = wsview.WS(ws)
+				runs, sf := shellTexts(s, design.Look{Skin: skin, Typeface: face})
+				at := sk.Name + "/" + tf.Name + ", " + wsview.Short[ws] + " selected"
+				tags := 0
+				for _, r := range runs {
+					if r.X < left || r.Y < 24 || r.Y > 456 {
+						continue
+					}
+					tags++
+					if want := [2]string{"F" + strconv.Itoa((tags+1)/2), wsview.Short[(tags-1)/2]}[(tags-1)%2]; r.S != want {
+						t.Fatalf("%s: %q where %q belongs", at, r.S, want)
+					}
+					if r.Ink.Min.X < left+1+gap || r.Ink.Max.X > 800-gap {
+						t.Errorf("%s: %q spans %d–%d in the column %d–800", at, r.S, r.Ink.Min.X, r.Ink.Max.X, left)
+						continue
+					}
+					ground := on565Pixel(sf, r.Ink.Min.X-1, r.Ink.Min.Y-1)
+					for y := r.Ink.Min.Y - gap; y < r.Ink.Max.Y+gap; y++ {
+						for x := r.Ink.Min.X - gap; x < r.Ink.Max.X+gap; x++ {
+							if !image.Pt(x, y).In(r.Ink) && on565Pixel(sf, x, y) != ground {
+								t.Fatalf("%s: %q at %v is not clear at %d,%d", at, r.S, r.Ink, x, y)
+							}
+						}
+					}
+				}
+				if tags != 10 {
+					t.Fatalf("%s: %d texts in the key column", at, tags)
+				}
+			}
 		}
 	}
 }

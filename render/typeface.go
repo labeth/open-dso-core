@@ -190,3 +190,49 @@ func drawOwn(sf Canvas, x, y int, s string, c Color, f Face, t fit) {
 		}
 	}
 }
+
+// uiTextWithin draws the word s, eight letters at most, in the middle of
+// columns x0..x1-1, none outside them: where a typeface's word is wider, the
+// letters farthest apart stand closer.
+// TRLC-LINKS: REQ-DSO-324, REQ-DSO-334
+func uiTextWithin(sf Canvas, x0, x1, y int, s string, c Color, f Face) {
+	if own == nil {
+		UITextMid(sf, (x0+x1)/2, y, s, c, f)
+		return
+	}
+	var gs [8]*design.UIGlyph
+	var at [8]int // where each letter's ink starts
+	n, pen := 0, 0
+	for _, r := range s {
+		if g := own.Faces[f].Glyph(r); g != nil && n < len(gs) {
+			gs[n], at[n] = g, pen+int(g.X)
+			pen += int(g.Adv)
+			n++
+		}
+	}
+	if n == 0 {
+		return
+	}
+	end := func(i int) int { return at[i] + int(gs[i].W) }
+	for end(n-1)-at[0] > x1-x0 && n > 1 {
+		wide := 1
+		for i := 2; i < n; i++ {
+			if at[i]-end(i-1) > at[wide]-end(wide-1) {
+				wide = i
+			}
+		}
+		for i := wide; i < n; i++ {
+			at[i]--
+		}
+	}
+	x := x0 + (x1-x0-(end(n-1)-at[0]))/2 - at[0]
+	if uiTextSeen != nil {
+		uiTextSeen(sf, x, y, strings.Clone(s), c, f)
+	}
+	for i, g := range gs[:n] {
+		if uiGlyphSeen != nil {
+			uiGlyphSeen(x+at[i], y+int(g.Y), g)
+		}
+		drawUIGlyph(sf, x+at[i], y+int(g.Y), g, c)
+	}
+}

@@ -299,8 +299,9 @@ type EyePane struct {
 	Ch        int    // the data line's channel (0 = C1)
 	Box       [4]int // the eye opening in grid cells: c0, r0, c1, r1
 	HasBox    bool
-	SampleCol int // the sample-point cursor's grid column
-	ThreshRow int // the threshold cursor's grid row
+	SampleCol int     // the sample-point cursor's grid column
+	ThreshRow int     // the threshold cursor's grid row
+	SampleS   float64 // the folded record's sample interval (0 none yet): the head's rate in this view
 	TimeLabel string
 }
 
@@ -375,6 +376,7 @@ type SoundPane struct {
 	// Absent is why this scope has no SOUND ("" it has): the instrument
 	// frame says so in place of the tuner.
 	Absent string
+	Tip    string // what the scope has in its place, and the keys that lead there
 	// A take shown (STOP, a NORMAL or SINGLE trigger's) in place of the
 	// cycle trace; nil while the stream is live.
 	Take *SoundTake

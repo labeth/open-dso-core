@@ -84,7 +84,7 @@ func measFor(ch int, sig []uint8, a, b int, q []uint16, guard int, seq, content 
 		return c.m
 	}
 	if c.m != nil && c.vpc == vpc && c.off == off && c.ss == ss && c.cpl == cpl {
-		if seq == c.seq {
+		if seq == c.seq && content == c.content {
 			return c.m
 		}
 		if running && time.Since(c.at) < measRefresh {

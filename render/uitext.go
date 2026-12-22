@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/labeth/open-dso-core/design"
+	"github.com/labeth/open-dso-core/uimodel"
 )
 
 // The instrument frame's text (design-system.md, Typography): Noto Sans and
@@ -162,7 +163,8 @@ type fitKey struct {
 	f Face
 }
 
-// cutTextUI is s, wider than w in face f, cut to it with "…" after it.
+// cutTextUI is s, wider than w in face f, cut to it with "…" after it: a
+// value goes whole, never its unit alone.
 // TRLC-LINKS: REQ-DSO-021
 func cutTextUI(s string, w int, f Face) string {
 	ell := UIWidth("…", f)
@@ -171,7 +173,7 @@ func cutTextUI(s string, w int, f Face) string {
 	for i, r := range s {
 		if g := ft.Glyph(r); g != nil {
 			if x+int(g.Adv)+ell > w {
-				return s[:i] + "…"
+				return s[:uimodel.Unbroken(s, i)] + "…"
 			}
 			x += int(g.Adv)
 		}

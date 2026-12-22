@@ -3,6 +3,7 @@
 package rendertest
 
 import (
+	"github.com/labeth/open-dso-core/uimodel/panel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -104,5 +105,9 @@ func TouchScenes() []Scene {
 	box.HUD.Zoom = 5
 	box.HUD.UI.Box = &wsview.Box{X0: 300, Y0: 120, X1: 520, Y1: 380}
 
-	return []Scene{scope, bus, eye, spec, meas, cmp, sound, sheet, chooser, picker, match, tools, box}
+	out := []Scene{scope, bus, eye, spec, meas, cmp, sound, sheet, chooser, picker, match, tools, box}
+	for i := range out {
+		panel.SceneTexts(&out[i].HUD.UI)
+	}
+	return out
 }

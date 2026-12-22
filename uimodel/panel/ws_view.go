@@ -227,12 +227,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	if u.sub == subPick {
 		sh.Sub = &wsview.Sub{
 			Title: fmt.Sprintf("PICK FROM SCREEN  (%d bytes decoded)", len(u.pick.toks)), Toks: u.pick.toks, Cur: u.pick.start, Count: u.pick.count() * max(u.pick.unit, 1),
-			Lines: []wsview.Span{
-				{Text: "| = idle gap (message start).  Underlined: the next bytes.", Col: wsview.Dim},
-				{Text: "Turn Adjust/Position: first byte.  F3 more, F2 fewer.", Col: wsview.Dim},
-				{Text: "F5 or push Adjust: trigger on them (type Serial).", Col: wsview.Dim},
-				{Text: "F1: cancel.   Now: " + matchText(s), Col: wsview.Text},
-			},
+			Lines: sheetPickLines(matchText(s)),
 		}
 	}
 	sh.Hint = sheetHint(s, t)
@@ -302,7 +297,7 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans]
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 	u := &s.ui
-	const nc = 31 // characters per side-panel line
+	const nc = sideCols
 	dim := func(t string) wsview.Span { return wsview.Span{Text: t, Col: wsview.Dim} }
 	text := func(t string) wsview.Span { return wsview.Span{Text: t, Col: wsview.Text} }
 	switch u.sub {
@@ -551,18 +546,39 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 	return out
 }
 
+// sheetPickLines are the byte picker's lines in the BUS tab's sheet, now the
+// match as it stands.
+// TRLC-LINKS: REQ-DSO-214
+func sheetPickLines(now string) []wsview.Span {
+	return []wsview.Span{
+		{Text: "| = idle gap (message start).  Underlined: the next bytes.", Col: wsview.Dim},
+		{Text: "Turn Adjust/Position: first byte.  F3 more, F2 fewer.", Col: wsview.Dim},
+		{Text: "F5 or push Adjust: trigger on them (type Serial).", Col: wsview.Dim},
+		{Text: "F1: cancel.   Now: " + now, Col: wsview.Text},
+	}
+}
+
+// sideCols is the characters a side-panel line holds.
+const sideCols = 31
+
+// pickLines are the byte picker's lines in the BUS workspace.
+// TRLC-LINKS: REQ-DSO-214
+func pickLines() []wsview.Span {
+	return []wsview.Span{
+		{Text: "| = idle gap (a message starts).  Underlined: the next bytes.", Col: wsview.Dim},
+		{Text: "Turn Adjust or Position: the first byte.  F3 more bytes, F2 fewer.  F5 or push Adjust: trigger on them.", Col: wsview.Text},
+		{Text: "F1 or Menu On/Off: cancel, the trigger as it was.", Col: wsview.Dim},
+	}
+}
+
 // pickerView is the BUS workspace picker.
 // TRLC-LINKS: REQ-DSO-214
 func pickerView(s *sv) *wsview.Picker {
 	p := s.ui.pick
 	return &wsview.Picker{
 		Caption: fmt.Sprintf("to trigger on  (%d decoded on screen)", len(p.toks)), Toks: p.toks, Cur: p.start, Count: p.count() * max(p.unit, 1),
-		Lines: []wsview.Span{
-			{Text: "| = idle gap (a message starts).  Underlined: the next bytes.", Col: wsview.Dim},
-			{Text: "Turn Adjust or Position: the first byte.  F3 more bytes, F2 fewer.  F5 or push Adjust: trigger on them.", Col: wsview.Text},
-			{Text: "F1 or Menu On/Off: cancel, the trigger as it was.", Col: wsview.Dim},
-		},
-		Now: "Now: " + matchText(s) + choose(s.st.SerialMode != 0, "  (serial trigger on)", ""),
+		Lines: pickLines(),
+		Now:   "Now: " + matchText(s) + choose(s.st.SerialMode != 0, "  (serial trigger on)", ""),
 	}
 }
 
@@ -986,7 +1002,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 		p.Msg = []wsview.Span{
 			{Text: "BUS STREAM IS UNAVAILABLE", Col: wsview.Text},
 			{Text: upperFirst(s.absentWhy(featStream)) + ".", Col: wsview.Dim},
-			{Text: "Packets decodes the bus in every capture: press F2 until it shows.", Col: wsview.Dim},
+			{Text: "Packets decodes the bus in every capture: press " + viewWay(wsview.Bus, labelPackets) + ".", Col: wsview.Dim},
 		}
 		p.Tool = idleTool(s)
 		return p
@@ -1078,6 +1094,16 @@ func plural(n int, w string) string {
 	return w + "s"
 }
 
+// eyeBoundsNote says what bounds the eye's edge times: the interval of the
+// samples folded, every stride-th of a record's at recS.
+// TRLC-LINKS: REQ-DSO-215
+func eyeBoundsNote(recS float64, stride int) string {
+	if stride <= 1 {
+		return "< >: bounds - the edges fall between samples (dt " + si(recS, "s") + ")"
+	}
+	return join("< >: bounds - the edges fall between the samples folded (1 in ", itoa(stride), ", dt ", si(recS*float64(stride), "s"), ")")
+}
+
 // eyePane builds the BUS eye's pane and grid.
 // TRLC-LINKS: REQ-DSO-215
 func (c *Controller) eyePane(s *sv) *wsview.EyePane {
@@ -1089,7 +1115,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	a := &c.ana
 	dec := busDecoding(s)
 	r, ok, why, ch := a.eyeRes, a.eyeOK, a.eyeWhy, a.eyeCh
-	g, at := a.g, a.eyeAt
+	at, recS, stride := a.eyeAt, a.eyeRecS, max(a.eyeStride, 1)
 	th := eyeThreshold(u, r)
 	var cur EyeBox
 	if ok && a.eye != nil {
@@ -1125,6 +1151,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 		}
 		return p
 	}
+	p.SampleS = recS
 	p.Right = join(fixed(r.UIs, 0), " UI folded from ", itoa(r.Records), " ", plural(r.Records, "capture"))
 	vpc := dispVoltsPerCode(s, ch)
 	mark := func(bound bool, sign string) string {
@@ -1140,12 +1167,13 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 		return text
 	}
 	// The web's eye card shows the same figures: the bit rate to five
-	// figures, the UI with its samples, RJ/DJ and the period jitter.
+	// figures, the UI with its samples in the record (the eye is fed a share
+	// of them), RJ/DJ and the period jitter.
 	tb := mark(r.TIEBound, "<")
 	p.Figures = [3][4][2]string{
 		{
 			{"BIT RATE", fig(r.BitRate, si5(r.BitRate, "bit/s"))},
-			{"UI", fig(r.UI, join(si(r.UI, "s"), " ", fixed(r.SamplesPerUI, 1), " samples"))},
+			{"UI", fig(r.UI, join(si(r.UI, "s"), " ", fixed(r.SamplesPerUI*float64(stride), 1), " samples"))},
 			{"CROSSING", fig(r.Crossing, join(fixed(r.Crossing*100, 1), " %"))},
 			{"FOLDED", join(fixed(r.UIs, 0), " UI")},
 		},
@@ -1171,7 +1199,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	}
 	z := float64(max(s.vert[ch].zoom, 1))
 	thV := ((th-128)/z)*voltsPerCode(s, ch) - s.offV[ch]*s.probe[ch]
-	p.Cursor = join("SAMPLE PT ", choose(math.Signbit(u.eyeX), "", "+"), fixed(u.eyeX, 2), " UI: opening ", ov, "     THRESHOLD ", si(thV, "V"), ": opening ", oh)
+	p.Cursor = join("SAMPLE PT ", signed(u.eyeX, 2), " UI: opening ", ov, "     THRESHOLD ", si(thV, "V"), ": opening ", oh)
 	switch {
 	case s.st.Running && !at.IsZero() && c.now().Sub(at) > eyeHeldAfter:
 		// The eye holds what it folded: no other frame feeds it.
@@ -1186,7 +1214,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 		}
 		p.Warn = fmt.Sprintf("Sample-limited: %.1f samples per UI - %s: sharper eye", r.SamplesPerUI, fix)
 	case r.TIEBound:
-		p.Note = "< >: bounds - the edges fall between samples (dt " + si(g.sampleS, "s") + ")"
+		p.Note = eyeBoundsNote(recS, stride)
 	case r.LastErr != "":
 		p.Note = "Last capture not folded: " + eyeWhyText(r.LastErr, ch)
 	}

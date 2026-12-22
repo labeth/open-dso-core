@@ -13,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -566,7 +567,7 @@ func specCaption(s *sv, t texts, kind string, sp framecalc.Spec, floor float64) 
 		}
 		return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV")
 	}
-	return fmt.Sprintf("%s C%d  span 0-%s  %s RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), sp.Win.Name(), rbw, floor)
+	return fmt.Sprintf("%s C%d  span 0-%s  %s RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), sp.Win.Name(), rbw, uimodel.ZeroAt(floor, 0))
 }
 
 // bodePane fills the pane with the Bode sweep around the marker.
@@ -638,8 +639,8 @@ func bodeSweep(s *sv, t texts, p *wsview.SpecPane, pts []engine.BodePoint) {
 		}
 	}
 	p.Readout = append(p.Readout,
-		wsview.Span{Text: fmt.Sprintf("start %.1fdB", pts[0].GainDB), Col: wsview.Text},
-		wsview.Span{Text: fmt.Sprintf("peak %.1fdB %s", pts[pk].GainDB, si(pts[pk].FreqHz, "Hz")), Col: wsview.Text})
+		wsview.Span{Text: fmt.Sprintf("start %.1fdB", uimodel.ZeroAt(pts[0].GainDB, 1)), Col: wsview.Text},
+		wsview.Span{Text: fmt.Sprintf("peak %.1fdB %s", uimodel.ZeroAt(pts[pk].GainDB, 1), si(pts[pk].FreqHz, "Hz")), Col: wsview.Text})
 	if f3 >= 0 {
 		p.Readout = append(p.Readout, wsview.Span{Text: "-3dB near " + si(pts[f3].FreqHz, "Hz"), Col: wsview.Text})
 	} else {

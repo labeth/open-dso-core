@@ -584,7 +584,7 @@ func sheetHintsFor(sh *wsview.Sheet) (parts []string, menu string) {
 }
 
 var (
-	sheetPickHints = [...]string{"Adjust · choose byte", "Push Adjust · trigger on it", "Push Position · first byte", "Time/Div · tab (discards)"}
+	sheetPickHints = [...]string{"Adjust or Position · first byte", "Push Adjust · trigger on them", "Time/Div · tab (discards)"}
 	sheetActHints  = [...]string{"Adjust · choose row", "Time/Div · tab", "F1–F5 · run"}
 )
 
