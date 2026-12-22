@@ -3,6 +3,7 @@
 package render
 
 import (
+	"image"
 	"math"
 	"strconv"
 	"sync"
@@ -312,6 +313,65 @@ func axisMargins(hud HUD, m *Metrics) (l, r int) {
 	return mar[0], mar[1]
 }
 
+// plotMarks are the boxes on the page of the badges inside the plot, which
+// its texts give way to: the trigger's time (0) and level (1) and, in the
+// focus view, the channels' zeros. An empty box is no badge.
+type plotMarks [2 + MaxChans]image.Rectangle
+
+// shFocusH is the focus view's text line, which the badges stay under.
+const shFocusH = 20
+
+// trigMarks are the trigger's badges: its time at the plot's top, at column
+// tx (-1 none), its level at row ly on its source's side, under the time's
+// where both meet in a corner.
+// TRLC-LINKS: REQ-DSO-321
+func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
+	if tx >= 0 {
+		x, y := min(max(g.gx+tx-6, g.gx), g.gx+g.gw-13), g.gy
+		if g.focus {
+			y = shFocusH
+		}
+		m[0] = image.Rect(x, y, x+13, y+13)
+	}
+	if ly >= 0 && ly <= p.last() {
+		y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13)
+		left := hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0
+		x := g.gx + g.gw - 13
+		if left {
+			x = g.gx
+		}
+		if g.focus { // beside the zero badges
+			if y = max(y, shFocusH); left {
+				x += shBadgeW + 1
+			} else {
+				x -= shBadgeW + 1
+			}
+		}
+		m[1] = image.Rect(x, y, x+13, y+14)
+		if m[1].Overlaps(m[0]) {
+			m[1] = m[1].Add(image.Pt(0, m[0].Max.Y-y))
+		}
+	}
+	return m
+}
+
+// clearX moves the box of a text w wide at (x, y) past the marks it would
+// touch, to the right (dir 1) or the left (-1), and gives its column.
+// TRLC-LINKS: REQ-DSO-321
+func (m *plotMarks) clearX(x, y, w, dir int) int {
+	for range m {
+		at := image.Rect(x-2, y+2, x+w+2, y+14) // the figures' rows of a text cell
+		for _, b := range m {
+			if b.Overlaps(at) && dir > 0 {
+				x = b.Max.X + 3
+			} else if b.Overlaps(at) {
+				x = b.Min.X - 3 - w
+			}
+		}
+	}
+	return x
+}
+
 // drawShellMargins draws round the Y-T plot: the first two channels' axis
 // numbers, each channel's zero badge on its side, the time ruler along the
 // plot's bottom, and inside it the trigger's T at its time and at its level
@@ -331,14 +391,7 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		zero[ch] = min(max(p.sy(sample.Mid8+c.OffV*p.cpd/c.VdivV), 0), p.last())
 		zeroOK[ch] = true
 	}
-	if !bus && !g.focus {
-		for ch := range min(hud.numChans(), 2) {
-			if zeroOK[ch] {
-				drawAxisNumbers(sf, p, hud, g, ch, zero, zeroOK, divOf)
-			}
-		}
-	}
-	drawRuler(sf, p, f, hud, g)
+	marks := trigMarks(p, hud, g, tx, ly)
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
 		if !zeroOK[ch] || bus && ch != hud.DecChA {
 			continue
@@ -361,30 +414,27 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		}
 		if g.focus { // no margins: inside the plot's ends
 			bx += shBadgeW + 1 - 2*axisSide(ch)*(shBadgeW+1)
-			y = max(y, 27) // under the focus line
+			if y = max(y, shFocusH+8); image.Rect(bx, y-8, bx+bw, y+8).Overlaps(marks[0]) {
+				y = marks[0].Max.Y + 8 // the trigger's time is at that end
+			}
 		}
+		marks[2+ch] = image.Rect(bx, y-8, bx+bw, y+8)
 		fillRect(sf, bx, y-8, bw, 16, chanColor(ch))
 		UITextMid(sf, bx+bw/2, textY(fSansB, y-8, 16), chanDigits[ch], cBadgeInk, fSansB)
 	}
-	// the trigger's badges, inside the plot: its time at the top, its level
-	// at the side of its source
-	if tx >= 0 {
-		x := min(max(g.gx+tx-6, g.gx), g.gx+g.gw-13)
-		fillRect(sf, x, g.gy, 13, 13, cTrig)
-		UITextMid(sf, x+6, textY(fSansB, g.gy, 13), "T", cBadgeInk, fSansB)
+	if !bus && !g.focus {
+		for ch := range min(hud.numChans(), 2) {
+			if zeroOK[ch] {
+				drawAxisNumbers(sf, p, hud, g, ch, zero, zeroOK, divOf, &marks)
+			}
+		}
 	}
-	if ly >= 0 && ly <= p.last() {
-		y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13)
-		x := g.gx + g.gw - 13
-		if hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0 {
-			x = g.gx
+	drawRuler(sf, p, f, hud, g, &marks)
+	for _, b := range marks[:2] {
+		if !b.Empty() {
+			fillRect(sf, b.Min.X, b.Min.Y, b.Dx(), b.Dy(), cTrig)
+			UITextMid(sf, b.Min.X+6, textY(fSansB, b.Min.Y, b.Dy()), "T", cBadgeInk, fSansB)
 		}
-		if g.focus { // beside the zero badges
-			x += (shBadgeW + 1) * (1 - 2*(x-g.gx)/max(g.gw-13, 1))
-			y = max(y, 19)
-		}
-		fillRect(sf, x, y, 13, 14, cTrig)
-		UITextMid(sf, x+6, textY(fSansB, y, 14), "T", cBadgeInk, fSansB)
 	}
 }
 
@@ -395,7 +445,7 @@ var chanDigits = [MaxChans]string{"1", "2", "3", "4"}
 // gives way to a zero badge on its side; odd ones are left out on a short
 // plot.
 // TRLC-LINKS: REQ-DSO-021
-func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [MaxChans]int, zeroOK [MaxChans]bool, divOf func(int) float64) {
+func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [MaxChans]int, zeroOK [MaxChans]bool, divOf func(int) float64, marks *plotMarks) {
 	c := hud.Ch[ch]
 	mid := p.m.DivsV / 2
 	unit, scale, dec := axisScale(c, mid)
@@ -404,10 +454,10 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [M
 	if right {
 		col = cAxisC2
 	}
-	if right {
-		UITextRight(sf, g.gx+g.gw-16, g.gy+1, unit, col, fAxis)
+	if uw := UIWidth(unit, fAxis); right {
+		UIText(sf, marks.clearX(g.gx+g.gw-16-uw, g.gy+1, uw, -1), g.gy+1, unit, col, fAxis)
 	} else {
-		UIText(sf, g.gx+16, g.gy+1, unit, col, fAxis)
+		UIText(sf, marks.clearX(g.gx+16, g.gy+1, uw, 1), g.gy+1, unit, col, fAxis)
 	}
 	var buf [24]byte
 	short := p.h <= 150
@@ -439,7 +489,7 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [M
 // drawRuler draws the time ruler inside the plot along its bottom: the time
 // at each division from the trigger, 0 in amber, the unit with the last.
 // TRLC-LINKS: REQ-DSO-021
-func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
+func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, marks *plotMarks) {
 	if hud.TdivS <= 0 {
 		return
 	}
@@ -480,6 +530,11 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	y := g.gy + p.last() - 14 // inside the plot, along its bottom
 	var buf [24]byte
+	from, end := 0, 0 // the columns between the first number and the last
+	{
+		w := UIWidth(bstr(append(append(appendNum(buf[:0], at(n), dec), ' '), unit...)), fAxis)
+		end = marks.clearX(g.gx+g.gw-4-w, y, w, -1)
+	}
 	for i := range n + 1 {
 		t := at(i)
 		if math.Abs(t) < 0.5*pow10(-dec) {
@@ -490,16 +545,23 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 		if t == 0 {
 			col = cTrig
 		}
-		x := g.gx + shGridX(p, i)
+		if i == n {
+			b = append(append(b, ' '), unit...)
+		}
+		w := UIWidth(bstr(b), fAxis)
+		x := g.gx + shGridX(p, i) - w/2
 		switch i {
 		case 0:
-			UIText(sf, x+3, y, bstr(b), col, fAxis)
+			x = marks.clearX(g.gx+3, y, w, 1)
+			from = x + w + 4
 		case n:
-			b = append(append(b, ' '), unit...)
-			UITextRight(sf, x-3, y, bstr(b), col, fAxis)
+			x = end
 		default:
-			UITextMid(sf, x, y, bstr(b), col, fAxis)
+			if x < from || x+w+4 > end || marks.clearX(x, y, w, 1) != x { // beside a moved end or under a badge
+				continue
+			}
 		}
+		UIText(sf, x, y, bstr(b), col, fAxis)
 	}
 }
 

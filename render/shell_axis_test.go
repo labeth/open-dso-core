@@ -172,3 +172,42 @@ func TestBadgesSitOnTheirTraces(t *testing.T) {
 		}
 	}
 }
+
+// clash is the first pair of texts that touch, or a text drawn over, ""
+// when every text of the picture is whole.
+// TRLC-LINKS: REQ-DSO-321
+func clash(runs []render.TextRun, sf *render.Image565) string {
+	for i := range runs {
+		if runs[i].Survives(sf) < 0.999 {
+			return "drawn over: " + runs[i].S
+		}
+		for k := range i {
+			if runs[i].Ink.Overlaps(runs[k].Ink) {
+				return runs[k].S + " under " + runs[i].S
+			}
+		}
+	}
+	return ""
+}
+
+// With the trigger's badges at any place, the ruler's numbers, the units,
+// the zero badges and the focus view's line keep clear of them.
+// TRLC-LINKS: REQ-DSO-321
+func TestTriggerBadgesHideNoText(t *testing.T) {
+	for _, focus := range []bool{false, true} {
+		for src := range 2 {
+			for _, pos := range []float64{0.02, 0.05, 0.2, 0.5, 0.97, 1} {
+				for _, lvl := range []float64{-4, -3.7, 0, 3.6, 4} {
+					h := rendertest.DesignHUD()
+					h.UI.Layout.Focus = focus
+					h.TrigSrc, h.TrigPosFrac, h.TrigLvlDiv = src, pos, lvl
+					h.Ch[0].OffV, h.Ch[1].OffV = -lvl, 3.9
+					runs, _, sf := drawnTexts(h)
+					if c := clash(runs, sf); c != "" {
+						t.Errorf("focus %v, CH%d at %g, level %g divisions: %s", focus, src+1, pos, lvl, c)
+					}
+				}
+			}
+		}
+	}
+}
