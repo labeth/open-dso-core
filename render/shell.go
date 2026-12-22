@@ -265,9 +265,17 @@ func shellLayout(sm *Metrics, f *sample.Frame, hud HUD) shellGeo {
 		g = shellGeo{m: sm, wsW: sm.W, footT: sm.H, toolT: sm.H, cvB: sm.H, tight: true, focus: true}
 		g.setMargins(0, 0, 0, 0)
 	case shellTight(hud):
-		if ui.WS == wsview.Scope && ui.Scope != nil { // Scope's readings are inside the plot: no sub-bar
+		switch {
+		case ui.WS == wsview.Scope && ui.Scope != nil: // Scope's readings are inside the plot: no sub-bar
 			g.inPlot = true
 			g.paneT, g.paneB, g.cvT = shHeadH, shHeadH, shHeadH
+		case g.noSub: // BUS's table: what needs saying is said inside the plot
+			g.inPlot = true
+		case (ui.WS == wsview.Measure || ui.WS == wsview.Compare) && shellPaneOf(ui) != nil && ui.Picker == nil && ui.Visual == nil:
+			// the pane's rows say what the sub-bar said: a warning is said inside the plot
+			g.inPlot, g.noSub = true, true
+			g.paneT, g.paneB = shHeadH, g.paneB-shSubH
+			g.cvT = g.paneB
 		}
 		if g.navT > 0 && !navNeeded(f, hud, g.wsW) { // the plot shows the whole record
 			g.navT, g.cvB = 0, g.toolT
@@ -792,8 +800,11 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	y0 := g.gy + g.gh - 15 - shStatusH
 	y := textY(fSansB, y0, h)
 	xl := g.gx + end
-	fillRect(sf, xl-3, y0, subReadingsW(hud, true)+4, h, cPlot)
-	xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, true) + 8
+	ui := &hud.UI
+	if ui.WS == wsview.Scope {
+		fillRect(sf, xl-3, y0, subReadingsW(hud, true)+4, h, cPlot)
+		xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, true) + 8
+	}
 	xr := g.gx + g.gw - end
 	var buf [96]byte
 	if s := bstr(appendSpan(buf[:0], hud)); hud.Zoom > 1 && UIWidth(s, fSans)+14 <= xr-xl {
@@ -812,13 +823,16 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 		UITextRight(sf, xr, y, msg, c, fSansB)
 		return true
 	}
-	ui := &hud.UI
 	note := shellStatusNote(hud)
+	pn := shellPaneOf(ui)
 	switch {
 	case hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && UIWidth(shText(hud.Notice), fSansB) <= xr-xl:
 		return right(shText(hud.Notice), cAccent)
 	case note != "":
 		right(note, cTrig)
+	case ui.WS != wsview.Scope && pn != nil && pn.Caption != "" && pn.CapCol != wsview.Text: // a pane's warning
+		right(shText(pn.Caption), colorOf(pn.CapCol))
+	case ui.WS != wsview.Scope: // the pane reads the rest out
 	case !hud.Running && ui.Single && f != nil && f.Seq > 0:
 		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
 		right(bstr(b), cAccent)
