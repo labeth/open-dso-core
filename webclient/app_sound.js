@@ -782,6 +782,14 @@ function sndMedianOf(list) {
   return last;
 }
 
+// sndReadShow shows the chosen readout's block: ADSR, V/oct or Drift.
+// TRLC-LINKS: REQ-DSO-268
+function sndReadShow() {
+  $("sndReadAdsr").hidden = snd.read !== "adsr";
+  $("sndReadVoct").hidden = snd.read !== "voct";
+  $("sndReadDrift").hidden = snd.read !== "drift";
+}
+
 // sndAdsrRows are the envelope's figures (the scope's reading).
 // TRLC-LINKS: REQ-DSO-268
 function sndAdsrRows(r) {
@@ -798,9 +806,7 @@ function sndAdsrRows(r) {
 // TRLC-LINKS: REQ-DSO-267, REQ-DSO-268
 function sndRenderReadouts() {
   const rep = snd.report;
-  $("sndReadAdsr").hidden = snd.read !== "adsr";
-  $("sndReadVoct").hidden = snd.read !== "voct";
-  $("sndReadDrift").hidden = snd.read !== "drift";
+  sndReadShow();
   if (!rep) return;
   if (snd.read === "adsr") {
     const busy = rep.adsr === "armed" || rep.adsr === "capturing";
@@ -955,7 +961,7 @@ function sndWire() {
   // TRLC-LINKS: REQ-DSO-274
   $("sndRef").onchange = () => sndSet({ ref: $("sndRef").value });
   // TRLC-LINKS: REQ-DSO-274
-  $("sndRead").onchange = () => { snd.read = $("sndRead").value; };
+  $("sndRead").onchange = () => { snd.read = $("sndRead").value; sndReadShow(); };
   // TRLC-LINKS: REQ-DSO-274
   $("sndArm").onclick = () => { const busy = snd.report && (snd.report.adsr === "armed" || snd.report.adsr === "capturing"); sndPost({ action: busy ? "adsr_cancel" : "adsr_arm" }); if (!busy) sndSetView("env"); };
   // TRLC-LINKS: REQ-DSO-274

@@ -95,6 +95,14 @@ run(async (t) => {
       bad.push(`${id} (shown ${r.vis}, focused ${r.focused}${r.said ? ', said "' + r.said + '"' : ""})`);
   }
   t.ok(bad.length === 0, `every row's arrow shows its control or says when it shows (${entries.length} rows)` + (bad.length ? " — " + bad.join("; ") : ""));
+  // SOUND shows one readout at a time: the arrow opens the one with the control
+  for (const [id, read] of [["sndVTake", "voct"], ["sndDriftClear", "drift"], ["sndArm", "adsr"]]) {
+    const got = await page.evaluate((i) => {
+      document.querySelector(`#allList .ar[data-entry="${i}"] .go`).click();
+      return { shown: document.getElementById(i).getClientRects().length > 0, read: document.getElementById("sndRead").value };
+    }, id);
+    t.ok(got.shown && got.read === read, `the arrow to ${id} opens the ${read} readout (${JSON.stringify(got)})`);
+  }
   // a control shown only under a protocol says so
   await page.locator('#allList .ar[data-entry="decScl"] .go').click();
   t.ok(/I²C SCL channel shows with I²C decoding/.test(await po.text("toast")), "an I²C role's arrow says it shows with I²C decoding");

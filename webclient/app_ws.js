@@ -478,6 +478,9 @@ function revealControl(el) {
   if (!el.getClientRects().length) {
     if (el.closest("#p-peaks") && !el.closest("#bodeTable") && WSV.spectrum === "BODE") setWsView("FFT");
   }
+  // SOUND's readouts show one at a time: the one that holds the control
+  const read = el.closest("#sndReadAdsr, #sndReadVoct, #sndReadDrift");
+  if (read && read.hidden) $("sndRead").querySelector(`button[data-value="${read.id.slice(7).toLowerCase()}"]`).click();
   if (pane.classList.contains("is-collapsed")) setCollapsed(pane, false);
   if (ws.maxed[ws.cur]) toggleMax(null);
   const q = el.closest(".qb");
