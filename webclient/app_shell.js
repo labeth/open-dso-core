@@ -648,8 +648,7 @@ function shellMarks() {
   const lv = markEl("lvl", "lvl", "T", "Trigger level: arrow keys move it");
   let showL = false, ly = 0;
   if (yt && Number.isFinite(st.trig_volts)) {
-    const tc = trigChan(), vpc = frame["vpc" + tc] || 1 / 25, off = frame["off" + tc + "_v"] || 0;
-    ly = yFor(128 + (st.trig_volts + off) / vpc, 1) / CH * H;
+    ly = levelY(st.trig_volts) / CH * H;
     showL = true;
   }
   const cly = Math.max(0, Math.min(ph, ly));
@@ -690,7 +689,7 @@ function markClass(el, c, on) { if (el["_" + c] !== on) { el["_" + c] = on; el.c
 function markWire(el, key) {
   // TRLC-LINKS: REQ-DSO-317
   const begin = () => {
-    if (key === "lvl") { mk = { kind: "level", vpc: (frame && frame["vpc" + trigChan()]) || 1 / 25, off: (frame && frame["off" + trigChan() + "_v"]) || 0 }; lvlDragging = true; return true; }
+    if (key === "lvl") { mk = { kind: "level" }; lvlDragging = true; return true; }
     if (key.startsWith("off")) { const n = +key.slice(3); mk = { kind: key, vpc: frame["vpc" + n], zoom: (st && st["zoom" + n]) || 1 }; offDragging = true; return true; }
     if (key === "tpos") return true;
     cur.drag = key; return true;

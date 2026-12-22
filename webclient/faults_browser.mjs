@@ -57,6 +57,23 @@ add("focus", async (t, { page, po }) => {
   await t.until(() => page.evaluate((v) => +document.getElementById("tdiv").value === v, vals[13]), "time/div last set on the page follows a change made at the scope", 4000);
 });
 
+add("zoom", async (t, { page }) => {
+  // 2 mV/div on the scope is its 10 mV/div range, magnified 5 times
+  await statusAs(page, (j) => { j.zoom1 = 5; j.trig_source = 0; j.trig_volts = 0.05; j.off1_v = 0; });
+  await page.waitForFunction(() => st && st.zoom1 === 5 && st.trig_volts === 0.05 && frame, null, { timeout: 15000 });
+  const r = await page.evaluate(() => { redraw(); shellMarks(); const b = document.querySelector("#marks .lvl").getBoundingClientRect(), s = document.getElementById("scope").getBoundingClientRect();
+    const off = frame.off1_v || 0; return { got: b.top + b.height / 2 - s.top, want: Math.max(0, yFor(128 + (st.trig_volts + off) / frame.vpc1, 5) / CH * s.height), vpc: frame.vpc1, off }; });
+  t.near(r.got, r.want, 3, "the level's badge stands on the magnified trace");
+  // Shift+click sets the level where the pointer is, offset and zoom included
+  const sent = page.waitForRequest((q) => q.url().endsWith("/api/set") && q.method() === "POST");
+  const want = await page.evaluate(() => { frozen = true; st.off1_v = 0.02; frame.off1_v = 0.02; return (0.25 * 200 / 5) * frame.vpc1 - 0.02; });
+  const b = await page.evaluate(() => { const s = document.getElementById("scope").getBoundingClientRect(); return { x: s.left + s.width / 2, y: s.top + s.height * 0.25 * plotH() / CH }; });
+  await page.mouse.move(b.x, b.y);
+  await page.keyboard.down("Shift"); await page.mouse.down(); await page.mouse.up(); await page.keyboard.up("Shift");
+  await sent;
+  t.near(await page.evaluate(() => +document.getElementById("lvl").value), want, 0.1 * Math.abs(want) + 0.002, "Shift+click sets the level under the pointer");
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

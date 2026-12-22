@@ -146,11 +146,8 @@ function levelKnown() { return !!st && (!!st.trig_code || (capsServed && Number.
 // TRLC-LINKS: REQ-DSO-202
 function markerHit(p) {
   if (!st || view.mode !== "YT" || !frame) return null;
-  const vpcT = frame["vpc" + trigChan()] || (1 / 25);
   if (levelKnown() && p.x > 0.85) {                 // trigger LEVEL handle (right edge)
-    const offT = frame["off" + trigChan() + "_v"] || 0; // the level sits on the offset-shifted trace, as drawn
-    const ly = yFor(128 + (st.trig_volts + offT) / vpcT, 1) / CH;
-    if (Math.abs(p.y - ly) < 0.06) return { kind: "level", vpc: vpcT, off: offT };
+    if (Math.abs(p.y - levelY(st.trig_volts) / CH) < 0.06) return { kind: "level" };
   }
   if (p.x < 0.13) {                                 // channel GROUND / offset arrows (left edge)
     for (const n of chanNums()) {
@@ -175,7 +172,7 @@ function offHit(p, ch, en, vpc, offV, zoom) {
 function moveMarker(ev) {
   const cy = Math.max(0, Math.min(1, ptToNorm(ev).y));
   if (mk.kind === "level") {
-    const volts = (codeAtY(cy, 1) - 128) * mk.vpc - (mk.off || 0); // top of screen = higher level = up
+    const volts = levelAt(cy); // top of screen = higher level = up
     st.trig_volts = volts; $("lvl").value = volts; $("lvlv").textContent = eng(volts, "V");
   } else {
     const ch = +mk.kind.slice(3), offV = (codeAtY(cy, mk.zoom) - 128) * mk.vpc;

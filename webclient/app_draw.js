@@ -92,6 +92,21 @@ function codeAtY(cy, zoom) {
   return 128 + (v01 - 0.5) * 200 / zoom;
 }
 
+// levelY is the screen y of a trigger level of volts at the probe tip, on the
+// source channel's trace as drawn: with its offset and its detent's zoom (2
+// and 5 mV/div are zooms of the 10 mV range); levelAt inverts it for the
+// pointer (cy the canvas fraction).
+// TRLC-LINKS: REQ-DSO-204
+function levelY(volts) {
+  const n = trigChan(), vpc = (frame && frame["vpc" + n]) || 1 / 25, off = (frame && frame["off" + n + "_v"]) || 0;
+  return yFor(128 + (volts + off) / vpc, (st && st["zoom" + n]) || 1);
+}
+// TRLC-LINKS: REQ-DSO-204
+function levelAt(cy) {
+  const n = trigChan(), vpc = (frame && frame["vpc" + n]) || 1 / 25, off = (frame && frame["off" + n + "_v"]) || 0;
+  return (codeAtY(cy, (st && st["zoom" + n]) || 1) - 128) * vpc - off;
+}
+
 // inv (optional): display-level trace invert (SCPI Cn:INVS, st.inv1/st.inv2 —
 // the SCPI shadow is the truth). Mirrors the RENDERED code about the display
 // centre (127.5): v' = 255 − v, byte-identical to the LCD's invertCodes.
@@ -211,12 +226,7 @@ function drawTrigMarkers(g) {
   // Horizontal trigger-LEVEL line (where the level sits on the trace = the
   // point the display now anchors on).
   if (levelKnown()) {
-    const tc = trigChan(), vpc = (frame && frame["vpc" + tc]) || (1 / 25);
-    // Include the source channel's offset so the level line sits where the
-    // trigger actually is on the offset-shifted trace (matches the engine's
-    // centering anchor and the LCD marker).
-    const off = (frame && frame["off" + tc + "_v"]) || 0;
-    const y = yFor(128 + (st.trig_volts + off) / vpc, 1);
+    const y = levelY(st.trig_volts);
     if (y >= 0 && y <= plotH()) {
       g.strokeStyle = TRIGLEVEL; g.globalAlpha = 1; g.setLineDash([4 * dpr, 6 * dpr]); g.lineWidth = dpr;
       g.beginPath(); g.moveTo(0, y + .5); g.lineTo(CW, y + .5); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
