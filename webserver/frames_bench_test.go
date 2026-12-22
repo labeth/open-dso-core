@@ -211,7 +211,7 @@ func TestFrameRouteBytesPinned(t *testing.T) {
 			path:    "/api/frame.bin?since=42&cols=800&waitms=0",
 			wantLen: 237,
 			wantSHA: "1116ef80d8c87edc7721b95f62d8d528c1a60a3c36e5eb3e6477f58a341355fa",
-			wantBytes: func(sc *benchScope) []byte {
+			wantBytes: func(*benchScope) []byte {
 				return wire.EncodeBinFrame(wire.FrameReply{Seq: 42, Unchanged: true, EdgeX: -1})
 			},
 		},
@@ -369,11 +369,15 @@ func TestFrameRouteHTTPTransfer(t *testing.T) {
 	sc := newBenchScope(2048, false)
 	srv := httptest.NewServer(webserver.New(sc).Handler())
 	defer srv.Close()
-	resp, err := srv.Client().Get(srv.URL + "/api/frame.bin?since=0&cols=800&full=1&v=2")
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/frame.bin?since=0&cols=800&full=1&v=2", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -426,7 +430,7 @@ func TestFrameRouteQueryEdgeCases(t *testing.T) {
 func BenchmarkFrameRouteV1Native(b *testing.B) {
 	sc := newBenchScope(2048, false)
 	h := webserver.New(sc).Handler()
-	req := httptest.NewRequest(http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&epoch=0", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&epoch=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -439,7 +443,7 @@ func BenchmarkFrameRouteV1Native(b *testing.B) {
 func BenchmarkFrameRouteV1Raw(b *testing.B) {
 	sc := newBenchScope(20480, false)
 	h := webserver.New(sc).Handler()
-	req := httptest.NewRequest(http.MethodGet, "/api/frame.bin?raw=1&lease=spectrum&since=0&waitms=0", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?raw=1&lease=spectrum&since=0&waitms=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -452,7 +456,7 @@ func BenchmarkFrameRouteV1Raw(b *testing.B) {
 func BenchmarkFrameRouteV2Codes(b *testing.B) {
 	sc := newBenchScope(20480, false)
 	h := webserver.New(sc).Handler()
-	req := httptest.NewRequest(http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2&epoch=0&view=0.1,0.9,800", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2&epoch=0&view=0.1,0.9,800", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -465,7 +469,7 @@ func BenchmarkFrameRouteV2Codes(b *testing.B) {
 func BenchmarkFrameRouteV2Precision(b *testing.B) {
 	sc := newBenchScope(20480, true)
 	h := webserver.New(sc).Handler()
-	req := httptest.NewRequest(http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2&epoch=0", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2&epoch=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -478,7 +482,7 @@ func BenchmarkFrameRouteV2Precision(b *testing.B) {
 func BenchmarkFrameRouteV2Unchanged(b *testing.B) {
 	sc := newBenchScope(2048, false)
 	h := webserver.New(sc).Handler()
-	req := httptest.NewRequest(http.MethodGet, "/api/frame.bin?since=42&cols=800&full=1&waitms=0&v=2&epoch=0", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=42&cols=800&full=1&waitms=0&v=2&epoch=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -490,7 +494,7 @@ func BenchmarkFrameRouteV2Unchanged(b *testing.B) {
 // TRLC-LINKS: REQ-DSO-163
 func BenchmarkFrameRouteFakeV1(b *testing.B) {
 	h := webserver.New(webtest.NewFake(false)).Handler()
-	req := httptest.NewRequest(http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -502,7 +506,7 @@ func BenchmarkFrameRouteFakeV1(b *testing.B) {
 // TRLC-LINKS: REQ-DSO-163
 func BenchmarkFrameRouteWideV2(b *testing.B) {
 	h := webserver.New(webtest.NewWide()).Handler()
-	req := httptest.NewRequest(http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {

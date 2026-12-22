@@ -22,8 +22,8 @@ func measFrame(rng *rand.Rand, seq uint64) *sample.Frame {
 	f := &sample.Frame{}
 	c1, c2 := make([]uint8, 4000), make([]uint8, 4000)
 	for i := range c1 {
-		c1[i] = uint8(70 + 90*(i/200%2) + rng.Intn(9))  //nolint:gosec // G115: a code
-		c2[i] = uint8(100 + 60*(i/333%2) + rng.Intn(9)) //nolint:gosec // G115: a code
+		c1[i] = uint8(70 + 90*(i/200%2) + rng.Intn(9))
+		c2[i] = uint8(100 + 60*(i/333%2) + rng.Intn(9))
 	}
 	f.WinPoints, f.Traces = len(c1), []sample.Trace{{Codes8: c1, Valid: len(c1)}, {Ch: 1, Codes8: c2, Valid: len(c2)}}
 	f.Seq, f.ContentID, f.SampleS = seq, seq, 1e-6
@@ -132,7 +132,7 @@ func TestWindowsKeptAndEmpty(t *testing.T) {
 	const cols, rows = 384, 166
 	e := &wsview.EyePane{Cols: cols, Rows: rows, Grid: make([]uint32, cols*rows), Max: 9, HasBox: true, Box: [4]int{10, 0, 30, rows}}
 	for i := range e.Grid {
-		e.Grid[i] = uint32(i % 10) //nolint:gosec // G115: a small count
+		e.Grid[i] = uint32(i % 10)
 	}
 	for h := -40; h < 60; h++ {
 		wm := winMetrics(m800, 770, h)

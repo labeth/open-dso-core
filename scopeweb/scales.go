@@ -58,7 +58,10 @@ func frameScales(f *sample.Frame) (off, vpc [2]float64) {
 	if f == nil {
 		return off, vpc
 	}
-	for ch := range min(2, len(f.Traces)) {
+	for ch := range vpc {
+		if ch >= len(f.Traces) {
+			break
+		}
 		if t := &f.Traces[ch]; t.Scale.PerCode != 0 {
 			vpc[ch], off[ch] = view8Scale(t)
 		}

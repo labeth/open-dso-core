@@ -23,7 +23,7 @@ import (
 // drawShellPlot draws the plot: the window's graticule, the trigger's time
 // and level lines, the traces and overlays, then the margins.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
-func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, live bool, persist []Layer, acquiring bool) {
+func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine bool, persist []Layer, acquiring bool) {
 	hud.UI.Layout.HideViewCaptions = true // the frame's margins name the axes
 	ui := &hud.UI
 	wm := winMetrics(g.m, g.gw, g.gh)
@@ -37,25 +37,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 	if under := underOf(pw); !under.Empty() {
 		fillRect(pw, under.Min.X, under.Min.Y, under.Dx(), under.Dy(), Transparent)
 	}
-	switch { // the views that lay the plot out their own way
-	case ui.Eye != nil: // the eye takes the canvas's width: 2 px a cell
-		drawShellEyePlot(windowOf(sf, 0, g.cvT, winMetrics(g.m, g.wsW, g.cvB-g.cvT)), ui.Eye)
-		return
-	case traces && streamFullScreen(hud):
-		drawShellStream(sf, hud, g)
-		return
-	case traces && hud.ViewMode == 3:
-		drawShellBode(sf, pw, hud, g)
-		return
-	case traces && hud.ViewMode == 4:
-		drawShellSpectrogram(sf, pw, hud.Spect, ui.Spec, g)
-		return
-	case traces && hud.ViewMode == 5 && ui.Sound != nil:
-		if ui.Sound.Absent != "" { // nothing to plot: the pane says why
-			return
-		}
-		drawShellGrid(pw, p, false)
-		drawShellSoundPlot(pw, ui.Sound)
+	if drawShellOwnPlot(sf, pw, p, hud, g) {
 		return
 	}
 	yt := traces && hud.ViewMode == 0
@@ -88,26 +70,8 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 			}
 		}
 	}
-	spec := ui.Spec
 	if traces {
-		var pb Layer
-		if len(persist) > 0 && persist[0] != nil {
-			if l, ok := windowOf(persist[0], g.gx, g.gy, wm).(Layer); ok {
-				pb = l
-			}
-		}
-		hud.UI.Spec = nil // the frame draws its own marker
-		refs := hud.RefShow
-		hud.RefShow = [2]bool{} // and its own references
-		if fok && fHi > fLo {
-			drawShellFFT(pw, p, f, hud)
-		} else {
-			drawTraces(pw, p, f, hud, pb)
-		}
-		hud.UI.Spec, hud.RefShow = spec, refs
-		if yt && !bus && f != nil && !(f.Flags.Has(sample.Envelope) && f.Min8Len() > 0) {
-			drawShellRefs(pw, p, hud)
-		}
+		drawShellTraces(pw, p, f, hud, g, persist, fok && fHi > fLo)
 		if acquiring {
 			drawShellAcquiring(pw, hud)
 		}
@@ -133,6 +97,57 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 	}
 	if g.navT > 0 && shellNav(ui) && rec != nil {
 		drawShellNav(sf, rec, hud, g)
+	}
+}
+
+// drawShellOwnPlot draws a view that lays the plot out its own way: the eye,
+// the stream, Bode, the spectrogram and SOUND. It reports false in the others.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
+func drawShellOwnPlot(sf, pw Canvas, p plotArea, hud HUD, g shellGeo) bool {
+	ui := &hud.UI
+	switch traces := !ui.Layout.HideTraces; {
+	case ui.Eye != nil: // the eye takes the canvas's width: 2 px a cell
+		drawShellEyePlot(windowOf(sf, 0, g.cvT, winMetrics(g.m, g.wsW, g.cvB-g.cvT)), ui.Eye)
+	case traces && streamFullScreen(hud):
+		drawShellStream(sf, hud, g)
+	case traces && hud.ViewMode == 3:
+		drawShellBode(sf, pw, hud, g)
+	case traces && hud.ViewMode == 4:
+		drawShellSpectrogram(sf, pw, hud.Spect, ui.Spec, g)
+	case traces && hud.ViewMode == 5 && ui.Sound != nil:
+		if ui.Sound.Absent != "" { // nothing to plot: the pane says why
+			break
+		}
+		drawShellGrid(pw, p, false)
+		drawShellSoundPlot(pw, ui.Sound)
+	default:
+		return false
+	}
+	return true
+}
+
+// drawShellTraces draws the plot's traces, over the persistence layer, or the
+// spectrum (fft), then the references; the marker and the references of the
+// full-screen drawing are left out, the frame draws its own.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
+func drawShellTraces(pw Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, persist []Layer, fft bool) {
+	var pb Layer
+	if len(persist) > 0 && persist[0] != nil {
+		if l, ok := windowOf(persist[0], g.gx, g.gy, metricsOf(pw)).(Layer); ok {
+			pb = l
+		}
+	}
+	spec, refs := hud.UI.Spec, hud.RefShow
+	hud.UI.Spec = nil       // the frame draws its own marker
+	hud.RefShow = [2]bool{} // and its own references
+	if fft {
+		drawShellFFT(pw, p, f, hud)
+	} else {
+		drawTraces(pw, p, f, hud, pb)
+	}
+	hud.UI.Spec, hud.RefShow = spec, refs
+	if hud.ViewMode == 0 && hud.UI.WS != wsview.Bus && f != nil && (!f.Flags.Has(sample.Envelope) || f.Min8Len() <= 0) {
+		drawShellRefs(pw, p, hud)
 	}
 }
 
@@ -339,24 +354,25 @@ func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
 		}
 		m[0] = image.Rect(x, y, x+13, y+13)
 	}
-	if ly >= 0 && ly <= p.last() {
-		y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13)
-		left := hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0
-		x := g.gx + g.gw - 13
-		if left {
-			x = g.gx
+	if ly < 0 || ly > p.last() {
+		return m
+	}
+	y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13)
+	left := hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0
+	x := g.gx + g.gw - 13
+	if left {
+		x = g.gx
+	}
+	if g.focus { // beside the zero badges
+		if y = max(y, shFocusH); left {
+			x += shBadgeW + 1
+		} else {
+			x -= shBadgeW + 1
 		}
-		if g.focus { // beside the zero badges
-			if y = max(y, shFocusH); left {
-				x += shBadgeW + 1
-			} else {
-				x -= shBadgeW + 1
-			}
-		}
-		m[1] = image.Rect(x, y, x+13, y+14)
-		if m[1].Overlaps(m[0]) {
-			m[1] = m[1].Add(image.Pt(0, m[0].Max.Y-y))
-		}
+	}
+	m[1] = image.Rect(x, y, x+13, y+14)
+	if m[1].Overlaps(m[0]) {
+		m[1] = m[1].Add(image.Pt(0, m[0].Max.Y-y))
 	}
 	return m
 }
@@ -643,37 +659,40 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int) {
 		fillRect(sf, x, y, 17, 17, cCurBadge)
 		UITextMid(sf, x+9, textY(fSansB, y, 17), cursorNames[k], cCurInk, fSansB)
 	}
+	timeCursor := func(k int, col Color) { // the badge on its line, or an arrow at the side it is beyond
+		fx := hud.CurX[k]
+		if fx < 0 || fx > 1 { // beyond the plot: an arrow at its side
+			in := 0
+			if g.focus { // beside the zero badges
+				in = shBadgeW + 1
+			}
+			x, dx, x0 := in, -1, g.gx+in
+			if fx > 1 {
+				x, dx, x0 = p.w-1-in, 1, end-24-in
+			}
+			_, y := place(k, x0, top+26+16*k, 24, 16, 0, 16)
+			edgeArrow(pw, x, y+8-g.gy, dx, 0, col)
+			UIText(pw, x-dx*14-4, y-1-g.gy, cursorNames[k], col, fSansB)
+			return
+		}
+		x := int(fx * float64(p.w-1))
+		bx := g.gx + x + 2
+		if bx+19 > end { // at the right end: left of its line
+			bx = g.gx + x - 20
+		}
+		if g.focus { // beside the zero badges
+			bx = min(max(bx, g.gx+shBadgeW+1), end-shBadgeW-20)
+		}
+		bx, by := place(k, bx, top+2, 19, 19, 0, 13)
+		badge(k, bx+1, by+1)
+	}
 	for k := range 2 {
 		col := cDim
 		if hud.CurSel == k {
 			col = cTrig
 		}
 		if hud.CurType == 0 {
-			fx := hud.CurX[k]
-			if fx < 0 || fx > 1 { // beyond the plot: an arrow at its side
-				in := 0
-				if g.focus { // beside the zero badges
-					in = shBadgeW + 1
-				}
-				x, dx, x0 := in, -1, g.gx+in
-				if fx > 1 {
-					x, dx, x0 = p.w-1-in, 1, end-24-in
-				}
-				_, y := place(k, x0, top+26+16*k, 24, 16, 0, 16)
-				edgeArrow(pw, x, y+8-g.gy, dx, 0, col)
-				UIText(pw, x-dx*14-4, y-1-g.gy, cursorNames[k], col, fSansB)
-				continue
-			}
-			x := int(fx * float64(p.w-1))
-			bx := g.gx + x + 2
-			if bx+19 > end { // at the right end: left of its line
-				bx = g.gx + x - 20
-			}
-			if g.focus { // beside the zero badges
-				bx = min(max(bx, g.gx+shBadgeW+1), end-shBadgeW-20)
-			}
-			bx, by := place(k, bx, top+2, 19, 19, 0, 13)
-			badge(k, bx+1, by+1)
+			timeCursor(k, col)
 			continue
 		}
 		fy := hud.CurY[k]

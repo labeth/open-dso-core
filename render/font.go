@@ -40,7 +40,7 @@ func textPx[P pixel](sf Canvas, px []P, stride, w, h, x, y int, s string, n P, c
 	for _, r := range s {
 		var g *[8]uint8
 		var nonASCII [8]uint8
-		if uint32(r) < 128 {
+		if uint32(r) < 128 { //nolint:gosec // G115: a string's rune is never negative; unsigned, one comparison bounds the index
 			if asciiHave[r] {
 				g = &asciiRows[r]
 			}
@@ -73,24 +73,26 @@ func textPx[P pixel](sf Canvas, px []P, stride, w, h, x, y int, s string, n P, c
 // TRLC-LINKS: REQ-DSO-021
 func glyphPx[P pixel](px []P, w, o int, g *[8]uint8, c P) {
 	for _, bits := range g {
-		if bits != 0 {
-			row := px[o : o+5]
-			_ = row[4]
-			if bits&1 != 0 {
-				row[0] = c
-			}
-			if bits&2 != 0 {
-				row[1] = c
-			}
-			if bits&4 != 0 {
-				row[2] = c
-			}
-			if bits&8 != 0 {
-				row[3] = c
-			}
-			if bits&16 != 0 {
-				row[4] = c
-			}
+		if bits == 0 {
+			o += w
+			continue
+		}
+		row := px[o : o+5]
+		_ = row[4]
+		if bits&1 != 0 {
+			row[0] = c
+		}
+		if bits&2 != 0 {
+			row[1] = c
+		}
+		if bits&4 != 0 {
+			row[2] = c
+		}
+		if bits&8 != 0 {
+			row[3] = c
+		}
+		if bits&16 != 0 {
+			row[4] = c
 		}
 		o += w
 	}
@@ -102,26 +104,28 @@ func glyphPx[P pixel](px []P, w, o int, g *[8]uint8, c P) {
 func glyphPx2[P pixel](px []P, w, o int, g *[8]uint8, c P) {
 	step := 2 * w
 	for _, bits := range g {
-		if bits != 0 {
-			r0 := px[o : o+10]
-			r1 := px[o+w : o+w+10]
-			_ = r0[9]
-			_ = r1[9]
-			if bits&1 != 0 {
-				r0[0], r0[1], r1[0], r1[1] = c, c, c, c
-			}
-			if bits&2 != 0 {
-				r0[2], r0[3], r1[2], r1[3] = c, c, c, c
-			}
-			if bits&4 != 0 {
-				r0[4], r0[5], r1[4], r1[5] = c, c, c, c
-			}
-			if bits&8 != 0 {
-				r0[6], r0[7], r1[6], r1[7] = c, c, c, c
-			}
-			if bits&16 != 0 {
-				r0[8], r0[9], r1[8], r1[9] = c, c, c, c
-			}
+		if bits == 0 {
+			o += step
+			continue
+		}
+		r0 := px[o : o+10]
+		r1 := px[o+w : o+w+10]
+		_ = r0[9]
+		_ = r1[9]
+		if bits&1 != 0 {
+			r0[0], r0[1], r1[0], r1[1] = c, c, c, c
+		}
+		if bits&2 != 0 {
+			r0[2], r0[3], r1[2], r1[3] = c, c, c, c
+		}
+		if bits&4 != 0 {
+			r0[4], r0[5], r1[4], r1[5] = c, c, c, c
+		}
+		if bits&8 != 0 {
+			r0[6], r0[7], r1[6], r1[7] = c, c, c, c
+		}
+		if bits&16 != 0 {
+			r0[8], r0[9], r1[8], r1[9] = c, c, c, c
 		}
 		o += step
 	}

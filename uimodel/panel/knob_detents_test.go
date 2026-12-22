@@ -32,29 +32,52 @@ func TestEveryDetentOfAnEventCounts(t *testing.T) {
 		at   func(t *testing.T, r *viewRig)
 	}{
 		{"scope", func(*testing.T, *viewRig) {}},
-		{"scope zoomed", func(t *testing.T, r *viewRig) { press(t, r.c, "tdivpush") }},
+		{"scope zoomed", func(t *testing.T, r *viewRig) {
+			t.Helper()
+			press(t, r.c, "tdivpush")
+		}},
 		{"packets", func(t *testing.T, r *viewRig) {
+			t.Helper()
 			r.show(spiFlashFrame())
 			press(t, r.c, "f2", "adjustpush")
 			r.show(spiFlashFrame())
 		}},
 		{"byte picker", func(t *testing.T, r *viewRig) {
+			t.Helper()
 			r.show(spiFlashFrame())
 			press(t, r.c, "f2", "adjustpush")
 			r.show(spiFlashFrame())
 			press(t, r.c, "adjustpush")
 		}},
-		{"spectrum", func(t *testing.T, r *viewRig) { press(t, r.c, "f3"); r.show(toneFrame("")) }},
+		{"spectrum", func(t *testing.T, r *viewRig) {
+			t.Helper()
+			press(t, r.c, "f3")
+			r.show(toneFrame(""))
+		}},
 		{"fine marker", func(t *testing.T, r *viewRig) {
+			t.Helper()
 			press(t, r.c, "f3")
 			r.show(toneFrame(""))
 			press(t, r.c, "horizpospush")
 		}},
-		{"cursors", func(t *testing.T, r *viewRig) { press(t, r.c, "f4", "adjustpush") }},
-		{"compare", func(t *testing.T, r *viewRig) { press(t, r.c, "f5") }},
-		{"sheet rows", func(t *testing.T, r *viewRig) { press(t, r.c, "trigmenu") }},
-		{"sheet options", func(t *testing.T, r *viewRig) { press(t, r.c, "acquire") }},
+		{"cursors", func(t *testing.T, r *viewRig) {
+			t.Helper()
+			press(t, r.c, "f4", "adjustpush")
+		}},
+		{"compare", func(t *testing.T, r *viewRig) {
+			t.Helper()
+			press(t, r.c, "f5")
+		}},
+		{"sheet rows", func(t *testing.T, r *viewRig) {
+			t.Helper()
+			press(t, r.c, "trigmenu")
+		}},
+		{"sheet options", func(t *testing.T, r *viewRig) {
+			t.Helper()
+			press(t, r.c, "acquire")
+		}},
 		{"sheet value", func(t *testing.T, r *viewRig) {
+			t.Helper()
 			press(t, r.c, "trigmenu")
 			goRow(t, r.c, "trig.holdoff")
 			press(t, r.c, "adjustpush")

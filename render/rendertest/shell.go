@@ -125,7 +125,7 @@ func ShellScenes() []Scene {
 				},
 				Title: "Replace setup 03?",
 				Help:  "Replace saves the current setup over slot 03. Cancel keeps the saved setup.",
-				Keys:  [5]wsview.Key{{Label: "Cancel", Sel: true}, {}, {}, {}, {Label: "Replace", Dim: true}},
+				Keys:  [5]wsview.Key{{Label: labelCancel, Sel: true}, {}, {}, {}, {Label: "Replace", Dim: true}},
 			},
 		}
 	})
@@ -183,8 +183,10 @@ func frameTexts(v *wsview.View) {
 			{Name: "CH2 Freq", Col: wsview.C2, Now: "—", Mean: "—", Min: "—", Max: "—", Sdev: "—", N: "0"},
 		}
 		m.Facts = []wsview.Fact{
-			{Name: "A", Value: "−750 µs"}, {Name: "B", Value: "+750 µs"},
-			{Name: "Δt", Value: "1.50 ms", Col: wsview.Amber}, {Name: "1/Δt", Value: "667 Hz", Col: wsview.Amber},
+			{Name: "A", Value: "−750 µs"},
+			{Name: "B", Value: "+750 µs"},
+			{Name: "Δt", Value: "1.50 ms", Col: wsview.Amber},
+			{Name: "1/Δt", Value: "667 Hz", Col: wsview.Amber},
 			{Name: "ΔV", Value: "CH1 5.60 V  CH2 −1.20 V"},
 		}
 	}

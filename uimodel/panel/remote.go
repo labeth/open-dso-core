@@ -180,15 +180,16 @@ func (c *Controller) status(s *sv) Status {
 	default:
 		st.Mode = rowWorkspace
 	}
-	if v.Confirm != nil {
+	switch {
+	case v.Confirm != nil:
 		for i, k := range v.Confirm.Keys {
 			st.FKeys[i] = KeyStatus{Label: k.Label, Value: k.Value, Sel: k.Sel, Dim: k.Dim}
 		}
-	} else if v.Keys != nil {
+	case v.Keys != nil:
 		for i, k := range v.Keys.Items {
 			st.FKeys[i] = KeyStatus{Label: k.Label, Value: k.Value, Sel: k.Sel, Dim: k.Dim}
 		}
-	} else {
+	default:
 		for i := range wsview.Count {
 			st.FKeys[i] = KeyStatus{Label: wsview.Tags[i], Sel: wsview.WS(i) == u.ws}
 		}

@@ -635,7 +635,7 @@ func timeRows() []*row {
 	}
 	pos.def = (*Controller).centreTrigger
 	zoom := &row{
-		id: "time.zoom", label: "Zoom", kind: wsview.Enum,
+		id: "time.zoom", label: labelZoom, kind: wsview.Enum,
 		help: "Magnify a window of the record.",
 		knob: "The S/DIV push (Zoom) toggles the zoom; S/DIV then sets the factor (clockwise = more zoom).",
 		opts: staticOpts([]opt{{1, "Off"}, {2, "2x"}, {5, "5x"}, {10, "10x"}, {20, "20x"}, {50, "50x"}}),
@@ -1482,7 +1482,7 @@ func cmpRows() []*row {
 		help: "Average the trigger source into REF A, build the mask from it, then test raw captures (COMPARE: F5 again).",
 		acts: func(s *sv) []act {
 			if s.stacking {
-				return []act{{id: "cancel", t: "Cancel", run: func(c *Controller) error { c.stackCancel("", false); return nil }}}
+				return []act{{id: "cancel", t: labelCancel, run: func(c *Controller) error { c.stackCancel("", false); return nil }}}
 			}
 			return []act{{id: "stack", t: "Stack now", run: (*Controller).stackMasterAct}}
 		},
@@ -2130,7 +2130,8 @@ func lookRows() []*row {
 		id: "sys.typeface", label: "Typeface", kind: wsview.Enum, look: true,
 		help: "The letters of this screen. Any typeface goes with any colours, and the layout stays.",
 		opts: staticOpts(labelOpts(faces)),
-		get:  func(s *sv) int { return s.typeface },
+		rel:  func(s *sv) bool { return s.frame }, why: "a screen with a choice of letters (this one has a single typeface)",
+		get: func(s *sv) int { return s.typeface },
 		long: func(s *sv) string { // the one that goes with the colours, said and never set
 			scheme := design.Skins[s.skin].Scheme
 			own := design.TypefaceIndex(design.SchemeTypefaces[scheme])

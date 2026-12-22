@@ -105,27 +105,27 @@ func (s *filler) fill(v reflect.Value) {
 // filled from data: the same bytes, or an error from both. It reports whether
 // both headers were encoded.
 // TRLC-LINKS: REQ-DSO-163
-func checkJSON(t testing.TB, data []byte) (encoded bool) {
-	t.Helper()
+func checkJSON(tb testing.TB, data []byte) (encoded bool) {
+	tb.Helper()
 	encoded = true
 	compare := func(got []byte, gotErr error, v any) {
-		t.Helper()
+		tb.Helper()
 		want, wantErr := json.Marshal(v)
 		if (gotErr != nil) != (wantErr != nil) {
-			t.Fatalf("%T: error %v, encoding/json's %v", v, gotErr, wantErr)
+			tb.Fatalf("%T: error %v, encoding/json's %v", v, gotErr, wantErr)
 		}
 		encoded = encoded && wantErr == nil
 		if wantErr == nil && !bytes.Equal(got, want) {
-			t.Fatalf("%T:\n got %s\nwant %s", v, got, want)
+			tb.Fatalf("%T:\n got %s\nwant %s", v, got, want)
 		}
 	}
 	var h FrameHeader
-	(&filler{t, data}).fill(reflect.ValueOf(&h).Elem())
+	(&filler{tb, data}).fill(reflect.ValueOf(&h).Elem())
 	got, err := appendFrameHeaderJSON(nil, &h)
 	compare(got, err, &h)
 
 	var r FrameReply
-	(&filler{t, data}).fill(reflect.ValueOf(&r).Elem())
+	(&filler{tb, data}).fill(reflect.ValueOf(&r).Elem())
 	got, err = appendFrameReplyJSON(nil, &r)
 	compare(got, err, &r)
 	return encoded

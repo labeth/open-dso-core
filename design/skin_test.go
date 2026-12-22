@@ -139,7 +139,7 @@ func TestSkinsCanBeRead(t *testing.T) {
 			}
 			for _, l := range inks {
 				ground, list, _ := strings.Cut(l, ":")
-				for _, ink := range strings.Fields(list) {
+				for ink := range strings.FieldsSeq(list) {
 					want := floor
 					// a dark room's labels are dim by design, so they keep further from the floor
 					if dark && slices.Contains(labels, ink) {

@@ -91,7 +91,7 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 	if ss.tv.tk != nil {
 		p.Take = ss.takePaneLocked(soundTakeWidth)
 		p.Tool[2].Job, p.Tool[3].Job = "scroll", "trigger/all"
-		p.Tool = append(p.Tool, wsview.Seg{Key: "S/DIV", Job: "zoom"})
+		p.Tool = append(p.Tool, wsview.Seg{Key: "S/DIV", Job: jobZoom})
 	}
 	// The tuner.
 	if ss.hz > 0 {

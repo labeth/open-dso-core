@@ -18,6 +18,12 @@ func minMax8Block(p *uint8, n int) (lo, hi uint8) {
 
 // TRLC-LINKS: REQ-DSO-017
 func minMax8Spans(s *uint8, lo, hi *int32, mn, mx *uint8, n int) {
+	minMaxSpans(s, lo, hi, mn, mx, n)
+}
+
+// minMaxSpans is the spans' minimum and maximum for either sample width.
+// TRLC-LINKS: REQ-DSO-017
+func minMaxSpans[T uint8 | uint16](s *T, lo, hi *int32, mn, mx *T, n int) {
 	los := unsafe.Slice(lo, n) //nolint:gosec // ABI shared with NEON twin; caller checked bounds
 	his := unsafe.Slice(hi, n) //nolint:gosec // ABI shared with NEON twin; caller checked bounds
 	mns := unsafe.Slice(mn, n) //nolint:gosec // ABI shared with NEON twin; caller checked bounds

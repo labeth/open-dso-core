@@ -183,25 +183,7 @@ func drawShellEyePlot(sf Canvas, e *wsview.EyePane) {
 		drawPlotNote(sf, m, eh/2, msg)
 		return
 	}
-	sh := eyeShades(sf.Format(), e.Ch)
-	mx := float64(max(e.Max, 1))
-	i1, i2, i3 := uint64(math.Ceil(mx*0.015)), uint64(math.Ceil(mx*0.08)), uint64(math.Ceil(mx*0.35))
-	switch im := sf.(type) {
-	case *Image565:
-		var n [4]uint16
-		for i, c := range sh {
-			n[i] = pack565(c)
-		}
-		eyeCells(sf, im.pix, im.s, im.w, im.h, e, x0, y1, eh, sh, n, i1, i2, i3)
-	case *Image32:
-		var n [4]uint32
-		for i, c := range sh {
-			n[i] = im.native(c)
-		}
-		eyeCells(sf, im.pix, im.s, im.w, im.h, e, x0, y1, eh, sh, n, i1, i2, i3)
-	default:
-		eyeCells[uint16](sf, nil, 0, m.W, m.H, e, x0, y1, eh, sh, [4]uint16{}, i1, i2, i3)
-	}
+	drawEyeCells(sf, e, x0, y1, eh)
 	if e.HasBox {
 		xa, xb := x0+2*e.Box[0], x0+2*e.Box[2]
 		ya, yb := y1+eyeRowY(e.Box[1], e.Rows, eh), y1+eyeRowY(e.Box[3], e.Rows, eh)
@@ -383,7 +365,7 @@ func drawShellMatch(sf Canvas, hud HUD, g shellGeo) {
 	if noted(hud) { // the note takes the hints' row for its time
 		return
 	}
-	segs := [...]wsview.Seg{{Key: keyAdjustName, Job: "Key"}, {Key: "push", Job: "type it"}, {Key: "Position", Job: "Cursor"}, {Key: "push", Job: "clear"}}
+	segs := [...]wsview.Seg{{Key: keyAdjustName, Job: "Key"}, {Key: keyPushName, Job: "type it"}, {Key: "Position", Job: "Cursor"}, {Key: keyPushName, Job: "clear"}}
 	t := g.footT
 	fillRect(sf, 0, t+1, W, shToolH-1, cSub)
 	hline(sf, 0, W-1, t, cToolLine)
@@ -392,7 +374,10 @@ func drawShellMatch(sf Canvas, hud HUD, g shellGeo) {
 	drawToolSegs(sf, 9, xr, yt, t+shToolH/2, segs[:], HUD{})
 }
 
-const keyAdjustName = "Adjust"
+const (
+	keyAdjustName = "Adjust"
+	keyPushName   = "push"
+)
 
 // ---- SPECTRUM: the marker, the spectrogram, Bode ----
 
@@ -1145,7 +1130,7 @@ func drawShellTerminal(sf Canvas, a visArea, spans []decode.Span) {
 		if sp.Kind != kindData {
 			continue
 		}
-		c, last := byte(sp.Val), len(lines)-1
+		c, last := byte(sp.Val), len(lines)-1 //nolint:gosec // G115: a UART byte
 		switch {
 		case c == '\r':
 			continue

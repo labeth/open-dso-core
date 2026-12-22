@@ -302,7 +302,7 @@ func appendTraceHeaderJSON(dst []byte, t *TraceHeader) ([]byte, error) {
 // appendFrameHeaderJSON appends *h in exact encoding/json.Marshal order without
 // reflection or intermediate allocations.
 // TRLC-LINKS: REQ-DSO-163
-func appendFrameHeaderJSON(dst []byte, h *FrameHeader) ([]byte, error) {
+func appendFrameHeaderJSON(dst []byte, h *FrameHeader) ([]byte, error) { //nolint:gocyclo,funlen // one append a field, in encoding/json's order: read against the struct, checked against encoding/json by the tests
 	var err error
 	dst = append(dst, `{"seq":`...)
 	dst = strconv.AppendUint(dst, h.Seq, 10)
@@ -518,7 +518,7 @@ func appendFrameHeaderJSON(dst []byte, h *FrameHeader) ([]byte, error) {
 // appendFrameReplyJSON appends *r in exact encoding/json.Marshal order without
 // reflection or intermediate allocations.
 // TRLC-LINKS: REQ-DSO-163
-func appendFrameReplyJSON(dst []byte, r *FrameReply) ([]byte, error) {
+func appendFrameReplyJSON(dst []byte, r *FrameReply) ([]byte, error) { //nolint:gocyclo,funlen // one append a field, in encoding/json's order: read against the struct, checked against encoding/json by the tests
 	var err error
 	objStart := len(dst)
 	dst = append(dst, '{')

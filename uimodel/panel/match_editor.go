@@ -270,7 +270,7 @@ func (c *Controller) matchKeys() []fkey {
 		{label: "Type", value: key, run: func() error { c.matchTypeKey(); return nil }},
 		{label: "Delete", value: "<", run: func() error { c.matchDelete(); return nil }},
 		{label: "OK", value: "use these bytes", run: c.matchOK},
-		{label: "Cancel", value: "keep the match", run: func() error { c.matchCancel(); return nil }},
+		{label: labelCancel, value: "keep the match", run: func() error { c.matchCancel(); return nil }},
 	}
 }
 
@@ -496,7 +496,7 @@ func (c *Controller) pickKeys(s *sv) []fkey {
 		}
 		out = append(out, fkey{label: fmt.Sprintf("Trig on %d", n), value: v, dim: !ok, run: func() error { return c.pickUse(n) }})
 	}
-	out = append(out, fkey{label: "Cancel", value: "keep the match", run: func() error { c.pickBack(); return nil }})
+	out = append(out, fkey{label: labelCancel, value: "keep the match", run: func() error { c.pickBack(); return nil }})
 	return out
 }
 

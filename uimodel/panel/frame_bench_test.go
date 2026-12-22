@@ -66,7 +66,11 @@ func frameStates() []frameState {
 func (st *frameState) open(b *testing.B) (*Controller, *sample.Frame) {
 	b.Helper()
 	c, fe := stateC(&testing.T{})
-	st.set(c, c.eng.(*fakeEng), fe)
+	eng, ok := c.eng.(*fakeEng)
+	if !ok {
+		b.Fatal("the panel's engine is not the fake one")
+	}
+	st.set(c, eng, fe)
 	f := *st.frame
 	f.Seq, f.ContentID = 1000, 1000
 	for range 20 {
