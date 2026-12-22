@@ -230,8 +230,11 @@ func TestHALSerialTriggerReadsAHiddenLine(t *testing.T) {
 		proto, a, b int
 		want        []int
 	}{
-		{SerSPI, 1, 0, []int{0, 1}}, {SerI2C, 0, 1, []int{0, 1}}, {SerQuad, 0, 1, []int{0, 1}},
-		{SerUART, 0, 1, []int{0}}, {SerUART, 1, 0, []int{0, 1}},
+		{SerSPI, 1, 0, []int{0, 1}},
+		{SerI2C, 0, 1, []int{0, 1}},
+		{SerQuad, 0, 1, []int{0, 1}},
+		{SerUART, 0, 1, []int{0}},
+		{SerUART, 1, 0, []int{0, 1}},
 	} {
 		s := st.Clone()
 		s.Serial.Proto, s.Serial.ChA, s.Serial.ChB = c.proto, c.a, c.b

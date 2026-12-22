@@ -328,11 +328,11 @@ func TestNotesCoverNoText(t *testing.T) {
 				h.AutosetBusy, h.UI.Layout.Focus = false, focus
 				h.Notice, h.Remote, h.UI.HasProgress, h.UI.Progress = n.notice, n.remote, n.progress, 0.4
 				state := fmt.Sprintf("%s, %s, focus %v", s.Name, n.name, focus)
-				said := ""
+				var words []string
 				for _, r := range w.check(state, s.Frame, h) {
-					said += r.S + " "
+					words = append(words, strings.Fields(r.S)...)
 				}
-				said = strings.Join(strings.Fields(said), " ")
+				said := strings.Join(words, " ")
 				for _, want := range []string{n.notice, n.remote} {
 					if want = strings.Join(strings.Fields(want), " "); !strings.Contains(said, want) {
 						w.hit(state, "the note is not whole: %.30q", want)
