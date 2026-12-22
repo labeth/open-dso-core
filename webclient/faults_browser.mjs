@@ -212,6 +212,11 @@ add("packetclick", async (t, { page, po }) => {
   t.ok((await page.evaluate(() => window.zoomed)) === 11, "a click on a packet selects it although the list changed under the press");
 });
 
+add("watchtext", async (t, { page }) => {
+  const r = await page.evaluate(() => { frozen = true; dcfg.proto = "uart"; dcfg.watch = true; dcfg.captures = [{ seq: 1, t: Date.now(), reason: "\u201c<b>\u201d", text: "A<img src=x>B", snap: frame }]; updateCaptureList(); const e = document.querySelector("#captureList .cap"); return { text: e.textContent, tags: e.querySelectorAll("b, img").length }; });
+  t.ok(!r.tags && r.text.includes("A<img src=x>B"), "a watch match shows its bytes as text, not as markup: " + JSON.stringify(r));
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

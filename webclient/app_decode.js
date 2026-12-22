@@ -222,8 +222,8 @@ function updateCaptureList() {
     const c = dcfg.captures[i], sel = i === dcfg.reviewIdx, err = c.reason.startsWith("error");
     html += `<div class="cap" data-i="${i}" style="cursor:pointer;padding:2px 4px;border-radius:3px;${sel ? "background:rgba(255,210,63,.18)" : ""}">` +
       `<span style="color:var(--dim)">${new Date(c.t).toLocaleTimeString()} </span>` +
-      `<span style="color:${err ? "#e8604c" : "#35c8e8"}">${c.reason}</span> ` +
-      `<span style="color:var(--text)">${c.text.slice(0, 46)}${c.text.length > 46 ? "…" : ""}</span></div>`;
+      `<span style="color:${err ? "#e8604c" : "#35c8e8"}">${escHTML(c.reason)}</span> ` +
+      `<span style="color:var(--text)">${escHTML(c.text.slice(0, 46))}${c.text.length > 46 ? "…" : ""}</span></div>`;
   }
   if (!dcfg.captures.length) html = `<div style="color:var(--dim);padding:2px 4px">${dcfg.watch ? "watching — no matches yet" : "watch off"}</div>`;
   $("captureList").innerHTML = html;
