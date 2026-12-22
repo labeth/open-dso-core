@@ -185,8 +185,9 @@ requirements:
     windows around the edge); masks are still tested in software on triggered frames, which is a pass/fail test
     of a capture, not a trigger. A mask tests every triggered frame of its timebase - a frame sampled otherwise
     than the frames it was built from (a full-rate record while a view holds a lease, the live envelope after one)
-    is read through trigger-relative time, on the LCD overlay as in the test; a frame of another timebase or window
-    span is skipped and counted as skipped.
+    is read through trigger-relative time, on the LCD overlay as in the test, and the mask goes with the trigger
+    when its position moves; time the mask's frames did not show (the ends of the screen) is not tested. A frame of
+    another timebase, window span, vertical scale, coupling or trigger event is skipped and counted as skipped.
   verificationMethods:
   - inspection
   - test

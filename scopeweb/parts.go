@@ -299,10 +299,14 @@ type masks struct{ s *Scope }
 // sample interval it compares only with frames of that identity.
 // TRLC-LINKS: REQ-DSO-162
 func (m masks) SetMask(mk wire.Mask) {
-	m.s.cfg.Parts.Masks.SetMask(&engine.Mask{
+	em := &engine.Mask{
 		Lo: mk.Lo, Hi: mk.Hi, WinCols: mk.WinCols, Ch: mk.Ch,
 		FrameIdent: mk.TdivS > 0 && mk.SampleS > 0, TdivS: mk.TdivS, SampleS: mk.SampleS, PeakDetect: mk.PeakDetect,
-	})
+	}
+	if p := mk.PosFrac; p != nil && *p >= 0 && *p <= 1 {
+		em.PosFrac, em.PosOK = *p, true
+	}
+	m.s.cfg.Parts.Masks.SetMask(em)
 }
 
 // ClearMask removes the mask with its test and counts.

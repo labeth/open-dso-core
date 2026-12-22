@@ -8,8 +8,30 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 )
+
+// MaskBasis is what a frame was captured with beyond its scale and its
+// timebase: a mask compares with frames of the event and the coupling it was
+// first compared with.
+type MaskBasis struct {
+	Type     instrument.TrigType
+	Source   hal.Source
+	Slope    hal.Slope
+	Coupling hal.Coupling // the tested channel's
+}
+
+// maskBasisOf is state s's basis for a mask on channel ch.
+// TRLC-LINKS: REQ-DSO-014
+func maskBasisOf(s instrument.State, ch int) MaskBasis {
+	b := MaskBasis{Type: s.Trigger.Type, Source: s.Trigger.Source(), Slope: s.Trigger.Slope()}
+	if ch >= 0 && ch < len(s.Channels) {
+		b.Coupling = s.Channels[ch].Coupling
+	}
+	return b
+}
 
 // FrameMask is the envelope mask test run in software on the frames a
 // HAL cycle reads, for a board whose hardware has no mask comparison: the
@@ -17,10 +39,10 @@ import (
 // the UI model build it), anchored at the frame's trigger like the
 // display window. Every frame read is tested and counted whether or not
 // it is shown; a frame the mask cannot be compared with (another
-// timebase, window or vertical scale, an average) counts as skipped, never
-// as passed. A failure is copied into a ring, and stop-on-fail stops the
-// run on it. Every method is safe for concurrent use; Test runs on the
-// owner.
+// timebase, window or vertical scale, another trigger event or coupling, an
+// average) counts as skipped, never as passed or failed. A failure is copied
+// into a ring, and stop-on-fail stops the run on it. Every method is safe for
+// concurrent use; Test runs on the owner.
 type FrameMask struct {
 	mu      sync.Mutex
 	mask    *Mask
@@ -29,6 +51,7 @@ type FrameMask struct {
 	t0      time.Time
 	scale   sample.Scale // the vertical scale the mask was first compared at
 	scaleOK bool
+	basis   MaskBasis    // what the mask's frames were captured with, taken with the scale
 	mapped  MaskMapState // the mask read through time, for the owner
 
 	mode                      atomic.Int32
@@ -167,13 +190,14 @@ func (x *FrameMask) Counts() MaskCounts {
 	}
 }
 
-// Test compares frame f with the mask, its trigger posFrac across the
-// screen, counts the verdict, keeps a failure and reports whether the run
-// stops on it (stop-on-fail). OWNER.
+// Test compares frame f, captured with basis, with the mask, its trigger
+// posFrac across the screen, counts the verdict, keeps a failure and reports
+// whether the run stops on it (stop-on-fail). With the test off it only
+// notes what a new mask is comparable with. OWNER.
 // TRLC-LINKS: REQ-DSO-014
-func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool) (fail, stop bool) {
+func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis MaskBasis) (fail, stop bool) {
 	mode := int(x.mode.Load())
-	if mode == MaskOff || f == nil {
+	if f == nil {
 		return false, false
 	}
 	x.mu.Lock()
@@ -189,17 +213,23 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool) (fail,
 		}
 	}
 	valid := f.Len()
-	if tr == nil || averaged || f.TriggerAt < 0 || valid <= 0 || f.Flags.Has(sample.Roll) {
+	fits := tr != nil && !averaged && f.TriggerAt >= 0 && valid > 0 && !f.Flags.Has(sample.Roll)
+	if fits && !x.scaleOK {
+		x.scale, x.basis, x.scaleOK = tr.Scale, basis, true
+		if !m.PosOK {
+			m.PosFrac, m.PosOK = posFrac, true
+		}
+	}
+	if mode == MaskOff {
+		return false, false
+	}
+	// another vertical scale or offset, or coupling: the codes moved under the
+	// mask; another trigger event: other times stand at its columns
+	if !fits || tr.Scale != x.scale || basis != x.basis {
 		x.skip.Add(1)
 		return false, false
 	}
-	if !x.scaleOK {
-		x.scale, x.scaleOK = tr.Scale, true
-	} else if tr.Scale != x.scale {
-		x.skip.Add(1) // another vertical scale or offset: the codes moved under the mask
-		return false, false
-	}
-	w, lo, hi, ok := x.window(m, f, valid, posFrac)
+	w, lo, hi, end, ok := x.window(m, f, valid, posFrac)
 	if !ok {
 		x.skip.Add(1)
 		return false, false
@@ -207,7 +237,7 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool) (fail,
 	seq := x.ordinal.Add(1)
 	left := int(math.Round(f.TriggerAt - float64(w)*posFrac))
 	failCol, failCode, failSample, tested := -1, 0, 0, 0
-	for j := range w {
+	for j := end; j < w-end; j++ {
 		s := left + j
 		if s < 0 || s >= valid || lo[j] > hi[j] {
 			continue // off the record, or no mask column covers its time
@@ -256,35 +286,43 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool) (fail,
 	return true, false
 }
 
+// maskEnd is how many columns at either end of a screen are not tested: a
+// frame is placed on the mask to a column and a half (the trigger's place and
+// the window's are rounded), and what stood just off the screen while the
+// mask was built is in none of its columns.
+const maskEnd = 2
+
 // window is the frame's screen window in its own samples and the mask's
 // bounds for each of them: the mask's columns when the frame samples the
-// screen as the mask was built, else the mask read through
-// trigger-relative time. ok is false for a frame of another timebase or
-// span. x.mu is held.
+// screen as the mask was built, its trigger in the same place, else the mask
+// read through trigger-relative time. The samples at the screen's ends that
+// reach past what the mask saw are not tested: end of them either side, or lo
+// over hi in a mask read through time. ok is false for a frame of another
+// timebase or span. x.mu is held.
 // TRLC-LINKS: REQ-DSO-014
-func (x *FrameMask) window(m *Mask, f *sample.Frame, valid int, posFrac float64) (w int, lo, hi []uint8, ok bool) {
+func (x *FrameMask) window(m *Mask, f *sample.Frame, valid int, posFrac float64) (w int, lo, hi []uint8, end int, ok bool) {
 	w = f.WinPoints
 	if w <= 0 || w > valid {
 		w = valid
 	}
 	if m.TdivS > 0 && m.TdivS != f.Snapshot.TdivS && f.Snapshot.TdivS > 0 {
-		return w, nil, nil, false
+		return w, nil, nil, 0, false
 	}
 	peak := f.Content == sample.PeakPairs
-	if w == m.WinCols && (m.SampleS == 0 || m.SampleS == f.SampleS) && m.PeakDetect == peak {
-		return w, m.Lo, m.Hi, true
+	if w == m.WinCols && math.Abs(posFrac-m.PosFrac) < 1e-9 && (m.SampleS == 0 || m.SampleS == f.SampleS) && m.PeakDetect == peak {
+		return w, m.Lo, m.Hi, maskEnd, true
 	}
 	cols := min(m.WinCols, len(m.Lo), len(m.Hi))
 	if cols <= 0 || !(f.SampleS > 0) || !(m.SampleS > 0) {
-		return w, nil, nil, false
+		return w, nil, nil, 0, false
 	}
 	span := float64(m.WinCols) * m.SampleS
 	if math.Abs(float64(w)*f.SampleS-span) > 0.01*span+0.5*math.Max(f.SampleS, m.SampleS) {
-		return w, nil, nil, false
+		return w, nil, nil, 0, false
 	}
 	key := MaskMapKey{Mask: m, W: w, SampleS: f.SampleS, Peak: peak, PosFrac: posFrac}
 	if x.mapped.Key == key {
-		return w, x.mapped.Lo, x.mapped.Hi, true
+		return w, x.mapped.Lo, x.mapped.Hi, 0, true
 	}
 	ratio, reach := f.SampleS/m.SampleS, 1.0
 	if peak {
@@ -292,17 +330,23 @@ func (x *FrameMask) window(m *Mask, f *sample.Frame, valid int, posFrac float64)
 	}
 	lo, hi = make([]uint8, w), make([]uint8, w)
 	for i := range w {
-		jc := (float64(i)-float64(w)*posFrac)*ratio + float64(m.WinCols)*posFrac
-		a := max(int(math.Floor(jc-reach*ratio-0.5)), 0)
-		b := min(int(math.Ceil(jc+reach*ratio+0.5)), cols-1)
+		jc := (float64(i)-float64(w)*posFrac)*ratio + float64(m.WinCols)*m.PosFrac
+		a, b := int(math.Floor(jc-reach*ratio-0.5)), int(math.Ceil(jc+reach*ratio+0.5))
 		l, h := uint8(255), uint8(0)
+		if a < 0 || b >= cols {
+			// The sample reads past the mask's first or last column, where the
+			// mask saw no signal: an edge standing at the screen's end is in
+			// this frame and in no column. Not tested.
+			lo[i], hi[i] = l, h
+			continue
+		}
 		for j := a; j <= b; j++ {
 			l, h = min(l, m.Lo[j]), max(h, m.Hi[j])
 		}
 		lo[i], hi[i] = l, h
 	}
 	x.mapped = MaskMapState{Key: key, Lo: lo, Hi: hi}
-	return w, lo, hi, true
+	return w, lo, hi, 0, true
 }
 
 // MaskFromFrame builds a mask around channel ch of frame f, its trigger
@@ -344,6 +388,7 @@ func MaskFromFrame(f *sample.Frame, ch int, posFrac, xDivs, yDivs float64, divsH
 	if m != nil {
 		m.TdivS, m.SampleS, m.FrameIdent = f.Snapshot.TdivS, f.SampleS, true
 		m.PeakDetect = f.Content == sample.PeakPairs
+		m.PosFrac, m.PosOK = posFrac, true
 	}
 	return m
 }

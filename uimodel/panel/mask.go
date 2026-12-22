@@ -145,6 +145,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 		return
 	}
 	m.FrameIdent, m.TdivS, m.SampleS, m.PeakDetect = true, tdivS, sampleS, peak
+	m.PosFrac, m.PosOK = posFrac, true
 	c.eng.SetMask(m)
 	c.noteMaskSetup()
 	c.mu.Lock()
@@ -234,6 +235,18 @@ func (c *Controller) clearMaskAction() error {
 		c.toast("Mask cleared", 1200*time.Millisecond)
 	}
 	return nil
+}
+
+// maskSkipText is the count of captures the mask cannot be compared with (a
+// V/div, offset, timebase or trigger other than it was built with), after the
+// passes and fails wherever they show: without it a test that stopped testing
+// would read as passing. "" with none.
+// TRLC-LINKS: REQ-DSO-139
+func maskSkipText(s *sv) string {
+	if s.st.MaskSkip <= 0 {
+		return ""
+	}
+	return "  skip " + itoa(int(s.st.MaskSkip))
 }
 
 // maskSetMsg sets the mask build's status line.

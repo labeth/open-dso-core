@@ -708,10 +708,13 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	}
 	if s.st.MaskMode != 0 && s.st.MaskSet {
 		col := wsview.Mask
-		if s.st.MaskFail > 0 {
+		switch {
+		case s.st.MaskFail > 0:
 			col = wsview.Stop
+		case s.st.MaskSkip > 0:
+			col = wsview.Amber
 		}
-		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail))), Col: col}
+		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail)), maskSkipText(s)), Col: col}
 	}
 	head := []wsview.Seg{{Key: ctlAdjust, Job: jobNone}, {Key: ctlPush, Job: "time cursors"}}
 	if s.curOn {

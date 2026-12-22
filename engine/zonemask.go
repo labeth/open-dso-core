@@ -32,8 +32,13 @@ type Mask struct {
 	// same window, sample interval, timebase and kind (PeakDetect).
 	FrameIdent bool
 	PeakDetect bool
-	VdivKey    uint64 // channel V/div bits at install (0 = unknown/don't guard)
-	OffKey     uint16 // channel offset DAC shadow at install
+	// PosFrac is the trigger's place across the screen the columns were taken
+	// at, when PosOK: the mask is anchored at the trigger, wherever on the
+	// screen it stands now.
+	PosFrac float64
+	PosOK   bool
+	VdivKey uint64 // channel V/div bits at install (0 = unknown/don't guard)
+	OffKey  uint16 // channel offset DAC shadow at install
 }
 
 // zone/mask modes

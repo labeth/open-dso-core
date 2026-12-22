@@ -53,6 +53,7 @@ type Mask struct {
 	TdivS      float64
 	SampleS    float64
 	PeakDetect bool
+	PosFrac    *float64 // the trigger's place across the window at build time; nil: where it is now
 }
 
 // MaskFail is one captured failing frame: its codes, the first violation

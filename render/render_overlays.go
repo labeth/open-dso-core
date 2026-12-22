@@ -577,7 +577,8 @@ func drawZoneMask(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, 
 
 // drawMaskBounds draws the mask envelope's boundary lines over the record
 // window (win samples from left): column by column when the mask is the
-// window, else through trigger-relative time.
+// window and the trigger where it was then, else through trigger-relative
+// time.
 // TRLC-LINKS: REQ-DSO-021
 func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, left float64) {
 	mw := hud.MaskWin
@@ -590,7 +591,7 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 		sf.SetPixel(x, int(rows[hud.MaskHi[j]]), colMask)
 	}
 	switch {
-	case mw == win:
+	case mw == win && hud.MaskShift == 0:
 		at := steps(win, p.w)
 		for x := range p.w {
 			mark(x, at.v)
@@ -602,7 +603,7 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 			maskPos = 0.5
 		}
 		fWin, fW := float64(win), float64(p.w)
-		posOff := float64(mw) * maskPos
+		posOff := float64(mw) * (maskPos + hud.MaskShift)
 		for x := range p.w {
 			s := left + float64(x)*fWin/fW
 			j := int(math.Round((s-f.TriggerAt)*f.SampleS/hud.MaskSampleS + posOff))

@@ -1492,8 +1492,10 @@ func cmpRows() []*row {
 	tol.def = func(c *Controller) error { return tol.set(c, 1) }
 	counters := &row{
 		id: "cmp.counters", label: "Counters", kind: wsview.Action, help: "Zero the pass/fail counts.",
-		acts:   func(*sv) []act { return []act{{id: "reset", t: "Reset", run: (*Controller).resetMaskCounters}} },
-		status: func(s *sv) string { return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) },
+		acts: func(*sv) []act { return []act{{id: "reset", t: "Reset", run: (*Controller).resetMaskCounters}} },
+		status: func(s *sv) string {
+			return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) + maskSkipText(s)
+		},
 	}
 	depthOpts := func(*sv) []opt {
 		var o []opt
