@@ -262,6 +262,13 @@ add("badtext", async (t, { page }) => {
   t.ok((await page.getAttribute("#lvlIn", "aria-invalid")) === null, "and is no longer marked as wrong");
 });
 
+add("nostream", async (t, { page }) => {
+  // the simulated board has no gap-free stream: the capture that needs one is not offered
+  await t.until(() => page.evaluate(() => capsServed && feature("streamer").ok === false), "the scope has no stream", 10000);
+  const r = await page.evaluate(() => ({ off: document.getElementById("dsStart").disabled, title: document.getElementById("dsStart").title, msg: document.getElementById("dsStatus").textContent }));
+  t.ok(r.off && /no gap-free stream/.test(r.title) && r.msg === r.title, "Stream + trigger is off and says why: " + JSON.stringify(r));
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
