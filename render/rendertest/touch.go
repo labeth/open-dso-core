@@ -83,7 +83,7 @@ func TouchScenes() []Scene {
 		{ID: "key:1", Label: "Type A"},
 		{ID: "key:2", Label: "Delete <"},
 		{ID: "key:3", Label: "OK"},
-		{ID: "key:4", Label: "Cancel"},
+		{ID: "key:4", Label: labelCancel},
 		{ID: "mcur:-1", Label: "< cursor"},
 		{ID: "mcur:1", Label: "cursor >"},
 		{ID: "mclear", Label: "Clear all"},

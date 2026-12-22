@@ -49,8 +49,8 @@ var (
 	cPaneBg, cPaneLine, cToolLine, cToolFg, cToolKey, cTabFg      Color
 	cTabOn, cPickBg, cPickFg, cPickEdge, cInfoBg, cInfoEdge       Color
 	cInfoFg, cSlotEmpty, cGridMaj, cGridMinor, cCentre, cTrigZero Color
-	cTrigLevel, cAxisC1, cAxisC2, cRuler, cBadgeInk, cNavShade    Color
-	cNavEdge, cNavFill, cNavHandle, cCurLine, cCurBadge, cCurInk  Color
+	cTrigLevel, cAxisC1, cAxisC2, cRuler, cBadgeInk               Color
+	cNavEdge, cNavHandle, cCurLine, cCurBadge, cCurInk            Color
 	cRef, cFFTCursor, cFFTMarkBg, cDangerFg, cWarnText, cSelBg    Color
 	cSelEdge, cDisabledFg, cTitle                                 Color
 )
@@ -102,9 +102,7 @@ func shellColours() {
 	cAxisC2 = tok("axis-c2")
 	cRuler = tok("ruler")
 	cBadgeInk = tok("badge-ink")
-	cNavShade = tok("nav-shade")
 	cNavEdge = tok("nav-edge")
-	cNavFill = tok("nav-fill")
 	cNavHandle = tok("nav-handle")
 	cCurLine = tok("cursor")
 	cCurBadge = tok("cursor-badge")
@@ -175,7 +173,7 @@ func shellGeoOf(m *Metrics, v *wsview.View) shellGeo {
 func shellBusBare(v *wsview.View) bool {
 	b := v.Bus
 	return b != nil && v.Sheet == nil && v.Confirm == nil && v.Picker == nil && v.Eye == nil && v.Visual == nil &&
-		!b.Off && b.Error == "" && !b.Stream && b.Pane.CapCol == wsview.Text
+		!b.Off && b.Error == "" && !b.Stream && b.CapCol == wsview.Text
 }
 
 // shellSpecBare: SPECTRUM shows its peak table, whose facts column carries
@@ -351,7 +349,7 @@ func viewMargins(hud HUD) (l, r, t, b int, ok bool) {
 
 // renderShell is Render under the instrument frame.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-309
-func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer) {
+func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 	fine := f != nil && (f.Wide() || hasPrecision(f))
 	f = view8(f)
 	sm := metricsOf(sf)
@@ -375,14 +373,14 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		if acquiring {
 			pf = nil
 		}
-		drawShellPlot(sf, pf, f, hud, g, fine, live, persist, acquiring)
+		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring)
 		drawShellFocus(sf, hud, g)
 	default:
 		pf := f
 		if acquiring {
 			pf = nil
 		}
-		drawShellPlot(sf, pf, f, hud, g, fine, live, persist, acquiring)
+		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring)
 		drawShellPane(sf, f, hud, g)
 		said = drawShellSub(sf, f, hud, g)
 		x, xr := drawShellFoot(sf, f, hud, g, true)
@@ -394,7 +392,7 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		}
 	}
 	if !g.focus {
-		drawShellHead(sf, f, hud, g)
+		drawShellHead(sf, hud, g)
 	}
 	switch {
 	case hud.AutosetBusy && !g.focus, said: // the head and the sub-bar say it
@@ -531,7 +529,7 @@ func shellWSName(ui *wsview.View) string {
 // drawShellHead draws the head: name, state, then right-aligned the
 // trigger, timebase, sample rate and frame.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-304
-func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
+func drawShellHead(sf Canvas, hud HUD, g shellGeo) {
 	W := g.m.W
 	fillRect(sf, 0, 0, W, shHeadH-1, cHead)
 	hline(sf, 0, W-1, shHeadH-1, cHeadLine)
@@ -783,7 +781,7 @@ func drawShellRail(sf Canvas, active wsview.WS, g shellGeo) {
 				fillRect(sf, x0+3, t+3, shRailW-6, b-t-7, cSelBg)
 				roundOff(sf, x0+3, t+3, shRailW-6, b-t-7)
 				fg, fg2 = cPickFg, cPickFg
-			default:
+			case selFrame, selBlock:
 				fillRect(sf, x0+1, t, shRailW-1, b-t-1, cAccent)
 				fg, fg2 = cAccentInk, cAccentInk
 			}
@@ -859,7 +857,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	case note != "" && xr-x > 40:
 		mid(note, cTrig)
 	case scope && !hud.Running && ui.Single && f != nil && f.Seq > 0 && xr-x > 40:
-		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
+		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000))
 		mid(bstr(b), cAccent)
 	case !scope && pn.Caption != "":
 		c := cAccent
@@ -918,7 +916,7 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 		right(shText(pn.Caption), colorOf(pn.CapCol))
 	case ui.WS != wsview.Scope: // the pane reads the rest out
 	case !hud.Running && ui.Single && f != nil && f.Seq > 0:
-		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
+		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000))
 		right(bstr(b), cAccent)
 	case hud.CurOn && hud.ViewMode == 0:
 		right(bstr(cursorReadout(buf[:0], hud, g.m)), cFg)
@@ -1072,7 +1070,7 @@ func shellPaneOf(v *wsview.View) *wsview.Pane {
 // pickerPane is the byte picker's sub-bar and knob jobs.
 var pickerPane = wsview.Pane{
 	Right: "Menu · back",
-	Tool:  []wsview.Seg{{Key: "Adjust", Job: "First byte"}, {Key: "push", Job: "trigger on it"}, {Key: "Position", Job: "First byte"}},
+	Tool:  []wsview.Seg{{Key: "Adjust", Job: "First byte"}, {Key: keyPushName, Job: "trigger on it"}, {Key: "Position", Job: "First byte"}},
 }
 
 // drawShellTool draws the knobs' jobs in the foot's columns x..xr: Adjust
@@ -1124,13 +1122,10 @@ func againText(b []byte, s string) []byte {
 // the row is short of room.
 // TRLC-LINKS: REQ-DSO-213
 func drawToolSegs(sf Canvas, x, xr, y, cy int, segs []wsview.Seg, hud HUD) {
-	pushes := true
-	if toolSegsW(segs, true, hud) > xr-x {
-		pushes = false
-	}
+	pushes := toolSegsW(segs, true, hud) <= xr-x
 	first := true
 	for i, s := range segs {
-		push := s.Key == "push"
+		push := s.Key == keyPushName
 		if push && !pushes {
 			continue
 		}
@@ -1165,8 +1160,8 @@ func toolSegsW(segs []wsview.Seg, pushes bool, hud HUD) int {
 	for i, s := range segs {
 		var buf [64]byte
 		switch {
-		case s.Key == "push" && (!pushes || i == 0):
-		case s.Key == "push":
+		case s.Key == keyPushName && (!pushes || i == 0):
+		case s.Key == keyPushName:
 			w += UIWidth(" · push ", fSans) + UIWidth(shText(s.Job), fSans)
 		default:
 			w += 19 + UIWidth(shText(s.Key), fSansB) + 6 + UIWidth(bstr(toolJob(buf[:0], s, hud)), fSans)

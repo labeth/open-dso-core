@@ -97,7 +97,7 @@ func screenExtremes(f *sample.Frame, s *sv, ch int, lows, highs []float64) bool 
 		case gnd:
 			mn, mx = sample.Mid8, sample.Mid8
 		case shift != 0:
-			mn, mx = uint8(min(max(int(mn)+shift, 0), 255)), uint8(min(max(int(mx)+shift, 0), 255)) //nolint:gosec // G115: clamped to a code
+			mn, mx = uint8(min(max(int(mn)+shift, 0), 255)), uint8(min(max(int(mx)+shift, 0), 255))
 		}
 		lows[x], highs[x] = (float64(mn)-sample.Mid8)*z, (float64(mx)-sample.Mid8)*z
 	}

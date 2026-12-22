@@ -3,11 +3,12 @@
 package render
 
 import (
-	"github.com/labeth/open-dso-core/design"
-	"github.com/labeth/open-dso-core/sample"
 	"image"
 	"strings"
 	"unsafe"
+
+	"github.com/labeth/open-dso-core/design"
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // The internals the external tests and benchmarks drive with the golden

@@ -65,7 +65,7 @@ func TestSpectrogramPushBesideItsViews(t *testing.T) {
 		{"thumbnail, RGB565", page565, thumb},
 		{"thumbnail, 32 bits", page32, thumb},
 	} {
-		t.Run(v.name, func(t *testing.T) {
+		t.Run(v.name, func(*testing.T) {
 			sg := NewSpectrogram()
 			a := sgSine(4096, 25e6, 2e-9)
 			sg.Push(a, 0, 0.5/2e-9)

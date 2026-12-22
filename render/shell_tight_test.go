@@ -72,7 +72,7 @@ func TestBadgesTakeTheirChannelsSide(t *testing.T) {
 	for src := range 2 {
 		h.TrigSrc = src
 		sf := NewImage565(m800)
-		renderShell(sf, &sample.Frame{}, h, true, nil)
+		renderShell(sf, &sample.Frame{}, h, nil)
 		g := shellLayout(m800, &sample.Frame{}, h)
 		_, r := axisMargins(h, m800)
 		top, rows := g.gy, g.gh
@@ -96,8 +96,8 @@ func TestBadgesTakeTheirChannelsSide(t *testing.T) {
 func TestHeadKeepsItsColumnsAndFocusFillsTheScreen(t *testing.T) {
 	h := tightHUD()
 	a, b := NewImage565(m800), NewImage565(m800)
-	renderShell(a, &sample.Frame{Seq: 102}, h, true, nil)
-	renderShell(b, &sample.Frame{Seq: 654321}, h, true, nil)
+	renderShell(a, &sample.Frame{Seq: 102}, h, nil)
+	renderShell(b, &sample.Frame{Seq: 654321}, h, nil)
 	edge := m800.W - 9 - UIWidth("#000000", fMonoB) - 9
 	for y := range shHeadH {
 		for x := range edge {
@@ -108,7 +108,7 @@ func TestHeadKeepsItsColumnsAndFocusFillsTheScreen(t *testing.T) {
 	}
 	h.UI.Layout.Focus = true
 	sf := NewImage565(m800)
-	renderShell(sf, &sample.Frame{}, h, true, nil)
+	renderShell(sf, &sample.Frame{}, h, nil)
 	if n := count(sf, 0, 0, m800.W, m800.H, cHead) + count(sf, 0, 0, m800.W, m800.H, cRailBg); n != 0 {
 		t.Fatalf("focus view: %d pixels of the bars and the rail", n)
 	}

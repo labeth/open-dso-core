@@ -225,7 +225,7 @@ func (c *Controller) helpKey() {
 func (c *Controller) plotShownLocked() bool {
 	bus := c.ui.ws == wsview.Bus
 	list := c.streamList && serialProto(c.decProto) && c.decMode == decModeStream && c.stream != nil
-	return c.viewMode == viewYT && !list && !(bus && (c.ui.busEye || c.ui.busVisual))
+	return c.viewMode == viewYT && !list && (!bus || !c.ui.busEye && !c.ui.busVisual)
 }
 
 // displayKey switches the focus view (the plot on the whole screen) on and

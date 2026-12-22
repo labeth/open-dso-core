@@ -440,53 +440,72 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	}
 	if mk && top >= 0 {
 		p.HasMark, p.MarkHz, p.MarkRel = true, f, db-peaks[top].DB
-		p.MarkText = join("M ", t.q(f, "Hz"), " ", t.dB(db, "dBV"))
-		m := join("MKR ", t.q(f, "Hz"), "  ", t.dB(db, "dBV"))
-		if t.frame { // the table names the peak: the line reads the marker
-			m = join(t.q(f, "Hz"), "  ", t.dB(db, "dBV"))
-			p.MarkText = t.q(f, "Hz")
+		harm := ""
+		if row >= 0 {
+			harm = harmName(peaks[row])
 		}
-		if row >= 0 && peaks[row].Harm > 0 {
-			m = join(m, "  ", harmName(peaks[row]))
-		}
-		if !u.specFSet && !t.frame {
-			m += "  (largest peak)"
-		}
-		if u.specRefSet {
-			p.HasRef, p.RefHz = true, u.specRef
-			df, dl := t.dq(f-u.specRef, "Hz"), t.dB(db-u.specRefDB, "dB")
-			if t.frame {
-				m = join("Δ ", df, "  ", dl)
-			} else {
-				m = fmt.Sprintf("MKR %s  %s   D %s  %s", t.q(f, "Hz"), t.dB(db, "dBV"), df, dl)
-			}
-		}
-		p.Marker = m
+		specMarkText(u, t, p, f, db, harm)
 	}
 	delta := "delta"
 	if u.specRefSet {
 		delta = "delta off"
 	}
 	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "peak"}, wsview.Seg{Key: ctlPush, Job: delta})
-	if t.frame { // the range at the right end, the knob that sets it among the knobs
-		zoomed := s.zoom > 1 && s.viewMode == viewFFT
-		if p.Right = ""; ok {
-			p.Right = join("0–", qty(sp.SpanHz, "Hz", 3))
-			if zoomed {
-				lo, hi := specBand(sp.SpanHz, s.zoom, s.zoomOff)
-				p.Right = join(qty(lo, "Hz", 3), " – ", qty(hi, "Hz", 3))
-			}
-		}
-		turn, push := "Span", "zoom"
-		if zoomed {
-			turn, push = "Zoom", "zoom off"
-		}
-		p.Tool = append(p.Tool, wsview.Seg{Key: "Time/Div", Job: turn})
-		if s.viewMode == viewFFT {
-			p.Tool = append(p.Tool, wsview.Seg{Key: ctlPush, Job: push})
-		}
+	if t.frame {
+		specFrameSpan(s, p, ok, sp.SpanHz)
 	}
 	return p
+}
+
+// specMarkText writes the marker at f (db; harm its harmonic's name, "" none)
+// on the plot and in the pane's marker line, against the reference where one
+// is set.
+// TRLC-LINKS: REQ-DSO-216
+func specMarkText(u *uiState, t texts, p *wsview.SpecPane, f, db float64, harm string) {
+	p.MarkText = join("M ", t.q(f, "Hz"), " ", t.dB(db, "dBV"))
+	m := join("MKR ", t.q(f, "Hz"), "  ", t.dB(db, "dBV"))
+	if t.frame { // the table names the peak: the line reads the marker
+		m = join(t.q(f, "Hz"), "  ", t.dB(db, "dBV"))
+		p.MarkText = t.q(f, "Hz")
+	}
+	if harm != "" {
+		m = join(m, "  ", harm)
+	}
+	if !u.specFSet && !t.frame {
+		m += "  (largest peak)"
+	}
+	if u.specRefSet {
+		p.HasRef, p.RefHz = true, u.specRef
+		df, dl := t.dq(f-u.specRef, "Hz"), t.dB(db-u.specRefDB, "dB")
+		if t.frame {
+			m = join("Δ ", df, "  ", dl)
+		} else {
+			m = fmt.Sprintf("MKR %s  %s   D %s  %s", t.q(f, "Hz"), t.dB(db, "dBV"), df, dl)
+		}
+	}
+	p.Marker = m
+}
+
+// specFrameSpan is what the instrument frame adds: the range at the right end,
+// the knob that sets it among the knobs.
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-311
+func specFrameSpan(s *sv, p *wsview.SpecPane, ok bool, spanHz float64) {
+	zoomed := s.zoom > 1 && s.viewMode == viewFFT
+	if p.Right = ""; ok {
+		p.Right = join("0–", qty(spanHz, "Hz", 3))
+		if zoomed {
+			lo, hi := specBand(spanHz, s.zoom, s.zoomOff)
+			p.Right = join(qty(lo, "Hz", 3), " – ", qty(hi, "Hz", 3))
+		}
+	}
+	turn, push := "Span", jobZoom
+	if zoomed {
+		turn, push = labelZoom, "zoom off"
+	}
+	p.Tool = append(p.Tool, wsview.Seg{Key: "Time/Div", Job: turn})
+	if s.viewMode == viewFFT {
+		p.Tool = append(p.Tool, wsview.Seg{Key: ctlPush, Job: push})
+	}
 }
 
 // specBand is the stretch of a span the zoomed FFT shows, as the plot takes

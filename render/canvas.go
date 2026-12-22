@@ -123,11 +123,6 @@ func (m *Image565) SetPixel(x, y int, c Color) {
 	m.pix[y*m.s+x] = pack565(c)
 }
 
-// px is the page's pixels as RGB565 words (little-endian, native on ARM and
-// amd64).
-// TRLC-LINKS: REQ-DSO-021
-func (m *Image565) px() []uint16 { return m.pix }
-
 // Fill sets every pixel of the page to c.
 // TRLC-LINKS: REQ-DSO-021
 func (m *Image565) Fill(c Color) {
@@ -177,7 +172,7 @@ func fade565Slice(p []uint16) {
 		return
 	}
 	i := 0
-	for i < len(p) && uintptr(unsafe.Pointer(&p[i]))&7 != 0 {
+	for i < len(p) && uintptr(unsafe.Pointer(&p[i]))&7 != 0 { //nolint:gosec // G103: the address is only tested for alignment
 		if c := p[i]; c != 0 {
 			p[i] = fade565One(c)
 		}
@@ -223,7 +218,7 @@ func blitBright565(d, s []uint16) {
 	}
 	_ = d[len(s)-1]
 	i := 0
-	for i < len(s) && uintptr(unsafe.Pointer(&s[i]))&7 != 0 {
+	for i < len(s) && uintptr(unsafe.Pointer(&s[i]))&7 != 0 { //nolint:gosec // G103: the address is only tested for alignment
 		if c := s[i]; c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
 			d[i] = c
 		}
@@ -231,30 +226,36 @@ func blitBright565(d, s []uint16) {
 	}
 	if n4 := (len(s) - i) / 4; n4 > 0 {
 		s64 := unsafe.Slice((*uint64)(unsafe.Pointer(&s[i])), n4) //nolint:gosec // 8-byte aligned by the prefix loop
-		dp := d[i : i+n4*4]
-		for k, w := range s64 {
-			if w == 0 {
-				continue
-			}
-			dj := dp[k*4 : k*4+4]
-			if c := uint16(w); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
-				dj[0] = c
-			}
-			if c := uint16(w >> 16); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
-				dj[1] = c
-			}
-			if c := uint16(w >> 32); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
-				dj[2] = c
-			}
-			if c := uint16(w >> 48); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
-				dj[3] = c
-			}
-		}
+		blitBrightWords(d[i:i+n4*4], s64)
 		i += n4 * 4
 	}
 	for ; i < len(s); i++ {
 		if c := s[i]; c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
 			d[i] = c
+		}
+	}
+}
+
+// blitBrightWords is blitBright565 for whole words of four pixels: d is four
+// times as long as s64.
+// TRLC-LINKS: REQ-DSO-021
+func blitBrightWords(d []uint16, s64 []uint64) {
+	for k, w := range s64 {
+		if w == 0 {
+			continue
+		}
+		dj := d[k*4 : k*4+4]
+		if c := uint16(w & 0xffff); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+			dj[0] = c
+		}
+		if c := uint16(w >> 16 & 0xffff); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+			dj[1] = c
+		}
+		if c := uint16(w >> 32 & 0xffff); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+			dj[2] = c
+		}
+		if c := uint16(w >> 48); c != 0 && (c>>11)+(c>>6&0x1f)+(c&0x1f) >= 3 {
+			dj[3] = c
 		}
 	}
 }

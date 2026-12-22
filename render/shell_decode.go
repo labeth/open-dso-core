@@ -30,7 +30,7 @@ func drawShellDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, x
 	left := xc - float64(win)*posFrac
 	sx := func(s float64) int { return int((s - left) * float64(p.w) / float64(win)) }
 	encl := enclosingSpans(res.Spans)
-	var sel0, sel1 int = -1, -1
+	sel0, sel1 := -1, -1
 	b := hud.UI.Bus
 	if b != nil {
 		for _, m := range b.Marks {

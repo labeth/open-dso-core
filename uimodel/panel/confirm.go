@@ -4,6 +4,7 @@ package panel
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -279,7 +280,7 @@ func (c *Controller) confirmView(s *sv) *wsview.Confirm {
 	for i, ti := range order {
 		v.Tabs = append(v.Tabs, wsview.Tab{Name: sheetTabs[ti].name, Own: i < own, Active: ti == active})
 	}
-	v.Keys[0] = wsview.Key{Label: "Cancel", Sel: true}
+	v.Keys[0] = wsview.Key{Label: labelCancel, Sel: true}
 	switch cs.kind {
 	case confirmMaster:
 		src := s.chOf(s.st.TrigSource)
@@ -287,7 +288,7 @@ func (c *Controller) confirmView(s *sv) *wsview.Confirm {
 		v.Rows = []wsview.ConfirmRow{
 			{Label: "Stack master", Value: "Review", Col: wsview.Amber},
 			{Label: "Source", Value: fmt.Sprintf("CH%d", src+1)},
-			{Label: "Captures", Value: fmt.Sprint(s.stackN)},
+			{Label: "Captures", Value: strconv.Itoa(s.stackN)},
 			{Label: "REF A", Value: choose(s.refHas[0], "Occupied", "Empty"), Col: choose(s.refHas[0], wsview.Warn, wsview.Text)},
 			{Label: "After stacking", Value: "Test mask"},
 		}
