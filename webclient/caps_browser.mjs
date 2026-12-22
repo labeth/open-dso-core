@@ -157,7 +157,12 @@ await po.click("allClose");
 if (await page.evaluate(() => !!soundNA())) await page.evaluate(() => setWs("sound")); else await po.ws("sound");
 if (wide) soundLanes = [last - 1, 0];
 await page.evaluate((k) => document.querySelector(`#sndCh > button[data-value="${k - 1}"]`).click(), last);
-await page.waitForTimeout(1500);
+// the labels follow the stream's next reply, however long a busy host takes
+const t0 = Date.now();
+await page.waitForFunction((want) => [1, 2].every((k) => document.querySelector(`#sndMeter${k} .snd-mh > b`).textContent === "CH" + want[k - 1]),
+  wide ? [last, 1] : [1, 2], { timeout: 15000 }).catch(() => {}); // what is wrong then shows in the report
+if (process.env.BROWSER_LOG_DIR) (await import("node:fs")).appendFileSync(process.env.BROWSER_LOG_DIR + "/caps_sound_wait.log", `${wide ? "four" : "two"} channels: lanes named after ${Date.now() - t0} ms\n`);
+await page.waitForTimeout(100);
 const sound = await page.evaluate(() => ({
   src: [...document.querySelectorAll('#sndSrc > button[data-value^="c"]')].map((b) => b.textContent),
   meters: [1, 2].map((k) => document.querySelector(`#sndMeter${k} .snd-mh > b`).textContent),
