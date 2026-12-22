@@ -583,6 +583,9 @@ func (c *Controller) cmpAgainText(s *sv) string {
 	if known && !stable && s.st.AcqMode != engine.AcqAverage {
 		return "needs a stable trigger"
 	}
+	if c.touchLayout() != nil {
+		return "stack master" // no review there: the button stacks at once
+	}
 	return "review master"
 }
 

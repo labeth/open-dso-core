@@ -182,6 +182,17 @@ func TestTouchReachesWorkspacesViewsAndSheets(t *testing.T) {
 	}
 }
 
+// COMPARE's button stacks at once on the touch layout, which has no review,
+// so it says that and not "Review master".
+// TRLC-LINKS: REQ-DSO-299, REQ-DSO-218
+func TestTouchCompareButtonSaysItStacks(t *testing.T) {
+	r := newTouch(t)
+	r.tap("ws:4")
+	if b := r.c.View().Bar; b == nil || len(b.Views) != 1 || b.Views[0].Label != "Stack master" {
+		t.Fatalf("COMPARE's view button: %+v, want Stack master (the tap stacks, there is no review)", b)
+	}
+}
+
 // The gestures on the waveform zoom and pan the view of the record and
 // change no setting: a box zooms into it, a pinch zooms, two fingers pan,
 // a double tap resets.
