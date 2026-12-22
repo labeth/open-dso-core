@@ -549,7 +549,7 @@ func drawShellAllValues(sf Canvas, m *wsview.MeasPane, g shellGeo) {
 			if i >= m.AllN || y+shRowH > g.paneB-2 {
 				break
 			}
-			cells := [5]string{m.AllRows[i][0]}
+			cells := [5]string{shText(m.AllRows[i][0])}
 			cc := [5]Color{}
 			for ch := range chans {
 				v := m.AllRows[i][1+ch]

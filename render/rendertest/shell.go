@@ -153,8 +153,18 @@ func ShellScenes() []Scene {
 			}
 			sp.Marker, sp.MarkHz, sp.MarkText = "MKR 5.75MHz  -18.3dBV", 5.75e6, "M 5.75MHz -18.3dBV"
 			s.HUD.UI.Spec = &sp
+			s.HUD.TdivS, s.Frame.Snapshot.TdivS = 20e-6, 20e-6
+		case "ws_spectrum":
+			s.HUD.TdivS, s.Frame.Snapshot.TdivS = 20e-6, 20e-6
 		case "ws_sound_harm": // 27 cent under C#3's 138.59 Hz
 			s.HUD.UI.Sound.Hz = "136.45 Hz"
+		}
+		if s.Frame.WinPoints == 4096 && s.HUD.SampleS == 0.5e-6 {
+			s.HUD.TdivS, s.Frame.Snapshot.TdivS = 200e-6, 200e-6 // 2 ms at the bus fixture's 2 MS/s
+		}
+		if span := 10 * s.HUD.TdivS; s.HUD.UI.Sound == nil && math.Abs(float64(s.Frame.WinPoints)*s.Frame.SampleS/span-1) > 0.05 {
+			s.Frame.SampleS = span / float64(s.Frame.WinPoints) // the record is the screen's
+			s.HUD.SampleS = s.Frame.SampleS
 		}
 		s.Name = "shell_" + s.Name
 		out = append(out, s)
@@ -242,16 +252,16 @@ func frameTexts(v *wsview.View) {
 		m.Caption = "N 48 · 2.4 s"
 		m.Stats = []wsview.StatRow{
 			{Name: "CH1 Vpp", Col: wsview.C1, Now: "5.68 V", Mean: "5.68 V", Min: "5.60 V", Max: "5.76 V", Sdev: "40.0 mV", N: "48"},
-			{Name: "CH1 Freq", Col: wsview.C1, Now: "1.00 kHz", Mean: "1.00 kHz", Min: "999 Hz", Max: "1.00 kHz", Sdev: "0.40 Hz", N: "48"},
-			{Name: "CH2 Vpp", Col: wsview.C2, Now: "4.80 V", Mean: "4.80 V", Min: "4.76 V", Max: "4.84 V", Sdev: "20.0 mV", N: "48"},
-			{Name: "CH2 Freq", Col: wsview.C2, Now: "—", Mean: "—", Min: "—", Max: "—", Sdev: "—", N: "0"},
+			{Name: "CH1 Freq", Col: wsview.C1, Now: "800 Hz", Mean: "800 Hz", Min: "799 Hz", Max: "801 Hz", Sdev: "0.40 Hz", N: "48"},
+			{Name: "CH2 Vpp", Col: wsview.C2, Now: "2.40 V", Mean: "2.40 V", Min: "2.38 V", Max: "2.42 V", Sdev: "10.0 mV", N: "48"},
+			{Name: "CH2 Freq", Col: wsview.C2, Now: "800 Hz", Mean: "800 Hz", Min: "798 Hz", Max: "802 Hz", Sdev: "0.90 Hz", N: "48"},
 		}
 		m.Facts = []wsview.Fact{
 			{Name: "A", Value: "−750 µs"},
 			{Name: "B", Value: "+750 µs"},
 			{Name: "Δt", Value: "1.50 ms", Col: wsview.Amber},
 			{Name: "1/Δt", Value: "667 Hz", Col: wsview.Amber},
-			{Name: "ΔV", Value: "CH1 5.60 V  CH2 −1.20 V"},
+			{Name: "ΔV", Value: "CH1 −5.76 V  CH2 −1.41 V"},
 		}
 	}
 }

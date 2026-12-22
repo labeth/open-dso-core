@@ -27,7 +27,10 @@ func shText(s string) string {
 	if t, ok := shTexts.m[s]; ok {
 		return t
 	}
-	t := shRewrite(s)
+	t, ok := shWhole[s]
+	if !ok {
+		t = shRewrite(s)
+	}
 	if len(shTexts.m) >= shTextsMax {
 		clear(shTexts.m)
 	}
@@ -52,6 +55,9 @@ var shWords = map[string]string{
 	"dt": "Δt", "dV": "ΔV", "dV1": "ΔV CH1", "dV2": "ΔV CH2", "dV3": "ΔV CH3", "dV4": "ΔV CH4",
 	"S/DIV": "Time/Div", "TREMOLO": "Tremolo", "VIBRATO": "Vibrato", "C1xC2": "CH1×CH2",
 }
+
+// shWhole are whole texts whose "-" is a minus sign, no range or hyphen.
+var shWhole = map[string]string{"C1-C2": "CH1−CH2", "C2-C1": "CH2−CH1", "-Width": "−Width"}
 
 // shRewrite rewrites one text.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-311

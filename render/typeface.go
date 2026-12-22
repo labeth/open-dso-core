@@ -65,7 +65,7 @@ type fit struct {
 	w      int  // its width as drawn
 	glyph  int  // the width of the glyphs that may stand closer, at their own advance
 	room   int  // the room for those
-	space  int  // how much each space gives up
+	space  int  // how much each space gives up; below 0, how much it is widened
 	dot    int  // and each space beside a "·"
 	unseen bool // no text of its own: the tests are not told
 }
@@ -91,7 +91,8 @@ func atPoint(s string, i int) bool {
 
 // fitOwn fits s in face f of the typeface shown into
 // w columns: the spaces beside a "·" give way first, then the other spaces,
-// then all glyphs stand a little closer. It depends on the text's letters
+// then all glyphs stand a little closer. With room to spare a space narrower
+// than ownSpace is widened to it, so words stand apart. It depends on the text's letters
 // only, not on its figures, which are all as wide: a reading stands still
 // while it changes.
 // TRLC-LINKS: REQ-DSO-324
@@ -122,6 +123,10 @@ func fitOwn(s string, f Face, w int) fit {
 		over = all - w - ownWord
 	}
 	if over <= 0 {
+		if spare := w - all; spare > 0 && spaces > 0 && adv < ownSpace {
+			t.space = -min(spare/spaces, ownSpace-adv)
+			t.w -= spaces * t.space
+		}
 		return t
 	}
 	give := func(n, least int) int { // what each of n spaces gives up
