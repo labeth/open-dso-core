@@ -116,7 +116,11 @@ type uiState struct {
 	adj      string // SCOPE: the number row Adjust tunes (the last one set in a sheet)
 	adjT     time.Time
 	zoomLast int
-	guide    int // the Help page: 0 workspace, 1 sheets, 2 knobs and lamps
+	// the zoom of the axis not shown: SPECTRUM's while in another workspace,
+	// the time views' while in SPECTRUM (enterWSLocked); 0 none
+	zoomAside    int
+	zoomAsideOff float64
+	guide        int // the Help page: 0 workspace, 1 sheets, 2 knobs and lamps
 
 	noteWS    wsview.WS // the rail label beside a workspace key
 	noteHead  string

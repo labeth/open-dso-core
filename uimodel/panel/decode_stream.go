@@ -332,9 +332,7 @@ func (c *Controller) syncStream(wait bool) {
 func (c *Controller) showBusView(stream bool) {
 	c.mu.Lock()
 	if stream && c.ui.ws != wsview.Bus {
-		c.ui.views[c.ui.ws] = c.viewMode
-		c.ui.ws, c.ui.posJob = wsview.Bus, false
-		c.viewMode = c.ui.views[wsview.Bus]
+		c.enterWSLocked(wsview.Bus)
 	}
 	if stream != c.ui.busStream {
 		c.ui.posJob = false

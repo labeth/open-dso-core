@@ -27,9 +27,7 @@ func (c *Controller) switchWS(i wsview.WS) {
 		c.nextView()
 		return
 	}
-	c.ui.views[c.ui.ws] = c.viewMode
-	c.ui.ws, c.ui.posJob = i, false
-	c.viewMode = c.ui.views[i]
+	c.enterWSLocked(i)
 	c.mu.Unlock()
 	if i != wsview.Bus {
 		c.endEyeRaw() // the eye left with BUS
@@ -50,6 +48,21 @@ func (c *Controller) switchWS(i wsview.WS) {
 	c.mu.Lock()
 	c.railNoteLocked(wsview.Names[i], "again: "+again)
 	c.mu.Unlock()
+}
+
+// enterWSLocked makes i the workspace on its remembered view, Position on the
+// trigger. SPECTRUM's zoom is along frequency, the others' along time:
+// each axis keeps its own, put aside while the other shows. c.mu held.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
+func (c *Controller) enterWSLocked(i wsview.WS) {
+	u := &c.ui
+	if (i == wsview.Spectrum) != (u.ws == wsview.Spectrum) {
+		c.zoom, u.zoomAside = max(u.zoomAside, 1), c.zoom
+		c.zoomOff, u.zoomAsideOff = u.zoomAsideOff, c.zoomOff
+	}
+	u.views[u.ws] = c.viewMode
+	u.ws, u.posJob = i, false
+	c.viewMode = u.views[i]
 }
 
 // nextView is the active workspace's key again: its next view (COMPARE:
