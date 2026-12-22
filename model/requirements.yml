@@ -4940,7 +4940,7 @@ requirements:
   title: Panel event dispatch and indicators
   text: The instrument shall translate matrix edges and queued named actions into instrument commands, resynchronize
     knob state from authoritative snapshots expose running, channel and mode indicators, and answer every key, push
-    and knob on the screen: by what it changed there or by a notice of what it did or why it did nothing.
+    and knob on the screen, by what it changed there or by a notice of what it did or why it did nothing.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL
