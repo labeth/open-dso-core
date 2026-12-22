@@ -88,7 +88,8 @@ func (c *Controller) keyUp(key string) {
 // confirmKey routes a key while a review is open: F1 and Menu cancel, F5
 // writes once armed, the other F-keys and the pushes of the knobs a sheet
 // uses (reviewHolds) do nothing.
-// Other keys keep their jobs (handled false).
+// Other keys keep their jobs (handled false), those that open a menu after
+// cancelling the review.
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-218, REQ-DSO-307
 func (c *Controller) confirmKey(key string) (handled bool) {
 	c.mu.Lock()
@@ -118,8 +119,23 @@ func (c *Controller) confirmKey(key string) (handled bool) {
 		c.mu.Unlock()
 		return true
 	}
+	if c.apiDepth == 0 && leavesReview(key) { // it opens another menu, or sweeps: not behind the review
+		c.ui.confirm = confirmState{}
+		c.toastLocked(confirmCancelText(cs), confirmFor)
+	}
 	c.mu.Unlock()
 	return false
+}
+
+// leavesReview reports whether key opens a menu or the focus view, or
+// starts AUTO: over a review it cancels it, as over any other menu.
+// TRLC-LINKS: REQ-DSO-306, REQ-DSO-212
+func leavesReview(key string) bool {
+	switch key {
+	case KeyHelp, KeyAuto, KeyCh1VdivPush, KeyCh2VdivPush, KeyCh3VdivPush, KeyCh4VdivPush:
+		return true
+	}
+	return tabKeys[key]
 }
 
 // reviewHolds reports whether knob name is still while a review is open:
