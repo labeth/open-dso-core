@@ -55,15 +55,19 @@ function skinFollow() {
   scheduleRender();
 }
 
-// skinRow shows the scope's Colours row in the page's own control.
-// TRLC-LINKS: REQ-DSO-323
-function skinRow(row) {
-  const el = $("skinSel");
+// SKINROWS are the page's controls of the look and the scope's rows they are.
+const SKINROWS = [["skinSel", "sys.skin"], ["skinMode", "sys.mode"], ["skinCvd", "sys.cvd"], ["skinFace", "sys.typeface"]];
+
+// skinRow shows one of the scope's rows in the page's own control.
+// TRLC-LINKS: REQ-DSO-323, REQ-DSO-324
+function skinRow(el, row) {
   if (!row || row.Value === undefined || !row.Options) return;
   if (el.options.length !== row.Options.length) el.replaceChildren(...row.Options.map((o) => new Option(o.Text, o.Value)));
   setFromStatus(el, row.Value);
 }
 
 skinInks();
-// TRLC-LINKS: REQ-DSO-323
-$("skinSel").onchange = () => sheetSet("sys.skin", +$("skinSel").value);
+for (const [id, row] of SKINROWS) {
+  // TRLC-LINKS: REQ-DSO-323, REQ-DSO-324
+  $(id).onchange = () => sheetSet(row, +$(id).value);
+}
