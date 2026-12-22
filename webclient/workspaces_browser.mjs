@@ -93,16 +93,35 @@ run(async (t) => {
   t.ok(await mode() === "YT", "SCOPE again: back to Y-T");
   await key("Alt+3");
   t.ok(await mode() === "FFT", "SPECTRUM opens on the FFT");
+  // BUS and SPECTRUM have more than two views: their key again lists them, and
+  // one is entered only when it is chosen
+  // TRLC-LINKS: REQ-DSO-211
+  const again = async (k, n) => { await key(k); await page.keyboard.press(String(n)); await po.wait(120); };
+  // TRLC-LINKS: REQ-DSO-211
+  const list = () => page.evaluate(() => ({ open: !document.getElementById("wsViews").hidden, items: [...document.querySelectorAll("#wsViews [role=menuitemradio]")].map((b) => b.textContent.replace(/^\d\s+/, "") + (b.getAttribute("aria-checked") === "true" ? "*" : "")).join(" ") }));
   await key("Alt+3");
-  t.ok(await mode() === "SPG" && await po.isVisible("spgArm"), "SPECTRUM again: the spectrogram, with its tools");
-  await key("Alt+3");
-  t.ok(await mode() === "BODE" && await po.isVisible("bodeArm") && !(await po.isVisible("spgArm")), "SPECTRUM again: Bode, with its tools");
-  await key("Alt+3");
-  t.ok(await mode() === "FFT", "SPECTRUM again: back to the FFT");
+  let l = await list();
+  t.ok(l.open && l.items === "FFT* Waterfall Bode" && await mode() === "FFT", "SPECTRUM again: its views listed, the FFT marked and still shown: " + JSON.stringify(l));
+  await page.keyboard.press("Escape");
+  t.ok(!(await list()).open && await mode() === "FFT", "Esc closes the list");
+  await key("Alt+3"); await key("Alt+3");
+  t.ok(!(await list()).open && await mode() === "FFT", "and so does the key once more");
+  await again("Alt+3", 2);
+  t.ok(await mode() === "SPG" && await po.isVisible("spgArm") && !(await list()).open, "SPECTRUM again, 2: the waterfall, with its tools");
+  t.ok(await page.evaluate(() => { const a = document.activeElement; return !a || a === document.body; }), "the keys are the page's again, not the tab's");
+  await again("Alt+3", 3);
+  t.ok(await mode() === "BODE" && await po.isVisible("bodeArm") && !(await po.isVisible("spgArm")), "SPECTRUM again, 3: Bode, with its tools");
+  await again("Alt+3", 1);
+  t.ok(await mode() === "FFT", "SPECTRUM again, 1: back to the FFT");
   await key("Alt+2");
-  const busViews = [];
-  for (let i = 0; i < 4; i++) { await key("Alt+2"); busViews.push(await po.value("busView")); }
-  t.ok(busViews.join(" ") === "eye stream visual packets", "BUS again: eye diagram, stream, visual, back to the packets, as F2 on the scope: " + busViews.join(" "));
+  const went = await page.evaluate(() => { window.busWent = []; const f = busSetView; busSetView = (v, s) => { window.busWent.push(v); return f(v, s); }; return true; });
+  await key("Alt+2");
+  l = await list();
+  t.ok(went && l.items === "Packets* Eye diagram Stream Visual", "BUS again: its views, as F2 on the scope: " + l.items);
+  await page.click('#wsViews [data-view="visual"]');
+  t.ok(await po.value("busView") === "visual" && (await page.evaluate(() => busWent.join())) === "visual", "a click takes Visual, without passing through Stream");
+  await again("Alt+2", 1);
+  t.ok(await po.value("busView") === "packets", "BUS again, 1: the packets");
   await key("Alt+4");
   t.ok(await po.isVisible("statsTable") && !(await po.isVisible("valuesTable")), "MEASURE opens on the statistics");
   await key("Alt+4");
@@ -112,9 +131,9 @@ run(async (t) => {
   await key("Alt+2");
   await po.waitFor(() => !busDetecting, null, 10000);
   t.ok(await po.isVisible("pktable") || await po.isVisible("pkEmpty"), "BUS opens on the packets");
-  await key("Alt+2");
+  await again("Alt+2", 2);
   t.ok(await po.isVisible("ejEye") && await po.hasClass("ejArm", "on"), "BUS again: the eye diagram, analyzer armed");
-  await key("Alt+2");
+  await again("Alt+2", 1);
   t.ok(!(await po.isVisible("ejEye")) && !(await po.hasClass("ejArm", "on")), "BUS again: back to the packets, the eye stops");
 
   // ---- the view each workspace remembers + Y/X/F ---------------------------------------
@@ -125,7 +144,7 @@ run(async (t) => {
   await page.click("#tab-scope");
   t.ok(await mode() === "XY", "SCOPE comes back in its X-Y");
   await page.click("#tab-spectrum");
-  t.ok(await mode() === "SPG", "SPECTRUM comes back in its spectrogram");
+  t.ok(await mode() === "SPG", "SPECTRUM comes back in its waterfall");
   await page.click("#tab-measure");
   t.ok(await mode() === "YT", "MEASURE shows Y-T whatever the others show");
   await key("f");
@@ -190,7 +209,7 @@ run(async (t) => {
   t.ok(await po.hasClass("help", "show"), "? opens the help sheet");
   const help = await po.text("helpBody") + " " + await po.text("helpKeys") + " " + await po.text("helpMouse");
   t.ok(["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "SCOPE", "BUS", "SPECTRUM", "MEASURE", "COMPARE", "SOUND", "Ctrl+,"].every((s) => help.includes(s)), "help lists the six workspaces, their keys and Ctrl+,");
-  t.ok(/Again: FFT → spectrogram → Bode/.test(help) && /Again: packets → eye diagram → stream → visual/.test(help), "help says what each workspace's key does again");
+  t.ok(/Again: choose a view: FFT, waterfall or Bode/.test(help) && /Again: choose a view: packets, eye diagram, stream or visual/.test(help), "help says what each workspace's key does again");
   await page.keyboard.press("Tab");
   t.ok(await page.evaluate(() => document.activeElement.id) === "helpClose", "Tab stays in the help sheet");
   await page.keyboard.press("Escape");

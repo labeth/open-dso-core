@@ -1,7 +1,7 @@
 // Real-browser e2e for the Bode / FRA view of the SPECTRUM workspace, driven
 // by headless Chromium via Playwright. Launched by bode_browser_test.go against
 // an httptest server (URL in argv[2]) whose /api/bode returns synthetic points.
-// Asserts: SPECTRUM again reaches the Bode view (FFT → spectrogram → Bode), ARM
+// Asserts: SPECTRUM again lists its views, 3 the Bode view, ARM
 // toggles state + posts bodemode with the ref/dut channels, the view fetches
 // /api/bode and draws the curve on the scope canvas, the peak pane lists the
 // points, and Clear runs — all with NO page errors.
@@ -23,14 +23,13 @@ run(async (t) => {
     }
   });
 
-  // Alt+3 enters SPECTRUM (FFT); Alt+3 again cycles to the spectrogram, then Bode.
+  // Alt+3 enters SPECTRUM (FFT); Alt+3 again lists its views: Bode is the third.
   await page.keyboard.press("Alt+Digit3");
   await po.waitFor(() => ws.cur === "spectrum" && view.mode === "FFT", null, 4000);
   await page.keyboard.press("Alt+Digit3");
-  await po.waitFor(() => view.mode === "SPG", null, 4000);
-  await page.keyboard.press("Alt+Digit3");
+  await page.keyboard.press("3");
   await po.waitFor(() => view.mode === "BODE", null, 4000);
-  t.ok(true, "SPECTRUM again cycles FFT → spectrogram → Bode");
+  t.ok(true, "SPECTRUM again, 3: Bode");
   t.ok(await po.isVisible("bodeArm") && !(await po.isVisible("spgArm")), "the Bode tools show in the pane header");
 
   await po.click("bodeArm");

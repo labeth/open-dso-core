@@ -105,14 +105,36 @@ function fftBandHz() { const f = fftUseRaw() ? fftRaw : frame; return (f && f.ba
 // TRLC-LINKS: REQ-DSO-070
 function displayNyq() { let s = null; for (const n of chanNums()) if ((s = spectrumFor(n))) break; return s ? s.nyq : peakNyq(); }
 
+// fftWin is the window of the page's spectra: the scope's (view.fft_window),
+// so both show the same levels.
+let fftWin = 0;
+// fftWinFollow takes the scope's window, set on the LCD, a phone or this page,
+// and shows a held record's spectrum through it too.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+function fftWinFollow(v) {
+  setFromStatus($("fftWin"), v);
+  fftWinApply();
+}
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+function fftWinApply() {
+  const v = +$("fftWin").value | 0;
+  if (v === fftWin || !FFT_WINDOWS[v]) return;
+  fftWin = v;
+  peakListLastT = 0; // the list too, past its 1 Hz throttle
+  redraw();
+  if (ws.cur === "spectrum") specReadout();
+}
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+$("fftWin").onchange = () => { $("fftWin")._userAt = performance.now(); fftWinApply(); sheetSet("view.fft_window", fftWin); };
+
 // TRLC-LINKS: REQ-DSO-070
 function spectrumFor(ch) {
   const src = peakSrcCh(ch), m = specMemo[ch];
   if (!src) { m.src = null; m.spec = null; return null; } // channel off / env frame: no source
-  if (m.src === src) return m.spec;
-  m.src = src;
+  if (m.src === src && m.win === fftWin) return m.spec;
+  m.src = src; m.win = fftWin;
   const g = gapFill(fftUseRaw() && fftRaw.peak_detect ? pairMids(src) : src);
-  m.spec = g ? fftReduce(g, peakNyq(), fftBandHz(), FFT_MAX) : null;
+  m.spec = g ? fftReduce(g, peakNyq(), fftBandHz(), FFT_MAX, fftWin) : null;
   return m.spec;
 }
 
@@ -194,7 +216,7 @@ function specFine(spec) {
   if (spec.fine !== undefined) return spec.fine;
   const N = spec.points, x = spec.x, M = Math.min(65536, 8 * N), k = M / N;
   if (!x || k < 2) return (spec.fine = null);
-  const mags = hannMags(x, N, M, (spec.half - 1) * k + 1);
+  const mags = windowMags(x, N, M, (spec.half - 1) * k + 1, spec.win);
   let peak = 1e-9;
   for (let i = k; i < mags.length; i++) if (mags[i] > peak) peak = mags[i];
   return (spec.fine = { mags, half: mags.length, peak });
@@ -404,8 +426,8 @@ function drawYTPeaks(g) {
 }
 
 // peakVolts: absolute amplitude (volts, peak) of a spectral line. |X| of a
-// sine of amplitude A through a Hann window is A·N·cg/2 with coherent gain
-// cg = 0.5, so A = 4·|X|/N codes; ×vpc for volts. Parabolic-refined peaks
+// sine of amplitude A through any of the windows is A·N·cg/2 with coherent gain
+// cg = 0.5 (fftWindow), so A = 4·|X|/N codes; ×vpc for volts. Parabolic-refined peaks
 // under-read by up to ~15% (scalloping) — labelled ≈ for that reason.
 // TRLC-LINKS: REQ-DSO-070
 function peakVolts(ch, p) {

@@ -317,7 +317,7 @@ function shellTb() {
   shellHold($("posBtn"), "Position " + pos + "%");
 }
 
-const VIEW_NAMES = { YT: "View", XY: "X-Y", FFT: "FFT", SPG: "Spectrogram", BODE: "Bode" };
+const VIEW_NAMES = { YT: "View", XY: "X-Y", FFT: "FFT", SPG: "Waterfall", BODE: "Bode" };
 // shellSpan is what the plot shows, beside the view's name: the time across
 // it, or an FFT's channel.
 // TRLC-LINKS: REQ-DSO-310

@@ -415,8 +415,8 @@
 </section>
 
 <!-- ======================== SPECTRUM ======================== -->
-<span id="specViewWrap" class="hl"><span class="seg" id="viewSpec" aria-label="Spectrum view" aria-keyshortcuts="Alt+3" data-value="FFT"><button data-value="FFT" id="mFFT" aria-keyshortcuts="F">FFT</button><button data-value="SPG" id="mSPG">Spectrogram</button><button data-value="BODE" id="mBODE">Bode</button></span>
-  <span class="anatools" data-ana="SPG" hidden><button type="button" id="spgArm" class="btn tog" title="Waterfall of the spectrum over time, newest on top">Arm</button><select id="spgCh" aria-label="spectrogram channel"><option value="1" selected>CH1</option><option value="2">CH2</option></select><select id="spgFloor" aria-label="spectrogram floor"><option value="-40">-40 dB</option><option value="-60" selected>-60 dB</option><option value="-80">-80 dB</option></select><button type="button" id="spgClear" class="btn">Clear</button></span>
+<span id="specViewWrap" class="hl"><span class="seg" id="viewSpec" aria-label="Spectrum view" aria-keyshortcuts="Alt+3" data-value="FFT"><button data-value="FFT" id="mFFT" aria-keyshortcuts="F">FFT</button><button data-value="SPG" id="mSPG">Waterfall</button><button data-value="BODE" id="mBODE">Bode</button></span>
+  <span class="anatools" data-ana="SPG" hidden><button type="button" id="spgArm" class="btn tog" title="Waterfall of the spectrum over time, newest on top">Arm</button><select id="spgCh" aria-label="waterfall channel"><option value="1" selected>CH1</option><option value="2">CH2</option></select><select id="spgFloor" aria-label="waterfall floor"><option value="-40">-40 dB</option><option value="-60" selected>-60 dB</option><option value="-80">-80 dB</option></select><button type="button" id="spgClear" class="btn">Clear</button></span>
   <span class="anatools" data-ana="BODE" hidden><button type="button" id="bodeArm" class="btn tog" title="Frequency response: DUT input on REF, output on DUT; ARM, then sweep the source">Arm</button><span class="hint">ref</span><select id="bodeRef" aria-label="Bode reference channel"><option value="0" selected>CH1</option><option value="1">CH2</option></select><span class="hint">DUT</span><select id="bodeDut" aria-label="Bode DUT channel"><option value="0">CH1</option><option value="1" selected>CH2</option></select><button type="button" id="bodeClear" class="btn">Clear</button></span>
 </span>
 
@@ -454,8 +454,9 @@
   <div class="ph"><span class="pt">FFT</span><span class="pa"><span class="ps" id="roSub"></span></span></div>
   <div class="pb">
     <table class="grid ro"><tbody id="roBody"></tbody></table>
+    <div class="r" id="roWin"><span class="l">Window</span><select id="fftWin" aria-label="FFT window" title="Hann for most signals; Flat top for a tone's exact level; Rectangular for the finest resolution of a whole number of periods. The scope's own FFT uses it too"><option value="0" selected>Hann</option><option value="1">Flat top</option><option value="2">Rectangular</option></select></div>
     <div class="r" id="roTdiv"><span class="l">Time/div</span><span class="step"><span class="mirror" data-src="tdivDn"></span><span class="mirror" data-src="tdiv"></span><span class="mirror" data-src="tdivUp"></span></span></div>
-    <div id="spgStats" class="sub">Spectrogram idle — shown in the Spectrogram view (SPECTRUM again)</div>
+    <div id="spgStats" class="sub">Waterfall idle — it runs while the Waterfall view is shown</div>
     <div id="bodeStats" class="sub">Bode idle — put the DUT input on REF, output on DUT, ARM, then sweep the source</div>
   </div>
 </section>
@@ -707,6 +708,7 @@
 
 </div><!-- #panelib -->
 
+<div id="wsViews" class="pop" role="menu" hidden></div>
 <div id="help" role="dialog" aria-modal="true" aria-label="Help">
   <div class="sheet">
     <div class="hrow"><h2>Workspaces, keys and mouse</h2><span class="grow"></span><button type="button" id="helpClose" class="btn">Close</button></div>

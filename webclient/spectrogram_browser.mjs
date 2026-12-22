@@ -13,7 +13,7 @@ run(async (t) => {
   t.browser = browser;
 
   await po.setMode("SPG");
-  t.ok(await po.hasClass("spgArm", "on"), "the spectrogram view runs the waterfall (spgArm on)");
+  t.ok(await po.hasClass("spgArm", "on"), "the waterfall view runs the waterfall (spgArm on)");
   t.ok((await po.text("spgArm")) === "Stop", "spgArm label becomes Stop");
 
   // the 80 ms tick pushes each fresh frame's spectrum as a new waterfall row
@@ -32,13 +32,13 @@ run(async (t) => {
     for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 40) n++;
     return n;
   });
-  t.ok(painted > 50, "spectrogram drawn on the scope canvas: " + painted + " painted pixels");
+  t.ok(painted > 50, "waterfall drawn on the scope canvas: " + painted + " painted pixels");
   await t.until(async () => /Waterfall/.test(await po.text("roBody")), "the readout reports the waterfall", 2000);
 
   // leaving the view stops the waterfall it started; the rows are kept
   await po.setMode("FFT");
   await po.waitFor(() => !spg.armed, null, 4000);
-  t.ok(!(await po.hasClass("spgArm", "on")), "leaving the spectrogram view stops it");
+  t.ok(!(await po.hasClass("spgArm", "on")), "leaving the waterfall view stops it");
   t.ok(await po.eval(() => spg.sg.rows > 2), "the rows are kept");
   // back in the view it runs again; STOP by hand, then Clear empties it
   await po.setMode("SPG");

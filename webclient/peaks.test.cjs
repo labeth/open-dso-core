@@ -261,5 +261,21 @@ function frame(amp1, amp2, seed) {
   ok(fftRows(g.subarray(0, 2048), nyq0, 0, 8192).length === 1, "a record of one row's points gives one row");
 }
 
+// --- the scope's windows: a tone reads its level and place between bins --------
+{
+  const { FFT_WINDOWS } = require("./peaks.js");
+  FFT_WINDOWS.forEach((name, win) => {
+    for (const d of [0, 0.1, 0.25, 0.4, 0.5]) {
+      const n = 4096, g = Float64Array.from({ length: n }, (_, i) => 128 + 50 * Math.sin(2 * Math.PI * (300 + d) * i / n + 0.3));
+      const s = fftReduce(g, n / 2, 0, 8192, win), p = detectPeaks(s, { maxPeaks: 1 })[0]; // 1 Hz a bin
+      const lvl = p.lvl + 20 * Math.log10(4 * s.peak / n / 50);
+      ok(Math.abs(lvl) < 0.08 && Math.abs(p.freq - 300 - d) < (win === 1 ? 0.2 : 0.03), `${name}: a 0 dB tone at bin ${300 + d} reads ${lvl.toFixed(3)} dB at ${p.freq.toFixed(3)}`);
+    }
+  });
+  const g = Float64Array.from({ length: 4096 }, (_, i) => Math.sin(i));
+  const rbw = [0, 1, 2].map((w) => +fftReduce(g, 2048, 0, 8192, w).rbwHz.toFixed(2));
+  ok(rbw.join() === "1.5,3.77,1", "resolution bandwidth 1.5 bins for Hann, 3.77 flat top, 1 without a window: " + rbw.join());
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASS");
 process.exit(failed ? 1 : 0);

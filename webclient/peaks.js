@@ -41,20 +41,20 @@ function fftTwiddles(n) {
 
 const FFT_TW = { wr: new Float64Array(0), wi: new Float64Array(0) };
 
-// hannMags is the first count (at most M/2) magnitudes of the M-point
-// transform of x's first N samples, less their mean and Hann-windowed,
-// zero-padded to M. The samples are real: they go through a transform of half
+// windowMags is the first count (at most M/2) magnitudes of the M-point
+// transform of x's first N samples, less their mean and through window win
+// (FFT_WINDOWS), zero-padded to M. The samples are real: they go through a transform of half
 // the length as its real and imaginary parts, and are told apart after.
 // TRLC-LINKS: REQ-DSO-070
-function hannMags(x, N, M, count) {
-  const H = M / 2, hann = hannWindow(N), { wr, wi } = fftTwiddles(M);
+function windowMags(x, N, M, count, win = 0) {
+  const H = M / 2, wt = fftWindow(N, win).w, { wr, wi } = fftTwiddles(M);
   let work = FFT_WORK.get(H); // kept: half a megabyte a transform otherwise
   if (!work) FFT_WORK.set(H, work = { re: new Float64Array(H), im: new Float64Array(H) });
   const { re, im } = work;
   let mean = 0;
   for (let i = 0; i < N; i++) mean += x[i];
   mean /= N;
-  for (let i = 0; 2 * i < N; i++) { re[i] = (x[2 * i] - mean) * hann[2 * i]; im[i] = (x[2 * i + 1] - mean) * hann[2 * i + 1]; }
+  for (let i = 0; 2 * i < N; i++) { re[i] = (x[2 * i] - mean) * wt[2 * i]; im[i] = (x[2 * i + 1] - mean) * wt[2 * i + 1]; }
   re.fill(0, N / 2); im.fill(0, N / 2);
   fftInPlace(re, im, M / N);
   const mags = new Float64Array(count);
@@ -69,46 +69,59 @@ function hannMags(x, N, M, count) {
 
 const FFT_WORK = new Map();
 
-// spectrum: Hann-windowed magnitude spectrum of a real sample vector. nyq is
-// the Nyquist frequency in Hz (caller computes it from the record's column
+// spectrum: magnitude spectrum of a real sample vector through window win
+// (FFT_WINDOWS; Hann when not given). nyq is the Nyquist frequency in Hz (caller computes it from the record's column
 // count and duration). Returns null if there is too little data.
 // TRLC-LINKS: REQ-DSO-070
-function spectrum(samples, nyq) {
+function spectrum(samples, nyq, win = 0) {
   let N = 1; while (N * 2 <= samples.length) N <<= 1;
   if (N < 16) return null;
-  const half = N / 2, mags = hannMags(samples, N, N, half);
+  const half = N / 2, mags = windowMags(samples, N, N, half, win);
   let peak = 1e-9;
   for (let k = 0; k < half; k++) if (mags[k] > peak) peak = mags[k];
-  return { mags, half, nyq: nyq || 0, peak };
+  return { mags, half, nyq: nyq || 0, peak, win, enbw: fftWindow(N, win).enbw };
 }
 
-// hannWindow is the N-point Hann window spectrum applies, kept per size: a
-// cosine a sample, every frame, was most of a spectrum.
+// FFT_WINDOWS are the scope's windows (framecalc.WindowNames), by the value of
+// its sheet row view.fft_window.
+const FFT_WINDOWS = ["Hann", "Flat top", "Rectangular"], WIN_FLATTOP = 1, WIN_RECT = 2;
+
+// fftWindow is the N-point window win (framecalc.makeMagsTable), scaled so that
+// a tone's magnitude is the same through every window (Hann's mean, a half),
+// and its equivalent noise bandwidth in bins. Kept per size: a cosine a
+// sample, every frame, was most of a spectrum.
 // TRLC-LINKS: REQ-DSO-070
-function hannWindow(N) {
-  let w = HANN_WINDOWS.get(N);
-  if (!w) {
-    w = new Float64Array(N);
-    for (let i = 0; i < N; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
-    HANN_WINDOWS.set(N, w);
+function fftWindow(N, win) {
+  const key = N * FFT_WINDOWS.length + win;
+  let t = FFT_WINDOW_TABLES.get(key);
+  if (!t) {
+    const w = new Float64Array(N), a = [0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368];
+    let sum = 0, sq = 0;
+    for (let i = 0; i < N; i++) {
+      const x = 2 * Math.PI * i / (N - 1);
+      if (win === WIN_FLATTOP) w[i] = (a[0] - a[1] * Math.cos(x) + a[2] * Math.cos(2 * x) - a[3] * Math.cos(3 * x) + a[4] * Math.cos(4 * x)) / (2 * a[0]);
+      else w[i] = win === WIN_RECT ? 0.5 : 0.5 - 0.5 * Math.cos(x);
+      sum += w[i]; sq += w[i] * w[i];
+    }
+    FFT_WINDOW_TABLES.set(key, t = { w, enbw: N * sq / (sum * sum) });
   }
-  return w;
+  return t;
 }
 
-const HANN_WINDOWS = new Map();
+const FFT_WINDOW_TABLES = new Map();
 
 // fftReduce is the LCD's transform of a record (framecalc.Spectrum, held to it
 // by TestSpectrumJSParity): the largest power of two up to maxN points, each the
 // mean of stride consecutive samples - the whole record, with a boxcar ahead of
 // the decimation (taking every stride-th sample folded a square's harmonics
 // back into the plot, and a stride sized from the display frame left most of a
-// long record out) - Hann-windowed. nyq0 is the record's Nyquist. A decimated
+// long record out) - through window win. nyq0 is the record's Nyquist. A decimated
 // capture's filter ends the spectrum at bandHz: above it the bins hold the
 // stopband (a capture filtered at 4.2 MHz is not drawn to 15.6 MHz). The
 // result's nyq is the span shown, fs the transform's rate, points its length
 // and peak its largest bin past DC, as the LCD's.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
-function fftReduce(g, nyq0, bandHz, maxN) {
+function fftReduce(g, nyq0, bandHz, maxN, win = 0) {
   let n = 1;
   while (n * 2 <= g.length && n < (maxN || 8192)) n <<= 1;
   if (n < 16) return null;
@@ -120,7 +133,7 @@ function fftReduce(g, nyq0, bandHz, maxN) {
       const t = i * k, j = Math.min(Math.floor(t), g.length - 2), fr = t - j;
       x[i] = g[j] * (1 - fr) + g[j + 1] * fr;
     }
-    return fftFinish(x, nyq0 * (m - 1) / (g.length - 1), bandHz);
+    return fftFinish(x, nyq0 * (m - 1) / (g.length - 1), bandHz, win);
   }
   const stride = Math.max(1, Math.floor(g.length / n));
   let x = g;
@@ -132,15 +145,17 @@ function fftReduce(g, nyq0, bandHz, maxN) {
       x[i] = s / stride;
     }
   }
-  return fftFinish(x, nyq0 / stride, bandHz);
+  return fftFinish(x, nyq0 / stride, bandHz, win);
 }
 
-// fftFinish is fftReduce's transform of x at Nyquist nyq, cut at bandHz.
+// fftFinish is fftReduce's transform of x at Nyquist nyq, cut at bandHz. rbwHz
+// is the resolution bandwidth, as the LCD's caption gives it: the window's
+// noise bandwidth, 1.5 bins for Hann.
 // TRLC-LINKS: REQ-DSO-070
-function fftFinish(x, nyq, bandHz) {
-  const s = spectrum(x, nyq);
+function fftFinish(x, nyq, bandHz, win) {
+  const s = spectrum(x, nyq, win);
   if (!s) return null;
-  s.x = x; s.points = 2 * s.half; s.fs = 2 * nyq; s.binHz = nyq / s.half;
+  s.x = x; s.points = 2 * s.half; s.fs = 2 * nyq; s.binHz = nyq / s.half; s.rbwHz = s.enbw * s.binHz;
   if (bandHz > 0 && bandHz < nyq) {
     const kb = Math.min(s.half, Math.max(4, Math.ceil(bandHz / s.binHz)));
     s.mags = s.mags.subarray(0, kb); s.half = kb; s.nyq = kb * s.binHz;
@@ -162,8 +177,8 @@ const SPG_ROW_POINTS = 2048;
 // for each stretch of the time it spans. A record whose spectrum is shorter
 // than two rows' gives that spectrum alone.
 // TRLC-LINKS: REQ-DSO-068, REQ-DSO-070
-function fftRows(g, nyq0, bandHz, maxN) {
-  const full = fftReduce(g, nyq0, bandHz, maxN);
+function fftRows(g, nyq0, bandHz, maxN, win = 0) {
+  const full = fftReduce(g, nyq0, bandHz, maxN, win);
   if (!full) return [];
   // a record resampled onto the power above: the rows take the one below
   const pts = full.points > g.length ? full.points / 2 : full.points;
@@ -173,34 +188,47 @@ function fftRows(g, nyq0, bandHz, maxN) {
   const rows = [];
   for (let i = 0; i < k; i++) {
     const part = g.subarray ? g.subarray(i * seg, (i + 1) * seg) : g.slice(i * seg, (i + 1) * seg);
-    const s = fftReduce(part, nyq0, bandHz, SPG_ROW_POINTS);
+    const s = fftReduce(part, nyq0, bandHz, SPG_ROW_POINTS, win);
     if (s) rows.push(s);
   }
   return rows;
 }
 
-// hannGain is a Hann window's response to a tone d bins (|d| ≤ 0.5) off a bin,
-// relative to a tone on the bin: sinc(d) / (1 − d²) (analysis.hannGain).
+// windowGain is a window's response to a tone d bins (|d| ≤ 0.5) off a bin,
+// relative to a tone on the bin (analysis.windowGain): Hann sinc(d) / (1 − d²),
+// none sinc(d), the flat top level within 0.01 dB.
 // TRLC-LINKS: REQ-DSO-216
-function hannGain(d) {
-  if (d === 0) return 1;
-  return Math.sin(Math.PI * d) / (Math.PI * d * (1 - d * d));
+function windowGain(win, d) {
+  if (d === 0 || win === WIN_FLATTOP) return 1;
+  const sinc = Math.sin(Math.PI * d) / (Math.PI * d);
+  return win === WIN_RECT ? sinc : sinc / (1 - d * d);
 }
 
-// detectPeaks: local maxima above floorDb, parabola-interpolated for sub-bin
-// frequency. Returns AT MOST maxPeaks entries — the strongest by magnitude —
+// peakOffset is how far (in bins) a tone lies from its peak bin of magnitude
+// mb between ma and mc (analysis.peakOffset): the parabola through their
+// logarithms, or without a window the two bins' ratio.
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-070
+function peakOffset(win, ma, mb, mc) {
+  if (win === WIN_RECT) { const r = Math.max(ma, mc) / mb, d = r / (1 + r); return mc >= ma ? d : -d; }
+  const a = Math.log(ma + 1e-12), b = Math.log(mb + 1e-12), c = Math.log(mc + 1e-12);
+  const d = 0.5 * (a - c) / (a - 2 * b + c || -1e-9);
+  return Math.abs(d) > 1 ? 0 : d;
+}
+
+// detectPeaks: local maxima above floorDb, interpolated for sub-bin
+// frequency (peakOffset). Returns AT MOST maxPeaks entries — the strongest by magnitude —
 // but SORTED BY FREQUENCY ascending so the displayed list order is stable
 // frame-to-frame (magnitude ranking jitters with noise; frequency does not).
 // Each peak has its bin level `db` and the tone's level `lvl`: the bin level
-// corrected for the Hann window's scalloping at the refined frequency (a tone
-// between bins reads up to 1.42 dB low in its bin) — analysis.Peaks' DB, so the
+// corrected for the window's scalloping at the refined frequency (a tone
+// between bins reads up to 1.42 dB low in its bin through Hann) — analysis.Peaks' DB, so the
 // web's and the LCD's peak tables show the same numbers.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
 function detectPeaks(spec, opts) {
   const floorDb = (opts && opts.floorDb != null) ? opts.floorDb : -50;
   const maxPeaks = (opts && opts.maxPeaks != null) ? opts.maxPeaks : 8;
   if (!spec) return [];
-  const { mags, half, nyq, peak } = spec;
+  const { mags, half, nyq, peak, win = 0 } = spec;
   // TRLC-LINKS: REQ-DSO-070
   const dbAt = k => 20 * Math.log10(mags[k] / peak + 1e-12);
   const cand = [];
@@ -209,10 +237,9 @@ function detectPeaks(spec, opts) {
   for (let k = 1; k < half - 2; k++) {
     if (mags[k] > mags[k-1] && mags[k] >= mags[k+1] &&
         (k < 2 || mags[k] > mags[k-2]) && mags[k] >= mags[k+2] && dbAt(k) > floorDb) {
-      const a = Math.log(mags[k-1] + 1e-12), b = Math.log(mags[k] + 1e-12), c = Math.log(mags[k+1] + 1e-12);
-      let d = 0.5 * (a - c) / (a - 2 * b + c || -1e-9); if (Math.abs(d) > 1) d = 0;
+      const d = peakOffset(win, mags[k-1], mags[k], mags[k+1]);
       const db = dbAt(k);
-      cand.push({ k, frac: k + d, freq: nyq > 0 ? (k + d) / half * nyq : 0, db, lvl: db - 20 * Math.log10(hannGain(Math.max(-0.5, Math.min(0.5, d)))) });
+      cand.push({ k, frac: k + d, freq: nyq > 0 ? (k + d) / half * nyq : 0, db, lvl: db - 20 * Math.log10(windowGain(win, Math.max(-0.5, Math.min(0.5, d)))) });
     }
   }
   cand.sort((p, q) => q.db - p.db);        // strongest first
@@ -395,5 +422,5 @@ function trackPicks(sel, peaks, binHz, lostSince, now) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { fftInPlace, hannMags, spectrum, fftReduce, fftRows, SPG_ROW_POINTS, detectPeaks, nearestPeak, trackPicks, PICK_LOST_MS, component, fitTone, toneAmplitude, harmonics };
+  module.exports = { fftInPlace, windowMags, fftWindow, FFT_WINDOWS, spectrum, fftReduce, fftRows, SPG_ROW_POINTS, detectPeaks, nearestPeak, trackPicks, PICK_LOST_MS, component, fitTone, toneAmplitude, harmonics };
 }

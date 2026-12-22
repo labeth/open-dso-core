@@ -8,8 +8,8 @@
 // columns (hex, then a left-aligned text) and holds still while they repeat;
 // a click (or Enter) holds the page's frame without Stop and zooms onto the
 // packet, Unfreeze clears the selection (REQ-DSO-316); the strip's
-// format is a setting (hex by default); BUS again shows the eye of the decoded
-// line with its figures, then the Stream and Visual views, and again goes back. SKIP/exit 0 without a browser.
+// format is a setting (hex by default); BUS again lists its views: the eye of the decoded
+// line with its figures, the Stream and Visual views, and back. SKIP/exit 0 without a browser.
 import { openScope, run } from "./scope_po.mjs";
 
 run(async (t) => {
@@ -106,6 +106,7 @@ run(async (t) => {
   // ---- BUS again: the eye of the decoded line -----------------------------------------
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press("Alt+2");
+  await page.keyboard.press("2");
   t.ok(await po.isVisible("ejEye") && await po.hasClass("ejArm", "on"), "BUS again shows the eye diagram, analyzer armed");
   t.ok(await po.value("ejCh") === "1", "…on the decoded line, C1");
   // TRLC-LINKS: REQ-DSO-215
@@ -127,11 +128,14 @@ run(async (t) => {
   t.ok(/^[1-9]\d* UI$/.test(f.folded), "the UIs folded: " + f.folded);
   t.ok(!/[≤≥]/.test(f["eye width"] + f.rise + f.fall), "at 20 samples per UI the figures are measurements, not bounds");
   await page.keyboard.press("Alt+2");
+  await page.keyboard.press("3");
   t.ok(!(await po.hasClass("ejArm", "on")) && await po.isVisible("streamStops") && await po.text("pkTitle") === "Stream",
     "BUS again: the Stream view, the eye stops");
   await page.keyboard.press("Alt+2");
+  await page.keyboard.press("4");
   t.ok(await po.value("busView") === "visual", "BUS again: the Visual view");
   await page.keyboard.press("Alt+2");
+  await page.keyboard.press("1");
   t.ok(await po.isVisible("pktable"), "BUS again: back to the packets");
   // the page's Stream view is the scope's: choosing it puts the scope on its
   // Stream view, another view takes it back to its packets

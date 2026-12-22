@@ -76,15 +76,31 @@ run(async (t) => {
   await t.until(async () => /^CH2/.test((await readout()).Source || ""), "…and the readout follows it", 3000);
   await po.seg("pkCh", "1");
 
-  // SPECTRUM again: spectrogram → Bode → FFT
+  // the window: each reads the same level (the fundamental lies between two
+  // bins), with its own resolution, as the scope's FFT
+  const lvl0 = parseFloat((await table()).find((r) => r.cells[0] === "H1").cells[2]), res = [ro.Resolution];
+  for (const [v, name] of [["1", "Flat top"], ["2", "Rectangular"], ["0", "Hann"]]) {
+    await po.setSelect("fftWin", v);
+    await t.until(async () => (await readout()).Window === name && Math.abs(parseFloat(((await table()).find((r) => r.cells[0] === "H1") || { cells: [] }).cells[2]) - lvl0) < 0.15,
+      name + ": the readout names it and the fundamental reads the same level", 4000);
+    res.push((await readout()).Resolution);
+  }
+  t.ok(parseFloat(res[1]) > 2 * parseFloat(res[0]) && parseFloat(res[2]) < parseFloat(res[0]) && res[3] === res[0], "the resolution is the window's: " + res.join(", "));
+
+  // SPECTRUM again: its views, one entered only when it is chosen
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press("Alt+3");
-  t.ok(await page.evaluate(() => view.mode) === "SPG" && await po.hasClass("spgArm", "on"), "SPECTRUM again: the spectrogram, running");
+  t.ok(await po.isVisible("wsViews") && await page.evaluate(() => view.mode) === "FFT", "SPECTRUM again lists the views and changes nothing yet");
+  await page.keyboard.press("2");
+  t.ok(await page.evaluate(() => view.mode) === "SPG" && await po.hasClass("spgArm", "on"), "…2: the waterfall, running");
   await t.until(async () => /Waterfall/.test(Object.keys(await readout()).join()), "…its rows counted in the readout", 4000);
   await page.keyboard.press("Alt+3");
-  t.ok(await page.evaluate(() => view.mode) === "BODE" && !(await po.hasClass("spgArm", "on")), "SPECTRUM again: Bode (the spectrogram stops)");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  t.ok(await page.evaluate(() => view.mode) === "BODE" && !(await po.hasClass("spgArm", "on")), "…down, Enter: Bode (the waterfall stops)");
   t.ok(await po.isVisible("bodeTable") && !(await po.isVisible("peakTable")), "…the peak pane lists Bode points instead of peaks");
   await page.keyboard.press("Alt+3");
-  t.ok(await page.evaluate(() => view.mode) === "FFT" && await po.isVisible("peakTable"), "SPECTRUM again: back to the FFT and its peaks");
+  await page.keyboard.press("1");
+  t.ok(await page.evaluate(() => view.mode) === "FFT" && await po.isVisible("peakTable"), "…1: back to the FFT and its peaks");
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

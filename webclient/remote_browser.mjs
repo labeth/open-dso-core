@@ -356,9 +356,9 @@ run(async (t) => {
     P.ok(after.Mode === "sheet" && after.Sheet.Tab === "trig" && after.Sheet.Row.ID === before.Sheet.Row.ID && after.Sheet.Edit === before.Sheet.Edit,
       "the LCD's sheet stayed open on its tab and row (" + after.Sheet.Row.ID + ")");
     P.ok(/^REMOTE {2}workspace SPECTRUM/.test(after.Remote), "the LCD confirms the switch with a REMOTE line");
-    await P.until(async () => (await P.text("#again")) === "again: Spectrogram", "the SPEC chip names its again while the LCD shows a sheet");
+    await P.until(async () => (await P.text("#again")) === "again: Waterfall", "the SPEC chip names its again while the LCD shows a sheet");
     await P.tap('[data-ws="spectrum"]');
-    await P.until(async () => (await ctrl("/status")).View === "Spectrogram", "SPEC again: the spectrogram");
+    await P.until(async () => (await ctrl("/status")).View === "Waterfall", "SPEC again: the waterfall");
     after = await ctrl("/status");
     P.ok(after.Mode === "sheet" && after.Sheet.Tab === "trig" && after.Sheet.Row.ID === before.Sheet.Row.ID, "again left the LCD's sheet as it was");
     await P.tap('[data-ws="scope"]');
@@ -488,8 +488,8 @@ run(async (t) => {
     await P.until(async () => { const r = await rows(); return !zero(r["trig.level"].Text) && !zero(r["ch1.offset"].Text); }, "the level and CH1's offset off 0 V");
     await P.tap('[data-tabbar="keys"]');
     await P.tap('[data-k="triglvlpush"]');
-    await P.until(async () => zero((await rows())["trig.level"].Text), "Level push puts the level to 0 V");
-    await P.until(async () => (await P.toast()) === "Trigger level 0 V", "and the phone shows the scope's own notice");
+    P.ok(await P.text('[data-k="triglvlpush"] small') === "50 %", "Level push says what it does on the scope: 50 %");
+    await P.until(async () => (await P.toast()) === "Set to 50 %: no signal on C1", "without a signal the phone shows the scope's own notice");
     await P.tap('[data-k="ch1pospush"]');
     await P.until(async () => zero((await rows())["ch1.offset"].Text), "CH1 Position push puts the offset to 0 V");
     const zoom0 = (await rows())["time.zoom"].Value;
@@ -519,18 +519,22 @@ run(async (t) => {
     await P.tap('[data-k="force"]');
     await sleep(600);
     P.ok((await P.toast()) === "", "Force changes nothing the phone could read back: no toast of its own (" + await P.toast() + ")");
-    // SCOPE's Adjust push opens the row the scope's Adjust tunes, by its id: CH2's Offset and V/div, not CH1's
+    // SCOPE's Adjust is free until its push takes the value set last in a sheet, by its id: CH2's Offset and
+    // V/div, not CH1's; the push lets go of it again
     for (const id of ["ch2.offset", "ch2.vdiv"]) {
       await ctrl("/button?name=ch2vdivpush");
       for (let i = 0; i < 12 && ((await ctrl("/status")).Sheet.Row || {}).ID !== id; i++) await ctrl("/knob?name=adjust&dir=1");
       await ctrl("/knob?name=horizpos&dir=1");
       await ctrl("/button?name=menu");
-      await P.until(async () => (await page.evaluate(() => RN.S.panel.AdjustRow)) === id && !(await page.locator('[data-knob="adjust"][data-push]').isDisabled()),
-        "the phone sees the scope's Adjust on " + id);
+      const push = page.locator('[data-knob="adjust"][data-push]'), turn = page.locator('[data-knob="adjust"][data-q="cw"]');
+      await P.until(async () => /^take /i.test(await push.innerText()) && !(await push.isDisabled()) && await turn.isDisabled(), "Adjust is free, its push offers " + id);
+      const was = (await rows())[id].Text;
       await P.tap('[data-knob="adjust"][data-push]');
-      await P.until(async () => (await page.evaluate(() => { const b = document.querySelector(".sheet [data-editor]"); return b ? b.dataset.editor : ""; })) === id,
-        "the Adjust push opens " + id + " here");
-      await P.tap(".sheet-close");
+      await P.until(async () => /^let go/i.test(await push.innerText()) && !(await turn.isDisabled()), "the push takes it");
+      await P.tap('[data-knob="adjust"][data-q="cw"]');
+      await P.until(async () => (await rows())[id].Text !== was, "and Adjust turns " + id + " from " + was);
+      await P.tap('[data-knob="adjust"][data-push]');
+      await P.until(async () => /^take /i.test(await push.innerText()) && await turn.isDisabled(), "a push lets go of it");
     }
     await P.tap('[data-k="menu:trigmenu"]');
     await P.until(() => P.visible('.mbody [data-row="trig.holdoff"]'), "Trig Menu opens TRIG here");
