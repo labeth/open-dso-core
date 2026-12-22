@@ -380,7 +380,7 @@ func trigRows() []*row {
 	mode := &row{
 		id: "trig.mode", label: "Mode", kind: wsview.Enum,
 		help: "Auto free-runs when nothing triggers; Normal waits for a trigger.",
-		knob: "Single also switches to Normal.",
+		knob: "Single waits as Normal does; Run after it brings back the mode set here.",
 		opts: staticOpts([]opt{{0, labelAuto}, {1, "Normal"}}),
 		get:  func(s *sv) int { return b2ic(s.st.Norm) },
 		set:  func(c *Controller, v int) error { return c.setNorm(v == 1) },

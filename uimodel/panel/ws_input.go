@@ -20,6 +20,13 @@ import (
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-214
 func (c *Controller) switchWS(i wsview.WS) {
 	c.mu.Lock()
+	focus := c.ui.focus
+	c.ui.focus = false
+	if focus && i == c.ui.ws { // back to the workspace it hides, and nothing more
+		c.toastLocked(wsview.Names[i]+"  (Display: the plot alone again)", 1500*time.Millisecond)
+		c.mu.Unlock()
+		return
+	}
 	if i == c.ui.ws {
 		c.mu.Unlock()
 		c.againKey()

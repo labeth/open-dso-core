@@ -132,11 +132,12 @@ type Controller struct {
 	tin    touchIn
 	logf   func(string, ...any)
 
-	tdivs   []float64
-	tdivIdx int
-	running bool
-	norm    bool
-	single  bool // a single-shot is armed/waiting → SINGLE lamp
+	tdivs      []float64
+	tdivIdx    int
+	running    bool
+	norm       bool
+	single     bool // a single-shot is armed/waiting → SINGLE lamp
+	singleAuto bool // SINGLE took the trigger mode from Auto to Normal: Run brings Auto back
 
 	zoom    int     // horizontal magnification (1,2,5,10,20,50); 1 = no zoom
 	zoomOff float64 // pan offset of the zoom window, fraction of the record

@@ -140,6 +140,9 @@ func (c *Controller) SyncLEDs() {
 	st := c.eng.Snapshot()
 	c.mu.Lock()
 	c.running, c.norm, c.single = st.Running, st.Norm, st.Single
+	if !st.Norm || st.Running && !st.Single {
+		c.singleAuto = false // a page or SCPI chose a mode, or ran on in this one
+	}
 	webTook := st.DecodedWeb && !c.webCapture
 	c.webCapture = st.DecodedWeb
 	c.mu.Unlock()

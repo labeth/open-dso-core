@@ -91,7 +91,8 @@ requirements:
     require independently identified device evidence.
 - id: REQ-DSO-011
   title: Trigger qualification
-  text: The instrument shall qualify capture publication using the selected trigger policy.
+  text: The instrument shall qualify capture publication using the selected trigger policy, and run on after SINGLE
+    in the trigger mode selected before it.
   status: implemented
   realizes:
   - CAP-DSO-TRIGGER
@@ -5547,11 +5548,12 @@ requirements:
   title: The non-touch LCD gives the plot the screen
   text: The instrument shall give a Y-T plot on the non-touch LCD side margins no wider than its axis numbers or a
     channel's zero badge need, with each channel's zero badge on that channel's side (CH1 left, CH2 right), the time
-    ruler and the trigger's time and level badges inside the graticule, the level badge on the side of the
-    trigger's source channel, the channels' settings, the knobs' jobs, the trigger mode and the depth in one bottom
-    row and readings that keep their columns when one changes width, and switch with the DISPLAY key, while no
-    settings sheet is open, a focus view on and off in which the Y-T plot takes the whole screen with the state,
-    each channel's scale and the timebase written inside it, changing no acquisition setting.
+    ruler and the trigger's time and level badges inside the graticule, the level badge on the side of the trigger's
+    source channel, the channels' settings, the knobs' jobs, the trigger mode and the depth in one bottom row and
+    readings that keep their columns when one changes width, and switch with the DISPLAY key, while no settings
+    sheet is open, a focus view on and off in which the Y-T plot takes the whole screen with the state, each
+    channel's scale and the timebase written inside it, changing no acquisition setting, and which an F1-F5 key
+    leaves too, the key of the workspace it hides doing nothing more.
   status: approved
   realizes:
   - CAP-DSO-FRONT-PANEL

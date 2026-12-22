@@ -11,6 +11,8 @@ import (
 
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
+
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // The Level knob's push and the 50 % key are one function: the level goes
@@ -199,5 +201,65 @@ func TestMatchEditorSaysNotArmed(t *testing.T) {
 	tapKey(r.c, KeyF5)
 	if p, n := r.eng.SerialConfig(), r.c.View().Notice; !reflect.DeepEqual(p.Bytes, []int{0x41}) || r.eng.Snapshot().SerialMode != 0 || !strings.HasPrefix(n, "Match kept, not armed: 41") {
 		t.Fatalf("match %v mode %d notice %q", p.Bytes, r.eng.Snapshot().SerialMode, n)
+	}
+}
+
+// A workspace key leaves the focus view, where no name of the workspace
+// shows: the key of the workspace it hides brings that back and changes no
+// view, another's goes there.
+// TRLC-LINKS: REQ-DSO-321, REQ-DSO-211
+func TestWorkspaceKeyLeavesFocus(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	r.show(toneFrame(""))
+	for _, x := range []struct {
+		key, view string
+		ws        wsview.WS
+	}{{KeyF1, "Y-T", wsview.Scope}, {KeyF4, "Statistics", wsview.Measure}} {
+		tapKey(c, KeyDisplay)
+		if !c.View().Layout.Focus {
+			t.Fatal("no focus view")
+		}
+		tapKey(c, x.key)
+		if v := c.View(); v.Layout.Focus || !v.Rail || v.WS != x.ws || c.PanelStatus().View != x.view {
+			t.Fatalf("%s in the focus view: focus %v rail %v workspace %d view %s", x.key, v.Layout.Focus, v.Rail, v.WS, c.PanelStatus().View)
+		}
+	}
+}
+
+// Run after Single runs in the trigger mode set before the Single, however
+// often that was pressed, and says so; a mode chosen meanwhile stays.
+// TRLC-LINKS: REQ-DSO-011
+func TestRunAfterSingleRestoresTheMode(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	stopped := func() { r.eng.SetRunning(false); c.SyncLEDs() } // the capture came: SINGLE stops
+	single := func(n int) {
+		for range n {
+			tapKey(c, KeySingle)
+			c.SyncLEDs()
+			if !r.eng.Snapshot().Norm {
+				t.Fatal("Single is not Normal")
+			}
+			stopped()
+		}
+	}
+	single(2)
+	tapKey(c, KeyRunStop)
+	if st := r.eng.Snapshot(); st.Norm || !st.Running || !strings.Contains(c.View().Notice, "Auto") {
+		t.Fatalf("Run after Single from Auto: normal %v running %v notice %q", st.Norm, st.Running, c.View().Notice)
+	}
+	_ = c.setNorm(true)
+	single(1)
+	tapKey(c, KeyRunStop)
+	if !r.eng.Snapshot().Norm {
+		t.Fatal("Run after Single from Normal went to Auto")
+	}
+	_ = c.setNorm(false)
+	single(1)
+	_ = c.setNorm(true) // chosen after the Single
+	tapKey(c, KeyRunStop)
+	if !r.eng.Snapshot().Norm {
+		t.Fatal("Run undid a mode chosen after the Single")
 	}
 }
