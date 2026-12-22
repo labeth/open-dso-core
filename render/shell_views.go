@@ -11,6 +11,7 @@ import (
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -575,7 +576,7 @@ func drawShellBode(sf, pw Canvas, hud HUD, g shellGeo) {
 	xOf := func(f float64) int {
 		return clampI(int((math.Log10(max(f, f0))-lf0)/span*float64(w-1)), 0, w-1)
 	}
-	const gap = 16
+	const gap = 26 // the phase's name has it to itself, clear of both axes' end numbers
 	gh := (g.gh - gap) * 56 / 100
 	py := gh + gap
 	ph := g.gh - py
@@ -622,7 +623,7 @@ func drawShellBode(sf, pw Canvas, hud HUD, g shellGeo) {
 	axis(gLo, gHi, gridStep(gLo, gHi, []float64{1, 2, 5, 10, 20, 50}), gy, cAxisC1)
 	axis(pLo, pHi, gridStep(pLo, pHi, []float64{15, 30, 45, 90, 180}), py2, cAxisC2)
 	UIText(sf, g.gx, g.cvT+2, "Gain · dB", chanColor(0), fAxis)
-	UIText(sf, g.gx, g.gy+gh, "Phase · °", chanColor(1), fAxis)
+	UIText(sf, g.gx+4, g.gy+gh+(gap-16)/2, "Phase · °", chanColor(1), fAxis)
 	ax, ay, ap := 0, 0, 0
 	for i := range n {
 		x, y, q := xOf(hud.BodeFreq[i]), gy(hud.BodeGain[i]), py2(hud.BodePhase[i])
@@ -657,7 +658,7 @@ func drawShellSound(sf Canvas, s *wsview.SoundPane, g shellGeo) {
 		for i, l := range lines[:n] {
 			UIText(sf, 14, y+24+18*i, l, cDim, fSans)
 		}
-		UIText(sf, 14, y+30+18*n, "The FFT, the spectrogram and Bode work on this scope: press F3.", cDim, fSans)
+		UIText(sf, 14, y+30+18*n, fitText(shText(s.Tip), g.wsW-28, fSans), cDim, fSans)
 		return
 	}
 	top, bottom := g.paneT+6, g.paneB-6
@@ -712,12 +713,13 @@ func drawShellTuner(sf Canvas, s *wsview.SoundPane, x0, w, top, bottom int) {
 	var buf [24]byte
 	if s.HasPitch {
 		b := buf[:0]
-		if s.Cents >= 0 {
+		cents := uimodel.ZeroAt(s.Cents, 1)
+		if cents >= 0 {
 			b = append(b, '+')
 		} else {
 			b = append(b, "−"...)
 		}
-		b = append(strconv.AppendFloat(b, math.Abs(s.Cents), 'f', 1, 64), " cent"...)
+		b = append(strconv.AppendFloat(b, math.Abs(cents), 'f', 1, 64), " cent"...)
 		UITextRight(sf, xr, top+17, bstr(b), c, fMonoB)
 	} else {
 		UITextRight(sf, xr, top+17, "— cent", cDim, fMonoB)

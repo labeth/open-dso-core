@@ -74,10 +74,26 @@ func drawSel(sf Canvas, x, y, w, h int, bg, edge Color, bar bool) Color {
 // outside it, shows there.
 // TRLC-LINKS: REQ-DSO-322
 func roundOff(sf Canvas, x, y, w, h int) {
-	for i, n := range [3]int{3, 1, 1} {
+	for i, n := range roundIn {
 		for _, r := range [2]int{y + i, y + h - 1 - i} {
 			hline(sf, x, x+n-1, r, sf.At(x-1, r))
 			hline(sf, x+w-n, x+w-1, r, sf.At(x+w, r))
+		}
+	}
+}
+
+// roundIn is how far a rounded corner's first rows are set in.
+var roundIn = [3]int{3, 1, 1}
+
+// fillRound fills a rectangle on ground bg, its corners rounded: where what is
+// beside it is not its ground (a line, the screen's edge).
+// TRLC-LINKS: REQ-DSO-322
+func fillRound(sf Canvas, x, y, w, h int, c, bg Color) {
+	fillRect(sf, x, y, w, h, c)
+	for i, n := range roundIn {
+		for _, r := range [2]int{y + i, y + h - 1 - i} {
+			hline(sf, x, x+n-1, r, bg)
+			hline(sf, x+w-n, x+w-1, r, bg)
 		}
 	}
 }

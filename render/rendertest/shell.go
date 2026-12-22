@@ -8,6 +8,7 @@ import (
 
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/panel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -139,6 +140,7 @@ func ShellScenes() []Scene {
 			s.HUD.UI.Scope = ScopeView().Scope
 		}
 		frameTexts(&s.HUD.UI)
+		panel.SceneTexts(&s.HUD.UI)
 		if b := s.HUD.UI.Bus; b != nil && len(b.Lines) > 0 {
 			s.Frame = PacketFrame()
 			packetTexts(b, s.Frame)
@@ -234,7 +236,9 @@ func frameTexts(v *wsview.View) {
 		b.Caption = "6 packets"
 		b.Facts = []wsview.Fact{{Name: "UART", Value: "CH1"}, {Name: "Baud", Value: "250000 · 8N1"}, {Name: "Packet 02", Value: "−250 µs"}, {Name: "Length", Value: "4 bytes"}}
 	case v.Eye != nil:
-		v.Eye.Caption = "UART 31250 8N1 on C1"
+		v.Eye.Caption, v.Eye.SampleS = "UART 31250 8N1 on C1", 0.5e-6
+		v.Eye.Figures[0] = [4][2]string{{"BIT RATE", "31.250 kbit/s"}, {"UI", "32us 64.0 samples"}, {"CROSSING", "50.0 %"}, {"FOLDED", "212 UI"}}
+		v.Eye.Figures[2] = [4][2]string{{"TIE RMS", "410ns"}, {"TIE PK-PK", "2.1us"}, {"RJ / DJ", "180ns / 1.2us"}, {"PER / C2C", "390ns / 610ns"}}
 	case v.Spec != nil:
 		s := v.Spec
 		s.Caption = "CH1 · 0–10.0 MHz · RBW 4.88 kHz · floor -71 dBV"

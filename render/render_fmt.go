@@ -9,7 +9,12 @@ import (
 )
 
 // TRLC-LINKS: REQ-DSO-021
-func g3(x float64) string { return strconv.FormatFloat(x, 'g', 3, 64) }
+func g3(x float64) string {
+	if x == 0 {
+		x = 0 // a negative zero has no sign
+	}
+	return strconv.FormatFloat(x, 'g', 3, 64)
+}
 
 // siScale formats v at 3 significant figures with an SI prefix, NEVER emitting
 // scientific notation. The 'g' verb switches to "1e+03" once a mantissa rounds
@@ -28,6 +33,9 @@ func siScale(v float64, units []siUnit) string {
 // TRLC-LINKS: REQ-DSO-021
 func appendSI(b []byte, v float64, units []siUnit) []byte {
 	a := v
+	if a == 0 {
+		a = 0 // a negative zero has no sign
+	}
 	if a < 0 {
 		b, a = append(b, '-'), -a
 	}

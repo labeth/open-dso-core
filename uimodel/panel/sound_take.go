@@ -9,6 +9,7 @@ import (
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/sound"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -281,7 +282,7 @@ func (s *soundSvc) takePaneLocked(width int) *wsview.SoundTake {
 	b = append(append(b, what...), " take "...)
 	b = strconv.AppendFloat(b, float64(tk.N)/fs, 'f', 1, 64)
 	b = append(append(append(b, " s  view "...), si(s.tv.span/fs, "s")...), " at "...)
-	if at := strconv.FormatFloat(start, 'f', 3, 64); at[0] != '-' && at[0] != '+' {
+	if at := strconv.FormatFloat(uimodel.ZeroAt(start, 3), 'f', 3, 64); at[0] != '-' && at[0] != '+' {
 		b = append(append(b, '+'), at...)
 	} else {
 		b = append(b, at...)

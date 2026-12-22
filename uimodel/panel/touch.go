@@ -987,13 +987,13 @@ func (c *Controller) touchView(s *sv, m *render.Metrics) wsview.View {
 
 // touchWords are the F-key phrases of the views' texts and what a finger
 // does instead, longest first.
-var touchWords = strings.NewReplacer(
+var touchWords = strings.NewReplacer(append(viewWays(),
 	" (F1)", "", " (F2)", "", " (F3)", "", " (F4)", "", " (F5)", "",
 	"F5 again cancels", "Cancel stack cancels", "F5 again stacks it", "Stack master stacks it",
-	"F5 again", "Stack master", "F5: cancel", "tap: cancel",
+	"F5 again", "Stack master", "push: cancel stack", "tap: cancel stack",
 	"F1 again", "the view buttons", "F2 again", "the view buttons", "F3 again", "the view buttons", "F4 again", "the view buttons",
 	"F1 edit, F2 from screen", "Edit or From screen",
-)
+)...)
 
 // touchPickLines are the byte picker's lines for a finger.
 var touchPickLines = []wsview.Span{
@@ -1029,6 +1029,7 @@ func touchWording(v *wsview.View) {
 	}
 	if v.Eye != nil {
 		pane(&v.Eye.Pane)
+		v.Eye.Why = w(v.Eye.Why)
 	}
 	if v.Visual != nil {
 		pane(&v.Visual.Pane)
@@ -1041,6 +1042,7 @@ func touchWording(v *wsview.View) {
 	}
 	if v.Sound != nil {
 		pane(&v.Sound.Pane)
+		v.Sound.Tip = w(v.Sound.Tip)
 	}
 	if cp := v.Cmp; cp != nil {
 		pane(&cp.Pane)

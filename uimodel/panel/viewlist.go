@@ -45,9 +45,44 @@ func (c *Controller) openViewListLocked() {
 
 // busViews and specViews are the F-key labels of the views, in their order.
 var (
-	busViews  = [4]string{"Packets", "Eye diagram", labelStream, "Visual"}
+	busViews  = [4]string{labelPackets, "Eye diagram", labelStream, "Visual"}
 	specViews = [4]int{viewFFT, viewSpectrogram, viewBode, viewSound}
 )
+
+// viewLabel is the view list's F-key label of workspace ws's view i.
+// TRLC-LINKS: REQ-DSO-211
+func viewLabel(ws wsview.WS, i int) string {
+	if ws == wsview.Spectrum {
+		return viewName(specViews[i])
+	}
+	return busViews[i]
+}
+
+// viewWay is how the keys lead to workspace ws's view of that name from any
+// of its views, "F2 again, then F1": told from the view list, so an
+// instruction names the keys that do it.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
+func viewWay(ws wsview.WS, name string) string {
+	for i := range 4 {
+		if viewLabel(ws, i) == name {
+			return join(wsKeys[ws], " again, then F", itoa(i+1))
+		}
+	}
+	return join(wsKeys[ws], " again")
+}
+
+// viewWays are the ways to every view and what a finger does instead: the
+// button with the view's name.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-299
+func viewWays() (oldnew []string) {
+	for _, ws := range [...]wsview.WS{wsview.Bus, wsview.Spectrum} {
+		for i := range 4 {
+			way := viewWay(ws, viewLabel(ws, i))
+			oldnew = append(oldnew, " ("+way+")", "", way, "the button "+wsViewLabels[ws][i])
+		}
+	}
+	return oldnew
+}
 
 // viewKeys are the view list's F-keys: the views, the one shown selected,
 // then the action of the view shown.
@@ -56,10 +91,8 @@ func (c *Controller) viewKeys(s *sv) []fkey {
 	cur := wsViewIndex(s)
 	out := make([]fkey, 0, 5)
 	for i := range 4 {
-		k := fkey{label: busViews[i], sel: i == cur, run: func() error { c.chooseView(i); return nil }}
-		if s.ui.ws == wsview.Spectrum {
-			k.label = viewName(specViews[i])
-		} else if i == 2 && cur != 2 {
+		k := fkey{label: viewLabel(s.ui.ws, i), sel: i == cur, run: func() error { c.chooseView(i); return nil }}
+		if s.ui.ws == wsview.Bus && i == 2 && cur != 2 {
 			k.value = "starts it"
 		}
 		out = append(out, k)

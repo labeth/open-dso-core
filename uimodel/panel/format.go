@@ -6,6 +6,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/labeth/open-dso-core/uimodel"
 )
 
 // siSteps are the SI prefixes the readouts use, largest first.
@@ -47,6 +49,9 @@ func qty(v float64, unit string, sig int) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return "—"
 	}
+	if unit == "Hz" {
+		v = uimodel.ZeroAt(v, sig-1)
+	}
 	neg, a := "", v
 	if a < 0 {
 		neg, a = "−", -a
@@ -79,10 +84,22 @@ func qty(v float64, unit string, sig int) string {
 // trigger).
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 func sgnQty(v float64, unit string, sig int) string {
+	if unit == "Hz" {
+		v = uimodel.ZeroAt(v, sig-1)
+	}
 	if v > 0 {
 		return join("+", qty(v, unit, sig))
 	}
 	return qty(v, unit, sig)
+}
+
+// signed is fixed with a + on zero and up.
+// TRLC-LINKS: REQ-DSO-215, REQ-DSO-311
+func signed(v float64, dec int) string {
+	if v = uimodel.ZeroAt(v, dec); v < 0 {
+		return fixed(v, dec)
+	}
+	return join("+", fixed(v, dec))
 }
 
 // si5 formats v at five significant figures with an SI prefix, a space and
@@ -155,7 +172,7 @@ func (t texts) dB(v float64, unit string) string {
 // deg is a phase: "52deg", in the frame "52°".
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-311
 func (t texts) deg(v float64) string {
-	s := strconv.FormatFloat(v, 'f', 0, 64)
+	s := fixed(v, 0)
 	if t.frame {
 		return strings.Replace(s, "-", "−", 1) + "°"
 	}
@@ -169,6 +186,9 @@ func (c *Controller) texts() texts { return texts{frame: c.touchLayout() == nil}
 // g3 is three significant figures without exponent or trailing zeros.
 // TRLC-LINKS: REQ-DSO-212
 func g3(x float64) string {
+	if x == 0 {
+		x = 0 // a negative zero has no sign
+	}
 	var buf [32]byte
 	return intern(strconv.AppendFloat(buf[:0], x, 'g', 3, 64))
 }
@@ -184,7 +204,7 @@ func sgnSI(v float64, unit string) string {
 
 // fmtPct formats a percentage: "50 %".
 // TRLC-LINKS: REQ-DSO-212
-func fmtPct(p float64) string { return strconv.FormatFloat(p, 'f', -1, 64) + " %" }
+func fmtPct(p float64) string { return strconv.FormatFloat(uimodel.ZeroAt(p, 12), 'f', -1, 64) + " %" }
 
 // cut shortens s to n characters with a trailing "..".
 // TRLC-LINKS: REQ-DSO-212
@@ -195,37 +215,14 @@ func cut(s string, n int) string {
 	return s[:max(1, n-2)] + ".."
 }
 
-// wrapText breaks s into lines of at most n characters at spaces.
-// TRLC-LINKS: REQ-DSO-212
+// wrapText breaks s into lines of at most n characters at spaces, none
+// inside a value or a match (uimodel.Breakable) unless that alone is longer.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-311
 func wrapText(s string, n int) []string {
-	if n > 0 && singleSpaced(s) {
-		return wrapSpaced(s, n)
+	if !singleSpaced(s) {
+		s = strings.Join(strings.Fields(s), " ")
 	}
-	var out []string
-	line := ""
-	for w := range strings.FieldsSeq(s) {
-		for len(w) > n {
-			if line != "" {
-				out = append(out, line)
-				line = ""
-			}
-			out = append(out, w[:n])
-			w = w[n:]
-		}
-		switch {
-		case line == "":
-			line = w
-		case len(line)+1+len(w) <= n:
-			line += " " + w
-		default:
-			out = append(out, line)
-			line = w
-		}
-	}
-	if line != "" {
-		out = append(out, line)
-	}
-	return out
+	return wrapSpaced(s, n)
 }
 
 // singleSpaced reports ASCII text whose words are parted by single spaces,
@@ -272,8 +269,15 @@ func wrapSpaced(s string, n int) []string {
 		case b-a+1+we-ws <= n:
 			b = we
 		default:
-			out = append(out, s[a:b])
-			a, b = ws, we
+			end := b
+			for end > a && !uimodel.Breakable(s, end) {
+				end = strings.LastIndexByte(s[:end], ' ')
+			}
+			if end <= a || we-end-1 > n { // the value alone is longer than a line
+				end = b
+			}
+			out = append(out, s[a:end])
+			a, b = end+1, we
 		}
 		ws = we + 1
 	}

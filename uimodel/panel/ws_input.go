@@ -116,7 +116,7 @@ func busViewName(u *uiState) string {
 	case u.busVisual:
 		return "Visual"
 	}
-	return "Packets"
+	return labelPackets
 }
 
 // busPackets: BUS shows its packet list, the view the byte picker, the
@@ -139,7 +139,7 @@ func busViewNext(u *uiState) string {
 	case u.busEye:
 		return labelStream
 	case u.busVisual:
-		return "Packets"
+		return labelPackets
 	}
 	return "Eye diagram"
 }
