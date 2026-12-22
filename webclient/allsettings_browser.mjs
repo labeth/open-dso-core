@@ -61,6 +61,20 @@ run(async (t) => {
     await wide.evaluate((e) => e.remove());
   }
   await page.setViewportSize({ width: 1600, height: 1000 });
+  // …and it is fitted with the change that widens it (a channel's hint, the
+  // trigger type's name), not a frame later: a busy page draws that frame late
+  const late = await page.evaluate(async () => {
+    const h = document.getElementById("chHint1"), was = [h.textContent, h.className], out = [];
+    h.classList.add("is-set");
+    for (let n = 1; n <= 60; n++) {
+      h.textContent = "8".repeat(n);
+      await Promise.resolve(); // no frame between
+      if (document.body.scrollWidth > window.innerWidth) out.push(n + " letters: " + document.body.scrollWidth);
+    }
+    [h.textContent, h.className] = was;
+    return out;
+  });
+  t.ok(late.length === 0, "the strip fits with the change itself" + (late.length ? " — " + late.slice(0, 6).join(", ") : ""));
 
   // decoding on (UART): the BUS rows' controls show
   await po.eval(() => { const e = document.getElementById("decProto"); e.value = "uart"; e.dispatchEvent(new Event("change")); });
