@@ -854,8 +854,10 @@ func drawToolSegs(sf Canvas, x, xr, y, cy int, segs []wsview.Seg, hud HUD) {
 			x = UIText(sf, x, y, shText(s.Job), cToolFg, fSans)
 			continue
 		}
-		if x+UIWidth(shText(s.Key), fSansB) > xr {
-			return
+		var buf [64]byte
+		job := toolJob(buf[:0], s, hud)
+		if kw := UIWidth(shText(s.Key), fSansB); x+kw > xr || !first && x+19+kw+6+UIWidth(bstr(job), fSans) > xr {
+			return // a knob whose job would be cut is left out, but the first
 		}
 		if !first {
 			x += 9
@@ -864,8 +866,6 @@ func drawToolSegs(sf Canvas, x, xr, y, cy int, segs []wsview.Seg, hud HUD) {
 		}
 		first = false
 		x = UIText(sf, x, y, shText(s.Key), cToolKey, fSansB) + 6
-		var buf [64]byte
-		job := toolJob(buf[:0], s, hud)
 		x = UIText(sf, x, y, fitText(bstr(job), max(xr-x, 0), fSans), cToolFg, fSans)
 	}
 }
