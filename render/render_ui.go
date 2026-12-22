@@ -1335,14 +1335,7 @@ func drawThumb(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet) {
 	case 4:
 		fillRect(sf, x0, y0, w, h, colBG)
 		tag = "SPGM CH" + itoa(sh.FFTCh+1)
-		if sg := hud.Spect; sg != nil && sg.rows > 0 {
-			for y := 1; y < h-1; y++ {
-				sy := sg.imgRow((y - 1) * sgRows / (h - 2))
-				for x := 1; x < w-1; x++ {
-					sf.SetPixel(x0+x, y0+y, sg.img[sy*sgCols+(x-1)*sgCols/(w-2)])
-				}
-			}
-		} else {
+		if _, ok := blitSpectrogram(windowOf(sf, x0+1, y0+1, winMetrics(sm, w-2, h-2)), hud.Spect, w-2, h-2); !ok {
 			DrawText(sf, x0+w/2-TextWidth("waiting for data", 1)/2, y0+h/2-4, "waiting for data", colDim, 1)
 		}
 		strokeRect(sf, x0, y0, w, h, colAxis)

@@ -36,7 +36,7 @@ const (
 // TRLC-LINKS: REQ-DSO-068
 type Spectrogram struct {
 	img     []Color    // sgRows rows of sgCols, a ring (imgRow)
-	mu565   sync.Mutex // the image: a screen grab blits beside the display, which pushes rows
+	mu565   sync.Mutex // all but rowBuf: a screen grab blits beside the display, which pushes rows
 	img565  []uint16   // img in RGB565, a row converted when an RGB565 canvas first shows it
 	ok565   []bool     // the rows of img565 that hold their img row
 	top     int        // the image row the newest row is on (imgRow)

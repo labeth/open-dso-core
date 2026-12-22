@@ -506,14 +506,13 @@ func EnvPair(f *sample.Frame) int {
 // samples. An envelope's blocks hold whole (min, max) pairs, so each spectrum
 // sample is bucket midpoints: transforming the pairs themselves puts their
 // alternation at the top of the axis as a rising false spectrum (a UART at
-// 10 us/div).
+// 10 us/div). A length that splits a pair is cut to the whole pairs in it, so
+// the blocks stay inside the record they were counted from: made up to the
+// next pair, a record of 3 to a block (7000 samples) was read past its end.
 // TRLC-LINKS: REQ-DSO-070
 func PairStride(f *sample.Frame, stride int) int {
-	stride = max(stride, 1)
-	if p := EnvPair(f); stride%p != 0 {
-		stride += p - stride%p
-	}
-	return stride
+	p := EnvPair(f)
+	return max(stride-stride%p, p)
 }
 
 // BlockMeans reduces src to n samples, each the mean of stride consecutive
@@ -669,9 +668,14 @@ var fftScratches = sync.Pool{New: func() any { return new(fftScratch) }}
 // real: their even and odd ones go through one complex transform of half the
 // length, and the window and the unpacking twiddles are tabled per length -
 // an 8192-point spectrum took 86 ms on the scope's ARM, two a SPECTRUM frame.
+// The transform takes a power of two of sample pairs: any other number has no
+// magnitudes.
 // TRLC-LINKS: REQ-DSO-070
 func Mags(samples []float64) ([]float64, float64, int) {
 	half := len(samples) / 2
+	if half&(half-1) != 0 {
+		return nil, 1e-9, 1
+	}
 	mags := make([]float64, half)
 	if half > MaxFFT/2 { // longer than any spectrum's
 		peak, peakK := magsInto(mags, samples, make([]float64, half), make([]float64, half))
