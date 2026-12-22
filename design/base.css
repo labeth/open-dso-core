@@ -215,6 +215,7 @@ button.wstab:focus-visible { outline-offset: -3px; }
 .pt { font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--fg); flex: 0 0 auto; }
 .ps.o { color: var(--trigger); font-weight: 600; }
 .ps { font-size: 11px; color: var(--tdim); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.ph > .ps { flex-shrink: 1000; } /* the note gives way before the controls beside it */
 .pa { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
 .pa .ps { font-size: 12px; }
 .pa .seg > button { height: 24px; }
@@ -238,8 +239,11 @@ button.pc:hover { color: var(--fg); background: transparent; }
 .l.refa { color: var(--refa); font-weight: 600; } .l.refb { color: var(--ref-b); font-weight: 600; }
 .vg { display: grid; grid-template-columns: 82px minmax(0, 1fr) minmax(0, 1fr); column-gap: 8px; row-gap: 6px; align-items: center; }
 .vg .vc { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.vg .vc > .seg { flex: 1 1 auto; display: flex; min-width: 0; }
-.vg .vc > .seg > button { flex: 1 1 0; padding: 0 2px; min-width: 0; }
+/* A choice whose texts need more than their cell (a wide system font, four
+   channels) takes a second row in it: never cut, never into the next cell. */
+.vg > .l { width: auto; }
+.vg .vc > .seg { flex: 1 1 0; display: flex; flex-wrap: wrap; row-gap: 1px; min-width: 0; }
+.vg .vc > .seg > button { flex: 1 1 0; padding: 0 2px; min-width: max-content; }
 .vg .vc > .vfield { flex: 1 1 auto; }
 .vg .vc > .btn.sq { width: 24px; }
 .vg .vh { font-size: 12px; font-weight: 600; display: flex; align-items: center; }
@@ -261,6 +265,7 @@ table.grid tbody tr + tr > *, table.meas tbody tr + tr > * { border-top: 1px sol
 table.grid th.l, table.grid td.l, table.meas th.l, table.meas td.l { text-align: left; }
 table.grid td.n, table.meas td.n { color: var(--tdim); }
 table.grid td.e, table.meas td.e { font: 400 12px system-ui, sans-serif !important; color: var(--tdim); text-align: left; white-space: normal; }
+table.grid.curv.is-n th, table.grid.curv.is-n td { padding-inline: 3px; font-size: 11px; }
 table.grid td.bad, table.meas td.bad { color: var(--err); }
 table.grid tr.pick, table.meas tr.pick { cursor: pointer; }
 table.grid tbody tr.pick:hover > *, table.meas tbody tr.pick:hover > * { background: var(--row-hover); }
@@ -454,10 +459,9 @@ button.go:hover { background: var(--ctrl); color: var(--fg); }
 #strip.is-n .sg .badge { display: none; }
 #strip.is-n .sg:not(.sg-trig):not([aria-label^="CH"]) > .sgc { display: none; }
 #strip.is-n #tdiv { min-width: 72px; width: 76px; }
-.vg.vg-n .seg > button { flex: 1 1 auto; padding: 0 1px; font-size: 10px; min-width: 0; }
+.vg.vg-n .seg > button { flex: 1 1 auto; padding: 0 1px; font-size: 10px; }
 table.qt.is-n tbody td { font-size: 11px; }
 
-.vg.vg-n .seg > button { font-size: 10px; padding: 0 1px; }
 @media (max-width: 1400px) { .sgh { display: none; } }
 /* The strip's own fit (stripFit, app_ws.js): a wider system font, or a probe
    hint beside V/div, needs more than the window has. Closer first, then
@@ -490,7 +494,8 @@ table.pkt td.stat { color: var(--tdim); }
 table.pkt td.stat.bad { color: var(--err); }
 table.pkt tbody tr.is-stale td { color: var(--pend); background: transparent; box-shadow: inset 0 1px var(--pend), inset 0 -1px var(--pend); font-style: italic; }
 #busView > button.na { color: var(--muted); }
-table.pkt2 col.c-hn { width: 68px; }
+table.pkt2 col.c-hn { width: 61px; } table.pkt2 col.c-lv { width: 87px; }
+table.pkt2 th { overflow: hidden; text-overflow: ellipsis; }
 table.pkt2 td.ph { color: var(--tdim); }
 table.pkt2 tr.is-sel td.ph { color: var(--pick-fg); }
 table.ro td { white-space: normal; overflow-wrap: anywhere; }
