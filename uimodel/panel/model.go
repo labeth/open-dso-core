@@ -82,7 +82,7 @@ type row struct {
 	acts   func(s *sv) []act
 	status func(s *sv) string
 
-	// Position push (Zero) on the row: back to the factory value.
+	// F4 while the row is edited: back to the factory value.
 	def func(c *Controller) error
 
 	meas int // MEAS parameter rows: index+1 into measParams (live values beside)

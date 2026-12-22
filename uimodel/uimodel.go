@@ -18,7 +18,7 @@ type Status struct {
 	WorkspaceID string
 	View        string // the active workspace's view
 	Views       [WorkspaceCount]string
-	Mode        string // workspace, sheet, picker, editor
+	Mode        string // workspace, views (F2 or F3 again: the view list), sheet, picker, editor, review
 	Sheet       SheetStatus
 	FKeys       [5]KeyStatus
 	Tool        []ToolSeg

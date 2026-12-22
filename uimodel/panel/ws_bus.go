@@ -1922,7 +1922,7 @@ func (c *Controller) openPickWS() {
 	_ = s
 	c.mu.Lock()
 	c.ui.pick = pickFrom(toks, starts, sel, pickUnitOf(c.ana.res.Proto))
-	c.ui.wpick, c.ui.posJob = true, false
+	c.ui.wpick, c.ui.adj2 = true, false
 	c.mu.Unlock()
 }
 
@@ -1980,7 +1980,7 @@ func eyeConfig(s *sv, a *anaState) (ch int, bit float64, measured bool, why stri
 // TRLC-LINKS: REQ-DSO-215
 func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	if !busDecoding(s) {
-		return 0, 0, "No bus decoded: F2 again for Packets, then push Adjust to find it"
+		return 0, 0, "No bus decoded: F2 again, Packets, then push Adjust to find it"
 	}
 	res := a.res
 	if !res.OK {

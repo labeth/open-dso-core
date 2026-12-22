@@ -247,7 +247,7 @@ func checkUIInvariants(c *Controller) []string {
 		}
 		return bad
 	}
-	menu := u.open || u.wpick
+	menu := u.open || u.wpick || u.listing(c.now())
 	if v.Rail == menu || (v.Keys != nil) != menu || (v.Sheet != nil) != u.open || (v.Picker != nil) != u.wpick {
 		fail("view rail %v keys %v sheet %v picker %v for open %v picker %v", v.Rail, v.Keys != nil, v.Sheet != nil, v.Picker != nil, u.open, u.wpick)
 	}

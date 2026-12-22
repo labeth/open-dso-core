@@ -51,7 +51,7 @@ const confirmFor = 1500 * time.Millisecond
 func (c *Controller) openConfirmLocked(cs confirmState) {
 	cs.key = c.ui.keyNow
 	cs.armed = cs.key == "" // opened by no key (a remote's action): armed at once
-	c.ui.confirm = cs
+	c.ui.confirm, c.ui.vlist = cs, false
 	c.ui.mute = cs.key
 	c.closePickLocked()
 }
@@ -88,8 +88,8 @@ func (c *Controller) keyUp(key string) {
 
 // confirmKey routes a key while a review is open: F1 and Menu cancel, F5
 // writes once armed, F3 in the master's review clears a mask that is there
-// (its test off, the mask gone), the other F-keys and the pushes of the
-// knobs a sheet uses (reviewHolds) do nothing.
+// (its test off, the mask gone), the other F-keys and the pushes of Adjust
+// and S/DIV only say so. The Position push centres the trigger as always.
 // Other keys keep their jobs (handled false), those that open a menu after
 // cancelling the review.
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-218, REQ-DSO-307
@@ -132,7 +132,8 @@ func (c *Controller) confirmKey(key string) (handled bool) {
 		c.mu.Unlock()
 		_ = c.clearMaskAction() // it says what it did
 		return true
-	case KeyF2, KeyF4, KeyAdjustPush, KeyHorizPosPush, KeyTdivPush:
+	case KeyF2, KeyF4, KeyAdjustPush, KeyTdivPush:
+		c.toastLocked("F1 cancels, F5 confirms", confirmFor)
 		c.mu.Unlock()
 		return true
 	}

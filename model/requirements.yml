@@ -2659,9 +2659,11 @@ requirements:
   title: LCD task workspaces
   text: The instrument shall switch between the SCOPE, BUS, SPECTRUM, MEASURE and COMPARE workspaces with F1-F5
     while no settings sheet is open, show them as a pictogram rail at most 30 px wide at the right edge of the LCD
-    with the active one highlighted, and show the active workspace's next view when its key is pressed again, except
-    that F5 pressed again in COMPARE opens the master review of REQ-DSO-218 and changes no view, and a key held
-    down counts as one press, its auto-repeat ignored.
+    with the active one highlighted, and when the active workspace's key is pressed again show its other view in
+    SCOPE and MEASURE and, in BUS and SPECTRUM, open a list of its views from which F1-F4 show the one they name and
+    no other, F5 runs the shown view's own action and Menu, or 10 s without a press, leaves the view as it was,
+    except that F5 pressed again in COMPARE opens the master review of REQ-DSO-218 and changes no view, and a key
+    held down counts as one press, its auto-repeat ignored.
   status: approved
   realizes:
   - CAP-DSO-FRONT-PANEL
@@ -2672,10 +2674,11 @@ requirements:
   verificationMethods:
   - test
   verificationCriteria: Panel state-machine tests and LCD goldens of every workspace; a held F1-F5 with auto-repeat
-    events advances one view; F5 again in COMPARE opens the review and writes nothing; on the device, captures of
-    each workspace after F1-F5.
-  notes: Amended for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN); repeated F5 used to start a master.
-    The other workspaces' view cycles are unchanged.
+    events counts once; the view list shows each view named and starts no stream on the way to another; F5 again in
+    COMPARE opens the review and writes nothing; on the device, captures of each workspace after F1-F5.
+  notes: Amended for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN); repeated F5 used to start a master. F2 and
+    F3 again used to cycle four views forward only. A remote's again still steps to the next view, and the
+    touch-first layout shows the views as buttons.
   sourceRefs:
   - CODE-RENDER-GOLDEN-TEST-GO
   - CODE-RENDER-HELPERS-TEST-GO
@@ -2692,9 +2695,11 @@ requirements:
 - id: REQ-DSO-212
   title: Full-screen settings sheets
   text: The instrument shall open a full-screen settings sheet on Menu On/Off or a menu key, with tabs that cover
-    every setting and each row's options written out, pick the highlighted row's option with F1-F5, change tab with
-    S/DIV, move rows with Adjust, close the sheet on the key of the open tab, run actions only from labelled
-    F-keys, and in every review, editor and picker cancel with F1 without a change and commit with F5.
+    every setting and each row's options written out, pick the highlighted row's option with F1-F5, edit it with the
+    Adjust push (Adjust then changes it, F1 brings back the value it had, F4 sets its factory value and F5 ends the
+    edit), change tab with S/DIV, move rows with Adjust, close the sheet on the key of the open tab, run actions
+    only from labelled F-keys, and in every review, editor and picker cancel with F1 without a change and commit
+    with F5.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL
@@ -2713,13 +2718,14 @@ requirements:
   - CODE-RENDER-RENDERTEST-FIXTURES-GO
 - id: REQ-DSO-213
   title: Workspace knob tools
-  text: The instrument shall give Adjust and its push one job named on a tool line in each workspace, move the trigger
-    position with Horizontal Position in every workspace until its push switches it to the workspace's second job
-    named on the tool line (a second push, a workspace or view change or an opened sheet returning it to the trigger
-    position, and the push centring the trigger where there is no second job), and keep the printed jobs of V/DIV,
-    vertical Position, S/DIV and their pushes (Variable, Zero, Zoom), with V/DIV and S/DIV turning the way
-    their printed arcs show, and with the Level push setting the trigger level to 50 % of the source's signal, as
-    the 50 % key does.
+  text: The instrument shall give Adjust and its push jobs named on a tool line in each workspace, where a view
+    tunes two things (cursor A and B in SCOPE and MEASURE, the peaks and a fine marker, the eye's threshold and
+    sample point, what stops a stream and its transcript) switch Adjust between them with its push, change nothing
+    with Adjust in SCOPE while the cursors are off until its push takes the number set last in a sheet, which a
+    second push or 10 s without use releases, move the trigger position with Horizontal Position in every workspace
+    and centre the trigger with its push always, whatever menu is open, and keep the printed jobs of V/DIV, vertical
+    Position, S/DIV and their pushes (Variable, Zero, Zoom), with V/DIV and S/DIV turning the way their printed arcs
+    show, and with the Level push setting the trigger level to 50 % of the source's signal, as the 50 % key does.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL
@@ -2728,7 +2734,7 @@ requirements:
   - FU-DSO-RENDER
   verificationMethods:
   - test
-  verificationCriteria: Panel input tests per workspace.
+  verificationCriteria: Panel input tests per workspace, view and menu; a bumped Adjust in SCOPE changes no setting.
   sourceRefs:
   - CODE-RENDER-RENDER-UI-GO
   - CODE-RENDER-RENDERTEST-FIXTURES-GO
@@ -2739,8 +2745,8 @@ requirements:
     beside a manual route to the protocol, channel roles, rate and framing, restore the timebase and name the manual
     route when a detection finds no bus, keep BUS's dedicated AUTO (REQ-DSO-223), list complete packets with their
     bytes as hex and as a separate left-aligned string column in fixed columns that hold still while the same
-    messages repeat, default the decode strip to hex, let the user select packets and pick bytes to trigger on,
-    and cycle the packets, an eye diagram and a decoded stream when F2 is pressed again.
+    messages repeat, default the decode strip to hex, let the user select packets and pick bytes to trigger on, and
+    offer the packets, an eye diagram, a decoded stream and the picture of the bus when F2 is pressed again.
   status: approved
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
@@ -2837,8 +2843,8 @@ requirements:
 - id: REQ-DSO-216
   title: SPECTRUM workspace
   text: The instrument shall show the FFT with a peak table (frequency, level, level relative to the largest peak,
-    harmonic number), THD and a movable peak marker, beside a small time trace, and cycle FFT, spectrogram and Bode
-    when F3 is pressed again.
+    harmonic number), THD and a movable peak marker, beside a small time trace, and offer the FFT, its waterfall
+    (spectrogram), Bode and SOUND when F3 is pressed again.
   status: implemented
   realizes:
   - CAP-DSO-SIGNAL-ANALYSIS
@@ -2874,8 +2880,10 @@ requirements:
   - CODE-WEBCLIENT-SPECTRUM-LEVEL-TEST-CJS
 - id: REQ-DSO-217
   title: MEASURE workspace
-  text: The instrument shall show running measurement statistics (current, mean, minimum, maximum, standard deviation
-    and count) for the chosen parameters, with time and voltage cursors moved by Adjust and Horizontal Position.
+  text: The instrument shall show running measurement statistics (current, mean, minimum, maximum, standard
+    deviation and count) for the chosen parameters, with time and voltage cursors that Adjust moves, as in SCOPE,
+    its push from one cursor to the other, a single slow detent by a thousandth of the screen and a quick turn by
+    hundredths.
   status: implemented
   realizes:
   - CAP-DSO-MEASUREMENT
@@ -3140,16 +3148,16 @@ requirements:
   - FU-DSO-WEBSERVER
   verificationMethods:
   - test
-  verificationCriteria: Panel tests cycle Packets, Eye diagram and Stream with F2 and check that the Stream view
-    starts the stream with the sheet's stop and value, that F2, another workspace and the Stream row Off end it
-    with the scope running again, that the Stream row reads the view's state and puts BUS on the view from another
-    workspace, and that with no bus the view says so and the Adjust push detects one; an LCD golden of the view.
-    On the device, the view cycle on the FPGA UART source with its timings, and every bench bus streamed with each
-    stop.
+  verificationCriteria: Panel tests choose Packets, Eye diagram and Stream from F2's view list and check that the
+    Stream view starts the stream with the sheet's stop and value, that F2, another workspace and the Stream row Off
+    end it with the scope running again, that the Stream row reads the view's state and puts BUS on the view from
+    another workspace, and that with no bus the view says so and the Adjust push detects one; an LCD golden of the
+    view. On the device, the view cycle on the FPGA UART source with its timings, and every bench bus streamed with
+    each stop.
   notes: Adjust picks the stop (a decode error, the Stream value, Run/Stop by hand) and a running stream starts
-    again with it; its push and Run/Stop stop and restart the stream; Position's push turns Position to scrolling
-    the transcript; Zoom shows a stopped stream's list or its record's waveform. A detection or AUTO ends the stream
-    for its sweep and the view streams the bus it leaves. The web page's BUS view follows the scope's view.
+    again with it; Run/Stop stops and restarts the stream; the Adjust push turns Adjust to scrolling the transcript;
+    Zoom shows a stopped stream's list or its record's waveform. A detection or AUTO ends the stream for its sweep
+    and the view streams the bus it leaves. The web page's BUS view follows the scope's view.
   sourceRefs:
   - CODE-RENDER-RENDERTEST-FIXTURES-GO
   - CODE-WEBCLIENT-APP-BUS-JS

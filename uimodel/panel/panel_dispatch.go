@@ -182,7 +182,7 @@ func (c *Controller) button(key string) {
 	case KeyTdivPush:
 		c.tdivPush()
 	case KeyHorizPosPush:
-		c.positionPush()
+		c.trigCentre()
 	case KeyAdjustPush:
 		c.adjustPush()
 	case KeyMenu:

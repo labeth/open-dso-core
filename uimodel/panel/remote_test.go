@@ -39,7 +39,7 @@ func TestPanelStatusFields(t *testing.T) {
 			t.Fatalf("rail key %d: %+v", i, k)
 		}
 	}
-	if len(st.Tool) != 4 || st.Tool[0].Knob != "Adjust" || st.Tool[2].Knob != "Position" || st.Again != "F1 again: X-Y" {
+	if len(st.Tool) != 3 || st.Tool[0].Knob != "Adjust" || st.Tool[1].Knob != "Position" || st.Again != "F1 again: X-Y" {
 		t.Fatalf("SCOPE tool line %+v again %q", st.Tool, st.Again)
 	}
 	if st.Lamps&(ledCH1|ledCH2|ledRun) != ledCH1|ledCH2|ledRun || !strings.Contains(strings.Join(st.LampsLit, " "), "RUN") {
@@ -290,8 +290,8 @@ func TestRemoteKeysAnswerWhatTheyDid(t *testing.T) {
 			t.Fatalf("%s: %+v", k, res)
 		}
 	}
-	if res := c.RemoteKey("adjustpush", true); res.OK || !strings.Contains(res.Error, "opens a menu on the scope") || c.PanelStatus().Mode != "workspace" {
-		t.Fatalf("SCOPE's Adjust push (it opens a sheet): %+v mode %s", res, c.PanelStatus().Mode)
+	if res := c.RemoteKey("adjustpush", true); !res.OK || len(res.Changed) != 0 || c.PanelStatus().Mode != "workspace" {
+		t.Fatalf("SCOPE's Adjust push (nothing to take): %+v mode %s", res, c.PanelStatus().Mode)
 	}
 	press(t, c, "trigmenu")
 	goRow(t, c, "trig.mode")
@@ -334,22 +334,25 @@ func TestRemoteKeysAnswerWhatTheyDid(t *testing.T) {
 	}
 }
 
-// SCOPE's Adjust tunes the last number set in a sheet: the snapshot names
+// SCOPE's Adjust, pushed, tunes the last number set in a sheet: the snapshot names
 // that row by id, as its label ("Offset", "V/div") is the same for CH1 and
 // CH2.
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-220
 func TestAdjustTargetIsNamedByID(t *testing.T) {
 	c, _, _ := newC(t)
-	if st := c.PanelStatus(); st.AdjustRow != "trig.holdoff" { // the knob's job until a number is set
-		t.Fatalf("nothing set yet: Adjust tunes %q, want the holdoff", st.AdjustRow)
+	if st := c.PanelStatus(); st.AdjustRow != "" {
+		t.Fatalf("nothing set yet: Adjust tunes %q", st.AdjustRow)
 	}
 	for _, id := range []string{"ch2.offset", "ch2.vdiv", "ch1.offset"} {
 		press(t, c, map[bool]string{true: "ch2", false: "ch1"}[strings.HasPrefix(id, "ch2")])
 		goRow(t, c, id)
 		turn(c, "horizpos", 1) // Position changes the row's value
 		press(t, c, "menu")
+		if !c.ui.adjHeld {
+			press(t, c, "adjustpush") // Adjust takes it
+		}
 		st := c.PanelStatus()
-		if st.Mode != "workspace" || st.AdjustRow != id || st.Tool[0].Job != rowByID[id].label {
+		if st.Mode != "workspace" || st.AdjustRow != id || !strings.HasPrefix(st.Tool[0].Job, rowByID[id].label+" ") {
 			t.Fatalf("%s: mode %s, adjust row %q, tool %+v", id, st.Mode, st.AdjustRow, st.Tool)
 		}
 	}

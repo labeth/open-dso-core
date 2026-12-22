@@ -305,7 +305,7 @@ func TestEveryRowReachableFromThePanel(t *testing.T) {
 					if rw.kind == wsview.Bytes {
 						pickKey(t, c, "Edit bytes") // the match editor: type 7 7, OK
 						turn(c, "adjust", 7)
-						press(t, c, "adjustpush", "adjustpush", "f4")
+						press(t, c, "adjustpush", "adjustpush", "f5")
 					} else {
 						turn(c, "horizpos", 1)
 						if after := rowModel(c.snap(), rw); sameValue(after.Value, before.Value, 0) {

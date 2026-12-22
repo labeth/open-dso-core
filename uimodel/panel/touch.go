@@ -794,21 +794,16 @@ func (c *Controller) touchPage(m *render.Metrics, dir int) {
 	c.mu.Unlock()
 }
 
-// selectView shows the workspace's view n of its segmented control: the
-// workspace key again until it is up (COMPARE's one button stacks a master
-// or cancels one).
+// selectView shows the workspace's view n of its segmented control, and no
+// other on the way (COMPARE's one button stacks a master or cancels one).
 // TRLC-LINKS: REQ-DSO-299
 func (c *Controller) selectView(n int) {
-	for range 4 {
-		s := c.snap()
-		if s.ui.ws == wsview.Compare {
-			c.nextView()
-			return
-		}
-		if wsViewIndex(s) == n {
-			return
-		}
+	s := c.snap()
+	switch {
+	case s.ui.ws == wsview.Compare:
 		c.nextView()
+	case n >= 0 && n < len(wsViewLabels[s.ui.ws]) && n != wsViewIndex(s):
+		c.showView(n)
 	}
 }
 
@@ -872,6 +867,10 @@ func (c *Controller) toolRun(arg string) {
 		c.button(KeyHorizPosPush)
 	case "zoom":
 		c.button(KeyTdivPush)
+	case "view":
+		if k := c.viewAction(c.snap()); k.run != nil {
+			_ = k.run() // none fails
+		}
 	case "done":
 		c.mu.Lock()
 		c.ui.tTools = false
@@ -940,8 +939,13 @@ func (c *Controller) touchBar(s *sv) *wsview.TouchBar {
 			{ID: "tool:pos+", Label: "Position >"},
 			{ID: "tool:pospush", Label: "Position push"},
 			{ID: "tool:zoom", Label: "Zoom on/off"},
-			{ID: "tool:done", Label: "Done", Sel: true},
 		}
+		if wsHasViewList(u.ws) { // the view's own action, the view list's F5 on a scope with F-keys
+			if k := c.viewAction(s); k.run != nil {
+				b.Keys = append(b.Keys, wsview.Btn{ID: "tool:view", Label: k.label + " " + k.value})
+			}
+		}
+		b.Keys = append(b.Keys, wsview.Btn{ID: "tool:done", Label: "Done", Sel: true})
 		return b
 	}
 	if u.ws == wsview.Compare {

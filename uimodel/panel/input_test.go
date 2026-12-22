@@ -119,8 +119,9 @@ func TestKnobResyncFromEngine(t *testing.T) {
 }
 
 // The knob pushes do their jobs: V/DIV push opens the channel's tab and
-// changes nothing, the Level and
-// Position pushes are Zero, the S/DIV push is Zoom.
+// changes nothing, the Position pushes are Zero, the Level push 50 % (with no
+// signal to halve the level stays, TestLevelPushIsFiftyPercent), the S/DIV
+// push is Zoom.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-213
 func TestKnobPushPrintedJobs(t *testing.T) {
 	c, eng, fe := newC(t)
@@ -135,8 +136,8 @@ func TestKnobPushPrintedJobs(t *testing.T) {
 	}
 	eng.stats.TrigCode = 30000
 	c.Input(key(KeyTrigLvlPush))
-	if last := eng.calls[len(eng.calls)-1]; last != (call{"triglevel", 31437, 0}) {
-		t.Fatalf("Level push: %v", eng.calls)
+	if len(eng.calls) != 0 || c.View().Notice != "Set to 50 %: no signal on C1" {
+		t.Fatalf("Level push without a signal: %v, %q", eng.calls, c.View().Notice)
 	}
 	fe.offReqV[1] = 0.4
 	c.Input(key(KeyCh2PosPush))

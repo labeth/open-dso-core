@@ -57,8 +57,8 @@ type wsDef struct {
 // wsDefs are the five workspaces (REQ-DSO-211).
 var wsDefs = [wsview.Count]wsDef{
 	{tabs: []string{tabIDTrig, "ch1", "ch2", "ch3", "ch4", tabIDTime, "acq"}, plotTop: 0, view: viewYT, cycle: "Y-T / X-Y"},
-	{tabs: []string{"bus", tabIDTrig, tabIDTime}, plotTop: 136, view: viewYT, cycle: "Packets / Eye diagram / Stream / Visual"},
-	{tabs: []string{"view", "snd", "acq", tabIDTime}, plotTop: 150, view: viewFFT, cycle: "FFT / Spectrogram / Bode / Sound"},
+	{tabs: []string{"bus", tabIDTrig, tabIDTime}, plotTop: 136, view: viewYT, cycle: viewsAgain},
+	{tabs: []string{"view", "snd", "acq", tabIDTime}, plotTop: 150, view: viewFFT, cycle: viewsAgain},
 	{tabs: []string{tabIDMeas, "curs", "acq"}, plotTop: 142, view: viewYT, cycle: "statistics / all values"},
 	{tabs: []string{"cmp", "ch1", "ch2", "ch3", "ch4"}, plotTop: 104, view: viewYT, cycle: "stack a master"},
 }
@@ -103,20 +103,28 @@ type uiState struct {
 	rowAt [numTabs]int      // the remembered row of each tab
 	wsTab [wsview.Count]int // where the sheet was left per workspace (-1: never)
 	edit  bool              // Adjust-push edit mode on the row
-	sub   int               // subNone / subMatch / subPick
-	pick  pickState
-	wpick bool // the workspace picker (BUS pane) is open
-	focus bool // the plot takes the whole screen (DISPLAY switches it)
-	// posJob: Horizontal Position does the workspace's second job (its
-	// push toggles it); else it moves the trigger position.
-	posJob bool
+	// editWas is the row's value when the edit began, for its Cancel
+	editWas float64
+	sub     int // subNone / subMatch / subPick
+	pick    pickState
+	wpick   bool // the workspace picker (BUS pane) is open
+	focus   bool // the plot takes the whole screen (DISPLAY switches it)
+	// adj2: Adjust does the view's second job (its push toggles it: the
+	// eye's sample point, a stream's transcript, the fine marker; the view
+	// list's F5 BUS's next match); else its first.
+	adj2 bool
+	// vlist: the view list is open (F2 or F3 again), until vlistUnt
+	vlist    bool
+	vlistUnt time.Time
+	curTurnT time.Time // the last cursor detent, to tell slow from quick
 
 	flashRow   string // the F-key flash, tied to its row
 	flashI     int
 	flashUntil time.Time
 
-	adj      string // SCOPE: the number row Adjust tunes (the last one set in a sheet)
-	adjT     time.Time
+	adj      string    // the number row set last in a sheet: SCOPE's Adjust tunes it once pushed
+	adjT     time.Time // when Adjust last tuned or took it
+	adjHeld  bool      // SCOPE's Adjust push took it (adjTarget)
 	zoomLast int
 	// the zoom of the axis not shown: SPECTRUM's while in another workspace,
 	// the time views' while in SPECTRUM (enterWSLocked); 0 none

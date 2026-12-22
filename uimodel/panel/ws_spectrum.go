@@ -220,7 +220,7 @@ func peakStep(peaks []Peak, f, tol float64, dir, steps int) (int, bool) {
 	return 0, false
 }
 
-// specFine is Position's second job in SPECTRUM: the marker bin by bin
+// specFine is Adjust's second job in SPECTRUM: the marker bin by bin
 // (Bode: point).
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-213
 func (c *Controller) specFine(dir, n int) {
@@ -241,8 +241,9 @@ func (c *Controller) specFine(dir, n int) {
 	c.mu.Unlock()
 }
 
-// specDelta is the Adjust push in SPECTRUM: a delta reference at the marker,
-// or off.
+// specDelta is the view list's F5 on the FFT and the waterfall and the Adjust
+// push on Bode: a delta reference at the marker, or off. SOUND's push runs
+// its page.
 // TRLC-LINKS: REQ-DSO-216
 func (c *Controller) specDelta() {
 	s := c.snap()
@@ -282,7 +283,7 @@ func (c *Controller) specDelta() {
 		return
 	}
 	c.ui.specRef, c.ui.specRefDB, c.ui.specRefSet = f, db, true
-	c.toastLocked("Delta reference at "+si(f, "Hz")+" (push again: off)", 1500*time.Millisecond)
+	c.toastLocked("Delta reference at "+si(f, "Hz")+" ("+c.viewActHow(s)+": off)", 1500*time.Millisecond)
 }
 
 // specLargest is the VIEW sheet's Marker row: the marker back to the
@@ -363,7 +364,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	u := &s.ui
 	p := &wsview.SpecPane{BodeIdx: -1, BodeRef: -1, Ch: s.fftSrc}
 	p.Title = "SPECTRUM"
-	p.Again = join("F3 again: ", viewName(nextSpecView(s.viewMode)))
+	p.Again = againText(wsview.Spectrum, viewName(nextSpecView(s.viewMode)))
 	if s.viewMode == viewBode {
 		c.bodePane(s, p)
 		if c.texts().frame { // the frame's title says Bode
@@ -463,11 +464,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		}
 		p.Marker = m
 	}
-	delta := "delta"
-	if u.specRefSet {
-		delta = "delta off"
-	}
-	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "peak"}, wsview.Seg{Key: ctlPush, Job: delta})
+	p.Tool = toolLine(s, adjustSegs(s)...)
 	if t.frame { // the range at the right end, the knob that sets it among the knobs
 		zoomed := s.zoom > 1 && s.viewMode == viewFFT
 		if p.Right = ""; ok {

@@ -311,7 +311,7 @@ func TestWorkspaceScreens(t *testing.T) {
 	pickKey(t, c, "Up")
 	press(t, c, "adjustpush") // edit mode on the row
 	r.shot("sheet_trig_edit")
-	press(t, c, "adjustpush", "menu")
+	press(t, c, "adjustpush", "menu", "adjustpush") // Adjust takes the level set
 	if v := r.shot("scope_adjust"); v.Scope == nil || !strings.HasPrefix(v.Scope.AdjustTag, "Adjust: Level") {
 		t.Fatalf("SCOPE Adjust tag %+v", v.Scope)
 	}

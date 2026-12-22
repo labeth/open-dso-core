@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -22,117 +24,228 @@ func toolText(c *Controller) string {
 	return strings.Join(s, " ")
 }
 
-// Horizontal Position moves the trigger position in every workspace (and
-// view); where a workspace has a second job its push switches Position to
-// it and back, the tool line saying which; SCOPE and COMPARE keep Zero.
+// Horizontal Position moves the trigger position in every workspace and view
+// and its push always centres it; a view's second thing to tune is Adjust's,
+// whose push switches to it and back, the tool line saying which.
 // TRLC-LINKS: REQ-DSO-213
 func TestPositionMovesTheTriggerInEveryWorkspace(t *testing.T) {
 	r := newViewRig(t)
 	c := r.c
 	uart := func() { r.show(uartFrame([]string{"AB\r\n", "Hi!\r\n", "OK\r\n"}, 460800, 100e-6, 100e-9, 20000)) }
 	uart()
-	type place struct {
-		name, keys, job string // job: the second Position job ("" none)
-	}
-	for _, p := range []place{
-		{"SCOPE", "f1", ""},
-		{"BUS packets", "f2 adjustpush", "next match"}, // entry detects nothing: the Adjust push does
-		{"BUS eye", "f2", "sample point"},
-		{"SPECTRUM FFT", "f3", "fine marker"},
-		{"SPECTRUM spectrogram", "f3", "fine marker"},
-		{"SPECTRUM Bode", "f3", "point"},
-		{"MEASURE", "f4", "cursor B"},
-		{"COMPARE", "f5", ""},
+	for _, p := range []struct {
+		name, keys, first, second string // Adjust's jobs ("" its push does something else)
+	}{
+		{"SCOPE", "f1", "", ""},
+		{"BUS packets", "f2 adjustpush", "", ""}, // entry detects nothing: the Adjust push does
+		{"BUS eye", "f2", "threshold", "sample point"},
+		{"SPECTRUM FFT", "f3", "peak", "fine marker"},
+		{"SPECTRUM waterfall", "f3", "peak", "fine marker"},
+		{"SPECTRUM Bode", "f3", "", ""},
+		{"MEASURE", "f4 adjustpush", "cursor A", "cursor B"},
+		{"SCOPE with cursors", "f1", "cursor A", "cursor B"},
+		{"COMPARE", "f5", "", ""},
 	} {
 		press(t, c, strings.Fields(p.keys)...)
 		uart()
 		r.eng.SetTrigPosFrac(0.5)
-		if strings.HasPrefix(p.name, "SPECTRUM") && p.name != "SPECTRUM FFT" {
-			// F3 again stepped the view: check it is the one named
-			want := map[string]int{"SPECTRUM spectrogram": viewSpectrogram, "SPECTRUM Bode": viewBode}[p.name]
-			if c.snap().viewMode != want {
-				t.Fatalf("%s: view %d", p.name, c.snap().viewMode)
-			}
-		}
-		if c.ui.posJob {
-			t.Fatalf("%s: Position starts on its second job", p.name)
-		}
-		if tl := toolText(c); !strings.Contains(tl, "Position:trigger position") {
+		if tl := toolText(c); !strings.Contains(tl, "Position:trigger position push:centre") {
 			t.Fatalf("%s: tool line %q", p.name, tl)
 		}
 		turn(c, "horizpos", 5)
 		if f := r.eng.Snapshot().TrigPosFrac; math.Abs(f-0.55) > 1e-9 {
 			t.Fatalf("%s: Position turned the trigger to %g, want 0.55", p.name, f)
 		}
-		if p.job == "" {
-			if tl := toolText(c); !strings.Contains(tl, "Position:trigger position push:centre") {
-				t.Fatalf("%s: tool line %q", p.name, tl)
-			}
+		centre := func(when string) {
+			t.Helper()
+			r.eng.SetTrigPosFrac(0.55)
 			press(t, c, "horizpospush")
-			if f := r.eng.Snapshot().TrigPosFrac; f != 0.5 {
-				t.Fatalf("%s: Zero left the trigger at %g", p.name, f)
+			if f := r.eng.Snapshot().TrigPosFrac; f != 0.5 || c.View().Notice != "Trigger to centre" {
+				t.Fatalf("%s%s: the push left the trigger at %g (%q)", p.name, when, f, c.View().Notice)
 			}
+		}
+		centre("")
+		if p.second == "" {
 			continue
 		}
-		if tl := toolText(c); !strings.Contains(tl, "Position:trigger position push:"+p.job) {
-			t.Fatalf("%s: tool line %q", p.name, tl)
+		for _, now := range [][2]string{{p.first, p.second}, {p.second, p.first}, {p.first, p.second}} {
+			if tl := toolText(c); !strings.HasPrefix(tl, "Adjust:"+now[0]+" push:"+now[1]) {
+				t.Fatalf("%s: tool line %q, want Adjust on the %s", p.name, tl, now[0])
+			}
+			centre(" with Adjust on the " + now[0])
+			press(t, c, "adjustpush")
+			if n := c.View().Notice; !strings.HasPrefix(n, "Adjust: "+now[1]) || !strings.Contains(n, "push: "+now[0]) {
+				t.Fatalf("%s: the push said %q", p.name, n)
+			}
 		}
-		press(t, c, "horizpospush")
-		if tl := toolText(c); !c.ui.posJob || !strings.Contains(tl, "Position:"+p.job+" push:trigger position") ||
-			!strings.Contains(c.View().Notice, "Position: "+p.job) {
-			t.Fatalf("%s: push: second job %v, tool line %q, notice %q", p.name, c.ui.posJob, tl, c.View().Notice)
-		}
-		turn(c, "horizpos", 2)
-		if f := r.eng.Snapshot().TrigPosFrac; math.Abs(f-0.55) > 1e-9 {
-			t.Fatalf("%s: the second job moved the trigger to %g", p.name, f)
-		}
-		press(t, c, "horizpospush")
-		if tl := toolText(c); c.ui.posJob || !strings.Contains(tl, "Position:trigger position push:"+p.job) {
-			t.Fatalf("%s: push again: second job %v, tool line %q", p.name, c.ui.posJob, tl)
-		}
-		if f := r.eng.Snapshot().TrigPosFrac; math.Abs(f-0.55) > 1e-9 {
-			t.Fatalf("%s: back to the trigger moved it to %g", p.name, f)
-		}
-		press(t, c, "horizpospush") // left on the second job: the next key resets it
+		press(t, c, "adjustpush") // back on the first for the next place
 	}
 }
 
-// The second job ends when the workspace or its view changes or a sheet
-// opens: Position is back on the trigger.
+// Wherever a menu, picker, editor or review is, the Position push centres
+// the trigger and changes nothing of the menu.
+// TRLC-LINKS: REQ-DSO-213, REQ-DSO-212
+func TestPositionPushCentresOverMenus(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	goRow(t, c, "trig.holdoff")
+	turn(c, "horizpos", 3)
+	hold := r.eng.Snapshot().HoldoffS
+	r.eng.SetTrigPosFrac(0.2)
+	press(t, c, "horizpospush")
+	if st := r.eng.Snapshot(); st.TrigPosFrac != 0.5 || st.HoldoffS != hold || hold == 0 {
+		t.Fatalf("on a sheet row: trigger at %g, holdoff %g (was %g)", st.TrigPosFrac, st.HoldoffS, hold)
+	}
+	for _, m := range modalStates() {
+		r := newViewRig(t)
+		m.open(t, r)
+		r.eng.SetTrigPosFrac(0.2)
+		toks := r.c.MatchEditor().Toks
+		tapKey(r.c, KeyHorizPosPush)
+		if u := r.c.snap().ui; r.eng.Snapshot().TrigPosFrac != 0.5 || !m.up(&u) || !reflect.DeepEqual(r.c.MatchEditor().Toks, toks) {
+			t.Fatalf("%s: trigger at %g, still open %v, tokens %v", m.name, r.eng.Snapshot().TrigPosFrac, m.up(&u), r.c.MatchEditor().Toks)
+		}
+	}
+}
+
+// A sheet row's factory value is F4 while it is edited; F1 brings back the
+// value the edit began with, F5 (or the push again) keeps the new one.
+// TRLC-LINKS: REQ-DSO-212
+func TestEditKeysCancelDefaultDone(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	_ = c.setHoldoff(1e-3)
+	goRow(t, c, "trig.holdoff")
+	hold := func() float64 { return r.eng.Snapshot().HoldoffS }
+	press(t, c, "adjustpush")
+	turn(c, "horizpos", 0)
+	pickKey(t, c, "Default")
+	if hold() != 0 || !c.snap().ui.edit {
+		t.Fatalf("Default: holdoff %g, still editing %v", hold(), c.snap().ui.edit)
+	}
+	pickKey(t, c, "Cancel")
+	if math.Abs(hold()-1e-3) > 1e-9 || c.snap().ui.edit {
+		t.Fatalf("Cancel: holdoff %g, editing %v", hold(), c.snap().ui.edit)
+	}
+	press(t, c, "adjustpush")
+	pickKey(t, c, "Default")
+	pickKey(t, c, "Done")
+	if hold() != 0 || c.snap().ui.edit {
+		t.Fatalf("Done: holdoff %g", hold())
+	}
+	goRow(t, c, "trig.mode")
+	press(t, c, "adjustpush")
+	turn(c, "adjust", 1)
+	if !r.eng.Snapshot().Norm {
+		t.Fatal("Adjust did not change the edited option")
+	}
+	pickKey(t, c, "Cancel")
+	if r.eng.Snapshot().Norm || c.snap().ui.edit {
+		t.Fatal("Cancel kept the option")
+	}
+}
+
+// Adjust is back on its first job when the workspace or its view changes or
+// a sheet opens.
 // TRLC-LINKS: REQ-DSO-213
-func TestPositionJobResets(t *testing.T) {
+func TestAdjustJobResets(t *testing.T) {
 	r := newViewRig(t)
 	c := r.c
 	r.show(toneFrame(""))
+	press(t, c, "f3")
 	on := func(what string) {
 		t.Helper()
-		press(t, c, "horizpospush")
-		if !c.ui.posJob {
-			t.Fatalf("%s: the push did not switch Position", what)
+		press(t, c, "adjustpush")
+		if !c.ui.adj2 {
+			t.Fatalf("%s: the push did not switch Adjust", what)
 		}
 	}
-	press(t, c, "f4")
-	on("MEASURE")
-	press(t, c, "f3")
-	if c.ui.posJob {
-		t.Fatal("a workspace switch kept the second job")
+	off := func(what string) {
+		t.Helper()
+		if c.ui.adj2 {
+			t.Fatalf("%s kept Adjust's second job", what)
+		}
 	}
-	on("SPECTRUM")
+	on("FFT")
 	press(t, c, "f3") // the next view
-	if c.ui.posJob {
-		t.Fatal("a view change kept the second job")
-	}
-	on("SPECTRUM spectrogram")
-	press(t, c, "menu")
-	press(t, c, "menu")
-	if c.ui.posJob || c.ui.ws != wsview.Spectrum {
-		t.Fatalf("a sheet kept the second job (ws %d)", c.ui.ws)
-	}
-	on("SPECTRUM again")
+	off("a view change")
+	on("waterfall")
+	press(t, c, "menu", "menu")
+	off("a sheet")
+	on("waterfall again")
 	press(t, c, "f4", "f3")
-	if c.ui.posJob {
-		t.Fatal("leaving and coming back kept the second job")
+	off("leaving and coming back")
+}
+
+// F2 and F3 again open the view list: the view shown is selected, F1..F4
+// show the view they name and only that one (Stream starts no stream on the
+// way to Visual), F5 is the view's action, Menu closes the list, and unused
+// it closes by itself.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-228
+func TestViewList(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	st := &countStream{}
+	c.SetDecodeStream(st)
+	r.show(uartFrame([]string{"Hi!\r\n"}, 460800, 100e-6, 100e-9, 20000))
+	_ = c.setDecProto(framecalc.ProtoUART)
+	tapKey(c, KeyF2)
+	for i, want := range busViews {
+		tapKey(c, KeyF2)
+		s := mustState(t, c, "BUS", "views")
+		for k := range 4 {
+			if s.FKeys[k].Label != busViews[k] || s.FKeys[k].Sel != (k == wsViewIndex(c.snap())) {
+				t.Fatalf("list %+v on view %s", s.FKeys, s.View)
+			}
+		}
+		if v := c.View(); v.Rail || v.Keys == nil || v.RailNote != nil {
+			t.Fatal("the list is not shown in place of the rail")
+		}
+		tapKey(c, softkeys[i])
+		if s := mustState(t, c, "BUS", "workspace"); s.View != want {
+			t.Fatalf("F%d showed %s, want %s", i+1, s.View, want)
+		}
+		if want != "Visual" && (st.starts > 0) != (want == "Stream") {
+			t.Fatalf("on %s the stream was started %d times", want, st.starts)
+		}
 	}
+	tapKey(c, KeyF2)
+	tapKey(c, KeyF1)
+	n := st.starts
+	tapKey(c, KeyF2)
+	tapKey(c, KeyF4) // Packets to Visual: past Stream
+	if st.starts != n {
+		t.Fatal("going to Visual started a stream")
+	}
+	tapKey(c, KeyF2)
+	tapKey(c, KeyMenu)
+	mustState(t, c, "BUS", "workspace")
+	tapKey(c, KeyF2)
+	r.clk.advance(viewListFor)
+	mustState(t, c, "BUS", "workspace")
+	tapKey(c, KeyF3)
+	mustState(t, c, "SPECTRUM", "workspace")
+	r.show(toneFrame(""))
+	tapKey(c, KeyF3)
+	if k := c.PanelStatus().FKeys[4]; k.Label != "Delta" {
+		t.Fatalf("FFT's F5 %+v", k)
+	}
+	tapKey(c, KeyF5)
+	if !c.snap().ui.specRefSet {
+		t.Fatalf("Delta set no reference (%q)", c.View().Notice)
+	}
+}
+
+// countStream counts the streams started.
+type countStream struct {
+	fakeStream
+	starts int
+}
+
+// TRLC-LINKS: REQ-DSO-228
+func (s *countStream) Start(engine.SerialParams, engine.StreamTrigger, int, string) error {
+	s.starts++
+	return nil
 }
 
 // The byte picker: the Adjust push triggers on the highlighted byte (the
@@ -152,7 +265,7 @@ func TestPickerAdjustPushTriggers(t *testing.T) {
 	if st := c.PanelStatus(); st.Mode != "picker" {
 		t.Fatalf("Adjust push: mode %s", st.Mode)
 	}
-	if tl := toolText(c); tl != "Adjust:byte push:trigger on them Position:byte push:back to start Menu:back" {
+	if tl := toolText(c); tl != "Adjust:byte push:trigger on them Position:byte push:centre Menu:back" {
 		t.Fatalf("picker tool line %q", tl)
 	}
 	press(t, c, "adjustpush")
@@ -208,7 +321,7 @@ func TestVisualHasNoPacketKnobs(t *testing.T) {
 		t.Fatalf("view %s, want Visual", st.View)
 	}
 	// what the tool line says the knobs do here: Position's jobs, no sheet row
-	if st := c.PanelStatus(); st.Again != "F2 again: Packets" || strings.Contains(fmt.Sprint(st.Tool), "sheet") {
+	if st := c.PanelStatus(); st.Again != "F2 again: "+viewsAgain || strings.Contains(fmt.Sprint(st.Tool), "sheet") {
 		t.Fatalf("Visual's tool line %v, again %q", st.Tool, st.Again)
 	}
 	c.amu.Lock()
@@ -226,8 +339,8 @@ func TestVisualHasNoPacketKnobs(t *testing.T) {
 		t.Fatalf("Adjust push in Visual: mode %s view %s", st.Mode, st.View)
 	}
 	press(t, c, "horizpospush")
-	if tl := toolText(c); strings.Contains(tl, "next match") || c.ui.posJob {
-		t.Fatalf("Position in Visual: %q (second job %v)", tl, c.ui.posJob)
+	if tl := toolText(c); strings.Contains(tl, "next match") || c.ui.adj2 {
+		t.Fatalf("Position in Visual: %q (second job %v)", tl, c.ui.adj2)
 	}
 	press(t, c, "f2")
 	uart()

@@ -298,23 +298,64 @@ func TestFrameNumbers(t *testing.T) {
 	}
 }
 
-// SCOPE's Adjust always has a job on the instrument's frame: the holdoff
-// until a sheet's number is set.
+// SCOPE's Adjust turns nothing until its push takes the number set last in
+// a sheet: a bumped knob changes no setting, and says how to give it a job.
+// The push again, or 10 s without a turn, lets go; the tool line says which.
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-309
-func TestScopeAdjustIsHoldoff(t *testing.T) {
-	c, eng, _ := newC(t)
-	tool := c.View().Scope.Tool
-	if len(tool) == 0 || tool[0].Job != "Holdoff Off" {
-		t.Fatalf("tool line %+v", tool)
+func TestScopeAdjustIsFreeUntilPushed(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	r.show(toneFrame(""))
+	free := func(when string) {
+		t.Helper()
+		before := r.eng.Snapshot()
+		turn(c, "adjust", 1)
+		if after := r.eng.Snapshot(); after.HoldoffS != before.HoldoffS || after.TrigCode != before.TrigCode {
+			t.Fatalf("%s: a bumped Adjust changed the holdoff %g to %g, the level %d to %d", when, before.HoldoffS, after.HoldoffS, before.TrigCode, after.TrigCode)
+		}
+		if n := c.View().Notice; !strings.HasPrefix(n, "Adjust is free") {
+			t.Fatalf("%s: notice %q", when, n)
+		}
 	}
-	turn(c, "adjust", 1)
-	if got := eng.Snapshot().HoldoffS; !(got > 0) {
-		t.Errorf("Adjust turned: holdoff %g", got)
+	if tl := toolText(c); !strings.HasPrefix(tl, "Adjust:no job here Position:") {
+		t.Fatalf("nothing set yet: %q", tl)
 	}
+	free("nothing set yet")
+	press(t, c, "adjustpush") // nothing to take: a notice, no menu
+	if n := c.View().Notice; !strings.HasPrefix(n, "Adjust is free") || c.snap().ui.open {
+		t.Fatalf("push with nothing set: %q", n)
+	}
+	goRow(t, c, "trig.holdoff")
+	pickKey(t, c, "Up")
+	press(t, c, "menu")
+	if tl := toolText(c); !strings.HasPrefix(tl, "Adjust:no job here push:take Holdoff ") {
+		t.Fatalf("a value was set: %q", tl)
+	}
+	free("a value was set")
+	take := func() {
+		t.Helper()
+		press(t, c, "adjustpush")
+		if tl := toolText(c); !strings.HasPrefix(tl, "Adjust:Holdoff ") || !strings.Contains(tl, " push:let go ") {
+			t.Fatalf("taken: %q", tl)
+		}
+		h := r.eng.Snapshot().HoldoffS
+		turn(c, "adjust", 1)
+		if r.eng.Snapshot().HoldoffS <= h {
+			t.Fatal("Adjust does not turn the value it took")
+		}
+	}
+	take()
 	press(t, c, "adjustpush")
-	if st := c.PanelStatus(); st.Sheet.Row == nil || st.Sheet.Row.ID != "trig.holdoff" {
-		t.Errorf("Adjust pushed: %+v", st.Sheet)
+	free("let go")
+	take()
+	r.clk.advance(9 * time.Second)
+	turn(c, "adjust", 1) // in use: held on
+	r.clk.advance(9 * time.Second)
+	if tl := toolText(c); !strings.HasPrefix(tl, "Adjust:Holdoff ") {
+		t.Fatalf("let go while in use: %q", tl)
 	}
+	r.clk.advance(2 * time.Second)
+	free("10 s unused")
 }
 
 // The S/DIV push on the FFT zooms onto the marker with room for its
@@ -350,23 +391,23 @@ func TestSpectrumZoomsOntoTheMarker(t *testing.T) {
 	}
 }
 
-// Leaving a sheet gives Position back to the trigger position, and to the
-// pan while zoomed, whatever job it had before.
+// Position keeps its job, the trigger position or the pan while zoomed,
+// with Adjust on a cursor and after a sheet.
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-309
 func TestLeavingASheetReturnsPosition(t *testing.T) {
 	r := newViewRig(t)
 	c := r.c
 	r.show(toneFrame(""))
-	press(t, c, "f4", "adjustpush", "horizpospush") // cursors on, Position on cursor B
-	if tl := toolText(c); !strings.Contains(tl, "Position:cursor B") {
-		t.Fatalf("Position is not on cursor B: %q", tl)
+	press(t, c, "f4", "adjustpush", "adjustpush") // cursors on, Adjust on cursor B
+	if tl := toolText(c); !strings.Contains(tl, "Adjust:cursor B push:cursor A Position:trigger position push:centre") {
+		t.Fatalf("Adjust is not on cursor B: %q", tl)
 	}
 	press(t, c, "menu", "menu")
 	if tl := toolText(c); !strings.Contains(tl, "Position:trigger position") {
 		t.Errorf("after the sheet: %q", tl)
 	}
 	c.zoomToggle()
-	press(t, c, "horizpospush", "menu", "menu")
+	press(t, c, "menu", "menu")
 	if tl := toolText(c); !strings.Contains(tl, "Position:zoom position") {
 		t.Errorf("after the sheet, zoomed: %q", tl)
 	}

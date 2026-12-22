@@ -13,7 +13,9 @@ import (
 
 // Settings sheets (REQ-DSO-212): full screen, every option written out.
 // S/DIV turns the tab, Adjust moves the row, F1..F5 pick the highlighted
-// row's choices, Position changes the row directly and its push resets it.
+// row's choices, Position changes the row directly. The Adjust push edits the
+// row: Adjust then changes it, F1 cancels (the value it had comes back), F4
+// is its factory value and F5 is done.
 // Menu On/Off and the dedicated keys open and close them; the key that
 // opened a tab closes it. Actions run only from their labelled F-key.
 
@@ -106,7 +108,7 @@ func (c *Controller) closeSheetLocked() {
 func (c *Controller) openSheetLocked(ti int, via string) {
 	c.closePickLocked()
 	c.leaveModesLocked()
-	c.ui.posJob = false // Position is back on the trigger when the sheet closes
+	c.ui.adj2, c.ui.vlist = false, false // Adjust is back on its first job when the sheet closes
 	c.ui.open, c.ui.tab, c.ui.via = true, ti, via
 }
 
@@ -188,9 +190,79 @@ func (c *Controller) sheetKeys(s *sv) (string, []fkey) {
 	r := curRow(u)
 	title := strings.ToUpper(r.label)
 	if u.edit {
-		title = "EDIT " + title
+		return "EDIT " + title, c.editKeys(s, r)
 	}
 	return title, c.rowKeys(s, r)
+}
+
+// openEdit begins editing row r, keeping its value for Cancel.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) openEdit(s *sv, r *row) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ui.edit = true
+	switch r.kind { //nolint:exhaustive // only these are edited
+	case wsview.Enum:
+		c.ui.editWas = float64(r.get(s))
+	case wsview.Number:
+		c.ui.editWas = r.val(s)
+	}
+}
+
+// endEdit ends editing the row.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) endEdit() {
+	c.mu.Lock()
+	c.ui.edit = false
+	c.mu.Unlock()
+}
+
+// editKeys are the F-keys while a row is edited: Cancel, its factory value,
+// Done.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) editKeys(s *sv, r *row) []fkey {
+	was := s.ui.editWas
+	old := ""
+	if r.kind == wsview.Number {
+		old = r.format(s, was)
+	} else {
+		for _, o := range r.options(s) {
+			if o.v == int(was) {
+				old = o.t
+			}
+		}
+	}
+	cancel := func() error {
+		c.endEdit()
+		var err error
+		if r.kind == wsview.Number {
+			err = r.setNumber(c, c.snap(), was)
+		} else if r.get(c.snap()) != int(was) {
+			err = r.setEnum(c, c.snap(), int(was))
+		}
+		if err == nil {
+			c.toast("Cancelled: "+r.label+" as it was", noticeFor)
+		}
+		return err
+	}
+	out := []fkey{
+		{label: "Cancel", value: "back to " + old, run: cancel},
+		{},
+		{},
+		{},
+		{label: "Done", value: r.valueText(s), run: func() error { c.endEdit(); c.setAdjTarget(r); return nil }},
+	}
+	if r.def != nil {
+		out[3] = fkey{label: "Default", value: "factory value", run: func() error {
+			if err := r.def(c); err != nil {
+				return err
+			}
+			c.setAdjTarget(r)
+			c.toast(r.label+": default", 900*time.Millisecond)
+			return nil
+		}}
+	}
+	return out
 }
 
 // rowKeys are a row's F-key choices: options, Down/Up and presets, actions,
@@ -275,7 +347,6 @@ func (c *Controller) sheetPressF(i int) {
 	r := curRow(&s.ui)
 	c.mu.Lock()
 	if s.ui.sub == subNone {
-		c.ui.edit = false
 		c.ui.flashRow, c.ui.flashI, c.ui.flashUntil = r.id, i, c.now().Add(350*time.Millisecond)
 	}
 	c.mu.Unlock()
@@ -304,8 +375,8 @@ func (c *Controller) noKeyHere(i int) {
 // setAdjTarget makes a number row SCOPE's Adjust target (the last value set).
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
 func (c *Controller) setAdjTarget(r *row) {
-	if r.kind != wsview.Number {
-		return
+	if r.kind != wsview.Number || c.texts().frame && (r.id == cursorRowID(0) || r.id == cursorRowID(1)) {
+		return // the cursors are Adjust's while they are on: they are no last value
 	}
 	c.mu.Lock()
 	c.ui.adj = r.id
@@ -423,39 +494,10 @@ func (c *Controller) sheetAdjustPush() {
 	case wsview.Bytes:
 		c.openMatchSub()
 	default:
-		c.mu.Lock()
-		c.ui.edit = !c.ui.edit
-		c.mu.Unlock()
+		if s.ui.edit {
+			c.endEdit()
+			return
+		}
+		c.openEdit(s, r)
 	}
-}
-
-// sheetPositionPush is Position push (Zero) with a sheet open: the row back
-// to its factory value.
-// TRLC-LINKS: REQ-DSO-212
-func (c *Controller) sheetPositionPush() {
-	c.mu.Lock()
-	sub := c.ui.sub
-	c.mu.Unlock()
-	switch sub {
-	case subMatch:
-		c.matchClear()
-		return
-	case subPick:
-		c.mu.Lock()
-		c.ui.pick.start = c.ui.pick.first
-		c.mu.Unlock()
-		return
-	}
-	s := c.snap()
-	r := curRow(&s.ui)
-	if r.def == nil {
-		c.toast("Nothing to reset on this row", 1000*time.Millisecond)
-		return
-	}
-	if err := r.def(c); err != nil {
-		c.toast(err.Error(), 2000*time.Millisecond)
-		return
-	}
-	c.setAdjTarget(r)
-	c.toast(r.label+": default", 900*time.Millisecond)
 }

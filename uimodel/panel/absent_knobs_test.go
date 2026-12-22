@@ -16,16 +16,15 @@ func TestAbsentViewsKnobsSayWhy(t *testing.T) {
 	c.stream = nil
 	c.hw = absentHW{why: map[string]string{featSound: "WHY-SOUND", featStream: "WHY-STREAM"}}
 	r.show(toneFrame(""))
-	boardKey(c, KeyF3, KeyF3, KeyF3, KeyF3)
+	boardKey(c, KeyF3, KeyF3, KeyF4) // SPECTRUM's view list: SOUND
 	if c.snap().hasSound || c.snap().hasStream {
 		t.Fatal("the rig has a stream")
 	}
 	snd := c.snd.Settings()
 	for name, do := range map[string]func(){
-		"Adjust":        func() { boardKnob(c, KnobAdjust, 1) },
-		"Position":      func() { boardKnob(c, KnobHorizPos, 1) },
-		"Adjust push":   func() { boardKey(c, KeyAdjustPush) },
-		"Position push": func() { boardKey(c, KeyHorizPosPush) },
+		"Adjust":      func() { boardKnob(c, KnobAdjust, 1) },
+		"Position":    func() { boardKnob(c, KnobHorizPos, 1) },
+		"Adjust push": func() { boardKey(c, KeyAdjustPush) },
 	} {
 		c.toast("", 0)
 		do()
@@ -36,7 +35,7 @@ func TestAbsentViewsKnobsSayWhy(t *testing.T) {
 	if c.snd.Settings() != snd {
 		t.Errorf("SOUND's settings changed: %+v", c.snd.Settings())
 	}
-	boardKey(c, KeyF2, KeyF2, KeyF2)
+	boardKey(c, KeyF2, KeyF2, KeyF3) // BUS's view list: Stream
 	trig := c.decTrig
 	boardKnob(c, KnobAdjust, 1)
 	if n := c.PanelStatus().Notice; c.decTrig != trig || !strings.Contains(n, "WHY-STREAM") {

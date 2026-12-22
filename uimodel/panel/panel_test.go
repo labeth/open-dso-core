@@ -573,7 +573,9 @@ func withClock(c *Controller) *testClock {
 	return k
 }
 
-// press runs physical buttons by their API names, as the panel does.
+// press runs physical buttons by their API names, as the panel does. F2 or
+// F3 again opens the view list: here it goes on to the next view with the
+// F-key beside it (tapKey leaves the list open).
 // TRLC-LINKS: REQ-DSO-135
 func press(t *testing.T, c *Controller, names ...string) {
 	t.Helper()
@@ -584,6 +586,16 @@ func press(t *testing.T, c *Controller, names ...string) {
 		}
 		c.button(code)
 		c.keyUp(code) // a press is a press and a release
+		pickNextView(c)
+	}
+}
+
+// pickNextView chooses the view after the one shown where the view list is
+// open.
+// TRLC-LINKS: REQ-DSO-211
+func pickNextView(c *Controller) {
+	if s := c.snap(); s.ui.listing(s.now) {
+		tapKey(c, softkeys[(wsViewIndex(s)+1)%4])
 	}
 }
 

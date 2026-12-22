@@ -339,7 +339,7 @@ func (c *Controller) showBusView(stream bool) {
 		c.enterWSLocked(wsview.Bus)
 	}
 	if stream != c.ui.busStream {
-		c.ui.posJob = false
+		c.ui.adj2 = false
 	}
 	if stream {
 		c.ui.busEye, c.ui.busVisual = false, false // BUS shows one view
@@ -399,7 +399,7 @@ func (c *Controller) streamAdjustPush() {
 	}
 }
 
-// streamScrollJob is Position's push in BUS Stream: on, Position scrolls the
+// streamScrollJob is the Adjust push in BUS Stream: on, Adjust scrolls the
 // transcript (a stopped stream's list opens on its trigger line); off, the
 // transcript follows the newest lines again.
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-228

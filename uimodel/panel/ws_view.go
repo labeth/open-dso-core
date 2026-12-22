@@ -94,7 +94,12 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 		return v
 	}
 	v.Layout = wsview.Layout{MenuW: 30, PlotTop: wsDefs[u.ws].plotTop, Shell: true, Focus: u.focus, Skin: s.skin, Typeface: s.typeface}
-	v.Rail = !u.wpick
+	listing := u.listing(s.now)
+	v.Rail = !u.wpick && !listing
+	if listing {
+		v.Layout.MenuW = 116
+		v.Keys = keyColumn(wsview.Names[u.ws]+" VIEW", 12, c.viewKeys(s), -1)
+	}
 	if v.Rail && s.now.Before(u.noteUntil) {
 		v.RailNote = &wsview.Note{WS: u.noteWS, Head: u.noteHead, Text: u.noteText}
 	}
@@ -344,7 +349,7 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 	}
 	switch {
 	case u.edit:
-		sd.Hints = []wsview.Span{{Text: "EDITING", Col: wsview.Amber}, dim("Turn Adjust: change"), dim("Push Adjust: done")}
+		sd.Hints = []wsview.Span{{Text: "EDITING", Col: wsview.Amber}, dim("Turn Adjust: change"), dim("Push Adjust or F5: done"), dim("F1: cancel  F4: default")}
 	case r.kind == wsview.Action || r.kind == wsview.Slot:
 		sd.Hints = []wsview.Span{dim("F1..F5: run (beside the keys)"), dim("Nothing to edit here"), dim("Adjust: other rows")}
 	case r.kind == wsview.Bytes:
@@ -365,7 +370,7 @@ func sheetHint(s *sv, t *tab) wsview.Span {
 	case u.sub != subNone:
 		return wsview.Span{Text: "Menu On/Off: close and discard   S/DIV: other tab (discard)", Col: wsview.Dim}
 	case u.edit:
-		return wsview.Span{Text: join("EDIT: turn Adjust to change, push Adjust when done      ", back), Col: wsview.Amber}
+		return wsview.Span{Text: join("EDIT: turn Adjust to change, push it when done   F1: cancel   ", back), Col: wsview.Amber}
 	}
 	closer := t.key
 	if t.id == "cmp" || t.id == "sys" {
@@ -452,7 +457,7 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 		if s.curOn {
 			out = append(out, wsview.Span{Text: cursorDelta(s), Col: wsview.Amber})
 		} else {
-			out = append(out, dim("Cursors off: pick Time or Volts above (MEASURE: Adjust push)"))
+			out = append(out, dim("Cursors off: pick Time or Volts above"))
 		}
 	case "bus":
 		c.amu.Lock()
@@ -544,14 +549,27 @@ func (c *Controller) scopePane(s *sv) *wsview.ScopePane {
 	p := &wsview.ScopePane{}
 	p.Title = wsview.Names[wsview.Scope]
 	p.Again = join("F1 again: ", viewName(choose(s.viewMode == viewYT, viewXY, viewYT)))
-	adj := wsview.Seg{Key: ctlAdjust, Job: "nothing to tune"}
-	if r := adjTarget(s); r != nil {
+	head := []wsview.Seg{{Key: ctlAdjust, Job: "no job here"}}
+	r := adjTarget(s)
+	if r != nil {
 		v := r.valueText(s)
 		p.AdjustTag = cut(join("Adjust: ", r.label, " ", v), 38)
 		p.Hot = s.now.Sub(s.ui.adjT) < 1500*time.Millisecond
-		adj.Job = join(r.label, " ", v)
+		head[0].Job = join(r.label, " ", v)
 	}
-	p.Tool = toolLine(s, adj)
+	if s.frame {
+		switch {
+		case s.curOn:
+			head = adjustSegs(s)
+		case r != nil:
+			head = append(head, wsview.Seg{Key: ctlPush, Job: "let go"})
+		default:
+			if l := lastValue(s); l != nil {
+				head = append(head, wsview.Seg{Key: ctlPush, Job: join("take ", l.label)})
+			}
+		}
+	}
+	p.Tool = toolLine(s, head...)
 	return p
 }
 
@@ -561,7 +579,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	u := &s.ui
 	p := &wsview.BusPane{}
 	p.Title = "BUS"
-	p.Again = "F2 again: Eye diagram"
+	p.Again = againText(wsview.Bus, "Eye diagram")
 	zoomJob := "on packet"
 	if s.zoom > 1 {
 		zoomJob = "zoom off"
@@ -717,7 +735,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	// the strip: the selected packet boxed (found by its message), matches ticked
 	p.Marks, p.MarksGen = marks, marksGen
 	p.SelNum = sel + 1
-	p.Tool = append(toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "packet"}, wsview.Seg{Key: ctlPush, Job: "pick bytes"}), wsview.Seg{Key: "Zoom", Job: zoomJob})
+	p.Tool = append(toolLine(s, wsview.Seg{Key: ctlAdjust, Job: choose(u.adj2, "next match", "packet")}, wsview.Seg{Key: ctlPush, Job: "pick bytes"}), wsview.Seg{Key: "Zoom", Job: zoomJob})
 	return p
 }
 
@@ -922,7 +940,7 @@ func (c *Controller) streamPane(s *sv) *wsview.BusPane {
 func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	u := &s.ui
 	p := &wsview.BusPane{Off: true}
-	p.Title, p.Again = "BUS", "F2 again: "+busViewNext(u)
+	p.Title, p.Again = "BUS", againText(wsview.Bus, busViewNext(u))
 	stops := streamStopText(s.decTrig, s.decValue)
 	switch {
 	case u.busDetecting:
@@ -970,7 +988,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	p.Right = "stops " + stops
 	v, _ := c.StreamStatus()
 	head, col := "STARTING", wsview.Amber
-	push, again := "stop", "Run/Stop or push Adjust: stop - the record goes on screen"
+	push, again := "stop", "Run/Stop: stop - the record goes on screen"
 	switch v.State {
 	case streamwire.Streaming:
 		head, col = "STREAMING", wsview.Text
@@ -983,7 +1001,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	case streamwire.Idle, streamwire.Starting: // STARTING (above)
 	}
 	if s.streamStopped {
-		push, again = "stream again", "Run/Stop or push Adjust: stream again"
+		push, again = "stream again", "Run/Stop: stream again"
 	}
 	p.Msg = []wsview.Span{
 		{Text: head, Col: wsview.Text},
@@ -997,9 +1015,8 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 		p.Msg = append(p.Msg, wsview.Span{Text: cut(v.Note, 120), Col: wsview.Amber})
 	}
 	p.Msg = append(p.Msg, wsview.Span{Text: again, Col: wsview.Dim},
-		wsview.Span{Text: "Adjust: what stops it (an error, the Stream value, by hand)", Col: wsview.Dim})
-	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "stops " + [3]string{"on error", "on value", "by hand"}[mod3(s.decTrig)]},
-		wsview.Seg{Key: ctlPush, Job: push})
+		wsview.Span{Text: "Adjust: what stops it (an error, the Stream value, by hand); pushed: scroll the transcript", Col: wsview.Dim})
+	p.Tool = append(toolLine(s, adjustSegs(s)...), wsview.Seg{Key: "Run/Stop", Job: push})
 	if s.streamStopped {
 		zoom := "list"
 		if s.streamList {
@@ -1036,7 +1053,7 @@ func plural(n int, w string) string {
 func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	u := &s.ui
 	p := &wsview.EyePane{}
-	p.Title, p.Again = "BUS", "F2 again: Stream"
+	p.Title, p.Again = "BUS", againText(wsview.Bus, labelStream)
 	zoomed := s.zoom > 1
 	c.amu.Lock()
 	a := &c.ana
@@ -1070,7 +1087,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	if zoomed {
 		zoomJob = "zoom off"
 	}
-	p.Tool = append(toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "threshold"}, wsview.Seg{Key: ctlPush, Job: "clear eye"}), wsview.Seg{Key: "Zoom", Job: zoomJob})
+	p.Tool = append(toolLine(s, adjustSegs(s)...), wsview.Seg{Key: "Zoom", Job: zoomJob})
 	if !ok {
 		p.Why = why
 		if p.Why == "" {
@@ -1191,7 +1208,7 @@ func decodeRateHint(tdivs []float64, err string, tdiv float64, serial bool, matc
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-281
 func visualPane(s *sv) *wsview.VisualPane {
 	p := &wsview.VisualPane{}
-	p.Title, p.Again = "BUS", "F2 again: "+busViewNext(&s.ui)
+	p.Title, p.Again = "BUS", againText(wsview.Bus, busViewNext(&s.ui))
 	p.Tool = idleTool(s)
 	if !busDecoding(s) {
 		p.Tool = toolLine(s, wsview.Seg{Key: "Adjust push", Job: "detect the bus"})

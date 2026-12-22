@@ -37,6 +37,7 @@ const (
 	ctlAdjust   = "Adjust"
 	ctlPosition = "Position"
 	ctlPush     = "push"
+	jobCentre   = "centre" // the Position push, everywhere
 )
 
 // The remote's calls that are not sheet rows, as SetResult.Row names them.
@@ -177,6 +178,8 @@ func (c *Controller) status(s *sv) Status {
 		st.Mode = "picker"
 	case u.open:
 		st.Mode = "sheet"
+	case u.listing(s.now):
+		st.Mode = "views" // F2 or F3 again: the F-keys choose the view
 	default:
 		st.Mode = rowWorkspace
 	}
@@ -205,10 +208,13 @@ func (c *Controller) status(s *sv) Status {
 			rm.Text = "" // a live status (a mask test's counts, the stack's): /api/sheets has it
 		}
 		st.Sheet.Row = &rm
-		st.Tool = []ToolSeg{{Knob: "S/DIV", Job: "tab"}, {Knob: ctlAdjust, Job: "row"}, {Knob: ctlPush, Job: "edit"}, {Knob: ctlPosition, Job: "change the row"}, {Knob: ctlPush, Job: "default"}}
+		st.Tool = []ToolSeg{{Knob: "S/DIV", Job: "tab"}, {Knob: ctlAdjust, Job: "row"}, {Knob: ctlPush, Job: "edit"}, {Knob: ctlPosition, Job: "change the row"}, {Knob: ctlPush, Job: jobCentre}}
+		if u.edit {
+			st.Tool[1].Job, st.Tool[2].Job = "change the value", "done"
+		}
 		switch u.sub {
 		case subMatch:
-			st.Tool = []ToolSeg{{Knob: ctlAdjust, Job: "key"}, {Knob: ctlPush, Job: "type"}, {Knob: ctlPosition, Job: "cursor"}, {Knob: ctlPush, Job: actClear}}
+			st.Tool = []ToolSeg{{Knob: ctlAdjust, Job: "key"}, {Knob: ctlPush, Job: "type"}, {Knob: ctlPosition, Job: "cursor"}, {Knob: ctlPush, Job: jobCentre}}
 		case subPick:
 			st.Tool = pickTool
 		}
@@ -239,7 +245,7 @@ func (c *Controller) status(s *sv) Status {
 }
 
 // pickTool is the byte picker's tool line.
-var pickTool = []ToolSeg{{Knob: ctlAdjust, Job: "byte"}, {Knob: ctlPush, Job: "trigger on them"}, {Knob: ctlPosition, Job: "byte"}, {Knob: ctlPush, Job: "back to start"}, {Knob: "Menu", Job: "back"}}
+var pickTool = []ToolSeg{{Knob: ctlAdjust, Job: "byte"}, {Knob: ctlPush, Job: "trigger on them"}, {Knob: ctlPosition, Job: "byte"}, {Knob: ctlPush, Job: jobCentre}, {Knob: "Menu", Job: "back"}}
 
 // paneTool is the tool line in workspace mode (SCOPE's from its Adjust tag).
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
@@ -262,6 +268,8 @@ func paneTool(s *sv, v wsview.View) ([]ToolSeg, string) {
 		p = &v.Cmp.Pane
 	case v.Visual != nil:
 		p = &v.Visual.Pane
+	case v.Scope != nil && s.frame:
+		p = &v.Scope.Pane
 	}
 	if p != nil {
 		var out []ToolSeg
@@ -930,14 +938,14 @@ func (c *Controller) RemoteKnob(name string, dir, steps int, nomenu bool) SetRes
 const maxRemoteSteps = 1 << 16
 
 // adjustOpensMenu: the Adjust push opens a menu on the LCD in this
-// workspace: SCOPE's opens its target row's sheet, BUS's the byte picker
-// while it decodes packets.
+// workspace: BUS's the byte picker while it decodes packets, on the touch
+// layout SCOPE's its target row's sheet.
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-220
 func (c *Controller) adjustOpensMenu() bool {
 	s := c.snap()
 	switch {
 	case s.ui.ws == wsview.Scope:
-		return true
+		return !s.frame
 	case busPackets(&s.ui):
 		return busDecoding(s)
 	}
@@ -953,7 +961,7 @@ func (c *Controller) remoteWaits(autoset, nomenu bool) string {
 		return autosetRefusal
 	}
 	c.mu.Lock()
-	menu := c.ui.open || c.ui.wpick
+	menu := c.ui.menuUp(c.now())
 	c.mu.Unlock()
 	if nomenu && menu {
 		return menuRefusal

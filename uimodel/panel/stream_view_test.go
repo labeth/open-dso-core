@@ -138,10 +138,10 @@ func TestBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 		t.Fatalf("Stream row %q in the Stream view", got)
 	}
 	v := c.View()
-	if v.Bus == nil || !v.Bus.Stream || !strings.HasPrefix(v.Bus.Caption, "UART 460") || v.Bus.Again != "F2 again: Visual" || v.Bus.Msg[0].Text != "STREAMING" {
+	if v.Bus == nil || !v.Bus.Stream || !strings.HasPrefix(v.Bus.Caption, "UART 460") || v.Bus.Again != "F2 again: "+viewsAgain || v.Bus.Msg[0].Text != "STREAMING" {
 		t.Fatalf("Stream pane %+v", v.Bus)
 	}
-	if tl := toolText(c); !strings.Contains(tl, "Adjust:stops on value push:stop Position:trigger position push:transcript") {
+	if tl := toolText(c); !strings.Contains(tl, "Adjust:stops on value push:transcript Position:trigger position push:centre Run/Stop:stop") {
 		t.Fatalf("Stream tool line %q", tl)
 	}
 	// Adjust: what stops it; a stream under way starts again with it
@@ -149,19 +149,19 @@ func TestBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 	if n, _ := rs.counts(); n != 2 || rs.last().trig != engine.StreamManual || rowText(c, "bus.stream_trigger") != "By hand" {
 		t.Fatalf("Adjust: %d starts, last %+v", n, rs.last())
 	}
-	// the Adjust push stops it (the record to the display), again streams again
-	press(t, c, "adjustpush")
-	if rs.Active() || !strings.Contains(toolText(c), "push:stream again") || !strings.Contains(toolText(c), "Zoom:list") {
-		t.Fatalf("Adjust push did not stop the stream: %q", toolText(c))
+	// Run/Stop stops it (the record to the display), again streams again
+	press(t, c, "runstop")
+	if rs.Active() || !strings.Contains(toolText(c), "Run/Stop:stream again") || !strings.Contains(toolText(c), "Zoom:list") {
+		t.Fatalf("Run/Stop did not stop the stream: %q", toolText(c))
 	}
-	press(t, c, "adjustpush")
+	press(t, c, "runstop")
 	if n, _ := rs.counts(); n != 3 || !rs.Active() {
-		t.Fatalf("Adjust push again: %d starts", n)
+		t.Fatalf("Run/Stop again: %d starts", n)
 	}
-	// Position's push: the transcript
-	press(t, c, "horizpospush")
-	if tl := toolText(c); !strings.Contains(tl, "Position:transcript push:trigger position") {
-		t.Fatalf("Position push: %q", tl)
+	// the Adjust push: the transcript
+	press(t, c, "adjustpush")
+	if tl := toolText(c); !strings.Contains(tl, "Adjust:transcript push:stops") {
+		t.Fatalf("Adjust push: %q", tl)
 	}
 	// F2 again: the Visual view, the stream ended and the scope running; again: the packets
 	r.eng.SetRunning(false) // as a stopped stream leaves the engine

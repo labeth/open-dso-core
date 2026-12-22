@@ -23,6 +23,9 @@ func lcdPress(t *testing.T, c *Controller, names ...string) {
 			t.Fatalf("no button %q", n)
 		}
 		c.lcdButton(code)
+		if s := c.snap(); s.ui.listing(s.now) { // F2 or F3 again: on to the next view
+			c.lcdButton(softkeys[(wsViewIndex(s)+1)%4])
+		}
 	}
 }
 

@@ -16,7 +16,7 @@ import (
 )
 
 // SPECTRUM: the peak table finds the square wave's odd harmonics with THD,
-// the Adjust push sets a delta reference (again: off), the source follows
+// the view list's F5 sets a delta reference (again: off), the source follows
 // the VIEW tab, and in Bode the knobs move the marker point by point.
 // TRLC-LINKS: REQ-DSO-216
 func TestSpectrumTools(t *testing.T) {
@@ -30,11 +30,13 @@ func TestSpectrumTools(t *testing.T) {
 		t.Fatalf("peaks %+v readout %+v", v.Rows, v.Readout)
 	}
 	turn(c, "adjust", 1)
-	press(t, c, "adjustpush")
+	tapKey(c, KeyF3)
+	pickKey(t, c, "Delta")
 	if v := c.View().Spec; !v.HasRef || !strings.HasPrefix(v.Marker, "Δ ") {
 		t.Fatalf("delta: %+v", v)
 	}
-	press(t, c, "adjustpush")
+	tapKey(c, KeyF3)
+	pickKey(t, c, "Delta")
 	if v := c.View().Spec; v.HasRef {
 		t.Fatal("delta not off")
 	}
@@ -48,9 +50,7 @@ func TestSpectrumTools(t *testing.T) {
 	if v := c.View().Spec; !v.Bode || v.BodeIdx != 2 {
 		t.Fatalf("Bode follows the sweep: %+v", v)
 	}
-	turn(c, "adjust", -1)
-	press(t, c, "horizpospush") // Position: point
-	turn(c, "horizpos", -1)
+	turn(c, "adjust", -2)
 	if v := c.View().Spec; v.BodeIdx != 0 || !strings.HasPrefix(v.Marker, "100 Hz") {
 		t.Fatalf("Bode marker %d %q", v.BodeIdx, v.Marker)
 	}

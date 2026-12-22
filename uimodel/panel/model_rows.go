@@ -629,7 +629,7 @@ func timeRows() []*row {
 		return math.Round(f * 100)
 	}, constLim(2, 100), constStep(1), func(c *Controller, v float64) error { return c.setTrigPos(v / 100) }, fmtPct)
 	pos.help = "Where the trigger sits across the screen (50 % = centre)."
-	pos.knob = "The Position knob in every workspace; its push = centre (BUS, SPECTRUM, MEASURE: the push switches the knob to their second job and back)."
+	pos.knob = "The Position knob in every workspace; its push = centre, always."
 	pos.presets = func(*sv) []preset {
 		return []preset{{t: "Centre", run: (*Controller).centreTrigger}, {t: "10 %", v: 10}, {t: "90 %", v: 90}}
 	}
@@ -956,7 +956,7 @@ func viewRows() []*row {
 	view := &row{
 		id: "view.view", label: "View", kind: wsview.Enum,
 		help: "Time view, X-Y, spectrum (FFT), frequency response (Bode), spectrogram or SOUND (tuner, meters, readouts).",
-		knob: "F1 again in SCOPE: Y-T / X-Y. F3 again in SPECTRUM: FFT / Spectrogram / Bode / Sound.",
+		knob: "F1 again in SCOPE: Y-T / X-Y. F3 again in SPECTRUM: choose FFT, Waterfall, Bode or Sound.",
 		opts: staticOpts([]opt{{viewYT, "Y-T"}, {viewXY, "X-Y"}, {viewFFT, "FFT"}, {viewBode, "Bode"}, {viewSpectrogram, "Spectrogram"}, {viewSound, "Sound"}}),
 		get:  func(s *sv) int { return s.viewMode },
 		set:  func(c *Controller, v int) error { return c.setView(v) },
@@ -1178,7 +1178,7 @@ func cursRows() []*row {
 	mode := &row{
 		id: "curs.mode", label: "Cursors", kind: wsview.Enum,
 		help: "Off, two time cursors or two voltage cursors.",
-		knob: "MEASURE workspace: the Adjust push cycles Off / Time / Volts.",
+		knob: "SCOPE and MEASURE: Adjust moves a cursor, its push takes the other one.",
 		opts: staticOpts([]opt{{0, "Off"}, {1, "Time"}, {2, "Volts"}}),
 		get: func(s *sv) int {
 			if !s.curOn {
@@ -1237,23 +1237,22 @@ func cursRows() []*row {
 			lo, hi := r.lim(s)
 			return r.setN(c, clampF(r.val(s)+float64(n)*r.step(s), lo, hi))
 		}
-		if k == 0 {
-			r.knob = "MEASURE workspace: the Adjust knob."
-		} else {
-			r.knob = "MEASURE workspace: the Position knob, once its push has switched it to cursor B."
-		}
+		r.knob = "SCOPE and MEASURE: Adjust moves it (its push: the other cursor); click by click is fine, a quick turn coarse."
 		return r
 	}
 	active := &row{
 		id: "curs.active", label: "Adjust moves", kind: wsview.Enum,
-		help: "Which cursor Adjust moves in SCOPE when no sheet value is tagged.",
+		help: "The cursor Adjust moves in SCOPE and MEASURE; its push swaps them there.",
 		rel:  on, why: "Cursors on",
 		opts: staticOpts([]opt{{0, "Cursor A"}, {1, "Cursor B"}}),
 		get:  func(s *sv) int { return s.curSel },
 		set: func(c *Controller, v int) error {
+			frame := c.texts().frame
 			c.mu.Lock()
 			c.curSel = v & 1
-			c.ui.adj = "curs." + string(rune('a'+v&1))
+			if !frame {
+				c.ui.adj = cursorRowID(v)
+			}
 			c.mu.Unlock()
 			return nil
 		},
@@ -1702,7 +1701,7 @@ func busTabRows() []*row {
 	format := &row{
 		id: "bus.strip_format", label: "Strip format", kind: wsview.Enum,
 		help: "Format of the decode strip under the trace: Hex, String (text) or both. The BUS packet list always shows hex and string.",
-		knob: "Set here only (default Hex). F2 again in BUS cycles Packets / Eye diagram / Stream.",
+		knob: "Set here only (default Hex).",
 		rel:  decOn, why: whyDecodeOn,
 		opts: staticOpts([]opt{{0, "Hex"}, {1, "String"}, {2, "Hex+String"}}),
 		get:  func(s *sv) int { return s.decFormat },
@@ -1909,7 +1908,7 @@ func streamRows() []*row {
 	stream := &row{
 		id: "bus.stream", label: labelStream, kind: wsview.Enum,
 		help: "Decode the bus continuously into a transcript (Stream mode says how), with the settings below: BUS's Stream view, which On shows and Off leaves.",
-		knob: "F2 again in BUS (after the eye diagram) starts it, F2 once more ends it. Run/Stop stops and restarts a stream.",
+		knob: "F2 again in BUS, then F3 Stream starts it; another view ends it. Run/Stop stops and restarts a stream.",
 		rel:  isAuto, why: whyDecodeOn,
 		opts: staticOpts(onOff),
 		get:  func(s *sv) int { return b2ic(s.decMode == decModeStream) },
