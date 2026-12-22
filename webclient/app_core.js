@@ -9,22 +9,37 @@
 // to input between frames instead of blocking inside a network/pointer callback.
 // The expensive protocol decode is throttled so it never dominates the loop.
 let _renderRaf = 0, _lastDecodeMs = 0;
+let _renderFull = false;   // something besides a new frame asked for the paint
+let framesUndrawn = 0;     // frames applied since the last paint
+let pollOnPaint = false;   // the frame poll waits for the next paint
 // TRLC-LINKS: REQ-DSO-071
-function scheduleRender() {
+function scheduleRender() { _renderFull = true; renderSoon(); }
+// renderSoon asks for the paint alone: a new frame does, and one that
+// changes nothing of the view shown draws nothing (plotHeld).
+// TRLC-LINKS: REQ-DSO-071
+function renderSoon() {
   if (_renderRaf) return;
   _renderRaf = requestAnimationFrame(() => {
     _renderRaf = 0;
-    const now = performance.now();
+    const now = performance.now(), full = _renderFull;
+    _renderFull = false; framesUndrawn = 0;
+    if (pollOnPaint) { pollOnPaint = false; pollFrameBin(); }
     // decode is the heaviest per-frame work; refresh it at most ~8×/s (the
     // overlay a few frames stale is imperceptible). Skipped entirely when off —
     // the proto→off change clears the overlay once, so it stays clear.
     if (dcfg.proto !== "off" && now - _lastDecodeMs > 120) { computeDecode(); _lastDecodeMs = now; }
-    redraw();
+    if (full || !plotHeld()) redraw(); else updateStatusLine();
     updateMeas();
     updateCursors();
     if (typeof wsTick === "function") wsTick(now); // the shown workspace's readouts (stats, spectrum, difference)
   });
 }
+
+// plotHeld reports a view that a new display frame does not change: the
+// spectrogram and the Bode plot, drawn from their own data, and a spectrum
+// whose source record is still the one drawn (app_fft.js).
+// TRLC-LINKS: REQ-DSO-071, REQ-DSO-070
+function plotHeld() { return view.mode === "SPG" || view.mode === "BODE" || (view.mode === "FFT" && fftHeld()); }
 
 // TRLC-LINKS: REQ-DSO-071
 function redraw() {
@@ -89,13 +104,14 @@ function updateMeas() {
     $("measBody").innerHTML = html;
     measCells = [...document.querySelectorAll("#quickBody [data-meas], #measBody [data-meas]")].map((el) => {
       const [ch, k] = el.dataset.meas.split(":");
-      return { el, ch: +ch, k, why: "" };
+      return { el, ch: +ch, k, text: "", why: "" };
     });
   }
   for (const c of measCells) {
     const m = frame ? frame["m" + c.ch] : undefined;
     const t = view["c" + c.ch] ? fmtMeas(c.k, m) : "—"; // a hidden channel has no reading
-    if (c.el.textContent !== t) c.el.textContent = t;
+    if (c.text === t && t !== "—") continue; // the cells are written only here: what was written is what shows
+    if (c.text !== t) { c.text = t; c.el.textContent = t; }
     const why = t === "—" ? measWhy(c.k, m, c.ch) : "";
     if (c.why !== why) { c.why = why; c.el.title = why; c.el.classList.toggle("na", !!why); }
   }
@@ -265,7 +281,8 @@ function applyFrame(f) {
     view.win.a += d; view.win.b += d;
   }
   lastEdgeFrac = f.edge_frac;
-  scheduleRender(); // coalesced paint on the next rAF — never block the poll callback
+  framesUndrawn++;
+  renderSoon(); // coalesced paint on the next rAF — never block the poll callback
 }
 
 // trigState mirrors the LCD state machine (render.go) so a glance between the
@@ -607,6 +624,13 @@ function showSuperseded() {
   o.style.display = "flex";
 }
 
+let pollIdleT = 0; // the frame poll's idle tick (frozen, or a hidden tab)
+// pollWake ends the idle tick: Unfreeze and a tab shown again ask for the
+// newest frame now.
+// TRLC-LINKS: REQ-DSO-023
+function pollWake() { if (pollIdleT && !frozen && !document.hidden) { clearTimeout(pollIdleT); pollFrameBin(); } }
+document.addEventListener("visibilitychange", pollWake);
+
 let viewLeased = false; // the last poll asked for a view window
 
 // viewParam is the poll's view-window lease: zoomed into a running live
@@ -635,7 +659,9 @@ function viewParam() {
 // TRLC-LINKS: REQ-DSO-023
 async function pollFrameBin() {
   if (superseded) return; // another browser took control; wait for a manual refresh
-  if (frozen || document.hidden) { setTimeout(pollFrameBin, 90); return; } // idle tick; hidden tabs stop hitting the device
+  pollIdleT = 0;
+  if (frozen || document.hidden) { pollIdleT = setTimeout(pollFrameBin, 90); return; } // idle tick; hidden tabs stop hitting the device
+  const asked = performance.now();
   try {
     const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + viewParam() + frameWireQuery());
     if (r.status === 409) { showSuperseded(); return; } // a newer browser claimed the device — stop loading it
@@ -659,7 +685,14 @@ async function pollFrameBin() {
       fftLeased = false;
       fetch("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
     }
-    setTimeout(pollFrameBin, 10); // the server did the pacing; this only guards a hot loop
+    // Ask again at once: the request parks at the scope until the next frame,
+    // which is the pacing, and a frame published while none is parked waits
+    // for the next one. Two frames with no paint between them are faster than
+    // the display: the next is asked for at the paint. A reply that neither
+    // waited nor brought a frame must not spin.
+    if (framesUndrawn > 1) pollOnPaint = true;
+    else if (f.unchanged && performance.now() - asked < 100) setTimeout(pollFrameBin, 10);
+    else pollFrameBin();
   } catch (e) {
     // Bad reply or network error (OTA app restart) — retry the SAME transport
     // with jittered backoff; the endpoint comes back at full speed.
@@ -672,15 +705,17 @@ async function pollFrameBin() {
 // asks: the full-rate record on short screens, else the filtered decimated one,
 // which carries its bandwidth) to source the FFT and the spectrogram.
 // Fire-and-forget + throttled by the caller; sets fftRaw + fftRawT, then a
-// redraw picks it up.
+// redraw picks it up. While the scope runs it asks for a record newer than the
+// one held, so none is transformed twice.
 // TRLC-LINKS: REQ-DSO-023
 async function fetchFftRaw() {
   if (fftRawBusy) return;
   fftRawBusy = true; fftRawT = performance.now();
   try {
     fftLeased = true;
-    const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + frameWireQuery());
-    if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && f.c1 && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") redraw(); } }
+    const since = fftRaw && st && st.running ? "&since=" + fftRaw.seq : "";
+    const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since + frameWireQuery());
+    if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && f.c1 && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
   } catch (e) { /* transient — the next tick retries */ } finally { fftRawBusy = false; }
 }
 

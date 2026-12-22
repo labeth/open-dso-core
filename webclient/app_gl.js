@@ -72,6 +72,19 @@ function glSlot(atlas, cc) {
   return k >= 0 ? atlas.nAscii + GL_SLOT0 + k : 63 - atlas.first + GL_SLOT0;
 }
 
+// GL_QUADS is how many quads one indexed draw reaches with 16-bit indices.
+const GL_QUADS = 16384;
+let glQuadIdx = null;
+// glQuadIndex is the index list that draws GL_QUADS quads as two triangles
+// each, made once.
+// TRLC-LINKS: REQ-DSO-071
+function glQuadIndex() {
+  if (glQuadIdx) return glQuadIdx;
+  const a = glQuadIdx = new Uint16Array(6 * GL_QUADS);
+  for (let q = 0, i = 0, v = 0; q < GL_QUADS; q++, i += 6, v += 4) { a[i] = a[i + 3] = v; a[i + 1] = v + 1; a[i + 2] = a[i + 4] = v + 2; a[i + 5] = v + 3; }
+  return a;
+}
+
 // ---- a renderer bound to one canvas -----------------------------------------
 // TRLC-LINKS: REQ-DSO-071
 function glRenderer(canvas) {
@@ -95,14 +108,18 @@ function glRenderer(canvas) {
 
   const atlas = glBuildAtlas(), atlasBig = glBuildAtlas(GL_BIG);
   const FLOATS = 9;                 // x,y,u,v,r,g,b,a,mode
+  const QUAD = 4 * FLOATS;          // every shape is quads of four vertices, drawn by index as two triangles
   let verts = new Float32Array(1 << 16);
+  // The next quad's corners (and texture places), handed to emit() here: ten
+  // thousand quads a frame, and numbers passed as arguments are boxed.
+  const Q = new Float64Array(8), T = new Float64Array(8);
   let vN = 0;                       // float count
   let curMode = 0;                  // 0 = solid/text, 1 = image (set inside R.image/R.blit)
 
   // GL resources — held in closure vars so they can be REBUILT after a context
   // loss (initGL re-runs on webglcontextrestored). Everything downstream reads
   // the current values, so a rebuild is transparent to the draw methods.
-  let prog, aPos, aUV, aCol, aMode, uRes, buf, atlasTex, atlasBigTex, curTex, blitTex;
+  let prog, aPos, aUV, aCol, aMode, uRes, buf, idxBuf, atlasTex, atlasBigTex, curTex, blitTex;
   let persistFB = null, persistTex = null, persistW = 0, persistH = 0; // afterglow FBO
 
   // TRLC-LINKS: REQ-DSO-071
@@ -115,6 +132,9 @@ function glRenderer(canvas) {
     aMode = gl.getAttribLocation(prog, "aMode");
     uRes = gl.getUniformLocation(prog, "uRes");
     buf = gl.createBuffer();
+    idxBuf = gl.createBuffer(); // 0 1 2, 0 2 3 for each quad, the same for every draw
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, glQuadIndex(), gl.STATIC_DRAW);
     // TRLC-LINKS: REQ-DSO-071
     const upload = (a) => {
       const t = gl.createTexture();
@@ -155,24 +175,28 @@ function glRenderer(canvas) {
   }
   // TRLC-LINKS: REQ-DSO-071
   function tx(x, y) { const m = R.xf; return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+  // emit appends the quad in Q, coloured c, with the texture places in T
+  // (tex), or a solid one.
   // TRLC-LINKS: REQ-DSO-071
-  function vert(x, y, u, v, c) {
-    const p = tx(x, y);
-    verts[vN++] = p[0]; verts[vN++] = p[1]; verts[vN++] = u; verts[vN++] = v;
-    verts[vN++] = c[0]; verts[vN++] = c[1]; verts[vN++] = c[2]; verts[vN++] = c[3];
-    verts[vN++] = curMode;
+  function emit(c, tex) {
+    ensure(QUAD);
+    const m = R.xf, V = verts, r = c[0], g = c[1], b = c[2], a = c[3], wu = atlas.whiteU, wv = atlas.whiteV;
+    let n = vN;
+    for (let i = 0; i < 8; i += 2) {
+      const x = Q[i], y = Q[i + 1];
+      V[n] = m[0] * x + m[2] * y + m[4]; V[n + 1] = m[1] * x + m[3] * y + m[5];
+      V[n + 2] = tex ? T[i] : wu; V[n + 3] = tex ? T[i + 1] : wv;
+      V[n + 4] = r; V[n + 5] = g; V[n + 6] = b; V[n + 7] = a; V[n + 8] = curMode;
+      n += FLOATS;
+    }
+    vN = n;
   }
-  // a triangle (untransformed uv), pushing 3 verts
+  // rectQ puts the rectangle (x, y, w, h) in Q.
   // TRLC-LINKS: REQ-DSO-071
-  function tri(x0, y0, x1, y1, x2, y2, u0, v0, u1, v1, u2, v2, c) {
-    ensure(FLOATS * 3);
-    vert(x0, y0, u0, v0, c); vert(x1, y1, u1, v1, c); vert(x2, y2, u2, v2, c);
-  }
+  function rectQ(x, y, w, h) { Q[0] = Q[6] = x; Q[1] = Q[3] = y; Q[2] = Q[4] = x + w; Q[5] = Q[7] = y + h; }
+  // rectT puts a texture rectangle's corners in T, in rectQ's order.
   // TRLC-LINKS: REQ-DSO-071
-  function quad(x0, y0, x1, y1, x2, y2, x3, y3, u0, v0, u1, v1, u2, v2, u3, v3, c) {
-    tri(x0, y0, x1, y1, x2, y2, u0, v0, u1, v1, u2, v2, c);
-    tri(x0, y0, x2, y2, x3, y3, u0, v0, u2, v2, u3, v3, c);
-  }
+  function rectT(u0, v0, u1, v1) { T[0] = T[6] = u0; T[1] = T[3] = v0; T[2] = T[4] = u1; T[5] = T[7] = v1; }
   // TRLC-LINKS: REQ-DSO-071
   function flush() {
     if (vN === 0 || gl.isContextLost()) { vN = 0; return; }
@@ -180,13 +204,18 @@ function glRenderer(canvas) {
     gl.uniform2f(uRes, R.w, R.h);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, verts.subarray(0, vN), gl.DYNAMIC_DRAW);
-    const stride = FLOATS * 4;
-    gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, stride, 0);
-    gl.enableVertexAttribArray(aUV); gl.vertexAttribPointer(aUV, 2, gl.FLOAT, false, stride, 8);
-    gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol, 4, gl.FLOAT, false, stride, 16);
-    gl.enableVertexAttribArray(aMode); gl.vertexAttribPointer(aMode, 1, gl.FLOAT, false, stride, 32);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.enableVertexAttribArray(aPos); gl.enableVertexAttribArray(aUV); gl.enableVertexAttribArray(aCol); gl.enableVertexAttribArray(aMode);
     gl.bindTexture(gl.TEXTURE_2D, curTex);
-    gl.drawArrays(gl.TRIANGLES, 0, vN / FLOATS);
+    const stride = FLOATS * 4, quads = vN / QUAD;
+    for (let q = 0; q < quads; q += GL_QUADS) { // a 16-bit index reaches GL_QUADS quads: further ones from an offset
+      const at = q * QUAD * 4;
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, stride, at);
+      gl.vertexAttribPointer(aUV, 2, gl.FLOAT, false, stride, at + 8);
+      gl.vertexAttribPointer(aCol, 4, gl.FLOAT, false, stride, at + 16);
+      gl.vertexAttribPointer(aMode, 1, gl.FLOAT, false, stride, at + 32);
+      gl.drawElements(gl.TRIANGLES, 6 * Math.min(GL_QUADS, quads - q), gl.UNSIGNED_SHORT, 0);
+    }
     vN = 0;
   }
   // TRLC-LINKS: REQ-DSO-071
@@ -239,29 +268,36 @@ function glRenderer(canvas) {
   // TRLC-LINKS: REQ-DSO-071
   R.fillRect = function (x, y, w, h, col) {
     useTex(atlasTex);
-    const c = glCol(col), u = atlas.whiteU, v = atlas.whiteV;
-    quad(x, y, x + w, y, x + w, y + h, x, y + h, u, v, u, v, u, v, u, v, c);
+    rectQ(x, y, w, h);
+    emit(glCol(col), false);
   };
   // TRLC-LINKS: REQ-DSO-071
   R.triangle = function (x0, y0, x1, y1, x2, y2, col) {
     useTex(atlasTex);
-    const c = glCol(col), u = atlas.whiteU, v = atlas.whiteV;
-    tri(x0, y0, x1, y1, x2, y2, u, v, u, v, u, v, c);
+    Q[0] = x0; Q[1] = y0; Q[2] = x1; Q[3] = y1; Q[4] = Q[6] = x2; Q[5] = Q[7] = y2; // the quad's second half is empty
+    emit(glCol(col), false);
   };
   // a stroked segment as a quad of width R.lw
   // TRLC-LINKS: REQ-DSO-071
   R.line = function (x0, y0, x1, y1, col, wOpt) {
-    useTex(atlasTex);
-    const c = glCol(col), u = atlas.whiteU, v = atlas.whiteV;
-    let dx = x1 - x0, dy = y1 - y0; const len = Math.hypot(dx, dy) || 1;
-    const hw = (wOpt || R.lw) * 0.5, nx = -dy / len * hw, ny = dx / len * hw;
-    quad(x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny, u, v, u, v, u, v, u, v, c);
+    SEG[0] = x0; SEG[1] = y0; SEG[2] = x1; SEG[3] = y1;
+    R.polyline(SEG, 0, 4, col, wOpt);
   };
+  const SEG = new Float64Array(4);
+  // polyline strokes the points pts[from..to) (flat x,y,x,y…; NaN x = pen-up),
+  // each segment a quad of its own.
   // TRLC-LINKS: REQ-DSO-071
-  R.polyline = function (pts, col, wOpt) { // pts: flat [x,y,x,y,...]; NaN x = pen-up
-    for (let i = 2; i < pts.length; i += 2) {
-      if (isNaN(pts[i - 2]) || isNaN(pts[i])) continue;
-      R.line(pts[i - 2], pts[i - 1], pts[i], pts[i + 1], col, wOpt);
+  R.polyline = function (pts, from, to, col, wOpt) {
+    useTex(atlasTex);
+    const c = glCol(col), half = (wOpt || R.lw) * 0.5;
+    for (let i = from + 2; i < to; i += 2) {
+      const x0 = pts[i - 2], y0 = pts[i - 1], x1 = pts[i], y1 = pts[i + 1];
+      if (x0 !== x0 || x1 !== x1) continue;
+      const dx = x1 - x0, dy = y1 - y0, len = Math.sqrt(dx * dx + dy * dy) || 1;
+      const nx = -dy / len * half, ny = dx / len * half;
+      Q[0] = x0 + nx; Q[1] = y0 + ny; Q[2] = x1 + nx; Q[3] = y1 + ny;
+      Q[4] = x1 - nx; Q[5] = y1 - ny; Q[6] = x0 - nx; Q[7] = y0 - ny;
+      emit(c, false);
     }
   };
   // Dashes go only where the segment can be seen: it is clipped to the canvas
@@ -311,7 +347,8 @@ function glRenderer(canvas) {
       const sx = (slot % A.cols) * A.cw, sy = Math.floor(slot / A.cols) * A.ch;
       const u0 = (sx + inset) / tw, v0 = (sy + inset) / th, u1 = (sx + A.cw - inset) / tw, v1 = (sy + A.ch - inset) / th;
       const gx = ox + i * gw;
-      quad(gx, y, gx + gw, y, gx + gw, y + gh, gx, y + gh, u0, v0, u1, v0, u1, v1, u0, v1, c);
+      rectQ(gx, y, gw, gh); rectT(u0, v0, u1, v1);
+      emit(c, true);
     }
     return total;
   };
@@ -324,7 +361,8 @@ function glRenderer(canvas) {
     useTex(texObj);
     const c = col ? glCol(col) : [1, 1, 1, 1];
     curMode = 1;
-    quad(dstX, dstY, dstX + dstW, dstY, dstX + dstW, dstY + dstH, dstX, dstY + dstH, 0, 0, 1, 0, 1, 1, 0, 1, c);
+    rectQ(dstX, dstY, dstW, dstH); rectT(0, 0, 1, 1);
+    emit(c, true);
     curMode = 0;
   };
   // blit a raw RGBA buffer (eye persistence, spectrogram waterfall) scaled into a
@@ -394,9 +432,9 @@ function glRenderer(canvas) {
     const k = 1 - fade;
     gl.blendFunc(gl.ZERO, gl.CONSTANT_COLOR);
     gl.blendColor(1, 1, 1, k);
-    const u = atlas.whiteU, v = atlas.whiteV, c = [0, 0, 0, 1];
     curTex = atlasTex; curMode = 0;
-    quad(0, 0, R.w, 0, R.w, R.h, 0, R.h, u, v, u, v, u, v, u, v, c);
+    rectQ(0, 0, R.w, R.h);
+    emit([0, 0, 0, 1], false);
     flush();
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); // normal blend for the new trace
   };
@@ -407,9 +445,9 @@ function glRenderer(canvas) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, R.w, R.h);
     curTex = persistTex; curMode = 1;
-    const c = [1, 1, 1, 1];
     // the FBO is y-flipped vs the screen convention, so map top-left → v=1
-    quad(0, 0, R.w, 0, R.w, R.h, 0, R.h, 0, 1, 1, 1, 1, 0, 0, 0, c);
+    rectQ(0, 0, R.w, R.h); rectT(0, 1, 1, 0);
+    emit([1, 1, 1, 1], true);
     flush();
     curTex = atlasTex; curMode = 0;
   };
@@ -474,35 +512,52 @@ function glContext2D(R, canvasEl) {
     fillStyle: "#fff", strokeStyle: "#fff", lineWidth: 1, globalAlpha: 1,
     font: "12px monospace", textAlign: "left", textBaseline: "alphabetic",
     lineJoin: "miter", lineCap: "butt", imageSmoothingEnabled: true,
-    _path: [], _dash: [], _sv: [],
+    _dash: [], _sv: [],
     _R: R,
   };
+  // the path: every subpath's points in one array kept from path to path, and
+  // where each subpath starts
+  let P = new Float64Array(8192), pN = 0;
+  const subs = [];
   // TRLC-LINKS: REQ-DSO-071
-  const A = c => { const g = glCol(c); return ctx.globalAlpha < 1 ? [g[0], g[1], g[2], g[3] * ctx.globalAlpha] : g; };
+  const room = n => { if (pN + n > P.length) { const b = new Float64Array(Math.max(2 * P.length, pN + n)); b.set(P.subarray(0, pN)); P = b; } };
   // TRLC-LINKS: REQ-DSO-071
-  const px = () => { const m = /(\d+(?:\.\d+)?)px/.exec(ctx.font); return m ? parseFloat(m[1]) : 12; };
+  const pt = (x, y) => { if (pN + 2 > P.length) room(2); P[pN] = x; P[pN + 1] = y; pN += 2; };
+  // the colour of a style at the current alpha, and the font's size: worked
+  // out when they change
+  let aCss = null, aAl = -1, aCol = null, fTxt = "", fPx = 12;
   // TRLC-LINKS: REQ-DSO-071
-  ctx.beginPath = () => { ctx._path = []; };
+  const A = c => {
+    const al = ctx.globalAlpha;
+    if (!(al < 1)) return glCol(c);
+    if (c !== aCss || al !== aAl) { const g = glCol(c); aCss = c; aAl = al; aCol = [g[0], g[1], g[2], g[3] * al]; }
+    return aCol;
+  };
   // TRLC-LINKS: REQ-DSO-071
-  ctx.moveTo = (x, y) => { ctx._path.push([x, y]); };
+  const px = () => { if (ctx.font !== fTxt) { fTxt = ctx.font; const m = /(\d+(?:\.\d+)?)px/.exec(fTxt); fPx = m ? parseFloat(m[1]) : 12; } return fPx; };
   // TRLC-LINKS: REQ-DSO-071
-  ctx.lineTo = (x, y) => { let s = ctx._path[ctx._path.length - 1]; if (!s) { s = []; ctx._path.push(s); } s.push(x, y); };
+  ctx.beginPath = () => { pN = 0; subs.length = 0; };
   // TRLC-LINKS: REQ-DSO-071
-  ctx.closePath = () => { const s = ctx._path[ctx._path.length - 1]; if (s && s.length >= 2) s.push(s[0], s[1]); };
+  ctx.moveTo = (x, y) => { subs.push(pN); pt(x, y); };
   // TRLC-LINKS: REQ-DSO-071
-  ctx.rect = (x, y, w, h) => { ctx._path.push([x, y, x + w, y, x + w, y + h, x, y + h, x, y]); };
+  ctx.lineTo = (x, y) => { if (!subs.length) subs.push(pN); pt(x, y); };
   // TRLC-LINKS: REQ-DSO-071
-  ctx.arc = (x, y, r, a0, a1) => { const seg = Math.max(10, Math.ceil(r) * 2), s = []; for (let i = 0; i <= seg; i++) { const a = a0 + (a1 - a0) * i / seg; s.push(x + Math.cos(a) * r, y + Math.sin(a) * r); } ctx._path.push(s); };
+  ctx.closePath = () => { if (subs.length) { const s = subs[subs.length - 1]; pt(P[s], P[s + 1]); } };
+  // TRLC-LINKS: REQ-DSO-071
+  ctx.rect = (x, y, w, h) => { subs.push(pN); pt(x, y); pt(x + w, y); pt(x + w, y + h); pt(x, y + h); pt(x, y); };
+  // TRLC-LINKS: REQ-DSO-071
+  ctx.arc = (x, y, r, a0, a1) => { const seg = Math.max(10, Math.ceil(r) * 2); subs.push(pN); for (let i = 0; i <= seg; i++) { const a = a0 + (a1 - a0) * i / seg; pt(x + Math.cos(a) * r, y + Math.sin(a) * r); } };
   // TRLC-LINKS: REQ-DSO-071
   ctx.stroke = () => {
     const c = A(ctx.strokeStyle), w = ctx.lineWidth;
-    for (const s of ctx._path) {
-      if (ctx._dash.length >= 2) { for (let i = 2; i < s.length; i += 2) R.dashedLine(s[i - 2], s[i - 1], s[i], s[i + 1], c, ctx._dash[0], ctx._dash[1] || ctx._dash[0], w); }
-      else R.polyline(s, c, w);
+    for (let k = 0; k < subs.length; k++) {
+      const s = subs[k], e = k + 1 < subs.length ? subs[k + 1] : pN;
+      if (ctx._dash.length >= 2) { for (let i = s + 2; i < e; i += 2) R.dashedLine(P[i - 2], P[i - 1], P[i], P[i + 1], c, ctx._dash[0], ctx._dash[1] || ctx._dash[0], w); }
+      else R.polyline(P, s, e, c, w);
     }
   };
   // TRLC-LINKS: REQ-DSO-071
-  ctx.fill = () => { const c = A(ctx.fillStyle); for (const s of ctx._path) glFillFan(R, s, c); };
+  ctx.fill = () => { const c = A(ctx.fillStyle); for (let k = 0; k < subs.length; k++) glFillFan(R, P, subs[k], k + 1 < subs.length ? subs[k + 1] : pN, c); };
   // TRLC-LINKS: REQ-DSO-071
   ctx.fillRect = (x, y, w, h) => R.fillRect(x, y, w, h, A(ctx.fillStyle));
   // TRLC-LINKS: REQ-DSO-071
@@ -546,11 +601,10 @@ function glContext2D(R, canvasEl) {
   return ctx;
 }
 
-// triangle-fan fill of a flat point list (convex shapes: rects, circles, arrows)
+// triangle-fan fill of the points pts[s..e) (convex shapes: rects, circles, arrows)
 // TRLC-LINKS: REQ-DSO-071
-function glFillFan(R, pts, col) {
-  if (pts.length < 6) return;
-  for (let i = 4; i < pts.length; i += 2) R.triangle(pts[0], pts[1], pts[i - 2], pts[i - 1], pts[i], pts[i + 1], col);
+function glFillFan(R, pts, s, e, col) {
+  for (let i = s + 4; i < e; i += 2) R.triangle(pts[s], pts[s + 1], pts[i - 2], pts[i - 1], pts[i], pts[i + 1], col);
 }
 
 // ---- boot: the scope + navigator become WebGL canvases; `ctx`/`navCtx` (app.js

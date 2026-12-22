@@ -55,6 +55,7 @@ function capsUiStatus() {
 }
 
 const _applyStatusCaps = applyStatus;
+// TRLC-LINKS: REQ-DSO-318, REQ-DSO-313
 applyStatus = function () {
   const r = _applyStatusCaps.apply(this, arguments);
   capsUiStatus();

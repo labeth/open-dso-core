@@ -122,7 +122,8 @@ function computePeaksCh(ch) {
   if (!chOn(ch) || !chHas(ch)) return null;
   const spec = spectrumFor(ch);
   if (!spec) return null;
-  S.peaks = detectPeaks(spec, { floorDb: -50, maxPeaks });
+  if (spec._peaksMax !== maxPeaks) { spec._peaksMax = maxPeaks; spec._peaks = detectPeaks(spec, { floorDb: -50, maxPeaks }); } // once a spectrum, not a redraw
+  S.peaks = spec._peaks;
   // picks follow their tones; a pick whose tone is gone is cleared
   const t = trackPicks(S.sel, S.peaks, spec.binHz, S.lostSince, Date.now());
   S.selIdx = t.idxs; S.sel = t.sel; S.lostSince = t.lostSince;
@@ -193,15 +194,9 @@ function specFine(spec) {
   if (spec.fine !== undefined) return spec.fine;
   const N = spec.points, x = spec.x, M = Math.min(65536, 8 * N), k = M / N;
   if (!x || k < 2) return (spec.fine = null);
-  const re = new Float64Array(M), im = new Float64Array(M), w = hannWindow(N);
-  let mean = 0;
-  for (let i = 0; i < N; i++) mean += x[i];
-  mean /= N;
-  for (let i = 0; i < N; i++) re[i] = (x[i] - mean) * w[i];
-  fftInPlace(re, im);
-  const mags = new Float64Array((spec.half - 1) * k + 1);
+  const mags = hannMags(x, N, M, (spec.half - 1) * k + 1);
   let peak = 1e-9;
-  for (let i = 0; i < mags.length; i++) { mags[i] = Math.hypot(re[i], im[i]); if (i >= k && mags[i] > peak) peak = mags[i]; }
+  for (let i = k; i < mags.length; i++) if (mags[i] > peak) peak = mags[i];
   return (spec.fine = { mags, half: mags.length, peak });
 }
 
@@ -250,10 +245,27 @@ function fftRangeText() {
   return ruNum(a, u[0]) + "–" + ruNum(b, u[0]) + " " + u[1] + "Hz";
 }
 
+// fftHeld reports that a redraw would show the spectrum already drawn: every
+// channel's source record and scale are the ones drawn, and no pick is
+// waiting out its lost tone.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-071
+function fftHeld() {
+  for (const ch of chanNums()) {
+    const m = specMemo[ch], S = fftCh[ch], on = chOn(ch) && chHas(ch);
+    if (m.shown !== on) return false;
+    if (on && (m.src !== (peakSrcCh(ch) || null) || m.vpc !== chanVpc(frame, ch) || (m.spec && m.spec._peaksMax !== maxPeaks) || m.sel !== S.sel.length || (S.lostSince && S.lostSince.size))) return false;
+  }
+  return true;
+}
+
 // TRLC-LINKS: REQ-DSO-070
 function drawFFT() {
   const specs = {};
-  for (const ch of chanNums()) specs[ch] = computePeaksCh(ch);
+  for (const ch of chanNums()) {
+    const m = specMemo[ch];
+    specs[ch] = computePeaksCh(ch);
+    m.shown = chOn(ch) && chHas(ch); m.vpc = chanVpc(frame, ch); m.sel = fftCh[ch].sel.length; // what fftHeld compares
+  }
   fftOpenView();
   drawGrid(ctx);
   const nyq = displayNyq();
@@ -403,7 +415,12 @@ function peakVolts(ch, p) {
   // The fitted tone, not the Hann bin: between bins the bin reads up to
   // 1.42 dB low (scalloping) — 1.70 V for a 1.98 V fundamental.
   const span = src ? peakSpanS(src) : 0;
-  if (src && span > 0) return toneAmplitude(src, p.freq * span) * vpc;
+  if (src && span > 0) { // a fit over the whole record: once a tone of a spectrum
+    const memo = spec._tones || (spec._tones = new Map());
+    let a = memo.get(p.freq);
+    if (a === undefined) memo.set(p.freq, a = toneAmplitude(src, p.freq * span));
+    return a * vpc;
+  }
   const N = spec.points; // the transform's length (half counts the bins kept below a filter's band)
   const mag = spec.peak * Math.pow(10, peakLvl(p) / 20);
   return 4 * mag / N * vpc;
@@ -520,10 +537,13 @@ function updateFFTListCh(ch) {
   }
   for (let i = 0; i < need; i++) {
     const p = S.peaks[i], tr = rows[i], col = selColorCh(ch, i);
-    tr.dataset.freq = p.freq;                 // selection carries the FREQUENCY
-    tr.classList.toggle("is-sel", !!col);
-    tr.style.boxShadow = col ? `inset 3px 0 0 ${col}` : "";
-    tr.setAttribute("aria-selected", col ? "true" : "false");
+    if (tr._freq !== p.freq) { tr._freq = p.freq; tr.dataset.freq = p.freq; } // selection carries the FREQUENCY
+    if (tr._col !== col) { // null: not picked, as the row is made
+      tr._col = col;
+      tr.classList.toggle("is-sel", !!col);
+      tr.style.boxShadow = col ? `inset 3px 0 0 ${col}` : "";
+      tr.setAttribute("aria-selected", col ? "true" : "false");
+    }
     const lv = peakDBV(ch, p), hn = H.harm[i];
     // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
     const set = (cls, t) => { const c = tr.querySelector(cls); if (c.textContent !== t) c.textContent = t; };
@@ -532,7 +552,7 @@ function updateFFTListCh(ch) {
     set(".pr", (peakLvl(p) - H.topDb).toFixed(2) + " dB");
     set(".ph", hn ? "H" + hn : "#" + (i + 1));
   }
-  $("pkSub").textContent = "CH" + ch;
+  shellText($("pkSub"), "CH" + ch);
   updateFFTSel(ch);
 }
 

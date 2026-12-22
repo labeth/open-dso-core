@@ -279,6 +279,7 @@ function releaseGate(btn, byKey) {
   btn.dataset.armed = g.armed ? "1" : "";
   // TRLC-LINKS: REQ-DSO-306
   const arm = () => { g.armed = true; btn.dataset.armed = "1"; g.off(); };
+  // TRLC-LINKS: REQ-DSO-306
   g.off = () => { window.removeEventListener("keyup", arm, true); window.removeEventListener("pointerup", arm, true); };
   if (!g.armed) { window.addEventListener("keyup", arm, true); window.addEventListener("pointerup", arm, true); }
   return g;
@@ -363,6 +364,7 @@ function refConfirmClose(back) {
   $("refConfirm").hidden = true;
   if (back && slot) $("refSave" + slot).focus({ preventScroll: true });
 }
+// TRLC-LINKS: REQ-DSO-306
 for (const slot of ["A", "B"]) $("refSave" + slot).onclick = (e) => refStore(slot, e);
 // TRLC-LINKS: REQ-DSO-306
 $("refConfirmNo").onclick = () => refConfirmClose(true);

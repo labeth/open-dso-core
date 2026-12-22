@@ -86,20 +86,19 @@ function precisionPeriodicFit(y, dt, seedHz) {
 // TRLC-LINKS: REQ-DSO-099
 function updatePrecisionLimits(f) {
   const warning=document.getElementById("acquisitionWarning");
-  if(warning) warning.textContent=(f.filter||"").includes("calibration bypassed") ? "Interleave correction unavailable at this range/input" : "";
+  if(warning) shellText(warning,(f.filter||"").includes("calibration bypassed") ? "Interleave correction unavailable at this range/input" : "");
   const rate=document.getElementById("actualSampleRate");
   // A peak-detect frame's points are bucket extremes; the capture itself ran
   // at capture_sample_s (it read 20.8 MS/s at 10 us/div for a 500 MS/s record).
   const capS=f.capture_sample_s>0 ? f.capture_sample_s : f.sample_s;
-  if(rate) rate.textContent=capS>0 ? "Per channel "+engTrim(1/capS,"S/s")+(f.capture_sample_s>0?" (display: min/max of "+Math.round(2*f.sample_s/capS)+" samples)":"") : "Sample rate: —";
+  if(rate) shellText(rate,capS>0 ? "Per channel "+engTrim(1/capS,"S/s")+(f.capture_sample_s>0?" (display: min/max of "+Math.round(2*f.sample_s/capS)+" samples)":"") : "Sample rate: —");
   const el=document.getElementById("precisionLimits");if(!el)return;
   const gain=f.noise_gain_ideal||1;
   const bits=Math.log2(gain);
   const bw=f.bandwidth_hz, pass=f.passband_hz;
-  el.textContent=(bw?"−3 dB: "+eng(bw,"Hz")+"; ":"")+(pass?"Qualified passband: "+eng(pass,"Hz")+"; ":"")+
+  shellText(el,(bw?"−3 dB: "+eng(bw,"Hz")+"; ":"")+(pass?"Qualified passband: "+eng(pass,"Hz")+"; ":"")+
     (gain>1?"ideal noise ÷"+gain.toFixed(2)+", +"+bits.toFixed(2)+" bits (independent noise only; not measured ENOB). ":"")+
-    "Output Nyquist: "+eng(.5/capS,"Hz")+"; FPGA reduction ×"+(f.decimation||1)+"; " + ((f.decimation||1)>1?"transport ÷"+((f.decimation||1)/2)+" for equal duration. ":"")+(f.filter||"Unfiltered");
-
+    "Output Nyquist: "+eng(.5/capS,"Hz")+"; FPGA reduction ×"+(f.decimation||1)+"; " + ((f.decimation||1)>1?"transport ÷"+((f.decimation||1)/2)+" for equal duration. ":"")+(f.filter||"Unfiltered"));
 }
 
 // precisionWindow is the visible part [a, b] of a capture, block-averaged to at

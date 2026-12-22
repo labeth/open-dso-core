@@ -331,7 +331,7 @@ function drawMath(g) {
   const m = computeMath(), p = mathParse(mathFn);
   const residual = !!p && p.op === "res";
   const label = $("mathScale");
-  if (label) label.textContent = m && !residual ? `${eng(mathScale(), p && p.op === "*" ? "V²" : "V")}/div · zero at centre` : "";
+  if (label) shellText(label, m && !residual ? `${eng(mathScale(), p && p.op === "*" ? "V²" : "V")}/div · zero at centre` : "");
   if (m) drawTrace(g, m, MATHCOL, residual ? ((st && st["zoom" + p.a]) || 1) : 1);
 }
 

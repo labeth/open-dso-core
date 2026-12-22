@@ -261,6 +261,7 @@ run(async (t) => {
   const csv = await page.evaluate(() => {
     const keep = frame, out = []; const file = exportFile; const n = 262144;
     const f = Object.assign({}, frame, { c1: new Float32Array(n).fill(128), c2: null, edge_frac: -1, dt_s: 1e-6, is_env: false });
+    // TRLC-LINKS: REQ-DSO-180
     window.exportFile = (name, type, text) => out.push(text);
     try { frame = f; document.getElementById("eCSV").click(); } finally { frame = keep; window.exportFile = file; }
     const l = (out[0] || "").trim().split("\n");

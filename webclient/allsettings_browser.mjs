@@ -127,6 +127,7 @@ run(async (t) => {
   await t.until(async () => { const s3 = await slot(3); return s3.sum === "SCOPE  1ms/div  C1^ 0V  C1 1V C2 1V" && s3.recall && s3.save === "Replace"; },
     "slot 3 then shows its setup and can be recalled", 3000);
   // replacing it asks first; Cancel writes nothing (the Go wrapper checks one save)
+  // TRLC-LINKS: REQ-DSO-180
   const nSetup = () => posts.filter((p) => p.op === "save").length;
   const saves = nSetup();
   await page.click("#slotSave");

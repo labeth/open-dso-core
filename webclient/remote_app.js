@@ -664,6 +664,7 @@
   // TRLC-LINKS: REQ-DSO-218, REQ-DSO-306, REQ-DSO-302
   function masterReview() {
     let armed = false;
+    // TRLC-LINKS: REQ-DSO-306
     const arm = () => { armed = true; start.disabled = false; };
     const cancel = h("button", { type: "button", class: "btn" }, "Cancel");
     const start = h("button", { type: "button", class: "btn danger", disabled: true }, "Start");
@@ -675,10 +676,13 @@
     sh.open("Stack master?");
     cancel.focus({ preventScroll: true });
     // the activation that opened the review must end first
+    // TRLC-LINKS: REQ-DSO-306
     const rel = () => { setTimeout(arm, 250); document.removeEventListener("pointerup", rel, true); document.removeEventListener("keyup", rel, true); };
     document.addEventListener("pointerup", rel, true); document.addEventListener("keyup", rel, true);
+    // TRLC-LINKS: REQ-DSO-306
     press(cancel, { onTap: () => sh.close() });
     start.addEventListener("keydown", (e) => { if (e.repeat) e.preventDefault(); });
+    // TRLC-LINKS: REQ-DSO-302, REQ-DSO-306
     press(start, { onTap: () => {
       if (!armed || start.disabled) return;
       start.disabled = true; armed = false;

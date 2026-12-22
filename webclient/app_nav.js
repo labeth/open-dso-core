@@ -59,9 +59,9 @@ function navWindow(x0, x1) {
   for (const x of [a, b]) g.fillRect(Math.max(0, Math.min(NW - 4 * dpr, x - 2 * dpr)), NH / 2 - h / 2, 4 * dpr, h);
 }
 
-// The navigator overview redraws fully each frame on the GPU (no offscreen-canvas
-// cache: a full-record downsample is a few hundred batched fillRects — cheap on
-// WebGL, and a GL canvas can't be blit-cached the way a 2D one was).
+// The navigator overview redraws fully on the GPU when what it shows changed
+// (navSame): a new frame, decode, window or size. A redraw for the plot alone
+// (a hover, a marker's drag) leaves its picture, which the canvas keeps.
 // TRLC-LINKS: REQ-DSO-071
 function drawNavFFT() {
   for (const ch of chanNums()) {
@@ -96,9 +96,22 @@ function drawNavYT() {
   navWindow(view.win.a * NW, view.win.b * NW); // the visible window
 }
 
+// navWas is what the overview showed when it was drawn last (empty: draw).
+let navWas = [];
+nav.addEventListener("webglcontextlost", () => { navWas = []; });
+// navSame reports that the overview would be drawn as it stands.
+// TRLC-LINKS: REQ-DSO-071
+function navSame() {
+  const w = view.mode === "FFT" ? view.fwin : view.win, now = [view.mode, NW, NH, w.a, w.b, frame, dcfg.proto, dcfg.result];
+  for (const n of chanNums()) now.push(chanShown(n) && chanColor(n), view.mode === "FFT" ? specMemo[n].spec : frame && frame["c" + n]);
+  const same = now.length === navWas.length && now.every((v, i) => v === navWas[i]);
+  navWas = now;
+  return same;
+}
+
 // TRLC-LINKS: REQ-DSO-071
 function drawNav() {
-  if (nav.style.display === "none" || !NAVR || NAVR.lost()) return;
+  if (nav.style.display === "none" || !NAVR || NAVR.lost() || navSame()) return;
   NAVR.begin("#060b11");            // clears to the navigator background
   if (view.mode === "FFT") drawNavFFT();
   else drawNavYT();

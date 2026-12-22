@@ -498,9 +498,12 @@ async function setupsRecall() {
     else if (ev.key === "Home") { ev.preventDefault(); setupsPick(1, true); }
     else if (ev.key === "End") { ev.preventDefault(); setupsPick(SLOT_N, true); }
   });
+  // TRLC-LINKS: REQ-DSO-306
   $("slotSave").onclick = () => setupsSave();
+  // TRLC-LINKS: REQ-DSO-306
   $("slotRecall").onclick = () => setupsRecall();
   // Cancel writes nothing
+  // TRLC-LINKS: REQ-DSO-306
   $("slotConfirmNo").onclick = () => setupsConfirmClose(true);
   // TRLC-LINKS: REQ-DSO-306
   $("slotConfirmYes").onclick = async () => {

@@ -114,6 +114,7 @@ function resize() {
   NW = nav.width; NH = nav.height;
   if (GLR) GLR.resize(); // size the scope's WebGL backing store to the CSS box
   if (NAVR) NAVR.resize();
+  navWas = []; // a sized canvas is a cleared one
   // 2048 is 1:1 with real samples on decimated bands (the µs–ms/div range where
   // I2C/UART/slow-SPI live); native-fast bands downsample the window, tolerable
   // for mid-level thresholding. Single source of truth for the fetch width.

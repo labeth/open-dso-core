@@ -103,10 +103,11 @@ export async function openScope(url, opts = {}) {
   // The whole UI (scope, nav, analysis cards) is WebGL. Headless Chromium's
   // default GL backend (SwiftShader-GL) drops the context under sustained
   // rendering; --use-gl=egl selects the stable ANGLE-Vulkan backend so the
-  // contexts survive and pixel reads work. On a real GPU host it uses that GPU.
+  // contexts survive and pixel reads work. opts.args picks another (a perf run
+  // on the host's own GPU).
   const browser = await chromium.launch({
     headless: true,
-    args: ["--no-sandbox", "--use-gl=egl", "--enable-gpu", "--ignore-gpu-blocklist"],
+    args: opts.args || ["--no-sandbox", "--use-gl=egl", "--enable-gpu", "--ignore-gpu-blocklist"],
   });
   const page = await browser.newPage({ viewport: opts.viewport || { width: 1400, height: 900 } });
   patient(page);

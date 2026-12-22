@@ -3,31 +3,71 @@
 // by peaks.test.cjs under node. Keep it pure (no DOM / no globals) so the exact
 // code the browser runs is the code the test exercises.
 
-// Iterative radix-2 FFT (in-place). re/im length must be a power of two.
+// Iterative radix-2 FFT (in-place). re/im length must be a power of two. Only
+// one point in pad (a power of two) need be given, the first n/pad: the rest
+// are zeros, and the stages that would add them are a copy.
 // TRLC-LINKS: REQ-DSO-070
-function fftInPlace(re, im) {
-  const n = re.length;
+function fftInPlace(re, im, pad = 1) {
+  const n = re.length, { wr, wi } = fftTwiddles(n);
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
     for (; j & bit; bit >>= 1) j ^= bit;
     j ^= bit;
-    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+    if (i < j) { const r = re[i], m = im[i]; re[i] = re[j]; im[i] = im[j]; re[j] = r; im[j] = m; }
   }
-  for (let len = 2; len <= n; len <<= 1) {
-    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
-    for (let i = 0; i < n; i += len) {
-      let cwr = 1, cwi = 0;
-      for (let k = 0; k < len / 2; k++) {
-        const ur = re[i + k], ui = im[i + k];
-        const vr = re[i + k + len / 2] * cwr - im[i + k + len / 2] * cwi;
-        const vi = re[i + k + len / 2] * cwi + im[i + k + len / 2] * cwr;
-        re[i + k] = ur + vr; im[i + k] = ui + vi;
-        re[i + k + len / 2] = ur - vr; im[i + k + len / 2] = ui - vi;
-        const nwr = cwr * wr - cwi * wi; cwi = cwr * wi + cwi * wr; cwr = nwr;
+  if (pad > 1) for (let i = 0; i < n; i += pad) { re.fill(re[i], i + 1, i + pad); im.fill(im[i], i + 1, i + pad); }
+  for (let h = pad; h < n; h <<= 1) {
+    for (let i = 0; i < n; i += 2 * h) {
+      for (let k = 0; k < h; k++) {
+        const a = i + k, b = a + h, cr = wr[h + k], ci = wi[h + k];
+        const vr = re[b] * cr - im[b] * ci, vi = re[b] * ci + im[b] * cr, ur = re[a], ui = im[a];
+        re[a] = ur + vr; im[a] = ui + vi;
+        re[b] = ur - vr; im[b] = ui - vi;
       }
     }
   }
 }
+
+// fftTwiddles is the FFT's factors for lengths up to n, made once: those of
+// the stage that joins halves of h points lie at h..2h, in the order used.
+// TRLC-LINKS: REQ-DSO-070
+function fftTwiddles(n) {
+  if (FFT_TW.wr.length >= n) return FFT_TW;
+  const wr = new Float64Array(n), wi = new Float64Array(n);
+  for (let h = 1; h < n; h <<= 1) for (let k = 0; k < h; k++) { wr[h + k] = Math.cos(-Math.PI * k / h); wi[h + k] = Math.sin(-Math.PI * k / h); }
+  FFT_TW.wr = wr; FFT_TW.wi = wi;
+  return FFT_TW;
+}
+
+const FFT_TW = { wr: new Float64Array(0), wi: new Float64Array(0) };
+
+// hannMags is the first count (at most M/2) magnitudes of the M-point
+// transform of x's first N samples, less their mean and Hann-windowed,
+// zero-padded to M. The samples are real: they go through a transform of half
+// the length as its real and imaginary parts, and are told apart after.
+// TRLC-LINKS: REQ-DSO-070
+function hannMags(x, N, M, count) {
+  const H = M / 2, hann = hannWindow(N), { wr, wi } = fftTwiddles(M);
+  let work = FFT_WORK.get(H); // kept: half a megabyte a transform otherwise
+  if (!work) FFT_WORK.set(H, work = { re: new Float64Array(H), im: new Float64Array(H) });
+  const { re, im } = work;
+  let mean = 0;
+  for (let i = 0; i < N; i++) mean += x[i];
+  mean /= N;
+  for (let i = 0; 2 * i < N; i++) { re[i] = (x[2 * i] - mean) * hann[2 * i]; im[i] = (x[2 * i + 1] - mean) * hann[2 * i + 1]; }
+  re.fill(0, N / 2); im.fill(0, N / 2);
+  fftInPlace(re, im, M / N);
+  const mags = new Float64Array(count);
+  for (let k = 0; k < count; k++) {
+    const j = (H - k) & (H - 1), er = (re[k] + re[j]) / 2, ei = (im[k] - im[j]) / 2; // the even samples' transform
+    const or = (im[k] + im[j]) / 2, oi = (re[j] - re[k]) / 2, c = wr[H + k], s = wi[H + k]; // the odd samples', to turn
+    const r = er + or * c - oi * s, m = ei + or * s + oi * c;
+    mags[k] = Math.sqrt(r * r + m * m);
+  }
+  return mags;
+}
+
+const FFT_WORK = new Map();
 
 // spectrum: Hann-windowed magnitude spectrum of a real sample vector. nyq is
 // the Nyquist frequency in Hz (caller computes it from the record's column
@@ -36,15 +76,9 @@ function fftInPlace(re, im) {
 function spectrum(samples, nyq) {
   let N = 1; while (N * 2 <= samples.length) N <<= 1;
   if (N < 16) return null;
-  const re = new Float64Array(N), im = new Float64Array(N);
-  let mean = 0; for (let i = 0; i < N; i++) mean += samples[i]; mean /= N;
-  const hann = hannWindow(N);
-  for (let i = 0; i < N; i++) re[i] = (samples[i] - mean) * hann[i];
-  fftInPlace(re, im);
-  const half = N / 2;
-  const mags = new Float64Array(half);
+  const half = N / 2, mags = hannMags(samples, N, N, half);
   let peak = 1e-9;
-  for (let k = 0; k < half; k++) { mags[k] = Math.hypot(re[k], im[k]); if (mags[k] > peak) peak = mags[k]; }
+  for (let k = 0; k < half; k++) if (mags[k] > peak) peak = mags[k];
   return { mags, half, nyq: nyq || 0, peak };
 }
 
@@ -361,5 +395,5 @@ function trackPicks(sel, peaks, binHz, lostSince, now) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { fftInPlace, spectrum, fftReduce, fftRows, SPG_ROW_POINTS, detectPeaks, nearestPeak, trackPicks, PICK_LOST_MS, component, fitTone, toneAmplitude, harmonics };
+  module.exports = { fftInPlace, hannMags, spectrum, fftReduce, fftRows, SPG_ROW_POINTS, detectPeaks, nearestPeak, trackPicks, PICK_LOST_MS, component, fitTone, toneAmplitude, harmonics };
 }

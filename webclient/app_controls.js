@@ -248,7 +248,7 @@ $("curTime").onclick = () => curSet("t");
 // TRLC-LINKS: REQ-DSO-204, REQ-DSO-319
 $("curVolt").onclick = () => curSet("v");
 // TRLC-LINKS: REQ-DSO-204
-$("freeze").onclick = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); };
+$("freeze").onclick = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); pollWake(); };
 
 // TRLC-LINKS: REQ-DSO-069
 $("ePNG").onclick = () => {

@@ -103,6 +103,7 @@ sheetSet = pendWrap(sheetSet);
 const shell = { okAt: performance.now(), failAt: 0, stale: false, frozenSeq: 0, chip: "", rulersOk: false, lvlY: -99, key: new Float64Array(12), frameT: 0 };
 // applyStatus runs on every status read: the scope is there.
 const _applyStatus = applyStatus;
+// TRLC-LINKS: REQ-DSO-303
 applyStatus = function () {
   shell.okAt = performance.now();
   if (shell.stale) shellReconnected();
@@ -112,6 +113,7 @@ applyStatus = function () {
 };
 // a status read that fails marks the loss; one that answers, the scope
 const _fetch = window.fetch;
+// TRLC-LINKS: REQ-DSO-303
 window.fetch = function (u) {
   const p = _fetch.apply(this, arguments);
   if (typeof u === "string" && u.startsWith("/api/status")) {
@@ -122,6 +124,7 @@ window.fetch = function (u) {
 };
 // a frame that arrives says the scope is there too
 const _applyFrame = applyFrame;
+// TRLC-LINKS: REQ-DSO-303
 applyFrame = function () { shell.okAt = performance.now(); if (shell.stale && st) shellReconnected(); return _applyFrame.apply(this, arguments); };
 // TRLC-LINKS: REQ-DSO-303
 function shellWatch() {
@@ -357,10 +360,42 @@ function parseSI(txt) {
 
 // FIELDS: each value field's reader (the confirmed value), step and commit.
 const FIELDS = {
-  lvlIn: { get: () => st && st.trig_volts, step: () => vdivTip(trigChan()) / 25, set: (v) => fieldLevel(v), unit: "V" },
-  lvlIn2: { get: () => st && st.trig_volts, step: () => vdivTip(trigChan()) / 25, set: (v) => fieldLevel(v), unit: "V" },
-  off1In: { get: () => st && st.off1_v, step: () => vdivTip(1) / 25, set: (v) => fieldOffset(1, v), unit: "V" },
-  off2In: { get: () => st && st.off2_v, step: () => vdivTip(2) / 25, set: (v) => fieldOffset(2, v), unit: "V" },
+  lvlIn: {
+    // TRLC-LINKS: REQ-DSO-301
+    get: () => st && st.trig_volts,
+    // TRLC-LINKS: REQ-DSO-317
+    step: () => vdivTip(trigChan()) / 25,
+    // TRLC-LINKS: REQ-DSO-301
+    set: (v) => fieldLevel(v),
+    unit: "V",
+  },
+  lvlIn2: {
+    // TRLC-LINKS: REQ-DSO-301
+    get: () => st && st.trig_volts,
+    // TRLC-LINKS: REQ-DSO-317
+    step: () => vdivTip(trigChan()) / 25,
+    // TRLC-LINKS: REQ-DSO-301
+    set: (v) => fieldLevel(v),
+    unit: "V",
+  },
+  off1In: {
+    // TRLC-LINKS: REQ-DSO-301
+    get: () => st && st.off1_v,
+    // TRLC-LINKS: REQ-DSO-317
+    step: () => vdivTip(1) / 25,
+    // TRLC-LINKS: REQ-DSO-301
+    set: (v) => fieldOffset(1, v),
+    unit: "V",
+  },
+  off2In: {
+    // TRLC-LINKS: REQ-DSO-301
+    get: () => st && st.off2_v,
+    // TRLC-LINKS: REQ-DSO-317
+    step: () => vdivTip(2) / 25,
+    // TRLC-LINKS: REQ-DSO-301
+    set: (v) => fieldOffset(2, v),
+    unit: "V",
+  },
 };
 // vdivTip is channel n's V/div at the probe tip (the probe applied once).
 // TRLC-LINKS: REQ-DSO-318
@@ -635,8 +670,10 @@ function shellMarks() {
   const cOn = view.cursors && (view.mode === "YT" || view.mode === "XY") && !!frame;
   const tOn = cOn && curShows("t"), vOn = cOn && curShows("v");
   const xa = cur.t1 * W, xb = cur.t2 * W, ya = cur.v1 * H, yb = cur.v2 * H;
-  const right = (x) => (x + 22 > W ? x - 20 : x + 3); // TRLC-LINKS: REQ-DSO-319
-  const below = (y) => (y + 22 > ph ? y - 20 : y + 3); // TRLC-LINKS: REQ-DSO-319
+  // TRLC-LINKS: REQ-DSO-319
+  const right = (x) => (x + 22 > W ? x - 20 : x + 3);
+  // TRLC-LINKS: REQ-DSO-319
+  const below = (y) => (y + 22 > ph ? y - 20 : y + 3);
   markPlace(markEl("t1", "cur", "A", "Time cursor A: arrow keys move it"), tOn && cur.t1 >= 0 && cur.t1 <= 1, PAD.l + right(xa), PAD.t + 3);
   markPlace(markEl("t2", "cur", "B", "Time cursor B: arrow keys move it"), tOn && cur.t2 >= 0 && cur.t2 <= 1, PAD.l + right(xb), PAD.t + (Math.abs(xa - xb) < 20 ? 23 : 3));
   markPlace(markEl("v1", "curv", "A", "Voltage cursor A: arrow keys move it"), vOn && ya >= 0 && ya <= ph, PAD.l + W - 21, PAD.t + below(ya));

@@ -23,7 +23,12 @@ const el = () => ({textContent: '', className: '', dataset: {}, classList: {
   // TRLC-LINKS: REQ-DSO-227
   toggle() {}}, onclick: null,
   // the master review's and the reference review's controls (REQ-DSO-306)
-  addEventListener() {}, removeEventListener() {}, focus() {}});
+  // TRLC-LINKS: REQ-DSO-306
+  addEventListener() {},
+  // TRLC-LINKS: REQ-DSO-306
+  removeEventListener() {},
+  // TRLC-LINKS: REQ-DSO-306
+  focus() {}});
 const c = {
   // TRLC-LINKS: REQ-DSO-227
   $: () => el(),

@@ -124,6 +124,28 @@ function measFmt(v, unit, digits) {
   return eng(v, unit, digits || 3);
 }
 
+// measRows are the statistics table's rows: each one's reading and unit, its
+// value cells and the text last written in them.
+let measRows = [], measRowsSig = "";
+// measRowsBuild makes the rows of channel sel, or of every channel (0): each
+// channel's Vpp and frequency lead, what the panel's own height shows.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
+function measRowsBuild(sel) {
+  let html = "";
+  const lead = ["Vpp", "Freq"], rest = MEAS_ALL.filter((k) => !lead.includes(k));
+  for (const keys of [lead, rest]) for (const ch of chanNums()) {
+    if (sel && sel !== ch) continue;
+    for (const k of keys) html += `<tr data-stat="${ch}:${k}"><th class="l"><span class="cc${ch}">${chanName(ch)}</span> ${k}${chanShown(ch) ? "" : ' <span class="unit">hidden</span>'}</th>` +
+      `<td></td><td></td><td></td><td></td><td></td><td class="n"></td></tr>`;
+  }
+  const body = $("statsBody");
+  body.innerHTML = html;
+  measRows = [...body.children].map((tr) => ({ id: tr.dataset.stat, unit: MEAS_UNIT[tr.dataset.stat.split(":")[1]], cells: [...tr.querySelectorAll("td")], text: [] }));
+}
+// measPut writes text in a row's cell i when it changed.
+// TRLC-LINKS: REQ-DSO-217
+function measPut(r, i, text) { if (r.text[i] !== text) { r.text[i] = text; r.cells[i].textContent = text; } }
+
 // measRender draws the statistics table, a row per channel and parameter
 // ("CH1 Vpp"): now, mean, min, max, σ (a dash until two readings) and the
 // count — only while MEASURE shows it, and at most four times a second. The
@@ -137,23 +159,21 @@ function measRender(force) {
   if (!force && now - measRenderT < 250) return;
   measRenderT = now;
   const sel = +$("measCh").value || 0;
-  let html = "", rows = 0;
-  // each channel's Vpp and frequency lead: what the panel's own height shows
-  const lead = ["Vpp", "Freq"], rest = MEAS_ALL.filter((k) => !lead.includes(k));
-  for (const keys of [lead, rest]) for (const ch of chanNums()) {
-    if (sel && sel !== ch) continue;
-    const name = chanName(ch);
-    for (const k of keys) {
-      const s = measStats.get(ch + ":" + k);
-      const n = s ? s.n : 0, u = MEAS_UNIT[k];
-      rows++;
-      html += `<tr data-stat="${ch}:${k}"><th class="l"><span class="cc${ch}">${name}</span> ${k}${chanShown(ch) ? "" : ' <span class="unit">hidden</span>'}</th>` +
-        `<td>${s ? measFmt(s.last, u) : "—"}</td><td>${n ? measFmt(s.mean, u) : "—"}</td><td>${n ? measFmt(s.min, u) : "—"}</td><td>${n ? measFmt(s.max, u) : "—"}</td>` +
-        `<td>${n > 1 ? measFmt(s.sdev(), u, 2) : "—"}</td><td class="n">${n}</td></tr>`;
-    }
+  // the rows are built when the channels shown change; a reading rewrites the
+  // text of the cells it changes
+  let sig = String(sel);
+  for (const ch of chanNums()) sig += "|" + chanName(ch) + (chanShown(ch) ? "" : "-");
+  if (sig !== measRowsSig) { measRowsSig = sig; measRowsBuild(sel); }
+  const rows = measRows.length;
+  for (const r of measRows) {
+    const s = measStats.get(r.id), n = s ? s.n : 0, u = r.unit;
+    measPut(r, 0, s ? measFmt(s.last, u) : "—");
+    measPut(r, 1, n ? measFmt(s.mean, u) : "—");
+    measPut(r, 2, n ? measFmt(s.min, u) : "—");
+    measPut(r, 3, n ? measFmt(s.max, u) : "—");
+    measPut(r, 4, n > 1 ? measFmt(s.sdev(), u, 2) : "—");
+    measPut(r, 5, String(n));
   }
-  const body = $("statsBody");
-  if (body.dataset.sig !== html) { body.dataset.sig = html; body.innerHTML = html; }
   const who = sel ? chanName(sel) : "Both channels";
   let sub = who + " · " + rows + " readings · " + (measCaptures ? measCaptures + (measCaptures === 1 ? " capture" : " captures") : "waiting for captures");
   if (measNewWhy && measCaptures < 3) sub = "New population: " + measNewWhy + " · " + sub;
