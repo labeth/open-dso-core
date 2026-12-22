@@ -92,6 +92,15 @@ for (const ev of ["pointerdown", "keydown", "input", "change", "focusout"]) {
   }, true);
 }
 
+// pressedIn tells whether the pointer is down on a row of a list. A list made
+// again then would take the row away and the click with it (a click goes only to
+// an element that was there from press to release): the list waits.
+let pressedOn = null;
+document.addEventListener("pointerdown", (e) => { pressedOn = e.target; }, true);
+for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => setTimeout(() => { pressedOn = null; }, 0), true);
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
+function pressedIn(list) { return !!pressedOn && list.contains(pressedOn); }
+
 // setFromStatus writes an instrument-status value into a control unless the
 // user has hold of it.
 // TRLC-LINKS: REQ-DSO-219

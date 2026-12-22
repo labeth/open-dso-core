@@ -194,6 +194,24 @@ add("slotsave", async (t, { page }) => {
   await t.until(() => saves.length === 1 && saves[0].slot === 3, "the review's Replace saves it", 5000);
 });
 
+add("packetclick", async (t, { page, po }) => {
+  // traffic that changes with every capture: the list moves on while a row is pressed
+  await po.ws("bus");
+  const box = await page.evaluate(() => {
+    frozen = true; dcfg.proto = "uart"; dcfg.result = { ok: true, proto: "uart", spans: [], text: "", bytes: [], meta: {} };
+    let n = 0;
+    window.next = () => { n++; busPk.replace ? 0 : 0; busPk.rows = Array.from({ length: 6 }, (_, i) => ({ id: n * 10 + i, key: "k" + n + i, bytes: [n & 255, i], byteErr: [], i0: 100 * i, i1: 100 * i + 50, complete: true, spans: [] })); busPk.version++; busRenderTable(); };
+    window.zoomed = null; busZoom = (i) => { window.zoomed = busPk.rows[i].id; };
+    computeDecode = () => {}; window.next();
+    const r = document.querySelector("#pkBody tr[data-i='1']").getBoundingClientRect();
+    return { x: r.left + 40, y: r.top + r.height / 2 };
+  });
+  await page.mouse.move(box.x, box.y); await page.mouse.down();
+  await page.evaluate(() => { for (let i = 0; i < 3; i++) busRenderTable(); busPk.version++; busPk.rows = [{ ...busPk.rows[0], id: 999, key: "new" }, ...busPk.rows]; busRenderTable(); });
+  await page.mouse.up();
+  t.ok((await page.evaluate(() => window.zoomed)) === 11, "a click on a packet selects it although the list changed under the press");
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
