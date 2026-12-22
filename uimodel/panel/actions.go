@@ -551,6 +551,29 @@ func (c *Controller) clearRef(i int) error {
 	return nil
 }
 
+// replaceRef stores the screen as reference i; one it replaces can be put
+// back.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-136
+func (c *Controller) replaceRef(i int) error {
+	n := "AB"[i&1 : i&1+1]
+	if !c.undoOn(undoStore+n) && !c.snap().refHas[i&1] {
+		return c.storeRef(i)
+	}
+	return c.undoable(undoStore+n, "Ref "+n+" replaced", "press again", func() error { return c.storeRef(i) })
+}
+
+// clearRefUndo and clearRefsUndo delete one reference and both; again: undo.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-136
+func (c *Controller) clearRefUndo(i int) error {
+	n := "AB"[i&1 : i&1+1]
+	return c.undoable(undoClear+n, "Ref "+n+" deleted", "press again", func() error { return c.clearRef(i) })
+}
+
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-136
+func (c *Controller) clearRefsUndo() error {
+	return c.undoable(undoClear, "References deleted", "press again", c.clearRefs)
+}
+
 // showRef shows or hides a stored reference.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-138
 func (c *Controller) showRef(i int, on bool) error {

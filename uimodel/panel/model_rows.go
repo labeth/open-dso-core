@@ -1374,8 +1374,8 @@ func cmpRows() []*row {
 			help: "Store the screen as reference " + n + " and show it (COMPARE: the REF " + n + " row push), or delete it.",
 			acts: func(s *sv) []act {
 				return []act{
-					{id: "store", t: "Store now", run: func(c *Controller) error { return c.storeRef(i) }},
-					{id: actClear, t: labelClear, dim: !s.refHas[i], run: func(c *Controller) error { return c.clearRef(i) }},
+					{id: "store", t: "Store now", undo: undoStore + n, run: func(c *Controller) error { return c.replaceRef(i) }},
+					{id: actClear, t: labelClear, dim: !s.refHas[i], undo: undoClear + n, run: func(c *Controller) error { return c.clearRefUndo(i) }},
 				}
 			},
 			status: func(s *sv) string {
@@ -1406,7 +1406,9 @@ func cmpRows() []*row {
 	sa.hdr = "REFERENCES"
 	clearRow := &row{
 		id: "cmp.clear_refs", label: "Clear refs", kind: wsview.Action, help: "Delete both references.",
-		acts: func(*sv) []act { return []act{{id: actClear, t: "Clear A + B", run: (*Controller).clearRefs}} },
+		acts: func(s *sv) []act {
+			return []act{{id: actClear, t: "Clear A + B", dim: !s.refHas[0] && !s.refHas[1], undo: undoClear, run: (*Controller).clearRefsUndo}}
+		},
 	}
 	maskMode := &row{
 		id: "cmp.mask", label: "Mask test", kind: wsview.Enum, hdr: "MASK TEST",
@@ -2075,7 +2077,7 @@ func fileRows() []*row {
 			acts: func(s *sv) []act {
 				return []act{
 					{id: "save", t: choose(s.slotUsed[n], "Replace", "Save"), run: func(c *Controller) error { return c.saveSlotAct(n) }},
-					{id: "recall", t: "Recall", dim: !s.slotUsed[n], run: func(c *Controller) error { return c.recallSlot(n) }},
+					{id: "recall", t: "Recall", dim: !s.slotUsed[n], undo: undoRecall + strconv.Itoa(n), run: func(c *Controller) error { return c.recallSlot(n) }},
 				}
 			},
 			status: func(s *sv) string {
@@ -2217,7 +2219,7 @@ func sysRows() []*row {
 		id: "sys.default", label: "Default setup", kind: wsview.Action,
 		help: "Factory settings; saved setups and references are kept (also the Default Setup key).",
 		acts: func(*sv) []act {
-			return []act{{id: "default", t: "Factory reset", run: func(c *Controller) error { c.defaultSetupUI(); return nil }}}
+			return []act{{id: "default", t: "Factory reset", undo: undoDefault, run: func(c *Controller) error { return c.defaultSetupKey("Default Setup key") }}}
 		},
 	}
 	remote := &row{

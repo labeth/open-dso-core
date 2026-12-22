@@ -161,7 +161,7 @@ func (c *Controller) button(key string) {
 	case KeyAuto:
 		c.runAuto()
 	case KeyDefaultSetup:
-		c.defaultSetupUI()
+		_ = c.defaultSetupKey("press again") // cannot fail
 	case KeySet50, KeyTrigLvlPush: // the 50 % key and the Level knob's push do one thing
 		c.setTrigMid()
 	case KeyTrigAuto, KeyTrigNormal:

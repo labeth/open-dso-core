@@ -238,6 +238,7 @@ type Controller struct {
 	rmu    sync.Mutex
 	remote remoteState
 
+	undo           undoOffer // what the last Default Setup, recall or reference change replaced (undo.go)
 	apiDepth       int       // a remote action is running: it leaves the LCD's menus alone
 	page           pageClaim // a stream the web page asked for (page_stream.go), guarded by mu
 	ledWord        uint16    // the lamp word lit

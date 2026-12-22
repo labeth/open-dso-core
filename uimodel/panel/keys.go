@@ -198,7 +198,7 @@ func (c *Controller) InjectButtonWait(name string, timeout time.Duration) bool {
 	}
 	done := make(chan struct{})
 	select {
-	case c.inject <- func() { c.lcdButton(key); c.keyUp(key); close(done) }:
+	case c.inject <- func() { c.dropUndo(); c.lcdButton(key); c.keyUp(key); close(done) }:
 	case <-time.After(timeout):
 		return false
 	}

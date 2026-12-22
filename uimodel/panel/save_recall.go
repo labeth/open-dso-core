@@ -277,14 +277,17 @@ func (c *Controller) recallSlot(n int) error {
 	if m == nil {
 		return errors.New("setup memory unavailable")
 	}
-	if err := m.RecallSetup(n); err != nil {
-		return fmt.Errorf("setup %d is empty", n)
+	into := ""
+	if w := c.slotWorkspace(n); w >= 0 {
+		into = " into " + wsview.Names[w]
 	}
-	c.noteSetup(n)
-	c.mu.Lock()
-	c.toastLocked(fmt.Sprintf("Setup %02d recalled into %s", n, wsview.Names[c.ui.ws]), 1600*time.Millisecond)
-	c.mu.Unlock()
-	return nil
+	return c.undoable(undoRecall+strconv.Itoa(n), fmt.Sprintf("Setup %02d recalled%s", n, into), "Save/Recall, F2", func() error {
+		if err := m.RecallSetup(n); err != nil {
+			return fmt.Errorf("setup %d is empty", n)
+		}
+		c.noteSetup(n)
+		return nil
+	})
 }
 
 // SetHardcopy wires the PRINT key: fn saves a screenshot and returns where.

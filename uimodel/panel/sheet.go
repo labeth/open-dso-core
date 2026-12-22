@@ -316,7 +316,9 @@ func (c *Controller) rowKeys(s *sv, r *row) []fkey {
 				break
 			}
 			k := fkey{label: a.t, dim: a.dim, run: func() error { return a.run(c) }}
-			if r.kind == wsview.Slot {
+			if c.undoOn(a.undo) {
+				k.label, k.value, k.dim = "Undo", "as before", false
+			} else if r.kind == wsview.Slot {
 				used := s.slotUsed[r.slot]
 				switch a.id {
 				case "save":

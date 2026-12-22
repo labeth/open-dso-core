@@ -38,6 +38,7 @@ type preset struct {
 type act struct {
 	id, t string
 	dim   bool
+	undo  string // its key in undo.go: pressed again it puts back what it replaced
 	run   func(c *Controller) error
 }
 

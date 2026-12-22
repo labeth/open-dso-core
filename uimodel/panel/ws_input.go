@@ -645,8 +645,7 @@ func (c *Controller) InjectAutoFor(id string) bool {
 }
 
 // defaultSetupUI is Default Setup: factory settings, any menu closes, the
-// workspace stays and re-applies its entry behaviour (FFT in SPECTRUM, Vpp
-// and Freq in MEASURE; BUS, entered, detects nothing). Run from a remote, it
+// focus view ends and SCOPE shows, as at power-on. Run from a remote, it
 // leaves the LCD's menus as they are.
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-211, REQ-DSO-214
 func (c *Controller) defaultSetupUI() {
@@ -656,25 +655,17 @@ func (c *Controller) defaultSetupUI() {
 	old := c.ui
 	c.ui = freshUI()
 	c.ui.nch, c.ui.boot = c.nch, old.boot
-	c.ui.ws = old.ws
 	if c.apiDepth > 0 {
 		u := &c.ui
 		u.open, u.tab, u.via, u.rowAt, u.wsTab = old.open, old.tab, old.via, old.rowAt, old.wsTab
 		u.edit, u.sub, u.pick, u.wpick = old.edit, old.sub, old.pick, old.wpick
 	}
-	ws := old.ws
+	c.ui.keyNow, c.ui.mute = old.keyNow, old.mute // a held key's release is still to come
 	c.ui.statT = c.now()
-	c.viewMode = c.ui.views[ws]
+	c.viewMode = c.ui.views[c.ui.ws]
 	c.meas, c.fftSrc, c.peakN, c.stackN = nil, 0, defPeaks, 64
 	c.mu.Unlock()
-	c.amu.Lock()
-	c.ana = anaState{}
-	c.amu.Unlock()
-	switch ws {
-	case wsview.Measure:
-		c.seedMeas()
-	case wsview.Bus, wsview.Scope, wsview.Spectrum, wsview.Compare: // nothing to seed
-	}
+	c.dropAna()
 }
 
 // freshUI is the UI at power-on: SCOPE, every workspace on its own view.
