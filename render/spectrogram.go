@@ -51,6 +51,22 @@ func NewSpectrogram() *Spectrogram {
 	return &Spectrogram{img: make([]Color, sgCols*sgRows), img565: make([]uint16, sgCols*sgRows), ok565: make([]bool, sgRows), floorDB: -60}
 }
 
+// inferno-like ramp segments: monotone in brightness so higher dB reads hotter.
+var (
+	heatBase = [6][3]float64{
+		{0, 0, 0}, {40, 0, 90}, {130, 20, 90}, {200, 50, 20}, {240, 150, 10}, {250, 220, 80},
+	}
+	heatDelta = [6][3]float64{
+		{40, 0, 90}, {90, 20, 0}, {70, 30, -70}, {40, 100, -10}, {10, 70, 70}, {5, 35, 175},
+	}
+	sgKeyCols = func() (cols [40]Color) {
+		for i := range cols {
+			cols[i] = heat(float64(i) / 39)
+		}
+		return cols
+	}()
+)
+
 // heat maps t∈[0,1] to a perceptual black→blue→cyan→green→yellow→red→white
 // ramp (RGB565). Monotone in brightness so higher dB always reads "hotter".
 // TRLC-LINKS: REQ-DSO-068
@@ -69,13 +85,8 @@ func heat(t float64) Color {
 	// defensive: keep the index in range whatever float slips through
 	i := min(max(int(s), 0), 5)
 	f := s - float64(i)
-	lerp := func(a, b uint8) uint8 { return uint8(float64(a) + (float64(b)-float64(a))*f) }
-	// inferno-like ramp: monotone in brightness so higher dB always reads hotter
-	stops := [7][3]uint8{
-		{0, 0, 0}, {40, 0, 90}, {130, 20, 90}, {200, 50, 20}, {240, 150, 10}, {250, 220, 80}, {255, 255, 255},
-	}
-	a, b := stops[i], stops[i+1]
-	return rgb(lerp(a[0], b[0]), lerp(a[1], b[1]), lerp(a[2], b[2]))
+	b, d := &heatBase[i], &heatDelta[i]
+	return rgb(uint8(b[0]+d[0]*f), uint8(b[1]+d[1]*f), uint8(b[2]+d[2]*f))
 }
 
 // Push takes the frame's record as spectrogram rows, scrolls the image down
@@ -153,10 +164,19 @@ func (sg *Spectrogram) paintRow(y int, mags []float64, peak float64) {
 		floor = -60
 	}
 	invFloor := 1.0 / (-floor)
+	// Most bins lie under the floor, drawn black: those well under it (5 %)
+	// skip the logarithm and the colour map.
+	black, cut := rgb(0, 0, 0), 0.95*math.Pow(10, floor/20)
+	at := steps(half, sgCols)
 	for x := range sgCols {
-		k0 := x * half / sgCols
-		k1 := min((x+1)*half/sgCols-1, half-1) // a pixel shows the largest of its bins
-		db := 20 * framecalc.Log10(binMax(mags, k0, k1)/peak+1e-12)
+		k0 := at.v
+		at.next()
+		r := binMax(mags, k0, min(at.v-1, half-1))/peak + 1e-12 // a pixel shows the largest of its bins
+		if r < cut {
+			row[x] = black
+			continue
+		}
+		db := 20 * framecalc.Log10(r)
 		t := 1 + db*invFloor // db=0 → 1, db=floorDB → 0
 		row[x] = heat(t)
 	}
@@ -196,24 +216,20 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 		// straight copy, a smaller one maps its columns once.
 		w := m.s
 		dst := m.pix
-		var xmap []int
-		if cols != sgCols {
-			xmap = make([]int, cols)
-			for x := range xmap {
-				xmap[x] = x * sgCols / cols
-			}
-		}
-		// The row buffer from the pool, not the stack: a MaxW-word array
+		// The scratch from the pool, not the stack: a MaxW-word array
 		// puts this frame's slots past the ARM's 4 KB load offsets, and
 		// every access then goes through the literal pool.
 		sc := getSpanScratch()
 		defer spanScratchPool.Put(sc)
 		line := &sc.n16
+		xmap := sgColumns(sc, cols)
+		sy := steps(sgRows, rows)
 		for y := range rows {
-			srow := sg.row565(sg.imgRow(y * sgRows / rows))
+			srow := sg.row565(sg.imgRow(sy.v))
+			sy.next()
 			drow := dst[(y0+y)*w+x0 : (y0+y)*w+x0+cols]
-			if xmap == nil {
-				copy(drow, srow[:cols])
+			if cols == sgCols {
+				copy(drow, srow)
 				continue
 			}
 			// The row is put together in a buffer the cache holds and copied
@@ -224,12 +240,17 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 		}
 	} else if m, ok := sf.(*Image32); ok && x0 >= 0 && x1 <= m.w && y0 >= 0 && y1 <= m.h {
 		w := m.s
+		sc := getSpanScratch()
+		defer spanScratchPool.Put(sc)
+		xmap := sgColumns(sc, cols)
+		sy := steps(sgRows, rows)
 		for y := range rows {
-			r := sg.imgRow(y * sgRows / rows)
+			r := sg.imgRow(sy.v)
+			sy.next()
 			srow := sg.img[r*sgCols : (r+1)*sgCols]
 			drow := m.pix[(y0+y)*w+x0 : (y0+y)*w+x0+cols]
 			for x := range drow {
-				drow[x] = m.native(srow[x*sgCols/cols])
+				drow[x] = m.native(srow[xmap[x]])
 			}
 		}
 	} else {
@@ -273,12 +294,23 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 	}
 	// dB colour key along the top-right, clear of the status bar
 	ky := max(p.y0+6, 13)
-	for i := range 40 {
-		c := heat(float64(i) / 39)
-		fillRect(sf, x1-44+i, ky, 1, 8, c)
+	for i, c := range sgKeyCols {
+		vline(sf, x1-44+i, ky, ky+7, c)
 	}
 	DrawText(sf, x1-64, ky, "dB", colDim, 1)
 	DrawText(sf, x0+2, ky, fmt.Sprintf("spgm %.0fdB floor", sg.floorDB), colDim, 1)
+}
+
+// sgColumns is the image column each of cols plot columns shows, in sc.
+// TRLC-LINKS: REQ-DSO-068
+func sgColumns(sc *spanScratch, cols int) []int16 {
+	xmap := sc.top[:cols]
+	at := steps(sgCols, cols)
+	for x := range xmap {
+		xmap[x] = int16(at.v) //nolint:gosec // below sgCols
+		at.next()
+	}
+	return xmap
 }
 
 // row565 is heatmap image row r in RGB565, converted once after its paint;
@@ -300,7 +332,7 @@ func (sg *Spectrogram) row565(r int) []uint16 {
 // TRLC-LINKS: REQ-DSO-068
 //
 //go:noinline
-func scaleRow(out, src []uint16, xmap []int) {
+func scaleRow(out, src []uint16, xmap []int16) {
 	for x, sx := range xmap[:len(out)] {
 		out[x] = src[sx]
 	}

@@ -344,6 +344,32 @@ func drawLine(sf Canvas, x0, y0, x1, y1 int, c Color) {
 	}
 }
 
+// stepLinePx draws the Bresenham segment from (x-1, y0) to (x, y1) directly
+// into a w×h pixel page (rows s apart), pixel-identical to drawLine without
+// the Bresenham loop or per-pixel bounds check.
+// TRLC-LINKS: REQ-DSO-021
+func stepLinePx[P pixel](px []P, s, w, h, x, y0, y1 int, c P) {
+	if y1 >= y0 {
+		mid := y0 + (y1-y0)>>1
+		if x-1 >= 0 && x < w && y0 >= 0 && y1 < h {
+			vlinePx(px, s, x-1, y0, mid, c)
+			vlinePx(px, s, x, min(mid+1, y1), y1, c)
+			return
+		}
+		vlineClip(px, s, w, h, x-1, y0, mid, c)
+		vlineClip(px, s, w, h, x, min(mid+1, y1), y1, c)
+		return
+	}
+	mid := y0 - (y0-y1)>>1
+	if x-1 >= 0 && x < w && y1 >= 0 && y0 < h {
+		vlinePx(px, s, x-1, mid, y0, c)
+		vlinePx(px, s, x, y1, mid-1, c)
+		return
+	}
+	vlineClip(px, s, w, h, x-1, mid, y0, c)
+	vlineClip(px, s, w, h, x, y1, mid-1, c)
+}
+
 // linePx is drawLine on a page w pixels wide that holds both ends.
 // TRLC-LINKS: REQ-DSO-021
 func linePx[P pixel](px []P, w, x0, y0, x1, y1 int, c P) {
@@ -377,13 +403,12 @@ func linePx[P pixel](px []P, w, x0, y0, x1, y1 int, c P) {
 	}
 }
 
-// traceID names the samples a trace draws (frame Seq plus how the channel's
-// codes were derived), so a redraw of the same frame reuses the dense trace's
-// column extremes. A zero seq never caches.
+// traceID names the record a trace draws: the frame's Seq and the channel's
+// role, so a redraw of the same frame reuses what was read off the record
+// (its column extremes, its mean). A zero seq never caches.
 type traceID struct {
-	seq     uint64
-	ch, cpl int
-	inv     bool
+	seq uint64
+	ch  int
 }
 
 // drawTraceID maps the record window onto plot p: nearest sample when
@@ -405,33 +430,67 @@ func heldColor(f hal.PixelFormat, col Color) Color {
 	return RGB(r*2/5, g*2/5, b*2/5)
 }
 
-// codeAt is sig's code at record position pos (n = len(sig) > 0): linearly
-// interpolated between the neighbours, or the nearest-below sample, with pos
-// held to the record.
+// codeAt is sig's code at record position pos (len(sig) > 0) through the
+// display's code table lut, linearly interpolated between the neighbours,
+// with pos held to the record.
 // TRLC-LINKS: REQ-DSO-021
-func codeAt(sig []uint8, pos float64, interp bool) float64 {
+func codeAt(sig []uint8, lut *[256]uint8, pos float64) float64 {
 	n := len(sig)
-	if !interp {
-		i := int(pos)
-		if pos < 0 {
-			i = 0
-		} else if i > n-1 {
-			i = n - 1
-		}
-		return float64(sig[i])
-	}
 	if pos < 0 {
 		pos = 0
 	} else if pos > float64(n-1) {
 		pos = float64(n - 1)
 	}
 	i := int(pos)
-	v := float64(sig[i])
+	v := float64(lut[sig[i]])
 	if i+1 < n {
 		frac := pos - float64(i)
-		v = v*(1-frac) + float64(sig[i+1])*frac
+		v = v*(1-frac) + float64(lut[sig[i+1]])*frac
 	}
 	return v
+}
+
+// codeView is how a channel's raw codes are shown: coupled (AC moves them by
+// shift), then inverted. Both map a code to a code, in order or in reverse,
+// so they are applied to a table of the 256 codes and to a column's
+// extremes, not to a copy of the record.
+type codeView struct {
+	cpl, shift int
+	inv        bool
+}
+
+// table is the shown code of each raw code.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+func (v codeView) table() (lut [256]uint8) {
+	for i := range lut {
+		c := i
+		switch v.cpl {
+		case dsp.CoupleAC:
+			c = min(max(i+v.shift, 0), 255)
+		case dsp.CoupleGND:
+			c = sample.Mid8
+		}
+		if v.inv {
+			c = 255 - c
+		}
+		lut[i] = uint8(c) //nolint:gosec // clamped to 0..255
+	}
+	return lut
+}
+
+// viewRows is codeRows for raw codes shown as v, worked out in buf unless
+// they are shown as they are.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+func (p plotArea) viewRows(z float64, v codeView, buf *[256]int16) *[256]int16 {
+	base := p.codeRows(z)
+	if v.cpl == dsp.CoupleDC && !v.inv {
+		return base
+	}
+	lut := v.table()
+	for i := range buf {
+		buf[i] = base[lut[i]]
+	}
+	return buf
 }
 
 // drawTraceHeld is drawTraceID with held marking samples (len(sig), or nil)
@@ -439,14 +498,22 @@ func codeAt(sig []uint8, pos float64, interp bool) float64 {
 // held stretches do not read as signal.
 // TRLC-LINKS: REQ-DSO-021
 func drawTraceHeld(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, zoom ...int) {
-	if len(held) != len(sig) {
+	z := 1
+	if len(zoom) > 0 && zoom[0] > 1 {
+		z = zoom[0]
+	}
+	drawTraceXform(sf, p, id, sig, nil, held, win, xc, interp, col, posFrac, z, dsp.CoupleDC, false)
+}
+
+// drawTraceXform is drawTraceHeld for raw codes shown under coupling cpl and
+// inverted when inv; AC removes the mean of dcSrc (nil: raw's own).
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+func drawTraceXform(sf Canvas, p plotArea, id traceID, raw, dcSrc []uint8, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, zoom, cpl int, inv bool) {
+	if len(held) != len(raw) {
 		held = nil
 	}
-	z := 1.0
-	if len(zoom) > 0 && zoom[0] > 1 {
-		z = float64(zoom[0])
-	}
-	n := len(sig)
+	z := float64(max(zoom, 1))
+	n := len(raw)
 	if n == 0 {
 		return
 	}
@@ -456,35 +523,126 @@ func drawTraceHeld(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, 
 	if !(posFrac >= 0 && posFrac <= 1) {
 		posFrac = 0.5
 	}
+	view := codeView{cpl: cpl, inv: inv}
+	if cpl == dsp.CoupleAC {
+		if dcSrc == nil {
+			dcSrc = raw
+		}
+		view.shift = dcShifts.of(id, dcSrc, dsp.DCShift)
+	}
 	// Anchor at posFrac; do NOT clamp `left` — extend the nearest rail off the
 	// record (repeat-nearest), identical to web window() so LCD == web. Keeps the
 	// anchor exactly at posFrac even when the record has no mid crossing.
 	left := xc - float64(win)*posFrac
 	if !interp && float64(win) > 1.5*float64(p.w) {
-		drawDenseTrace(sf, p, id, sig, held, left, win, col, z)
+		drawDenseView(sf, p, id, raw, held, left, win, col, z, view)
 		return
 	}
-	prevX, prevY := -1, 0
-	for x := range p.w {
-		pos := left + float64(x)*float64(win)/float64(p.w)
-		y := p.sy(128 + (codeAt(sig, pos, interp)-128)*z)
-		c := col
-		if held != nil && held[min(max(int(pos), 0), n-1)] {
-			c = heldColor(sf.Format(), col)
+	sc := getSpanScratch()
+	defer spanScratchPool.Put(sc)
+	w := min(p.w, MaxW)
+	ys := sc.top[:w]
+	fWin, fW := float64(win), float64(p.w)
+	if interp {
+		lut := view.table()
+		for x := range ys {
+			pos := left + float64(x)*fWin/fW
+			ys[x] = int16(p.sy(128 + (codeAt(raw, &lut, pos)-128)*z)) //nolint:gosec // a plot row
 		}
-		if prevX >= 0 {
-			drawLine(sf, prevX, prevY, x, y, c)
-			if p.thick { // a second stroke a row lower, a column right when steep
+	} else {
+		var buf [256]int16
+		rows := p.viewRows(z, view, &buf)
+		for x := range ys {
+			pos := left + float64(x)*fWin/fW
+			i := int(pos)
+			if pos < 0 {
+				i = 0
+			} else if i > n-1 {
+				i = n - 1
+			}
+			ys[x] = rows[raw[i]]
+		}
+	}
+	drawSteps(sf, ys, heldColumns(sc, held, left, fWin, fW, w), col, p.thick)
+}
+
+// heldColumns marks in sc.bot the columns whose sample is held (1), nil when
+// held is.
+// TRLC-LINKS: REQ-DSO-021
+func heldColumns(sc *spanScratch, held []bool, left, fWin, fW float64, w int) []int16 {
+	if held == nil {
+		return nil
+	}
+	at := sc.bot[:w]
+	for x := range at {
+		at[x] = 0
+		if held[min(max(int(left+float64(x)*fWin/fW), 0), len(held)-1)] {
+			at[x] = 1
+		}
+	}
+	return at
+}
+
+// drawSteps joins the columns' rows ys, one segment a column, the segments
+// ending at a column marked in held (nil: none) in col's held shade. thick
+// adds a second stroke a row lower, a column right when steep.
+// TRLC-LINKS: REQ-DSO-021
+func drawSteps(sf Canvas, ys, held []int16, col Color, thick bool) {
+	hCol := col
+	if held != nil {
+		hCol = heldColor(sf.Format(), col)
+	}
+	switch m := sf.(type) {
+	case *Image565:
+		stepsPx(m.pix, m.s, m.w, m.h, ys, held, pack565(col), pack565(hCol), thick)
+		return
+	case *Image32:
+		stepsPx(m.pix, m.s, m.w, m.h, ys, held, m.native(col), m.native(hCol), thick)
+		return
+	}
+	for x, v := range ys {
+		y, c := int(v), col
+		if held != nil && held[x] != 0 {
+			c = hCol
+		}
+		if x == 0 {
+			sf.SetPixel(x, y, c)
+			continue
+		}
+		prevY := int(ys[x-1])
+		drawLine(sf, x-1, prevY, x, y, c)
+		if thick {
+			if dy := y - prevY; dy > 1 || dy < -1 {
+				drawLine(sf, x, prevY, x+1, y, c)
+			} else {
+				drawLine(sf, x-1, prevY+1, x, y+1, c)
+			}
+		}
+	}
+}
+
+// stepsPx is drawSteps on a w×h page of pixels px whose rows lie s apart.
+// TRLC-LINKS: REQ-DSO-021
+func stepsPx[P pixel](px []P, s, w, h int, ys, held []int16, col, hCol P, thick bool) {
+	prevY := 0
+	for x, v := range ys {
+		y, c := int(v), col
+		if held != nil && held[x] != 0 {
+			c = hCol
+		}
+		if x > 0 {
+			stepLinePx(px, s, w, h, x, prevY, y, c)
+			if thick {
 				if dy := y - prevY; dy > 1 || dy < -1 {
-					drawLine(sf, prevX+1, prevY, x+1, y, c)
+					stepLinePx(px, s, w, h, x+1, prevY, y, c)
 				} else {
-					drawLine(sf, prevX, prevY+1, x, y+1, c)
+					stepLinePx(px, s, w, h, x, prevY+1, y+1, c)
 				}
 			}
-		} else {
-			sf.SetPixel(x, y, c)
+		} else if w > 0 && y >= 0 && y < h {
+			px[y*s] = c
 		}
-		prevX, prevY = x, y
+		prevY = y
 	}
 }
 
@@ -544,44 +702,61 @@ func acquiringLines(hud HUD) []string {
 // try.
 const waitHintS = 5
 
-// drawDenseTrace draws a record with more samples than columns as each
-// column's min..max, joined to its neighbour. One point per column drops
-// everything between: a stopped 1 M-sample record at 100 us/div would show one
-// sample in 1250, so a captured glitch would not be drawn.
-// Columns beyond the record repeat its nearest end, as drawTrace does.
+// drawDenseView draws a record, its raw codes shown as v, that has more
+// samples than columns as each column's min..max, joined to its neighbour.
+// One point per column drops everything between: a stopped 1 M-sample record
+// at 100 us/div would show one sample in 1250, so a captured glitch would not
+// be drawn. Columns beyond the record repeat its nearest end, as drawTrace does.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+func drawDenseView(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, left float64, win int, col Color, z float64, v codeView) {
+	cols := getDenseCols()
+	defer denseColsPool.Put(cols)
+	denseColumns(cols, id, sig, left, win, p.w)
+	var buf [256]int16
+	drawDenseCols(sf, p, cols, p.viewRows(z, v, &buf), v.inv, held, left, win, col)
+}
+
+// drawDenseCols draws columns' extremes at their codes' rows, each column
+// joined to the last value of the one before. inv: rows descend with the
+// code, not ascend, so a column's largest code is its lowest row.
 // TRLC-LINKS: REQ-DSO-021
-func drawDenseTrace(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, left float64, win int, col Color, z float64) {
-	cols := denseColumns(id, sig, left, win, p.w)
-	rows := p.codeRows(z)
-	y := func(v uint8) int { return int(rows[v]) }
+func drawDenseCols(sf Canvas, p plotArea, cols *denseCols[uint8], rows *[256]int16, inv bool, held []bool, left float64, win int, col Color) {
 	sc := getSpanScratch()
 	defer spanScratchPool.Put(sc)
-	top, bot, cc := &sc.top, &sc.bot, &sc.cc
 	w := min(p.w, MaxW)
-	last := p.m.H - 1
-	prevY := -1
+	top, bot := sc.top[:w], sc.bot[:w]
+	last := int16(p.m.H - 1) //nolint:gosec // a screen height fits int16
+	mn, mx, end := cols.mn[:w], cols.mx[:w], cols.last[:w]
+	if inv {
+		mn, mx = mx, mn
+	}
+	prevY := rows[mx[0]] // the first column joins nothing: a row of its own
 	for x := range w {
-		yTop, yBot := y(cols.mx[x]), y(cols.mn[x])
-		if prevY >= 0 { // join: the span reaches the previous column's last value
-			yTop, yBot = min(yTop, prevY), max(yBot, prevY)
-		}
-		c := col
-		if held != nil && columnHeld(held, left, win, p.w, x) {
-			c = heldColor(sf.Format(), col)
-		}
-		yTop, yBot = max(yTop, 0), min(yBot, last)
-		top[x], bot[x], cc[x] = int16(yTop), int16(yBot), c //nolint:gosec // G115: clamped to the plot rows (0..last) just above
-		prevY = y(cols.last[x])
+		yTop, yBot := min(rows[mx[x]], prevY), max(rows[mn[x]], prevY)
+		top[x], bot[x] = max(yTop, 0), min(yBot, last)
+		prevY = rows[end[x]]
 	}
 	if p.thick {
 		widenEdges(top[:w], bot[:w])
 	}
 	if p.thick { // a row lower: flat runs read two pixels; edges stay one column, so dense bursts keep their gaps
 		for x := range w {
-			bot[x] = min(bot[x]+1, int16(last)) //nolint:gosec // G115: last is a plot row
+			bot[x] = min(bot[x]+1, last)
 		}
 	}
-	fillSpans(sf, top[:w], bot[:w], cc[:w])
+	if held == nil {
+		fillSpansSolid(sf, top, bot, col)
+		return
+	}
+	hCol := heldColor(sf.Format(), col)
+	cc := sc.cc[:w]
+	for x := range cc {
+		cc[x] = col
+		if columnHeld(held, left, win, p.w, x) {
+			cc[x] = hCol
+		}
+	}
+	fillSpans(sf, top, bot, cc)
 }
 
 // widenEdges makes a lone steep edge two columns wide, as wide as the flat
@@ -659,7 +834,7 @@ func fillSpans(sf Canvas, top, bot []int16, cc []Color) {
 // format.
 // TRLC-LINKS: REQ-DSO-021
 func fillSpansPx[P pixel](px []P, s, w, h int, top, bot []int16, cc []P) {
-	// Spans arrive clipped to [0,h) by drawDenseTrace; clip again for any
+	// Spans arrive clipped to [0,h) by drawDenseView; clip again for any
 	// other caller so vlinePx may assume it.
 	vl := func(x, y0, y1 int, c P) {
 		if x < w {
@@ -748,6 +923,104 @@ func spanRow[P pixel](row []P, t0, ht []int32, cc []P, r int32) {
 	}
 }
 
+// fillSpansSolid is fillSpans when every column has the same colour col: no
+// per-column colour slice, no second pool borrow, and c stays in a register.
+// TRLC-LINKS: REQ-DSO-021
+func fillSpansSolid(sf Canvas, top, bot []int16, col Color) {
+	switch m := sf.(type) {
+	case *Image565:
+		fillSpansSolidPx(m.pix, m.s, m.w, m.h, top, bot, pack565(col))
+	case *Image32:
+		fillSpansSolidPx(m.pix, m.s, m.w, m.h, top, bot, m.native(col))
+	default:
+		for x := range top {
+			vline(sf, x, int(top[x]), int(bot[x]), col)
+		}
+	}
+}
+
+// fillSpansSolidPx is fillSpansSolid on a w×h page of pixels px.
+// TRLC-LINKS: REQ-DSO-021
+func fillSpansSolidPx[P pixel](px []P, s, w, h int, top, bot []int16, c P) {
+	vl := func(x, y0, y1 int) {
+		if x < w {
+			vlinePx(px, s, x, max(y0, 0), min(y1, h-1), c)
+		}
+	}
+	var line [spanBlock]P
+	lined := false
+	for x0 := 0; x0 < len(top); x0 += spanBlock {
+		x1 := min(x0+spanBlock, len(top))
+		cTop, cBot := int16(0), int16(h-1) //nolint:gosec // a screen height fits int16
+		for x := x0; x < x1; x++ {
+			cTop, cBot = max(cTop, top[x]), min(cBot, bot[x])
+		}
+		if cBot-cTop < 8 {
+			if denseBlockSolid(px, s, w, h, top[x0:x1], bot[x0:x1], c, x0) {
+				continue
+			}
+			for x := x0; x < x1; x++ {
+				vl(x, int(top[x]), int(bot[x]))
+			}
+			continue
+		}
+		if !lined {
+			for i := range line {
+				line[i] = c
+			}
+			lined = true
+		}
+		for r := int(cTop); r <= int(cBot); r++ {
+			copy(px[r*s+x0:r*s+x1], line[:x1-x0])
+		}
+		for x := x0; x < x1; x++ {
+			vl(x, int(top[x]), int(cTop)-1)
+			vl(x, int(cBot)+1, int(bot[x]))
+		}
+	}
+}
+
+// denseBlockSolid is denseBlock for a single colour c.
+// TRLC-LINKS: REQ-DSO-021
+func denseBlockSolid[P pixel](px []P, s, w, h int, top, bot []int16, c P, x0 int) bool {
+	nb := len(top)
+	if nb > spanBlock || x0+nb > w {
+		return false
+	}
+	var t0, ht [spanBlock]int32
+	rTop, rBot, cover := int32(h), int32(-1), 0 //nolint:gosec // a screen height fits int32
+	for i := range nb {
+		a, b := max(int32(top[i]), 0), min(int32(bot[i]), int32(h-1)) //nolint:gosec // a screen height fits int32
+		if a > b {
+			t0[i], ht[i] = 1<<20, 0
+			continue
+		}
+		t0[i], ht[i] = a, b-a
+		rTop, rBot = min(rTop, a), max(rBot, b)
+		cover += int(b - a + 1)
+	}
+	if rBot < rTop || 2*cover < int(rBot-rTop+1)*nb {
+		return false
+	}
+	for r := rTop; r <= rBot; r++ {
+		spanRowSolid(px[int(r)*s+x0:int(r)*s+x0+nb], t0[:nb], ht[:nb], c, r)
+	}
+	return true
+}
+
+// spanRowSolid is spanRow for a single colour c held in a register.
+// TRLC-LINKS: REQ-DSO-021
+//
+//go:noinline
+func spanRowSolid[P pixel](row []P, t0, ht []int32, c P, r int32) {
+	t0, ht = t0[:len(row)], ht[:len(row)]
+	for i := range row {
+		if uint32(r-t0[i]) <= uint32(ht[i]) { //nolint:gosec // unsigned: 0 <= r-t0 <= ht in one compare
+			row[i] = c
+		}
+	}
+}
+
 // floorInt is int(math.Floor(v)) for the sample positions of a plot column:
 // math.Floor is a software routine on this ARM and these run per column per
 // frame. Out of int32 range, or NaN, it defers to math.Floor.
@@ -779,115 +1052,35 @@ func columnHeld(held []bool, left float64, win, w, x int) bool {
 	return true
 }
 
-// denseCols are a dense trace's per-column extremes and last sample.
-type denseCols struct {
-	key          denseKey
-	mn, mx, last []uint8 // a column each
-}
-
-// grow gives c room for ncols columns: a cache slot keeps the widest it saw.
-// TRLC-LINKS: REQ-DSO-021
-func (c *denseCols) grow(ncols int) {
-	if len(c.mn) < ncols {
-		buf := make([]uint8, 3*ncols)
-		c.mn, c.mx, c.last = buf[:ncols], buf[ncols:2*ncols], buf[2*ncols:]
-	}
-}
-
-type denseKey struct {
-	id     traceID
-	n, win int
-	cols   int
-	left   float64
-	ptr    *uint8    // the samples' buffer…
-	probe  [16]uint8 // …and a spread of them, against a reused Seq
-}
-
-// denseCache keeps the column extremes of the last traces drawn (one slot per
-// channel role): scanning a deep record is most of an LCD frame's cost, and
-// the same frame is redrawn as the HUD changes around it.
-var denseCache struct {
-	sync.Mutex
-	slot [zoomTraceID + MaxChans]denseCols
-}
-
-// TRLC-LINKS: REQ-DSO-021
-func denseColumns(id traceID, sig []uint8, left float64, win, ncols int) *denseCols {
-	ncols = min(max(ncols, 1), MaxW)
-	key := denseKey{id: id, n: len(sig), win: win, cols: ncols, left: left, ptr: &sig[0]}
-	for i := range key.probe {
-		key.probe[i] = sig[i*(len(sig)-1)/(len(key.probe)-1)]
-	}
-	var c *denseCols
-	if id.seq != 0 {
-		denseCache.Lock()
-		defer denseCache.Unlock()
-		c = &denseCache.slot[id.ch%len(denseCache.slot)]
-		if c.key == key {
-			return c
-		}
-	} else {
-		c = new(denseCols)
-	}
-	c.grow(ncols)
-	n := len(sig)
-	step := float64(win) / float64(ncols)
-	// From a non-negative left every position is non-negative, so the
-	// floor is the conversion's truncation: no range test a column (a float
-	// compare stalls this core's pipeline).
-	trunc := left >= 0 && left+float64(ncols+1)*step < 1<<31
-	next := floorInt(left)
-	for x := range ncols {
-		// Column x ends where x+1 starts: one floor a column.
-		lo := next
-		if pos := left + float64(x+1)*step; trunc {
-			next = int(pos)
-		} else {
-			next = floorInt(pos)
-		}
-		hi := next - 1
-		lo, hi = min(max(lo, 0), n-1), min(max(hi, 0), n-1)
-		mn, mx := sig[lo], sig[lo]
-		for _, v := range sig[lo : hi+1] {
-			if v < mn {
-				mn = v
-			} else if v > mx {
-				mx = v
-			}
-		}
-		c.mn[x], c.mx[x], c.last[x] = mn, mx, sig[hi]
-	}
-	c.key = key
-	if id.seq == 0 {
-		c.key = denseKey{}
-	}
-	return c
-}
-
 // drawEnvelope fills each column min→max (spec 07 §4): every pixel lies
 // between a real captured min and max, magnified about mid-scale by the
 // channel's display zoom like drawTrace.
 // TRLC-LINKS: REQ-DSO-021
 func drawEnvelope(sf Canvas, p plotArea, mn, mx []uint8, cols int, col Color, zoom int) {
+	if p.w <= 0 {
+		return
+	}
 	z := float64(max(zoom, 1))
 	sc := getSpanScratch()
 	defer spanScratchPool.Put(sc)
-	top, bot, cc := &sc.top, &sc.bot, &sc.cc
+	top, bot := &sc.top, &sc.bot
 	w := min(p.w, MaxW)
 	rows := p.codeRows(z)
+	lim := min(cols, len(mn), len(mx))
+	at := steps(max(cols, 0), p.w)
 	for x := range w {
-		top[x], bot[x], cc[x] = 1, 0, col // nothing drawn
-		c := x * cols / p.w
-		if c >= cols || c >= len(mn) || c >= len(mx) {
-			continue
+		if c := at.v; c < lim {
+			yTop, yBot := rows[mx[c]], rows[mn[c]]
+			if yTop > yBot {
+				yTop, yBot = yBot, yTop
+			}
+			top[x], bot[x] = yTop, yBot
+		} else {
+			top[x], bot[x] = 1, 0 // nothing drawn
 		}
-		yTop, yBot := rows[mx[c]], rows[mn[c]]
-		if yTop > yBot {
-			yTop, yBot = yBot, yTop
-		}
-		top[x], bot[x] = yTop, yBot
+		at.next()
 	}
-	fillSpans(sf, top[:w], bot[:w], cc[:w])
+	fillSpansSolid(sf, top[:w], bot[:w], col)
 }
 
 // codesPerDiv is frame f's codes a division on the 8-bit view: the first
@@ -911,16 +1104,6 @@ func codesPerDiv(f *sample.Frame) float64 {
 func frameValid(f *sample.Frame) int {
 	valid := min(max(f.Len(), 1), f.Codes8Len())
 	return valid
-}
-
-// coupledDisplay applies the software coupling model for a channel (mirrors the
-// Y-T path so the alternate views see the same trace).
-// TRLC-LINKS: REQ-DSO-021
-func coupledDisplay(sig []uint8, cpl int) []uint8 {
-	if cpl != dsp.CoupleDC {
-		return dsp.CoupleDisplay(sig, cpl)
-	}
-	return sig
 }
 
 // invertCodes mirrors a code slice about the display centre (127.5): the
@@ -1029,10 +1212,16 @@ func render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 	// filter's extra bits), which rounding back to codes would lose
 	fine := f != nil && (f.Wide() || hasPrecision(f))
 	f = view8(f)
-	sf.Fill(colBG)
 	ui := &hud.UI
 	sheet := ui.Sheet != nil
 	sm := metricsOf(sf)
+	if sheet {
+		// drawSheet fills every row from 12 down: only the rows above it
+		// need clearing (TestRenderCoversTheWholeCanvas).
+		fillRect(sf, 0, 0, sm.W, 12, colBG)
+	} else {
+		sf.Fill(colBG)
+	}
 	p := plotOf(sm, ui.Layout)
 	p.setCodesPerDiv(codesPerDiv(f))
 	p.fine = fine
@@ -1216,22 +1405,19 @@ func drawEnvelopes(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 // TRLC-LINKS: REQ-DSO-021
 func drawChan(traceTarget Canvas, p plotArea, f *sample.Frame, hud HUD, ch, valid int, rec, zw ytWindow, view *sample.Frame, zoomed bool) {
 	c := hud.Ch[ch]
-	codes := f.Codes8(ch)[:valid]
+	if !zoomed && p.fine {
+		if q := f.Precision(ch); len(q) >= valid && valid > 0 {
+			drawFineTraceID(traceTarget, p, traceID{seq: f.Seq, ch: 1 + ch}, q[:valid], heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.Zoom, c.Cpl, c.Inv)
+			return
+		}
+	}
+	raw := f.Codes8(ch)[:valid]
 	if zoomed {
-		codes = dsp.CoupleDisplayBy(view.Codes8(ch)[:view.Len()], codes, c.Cpl)
-	} else if c.Cpl != dsp.CoupleDC { // software coupling: AC removes DC, GND grounds
-		codes = dsp.CoupleDisplay(codes, c.Cpl)
+		vraw := view.Codes8(ch)[:view.Len()]
+		drawTraceXform(traceTarget, p, traceID{seq: f.Seq, ch: zoomTraceID + ch}, vraw, raw, nil, zw.win, zw.xc, false, p.chanCol(ch), zw.posFrac, c.Zoom, c.Cpl, c.Inv)
+		return
 	}
-	if c.Inv { // display-level INVS: mirror the rendered trace only
-		codes = invertCodes(codes)
-	}
-	if zoomed {
-		drawTraceID(traceTarget, p, traceID{f.Seq, zoomTraceID + ch, c.Cpl, c.Inv}, codes, zw.win, zw.xc, false, p.chanCol(ch), zw.posFrac, c.Zoom)
-	} else if q := fineQ(p, f, c, ch, valid); q != nil {
-		drawFineTrace(traceTarget, p, q, heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.Zoom)
-	} else {
-		drawTraceHeld(traceTarget, p, traceID{f.Seq, 1 + ch, c.Cpl, c.Inv}, codes, heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.Zoom)
-	}
+	drawTraceXform(traceTarget, p, traceID{seq: f.Seq, ch: 1 + ch}, raw, raw, heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.Zoom, c.Cpl, c.Inv)
 }
 
 // zoomTraceID is the first trace ID of the channels' zoomed views (1 + ch

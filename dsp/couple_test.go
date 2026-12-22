@@ -3,6 +3,7 @@
 package dsp
 
 import (
+	"math"
 	"math/rand"
 	"slices"
 	"testing"
@@ -96,5 +97,58 @@ func TestShiftedIsTheClamp(t *testing.T) {
 	}
 	if mean := float64(sum) / float64(len(s)); got[0] != uint8(int(s[0])+128-int(mean+0.5)) {
 		t.Fatalf("RemoveDC moved code %d to %d (mean %.2f)", s[0], got[0], mean)
+	}
+}
+
+// TestSumAndShiftBlocks verifies sumU8Block, shiftU8Block, dcShift, and
+// shifted across block boundaries, tails, and all shift values.
+// TRLC-LINKS: REQ-DSO-096
+func TestSumAndShiftBlocks(t *testing.T) {
+	for _, n := range []int{32, 64, 96, 256, 4096} {
+		src := benchRecord(n)
+		var wantSum uint32
+		for _, v := range src {
+			wantSum += uint32(v)
+		}
+		if got := sumU8Block(&src[0], n); got != wantSum {
+			t.Fatalf("sumU8Block(n=%d) = %d, want %d", n, got, wantSum)
+		}
+		dst := make([]uint8, n)
+		for _, sh := range []int{-254, -200, -128, -64, -1, 1, 64, 128, 200, 254} {
+			shiftU8Block(&dst[0], &src[0], n, sh)
+			for i, v := range src {
+				want := uint8(min(max(int(v)+sh, 0), 255))
+				if dst[i] != want {
+					t.Fatalf("shiftU8Block(n=%d, sh=%d)[%d] = %d, want %d", n, sh, i, dst[i], want)
+				}
+			}
+		}
+	}
+	// Edge lengths across coupleBulk (64) and 32-byte block tails.
+	for _, n := range []int{0, 1, 7, 31, 32, 33, 63, 64, 65, 95, 96, 97, 1000} {
+		src := benchRecord(n)
+		var sum int
+		for _, v := range src {
+			sum += int(v)
+		}
+		wantShift := 0
+		if n > 0 {
+			wantShift = 128 - int(math.Round(float64(sum)/float64(n)))
+		}
+		if gotShift := DCShift(src); gotShift != wantShift {
+			t.Fatalf("DCShift(n=%d) = %d, want %d", n, gotShift, wantShift)
+		}
+		for _, sh := range []int{-300, -255, -254, -37, 0, 37, 254, 255, 300} {
+			got := shifted(src, sh)
+			if len(got) != n {
+				t.Fatalf("shifted(n=%d, sh=%d) len=%d", n, sh, len(got))
+			}
+			for i, v := range src {
+				want := uint8(min(max(int(v)+sh, 0), 255))
+				if got[i] != want {
+					t.Fatalf("shifted(n=%d, sh=%d)[%d] = %d, want %d", n, sh, i, got[i], want)
+				}
+			}
+		}
 	}
 }

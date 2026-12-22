@@ -30,3 +30,22 @@ func MinMax8(s []uint8) (lo, hi uint8) {
 	}
 	return lo, hi
 }
+
+// MinMax8Spans computes the inclusive minimum and maximum of s[lo[i]:hi[i]+1]
+// for each column i, writing them into mn[i] and mx[i]. It uses NEON on ARMv7
+// with overlapping tail loads and direct lane stores (no NEON->ARM transfer).
+// TRLC-LINKS: REQ-DSO-017
+func MinMax8Spans(s []uint8, lo, hi []int32, mn, mx []uint8) {
+	n := min(len(lo), len(hi), len(mn), len(mx))
+	if len(s) == 0 || n == 0 {
+		return
+	}
+	maxIdx := uint32(len(s) - 1)
+	for i := range n {
+		a, b := lo[i], hi[i]
+		if uint32(a) > maxIdx || uint32(b) > maxIdx || a > b {
+			panic("dsp: MinMax8Spans index out of range")
+		}
+	}
+	minMax8Spans(&s[0], &lo[0], &hi[0], &mn[0], &mx[0], n)
+}

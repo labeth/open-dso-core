@@ -38,6 +38,7 @@ type UIFace struct {
 	Ascent, Descent int
 	Glyphs          []UIGlyph
 	ascii           [128]int16 // index into Glyphs + 1; 0: none
+	nonASCII        int        // first non-ASCII entry in Glyphs
 }
 
 // Coverage is glyph g's coverage, W×H values 0..15 row by row.
@@ -53,7 +54,7 @@ func (f *UIFace) Glyph(r rune) *UIGlyph {
 		}
 		return nil
 	}
-	for i := range f.Glyphs {
+	for i := f.nonASCII; i < len(f.Glyphs); i++ {
 		if f.Glyphs[i].R == r {
 			return &f.Glyphs[i]
 		}
@@ -67,9 +68,12 @@ func (f *UIFace) Height() int { return f.Ascent + f.Descent }
 
 func init() {
 	for _, f := range UIFaces {
+		f.nonASCII = len(f.Glyphs)
 		for i, g := range f.Glyphs {
 			if g.R >= 0 && g.R < 128 {
 				f.ascii[g.R] = int16(i + 1)
+			} else if i < f.nonASCII {
+				f.nonASCII = i
 			}
 		}
 	}

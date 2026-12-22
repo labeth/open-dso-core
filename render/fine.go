@@ -31,60 +31,49 @@ func hasPrecision(f *sample.Frame) bool {
 	return false
 }
 
-// fineQ is channel ch's first valid Q8.8 words as the display shows them
-// (coupling and invert applied), nil when the frame was not of wider words
-// or the trace has no words for them.
-// TRLC-LINKS: REQ-DSO-021
-func fineQ(p plotArea, f *sample.Frame, c Channel, ch, valid int) []uint16 {
-	if !p.fine {
-		return nil
-	}
-	q := f.Precision(ch)
-	if len(q) < valid || valid == 0 {
-		return nil
-	}
-	out := coupleQ8(q[:valid], c.Cpl)
-	if c.Inv {
-		for i, v := range out {
-			out[i] = 0xFFFF - v
-		}
-	}
-	return out
-}
-
-// coupleQ8 is q under the display coupling, as dsp.CoupleDisplay does it to
-// codes: DC as it is, GND the centre, AC about its own mean. It copies.
-// TRLC-LINKS: REQ-DSO-021
-func coupleQ8(q []uint16, cpl int) []uint16 {
-	out := append([]uint16(nil), q...)
-	switch cpl {
-	case dsp.CoupleGND:
-		for i := range out {
-			out[i] = sample.Mid8 << 8
-		}
-	case dsp.CoupleAC:
-		var sum uint64
-		for _, v := range q {
-			sum += uint64(v)
-		}
-		mean := float64(sum) / float64(len(q))
-		for i, v := range q {
-			out[i] = uint16(math.Max(0, math.Min(0xFFFF, math.Round(float64(v)-mean+sample.Mid8*256))))
-		}
-	}
-	return out
-}
-
 // qCode is Q8.8 word w as a code of the 8-bit view.
 // TRLC-LINKS: REQ-DSO-021
 func qCode(w uint16) float64 { return float64(w) / 256 }
 
-// drawFineTrace is drawTraceHeld for Q8.8 words: each sample's row from its
-// word, not its rounded code. A record with more samples than columns is
-// drawn as each column's extent joined to the last column's end, as
-// drawDenseTrace draws codes.
+// meanQ16 is the mean of words q (not empty).
 // TRLC-LINKS: REQ-DSO-021
-func drawFineTrace(sf Canvas, p plotArea, q []uint16, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, zoom int) {
+func meanQ16(q []uint16) float64 {
+	var sum uint64
+	for _, v := range q {
+		sum += uint64(v)
+	}
+	return float64(sum) / float64(len(q))
+}
+
+// wordView is codeView for Q8.8 words: AC takes them about mean.
+type wordView struct {
+	cpl  int
+	mean float64
+	inv  bool
+}
+
+// of is word w as shown.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+func (v wordView) of(w uint16) uint16 {
+	switch v.cpl {
+	case dsp.CoupleGND:
+		w = sample.Mid8 << 8
+	case dsp.CoupleAC:
+		w = uint16(math.Max(0, math.Min(0xFFFF, math.Round(float64(w)-v.mean+sample.Mid8*256))))
+	}
+	if v.inv {
+		w = 0xFFFF - w
+	}
+	return w
+}
+
+// drawFineTraceID is drawTraceXform for record id's Q8.8 words: each sample's
+// row from its word, not its rounded code. A record with more samples than
+// columns is drawn as each column's extent joined to the last column's end,
+// as drawDenseView draws codes. Coupling cpl and invert inv are applied to
+// the samples and column extremes drawn, not to a copy of the record.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
+func drawFineTraceID(sf Canvas, p plotArea, id traceID, q []uint16, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, zoom, cpl int, inv bool) {
 	n := len(q)
 	if n == 0 {
 		return
@@ -92,67 +81,61 @@ func drawFineTrace(sf Canvas, p plotArea, q []uint16, held []bool, win int, xc f
 	if len(held) != n {
 		held = nil
 	}
-	z := 1.0
-	if zoom > 1 {
-		z = float64(zoom)
-	}
+	z := float64(max(zoom, 1))
 	win = min(win, n)
 	if !(posFrac >= 0 && posFrac <= 1) {
 		posFrac = 0.5
 	}
 	left := xc - float64(win)*posFrac
-	row := func(v float64) int { return p.sy(sample.Mid8 + (v-sample.Mid8)*z) }
-	colour := func(i int) Color {
-		if held != nil && held[min(max(i, 0), n-1)] {
-			return heldColor(sf.Format(), col)
-		}
-		return col
+	view := wordView{cpl: cpl, inv: inv}
+	if cpl == dsp.CoupleAC {
+		view.mean = qMeans.of(id, q, meanQ16)
 	}
-	if !interp && float64(win) > 1.5*float64(p.w) {
-		prevY := -1
-		for x := range p.w {
-			a := int(math.Floor(left + float64(x)*float64(win)/float64(p.w)))
-			b := int(math.Floor(left+float64(x+1)*float64(win)/float64(p.w))) - 1
-			// b is clamped against the clamped a: a column left of the
-			// record (a pan past its start) has both below 0
-			a = min(max(a, 0), n-1)
-			b = min(max(b, a), n-1)
-			lo, hi := q[a], q[a]
-			for _, v := range q[a+1 : b+1] {
-				lo, hi = min(lo, v), max(hi, v)
+	row := func(code float64) int16 { return int16(p.sy(sample.Mid8 + (code-sample.Mid8)*z)) } //nolint:gosec // a plot row
+	rowOf := func(w uint16) int16 { return row(qCode(view.of(w))) }
+	sc := getSpanScratch()
+	defer spanScratchPool.Put(sc)
+	w := min(p.w, MaxW)
+	fWin, fW := float64(win), float64(p.w)
+	if interp || !(fWin > 1.5*fW) {
+		ys := sc.top[:w]
+		for x := range ys {
+			pos := min(max(left+float64(x)*fWin/fW, 0), float64(n-1))
+			i := int(pos)
+			if !interp || i+1 >= n {
+				ys[x] = rowOf(q[i])
+				continue
 			}
-			yTop, yBot := row(qCode(hi)), row(qCode(lo))
-			if prevY >= 0 {
-				yTop, yBot = min(yTop, prevY), max(yBot, prevY)
-			}
-			vline(sf, x, yTop, yBot, colour(a))
-			prevY = row(qCode(q[b]))
+			v := qCode(view.of(q[i]))
+			ys[x] = row(v + (qCode(view.of(q[i+1]))-v)*(pos-float64(i)))
 		}
+		drawSteps(sf, ys, heldColumns(sc, held, left, fWin, fW, w), col, false)
 		return
 	}
-	prevX, prevY := -1, 0
-	for x := range p.w {
-		pos := left + float64(x)*float64(win)/float64(p.w)
-		y := row(fineAt(q, pos, interp))
-		c := colour(int(pos))
-		if prevX >= 0 {
-			drawLine(sf, prevX, prevY, x, y, c)
-		} else {
-			sf.SetPixel(x, y, c)
+	cols := getDenseCols16()
+	defer denseCols16Pool.Put(cols)
+	denseColumns16(cols, id, q, left, win, p.w)
+	mn, mx, end := cols.mn[:w], cols.mx[:w], cols.last[:w]
+	if inv {
+		mn, mx = mx, mn
+	}
+	top, bot := sc.top[:w], sc.bot[:w]
+	prevY := rowOf(mx[0]) // the first column joins nothing: a row of its own
+	for x := range w {
+		top[x], bot[x] = min(rowOf(mx[x]), prevY), max(rowOf(mn[x]), prevY)
+		prevY = rowOf(end[x])
+	}
+	if held == nil {
+		fillSpansSolid(sf, top, bot, col)
+		return
+	}
+	hCol := heldColor(sf.Format(), col)
+	cc := sc.cc[:w]
+	for x := range cc {
+		cc[x] = col
+		if held[min(max(floorInt(left+float64(x)*fWin/fW), 0), n-1)] {
+			cc[x] = hCol
 		}
-		prevX, prevY = x, y
 	}
-}
-
-// fineAt is codeAt for Q8.8 words: the view's code at record position pos.
-// TRLC-LINKS: REQ-DSO-021
-func fineAt(q []uint16, pos float64, interp bool) float64 {
-	n := len(q)
-	pos = min(max(pos, 0), float64(n-1))
-	i := int(pos)
-	v := qCode(q[i])
-	if interp && i+1 < n {
-		v += (qCode(q[i+1]) - v) * (pos - float64(i))
-	}
-	return v
+	fillSpans(sf, top, bot, cc)
 }

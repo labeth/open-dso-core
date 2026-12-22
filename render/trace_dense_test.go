@@ -106,8 +106,8 @@ func TestDenseTraceBlockFillMatchesColumns(t *testing.T) {
 		left float64
 	}{{fullPlot, 1, nil, 0}, {plotOf(m800, wsview.Layout{MenuW: 116, PlotTop: 120}), 2, held, -500}, {plotOf(m800, wsview.Layout{MenuW: 116, PlotTop: 120}), 0.5, held, 1200}} {
 		rows, cols := NewImage565(m800), NewImage565(m800)
-		drawDenseTrace(rows, c.p, traceID{1, 1, 0, false}, sig, c.held, c.left, len(sig), colC1, c.z)
-		drawDenseTrace(pixelSurface{cols}, c.p, traceID{1, 1, 0, false}, sig, c.held, c.left, len(sig), colC1, c.z)
+		drawDenseTrace(rows, c.p, traceID{1, 1}, sig, c.held, c.left, len(sig), colC1, c.z)
+		drawDenseTrace(pixelSurface{cols}, c.p, traceID{1, 1}, sig, c.held, c.left, len(sig), colC1, c.z)
 		drawn := 0
 		for y := range H {
 			for x := range W {
@@ -155,4 +155,10 @@ func TestEnvelopeBlockFillMatchesColumns(t *testing.T) {
 			t.Fatalf("%d columns: only %d pixels drawn", cols, drawn)
 		}
 	}
+}
+
+// drawDenseTrace is drawDenseView for codes shown as they are.
+// TRLC-LINKS: REQ-DSO-021
+func drawDenseTrace(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, left float64, win int, col Color, z float64) {
+	drawDenseView(sf, p, id, sig, held, left, win, col, z, codeView{})
 }

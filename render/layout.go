@@ -132,34 +132,37 @@ func (p plotArea) sy(v float64) int {
 // TRLC-LINKS: REQ-DSO-021
 //
 // The last few tables are kept: every trace of every frame asks for one, and
-// the plot and zoom rarely change.
-func (p plotArea) codeRows(z float64) (rows [256]int16) {
+// the plot and zoom rarely change. An entry is never written after it is
+// made, so callers share it: they must not write to it.
+func (p plotArea) codeRows(z float64) *[256]int16 {
 	codeRowCache.Lock()
 	defer codeRowCache.Unlock()
-	for i := range codeRowCache.e {
-		if e := &codeRowCache.e[i]; e.ok && e.p == p && e.z == z {
-			return e.rows
+	for _, e := range codeRowCache.e {
+		if e != nil && e.p == p && e.z == z {
+			return &e.rows
 		}
 	}
-	for v := range rows {
-		rows[v] = int16(min(max(p.sy(128+(float64(v)-128)*z), math.MinInt16), math.MaxInt16))
+	e := &codeRowEntry{p: p, z: z}
+	for v := range e.rows {
+		e.rows[v] = int16(min(max(p.sy(128+(float64(v)-128)*z), math.MinInt16), math.MaxInt16))
 	}
-	e := &codeRowCache.e[codeRowCache.next]
+	codeRowCache.e[codeRowCache.next] = e
 	codeRowCache.next = (codeRowCache.next + 1) % len(codeRowCache.e)
-	e.p, e.z, e.rows, e.ok = p, z, rows, true
-	return rows
+	return &e.rows
+}
+
+// codeRowEntry is one codeRows table and what it was made for.
+type codeRowEntry struct {
+	p    plotArea
+	z    float64
+	rows [256]int16
 }
 
 // codeRowCache holds recent codeRows tables, oldest replaced first.
 var codeRowCache struct {
 	sync.Mutex
 	next int
-	e    [4]struct {
-		p    plotArea
-		z    float64
-		rows [256]int16
-		ok   bool
-	}
+	e    [4]*codeRowEntry
 }
 
 // gridY is the row of graticule line r (0..DivsV, top to bottom).
@@ -169,3 +172,22 @@ func (p plotArea) gridY(r int) int { return p.y0 + r*(p.h-1)/p.m.DivsV }
 // gridX is the column of graticule line c (0..DivsH, left to right).
 // TRLC-LINKS: REQ-DSO-021
 func (p plotArea) gridX(c int) int { return c * (p.w - 1) / p.m.DivsH }
+
+// stepper counts i*num/den for i = 0, 1, 2, … (num >= 0, den > 0) by carrying
+// the quotient and remainder: this ARM divides integers in software, and the
+// product of a wide screen and a deep record passes its 32-bit int.
+type stepper struct{ v, acc, q, rem, den int }
+
+// steps is the stepper of i*num/den, at i = 0.
+// TRLC-LINKS: REQ-DSO-021
+func steps(num, den int) stepper { return stepper{q: num / den, rem: num % den, den: den} }
+
+// next moves to the next i.
+// TRLC-LINKS: REQ-DSO-021
+func (s *stepper) next() {
+	s.v += s.q
+	if s.acc += s.rem; s.acc >= s.den {
+		s.acc -= s.den
+		s.v++
+	}
+}
