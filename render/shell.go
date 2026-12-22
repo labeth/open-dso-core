@@ -532,7 +532,18 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	var buf [48]byte
 	xr := W - 9
 	if hud.SampleS > 0 {
-		b := appendQ(buf[:0], 1/hud.SampleS, "S/s", 4, false)
+		// the rate is each channel's: "2× 500 MS/s" with two shown, the
+		// same rate alone with one (the converters are not combined)
+		b, shown := buf[:0], 0
+		for ch := range hud.numChans() {
+			if hud.shown(ch) {
+				shown++
+			}
+		}
+		if shown > 1 {
+			b = append(appendInt(b, shown), "× "...)
+		}
+		b = appendQ(b, 1/hud.SampleS, "S/s", 4, false)
 		xr = UITextRight(sf, xr, y, bstr(b), cFg, fMonoB) - 9
 		xr = headDivider(sf, xr) - 9
 	}
