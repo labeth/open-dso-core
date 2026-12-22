@@ -74,6 +74,27 @@ add("zoom", async (t, { page }) => {
   t.near(await page.evaluate(() => +document.getElementById("lvl").value), want, 0.1 * Math.abs(want) + 0.002, "Shift+click sets the level under the pointer");
 });
 
+add("order", async (t, { page }) => {
+  // the first write of a drag or of quick steps is slow on its way: the last
+  // one must still be the one the scope is left with
+  let n = 0, seen = [];
+  await page.route("**/api/set", async (route) => {
+    const b = route.request().postDataJSON();
+    if (n++ === 0) await new Promise((r) => setTimeout(r, 1500));
+    seen.push(b.value);
+    await route.continue();
+  });
+  await page.evaluate(() => { const e = document.getElementById("tpos"); for (const v of [0.3, 0.4, 0.6]) { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); } e.dispatchEvent(new Event("change", { bubbles: true })); });
+  await t.until(() => seen.length >= 2, "the drag is sent", 6000);
+  await page.waitForTimeout(600);
+  t.ok(seen[seen.length - 1] === 0.6, "the last trigger position of a drag is the last the scope gets: " + seen.join(" "));
+  n = 0; seen = [];
+  const want = await page.evaluate(() => { const e = document.getElementById("tdiv"); e.selectedIndex = 8; for (let i = 0; i < 3; i++) document.getElementById("tdivUp").click(); return +e.value; });
+  await t.until(() => seen.length >= 2, "the steps are sent", 6000);
+  await page.waitForTimeout(600);
+  t.ok(seen[seen.length - 1] === want, "the last of quick time/div steps is the last the scope gets: " + seen.join(" ") + ", want " + want);
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;

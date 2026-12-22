@@ -719,13 +719,11 @@ async function fetchFftRaw() {
   } catch (e) { /* transient — the next tick retries */ } finally { fftRawBusy = false; }
 }
 
-// within bounds a read of the scope: one whose power or network went answers
-// nothing at all, and a request without an end would hold the page's polls,
-// and its claim that the scope runs, for good.
+// The page's waits for a status and a frame (within): a scope whose power or
+// network went answers nothing at all, and a request without an end would hold
+// the polls, and the page's claim that the scope runs, for good.
 const STATUS_WAIT_MS = 8000;
 const FRAME_WAIT_MS = 12000;
-// TRLC-LINKS: REQ-DSO-303
-function within(ms) { return typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}; }
 
 // readStatus reads the scope's status; an error reply is no status, whatever
 // its body holds.
@@ -854,8 +852,43 @@ function kickStatus() {
 // TRLC-LINKS: REQ-DSO-023
 async function send(control, value) {
   if (autosetBusy && !await autosetDone) return { ok: false };
-  try { const r = await (await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ control, value }) })).json(); kickStatus(); return r; }
-  catch (e) { return { ok: false }; }
+  return postSet({ control, value });
+}
+// postSet posts one /api/set body. One write of a control is on its way at a
+// time: requests sent together may reach the scope in any order, and an early
+// one arriving last would undo the newest. A newer value waits for the answer,
+// and only the newest waiting one is sent.
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
+function postSet(body) {
+  const key = body.control + "/" + (body.ch || 0), w = setWrites.get(key);
+  if (!w) return postSetNow(key, body);
+  w.body = body;
+  if (!w.next) w.next = w.now.then(() => {
+    if (typeof shell === "undefined" || !shell.stale) return postSetNow(key, w.body);
+    setWrites.delete(key);
+    return { ok: false, stale: true }; // the scope was lost meanwhile: nothing is sent when it is back
+  });
+  return w.next;
+}
+const setWrites = new Map();
+// within gives a request an end after ms.
+// TRLC-LINKS: REQ-DSO-303
+function within(ms) { return typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}; }
+const WRITE_WAIT_MS = 20000;
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
+function postSetNow(key, body) {
+  const w = { now: null, next: null, body: null };
+  setWrites.set(key, w);
+  w.now = (async () => {
+    let r;
+    try {
+      r = await (await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...within(WRITE_WAIT_MS) })).json();
+      kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
+    } catch (e) { r = { ok: false }; }
+    if (!w.next) setWrites.delete(key);
+    return r;
+  })();
+  return w.now;
 }
 // AUTOSET_WAIT_MS bounds the page's wait for the scope's AUTO, as the phone's
 // (AUTOSET_MS): AUTO in BUS on a packet-image bus loads two FPGA images and

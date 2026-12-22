@@ -256,7 +256,7 @@ function sndTakeWire() {
   // TRLC-LINKS: REQ-DSO-275
   cv.addEventListener("dblclick", () => { if (active()) { snd.tview = { from: 0, span: snd.take.n }; sndTk.cur = [null, null]; snd.focus = -1; } });
   // TRLC-LINKS: REQ-DSO-275
-  $("sndRun").onclick = () => send("runtoggle", 0);
+  $("sndRun").onclick = () => $("run").click();
   // TRLC-LINKS: REQ-DSO-275
   $("sndSingle").onclick = () => send("single", 1);
   // TRLC-LINKS: REQ-DSO-275

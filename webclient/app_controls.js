@@ -121,11 +121,7 @@ async function sendChan(control, n, value) {
 // TRLC-LINKS: REQ-DSO-204
 async function sendBody(body, what) {
   if (autosetBusy && !await autosetDone) return { ok: false };
-  try {
-    const r = await (await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
-    kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
-    return r;
-  } catch (e) { return { ok: false }; }
+  return postSet(body);
 }
 
 // sendTrigLevel sets the trigger level, tipVolts at the source's probe tip.
