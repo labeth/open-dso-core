@@ -1392,7 +1392,7 @@ func cmpRows() []*row {
 	maskMode := &row{
 		id: "cmp.mask", label: "Mask test", kind: wsview.Enum, hdr: "MASK TEST",
 		help: "Count captures that leave the mask, and optionally stop on the first.",
-		knob: "COMPARE workspace: the MASK row push switches it once a mask exists.",
+		knob: "COMPARE workspace: the MASK row's push steps Off, count, stop on fail; it keeps the mask.",
 		opts: staticOpts([]opt{{0, "Off"}, {1, "Test"}, {2, "Stop on fail"}}),
 		get:  func(s *sv) int { return s.st.MaskMode },
 		set:  func(c *Controller, v int) error { return c.setMaskMode(v) },

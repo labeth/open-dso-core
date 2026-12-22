@@ -471,10 +471,10 @@ var mathNext = map[int]int{0: 2, 2: 3, 3: 1, 1: 4, 4: 0}
 // mathNames name the math functions.
 var mathNames = []string{"Off", "C1+C2", "C1-C2", "C2-C1", "C1xC2"}
 
-// maskNext is the MASK row push once a mask exists: a mask built with its
-// test off counts, counting stops on a fail; after stop on fail the push
-// clears the mask (the sheet's Mask test turns a test off and keeps it).
-var maskNext = map[int]int{0: 1, 1: 2}
+// maskNext is the MASK row push once a mask exists: its test off, counting,
+// stopping on a fail, off again. The push never removes the mask: the
+// sheet's Clear mask and the master review's F3 do.
+var maskNext = map[int]int{0: 1, 1: 2, 2: 0}
 
 // cmpAdjust is Adjust in COMPARE: the row.
 // TRLC-LINKS: REQ-DSO-218, REQ-DSO-213
@@ -516,13 +516,9 @@ func (c *Controller) cmpAction() {
 		c.toast(fmt.Sprintf("REF %c %s", 'A'+i, choose(s.refShow[i], "hidden", "shown")), 900*time.Millisecond)
 	case cmpMask:
 		if s.st.MaskSet {
-			next, ok := maskNext[s.st.MaskMode]
-			if !ok { // after stop on fail
-				_ = c.clearMaskAction() // it toasts its own result
-				return
-			}
+			next := maskNext[s.st.MaskMode]
 			_ = c.setMaskMode(next) // cannot fail
-			c.toast("Mask test: "+[]string{"off", "counting (pass/fail)", "stops on the first fail"}[next], 1400*time.Millisecond)
+			c.toast("Mask test: "+[]string{"off (the mask is kept)", "counting (pass/fail)", "stops on the first fail"}[next], 1400*time.Millisecond)
 			return
 		}
 		src := s.chOf(s.st.TrigSource)
@@ -564,7 +560,7 @@ func cmpActionText(s *sv, row int) string {
 		return "push: " + choose(s.refShow[i], "hide", "show")
 	case cmpMask:
 		if s.st.MaskSet {
-			return "push: " + map[int]string{1: "stop on fail", 2: "clear mask", 0: "count"}[s.st.MaskMode]
+			return "push: " + map[int]string{1: "stop on fail", 2: "test off", 0: "count"}[s.st.MaskMode]
 		}
 		return fmt.Sprintf("push: build from C%d", s.chOf(s.st.TrigSource)+1)
 	}
