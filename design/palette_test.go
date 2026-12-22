@@ -30,8 +30,9 @@ func TestPaletteParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	base, _, _ := strings.Cut(string(css), "}") // the first block; the skins' follow (TestSkinParity)
 	vars := map[string]string{}
-	for _, m := range regexp.MustCompile(`--([\w-]+):\s*(#[0-9a-fA-F]{6})`).FindAllStringSubmatch(string(css), -1) {
+	for _, m := range regexp.MustCompile(`--([\w-]+):\s*(#[0-9a-fA-F]{6})`).FindAllStringSubmatch(base, -1) {
 		vars[m[1]] = strings.ToLower(m[2])
 	}
 	if len(vars) != len(src.Tokens) || len(Tokens) != len(src.Tokens) {
