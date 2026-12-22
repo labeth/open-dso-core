@@ -182,6 +182,21 @@ func TestTouchReachesWorkspacesViewsAndSheets(t *testing.T) {
 	}
 }
 
+// The Typeface row is dim and says why: this layout draws its one bitmap font
+// whatever the row holds. The colours are the screen's.
+// TRLC-LINKS: REQ-DSO-299, REQ-DSO-324
+func TestTouchTypefaceRowSaysItHasOne(t *testing.T) {
+	r := newTouch(t)
+	s := r.c.snap()
+	face, skin := rowByID["sys.typeface"], rowByID["sys.skin"]
+	if face.rel(s) || !strings.Contains(face.why, "single typeface") {
+		t.Errorf("Typeface is offered (%v), its reason %q", face.rel(s), face.why)
+	}
+	if skin.rel != nil && !skin.rel(s) {
+		t.Error("Colours is not offered")
+	}
+}
+
 // The panel's DISPLAY key opens and closes the VIEW tab: this layout has no
 // focus view, and the key would switch one nobody sees.
 // TRLC-LINKS: REQ-DSO-299, REQ-DSO-212

@@ -2130,11 +2130,9 @@ func lookRows() []*row {
 		id: "sys.typeface", label: "Typeface", kind: wsview.Enum, look: true,
 		help: "The letters of this screen. Any typeface goes with any colours, and the layout stays.",
 		opts: staticOpts(labelOpts(faces)),
-		get:  func(s *sv) int { return s.typeface },
+		rel:  func(s *sv) bool { return s.frame }, why: "a screen with a choice of letters (this one has a single typeface)",
+		get: func(s *sv) int { return s.typeface },
 		long: func(s *sv) string { // the one that goes with the colours, said and never set
-			if !s.frame { // the touch-first layout has its own letters
-				return faces[s.typeface] + " (web page only)"
-			}
 			scheme := design.Skins[s.skin].Scheme
 			own := design.TypefaceIndex(design.SchemeTypefaces[scheme])
 			if own == s.typeface {
