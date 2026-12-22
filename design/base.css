@@ -341,8 +341,8 @@ table.kv tbody tr + tr > * { border-top: 0; }
   font: 700 11px/17px system-ui, sans-serif; color: #11161e; border-radius: 2px; user-select: none; touch-action: none; top: 0; left: 0; border: 0; }
 #marks > .mk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #marks > .mk.off { width: 33px; padding: 0; cursor: ns-resize; }
-#marks > .mk.off.is-half { width: 16px; min-width: 16px; }
-#marks > .mk.lvl { left: auto; right: 4px; width: 35px; cursor: ns-resize; background: var(--pend); }
+#marks > .mk.is-half { width: 16px !important; min-width: 16px; padding: 0; }
+#marks > .mk.lvl { width: 33px; padding: 0; cursor: ns-resize; background: var(--pend); }
 #marks > .mk.tpos { width: 17px; background: var(--pend); cursor: ew-resize; }
 #marks > .mk.cur { width: 17px; padding: 0; background: var(--cursor-badge); color: var(--cursor-ink); font-size: 10px; cursor: ew-resize; }
 #marks > .mk.curv { width: 17px; padding: 0; background: var(--cursor-badge); color: var(--cursor-ink); font-size: 10px; cursor: ns-resize; }

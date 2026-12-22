@@ -230,7 +230,7 @@ function drawTrigMarkers(g) {
     if (y >= 0 && y <= plotH()) {
       g.strokeStyle = TRIGLEVEL; g.globalAlpha = 1; g.setLineDash([4 * dpr, 6 * dpr]); g.lineWidth = dpr;
       g.beginPath(); g.moveTo(0, y + .5); g.lineTo(CW, y + .5); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
-      // the level's handle is the T badge in the right margin (app_shell.js)
+      // the level's handle is the T badge in its source's margin (app_shell.js)
     }
   }
   // Vertical trigger-POSITION marker (where in time the trigger sits), mapped

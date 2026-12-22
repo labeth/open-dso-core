@@ -147,6 +147,25 @@ add("axis", async (t, { page }) => {
   t.ok(!bad.length, "every volt label is whole and one axis has one number of decimals: " + bad.slice(0, 6).join("; "));
 });
 
+add("sides", async (t, { page }) => {
+  await statusAs(page, (j) => { j.trig_source = 0; });
+  await page.waitForFunction(() => st && st.trig_source === 0 && frame, null, { timeout: 15000 });
+  const at = () => page.evaluate(() => { redraw(); shellMarks(); const s = document.getElementById("scope").getBoundingClientRect(), o = {};
+    for (const e of document.querySelectorAll("#marks > .mk:not([hidden])")) { const r = e.getBoundingClientRect(); o[e.dataset.key] = r.right <= s.left + 1 ? "L" : r.left >= s.right - 1 ? "R" : "in"; } return o; });
+  let m = await at();
+  t.ok(m.off1 === "L" && m.off2 === "R", "CH1's zero is marked on the left, CH2's on the right " + JSON.stringify(m));
+  t.ok(m.lvl === "L", "the level of a CH1 trigger is marked on the left");
+  // a level on its channel's zero: both badges are whole, beside each other
+  const apart = await page.evaluate(() => { frozen = true; const l = st.trig_volts; st.trig_volts = 0; redraw(); shellMarks(); const r = (k) => document.querySelector(`#marks > .mk[data-key="${k}"]`).getBoundingClientRect(), a = r("lvl"), b = r("off1"); st.trig_volts = l; return { a: [a.left, a.right], b: [b.left, b.right] }; });
+  t.ok(apart.a[1] <= apart.b[0] + 0.5 || apart.b[1] <= apart.a[0] + 0.5, "the level at 0 V stands beside CH1's zero, not over it " + JSON.stringify(apart));
+  t.ok((await at()).lvl === "L", "still in the margin");
+  await page.evaluate(() => { frozen = false; });
+  await page.unroute("**/api/status");
+  await statusAs(page, (j) => { j.trig_source = 1; });
+  await page.waitForFunction(() => st.trig_source === 1, null, { timeout: 15000 });
+  t.ok((await at()).lvl === "R", "the level of a CH2 trigger is marked on the right");
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
