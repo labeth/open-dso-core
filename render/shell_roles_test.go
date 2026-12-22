@@ -163,6 +163,22 @@ func TestTheSpectrumSaysAPeakOnce(t *testing.T) {
 	}
 }
 
+// The eye's table counts the folded bits; the line over it does not again.
+// TRLC-LINKS: REQ-DSO-214
+func TestTheEyeCountsItsBitsOnce(t *testing.T) {
+	runs, _ := shellTexts(shellScene(t, "shell_ws_bus_eye"), design.DefaultLook(800))
+	count, captures := 0, false
+	for _, r := range runs {
+		if strings.Contains(r.S, "212") {
+			count++
+		}
+		captures = captures || r.S == "9 captures"
+	}
+	if count != 1 || !captures {
+		t.Fatalf("212 UI written %d times, the captures %v", count, captures)
+	}
+}
+
 // The stream says its state and counts on one line, faults in the fault's
 // colour, and leaves the keys' jobs to the foot.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214

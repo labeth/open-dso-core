@@ -1063,6 +1063,9 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	right := ""
 	if pn != nil && pn.Right != "" {
 		right = shText(pn.Right)
+		if _, n, ok := strings.Cut(right, " UI folded from "); ok { // the table has the count
+			right = n
+		}
 	} else {
 		whole := hud
 		if hud.ViewMode == 1 { // X-Y plots the whole record, whatever the zoom
