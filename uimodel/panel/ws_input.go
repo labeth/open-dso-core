@@ -259,7 +259,9 @@ func (c *Controller) adjustTurn(dir, steps int) {
 	case ws == wsview.Bus && eye:
 		c.eyeThresholdTurn(dir * steps)
 	case ws == wsview.Bus && stream:
-		c.streamStopsTurn(dir)
+		if !c.saysAbsent(featStream) {
+			c.streamStopsTurn(dir)
+		}
 	case ws == wsview.Bus && visual:
 		c.toast(visualAdjustToast, 1500*time.Millisecond)
 	case ws == wsview.Bus:
@@ -286,7 +288,9 @@ func (c *Controller) positionTurn(dir, steps int) {
 	case s.ui.open:
 		c.sheetPosition(dir, steps)
 	case s.ui.ws == wsview.Spectrum && s.viewMode == viewSound:
-		c.soundPosition(dir)
+		if !c.saysAbsent(featSound) {
+			c.soundPosition(dir)
+		}
 	case s.ui.posJob && posJob2(s) != "":
 		c.posJobTurn(s, dir, steps)
 	default:
@@ -458,7 +462,9 @@ func (c *Controller) positionPush() {
 	case s.ui.open:
 		c.sheetPositionPush()
 	case s.ui.ws == wsview.Spectrum && s.viewMode == viewSound:
-		c.soundChannel()
+		if !c.saysAbsent(featSound) {
+			c.soundChannel()
+		}
 	case posJob2(s) == "":
 		_ = c.centreTrigger() // cannot fail
 		c.toast("Trigger to centre", 900*time.Millisecond)

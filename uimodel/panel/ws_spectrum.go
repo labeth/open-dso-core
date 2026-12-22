@@ -170,7 +170,9 @@ func specMarker(u *uiState, a *anaState) (f, db float64, row int, ok bool) {
 func (c *Controller) specAdjust(dir, steps int) {
 	s := c.snap()
 	if s.viewMode == viewSound {
-		c.soundAdjust(dir)
+		if !c.saysAbsent(featSound) {
+			c.soundAdjust(dir)
+		}
 		return
 	}
 	if s.viewMode == viewBode {
@@ -245,7 +247,9 @@ func (c *Controller) specFine(dir, n int) {
 func (c *Controller) specDelta() {
 	s := c.snap()
 	if s.viewMode == viewSound {
-		c.soundPush()
+		if !c.saysAbsent(featSound) {
+			c.soundPush()
+		}
 		return
 	}
 	if s.viewMode == viewBode {

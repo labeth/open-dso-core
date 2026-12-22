@@ -3,6 +3,8 @@
 package panel
 
 import (
+	"time"
+
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -56,6 +58,18 @@ func (s *sv) absentWhy(name string) string {
 		return "this scope's engine has no audio stream"
 	}
 	return "this scope has no decoded stream; Packets decodes its captures"
+}
+
+// saysAbsent answers a knob in the view of a feature (SOUND, Stream) this
+// scope lacks: a notice says why, and the knob changes nothing unseen.
+// TRLC-LINKS: REQ-DSO-313, REQ-DSO-213
+func (c *Controller) saysAbsent(name string) bool {
+	why := c.snap().absentWhy(name)
+	if why == "" {
+		return false
+	}
+	c.toast(choose(name == featSound, "SOUND", "BUS Stream")+" is unavailable: "+why, 2500*time.Millisecond)
+	return true
 }
 
 // acqInfoRows are the facts the instrument frame shows under the Memory
