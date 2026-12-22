@@ -4,6 +4,7 @@ package render
 
 import (
 	"math"
+	"strconv"
 	"sync"
 
 	"github.com/labeth/open-dso-core/sample"
@@ -230,7 +231,9 @@ func shellTight(hud HUD) bool {
 }
 
 // axisScale is how channel c's axis numbers read on a plot of 2·mid
-// divisions: their unit, its scale and the decimals a step needs.
+// divisions: their unit, its scale and the decimals a step needs; with an
+// offset, as many as keep a number within a twentieth of a division, whatever
+// the offset, so turning it does not widen the margins.
 // TRLC-LINKS: REQ-DSO-021
 func axisScale(c Channel, mid int) (unit string, scale float64, dec int) {
 	step := c.VdivV * max(c.Probe, 1)
@@ -240,7 +243,7 @@ func axisScale(c Channel, mid int) (unit string, scale float64, dec int) {
 	}
 	for dec < 3 {
 		v := step * scale * pow10(dec)
-		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) {
+		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) && (math.Abs(c.OffV) <= 0.01*c.VdivV || v >= 10*(1-1e-6)) {
 			break
 		}
 		dec++
@@ -279,7 +282,8 @@ func axisMargins(hud HUD, m *Metrics) (l, r int) {
 		mid := m.DivsV / 2
 		_, scale, dec := axisScale(c, mid)
 		for r := range m.DivsV + 1 {
-			mar[side] = max(mar[side], UIWidth(bstr(axisNumber(buf[:0], c, r, mid, scale, dec)), fAxis)+6)
+			v := (float64(mid-r)*c.VdivV - c.OffV) * max(c.Probe, 1) * scale // with its trailing zeros: the margin holds at a whole offset
+			mar[side] = max(mar[side], UIWidth(bstr(strconv.AppendFloat(buf[:0], v, 'f', dec, 64)), fAxis)+6)
 		}
 	}
 	return mar[0], mar[1]
