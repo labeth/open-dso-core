@@ -78,9 +78,9 @@ func drawStream(sf Canvas, p plotArea, hud HUD) {
 	last := pg.Top + len(pg.Lines)
 	switch {
 	case v.State == streamwire.Streaming && last < pg.Total: // scrolled back: held there
-		DrawText(sf, 6, p.m.H-24, fmt.Sprintf("lines %d-%d of %d   push Position: follow the newest", pg.Top+1, last, pg.Total), colDim, 1)
+		DrawText(sf, 6, p.m.H-24, fmt.Sprintf("lines %d-%d of %d   push Adjust: follow the newest", pg.Top+1, last, pg.Total), colDim, 1)
 	case v.State != streamwire.Streaming && v.State != streamwire.Failed:
-		DrawText(sf, 6, p.m.H-24, fmt.Sprintf("lines %d-%d of %d   Position pushed: scroll   Zoom: wave   Run/Stop: stream again",
+		DrawText(sf, 6, p.m.H-24, fmt.Sprintf("lines %d-%d of %d   Adjust pushed: scroll   Zoom: wave   Run/Stop: stream again",
 			pg.Top+1, last, pg.Total), colDim, 1)
 	}
 }

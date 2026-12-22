@@ -10,6 +10,7 @@ import (
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
+	"github.com/labeth/open-dso-core/uimodel/panel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -334,19 +335,16 @@ func BusFrame() *sample.Frame {
 	return f
 }
 
-// UIHUD is the HUD the workspace goldens share.
+// UIHUD is the HUD the workspace goldens share, with the words the panel
+// shows in view v's state (panel.SceneTexts).
 // TRLC-LINKS: REQ-DSO-211
 func UIHUD(v wsview.View) render.HUD {
 	h := YTHUD()
+	panel.SceneTexts(&v)
 	h.UI = v
 	h.Notice = v.Notice
 	return h
 }
-
-// The scenes of the older full-screen layout keep the texts they were made
-// with (a board's own goldens hold them too); the layouts the scopes show
-// take theirs from the panel's tables (panel.SceneTexts in ShellScenes and
-// TouchScenes).
 
 // PaneLayout is a workspace layout: the rail and a pane above the plot.
 // TRLC-LINKS: REQ-DSO-211
@@ -359,7 +357,7 @@ func PaneLayout(top int) wsview.Layout { return wsview.Layout{MenuW: 30, PlotTop
 func sceneScopeRail() Scene {
 	v := wsview.View{
 		WS: wsview.Scope, Layout: PaneLayout(0), Rail: true,
-		RailNote: &wsview.Note{WS: wsview.Scope, Head: "F1 SCOPE", Text: "again: Y-T / X-Y"},
+		RailNote: &wsview.Note{WS: wsview.Scope, Head: "F1 SCOPE"},
 		Scope:    &wsview.ScopePane{AdjustTag: "Adjust: Level 200mV", Hot: true},
 	}
 	return Scene{Name: "ws_scope", Frame: YTFrame(), HUD: UIHUD(v), Prefill: true}
@@ -378,8 +376,7 @@ func sceneBusPackets() Scene {
 	}
 	b := &wsview.BusPane{Pane: wsview.Pane{
 		Title: "BUS", Caption: "UART 31250 8N1 on C1  -  6 packets", Right: "match 55 AA: 6 packets",
-		Tool:  []wsview.Seg{{Key: keyAdjust, Job: "packet"}, {Key: keyPush, Job: "pick bytes"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}, {Key: "Zoom", Job: "on packet"}},
-		Again: "F2 again: Eye diagram",
+		Tool: []wsview.Seg{{Key: keyAdjust, Job: "packet"}, {Key: keyPush, Job: "pick bytes"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}, {Key: "Zoom", Job: "on packet"}},
 	}}
 	for i := 1; i <= 6; i++ {
 		b.Lines = append(b.Lines, line(i, i == 2))
@@ -407,11 +404,6 @@ func sceneBusPicker() Scene {
 	toks[6].Text = "ERR"
 	pk := &wsview.Picker{
 		Caption: "to trigger on  (12 decoded on screen)", Toks: toks, Cur: 4, Count: 2,
-		Lines: []wsview.Span{
-			{Text: "| = idle gap (a message starts).  Underlined: the bytes picked.", Col: wsview.Dim},
-			{Text: "Turn Adjust or Position: the first byte.  F3 more bytes, F2 fewer.  F5 or push Adjust: trigger on them.", Col: wsview.Text},
-			{Text: "F1 or Menu On/Off: cancel, the trigger as it was.", Col: wsview.Dim},
-		},
 		Now: "Now: any byte",
 	}
 	keys := &wsview.Keys{Title: "PICK BYTES", Top: 12, Items: [5]wsview.Key{
@@ -471,8 +463,7 @@ func sceneBusEye() Scene {
 	e := &wsview.EyePane{
 		Pane: wsview.Pane{
 			Title: "BUS", Caption: "EYE  UART 31250 8N1 on C1", Right: "212 UI folded from 9 captures",
-			Tool:  []wsview.Seg{{Key: keyAdjust, Job: "threshold"}, {Key: keyPush, Job: "sample point"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}, {Key: "Zoom", Job: "finer samples"}},
-			Again: "F2 again: Packets",
+			Tool: []wsview.Seg{{Key: keyAdjust, Job: "threshold"}, {Key: keyPush, Job: "sample point"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}, {Key: "Zoom", Job: "finer samples"}},
 		},
 		Figures: [3][4][2]string{
 			{{"BIT RATE", "31.25 kbit/s"}, {"UI", "32us"}, {"CROSSING", "50 %"}, {"FOLDED", "212 UI"}},
@@ -496,20 +487,11 @@ func sceneBusEye() Scene {
 func sceneBusStream() Scene {
 	b := &wsview.BusPane{
 		Pane: wsview.Pane{
-			Title: "BUS", Caption: "STREAM  UART 115200 8N1 on C1", Right: "stops on a decode error",
-			Tool: []wsview.Seg{
-				{Key: keyAdjust, Job: "stops on error"},
-				{Key: keyPush, Job: "stop"},
-				{Key: keyPosition, Job: jobTriggerPosition},
-				{Key: keyPush, Job: "transcript"},
-			},
-			Again: "F2 again: Packets",
+			Title: "BUS", Caption: "STREAM  UART 115200 8N1 on C1",
 		}, Off: true,
 		Msg: []wsview.Span{
 			{Text: "STREAMING", Col: wsview.Text},
 			{Text: "37961 units  8.78k/s  errors 0  lost 0", Col: wsview.Text},
-			{Text: "Run/Stop or push Adjust: stop - the record goes on screen", Col: wsview.Dim},
-			{Text: "Adjust: what stops it (an error, the Stream value, by hand)", Col: wsview.Dim},
 		},
 	}
 	v := wsview.View{WS: wsview.Bus, Layout: PaneLayout(136), Rail: true, Bus: b}
@@ -540,8 +522,7 @@ func sceneSpectrumPeaks() Scene {
 	s := &wsview.SpecPane{
 		Pane: wsview.Pane{
 			Title: "SPECTRUM", Caption: "FFT C1  span 0-10MHz  RBW 4.88kHz  floor -71dBV", Right: "S/DIV: span",
-			Tool:  []wsview.Seg{{Key: keyAdjust, Job: "peak"}, {Key: keyPush, Job: "fine marker"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}},
-			Again: "F3 again: views",
+			Tool: []wsview.Seg{{Key: keyAdjust, Job: "peak"}, {Key: keyPush, Job: "fine marker"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}},
 		},
 		Head: [4]string{"FREQ", "LEVEL", "VS TOP", "HARM"},
 		Rows: []wsview.SpecRow{
@@ -616,11 +597,10 @@ func sceneMeasureStats() Scene {
 func sceneCompare() Scene {
 	c := &wsview.CmpPane{Pane: wsview.Pane{
 		Title: "COMPARE", Caption: "trigger source C1: averaging",
-		Tool:  []wsview.Seg{{Key: keyAdjust, Job: "row"}, {Key: keyPush, Job: "row action"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}},
-		Again: "F5 again: cancel stack",
+		Tool: []wsview.Seg{{Key: keyAdjust, Job: "row"}, {Key: keyPush, Job: "row action"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}},
 	}}
 	c.Rows[0] = wsview.CmpRow{
-		Name: "MASTER", Info: "STACK 40/64 of C1", InfoCol: wsview.Amber, Sel: true, Action: "F5: cancel",
+		Name: "MASTER", Info: "STACK 40/64 of C1", InfoCol: wsview.Amber, Sel: true,
 		Bar: true, BarN: 40, BarOf: 64, BarNote: "averaging - then REF A + mask, test raw", BarNoteCol: wsview.Dim,
 	}
 	c.Rows[1] = wsview.CmpRow{Name: "REF A", Info: "C1 1V 500us  shown", Extra: "max|d| 61.9mV  rms 18.4mV  100% in 0.5div"}
@@ -665,10 +645,7 @@ func Sheet() *wsview.Sheet {
 	sh.Side = wsview.Side{
 		Label: "Level", Value: "200mV", Big: true,
 		Lines: []wsview.Span{
-			{Text: "Voltage the trigger source must", Col: wsview.Dim},
-			{Text: "cross.", Col: wsview.Dim},
 			{Text: "Range -6.4V .. 6.4V", Col: wsview.Dim},
-			{Text: "Also the Level knob (any time); its push = 0 V.", Col: wsview.Text},
 		},
 		Hints: []wsview.Span{{Text: "F1..F5: pick", Col: wsview.Dim}, {Text: "Push Adjust: edit", Col: wsview.Dim}},
 	}
@@ -711,12 +688,7 @@ func sceneSheetPicker() Scene {
 	}
 	sh.Sub = &wsview.Sub{
 		Title: "PICK FROM SCREEN  (16 bytes decoded)", Toks: toks, Cur: 6, Count: 2,
-		Lines: []wsview.Span{
-			{Text: "| = idle gap (message start).  Underlined: the bytes picked.", Col: wsview.Dim},
-			{Text: "F5 or push Adjust: trigger on them.  F1: cancel.   Now: 55 AA", Col: wsview.Text},
-		},
 	}
-	sh.Side = wsview.Side{Title: "PICK FROM SCREEN", Lines: []wsview.Span{{Text: "Bytes decoded on screen,", Col: wsview.Text}}}
 	keys := &wsview.Keys{Title: "PICK BYTES", Top: 30, Items: [5]wsview.Key{
 		{Label: labelCancel, Value: "keep the match"},
 		{Label: "Fewer", Value: "55"},
@@ -758,8 +730,7 @@ func SoundPane(page string, lines []wsview.Span) *wsview.SoundPane {
 	s := &wsview.SoundPane{
 		Pane: wsview.Pane{
 			Title: "SOUND", Caption: "gap-free stream 61.0 kSa/s", Right: "tuner C1",
-			Tool:  []wsview.Seg{{Key: keyAdjust, Job: "readout"}, {Key: keyPush, Job: "clear strip"}, {Key: keyPosition, Job: "cycles"}, {Key: keyPush, Job: "C1/C2"}},
-			Again: "F3 again: FFT",
+			Tool: []wsview.Seg{{Key: keyAdjust, Job: "readout"}, {Key: keyPush, Job: "clear strip"}, {Key: keyPosition, Job: "cycles"}, {Key: keyPush, Job: "C1/C2"}},
 		},
 		HasPitch: true, Note: "A4", Cents: 3.1, Hz: "440.79 Hz", Sub: "A4 = 440 Hz  auto", Strobe: 0.3,
 		RefName: "0 dB = dBu", Page: page, PageNum: 0, Pages: 5, Lines: lines,

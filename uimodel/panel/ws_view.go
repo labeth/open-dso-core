@@ -293,6 +293,20 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans]
 	return rv
 }
 
+// pickSide explains the sheet's byte picker.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
+func pickSide() wsview.Side {
+	sd := wsview.Side{Title: "PICK FROM SCREEN"}
+	for _, t := range []string{
+		"Bytes decoded on screen,", "starting at the first", "complete message.", "",
+		"Turn Adjust or Position:", "the first byte to match.", "",
+		"F3 more bytes, F2 fewer.", "F5 or push Adjust: trigger", "on them. F1 or Menu: cancel.",
+	} {
+		sd.Lines = append(sd.Lines, wsview.Span{Text: t, Col: wsview.Text})
+	}
+	return sd
+}
+
 // sideView explains the highlighted row (or the sub-mode).
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) sideView(s *sv, r *row) wsview.Side {
@@ -308,11 +322,7 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 			text("?? = any byte, A? = nibble,"), text("ERR = a framing error."), text(""), text("F5: trigger on them."), text("F1 or Menu: cancel."),
 		}}
 	case subPick:
-		return wsview.Side{Title: "PICK FROM SCREEN", Lines: []wsview.Span{
-			text("Bytes decoded on screen,"), text("starting at the first"),
-			text("complete message."), text(""), text("Turn Adjust or Position:"), text("the first byte to match."), text(""),
-			text("F3 more bytes, F2 fewer."), text("F5 or push Adjust: trigger"), text("on them. F1 or Menu: cancel."),
-		}}
+		return pickSide()
 	}
 	rel := r.relevant(s)
 	sd := wsview.Side{Label: r.label, Value: r.longText(s)}
@@ -981,6 +991,12 @@ func (c *Controller) streamPane(s *sv) *wsview.BusPane {
 	return p
 }
 
+// The controls named under a stream's state.
+const (
+	streamStopLine   = "Run/Stop: stop - the record goes on screen"
+	streamAdjustLine = "Adjust: what stops it (an error, the Stream value, by hand); pushed: scroll the transcript"
+)
+
 // streamPaneText is the Stream view's texts.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
@@ -1034,7 +1050,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	p.Right = "stops " + stops
 	v, _ := c.StreamStatus()
 	head, col := "STARTING", wsview.Amber
-	push, again := "stop", "Run/Stop: stop - the record goes on screen"
+	push, again := jobStop, streamStopLine
 	switch v.State {
 	case streamwire.Streaming:
 		head, col = "STREAMING", wsview.Text
@@ -1061,7 +1077,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 		p.Msg = append(p.Msg, wsview.Span{Text: cut(v.Note, 120), Col: wsview.Amber})
 	}
 	p.Msg = append(p.Msg, wsview.Span{Text: again, Col: wsview.Dim},
-		wsview.Span{Text: "Adjust: what stops it (an error, the Stream value, by hand); pushed: scroll the transcript", Col: wsview.Dim})
+		wsview.Span{Text: streamAdjustLine, Col: wsview.Dim})
 	p.Tool = append(toolLine(s, adjustSegs(s)...), wsview.Seg{Key: "Run/Stop", Job: push})
 	if s.streamStopped {
 		zoom := "list"

@@ -38,6 +38,7 @@ const (
 	ctlPosition = "Position"
 	ctlPush     = "push"
 	jobCentre   = "centre" // the Position push, everywhere
+	jobStop     = "stop"
 )
 
 // The remote's calls that are not sheet rows, as SetResult.Row names them.
