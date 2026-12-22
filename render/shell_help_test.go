@@ -70,3 +70,14 @@ func TestLongChoicesBesideTheKeys(t *testing.T) {
 		}
 	}
 }
+
+// The sheet's status line goes on in a second line rather than being cut.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-321
+func TestSheetStatusIsWhole(t *testing.T) {
+	got := sheetTexts(t, func(v *wsview.View) {
+		v.Sheet.Status = []wsview.Span{{Text: "Decode off. Pick a protocol here, or Auto-detect to find the bus."}}
+	})
+	if !strings.Contains(got, "bus. ") {
+		t.Errorf("the status is cut: %s", got)
+	}
+}

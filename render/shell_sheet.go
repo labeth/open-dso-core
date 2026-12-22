@@ -60,8 +60,22 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	top := shHeadH + shTabsH + 12
 	bottom := g.toolT - 6
 	statusH := 0
-	if n := len(sh.Status); n > 0 {
-		statusH = 8 + 17*min(n, 3)
+	var status [3]string // up to three lines, a long one on several
+	var statusCol [3]Color
+	statusN := 0
+	for i, s := range sh.Status {
+		if statusN == len(status) {
+			break
+		}
+		left := max(len(status)-statusN-(len(sh.Status)-i-1), 1) // a line for each of the others
+		k := wrapPx(shText(s.Text), lr-lx-8, fSans, status[statusN:statusN+left])
+		for range k {
+			statusCol[statusN] = colorOf(s.Col)
+			statusN++
+		}
+	}
+	if statusN > 0 {
+		statusH = 8 + 17*statusN
 	}
 	// rows: the focused one kept in view, a fact row under it too
 	focus, n := 0, len(sh.Rows)
@@ -101,11 +115,8 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 		UITextRight(sf, lr, y, "more below", cDim, fAxis)
 	}
 	sy := bottom - statusH + 8
-	for i, s := range sh.Status {
-		if i >= 3 {
-			break
-		}
-		UIText(sf, lx+4, sy+17*i, fitText(shText(s.Text), lr-lx-8, fSans), colorOf(s.Col), fSans)
+	for i, s := range status[:statusN] {
+		UIText(sf, lx+4, sy+17*i, s, statusCol[i], fSans)
 	}
 	if sh.Sub != nil { // the byte picker takes the preview's side: the row stays in view
 		drawShellSheetPick(sf, sh.Sub, rx, rr, top, bottom)
