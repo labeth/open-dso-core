@@ -235,6 +235,25 @@ func TestDarkRoomIsDim(t *testing.T) {
 	}
 }
 
+// Hardware with fixed trace colours serves Night and High contrast alone, so
+// long as traces are not colour-blind.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-326
+func TestSkinsWithTracesOfTheirOwn(t *testing.T) {
+	fixed := 0
+	for i := range Skins {
+		s := &Skins[i]
+		if !s.OwnTraces() {
+			fixed++
+			if m := Modes[s.Mode]; s.CVD || (m != "Night" && m != "High contrast") {
+				t.Errorf("%s takes the hardware's colours", s.Name)
+			}
+		}
+	}
+	if want := 2 * len(Schemes); fixed != want {
+		t.Errorf("%d skins take the hardware's colours, want %d", fixed, want)
+	}
+}
+
 // The skins are tokens.json's schemes in its modes, the first of both, which
 // changes nothing, first; each has a name of its own, is found by its scheme,
 // mode and traces, and has its colours in tokens.css under its data-skin.

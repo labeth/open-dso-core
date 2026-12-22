@@ -73,7 +73,7 @@ type State struct {
 	Extra               bool    // a cell beside the channels
 	On                  [4]bool // channels
 	SplitRow            int     // where the divider was dragged; 0: default
-	OwnColours          bool    // a skin with trace colours of its own (light, colour-blind): software draws
+	OwnColours          bool    // design.Skin.OwnTraces: the FPGA's fixed colours do not serve, software draws
 	Fit                 DrawerFit
 	Board               Board
 }
