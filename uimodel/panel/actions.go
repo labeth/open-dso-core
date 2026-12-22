@@ -230,11 +230,20 @@ func (c *Controller) setCoupling(ch, mode int) error {
 	return c.fe.SetCoupling(ch, mode)
 }
 
+// probePicker is a front end whose trigger level is kept in volts at the
+// probe tip: the level moves with the factor. (A board that keeps the level
+// as a code at the comparator needs nothing done.)
+type probePicker interface{ PickProbe(ch int, x float64) }
+
 // setProbe sets the probe factor.
-// TRLC-LINKS: REQ-DSO-212
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-318
 func (c *Controller) setProbe(ch, x int) error {
 	if c.fe == nil {
 		return errors.New("no analog front end")
+	}
+	if p, ok := c.fe.(probePicker); ok {
+		p.PickProbe(ch, float64(x))
+		return nil
 	}
 	c.fe.SetProbe(ch, float64(x))
 	return nil

@@ -282,7 +282,7 @@ func (c *Controller) recallSlot(n int) error {
 	}
 	c.noteSetup(n)
 	c.mu.Lock()
-	c.toastLocked(fmt.Sprintf("Setup %d recalled into %s", n, wsview.Names[c.ui.ws]), 1600*time.Millisecond)
+	c.toastLocked(fmt.Sprintf("Setup %02d recalled into %s", n, wsview.Names[c.ui.ws]), 1600*time.Millisecond)
 	c.mu.Unlock()
 	return nil
 }
@@ -295,24 +295,24 @@ func (c *Controller) SetHardcopy(fn func() (string, error)) {
 	c.mu.Unlock()
 }
 
-// printScreen saves a hardcopy off the panel goroutine and shows the result
-// for a few seconds.
-// TRLC-LINKS: REQ-DSO-136
+// printScreen saves a hardcopy off the panel goroutine and says for a few
+// seconds where it is, or why there is none. The capture is not touched.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-314
 func (c *Controller) printScreen() {
 	c.mu.Lock()
 	fn := c.hardcopy
 	c.mu.Unlock()
 	if fn == nil {
-		c.toast("PRINT: unavailable", 3*time.Second)
+		c.toast("Print unavailable: this scope has no USB screenshot", 3*time.Second)
 		return
 	}
 	go func() {
 		name, err := fn()
 		if err != nil {
 			c.logf("panel: print: %v", err)
-			c.toast("PRINT failed", 3*time.Second)
+			c.toast("Print failed: "+cut(err.Error(), 70), 4*time.Second)
 			return
 		}
-		c.toast("SAVED "+name, 3*time.Second)
+		c.toast("Print · screenshot saved to USB · "+name, 3*time.Second)
 	}()
 }

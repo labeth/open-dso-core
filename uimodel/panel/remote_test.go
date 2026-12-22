@@ -340,8 +340,8 @@ func TestRemoteKeysAnswerWhatTheyDid(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-220
 func TestAdjustTargetIsNamedByID(t *testing.T) {
 	c, _, _ := newC(t)
-	if st := c.PanelStatus(); st.AdjustRow != "" {
-		t.Fatalf("nothing set yet, yet %q", st.AdjustRow)
+	if st := c.PanelStatus(); st.AdjustRow != "trig.holdoff" { // the knob's job until a number is set
+		t.Fatalf("nothing set yet: Adjust tunes %q, want the holdoff", st.AdjustRow)
 	}
 	for _, id := range []string{"ch2.offset", "ch2.vdiv", "ch1.offset"} {
 		press(t, c, map[bool]string{true: "ch2", false: "ch1"}[strings.HasPrefix(id, "ch2")])

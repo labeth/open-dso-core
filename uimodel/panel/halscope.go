@@ -4,6 +4,7 @@ package panel
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -381,13 +382,33 @@ func (a halAnalog) Coupling(ch int) int {
 }
 
 // SetProbe sets channel ch's probe factor; the V/div and offset at the BNC
-// stay.
+// stay. The trigger level is left alone: a restored setup sets it itself, in
+// volts at the tip.
 // TRLC-LINKS: REQ-DSO-015
-func (a halAnalog) SetProbe(ch int, x float64) {
+func (a halAnalog) SetProbe(ch int, x float64) { a.setProbe(ch, x, false) }
+
+// PickProbe is SetProbe for a probe picked at the scope: the trigger level
+// stays at the BNC too, when the trigger watches ch.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-318
+func (a halAnalog) PickProbe(ch int, x float64) { a.setProbe(ch, x, true) }
+
+// setProbe applies a probe factor in one change of the Model: each of the
+// V/div, the offset and (with level) the trigger level is multiplied by the
+// factor's ratio, so at the BNC it does not move.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-318
+func (a halAnalog) setProbe(ch int, x float64, level bool) {
 	x = max(x, 1)
-	_ = a.s.setChannel(ch, func(c *hal.Channel) {
+	_ = a.s.m.Change(func(st *instrument.State) error {
+		if ch < 0 || ch >= len(st.Channels) {
+			return nil
+		}
+		c := &st.Channels[ch]
 		k := x / probeOf(*c)
 		c.Probe, c.VoltsDiv, c.OffsetV = x, c.VoltsDiv*k, c.OffsetV*k
+		if src := st.Trigger.Source(); level && src.Kind == hal.Analog && src.Index == ch {
+			_ = st.Trigger.SetLevel(st.Trigger.LevelV()*k, len(st.Channels)) // refused: the level stays
+		}
+		return nil
 	})
 }
 
@@ -586,14 +607,20 @@ func (halHardware) SearchSamples() int { return 32768 }
 func (halHardware) EnvelopePoints() int { return 2048 }
 
 // StreamAbsent is why the board has no gap-free stream ("" when it has
-// one): SOUND's audio and BUS's Stream view need it.
-// TRLC-LINKS: REQ-DSO-273
+// one): SOUND's audio and BUS's Stream view need its raw codes. A streamer
+// of the roll view's chunks alone is none.
+// TRLC-LINKS: REQ-DSO-273, REQ-DSO-313
 func (h halHardware) StreamAbsent() string {
-	if _, ok := h.s.b.Streamer(); ok {
+	if st, ok := h.s.b.Streamer(); ok && slices.Contains(st.Kinds(), hal.PayloadCodes) {
 		return ""
 	}
 	return h.s.b.Profile().AbsentReason("streamer")
 }
+
+// AbsentFeature is the profile's reason the scope lacks a feature ("" none
+// given).
+// TRLC-LINKS: REQ-DSO-313
+func (h halHardware) AbsentFeature(name string) string { return h.s.b.Profile().Absent[name] }
 
 // StreamMode is "": a HAL scope streams no decoded bus yet.
 // TRLC-LINKS: REQ-DSO-018

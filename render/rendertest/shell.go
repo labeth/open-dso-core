@@ -136,8 +136,55 @@ func ShellScenes() []Scene {
 		if s.HUD.UI.Scope != nil {
 			s.HUD.UI.Scope = ScopeView().Scope
 		}
+		frameTexts(&s.HUD.UI)
 		s.Name = "shell_" + s.Name
 		out = append(out, s)
 	}
 	return out
+}
+
+// frameTexts gives a workspace scene the texts the panel writes for the
+// frame: figures of three digits with their units, facts in place of the
+// older cursor lines.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
+func frameTexts(v *wsview.View) {
+	switch {
+	case v.Bus != nil && v.Bus.Off:
+		v.Bus.Stream, v.Bus.Caption = true, "UART 115200 8N1 on C1"
+	case v.Bus != nil:
+		b := v.Bus
+		b.Caption = "6 packets"
+		for i := range b.Lines {
+			b.Lines[i].Start = []string{"−484 µs", "−376 µs", "−268 µs", "−160 µs", "−52.0 µs", "+56.0 µs"}[i%6]
+		}
+		b.Facts = []wsview.Fact{{Name: "UART", Value: "CH1"}, {Name: "Baud", Value: "31250 · 8N1"}, {Name: "Packet 02", Value: "−376 µs"}, {Name: "Length", Value: "4 bytes"}}
+	case v.Eye != nil:
+		v.Eye.Caption = "UART 31250 8N1 on C1"
+	case v.Spec != nil:
+		s := v.Spec
+		s.Caption = "CH1 · 0–10.0 MHz · RBW 4.88 kHz · floor -71 dBV"
+		s.Head = [4]string{"Frequency", "Level", "Relative", "Harmonic"}
+		if len(s.Rows) == 3 {
+			s.Rows = []wsview.SpecRow{
+				{Num: 1, Freq: "1.00 MHz", Level: "8.90 dBV", Rel: "0.00 dB", Harm: "H1", Sel: true},
+				{Num: 2, Freq: "3.00 MHz", Level: "−2.91 dBV", Rel: "−11.81 dB", Harm: "H3"},
+				{Num: 3, Freq: "5.00 MHz", Level: "−11.10 dBV", Rel: "−20.00 dB", Harm: "H5"},
+			}
+			s.Marker, s.MarkText = "1.00 MHz  8.90 dBV  H1", "1.00 MHz"
+		}
+	case v.Meas != nil:
+		m := v.Meas
+		m.Caption = "N 48 · 2.4 s"
+		m.Stats = []wsview.StatRow{
+			{Name: "CH1 Vpp", Col: wsview.C1, Now: "5.68 V", Mean: "5.68 V", Min: "5.60 V", Max: "5.76 V", Sdev: "40.0 mV", N: "48"},
+			{Name: "CH1 Freq", Col: wsview.C1, Now: "1.00 kHz", Mean: "1.00 kHz", Min: "999 Hz", Max: "1.00 kHz", Sdev: "0.40 Hz", N: "48"},
+			{Name: "CH2 Vpp", Col: wsview.C2, Now: "4.80 V", Mean: "4.80 V", Min: "4.76 V", Max: "4.84 V", Sdev: "20.0 mV", N: "48"},
+			{Name: "CH2 Freq", Col: wsview.C2, Now: "—", Mean: "—", Min: "—", Max: "—", Sdev: "—", N: "0"},
+		}
+		m.Facts = []wsview.Fact{
+			{Name: "A", Value: "−750 µs"}, {Name: "B", Value: "+750 µs"},
+			{Name: "Δt", Value: "1.50 ms", Col: wsview.Amber}, {Name: "1/Δt", Value: "667 Hz", Col: wsview.Amber},
+			{Name: "ΔV", Value: "CH1 5.60 V  CH2 −1.20 V"},
+		}
+	}
 }

@@ -39,6 +39,52 @@ func si(v float64, unit string) string {
 	return neg + g3(a/last.scale) + last.pre + unit
 }
 
+// qty formats v at sig significant figures, trailing zeros kept, with a
+// space, an SI prefix and the unit ("3.00 V", "500 µs"): the instrument
+// frame's readings (open-dso/docs/ux/design-system.md). No value is "—".
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func qty(v float64, unit string, sig int) string {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return "—"
+	}
+	neg, a := "", v
+	if a < 0 {
+		neg, a = "−", -a
+	}
+	if a == 0 {
+		return strconv.FormatFloat(0, 'f', sig-1, 64) + " " + unit
+	}
+	if unit == "Hz" && a < 0.9995 { // a spread below one hertz: "0.40 Hz"
+		return neg + strconv.FormatFloat(a, 'f', sig-1, 64) + " Hz"
+	}
+	round := 1 - 0.5*math.Pow(10, float64(-sig)) // 999.96 is 1.00 k, not 1000
+	p := siSteps[len(siSteps)-1]
+	for _, s := range siSteps {
+		if a >= s.scale*round {
+			p = s
+			break
+		}
+	}
+	x := a / p.scale
+	// 9.996 has the digits of 10.0, and 0.9997 k those of 1.00 k
+	dec := max(0, sig-1-int(math.Floor(math.Log10(x*(1+0.5*math.Pow(10, float64(-sig)))))))
+	pre := p.pre
+	if pre == "u" {
+		pre = "µ"
+	}
+	return neg + strconv.FormatFloat(x, 'f', dec, 64) + " " + pre + unit
+}
+
+// sgnQty is qty with an explicit + on positive values (times from the
+// trigger).
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func sgnQty(v float64, unit string, sig int) string {
+	if v > 0 {
+		return "+" + qty(v, unit, sig)
+	}
+	return qty(v, unit, sig)
+}
+
 // si5 formats v at five significant figures with an SI prefix, a space and
 // the unit ("2.0001 Mbit/s"), trailing zeros kept: the web's eng(v, unit, 5),
 // for the figures both show (the BUS eye's bit rate).
@@ -65,6 +111,55 @@ func si5(v float64, unit string) string {
 	digits := max(0, int(math.Floor(math.Log10(x)))) // a value promoted to the next prefix (0.99999..) reads 1.0000
 	return neg + strconv.FormatFloat(x, 'f', max(0, 4-digits), 64) + " " + p.pre + unit
 }
+
+// texts are a surface's number formats: the touch-first layout's compact
+// ones (its 5×7 font has no µ) or the instrument frame's (qty).
+type texts struct{ frame bool }
+
+// q is a quantity: "1kHz", in the frame "1.00 kHz".
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-311
+func (t texts) q(v float64, unit string) string {
+	if t.frame {
+		return qty(v, unit, 3)
+	}
+	return si(v, unit)
+}
+
+// dq is a signed difference: "+2kHz", in the frame "+2.00 kHz".
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-311
+func (t texts) dq(v float64, unit string) string {
+	if t.frame {
+		return sgnQty(v, unit, 3)
+	}
+	return sgnSI(v, unit)
+}
+
+// dB is a level: "2.6dBV", in the frame "2.61 dBV".
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-311
+func (t texts) dB(v float64, unit string) string {
+	if t.frame {
+		s := strconv.FormatFloat(math.Abs(v), 'f', 2, 64) + " " + unit
+		if v < 0 && s[:4] != "0.00" {
+			return "−" + s
+		}
+		return s
+	}
+	return strconv.FormatFloat(v, 'f', 1, 64) + unit
+}
+
+// deg is a phase: "52deg", in the frame "52°".
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-311
+func (t texts) deg(v float64) string {
+	s := strconv.FormatFloat(v, 'f', 0, 64)
+	if t.frame {
+		return strings.Replace(s, "-", "−", 1) + "°"
+	}
+	return s + "deg"
+}
+
+// texts are the number formats of the surface this scope draws.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) texts() texts { return texts{frame: c.touchLayout() == nil} }
 
 // g3 is three significant figures without exponent or trailing zeros.
 // TRLC-LINKS: REQ-DSO-212

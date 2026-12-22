@@ -757,6 +757,9 @@ func acqRows() []*row {
 		// names it, not the direct path's unused setting (6k beside 1M).
 		opts: func(s *sv) []opt {
 			if isSRAM(s) {
+				if s.st.MemDepth <= 0 { // not reported yet
+					return []opt{{s.st.MemDepth, "Auto"}}
+				}
 				return []opt{{s.st.MemDepth, depthText(s.st.MemDepth) + " (auto)"}}
 			}
 			o := []opt{{2048, "2k"}, {6144, "6k"}, {14336, "14k"}, {20480, "20k"}}

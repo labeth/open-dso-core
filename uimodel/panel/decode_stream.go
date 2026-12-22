@@ -383,9 +383,11 @@ func (c *Controller) streamAdjustPush() {
 	s := c.snap()
 	switch {
 	case s.ui.busDetecting:
+	case !s.hasStream:
+		c.toast("BUS Stream is unavailable: "+s.absentWhy(featStream), 2500*time.Millisecond)
 	case !busDecoding(s):
 		c.autoDecodeBus()
-	case !s.hasStream || !serialProto(s.decProto):
+	case !serialProto(s.decProto):
 		c.toast("No hardware stream for "+protoName(s.decProto), 1600*time.Millisecond)
 	case !streamOn(s):
 	case s.streamStopped:
@@ -410,7 +412,7 @@ func (c *Controller) streamScrollJob(on bool) {
 	if v := s.Snapshot(); stopped {
 		c.streamList = true
 		if v.TriggerLine >= 0 {
-			c.streamTop = max(0, v.TriggerLine-streamwire.ListRows/2)
+			c.streamTop = max(0, v.TriggerLine-c.streamRows()/2)
 		}
 	}
 }
@@ -606,7 +608,7 @@ func (c *Controller) toggleStreamList() {
 	if c.streamList {
 		c.streamTop = -1
 		if v.TriggerLine >= 0 {
-			c.streamTop = max(0, v.TriggerLine-streamwire.ListRows/2)
+			c.streamTop = max(0, v.TriggerLine-c.streamRows()/2)
 		}
 	}
 	c.mu.Unlock()
@@ -627,7 +629,7 @@ func (c *Controller) scrollStreamList(lines int) {
 	if stopped {
 		c.streamList = true
 	}
-	last := max(0, v.Lines-streamwire.ListRows)
+	last := max(0, v.Lines-c.streamRows())
 	top := c.streamTop
 	if top < 0 || top > last {
 		top = last

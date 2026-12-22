@@ -51,17 +51,16 @@ func TouchFirst(p hal.Profile) bool {
 // TRLC-LINKS: REQ-DSO-299
 func (c *Controller) SetTouchLayout(m *render.Metrics) {
 	c.mu.Lock()
-	c.touchM = m
+	c.touchM.Store(m)
 	c.mu.Unlock()
 	c.screenHeight.Store(int64(render.TouchPlot(m).Dy()))
 }
 
-// touchLayout is the touch-first layout's screen, nil without it.
+// touchLayout is the touch-first layout's screen, nil without it. It takes no
+// lock: the texts and rows that depend on it are worked out under c.mu too.
 // TRLC-LINKS: REQ-DSO-299
 func (c *Controller) touchLayout() *render.Metrics {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.touchM
+	return c.touchM.Load()
 }
 
 // The gestures a touch can be part of.

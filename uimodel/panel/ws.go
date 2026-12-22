@@ -236,7 +236,7 @@ func (c *Controller) railNoteLocked(head, text string) {
 // snap reads everything the rows and panes show.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) snap() *sv {
-	s := &sv{now: c.now(), st: c.eng.Snapshot(), hw: c.hw, tdivs: c.tdivs, nch: c.nch}
+	s := &sv{now: c.now(), st: c.eng.Snapshot(), hw: c.hw, tdivs: c.tdivs, nch: c.nch, frame: c.texts().frame}
 	for ch := range s.nch {
 		s.cpd[ch] = math.Float64frombits(c.cpd[ch].Load())
 	}
@@ -311,6 +311,7 @@ func (c *Controller) snap() *sv {
 	s.decAuto = c.auto.filled
 	s.decMode, s.decTrig, s.decValue, s.streamList = c.decMode, c.decTrig, c.decValue, c.streamList
 	s.hasStream = c.stream != nil
+	_, s.hasSound = c.eng.(soundEngine)
 	s.records = math.Float64frombits(c.curRecords.Load())
 	if c.curPend != nil { // anchor fractions to the signal on the scales now
 		for k := range 2 {

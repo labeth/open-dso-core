@@ -51,12 +51,13 @@ func appendQ(b []byte, v float64, unit string, sig int, trim bool) []byte {
 		}
 		k = i
 	}
+	up := 1 + 0.5*math.Pow(10, float64(-sig)) // 9.996 has the digits of 10.0
 	m := v / siPrefixes[k].scale
-	dec := max(0, sig-1-int(math.Floor(math.Log10(m))))
+	dec := max(0, sig-1-int(math.Floor(math.Log10(m*up))))
 	if r := math.Pow(10, float64(dec)); math.Round(m*r)/r >= 1000 && k > 0 {
 		k--
 		m = v / siPrefixes[k].scale
-		dec = max(0, sig-1-int(math.Floor(math.Log10(m))))
+		dec = max(0, sig-1-int(math.Floor(math.Log10(m*up))))
 	}
 	b = strconv.AppendFloat(b, m, 'f', dec, 64)
 	if trim && dec > 0 {

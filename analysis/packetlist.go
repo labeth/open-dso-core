@@ -2,7 +2,10 @@
 
 package analysis
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"slices"
+)
 
 // maxKnown bounds the messages a PacketList remembers (a bus that counts or
 // timestamps makes a new message every capture).
@@ -17,7 +20,9 @@ const maxKnown = 4096
 // Update therefore remembers every message seen since Reset and replaces the
 // rows only for a capture that holds a message never seen, or that shows more
 // distinct messages than the rows do (so the list settles on the fullest view
-// and then holds). The selection follows the message the user selected, by
+// and then holds). A capture that begins with the listed messages and holds
+// more of them only adds rows below, so none jumps: a message sent over and
+// over is listed as often as a capture holds it. The selection follows the message the user selected, by
 // content, through replacements, and returns to it when a later capture lists
 // it again. The zero value is an empty list.
 // TRLC-LINKS: REQ-DSO-214
@@ -42,7 +47,8 @@ func (l *PacketList) Update(ps []Packet) (changed bool) {
 	if len(keys) == 0 {
 		return false
 	}
-	if len(l.rows) > 0 && distinct <= l.shown {
+	grows := len(keys) > len(l.keys) && slices.Equal(keys[:len(l.keys)], l.keys)
+	if len(l.rows) > 0 && distinct <= l.shown && !grows {
 		fresh := false
 		for _, k := range keys {
 			if _, ok := l.known[k]; !ok {

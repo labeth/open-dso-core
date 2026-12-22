@@ -25,13 +25,13 @@ func TestSpectrumTools(t *testing.T) {
 	press(t, c, "f3")
 	r.show(toneFrame(""))
 	v := c.View().Spec
-	if len(v.Rows) < 4 || v.Rows[0].Freq != "1kHz" || v.Rows[0].Harm != "H1" || v.Rows[1].Harm != "H3" || v.Rows[0].Rel != "0dB" ||
+	if len(v.Rows) < 4 || v.Rows[0].Freq != "1.00 kHz" || v.Rows[0].Harm != "H1" || v.Rows[1].Harm != "H3" || v.Rows[0].Rel != "0.00 dB" ||
 		!strings.HasPrefix(v.Readout[2].Text, "THD ") {
 		t.Fatalf("peaks %+v readout %+v", v.Rows, v.Readout)
 	}
 	turn(c, "adjust", 1)
 	press(t, c, "adjustpush")
-	if v := c.View().Spec; !v.HasRef || !strings.Contains(v.Marker, " D ") {
+	if v := c.View().Spec; !v.HasRef || !strings.HasPrefix(v.Marker, "Δ ") {
 		t.Fatalf("delta: %+v", v)
 	}
 	press(t, c, "adjustpush")
@@ -40,7 +40,7 @@ func TestSpectrumTools(t *testing.T) {
 	}
 	c.SheetSet("view.fft_source", nil, "CH2")
 	r.show(toneFrame(""))
-	if v := c.View().Spec; v.Ch != 1 || v.Rows[0].Freq != "3kHz" {
+	if v := c.View().Spec; v.Ch != 1 || v.Rows[0].Freq != "3.00 kHz" {
 		t.Fatalf("CH2 source: %+v", v.Rows)
 	}
 	r.eng.pts = []engine.BodePoint{{FreqHz: 100}, {FreqHz: 1e3, GainDB: -1}, {FreqHz: 1e4, GainDB: -10}}
@@ -51,7 +51,7 @@ func TestSpectrumTools(t *testing.T) {
 	turn(c, "adjust", -1)
 	press(t, c, "horizpospush") // Position: point
 	turn(c, "horizpos", -1)
-	if v := c.View().Spec; v.BodeIdx != 0 || !strings.HasPrefix(v.Marker, "MKR 100Hz") {
+	if v := c.View().Spec; v.BodeIdx != 0 || !strings.HasPrefix(v.Marker, "100 Hz") {
 		t.Fatalf("Bode marker %d %q", v.BodeIdx, v.Marker)
 	}
 	if res := c.SheetAction("view.marker", "home"); !res.OK {
@@ -71,7 +71,7 @@ func TestMeasureViews(t *testing.T) {
 	press(t, c, "f4")
 	r.show(toneFrame(""))
 	v := c.View().Meas
-	if len(v.Stats) != 4 || v.Stats[0].Name != "C1 Vpp" || v.Stats[3].Name != "C2 Freq" || v.Stats[1].Now != "1kHz" {
+	if len(v.Stats) != 4 || v.Stats[0].Name != "CH1 Vpp" || v.Stats[3].Name != "CH2 Freq" || v.Stats[1].Now != "1.00 kHz" {
 		t.Fatalf("stats %+v", v.Stats)
 	}
 	press(t, c, "f4")
@@ -83,7 +83,7 @@ func TestMeasureViews(t *testing.T) {
 	}
 	want := "Vpp Vmax Vmin Vmean Vrms Freq Period Duty ACrms Vtop Vbase Vampl Rise Fall +Width -Width Overshoot Preshoot"
 	if !v.All || v.AllN != len(measParams) || strings.Join(names, " ") != want || v.AllSplit != 9 ||
-		v.AllRows[5][1] != "1kHz" || v.AllRows[5][2] != "3kHz" {
+		v.AllRows[5][1] != "1.00 kHz" || v.AllRows[5][2] != "3.00 kHz" {
 		t.Fatalf("all values %d split %d: %q, Freq %+v", v.AllN, v.AllSplit, names, v.AllRows[5])
 	}
 }
@@ -201,7 +201,7 @@ func TestSpectrumMarkerOutsideTheSpan(t *testing.T) {
 	slow.Snapshot.TdivS *= 10
 	r.show(slow)
 	v := c.View().Spec
-	if !v.HasMark || v.MarkHz > span/10 || !strings.Contains(v.Marker, "(largest peak)") {
+	if !v.HasMark || v.MarkHz > span/10 || !v.Rows[0].Sel {
 		t.Fatalf("marker at %s of a %s span: %q", si(v.MarkHz, "Hz"), si(span/10, "Hz"), v.Marker)
 	}
 }
@@ -214,11 +214,11 @@ func TestBodeCaptionNamesTheChannels(t *testing.T) {
 	c := r.c
 	press(t, c, "f3", "f3", "f3") // FFT, spectrogram, Bode
 	r.eng.SetBodeMode(true, 1, 0)
-	if v := c.View().Spec; !v.Bode || !strings.Contains(v.Caption, "ref C2, DUT C1") {
+	if v := c.View().Spec; !v.Bode || !strings.Contains(v.Caption, "(ref C2, DUT C1)") {
 		t.Fatalf("sweeping, ref C2 DUT C1: %q", v.Caption)
 	}
 	r.eng.pts = []engine.BodePoint{{FreqHz: 1e3}, {FreqHz: 1e4}}
-	if v := c.View().Spec; !strings.Contains(v.Caption, "ref C2, DUT C1") {
+	if v := c.View().Spec; v.Caption != "Ref CH2, DUT CH1 · 2 points" {
 		t.Fatalf("2 points, ref C2 DUT C1: %q", v.Caption)
 	}
 }
@@ -240,7 +240,7 @@ func TestSpectrogramCaptionNamesTheRowRBW(t *testing.T) {
 	c.mu.Lock()
 	c.viewMode = viewSpectrogram
 	c.mu.Unlock()
-	want := "RBW " + si(sp.BinHz, "Hz") + " (rows " + si(sp.BinHz*float64(sp.N/framecalc.RowFFT), "Hz") + ")"
+	want := "RBW " + qty(sp.BinHz, "Hz", 3) + " (rows " + qty(sp.BinHz*float64(sp.N/framecalc.RowFFT), "Hz", 3) + ")"
 	if v := c.View().Spec; sp.N < 2*framecalc.RowFFT || !strings.Contains(v.Caption, want) {
 		t.Fatalf("spectrogram caption %q, want %q (N %d)", v.Caption, want, sp.N)
 	}

@@ -68,13 +68,23 @@ func (c *Controller) FillStreamHUD(hud *render.HUD) {
 	}
 	switch {
 	case v.State == streamwire.Streaming:
-		hud.StreamPage = sv.Window(streamwire.ListRows, top) // -1 follows the newest
+		hud.StreamPage = sv.Window(c.streamRows(), top) // -1 follows the newest
 	case hud.StreamList:
-		hud.StreamPage = sv.Window(streamwire.ListRows, top)
+		hud.StreamPage = sv.Window(c.streamRows(), top)
 	case v.TriggerLine >= 0: // waveform: a strip of the lines around the trigger
 		hud.StreamPage = sv.Window(6, v.TriggerLine-2)
 	default:
 		hud.StreamPage = sv.Window(6, -1)
 	}
 	c.streamPage.Store(&cachedStreamPage{key, hud.StreamPage})
+}
+
+// streamRows is how many transcript lines the list shows on this scope: the
+// instrument frame's plot holds fewer than the full-screen list.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) streamRows() int {
+	if c.texts().frame {
+		return render.ShellStreamRows
+	}
+	return streamwire.ListRows
 }

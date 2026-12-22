@@ -384,6 +384,8 @@ type sv struct {
 	decMode, decTrig, decValue        int
 	streamList                        bool
 	hasStream                         bool
+	hasSound                          bool // the engine has an audio stream
+	frame                             bool // the instrument's own frame, not the touch layout
 	streamStopped                     bool
 	streamMode                        string // a stream's own mode, as it ran ("" none)
 

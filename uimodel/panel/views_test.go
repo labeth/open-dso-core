@@ -347,7 +347,7 @@ func TestWorkspaceScreens(t *testing.T) {
 		t.Fatalf("BUS eye %+v", v.Eye)
 	}
 	press(t, c, "f2") // the Stream view: the stream of the bus decoded
-	if v := r.shot("bus_stream"); v.Bus == nil || !strings.HasPrefix(v.Bus.Caption, "STREAM  UART") {
+	if v := r.shot("bus_stream"); v.Bus == nil || !v.Bus.Stream || !strings.HasPrefix(v.Bus.Caption, "UART 460") {
 		t.Fatalf("BUS stream %+v", v.Bus)
 	}
 	press(t, c, "f2", "utility")

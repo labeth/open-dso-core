@@ -271,3 +271,21 @@ func BenchmarkPacketListUpdate(b *testing.B) {
 		l.Update(ps)
 	}
 }
+
+// TestPacketListGrowsBelow: one message sent over and over is listed as often
+// as a capture holds it; the rows only grow at the end, then hold.
+// TRLC-LINKS: REQ-DSO-214
+func TestPacketListGrowsBelow(t *testing.T) {
+	p := Packet{Bytes: []byte("Hi"), Complete: true}
+	var l PacketList
+	for i, c := range []struct{ packets, rows int }{{1, 1}, {3, 3}, {2, 3}, {3, 3}, {4, 4}} {
+		ps := make([]Packet, c.packets)
+		for k := range ps {
+			ps[k] = p
+		}
+		l.Update(ps)
+		if l.Len() != c.rows || l.Selected() != 0 {
+			t.Errorf("capture %d: %d rows, selected %d; want %d rows, the first", i, l.Len(), l.Selected(), c.rows)
+		}
+	}
+}

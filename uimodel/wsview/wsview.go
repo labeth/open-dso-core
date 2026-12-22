@@ -75,6 +75,12 @@ type Span struct {
 // Seg is one tool-line entry: a knob or push and its job here.
 type Seg struct{ Key, Job string }
 
+// Fact is one named value of a pane's facts column ("Δt", "1.00 ms").
+type Fact struct {
+	Name, Value string
+	Col         Col // the value's colour (0: Text)
+}
+
 // Layout tells the renderer how the screen is divided.
 type Layout struct {
 	MenuW            int  // right column: 30 = the pictogram rail, 116 = a menu's F-key column
@@ -163,6 +169,7 @@ type View struct {
 	Layout   Layout
 	Rail     bool  // draw the pictogram rail (workspace mode)
 	RailNote *Note // nil when none is showing
+	Single   bool  // the stopped record is a Single's
 	Notice   string
 	// Progress is, with HasProgress, the share done (0 to 1) of the work
 	// Notice names (a calibration): drawn as a bar under it.
@@ -225,11 +232,13 @@ type BusLine struct {
 	// bytes follow on continuation lines); NoteErr draws it as a fault.
 	Note    string
 	NoteErr bool
+	Start   string // the packet's start from the trigger (first line only; "" unknown)
 }
 
 // BusPane is the BUS workspace's packet list.
 type BusPane struct {
 	Pane
+	Stream bool   // the pane is the Stream view's
 	Off    bool   // no bus decoded: Msg explains
 	Msg    []Span // the explanation lines (big first line)
 	Error  string // a decode error (shown in red)
@@ -243,6 +252,7 @@ type BusPane struct {
 	SelNum   int          // the list number of the selected packet (strip label)
 	Empty    string
 	Snapshot bool   // the list is the whole capture kept for a zoom
+	Facts    []Fact // the bus and the selected packet, for the instrument frame's facts column
 	Layer    string // the bus layer's name: the lines are its notes ("" none)
 }
 
@@ -277,6 +287,7 @@ type SpecRow struct {
 type SpecPane struct {
 	Pane
 	Bode      bool
+	Heat      bool // the plot is the spectrogram
 	Head      [4]string
 	Rows      []SpecRow
 	Empty     string
@@ -333,6 +344,9 @@ type SoundPane struct {
 	TraceWhy string
 	TraceTop []Span // its readouts over the plot
 	State    string // the stream's state when it is not streaming
+	// Absent is why this scope has no SOUND ("" it has): the instrument
+	// frame says so in place of the tuner.
+	Absent string
 	// A take shown (STOP, a NORMAL or SINGLE trigger's) in place of the
 	// cycle trace; nil while the stream is live.
 	Take *SoundTake
@@ -373,6 +387,7 @@ type MeasPane struct {
 	AllSplit int // the first column's rows (0: nine)
 	Cursor   []Span
 	MaskLine Span
+	Facts    []Fact // the cursors, for the instrument frame's facts column
 }
 
 // CmpRow is one COMPARE row.
@@ -443,6 +458,7 @@ type Act struct {
 // Row is one sheet row as drawn.
 type Row struct {
 	Kind   RowKind
+	Info   bool   // a fact among the rows (the sample rate): shown, not chosen
 	Header string // Header rows
 	Label  string
 	Rel    bool // in use (else drawn dim)

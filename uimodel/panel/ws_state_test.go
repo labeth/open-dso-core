@@ -258,7 +258,7 @@ func TestKnobToolsPerWorkspace(t *testing.T) {
 	press(t, c, "f3")
 	r.show(toneFrame(""))
 	v := c.View()
-	if !v.Spec.HasMark || !strings.Contains(v.Spec.Marker, "largest peak") {
+	if !v.Spec.HasMark || !v.Spec.Rows[0].Sel {
 		t.Fatalf("SPECTRUM marker %+v", v.Spec)
 	}
 	f0 := v.Spec.MarkHz
@@ -337,7 +337,7 @@ func TestNoticesFollowTheClock(t *testing.T) {
 		t.Fatal("the rail label stayed")
 	}
 	press(t, c, "print")
-	if !strings.Contains(c.View().Notice, "PRINT") {
+	if !strings.HasPrefix(c.View().Notice, "Print") {
 		t.Fatalf("PRINT notice %q", c.View().Notice)
 	}
 	k.advance(3001 * time.Millisecond)

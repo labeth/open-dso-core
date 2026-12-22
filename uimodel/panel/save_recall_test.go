@@ -55,7 +55,7 @@ func TestPrintKeyShowsResult(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, _, _ := newC(t)
 		press(t, c, "print")
-		if n := c.View().Notice; n != "PRINT: unavailable" {
+		if n := c.View().Notice; n != "Print unavailable: this scope has no USB screenshot" {
 			t.Fatalf("no hook: notice %q", n)
 		}
 		done := make(chan struct{})
@@ -63,7 +63,7 @@ func TestPrintKeyShowsResult(t *testing.T) {
 		press(t, c, "print")
 		<-done
 		deadline := time.Now().Add(time.Second)
-		for c.View().Notice != "SAVED SDS0007.png" {
+		for c.View().Notice != "Print · screenshot saved to USB · SDS0007.png" {
 			if time.Now().After(deadline) {
 				t.Fatalf("notice %q", c.View().Notice)
 			}

@@ -29,7 +29,7 @@ FACES = [
     ("Sans11", "NotoSans-Regular.ttf", 11),
 ]
 
-EXTRA = "·×µ−–—Δ°±²…→←↑↓"
+EXTRA = "·×µ−–—Δ°±²…→←↑↓σ"
 RUNES = [chr(c) for c in range(32, 127)] + list(EXTRA)
 
 

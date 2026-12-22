@@ -3,7 +3,9 @@
 package render
 
 import (
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -43,8 +45,13 @@ func sheetCols(g shellGeo) (lx, lr, rx, rr int) {
 // drawShellSheet draws the open sheet: tabs, rows, preview and help, the
 // choices on F1–F5 and the sheet's key hints.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-309
-func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
+func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	sh := hud.UI.Sheet
+	if hud.Match.Open { // the editor takes the sheet's place, its keys the column
+		drawShellMatch(sf, hud.Match, g)
+		drawShellKeys(sf, hud.UI.Keys, g)
+		return false
+	}
 	drawShellTabs(sf, sh.Tabs, g)
 	lx, lr, rx, rr := sheetCols(g)
 	top := shHeadH + shTabsH + 12
@@ -53,52 +60,54 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	if n := len(sh.Status); n > 0 {
 		statusH = 8 + 17*min(n, 3)
 	}
-	// rows: the focused one kept in view
-	focus, n := 0, 0
-	for i, r := range sh.Rows {
-		if r.Focus {
+	// rows: the focused one kept in view, a fact row under it too
+	focus, n := 0, len(sh.Rows)
+	for i := range sh.Rows {
+		if sh.Rows[i].Focus {
 			focus = i
 		}
-		n++
+	}
+	last := focus
+	for last+1 < n && sh.Rows[last+1].Info {
+		last++
 	}
 	room := max((bottom-statusH-top)/shSheetH, 1)
+	if n > room { // the "more" lines' row
+		room = max((bottom-statusH-top-14)/shSheetH, 1)
+	}
 	first := 0
-	if focus >= room {
-		first = focus - room + 1
+	if last >= room {
+		first = min(last-room+1, focus)
 	}
 	y := top
-	focusY := top
-	for i := first; i < n && y+shSheetH <= bottom-statusH; i++ {
+	for i := first; i < n && i < first+room; i++ {
 		r := &sh.Rows[i]
 		if r.Kind == wsview.Header {
-			UIText(sf, lx+4, textY(fSansB, y, shSheetH), r.Header, cAccent, fSansB)
+			UIText(sf, lx+4, textY(fSansB, y, shSheetH), fitText(shText(sheetHead(r.Header)), lr-lx-8, fSansB), cAccent, fSansB)
 			hline(sf, lx, lr, y+shSheetH-1, cEdge)
 			y += shSheetH
 			continue
-		}
-		if r.Focus {
-			focusY = y
 		}
 		drawSheetRow(sf, r, lx, lr, y)
 		y += shSheetH
 	}
 	if first > 0 {
-		UITextRight(sf, lr, top-15, "more above", cDim, fAxis)
+		UITextRight(sf, lr, top-14, "more above", cDim, fAxis)
 	}
-	if y+shSheetH <= bottom-statusH && n > first {
-		// all shown
-	} else if n > first+room {
-		UITextRight(sf, lr, bottom-statusH, "more below", cDim, fAxis)
+	if n > first+room {
+		UITextRight(sf, lr, y, "more below", cDim, fAxis)
 	}
 	sy := bottom - statusH + 8
 	for i, s := range sh.Status {
 		if i >= 3 {
 			break
 		}
-		UIText(sf, lx+4, sy+17*i, fitText(s.Text, lr-lx-8, fSans), colorOf(s.Col), fSans)
+		UIText(sf, lx+4, sy+17*i, fitText(shText(s.Text), lr-lx-8, fSans), colorOf(s.Col), fSans)
 	}
-	if sh.Sub != nil {
-		drawSheetSub(sf, sh.Sub, focusY+shSheetH)
+	if sh.Sub != nil { // the byte picker takes the preview's side: the row stays in view
+		drawShellSheetPick(sf, sh.Sub, rx, rr, top, bottom)
+		drawShellKeys(sf, hud.UI.Keys, g)
+		return drawSheetHints(sf, g, sh, hud)
 	}
 	// the preview and the help
 	if len(sh.Guide) > 0 {
@@ -107,7 +116,7 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 			if gy+17 > bottom {
 				break
 			}
-			UIText(sf, rx, gy, fitText(s.Text, rr-rx, fSans), colorOf(s.Col), fSans)
+			UIText(sf, rx, gy, fitText(shText(s.Text), rr-rx, fSans), colorOf(s.Col), fSans)
 			gy += 17
 		}
 	} else {
@@ -120,7 +129,46 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		drawHelpBox(sf, rx, rr, py, bottom, label, sh.Side)
 	}
 	drawShellKeys(sf, hud.UI.Keys, g)
-	drawSheetHints(sf, g, sh)
+	return drawSheetHints(sf, g, sh, hud)
+}
+
+// sheetHead is a section header in sentence case: "PULSE  (used when …)"
+// is "Pulse (used when …)".
+// TRLC-LINKS: REQ-DSO-212
+func sheetHead(s string) string {
+	name, rest, ok := strings.Cut(s, "  ")
+	if !ok {
+		return shHeading(s)
+	}
+	head := shHeading(name)
+	shTexts.Lock()
+	defer shTexts.Unlock()
+	if t, ok := shTexts.heads[s]; ok {
+		return t
+	}
+	t := head + " " + strings.TrimSpace(rest)
+	shTexts.heads[strings.Clone(s)] = t // shHeading bounds the kept ones
+	return t
+}
+
+// drawShellSheetPick draws the sheet's byte picker beside the rows: the
+// bytes in rows of cells around the current one, and how to pick.
+// TRLC-LINKS: REQ-DSO-214
+func drawShellSheetPick(sf Canvas, s *wsview.Sub, rx, rr, top, bottom int) {
+	UIText(sf, rx, top+2, "Pick from the screen", cAccent, fChoice)
+	drawShellTokens(sf, rx, rr, top+32, s.Toks, s.Cur)
+	y := top + 66
+	var lines [4]string
+	for _, l := range s.Lines {
+		for _, t := range lines[:wrapPx(shText(l.Text), rr-rx, fSans, lines[:])] {
+			if y+16 > bottom {
+				return
+			}
+			UIText(sf, rx, y, t, colorOf(l.Col), fSans)
+			y += 17
+		}
+		y += 4
+	}
 }
 
 // drawSheetRow draws one row: its label, and its value right-aligned; the
@@ -147,24 +195,28 @@ func drawSheetRow(sf Canvas, r *wsview.Row, lx, lr, y int) {
 		vc = cTrig
 	}
 	ty := textY(fSans, y, shSheetH-1)
-	x := UIText(sf, lx+10, ty, r.Label, lc, fSans)
+	x := UIText(sf, lx+10, ty, shText(r.Label), lc, fSans)
 	val := rowValue(r)
+	if r.Kind != wsview.Bytes { // a match's bytes are data
+		val = shText(val)
+	}
 	if r.Kind == wsview.Enum && r.Meas != [4]string{} {
 		val = measValue(r, val)
 	}
 	if val != "" {
 		face := fMonoB
 		vx := lr - 10
+		if UIWidth(val, face) > vx-x-16 { // its first clause rather than a cut word
+			if short, _, ok := strings.Cut(val, ", "); ok {
+				val = short
+			}
+		}
 		UITextRight(sf, vx, ty, fitText(val, vx-x-16, face), vc, face)
 	}
 	if r.Kind == wsview.Number && r.Focus && r.Gauge >= 0 { // the value's place in its range
 		gx0, gx1 := lx+10, lr-10
 		hline(sf, gx0, gx1, y+shSheetH-5, cPickEdge)
 		hline(sf, gx0, gx0+int(float64(gx1-gx0)*min(max(r.Gauge, 0), 1)), y+shSheetH-5, cAccent)
-	}
-	if r.Kind == wsview.Slot && r.Used {
-		hline(sf, lx+10, lx+10+UIWidth(r.Label, fSans), y+shSheetH-6, tok("slot-mark"))
-		hline(sf, lx+10, lx+10+UIWidth(r.Label, fSans), y+shSheetH-5, tok("slot-mark"))
 	}
 }
 
@@ -202,7 +254,7 @@ func measValue(r *wsview.Row, val string) string {
 		if m == "" {
 			continue
 		}
-		out += "  " + chanLongName(ch) + " " + m
+		out += "  " + chanLongName(ch) + " " + shText(m)
 	}
 	return out
 }
@@ -259,7 +311,7 @@ func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, 
 	case view == 3:
 		drawThumbBode(sf, hud, rx, y0, w, h)
 	default:
-		drawMiniScope(sf, f, hud, rx, y0, w, h)
+		drawShellMini(sf, f, hud, rx, y0, w, h)
 	}
 	return y0 + h + 14
 }
@@ -270,7 +322,7 @@ func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, 
 // TRLC-LINKS: REQ-DSO-212
 func drawHelpBox(sf Canvas, rx, rr, y, bottom int, label string, sd wsview.Side) {
 	if label != "" {
-		UIText(sf, rx, y, label, cAccent, fChoice)
+		UIText(sf, rx, y, fitText(shText(label), rr-rx, fChoice), cAccent, fChoice)
 		y += 24
 	}
 	sd.Lines = reflow(sd.Lines, rr-rx-24)
@@ -290,7 +342,7 @@ func drawHelpBox(sf Canvas, rx, rr, y, bottom int, label string, sd wsview.Side)
 	fillRect(sf, rx, y, 2, h, cInfoEdge)
 	ly := y + 5
 	if sd.Value != "" {
-		UIText(sf, rx+12, ly, fitText(sd.Value, rr-rx-20, fMonoB), cFg, fMonoB)
+		UIText(sf, rx+12, ly, fitText(shText(sd.Value), rr-rx-20, fMonoB), cFg, fMonoB)
 		ly += 17
 	}
 	for _, l := range sd.Lines {
@@ -337,9 +389,13 @@ func drawShellKeys(sf Canvas, k *wsview.Keys, g shellGeo) {
 			lc = cSlotEmpty
 		}
 		UITextMid(sf, xm, cy-22, fKeyNames[i], kc, fSans)
-		UITextMid(sf, xm, cy-5, fitText(it.Label, shKeysW-8, fChoice), lc, fChoice)
+		UITextMid(sf, xm, cy-5, fitText(shText(it.Label), shKeysW-8, fChoice), lc, fChoice)
 		if it.Value != "" {
-			UITextMid(sf, xm, cy+12, fitText(it.Value, shKeysW-8, fSans), cDim, fSans)
+			v, face := shText(it.Value), fSans
+			if UIWidth(v, face) > shKeysW-8 {
+				face = fAxis
+			}
+			UITextMid(sf, xm, cy+12, fitText(v, shKeysW-4, face), cDim, face)
 		}
 	}
 }
@@ -347,16 +403,22 @@ func drawShellKeys(sf Canvas, k *wsview.Keys, g shellGeo) {
 // drawSheetHints draws the sheet's tool row: how the knobs and keys work
 // here (an edit's or a sub-mode's own hint in its place).
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
-func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet) {
+func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet, hud HUD) bool {
 	t := g.toolT
 	fillRect(sf, 0, t+1, g.wsW, shToolH-1, cSub)
 	hline(sf, 0, g.wsW-1, t, cToolLine)
 	y := textY(fSans, t+1, shToolH-1)
 	cy := t + shToolH/2
 	xr := UITextRight(sf, g.wsW-9, y, "Menu · close", cToolFg, fSans) - 16
+	if hud.Notice != "" && !hud.UI.HasProgress {
+		if n := shText(hud.Notice); UIWidth(n, fSansB) <= xr-9 { // what a key just did, for its time
+			UIText(sf, 9, textY(fSansB, t+1, shToolH-1), n, cAccent, fSansB)
+			return true
+		}
+	}
 	if sh != nil && sh.Hint.Col == wsview.Amber {
-		UIText(sf, 9, y, fitText(sh.Hint.Text, xr-9, fSans), cTrig, fSans)
-		return
+		UIText(sf, 9, y, fitText(shText(sh.Hint.Text), xr-9, fSans), cTrig, fSans)
+		return false
 	}
 	x := 9
 	for i, h := range sheetHintParts {
@@ -367,6 +429,7 @@ func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet) {
 		}
 		x = UIText(sf, x, y, h, cToolFg, fSans)
 	}
+	return false
 }
 
 var sheetHintParts = [...]string{"Adjust · choose row", "Time/Div · tab", "F1–F5 · choose", "Position · change"}
@@ -425,9 +488,15 @@ func lower(s string) string {
 }
 
 // reflow joins lines wrapped for the older 6 px font into sentences of one
-// colour and wraps them again to w pixels.
+// colour and wraps them again to w pixels. The last text is kept: a sheet
+// shows the same help frame after frame.
 // TRLC-LINKS: REQ-DSO-212
 func reflow(in []wsview.Span, w int) []wsview.Span {
+	reflowed.Lock()
+	defer reflowed.Unlock()
+	if reflowed.w == w && slices.Equal(reflowed.in, in) {
+		return reflowed.out
+	}
 	out := make([]wsview.Span, 0, len(in)+2)
 	var para strings.Builder
 	col := wsview.Text
@@ -436,7 +505,7 @@ func reflow(in []wsview.Span, w int) []wsview.Span {
 			return
 		}
 		var lines [8]string
-		for _, l := range lines[:wrapPx(para.String(), w, fSans, lines[:])] {
+		for _, l := range lines[:wrapPx(shText(para.String()), w, fSans, lines[:])] {
 			out = append(out, wsview.Span{Text: l, Col: col})
 		}
 		para.Reset()
@@ -460,5 +529,13 @@ func reflow(in []wsview.Span, w int) []wsview.Span {
 		}
 	}
 	flush()
+	reflowed.w, reflowed.in, reflowed.out = w, slices.Clone(in), out
 	return out
+}
+
+// reflowed is reflow's last result: read only.
+var reflowed struct {
+	sync.Mutex
+	w       int
+	in, out []wsview.Span
 }

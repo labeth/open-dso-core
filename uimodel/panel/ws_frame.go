@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -34,9 +35,12 @@ type geom struct {
 
 // anaState is the analysis the panes show (guarded by Controller.amu).
 type anaState struct {
-	key  frameKey // the frame analysed last, and for what
-	need needKey
-	g    geom
+	key frameKey // the frame analysed last, and for what
+	// a Single armed and the frame then on screen (singleCaptured)
+	shotArmed bool
+	shotFrom  frameKey
+	need      needKey
+	g         geom
 
 	// BUS
 	res     decode.Result // the frame's decode
@@ -82,9 +86,12 @@ type anaState struct {
 	stats    map[measItem]*Stats
 	statLast map[measItem]float64
 	statKey  string
+	statPop  statPopKey // what the population was taken at, to name a change
+	statWhy  string     // what started this population ("" the first)
 	statN    int
 	statAt   time.Time           // the last reading counted
 	statFed  frameKey            // the frame counted last
+	statSkip bool                // the next capture may be from before a change of settings
 	statEdge uint64              // the edge-window read counted last (engine.EdgeRead)
 	allVals  [maxChans][]float64 // MEASURE all values: per channel, per parameter
 	allOK    [maxChans]bool
@@ -496,6 +503,18 @@ func fmtMeas(p int, v float64) string {
 	default:
 		return si(v, measParams[p].unit)
 	}
+}
+
+// qtyMeas is fmtMeas for the instrument frame: "3.00 V", "50.0%", "—".
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func qtyMeas(p int, v float64) string {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return "—"
+	}
+	if measParams[p].unit == "%" {
+		return strconv.FormatFloat(v, 'f', 1, 64) + "%"
+	}
+	return qty(v, measParams[p].unit, 3)
 }
 
 // median is the median of xs (NaN for none).

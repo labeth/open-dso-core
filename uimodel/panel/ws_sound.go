@@ -41,11 +41,11 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 	_, streams := c.eng.(soundEngine)
 	switch {
 	case !streams:
-		why := "this scope's engine has no audio stream"
-		if a, ok := c.hw.(interface{ StreamAbsent() string }); ok && a.StreamAbsent() != "" {
-			why = a.StreamAbsent()
+		why := (&sv{hw: c.hw}).absentWhy(featSound)
+		p.Caption, p.State, p.Absent = "no audio stream", "no audio stream: "+why, upperFirst(why)+"."
+		if c.texts().frame {
+			p.Caption = ""
 		}
-		p.Caption, p.State = "no audio stream", "no audio stream: "+why
 	case in.Active:
 		p.Caption = fmt.Sprintf("gap-free stream %.1f kSa/s", in.RateHz/1000)
 		if in.Losses > 0 {
@@ -72,6 +72,11 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 	trigFrom := "TRIG"
 	if set.TrigGate {
 		trigFrom = "the gate"
+	}
+	if p.Absent != "" { // nothing to turn: the knobs have no job here
+		p.Tool = []wsview.Seg{{Key: ctlAdjust, Job: "no job here"}, {Key: ctlPosition, Job: "no job here"}}
+		p.Right = ""
+		return p
 	}
 	switch in.Mode {
 	case "stopped":

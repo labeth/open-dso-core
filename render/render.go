@@ -573,12 +573,29 @@ func drawDenseTrace(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool,
 		top[x], bot[x], cc[x] = int16(yTop), int16(yBot), c //nolint:gosec // G115: clamped to the plot rows (0..last) just above
 		prevY = y(cols.last[x])
 	}
+	if p.thick {
+		widenEdges(top[:w], bot[:w])
+	}
 	if p.thick { // a row lower: flat runs read two pixels; edges stay one column, so dense bursts keep their gaps
 		for x := range w {
 			bot[x] = min(bot[x]+1, int16(last)) //nolint:gosec // G115: last is a plot row
 		}
 	}
 	fillSpans(sf, top[:w], bot[:w], cc[:w])
+}
+
+// widenEdges makes a lone steep edge two columns wide, as wide as the flat
+// runs are high; an edge followed by another within two columns stays one,
+// so dense bursts keep their gaps.
+// TRLC-LINKS: REQ-DSO-021
+func widenEdges(top, bot []int16) {
+	const steep, flat = 6, 1
+	for x := 0; x+2 < len(top) && x+2 < len(bot); x++ {
+		if bot[x]-top[x] >= steep && bot[x+1]-top[x+1] <= flat && bot[x+2]-top[x+2] <= flat {
+			x++
+			top[x], bot[x] = min(top[x], top[x-1]), max(bot[x], bot[x-1])
+		}
+	}
 }
 
 // spanScratch is a plot's per-column spans and colours: MaxW columns each,

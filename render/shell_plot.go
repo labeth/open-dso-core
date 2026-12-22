@@ -21,6 +21,7 @@ import (
 // and level lines, the traces and overlays, then the margins.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, live bool, persist []Layer, acquiring bool) {
+	hud.UI.Layout.HideViewCaptions = true // the frame's margins name the axes
 	ui := &hud.UI
 	wm := winMetrics(g.m, g.gw, g.gh)
 	pw := windowOf(sf, g.gx, g.gy, wm)
@@ -30,16 +31,46 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 	p.dim = shellPending(hud)
 	p.thick = true
 	traces := !ui.Layout.HideTraces
-	yt := traces && hud.ViewMode == 0 && !streamFullScreen(hud)
+	if under := underOf(pw); !under.Empty() {
+		fillRect(pw, under.Min.X, under.Min.Y, under.Dx(), under.Dy(), Transparent)
+	}
+	switch { // the views that lay the plot out their own way
+	case ui.Eye != nil: // the eye takes the canvas's width: 2 px a cell
+		drawShellEyePlot(windowOf(sf, 0, g.cvT, winMetrics(g.m, g.wsW, g.cvB-g.cvT)), ui.Eye)
+		return
+	case traces && streamFullScreen(hud):
+		drawShellStream(sf, hud, g)
+		return
+	case traces && hud.ViewMode == 3:
+		drawShellBode(sf, pw, hud, g)
+		return
+	case traces && hud.ViewMode == 4:
+		drawShellSpectrogram(sf, pw, hud.Spect, ui.Spec, g)
+		return
+	case traces && hud.ViewMode == 5 && ui.Sound != nil:
+		if ui.Sound.Absent != "" { // nothing to plot: the pane says why
+			return
+		}
+		drawShellGrid(pw, p, false)
+		drawShellSoundPlot(pw, ui.Sound)
+		return
+	}
+	yt := traces && hud.ViewMode == 0
 	bus := ui.WS == wsview.Bus
 	full := p
 	if traces && decodeStrip(hud) {
 		p = p.aboveStrip()
 	}
-	if under := underOf(pw); !under.Empty() {
-		fillRect(pw, under.Min.X, under.Min.Y, under.Dx(), under.Dy(), Transparent)
+	if yt && bus {
+		drawPacketTint(pw, full, f, hud)
 	}
-	if ui.Eye == nil {
+	fLo, fHi, fok := 0.0, 0.0, false
+	if traces && hud.ViewMode == 2 && f != nil {
+		fLo, fHi, fok = fftRange(f, hud)
+	}
+	if fok && fHi > fLo {
+		drawFreqGrid(pw, full, fLo, fHi)
+	} else {
 		drawShellGrid(pw, full, yt)
 	}
 	tx := -1
@@ -54,6 +85,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 			}
 		}
 	}
+	spec := ui.Spec
 	if traces {
 		var pb Layer
 		if len(persist) > 0 && persist[0] != nil {
@@ -61,18 +93,24 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 				pb = l
 			}
 		}
-		drawTraces(pw, p, f, hud, pb)
+		hud.UI.Spec = nil // the frame draws its own marker
+		refs := hud.RefShow
+		hud.RefShow = [2]bool{} // and its own references
+		if fok && fHi > fLo {
+			drawShellFFT(pw, p, f, hud)
+		} else {
+			drawTraces(pw, p, f, hud, pb)
+		}
+		hud.UI.Spec, hud.RefShow = spec, refs
+		if yt && !bus && f != nil && !(f.Flags.Has(sample.Envelope) && f.Min8Len() > 0) {
+			drawShellRefs(pw, p, hud)
+		}
 		if acquiring {
-			drawAcquiring(pw, p, hud)
+			drawShellAcquiring(pw, hud)
 		}
 	}
-	switch {
-	case ui.Eye != nil: // the eye takes the canvas's width: 2 px a cell
-		em := winMetrics(g.m, g.wsW, g.cvB-g.cvT-4)
-		ep := plotOf(em, wsview.Layout{})
-		drawEyePlot(windowOf(sf, 0, g.cvT+4, em), ep, ui.Eye)
-	case ui.Visual != nil:
-		drawVisualPane(pw, full, rec, hud)
+	if ui.Visual != nil {
+		drawShellVisual(pw, full, rec, hud)
 	}
 	if yt {
 		drawShellCursors(sf, pw, p, hud, g)
@@ -82,20 +120,79 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 		drawMaskHUD(pw, hud)
 		drawShellMargins(sf, p, f, hud, g, tx, bus)
 	}
+	if traces && hud.ViewMode == 1 {
+		xa, ya := hud.chanPair(hud.XYCh)
+		UIText(sf, 4, g.cvT+2, "Y · "+chanLongName(ya), chanColor(ya), fAxis)
+		UITextRight(sf, g.gx+g.gw-1, g.cvB-shMarB+2, "X · "+chanLongName(xa), chanColor(xa), fAxis)
+	}
 	if traces && hud.ViewMode == 2 && rec != nil {
-		drawFFTMargins(sf, p, rec, hud, g)
+		drawFFTMargins(sf, pw, p, rec, hud, g)
 	}
 	if shellNav(ui) && rec != nil {
 		drawShellNav(sf, rec, hud, g)
 	}
 }
 
+// drawShellAcquiring says in the plot that no record of this timebase has
+// come, and what the trigger waits for.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-206
+func drawShellAcquiring(sf Canvas, hud HUD) {
+	m := metricsOf(sf)
+	lines := acquiringLines(hud)
+	y := m.H/2 - 9*len(lines)
+	for i, l := range lines {
+		l = shText(l)
+		f, c := fSans, cDim
+		if i == 0 {
+			f, c, l = fChoice, cTrig, shHeading(l)
+		}
+		l = fitText(l, m.W-40, f)
+		w := UIWidth(l, f) + 20
+		fillRect(sf, (m.W-w)/2, y, w, 20, cPlot)
+		UITextMid(sf, m.W/2, textY(f, y, 20), l, c, f)
+		y += 20
+	}
+}
+
+// drawPacketTint fills the selected packet's interval behind the trace
+// (design-system.md: the picked packet's span is lit in the plot).
+// TRLC-LINKS: REQ-DSO-214
+func drawPacketTint(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
+	b := hud.UI.Bus
+	if b == nil || f == nil || hud.Zoom < 2 { // unzoomed the lit pills name it
+		return
+	}
+	win, xc, posFrac := traceWindow(f, hud, frameValid(f))
+	if win <= 0 {
+		return
+	}
+	left := xc - float64(win)*posFrac
+	for i := range b.Marks {
+		if m := &b.Marks[i]; m.Sel {
+			x0 := max(int((float64(m.I0)-left)*float64(p.w)/float64(win)), 0)
+			x1 := min(int((float64(m.I1)-left)*float64(p.w)/float64(win)), p.w)
+			if x1 > x0 {
+				fillRect(sf, x0, 0, x1-x0, p.last()+1, cTint)
+			}
+			return
+		}
+	}
+}
+
+// cTint is the selected packet's interval.
+var cTint = blend(tok("plot"), tok("pick-edge"), 5)
+
+// shGridX is division line c's column: the column a trace's edge at that
+// division falls in, so an edge on a division covers the line.
+// TRLC-LINKS: REQ-DSO-021
+func shGridX(p plotArea, c int) int { return min(c*p.w/p.m.DivsH, p.w-1) }
+
 // drawShellGrid draws the 10×8 graticule: the divisions, the brighter
 // centre line, and on it the minor ticks of the 50 intervals (Y-T only).
 // TRLC-LINKS: REQ-DSO-021
 func drawShellGrid(sf Canvas, p plotArea, ticks bool) {
 	for c := range p.m.DivsH + 1 {
-		vline(sf, p.gridX(c), 0, p.last(), cGridMaj)
+		vline(sf, shGridX(p, c), 0, p.last(), cGridMaj)
 	}
 	mid := p.m.DivsV / 2
 	for r := range p.m.DivsV + 1 {
@@ -112,7 +209,7 @@ func drawShellGrid(sf Canvas, p plotArea, ticks bool) {
 	n := p.m.DivsH * 5
 	for i := 1; i < n; i++ {
 		if i%5 != 0 {
-			vline(sf, i*(p.w-1)/n, y-2, y+2, cGridMinor)
+			vline(sf, i*p.w/n, y-2, y+2, cGridMinor)
 		}
 	}
 }
@@ -151,8 +248,20 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 			continue
 		}
 		y := g.gy + zero[ch]
-		fillRect(sf, 2, y-8, shMarL-5, 16, chanColor(ch))
-		UITextMid(sf, 2+(shMarL-5)/2, textY(fSansB, y-8, 16), chanDigits[ch], cBadgeInk, fSansB)
+		// zeros on one another share the badge: each its part, side by side
+		at, of := 0, 1
+		for k := range hud.numChans() {
+			if k != ch && zeroOK[k] && !bus && max(zero[k]-zero[ch], zero[ch]-zero[k]) < 12 {
+				of++
+				if k < ch {
+					at++
+				}
+			}
+		}
+		bw := (shMarL - 5) / of
+		bx := 2 + at*bw
+		fillRect(sf, bx, y-8, bw, 16, chanColor(ch))
+		UITextMid(sf, bx+bw/2, textY(fSansB, y-8, 16), chanDigits[ch], cBadgeInk, fSansB)
 	}
 	// the trigger: T at its time above the plot, T at its level right
 	if tx >= 0 {
@@ -198,7 +307,7 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, right b
 	}
 	var buf [24]byte
 	tag := append(append(append(buf[:0], chanDigits[ch]...), " · "...), unit...)
-	tagY := g.cvT + 2
+	tagY := g.cvT
 	if right {
 		UITextRight(sf, g.wsW-4, tagY, bstr(tag), chanColor(ch), fAxis)
 	} else {
@@ -282,7 +391,7 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 		if t == 0 {
 			col = cTrig
 		}
-		x := g.gx + p.gridX(i)
+		x := g.gx + shGridX(p, i)
 		switch i {
 		case 0:
 			UIText(sf, x, y, bstr(b), col, fAxis)
@@ -358,16 +467,6 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo) {
 		fillRect(sf, g.gx+3, by, 17, 17, cCurBadge)
 		UITextMid(sf, g.gx+12, textY(fSansB, by, 17), lab, cCurInk, fSansB)
 	}
-	if hud.UI.Meas != nil { // Measure's pane reads them out
-		return
-	}
-	var buf [96]byte
-	b := cursorReadout(buf[:0], hud, p.m)
-	w := UIWidth(bstr(b), fSans) + 16
-	x := g.gx + (g.gw-w)/2
-	fillRect(sf, x, g.gy+24, w, 20, cInfoBg)
-	strokeRect(sf, x, g.gy+24, w, 20, cInfoEdge)
-	UIText(sf, x+8, textY(fSans, g.gy+24, 20), bstr(b), cFg, fSans)
 }
 
 // cursorReadout appends the cursors' readout: their time apart and its
@@ -429,6 +528,7 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	navCache.Lock()
 	defer navCache.Unlock()
 	cols := navColumns(f, valid, w)
+	pending := shellPending(hud)
 	top, bot := t+4, b-5
 	yOf := func(v uint8) int { return bot - int(v)*(bot-top)/255 }
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
@@ -436,13 +536,20 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 			continue
 		}
 		in, out := chanColor(ch), navDim[ch%len(navDim)]
+		if pending { // the record is from before the trigger armed: dimmed with its traces
+			in, out = navPend[ch%len(navPend)], navPendOut[ch%len(navPendOut)]
+		}
 		lo, hi := cols.lo[ch], cols.hi[ch]
 		for x := range w {
 			c := out
 			if x >= a && x <= e {
 				c = in
 			}
-			vline(sf, x, yOf(hi[x]), yOf(lo[x]), c)
+			top, low := hi[x], lo[x]
+			if x > 0 { // an edge between two columns joins them
+				top, low = max(top, lo[x-1]), min(low, hi[x-1])
+			}
+			vline(sf, x, yOf(top), yOf(low), c)
 		}
 	}
 	strokeRect(sf, a, t, e-a+1, h, cNavEdge)
@@ -454,14 +561,20 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 // navInside and navDim are the navigator's colours: the bracket's tint, and
 // the channels' outside it.
 var (
-	navInside = blend(tok("plot"), tok("nav-fill"), 2)
-	navDim    = func() (d [MaxChans]Color) {
-		for ch := range d {
-			d[ch] = blend(chanColor(ch), tok("nav-shade"), 9)
-		}
-		return d
-	}()
+	navInside  = blend(tok("plot"), tok("nav-fill"), 2)
+	navDim     = navShades(9)
+	navPend    = navShades(8)
+	navPendOut = navShades(12)
 )
+
+// navShades are the channels' colours k fifteenths into the shade.
+// TRLC-LINKS: REQ-DSO-021
+func navShades(k uint32) (d [MaxChans]Color) {
+	for ch := range d {
+		d[ch] = blend(chanColor(ch), tok("nav-shade"), k)
+	}
+	return d
+}
 
 // navCols are a record's overview columns: each column's lowest and highest
 // code, per channel.
@@ -518,9 +631,10 @@ func navColumns(f *sample.Frame, valid, w int) *navCols {
 }
 
 // drawFFTMargins labels the spectrum's axes in the margins: dB from the top
-// peak down the left at 10 dB a division, the frequency along the bottom.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-216
-func drawFFTMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
+// peak down the left at 10 dB a division, the frequency along the bottom at
+// round steps; and draws the marker.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-216, REQ-DSO-320
+func drawFFTMargins(sf, pw Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 	var buf [24]byte
 	UIText(sf, 4, g.cvT+2, "dB", cRuler, fAxis)
 	for r := range p.m.DivsV + 1 {
@@ -531,35 +645,53 @@ func drawFFTMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo)
 	if !ok || fHi <= fLo {
 		return
 	}
-	unit, scale := "Hz", 1.0
-	switch {
-	case fHi >= 2e6:
-		unit, scale = "MHz", 1e-6
-	case fHi >= 2e3:
-		unit, scale = "kHz", 1e-3
-	}
-	n := p.m.DivsH
-	step := (fHi - fLo) / float64(n) * scale
-	dec := 0
-	for dec < 3 {
-		v := step * math.Pow(10, float64(dec))
-		if math.Abs(v-math.Round(v)) < 1e-3*math.Max(1, v) {
-			break
+	drawFreqRuler(sf, g, fLo, fHi)
+	if m := hud.UI.Spec; m != nil && !m.Bode && m.HasMark {
+		xOf := func(hz float64) int { return int(math.Floor((hz - fLo) / (fHi - fLo) * float64(p.w-1))) }
+		xr := -1
+		if m.HasRef {
+			xr = xOf(m.RefHz)
 		}
-		dec++
+		drawShellMarker(pw, p.w, p.last()+1, xOf(m.MarkHz), xr, m.MarkText)
 	}
-	y := g.cvB - shMarB + 2
-	for i := range n + 1 {
-		b := appendNum(buf[:0], (fLo+(fHi-fLo)*float64(i)/float64(n))*scale, dec)
-		x := g.gx + p.gridX(i)
-		switch i {
-		case 0:
-			UIText(sf, x, y, bstr(b), cRuler, fAxis)
-		case n:
-			UITextRight(sf, x, y, bstr(b), cRuler, fAxis)
-		default:
-			UITextMid(sf, x, y, bstr(b), cRuler, fAxis)
+}
+
+// The references' colours: A violet, B a greyer one.
+var shRefCols = [2]Color{cRef, blend(cPlot, cRef, 9)}
+
+// The references' dashes, in columns.
+const shRefOn, shRefOff = 6, 4
+
+// drawShellRefs draws the saved references dashed over the traces, at the
+// live V/div and offset, so each keeps the volts it was saved at (drawRefs'
+// arithmetic); an edge is a whole line, the dashes are along the time.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-138
+func drawShellRefs(sf Canvas, p plotArea, hud HUD) {
+	for i, on := range hud.RefShow {
+		if !on {
+			continue
+		}
+		for ch, r := range hud.Ref[i] {
+			if len(r) == 0 || ch >= max(hud.numChans(), 1) {
+				continue
+			}
+			lc := &hud.Ch[ch]
+			k, b := 1.0, 0.0
+			if v, live := hud.RefVdiv[i][ch], lc.VdivV*float64(max(lc.Zoom, 1)); v > 0 && live > 0 {
+				pr := max(hud.RefProbe[i][ch], 1) / max(lc.Probe, 1)
+				k, b = v*pr/live, (lc.OffV-hud.RefOff[i][ch]*pr)*p.cpd/live
+			}
+			k, b = k*float64(max(lc.Zoom, 1)), b*float64(max(lc.Zoom, 1))
+			py := -1
+			for x := range p.w {
+				y := p.sy(sample.Mid8 + (float64(r[x*len(r)/p.w])-sample.Mid8)*k + b)
+				if d := y - py; py >= 0 && (d > 3 || d < -3) {
+					vline(sf, x, min(y, py), max(y, py), shRefCols[i])
+				} else if x%(shRefOn+shRefOff) < shRefOn {
+					vline(sf, x, y, min(y+1, p.last()), shRefCols[i])
+				}
+				py = y
+			}
 		}
 	}
-	UITextRight(sf, g.wsW-3, y, unit, cRuler, fAxis)
 }

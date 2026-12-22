@@ -91,7 +91,7 @@ func TestMasterStacksStoresAndTests(t *testing.T) {
 	c.mu.Unlock()
 	r.show(toneFrame("block average 64/64 (waveform aligned)"))
 	// the mask is built from the live captures after the master
-	if st := r.eng.Snapshot(); st.MaskSet || c.View().Cmp.Rows[cmpMask].Info != "building..." {
+	if st := r.eng.Snapshot(); st.MaskSet || c.View().Cmp.Rows[cmpMask].Info != "Building..." {
 		t.Fatalf("before a live capture: mask %v, row %+v", st.MaskSet, c.View().Cmp.Rows[cmpMask])
 	}
 	for range 200 {
@@ -107,7 +107,7 @@ func TestMasterStacksStoresAndTests(t *testing.T) {
 		t.Fatalf("master: stack %v ref %v mask %v/%d acq %d avg %d counts %d/%d", c.stack != nil, c.RefView()[0].Show,
 			st.MaskSet, st.MaskMode, st.AcqMode, st.AvgCount, st.MaskPass, st.MaskFail)
 	}
-	if v := c.View(); !strings.HasPrefix(v.Cmp.Rows[cmpMaster].Info, "REF A: 64 x C1") || v.Cmp.Rows[cmpMask].Info != "counting" {
+	if v := c.View(); !strings.HasPrefix(v.Cmp.Rows[cmpMaster].Info, "REF A: 64 × CH1") || v.Cmp.Rows[cmpMask].Info != "Counting" {
 		t.Fatalf("rows after the master: %+v / %+v", v.Cmp.Rows[cmpMaster], v.Cmp.Rows[cmpMask])
 	}
 }
@@ -191,8 +191,8 @@ func TestRepeatCaptionOutsideCompare(t *testing.T) {
 		t.Fatalf("from SCOPE after 8 repeating captures: %q warn %v", caption, warn)
 	}
 	press(t, c, "f5")
-	if v := c.View().Cmp; v == nil || v.Caption != caption {
-		t.Fatalf("COMPARE's caption %+v, want %q", v, caption)
+	if v := c.View().Cmp; v == nil || !strings.HasPrefix(v.Caption, "CH1 repeats · ") || v.CapCol != wsview.Text {
+		t.Fatalf("COMPARE's caption %+v, want that CH1 repeats", v)
 	}
 }
 
@@ -210,8 +210,11 @@ func TestCompareRefKeepsItsProbe(t *testing.T) {
 	}
 	r.show(toneFrame(""))
 	row := c.View().Cmp.Rows[cmpRefA]
-	maxV := func(extra string) string { f := strings.Fields(extra); return f[min(1, len(f)-1)] }
-	if !strings.HasPrefix(row.Info, "C1+C2 1V ") || maxV(row.Extra) != "0V" { // the same capture
+	maxV := func(extra string) string {
+		f := strings.Fields(extra)
+		return strings.Join(f[min(2, len(f)):min(4, len(f))], " ")
+	}
+	if !strings.HasPrefix(row.Info, "Shown · 1V/div · ") || maxV(row.Extra) != "0.00 V" { // the same capture
 		t.Fatalf("same probe: %q / %q", row.Info, row.Extra)
 	}
 	if res := c.SheetSet("ch1.probe", 10, ""); !res.OK {
@@ -219,10 +222,10 @@ func TestCompareRefKeepsItsProbe(t *testing.T) {
 	}
 	r.show(toneFrame("")) // the same codes: ten times the volts at the tip
 	row = c.View().Cmp.Rows[cmpRefA]
-	if !strings.HasPrefix(row.Info, "C1+C2 1V ") {
+	if !strings.HasPrefix(row.Info, "Shown · 1V/div · ") {
 		t.Fatalf("REF A row after a x10 probe: %q, want its own 1V/div", row.Info)
 	}
-	if m := maxV(row.Extra); m == "0V" || strings.HasSuffix(m, "mV") || !strings.HasSuffix(m, "V") {
+	if m := maxV(row.Extra); m == "0.00 V" || !strings.HasSuffix(m, " V") {
 		t.Fatalf("REF A against a live trace ten times its volts: %q", row.Extra)
 	}
 }
@@ -262,7 +265,7 @@ func TestCompareRefStoredWhileStopped(t *testing.T) {
 	}
 	c.OnFrame(f) // the stopped scope renders the same capture again
 	row := c.View().Cmp.Rows[cmpRefA]
-	if row.Extra != "max|d| 0V  rms 0V  100.0% in 0.5div" {
+	if row.Extra != "Max |Δ| 0.00 V · RMS 0.00 V · 100.0% within 0.5 div" {
 		t.Fatalf("REF A stored from the capture on screen: %q", row.Extra)
 	}
 }

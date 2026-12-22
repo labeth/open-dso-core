@@ -7,6 +7,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/labeth/open-dso-core/analysis"
@@ -601,6 +602,30 @@ func (c *Controller) repeatCaption(s *sv) (string, wsview.Col) {
 	return caption, capCol
 }
 
+// repeatBrief is repeatCaption for the instrument frame's sub-bar: "CH1
+// repeats · 12 of 12 captures".
+// TRLC-LINKS: REQ-DSO-218
+func (c *Controller) repeatBrief(s *sv) (string, wsview.Col) {
+	src := s.chOf(s.st.TrigSource)
+	c.amu.Lock()
+	nOK, n, stable, known := stabVerdict(&c.ana)
+	c.amu.Unlock()
+	name := fmt.Sprintf("CH%d", src+1)
+	switch {
+	case !s.chDisp[src]:
+		return "Trigger source " + name + " is off", wsview.Warn
+	case s.stacking || s.st.AcqMode == engine.AcqAverage:
+		return name + " · averaging", wsview.Text
+	case !s.st.Running && !known:
+		return name + " · stopped", wsview.Text
+	case !known:
+		return name + " · checking that it repeats", wsview.Text
+	case stable:
+		return fmt.Sprintf("%s repeats · %d of %d captures", name, nOK, n), wsview.Text
+	}
+	return fmt.Sprintf("%s does not repeat · %d of %d captures", name, nOK, n), wsview.Warn
+}
+
 // cmpPane builds the COMPARE pane.
 // TRLC-LINKS: REQ-DSO-218
 func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
@@ -611,8 +636,11 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 	_, _, stable, known := stabVerdict(&c.ana)
 	diffs := c.ana.refDiff
 	c.amu.Unlock()
-	caption, capCol := c.repeatCaption(s)
-	p.Caption, p.CapCol = caption, capCol
+	p.Caption, p.CapCol = c.repeatCaption(s)
+	t := c.texts()
+	if t.frame {
+		p.Caption, p.CapCol = c.repeatBrief(s)
+	}
 	sel := clampInt(s.ui.cmpRow, 0, numCmpRows-1)
 	for i := range numCmpRows {
 		r := wsview.CmpRow{Sel: i == sel, InfoCol: wsview.Text, ExtraCol: wsview.Text}
@@ -623,6 +651,9 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 			switch {
 			case stackOn:
 				r.Info, r.InfoCol = fmt.Sprintf("STACK %d/%d of C%d", k, of, ssrc+1), wsview.Amber
+				if t.frame {
+					r.Info = fmt.Sprintf("Averaging %d of %d · CH%d", k, of, ssrc+1)
+				}
 				r.Bar, r.BarN, r.BarOf = true, k, of
 				r.BarNote, r.BarNoteCol = "averaging - then REF A + mask, test raw", wsview.Dim
 				if !s.st.Running {
@@ -633,6 +664,9 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 				r.Extra, r.ExtraCol = "Trig Menu: holdoff or another edge; or a BUS serial trigger", wsview.Warn
 			case s.ui.hasMaster:
 				r.Info = fmt.Sprintf("REF A: %d x C%d, %.0f s ago", s.ui.masterN, s.ui.masterSrc+1, s.now.Sub(s.ui.masterT).Seconds())
+				if t.frame {
+					r.Info = fmt.Sprintf("REF A: %d × CH%d · %.0f s ago", s.ui.masterN, s.ui.masterSrc+1, s.now.Sub(s.ui.masterT).Seconds())
+				}
 				r.Extra, r.ExtraCol = "mask from the live captures after it", wsview.Dim
 			default:
 				r.Info, r.InfoCol = fmt.Sprintf("depth %d captures of C%d", s.stackN, src+1), wsview.Dim
@@ -649,12 +683,18 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 				c.mu.Unlock()
 				r.Info = fmt.Sprintf("C1+C2 %s %s", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), si(ref.tdiv, "s"))
 				r.Info += choose(s.refShow[k], "  shown", "  hidden")
+				if t.frame {
+					r.Info = choose(s.refShow[k], "Shown", "Hidden") + fmt.Sprintf(" · %s/div · %s/div", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), si(ref.tdiv, "s"))
+				}
 				d := diffs[k] //nolint:gosec // G602: k is 0 or 1 (REF A, REF B), diffs is [2]
 				switch {
 				case d.why != "":
 					r.Extra = d.why
 				case d.ok:
 					r.Extra = fmt.Sprintf("max|d| %s  rms %s  %.1f%% in 0.5div", si(d.max, "V"), si(d.rms, "V"), d.pct)
+					if t.frame {
+						r.Extra = fmt.Sprintf("Max |Δ| %s · RMS %s · %.1f%% within 0.5 div", qty(d.max, "V", 3), qty(d.rms, "V", 3), d.pct)
+					}
 				}
 			}
 		case cmpMask:
@@ -669,6 +709,9 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 		}
 		if r.Sel {
 			r.Action = cmpActionText(s, i)
+		}
+		if t.frame {
+			r.Info, r.Extra, r.BarNote = upperFirst(r.Info), upperFirst(strings.ReplaceAll(r.Extra, "  ", " · ")), upperFirst(r.BarNote)
 		}
 		p.Rows[i] = r
 	}

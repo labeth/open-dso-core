@@ -12,8 +12,8 @@ import (
 // The workspaces' data panes (design-system.md `.ldat`): a table on the
 // left and a column of facts on the right, above the plot. BUS lists its
 // packets, SPECTRUM its peaks, MEASURE its statistics or all values,
-// COMPARE its rows. The eye's figures, the stream, the byte picker and
-// SOUND keep their older drawings, placed in the pane.
+// COMPARE its rows; the eye's figures, the stream's state, the byte picker
+// and SOUND are in shell_views.go.
 
 // The pane's facts column.
 const shFactsW = 225
@@ -35,8 +35,12 @@ func drawShellPane(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	fillRect(sf, 0, g.paneT, g.wsW, g.paneB-g.paneT-1, cPaneBg)
 	hline(sf, 0, g.wsW-1, g.paneB-1, cPaneLine)
 	switch {
-	case ui.Picker != nil, ui.Eye != nil, ui.Sound != nil, ui.Bus != nil && ui.Bus.Layer == "" && streamPane(ui.Bus):
-		drawLegacyPane(sf, f, hud, g)
+	case ui.Picker != nil:
+		drawShellPicker(sf, ui.Picker, g)
+	case ui.Eye != nil:
+		drawShellEye(sf, ui.Eye, g)
+	case ui.Sound != nil:
+		drawShellSound(sf, ui.Sound, g)
 	case ui.Bus != nil:
 		drawShellBus(sf, ui.Bus, g)
 	case ui.Spec != nil:
@@ -50,38 +54,7 @@ func drawShellPane(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 
 // streamPane: the BUS pane is the stream's (its lines are a transcript).
 // TRLC-LINKS: REQ-DSO-211
-func streamPane(b *wsview.BusPane) bool { return strings.HasPrefix(b.Title, "STREAM") }
-
-// drawLegacyPane draws a pane's older drawing in the pane: the older
-// drawers lay a pane out from row 12 of the screen, so they draw on a
-// window whose row 26 is the pane's first.
-// TRLC-LINKS: REQ-DSO-211
-func drawLegacyPane(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
-	y0 := g.paneT - 26
-	lm := winMetrics(g.m, g.wsW, g.m.H-y0)
-	lw := windowOf(sf, 0, y0, lm)
-	p := plotOf(lm, wsview.Layout{})
-	p.y0 = g.paneB - y0
-	p.top, p.h = p.y0, lm.H-p.y0
-	ui := &hud.UI
-	switch { // the tool row is the frame's: the older pane's own is left out
-	case ui.Picker != nil:
-		drawPickerPane(lw, p, ui.Picker)
-	case ui.Eye != nil:
-		e := *ui.Eye
-		e.Tool, e.Again = nil, ""
-		drawEyePane(lw, p, f, hud, &e)
-	case ui.Sound != nil:
-		s := *ui.Sound
-		s.Tool, s.Again = nil, ""
-		drawSoundPane(lw, p, &s)
-	case ui.Bus != nil:
-		b := *ui.Bus
-		b.Tool, b.Again = nil, ""
-		drawBusPane(lw, p, &b)
-	}
-	fillRect(sf, 0, g.paneB-1, g.wsW, 1, cPaneLine)
-}
+func streamPane(b *wsview.BusPane) bool { return b.Stream }
 
 // paneTable draws a table's header row and returns the first data row's
 // top: headers dim, at the columns' positions.
@@ -155,89 +128,112 @@ func drawFact(sf Canvas, x, xr, y int, name, value string, vc Color) {
 	UITextRight(sf, xr, ty, fitText(value, xr-x-UIWidth(name, fSans)-8, fMonoB), vc, fMonoB)
 }
 
+// drawFacts draws named facts down the facts column, and returns the row
+// under them.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-319
+func drawFacts(sf Canvas, facts []wsview.Fact, x int, g shellGeo) int {
+	y := g.paneT + 4
+	for i := range facts {
+		if y+shRowH > g.paneB-2 {
+			break
+		}
+		fc := &facts[i]
+		c := cFg
+		if fc.Col == wsview.Amber { // a result among the places it is worked out from
+			c = cAccent
+		} else if fc.Col != wsview.Text {
+			c = colorOf(fc.Col)
+		}
+		drawFact(sf, x, g.wsW-10, y, fc.Name, fc.Value, c)
+		y += shRowH
+	}
+	return y
+}
+
 // ---- BUS ----
 
-// drawShellBus draws the packet list: number, address, the bytes in hex,
-// as text, and the packet's status; the facts column the selected packet.
+// drawShellBus draws the packet list: number, the start from the trigger,
+// the bytes in hex and as text, and the packet's status; the facts column
+// the bus and the selected packet.
 // TRLC-LINKS: REQ-DSO-214
 func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
-	fx := factsX(sf, g)
-	xr := fx - 18
 	if b.Off || b.Error != "" {
 		drawPaneMessage(sf, g, b)
 		return
 	}
-	cols := []tableCol{{12, false}, {60, false}, {xr - 220, false}, {xr - 60, false}, {xr, true}}
-	head := []string{"Packet", "Hex", "Text", "Status", ""}
-	if b.Layer != "" {
-		head = []string{"Packet", b.Layer, "", "Status", ""}
+	fx := factsX(sf, g)
+	xr := fx - 18
+	cols := [5]tableCol{{12, false}, {150, true}, {166, false}, {xr - 122, false}, {xr, true}}
+	head := [5]string{"Packet", "Start", "Hex", "Text", "Status"}
+	if b.Layer != "" { // a layer's note takes the bytes' place
+		head[2], head[3] = b.Layer, ""
+		cols[3].x = xr - 58
 	}
-	cols[4] = tableCol{xr, true}
-	head[4] = "Bytes"
-	cols[3] = tableCol{xr - 50, true}
-	y := paneTable(sf, g, cols, head, xr)
+	y := paneTable(sf, g, cols[:], head[:], xr)
 	if b.Empty != "" && len(b.Lines) == 0 {
-		UIText(sf, 12, textY(fSans, y, shRowH), b.Empty, cDim, fSans)
+		UIText(sf, 12, textY(fSans, y, shRowH), fitText(shText(b.Empty), xr-14, fSans), cDim, fSans)
 	}
-	var sel *wsview.BusLine
+	match := ""
 	for i := range b.Lines {
 		ln := &b.Lines[i]
 		if y+shRowH > g.paneB-2 {
 			break
 		}
-		var num, bytes [8]byte
+		var num [8]byte
 		n := "+"
+		status, stCol := "", cRun
 		if ln.Num > 0 {
 			n = bstr(appendNum2(num[:0], ln.Num))
+			status = "OK"
 		}
-		status := "OK"
-		stCol := cRun
-		if ln.Fault != "" {
+		if ln.Fault != "" && ln.Num > 0 {
 			status, stCol = ln.Fault, cDangerFg
 		}
-		hex, text := strings.Join(ln.Hex, " "), ln.Str
+		var hb [96]byte
+		hex, text := "", ln.Str
 		if ln.Note != "" {
 			hex, text = ln.Note, ""
+		} else {
+			h := hb[:0]
+			for k, t := range ln.Hex {
+				if k > 0 {
+					h = append(h, ' ')
+				}
+				h = append(h, t...)
+			}
+			if ln.More {
+				h = append(h, " …"...)
+			}
+			hex = bstr(h)
 		}
-		if ln.Num == 0 {
-			status = ""
-		}
-		hexW := cols[2].x - cols[1].x - 12
-		cells := []string{n, fitText(hex, hexW, fMonoB), fitText(text, cols[3].x-cols[2].x-60, fMonoB), status, ""}
-		if ln.Num > 0 {
-			cells[4] = bstr(appendInt(bytes[:0], ln.Bytes))
-		}
+		cells := [5]string{n, ln.Start, fitText(hex, cols[3].x-cols[2].x-10, fMonoB), fitText(text, xr-60-cols[3].x, fMonoB), status}
 		hexCol := Color(0)
 		if ln.NoteErr || ln.Fault != "" {
 			hexCol = cDangerFg
 		}
-		paneRow(sf, y, 6, xr, cols, cells, []Color{0, hexCol, 0, stCol, cDim}, ln.Sel, fMonoB)
-		if ln.Sel && sel == nil {
-			sel = ln
+		cc := [5]Color{0, 0, hexCol, 0, stCol}
+		paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], ln.Sel, fMonoB)
+		if ln.Sel && ln.Match != "" && match == "" {
+			match = ln.Match
 		}
 		y += shRowH
 	}
-	// the facts: the bus and the selected packet
-	fy := g.paneT + 4
-	cap := b.Caption
-	if cap != "" {
-		UIText(sf, fx, textY(fSansB, fy, shRowH), fitText(cap, g.wsW-fx-10, fSansB), cFg, fSansB)
-		fy += shRowH + 2
+	if b.Up { // more packets than rows: a mark at that end, in the gap before the facts
+		for k := range 4 {
+			hline(sf, xr+5-k, xr+5+k, g.paneT+30+k, cToolFg)
+		}
 	}
-	if sel != nil {
-		var buf [16]byte
-		drawFact(sf, fx, g.wsW-10, fy, "Packet", bstr(appendNum2(buf[:0], sel.Num)), cFg)
-		fy += shRowH
-		if sel.Addr != "" {
-			drawFact(sf, fx, g.wsW-10, fy, "Address", sel.Addr, cFg)
-			fy += shRowH
+	if b.Dn {
+		for k := range 4 {
+			hline(sf, xr+5-k, xr+5+k, g.paneB-14-k, cToolFg)
 		}
-		drawFact(sf, fx, g.wsW-10, fy, "Bytes", bstr(appendInt(buf[:0], sel.Bytes)), cFg)
-		fy += shRowH
-		if sel.Match != "" {
-			drawFact(sf, fx, g.wsW-10, fy, "Match", sel.Match, cTrig)
-		}
-	} else if b.Snapshot {
+	}
+	fy := drawFacts(sf, b.Facts, fx, g)
+	switch {
+	case fy+shRowH > g.paneB-2:
+	case match != "":
+		drawFact(sf, fx, g.wsW-10, fy, "Match", match, cTrig)
+	case b.Snapshot:
 		UIText(sf, fx, textY(fSans, fy, shRowH), "Kept for the zoom", cDim, fSans)
 	}
 }
@@ -251,36 +247,36 @@ func appendNum2(b []byte, n int) []byte {
 	return appendInt(b, n)
 }
 
-// drawPaneMessage draws BUS's explanation when nothing is decoded, or the
-// decode's error and what to do about it.
-// TRLC-LINKS: REQ-DSO-214
+// drawPaneMessage draws BUS's explanation when nothing is decoded or the
+// stream's state, or the decode's error and what to do about it.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-313
 func drawPaneMessage(sf Canvas, g shellGeo, b *wsview.BusPane) {
-	x, w := 14, g.wsW-shFactsW-30
+	x, w := 14, g.wsW-28
 	y := g.paneT + 8
 	if b.Error != "" {
-		UIText(sf, x, y, fitText(b.Error, w, fSansB), cDangerFg, fSansB)
+		UIText(sf, x, y, fitText(shText(b.Error), w, fSansB), cDangerFg, fSansB)
 		hint := b.Hint
 		if hint == "" {
 			hint = busErrorHint(b.Error)
 		}
 		var lines [4]string
-		for i, l := range lines[:wrapPx(hint, w, fSans, lines[:])] {
-			UIText(sf, x, y+22+17*i, l, cDim, fSans)
+		for i, l := range lines[:wrapPx(shText(hint), w, fSans, lines[:])] {
+			UIText(sf, x, y+24+18*i, l, cDim, fSans)
 		}
 		return
 	}
 	for i, s := range b.Msg {
-		if y > g.paneB-20 {
-			break
-		}
-		face, c := fSans, colorOf(s.Col)
+		face, c, text := fSans, colorOf(s.Col), shText(s.Text)
 		if i == 0 {
-			face, c = fSansB, cFg
+			face, c, text = fSansB, cFg, shHeading(text)
 		}
 		var lines [3]string
-		for _, l := range lines[:wrapPx(s.Text, w, face, lines[:])] {
+		for _, l := range lines[:wrapPx(text, w, face, lines[:])] {
+			if y+16 > g.paneB {
+				return
+			}
 			UIText(sf, x, y, l, c, face)
-			y += 17
+			y += 18
 		}
 		if i == 0 {
 			y += 4
@@ -296,11 +292,14 @@ func drawPaneMessage(sf Canvas, g shellGeo, b *wsview.BusPane) {
 func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g shellGeo) {
 	fx := factsX(sf, g)
 	xr := fx - 18
-	cols := []tableCol{{12, false}, {xr - 250, true}, {xr - 140, true}, {xr - 30, true}}
-	head := []string{"#", s.Head[0], s.Head[1], s.Head[2]}
-	y := paneTable(sf, g, cols, head, xr)
+	cols := [4]tableCol{{12, false}, {xr - 274, true}, {xr - 130, true}, {xr - 6, true}}
+	head := [4]string{s.Head[3], s.Head[0], s.Head[1], s.Head[2]}
+	y := paneTable(sf, g, cols[:], head[:], xr)
 	if s.Empty != "" && len(s.Rows) == 0 {
-		UIText(sf, 12, textY(fSans, y, shRowH), fitText(s.Empty, xr-20, fSans), cDim, fSans)
+		var lines [3]string
+		for i, l := range lines[:wrapPx(shText(s.Empty), xr-20, fSans, lines[:])] {
+			UIText(sf, 12, textY(fSans, y+18*i, shRowH), l, cDim, fSans)
+		}
 	}
 	freqCol := chanColor(s.Ch)
 	if s.Bode {
@@ -308,35 +307,36 @@ func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g sh
 	}
 	first := 0
 	visible := (g.paneB - 2 - y) / shRowH
-	for i, r := range s.Rows {
-		if r.Sel && i >= visible {
+	for i := range s.Rows {
+		if s.Rows[i].Sel && i >= visible {
 			first = i - visible + 1
 		}
 	}
-	for _, r := range s.Rows[min(first, len(s.Rows)):] {
-		if y+shRowH > g.paneB-2 {
-			break
-		}
+	for i := min(first, len(s.Rows)); i < len(s.Rows) && y+shRowH <= g.paneB-2; i++ {
+		r := &s.Rows[i]
 		var nb [8]byte
-		name := bstr(appendInt(nb[:0], r.Num))
-		if r.Harm != "" && !s.Bode {
-			name += "  " + r.Harm
+		name := r.Harm
+		if name == "" || s.Bode {
+			name = bstr(appendInt(nb[:0], r.Num))
 		}
-		paneRow(sf, y, 6, xr, cols, []string{name, r.Freq, r.Level, r.Rel}, []Color{0, freqCol, 0, cDim}, r.Sel, fMonoB)
+		cells := [4]string{name, r.Freq, r.Level, r.Rel}
+		cc := [4]Color{0, freqCol, 0, cDim}
+		paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], r.Sel, fMonoB)
 		y += shRowH
 	}
 	// the facts: the time trace and the marker
 	mx, my, mw := fx, g.paneT+8, g.wsW-fx-10
-	mh := g.paneB - my - 34
+	mh := g.paneB - my - 36
 	if f != nil && mh > 30 {
-		drawMiniScope(sf, f, hud, mx, my, mw, mh)
+		hud.Zoom, hud.ZoomOff = 1, 0 // the zoom is the spectrum's: the whole time trace
+		drawShellMini(sf, f, hud, mx, my, mw, mh)
 	}
-	if s.Marker != "" {
-		ty := textY(fSans, g.paneB-26, shRowH)
-		UIText(sf, mx, ty, fitText(s.Marker, mw, fSans), cTrig, fSans)
-	} else if len(s.Readout) > 0 {
-		ty := textY(fSans, g.paneB-26, shRowH)
-		UIText(sf, mx, ty, fitText(s.Readout[0].Text, mw, fSans), colorOf(s.Readout[0].Col), fSans)
+	ty := textY(fSans, g.paneB-26, shRowH)
+	switch {
+	case s.Marker != "":
+		UIText(sf, mx, ty, fitText(s.Marker, mw, fSans), cAccent, fSans)
+	case len(s.Readout) > 0:
+		UIText(sf, mx, ty, fitText(shText(s.Readout[0].Text), mw, fSans), colorOf(s.Readout[0].Col), fSans)
 	}
 }
 
@@ -344,7 +344,7 @@ func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g sh
 
 // drawShellMeas draws the statistics table or all values, and the facts:
 // the cursors' readout and the mask line.
-// TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-312, REQ-DSO-319
 func drawShellMeas(sf Canvas, m *wsview.MeasPane, g shellGeo) {
 	if m.All {
 		drawShellAllValues(sf, m, g)
@@ -355,37 +355,33 @@ func drawShellMeas(sf Canvas, m *wsview.MeasPane, g shellGeo) {
 	if m.Empty {
 		y := g.paneT + 8
 		UIText(sf, 14, y, "Nothing chosen", cFg, fSansB)
-		UIText(sf, 14, y+20, "The Measure key opens the Measure sheet: pick each reading Off, CH1, CH2 or Both.", cDim, fSans)
-		UIText(sf, 14, y+38, "F4 again shows all values of both channels.", cDim, fSans)
+		UIText(sf, 14, y+22, "The Measure key opens the Measure sheet: choose the readings.", cDim, fSans)
+		UIText(sf, 14, y+40, "F4 again shows all values of both channels.", cDim, fSans)
 	} else {
-		w := xr - 120
-		cols := []tableCol{{12, false}, {120 + w*1/6, true}, {120 + w*2/6, true}, {120 + w*3/6, true}, {120 + w*4/6, true}, {120 + w*5/6, true}, {xr, true}}
-		y := paneTable(sf, g, cols, []string{"Source", "Now", "Mean", "Min", "Max", "σ", "N"}, xr)
-		for _, st := range m.Stats {
+		// N 28 px at the right end; the five values share the rest
+		const nameW, nW = 84, 34
+		w := xr - nameW - nW - 4
+		cols := [7]tableCol{{12, false}}
+		for i := 1; i <= 5; i++ {
+			cols[i] = tableCol{nameW + w*i/5, true}
+		}
+		cols[6] = tableCol{xr - 4, true}
+		head := [7]string{"Source", "Now", "Mean", "Min", "Max", "σ", "N"}
+		y := paneTable(sf, g, cols[:], head[:], xr)
+		for i := range m.Stats {
+			st := &m.Stats[i]
 			if y+shRowH > g.paneB-2 {
 				break
 			}
-			paneRow(sf, y, 6, xr, cols, []string{st.Name, st.Now, st.Mean, st.Min, st.Max, st.Sdev, st.N},
-				[]Color{colorOf(st.Col), 0, 0, 0, 0, 0, cDim}, false, fMonoB)
+			cells := [7]string{st.Name, st.Now, st.Mean, st.Min, st.Max, st.Sdev, st.N}
+			cc := [7]Color{colorOf(st.Col), 0, 0, 0, 0, 0, cDim}
+			paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], false, fMonoB)
 			y += shRowH
 		}
 	}
-	fy := g.paneT + 4
-	for _, l := range m.Cursor {
-		if fy+shRowH > g.paneB-2 {
-			break
-		}
-		name, val, ok := strings.Cut(strings.TrimSpace(l.Text), " ")
-		c := colorOf(l.Col)
-		if ok && !strings.Contains(name, ":") {
-			drawFact(sf, fx, g.wsW-10, fy, name, strings.TrimSpace(val), c)
-		} else {
-			UIText(sf, fx, textY(fSans, fy, shRowH), fitText(l.Text, g.wsW-fx-10, fSans), c, fSans)
-		}
-		fy += shRowH
-	}
+	fy := drawFacts(sf, m.Facts, fx, g)
 	if m.MaskLine.Text != "" && fy+shRowH <= g.paneB-2 {
-		UIText(sf, fx, textY(fSans, fy, shRowH), fitText(m.MaskLine.Text, g.wsW-fx-10, fSans), colorOf(m.MaskLine.Col), fSans)
+		UIText(sf, fx, textY(fSans, fy, shRowH), fitText(shText(m.MaskLine.Text), g.wsW-fx-10, fSans), colorOf(m.MaskLine.Col), fSans)
 	}
 }
 
@@ -404,15 +400,13 @@ func drawShellAllValues(sf Canvas, m *wsview.MeasPane, g shellGeo) {
 	for k := range 2 {
 		x0, x1 := 6+k*half, (k+1)*half-8
 		cw := (x1 - x0 - 90) / chans
-		cols := make([]tableCol, 0, 5)
-		cols = append(cols, tableCol{x0 + 6, false})
-		head := []string{"Metric", "", "", "", ""}
+		var cols [5]tableCol
+		cols[0] = tableCol{x0 + 6, false}
+		head := [5]string{"Metric"}
 		for ch := range chans {
-			cols = append(cols, tableCol{x0 + 90 + cw*(ch+1), true})
-			head[1+ch] = chanLongName(ch)
+			cols[1+ch] = tableCol{x0 + 90 + cw*(ch+1), true}
 		}
-		gk := g
-		y := paneTable(sf, gk, cols, head[:1+chans], x1)
+		y := paneTable(sf, g, cols[:1+chans], head[:1+chans], x1)
 		for ch := range chans { // the channels' headers in their colours
 			UITextRight(sf, cols[1+ch].x, textY(fSansB, g.paneT+4, shRowH), chanLongName(ch), chanColor(ch), fSansB)
 		}
@@ -429,17 +423,16 @@ func drawShellAllValues(sf Canvas, m *wsview.MeasPane, g shellGeo) {
 			if i >= m.AllN || y+shRowH > g.paneB-2 {
 				break
 			}
-			cells := make([]string, 0, 5)
-			cc := make([]Color, 0, 5)
-			cells, cc = append(cells, m.AllRows[i][0]), append(cc, 0)
+			cells := [5]string{m.AllRows[i][0]}
+			cc := [5]Color{}
 			for ch := range chans {
 				v := m.AllRows[i][1+ch]
 				if v == "" || v == "---" {
 					v = "—"
 				}
-				cells, cc = append(cells, v), append(cc, chanColor(ch))
+				cells[1+ch], cc[1+ch] = v, chanColor(ch)
 			}
-			paneRow(sf, y, x0, x1, cols, cells, cc, false, fMonoB)
+			paneRow(sf, y, x0, x1, cols[:1+chans], cells[:1+chans], cc[:1+chans], false, fMonoB)
 			y += shRowH
 		}
 	}
@@ -447,14 +440,35 @@ func drawShellAllValues(sf Canvas, m *wsview.MeasPane, g shellGeo) {
 
 // ---- COMPARE ----
 
+// cmpName is a COMPARE row's name in sentence case.
+// TRLC-LINKS: REQ-DSO-218
+func cmpName(s string) string {
+	switch s {
+	case "MASTER":
+		return "Master"
+	case "MASK":
+		return "Mask"
+	case "MATH":
+		return "Math"
+	}
+	return s
+}
+
+// cmpAction is a row's push as the "Push Adjust" column names it.
+// TRLC-LINKS: REQ-DSO-218
+func cmpAction(s string) string { return shText(strings.TrimPrefix(s, "push: ")) }
+
 // drawShellCmp draws COMPARE's rows: each slot's state and its detail, the
 // selected row's action at its right end.
 // TRLC-LINKS: REQ-DSO-218
 func drawShellCmp(sf Canvas, c *wsview.CmpPane, g shellGeo) {
 	xr := g.wsW - 10
-	cols := []tableCol{{12, false}, {120, false}, {380, false}, {xr, true}}
-	y := paneTable(sf, g, cols, []string{"Row", "State", "Detail", ""}, xr)
-	for _, r := range c.Rows {
+	const xs, xd = 84, 300 // the state's and the detail's columns
+	cols := [4]tableCol{{12, false}, {xs, false}, {xd, false}, {xr - 4, true}}
+	head := [4]string{"Input", "State", "Detail", "Push Adjust"}
+	y := paneTable(sf, g, cols[:], head[:], xr)
+	for i := range c.Rows {
+		r := &c.Rows[i]
 		if r.Name == "" {
 			continue
 		}
@@ -463,22 +477,24 @@ func drawShellCmp(sf Canvas, c *wsview.CmpPane, g shellGeo) {
 		}
 		action := ""
 		if r.Sel {
-			action = r.Action
+			action = cmpAction(r.Action)
 		}
-		extra := r.Extra
+		aw := UIWidth(action, fSans)
+		extra := shText(r.Extra)
 		if r.Bar {
 			extra = ""
 		}
-		paneRow(sf, y, 6, xr, cols, []string{r.Name, fitText(r.Info, 250, fSans), fitText(extra, xr-380-UIWidth(action, fSansB)-16, fSans), action},
-			[]Color{0, colorOf(r.InfoCol), colorOf(r.ExtraCol), cAccent}, r.Sel, fSans)
+		cells := [4]string{cmpName(r.Name), fitText(shText(r.Info), xd-xs-10, fSans), fitText(extra, xr-xd-aw-20, fSans), action}
+		cc := [4]Color{0, colorOf(r.InfoCol), colorOf(r.ExtraCol), cAccent}
+		paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], r.Sel, fSans)
 		if r.Bar {
-			bx, bw := 380, 200
+			bx, bw := xd, 120
 			by := y + 6
 			strokeRect(sf, bx, by, bw, 8, cTrig)
 			if r.BarOf > 0 {
 				fillRect(sf, bx+1, by+1, (bw-2)*min(r.BarN, r.BarOf)/r.BarOf, 6, cTrig)
 			}
-			UIText(sf, bx+bw+10, textY(fSans, y, shRowH-1), fitText(r.BarNote, xr-bx-bw-26-UIWidth(action, fSans), fSans), colorOf(r.BarNoteCol), fSans)
+			UIText(sf, bx+bw+10, textY(fSans, y, shRowH-1), fitText(shText(r.BarNote), xr-bx-bw-26-aw, fSans), colorOf(r.BarNoteCol), fSans)
 		}
 		y += shRowH
 	}

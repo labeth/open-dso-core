@@ -313,6 +313,16 @@ func (c *Controller) posJobTurn(s *sv, dir, steps int) {
 // TRLC-LINKS: REQ-DSO-213
 func posTool(s *sv) []wsview.Seg { return toolLine(s) }
 
+// idleTool is the tool line of a pane where Adjust has nothing to turn: the
+// instrument's frame says so, as it always names both knobs' jobs.
+// TRLC-LINKS: REQ-DSO-213, REQ-DSO-309
+func idleTool(s *sv) []wsview.Seg {
+	if s.frame {
+		return toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "no job here"})
+	}
+	return posTool(s)
+}
+
 // toolLine is a pane's tool line: head, then Position's segments, in one
 // slice with room for one more (a Zoom segment) — built every frame.
 // TRLC-LINKS: REQ-DSO-213
@@ -487,6 +497,9 @@ func (c *Controller) tdivPush() {
 			return
 		}
 	}
+	if s.frame && !s.ui.open && !s.ui.wpick && s.ui.ws == wsview.Spectrum && s.viewMode == viewFFT && c.specZoom(s) {
+		return
+	}
 	c.zoomToggle()
 }
 
@@ -509,7 +522,8 @@ func (c *Controller) eyeThresholdTurn(n int) {
 // ---- SCOPE ----
 
 // adjTarget is the row SCOPE's Adjust tunes: the last number set in a sheet
-// while it is in use, else the active cursor.
+// while it is in use, else the active cursor, else, on the instrument's own
+// frame, the holdoff (so the knob always has a job there).
 // TRLC-LINKS: REQ-DSO-213
 func adjTarget(s *sv) *row {
 	if r := rowByID[s.ui.adj]; r != nil && r.kind == wsview.Number && r.relevant(s) {
@@ -517,6 +531,9 @@ func adjTarget(s *sv) *row {
 	}
 	if s.curOn {
 		return rowByID[cursorRowID(s.curSel)]
+	}
+	if r := rowByID["trig.holdoff"]; s.frame && r != nil && r.relevant(s) {
+		return r
 	}
 	return nil
 }

@@ -22,7 +22,7 @@ func TestStatisticsSpanStopsWithTheReadings(t *testing.T) {
 		r.clk.advance(200 * time.Millisecond)
 	}
 	before := c.View().Meas.Caption
-	if !strings.Contains(before, "N 3") || !strings.Contains(before, "over 0.4 s") {
+	if !strings.Contains(before, "N 3") || !strings.Contains(before, "· 0.4 s") {
 		t.Fatalf("caption %q", before)
 	}
 	r.clk.advance(5 * time.Second)
@@ -30,7 +30,7 @@ func TestStatisticsSpanStopsWithTheReadings(t *testing.T) {
 		t.Fatalf("no new reading, but the caption moved: %q -> %q", before, got)
 	}
 	r.show(toneFrame(""))
-	if got := c.View().Meas.Caption; !strings.Contains(got, "N 4") || !strings.Contains(got, "over 5.6 s") {
+	if got := c.View().Meas.Caption; !strings.Contains(got, "N 4") || !strings.Contains(got, "· 5.6 s") {
 		t.Fatalf("after a reading: %q", got)
 	}
 }

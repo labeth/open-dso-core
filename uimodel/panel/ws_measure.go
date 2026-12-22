@@ -10,6 +10,7 @@ import (
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -89,6 +90,56 @@ func statKey(s *sv) string {
 	return fmt.Sprint(s.vert, s.probe, s.cpl, s.offV, s.st.TdivS, s.st.TrigSource, s.st.TrigRising, s.st.TrigType,
 		s.trigSaved, s.st.AcqMode, s.st.AvgCount, s.st.EresLen, s.meas, s.inv)
 }
+
+// statPopKey is what a population of readings was taken at, to name what a
+// change of it changed.
+type statPopKey struct {
+	vert, probe, offV  [maxChans]float64
+	cpl                [maxChans]int
+	tdiv               float64
+	trigSrc, trigType  int
+	rising             bool
+	level              instrument.TrigLevelSaved
+	acq, avgs, eresLen int
+}
+
+// statPopOf is the population key now.
+// TRLC-LINKS: REQ-DSO-312
+func statPopOf(s *sv) statPopKey {
+	k := statPopKey{
+		probe: s.probe, offV: s.offV, cpl: s.cpl, tdiv: s.st.TdivS, trigSrc: s.st.TrigSource, trigType: s.st.TrigType,
+		rising: s.st.TrigRising, level: s.trigSaved, acq: s.st.AcqMode, avgs: s.st.AvgCount, eresLen: s.st.EresLen,
+	}
+	for ch := range s.nch {
+		k.vert[ch] = s.vert[ch].vdiv
+	}
+	return k
+}
+
+// changed names what differs from the population before: "scale changed".
+// TRLC-LINKS: REQ-DSO-312
+func (k statPopKey) changed(old *statPopKey) string {
+	switch {
+	case k.vert != old.vert:
+		return "scale changed"
+	case k.probe != old.probe:
+		return "probe factor changed"
+	case k.offV != old.offV:
+		return "offset changed"
+	case k.cpl != old.cpl:
+		return "coupling changed"
+	case k.tdiv != old.tdiv: //nolint:gocritic // a stored setting, compared as set
+		return "timebase changed"
+	case k.trigSrc != old.trigSrc, k.trigType != old.trigType, k.rising != old.rising, k.level != old.level:
+		return "trigger changed"
+	case k.acq != old.acq, k.avgs != old.avgs, k.eresLen != old.eresLen:
+		return "acquisition mode changed"
+	}
+	return "settings changed"
+}
+
+// statNewFor is how long the caption says why the statistics began again.
+const statNewFor = 4 * time.Second
 
 // statsResetLocked zeroes the statistics (c.amu held).
 // TRLC-LINKS: REQ-DSO-217
@@ -170,7 +221,15 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 		a.curV, a.curOK = cursorTraceVolts(f, s)
 	}
 	if k := statKey(s); k != a.statKey {
-		a.statKey, a.statFed = k, frameKey{}
+		pop := statPopOf(s)
+		a.statWhy = ""
+		if a.statKey != "" {
+			a.statWhy = pop.changed(&a.statPop)
+		}
+		a.statKey, a.statPop = k, pop
+		if a.statSkip = a.statWhy != "" && s.st.Running; !a.statSkip || a.statFed != keyOf(f) {
+			a.statFed = frameKey{}
+		} // else the frame on screen is from before the change, already counted
 		c.statsResetLocked()
 		c.mu.Lock()
 		c.ui.statT = c.now()
@@ -186,6 +245,10 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 	measVals(a, s, f, need)
 	if seen(&a.statFed, keyOf(f)) {
 		return // counted already
+	}
+	if a.statSkip { // captured before the change took effect: its codes read at the new scale
+		a.statSkip = false
+		return
 	}
 	if a.stats == nil {
 		a.stats, a.statLast = map[measItem]*Stats{}, map[measItem]float64{}
@@ -485,6 +548,57 @@ func cursorLines(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 	return out
 }
 
+// cursorFacts are the cursors for the instrument frame's facts column: their
+// places, how far apart they are (a dash for the reciprocal of nothing) and
+// each shown channel's volts between them.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-319, REQ-DSO-311
+func cursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsview.Fact {
+	if !s.curOn {
+		return []wsview.Fact{{Name: "Cursors", Value: "Off"}, {Name: "Push Adjust", Value: "Time cursors"}}
+	}
+	if s.curType == 0 {
+		ta, tb := cursorTimes(s)
+		dt := math.Abs(tb - ta)
+		inv := math.NaN()
+		if dt > 0 {
+			inv = 1 / dt
+		}
+		out := []wsview.Fact{
+			{Name: "A", Value: sgnQty(ta, "s", 3)}, {Name: "B", Value: sgnQty(tb, "s", 3)},
+			{Name: "Δt", Value: qty(dt, "s", 3), Col: wsview.Amber}, {Name: "1/Δt", Value: qty(inv, "Hz", 3), Col: wsview.Amber},
+		}
+		dv := ""
+		for ch := range s.nch {
+			if !s.chDisp[ch] {
+				continue
+			}
+			v := math.NaN()
+			if liveOK[ch] {
+				v = liveV[ch][1] - liveV[ch][0]
+			}
+			if dv != "" {
+				dv += "  "
+			}
+			dv += "CH" + strconv.Itoa(ch+1) + " " + qty(v, "V", 3)
+		}
+		if dv != "" {
+			out = append(out, wsview.Fact{Name: "ΔV", Value: dv})
+		}
+		return out
+	}
+	var out []wsview.Fact
+	for ch := range s.nch {
+		if !s.chDisp[ch] {
+			continue
+		}
+		va, vb := cursorVolts(s, ch)
+		name := "CH" + strconv.Itoa(ch+1)
+		out = append(out, wsview.Fact{Name: name + " A · B", Value: qty(va, "V", 3) + " · " + qty(vb, "V", 3), Col: wsview.ChanCol(ch)},
+			wsview.Fact{Name: name + " ΔV", Value: qty(math.Abs(vb-va), "V", 3), Col: wsview.Amber})
+	}
+	return out
+}
+
 // cursorTraceVolts reads each channel's trace at the time cursors.
 // TRLC-LINKS: REQ-DSO-217
 func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxChans]bool) {
@@ -518,9 +632,10 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	p := &wsview.MeasPane{All: u.measAll}
 	p.Title = "MEASURE"
 	p.Right = "Measure key: choose"
+	t := c.texts()
 	c.amu.Lock()
 	a := &c.ana
-	n, statAt := a.statN, a.statAt
+	n, statAt, why := a.statN, a.statAt, a.statWhy
 	type rowv struct {
 		it                    measItem
 		now, mean, mn, mx, sd float64
@@ -545,7 +660,10 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	c.amu.Unlock()
 	if u.measAll {
 		p.Caption = "all values, " + bothChannels(s.nch) + " (live)"
-		allValueRows(s, p, all, allOK)
+		if t.frame {
+			p.Caption, p.Right = "Live · "+bothChannels(s.nch), ""
+		}
+		allValueRows(s, t, p, all, allOK)
 	} else {
 		// The span runs to the last reading counted, not to now: stopped,
 		// a caption that kept counting redrew the whole LCD ten times a
@@ -555,6 +673,16 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 			span = statAt.Sub(u.statT).Seconds()
 		}
 		p.Caption = fmt.Sprintf("statistics  N %d  over %.1f s", n, span)
+		if t.frame {
+			p.Right = ""
+			p.Caption = fmt.Sprintf("N %d · %.1f s", n, span)
+			switch {
+			case why != "" && (n < 2 || s.now.Sub(u.statT) < statNewFor):
+				p.Caption, p.CapCol = "New population · "+why, wsview.Amber
+			case n == 0:
+				p.Caption = "Waiting for a reading"
+			}
+		}
 		p.Empty = len(rows) == 0
 		p.Stats = make([]wsview.StatRow, 0, min(len(rows), 8))
 		for i, r := range rows {
@@ -562,18 +690,25 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 				p.More = fmt.Sprintf("+%d more: MEAS sheet", len(rows)-8)
 				break
 			}
-			sdev := "---"
+			ft, name := fmtMeas, "C"
+			if t.frame {
+				ft, name = qtyMeas, "CH"
+			}
+			sdev := ft(r.it.param, math.NaN())
 			if !math.IsNaN(r.sd) {
-				sdev = fmtMeas(r.it.param, r.sd)
+				sdev = ft(r.it.param, r.sd)
 			}
 			p.Stats = append(p.Stats, wsview.StatRow{
-				Name: "C" + strconv.Itoa(r.it.ch+1) + " " + measParams[r.it.param].short,
-				Col:  wsview.ChanCol(r.it.ch), Now: fmtMeas(r.it.param, r.now), Mean: fmtMeas(r.it.param, r.mean),
-				Min: fmtMeas(r.it.param, r.mn), Max: fmtMeas(r.it.param, r.mx), Sdev: sdev, N: strconv.Itoa(r.cnt),
+				Name: name + strconv.Itoa(r.it.ch+1) + " " + measParams[r.it.param].short,
+				Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now), Mean: ft(r.it.param, r.mean),
+				Min: ft(r.it.param, r.mn), Max: ft(r.it.param, r.mx), Sdev: sdev, N: strconv.Itoa(r.cnt),
 			})
 		}
 	}
 	p.Cursor = cursorLines(s, liveV, liveOK)
+	if t.frame {
+		p.Facts = cursorFacts(s, liveV, liveOK)
+	}
 	if s.st.MaskMode != 0 && s.st.MaskSet {
 		col := wsview.Mask
 		if s.st.MaskFail > 0 {
@@ -597,9 +732,13 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 // (all, per parameter; allOK whether the channel read), in the web's order
 // and columns.
 // TRLC-LINKS: REQ-DSO-217
-func allValueRows(s *sv, p *wsview.MeasPane, all [maxChans][]float64, allOK [maxChans]bool) {
+func allValueRows(s *sv, t texts, p *wsview.MeasPane, all [maxChans][]float64, allOK [maxChans]bool) {
 	if s.nch > 2 {
 		p.AllChans = s.nch
+	}
+	ft := fmtMeas
+	if t.frame {
+		ft = qtyMeas
 	}
 	for row, id := range measAllOrder {
 		i := measIndex(id)
@@ -608,9 +747,9 @@ func allValueRows(s *sv, p *wsview.MeasPane, all [maxChans][]float64, allOK [max
 		}
 		p.AllRows[row][0] = measParams[i].short
 		for ch := range s.nch {
-			p.AllRows[row][1+ch] = "---"
+			p.AllRows[row][1+ch] = ft(i, math.NaN())
 			if s.chDisp[ch] && allOK[ch] {
-				p.AllRows[row][1+ch] = fmtMeas(i, all[ch][i])
+				p.AllRows[row][1+ch] = ft(i, all[ch][i])
 			}
 		}
 	}

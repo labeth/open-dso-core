@@ -182,6 +182,11 @@ var OptionalParts = []string{"streamer", "images", "stacker", "segments", "count
 // an absent reason for: "zones", the zone qualifier (NodeZone).
 var TriggerParts = []string{"zones"}
 
+// Features names what is no part of its own a profile may give an absent
+// reason for, so the panel says why where the user looks for it: the deep
+// record memory, SOUND's audio stream and BUS's Stream view.
+var Features = []string{"deep-memory", "sound", "bus-stream"}
+
 // AbsentReason is why part is absent on this scope: the profile's reason,
 // or a generic one when the profile gives none.
 // TRLC-LINKS: REQ-DSO-1001

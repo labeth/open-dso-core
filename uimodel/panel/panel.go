@@ -128,7 +128,7 @@ type Controller struct {
 	// touchM is the screen of the touch-first layout (SetTouchLayout; nil:
 	// the F-key layout), guarded by mu; tin is its gestures under way, the
 	// panel goroutine's alone.
-	touchM *render.Metrics
+	touchM atomic.Pointer[render.Metrics]
 	tin    touchIn
 	logf   func(string, ...any)
 

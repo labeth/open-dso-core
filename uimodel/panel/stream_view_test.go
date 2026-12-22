@@ -138,7 +138,7 @@ func TestBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 		t.Fatalf("Stream row %q in the Stream view", got)
 	}
 	v := c.View()
-	if v.Bus == nil || !strings.HasPrefix(v.Bus.Caption, "STREAM  UART") || v.Bus.Again != "F2 again: Visual" || v.Bus.Msg[0].Text != "STREAMING" {
+	if v.Bus == nil || !v.Bus.Stream || !strings.HasPrefix(v.Bus.Caption, "UART 460") || v.Bus.Again != "F2 again: Visual" || v.Bus.Msg[0].Text != "STREAMING" {
 		t.Fatalf("Stream pane %+v", v.Bus)
 	}
 	if tl := toolText(c); !strings.Contains(tl, "Adjust:stops on value push:stop Position:trigger position push:transcript") {
