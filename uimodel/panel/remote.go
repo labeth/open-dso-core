@@ -230,6 +230,9 @@ func (c *Controller) status(s *sv) Status {
 			st.AdjustRow = r.id
 		}
 	}
+	if v.Confirm != nil { // the review's keys are all that work
+		st.Tool = []ToolSeg{{Knob: "Menu", Job: "cancel"}, {Knob: ctlPosition + " push", Job: jobCentre}}
+	}
 	switch {
 	case u.wpick || u.open && u.sub == subPick:
 		st.Picker = PickerStatus{Open: true, Mode: "pick", Cursor: u.pick.start}

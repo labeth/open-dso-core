@@ -116,3 +116,16 @@ func (c *Controller) hiddenUseNote(ch int) string {
 	}
 	return fmt.Sprintf("still sampled: %s", why)
 }
+
+// sayHiddenKnob says that the knob just turned works a channel that is
+// switched off: it is set all the same, for whatever reads it, with no trace
+// to show that.
+// TRLC-LINKS: REQ-DSO-213
+func (c *Controller) sayHiddenKnob(ch int) {
+	c.mu.Lock()
+	on := c.chDisp[ch]
+	c.mu.Unlock()
+	if !on {
+		c.toast(fmt.Sprintf("CH%d is off: it is set, press CH%d to show it", ch+1, ch+1), noticeFor)
+	}
+}

@@ -132,8 +132,15 @@ func (c *Controller) setHoldoff(v float64) error {
 // force triggers once now.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) force() error {
-	if f, ok := c.eng.(interface{ ForceTrigger() }); ok {
+	f, ok := c.eng.(interface{ ForceTrigger() })
+	switch {
+	case !ok:
+		c.toast("Force: this scope has no forced trigger", noticeFor)
+	case !c.eng.Snapshot().Running:
+		c.toast("Force: stopped - press Run or Single first", noticeFor)
+	default:
 		f.ForceTrigger()
+		c.toast("Forced: one capture without waiting for the trigger", noticeFor)
 	}
 	return nil
 }

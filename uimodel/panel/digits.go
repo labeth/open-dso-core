@@ -196,6 +196,10 @@ func (c *Controller) digitTurn(s *sv, r *row, n int) error {
 func (c *Controller) digitMove(n int, wrap bool) {
 	s := c.snap()
 	d := digitsNow(s, curRow(&s.ui))
+	if d.top == d.fine {
+		c.toast("This number has one digit. F5: done", noticeFor)
+		return
+	}
 	at := d.at - n
 	if at < d.fine && wrap {
 		at = d.top

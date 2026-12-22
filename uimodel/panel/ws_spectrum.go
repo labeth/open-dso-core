@@ -264,6 +264,7 @@ func (c *Controller) specDelta() {
 		}
 		pts := c.bodePoints()
 		if len(pts) == 0 {
+			c.toastLocked(noBodePoints, noticeFor)
 			return
 		}
 		c.ui.bodeRef = bodeIndex(&c.ui, len(pts))
@@ -315,11 +316,15 @@ func bodeIndex(u *uiState, n int) int {
 	return u.bodeIdx
 }
 
+// noBodePoints is why Adjust and its push do nothing on an empty sweep.
+const noBodePoints = "No Bode points yet: sweep the generator"
+
 // bodeMove moves the Bode marker n points.
 // TRLC-LINKS: REQ-DSO-216
 func (c *Controller) bodeMove(n int) {
 	pts := c.bodePoints()
 	if len(pts) == 0 {
+		c.toast(noBodePoints, noticeFor)
 		return
 	}
 	c.mu.Lock()
@@ -479,7 +484,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		if zoomed {
 			turn, push = "Zoom", "zoom off"
 		}
-		p.Tool = append(p.Tool, wsview.Seg{Key: "Time/Div", Job: turn})
+		p.Tool = append(p.Tool, wsview.Seg{Key: "S/DIV", Job: turn})
 		if s.viewMode == viewFFT {
 			p.Tool = append(p.Tool, wsview.Seg{Key: ctlPush, Job: push})
 		}

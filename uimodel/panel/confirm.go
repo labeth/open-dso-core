@@ -165,7 +165,11 @@ func (c *Controller) reviewHolds(name string) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.ui.confirm.kind != confirmNone
+	if c.ui.confirm.kind == confirmNone {
+		return false
+	}
+	c.toastLocked("F1 cancels, F5 confirms", confirmFor)
+	return true
 }
 
 // confirmCancelText is the notice a cancelled review leaves.

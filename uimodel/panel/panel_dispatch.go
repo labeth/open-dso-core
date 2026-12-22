@@ -285,6 +285,7 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 		if err := c.setVpos(ch, clampInt(c.vpos(ch)-dir*steps, 0, len(c.ladder(ch))-1)); err != nil {
 			c.logf("panel: SetVdiv: %v", err)
 		}
+		c.sayHiddenKnob(ch)
 	case KnobCh1Pos, KnobCh2Pos, KnobCh3Pos, KnobCh4Pos:
 		ch, _, _ := keyChan(name)
 		if c.fe == nil {
@@ -295,6 +296,7 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 		// 1 V/div but 2 div at 2 mV/div and 0.02 div at 10 V/div.
 		v := c.fe.OffsetReqV(ch) + float64(dir*steps)*panelOffsetStepDiv*c.fe.VdivV(ch)
 		c.lv.SetOffset(ch, v)
+		c.sayHiddenKnob(ch)
 	case "triglevel":
 		_ = c.stepTrigLevel(dir * steps) // CW raises the level; cannot fail
 	case "adjust":
