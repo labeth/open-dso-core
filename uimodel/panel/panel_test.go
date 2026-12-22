@@ -788,6 +788,7 @@ func newCtl(eng Engine, fe Analog, tdivs []float64, startTdiv float64, logf func
 // lampInput is a front panel without keys whose lamps go to the engine's
 // recorder as the lamp word, latched when it changes (as a board latches it).
 type lampInput struct {
+	mu   sync.Mutex // a key and an Autoset ending light them from two goroutines
 	leds interface{ SetLEDs(uint16) }
 	word uint16
 	set  bool
@@ -798,6 +799,8 @@ func (in *lampInput) Events() <-chan hal.InputEvent { return nil }
 
 // TRLC-LINKS: REQ-DSO-135
 func (in *lampInput) SetLamps(on []string) error {
+	in.mu.Lock()
+	defer in.mu.Unlock()
 	if w := LampWord(on); !in.set || w != in.word {
 		in.word, in.set = w, true
 		in.leds.SetLEDs(w)

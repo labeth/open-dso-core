@@ -52,26 +52,31 @@ type stackState struct {
 // stabCols is the repeat test's resolution: screen columns compared.
 const stabCols = 400
 
-// screenExtremes maps a channel's window onto cols columns in divisions at
+// screenExtremes maps a channel's window onto the columns of lows and highs in divisions at
 // the live scale: each column's lowest and highest sample, as the trace draws
 // them. The repeat test holds each capture's column midpoints against the
 // band the other's extremes cover (analysis.RepeatsBand): a probe's
 // few-nanosecond ringing after an edge, caught at another depth or in the
 // next column by another capture, widens the band and moves no midpoint out.
 // TRLC-LINKS: REQ-DSO-218
-func screenExtremes(f *sample.Frame, s *sv, ch, cols int) (lows, highs []float64) {
+func screenExtremes(f *sample.Frame, s *sv, ch int, lows, highs []float64) bool {
 	valid := framecalc.Valid(f)
 	if len(f.Codes8(ch)) < valid {
-		return nil, nil
+		return false
 	}
+	cols := len(lows)
+	highs = highs[:cols]
 	g := geom{valid: valid, winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS}
 	left, win := windowOf(g, s)
 	sig := framecalc.Channel(f, ch, valid)
-	if s.cpl[ch] != dsp.CoupleDC {
-		sig = dsp.CoupleDisplay(sig, s.cpl[ch])
+	// The display coupling moves every sample alike, clamped to the codes'
+	// range (dsp.CoupleDisplay): the extremes are moved, not a copy of the
+	// record.
+	shift, gnd := 0, s.cpl[ch] == dsp.CoupleGND
+	if s.cpl[ch] == dsp.CoupleAC {
+		shift = dsp.DCShift(sig)
 	}
 	z := float64(max(s.vert[ch].zoom, 1)) / frameCodesPerDiv(f, s, ch)
-	lows, highs = make([]float64, cols), make([]float64, cols)
 	// Column x ends where x+1 starts: one floor a column, and from a
 	// non-negative left the floor is the conversion's truncation (no float
 	// compare, which stalls this core's pipeline).
@@ -88,9 +93,15 @@ func screenExtremes(f *sample.Frame, s *sv, ch, cols int) (lows, highs []float64
 		lo := clampInt(start, 0, valid-1)
 		hi := clampInt(next-1, lo, valid-1)
 		mn, mx := dsp.MinMax8(sig[lo : hi+1])
+		switch {
+		case gnd:
+			mn, mx = sample.Mid8, sample.Mid8
+		case shift != 0:
+			mn, mx = uint8(min(max(int(mn)+shift, 0), 255)), uint8(min(max(int(mx)+shift, 0), 255)) //nolint:gosec // G115: clamped to a code
+		}
 		lows[x], highs[x] = (float64(mn)-sample.Mid8)*z, (float64(mx)-sample.Mid8)*z
 	}
-	return lows, highs
+	return true
 }
 
 // floorInt is int(math.Floor(v)) for the sample position of a screen
@@ -186,18 +197,25 @@ func (c *Controller) stabFrame(a *anaState, s *sv, f *sample.Frame) {
 		return // tested already
 	}
 	a.stabAt = now
-	lows, highs := screenExtremes(f, s, src, stabCols)
-	if lows == nil {
+	if a.stabBuf[0] == nil {
+		for i := range a.stabBuf {
+			a.stabBuf[i] = make([]float64, 2*stabCols)
+		}
+	}
+	buf := a.stabBuf[0] // the one the last tested capture is not in
+	lows, highs := buf[:stabCols:stabCols], buf[stabCols:]
+	if !screenExtremes(f, s, src, lows, highs) {
 		return
 	}
+	a.stabBuf[0], a.stabBuf[1] = a.stabBuf[1], a.stabBuf[0]
 	if a.stabLows != nil {
 		win := max(f.WinPoints, 1)
 		slack := max(1, int(math.Round(6*float64(stabCols)/float64(win))))
 		ok := analysis.RepeatsBand(a.stabLows, a.stabHighs, lows, highs, 0.25, slack)
-		a.stabRes = append(a.stabRes, ok)
-		if len(a.stabRes) > stabN {
-			a.stabRes = a.stabRes[len(a.stabRes)-stabN:]
+		if len(a.stabRes) >= stabN { // the oldest out, in place
+			a.stabRes = a.stabRes[:copy(a.stabRes, a.stabRes[len(a.stabRes)-stabN+1:])]
 		}
+		a.stabRes = append(a.stabRes, ok)
 	}
 	a.stabLows, a.stabHighs = lows, highs
 }
@@ -584,7 +602,7 @@ func (c *Controller) repeatCaption(s *sv) (string, wsview.Col) {
 	c.amu.Lock()
 	nOK, n, stable, known := stabVerdict(&c.ana)
 	c.amu.Unlock()
-	caption, capCol := fmt.Sprintf("trigger source C%d", src+1), wsview.Text
+	caption, capCol := join("trigger source C", itoa(src+1)), wsview.Text
 	switch {
 	case !s.chDisp[src]:
 		caption, capCol = caption+" is off", wsview.Warn
@@ -610,20 +628,20 @@ func (c *Controller) repeatBrief(s *sv) (string, wsview.Col) {
 	c.amu.Lock()
 	nOK, n, stable, known := stabVerdict(&c.ana)
 	c.amu.Unlock()
-	name := fmt.Sprintf("CH%d", src+1)
+	name := join("CH", itoa(src+1))
 	switch {
 	case !s.chDisp[src]:
-		return "Trigger source " + name + " is off", wsview.Warn
+		return join("Trigger source ", name, " is off"), wsview.Warn
 	case s.stacking || s.st.AcqMode == engine.AcqAverage:
-		return name + " · averaging", wsview.Text
+		return join(name, " · averaging"), wsview.Text
 	case !s.st.Running && !known:
-		return name + " · stopped", wsview.Text
+		return join(name, " · stopped"), wsview.Text
 	case !known:
-		return name + " · checking that it repeats", wsview.Text
+		return join(name, " · checking that it repeats"), wsview.Text
 	case stable:
-		return fmt.Sprintf("%s repeats · %d of %d captures", name, nOK, n), wsview.Text
+		return join(name, " repeats · ", itoa(nOK), " of ", itoa(n), " captures"), wsview.Text
 	}
-	return fmt.Sprintf("%s does not repeat · %d of %d captures", name, nOK, n), wsview.Warn
+	return join(name, " does not repeat · ", itoa(nOK), " of ", itoa(n), " captures"), wsview.Warn
 }
 
 // cmpPane builds the COMPARE pane.
@@ -636,10 +654,11 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 	_, _, stable, known := stabVerdict(&c.ana)
 	diffs := c.ana.refDiff
 	c.amu.Unlock()
-	p.Caption, p.CapCol = c.repeatCaption(s)
 	t := c.texts()
 	if t.frame {
 		p.Caption, p.CapCol = c.repeatBrief(s)
+	} else {
+		p.Caption, p.CapCol = c.repeatCaption(s)
 	}
 	sel := clampInt(s.ui.cmpRow, 0, numCmpRows-1)
 	for i := range numCmpRows {
@@ -669,31 +688,31 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 				}
 				r.Extra, r.ExtraCol = "mask from the live captures after it", wsview.Dim
 			default:
-				r.Info, r.InfoCol = fmt.Sprintf("depth %d captures of C%d", s.stackN, src+1), wsview.Dim
+				r.Info, r.InfoCol = join("depth ", itoa(s.stackN), " captures of C", itoa(src+1)), wsview.Dim
 				r.Extra, r.ExtraCol = "F5 again: average, store REF A, build the mask, test raw", wsview.Dim
 			}
 		case cmpRefA, cmpRefB:
 			k := i - cmpRefA
-			r.Name = fmt.Sprintf("REF %c", 'A'+k)
+			r.Name = [2]string{"REF A", "REF B"}[k]
 			if !s.refHas[k] {
 				r.Info, r.InfoCol = "empty", wsview.Dim
 			} else {
 				c.mu.Lock()
 				ref := c.refs[k]
 				c.mu.Unlock()
-				r.Info = fmt.Sprintf("C1+C2 %s %s", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), si(ref.tdiv, "s"))
-				r.Info += choose(s.refShow[k], "  shown", "  hidden")
+				r.Info = join("C1+C2 ", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), " ", si(ref.tdiv, "s"))
+				r.Info = join(r.Info, choose(s.refShow[k], "  shown", "  hidden"))
 				if t.frame {
-					r.Info = choose(s.refShow[k], "Shown", "Hidden") + fmt.Sprintf(" · %s/div · %s/div", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), si(ref.tdiv, "s"))
+					r.Info = join(choose(s.refShow[k], "Shown", "Hidden"), " · ", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), "/div · ", si(ref.tdiv, "s"), "/div")
 				}
 				d := diffs[k] //nolint:gosec // G602: k is 0 or 1 (REF A, REF B), diffs is [2]
 				switch {
 				case d.why != "":
 					r.Extra = d.why
 				case d.ok:
-					r.Extra = fmt.Sprintf("max|d| %s  rms %s  %.1f%% in 0.5div", si(d.max, "V"), si(d.rms, "V"), d.pct)
+					r.Extra = join("max|d| ", si(d.max, "V"), "  rms ", si(d.rms, "V"), "  ", fixed(d.pct, 1), "% in 0.5div")
 					if t.frame {
-						r.Extra = fmt.Sprintf("Max |Δ| %s · RMS %s · %.1f%% within 0.5 div", qty(d.max, "V", 3), qty(d.rms, "V", 3), d.pct)
+						r.Extra = join("Max |Δ| ", qty(d.max, "V", 3), " · RMS ", qty(d.rms, "V", 3), " · ", fixed(d.pct, 1), "% within 0.5 div")
 					}
 				}
 			}
@@ -716,7 +735,7 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 		p.Rows[i] = r
 	}
 	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "row"}, wsview.Seg{Key: ctlPush, Job: "row action"})
-	p.Again = "F5 again: " + c.cmpAgainText(s)
+	p.Again = join("F5 again: ", c.cmpAgainText(s))
 	return p
 }
 

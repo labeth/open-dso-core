@@ -2,7 +2,12 @@
 
 package render
 
-import "github.com/labeth/open-dso-core/design"
+import (
+	"strings"
+	"sync"
+
+	"github.com/labeth/open-dso-core/design"
+)
 
 // The instrument frame's text (design-system.md, Typography): Noto Sans and
 // Noto Sans Mono rasterised at 11 to 13 px with 4-bit coverage
@@ -91,6 +96,36 @@ func fitText(s string, w int, f Face) string {
 	if UIWidth(s, f) <= w {
 		return s
 	}
+	fitTexts.Lock()
+	defer fitTexts.Unlock()
+	if t, ok := fitTexts.m[fitKey{s, w, f}]; ok {
+		return t
+	}
+	t := strings.Clone(cutTextUI(s, w, f))
+	if len(fitTexts.m) >= shTextsMax {
+		clear(fitTexts.m)
+	}
+	// s may be a buffer's bytes (bstr): the key is a copy
+	fitTexts.m[fitKey{strings.Clone(s), w, f}] = t
+	return t
+}
+
+// fitTexts keeps the cut texts by all that makes them: the same few are cut
+// again at every picture.
+var fitTexts = struct {
+	sync.Mutex
+	m map[fitKey]string
+}{m: map[fitKey]string{}}
+
+type fitKey struct {
+	s string
+	w int
+	f Face
+}
+
+// cutTextUI is s, wider than w in face f, cut to it with "…" after it.
+// TRLC-LINKS: REQ-DSO-021
+func cutTextUI(s string, w int, f Face) string {
 	ell := UIWidth("…", f)
 	ft := uiFace(f)
 	x := 0
@@ -103,6 +138,64 @@ func fitText(s string, w int, f Face) string {
 		}
 	}
 	return s
+}
+
+// uiTextBig is UIText k times as large, for a view's one big reading: the
+// coverage is interpolated between a face's pixels and its edge drawn a
+// pixel wide, so the strokes stay smooth, not k×k blocks.
+// TRLC-LINKS: REQ-DSO-021
+func uiTextBig(sf Canvas, x, y int, s string, c Color, f Face, k int) int {
+	if k <= 1 {
+		return UIText(sf, x, y, s, c, f)
+	}
+	ft := uiFace(f)
+	for _, r := range s {
+		g := ft.Glyph(r)
+		if g == nil {
+			continue
+		}
+		w, h, cov := int(g.W), int(g.H), g.Coverage()
+		at := func(cx, cy int) int {
+			if cx < 0 || cy < 0 || cx >= w || cy >= h {
+				return 0
+			}
+			return int(cov[cy*w+cx])
+		}
+		// Pixel centres in units of 1/2k of a face pixel, from the centre of
+		// the glyph's first one; a face pixel's spread goes a half past it.
+		gx, gy, d := x+k*int(g.X), y+k*int(g.Y), 2*k
+		for py := -k / 2; py < k*h+k/2; py++ {
+			v := 2*py + 1 - k
+			cy := floorDiv(v, d)
+			fy := v - cy*d
+			for px := -k / 2; px < k*w+k/2; px++ {
+				u := 2*px + 1 - k
+				cx := floorDiv(u, d)
+				fx := u - cx*d
+				a := (at(cx, cy)*(d-fx)+at(cx+1, cy)*fx)*(d-fy) + (at(cx, cy+1)*(d-fx)+at(cx+1, cy+1)*fx)*fy
+				// half covered is the edge: k times as steep about it
+				a = 8 + (a*k-15*k*d*d/2)/(d*d)
+				switch {
+				case a <= 0:
+				case a >= 15:
+					sf.SetPixel(gx+px, gy+py, c)
+				default:
+					sf.SetPixel(gx+px, gy+py, blend(sf.At(gx+px, gy+py), c, uint32(a)))
+				}
+			}
+		}
+		x += k * int(g.Adv)
+	}
+	return x
+}
+
+// floorDiv is a/b rounded down, b positive.
+// TRLC-LINKS: REQ-DSO-021
+func floorDiv(a, b int) int {
+	if a < 0 {
+		return -((b - 1 - a) / b)
+	}
+	return a / b
 }
 
 // drawUIGlyph draws glyph g's coverage with its top-left at (x, y).

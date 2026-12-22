@@ -54,7 +54,7 @@ func hudWaitAfter(tdivS float64) time.Duration {
 // only, so past hudWaitAfter without a published frame the held frame's
 // TRIG'd state no longer describes now.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-168
-func (c *Controller) fillHUDWait(hud *render.HUD, st instrument.Stats) {
+func (c *Controller) fillHUDWait(hud *render.HUD, st *instrument.Stats) {
 	pa, ok := c.eng.(hudPublishAge)
 	if !ok || !st.Running {
 		return
@@ -70,7 +70,7 @@ func (c *Controller) fillHUDWait(hud *render.HUD, st instrument.Stats) {
 // as a comparator's code is drawn from its volts at the BNC, and not at all
 // while the comparator was never set.
 // TRLC-LINKS: REQ-DSO-098, REQ-DSO-168
-func (c *Controller) fillHUDLevel(hud *render.HUD, st instrument.Stats) {
+func (c *Controller) fillHUDLevel(hud *render.HUD, st *instrument.Stats) {
 	src := st.TrigSource
 	if src < 0 || src >= hud.NumChans || hud.Ch[src].VdivV <= 0 {
 		return
@@ -78,14 +78,14 @@ func (c *Controller) fillHUDLevel(hud *render.HUD, st instrument.Stats) {
 	k := hud.Ch[src]
 	probe := max(k.Probe, 1)
 	if lm, ok := c.lv.(hudLevelMarker); ok {
-		v, set := lm.TrigLevelBNCIn(st, src)
+		v, set := lm.TrigLevelBNCIn(*st, src)
 		if set {
 			hud.TrigLvlDiv = (v + k.OffV) / k.VdivV
 			hud.TrigLvlV = v * probe
 		}
 		return
 	}
-	v := c.lv.TrigLevelOrIn(st, 0, src)
+	v := c.lv.TrigLevelOrIn(*st, 0, src)
 	hud.TrigLvlV = v
 	hud.TrigLvlDiv = (v/probe + k.OffV) / k.VdivV
 }
@@ -93,17 +93,13 @@ func (c *Controller) fillHUDLevel(hud *render.HUD, st instrument.Stats) {
 // fillHUDOverlays are the zones and the mask the test draws, the serial
 // trigger's match and the display invert of each channel.
 // TRLC-LINKS: REQ-DSO-014, REQ-DSO-168, REQ-DSO-212
-func (c *Controller) fillHUDOverlays(hud *render.HUD, st instrument.Stats) {
-	if sc, ok := c.eng.(hudSerialConfig); ok {
+func (c *Controller) fillHUDOverlays(hud *render.HUD, s *sv) {
+	st := &s.st
+	if sc, ok := c.eng.(hudSerialConfig); ok && hud.SerialArmed { // shown with the armed trigger alone
 		hud.SerialMatch = SerialMatchText(sc.SerialConfig())
 	}
-	c.mu.Lock()
-	inv := c.inverter
-	c.mu.Unlock()
-	if inv != nil {
-		for ch := range min(hud.NumChans, len(hud.Ch)) {
-			hud.Ch[ch].Inv = inv.IsInverted(ch)
-		}
+	for ch := range min(hud.NumChans, s.nch) {
+		hud.Ch[ch].Inv = s.inv[ch]
 	}
 	hud.ZoneMode, hud.ZoneSkip = st.ZoneMode, st.ZoneSkip
 	if zs, ok := c.eng.(hudZones); ok && st.ZoneCount > 0 {
@@ -126,7 +122,7 @@ func (c *Controller) fillHUDOverlays(hud *render.HUD, st instrument.Stats) {
 // choose) and gives the view its curve; leaving the view disarms only the
 // arming the view made, so a sweep the web armed goes on.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-224
-func (c *Controller) fillHUDBode(hud *render.HUD, st instrument.Stats) {
+func (c *Controller) fillHUDBode(hud *render.HUD, st *instrument.Stats) {
 	b, ok := c.eng.(hudBode)
 	if !ok {
 		return

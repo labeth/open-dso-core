@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// sig64 hashes as hash/fnv's FNV-1a: strings, bytes and words alike.
+// sig64 hashes as hash/fnv's FNV-1a: strings and words alike.
 // TRLC-LINKS: REQ-DSO-211
 func TestSig64IsFNV1a(t *testing.T) {
 	ref := fnv.New64a()
@@ -22,8 +22,6 @@ func TestSig64IsFNV1a(t *testing.T) {
 		}
 		ref.Write(b[:])
 		h.u64(v)
-		ref.Write([]byte{1, 2, 250})
-		h.bytes([]byte{1, 2, 250})
 		if uint64(h) != ref.Sum64() {
 			t.Fatalf("after %q: sig64 %#x, fnv %#x", s, uint64(h), ref.Sum64())
 		}

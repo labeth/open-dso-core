@@ -796,9 +796,10 @@ func BenchmarkScreenExtremes(b *testing.B) {
 		f.Codes8(1)[i] = f.Codes8(0)[i]
 	}
 	s := &sv{nch: 2, probe: [maxChans]float64{1, 1}, vert: [maxChans]vstep{testLadder[10], testLadder[10]}}
+	lows, highs := make([]float64, stabCols), make([]float64, stabCols)
 	for b.Loop() {
-		screenExtremes(f, s, 0, stabCols)
-		screenExtremes(f, s, 1, stabCols)
+		screenExtremes(f, s, 0, lows, highs)
+		screenExtremes(f, s, 1, lows, highs)
 	}
 }
 

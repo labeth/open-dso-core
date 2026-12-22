@@ -115,19 +115,19 @@ func TestVisualLongFrameFits(t *testing.T) {
 		sf := NewImage565(m800)
 		visDrawBus(sf, a, decode.Result{OK: true, Proto: "canfd", Spans: spans})
 		// the frame's row: nothing past the area, and a gap before the count
-		y0 := a.y0 + 4
+		y0, cx := a.y0, a.x0+a.w-visX-UIWidth("×1", fMono)
 		last, countX := -1, -1
 		for x := range W {
-			for y := y0; y < y0+8; y++ {
+			for y := y0; y < y0+visRowH; y++ {
 				o := (y*W + x) * 2
 				if sf.Pix[o] != 0 || sf.Pix[o+1] != 0 {
-					if x >= a.w {
+					switch {
+					case x >= a.w:
 						t.Fatalf("menu %d: pixel (%d,%d) past the area's %d columns", menu, x, y, a.w)
-					}
-					if x >= a.w-12-2*6 && countX < 0 {
-						countX = x
-					} else if countX < 0 {
+					case x < cx:
 						last = x
+					case countX < 0:
+						countX = x
 					}
 				}
 			}

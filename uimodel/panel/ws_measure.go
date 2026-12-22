@@ -5,7 +5,7 @@ package panel
 import (
 	"fmt"
 	"math"
-	"strconv"
+	"slices"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -84,11 +84,35 @@ func (c *Controller) seedMeas() {
 	c.toastLocked("Measuring Vpp and Freq - the Measure key picks others", 1800*time.Millisecond)
 }
 
-// statKey is what the statistics depend on: a change starts them again.
+// statK is what the statistics depend on, compared as a value (floats by
+// their bits): a change starts them again. The readouts chosen are compared
+// beside it (anaState.statMeas).
+type statK struct {
+	cpl                    [maxChans]int
+	zoom                   [maxChans]int
+	vdiv, rng, probe, offV [maxChans]uint64
+	inv                    [maxChans]bool
+	tdiv                   uint64
+	src, trigType          int
+	rising                 bool
+	trigLevel              instrument.TrigLevelSaved
+	acq, avgs, eres        int
+	set                    bool // false: none taken yet
+}
+
+// statKey is the statistics' dependencies now.
 // TRLC-LINKS: REQ-DSO-217
-func statKey(s *sv) string {
-	return fmt.Sprint(s.vert, s.probe, s.cpl, s.offV, s.st.TdivS, s.st.TrigSource, s.st.TrigRising, s.st.TrigType,
-		s.trigSaved, s.st.AcqMode, s.st.AvgCount, s.st.EresLen, s.meas, s.inv)
+func statKey(s *sv) statK {
+	b := math.Float64bits
+	k := statK{
+		cpl: s.cpl, inv: s.inv, tdiv: b(s.st.TdivS), src: s.st.TrigSource, trigType: s.st.TrigType, rising: s.st.TrigRising,
+		trigLevel: s.trigSaved, acq: s.st.AcqMode, avgs: s.st.AvgCount, eres: s.st.EresLen, set: true,
+	}
+	for ch := range s.nch {
+		k.zoom[ch], k.vdiv[ch], k.rng[ch] = s.vert[ch].zoom, b(s.vert[ch].vdiv), b(s.vert[ch].rng)
+		k.probe[ch], k.offV[ch] = b(s.probe[ch]), b(s.offV[ch])
+	}
+	return k
 }
 
 // statPopKey is what a population of readings was taken at, to name what a
@@ -171,7 +195,7 @@ func measVals(a *anaState, s *sv, f *sample.Frame, need [maxChans]bool) {
 		if !need[ch] {
 			continue
 		}
-		m := measureCh(f, s, ch)
+		m := measureCh(&a.couple, f, s, ch)
 		if m == nil {
 			continue
 		}
@@ -220,13 +244,13 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 	if s.curOn && s.curType == 0 {
 		a.curV, a.curOK = cursorTraceVolts(f, s)
 	}
-	if k := statKey(s); k != a.statKey {
+	if k := statKey(s); k != a.statKey || !slices.Equal(a.statMeas, s.meas) {
 		pop := statPopOf(s)
 		a.statWhy = ""
-		if a.statKey != "" {
+		if a.statKey.set {
 			a.statWhy = pop.changed(&a.statPop)
 		}
-		a.statKey, a.statPop = k, pop
+		a.statKey, a.statPop, a.statMeas = k, pop, s.meas
 		if a.statSkip = a.statWhy != "" && s.st.Running; !a.statSkip || a.statFed != keyOf(f) {
 			a.statFed = frameKey{}
 		} // else the frame on screen is from before the change, already counted
@@ -503,33 +527,40 @@ func cursorVolts(s *sv, ch int) (va, vb float64) {
 	return cursorVoltAt(s, s.curY[0], ch), cursorVoltAt(s, s.curY[1], ch)
 }
 
+// What the pane says with the cursors off, shared by every view: not to be
+// changed.
+var (
+	cursorsOffLines = []wsview.Span{
+		{Text: "CURSORS OFF", Col: wsview.Dim},
+		{Text: "Push Adjust: time cursors", Col: wsview.Dim},
+		{Text: "then Adjust moves A,", Col: wsview.Dim},
+		{Text: "Position moves B.", Col: wsview.Dim},
+	}
+	cursorsOffFacts = []wsview.Fact{{Name: "Cursors", Value: "Off"}, {Name: "Push Adjust", Value: "Time cursors"}}
+)
+
 // cursorLines is the MEASURE pane's cursor block.
 // TRLC-LINKS: REQ-DSO-217
 func cursorLines(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsview.Span {
 	switch {
 	case !s.curOn:
-		return []wsview.Span{
-			{Text: "CURSORS OFF", Col: wsview.Dim},
-			{Text: "Push Adjust: time cursors", Col: wsview.Dim},
-			{Text: "then Adjust moves A,", Col: wsview.Dim},
-			{Text: "Position moves B.", Col: wsview.Dim},
-		}
+		return cursorsOffLines
 	case s.curType == 0:
 		ta, tb := cursorTimes(s)
 		dt := math.Abs(tb - ta)
 		out := []wsview.Span{
 			{Text: "CURSORS TIME", Col: wsview.Amber},
-			{Text: "A " + sgnSI(ta, "s") + "  B " + sgnSI(tb, "s"), Col: wsview.Text},
+			{Text: join("A ", sgnSI(ta, "s"), "  B ", sgnSI(tb, "s")), Col: wsview.Text},
 		}
 		inv := "---"
 		if dt > 0 {
 			inv = si(1/dt, "Hz")
 		}
-		out = append(out, wsview.Span{Text: "dt " + si(dt, "s") + "  1/dt " + inv, Col: wsview.Amber})
+		out = append(out, wsview.Span{Text: join("dt ", si(dt, "s"), "  1/dt ", inv), Col: wsview.Amber})
 		for ch := range s.nch {
 			if s.chDisp[ch] && liveOK[ch] {
 				out = append(out, wsview.Span{
-					Text: fmt.Sprintf("C%d A %s  B %s", ch+1, si(liveV[ch][0], "V"), si(liveV[ch][1], "V")),
+					Text: join("C", itoa(ch+1), " A ", si(liveV[ch][0], "V"), "  B ", si(liveV[ch][1], "V")),
 					Col:  wsview.ChanCol(ch),
 				})
 			}
@@ -542,8 +573,8 @@ func cursorLines(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 			continue
 		}
 		va, vb := cursorVolts(s, ch)
-		out = append(out, wsview.Span{Text: fmt.Sprintf("C%d A %s  B %s", ch+1, si(va, "V"), si(vb, "V")), Col: wsview.ChanCol(ch)},
-			wsview.Span{Text: "   dV " + si(math.Abs(vb-va), "V"), Col: wsview.Amber})
+		out = append(out, wsview.Span{Text: join("C", itoa(ch+1), " A ", si(va, "V"), "  B ", si(vb, "V")), Col: wsview.ChanCol(ch)},
+			wsview.Span{Text: join("   dV ", si(math.Abs(vb-va), "V")), Col: wsview.Amber})
 	}
 	return out
 }
@@ -554,7 +585,7 @@ func cursorLines(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-319, REQ-DSO-311
 func cursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsview.Fact {
 	if !s.curOn {
-		return []wsview.Fact{{Name: "Cursors", Value: "Off"}, {Name: "Push Adjust", Value: "Time cursors"}}
+		return cursorsOffFacts
 	}
 	if s.curType == 0 {
 		ta, tb := cursorTimes(s)
@@ -577,9 +608,9 @@ func cursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 				v = liveV[ch][1] - liveV[ch][0]
 			}
 			if dv != "" {
-				dv += "  "
+				dv = join(dv, "  ")
 			}
-			dv += "CH" + strconv.Itoa(ch+1) + " " + qty(v, "V", 3)
+			dv = join(dv, "CH", itoa(ch+1), " ", qty(v, "V", 3))
 		}
 		if dv != "" {
 			out = append(out, wsview.Fact{Name: "ΔV", Value: dv})
@@ -592,9 +623,9 @@ func cursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 			continue
 		}
 		va, vb := cursorVolts(s, ch)
-		name := "CH" + strconv.Itoa(ch+1)
-		out = append(out, wsview.Fact{Name: name + " A · B", Value: qty(va, "V", 3) + " · " + qty(vb, "V", 3), Col: wsview.ChanCol(ch)},
-			wsview.Fact{Name: name + " ΔV", Value: qty(math.Abs(vb-va), "V", 3), Col: wsview.Amber})
+		name := join("CH", itoa(ch+1))
+		out = append(out, wsview.Fact{Name: join(name, " A · B"), Value: join(qty(va, "V", 3), " · ", qty(vb, "V", 3)), Col: wsview.ChanCol(ch)},
+			wsview.Fact{Name: join(name, " ΔV"), Value: qty(math.Abs(vb-va), "V", 3), Col: wsview.Amber})
 	}
 	return out
 }
@@ -641,7 +672,8 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		now, mean, mn, mx, sd float64
 		cnt                   int
 	}
-	rows := make([]rowv, 0, len(s.meas))
+	var rowBuf [maxMeasItems]rowv
+	rows := rowBuf[:0]
 	for _, it := range s.meas {
 		r := rowv{it: it, now: math.NaN(), mean: math.NaN(), mn: math.NaN(), mx: math.NaN(), sd: math.NaN()}
 		if v, ok := a.statLast[it]; ok {
@@ -659,9 +691,9 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	liveV, liveOK := a.curV, a.curOK
 	c.amu.Unlock()
 	if u.measAll {
-		p.Caption = "all values, " + bothChannels(s.nch) + " (live)"
+		p.Caption = join("all values, ", bothChannels(s.nch), " (live)")
 		if t.frame {
-			p.Caption, p.Right = "Live · "+bothChannels(s.nch), ""
+			p.Caption, p.Right = join("Live · ", bothChannels(s.nch)), ""
 		}
 		allValueRows(s, t, p, all, allOK)
 	} else {
@@ -672,13 +704,13 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		if n > 0 && statAt.After(u.statT) {
 			span = statAt.Sub(u.statT).Seconds()
 		}
-		p.Caption = fmt.Sprintf("statistics  N %d  over %.1f s", n, span)
+		p.Caption = join("statistics  N ", itoa(n), "  over ", fixed(span, 1), " s")
 		if t.frame {
 			p.Right = ""
-			p.Caption = fmt.Sprintf("N %d · %.1f s", n, span)
+			p.Caption = join("N ", itoa(n), " · ", fixed(span, 1), " s")
 			switch {
 			case why != "" && (n < 2 || s.now.Sub(u.statT) < statNewFor):
-				p.Caption, p.CapCol = "New population · "+why, wsview.Amber
+				p.Caption, p.CapCol = join("New population · ", why), wsview.Amber
 			case n == 0:
 				p.Caption = "Waiting for a reading"
 			}
@@ -699,9 +731,9 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 				sdev = ft(r.it.param, r.sd)
 			}
 			p.Stats = append(p.Stats, wsview.StatRow{
-				Name: name + strconv.Itoa(r.it.ch+1) + " " + measParams[r.it.param].short,
+				Name: join(name, itoa(r.it.ch+1), " ", measParams[r.it.param].short),
 				Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now), Mean: ft(r.it.param, r.mean),
-				Min: ft(r.it.param, r.mn), Max: ft(r.it.param, r.mx), Sdev: sdev, N: strconv.Itoa(r.cnt),
+				Min: ft(r.it.param, r.mn), Max: ft(r.it.param, r.mx), Sdev: sdev, N: itoa(r.cnt),
 			})
 		}
 	}
@@ -714,13 +746,13 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		if s.st.MaskFail > 0 {
 			col = wsview.Stop
 		}
-		p.MaskLine = wsview.Span{Text: fmt.Sprintf("MASK pass %d fail %d", s.st.MaskPass, s.st.MaskFail), Col: col}
+		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail))), Col: col}
 	}
 	next := "Time"
 	if s.curOn {
-		next = []string{"Time", "Volts", "off"}[1+s.curType]
+		next = [...]string{"Time", "Volts", "off"}[1+s.curType]
 	}
-	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "cursor A"}, wsview.Seg{Key: ctlPush, Job: "cursors " + next})
+	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "cursor A"}, wsview.Seg{Key: ctlPush, Job: join("cursors ", next)})
 	p.Again = "F4 again: All values"
 	if u.measAll {
 		p.Again = "F4 again: Statistics"

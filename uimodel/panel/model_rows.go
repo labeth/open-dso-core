@@ -313,6 +313,14 @@ func nsLadderStep(cur float64, n int) float64 {
 	return cur
 }
 
+// timeQualLadder is 10 ns to 10 s in 1-2-5 steps.
+var timeQualLadder = func() (l []float64) {
+	for d := 10e-9; d <= 10.0001; d *= 10 {
+		l = append(l, d, 2*d, 5*d)
+	}
+	return l[: len(l)-2 : len(l)-2]
+}()
+
 // timeQualRow is a pulse-width or slope-time row: seconds, 10 ns..10 s,
 // stepped on the 1-2-5 ladder, typed values exact.
 // TRLC-LINKS: REQ-DSO-212
@@ -325,13 +333,7 @@ func timeQualRow(id, label string, val func(*sv) float64, setNs func(*Controller
 		setN: func(c *Controller, v float64) error { return setNs(c, v*1e9) },
 	}
 	r.stepN = func(c *Controller, n int) error { return setNs(c, nsLadderStep(val(c.snap()), n)) }
-	r.ladder = func(*sv) []float64 {
-		var l []float64
-		for d := 10e-9; d <= 10.0001; d *= 10 {
-			l = append(l, d, 2*d, 5*d)
-		}
-		return l[:len(l)-2]
-	}
+	r.ladder = func(*sv) []float64 { return timeQualLadder }
 	return r
 }
 
@@ -549,14 +551,14 @@ func chanRows(ch int) []*row {
 		val:  func(s *sv) float64 { return s.vdivTip(ch) },
 		fmtN: siFmt("V"),
 		lim: func(s *sv) (float64, float64) {
-			l := s.ladder[ch]
+			l := s.tipLadder(ch)
 			if len(l) == 0 { // a channel the scope does not have
 				return 0, 0
 			}
 			return l[0], l[len(l)-1]
 		},
 		step:   constStep(0),
-		ladder: func(s *sv) []float64 { return s.ladder[ch] },
+		ladder: func(s *sv) []float64 { return s.tipLadder(ch) },
 		stepN:  func(c *Controller, n int) error { return c.stepVdiv(ch, n) },
 		def: func(c *Controller) error {
 			return c.setVdivPos(ch, ladderPos(c.ladder(ch), defaultVdivV))

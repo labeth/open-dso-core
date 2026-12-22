@@ -26,9 +26,9 @@ func TestMeasureInvertedEnvelopeDuty(t *testing.T) {
 		f.Codes8(0)[2*b], f.Codes8(0)[2*b+1] = v, v
 	}
 	s := &sv{nch: 2, probe: [maxChans]float64{1, 1}, vert: [maxChans]vstep{testLadder[10], testLadder[10]}, hasInv: true}
-	plain := measureCh(f, s, 0)
+	plain := measureCh(new([]uint8), f, s, 0)
 	s.inv[0] = true
-	inv := measureCh(f, s, 0)
+	inv := measureCh(new([]uint8), f, s, 0)
 	if plain == nil || inv == nil || math.Abs(plain.Duty-30) > 2 || math.Abs(inv.Duty-70) > 2 {
 		t.Fatalf("duty: plain %v, inverted %v", plain, inv)
 	}

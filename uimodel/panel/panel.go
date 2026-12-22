@@ -218,13 +218,15 @@ type Controller struct {
 	cpd      [maxChans]atomic.Uint64
 	showMeas bool
 	meas     []measItem // the chosen readouts (at most maxMeasItems)
-	viewMode int        // 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram (the VIEW tab's View)
-	mathMode int        // 0 = off, 1 = C1+C2, 2 = C1-C2, 3 = C2-C1, 4 = C1×C2
-	fftSrc   int        // the channel SPECTRUM and the spectrogram analyse
-	peakN    int        // the peaks SPECTRUM lists (VIEW tab Peaks listed)
-	mathCh   [2]int     // the channels math combines (A, B)
-	xyCh     [2]int     // the channels X-Y plots (X, Y)
-	inverter Inverter   // the display invert (SCPI Cn:INVS state); nil without one
+	// measNames are their names as last made (measLabelsOf)
+	measNames atomic.Pointer[measLabels]
+	viewMode  int      // 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram (the VIEW tab's View)
+	mathMode  int      // 0 = off, 1 = C1+C2, 2 = C1-C2, 3 = C2-C1, 4 = C1×C2
+	fftSrc    int      // the channel SPECTRUM and the spectrogram analyse
+	peakN     int      // the peaks SPECTRUM lists (VIEW tab Peaks listed)
+	mathCh    [2]int   // the channels math combines (A, B)
+	xyCh      [2]int   // the channels X-Y plots (X, Y)
+	inverter  Inverter // the display invert (SCPI Cn:INVS state); nil without one
 
 	// Per-frame analysis for the panes (OnFrame), guarded by amu. Lock order:
 	// amu may be taken without mu held only; mu may be taken under amu.
@@ -238,7 +240,7 @@ type Controller struct {
 	apiDepth       int       // a remote action is running: it leaves the LCD's menus alone
 	page           pageClaim // a stream the web page asked for (page_stream.go), guarded by mu
 	ledWord        uint16    // the lamp word lit
-	ledLit         string    // the lamps lit, by name
+	ledLit         lampKey   // the lamps lit
 	ledSet         bool
 	lastSetup      int               // the slot last saved or recalled (Save/Recall lamp)
 	lastSetupPrint string            // the settings then (a store without setupCurrent)

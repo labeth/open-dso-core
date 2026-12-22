@@ -326,6 +326,7 @@ const maxMeasItems = 12
 // front-end reads use their own thread-safe getters. Rows read sv alone, so
 // building a view never re-enters c.mu.
 type sv struct {
+	ctl    *Controller // whose state it is (nil: made by hand)
 	now    time.Time
 	st     instrument.Stats
 	hw     Hardware
@@ -333,10 +334,9 @@ type sv struct {
 	sndRow soundRowInfo  // and what its rows show
 
 	fe       bool
-	nch      int                 // the scope's channels
-	vert     [maxChans]vstep     // each channel's V/div step
-	ladder   [maxChans][]float64 // each channel's V/div ladder at the probe tip
-	offRange [maxChans]float64   // each channel's offset range (±) at the BNC
+	nch      int               // the scope's channels
+	vert     [maxChans]vstep   // each channel's V/div step
+	offRange [maxChans]float64 // each channel's offset range (±) at the BNC
 	probe    [maxChans]float64
 	cpl      [maxChans]int
 	offV     [maxChans]float64 // requested input-referred offset volts
@@ -416,7 +416,7 @@ type sv struct {
 	maskN, maskTol int
 	maskBusy       bool
 	maskMsg        string
-	meas           []measItem
+	meas           []measItem // the controller's own list: never changed in place, replaced whole or appended to
 	fftSrc         int
 	peakN          int
 	stackN         int
@@ -442,6 +442,17 @@ type sv struct {
 func (s *sv) vdivTip(ch int) float64 {
 	ch = s.chOf(ch)
 	return s.vert[ch].vdiv * s.probe[ch]
+}
+
+// tipLadder is channel ch's V/div ladder at the probe tip; none for a
+// channel the scope does not have. It is read when a row asks: the V/div
+// rows alone show it, and the front end builds it anew at each call.
+// TRLC-LINKS: REQ-DSO-212
+func (s *sv) tipLadder(ch int) []float64 {
+	if s.ctl == nil || ch < 0 || ch >= s.nch {
+		return nil
+	}
+	return s.ctl.tipLadder(ch)
 }
 
 // chOf is channel number x on this scope: x itself for one of its
@@ -481,7 +492,7 @@ func matchTokens(s *sv) []string {
 // matchText is the match as written: "55 AA", or "any byte".
 // TRLC-LINKS: REQ-DSO-214
 func matchText(s *sv) string {
-	t := strings.Join(matchTokens(s), " ")
+	t := join1(matchTokens(s))
 	if t == "" {
 		return "any byte"
 	}

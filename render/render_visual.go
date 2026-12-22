@@ -42,12 +42,12 @@ func drawVisualPane(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	}
 	fillRect(sf, 0, p.y0, p.w, p.h, colBG)
 	if hud.DecProto == 0 || f == nil {
-		DrawText(sf, 8, p.y0+8, "VISUAL  no bus decoded: AUTO finds one", colDim, 1)
+		UIText(sf, 8, p.y0+4, "VISUAL  no bus decoded: AUTO finds one", cDim, fSans)
 		return
 	}
 	res := decodeFrame(f, hud)
 	if !res.OK {
-		DrawText(sf, 8, p.y0+8, "VISUAL  "+protoNames[hud.DecProto%len(protoNames)]+": "+res.Error, colStale, 1)
+		UIText(sf, 8, p.y0+4, "VISUAL  "+protoNames[hud.DecProto%len(protoNames)]+": "+res.Error, cWarnText, fSans)
 		return
 	}
 	n := f.Codes8Len()
@@ -55,12 +55,21 @@ func drawVisualPane(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	if !(dt > 0) && n > 0 {
 		dt = f.Snapshot.TdivS * 14 / float64(n)
 	}
-	a := visArea{x0: 0, y0: p.y0 + 16, w: p.w, h: p.h - 18, n: n, dt: dt}
+	a := visArea{x0: 0, y0: p.y0 + 20, w: p.w, h: p.h - 22, n: n, dt: dt}
 	title, sub := visDrawBus(sf, a, res)
-	DrawText(sf, 8, p.y0+4, "VISUAL  "+title, colInfo, 1)
+	x := UIText(sf, 8, p.y0+2, "VISUAL  "+title, cFg, fSansB)
 	if sub != "" {
-		DrawTextRight(sf, p.w-6, p.y0+4, sub, colDim, 1)
+		UITextRight(sf, p.w-6, p.y0+2, fitText(sub, p.w-6-x-16, fSans), cDim, fSans)
 	}
+}
+
+// The pictures' text starts at column visX; their lines are visRowH apart.
+const visX, visRowH = 14, 17
+
+// visSay says why there is no picture, on the area's middle.
+// TRLC-LINKS: REQ-DSO-281
+func visSay(sf Canvas, a visArea, text string) {
+	UIText(sf, a.x0+visX, textY(fSans, a.y0, a.h), fitText(text, a.w-2*visX, fSans), cDim, fSans)
 }
 
 // visArea is the picture's rectangle and the capture's samples and their interval.
@@ -97,9 +106,10 @@ func visDrawBus(sf Canvas, a visArea, res decode.Result) (string, string) {
 	case p == "lin" || p == "canfd" || p == "can":
 		return strings.ToUpper(p[:3]) + " frames", visDrawFrames(sf, a, res.Spans, p == "lin")
 	case p == "uart":
-		return "Terminal", visDrawText(sf, a, res.Spans)
+		drawShellTerminal(sf, a, res.Spans)
+		return "Terminal", "this capture's text"
 	}
-	DrawText(sf, a.x0+8, a.y0+a.h/2, "no picture for this bus: Packets lists it", colDim, 1)
+	visSay(sf, a, "No picture for this bus: Packets lists it.")
 	return strings.ToUpper(p), ""
 }
 
@@ -179,7 +189,11 @@ func visDrawMIDI(sf Canvas, a visArea, spans []decode.Span) string {
 		return int(float64(wi) * ww), max(2, int(ww)), false
 	}
 	kbH := min(a.h/3, int(ww*5.5))
-	keyTop := a.y0 + a.h - kbH
+	names := 0 // the octaves' names, in a row under the keys
+	if kbH >= 40 {
+		names = 16
+	}
+	keyTop := a.y0 + a.h - names - kbH
 	lit := map[int]int{}
 	for _, e := range ev {
 		if e.on {
@@ -196,9 +210,9 @@ func visDrawMIDI(sf Canvas, a visArea, spans []decode.Span) string {
 	hgt := keyTop - 8 - top
 	for k := range 5 {
 		y := keyTop - 8 - k*hgt/4
-		hline(sf, 0, a.w-1, y, colGrid)
-		if k > 0 {
-			DrawText(sf, 3, y-8, fmtTdiv(span*float64(k)/4)+" before", colDim, 1)
+		hline(sf, 0, a.w-1, y, cGridMaj)
+		if k > 0 && hgt >= 4*16 {
+			UIText(sf, 4, y+1, string(appendQ(nil, span*float64(k)/4, "s", 3, true))+" before", cRuler, fAxis)
 		}
 	}
 	for _, e := range ev {
@@ -233,8 +247,8 @@ func visDrawMIDI(sf Canvas, a visArea, spans []decode.Span) string {
 			c = visChColours[ch&15]
 		}
 		fillRect(sf, x+1, keyTop, w-1, kbH-1, c)
-		if n%12 == 0 && w >= 9 {
-			DrawText(sf, x+1, keyTop+kbH-10, fmt.Sprintf("C%d", n/12-1), rgb(138, 134, 118), 1)
+		if n%12 == 0 && names > 0 {
+			UIText(sf, x+1, keyTop+kbH, "C"+strconv.Itoa(n/12-1), cRuler, fAxis)
 		}
 	}
 	for n := lo; n <= hi; n++ {
@@ -257,7 +271,7 @@ func visDrawMIDI(sf Canvas, a visArea, spans []decode.Span) string {
 		}
 	}
 	if len(ev) == 0 {
-		DrawText(sf, a.w/2-120, a.y0+a.h/3, "this capture holds no push or release", colDim, 1)
+		UITextMid(sf, a.w/2, top+hgt*3/8-8, "This capture holds no push or release.", cDim, fSans)
 	}
 	return fmt.Sprintf("this capture: %d pushed (filled), %d released (hollow)", pushes, releases)
 }
@@ -265,7 +279,8 @@ func visDrawMIDI(sf Canvas, a visArea, spans []decode.Span) string {
 // ---- DMX, LEDs, PS/2, text ----
 
 // visDrawDMX draws the levels of the capture's longest packet (one the
-// record's end cuts short holds fewer slots) as 512 bars, 32 a row.
+// record's end cuts short holds fewer slots) as 512 bars, 32 a row,
+// the row's first slot before it.
 // TRLC-LINKS: REQ-DSO-281
 func visDrawDMX(sf Canvas, a visArea, spans []decode.Span) string {
 	var pkt, cur []int
@@ -287,12 +302,13 @@ func visDrawDMX(sf Canvas, a visArea, spans []decode.Span) string {
 	}
 	keep()
 	if len(pkt) < 2 {
-		DrawText(sf, 8, a.y0+a.h/2, "no whole packet in this capture", colDim, 1)
+		visSay(sf, a, "No whole packet in this capture.")
 		return ""
 	}
-	cw, ch := a.w/32, a.h/16
+	x0 := UIWidth("481", fAxis) + 8
+	cw, ch := (a.w-x0)/32, a.h/16
 	for i := range 512 {
-		x, y := (i%32)*cw, a.y0+(i/32)*ch
+		x, y := x0+(i%32)*cw, a.y0+(i/32)*ch
 		bg := rgb(8, 11, 15)
 		if i+1 < len(pkt) {
 			bg = rgb(16, 24, 32)
@@ -304,8 +320,8 @@ func visDrawDMX(sf Canvas, a visArea, spans []decode.Span) string {
 				fillRect(sf, x+1, y+ch-1-bh, cw-2, bh, rgb(uint8(60+v*7/10), uint8(120+v/4), uint8(230-v/2))) //nolint:gosec // v is a DMX level (Val&0xff): each channel stays in 0..255
 			}
 		}
-		if i%8 == 0 {
-			DrawText(sf, x+2, y+2, strconv.Itoa(i+1), colDim, 1)
+		if i%32 == 0 && ch >= 16 {
+			UITextRight(sf, x0-4, y+(ch-16)/2, strconv.Itoa(i+1), cRuler, fAxis)
 		}
 	}
 	return fmt.Sprintf("start code %02X · %d slots", pkt[0], len(pkt)-1)
@@ -326,7 +342,7 @@ func visDrawLEDs(sf Canvas, a visArea, spans []decode.Span) string {
 		}
 	}
 	if len(frame) < 3 {
-		DrawText(sf, 8, a.y0+a.h/2, "no frame latched in this capture (one ends with its reset)", colDim, 1)
+		visSay(sf, a, "No frame latched in this capture (one ends with its reset).")
 		return ""
 	}
 	leds := len(frame) / 3
@@ -341,7 +357,7 @@ func visDrawLEDs(sf Canvas, a visArea, spans []decode.Span) string {
 		g, r, b := frame[3*i], frame[3*i+1], frame[3*i+2]
 		x, y := (i%per)*d, a.y0+(i/per)*d
 		fillRect(sf, x+3, y+3, d-6, d-6, rgb(uint8(r), uint8(g), uint8(b))) //nolint:gosec // the frame holds bytes (Val&0xff)
-		strokeRect(sf, x+2, y+2, d-4, d-4, colGrid)
+		strokeRect(sf, x+2, y+2, d-4, d-4, cGridMaj)
 	}
 	return fmt.Sprintf("%d LEDs (GRB)", len(frame)/3)
 }
@@ -373,53 +389,17 @@ func visDrawPS2(sf Canvas, a visArea, spans []decode.Span) string {
 		ext, brk = false, false
 	}
 	if len(lines) == 0 {
-		DrawText(sf, 8, a.y0+a.h/2, "no key in this capture", colDim, 1)
+		visSay(sf, a, "No key in this capture.")
 		return ""
 	}
-	rows := a.h / 12
+	rows := max(1, a.h/visRowH)
 	if len(lines) > rows {
 		lines = lines[len(lines)-rows:]
 	}
 	for i, l := range lines {
-		DrawText(sf, 12, a.y0+4+i*12, l, colC1, 1)
+		UIText(sf, visX, a.y0+i*visRowH, l, cFg, fMono)
 	}
 	return fmt.Sprintf("this capture: %d key events (a key held across the gaps is not known)", len(lines))
-}
-
-// visDrawText writes the capture's text (a byte not printable as a dot).
-// TRLC-LINKS: REQ-DSO-281
-func visDrawText(sf Canvas, a visArea, spans []decode.Span) string {
-	var b strings.Builder
-	for _, sp := range spans {
-		if sp.Kind != kindData {
-			continue
-		}
-		c := sp.Val & 0xff
-		switch {
-		case c == '\n':
-			b.WriteByte('\n')
-		case c >= 32 && c < 127:
-			b.WriteByte(byte(c))
-		case c != '\r':
-			b.WriteByte('.')
-		}
-	}
-	cols := max(10, (a.w-16)/6)
-	var lines []string
-	for l := range strings.SplitSeq(b.String(), "\n") {
-		for len(l) > cols {
-			lines, l = append(lines, l[:cols]), l[cols:]
-		}
-		lines = append(lines, l)
-	}
-	rows := a.h / 11
-	if len(lines) > rows {
-		lines = lines[len(lines)-rows:]
-	}
-	for i, l := range lines {
-		DrawText(sf, 8, a.y0+4+i*11, l, colInfo, 1)
-	}
-	return "this capture's text"
 }
 
 // visDrawFrames lists the capture's frames by identifier (LIN's protected
@@ -469,12 +449,18 @@ func visDrawFrames(sf Canvas, a visArea, spans []decode.Span, lin bool) string {
 	}
 	done()
 	if len(order) == 0 {
-		DrawText(sf, 8, a.y0+a.h/2, "no whole frame in this capture", colDim, 1)
+		visSay(sf, a, "No whole frame in this capture.")
 		return ""
 	}
+	digits := 3 // of the longest identifier, so the bytes stand in one column
+	for _, k := range order {
+		digits = max(digits, len(strconv.FormatInt(int64(k), 16)))
+	}
+	cw := UIWidth("0", fMono)
+	bx := a.x0 + visX + (digits+2)*cw
 	for i, k := range order {
-		y := a.y0 + 4 + i*14
-		if y > a.y0+a.h-12 {
+		y := a.y0 + i*visRowH
+		if y+visRowH > a.y0+a.h {
 			break
 		}
 		f := ids[k]
@@ -482,9 +468,10 @@ func visDrawFrames(sf Canvas, a visArea, spans []decode.Span, lin bool) string {
 		for j, b := range f.bytes {
 			hex[j] = fmt.Sprintf("%02X", b)
 		}
-		count := fmt.Sprintf("x%d", f.n)
+		count := fmt.Sprintf("×%d", f.n)
+		cx := UITextRight(sf, a.x0+a.w-visX, y, count, cDim, fMono)
 		// the bytes that fit before the count (CAN FD carries 64), the rest counted
-		room := (a.x0 + a.w - 12 - len(count)*6 - 6 - (a.x0 + 60)) / 6
+		room := (cx - cw - bx) / cw
 		text := strings.Join(hex, " ")
 		if len(text) > room {
 			fit := max(0, (room-5)/3)
@@ -495,9 +482,8 @@ func visDrawFrames(sf Canvas, a visArea, spans []decode.Span, lin bool) string {
 				text = ""
 			}
 		}
-		DrawText(sf, a.x0+12, y, fmt.Sprintf("%03X", k), colSR, 1)
-		DrawText(sf, a.x0+60, y, text, colInfo, 1)
-		DrawTextRight(sf, a.x0+a.w-12, y, count, colDim, 1)
+		UIText(sf, a.x0+visX, y, fmt.Sprintf("%0*X", digits, k), cAccent, fMonoB)
+		UIText(sf, bx, y, text, cFg, fMono)
 	}
 	return fmt.Sprintf("this capture: %d identifier%s", len(order), map[bool]string{true: "", false: "s"}[len(order) == 1])
 }
@@ -510,12 +496,14 @@ func visDrawFrames(sf Canvas, a visArea, spans []decode.Span, lin bool) string {
 func visBigLast(sf Canvas, a visArea, spans []decode.Span, reading func([]decode.Span) (string, string, bool)) string {
 	big, small, ok := reading(spans)
 	if !ok {
-		DrawText(sf, 8, a.y0+a.h/2, "no whole reading in this capture", colDim, 1)
+		visSay(sf, a, "No whole reading in this capture.")
 		return ""
 	}
-	scale := max(1, min(5, (a.w-40)/(max(1, len(big))*6)))
-	DrawText(sf, (a.w-TextWidth(big, scale))/2, a.y0+a.h/2-scale*8, big, colInfo, scale)
-	DrawText(sf, (a.w-TextWidth(small, 1))/2, a.y0+a.h/2+scale*6, small, colDim, 1)
+	k := max(1, min(5, (a.w-2*visX)/max(1, UIWidth(big, fSansB)), a.h/(2*uiFace(fSansB).Height())))
+	h := k * uiFace(fSansB).Height()
+	y := a.y0 + max(0, (a.h-h-visRowH)/2)
+	uiTextBig(sf, a.x0+(a.w-k*UIWidth(big, fSansB))/2, y, big, cFg, fSansB, k)
+	UITextMid(sf, a.x0+a.w/2, y+h, upperFirstText(small), cDim, fSans)
 	return "this capture's newest"
 }
 

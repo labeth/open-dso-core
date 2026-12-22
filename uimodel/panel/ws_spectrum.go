@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -326,7 +325,7 @@ func harmName(p Peak) string {
 	if p.Harm < 1 {
 		return ""
 	}
-	return "H" + strconv.Itoa(p.Harm)
+	return join("H", itoa(p.Harm))
 }
 
 // specWindow is the stretch of the peak list the table shows: its first
@@ -358,7 +357,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	u := &s.ui
 	p := &wsview.SpecPane{BodeIdx: -1, BodeRef: -1, Ch: s.fftSrc}
 	p.Title = "SPECTRUM"
-	p.Again = "F3 again: " + viewName(nextSpecView(s.viewMode))
+	p.Again = join("F3 again: ", viewName(nextSpecView(s.viewMode)))
 	if s.viewMode == viewBode {
 		c.bodePane(s, p)
 		if c.texts().frame { // the frame's title says Bode
@@ -370,7 +369,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	a := &c.ana
 	ok := a.specOK
 	f, db, row, mk := specMarker(u, a)
-	peaks := append([]Peak(nil), a.peaks...)
+	peaks := a.peaks // a frame's list: replaced whole by the next, never changed in place
 	sp, thd, floor := a.spec, a.thd, a.floorDBV
 	c.amu.Unlock()
 	kind := "FFT"
@@ -417,31 +416,32 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		p.Empty = "No peaks above the noise floor"
 	}
 	top := topPeak(peaks)
+	p.Readout = make([]wsview.Span, 0, 5)
 	if top >= 0 {
-		p.Readout = append(p.Readout, wsview.Span{Text: "top " + t.q(peaks[top].Freq, "Hz"), Col: wsview.Text},
-			wsview.Span{Text: "    " + t.dB(peaks[top].DB, "dBV"), Col: wsview.Text})
+		p.Readout = append(p.Readout, wsview.Span{Text: join("top ", t.q(peaks[top].Freq, "Hz")), Col: wsview.Text},
+			wsview.Span{Text: join("    ", t.dB(peaks[top].DB, "dBV")), Col: wsview.Text})
 		th := "THD ---"
 		if !math.IsNaN(thd.Pct) {
-			th = fmt.Sprintf("THD %.1f%% (%dh)", thd.Pct, thd.N)
+			th = join("THD ", fixed(thd.Pct, 1), "% (", itoa(thd.N), "h)")
 		}
 		p.Readout = append(p.Readout, wsview.Span{Text: th, Col: wsview.Text})
 	}
 	if ok && sp.EffNyq > 0 {
-		p.Readout = append(p.Readout, wsview.Span{Text: "fs " + t.q(2*sp.EffNyq, "Sa/s"), Col: wsview.Dim})
+		p.Readout = append(p.Readout, wsview.Span{Text: join("fs ", t.q(2*sp.EffNyq, "Sa/s")), Col: wsview.Dim})
 	}
 	if len(peaks) > n {
-		p.Readout = append(p.Readout, wsview.Span{Text: fmt.Sprintf("peaks %d-%d of %d", i0+1, i0+n, len(peaks)), Col: wsview.Dim})
+		p.Readout = append(p.Readout, wsview.Span{Text: join("peaks ", itoa(i0+1), "-", itoa(i0+n), " of ", itoa(len(peaks))), Col: wsview.Dim})
 	}
 	if mk && top >= 0 {
 		p.HasMark, p.MarkHz, p.MarkRel = true, f, db-peaks[top].DB
-		p.MarkText = "M " + t.q(f, "Hz") + " " + t.dB(db, "dBV")
-		m := "MKR " + t.q(f, "Hz") + "  " + t.dB(db, "dBV")
+		p.MarkText = join("M ", t.q(f, "Hz"), " ", t.dB(db, "dBV"))
+		m := join("MKR ", t.q(f, "Hz"), "  ", t.dB(db, "dBV"))
 		if t.frame { // the table names the peak: the line reads the marker
-			m = t.q(f, "Hz") + "  " + t.dB(db, "dBV")
+			m = join(t.q(f, "Hz"), "  ", t.dB(db, "dBV"))
 			p.MarkText = t.q(f, "Hz")
 		}
 		if row >= 0 && peaks[row].Harm > 0 {
-			m += "  " + harmName(peaks[row])
+			m = join(m, "  ", harmName(peaks[row]))
 		}
 		if !u.specFSet && !t.frame {
 			m += "  (largest peak)"
@@ -450,7 +450,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 			p.HasRef, p.RefHz = true, u.specRef
 			df, dl := t.dq(f-u.specRef, "Hz"), t.dB(db-u.specRefDB, "dB")
 			if t.frame {
-				m = "Δ " + df + "  " + dl
+				m = join("Δ ", df, "  ", dl)
 			} else {
 				m = fmt.Sprintf("MKR %s  %s   D %s  %s", t.q(f, "Hz"), t.dB(db, "dBV"), df, dl)
 			}
@@ -465,10 +465,10 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	if t.frame { // the range at the right end, the knob that sets it among the knobs
 		zoomed := s.zoom > 1 && s.viewMode == viewFFT
 		if p.Right = ""; ok {
-			p.Right = "0–" + qty(sp.SpanHz, "Hz", 3)
+			p.Right = join("0–", qty(sp.SpanHz, "Hz", 3))
 			if zoomed {
 				lo, hi := specBand(sp.SpanHz, s.zoom, s.zoomOff)
-				p.Right = qty(lo, "Hz", 3) + " – " + qty(hi, "Hz", 3)
+				p.Right = join(qty(lo, "Hz", 3), " – ", qty(hi, "Hz", 3))
 			}
 		}
 		turn, push := "Span", "zoom"
@@ -532,7 +532,11 @@ func specCaption(s *sv, t texts, kind string, sp framecalc.Spec, floor float64) 
 		rbw += " (rows " + t.q(sp.BinHz*float64(sp.N/framecalc.RowFFT), "Hz") + ")"
 	}
 	if t.frame {
-		return fmt.Sprintf("CH%d · RBW %s · floor %s", s.fftSrc+1, rbw, strings.Replace(fmt.Sprintf("%.0f dBV", floor), "-", "−", 1))
+		lvl := fixed(floor, 0)
+		if strings.HasPrefix(lvl, "-") {
+			lvl = join("−", lvl[1:])
+		}
+		return join("CH", itoa(s.fftSrc+1), " · RBW ", rbw, " · floor ", lvl, " dBV")
 	}
 	return fmt.Sprintf("%s C%d  span 0-%s  RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), rbw, floor)
 }

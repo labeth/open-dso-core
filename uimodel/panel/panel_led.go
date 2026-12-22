@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
@@ -163,25 +162,38 @@ const syncPublishEvery = 150 * time.Millisecond
 // pushLEDs lights the board's lamps when the lit set changed.
 // TRLC-LINKS: REQ-DSO-135
 func (c *Controller) pushLEDs() {
-	s := c.snap()
+	s := c.snapLent()
+	defer s.release()
 	w := c.lampWord(s)
+	key := lampKey{word: w, norm: s.st.Norm}
+	for ch := 2; ch < s.nch; ch++ {
+		key.more[ch] = s.chDisp[ch]
+	}
+	c.mu.Lock()
+	changed := !c.ledSet || key != c.ledLit
+	c.ledWord, c.ledLit, c.ledSet = w, key, true
+	in := c.input
+	c.mu.Unlock()
+	if !changed || in == nil {
+		return
+	}
 	on := lampSet(w, s.st.Norm)
 	for ch := 2; ch < s.nch; ch++ { // channels past C2 have no bit in the word: their lamps go by name
 		if s.chDisp[ch] {
 			on = append(on, fmt.Sprintf("ch%d", ch+1))
 		}
 	}
-	key := strings.Join(on, " ")
-	c.mu.Lock()
-	changed := !c.ledSet || key != c.ledLit
-	c.ledWord, c.ledLit, c.ledSet = w, key, true
-	in := c.input
-	c.mu.Unlock()
-	if changed && in != nil {
-		if err := in.SetLamps(on); err != nil {
-			c.logf("panel: lamps: %v", err)
-		}
+	if err := in.SetLamps(on); err != nil {
+		c.logf("panel: lamps: %v", err)
 	}
+}
+
+// lampKey is all the lit set is made from: the lamp word, the trigger
+// mode's own lamp, and the channels past C2, which have no bit in the word.
+type lampKey struct {
+	word uint16
+	norm bool
+	more [maxChans]bool
 }
 
 // lampBits are the lamps of the lamp word by their core names; a board

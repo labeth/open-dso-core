@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -95,6 +96,7 @@ type Image565 struct {
 	m    *Metrics
 	w, h int // m's, held here: the fast paths read them per segment
 	s    int // the row pitch in pixels: w, or the whole page's in a window (windowOf)
+	wins [2]atomic.Pointer[pageWin]
 }
 
 // NewImage565 returns a blank (black) RGB565 page of screen m's size.

@@ -58,12 +58,26 @@ func busDecoding(s *sv) bool { return s.decProto != framecalc.ProtoOff }
 // only the frames that happened to be full-rate).
 // TRLC-LINKS: REQ-DSO-214
 func busListKey(s *sv) string {
-	delay := any(s.decDelayNs)
+	var buf [internMax]byte
+	b := appendInts(buf[:0], s.decProto, s.decBaud, s.decChA, s.decChB, b2ic(s.decCPOL), b2ic(s.decCPHA), b2ic(s.decLSB),
+		s.decLayerAddr, s.decLayerDir, b2ic(s.decInv))
+	b = append(strconv.AppendFloat(b, s.st.TdivS, 'g', -1, 64), ' ')
 	if s.decDelayAuto {
-		delay = "auto"
+		b = append(b, "auto"...)
+	} else {
+		b = strconv.AppendFloat(b, s.decDelayNs, 'g', -1, 64)
 	}
-	return fmt.Sprint(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA, s.decLSB, s.st.TdivS, delay,
-		s.decLayer, s.decLayerAddr, s.decLayerDir, s.decParity, s.decInv)
+	b = append(append(b, ' '), s.decLayer...)
+	return intern(append(append(b, ' '), s.decParity...))
+}
+
+// appendInts appends the numbers, a space after each.
+// TRLC-LINKS: REQ-DSO-214
+func appendInts(b []byte, ns ...int) []byte {
+	for _, n := range ns {
+		b = append(strconv.AppendInt(b, int64(n), 10), ' ')
+	}
+	return b
 }
 
 // busFrame decodes the frame and offers its packets to the held list.
@@ -111,7 +125,7 @@ func (a *anaState) matchHits(rows []Packet, toks []string) int {
 	if len(rows) > 0 {
 		first = &rows[0]
 	}
-	key := strings.Join(toks, " ")
+	key := join1(toks)
 	if h := a.hits; h.have && h.rows == first && h.n == len(rows) && h.toks == key {
 		return h.hits
 	}
@@ -149,7 +163,7 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsv
 	if len(live) > 0 {
 		first = &live[0]
 	}
-	key := strings.Join(toks, " ")
+	key := join1(toks)
 	if m := a.marks; m.have && m.live == first && m.n == len(live) && m.sel == liveSel && m.toks == key {
 		return m.marks, m.gen
 	}
@@ -1739,24 +1753,24 @@ func (c *Controller) fullRateTdiv() float64 { return fullRateTdiv(c.hw, c.tdivs)
 func busName(proto, baud, chA, chB int, cpol, cpha bool) string {
 	switch proto {
 	case framecalc.ProtoUART:
-		return fmt.Sprintf("UART %d 8N1 on C%d", baud, chA+1)
+		return join("UART ", itoa(baud), " 8N1 on C", itoa(chA+1))
 	case framecalc.ProtoI2C:
-		return fmt.Sprintf("I2C on C%d/C%d", chA+1, chB+1)
+		return join("I2C on C", itoa(chA+1), "/C", itoa(chB+1))
 	case framecalc.ProtoSPI:
-		return fmt.Sprintf("SPI mode %d on C%d/C%d", b2ic(cpol)<<1|b2ic(cpha), chA+1, chB+1)
+		return join("SPI mode ", itoa(b2ic(cpol)<<1|b2ic(cpha)), " on C", itoa(chA+1), "/C", itoa(chB+1))
 	case framecalc.ProtoSENT:
-		return fmt.Sprintf("SENT on C%d", chA+1)
+		return join("SENT on C", itoa(chA+1))
 	case framecalc.ProtoLIN, framecalc.ProtoModbus:
-		return fmt.Sprintf("%s %d on C%d", protoName(proto), baud, chA+1)
+		return join(protoName(proto), " ", itoa(baud), " on C", itoa(chA+1))
 	}
 	if framecalc.TwoLine(proto) {
-		return fmt.Sprintf("%s on C%d/C%d", protoName(proto), chA+1, chB+1)
+		return join(protoName(proto), " on C", itoa(chA+1), "/C", itoa(chB+1))
 	}
 	if proto > framecalc.ProtoFlexRay {
-		return fmt.Sprintf("%s on C%d", protoName(proto), chA+1)
+		return join(protoName(proto), " on C", itoa(chA+1))
 	}
 	if rateProto(proto) {
-		return fmt.Sprintf("%s %s on C%d", protoName(proto), si(float64(baud), "b/s"), chA+1)
+		return join(protoName(proto), " ", si(float64(baud), "b/s"), " on C", itoa(chA+1))
 	}
 	return protoName(proto)
 }
@@ -2014,6 +2028,25 @@ func eyeWhyText(err string, ch int) string {
 	return "Folding the bit stream..."
 }
 
+// eyeK is what the folded eye depends on, compared as a value (floats by
+// their bits).
+type eyeK struct {
+	ch, proto, cpl, chZoom, zoom, acq                         int
+	bit, vdiv, rng, offV, probe, sampleS, zoomOff, tdiv, tpos uint64
+	inv, set                                                  bool // set: false before the first
+}
+
+// eyeKeyOf is the eye's dependencies now, bit its bit time (0: measured).
+// TRLC-LINKS: REQ-DSO-215
+func eyeKeyOf(s *sv, f *sample.Frame, ch int, bit float64) eyeK {
+	b := math.Float64bits
+	return eyeK{
+		ch: ch, proto: s.decProto, cpl: s.cpl[ch], chZoom: s.vert[ch].zoom, zoom: s.zoom, acq: s.st.AcqMode,
+		bit: b(bit), vdiv: b(s.vert[ch].vdiv), rng: b(s.vert[ch].rng), offV: b(s.offV[ch]), probe: b(s.probe[ch]),
+		sampleS: b(f.SampleS), zoomOff: b(s.zoomOff), tdiv: b(s.st.TdivS), tpos: b(s.st.TrigPosFrac), inv: s.inv[ch], set: true,
+	}
+}
+
 // eyeFrame folds the screen's data line into the eye: decimated to about
 // eyeFeedSPU samples per UI and at most eyeMaxFed samples a capture. It folds
 // full-rate raw frames only (Frame.FullRate), and leases them as the web's eye
@@ -2052,8 +2085,7 @@ func (c *Controller) eyeFrame(a *anaState, s *sv, f *sample.Frame) {
 	if measured {
 		keyBit = 0
 	}
-	key := fmt.Sprint(ch, s.decProto, keyBit, s.vert[ch], s.offV[ch], s.probe[ch], s.cpl[ch], s.inv[ch], f.SampleS, s.zoom,
-		s.zoomOff, s.st.AcqMode, s.st.TdivS, s.st.TrigPosFrac)
+	key := eyeKeyOf(s, f, ch, keyBit)
 	if a.eye == nil {
 		a.eye = anaNewEye(eyeCols, eyeRows(c.screenH()))
 	}
@@ -2073,7 +2105,7 @@ func (c *Controller) eyeFrame(a *anaState, s *sv, f *sample.Frame) {
 		lo += (n - eyeMaxFed) * stride / 2
 		n = eyeMaxFed
 	}
-	codes := displayCodes(f, s, ch, lo, n, stride)
+	codes := displayCodes(a, f, s, ch, lo, n, stride)
 	before := a.eyeRes.Records
 	a.eye.Feed(codes, f.SampleS*float64(stride), bit)
 	r := a.eye.Result()
@@ -2219,7 +2251,8 @@ const busSamplesPerFeature = 4
 // its rate and lines.
 // TRLC-LINKS: REQ-DSO-214
 func busFeatureKey(s *sv) string {
-	return fmt.Sprint(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
+	var buf [internMax]byte
+	return intern(appendInts(buf[:0], s.decProto, s.decBaud, s.decChA, s.decChB, b2ic(s.decCPOL), b2ic(s.decCPHA)))
 }
 
 // holdBusLease renews BUS's lease for its decode: records sampled every
@@ -2348,9 +2381,10 @@ func (c *Controller) eyeRawFix(s *sv) string {
 
 // displayCodes is n samples of a channel from lo, every stride-th, as the
 // LCD draws them: the display coupling, the invert and the 2 and 5 mV
-// detents' magnification (Q8.8 where the frame carries it).
+// detents' magnification (Q8.8 where the frame carries it). They are in a's
+// room, good until the next capture.
 // TRLC-LINKS: REQ-DSO-215
-func displayCodes(f *sample.Frame, s *sv, ch, lo, n, stride int) []float64 {
+func displayCodes(a *anaState, f *sample.Frame, s *sv, ch, lo, n, stride int) []float64 {
 	valid := framecalc.Valid(f)
 	if len(f.Codes8(ch)) < valid || n <= 0 {
 		return nil
@@ -2358,12 +2392,12 @@ func displayCodes(f *sample.Frame, s *sv, ch, lo, n, stride int) []float64 {
 	sig := framecalc.Channel(f, ch, valid)
 	cpl := s.cpl[ch]
 	if cpl != dsp.CoupleDC {
-		sig = dsp.CoupleDisplay(sig, cpl)
+		sig = dsp.CoupleDisplayInto(&a.couple, sig, cpl)
 	}
 	q := f.Precision(ch)
 	fine := cpl == dsp.CoupleDC && len(q) >= valid
 	z := float64(max(s.vert[ch].zoom, 1))
-	out := make([]float64, 0, n)
+	out := slices.Grow(a.eyeIn[:0], n)
 	for k := range n {
 		i := lo + k*stride
 		if i < 0 || i >= valid {
@@ -2378,6 +2412,7 @@ func displayCodes(f *sample.Frame, s *sv, ch, lo, n, stride int) []float64 {
 		}
 		out = append(out, 128+(v-128)*z)
 	}
+	a.eyeIn = out
 	return out
 }
 

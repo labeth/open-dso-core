@@ -7,8 +7,9 @@ package analysis
 // TestPeaksJSParity); harmonics and THD are new on both surfaces.
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 )
 
 const (
@@ -70,7 +71,8 @@ func Peaks(db []float64, binHz float64, maxPeaks int) []Peak {
 		return nil // nothing finite, or an infinite bin no level is relative to
 	}
 	floor := top + PeakFloorDB
-	var ps []Peak
+	var buf [128]Peak // nearly every spectrum's: only the ones returned are kept
+	ps := buf[:0]
 	for k := 1; k < len(db)-2; k++ {
 		b := db[k]
 		// The floor first: most bins of a spectrum lie under it (the tests
@@ -87,11 +89,11 @@ func Peaks(db []float64, binHz float64, maxPeaks int) []Peak {
 		ps = append(ps, Peak{Freq: (float64(k) + d) * binHz, DB: lvl, Bin: k})
 	}
 	// the strongest first by bin level (the web's ranking), then by frequency
-	sort.SliceStable(ps, func(i, j int) bool { return db[ps[i].Bin] > db[ps[j].Bin] })
+	slices.SortStableFunc(ps, func(a, b Peak) int { return cmp.Compare(db[b.Bin], db[a.Bin]) })
 	if len(ps) > maxPeaks {
 		ps = ps[:maxPeaks]
 	}
-	sort.SliceStable(ps, func(i, j int) bool { return ps[i].Freq < ps[j].Freq })
+	slices.SortStableFunc(ps, func(a, b Peak) int { return cmp.Compare(a.Freq, b.Freq) })
 	best := math.Inf(-1)
 	for _, p := range ps {
 		best = math.Max(best, p.DB)
@@ -99,7 +101,10 @@ func Peaks(db []float64, binHz float64, maxPeaks int) []Peak {
 	for i := range ps {
 		ps[i].RelDB = ps[i].DB - best
 	}
-	return ps
+	if len(ps) == 0 {
+		return nil
+	}
+	return append(make([]Peak, 0, len(ps)), ps...)
 }
 
 // THD is the harmonic distortion of a peak list.

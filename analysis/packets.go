@@ -150,6 +150,11 @@ type grouper struct {
 	out   []Packet
 	cur   *Packet // the open packet, last in out
 	start bool    // the open packet's start is not cut
+	// room for all the packets' bytes and flags, in one piece, and how much
+	// of it the closed ones took (gaps); none: each packet's own
+	bytes []byte
+	errs  []bool
+	used  int
 }
 
 // open starts a packet at sample i0; startOK says its start is not cut.
@@ -157,6 +162,9 @@ type grouper struct {
 func (g *grouper) open(i0 int, startOK bool) {
 	g.out = append(g.out, Packet{I0: i0, I1: i0})
 	g.cur, g.start = &g.out[len(g.out)-1], startOK
+	if g.used < len(g.bytes) {
+		g.cur.Bytes, g.cur.ByteErr = g.bytes[g.used:g.used], g.errs[g.used:g.used]
+	}
 }
 
 // close ends the open packet; endOK says its end is not cut.
@@ -168,6 +176,11 @@ func (g *grouper) close(endOK bool) {
 	p := g.cur
 	p.I0, p.I1 = clampInt(p.I0, 0, g.n-1), clampInt(p.I1, 0, g.n-1)
 	p.Complete = g.start && endOK
+	if g.bytes != nil { // the next packet's bytes follow: an append to these must not reach them
+		n := len(p.Bytes)
+		p.Bytes, p.ByteErr = p.Bytes[:n:n], p.ByteErr[:n:n]
+		g.used += n
+	}
 	g.cur = nil
 }
 
@@ -208,7 +221,11 @@ func (g *grouper) room(i int, d float64) bool { return float64(g.n-1-i) >= d }
 // before the decode synced), which also leaves the packets touching it cut.
 // TRLC-LINKS: REQ-DSO-214
 func (g *grouper) gaps(uart bool, spans []decode.Span) {
-	ws := make([]int, 0, len(spans))
+	var wsBuf [128]int
+	ws := wsBuf[:0]
+	if len(spans) > len(wsBuf) {
+		ws = make([]int, 0, len(spans))
+	}
 	for _, sp := range spans {
 		if isWord(sp.Kind) {
 			ws = append(ws, abs(sp.I1-sp.I0))
@@ -217,6 +234,7 @@ func (g *grouper) gaps(uart bool, spans []decode.Span) {
 	if len(ws) == 0 {
 		return
 	}
+	g.bytes, g.errs = make([]byte, len(ws)*g.width), make([]bool, len(ws)*g.width)
 	med := float64(quickselect(ws, len(ws)/2)) // the sorted middle, selected
 
 	bit := g.bit

@@ -234,11 +234,12 @@ func (c *Controller) MatchEditor() MatchEditorView {
 	c.mu.Lock()
 	k := c.kb
 	k.open = k.open && c.ui.open && c.ui.sub == subMatch
-	k.toks = append([]string(nil), k.toks...)
-	c.mu.Unlock()
 	if !k.open {
+		c.mu.Unlock()
 		return MatchEditorView{}
 	}
+	k.toks = append([]string(nil), k.toks...)
+	c.mu.Unlock()
 	proto := ""
 	if se := c.serialTrig(); se != nil {
 		if p := se.SerialConfig().Proto; serialProto(p + 1) {

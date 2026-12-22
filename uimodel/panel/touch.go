@@ -961,7 +961,7 @@ func (c *Controller) touchView(s *sv, m *render.Metrics) wsview.View {
 	u := &s.ui
 	open := u.open
 	u.open = false
-	v := c.keysView(s)
+	v := c.keysView(s, false) // no sheet open: none to build
 	u.open = open
 	v.Layout.Touch, v.Layout.MenuW = true, 0
 	v.Rail, v.RailNote, v.Keys = false, nil, nil

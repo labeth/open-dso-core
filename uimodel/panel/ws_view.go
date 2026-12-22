@@ -23,7 +23,11 @@ type Display = uimodel.Display
 
 // Snapshot returns the display state and the UI view, read together.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
-func (c *Controller) Snapshot() (Display, wsview.View) { return c.displayAndView(c.snap()) }
+func (c *Controller) Snapshot() (Display, wsview.View) {
+	s := c.snapLent()
+	defer s.release()
+	return c.displayAndView(s)
+}
 
 // view builds the UI snapshot from one state read: laid out for the
 // F-keys, or for touch (touchView).
@@ -32,13 +36,25 @@ func (c *Controller) view(s *sv) wsview.View {
 	if m := c.touchLayout(); m != nil {
 		return c.touchView(s, m)
 	}
-	return c.keysView(s)
+	return c.keysView(s, true)
+}
+
+// statusView is view for the remote's snapshot, which reads the notice, the
+// F-keys and the pane's tool line: an open sheet's rows, which the remote
+// has from /api/sheets, are not built.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
+func (c *Controller) statusView(s *sv) wsview.View {
+	if m := c.touchLayout(); m != nil {
+		return c.touchView(s, m)
+	}
+	return c.keysView(s, false)
 }
 
 // keysView is the view laid out for the F-keys: the rail, the F-key column
-// of an open menu, the full-screen sheet.
+// of an open menu, the full-screen sheet (without it, sheet false leaves
+// View.Sheet nil).
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
-func (c *Controller) keysView(s *sv) wsview.View {
+func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 	u := &s.ui
 	if u.ws != wsview.Bus || !u.busEye {
 		c.endEyeRaw() // the eye left: nothing waits for its raw record
@@ -66,7 +82,9 @@ func (c *Controller) keysView(s *sv) wsview.View {
 	}
 	if u.open {
 		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true}
-		v.Sheet = c.sheetView(s)
+		if sheet {
+			v.Sheet = c.sheetView(s)
+		}
 		title, keys := c.sheetKeys(s)
 		flash := -1
 		if u.sub == subNone { // the flash belongs to the row's own keys
@@ -290,6 +308,7 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 		sd.Label = fmt.Sprintf("Setup %02d", r.slot)
 		sd.Value = strings.NewReplacer("1^ ", "1 rising ", "1v ", "1 falling ", "2^ ", "2 rising ", "2v ", "2 falling ").Replace(sd.Value)
 	}
+	sd.Lines = make([]wsview.Span, 0, 16)
 	sd.Big = len(sd.Value) <= 15
 	if !sd.Big {
 		for _, l := range wrapText(sd.Value, nc) {
@@ -340,25 +359,19 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 // TRLC-LINKS: REQ-DSO-212
 func sheetHint(s *sv, t *tab) wsview.Span {
 	u := &s.ui
-	back := "Menu On/Off: back to " + wsview.Names[u.ws]
+	back := join("Menu On/Off: back to ", wsview.Names[u.ws])
 	switch {
 	case u.sub != subNone:
 		return wsview.Span{Text: "Menu On/Off: close and discard   S/DIV: other tab (discard)", Col: wsview.Dim}
 	case u.edit:
-		return wsview.Span{Text: "EDIT: turn Adjust to change, push Adjust when done      " + back, Col: wsview.Amber}
+		return wsview.Span{Text: join("EDIT: turn Adjust to change, push Adjust when done      ", back), Col: wsview.Amber}
 	}
 	closer := t.key
 	if t.id == "cmp" || t.id == "sys" {
 		closer = keyNames[u.via]
 	}
-	h := "S/DIV: tab   Adjust: row   F1-F5: pick   "
-	if closer != "" {
-		h += closer + " or "
-	}
-	h += back
-	if t.id != "sys" {
-		h += "   Help: guide"
-	}
+	h := join("S/DIV: tab   Adjust: row   F1-F5: pick   ", closer, choose(closer != "", " or ", ""), back,
+		choose(t.id != "sys", "   Help: guide", ""))
 	return wsview.Span{Text: h, Col: wsview.Dim}
 }
 
@@ -529,12 +542,13 @@ func pickerView(s *sv) *wsview.Picker {
 func (c *Controller) scopePane(s *sv) *wsview.ScopePane {
 	p := &wsview.ScopePane{}
 	p.Title = wsview.Names[wsview.Scope]
-	p.Again = "F1 again: " + viewName(choose(s.viewMode == viewYT, viewXY, viewYT))
+	p.Again = join("F1 again: ", viewName(choose(s.viewMode == viewYT, viewXY, viewYT)))
 	adj := wsview.Seg{Key: ctlAdjust, Job: "nothing to tune"}
 	if r := adjTarget(s); r != nil {
-		p.AdjustTag = cut("Adjust: "+r.label+" "+r.valueText(s), 38)
+		v := r.valueText(s)
+		p.AdjustTag = cut(join("Adjust: ", r.label, " ", v), 38)
 		p.Hot = s.now.Sub(s.ui.adjT) < 1500*time.Millisecond
-		adj.Job = r.label + " " + r.valueText(s)
+		adj.Job = join(r.label, " ", v)
 	}
 	p.Tool = toolLine(s, adj)
 	return p
@@ -574,16 +588,16 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	case len(toks) == 0:
 		p.Right = "Match bytes: none yet"
 	case s.st.SerialMode != 0:
-		p.Right = fmt.Sprintf("TRIG ON %s: %d %s", strings.Join(toks, " "), hits, plural(hits, "packet"))
+		p.Right = join("TRIG ON ", join1(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
 	default:
-		p.Right = fmt.Sprintf("match %s: %d %s", strings.Join(toks, " "), hits, plural(hits, "packet"))
+		p.Right = join("match ", join1(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
 	}
 	name := busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
 	if s.decAuto {
-		name += " (Auto)"
+		name = join(name, " (Auto)")
 	}
 	if l, ok := analysis.LayerByID(s.decLayer); ok && s.decLayer != "" {
-		name += " / " + l.Name
+		name = join(name, " / ", l.Name)
 	}
 	if !res.OK {
 		p.Caption, p.CapCol, p.Error = res.Error, wsview.Stop, res.Error
@@ -655,7 +669,8 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	}
 	top := clampInt(selLine-2, 0, max(0, nLines-8))
 	// The rows from the one holding line top.
-	var lines []busListLine
+	var lineBuf [8 + 4]busListLine // the rows' lines, one packet's past the eighth
+	lines := lineBuf[:0]
 	first, at := 0, 0
 	for first < len(rows) {
 		k := rowCount(first)
@@ -669,8 +684,18 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		lines = rowLines(i, lines)
 	}
 	lines = lines[min(len(lines), top-at):]
-	for r := 0; r < 8 && r < len(lines); r++ {
-		bl := busLineOf(lines[r], rows[lines[r].pi], sel, layered, toks, res.Proto)
+	lines = lines[:min(len(lines), 8)]
+	var mem busLineMem
+	if len(lines) > 0 {
+		n := 0
+		for _, ln := range lines {
+			n += ln.to - ln.from
+		}
+		p.Lines = make([]wsview.BusLine, 0, len(lines))
+		mem = busLineMem{hex: make([]string, 0, n), bad: make([]bool, 0, n)}
+	}
+	for r := range lines {
+		bl := busLineOf(&mem, lines[r], rows[lines[r].pi], sel, layered, toks, res.Proto)
 		if bl.Num > 0 {
 			bl.Start = packetStart(rowStart(rows, live, lines[r].pi, partial), g)
 		}
@@ -684,10 +709,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 			}
 		}
 		if n := len(rows); n > 0 && p.CapCol == wsview.Text && p.Error == "" { // the bus is named in the facts
-			p.Caption = fmt.Sprintf("%d %s", n, plural(n, "packet"))
-			if partial {
-				p.Caption += ", cut by the record's edges"
-			}
+			p.Caption = join(itoa(n), " ", plural(n, "packet"), choose(partial, ", cut by the record's edges", ""))
 		}
 	}
 	p.Up, p.Dn = top > 0, top+8 < nLines
@@ -742,16 +764,16 @@ func packetStart(i0 int, g geom) string {
 func busFacts(s *sv, rows []Packet, sel int, proto string) []wsview.Fact {
 	name := protoName(s.decProto)
 	if l, ok := analysis.LayerByID(s.decLayer); ok && s.decLayer != "" {
-		name += " · " + l.Name
+		name = join(name, " · ", l.Name)
 	}
-	line := fmt.Sprintf("CH%d", s.decChA+1)
+	line := join("CH", itoa(s.decChA+1))
 	if framecalc.TwoLine(s.decProto) || s.decProto == framecalc.ProtoI2C || s.decProto == framecalc.ProtoSPI {
-		line += fmt.Sprintf(" · CH%d", s.decChB+1)
+		line = join(line, " · CH", itoa(s.decChB+1))
 	}
-	out := []wsview.Fact{{Name: name, Value: line}}
+	out := append(make([]wsview.Fact, 0, 5), wsview.Fact{Name: name, Value: line}) // and the start (busPane)
 	switch {
 	case s.decProto == framecalc.ProtoUART:
-		out = append(out, wsview.Fact{Name: "Baud", Value: strconv.Itoa(s.decBaud) + " · 8N1"})
+		out = append(out, wsview.Fact{Name: "Baud", Value: join(itoa(s.decBaud), " · 8N1")})
 	case s.decProto == framecalc.ProtoSPI:
 		out = append(out, wsview.Fact{Name: "Mode", Value: strconv.Itoa(b2ic(s.decCPOL)<<1 | b2ic(s.decCPHA))})
 	case s.decProto == framecalc.ProtoLIN, s.decProto == framecalc.ProtoModbus, rateProto(s.decProto):
@@ -761,7 +783,7 @@ func busFacts(s *sv, rows []Packet, sel int, proto string) []wsview.Fact {
 		return out
 	}
 	q := &rows[sel]
-	out = append(out, wsview.Fact{Name: fmt.Sprintf("Packet %02d", sel+1), Value: fmt.Sprintf("%d %s", len(q.Bytes), plural(len(q.Bytes), "byte"))})
+	out = append(out, wsview.Fact{Name: join("Packet ", itoa2(sel+1)), Value: join(itoa(len(q.Bytes)), " ", plural(len(q.Bytes), "byte"))})
 	if q.HasAddr {
 		out = append(out, wsview.Fact{Name: "Address", Value: analysis.AddrText(proto, *q)})
 	}
@@ -802,16 +824,16 @@ func busOffPane(s *sv, p *wsview.BusPane) {
 // TRLC-LINKS: REQ-DSO-214
 func packetCaption(name string, rows, live []Packet, partial bool) string {
 	cutN := 0
-	for _, q := range live {
-		if !q.Complete {
+	for i := range live {
+		if !live[i].Complete {
 			cutN++
 		}
 	}
-	caption := fmt.Sprintf("%s  -  %d %s", name, len(rows), plural(len(rows), "packet"))
+	caption := join(name, "  -  ", itoa(len(rows)), " ", plural(len(rows), "packet"))
 	if partial {
-		caption += " cut by the record edges"
+		caption = join(caption, " cut by the record edges")
 	} else if cutN > 0 {
-		caption += fmt.Sprintf(", %d cut at the edges", cutN)
+		caption = join(caption, ", ", itoa(cutN), " cut at the edges")
 	}
 	return caption
 }
@@ -824,18 +846,21 @@ type busListLine struct {
 	more, note   bool
 }
 
-// busLineOf is list line ln of packet q (sel the selected packet, layered
+// busLineMem is the room for the listed lines' bytes, in one piece.
+type busLineMem struct {
+	hex []string
+	bad []bool
+}
+
+// busLineOf is list line ln of packet q, its bytes in mem (sel the selected packet, layered
 // with a layer, toks the match, proto the decoder's name).
 // TRLC-LINKS: REQ-DSO-214
-func busLineOf(ln busListLine, q Packet, sel int, layered bool, toks []string, proto string) wsview.BusLine {
+func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool, toks []string, proto string) wsview.BusLine {
 	bl := wsview.BusLine{Sel: ln.pi == sel, More: ln.more, Fault: q.Err}
-	if ln.to > ln.from {
-		bl.Hex, bl.Err = make([]string, 0, ln.to-ln.from), make([]bool, 0, ln.to-ln.from)
-	}
 	if ln.note {
 		bl.Note, bl.NoteErr = q.Note, q.NoteErr
 		if bl.Note == "" {
-			bl.Note = fmt.Sprintf("(%d %s)", len(q.Bytes), plural(len(q.Bytes), "byte"))
+			bl.Note = join("(", itoa(len(q.Bytes)), " ", plural(len(q.Bytes), "byte"), ")")
 		}
 	}
 	if ln.from == 0 && (ln.note || !layered) {
@@ -844,7 +869,7 @@ func busLineOf(ln busListLine, q Packet, sel int, layered bool, toks []string, p
 			bl.Addr = analysis.AddrText(proto, q)
 		}
 		if len(toks) > 0 && tokMatch(toks, q) {
-			bl.Match = cut(strings.Join(toks, " "), 24)
+			bl.Match = cut(join1(toks), 24)
 		} else if !q.Complete {
 			bl.Cut = "cut at the record edge"
 		}
@@ -852,24 +877,29 @@ func busLineOf(ln busListLine, q Packet, sel int, layered bool, toks []string, p
 	if ln.note {
 		return bl
 	}
-	var str []byte
+	var strBuf [16]byte
+	str := strBuf[:0]
+	hex0, bad0 := len(mem.hex), len(mem.bad)
 	for k := ln.from; k < ln.to; k++ {
 		bad := k < len(q.ByteErr) && q.ByteErr[k]
 		b := q.Bytes[k]
 		if bad {
-			bl.Hex = append(bl.Hex, "ER")
+			mem.hex = append(mem.hex, "ER")
 			str = append(str, '.')
 		} else {
-			bl.Hex = append(bl.Hex, hex2(b))
+			mem.hex = append(mem.hex, hex2(b))
 			if b >= 32 && b < 127 {
 				str = append(str, b)
 			} else {
 				str = append(str, '.')
 			}
 		}
-		bl.Err = append(bl.Err, bad)
+		mem.bad = append(mem.bad, bad)
 	}
-	bl.Str = string(str)
+	if ln.to > ln.from {
+		bl.Hex, bl.Err = mem.hex[hex0:len(mem.hex):len(mem.hex)], mem.bad[bad0:len(mem.bad):len(mem.bad)]
+	}
+	bl.Str = intern(str)
 	return bl
 }
 
@@ -985,7 +1015,10 @@ func upperFirst(s string) string {
 	if s == "" || s[0] < 'a' || s[0] > 'z' {
 		return s
 	}
-	return string(s[0]-'a'+'A') + s[1:]
+	var buf [internMax]byte
+	b := append(buf[:0], s...)
+	b[0] -= 'a' - 'A'
+	return intern(b)
 }
 
 // plural is "1 packet" / "2 packets".
@@ -1020,12 +1053,12 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 		c.leaseEyeRaw() // between captures too: a deep raw record outlasts a lease renewed per capture
 		name = busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
 	}
-	p.Caption = "EYE  " + name
+	p.Caption = join("EYE  ", name)
 	if c.texts().frame { // the frame's title says Eye diagram
 		p.Caption = upperFirst(name)
 	}
 	if zoomed {
-		p.Caption += fmt.Sprintf("  (zoom %dx window)", s.zoom)
+		p.Caption = join(p.Caption, "  (zoom ", itoa(s.zoom), "x window)")
 	}
 	p.TimeLabel = "TIME"
 	if zoomed {
@@ -1044,7 +1077,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 		}
 		return p
 	}
-	p.Right = fmt.Sprintf("%.0f UI folded from %d %s", r.UIs, r.Records, plural(r.Records, "capture"))
+	p.Right = join(fixed(r.UIs, 0), " UI folded from ", itoa(r.Records), " ", plural(r.Records, "capture"))
 	vpc := dispVoltsPerCode(s, ch)
 	mark := func(bound bool, sign string) string {
 		if bound {
@@ -1064,21 +1097,21 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	p.Figures = [3][4][2]string{
 		{
 			{"BIT RATE", fig(r.BitRate, si5(r.BitRate, "bit/s"))},
-			{"UI", fig(r.UI, si(r.UI, "s")+fmt.Sprintf(" %.1f samples", r.SamplesPerUI))},
-			{"CROSSING", fig(r.Crossing, fmt.Sprintf("%.1f %%", r.Crossing*100))},
-			{"FOLDED", fmt.Sprintf("%.0f UI", r.UIs)},
+			{"UI", fig(r.UI, join(si(r.UI, "s"), " ", fixed(r.SamplesPerUI, 1), " samples"))},
+			{"CROSSING", fig(r.Crossing, join(fixed(r.Crossing*100, 1), " %"))},
+			{"FOLDED", join(fixed(r.UIs, 0), " UI")},
 		},
 		{
 			{"EYE HEIGHT", fig(r.EyeHeight, si(r.EyeHeight*vpc, "V"))},
-			{"EYE WIDTH", fig(r.EyeWidth, fmt.Sprintf("%s%.2f UI", mark(r.WidthBound, ">"), r.EyeWidth))},
-			{"RISE", fig(r.Rise, mark(r.RiseBound, "<")+si(r.Rise, "s"))},
-			{"FALL", fig(r.Fall, mark(r.FallBound, "<")+si(r.Fall, "s"))},
+			{"EYE WIDTH", fig(r.EyeWidth, join(mark(r.WidthBound, ">"), fixed(r.EyeWidth, 2), " UI"))},
+			{"RISE", fig(r.Rise, join(mark(r.RiseBound, "<"), si(r.Rise, "s")))},
+			{"FALL", fig(r.Fall, join(mark(r.FallBound, "<"), si(r.Fall, "s")))},
 		},
 		{
-			{"TIE RMS", fig(r.TIERms, tb+si(r.TIERms, "s"))},
-			{"TIE PK-PK", fig(r.TIEPkPk, tb+si(r.TIEPkPk, "s"))},
-			{"RJ / DJ", fig(r.RJ, tb+si(r.RJ, "s")+" / "+si(r.DJ, "s"))},
-			{"PER / C2C", fig(r.PeriodJ, tb+si(r.PeriodJ, "s")+" / "+si(r.C2CJ, "s"))},
+			{"TIE RMS", fig(r.TIERms, join(tb, si(r.TIERms, "s")))},
+			{"TIE PK-PK", fig(r.TIEPkPk, join(tb, si(r.TIEPkPk, "s")))},
+			{"RJ / DJ", fig(r.RJ, join(tb, si(r.RJ, "s"), " / ", si(r.DJ, "s")))},
+			{"PER / C2C", fig(r.PeriodJ, join(tb, si(r.PeriodJ, "s"), " / ", si(r.C2CJ, "s")))},
 		},
 	}
 	ov, oh := "---", "---"
@@ -1086,11 +1119,11 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 		ov = si(cur.Height()*vpc, "V")
 	}
 	if !math.IsNaN(cur.Width()) {
-		oh = fmt.Sprintf("%s%.2f UI", mark(r.WidthBound, ">"), cur.Width())
+		oh = join(mark(r.WidthBound, ">"), fixed(cur.Width(), 2), " UI")
 	}
 	z := float64(max(s.vert[ch].zoom, 1))
 	thV := ((th-128)/z)*voltsPerCode(s, ch) - s.offV[ch]*s.probe[ch]
-	p.Cursor = fmt.Sprintf("SAMPLE PT %+.2f UI: opening %s     THRESHOLD %s: opening %s", u.eyeX, ov, si(thV, "V"), oh)
+	p.Cursor = join("SAMPLE PT ", choose(math.Signbit(u.eyeX), "", "+"), fixed(u.eyeX, 2), " UI: opening ", ov, "     THRESHOLD ", si(thV, "V"), ": opening ", oh)
 	switch {
 	case s.st.Running && !at.IsZero() && c.now().Sub(at) > eyeHeldAfter:
 		// The eye holds what it folded: no other frame feeds it.

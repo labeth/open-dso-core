@@ -25,7 +25,9 @@ import (
 // exact; across frames the previous Result is reused until measRefresh elapses.
 // The scale/coupling params key the cache so a knob turn recomputes immediately.
 // Seq==0 (hand-built test frames) bypasses the cache entirely. The mutex covers
-// the /api/screen.png render running on the HTTP goroutine.
+// the /api/screen.png render running on the HTTP goroutine. The record comes
+// uncoupled, and samples [a, b) of it are measured: the coupling is applied
+// (over the whole of it, as drawn) only where a measurement is taken.
 const measRefresh = 250 * time.Millisecond
 
 var (
@@ -38,11 +40,13 @@ var (
 		cpl          int
 		m            *measure.Result
 	}
+	measCouple []uint8 // room for a coupled record; a Result keeps none of it
 )
 
 // TRLC-LINKS: REQ-DSO-021
-func measFor(ch int, sig []uint8, q []uint16, guard int, seq, content uint64, vpc, off, ss, probe float64, cpl int) *measure.Result {
+func measFor(ch int, sig []uint8, a, b int, q []uint16, guard int, seq, content uint64, vpc, off, ss, probe float64, cpl int) *measure.Result {
 	if seq == 0 || ch < 0 || ch >= MaxChans {
+		sig = dsp.CoupleDisplay(sig, cpl)[a:b]
 		return measure.ComputeAcquisition(sig, q, vpc, off, ss, cpl, guard)
 	}
 	measMu.Lock()
@@ -58,6 +62,7 @@ func measFor(ch int, sig []uint8, q []uint16, guard int, seq, content uint64, vp
 			return c.m
 		}
 	}
+	sig = dsp.CoupleDisplayInto(&measCouple, sig, cpl)[a:b]
 	m := measure.ComputeAcquisition(sig, q, vpc, off, ss, cpl, guard)
 	c.seq, c.content, c.at, c.vpc, c.off, c.ss, c.probe, c.cpl, c.m = seq, content, time.Now(), vpc, off, ss, probe, cpl, m
 	return m
@@ -103,23 +108,23 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 		probe = 1
 	}
 	if cpl != dsp.CoupleDC { // match the displayed (coupled) trace
-		sig = dsp.CoupleDisplay(sig, cpl)
 		off = 0
 	}
 	vpc := vdiv * float64(zoomOf(hud, ch)) / codesPerDiv(f) * probe
 	q := frameQ(f, ch)
-	if a, b := measure.Range(f); b-a < len(sig) { // a roll view's captured stretch
-		sig = sig[a:b]
+	a, b := 0, valid
+	if ra, rb := measure.Range(f); rb-ra < valid { // a roll view's captured stretch
+		a, b = ra, rb
 		if len(q) >= b {
 			q = q[a:b]
 		} else {
 			q = nil
 		}
 	}
-	m := measFor(ch, sig, q, f.Cond.Guard, f.Seq, f.ContentID, vpc, off*probe, hud.SampleS, probe, cpl)
+	m := measFor(ch, sig, a, b, q, f.Cond.Guard, f.Seq, f.ContentID, vpc, off*probe, hud.SampleS, probe, cpl)
 	if f.Content == sample.PeakPairs {
 		m = timedFor(ch, m, f.Seq != 0, vpc, off*probe, hud.SampleS, func(m *measure.Result) *measure.Result {
-			return m.WithEnvelopeTiming(sig, vpc, off*probe, hud.SampleS).WithEdgeDetail(vpc, off*probe, measure.EdgeWindows(f, ch)...)
+			return m.WithEnvelopeTiming(dsp.CoupleDisplay(sig, cpl)[a:b], vpc, off*probe, hud.SampleS).WithEdgeDetail(vpc, off*probe, measure.EdgeWindows(f, ch)...)
 		})
 	}
 	// After the timing: the invert swaps rise and fall and complements the

@@ -62,31 +62,27 @@ func RepeatsBand(prevLo, prevHi, curLo, curHi []float64, tolDiv float64, slack i
 		return false
 	}
 	slack = max(0, slack)
-	mid := func(lo, hi []float64) []float64 {
-		m := make([]float64, n)
-		for i := range m {
-			m[i] = (lo[i] + hi[i]) / 2
-		}
-		return m
-	}
-	a := within(mid(curLo, curHi), prevLo, prevHi, tolDiv, slack)
-	b := within(mid(prevLo, prevHi), curLo, curHi, tolDiv, slack)
+	a := within(curLo, curHi, prevLo, prevHi, tolDiv, slack)
+	b := within(prevLo, prevHi, curLo, curHi, tolDiv, slack)
 	return a > 0 && b > 0
 }
 
-// within tests every sample of x against the sliding min of envLo and max of
-// envHi over +-slack samples, dilated by tol. It returns the number of samples
-// tested, or -1 at the first one outside.
+// within tests the midpoint of every column (xLo, xHi: of one length) against
+// the sliding min of envLo and max of envHi over +-slack samples, dilated by
+// tol. It returns the number of samples tested, or -1 at the first one outside.
 // TRLC-LINKS: REQ-DSO-218
-func within(x, envLo, envHi []float64, tol float64, slack int) int {
+func within(xLo, xHi, envLo, envHi []float64, tol float64, slack int) int {
 	n := len(envLo)
 	// monotonic deques of indices into the envelopes: front = the window's min / max
-	minQ := make([]int, 0, 64)
-	maxQ := make([]int, 0, 64)
+	// (a slack past the room below grows them on the heap)
+	var minBuf, maxBuf [128]int
+	minQ, maxQ := minBuf[:0], maxBuf[:0]
 	next := 0 // the next index to enter the window
 	gaps := 0 // gaps of the envelopes inside the window
 	tested := 0
-	for i, v := range x {
+	xHi = xHi[:len(xLo)]
+	for i, lo := range xLo {
+		v := (lo + xHi[i]) / 2
 		for ; next < n && next <= i+slack; next++ {
 			lo, hi := envLo[next], envHi[next]
 			if math.IsNaN(lo) || math.IsNaN(hi) {
@@ -105,12 +101,7 @@ func within(x, envLo, envHi []float64, tol float64, slack int) int {
 		if out := i - slack - 1; out >= 0 && (math.IsNaN(envLo[out]) || math.IsNaN(envHi[out])) {
 			gaps-- // left the window
 		}
-		for len(minQ) > 0 && minQ[0] < i-slack {
-			minQ = minQ[1:]
-		}
-		for len(maxQ) > 0 && maxQ[0] < i-slack {
-			maxQ = maxQ[1:]
-		}
+		minQ, maxQ = dropBefore(minQ, i-slack), dropBefore(maxQ, i-slack)
 		// the first and last slack samples have a truncated envelope: a
 		// shifted edge there has no partner inside the record (wsmath.js
 		// repeats skips them too), unless they are all there is
@@ -123,4 +114,18 @@ func within(x, envLo, envHi []float64, tol float64, slack int) int {
 		tested++
 	}
 	return tested
+}
+
+// dropBefore is the ascending indices q without those before at, moved to
+// its front: q's room is used again, however long the record.
+// TRLC-LINKS: REQ-DSO-218
+func dropBefore(q []int, at int) []int {
+	k := 0
+	for k < len(q) && q[k] < at {
+		k++
+	}
+	if k == 0 {
+		return q
+	}
+	return q[:copy(q, q[k:])]
 }

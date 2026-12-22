@@ -324,7 +324,7 @@ func idleTool(s *sv) []wsview.Seg {
 }
 
 // toolLine is a pane's tool line: head, then Position's segments, in one
-// slice with room for one more (a Zoom segment) — built every frame.
+// slice with room for two more (a Zoom segment and its push) — built every frame.
 // TRLC-LINKS: REQ-DSO-213
 func toolLine(s *sv, head ...wsview.Seg) []wsview.Seg {
 	trig := "trigger position"
@@ -338,7 +338,7 @@ func toolLine(s *sv, head ...wsview.Seg) []wsview.Seg {
 			pos, push = j, trig
 		}
 	}
-	out := make([]wsview.Seg, len(head), len(head)+3)
+	out := make([]wsview.Seg, len(head), len(head)+4)
 	copy(out, head)
 	return append(out, wsview.Seg{Key: ctlPosition, Job: pos}, wsview.Seg{Key: ctlPush, Job: push})
 }

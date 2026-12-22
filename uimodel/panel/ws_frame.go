@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -58,7 +57,7 @@ type anaState struct {
 	marks   busMarks // the strip's marks of live
 	// BUS eye
 	eye    *Eye
-	eyeKey string
+	eyeKey eyeK
 	eyeRes EyeResult
 	eyeWhy string
 	eyeCh  int
@@ -82,10 +81,14 @@ type anaState struct {
 	thd      THD
 	floorDBV float64
 
+	couple []uint8   // room for a coupled record (dsp.CoupleDisplayInto)
+	eyeIn  []float64 // room for the samples the eye folds
+
 	// MEASURE
 	stats    map[measItem]*Stats
 	statLast map[measItem]float64
-	statKey  string
+	statKey  statK
+	statMeas []measItem // the readouts chosen then
 	statPop  statPopKey // what the population was taken at, to name a change
 	statWhy  string     // what started this population ("" the first)
 	statN    int
@@ -100,7 +103,8 @@ type anaState struct {
 	curOK    [maxChans]bool
 
 	// COMPARE
-	stabLows, stabHighs []float64 // the last tested capture's column extremes
+	stabLows, stabHighs []float64    // the last tested capture's column extremes
+	stabBuf             [2][]float64 // their room, taken in turn: [1] holds the last tested capture's
 	stabRes             []bool
 	stabKey             stabK
 	stabFed             frameKey  // the frame tested last
@@ -183,7 +187,8 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 		return
 	}
 	c.amu.Unlock()
-	s := c.snap()
+	s := c.snapLent()
+	defer s.release()
 	var finish bool
 	c.amu.Lock()
 	a := &c.ana
@@ -379,9 +384,10 @@ func codesPerDiv8(t *sample.Trace) float64 {
 }
 
 // measureCh measures one channel of the frame as the LCD's readouts do:
-// calibrated volts at the tip, the display coupling, the invert.
+// calibrated volts at the tip, the display coupling, the invert. buf is room
+// for the coupled record (dsp.CoupleDisplayInto); the result keeps none of it.
 // TRLC-LINKS: REQ-DSO-217
-func measureCh(f *sample.Frame, s *sv, ch int) *measure.Result {
+func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
 	valid := framecalc.Valid(f)
 	if len(f.Codes8(ch)) < valid {
 		return nil
@@ -393,7 +399,7 @@ func measureCh(f *sample.Frame, s *sv, ch int) *measure.Result {
 	}
 	cpl := s.cpl[ch]
 	if cpl != dsp.CoupleDC {
-		sig = dsp.CoupleDisplay(sig, cpl)
+		sig = dsp.CoupleDisplayInto(buf, sig, cpl)
 		off = 0
 	}
 	q := f.Precision(ch)
@@ -499,7 +505,7 @@ func fmtMeas(p int, v float64) string {
 	}
 	switch measParams[p].unit {
 	case "%":
-		return g3(v) + "%"
+		return join(g3(v), "%")
 	default:
 		return si(v, measParams[p].unit)
 	}
@@ -512,7 +518,7 @@ func qtyMeas(p int, v float64) string {
 		return "—"
 	}
 	if measParams[p].unit == "%" {
-		return strconv.FormatFloat(v, 'f', 1, 64) + "%"
+		return join(fixed(v, 1), "%")
 	}
 	return qty(v, measParams[p].unit, 3)
 }

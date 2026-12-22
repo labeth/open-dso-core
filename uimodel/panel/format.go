@@ -23,7 +23,7 @@ func si(v float64, unit string) string {
 		return "---"
 	}
 	if v == 0 {
-		return "0" + unit
+		return join("0", unit)
 	}
 	neg := ""
 	a := v
@@ -32,11 +32,11 @@ func si(v float64, unit string) string {
 	}
 	for _, p := range siSteps {
 		if a >= p.scale*0.9995 {
-			return neg + g3(a/p.scale) + p.pre + unit
+			return join(neg, g3(a/p.scale), p.pre, unit)
 		}
 	}
 	last := siSteps[len(siSteps)-1]
-	return neg + g3(a/last.scale) + last.pre + unit
+	return join(neg, g3(a/last.scale), last.pre, unit)
 }
 
 // qty formats v at sig significant figures, trailing zeros kept, with a
@@ -52,12 +52,12 @@ func qty(v float64, unit string, sig int) string {
 		neg, a = "−", -a
 	}
 	if a == 0 {
-		return strconv.FormatFloat(0, 'f', sig-1, 64) + " " + unit
+		return join(fixed(0, sig-1), " ", unit)
 	}
 	if unit == "Hz" && a < 0.9995 { // a spread below one hertz: "0.40 Hz"
-		return neg + strconv.FormatFloat(a, 'f', sig-1, 64) + " Hz"
+		return join(neg, fixed(a, sig-1), " Hz")
 	}
-	round := 1 - 0.5*math.Pow(10, float64(-sig)) // 999.96 is 1.00 k, not 1000
+	round := 1 - halfUnit(sig) // 999.96 is 1.00 k, not 1000
 	p := siSteps[len(siSteps)-1]
 	for _, s := range siSteps {
 		if a >= s.scale*round {
@@ -67,12 +67,12 @@ func qty(v float64, unit string, sig int) string {
 	}
 	x := a / p.scale
 	// 9.996 has the digits of 10.0, and 0.9997 k those of 1.00 k
-	dec := max(0, sig-1-int(math.Floor(math.Log10(x*(1+0.5*math.Pow(10, float64(-sig)))))))
+	dec := max(0, sig-1-floorLog10(x*(1+halfUnit(sig))))
 	pre := p.pre
 	if pre == "u" {
 		pre = "µ"
 	}
-	return neg + strconv.FormatFloat(x, 'f', dec, 64) + " " + pre + unit
+	return join(neg, fixed(x, dec), " ", pre, unit)
 }
 
 // sgnQty is qty with an explicit + on positive values (times from the
@@ -80,7 +80,7 @@ func qty(v float64, unit string, sig int) string {
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 func sgnQty(v float64, unit string, sig int) string {
 	if v > 0 {
-		return "+" + qty(v, unit, sig)
+		return join("+", qty(v, unit, sig))
 	}
 	return qty(v, unit, sig)
 }
@@ -108,8 +108,8 @@ func si5(v float64, unit string) string {
 		}
 	}
 	x := a / p.scale
-	digits := max(0, int(math.Floor(math.Log10(x)))) // a value promoted to the next prefix (0.99999..) reads 1.0000
-	return neg + strconv.FormatFloat(x, 'f', max(0, 4-digits), 64) + " " + p.pre + unit
+	digits := max(0, floorLog10(x)) // a value promoted to the next prefix (0.99999..) reads 1.0000
+	return join(neg, fixed(x, max(0, 4-digits)), " ", p.pre, unit)
 }
 
 // texts are a surface's number formats: the touch-first layout's compact
@@ -138,13 +138,13 @@ func (t texts) dq(v float64, unit string) string {
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-311
 func (t texts) dB(v float64, unit string) string {
 	if t.frame {
-		s := strconv.FormatFloat(math.Abs(v), 'f', 2, 64) + " " + unit
+		s := join(fixed(math.Abs(v), 2), " ", unit)
 		if v < 0 && s[:4] != "0.00" {
-			return "−" + s
+			return join("−", s)
 		}
 		return s
 	}
-	return strconv.FormatFloat(v, 'f', 1, 64) + unit
+	return join(fixed(v, 1), unit)
 }
 
 // deg is a phase: "52deg", in the frame "52°".
@@ -163,13 +163,16 @@ func (c *Controller) texts() texts { return texts{frame: c.touchLayout() == nil}
 
 // g3 is three significant figures without exponent or trailing zeros.
 // TRLC-LINKS: REQ-DSO-212
-func g3(x float64) string { return strconv.FormatFloat(x, 'g', 3, 64) }
+func g3(x float64) string {
+	var buf [32]byte
+	return intern(strconv.AppendFloat(buf[:0], x, 'g', 3, 64))
+}
 
 // sgnSI is si with an explicit + on positive values (positions, offsets).
 // TRLC-LINKS: REQ-DSO-212
 func sgnSI(v float64, unit string) string {
 	if v > 0 {
-		return "+" + si(v, unit)
+		return join("+", si(v, unit))
 	}
 	return si(v, unit)
 }
@@ -275,9 +278,18 @@ func wrapSpaced(s string, n int) []string {
 	return out
 }
 
+// hexBytes is 00 to FF, one after another.
+var hexBytes = func() string {
+	const d = "0123456789ABCDEF"
+	b := make([]byte, 0, 512)
+	for i := range 256 {
+		b = append(b, d[i>>4], d[i&15])
+	}
+	return string(b)
+}()
+
 // hex2 is a byte as two upper-case hex digits.
 // TRLC-LINKS: REQ-DSO-214
 func hex2(b byte) string {
-	const d = "0123456789ABCDEF"
-	return string([]byte{d[b>>4], d[b&15]})
+	return hexBytes[2*int(b) : 2*int(b)+2]
 }

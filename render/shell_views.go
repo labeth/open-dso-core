@@ -1070,8 +1070,7 @@ func drawShellSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col 
 }
 
 // drawShellVisual draws BUS's Visual view in the frame: the picture of the
-// decode (visDrawBus) under its title in the frame's own faces, a UART's text
-// as a terminal, or why there is no picture.
+// decode (visDrawBus) under its title, or why there is no picture.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-281
 func drawShellVisual(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	fillRect(sf, 0, p.y0, p.w, p.h, cPlot)
@@ -1094,13 +1093,7 @@ func drawShellVisual(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		dt = f.Snapshot.TdivS * 14 / float64(n)
 	}
 	a := visArea{x0: 0, y0: p.y0 + 28, w: p.w, h: p.h - 30, n: n, dt: dt}
-	var title, sub string
-	if res.Proto == "uart" {
-		title, sub = "Terminal", "This capture's text"
-		drawShellTerminal(sf, a, res.Spans)
-	} else {
-		title, sub = visDrawBus(sf, a, res)
-	}
+	title, sub := visDrawBus(sf, a, res)
 	x := UIText(sf, 14, p.y0+6, title, cFg, fSansB)
 	if sub = upperFirstText(sub); sub != "" {
 		UITextRight(sf, p.w-14, p.y0+6, fitText(sub, p.w-14-x-16, fSans), cDim, fSans)

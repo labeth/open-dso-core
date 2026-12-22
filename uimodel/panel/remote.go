@@ -3,9 +3,9 @@
 package panel
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -153,7 +153,7 @@ func workspaceView(s *sv, ws wsview.WS) string {
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) status(s *sv) Status {
 	u := &s.ui
-	d, v := c.displayAndView(s)
+	d, v := c.display(s), c.statusView(s)
 	st := Status{
 		AutosetBusy: d.AutosetBusy, AutosetMsg: d.AutosetMsg, Workspace: wsview.Names[u.ws], WorkspaceID: wsview.IDs[u.ws],
 		View: workspaceView(s, u.ws), AgainNext: c.againNext(s), Notice: v.Notice, Remote: d.Remote, Display: d,
@@ -285,6 +285,12 @@ func paneTool(s *sv, v wsview.View) ([]ToolSeg, string) {
 // displayAndView is Snapshot from a state read already taken.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) displayAndView(s *sv) (Display, wsview.View) {
+	return c.display(s), c.view(s)
+}
+
+// display is the display state of a state read.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
+func (c *Controller) display(s *sv) Display {
 	c.mu.Lock()
 	busy, amsg := c.autosetBusy, c.autosetMsg
 	c.mu.Unlock()
@@ -299,16 +305,37 @@ func (c *Controller) displayAndView(s *sv) (Display, wsview.View) {
 	if s.nch > 2 {
 		d.ShowCh = append([]bool(nil), s.chDisp[:s.nch]...)
 	}
-	if len(s.meas) > 0 {
-		d.MeasItems = make([]string, 0, len(s.meas))
-	}
-	for _, it := range s.meas {
-		d.MeasItems = append(d.MeasItems, measItemLabels[s.chOf(it.ch)][it.param])
-	}
+	d.MeasItems = c.measLabelsOf(s)
 	if s.remoteNotices && s.now.Before(s.ui.remoteUnt) {
 		d.Remote = s.ui.remote
 	}
-	return d, c.view(s)
+	return d
+}
+
+// measLabels are the readouts' names made for a list of them.
+type measLabels struct {
+	items  []measItem
+	nch    int
+	labels []string
+}
+
+// measLabelsOf is Display.MeasItems: made again when the readouts change
+// (the names are of the channel and parameter alone). The caller must not
+// change it.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-217
+func (c *Controller) measLabelsOf(s *sv) []string {
+	if len(s.meas) == 0 {
+		return nil
+	}
+	if l := c.measNames.Load(); l != nil && l.nch == s.nch && slices.Equal(l.items, s.meas) {
+		return l.labels
+	}
+	l := &measLabels{items: slices.Clone(s.meas), nch: s.nch, labels: make([]string, len(s.meas))}
+	for i, it := range s.meas {
+		l.labels[i] = measItemLabels[s.chOf(it.ch)][it.param]
+	}
+	c.measNames.Store(l)
+	return l.labels
 }
 
 // rowModel describes a row for the remote.
@@ -423,16 +450,6 @@ func (h *sig64) str(s string) {
 	*h = sig64(x)
 }
 
-// bytes hashes b.
-// TRLC-LINKS: REQ-DSO-211
-func (h *sig64) bytes(b []byte) {
-	x := uint64(*h)
-	for _, c := range b {
-		x = (x ^ uint64(c)) * 1099511628211
-	}
-	*h = sig64(x)
-}
-
 // u64 hashes x's eight bytes, little-endian.
 // TRLC-LINKS: REQ-DSO-211
 func (h *sig64) u64(v uint64) {
@@ -540,11 +557,11 @@ func (c *Controller) remoteCall(row string, fn func() SetResult) SetResult {
 // publish recomputes the snapshot and bumps Seq when it changed.
 // TRLC-LINKS: REQ-DSO-211
 func (c *Controller) publish() {
-	s := c.snap()
+	s := c.snapLent()
+	defer s.release()
 	st := c.status(s)
-	raw, _ := json.Marshal(st) // plain data: strings, numbers, slices and structs only
 	h := newSig()
-	h.bytes(raw)
+	h.status(&st)
 	sig := uint64(h)
 	c.rmu.Lock()
 	active := s.now.Sub(c.remote.sheetsActive) < sheetsWindow

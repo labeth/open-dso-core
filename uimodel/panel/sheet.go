@@ -34,7 +34,7 @@ var keyNames = map[string]string{keyMath: "Math", "ref": "Ref", "help": "Help"}
 // its own tabs, then the rest; own is how many are its own.
 // TRLC-LINKS: REQ-DSO-212
 func tabOrder(ws wsview.WS, nch int) (order []int, own int) {
-	var out []int
+	out := make([]int, 0, numTabs)
 	for _, id := range wsDefs[ws].tabs {
 		if ti := tabIndex(id); tabShown(ti, nch) {
 			out = append(out, ti)

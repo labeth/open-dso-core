@@ -35,6 +35,28 @@ func CoupleDisplay(sig []uint8, mode int) []uint8 {
 	}
 }
 
+// CoupleDisplayInto is CoupleDisplay with the copy made in *buf, grown when
+// it is too short: DC returns sig itself, any other mode a stretch of *buf,
+// good until the next call with it.
+// TRLC-LINKS: REQ-DSO-096
+func CoupleDisplayInto(buf *[]uint8, sig []uint8, mode int) []uint8 {
+	if mode != CoupleAC && mode != CoupleGND || len(sig) == 0 {
+		return sig
+	}
+	if cap(*buf) < len(sig) {
+		*buf = make([]uint8, len(sig))
+	}
+	out := (*buf)[:len(sig)]
+	if mode == CoupleGND {
+		for i := range out {
+			out[i] = 128
+		}
+		return out
+	}
+	shiftInto(out, sig, dcShift(sig))
+	return out
+}
+
 // CoupleDisplayBy is CoupleDisplay for part, a stretch of sig drawn on its own
 // (a zoom's detail): AC moves it by what takes sig's DC away, so it sits where
 // the whole trace does. part is never mutated.
@@ -102,20 +124,29 @@ func dcShift(sig []uint8) int {
 // TRLC-LINKS: REQ-DSO-096
 func shifted(sig []uint8, shift int) []uint8 {
 	out := make([]uint8, len(sig))
+	shiftInto(out, sig, shift)
+	return out
+}
+
+// shiftInto writes sig moved by shift codes, clamped to [0,255], to out, as
+// long as sig.
+// TRLC-LINKS: REQ-DSO-096
+func shiftInto(out, sig []uint8, shift int) {
 	if len(sig) == 0 {
-		return out
+		return
 	}
 	switch {
 	case shift == 0:
 		copy(out, sig)
-		return out
+		return
 	case shift <= -255:
-		return out
+		clear(out)
+		return
 	case shift >= 255:
 		for i := range out {
 			out[i] = 255
 		}
-		return out
+		return
 	}
 	n := len(sig) &^ 31
 	if n >= 32 {
@@ -124,5 +155,4 @@ func shifted(sig []uint8, shift int) []uint8 {
 	for i := n; i < len(sig); i++ {
 		out[i] = uint8(min(max(int(sig[i])+shift, 0), 255)) //nolint:gosec // clamped to 0..255
 	}
-	return out
 }

@@ -3,8 +3,6 @@
 package panel
 
 import (
-	"math"
-
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/render"
 )
@@ -14,7 +12,15 @@ import (
 // the cursors, super-resolution and the mask's line.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-211
 func (c *Controller) FillHUD(hud *render.HUD) {
-	d, v := c.Snapshot() // the display state and the workspace UI, read together
+	s := c.snapLent()
+	defer s.release()
+	c.fillHUD(hud, s)
+}
+
+// fillHUD is FillHUD from a state read already taken.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-211
+func (c *Controller) fillHUD(hud *render.HUD, s *sv) {
+	d, v := c.displayAndView(s) // the display state and the workspace UI, of one read
 	hud.Ch[0].Show, hud.Ch[1].Show, hud.ChanExplicit = d.ShowC1, d.ShowC2, true
 	for ch, on := range d.ShowCh {
 		if ch < len(hud.Ch) {
@@ -23,9 +29,7 @@ func (c *Controller) FillHUD(hud *render.HUD) {
 	}
 	hud.ShowMeas, hud.MeasItems = d.ShowMeas, d.MeasItems
 	hud.ViewMode, hud.MathMode, hud.FFTSrc = d.ViewMode, d.MathMode, d.FFTSrc
-	c.mu.Lock()
-	hud.MathCh, hud.XYCh = c.mathCh, c.xyCh
-	c.mu.Unlock()
+	hud.MathCh, hud.XYCh = s.mathCh, s.xyCh
 	hud.AutosetBusy, hud.AutosetMsg = d.AutosetBusy, d.AutosetMsg
 	hud.Notice, hud.Remote = v.Notice, d.Remote
 	if v.HasProgress {
@@ -53,7 +57,7 @@ func (c *Controller) FillHUD(hud *render.HUD) {
 	hud.SRMean2, hud.SRAlign, hud.SRSampleS = sv.Mean2, sv.Align, sv.SampleS
 	hud.SRGateLo, hud.SRGateHi, hud.SRN = sv.GateLo, sv.GateHi, sv.N
 	hud.SRWinLo, hud.SRWinHi, hud.SRPeriod = sv.WinLo, sv.WinHi, sv.Period
-	hud.MaskMsg = c.MaskStatus()
+	hud.MaskMsg = s.maskMsg
 }
 
 // HUD is the display's whole input for a scope whose instrument state is
@@ -63,7 +67,9 @@ func (c *Controller) FillHUD(hud *render.HUD) {
 // part. chans is the scope's channel count.
 // TRLC-LINKS: REQ-DSO-168
 func (c *Controller) HUD(chans int) render.HUD {
-	st := c.eng.Snapshot()
+	s := c.snapLent() // the one state read of the picture
+	defer s.release()
+	st := &s.st
 	hud := render.HUD{
 		TdivS: st.TdivS, TrigSrc: st.TrigSource, TrigRising: st.TrigRising,
 		TrigType: st.TrigType, TrigQual: render.TrigQual(st.TrigQual), SerialArmed: st.SerialMode != 0, ZoneTrig: st.ZoneMode != 0,
@@ -80,14 +86,14 @@ func (c *Controller) HUD(chans int) render.HUD {
 	if c.fe != nil {
 		for ch := range min(hud.NumChans, c.nch) {
 			k := &hud.Ch[ch]
-			k.VdivV, k.Probe, k.Cpl = c.fe.VdivV(ch), c.fe.ProbeFactor(ch), c.fe.Coupling(ch)
+			k.VdivV, k.Probe, k.Cpl = s.vert[ch].vdiv, s.probe[ch], s.cpl[ch]
 			if z, ok := c.fe.(hudZoom); ok {
 				k.Zoom = z.Zoom(ch)
-			} else if v := k.VdivV; v > 0 {
-				k.Zoom = max(1, int(math.Round(c.fe.RangeV(ch)/v))) // a step drawn zoomed from its analog range
+			} else if k.VdivV > 0 {
+				k.Zoom = max(1, s.vert[ch].zoom) // a step drawn zoomed from its analog range
 			}
 			if k.Cpl != dsp.CoupleAC { // AC removes the DC in software: the ground marker sits at centre
-				k.OffV = c.lv.OffsetIn(ch, st)
+				k.OffV = c.lv.OffsetIn(ch, *st)
 			}
 		}
 	}
@@ -99,8 +105,8 @@ func (c *Controller) HUD(chans int) render.HUD {
 	hud.MaskStopped = st.MaskStopped
 	c.fillHUDWait(&hud, st)
 	c.FillStreamHUD(&hud)
-	c.FillHUD(&hud)
-	c.fillHUDOverlays(&hud, st)
+	c.fillHUD(&hud, s)
+	c.fillHUDOverlays(&hud, s)
 	c.fillHUDBode(&hud, st)
 	return hud
 }

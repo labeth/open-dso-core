@@ -295,7 +295,7 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, right b
 	}
 	dec := 0
 	for dec < 3 {
-		v := step * scale * math.Pow(10, float64(dec))
+		v := step * scale * pow10(dec)
 		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) {
 			break
 		}
@@ -373,7 +373,7 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 	step := tdiv * scale
 	dec := 0
 	for dec < 3 {
-		v := step * math.Pow(10, float64(dec))
+		v := step * pow10(dec)
 		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) {
 			break
 		}

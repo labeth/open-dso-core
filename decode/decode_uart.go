@@ -269,24 +269,36 @@ func UART(codes []uint8, colTimeS float64, cfg UARTCfg) Result {
 		}
 		return spans
 	}
-	var spans []Span
+	spans := make([]Span, 0, len(S.edges)/4+1) // two falling edges a frame, near enough
 	chain := uartAnchorChain(S, cfg, spb, bits+pcNeed, guard, frameAt)
 	if len(chain) == 0 {
-		spans = scan(nil, guard, n)
+		spans = scan(spans, guard, n)
 		syncIn(spans, S, spb, bits+2+pcNeed, float64(bits)-0.5)
 	} else {
 		// before the chain: the frames that end before it, read in sync as
 		// any record's first frames are
 		frameLen := float64(bits+2+pcNeed) * spb
-		spans = scan(nil, guard, int(float64(chain[0].I0)-frameLen+0.5*spb))
+		spans = scan(spans, guard, int(float64(chain[0].I0)-frameLen+0.5*spb))
 		syncIn(spans, S, spb, bits+2+pcNeed, float64(bits)-0.5)
 		spans = append(spans, chain...)
 		last := chain[len(chain)-1]
 		_, next, _ := frameAt(last.I0)
 		spans = scan(spans, next, n)
 	}
+	if len(spans) == 0 {
+		spans = nil // as a record without a frame always read
+	}
+	words := 0
+	for i := range spans {
+		if spans[i].Kind != "gap" {
+			words++
+		}
+	}
 	var bytes []int
 	var toks []string
+	if words > 0 {
+		bytes, toks = make([]int, 0, words), make([]string, 0, words)
+	}
 	for _, sp := range spans {
 		if sp.Kind != "gap" {
 			toks, bytes = append(toks, sp.Text), append(bytes, sp.Val)

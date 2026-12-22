@@ -4,6 +4,7 @@ package panel
 
 import (
 	"math"
+	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -236,7 +237,37 @@ func (c *Controller) railNoteLocked(head, text string) {
 // snap reads everything the rows and panes show.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) snap() *sv {
-	s := &sv{now: c.now(), st: c.eng.Snapshot(), hw: c.hw, tdivs: c.tdivs, nch: c.nch, frame: c.texts().frame}
+	s := new(sv)
+	c.snapInto(s)
+	return s
+}
+
+// svPool keeps the state reads of the calls made every frame and tick
+// (HUD, OnFrame, the lamps, publish): five kilobytes each. What they build
+// from one holds values and strings, never the sv or a pointer into it.
+var svPool = sync.Pool{New: func() any { return new(sv) }}
+
+// snapLent is snap in a lent sv, given back with release when the caller has
+// built what it needs.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
+func (c *Controller) snapLent() *sv {
+	s, _ := svPool.Get().(*sv)
+	c.snapInto(s)
+	return s
+}
+
+// release gives a lent sv back, cleared: the next read starts from the zero
+// value, as a new one does.
+// TRLC-LINKS: REQ-DSO-211
+func (s *sv) release() {
+	*s = sv{}
+	svPool.Put(s)
+}
+
+// snapInto is snap into s, a zero sv.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
+func (c *Controller) snapInto(s *sv) {
+	s.ctl, s.now, s.st, s.hw, s.tdivs, s.nch, s.frame = c, c.now(), c.eng.Snapshot(), c.hw, c.tdivs, c.nch, c.texts().frame
 	for ch := range s.nch {
 		s.cpd[ch] = math.Float64frombits(c.cpd[ch].Load())
 	}
@@ -260,9 +291,6 @@ func (c *Controller) snap() *sv {
 		for ch := range s.nch {
 			s.probe[ch], s.vert[ch], s.offRange[ch] = 1, noFrontEnd, 40
 		}
-	}
-	for ch := range s.nch {
-		s.ladder[ch] = c.tipLadder(ch)
 	}
 	step := int(panelTrigStepsPerVdiv) // trigSteps, on the V/div and source read above
 	if c.fe != nil {
@@ -335,7 +363,7 @@ func (c *Controller) snap() *sv {
 		s.srGateLo, s.srGateHi, s.srN = c.srStack.GateLo, c.srStack.GateHi, c.srStack.N
 	}
 	s.maskN, s.maskTol, s.maskBusy, s.maskMsg = c.maskN, c.maskTol, c.maskBuilding, c.maskMsg
-	s.meas = append([]measItem(nil), c.meas...)
+	s.meas = c.meas[:len(c.meas):len(c.meas)]
 	s.fftSrc, s.peakN, s.stackN, s.stacking = c.fftSrc, c.peakN, c.stackN, c.stack != nil
 	s.slotUsed, s.slotSum = c.slotUsed, c.slotSum
 	s.remoteNotices, s.hasHardcopy = c.remoteNotices, c.hardcopy != nil
@@ -350,7 +378,6 @@ func (c *Controller) snap() *sv {
 		s.streamStopped = !stream.Active()
 		s.streamMode = stream.Snapshot().Mode
 	}
-	return s
 }
 
 // snapChannels reads the front end's channel settings into s (snap): probe,

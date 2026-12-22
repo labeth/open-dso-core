@@ -45,19 +45,19 @@ func appendQ(b []byte, v float64, unit string, sig int, trim bool) []byte {
 	}
 	k := 3 // the unprefixed unit
 	for i, p := range siPrefixes {
-		if v >= p.scale*(1-0.5*math.Pow(10, float64(-sig))) {
+		if v >= p.scale*(1-0.5*pow10(-sig)) {
 			k = i
 			break
 		}
 		k = i
 	}
-	up := 1 + 0.5*math.Pow(10, float64(-sig)) // 9.996 has the digits of 10.0
+	up := 1 + 0.5*pow10(-sig) // 9.996 has the digits of 10.0
 	m := v / siPrefixes[k].scale
-	dec := max(0, sig-1-int(math.Floor(math.Log10(m*up))))
-	if r := math.Pow(10, float64(dec)); math.Round(m*r)/r >= 1000 && k > 0 {
+	dec := max(0, sig-1-floorLog10(m*up))
+	if r := pow10(dec); math.Round(m*r)/r >= 1000 && k > 0 {
 		k--
 		m = v / siPrefixes[k].scale
-		dec = max(0, sig-1-int(math.Floor(math.Log10(m*up))))
+		dec = max(0, sig-1-floorLog10(m*up))
 	}
 	b = strconv.AppendFloat(b, m, 'f', dec, 64)
 	if trim && dec > 0 {
@@ -73,11 +73,44 @@ func appendQ(b []byte, v float64, unit string, sig int, trim bool) []byte {
 	return append(b, unit...)
 }
 
+// pow10 is math.Pow(10, n), tabled for the decades the figures need: a
+// frame's readouts asked it hundreds of times.
+// TRLC-LINKS: REQ-DSO-021
+func pow10(n int) float64 {
+	if i := n + len(pow10s)/2; uint(i) < uint(len(pow10s)) {
+		return pow10s[i]
+	}
+	return math.Pow(10, float64(n))
+}
+
+var pow10s = func() (t [17]float64) {
+	for i := range t {
+		t[i] = math.Pow(10, float64(i-len(t)/2))
+	}
+	return t
+}()
+
+// floorLog10 is int(math.Floor(math.Log10(x))): a compare tells the decade
+// of the figures shown, 1 to 1000; at a decade's edge, and outside, the
+// logarithm decides.
+// TRLC-LINKS: REQ-DSO-021
+func floorLog10(x float64) int {
+	switch {
+	case x > 1+1e-9 && x < 10-1e-8:
+		return 0
+	case x > 10+1e-8 && x < 100-1e-7:
+		return 1
+	case x > 100+1e-7 && x < 1000-1e-6:
+		return 2
+	}
+	return int(math.Floor(math.Log10(x)))
+}
+
 // appendNum appends v plainly, with up to dec decimals and trailing zeros
 // dropped, a minus sign for negatives: the graticule's axis numbers.
 // TRLC-LINKS: REQ-DSO-021
 func appendNum(b []byte, v float64, dec int) []byte {
-	if math.Abs(v) < 0.5*math.Pow(10, float64(-dec)) {
+	if math.Abs(v) < 0.5*pow10(-dec) {
 		return append(b, '0')
 	}
 	if v < 0 {
