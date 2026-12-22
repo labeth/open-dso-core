@@ -128,7 +128,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 	if traces && hud.ViewMode == 2 && rec != nil {
 		drawFFTMargins(sf, pw, p, rec, hud, g)
 	}
-	if shellNav(ui) && rec != nil {
+	if g.navT > 0 && shellNav(ui) && rec != nil {
 		drawShellNav(sf, rec, hud, g)
 	}
 }
@@ -214,15 +214,86 @@ func drawShellGrid(sf Canvas, p plotArea, ticks bool) {
 	}
 }
 
-// drawShellMargins draws the plot's margins: the axis numbers and unit tags
-// of the first two channels, the time ruler and the badges.
+// The Y-T plot's margins: bare, and a channel badge's width.
+const (
+	shMarMin = 3
+	shBadgeW = 13
+)
+
+// shellTight: the view is the Y-T plot, whose margins are as wide as their
+// axis numbers and whose ruler and trigger badges sit inside the graticule.
+// TRLC-LINKS: REQ-DSO-211
+func shellTight(hud HUD) bool {
+	ui := &hud.UI
+	return ui.Sheet == nil && ui.Confirm == nil && ui.Eye == nil && !ui.Layout.HideTraces &&
+		hud.ViewMode == 0 && !streamFullScreen(hud)
+}
+
+// axisScale is how channel c's axis numbers read on a plot of 2·mid
+// divisions: their unit, its scale and the decimals a step needs.
+// TRLC-LINKS: REQ-DSO-021
+func axisScale(c Channel, mid int) (unit string, scale float64, dec int) {
+	step := c.VdivV * max(c.Probe, 1)
+	unit, scale = "V", 1.0
+	if math.Abs(step)*float64(mid) < 0.9995 {
+		unit, scale = "mV", 1000
+	}
+	for dec < 3 {
+		v := step * scale * pow10(dec)
+		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) {
+			break
+		}
+		dec++
+	}
+	return unit, scale, dec
+}
+
+// axisNumber appends channel c's volts at division line r.
+// TRLC-LINKS: REQ-DSO-021
+func axisNumber(b []byte, c Channel, r, mid int, scale float64, dec int) []byte {
+	return appendNum(b, (float64(mid-r)*c.VdivV-c.OffV)*max(c.Probe, 1)*scale, dec)
+}
+
+// axisSide is the side of the plot channel ch's zero badge and numbers
+// take: the odd channels left (CH1, CH3), the even right.
+// TRLC-LINKS: REQ-DSO-021
+func axisSide(ch int) int { return ch & 1 }
+
+// axisMargins are the Y-T plot's side margins: each as wide as the numbers
+// of the channel it carries, at least a zero badge where one shows.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
+func axisMargins(hud HUD, m *Metrics) (l, r int) {
+	bus := hud.UI.WS == wsview.Bus
+	mar := [2]int{shMarMin, shMarMin}
+	var buf [24]byte
+	for ch := range hud.numChans() {
+		c := hud.Ch[ch]
+		if !hud.shown(ch) || c.VdivV <= 0 || bus && ch != hud.DecChA {
+			continue
+		}
+		side := axisSide(ch)
+		mar[side] = max(mar[side], shBadgeW+2)
+		if bus || ch > 1 {
+			continue
+		}
+		mid := m.DivsV / 2
+		_, scale, dec := axisScale(c, mid)
+		for r := range m.DivsV + 1 {
+			mar[side] = max(mar[side], UIWidth(bstr(axisNumber(buf[:0], c, r, mid, scale, dec)), fAxis)+6)
+		}
+	}
+	return mar[0], mar[1]
+}
+
+// drawShellMargins draws round the Y-T plot: the first two channels' axis
+// numbers, each channel's zero badge on its side, the time ruler along the
+// plot's bottom, and inside it the trigger's T at its time and at its level
+// (on the side of the channel it watches).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, tx int, bus bool) {
 	mid := float64(p.m.DivsV) / 2
 	divOf := func(y int) float64 { return mid - float64(y)*float64(p.m.DivsV)/float64(p.last()) } // divisions above centre
 	ly := p.sy(sample.Mid8 + hud.TrigLvlDiv*p.cpd)
-	lvl := divOf(ly)
-	// the channels' zeros: badges on the left, in the plot's rows
 	var zero [MaxChans]int
 	var zeroOK [MaxChans]bool
 	for ch := range min(hud.numChans(), MaxChans) {
@@ -233,13 +304,11 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		zero[ch] = min(max(p.sy(sample.Mid8+c.OffV*p.cpd/c.VdivV), 0), p.last())
 		zeroOK[ch] = true
 	}
-	if !bus {
-		for side := range 2 {
-			ch := side
-			if ch >= hud.numChans() || !zeroOK[ch] {
-				continue
+	if !bus && !g.focus {
+		for ch := range min(hud.numChans(), 2) {
+			if zeroOK[ch] {
+				drawAxisNumbers(sf, p, hud, g, ch, zero, zeroOK, divOf)
 			}
-			drawAxisNumbers(sf, p, hud, g, ch, side == 1, zero, zeroOK, lvl, divOf)
 		}
 	}
 	drawRuler(sf, p, f, hud, g)
@@ -247,72 +316,73 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		if !zeroOK[ch] || bus && ch != hud.DecChA {
 			continue
 		}
-		y := g.gy + zero[ch]
-		// zeros on one another share the badge: each its part, side by side
+		y := min(max(g.gy+zero[ch], g.cvT+8), g.cvB-8)
+		// zeros on one another on one side share the badge, side by side
 		at, of := 0, 1
 		for k := range hud.numChans() {
-			if k != ch && zeroOK[k] && !bus && max(zero[k]-zero[ch], zero[ch]-zero[k]) < 12 {
+			if k != ch && zeroOK[k] && !bus && axisSide(k) == axisSide(ch) && max(zero[k]-zero[ch], zero[ch]-zero[k]) < 12 {
 				of++
 				if k < ch {
 					at++
 				}
 			}
 		}
-		bw := (shMarL - 5) / of
-		bx := 2 + at*bw
+		bw := shBadgeW / of
+		bx := g.gx - 1 - shBadgeW + at*bw
+		if axisSide(ch) == 1 {
+			bx = g.gx + g.gw + 1 + at*bw
+		}
+		if g.focus { // no margins: inside the plot's ends
+			bx += shBadgeW + 1 - 2*axisSide(ch)*(shBadgeW+1)
+			y = max(y, 27) // under the focus line
+		}
 		fillRect(sf, bx, y-8, bw, 16, chanColor(ch))
 		UITextMid(sf, bx+bw/2, textY(fSansB, y-8, 16), chanDigits[ch], cBadgeInk, fSansB)
 	}
-	// the trigger: T at its time above the plot, T at its level right
+	// the trigger's badges, inside the plot: its time at the top, its level
+	// at the side of its source
 	if tx >= 0 {
-		x := g.gx + tx
-		fillRect(sf, x-9, g.cvT+1, 18, shMarT-3, cTrig)
-		UITextMid(sf, x, textY(fSansB, g.cvT+1, shMarT-3), "T", cBadgeInk, fSansB)
+		x := min(max(g.gx+tx-6, g.gx), g.gx+g.gw-13)
+		fillRect(sf, x, g.gy, 13, 13, cTrig)
+		UITextMid(sf, x+6, textY(fSansB, g.gy, 13), "T", cBadgeInk, fSansB)
 	}
 	if ly >= 0 && ly <= p.last() {
-		y := g.gy + ly
-		x := g.gx + g.gw + 1
-		fillRect(sf, x, y-8, shMarR-5, 16, cTrig)
-		UITextMid(sf, x+(shMarR-5)/2, textY(fSansB, y-8, 16), "T", cBadgeInk, fSansB)
+		y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13)
+		x := g.gx + g.gw - 13
+		if hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0 {
+			x = g.gx
+		}
+		if g.focus { // beside the zero badges
+			x += (shBadgeW + 1) * (1 - 2*(x-g.gx)/max(g.gw-13, 1))
+			y = max(y, 19)
+		}
+		fillRect(sf, x, y, 13, 14, cTrig)
+		UITextMid(sf, x+6, textY(fSansB, y, 14), "T", cBadgeInk, fSansB)
 	}
 }
 
 var chanDigits = [MaxChans]string{"1", "2", "3", "4"}
 
-// drawAxisNumbers draws channel ch's volts at each division line, left of
-// the plot (CH1) or right of it (CH2), and its unit tag above. A number
-// gives way to a badge on its side: a channel's zero on the left, the
-// trigger level on the right; odd ones are left out on a short plot.
+// drawAxisNumbers draws channel ch's volts at each division line in the
+// margin on its side, and its unit inside the plot's top corner. A number
+// gives way to a zero badge on its side; odd ones are left out on a short
+// plot.
 // TRLC-LINKS: REQ-DSO-021
-func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, right bool, zero [MaxChans]int, zeroOK [MaxChans]bool, lvl float64, divOf func(int) float64) {
+func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [MaxChans]int, zeroOK [MaxChans]bool, divOf func(int) float64) {
 	c := hud.Ch[ch]
-	probe := max(c.Probe, 1)
-	step := c.VdivV * probe
 	mid := p.m.DivsV / 2
-	unit, scale := "V", 1.0
-	if math.Abs(step)*float64(mid) < 0.9995 {
-		unit, scale = "mV", 1000
-	}
-	dec := 0
-	for dec < 3 {
-		v := step * scale * pow10(dec)
-		if math.Abs(v-math.Round(v)) < 1e-6*math.Max(1, v) {
-			break
-		}
-		dec++
-	}
+	unit, scale, dec := axisScale(c, mid)
+	right := axisSide(ch) == 1
 	col := cAxisC1
 	if right {
 		col = cAxisC2
 	}
-	var buf [24]byte
-	tag := append(append(append(buf[:0], chanDigits[ch]...), " · "...), unit...)
-	tagY := g.cvT
 	if right {
-		UITextRight(sf, g.wsW-4, tagY, bstr(tag), chanColor(ch), fAxis)
+		UITextRight(sf, g.gx+g.gw-16, g.gy+1, unit, col, fAxis)
 	} else {
-		UIText(sf, 4, tagY, bstr(tag), chanColor(ch), fAxis)
+		UIText(sf, g.gx+16, g.gy+1, unit, col, fAxis)
 	}
+	var buf [24]byte
 	short := p.h <= 150
 	for r := range p.m.DivsV + 1 {
 		if short && r%2 == 1 {
@@ -320,34 +390,27 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, right b
 		}
 		y := p.gridY(r)
 		d := divOf(y)
-		if right {
-			if math.Abs(d-lvl) <= 0.33 {
-				continue
-			}
-		} else {
-			skip := false
-			for k := range MaxChans {
-				if zeroOK[k] && math.Abs(divOf(zero[k])-d) < 0.5 {
-					skip = true
-				}
-			}
-			if skip {
-				continue
+		skip := false
+		for k := range MaxChans {
+			if zeroOK[k] && axisSide(k) == axisSide(ch) && math.Abs(divOf(zero[k])-d) < 0.5 {
+				skip = true
 			}
 		}
-		v := (float64(mid-r)*c.VdivV - c.OffV) * probe * scale
-		b := appendNum(buf[:0], v, dec)
-		ty := g.gy + y - 8
+		if skip {
+			continue
+		}
+		b := axisNumber(buf[:0], c, r, mid, scale, dec)
+		ty := min(max(g.gy+y-8, g.cvT-2), g.cvB-15)
 		if right {
-			UIText(sf, g.gx+g.gw+4, ty, bstr(b), col, fAxis)
+			UIText(sf, g.gx+g.gw+3, ty, bstr(b), col, fAxis)
 		} else {
-			UITextRight(sf, g.gx-5, ty, bstr(b), col, fAxis)
+			UITextRight(sf, g.gx-3, ty, bstr(b), col, fAxis)
 		}
 	}
 }
 
-// drawRuler draws the time ruler under the plot: the time at each division
-// from the trigger, 0 in amber, the unit at the right end.
+// drawRuler draws the time ruler inside the plot along its bottom: the time
+// at each division from the trigger, 0 in amber, the unit with the last.
 // TRLC-LINKS: REQ-DSO-021
 func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 	if hud.TdivS <= 0 {
@@ -379,7 +442,7 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 		}
 		dec++
 	}
-	y := g.cvB - shMarB + 2
+	y := g.gy + p.last() - 14 // inside the plot, along its bottom
 	var buf [24]byte
 	for i := range n + 1 {
 		t := (float64(i)/float64(n) - frac) * span * scale
@@ -394,14 +457,14 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 		x := g.gx + shGridX(p, i)
 		switch i {
 		case 0:
-			UIText(sf, x, y, bstr(b), col, fAxis)
+			UIText(sf, x+3, y, bstr(b), col, fAxis)
 		case n:
-			UITextRight(sf, x, y, bstr(b), col, fAxis)
+			b = append(append(b, ' '), unit...)
+			UITextRight(sf, x-3, y, bstr(b), col, fAxis)
 		default:
 			UITextMid(sf, x, y, bstr(b), col, fAxis)
 		}
 	}
-	UITextRight(sf, g.wsW-3, y, unit, cRuler, fAxis)
 }
 
 // drawShellCursors draws the cursors (design-system.md): dashed lines with

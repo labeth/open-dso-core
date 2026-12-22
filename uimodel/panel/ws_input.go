@@ -206,6 +206,22 @@ func (c *Controller) helpKey() {
 	c.mu.Unlock()
 }
 
+// displayKey switches the focus view (the plot on the whole screen) on and
+// off; while a sheet is open it is the sheet's VIEW tab key as before.
+// TRLC-LINKS: REQ-DSO-321
+func (c *Controller) displayKey() {
+	c.mu.Lock()
+	open := c.ui.open
+	if !open {
+		c.closePickLocked()
+		c.ui.focus = !c.ui.focus
+	}
+	c.mu.Unlock()
+	if open {
+		c.keyTab(KeyDisplay)
+	}
+}
+
 // adjustTurn is the Adjust knob.
 // TRLC-LINKS: REQ-DSO-213
 func (c *Controller) adjustTurn(dir, steps int) {

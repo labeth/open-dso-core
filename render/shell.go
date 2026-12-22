@@ -24,13 +24,13 @@ import (
 
 // The frame's geometry (design-system.md).
 const (
-	shHeadH  = 28
-	shFootH  = 26
+	shHeadH  = 24
+	shFootH  = 24
 	shRailW  = 30
 	shKeysW  = 92
-	shSubH   = 25
-	shNavH   = 28
-	shToolH  = 23
+	shSubH   = 22
+	shNavH   = 20
+	shToolH  = shFootH // the knobs' jobs share the foot's row
 	shTabsH  = 29
 	shMarL   = 32
 	shMarR   = 34
@@ -110,6 +110,18 @@ type shellGeo struct {
 	cvT, cvB       int // the plot's canvas, margins included
 	navT           int // the Scope navigator's top (0: none)
 	gx, gy, gw, gh int // the graticule's rectangle: the plot window
+	marL, marR     int // the plot's side margins
+	focus          bool // the plot takes the whole screen (Layout.Focus)
+	tight          bool // a Y-T plot: margins as wide as their numbers, the ruler and the T badges inside
+}
+
+// setMargins places the graticule inside the canvas with these margins.
+// TRLC-LINKS: REQ-DSO-211
+func (g *shellGeo) setMargins(l, r, t, b int) {
+	g.marL, g.marR = l, r
+	g.gx, g.gy = l, g.cvT+t
+	g.gw = g.wsW - r - l
+	g.gh = g.cvB - b - g.gy
 }
 
 // shellGeoOf lays the frame out on screen m for view v.
@@ -120,7 +132,7 @@ func shellGeoOf(m *Metrics, v *wsview.View) shellGeo {
 		g.wsW = m.W - shKeysW
 	}
 	g.footT = m.H - shFootH
-	g.toolT = g.footT - shToolH
+	g.toolT = g.footT
 	g.paneT = shHeadH + shSubH
 	g.paneB = g.paneT + shellPaneH(m, v)
 	g.cvT, g.cvB = g.paneB, g.toolT
@@ -128,9 +140,7 @@ func shellGeoOf(m *Metrics, v *wsview.View) shellGeo {
 		g.navT = g.toolT - shNavH
 		g.cvB = g.navT
 	}
-	g.gx, g.gy = shMarL, g.cvT+shMarT
-	g.gw = g.wsW - shMarR - shMarL + 1
-	g.gh = g.cvB - shMarB - g.gy
+	g.setMargins(shMarL, shMarR-1, shMarT, shMarB)
 	return g
 }
 
@@ -172,9 +182,9 @@ func shellPaneH(m *Metrics, v *wsview.View) int {
 }
 
 // ShellPlotColumns is how many columns the frame's plot draws on screen m:
-// the graticule's width, the same in every workspace.
+// the graticule's width at its widest (a Y-T plot with no axis numbers).
 // TRLC-LINKS: REQ-DSO-211
-func ShellPlotColumns(m *Metrics) int { return m.W - shRailW - shMarR - shMarL + 1 }
+func ShellPlotColumns(m *Metrics) int { return m.W - shRailW - 2*shMarMin }
 
 // renderShell is Render under the instrument frame.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-309
@@ -184,6 +194,15 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 	sm := metricsOf(sf)
 	ui := &hud.UI
 	g := shellGeoOf(sm, ui)
+	switch {
+	case ui.Layout.Focus && ui.Keys == nil && shellTight(hud):
+		g = shellGeo{m: sm, wsW: sm.W, footT: sm.H, toolT: sm.H, cvB: sm.H, tight: true, focus: true}
+		g.setMargins(0, 0, 0, 0)
+	case shellTight(hud):
+		l, r := axisMargins(hud, g.m)
+		g.setMargins(l, r, 1, 1)
+		g.tight = true
+	}
 	sf.Fill(cPlot)
 
 	acquiring := hud.Running && f != nil && f.Snapshot.TdivS > 0 && hud.TdivS > 0 &&
@@ -191,9 +210,18 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 	said := false // the notice is in the frame: no box
 	switch {
 	case ui.Confirm != nil:
+		drawShellFoot(sf, f, hud, g, false)
 		drawShellConfirm(sf, f, hud, g)
 	case ui.Sheet != nil:
+		drawShellFoot(sf, f, hud, g, false)
 		said = drawShellSheet(sf, f, hud, g)
+	case g.focus:
+		pf := f
+		if acquiring {
+			pf = nil
+		}
+		drawShellPlot(sf, pf, f, hud, g, fine, live, persist, acquiring)
+		drawShellFocus(sf, hud, g)
 	default:
 		pf := f
 		if acquiring {
@@ -202,17 +230,19 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		drawShellPlot(sf, pf, f, hud, g, fine, live, persist, acquiring)
 		drawShellPane(sf, f, hud, g)
 		said = drawShellSub(sf, f, hud, g)
-		drawShellTool(sf, hud, g)
+		x, xr := drawShellFoot(sf, f, hud, g, true)
+		drawShellTool(sf, hud, g, x, xr)
 		if ui.Keys != nil {
 			drawShellKeys(sf, ui.Keys, g)
 		} else {
 			drawShellRail(sf, ui.WS, g)
 		}
 	}
-	drawShellHead(sf, f, hud, g)
-	drawShellFoot(sf, f, hud, g)
+	if !g.focus {
+		drawShellHead(sf, f, hud, g)
+	}
 	switch {
-	case hud.AutosetBusy, said: // the head and the sub-bar say it
+	case hud.AutosetBusy && !g.focus, said: // the head and the sub-bar say it
 	case hud.Notice != "" && ui.HasProgress:
 		drawShellNotice(sf, g, hud.Notice, ui.Progress, true)
 	case hud.Notice != "":
@@ -221,6 +251,57 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 	if hud.Remote != "" {
 		drawShellRemote(sf, g, hud.Remote)
 	}
+}
+
+// drawShellFocus writes inside the focus view's plot what the bars said:
+// the state, each shown channel's scale and the timebase, and the key that
+// brings the frame back.
+// TRLC-LINKS: REQ-DSO-321, REQ-DSO-304
+func drawShellFocus(sf Canvas, hud HUD, g shellGeo) {
+	const y0, h = 3, 17
+	y := textY(fSansB, y0, h)
+	text, c, square := shellState(hud)
+	var buf [48]byte
+	for pass := range 2 { // measure, then draw on a ground of that width
+		draw := pass == 1
+		x := 8
+		put := func(s string, col Color, f Face) {
+			if draw {
+				UIText(sf, x, y, s, col, f)
+			}
+			x += UIWidth(s, f)
+		}
+		if draw {
+			if square {
+				fillRect(sf, x, y0+h/2-3, 7, 7, c)
+			} else {
+				fillDot7(sf, x, y0+h/2-3, c)
+			}
+		}
+		x += 12
+		put(text, c, fSansB)
+		for ch := range hud.numChans() {
+			ch0 := hud.Ch[ch]
+			if !hud.shown(ch) || ch0.VdivV <= 0 {
+				continue
+			}
+			x += 12
+			b := append(append(buf[:0], chanLongName(ch)...), ' ')
+			b = appendQ(b, ch0.VdivV*max(ch0.Probe, 1), "V/div", 3, true)
+			put(bstr(b), chanColor(ch), fSansB)
+		}
+		if hud.TdivS > 0 {
+			x += 12
+			put(bstr(appendQ(buf[:0], hud.TdivS/float64(max(hud.Zoom, 1)), "s/div", 3, true)), cFg, fSansB)
+		}
+		if !draw {
+			fillRect(sf, 3, y0, x+2, h, cPlot)
+		}
+	}
+	const back = "Display · frame"
+	w := UIWidth(back, fSans)
+	fillRect(sf, g.m.W-w-12, y0, w+9, h, cPlot)
+	UIText(sf, g.m.W-w-8, textY(fSans, y0, h), back, cDim, fSans)
 }
 
 // ---- the head ----
@@ -293,7 +374,8 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	if f != nil && f.Seq > 0 {
 		b := append(buf[:0], '#')
 		b = appendInt(b, int(f.Seq%1_000_000)) //nolint:gosec // a display count
-		xr = UITextRight(sf, xr, y, bstr(b), cFg, fMonoB) - 9
+		UITextRight(sf, xr, y, bstr(b), cFg, fMonoB)
+		xr -= UIWidth("#000000", fMonoB) + 9 // a fixed cell: the count grows, its neighbours stay
 		xr = headDivider(sf, xr) - 9
 	}
 	if hud.SampleS > 0 {
@@ -369,39 +451,48 @@ var chanLongNames = [...]string{"CH1", "CH2", "CH3", "CH4"}
 
 // ---- the foot ----
 
-// drawShellFoot draws the foot: each channel's scale, coupling and probe
-// (or Off), then right-aligned the trigger mode and slope and the depth.
+// drawShellFoot draws the foot. In a workspace (ws): each channel's scale
+// and coupling (or Off) left, the trigger mode and the depth right; it
+// returns the columns between them, where the knobs' jobs go. Under a sheet
+// or a review the row is theirs: only its ground is drawn.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-315
-func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
+func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, ws bool) (x, xr int) {
 	W, t := g.m.W, g.footT
+	if !ws {
+		fillRect(sf, 0, t+1, W, shFootH-1, cSub)
+		hline(sf, 0, W-1, t, cToolLine)
+		return 0, 0
+	}
 	fillRect(sf, 0, t+1, W, shFootH-1, cHead)
 	hline(sf, 0, W-1, t, cFootLine)
 	y := textY(fSansB, t+1, shFootH-1)
 	cy := t + shFootH/2
-	x := 9
+	x = 9
 	var buf [48]byte
 	for ch := range hud.numChans() {
 		if ch > 0 {
 			divider(sf, x, cy)
-			x += 10
+			x += 9
 		}
 		col := chanColor(ch)
-		x = UIText(sf, x, y, chanLongName(ch), col, fSansB) + 9
+		x = UIText(sf, x, y, chanLongName(ch), col, fSansB) + 7
 		c := hud.Ch[ch]
 		if !hud.shown(ch) {
-			x = UIText(sf, x, y, "Off", col, fSansB) + 10
+			x = UIText(sf, x, y, "Off", col, fSansB) + 9
 			continue
 		}
 		probe := max(c.Probe, 1)
 		b := appendQ(buf[:0], c.VdivV*probe, "V/div", 3, true)
 		b = append(b, " · "...)
 		b = append(b, cplName(c.Cpl)...)
-		b = append(b, " · "...)
-		b = appendNum(b, probe, 0)
-		b = append(b, "×"...)
-		x = UIText(sf, x, y, bstr(b), col, fSansB) + 10
+		if probe != 1 { // 1× is the plain case: unsaid
+			b = append(b, " · "...)
+			b = appendNum(b, probe, 0)
+			b = append(b, "×"...)
+		}
+		x = UIText(sf, x, y, bstr(b), col, fSansB) + 9
 	}
-	xr := W - 9
+	xr = W - 9
 	depth := 0
 	if f != nil {
 		depth = f.Depth
@@ -412,16 +503,10 @@ func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	if depth > 0 {
 		xr = UITextRight(sf, xr, y, bstr(appendDepth(buf[:0], depth)), cFg, fSans) - 9
 		divider(sf, xr, cy)
-		xr -= 10
+		xr -= 9
 	}
-	b := append(buf[:0], trigModeName(hud)...)
-	b = append(b, " · "...)
-	if hud.TrigRising {
-		b = append(b, "Rising"...)
-	} else {
-		b = append(b, "Falling"...)
-	}
-	UITextRight(sf, xr, y, bstr(b), cTrig, fSansB)
+	xr = UITextRight(sf, xr, y, trigModeName(hud), cTrig, fSansB) - 9
+	return x, xr
 }
 
 // trigModeName is the trigger mode the foot names: Auto, Normal or Single.
@@ -563,34 +648,39 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, y, cy int) int {
 	var buf [48]byte
 	x := 9
+	// fixed cells: a reading that changes width moves nothing beside it
+	vw, fw := UIWidth("888 mVpp", fSansB), UIWidth("888 MHz", fSansB)
 	for ch := range hud.numChans() {
 		if x > 9 {
 			divider(sf, x, cy)
 			x += 9
 		}
 		col := chanColor(ch)
-		x = UIText(sf, x, y, chanLongName(ch), col, fSansB) + 9
+		x = UIText(sf, x, y, chanLongName(ch), col, fSansB) + 8
 		if !hud.shown(ch) {
-			x = UIText(sf, x, y, "Off", col, fSansB) + 10
+			UIText(sf, x, y, "Off", col, fSansB)
+			x += vw + 8 + fw + 8
 			continue
 		}
 		var m *measure.Result
 		if f != nil && f.Len() > 0 {
 			m = chanMeasure(f, hud, ch)
 		}
+		vpp, hz := "— Vpp", "— Hz"
 		b := buf[:0]
 		if m != nil {
 			b = appendQ(b, m.Vpp, "Vpp", 3, false)
-			b = append(b, "  "...)
+			n := len(b)
+			vpp = bstr(b[:n])
 			if m.HasTiming {
 				b = appendQ(b, m.Freq, "Hz", 3, false)
-			} else {
-				b = append(b, "— Hz"...)
+				hz = bstr(b[n:])
 			}
-		} else {
-			b = append(b, "— Vpp  — Hz"...)
 		}
-		x = UIText(sf, x, y, bstr(b), col, fSansB) + 10
+		UIText(sf, x, y, vpp, col, fSansB)
+		x += vw + 8
+		UIText(sf, x, y, hz, col, fSansB)
+		x += fw + 8
 	}
 	return x
 }
@@ -668,25 +758,30 @@ var pickerPane = wsview.Pane{
 	Tool:  []wsview.Seg{{Key: "Adjust", Job: "First byte"}, {Key: "push", Job: "trigger on it"}, {Key: "Position", Job: "First byte"}},
 }
 
-// drawShellTool draws the tool row: the Adjust and Position knobs' jobs,
-// and right the workspace key's next view.
+// drawShellTool draws the knobs' jobs in the foot's columns x..xr: Adjust
+// and Position, and right the workspace key's next view. Short of room the
+// pushes go first, then the next view.
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-309
-func drawShellTool(sf Canvas, hud HUD, g shellGeo) {
-	t := g.toolT
-	fillRect(sf, 0, t+1, g.wsW, shToolH-1, cSub)
-	hline(sf, 0, g.wsW-1, t, cToolLine)
-	y := textY(fSans, t+1, shToolH-1)
-	cy := t + shToolH/2
+func drawShellTool(sf Canvas, hud HUD, g shellGeo, x, xr int) {
 	pn := shellPaneOf(&hud.UI)
-	if pn == nil {
+	if pn == nil || xr-x < 60 {
 		return
 	}
-	xr := g.wsW - 9
+	t := g.footT
+	y := textY(fSans, t+1, shFootH-1)
+	cy := t + shFootH/2
+	divider(sf, x, cy)
+	divider(sf, xr, cy)
+	x, xr = x+9, xr-9
 	if pn.Again != "" {
 		var buf [64]byte
-		xr = UITextRight(sf, xr, y, bstr(againText(buf[:0], pn.Again)), cAccent, fSans) - 16
+		again := bstr(againText(buf[:0], pn.Again))
+		if aw := UIWidth(again, fSans) + 12; toolSegsW(pn.Tool, false, hud) <= xr-x-aw {
+			UITextRight(sf, xr, y, again, cAccent, fSans)
+			xr -= aw
+		}
 	}
-	drawToolSegs(sf, 9, xr, y, cy, pn.Tool, hud)
+	drawToolSegs(sf, x, xr, y, cy, pn.Tool, hud)
 }
 
 // againText is "F2 again: Eye diagram" as the tool row says it: "F2 again ·
@@ -759,6 +854,9 @@ func toolSegsW(segs []wsview.Seg, pushes bool, hud HUD) int {
 		default:
 			w += 19 + UIWidth(shText(s.Key), fSansB) + 6 + UIWidth(bstr(toolJob(buf[:0], s, hud)), fSans)
 		}
+	}
+	if w >= 19 {
+		w -= 19 // the first has no divider before it
 	}
 	return w
 }
@@ -912,28 +1010,34 @@ const shSlotL, shSlotR = 240, 440
 
 var shellSlotShown atomic.Bool
 
-// drawShellSlot draws the head's status slot.
+// shSlotMid splits the slot: the loading percentage left of it, the page's
+// address right, each in its own cell so neither hides the other.
+const shSlotMid = 286
+
+// drawShellSlot draws the head's status slot: the page's address, and
+// while a frame is read a progress bar under it with the percentage beside
+// it (a bar that travels when the progress is not known).
 // TRLC-LINKS: REQ-DSO-168
 func drawShellSlot(sf Canvas, hud HUD, m *Metrics) {
 	r := m.W - (800 - shSlotR)
-	var buf [32]byte
-	txt := hud.URL
-	if hud.Busy != "" {
-		b := append(buf[:0], "Loading "...)
-		if hud.BusyPct >= 0 {
-			b = appendInt(b, int(math.Round(hud.BusyPct)))
-			b = append(b, "% "...)
-		}
-		txt = bstr(append(b, `|/-\`[hud.BusyPhase&3]))
+	if hud.URL != "" {
+		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(hud.URL, r-shSlotMid-2, fSans), cDim, fSans)
 	}
-	if txt == "" {
+	if hud.Busy == "" {
 		return
 	}
-	c, f := cDim, fSans
-	if hud.Busy != "" {
-		c, f = cTrig, fSansB
+	const y, h = shHeadH - 4, 2
+	x0, w := shSlotMid+2, r-shSlotMid-2
+	fillRect(sf, x0, y, w, h, cDivider)
+	if hud.BusyPct < 0 {
+		seg := w / 4
+		fillRect(sf, x0+(hud.BusyPhase&3)*seg, y, seg, h, cTrig)
+		return
 	}
-	UITextRight(sf, r, textY(f, 0, shHeadH-1), fitText(txt, r-shSlotL, f), c, f)
+	fillRect(sf, x0, y, int(math.Round(min(hud.BusyPct, 100)/100*float64(w))), h, cTrig)
+	var buf [8]byte
+	b := append(appendInt(buf[:0], int(math.Round(hud.BusyPct))), '%')
+	UITextRight(sf, shSlotMid-6, textY(fSansB, 0, shHeadH-1), bstr(b), cTrig, fSansB)
 }
 
 // redrawShellSlot clears the head's slot and draws it again.

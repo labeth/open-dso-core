@@ -101,6 +101,9 @@ type Layout struct {
 	// open their sheets, a touch bar at the bottom (Bar), and a sheet as a
 	// panel of touch-sized rows (render's touch geometry).
 	Touch bool
+	// Focus (the non-touch frame): a Y-T plot takes the whole screen, the
+	// bars, the rail and the margins away, until it is switched off.
+	Focus bool
 }
 
 // Btn is one button of the touch bar: its id (what a tap runs), its label,

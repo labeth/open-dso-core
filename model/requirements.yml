@@ -5530,3 +5530,26 @@ requirements:
   verificationCriteria: Panel and browser tests pick the 3 kHz harmonic of a 1 kHz square wave and read 9.54 dB
     below the fundamental, reorder the table and see the pick kept, and clear it with no acquisition request.
   notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 18).
+- id: REQ-DSO-321
+  title: The non-touch LCD gives the plot the screen
+  text: The instrument shall give a Y-T plot on the non-touch LCD side margins no wider than its axis numbers or a
+    channel's zero badge need, with each channel's zero badge on that channel's side (CH1 left, CH2 right), the time
+    ruler and the trigger's time and level badges inside the graticule, the level badge on the side of the
+    trigger's source channel, the channels' settings, the knobs' jobs, the trigger mode and the depth in one bottom
+    row and readings that keep their columns when one changes width, and switch with the DISPLAY key, while no
+    settings sheet is open, a focus view on and off in which the Y-T plot takes the whole screen with the state,
+    each channel's scale and the timebase written inside it, changing no acquisition setting.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  - FU-DSO-PANEL
+  verificationMethods:
+  - test
+  verificationCriteria: Render tests find a 1 V/div channel's margin narrower than a 10 V/div channel's, CH2's
+    zero badge right of the graticule, the level badge at the trigger source's side and the head's fields at the
+    same columns for a 3- and a 6-digit frame count; a panel test presses DISPLAY and sees the plot take 800 x 480
+    pixels, presses it again and sees the frame back, with no acquisition request made.
+  notes: Added on the owner's review of the frame on the SDS1102CML+ (2026-12-22).

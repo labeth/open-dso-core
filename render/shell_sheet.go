@@ -405,8 +405,6 @@ func drawShellKeys(sf Canvas, k *wsview.Keys, g shellGeo) {
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
 func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet, hud HUD) bool {
 	t := g.toolT
-	fillRect(sf, 0, t+1, g.wsW, shToolH-1, cSub)
-	hline(sf, 0, g.wsW-1, t, cToolLine)
 	y := textY(fSans, t+1, shToolH-1)
 	cy := t + shToolH/2
 	xr := UITextRight(sf, g.wsW-9, y, "Menu · close", cToolFg, fSans) - 16
@@ -467,8 +465,6 @@ func drawShellConfirm(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	keys := wsview.Keys{Items: cf.Keys}
 	drawShellKeys(sf, &keys, g)
 	t := g.toolT
-	fillRect(sf, 0, t+1, g.wsW, shToolH-1, cSub)
-	hline(sf, 0, g.wsW-1, t, cToolLine)
 	ty := textY(fSans, t+1, shToolH-1)
 	UIText(sf, 9, ty, "F1 · cancel, nothing is written", cToolFg, fSans)
 	if cf.Keys[4].Dim {

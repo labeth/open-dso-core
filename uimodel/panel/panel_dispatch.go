@@ -190,6 +190,8 @@ func (c *Controller) button(key string) {
 		c.adjustPush()
 	case KeyMenu:
 		c.menuKey()
+	case KeyDisplay:
+		c.displayKey()
 	case KeyHelp:
 		c.helpKey()
 	case KeyCh1, KeyCh2, KeyCh3, KeyCh4:

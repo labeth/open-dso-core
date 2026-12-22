@@ -104,6 +104,7 @@ type uiState struct {
 	sub   int               // subNone / subMatch / subPick
 	pick  pickState
 	wpick bool // the workspace picker (BUS pane) is open
+	focus bool // the plot takes the whole screen (DISPLAY switches it)
 	// posJob: Horizontal Position does the workspace's second job (its
 	// push toggles it); else it moves the trigger position.
 	posJob bool

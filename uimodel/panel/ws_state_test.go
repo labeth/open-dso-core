@@ -109,6 +109,9 @@ func TestPrintedKeysOpenAndCloseTheirTabs(t *testing.T) {
 		if ti >= tabCh1 && ti <= tabCh4 {
 			key += "vdivpush" // the channel's tab is its V/DIV push
 		}
+		if key == KeyDisplay { // with no sheet open it is the focus view's key (REQ-DSO-321)
+			continue
+		}
 		press(t, c, key)
 		st := mustState(t, c, "SCOPE", "sheet")
 		if st.Sheet.Tab != sheetTabs[ti].id {

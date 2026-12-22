@@ -47,6 +47,9 @@ func plotOf(m *Metrics, l wsview.Layout) plotArea {
 // TRLC-LINKS: REQ-DSO-211
 func PlotColumns(m *Metrics, l wsview.Layout) int {
 	if l.Shell && !l.Touch {
+		if l.Focus {
+			return m.W
+		}
 		return ShellPlotColumns(m)
 	}
 	return plotOf(m, l).w

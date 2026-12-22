@@ -100,6 +100,7 @@ func ShellScenes() []Scene {
 	add("arm", func(h *render.HUD, _ *sample.Frame) { h.Norm, h.Single, h.Trigd = true, true, false })
 	add("hide", func(h *render.HUD, _ *sample.Frame) { h.Ch[1].Show = false })
 	add("zoom", func(h *render.HUD, _ *sample.Frame) { h.Zoom = 10 })
+	add("focus", func(h *render.HUD, _ *sample.Frame) { h.UI.Layout.Focus = true })
 	add("sweep", func(h *render.HUD, _ *sample.Frame) { h.AutosetBusy = true })
 	add("marks", func(h *render.HUD, _ *sample.Frame) {
 		h.CurOn, h.CurType, h.CurSel = true, 0, 1
