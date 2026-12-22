@@ -275,8 +275,32 @@ func shellLayout(sm *Metrics, f *sample.Frame, hud HUD) shellGeo {
 		l, r := axisMargins(hud, g.m)
 		g.setMargins(l, r, 1, 1)
 		g.tight = true
+	case ui.Sheet == nil && ui.Confirm == nil && ui.Eye == nil && !ui.Layout.HideTraces && !streamFullScreen(hud):
+		if l, r, t, b, ok := viewMargins(hud); ok {
+			g.setMargins(l, r, t, b)
+		}
 	}
 	return g
+}
+
+// shRulerH is the room a ruler under a plot takes: a tick and its numbers.
+const shRulerH = 16
+
+// viewMargins are the margins of the views other than Y-T whose plot needs
+// less than the frame's widest: each as wide as what is written in it.
+// TRLC-LINKS: REQ-DSO-321
+func viewMargins(hud HUD) (l, r, t, b int, ok bool) {
+	switch hud.ViewMode {
+	case 1: // X-Y: the axes' names are inside the plot
+		return shMarMin, shMarMin, 2, 2, true
+	case 2: // the spectrum: its dB numbers left, its frequencies under it
+		return UIWidth("-80", fAxis) + 8, shMarMin, 9, shRulerH, true
+	case 4: // the waterfall: new and old left, its frequencies under it
+		return UIWidth("new", fAxis) + 8, shMarMin, 3, shRulerH, true
+	case 5: // sound: its plot's texts are inside it
+		return shMarMin, shMarMin, 2, 2, true
+	}
+	return 0, 0, 0, 0, false
 }
 
 // renderShell is Render under the instrument frame.

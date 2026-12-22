@@ -125,8 +125,8 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 	}
 	if traces && hud.ViewMode == 1 {
 		xa, ya := hud.chanPair(hud.XYCh)
-		UIText(sf, 4, g.cvT+2, "Y · "+chanLongName(ya), chanColor(ya), fAxis)
-		UITextRight(sf, g.gx+g.gw-1, g.cvB-shMarB+2, "X · "+chanLongName(xa), chanColor(xa), fAxis)
+		UIText(sf, g.gx+4, g.gy+2, "Y · "+chanLongName(ya), chanColor(ya), fAxis)
+		UITextRight(sf, g.gx+g.gw-4, g.gy+g.gh-15, "X · "+chanLongName(xa), chanColor(xa), fAxis)
 	}
 	if traces && hud.ViewMode == 2 && rec != nil {
 		drawFFTMargins(sf, pw, p, rec, hud, g)
@@ -917,10 +917,10 @@ func navColumns(f *sample.Frame, valid, w int) *navCols {
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-216, REQ-DSO-320
 func drawFFTMargins(sf, pw Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 	var buf [24]byte
-	UIText(sf, 4, g.cvT+2, "dB", cRuler, fAxis)
+	UIText(sf, g.gx+4, g.gy+2, "dB", cRuler, fAxis)
 	for r := range p.m.DivsV + 1 {
 		b := appendNum(buf[:0], float64(-10*r), 0)
-		UITextRight(sf, g.gx-5, g.gy+p.gridY(r)-8, bstr(b), cRuler, fAxis)
+		UITextRight(sf, g.gx-5, min(g.gy+p.gridY(r)-8, g.gy+g.gh-13), bstr(b), cRuler, fAxis)
 	}
 	fLo, fHi, ok := fftRange(f, hud)
 	if !ok || fHi <= fLo {

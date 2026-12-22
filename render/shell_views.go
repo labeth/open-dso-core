@@ -426,7 +426,7 @@ func drawShellSpectrogram(sf, pw Canvas, sg *Spectrogram, sp *wsview.SpecPane, g
 		return
 	}
 	strokeRect(sf, g.gx-1, g.gy-1, g.gw+2, g.gh+2, cGridMaj)
-	UITextRight(sf, g.gx-5, g.gy-2, "new", cRuler, fAxis)
+	UITextRight(sf, g.gx-5, g.gy-1, "new", cRuler, fAxis)
 	UITextRight(sf, g.gx-5, g.gy+g.gh-13, "old", cRuler, fAxis)
 	if effNyq <= 0 {
 		return
@@ -527,8 +527,10 @@ func drawFreqRuler(sf Canvas, g shellGeo, fLo, fHi float64) {
 	}
 	step := freqStep(fHi-fLo, 10)
 	dec := clampI(int(math.Ceil(-math.Log10(step*scale)-1e-9)), 0, 6)
-	y := g.cvB - shMarB + 2
+	y := g.gy + g.gh + 2
 	var buf [24]byte
+	end := g.gx + g.gw
+	unitX, united := end-UIWidth(unit, fAxis), false
 	prev := g.gx - 20
 	for k := math.Ceil((fLo-0.005*(fHi-fLo))/step - 1e-9); k*step <= fHi+0.005*(fHi-fLo); k++ { // the last bin ends just short of a round span
 		x := g.gx + clampI(int(math.Round((k*step-fLo)/(fHi-fLo)*float64(g.gw-1))), 0, g.gw-1)
@@ -536,13 +538,23 @@ func drawFreqRuler(sf Canvas, g shellGeo, fLo, fHi float64) {
 		b := appendNum(buf[:0], k*step*scale, dec)
 		w := UIWidth(bstr(b), fAxis)
 		lx := min(max(x-w/2, g.gx), g.gx+g.gw-w)
+		if lx+w+5 > unitX { // at the unit's place: the number carries it
+			b = append(append(b, ' '), unit...)
+			w = UIWidth(bstr(b), fAxis)
+			if lx = end - w; lx < prev+6 {
+				continue
+			}
+			united = true
+		}
 		if lx < prev+6 {
 			continue
 		}
 		UIText(sf, lx, y, bstr(b), cRuler, fAxis)
 		prev = lx + w
 	}
-	UITextRight(sf, g.wsW-3, y, unit, cRuler, fAxis)
+	if !united && unitX >= prev+6 {
+		UIText(sf, unitX, y, unit, cRuler, fAxis)
+	}
 }
 
 // drawShellBode draws the response over the graticule: gain above, phase
