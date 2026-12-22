@@ -817,7 +817,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	// one row over the ruler, clear of the badges at the plot's two ends
 	const h, end = shStatusH - 1, 24
-	y0 := g.gy + g.gh - 15 - shStatusH
+	y0 := g.gy + shellPlotLast(hud, g) - 14 - shStatusH // over the ruler, which is over the decoded bytes
 	y := textY(fSansB, y0, h)
 	xl := g.gx + end
 	ui := &hud.UI
@@ -860,6 +860,17 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 		right(bstr(cursorReadout(buf[:0], hud, g.m)), cFg)
 	}
 	return false
+}
+
+// shellPlotLast is the last row of the plot's traces: the graticule's, or
+// the row over the decode strip while a bus is decoded under the plot.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
+func shellPlotLast(hud HUD, g shellGeo) int {
+	p := plotOf(winMetrics(g.m, g.gw, g.gh), wsview.Layout{})
+	if !hud.UI.Layout.HideTraces && decodeStrip(hud) {
+		p = p.aboveStrip()
+	}
+	return p.last()
 }
 
 // subReadingsW is the width drawSubReadings takes.

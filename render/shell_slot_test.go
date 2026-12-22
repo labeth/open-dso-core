@@ -96,3 +96,25 @@ func TestXYSpanIgnoresALeftoverZoom(t *testing.T) {
 		t.Error("the X-Y sub-bar does not tell the record's 10 ms")
 	}
 }
+
+// With a bus decoded under the plot, Scope's readings stand over the time
+// ruler above the decoded bytes, not on them.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-321
+func TestReadingsStandOverTheDecodedBytes(t *testing.T) {
+	rowOf := func(h render.HUD) int {
+		runs, _, _ := drawnTexts(h)
+		for _, r := range runs {
+			if strings.HasSuffix(r.S, "Vpp") && r.Ink.Min.Y > 60 {
+				return r.Ink.Max.Y
+			}
+		}
+		t.Fatal("no Vpp reading in the plot")
+		return 0
+	}
+	h := rendertest.DesignHUD()
+	plain := rowOf(h)
+	h.DecProto = 1
+	if dec := rowOf(h); dec > plain-20 {
+		t.Errorf("decoding, the readings end at row %d; without, at %d: they are on the decoded bytes", dec, plain)
+	}
+}
