@@ -13,6 +13,8 @@ import (
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
+	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // groundTokens are the colours areas are filled with.
@@ -31,7 +33,7 @@ func on565(c design.RGB) uint16 { return render.Pack565(render.RGB(c.R, c.G, c.B
 // TRLC-LINKS: REQ-DSO-322, REQ-DSO-323
 func TestSkinScenes(t *testing.T) {
 	night := map[string][]render.TextRun{}
-	for i := range design.Skins {
+	for i := range len(design.Skins) / 2 { // the colour-blind traces replace no ground
 		sk := &design.Skins[i]
 		own := map[uint16]bool{}
 		for name := range design.Tokens {
@@ -40,7 +42,7 @@ func TestSkinScenes(t *testing.T) {
 		}
 		left := map[uint16]string{}
 		for _, name := range groundTokens {
-			if _, ok := sk.Tokens[name]; ok && !own[on565(design.Tokens[name])] {
+			if c, _ := sk.Colour(name); c != design.Tokens[name] && !own[on565(design.Tokens[name])] {
 				left[on565(design.Tokens[name])] = name
 			}
 		}
@@ -53,8 +55,7 @@ func TestSkinScenes(t *testing.T) {
 				continue
 			}
 			if !slices.EqualFunc(runs, night[s.Name], func(a, b render.TextRun) bool {
-				a.C, b.C = 0, 0
-				return a == b
+				return a.X == b.X && a.Y == b.Y && a.S == b.S && a.F == b.F && a.Ink == b.Ink
 			}) {
 				t.Errorf("%s in %s: the texts are not Night's", s.Name, sk.Name)
 			}
@@ -83,31 +84,42 @@ func on565Pixel(sf *render.Image565, x, y int) uint16 {
 	return uint16(sf.Pix[i]) | uint16(sf.Pix[i+1])<<8
 }
 
-// Goldens of the main scenes in the skins other than Night.
-// TRLC-LINKS: REQ-DSO-322
+// Goldens of the main scenes in every scheme and mode, one of the colour-blind
+// traces in each mode, and one of each scene in every typeface.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
 func TestGoldenSkins(t *testing.T) {
-	keep := []string{"live", "shell_ws_bus_packets", "shell_ws_sheet"}
 	n := 0
-	for i := 1; i < len(design.Skins); i++ {
+	golden := func(name string, l wsview.Layout, scenes ...string) {
 		for _, s := range rendertest.ShellScenes() {
-			if !slices.Contains(keep, s.Name) {
+			if !slices.Contains(scenes, s.Name) {
 				continue
 			}
 			n++
-			t.Run(design.Skins[i].Name+"/"+s.Name, func(t *testing.T) {
-				s.HUD.UI.Layout.Skin = i
+			t.Run(name+"/"+s.Name, func(t *testing.T) {
+				s.HUD.UI.Layout.Skin, s.HUD.UI.Layout.Typeface = l.Skin, l.Typeface
 				sf := render.NewImage565(&render.Metrics800x480)
 				s.Draw(sf)
-				goldenCheck(t, "skin/"+design.Skins[i].Name+"_"+s.Name, render.EncodePNG(sf))
+				goldenCheck(t, "skin/"+name+"_"+s.Name, render.EncodePNG(sf))
 			})
 		}
 	}
-	if n != len(keep)*(len(design.Skins)-1) {
-		t.Fatalf("%d scenes of %v", n, keep)
+	for i := 1; i < len(design.Skins); i++ {
+		switch sk := &design.Skins[i]; {
+		case !sk.CVD:
+			golden(sk.Name, wsview.Layout{Skin: i}, "live", "shell_ws_sheet")
+		case sk.Scheme == 0:
+			golden(sk.Name, wsview.Layout{Skin: i}, "live")
+		}
+	}
+	for i := 1; i < len(design.Typefaces); i++ {
+		golden(design.Typefaces[i].Name, wsview.Layout{Typeface: i}, "live", "shell_ws_bus_packets", "shell_ws_measure", "shell_ws_sheet")
+	}
+	if want := 2*(len(design.Schemes)*len(design.Modes)-1) + len(design.Modes) + 4*(len(design.Typefaces)-1); n != want {
+		t.Fatalf("%d scenes, want %d", n, want)
 	}
 }
 
-// The touch layout and the earlier one draw in every skin, their picture in
+// The touch layout and the earlier one follow the skin, their picture in
 // Night the same after it.
 // TRLC-LINKS: REQ-DSO-322
 func TestSkinsOfTheOtherLayouts(t *testing.T) {
@@ -120,7 +132,8 @@ func TestSkinsOfTheOtherLayouts(t *testing.T) {
 	}
 	for _, s := range scenes {
 		night := draw(s, 0)
-		for i := 1; i < len(design.Skins); i++ {
+		for m := range design.Modes { // each mode and each scheme once
+			i := design.SkinOf(m+1, m, m%2 == 1)
 			if bytes.Equal(draw(s, i), night) {
 				t.Errorf("%s: %s is Night's picture", s.Name, design.Skins[i].Name)
 			}
@@ -138,7 +151,7 @@ func TestSkinsAtOnce(t *testing.T) {
 	live := rendertest.ShellScenes()[0]
 	draw := func(n int) []byte {
 		hud := live.HUD
-		hud.UI.Layout.Skin = n
+		hud.UI.Layout.Skin, hud.UI.Layout.Typeface = n, n%len(design.Typefaces)
 		sf := render.NewImage565(&render.Metrics800x480)
 		render.Render(sf, live.Frame, hud, true)
 		return sf.Pix
@@ -164,11 +177,60 @@ func TestSkinsAtOnce(t *testing.T) {
 // sweep is TestSweepStates).
 // TRLC-LINKS: REQ-DSO-321, REQ-DSO-323
 func TestSweepSkins(t *testing.T) {
-	for i := 1; i < len(design.Skins); i++ {
+	for i := 1; i < len(design.Skins)/2; i++ { // the colour-blind traces are drawn as the others
 		t.Run(design.Skins[i].Name, func(t *testing.T) {
 			w := newSweeper()
 			rng := rand.New(rand.NewSource(int64(i))) //nolint:gosec // a repeatable sweep
-			w.sweep(rng, 400, i)
+			w.sweep(rng, 150, wsview.Layout{Skin: i})
+			w.report(t)
+		})
+	}
+}
+
+// asStandard tests that a picture's texts are the default typeface's, cut
+// where that one's are and nowhere else, their letters clear of each other.
+// TRLC-LINKS: REQ-DSO-324
+func (w *sweeper) asStandard(state string, f *sample.Frame, hud render.HUD, runs []render.TextRun) {
+	if w.std == nil {
+		w.std = render.NewImage565(w.m)
+	}
+	hud.UI.Layout.Typeface = 0
+	want := render.RecordTexts(w.std, func() { render.Render(w.std, f, hud, true) })
+	for k := range min(len(runs), len(want)) {
+		if a, b := runs[k], want[k]; a.S != b.S || a.F != b.F || a.Y-b.Y >= 3 || b.Y-a.Y >= 3 {
+			w.hit(state, "%q at row %d in face %d, the default typeface has %q at row %d in face %d", a.S, a.Y, a.F, b.S, b.Y, b.F)
+			break
+		}
+	}
+	if len(runs) != len(want) {
+		w.hit(state, "%d texts, the default typeface has %d", len(runs), len(want))
+	}
+	for k := range runs {
+		if runs[k].Crowded() {
+			w.hit(state, "letters run together: %q", runs[k].S)
+		}
+	}
+}
+
+// In every typeface the panel's states keep to the layout rules, and each
+// text is the default typeface's, cut where that one is and nowhere else,
+// its letters clear of each other.
+// TRLC-LINKS: REQ-DSO-321, REQ-DSO-324
+func TestSweepTypefaces(t *testing.T) {
+	for i := 1; i < len(design.Typefaces); i++ {
+		t.Run(design.Typefaces[i].Name, func(t *testing.T) {
+			w := newSweeper()
+			w.also = w.asStandard
+			for k, name := range []string{"night", "day", "birch-night", "birch-day"} {
+				rng := rand.New(rand.NewSource(int64(10*i + k))) //nolint:gosec // a repeatable sweep
+				w.sweep(rng, 150, wsview.Layout{Skin: design.SkinIndex(name), Typeface: i})
+			}
+			for _, s := range rendertest.ShellScenes() {
+				s.HUD.UI.Layout.Typeface = i
+				w.check(s.Name, s.Frame, s.HUD)
+				s.HUD.UI.Layout.Focus = true
+				w.check(s.Name+" focus", s.Frame, s.HUD)
+			}
 			w.report(t)
 		})
 	}

@@ -80,10 +80,9 @@ func paneTable(sf Canvas, g shellGeo, cols []tableCol, head []string, xr int) in
 // lit (design-system.md `.picked`).
 // TRLC-LINKS: REQ-DSO-211
 func paneRow(sf Canvas, y, xl, xr int, cols []tableCol, cells []string, cellCol []Color, picked bool, face Face) {
+	var ink Color
 	if picked {
-		fillRect(sf, xl, y, xr-xl+1, shRowH-1, cPickBg)
-		hline(sf, xl, xr, y, cPickEdge)
-		hline(sf, xl, xr, y+shRowH-2, cPickEdge)
+		ink = drawSel(sf, xl, y, xr-xl+1, shRowH-1, cPickBg, cPickEdge, false)
 	}
 	ty := textY(face, y, shRowH-1)
 	for i, s := range cells {
@@ -94,8 +93,8 @@ func paneRow(sf Canvas, y, xl, xr int, cols []tableCol, cells []string, cellCol 
 		if i < len(cellCol) && cellCol[i] != 0 {
 			c = cellCol[i]
 		}
-		if picked && i > 0 {
-			c = cPickFg
+		if picked && (i > 0 || sty.sel == selBlock) {
+			c = ink
 		}
 		f := face
 		if i == 0 {
@@ -339,7 +338,7 @@ func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g sh
 	ty := textY(fSans, g.paneB-26, shRowH)
 	switch {
 	case s.Marker != "":
-		UIText(sf, mx, ty, fitText(s.Marker, mw, fSans), cAccent, fSans)
+		UIText(sf, mx, ty, fitText(s.Marker, mw, fSans), cTitle, fSans)
 	case len(s.Readout) > 0:
 		UIText(sf, mx, ty, fitText(shText(s.Readout[0].Text), mw, fSans), colorOf(s.Readout[0].Col), fSans)
 	}

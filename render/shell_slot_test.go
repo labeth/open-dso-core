@@ -92,7 +92,9 @@ func TestXYSpanIgnoresALeftoverZoom(t *testing.T) {
 			t.Errorf("the X-Y sub-bar tells a zoom: %q", r.S)
 		}
 	}
-	if !slices.ContainsFunc(runs, func(r render.TextRun) bool { return r.Ink.Max.Y <= 46 && strings.HasPrefix(r.S, "10") && strings.HasSuffix(r.S, "ms") }) {
+	if !slices.ContainsFunc(runs, func(r render.TextRun) bool {
+		return r.Ink.Max.Y <= 46 && strings.HasPrefix(r.S, "10") && strings.HasSuffix(r.S, "ms")
+	}) {
 		t.Error("the X-Y sub-bar does not tell the record's 10 ms")
 	}
 }

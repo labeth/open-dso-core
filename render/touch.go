@@ -85,7 +85,7 @@ type TouchTarget struct {
 // hits (TouchAt).
 // TRLC-LINKS: REQ-DSO-299
 func TouchTargets(m *Metrics, hud HUD) []TouchTarget {
-	useSkin(hud.UI.Layout.Skin)
+	useSkin(&hud.UI.Layout)
 	defer skin.RUnlock()
 	out := []TouchTarget{}
 	td := touchDraw{sf: nullCanvas{m: m}, out: &out}

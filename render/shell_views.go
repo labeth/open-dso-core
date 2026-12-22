@@ -115,7 +115,7 @@ func drawShellEye(sf Canvas, e *wsview.EyePane, g shellGeo) {
 	}
 	y := y0 + 4*shRowH + 2
 	hline(sf, 6, g.wsW-8, y-1, cEdge)
-	UIText(sf, 12, textY(fSansB, y, shRowH), fitText(shText(eyeCursor(e.Cursor)), g.wsW-24, fSansB), cAccent, fSansB)
+	UIText(sf, 12, textY(fSansB, y, shRowH), fitText(shText(eyeCursor(e.Cursor)), g.wsW-24, fSansB), cTitle, fSansB)
 	y += 17
 	switch {
 	case e.Warn != "":
@@ -301,7 +301,7 @@ func drawShellMatch(sf Canvas, m MatchView, g shellGeo) {
 	fillRect(sf, 0, top, W, shSubH-1, cSub)
 	hline(sf, 0, W-1, top+shSubH-1, cPaneLine)
 	ty := textY(fSansB, top, shSubH-1)
-	x := UIText(sf, 9, ty, "Serial match", cAccent, fSansB) + 14
+	x := UIText(sf, 9, ty, "Serial match", cTitle, fSansB) + 14
 	x = UIText(sf, x, ty, shText(m.Proto), cFg, fSansB) + 14
 	UIText(sf, x, ty, fitText("Keys · "+m.Set, W-x-110, fSans), cDim, fSans)
 	var buf [80]byte
@@ -656,10 +656,10 @@ func drawShellBode(sf, pw Canvas, hud HUD, g shellGeo) {
 // TRLC-LINKS: REQ-DSO-273
 func drawBigText(sf Canvas, x, y int, s string, c, bg Color, f Face) int {
 	const k = 3
-	ft := uiFace(f)
+	ft, lay := drawnFace(f), uiFace(f)
 	for _, r := range s {
-		g := ft.Glyph(r)
-		if g == nil {
+		g, cell := ft.Glyph(r), lay.Glyph(r)
+		if g == nil || cell == nil {
 			continue
 		}
 		w, h := int(g.W), int(g.H)
@@ -670,7 +670,7 @@ func drawBigText(sf Canvas, x, y int, s string, c, bg Color, f Face) int {
 			}
 			return int(cov[j*w+i])
 		}
-		x0, y0 := x+int(g.X)*k, y+int(g.Y)*k
+		x0, y0 := x+int(g.X)*k+int(cell.Adv-g.Adv)*k/2, y+int(g.Y)*k
 		for v := -k; v < (h+1)*k; v++ {
 			for u := -k; u < (w+1)*k; u++ {
 				// the sample's place in the glyph, in sixths of a cell
@@ -684,7 +684,7 @@ func drawBigText(sf Canvas, x, y int, s string, c, bg Color, f Face) int {
 				}
 			}
 		}
-		x += int(g.Adv) * k
+		x += int(cell.Adv) * k
 	}
 	return x
 }

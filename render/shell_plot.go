@@ -194,14 +194,20 @@ func shGridX(p plotArea, c int) int { return min(c*p.w/p.m.DivsH, p.w-1) }
 // centre line, and on it the minor ticks of the 50 intervals (Y-T only).
 // TRLC-LINKS: REQ-DSO-021
 func drawShellGrid(sf Canvas, p plotArea, ticks bool) {
-	for c := range p.m.DivsH + 1 {
-		vline(sf, shGridX(p, c), 0, p.last(), cGridMaj)
-	}
 	mid := p.m.DivsV / 2
+	if sty.grid != gridLines {
+		styleGrid(sf, p)
+	} else {
+		for c := range p.m.DivsH + 1 {
+			vline(sf, shGridX(p, c), 0, p.last(), cGridMaj)
+		}
+	}
 	for r := range p.m.DivsV + 1 {
 		col := cGridMaj
 		if r == mid {
 			col = cCentre
+		} else if sty.grid != gridLines {
+			continue
 		}
 		hline(sf, 0, p.w-1, p.gridY(r), col)
 	}

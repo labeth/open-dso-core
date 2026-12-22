@@ -15,6 +15,7 @@ import (
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // sweeper renders states and gathers the layout rules they break, one entry
@@ -24,6 +25,9 @@ type sweeper struct {
 	m     *render.Metrics
 	n     int
 	found map[string]*sweepHit
+	// also, when set, looks at each picture too
+	also func(state string, f *sample.Frame, hud render.HUD, runs []render.TextRun)
+	std  *render.Image565 // asStandard's picture
 }
 
 type sweepHit struct {
@@ -69,6 +73,9 @@ func (w *sweeper) hit(state, format string, args ...any) {
 func (w *sweeper) check(state string, f *sample.Frame, hud render.HUD) []render.TextRun {
 	w.n++
 	runs := render.RecordTexts(w.sf, func() { render.Render(w.sf, f, hud, true) })
+	if w.also != nil {
+		w.also(state, f, hud, runs)
+	}
 	g := render.ShellRegionsOf(w.m, f, hud)
 	bounds := []int{24}
 	if g.Focus {
@@ -137,7 +144,8 @@ func notedOver(runs []render.TextRun, hud render.HUD) (box image.Rectangle) {
 			continue
 		}
 		if strings.Contains(hud.Notice, s) || hud.Remote != "" && strings.HasPrefix(s, "REMOTE") {
-			box = box.Union(image.Rect(r.Ink.Min.X-24, r.Ink.Min.Y-20, max(r.Ink.Max.X, r.Ink.Min.X+240)+24, r.Ink.Max.Y+30))
+			right := max(r.Ink.Max.X, r.Ink.Min.X+240, r.X+render.UIWidth(r.S, r.F)) // the box is as wide as the default typeface needs
+			box = box.Union(image.Rect(r.Ink.Min.X-24, r.Ink.Min.Y-20, right+24, r.Ink.Max.Y+30))
 		}
 	}
 	return box
@@ -276,13 +284,14 @@ func sweepState(rng *rand.Rand, f *sample.Frame, h *render.HUD) string {
 // TRLC-LINKS: REQ-DSO-321
 func TestSweepStates(t *testing.T) {
 	w := newSweeper()
-	w.sweep(rand.New(rand.NewSource(1)), 1500, 0) //nolint:gosec // a repeatable sweep
+	w.sweep(rand.New(rand.NewSource(1)), 1500, wsview.Layout{}) //nolint:gosec // a repeatable sweep
 	w.report(t)
 }
 
-// sweep checks n random states of the panel in a skin.
+// sweep checks n random states of the panel in a skin
+// and a typeface.
 // TRLC-LINKS: REQ-DSO-321, REQ-DSO-323
-func (w *sweeper) sweep(rng *rand.Rand, n, skin int) {
+func (w *sweeper) sweep(rng *rand.Rand, n int, look wsview.Layout) {
 	scenes := rendertest.ShellScenes()
 	for i := range n {
 		s := scenes[0]
@@ -310,7 +319,7 @@ func (w *sweeper) sweep(rng *rand.Rand, n, skin int) {
 		if s.HUD.UI.Layout.Focus = rng.Intn(3) == 0; s.HUD.UI.Layout.Focus {
 			state = "FOCUS " + state
 		}
-		s.HUD.UI.Layout.Skin = skin
+		s.HUD.UI.Layout.Skin, s.HUD.UI.Layout.Typeface = look.Skin, look.Typeface
 		w.check(state, &f, s.HUD)
 	}
 }

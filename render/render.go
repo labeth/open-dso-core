@@ -1203,7 +1203,7 @@ func drawTraces(sf Canvas, p plotArea, f *sample.Frame, hud HUD, pb Layer) {
 // a held frame; the strip goes red instead. The colours are the view's skin's.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-322
 func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
-	useSkin(hud.UI.Layout.Skin)
+	useSkin(&hud.UI.Layout)
 	defer skin.RUnlock()
 	if hud.UI.Layout.Touch {
 		renderTouch(sf, f, hud, live, persist)

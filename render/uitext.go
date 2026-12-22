@@ -27,7 +27,8 @@ const (
 	fAxis   = design.Sans11
 )
 
-// uiFace is face f's glyph table.
+// uiFace is face f's glyph table the layout measures with; the typeface
+// shown may draw another (drawnFace).
 // TRLC-LINKS: REQ-DSO-021
 func uiFace(f Face) *design.UIFace { return design.UIFaces[f] }
 
@@ -48,15 +49,22 @@ func UIWidth(s string, f Face) int {
 // centred in a bar centres its capitals, not the cell with its descender.
 // TRLC-LINKS: REQ-DSO-021
 func capBox(f Face) (top, h int) {
-	g := uiFace(f).Glyph('H')
+	g := drawnFace(f).Glyph('H')
 	return int(g.Y), int(g.H)
 }
 
-// textY is the cell top that centres face f's capitals in rows y0..y0+h-1.
-// TRLC-LINKS: REQ-DSO-021
+// textY is the cell top that centres face f's capitals in rows y0..y0+h-1. A
+// typeface with taller capitals than the layout's grows upward: its baseline
+// goes no lower, where a rule or a line may be.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-324
 func textY(f Face, y0, h int) int {
 	top, ch := capBox(f)
-	return y0 + (h-ch+1)/2 - top
+	y := y0 + (h-ch+1)/2 - top
+	if own != nil {
+		g := uiFace(f).Glyph('H')
+		y = min(y, y0+(h-int(g.H)+1)/2-int(g.Y))
+	}
+	return y
 }
 
 // uiTextSeen, set by tests only, sees every text drawn (the layout sweep's
@@ -69,6 +77,11 @@ var uiTextSeen func(sf Canvas, x, y int, s string, c Color, f Face)
 func UIText(sf Canvas, x, y int, s string, c Color, f Face) int {
 	if uiTextSeen != nil {
 		uiTextSeen(sf, x, y, s, c, f)
+	}
+	if own != nil {
+		w := UIWidth(s, f)
+		drawOwn(sf, x, y, s, c, f, fitOwn(s, f, w))
+		return x + w
 	}
 	ft := uiFace(f)
 	for _, r := range s {
@@ -87,15 +100,23 @@ func UIText(sf Canvas, x, y int, s string, c Color, f Face) int {
 // UITextRight draws s ending at xr; it returns where it starts.
 // TRLC-LINKS: REQ-DSO-021
 func UITextRight(sf Canvas, xr, y int, s string, c Color, f Face) int {
-	x := xr - UIWidth(s, f)
+	w := UIWidth(s, f)
+	x := xr - w
+	if own != nil {
+		x = xr - fitOwn(s, f, w).w
+	}
 	UIText(sf, x, y, s, c, f)
-	return x
+	return xr - w
 }
 
 // UITextMid draws s centred on column xm.
 // TRLC-LINKS: REQ-DSO-021
 func UITextMid(sf Canvas, xm, y int, s string, c Color, f Face) {
-	UIText(sf, xm-UIWidth(s, f)/2, y, s, c, f)
+	w := UIWidth(s, f)
+	if own != nil {
+		w = fitOwn(s, f, w).w
+	}
+	UIText(sf, xm-w/2, y, s, c, f)
 }
 
 // fitText is s cut to width w in face f, ending in "…" when cut.
@@ -156,10 +177,10 @@ func uiTextBig(sf Canvas, x, y int, s string, c Color, f Face, k int) int {
 	if k <= 1 {
 		return UIText(sf, x, y, s, c, f)
 	}
-	ft := uiFace(f)
+	ft, lay := drawnFace(f), uiFace(f)
 	for _, r := range s {
-		g := ft.Glyph(r)
-		if g == nil {
+		g, cell := ft.Glyph(r), lay.Glyph(r)
+		if g == nil || cell == nil {
 			continue
 		}
 		w, h, cov := int(g.W), int(g.H), g.Coverage()
@@ -171,7 +192,7 @@ func uiTextBig(sf Canvas, x, y int, s string, c Color, f Face, k int) int {
 		}
 		// Pixel centres in units of 1/2k of a face pixel, from the centre of
 		// the glyph's first one; a face pixel's spread goes a half past it.
-		gx, gy, d := x+k*int(g.X), y+k*int(g.Y), 2*k
+		gx, gy, d := x+k*int(g.X)+k*int(cell.Adv-g.Adv)/2, y+k*int(g.Y), 2*k
 		for py := -k / 2; py < k*h+k/2; py++ {
 			v := 2*py + 1 - k
 			cy := floorDiv(v, d)
@@ -192,7 +213,7 @@ func uiTextBig(sf Canvas, x, y int, s string, c Color, f Face, k int) int {
 				}
 			}
 		}
-		x += k * int(g.Adv)
+		x += k * int(cell.Adv)
 	}
 	return x
 }
