@@ -178,7 +178,7 @@ if (wide) {
   await page.route("**/api/status", async (route) => {
     const r = await route.fetch(), j = await r.json();
     j.caps_gen = 99;
-    route.fulfill({ response: r, body: JSON.stringify(j) });
+    return route.fulfill({ response: r, body: JSON.stringify(j) });
   });
   await page.waitForFunction(() => chanNums().length === 3, null, { timeout: 8000 });
   await page.waitForTimeout(300);
