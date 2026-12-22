@@ -260,6 +260,29 @@ func TestReadingsEraseNoTrace(t *testing.T) {
 	}
 }
 
+// The readings are of the picture's record whatever scene was drawn before
+// it: one whose CH2 is at another V/div leaves nothing behind.
+// TRLC-LINKS: REQ-DSO-332, REQ-DSO-021
+func TestAScenesReadingsAreItsOwn(t *testing.T) {
+	vpp := func(h render.HUD) (out []string) {
+		render.ResetShellHold()
+		runs, _, _ := drawnTexts(h)
+		for _, r := range runs {
+			if strings.HasSuffix(r.S, "Vpp") {
+				out = append(out, r.S)
+			}
+		}
+		return out
+	}
+	h := truthStates()["probe, offset"]
+	if got := vpp(h); len(got) != 2 || got[1] != "400 mVpp" {
+		t.Fatalf("CH2 at 200 mV/div reads %v", got)
+	}
+	if got := vpp(rendertest.DesignHUD()); len(got) != 2 || got[1] != "2.00 Vpp" {
+		t.Errorf("CH2 at 1 V/div after it reads %v", got)
+	}
+}
+
 // The readings stay where they are while a trace only touches their row now
 // and then, and are back at the bottom once it has been free for a while.
 // TRLC-LINKS: REQ-DSO-332
