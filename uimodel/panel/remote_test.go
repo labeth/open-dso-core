@@ -278,7 +278,7 @@ func TestRemoteKeysAnswerWhatTheyDid(t *testing.T) {
 	if res := c.RemoteKey("set50", false); !res.OK || len(res.Changed) != 0 || res.Notice != "Set to 50 %: no signal on C1" || eng.Snapshot().TrigCode != code {
 		t.Fatalf("50 %% without a signal: %+v (code %d, was %d)", res, eng.Snapshot().TrigCode, code)
 	}
-	if res := c.RemoteKey("triglvlpush", false); !res.OK || fmt.Sprint(res.Changed) != "[trig.level]" || res.Notice != "Trigger level 0 V" {
+	if res := c.RemoteKey("triglvlpush", false); !res.OK || len(res.Changed) != 0 || c.View().Notice != "Set to 50 %: no signal on C1" { // the Level push is the 50 % key
 		t.Fatalf("level push: %+v", res)
 	}
 	if res := c.RemoteKey("nope", false); res.OK || res.Error != `no key "nope"` {

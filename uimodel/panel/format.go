@@ -125,6 +125,11 @@ func (t texts) q(v float64, unit string) string {
 	return si(v, unit)
 }
 
+// sep parts two facts of one notice: a middle dot, on the touch layout
+// (its font has none) a comma.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-311
+func (t texts) sep() string { return choose(t.frame, " · ", ", ") }
+
 // dq is a signed difference: "+2kHz", in the frame "+2.00 kHz".
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-311
 func (t texts) dq(v float64, unit string) string {

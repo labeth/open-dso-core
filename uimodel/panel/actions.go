@@ -41,8 +41,8 @@ func (c *Controller) stepTrigLevel(n int) error {
 	return nil
 }
 
-// zeroTrigLevel is the Level push: the trigger level to 0 V.
-// TRLC-LINKS: REQ-DSO-213
+// zeroTrigLevel is the Level row's default: the trigger level to 0 V.
+// TRLC-LINKS: REQ-DSO-212
 func (c *Controller) zeroTrigLevel() error { return c.setTrigLevelV(0) }
 
 // setNorm sets the trigger mode (Normal waits for a trigger).

@@ -128,7 +128,7 @@ var guideKnobs = []gl{
 	gN("Position .... trace offset    push Zero: offset 0 V"),
 	gN("S/DIV ....... time/div        push Zoom: zoom on/off"),
 	gD("              (clockwise toward nS; zoomed: more zoom; BUS: on the packet)"),
-	gN("Level ....... trigger level   push Zero: level 0 V"),
+	gN("Level ....... trigger level   push: 50 % of the signal (0 V: TRIG sheet)"),
 	gN("Horiz Position .. trigger position; push: centre, or the 2nd job"),
 	gN("Adjust ........... the workspace's tool (page 1)"),
 	gN("Single = Normal + one capture.   Auto and Default keep the workspace."),

@@ -162,7 +162,7 @@ func (c *Controller) button(key string) {
 		c.runAuto()
 	case KeyDefaultSetup:
 		c.defaultSetupUI()
-	case KeySet50:
+	case KeySet50, KeyTrigLvlPush: // the 50 % key and the Level knob's push do one thing
 		c.setTrigMid()
 	case KeyTrigAuto, KeyTrigNormal:
 		_ = c.setNorm(key == KeyTrigNormal) // cannot fail
@@ -179,9 +179,6 @@ func (c *Controller) button(key string) {
 			_ = c.setOffsetTip(ch, 0) // Zero: the trace back to 0 V
 			c.toast(fmt.Sprintf("CH%d offset 0 V", ch+1), 900*time.Millisecond)
 		}
-	case KeyTrigLvlPush:
-		_ = c.zeroTrigLevel() // Zero: the trigger level to 0 V
-		c.toast("Trigger level 0 V", 900*time.Millisecond)
 	case KeyTdivPush:
 		c.tdivPush()
 	case KeyHorizPosPush:
@@ -336,10 +333,10 @@ func trigStepsAt(vdiv float64) int {
 	return max(1, int(math.Round(panelTrigStepsPerVdiv*vdiv)))
 }
 
-// setTrigMid is SET TO 50%: the trigger level at the midpoint of the source
-// channel's latest frame. Without a signal there it says so and leaves the
-// level as it is.
-// TRLC-LINKS: REQ-DSO-135
+// setTrigMid is SET TO 50 % and the Level knob's push: the trigger level at
+// the midpoint of the source channel's latest frame, said with the level it
+// gave. Without a signal there it says so and leaves the level as it is.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-213
 func (c *Controller) setTrigMid() {
 	m, ok := c.measureChans()
 	src := c.chOf(c.eng.Snapshot().TrigSource)
@@ -347,7 +344,9 @@ func (c *Controller) setTrigMid() {
 		c.toast(fmt.Sprintf("Set to 50 %%: no signal on C%d", src+1), 1500*time.Millisecond)
 		return
 	}
-	c.lv.SetTrigLevel((m[src].Vmax+m[src].Vmin)/2, src)
+	v := c.lv.SetTrigLevel((m[src].Vmax+m[src].Vmin)/2, src)
+	t := c.texts()
+	c.toast("Trigger level 50 %"+t.sep()+t.q(v, "V"), 1500*time.Millisecond)
 }
 
 // SetTouchKeys gives the screen's touch layout: the key a touch at (x, y)

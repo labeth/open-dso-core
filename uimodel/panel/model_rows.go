@@ -353,7 +353,7 @@ func trigRows() []*row {
 	edge := &row{
 		id: "trig.edge", label: "Source/slope", kind: wsview.Enum,
 		help: "Channel the trigger watches and its edge in one choice. Pulse trigger: Rise = positive pulse.",
-		knob: "The Level knob moves the level; its push = 0 V.",
+		knob: "The Level knob moves the level; its push = 50 % of the signal.",
 		rel:  notSerial, why: "Type other than Serial (Serial uses the BUS lines)",
 		opts: func(s *sv) []opt { return edgeOpts[:2*min(max(s.nch, 1), maxChans)] },
 		get:  func(s *sv) int { return s.chOf(s.st.TrigSource)*2 + b2ic(!s.st.TrigRising) },
@@ -369,7 +369,7 @@ func trigRows() []*row {
 		func(s *sv) (float64, float64) { return s.trigLo, s.trigHi }, func(s *sv) float64 { return s.trigStep },
 		func(c *Controller, v float64) error { return c.setTrigLevelV(v) }, siFmt("V"))
 	level.help = "Voltage the trigger source must cross."
-	level.knob = "Also the Level knob (any time); its push = 0 V."
+	level.knob = "Also the Level knob (any time); its push = 50 % of the signal."
 	level.rel, level.why = notSerial, "Type other than Serial"
 	level.stepN = func(c *Controller, n int) error { return c.stepTrigLevel(n) }
 	level.presets = func(*sv) []preset {
