@@ -185,7 +185,7 @@ func drawShellNotes(sf Canvas, g shellGeo, hud HUD, said bool) {
 	fillRect(sf, x, y, w, h, cInfoBg)
 	strokeRect(sf, x, y, w, h, cInfoEdge)
 	if note != "" {
-		fillRect(sf, x, y, 2, h, cTrig)
+		fillRect(sf, x, y, 2, h, cInfoEdge)
 	}
 	for i, l := range lines {
 		if l != "" {
@@ -227,5 +227,5 @@ func drawNoteStrip(sf Canvas, g shellGeo, hud HUD) {
 // TRLC-LINKS: REQ-DSO-021
 func drawNoteBar(sf Canvas, x, y, w int, done float64) {
 	fillRect(sf, x, y, w, 6, cPaneBg)
-	fillRect(sf, x, y, int(float64(w)*min(max(done, 0), 1)), 6, cAccent)
+	fillRect(sf, x, y, int(float64(w)*min(max(done, 0), 1)), 6, cFg)
 }

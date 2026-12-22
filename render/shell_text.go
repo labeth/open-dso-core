@@ -50,7 +50,7 @@ var shUnits = [...]string{"samples/s", "bit/s", "V/div", "s/div", "Sa/s", "S/s",
 var shWords = map[string]string{
 	"C1": "CH1", "C2": "CH2", "C3": "CH3", "C4": "CH4",
 	"dt": "Δt", "dV": "ΔV", "dV1": "ΔV CH1", "dV2": "ΔV CH2", "dV3": "ΔV CH3", "dV4": "ΔV CH4",
-	"S/DIV": "Time/Div", "C1xC2": "CH1×CH2",
+	"S/DIV": "Time/Div", "TREMOLO": "Tremolo", "VIBRATO": "Vibrato", "C1xC2": "CH1×CH2",
 }
 
 // shRewrite rewrites one text.
@@ -90,6 +90,15 @@ func shRewrite(s string) string {
 				b.WriteString(s[i:n])
 			}
 			i = n
+		case c == '-' && i+1 < len(s) && shDigit(s[i+1]) && (prev == ' ' || prev == '(' || prev == '=' || prev == ':') && (i < 2 || s[i-1] != ' ' || s[i-2] != '-'):
+			b.WriteString("−") // a figure's sign
+			i++
+		case strings.HasPrefix(s[i:], "/us") && (i+3 == len(s) || !shWordByte(s[i+3])):
+			b.WriteString("/µs")
+			i += 3
+		case strings.HasPrefix(s[i:], "---"):
+			b.WriteString("—") // no reading
+			i += 3
 		case strings.HasPrefix(s[i:], "+-"):
 			b.WriteString("±")
 			i += 2
@@ -202,6 +211,7 @@ func shHeading(s string) string {
 
 // shKeep are the words a heading keeps in capitals.
 var shKeep = map[string]bool{
+	"X-Y": true, "Y-T": true,
 	"UART": true, "I2C": true, "SPI": true, "CAN": true, "LIN": true, "USB": true, "FFT": true, "FPGA": true,
 	"REF": true, "LCD": true, "SCPI": true, "CH1": true, "CH2": true, "CH3": true, "CH4": true, "C1": true, "C2": true,
 	"PSK": true, "QAM": true, "NRZ": true, "SENT": true, "RTU": true, "MIL-1553": true, "I2S": true, "TDM": true,

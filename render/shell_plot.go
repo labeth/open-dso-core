@@ -147,7 +147,7 @@ func drawShellAcquiring(sf Canvas, hud HUD) {
 		l = shText(l)
 		f, c := fSans, cDim
 		if i == 0 {
-			f, c, l = fChoice, cTrig, shHeading(l)
+			f, c, l = fChoice, cFg, shHeading(l)
 		}
 		l = fitText(l, m.W-40, f)
 		w := UIWidth(l, f) + 20
@@ -328,7 +328,11 @@ func axisMargins(hud HUD, m *Metrics) (l, r int) {
 			if r <= 2 { // the top number has the unit, or, zero badges in its place, one under it
 				b = append(append(b, ' '), unit...)
 			}
-			mar[side] = max(mar[side], UIWidth(bstr(b), fAxis)+6)
+			w := UIWidth(bstr(b), fAxis)
+			if v < 0 { // drawn with a minus
+				w += UIWidth("−", fAxis) - UIWidth("-", fAxis)
+			}
+			mar[side] = max(mar[side], w+6)
 		}
 	}
 	return mar[0], mar[1]
@@ -722,7 +726,7 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int) {
 	}
 	badge := func(k, x, y int) {
 		if hud.CurSel == k {
-			fillRect(sf, x-1, y-1, 19, 19, cTrig)
+			fillRect(sf, x-2, y-2, 21, 21, cAccent)
 		}
 		fillRect(sf, x, y, 17, 17, cCurBadge)
 		UITextMid(sf, x+9, textY(fSansB, y, 17), cursorNames[k], cCurInk, fSansB)
@@ -730,7 +734,7 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int) {
 	for k := range 2 {
 		col := cDim
 		if hud.CurSel == k {
-			col = cTrig
+			col = cAccent
 		}
 		if hud.CurType == 0 {
 			fx := hud.CurX[k]
@@ -1002,16 +1006,39 @@ func navColumns(f *sample.Frame, valid, w int) *navCols {
 	return c
 }
 
+// fftDivs are the spectrum's divisions of 10 dB.
+const fftDivs = 9
+
+// fftTopDB is the spectrum's top over its highest peak: the peak's tip shows.
+const fftTopDB = 10.0
+
+// markName is the marker's name in the plot: the peak's as the table's picked
+// row has it, which says its frequency, else the frequency.
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-320
+func markName(m *wsview.SpecPane) string {
+	for i := range m.Rows {
+		if r := &m.Rows[i]; r.Sel && !m.HasRef {
+			if r.Harm == "" {
+				return "Peak"
+			}
+			return r.Harm
+		}
+	}
+	return shText(m.MarkText)
+}
+
 // drawFFTMargins labels the spectrum's axes in the margins: dB from the top
 // peak down the left at 10 dB a division, the frequency along the bottom at
 // round steps; and draws the marker.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-216, REQ-DSO-320
 func drawFFTMargins(sf, pw Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 	var buf [24]byte
-	UIText(sf, g.gx+4, g.gy+2, "dB", cRuler, fAxis)
-	for r := range p.m.DivsV + 1 {
-		b := appendNum(buf[:0], float64(-10*r), 0)
-		UITextRight(sf, g.gx-5, min(g.gy+p.gridY(r)-8, g.gy+g.gh-13), bstr(b), cRuler, fAxis)
+	for r := range fftDivs + 1 {
+		b := appendNum(buf[:0], fftTopDB-float64(10*r), 0)
+		if r == 0 {
+			b = append(b, " dB"...)
+		}
+		UITextRight(sf, g.gx-5, min(g.gy+p.y0+r*(p.h-1)/fftDivs-8, g.gy+g.gh-13), bstr(b), cRuler, fAxis)
 	}
 	fLo, fHi, ok := fftRange(f, hud)
 	if !ok || fHi <= fLo {
@@ -1024,7 +1051,7 @@ func drawFFTMargins(sf, pw Canvas, p plotArea, f *sample.Frame, hud HUD, g shell
 		if m.HasRef {
 			xr = xOf(m.RefHz)
 		}
-		drawShellMarker(pw, p.w, p.last()+1, xOf(m.MarkHz), xr, m.MarkText)
+		drawShellMarker(pw, p.w, p.last()+1, xOf(m.MarkHz), xr, markName(m))
 	}
 }
 

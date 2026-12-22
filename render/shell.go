@@ -28,7 +28,7 @@ import (
 const (
 	shHeadH  = 24
 	shFootH  = 24
-	shRailW  = 30
+	shRailW  = 36
 	shKeysW  = 92
 	shSubH   = 22
 	shNavH   = 20
@@ -46,7 +46,7 @@ const (
 var (
 	cPlot, cHead, cSub, cHeadLine, cFootLine, cRailBg             Color
 	cRailLine, cRailFg, cEdge, cDivider, cFg, cDim                Color
-	cAccent, cAccentInk, cRun, cStopped, cPending, cTrig          Color
+	cAccent, cAccentInk, cRun, cStopped, cWait, cTrig             Color
 	cPaneBg, cPaneLine, cToolLine, cToolFg, cToolKey, cTabFg      Color
 	cTabOn, cPickBg, cPickFg, cPickEdge, cInfoBg, cInfoEdge       Color
 	cInfoFg, cSlotEmpty, cGridMaj, cGridMinor, cCentre, cTrigZero Color
@@ -73,12 +73,10 @@ func shellColours() {
 	cDim = tok("dim")
 	cAccent = tok("accent")
 	cAccentInk = tok("accent-ink")
-	if cTitle = cFg; sty.title {
-		cTitle = cAccent
-	}
+	cTitle = cFg
 	cRun = tok("run")
 	cStopped = tok("stop")
-	cPending = tok("pending")
+	cWait = cFg // waiting is no alarm: amber is the trigger's
 	cTrig = tok("trigger")
 	cPaneBg = tok("pane-bg")
 	cPaneLine = tok("pane-line")
@@ -118,7 +116,10 @@ func shellColours() {
 	cWarnText = tok("warn")
 	cSelBg = tok("on-bg")
 	cSelEdge = tok("on-edge")
-	cDisabledFg = tok("slot-empty")
+	cDisabledFg = tok("slot-empty") // not in use now, yet read
+	for _, ground := range [...]Color{cPlot, cPaneBg, cRailBg} {
+		cDisabledFg = towards(cDisabledFg, cFg, ground, pillFloor)
+	}
 }
 
 // shellGeo is where the frame puts things on one screen for one view: rows
@@ -208,7 +209,7 @@ func shellPaneH(m *Metrics, v *wsview.View) int {
 	case v.Sheet != nil || v.Confirm != nil || v.WS == wsview.Scope:
 		return 0
 	case v.Picker != nil:
-		return rows(5)
+		return 64
 	case v.Eye != nil:
 		return rows(5)
 	case v.Visual != nil:
@@ -216,6 +217,9 @@ func shellPaneH(m *Metrics, v *wsview.View) int {
 	case v.Bus != nil:
 		if b := v.Bus; !b.Off && b.Error == "" { // as tall as its packets
 			return fit(holdBus, len(b.Lines), 2)
+		}
+		if streamCounts(v.Bus) {
+			return streamPaneH
 		}
 		if b := v.Bus; b.Error == "" && len(b.Msg) > 0 { // a message: as tall as its lines
 			n := 0
@@ -366,7 +370,7 @@ func viewMargins(hud HUD) (l, r, t, b int, ok bool) {
 	case 1: // X-Y: the axes' names are inside the plot
 		return shMarMin, shMarMin, 2, 2, true
 	case 2: // the spectrum: its dB numbers left, its frequencies under it
-		return UIWidth("-80", fAxis) + 8, shMarMin, 9, shRulerH, true
+		return UIWidth("10 dB", fAxis) + 8, shMarMin, 9, shRulerH, true
 	case 4: // the waterfall: new and old left, its frequencies under it
 		return UIWidth("new", fAxis) + 8, shMarMin, 3, shRulerH, true
 	case 5: // sound: its plot's texts are inside it
@@ -494,10 +498,10 @@ func drawFocusBusy(sf Canvas, hud HUD) {
 	switch {
 	case hud.Busy == "":
 	case hud.BusyPct < 0:
-		fillRect(sf, x+(hud.BusyPhase&3)*(w/4), y0+h/2, w/4, 2, cTrig)
+		fillRect(sf, x+(hud.BusyPhase&3)*(w/4), y0+h/2, w/4, 2, cFg)
 	default:
 		var buf [8]byte
-		UITextRight(sf, x+w-4, textY(fSansB, y0, h), bstr(appendPct(buf[:0], hud.BusyPct)), cTrig, fSansB)
+		UITextRight(sf, x+w-4, textY(fSansB, y0, h), bstr(appendPct(buf[:0], hud.BusyPct)), cFg, fSansB)
 	}
 }
 
@@ -510,21 +514,21 @@ func drawFocusBusy(sf Canvas, hud HUD) {
 func shellState(hud HUD) (text string, c Color, square bool) {
 	switch {
 	case hud.AutosetBusy:
-		return "Autoset · searching", cPending, false
+		return "Autoset · searching", cWait, false
 	case !hud.Running && hud.UI.Single:
 		return "Stopped · single", cStopped, true
 	case !hud.Running:
 		return "Stopped", cStopped, true
 	case hud.Single:
-		return "Single · waiting", cPending, false
+		return "Single · waiting", cWait, false
 	case hud.Roll:
 		return "Running · roll", cRun, false
 	case hud.Waiting:
-		return "Running · waiting", cPending, false
+		return "Running · waiting", cWait, false
 	case hud.Trigd:
 		return "Running · triggered", cRun, false
 	case hud.Norm:
-		return "Running · waiting", cPending, false
+		return "Running · waiting", cWait, false
 	}
 	return "Running · auto", cRun, false
 }
@@ -1029,8 +1033,8 @@ func drawShellRail(sf Canvas, active wsview.WS, g shellGeo) {
 			hline(sf, x0+1, g.m.W-1, b-1, cEdge)
 		}
 		cy := g.m.SoftkeyY[i]
-		UITextMid(sf, x0+shRailW/2+1, cy-16, fKeyNames[i], fg, fSansB)
-		UITextMid(sf, x0+shRailW/2+1, cy, railShort[i], fg2, fAxis)
+		UITextMid(sf, x0+shRailW/2, cy-16, fKeyNames[i], fg, fSansB)
+		UITextMid(sf, x0+shRailW/2, cy, railShort[i], fg2, fAxis)
 	}
 }
 
@@ -1094,14 +1098,14 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 		mid(notice, cFg)
 		return true
 	case note != "" && xr-x > 40:
-		mid(note, cPending)
+		mid(note, cWait)
 	case scope && !hud.Running && ui.Single && f != nil && f.Seq > 0 && xr-x > 40:
 		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
 		mid(bstr(b), cFg)
 	case !scope && pn.Caption != "":
 		c := cFg
 		if pn.CapCol != wsview.Text {
-			c = colorOf(pn.CapCol)
+			c = inkOf(pn.CapCol)
 		}
 		mid(shText(pn.Caption), c)
 	case hud.CurOn && ui.Meas == nil && hud.ViewMode == 0: // Measure's pane reads the cursors out
@@ -1423,12 +1427,12 @@ func drawShellSlot(sf Canvas, hud HUD, r int) {
 	fillRect(sf, x0, y, w, h, cDivider)
 	if hud.BusyPct < 0 {
 		seg := w / 4
-		fillRect(sf, x0+(hud.BusyPhase&3)*seg, y, seg, h, cTrig)
+		fillRect(sf, x0+(hud.BusyPhase&3)*seg, y, seg, h, cFg)
 		return
 	}
-	fillRect(sf, x0, y, int(math.Round(min(hud.BusyPct, 100)/100*float64(w))), h, cTrig)
+	fillRect(sf, x0, y, int(math.Round(min(hud.BusyPct, 100)/100*float64(w))), h, cFg)
 	var buf [8]byte
-	UITextRight(sf, shSlotMid-6, textY(fSansB, 0, shHeadH-1), bstr(appendPct(buf[:0], hud.BusyPct)), cTrig, fSansB)
+	UITextRight(sf, shSlotMid-6, textY(fSansB, 0, shHeadH-1), bstr(appendPct(buf[:0], hud.BusyPct)), cFg, fSansB)
 }
 
 // appendPct appends a loading percentage, 100 at most: "42%".

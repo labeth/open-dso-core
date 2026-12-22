@@ -210,7 +210,7 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	case notice != "" && g.noteT == 0 && UIWidth(notice, fSansB) <= xr-xl:
 		return right(notice, cFg)
 	case note != "":
-		right(note, cPending)
+		right(note, cWait)
 	case ui.WS != wsview.Scope && pn != nil && pn.Caption != "" && pn.CapCol != wsview.Text: // a pane's warning
 		right(shText(pn.Caption), colorOf(pn.CapCol))
 	case ui.WS != wsview.Scope: // the pane reads the rest out

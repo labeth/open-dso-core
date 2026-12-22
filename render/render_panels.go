@@ -858,6 +858,16 @@ func colorOf(c wsview.Col) Color {
 	return colInfo
 }
 
+// inkOf is colorOf in the instrument frame, where amber is the trigger's
+// only: what the model marks with it is plain text there.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-334
+func inkOf(c wsview.Col) Color {
+	if c == wsview.Amber {
+		return cFg
+	}
+	return colorOf(c)
+}
+
 // trigTag names a trigger that is no plain edge for the readout: the serial
 // match, the pulse or slope condition, the video line, a zone trigger ("" for
 // an edge). Without it the readout said "T C1 ^ 1.37V" on the owner's serial

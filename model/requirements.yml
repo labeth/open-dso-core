@@ -5656,3 +5656,16 @@ requirements:
   - test
   verificationCriteria: Render tests draw the head over the ladders of times, levels and rates and find its dividers at the same columns, and the triggers and rates in words; a test drives the panel through every workspace, view and channel set and finds every push and next view of the pane in the foot.
   notes: Added on two reviews of the frame's pictures for the SDS1102CML+ and the SDS1000DL+ (2026-12-22).
+- id: REQ-DSO-334
+  title: One job a colour, and dimmed text that can be read
+  text: The instrument shall, in the 800 x 480 frame, use the trigger's colour for the trigger only and the selection's colour for what is selected or being changed only; write what waits, works or is merely said in the text's own colours; write what is not in use now at a contrast of 4.5 to 1 at least; and give each workspace key's tag room clear of the column's edges in every typeface.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: Render tests draw every scene in every skin and find no other text in the trigger's or the selection's colour, no two roles of one colour, the dimmed texts at 4.5 to 1 on each of their grounds, and the tags clear of the edges in every typeface.
+  notes: Added on two reviews of the frame's pictures for the SDS1102CML+ and the SDS1000DL+ (2026-12-22).

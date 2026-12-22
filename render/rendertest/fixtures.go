@@ -561,12 +561,12 @@ func sceneSpectrumWindow() Scene {
 	for k := 9; k <= 16; k++ {
 		h := 2*k - 1
 		s.Rows = append(s.Rows, wsview.SpecRow{
-			Num: k, Freq: strconv.Itoa(h) + "MHz", Level: fmt.Sprintf("%.1fdBV", 8.9-20*math.Log10(float64(h))),
+			Num: k, Freq: strconv.FormatFloat(float64(h)/4, 'f', -1, 64) + "MHz", Level: fmt.Sprintf("%.1fdBV", 8.9-20*math.Log10(float64(h))),
 			Rel: fmt.Sprintf("%.1fdB", -20*math.Log10(float64(h))), Sel: k == 12,
 		})
 	}
 	s.Readout = append(append([]wsview.Span(nil), s.Readout...), wsview.Span{Text: "peaks 9-16 of 24", Col: wsview.Dim})
-	s.Marker, s.MarkHz, s.MarkText = "MKR 23MHz  -18.3dBV", 2.3e7, "M 23MHz -18.3dBV"
+	s.Marker, s.MarkHz, s.MarkText = "MKR 5.75MHz  -18.3dBV", 5.75e6, "M 5.75MHz -18.3dBV"
 	sc.HUD.UI.Spec = &s
 	sc.Name = "ws_spectrum_window"
 	return sc
@@ -658,7 +658,7 @@ func Sheet() *wsview.Sheet {
 			{Text: "Voltage the trigger source must", Col: wsview.Dim},
 			{Text: "cross.", Col: wsview.Dim},
 			{Text: "Range -6.4V .. 6.4V", Col: wsview.Dim},
-			{Text: "Also the Level knob (any time);", Col: wsview.Text},
+			{Text: "Also the Level knob (any time); its push = 0 V.", Col: wsview.Text},
 		},
 		Hints: []wsview.Span{{Text: "F1..F5: pick", Col: wsview.Dim}, {Text: "Push Adjust: edit", Col: wsview.Dim}},
 	}
@@ -879,7 +879,7 @@ func sceneSoundHarmonics() Scene {
 		{Text: "odd (symmetric)", Col: wsview.Dim},
 		{Text: "hum 50 Hz -60.0 dBV", Col: wsview.Text},
 	})
-	s.PageNum, s.Cents, s.Note = 3, -27, "C#3"
+	s.PageNum, s.Cents, s.Note, s.Hz = 3, -27, "C#3", "136.45 Hz" // 27 cent under 138.59 Hz
 	s.State = "starting the audio stream (the stream image loads)"
 	s.Traces, s.TraceWhy = nil, "waiting for the edge marks"
 	return soundScene("ws_sound_harm", s)

@@ -4,13 +4,12 @@ package render
 
 // A colour scheme (design.Schemes) paints some things its own way beside its
 // colours, always within the same rectangles: the graticule's lines, what is
-// selected, the titles' ink.
+// selected.
 
 // style is a scheme's way of painting.
 type style struct {
-	grid  gridStyle
-	sel   selStyle
-	title bool // titles in the accent colour, else in the text's
+	grid gridStyle
+	sel  selStyle
 }
 
 type gridStyle uint8
@@ -32,11 +31,11 @@ const (
 
 // styles are the schemes' by their index in design.Schemes.
 var styles = [...]style{
-	{gridLines, selFrame, true},    // Leaf
-	{gridDots, selBar, false},      // Flint
-	{gridCrosses, selBlock, false}, // Birch
-	{gridLines, selBlock, false},   // Copper
-	{gridLines, selSoft, true},     // Fjord
+	{gridLines, selFrame},   // Leaf
+	{gridDots, selBar},      // Flint
+	{gridCrosses, selBlock}, // Birch
+	{gridLines, selBlock},   // Copper
+	{gridLines, selSoft},    // Fjord
 }
 
 // sty is the style of the skin shown (setSkin).

@@ -114,7 +114,7 @@ func appendNum(b []byte, v float64, dec int) []byte {
 		return append(b, '0')
 	}
 	if v < 0 {
-		b, v = append(b, '-'), -v
+		b, v = append(b, "−"...), -v
 	}
 	b = strconv.AppendFloat(b, v, 'f', dec, 64)
 	if dec > 0 {

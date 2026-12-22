@@ -30,7 +30,7 @@ func drawnTexts(hud render.HUD) ([]render.TextRun, render.ShellRegions, *render.
 // TRLC-LINKS: REQ-DSO-321
 func number(s string) (v float64, unit string, ok bool) {
 	n, unit, _ := strings.Cut(s, " ")
-	v, err := strconv.ParseFloat(n, 64)
+	v, err := strconv.ParseFloat(strings.Replace(n, "−", "-", 1), 64)
 	return v, unit, err == nil
 }
 
