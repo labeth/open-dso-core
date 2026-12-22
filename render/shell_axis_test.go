@@ -3,7 +3,9 @@
 package render_test
 
 import (
+	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -45,7 +47,7 @@ func TestAxisNumbersTellTheOffset(t *testing.T) {
 				runs, g, _ := drawnTexts(h)
 				scale, seen, n := 1.0, map[string]bool{}, 0
 				for _, r := range runs {
-					if r.S == "mV" {
+					if _, u, ok := number(r.S); ok && u == "mV" && r.F == design.Sans11 {
 						scale = 1000
 					}
 				}
@@ -69,11 +71,12 @@ func TestAxisNumbersTellTheOffset(t *testing.T) {
 	}
 }
 
-// The ruler's numbers are the time from the trigger at each division, within
-// a twentieth of one, at any trigger position, zoom and pan, no two alike.
-// TRLC-LINKS: REQ-DSO-321
+// The ruler's numbers are round times from the trigger, each over its place in
+// the plot, at any trigger position, zoom and pan: a 0 where the trigger is in
+// view, no two alike, steps of 1, 2, 2.5 or 5 of a decade.
+// TRLC-LINKS: REQ-DSO-321, REQ-DSO-331
 func TestRulerTellsTheTime(t *testing.T) {
-	units := map[string]float64{"s": 1, "ms": 1e-3, "µs": 1e-6, "ns": 1e-9}
+	units := map[string]float64{"s": 1, "ms": 1e-3, "µs": 1e-6, "ns": 1e-9, "ps": 1e-12}
 	for _, tdiv := range []float64{2.5e-9, 1e-6, 500e-6, 2.5e-3, 50} {
 		for _, pos := range []float64{0.02, 0.03, 0.5, 0.51, 0.75, 1} {
 			for _, z := range []struct {
@@ -83,34 +86,56 @@ func TestRulerTellsTheTime(t *testing.T) {
 				h := rendertest.DesignHUD()
 				h.TdivS, h.TrigPosFrac, h.Zoom, h.ZoomOff = tdiv, pos, z.zoom, z.pan
 				runs, g, _ := drawnTexts(h)
+				state := fmt.Sprintf("%g s/div at %g, zoom %d pan %g", tdiv, pos, z.zoom, z.pan)
 				var labels []render.TextRun
-				unit := 0.0
+				unit, zero := 0.0, false
 				for _, r := range runs {
-					if _, u, ok := number(r.S); ok && r.F == design.Sans11 && r.Ink.In(g.Plot) && r.Y > g.Plot.Max.Y-20 {
+					if v, u, ok := number(r.S); ok && r.F == design.Sans11 && r.Ink.In(g.Plot) && r.Y > g.Plot.Max.Y-20 {
 						labels = append(labels, r)
 						unit = max(unit, units[u])
+						zero = zero || v == 0
 					}
 				}
-				left := -pos // the plot's left end, in screens from the trigger
+				left, span := -pos*10*tdiv, 10*tdiv // the plot's left end from the trigger
 				if z.zoom > 1 {
-					left = -0.5*float64(5120/z.zoom)/5120 + z.pan*4 // the record is four screens
+					win := float64(5120 / z.zoom) // whole samples of the 5120 the screen has, the record four screens
+					span = 10 * tdiv * win / 5120
+					left = -0.5*span + z.pan*4*10*tdiv
 				}
+				var at []float64
 				seen := map[string]bool{}
-				for i, r := range labels {
+				for _, r := range labels {
 					v, _, _ := number(r.S)
-					div := math.Round(float64((r.Ink.Min.X+r.Ink.Max.X)/2-g.Plot.Min.X) * 10 / float64(g.Plot.Dx()))
-					if i == 0 {
-						div = 0
-					}
-					step := tdiv / float64(z.zoom)
-					want := left*10*tdiv + div*step
-					if math.Abs(v*unit-want) > 0.1*step || seen[r.S] { // the view is whole samples: 102 of 102.4
-						t.Errorf("%g s/div at %g, zoom %d pan %g: division %g reads %q, is %g s", tdiv, pos, z.zoom, z.pan, div, r.S, want)
+					if seen[r.S] {
+						t.Errorf("%s: %q twice", state, r.S)
 					}
 					seen[r.S] = true
+					at = append(at, v)
+					mid := float64(r.Ink.Min.X+r.Ink.Max.X)/2 - float64(g.Plot.Min.X)
+					want := (v*unit - left) / span * float64(g.Plot.Dx())
+					if edge := mid < 45 || mid > float64(g.Plot.Dx())-60; !edge && math.Abs(mid-want) > 4 || edge && math.Abs(mid-want) > 45 {
+						t.Errorf("%s: %q stands at column %.0f, its time is at %.0f", state, r.S, mid, want)
+					}
 				}
-				if len(labels) < 10 {
-					t.Errorf("%g s/div at %g zoom %d: %d numbers", tdiv, pos, z.zoom, len(labels))
+				if in := left <= 0 && left+span >= 0; in != zero {
+					t.Errorf("%s: the trigger in view %v, a 0 on the ruler %v", state, in, zero)
+				}
+				slices.Sort(at)
+				if len(at) < 6 {
+					t.Fatalf("%s: %d numbers", state, len(at))
+				}
+				step := math.Inf(1)
+				for i := range at[1:] {
+					step = min(step, at[i+1]-at[i])
+				}
+				m := step / math.Pow(10, math.Floor(math.Log10(step)+1e-6))
+				if !slices.ContainsFunc([]float64{1, 2, 2.5, 5}, func(k float64) bool { return math.Abs(m-k) < 0.01 }) {
+					t.Errorf("%s: the step is %g", state, step)
+				}
+				for _, v := range at {
+					if k := v / step; math.Abs(k-math.Round(k)) > 0.01 {
+						t.Errorf("%s: %g is no multiple of %g", state, v, step)
+					}
 				}
 			}
 		}
@@ -150,7 +175,7 @@ func TestBadgesSitOnTheirTraces(t *testing.T) {
 				g := render.ShellRegionsOf(&render.Metrics800x480, f, h)
 				trace := -1
 				for y := g.Plot.Min.Y; y < g.Plot.Max.Y && trace < 0; y++ {
-					if render.Pack565(sf.At(g.Plot.Min.X+100, y)) == render.Pack565(render.ChanColor(ch)) {
+					if render.Pack565(sf.At(g.Plot.Max.X-80, y)) == render.Pack565(render.ChanColor(ch)) {
 						trace = y
 					}
 				}

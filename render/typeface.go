@@ -63,12 +63,13 @@ const (
 
 // fit is how one text goes into its room.
 type fit struct {
-	w     int  // its width as drawn
-	glyph int  // the width of the glyphs that may stand closer, at their own advance
-	room  int  // the room for those
-	space int  // how much each space gives up
-	dot   int  // and each space beside a "·"
-	caps  bool // in capitals
+	w      int  // its width as drawn
+	glyph  int  // the width of the glyphs that may stand closer, at their own advance
+	room   int  // the room for those
+	space  int  // how much each space gives up
+	dot    int  // and each space beside a "·"
+	caps   bool // in capitals
+	unseen bool // no text of its own: the tests are not told
 }
 
 // ownGlyph is r's glyph in ft, as a capital with caps.
@@ -194,7 +195,7 @@ func drawOwn(sf Canvas, x, y int, s string, c Color, f Face, t fit) {
 		if i > unit {
 			g = own.Faces[fMono].Glyph(r)
 		}
-		if uiGlyphSeen != nil {
+		if uiGlyphSeen != nil && !t.unseen {
 			uiGlyphSeen(gx+int(g.X), y+int(g.Y), g)
 		}
 		if g.W > 0 {

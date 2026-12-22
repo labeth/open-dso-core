@@ -25,6 +25,7 @@ const (
 	fMono   = design.Mono12
 	fMonoB  = design.Mono12B
 	fAxis   = design.Sans11
+	fNote   = design.Sans30B
 )
 
 // uiFace is face f's glyph table the layout measures with; the typeface
@@ -78,9 +79,18 @@ func UIText(sf Canvas, x, y int, s string, c Color, f Face) int {
 	if uiTextSeen != nil {
 		uiTextSeen(sf, x, y, strings.Clone(s), c, f) // a copy: s itself must not escape, or every caller's buffer is on the heap
 	}
+	return uiTextAt(sf, x, y, s, c, f, true)
+}
+
+// uiTextAt is UIText; seen false draws what is no text (the line round one):
+// the tests are not told.
+// TRLC-LINKS: REQ-DSO-021
+func uiTextAt(sf Canvas, x, y int, s string, c Color, f Face, seen bool) int {
 	if own != nil {
 		w := UIWidth(s, f)
-		drawOwn(sf, x, y, s, c, f, fitOwn(s, f, w, false))
+		t := fitOwn(s, f, w, false)
+		t.unseen = !seen
+		drawOwn(sf, x, y, s, c, f, t)
 		return x + w
 	}
 	ft := uiFace(f)

@@ -2,6 +2,13 @@
 
 package render
 
+import (
+	"strings"
+	"sync"
+
+	"github.com/labeth/open-dso-core/uimodel/wsview"
+)
+
 // The frame's notes: a notice (what a key did, long work with its progress)
 // and a remote change. A note never sits on something to be read. A short
 // notice goes into the sub-bar or the plot's status row (drawShellSub). Any
@@ -27,7 +34,37 @@ func shellNote(hud HUD, focus bool) string {
 	if hud.AutosetBusy && !focus {
 		return ""
 	}
+	if n := hud.UI.RailNote; n != nil && hud.Notice == "" {
+		if s := railText.of(n); s != "" {
+			return shText(s)
+		}
+	}
 	return shText(hud.Notice)
+}
+
+// railText holds the last workspace key's note as it is written: it shows
+// for many pictures.
+var railText railTexts
+
+type railTexts struct {
+	mu   sync.Mutex
+	note wsview.Note
+	text string
+}
+
+// of is note n in one line: the view the key went to, and what it does next
+// ("Scope · F1 again: X-Y").
+// TRLC-LINKS: REQ-DSO-211
+func (r *railTexts) of(n *wsview.Note) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.note != *n {
+		r.note, r.text = *n, ""
+		if key, view, ok := strings.Cut(n.Head, " "); ok {
+			r.text = shHeading(view) + " · " + key + " " + n.Text
+		}
+	}
+	return r.text
 }
 
 // noted: there is a note to show outside the head.
@@ -121,6 +158,9 @@ func noteBox(g shellGeo, hud HUD, note string, lines *[noteLines + 1]string) (x,
 	if hud.CurOn && hud.CurType == 0 { // and the time cursors', which may stand below it one under the other
 		under = 64
 	}
+	if g.read == readTop { // the readings stand there
+		under = max(under, readTopY+shStatusH*readRows(hud)+4)
+	}
 	y = top + under
 	return (g.wsW - w) / 2, y, w, h
 }
@@ -131,7 +171,7 @@ func noteBox(g shellGeo, hud HUD, note string, lines *[noteLines + 1]string) (x,
 func drawShellNotes(sf Canvas, g shellGeo, hud HUD, said bool) {
 	note := shellNote(hud, g.focus)
 	if said {
-		note, hud.Notice = "", ""
+		note, hud.Notice, hud.UI.RailNote = "", "", nil
 	}
 	if note == "" && hud.Remote == "" {
 		return
@@ -170,17 +210,13 @@ func drawNoteStrip(sf Canvas, g shellGeo, hud HUD) {
 	fillRect(sf, 0, top, g.wsW, bottom-top, cInfoBg)
 	hline(sf, 0, g.wsW-1, top, cInfoEdge)
 	for i, l := range lines[:n] {
-		c := cFg
-		if i < notice {
-			c = cAccent
-		}
 		y := textY(fSans, top+3+shNoteLine*i, shNoteLine)
 		if under {
 			if y = textY(fSans, top+1+shNoteLine*i, shNoteLine); i == n-1 { // the last in the foot's row
 				y = textY(fSans, g.footT+1, shToolH-1)
 			}
 		}
-		UIText(sf, 9, y, l, c, fSans)
+		UIText(sf, 9, y, l, cFg, fSans)
 	}
 	if hud.UI.HasProgress && notice > 0 {
 		drawNoteBar(sf, g.wsW-9-shNoteBarW, (top+bottom)/2-3, shNoteBarW, hud.UI.Progress)

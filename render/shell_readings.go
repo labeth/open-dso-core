@@ -1,0 +1,329 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-RENDER
+
+package render
+
+import (
+	"math"
+	"sync"
+
+	"github.com/labeth/open-dso-core/measure"
+	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
+)
+
+// Scope's readings are written inside the plot, over the time ruler, and never
+// on a trace: where one runs through that row they go to the plot's top, and
+// where it runs through both, the plot gives up a row for them. They have no
+// ground of their own, only a line of the plot's colour round each letter, so
+// nothing of the signal is erased.
+
+// readPlace is where the plot's readings are.
+type readPlace uint8
+
+const (
+	readBottom readPlace = iota // the row over the ruler
+	readTop                     // the row under the trigger's badge
+	readStrip                   // rows of their own, under the plot
+)
+
+// readTopY is the top readings' first row in the plot, under the T badge.
+const readTopY = 15
+
+// readRows is how many rows the readings take: theirs, and one for the
+// super-resolution's and the mask test's line.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
+func readRows(hud HUD) int {
+	if mask, _ := maskLine(hud); hud.SRActive || mask != "" {
+		return 2
+	}
+	return 1
+}
+
+// readHold keeps the readings where they are while they can stay: a signal
+// whose noise just touches the row must not make them jump.
+var readHold readHolder
+
+type readHolder struct {
+	mu   sync.Mutex
+	at   readPlace
+	free int // pictures in a row that had a better place free
+}
+
+// place is where the readings of the plot laid out as g go.
+// TRLC-LINKS: REQ-DSO-332
+func (h *readHolder) place(f *sample.Frame, hud HUD, g *shellGeo) readPlace {
+	best := readStrip
+	var ok [3]bool
+	ok[readStrip] = true
+	ok[readBottom], ok[readTop] = readFree(f, hud, g)
+	if hud.CurOn || g.focus { // the cursors' badges have the top
+		ok[readTop] = false
+	}
+	if hud.UI.WS != wsview.Scope { // a passing note moves no plot
+		ok[readStrip] = false
+		best = readBottom
+	}
+	for p := readStrip; ; p-- {
+		if ok[p] {
+			best = p
+		}
+		if p == 0 {
+			break
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch {
+	case best >= h.at || !ok[h.at]:
+		h.at, h.free = best, 0
+	default:
+		if h.free++; h.free >= holdFrames {
+			h.at, h.free = best, 0
+		}
+	}
+	return h.at
+}
+
+// readFree is whether no trace runs through the readings' rows at the bottom
+// and at the top of the plot laid out as g.
+// TRLC-LINKS: REQ-DSO-332
+func readFree(f *sample.Frame, hud HUD, g *shellGeo) (bottom, top bool) {
+	bottom, top = true, true
+	if f == nil || f.Len() == 0 {
+		return bottom, top
+	}
+	last := shellPlotLast(hud, *g)
+	h := shStatusH * readRows(hud)
+	const near = 2
+	for ch := range hud.numChans() {
+		if hud.shown(ch) {
+			g.meas[ch] = chanMeasure(f, hud, ch)
+		}
+		hi, lo, ok := traceReach(g.meas[ch], hud, ch, last)
+		if !ok {
+			continue
+		}
+		bottom = bottom && (lo < last-14-h-near || hi > last-14+near)
+		top = top && (lo < readTopY-near || hi > readTopY+h+near)
+	}
+	return bottom, top
+}
+
+// traceReach is the highest and the lowest row channel ch's trace reaches on
+// a plot whose last row is last; false when it draws none.
+// TRLC-LINKS: REQ-DSO-332
+func traceReach(m *measure.Result, hud HUD, ch, last int) (hi, lo int, ok bool) {
+	c := asDrawn(hud).Ch[ch]
+	if m == nil || !hud.shown(ch) || !(c.VdivV > 0) {
+		return 0, 0, false
+	}
+	row := func(v float64) int {
+		div := (v/max(c.Probe, 1) + c.OffV) / c.VdivV
+		if math.IsNaN(div) {
+			div = 0
+		}
+		return int(math.Round((0.5 - min(max(div, -4), 4)/8) * float64(last)))
+	}
+	return row(m.Vmax), row(m.Vmin), true
+}
+
+// readRow is the top row of the readings' line on the page.
+// TRLC-LINKS: REQ-DSO-332
+func readRow(hud HUD, g shellGeo) int {
+	last := g.gy + shellPlotLast(hud, g)
+	switch g.read {
+	case readTop:
+		return g.gy + readTopY
+	case readStrip:
+		return g.cvB + shStatusH*(readRows(hud)-1)
+	case readBottom:
+	}
+	return last - 14 - shStatusH // over the ruler, which is over the decoded bytes
+}
+
+// statusRow is the top row of the super-resolution's and the mask's line:
+// beside the readings', on the plot's side.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
+func statusRow(hud HUD, g shellGeo) int {
+	switch {
+	case !g.inPlot:
+		return g.gy + shellPlotLast(hud, g) - 14 - shStatusH
+	case g.read == readTop:
+		return readRow(hud, g) + shStatusH
+	}
+	return readRow(hud, g) - shStatusH
+}
+
+// inPlotSays: a workspace whose pane has no bar has something to say in the
+// plot.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
+func inPlotSays(hud HUD) bool {
+	pn := shellPaneOf(&hud.UI)
+	return shortNote(hud) != "" || shellStatusNote(hud) != "" || pn != nil && pn.Caption != "" && pn.CapCol != wsview.Text
+}
+
+// shortNote is the notice as a bar or the plot's row says it: none while it
+// needs a box (a progress bar) or the head says Autoset is at work.
+// TRLC-LINKS: REQ-DSO-021
+func shortNote(hud HUD) string {
+	if hud.UI.HasProgress || hud.AutosetBusy {
+		return ""
+	}
+	return shellNote(hud, false)
+}
+
+// drawShellInPlot writes Scope's sub-bar inside the plot, in one row clear of
+// the traces: the channels' readings left, the zoom right, and a status,
+// notice or the cursors' readout between them. It reports whether a notice was
+// written.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-311, REQ-DSO-321, REQ-DSO-332
+func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
+	// clear of the badges at the plot's two ends
+	const h, end = shStatusH - 1, 24
+	y0 := readRow(hud, g)
+	y := textY(fSansB, y0, h)
+	xl := g.gx + end
+	ui := &hud.UI
+	if ui.WS == wsview.Scope {
+		xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, true, &g.meas) + 8
+	}
+	xr := g.gx + g.gw - end
+	var buf [96]byte
+	if hud.Zoom > 1 {
+		s := bstr(appendSpan(buf[:0], hud))
+		if w := UIWidth(s, fSans); w+14 <= xr-xl {
+			uiTextOver(sf, xr-w, textY(fSans, y0, h), s, cFg, fSans)
+			xr -= w + 14
+		}
+	}
+	right := func(msg string, c Color) bool { // right of the readings
+		if xr-xl < 60 {
+			return false
+		}
+		msg = fitText(msg, xr-xl, fSansB)
+		uiTextOver(sf, xr-UIWidth(msg, fSansB), y, msg, c, fSansB)
+		return true
+	}
+	note := shellStatusNote(hud)
+	pn := shellPaneOf(ui)
+	switch notice := shortNote(hud); {
+	case notice != "" && g.noteT == 0 && UIWidth(notice, fSansB) <= xr-xl:
+		return right(notice, cFg)
+	case note != "":
+		right(note, cPending)
+	case ui.WS != wsview.Scope && pn != nil && pn.Caption != "" && pn.CapCol != wsview.Text: // a pane's warning
+		right(shText(pn.Caption), colorOf(pn.CapCol))
+	case ui.WS != wsview.Scope: // the pane reads the rest out
+	case !hud.Running && ui.Single && f != nil && f.Seq > 0:
+		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000))
+		right(bstr(b), cFg)
+	case hud.CurOn && hud.ViewMode == 0:
+		right(bstr(cursorReadout(buf[:0], f, hud, g.m)), cFg)
+	}
+	return false
+}
+
+// uiTextOver draws s over the plot: a line of the plot's colour round the
+// letters keeps them readable on a trace, and nothing beside them is erased.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
+func uiTextOver(sf Canvas, x, y int, s string, c Color, f Face) int {
+	for _, d := range [4][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
+		uiTextAt(sf, x+d[0], y+d[1], s, cPlot, f, false)
+	}
+	return UIText(sf, x, y, s, c, f)
+}
+
+// readDim are the channels' colours for a reading of the record before the
+// trigger now armed: their traces' dimmed colour, as far lit as text needs.
+var readDim [MaxChans]Color
+
+// readingColour is the colour of a reading of channel ch: dimmed with its
+// trace while the record is from before the trigger now armed.
+// TRLC-LINKS: REQ-DSO-304
+func readingColour(hud HUD, ch int) Color {
+	if shellPending(hud) {
+		return readDim[ch%len(readDim)]
+	}
+	return chanColor(ch)
+}
+
+// readColours are readDim in the skin shown (setSkin).
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-304, REQ-DSO-322
+func readColours() {
+	for ch := range readDim {
+		readDim[ch] = readable(chanColor(ch), 7, cPlot, cPaneBg, cHead)
+	}
+}
+
+// readable is c mixed a fifteenths into the plot's ground, and as much less
+// as it takes to be read on each of the grounds on.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-322
+func readable(c Color, a uint32, on ...Color) Color {
+	for ; a < 15; a++ {
+		d, ok := blend(cPlot, c, a), true
+		for _, g := range on {
+			ok = ok && contrast(d, g) >= 4.5
+		}
+		if ok {
+			return d
+		}
+	}
+	return c
+}
+
+// readingText writes a reading: over the plot, or on a bar.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
+func readingText(sf Canvas, over bool, x, y int, s string, c Color, f Face) int {
+	if over {
+		return uiTextOver(sf, x, y, s, c, f)
+	}
+	return UIText(sf, x, y, s, c, f)
+}
+
+// drawSubReadings draws Scope's readings: each channel's Vpp and frequency,
+// or Off; it returns the first free column.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
+func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, shownOnly bool, meas *[MaxChans]*measure.Result) int {
+	var buf [48]byte
+	x := x0
+	// fixed cells: a reading that changes width moves nothing beside it
+	vw, fw := UIWidth("888 mVpp", fSansB), UIWidth("888 MHz", fSansB)
+	for ch := range hud.numChans() {
+		if shownOnly && !hud.shown(ch) {
+			continue
+		}
+		if x > x0 {
+			divider(sf, x, cy)
+			x += 9
+		}
+		col := readingColour(hud, ch)
+		x = readingText(sf, shownOnly, x, y, chanLongName(ch), col, fSansB) + 8
+		if !hud.shown(ch) {
+			readingText(sf, shownOnly, x, y, "Off", col, fSansB)
+			x += vw + 8 + fw + 8
+			continue
+		}
+		var m *measure.Result
+		if f != nil && f.Len() > 0 {
+			if m = meas[ch]; m == nil {
+				m = chanMeasure(f, hud, ch)
+			}
+		}
+		vpp, hz := "— Vpp", "— Hz"
+		b := buf[:0]
+		if m != nil {
+			b = appendQ(b, m.Vpp, "Vpp", 3, false)
+			n := len(b)
+			vpp = bstr(b[:n])
+			if m.HasTiming {
+				b = appendQ(b, m.Freq, "Hz", 3, false)
+				hz = bstr(b[n:])
+			}
+		}
+		readingText(sf, shownOnly, x, y, vpp, col, fSansB)
+		x += vw + 8
+		readingText(sf, shownOnly, x, y, hz, col, fSansB)
+		x += fw + 8
+	}
+	return x
+}

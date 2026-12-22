@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"math/rand"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -187,6 +188,18 @@ func TestSweepSkins(t *testing.T) {
 	}
 }
 
+// liveReading: two texts of one reading. A running scope's readings are taken
+// again a few times a second, so also between the two pictures compared.
+// TRLC-LINKS: REQ-DSO-324
+func liveReading(a, b string) bool {
+	for _, unit := range []string{"Hz", "Vpp"} {
+		if strings.HasSuffix(a, unit) && strings.HasSuffix(b, unit) {
+			return true
+		}
+	}
+	return false
+}
+
 // asStandard tests that a picture's texts are the default typeface's, cut
 // where that one's are and nowhere else, their letters clear of each other.
 // TRLC-LINKS: REQ-DSO-324
@@ -197,7 +210,7 @@ func (w *sweeper) asStandard(state string, f *sample.Frame, hud render.HUD, runs
 	hud.UI.Layout.Typeface = 0
 	want := render.RecordTexts(w.std, func() { render.Render(w.std, f, hud, true) })
 	for k := range min(len(runs), len(want)) {
-		if a, b := runs[k], want[k]; a.S != b.S || a.F != b.F || a.Y-b.Y >= 3 || b.Y-a.Y >= 3 {
+		if a, b := runs[k], want[k]; a.S != b.S && !liveReading(a.S, b.S) || a.F != b.F || a.Y-b.Y >= 3 || b.Y-a.Y >= 3 {
 			w.hit(state, "%q at row %d in face %d, the default typeface has %q at row %d in face %d", a.S, a.Y, a.F, b.S, b.Y, b.F)
 			break
 		}

@@ -3,6 +3,7 @@
 package render
 
 import (
+	"cmp"
 	"math"
 	"strings"
 	"sync"
@@ -125,16 +126,18 @@ type shellGeo struct {
 	m              *Metrics
 	wsW            int // the workspace column's width (the rail or the choices right of it)
 	footT, toolT   int
-	paneT, paneB   int  // the data pane (paneB == paneT: none)
-	cvT, cvB       int  // the plot's canvas, margins included
-	navT           int  // the Scope navigator's top (0: none)
-	gx, gy, gw, gh int  // the graticule's rectangle: the plot window
-	marL, marR     int  // the plot's side margins
-	noSub          bool // no sub-bar: the pane's own header carries its caption
-	inPlot         bool // Scope's readings and status are written inside the plot
-	focus          bool // the plot takes the whole screen (Layout.Focus)
-	noteT          int  // the notes' own strip over the foot begins here (0: none, shell_notes.go)
-	tight          bool // a Y-T plot: margins as wide as their numbers, the ruler and the T badges inside
+	paneT, paneB   int                       // the data pane (paneB == paneT: none)
+	cvT, cvB       int                       // the plot's canvas, margins included
+	navT           int                       // the Scope navigator's top (0: none)
+	gx, gy, gw, gh int                       // the graticule's rectangle: the plot window
+	marL, marR     int                       // the plot's side margins
+	noSub          bool                      // no sub-bar: the pane's own header carries its caption
+	inPlot         bool                      // Scope's readings and status are written inside the plot
+	meas           [MaxChans]*measure.Result // the traces' measurements, when the layout asked for them
+	read           readPlace                 // where those are, clear of the traces (shell_readings.go)
+	focus          bool                      // the plot takes the whole screen (Layout.Focus)
+	noteT          int                       // the notes' own strip over the foot begins here (0: none, shell_notes.go)
+	tight          bool                      // a Y-T plot: margins as wide as their numbers, the ruler and the T badges inside
 }
 
 // setMargins places the graticule inside the canvas with these margins.
@@ -285,6 +288,9 @@ func ResetShellHold() {
 	paneHold.mu.Lock()
 	paneHold.kind, paneHold.n, paneHold.under = -1, 0, 0
 	paneHold.mu.Unlock()
+	readHold.mu.Lock()
+	readHold.at, readHold.free = readBottom, 0
+	readHold.mu.Unlock()
 }
 
 // ShellPlotColumns is how many columns the frame's plot draws on screen m:
@@ -334,6 +340,12 @@ func shellLayoutOver(sm *Metrics, f *sample.Frame, hud HUD, strip int) shellGeo 
 		l, r := axisMargins(hud, g.m)
 		g.setMargins(l, r, 1, 1)
 		g.tight = true
+		if g.inPlot && (ui.WS == wsview.Scope || inPlotSays(hud)) {
+			if g.read = readHold.place(f, hud, &g); g.read == readStrip { // a trace runs through both rows: they get their own
+				g.cvB -= shStatusH * readRows(hud)
+				g.setMargins(l, r, 1, 1)
+			}
+		}
 	case ui.Sheet == nil && ui.Confirm == nil && ui.Eye == nil && !ui.Layout.HideTraces && !streamFullScreen(hud):
 		if l, r, t, b, ok := viewMargins(hud); ok {
 			g.setMargins(l, r, t, b)
@@ -376,6 +388,10 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 	acquiring := hud.Running && f != nil && f.Snapshot.TdivS > 0 && hud.TdivS > 0 &&
 		math.Abs(f.Snapshot.TdivS-hud.TdivS) > 1e-9*hud.TdivS
 	said := false // the notice is in the frame: no box
+	pf := f       // the record the plot draws: none of this timebase yet while acquiring
+	if acquiring {
+		pf = nil
+	}
 	switch {
 	case ui.Confirm != nil:
 		drawShellFoot(sf, f, hud, g, false)
@@ -384,22 +400,13 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		drawShellFoot(sf, f, hud, g, false)
 		drawShellSheet(sf, f, hud, g)
 	case g.focus:
-		pf := f
-		if acquiring {
-			pf = nil
-		}
 		drawShellPlot(sf, pf, f, hud, g, fine, live, persist, acquiring)
-		drawShellFocus(sf, hud, g)
+		drawShellFocus(sf, pf, hud, g)
 	default:
-		pf := f
-		if acquiring {
-			pf = nil
-		}
 		drawShellPlot(sf, pf, f, hud, g, fine, live, persist, acquiring)
 		drawShellPane(sf, f, hud, g)
 		said = drawShellSub(sf, f, hud, g)
-		x, xr := drawShellFoot(sf, f, hud, g, true)
-		drawShellTool(sf, hud, g, x, xr)
+		drawShellFoot(sf, f, hud, g, true)
 		if ui.Keys != nil {
 			drawShellKeys(sf, ui.Keys, g)
 		} else {
@@ -407,7 +414,7 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		}
 	}
 	if !g.focus {
-		drawShellHead(sf, f, hud, g)
+		drawShellHead(sf, pf, hud, g)
 	}
 	drawShellNotes(sf, g, hud, said)
 }
@@ -416,13 +423,15 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 // the state, each shown channel's scale and the timebase, and the key that
 // brings the frame back.
 // TRLC-LINKS: REQ-DSO-321, REQ-DSO-304
-func drawShellFocus(sf Canvas, hud HUD, g shellGeo) {
+func drawShellFocus(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	const y0, h = 3, 17
 	y := textY(fSansB, y0, h)
 	text, c, square := shellState(hud)
 	var buf [48]byte
-	for pass := range 2 { // measure, then draw on a ground of that width
-		draw := pass == 1
+	room := g.m.W - UIWidth(focusBack, fSans) - 12 - 36 - 8 // up to the loading indicator
+	freq := true
+	for pass := range 3 { // measure, without the frequencies when they do not fit, then draw on a ground of that width
+		draw := pass == 2
 		x := 8
 		put := func(s string, col Color, f Face) {
 			if draw {
@@ -447,13 +456,17 @@ func drawShellFocus(sf Canvas, hud HUD, g shellGeo) {
 			x += 12
 			b := append(append(buf[:0], chanLongName(ch)...), ' ')
 			b = appendQ(b, ch0.VdivV*max(ch0.Probe, 1), "V/div", 3, true)
-			put(bstr(b), chanColor(ch), fSansB)
+			if freq {
+				b = appendFreq(append(b, "  "...), f, hud, ch)
+			}
+			put(bstr(b), readingColour(hud, ch), fSansB)
 		}
 		if hud.TdivS > 0 {
 			x += 12
-			put(bstr(appendQ(buf[:0], hud.TdivS/float64(max(hud.Zoom, 1)), "s/div", 3, true)), cFg, fSansB)
+			put(bstr(appendQ(buf[:0], shownTdiv(f, hud, g.m), "s/div", 3, true)), cFg, fSansB)
 		}
-		if !draw {
+		freq = freq && x <= room
+		if pass == 1 {
 			fillRect(sf, 3, y0, x+2, h, cPlot)
 		}
 	}
@@ -532,9 +545,38 @@ func shellWSName(ui *wsview.View) string {
 	return wsview.Names[clampI(int(ui.WS), 0, wsview.Count-1)]
 }
 
-// drawShellHead draws the head: name, state, then right-aligned the
-// trigger, timebase, sample rate and frame.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-304
+// The head's fields right of the address, each in a slot as wide as its
+// widest text, so no figure moves a divider or its neighbour.
+type headSlots struct {
+	rateDiv, tdivDiv int // the dividers left of the rate and of the time/div
+	tdivR            int // the time/div's right edge
+	trigR            int // the trigger's right edge
+	trigL            int // where an edge trigger's source starts
+	freqR            int // the frequency's right edge, left of the trigger
+	freqL            int
+}
+
+// headSlotsOf are the head's slots on screen m.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-333
+func headSlotsOf(m *Metrics) (h headSlots) {
+	const pad = 9
+	h.rateDiv = m.W - pad - UIWidth("888.8 MS/s/ch", fSansB) - pad
+	h.tdivR = h.rateDiv - pad
+	h.tdivDiv = h.tdivR - UIWidth("88.8 ms/div", fSansB) - pad
+	h.trigR = h.tdivDiv - pad
+	h.trigL = h.trigR - UIWidth("−8.88 mV", fSansB) - trigValueX
+	h.freqR = h.trigL - pad
+	h.freqL = h.freqR - UIWidth("CH1 8.88 MHz", fSansB)
+	return h
+}
+
+// trigValueX is where an edge trigger's level starts, from its source's name:
+// the name, the slope's arrow and their gaps.
+const trigValueX = 47
+
+// drawShellHead draws the head: name, state, then in fixed slots the
+// frequency, the trigger, the time a division, and the sample rate.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-304, REQ-DSO-333
 func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	W := g.m.W
 	fillRect(sf, 0, 0, W, shHeadH-1, cHead)
@@ -549,39 +591,165 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		fillDot7(sf, x, cy-3, c)
 	}
 	UIText(sf, x+12, y, text, c, fSansB)
-	drawShellSlot(sf, hud, g.m)
 
-	var buf [48]byte
-	xr := W - 9
+	var buf [96]byte
+	h := headSlotsOf(g.m)
+	vline(sf, h.rateDiv, shHeadH/2-7, shHeadH/2+6, cDivider)
+	vline(sf, h.tdivDiv, shHeadH/2-7, shHeadH/2+6, cDivider)
 	if hz := headRate(hud); hz > 0 {
-		b, n := buf[:0], headSampled(hud)
-		if n > 1 {
-			b = append(appendInt(b, n), "× "...)
+		b := appendQ(buf[:0], hz, "S/s", 4, true) // "1 GS/s", "1.024 MS/s"
+		if headSampled(hud) > 1 {
+			b = append(b, "/ch"...) // what each of them has
 		}
-		b = appendQ(b, hz, "S/s", 4, true) // "1 GS/s", "1.024 MS/s"
-		xr = UITextRight(sf, xr, y, bstr(b), cFg, fMonoB) - 9
-		xr = headDivider(sf, xr) - 9
+		UITextRight(sf, W-9, y, bstr(b), cFg, fSansB)
 	}
 	if hud.TdivS > 0 {
-		b := appendQ(buf[:0], hud.TdivS, "s/div", 3, true)
-		xr = UITextRight(sf, xr, y, bstr(b), cFg, fMonoB) - 9
-		xr = headDivider(sf, xr) - 9
+		UITextRight(sf, h.tdivR, y, bstr(appendQ(buf[:0], shownTdiv(f, hud, g.m), "s/div", 3, true)), cFg, fSansB)
 	}
-	// the trigger: source, slope and level, or the qualified trigger's tag
-	if tag := trigTag(hud); tag != "" {
-		tag, w := shText(tag), xr-(W-800+shSlotR)-8
-		if first, last := strings.IndexByte(tag, ' '), strings.LastIndexByte(tag, ' '); hud.TrigType != 0 && !hud.SerialArmed && last > first && UIWidth(tag, fSansB) > w {
-			tag = tag[:first] + tag[last:] // its type and source rather than a cut condition
+
+	slotR := g.m.W - (800 - shSlotR) // the address's right edge
+	freq := headFreq(hud)
+	if tag := appendTrigTag(buf[:0], hud); len(tag) > 0 { // a trigger that is no plain edge
+		room := h.trigR - slotR - 8
+		if freq && UIWidth(bstr(tag), fSansB) > h.trigR-h.trigL { // the frequency takes the address's place
+			h.freqR, slotR = slotR-8, 0
+			h.freqL = h.freqR - UIWidth("CH1 8.88 MHz", fSansB)
 		}
-		UITextRight(sf, xr, y, fitText(tag, w, fSansB), cTrig, fSansB)
+		s := fitText(bstr(tag), room, fSansB)
+		UITextRight(sf, h.trigR, y, s, cTrig, fSansB)
+	} else {
+		UIText(sf, h.trigL, y, chanLongName(hud.TrigSrc), cTrig, fSansB)
+		drawSlope(sf, h.trigL+30, cy-4, hud.TrigRising, cTrig)
+		UIText(sf, h.trigL+trigValueX, y, bstr(appendQ(buf[:0], hud.TrigLvlV, "V", 3, false)), cTrig, fSansB)
+	}
+	if freq {
+		drawHeadFreq(sf, f, hud, h.freqL, y)
+		slotR = min(slotR, h.freqL-8)
+	}
+	shellSlotR.Store(int32(slotR))
+	drawShellSlot(sf, hud, slotR)
+}
+
+// headFreq: the head tells the signal's frequency, which SCOPE's readings and
+// SOUND's tuner tell themselves.
+// TRLC-LINKS: REQ-DSO-311, REQ-DSO-333
+func headFreq(hud HUD) bool {
+	ui := &hud.UI
+	return ui.Sound == nil && (ui.WS != wsview.Scope || ui.Sheet != nil || ui.Confirm != nil)
+}
+
+// freqChan is the channel whose frequency is told: the trigger's source, or
+// the first shown when that one is not.
+// TRLC-LINKS: REQ-DSO-333
+func freqChan(hud HUD) int {
+	if hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && hud.shown(hud.TrigSrc) {
+		return hud.TrigSrc
+	}
+	for ch := range hud.numChans() {
+		if hud.shown(ch) {
+			return ch
+		}
+	}
+	return -1
+}
+
+// drawHeadFreq writes the frequency at x: "CH1 1.00 kHz", dimmed while it is
+// read from the record before the trigger armed.
+// TRLC-LINKS: REQ-DSO-304, REQ-DSO-311, REQ-DSO-333
+func drawHeadFreq(sf Canvas, f *sample.Frame, hud HUD, x, y int) {
+	ch := freqChan(hud)
+	if ch < 0 {
 		return
 	}
-	b := appendQ(buf[:0], hud.TrigLvlV, "V", 3, false)
-	xr = UITextRight(sf, xr, y, bstr(b), cTrig, fSansB) - 8
-	xr -= 9
-	drawSlope(sf, xr, cy-4, hud.TrigRising, cTrig)
-	xr -= 6
-	UITextRight(sf, xr, y, chanLongName(hud.TrigSrc), cTrig, fSansB)
+	var buf [32]byte
+	b := append(append(buf[:0], chanLongName(ch)...), ' ')
+	UIText(sf, x, y, bstr(appendFreq(b, f, hud, ch)), readingColour(hud, ch), fSansB)
+}
+
+// appendFreq appends channel ch's frequency in record f, "— Hz" without one.
+// TRLC-LINKS: REQ-DSO-311, REQ-DSO-333
+func appendFreq(b []byte, f *sample.Frame, hud HUD, ch int) []byte {
+	if f != nil && f.Len() > 0 {
+		if m := chanMeasure(f, hud, ch); m != nil && m.HasTiming {
+			return appendQ(b, m.Freq, "Hz", 3, false)
+		}
+	}
+	return append(b, "— Hz"...)
+}
+
+// appendTrigTag appends a trigger that is no plain edge in words, its
+// condition left out when the slot has no room for it: "SPI · any byte",
+// "UART · 55 AA", "CH2 pulse < 5 ns"; nothing for an edge.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-333
+func appendTrigTag(b []byte, hud HUD) []byte {
+	if hud.SerialArmed {
+		name := "Bus"
+		if n := hud.DecProto; n > 0 && n < len(protoNames) && protoNames[n] != "" {
+			name = protoNames[n]
+		}
+		return appendMatch(append(append(b, name...), " · "...), hud.SerialMatch)
+	}
+	q := &hud.TrigQual
+	kind, cond, lo, hi := "", 0, 0.0, 0.0
+	switch {
+	case hud.ZoneTrig:
+		kind = " zone"
+	case hud.TrigType == 1:
+		kind, cond, lo, hi = " pulse", q.PulseCond, q.PulseMinNs, q.PulseMaxNs
+	case hud.TrigType == 2:
+		kind, cond, lo, hi = " slope", q.SlopeCond, q.SlopeMinNs, q.SlopeMaxNs
+	case hud.TrigType == 3:
+		return appendInt(append(append(b, chanLongName(hud.TrigSrc)...), " video line "...), q.VideoLine)
+	default:
+		return b
+	}
+	b = append(append(b, chanLongName(hud.TrigSrc)...), kind...)
+	n := len(b)
+	switch cond {
+	case 1:
+		b = appendQ(append(b, " < "...), lo*1e-9, "s", 3, true)
+	case 2:
+		b = appendQ(append(b, " > "...), hi*1e-9, "s", 3, true)
+	case 3:
+		b = appendQ(append(b, ' '), lo*1e-9, "s", 3, true)
+		b = appendQ(append(b, "–"...), hi*1e-9, "s", 3, true)
+	}
+	if UIWidth(bstr(b), fSansB) > trigTagW {
+		return b[:n]
+	}
+	return b
+}
+
+// trigTagW is the room a trigger in words has.
+const trigTagW = 150
+
+// appendMatch appends a serial trigger's match in words: its bytes, without
+// the frame's start before them; "any byte" when every byte will do.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214, REQ-DSO-333
+func appendMatch(b []byte, m string) []byte {
+	n, wild := len(b), true
+	for m != "" {
+		var t string
+		t, m, _ = strings.Cut(m, " ")
+		switch t {
+		case "", "SOF":
+			continue
+		case "ERR":
+			t, wild = "error", false
+		case "CMD":
+			t, wild = "command", false
+		default:
+			wild = wild && strings.Trim(t, "?") == ""
+		}
+		if len(b) > n {
+			b = append(b, ' ')
+		}
+		b = append(b, t...)
+	}
+	if wild {
+		return append(b[:n], "any byte"...)
+	}
+	return b
 }
 
 // headRate is the record's sample rate a channel, not the share of it the
@@ -608,14 +776,6 @@ func headSampled(hud HUD) int {
 		n++
 	}
 	return n
-}
-
-// headDivider draws a bar's 14 px divider ending at column xr and returns
-// its column.
-// TRLC-LINKS: REQ-DSO-211
-func headDivider(sf Canvas, xr int) int {
-	vline(sf, xr, shHeadH/2-7, shHeadH/2+6, cDivider)
-	return xr
 }
 
 // divider draws a 14 px divider at column x centred on row cy.
@@ -661,66 +821,134 @@ var chanLongNames = [...]string{"CH1", "CH2", "CH3", "CH4"}
 // ---- the foot ----
 
 // drawShellFoot draws the foot. In a workspace (ws): each channel's scale
-// and coupling (or Off) left, the trigger mode and the depth right; it
-// returns the columns between them, where the knobs' jobs go. Under a sheet
-// or a review the row is theirs: only its ground is drawn.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-315
-func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, ws bool) (x, xr int) {
+// and coupling (or Off) left, the trigger mode and the depth right, and
+// between them the knobs' jobs with their pushes and the workspace key's next
+// view. Short of room the depth goes, then the scales are written shorter: a
+// push that is not told is not found. Under a sheet or a review the row is
+// theirs: only its ground is drawn.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-213, REQ-DSO-309, REQ-DSO-315, REQ-DSO-333
+func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, ws bool) {
 	W, t := g.m.W, g.footT
 	if !ws {
 		fillRect(sf, 0, t+1, W, shFootH-1, cSub)
 		hline(sf, 0, W-1, t, cToolLine)
-		return 0, 0
+		return
 	}
 	fillRect(sf, 0, t+1, W, shFootH-1, cHead)
 	hline(sf, 0, W-1, t, cFootLine)
 	y := textY(fSansB, t+1, shFootH-1)
 	cy := t + shFootH/2
-	x = 9
+	var dbuf, abuf [64]byte
+	depth, again := "", ""
+	if f != nil {
+		if n := cmp.Or(max(f.Depth, 0), f.Len()); n > 0 {
+			depth = bstr(appendDepth(dbuf[:0], n))
+		}
+	}
+	mode := trigModeName(hud)
+	pn := shellPaneOf(&hud.UI)
+	var segs []wsview.Seg
+	if pn != nil {
+		segs = pn.Tool
+		if pn.Again != "" {
+			again = bstr(againText(abuf[:0], pn.Again))
+		}
+	}
+	const pad = 9
+	need := 2*pad + toolSegsW(segs, hud) + UIWidth(mode, fSansB) + pad
+	if again != "" {
+		need += UIWidth(again, fSans) + 12
+	}
+	dw := 0
+	if depth != "" {
+		dw = UIWidth(depth, fSans) + 2*pad
+	}
+	short := 0
+	for short < 3 && footChans(nil, hud, 9, y, cy, short)+need+dw > W-pad {
+		if dw > 0 {
+			depth, dw = "", 0
+			continue
+		}
+		short++
+	}
+	x := footChans(sf, hud, 9, y, cy, short)
+	xr := W - pad
+	if depth != "" {
+		xr = UITextRight(sf, xr, y, depth, cFg, fSans) - pad
+		divider(sf, xr, cy)
+		xr -= pad
+	}
+	xr = UITextRight(sf, xr, y, mode, cFg, fSansB) - pad
+	if pn == nil {
+		return
+	}
+	divider(sf, x, cy)
+	divider(sf, xr, cy)
+	x, xr = x+pad, xr-pad
+	if again != "" {
+		xr = UITextRight(sf, xr, y, again, cToolFg, fSans) - 12
+	}
+	drawToolSegs(sf, x, xr, y, cy, segs, hud)
+}
+
+// chanShort names a channel where there is no room for "CH1".
+var chanShort = [MaxChans]string{"1:", "2:", "3:", "4:"}
+
+// footChans writes each channel's scale, coupling and probe from x and
+// returns the first free column; with no canvas it only measures. short
+// writes less: 1 the volts a division without "/div", 2 no plain coupling and
+// no reason a hidden channel is sampled, 3 the channel's number alone.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-315, REQ-DSO-333
+func footChans(sf Canvas, hud HUD, x, y, cy, short int) int {
+	put := func(s string, c Color, f Face) {
+		if sf != nil {
+			UIText(sf, x, y, s, c, f)
+		}
+		x += UIWidth(s, f)
+	}
 	var buf [48]byte
 	for ch := range hud.numChans() {
 		if ch > 0 {
-			divider(sf, x, cy)
+			if sf != nil {
+				divider(sf, x, cy)
+			}
 			x += 9
 		}
 		col := chanColor(ch)
-		x = UIText(sf, x, y, chanLongName(ch), col, fSansB) + 7
+		if short < 3 || ch >= len(chanShort) {
+			put(chanLongName(ch), col, fSansB)
+		} else {
+			put(chanShort[ch], col, fSansB)
+		}
+		x += 7 - min(short, 3)
 		c := hud.Ch[ch]
 		if !hud.shown(ch) {
-			x = UIText(sf, x, y, "Off", col, fSansB)
-			if hud.RateNote != "" && hud.numChans() == 2 { // off the screen, and sampled still
-				x = UIText(sf, x, y, " · ", cDim, fSans)
-				x = UIText(sf, x, y, hud.RateNote, cDim, fSans)
+			put("Off", col, fSansB)
+			if hud.RateNote != "" && hud.numChans() == 2 && short < 2 { // off the screen, and sampled still
+				put(" · ", cDim, fSans)
+				put(hud.RateNote, cDim, fSans)
 			}
 			x += 9
 			continue
 		}
+		unit, dot := "V/div", " · "
+		if short > 0 {
+			unit, dot = "V", " "
+		}
 		probe := max(c.Probe, 1)
-		b := appendQ(buf[:0], c.VdivV*probe, "V/div", 3, true)
-		b = append(b, " · "...)
-		b = append(b, cplName(c.Cpl)...)
+		b := appendQ(buf[:0], c.VdivV*probe, unit, 3, true)
+		if cpl := cplName(c.Cpl); short < 2 || cpl != "DC" {
+			b = append(append(b, dot...), cpl...)
+		}
 		if probe != 1 { // 1× is the plain case: unsaid
-			b = append(b, " · "...)
+			b = append(b, dot...)
 			b = appendNum(b, probe, 0)
 			b = append(b, "×"...)
 		}
-		x = UIText(sf, x, y, bstr(b), col, fSansB) + 9
+		put(bstr(b), col, fSansB)
+		x += 9
 	}
-	xr = W - 9
-	depth := 0
-	if f != nil {
-		depth = f.Depth
-		if depth <= 0 {
-			depth = f.Len()
-		}
-	}
-	if depth > 0 {
-		xr = UITextRight(sf, xr, y, bstr(appendDepth(buf[:0], depth)), cFg, fSans) - 9
-		divider(sf, xr, cy)
-		xr -= 9
-	}
-	xr = UITextRight(sf, xr, y, trigModeName(hud), cTrig, fSansB) - 9
-	return x, xr
+	return x
 }
 
 // trigModeName is the trigger mode the foot names: Auto, Normal or Single.
@@ -840,7 +1068,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	if !scope {
 		x = UILabel(sf, 9, y, shellPaneTitle(ui, pn), cTitle, fSansB) + 12
 	} else {
-		x = drawSubReadings(sf, f, hud, 9, y, cy, false)
+		x = drawSubReadings(sf, f, hud, 9, y, cy, false, &g.meas)
 	}
 	mid := func(msg string, c Color) {
 		msg = fitText(msg, xr-x, fSansB)
@@ -853,79 +1081,26 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	}
 	note := shellStatusNote(hud)
 	notice := ""
-	if hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && g.noteT == 0 {
-		notice = shText(hud.Notice)
+	if g.noteT == 0 {
+		notice = shortNote(hud)
 	}
 	switch {
 	case notice != "" && UIWidth(notice, fSansB) <= xr-x:
-		mid(notice, cAccent)
+		mid(notice, cFg)
 		return true
 	case note != "" && xr-x > 40:
-		mid(note, cTrig)
+		mid(note, cPending)
 	case scope && !hud.Running && ui.Single && f != nil && f.Seq > 0 && xr-x > 40:
 		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
-		mid(bstr(b), cAccent)
+		mid(bstr(b), cFg)
 	case !scope && pn.Caption != "":
-		c := cAccent
+		c := cFg
 		if pn.CapCol != wsview.Text {
 			c = colorOf(pn.CapCol)
 		}
 		mid(shText(pn.Caption), c)
 	case hud.CurOn && ui.Meas == nil && hud.ViewMode == 0: // Measure's pane reads the cursors out
-		mid(bstr(cursorReadout(buf[:0], hud, g.m)), cFg)
-	}
-	return false
-}
-
-// drawShellInPlot writes Scope's sub-bar inside the plot, in one row over
-// the ruler: the channels' readings left, the zoomed span right, and a
-// status, notice or the cursors' readout between them. It reports whether a
-// notice was written.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-311, REQ-DSO-321
-func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
-	// one row over the ruler, clear of the badges at the plot's two ends
-	const h, end = shStatusH - 1, 24
-	y0 := g.gy + shellPlotLast(hud, g) - 14 - shStatusH // over the ruler, which is over the decoded bytes
-	y := textY(fSansB, y0, h)
-	xl := g.gx + end
-	ui := &hud.UI
-	if ui.WS == wsview.Scope {
-		fillRect(sf, xl-3, y0, subReadingsW(hud, true)+4, h, cPlot)
-		xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, true) + 8
-	}
-	xr := g.gx + g.gw - end
-	var buf [96]byte
-	if s := bstr(appendSpan(buf[:0], hud)); hud.Zoom > 1 && UIWidth(s, fSans)+14 <= xr-xl {
-		w := UIWidth(s, fSans)
-		fillRect(sf, xr-w-3, y0, w+6, h, cPlot)
-		UITextRight(sf, xr, textY(fSans, y0, h), s, cFg, fSans)
-		xr -= w + 14
-	}
-	right := func(msg string, c Color) bool { // right of the readings
-		if xr-xl < 60 {
-			return false
-		}
-		msg = fitText(msg, xr-xl, fSansB)
-		w := UIWidth(msg, fSansB)
-		fillRect(sf, xr-w-4, y0, w+8, h, cPlot)
-		UITextRight(sf, xr, y, msg, c, fSansB)
-		return true
-	}
-	note := shellStatusNote(hud)
-	pn := shellPaneOf(ui)
-	switch {
-	case hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && g.noteT == 0 && UIWidth(shText(hud.Notice), fSansB) <= xr-xl:
-		return right(shText(hud.Notice), cAccent)
-	case note != "":
-		right(note, cTrig)
-	case ui.WS != wsview.Scope && pn != nil && pn.Caption != "" && pn.CapCol != wsview.Text: // a pane's warning
-		right(shText(pn.Caption), colorOf(pn.CapCol))
-	case ui.WS != wsview.Scope: // the pane reads the rest out
-	case !hud.Running && ui.Single && f != nil && f.Seq > 0:
-		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
-		right(bstr(b), cAccent)
-	case hud.CurOn && hud.ViewMode == 0:
-		right(bstr(cursorReadout(buf[:0], hud, g.m)), cFg)
+		mid(bstr(cursorReadout(buf[:0], f, hud, g.m)), cFg)
 	}
 	return false
 }
@@ -939,68 +1114,6 @@ func shellPlotLast(hud HUD, g shellGeo) int {
 		p = p.aboveStrip()
 	}
 	return p.last()
-}
-
-// subReadingsW is the width drawSubReadings takes.
-// TRLC-LINKS: REQ-DSO-311
-func subReadingsW(hud HUD, shownOnly bool) int {
-	w := 0
-	for ch := range hud.numChans() {
-		if shownOnly && !hud.shown(ch) {
-			continue
-		}
-		if w > 0 {
-			w += 9
-		}
-		w += UIWidth(chanLongName(ch), fSansB) + 8 + UIWidth("888 mVpp", fSansB) + 8 + UIWidth("888 MHz", fSansB) + 8
-	}
-	return w
-}
-
-// drawSubReadings draws Scope's readings: each channel's Vpp and frequency,
-// or Off; it returns the first free column.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
-func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, shownOnly bool) int {
-	var buf [48]byte
-	x := x0
-	// fixed cells: a reading that changes width moves nothing beside it
-	vw, fw := UIWidth("888 mVpp", fSansB), UIWidth("888 MHz", fSansB)
-	for ch := range hud.numChans() {
-		if shownOnly && !hud.shown(ch) {
-			continue
-		}
-		if x > x0 {
-			divider(sf, x, cy)
-			x += 9
-		}
-		col := chanColor(ch)
-		x = UIText(sf, x, y, chanLongName(ch), col, fSansB) + 8
-		if !hud.shown(ch) {
-			UIText(sf, x, y, "Off", col, fSansB)
-			x += vw + 8 + fw + 8
-			continue
-		}
-		var m *measure.Result
-		if f != nil && f.Len() > 0 {
-			m = chanMeasure(f, hud, ch)
-		}
-		vpp, hz := "— Vpp", "— Hz"
-		b := buf[:0]
-		if m != nil {
-			b = appendQ(b, m.Vpp, "Vpp", 3, false)
-			n := len(b)
-			vpp = bstr(b[:n])
-			if m.HasTiming {
-				b = appendQ(b, m.Freq, "Hz", 3, false)
-				hz = bstr(b[n:])
-			}
-		}
-		UIText(sf, x, y, vpp, col, fSansB)
-		x += vw + 8
-		UIText(sf, x, y, hz, col, fSansB)
-		x += fw + 8
-	}
-	return x
 }
 
 // shellStatusNote is the sub-bar's status: Autoset at work, a trigger
@@ -1034,17 +1147,17 @@ func shellPending(hud HUD) bool {
 	return hud.Running && (hud.Single || hud.Waiting || hud.Norm && !hud.Trigd && !hud.Roll || hud.AutosetBusy)
 }
 
-// appendSpan appends the visible time span and zoom: "5 ms · 1×".
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-310
+// appendSpan appends the time the screen shows, "5 ms"; zoomed, the zoom and
+// the time it magnifies a part of, so that no reader takes one for the
+// other: "Zoom 10× of 5 ms".
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-310, REQ-DSO-331
 func appendSpan(b []byte, hud HUD) []byte {
-	z := max(hud.Zoom, 1)
-	b = appendQ(b, hud.TdivS*10/float64(z), "s", 3, true)
-	if z == 1 && hud.ViewMode == 1 {
-		return b
+	if z := hud.Zoom; z > 1 {
+		b = append(b, "Zoom "...)
+		b = appendInt(b, z)
+		b = append(b, "× of "...)
 	}
-	b = append(b, " · "...)
-	b = appendInt(b, z)
-	return append(b, "×"...)
+	return appendQ(b, hud.TdivS*10, "s", 3, true)
 }
 
 // shellPaneOf is the view's pane header (nil: Scope's or none).
@@ -1079,32 +1192,6 @@ var pickerPane = wsview.Pane{
 	Tool:  []wsview.Seg{{Key: "Adjust", Job: "First byte"}, {Key: "push", Job: "trigger on it"}, {Key: "Position", Job: "First byte"}},
 }
 
-// drawShellTool draws the knobs' jobs in the foot's columns x..xr: Adjust
-// and Position, and right the workspace key's next view. Short of room the
-// pushes go first, then the next view.
-// TRLC-LINKS: REQ-DSO-213, REQ-DSO-309
-func drawShellTool(sf Canvas, hud HUD, g shellGeo, x, xr int) {
-	pn := shellPaneOf(&hud.UI)
-	if pn == nil || xr-x < 60 {
-		return
-	}
-	t := g.footT
-	y := textY(fSans, t+1, shFootH-1)
-	cy := t + shFootH/2
-	divider(sf, x, cy)
-	divider(sf, xr, cy)
-	x, xr = x+9, xr-9
-	if pn.Again != "" {
-		var buf [64]byte
-		again := bstr(againText(buf[:0], pn.Again))
-		if aw := UIWidth(again, fSans) + 12; toolSegsW(pn.Tool, false, hud) <= xr-x-aw {
-			UITextRight(sf, xr, y, again, cAccent, fSans)
-			xr -= aw
-		}
-	}
-	drawToolSegs(sf, x, xr, y, cy, pn.Tool, hud)
-}
-
 // againText is "F2 again: Eye diagram" as the tool row says it: "F2 again ·
 // Eye diagram".
 // TRLC-LINKS: REQ-DSO-211
@@ -1123,61 +1210,76 @@ func againText(b []byte, s string) []byte {
 	return append(b, s...)
 }
 
-// drawToolSegs draws the knobs' jobs between x and xr: each knob bold, its
-// job after it, a push's job after a dot; pushes are left out first when
-// the row is short of room.
-// TRLC-LINKS: REQ-DSO-213
-func drawToolSegs(sf Canvas, x, xr, y, cy int, segs []wsview.Seg, hud HUD) {
-	pushes := true
-	if toolSegsW(segs, true, hud) > xr-x {
-		pushes = false
+// pushSign stands for a push of the knob named before it.
+const pushSign = "⤓"
+
+// segPush: the entry is the push of the knob before it; a knob's name with
+// "push" in it is that push alone ("Adjust push").
+// TRLC-LINKS: REQ-DSO-213, REQ-DSO-333
+func segPush(s wsview.Seg) (name string, push bool) {
+	if s.Key == "push" {
+		return "", true
 	}
-	first := true
+	if name, ok := strings.CutSuffix(s.Key, " push"); ok {
+		return name, true
+	}
+	return s.Key, false
+}
+
+// drawToolSegs draws the knobs' jobs between x and xr: each knob bold, its
+// job after it, and a push's job after the push's sign. A knob without room
+// is left out with its push, the last one first.
+// TRLC-LINKS: REQ-DSO-213, REQ-DSO-333
+func drawToolSegs(sf Canvas, x, xr, y, cy int, segs []wsview.Seg, hud HUD) {
+	for len(segs) > 0 && toolSegsW(segs, hud) > xr-x {
+		n := len(segs) - 1
+		for n > 0 && segs[n].Key == "push" {
+			n--
+		}
+		if n == 0 {
+			break
+		}
+		segs = segs[:n]
+	}
 	for i, s := range segs {
-		push := s.Key == "push"
-		if push && !pushes {
-			continue
+		name, push := segPush(s)
+		var buf [64]byte
+		if name != "" {
+			if i > 0 {
+				x += 9
+				divider(sf, x, cy)
+				x += 10
+			}
+			x = UIText(sf, x, y, shText(name), cToolKey, fSansB) + 6
+		} else {
+			x += 7
 		}
 		if push {
-			if i == 0 {
-				continue
-			}
-			x = UIText(sf, x, y, " · push ", cDim, fSans)
-			x = UIText(sf, x, y, shText(s.Job), cToolFg, fSans)
-			continue
+			x = UIText(sf, x, y, pushSign, cToolKey, fSans) + 3
 		}
-		var buf [64]byte
-		job := toolJob(buf[:0], s, hud)
-		if kw := UIWidth(shText(s.Key), fSansB); x+kw > xr || !first && x+19+kw+6+UIWidth(bstr(job), fSans) > xr {
-			return // a knob whose job would be cut is left out, but the first
-		}
-		if !first {
-			x += 9
-			divider(sf, x, cy)
-			x += 10
-		}
-		first = false
-		x = UIText(sf, x, y, shText(s.Key), cToolKey, fSansB) + 6
-		x = UIText(sf, x, y, fitText(bstr(job), max(xr-x, 0), fSans), cToolFg, fSans)
+		x = UIText(sf, x, y, fitText(bstr(toolJob(buf[:0], s, hud)), max(xr-x, 0), fSans), cToolFg, fSans)
 	}
 }
 
 // toolSegsW is the width drawToolSegs takes.
-// TRLC-LINKS: REQ-DSO-213
-func toolSegsW(segs []wsview.Seg, pushes bool, hud HUD) int {
+// TRLC-LINKS: REQ-DSO-213, REQ-DSO-333
+func toolSegsW(segs []wsview.Seg, hud HUD) int {
 	w := 0
 	for i, s := range segs {
+		name, push := segPush(s)
 		var buf [64]byte
-		switch {
-		case s.Key == "push" && (!pushes || i == 0):
-		case s.Key == "push":
-			w += UIWidth(" · push ", fSans) + UIWidth(shText(s.Job), fSans)
-		default:
-			w += 19 + UIWidth(shText(s.Key), fSansB) + 6 + UIWidth(bstr(toolJob(buf[:0], s, hud)), fSans)
+		if name != "" {
+			if i > 0 {
+				w += 19
+			}
+			w += UIWidth(shText(name), fSansB) + 6
+		} else {
+			w += 7
 		}
-	}
-	if w >= 19 {
-		w -= 19 // the first has no divider before it
+		if push {
+			w += UIWidth(pushSign, fSans) + 3
+		}
+		w += UIWidth(bstr(toolJob(buf[:0], s, hud)), fSans)
 	}
 	return w
 }
@@ -1189,6 +1291,9 @@ func toolJob(b []byte, s wsview.Seg, hud HUD) []byte {
 	job := shText(s.Job)
 	if job == "" {
 		return b
+	}
+	if s.Key == "push" { // it goes on from the knob's job
+		return append(b, job...)
 	}
 	if job[0] >= 'a' && job[0] <= 'z' {
 		b = append(b, job[0]-'a'+'A')
@@ -1283,20 +1388,23 @@ const shSlotL, shSlotR = 240, 440
 
 var shellSlotShown atomic.Bool
 
+// shellSlotR is the slot's right edge in the last head drawn: the frequency
+// takes its end in most workspaces.
+var shellSlotR atomic.Int32
+
 // shellFocusShown records that it was the focus view's, which has no head.
 var shellFocusShown atomic.Bool
 
 // shSlotMid splits the slot: the loading percentage left of it, the page's
 // address right, each in its own cell so neither hides the other.
-const shSlotMid = 286
+const shSlotMid = 280
 
 // drawShellSlot draws the head's status slot: the page's address, and
 // while a frame is read a progress bar under it with the percentage beside
 // it (a bar that travels when the progress is not known).
 // TRLC-LINKS: REQ-DSO-168
-func drawShellSlot(sf Canvas, hud HUD, m *Metrics) {
-	r := m.W - (800 - shSlotR)
-	if u := hud.URL; u != "" {
+func drawShellSlot(sf Canvas, hud HUD, r int) {
+	if u := hud.URL; u != "" && r > shSlotMid+40 {
 		if UIWidth(u, fSans) > r-shSlotMid-2 { // the address whole rather than its scheme
 			u = strings.TrimPrefix(u, "http://")
 		}
@@ -1306,7 +1414,7 @@ func drawShellSlot(sf Canvas, hud HUD, m *Metrics) {
 		return
 	}
 	const y, h = shHeadH - 4, 2
-	x0, w := shSlotMid+2, r-shSlotMid-2
+	x0, w := shSlotMid+2, max(r-shSlotMid-2, 0)
 	fillRect(sf, x0, y, w, h, cDivider)
 	if hud.BusyPct < 0 {
 		seg := w / 4
@@ -1331,8 +1439,7 @@ func redrawShellSlot(sf Canvas, hud HUD) {
 		drawFocusBusy(sf, hud)
 		return
 	}
-	m := metricsOf(sf)
-	r := m.W - (800 - shSlotR)
-	fillRect(sf, shSlotL, 0, r-shSlotL+1, shHeadH-1, cHead)
-	drawShellSlot(sf, hud, m)
+	r := int(shellSlotR.Load())
+	fillRect(sf, shSlotL, 0, max(r, shSlotMid)-shSlotL+1, shHeadH-1, cHead)
+	drawShellSlot(sf, hud, r)
 }

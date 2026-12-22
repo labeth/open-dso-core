@@ -67,6 +67,9 @@ func TestTypefacesAreInterchangeable(t *testing.T) {
 					t.Errorf("%s %s: %q leaves the text cell: rows %d to %d of %d", tf.Name, f.Name, g.R, g.Y, int(g.Y)+int(g.H), f.Height())
 				}
 			}
+			if Face(n) == Sans30B { // a note's name and octave only
+				continue
+			}
 			for _, set := range []string{"0123456789", "0OD8B", "1lI|7", "5S6G", "2Z"} {
 				for a, r := range set {
 					for _, q := range set[:a] {

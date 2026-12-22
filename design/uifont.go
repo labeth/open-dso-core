@@ -19,6 +19,7 @@ const (
 	Mono12              // readouts: tabular digits
 	Mono12B             // emphasised readouts (values in tables and rows)
 	Sans11              // graticule axis numbers
+	Sans30B             // SOUND's note name: letters A to G, digits and signs only
 	nFaces
 )
 

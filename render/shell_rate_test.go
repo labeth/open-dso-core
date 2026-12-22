@@ -23,9 +23,9 @@ func TestHeadRateCountsTheSampledChannels(t *testing.T) {
 		note       string
 		head, foot string
 	}{
-		{"two shown", true, 500e6, "", "2× 500 MS/s", ""},
+		{"two shown", true, 500e6, "", "500 MS/s/ch", ""},
 		{"one alone", false, 1e9, "", "1 GS/s", "Off"},
-		{"one shown, the bus trigger reads both", false, 500e6, "bus trigger", "2× 500 MS/s", "bus trigger"},
+		{"one shown, the bus trigger reads both", false, 500e6, "bus trigger", "500 MS/s/ch", "bus trigger"},
 		{"one shown, two-channel rate for no other reader", false, 500e6, "", "500 MS/s", "Off"},
 	} {
 		h := rendertest.DesignHUD()

@@ -74,7 +74,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 	if fok && fHi > fLo {
 		drawFreqGrid(pw, full, fLo, fHi)
 	} else {
-		drawShellGrid(pw, full, yt)
+		drawShellGrid(pw, p, yt) // the traces' scale: the decode strip is under it, a lane of its own
 	}
 	tx := -1
 	if yt {
@@ -120,7 +120,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 		if hud.SRActive {
 			drawSRGate(pw, p, hud)
 		}
-		drawPlotStatus(sf, p, hud, g)
+		drawPlotStatus(sf, hud, g)
 		drawShellMargins(sf, p, f, asDrawn(hud), g, tx, bus)
 	}
 	if traces && hud.ViewMode == 1 {
@@ -310,10 +310,14 @@ func axisMargins(hud HUD, m *Metrics) (l, r int) {
 			continue
 		}
 		mid := m.DivsV / 2
-		_, scale, dec := axisScale(c, mid)
+		unit, scale, dec := axisScale(c, mid)
 		for r := range m.DivsV + 1 {
 			v := (float64(mid-r)*c.VdivV - c.OffV) * max(c.Probe, 1) * scale // with its trailing zeros: the margin holds at a whole offset
-			mar[side] = max(mar[side], UIWidth(bstr(strconv.AppendFloat(buf[:0], v, 'f', dec, 64)), fAxis)+6)
+			b := strconv.AppendFloat(buf[:0], v, 'f', dec, 64)
+			if r <= 2 { // the top number has the unit, or, zero badges in its place, one under it
+				b = append(append(b, ' '), unit...)
+			}
+			mar[side] = max(mar[side], UIWidth(bstr(b), fAxis)+6)
 		}
 	}
 	return mar[0], mar[1]
@@ -366,12 +370,12 @@ func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
 // TRLC-LINKS: REQ-DSO-321
 func (m *plotMarks) clearX(x, y, w, dir int) int {
 	for range m {
-		at := image.Rect(x-2, y+2, x+w+2, y+14) // the figures' rows of a text cell
+		at := image.Rect(x-3, y+2, x+w+3, y+14) // the figures' rows of a text cell
 		for _, b := range m {
 			if b.Overlaps(at) && dir > 0 {
-				x = b.Max.X + 3
+				x = b.Max.X + 4
 			} else if b.Overlaps(at) {
-				x = b.Min.X - 3 - w
+				x = b.Min.X - 4 - w
 			}
 		}
 	}
@@ -454,7 +458,7 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 var chanDigits = [MaxChans]string{"1", "2", "3", "4"}
 
 // drawAxisNumbers draws channel ch's volts at each division line in the
-// margin on its side, and its unit inside the plot's top corner. A number
+// margin on its side, the first with its unit. A number
 // gives way to a zero badge on its side; odd ones are left out on a short
 // plot.
 // TRLC-LINKS: REQ-DSO-021
@@ -466,11 +470,6 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [M
 	col := cAxisC1
 	if right {
 		col = cAxisC2
-	}
-	if uw := UIWidth(unit, fAxis); right {
-		UIText(sf, marks.clearX(g.gx+g.gw-16-uw, g.gy+1, uw, -1), g.gy+1, unit, col, fAxis)
-	} else {
-		UIText(sf, marks.clearX(g.gx+16, g.gy+1, uw, 1), g.gy+1, unit, col, fAxis)
 	}
 	var buf [24]byte
 	short := p.h <= 150
@@ -490,6 +489,15 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [M
 			continue
 		}
 		b := axisNumber(buf[:0], c, r, mid, scale, dec)
+		if unit != "" { // the first number with the room carries it
+			n := len(b)
+			b = append(append(b, ' '), unit...)
+			if w := UIWidth(bstr(b), fAxis); right && g.gx+g.gw+3+w > g.wsW || !right && w > g.gx-3 {
+				b = b[:n]
+			} else {
+				unit = ""
+			}
+		}
 		ty := min(max(g.gy+y-8, g.cvT-2), g.cvB-15)
 		if right {
 			UIText(sf, g.gx+g.gw+3, ty, bstr(b), col, fAxis)
@@ -499,6 +507,40 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [M
 	}
 }
 
+// shownSpan is the time the Y-T plot shows across its divs divisions. Zoomed,
+// it is whole samples of f, 8 at least, so not always the zoom's exact share.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-310, REQ-DSO-331
+func shownSpan(f *sample.Frame, hud HUD, divs int) float64 {
+	span := hud.TdivS * float64(divs)
+	if hud.Zoom <= 1 {
+		return span
+	}
+	if f == nil || f.Codes8Len() == 0 {
+		return span / float64(hud.Zoom)
+	}
+	all := hud
+	all.Zoom = 1
+	win, _, _ := traceWindow(f, hud, frameValid(f))
+	full, _, _ := traceWindow(f, all, frameValid(f))
+	return span * float64(win) / float64(max(full, 1))
+}
+
+// shownTdiv is the time a division of the picture is: of the Y-T plot what is
+// drawn, zoom included; behind a sheet or in another view the setting. A
+// window of whole samples within a fiftieth of the zoom's share reads as the
+// share.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-310, REQ-DSO-331
+func shownTdiv(f *sample.Frame, hud HUD, m *Metrics) float64 {
+	if hud.Zoom <= 1 || !shellTight(hud) {
+		return hud.TdivS
+	}
+	share := hud.TdivS / float64(hud.Zoom)
+	if drawn := shownSpan(f, hud, m.DivsH) / float64(m.DivsH); math.Abs(drawn-share) > share/50 {
+		return drawn
+	}
+	return share
+}
+
 // drawRuler draws the time ruler inside the plot along its bottom: the time
 // at each division from the trigger, 0 in amber, the unit with the last.
 // TRLC-LINKS: REQ-DSO-021
@@ -506,77 +548,108 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, mark
 	if hud.TdivS <= 0 {
 		return
 	}
-	tdiv := hud.TdivS / float64(max(hud.Zoom, 1))
 	frac, _ := trigFrac(f, hud)
 	if math.IsNaN(frac) || math.IsInf(frac, 0) {
 		frac = 0.5
 	}
 	n := p.m.DivsH
-	span := tdiv * float64(n)
-	if hud.Zoom > 1 && f != nil && f.Codes8Len() > 0 { // the zoomed view is whole samples, 8 at least
-		all := hud
-		all.Zoom = 1
-		win, _, _ := traceWindow(f, hud, frameValid(f))
-		full, _, _ := traceWindow(f, all, frameValid(f))
-		span = hud.TdivS * float64(n) * float64(win) / float64(full)
-	}
+	span := shownSpan(f, hud, n)
 	far := span * max(1, math.Abs(frac), math.Abs(1-frac)) // panned away, the numbers are longer than the span
 	unit, scale := "s", 1.0
 	for _, u := range [...]struct {
 		s string
 		v float64
-	}{{"ns", 1e9}, {"µs", 1e6}, {"ms", 1e3}} {
+	}{{"ps", 1e12}, {"ns", 1e9}, {"µs", 1e6}, {"ms", 1e3}} {
 		if far*u.v < 2000 {
 			unit, scale = u.s, u.v
 			break
 		}
 	}
-	step := span / float64(n) * scale
-	at := func(i int) float64 { return (float64(i)/float64(n) - frac) * span * scale }
+	// round times counted from the trigger, whatever lines they fall between
+	step := rulerStep(span * scale / float64(n))
 	dec := 0
-	for i := 0; i <= n && dec < 5; { // each number within a twentieth of a division
-		if v := at(i) * pow10(dec); math.Abs(v-math.Round(v)) > 0.05*step*pow10(dec) {
-			i, dec = 0, dec+1
-			continue
-		}
-		i++
+	for dec < 6 && math.Abs(step*pow10(dec)-math.Round(step*pow10(dec))) > 1e-6 {
+		dec++
 	}
+	left := -frac * span * scale // the time at the plot's left end
+	k0, k1 := math.Ceil(left/step-1e-6), math.Floor((left+span*scale)/step+1e-6)
 	y := g.gy + p.last() - 14 // inside the plot, along its bottom
 	var buf [24]byte
-	from, end := 0, 0 // the columns between the first number and the last
-	{
-		w := UIWidth(bstr(append(append(appendNum(buf[:0], at(n), dec), ' '), unit...)), fAxis)
-		end = marks.clearX(g.gx+g.gw-4-w, y, w, -1)
-	}
-	for i := range n + 1 {
-		t := at(i)
-		if math.Abs(t) < 0.5*pow10(-dec) {
-			t = 0
-		}
-		b := appendNum(buf[:0], t, dec)
-		col := cRuler
-		if t == 0 {
-			col = cTrig
-		}
-		if i == n {
+	// label places tick k's number: centred on it, inside the plot, beside a
+	// badge at the plot's ends
+	label := func(k float64, last bool) (b []byte, x, w, tick int) {
+		b = appendNum(buf[:0], k*step, dec)
+		if last {
 			b = append(append(b, ' '), unit...)
 		}
-		w := UIWidth(bstr(b), fAxis)
-		x := g.gx + shGridX(p, i) - w/2
-		switch i {
-		case 0:
-			x = marks.clearX(g.gx+3, y, w, 1)
-			from = x + w + 4
-		case n:
-			x = end
-		default:
-			if x < from || x+w+4 > end || marks.clearX(x, y, w, 1) != x { // beside a moved end or under a badge
+		w = UIWidth(bstr(b), fAxis)
+		tick = min(int((k*step-left)/(span*scale)*float64(p.w)+1e-6), p.w-1)
+		x = min(max(g.gx+tick-w/2, g.gx+3), g.gx+g.gw-4-w)
+		return b, x, w, tick
+	}
+	put := func(b []byte, k float64, x, tick int) {
+		col := cRuler
+		if k == 0 {
+			col = cTrig
+		}
+		if tx := g.gx + tick; p.last() >= 4 && marks.clearX(tx, y, 1, 1) == tx {
+			vline(sf, tx, g.gy+p.last()-3, g.gy+p.last(), col)
+		}
+		uiTextOver(sf, x, y, bstr(b), col, fAxis)
+	}
+	const gap = 6
+	// the last number carries the unit and 0 is always there: they come first
+	endL, zeroL, zeroR := g.gx+g.gw, 0, 0
+	for k := k1; k >= k0; k-- {
+		b, x, w, tick := label(k, true)
+		if at := marks.clearX(x, y, w, -1); at != x {
+			if x = at; k != 0 && x+w < g.gx+tick { // off its place: the next one carries it
 				continue
 			}
 		}
-		fillRect(sf, x-2, y+2, w+4, 12, cPlot) // a ground of its own: a dense trace must not hide it
-		UIText(sf, x, y, bstr(b), col, fAxis)
+		put(b, k, x, tick)
+		endL, k1 = x, k-1
+		break
 	}
+	if k0 <= 0 && k1 >= 0 {
+		b, x, w, tick := label(0, false)
+		x = marks.clearX(x, y, w, 1)
+		if x+w+gap > endL {
+			x = endL - gap - w
+		}
+		put(b, 0, x, tick)
+		zeroL, zeroR = x, x+w
+	}
+	from := 0
+	for k := k0; k <= k1; k++ {
+		if k == 0 {
+			continue
+		}
+		b, x, w, tick := label(k, false)
+		if k == k0 {
+			if at := marks.clearX(x, y, w, 1); at <= g.gx+tick {
+				x = at
+			}
+		}
+		if x < from || x+w+gap > endL || zeroR > 0 && x < zeroR+gap && x+w+gap > zeroL || marks.clearX(x, y, w, 1) != x {
+			continue
+		}
+		put(b, k, x, tick)
+		from = x + w + gap
+	}
+}
+
+// rulerStep is the time ruler's step, near a division of div: 1, 2, 2.5 or 5
+// of a decade, the timebase's own steps.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-331
+func rulerStep(div float64) float64 {
+	p := math.Pow(10, math.Floor(math.Log10(div)+1e-9))
+	for _, k := range [...]float64{1, 2, 2.5, 5} {
+		if k*p >= div*(1-0.03) {
+			return k * p
+		}
+	}
+	return 10 * p
 }
 
 // drawShellCursors draws the cursors (design-system.md): dashed lines with
@@ -595,10 +668,10 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int) {
 	}
 	end := g.gx + g.gw
 	bottom := g.gy + p.last() - 13 // over the ruler
-	if mask, _ := maskLine(hud); hud.SRActive || mask != "" {
+	if readRows(hud) > 1 && g.read == readBottom {
 		bottom -= shStatusH // and over the status line
 	}
-	if g.inPlot {
+	if g.inPlot && g.read == readBottom {
 		bottom -= shStatusH // and over Scope's readings
 	}
 	taken := trigMarks(p, asDrawn(hud), g, tx, p.sy(sample.Mid8+asDrawn(hud).TrigLvlDiv*p.cpd))
@@ -703,39 +776,33 @@ const shStatusH = 18
 // drawPlotStatus draws the super-res status (left) and the mask test's and
 // zones' (right) on a line over the time ruler, clear of the badges.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
-func drawPlotStatus(sf Canvas, p plotArea, hud HUD, g shellGeo) {
+func drawPlotStatus(sf Canvas, hud HUD, g shellGeo) {
 	in := 18
 	if g.focus { // the zero and level badges are both inside the ends
 		in = 2*shBadgeW + 6
 	}
-	x0, x1, y := g.gx+in, g.gx+g.gw-in, g.gy+p.last()-14-shStatusH
-	if g.inPlot { // over Scope's readings
-		y -= shStatusH
-	}
+	x0, x1, y := g.gx+in, g.gx+g.gw-in, statusRow(hud, g)
 	mask, col := maskLine(hud)
+	ty := textY(fSans, y, shStatusH-1)
 	if hud.SRActive {
 		w := x1 - x0
 		if mask != "" {
 			w /= 2
 		}
-		s := fitText(shText(srLine(hud)), w-8, fSans)
-		fillRect(sf, x0, y, UIWidth(s, fSans)+8, shStatusH-1, cPlot)
-		x0 = UIText(sf, x0+4, textY(fSans, y, shStatusH-1), s, colSR, fSans) + 8
+		x0 = uiTextOver(sf, x0+4, ty, fitText(shText(srLine(hud)), w-8, fSans), colSR, fSans) + 8
 	}
 	if mask != "" {
 		s := fitText(shText(mask), x1-x0-8, fSans)
-		w := UIWidth(s, fSans)
-		fillRect(sf, x1-w-8, y, w+8, shStatusH-1, cPlot)
-		UIText(sf, x1-w-4, textY(fSans, y, shStatusH-1), s, col, fSans)
+		uiTextOver(sf, x1-UIWidth(s, fSans)-4, ty, s, col, fSans)
 	}
 }
 
 // cursorReadout appends the cursors' readout: their time apart and its
 // reciprocal, or each shown channel's volts apart.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-212, REQ-DSO-319
-func cursorReadout(b []byte, hud HUD, m *Metrics) []byte {
+func cursorReadout(b []byte, f *sample.Frame, hud HUD, m *Metrics) []byte {
 	if hud.CurType == 0 {
-		span := hud.TdivS * float64(m.DivsH) / float64(max(hud.Zoom, 1))
+		span := shownSpan(f, hud, m.DivsH)
 		dt := math.Abs(hud.CurX[0]-hud.CurX[1]) * span
 		b = append(b, "Δt "...)
 		b = appendQ(b, dt, "s", 3, false)
