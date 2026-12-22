@@ -326,14 +326,14 @@ table.kv tbody tr + tr > * { border-top: 0; }
 #rulers .ru { position: absolute; color: var(--tdim); }
 #rulers .ul { left: 10px; top: 6px; } #rulers .ur { right: 9px; top: 6px; } #rulers .ub { right: 8px; bottom: 9px; }
 #rulers .rl, #rulers .rr, #rulers .rb { position: absolute; }
-#rulers .rl { left: 0; top: 24px; width: 34px; bottom: 27px; }
+#rulers .rl { left: 0; top: 24px; width: 36px; bottom: 27px; }
 #rulers .rr { right: 0; top: 24px; width: 38px; bottom: 27px; }
 #rulers .rb { left: 38px; right: 42px; bottom: 0; height: 27px; }
 #rulers .rl > i, #rulers .rr > i, #rulers .rb > i { position: absolute; font-style: normal; white-space: nowrap; top: 0; }
 #rulers i.o { color: var(--pend); }
 #rulers .rl { color: var(--axis-c1); } #rulers .rr { color: var(--axis-c2); } #rulers .rb, #rulers .rl i.ax { color: var(--ruler); }
-#rulers .rl > i { right: 2px; }
-#rulers .rr > i { left: 6px; }
+#rulers .rl > i { right: 0; }
+#rulers .rr > i { left: 1px; }
 #rulers .rb > i { top: 9px; left: 0; }
 #rulers.no-time .rb, #rulers.no-time .ub { display: none; }
 #marks { position: absolute; inset: 0; pointer-events: none; }

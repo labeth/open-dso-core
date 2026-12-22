@@ -516,6 +516,21 @@ function ruUnit(max) { return RU_UNITS.find((u) => max >= u[0] * 0.999) || RU_UN
 // TRLC-LINKS: REQ-DSO-308
 function ruNum(v, k) { const x = v / k; return String(Math.abs(x) < 1e-6 ? 0 : +x.toPrecision(4)); }
 
+// ruDecimals is the number of decimals one volt axis' labels share: enough to
+// tell a twentieth of a division, fewer when the values are round or a label
+// would outgrow the margin (five characters; a sixth where two divisions
+// would read alike without it).
+// TRLC-LINKS: REQ-DSO-308
+function ruDecimals(lo, step, k) {
+  const v = [], u = step / k;
+  for (let i = 0; i <= DIVY; i++) v.push(lo / k + i * u);
+  let d = Math.max(0, Math.min(4, Math.ceil(-Math.log10(u / 20) - 1e-9)));
+  const round = (n) => v.every((x) => Math.abs(x - +x.toFixed(n)) < u * 1e-3);
+  const long = (n) => Math.max(...v.map((x) => x.toFixed(n).length));
+  while (d > 0 && (round(d - 1) || (long(d) > 5 && (long(d) > 6 || 10 ** (1 - d) <= u / 2)))) d--;
+  return d;
+}
+
 // ruSide labels one side with channel n's volts at each division line.
 // TRLC-LINKS: REQ-DSO-308
 function ruSide(host, head, n, right, ph) {
@@ -525,12 +540,14 @@ function ruSide(host, head, n, right, ph) {
     const vpc = frame["vpc" + n], off = frame["off" + n + "_v"] || 0, z = (st && st["zoom" + n]) || 1;
     const lo = -100 / z * vpc - off, hi = 100 / z * vpc - off, u = ruUnit(Math.max(Math.abs(lo), Math.abs(hi)));
     unit = u[1] + "V";
+    const dec = ruDecimals(lo, 25 / z * vpc, u[0]);
     // the badges stand where they mark: a label under one is left out
     const by = right ? shell.lvlY : yFor(128 + off / vpc, z) / CH * box.h;
     for (let i = 0; i <= DIVY; i++) {
       const y = yFor(128 + (i - DIVY / 2) * 25, 1) / CH * box.h;
       if (y < -2 || y > ph + 2 || Math.abs(y - by) < 13) continue;
-      ruLabel(host, k++, ruNum((i - DIVY / 2) * 25 / z * vpc - off, u[0]), 0, y - 6, "");
+      const v = ((i - DIVY / 2) * 25 / z * vpc - off) / u[0];
+      ruLabel(host, k++, (Math.abs(v) < 0.5 * 10 ** -dec ? 0 : v).toFixed(dec), 0, y - 6, "");
     }
   }
   ruEnd(host, k);

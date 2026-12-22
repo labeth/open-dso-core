@@ -132,6 +132,21 @@ add("refused", async (t, { page, po }) => {
   t.ok(posts.join() === "set50", "and no level of the page's own is sent in its place: " + posts);
 });
 
+add("axis", async (t, { page }) => {
+  // a real scope: 1.0157 V for the 1 V/div step, an offset between divisions
+  const bad = await page.evaluate(() => { frozen = true; const out = [];
+    for (const [v, o] of [[1.0157 / 25, 0.35], [0.0507 / 25, 0.0123], [5.08 / 25, -3.3], [0.00203 / 25, 0.0004], [101.57 / 25, 151.2], [0.00203 / 25, 1.198], [0.2031 / 25, 0.6357]]) {
+      frame.vpc1 = frame.vpc2 = v; frame.off1_v = frame.off2_v = o; view.c1 = view.c2 = true; shell.rulersOk = false; shellMarks(); shellRulers();
+      for (const h of ["ruL", "ruR"]) { const H = document.getElementById(h).getBoundingClientRect(), P = document.getElementById("plotwrap").getBoundingClientRect(), S = document.getElementById("scope").getBoundingClientRect();
+        const L = [...document.querySelectorAll(`#${h} > i:not([hidden])`)].map((e) => [e.textContent, e.getBoundingClientRect()]);
+        const dec = new Set(L.map(([s]) => (s.split(".")[1] || "").length));
+        for (const [s, r] of L) if (r.left < P.left - 0.5 || r.right > P.right + 0.5 || (h === "ruL" ? r.right > S.left : r.left < S.right)) out.push(h + " " + s + " outside");
+        if (new Set(L.map(([s]) => s)).size < L.length) out.push(h + " reads alike " + L.map((x) => x[0]).join(" "));
+        if (dec.size > 1) out.push(h + " mixed decimals " + L.map((x) => x[0]).join(" ")); } }
+    frozen = false; return out; });
+  t.ok(!bad.length, "every volt label is whole and one axis has one number of decimals: " + bad.slice(0, 6).join("; "));
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
