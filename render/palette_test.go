@@ -3,7 +3,7 @@
 package render
 
 import (
-	"math"
+	"github.com/labeth/open-dso-core/design"
 	"testing"
 )
 
@@ -45,21 +45,6 @@ func TestPalette565Separation(t *testing.T) {
 		}
 		seen[p] = i
 	}
-	lum := func(c Color) float64 {
-		r, g, b := c565(pack565(c)).channels()
-		lin := func(v uint8) float64 {
-			x := float64(v) / 255
-			if x <= 0.04045 {
-				return x / 12.92
-			}
-			return math.Pow((x+0.055)/1.055, 2.4)
-		}
-		return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
-	}
-	ratio := func(a, b Color) float64 {
-		la, lb := lum(a), lum(b)
-		return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-	}
 	for name, c := range map[string]struct {
 		fg, bg Color
 		min    float64
@@ -70,8 +55,29 @@ func TestPalette565Separation(t *testing.T) {
 		"badge ink on trigger": {cBadgeInk, cTrig, 4.5}, "trace C1": {chanColor(0), cPlot, 3}, "trace C2": {chanColor(1), cPlot, 3},
 		"grid on plot": {cGridMaj, cPlot, 1.2}, "running": {cRun, cHead, 4.5}, "stopped": {cStopped, cHead, 4.5},
 	} {
-		if r := ratio(c.fg, c.bg); r < c.min {
+		if r := contrast(c.fg, c.bg); r < c.min {
 			t.Errorf("%s: contrast %.2f below %.1f after RGB565", name, r, c.min)
+		}
+	}
+}
+
+// What the decode lane writes on a selected packet's bytes can be read in
+// every skin but the first, whose picture is the reference.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-322
+func TestSelectedPillsCanBeRead(t *testing.T) {
+	skin.Lock()
+	defer skin.Unlock()
+	defer setSkin(0)
+	for n := range design.Skins {
+		setSkin(n)
+		want := 4.5
+		if n == 0 {
+			want = 4.1
+		}
+		for i, c := range append([]Color{cPillSelFg}, pillSelInks[:]...) {
+			if got := contrast(c, cPillSel); got < want {
+				t.Errorf("%s: ink %d on a selected pill: %.2f:1, want %.1f:1", design.Skins[n].Name, i, got, want)
+			}
 		}
 	}
 }

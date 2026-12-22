@@ -3,6 +3,7 @@
 package render
 
 import (
+	"math"
 	"sync"
 
 	"github.com/labeth/open-dso-core/design"
@@ -48,6 +49,25 @@ func setSkin(n int) {
 	dimColours()
 	plotColours()
 	visualColours()
+}
+
+// contrast is the WCAG contrast of two colours as an RGB565 display shows
+// them.
+// TRLC-LINKS: REQ-DSO-322
+func contrast(a, b Color) float64 {
+	lum := func(c Color) float64 {
+		r, g, b := c565(pack565(c)).channels()
+		lin := func(v uint8) float64 {
+			x := float64(v) / 255
+			if x <= 0.04045 {
+				return x / 12.92
+			}
+			return math.Pow((x+0.055)/1.055, 2.4)
+		}
+		return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+	}
+	la, lb := lum(a), lum(b)
+	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
 // skinOf is n when it is a skin, else the default.

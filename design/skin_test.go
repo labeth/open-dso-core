@@ -108,7 +108,7 @@ var inks = []string{
 	"pane-bg: fg dim c1 c2 c3 c4 pending accent run stop warn",
 	"on-bg: on-fg pick-fg fg dim dim-on", "tab-on: fg accent", "pick-bg: pick-fg fg dim",
 	"danger-bg: danger-fg", "info-bg: info-fg fg",
-	"pill: pill-fg", "pill-sel: pill-fg", "fft-mark-bg: fft-cursor",
+	"pill: pill-fg", "pill-sel: pill-sel-fg", "fft-mark-bg: fft-cursor",
 	"accent: accent-ink", "cursor-badge: cursor-ink",
 	"c1: badge-ink", "c2: badge-ink", "c3: badge-ink", "c4: badge-ink", "trigger: badge-ink", "math: badge-ink", "ref: badge-ink",
 }
@@ -144,7 +144,7 @@ func TestSkinsCanBeRead(t *testing.T) {
 					// a dark room's labels are dim by design, so they keep further from the floor
 					if dark && slices.Contains(labels, ink) {
 						want = 5.5
-						if ground == "on-bg" || ground == "pick-bg" {
+						if ground == "on-bg" || ground == "pick-bg" || ground == "pill-sel" {
 							want = 4.8
 						}
 					}
@@ -154,6 +154,7 @@ func TestSkinsCanBeRead(t *testing.T) {
 			atLeast("slot-empty", "plot", 3) // what is off or not there
 			atLeast("slot-empty", "lcd-bar2", 2.5)
 			atLeast("cursor", "plot", 4.5)
+			atLeast("pill-sel", "pill", 1.5) // the selected packet's bytes in the decode lane
 			traces, weakest := []string{"c1", "c2", "c3", "c4"}, 21.0
 			for _, c := range traces {
 				atLeast(c, "plot", 3)
@@ -201,7 +202,7 @@ func TestSkinsCanBeRead(t *testing.T) {
 }
 
 // labels are the inks of names and captions.
-var labels = strings.Fields("text fg dim ruler tab-fg tool-fg rail-fg dim-on dim-ctrl th card-fg")
+var labels = strings.Fields("text fg dim ruler tab-fg tool-fg rail-fg dim-on dim-ctrl th card-fg pill-sel-fg")
 
 // A trace has one colour in a mode, whatever the scheme.
 // TRLC-LINKS: REQ-DSO-322
