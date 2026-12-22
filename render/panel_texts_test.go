@@ -5,8 +5,11 @@ package render_test
 import (
 	"cmp"
 	"context"
+	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,6 +143,36 @@ func panelStates(t *testing.T) []panelState {
 		take("%s, its last row", tab.Name)
 	}
 	return out
+}
+
+var panelShots = flag.String("panel-shots", "", "write TestPanelShots' pictures to this directory")
+
+// TestPanelShots writes pictures of the panel as the simulated scope and the
+// real controller make them, none of it made up for the picture: every
+// workspace's views and every settings tab (-panel-shots dir, -shell-skin,
+// -shell-face).
+// TRLC-LINKS: REQ-DSO-309
+func TestPanelShots(t *testing.T) {
+	if *panelShots == "" {
+		t.Skip("no -panel-shots directory")
+	}
+	for i, s := range panelStates(t) {
+		if !strings.HasPrefix(s.name, "f") && !strings.HasSuffix(s.name, "its last row") {
+			continue
+		}
+		sf := render.NewImage565(&render.Metrics800x480)
+		s.hud.UI.Layout.Skin, s.hud.UI.Layout.Typeface = design.SkinIndex(*shellSkin), design.TypefaceIndex(*shellFace)
+		render.Render(sf, s.f, s.hud, true)
+		name := strings.Map(func(r rune) rune {
+			if r == ' ' || r == ',' || r == '/' {
+				return '_'
+			}
+			return r
+		}, s.name)
+		if err := os.WriteFile(filepath.Join(*panelShots, fmt.Sprintf("%03d_%s.png", i, name)), render.EncodePNG(sf), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // Every text the panel shows in a scope's use is in every typeface as whole

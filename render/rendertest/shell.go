@@ -4,6 +4,7 @@ package rendertest
 
 import (
 	"math"
+	"strconv"
 
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
@@ -138,10 +139,86 @@ func ShellScenes() []Scene {
 			s.HUD.UI.Scope = ScopeView().Scope
 		}
 		frameTexts(&s.HUD.UI)
+		if b := s.HUD.UI.Bus; b != nil && len(b.Lines) > 0 {
+			s.Frame = PacketFrame()
+			packetTexts(b, s.Frame)
+			s.HUD.TdivS = 200e-6
+		}
+		switch s.Name { // figures that agree with the picture's
+		case "ws_spectrum_window": // peaks inside the plot's 10 MHz
+			sp := *s.HUD.UI.Spec
+			sp.Rows = append(sp.Rows[:0:0], sp.Rows...)
+			for i := range sp.Rows {
+				sp.Rows[i].Freq = strconv.FormatFloat(float64(2*sp.Rows[i].Num-1)/4, 'f', -1, 64) + "MHz"
+			}
+			sp.Marker, sp.MarkHz, sp.MarkText = "MKR 5.75MHz  -18.3dBV", 5.75e6, "M 5.75MHz -18.3dBV"
+			s.HUD.UI.Spec = &sp
+			s.HUD.TdivS, s.Frame.Snapshot.TdivS = 20e-6, 20e-6
+		case "ws_spectrum":
+			s.HUD.TdivS, s.Frame.Snapshot.TdivS = 20e-6, 20e-6
+		case "ws_sound_harm": // 27 cent under C#3's 138.59 Hz
+			s.HUD.UI.Sound.Hz = "136.45 Hz"
+		}
+		if s.Frame.WinPoints == 4096 && s.HUD.SampleS == 0.5e-6 {
+			s.HUD.TdivS, s.Frame.Snapshot.TdivS = 200e-6, 200e-6 // 2 ms at the bus fixture's 2 MS/s
+		}
+		if span := 10 * s.HUD.TdivS; s.HUD.UI.Sound == nil && math.Abs(float64(s.Frame.WinPoints)*s.Frame.SampleS/span-1) > 0.05 {
+			s.Frame.SampleS = span / float64(s.Frame.WinPoints) // the record is the screen's
+			s.HUD.SampleS = s.Frame.SampleS
+		}
 		s.Name = "shell_" + s.Name
 		out = append(out, s)
 	}
 	return out
+}
+
+// PacketFrame is a UART capture of six packets with an idle line between
+// them, the trigger on the third's start; the fourth's last byte has its stop bit
+// low.
+// TRLC-LINKS: REQ-DSO-214
+func PacketFrame() *sample.Frame {
+	const lead, spb = 548, 8
+	f := BusFrame()
+	c1 := f.Codes8(0)
+	for i := range c1 {
+		c1[i] = 210
+	}
+	for p := range packetCount {
+		at := lead + p*packetPitch
+		for k, b := range []byte("Hi\x55\xAA") {
+			for bit := range 10 { // start, eight data bits, stop
+				low := bit == 0 || bit < 9 && b>>(bit-1)&1 == 0 || bit == 9 && p == 3 && k == 3
+				if low {
+					for i := range spb {
+						c1[at+(10*k+bit)*spb+i] = 40
+					}
+				}
+			}
+		}
+	}
+	f.Seq, f.ContentID = 104, 104
+	f.TriggerAt, f.WinPoints, f.Snapshot.TdivS = lead+2*packetPitch, 4000, 200e-6
+	return f
+}
+
+// The packets of PacketFrame and the samples from one's start to the next's.
+const packetCount, packetPitch = 6, 500
+
+// packetTexts gives b the list and the marks of PacketFrame's packets.
+// TRLC-LINKS: REQ-DSO-214
+func packetTexts(b *wsview.BusPane, f *sample.Frame) {
+	b.Marks = nil
+	for i := range packetCount {
+		at := int(f.TriggerAt) + (i-2)*packetPitch
+		b.Marks = append(b.Marks, wsview.PacketMark{I0: at, I1: at + 40*8, Num: i + 1, Sel: i == 1, Match: i != 3, Bad: i == 3})
+		if i < len(b.Lines) {
+			b.Lines[i].Start = []string{"−500 µs", "−250 µs", "0 s", "+250 µs", "+500 µs", "+750 µs"}[i]
+			b.Lines[i].Hex, b.Lines[i].Err, b.Lines[i].Bad = []string{"48", "69", "55", "AA"}, make([]bool, 4), i == 3
+			if i == 3 {
+				b.Lines[i].Hex[3], b.Lines[i].Err[3] = "ER", true
+			}
+		}
+	}
 }
 
 // frameTexts gives a workspace scene the texts the panel writes for the
@@ -155,10 +232,7 @@ func frameTexts(v *wsview.View) {
 	case v.Bus != nil:
 		b := v.Bus
 		b.Caption = "6 packets"
-		for i := range b.Lines {
-			b.Lines[i].Start = []string{"−484 µs", "−376 µs", "−268 µs", "−160 µs", "−52.0 µs", "+56.0 µs"}[i%6]
-		}
-		b.Facts = []wsview.Fact{{Name: "UART", Value: "CH1"}, {Name: "Baud", Value: "31250 · 8N1"}, {Name: "Packet 02", Value: "−376 µs"}, {Name: "Length", Value: "4 bytes"}}
+		b.Facts = []wsview.Fact{{Name: "UART", Value: "CH1"}, {Name: "Baud", Value: "250000 · 8N1"}, {Name: "Packet 02", Value: "−250 µs"}, {Name: "Length", Value: "4 bytes"}}
 	case v.Eye != nil:
 		v.Eye.Caption = "UART 31250 8N1 on C1"
 	case v.Spec != nil:
@@ -178,16 +252,16 @@ func frameTexts(v *wsview.View) {
 		m.Caption = "N 48 · 2.4 s"
 		m.Stats = []wsview.StatRow{
 			{Name: "CH1 Vpp", Col: wsview.C1, Now: "5.68 V", Mean: "5.68 V", Min: "5.60 V", Max: "5.76 V", Sdev: "40.0 mV", N: "48"},
-			{Name: "CH1 Freq", Col: wsview.C1, Now: "1.00 kHz", Mean: "1.00 kHz", Min: "999 Hz", Max: "1.00 kHz", Sdev: "0.40 Hz", N: "48"},
-			{Name: "CH2 Vpp", Col: wsview.C2, Now: "4.80 V", Mean: "4.80 V", Min: "4.76 V", Max: "4.84 V", Sdev: "20.0 mV", N: "48"},
-			{Name: "CH2 Freq", Col: wsview.C2, Now: "—", Mean: "—", Min: "—", Max: "—", Sdev: "—", N: "0"},
+			{Name: "CH1 Freq", Col: wsview.C1, Now: "800 Hz", Mean: "800 Hz", Min: "799 Hz", Max: "801 Hz", Sdev: "0.40 Hz", N: "48"},
+			{Name: "CH2 Vpp", Col: wsview.C2, Now: "2.40 V", Mean: "2.40 V", Min: "2.38 V", Max: "2.42 V", Sdev: "10.0 mV", N: "48"},
+			{Name: "CH2 Freq", Col: wsview.C2, Now: "800 Hz", Mean: "800 Hz", Min: "798 Hz", Max: "802 Hz", Sdev: "0.90 Hz", N: "48"},
 		}
 		m.Facts = []wsview.Fact{
 			{Name: "A", Value: "−750 µs"},
 			{Name: "B", Value: "+750 µs"},
 			{Name: "Δt", Value: "1.50 ms", Col: wsview.Amber},
 			{Name: "1/Δt", Value: "667 Hz", Col: wsview.Amber},
-			{Name: "ΔV", Value: "CH1 5.60 V  CH2 −1.20 V"},
+			{Name: "ΔV", Value: "CH1 −5.76 V  CH2 −1.41 V"},
 		}
 	}
 }

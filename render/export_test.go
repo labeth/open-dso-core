@@ -26,6 +26,7 @@ var (
 	At565             = at565
 	Pack565           = pack565
 	ChanColor         = chanColor
+	DecodeFrame       = decodeFrame
 )
 
 // TRLC-LINKS: REQ-DSO-322
@@ -33,6 +34,19 @@ func init() {
 	setSkin(0)
 	ColC1, ColOK = colC1, colOK
 }
+
+// ShellRailW is the key column's width.
+const ShellRailW = shRailW
+
+// RailTag draws tag at row y of the key column, as the workspaces' are.
+// TRLC-LINKS: REQ-DSO-334
+func RailTag(sf *Image565, y int, tag string) {
+	UITextMid(sf, sf.w-shRailW/2, y, tag, cRailFg, fAxis)
+}
+
+// PlainToken is a token's colour in the skin set.
+// TRLC-LINKS: REQ-DSO-322
+func PlainToken(name string) Color { return tok(name) }
 
 // The saver box's size on the 800×480 screen.
 const (
@@ -110,6 +124,18 @@ func (r *TextRun) Crowded() bool {
 		}
 	}
 	return false
+}
+
+// Letters are the letters the run was drawn with, without its spaces.
+// TRLC-LINKS: REQ-DSO-324
+func (r *TextRun) Letters() string {
+	var b strings.Builder
+	for _, g := range r.glyphs {
+		if g.g.R != ' ' {
+			b.WriteRune(g.g.R)
+		}
+	}
+	return b.String()
 }
 
 // pageOffset is where canvas c, sf or a window of it, starts on sf.

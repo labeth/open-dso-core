@@ -548,7 +548,7 @@ function updateAcqN() {
   const names = ["normal", "average", "ERes", "peak detect", "precision"];
   // the header: the model's memory class (DL+), the rate each channel samples
   // at, or the reduction a mode does
-  const dl = typeof capsNote === "function" && capsNote(), perCh = frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + " per channel" : "";
+  const dl = typeof capsNote === "function" && capsNote(), perCh = frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + "/ch" : "";
   const red = m === 1 || m === 4 ? names[m] + (counted ? " ×" + $("acqn").value : "") : m === 2 ? "ERes " + (counted ? $("acqn").value : "") : m === 3 ? "peak detect" : "";
   const sub = red ? red.charAt(0).toUpperCase() + red.slice(1).trim() : dl ? "DL+" : perCh;
   // equivalent time is a choice at fast timebases only; the DL+ names its rate here

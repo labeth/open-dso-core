@@ -661,7 +661,7 @@ func Sheet() *wsview.Sheet {
 			{Text: "Voltage the trigger source must", Col: wsview.Dim},
 			{Text: "cross.", Col: wsview.Dim},
 			{Text: "Range -6.4V .. 6.4V", Col: wsview.Dim},
-			{Text: "Also the Level knob (any time);", Col: wsview.Text},
+			{Text: "Also the Level knob (any time); its push = 0 V.", Col: wsview.Text},
 		},
 		Hints: []wsview.Span{{Text: "F1..F5: pick", Col: wsview.Dim}, {Text: "Push Adjust: edit", Col: wsview.Dim}},
 	}

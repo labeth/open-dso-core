@@ -15,8 +15,8 @@ import (
 
 var (
 	shellShots = flag.String("shell-shots", "", "write the instrument frame's scenes as PNGs into this directory")
-	shellSkin  = flag.String("shell-skin", "night", "the colour skin of -shell-shots (design.Skins' name)")
-	shellFace  = flag.String("shell-face", "standard", "their typeface (design.Typefaces' name)")
+	shellSkin  = flag.String("shell-skin", design.DefaultSkin, "the colour skin of -shell-shots (design.Skins' name)")
+	shellFace  = flag.String("shell-face", design.DefaultTypeface, "their typeface (design.Typefaces' name)")
 )
 
 // TestShellShots writes the frame's scenes for review (-shell-shots dir).

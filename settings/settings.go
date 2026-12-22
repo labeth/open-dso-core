@@ -158,7 +158,8 @@ type Sound struct {
 // Screen is the screen saver (ADR-SCREEN-SAVER), minutes without input
 // before the saver and before the screen goes off, 0 for never, and the
 // colour skin and the typeface by their names (design.Skins,
-// design.Typefaces), "" for the default. It belongs
+// design.Typefaces), "" for Leaf in Night and
+// for Standard, which are not the default (design.DefaultLook). It belongs
 // to the instrument, so the setup memories leave it out and their recall
 // leaves it as it is. Set marks a saved block (an older file has none and
 // keeps the factory times).

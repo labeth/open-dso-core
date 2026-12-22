@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/settings"
 )
@@ -19,7 +20,7 @@ func TestSettingsViewRoundTrip(t *testing.T) {
 			Proto: 3, Baud: 57600, ChA: 1, ChB: 0,
 			CPOL: true, CPHA: false, Format: 1,
 		},
-		Screen: settings.Screen{Set: true, SaverMin: 30, OffMin: 0},
+		Screen: settings.Screen{Set: true, SaverMin: 30, OffMin: 0, Skin: design.DefaultSkin, Typeface: design.DefaultTypeface},
 	}
 	c.ApplySettingsView(want)
 	got := c.SettingsView()

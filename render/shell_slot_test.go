@@ -60,20 +60,16 @@ func TestHeadCutsNeitherAddressNorTrigger(t *testing.T) {
 		url, want string
 	}{
 		{0, render.TrigQual{}, "http://192.168.1.209:8080", "http://192.168.1.209:8080"},
-		{0, render.TrigQual{}, "http://255.255.255.255:8080", "255.255.255.255:8080"},
-		{1, render.TrigQual{PulseCond: 1, PulseMinNs: 5}, "", "PULSE <5 ns CH2"},
-		{1, render.TrigQual{PulseCond: 3, PulseMinNs: 125, PulseMaxNs: 250000}, "", "PULSE CH2"},
-		{2, render.TrigQual{SlopeCond: 3, SlopeMinNs: 1250, SlopeMaxNs: 9.99e6}, "", "SLOPE CH2"},
-		{3, render.TrigQual{VideoLine: 625}, "", "VIDEO L625 CH2"},
+		{0, render.TrigQual{}, "http://255.255.255.255:8080", "http://255.255.255.255:8080"},
+		{1, render.TrigQual{PulseCond: 1, PulseMinNs: 5}, "", "CH2 pulse < 5 ns"},
+		{1, render.TrigQual{PulseCond: 3, PulseMinNs: 125, PulseMaxNs: 250000}, "", "CH2 pulse"},
+		{2, render.TrigQual{SlopeCond: 3, SlopeMinNs: 1250, SlopeMaxNs: 9.99e6}, "", "CH2 slope"},
+		{3, render.TrigQual{VideoLine: 625}, "", "CH2 video line 625"},
 	} {
 		h.TrigType, h.TrigQual, h.URL = tc.typ, tc.qual, tc.url
 		runs, _, _ := drawnTexts(h)
-		first, last, _ := strings.Cut(tc.want, " ") // the type first, the source last, whatever fits between
-		if i := strings.LastIndexByte(last, ' '); i >= 0 {
-			last = last[i+1:]
-		}
 		if !slices.ContainsFunc(runs, func(r render.TextRun) bool {
-			return r.Ink.Max.Y < 24 && (r.S == tc.want || tc.url == "" && strings.HasPrefix(r.S, first+" ") && strings.HasSuffix(r.S, " "+last) && !strings.Contains(r.S, "…"))
+			return r.Ink.Max.Y < 24 && (r.S == tc.want || tc.url == "" && strings.HasPrefix(r.S, tc.want) && !strings.Contains(r.S, "…"))
 		}) {
 			t.Errorf("trigger %d, address %q: no %q in the head", tc.typ, tc.url, tc.want)
 		}
@@ -104,6 +100,8 @@ func TestXYSpanIgnoresALeftoverZoom(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-321
 func TestReadingsStandOverTheDecodedBytes(t *testing.T) {
 	rowOf := func(h render.HUD) int {
+		h.Ch[1].Show = false // no trace runs through the row
+		render.ResetShellHold()
 		runs, _, _ := drawnTexts(h)
 		for _, r := range runs {
 			if strings.HasSuffix(r.S, "Vpp") && r.Ink.Min.Y > 60 {

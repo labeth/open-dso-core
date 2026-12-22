@@ -862,7 +862,7 @@ type busLineMem struct {
 // with a layer, toks the match, proto the decoder's name).
 // TRLC-LINKS: REQ-DSO-214
 func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool, toks []string, proto string) wsview.BusLine {
-	bl := wsview.BusLine{Sel: ln.pi == sel, More: ln.more, Fault: q.Err}
+	bl := wsview.BusLine{Sel: ln.pi == sel, More: ln.more, Fault: q.Err, Bad: slices.Contains(q.ByteErr, true)}
 	if ln.note {
 		bl.Note, bl.NoteErr = q.Note, q.NoteErr
 		if bl.Note == "" {
