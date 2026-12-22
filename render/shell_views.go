@@ -22,10 +22,10 @@ import (
 // ---- BUS: the picker, the eye, the transcript ----
 
 // drawShellTokens draws picker bytes between x and xr around the current
-// one: it filled, the next three (the bytes the F-keys would add)
+// one: it filled, the others of the n picked (what F5 triggers on)
 // underlined, a bar before each message.
 // TRLC-LINKS: REQ-DSO-214
-func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur int) {
+func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur, n int) {
 	const cell = 32 // a byte's cell: "ERR" and its gap
 	per := max((xr-x-24)/cell, 1)
 	i0 := clampI(cur-3, 0, max(0, len(toks)-per))
@@ -46,7 +46,7 @@ func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur int) {
 		case i == cur:
 			fillRect(sf, x+1, y, cell-3, 22, cAccent)
 			c = cAccentInk
-		case i > cur && i < cur+4:
+		case i > cur && i < cur+n:
 			fillRect(sf, x+4, y+19, cell-9, 2, cPickEdge)
 		}
 		UITextMid(sf, x+cell/2, textY(fMonoB, y, 22), t.Text, c, fMonoB)
@@ -61,19 +61,20 @@ func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur int) {
 // how to pick, and the match as it stands.
 // TRLC-LINKS: REQ-DSO-214
 func drawShellPicker(sf Canvas, pk *wsview.Picker, g shellGeo) {
-	drawShellTokens(sf, 12, g.wsW-10, g.paneT+8, pk.Toks, pk.Cur)
-	y := g.paneT + 38
-	for _, l := range pk.Lines {
-		UIText(sf, 14, y, fitText(shText(l.Text), g.wsW-28, fSans), colorOf(l.Col), fSans)
-		y += 18
+	now := shText(pk.Now)
+	w := min(UIWidth(now, fSansB), g.wsW/3)
+	UITextRight(sf, g.wsW-14, textY(fSansB, g.paneT+8, 22), fitText(now, w, fSansB), cTrig, fSansB)
+	drawShellTokens(sf, 0, g.wsW-14-w-12, g.paneT+8, pk.Toks, pk.Cur, pk.Count)
+	if len(pk.Lines) > 0 { // what the marks mean; the keys and knobs are named beside and under
+		UIText(sf, 14, g.paneT+38, fitText(shText(pk.Lines[0].Text), g.wsW-28, fSans), cDim, fSans)
 	}
-	UIText(sf, 14, y+2, fitText(shText(pk.Now), g.wsW-28, fSansB), cTrig, fSansB)
 }
 
 // eyeNames are the eye's figures as the frame writes them.
 var eyeNames = map[string]string{
 	"BIT RATE": "Bit rate", "UI": "UI", "CROSSING": "Crossing", "FOLDED": "Folded",
 	"EYE HEIGHT": "Height", "EYE WIDTH": "Width", "RISE": "Rise", "FALL": "Fall",
+	"SAMPLES/UI": "Samples/UI", "dt": "Sample step",
 	"TIE RMS": "TIE rms", "TIE PK-PK": "TIE pk-pk", "RJ / DJ": "RJ / DJ", "PER / C2C": "Period / C2C",
 }
 
@@ -164,13 +165,13 @@ func drawShellEyePlot(sf Canvas, e *wsview.EyePane) {
 		hline(sf, x0, x0+2*cols-1, y1+r*(eh-1)/8, c)
 	}
 	ty := y1 + eh + 1
-	for k, t := range [5]string{"-1", "-0.5", "0", "0.5", "1 UI"} {
+	for k, t := range [5]string{"−1", "−0.5", "0", "0.5", "1 UI"} {
 		x := x0 + k*cols/2
 		switch k {
 		case 0:
-			UIText(sf, x+2, ty, t, cRuler, fAxis)
+			UIText(sf, max(x, 0)+2, ty, t, cRuler, fAxis)
 		case 4:
-			UITextRight(sf, x-2, ty, t, cRuler, fAxis)
+			UITextRight(sf, min(x, m.W)-2, ty, t, cRuler, fAxis)
 		default:
 			UITextMid(sf, x, ty, t, cRuler, fAxis)
 		}
@@ -188,9 +189,9 @@ func drawShellEyePlot(sf Canvas, e *wsview.EyePane) {
 		xa, xb := x0+2*e.Box[0], x0+2*e.Box[2]
 		ya, yb := y1+eyeRowY(e.Box[1], e.Rows, eh), y1+eyeRowY(e.Box[3], e.Rows, eh)
 		if xb > xa && yb > ya {
-			dashRect(sf, xa, ya, xb-xa+1, yb-ya+1, cAccent)
+			dashRect(sf, xa, ya, xb-xa+1, yb-ya+1, cRuler)
 			if w := UIWidth("Opening", fAxis); xb-xa > w+16 && yb-ya > 24 {
-				UIText(sf, xa+6, ya+3, "Opening", cAccent, fAxis)
+				UIText(sf, xa+6, ya+3, "Opening", cRuler, fAxis)
 			}
 		}
 	}
@@ -225,7 +226,7 @@ func drawPlotNote(sf Canvas, m *Metrics, y int, msg string) {
 }
 
 // ShellStreamRows is how many transcript lines the frame's plot shows.
-const ShellStreamRows = 18
+const ShellStreamRows = 24
 
 // drawShellStream draws the stream's transcript over the canvas: its
 // column header, the page of lines (the trigger's lit) and where the page
@@ -309,12 +310,12 @@ func drawShellMatch(sf Canvas, hud HUD, g shellGeo) {
 	for i := start; i < len(m.Toks) && i < start+per; i++ {
 		c := cFg
 		if m.Toks[i] == "ERR" {
-			c = cTrig
+			c = cDangerFg
 		}
 		cx := x + (i-start)*cell
 		UITextMid(sf, cx+cell/2, textY(fMonoB, py, 28), m.Toks[i], c, fMonoB)
 		if m.Typing && i == m.Cur-1 {
-			fillRect(sf, cx+6, py+22, cell-12, 2, cTrig)
+			fillRect(sf, cx+6, py+22, cell-12, 2, cAccent)
 		}
 	}
 	fillRect(sf, x+(m.Cur-start)*cell-1, py+4, 2, 20, cAccent)
@@ -336,9 +337,10 @@ func drawShellMatch(sf Canvas, hud HUD, g shellGeo) {
 	for _, r := range m.Keys {
 		cols = max(cols, len(r))
 	}
-	gy0, gy1 := py+56, g.toolT-46
+	gy0, gy1, gend := py+56, g.toolT-46, py+56
 	if rows > 0 && cols > 0 {
-		cw, ch := (W-18)/cols, min(44, (gy1-gy0)/rows)
+		cw, ch := (W-18)/cols, min(100, (gy1-gy0)/rows)
+		gend += rows * ch
 		for r, row := range m.Keys {
 			for c, key := range row {
 				kx, ky := 9+c*cw, gy0+r*ch
@@ -349,18 +351,19 @@ func drawShellMatch(sf Canvas, hud HUD, g shellGeo) {
 				if UIWidth(key, face) > cw-4 {
 					face = fAxis
 				}
-				bg, fg := cPill, cPillFg
+				bg, fg, edge := cPaneBg, cFg, cEdge
 				if r == m.Row && c == m.Col {
-					bg, fg = cAccent, cAccentInk
+					bg, fg, edge = cAccent, cAccentInk, cAccent
 				}
-				fillRect(sf, kx+1, ky+1, cw-2, ch-2, bg)
+				fillRect(sf, kx+2, ky+2, cw-4, ch-4, bg)
+				strokeRect(sf, kx+2, ky+2, cw-4, ch-4, edge)
 				UITextMid(sf, kx+cw/2, textY(face, ky, ch), key, fg, face)
 			}
 		}
 	}
-	UIText(sf, 12, g.toolT-40, "Two hex digits a byte · ? any digit · ?? any byte · ERR a decode error", cDim, fSans)
+	UIText(sf, 12, gend+8, "Two hex digits a byte · ? any digit · ?? any byte · ERR a decode error", cDim, fSans)
 	if m.Msg != "" {
-		UIText(sf, 12, g.toolT-22, fitText(shText(m.Msg), W-24, fSansB), cTrig, fSansB)
+		UIText(sf, 12, gend+26, fitText(shText(m.Msg), W-24, fSansB), cWarnText, fSansB)
 	}
 	if noted(hud) { // the note takes the hints' row for its time
 		return
@@ -399,7 +402,10 @@ func drawShellMarker(sf Canvas, w, h, x, xr int, text string) {
 		return
 	}
 	pw := UIWidth(text, fMonoB) + 20
-	px := min(max(x-pw/2, 2), w-pw-2)
+	px := x + 6 // beside the peak, not over it
+	if px+pw > w-2 {
+		px = max(x-6-pw, 2)
+	}
 	fillRect(sf, px, 18, pw, 19, cFFTMarkBg)
 	UITextMid(sf, px+pw/2, textY(fMonoB, 18, 19), text, cFFTCursor, fMonoB)
 }
@@ -489,8 +495,8 @@ func freqStep(span float64, n int) float64 {
 // at each of the ruler's frequencies.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-216
 func drawFreqGrid(sf Canvas, p plotArea, fLo, fHi float64) {
-	for r := range p.m.DivsV + 1 {
-		hline(sf, 0, p.w-1, p.gridY(r), cGridMaj)
+	for r := range fftDivs + 1 {
+		hline(sf, 0, p.w-1, p.y0+r*(p.h-1)/fftDivs, cGridMaj)
 	}
 	vline(sf, 0, 0, p.last(), cGridMaj)
 	vline(sf, p.w-1, 0, p.last(), cGridMaj)
@@ -639,45 +645,6 @@ func drawShellBode(sf, pw Canvas, hud HUD, g shellGeo) {
 
 // ---- SPECTRUM: SOUND ----
 
-// drawBigText draws s three times its size in face f over the pane's
-// background: the tuner's note. The 4-bit coverage is scaled smoothly and
-// sharpened, so the letters keep clean edges.
-// TRLC-LINKS: REQ-DSO-273
-func drawBigText(sf Canvas, x, y int, s string, c, bg Color, f Face) int {
-	const k = 3
-	ft, lay := drawnFace(f), uiFace(f)
-	for _, r := range s {
-		g, cell := ft.Glyph(r), lay.Glyph(r)
-		if g == nil || cell == nil {
-			continue
-		}
-		w, h := int(g.W), int(g.H)
-		cov := g.Coverage()
-		at := func(i, j int) int {
-			if i < 0 || j < 0 || i >= w || j >= h {
-				return 0
-			}
-			return int(cov[j*w+i])
-		}
-		x0, y0 := x+int(g.X)*k+int(cell.Adv-g.Adv)*k/2, y+int(g.Y)*k
-		for v := -k; v < (h+1)*k; v++ {
-			for u := -k; u < (w+1)*k; u++ {
-				// the sample's place in the glyph, in sixths of a cell
-				su, sv := 2*u-(k-1)+2*k, 2*v-(k-1)+2*k
-				i, fu := su/(2*k)-1, su%(2*k)
-				j, fv := sv/(2*k)-1, sv%(2*k)
-				a := (at(i, j)*(2*k-fu)+at(i+1, j)*fu)*(2*k-fv) + (at(i, j+1)*(2*k-fu)+at(i+1, j+1)*fu)*fv
-				a = clampI((a/(4*k*k)-7)*3+8, 0, 15) // steeper around half cover
-				if a > 0 {
-					sf.SetPixel(x0+u, y0+v, blend(bg, c, uint32(a))) //nolint:gosec // 0..15
-				}
-			}
-		}
-		x += int(cell.Adv) * k
-	}
-	return x
-}
-
 // drawShellSound draws SOUND's pane: the tuner, the two level meters and
 // the readout page; on a scope without the audio stream, why.
 // TRLC-LINKS: REQ-DSO-273, REQ-DSO-267, REQ-DSO-266, REQ-DSO-313
@@ -701,20 +668,22 @@ func drawShellSound(sf Canvas, s *wsview.SoundPane, g shellGeo) {
 	drawShellTuner(sf, s, tunerX, tunerW, top, bottom)
 	drawShellMeters(sf, s, meterX, meterW, top, bottom)
 	xr := g.wsW - 9
-	UIText(sf, readX, top, fitText(soundPage(s.Page), xr-readX-40, fSansB), cAccent, fSansB)
+	UIText(sf, readX, top, fitText(soundPage(s.Page), xr-readX-40, fSansB), cTitle, fSansB)
 	var buf [24]byte
 	b := append(appendInt(buf[:0], s.PageNum+1), " of "...)
 	UITextRight(sf, xr, top, bstr(appendInt(b, s.Pages)), cDim, fSans)
+	if s.Take == nil && len(s.Traces) > 0 { // the cycle trace's figures: over the plot they would hide it
+		bottom -= 15*len(s.TraceTop) + 3
+		for i, l := range s.TraceTop {
+			UIText(sf, readX, bottom+3+15*i, fitText(shText(l.Text), xr-readX, fAxis), inkOf(l.Col), fAxis)
+		}
+	}
 	for i, l := range s.Lines {
 		y := top + 20 + i*17
 		if y+15 > bottom {
 			break
 		}
-		c := colorOf(l.Col)
-		if l.Col == wsview.Amber {
-			c = cPickFg
-		}
-		UIText(sf, readX, y, fitText(shText(l.Text), xr-readX, fSans), c, fSans)
+		UIText(sf, readX, y, fitText(shText(l.Text), xr-readX, fSans), inkOf(l.Col), fSans)
 	}
 }
 
@@ -728,20 +697,16 @@ func soundPage(s string) string { return shHeading(s) }
 func drawShellTuner(sf Canvas, s *wsview.SoundPane, x0, w, top, bottom int) {
 	c := cDim
 	if s.HasPitch {
-		switch a := math.Abs(s.Cents); {
-		case a < 2:
+		c = cFg
+		if math.Abs(s.Cents) < 2 { // in tune
 			c = cRun
-		case a < 10:
-			c = cTrig
-		default:
-			c = cFg
 		}
 	}
 	note := s.Note
 	if note == "" || strings.Trim(note, "-") == "" {
 		note = "—"
 	}
-	drawBigText(sf, x0, top-6, note, c, cPaneBg, fSansB)
+	UIText(sf, x0, top-4, note, c, fNote)
 	xr := x0 + w
 	UITextRight(sf, xr, top, shText(s.Hz), chanColor(s.Ch), fMonoB)
 	var buf [24]byte
@@ -773,7 +738,7 @@ func drawShellTuner(sf Canvas, s *wsview.SoundPane, x0, w, top, bottom int) {
 	if s.HasPitch {
 		fillRect(sf, cx(s.Cents)-1, y-9, 3, 19, c)
 	}
-	UIText(sf, x0, y+8, "-50", cRuler, fAxis)
+	UIText(sf, x0, y+8, "−50", cRuler, fAxis)
 	UITextMid(sf, cx(0), y+8, "0", cRuler, fAxis)
 	UITextRight(sf, xr, y+8, "+50", cRuler, fAxis)
 	// the strobe: its bands drift right when sharp, left when flat
@@ -834,7 +799,7 @@ func drawShellMeters(sf Canvas, s *wsview.SoundPane, x0, w, top, bottom int) {
 		y := yOf(db)
 		hline(sf, mid-20, mid-16, y, cCentre)
 		hline(sf, mid+16, mid+20, y, cCentre)
-		UITextMid(sf, mid, y-8, bstr(appendInt(buf[:0], int(db))), cRuler, fAxis)
+		UITextMid(sf, mid, y-8, bstr(appendNum(buf[:0], db, 0)), cRuler, fAxis)
 	}
 	half := w/2 - 4
 	for ch := range 2 {
@@ -921,7 +886,7 @@ func drawShellSoundPlot(sf Canvas, s *wsview.SoundPane) {
 		}
 		px, py, den := -1, -1, max(1, len(tr)-1)
 		for i, v := range tr {
-			x, y := i*(w-1)/den, yOf(v)
+			x, y := i*(w-soundVoltsW-1)/den, yOf(v)
 			if px >= 0 {
 				drawLine(sf, px, py, x, y, c)
 				if k == n-1 {
@@ -931,14 +896,12 @@ func drawShellSoundPlot(sf Canvas, s *wsview.SoundPane) {
 			px, py = x, y
 		}
 	}
-	for i, l := range s.TraceTop {
-		t := fitText(shText(l.Text), w-120, fAxis)
-		fillRect(sf, 4, 2+i*15, UIWidth(t, fAxis)+6, 15, cPlot)
-		UIText(sf, 7, 2+i*15, t, colorOf(l.Col), fAxis)
-	}
 	soundVolts(sf, w, 1, s.TraceHi)
 	soundVolts(sf, w, h-17, s.TraceLo)
 }
+
+// soundVoltsW is the room of the levels right of the traces.
+const soundVoltsW = 56
 
 // soundVolts labels a level at the plot's right end.
 // TRLC-LINKS: REQ-DSO-273
@@ -956,6 +919,7 @@ func soundVolts(sf Canvas, w, y int, v float64) {
 func drawShellTake(sf Canvas, t *wsview.SoundTake) {
 	m := metricsOf(sf)
 	w := m.W
+	tw := w - soundVoltsW // the traces, left of their levels
 	top, bot := 18, m.H-26
 	lane := (bot - top) / 2
 	for ch := range 2 {
@@ -976,15 +940,15 @@ func drawShellTake(sf Canvas, t *wsview.SoundTake) {
 		if ch == 1 {
 			hline(sf, 0, w-1, y0, cGridMaj)
 		}
-		for x := range w {
-			i := min(n-1, x*n/w)
+		for x := range tw {
+			i := min(n-1, x*n/tw)
 			vline(sf, x, yOf(hi[i]), yOf(lo[i]), chanColor(ch))
 		}
 		soundVolts(sf, w, y0+1, vhi)
 		soundVolts(sf, w, y0+lane-17, vlo)
 	}
 	if t.TrigX >= 0 {
-		x := int(t.TrigX * float64(w-1))
+		x := int(t.TrigX * float64(tw-1))
 		for y := top; y < bot; y += 8 {
 			vline(sf, x, y, min(y+3, bot-1), cTrig)
 		}
@@ -1050,14 +1014,14 @@ func drawShellSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col 
 	if hi <= lo {
 		return
 	}
-	const floorDB = -80.0
+	const floorDB = fftTopDB - 10*fftDivs
 	level := func(m float64) float64 { // dB under the peak
 		if r := m/peak + 1e-12; r >= 1e-4 {
-			return min(20*framecalc.Log10(r), 0)
+			return min(max(20*framecalc.Log10(r), floorDB), 0)
 		}
 		return floorDB
 	}
-	row := func(db float64) int { return p.top + int(db/floorDB*float64(p.bot-p.top)+0.5) }
+	row := func(db float64) int { return p.top + int((fftTopDB-db)/(10*fftDivs)*float64(p.bot-p.top)+0.5) }
 	perCol := float64(hi-lo) / float64(p.w-1)
 	prev, k0 := -1, lo
 	for x := range p.w {

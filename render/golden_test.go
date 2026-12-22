@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
@@ -144,14 +145,18 @@ var hdPlane = image.Rect(19, 50, 1019, 530)
 
 // The instrument frame's scenes (open-dso/docs/ux): the design's states
 // and every workspace on the 800×480 RGB565 panel of the SDS1000CML+ and
-// the SDS1000DL+.
+// the SDS1000DL+, in the look those start in and in Leaf, Night and Standard,
+// which they started in before and the layout is measured in.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-309
 func TestGoldenShell(t *testing.T) {
-	for _, s := range rendertest.ShellScenes() {
-		t.Run(s.Name, func(t *testing.T) {
-			sf := render.NewImage565(&render.Metrics800x480)
-			s.Draw(sf)
-			goldenCheck(t, "shell/"+s.Name, render.EncodePNG(sf))
-		})
+	for dir, look := range map[string]design.Look{"shell": design.DefaultLook(800), "shell-leaf": {}} {
+		for _, s := range rendertest.ShellScenes() {
+			t.Run(dir+"/"+s.Name, func(t *testing.T) {
+				sf := render.NewImage565(&render.Metrics800x480)
+				s.HUD.UI.Layout.Skin, s.HUD.UI.Layout.Typeface = look.Skin, look.Typeface
+				s.Draw(sf)
+				goldenCheck(t, dir+"/"+s.Name, render.EncodePNG(sf))
+			})
+		}
 	}
 }

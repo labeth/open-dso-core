@@ -15,8 +15,9 @@ import (
 // TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
 func TestLookRowsWithTheKeys(t *testing.T) {
 	c, _, _ := newC(t)
-	if v := c.View(); v.Layout.Skin != 0 || v.Layout.Typeface != 0 || rowText(c, "sys.skin") != "Leaf" || rowText(c, "sys.mode") != "Night" ||
-		rowText(c, "sys.typeface") != "Standard" || rowText(c, "sys.cvd") != "Off" {
+	start := design.DefaultLook(800)
+	if v := c.View(); v.Layout.Skin != start.Skin || v.Layout.Typeface != start.Typeface || rowText(c, "sys.skin") != "Flint" || rowText(c, "sys.mode") != "Night" ||
+		rowText(c, "sys.typeface") != "Condensed" || rowText(c, "sys.cvd") != "Off" {
 		t.Fatalf("power-on: %+v", v.Layout)
 	}
 	press(t, c, "help") // the SYS tab
@@ -30,7 +31,7 @@ func TestLookRowsWithTheKeys(t *testing.T) {
 		}
 		t.Fatalf("Adjust does not reach %s: on %s", id, curRow(&c.ui).id)
 	}
-	scheme, mode, cvd, face := 0, 0, false, 0
+	scheme, mode, cvd, face := design.Skins[start.Skin].Scheme, 0, false, start.Typeface
 	check := func(what string) {
 		t.Helper()
 		v := c.View()
@@ -47,7 +48,7 @@ func TestLookRowsWithTheKeys(t *testing.T) {
 	}
 	press(t, c, "display") // the VIEW tab, where how the screen looks is set
 	to("sys.skin")
-	if sh := c.View().Sheet; sh.Guide != nil || sh.Side.Value != "Leaf" {
+	if sh := c.View().Sheet; sh.Guide != nil || sh.Side.Value != "Flint" {
 		t.Fatalf("the Colours row's side: %+v, guide %d lines", sh.Side, len(sh.Guide))
 	}
 	for i := range design.Schemes {
@@ -79,8 +80,8 @@ func TestLookRowsWithTheKeys(t *testing.T) {
 }
 
 // The look is the instrument's: set by a page as any row, kept over a
-// restart, left alone by Default Setup and by a recalled setup, and the
-// default for a file that has none or a name nothing has.
+// restart, left alone by the Default Setup key and by a recalled setup, put
+// back by a factory reset, and the default for a name nothing has.
 // TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
 func TestLookIsKept(t *testing.T) {
 	a, _, _ := newC(t)
@@ -114,10 +115,8 @@ func TestLookIsKept(t *testing.T) {
 			t.Fatalf("%s: %+v", what, v.Layout)
 		}
 	}
-	if res := a.SheetAction("sys.default", ""); !res.OK {
-		t.Fatalf("Default setup: %+v", res)
-	}
-	kept(a, "Default setup")
+	press(t, a, KeyDefaultSetup)
+	kept(a, "the Default Setup key")
 	saved := a.SettingsView()
 	if saved.Screen.Skin != "flint-day-cvd" || saved.Screen.Typeface != "serif" {
 		t.Fatalf("saved %+v", saved.Screen)
@@ -131,10 +130,21 @@ func TestLookIsKept(t *testing.T) {
 	kept(b, "a recalled setup")
 	saved.Screen.Skin, saved.Screen.Typeface = "plaid", "runes"
 	b.ApplySettingsView(saved)
-	if v := b.View(); v.Layout.Skin != 0 || v.Layout.Typeface != 0 || b.SettingsView().Screen.Skin != "" || b.SettingsView().Screen.Typeface != "" {
-		t.Fatalf("unknown names: %+v", v.Layout)
+	fresh := func(c *Controller, what string) {
+		t.Helper()
+		if v, sc := c.View(), c.SettingsView().Screen; v.Layout.Skin != design.SkinIndex("flint-night") || v.Layout.Typeface != design.TypefaceIndex("condensed") || sc.Skin != "flint-night" || sc.Typeface != "condensed" {
+			t.Fatalf("%s: %+v, saved %+v", what, v.Layout, sc)
+		}
 	}
-	for id, want := range map[string]string{"sys.skin": "Leaf", "sys.mode": "Night", "sys.cvd": "Off", "sys.typeface": "Standard"} {
+	fresh(b, "unknown names")
+	saved.Screen.Skin, saved.Screen.Typeface = "flint-day-cvd", "serif"
+	b.ApplySettingsView(saved)
+	kept(b, "the names again")
+	if res := b.SheetAction("sys.default", ""); !res.OK {
+		t.Fatalf("Factory reset: %+v", res)
+	}
+	fresh(b, "a factory reset")
+	for id, want := range map[string]string{"sys.skin": "Flint", "sys.mode": "Night", "sys.cvd": "Off", "sys.typeface": "Condensed"} {
 		if err := rowByID[id].def(a); err != nil || rowText(a, id) != want {
 			t.Fatalf("%s: its default: %v, %q", id, err, rowText(a, id))
 		}
@@ -147,15 +157,63 @@ func TestLookIsKept(t *testing.T) {
 func TestTypefaceIsOnlySuggested(t *testing.T) {
 	c, _, _ := newC(t)
 	c.SheetSet("sys.skin", nil, "Birch")
-	if got := rowText(c, "sys.typeface"); got != "Standard" {
+	if got := rowText(c, "sys.typeface"); got != "Condensed" {
 		t.Fatalf("Birch chosen: the typeface is %q", got)
 	}
 	long := func() string { return rowByID["sys.typeface"].longText(c.snap()) }
-	if got := long(); got != "Standard · Birch goes with Serif" {
+	if got := long(); got != "Condensed · Birch goes with Serif" {
 		t.Fatalf("the row says %q", got)
 	}
 	c.SheetSet("sys.typeface", nil, "Serif")
 	if got := long(); got != "Serif · goes with Birch" {
 		t.Fatalf("the row says %q", got)
+	}
+}
+
+// What an instrument looks like at power-on: one with nothing saved in the
+// default look; one whose saved settings name no look as it did, in Leaf, Night
+// and Standard, whether that was picked or never touched, its file unchanged; a
+// pick of Leaf stays Leaf; and a larger screen in Leaf, also after a factory
+// reset.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
+func TestTheLookAtPowerOn(t *testing.T) {
+	look := func(c *Controller) string {
+		v := c.View().Layout
+		return design.Skins[v.Skin].Name + " " + design.Typefaces[v.Typeface].Name
+	}
+	fresh, _, _ := newC(t)
+	if got := look(fresh); got != "flint-night condensed" {
+		t.Errorf("nothing saved: %s", got)
+	}
+	old := fresh.SettingsView()
+	old.Screen = settings.Screen{Set: true, SaverMin: 15, OffMin: 60} // as Leaf in Night was kept
+	b, _, _ := newC(t)
+	b.ApplySettingsView(old)
+	if got, sc := look(b), b.SettingsView().Screen; got != "night standard" || sc != old.Screen {
+		t.Errorf("an older file: %s, saved again as %+v", got, sc)
+	}
+	fresh.SheetSet("sys.skin", nil, "Leaf")
+	fresh.SheetSet("sys.typeface", nil, "Standard")
+	c, _, _ := newC(t)
+	c.ApplySettingsView(fresh.SettingsView())
+	if got := look(c); got != "night standard" {
+		t.Errorf("Leaf and Standard picked: %s", got)
+	}
+	unset := old
+	unset.Screen = settings.Screen{} // a file with no word of the screen
+	d, _, _ := newC(t)
+	d.ApplySettingsView(unset)
+	if got := look(d); got != "flint-night condensed" {
+		t.Errorf("a file that names no look: %s", got)
+	}
+	big, _, _ := newC(t)
+	big.SetScreen(1024, 600)
+	if got := look(big); got != "night standard" {
+		t.Errorf("a 1024 x 600 screen: %s", got)
+	}
+	big.SheetSet("sys.skin", nil, "Copper")
+	big.SheetAction("sys.default", "")
+	if got := look(big); got != "night standard" {
+		t.Errorf("a 1024 x 600 screen after a factory reset: %s", got)
 	}
 }

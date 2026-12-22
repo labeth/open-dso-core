@@ -265,3 +265,36 @@ func TestRecallAndReferenceUndo(t *testing.T) {
 		}
 	}
 }
+
+// A factory reset puts on the look of a new instrument and the Default Setup
+// key undoes it with the rest; Default Setup keeps the look, and its undo
+// leaves one chosen since alone.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-322, REQ-DSO-324
+func TestFactoryResetUndoesTheLook(t *testing.T) {
+	c := newUndoRig(t, 2).c
+	look := func(skin, face int) {
+		c.mu.Lock()
+		c.skin, c.typeface = skin, face
+		c.mu.Unlock()
+	}
+	is := func(when string, skin, face int) {
+		t.Helper()
+		if s := c.snap(); s.skin != skin || s.typeface != face {
+			t.Errorf("%s: skin %d typeface %d, want %d %d", when, s.skin, s.typeface, skin, face)
+		}
+	}
+	def := c.defLook
+	skin, face := def.Skin+1, def.Typeface+1
+	look(skin, face)
+	if err := c.factoryResetKey(); err != nil {
+		t.Fatal(err)
+	}
+	is("factory reset", def.Skin, def.Typeface)
+	boardKey(c, KeyDefaultSetup)
+	is("undone", skin, face)
+	boardKey(c, KeyDefaultSetup)
+	is("Default Setup", skin, face)
+	look(skin+1, face)
+	boardKey(c, KeyDefaultSetup)
+	is("Default Setup undone", skin+1, face)
+}

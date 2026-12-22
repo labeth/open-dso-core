@@ -3,6 +3,7 @@
 package render
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/labeth/open-dso-core/sample"
@@ -66,6 +67,9 @@ func paneTable(sf Canvas, g shellGeo, cols []tableCol, head []string, xr int) in
 		if i >= len(cols) {
 			break
 		}
+		if h == "" {
+			continue
+		}
 		if cols[i].right {
 			UITextRight(sf, cols[i].x, ty, h, cDim, fSans)
 		} else {
@@ -79,8 +83,8 @@ func paneTable(sf Canvas, g shellGeo, cols []tableCol, head []string, xr int) in
 // paneRow draws one table row's cells; a picked row is filled and its text
 // lit (design-system.md `.picked`).
 // TRLC-LINKS: REQ-DSO-211
-func paneRow(sf Canvas, y, xl, xr int, cols []tableCol, cells []string, cellCol []Color, picked bool, face Face) {
-	var ink Color
+func paneRow(sf Canvas, y, xl, xr int, cols []tableCol, cells []string, cellCol []Color, picked bool, face Face) (ink Color) {
+	ink = cFg
 	if picked {
 		ink = drawSel(sf, xl, y, xr-xl+1, shRowH-1, cPickBg, cPickEdge, false)
 	}
@@ -109,6 +113,7 @@ func paneRow(sf Canvas, y, xl, xr int, cols []tableCol, cells []string, cellCol 
 	if !picked {
 		hline(sf, xl, xr, y+shRowH-1, cPaneLine)
 	}
+	return ink
 }
 
 // factsX is where the facts column starts, its divider left of it.
@@ -138,10 +143,8 @@ func drawFacts(sf Canvas, facts []wsview.Fact, x int, g shellGeo) int {
 		}
 		fc := &facts[i]
 		c := cFg
-		if fc.Col == wsview.Amber { // a result among the places it is worked out from
-			c = cAccent
-		} else if fc.Col != wsview.Text {
-			c = colorOf(fc.Col)
+		if fc.Col != wsview.Text {
+			c = inkOf(fc.Col)
 		}
 		drawFact(sf, x, g.wsW-10, y, fc.Name, fc.Value, c)
 		y += shRowH
@@ -169,10 +172,10 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 		cols[3].x = xr - 58
 	}
 	y := paneTable(sf, g, cols[:], head[:], xr)
-	if g.noSub && b.Caption != "" { // the count, in the header row's free middle
+	if g.noSub && b.Caption != "" && len(b.Lines) > 0 { // the count (with none the caption names the bus, as the facts do), in the header row's free middle
 		x0 := cols[2].x + UIWidth(head[2], fSans) + 16
 		ty := textY(fSans, g.paneT+4, shRowH)
-		UITextRight(sf, cols[3].x-12, ty, fitText(shText(b.Caption), cols[3].x-12-x0, fSans), cAccent, fSans)
+		UITextRight(sf, cols[3].x-12, ty, fitText(shText(b.Caption), cols[3].x-12-x0, fSans), cDim, fSans)
 	}
 	if b.Empty != "" && len(b.Lines) == 0 {
 		UIText(sf, 12, textY(fSans, y, shRowH), fitText(shText(b.Empty), xr-14, fSans), cDim, fSans)
@@ -189,6 +192,9 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 		if ln.Num > 0 {
 			n = bstr(appendNum2(num[:0], ln.Num))
 			status = "OK"
+		}
+		if ln.Num > 0 && (ln.Bad || slices.Contains(ln.Err, true)) { // whatever the rest of it reads
+			status, stCol = "Error", cDangerFg
 		}
 		if ln.Fault != "" && ln.Num > 0 {
 			status, stCol = ln.Fault, cDangerFg
@@ -216,7 +222,20 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 			hexCol = cDangerFg
 		}
 		cc := [5]Color{0, 0, hexCol, 0, stCol}
-		paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], ln.Sel, fMonoB)
+		apart, fault := ln.Note == "" && slices.Contains(ln.Err, true), stCol == cDangerFg && status != ""
+		if apart {
+			cells[2] = ""
+		}
+		if fault {
+			cells[4] = ""
+		}
+		ink := paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], ln.Sel, fMonoB)
+		if apart {
+			drawBytes(sf, ln, cols[2].x, y, cols[3].x-10, ink)
+		}
+		if fault {
+			dangerText(sf, xr-UIWidth(status, fMonoB), y, status, fMonoB)
+		}
 		if ln.Sel && ln.Match != "" && match == "" {
 			match = ln.Match
 		}
@@ -242,6 +261,37 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 	}
 }
 
+// drawBytes writes line ln's bytes in colour c one by one from x to xr, those
+// that were decoded with an error as faults.
+// TRLC-LINKS: REQ-DSO-214
+func drawBytes(sf Canvas, ln *wsview.BusLine, x, y, xr int, c Color) {
+	space, more := UIWidth(" ", fMonoB), UIWidth(" …", fMonoB)
+	for k, t := range ln.Hex {
+		last := k == len(ln.Hex)-1 && !ln.More
+		if w := UIWidth(t, fMonoB); last && x+w > xr || !last && x+w+more > xr {
+			UIText(sf, x-space, textY(fMonoB, y, shRowH-1), " …", c, fMonoB)
+			return
+		}
+		if k < len(ln.Err) && ln.Err[k] {
+			dangerText(sf, x, y, t, fMonoB)
+		} else {
+			UIText(sf, x, textY(fMonoB, y, shRowH-1), t, c, fMonoB)
+		}
+		x += UIWidth(t, fMonoB) + space
+	}
+	if ln.More {
+		UIText(sf, x-space, textY(fMonoB, y, shRowH-1), " …", c, fMonoB)
+	}
+}
+
+// dangerText writes a fault in the table row at (x, y), on a ground of its
+// own: it reads as one on a picked row too.
+// TRLC-LINKS: REQ-DSO-214
+func dangerText(sf Canvas, x, y int, s string, face Face) {
+	fillRect(sf, x-2, y+1, UIWidth(s, face)+3, shRowH-3, cDangerBg)
+	UIText(sf, x, textY(face, y, shRowH-1), s, cDangerFg, face)
+}
+
 // appendNum2 appends n with at least two digits: "01".
 // TRLC-LINKS: REQ-DSO-214
 func appendNum2(b []byte, n int) []byte {
@@ -251,12 +301,58 @@ func appendNum2(b []byte, n int) []byte {
 	return appendInt(b, n)
 }
 
+// streamCounts reports that b's lines are a running or ended stream's: its
+// state, its counts and how to work it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-211
+func streamCounts(b *wsview.BusPane) bool {
+	return b.Stream && b.Error == "" && len(b.Msg) > 1 && strings.Contains(b.Msg[1].Text, " errors ")
+}
+
+// drawStreamLine draws the stream's state and counts on one line, a count of
+// faults in the fault's colour, or what went wrong in the counts' place. The
+// keys' jobs are in the foot.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func drawStreamLine(sf Canvas, g shellGeo, b *wsview.BusPane) {
+	y, xr := textY(fSansB, g.paneT, streamPaneH-1), g.wsW-14
+	x := UIText(sf, 14, y, shHeading(b.Msg[0].Text), cFg, fSansB) + 18
+	for _, s := range b.Msg[2:] {
+		if s.Col == wsview.Stop || s.Col == wsview.Amber {
+			c := cFg
+			if s.Col == wsview.Stop {
+				c = cDangerFg
+			}
+			UIText(sf, x, y, fitText(shText(s.Text), xr-x, fSans), c, fSans)
+			return
+		}
+	}
+	for part := range strings.SplitSeq(b.Msg[1].Text, "  ") {
+		c := cFg
+		if n, ok := strings.CutPrefix(part, "errors "); ok && n != "0" {
+			c = cDangerFg
+		} else if n, ok := strings.CutPrefix(part, "lost "); ok && n != "0" {
+			c = cDangerFg
+		}
+		t := shText(part)
+		if x+UIWidth(t, fSans) > xr {
+			return
+		}
+		x = UIText(sf, x, y, t, c, fSans) + 18
+	}
+}
+
+// streamPaneH is the stream's pane: one line.
+const streamPaneH = 26
+
 // drawPaneMessage draws BUS's explanation when nothing is decoded or the
 // stream's state, or the decode's error and what to do about it.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-313
 func drawPaneMessage(sf Canvas, g shellGeo, b *wsview.BusPane) {
 	x, w := 14, g.wsW-28
 	y := g.paneT + 8
+	if streamCounts(b) {
+		drawStreamLine(sf, g, b)
+		return
+	}
 	if b.Error != "" {
 		UIText(sf, x, y, fitText(shText(b.Error), w, fSansB), cDangerFg, fSansB)
 		hint := b.Hint
@@ -270,7 +366,7 @@ func drawPaneMessage(sf Canvas, g shellGeo, b *wsview.BusPane) {
 		return
 	}
 	for i, s := range b.Msg {
-		face, c, text := fSans, colorOf(s.Col), shText(s.Text)
+		face, c, text := fSans, inkOf(s.Col), shText(s.Text)
 		if i == 0 {
 			face, c, text = fSansB, cFg, shHeading(text)
 		}
@@ -298,6 +394,11 @@ func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g sh
 	xr := fx - 18
 	cols := [4]tableCol{{12, false}, {xr - 274, true}, {xr - 130, true}, {xr - 6, true}}
 	head := [4]string{s.Head[3], s.Head[0], s.Head[1], s.Head[2]}
+	if !s.Bode { // whose peaks they are: the plot shows every channel's
+		head[0] = ""
+		tx := UIText(sf, cols[0].x, textY(fSans, g.paneT+4, shRowH), chanLongName(s.Ch), chanColor(s.Ch), fSansB)
+		UIText(sf, tx+6, textY(fSans, g.paneT+4, shRowH), s.Head[3], cDim, fSans)
+	}
 	y := paneTable(sf, g, cols[:], head[:], xr)
 	if s.Empty != "" && len(s.Rows) == 0 {
 		var lines [3]string
@@ -323,7 +424,7 @@ func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g sh
 		if name == "" || s.Bode {
 			name = bstr(appendInt(nb[:0], r.Num))
 		}
-		cells := [4]string{name, r.Freq, r.Level, r.Rel}
+		cells := [4]string{name, shText(r.Freq), shText(r.Level), shText(r.Rel)}
 		cc := [4]Color{0, freqCol, 0, cDim}
 		paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], r.Sel, fMonoB)
 		y += shRowH
@@ -331,12 +432,12 @@ func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g sh
 	// the facts: the time trace and the marker
 	mx, my, mw := fx, g.paneT+8, g.wsW-fx-10
 	if g.noSub { // the caption: the source, its span, the bin width and the floor; or what the capture waits for
-		text, col := shText(s.Caption), cAccent
+		text, col := shText(s.Caption), cDim
 		if s.CapCol != wsview.Text {
-			col = colorOf(s.CapCol)
+			col = inkOf(s.CapCol)
 		}
 		if note := shellStatusNote(hud); note != "" {
-			text, col = note, cTrig
+			text, col = note, cFg
 		}
 		var lines [2]string
 		for _, l := range lines[:wrapPx(text, mw, fSans, lines[:])] {
@@ -352,11 +453,17 @@ func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g sh
 	}
 	ty := textY(fSans, g.paneB-26, shRowH)
 	switch {
-	case s.Marker != "":
+	case s.Marker != "" && (s.HasRef || !specPicked(s)): // the picked row says it else
 		UIText(sf, mx, ty, fitText(s.Marker, mw, fSans), cTitle, fSans)
-	case len(s.Readout) > 0:
-		UIText(sf, mx, ty, fitText(shText(s.Readout[0].Text), mw, fSans), colorOf(s.Readout[0].Col), fSans)
+	case len(s.Readout) > 0 && !specPicked(s):
+		UIText(sf, mx, ty, fitText(shText(s.Readout[0].Text), mw, fSans), inkOf(s.Readout[0].Col), fSans)
 	}
+}
+
+// specPicked reports that the peak table shows the marked peak.
+// TRLC-LINKS: REQ-DSO-216
+func specPicked(s *wsview.SpecPane) bool {
+	return slices.ContainsFunc(s.Rows, func(r wsview.SpecRow) bool { return r.Sel })
 }
 
 // ---- MEASURE ----
@@ -393,14 +500,14 @@ func drawShellMeas(sf Canvas, m *wsview.MeasPane, g shellGeo) {
 				break
 			}
 			cells := [7]string{st.Name, st.Now, st.Mean, st.Min, st.Max, st.Sdev, st.N}
-			cc := [7]Color{colorOf(st.Col), 0, 0, 0, 0, 0, cDim}
+			cc := [7]Color{inkOf(st.Col), 0, 0, 0, 0, 0, cDim}
 			paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], false, fMonoB)
 			y += shRowH
 		}
 	}
 	fy := drawFacts(sf, m.Facts, fx, g)
 	if m.MaskLine.Text != "" && fy+shRowH <= g.paneB-2 {
-		UIText(sf, fx, textY(fSans, fy, shRowH), fitText(shText(m.MaskLine.Text), g.wsW-fx-10, fSans), colorOf(m.MaskLine.Col), fSans)
+		UIText(sf, fx, textY(fSans, fy, shRowH), fitText(shText(m.MaskLine.Text), g.wsW-fx-10, fSans), inkOf(m.MaskLine.Col), fSans)
 	}
 }
 
@@ -442,7 +549,7 @@ func drawShellAllValues(sf Canvas, m *wsview.MeasPane, g shellGeo) {
 			if i >= m.AllN || y+shRowH > g.paneB-2 {
 				break
 			}
-			cells := [5]string{m.AllRows[i][0]}
+			cells := [5]string{shText(m.AllRows[i][0])}
 			cc := [5]Color{}
 			for ch := range chans {
 				v := m.AllRows[i][1+ch]
@@ -504,16 +611,16 @@ func drawShellCmp(sf Canvas, c *wsview.CmpPane, g shellGeo) {
 			extra = ""
 		}
 		cells := [4]string{cmpName(r.Name), fitText(shText(r.Info), xd-xs-10, fSans), fitText(extra, xr-xd-aw-20, fSans), action}
-		cc := [4]Color{0, colorOf(r.InfoCol), colorOf(r.ExtraCol), cAccent}
+		cc := [4]Color{0, inkOf(r.InfoCol), inkOf(r.ExtraCol), cAccent}
 		paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], r.Sel, fSans)
 		if r.Bar {
 			bx, bw := xd, 120
 			by := y + 6
-			strokeRect(sf, bx, by, bw, 8, cTrig)
+			strokeRect(sf, bx, by, bw, 8, cDim)
 			if r.BarOf > 0 {
-				fillRect(sf, bx+1, by+1, (bw-2)*min(r.BarN, r.BarOf)/r.BarOf, 6, cTrig)
+				fillRect(sf, bx+1, by+1, (bw-2)*min(r.BarN, r.BarOf)/r.BarOf, 6, cFg)
 			}
-			UIText(sf, bx+bw+10, textY(fSans, y, shRowH-1), fitText(shText(r.BarNote), xr-bx-bw-26-aw, fSans), colorOf(r.BarNoteCol), fSans)
+			UIText(sf, bx+bw+10, textY(fSans, y, shRowH-1), fitText(shText(r.BarNote), xr-bx-bw-26-aw, fSans), inkOf(r.BarNoteCol), fSans)
 		}
 		y += shRowH
 	}

@@ -68,6 +68,9 @@ type savedState struct {
 	lastSetup  int
 	lastPrint  string
 	lastSt     settings.Settings
+	skin       int // the look, which only a factory reset changes
+	typeface   int
+	look       bool // it did
 }
 
 // undoFront is the front end as a setup is collected from and applied to
@@ -128,6 +131,7 @@ func (c *Controller) saveState() *savedState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	u.maskSetup, u.refs, u.ui, u.auto, u.singleAuto = c.maskSetup, c.refs, c.ui, c.auto, c.singleAuto
+	u.skin, u.typeface = c.skin, c.typeface
 	u.lastSetup, u.lastPrint, u.lastSt = c.lastSetup, c.lastSetupPrint, c.lastSetupSt
 	return u
 }
@@ -184,6 +188,7 @@ func (c *Controller) undoable(key, said, again string, do func() error) error {
 	}
 	after := c.setupMarkNow()
 	c.mu.Lock()
+	was.look = c.skin != was.skin || c.typeface != was.typeface
 	c.undo = undoOffer{key: key, until: c.now().Add(undoFor), after: after, was: was, done: undoneText(key)}
 	c.toastLocked(said+" · "+again+" to undo", undoFor)
 	c.mu.Unlock()
@@ -246,6 +251,9 @@ func (c *Controller) restoreState(u *savedState) {
 		}
 	}
 	c.lastSetup, c.lastSetupPrint, c.lastSetupSt, c.setupSameAt = u.lastSetup, u.lastPrint, u.lastSt, time.Time{}
+	if u.look {
+		c.skin, c.typeface = u.skin, u.typeface
+	}
 	now := c.ui
 	c.ui = u.ui
 	c.ui.keyNow, c.ui.mute, c.ui.busStream = now.keyNow, now.mute, now.busStream
@@ -264,12 +272,22 @@ func (c *Controller) dropAna() {
 	c.amu.Unlock()
 }
 
-// defaultSetupKey is the Default Setup key and the SYS sheet's Factory
-// reset: factory settings, in SCOPE with no menu open; again: undo.
+// defaultSetupKey is the Default Setup key: factory settings, in SCOPE with
+// no menu open, the look kept; again: undo.
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-211
 func (c *Controller) defaultSetupKey(again string) error {
 	return c.undoable(undoDefault, "Default Setup: factory settings, "+wsview.Names[wsview.Scope], again, func() error {
 		c.defaultSetupUI()
+		return nil
+	})
+}
+
+// factoryResetKey is the SYS sheet's Factory reset: Default Setup and the
+// look of a new instrument. The Default Setup key undoes it, the look too.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-322, REQ-DSO-324
+func (c *Controller) factoryResetKey() error {
+	return c.undoable(undoDefault, "Factory reset: settings and colours, "+wsview.Names[wsview.Scope], "Default Setup key", func() error {
+		c.factoryReset()
 		return nil
 	})
 }

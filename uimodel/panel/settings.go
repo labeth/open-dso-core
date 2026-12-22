@@ -92,6 +92,22 @@ func (c *Controller) SettingsView() settings.ViewState {
 	}
 }
 
+// savedLook is the look of saved settings sc. The file has "" for Leaf in
+// Night and for Standard, as it had when those were the default: an instrument
+// that has saved its screen settings keeps looking as it did, picked or never
+// touched. A name that is none's is the default.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
+func (c *Controller) savedLook(sc settings.Screen) (skin, typeface int) {
+	skin, typeface = design.SkinIndex(sc.Skin), design.TypefaceIndex(sc.Typeface)
+	if skin == 0 && sc.Skin != "" && sc.Skin != design.Skins[0].Name {
+		skin = c.defLook.Skin
+	}
+	if typeface == 0 && sc.Typeface != "" && sc.Typeface != design.Typefaces[0].Name {
+		typeface = c.defLook.Typeface
+	}
+	return skin, typeface
+}
+
 // soundSettingsOut is SOUND's settings as the settings file keeps them.
 // TRLC-LINKS: REQ-DSO-273, REQ-DSO-089
 func soundSettingsOut(s SoundSettings) settings.Sound {
@@ -236,8 +252,7 @@ func (c *Controller) ApplySettingsView(v settings.ViewState) {
 		c.snd.update(func(s *SoundSettings) { *s = snd })
 	}
 	if sc := v.Screen; sc.Set {
-		// the default for an older file and an unknown name
-		c.skin, c.typeface = design.SkinIndex(sc.Skin), design.TypefaceIndex(sc.Typeface)
+		c.skin, c.typeface = c.savedLook(sc)
 		c.saverMin = oneOf(sc.SaverMin, saverMins, defSaverMin)
 		c.offMin = oneOf(sc.OffMin, offMins, defOffMin)
 	}

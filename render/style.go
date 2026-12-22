@@ -4,13 +4,12 @@ package render
 
 // A colour scheme (design.Schemes) paints some things its own way beside its
 // colours, always within the same rectangles: the graticule's lines, what is
-// selected, the titles' ink.
+// selected.
 
 // style is a scheme's way of painting.
 type style struct {
-	grid  gridStyle
-	sel   selStyle
-	title bool // titles in the accent colour, else in the text's
+	grid gridStyle
+	sel  selStyle
 }
 
 type gridStyle uint8
@@ -32,11 +31,11 @@ const (
 
 // styles are the schemes' by their index in design.Schemes.
 var styles = [...]style{
-	{gridLines, selFrame, true},    // Leaf
-	{gridDots, selBar, false},      // Flint
-	{gridCrosses, selBlock, false}, // Birch
-	{gridLines, selBlock, false},   // Copper
-	{gridLines, selSoft, true},     // Fjord
+	{gridLines, selFrame},   // Leaf
+	{gridDots, selBar},      // Flint
+	{gridCrosses, selBlock}, // Birch
+	{gridLines, selBlock},   // Copper
+	{gridLines, selSoft},    // Fjord
 }
 
 // sty is the style of the skin shown (setSkin).
@@ -85,8 +84,9 @@ func roundOff(sf Canvas, x, y, w, h int) {
 
 // styleGrid draws the division lines of a style that has none: the edges,
 // and dots along each or a cross where two meet.
+// None inside goes below row end, where the time ruler is.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
-func styleGrid(sf Canvas, p plotArea) {
+func styleGrid(sf Canvas, p plotArea, end int) {
 	nx, ny := p.m.DivsH, p.m.DivsV
 	vline(sf, shGridX(p, 0), 0, p.last(), cGridMaj)
 	vline(sf, shGridX(p, nx), 0, p.last(), cGridMaj)
@@ -105,7 +105,9 @@ func styleGrid(sf Canvas, p plotArea) {
 	for c := 1; c < nx; c++ {
 		x := shGridX(p, c)
 		for i := 1; i < ny*8; i++ {
-			sf.SetPixel(x, i*(p.h-1)/(ny*8), cGridMinor)
+			if y := i * (p.h - 1) / (ny * 8); y <= end {
+				sf.SetPixel(x, y, cGridMinor)
+			}
 		}
 	}
 	for r := 1; r < ny; r++ {

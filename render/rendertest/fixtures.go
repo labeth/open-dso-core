@@ -371,7 +371,7 @@ func sceneBusPackets() Scene {
 	}
 	b := &wsview.BusPane{Pane: wsview.Pane{
 		Title: "BUS", Caption: "UART 31250 8N1 on C1  -  6 packets", Right: "match 55 AA: 6 packets",
-		Tool:  []wsview.Seg{{Key: keyAdjust, Job: "packet"}, {Key: keyPush, Job: "pick bytes"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: "next match"}, {Key: "Zoom", Job: "on packet"}},
+		Tool:  []wsview.Seg{{Key: keyAdjust, Job: "packet"}, {Key: keyPush, Job: "pick bytes"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: "centre"}, {Key: "Zoom", Job: "on packet"}},
 		Again: "F2 again: Eye diagram",
 	}}
 	for i := 1; i <= 6; i++ {
@@ -399,20 +399,20 @@ func sceneBusPicker() Scene {
 	}
 	toks[6].Text = "ERR"
 	pk := &wsview.Picker{
-		Caption: "to trigger on  (12 decoded on screen)", Toks: toks, Cur: 4,
+		Caption: "to trigger on  (12 decoded on screen)", Toks: toks, Cur: 4, Count: 2,
 		Lines: []wsview.Span{
-			{Text: "| = idle gap (a message starts).  Underlined: the bytes the F-keys would add.", Col: wsview.Dim},
-			{Text: "Turn Adjust or Position: the first byte.  Push Adjust (or F1): trigger on it; F2-F4: on 2-4 bytes.", Col: wsview.Text},
-			{Text: "F5 or Menu On/Off: back, the trigger as it was.", Col: wsview.Dim},
+			{Text: "| = idle gap (a message starts).  Underlined: the bytes picked.", Col: wsview.Dim},
+			{Text: "Turn Adjust or Position: the first byte.  F3 more bytes, F2 fewer.  F5 or push Adjust: trigger on them.", Col: wsview.Text},
+			{Text: "F1 or Menu On/Off: cancel, the trigger as it was.", Col: wsview.Dim},
 		},
 		Now: "Now: any byte",
 	}
 	keys := &wsview.Keys{Title: "PICK BYTES", Top: 12, Items: [5]wsview.Key{
-		{Label: "Trig on 1", Value: "48"},
-		{Label: "Trig on 2", Value: "48 69"},
-		{Label: "Trig on 3", Value: "48 69 ERR"},
-		{Label: "Trig on 4", Value: "48 69 ERR AA"},
 		{Label: labelCancel, Value: "keep the match"},
+		{Label: "Fewer", Value: "48"},
+		{Label: "More", Value: "48 69 ERR"},
+		{},
+		{Label: "Trig on 2", Value: "48 69"},
 	}}
 	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, PlotTop: 136}, Picker: pk, Keys: keys}
 	h := UIHUD(v)
@@ -464,7 +464,7 @@ func sceneBusEye() Scene {
 	e := &wsview.EyePane{
 		Pane: wsview.Pane{
 			Title: "BUS", Caption: "EYE  UART 31250 8N1 on C1", Right: "212 UI folded from 9 captures",
-			Tool:  []wsview.Seg{{Key: keyAdjust, Job: "threshold"}, {Key: keyPush, Job: "clear eye"}, {Key: keyPosition, Job: "sample point"}, {Key: keyPush, Job: jobTriggerPosition}, {Key: "Zoom", Job: "finer samples"}},
+			Tool:  []wsview.Seg{{Key: keyAdjust, Job: "threshold"}, {Key: keyPush, Job: "sample point"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: "centre"}, {Key: "Zoom", Job: "finer samples"}},
 			Again: "F2 again: Packets",
 		},
 		Figures: [3][4][2]string{
@@ -533,8 +533,8 @@ func sceneSpectrumPeaks() Scene {
 	s := &wsview.SpecPane{
 		Pane: wsview.Pane{
 			Title: "SPECTRUM", Caption: "FFT C1  span 0-10MHz  RBW 4.88kHz  floor -71dBV", Right: "S/DIV: span",
-			Tool:  []wsview.Seg{{Key: keyAdjust, Job: "peak"}, {Key: keyPush, Job: "delta"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: "fine marker"}},
-			Again: "F3 again: Spectrogram",
+			Tool:  []wsview.Seg{{Key: keyAdjust, Job: "peak"}, {Key: keyPush, Job: "fine marker"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: "centre"}},
+			Again: "F3 again: views",
 		},
 		Head: [4]string{"FREQ", "LEVEL", "VS TOP", "HARM"},
 		Rows: []wsview.SpecRow{
@@ -582,7 +582,7 @@ func sceneMeasureStats() Scene {
 	m := &wsview.MeasPane{
 		Pane: wsview.Pane{
 			Title: "MEASURE", Caption: "statistics  N 48  over 2.4 s", Right: "Measure key: choose",
-			Tool:  []wsview.Seg{{Key: keyAdjust, Job: "cursor A"}, {Key: keyPush, Job: "cursors Volts"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: "cursor B"}},
+			Tool:  []wsview.Seg{{Key: keyAdjust, Job: "cursor A"}, {Key: keyPush, Job: "cursor B"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: "centre"}},
 			Again: "F4 again: All values",
 		},
 		Stats: []wsview.StatRow{
@@ -661,7 +661,7 @@ func Sheet() *wsview.Sheet {
 			{Text: "Voltage the trigger source must", Col: wsview.Dim},
 			{Text: "cross.", Col: wsview.Dim},
 			{Text: "Range -6.4V .. 6.4V", Col: wsview.Dim},
-			{Text: "Also the Level knob (any time);", Col: wsview.Text},
+			{Text: "Also the Level knob (any time); its push = 0 V.", Col: wsview.Text},
 		},
 		Hints: []wsview.Span{{Text: "F1..F5: pick", Col: wsview.Dim}, {Text: "Push Adjust: edit", Col: wsview.Dim}},
 	}
@@ -703,19 +703,19 @@ func sceneSheetPicker() Scene {
 		}
 	}
 	sh.Sub = &wsview.Sub{
-		Title: "PICK FROM SCREEN  (16 bytes decoded)", Toks: toks, Cur: 6,
+		Title: "PICK FROM SCREEN  (16 bytes decoded)", Toks: toks, Cur: 6, Count: 2,
 		Lines: []wsview.Span{
-			{Text: "| = idle gap (message start).  Underlined: the next bytes.", Col: wsview.Dim},
-			{Text: "Push Adjust: on 1 byte.  F5: cancel.   Now: 55 AA", Col: wsview.Text},
+			{Text: "| = idle gap (message start).  Underlined: the bytes picked.", Col: wsview.Dim},
+			{Text: "F5 or push Adjust: trigger on them.  F1: cancel.   Now: 55 AA", Col: wsview.Text},
 		},
 	}
 	sh.Side = wsview.Side{Title: "PICK FROM SCREEN", Lines: []wsview.Span{{Text: "Bytes decoded on screen,", Col: wsview.Text}}}
 	keys := &wsview.Keys{Title: "PICK BYTES", Top: 30, Items: [5]wsview.Key{
-		{Label: "Trig on 1", Value: "55"},
-		{Label: "Trig on 2", Value: "55 AA"},
-		{Label: "Trig on 3", Value: "55 AA 48"},
-		{Label: "Trig on 4", Value: "55 AA 48 69"},
 		{Label: labelCancel, Value: "keep the match"},
+		{Label: "Fewer", Value: "55"},
+		{Label: "More", Value: "55 AA 48"},
+		{},
+		{Label: "Trig on 2", Value: "55 AA"},
 	}}
 	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: sh, Keys: keys}
 	h := UIHUD(v)
@@ -728,11 +728,11 @@ func sceneSheetPicker() Scene {
 // TRLC-LINKS: REQ-DSO-214
 func sceneMatchEditor() Scene {
 	keys := &wsview.Keys{Title: "MATCH EDITOR", Top: 30, Items: [5]wsview.Key{
+		{Label: labelCancel, Value: "keep the match"},
 		{Label: "Keys", Value: "Hex"},
 		{Label: "Type", Value: "A"},
 		{Label: "Delete", Value: "<"},
-		{Label: "OK", Value: "use these bytes"},
-		{Label: labelCancel, Value: "keep the match"},
+		{Label: "OK", Value: "trigger on them"},
 	}}
 	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: &wsview.Sheet{WSName: "BUS"}, Keys: keys}
 	h := UIHUD(v)

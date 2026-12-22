@@ -68,9 +68,9 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 			break
 		}
 		left := max(len(status)-statusN-(len(sh.Status)-i-1), 1) // a line for each of the others
-		k := wrapPx(shText(s.Text), lr-lx-8, fSans, status[statusN:statusN+left])
+		k := wrapPx(shText(s.Text), lr-lx-2*shTextIn, fSans, status[statusN:statusN+left])
 		for range k {
-			statusCol[statusN] = colorOf(s.Col)
+			statusCol[statusN] = inkOf(s.Col)
 			statusN++
 		}
 	}
@@ -100,7 +100,7 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	for i := first; i < n && i < first+room; i++ {
 		r := &sh.Rows[i]
 		if r.Kind == wsview.Header {
-			UILabel(sf, lx+4, textY(fSansB, y, shSheetH), fitText(shText(sheetHead(r.Header)), lr-lx-8, fSansB), cTitle, fSansB)
+			UIText(sf, lx+shTextIn, textY(fSansB, y, shSheetH), fitText(shText(sheetHead(r.Header)), lr-lx-2*shTextIn, fSansB), cTitle, fSansB)
 			hline(sf, lx, lr, y+shSheetH-1, cEdge)
 			y += shSheetH
 			continue
@@ -116,7 +116,7 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	sy := bottom - statusH + 8
 	for i, s := range status[:statusN] {
-		UIText(sf, lx+4, sy+17*i, s, statusCol[i], fSans)
+		UIText(sf, lx+shTextIn, sy+17*i, s, statusCol[i], fSans)
 	}
 	if sh.Sub != nil { // the byte picker takes the preview's side: the row stays in view
 		drawShellSheetPick(sf, sh.Sub, rx, rr, top, bottom)
@@ -129,7 +129,7 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		drawGuide(sf, sh.Guide, rx, rr, top, bottom)
 	} else {
 		title := "Signal preview"
-		py := drawPreview(sf, f, hud, sh, rx, rr, top, title)
+		py := drawPreview(sf, f, hud, sh, rx, rr, top, title, previewH(&sh.Side, rx, rr, top, bottom))
 		label := sh.Side.Title
 		if label == "" {
 			label = sh.Side.Label
@@ -138,6 +138,20 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	drawShellKeys(sf, hud.UI.Keys, g)
 	drawSheetHints(sf, g, sh, hud)
+}
+
+// shTextIn is a sheet's text inside its rows and boxes: one edge a column.
+const shTextIn = 10
+
+// previewH is the preview's height: what the help under it leaves, its
+// smallest at least.
+// TRLC-LINKS: REQ-DSO-212
+func previewH(sd *wsview.Side, rx, rr, top, bottom int) int {
+	n := len(reflow(sd.Lines, rr-rx-2*shTextIn))
+	if sd.Value != "" {
+		n++
+	}
+	return min(max(bottom-top-28-14-24-10-17*n, 149), 220)
 }
 
 // sheetHead is a section header in sentence case: "PULSE  (used when …)"
@@ -179,7 +193,7 @@ func drawGuide(sf Canvas, guide []wsview.Span, rx, rr, y, bottom int) {
 			if i == 1 {
 				x = rx + step
 			}
-			UIText(sf, x, y, l, colorOf(s.Col), fAxis)
+			UIText(sf, x, y, l, inkOf(s.Col), fAxis)
 			y += pitch
 		}
 	}
@@ -189,16 +203,16 @@ func drawGuide(sf Canvas, guide []wsview.Span, rx, rr, y, bottom int) {
 // bytes in rows of cells around the current one, and how to pick.
 // TRLC-LINKS: REQ-DSO-214
 func drawShellSheetPick(sf Canvas, s *wsview.Sub, rx, rr, top, bottom int) {
-	UILabel(sf, rx, top+2, "Pick from the screen", cTitle, fChoice)
-	drawShellTokens(sf, rx, rr, top+32, s.Toks, s.Cur)
+	UIText(sf, rx+shTextIn, top+2, "Pick from the screen", cTitle, fChoice)
+	drawShellTokens(sf, rx, rr, top+32, s.Toks, s.Cur, s.Count)
 	y := top + 66
 	var lines [4]string
 	for _, l := range s.Lines {
-		for _, t := range lines[:wrapPx(shText(l.Text), rr-rx, fSans, lines[:])] {
+		for _, t := range lines[:wrapPx(shText(l.Text), rr-rx-shTextIn, fSans, lines[:])] {
 			if y+16 > bottom {
 				return
 			}
-			UIText(sf, rx, y, t, colorOf(l.Col), fSans)
+			UIText(sf, rx+shTextIn, y, t, inkOf(l.Col), fSans)
 			y += 17
 		}
 		y += 4
@@ -214,12 +228,13 @@ func drawSheetRow(sf Canvas, r *wsview.Row, lx, lr, y int) {
 		lc, vc = cDisabledFg, cDisabledFg
 	}
 	block := r.Focus && sty.sel == selBlock
+	chipBg, chipFg := cAccent, cAccentInk
+	if block {
+		chipBg, chipFg = cAccentInk, cAccent
+	}
 	if r.Focus {
 		vc = drawSel(sf, lx, y, lr-lx, shSheetH-1, cSelBg, cSelEdge, true)
 		switch {
-		case block && r.Edit: // the value is being changed: the trigger's colour, as its text is elsewhere
-			fillRect(sf, lx, y, lr-lx, shSheetH-1, cTrig)
-			lc, vc = cBadgeInk, cBadgeInk
 		case block:
 			lc = vc
 			if !r.Rel {
@@ -232,11 +247,11 @@ func drawSheetRow(sf Canvas, r *wsview.Row, lx, lr, y int) {
 	} else {
 		hline(sf, lx, lr-1, y+shSheetH-1, cEdge)
 	}
-	if r.Edit && !block {
-		vc = cTrig
+	if r.Edit { // the value is being changed: it is boxed
+		vc = chipFg
 	}
 	ty := textY(fSans, y, shSheetH-1)
-	x := UILabel(sf, lx+10, ty, shText(r.Label), lc, fSans)
+	x := UIText(sf, lx+10, ty, shText(r.Label), lc, fSans)
 	val := rowValue(r)
 	if r.Kind != wsview.Bytes { // a match's bytes are data
 		val = shText(val)
@@ -252,7 +267,18 @@ func drawSheetRow(sf Canvas, r *wsview.Row, lx, lr, y int) {
 				val = short
 			}
 		}
-		UITextRight(sf, vx, ty, fitText(val, vx-x-16, face), vc, face)
+		val = fitText(val, vx-x-16, face)
+		if r.Edit {
+			w := UIWidth(val, face)
+			fillRect(sf, vx-w-5, y+5, w+10, shSheetH-13, chipBg)
+		}
+		UITextRight(sf, vx, ty, val, vc, face)
+		if d := r.Digit; d > 0 && d <= len(r.Value) { // the digit Adjust turns
+			if head := shText(r.Value[:d-1]); strings.HasPrefix(val, head) {
+				dx := vx - UIWidth(val, face) + UIWidth(head, face)
+				fillRect(sf, dx, y+shSheetH-10, UIWidth(r.Value[d-1:d], face), 2, vc)
+			}
+		}
 	}
 	if r.Kind == wsview.Number && r.Focus && r.Gauge >= 0 { // the value's place in its range
 		gx0, gx1, rail, gc := lx+10, lr-10, cPickEdge, cAccent
@@ -358,16 +384,16 @@ func drawTab(sf Canvas, x, w, y int, name string, c Color) {
 	if uiTextSeen != nil {
 		uiTextSeen(sf, x, y, strings.Clone(name), c, fAxis) // a copy, as in UIText
 	}
-	t := fitOwn(name, fAxis, w, capitals(name))
+	t := fitOwn(name, fAxis, w)
 	drawOwn(sf, x+(w-t.w)/2, y, name, c, fAxis, t)
 }
 
-// drawPreview draws the preview's title and the 149 px mini view of the
+// drawPreview draws the preview's title and the h px high mini view of the
 // signal; it returns the row under it.
 // TRLC-LINKS: REQ-DSO-212
-func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, top int, title string) int {
-	UILabel(sf, rx, top+2, title, cTitle, fChoice)
-	y0, h := top+28, 149
+func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, top int, title string, h int) int {
+	UIText(sf, rx+shTextIn, top+2, title, cTitle, fChoice)
+	y0 := top + 28
 	w := rr - rx
 	view := 0
 	if sh != nil {
@@ -385,8 +411,29 @@ func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, 
 		drawThumbBode(sf, hud, rx, y0, w, h)
 	default:
 		drawShellMini(sf, f, hud, rx, y0, w, h)
+		drawPreviewTrig(sf, f, hud, rx, y0, w, h)
 	}
 	return y0 + h + 14
+}
+
+// drawPreviewTrig draws the trigger's level and place in the preview, what
+// most of the sheet's rows change.
+// TRLC-LINKS: REQ-DSO-212
+func drawPreviewTrig(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
+	if f.Codes8Len() == 0 || !hud.shown(hud.TrigSrc) {
+		return
+	}
+	cpd := codesPerDiv(f)
+	y := y0 + h - 1 - int((asDrawn(hud).TrigLvlDiv*cpd/(float64(metricsOf(sf).DivsV)*cpd)+0.5)*float64(h-1)+0.5)
+	if y < y0 || y >= y0+h {
+		return
+	}
+	for x := x0; x < x0+w; x += 8 {
+		hline(sf, x, min(x+3, x0+w-1), y, cTrigLevel)
+	}
+	by := min(max(y-7, y0), y0+h-15)
+	fillRect(sf, x0, by, 12, 15, cTrig)
+	UITextMid(sf, x0+6, textY(fSansB, by, 15), "T", cBadgeInk, fSansB)
 }
 
 // drawHelpBox draws the picked row's name and its help in the info box
@@ -395,10 +442,10 @@ func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, 
 // TRLC-LINKS: REQ-DSO-212
 func drawHelpBox(sf Canvas, rx, rr, y, bottom int, label string, sd wsview.Side) {
 	if label != "" {
-		UILabel(sf, rx, y, fitText(shText(label), rr-rx, fChoice), cTitle, fChoice)
+		UIText(sf, rx+shTextIn, y, fitText(shText(label), rr-rx-shTextIn, fChoice), cTitle, fChoice)
 		y += 24
 	}
-	sd.Lines = reflow(sd.Lines, rr-rx-24)
+	sd.Lines = reflow(sd.Lines, rr-rx-2*shTextIn)
 	n := 0
 	if sd.Value != "" {
 		n++
@@ -415,7 +462,7 @@ func drawHelpBox(sf Canvas, rx, rr, y, bottom int, label string, sd wsview.Side)
 	fillRect(sf, rx, y, 2, h, cInfoEdge)
 	ly := y + 5
 	if sd.Value != "" {
-		UIText(sf, rx+12, ly, fitText(shText(sd.Value), rr-rx-20, fMonoB), cFg, fMonoB)
+		UIText(sf, rx+shTextIn, ly, fitText(shText(sd.Value), rr-rx-2*shTextIn, fMonoB), cFg, fMonoB)
 		ly += 17
 	}
 	for _, l := range sd.Lines {
@@ -423,10 +470,10 @@ func drawHelpBox(sf Canvas, rx, rr, y, bottom int, label string, sd wsview.Side)
 			break
 		}
 		c := cInfoFg
-		if l.Col == wsview.Warn || l.Col == wsview.Stop || l.Col == wsview.Amber {
-			c = colorOf(l.Col)
+		if l.Col == wsview.Warn || l.Col == wsview.Stop {
+			c = inkOf(l.Col)
 		}
-		UIText(sf, rx+12, ly, fitText(l.Text, rr-rx-20, fSans), c, fSans)
+		UIText(sf, rx+shTextIn, ly, fitText(l.Text, rr-rx-2*shTextIn, fSans), c, fSans)
 		ly += 17
 	}
 }
@@ -451,7 +498,7 @@ func drawShellKeys(sf Canvas, k *wsview.Keys, g shellGeo) {
 			it = k.Items[i]
 		}
 		if it.Label == "" && it.Value == "" {
-			UITextMid(sf, xm, cy-8, fKeyNames[i], cSlotEmpty, fSans)
+			UITextMid(sf, xm, cy-8, fKeyNames[i], cSlotEmpty, fSans) // no choice: nothing to read
 			continue
 		}
 		kc, lc := cDim, cFg
@@ -459,7 +506,7 @@ func drawShellKeys(sf Canvas, k *wsview.Keys, g shellGeo) {
 			kc = cAccent
 		}
 		if it.Dim {
-			lc = cSlotEmpty
+			lc = cDisabledFg
 		}
 		UITextMid(sf, xm, cy-22, fKeyNames[i], kc, fSans)
 		label := shText(it.Label)
@@ -494,7 +541,7 @@ func drawSheetHints(sf Canvas, g shellGeo, sh *wsview.Sheet, hud HUD) {
 	parts, menu := sheetHintsFor(sh)
 	xr := UITextRight(sf, g.wsW-9, y, menu, cToolFg, fSans) - 16
 	if sh != nil && sh.Hint.Col == wsview.Amber {
-		UIText(sf, 9, y, fitText(shText(sh.Hint.Text), xr-9, fSans), cTrig, fSans)
+		UIText(sf, 9, y, fitText(shText(sh.Hint.Text), xr-9, fSans), cFg, fSans)
 		return
 	}
 	x := 9
@@ -532,7 +579,7 @@ var (
 	sheetActHints  = [...]string{"Adjust · choose row", "Time/Div · tab", "F1–F5 · run"}
 )
 
-var sheetHintParts = [...]string{"Adjust · choose row", "Time/Div · tab", "F1–F5 · choose", "Position · change"}
+var sheetHintParts = [...]string{"Adjust · row ⤓ edit", "Position · change ⤓ default", "Time/Div · tab", "F1–F5 · choose"}
 
 // drawShellConfirm draws a review before a write: the resource and its
 // facts in the rows, the consequence in the help box, Cancel on F1 and the
@@ -552,13 +599,13 @@ func drawShellConfirm(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		row := wsview.Row{Kind: wsview.Number, Label: r.Label, Value: r.Value, Rel: true, Focus: i == 0, Gauge: -1}
 		drawSheetRow(sf, &row, lx, lr, y)
 		if r.Col != wsview.Text && i > 0 {
-			UITextRight(sf, lr-10, textY(fSans, y, shSheetH-1), r.Value, colorOf(r.Col), fMonoB)
+			UITextRight(sf, lr-10, textY(fSans, y, shSheetH-1), r.Value, inkOf(r.Col), fMonoB)
 		}
 		y += shSheetH
 	}
-	py := drawPreview(sf, f, hud, nil, rx, rr, top, "Signal preview")
+	py := drawPreview(sf, f, hud, nil, rx, rr, top, "Signal preview", 149)
 	var lines [5]string
-	n := wrapPx(cf.Help, rr-rx-24, fSans, lines[:])
+	n := wrapPx(cf.Help, rr-rx-2*shTextIn, fSans, lines[:])
 	sd := wsview.Side{}
 	for _, l := range lines[:n] {
 		sd.Lines = append(sd.Lines, wsview.Span{Text: l, Col: wsview.Text})
@@ -573,7 +620,7 @@ func drawShellConfirm(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	ty := textY(fSans, t+1, shToolH-1)
 	UIText(sf, 9, ty, "F1 · cancel, nothing is written", cToolFg, fSans)
 	if cf.Keys[4].Dim {
-		UITextRight(sf, g.wsW-9, ty, "Release the key, then press "+fKeyNames[4]+" to "+lower(cf.Keys[4].Label), cTrig, fSans)
+		UITextRight(sf, g.wsW-9, ty, "Release the key, then press "+fKeyNames[4]+" to "+lower(cf.Keys[4].Label), cWarnText, fSans)
 	} else if cf.Keys[4].Label != "" {
 		UITextRight(sf, g.wsW-9, ty, fKeyNames[4]+" · "+lower(cf.Keys[4].Label), cToolFg, fSans)
 	}

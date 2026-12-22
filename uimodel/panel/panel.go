@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
@@ -260,6 +261,7 @@ type Controller struct {
 	saverMin       int                    // Screen saver after this many minutes without input (0 = off)
 	skin           int                    // the colour skin, an index of design.Skins
 	typeface       int                    // the text's typeface, an index of design.Typefaces
+	defLook        design.Look            // both until the user picks others, and after a factory reset (SetScreen)
 	offMin         int                    // Screen off after this many minutes without input (0 = off)
 	lastInput      time.Time              // the last input run on the panel goroutine (zero: none yet)
 	wakeUntil      time.Time              // until then the scope's keys and knobs only wake the screen
@@ -427,6 +429,7 @@ func New(eng Engine, fe Analog, lv Levels, hw Hardware, tdivs []float64, startTd
 		offMin:        defOffMin,
 	}
 	c.ui.nch = c.nch
+	c.setDefaultLook(design.DefaultLook(0))
 	c.snd = newSoundSvc(c)
 	for i := range c.slotWS {
 		c.slotWS[i] = -1
@@ -548,10 +551,30 @@ func (c *Controller) SetInverter(i Inverter) {
 }
 
 // SetScreen gives the display's size the views are laid out for (the eye
-// diagram's rows); without it, 800×480.
-// TRLC-LINKS: REQ-DSO-211
-func (c *Controller) SetScreen(_, h int) {
+// diagram's rows) and the look goes by; without it, 800×480. It comes before
+// the saved settings.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-322
+func (c *Controller) SetScreen(w, h int) {
 	c.screenHeight.Store(int64(h))
+	c.mu.Lock()
+	c.setDefaultLook(design.DefaultLook(w))
+	c.mu.Unlock()
+}
+
+// setDefaultLook makes l the look of an instrument whose user has picked
+// none, and puts it on (c.mu held).
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
+func (c *Controller) setDefaultLook(l design.Look) {
+	c.defLook, c.skin, c.typeface = l, l.Skin, l.Typeface
+}
+
+// factoryReset is Default Setup and the look a new instrument has.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-322, REQ-DSO-324
+func (c *Controller) factoryReset() {
+	c.defaultSetupUI()
+	c.mu.Lock()
+	c.setDefaultLook(c.defLook)
+	c.mu.Unlock()
 }
 
 // screenH is the display's rows.

@@ -42,7 +42,28 @@ func (s *Skin) Colour(name string) (c RGB, ok bool) {
 	return RGB{s.colours[3*i], s.colours[3*i+1], s.colours[3*i+2]}, true
 }
 
-// SkinIndex is the skin of that name in Skins, the default (0) for a name
+// The look an SDS1102CML+ or SDS1000DL+ has until its user picks another:
+// Flint in Night, in the Condensed typeface.
+const (
+	DefaultSkin     = "flint-night"
+	DefaultTypeface = "condensed"
+)
+
+// Look is how a screen is drawn: a skin of Skins and a typeface of Typefaces.
+type Look struct{ Skin, Typeface int }
+
+// DefaultLook is the look of a screen w pixels wide until its user picks
+// another. A larger one than the 800 columns of the scopes above starts in the
+// first of both, Leaf in Night and Standard: its layout was drawn in them.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
+func DefaultLook(w int) Look {
+	if w > 800 {
+		return Look{}
+	}
+	return Look{Skin: SkinIndex(DefaultSkin), Typeface: TypefaceIndex(DefaultTypeface)}
+}
+
+// SkinIndex is the skin of that name in Skins, the first (0) for a name
 // that is none's.
 // TRLC-LINKS: REQ-DSO-322
 func SkinIndex(name string) int {

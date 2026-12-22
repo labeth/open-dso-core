@@ -843,7 +843,7 @@ func wsViewIndex(s *sv) int {
 var wsViewLabels = [wsview.Count][]string{
 	{"Y-T", "X-Y"},
 	{"Packets", "Eye", "Stream", "Visual"},
-	{"FFT", "Spectro", "Bode", "Sound"},
+	{"FFT", "Waterfall", "Bode", "Sound"},
 	{"Stats", "All values"},
 	nil,
 }

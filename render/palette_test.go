@@ -3,6 +3,7 @@
 package render
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/labeth/open-dso-core/design"
@@ -23,7 +24,7 @@ func TestPaletteMatchesTokens(t *testing.T) {
 		"math": {colMath, 185, 140, 255}, "lcd-menu": {colMenuBg, 0x17, 0x21, 0x2b}, "run": {colOK, 0x68, 0xdf, 0xac},
 		"sr": {colSR, 53, 200, 232}, "stop": {colStale, 0xff, 0xad, 0xa5}, "trigger": {colTrig, 0xff, 0xb5, 0x52},
 		"warn": {colWarn, 245, 162, 76}, "accent": {cAccent, 0x64, 0xd6, 0xc1}, "ref": {cRef, 0xa8, 0xa0, 0xfe},
-		"fft-cursor": {cFFTCursor, 0x71, 0xeb, 0xd0}, "pending": {cPending, 0xff, 0xb5, 0x52},
+		"fft-cursor": {cFFTCursor, 0x71, 0xeb, 0xd0},
 	} {
 		if want := rgb(c.r, c.g, c.b); c.got != want {
 			t.Errorf("%s = %#08x, want %#08x", name, c.got, want)
@@ -62,22 +63,57 @@ func TestPalette565Separation(t *testing.T) {
 	}
 }
 
-// What the decode lane writes on a selected packet's bytes can be read in
-// every skin but the first, whose picture is the reference.
+// The decode lane can be told from the plot and read in every skin: each
+// block's edge from the plot, what is written on it from the block, the
+// selected packet's block from the others.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-322
-func TestSelectedPillsCanBeRead(t *testing.T) {
+func TestDecodeBlocksCanBeRead(t *testing.T) {
 	skin.Lock()
 	defer skin.Unlock()
 	defer setSkin(0)
 	for n := range design.Skins {
 		setSkin(n)
-		want := 4.5
-		if n == 0 {
-			want = 4.1
+		atLeast := func(what string, a, b Color, want float64) {
+			if got := contrast(a, b); got < want {
+				t.Errorf("%s: %s: %.2f:1, want %.1f:1", design.Skins[n].Name, what, got, want)
+			}
 		}
-		for i, c := range append([]Color{cPillSelFg}, pillSelInks[:]...) {
-			if got := contrast(c, cPillSel); got < want {
-				t.Errorf("%s: ink %d on a selected pill: %.2f:1, want %.1f:1", design.Skins[n].Name, i, got, want)
+		for i := range 4 {
+			ink, sel := cPillFg, cPillSelFg
+			if i > 0 {
+				ink, sel = pillInks[i-1], pillSelInks[i-1]
+			}
+			atLeast(fmt.Sprintf("ink %d on a block", i), ink, cPill, 4.5)
+			atLeast(fmt.Sprintf("ink %d on a selected block", i), sel, cPillSel, 4.5)
+		}
+		atLeast("a block's edge on the plot", cPillEdge, cPlot, 3)
+		atLeast("a selected block's edge on the plot", cPillSelEdge, cPlot, 4.5)
+		atLeast("a selected block beside the others", cPillSel, cPill, 1.5)
+		atLeast("a faulty block's edge on the plot", cDangerFg, cPlot, 4.5)
+	}
+}
+
+// What is not in use now can still be read: a dimmed row and a dimmed key's
+// choice stand on each ground they are on at 4.5:1 in every skin, and so does
+// every tab's name.
+// TRLC-LINKS: REQ-DSO-334, REQ-DSO-322
+func TestDimmedTextCanBeRead(t *testing.T) {
+	skin.Lock()
+	defer skin.Unlock()
+	defer setSkin(0)
+	for n := range design.Skins {
+		setSkin(n)
+		for _, c := range []struct {
+			what   string
+			fg, bg Color
+		}{
+			{"a dimmed row", cDisabledFg, cPlot},
+			{"a dimmed row in a pane", cDisabledFg, cPaneBg},
+			{"a dimmed key", cDisabledFg, cRailBg},
+			{"a tab's name", cTabFg, cHead},
+		} {
+			if got := contrast(c.fg, c.bg); got < 4.5 {
+				t.Errorf("%s: %s: %.2f:1", design.Skins[n].Name, c.what, got)
 			}
 		}
 	}

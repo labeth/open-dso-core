@@ -2121,8 +2121,8 @@ func labelOpts(labels []string) []opt {
 	return o
 }
 
-// skinName is skin n's name as the settings file and the status keep it, ""
-// for the default.
+// skinName is skin n's name as the settings file and the status have it, ""
+// for the first.
 // TRLC-LINKS: REQ-DSO-322
 func skinName(n int) string {
 	if n <= 0 || n >= len(design.Skins) {
@@ -2158,7 +2158,7 @@ func lookRows() []*row {
 				return nil
 			},
 		}
-		r.def = func(c *Controller) error { return r.set(c, 0) }
+		r.def = func(c *Controller) error { return r.set(c, get(design.Skins[c.defLook.Skin])) }
 		return r
 	}
 	faces := make([]string, len(design.Typefaces))
@@ -2186,7 +2186,7 @@ func lookRows() []*row {
 			return nil
 		},
 	}
-	face.def = func(c *Controller) error { return face.set(c, 0) }
+	face.def = func(c *Controller) error { return face.set(c, c.defLook.Typeface) }
 	return []*row{
 		skin("sys.skin", "Colours", "The colour scheme of this screen and the web page. The channels keep their colours, the layout stays.", design.Schemes,
 			func(k design.Skin) int { return k.Scheme }, func(k design.Skin, v int) int { return design.SkinOf(v, k.Mode, k.CVD) }),
@@ -2234,9 +2234,9 @@ func sysRows() []*row {
 	}
 	def := &row{
 		id: "sys.default", label: "Default setup", kind: wsview.Action,
-		help: "Factory settings; saved setups and references are kept (also the Default Setup key).",
+		help: "Factory settings and colours; saved setups and references are kept. The Default Setup key keeps the colours.",
 		acts: func(*sv) []act {
-			return []act{{id: "default", t: "Factory reset", undo: undoDefault, run: func(c *Controller) error { return c.defaultSetupKey("Default Setup key") }}}
+			return []act{{id: "default", t: "Factory reset", undo: undoDefault, run: func(c *Controller) error { return c.factoryResetKey() }}}
 		},
 	}
 	remote := &row{

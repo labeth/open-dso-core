@@ -27,7 +27,10 @@ func shText(s string) string {
 	if t, ok := shTexts.m[s]; ok {
 		return t
 	}
-	t := shRewrite(s)
+	t, ok := shWhole[s]
+	if !ok {
+		t = shRewrite(s)
+	}
 	if len(shTexts.m) >= shTextsMax {
 		clear(shTexts.m)
 	}
@@ -50,8 +53,11 @@ var shUnits = [...]string{"samples/s", "bit/s", "V/div", "s/div", "Sa/s", "S/s",
 var shWords = map[string]string{
 	"C1": "CH1", "C2": "CH2", "C3": "CH3", "C4": "CH4",
 	"dt": "Δt", "dV": "ΔV", "dV1": "ΔV CH1", "dV2": "ΔV CH2", "dV3": "ΔV CH3", "dV4": "ΔV CH4",
-	"S/DIV": "Time/Div", "C1xC2": "CH1×CH2",
+	"S/DIV": "Time/Div", "TREMOLO": "Tremolo", "VIBRATO": "Vibrato", "C1xC2": "CH1×CH2",
 }
+
+// shWhole are whole texts whose "-" is a minus sign, no range or hyphen.
+var shWhole = map[string]string{"C1-C2": "CH1−CH2", "C2-C1": "CH2−CH1", "-Width": "−Width"}
 
 // shRewrite rewrites one text.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
@@ -90,27 +96,40 @@ func shRewrite(s string) string {
 				b.WriteString(s[i:n])
 			}
 			i = n
-		case strings.HasPrefix(s[i:], "+-"):
-			b.WriteString("±")
-			i += 2
-		case strings.HasPrefix(s[i:], " us") && i > 0 && shDigit(s[i-1]) && (i+3 == len(s) || !shWordByte(s[i+3])):
-			b.WriteString(" µs") // already spaced: "100 us"
-			i += 3
-		case strings.HasPrefix(s[i:], " - "):
-			b.WriteString(" – ")
-			i += 3
-		case strings.HasPrefix(s[i:], "|d|"):
-			b.WriteString(" |Δ|")
-			i += 3
-		case strings.HasPrefix(s[i:], "..."):
-			b.WriteString("…")
-			i += 3
 		default:
-			b.WriteByte(c)
-			i++
+			sign, n := shSignAt(s, i)
+			b.WriteString(sign)
+			i += n
 		}
 	}
 	return b.String()
+}
+
+// shSigns are the signs written in ASCII, as the frame writes them.
+var shSigns = [...][2]string{
+	{"---", "—"}, // no reading
+	{"+-", "±"}, {" - ", " – "}, {"|d|", " |Δ|"}, {"...", "…"},
+}
+
+// shSignAt is what the frame writes for the sign at s[i], and its length in
+// s: that byte itself when it is none.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
+func shSignAt(s string, i int) (string, int) {
+	for _, g := range shSigns {
+		if strings.HasPrefix(s[i:], g[0]) {
+			return g[1], len(g[0])
+		}
+	}
+	end := i+3 >= len(s) || !shWordByte(s[i+3])
+	switch {
+	case end && strings.HasPrefix(s[i:], "/us"):
+		return "/µs", 3
+	case end && strings.HasPrefix(s[i:], " us") && i > 0 && shDigit(s[i-1]): // already spaced: "100 us"
+		return " µs", 3
+	case s[i] == '-' && i+1 < len(s) && shDigit(s[i+1]) && (i == 0 || strings.IndexByte(" (=:", s[i-1]) >= 0): // a figure's sign
+		return "−", 1
+	}
+	return s[i : i+1], 1
 }
 
 // shUnitAt is the unit s starts with as the frame writes it after a number
@@ -202,6 +221,7 @@ func shHeading(s string) string {
 
 // shKeep are the words a heading keeps in capitals.
 var shKeep = map[string]bool{
+	"X-Y": true, "Y-T": true,
 	"UART": true, "I2C": true, "SPI": true, "CAN": true, "LIN": true, "USB": true, "FFT": true, "FPGA": true,
 	"REF": true, "LCD": true, "SCPI": true, "CH1": true, "CH2": true, "CH3": true, "CH4": true, "C1": true, "C2": true,
 	"PSK": true, "QAM": true, "NRZ": true, "SENT": true, "RTU": true, "MIL-1553": true, "I2S": true, "TDM": true,

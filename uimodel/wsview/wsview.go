@@ -234,6 +234,8 @@ type PacketMark struct {
 	Match  bool
 	Text   string // the bus layer's note ("" none)
 	Err    bool   // an error in it: of the decode (a CRC, a NAK, a byte's framing or parity) or of the layer
+	Num    int    // the packet's list number (0: none, the record's edge cut it)
+	Bad    bool   // a byte of it was decoded with an error
 }
 
 // BusLine is one line of the packet list (a hex dump).

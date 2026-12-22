@@ -444,10 +444,10 @@ func itoa(n int) string {
 }
 
 // drawTokens draws picker tokens at scale 2 in a window around cur: the
-// current one filled amber, the next three underlined, a bar before each
+// current one filled amber, the others picked underlined, a bar before each
 // message start.
 // TRLC-LINKS: REQ-DSO-214
-func drawTokens(sf Canvas, x, y, xmax int, toks []wsview.PickTok, cur int) {
+func drawTokens(sf Canvas, x, y, xmax int, toks []wsview.PickTok, cur, picked int) {
 	const per = 11
 	n := len(toks)
 	i0 := clampI(cur-3, 0, max(0, n-per))
@@ -471,7 +471,7 @@ func drawTokens(sf Canvas, x, y, xmax int, toks []wsview.PickTok, cur int) {
 		case i == cur:
 			fillRect(sf, x-3, y-3, w+6, 22, colTrig)
 			col = colBG
-		case i > cur && i < cur+4:
+		case i > cur && i < cur+picked:
 			hline(sf, x-1, x+w, y+18, colDim)
 		}
 		DrawText(sf, x, y, t.Text, col, 2)
@@ -492,7 +492,7 @@ func drawPickerPane(sf Canvas, p plotArea, pk *wsview.Picker) {
 	DrawText(sf, 4+TextWidth(pn.Title, 1)+10, 14, pn.Caption, colInfo, 1)
 	DrawTextRight(sf, p.w-4, 14, pn.Right, colDim, 1)
 	strokeRect(sf, 0, 24, p.w, p.y0-25, colTrig)
-	drawTokens(sf, 16, 36, p.w-12, pk.Toks, pk.Cur)
+	drawTokens(sf, 16, 36, p.w-12, pk.Toks, pk.Cur, pk.Count)
 	for i, l := range pk.Lines {
 		DrawText(sf, 16, 66+i*12, cutText(l.Text, (p.w-24)/6), colorOf(l.Col), 1)
 	}
@@ -1225,7 +1225,7 @@ func drawSheetSub(sf Canvas, s *wsview.Sub, rowY int) {
 	fillRect(sf, 2, by, xEnd+2, bh, colBoxBg)
 	strokeRect(sf, 2, by, xEnd+2, bh, colTrig)
 	DrawText(sf, 10, by+6, s.Title, colTrig, 1)
-	drawTokens(sf, 12, by+30, xEnd-6, s.Toks, s.Cur)
+	drawTokens(sf, 12, by+30, xEnd-6, s.Toks, s.Cur, s.Count)
 	for i, l := range s.Lines {
 		DrawText(sf, 12, by+62+i*12, l.Text, colorOf(l.Col), 1)
 	}
