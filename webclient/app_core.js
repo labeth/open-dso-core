@@ -727,13 +727,22 @@ const FRAME_WAIT_MS = 12000;
 // TRLC-LINKS: REQ-DSO-303
 function within(ms) { return typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}; }
 
+// readStatus reads the scope's status; an error reply is no status, whatever
+// its body holds.
+// TRLC-LINKS: REQ-DSO-303
+async function readStatus() {
+  const r = await fetch("/api/status", within(STATUS_WAIT_MS));
+  if (!r.ok) throw new Error("http " + r.status);
+  return r.json();
+}
+
 let pollTimer = 0, pollBusy = false, pollKick = false;
 // TRLC-LINKS: REQ-DSO-023
 async function pollStatus() {
   if (superseded) return; // taken over by another browser; stop loading the device
   clearTimeout(pollTimer);
   pollBusy = true; pollKick = false;
-  try { st = await (await fetch("/api/status", within(STATUS_WAIT_MS))).json(); capsFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow(); }
+  try { st = await readStatus(); capsFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow(); }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
   pollBusy = false;
   // While a SINGLE is armed or the device is loading, poll fast so the self-stop

@@ -27,7 +27,7 @@ $("single").onclick = async () => {
   let n = 0;
   // TRLC-LINKS: REQ-DSO-204
   const chk = async () => {
-    try { st = await (await fetch("/api/status")).json(); applyStatus(); } catch (e) {}
+    try { st = await readStatus(); applyStatus(); } catch (e) {}
     if (st && st.running && st.single && n++ < 50) setTimeout(chk, 200);
   };
   setTimeout(chk, 200);

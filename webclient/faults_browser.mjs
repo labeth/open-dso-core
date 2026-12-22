@@ -39,6 +39,14 @@ add("hang", async (t, { page }) => {
   t.ok(await page.evaluate((s) => !document.body.classList.contains("is-stale") && frame.seq !== s, seq), "and the page picks the scope up again when it is back");
 });
 
+add("status500", async (t, { page, pageErrors }) => {
+  const before = await page.evaluate(() => st.tdiv_s);
+  await page.route("**/api/status", (r) => r.fulfill({ status: 500, json: { ok: false, err: "busy" } }));
+  await page.waitForTimeout(2500 * SLOW);
+  t.ok(await page.evaluate((b) => st && st.tdiv_s === b, before), "an error reply does not replace the scope's status");
+  t.ok(!pageErrors.length, "and nothing throws " + pageErrors.slice(0, 2).join(" | "));
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
