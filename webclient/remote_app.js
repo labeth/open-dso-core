@@ -1703,6 +1703,15 @@
 
   // ---- start -----------------------------------------------------------------------------------
 
+  // wearSkin puts the scope's colour skin on the page (tokens.css); Night is the page without one.
+  // TRLC-LINKS: REQ-DSO-323
+  function wearSkin() {
+    const d = panel().Display, root = document.documentElement, name = (d && d.Skin) || "";
+    if (!d || name === (root.dataset.skin || "")) return;
+    if (name) root.dataset.skin = name; else delete root.dataset.skin;
+    document.querySelector('meta[name="theme-color"]').content = name ? getComputedStyle(root).getPropertyValue("--bg").trim() : "#0b0f14";
+  }
+
   RN.on((what) => {
     if (what === "online") { renderBanner(); return; }
     if (what.indexOf("notice:") === 0) {
@@ -1711,6 +1720,7 @@
       return;
     }
     if (what === "history") { badge(); if (S.tab === "hist") renderHist(); renderBar(); return; }
+    wearSkin();
     renderDock();
     refreshAll();
     if (what === "model" && S.tab === "menus" && !V.menus.querySelector(".list,.tabs")) renderMenus();

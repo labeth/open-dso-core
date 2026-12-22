@@ -35,8 +35,8 @@ function drawZones(g) {
   for (const z of zm.zones) {
     const r = zmZoneToRect(z);
     if (!r) continue;
-    g.fillStyle = z.avoid ? "rgba(240,80,80,0.13)" : "rgba(80,220,120,0.13)";
-    g.strokeStyle = z.avoid ? "rgba(240,80,80,0.6)" : "rgba(80,220,120,0.6)";
+    g.fillStyle = hexA(z.avoid ? ink("dec-bad", "#f05050") : ink("dec-good", "#50dc78"), 0.13);
+    g.strokeStyle = hexA(z.avoid ? ink("dec-bad", "#f05050") : ink("dec-good", "#50dc78"), 0.6);
     g.fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
     g.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
   }
@@ -44,7 +44,7 @@ function drawZones(g) {
     const x0 = Math.min(zm.drawA.x, zm.drawB.x) * CW, x1 = Math.max(zm.drawA.x, zm.drawB.x) * CW;
     const y0 = Math.min(zm.drawA.y, zm.drawB.y) * CH, y1 = Math.max(zm.drawA.y, zm.drawB.y) * CH;
     g.setLineDash([4, 4]);
-    g.strokeStyle = "rgba(80,220,120,0.9)";
+    g.strokeStyle = hexA(ink("dec-good", "#50dc78"), 0.9);
     g.strokeRect(x0, y0, x1 - x0, y1 - y0);
     g.setLineDash([]);
   }
@@ -63,7 +63,7 @@ function drawZones(g) {
       const dt = mg ? (fr * (frame.cols - 1) - frame.edge_frac * frame.cols) * frame.col_span_s / frame.cols : 0;
       js[k] = Math.round(mg ? dt / mg.sample_s + zm.mask.posFrac * win : fr * (win - 1));
     }
-    g.strokeStyle = "rgba(242,166,59,0.55)";
+    g.strokeStyle = hexA(ink("warn", "#f2a63b"), 0.55);
     for (const env of [zm.mask.lo, zm.mask.hi]) {
       g.beginPath();
       let started = false;
@@ -80,7 +80,7 @@ function drawZones(g) {
     const span = view.win.b - view.win.a || 1;
     const x = (zm.failMark.frac - view.win.a) / span * CW;
     const y = yFor(zm.failMark.code, 1);
-    g.strokeStyle = "#f05050";
+    g.strokeStyle = ink("dec-bad", "#f05050");
     g.lineWidth = 2 * dpr;
     g.beginPath(); g.arc(x, y, 9 * dpr, 0, 2 * Math.PI); g.stroke();
     g.lineWidth = dpr;

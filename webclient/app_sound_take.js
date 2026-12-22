@@ -98,7 +98,7 @@ function sndTakeRender(g, W, H, d) {
   lo -= pad; hi += pad;
   // TRLC-LINKS: REQ-DSO-275
   const yOf = (val) => waveH - (val - lo) / (hi - lo) * waveH;
-  g.strokeStyle = "#182430"; g.lineWidth = 1;
+  g.strokeStyle = ink("card-grid"); g.lineWidth = 1;
   for (let k = 1; k < 10; k++) { g.beginPath(); g.moveTo(k * W / 10, 0); g.lineTo(k * W / 10, waveH); g.stroke(); }
   if (lo < 0 && hi > 0) { g.beginPath(); g.moveTo(0, yOf(0)); g.lineTo(W, yOf(0)); g.stroke(); }
   for (const ch of [1, 0]) {
@@ -153,10 +153,10 @@ function sndTakeRender(g, W, H, d) {
     g.fillStyle = CURCOL; g.fillText(k ? "B" : "A", x + 3 * d, waveH - 16 * d);
   });
   // Listen's place in the take
-  if (snd.audio.on && snd.play.on) { const x = xOf(snd.play.pos); g.fillStyle = "#ffffff"; g.fillRect(x, 0, d, H); }
+  if (snd.audio.on && snd.play.on) { const x = xOf(snd.play.pos); g.fillStyle = ink("cursor", "#ffffff"); g.fillRect(x, 0, d, H); }
   // where the window sits in the take
-  g.fillStyle = "#24364a"; g.fillRect(0, H - 2 * d, W, 2 * d);
-  g.fillStyle = "#7c8894"; g.fillRect(v.from / t.n * W, H - 2 * d, Math.max(2 * d, v.span / t.n * W), 2 * d);
+  g.fillStyle = ink("grid", "#24364a"); g.fillRect(0, H - 2 * d, W, 2 * d);
+  g.fillStyle = ink("dec-gap"); g.fillRect(v.from / t.n * W, H - 2 * d, Math.max(2 * d, v.span / t.n * W), 2 * d);
   $("sndViewSub").textContent = `${{ stop: "STOP", single: "SINGLE", normal: "NORMAL" }[t.why] || t.why} take ${(t.n / t.rate).toFixed(2)} s` +
     (t.hasTrig ? ` · trigger C${t.trigCh + 1} ${t.trigRising ? "rising" : "falling"} ${eng(t.trigV, "V")} (FPGA edge)` : "") +
     ` · view ${eng(v.span / t.rate, "s")} · drag/Shift+wheel scroll, wheel zoom, click A, Shift-click B, double-click all`;

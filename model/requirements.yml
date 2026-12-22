@@ -5553,3 +5553,38 @@ requirements:
     same columns for a 3- and a 6-digit frame count; a panel test presses DISPLAY and sees the plot take 800 x 480
     pixels, presses it again and sees the frame back, with no acquisition request made.
   notes: Added on the owner's review of the frame on the SDS1102CML+ (2026-12-22).
+- id: REQ-DSO-322
+  title: Selectable colour skins
+  text: The instrument shall draw its LCD and its web page in the colour skin chosen in the SYS tab's Colours row, one
+    of Night (the power-on skin), Day, High contrast, Dark room and Colour-blind, apply a choice at the next picture,
+    keep it over a restart as an instrument preference that a saved setup and Default Setup leave as it is, and let
+    the web page read and set the same setting.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  - FU-DSO-PANEL
+  - FU-DSO-WEBCLIENT
+  verificationMethods:
+  - test
+  verificationCriteria: Every skin's text, traces, badges and grid meet the contrast floors of the palette test; the
+    frame's scenes rendered in each skin hold no ground colour of Night that the skin replaces; a panel test sets the
+    row, saves, restores and runs Default Setup; a page test follows a skin set on the scope and sets one.
+  notes: Added on the owner's request for night, day and high contrast colours (2026-12-22).
+- id: REQ-DSO-323
+  title: A skin changes colours only
+  text: The instrument shall keep the place, the size and the content of everything on its LCD the same in every
+    colour skin.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: Every scene draws the same texts at the same places in every skin, and the layout sweep passes
+    in every skin.
+  notes: Added on the owner's request for night, day and high contrast colours (2026-12-22).

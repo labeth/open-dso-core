@@ -75,22 +75,12 @@ const dcfg = {
   // the transcript. captures[] holds {seq,t,reason,text,snap}; reviewIdx pins one.
   watch: false, watchErr: true, watchMatch: "", captures: [], reviewIdx: -1, lastCapKey: "",
 };
-const DECCOL = {
-  start: "#3fb950", stop: "#e8604c", addr: "#b98cff", rw: "#8fa6b8",
-  ack: "#3fb950", nak: "#e8604c", data: "#35c8e8",
-  "frame-error": "#e8604c", "parity-error": "#f5a24c", gap: "#7c8894", idle: "#3a444e",
-  // new decoders: SENT (sync/crc/pause), CAN (sof/id/rtr/ide/dlc/crc)
-  sync: "#3fb950", crc: "#b98cff", pause: "#7c8894",
-  sof: "#3fb950", id: "#b98cff", rtr: "#8fa6b8", ide: "#8fa6b8", dlc: "#f5a24c",
-};
+const DECCOL = {}; // a decode token's colour by its kind (skinInks)
 
 const css = getComputedStyle(document.body);
-const C1COL = css.getPropertyValue("--c1").trim();
-const C2COL = css.getPropertyValue("--c2").trim();
-const CURCOL = css.getPropertyValue("--cursor").trim();
-const MATHCOL = css.getPropertyValue("--math").trim();
-const TRIGCOL = css.getPropertyValue("--trigger").trim();
-const SRCOL = css.getPropertyValue("--sr").trim() || "#35c8e8"; // super-res overlay (shared with the LCD)
+// the canvases' colours, read from the skin worn (app_skin.js, skinInks)
+let C1COL, C2COL, CURCOL, MATHCOL, TRIGCOL, SRCOL;
+let FFTCUR, FFTMARK, GRIDMINOR, TRIGLEVEL, TRIGZERO, GRIDCOL, AXISCOL, DIMCOL;
 
 // ---- responsive canvas ----
 // TRLC-LINKS: REQ-DSO-204
@@ -190,7 +180,7 @@ const refs = { A: null, B: null };
 // srModel is the super-res model fit, overlaid in REF B's colour (a page
 // overlay of the stack, not a reference: Reset removes it).
 let srModel = null;
-const REFCOL = { A: css.getPropertyValue("--ref-a").trim() || "#b48ead", B: css.getPropertyValue("--ref-b").trim() || "#a3be8c" };
+const REFCOL = {};
 
 
 
@@ -211,7 +201,7 @@ const fftCh = { 1: { peaks: [], sel: [], selIdx: new Set() }, 2: { peaks: [], se
 let maxPeaks = 8;
 // Distinct palettes so a channel's selected-component overlays are attributable
 // on the waveform: C1 warm, C2 cool.
-const COMPCOLS = { 1: ["#ff9f1c", "#ffe14f", "#35c8e8", "#ffb86b", "#ffd24f"], 2: ["#ff7ac8", "#8cff5a", "#b98cff", "#ff9ed8", "#6bffb8"] };
+const COMPCOLS = { 1: [], 2: [] };
 // Recompute one channel's peaks + re-anchor its selection to the nearest current
 // peak (tracks drift, dedupes, keeps a freq whose peak momentarily vanished).
 // Returns that channel's spectrum, or null if the channel is off/absent/flat.
@@ -416,13 +406,6 @@ let ejBigKind = "eye";
 // ---- Bode / Frequency-Response-Analysis (engine-accumulated; this is the
 // control + render surface) ------------------------------------------------
 const bode = { armed: false, lastN: -1, timer: 0, pending: null, pendingCh: null };
-const FFTCUR = css.getPropertyValue("--fft-cursor").trim() || "#71ebd0", FFTMARK = css.getPropertyValue("--fft-mark-bg").trim() || "#14423d";
-const GRIDMINOR = css.getPropertyValue("--grid-minor").trim() || "#4e6378";
-const TRIGLEVEL = css.getPropertyValue("--trig-level").trim() || "#76532f";
-const TRIGZERO = css.getPropertyValue("--trig-zero").trim() || "#885827";
-const GRIDCOL = css.getPropertyValue("--grid").trim() || "#243";
-const AXISCOL = css.getPropertyValue("--axis").trim() || "#456";
-const DIMCOL = css.getPropertyValue("--dim").trim() || "#9ab";
 
 // ---- Spectrogram ("FFT over time") waterfall ------------------------------
 const spg = { armed: false, sg: null, lastSeq: -1, ch: 1 };

@@ -522,7 +522,7 @@ func fillTri(sf Canvas, x, y, h int, c Color) {
 }
 
 // colMask is the mask/zone overlay colour — dim steel blue, under the traces.
-var colMask = rgb(90, 120, 160)
+var colMask Color
 
 // drawZoneMask overlays the installed zones (edge-anchored rectangles) and the
 // mask envelope boundaries, mapped with the SAME window mapping as drawTrace

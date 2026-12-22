@@ -183,7 +183,7 @@ func drawPacketTint(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 }
 
 // cTint is the selected packet's interval.
-var cTint = blend(tok("plot"), tok("pick-edge"), 5)
+var cTint Color
 
 // shGridX is division line c's column: the column a trace's edge at that
 // division falls in, so an edge on a division covers the line.
@@ -842,11 +842,18 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 // navInside and navDim are the navigator's colours: the bracket's tint, and
 // the channels' outside it.
 var (
-	navInside  = blend(tok("plot"), tok("nav-fill"), 2)
-	navDim     = navShades(9)
-	navPend    = navShades(8)
-	navPendOut = navShades(12)
+	navInside                   Color
+	navDim, navPend, navPendOut [MaxChans]Color
 )
+
+// plotColours are the plot's mixed colours in the skin shown (setSkin).
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
+func plotColours() {
+	cTint = blend(tok("plot"), tok("pick-edge"), 5)
+	navInside = blend(tok("plot"), tok("nav-fill"), 2)
+	navDim, navPend, navPendOut = navShades(9), navShades(8), navShades(12)
+	shRefCols = [2]Color{tok("ref"), blend(tok("plot"), tok("ref"), 9)}
+}
 
 // navShades are the channels' colours k fifteenths into the shade.
 // TRLC-LINKS: REQ-DSO-021
@@ -938,7 +945,7 @@ func drawFFTMargins(sf, pw Canvas, p plotArea, f *sample.Frame, hud HUD, g shell
 }
 
 // The references' colours: A violet, B a greyer one.
-var shRefCols = [2]Color{cRef, blend(cPlot, cRef, 9)}
+var shRefCols [2]Color
 
 // The references' dashes, in columns.
 const shRefOn, shRefOff = 6, 4

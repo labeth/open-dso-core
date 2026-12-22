@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
@@ -2071,8 +2072,28 @@ func fileRows() []*row {
 
 var guideNames = []string{"This workspace", "Sheets", "Knobs, lamps"}
 
+// skinOpts are the Colours row's choices: the shared palette's skins.
+// TRLC-LINKS: REQ-DSO-322
+func skinOpts() []opt {
+	o := make([]opt, len(design.Skins))
+	for i, s := range design.Skins {
+		o[i] = opt{i, s.Label}
+	}
+	return o
+}
+
+// skinName is skin n's name as the settings file and the status keep it, ""
+// for the default.
+// TRLC-LINKS: REQ-DSO-322
+func skinName(n int) string {
+	if n <= 0 || n >= len(design.Skins) {
+		return ""
+	}
+	return design.Skins[n].Name
+}
+
 // sysRows are the SYS tab's rows.
-// TRLC-LINKS: REQ-DSO-212
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-322
 func sysRows() []*row {
 	help := &row{
 		id: "sys.help", label: "Help", kind: wsview.Action,
@@ -2125,6 +2146,19 @@ func sysRows() []*row {
 		},
 	}
 	remote.def = func(c *Controller) error { return remote.set(c, 1) }
+	colours := &row{
+		id: "sys.skin", label: "Colours", kind: wsview.Enum,
+		help: "The colours of this screen and the web page. Day is for a bright room, Dark room for a dim one; the layout stays.",
+		opts: staticOpts(skinOpts()),
+		get:  func(s *sv) int { return s.skin },
+		set: func(c *Controller, v int) error {
+			c.mu.Lock()
+			c.skin = v
+			c.mu.Unlock()
+			return nil
+		},
+	}
+	colours.def = func(c *Controller) error { return colours.set(c, 0) }
 	saver := &row{
 		id: "sys.saver", label: "Screen saver", kind: wsview.Enum,
 		help:  "With no input this long, only a small live scope drifts over black, so nothing burns in. A key wakes it.",
@@ -2153,5 +2187,5 @@ func sysRows() []*row {
 		},
 	}
 	off.def = func(c *Controller) error { return off.set(c, defOffMin) }
-	return []*row{help, printRow, auto, def, remote, saver, off, bootRow()}
+	return []*row{help, printRow, auto, def, remote, colours, saver, off, bootRow()}
 }

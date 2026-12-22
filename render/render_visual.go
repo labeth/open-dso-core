@@ -26,8 +26,23 @@ const kindData = "data"
 // visTop is the picture's first row: under the status line.
 const visTop = 14
 
-// visChColours colour MIDI's sixteen channels (the web's colours).
-var visChColours = [16]Color{
+// visChColours colour MIDI's sixteen channels in the skin shown.
+var visChColours [16]Color
+
+// visualColours are visChColours in the skin shown (setSkin): darker on a
+// light ground.
+// TRLC-LINKS: REQ-DSO-281, REQ-DSO-322
+func visualColours() {
+	for i, c := range visChBase {
+		if skin.light {
+			c = blend(c, RGB(0, 0, 0), 6)
+		}
+		visChColours[i] = picture(c)
+	}
+}
+
+// visChBase colour MIDI's sixteen channels (the web's colours).
+var visChBase = [16]Color{
 	rgb(79, 195, 247), rgb(255, 183, 77), rgb(129, 199, 132), rgb(229, 115, 115), rgb(186, 104, 200), rgb(255, 241, 118),
 	rgb(77, 182, 172), rgb(240, 98, 146), rgb(149, 117, 205), rgb(161, 136, 127), rgb(174, 213, 129), rgb(100, 181, 246),
 	rgb(255, 138, 101), rgb(144, 164, 174), rgb(220, 231, 117), rgb(121, 134, 203),
@@ -236,13 +251,13 @@ func visDrawMIDI(sf Canvas, a visArea, spans []decode.Span) string {
 		}
 	}
 	// the keys: white, then black over them; pressed ones in their channel's colour
-	fillRect(sf, 0, keyTop, a.w, kbH, rgb(42, 42, 42))
+	fillRect(sf, 0, keyTop, a.w, kbH, picture(rgb(42, 42, 42)))
 	for n := lo; n <= hi; n++ {
 		if black(n) {
 			continue
 		}
 		x, w, _ := keyX(n)
-		c := rgb(243, 241, 234)
+		c := picture(rgb(243, 241, 234))
 		if ch, ok := lit[n]; ok {
 			c = visChColours[ch&15]
 		}
@@ -317,7 +332,7 @@ func visDrawDMX(sf Canvas, a visArea, spans []decode.Span) string {
 		if i+1 < len(pkt) {
 			if v := pkt[i+1]; v > 0 {
 				bh := (ch - 2) * v / 255
-				fillRect(sf, x+1, y+ch-1-bh, cw-2, bh, rgb(uint8(60+v*7/10), uint8(120+v/4), uint8(230-v/2))) //nolint:gosec // v is a DMX level (Val&0xff): each channel stays in 0..255
+				fillRect(sf, x+1, y+ch-1-bh, cw-2, bh, picture(rgb(uint8(60+v*7/10), uint8(120+v/4), uint8(230-v/2)))) //nolint:gosec // v is a DMX level (Val&0xff): each channel stays in 0..255
 			}
 		}
 		if i%32 == 0 && ch >= 16 {

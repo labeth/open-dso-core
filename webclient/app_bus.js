@@ -194,7 +194,7 @@ function busDrawSel(g, bandY, bandH) {
   if (!busSel || busSel.stale || !frame || !frame.c1 || frame.c1.length !== busSel.n) return;
   const x0 = xForCol(busSel.i0, busSel.n), x1 = xForCol(busSel.i1, busSel.n);
   if (x1 < 0 || x0 > CW) return;
-  g.fillStyle = "rgba(100,214,193,.14)"; g.fillRect(x0, 0, Math.max(dpr, x1 - x0), bandY - 4 * dpr);
+  g.fillStyle = hexA(ink("accent"), .14); g.fillRect(x0, 0, Math.max(dpr, x1 - x0), bandY - 4 * dpr);
   g.strokeStyle = FFTCUR; g.lineWidth = 2 * dpr;
   g.strokeRect(x0 - 2 * dpr, bandY - 4 * dpr, Math.max(4 * dpr, x1 - x0 + 4 * dpr), bandH + 8 * dpr);
   g.lineWidth = dpr;

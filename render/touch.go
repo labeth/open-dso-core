@@ -85,6 +85,8 @@ type TouchTarget struct {
 // hits (TouchAt).
 // TRLC-LINKS: REQ-DSO-299
 func TouchTargets(m *Metrics, hud HUD) []TouchTarget {
+	useSkin(hud.UI.Layout.Skin)
+	defer skin.RUnlock()
 	out := []TouchTarget{}
 	td := touchDraw{sf: nullCanvas{m: m}, out: &out}
 	td.chrome(nil, hud, false)
@@ -412,7 +414,7 @@ func (t touchDraw) topBar(f *sample.Frame, hud HUD, live bool) {
 	if hud.Counter != "" {
 		DrawText(t.sf, r.Max.X+8, 24, cutText(hud.Counter, max(0, (sm.W-100-r.Max.X)/6)), colInfo, 1)
 	}
-	DrawStatusSlot(t.sf, hud)
+	drawStatusSlot(t.sf, hud)
 	DrawTextRight(t.sf, sm.W-6, 15, wsview.Names[clampI(int(hud.UI.WS), 0, wsview.Count-1)], colTrig, 2)
 }
 

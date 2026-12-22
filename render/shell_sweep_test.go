@@ -276,9 +276,15 @@ func sweepState(rng *rand.Rand, f *sample.Frame, h *render.HUD) string {
 // TRLC-LINKS: REQ-DSO-321
 func TestSweepStates(t *testing.T) {
 	w := newSweeper()
-	rng := rand.New(rand.NewSource(1)) //nolint:gosec // a repeatable sweep
+	w.sweep(rand.New(rand.NewSource(1)), 1500, 0) //nolint:gosec // a repeatable sweep
+	w.report(t)
+}
+
+// sweep checks n random states of the panel in a skin.
+// TRLC-LINKS: REQ-DSO-321, REQ-DSO-323
+func (w *sweeper) sweep(rng *rand.Rand, n, skin int) {
 	scenes := rendertest.ShellScenes()
-	for i := range 1500 {
+	for i := range n {
 		s := scenes[0]
 		if i%2 == 1 {
 			s = scenes[rng.Intn(len(scenes))]
@@ -304,7 +310,7 @@ func TestSweepStates(t *testing.T) {
 		if s.HUD.UI.Layout.Focus = rng.Intn(3) == 0; s.HUD.UI.Layout.Focus {
 			state = "FOCUS " + state
 		}
+		s.HUD.UI.Layout.Skin = skin
 		w.check(state, &f, s.HUD)
 	}
-	w.report(t)
 }

@@ -52,10 +52,10 @@ WS_HOOKS.push({
 function drawMiniTrace() {
   const cv = $("tracecv");
   if (!fitCanvas(cv)) return;
-  const g = glCardCtx(cv, "#05080c");
+  const g = glCardCtx(cv, ink("card"));
   if (!g) return;
   const W = cv.width, H = cv.height;
-  g.strokeStyle = "#182430"; g.lineWidth = 1;
+  g.strokeStyle = ink("card-grid"); g.lineWidth = 1;
   for (let i = 1; i < 10; i++) { const x = Math.round(i * W / 10) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
   for (let i = 1; i < 8; i++) { const y = Math.round(i * H / 8) + 0.5; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
   const f = frame;

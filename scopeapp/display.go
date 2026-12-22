@@ -395,7 +395,7 @@ type renderSig struct {
 	extra uint64
 }
 
-// statusSlot is what the top bar's status slot shows (render.DrawStatusSlot).
+// statusSlot is what the top bar's status slot shows (render.RedrawStatusSlot).
 type statusSlot struct {
 	busy       string
 	pct, phase int
