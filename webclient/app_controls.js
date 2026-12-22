@@ -27,7 +27,7 @@ $("single").onclick = async () => {
   let n = 0;
   // TRLC-LINKS: REQ-DSO-204
   const chk = async () => {
-    try { st = await (await fetch("/api/status")).json(); applyStatus(); } catch (e) {}
+    try { st = await readStatus(); applyStatus(); } catch (e) {}
     if (st && st.running && st.single && n++ < 50) setTimeout(chk, 200);
   };
   setTimeout(chk, 200);
@@ -64,17 +64,30 @@ function wireStepper(id, step) {
 wireStepper("tdiv", (dir) => stepSelect($("tdiv"), dir, "tdiv"));
 // 50 % and Force are the front panel's keys: one implementation, on the device.
 // TRLC-LINKS: REQ-DSO-204
-async function panelPress(name) {
+async function panelPress(name) { return (await panelAsk(name)).ok; }
+// panelAsk presses a front panel key: none tells a scope without that key. A
+// refusal, a lost answer and a scope not connected are said here, as a
+// setting's are, and are no missing key.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-301, REQ-DSO-302
+async function panelAsk(name) {
+  const el = pendRecent();
+  if (shell.stale) { shellRefuse(el, NOT_SENT); return { ok: false }; }
+  let j = null, status = 0;
   try {
-    const r = await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ button: name }) });
-    const j = await r.json();
-    kickStatus();
-    return !!(j && j.ok);
-  } catch (e) { return false; }
+    const r = await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ button: name }), ...within(WRITE_WAIT_MS) });
+    status = r.status;
+    j = await r.json();
+  } catch (e) { j = null; }
+  kickStatus();
+  if (j && j.ok) return { ok: true };
+  const why = j && (j.err || j.error);
+  if (status === 404 || (j && (!why || why === "no panel"))) return { ok: false, none: true };
+  if (why) shellRefuse(el, why); else shellLost(el);
+  return { ok: false };
 }
 // TRLC-LINKS: REQ-DSO-204
 $("set50").onclick = async () => {
-  if (await panelPress("set50")) return;
+  if (!(await panelAsk("set50")).none) return;
   // No panel (bench server): place the level at the source's mid-swing here.
   const m = frame && frame["m" + trigChan()];
   if (!m || !(m.vmax > m.vmin)) { toast("50 %: no signal on the trigger source", "warn"); return; }
@@ -83,7 +96,7 @@ $("set50").onclick = async () => {
   sendTrigLevel(mid); redraw();
 };
 // TRLC-LINKS: REQ-DSO-204
-$("force").onclick = async () => { if (!(await panelPress("force"))) toast("Force trigger is not available on this server", "warn"); };
+$("force").onclick = async () => { if ((await panelAsk("force")).none) toast("Force trigger is not available on this server", "warn"); };
 // Zoom about the trigger: the client-side window, the same one wheel and box
 // zoom move (the hardware timebase is untouched).
 // TRLC-LINKS: REQ-DSO-202
@@ -120,12 +133,8 @@ async function sendChan(control, n, value) {
 // sendBody posts one /api/set body as it is and says a refusal.
 // TRLC-LINKS: REQ-DSO-204
 async function sendBody(body, what) {
-  if (autosetBusy && !await autosetDone) return { ok: false };
-  try {
-    const r = await (await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
-    kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
-    return r;
-  } catch (e) { return { ok: false }; }
+  if (autosetBusy && !await autosetDone) return { ok: false, err: AUTOSET_FAILED };
+  return postSet(body);
 }
 
 // sendTrigLevel sets the trigger level, tipVolts at the source's probe tip.
@@ -210,13 +219,13 @@ $("ttype").onchange = () => { send("trigtype", +$("ttype").value); if (st) st.tr
 let qualifierQueue = Promise.resolve(), qualifierPending = 0;
 // TRLC-LINKS: REQ-DSO-023
 function sendParams(control, extra) {
-  const body = JSON.stringify(Object.assign({ control, value: 0 }, extra));
+  const body = JSON.stringify({ control, value: 0, ...extra });
   qualifierPending++;
   // Each edit contains the entire qualifier group. Preserve edit order so an
   // earlier request cannot overwrite the last condition/limit the user chose.
   const request = qualifierQueue.then(() => fetch("/api/set", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body,
-  })).catch(() => {}).finally(() => { qualifierPending--; });
+    method: "POST", headers: { "Content-Type": "application/json" }, body, ...within(20000),
+  })).then((r) => r.json()).catch(() => ({ ok: false })).finally(() => { qualifierPending--; });
   qualifierQueue = request;
   return request;
 }
@@ -250,15 +259,38 @@ $("curVolt").onclick = () => curSet("v");
 // TRLC-LINKS: REQ-DSO-204
 $("freeze").onclick = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); pollWake(); };
 
-// TRLC-LINKS: REQ-DSO-069
-$("ePNG").onclick = () => {
+// plotPicture is the plot as shown: the traces, and the axes' numbers and the
+// badges in its margins, which are page elements over and beside the canvas.
+// TRLC-LINKS: REQ-DSO-314
+function plotPicture() {
   // The scope is a WebGL canvas without preserveDrawingBuffer, so its buffer is
-  // cleared after compositing — repaint synchronously in THIS tick so toDataURL
+  // cleared after compositing — repaint synchronously in THIS tick so drawImage
   // reads a live frame instead of a blank buffer.
   redraw();
+  const wrap = $("plotwrap").getBoundingClientRect(), r = scope.getBoundingClientRect(), k = CW / r.width;
+  const cv = document.createElement("canvas"), g = cv.getContext("2d");
+  cv.width = Math.round(wrap.width * k); cv.height = Math.round(wrap.height * k);
+  g.fillStyle = getComputedStyle($("plotwrap")).backgroundColor;
+  g.fillRect(0, 0, cv.width, cv.height);
+  g.drawImage(scope, Math.round((r.left - wrap.left) * k), Math.round((r.top - wrap.top) * k));
+  g.textBaseline = "middle"; g.textAlign = "center";
+  for (const e of document.querySelectorAll("#rulers .ru, #rulers i, #marks > .mk")) {
+    const b = e.getBoundingClientRect();
+    if (!b.width || !e.textContent) continue;
+    const c = getComputedStyle(e), x = (b.left - wrap.left) * k, y = (b.top - wrap.top) * k, w = b.width * k, h = b.height * k;
+    if (c.visibility === "hidden") continue;
+    if (e.classList.contains("mk")) { g.fillStyle = c.backgroundColor; g.fillRect(x, y, w, h); }
+    g.fillStyle = c.color;
+    g.font = `${c.fontWeight} ${parseFloat(c.fontSize) * k}px ${c.fontFamily}`;
+    g.fillText(e.textContent, x + w / 2, y + h / 2);
+  }
+  return cv;
+}
+// TRLC-LINKS: REQ-DSO-069
+$("ePNG").onclick = () => {
   const a = document.createElement("a");
   a.download = "scope-" + (frame ? frame.seq : 0) + ".png";
-  a.href = scope.toDataURL("image/png"); a.click();
+  a.href = plotPicture().toDataURL("image/png"); a.click();
 };
 // TRLC-LINKS: REQ-DSO-069
 $("eCSV").onclick = () => {
@@ -350,7 +382,9 @@ $("ePrint").onclick = async () => {
   // TRLC-LINKS: REQ-DSO-069
   const notice = async () => { try { return ((await (await fetch("/api/status")).json()).panel || {}).Notice || ""; } catch (e) { return null; } };
   const before = await notice();
-  if (!(await panelPress("print"))) { toast("Device screenshot is not available on this server", "warn"); return; }
+  const asked = await panelAsk("print");
+  if (asked.none) toast("Device screenshot is not available on this server", "warn");
+  if (!asked.ok) return;
   toast("The scope is saving a screenshot of its screen (PRINT)");
   // The scope names the file it saved, or says why not, on its own screen:
   // say it here too, not just "saving".
@@ -486,6 +520,6 @@ function updateTriggerQualifiers(q) {
     const el = $(id);
     // written only when it differs (loosely: the input reads back a string):
     // every status carries the qualifiers
-    if (el && document.activeElement !== el && !(el._userAt && performance.now() - el._userAt < 1500) && Number.isFinite(value) && el.value != value) el.value = value; // eslint-disable-line eqeqeq
+    if (el && !held(el) && Number.isFinite(value) && el.value != value) el.value = value; // eslint-disable-line eqeqeq
   }
 }

@@ -130,8 +130,8 @@ function sndTakeReport(rep) {
   snd.settings = Object.assign(snd.settings, s);
   const set = snd.settings;
   // A control being typed into keeps what is typed.
-  if (document.activeElement !== $("sndA4")) $("sndA4").value = set.a4;
-  if (document.activeElement !== $("sndGateV")) $("sndGateV").value = set.gate_v;
+  if (!held($("sndA4"))) $("sndA4").value = set.a4;
+  if (!held($("sndGateV"))) $("sndGateV").value = set.gate_v;
   $("sndRange").value = set.range || "";
   $("sndRef").value = set.ref;
   $("sndGate").value = String(set.gate);

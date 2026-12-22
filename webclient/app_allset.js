@@ -222,7 +222,13 @@ function allBuild() {
     `<button type="button" class="xs" id="allSave">Save</button><button type="button" class="xs" id="allRecall">Recall</button></span></div></div>`;
   list.appendChild(sec);
   // TRLC-LINKS: REQ-DSO-219
-  $("allSave").onclick = () => setupOp("save", +$("allSlot").value);
+  $("allSave").onclick = () => {
+    // through the Setups editor: it shows the slots, and an occupied one is
+    // replaced only after its review
+    openEditor("p-setups", $("setupsBtn"));
+    setupsPick(+$("allSlot").value, false);
+    return setupsSave();
+  };
   // TRLC-LINKS: REQ-DSO-219
   $("allRecall").onclick = () => setupOp("recall", +$("allSlot").value);
   syncMirrors();
@@ -278,6 +284,8 @@ function allToggle(force) {
   const open = force === undefined ? $("allcol").hidden : !!force;
   if (open && !allBuilt) allBuild();
   $("allcol").hidden = !open; $("allgut").hidden = !open;
+  document.body.classList.toggle("alldock", open);
+  shellHoldNone(); // the toolbar's readings take their room anew
   $("allBtn").classList.toggle("on", open);
   $("allBtn").setAttribute("aria-pressed", String(open));
   if (open) { allFit(); syncMirrors(); $("allFilter").focus(); }
@@ -550,11 +558,12 @@ $("defaultBtn").onclick = () => setupsConfirm("default",
   "Return the instrument to its power-on settings? Every current setting (timebase, channels, trigger, acquisition) is replaced. Saved slots are kept.", "Default setup");
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-302
 async function defaultSetup() {
-  if (await panelPress("defaultsetup")) {
+  const asked = await panelAsk("defaultsetup");
+  if (asked.ok) {
     for (const el of document.querySelectorAll("[id]")) if (el._userAt) el._userAt = 0;
     setupsSay("Default setup applied: the power-on settings are restored.");
     setTimeout(goHome, 400);
     if (typeof stFollowScope === "function") stFollowScope(); // the match it cleared, not this page's
-  } else setupsSay("Default setup is not available on this scope.", true);
+  } else setupsSay(asked.none ? "Default setup is not available on this scope." : "Default setup was not applied.", true);
   $("defaultBtn").focus();
 }

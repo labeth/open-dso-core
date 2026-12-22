@@ -147,7 +147,7 @@ function stMatchSig(p) { return JSON.stringify([p.bytes || [], p.pattern || [], 
 // TRLC-LINKS: REQ-DSO-206, REQ-DSO-229
 function stShowClock(hz, text) {
   const el = $("dsClock");
-  if (!el || document.activeElement === el) return;
+  if (!el || held(el)) return;
   const v = hz > 0 ? String(+(hz / 1e6).toPrecision(9)) : "";
   if (el.value !== v) el.value = v;
   if (text !== undefined) el.placeholder = hz > 0 ? "" : text;
@@ -207,8 +207,7 @@ function stAdopt() {
     if (stOwn && stLastSig && sig !== stLastSig) stOwn = false;
     stLastSig = sig;
     if (stOwn) return;
-    const a = document.activeElement;
-    if (a && (a.id === "stBytes" || a.id === "stAddr" || (a.closest && a.closest("#stRW")))) return;
+    if (held($("stBytes")) || held($("stAddr")) || held($("stRW"))) return;
     stScopeProto = p.proto || 0;
     $("stBytes").value = stMatchText(p);
     $("stAddr").value = p.addr >= 0 ? p.addr.toString(16).toUpperCase().padStart(2, "0") : "";

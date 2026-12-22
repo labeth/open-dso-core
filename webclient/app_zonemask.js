@@ -402,14 +402,14 @@ setInterval(() => {
   // the scope's mask is no longer the one this page installed: cleared or
   // replaced on the LCD, by a phone, COMPARE's master or another page (its
   // count moved past ours), or the app restarted (its count stays behind
-  // ours past a status poll). Let it go here rather than install it again at
+  // ours in a status asked for since: a slow one may be older than the mask). Let it go here rather than install it again at
   // the next V/div or offset change.
   const zmm = zm.mask, g = st.mask_gen || 0;
-  if (zmm && !zmm.inflight && typeof zmm.gen === "number" && (g > zmm.gen || (g < zmm.gen && Date.now() - zmm.genAt > 3000))) zmLetGo();
+  if (zmm && !zmm.inflight && typeof zmm.gen === "number" && (g > zmm.gen || (g < zmm.gen && statusAsked > zmm.genAt))) zmLetGo();
   // the test mode and the mask as the scope has them, set on the LCD, a phone or another page
   // (not for 3 s after a pick here: the status poll may still show the mode before it)
   const mode = String(st.mask_mode || 0), z = $("zmMode"), picked = typeof performance !== "undefined" && z._userAt && performance.now() - z._userAt < 3000;
-  if (z.value !== mode && !z.contains(document.activeElement) && !picked) z.value = mode;
+  if (z.value !== mode && !picked) z.value = mode;
   const idle = /^(no mask|mask cleared|the scope's mask was cleared|the scope has a mask|re-anchored)/.test($("zmStats").textContent);
   if (!zm.mask && idle && st.mask_set && !/^the scope has a mask/.test($("zmStats").textContent)) zmStatus("the scope has a mask, built on the LCD, a phone or another page");
   else if (!zm.mask && idle && !st.mask_set && /^the scope has a mask/.test($("zmStats").textContent)) zmStatus("no mask — build one from a clean signal first");
