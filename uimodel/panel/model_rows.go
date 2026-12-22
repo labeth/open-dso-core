@@ -2132,6 +2132,9 @@ func lookRows() []*row {
 		opts: staticOpts(labelOpts(faces)),
 		get:  func(s *sv) int { return s.typeface },
 		long: func(s *sv) string { // the one that goes with the colours, said and never set
+			if !s.frame { // the touch-first layout has its own letters
+				return faces[s.typeface] + " (web page only)"
+			}
 			scheme := design.Skins[s.skin].Scheme
 			own := design.TypefaceIndex(design.SchemeTypefaces[scheme])
 			if own == s.typeface {

@@ -182,6 +182,20 @@ func TestTouchReachesWorkspacesViewsAndSheets(t *testing.T) {
 	}
 }
 
+// The panel's DISPLAY key opens and closes the VIEW tab: this layout has no
+// focus view, and the key would switch one nobody sees.
+// TRLC-LINKS: REQ-DSO-299, REQ-DSO-212
+func TestTouchDisplayKeyOpensTheViewTab(t *testing.T) {
+	r := newTouch(t)
+	for _, open := range []bool{true, false} {
+		press(t, r.c, "display")
+		u := r.c.snap().ui
+		if u.open != open || u.focus || open && sheetTabs[u.tab].id != "view" {
+			t.Fatalf("DISPLAY: sheet open %v on tab %s, focus %v; want open %v", u.open, sheetTabs[u.tab].id, u.focus, open)
+		}
+	}
+}
+
 // COMPARE's button stacks at once on the touch layout, which has no review,
 // so it says that and not "Review master".
 // TRLC-LINKS: REQ-DSO-299, REQ-DSO-218
