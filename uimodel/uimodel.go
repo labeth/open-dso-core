@@ -85,7 +85,7 @@ type Display struct {
 	Zoom             int
 	ZoomOff          float64
 	Persist          bool
-	Skin             string `json:",omitempty"` // the colour skin (design.Skins' name), "" the default
+	Skin             string `json:",omitempty"` // the colour skin (design.Skins' name), "" Leaf in Night
 	Typeface         string `json:",omitempty"` // the typeface (design.Typefaces' name), "" the default
 	FFTSrc           int
 	DecProto         int

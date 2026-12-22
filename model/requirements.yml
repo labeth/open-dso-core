@@ -5557,8 +5557,9 @@ requirements:
   title: Selectable colour scheme, mode and colour-blind traces
   text: The instrument shall draw its LCD and its web page in the colour scheme (Leaf, Flint, Birch, Copper or Fjord),
     in the mode (Night, Day, High contrast or Dark room) and with or without the colour-blind traces that the SYS
-    tab's Colours, Mode and Colour-blind traces rows choose, each on its own, Leaf in Night without them at the first
-    power-on; apply a choice at the next picture; keep a trace's colour the same in every scheme of a mode; keep the
+    tab's Colours, Mode and Colour-blind traces rows choose, each on its own, Flint in Night without them at the
+    first power-on of an 800 x 480 instrument and after a factory reset, Leaf in Night on a larger screen; keep an
+    instrument whose saved settings name no scheme in Leaf in Night; apply a choice at the next picture; keep a trace's colour the same in every scheme of a mode; keep the
     choices over a restart as instrument preferences that a saved setup and Default Setup leave as they are; and let
     the web page read and set the same settings.
   status: approved
@@ -5595,8 +5596,8 @@ requirements:
   notes: Added on the owner's request for night, day and high contrast colours (2026-12-22).
 - id: REQ-DSO-324
   title: Selectable typeface
-  text: The instrument shall draw its LCD's text in the typeface chosen in the SYS tab's Typeface row, one of Standard
-    (the power-on typeface), Mono, Serif, Condensed and Rounded, whatever the colours; apply a choice at the next
+  text: The instrument shall draw its LCD's text in the typeface chosen in the SYS tab's Typeface row, one of Standard,
+    Mono, Serif, Condensed (the power-on typeface of an 800 x 480 instrument) and Rounded, whatever the colours; apply a choice at the next
     picture; keep everything on the screen at its place, and every text as whole, as in Standard; keep a reading's
     digits all as wide; keep the choice over a restart as an instrument preference that a saved setup and Default
     Setup leave as it is; say which typeface goes with the colour scheme without setting it; and let the web page

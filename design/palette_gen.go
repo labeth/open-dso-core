@@ -124,13 +124,13 @@ var TokenNames = []string{"accent", "accent-ink", "axis", "axis-c1", "axis-c2", 
 var Schemes = []string{"Leaf", "Flint", "Birch", "Copper", "Fjord"}
 
 // SchemeTypefaces are the typefaces (Typeface.Name) suggested with each of Schemes.
-var SchemeTypefaces = []string{"standard", "mono", "serif", "condensed", "rounded"}
+var SchemeTypefaces = []string{"standard", "condensed", "serif", "mono", "rounded"}
 
 // Modes are each scheme's modes, likewise.
 var Modes = []string{"Night", "Day", "High contrast", "Dark room"}
 
 // Skins are every scheme in every mode (SkinOf), then the same with
-// colour-blind traces; the first is the default.
+// colour-blind traces; the first is the page's without a data-skin.
 var Skins = []Skin{
 	{Name: "night", Scheme: 0, Mode: 0, CVD: false, colours: "\x64\xd6\xc1\x06\x14\x10\x40\x52\x64\xd4\xc7\x82\xdc\xa1\xc8\x10\x14\x1b\x09\x0f\x15\xdf\xe9\xf3\x35\x46\x58\xf5\xd9\x0a\xf0\x6c\xc4\x4f\xa8\xff\x5f\xd3\x5f\x05\x08\x0c\x88\x99\xaa\x18\x24\x30" +
 		"\x40\x52\x64\x1d\x2b\x35\xde\xf7\xfa\xce\xe5\xed\x0a\x1c\x24\x40\x25\x2a\x91\x50\x5a\xff\xab\xae\xe8\x60\x4c\x35\xc8\xe8\x7c\x88\x94\x3f\xb9\x50\xb9\x8c\xff\x3a\x44\x4e\x8f\xa6\xb8\xf5\xa2\x4c" +

@@ -34,7 +34,7 @@ type Typeface struct {
 // UIFaces are the faces the layout is measured in.
 var UIFaces = &Typefaces[0].Faces
 
-// TypefaceIndex is the typeface of that name in Typefaces, the default (0)
+// TypefaceIndex is the typeface of that name in Typefaces, the first (0)
 // for a name that is none's.
 // TRLC-LINKS: REQ-DSO-324
 func TypefaceIndex(name string) int {

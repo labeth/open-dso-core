@@ -22,15 +22,18 @@ func TestAFrameLeavesNoGarbage(t *testing.T) {
 		if !ok {
 			continue
 		}
-		sf := render.NewImage565(&render.Metrics800x480)
-		render.Render(sf, s.Frame, s.HUD, true)
-		if n := testing.AllocsPerRun(20, func() { render.Render(sf, s.Frame, s.HUD, true) }); n > limit {
-			t.Errorf("%s: %v allocations a frame, at most %v", s.Name, n, limit)
+		for _, look := range []design.Look{{}, design.DefaultLook(800)} {
+			s.HUD.UI.Layout.Skin, s.HUD.UI.Layout.Typeface = look.Skin, look.Typeface
+			sf := render.NewImage565(&render.Metrics800x480)
+			render.Render(sf, s.Frame, s.HUD, true)
+			if n := testing.AllocsPerRun(20, func() { render.Render(sf, s.Frame, s.HUD, true) }); n > limit {
+				t.Errorf("%s in %s: %v allocations a frame, at most %v", s.Name, design.Skins[look.Skin].Name, n, limit)
+			}
 		}
 	}
 }
 
-// Another skin or typeface makes no more garbage than the default look.
+// Another skin or typeface makes no more garbage than Leaf in Night and Standard.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-322, REQ-DSO-324
 func TestEveryLookLeavesNoGarbage(t *testing.T) {
 	count := func(s rendertest.Scene, skin, face int) float64 {
@@ -47,14 +50,14 @@ func TestEveryLookLeavesNoGarbage(t *testing.T) {
 			}
 			face := skin % len(design.Typefaces)
 			if n := count(s, skin, face); n > most {
-				t.Errorf("%s in %s, %s: %v allocations a frame, the default look %v", s.Name, design.Skins[skin].Name, design.Typefaces[face].Name, n, most)
+				t.Errorf("%s in %s, %s: %v allocations a frame, Leaf %v", s.Name, design.Skins[skin].Name, design.Typefaces[face].Name, n, most)
 			}
 		}
 		for face := range design.Typefaces {
 			if n := count(s, 0, face); n > most {
-				t.Errorf("%s in %s: %v allocations a frame, the default look %v", s.Name, design.Typefaces[face].Name, n, most)
+				t.Errorf("%s in %s: %v allocations a frame, Standard %v", s.Name, design.Typefaces[face].Name, n, most)
 			}
 		}
-		t.Logf("%-28s default %v, copper-night %v, condensed %v", s.Name, most, count(s, design.SkinIndex("copper-night"), 0), count(s, 0, design.TypefaceIndex("condensed")))
+		t.Logf("%-28s leaf %v, copper-night %v, condensed %v", s.Name, most, count(s, design.SkinIndex("copper-night"), 0), count(s, 0, design.TypefaceIndex("condensed")))
 	}
 }

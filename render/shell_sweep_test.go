@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
 	"github.com/labeth/open-dso-core/sample"
@@ -263,9 +264,13 @@ func sweepState(rng *rand.Rand, f *sample.Frame, h *render.HUD) string {
 // Every combination of the panel's settings keeps to the layout rules.
 // TRLC-LINKS: REQ-DSO-321
 func TestSweepStates(t *testing.T) {
-	w := newSweeper()
-	w.sweep(rand.New(rand.NewSource(1)), 1500, wsview.Layout{}) //nolint:gosec // a repeatable sweep
-	w.report(t)
+	for name, look := range map[string]design.Look{"default look": design.DefaultLook(800), "the layout's own": {}} {
+		t.Run(name, func(t *testing.T) {
+			w := newSweeper()
+			w.sweep(rand.New(rand.NewSource(1)), 1500, wsview.Layout{Skin: look.Skin, Typeface: look.Typeface}) //nolint:gosec // a repeatable sweep
+			w.report(t)
+		})
+	}
 }
 
 // sweep checks n random states of the panel in a skin
