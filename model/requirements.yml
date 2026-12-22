@@ -2661,8 +2661,8 @@ requirements:
 - id: REQ-DSO-211
   title: LCD task workspaces
   text: The instrument shall switch between the SCOPE, BUS, SPECTRUM, MEASURE and COMPARE workspaces with F1-F5
-    while no settings sheet is open, show them as a pictogram rail at most 30 px wide at the right edge of the LCD
-    with the active one highlighted, and when the active workspace's key is pressed again show its other view in
+    while no settings sheet is open, show them as a rail of their names at most 36 px wide at the right edge of the
+    LCD with the active one highlighted, and when the active workspace's key is pressed again show its other view in
     SCOPE and MEASURE and, in BUS and SPECTRUM, open a list of its views from which F1-F4 show the one they name and
     no other, F5 runs the shown view's own action and Menu, or 10 s without a press, leaves the view as it was,
     except that F5 pressed again in COMPARE opens the master review of REQ-DSO-218 and changes no view, and a key
@@ -4954,10 +4954,10 @@ requirements:
 - id: REQ-DSO-136
   title: Panel menus and shared display state
   text: The instrument shall expose softkey menus, bounded control ladders, cursor and decode settings, and shared
-    display state for rendering and setup restoration, and shall for ten seconds after Default Setup, a recalled
-    setup or a reference replaced or deleted at the instrument put back the whole state it replaced when the same
-    action is pressed again; Default Setup shall end in the SCOPE workspace with every menu and the focus view
-    closed, and a remote's repeated command shall not undo.
+    display state for rendering and setup restoration, for ten seconds after Default Setup, a recalled setup or a
+    reference replaced or deleted at the instrument put back the whole state it replaced when the same action is
+    pressed again (a remote's repeated command undoing nothing), and end Default Setup in the SCOPE workspace with
+    every menu and the focus view closed.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL
