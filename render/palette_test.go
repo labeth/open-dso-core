@@ -3,8 +3,10 @@
 package render
 
 import (
-	"github.com/labeth/open-dso-core/design"
+	"fmt"
 	"testing"
+
+	"github.com/labeth/open-dso-core/design"
 )
 
 // TestPaletteMatchesTokens holds the LCD colours to the design system's
@@ -61,23 +63,32 @@ func TestPalette565Separation(t *testing.T) {
 	}
 }
 
-// What the decode lane writes on a selected packet's bytes can be read in
-// every skin but the first, whose picture is the reference.
+// The decode lane can be told from the plot and read in every skin: each
+// block's edge from the plot, what is written on it from the block, the
+// selected packet's block from the others.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-322
-func TestSelectedPillsCanBeRead(t *testing.T) {
+func TestDecodeBlocksCanBeRead(t *testing.T) {
 	skin.Lock()
 	defer skin.Unlock()
 	defer setSkin(0)
 	for n := range design.Skins {
 		setSkin(n)
-		want := 4.5
-		if n == 0 {
-			want = 4.1
-		}
-		for i, c := range append([]Color{cPillSelFg}, pillSelInks[:]...) {
-			if got := contrast(c, cPillSel); got < want {
-				t.Errorf("%s: ink %d on a selected pill: %.2f:1, want %.1f:1", design.Skins[n].Name, i, got, want)
+		atLeast := func(what string, a, b Color, want float64) {
+			if got := contrast(a, b); got < want {
+				t.Errorf("%s: %s: %.2f:1, want %.1f:1", design.Skins[n].Name, what, got, want)
 			}
 		}
+		for i := range 4 {
+			ink, sel := cPillFg, cPillSelFg
+			if i > 0 {
+				ink, sel = pillInks[i-1], pillSelInks[i-1]
+			}
+			atLeast(fmt.Sprintf("ink %d on a block", i), ink, cPill, 4.5)
+			atLeast(fmt.Sprintf("ink %d on a selected block", i), sel, cPillSel, 4.5)
+		}
+		atLeast("a block's edge on the plot", cPillEdge, cPlot, 3)
+		atLeast("a selected block's edge on the plot", cPillSelEdge, cPlot, 4.5)
+		atLeast("a selected block beside the others", cPillSel, cPill, 1.5)
+		atLeast("a faulty block's edge on the plot", cDangerFg, cPlot, 4.5)
 	}
 }

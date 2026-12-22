@@ -80,7 +80,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine, l
 	if yt {
 		tx = trigX(p, f, hud)
 		if tx >= 0 {
-			vline(pw, tx, 0, p.last(), cTrigZero)
+			vline(pw, tx, 0, p.last()-shRulerIn, cTrigZero)
 		}
 		if ly := p.sy(sample.Mid8 + asDrawn(hud).TrigLvlDiv*p.cpd); ly >= 0 && ly <= p.last() {
 			for x := 0; x < p.w; x += 10 {
@@ -190,16 +190,27 @@ var cTint Color
 // TRLC-LINKS: REQ-DSO-021
 func shGridX(p plotArea, c int) int { return min(c*p.w/p.m.DivsH, p.w-1) }
 
+// shRulerIn is the height of the time ruler inside the plot's bottom.
+const shRulerIn = 14
+
 // drawShellGrid draws the 10×8 graticule: the divisions, the brighter
 // centre line, and on it the minor ticks of the 50 intervals (Y-T only).
 // TRLC-LINKS: REQ-DSO-021
 func drawShellGrid(sf Canvas, p plotArea, ticks bool) {
 	mid := p.m.DivsV / 2
+	end := p.last()
+	if ticks { // the lines end over the ruler: none runs through a number
+		end -= shRulerIn
+	}
 	if sty.grid != gridLines {
-		styleGrid(sf, p)
+		styleGrid(sf, p, end)
 	} else {
 		for c := range p.m.DivsH + 1 {
-			vline(sf, shGridX(p, c), 0, p.last(), cGridMaj)
+			b := end
+			if c == 0 || c == p.m.DivsH {
+				b = p.last()
+			}
+			vline(sf, shGridX(p, c), 0, b, cGridMaj)
 		}
 	}
 	for r := range p.m.DivsV + 1 {
@@ -301,7 +312,7 @@ func axisMargins(hud HUD, m *Metrics) (l, r int) {
 	var buf [24]byte
 	for ch := range hud.numChans() {
 		c := hud.Ch[ch]
-		if !hud.shown(ch) || c.VdivV <= 0 || bus && ch != hud.DecChA {
+		if !hud.shown(ch) || c.VdivV <= 0 {
 			continue
 		}
 		side := axisSide(ch)
@@ -410,14 +421,14 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 	}
 	marks := trigMarks(p, hud, g, tx, ly)
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
-		if !zeroOK[ch] || bus && ch != hud.DecChA {
+		if !zeroOK[ch] {
 			continue
 		}
 		y := min(max(g.gy+zero[ch], g.cvT+8), g.cvB-8)
 		// zeros on one another on one side share the badge, side by side
 		at, of := 0, 1
 		for k := range hud.numChans() {
-			if k != ch && zeroOK[k] && !bus && axisSide(k) == axisSide(ch) && max(zero[k]-zero[ch], zero[ch]-zero[k]) < 12 {
+			if k != ch && zeroOK[k] && axisSide(k) == axisSide(ch) && max(zero[k]-zero[ch], zero[ch]-zero[k]) < 12 {
 				of++
 				if k < ch {
 					at++
@@ -592,8 +603,8 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, mark
 		if k == 0 {
 			col = cTrig
 		}
-		if tx := g.gx + tick; p.last() >= 4 && marks.clearX(tx, y, 1, 1) == tx {
-			vline(sf, tx, g.gy+p.last()-3, g.gy+p.last(), col)
+		if tx := g.gx + tick; marks.clearX(tx, y, 1, 1) == tx { // where the time is, on a line of the graticule or between two
+			vline(sf, tx, y-1, y+1, col)
 		}
 		uiTextOver(sf, x, y, bstr(b), col, fAxis)
 	}

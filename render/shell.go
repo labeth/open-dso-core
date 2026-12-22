@@ -53,7 +53,7 @@ var (
 	cTrigLevel, cAxisC1, cAxisC2, cRuler, cBadgeInk, cNavShade    Color
 	cNavEdge, cNavFill, cNavHandle, cCurLine, cCurBadge, cCurInk  Color
 	cRef, cFFTCursor, cFFTMarkBg, cDangerFg, cWarnText, cSelBg    Color
-	cSelEdge, cDisabledFg, cTitle                                 Color
+	cSelEdge, cDisabledFg, cTitle, cDangerBg                      Color
 )
 
 // shellColours are the frame's colours in the skin shown (setSkin).
@@ -114,6 +114,7 @@ func shellColours() {
 	cFFTCursor = tok("fft-cursor")
 	cFFTMarkBg = tok("fft-mark-bg")
 	cDangerFg = tok("danger-fg")
+	cDangerBg = tok("danger-bg")
 	cWarnText = tok("warn")
 	cSelBg = tok("on-bg")
 	cSelEdge = tok("on-edge")
@@ -865,11 +866,15 @@ func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, ws bool) {
 	}
 	short := 0
 	for short < 3 && footChans(nil, hud, 9, y, cy, short)+need+dw > W-pad {
-		if dw > 0 {
+		switch n := len(segs) - 1; {
+		case dw > 0:
 			depth, dw = "", 0
-			continue
+		case short == 2 && n > 0 && segs[n].Key == "Zoom": // a third knob's job, which its own key tells too
+			need -= toolSegsW(segs, hud) - toolSegsW(segs[:n], hud)
+			segs = segs[:n]
+		default:
+			short++
 		}
-		short++
 	}
 	x := footChans(sf, hud, 9, y, cy, short)
 	xr := W - pad

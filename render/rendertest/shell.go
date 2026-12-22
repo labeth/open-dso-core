@@ -138,10 +138,64 @@ func ShellScenes() []Scene {
 			s.HUD.UI.Scope = ScopeView().Scope
 		}
 		frameTexts(&s.HUD.UI)
+		if b := s.HUD.UI.Bus; b != nil && len(b.Lines) > 0 {
+			s.Frame = PacketFrame()
+			packetTexts(b, s.Frame)
+			s.HUD.TdivS = 200e-6
+		}
 		s.Name = "shell_" + s.Name
 		out = append(out, s)
 	}
 	return out
+}
+
+// PacketFrame is a UART capture of six packets with an idle line between
+// them, the trigger on the third's start; the fourth's last byte has its stop bit
+// low.
+// TRLC-LINKS: REQ-DSO-214
+func PacketFrame() *sample.Frame {
+	const lead, spb = 548, 8
+	f := BusFrame()
+	c1 := f.Codes8(0)
+	for i := range c1 {
+		c1[i] = 210
+	}
+	for p := range packetCount {
+		at := lead + p*packetPitch
+		for k, b := range []byte("Hi\x55\xAA") {
+			for bit := range 10 { // start, eight data bits, stop
+				low := bit == 0 || bit < 9 && b>>(bit-1)&1 == 0 || bit == 9 && p == 3 && k == 3
+				if low {
+					for i := range spb {
+						c1[at+(10*k+bit)*spb+i] = 40
+					}
+				}
+			}
+		}
+	}
+	f.Seq, f.ContentID = 104, 104
+	f.TriggerAt, f.WinPoints, f.Snapshot.TdivS = lead+2*packetPitch, 4000, 200e-6
+	return f
+}
+
+// The packets of PacketFrame and the samples from one's start to the next's.
+const packetCount, packetPitch = 6, 500
+
+// packetTexts gives b the list and the marks of PacketFrame's packets.
+// TRLC-LINKS: REQ-DSO-214
+func packetTexts(b *wsview.BusPane, f *sample.Frame) {
+	b.Marks = nil
+	for i := range packetCount {
+		at := int(f.TriggerAt) + (i-2)*packetPitch
+		b.Marks = append(b.Marks, wsview.PacketMark{I0: at, I1: at + 40*8, Num: i + 1, Sel: i == 1, Match: i != 3, Bad: i == 3})
+		if i < len(b.Lines) {
+			b.Lines[i].Start = []string{"−500 µs", "−250 µs", "0 s", "+250 µs", "+500 µs", "+750 µs"}[i]
+			b.Lines[i].Hex, b.Lines[i].Err, b.Lines[i].Bad = []string{"48", "69", "55", "AA"}, make([]bool, 4), i == 3
+			if i == 3 {
+				b.Lines[i].Hex[3], b.Lines[i].Err[3] = "ER", true
+			}
+		}
+	}
 }
 
 // frameTexts gives a workspace scene the texts the panel writes for the
@@ -155,10 +209,7 @@ func frameTexts(v *wsview.View) {
 	case v.Bus != nil:
 		b := v.Bus
 		b.Caption = "6 packets"
-		for i := range b.Lines {
-			b.Lines[i].Start = []string{"−484 µs", "−376 µs", "−268 µs", "−160 µs", "−52.0 µs", "+56.0 µs"}[i%6]
-		}
-		b.Facts = []wsview.Fact{{Name: "UART", Value: "CH1"}, {Name: "Baud", Value: "31250 · 8N1"}, {Name: "Packet 02", Value: "−376 µs"}, {Name: "Length", Value: "4 bytes"}}
+		b.Facts = []wsview.Fact{{Name: "UART", Value: "CH1"}, {Name: "Baud", Value: "250000 · 8N1"}, {Name: "Packet 02", Value: "−250 µs"}, {Name: "Length", Value: "4 bytes"}}
 	case v.Eye != nil:
 		v.Eye.Caption = "UART 31250 8N1 on C1"
 	case v.Spec != nil:

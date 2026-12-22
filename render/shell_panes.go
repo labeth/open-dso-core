@@ -3,6 +3,7 @@
 package render
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/labeth/open-dso-core/sample"
@@ -79,8 +80,8 @@ func paneTable(sf Canvas, g shellGeo, cols []tableCol, head []string, xr int) in
 // paneRow draws one table row's cells; a picked row is filled and its text
 // lit (design-system.md `.picked`).
 // TRLC-LINKS: REQ-DSO-211
-func paneRow(sf Canvas, y, xl, xr int, cols []tableCol, cells []string, cellCol []Color, picked bool, face Face) {
-	var ink Color
+func paneRow(sf Canvas, y, xl, xr int, cols []tableCol, cells []string, cellCol []Color, picked bool, face Face) (ink Color) {
+	ink = cFg
 	if picked {
 		ink = drawSel(sf, xl, y, xr-xl+1, shRowH-1, cPickBg, cPickEdge, false)
 	}
@@ -109,6 +110,7 @@ func paneRow(sf Canvas, y, xl, xr int, cols []tableCol, cells []string, cellCol 
 	if !picked {
 		hline(sf, xl, xr, y+shRowH-1, cPaneLine)
 	}
+	return ink
 }
 
 // factsX is where the facts column starts, its divider left of it.
@@ -169,10 +171,10 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 		cols[3].x = xr - 58
 	}
 	y := paneTable(sf, g, cols[:], head[:], xr)
-	if g.noSub && b.Pane.Caption != "" { // the count, in the header row's free middle
+	if g.noSub && b.Caption != "" && len(b.Lines) > 0 { // the count (with none the caption names the bus, as the facts do), in the header row's free middle
 		x0 := cols[2].x + UIWidth(head[2], fSans) + 16
 		ty := textY(fSans, g.paneT+4, shRowH)
-		UITextRight(sf, cols[3].x-12, ty, fitText(shText(b.Pane.Caption), cols[3].x-12-x0, fSans), cAccent, fSans)
+		UITextRight(sf, cols[3].x-12, ty, fitText(shText(b.Caption), cols[3].x-12-x0, fSans), cDim, fSans)
 	}
 	if b.Empty != "" && len(b.Lines) == 0 {
 		UIText(sf, 12, textY(fSans, y, shRowH), fitText(shText(b.Empty), xr-14, fSans), cDim, fSans)
@@ -189,6 +191,9 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 		if ln.Num > 0 {
 			n = bstr(appendNum2(num[:0], ln.Num))
 			status = "OK"
+		}
+		if ln.Num > 0 && (ln.Bad || slices.Contains(ln.Err, true)) { // whatever the rest of it reads
+			status, stCol = "Error", cDangerFg
 		}
 		if ln.Fault != "" && ln.Num > 0 {
 			status, stCol = ln.Fault, cDangerFg
@@ -216,7 +221,20 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 			hexCol = cDangerFg
 		}
 		cc := [5]Color{0, 0, hexCol, 0, stCol}
-		paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], ln.Sel, fMonoB)
+		apart, fault := ln.Note == "" && slices.Contains(ln.Err, true), stCol == cDangerFg && status != ""
+		if apart {
+			cells[2] = ""
+		}
+		if fault {
+			cells[4] = ""
+		}
+		ink := paneRow(sf, y, 6, xr, cols[:], cells[:], cc[:], ln.Sel, fMonoB)
+		if apart {
+			drawBytes(sf, ln, cols[2].x, y, cols[3].x-10, ink)
+		}
+		if fault {
+			dangerText(sf, xr-UIWidth(status, fMonoB), y, status, fMonoB)
+		}
 		if ln.Sel && ln.Match != "" && match == "" {
 			match = ln.Match
 		}
@@ -240,6 +258,37 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 	case b.Snapshot:
 		UIText(sf, fx, textY(fSans, fy, shRowH), "Kept for the zoom", cDim, fSans)
 	}
+}
+
+// drawBytes writes line ln's bytes in colour c one by one from x to xr, those
+// that were decoded with an error as faults.
+// TRLC-LINKS: REQ-DSO-214
+func drawBytes(sf Canvas, ln *wsview.BusLine, x, y, xr int, c Color) {
+	space, more := UIWidth(" ", fMonoB), UIWidth(" …", fMonoB)
+	for k, t := range ln.Hex {
+		last := k == len(ln.Hex)-1 && !ln.More
+		if w := UIWidth(t, fMonoB); last && x+w > xr || !last && x+w+more > xr {
+			UIText(sf, x-space, textY(fMonoB, y, shRowH-1), " …", c, fMonoB)
+			return
+		}
+		if k < len(ln.Err) && ln.Err[k] {
+			dangerText(sf, x, y, t, fMonoB)
+		} else {
+			UIText(sf, x, textY(fMonoB, y, shRowH-1), t, c, fMonoB)
+		}
+		x += UIWidth(t, fMonoB) + space
+	}
+	if ln.More {
+		UIText(sf, x-space, textY(fMonoB, y, shRowH-1), " …", c, fMonoB)
+	}
+}
+
+// dangerText writes a fault in the table row at (x, y), on a ground of its
+// own: it reads as one on a picked row too.
+// TRLC-LINKS: REQ-DSO-214
+func dangerText(sf Canvas, x, y int, s string, face Face) {
+	fillRect(sf, x-2, y+1, UIWidth(s, face)+3, shRowH-3, cDangerBg)
+	UIText(sf, x, textY(face, y, shRowH-1), s, cDangerFg, face)
 }
 
 // appendNum2 appends n with at least two digits: "01".

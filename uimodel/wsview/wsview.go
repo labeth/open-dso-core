@@ -221,6 +221,8 @@ type PacketMark struct {
 	Match  bool
 	Text   string // the bus layer's note ("" none)
 	Err    bool   // the layer found the transaction broken
+	Num    int    // the packet's list number (0: none, the record's edge cut it)
+	Bad    bool   // a byte of it was decoded with an error
 }
 
 // BusLine is one line of the packet list (a hex dump).
@@ -242,6 +244,7 @@ type BusLine struct {
 	Note    string
 	NoteErr bool
 	Start   string // the packet's start from the trigger (first line only; "" unknown)
+	Bad     bool   // a byte of the packet, on this line or another, was decoded with an error
 }
 
 // BusPane is the BUS workspace's packet list.

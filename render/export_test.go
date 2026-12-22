@@ -25,6 +25,7 @@ var (
 	At565             = at565
 	Pack565           = pack565
 	ChanColor         = chanColor
+	DecodeFrame       = decodeFrame
 )
 
 // TRLC-LINKS: REQ-DSO-322
@@ -32,6 +33,10 @@ func init() {
 	setSkin(0)
 	ColC1, ColOK = colC1, colOK
 }
+
+// PlainToken is a token's colour in the skin set.
+// TRLC-LINKS: REQ-DSO-322
+func PlainToken(name string) Color { return tok(name) }
 
 // The saver box's size on the 800×480 screen.
 const (

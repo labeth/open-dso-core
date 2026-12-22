@@ -21,7 +21,7 @@ func tightHUD() HUD {
 }
 
 // The Y-T plot's margins are as wide as their numbers: wider at 10 V/div
-// than at 1 V/div, a badge's width with no numbers (BUS), and bare beside
+// than at 1 V/div, a badge's width each with no numbers (BUS), and bare beside
 // a hidden channel.
 // TRLC-LINKS: REQ-DSO-321
 func TestAxisMarginsFitTheirNumbers(t *testing.T) {
@@ -38,7 +38,7 @@ func TestAxisMarginsFitTheirNumbers(t *testing.T) {
 	}
 	h.Ch[1].Show = true
 	h.UI.WS = wsview.Bus
-	if l, r := axisMargins(h, m800); l != shBadgeW+2 || r != shMarMin {
+	if l, r := axisMargins(h, m800); l != shBadgeW+2 || r != shBadgeW+2 {
 		t.Fatalf("BUS margins %d,%d", l, r)
 	}
 }

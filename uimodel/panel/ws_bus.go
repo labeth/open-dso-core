@@ -168,8 +168,15 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsv
 		return m.marks, m.gen
 	}
 	var marks []wsview.PacketMark
+	num, whole := 0, slices.ContainsFunc(live, func(q Packet) bool { return q.Complete })
 	for i, q := range live {
+		n := 0
+		if q.Complete || !whole { // the list has the whole ones, or with none the pieces
+			num++
+			n = num
+		}
 		marks = append(marks, wsview.PacketMark{
+			Num: n, Bad: slices.Contains(q.ByteErr, true),
 			I0: q.I0, I1: q.I1, Sel: i == liveSel, Match: len(toks) > 0 && tokMatch(toks, q),
 			Text: q.Note, Err: q.NoteErr,
 		})
