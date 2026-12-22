@@ -654,6 +654,8 @@ run(async (t) => {
     ha = await book(A, "ch1.offset");
     t.ok(ha.length === 1 && ha[0].src === "phone" && ha[0].rows.join() === "ch1.offset", "A's own entry holds only its row: " + JSON.stringify(ha));
     // one read brings another remote's row (the REMOTE line names it) and the scope's: two entries, each with its own rows
+    // (phone B has read the changes above first: they would come with this read)
+    await B.until(async () => (await book(B, "time.tdiv")).length > 0 && (await book(B, "ch1.offset")).length > 0, "phone B books the two as well", 6000);
     await sleep(2100);
     const split = await B.page.evaluate(async () => {
       const real = RN.api.sheets, base = await real();
