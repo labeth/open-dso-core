@@ -41,38 +41,29 @@ func TestClearMaskRow(t *testing.T) {
 	}
 }
 
-// COMPARE's MASK row push: a mask built with its test off counts, counting
-// stops on a fail, and after stop on fail the push clears the mask, so it
-// takes three pushes at most and no menu.
+// COMPARE's MASK row push steps the test of a mask that exists: off,
+// counting, stop on fail, off again, each named before the push, and never
+// removes the mask however often it is pressed.
 // TRLC-LINKS: REQ-DSO-139, REQ-DSO-218
-func TestCompareMaskPushClears(t *testing.T) {
+func TestCompareMaskPushKeepsTheMask(t *testing.T) {
 	c, eng, _ := newC(t)
 	withClock(c)
 	c.mu.Lock()
 	c.ui.cmpRow = cmpMask
 	c.mu.Unlock()
 	installTestMask(c, 0)
-	for _, want := range []struct {
-		text string
-		mode int
-	}{{"push: count", 1}, {"push: stop on fail", 2}} {
+	for i := range 7 {
+		want := []struct {
+			text string
+			mode int
+		}{{"push: count", 1}, {"push: stop on fail", 2}, {"push: test off", 0}}[i%3]
 		if got := cmpActionText(c.snap(), cmpMask); got != want.text {
-			t.Fatalf("before the push to mode %d: %q, want %q", want.mode, got, want.text)
+			t.Fatalf("push %d, before mode %d: %q, want %q", i, want.mode, got, want.text)
 		}
 		c.cmpAction()
-		if st := eng.Snapshot(); !st.MaskSet || st.MaskMode != want.mode {
-			t.Fatalf("after %q: mask %v mode %d", want.text, st.MaskSet, st.MaskMode)
+		if st := eng.Snapshot(); !st.MaskSet || st.MaskMode != want.mode || eng.mask == nil {
+			t.Fatalf("push %d, after %q: mask %v mode %d", i, want.text, st.MaskSet, st.MaskMode)
 		}
-	}
-	if got := cmpActionText(c.snap(), cmpMask); got != "push: clear mask" {
-		t.Fatalf("stopping on a fail, the push says %q", got)
-	}
-	c.cmpAction()
-	if st := eng.Snapshot(); st.MaskSet || st.MaskMode != 0 || !strings.HasPrefix(c.View().Notice, "Mask cleared") {
-		t.Fatalf("the third push: mask %v mode %d, notice %q", st.MaskSet, st.MaskMode, c.View().Notice)
-	}
-	if got := cmpActionText(c.snap(), cmpMask); !strings.HasPrefix(got, "push: build") {
-		t.Fatalf("with no mask the push says %q", got)
 	}
 }
 

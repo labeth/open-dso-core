@@ -78,13 +78,14 @@ func TestKnobVdiv(t *testing.T) {
 	}
 }
 
-// TRIG LEVEL clockwise raises the level: the comparator code falls by
-// 40 a detent at 1 V/div.
+// TRIG LEVEL clockwise raises the level: a detent at
+// 1 V/div goes on to the next multiple of 50 mV (0 V here is code 31437, a
+// volt 911 codes).
 // TRLC-LINKS: REQ-DSO-135
 func TestKnobTrigLevelSign(t *testing.T) {
 	c, eng, _ := newC(t)
 	c.Input(knob(KnobTrigLevel, 1))
-	if len(eng.calls) != 1 || eng.calls[0] != (call{"triglevel", 31394, 0}) {
+	if len(eng.calls) != 1 || eng.calls[0] != (call{"triglevel", 31391, 0}) {
 		t.Fatalf("trig level CW: %v", eng.calls)
 	}
 }
@@ -108,8 +109,8 @@ func TestKnobResyncFromEngine(t *testing.T) {
 	c, eng, fe := newC(t)
 	eng.stats.TrigCode = 30000
 	fe.idx = [2]int{5, 5}
-	c.Input(knob(KnobTrigLevel, 1)) // at 100 mV/div: 30000 − 4 = 29996
-	if eng.calls[len(eng.calls)-1] != (call{"triglevel", 29996, 0}) {
+	c.Input(knob(KnobTrigLevel, 1)) // at 100 mV/div: 1.577 V to 1.58 V
+	if eng.calls[len(eng.calls)-1] != (call{"triglevel", 29998, 0}) {
 		t.Fatalf("resync trig: %v", eng.calls)
 	}
 	c.Input(knob(KnobCh1Vdiv, 1)) // toward mV from the resynced step 5: 4
@@ -119,8 +120,9 @@ func TestKnobResyncFromEngine(t *testing.T) {
 }
 
 // The knob pushes do their jobs: V/DIV push opens the channel's tab and
-// changes nothing, the Level and
-// Position pushes are Zero, the S/DIV push is Zoom.
+// changes nothing, the Position pushes are Zero, the Level push 50 % (with no
+// signal to halve the level stays, TestLevelPushIsFiftyPercent), the S/DIV
+// push is Zoom.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-213
 func TestKnobPushPrintedJobs(t *testing.T) {
 	c, eng, fe := newC(t)
@@ -135,8 +137,8 @@ func TestKnobPushPrintedJobs(t *testing.T) {
 	}
 	eng.stats.TrigCode = 30000
 	c.Input(key(KeyTrigLvlPush))
-	if last := eng.calls[len(eng.calls)-1]; last != (call{"triglevel", 31437, 0}) {
-		t.Fatalf("Level push: %v", eng.calls)
+	if len(eng.calls) != 0 || c.View().Notice != "Set to 50 %: no signal on C1" {
+		t.Fatalf("Level push without a signal: %v, %q", eng.calls, c.View().Notice)
 	}
 	fe.offReqV[1] = 0.4
 	c.Input(key(KeyCh2PosPush))

@@ -660,11 +660,16 @@ func freqChan(hud HUD) int {
 // read from the record before the trigger armed.
 // TRLC-LINKS: REQ-DSO-304, REQ-DSO-311, REQ-DSO-333
 func drawHeadFreq(sf Canvas, f *sample.Frame, hud HUD, x, y int) {
+	var buf [40]byte
+	if ch, v := hud.UI.TrigCh, hud.UI.TrigFreq; v != "" { // the panel's: the counter's, and of a hidden source too
+		b := append(append(buf[:0], chanLongName(ch)...), ' ')
+		UIText(sf, x, y, bstr(append(b, v...)), readingColour(hud, ch), fSansB)
+		return
+	}
 	ch := freqChan(hud)
 	if ch < 0 {
 		return
 	}
-	var buf [32]byte
 	b := append(append(buf[:0], chanLongName(ch)...), ' ')
 	UIText(sf, x, y, bstr(appendFreq(b, f, hud, ch)), readingColour(hud, ch), fSansB)
 }
@@ -997,7 +1002,7 @@ func railKeyRows(m *Metrics) (b [6]int) {
 }
 
 // railShort are the workspaces' rail tags (design-system.md).
-var railShort = [wsview.Count]string{"SCP", "BUS", "FFT", "MEA", "CMP"}
+var railShort = wsview.Short
 
 // fKeyNames are "F1".."F5".
 var fKeyNames = [5]string{"F1", "F2", "F3", "F4", "F5"}
@@ -1376,7 +1381,7 @@ func shellPaneTitle(v *wsview.View, pn *wsview.Pane) string {
 	case v.Spec != nil && v.Spec.Bode:
 		return "Bode"
 	case v.Spec != nil && v.Spec.Heat:
-		return "Spectrogram"
+		return "Waterfall"
 	case v.Spec != nil:
 		return "Peaks"
 	case v.Meas != nil && v.Meas.All:

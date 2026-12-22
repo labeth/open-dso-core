@@ -46,7 +46,7 @@ func TestWorkspaceKeysSwitchAndCycleViews(t *testing.T) {
 	}
 	again("f1", "SCOPE", "X-Y", "Y-T") // F1 on SCOPE: its next view
 	again("f2", "BUS", "Packets", "Eye diagram", "Stream", "Visual", "Packets")
-	again("f3", "SPECTRUM", "FFT", "Spectrogram", "Bode", "Sound", "FFT")
+	again("f3", "SPECTRUM", "FFT", "Waterfall", "Bode", "Sound", "FFT")
 	again("f4", "MEASURE", "Statistics", "All values", "Statistics")
 	// The workspaces remember their views.
 	press(t, c, "f3", "f3") // SPECTRUM: spectrogram
@@ -55,7 +55,7 @@ func TestWorkspaceKeysSwitchAndCycleViews(t *testing.T) {
 		t.Fatalf("SCOPE took SPECTRUM's view: %s %d", st.View, c.viewMode)
 	}
 	press(t, c, "f3")
-	if st := mustState(t, c, "SPECTRUM", "workspace"); st.View != "Spectrogram" || c.viewMode != viewSpectrogram {
+	if st := mustState(t, c, "SPECTRUM", "workspace"); st.View != "Waterfall" || c.viewMode != viewSpectrogram {
 		t.Fatalf("SPECTRUM lost its view: %s", st.View)
 	}
 }
@@ -151,9 +151,8 @@ func TestSheetKnobs(t *testing.T) {
 	c, eng, _ := newC(t)
 	eng.stats.TrigRising = true
 	press(t, c, "menu")
-	n := len(sheetTabs[tabTrig].rows)
-	turn(c, "adjust", -1)
-	if r := c.PanelStatus().Sheet.Row.ID; r != sheetTabs[tabTrig].rows[n-1].id {
+	turn(c, "adjust", -1) // past the first row: the last one in use (the pulse, slope and video rows are not drawn)
+	if r := c.PanelStatus().Sheet.Row.ID; r != "trig.force" {
 		t.Fatalf("Adjust back from the first row: %s", r)
 	}
 	turn(c, "adjust", 1)
@@ -164,9 +163,11 @@ func TestSheetKnobs(t *testing.T) {
 	if st := eng.Snapshot(); st.TrigSource != 1 || !st.TrigRising {
 		t.Fatalf("Position on Source/slope: src %d rising %v", st.TrigSource, st.TrigRising)
 	}
-	press(t, c, "horizpospush")
+	press(t, c, "adjustpush")
+	pickKey(t, c, "Default")
+	pickKey(t, c, "Done")
 	if st := eng.Snapshot(); st.TrigSource != 0 || !st.TrigRising {
-		t.Fatalf("Position push: src %d rising %v", st.TrigSource, st.TrigRising)
+		t.Fatalf("Default: src %d rising %v", st.TrigSource, st.TrigRising)
 	}
 	goRow(t, c, "trig.holdoff")
 	press(t, c, "adjustpush")
@@ -177,12 +178,11 @@ func TestSheetKnobs(t *testing.T) {
 	if r := c.PanelStatus().Sheet.Row.ID; r != "trig.holdoff" || eng.Snapshot().HoldoffS != 200e-6 {
 		t.Fatalf("edit turn: row %s holdoff %g", r, eng.Snapshot().HoldoffS)
 	}
-	press(t, c, "adjustpush")
+	pickKey(t, c, "Done") // the push goes on to the next digit
 	goRow(t, c, "trig.force")
 	before := len(eng.calls)
 	press(t, c, "adjustpush")
 	turn(c, "horizpos", 1)
-	press(t, c, "horizpospush")
 	if c.PanelStatus().Sheet.Edit || len(eng.calls) != before {
 		t.Fatalf("a knob ran an action: %v", eng.calls[before:])
 	}
@@ -205,13 +205,14 @@ func TestKnobToolsPerWorkspace(t *testing.T) {
 	c := r.c
 	r.show(toneFrame(""))
 	tool := func() string { return toolText(c) }
-	// SCOPE: Adjust tunes the last value set in a sheet, Position the
-	// trigger position.
+	// SCOPE: Adjust, pushed, tunes the last value set in a sheet, Position
+	// the trigger position.
 	r.c.SheetSet("trig.level", nil, "0.5V")
 	press(t, c, "trigmenu")
 	goRow(t, c, "trig.level")
 	pickKey(t, c, "Up")
 	press(t, c, "trigmenu")
+	press(t, c, "adjustpush")
 	lvl := r.eng.Snapshot().TrigCode
 	turn(c, "adjust", 3)
 	if r.eng.Snapshot().TrigCode >= lvl || !strings.Contains(tool(), "Adjust:Level") {
@@ -226,23 +227,23 @@ func TestKnobToolsPerWorkspace(t *testing.T) {
 		t.Fatalf("SCOPE Position push: %g", p)
 	}
 
-	// MEASURE: Adjust and (pushed to its second job) Position the cursors;
+	// MEASURE: Adjust moves the cursors, its push from one to the other;
 	// the MEAS sheet's Statistics row zeroes the statistics.
 	press(t, c, "f4")
 	for range 3 {
 		r.show(toneFrame(""))
 	}
-	if !strings.Contains(tool(), "Adjust:cursor A") || !strings.Contains(tool(), "Position:trigger position push:cursor B") {
+	if !strings.Contains(tool(), "push:time cursors Position:trigger position push:centre") {
 		t.Fatalf("MEASURE tool %q", tool())
 	}
 	press(t, c, "adjustpush") // cursors on (time)
 	a0, b0 := c.snap().curX[0], c.snap().curX[1]
 	turn(c, "adjust", 4)
-	press(t, c, "horizpospush")
-	if !strings.Contains(tool(), "Position:cursor B push:trigger position") {
+	press(t, c, "adjustpush")
+	if !strings.Contains(tool(), "Adjust:cursor B push:cursor A") {
 		t.Fatalf("MEASURE pushed tool %q", tool())
 	}
-	turn(c, "horizpos", -4)
+	turn(c, "adjust", -4)
 	if !c.curOn || c.snap().curX[0] <= a0 || c.snap().curX[1] >= b0 {
 		t.Fatalf("MEASURE cursors: on %v A %g->%g B %g->%g", c.curOn, a0, c.snap().curX[0], b0, c.snap().curX[1])
 	}
@@ -256,8 +257,8 @@ func TestKnobToolsPerWorkspace(t *testing.T) {
 		t.Fatalf("Statistics row left N %s", v.Meas.Stats[0].N)
 	}
 
-	// SPECTRUM: Adjust peak to peak, Position (pushed to fine marker) bin by
-	// bin, the VIEW sheet's Marker row back to the largest peak.
+	// SPECTRUM: Adjust peak to peak, pushed (the fine marker) bin by bin,
+	// the VIEW sheet's Marker row back to the largest peak.
 	press(t, c, "f3")
 	r.show(toneFrame(""))
 	v := c.View()
@@ -270,10 +271,10 @@ func TestKnobToolsPerWorkspace(t *testing.T) {
 		t.Fatalf("Adjust: marker %g (from %g)", v.Spec.MarkHz, f0)
 	}
 	f1 := c.View().Spec.MarkHz
-	press(t, c, "horizpospush")
-	turn(c, "horizpos", 2)
+	press(t, c, "adjustpush")
+	turn(c, "adjust", 2)
 	if v := c.View(); v.Spec.MarkHz-f1 < c.ana.spec.BinHz*1.5 || v.Spec.MarkHz-f1 > c.ana.spec.BinHz*2.5 {
-		t.Fatalf("Position: marker %g (from %g, bin %g)", v.Spec.MarkHz, f1, c.ana.spec.BinHz)
+		t.Fatalf("fine marker: %g (from %g, bin %g)", v.Spec.MarkHz, f1, c.ana.spec.BinHz)
 	}
 	c.SheetAction("view.marker", "home")
 	if v := c.View(); v.Spec.MarkHz != f0 {

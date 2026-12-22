@@ -125,6 +125,7 @@ func setupPrint(s *sv) string {
 	}
 	b = append(b, "] "...)
 	n(s.fftSrc)
+	n(int(s.fftWin))
 	n(int(s.ui.ws))
 	return string(b)
 }
@@ -140,12 +141,16 @@ func (c *Controller) SyncLEDs() {
 	st := c.eng.Snapshot()
 	c.mu.Lock()
 	c.running, c.norm, c.single = st.Running, st.Norm, st.Single
+	if !st.Norm || st.Running && !st.Single {
+		c.singleAuto = false // a page or SCPI chose a mode, or ran on in this one
+	}
 	webTook := st.DecodedWeb && !c.webCapture
 	c.webCapture = st.DecodedWeb
 	c.mu.Unlock()
 	if webTook { // the acquisition stops while a web page streams decoded captures: say why, and how to end it
 		c.toast("A web page streams decoded captures - RUN here ends it", 4*time.Second)
 	}
+	c.syncUses()
 	c.pushLEDs()
 	c.rmu.Lock()
 	at, waiting := c.remote.pubAt, c.remote.waiting > 0

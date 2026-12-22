@@ -24,25 +24,25 @@ func (c *Controller) setTrigLevelV(v float64) error {
 	return nil
 }
 
-// stepTrigLevel moves the level n knob steps (positive raises it).
+// stepTrigLevel moves the level n knob detents (positive raises it), from
+// one round level at the source's V/div to the next (levelStep).
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
 func (c *Controller) stepTrigLevel(n int) error {
-	var st instrument.Stats
-	vd, ok := c.resyncInto(&st)
-	step := int(panelTrigStepsPerVdiv)
-	switch {
-	case !ok: // nothing read: the step reads them itself
-		step = c.trigSteps()
-		st = c.eng.Snapshot()
-	case c.fe != nil: // trigSteps on what resync read
-		step = trigStepsAt(vd[c.chOf(st.TrigSource)])
+	s := c.snapLent()
+	src := s.chOf(s.st.TrigSource)
+	v, lo, hi, grid := s.trigV, s.trigLo, s.trigHi, s.trigGrid
+	step := levelStep(s.vdivTip(src), grid)
+	s.release()
+	if step == 0 {
+		c.lv.StepTrigLevel(n, src)
+		return nil
 	}
-	c.lv.StepTrigLevel(n*step, c.chOf(st.TrigSource))
+	c.lv.SetTrigLevel(clampF(levelDetents(v, step, grid, n), lo, hi), src)
 	return nil
 }
 
-// zeroTrigLevel is the Level push: the trigger level to 0 V.
-// TRLC-LINKS: REQ-DSO-213
+// zeroTrigLevel is the Level row's default: the trigger level to 0 V.
+// TRLC-LINKS: REQ-DSO-212
 func (c *Controller) zeroTrigLevel() error { return c.setTrigLevelV(0) }
 
 // setNorm sets the trigger mode (Normal waits for a trigger).
@@ -50,7 +50,7 @@ func (c *Controller) zeroTrigLevel() error { return c.setTrigLevelV(0) }
 func (c *Controller) setNorm(on bool) error {
 	c.eng.SetNorm(on)
 	c.mu.Lock()
-	c.norm = on
+	c.norm, c.singleAuto = on, false
 	c.mu.Unlock()
 	return nil
 }
@@ -78,6 +78,9 @@ func (c *Controller) setTrigType(v int) error {
 	v = clampInt(v, 0, 3)
 	if err := c.trigTypeRefused(instrument.TrigType(v)); err != nil {
 		return err
+	}
+	if v == trigPulse {
+		c.startPulse(st)
 	}
 	c.setTrigTypeIndex(st, v)
 	return nil
@@ -129,8 +132,15 @@ func (c *Controller) setHoldoff(v float64) error {
 // force triggers once now.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) force() error {
-	if f, ok := c.eng.(interface{ ForceTrigger() }); ok {
+	f, ok := c.eng.(interface{ ForceTrigger() })
+	switch {
+	case !ok:
+		c.toast("Force: this scope has no forced trigger", noticeFor)
+	case !c.eng.Snapshot().Running:
+		c.toast("Force: stopped - press Run or Single first", noticeFor)
+	default:
 		f.ForceTrigger()
+		c.toast("Forced: one capture without waiting for the trigger", noticeFor)
 	}
 	return nil
 }
@@ -148,6 +158,41 @@ func (c *Controller) editPulse(fn func(), maxEdited bool) error {
 	c.mu.Unlock()
 	c.eng.SetPulseParams(pl, pmn, pmx, pc)
 	return nil
+}
+
+// trigPulse is the pulse trigger's number in the Type row.
+const trigPulse = 1
+
+// startPulse gives the pulse trigger a condition when it is chosen with
+// none: any pulse triggers then, as an edge would, and looks broken. It
+// becomes "< min" with the limit just over the signal's own pulse, where one
+// is measured, so the pulses on screen trigger and a longer one does not.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) startPulse(st instrument.Stats) {
+	q := st.TrigQual
+	if q.PulseLvl <= 0 {
+		c.mu.Lock()
+		q.PulseCond = c.pulseCond
+		c.mu.Unlock()
+	}
+	if q.PulseCond&3 != 0 || st.TrigType == trigPulse && st.SerialMode == 0 {
+		return
+	}
+	src, w := c.chOf(st.TrigSource), 0.0
+	if m, ok := c.measureChans(); ok && has(m[src]) && m[src].HasTiming {
+		w = choose(st.TrigRising, m[src].PosWidthS, m[src].NegWidthS)
+	}
+	note := "Pulse: triggers on widths under "
+	_ = c.editPulse(func() {
+		c.pulseCond = 1
+		if w > 0 {
+			for c.pulseMin = 10; c.pulseMin < 1.2e9*w && c.pulseMin < 10e9; {
+				c.pulseMin = nsLadderStep(c.pulseMin, 1)
+			}
+		}
+		note += c.texts().q(c.pulseMin*1e-9, "s")
+	}, false) // cannot fail
+	c.toast(note, 2500*time.Millisecond)
 }
 
 // editSlope changes the slope qualifier, keeping low < high and min < max.
@@ -276,6 +321,7 @@ func (c *Controller) setInvert(ch int, on bool) error {
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) setChanShown(ch int, on bool) error {
 	ch = c.chOf(ch)
+	c.syncUses() // before it is hidden: what still reads it is captured on
 	c.mu.Lock()
 	c.chDisp[ch] = on
 	c.mu.Unlock()
@@ -404,7 +450,15 @@ func (c *Controller) setRun(v int) error {
 		c.runReq.Add(1)
 		c.mu.Lock()
 		c.running, c.single = r, false
+		auto := r && c.singleAuto
+		if auto { // Single alone made it Normal: running goes on as it was
+			c.norm, c.singleAuto = false, false
+		}
 		c.mu.Unlock()
+		if auto {
+			c.eng.SetNorm(false)
+			c.toast("Run: trigger mode Auto, as before Single", 1500*time.Millisecond)
+		}
 		c.eng.SetRunning(r)
 	}
 	return nil
@@ -439,6 +493,7 @@ func (c *Controller) single1() {
 	c.endWebCapture()
 	c.runReq.Add(1)
 	c.mu.Lock()
+	c.singleAuto = c.singleAuto || !c.norm // Single again keeps the mode of before the first
 	c.norm, c.running, c.single = true, true, true
 	c.mu.Unlock()
 	c.eng.SetSingle()
@@ -501,6 +556,29 @@ func (c *Controller) clearRef(i int) error {
 	}
 	c.mu.Unlock()
 	return nil
+}
+
+// replaceRef stores the screen as reference i; one it replaces can be put
+// back.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-136
+func (c *Controller) replaceRef(i int) error {
+	n := "AB"[i&1 : i&1+1]
+	if !c.undoOn(undoStore+n) && !c.snap().refHas[i&1] {
+		return c.storeRef(i)
+	}
+	return c.undoable(undoStore+n, "Ref "+n+" replaced", "press again", func() error { return c.storeRef(i) })
+}
+
+// clearRefUndo and clearRefsUndo delete one reference and both; again: undo.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-136
+func (c *Controller) clearRefUndo(i int) error {
+	n := "AB"[i&1 : i&1+1]
+	return c.undoable(undoClear+n, "Ref "+n+" deleted", "press again", func() error { return c.clearRef(i) })
+}
+
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-136
+func (c *Controller) clearRefsUndo() error {
+	return c.undoable(undoClear, "References deleted", "press again", c.clearRefs)
 }
 
 // showRef shows or hides a stored reference.

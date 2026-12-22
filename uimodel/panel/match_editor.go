@@ -15,10 +15,12 @@ import (
 
 // The match editor is a full-screen keyboard for the serial trigger's match,
 // opened from the BUS tab's Match bytes row (F1 Edit bytes, or Adjust push).
-// Adjust moves the key highlight, Position the insertion cursor; F1 changes
-// the key set, F2 (or the Adjust push) types the highlighted key, F3 deletes,
-// F4 applies, F5 cancels; the Position push clears the pattern. S/DIV and
-// Menu On/Off leave it as they leave any sheet sub-mode, discarding the edit.
+// Adjust moves the key highlight, Position the insertion cursor; F1 cancels,
+// F2 changes the key set, F3 (or the Adjust push) types the highlighted key,
+// F4 deletes, F5 commits: like the byte picker it sets the match and arms the
+// serial trigger, and says so when the trigger cannot be armed (decode off).
+// The Special set's CLR clears the pattern. S/DIV and Menu On/Off leave it as
+// they leave any sheet sub-mode, discarding the edit.
 // Its tokens are the web's "trigger on match" syntax: hex units, "??" any
 // unit, "A?" nibble wildcards and ERR for a decoder error.
 
@@ -252,7 +254,8 @@ func (c *Controller) MatchEditor() MatchEditorView {
 	}
 }
 
-// matchKeys are the editor's F-keys: key set, type, delete, apply, cancel.
+// matchKeys are the editor's F-keys: cancel, key set, type, delete, commit
+// (F1 cancels and F5 commits in every review, editor and picker).
 // TRLC-LINKS: REQ-DSO-013
 func (c *Controller) matchKeys() []fkey {
 	c.mu.Lock()
@@ -266,12 +269,24 @@ func (c *Controller) matchKeys() []fkey {
 		key = "space"
 	}
 	return []fkey{
+		{label: labelCancel, value: "keep the match", run: func() error { c.matchCancel(); c.toast(matchCancelled, noticeFor); return nil }},
 		{label: "Keys", value: kbSetNames[k.set], run: func() error { c.matchCycleSet(); return nil }},
 		{label: "Type", value: key, run: func() error { c.matchTypeKey(); return nil }},
 		{label: "Delete", value: "<", run: func() error { c.matchDelete(); return nil }},
-		{label: "OK", value: "use these bytes", run: c.matchOK},
-		{label: labelCancel, value: "keep the match", run: func() error { c.matchCancel(); return nil }},
+		{label: "OK", value: choose(c.canArmSerial(), "trigger on them", "not armed"), run: c.matchOK},
 	}
+}
+
+// matchCancelled is the notice of a match editor left without a change.
+const matchCancelled = "Edit cancelled: the match is as it was"
+
+// canArmSerial reports whether the decoder's bus is one the serial trigger
+// can be armed on (armSerial).
+// TRLC-LINKS: REQ-DSO-013
+func (c *Controller) canArmSerial() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return serialProto(c.decProto)
 }
 
 // matchMoveKey moves the key highlight n keys through the grid, row by row.
@@ -349,7 +364,9 @@ func (c *Controller) matchClear() {
 	c.mu.Unlock()
 }
 
-// matchOK applies the pattern and returns to the sheet.
+// matchOK sets the match, arms the serial trigger on it as the byte picker
+// does, and returns to the sheet. With no bus to arm it on the match is kept
+// and the notice says it is not armed.
 // TRLC-LINKS: REQ-DSO-013
 func (c *Controller) matchOK() error {
 	c.mu.Lock()
@@ -371,7 +388,14 @@ func (c *Controller) matchOK() error {
 	if text == "" {
 		text = "any byte"
 	}
-	c.toast("Match: "+text, 1500*time.Millisecond)
+	if !c.canArmSerial() {
+		c.toast("Match kept, not armed: "+text+" (no bus is decoded: set Protocol)", 2500*time.Millisecond)
+		return nil
+	}
+	if err := c.armSerial(); err != nil {
+		return err
+	}
+	c.toast("TRIG ON "+text, 1600*time.Millisecond)
 	return nil
 }
 
@@ -476,44 +500,82 @@ func pickUnitOf(proto string) int {
 	return 1
 }
 
-// pickKeys are the picker's F-keys: trigger on 1..4 units (bytes, or the
-// words of MIL-1553 and ARINC 429), cancel.
+// pickMax is the most units a pick takes.
+const pickMax = 4
+
+// pickFits reports whether n units from the highlighted one can be picked:
+// decoded, and for ARINC 429 one word (each is a frame of its own).
+// TRLC-LINKS: REQ-DSO-214
+func (p *pickState) fits(n int) bool {
+	unit := max(p.unit, 1)
+	return n >= 1 && n <= pickMax && p.start+n*unit <= len(p.toks) && (unit != 3 || n == 1)
+}
+
+// count is the units picked: 1 until More, as many as fit where it stands.
+// TRLC-LINKS: REQ-DSO-214
+func (p *pickState) count() int {
+	n := max(p.n, 1)
+	for n > 1 && !p.fits(n) {
+		n--
+	}
+	return n
+}
+
+// text is the picked bytes ("48 65"), "-" when none can be.
+// TRLC-LINKS: REQ-DSO-214
+func (p *pickState) text(n int) string {
+	if !p.fits(n) {
+		return "-"
+	}
+	toks := make([]string, 0, n*max(p.unit, 1))
+	for _, t := range p.toks[p.start : p.start+n*max(p.unit, 1)] {
+		toks = append(toks, t.Text)
+	}
+	return strings.Join(toks, " ")
+}
+
+// pickKeys are the picker's F-keys: cancel, one unit fewer or more (bytes,
+// or the words of MIL-1553 and ARINC 429), and F5 to trigger on them.
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) pickKeys(s *sv) []fkey {
 	p := s.ui.pick
-	unit := max(p.unit, 1)
-	var out []fkey
-	for n := 1; n <= 4; n++ {
-		// an ARINC 429 match is one word: each word is a frame of its own
-		ok := p.start+n*unit <= len(p.toks) && (unit != 3 || n == 1)
-		var toks []string
-		for i := p.start; i < p.start+n*unit && i < len(p.toks); i++ {
-			toks = append(toks, p.toks[i].Text)
+	n := p.count()
+	step := func(d int) func() error {
+		return func() error {
+			if !p.fits(n + d) {
+				return errors.New(choose(d > 0, "No more bytes to add here", "One is the fewest"))
+			}
+			c.mu.Lock()
+			c.ui.pick.n = n + d
+			c.mu.Unlock()
+			return nil
 		}
-		v := "-"
-		if ok {
-			v = strings.Join(toks, " ")
-		}
-		out = append(out, fkey{label: fmt.Sprintf("Trig on %d", n), value: v, dim: !ok, run: func() error { return c.pickUse(n) }})
 	}
-	out = append(out, fkey{label: labelCancel, value: "keep the match", run: func() error { c.pickBack(); return nil }})
-	return out
+	return []fkey{
+		{label: labelCancel, value: "keep the match", run: func() error { c.pickBack(); return nil }},
+		{label: "Fewer", value: p.text(n - 1), dim: !p.fits(n - 1), run: step(-1)},
+		{label: "More", value: p.text(n + 1), dim: !p.fits(n + 1), run: step(1)},
+		{},
+		{label: fmt.Sprintf("Trig on %d", n), value: p.text(n), dim: !p.fits(n), run: func() error { return c.pickUse(n) }},
+	}
 }
 
 // pickCancelled is the notice of a picker left without a trigger.
 const pickCancelled = "Pick cancelled: the trigger is as it was"
 
-// pickUseKey is the Adjust push in the picker (and F1..F4 through pickKeys):
-// trigger on n units from the highlighted one; a refusal says why and the
-// picker stays open.
+// pickUseKey is the Adjust push in the picker: F5, trigger on the picked
+// units; a refusal says why and the picker stays open.
 // TRLC-LINKS: REQ-DSO-214
-func (c *Controller) pickUseKey(n int) {
+func (c *Controller) pickUseKey() {
+	c.mu.Lock()
+	n := c.ui.pick.count()
+	c.mu.Unlock()
 	if err := c.pickUse(n); err != nil {
 		c.toast(err.Error(), 2000*time.Millisecond)
 	}
 }
 
-// pickBack is F5 in the picker: close it unused, with a notice.
+// pickBack is F1 in the picker: close it unused, with a notice.
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) pickBack() {
 	c.pickCancel()

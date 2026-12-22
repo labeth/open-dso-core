@@ -107,6 +107,9 @@ func acqInfoRows(s *sv, g geom) []wsview.Row {
 const (
 	labelUnavailable = "Unavailable"
 	labelCancel      = "Cancel"
+	jobNone          = "no job here"
+	ctlAdjustPush    = "Adjust push"
+	tabIDView        = "view"
 	labelZoom        = "Zoom"
 	jobZoom          = "zoom"
 )

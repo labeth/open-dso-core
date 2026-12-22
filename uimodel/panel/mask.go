@@ -220,8 +220,8 @@ func (c *Controller) ClearMask() {
 	})
 }
 
-// clearMaskAction is Clear mask on the COMPARE sheet and the MASK row's push
-// after stop on fail: clearMask, said on the LCD.
+// clearMaskAction is Clear mask on the COMPARE sheet and in the master
+// review: clearMask, said on the LCD.
 // TRLC-LINKS: REQ-DSO-139, REQ-DSO-218
 func (c *Controller) clearMaskAction() error {
 	c.mu.Lock()

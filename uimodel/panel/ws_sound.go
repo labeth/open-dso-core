@@ -35,7 +35,7 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 	set := ss.set
 	p := &wsview.SoundPane{Ch: set.Ch, Page: soundPageNames[set.Page], PageNum: set.Page, Pages: numSoundPages}
 	p.Title = "SOUND"
-	p.Again = "F3 again: " + viewName(nextSpecView(viewSound))
+	p.Again = againText(wsview.Spectrum, viewName(nextSpecView(viewSound)))
 	p.Right = fmt.Sprintf("tuner C%d", set.Ch+1)
 	in := ss.info
 	_, streams := c.eng.(soundEngine)
@@ -67,14 +67,14 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 		{Key: ctlAdjust, Job: "readout"},
 		{Key: ctlPush, Job: soundPushJob(set.Page)},
 		{Key: ctlPosition, Job: "cycles"},
-		{Key: ctlPush, Job: "C1/C2"},
+		{Key: ctlPush, Job: jobCentre},
 	}
 	trigFrom := "TRIG"
 	if set.TrigGate {
 		trigFrom = "the gate"
 	}
 	if p.Absent != "" { // nothing to turn: the knobs have no job here
-		p.Tool = []wsview.Seg{{Key: ctlAdjust, Job: "no job here"}, {Key: ctlPosition, Job: "no job here"}}
+		p.Tool = []wsview.Seg{{Key: ctlAdjust, Job: jobNone}, {Key: ctlPosition, Job: jobNone}}
 		p.Right = ""
 		return p
 	}
@@ -90,7 +90,7 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 	}
 	if ss.tv.tk != nil {
 		p.Take = ss.takePaneLocked(soundTakeWidth)
-		p.Tool[2].Job, p.Tool[3].Job = "scroll", "trigger/all"
+		p.Tool[2].Job, p.Tool[3].Job = "scroll", "to trigger"
 		p.Tool = append(p.Tool, wsview.Seg{Key: "S/DIV", Job: jobZoom})
 	}
 	// The tuner.
@@ -446,14 +446,9 @@ func (c *Controller) soundPosition(dir int) {
 	c.toast(fmt.Sprintf("Cycle trace: %d %s", set.Cycles, plural(set.Cycles, "cycle")), 900*time.Millisecond)
 }
 
-// soundChannel puts a take's trigger at the centre (or shows all of the
-// take); live, it swaps the tuned channel.
-// TRLC-LINKS: REQ-DSO-267, REQ-DSO-273, REQ-DSO-275
+// soundChannel swaps the tuned channel (the view list's F5).
+// TRLC-LINKS: REQ-DSO-267, REQ-DSO-273
 func (c *Controller) soundChannel() {
-	if msg := c.snd.takeToTrigger(); msg != "" {
-		c.toast(msg, 900*time.Millisecond)
-		return
-	}
 	set := c.snd.update(func(s *SoundSettings) { s.Ch = c.chOf(s.Ch + 1) })
 	c.toast(fmt.Sprintf("Tuner: C%d", set.Ch+1), 900*time.Millisecond)
 }

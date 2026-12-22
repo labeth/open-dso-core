@@ -178,7 +178,7 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsv
 		marks = append(marks, wsview.PacketMark{
 			Num: n, Bad: slices.Contains(q.ByteErr, true),
 			I0: q.I0, I1: q.I1, Sel: i == liveSel, Match: len(toks) > 0 && tokMatch(toks, q),
-			Text: q.Note, Err: q.NoteErr,
+			Text: q.Note, Err: q.Bad(),
 		})
 	}
 	a.marks = busMarks{live: first, n: len(live), sel: liveSel, toks: key, marks: marks, gen: marksGen.Add(1), have: true}
@@ -1929,7 +1929,7 @@ func (c *Controller) openPickWS() {
 	_ = s
 	c.mu.Lock()
 	c.ui.pick = pickFrom(toks, starts, sel, pickUnitOf(c.ana.res.Proto))
-	c.ui.wpick, c.ui.posJob = true, false
+	c.ui.wpick, c.ui.adj2 = true, false
 	c.mu.Unlock()
 }
 
@@ -1987,7 +1987,7 @@ func eyeConfig(s *sv, a *anaState) (ch int, bit float64, measured bool, why stri
 // TRLC-LINKS: REQ-DSO-215
 func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	if !busDecoding(s) {
-		return 0, 0, "No bus decoded: F2 again for Packets, then push Adjust to find it"
+		return 0, 0, "No bus decoded: F2 again, Packets, then push Adjust to find it"
 	}
 	res := a.res
 	if !res.OK {
@@ -2003,7 +2003,7 @@ func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	case proto == framecalc.ProtoSPI || proto == framecalc.ProtoI2C:
 		ch = chB
 		bit = res.SPB * a.g.sampleS
-		if !s.chDisp[s.chOf(chA)] {
+		if !s.captured[s.chOf(chA)] {
 			return 0, 0, fmt.Sprintf("The clock channel C%d is off", chA+1)
 		}
 	default:
@@ -2012,7 +2012,7 @@ func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	if !(bit > 0) {
 		return 0, 0, "No bit period yet"
 	}
-	if !s.chDisp[s.chOf(ch)] {
+	if !s.captured[s.chOf(ch)] {
 		return 0, 0, fmt.Sprintf("The data channel C%d is off", ch+1)
 	}
 	return s.chOf(ch), bit, ""

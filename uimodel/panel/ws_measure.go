@@ -17,9 +17,9 @@ import (
 )
 
 // MEASURE (REQ-DSO-217): running statistics of the chosen measurements (now,
-// mean, min, max, standard deviation, N) and the cursors on two knobs:
-// Adjust moves cursor A, Position cursor B, the Adjust push cycles Off /
-// Time / Volts and the Position push zeroes the statistics. MEASURE again
+// mean, min, max, standard deviation, N) and the cursors:
+// Adjust moves a cursor and its push takes the other one, as in SCOPE (with
+// the cursors off it turns them on). MEASURE again
 // shows all values of both channels. Entering it with nothing chosen
 // measures what the bottom bar shows: Vpp and Freq of each shown channel.
 
@@ -329,7 +329,9 @@ func (c *Controller) setCursorMode(v int) {
 	c.curOn = v != 0
 	if v != 0 {
 		c.curType = v - 1
-		c.ui.adj = cursorRowID(c.curSel)
+		if !s.frame {
+			c.ui.adj = cursorRowID(c.curSel)
+		}
 	}
 	c.mu.Unlock()
 	c.pushLEDs()
@@ -482,11 +484,11 @@ func (c *Controller) cursorAtTrigger(k int) {
 	c.curT[k&1] = 0
 }
 
-// measCursor moves cursor k by n knob steps (MEASURE: Adjust A, Position B):
-// a step is a hundredth of the screen at the scale now; a cursor off the
-// screen comes in from the edge it is beyond.
+// moveCursor moves cursor k by a share d of the screen at the scale now
+// (clockwise right or up); a cursor off the screen comes in from the edge it
+// is beyond.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-213
-func (c *Controller) measCursor(k, dir, n int) {
+func (c *Controller) moveCursor(k int, d float64) {
 	s := c.snap()
 	c.mu.Lock()
 	if !c.curOn {
@@ -495,22 +497,12 @@ func (c *Controller) measCursor(k, dir, n int) {
 		return
 	}
 	c.curSel = k & 1
-	step := 0.01 * float64(dir*max(n, 1))
 	if c.curType == 1 {
-		c.placeCursorLocked(s, k, clampF(clampF(s.curY[k&1], 0, 1)-step, 0, 1)) // clockwise raises the cursor
+		c.placeCursorLocked(s, k, clampF(clampF(s.curY[k&1], 0, 1)-d, 0, 1)) // clockwise raises the cursor
 	} else {
-		c.placeCursorLocked(s, k, clampF(clampF(s.curX[k&1], 0, 1)+step, 0, 1))
+		c.placeCursorLocked(s, k, clampF(clampF(s.curX[k&1], 0, 1)+d, 0, 1))
 	}
 	c.mu.Unlock()
-}
-
-// measCursorMode is the Adjust push in MEASURE: cursors Off, Time, Volts.
-// TRLC-LINKS: REQ-DSO-217
-func (c *Controller) measCursorMode() {
-	s := c.snap()
-	next := map[int]int{0: 1, 1: 2, 2: 0}[choose(s.curOn, 1+s.curType, 0)]
-	c.setCursorMode(next)
-	c.toast("Cursors "+[]string{"off", "Time (Adjust: A; push Position, then turn it: B)", "Volts (Adjust: A; push Position, then turn it: B)"}[next], 1400*time.Millisecond)
 }
 
 // cursorTimes are the time cursors' times from the trigger (seconds).
@@ -534,7 +526,7 @@ var (
 		{Text: "CURSORS OFF", Col: wsview.Dim},
 		{Text: "Push Adjust: time cursors", Col: wsview.Dim},
 		{Text: "then Adjust moves A,", Col: wsview.Dim},
-		{Text: "Position moves B.", Col: wsview.Dim},
+		{Text: "pushed again B.", Col: wsview.Dim},
 	}
 	cursorsOffFacts = []wsview.Fact{{Name: "Cursors", Value: "Off"}, {Name: "Push Adjust", Value: "Time cursors"}}
 )
@@ -721,11 +713,11 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		}
 		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail))), Col: col}
 	}
-	next := "Time"
+	head := []wsview.Seg{{Key: ctlAdjust, Job: jobNone}, {Key: ctlPush, Job: "time cursors"}}
 	if s.curOn {
-		next = [...]string{"Time", "Volts", "off"}[1+s.curType]
+		head = adjustSegs(s)
 	}
-	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "cursor A"}, wsview.Seg{Key: ctlPush, Job: join("cursors ", next)})
+	p.Tool = toolLine(s, head...)
 	p.Again = "F4 again: All values"
 	if u.measAll {
 		p.Again = "F4 again: Statistics"

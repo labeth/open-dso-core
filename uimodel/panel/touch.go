@@ -794,21 +794,16 @@ func (c *Controller) touchPage(m *render.Metrics, dir int) {
 	c.mu.Unlock()
 }
 
-// selectView shows the workspace's view n of its segmented control: the
-// workspace key again until it is up (COMPARE's one button stacks a master
-// or cancels one).
+// selectView shows the workspace's view n of its segmented control, and no
+// other on the way (COMPARE's one button stacks a master or cancels one).
 // TRLC-LINKS: REQ-DSO-299
 func (c *Controller) selectView(n int) {
-	for range 4 {
-		s := c.snap()
-		if s.ui.ws == wsview.Compare {
-			c.nextView()
-			return
-		}
-		if wsViewIndex(s) == n {
-			return
-		}
+	s := c.snap()
+	switch {
+	case s.ui.ws == wsview.Compare:
 		c.nextView()
+	case n >= 0 && n < len(wsViewLabels[s.ui.ws]) && n != wsViewIndex(s):
+		c.showView(n)
 	}
 }
 
@@ -848,7 +843,7 @@ func wsViewIndex(s *sv) int {
 var wsViewLabels = [wsview.Count][]string{
 	{"Y-T", "X-Y"},
 	{"Packets", "Eye", "Stream", "Visual"},
-	{"FFT", "Spectro", "Bode", "Sound"},
+	{"FFT", "Waterfall", "Bode", "Sound"},
 	{"Stats", "All values"},
 	nil,
 }
@@ -872,6 +867,10 @@ func (c *Controller) toolRun(arg string) {
 		c.button(KeyHorizPosPush)
 	case "zoom":
 		c.button(KeyTdivPush)
+	case "view":
+		if k := c.viewAction(c.snap()); k.run != nil {
+			_ = k.run() // none fails
+		}
 	case "done":
 		c.mu.Lock()
 		c.ui.tTools = false
@@ -884,6 +883,9 @@ func (c *Controller) toolRun(arg string) {
 func fkeyBtns(keys []fkey) []wsview.Btn {
 	out := make([]wsview.Btn, 0, len(keys))
 	for i, k := range keys {
+		if k.run == nil {
+			continue // an F-key without a choice
+		}
 		label := k.label
 		if k.value != "" && k.value != "-" && len(label)+len(k.value) < 20 {
 			label += " " + k.value
@@ -932,13 +934,18 @@ func (c *Controller) touchBar(s *sv) *wsview.TouchBar {
 		b.Keys = []wsview.Btn{
 			{ID: "tool:adj-", Label: "< Adjust"},
 			{ID: "tool:adj+", Label: "Adjust >"},
-			{ID: "tool:adjpush", Label: "Adjust push"},
+			{ID: "tool:adjpush", Label: ctlAdjustPush},
 			{ID: "tool:pos-", Label: "< Position"},
 			{ID: "tool:pos+", Label: "Position >"},
 			{ID: "tool:pospush", Label: "Position push"},
 			{ID: "tool:zoom", Label: "Zoom on/off"},
-			{ID: "tool:done", Label: "Done", Sel: true},
 		}
+		if wsHasViewList(u.ws) { // the view's own action, the view list's F5 on a scope with F-keys
+			if k := c.viewAction(s); k.run != nil {
+				b.Keys = append(b.Keys, wsview.Btn{ID: "tool:view", Label: k.label + " " + k.value})
+			}
+		}
+		b.Keys = append(b.Keys, wsview.Btn{ID: "tool:done", Label: "Done", Sel: true})
 		return b
 	}
 	if u.ws == wsview.Compare {
@@ -990,8 +997,8 @@ var touchWords = strings.NewReplacer(
 
 // touchPickLines are the byte picker's lines for a finger.
 var touchPickLines = []wsview.Span{
-	{Text: "| = idle gap (a message starts).  Underlined: the bytes Trig on would add.", Col: wsview.Dim},
-	{Text: "< byte and byte >: the first byte.  Trig on 1-4: trigger on 1-4 bytes from it.", Col: wsview.Text},
+	{Text: "| = idle gap (a message starts).  Underlined: the next bytes.", Col: wsview.Dim},
+	{Text: "< byte and byte >: the first byte.  More, Fewer: how many.  Trig on: trigger on them.", Col: wsview.Text},
 	{Text: "Cancel: back, the trigger as it was.", Col: wsview.Dim},
 }
 
@@ -1012,6 +1019,9 @@ func touchWording(v *wsview.View) {
 		p.Again, p.Caption, p.Right = "", w(p.Caption), w(p.Right)
 	}
 	v.Notice = w(v.Notice)
+	if v.Scope != nil {
+		pane(&v.Scope.Pane)
+	}
 	if b := v.Bus; b != nil {
 		pane(&b.Pane)
 		b.Msg = spans(b.Msg)

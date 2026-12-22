@@ -22,10 +22,10 @@ import (
 // ---- BUS: the picker, the eye, the transcript ----
 
 // drawShellTokens draws picker bytes between x and xr around the current
-// one: it filled, the next three (the bytes the F-keys would add)
+// one: it filled, the others of the n picked (what F5 triggers on)
 // underlined, a bar before each message.
 // TRLC-LINKS: REQ-DSO-214
-func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur int) {
+func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur, n int) {
 	const cell = 32 // a byte's cell: "ERR" and its gap
 	per := max((xr-x-24)/cell, 1)
 	i0 := clampI(cur-3, 0, max(0, len(toks)-per))
@@ -46,7 +46,7 @@ func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur int) {
 		case i == cur:
 			fillRect(sf, x+1, y, cell-3, 22, cAccent)
 			c = cAccentInk
-		case i > cur && i < cur+4:
+		case i > cur && i < cur+n:
 			fillRect(sf, x+4, y+19, cell-9, 2, cPickEdge)
 		}
 		UITextMid(sf, x+cell/2, textY(fMonoB, y, 22), t.Text, c, fMonoB)
@@ -64,7 +64,7 @@ func drawShellPicker(sf Canvas, pk *wsview.Picker, g shellGeo) {
 	now := shText(pk.Now)
 	w := min(UIWidth(now, fSansB), g.wsW/3)
 	UITextRight(sf, g.wsW-14, textY(fSansB, g.paneT+8, 22), fitText(now, w, fSansB), cTrig, fSansB)
-	drawShellTokens(sf, 0, g.wsW-14-w-12, g.paneT+8, pk.Toks, pk.Cur)
+	drawShellTokens(sf, 0, g.wsW-14-w-12, g.paneT+8, pk.Toks, pk.Cur, pk.Count)
 	if len(pk.Lines) > 0 { // what the marks mean; the keys and knobs are named beside and under
 		UIText(sf, 14, g.paneT+38, fitText(shText(pk.Lines[0].Text), g.wsW-28, fSans), cDim, fSans)
 	}

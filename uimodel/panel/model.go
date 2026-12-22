@@ -11,6 +11,7 @@ import (
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -38,6 +39,7 @@ type preset struct {
 type act struct {
 	id, t string
 	dim   bool
+	undo  string // its key in undo.go: pressed again it puts back what it replaced
 	run   func(c *Controller) error
 }
 
@@ -51,7 +53,7 @@ type row struct {
 	whyOf func(s *sv) string // why, for a row whose reason follows the state ("" falls back to why)
 	hdr   string             // a section header drawn above the row
 	kind  wsview.RowKind
-	look  bool // of the look: its side pane is shown where the SYS tab has its guide
+	away  bool // not drawn, nor stopped at by Adjust, while it is not in use (on the instrument's frame)
 	rel   func(s *sv) bool
 
 	// Enum
@@ -62,6 +64,7 @@ type row struct {
 	long  func(s *sv) string                // the full value text for the side panel
 	busy  func(s *sv) string                // the row's text while an action it started runs ("" when none)
 	parse func(s *sv, t string) (int, bool) // typed values beyond the labels (a custom baud)
+	alias map[string]string                 // other names a page or script types for a label
 
 	// Number: val in unit; setN validates against lim and quantises like the
 	// knob; stepN is one knob detent (or F-key Down/Up).
@@ -77,12 +80,13 @@ type row struct {
 	step    func(s *sv) float64   // one knob step in unit (0 = a ladder)
 	ladder  func(s *sv) []float64 // the discrete values, when a ladder
 	presets func(s *sv) []preset
+	whole   bool // edited by its steps, not digit by digit (byDigits)
 
 	// Action (and Slot)
 	acts   func(s *sv) []act
 	status func(s *sv) string
 
-	// Position push (Zero) on the row: back to the factory value.
+	// F4 while the row is edited: back to the factory value.
 	def func(c *Controller) error
 
 	meas int // MEAS parameter rows: index+1 into measParams (live values beside)
@@ -227,6 +231,10 @@ func (r *row) format(s *sv, v float64) string {
 	return r.fmtN(v)
 }
 
+// hidden reports a row left out of its sheet while it is not in use.
+// TRLC-LINKS: REQ-DSO-212
+func (r *row) hidden(s *sv) bool { return r.away && !r.relevant(s) }
+
 // unitFor is a number row's unit now.
 // TRLC-LINKS: REQ-DSO-212
 func (r *row) unitFor(s *sv) string {
@@ -274,6 +282,9 @@ func (r *row) setNumber(c *Controller, s *sv, v float64) error {
 // TRLC-LINKS: REQ-DSO-212
 func (r *row) parseEnum(s *sv, text string) (int, error) {
 	t := strings.TrimSpace(text)
+	if l, ok := r.alias[strings.ToLower(t)]; ok {
+		t = l
+	}
 	for _, o := range r.options(s) {
 		if strings.EqualFold(o.t, t) {
 			return o.v, nil
@@ -356,11 +367,13 @@ type sv struct {
 	trigLo    float64 // the level's range (the code window), tip volts
 	trigHi    float64
 	trigStep  float64 // one Level knob step, tip volts
+	trigGrid  float64 // one step of the board's level grid, tip volts
 
 	hasSerial bool
 	serial    engine.SerialParams
 
 	chDisp            [maxChans]bool
+	captured          [maxChans]bool // shown, or hidden and still captured for what reads it (syncUses)
 	showMeas, persist bool
 	viewMode          int
 	mathMode          int
@@ -419,6 +432,7 @@ type sv struct {
 	maskMsg        string
 	meas           []measItem // the controller's own list: never changed in place, replaced whole or appended to
 	fftSrc         int
+	fftWin         framecalc.Window
 	peakN          int
 	stackN         int
 	stacking       bool

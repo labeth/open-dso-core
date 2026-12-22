@@ -13,10 +13,10 @@ func TestDisplayKeyWithoutAPlotOpensTheViewTab(t *testing.T) {
 		keys []string
 	}{
 		{"X-Y", []string{KeyF1}},
-		{"eye", []string{KeyF2, KeyF2}},
-		{"visual", []string{KeyF2, KeyF2, KeyF2, KeyF2}},
+		{"eye", []string{KeyF2, KeyF2, KeyF2}},
+		{"visual", []string{KeyF2, KeyF2, KeyF4}},
 		{"FFT", []string{KeyF3}},
-		{"spectrogram", []string{KeyF3, KeyF3}},
+		{"waterfall", []string{KeyF3, KeyF3, KeyF2}},
 		{"Bode", []string{KeyF3, KeyF3, KeyF3}},
 	} {
 		r := newViewRig(t)

@@ -225,7 +225,7 @@ func (c *HALCycle) rollStart() error {
 		return err
 	}
 	chans := plan.Request.Channels
-	if len(c.cur.Request().Channels) == 0 || len(chans) == 0 {
+	if len(StateRequest(c.cur).Channels) == 0 || len(chans) == 0 {
 		return hal.Refuse("roll", "no channel is on")
 	}
 	if err := st.Start(hal.StreamSpec{Payload: payload, Channels: chans, SampleS: plan.SampleS}); err != nil {
@@ -417,7 +417,7 @@ func (c *HALCycle) rollPublish() {
 		f.Content = sample.PeakPairs
 	}
 	held := slices.Clone(r.held[len(r.held)-r.screen:])
-	on := c.cur.Request().Channels
+	on := StateRequest(c.cur).Channels
 	for i, ch := range r.chans {
 		if !slices.Contains(on, ch) {
 			continue

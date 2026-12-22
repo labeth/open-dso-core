@@ -77,7 +77,7 @@ func ScopeView() wsview.View {
 		WS: wsview.Scope, Layout: wsview.Layout{MenuW: 30, Shell: true}, Rail: true,
 		Scope: &wsview.ScopePane{Pane: wsview.Pane{
 			Title: "SCOPE", Again: "F1 again: X-Y",
-			Tool: []wsview.Seg{{Key: keyAdjust, Job: "Holdoff"}, {Key: keyPush, Job: "edit"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: "centre"}},
+			Tool: []wsview.Seg{{Key: keyAdjust, Job: "Holdoff"}, {Key: keyPush, Job: "edit"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}},
 		}},
 	}
 }

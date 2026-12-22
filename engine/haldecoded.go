@@ -170,7 +170,7 @@ func (c *HALCycle) CheckDecoded(p SerialParams) error {
 	if name == SoftOneWire && p.Overdrive {
 		feature /= 10
 	}
-	r := c.inst.State().Request()
+	r := StateRequest(c.inst.State())
 	if !slices.Contains(r.Channels, p.ChA) || (ClockedTwoLine(p.Proto) && !slices.Contains(r.Channels, p.ChB)) {
 		return hal.Refuse("decoded stream", fmt.Sprintf("the bus's lines are not all on (C%d, C%d)", p.ChA+1, p.ChB+1))
 	}

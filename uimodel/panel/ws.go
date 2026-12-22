@@ -40,7 +40,7 @@ func viewName(v int) string {
 	case viewBode:
 		return "Bode"
 	case viewSpectrogram:
-		return "Spectrogram"
+		return "Waterfall"
 	case viewSound:
 		return "Sound"
 	}
@@ -58,8 +58,8 @@ type wsDef struct {
 // wsDefs are the five workspaces (REQ-DSO-211).
 var wsDefs = [wsview.Count]wsDef{
 	{tabs: []string{tabIDTrig, "ch1", "ch2", "ch3", "ch4", tabIDTime, "acq"}, plotTop: 0, view: viewYT, cycle: "Y-T / X-Y"},
-	{tabs: []string{"bus", tabIDTrig, tabIDTime}, plotTop: 136, view: viewYT, cycle: "Packets / Eye diagram / Stream / Visual"},
-	{tabs: []string{"view", "snd", "acq", tabIDTime}, plotTop: 150, view: viewFFT, cycle: "FFT / Spectrogram / Bode / Sound"},
+	{tabs: []string{"bus", tabIDTrig, tabIDTime}, plotTop: 136, view: viewYT, cycle: viewsAgain},
+	{tabs: []string{tabIDView, "snd", "acq", tabIDTime}, plotTop: 150, view: viewFFT, cycle: viewsAgain},
 	{tabs: []string{tabIDMeas, "curs", "acq"}, plotTop: 142, view: viewYT, cycle: "statistics / all values"},
 	{tabs: []string{"cmp", "ch1", "ch2", "ch3", "ch4"}, plotTop: 104, view: viewYT, cycle: "stack a master"},
 }
@@ -72,12 +72,14 @@ const (
 	subNone  = iota
 	subMatch // the match editor (keyboard)
 	subPick  // pick bytes from the screen
+	numSubs
 )
 
 // pickState is the byte picker: the bytes of the listed packets.
 type pickState struct {
 	toks  []wsview.PickTok
-	start int // the first byte the F-keys trigger on
+	start int // the first byte F5 triggers on
+	n     int // units picked from it (0: 1)
 	first int // where it opened
 	unit  int // bytes a decoded unit takes (a MIL-1553 word 2, an ARINC 429 field 3; else 1)
 }
@@ -102,20 +104,29 @@ type uiState struct {
 	rowAt [numTabs]int      // the remembered row of each tab
 	wsTab [wsview.Count]int // where the sheet was left per workspace (-1: never)
 	edit  bool              // Adjust-push edit mode on the row
-	sub   int               // subNone / subMatch / subPick
-	pick  pickState
-	wpick bool // the workspace picker (BUS pane) is open
-	focus bool // the plot takes the whole screen (DISPLAY switches it)
-	// posJob: Horizontal Position does the workspace's second job (its
-	// push toggles it); else it moves the trigger position.
-	posJob bool
+	// editWas is the row's value when the edit began, for its Cancel
+	editWas float64
+	digits  digitEdit // a number edited digit by digit
+	sub     int       // subNone / subMatch / subPick
+	pick    pickState
+	wpick   bool // the workspace picker (BUS pane) is open
+	focus   bool // the plot takes the whole screen (DISPLAY switches it)
+	// adj2: Adjust does the view's second job (its push toggles it: the
+	// eye's sample point, a stream's transcript, the fine marker; the view
+	// list's F5 BUS's next match); else its first.
+	adj2 bool
+	// vlist: the view list is open (F2 or F3 again), until vlistUnt
+	vlist    bool
+	vlistUnt time.Time
+	curTurnT time.Time // the last cursor detent, to tell slow from quick
 
 	flashRow   string // the F-key flash, tied to its row
 	flashI     int
 	flashUntil time.Time
 
-	adj      string // SCOPE: the number row Adjust tunes (the last one set in a sheet)
-	adjT     time.Time
+	adj      string    // the number row set last in a sheet: SCOPE's Adjust tunes it once pushed
+	adjT     time.Time // when Adjust last tuned or took it
+	adjHeld  bool      // SCOPE's Adjust push took it (adjTarget)
 	zoomLast int
 	// the zoom of the axis not shown: SPECTRUM's while in another workspace,
 	// the time views' while in SPECTRUM (enterWSLocked); 0 none
@@ -298,11 +309,10 @@ func (c *Controller) snapInto(s *sv) {
 			s.probe[ch], s.vert[ch], s.offRange[ch] = 1, noFrontEnd, 40
 		}
 	}
-	step := int(panelTrigStepsPerVdiv) // trigSteps, on the V/div and source read above
-	if c.fe != nil {
-		step = trigStepsAt(s.vert[src].vdiv)
+	s.trigGrid = math.Abs(c.lv.TrigStepsV(1)) * s.probe[src]
+	if s.trigStep = levelStep(s.vdivTip(src), s.trigGrid); s.trigStep == 0 {
+		s.trigStep = s.trigGrid
 	}
-	s.trigStep = c.lv.TrigStepsV(step) * s.probe[src]
 	if c.inverter != nil {
 		s.hasInv = true
 		for ch := range c.nch {
@@ -335,6 +345,12 @@ func (c *Controller) snapInto(s *sv) {
 	s.slope = [5]float64{q.SlopeLo, q.SlopeHi, q.SlopeMinNs, q.SlopeMaxNs, float64(q.SlopeCond)}
 	s.video = [3]int{q.VideoStd, q.VideoLine, b2ic(q.VideoNeg)}
 	s.chDisp, s.showMeas, s.persist = c.chDisp, c.showMeas, c.persist
+	_, keeps := c.fe.(channelKeeper)
+	c.usesMu.Lock()
+	for ch := range s.nch { // a front end that keeps no uses captures every channel always
+		s.captured[ch] = !keeps || s.chDisp[ch] || c.usesSent[ch] != "" || s.st.SerialMode == 0 && ch == s.chOf(s.st.TrigSource)
+	}
+	c.usesMu.Unlock()
 	s.viewMode, s.mathMode, s.zoom, s.zoomOff = c.viewMode, c.mathMode, c.zoom, c.zoomOff
 	s.mathCh, s.xyCh = c.mathCh, c.xyCh
 	s.decProto, s.decBaud, s.decChA, s.decChB = c.decProto, c.decBaud, c.decChA, c.decChB
@@ -370,6 +386,7 @@ func (c *Controller) snapInto(s *sv) {
 	}
 	s.maskN, s.maskTol, s.maskBusy, s.maskMsg = c.maskN, c.maskTol, c.maskBuilding, c.maskMsg
 	s.meas = slices.Clip(c.meas)
+	s.fftWin = c.fftWin
 	s.fftSrc, s.peakN, s.stackN, s.stacking = c.fftSrc, c.peakN, c.stackN, c.stack != nil
 	s.slotUsed, s.slotSum = c.slotUsed, c.slotSum
 	s.remoteNotices, s.hasHardcopy = c.remoteNotices, c.hardcopy != nil

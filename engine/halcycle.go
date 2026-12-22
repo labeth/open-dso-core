@@ -718,39 +718,105 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 	if rn, ok := c.b.Acquirer().(hal.RateNoter); ok {
 		note = rn.RateNote()
 	}
-	if note == "" && len(req.Channels) > len(s.Request().Channels) {
-		note = busRateNote
+	if note == "" {
+		note = hiddenUse(s)
 	}
 	c.inst.SetRateNote(note)
 	return s, err
 }
 
-// busRateNote is what a hidden line of the armed serial trigger's bus is
-// sampled for (hal.RateNoter's words).
-const busRateNote = "bus trigger"
+// The reasons a hidden channel is sampled for the trigger, in
+// hal.RateNoter's words; the other readers name their own (State.Uses).
+const (
+	busRateNote  = "bus trigger"
+	trigRateNote = "trigger"
+)
 
-// StateRequest is what the planner is asked for in state s, with the lines
-// the armed serial trigger's bus runs on: a hidden one is captured too.
-// Without its samples the bus's levels and clock are never learned, so the
-// trigger never armed and the scope ran free under it. All channels off
-// stays none: nothing is captured.
+// StateRequest is what the planner is asked for in state s: the channels
+// shown and every one that is off and something still reads (ChannelUses). A
+// decoder, a measurement or a trigger on a channel not captured reads a
+// flat line, and said nothing of it. A board's faster one-channel mode so
+// runs only while one line is needed at all.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
 func StateRequest(s instrument.State) hal.Request {
 	r := s.Request()
-	if s.SerialMode == 0 || s.Serial.Proto <= 0 || len(r.Channels) == 0 {
-		return r
+	uses := ChannelUses(s)
+	if len(r.Channels) == 0 && !slices.ContainsFunc(s.Uses, func(u string) bool { return u != "" }) {
+		return r // every channel off: a trigger alone captures nothing
 	}
-	add := func(ch int) {
-		if ch >= 0 && ch < len(s.Channels) && !slices.Contains(r.Channels, ch) {
+	r.Channels = r.Channels[:0:0]
+	for ch := range s.Channels {
+		if s.Channels[ch].On || uses[ch] != "" {
 			r.Channels = append(r.Channels, ch)
 		}
 	}
-	add(s.Serial.ChA)
-	if p := s.Serial.Proto; p == SerSPI || p == SerI2C || ClockedTwoLine(p) {
-		add(s.Serial.ChB)
-	}
-	slices.Sort(r.Channels)
 	return r
+}
+
+// ChannelUses is, a channel, what reads it besides the screen ("" nothing):
+// the armed serial trigger's bus, else the trigger's own lines, the zones',
+// then the user interface's readers (State.Uses).
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
+func ChannelUses(s instrument.State) []string {
+	uses := make([]string, len(s.Channels))
+	copy(uses, s.Uses)
+	add := func(ch int, why string) {
+		if ch >= 0 && ch < len(uses) {
+			uses[ch] = why
+		}
+	}
+	if s.ZoneMode != instrument.ZoneOff {
+		for _, z := range s.Zones {
+			add(z.Ch, trigRateNote)
+		}
+	}
+	if s.SerialMode != 0 && s.Serial.Proto > 0 {
+		add(s.Serial.ChA, busRateNote)
+		if p := s.Serial.Proto; p == SerSPI || p == SerI2C || ClockedTwoLine(p) {
+			add(s.Serial.ChB, busRateNote)
+		}
+		return uses
+	}
+	line := func(src hal.Source) {
+		if src.Kind == hal.Analog {
+			add(src.Index, trigRateNote)
+		}
+	}
+	spec := s.TriggerSpec()
+	stages := spec.Stages
+	if spec.Reset != nil {
+		stages = append(slices.Clip(stages), *spec.Reset)
+	}
+	for _, g := range stages {
+		if g.Node != hal.NodePattern {
+			line(g.Source)
+		}
+		if g.Gate != nil {
+			line(g.Gate.Source)
+		}
+		if g.Pattern != nil {
+			for _, t := range g.Pattern.Terms {
+				if t.State != hal.DontCare {
+					line(t.Source)
+				}
+			}
+		}
+	}
+	return uses
+}
+
+// hiddenUse is why the first channel that is off is sampled in state s, ""
+// when none is.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
+func hiddenUse(s instrument.State) string {
+	on := StateRequest(s).Channels
+	uses := ChannelUses(s)
+	for _, ch := range on {
+		if !s.Channels[ch].On {
+			return uses[ch]
+		}
+	}
+	return ""
 }
 
 // request is what the planner is asked for in state s: the state's own

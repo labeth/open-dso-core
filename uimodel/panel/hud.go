@@ -3,7 +3,6 @@
 package panel
 
 import (
-	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/render"
 )
 
@@ -85,16 +84,7 @@ func (c *Controller) HUD(chans int) render.HUD {
 	}
 	if c.fe != nil {
 		for ch := range min(hud.NumChans, c.nch) {
-			k := &hud.Ch[ch]
-			k.VdivV, k.Probe, k.Cpl = s.vert[ch].vdiv, s.probe[ch], s.cpl[ch]
-			if z, ok := c.fe.(hudZoom); ok {
-				k.Zoom = z.Zoom(ch)
-			} else if k.VdivV > 0 {
-				k.Zoom = max(1, s.vert[ch].zoom) // a step drawn zoomed from its analog range
-			}
-			if k.Cpl != dsp.CoupleAC { // AC removes the DC in software: the ground marker sits at centre
-				k.OffV = c.lv.OffsetIn(ch, *st)
-			}
+			hud.Ch[ch] = c.hudChannel(s, ch)
 		}
 	}
 	c.fillHUDLevel(&hud, st)

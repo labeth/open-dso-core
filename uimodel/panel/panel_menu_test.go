@@ -107,9 +107,10 @@ func TestTriggerHoldoffRow(t *testing.T) {
 	if rowText(c, "trig.holdoff") == "Off" {
 		t.Fatal("holdoff value not shown after set")
 	}
-	press(t, c, "horizpospush")
+	press(t, c, "adjustpush")
+	pickKey(t, c, "Default")
 	if eng.Snapshot().HoldoffS != 0 {
-		t.Fatalf("Position push left holdoff %g", eng.Snapshot().HoldoffS)
+		t.Fatalf("the edit's Default left holdoff %g", eng.Snapshot().HoldoffS)
 	}
 }
 

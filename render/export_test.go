@@ -38,12 +38,6 @@ func init() {
 // ShellRailW is the key column's width.
 const ShellRailW = shRailW
 
-// RailTag draws tag at row y of the key column, as the workspaces' are.
-// TRLC-LINKS: REQ-DSO-334
-func RailTag(sf *Image565, y int, tag string) {
-	UITextMid(sf, sf.w-shRailW/2, y, tag, cRailFg, fAxis)
-}
-
 // PlainToken is a token's colour in the skin set.
 // TRLC-LINKS: REQ-DSO-322
 func PlainToken(name string) Color { return tok(name) }

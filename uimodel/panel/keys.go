@@ -52,7 +52,7 @@ const (
 	KeyCh4VdivPush  = "ch4vdivpush"
 	KeyCh3PosPush   = "ch3pospush"
 	KeyCh4PosPush   = "ch4pospush"
-	KeyTrigLvlPush  = "triglvlpush"  // TRIG LEVEL push: level 0 V
+	KeyTrigLvlPush  = "triglvlpush"  // TRIG LEVEL push: level 50 % of the signal
 	KeyTdivPush     = "tdivpush"     // S/DIV push: Zoom
 	KeyHorizPosPush = "horizpospush" // HORIZONTAL POSITION push: Zero
 	KeyAdjustPush   = "adjustpush"   // ADJUST push: the workspace's tool
@@ -198,7 +198,7 @@ func (c *Controller) InjectButtonWait(name string, timeout time.Duration) bool {
 	}
 	done := make(chan struct{})
 	select {
-	case c.inject <- func() { c.lcdButton(key); c.keyUp(key); close(done) }:
+	case c.inject <- func() { c.dropUndo(); c.lcdButton(key); c.keyUp(key); close(done) }:
 	case <-time.After(timeout):
 		return false
 	}

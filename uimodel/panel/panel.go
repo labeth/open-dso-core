@@ -19,6 +19,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
@@ -133,11 +134,12 @@ type Controller struct {
 	tin    touchIn
 	logf   func(string, ...any)
 
-	tdivs   []float64
-	tdivIdx int
-	running bool
-	norm    bool
-	single  bool // a single-shot is armed/waiting → SINGLE lamp
+	tdivs      []float64
+	tdivIdx    int
+	running    bool
+	norm       bool
+	single     bool // a single-shot is armed/waiting → SINGLE lamp
+	singleAuto bool // SINGLE took the trigger mode from Auto to Normal: Run brings Auto back
 
 	zoom    int     // horizontal magnification (1,2,5,10,20,50); 1 = no zoom
 	zoomOff float64 // pan offset of the zoom window, fraction of the record
@@ -221,13 +223,14 @@ type Controller struct {
 	meas     []measItem // the chosen readouts (at most maxMeasItems)
 	// measNames are their names as last made (measLabelsOf)
 	measNames atomic.Pointer[measLabels]
-	viewMode  int      // 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram (the VIEW tab's View)
-	mathMode  int      // 0 = off, 1 = C1+C2, 2 = C1-C2, 3 = C2-C1, 4 = C1×C2
-	fftSrc    int      // the channel SPECTRUM and the spectrogram analyse
-	peakN     int      // the peaks SPECTRUM lists (VIEW tab Peaks listed)
-	mathCh    [2]int   // the channels math combines (A, B)
-	xyCh      [2]int   // the channels X-Y plots (X, Y)
-	inverter  Inverter // the display invert (SCPI Cn:INVS state); nil without one
+	viewMode  int              // 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram (the VIEW tab's View)
+	mathMode  int              // 0 = off, 1 = C1+C2, 2 = C1-C2, 3 = C2-C1, 4 = C1×C2
+	fftSrc    int              // the channel SPECTRUM and the spectrogram analyse
+	fftWin    framecalc.Window // the spectrum's window (VIEW tab FFT window)
+	peakN     int              // the peaks SPECTRUM lists (VIEW tab Peaks listed)
+	mathCh    [2]int           // the channels math combines (A, B)
+	xyCh      [2]int           // the channels X-Y plots (X, Y)
+	inverter  Inverter         // the display invert (SCPI Cn:INVS state); nil without one
 
 	// Per-frame analysis for the panes (OnFrame), guarded by amu. Lock order:
 	// amu may be taken without mu held only; mu may be taken under amu.
@@ -238,6 +241,7 @@ type Controller struct {
 	rmu    sync.Mutex
 	remote remoteState
 
+	undo           undoOffer // what the last Default Setup, recall or reference change replaced (undo.go)
 	apiDepth       int       // a remote action is running: it leaves the LCD's menus alone
 	page           pageClaim // a stream the web page asked for (page_stream.go), guarded by mu
 	ledWord        uint16    // the lamp word lit
@@ -359,18 +363,20 @@ type Controller struct {
 	// Mask testing (device flow, docs/zonemask-plan.md §3): build a golden
 	// envelope from N live frames on the trigger-source channel, dilate by the
 	// selected tolerance preset, install in the engine. All guarded by mu.
-	maskN        int         // frames per build
-	setups       SetupMemory // SAVE/RECALL slots (nil = unavailable)
-	maskTol      int         // index into maskTols presets
-	maskBuilding bool        // a build goroutine is running
-	maskGen      uint64      // counts mask clears: a build running when the mask is cleared installs nothing
-	maskMsg      string      // build/status line for the LCD HUD
-	srFrames     int         // stacked frame count (guarded by mu — srStack.Frames races)
-	srRejected   int         // rejected (non-matching) frame count (guarded by mu)
-	srResetReq   bool        // Reset softkey → srLoop clears the accumulation next tick
-	srWinLo      int         // the selected span (frozen on-screen window / manual gate):
-	srWinHi      int         // the review renders exactly this span, so the view is unchanged
-	srPeriod     int         // detected period within the span (samples); >0 → the stack is
+	maskN        int              // frames per build
+	setups       SetupMemory      // SAVE/RECALL slots (nil = unavailable)
+	maskTol      int              // index into maskTols presets
+	maskBuilding bool             // a build goroutine is running
+	usesMu       sync.Mutex       // guards usesSent
+	usesSent     [maxChans]string // what the front end was last told reads each channel (syncUses)
+	maskGen      uint64           // counts mask clears: a build running when the mask is cleared installs nothing
+	maskMsg      string           // build/status line for the LCD HUD
+	srFrames     int              // stacked frame count (guarded by mu — srStack.Frames races)
+	srRejected   int              // rejected (non-matching) frame count (guarded by mu)
+	srResetReq   bool             // Reset softkey → srLoop clears the accumulation next tick
+	srWinLo      int              // the selected span (frozen on-screen window / manual gate):
+	srWinHi      int              // the review renders exactly this span, so the view is unchanged
+	srPeriod     int              // detected period within the span (samples); >0 → the stack is
 	// ONE period and the review TILES it across the span (fast multi-wave cheat)
 
 	// Trigger-qualifier shadows (an engine without getters for these), edited

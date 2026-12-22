@@ -254,7 +254,7 @@ func TestSweepTypefaces(t *testing.T) {
 // name theirs.
 // TRLC-LINKS: REQ-DSO-324
 func TestNoTypefaceShoutsItsLabels(t *testing.T) {
-	keep := map[string]bool{"UART": true, "SCP": true, "BUS": true, "FFT": true, "MEA": true, "CMP": true, "CH1": true, "CH2": true, "TIE": true, "SAMPLES/UI": true}
+	keep := map[string]bool{"UART": true, "FFT": true, "CH1": true, "CH2": true, "TIE": true, "SAMPLES/UI": true}
 	for face := range design.Typefaces {
 		for _, s := range rendertest.ShellScenes() {
 			s.HUD.UI.Layout.Typeface = face

@@ -37,6 +37,7 @@ const (
 	ctlAdjust   = "Adjust"
 	ctlPosition = "Position"
 	ctlPush     = "push"
+	jobCentre   = "centre" // the Position push, everywhere
 )
 
 // The remote's calls that are not sheet rows, as SetResult.Row names them.
@@ -177,6 +178,8 @@ func (c *Controller) status(s *sv) Status {
 		st.Mode = "picker"
 	case u.open:
 		st.Mode = "sheet"
+	case u.listing(s.now):
+		st.Mode = "views" // F2 or F3 again: the F-keys choose the view
 	default:
 		st.Mode = rowWorkspace
 	}
@@ -206,13 +209,7 @@ func (c *Controller) status(s *sv) Status {
 			rm.Text = "" // a live status (a mask test's counts, the stack's): /api/sheets has it
 		}
 		st.Sheet.Row = &rm
-		st.Tool = []ToolSeg{{Knob: "S/DIV", Job: "tab"}, {Knob: ctlAdjust, Job: "row"}, {Knob: ctlPush, Job: "edit"}, {Knob: ctlPosition, Job: "change the row"}, {Knob: ctlPush, Job: "default"}}
-		switch u.sub {
-		case subMatch:
-			st.Tool = []ToolSeg{{Knob: ctlAdjust, Job: "key"}, {Knob: ctlPush, Job: "type"}, {Knob: ctlPosition, Job: "cursor"}, {Knob: ctlPush, Job: actClear}}
-		case subPick:
-			st.Tool = pickTool
-		}
+		st.Tool = sheetTool(s)
 	} else {
 		st.Tool, st.Again = paneTool(s, v)
 		if v.Cmp != nil {
@@ -221,6 +218,9 @@ func (c *Controller) status(s *sv) Status {
 		if r := adjTarget(s); r != nil && u.ws == wsview.Scope && !u.wpick {
 			st.AdjustRow = r.id
 		}
+	}
+	if v.Confirm != nil { // the review's keys are all that work
+		st.Tool = []ToolSeg{{Knob: "Menu", Job: "cancel"}, {Knob: ctlPosition + " push", Job: jobCentre}}
 	}
 	switch {
 	case u.wpick || u.open && u.sub == subPick:
@@ -239,8 +239,30 @@ func (c *Controller) status(s *sv) Status {
 	return st
 }
 
+// sheetTool is the tool line in a sheet: its rows, a value or its digits
+// being edited, the match editor or the byte picker.
+// TRLC-LINKS: REQ-DSO-212
+func sheetTool(s *sv) []ToolSeg {
+	u := &s.ui
+	switch u.sub {
+	case subMatch:
+		return []ToolSeg{{Knob: ctlAdjust, Job: "key"}, {Knob: ctlPush, Job: "type"}, {Knob: ctlPosition, Job: "cursor"}, {Knob: ctlPush, Job: jobCentre}}
+	case subPick:
+		return pickTool
+	}
+	tool := []ToolSeg{{Knob: "S/DIV", Job: "tab"}, {Knob: ctlAdjust, Job: "row"}, {Knob: ctlPush, Job: "edit"}, {Knob: ctlPosition, Job: "change the row"}, {Knob: ctlPush, Job: jobCentre}}
+	if u.edit {
+		tool[1].Job, tool[2].Job = "change the value", "done"
+	}
+	if u.edit && u.digits.on {
+		r := curRow(u)
+		tool[1].Job, tool[2].Job, tool[3].Job = "digit "+digitText(s, r, digitsNow(s, r).at), "next digit", "digit"
+	}
+	return tool
+}
+
 // pickTool is the byte picker's tool line.
-var pickTool = []ToolSeg{{Knob: ctlAdjust, Job: "byte"}, {Knob: ctlPush, Job: "trigger on it"}, {Knob: ctlPosition, Job: "byte"}, {Knob: ctlPush, Job: "back to start"}, {Knob: "Menu", Job: "back"}}
+var pickTool = []ToolSeg{{Knob: ctlAdjust, Job: "byte"}, {Knob: ctlPush, Job: "trigger on them"}, {Knob: ctlPosition, Job: "byte"}, {Knob: ctlPush, Job: jobCentre}, {Knob: "Menu", Job: "back"}}
 
 // paneTool is the tool line in workspace mode (SCOPE's from its Adjust tag).
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
@@ -263,6 +285,8 @@ func paneTool(s *sv, v wsview.View) ([]ToolSeg, string) {
 		p = &v.Cmp.Pane
 	case v.Visual != nil:
 		p = &v.Visual.Pane
+	case v.Scope != nil && s.frame:
+		p = &v.Scope.Pane
 	}
 	if p != nil {
 		var out []ToolSeg
@@ -297,7 +321,7 @@ func (c *Controller) display(s *sv) Display {
 	c.mu.Unlock()
 	d := Display{
 		ShowC1: s.chDisp[0], ShowC2: s.chDisp[1], ShowMeas: s.showMeas, ViewMode: s.viewMode, MathMode: s.mathMode,
-		Zoom: max(s.zoom, 1), ZoomOff: s.zoomOff, Persist: s.persist, Skin: skinName(s.skin), Typeface: typefaceName(s.typeface), FFTSrc: s.fftSrc,
+		Zoom: max(s.zoom, 1), ZoomOff: s.zoomOff, Persist: s.persist, Skin: skinName(s.skin), Typeface: typefaceName(s.typeface), FFTSrc: s.fftSrc, FFTWindow: s.fftWin.Name(),
 		DecProto: s.decProto, DecBaud: s.decBaud, DecChA: s.decChA, DecChB: s.decChB, DecCPOL: s.decCPOL, DecCPHA: s.decCPHA,
 		DecLSB: s.decLSB, DecParity: s.decParity, DecInverted: s.decInv, DecBits: s.decBits, DecLayer: s.decLayer, DecLayerAddr: s.decLayerAddr, DecLayerDir: s.decLayerDir, DecDelayNs: s.spiDelayNs(), DecFormat: s.decFormat, DecDetecting: s.ui.busDetecting, DecAuto: s.decAuto, DecNote: s.ui.busNote, CurOn: s.curOn, CurType: s.curType, CurSel: s.curSel, CurX: s.curX, CurY: s.curY,
 		CurT: s.curT, CurV: s.curV, CurVCh: s.curVCh,
@@ -931,14 +955,14 @@ func (c *Controller) RemoteKnob(name string, dir, steps int, nomenu bool) SetRes
 const maxRemoteSteps = 1 << 16
 
 // adjustOpensMenu: the Adjust push opens a menu on the LCD in this
-// workspace: SCOPE's opens its target row's sheet, BUS's the byte picker
-// while it decodes packets.
+// workspace: BUS's the byte picker while it decodes packets, on the touch
+// layout SCOPE's its target row's sheet.
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-220
 func (c *Controller) adjustOpensMenu() bool {
 	s := c.snap()
 	switch {
 	case s.ui.ws == wsview.Scope:
-		return true
+		return !s.frame
 	case busPackets(&s.ui):
 		return busDecoding(s)
 	}
@@ -954,7 +978,7 @@ func (c *Controller) remoteWaits(autoset, nomenu bool) string {
 		return autosetRefusal
 	}
 	c.mu.Lock()
-	menu := c.ui.open || c.ui.wpick
+	menu := c.ui.menuUp(c.now())
 	c.mu.Unlock()
 	if nomenu && menu {
 		return menuRefusal
@@ -1280,6 +1304,7 @@ func (c *Controller) afterInput() {
 	c.mu.Lock()
 	c.setupSameAt = time.Time{} // the input may have changed a saved setting
 	c.mu.Unlock()
+	c.syncUses()
 	c.pushLEDs()
 	c.publish()
 }

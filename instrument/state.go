@@ -61,6 +61,13 @@ type State struct {
 	// installed, untested.
 	ZoneMode int
 	Zones    []Zone
+	// Uses is, a channel, what reads it besides the screen, in the words the
+	// screen says it with ("bus decode", "measured", "math"), "" for nothing:
+	// a channel something reads is captured while it is off (Channel.On says
+	// only whether it is shown). The user interface keeps it; it is no
+	// setting and is saved nowhere. The trigger's own lines are not in it
+	// (engine.StateRequest adds them).
+	Uses []string `json:"-"`
 }
 
 // Clone is s with its own Channels and trigger stages.
@@ -71,6 +78,7 @@ func (s State) Clone() State {
 	s.Serial.Bytes = slices.Clone(s.Serial.Bytes)
 	s.Serial.Pattern = slices.Clone(s.Serial.Pattern)
 	s.Zones = slices.Clone(s.Zones)
+	s.Uses = slices.Clone(s.Uses)
 	return s
 }
 
@@ -89,7 +97,7 @@ func (s State) Equal(o State) bool {
 		s.Averages == o.Averages && s.EresLen == o.EresLen && s.Precision == o.Precision &&
 		s.PrecisionRateHz == o.PrecisionRateHz && s.ETS == o.ETS &&
 		s.Trigger.Equal(o.Trigger) && s.LevelSet == o.LevelSet && s.Qual == o.Qual && s.Sweep == o.Sweep && s.Single == o.Single && s.Running == o.Running &&
-		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones)
+		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones) && slices.Equal(s.Uses, o.Uses)
 }
 
 // Request is what the planner is asked for in state s: the channels that

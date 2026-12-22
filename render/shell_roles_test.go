@@ -99,31 +99,24 @@ func TestRolesShareNoColour(t *testing.T) {
 	}
 }
 
-// The key column holds its tags in every typeface, clear of both edges, and
-// whole words in their place.
+// The key column holds its tags, whole words, in every typeface, clear of
+// both edges.
 // TRLC-LINKS: REQ-DSO-334, REQ-DSO-324
 func TestTheKeyColumnHoldsItsTags(t *testing.T) {
 	for face, tf := range design.Typefaces {
-		runs, sf := shellTexts(rendertest.ShellScenes()[0], design.Look{Typeface: face})
+		runs, _ := shellTexts(rendertest.ShellScenes()[0], design.Look{Typeface: face})
 		left, tags := 800-render.ShellRailW, 0
 		for _, r := range runs {
 			if r.X < left || r.Y < 24 || r.Y > 456 {
 				continue
 			}
 			tags++
-			if r.Ink.Min.X < left+4 || r.Ink.Max.X > 797 {
+			if r.Ink.Min.X < left+2 || r.Ink.Max.X > 799 {
 				t.Errorf("%s: %q spans %d–%d in the column %d–800", tf.Name, r.S, r.Ink.Min.X, r.Ink.Max.X, left)
 			}
 		}
 		if tags != 10 {
 			t.Fatalf("%s: %d texts in the key column", tf.Name, tags)
-		}
-		for _, word := range []string{"Scope", "Bus", "FFT", "Meas", "Comp"} {
-			for _, r := range render.RecordTexts(sf, func() { render.RailTag(sf, 200, word) }) {
-				if r.Ink.Min.X < left+2 || r.Ink.Max.X > 799 {
-					t.Errorf("%s: %q spans %d–%d in the column %d–800", tf.Name, word, r.Ink.Min.X, r.Ink.Max.X, left)
-				}
-			}
 		}
 	}
 }

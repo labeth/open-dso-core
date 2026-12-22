@@ -47,6 +47,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 		}
 	}
 	ch := s.chOf(s.fftSrc)
+	framecalc.SetSpectrumWindow(s.fftWin) // the drawing's too: it asks for the same spectrum
 	sp, ok := framecalc.SpectrumHeld(f, ch, f.SampleS)
 	// the display holding the spectrum it analysed: its levels and peaks stand
 	vpc := voltsPerCodeIn(f, s, ch)
@@ -63,7 +64,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	// Reused by the next frame: like every reader of it, this holds amu.
 	db := slices.Grow(a.specDBV[:0], len(sp.Mags))[:len(sp.Mags)]
 	for k, m := range sp.Mags {
-		// a sine of amplitude A codes reads A*N/4 through the Hann window
+		// a sine of amplitude A codes reads A*N/4 through any window
 		db[k] = 20 * framecalc.Log10(4*m/float64(sp.N)*vpc/math.Sqrt2+1e-15)
 	}
 	a.spec, a.specDBV = sp, db
@@ -220,7 +221,7 @@ func peakStep(peaks []Peak, f, tol float64, dir, steps int) (int, bool) {
 	return 0, false
 }
 
-// specFine is Position's second job in SPECTRUM: the marker bin by bin
+// specFine is Adjust's second job in SPECTRUM: the marker bin by bin
 // (Bode: point).
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-213
 func (c *Controller) specFine(dir, n int) {
@@ -241,8 +242,9 @@ func (c *Controller) specFine(dir, n int) {
 	c.mu.Unlock()
 }
 
-// specDelta is the Adjust push in SPECTRUM: a delta reference at the marker,
-// or off.
+// specDelta is the view list's F5 on the FFT and the waterfall and the Adjust
+// push on Bode: a delta reference at the marker, or off. SOUND's push runs
+// its page.
 // TRLC-LINKS: REQ-DSO-216
 func (c *Controller) specDelta() {
 	s := c.snap()
@@ -262,6 +264,7 @@ func (c *Controller) specDelta() {
 		}
 		pts := c.bodePoints()
 		if len(pts) == 0 {
+			c.toastLocked(noBodePoints, noticeFor)
 			return
 		}
 		c.ui.bodeRef = bodeIndex(&c.ui, len(pts))
@@ -282,7 +285,7 @@ func (c *Controller) specDelta() {
 		return
 	}
 	c.ui.specRef, c.ui.specRefDB, c.ui.specRefSet = f, db, true
-	c.toastLocked("Delta reference at "+si(f, "Hz")+" (push again: off)", 1500*time.Millisecond)
+	c.toastLocked("Delta reference at "+si(f, "Hz")+" ("+c.viewActHow(s)+": off)", 1500*time.Millisecond)
 }
 
 // specLargest is the VIEW sheet's Marker row: the marker back to the
@@ -313,11 +316,15 @@ func bodeIndex(u *uiState, n int) int {
 	return u.bodeIdx
 }
 
+// noBodePoints is why Adjust and its push do nothing on an empty sweep.
+const noBodePoints = "No Bode points yet: sweep the generator"
+
 // bodeMove moves the Bode marker n points.
 // TRLC-LINKS: REQ-DSO-216
 func (c *Controller) bodeMove(n int) {
 	pts := c.bodePoints()
 	if len(pts) == 0 {
+		c.toast(noBodePoints, noticeFor)
 		return
 	}
 	c.mu.Lock()
@@ -363,7 +370,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	u := &s.ui
 	p := &wsview.SpecPane{BodeIdx: -1, BodeRef: -1, Ch: s.fftSrc}
 	p.Title = "SPECTRUM"
-	p.Again = join("F3 again: ", viewName(nextSpecView(s.viewMode)))
+	p.Again = againText(wsview.Spectrum, viewName(nextSpecView(s.viewMode)))
 	if s.viewMode == viewBode {
 		c.bodePane(s, p)
 		if c.texts().frame { // the frame's title says Bode
@@ -446,12 +453,8 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		}
 		specMarkText(u, t, p, f, db, harm)
 	}
-	delta := "delta"
-	if u.specRefSet {
-		delta = "delta off"
-	}
-	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "peak"}, wsview.Seg{Key: ctlPush, Job: delta})
-	if t.frame {
+	p.Tool = toolLine(s, adjustSegs(s)...)
+	if t.frame { // the range at the right end, the knob that sets it among the knobs
 		specFrameSpan(s, p, ok, sp.SpanHz)
 	}
 	return p
@@ -502,7 +505,7 @@ func specFrameSpan(s *sv, p *wsview.SpecPane, ok bool, spanHz float64) {
 	if zoomed {
 		turn, push = labelZoom, "zoom off"
 	}
-	p.Tool = append(p.Tool, wsview.Seg{Key: "Time/Div", Job: turn})
+	p.Tool = append(p.Tool, wsview.Seg{Key: "S/DIV", Job: turn})
 	if s.viewMode == viewFFT {
 		p.Tool = append(p.Tool, wsview.Seg{Key: ctlPush, Job: push})
 	}
@@ -548,22 +551,22 @@ func (c *Controller) specZoom(s *sv) bool {
 	return true
 }
 
-// specCaption is SPECTRUM's caption: the source, its span, the bin width and
-// the noise floor.
+// specCaption is SPECTRUM's caption: the source, its span, the window
+// with its resolution bandwidth, and the noise floor.
 // TRLC-LINKS: REQ-DSO-216
 func specCaption(s *sv, t texts, kind string, sp framecalc.Spec, floor float64) string {
-	rbw := t.q(sp.BinHz, "Hz")
+	rbw := t.q(sp.RBWHz, "Hz")
 	if s.viewMode == viewSpectrogram && sp.N >= 2*framecalc.RowFFT { // a row a 2048-point stretch of the record
-		rbw += " (rows " + t.q(sp.BinHz*float64(sp.N/framecalc.RowFFT), "Hz") + ")"
+		rbw += " (rows " + t.q(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz") + ")"
 	}
 	if t.frame {
 		lvl := fixed(floor, 0)
 		if strings.HasPrefix(lvl, "-") {
 			lvl = join("−", lvl[1:])
 		}
-		return join("CH", itoa(s.fftSrc+1), " · RBW ", rbw, " · floor ", lvl, " dBV")
+		return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV")
 	}
-	return fmt.Sprintf("%s C%d  span 0-%s  RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), rbw, floor)
+	return fmt.Sprintf("%s C%d  span 0-%s  %s RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), sp.Win.Name(), rbw, floor)
 }
 
 // bodePane fills the pane with the Bode sweep around the marker.

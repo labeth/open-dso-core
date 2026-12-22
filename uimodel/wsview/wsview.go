@@ -27,6 +27,9 @@ const Count = uimodel.WorkspaceCount
 var (
 	Names = [Count]string{"SCOPE", "BUS", "SPECTRUM", "MEASURE", "COMPARE"}
 	Tags  = [Count]string{"SCOP", "BUS", "SPEC", "MEAS", "COMP"}
+	// Short are the names for a rail column of five letters: no four-letter
+	// stump, and SPECTRUM by what it first shows.
+	Short = [Count]string{"Scope", "Bus", "FFT", "Meas", "Comp"}
 	IDs   = [Count]string{"scope", "bus", "spectrum", "measure", "compare"}
 )
 
@@ -180,6 +183,16 @@ type View struct {
 	RailNote *Note // nil when none is showing
 	Single   bool  // the stopped record is a Single's
 	Notice   string
+	// TrigCh and TrigFreq are the trigger channel (0 = C1) and its frequency
+	// ("1.00 kHz", "— Hz" with none to read), on every screen: Bus, Compare
+	// and the focus view show it nowhere else. Draw it in the channel's
+	// colour.
+	TrigCh   int
+	TrigFreq string
+	// Stale: a running scope waits for a trigger (a Single armed, NORMAL
+	// with none coming), so every reading on screen is of an earlier
+	// capture: draw readings as dim as the trace.
+	Stale bool
 	// Progress is, with HasProgress, the share done (0 to 1) of the work
 	// Notice names (a calibration): drawn as a bar under it.
 	Progress    float64
@@ -220,7 +233,7 @@ type PacketMark struct {
 	Sel    bool
 	Match  bool
 	Text   string // the bus layer's note ("" none)
-	Err    bool   // the layer found the transaction broken
+	Err    bool   // an error in it: of the decode (a CRC, a NAK, a byte's framing or parity) or of the layer
 	Num    int    // the packet's list number (0: none, the record's edge cut it)
 	Bad    bool   // a byte of it was decoded with an error
 }
@@ -237,6 +250,10 @@ type BusLine struct {
 	Match string // the match bytes (amber), or Cut (dim)
 	Cut   string
 	Addr  string // the packet's address or ID ("24 W"; first line only)
+	// Bad: the packet holds an error of any kind, one byte's framing or parity
+	// (Err, with Fault empty) as much as a fault of the whole: its status is
+	// not OK.
+	Bad   bool
 	Fault string // a fault of the packet as a whole ("CRC", "NAK"; red, every line)
 	// Note is the bus layer's reading of the packet: with a layer each packet
 	// takes one line, its note in place of the hex dump (the selected one's
@@ -244,7 +261,6 @@ type BusLine struct {
 	Note    string
 	NoteErr bool
 	Start   string // the packet's start from the trigger (first line only; "" unknown)
-	Bad     bool   // a byte of the packet, on this line or another, was decoded with an error
 }
 
 // BusPane is the BUS workspace's packet list.
@@ -436,6 +452,7 @@ type Picker struct {
 	Caption string
 	Toks    []PickTok
 	Cur     int // the first byte
+	Count   int // the bytes picked, from Cur on: what F5 triggers on
 	Lines   []Span
 	Now     string
 }
@@ -481,6 +498,7 @@ type Row struct {
 	Meas [4]string // MEAS rows: the live C1..C4 values ("" = channel off)
 	// Number
 	Value string
+	Digit int     // 1 + the byte of Value that is the digit Adjust turns, to be marked; 0: none (not edited digit by digit)
 	Gauge float64 // 0..1
 	// Action
 	Acts   []Act
@@ -502,6 +520,7 @@ type Side struct {
 	Title string // sub-mode title (match editor, picker); "" for a row
 	Label string
 	Value string
+	Digit int  // 1 + the byte of Value that is the digit Adjust turns, as Row.Digit; 0: none
 	Big   bool // the value fits at scale 2
 	Lines []Span
 	Hints []Span
@@ -512,7 +531,20 @@ type Sub struct {
 	Title string
 	Toks  []PickTok
 	Cur   int
+	Count int // the bytes picked, from Cur on: what F5 triggers on
 	Lines []Span
+}
+
+// TrigMark is the trigger for the sheet's small picture of the signal, whose
+// channel may be off.
+type TrigMark struct {
+	Ch       int     // the source (0 = C1)
+	HasLevel bool    // the running type triggers at Level (Edge): draw the line
+	LevelDiv float64 // divisions above the centre, on the source's scale and offset
+	Level    string  // "1.65 V", at the probe tip
+	PosFrac  float64 // the trigger's place across the screen, 0..1
+	Row      bool    // the highlighted row changes the level: draw the line and its value strong
+	PosRow   bool    // the highlighted row changes the place
 }
 
 // Sheet is a full-screen settings sheet.
@@ -527,6 +559,7 @@ type Sheet struct {
 	Sub       *Sub
 	ThumbView int // the mini view: 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram
 	FFTCh     int
+	Trig      *TrigMark // the trigger in the small picture (nil: no front end)
 	// The touch panel: the first row shown (rows scroll under a finger),
 	// a row's open chooser, and the menu's choices (a sub-mode's) as
 	// buttons along its foot.

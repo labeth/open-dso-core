@@ -58,11 +58,12 @@ func TestEveryDetentOfAnEventCounts(t *testing.T) {
 			t.Helper()
 			press(t, r.c, "f3")
 			r.show(toneFrame(""))
-			press(t, r.c, "horizpospush")
+			press(t, r.c, "adjustpush")
 		}},
 		{"cursors", func(t *testing.T, r *viewRig) {
 			t.Helper()
 			press(t, r.c, "f4", "adjustpush")
+			r.c.ui.curTurnT = r.c.now() // a quick turn: a lone slow detent is the fine step
 		}},
 		{"compare", func(t *testing.T, r *viewRig) {
 			t.Helper()
@@ -115,7 +116,7 @@ func TestEveryDetentOfAnEventCounts(t *testing.T) {
 	}
 	// the places are what they are named: their own knob moves something
 	for _, k := range []string{
-		"scope tdiv", "scope horizpos", "scope zoomed tdiv", "packets adjust", "byte picker adjust", "spectrum adjust", "fine marker horizpos",
+		"scope tdiv", "scope horizpos", "scope zoomed tdiv", "packets adjust", "byte picker adjust", "spectrum adjust", "fine marker adjust",
 		"cursors adjust", "compare adjust", "sheet rows adjust", "sheet rows tdiv", "sheet options horizpos", "sheet value adjust", "scope ch1vdiv", "scope ch2pos", "scope triglevel",
 	} {
 		if !moved[k] {
