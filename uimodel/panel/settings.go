@@ -292,6 +292,7 @@ func (c *Controller) applyDisplayLocked(ds settings.Display) {
 	}
 	c.curSel = ds.CurSel & 1
 	c.zoom, c.zoomOff = 1, 0
+	c.ui.zoomAside, c.ui.zoomAsideOff = 0, 0
 	for _, z := range []int{2, 5, 10, 20, 50} {
 		if ds.Zoom == z {
 			c.zoom, c.zoomOff = z, clampF(ds.ZoomOff, -0.5, 0.5) // the pan's own range (setZoomOff)

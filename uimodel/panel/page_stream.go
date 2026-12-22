@@ -114,8 +114,6 @@ func (c *Controller) pageViewBack(p pageClaim) {
 	}
 	c.ui.busVisual = p.busVisual
 	if p.ws != wsview.Bus {
-		c.ui.views[c.ui.ws] = c.viewMode
-		c.ui.ws, c.ui.posJob = p.ws, false
-		c.viewMode = c.ui.views[p.ws]
+		c.enterWSLocked(p.ws)
 	}
 }

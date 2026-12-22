@@ -27,9 +27,7 @@ func (c *Controller) switchWS(i wsview.WS) {
 		c.nextView()
 		return
 	}
-	c.ui.views[c.ui.ws] = c.viewMode
-	c.ui.ws, c.ui.posJob = i, false
-	c.viewMode = c.ui.views[i]
+	c.enterWSLocked(i)
 	c.mu.Unlock()
 	if i != wsview.Bus {
 		c.endEyeRaw() // the eye left with BUS
@@ -50,6 +48,21 @@ func (c *Controller) switchWS(i wsview.WS) {
 	c.mu.Lock()
 	c.railNoteLocked(wsview.Names[i], "again: "+again)
 	c.mu.Unlock()
+}
+
+// enterWSLocked makes i the workspace on its remembered view, Position on the
+// trigger. SPECTRUM's zoom is along frequency, the others' along time:
+// each axis keeps its own, put aside while the other shows. c.mu held.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
+func (c *Controller) enterWSLocked(i wsview.WS) {
+	u := &c.ui
+	if (i == wsview.Spectrum) != (u.ws == wsview.Spectrum) {
+		c.zoom, u.zoomAside = max(u.zoomAside, 1), c.zoom
+		c.zoomOff, u.zoomAsideOff = u.zoomAsideOff, c.zoomOff
+	}
+	u.views[u.ws] = c.viewMode
+	u.ws, u.posJob = i, false
+	c.viewMode = u.views[i]
 }
 
 // nextView is the active workspace's key again: its next view (COMPARE:
@@ -206,12 +219,22 @@ func (c *Controller) helpKey() {
 	c.mu.Unlock()
 }
 
+// plotShownLocked reports whether the view is a Y-T plot, the one the focus
+// view shows whole (render's shellTight). c.mu held.
+// TRLC-LINKS: REQ-DSO-321
+func (c *Controller) plotShownLocked() bool {
+	bus := c.ui.ws == wsview.Bus
+	list := c.streamList && serialProto(c.decProto) && c.decMode == decModeStream && c.stream != nil
+	return c.viewMode == viewYT && !list && !(bus && (c.ui.busEye || c.ui.busVisual))
+}
+
 // displayKey switches the focus view (the plot on the whole screen) on and
-// off; while a sheet is open it is the sheet's VIEW tab key as before.
+// off; while a sheet is open, or where no Y-T plot shows, it is the sheet's
+// VIEW tab key.
 // TRLC-LINKS: REQ-DSO-321
 func (c *Controller) displayKey() {
 	c.mu.Lock()
-	open := c.ui.open
+	open := c.ui.open || !c.plotShownLocked()
 	if !open {
 		c.closePickLocked()
 		c.ui.focus = !c.ui.focus
@@ -236,7 +259,9 @@ func (c *Controller) adjustTurn(dir, steps int) {
 	case ws == wsview.Bus && eye:
 		c.eyeThresholdTurn(dir * steps)
 	case ws == wsview.Bus && stream:
-		c.streamStopsTurn(dir)
+		if !c.saysAbsent(featStream) {
+			c.streamStopsTurn(dir)
+		}
 	case ws == wsview.Bus && visual:
 		c.toast(visualAdjustToast, 1500*time.Millisecond)
 	case ws == wsview.Bus:
@@ -263,7 +288,9 @@ func (c *Controller) positionTurn(dir, steps int) {
 	case s.ui.open:
 		c.sheetPosition(dir, steps)
 	case s.ui.ws == wsview.Spectrum && s.viewMode == viewSound:
-		c.soundPosition(dir)
+		if !c.saysAbsent(featSound) {
+			c.soundPosition(dir)
+		}
 	case s.ui.posJob && posJob2(s) != "":
 		c.posJobTurn(s, dir, steps)
 	default:
@@ -344,7 +371,7 @@ func idleTool(s *sv) []wsview.Seg {
 // TRLC-LINKS: REQ-DSO-213
 func toolLine(s *sv, head ...wsview.Seg) []wsview.Seg {
 	trig := "trigger position"
-	if s.zoom > 1 {
+	if s.zoom > 1 && zoomDrawn(s.viewMode) {
 		trig = "zoom position"
 	}
 	pos, push := trig, "centre"
@@ -364,7 +391,7 @@ func toolLine(s *sv, head ...wsview.Seg) []wsview.Seg {
 func (c *Controller) trigPosTurn(n int) {
 	c.mu.Lock()
 	z := c.zoom
-	if z > 1 {
+	if z > 1 && zoomDrawn(c.viewMode) {
 		c.zoomOff = clampF(c.zoomOff+float64(n)*0.02, -0.5, 0.5)
 		c.mu.Unlock()
 		return
@@ -435,7 +462,9 @@ func (c *Controller) positionPush() {
 	case s.ui.open:
 		c.sheetPositionPush()
 	case s.ui.ws == wsview.Spectrum && s.viewMode == viewSound:
-		c.soundChannel()
+		if !c.saysAbsent(featSound) {
+			c.soundChannel()
+		}
 	case posJob2(s) == "":
 		_ = c.centreTrigger() // cannot fail
 		c.toast("Trigger to centre", 900*time.Millisecond)
@@ -451,7 +480,7 @@ func (c *Controller) positionPush() {
 func (c *Controller) posJobToggle(s *sv) {
 	j := posJob2(s)
 	trig := "trigger position"
-	if s.zoom > 1 {
+	if s.zoom > 1 && zoomDrawn(s.viewMode) {
 		trig = "zoom position"
 	}
 	c.mu.Lock()
@@ -471,7 +500,7 @@ func (c *Controller) posJobToggle(s *sv) {
 	c.toast("Position: "+trig+"  (push: "+j+")", 1400*time.Millisecond)
 }
 
-// tdivTurn is S/DIV: the sheet's tab, the zoom factor while zoomed
+// tdivTurn is S/DIV: the sheet's tab, the zoom factor while the view is zoomed
 // (clockwise = more zoom), else the timebase (clockwise toward nS).
 // TRLC-LINKS: REQ-DSO-213
 func (c *Controller) tdivTurn(dir int) {
@@ -484,7 +513,7 @@ func (c *Controller) tdivTurn(dir int) {
 		c.sheetTurnTab(dir)
 	case s.ui.ws == wsview.Spectrum && s.viewMode == viewSound && c.snd.takeZoom(dir):
 		// a SOUND take: S/DIV zooms it
-	case z > 1:
+	case z > 1 && zoomDrawn(s.viewMode):
 		i := 0
 		for k, f := range zoomFactors {
 			if f == z {
@@ -516,8 +545,18 @@ func (c *Controller) tdivPush() {
 	if s.frame && !s.ui.open && !s.ui.wpick && s.ui.ws == wsview.Spectrum && s.viewMode == viewFFT && c.specZoom(s) {
 		return
 	}
+	if !zoomDrawn(s.viewMode) {
+		c.toast("No zoom in this view: it is on Y-T and the FFT", 1400*time.Millisecond)
+		return
+	}
 	c.zoomToggle()
 }
+
+// zoomDrawn reports whether view mode draws the zoom window: Y-T (and the
+// panes over it) and the FFT. The others show the whole record, so a zoom
+// there would take S/DIV and Position from their jobs unseen.
+// TRLC-LINKS: REQ-DSO-213
+func zoomDrawn(mode int) bool { return mode == viewYT || mode == viewFFT }
 
 // eyeThresholdTurn moves the eye's threshold cursor n codes (0.04 div each).
 // TRLC-LINKS: REQ-DSO-215

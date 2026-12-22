@@ -267,6 +267,9 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 		return
 	}
 	defer c.afterInput()
+	if c.reviewHolds(name) {
+		return
+	}
 	switch name {
 	case "tdiv":
 		// CW (+1) → faster timebase, toward "nS" on the knob's printed arc
