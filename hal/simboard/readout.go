@@ -114,7 +114,8 @@ func (b *Board) fill(w hal.Window, rec record, f *sample.Frame) error {
 			want = sample.RawDecimated
 		}
 	}
-	if !plan.Content.Has(want) {
+	reduce := want == sample.PeakPairs && w.Points > 0 && b.profile.RawAccess.WholeMost > 0
+	if !plan.Content.Has(want) && !reduce {
 		return hal.Refuse(want.String(), fmt.Sprintf("the record at this time/div holds %v", plan.Content))
 	}
 	start, span := g.first, int64(g.n)
@@ -184,12 +185,13 @@ func (b *Board) fill(w hal.Window, rec record, f *sample.Frame) error {
 	case rec.status.Forced:
 		f.TrigKind = sample.Forced
 	}
+	pairs := plan.Content.Has(sample.PeakPairs) // the record's own words
 	if want == sample.PeakPairs {
 		// Each delivered code is half a bucket: a (min, max) pair per bucket.
 		f.SampleS /= 2
 		f.WinPoints *= 2
 		f.TriggerAt *= 2
-		f.Flags.Set(sample.Envelope, true)
+		f.Flags.Set(sample.Envelope, pairs || !reduce)
 	}
 	t0 := rec.trigT + float64(start)*g.sampleS
 	dt := g.sampleS * float64(bucket)
@@ -206,7 +208,11 @@ func (b *Board) fill(w hal.Window, rec record, f *sample.Frame) error {
 		v.rep = rec.replay
 		f.Traces = append(f.Traces, sample.Trace{})
 		tr := &f.Traces[len(f.Traces)-1]
-		b.trace(tr, ch, v, t0, dt, n, want, plan)
+		if reduce {
+			b.reduced(tr, ch, v, t0, int(span), bucket, plan)
+		} else {
+			b.trace(tr, ch, v, t0, dt, n, want, plan)
+		}
 		if ch == src {
 			f.SourcePtp = ptp(tr)
 		}
@@ -215,6 +221,94 @@ func (b *Board) fill(w hal.Window, rec record, f *sample.Frame) error {
 		return errors.New("simboard: a window with no channel")
 	}
 	return nil
+}
+
+// screenBuckets is the buckets a reduced screen window holds: a screen's
+// columns several times over.
+const screenBuckets = 4000
+
+// screenReadout is the readout of a scope that places its screen window.
+type screenReadout struct{ readout }
+
+// ScreenWindow implements hal.ScreenReader: the screen about the trigger,
+// cut to the record, or the whole record; as extremes in screenBuckets
+// buckets where an envelope is asked for and it holds more than two samples
+// a bucket, or the record is longer than RawAccess.WholeMost.
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
+func (r screenReadout) ScreenWindow(q hal.ScreenRequest) (hal.Window, error) {
+	b := r.b
+	b.mu.Lock()
+	rec := b.rec
+	b.mu.Unlock()
+	if !rec.valid {
+		return hal.Window{}, hal.Refuse("readout", "no stored record: arm and wait for one first")
+	}
+	if rec.replay.verbatim(rec.set.plan) {
+		return hal.Window{Role: hal.Main}, nil // a replayed record is read word for word
+	}
+	g := geometryOf(rec.set.plan)
+	first, last := g.first, g.first+int64(g.n)
+	reduce := q.Envelope
+	if q.Record {
+		reduce = g.n > b.profile.RawAccess.WholeMost
+	} else {
+		at := -int64(math.Round(q.PosFrac * float64(g.win)))
+		first, last = min(max(first, at-int64(max(q.PreRoom, 0))), last-1), max(min(last, at+int64(g.win)), first+1)
+	}
+	w := hal.Window{Role: hal.Main, StartSample: first, Span: last - first}
+	if reduce && w.Span > 2*screenBuckets {
+		w.Points, w.Want = screenBuckets, sample.PeakPairs
+	}
+	return w, nil
+}
+
+// reduced fills t with the extremes of every bucket words of view v's
+// record from t0, span words: the record's own words, read as they are and
+// reduced afterwards, so nothing of the record is missing. Samples keep the
+// order in which a bucket's extremes occurred.
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
+func (b *Board) reduced(t *sample.Trace, ch int, v view, t0 float64, span, bucket int, plan hal.Plan) {
+	want := sample.RawFullRate
+	if plan.Content.Has(sample.PeakPairs) {
+		want = sample.PeakPairs
+	}
+	var all sample.Trace
+	b.trace(&all, ch, v, t0, plan.SampleS, span, want, plan)
+	n := (span + bucket - 1) / bucket
+	*t = all
+	t.Codes8, t.Codes16, t.Min8, t.Max8, t.Min16, t.Max16 = nil, nil, nil, nil, nil, nil
+	t.Valid = 2 * n
+	per := all.Valid / span * bucket // words a bucket
+	for i := range n {
+		lo, hi := i*per, i*per
+		for k := i*per + 1; k < min(all.Valid, (i+1)*per); k++ {
+			if all.Word(k) < all.Word(lo) {
+				lo = k
+			}
+			if all.Word(k) > all.Word(hi) {
+				hi = k
+			}
+		}
+		first, second := lo, hi
+		if want != sample.PeakPairs && hi < lo {
+			first, second = hi, lo
+		}
+		if all.Format.Storage == sample.U16 {
+			t.Codes16 = append(t.Codes16, all.Codes16[first], all.Codes16[second])
+		} else {
+			t.Codes8 = append(t.Codes8, all.Codes8[first], all.Codes8[second])
+		}
+	}
+	if want != sample.PeakPairs {
+		return
+	}
+	for i := range n {
+		if all.Format.Storage == sample.U16 {
+			t.Min16, t.Max16 = append(t.Min16, t.Codes16[2*i]), append(t.Max16, t.Codes16[2*i+1])
+		} else {
+			t.Min8, t.Max8 = append(t.Min8, t.Codes8[2*i]), append(t.Max8, t.Codes8[2*i+1])
+		}
+	}
 }
 
 // coder turns a channel's tip volts into stored words.

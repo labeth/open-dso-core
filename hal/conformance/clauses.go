@@ -128,8 +128,29 @@ func (s *suite) devices(t *testing.T) {
 	if lim := b.Readout().Limits(); lim.MaxWindows < 1 || lim.MaxPoints <= 0 || lim.ChannelsPerWindow < 0 {
 		t.Errorf("Readout.Limits %+v", lim)
 	}
+	s.readoutCapability(t)
 	if d := b.Platform().Diag(); len(d) > 0 && !json.Valid(d) {
 		t.Errorf("Platform.Diag is not JSON: %q", d)
+	}
+}
+
+// readoutCapability: every board states what its readout does for a
+// picture: it places its screen window (hal.ScreenReader), or its profile
+// says why it does not; and only a board that places it limits the records
+// it shows whole (RawAccess.WholeMost).
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
+func (s *suite) readoutCapability(t *testing.T) {
+	t.Helper()
+	_, places := s.b.Readout().(hal.ScreenReader)
+	reason, has := s.p.Absent[hal.PartScreenWindow]
+	switch {
+	case !places && reason == "":
+		t.Errorf("the readout places no screen window and the profile gives no reason for it (Absent[%q])", hal.PartScreenWindow)
+	case places && has:
+		t.Errorf("the readout places its screen window and the profile calls it absent: %q", reason)
+	}
+	if most := s.p.RawAccess.WholeMost; most < 0 || most > 0 && !places {
+		t.Errorf("RawAccess.WholeMost is %d: it takes a readout that places its screen window, and no negative count", most)
 	}
 }
 
@@ -799,11 +820,13 @@ func (s *suite) stoppedRecord(t *testing.T) {
 }
 
 // screenRecord: on a readout that places its screen window
-// (hal.ScreenReader), a Record request is the whole stored record, raw:
-// readable once the acquisition stopped (Idle with a stored record), never
-// a peak envelope or a display envelope whatever else the request asks,
-// at least as long as the live screen window, and the same record each
-// time it is read.
+// (hal.ScreenReader), the live window asked for with Envelope keeps every
+// sample's extreme and the trigger's place (liveEnvelope), and a Record
+// request is the whole stored record: readable once the acquisition stopped
+// (Idle with a stored record), as long as the live screen at least,
+// whatever else the request asks, and the same record each time it is read.
+// It comes as samples, never an envelope, unless the record is longer than
+// the profile's RawAccess.WholeMost.
 // TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
 func (s *suite) screenRecord(t *testing.T) {
 	t.Helper()
@@ -827,14 +850,18 @@ func (s *suite) screenRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read of the live screen window: %v", err)
 	}
+	s.liveEnvelope(t, sr, st.Record, live, screen)
 	if err := s.b.Acquirer().Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
+	long := false
 	read := func() *sample.Frame {
 		w, err := sr.ScreenWindow(hal.ScreenRequest{PosFrac: .2, PreRoom: 100, Envelope: true, Record: true})
 		if err != nil {
 			t.Fatalf("ScreenWindow of the stopped record: %v", err)
 		}
+		most := int64(s.p.RawAccess.WholeMost)
+		long = most > 0 && w.Span > most
 		fs, err := s.windowRead(t.Context(), st.Record, w)
 		if err != nil {
 			t.Fatalf("Read of the stopped record's window: %v", err)
@@ -842,14 +869,79 @@ func (s *suite) screenRecord(t *testing.T) {
 		return fs[0]
 	}
 	a, b := read(), read()
-	if a.Content == sample.PeakPairs || a.Flags.Has(sample.Envelope) {
-		t.Errorf("the whole record came as %v (flags %b): a Record window is raw", a.Content, a.Flags)
+	if !long && (a.Content == sample.PeakPairs || a.Flags.Has(sample.Envelope)) && screen[0].Content != sample.PeakPairs {
+		t.Errorf("the whole record came as %v (flags %b): a Record window this long is samples", a.Content, a.Flags)
 	}
-	if a.Len() < screen[0].Len() {
-		t.Errorf("the whole record holds %d samples, the live screen window %d", a.Len(), screen[0].Len())
+	if got, want := float64(a.Len())*a.SampleS, float64(screen[0].Len())*screen[0].SampleS; !long && a.Len() < screen[0].Len() || got < want*(1-1e-3) {
+		t.Errorf("the whole record holds %d samples over %g s, the live screen window %d over %g s", a.Len(), got, screen[0].Len(), want)
 	}
 	if !sameWords(a, b) {
 		t.Error("the stopped record read twice differs")
+	}
+}
+
+// liveEnvelope: on a board that reads its live picture reduced
+// (RawAccess.WholeMost), the envelope of the live window holds every sample
+// of that window between the extremes of the bucket it falls in, both
+// extremes are samples of the window, it delivers no more buckets than it
+// was planned with, and the trigger lies where the samples have it, within
+// a tenth of a thousandth of the screen.
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
+func (s *suite) liveEnvelope(t *testing.T, sr hal.ScreenReader, rec hal.RecordID, raw hal.Window, samples []*sample.Frame) {
+	t.Helper()
+	if s.p.RawAccess.WholeMost <= 0 {
+		return
+	}
+	w, err := sr.ScreenWindow(hal.ScreenRequest{PosFrac: .5, Envelope: true})
+	if err != nil {
+		t.Fatalf("ScreenWindow of the live envelope: %v", err)
+	}
+	env, err := s.windowRead(t.Context(), rec, w)
+	if err != nil {
+		t.Fatalf("Read of the live envelope: %v", err)
+	}
+	if env[0].Content != sample.PeakPairs {
+		return // short enough to come as samples
+	}
+	for i, e := range env {
+		r := samples[i]
+		if w.Points > 0 && e.Len() > 2*w.Points {
+			t.Errorf("the envelope delivers %d values, planned with %d buckets", e.Len(), w.Points)
+		}
+		column := float64(e.WinPoints) * e.SampleS / 1000
+		if d := math.Abs(e.TriggerAt*e.SampleS - r.TriggerAt*r.SampleS); e.TriggerAt >= 0 && r.TriggerAt >= 0 && d > column/10 &&
+			w.StartSample == raw.StartSample {
+			t.Errorf("the trigger lies %g s into the envelope, %g s into the samples", e.TriggerAt*e.SampleS, r.TriggerAt*r.SampleS)
+		}
+		whole := r.Content != sample.PeakPairs && math.Abs(r.SampleS-r.CaptureS*float64(max(r.AcqDecim, 1))) < 1e-6*r.SampleS
+		if !whole || w.StartSample != raw.StartSample || w.Span != raw.Span {
+			continue // the samples are picked, or another stretch: nothing to hold the envelope against
+		}
+		for j := range e.Traces {
+			heldBy(t, &e.Traces[j], &r.Traces[j], int(math.Round(2*e.SampleS/r.SampleS)))
+		}
+	}
+}
+
+// heldBy checks trace e, extremes over buckets of n samples, against the
+// samples r.
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
+func heldBy(t *testing.T, e, r *sample.Trace, n int) {
+	t.Helper()
+	if n < 1 || e.Valid != 2*((r.Valid+n-1)/n) {
+		t.Errorf("C%d: %d values in buckets of %d for %d samples", e.Ch+1, e.Valid, n, r.Valid)
+		return
+	}
+	for b := range e.Valid / 2 {
+		lo, hi := r.Word(b*n), r.Word(b*n)
+		for i := b*n + 1; i < min(r.Valid, (b+1)*n); i++ {
+			lo, hi = min(lo, r.Word(i)), max(hi, r.Word(i))
+		}
+		x, y := e.Word(2*b), e.Word(2*b+1)
+		if min(x, y) != lo || max(x, y) != hi {
+			t.Errorf("C%d bucket %d holds %d and %d, its samples lie from %d to %d", e.Ch+1, b, x, y, lo, hi)
+			return
+		}
 	}
 }
 

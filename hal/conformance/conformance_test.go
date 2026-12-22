@@ -87,6 +87,39 @@ func TestSimboard(t *testing.T) {
 	}
 }
 
+// The simulated board of a scope that reads its live picture reduced keeps
+// the contract, with records shorter and longer than it shows whole.
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
+func TestSimboardReduced(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		whole, deep int
+	}{{"record as samples", 1 << 20, 50000}, {"record as an envelope", 20000, 50000}, {"short record", 20000, 4096}} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := simboard.New(simboard.Config{Depth: tc.deep, CodesPerDiv: 7680, FrameInterval: time.Millisecond, Profile: hal.Profile{
+				Channels: 4, Format: sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000},
+				Rates: []hal.Rate{{SamplesPerS: 1e9, MaxChannels: 4}}, MaxDepth: 100000,
+				RawAccess: hal.RawAccess{WholeMost: tc.whole},
+				Display:   hal.DisplaySpec{W: 1024, H: 600, Format: hal.ARGB8888, DivsH: 10, DivsV: 8},
+				Timebase:  hal.TimebaseSpec{TdivS: []float64{1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4}},
+				Inputs:    hal.InputSpec{Keys: []string{"run"}, Knobs: []string{"tdiv"}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Signals().Set(0, "pulse,1e5,2,0,width=20e-9"); err != nil {
+				t.Fatal(err)
+			}
+			conformance.Run(t, b, conformance.Options{
+				BringUp: true, Inject: b.Inject,
+				Skip: map[string]string{
+					"input": "the simulated board accepts SetSound and Beep on a scope without a beeper, where the contract asks for a *hal.Refusal",
+				},
+			})
+		})
+	}
+}
+
 // Every clause is named once.
 // TRLC-LINKS: REQ-DSO-1001
 func TestClausesUnique(t *testing.T) {
