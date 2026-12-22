@@ -709,8 +709,13 @@ function wsInit() {
   for (const p of document.querySelectorAll("#panelib > .pane")) decoratePane(p);
   setWs("scope");
   stripFit();
+  // what the strip shows changes its width (a channel's "10× AC" hint, the
+  // trigger type's name): fitted before anything else sees it, not at the next
+  // frame, which a busy page draws late
+  const mo = new MutationObserver(() => { stripFit(); mo.takeRecords(); }); // its own steps are no change
+  mo.observe($("strip"), { subtree: true, childList: true, characterData: true, attributes: true });
   if (typeof ResizeObserver === "function") {
-    const ro = new ResizeObserver(stripFit); // the window, a group's new text, a font come late
+    const ro = new ResizeObserver(() => { stripFit(); mo.takeRecords(); }); // the window, a font come late
     ro.observe($("strip"));
     for (const g of document.querySelectorAll("#strip > .sg")) ro.observe(g);
   } else addEventListener("resize", stripFit);
