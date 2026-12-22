@@ -411,7 +411,15 @@ func drawShellKeys(sf Canvas, k *wsview.Keys, g shellGeo) {
 			lc = cSlotEmpty
 		}
 		UITextMid(sf, xm, cy-22, fKeyNames[i], kc, fSans)
-		UITextMid(sf, xm, cy-5, fitText(shText(it.Label), shKeysW-8, fChoice), lc, fChoice)
+		label := shText(it.Label)
+		if it.Value == "" && UIWidth(label, fChoice) > shKeysW-8 { // on two lines rather than cut
+			var lines [2]string
+			for k, l := range lines[:wrapPx(label, shKeysW-8, fChoice, lines[:])] {
+				UITextMid(sf, xm, cy-5+17*k, l, lc, fChoice)
+			}
+			continue
+		}
+		UITextMid(sf, xm, cy-5, fitText(label, shKeysW-8, fChoice), lc, fChoice)
 		if it.Value != "" {
 			v, face := shText(it.Value), fSans
 			if UIWidth(v, face) > shKeysW-8 {

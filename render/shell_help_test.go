@@ -52,3 +52,21 @@ func TestHelpPageIsWhole(t *testing.T) {
 		}
 	}
 }
+
+// A choice beside an F-key with a long name takes two lines.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-321
+func TestLongChoicesBesideTheKeys(t *testing.T) {
+	names := [5]string{"This workspace", "Knobs, lamps", "Factory reset", "SD card (MBR)", "Largest peak"}
+	got := sheetTexts(t, func(v *wsview.View) {
+		for i, n := range names {
+			v.Keys.Items[i] = wsview.Key{Label: n}
+		}
+	})
+	for _, n := range names {
+		for _, w := range strings.Fields(n) {
+			if !strings.Contains(got, w+" ") {
+				t.Errorf("%q: %q is not shown", n, w)
+			}
+		}
+	}
+}
