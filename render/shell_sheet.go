@@ -273,12 +273,7 @@ func drawSheetRow(sf Canvas, r *wsview.Row, lx, lr, y int) {
 			fillRect(sf, vx-w-5, y+5, w+10, shSheetH-13, chipBg)
 		}
 		UITextRight(sf, vx, ty, val, vc, face)
-		if d := r.Digit; d > 0 && d <= len(r.Value) { // the digit Adjust turns
-			if head := shText(r.Value[:d-1]); strings.HasPrefix(val, head) {
-				dx := vx - UIWidth(val, face) + UIWidth(head, face)
-				fillRect(sf, dx, y+shSheetH-10, UIWidth(r.Value[d-1:d], face), 2, vc)
-			}
-		}
+		markDigit(sf, r, val, vx, y, vc)
 	}
 	if r.Kind == wsview.Number && r.Focus && r.Gauge >= 0 { // the value's place in its range
 		gx0, gx1, rail, gc := lx+10, lr-10, cPickEdge, cAccent
@@ -287,6 +282,20 @@ func drawSheetRow(sf Canvas, r *wsview.Row, lx, lr, y int) {
 		}
 		hline(sf, gx0, gx1, y+shSheetH-5, rail)
 		hline(sf, gx0, gx0+int(float64(gx1-gx0)*min(max(r.Gauge, 0), 1)), y+shSheetH-5, gc)
+	}
+}
+
+// markDigit underlines the digit of row r's value that Adjust turns; val is
+// the value as it is drawn, ending at vx in the row at y.
+// TRLC-LINKS: REQ-DSO-212
+func markDigit(sf Canvas, r *wsview.Row, val string, vx, y int, c Color) {
+	d := r.Digit
+	if d <= 0 || d > len(r.Value) {
+		return
+	}
+	if head := shText(r.Value[:d-1]); strings.HasPrefix(val, head) {
+		x := vx - UIWidth(val, fMonoB) + UIWidth(head, fMonoB)
+		fillRect(sf, x, y+shSheetH-10, UIWidth(r.Value[d-1:d], fMonoB), 2, c)
 	}
 }
 
