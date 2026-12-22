@@ -333,7 +333,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	} else {
 		c.inst.SetRun(instrument.AutoRun)
 	}
-	on := c.cur.Request().Channels
+	on := StateRequest(c.cur).Channels
 	if len(on) == 0 {
 		_ = c.b.Acquirer().Stop()
 		return nil, Verdict{}, false
@@ -401,7 +401,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 // window.
 // TRLC-LINKS: REQ-DSO-001, REQ-DSO-1003
 func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error) {
-	on := c.cur.Request().Channels
+	on := StateRequest(c.cur).Channels
 	var ws []hal.Window
 	if lim := c.b.Readout().Limits(); lim.ChannelsPerWindow == 1 {
 		for _, ch := range on {
@@ -718,8 +718,39 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 	if rn, ok := c.b.Acquirer().(hal.RateNoter); ok {
 		note = rn.RateNote()
 	}
+	if note == "" && len(req.Channels) > len(s.Request().Channels) {
+		note = busRateNote
+	}
 	c.inst.SetRateNote(note)
 	return s, err
+}
+
+// busRateNote is what a hidden line of the armed serial trigger's bus is
+// sampled for (hal.RateNoter's words).
+const busRateNote = "bus trigger"
+
+// StateRequest is what the planner is asked for in state s, with the lines
+// the armed serial trigger's bus runs on: a hidden one is captured too.
+// Without its samples the bus's levels and clock are never learned, so the
+// trigger never armed and the scope ran free under it. All channels off
+// stays none: nothing is captured.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
+func StateRequest(s instrument.State) hal.Request {
+	r := s.Request()
+	if s.SerialMode == 0 || s.Serial.Proto <= 0 || len(r.Channels) == 0 {
+		return r
+	}
+	add := func(ch int) {
+		if ch >= 0 && ch < len(s.Channels) && !slices.Contains(r.Channels, ch) {
+			r.Channels = append(r.Channels, ch)
+		}
+	}
+	add(s.Serial.ChA)
+	if p := s.Serial.Proto; p == SerSPI || p == SerI2C || ClockedTwoLine(p) {
+		add(s.Serial.ChB)
+	}
+	slices.Sort(r.Channels)
+	return r
 }
 
 // request is what the planner is asked for in state s: the state's own
@@ -730,7 +761,7 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 // samples a screen (ScreenSamples).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
 func (c *HALCycle) request(s instrument.State) hal.Request {
-	r, avg := c.averaged(s.Request(), s.Averages)
+	r, avg := c.averaged(StateRequest(s), s.Averages)
 	if !avg {
 		c.avg.reset()
 	}

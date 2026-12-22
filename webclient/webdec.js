@@ -548,6 +548,7 @@ function WebDecSession(info, scope) {
   this.leadWords = info.leadWords;
   this.pushN = info.pushN;
   this.pushMax = info.pushMax || 1 << 18;
+  this.pushEdges = info.pushEdges || Infinity;
   webdecInstall(scope || globalThis);
   const dec = webdecDecoder(info.proto, p, scope);
   if (!dec) throw new Error("no decoder for " + info.proto);
@@ -691,6 +692,20 @@ WebDecSession.prototype.queueLevel = function (n) {
   if (this.two) this.pendB.appendLevel(this.lvlB & 1, n);
 };
 
+// webdecEdgesEnd is the end of line l's samples from at on that hold at
+// most most edges (edgesEnd).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+function webdecEdgesEnd(l, at, most) {
+  let lo = 0;
+  let hi = l.len;
+  while (lo < hi) { // the first edge past at
+    const mid = (lo + hi) >> 1;
+    if (l.at[mid] <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo + most < l.len ? l.at[lo + most] : l.n;
+}
+
 // push decodes the queued edges in the scope's pieces (softPushEdges).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 WebDecSession.prototype.push = function () {
@@ -701,7 +716,8 @@ WebDecSession.prototype.push = function () {
   this.samplesIn += n * (b ? 2 : 1);
   this.edgesIn += this.pendA.len + (b ? b.len : 0);
   for (let at = 0; at < n;) {
-    const to = Math.min(n, at + this.pushMax);
+    let to = Math.min(n, at + this.pushMax, webdecEdgesEnd(this.pendA, at, this.pushEdges));
+    if (b) to = Math.min(to, webdecEdgesEnd(b, at, this.pushEdges));
     const f = this.dec.pushEdges(this.pendA, b, at, to);
     for (const x of f) this.frames.push(x);
     at = to;
