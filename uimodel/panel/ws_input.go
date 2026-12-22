@@ -206,12 +206,22 @@ func (c *Controller) helpKey() {
 	c.mu.Unlock()
 }
 
+// plotShownLocked reports whether the view is a Y-T plot, the one the focus
+// view shows whole (render's shellTight). c.mu held.
+// TRLC-LINKS: REQ-DSO-321
+func (c *Controller) plotShownLocked() bool {
+	bus := c.ui.ws == wsview.Bus
+	list := c.streamList && serialProto(c.decProto) && c.decMode == decModeStream && c.stream != nil
+	return c.viewMode == viewYT && !list && !(bus && (c.ui.busEye || c.ui.busVisual))
+}
+
 // displayKey switches the focus view (the plot on the whole screen) on and
-// off; while a sheet is open it is the sheet's VIEW tab key as before.
+// off; while a sheet is open, or where no Y-T plot shows, it is the sheet's
+// VIEW tab key.
 // TRLC-LINKS: REQ-DSO-321
 func (c *Controller) displayKey() {
 	c.mu.Lock()
-	open := c.ui.open
+	open := c.ui.open || !c.plotShownLocked()
 	if !open {
 		c.closePickLocked()
 		c.ui.focus = !c.ui.focus
