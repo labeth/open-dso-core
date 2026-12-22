@@ -76,7 +76,7 @@ var uiTextSeen func(sf Canvas, x, y int, s string, c Color, f Face)
 // TRLC-LINKS: REQ-DSO-021
 func UIText(sf Canvas, x, y int, s string, c Color, f Face) int {
 	if uiTextSeen != nil {
-		uiTextSeen(sf, x, y, s, c, f)
+		uiTextSeen(sf, x, y, strings.Clone(s), c, f) // a copy: s itself must not escape, or every caller's buffer is on the heap
 	}
 	if own != nil {
 		w := UIWidth(s, f)

@@ -155,7 +155,7 @@ func shellGeoOf(m *Metrics, v *wsview.View) shellGeo {
 	g.footT = m.H - shFootH
 	g.toolT = g.footT
 	g.paneT = shHeadH + shSubH
-	if shellBusBare(v) { // the packet table says it all: no sub-bar
+	if shellBusBare(v) || shellSpecBare(v) { // the pane carries its caption: no sub-bar
 		g.paneT, g.noSub = shHeadH, true
 	}
 	g.paneB = g.paneT + shellPaneH(m, v)
@@ -176,6 +176,14 @@ func shellBusBare(v *wsview.View) bool {
 	b := v.Bus
 	return b != nil && v.Sheet == nil && v.Confirm == nil && v.Picker == nil && v.Eye == nil && v.Visual == nil &&
 		!b.Off && b.Error == "" && !b.Stream && b.Pane.CapCol == wsview.Text
+}
+
+// shellSpecBare: SPECTRUM shows its peak table, whose facts column carries
+// the caption.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-321
+func shellSpecBare(v *wsview.View) bool {
+	return v.Spec != nil && v.Sheet == nil && v.Confirm == nil && v.Keys == nil && v.Picker == nil && v.Eye == nil &&
+		v.Visual == nil && v.Sound == nil && v.Bus == nil
 }
 
 // shellNav: the view shows the Scope navigator (the record's overview).
@@ -202,6 +210,18 @@ func shellPaneH(m *Metrics, v *wsview.View) int {
 	case v.Bus != nil:
 		if b := v.Bus; !b.Off && b.Error == "" { // as tall as its packets
 			return fit(holdBus, len(b.Lines), 2)
+		}
+		if b := v.Bus; b.Error == "" && len(b.Msg) > 0 { // a message: as tall as its lines
+			n := 0
+			for i, s := range b.Msg {
+				face, text := fSans, shText(s.Text)
+				if i == 0 {
+					face, text = fSansB, shHeading(text)
+				}
+				var lines [3]string
+				n += wrapPx(text, m.W-shRailW-28, face, lines[:])
+			}
+			return min(rows(5), 8+4+18*n+6)
 		}
 		return rows(5)
 	case v.Sound != nil:
@@ -283,9 +303,17 @@ func shellLayout(sm *Metrics, f *sample.Frame, hud HUD) shellGeo {
 		g = shellGeo{m: sm, wsW: sm.W, footT: sm.H, toolT: sm.H, cvB: sm.H, tight: true, focus: true}
 		g.setMargins(0, 0, 0, 0)
 	case shellTight(hud):
-		if ui.WS == wsview.Scope && ui.Scope != nil { // Scope's readings are inside the plot: no sub-bar
+		switch {
+		case ui.WS == wsview.Scope && ui.Scope != nil: // Scope's readings are inside the plot: no sub-bar
 			g.inPlot = true
 			g.paneT, g.paneB, g.cvT = shHeadH, shHeadH, shHeadH
+		case g.noSub: // BUS's table: what needs saying is said inside the plot
+			g.inPlot = true
+		case (ui.WS == wsview.Measure || ui.WS == wsview.Compare) && shellPaneOf(ui) != nil && ui.Picker == nil && ui.Visual == nil:
+			// the pane's rows say what the sub-bar said: a warning is said inside the plot
+			g.inPlot, g.noSub = true, true
+			g.paneT, g.paneB = shHeadH, g.paneB-shSubH
+			g.cvT = g.paneB
 		}
 		if g.navT > 0 && !navNeeded(f, hud, g.wsW) { // the plot shows the whole record
 			g.navT, g.cvB = 0, g.toolT
@@ -521,8 +549,12 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 
 	var buf [48]byte
 	xr := W - 9
-	if hud.SampleS > 0 {
-		b := appendQ(buf[:0], 1/hud.SampleS, "S/s", 4, false)
+	if hz := headRate(hud); hz > 0 {
+		b, n := buf[:0], headSampled(hud)
+		if n > 1 {
+			b = append(appendInt(b, n), "× "...)
+		}
+		b = appendQ(b, hz, "S/s", 4, true) // "1 GS/s", "1.024 MS/s"
 		xr = UITextRight(sf, xr, y, bstr(b), cFg, fMonoB) - 9
 		xr = headDivider(sf, xr) - 9
 	}
@@ -546,6 +578,32 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	drawSlope(sf, xr, cy-4, hud.TrigRising, cTrig)
 	xr -= 6
 	UITextRight(sf, xr, y, chanLongName(hud.TrigSrc), cTrig, fSansB)
+}
+
+// headRate is the record's sample rate a channel, not the share of it the
+// display was given; 0 unknown.
+// TRLC-LINKS: REQ-DSO-211
+func headRate(hud HUD) float64 {
+	if hud.RecordHz > 0 || hud.SampleS <= 0 {
+		return hud.RecordHz
+	}
+	return 1 / hud.SampleS
+}
+
+// headSampled is how many channels are sampled at that rate: those shown,
+// and the hidden one something still reads (RateNote; the foot says what).
+// TRLC-LINKS: REQ-DSO-211
+func headSampled(hud HUD) int {
+	n := 0
+	for ch := range hud.numChans() {
+		if hud.shown(ch) {
+			n++
+		}
+	}
+	if n == 1 && hud.RateNote != "" {
+		n++
+	}
+	return n
 }
 
 // headDivider draws a bar's 14 px divider ending at column xr and returns
@@ -625,7 +683,12 @@ func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, ws bool) (x,
 		x = UIText(sf, x, y, chanLongName(ch), col, fSansB) + 7
 		c := hud.Ch[ch]
 		if !hud.shown(ch) {
-			x = UIText(sf, x, y, "Off", col, fSansB) + 9
+			x = UIText(sf, x, y, "Off", col, fSansB)
+			if hud.RateNote != "" && hud.numChans() == 2 { // off the screen, and sampled still
+				x = UIText(sf, x, y, " · ", cDim, fSans)
+				x = UIText(sf, x, y, hud.RateNote, cDim, fSans)
+			}
+			x += 9
 			continue
 		}
 		probe := max(c.Probe, 1)
@@ -818,11 +881,14 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	// one row over the ruler, clear of the badges at the plot's two ends
 	const h, end = shStatusH - 1, 24
-	y0 := g.gy + g.gh - 15 - shStatusH
+	y0 := g.gy + shellPlotLast(hud, g) - 14 - shStatusH // over the ruler, which is over the decoded bytes
 	y := textY(fSansB, y0, h)
 	xl := g.gx + end
-	fillRect(sf, xl-3, y0, subReadingsW(hud, true)+4, h, cPlot)
-	xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, true) + 8
+	ui := &hud.UI
+	if ui.WS == wsview.Scope {
+		fillRect(sf, xl-3, y0, subReadingsW(hud, true)+4, h, cPlot)
+		xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, true) + 8
+	}
 	xr := g.gx + g.gw - end
 	var buf [96]byte
 	if s := bstr(appendSpan(buf[:0], hud)); hud.Zoom > 1 && UIWidth(s, fSans)+14 <= xr-xl {
@@ -841,13 +907,16 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 		UITextRight(sf, xr, y, msg, c, fSansB)
 		return true
 	}
-	ui := &hud.UI
 	note := shellStatusNote(hud)
+	pn := shellPaneOf(ui)
 	switch {
 	case hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && UIWidth(shText(hud.Notice), fSansB) <= xr-xl:
 		return right(shText(hud.Notice), cAccent)
 	case note != "":
 		right(note, cTrig)
+	case ui.WS != wsview.Scope && pn != nil && pn.Caption != "" && pn.CapCol != wsview.Text: // a pane's warning
+		right(shText(pn.Caption), colorOf(pn.CapCol))
+	case ui.WS != wsview.Scope: // the pane reads the rest out
 	case !hud.Running && ui.Single && f != nil && f.Seq > 0:
 		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
 		right(bstr(b), cAccent)
@@ -855,6 +924,17 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 		right(bstr(cursorReadout(buf[:0], hud, g.m)), cFg)
 	}
 	return false
+}
+
+// shellPlotLast is the last row of the plot's traces: the graticule's, or
+// the row over the decode strip while a bus is decoded under the plot.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
+func shellPlotLast(hud HUD, g shellGeo) int {
+	p := plotOf(winMetrics(g.m, g.gw, g.gh), wsview.Layout{})
+	if !hud.UI.Layout.HideTraces && decodeStrip(hud) {
+		p = p.aboveStrip()
+	}
+	return p.last()
 }
 
 // subReadingsW is the width drawSubReadings takes.

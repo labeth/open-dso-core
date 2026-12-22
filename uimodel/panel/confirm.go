@@ -86,8 +86,9 @@ func (c *Controller) keyUp(key string) {
 }
 
 // confirmKey routes a key while a review is open: F1 and Menu cancel, F5
-// writes once armed, the other F-keys and the pushes of the knobs a sheet
-// uses (reviewHolds) do nothing.
+// writes once armed, F3 in the master's review clears a mask that is there
+// (its test off, the mask gone), the other F-keys and the pushes of the
+// knobs a sheet uses (reviewHolds) do nothing.
 // Other keys keep their jobs (handled false), those that open a menu after
 // cancelling the review.
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-218, REQ-DSO-307
@@ -115,7 +116,22 @@ func (c *Controller) confirmKey(key string) (handled bool) {
 		c.mu.Unlock()
 		c.confirmRun(cs)
 		return true
-	case KeyF2, KeyF3, KeyF4, KeyAdjustPush, KeyHorizPosPush, KeyTdivPush:
+	case KeyF3:
+		if cs.kind != confirmMaster || !cs.armed {
+			c.mu.Unlock()
+			return true
+		}
+		c.mu.Unlock()
+		if !c.eng.Snapshot().MaskSet { // no mask to clear: the key is dim
+			return true
+		}
+		c.mu.Lock()
+		c.ui.confirm = confirmState{}
+		c.ui.mute = key
+		c.mu.Unlock()
+		_ = c.clearMaskAction() // it says what it did
+		return true
+	case KeyF2, KeyF4, KeyAdjustPush, KeyHorizPosPush, KeyTdivPush:
 		c.mu.Unlock()
 		return true
 	}
@@ -279,6 +295,9 @@ func (c *Controller) confirmView(s *sv) *wsview.Confirm {
 		v.Help = choose(s.refHas[0], "Starting replaces REF A", "Starting stores the master in REF A") +
 			choose(s.st.MaskSet, ", replaces the mask", ", builds a new mask") + " and begins testing live captures."
 		v.Keys[4] = wsview.Key{Label: "Start", Dim: !cs.armed}
+		if s.st.MaskSet { // the quick way to be rid of the mask and its test
+			v.Keys[2] = wsview.Key{Label: "Clear mask", Value: "test off", Dim: !cs.armed}
+		}
 	case confirmSlot:
 		name := fmt.Sprintf("Setup %02d", cs.slot)
 		v.WSName = "FILE"
