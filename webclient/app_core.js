@@ -738,19 +738,20 @@ async function readStatus() {
 
 let pollTimer = 0, pollBusy = false, pollKick = false;
 let statusAt = 0; // when a status was last taken
+let statusAsked = 0; // when the status shown was asked for (Date.now)
 // TRLC-LINKS: REQ-DSO-023
 async function pollStatus() {
   if (superseded) return; // taken over by another browser; stop loading the device
   clearTimeout(pollTimer);
   pollBusy = true; pollKick = false;
-  const seq = setWrites.seq;
+  const seq = setWrites.seq, asked = Date.now();
   try {
     const got = await readStatus();
     // It may have left the scope before a setting sent meanwhile and would put
     // the old value back until the next read: read again (at least every 5 s
     // one is taken, whatever is being dragged).
     if (seq !== setWrites.seq && st && performance.now() - statusAt < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
-    statusAt = performance.now();
+    statusAt = performance.now(); statusAsked = asked;
     st = got; capsFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
   }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck

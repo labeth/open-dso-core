@@ -294,6 +294,23 @@ add("dockbar", async (t, { page, po }) => {
   }
 });
 
+add("maskslow", async (t, { page, po }) => {
+  // a status asked for before the mask was installed answers seconds later: the mask stays
+  await po.ws("measure");
+  let asked = 0;
+  await page.route("**/api/status*", async (r) => { const re = await r.fetch(); asked++; await new Promise((ok) => setTimeout(ok, 6000)); await r.fulfill({ response: re }); });
+  await t.until(() => asked > 0, "a status is on its way", 10000);
+  const kept = await page.evaluate(async () => {
+    st.mask_gen = 1; const n = 64;
+    zm.mask = { lo: new Array(n).fill(1), hi: new Array(n).fill(2), win: n, gen: 2, genAt: Date.now() };
+    await new Promise((r) => setTimeout(r, 4500));
+    return !!zm.mask;
+  });
+  t.ok(kept, "a late status does not take the mask just built away");
+  await page.unroute("**/api/status*");
+  await t.until(() => page.evaluate(() => !zm.mask), "a status asked for since, without the mask, does", 20000);
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
@@ -302,6 +319,7 @@ run(async (t) => {
     t.browser = o.browser;
     await o.page.waitForFunction(() => st && frame, null, { timeout: 60000 }); // a case starts on a live picture
     try { await fn(t, o); } catch (e) { t.ok(false, name + " threw: " + (e && e.message)); }
+    await o.page.unrouteAll({ behavior: "ignoreErrors" });
     await o.close();
     t.browser = null;
   }
