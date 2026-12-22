@@ -55,10 +55,21 @@ func (r *undoRig) dirty(t *testing.T) {
 	t.Helper()
 	c := r.c
 	for _, kv := range [][2]string{
-		{"sys.skin", "Copper"}, {"trig.pulse_when", "In range"}, {"trig.pulse_min", "20us"}, {"trig.pulse_max", "150us"},
-		{"bus.protocol", "I2C"}, {"trig.type", "Pulse"},
-		{"time.tdiv", "200us"}, {"cmp.math", "C1-C2"}, {"meas.readouts", "On"}, {"curs.mode", "Volts"}, {"trig.holdoff", "300us"},
-		{"ch1.vdiv", "200mV"}, {"ch1.offset", "0.3V"}, {"ch2.coupling", "AC"}, {"ch2.probe", "10x"},
+		{"sys.skin", "Copper"},
+		{"trig.pulse_when", "In range"},
+		{"trig.pulse_min", "20us"},
+		{"trig.pulse_max", "150us"},
+		{"bus.protocol", "I2C"},
+		{"trig.type", "Pulse"},
+		{"time.tdiv", "200us"},
+		{"cmp.math", "C1-C2"},
+		{"meas.readouts", "On"},
+		{"curs.mode", "Volts"},
+		{"trig.holdoff", "300us"},
+		{"ch1.vdiv", "200mV"},
+		{"ch1.offset", "0.3V"},
+		{"ch2.coupling", "AC"},
+		{"ch2.probe", "10x"},
 	} {
 		if res := c.SheetSet(kv[0], nil, kv[1]); !res.OK {
 			t.Fatalf("%s: %s", kv[0], res.Error)
@@ -71,7 +82,9 @@ func (r *undoRig) dirty(t *testing.T) {
 	c.eng.SetTrigPosFrac(0.3)
 	c.eng.SetAvgCount(8)
 	c.eng.SetEresLen(3)
-	c.eng.(interface{ SetPrecisionRate(float64) float64 }).SetPrecisionRate(62.5e6)
+	if e, ok := c.eng.(interface{ SetPrecisionRate(float64) float64 }); ok {
+		e.SetPrecisionRate(62.5e6)
+	}
 	c.mu.Lock()
 	c.meas = []measItem{{ch: 1, param: 3}, {ch: 0, param: 7}}
 	c.refs[0] = refWave{has: true, show: true, tdiv: 200e-6, gen: 1}
@@ -119,13 +132,14 @@ func (r *undoRig) state() string {
 // diffLines are the lines of a and b that differ.
 // TRLC-LINKS: REQ-DSO-136
 func diffLines(a, b string) string {
-	al, bl, out := strings.Split(a, "\n"), strings.Split(b, "\n"), ""
+	al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
+	var out strings.Builder
 	for i := range al {
 		if i < len(bl) && al[i] != bl[i] {
-			out += "\nwas " + al[i] + "\nnow " + bl[i]
+			out.WriteString("\nwas " + al[i] + "\nnow " + bl[i])
 		}
 	}
-	return out
+	return out.String()
 }
 
 // Default Setup applies at once and lands in SCOPE with no menu and no focus

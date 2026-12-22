@@ -83,6 +83,7 @@ func modalStates() []modalState {
 	}
 	return []modalState{
 		{"match editor", func(t *testing.T, r *viewRig) {
+			t.Helper()
 			bus(r)
 			goRow(t, r.c, "bus.match")
 			tapKey(r.c, KeyAdjustPush)
@@ -91,17 +92,19 @@ func modalStates() []modalState {
 			r.c.mu.Unlock()
 		}, func(u *uiState) bool { return u.open && u.sub == subMatch }, armed(0x41, 0x42)},
 		{"sheet picker", func(t *testing.T, r *viewRig) {
+			t.Helper()
 			bus(r)
 			goRow(t, r.c, "bus.match")
 			pickKey(t, r.c, "From screen")
 		}, func(u *uiState) bool { return u.open && u.sub == subPick }, armed(0x48)},
-		{"BUS picker", func(t *testing.T, r *viewRig) {
+		{"BUS picker", func(_ *testing.T, r *viewRig) {
 			bus(r)
 			tapKey(r.c, KeyF2)
 			uart(r)
 			tapKey(r.c, KeyAdjustPush)
 		}, func(u *uiState) bool { return u.wpick }, armed(0x48)},
 		{"setup overwrite", func(t *testing.T, r *viewRig) {
+			t.Helper()
 			r.c.SetSetupMemory(&memSlots{saved: map[int]bool{1: true}})
 			goRow(t, r.c, "file.setup1")
 			tapKey(r.c, KeyF1) // Save or Replace

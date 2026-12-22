@@ -366,7 +366,8 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 	case u.edit && u.digits.on:
 		d := digitsNow(s, r)
 		sd.Hints = []wsview.Span{
-			{Text: "EDITING", Col: wsview.Amber}, dim("Turn Adjust: " + digitText(s, r, d.at) + " a click"),
+			{Text: "EDITING", Col: wsview.Amber},
+			dim("Turn Adjust: " + digitText(s, r, d.at) + " a click"),
 			dim("Push it: the next digit"), dim("F5: done  F1: cancel"),
 		}
 	case u.edit:
@@ -573,7 +574,7 @@ func (c *Controller) scopePane(s *sv) *wsview.ScopePane {
 	p := &wsview.ScopePane{}
 	p.Title = wsview.Names[wsview.Scope]
 	p.Again = join("F1 again: ", viewName(choose(s.viewMode == viewYT, viewXY, viewYT)))
-	head := []wsview.Seg{{Key: ctlAdjust, Job: "no job here"}}
+	head := []wsview.Seg{{Key: ctlAdjust, Job: jobNone}}
 	r := adjTarget(s)
 	if r != nil {
 		v := r.valueText(s)
@@ -627,14 +628,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		busOffPane(s, p)
 		return p
 	}
-	switch {
-	case len(toks) == 0:
-		p.Right = "Match bytes: none yet"
-	case s.st.SerialMode != 0:
-		p.Right = join("TRIG ON ", join1(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
-	default:
-		p.Right = join("match ", join1(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
-	}
+	p.Right = busMatchText(s, toks, hits)
 	name := busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
 	if s.decAuto {
 		name = join(name, " (Auto)")
@@ -759,8 +753,20 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	// the strip: the selected packet boxed (found by its message), matches ticked
 	p.Marks, p.MarksGen = marks, marksGen
 	p.SelNum = sel + 1
-	p.Tool = append(toolLine(s, wsview.Seg{Key: ctlAdjust, Job: choose(u.adj2, "next match", "packet")}, wsview.Seg{Key: ctlPush, Job: "pick bytes"}), wsview.Seg{Key: "Zoom", Job: zoomJob})
+	p.Tool = append(toolLine(s, wsview.Seg{Key: ctlAdjust, Job: choose(u.adj2, "next match", "packet")}, wsview.Seg{Key: ctlPush, Job: "pick bytes"}), wsview.Seg{Key: labelZoom, Job: zoomJob})
 	return p
+}
+
+// busMatchText is the match bytes and how many of the listed packets hold them.
+// TRLC-LINKS: REQ-DSO-214
+func busMatchText(s *sv, toks []string, hits int) string {
+	switch {
+	case len(toks) == 0:
+		return "Match bytes: none yet"
+	case s.st.SerialMode != 0:
+		return join("TRIG ON ", join1(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
+	}
+	return join("match ", join1(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
 }
 
 // rowStart is the sample listed packet i starts at in the capture on
@@ -859,7 +865,7 @@ func busOffPane(s *sv, p *wsview.BusPane) {
 	}
 	p.Right = "Utility: BUS sheet"
 	p.Off = true
-	p.Tool = append(toolLine(s, wsview.Seg{Key: "Adjust push", Job: choose(failed, "try again", "detect the bus")}), wsview.Seg{Key: "S/DIV push", Job: "zoom"})
+	p.Tool = append(toolLine(s, wsview.Seg{Key: ctlAdjustPush, Job: choose(failed, "try again", "detect the bus")}), wsview.Seg{Key: "S/DIV push", Job: jobZoom})
 }
 
 // packetCaption is the BUS caption over the packet list: the bus's name,
@@ -996,7 +1002,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 			p.Msg[3] = wsview.Span{Text: "Check that the bus is connected and its channel is not on GND coupling.", Col: wsview.Dim}
 		}
 		p.Right = "Utility: BUS sheet"
-		p.Tool = toolLine(s, wsview.Seg{Key: "Adjust push", Job: "detect the bus"})
+		p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjustPush, Job: "detect the bus"})
 		return p
 	case !serialProto(s.decProto):
 		p.Caption, p.CapCol = "STREAM: "+protoName(s.decProto), wsview.Dim
@@ -1046,7 +1052,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 		if s.streamList {
 			zoom = "wave"
 		}
-		p.Tool = append(p.Tool, wsview.Seg{Key: "Zoom", Job: zoom})
+		p.Tool = append(p.Tool, wsview.Seg{Key: labelZoom, Job: zoom})
 	}
 	return p
 }
@@ -1111,7 +1117,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	if zoomed {
 		zoomJob = "zoom off"
 	}
-	p.Tool = append(toolLine(s, adjustSegs(s)...), wsview.Seg{Key: "Zoom", Job: zoomJob})
+	p.Tool = append(toolLine(s, adjustSegs(s)...), wsview.Seg{Key: labelZoom, Job: zoomJob})
 	if !ok {
 		p.Why = why
 		if p.Why == "" {
@@ -1235,7 +1241,7 @@ func visualPane(s *sv) *wsview.VisualPane {
 	p.Title, p.Again = "BUS", againText(wsview.Bus, busViewNext(&s.ui))
 	p.Tool = idleTool(s)
 	if !busDecoding(s) {
-		p.Tool = toolLine(s, wsview.Seg{Key: "Adjust push", Job: "detect the bus"})
+		p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjustPush, Job: "detect the bus"})
 	}
 	return p
 }

@@ -63,11 +63,11 @@ func unwrapWriteDeadliner(w http.ResponseWriter) (interface{ SetWriteDeadline(ti
 func WriteWithin(w http.ResponseWriter, b []byte, d time.Duration) {
 	if wd, ok := unwrapWriteDeadliner(w); ok {
 		_ = wd.SetWriteDeadline(time.Now().Add(d))
-		_, _ = w.Write(b)
+		_, _ = w.Write(b) //nolint:gosec // G705: a frame, sent as application/octet-stream, never as a page
 		_ = wd.SetWriteDeadline(time.Time{})
 		return
 	}
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) //nolint:gosec // G705: a frame, sent as application/octet-stream, never as a page
 }
 
 // DecodeSmall decodes the first JSON value of a body of at most 4 KB, as

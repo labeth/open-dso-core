@@ -13,6 +13,9 @@ import (
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
+// labelCancel is the way out every menu, editor and review offers.
+const labelCancel = "Cancel"
+
 // Every fixture is fully synthetic and deterministic: fixed waveform math (no
 // randomness, no clock), and Frame.Seq left at 0 — a hand-built frame bypasses
 // the time-based measurement cache in the renderer, so the HUD/MEASURE readouts are
@@ -409,7 +412,7 @@ func sceneBusPicker() Scene {
 		{Label: "Trig on 2", Value: "48 69"},
 		{Label: "Trig on 3", Value: "48 69 ERR"},
 		{Label: "Trig on 4", Value: "48 69 ERR AA"},
-		{Label: "Cancel", Value: "keep the match"},
+		{Label: labelCancel, Value: "keep the match"},
 	}}
 	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, PlotTop: 136}, Picker: pk, Keys: keys}
 	h := UIHUD(v)
@@ -712,7 +715,7 @@ func sceneSheetPicker() Scene {
 		{Label: "Trig on 2", Value: "55 AA"},
 		{Label: "Trig on 3", Value: "55 AA 48"},
 		{Label: "Trig on 4", Value: "55 AA 48 69"},
-		{Label: "Cancel", Value: "keep the match"},
+		{Label: labelCancel, Value: "keep the match"},
 	}}
 	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: sh, Keys: keys}
 	h := UIHUD(v)
@@ -729,7 +732,7 @@ func sceneMatchEditor() Scene {
 		{Label: "Type", Value: "A"},
 		{Label: "Delete", Value: "<"},
 		{Label: "OK", Value: "use these bytes"},
-		{Label: "Cancel", Value: "keep the match"},
+		{Label: labelCancel, Value: "keep the match"},
 	}}
 	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: &wsview.Sheet{WSName: "BUS"}, Keys: keys}
 	h := UIHUD(v)

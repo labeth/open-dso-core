@@ -174,6 +174,6 @@ func shiftInto(out, sig []uint8, shift int) {
 		shiftU8Block(&out[0], &sig[0], n, shift)
 	}
 	for i := n; i < len(sig); i++ {
-		out[i] = uint8(min(max(int(sig[i])+shift, 0), 255)) //nolint:gosec // clamped to 0..255
+		out[i] = uint8(min(max(int(sig[i])+shift, 0), 255))
 	}
 }

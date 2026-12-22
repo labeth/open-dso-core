@@ -74,7 +74,7 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 		trigFrom = "the gate"
 	}
 	if p.Absent != "" { // nothing to turn: the knobs have no job here
-		p.Tool = []wsview.Seg{{Key: ctlAdjust, Job: "no job here"}, {Key: ctlPosition, Job: "no job here"}}
+		p.Tool = []wsview.Seg{{Key: ctlAdjust, Job: jobNone}, {Key: ctlPosition, Job: jobNone}}
 		p.Right = ""
 		return p
 	}
@@ -91,7 +91,7 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 	if ss.tv.tk != nil {
 		p.Take = ss.takePaneLocked(soundTakeWidth)
 		p.Tool[2].Job, p.Tool[3].Job = "scroll", "to trigger"
-		p.Tool = append(p.Tool, wsview.Seg{Key: "S/DIV", Job: "zoom"})
+		p.Tool = append(p.Tool, wsview.Seg{Key: "S/DIV", Job: jobZoom})
 	}
 	// The tuner.
 	if ss.hz > 0 {

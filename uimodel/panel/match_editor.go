@@ -269,7 +269,7 @@ func (c *Controller) matchKeys() []fkey {
 		key = "space"
 	}
 	return []fkey{
-		{label: "Cancel", value: "keep the match", run: func() error { c.matchCancel(); c.toast(matchCancelled, noticeFor); return nil }},
+		{label: labelCancel, value: "keep the match", run: func() error { c.matchCancel(); c.toast(matchCancelled, noticeFor); return nil }},
 		{label: "Keys", value: kbSetNames[k.set], run: func() error { c.matchCycleSet(); return nil }},
 		{label: "Type", value: key, run: func() error { c.matchTypeKey(); return nil }},
 		{label: "Delete", value: "<", run: func() error { c.matchDelete(); return nil }},
@@ -552,7 +552,7 @@ func (c *Controller) pickKeys(s *sv) []fkey {
 		}
 	}
 	return []fkey{
-		{label: "Cancel", value: "keep the match", run: func() error { c.pickBack(); return nil }},
+		{label: labelCancel, value: "keep the match", run: func() error { c.pickBack(); return nil }},
 		{label: "Fewer", value: p.text(n - 1), dim: !p.fits(n - 1), run: step(-1)},
 		{label: "More", value: p.text(n + 1), dim: !p.fits(n + 1), run: step(1)},
 		{},

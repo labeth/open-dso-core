@@ -142,7 +142,7 @@ func TestHiddenChannelStaysCapturedForItsReaders(t *testing.T) {
 func TestChannelUsesNamesEveryReader(t *testing.T) {
 	c, m, _ := halRig(t, 2)
 	mask, bode := &engine.FrameMask{}, engine.NewBode()
-	e := c.eng.(halEngine)
+	e, _ := c.eng.(halEngine)
 	e.mask, e.bode = mask, bode
 	c.eng = e
 	_ = m.Change(func(st *instrument.State) error {

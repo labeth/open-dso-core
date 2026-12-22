@@ -188,6 +188,7 @@ func (s *notifySource) publish() {
 // TRLC-LINKS: REQ-DSO-020
 func TestPublishToWake(t *testing.T) {
 	after := func(t *testing.T, src Source[sample.Frame], publish func()) (took time.Duration) {
+		t.Helper()
 		synctest.Test(t, func(t *testing.T) {
 			if n, ok := src.(*notifySource); ok {
 				n.news = make(chan struct{}, 1)

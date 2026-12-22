@@ -24,7 +24,7 @@ this core; today that is [open-sds1000cml](https://github.com/labeth/open-sds100
 | `webserver/shape/` | frame shaping for the page: the screen window, envelope resampling, held stretches, the coupling of precision words, the measurement cache |
 | `uimodel/` | the UI model's contract shared by a scope's display, the web page and the phone remote: panel snapshot, settings sheets and rows, set results, references, SOUND settings |
 | `streamwire/` | the decoded stream's transcript as served: the list window and the lines as data |
-| `design/` | the shared look: colour tokens (one source for web and displays), the web stylesheets, the 5×7 display font |
+| `design/` | the shared look: colour tokens (one source for web and displays), the web stylesheets, the display fonts (the 5×7 one, and the anti-aliased typefaces of the 800 × 480 screen), the skins |
 | `testenv/` | test helpers: toolchain gates, and the scope checkout the parity and RTL tests run against |
 
 `supervisor/` is a second Go module (`github.com/labeth/open-dso-core/supervisor`), kept apart so
@@ -64,4 +64,5 @@ checkout next to its own through an `engmod.work.yml` above both repositories.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The display's typefaces are bitmaps made from fonts that keep their own
+licences: [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).

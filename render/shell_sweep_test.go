@@ -117,7 +117,7 @@ func (w *sweeper) check(state string, f *sample.Frame, hud render.HUD) []render.
 		}
 		for k := range runs[:i] {
 			q := &runs[k]
-			if o := r.Ink.Intersect(q.Ink); !o.Empty() && !(q.S == r.S && q.X == r.X && q.Y == r.Y) {
+			if o := r.Ink.Intersect(q.Ink); !o.Empty() && (q.S != r.S || q.X != r.X || q.Y != r.Y) {
 				w.hit(state, "texts overlap: %q and %q", q.S, r.S)
 			}
 		}
@@ -200,7 +200,7 @@ func sweepState(rng *rand.Rand, f *sample.Frame, h *render.HUD) string {
 		h.SampleS = 1e-9
 	}
 	f.Snapshot.TdivS, f.SampleS, f.CaptureS = h.TdivS, h.SampleS, h.SampleS
-	f.Seq = uint64(rng.Intn(1_200_000)) //nolint:gosec // non-negative
+	f.Seq = uint64(rng.Intn(1_200_000))
 	h.Zoom, h.ZoomOff = 1, 0
 	if rng.Intn(3) == 0 {
 		h.Zoom, h.ZoomOff = oneOf(rng, []int{2, 5, 10, 20, 50, 100, 200, 500, 1000}), (rng.Float64()-0.5)*oneOf(rng, []float64{0, 0.01, 1})
@@ -264,7 +264,7 @@ func sweepState(rng *rand.Rand, f *sample.Frame, h *render.HUD) string {
 // TRLC-LINKS: REQ-DSO-321
 func TestSweepStates(t *testing.T) {
 	w := newSweeper()
-	w.sweep(rand.New(rand.NewSource(1)), 1500, wsview.Layout{}) //nolint:gosec // a repeatable sweep
+	w.sweep(rand.New(rand.NewSource(1)), 1500, wsview.Layout{})
 	w.report(t)
 }
 

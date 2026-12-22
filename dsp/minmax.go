@@ -40,12 +40,20 @@ func MinMax8Spans(s []uint8, lo, hi []int32, mn, mx []uint8) {
 	if len(s) == 0 || n == 0 {
 		return
 	}
-	maxIdx := uint32(len(s) - 1)
-	for i := range n {
-		a, b := lo[i], hi[i]
-		if uint32(a) > maxIdx || uint32(b) > maxIdx || a > b {
-			panic("dsp: MinMax8Spans index out of range")
-		}
+	if !spansInside(lo[:n], hi[:n], len(s)) {
+		panic("dsp: MinMax8Spans index out of range")
 	}
 	minMax8Spans(&s[0], &lo[0], &hi[0], &mn[0], &mx[0], n)
+}
+
+// spansInside reports whether every span lo[i]..hi[i] (hi included, as long
+// as lo) runs forwards inside a record of n samples.
+// TRLC-LINKS: REQ-DSO-017
+func spansInside(lo, hi []int32, n int) bool {
+	for i, a := range lo {
+		if b := hi[i]; a < 0 || a > b || int(b) >= n {
+			return false
+		}
+	}
+	return true
 }

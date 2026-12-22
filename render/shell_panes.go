@@ -169,10 +169,10 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 		cols[3].x = xr - 58
 	}
 	y := paneTable(sf, g, cols[:], head[:], xr)
-	if g.noSub && b.Pane.Caption != "" { // the count, in the header row's free middle
+	if g.noSub && b.Caption != "" { // the count, in the header row's free middle
 		x0 := cols[2].x + UIWidth(head[2], fSans) + 16
 		ty := textY(fSans, g.paneT+4, shRowH)
-		UITextRight(sf, cols[3].x-12, ty, fitText(shText(b.Pane.Caption), cols[3].x-12-x0, fSans), cAccent, fSans)
+		UITextRight(sf, cols[3].x-12, ty, fitText(shText(b.Caption), cols[3].x-12-x0, fSans), cAccent, fSans)
 	}
 	if b.Empty != "" && len(b.Lines) == 0 {
 		UIText(sf, 12, textY(fSans, y, shRowH), fitText(shText(b.Empty), xr-14, fSans), cDim, fSans)

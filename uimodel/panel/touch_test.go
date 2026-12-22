@@ -182,6 +182,46 @@ func TestTouchReachesWorkspacesViewsAndSheets(t *testing.T) {
 	}
 }
 
+// The Typeface row is dim and says why: this layout draws its one bitmap font
+// whatever the row holds. The colours are the screen's.
+// TRLC-LINKS: REQ-DSO-299, REQ-DSO-324
+func TestTouchTypefaceRowSaysItHasOne(t *testing.T) {
+	r := newTouch(t)
+	s := r.c.snap()
+	face, skin := rowByID["sys.typeface"], rowByID["sys.skin"]
+	if face.rel(s) || !strings.Contains(face.why, "single typeface") {
+		t.Errorf("Typeface is offered (%v), its reason %q", face.rel(s), face.why)
+	}
+	if skin.rel != nil && !skin.rel(s) {
+		t.Error("Colours is not offered")
+	}
+}
+
+// The panel's DISPLAY key opens and closes the VIEW tab: this layout has no
+// focus view, and the key would switch one nobody sees.
+// TRLC-LINKS: REQ-DSO-299, REQ-DSO-212
+func TestTouchDisplayKeyOpensTheViewTab(t *testing.T) {
+	r := newTouch(t)
+	for _, open := range []bool{true, false} {
+		press(t, r.c, "display")
+		u := r.c.snap().ui
+		if u.open != open || u.focus || open && sheetTabs[u.tab].id != "view" {
+			t.Fatalf("DISPLAY: sheet open %v on tab %s, focus %v; want open %v", u.open, sheetTabs[u.tab].id, u.focus, open)
+		}
+	}
+}
+
+// COMPARE's button stacks at once on the touch layout, which has no review,
+// so it says that and not "Review master".
+// TRLC-LINKS: REQ-DSO-299, REQ-DSO-218
+func TestTouchCompareButtonSaysItStacks(t *testing.T) {
+	r := newTouch(t)
+	r.tap("ws:4")
+	if b := r.c.View().Bar; b == nil || len(b.Views) != 1 || b.Views[0].Label != "Stack master" {
+		t.Fatalf("COMPARE's view button: %+v, want Stack master (the tap stacks, there is no review)", b)
+	}
+}
+
 // The gestures on the waveform zoom and pan the view of the record and
 // change no setting: a box zooms into it, a pinch zooms, two fingers pan,
 // a double tap resets.

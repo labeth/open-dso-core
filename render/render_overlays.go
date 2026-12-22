@@ -122,19 +122,19 @@ func mathCodesInto(m, c1, c2 []uint8, hud HUD, cpd float64, viewA, viewB codeVie
 	switch hud.MathMode {
 	case 1:
 		for i, a := range c1 {
-			m[i] = roundCode(sample.Mid8 + (va[a]+vb[c2[i]])/scale) //nolint:gosec // m, c2 are as long as c1
+			m[i] = roundCode(sample.Mid8 + (va[a]+vb[c2[i]])/scale)
 		}
 	case 2:
 		for i, a := range c1 {
-			m[i] = roundCode(sample.Mid8 + (va[a]-vb[c2[i]])/scale) //nolint:gosec // m, c2 are as long as c1
+			m[i] = roundCode(sample.Mid8 + (va[a]-vb[c2[i]])/scale)
 		}
 	case 3:
 		for i, a := range c1 {
-			m[i] = roundCode(sample.Mid8 + (vb[c2[i]]-va[a])/scale) //nolint:gosec // m, c2 are as long as c1
+			m[i] = roundCode(sample.Mid8 + (vb[c2[i]]-va[a])/scale)
 		}
 	case 4:
 		for i, a := range c1 {
-			m[i] = roundCode(sample.Mid8 + (va[a]*vb[c2[i]])/scale) //nolint:gosec // m, c2 are as long as c1
+			m[i] = roundCode(sample.Mid8 + (va[a]*vb[c2[i]])/scale)
 		}
 	default:
 		for i := range m {
@@ -347,7 +347,7 @@ func drawDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, po
 	name := protoNames[hud.DecProto%len(protoNames)]
 	// Decode lane: a dark band that sits ABOVE the bottom Vpp/freq readout row
 	// (drawn later by drawHUD at H-9), so the two never overwrite each other.
-	yLbl, yTxt, yBar := p.m.decodeStripTop()+2, p.m.H-26, p.m.H-14 // label / byte hex / span bars, top→bottom
+	yLbl, yTxt := p.m.decodeStripTop()+2, p.m.H-26 // label / byte hex; the span bars are under them
 	fillRect(sf, 0, yLbl-2, p.w, 27, colBoxBg)
 	if !res.OK {
 		DrawText(sf, 10, yLbl, name+": "+res.Error, colStale, 1)
@@ -368,86 +368,10 @@ func drawDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, po
 	left := xc - float64(win)*posFrac
 	fW, fWin := float64(p.w), float64(win)
 	sx := func(s float64) int { return int((s - left) * fW / fWin) }
-	lastEnd, lastLen := -1<<30, 0 // the last label drawn
 	// A bus layer's notes caption the packets in the byte row instead of
 	// their bytes (the bars stay): one transaction read as a whole.
 	captions := hud.UI.Bus != nil && layerNotes(hud.UI.Bus.Marks)
-	// Restrict enclosing-span detection and drawing to the index window
-	// covering spans visible on screen (±64 neighbours for enclosingSpans).
-	visMin, visMax := len(res.Spans), -1
-	for i := range res.Spans {
-		s := &res.Spans[i]
-		if sx(float64(s.I1)) >= 0 && sx(float64(s.I0)) < p.w {
-			if i < visMin {
-				visMin = i
-			}
-			visMax = i
-		}
-	}
-	if visMin <= visMax {
-		w0 := max(0, visMin-64)
-		w1 := min(len(res.Spans), visMax+65)
-		nw := w1 - w0
-		var enclBuf [256]bool
-		var encl []bool
-		if nw <= len(enclBuf) {
-			encl = enclBuf[:nw]
-		} else {
-			encl = make([]bool, nw)
-		}
-		// A span enclosing others (a caliper's reading over its bytes, Wiegand's
-		// length over its facility and card) is written in the label row above
-		// them, its parts in the byte row: both read.
-		fillEnclosingSpans(res.Spans[w0:w1], encl)
-		sumEnd := headEnd
-		for i := visMin; i <= visMax; i++ {
-			s := &res.Spans[i]
-			if !encl[i-w0] || s.Text == "" {
-				continue
-			}
-			x0 := sx(float64(s.I0))
-			if tx := max(x0+1, sumEnd); x0 < p.w && tx+len(s.Text)*6 <= p.w && tx < sx(float64(s.I1)) {
-				DrawText(sf, tx, yLbl, s.Text, decodeColor(s.Kind), 1)
-				sumEnd = tx + len(s.Text)*6 + 6
-			}
-		}
-		for i := visMin; i <= visMax; i++ {
-			s := &res.Spans[i]
-			x0, x1 := sx(float64(s.I0)), sx(float64(s.I1))
-			if x1 < 0 || x0 >= p.w {
-				continue // off-screen
-			}
-			col := decodeColor(s.Kind)
-			if x1 < x0+2 {
-				x1 = x0 + 2
-			}
-			if bx0, bx1 := max(x0, 0), min(x1, p.w-1); bx0 <= bx1 { // span bar
-				fillRect(sf, bx0, yBar, bx1-bx0+1, 2, col)
-			}
-			// Byte text, but only if it fits before the next span — otherwise a
-			// dense stream turns the strip into unreadable mush; the coloured bars
-			// remain. Next to a multi-character label keep three blank columns
-			// (one between a label's own characters), so back-to-back bytes do not
-			// read as one number ("4869205555AA"); a label that then no longer
-			// fits its span is skipped.
-			nextX0 := p.w
-			if i+1 < len(res.Spans) {
-				nextX0 = sx(float64(res.Spans[i+1].I0))
-			}
-			if encl[i-w0] {
-				continue // its label went in the label row; its bar is drawn
-			}
-			gap := 0
-			if len(s.Text) > 1 || lastLen > 1 {
-				gap = 2
-			}
-			tx := max(x0+1, lastEnd+gap)
-			if end := tx + len(s.Text)*6; !captions && x0 >= 0 && s.Text != "" && end <= p.w && end <= nextX0 {
-				DrawText(sf, tx, yTxt, s.Text, col, 1)
-				lastEnd, lastLen = end, len(s.Text)
-			}
-		}
-	}
+	drawDecodeSpans(sf, p, res.Spans, sx, headEnd, captions)
 	// BUS: the selected packet boxed (with its list number), the matches ticked
 	if b := hud.UI.Bus; b != nil {
 		if captions {
@@ -472,6 +396,93 @@ func drawDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, po
 				fillRect(sf, lx, yLbl-1, lw, 9, colBoxBg)
 				DrawText(sf, lx+2, yLbl, lab, colTrig, 1)
 			}
+		}
+	}
+}
+
+// drawDecodeSpans draws the spans on the screen in the decode strip: each
+// span's bar and, where it fits, its text (none with captions, a layer's
+// notes in their place). sx is a sample's screen column; the label row is
+// free from headEnd.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
+func drawDecodeSpans(sf Canvas, p plotArea, spans []decode.Span, sx func(float64) int, headEnd int, captions bool) {
+	yLbl, yTxt, yBar := p.m.decodeStripTop()+2, p.m.H-26, p.m.H-14 // as drawDecode's
+	lastEnd, lastLen := -1<<30, 0                                  // the last label drawn
+	// Restrict enclosing-span detection and drawing to the index window
+	// covering spans visible on screen (±64 neighbours for enclosingSpans).
+	visMin, visMax := len(spans), -1
+	for i := range spans {
+		s := &spans[i]
+		if sx(float64(s.I1)) >= 0 && sx(float64(s.I0)) < p.w {
+			if i < visMin {
+				visMin = i
+			}
+			visMax = i
+		}
+	}
+	if visMin > visMax {
+		return
+	}
+	w0 := max(0, visMin-64)
+	w1 := min(len(spans), visMax+65)
+	nw := w1 - w0
+	var enclBuf [256]bool
+	var encl []bool
+	if nw <= len(enclBuf) {
+		encl = enclBuf[:nw]
+	} else {
+		encl = make([]bool, nw)
+	}
+	// A span enclosing others (a caliper's reading over its bytes, Wiegand's
+	// length over its facility and card) is written in the label row above
+	// them, its parts in the byte row: both read.
+	fillEnclosingSpans(spans[w0:w1], encl)
+	sumEnd := headEnd
+	for i := visMin; i <= visMax; i++ {
+		s := &spans[i]
+		if !encl[i-w0] || s.Text == "" {
+			continue
+		}
+		x0 := sx(float64(s.I0))
+		if tx := max(x0+1, sumEnd); x0 < p.w && tx+len(s.Text)*6 <= p.w && tx < sx(float64(s.I1)) {
+			DrawText(sf, tx, yLbl, s.Text, decodeColor(s.Kind), 1)
+			sumEnd = tx + len(s.Text)*6 + 6
+		}
+	}
+	for i := visMin; i <= visMax; i++ {
+		s := &spans[i]
+		x0, x1 := sx(float64(s.I0)), sx(float64(s.I1))
+		if x1 < 0 || x0 >= p.w {
+			continue // off-screen
+		}
+		col := decodeColor(s.Kind)
+		if x1 < x0+2 {
+			x1 = x0 + 2
+		}
+		if bx0, bx1 := max(x0, 0), min(x1, p.w-1); bx0 <= bx1 { // span bar
+			fillRect(sf, bx0, yBar, bx1-bx0+1, 2, col)
+		}
+		// Byte text, but only if it fits before the next span — otherwise a
+		// dense stream turns the strip into unreadable mush; the coloured bars
+		// remain. Next to a multi-character label keep three blank columns
+		// (one between a label's own characters), so back-to-back bytes do not
+		// read as one number ("4869205555AA"); a label that then no longer
+		// fits its span is skipped.
+		nextX0 := p.w
+		if i+1 < len(spans) {
+			nextX0 = sx(float64(spans[i+1].I0))
+		}
+		if encl[i-w0] {
+			continue // its label went in the label row; its bar is drawn
+		}
+		gap := 0
+		if len(s.Text) > 1 || lastLen > 1 {
+			gap = 2
+		}
+		tx := max(x0+1, lastEnd+gap)
+		if end := tx + len(s.Text)*6; !captions && x0 >= 0 && s.Text != "" && end <= p.w && end <= nextX0 {
+			DrawText(sf, tx, yTxt, s.Text, col, 1)
+			lastEnd, lastLen = end, len(s.Text)
 		}
 	}
 }

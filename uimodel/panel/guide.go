@@ -55,17 +55,18 @@ func guideJobs(ws wsview.WS) []viewJob {
 	switch ws { //nolint:exhaustive // COMPARE is below
 	case wsview.Scope:
 		return []viewJob{
-			{viewName(viewYT), "no job here", "take the number set last in a sheet, to turn it here"},
-			{viewName(viewXY), "", ""}, cursors("Either"),
+			{viewName(viewYT), jobNone, "take the number set last in a sheet, to turn it here"},
+			{viewName(viewXY), "", ""},
+			cursors("Either"),
 		}
 	case wsview.Bus:
 		eye := sv{}
 		eye.ui.busEye = true
-		return []viewJob{{busViews[0], "packet", "pick bytes"}, two(busViews[1], eye), {busViews[2], "what stops it", "transcript"}, {busViews[3], "no job here", ""}}
+		return []viewJob{{busViews[0], "packet", "pick bytes"}, two(busViews[1], eye), {busViews[2], "what stops it", "transcript"}, {busViews[3], jobNone, ""}}
 	case wsview.Spectrum:
 		return []viewJob{spec(specViews[0]), spec(specViews[1]), {viewName(specViews[2]), "point", "delta"}, {viewName(specViews[3]), "page", ""}}
 	case wsview.Measure:
-		return []viewJob{{"Statistics", "no job here", "time cursors"}, {"All values", "", ""}, cursors("Either")}
+		return []viewJob{{"Statistics", jobNone, "time cursors"}, {"All values", "", ""}, cursors("Either")}
 	}
 	return []viewJob{{"Compare", "choose a row", "its action, written at the row's right end"}}
 }
@@ -90,7 +91,7 @@ var guideKeys = []struct {
 	{[]string{KeyTrigLvlPush, KeySet50}, "Level push, 50%", "trigger level to 50 % of the signal (0 V: TRIG tab)"},
 	{[]string{KeyHorizPosPush}, "Horizontal push", "the trigger to the centre, always"},
 	{[]string{KeyTdivPush}, "S/DIV push", "zoom on, off"},
-	{[]string{KeyAdjustPush}, "Adjust push", "the view's other job, as its line says"},
+	{[]string{KeyAdjustPush}, ctlAdjustPush, "the view's other job, as its line says"},
 	{[]string{KeyForce}, "Force", "trigger once now"},
 	{[]string{KeyPrint}, "Print", "save the screen to USB"},
 	{[]string{KeyHelp}, "Help", "this guide (SYS tab)"},

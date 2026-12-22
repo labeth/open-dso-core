@@ -56,7 +56,7 @@ func TestGuideSaysWhatThePanelDoes(t *testing.T) {
 				t.Errorf("%s: view %q is not in its page\n%s", wsview.Names[ws], view, page)
 			}
 			tool := c.PanelStatus().Tool
-			if absent := c.View().Sound != nil && c.snap().absentWhy(featSound) != ""; len(tool) > 0 && !absent && tool[0].Knob == ctlAdjust && !(ws == wsview.Bus && v == 2) { // the stream's stop is its setting's
+			if absent := c.View().Sound != nil && c.snap().absentWhy(featSound) != ""; len(tool) > 0 && !absent && tool[0].Knob == ctlAdjust && (ws != wsview.Bus || v != 2) { // the stream's stop is its setting's
 				job := tool[0].Job
 				if !strings.Contains(page, job) {
 					t.Errorf("%s %s: Adjust's job %q is not in its page\n%s", wsview.Names[ws], view, job, page)

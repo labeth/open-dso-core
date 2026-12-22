@@ -5,12 +5,15 @@ package panel
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -131,7 +134,7 @@ func screenPrint(t *testing.T, r *viewRig) string {
 	st.Seq = 0
 	stream := ""
 	if s := r.c.stream; s != nil {
-		stream = fmt.Sprint(s.Active())
+		stream = strconv.FormatBool(s.Active())
 	}
 	return stream + string(b) + fmt.Sprintf("%+v%+v%v%v%v%v%+v", d, st, r.fe.idx, r.c.fe.OffsetReqV(0), r.c.fe.OffsetReqV(1), r.eng.calls, r.c.MatchEditor())
 }
@@ -354,5 +357,114 @@ func TestSheetKeysDoWhatTheirLabelsSay(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// touchWalkRig is newViewRig on a touch screen without F-keys.
+// TRLC-LINKS: REQ-DSO-299
+func touchWalkRig(t *testing.T) *viewRig {
+	t.Helper()
+	r := newViewRig(t)
+	r.c.SetTouchLayout(&render.Metrics1024x600)
+	return r
+}
+
+// fkeyWord finds an F-key named in a text.
+var fkeyWord = regexp.MustCompile(`[^"]*\bF[1-5]\b[^"]*`)
+
+// The touch layout has the same keys but no F-keys: every key it has answers
+// in every state, leads to no state without a way back by Menu, and neither
+// its screen nor a notice names an F-key.
+// TRLC-LINKS: REQ-DSO-299, REQ-DSO-135
+func TestEveryKeyOnTheTouchLayout(t *testing.T) {
+	told := map[string]bool{}
+	noFKey := func(at string, v wsview.View) {
+		if v.Sheet != nil { // the touch sheet draws no side box, key line and guide
+			sh := *v.Sheet
+			sh.Side, sh.Hint, sh.Guide = wsview.Side{}, wsview.Span{}, nil
+			v.Sheet = &sh
+		}
+		b, _ := json.Marshal(v)
+		for _, w := range fkeyWord.FindAllString(string(b), -1) {
+			if !told[w] {
+				told[w] = true
+				t.Errorf("%s: the screen says %q", at, w)
+			}
+		}
+	}
+	for _, st := range screenStates() {
+		if st.name == "sheet picker" {
+			continue // its way there is an F-key
+		}
+		for _, key := range frontKeys {
+			if slices.Contains(softkeys, key) {
+				continue
+			}
+			at := "touch " + st.name + ", " + key
+			r := walkRig(t, touchWalkRig, st)
+			c := r.c
+			before := screenPrint(t, r)
+			noFKey(at, c.View())
+			boardKey(c, key)
+			noFKey(at, c.View())
+			if screenPrint(t, r) == before && c.View().Notice == "" {
+				t.Errorf("%s: nothing happens and nothing is said", at)
+			}
+			for range 3 {
+				if u := c.snap().ui; away(&u) {
+					boardKey(c, KeyMenu)
+				}
+			}
+			if u := c.snap().ui; away(&u) {
+				t.Errorf("%s: Menu three times does not lead back", at)
+			}
+		}
+	}
+	for ti := range sheetTabs {
+		if !tabShown(ti, 2) {
+			continue
+		}
+		for ri := range tabRows(ti, rowShape{nch: 2}) {
+			r := walkRig(t, touchWalkRig, walkState{sheetTabs[ti].name, func(_ *testing.T, r *viewRig) {
+				r.c.mu.Lock()
+				r.c.openSheetLocked(ti, "")
+				r.c.ui.rowAt[ti] = ri
+				r.c.mu.Unlock()
+			}})
+			row := curRow(&r.c.ui)
+			noFKey(row.id, r.c.View())
+			boardKey(r.c, KeyAdjustPush)
+			noFKey(row.id+" pushed", r.c.View())
+			boardKey(r.c, KeyAdjustPush)
+			noFKey(row.id+" pushed twice", r.c.View())
+		}
+	}
+}
+
+// The knob pushes, Default Setup's undo and the Run key do on the touch
+// layout what they do beside F-keys.
+// TRLC-LINKS: REQ-DSO-299, REQ-DSO-213, REQ-DSO-136
+func TestTouchKeysAndPushesActAlike(t *testing.T) {
+	r := touchWalkRig(t)
+	c := r.c
+	r.show(toneFrame(""))
+	c.eng.SetTrigPosFrac(0.2)
+	boardKey(c, KeyHorizPosPush)
+	if p := c.trigPos(); p != 0.5 {
+		t.Errorf("Position push: trigger at %v", p)
+	}
+	boardKey(c, KeyTrigLvlPush)
+	if n := c.View().Notice; !strings.HasPrefix(n, "Trigger level 50 %") {
+		t.Errorf("Level push: notice %q", n)
+	}
+	_ = c.setTdivIdx(3)
+	was := r.eng.Snapshot().TdivS
+	boardKey(c, KeyDefaultSetup)
+	if r.eng.Snapshot().TdivS == was {
+		t.Fatal("Default Setup left the timebase")
+	}
+	boardKey(c, KeyDefaultSetup)
+	if got := r.eng.Snapshot().TdivS; got != was {
+		t.Errorf("Default Setup again: timebase %v, was %v", got, was)
 	}
 }

@@ -285,7 +285,8 @@ func TestProbeFactorOnTheWire(t *testing.T) {
 		t.Fatalf("0.5 V range at 10x: %v, instrument %g V/div", out, r.m.State().Channels[1].VoltsDiv)
 	}
 	r.set(t, `{"control":"offset2","value":0.25}`)
-	if st = r.json(t, http.MethodGet, "/api/status", ""); !near(st["off2_v"].(float64), 2.5) {
+	st = r.json(t, http.MethodGet, "/api/status", "")
+	if off, ok := st["off2_v"].(float64); !ok || !near(off, 2.5) {
 		t.Fatalf("0.25 V at the BNC reads %v V at the tip", st["off2_v"])
 	}
 }

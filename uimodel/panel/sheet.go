@@ -316,25 +316,11 @@ func (c *Controller) rowKeys(s *sv, r *row) []fkey {
 				break
 			}
 			k := fkey{label: a.t, dim: a.dim, run: func() error { return a.run(c) }}
-			if c.undoOn(a.undo) {
+			switch {
+			case c.undoOn(a.undo):
 				k.label, k.value, k.dim = "Undo", "as before", false
-			} else if r.kind == wsview.Slot {
-				used := s.slotUsed[r.slot]
-				switch a.id {
-				case "save":
-					k.value = "store here"
-					if used {
-						k.value = "overwrite"
-					}
-				case "recall":
-					k.value = "empty"
-					if used {
-						k.value = "restore"
-						if w := c.slotWorkspace(r.slot); w >= 0 {
-							k.value = "into " + wsview.Names[w]
-						}
-					}
-				}
+			case r.kind == wsview.Slot:
+				k.value = c.slotKeyValue(a.id, r.slot, s.slotUsed[r.slot])
 			}
 			out = append(out, k)
 		}
@@ -554,4 +540,23 @@ func (c *Controller) sheetAdjustPush() {
 		}
 		c.openEdit(s, r)
 	}
+}
+
+// slotKeyValue is the small line under a setup slot's Save or Recall key:
+// what it does to a slot that is used or not.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) slotKeyValue(id string, slot int, used bool) string {
+	switch id {
+	case "save":
+		return choose(used, "overwrite", "store here")
+	case "recall":
+		if !used {
+			return "empty"
+		}
+		if w := c.slotWorkspace(slot); w >= 0 {
+			return "into " + wsview.Names[w]
+		}
+		return "restore"
+	}
+	return ""
 }

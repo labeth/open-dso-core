@@ -218,16 +218,17 @@ func (c *Controller) helpKey() {
 func (c *Controller) plotShownLocked() bool {
 	bus := c.ui.ws == wsview.Bus
 	list := c.streamList && serialProto(c.decProto) && c.decMode == decModeStream && c.stream != nil
-	return c.viewMode == viewYT && !list && !(bus && (c.ui.busEye || c.ui.busVisual))
+	return c.viewMode == viewYT && !list && (!bus || !c.ui.busEye && !c.ui.busVisual)
 }
 
 // displayKey switches the focus view (the plot on the whole screen) on and
 // off; while a sheet is open, or where no Y-T plot shows, it is the sheet's
-// VIEW tab key.
-// TRLC-LINKS: REQ-DSO-321
+// VIEW tab key, as it always is on the touch-first layout, which draws no
+// focus view.
+// TRLC-LINKS: REQ-DSO-321, REQ-DSO-299
 func (c *Controller) displayKey() {
 	c.mu.Lock()
-	open := c.ui.open || !c.plotShownLocked()
+	open := c.ui.open || !c.plotShownLocked() || c.touchLayout() != nil
 	if !open {
 		c.closePickLocked()
 		c.ui.vlist = false
@@ -313,7 +314,7 @@ func posTool(s *sv) []wsview.Seg { return toolLine(s) }
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-309
 func idleTool(s *sv) []wsview.Seg {
 	if s.frame {
-		return toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "no job here"})
+		return toolLine(s, wsview.Seg{Key: ctlAdjust, Job: jobNone})
 	}
 	return posTool(s)
 }

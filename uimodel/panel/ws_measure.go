@@ -152,7 +152,7 @@ func (k statPopKey) changed(old *statPopKey) string {
 		return "offset changed"
 	case k.cpl != old.cpl:
 		return "coupling changed"
-	case k.tdiv != old.tdiv: //nolint:gocritic // a stored setting, compared as set
+	case k.tdiv != old.tdiv:
 		return "timebase changed"
 	case k.trigSrc != old.trigSrc, k.trigType != old.trigType, k.rising != old.rising, k.level != old.level:
 		return "trigger changed"
@@ -580,34 +580,7 @@ func cursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 		return cursorsOffFacts
 	}
 	if s.curType == 0 {
-		ta, tb := cursorTimes(s)
-		dt := math.Abs(tb - ta)
-		inv := math.NaN()
-		if dt > 0 {
-			inv = 1 / dt
-		}
-		out := []wsview.Fact{
-			{Name: "A", Value: sgnQty(ta, "s", 3)}, {Name: "B", Value: sgnQty(tb, "s", 3)},
-			{Name: "Δt", Value: qty(dt, "s", 3), Col: wsview.Amber}, {Name: "1/Δt", Value: qty(inv, "Hz", 3), Col: wsview.Amber},
-		}
-		dv := ""
-		for ch := range s.nch {
-			if !s.chDisp[ch] {
-				continue
-			}
-			v := math.NaN()
-			if liveOK[ch] {
-				v = liveV[ch][1] - liveV[ch][0]
-			}
-			if dv != "" {
-				dv = join(dv, "  ")
-			}
-			dv = join(dv, "CH", itoa(ch+1), " ", qty(v, "V", 3))
-		}
-		if dv != "" {
-			out = append(out, wsview.Fact{Name: "ΔV", Value: dv})
-		}
-		return out
+		return timeCursorFacts(s, liveV, liveOK)
 	}
 	var out []wsview.Fact
 	for ch := range s.nch {
@@ -618,6 +591,41 @@ func cursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 		name := join("CH", itoa(ch+1))
 		out = append(out, wsview.Fact{Name: join(name, " A · B"), Value: join(qty(va, "V", 3), " · ", qty(vb, "V", 3)), Col: wsview.ChanCol(ch)},
 			wsview.Fact{Name: join(name, " ΔV"), Value: qty(math.Abs(vb-va), "V", 3), Col: wsview.Amber})
+	}
+	return out
+}
+
+// timeCursorFacts are cursorFacts of the time cursors.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-319, REQ-DSO-311
+func timeCursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsview.Fact {
+	ta, tb := cursorTimes(s)
+	dt := math.Abs(tb - ta)
+	inv := math.NaN()
+	if dt > 0 {
+		inv = 1 / dt
+	}
+	out := []wsview.Fact{
+		{Name: "A", Value: sgnQty(ta, "s", 3)},
+		{Name: "B", Value: sgnQty(tb, "s", 3)},
+		{Name: "Δt", Value: qty(dt, "s", 3), Col: wsview.Amber},
+		{Name: "1/Δt", Value: qty(inv, "Hz", 3), Col: wsview.Amber},
+	}
+	dv := ""
+	for ch := range s.nch {
+		if !s.chDisp[ch] {
+			continue
+		}
+		v := math.NaN()
+		if liveOK[ch] {
+			v = liveV[ch][1] - liveV[ch][0]
+		}
+		if dv != "" {
+			dv = join(dv, "  ")
+		}
+		dv = join(dv, "CH", itoa(ch+1), " ", qty(v, "V", 3))
+	}
+	if dv != "" {
+		out = append(out, wsview.Fact{Name: "ΔV", Value: dv})
 	}
 	return out
 }
@@ -659,15 +667,10 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	c.amu.Lock()
 	a := &c.ana
 	n, statAt, why := a.statN, a.statAt, a.statWhy
-	type rowv struct {
-		it                    measItem
-		now, mean, mn, mx, sd float64
-		cnt                   int
-	}
-	var rowBuf [maxMeasItems]rowv
+	var rowBuf [maxMeasItems]statReading
 	rows := rowBuf[:0]
 	for _, it := range s.meas {
-		r := rowv{it: it, now: math.NaN(), mean: math.NaN(), mn: math.NaN(), mx: math.NaN(), sd: math.NaN()}
+		r := statReading{it: it, now: math.NaN(), mean: math.NaN(), mn: math.NaN(), mx: math.NaN(), sd: math.NaN()}
 		if v, ok := a.statLast[it]; ok {
 			r.now = v
 		}
@@ -696,38 +699,8 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		if n > 0 && statAt.After(u.statT) {
 			span = statAt.Sub(u.statT).Seconds()
 		}
-		p.Caption = join("statistics  N ", itoa(n), "  over ", fixed(span, 1), " s")
-		if t.frame {
-			p.Right = ""
-			p.Caption = join("N ", itoa(n), " · ", fixed(span, 1), " s")
-			switch {
-			case why != "" && (n < 2 || s.now.Sub(u.statT) < statNewFor):
-				p.Caption, p.CapCol = join("New population · ", why), wsview.Amber
-			case n == 0:
-				p.Caption = "Waiting for a reading"
-			}
-		}
-		p.Empty = len(rows) == 0
-		p.Stats = make([]wsview.StatRow, 0, min(len(rows), 8))
-		for i, r := range rows {
-			if i >= 8 {
-				p.More = fmt.Sprintf("+%d more: MEAS sheet", len(rows)-8)
-				break
-			}
-			ft, name := fmtMeas, "C"
-			if t.frame {
-				ft, name = qtyMeas, "CH"
-			}
-			sdev := ft(r.it.param, math.NaN())
-			if !math.IsNaN(r.sd) {
-				sdev = ft(r.it.param, r.sd)
-			}
-			p.Stats = append(p.Stats, wsview.StatRow{
-				Name: join(name, itoa(r.it.ch+1), " ", measParams[r.it.param].short),
-				Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now), Mean: ft(r.it.param, r.mean),
-				Min: ft(r.it.param, r.mn), Max: ft(r.it.param, r.mx), Sdev: sdev, N: itoa(r.cnt),
-			})
-		}
+		statCaption(s, t, p, n, span, why)
+		statRows(t, p, rows)
 	}
 	p.Cursor = cursorLines(s, liveV, liveOK)
 	if t.frame {
@@ -740,7 +713,7 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		}
 		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail))), Col: col}
 	}
-	head := []wsview.Seg{{Key: ctlAdjust, Job: "no job here"}, {Key: ctlPush, Job: "time cursors"}}
+	head := []wsview.Seg{{Key: ctlAdjust, Job: jobNone}, {Key: ctlPush, Job: "time cursors"}}
 	if s.curOn {
 		head = adjustSegs(s)
 	}
@@ -750,6 +723,56 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		p.Again = "F4 again: Statistics"
 	}
 	return p
+}
+
+// statReading is one readout and its statistics, NaN for what there is none of.
+type statReading struct {
+	it                    measItem
+	now, mean, mn, mx, sd float64
+	cnt                   int
+}
+
+// statRows writes the readouts' rows, the first eight of them.
+// TRLC-LINKS: REQ-DSO-217
+func statRows(t texts, p *wsview.MeasPane, rows []statReading) {
+	p.Empty = len(rows) == 0
+	p.Stats = make([]wsview.StatRow, 0, min(len(rows), 8))
+	for i, r := range rows {
+		if i >= 8 {
+			p.More = fmt.Sprintf("+%d more: MEAS sheet", len(rows)-8)
+			break
+		}
+		ft, name := fmtMeas, "C"
+		if t.frame {
+			ft, name = qtyMeas, "CH"
+		}
+		sdev := ft(r.it.param, math.NaN())
+		if !math.IsNaN(r.sd) {
+			sdev = ft(r.it.param, r.sd)
+		}
+		p.Stats = append(p.Stats, wsview.StatRow{
+			Name: join(name, itoa(r.it.ch+1), " ", measParams[r.it.param].short),
+			Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now), Mean: ft(r.it.param, r.mean),
+			Min: ft(r.it.param, r.mn), Max: ft(r.it.param, r.mx), Sdev: sdev, N: itoa(r.cnt),
+		})
+	}
+}
+
+// statCaption is the statistics' caption: the readings counted and the span
+// they were taken in, or for a while why they began again.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
+func statCaption(s *sv, t texts, p *wsview.MeasPane, n int, span float64, why string) {
+	p.Caption = join("statistics  N ", itoa(n), "  over ", fixed(span, 1), " s")
+	if t.frame {
+		p.Right = ""
+		p.Caption = join("N ", itoa(n), " · ", fixed(span, 1), " s")
+		switch {
+		case why != "" && (n < 2 || s.now.Sub(s.ui.statT) < statNewFor):
+			p.Caption, p.CapCol = join("New population · ", why), wsview.Amber
+		case n == 0:
+			p.Caption = "Waiting for a reading"
+		}
+	}
 }
 
 // allValueRows fills MEASURE's all-values table from each channel's values

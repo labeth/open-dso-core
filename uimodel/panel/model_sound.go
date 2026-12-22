@@ -125,7 +125,7 @@ func soundRows() []*row {
 			return []act{
 				{id: "arm", t: "Arm", run: func(c *Controller) error { return c.snd.action("adsr_arm") }},
 				{
-					id: "cancel", t: "Cancel", dim: s.sndRow.adsr != adsrArmed && s.sndRow.adsr != adsrCapturing,
+					id: "cancel", t: labelCancel, dim: s.sndRow.adsr != adsrArmed && s.sndRow.adsr != adsrCapturing,
 					run: func(c *Controller) error { return c.snd.action("adsr_cancel") },
 				},
 			}

@@ -3,8 +3,9 @@
 package render
 
 import (
-	"github.com/labeth/open-dso-core/design"
 	"testing"
+
+	"github.com/labeth/open-dso-core/design"
 )
 
 // TestPaletteMatchesTokens holds the LCD colours to the design system's

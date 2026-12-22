@@ -132,9 +132,11 @@ func TestEveryProtocolsErrorsMarkThePacket(t *testing.T) {
 	}
 	// no protocol the grouper opens by its start marker is without a fault name (WS281x
 	// LEDs send no check: their decoder marks no error)
-	for _, p := range []string{"lin", "dmx512", "midi", "modbus", protoOneWire, "dht", "cec", "j1850", "irnec", "irsirc", "irrc5", "irrc6",
+	for _, p := range []string{
+		"lin", "dmx512", "midi", "modbus", protoOneWire, "dht", "cec", "j1850", "irnec", "irsirc", "irrc5", "irrc6",
 		"dali", "usbpd", "spdif", "ps2", "swd", protoMDIO, "wiegand", "quad", "stepper", "pwm", "rcencode", "ook", "miller", "morse", "dcf77", "em4100",
-		"em4305", "t55xx", "swim", "sdq", "pjdl", "dsi", "qi", protoSDCard, "pdi", "cjtag", "maple", "caliper", "irmp"} {
+		"em4305", "t55xx", "swim", "sdq", "pjdl", "dsi", "qi", protoSDCard, "pdi", "cjtag", "maple", "caliper", "irmp",
+	} {
 		if openedFault[p] == "" {
 			t.Errorf("%s has no fault name: a frame cut short reads as good", p)
 		}

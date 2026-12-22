@@ -4,6 +4,7 @@ package panel
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -58,7 +59,7 @@ type wsDef struct {
 var wsDefs = [wsview.Count]wsDef{
 	{tabs: []string{tabIDTrig, "ch1", "ch2", "ch3", "ch4", tabIDTime, "acq"}, plotTop: 0, view: viewYT, cycle: "Y-T / X-Y"},
 	{tabs: []string{"bus", tabIDTrig, tabIDTime}, plotTop: 136, view: viewYT, cycle: viewsAgain},
-	{tabs: []string{"view", "snd", "acq", tabIDTime}, plotTop: 150, view: viewFFT, cycle: viewsAgain},
+	{tabs: []string{tabIDView, "snd", "acq", tabIDTime}, plotTop: 150, view: viewFFT, cycle: viewsAgain},
 	{tabs: []string{tabIDMeas, "curs", "acq"}, plotTop: 142, view: viewYT, cycle: "statistics / all values"},
 	{tabs: []string{"cmp", "ch1", "ch2", "ch3", "ch4"}, plotTop: 104, view: viewYT, cycle: "stack a master"},
 }
@@ -384,7 +385,7 @@ func (c *Controller) snapInto(s *sv) {
 		s.srGateLo, s.srGateHi, s.srN = c.srStack.GateLo, c.srStack.GateHi, c.srStack.N
 	}
 	s.maskN, s.maskTol, s.maskBusy, s.maskMsg = c.maskN, c.maskTol, c.maskBuilding, c.maskMsg
-	s.meas = c.meas[:len(c.meas):len(c.meas)]
+	s.meas = slices.Clip(c.meas)
 	s.fftWin = c.fftWin
 	s.fftSrc, s.peakN, s.stackN, s.stacking = c.fftSrc, c.peakN, c.stackN, c.stack != nil
 	s.slotUsed, s.slotSum = c.slotUsed, c.slotSum

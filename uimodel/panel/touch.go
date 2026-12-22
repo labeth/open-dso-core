@@ -934,7 +934,7 @@ func (c *Controller) touchBar(s *sv) *wsview.TouchBar {
 		b.Keys = []wsview.Btn{
 			{ID: "tool:adj-", Label: "< Adjust"},
 			{ID: "tool:adj+", Label: "Adjust >"},
-			{ID: "tool:adjpush", Label: "Adjust push"},
+			{ID: "tool:adjpush", Label: ctlAdjustPush},
 			{ID: "tool:pos-", Label: "< Position"},
 			{ID: "tool:pos+", Label: "Position >"},
 			{ID: "tool:pospush", Label: "Position push"},
@@ -1019,6 +1019,9 @@ func touchWording(v *wsview.View) {
 		p.Again, p.Caption, p.Right = "", w(p.Caption), w(p.Right)
 	}
 	v.Notice = w(v.Notice)
+	if v.Scope != nil {
+		pane(&v.Scope.Pane)
+	}
 	if b := v.Bus; b != nil {
 		pane(&b.Pane)
 		b.Msg = spans(b.Msg)

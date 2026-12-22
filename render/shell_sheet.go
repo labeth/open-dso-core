@@ -293,14 +293,14 @@ func rowValue(r *wsview.Row) string {
 // measValue is a MEAS row's value: its choice and the channels' readings.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-217
 func measValue(r *wsview.Row, val string) string {
-	out := val
+	parts := []string{val}
 	for ch, m := range r.Meas {
 		if m == "" {
 			continue
 		}
-		out += "  " + chanLongName(ch) + " " + shText(m)
+		parts = append(parts, chanLongName(ch)+" "+shText(m))
 	}
-	return out
+	return strings.Join(parts, "  ")
 }
 
 // drawShellTabs draws the tab strip, the active tab filled and lit.
@@ -335,7 +335,7 @@ func drawShellTabs(sf Canvas, tabs []wsview.Tab, g shellGeo) {
 				fillRect(sf, x-5, t+4, w+10, shTabsH-9, cSelBg)
 				roundOff(sf, x-5, t+4, w+10, shTabsH-9)
 				c = cPickFg
-			default:
+			case selFrame:
 				fillRect(sf, x-5, t+4, w+10, shTabsH-9, cTabOn)
 				strokeRect(sf, x-5, t+4, w+10, shTabsH-9, cPickEdge)
 			}

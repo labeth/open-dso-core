@@ -85,7 +85,7 @@ func TestSpectrumFollowsTheWindow(t *testing.T) {
 	const n = 16384
 	codes := make([]uint8, n)
 	for i := range codes {
-		codes[i] = uint8(128 + 90*math.Sin(2*math.Pi*float64(i)/40)) //nolint:gosec // G115: 38 to 218
+		codes[i] = uint8(128 + 90*math.Sin(2*math.Pi*float64(i)/40))
 	}
 	f := &sample.Frame{WinPoints: n, ContentID: 0xf17e, SampleS: 1e-6, Traces: []sample.Trace{{Codes8: codes, Valid: n}}}
 	var buf RowBuf

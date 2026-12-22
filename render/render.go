@@ -482,7 +482,7 @@ func (v codeView) table() (lut [256]uint8) {
 		if v.inv {
 			c = 255 - c
 		}
-		lut[i] = uint8(c) //nolint:gosec // clamped to 0..255
+		lut[i] = uint8(c)
 	}
 	return lut
 }
@@ -639,17 +639,19 @@ func stepsPx[P pixel](px []P, s, w, h int, ys, held []int16, col, hCol P, thick 
 		if held != nil && held[x] != 0 {
 			c = hCol
 		}
-		if x > 0 {
-			stepLinePx(px, s, w, h, x, prevY, y, c)
-			if thick {
-				if dy := y - prevY; dy > 1 || dy < -1 {
-					stepLinePx(px, s, w, h, x+1, prevY, y, c)
-				} else {
-					stepLinePx(px, s, w, h, x, prevY+1, y+1, c)
-				}
+		switch dy := y - prevY; {
+		case x == 0:
+			if w > 0 && y >= 0 && y < h {
+				px[y*s] = c
 			}
-		} else if w > 0 && y >= 0 && y < h {
-			px[y*s] = c
+		case !thick:
+			stepLinePx(px, s, w, h, x, prevY, y, c)
+		case dy > 1 || dy < -1:
+			stepLinePx(px, s, w, h, x, prevY, y, c)
+			stepLinePx(px, s, w, h, x+1, prevY, y, c)
+		default:
+			stepLinePx(px, s, w, h, x, prevY, y, c)
+			stepLinePx(px, s, w, h, x, prevY+1, y+1, c)
 		}
 		prevY = y
 	}
@@ -1219,7 +1221,7 @@ func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 	// plane sits where the earlier layout's plot is, the earlier layout stays.
 	if hud.UI.Layout.Shell && underOf(sf).Empty() {
 		shellSlotShown.Store(true)
-		renderShell(sf, f, hud, live, persist)
+		renderShell(sf, f, hud, persist)
 		return
 	}
 	shellSlotShown.Store(false)

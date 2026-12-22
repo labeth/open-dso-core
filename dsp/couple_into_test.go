@@ -18,7 +18,7 @@ func TestCoupleDisplayInto(t *testing.T) {
 		sig := make([]uint8, rng.Intn(300))
 		lo, span := rng.Intn(256), 1+rng.Intn(256)
 		for i := range sig {
-			sig[i] = uint8(min(lo+rng.Intn(span), 255)) //nolint:gosec // G115: clamped to a code
+			sig[i] = uint8(min(lo+rng.Intn(span), 255))
 		}
 		orig, mode := bytes.Clone(sig), rng.Intn(4)
 		if got, want := CoupleDisplayInto(&buf, sig, mode), CoupleDisplay(sig, mode); !bytes.Equal(got, want) {

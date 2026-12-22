@@ -564,29 +564,7 @@ func drawEyePlot(sf Canvas, p plotArea, e *wsview.EyePane) {
 		DrawText(sf, x0+cols-TextWidth(why, 1)/2, y1+eh/2-4, why, colDim, 1)
 		return
 	}
-	sh := eyeShades(sf.Format(), e.Ch)
-	mx := float64(max(e.Max, 1))
-	t1, t2, t3 := mx*0.015, mx*0.08, mx*0.35
-	// The counts are whole: h >= t exactly when h >= ceil(t), so the cells
-	// compare as integers, not converted one by one.
-	i1, i2, i3 := uint64(math.Ceil(t1)), uint64(math.Ceil(t2)), uint64(math.Ceil(t3))
-	sm := metricsOf(sf)
-	switch m := sf.(type) {
-	case *Image565:
-		var n [4]uint16
-		for i, c := range sh {
-			n[i] = pack565(c)
-		}
-		eyeCells(sf, m.pix, m.s, m.w, m.h, e, x0, y1, eh, sh, n, i1, i2, i3)
-	case *Image32:
-		var n [4]uint32
-		for i, c := range sh {
-			n[i] = m.native(c)
-		}
-		eyeCells(sf, m.pix, m.s, m.w, m.h, e, x0, y1, eh, sh, n, i1, i2, i3)
-	default:
-		eyeCells[uint16](sf, nil, 0, sm.W, sm.H, e, x0, y1, eh, sh, [4]uint16{}, i1, i2, i3)
-	}
+	drawEyeCells(sf, e, x0, y1, eh)
 	if e.HasBox {
 		xa, xb := x0+2*e.Box[0], x0+2*e.Box[2]
 		ya, yb := y1+eyeRowY(e.Box[1], e.Rows, eh), y1+eyeRowY(e.Box[3], e.Rows, eh)
@@ -1466,8 +1444,36 @@ func busErrorHint(err string) string {
 	return "Use a faster time/div, or check the protocol on the BUS sheet (Utility)."
 }
 
-// eyeRowY is the eye's row r from the plot's top: 2 px a row, or squeezed
-// to rows rows in eh pixels when they do not fit (the instrument frame's
+// drawEyeCells draws the folded eye's cells from (x0, y1), eh pixels high, in
+// the canvas's own pixels.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-215
+func drawEyeCells(sf Canvas, e *wsview.EyePane, x0, y1, eh int) {
+	sh := eyeShades(sf.Format(), e.Ch)
+	mx := float64(max(e.Max, 1))
+	// The counts are whole: h >= t exactly when h >= ceil(t), so the cells
+	// compare as integers, not converted one by one.
+	i1, i2, i3 := uint64(math.Ceil(mx*0.015)), uint64(math.Ceil(mx*0.08)), uint64(math.Ceil(mx*0.35))
+	switch m := sf.(type) {
+	case *Image565:
+		var n [4]uint16
+		for i, c := range sh {
+			n[i] = pack565(c)
+		}
+		eyeCells(sf, m.pix, m.s, m.w, m.h, e, x0, y1, eh, sh, n, i1, i2, i3)
+	case *Image32:
+		var n [4]uint32
+		for i, c := range sh {
+			n[i] = m.native(c)
+		}
+		eyeCells(sf, m.pix, m.s, m.w, m.h, e, x0, y1, eh, sh, n, i1, i2, i3)
+	default:
+		sm := metricsOf(sf)
+		eyeCells[uint16](sf, nil, 0, sm.W, sm.H, e, x0, y1, eh, sh, [4]uint16{}, i1, i2, i3)
+	}
+}
+
+// eyeRowY is the eye's row r from the plot's top: 2 px a row, or all the
+// rows squeezed into eh pixels when they do not fit (the instrument frame's
 // plot is lower than the grid the panel folds).
 // TRLC-LINKS: REQ-DSO-215
 func eyeRowY(r, rows, eh int) int {

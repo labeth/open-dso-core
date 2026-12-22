@@ -183,15 +183,16 @@ func (c *Controller) status(s *sv) Status {
 	default:
 		st.Mode = rowWorkspace
 	}
-	if v.Confirm != nil {
+	switch {
+	case v.Confirm != nil:
 		for i, k := range v.Confirm.Keys {
 			st.FKeys[i] = KeyStatus{Label: k.Label, Value: k.Value, Sel: k.Sel, Dim: k.Dim}
 		}
-	} else if v.Keys != nil {
+	case v.Keys != nil:
 		for i, k := range v.Keys.Items {
 			st.FKeys[i] = KeyStatus{Label: k.Label, Value: k.Value, Sel: k.Sel, Dim: k.Dim}
 		}
-	} else {
+	default:
 		for i := range wsview.Count {
 			st.FKeys[i] = KeyStatus{Label: wsview.Tags[i], Sel: wsview.WS(i) == u.ws}
 		}
@@ -208,19 +209,7 @@ func (c *Controller) status(s *sv) Status {
 			rm.Text = "" // a live status (a mask test's counts, the stack's): /api/sheets has it
 		}
 		st.Sheet.Row = &rm
-		st.Tool = []ToolSeg{{Knob: "S/DIV", Job: "tab"}, {Knob: ctlAdjust, Job: "row"}, {Knob: ctlPush, Job: "edit"}, {Knob: ctlPosition, Job: "change the row"}, {Knob: ctlPush, Job: jobCentre}}
-		if u.edit {
-			st.Tool[1].Job, st.Tool[2].Job = "change the value", "done"
-			if r := curRow(u); u.digits.on {
-				st.Tool[1].Job, st.Tool[2].Job, st.Tool[3].Job = "digit "+digitText(s, r, digitsNow(s, r).at), "next digit", "digit"
-			}
-		}
-		switch u.sub {
-		case subMatch:
-			st.Tool = []ToolSeg{{Knob: ctlAdjust, Job: "key"}, {Knob: ctlPush, Job: "type"}, {Knob: ctlPosition, Job: "cursor"}, {Knob: ctlPush, Job: jobCentre}}
-		case subPick:
-			st.Tool = pickTool
-		}
+		st.Tool = sheetTool(s)
 	} else {
 		st.Tool, st.Again = paneTool(s, v)
 		if v.Cmp != nil {
@@ -248,6 +237,28 @@ func (c *Controller) status(s *sv) Status {
 		st.Picker = PickerStatus{Open: true, Mode: "editor", Tokens: m.Toks, Cursor: m.Cur, KeySet: m.Set, Key: key}
 	}
 	return st
+}
+
+// sheetTool is the tool line in a sheet: its rows, a value or its digits
+// being edited, the match editor or the byte picker.
+// TRLC-LINKS: REQ-DSO-212
+func sheetTool(s *sv) []ToolSeg {
+	u := &s.ui
+	switch u.sub {
+	case subMatch:
+		return []ToolSeg{{Knob: ctlAdjust, Job: "key"}, {Knob: ctlPush, Job: "type"}, {Knob: ctlPosition, Job: "cursor"}, {Knob: ctlPush, Job: jobCentre}}
+	case subPick:
+		return pickTool
+	}
+	tool := []ToolSeg{{Knob: "S/DIV", Job: "tab"}, {Knob: ctlAdjust, Job: "row"}, {Knob: ctlPush, Job: "edit"}, {Knob: ctlPosition, Job: "change the row"}, {Knob: ctlPush, Job: jobCentre}}
+	if u.edit {
+		tool[1].Job, tool[2].Job = "change the value", "done"
+	}
+	if u.edit && u.digits.on {
+		r := curRow(u)
+		tool[1].Job, tool[2].Job, tool[3].Job = "digit "+digitText(s, r, digitsNow(s, r).at), "next digit", "digit"
+	}
+	return tool
 }
 
 // pickTool is the byte picker's tool line.

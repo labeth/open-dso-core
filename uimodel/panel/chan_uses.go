@@ -114,7 +114,7 @@ func (c *Controller) hiddenUseNote(ch int) string {
 	if why == "" {
 		return ""
 	}
-	return fmt.Sprintf("still sampled: %s", why)
+	return "still sampled: " + why
 }
 
 // sayHiddenKnob says that the knob just turned works a channel that is
