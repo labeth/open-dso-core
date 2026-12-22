@@ -415,7 +415,11 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	// the trigger: source, slope and level, or the qualified trigger's tag
 	if tag := trigTag(hud); tag != "" {
-		UITextRight(sf, xr, y, fitText(shText(tag), xr-shSlotR-8, fSansB), cTrig, fSansB)
+		tag, w := shText(tag), xr-(W-800+shSlotR)-8
+		if first, last := strings.IndexByte(tag, ' '), strings.LastIndexByte(tag, ' '); hud.TrigType != 0 && !hud.SerialArmed && last > first && UIWidth(tag, fSansB) > w {
+			tag = tag[:first] + tag[last:] // its type and source rather than a cut condition
+		}
+		UITextRight(sf, xr, y, fitText(tag, w, fSansB), cTrig, fSansB)
 		return
 	}
 	b := appendQ(buf[:0], hud.TrigLvlV, "V", 3, false)
@@ -1048,8 +1052,11 @@ const shSlotMid = 286
 // TRLC-LINKS: REQ-DSO-168
 func drawShellSlot(sf Canvas, hud HUD, m *Metrics) {
 	r := m.W - (800 - shSlotR)
-	if hud.URL != "" {
-		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(hud.URL, r-shSlotMid-2, fSans), cDim, fSans)
+	if u := hud.URL; u != "" {
+		if UIWidth(u, fSans) > r-shSlotMid-2 { // the address whole rather than its scheme
+			u = strings.TrimPrefix(u, "http://")
+		}
+		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(u, r-shSlotMid-2, fSans), cDim, fSans)
 	}
 	if hud.Busy == "" {
 		return

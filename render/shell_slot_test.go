@@ -46,3 +46,29 @@ func TestLoadingInTheFocusView(t *testing.T) {
 		}
 	}
 }
+
+// The longest IPv4 page address is whole in the head, and a qualified
+// trigger whose condition has no room there still names its type and source.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168, REQ-DSO-321
+func TestHeadCutsNeitherAddressNorTrigger(t *testing.T) {
+	h := rendertest.DesignHUD()
+	h.TdivS, h.TrigSrc = 250e-6, 1
+	for _, tc := range []struct {
+		typ       int
+		qual      render.TrigQual
+		url, want string
+	}{
+		{0, render.TrigQual{}, "http://192.168.1.209:8080", "http://192.168.1.209:8080"},
+		{0, render.TrigQual{}, "http://255.255.255.255:8080", "255.255.255.255:8080"},
+		{1, render.TrigQual{PulseCond: 1, PulseMinNs: 5}, "", "PULSE <5 ns CH2"},
+		{1, render.TrigQual{PulseCond: 3, PulseMinNs: 125, PulseMaxNs: 250000}, "", "PULSE CH2"},
+		{2, render.TrigQual{SlopeCond: 3, SlopeMinNs: 1250, SlopeMaxNs: 9.99e6}, "", "SLOPE CH2"},
+		{3, render.TrigQual{VideoLine: 625}, "", "VIDEO L625 CH2"},
+	} {
+		h.TrigType, h.TrigQual, h.URL = tc.typ, tc.qual, tc.url
+		runs, _, _ := drawnTexts(h)
+		if !slices.ContainsFunc(runs, func(r render.TextRun) bool { return r.S == tc.want && r.Ink.Max.Y < 24 }) {
+			t.Errorf("trigger %d, address %q: no %q in the head", tc.typ, tc.url, tc.want)
+		}
+	}
+}
