@@ -861,7 +861,7 @@ function kickStatus() {
 // ---- controls ----
 // TRLC-LINKS: REQ-DSO-023
 async function send(control, value) {
-  if (autosetBusy && !await autosetDone) return { ok: false };
+  if (autosetBusy && !await autosetDone) return { ok: false, err: AUTOSET_FAILED };
   return postSet({ control, value });
 }
 // postSet posts one /api/set body. One write of a control is on its way at a
@@ -903,6 +903,7 @@ function postSetNow(key, body) {
   })();
   return w.now;
 }
+const AUTOSET_FAILED = "Not sent: the Autoset before it did not finish.";
 // AUTOSET_WAIT_MS bounds the page's wait for the scope's AUTO, as the phone's
 // (AUTOSET_MS): AUTO in BUS on a packet-image bus loads two FPGA images and
 // runs 11 to 14 s (ARINC 429), close to the 15 s the page waited.
@@ -914,7 +915,7 @@ const AUTOSET_WAIT_MS = 30000;
 async function autoset(forWs) {
   if (autosetBusy) return;
   autosetBusy = true;
-  let finishAutoset, completed = false;
+  let finishAutoset, completed = false, why = "no answer from the scope";
   autosetDone = new Promise(resolve => { finishAutoset = resolve; });
   const btn = $("autoset"); btn.classList.add("on");
   try {
@@ -932,7 +933,8 @@ async function autoset(forWs) {
     if (typeof forWs !== "string") forWs = typeof ws !== "undefined" ? ws.cur : "";
     try {
       const response = await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ button: "auto", for: forWs }) });
-      if (!response.ok || !(await response.json()).ok) return;
+      const got = response.ok ? await response.json() : { err: "the scope answered " + response.status };
+      if (!got.ok) { why = got.err || got.error || "the scope did not take it"; return; }
     }
     catch (e) { return; }
     // Stable frequency can be a stale frame while the device is still
@@ -949,7 +951,7 @@ async function autoset(forWs) {
         break;
       }
     }
-    if (!completed) return;
+    if (!completed) { why = "the scope is still busy after " + AUTOSET_WAIT_MS / 1000 + " s"; return; }
     goHome();
     applyStatus();
     // what the scope's AUTO did, as its notice says ("AUTO: 2 cycles, C1 500mV/div");
@@ -963,5 +965,6 @@ async function autoset(forWs) {
     autosetBusy = false;
     finishAutoset(completed);
     $("autoset").classList.remove("on");
+    if (!completed && typeof toast === "function") toast("Autoset did not finish: " + why, "warn");
   }
 }

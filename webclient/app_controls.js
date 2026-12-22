@@ -133,7 +133,7 @@ async function sendChan(control, n, value) {
 // sendBody posts one /api/set body as it is and says a refusal.
 // TRLC-LINKS: REQ-DSO-204
 async function sendBody(body, what) {
-  if (autosetBusy && !await autosetDone) return { ok: false };
+  if (autosetBusy && !await autosetDone) return { ok: false, err: AUTOSET_FAILED };
   return postSet(body);
 }
 

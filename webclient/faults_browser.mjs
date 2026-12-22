@@ -234,6 +234,13 @@ add("png", async (t, { page }) => {
   t.ok(r.label > 10 && r.badge > 50, "the PNG shows the axis' numbers and the channel badges: " + JSON.stringify(r));
 });
 
+add("autosetfail", async (t, { page }) => {
+  await page.route("**/api/panel", (r) => r.fulfill({ json: { ok: false, err: "stop the stream first" } }));
+  await page.click("#autoset");
+  await t.until(() => page.evaluate(() => /Autoset did not finish: stop the stream first/.test(document.getElementById("toast").textContent)), "an Autoset the scope refuses says why", 5000);
+  t.ok(await page.evaluate(() => !autosetBusy), "and the controls are free again");
+});
+
 run(async (t) => {
   for (const [name, fn] of cases) {
     if (only.length && !only.includes(name)) continue;
