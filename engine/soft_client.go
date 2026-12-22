@@ -51,7 +51,8 @@ type ClientStreamInfo struct {
 	MaxN      int          `json:"maxN"`
 	LeadN     int          `json:"leadN"`
 	PushN     int          `json:"pushN"`
-	PushMax   int          `json:"pushMax"`
+	PushMax   int          `json:"pushMax"`   // the most samples a line one decode takes
+	PushEdges int          `json:"pushEdges"` // the most edges a line one decode takes; 0 no limit
 	KeepWords int          `json:"keepWords"`
 	LeadWords int          `json:"leadWords"`
 	Subframes bool         `json:"subframes"`

@@ -43,7 +43,7 @@ func TestSpectrogramPushBesideAGrab(t *testing.T) {
 // its own, and the sheet's thumbnail.
 // TRLC-LINKS: REQ-DSO-068, REQ-DSO-212
 func TestSpectrogramPushBesideItsViews(t *testing.T) {
-	g := shellGeoOf(m800, &wsview.View{})
+	g := shellGeoOf(m800, &wsview.View{}, 0)
 	mark := &wsview.SpecPane{HasMark: true, MarkHz: 50e6, MarkText: "50 MHz", HasRef: true, RefHz: 20e6}
 	shell := func(sf Canvas, sg *Spectrogram) {
 		drawShellSpectrogram(sf, windowOf(sf, g.gx, g.gy, winMetrics(m800, g.gw, g.gh)), sg, mark, g)

@@ -140,10 +140,14 @@ func (c *Controller) startStream() {
 			return
 		}
 		t1 := time.Now()
+		rate := sv.decBaud
+		if p.Proto == engine.SerPWM {
+			rate = p.Baud // the measured frequency decides the stream's image
+		}
 		if sn, ok := s.(interface {
 			StartNoted(engine.SerialParams, engine.StreamTrigger, int, string, string) error
 		}); ok {
-			err = sn.StartNoted(p, decTrigKinds[trig%3], value, name, streamImageNote(c.hw, sv.decProto, sv.decBaud, c.eng.Snapshot().Image))
+			err = sn.StartNoted(p, decTrigKinds[trig%3], value, name, streamImageNote(c.hw, sv.decProto, rate, c.eng.Snapshot().Image))
 		} else {
 			err = s.Start(p, decTrigKinds[trig%3], value, name)
 		}

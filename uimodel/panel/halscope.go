@@ -556,12 +556,12 @@ func (h halHardware) Record(tdivS float64) (float64, int) {
 	if d := deepestRecord(h.s.b.Profile()); d > st.Depth {
 		st.Depth = d
 	}
-	p, err := h.s.b.Planner().Plan(st.Request())
+	p, err := h.s.b.Planner().Plan(engine.StateRequest(st))
 	if err != nil || !(p.SampleS > 0) {
 		return 0, 0
 	}
 	full := p.SampleS
-	if fast, err := h.s.b.Planner().Plan(withTdiv(st, 1e-9).Request()); err == nil && fast.SampleS > 0 {
+	if fast, err := h.s.b.Planner().Plan(engine.StateRequest(withTdiv(st, 1e-9))); err == nil && fast.SampleS > 0 {
 		full = fast.SampleS
 	}
 	return p.SampleS, max(0, int(math.Round(math.Log2(p.SampleS/full))))
