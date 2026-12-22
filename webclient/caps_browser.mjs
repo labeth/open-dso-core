@@ -65,7 +65,12 @@ const n = await page.evaluate(() => chanNums().length);
 // the last channel's V/div steps and its display toggles
 await po.click("vdiv" + n + "Up");
 await po.click("tC" + n);
-await page.waitForTimeout(600);
+// both tables say so on their next refresh, however long a busy host takes
+await page.waitForFunction((k) => ["quickBody", "measBody"].every((id) => {
+  const c = [...document.querySelectorAll(`#${id} td[data-meas^="${k}:"]`)];
+  return c.length > 0 && c.every((e) => / is hidden$/.test(e.title));
+}), n, { timeout: 5000 }).catch(() => {}); // what differs then shows in the comparison
+await page.waitForTimeout(100);
 const out = await page.evaluate(() => {
   // TRLC-LINKS: REQ-DSO-1004
   const f = frame, arr = (a) => a ? { type: a.constructor.name, n: a.length, head: Array.from(a.slice(0, 40)) } : null;

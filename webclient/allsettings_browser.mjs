@@ -48,10 +48,18 @@ run(async (t) => {
   const bad = [];
   for (const [n, id] of entries.entries()) {
     console.log(`..  - arrow ${n + 1} of ${entries.length}: ${id}`); // a control that hangs the page is named by the last line
-    await page.evaluate(() => { const tt = document.getElementById("toast"); tt.hidden = true; tt.textContent = ""; });
-    const go = page.locator(`#allList .ar[data-entry="${id}"] .go`);
-    await go.scrollIntoViewIfNeeded();
-    await go.click();
+    // in one step in the page, 211 times: a click from here waits for several
+    // frames, which took a busy host half an hour. The arrow has to be where a
+    // pointer reaches it, as for a click from here.
+    const hit = await page.evaluate((i) => {
+      const tt = document.getElementById("toast"); tt.hidden = true; tt.textContent = "";
+      const go = document.querySelector(`#allList .ar[data-entry="${i}"] .go`);
+      go.scrollIntoView({ block: "center" });
+      const b = go.getBoundingClientRect(), at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      go.click();
+      return go.contains(at) ? "" : (at && (at.id || at.className)) || "nothing";
+    }, id);
+    if (hit) bad.push(`${id} (its arrow is under ${hit})`);
     await page.waitForTimeout(40);
     const r = await page.evaluate((i) => {
       const el = (i === "ttype" && document.getElementById("trigType")) || document.getElementById(i), a = document.activeElement, tt = document.getElementById("toast");
