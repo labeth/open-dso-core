@@ -1178,7 +1178,7 @@ decisions:
     them if the board can draw ten divisions in 804 columns (Board.NarrowPlane) or software is fast enough
     (Board.FastTraces); otherwise Still. The board reports the two facts once at start; no build tag and no user
     setting chooses. Gestures: a drag that starts on a grip or on the selected trace and moves at least 13 px may
-    change a setting, and so may a gesture with two fingers (a pinch that starts on a trace scales that trace, two
+    change a setting, and so may a gesture with two fingers that landed together and both move (a pinch that starts on a trace scales that trace, two
     fingers sideways move the delay, a pinch sideways sets the time/div). Nothing else that touches the plot changes
     one: one finger on empty plot or on a trace that is not selected moves nothing. Stray contacts: what stays under
     13 px is a tap or nothing; the nearest grip wins; a dead edge of 10 px applies to the plot and not to grips; three
@@ -1199,6 +1199,12 @@ decisions:
   - 'Not proven on a unit: ten correct divisions in 804 columns, the speed of software traces, the number of contacts
     and their rate. Both drawer fits are built and tested whatever the answer is.'
   - 'For the owner to confirm: the new rule for gestures, since the old one was the owner''s.'
+  - 'Settled on 2026-12-22 after the first slices. What a unit check has not shown is false: an unchecked scope writes
+    no narrow plane, shows eight divisions beside a drawer in Scope and Mask with the cut marked, and draws traces by
+    software only where there is no other way. The place of everything is the same in every skin; a skin with trace
+    colours of its own may only be drawn less often. Two contacts change a setting only if they land within 150 ms of
+    each other, on the plot and off its dead edge, and both move; a contact that rests changes nothing, alone or
+    beside another.'
 
 
 - id: ADR-INSTRUMENT-CLAMPS

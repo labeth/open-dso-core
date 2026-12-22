@@ -7,8 +7,9 @@
 //
 // Who fills it, by the slices of the touch design's build plan:
 //
-//   - types.go: slice A, these contracts. A change goes through the
-//     coordinator, because the other slices build on them.
+//   - types.go, view.go: the contracts, slice A and the integration after
+//     it. A change goes through the coordinator, because the other slices
+//     build on them.
 //   - layout.go: slice 3, LayoutOf(State) Frame, one pure function and the
 //     only place that asks which DrawerFit applies.
 //

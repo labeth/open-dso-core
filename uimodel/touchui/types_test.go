@@ -30,8 +30,11 @@ func TestZeroValuesAreTheDefaults(t *testing.T) {
 	if c.Knob != NoKnob || c.Off != "" || c.Value.Why != "" || c.Value.Stale {
 		t.Errorf("an unset control is %+v", c)
 	}
-	if v.Drawer != nil || v.Notice != nil || v.Undo != "" {
-		t.Errorf("an unset view shows %+v", v)
+	if v.Drawer.ID != "" || v.Notice.ID != "" || len(v.Undo.Done) != 0 || len(v.Knobs.All()) != 0 {
+		t.Error("an unset view shows a drawer, a notice, a step or a knob's mark")
+	}
+	if v.Bus.Chosen != 0 || v.Measure.Chosen != 0 || v.FFT.Chosen != 0 || v.Extra.ID != "" {
+		t.Error("an unset view has a choice or a result")
 	}
 }
 

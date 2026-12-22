@@ -6,10 +6,11 @@
 //
 // Who fills it, by the slices of the touch design's build plan:
 //
-//   - types.go: slice A, these contracts. A change goes through the
+//   - types.go: slice A, these contracts and the thresholds. A change goes through the
 //     coordinator, because the other slices build on them.
-//   - everything else: slice 4, the recogniser itself with its thresholds
-//     and its rules against stray contacts.
+//   - everything else: slice 4, the recogniser itself with its rules against
+//     stray contacts. The design names the test cases it has to bring
+//     (section 12, "Named test cases of slice 4").
 //
 // The renderer (slice 7) lists the targets, the board (slice 11) delivers
 // the contacts, and the controller (slice 10, uimodel/panel) takes the

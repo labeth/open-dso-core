@@ -6,7 +6,10 @@
 // builds it) and the LCD (which draws it) share one definition.
 package wsview
 
-import "github.com/labeth/open-dso-core/uimodel"
+import (
+	"github.com/labeth/open-dso-core/uimodel"
+	"github.com/labeth/open-dso-core/uimodel/touchui"
+)
 
 // WS identifies a workspace; F1..F5 select them in this order.
 type WS int
@@ -29,6 +32,26 @@ var (
 	Tags  = [Count]string{"SCOP", "BUS", "SPEC", "MEAS", "COMP"}
 	IDs   = [Count]string{"scope", "bus", "spectrum", "measure", "compare"}
 )
+
+// Workspace is w as the touch layout counts it (touchui.State.Workspace); a
+// number that is no workspace is Scope.
+// TRLC-LINKS: REQ-DSO-325
+func (w WS) Workspace() touchui.Workspace {
+	if w < 0 || w >= Count {
+		return touchui.Scope
+	}
+	return touchui.Workspace(w) //nolint:gosec // G115: below Count
+}
+
+// WSOf is the workspace w of the touch layout; a number that is no workspace
+// is Scope.
+// TRLC-LINKS: REQ-DSO-325
+func WSOf(w touchui.Workspace) WS {
+	if w >= Count {
+		return Scope
+	}
+	return WS(w)
+}
 
 // Col is a semantic colour; the LCD maps it to its generated palette.
 type Col uint8

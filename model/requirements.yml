@@ -5661,9 +5661,11 @@ requirements:
   verificationCriteria: The layout test finds plot and drawer apart in every state, with ten divisions when
     squeezed and eight when still; with eight, the cut mark is drawn and can be tapped (rule T11).
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). Fast enough is four
-    channels at 25 pictures per second or more on the scope and no visible drop when a drawer opens; the 25 is the
-    design's proposal and is not measured. The two facts come from the board (touchui.Board) and are open until a
-    unit has been checked.
+    channels at 25 pictures per second from at most half of one processor core, slow pictures under 40 ms, with the
+    acquisition running too, and no visible drop when a drawer opens; the figures are proposals for the owner to
+    confirm and are not measured. The two facts come from the board (touchui.Board). Until a unit check has shown
+    them they are false, and the drawer beside Scope and Mask then stands beside eight divisions, in every skin; the
+    skin decides who draws the traces and never where (REQ-DSO-323).
 - id: REQ-DSO-327
   title: One value for one thing
   text: The instrument shall show one value for one thing on its touch layout, in every place that shows it.
@@ -5708,12 +5710,14 @@ requirements:
 - id: REQ-DSO-329
   title: Which gestures may change a setting
   text: The instrument shall change a setting on a gesture on the plot only when the gesture is a drag of at least
-    13 px that starts on a grip or on the selected trace, or a gesture with two fingers.
+    13 px that starts on a grip or on the selected trace, or a gesture of two fingers that landed together and both
+    move.
   rationale: 'REQ-DSO-299 and ADR-TOUCH-FIRST-LAYOUT said that a gesture changes no setting, because a hand or a
     cable that brushes the glass must not disturb a measurement, and a change that nobody noticed is worse than a
     slow one. That danger is still there. The rule changes because on a scope whose one pair of vertical knobs
     serves the selected channel the signal is the most direct control, and because the danger can be met more
-    narrowly: a stray contact would have to land on a grip or on the selected trace and move 13 px, three or more
+    narrowly: a stray contact would have to land on a grip or on the selected trace and move 13 px, two would have to
+    land at the same time and both move, so that a resting hand or a cable changes nothing, three or more
     contacts cancel (REQ-DSO-330), the change is named on the screen beside Undo and can be taken back
     (REQ-DSO-331, REQ-DSO-341), and touch can be locked. Whether that is enough is to be shown by a hand resting on
     a real scope for ten minutes.'
@@ -5727,11 +5731,16 @@ requirements:
   verificationMethods:
   - test
   verificationCriteria: Generated contact tracks at every place of the plot show that a single contact that is not
-    such a drag gives no setting change, jitter under 13 px included; each allowed gesture changes the setting that
-    the design names, names it in the notice place and leaves one step to undo.
+    such a drag gives no setting change, jitter under 13 px included; so do two contacts at rest, two of which one
+    moves, two that land more than 150 ms apart and two of which one lands in the dead edge; each allowed gesture
+    changes the setting that the design names, names it in the notice place and leaves one step to undo.
   notes: 'From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). A grip is a marker with a
     target of its own: a channel''s ground, the trigger level and position, a cursor''s flag, the zoom window. A
-    tap that selects a channel, and a double tap that switches Focus, change no acquisition setting. A tap in the
+    tap that selects a channel, and a double tap that switches Focus, change no acquisition setting. Two fingers
+    (decided 2026-12-22 after the first slices, for the owner to confirm with the rest of the rule) change a setting
+    only if both land within 150 ms of each other on the plot, neither within 10 px of its edge, each moves 7 px or
+    more (more than a contact at rest trembles), and the pan or the pinch exceeds 13 px; which one setting it is, is
+    settled then and stays; three or more contacts cancel. The numbers are in uimodel/gesture. A tap in the
     menu that a hold on the plot opens is a control, not a gesture on the plot. Controls in the head, the dock and
     the drawer are outside this rule: they act on release. Replaces the last part of REQ-DSO-299.'
 - id: REQ-DSO-330
@@ -5890,7 +5899,7 @@ requirements:
   title: Bounded stream decode
   text: The instrument shall decode a stream in pieces of at most 8,192 edges, report itself alive between pieces
     and mark what it had to leave out.
-  status: approved
+  status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
   category: functional
@@ -5899,9 +5908,11 @@ requirements:
   verificationMethods:
   - test
   verificationCriteria: A line that toggles at every sample keeps the engine's beat; what was left out is a gap in
-    the stream; clean streams decode as they did before.
+    the stream; clean streams decode as they did before, but for WS281x, S/PDIF and EM4100, whose output depends on
+    where a push ends, before this rule too.
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). A push was bounded in
-    samples and not in edges, so that noise on a bus line could hold the engine.
+    samples and not in edges, so that noise on a bus line could hold the engine. The decoder's window is bounded in
+    edges as well, since it is decoded again with every piece.
 - id: REQ-DSO-340
   title: The touch picture leaves no garbage
   text: The instrument shall draw a steady touch picture with at most one allocation per frame, and work out the
