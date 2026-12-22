@@ -2072,12 +2072,12 @@ func fileRows() []*row {
 
 var guideNames = []string{"This workspace", "Sheets", "Knobs, lamps"}
 
-// skinOpts are the Colours row's choices: the shared palette's skins.
-// TRLC-LINKS: REQ-DSO-322
-func skinOpts() []opt {
-	o := make([]opt, len(design.Skins))
-	for i, s := range design.Skins {
-		o[i] = opt{i, s.Label}
+// labelOpts are choices numbered in the order of their labels.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
+func labelOpts(labels []string) []opt {
+	o := make([]opt, len(labels))
+	for i, l := range labels {
+		o[i] = opt{i, l}
 	}
 	return o
 }
@@ -2092,8 +2092,74 @@ func skinName(n int) string {
 	return design.Skins[n].Name
 }
 
+// typefaceName is typeface n's name, likewise.
+// TRLC-LINKS: REQ-DSO-324
+func typefaceName(n int) string {
+	if n <= 0 || n >= len(design.Typefaces) {
+		return ""
+	}
+	return design.Typefaces[n].Name
+}
+
+// lookRows are the SYS tab's rows of how the screen and the web page look:
+// the colour scheme, its mode, the colour-blind traces and the typeface, each
+// on its own.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
+func lookRows() []*row {
+	// a choice of the skin changes one of its parts and leaves the others
+	skin := func(id, label, help string, labels []string, get func(design.Skin) int, with func(design.Skin, int) int) *row {
+		r := &row{
+			id: id, label: label, kind: wsview.Enum, help: help, look: true,
+			opts: staticOpts(labelOpts(labels)),
+			get:  func(s *sv) int { return get(design.Skins[s.skin]) },
+			set: func(c *Controller, v int) error {
+				c.mu.Lock()
+				c.skin = with(design.Skins[c.skin], v)
+				c.mu.Unlock()
+				return nil
+			},
+		}
+		r.def = func(c *Controller) error { return r.set(c, 0) }
+		return r
+	}
+	faces := make([]string, len(design.Typefaces))
+	for i, t := range design.Typefaces {
+		faces[i] = t.Label
+	}
+	face := &row{
+		id: "sys.typeface", label: "Typeface", kind: wsview.Enum, look: true,
+		help: "The letters of this screen. Any typeface goes with any colours, and the layout stays.",
+		opts: staticOpts(labelOpts(faces)),
+		get:  func(s *sv) int { return s.typeface },
+		long: func(s *sv) string { // the one that goes with the colours, said and never set
+			scheme := design.Skins[s.skin].Scheme
+			own := design.TypefaceIndex(design.SchemeTypefaces[scheme])
+			if own == s.typeface {
+				return faces[own] + " · goes with " + design.Schemes[scheme]
+			}
+			return faces[s.typeface] + " · " + design.Schemes[scheme] + " goes with " + faces[own]
+		},
+		set: func(c *Controller, v int) error {
+			c.mu.Lock()
+			c.typeface = v
+			c.mu.Unlock()
+			return nil
+		},
+	}
+	face.def = func(c *Controller) error { return face.set(c, 0) }
+	return []*row{
+		skin("sys.skin", "Colours", "The colour scheme of this screen and the web page. The channels keep their colours, the layout stays.", design.Schemes,
+			func(k design.Skin) int { return k.Scheme }, func(k design.Skin, v int) int { return design.SkinOf(v, k.Mode, k.CVD) }),
+		skin("sys.mode", "Mode", "Day is for a bright room, Dark room for a dim one, High contrast for the most legible text.", design.Modes,
+			func(k design.Skin) int { return k.Mode }, func(k design.Skin, v int) int { return design.SkinOf(k.Scheme, v, k.CVD) }),
+		skin("sys.cvd", "Colour-blind traces", "Traces and marks a red-green colour-blind user tells apart, in every scheme and mode.", []string{onOff[0].t, onOff[1].t},
+			func(k design.Skin) int { return b2ic(k.CVD) }, func(k design.Skin, v int) int { return design.SkinOf(k.Scheme, k.Mode, v == 1) }),
+		face,
+	}
+}
+
 // sysRows are the SYS tab's rows.
-// TRLC-LINKS: REQ-DSO-212, REQ-DSO-322
+// TRLC-LINKS: REQ-DSO-212
 func sysRows() []*row {
 	help := &row{
 		id: "sys.help", label: "Help", kind: wsview.Action,
@@ -2146,19 +2212,6 @@ func sysRows() []*row {
 		},
 	}
 	remote.def = func(c *Controller) error { return remote.set(c, 1) }
-	colours := &row{
-		id: "sys.skin", label: "Colours", kind: wsview.Enum,
-		help: "The colours of this screen and the web page. Day is for a bright room, Dark room for a dim one; the layout stays.",
-		opts: staticOpts(skinOpts()),
-		get:  func(s *sv) int { return s.skin },
-		set: func(c *Controller, v int) error {
-			c.mu.Lock()
-			c.skin = v
-			c.mu.Unlock()
-			return nil
-		},
-	}
-	colours.def = func(c *Controller) error { return colours.set(c, 0) }
 	saver := &row{
 		id: "sys.saver", label: "Screen saver", kind: wsview.Enum,
 		help:  "With no input this long, only a small live scope drifts over black, so nothing burns in. A key wakes it.",
@@ -2187,5 +2240,5 @@ func sysRows() []*row {
 		},
 	}
 	off.def = func(c *Controller) error { return off.set(c, defOffMin) }
-	return []*row{help, printRow, auto, def, remote, colours, saver, off, bootRow()}
+	return slices.Concat([]*row{help, printRow, auto, def}, lookRows(), []*row{remote, saver, off, bootRow()})
 }

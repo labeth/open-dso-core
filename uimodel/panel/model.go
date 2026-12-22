@@ -51,6 +51,7 @@ type row struct {
 	whyOf func(s *sv) string // why, for a row whose reason follows the state ("" falls back to why)
 	hdr   string             // a section header drawn above the row
 	kind  wsview.RowKind
+	look  bool // of the look: its side pane is shown where the SYS tab has its guide
 	rel   func(s *sv) bool
 
 	// Enum
@@ -428,7 +429,8 @@ type sv struct {
 	bootNext       int    // its next power-up: bootOpen or bootVendor
 	autoBusy       bool   // AUTO runs (its sweep's frames need no spectrum)
 	saverMin       int    // the Screen saver row (minutes, 0 = off)
-	skin           int    // the Colours row (an index of design.Skins)
+	skin           int    // the Colours, Mode and Colour-blind rows (an index of design.Skins)
+	typeface       int    // the Typeface row (an index of design.Typefaces)
 	offMin         int    // the Screen off row
 	screen         Screen // what the LCD shows now
 	hasHardcopy    bool

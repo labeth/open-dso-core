@@ -82,6 +82,9 @@ var PageRows = []RowSpec{
 	{"sys.autoset", KindAction, ""},
 	{"sys.default", KindAction, ""},
 	{"sys.skin", KindEnum, ""},
+	{"sys.mode", KindEnum, ""},
+	{"sys.cvd", KindEnum, ""},
+	{"sys.typeface", KindEnum, ""},
 }
 
 // CheckRows reports how sheets m break the row contract: a row of

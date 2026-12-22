@@ -157,16 +157,18 @@ type Sound struct {
 
 // Screen is the screen saver (ADR-SCREEN-SAVER), minutes without input
 // before the saver and before the screen goes off, 0 for never, and the
-// colour skin by its name (design.Skins), "" for the default. It belongs
+// colour skin and the typeface by their names (design.Skins,
+// design.Typefaces), "" for the default. It belongs
 // to the instrument, so the setup memories leave it out and their recall
 // leaves it as it is. Set marks a saved block (an older file has none and
 // keeps the factory times).
-// TRLC-LINKS: REQ-DSO-221, REQ-DSO-089, REQ-DSO-322
+// TRLC-LINKS: REQ-DSO-221, REQ-DSO-089, REQ-DSO-322, REQ-DSO-324
 type Screen struct {
 	Set      bool   `json:"set"`
 	SaverMin int    `json:"saver_min"`
 	OffMin   int    `json:"off_min"`
 	Skin     string `json:"skin,omitempty"`
+	Typeface string `json:"typeface,omitempty"`
 }
 
 // Serial is the serial trigger: its match as the panel writes it ("55 AA",

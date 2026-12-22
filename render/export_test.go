@@ -3,6 +3,7 @@
 package render
 
 import (
+	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/sample"
 	"image"
 	"strings"
@@ -48,6 +49,12 @@ type TextRun struct {
 	F       Face
 	Ink     image.Rectangle
 	Missing bool
+	glyphs  []placedGlyph
+}
+
+type placedGlyph struct {
+	x, y int
+	g    *design.UIGlyph
 }
 
 // RecordTexts draws a picture on sf with draw and gives the frame's texts in
@@ -55,27 +62,53 @@ type TextRun struct {
 // TRLC-LINKS: REQ-DSO-321
 func RecordTexts(sf *Image565, draw func()) []TextRun {
 	var runs []TextRun
+	put := func(x, y int, g *design.UIGlyph) {
+		r := &runs[len(runs)-1]
+		r.glyphs = append(r.glyphs, placedGlyph{x, y, g})
+		if g.W > 0 {
+			r.Ink = r.Ink.Union(image.Rect(x, y, x+int(g.W), y+int(g.H)))
+		}
+	}
+	dx, dy := 0, 0
 	uiTextSeen = func(c Canvas, x, y int, s string, col Color, f Face) {
-		dx, dy := pageOffset(sf, c)
-		r := TextRun{X: x + dx, Y: y + dy, S: strings.Clone(s), C: col, F: f}
-		pen := r.X
+		dx, dy = pageOffset(sf, c)
+		runs = append(runs, TextRun{X: x + dx, Y: y + dy, S: strings.Clone(s), C: col, F: f})
+		pen := x + dx
 		for _, ch := range s {
 			g := uiFace(f).Glyph(ch)
 			if g == nil {
-				r.Missing = true
+				runs[len(runs)-1].Missing = true
 				continue
 			}
-			if g.W > 0 {
-				x0, y0 := pen+int(g.X), r.Y+int(g.Y)
-				r.Ink = r.Ink.Union(image.Rect(x0, y0, x0+int(g.W), y0+int(g.H)))
+			if own == nil {
+				put(pen+int(g.X), y+dy+int(g.Y), g)
 			}
 			pen += int(g.Adv)
 		}
-		runs = append(runs, r)
 	}
-	defer func() { uiTextSeen = nil }()
+	uiGlyphSeen = func(x, y int, g *design.UIGlyph) { put(x+dx, y+dy, g) }
+	defer func() { uiTextSeen, uiGlyphSeen = nil, nil }()
 	draw()
 	return runs
+}
+
+// Crowded reports two neighbouring glyphs of the run that run into each
+// other by more than a column over what the face itself has them do, or a
+// figure's decimal point nearer to a digit than the face has it.
+// TRLC-LINKS: REQ-DSO-324
+func (r *TextRun) Crowded() bool {
+	for i := 1; i < len(r.glyphs); i++ {
+		a, b := r.glyphs[i-1], r.glyphs[i]
+		digit := func(g *design.UIGlyph) bool { return g.R >= '0' && g.R <= '9' }
+		if near := (b.x - int(b.g.X)) - (a.x - int(a.g.X)) - int(a.g.Adv); near < 0 && (a.g.R == '.' && digit(b.g) && i > 1 && digit(r.glyphs[i-2].g) || b.g.R == '.' && digit(a.g) && i+1 < len(r.glyphs) && digit(r.glyphs[i+1].g)) {
+			return true
+		}
+		own := max(0, int(a.g.X)+int(a.g.W)-int(a.g.Adv)-int(b.g.X)) // the face's letters may lean over the next
+		if a.x+int(a.g.W) > b.x+1+own && a.g.W > 0 && b.g.W > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // pageOffset is where canvas c, sf or a window of it, starts on sf.
@@ -100,15 +133,11 @@ func pageOffset(sf *Image565, c Canvas) (x, y int) {
 // TRLC-LINKS: REQ-DSO-321
 func (r TextRun) Survives(sf *Image565) float64 {
 	c := pack565(r.C)
-	pen, n, ok := r.X, 0, 0
-	for _, ch := range r.S {
-		g := uiFace(r.F).Glyph(ch)
-		if g == nil {
-			continue
-		}
-		cov := g.Coverage()
-		for i := range int(g.W) * int(g.H) {
-			x, y := pen+int(g.X)+i%int(g.W), r.Y+int(g.Y)+i/int(g.W)
+	n, ok := 0, 0
+	for _, p := range r.glyphs {
+		cov := p.g.Coverage()
+		for i := range int(p.g.W) * int(p.g.H) {
+			x, y := p.x+i%int(p.g.W), p.y+i/int(p.g.W)
 			if cov[i] == 15 && x >= 0 && y >= 0 && x < sf.w && y < sf.h {
 				n++
 				if sf.pix[y*sf.s+x] == c {
@@ -116,7 +145,6 @@ func (r TextRun) Survives(sf *Image565) float64 {
 				}
 			}
 		}
-		pen += int(g.Adv)
 	}
 	if n == 0 {
 		return 1

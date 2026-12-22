@@ -14,6 +14,7 @@ import (
 
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // Every colour of the package follows the skin: tok is called only by the
@@ -137,10 +138,10 @@ func TestEveryColourFollowsTheSkin(t *testing.T) {
 // inSkin runs do in skin n, then puts Night back.
 // TRLC-LINKS: REQ-DSO-322
 func inSkin(n int, do func()) {
-	useSkin(n)
+	useSkin(&wsview.Layout{Skin: n})
 	defer func() {
 		skin.RUnlock()
-		useSkin(0)
+		useSkin(&wsview.Layout{})
 		skin.RUnlock()
 	}()
 	do()
@@ -161,7 +162,7 @@ func TestPersistenceFadesToTheGround(t *testing.T) {
 				hud := HUD{Persist: true, TdivS: 1e-5}
 				hud.Ch[0].Show, hud.Ch[0].VdivV = true, 1
 				sf.Fill(cPlot)
-				ground := sf.At(0, 0) // the plot's colour at the canvas's precision
+				ground := sf.At(0, 0)       // the plot's colour at the canvas's precision
 				dist := func(c Color) int { // from the ground, over the channels
 					r, g, b := c.channels()
 					r0, g0, b0 := ground.channels()
@@ -224,6 +225,6 @@ func TestSaverIsBlackInEverySkin(t *testing.T) {
 			t.Errorf("%s: the saver's brightest colour is %08x", sk.Name, bright)
 		}
 	}
-	useSkin(0)
+	useSkin(&wsview.Layout{})
 	skin.RUnlock()
 }

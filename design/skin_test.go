@@ -4,11 +4,12 @@ package design
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
 	"regexp"
-	"strconv"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -92,7 +93,7 @@ func apart(a, b RGB, sight string) float64 {
 
 // Inks on the grounds they are written on, ground first.
 var inks = []string{
-	"plot: text fg dim ruler axis-c1 axis-c2 run stop pending warn trigger accent math ref c1 c2 c3 c4 fft-cursor",
+	"plot: text fg dim ruler axis-c1 axis-c2 run stop pending warn trigger accent math ref ref-b c1 c2 c3 c4 fft-cursor",
 	"screen: text fg dim run stop warn trigger c1 c2",
 	"card: text card-fg",
 	"bg: text fg dim c1 c2 run stop pending warn",
@@ -105,9 +106,9 @@ var inks = []string{
 	"lcd-bar2: fg dim tab-fg tool-fg tool-key pending accent c1 c2 warn",
 	"lcd-menu: text dim trigger", "lcd-box: text dim",
 	"pane-bg: fg dim c1 c2 c3 c4 pending accent run stop warn",
-	"on-bg: on-fg fg dim-on", "tab-on: fg accent", "pick-bg: pick-fg fg dim",
+	"on-bg: on-fg pick-fg fg dim dim-on", "tab-on: fg accent", "pick-bg: pick-fg fg dim",
 	"danger-bg: danger-fg", "info-bg: info-fg fg",
-	"pill: pill-fg", "pill-sel: pill-fg", "fft-mark-bg: fft-cursor",
+	"pill: pill-fg", "pill-sel: pill-sel-fg", "fft-mark-bg: fft-cursor",
 	"accent: accent-ink", "cursor-badge: cursor-ink",
 	"c1: badge-ink", "c2: badge-ink", "c3: badge-ink", "c4: badge-ink", "trigger: badge-ink", "math: badge-ink", "ref: badge-ink",
 }
@@ -127,9 +128,10 @@ func TestSkinsCanBeRead(t *testing.T) {
 				return c
 			}
 			floor := 4.5
-			if sk.Name == "contrast" {
+			if Modes[sk.Mode] == "High contrast" {
 				floor = 7
 			}
+			dark := Modes[sk.Mode] == "Dark room"
 			atLeast := func(ink, ground string, want float64) {
 				if got := contrast(tok(ink), tok(ground)); got < want {
 					t.Errorf("%s on %s: %.2f:1, want %.1f:1", ink, ground, got, want)
@@ -138,12 +140,21 @@ func TestSkinsCanBeRead(t *testing.T) {
 			for _, l := range inks {
 				ground, list, _ := strings.Cut(l, ":")
 				for _, ink := range strings.Fields(list) {
-					atLeast(ink, ground, floor)
+					want := floor
+					// a dark room's labels are dim by design, so they keep further from the floor
+					if dark && slices.Contains(labels, ink) {
+						want = 5.5
+						if ground == "on-bg" || ground == "pick-bg" || ground == "pill-sel" {
+							want = 4.8
+						}
+					}
+					atLeast(ink, ground, want)
 				}
 			}
 			atLeast("slot-empty", "plot", 3) // what is off or not there
 			atLeast("slot-empty", "lcd-bar2", 2.5)
 			atLeast("cursor", "plot", 4.5)
+			atLeast("pill-sel", "pill", 1.5) // the selected packet's bytes in the decode lane
 			traces, weakest := []string{"c1", "c2", "c3", "c4"}, 21.0
 			for _, c := range traces {
 				atLeast(c, "plot", 3)
@@ -154,55 +165,91 @@ func TestSkinsCanBeRead(t *testing.T) {
 					t.Errorf("%s on the plot: %.2f:1, want %.2f:1 to %.2f:1 (three quarters of the weakest trace)", g, got, want, 0.75*weakest)
 				}
 			}
-			marks := append(traces[:2:2], "trigger", "accent")
+			// the traces told from each other and from the marks on them
 			see := []string{"full"}
-			if sk.Name == "cvd" {
+			if sk.CVD {
 				see = []string{"full", "protan", "deutan"}
-				for _, s := range see {
+			}
+			for _, s := range see {
+				if sk.CVD {
 					if d := apart(tok("run"), tok("stop"), s); d < 25 {
 						t.Errorf("run and stop %.0f apart to %s sight", d, s)
 					}
 				}
-			}
-			for _, s := range see {
-				for a := range marks {
-					for b := range a {
-						if a >= 2 && b >= 2 {
-							continue
+				tr := traces
+				if s != "full" { // four traces and the marks are more than such a sight has room for
+					tr = traces[:2]
+				}
+				for i, a := range tr {
+					for _, b := range slices.Concat(tr[:i], []string{"trigger", "accent", "cursor", "ref", "ref-b"}) {
+						want := 25.0
+						if strings.HasPrefix(b, "ref") {
+							if want = 20; s != "full" { // a reference is dashed and named too
+								continue
+							}
 						}
-						if d := apart(tok(marks[a]), tok(marks[b]), s); d < 25 {
-							t.Errorf("%s and %s are %.0f apart to %s sight, want 25", marks[a], marks[b], d, s)
+						if d := apart(tok(a), tok(b), s); d < want {
+							t.Errorf("%s and %s are %.0f apart to %s sight, want %.0f", a, b, d, s, want)
 						}
 					}
 				}
+			}
+			if d := apart(tok("trigger"), tok("accent"), "full"); d < 25 {
+				t.Errorf("the trigger and the accent are %.0f apart", d)
 			}
 		})
 	}
 }
 
-// The dark room's skin keeps every colour dimmer than half of Night's text.
+// labels are the inks of names and captions.
+var labels = strings.Fields("text fg dim ruler tab-fg tool-fg rail-fg dim-on dim-ctrl th card-fg pill-sel-fg")
+
+// A trace has one colour in a mode, whatever the scheme.
 // TRLC-LINKS: REQ-DSO-322
-func TestDarkRoomIsDim(t *testing.T) {
-	limit := luminance(Tokens["text"]) / 2
-	for name, c := range Skins[SkinIndex("dark")].Tokens {
-		if l := luminance(c); l > limit {
-			t.Errorf("%s has luminance %.2f, want %.2f at most", name, l, limit)
+func TestTracesKeepTheirColours(t *testing.T) {
+	for i := range Skins {
+		leaf := &Skins[SkinOf(0, Skins[i].Mode, Skins[i].CVD)]
+		for _, c := range []string{"c1", "c2", "c3", "c4", "math", "ref", "ref-b"} {
+			a, _ := Skins[i].Colour(c)
+			if b, _ := leaf.Colour(c); a != b {
+				t.Errorf("%s: %s is %v, %s has %v", Skins[i].Name, c, a, leaf.Name, b)
+			}
 		}
 	}
 }
 
-// The skins are those of tokens.json, Night (no override) first, and each has
-// its overrides in tokens.css under its data-skin.
+// A dark room's mode keeps every colour dimmer than half of Night's text.
+// TRLC-LINKS: REQ-DSO-322
+func TestDarkRoomIsDim(t *testing.T) {
+	limit := luminance(Tokens["text"]) / 2
+	for i := range Skins {
+		if Modes[Skins[i].Mode] != "Dark room" {
+			continue
+		}
+		for _, name := range TokenNames {
+			c, _ := Skins[i].Colour(name)
+			if l := luminance(c); l > limit {
+				t.Errorf("%s: %s has luminance %.2f, want %.2f at most", Skins[i].Name, name, l, limit)
+			}
+		}
+	}
+}
+
+// The skins are tokens.json's schemes in its modes, the first of both, which
+// changes nothing, first; each has a name of its own, is found by its scheme,
+// mode and traces, and has its colours in tokens.css under its data-skin.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
 func TestSkinParity(t *testing.T) {
 	raw, err := os.ReadFile("tokens.json")
 	if err != nil {
 		t.Fatal(err)
 	}
+	type choice struct{ Name, Label string }
 	var src struct {
-		Skins []struct {
-			Name, Label string
-			Tokens      map[string]string
+		Modes   []choice
+		Schemes []struct {
+			choice
+			Modes map[string]struct{ Tokens, CVD map[string]string }
 		}
 	}
 	if err := json.Unmarshal(raw, &src); err != nil {
@@ -212,31 +259,53 @@ func TestSkinParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(src.Skins) != len(Skins) || len(Skins) < 3 || Skins[0].Name != "night" || len(Skins[0].Tokens) != 0 {
-		t.Fatalf("%d skins of tokens.json's %d: run go generate ./design", len(Skins), len(src.Skins))
-	}
-	for i, s := range src.Skins {
-		sk := Skins[i]
-		if sk.Name != s.Name || sk.Label != s.Label || len(sk.Tokens) != len(s.Tokens) || SkinIndex(s.Name) != i {
-			t.Errorf("skin %d is %s %q with %d tokens, tokens.json %s %q %d", i, sk.Name, sk.Label, len(sk.Tokens), s.Name, s.Label, len(s.Tokens))
-		}
+	rule := regexp.MustCompile(`(?s)(:root[^{]*) \{(.*?)\}`)
+	value := regexp.MustCompile(`--([\w-]+):\s*(#[0-9a-f]{6})`)
+	page := func(skin string) map[string]string { // the colours a page with that data-skin has
 		vars := map[string]string{}
-		if m := regexp.MustCompile(`(?s):root\[data-skin="` + s.Name + `"\] \{(.*?)\}`).FindSubmatch(css); m != nil {
-			for _, v := range regexp.MustCompile(`--([\w-]+):\s*(#[0-9a-f]{6})`).FindAllStringSubmatch(string(m[1]), -1) {
-				vars[v[1]] = v[2]
+		for _, m := range rule.FindAllStringSubmatch(string(css), -1) {
+			if m[1] == ":root" || strings.Contains(m[1], `"`+skin+`"`) {
+				for _, v := range value.FindAllStringSubmatch(m[2], -1) {
+					vars[v[1]] = v[2]
+				}
 			}
 		}
-		if len(vars) != len(s.Tokens) {
-			t.Errorf("tokens.css sets %d colours for %s, want %d", len(vars), s.Name, len(s.Tokens))
+		return vars
+	}
+	if len(src.Schemes) != len(Schemes) || len(src.Modes) != len(Modes) || len(Skins) != 2*len(Schemes)*len(Modes) {
+		t.Fatalf("%d skins of %d schemes and %d modes: run go generate ./design", len(Skins), len(src.Schemes), len(src.Modes))
+	}
+	if Skins[0].Name != "night" || len(src.Schemes[0].Modes["night"].Tokens) != 0 {
+		t.Fatalf("the default is %s", Skins[0].Name)
+	}
+	seen := map[string]bool{}
+	for i := range Skins {
+		sk := &Skins[i]
+		sc, md := src.Schemes[sk.Scheme], src.Modes[sk.Mode]
+		if seen[sk.Name] || SkinIndex(sk.Name) != i || SkinOf(sk.Scheme, sk.Mode, sk.CVD) != i || Schemes[sk.Scheme] != sc.Label || Modes[sk.Mode] != md.Label {
+			t.Errorf("skin %d is %+v", i, sk.Name)
 		}
-		for name, hex := range s.Tokens {
-			v, _ := strconv.ParseUint(strings.TrimPrefix(hex, "#"), 16, 32)
-			if want := (RGB{uint8(v >> 16), uint8(v >> 8), uint8(v)}); sk.Tokens[name] != want || vars[name] != strings.ToLower(hex) {
-				t.Errorf("%s %s: Go %v, css %q, tokens.json %s", s.Name, name, sk.Tokens[name], vars[name], hex)
+		seen[sk.Name] = true
+		vars := page(sk.Name)
+		for _, name := range TokenNames {
+			c, ok := sk.Colour(name)
+			hex := fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
+			want := fmt.Sprintf("#%02x%02x%02x", Tokens[name].R, Tokens[name].G, Tokens[name].B)
+			if v, has := sc.Modes[md.Name].Tokens[name]; has {
+				want = v
+			}
+			if v, has := sc.Modes[md.Name].CVD[name]; has && sk.CVD {
+				want = v
+			}
+			if !ok || hex != strings.ToLower(want) || vars[name] != hex {
+				t.Errorf("%s %s: Go %s, css %q, tokens.json %s", sk.Name, name, hex, vars[name], want)
 			}
 		}
 	}
 	if SkinIndex("no such skin") != 0 {
 		t.Error("an unknown skin is not the default")
+	}
+	if _, ok := Skins[0].Colour("no such token"); ok {
+		t.Error("a colour for a token there is not")
 	}
 }

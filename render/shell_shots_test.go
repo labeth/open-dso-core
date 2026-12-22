@@ -16,6 +16,7 @@ import (
 var (
 	shellShots = flag.String("shell-shots", "", "write the instrument frame's scenes as PNGs into this directory")
 	shellSkin  = flag.String("shell-skin", "night", "the colour skin of -shell-shots (design.Skins' name)")
+	shellFace  = flag.String("shell-face", "standard", "their typeface (design.Typefaces' name)")
 )
 
 // TestShellShots writes the frame's scenes for review (-shell-shots dir).
@@ -27,6 +28,7 @@ func TestShellShots(t *testing.T) {
 	for _, s := range rendertest.ShellScenes() {
 		sf := render.NewImage565(&render.Metrics800x480)
 		s.HUD.UI.Layout.Skin = design.SkinIndex(*shellSkin)
+		s.HUD.UI.Layout.Typeface = design.TypefaceIndex(*shellFace)
 		s.Draw(sf)
 		if err := os.WriteFile(filepath.Join(*shellShots, s.Name+".png"), render.EncodePNG(sf), 0o644); err != nil {
 			t.Fatal(err)

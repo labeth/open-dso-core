@@ -100,7 +100,7 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	for i := first; i < n && i < first+room; i++ {
 		r := &sh.Rows[i]
 		if r.Kind == wsview.Header {
-			UIText(sf, lx+4, textY(fSansB, y, shSheetH), fitText(shText(sheetHead(r.Header)), lr-lx-8, fSansB), cAccent, fSansB)
+			UILabel(sf, lx+4, textY(fSansB, y, shSheetH), fitText(shText(sheetHead(r.Header)), lr-lx-8, fSansB), cTitle, fSansB)
 			hline(sf, lx, lr, y+shSheetH-1, cEdge)
 			y += shSheetH
 			continue
@@ -188,7 +188,7 @@ func drawGuide(sf Canvas, guide []wsview.Span, rx, rr, y, bottom int) {
 // bytes in rows of cells around the current one, and how to pick.
 // TRLC-LINKS: REQ-DSO-214
 func drawShellSheetPick(sf Canvas, s *wsview.Sub, rx, rr, top, bottom int) {
-	UIText(sf, rx, top+2, "Pick from the screen", cAccent, fChoice)
+	UILabel(sf, rx, top+2, "Pick from the screen", cTitle, fChoice)
 	drawShellTokens(sf, rx, rr, top+32, s.Toks, s.Cur)
 	y := top + 66
 	var lines [4]string
@@ -212,23 +212,30 @@ func drawSheetRow(sf Canvas, r *wsview.Row, lx, lr, y int) {
 	if !r.Rel {
 		lc, vc = cDisabledFg, cDisabledFg
 	}
+	block := r.Focus && sty.sel == selBlock
 	if r.Focus {
-		fillRect(sf, lx, y, lr-lx, shSheetH-1, cSelBg)
-		hline(sf, lx, lr-1, y, cSelEdge)
-		hline(sf, lx, lr-1, y+shSheetH-2, cSelEdge)
-		fillRect(sf, lx, y, 3, shSheetH-1, cAccent)
-		vc = cPickFg
-		if !r.Rel {
+		vc = drawSel(sf, lx, y, lr-lx, shSheetH-1, cSelBg, cSelEdge, true)
+		switch {
+		case block && r.Edit: // the value is being changed: the trigger's colour, as its text is elsewhere
+			fillRect(sf, lx, y, lr-lx, shSheetH-1, cTrig)
+			lc, vc = cBadgeInk, cBadgeInk
+		case block:
+			lc = vc
+			if !r.Rel {
+				lc = blend(cAccent, vc, 11)
+				vc = lc
+			}
+		case !r.Rel:
 			lc, vc = cDim, cDim
 		}
 	} else {
 		hline(sf, lx, lr-1, y+shSheetH-1, cEdge)
 	}
-	if r.Edit {
+	if r.Edit && !block {
 		vc = cTrig
 	}
 	ty := textY(fSans, y, shSheetH-1)
-	x := UIText(sf, lx+10, ty, shText(r.Label), lc, fSans)
+	x := UILabel(sf, lx+10, ty, shText(r.Label), lc, fSans)
 	val := rowValue(r)
 	if r.Kind != wsview.Bytes { // a match's bytes are data
 		val = shText(val)
@@ -247,9 +254,12 @@ func drawSheetRow(sf Canvas, r *wsview.Row, lx, lr, y int) {
 		UITextRight(sf, vx, ty, fitText(val, vx-x-16, face), vc, face)
 	}
 	if r.Kind == wsview.Number && r.Focus && r.Gauge >= 0 { // the value's place in its range
-		gx0, gx1 := lx+10, lr-10
-		hline(sf, gx0, gx1, y+shSheetH-5, cPickEdge)
-		hline(sf, gx0, gx0+int(float64(gx1-gx0)*min(max(r.Gauge, 0), 1)), y+shSheetH-5, cAccent)
+		gx0, gx1, rail, gc := lx+10, lr-10, cPickEdge, cAccent
+		if block {
+			rail, gc = blend(cAccent, cAccentInk, 5), vc
+		}
+		hline(sf, gx0, gx1, y+shSheetH-5, rail)
+		hline(sf, gx0, gx0+int(float64(gx1-gx0)*min(max(r.Gauge, 0), 1)), y+shSheetH-5, gc)
 	}
 }
 
@@ -312,21 +322,50 @@ func drawShellTabs(sf Canvas, tabs []wsview.Tab, g shellGeo) {
 		name := tabTitle(tb.Name)
 		w := UIWidth(name, fAxis)
 		if tb.Active {
-			fillRect(sf, x-5, t+4, w+10, shTabsH-9, cTabOn)
-			strokeRect(sf, x-5, t+4, w+10, shTabsH-9, cPickEdge)
-			UIText(sf, x, ty, name, cAccent, fAxis)
+			c := cAccent
+			switch sty.sel {
+			case selBar:
+				fillRect(sf, x-5, t+shTabsH-7, w+10, 2, cAccent)
+				c = cFg
+			case selBlock:
+				fillRect(sf, x-5, t+4, w+10, shTabsH-9, cAccent)
+				c = cAccentInk
+			case selSoft:
+				fillRect(sf, x-5, t+4, w+10, shTabsH-9, cSelBg)
+				roundOff(sf, x-5, t+4, w+10, shTabsH-9)
+				c = cPickFg
+			default:
+				fillRect(sf, x-5, t+4, w+10, shTabsH-9, cTabOn)
+				strokeRect(sf, x-5, t+4, w+10, shTabsH-9, cPickEdge)
+			}
+			drawTab(sf, x, w, ty, name, c)
 		} else {
-			UIText(sf, x, ty, name, cTabFg, fAxis)
+			drawTab(sf, x, w, ty, name, cTabFg)
 		}
 		x += w + gap
 	}
+}
+
+// drawTab writes a tab's name in the middle of the w columns the layout gives
+// it from x.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-324
+func drawTab(sf Canvas, x, w, y int, name string, c Color) {
+	if own == nil {
+		UIText(sf, x, y, name, c, fAxis)
+		return
+	}
+	if uiTextSeen != nil {
+		uiTextSeen(sf, x, y, strings.Clone(name), c, fAxis) // a copy, as in UIText
+	}
+	t := fitOwn(name, fAxis, w, capitals(name))
+	drawOwn(sf, x+(w-t.w)/2, y, name, c, fAxis, t)
 }
 
 // drawPreview draws the preview's title and the 149 px mini view of the
 // signal; it returns the row under it.
 // TRLC-LINKS: REQ-DSO-212
 func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, top int, title string) int {
-	UIText(sf, rx, top+2, title, cAccent, fChoice)
+	UILabel(sf, rx, top+2, title, cTitle, fChoice)
 	y0, h := top+28, 149
 	w := rr - rx
 	view := 0
@@ -355,7 +394,7 @@ func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, 
 // TRLC-LINKS: REQ-DSO-212
 func drawHelpBox(sf Canvas, rx, rr, y, bottom int, label string, sd wsview.Side) {
 	if label != "" {
-		UIText(sf, rx, y, fitText(shText(label), rr-rx, fChoice), cAccent, fChoice)
+		UILabel(sf, rx, y, fitText(shText(label), rr-rx, fChoice), cTitle, fChoice)
 		y += 24
 	}
 	sd.Lines = reflow(sd.Lines, rr-rx-24)

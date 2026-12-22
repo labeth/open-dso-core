@@ -52,7 +52,7 @@ var (
 	cTrigLevel, cAxisC1, cAxisC2, cRuler, cBadgeInk, cNavShade    Color
 	cNavEdge, cNavFill, cNavHandle, cCurLine, cCurBadge, cCurInk  Color
 	cRef, cFFTCursor, cFFTMarkBg, cDangerFg, cWarnText, cSelBg    Color
-	cSelEdge, cDisabledFg                                         Color
+	cSelEdge, cDisabledFg, cTitle                                 Color
 )
 
 // shellColours are the frame's colours in the skin shown (setSkin).
@@ -72,6 +72,9 @@ func shellColours() {
 	cDim = tok("dim")
 	cAccent = tok("accent")
 	cAccentInk = tok("accent-ink")
+	if cTitle = cFg; sty.title {
+		cTitle = cAccent
+	}
 	cRun = tok("run")
 	cStopped = tok("stop")
 	cPending = tok("pending")
@@ -533,7 +536,7 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	fillRect(sf, 0, 0, W, shHeadH-1, cHead)
 	hline(sf, 0, W-1, shHeadH-1, cHeadLine)
 	y := textY(fSansB, 0, shHeadH-1)
-	x := UIText(sf, 9, y, shellWSName(&hud.UI), cAccent, fSansB) + 10
+	x := UIText(sf, 9, y, shellWSName(&hud.UI), cTitle, fSansB) + 10
 	text, c, square := shellState(hud)
 	cy := (shHeadH - 1) / 2
 	if square {
@@ -771,8 +774,19 @@ func drawShellRail(sf Canvas, active wsview.WS, g shellGeo) {
 		t, b := rows[i], rows[i+1]
 		fg, fg2 := cRailFg, cRailFg
 		if wsview.WS(i) == active {
-			fillRect(sf, x0+1, t, shRailW-1, b-t-1, cAccent)
-			fg, fg2 = cAccentInk, cAccentInk
+			switch sty.sel {
+			case selBar:
+				fillRect(sf, x0+1, t, shRailW-1, b-t-1, cSelBg)
+				fillRect(sf, x0+1, t, 3, b-t-1, cAccent)
+				fg, fg2 = cPickFg, cPickFg
+			case selSoft:
+				fillRect(sf, x0+3, t+3, shRailW-6, b-t-7, cSelBg)
+				roundOff(sf, x0+3, t+3, shRailW-6, b-t-7)
+				fg, fg2 = cPickFg, cPickFg
+			default:
+				fillRect(sf, x0+1, t, shRailW-1, b-t-1, cAccent)
+				fg, fg2 = cAccentInk, cAccentInk
+			}
 		}
 		if i < 4 {
 			hline(sf, x0+1, g.m.W-1, b-1, cEdge)
@@ -820,7 +834,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	xr := UITextRight(sf, g.wsW-9, y, fitText(right, 260, fSans), cFg, fSans) - 12
 	x := 9
 	if !scope {
-		x = UIText(sf, 9, y, shellPaneTitle(ui, pn), cAccent, fSansB) + 12
+		x = UILabel(sf, 9, y, shellPaneTitle(ui, pn), cTitle, fSansB) + 12
 	} else {
 		x = drawSubReadings(sf, f, hud, 9, y, cy, false)
 	}
