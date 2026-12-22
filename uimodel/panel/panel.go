@@ -242,6 +242,7 @@ type Controller struct {
 	ledWord        uint16    // the lamp word lit
 	ledLit         lampKey   // the lamps lit
 	ledSet         bool
+	ledMu          sync.Mutex        // one lamp update at a time, snapshot to latch (pushLEDs)
 	lastSetup      int               // the slot last saved or recalled (Save/Recall lamp)
 	lastSetupPrint string            // the settings then (a store without setupCurrent)
 	lastSetupSt    settings.Settings // the setup then, as a save writes it

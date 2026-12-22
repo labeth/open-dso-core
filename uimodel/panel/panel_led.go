@@ -159,9 +159,13 @@ func (c *Controller) SyncLEDs() {
 // encoding the snapshot 45 times a second takes a tenth of the CPU.
 const syncPublishEvery = 150 * time.Millisecond
 
-// pushLEDs lights the board's lamps when the lit set changed.
+// pushLEDs lights the board's lamps when the lit set changed. Keys and an
+// ending sweep call it from their own goroutines: one at a time, or an
+// older set could be latched last and stay.
 // TRLC-LINKS: REQ-DSO-135
 func (c *Controller) pushLEDs() {
+	c.ledMu.Lock()
+	defer c.ledMu.Unlock()
 	s := c.snapLent()
 	defer s.release()
 	w := c.lampWord(s)
