@@ -415,8 +415,8 @@ func TestSpectrumAdjustLiveList(t *testing.T) {
 
 // The FFT window is a row of the VIEW tab: its name and the bandwidth it
 // gives stand in the caption, the status names it, a setup keeps it and
-// Default Setup goes back to Hann. A tone off the bins reads its level with
-// the flat top.
+// Default Setup goes back to Hann. A tone off the bins reads the same level
+// through each.
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-070, REQ-DSO-136
 func TestFFTWindowRow(t *testing.T) {
 	r := newViewRig(t)
@@ -440,8 +440,10 @@ func TestFFTWindowRow(t *testing.T) {
 		_, db, _, _ := specMarker(&c.snap().ui, &c.ana)
 		level[name] = db
 	}
-	if level["Flat top"] < level["Hann"] || level["Hann"] < level["Rectangular"] {
-		t.Errorf("levels %v: the flat top loses least between bins", level)
+	for name, db := range level { // each window's loss between bins is made good
+		if math.Abs(db-level["Flat top"]) > 0.05 {
+			t.Errorf("%s reads %.2f dBV, the flat top %.2f", name, db, level["Flat top"])
+		}
 	}
 	v := c.SettingsView()
 	tapKey(c, KeyDefaultSetup)

@@ -78,7 +78,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	c.mu.Unlock()
 	// The strongest peaks in frequency order: the table holds still frame to
 	// frame where a ranking by level would jitter.
-	a.peaks, a.peaksN = anaPeaks(db, sp.BinHz, clampInt(s.peakN, 1, maxPeaks)), s.peakN
+	a.peaks, a.peaksN = anaPeaks(db, sp.BinHz, clampInt(s.peakN, 1, maxPeaks), sp.Win), s.peakN
 	a.thd = anaHarmonics(a.peaks, 0) // against the largest peak
 	if len(db) > 2 {
 		a.specMed = append(a.specMed[:0], db[1:]...)
