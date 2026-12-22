@@ -455,15 +455,21 @@ func drawRuler(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo) {
 			col = cTrig
 		}
 		x := g.gx + shGridX(p, i)
+		if i == n {
+			b = append(append(b, ' '), unit...)
+		}
+		// each number on a ground of its own: a dense trace must not hide it
+		w := UIWidth(bstr(b), fAxis)
 		switch i {
 		case 0:
-			UIText(sf, x+3, y, bstr(b), col, fAxis)
+			x += 3
 		case n:
-			b = append(append(b, ' '), unit...)
-			UITextRight(sf, x-3, y, bstr(b), col, fAxis)
+			x -= 3 + w
 		default:
-			UITextMid(sf, x, y, bstr(b), col, fAxis)
+			x -= w / 2
 		}
+		fillRect(sf, x-2, y+2, w+4, 12, cPlot)
+		UIText(sf, x, y, bstr(b), col, fAxis)
 	}
 }
 
@@ -568,6 +574,32 @@ func cursorReadout(b []byte, hud HUD, m *Metrics) []byte {
 var cursorNames = [2]string{"A", "B"}
 
 // ---- the navigator ----
+
+// navSpan is the columns of a navigator w wide the plot's window covers.
+// TRLC-LINKS: REQ-DSO-310
+func navSpan(f *sample.Frame, hud HUD, w int) (a, e int, ok bool) {
+	if f == nil {
+		return 0, 0, false
+	}
+	valid := frameValid(f)
+	if valid < 2 || f.Codes8Len() == 0 {
+		return 0, 0, false
+	}
+	win, xc, posFrac := traceWindow(f, hud, valid)
+	left := xc - float64(win)*posFrac
+	a = int(math.Floor(left / float64(valid) * float64(w)))
+	e = int(math.Ceil((left + float64(win)) / float64(valid) * float64(w)))
+	a, e = min(max(a, 0), w-2), min(max(e, a+2), w-1)
+	return a, e, true
+}
+
+// navNeeded: the plot shows less than the whole record, so the navigator
+// has something to say.
+// TRLC-LINKS: REQ-DSO-310, REQ-DSO-321
+func navNeeded(f *sample.Frame, hud HUD, w int) bool {
+	a, e, ok := navSpan(view8(f), hud, w)
+	return ok && (a > 1 || e < w-2)
+}
 
 // drawShellNav draws the Scope navigator: the whole record at one column a
 // slice, the visible interval bracketed (design-system.md: the bracket

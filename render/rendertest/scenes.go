@@ -27,6 +27,7 @@ func (s Scene) Draw(sf render.Canvas) {
 	if s.Prefill {
 		sf.Fill(render.RGB(255, 0, 255))
 	}
+	render.ResetShellHold()
 	render.Render(sf, s.Frame, s.HUD, true)
 }
 

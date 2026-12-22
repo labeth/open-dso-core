@@ -327,7 +327,7 @@ func drawShellSpec(sf Canvas, f *sample.Frame, hud HUD, s *wsview.SpecPane, g sh
 	// the facts: the time trace and the marker
 	mx, my, mw := fx, g.paneT+8, g.wsW-fx-10
 	mh := g.paneB - my - 36
-	if f != nil && mh > 30 {
+	if f != nil && mh >= 48 && hud.ViewMode != 0 { // over a Y-T plot it would be the plot again
 		hud.Zoom, hud.ZoomOff = 1, 0 // the zoom is the spectrum's: the whole time trace
 		drawShellMini(sf, f, hud, mx, my, mw, mh)
 	}

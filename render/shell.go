@@ -5,6 +5,7 @@ package render
 import (
 	"math"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/labeth/open-dso-core/measure"
@@ -36,7 +37,7 @@ const (
 	shMarR   = 34
 	shMarT   = 19
 	shMarB   = 19
-	shRowH   = 20 // a data pane's table row
+	shRowH   = 17 // a data pane's table row
 	shSheetH = 34 // a sheet's row
 )
 
@@ -106,11 +107,12 @@ type shellGeo struct {
 	m              *Metrics
 	wsW            int // the workspace column's width (the rail or the choices right of it)
 	footT, toolT   int
-	paneT, paneB   int // the data pane (paneB == paneT: none)
-	cvT, cvB       int // the plot's canvas, margins included
-	navT           int // the Scope navigator's top (0: none)
-	gx, gy, gw, gh int // the graticule's rectangle: the plot window
-	marL, marR     int // the plot's side margins
+	paneT, paneB   int  // the data pane (paneB == paneT: none)
+	cvT, cvB       int  // the plot's canvas, margins included
+	navT           int  // the Scope navigator's top (0: none)
+	gx, gy, gw, gh int  // the graticule's rectangle: the plot window
+	marL, marR     int  // the plot's side margins
+	inPlot         bool // Scope's readings and status are written inside the plot
 	focus          bool // the plot takes the whole screen (Layout.Focus)
 	tight          bool // a Y-T plot: margins as wide as their numbers, the ruler and the T badges inside
 }
@@ -155,6 +157,7 @@ func shellNav(v *wsview.View) bool {
 // TRLC-LINKS: REQ-DSO-211
 func shellPaneH(m *Metrics, v *wsview.View) int {
 	rows := func(n int) int { return 8 + shRowH*(n+1) }
+	fit := func(kind, need, least int) int { return rows(paneHold.rows(kind, min(max(need, least), 5))) }
 	switch {
 	case v.Sheet != nil || v.Confirm != nil || v.WS == wsview.Scope:
 		return 0
@@ -165,20 +168,69 @@ func shellPaneH(m *Metrics, v *wsview.View) int {
 	case v.Visual != nil:
 		return 0
 	case v.Bus != nil:
+		if b := v.Bus; !b.Off && b.Error == "" { // as tall as its packets
+			return fit(holdBus, len(b.Lines), 2)
+		}
 		return rows(5)
 	case v.Sound != nil:
 		return min(m.H*5/8, 250) - shHeadH - shSubH + 12
 	case v.Spec != nil:
-		return rows(5)
+		return fit(holdSpec, len(v.Spec.Rows), 3)
 	case v.Meas != nil:
 		if v.Meas.All {
 			return rows(9) + 4
 		}
-		return rows(max(4, min(len(v.Meas.Stats), 5)))
+		return fit(holdMeas, max(len(v.Meas.Stats), len(v.Meas.Facts)-1), 3)
 	case v.Cmp != nil:
 		return rows(5)
 	}
 	return 0
+}
+
+// The panes whose height follows their rows.
+const (
+	holdBus = iota
+	holdSpec
+	holdMeas
+	holdKinds
+)
+
+// paneHold keeps a pane from jumping with its row count: it grows at once
+// and shrinks only after holdFrames pictures in a row needed less.
+var paneHold paneHolder
+
+const holdFrames = 60
+
+type paneHolder struct {
+	mu    sync.Mutex
+	kind  int
+	n     int // the rows held
+	under int // pictures in a row that needed fewer
+}
+
+// rows is the rows pane kind takes for a need of n.
+// TRLC-LINKS: REQ-DSO-321
+func (h *paneHolder) rows(kind, n int) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch {
+	case kind != h.kind || n >= h.n:
+		h.kind, h.n, h.under = kind, n, 0
+	default:
+		if h.under++; h.under >= holdFrames {
+			h.n, h.under = n, 0
+		}
+	}
+	return h.n
+}
+
+// ResetShellHold forgets the held pane height: the next picture takes what
+// it needs (a test's scenes are each their own).
+// TRLC-LINKS: REQ-DSO-321
+func ResetShellHold() {
+	paneHold.mu.Lock()
+	paneHold.kind, paneHold.n, paneHold.under = -1, 0, 0
+	paneHold.mu.Unlock()
 }
 
 // ShellPlotColumns is how many columns the frame's plot draws on screen m:
@@ -199,6 +251,13 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 		g = shellGeo{m: sm, wsW: sm.W, footT: sm.H, toolT: sm.H, cvB: sm.H, tight: true, focus: true}
 		g.setMargins(0, 0, 0, 0)
 	case shellTight(hud):
+		if ui.WS == wsview.Scope && ui.Scope != nil { // Scope's readings are inside the plot: no sub-bar
+			g.inPlot = true
+			g.paneT, g.paneB, g.cvT = shHeadH, shHeadH, shHeadH
+		}
+		if g.navT > 0 && !navNeeded(f, hud, g.wsW) { // the plot shows the whole record
+			g.navT, g.cvB = 0, g.toolT
+		}
 		l, r := axisMargins(hud, g.m)
 		g.setMargins(l, r, 1, 1)
 		g.tight = true
@@ -370,14 +429,6 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 
 	var buf [48]byte
 	xr := W - 9
-	// the frame: the record shown; none before the first
-	if f != nil && f.Seq > 0 {
-		b := append(buf[:0], '#')
-		b = appendInt(b, int(f.Seq%1_000_000)) //nolint:gosec // a display count
-		UITextRight(sf, xr, y, bstr(b), cFg, fMonoB)
-		xr -= UIWidth("#000000", fMonoB) + 9 // a fixed cell: the count grows, its neighbours stay
-		xr = headDivider(sf, xr) - 9
-	}
 	if hud.SampleS > 0 {
 		b := appendQ(buf[:0], 1/hud.SampleS, "S/s", 4, false)
 		xr = UITextRight(sf, xr, y, bstr(b), cFg, fMonoB) - 9
@@ -585,6 +636,9 @@ func drawShellRail(sf Canvas, active wsview.WS, g shellGeo) {
 // one, or one with a progress bar, needs the box over the plot).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-311
 func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
+	if g.inPlot {
+		return drawShellInPlot(sf, f, hud, g)
+	}
 	t := shHeadH
 	fillRect(sf, 0, t, g.wsW, shSubH-1, cSub)
 	hline(sf, 0, g.wsW-1, t+shSubH-1, cPaneLine)
@@ -605,7 +659,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	if !scope {
 		x = UIText(sf, 9, y, shellPaneTitle(ui, pn), cAccent, fSansB) + 12
 	} else {
-		x = drawSubReadings(sf, f, hud, y, cy)
+		x = drawSubReadings(sf, f, hud, 9, y, cy)
 	}
 	mid := func(msg string, c Color) {
 		msg = fitText(msg, xr-x, fSansB)
@@ -642,16 +696,72 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	return false
 }
 
+// drawShellInPlot writes Scope's sub-bar inside the plot: the channels'
+// readings at the bottom left over the ruler, the zoomed span at the bottom
+// right, and a status or notice at the top's middle. It reports whether a
+// notice was written.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-311, REQ-DSO-321
+func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
+	const h = 16
+	y0 := g.gy + g.gh - 15 - h
+	y := textY(fSansB, y0, h)
+	fillRect(sf, g.gx+2, y0, subReadingsW(hud)+4, h, cPlot)
+	drawSubReadings(sf, f, hud, g.gx+5, y, y0+h/2)
+	var buf [96]byte
+	if hud.Zoom > 1 {
+		s := bstr(appendSpan(buf[:0], hud))
+		w := UIWidth(s, fSans)
+		fillRect(sf, g.gx+g.gw-w-8, y0, w+6, h, cPlot)
+		UITextRight(sf, g.gx+g.gw-5, textY(fSans, y0, h), s, cFg, fSans)
+	}
+	ty0 := g.gy + 15
+	mid := func(msg string, c Color) {
+		msg = fitText(msg, g.gw-40, fSansB)
+		w := UIWidth(msg, fSansB)
+		x := g.gx + (g.gw-w)/2
+		fillRect(sf, x-4, ty0, w+8, h, cPlot)
+		UIText(sf, x, textY(fSansB, ty0, h), msg, c, fSansB)
+	}
+	ui := &hud.UI
+	note := shellStatusNote(hud)
+	switch {
+	case hud.Notice != "" && !ui.HasProgress && !hud.AutosetBusy && UIWidth(shText(hud.Notice), fSansB) <= g.gw-40:
+		mid(shText(hud.Notice), cAccent)
+		return true
+	case note != "":
+		mid(note, cTrig)
+	case !hud.Running && ui.Single && f != nil && f.Seq > 0:
+		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000)) //nolint:gosec // a display count
+		mid(bstr(b), cAccent)
+	case hud.CurOn && hud.ViewMode == 0:
+		mid(bstr(cursorReadout(buf[:0], hud, g.m)), cFg)
+	}
+	return false
+}
+
+// subReadingsW is the width drawSubReadings takes.
+// TRLC-LINKS: REQ-DSO-311
+func subReadingsW(hud HUD) int {
+	w := 0
+	for ch := range hud.numChans() {
+		if ch > 0 {
+			w += 9
+		}
+		w += UIWidth(chanLongName(ch), fSansB) + 8 + UIWidth("888 mVpp", fSansB) + 8 + UIWidth("888 MHz", fSansB) + 8
+	}
+	return w
+}
+
 // drawSubReadings draws Scope's readings: each channel's Vpp and frequency,
 // or Off; it returns the first free column.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
-func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, y, cy int) int {
+func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int) int {
 	var buf [48]byte
-	x := 9
+	x := x0
 	// fixed cells: a reading that changes width moves nothing beside it
 	vw, fw := UIWidth("888 mVpp", fSansB), UIWidth("888 MHz", fSansB)
 	for ch := range hud.numChans() {
-		if x > 9 {
+		if x > x0 {
 			divider(sf, x, cy)
 			x += 9
 		}
