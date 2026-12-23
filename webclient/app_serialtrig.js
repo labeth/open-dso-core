@@ -365,8 +365,9 @@ function stOnPageEdit() {
   // TRLC-LINKS: REQ-DSO-206
   $("stArm").onclick = async () => {
     // A click while an arm is under way cancels it, not starts an arm of its
-    // own (two quick clicks would arm).
-    if (arming) { cancel = true; ++stArmGeneration; stStatus("arming cancelled"); return; }
+    // own (two quick clicks would arm). One that decoding turned off has already
+    // taken back only waits for its answer: this click is a new arm.
+    if (arming && (cancel || arming === stArmGeneration)) { cancel = true; ++stArmGeneration; stStatus("arming cancelled"); return; }
     const on = !stArmed(), generation = ++stArmGeneration;
     if (on) { arming = generation; cancel = sent = false; armed = null; }
     try {
@@ -390,7 +391,7 @@ function stOnPageEdit() {
       if (generation !== stArmGeneration || stProtoNum() === 0) return;
       if (on) sent = true;
       const r = await stSetArmed(on);
-      if (on) armed = r;
+      if (on && arming === generation) armed = r;
       if (generation !== stArmGeneration) return;
       stStatusHeld = 0;
       stStatus();
@@ -420,10 +421,11 @@ setInterval(() => {
   // names it too)
   if (!document.hidden) stAdopt();
   stTakeBackTick();
-  // Ignore pre-command status polls until one acknowledges the requested mode;
+  // Ignore pre-command status polls until one asked for since the scope's answer
+  // has the requested mode (an older one may have it from before the command);
   // one asked for well after the scope's answer is the scope's state, as asked or not.
   if (stModePending !== null) {
-    if ((st.serial_mode || 0) === stModePending || (stModeAckAt && statusAsked > stModeAckAt + 1500)) stModePending = null;
+    if (stModeAckAt && statusAsked >= stModeAckAt && ((st.serial_mode || 0) === stModePending || statusAsked > stModeAckAt + 1500)) stModePending = null;
     else { stStatus(); return; }
   }
   // the scope's state, whatever this page decodes: armed on the scope or the

@@ -30,8 +30,9 @@ assert.equal(c.count("1:Freq"), 3, 'the timing the windows gave, once a read');
 // captures come: by their number alone the note was gone before the table's
 // next drawing (REQ-DSO-312: a new population, said so)
 let now = 10000;
-// TRLC-LINKS: REQ-DSO-312
-c.performance = { now: () => now };
+c.performance = {
+  // TRLC-LINKS: REQ-DSO-312
+  now: () => now };
 assert.equal(c.measNote(), "", 'nothing changed yet');
 c.st = { tdiv_s: 1e-4 };
 for (let k = 0; k < 20; k++) { c.frame = { seq: 10 + k, meas_seq: 10 + k, m1: m(25e-9) }; c.measAccumulate(); now += 10; }
