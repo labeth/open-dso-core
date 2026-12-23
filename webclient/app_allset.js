@@ -244,19 +244,20 @@ function allIndexOf() {
 
 // TRLC-LINKS: REQ-DSO-219
 function allFilterApply() {
+  if (touchOn()) { if ($("touchList")) touchFilter(); return; }
   const words = $("allFilter").value.toLowerCase().split(/\s+/).filter(Boolean);
   if (!allIndex) allIndex = allIndexOf();
   let shown = 0;
   for (const g of allIndex) {
     let n = 0;
     for (const r of g.rows) {
-      let hit = true;
+      let hit = !LOOK_GONE.has(r.el.dataset.entry); // not offered: the scope cannot change it
       for (const w of words) if (!r.text.includes(w)) { hit = false; break; }
       if (r.el.hidden !== !hit) r.el.hidden = !hit;
       if (hit) n++;
     }
     if (g.sec.hidden !== !n) g.sec.hidden = !n;
-    if (g.cnt) g.cnt.textContent = words.length ? n + " found" : String(g.rows.length);
+    if (g.cnt) g.cnt.textContent = words.length ? n + " found" : String(g.rows.length ? n : 0);
     if (words.length && n) g.box.hidden = false;
     shown += n;
   }
@@ -277,8 +278,9 @@ function allFit() {
 // TRLC-LINKS: REQ-DSO-219
 function allToggle(force) {
   const open = force === undefined ? $("allcol").hidden : !!force;
-  if (open && !allBuilt) allBuild();
   $("allcol").hidden = !open; $("allgut").hidden = !open;
+  if (open && touchOn()) touchOpen(); // the drawers of the scope's screen (app_touch.js)
+  else if (open) { touchShut(); if (!allBuilt) allBuild(); }
   $("allBtn").classList.toggle("on", open);
   $("allBtn").setAttribute("aria-pressed", String(open));
   if (open) { allFit(); syncMirrors(); $("allFilter").focus(); }

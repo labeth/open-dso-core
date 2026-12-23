@@ -40,11 +40,9 @@ assurance:
     artifacts:
     - path: uimodel/touchui/
       description: Each slice links its requirement and removes the line below. REQ-DSO-413 by slice 12
-        (Bus), REQ-DSO-414 by slice 12 (Measure), REQ-DSO-418 by slice 14 (web view). This item completes with the switch-over.
+        (Bus), REQ-DSO-414 by slice 12 (Measure). This item completes with the switch-over.
     defers:
     - code: requirement.orphan
       path: requirements[REQ-DSO-413]
     - code: requirement.orphan
       path: requirements[REQ-DSO-414]
-    - code: requirement.orphan
-      path: requirements[REQ-DSO-418]

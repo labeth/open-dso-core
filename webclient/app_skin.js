@@ -58,12 +58,24 @@ function skinFollow() {
 // SKINROWS are the page's controls of the look and the scope's rows they are.
 const SKINROWS = [["skinSel", "sys.skin"], ["skinMode", "sys.mode"], ["skinCvd", "sys.cvd"], ["skinFace", "sys.typeface"]];
 
-// skinRow shows one of the scope's rows in the page's own control.
-// TRLC-LINKS: REQ-DSO-323, REQ-DSO-324
+// LOOK_GONE are the page's look controls that the scope cannot change now: a
+// touch layout has one typeface. The page does not offer them.
+const LOOK_GONE = new Set();
+
+// skinRow shows one of the scope's rows in the page's own control, and takes
+// the control away while the scope says the row cannot be changed.
+// TRLC-LINKS: REQ-DSO-323, REQ-DSO-324, REQ-DSO-418
 function skinRow(el, row) {
   if (!row || row.Value === undefined || !row.Options) return;
   if (el.options.length !== row.Options.length) el.replaceChildren(...row.Options.map((o) => new Option(o.Text, o.Value)));
   setFromStatus(el, row.Value);
+  const gone = row.Available === false;
+  if (gone === LOOK_GONE.has(el.id)) return;
+  if (gone) LOOK_GONE.add(el.id); else LOOK_GONE.delete(el.id);
+  el.disabled = gone;
+  const line = el.closest(".r");
+  if (line) line.hidden = gone;
+  if (allBuilt) allFilterApply();
 }
 
 skinInks();

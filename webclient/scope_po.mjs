@@ -175,6 +175,65 @@ function paneOverflowsNow() {
   return out;
 }
 
+// ---- does every text fit? -----------------------------------------------------
+// fitFaults runs in the page: what the boxes on screen (roots, a selector) do
+// not show whole. A box's edge must not cut a thing off, and a text must have
+// the room it needs, a field's and a list's shown text too. An ellipsis may
+// shorten a name, when a tooltip (touch: a label) has all of it; it may never
+// hide a number or its unit. What scrolls in a box of its own is reached there.
+// TRLC-LINKS: REQ-DSO-308
+export function fitFaults(roots) {
+  const out = [], pen = document.createElement("canvas").getContext("2d");
+  // TRLC-LINKS: REQ-DSO-308
+  const plain = (t) => (t || "").replace(/\s+/g, " ").trim();
+  // TRLC-LINKS: REQ-DSO-308
+  const scrolls = (cs) => /auto|scroll/.test(cs.overflowX) && !/auto|scroll/.test(cs.overflowY); // sideways by design
+  // TRLC-LINKS: REQ-DSO-308
+  const name = (e, text) => {
+    const x = e.closest("[id]");
+    return `#${x ? x.id : ""}${x === e ? "" : ` ${e.tagName.toLowerCase()}.${e.className}`} "${plain(text).slice(0, 40)}"`;
+  };
+  // a number that stands alone or with a unit; CH1, REF A and H3 are names
+  // TRLC-LINKS: REQ-DSO-308
+  const value = (t) => /(^|[^\p{L}\d])[\d.,]*\d/u.test(t);
+  // TRLC-LINKS: REQ-DSO-308
+  const told = (e, t) => { for (let x = e; x; x = x.parentElement) if ([x.title, x.getAttribute("aria-label")].some((s) => plain(s).includes(t))) return true; return false; };
+  // TRLC-LINKS: REQ-DSO-308
+  const field = (e, cs) => { // a field's or a list's text against its box
+    const text = e.tagName === "SELECT" ? (e.selectedOptions[0] || {}).textContent : /^(checkbox|radio|range|color|file|button)$/.test(e.type) ? "" : e.value || e.placeholder;
+    if (!plain(text)) return;
+    pen.font = cs.font; pen.letterSpacing = cs.letterSpacing === "normal" ? "0px" : cs.letterSpacing;
+    const need = pen.measureText(plain(text)).width, has = e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (need > has + 1) out.push(`${name(e, text)} needs ${Math.round(need)} of ${Math.round(has)} px`);
+  };
+  // TRLC-LINKS: REQ-DSO-308
+  const walk = (e, end) => {
+    if (e.matches("svg, canvas, video, .visually-hidden") || !e.getClientRects().length) return;
+    const cs = getComputedStyle(e);
+    if (cs.visibility === "hidden") return;
+    const past = e.getBoundingClientRect().right - end;
+    if (past > 1) out.push(`${name(e, e.textContent)} ends ${Math.round(past)} px past its box`);
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) { if (e.tagName !== "TEXTAREA") field(e, cs); return; }
+    if (scrolls(cs)) return;
+    if (past <= 1 && cs.display !== "inline" && e.scrollWidth > e.clientWidth + 1) {
+      const t = plain(e.textContent);
+      if (cs.textOverflow !== "ellipsis") out.push(`${name(e, t)} needs ${e.scrollWidth} of ${e.clientWidth} px`);
+      else if (value(t)) out.push(`${name(e, t)} hides a value behind an ellipsis`);
+      else if (!told(e, t)) out.push(`${name(e, t)} is shortened and no tooltip has it whole`);
+    }
+    for (const c of e.children) walk(c, end);
+  };
+  for (const r of document.querySelectorAll(roots)) {
+    if (r.getClientRects().length) for (const c of r.children) walk(c, r.getBoundingClientRect().right);
+  }
+  return out;
+}
+
+// apartCSS sets the page's letters apart: a system font wider than this
+// machine's.
+// TRLC-LINKS: REQ-DSO-308
+export const apartCSS = (em) => `body * { letter-spacing: ${em}em !important; }`;
+
 // ---- the page-object: intent methods over the UI, no per-driver DOM knowledge -
 // The UI is six task workspaces (SCOPE, BUS, SPECTRUM, MEASURE, COMPARE,
 // SOUND) over a fixed instrument strip: each the tall plot with a lower panel

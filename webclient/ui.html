@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="tokens.css"><!-- palette generated from tokens.json, shared with the LCD -->
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="sound.css">
+<link rel="stylesheet" href="touch.css">
 </head>
 <body data-ws="scope">
 <!-- The instrument page (open-dso docs/ux design-system.md): a 46 px header
@@ -161,7 +162,7 @@
 </section>
 
 <section class="pane meas" id="p-quick" data-title="Measurements">
-  <div class="ph"><span class="pt">Measurements</span><span class="ps" id="quickSub">This capture</span><span class="pa"><button type="button" class="link" id="quickMore" title="Every parameter with statistics: MEASURE (Alt+4)">All in Measure <span aria-hidden="true">↗</span></button></span></div>
+  <div class="ph"><span class="pt">Measurements</span><span class="ps" id="quickSub" title="This capture, Previous or Held frame: what the values are of">This capture</span><span class="pa"><button type="button" class="link" id="quickMore" title="Every parameter with statistics: MEASURE (Alt+4)">All in Measure <span aria-hidden="true">↗</span></button></span></div>
   <div class="pb"><table class="grid qt" id="quickBody" aria-label="Quick measurements"></table></div>
 </section>
 
@@ -431,7 +432,7 @@
   <div class="pb">
     <table class="grid pkt2" id="peakTable" aria-label="Spectral peaks">
       <colgroup><col class="c-hn"><col><col class="c-lv"><col></colgroup>
-      <thead><tr><th class="l">Harmonic</th><th>Frequency</th><th>Level</th><th>Relative</th></tr></thead>
+      <thead><tr><th class="l" title="Harmonic">Harmonic</th><th>Frequency</th><th>Level</th><th>Relative</th></tr></thead>
       <tbody id="fftBody"></tbody>
     </table>
     <div class="r"><button type="button" id="fftClear" class="btn" title="Clear the picked peaks">Clear selection</button><span class="grow"></span><label class="hl"><span class="lbl">Show</span><input id="fftN" type="number" min="1" max="64" value="8" class="w-xs" aria-label="number of peaks"></label></div>
@@ -808,6 +809,7 @@
 <script src="app_sound.js"></script>      <!-- SOUND: listen, meters, tuner, views, readouts -->
 <script src="app_sound_take.js"></script> <!-- SOUND takes: RUN/STOP, SINGLE, NORMAL, the take view, cursors, take playback -->
 <script src="app_allset.js"></script>     <!-- All settings + setups -->
+<script src="app_touch.js"></script>      <!-- a touch scope's drawers in the All settings column -->
 <script src="app_init.js"></script>       <!-- layout + first paint + first poll (must be last) -->
 </body>
 </html>

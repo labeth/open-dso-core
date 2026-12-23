@@ -96,6 +96,10 @@ type Options struct {
 	// the instrument state and the UI model, with its capabilities.
 	Web        func(env *Env) (webserver.Scope, error)
 	WebOptions []webserver.Option
+	// TouchDrawers has the core's web scope offer the touch layout's drawers
+	// to the page, on a board whose screen is touch first. It belongs with
+	// the touch layout on the screen (wsview.Layout.HD).
+	TouchDrawers bool
 
 	// Settings is how the setup is kept.
 	Settings Settings
@@ -637,6 +641,9 @@ func buildWeb(env *Env, o Options) (webserver.Scope, error) {
 	cfg := scopeweb.Config{
 		Board: env.Board, Instrument: env.Model, Frames: env.Frames, Version: env.Version, Product: env.Name, UI: env.UI,
 		Setups: WebSetups{env.Setups}, Parts: WebParts(env), Screen: env.ScreenPNG,
+	}
+	if o.TouchDrawers && env.UI != nil && panel.TouchFirst(env.Board.Profile()) {
+		cfg.Drawers = panel.NewTouchPage(env.UI, nil)
 	}
 	// A reply's serialisation waits out the owner's record reads on a board
 	// that shares its core, as a picture does.
