@@ -181,6 +181,10 @@ type display struct {
 	// RENDER work). capturing says the loop serves them.
 	shots     chan chan []byte
 	capturing atomic.Bool
+	// proofs are the panel's pages asked of the loop (panelProof); paged says
+	// the loop serves them: its screen has a page to read.
+	proofs chan chan *webserver.PanelProof
+	paged  atomic.Bool
 	// lease is the engine the display's zoom leases its view window from,
 	// on the core's own UI over a HAL scope (zoomlease.go); nil where the
 	// scope's display hook leases it (Display.OnFrame) or nothing can.
@@ -193,7 +197,7 @@ type display struct {
 func newDisplay(env *Env, cfg Display) *display {
 	d := &display{
 		env: env, cfg: cfg, eng: cfg.Engine, spect: render.NewSpectrogram(), chans: env.Board.Profile().Channels,
-		hw: newHWView(env), shots: make(chan chan []byte),
+		hw: newHWView(env), shots: make(chan chan []byte), proofs: make(chan chan *webserver.PanelProof),
 	}
 	if cfg.OnFrame == nil && env.HALScope != nil {
 		if l, ok := env.HALScope.Engine().(viewLeaser); ok {
@@ -567,12 +571,20 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 		d.capturing.Store(true)
 		defer d.capturing.Store(false)
 	}
+	if _, ok := scr.(PageReader); ok {
+		if _, ok := back.(*render.Image565); ok {
+			d.paged.Store(true)
+			defer d.paged.Store(false)
+		}
+	}
+	var proof chan *webserver.PanelProof // a proof asked for; nil: none
 	for {
 		select {
 		case <-stop:
 			return
 		case reply := <-d.shots:
 			reply <- d.capturePNG(back)
+		case proof = <-d.proofs: // at this pass's end, or the next one's that is no busy screen's
 		default:
 		}
 		switch {
@@ -664,6 +676,8 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			d.hw.tick(&hud, time.Now())
 		}
 		present := false
+		var fresh *render.Image565 // what a proof compares the page with
+		held := false              // the page keeps the old view till the engine shows the new one
 		fo.WithFrame(func(f *sample.Frame) {
 			// The publish rate is slower than the render tick, so "fresh"
 			// is a short window, not a per-tick flag: otherwise the
@@ -699,6 +713,13 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			// The UI model's own tick keeps the lamps and the remote's
 			// snapshot in step; doing it here too doubles their cost.
 			live := f != nil && time.Since(lastFresh) < 300*time.Millisecond
+			if proof != nil && mode == panel.ScreenOn {
+				defer func() {
+					if !held { // else the page shows another view than hud on purpose
+						fresh = freshPage(back, f, hud, live)
+					}
+				}()
+			}
 			// Asleep, the scope keeps acquiring and analysing; only the
 			// workspace's render stops.
 			switch mode {
@@ -726,6 +747,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			// new view: drawing the old frame at the new scale first only
 			// delays it.
 			stale := haveSig && hud.ViewPending && f != nil && f.Seq == lastSig.seq
+			held = stale
 			if haveSig && (stale || !force && sig == lastSig) {
 				// Only the loading indicator moved: redraw its slot alone.
 				if slot != lastSlot {
@@ -757,6 +779,10 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 				e.NoteLCDFrame()
 				lastPresented = lastSeq
 			}
+		}
+		if proof != nil && !held {
+			proof <- d.proofOf(scr, fresh, lastSeq, present)
+			proof = nil
 		}
 		// The light follows the picture: off once the black frame is up,
 		// on once the next picture is.

@@ -146,3 +146,36 @@ func Unbroken(s string, i int) int {
 	}
 	return at
 }
+
+// AnyByte is a match every byte fits, in words.
+const AnyByte = "any byte"
+
+// AppendMatch appends a serial trigger's match (its tokens, a space between
+// them) in words: its bytes, without the frame's start before them; AnyByte
+// when every byte will do. Every place that names a match writes it so.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214, REQ-DSO-333
+func AppendMatch(b []byte, m string) []byte {
+	n, wild := len(b), true
+	for m != "" {
+		var t string
+		t, m, _ = strings.Cut(m, " ")
+		switch t {
+		case "", "SOF":
+			continue
+		case "ERR":
+			t, wild = "error", false
+		case "CMD":
+			t, wild = "command", false
+		default:
+			wild = wild && strings.Trim(t, "?") == ""
+		}
+		if len(b) > n {
+			b = append(b, ' ')
+		}
+		b = append(b, t...)
+	}
+	if wild {
+		return append(b[:n], AnyByte...)
+	}
+	return b
+}

@@ -55,7 +55,7 @@ func (c *HALCycle) details(ctx context.Context, f *sample.Frame, triggered bool)
 	}
 	for s := range instrument.ViewSurfaces {
 		if v, ok := c.inst.ViewLease(s); ok {
-			c.viewWindow(ctx, f, sample.RoleView(s), v)
+			c.viewWindow(ctx, f, sample.RoleView(s), v, c.moveOf(f), false)
 		}
 	}
 	if !triggered || f.TriggerAt < 0 {
@@ -84,6 +84,16 @@ func (c *HALCycle) details(ctx context.Context, f *sample.Frame, triggered bool)
 			f.Details = append(f.Details, sample.Detail{Role: d.r, Read: e.read, Frame: d.f})
 		}
 	}
+}
+
+// moveOf is how far frame f's trigger point will be moved or was: as the
+// last match's, 0 for a frame with no serial match of its own.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-021
+func (c *HALCycle) moveOf(f *sample.Frame) float64 {
+	if c.cur.SerialMode == 0 || !f.Status.Triggered || f.Status.Forced {
+		return 0
+	}
+	return c.match.by
 }
 
 // screenSamples is the acquired samples across the screen in the
@@ -124,9 +134,13 @@ func (c *HALCycle) indexOf(f *sample.Frame, o float64) float64 {
 	return float64(f.Len())/2 + (o-c.anchor(f))*per
 }
 
-// viewWindow reads surface role's view window v of frame f's capture.
+// viewWindow reads surface role's view window v of frame f's capture. The
+// window counts from the trigger as the picture shows it: by acquired
+// samples from where the board fired (matchMove; a live frame, read before
+// it is placed, is taken to move as the last one did), which are already in
+// f's trigger point when it is placed.
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
-func (c *HALCycle) viewWindow(ctx context.Context, f *sample.Frame, role sample.Role, v instrument.ViewWindow) {
+func (c *HALCycle) viewWindow(ctx context.Context, f *sample.Frame, role sample.Role, v instrument.ViewWindow, by float64, placed bool) {
 	screen := c.screenSamples(f)
 	if !(screen > 0) {
 		return
@@ -135,7 +149,10 @@ func (c *HALCycle) viewWindow(ctx context.Context, f *sample.Frame, role sample.
 	if buckets == 0 {
 		return // the screen's envelope resolves the stretch already
 	}
-	from := math.Floor(c.anchor(f) + v.A*screen)
+	if f.TriggerAt < 0 {
+		by = 0
+	}
+	from := math.Floor(c.anchor(f) + by + v.A*screen)
 	span := math.Ceil((v.B - v.A) * screen)
 	w := hal.Window{Role: role, StartSample: int64(from), Span: int64(span), Points: int(buckets), Want: sample.PeakPairs}
 	if span <= 2*float64(buckets) {
@@ -145,7 +162,11 @@ func (c *HALCycle) viewWindow(ctx context.Context, f *sample.Frame, role sample.
 	if err != nil || g.Len() < 2 {
 		return
 	}
-	f.Details = append(f.Details, sample.Detail{Role: role, From: c.indexOf(f, from), To: c.indexOf(f, from+span), Frame: g})
+	shown := from // from the frame's trigger point
+	if placed {
+		shown -= by
+	}
+	f.Details = append(f.Details, sample.Detail{Role: role, From: c.indexOf(f, shown), To: c.indexOf(f, shown+span), Frame: g})
 }
 
 // rawWindow is an edge window of the capture, raw, centred o acquired

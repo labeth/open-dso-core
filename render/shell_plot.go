@@ -10,6 +10,7 @@ import (
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -143,6 +144,13 @@ func drawShellTraces(pw Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo
 	spec, refs := hud.UI.Spec, hud.RefShow
 	hud.UI.Spec = nil       // the frame draws its own marker
 	hud.RefShow = [2]bool{} // and its own references
+	strip := hud.StreamOn && !streamFullScreen(hud) && hud.Stream.State != streamwire.Idle
+	hud.StreamOn = hud.StreamOn && !strip // and its own strip of a stopped stream
+	defer func() {
+		if strip {
+			drawShellStreamStrip(pw, p, &hud.StreamPage)
+		}
+	}()
 	if fft {
 		drawShellFFT(pw, p, f, hud)
 	} else {

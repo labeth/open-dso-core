@@ -65,7 +65,7 @@ func (s *viewStream) Active() bool {
 func (s *viewStream) Snapshot() streamwire.View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return streamwire.View{State: s.state, TriggerLine: -1}
+	return streamwire.View{State: s.state, TriggerLine: -1, Units: 10}
 }
 
 // TRLC-LINKS: REQ-DSO-228

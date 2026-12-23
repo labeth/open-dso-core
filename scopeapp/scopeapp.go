@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -352,7 +353,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		if err != nil {
 			return err
 		}
-		ws := webserver.New(sc, o.WebOptions...)
+		ws := webserver.New(sc, append(slices.Clip(o.WebOptions), webserver.WithPanelProof(env.display.panelProof))...)
 		env.Web = ws
 		env.display.web.Store(ws)
 		if o.Serve != nil {

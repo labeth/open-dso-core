@@ -36,6 +36,15 @@ type Engine interface {
 	SetMask(m *engine.Mask)
 	SetMaskMode(m int)
 	ClearMaskFails()
+	// SetChannelUses says, a channel, what of the UI model's reads it
+	// besides the screen ("" nothing): it is captured while it is off
+	// (instrument.State.Uses). It is no optional capability of a board's
+	// front end: one that lacked it left a decoder on a flat line while the
+	// screen said the channel was still sampled.
+	SetChannelUses(uses []string)
+	// ChannelUse is all that reads channel ch, the trigger too, and whether
+	// the board captures ch as the scope is set.
+	ChannelUse(ch int) (readers string, sampled bool)
 }
 
 // Analog is the V/div front end, in volts at the BNC (the HAL's Ladder is
@@ -209,6 +218,9 @@ type Controller struct {
 	streamList bool
 	streamTop  int // list's first line; -1 follows the newest
 	streamGen  int // counts stream starts: a start superseded meanwhile gives way
+	// the stream's settings, and what is known of one that reads nothing
+	streamP     engine.SerialParams
+	streamQuiet quietStream
 
 	// UI state (ADR-TASK-WORKSPACES): written by the panel goroutine, read by
 	// the LCD renderer and the remote, guarded by mu. inject runs API-driven
@@ -373,7 +385,7 @@ type Controller struct {
 	maskTol      int              // index into maskTols presets
 	maskBuilding bool             // a build goroutine is running
 	usesMu       sync.Mutex       // guards usesSent
-	usesSent     [maxChans]string // what the front end was last told reads each channel (syncUses)
+	usesSent     [maxChans]string // what the engine was last told reads each channel (syncUses)
 	maskGen      uint64           // counts mask clears: a build running when the mask is cleared installs nothing
 	maskMsg      string           // build/status line for the LCD HUD
 	srFrames     int              // stacked frame count (guarded by mu — srStack.Frames races)

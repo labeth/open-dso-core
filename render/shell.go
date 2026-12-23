@@ -723,7 +723,7 @@ func appendTrigTag(b []byte, hud HUD) []byte {
 		if n := hud.DecProto; n > 0 && n < len(protoNames) && protoNames[n] != "" {
 			name = protoNames[n]
 		}
-		return appendMatch(append(append(b, name...), " · "...), hud.SerialMatch)
+		return uimodel.AppendMatch(append(append(b, name...), " · "...), hud.SerialMatch)
 	}
 	q := &hud.TrigQual
 	kind, cond, lo, hi := "", 0, 0.0, 0.0
@@ -758,35 +758,6 @@ func appendTrigTag(b []byte, hud HUD) []byte {
 
 // trigTagW is the room a trigger in words has.
 const trigTagW = 150
-
-// appendMatch appends a serial trigger's match in words: its bytes, without
-// the frame's start before them; "any byte" when every byte will do.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214, REQ-DSO-333
-func appendMatch(b []byte, m string) []byte {
-	n, wild := len(b), true
-	for m != "" {
-		var t string
-		t, m, _ = strings.Cut(m, " ")
-		switch t {
-		case "", "SOF":
-			continue
-		case "ERR":
-			t, wild = "error", false
-		case "CMD":
-			t, wild = "command", false
-		default:
-			wild = wild && strings.Trim(t, "?") == ""
-		}
-		if len(b) > n {
-			b = append(b, ' ')
-		}
-		b = append(b, t...)
-	}
-	if wild {
-		return append(b[:n], "any byte"...)
-	}
-	return b
-}
 
 // headRate is the record's sample rate a channel, not the share of it the
 // display was given; 0 unknown. The eye's figures are of the record folded,

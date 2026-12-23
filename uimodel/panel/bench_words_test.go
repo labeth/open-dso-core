@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -115,16 +116,25 @@ func TestAdjustOfferRunsOut(t *testing.T) {
 	}
 }
 
-// A trigger on any byte is one wording on the head and the sheet.
+// A trigger on any byte is one wording on the head, the sheet, the list and
+// its caption; any other match reads as the head has it there, and on its row
+// as the tokens the row takes back.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
 func TestAnyByteIsOneWording(t *testing.T) {
 	c, _, _ := spiCtl(t, wsview.Scope)
-	for _, x := range [][2]string{{"SOF ??", "any byte"}, {"??", "any byte"}, {"55 AA", "55 AA"}, {"SOF 55", "SOF 55"}} {
+	for _, x := range [][2]string{{"SOF ??", "any byte"}, {"??", "any byte"}, {"55 AA", "55 AA"}, {"SOF 55", "SOF 55"}, {"55 ERR", "55 ERR"}} {
 		if err := c.setMatchTokens(strings.Fields(x[0])); err != nil {
 			t.Fatal(err)
 		}
 		if got := matchText(c.snap()); got != x[1] {
 			t.Errorf("%s written %q, want %q", x[0], got, x[1])
+		}
+		if back, err := parseMatchText(matchText(c.snap())); err != nil || matchWords(back) != matchWords(strings.Fields(x[0])) {
+			t.Errorf("%s: the row's text is taken back as %q, %v", x[0], back, err)
+		}
+		words := string(uimodel.AppendMatch(nil, x[0]))
+		if got := busMatchText(c.snap(), matchTokens(c.snap()), 2); !strings.HasSuffix(got, words+": 2 packets") {
+			t.Errorf("%s: the caption %q, the head %q", x[0], got, words)
 		}
 	}
 }

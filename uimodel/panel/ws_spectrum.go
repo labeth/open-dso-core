@@ -73,14 +73,14 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	// largest peak: kept, it named a frequency the spectrum does not hold,
 	// with the level of the span's top bin.
 	c.mu.Lock()
-	if c.ui.specFSet && c.ui.specF > sp.SpanHz*(1+1e-9) {
+	if c.ui.specFSet && c.ui.specF > sp.SpanHz*(1+1e-9) && !staleFrame(s, f) {
 		c.ui.specFSet = false
 	}
 	c.mu.Unlock()
 	// The strongest peaks in frequency order: the table holds still frame to
 	// frame where a ranking by level would jitter.
 	a.peaks, a.peaksN = anaPeaks(db, sp.BinHz, clampInt(s.peakN, 1, maxPeaks), sp.Win), s.peakN
-	a.thd = resolvedHarmonics(a.peaks, sp.RBWHz)
+	a.thd = resolvedHarmonics(a.peaks, sp.RBWHz, sp.BinHz)
 	if len(db) > 2 {
 		a.specMed = append(a.specMed[:0], db[1:]...)
 		a.floorDBV = median(a.specMed)
@@ -336,24 +336,39 @@ func (c *Controller) bodeMove(n int) {
 // resolvedHarmonics numbers the peaks against the largest one that the
 // spectrum tells from DC: at least a resolution bandwidth up. A burst signal's
 // repetition, a 992 Hz bump on a 2.86 kHz bandwidth, was "H1" of a spectrum
-// that cannot hold it, nor its harmonics apart.
+// that cannot hold it, nor its harmonics apart. Nor are there harmonics to
+// number where the largest peak is so few bins up that every other place is
+// near a multiple of it, and strong peaks lie between the multiples: the
+// lobes of that burst's 11.6 kHz read "H1", "", "H3", "", "H4".
 // TRLC-LINKS: REQ-DSO-216
-func resolvedHarmonics(ps []Peak, rbwHz float64) THD {
+func resolvedHarmonics(ps []Peak, rbwHz, binHz float64) THD {
 	first := -1
 	for i, p := range ps {
-		if p.Freq >= rbwHz && (first < 0 || p.DB > ps[first].DB) { //nolint:gosec // first is an index of ps once set
+		if p.Freq >= rbwHz && (first < 0 || p.DB > ps[first].DB) {
 			first = i
 		}
 	}
-	if first < 0 {
-		none := THD{Fund: -1, Pct: math.NaN(), DB: math.NaN()}
-		for i := range ps {
-			ps[i].Harm = 0
+	if first >= 0 {
+		thd := anaHarmonics(ps, ps[first].Freq)
+		if ps[first].Freq >= harmBins*binHz || !slices.ContainsFunc(ps, func(p Peak) bool {
+			return p.Harm == 0 && p.Freq > ps[first].Freq && p.DB > ps[first].DB-harmStrongDB
+		}) {
+			return thd
 		}
-		return none
 	}
-	return anaHarmonics(ps, ps[first].Freq)
+	for i := range ps {
+		ps[i].Harm = 0
+	}
+	return THD{Fund: -1, Pct: math.NaN(), DB: math.NaN()}
 }
+
+// A peak is a harmonic within 1.5 bins of a multiple: of a fundamental under
+// harmBins bins that is a quarter of all places and more. harmStrongDB under
+// the fundamental at most, a peak between the multiples is of the signal.
+const (
+	harmBins     = 12
+	harmStrongDB = 12
+)
 
 // belowRBW marks a peak nearer DC than the spectrum resolves.
 const belowRBW = "< RBW"
@@ -587,7 +602,8 @@ func (c *Controller) specZoom(s *sv) bool {
 func specCaption(s *sv, t texts, kind string, sp framecalc.Spec, floor float64) string {
 	rbw := t.q(sp.RBWHz, "Hz")
 	if s.viewMode == viewSpectrogram && sp.N >= 2*framecalc.RowFFT { // a row a 2048-point stretch of the record
-		rbw += " (rows " + t.q(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz") + ")"
+		row := t.q(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz")
+		rbw += choose(t.frame, " · rows "+row, " (rows "+row+")") // a line may end before a fact, not inside a bracket
 	}
 	if t.frame {
 		lvl := fixed(floor, 0)

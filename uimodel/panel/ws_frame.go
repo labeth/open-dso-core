@@ -43,14 +43,15 @@ type anaState struct {
 	g         geom
 
 	// BUS
-	res     decode.Result // the frame's decode
-	resOK   bool
-	live    []Packet // this frame's packets (complete and cut)
-	list    PacketList
-	listKey string
-	rawKey  string // the bus settings whose live view was too coarse: sampled frames leased (busRawFrames)
-	rawNo   string // the bus settings whose full-rate records were too coarse as well
-	rawFull string // the bus settings whose decimated records were too coarse: the full rate
+	res      decode.Result // the frame's decode
+	resOK    bool
+	live     []Packet // this frame's packets (complete and cut)
+	list     PacketList
+	listKey  string
+	listSpan float64 // the longest running capture the list took since it began, seconds (+Inf: the stopped record)
+	rawKey   string  // the bus settings whose live view was too coarse: sampled frames leased (busRawFrames)
+	rawNo    string  // the bus settings whose full-rate records were too coarse as well
+	rawFull  string  // the bus settings whose decimated records were too coarse: the full rate
 	// the lease's reason, proved again as time goes by (leaseRetry)
 	rawJudged string        // the settings rawWait is of
 	rawPointS float64       // the live view's points then, seconds apart

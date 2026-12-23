@@ -189,6 +189,9 @@ func (c *Controller) stabFrame(a *anaState, s *sv, f *sample.Frame) {
 	if k := stabKey(s); k != a.stabKey {
 		a.stabKey, a.stabLows, a.stabHighs, a.stabRes, a.stabFed = k, nil, nil, nil, frameKey{}
 	}
+	if staleFrame(s, f) {
+		return
+	}
 	now := c.now()
 	if d := now.Sub(a.stabAt); a.stabLows != nil && d >= 0 && d < stabEvery {
 		return // tested a moment ago
@@ -366,6 +369,10 @@ func (c *Controller) stackProgress(f *sample.Frame) bool {
 		c.mu.Unlock()
 		c.stackCancel("Master stopped: the acquisition was changed", true)
 		return false
+	}
+	if st.Running && otherCapture(&st, f) {
+		c.mu.Unlock()
+		return false // an average of before the master's settings
 	}
 	if f.Seq != sk.seq0 {
 		sk.frames++

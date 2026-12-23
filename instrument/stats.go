@@ -13,6 +13,10 @@ package instrument
 type Stats struct {
 	Counter *CounterReading `json:"counter,omitempty"`
 
+	// CaptureGen is the wanted state's (State.CaptureGen), 0 from an engine
+	// that keeps none.
+	CaptureGen uint64 `json:"-"`
+
 	Frames        uint64  `json:"frames"`                  // FSM heartbeat: +1 per loop iteration, publish or not
 	Coherent      uint64  `json:"coherent"`                // frames that latched+drained coherently
 	Published     uint64  `json:"published"`               // frames handed to the arena

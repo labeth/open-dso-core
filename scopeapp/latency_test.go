@@ -5,6 +5,7 @@ package scopeapp
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/hal/halfake"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
+	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/panel"
 )
 
@@ -203,4 +205,65 @@ func TestAStopEndsTheDisplaysHold(t *testing.T) {
 func paced(env *Env) bool {
 	_, display := env.cycle.Pacing()
 	return display > 0
+}
+
+// A setting changed while the owner loop holds a capture for the display
+// makes the frame on its way one of the settings before, which the panel's
+// readers skip: the display takes it all the same, so the hold ends and a
+// picture of the new settings follows, time after time.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-135, REQ-DSO-008
+func TestAChangeInTheHoldIsShown(t *testing.T) {
+	scr := &shownScreen{canvas: render.NewImage565(&render.Metrics800x480)}
+	ctx, cancel := context.WithCancel(t.Context())
+	envc, done := make(chan *Env, 1), make(chan error, 1)
+	var env *Env
+	var drawn, stale atomic.Uint64 // the settings of the last picture's frame; pictures of older ones
+	ready := make(chan struct{})
+	get := func() *Env { <-ready; return env }
+	go func() {
+		done <- Run(ctx, halfake.New(halfake.Config{}), Options{
+			Logf: t.Logf, Product: "test", Defaults: defaults,
+			Started: func(e *Env) { envc <- e },
+			Display: Display{
+				Open: func() (Screen, error) { return scr, nil }, Engine: pacedEngine{get},
+				OnFrame: func(f *sample.Frame, _ *render.HUD) {
+					if f.CaptureGen != get().Model.Snapshot().CaptureGen {
+						stale.Add(1)
+					}
+					drawn.Store(f.CaptureGen)
+				},
+			},
+		})
+	}()
+	env = <-envc
+	close(ready)
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	waitFor(t, "pictures of a paced scope", func() bool { return len(scr.pictures()) > 5 && paced(env) })
+	for i := range 40 {
+		time.Sleep(time.Duration(i*7%50) * time.Millisecond) // anywhere in the hold
+		n, was := len(scr.pictures()), env.Model.Snapshot().CaptureGen
+		_ = env.Model.Change(func(st *instrument.State) error {
+			if i%2 == 0 {
+				st.TimeDivS = map[bool]float64{true: 1e-3, false: 5e-4}[st.TimeDivS == 5e-4]
+			} else {
+				st.Channels[0].VoltsDiv = 3 - st.Channels[0].VoltsDiv
+			}
+			return nil
+		})
+		gen := env.Model.Snapshot().CaptureGen
+		if gen == was {
+			t.Fatal("the change moved no generation")
+		}
+		start := time.Now()
+		waitFor(t, "picture of the new settings", func() bool { return drawn.Load() == gen && len(scr.pictures()) > n })
+		if d := time.Since(start); d > time.Second {
+			t.Errorf("change %d: shown after %v", i, d)
+		}
+	}
+	t.Logf("%d pictures of a frame from before a change", stale.Load())
 }

@@ -76,9 +76,11 @@ type HALCycle struct {
 	from    hal.RecordID          // the record every read must be of (halstopped.go); zero: the newest
 	lastRaw time.Time             // when a live picture was last read as samples (liveEnvelope)
 	eresLen int                   // the boxcar a board that filters nothing gets in software (haleres.go)
-	gate    *Liveness             // AUTO's rule for a protocol or zone trigger the board runs; nil: none (Liveness)
-	gates   [2]Liveness           // the protocol trigger's, the zones'
-	pubAt   time.Time             // when the newest frame was published
+	basis   basisMemo
+	match   matchMove   // where the last serial trigger's point was moved to (placeTrigger)
+	gate    *Liveness   // AUTO's rule for a protocol or zone trigger the board runs; nil: none (Liveness)
+	gates   [2]Liveness // the protocol trigger's, the zones'
+	pubAt   time.Time   // when the newest frame was published
 
 	quietAcq bool          // the board shares its core with the display (halpace.go)
 	quiet    sync.RWMutex  // held while the owner reads a record, on such a board
@@ -386,10 +388,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	c.condition(f)
 	c.learn(f)
 	c.learnSerial(f, st.Triggered && !forced)
-	placed := forced || c.placeEdge(f, false)
-	if st.Triggered && !forced {
-		c.placeMatchStart(f)
-	}
+	placed := c.placeTrigger(f, false, forced)
 	if c.avg.on {
 		if c.reduces() {
 			sortPairs(f)
@@ -401,7 +400,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		c.gate.Reset()
 	}
 	if c.cfg.Mask != nil {
-		_, v.MaskStop = c.cfg.Mask.Test(f, c.posFrac(), c.cur.Mode == hal.Average, maskBasisOf(c.cur, c.cfg.Mask.Channel()))
+		_, v.MaskStop = c.cfg.Mask.Test(f, c.posFrac(), c.cur.Mode == hal.Average, c.maskBasis())
 	}
 	if b := c.cfg.Bode; b != nil && b.Armed() {
 		b.Frame(sample.View8Frame(f), c.voltsDiv)
@@ -647,7 +646,7 @@ func (c *HALCycle) Publish(f *sample.Frame, v Verdict, publish bool) {
 		return
 	}
 	c.seq++
-	f.Seq = c.seq
+	f.Seq, f.CaptureGen = c.seq, c.cur.CaptureGen
 	c.pubAt = time.Now()
 	c.mu.Lock()
 	c.latest, c.fresh, c.latestAt = f, true, c.pubAt

@@ -247,7 +247,11 @@ func (w *walk) mask() {
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
 func (w *walk) reading() {
 	b := w.on(func(v *wsview.View) bool { return v.Sheet == nil && v.Confirm == nil && v.Bus != nil && !v.Bus.Off }).Bus
-	b.Caption = pick(w.r, "5 packets", "128 packets") + pick(w.r, "", " · reading sampled records to decode", " · reading full records to decode")
+	b.Caption = pick(w.r, "5 packets", "128 packets")
+	b.Facts = slices.DeleteFunc(slices.Clone(b.Facts), func(f wsview.Fact) bool { return f.Name == "Decodes" })
+	if reads := pick(w.r, "", "sampled records", "full records"); reads != "" {
+		b.Facts = append(b.Facts, wsview.Fact{Name: "Decodes", Value: reads})
+	}
 }
 
 // states are what a picture may show that the walk must have shown.
@@ -262,7 +266,7 @@ var states = map[string]func(h *render.HUD) bool{
 	},
 	"the view list": func(h *render.HUD) bool { return h.UI.Keys != nil && h.UI.Keys.Title == "VIEW" },
 	"records read to decode": func(h *render.HUD) bool {
-		return h.UI.Bus != nil && strings.Contains(h.UI.Bus.Caption, "records to decode")
+		return h.UI.Bus != nil && slices.ContainsFunc(h.UI.Bus.Facts, func(f wsview.Fact) bool { return f.Name == "Decodes" })
 	},
 	"afterglow": func(h *render.HUD) bool {
 		return h.Persist && h.ViewMode == 0 && h.UI.Sheet == nil && h.UI.Confirm == nil

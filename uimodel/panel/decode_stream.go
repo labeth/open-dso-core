@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -60,8 +61,21 @@ const streamDecodeWait = 1500 * time.Millisecond
 // UART at 500us/div). Starting can load an FPGA image, so it runs off the
 // panel goroutine. A stream still running (the stop setting changed, or the
 // bus) ends first; a start superseded meanwhile gives way to the newer one.
+// The levels are read once two captures agree on them (settledDecode).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-222, REQ-DSO-228
 func (c *Controller) startStream() {
+	c.mu.Lock()
+	c.streamQuiet = quietStream{}
+	c.mu.Unlock()
+	c.runStream(false)
+}
+
+// runStream is startStream. again: the stream under way read nothing, and
+// starts again on levels read afresh (checkStream) - on the ones it had where
+// the captures hold nothing of the bus either: it may be waiting for a rare
+// message.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-222, REQ-DSO-228
+func (c *Controller) runStream(again bool) {
 	c.mu.Lock()
 	s, trig, value := c.stream, c.decTrig, c.decValue
 	c.streamList, c.streamTop = false, -1 // a new stream shows its live tail
@@ -82,6 +96,19 @@ func (c *Controller) startStream() {
 		if d := t0.Sub(queued); d > 50*time.Millisecond {
 			c.logf("panel: stream: waited %v to start", d.Round(time.Millisecond))
 		}
+		// a stream that read nothing is no proof of the capture it took its
+		// levels from: what comes now is
+		was := s.Snapshot()
+		after, fresh := uint64(0), again || was.Units == 0 && (was.State == streamwire.Streaming || was.State == streamwire.Stopped)
+		if fresh {
+			after = c.frameSeq()
+		}
+		read := func() (decode.Result, float64, bool) {
+			st := c.eng.Snapshot()
+			return c.decodeOnScreenIf(func(f *sample.Frame) bool {
+				return searchable(f) && (after == 0 || f.Seq > after) && !otherCapture(&st, f)
+			})
+		}
 		if s.Active() { // started again: the image it runs on stays for the next
 			if h, ok := c.eng.(interface {
 				HoldDecodedImage(context.Context) error
@@ -94,36 +121,24 @@ func (c *Controller) startStream() {
 			}
 			stopWait(s)
 		}
-		res, sampleS, ok := c.decodeOnScreen()
-		if !ok && !c.eng.Snapshot().Running { // a stopped stream's record decodes with other settings
-			c.eng.SetRunning(true)
-		}
-		if !ok {
-			all := func(*sample.Frame, bool) bool { return true }
-			l := c.detectWith(true, false, all, c.decodeOnScreen, decimatedWait)
-			res, sampleS, ok = l.res, l.sampleS, l.found
-		}
-		// the frame on screen may hold none of a sparse bus's frames (AUTO's
-		// liveness frame between an SD card's commands): the next ones, a
-		// moment longer, before the stream is refused
-		for end := time.Now().Add(streamDecodeWait); !ok && time.Now().Before(end) && c.streaming() && current(); {
-			seq := c.frameSeq()
-			for next := time.Now().Add(400 * time.Millisecond); c.frameSeq() == seq && time.Now().Before(next) && current(); {
-				time.Sleep(20 * time.Millisecond)
-			}
-			res, sampleS, ok = c.decodeOnScreen()
-		}
+		res, sampleS, ok := c.streamDecode(fresh, read, current)
 		sv := c.snap()
 		name := busName(sv.decProto, sv.decBaud, sv.decChA, sv.decChB, sv.decCPOL, sv.decCPHA)
 		c.logf("panel: stream: %s read in %v", name, time.Since(t0).Round(time.Millisecond))
 		if !c.streaming() || !current() {
 			return // Stream went off, or decode did, or a newer start runs
 		}
-		if !ok {
+		p, err := engine.ParamsFromDecode(c.serialBus(engine.SerialParams{Addr: -1, RW: 2}), res, sampleS)
+		c.mu.Lock()
+		if again && !ok {
+			p, err = c.streamP, nil
+		}
+		c.streamP, c.streamQuiet.unseen = p, again && !ok
+		c.mu.Unlock()
+		if !ok && !again {
 			s.Refuse(c.noBusNote("no " + name + " decoded on screen"))
 			return
 		}
-		p, err := engine.ParamsFromDecode(c.serialBus(engine.SerialParams{Addr: -1, RW: 2}), res, sampleS)
 		if err != nil {
 			s.Refuse(err.Error())
 			return
@@ -163,6 +178,138 @@ func (c *Controller) startStream() {
 			c.logf("panel: stream: %v", err)
 		}
 	})
+}
+
+// streamDecode is the decode a stream's levels are read from: of the capture
+// on screen (fresh: of the next ones), else of a sampled record, else of one
+// of the captures that come in streamDecodeWait, once its levels have settled.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-222, REQ-DSO-228
+func (c *Controller) streamDecode(fresh bool, read AutoSource, current func() bool) (decode.Result, float64, bool) {
+	if fresh {
+		c.eng.SetRunning(true)
+	}
+	res, sampleS, ok := read()
+	if !ok && !c.eng.Snapshot().Running { // a stopped stream's record decodes with other settings
+		c.eng.SetRunning(true)
+	}
+	if !ok {
+		all := func(*sample.Frame, bool) bool { return true }
+		l := c.detectWith(true, false, all, read, decimatedWait)
+		res, sampleS, ok = l.res, l.sampleS, l.found
+	}
+	// the frame on screen may hold none of a sparse bus's frames (AUTO's
+	// liveness frame between an SD card's commands): the next ones, a
+	// moment longer, before the stream is refused
+	for end := time.Now().Add(streamDecodeWait); !ok && time.Now().Before(end) && c.streaming() && current(); {
+		seq := c.frameSeq()
+		for next := time.Now().Add(400 * time.Millisecond); c.frameSeq() == seq && time.Now().Before(next) && current(); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		res, sampleS, ok = read()
+	}
+	if ok {
+		res, sampleS = c.settledDecode(res, sampleS, read, current)
+	}
+	return res, sampleS, ok
+}
+
+// streamSettle is the least time between the two captures a stream's levels
+// are read from: a scope just started, or its offset just set, captures while
+// the analog path still moves. A clock line was 42 codes high in the first
+// capture of a restarted SDS1000CML+ and in place 0.2 s later; the threshold
+// read off that capture lay above the line, and the stream read nothing for
+// as long as it ran. streamSettleMax bounds the wait, streamCodes is how far
+// two thresholds of a settled line lie apart at most.
+const (
+	streamSettle    = 150 * time.Millisecond
+	streamSettleMax = 2 * time.Second
+	streamCodes     = 4
+)
+
+// settledDecode is the decode (res at sampleS, read off the capture on
+// screen) once one of a capture streamSettle later slices the lines at the
+// same level. The captures of a stopped scope, and of one waiting for a
+// trigger, do not come: it is the one there is.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
+func (c *Controller) settledDecode(res decode.Result, sampleS float64, read AutoSource, current func() bool) (decode.Result, float64) {
+	for end := time.Now().Add(streamSettleMax); time.Now().Before(end) && c.eng.Snapshot().Running; {
+		time.Sleep(streamSettle)
+		// the second capture published since is taken after it: the next one
+		// may have waited in the pipeline as long as the lines moved
+		for seq, last := c.frameSeq(), time.Now().Add(freshWait); c.frameSeq() < seq+2; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(last) || !current() {
+				return res, sampleS
+			}
+		}
+		r, dt, ok := read()
+		if !ok {
+			continue // a capture between two messages
+		}
+		same := math.Abs(r.Thr-res.Thr) <= streamCodes
+		if res, sampleS = r, dt; same {
+			break
+		}
+	}
+	return res, sampleS
+}
+
+// quietStream is what checkStream knows of a stream that has read nothing.
+type quietStream struct {
+	tries  int  // how often its levels were read again
+	unseen bool // the captures of the last time held nothing of the bus
+}
+
+// streamQuietAfter is how long a stream reads nothing before its levels are
+// read again, a time for each try: a capture between the tries is a moment
+// the stream does not see.
+var streamQuietAfter = [...]time.Duration{3 * time.Second, 10 * time.Second, 30 * time.Second}
+
+// checkStream reads the levels of a stream again that runs and has read not
+// one unit: the levels moved since it started, or were read too early. A
+// line the hardware counter finds still is waited for instead. The panel
+// goroutine calls it every tick.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) checkStream() {
+	if !c.streaming() {
+		return
+	}
+	c.mu.Lock()
+	s, q, chs := c.stream, c.streamQuiet, [2]int{c.decChA, c.decChB}
+	two := framecalc.TwoLine(c.decProto)
+	c.mu.Unlock()
+	v := s.Snapshot()
+	if v.State != streamwire.Streaming || v.Units > 0 || q.tries >= len(streamQuietAfter) || v.Elapsed < streamQuietAfter[q.tries] {
+		return
+	}
+	if k := c.eng.Snapshot().Counter; k != nil && k.Valid && !(k.FreqHz > 0) && (k.Source == chs[0] || two && k.Source == chs[1]) {
+		return
+	}
+	c.mu.Lock()
+	c.streamQuiet.tries++
+	c.mu.Unlock()
+	c.logf("panel: stream: no unit in %v: its levels are read again", v.Elapsed.Round(time.Millisecond))
+	c.runStream(true)
+}
+
+// noteQuiet says in v why a stream under way shows nothing, once it has had
+// the time to.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) noteQuiet(v *streamwire.View) {
+	if v.State != streamwire.Streaming || v.Units > 0 || v.Note != "" {
+		return
+	}
+	c.mu.Lock()
+	q := c.streamQuiet
+	name := protoName(c.decProto)
+	c.mu.Unlock()
+	switch {
+	case q.unseen:
+		v.Note = "The captures show no " + name + " either: the stream waits for the bus"
+	case q.tries > 0:
+		v.Note = "The captures decode, the stream reads nothing: levels read again"
+	case v.Elapsed >= 2*time.Second:
+		v.Note = "Nothing read yet: the levels are checked in a moment"
+	}
 }
 
 // streamImageNote says why a stream of proto at rate baud takes seconds to
@@ -649,7 +796,9 @@ func (c *Controller) StreamStatus() (streamwire.View, bool) {
 	if !on {
 		return streamwire.View{}, false
 	}
-	return s.Snapshot(), true
+	v := s.Snapshot()
+	c.noteQuiet(&v)
+	return v, true
 }
 
 // StreamLines reads the decoded stream's transcript from absolute line from,

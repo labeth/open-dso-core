@@ -240,7 +240,7 @@ func TestSpectrogramCaptionNamesTheRowRBW(t *testing.T) {
 	c.mu.Lock()
 	c.viewMode = viewSpectrogram
 	c.mu.Unlock()
-	want := "RBW " + qty(sp.RBWHz, "Hz", 3) + " (rows " + qty(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz", 3) + ")"
+	want := "RBW " + qty(sp.RBWHz, "Hz", 3) + " · rows " + qty(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz", 3)
 	if v := c.View().Spec; sp.N < 2*framecalc.RowFFT || !strings.Contains(v.Caption, want) {
 		t.Fatalf("spectrogram caption %q, want %q (N %d)", v.Caption, want, sp.N)
 	}

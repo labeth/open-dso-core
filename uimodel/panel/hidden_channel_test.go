@@ -170,3 +170,55 @@ func TestChannelUsesNamesEveryReader(t *testing.T) {
 		}
 	}
 }
+
+// notKeeping is an engine over a board that captures only what is shown.
+type notKeeping struct{ Engine }
+
+// TRLC-LINKS: REQ-DSO-300
+func (e notKeeping) ChannelUse(ch int) (string, bool) {
+	why, _ := e.Engine.ChannelUse(ch)
+	return why, false
+}
+
+// On a board that does not capture a hidden channel the key's notice says
+// what stops with it, and the readers know that it is not captured.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-212
+func TestHiddenChannelNotKeptIsSaid(t *testing.T) {
+	c, _, _ := halRig(t, 2)
+	c.eng = notKeeping{c.eng}
+	_ = c.setDecProto(framecalc.ProtoSPI)
+	c.chanKey(1)
+	if n := c.View().Notice; n != "CH2 off, bus decode stops" {
+		t.Errorf("notice %q", n)
+	}
+	if s := c.snap(); s.captured[1] || !s.captured[0] {
+		t.Errorf("captured %v", s.captured)
+	}
+}
+
+// The state is read for every picture, a hidden channel's use with it: that
+// is worked out once for a state, and follows the next change.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-416
+func TestChannelUseIsWorkedOutOnceAState(t *testing.T) {
+	c, m, _ := halRig(t, 4)
+	c.chanKey(1)
+	c.ReadState()
+	if n := LeastAllocs(c.ReadState); n != 0 {
+		t.Errorf("reading the state with CH2 off allocates %g times", n)
+	}
+	if s := c.snap(); s.captured[1] {
+		t.Error("CH2 is off and nothing reads it, yet it counts as captured")
+	}
+	_ = c.setDecProto(framecalc.ProtoSPI)
+	c.syncUses()
+	if s := c.snap(); !s.captured[1] {
+		t.Error("the decoder reads CH2, which does not count as captured")
+	}
+	_ = m.Change(func(st *instrument.State) error { st.Uses = nil; return nil })
+	if why, on := c.eng.ChannelUse(1); why != "" || on {
+		t.Errorf("no reader left: %q, %v", why, on)
+	}
+	if why, on := c.eng.ChannelUse(4); why != "" || on {
+		t.Errorf("a channel the scope has not: %q, %v", why, on)
+	}
+}

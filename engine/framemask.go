@@ -8,30 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/labeth/open-dso-core/hal"
-	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 )
-
-// MaskBasis is what a frame was captured with beyond its scale and its
-// timebase: a mask compares with frames of the event and the coupling it was
-// first compared with.
-type MaskBasis struct {
-	Type     instrument.TrigType
-	Source   hal.Source
-	Slope    hal.Slope
-	Coupling hal.Coupling // the tested channel's
-}
-
-// maskBasisOf is state s's basis for a mask on channel ch.
-// TRLC-LINKS: REQ-DSO-014
-func maskBasisOf(s instrument.State, ch int) MaskBasis {
-	b := MaskBasis{Type: s.Trigger.Type, Source: s.Trigger.Source(), Slope: s.Trigger.Slope()}
-	if ch >= 0 && ch < len(s.Channels) {
-		b.Coupling = s.Channels[ch].Coupling
-	}
-	return b
-}
 
 // FrameMask is the envelope mask test run in software on the frames a
 // HAL cycle reads, for a board whose hardware has no mask comparison: the
@@ -225,7 +203,7 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 	}
 	// another vertical scale or offset, or coupling: the codes moved under the
 	// mask; another trigger event: other times stand at its columns
-	if !fits || tr.Scale != x.scale || basis != x.basis {
+	if !fits || tr.Scale != x.scale || !basis.Equal(x.basis) {
 		x.skip.Add(1)
 		return false, false
 	}

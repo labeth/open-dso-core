@@ -1346,23 +1346,25 @@ func TestHDViewBesideTheAnalysis(t *testing.T) {
 	for _, f := range fs {
 		r.show(f)
 	}
-	done := make(chan struct{})
+	stop, begun, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := range 40 {
+		for i := 0; ; i++ {
 			r.c.OnFrame(fs[i%2])
 			r.c.SheetSet("time.zoom", nil, []string{"Off", "10x"}[i%2])
+			if i == 0 {
+				close(begun)
+			}
+			select {
+			case <-stop:
+				return
+			default:
+			}
 		}
 	}()
-	for i := 0; ; i++ {
-		select {
-		case <-done:
-			if i == 0 {
-				t.Error("no view was filled meanwhile")
-			}
-			return
-		default:
-		}
+	defer func() { close(stop); <-done }()
+	<-begun
+	for i := range 60 {
 		r.u.Frame, r.u.Drawer = fs[i%2], []string{hdDrawBus, hdDrawTime, ""}[i%3]
 		r.c.HDView(&r.v, &r.u)
 		checkView(t, "beside", &r.v)
