@@ -152,3 +152,16 @@ type Recogniser interface {
 	// still on the glass gives nothing until it lands again.
 	Reset(now time.Time, out []Event) []Event
 }
+
+// Source gives a board's fingers as contacts. Their times are those of the
+// touch controller's driver, which may be handed on late: whoever feeds a
+// Recogniser takes what waits before each Tick, or a tap that waits would be
+// given an end before its landing. A finger at rest reports nothing.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
+type Source interface {
+	// Wake has a value when contacts wait.
+	Wake() <-chan struct{}
+	// Take moves waiting contacts to dst, in their order, and returns how many.
+	// reset: before these some were lost, ends among them; call Reset first.
+	Take(dst []Contact) (n int, reset bool)
+}

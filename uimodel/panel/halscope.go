@@ -5,6 +5,7 @@ package panel
 import (
 	"math"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -26,6 +27,27 @@ type HALScope struct {
 	bode    *engine.Bode // the frequency response the owner loop measures (engine.HALConfig.Bode)
 	sound   SoundSource  // the owner loop's audio stream; nil: the board streams none
 	cycle   CycleSource  // the owner loop's cycle; nil: none attached
+
+	ranges struct { // the analog ranges' zooms as last looked up (halAnalog.zoomNow)
+		sync.Mutex
+		at [maxChans]rangeZoom
+	}
+	levels struct { // the trigger level as last looked up (level)
+		sync.Mutex
+		of *hal.TrigStage // the stages it was read from, kept so that no other take their place
+		tt instrument.TrigType
+		v  float64
+	}
+}
+
+// rangeZoom is a channel's step on the board's ladder, and what the ladder
+// was read for: the wanted state's generation, the channel wanted and the one
+// applied.
+type rangeZoom struct {
+	made          bool
+	gen           uint64
+	want, applied hal.Channel
+	zoom          float64
 }
 
 // SoundSource is the owner loop's audio stream over the board's stream
@@ -261,12 +283,36 @@ func (e halEngine) LeaseDecodeView(d time.Duration) { e.LeaseRawFor("", d) }
 
 // channel is channel ch of the wanted state, ok false past the scope's.
 // TRLC-LINKS: REQ-DSO-135
-func (s *HALScope) channel(ch int) (hal.Channel, bool) {
-	st := s.m.State()
-	if ch < 0 || ch >= len(st.Channels) {
-		return hal.Channel{}, false
-	}
-	return st.Channels[ch], true
+func (s *HALScope) channel(ch int) (c hal.Channel, ok bool) {
+	s.m.View(func(st *instrument.State) {
+		if ch >= 0 && ch < len(st.Channels) {
+			c, ok = st.Channels[ch], true
+		}
+	})
+	return c, ok
+}
+
+// level is the wanted trigger level at the tip. Looking it up copies the
+// type's configuration, and every picture asks: it is looked up once for each
+// configuration, which the Model replaces whole and never edits in place.
+// TRLC-LINKS: REQ-DSO-098, REQ-DSO-416
+func (s *HALScope) level() (v float64) {
+	l := &s.levels
+	s.m.View(func(st *instrument.State) {
+		tt := st.Trigger.Type
+		c := st.Trigger.Running()
+		if len(c.Stages) == 0 {
+			v = st.Trigger.LevelV()
+			return
+		}
+		l.Lock()
+		defer l.Unlock()
+		if of := &c.Stages[0]; l.of != of || l.tt != tt {
+			l.of, l.tt, l.v = of, tt, st.Trigger.LevelV()
+		}
+		v = l.v
+	})
+	return v
 }
 
 // setChannel stages an edit of channel ch.
@@ -289,7 +335,10 @@ type halAnalog struct{ s *HALScope }
 
 // Channels is the scope's channel count: the instrument state's.
 // TRLC-LINKS: REQ-DSO-135
-func (a halAnalog) Channels() int { return len(a.s.m.State().Channels) }
+func (a halAnalog) Channels() (n int) {
+	a.s.m.View(func(st *instrument.State) { n = len(st.Channels) })
+	return n
+}
 
 // ChannelOn reports whether channel ch is on in the instrument state.
 // TRLC-LINKS: REQ-DSO-135
@@ -326,8 +375,15 @@ func (a halAnalog) Ladder(ch int) []hal.Step {
 // TRLC-LINKS: REQ-DSO-015
 func (a halAnalog) step(ch int, tip float64) (hal.Step, bool) {
 	var best hal.Step
-	found := false
-	for _, st := range a.Ladder(ch) {
+	c, found := a.s.channel(ch)
+	if !found {
+		return best, false
+	}
+	found = false
+	fe := a.s.b.FrontEnd()
+	k := probeOf(c) / probeOf(fe.Get(ch))
+	for _, st := range fe.Ladder(ch) { // Ladder's steps, without its copy
+		st.VoltsDiv, st.Zoom = st.VoltsDiv*k, max(st.Zoom, 1)
 		if !found || math.Abs(math.Log(st.VoltsDiv/tip)) < math.Abs(math.Log(best.VoltsDiv/tip)) {
 			best, found = st, true
 		}
@@ -364,11 +420,28 @@ func (a halAnalog) VdivV(ch int) float64 {
 // range.
 // TRLC-LINKS: REQ-DSO-015
 func (a halAnalog) RangeV(ch int) float64 {
-	c, _ := a.s.channel(ch)
-	if st, ok := a.step(ch, c.VoltsDiv); ok {
-		return a.VdivV(ch) * st.Zoom
+	return a.VdivV(ch) * a.zoomNow(ch)
+}
+
+// zoomNow is the zoom of channel ch's step, 1 without a ladder. A board
+// builds its ladder anew for each question, and every picture asks this one,
+// so it is asked once for each state.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-416
+func (a halAnalog) zoomNow(ch int) float64 {
+	c, ok := a.s.channel(ch)
+	if !ok || ch >= maxChans {
+		return 1
 	}
-	return a.VdivV(ch)
+	k := rangeZoom{made: true, gen: a.s.m.Generation(), want: c, applied: a.s.b.FrontEnd().Get(ch)}
+	l := &a.s.ranges
+	l.Lock()
+	defer l.Unlock()
+	if k.zoom = l.at[ch].zoom; l.at[ch] != k {
+		st, _ := a.step(ch, c.VoltsDiv)
+		k.zoom = max(st.Zoom, 1)
+		l.at[ch] = k
+	}
+	return k.zoom
 }
 
 // OffsetReqV is channel ch's offset at the BNC.
@@ -496,14 +569,14 @@ func (l halLevels) SetTrigLevel(v float64, src int) float64 {
 // TrigLevelOrIn is the Model's level: it always holds one.
 // TRLC-LINKS: REQ-DSO-098
 func (l halLevels) TrigLevelOrIn(instrument.Stats, float64, int) float64 {
-	return l.s.m.State().Trigger.LevelV()
+	return l.s.level()
 }
 
 // StepTrigLevel moves the level n grid steps (positive raises it).
 // TRLC-LINKS: REQ-DSO-098
 func (l halLevels) StepTrigLevel(n, src int) float64 {
 	g := l.grid(src)
-	return l.SetTrigLevel(l.s.m.State().Trigger.LevelV()+float64(n)*g.Step, src)
+	return l.SetTrigLevel(l.s.level()+float64(n)*g.Step, src)
 }
 
 // TrigLevelGrid is the board's level grid at the tip.
@@ -520,7 +593,7 @@ func (l halLevels) TrigStepsV(n int) float64 {
 // SaveTrigLevel keeps the level's volts.
 // TRLC-LINKS: REQ-DSO-098
 func (l halLevels) SaveTrigLevel() instrument.TrigLevelSaved {
-	return instrument.TrigLevelSaved{Word: math.Float64bits(l.s.m.State().Trigger.LevelV()) + 1}
+	return instrument.TrigLevelSaved{Word: math.Float64bits(l.s.level()) + 1}
 }
 
 // SaveTrigLevelIn is SaveTrigLevel: the Model is the state.

@@ -24,6 +24,9 @@ type View struct {
 	Typeface int           // an index of design.Typefaces
 	Persist  time.Duration // how long a trace stays; 0: one picture
 	Seq      uint64        // the capture that is drawn; a Value with another is stale
+	Clock    string        // date and time, for the picture that is saved; "": the scope does not know them
+	Lit      string        // the target under a finger, "" none: it is drawn lit
+	FirstRun bool          // nothing was set yet and no signal seen: the plot offers Auto setup (FirstKey)
 
 	Run     Run
 	Trigger Trigger
@@ -38,6 +41,7 @@ type View struct {
 	Extra    Extra
 	Lines    []Line // maths and references that are on
 	Marks    []Mark // cursors, measurement marks, flags; grips of their own
+	Drag     Dragged
 
 	Drawer Drawer
 	Notice Notice
@@ -81,6 +85,7 @@ const (
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 type Run struct {
 	State RunState
+	Word  string // what to say for the state: "Auto setup"; "": the state's own word
 	Note  string // the line below: "Record held", "Single", what Busy does
 	Stale bool   // the traces are old: they and the readings dim together
 }
@@ -88,9 +93,10 @@ type Run struct {
 // Timebase is the head's time cell.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 type Timebase struct {
-	Div   Value // "time.tdiv"
-	Delay Value // "time.trig_pos", as seconds from the trigger to the centre
-	Roll  bool
+	Div    Value // "time.tdiv"
+	Delay  Value // "time.trig_pos", as seconds from the trigger to the centre
+	Zoomed Value // of the zoom's plot, "time.zoomed"; no ID: no zoom
+	Roll   bool
 }
 
 // StripCols is how many columns a miniature of the record has.
@@ -129,12 +135,13 @@ type Trigger struct {
 // State.On, once.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-410
 type Channel struct {
-	Label    string // the user's name for it; "": none
-	Scale    Value  // V/div
+	Scale    Value // V/div
 	Position Value
 	Ground   float64  // where zero volts are on the plot, in divisions
 	Coupling string   // "DC", "AC", "GND"
 	Probe    string   // "10×"
+	Probed   float64  // the probe factor of now over the record's; 0: the same
+	Limit    string   // the bandwidth limit, "20M"; "": none, or the scope has none
 	Readings [2]Value // places 1 and 2
 	Clipped  bool
 	Used     float64 // the share of the converter's range in use, 0 to 1
@@ -165,7 +172,8 @@ type Labelled struct {
 // Line is a trace that is no channel's: maths, a reference.
 // TRLC-LINKS: REQ-DSO-403
 type Line struct {
-	ID     string // "math", "ref1"
+	ID     string // "math", "ref1": its drawer's or its result's
+	Badge  string // "M", "R1": it has a tag at its zero, which can be tapped (GripsOf); "": another line of the same has it
 	Colour string // a token's name
 	Dashed bool
 	Ground float64    // its zero on the plot, in divisions
@@ -196,6 +204,19 @@ type Mark struct {
 	Colour   string     // a token's name
 	Active   bool       // the one that Adjust or a finger moves
 }
+
+// Dragged is what a finger moves on the plot now: its value stands beside it,
+// and a channel's trace is shown where it was, as one of View.Lines with the ID
+// GhostID.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-405
+type Dragged struct {
+	ID     string // the grip's; "": nothing is dragged
+	Value  Value
+	Colour string // a token's name
+}
+
+// GhostID is the Line that shows where a dragged trace was.
+const GhostID = "ghost"
 
 // UndoStep is a step as the list shows it.
 // TRLC-LINKS: REQ-DSO-407

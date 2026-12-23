@@ -14,6 +14,7 @@ package scopeapp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"runtime/debug"
@@ -97,6 +98,12 @@ type Options struct {
 	// the instrument state and the UI model, with its capabilities.
 	Web        func(env *Env) (webserver.Scope, error)
 	WebOptions []webserver.Option
+	// Touch puts the touch layout in place of the F-key interface, on a board
+	// whose screen is touch first: keys, knobs and fingers go to it (Env.HD),
+	// saved and copied pictures show it, and the page offers its drawers. It is
+	// asked once the board is up; Display.Touch may give it a screen of its
+	// own. nil: the interface there was.
+	Touch func(env *Env) panel.HDOptions
 
 	// Settings is how the setup is kept.
 	Settings Settings
@@ -177,6 +184,7 @@ type Env struct {
 	// cycle is the HAL owner loop's cycle (nil beside a scope's own owner).
 	cycle *engine.HALCycle
 	UI    *panel.Controller
+	HD    *panel.HD // the touch layout; nil without Options.Touch
 	SCPI  SCPI
 	// Setups is the setup memory the panel, SCPI and the web share (set
 	// after the settings are restored).
@@ -555,6 +563,13 @@ func buildUI(env *Env, o Options) error {
 		switch {
 		case panel.TouchFirst(env.Board.Profile()): // a touch screen and no F-keys
 			pc.SetTouchLayout(m)
+			if o.Touch != nil { // before the panel runs
+				hd, err := pc.EnableHD(o.Touch(env))
+				if err != nil {
+					return fmt.Errorf("scopeapp: %w", err)
+				}
+				env.HD = hd
+			}
 		case spec.Touch:
 			pc.SetTouchKeys(func(x, y int) string { return render.TouchKey(m, x, y) })
 		}
@@ -571,6 +586,15 @@ func startDisplay(env *Env, cfg Display, stop <-chan struct{}) (<-chan Screen, <
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		if env.HD != nil && cfg.Touch != nil {
+			out <- nil // it has no Screen
+			if scr, err := cfg.Touch(); err != nil {
+				env.Logf("display: disabled: %v", err)
+			} else {
+				env.display.runTouch(stop, scr)
+			}
+			return
+		}
 		open := cfg.Open
 		if open == nil {
 			open = func() (Screen, error) { return openBoardScreen(env.Board) }
@@ -582,6 +606,10 @@ func startDisplay(env *Env, cfg Display, stop <-chan struct{}) (<-chan Screen, <
 			return
 		}
 		out <- scr
+		if env.HD != nil {
+			env.display.runTouch(stop, plainTouch{scr})
+			return
+		}
 		env.display.run(stop, scr)
 	}()
 	return out, done
@@ -684,6 +712,9 @@ func buildWeb(env *Env, o Options) (webserver.Scope, error) {
 	cfg := scopeweb.Config{
 		Board: env.Board, Instrument: env.Model, Frames: env.Frames, Version: env.Version, Product: env.Name, UI: env.UI,
 		Setups: WebSetups{env.Setups}, Parts: WebParts(env), Screen: env.ScreenPNG,
+	}
+	if env.HD != nil {
+		cfg.Drawers = panel.NewTouchPage(env.UI, env.HD)
 	}
 	// A reply's serialisation waits out the owner's record reads on a board
 	// that shares its core, as a picture does.

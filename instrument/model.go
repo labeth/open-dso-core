@@ -49,6 +49,7 @@ type Model struct {
 
 	hardwareCounter CounterReading
 	haveCounter     bool
+	counterOut      *CounterReading // the copy the snapshots hand out
 }
 
 // FrameSource gives a reader the newest published frame: the engine's

@@ -34,6 +34,9 @@ func (c *Controller) Snapshot() (Display, wsview.View) {
 // F-keys, or for touch (touchView).
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) view(s *sv) wsview.View {
+	if h := c.hd.Load(); h != nil {
+		return h.shell(s)
+	}
 	if m := c.touchLayout(); m != nil {
 		return c.touchView(s, m)
 	}

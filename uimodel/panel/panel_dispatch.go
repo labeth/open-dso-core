@@ -47,6 +47,9 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 	c.pushLEDs()
 	tick := time.NewTicker(40 * time.Millisecond)
 	defer tick.Stop()
+	hdTick, hdStopTicks := c.hdTicks()
+	defer hdStopTicks()
+	hdContacts := c.hdContacts()
 	for {
 		select {
 		case <-stop:
@@ -62,6 +65,10 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 			}
 			c.Input(ev)
 			c.inputs.Add(1)
+		case <-hdContacts:
+			c.hd.Load().takeContacts()
+		case <-hdTick:
+			c.hd.Load().Tick()
 		case <-tick.C:
 			// Lamps follow engine-side changes (a SINGLE self-stopping, web/SCPI
 			// run toggles) within a tick, whatever the LCD render costs.
@@ -83,6 +90,10 @@ func (c *Controller) InputsDone() uint64 { return c.inputs.Load() }
 // goroutine (Run does).
 // TRLC-LINKS: REQ-DSO-135
 func (c *Controller) Input(ev hal.InputEvent) {
+	if h := c.hd.Load(); h != nil {
+		h.Input(ev)
+		return
+	}
 	switch ev.Kind {
 	case hal.KeyEvent:
 		key, _ := KeyName(ev.Key)

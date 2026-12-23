@@ -97,6 +97,8 @@ const (
 //     drawn by software on every board: no way is known to make the FPGA draw
 //     its plane from another place.
 //   - Bar is 48 px in Zoom (factor, Off) and 24 in FFT (span; no target).
+//   - An old record (State.Old) is drawn by software on every board, in the
+//     same places: it stays the same, so that one picture of it is enough.
 //   - Zoom changes Scope and Mask only. Bus and Measure need the rows for
 //     their list, and FFT has its own overview.
 //   - SplitRow is the screen row of the list's upper edge. Only Bus and
@@ -183,7 +185,7 @@ func (f *Frame) fpga(s State) {
 			return
 		}
 	}
-	if !s.OwnColours && (!s.Drawer || still || s.Board.NarrowPlane) {
+	if !s.OwnColours && !s.Old && (!s.Drawer || still || s.Board.NarrowPlane) {
 		f.Traces = ByFPGA
 	}
 }

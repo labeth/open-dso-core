@@ -18,7 +18,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/labeth/open-dso-core/scopeapp"
 	"github.com/labeth/open-dso-core/simdemo"
+	"github.com/labeth/open-dso-core/uimodel/panel"
+	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
 
 // TRLC-LINKS: REQ-DSO-298
@@ -27,15 +30,16 @@ func main() {
 	demoPath := flag.String("demo", "", "the scope's demo.json")
 	listen := flag.String("listen", "127.0.0.1:8090", "the address to serve on")
 	quiet := flag.Bool("quiet", false, "log only failures")
+	touch := flag.Bool("touch", false, "show the touch layout, on a scope whose screen is touch first")
 	flag.Parse()
-	if err := run(*profilePath, *demoPath, *listen, *quiet); err != nil {
+	if err := run(*profilePath, *demoPath, *listen, *quiet, *touch); err != nil {
 		fmt.Fprintln(os.Stderr, "dsodemo:", err)
 		os.Exit(1)
 	}
 }
 
 // TRLC-LINKS: REQ-DSO-298
-func run(profilePath, demoPath, listen string, quiet bool) error {
+func run(profilePath, demoPath, listen string, quiet, touch bool) error {
 	if profilePath == "" || demoPath == "" {
 		return errors.New("-profile and -demo are required")
 	}
@@ -59,6 +63,9 @@ func run(profilePath, demoPath, listen string, quiet bool) error {
 	}
 	var web http.Handler
 	o := simdemo.Options{Logf: logf, Version: "demo", Serve: func(h http.Handler) { web = h }}
+	if touch {
+		o.Touch = func(*scopeapp.Env) panel.HDOptions { return panel.HDOptions{Board: touchui.Board{FastTraces: true}} }
+	}
 	if _, _, err := simdemo.Start(ctx, profileYAML, d, o); err != nil {
 		return err
 	}

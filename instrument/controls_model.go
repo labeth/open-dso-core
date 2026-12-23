@@ -65,8 +65,11 @@ func (m *Model) Snapshot() Stats {
 	trig, bz, count := m.trig, m.busy, m.count
 	st.RateNote = m.rateNote
 	if m.haveCounter {
-		counter := m.hardwareCounter
-		st.Counter = &counter
+		if m.counterOut == nil || *m.counterOut != m.hardwareCounter { // a copy once a reading, not once a snapshot
+			counter := m.hardwareCounter
+			m.counterOut = &counter
+		}
+		st.Counter = m.counterOut
 	}
 	m.mu.Unlock()
 	st.Roll = run == Rolling

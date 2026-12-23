@@ -701,7 +701,7 @@ function keyView(v) {
 // stripFit makes the acquisition strip fit the window with whatever font the
 // system gives and whatever its controls show: it takes the first step at
 // which nothing passes the strip's end, the last being a second row
-// (design/base.css). A strip of more than two channels scrolls in itself.
+// (design/base.css).
 // TRLC-LINKS: REQ-DSO-308
 function stripFit() {
   const s = $("strip"), steps = ["fit1", "fit2", "fit3", "fit4"];

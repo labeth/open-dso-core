@@ -56,8 +56,8 @@ func TestAStateIsComparable(t *testing.T) {
 	}
 }
 
-// The contracts lean on nothing of this module, so that the panel, the
-// renderer and a board can all use them.
+// The contracts lean on nothing of this module but each other, so that the
+// panel, the renderer and a board can all use them.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-407
 func TestTheContractsImportNoOtherPackage(t *testing.T) {
 	for _, dir := range []string{".", "../gesture", "../history"} {
@@ -78,7 +78,7 @@ func TestTheContractsImportNoOtherPackage(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if strings.Contains(path, ".") {
+				if strings.Contains(path, ".") && (dir != "." || !strings.HasSuffix(path, "/uimodel/gesture")) {
 					t.Errorf("%s imports %s", name, path)
 				}
 			}

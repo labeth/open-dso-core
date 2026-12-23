@@ -132,7 +132,10 @@ type Controller struct {
 	// panel goroutine's alone.
 	touchM atomic.Pointer[render.Metrics]
 	tin    touchIn
-	logf   func(string, ...any)
+	// hd is the touch layout's controller (EnableHD; nil: another layout).
+	hdTaken hdTaken // the probes the record on the touch layout was taken with
+	hd      atomic.Pointer[HD]
+	logf    func(string, ...any)
 
 	tdivs      []float64
 	tdivIdx    int

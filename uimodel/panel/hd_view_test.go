@@ -915,7 +915,7 @@ func TestHDRunCell(t *testing.T) {
 	r.eng.set(func(st *instrument.Stats) { st.Running = true })
 	check("running", touchui.Running, "Triggered", false)
 	r.f.Status.Triggered = false
-	check("auto", touchui.Running, "Not triggered", false)
+	check("auto", touchui.Running, "No trigger", false)
 	r.eng.set(func(st *instrument.Stats) { st.Single, st.Norm = true, true })
 	check("single", touchui.Waiting, "Single", true)
 	if r.v.Trigger.Mode != "Single" {
@@ -1051,7 +1051,7 @@ func TestHDMaskVerdict(t *testing.T) {
 		if v.Mask.Phase != x.phase || v.Extra.Word != x.word || v.Extra.Bad != (x.word == "Failed") {
 			t.Errorf("%+v: %+v %+v", x, v.Mask.Phase, v.Extra)
 		}
-		if int(v.Extra.Values[0].Value.V) != x.pass+x.fail || int(v.Extra.Values[1].Value.V) != x.fail || v.Mask.Tested != uint64(x.pass+x.fail) {
+		if int(v.Extra.Values[0].Value.V) != x.fail || int(v.Extra.Values[1].Value.V) != x.pass || v.Mask.Tested != uint64(x.pass+x.fail) {
 			t.Errorf("%+v: counts %+v", x, v.Extra.Values)
 		}
 		if v.Extra.Values[0].Value.Digits < 9 {

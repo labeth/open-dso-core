@@ -28,6 +28,9 @@ type Display struct {
 	// the scope running without its display. nil: the board's framebuffer
 	// (hal.Display), none when it has none.
 	Open func() (Screen, error)
+	// Touch brings up the screen of the touch layout (Options.Touch), on the
+	// display goroutine; nil: what Open gives, software drawing it all.
+	Touch func() (TouchScreen, error)
 	// Engine is what the loop asks of the acquisition; nil: the board's
 	// (boardEngine): the profile's display cadence, and the pace forwarded
 	// to a board that shares its core with the display (PacedBoard).
@@ -182,6 +185,7 @@ type display struct {
 	// on the core's own UI over a HAL scope (zoomlease.go); nil where the
 	// scope's display hook leases it (Display.OnFrame) or nothing can.
 	lease viewLeaser
+	copy  touchCopy // of the touch layout
 }
 
 // newDisplay is the display of env with cfg.
@@ -253,6 +257,10 @@ func (d *display) Render(dst render.Canvas) {
 	fo := d.env.Frames
 	if pc := d.env.UI; pc != nil {
 		fo.WithFrame(pc.OnFrame)
+	}
+	if d.env.HD != nil {
+		d.touch(dst, true)
+		return
 	}
 	hud := d.hud()
 	fo.WithFrame(func(f *sample.Frame) {

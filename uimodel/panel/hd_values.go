@@ -5,10 +5,12 @@ package panel
 import (
 	"math"
 	"strings"
+	"sync"
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/measure"
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -192,6 +194,7 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 		d.partial = true
 		return
 	}
+	defer h.asTaken(ch)()
 	m := measureCh(&h.u.cache.couple, f, s, ch)
 	if m == nil {
 		return
@@ -469,6 +472,7 @@ func (h *hdFill) maths(win [2]float64) *hdMath {
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) voltTable(t *[256]float64, ch int) {
 	s := h.s
+	defer h.asTaken(ch)()
 	vpc := voltsPerCodeIn(h.f, s, ch)
 	shift, off := 0, s.offV[ch]*s.probe[ch]
 	if s.cpl[ch] == dsp.CoupleAC {
@@ -598,4 +602,172 @@ func hdFrameGeom(f *sample.Frame) geom {
 		valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS,
 		peak: f.Content == sample.PeakPairs, captureS: f.CaptureS,
 	}
+}
+
+// hdTaken remembers the probe factors at the time a record was first seen.
+type hdTaken struct {
+	mu    sync.Mutex
+	id    uint64
+	probe [maxChans]float64
+}
+
+// of gives the probe factors record f was taken with; now are the settings'.
+// TRLC-LINKS: REQ-DSO-403
+func (t *hdTaken) of(f *sample.Frame, now *[maxChans]float64) [maxChans]float64 {
+	id := f.ContentID
+	if id == 0 {
+		id = f.Seq
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id != t.id || t.probe[0] == 0 {
+		t.id, t.probe = id, *now
+	}
+	return t.probe
+}
+
+// probed is how many times more volts the probe factor of now makes of the
+// record than the one it was taken with.
+// TRLC-LINKS: REQ-DSO-403
+func (h *hdFill) probed(ch int) float64 {
+	if was, now := h.probe[ch], h.s.probe[ch]; was > 0 && now > 0 {
+		return now / was
+	}
+	return 1
+}
+
+// asTaken puts the scale and the offset the record states for channel ch in
+// place of the settings', until the function it gives is called: a held record
+// keeps its volts when a knob turns. A trace that states none was taken with
+// the settings of now.
+// TRLC-LINKS: REQ-DSO-403
+func (h *hdFill) asTaken(ch int) func() {
+	s := h.s
+	if h.u.Frame == nil || ch >= len(h.u.Frame.Traces) || !(h.probe[ch] > 0) {
+		return func() {}
+	}
+	t := &h.u.Frame.Traces[ch]
+	taken := math.Abs(t.Scale.PerCode) * t.CodesPerDiv
+	if !(taken > 0) {
+		return func() {}
+	}
+	vert, off := s.vert[ch], s.offV[ch]
+	s.vert[ch].vdiv, s.vert[ch].zoom, s.offV[ch] = taken/h.probe[ch], 1, t.Scale.OffsetV/h.probe[ch]
+	return func() { s.vert[ch], s.offV[ch] = vert, off }
+}
+
+// hdCursorInk is the cursors' colour.
+const hdCursorInk = "cursor"
+
+// hdKnownYear is the least year of a clock that was ever set.
+const hdKnownYear = 2024
+
+// hdRefBadges are the references' names on their tags.
+var hdRefBadges = [2]string{"R1", "R2"}
+
+// old reports that the record is not what the scope's hardware would draw: it
+// is an old one, which has to look old, or it is held while a scale, a position
+// or the time/div was turned. The trace must stand where the numbers say.
+// TRLC-LINKS: REQ-DSO-402, REQ-DSO-403, REQ-DSO-404
+func (h *hdFill) old() bool {
+	switch f := h.u.Frame; {
+	case h.v.Run.Stale:
+		return true
+	case h.f == nil || f == nil || h.s.st.Running:
+		return false
+	default:
+		if now := h.s.st.TdivSet(); h.g.tdivS > 0 && math.Abs(h.g.tdivS/now-1) > .01 {
+			return true
+		}
+		for ch := range min(h.s.nch, len(f.Traces)) {
+			k := &h.v.Channels[ch]
+			if zoom, shift := render.HDPlaced(&f.Traces[ch], k); h.v.State.On[ch] && (shift != 0 || zoom != math.Trunc(zoom) || zoom < 1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hdGhost is the trace of a channel as it was when a drag began.
+type hdGhost struct {
+	no        uint64
+	low, high []float32
+	window    [2]float64
+}
+
+// dragged fills what a finger moves on the plot: its value, and for a channel
+// the trace where it was.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-405
+func (h *hdFill) dragged() {
+	d := &h.u.dragged
+	if d.grip == "" || h.u.Print {
+		return
+	}
+	h.v.Drag = touchui.Dragged{ID: d.grip, Value: h.settingOf(d.row), Colour: d.colour}
+	if d.ch == 0 || h.f == nil || d.ch > min(len(h.f.Traces), len(h.u.Frame.Traces)) || !h.v.State.On[d.ch-1] || h.v.State.Zoom {
+		return
+	}
+	g := &h.u.cache.ghost
+	if g.no != d.no {
+		g.no, g.window = d.no, h.v.Window
+		g.low, g.high = g.low[:0], g.high[:0]
+		h.ghost(g, d)
+	}
+	if len(g.low) > 0 {
+		h.v.Lines = append(h.v.Lines, touchui.Line{
+			ID: touchui.GhostID, Colour: d.colour, Ground: d.from, Window: g.window, Low: g.low, High: g.high,
+		})
+	}
+}
+
+// ghost makes the columns of g from the record: its volts about the ground
+// there was.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-405
+func (h *hdFill) ghost(g *hdGhost, d *hdDragged) {
+	ch := d.ch - 1
+	k := h.v.Channels[ch]
+	k.Ground = d.from
+	zoom, shift := render.HDPlaced(&h.u.Frame.Traces[ch], &k)
+	codes := h.f.Codes8(ch)[:h.g.valid]
+	cpd := h.f.Traces[ch].CodesPerDiv8()
+	if len(codes) == 0 || !(cpd > 0) || k.Coupling != "DC" {
+		return
+	}
+	if k.Invert {
+		zoom = -zoom
+	}
+	n := float64(len(codes))
+	from, span := g.window[0]*n, (g.window[1]-g.window[0])*n
+	for x := range hdMathCols {
+		a := min(max(int(from+float64(x)*span/hdMathCols), 0), len(codes)-1)
+		b := min(max(int(from+float64(x+1)*span/hdMathCols), a+1), len(codes))
+		lo, hi := codes[a], codes[a]
+		for _, c := range codes[a:b] {
+			lo, hi = min(lo, c), max(hi, c)
+		}
+		p, q := (float64(lo)-sample.Mid8)/cpd*zoom+shift, (float64(hi)-sample.Mid8)/cpd*zoom+shift
+		g.low, g.high = append(g.low, float32(min(p, q))), append(g.high, float32(max(p, q)))
+	}
+}
+
+// firstRun says whether the plot offers Auto setup: nothing is open, nothing
+// was changed yet, and no channel that is on has had a signal since the start.
+// It goes with the first signal and with the first change.
+// TRLC-LINKS: REQ-DSO-401
+func (h *hdFill) firstRun() {
+	v, c := h.v, &h.u.cache
+	on := false
+	for ch := range v.Channels {
+		if !v.State.On[ch] {
+			continue
+		}
+		on = true
+		if r := h.reading(ch, mFreq); r.Why != hdNoSignal && r.Why != hdNoRecord {
+			c.signal = true
+		}
+	}
+	s := &v.State
+	v.FirstRun = on && !c.signal && s.Workspace == touchui.Scope && !s.Drawer && !s.Focus && !s.Print && !s.Zoom && !s.Extra &&
+		(v.Run.State == touchui.Running || v.Run.State == touchui.Waiting) && len(v.Undo.Done)+len(v.Undo.Undone)+len(v.Lines) == 0
 }

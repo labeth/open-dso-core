@@ -76,6 +76,7 @@ type State struct {
 	On                  [4]bool // channels
 	SplitRow            int     // where this workspace's divider was dragged; 0: default. The controller keeps one for each workspace
 	OwnColours          bool    // design.Skin.OwnTraces: the FPGA's fixed colours do not serve, software draws
+	Old                 bool    // the record drawn is an old one, or was taken with other settings: the FPGA can neither dim nor scale it, software draws
 	Fit                 DrawerFit
 	Board               Board
 }

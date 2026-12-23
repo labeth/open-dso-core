@@ -53,7 +53,7 @@ func checkTraces(t *testing.T, tr *HDTracer, p *HDPlot, what string) {
 	for i := range p.Traces {
 		x := &p.Traces[i]
 		x.Held = heldColor(hal.ARGB8888, x.Color)
-		drawFineTraceID(windowOf(want, p.R.Min.X, p.R.Min.Y, wm), hdRefPlot(wm, 30), traceID{}, x.Rec.Codes16[:x.Rec.Valid], x.Rec.Held, p.Span, p.From, p.Flags.Has(sample.Interp), x.Color, 0, x.Zoom, x.Cpl, x.Inv)
+		drawFineTraceID(windowOf(want, p.R.Min.X, p.R.Min.Y, wm), hdRefPlot(wm, 30), traceID{}, x.Rec.Codes16[:x.Rec.Valid], x.Rec.Held, p.Span, p.From, p.Flags.Has(sample.Interp), x.Color, 0, int(x.Zoom), x.Cpl, x.Inv)
 	}
 	tr.Draw(got, p)
 	if n := hdPixelsApart(got, want); n != 0 {
@@ -105,7 +105,7 @@ func TestHDTracesMatchFine(t *testing.T) {
 						if look != 1 || !dense { // held stretches: where one is drawn on fine.go's dense path
 							x.Held = nil
 						}
-						p.Traces = append(p.Traces, HDTrace{Rec: &x, Color: cols[ch], Zoom: 1 + look/4, Cpl: []int{dsp.CoupleDC, dsp.CoupleDC, dsp.CoupleAC, dsp.CoupleGND, dsp.CoupleAC, dsp.CoupleDC}[look], Inv: look%2 == 1})
+						p.Traces = append(p.Traces, HDTrace{Rec: &x, Color: cols[ch], Zoom: float64(1 + look/4), Cpl: []int{dsp.CoupleDC, dsp.CoupleDC, dsp.CoupleAC, dsp.CoupleGND, dsp.CoupleAC, dsp.CoupleDC}[look], Inv: look%2 == 1})
 					}
 					checkTraces(t, &tr, &p, fmt.Sprintf("%v, %d samples, window %v, look %d", r, n, w, look))
 				}

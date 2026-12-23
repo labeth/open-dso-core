@@ -12,7 +12,7 @@ import (
 
 // FS holds the served client files at the top level.
 //
-//go:embed ui.html remote.html *.js remote.webmanifest remote-*.png remote-awake.mp4 remote-awake.webm
+//go:embed ui.html remote.html *.js touch.css remote.webmanifest remote-*.png remote-awake.mp4 remote-awake.webm
 var FS embed.FS
 
 // Dir is this package's directory on disk, where tests run the node

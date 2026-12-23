@@ -1,4 +1,4 @@
-//go:build !arm
+//go:build !arm && !arm64
 
 // ENGMODEL-OWNER-UNIT: FU-DSO-DSP
 
