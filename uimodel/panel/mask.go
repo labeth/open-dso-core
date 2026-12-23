@@ -258,6 +258,55 @@ func maskSkipText(s *sv) string {
 	return "  skip " + itoa(int(s.st.MaskSkip))
 }
 
+// maskWhys are what keeps the mask test from comparing the captures, as the
+// scope says it.
+var maskWhys = map[engine.MaskSkip]string{
+	engine.MaskSkipChannel:  "its channel is off",
+	engine.MaskSkipAverage:  "Average is on",
+	engine.MaskSkipRoll:     "roll view",
+	engine.MaskSkipNoTrig:   "no trigger",
+	engine.MaskSkipScale:    "V/div or probe changed",
+	engine.MaskSkipPosition: "position changed",
+	engine.MaskSkipCoupling: "coupling changed",
+	engine.MaskSkipTrigger:  "trigger changed",
+	engine.MaskSkipTimebase: "time/div changed",
+	engine.MaskSkipWindow:   "no samples under it",
+}
+
+// maskWhy is what keeps the running mask test from comparing the last
+// capture, "" when it was compared or no test is on.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-139
+func maskWhy(s *sv) string {
+	if s.st.MaskMode == 0 || !s.st.MaskSet || s.st.MaskWhy == "" {
+		return ""
+	}
+	if t, ok := maskWhys[engine.MaskSkip(s.st.MaskWhy)]; ok {
+		return t
+	}
+	return s.st.MaskWhy
+}
+
+// notTesting is maskWhy after the counts, "" when the test compares.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-139
+func notTesting(s *sv) string {
+	if why := maskWhy(s); why != "" {
+		return "  not testing: " + why
+	}
+	return ""
+}
+
+// maskMoved reports a mask that fits the captures no more until it is built
+// again or the setting put back.
+// TRLC-LINKS: REQ-DSO-014
+func maskMoved(s *sv) bool {
+	switch engine.MaskSkip(s.st.MaskWhy) {
+	case engine.MaskSkipScale, engine.MaskSkipPosition, engine.MaskSkipCoupling, engine.MaskSkipTrigger, engine.MaskSkipTimebase:
+		return maskWhy(s) != ""
+	case engine.MaskSkipChannel, engine.MaskSkipAverage, engine.MaskSkipRoll, engine.MaskSkipNoTrig, engine.MaskSkipWindow:
+	}
+	return false
+}
+
 // maskSetMsg sets the mask build's status line.
 // TRLC-LINKS: REQ-DSO-139
 func (c *Controller) maskSetMsg(s string) {

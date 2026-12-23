@@ -125,6 +125,8 @@ function measWhy(key, m, ch) {
   if (!frame) return "No capture yet";
   if (!view["c" + ch]) return chanName(ch) + " is hidden";
   if (!m) return "No reading for " + chanName(ch) + " in this capture";
+  const b = measBound(key, m);
+  if (b && b.why === "Clipped") return "The signal goes past the converter's range: increase V/div or move it back";
   if (m.env_aliased && /mean|rms/i.test(key)) return "The record is decimated to an envelope: a mean or RMS would be wrong";
   if (/Freq|Period|Duty|Width|Rise|Fall/.test(key)) return "No complete period or edge in the record";
   return "Unavailable for this capture";

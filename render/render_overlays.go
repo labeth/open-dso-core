@@ -650,7 +650,11 @@ func maskLine(hud HUD) (string, Color) {
 	}
 	line := ""
 	if hud.MaskMode > 0 {
-		line = fmt.Sprintf("MASK pass %d  FAIL %d", hud.MaskPass, hud.MaskFail)
+		line = "MASK "
+		if hud.MaskWhy != "" {
+			line += "not testing: " + hud.MaskWhy + "  "
+		}
+		line += fmt.Sprintf("pass %d  FAIL %d", hud.MaskPass, hud.MaskFail)
 		if hud.MaskSkip > 0 {
 			line += fmt.Sprintf("  skip %d", hud.MaskSkip)
 		}

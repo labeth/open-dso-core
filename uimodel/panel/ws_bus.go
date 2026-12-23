@@ -83,6 +83,10 @@ func appendInts(b []byte, ns ...int) []byte {
 // busFrame decodes the frame and offers its packets to the held list.
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) busFrame(a *anaState, s *sv, f *sample.Frame) {
+	if a.listProto != s.decProto { // another protocol: none of these are its packets
+		a.list.Reset()
+		a.live, a.listKey, a.listProto = nil, "", s.decProto
+	}
 	if s.decProto == framecalc.ProtoOff {
 		a.res, a.resOK, a.live, a.rawKey = decode.Result{}, false, nil, ""
 		c.endBusRaw()
@@ -92,17 +96,18 @@ func (c *Controller) busFrame(a *anaState, s *sv, f *sample.Frame) {
 	c.busRawFrames(a, s, f)
 	a.resOK = a.res.OK
 	c.noteSPIEye(s, f)
+	stale := staleFrame(s, f) // its rows stay as its picture does, until one of the settings now is shown
+	if k := busListKey(s); !stale && k != a.listKey {
+		a.list.Reset()
+		a.listKey = k
+	}
 	if !a.resOK {
 		a.live = nil
 		return
 	}
 	a.live = layerPackets(s, a.res.Proto, anaPackets(a.res, a.g.valid))
-	if staleFrame(s, f) {
-		return // the rows stay as its picture does, until one of the settings now is shown
-	}
-	if k := busListKey(s); k != a.listKey {
-		a.list.Reset()
-		a.listKey = k
+	if stale {
+		return
 	}
 	span := float64(f.Len()) * f.SampleS
 	if !s.st.Running {
@@ -307,14 +312,18 @@ const busAcquiring = "Acquiring"
 // old picture stays until the next, and its packets with it.
 // TRLC-LINKS: REQ-DSO-214
 func busWaits(s *sv, a *anaState) bool {
+	if a.recTdivS > 0 && a.listProto != s.decProto && s.decProto != framecalc.ProtoOff {
+		return true // what was read of it was read as another protocol
+	}
 	return s.st.Running && a.recTdivS > 0 && s.st.TdivS > 0 && math.Abs(a.recTdivS-s.st.TdivS) > 1e-3*s.st.TdivS
 }
 
 // busShown are the listed packets and the capture's own (live) as they are
-// on screen: none while the plot waits for a capture (busWaits).
+// on screen: none while the plot waits for a capture (busWaits), and none of
+// a protocol set before.
 // TRLC-LINKS: REQ-DSO-214
 func busShown(s *sv, a *anaState) (rows, live []Packet, partial bool) {
-	if busWaits(s, a) {
+	if busWaits(s, a) || a.listProto != s.decProto { // or not decoded yet as the protocol now set
 		return nil, nil, false
 	}
 	rows, partial = busRows(a)

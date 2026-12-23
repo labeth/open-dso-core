@@ -352,7 +352,7 @@ func (t touchDraw) topBar(f *sample.Frame, hud HUD, live bool) {
 	hline(t.sf, 0, sm.W-1, 0, strip)
 	hline(t.sf, 0, sm.W-1, 1, strip)
 	hline(t.sf, 0, sm.W-1, TouchTopH-1, colGrid)
-	var clip [MaxChans]bool
+	var clip [MaxChans]clipEnds
 	if f != nil && f.Len() > 0 {
 		clip = frameClipped(f)
 	}
@@ -371,7 +371,7 @@ func (t touchDraw) topBar(f *sample.Frame, hud HUD, live bool) {
 			head += " " + strconv.FormatFloat(c.Probe, 'g', -1, 64) + "x"
 		}
 		DrawText(t.sf, r.Min.X+6, r.Min.Y+4, head, col, 1)
-		if clip[ch] {
+		if clip[ch].any() {
 			DrawTextRight(t.sf, r.Max.X-5, r.Min.Y+4, "CLIP", colTrig, 1)
 		}
 		if hud.shown(ch) {

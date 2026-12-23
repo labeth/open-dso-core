@@ -200,7 +200,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	rows := tabRows(u.tab, s.shape())
 	focus := clampInt(u.rowAt[u.tab], 0, len(rows)-1)
 	c.amu.Lock()
-	allVals, allOK, g := c.ana.allVals, c.ana.allOK, c.ana.g
+	live, g := c.ana.liveVals, c.ana.g
 	c.amu.Unlock()
 	frame := c.texts().frame
 	nrows := len(rows)
@@ -217,7 +217,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 		if r.hdr != "" {
 			sh.Rows = append(sh.Rows, wsview.Row{Kind: wsview.Header, Header: r.hdr})
 		}
-		sh.Rows = append(sh.Rows, c.rowView(s, r, i == focus, i == focus && u.edit, allVals, allOK))
+		sh.Rows = append(sh.Rows, c.rowView(s, r, i == focus, i == focus && u.edit, &live))
 		if frame && r.id == "acq.depth" { // the rate beside the depth, and what the scope lacks
 			sh.Rows = append(sh.Rows, acqInfoRows(s, g)...)
 		}
@@ -240,7 +240,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 
 // rowView is one row as drawn.
 // TRLC-LINKS: REQ-DSO-212
-func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans][]float64, allOK [maxChans]bool) wsview.Row {
+func (c *Controller) rowView(s *sv, r *row, focus, edit bool, live *liveVals) wsview.Row {
 	rel := r.relevant(s)
 	rv := wsview.Row{Kind: r.kind, Label: r.label, Rel: rel, Focus: focus, Edit: edit}
 	switch r.kind {
@@ -254,8 +254,8 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans]
 		}
 		if r.meas > 0 {
 			for ch := range s.nch {
-				if s.chDisp[ch] && allOK[ch] && len(allVals[ch]) > r.meas-1 {
-					rv.Meas[ch] = fmtMeas(r.meas-1, allVals[ch][r.meas-1], readGridOf(s, ch))
+				if s.chDisp[ch] && live.has(ch, r.meas-1) {
+					rv.Meas[ch] = live.text(s, fmtMeas, ch, r.meas-1)
 				} else if s.chDisp[ch] {
 					rv.Meas[ch] = "---"
 				}

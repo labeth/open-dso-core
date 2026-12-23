@@ -12,7 +12,7 @@ const c = { RunStats, ws: { cur: "measure" }, st: { tdiv_s: 2e-4 }, frame: null,
   MEAS_ALL: ["Vpp", "Vmax", "Vmin", "Vmean", "Vrms", "Freq", "Period", "Duty", "ACrms", "Vtop", "Vbase", "Vampl", "Rise", "Fall", "+Width", "-Width", "Overshoot", "Preshoot"] };
 vm.createContext(c);
 vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
-vm.runInContext(code + '\nthis.count = (id) => (measStats.get(id) || { n: 0 }).n;', c);
+vm.runInContext(code + '\nthis.count = (id) => (measStats.get(id) || { n: 0 }).n; this.bounds = (id) => measStats.get(id).bounds;', c);
 // TRLC-LINKS: REQ-DSO-217
 const m = (rise) => ({ vpp: 3.3, rise_s: rise, edge_shape: true, has_timing: true, window_timing: true, freq: 1e6, period: 1e-6, duty: 50 });
 const feed = [
@@ -40,4 +40,18 @@ assert.equal(c.count("1:Vpp"), 20, 'counted from zero');
 assert.equal(c.measNote(), "settings changed", 'still said after 20 captures in 0.2 s');
 now += 4000;
 assert.equal(c.measNote(), "", 'and gone after 4 s');
+// a clipped record's peaks and a rise the samples do not resolve are bounds:
+// marked, counted, and no mean of them (REQ-DSO-311)
+assert.equal(JSON.stringify(c.measBound("Vpp", { clip_high: true })), '{"mark":">","why":"Clipped"}');
+assert.equal(c.measBound("Vmin", { clip_high: true }), null, 'the low end stands');
+assert.equal(c.measBound("Vmin", { clip_low: true }).mark, "<");
+assert.equal(c.measBound("Vmean", { clip_low: true, clip_high: true }).mark, "");
+assert.equal(c.measBound("Freq", { clip_low: true, clip_high: true }), null);
+assert.equal(c.measBound("Rise", { rise_lim_s: 2e-9 }).mark, "<");
+c.measRender = () => {}; // TRLC-LINKS: REQ-DSO-217
+c.measReset("");
+for (let k = 0; k < 3; k++) { c.frame = { seq: 50 + k, meas_seq: 50 + k, m1: { vpp: 1.6, clip_high: true, freq: 1e3, has_timing: true } }; c.measAccumulate(); }
+assert.equal(c.count("1:Vpp"), 0, 'a bound is no value to average');
+assert.equal(c.bounds("1:Vpp"), 3, 'and counted');
+assert.equal(c.count("1:Freq"), 3);
 console.log('ALL PASS');
