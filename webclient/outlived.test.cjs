@@ -267,6 +267,39 @@ function zones(st) {
     sel.selectedIndex = 1; step(); await settle();
     eq(p.sent, [], what + ": none after an Autoset that failed");
   }
+  // ---- SOUND opened before the scope said it has no audio stream: it says why
+  // once told, and stops asking; and another view starts with nothing of the last
+  let have = { ok: true }, starts = 0, stops = 0;
+  p = page({ snd: { audio: { on: false }, view: "spec", err: "HTTP 404" }, ws: { cur: "sound" }, WS_HOOKS: [], CAPS_HOOKS: [], SND_PREF: "",
+    // TRLC-LINKS: REQ-DSO-274
+    feature: () => have,
+    // TRLC-LINKS: REQ-DSO-274
+    sndRender() {},
+    // TRLC-LINKS: REQ-DSO-274
+    sndPoll() {},
+    // TRLC-LINKS: REQ-DSO-274
+    sndTick() {},
+    // TRLC-LINKS: REQ-DSO-274
+    clearInterval() {},
+    // TRLC-LINKS: REQ-DSO-274
+    sndTakeScope: async () => {},
+    // TRLC-LINKS: REQ-DSO-274
+    sndClientStart() { starts++; },
+    // TRLC-LINKS: REQ-DSO-274
+    sndClientStop() { stops++; } });
+  const so = read('app_sound.js');
+  vm.runInContext(so.slice(so.indexOf('// TRLC-LINKS: REQ-DSO-274\nfunction sndSetView'), so.indexOf('// sndPref reads')), p.c);
+  p.c.WS_HOOKS[0].enter("sound");
+  for (const f of p.c.CAPS_HOOKS) f();
+  eq([starts, stops], [1, 0], "a scope with an audio stream: started once");
+  have = { ok: false, why: "no gap-free stream" };
+  for (const f of p.c.CAPS_HOOKS) f();
+  eq([p.c.snd.unavailable, stops], ["no gap-free stream", 1], "the reason shows, and nothing more is asked");
+  for (const f of p.c.CAPS_HOOKS) f();
+  eq([starts, stops], [1, 1], "nothing again while it stays so");
+  Object.assign(p.c.snd, { modAt: 5, specAt: 6, abAt: 7, spec: [1, 2] });
+  p.c.sndSetView("mod");
+  eq([p.c.snd.modAt, p.c.snd.specAt, p.c.snd.abAt, p.c.snd.spec], [0, 0, 0, [null, null]], "a view starts anew");
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });
