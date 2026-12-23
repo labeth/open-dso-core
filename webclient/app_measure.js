@@ -14,9 +14,14 @@ const MEAS_UNIT = { Vpp: "V", Vmax: "V", Vmin: "V", Vmean: "V", Vrms: "V", ACrms
   Freq: "Hz", Period: "s", Duty: "%", Rise: "s", Fall: "s", "+Width": "s", "-Width": "s", Overshoot: "%", Preshoot: "%" };
 const measStats = new Map();
 let measSeq = -1, measEdge = 0, measKeyCfg = "", measRenderT = 0;
-// measNewWhy says why the population last restarted ("" none since the
-// page opened); measCaptures counts the captures in the population.
-let measNewWhy = "", measCaptures = 0;
+// measNewWhy says why the population last restarted ("": it has not), measNewT
+// when. The caption says it until two readings are in and for MEAS_NEW_MS, as
+// the LCD's does (statNewFor): by a count of captures alone it was gone, on a
+// fast scope, before the next drawing.
+let measNewWhy = "", measNewT = 0, measCaptures = 0;
+const MEAS_NEW_MS = 4000;
+// TRLC-LINKS: REQ-DSO-312
+function measNote() { return measCaptures < 2 || performance.now() - measNewT < MEAS_NEW_MS ? measNewWhy : ""; }
 // the parameters a live envelope frame takes from its edge windows, as its
 // result marks them: the edge shape, the timing and the mean of a signal the
 // envelope does not resolve
@@ -47,7 +52,7 @@ function measValue(key, m) {
 // measReset starts a new population: every count from zero, the spread
 // unavailable until two readings.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
-function measReset(why) { measStats.clear(); measCaptures = 0; measNewWhy = why || ""; measRenderT = 0; measRender(true); }
+function measReset(why) { measStats.clear(); measCaptures = 0; measNewWhy = why || ""; measNewT = performance.now(); measRenderT = 0; measRender(true); }
 
 // MEAS_IDS are the readouts' statistics keys ("1:Vpp"), per channel number,
 // made once a channel.
@@ -79,7 +84,7 @@ function measAccumulate() {
     const first = measKeyCfg === "";
     measKeyCfg = cfg;
     measStats.clear(); measCaptures = 0;
-    if (!first) measNewWhy = "settings changed";
+    if (!first) { measNewWhy = "settings changed"; measNewT = performance.now(); measRenderT = 0; } // drawn at once
   }
   measCaptures++;
   for (const ch of chanNums()) {
@@ -176,7 +181,8 @@ function measRender(force) {
   }
   const who = sel ? chanName(sel) : "Both channels";
   let sub = who + " · " + rows + " readings · " + (measCaptures ? measCaptures + (measCaptures === 1 ? " capture" : " captures") : "waiting for captures");
-  if (measNewWhy && measCaptures < 3) sub = "New population: " + measNewWhy + " · " + sub;
+  const why = measNote();
+  if (why) sub = "New population: " + why + " · " + sub;
   if ($("measSub").textContent !== sub) $("measSub").textContent = sub;
 }
 
