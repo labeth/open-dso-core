@@ -19,6 +19,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
@@ -224,13 +225,15 @@ type Controller struct {
 	meas     []measItem // the chosen readouts (at most maxMeasItems)
 	// measNames are their names as last made (measLabelsOf)
 	measNames atomic.Pointer[measLabels]
-	viewMode  int      // 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram (the VIEW tab's View)
-	mathMode  int      // 0 = off, 1 = C1+C2, 2 = C1-C2, 3 = C2-C1, 4 = C1×C2
-	fftSrc    int      // the channel SPECTRUM and the spectrogram analyse
-	peakN     int      // the peaks SPECTRUM lists (VIEW tab Peaks listed)
-	mathCh    [2]int   // the channels math combines (A, B)
-	xyCh      [2]int   // the channels X-Y plots (X, Y)
-	inverter  Inverter // the display invert (SCPI Cn:INVS state); nil without one
+	viewMode  int              // 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram (the VIEW tab's View)
+	mathMode  int              // 0 = off, 1 = C1+C2, 2 = C1-C2, 3 = C2-C1, 4 = C1×C2
+	fftSrc    int              // the channel SPECTRUM and the spectrogram analyse
+	fftWin    framecalc.Window // the spectrum's window (VIEW tab FFT window)
+	fftLog    bool             // its frequency axis is logarithmic (the touch layout's)
+	peakN     int              // the peaks SPECTRUM lists (VIEW tab Peaks listed)
+	mathCh    [2]int           // the channels math combines (A, B)
+	xyCh      [2]int           // the channels X-Y plots (X, Y)
+	inverter  Inverter         // the display invert (SCPI Cn:INVS state); nil without one
 
 	// Per-frame analysis for the panes (OnFrame), guarded by amu. Lock order:
 	// amu may be taken without mu held only; mu may be taken under amu.
@@ -362,18 +365,19 @@ type Controller struct {
 	// Mask testing (device flow, docs/zonemask-plan.md §3): build a golden
 	// envelope from N live frames on the trigger-source channel, dilate by the
 	// selected tolerance preset, install in the engine. All guarded by mu.
-	maskN        int         // frames per build
-	setups       SetupMemory // SAVE/RECALL slots (nil = unavailable)
-	maskTol      int         // index into maskTols presets
-	maskBuilding bool        // a build goroutine is running
-	maskGen      uint64      // counts mask clears: a build running when the mask is cleared installs nothing
-	maskMsg      string      // build/status line for the LCD HUD
-	srFrames     int         // stacked frame count (guarded by mu — srStack.Frames races)
-	srRejected   int         // rejected (non-matching) frame count (guarded by mu)
-	srResetReq   bool        // Reset softkey → srLoop clears the accumulation next tick
-	srWinLo      int         // the selected span (frozen on-screen window / manual gate):
-	srWinHi      int         // the review renders exactly this span, so the view is unchanged
-	srPeriod     int         // detected period within the span (samples); >0 → the stack is
+	maskN        int                         // frames per build
+	setups       SetupMemory                 // SAVE/RECALL slots (nil = unavailable)
+	maskTol      int                         // index into maskTols presets
+	maskBuilding bool                        // a build goroutine is running
+	maskGrown    atomic.Pointer[maskGrowing] // the touch layout's: what it has so far
+	maskGen      uint64                      // counts mask clears: a build running when the mask is cleared installs nothing
+	maskMsg      string                      // build/status line for the LCD HUD
+	srFrames     int                         // stacked frame count (guarded by mu — srStack.Frames races)
+	srRejected   int                         // rejected (non-matching) frame count (guarded by mu)
+	srResetReq   bool                        // Reset softkey → srLoop clears the accumulation next tick
+	srWinLo      int                         // the selected span (frozen on-screen window / manual gate):
+	srWinHi      int                         // the review renders exactly this span, so the view is unchanged
+	srPeriod     int                         // detected period within the span (samples); >0 → the stack is
 	// ONE period and the review TILES it across the span (fast multi-wave cheat)
 
 	// Trigger-qualifier shadows (an engine without getters for these), edited

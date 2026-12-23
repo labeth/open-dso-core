@@ -5,6 +5,7 @@ package panel
 import (
 	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/framecalc"
 )
 
 // The workspace tools use the shared analysis package (packets, eye and
@@ -49,9 +50,12 @@ func anaPackets(r decode.Result, recordLen int) []Packet { return analysis.Packe
 // TRLC-LINKS: REQ-DSO-215
 func anaNewEye(cols, rows int) *Eye { return analysis.NewEye(cols, rows) }
 
-// anaPeaks finds the strongest spectral lines, in frequency order.
+// anaPeaks finds the strongest lines of a spectrum taken with window w, in
+// frequency order.
 // TRLC-LINKS: REQ-DSO-216
-func anaPeaks(db []float64, binHz float64, n int) []Peak { return analysis.Peaks(db, binHz, n) }
+func anaPeaks(db []float64, binHz float64, n int, w framecalc.Window) []Peak {
+	return analysis.WindowPeaks(db, binHz, n, w)
+}
 
 // anaHarmonics numbers the harmonics of f0 (0: the largest peak) in place
 // and returns the THD.

@@ -44,10 +44,12 @@ func (d *HD) window() [2]float64 {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-402, REQ-DSO-411
 func (d *HD) plot(f *sample.Frame, since time.Duration) {
 	d.drawn, d.looked = 0, false
-	if d.v.State.Workspace == touchui.FFT && !d.v.State.Focus && !d.v.State.Print {
+	if d.v.State.Workspace == touchui.FFT {
+		d.spectrum()
 		return
 	}
 	r := d.field()
+	d.maskBand(r)
 	d.grid(r)
 	d.guides(r)
 	for i := range d.v.Lines {
@@ -62,10 +64,15 @@ func (d *HD) plot(f *sample.Frame, since time.Duration) {
 		}
 	}
 	d.besidePacket(r)
+	d.failure(r)
 	on := d.on(d.c(hdPlotBg))
 	d.levelRuler(&on, r)
 	d.timeRuler(&on)
-	d.measured(&on, r)
+	if d.v.State.Workspace == touchui.Measure {
+		d.measured(&on, r)
+	} else {
+		d.spans(&on, r)
+	}
 	d.marks(&on)
 	d.dragged(&on)
 	d.cutMark(&on)
@@ -439,6 +446,9 @@ func (d *HD) levelRuler(on *hdPen, r image.Rectangle) {
 	}
 }
 
+// hdFlagKnob is the room that Adjust's mark takes beside a flag.
+const hdFlagKnob = 22
+
 // taken reports whether a mark stands in r, drawn there or its place in reach.
 // TRLC-LINKS: REQ-DSO-411
 func (d *HD) taken(r image.Rectangle) bool {
@@ -449,7 +459,12 @@ func (d *HD) taken(r image.Rectangle) bool {
 		return true
 	}
 	for k := range d.v.Marks {
-		if d.flagOf(&d.v.Marks[k]).Overlaps(r) {
+		m := &d.v.Marks[k]
+		flag := d.flagOf(m)
+		if m.Value.ID != "" && d.v.Knobs.Of(m.Value.ID) == touchui.Adjust { // the knob's mark is on a side of it
+			flag = image.Rect(flag.Min.X-hdFlagKnob, flag.Min.Y, flag.Max.X+hdFlagKnob, flag.Max.Y)
+		}
+		if flag.Overlaps(r) {
 			return true
 		}
 	}
@@ -1014,7 +1029,7 @@ const hdHidden = "2 div hidden"
 // TRLC-LINKS: REQ-DSO-402, REQ-DSO-411
 func (d *HD) cutMark(on *hdPen) {
 	r := touchui.CutMark(&d.fr, d.grips)
-	if r.Empty() {
+	if r.Empty() || r.Overlaps(touchui.NoticeRest(&d.fr, &d.v.Notice)) { // a long notice stands there for now
 		return
 	}
 	way := hdRight
@@ -1075,6 +1090,16 @@ func (d *HD) zoomBar() {
 	x = d.perDiv(x, base, 130, hdNum14, &d.v.Time.Zoomed) + 28
 	b := append(d.buf[:0], "Overview "...)
 	b = append(appendHDValue(b, &d.v.Time.Div, d.v.Time.Div.Digits), "/div"...)
+	if dl := &d.v.Time.Delay; dl.ID != "" { // the head has the zoom's words in its place
+		at := len(b)
+		b = append(b, ", delay "...)
+		if dl.V > 0 {
+			b = append(b, '+')
+		}
+		if b = appendHDValue(b, dl, dl.Digits); d.width(hdSans10, bstr(b)) > less.Min.X-x-8 {
+			b = b[:at]
+		}
+	}
 	if room := less.Min.X - x - 8; d.width(hdSans10, bstr(b)) <= room { // the head says it too
 		d.text(x, base-1, room, hdSans10, d.c(hdDim), bstr(b))
 	}

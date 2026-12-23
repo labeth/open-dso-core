@@ -138,7 +138,7 @@ func layerRows() []*row {
 		def: func(c *Controller) error { return c.setDecLayer("") },
 	}
 	isFilter := func(s *sv) bool { return s.decLayer == "i2cfilter" && s.decProto == framecalc.ProtoI2C }
-	addr := numRow("bus.layer_address", "Filter address", "", func(s *sv) float64 { return float64(s.decLayerAddr) },
+	addr := numRow(rowLayerAddr, "Filter address", "", func(s *sv) float64 { return float64(s.decLayerAddr) },
 		constLim(-1, 127), constStep(1), func(c *Controller, v float64) error {
 			c.mu.Lock()
 			c.decLayerAddr = clampInt(int(math.Round(v)), -1, 127)

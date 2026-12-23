@@ -164,6 +164,11 @@ func (d *HD) timeDiv() *touchui.Value {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-408
 func (d *HD) timeCell(r image.Rectangle) {
 	t, x := &d.v.Time, r.Min.X+10
+	if d.v.State.Zoom && !d.fr.Overview.Empty() { // of what is drawn; the knob's mark is at the factor
+		d.perDiv(x, hdLine1, r.Max.X-2-x, hdNum14, &t.Zoomed)
+		d.text(x, hdLine2, r.Max.X-2-x, hdSans10, d.c(hdDim), bstr(d.zoomWords(d.buf[:0])))
+		return
+	}
 	div := d.timeDiv()
 	d.perDiv(x, hdLine1, r.Max.X-2-x, hdNum14, div)
 	room := r.Max.X - 2 - x
@@ -404,6 +409,16 @@ func (d *HD) notice() {
 	}
 	d.text(x, hdLine1, room, hdSans10B, ink, n.Line1)
 	d.text(x, hdLine2, room, hdSans10, ink, n.Line2)
+	rest := touchui.NoticeRest(&d.fr, n)
+	if rest.Empty() {
+		return
+	}
+	d.rect(rest, fill)
+	hdSeen("tag", rest.Min.X, rest.Min.Y, rest.Dx(), rest.Dy())
+	fillRect(d.sf, rest.Min.X, rest.Min.Y, 4, rest.Dy(), ink)
+	for i := range rest.Dy() / touchui.NoticeLineH {
+		d.text(rest.Min.X+10, d.middle(hdSans10, rest.Min.Y+4+i*touchui.NoticeLineH+touchui.NoticeLineH/2), rest.Dx()-12, hdSans10, ink, n.More[i])
+	}
 }
 
 // ---- Focus and the saved picture ----

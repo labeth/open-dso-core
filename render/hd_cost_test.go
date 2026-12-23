@@ -20,10 +20,10 @@ import (
 // PC, a tenth over what it took when they were written. A picture that needs
 // more on purpose raises its number here, and says why in the commit.
 var hdMost = map[string]float64{
-	"scope": 5.5, "bus": 4.6, "fft": 1.75, "measure": 6.6, "mask": 3.4, "zoom": 6.0,
-	"focus": 5.2, "maths": 4.45, "cursors": 5.5, "plane": 4.1, "plane_drawer": 4.6,
-	"readings": 4.65, "types": 4.5, "keypad": 4.5,
-	"bus_drawer": 4.6, "bus_errors": 4.3, "bus_none": 3.8, "bus_long": 6.9, "measure_add": 6.9,
+	"scope": 5.3, "bus": 3.9, "fft": 3.9, "fft_log": 3.95, "fft_focus": 2.85, "mask": 3.8, "mask_fail": 3.9, "measure": 5.85, "zoom": 5.8,
+	"focus": 5.05, "maths": 4.2, "cursors": 5.3, "plane": 3.9, "plane_drawer": 4.2,
+	"readings": 4.45, "types": 4.15, "keypad": 4.15,
+	"bus_drawer": 3.85, "bus_errors": 3.85, "bus_none": 3.15, "bus_long": 6.15, "measure_add": 6.2,
 }
 
 // A picture takes no more instructions than its budget. Unlike its time their

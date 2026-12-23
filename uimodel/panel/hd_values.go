@@ -37,6 +37,10 @@ const (
 	hdRowView    = "view.view"
 	hdRowBuild   = "cmp.build_mask"
 	hdRowHoldoff = "trig.holdoff"
+	rowCursA     = "curs.a"
+	rowCursB     = "curs.b"
+	rowI2CAddr   = "bus.i2c_address"
+	rowLayerAddr = "bus.layer_address"
 )
 
 // How many significant digits a value is given with. The place that shows it
@@ -79,10 +83,8 @@ func hdMeasName(p int) string {
 	switch l := measParams[p].label; l {
 	case "Rise", "Fall":
 		return l + " time"
-	case "+Width":
-		return "Pulse width, high"
 	case "-Width":
-		return "Pulse width, low"
+		return "−Width"
 	default:
 		return l
 	}

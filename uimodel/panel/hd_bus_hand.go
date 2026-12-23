@@ -102,7 +102,7 @@ func (h *HD) tapLane(at image.Point) {
 // TRLC-LINKS: REQ-DSO-405, REQ-DSO-413
 func (h *HD) tapPlot(at image.Point) {
 	if !h.packetAt(at) {
-		h.say(HDChange, "Tap twice for Focus", "or hold it for Tools here")
+		h.say(HDChange, choose(h.u.Focus, hdFocusHint[1], hdFocusHint[0]), choose(h.u.Focus, "or tap Leave", "or hold it for Tools here"))
 	}
 }
 
@@ -123,7 +123,7 @@ func (h *HD) errorsOnly() {
 func (h *HD) busAct(ct *touchui.Control, m hdMatch) {
 	switch {
 	case ct.Off != "":
-		h.refuse(hdFront(ct.Label), ct.Off)
+		h.refuse(ct.Label, ct.Off)
 	case ct.Row == hdRowDetect:
 		h.detect()
 	case ct.Row == hdRowNext:

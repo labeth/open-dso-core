@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -232,6 +233,11 @@ func (p *TouchPage) runOf(call *uimodel.DrawerCall, ct *touchui.Control, r *row)
 			return nil
 		}
 		if r.kind != wsview.Number {
+			if r.id == hdRowZoom && call.Drawer == hdDrawFFT { // more span is less zoom
+				return func(c *Controller) error {
+					return c.setZoom(zoomFactors[clampInt(slices.Index(zoomFactors, c.snap().zoom)-n, 0, len(zoomFactors)-1)])
+				}
+			}
 			at := ct.On + n
 			if ct.On == 0 { // none of them is on: the nearest end
 				at = choose(n > 0, 1, len(ct.Options))
@@ -311,16 +317,9 @@ func (c *Controller) typeNumber(r *row, label, text string) error {
 	if r.id == hdRowHoldoff && strings.EqualFold(text, onOff[0].t) {
 		return r.setNumber(c, s, 0)
 	}
-	unit := r.unitFor(s)
-	lo, hi := r.lim(s)
-	toRow := func(v float64) float64 { return v }
-	if r.id == hdRowTrigPos { // typed as the delay it is shown as
-		screen := 10 * s.st.TdivSet()
-		if !(screen > 0) {
-			return errors.New("there is no time/div yet")
-		}
-		toRow = func(v float64) float64 { return 100 * (.5 - v/screen) }
-		unit, lo, hi = hdUnitS, (.5-hi/100)*screen, (.5-lo/100)*screen
+	unit, lo, hi, toRow := r.typedIn(s)
+	if !(hi > lo) && r.id == hdRowTrigPos {
+		return errors.New("there is no time/div yet")
 	}
 	v, err := parseNumber(text, unit)
 	if err != nil {
@@ -340,7 +339,7 @@ func b2f(b bool) float64 { return float64(b2ic(b)) }
 // TRLC-LINKS: REQ-DSO-418
 func rangeWord(r *row, v float64, unit string) string {
 	switch {
-	case v < 0 && (r.id == "bus.i2c_address" || r.id == "bus.layer_address"):
+	case v < 0 && (r.id == rowI2CAddr || r.id == rowLayerAddr):
 		return "Any"
 	case r.fmtN != nil && unit == "" && strings.HasPrefix(r.fmtN(v), "0x"):
 		return r.fmtN(v)

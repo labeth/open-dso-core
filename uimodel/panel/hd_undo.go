@@ -62,6 +62,9 @@ type hdPanelSet struct {
 	BusVisual, StreamTop bool // StreamTop: a stopped stream shows its list
 
 	Math, FFTSource, Peaks int
+	FFTWindow              framecalc.Window
+	FFTLog, Second         bool // Second: the FFT's second marker is on, at SecondAt
+	SecondAt               float64
 	MathOf, XYOf           [2]int
 
 	// The zoom of the time axis and of the frequency axis, whichever is shown.
@@ -129,8 +132,8 @@ func (h *HD) settings() *hdSettings {
 	s.release()
 	if !h.mask.made || h.mask.gen != gen {
 		h.mask = hdMaskSeen{made: true, gen: gen}
-		if me, ok := c.eng.(hudMaskEnvelope); ok && set {
-			h.mask.mask = me.MaskEnvelope()
+		if set {
+			h.mask.mask = c.maskNow()
 		}
 	}
 	x.Mask.Mask = h.mask.mask
@@ -150,7 +153,7 @@ func (c *Controller) hdPanelLocked() hdPanelSet {
 	p := hdPanelSet{
 		Shown: c.chDisp, Meas: slices.Clone(c.meas), ShowMeas: c.showMeas, Persist: c.persist,
 		BusEye: u.busEye, BusStream: u.busStream, BusVisual: u.busVisual, StreamTop: c.streamList,
-		Math: c.mathMode, FFTSource: c.fftSrc, Peaks: c.peakN, MathOf: c.mathCh, XYOf: c.xyCh,
+		Math: c.mathMode, FFTSource: c.fftSrc, Peaks: c.peakN, FFTWindow: c.fftWin, FFTLog: c.fftLog, Second: u.specRefSet, SecondAt: u.specRef, MathOf: c.mathCh, XYOf: c.xyCh,
 		Zoom: max(c.zoom, 1), ZoomAt: c.zoomOff, Span: max(u.zoomAside, 1), SpanAt: u.zoomAsideOff, ZoomLast: u.zoomLast,
 		Cursors: c.curOn, CursorKind: c.curType, CursorT: c.curT, CursorV: c.curV, CursorOf: c.curVCh, CursorHome: c.curPend,
 		Bus: hdBusSet{
@@ -178,6 +181,7 @@ func (c *Controller) hdSetPanelLocked(p *hdPanelSet) {
 	c.chDisp, c.meas, c.showMeas, c.persist = p.Shown, slices.Clone(p.Meas), p.ShowMeas, p.Persist
 	u.busEye, u.busStream, u.busVisual, c.streamList = p.BusEye, p.BusStream, p.BusVisual, p.StreamTop
 	c.mathMode, c.fftSrc, c.peakN, c.mathCh, c.xyCh = p.Math, p.FFTSource, p.Peaks, p.MathOf, p.XYOf
+	c.fftWin, c.fftLog, u.specRefSet, u.specRef = p.FFTWindow, p.FFTLog, p.Second, p.SecondAt
 	a, b := &c.zoom, &u.zoomAside
 	at, bt := &c.zoomOff, &u.zoomAsideOff
 	if u.ws.Workspace() == touchui.FFT {
@@ -435,8 +439,7 @@ func (h *HD) change(x hdChange) bool {
 	case changed:
 	case x.quiet:
 	case said != "":
-		a, b := hdReason(said)
-		h.say(HDRefusal, a, b)
+		h.say(HDRefusal, hdReason(said), "")
 	case x.step:
 		h.ends(x.name, from[0])
 	case from[0] != "":
@@ -454,7 +457,7 @@ func (h *HD) ends(name, at string) {
 	if utf8.RuneCountInString(a) > hdNoticeChars {
 		a, b = name, join("The range ends at ", at)
 	}
-	h.say(HDRefusal, a, hdFront(b))
+	h.say(HDRefusal, a, b)
 }
 
 // enterStep puts a change that was made on the list and says it.
@@ -579,16 +582,17 @@ func (h *HD) travel(done, none string, move func() (history.Step, bool)) {
 	h.partly = false
 	s, ok := move()
 	h.steps++
+	h.u.Scrolled = 0 // the bar is in sight
 	to := choose(done == "Undone", s.From, s.To)
 	switch {
 	case !ok:
 		h.refuse(none, "")
 	case h.partly:
-		h.say(HDRefusal, hdFront(s.Name), "Not all of it came back")
+		h.say(HDRefusal, s.Name, "Not all of it came back")
 	case to != "":
-		h.say(HDChange, hdFront(s.Name), hdFront(join(done, ", ", to)))
+		h.say(HDChange, s.Name, join(done, ", ", to))
 	default:
-		h.say(HDChange, hdFront(s.Name), done)
+		h.say(HDChange, s.Name, done)
 	}
 }
 
@@ -646,8 +650,7 @@ func (h *HD) begin(name, note string, narrow bool, busy func() bool, run func() 
 	}
 	if !busy() && err == nil {
 		if said := h.c.hdSaid(till); said != "" && hdSame(before, h.settings()) {
-			a, b := hdReason(said)
-			h.say(HDRefusal, a, b)
+			h.say(HDRefusal, hdReason(said), "")
 			return
 		}
 	}
@@ -746,7 +749,7 @@ func (c *Controller) hdSaid(since time.Time) string {
 func (h *HD) with(fn func(f *hdFill)) {
 	s := h.c.snapLent()
 	defer s.release()
-	h.fill = hdFill{c: h.c, s: s, u: &h.u, v: &h.v, shape: rowShape{nch: s.nch, boot: s.boot}, optsKey: hdOptsKeyOf(s)}
+	h.fill = hdFill{c: h.c, s: s, u: &h.u, v: &h.v, shape: s.shape(), optsKey: hdOptsKeyOf(s)}
 	fn(&h.fill)
 	h.fill = hdFill{}
 }
@@ -786,6 +789,9 @@ func (h *HD) words(x *hdChange) (t hdWords) {
 // words is the value of row r in the words of its control.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-407
 func (h *hdFill) words(r *row, part, digits int) string {
+	if t := h.axisWord(r, digits); t != "" {
+		return t
+	}
 	switch {
 	case r.id == hdRowEdge && part == hdSource:
 		return join("CH", hdBadges[h.s.chOf(h.s.st.TrigSource)])

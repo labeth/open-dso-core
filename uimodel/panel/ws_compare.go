@@ -337,6 +337,10 @@ func (c *Controller) stackStart() error {
 	if !s.st.Running {
 		_ = c.setRun(0) // cannot fail
 	}
+	if c.hd.Load() != nil { // its run cell says how to stop
+		c.toast(fmt.Sprintf("Averaging %d captures of CH%d", st.n, src+1), 2000*time.Millisecond)
+		return nil
+	}
 	c.toast(fmt.Sprintf("Stacking %d captures of C%d for the master - F5 again cancels", st.n, src+1), 2000*time.Millisecond)
 	return nil
 }

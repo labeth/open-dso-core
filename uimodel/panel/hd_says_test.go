@@ -4,6 +4,7 @@ package panel
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -60,6 +61,9 @@ func TestHDWhatIsDrawnDoesWhatItSays(t *testing.T) {
 	}
 }
 
+// hdOtherKeys finds the words for the other scopes' keys.
+var hdOtherKeys = regexp.MustCompile(`\bF[1-6]\b|F-key|[Kk]ey picks|\bmenu key|SHIFT|softkey`)
+
 // sayings taps every button of the picture.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-417
 func (r *hdHand) sayings(name string) (tried int) {
@@ -98,6 +102,9 @@ func (r *hdHand) sayings(name string) (tried int) {
 		r.work()
 		if s := hdSaidSo(x.ID, &was, r.draw()); s != "" {
 			r.t.Errorf("%s: a tap on %s: %s; the notice: %s", name, x.ID, s, r.says())
+		}
+		if n := &r.v.Notice; hdOtherKeys.MatchString(n.Line1 + " " + n.Line2 + " " + strings.Join(n.More[:], " ")) {
+			r.t.Errorf("%s: a tap on %s speaks of a key that this scope has not: %+v", name, x.ID, *n)
 		}
 		tried++
 	}

@@ -115,7 +115,7 @@ func (s *hdSeen) faults() (out []string) {
 		}
 		for _, m := range s.marks {
 			switch m.Kind {
-			case "tag", "chip", "cut", "strip.window", "zoom.window": // they hold texts, or are places
+			case "tag", "chip", "cut", "strip.window", "zoom.window", "failed": // they hold texts, or are places
 				if m.Kind == "tag" && m.R.Overlaps(t.Ink) && !onTag(t.Ink) {
 					say("%q lies under a tag at %v", t.S, m.R)
 				}
@@ -165,9 +165,10 @@ func hdExtras() []touchui.Extra {
 		{ID: "bus", Title: "I²C", Colour: "bus", Values: [3]touchui.Labelled{lab("Packets", hdNone("bus.packets", "", "no packets")), lab("Errors", hdNone("bus.errors", "", "no packets"))}},
 		{ID: "marker", Badge: "H11", Title: "Marker", Colour: "fft-cursor", Values: [3]touchui.Labelled{lab("", val("fft.marker", 99.998e3, "Hz", 5)), lab("", val("fft.marker.level", -114.6, "dBV", 4)), lab("to H1", val("fft.marker.relative", -102.4, "dB", 4))}},
 		{ID: "marker", Title: "Marker", Colour: "fft-cursor", Values: [3]touchui.Labelled{lab("", hdNone("fft.marker", "Hz", "no peak")), lab("", hdNone("fft.marker.level", "dBV", "no peak")), lab("to largest", hdNone("fft.marker.relative", "dB", "no peak"))}},
-		{ID: "mask", Badge: "2", Title: "Mask", Colour: "c2", Word: "Passing", Values: [3]touchui.Labelled{lab("Tested", val("mask.tested", 1204812, "", 9)), lab("Failed", val("mask.failed", 0, "", 9))}},
-		{ID: "mask", Badge: "2", Title: "Mask", Colour: "c2", Word: "Failed", Bad: true, Values: [3]touchui.Labelled{lab("Tested", val("mask.tested", 1204812, "", 9)), lab("Failed", val("mask.failed", 12048, "", 9))}},
-		{ID: "mask", Badge: "2", Title: "Mask", Colour: "c2", Word: "No captures yet"},
+		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Passing", Values: [3]touchui.Labelled{lab("Failures", val("mask.failed", 0, "", 9)), lab("Passes", val("mask.passed", 1204812, "", 9)), lab("Skipped", val("mask.skipped", 204812, "", 9))}},
+		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Failed", Bad: true, Values: [3]touchui.Labelled{lab("Failures", val("mask.failed", 12048, "", 9)), lab("Passes", val("mask.passed", 1204812, "", 9))}},
+		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Skipping", Values: [3]touchui.Labelled{lab("Failures", val("mask.failed", 0, "", 9)), lab("Passes", val("mask.passed", 0, "", 9)), lab("Skipped", val("mask.skipped", 4812, "", 9))}},
+		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "No captures yet"},
 	}
 }
 
@@ -310,7 +311,8 @@ func (s *hdSeen) seconds(t *testing.T, _ *touchui.View) (at func(x float64) floa
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-404
 func hdTruth(t *testing.T, name string, v *touchui.View, p *hdSeen) {
 	t.Helper()
-	if v.State.Workspace == touchui.FFT && !v.State.Focus && !v.State.Print {
+	if v.State.Workspace == touchui.FFT {
+		hdSpecTruth(t, name, v, p)
 		return
 	}
 	plot, win := p.fr.Plot, v.Window
@@ -510,6 +512,21 @@ func hdAnyView(r *rand.Rand) (*touchui.View, *sample.Frame) {
 		v.Window = [2]float64{a + from*part, a + to*part}
 		if s.Drawer {
 			v.Drawer = touchui.Drawer{ID: []string{"ch1", "readings.2", "tools", "time"}[r.Intn(4)], Colour: "c1"}
+		}
+		if s.Workspace == touchui.FFT {
+			lo, hi := scale(0, 6)*(1+r.Float64()), scale(6, 9)
+			logs := r.Intn(2) == 0
+			if !logs {
+				lo = r.Float64() * hi * .999 * float64(r.Intn(2))
+			}
+			hdSpectrum(v, lo, hi, logs)
+			v.FFT.Source = r.Intn(4)
+			if r.Intn(4) == 0 {
+				v.FFT = touchui.Spectrum{Empty: "No spectrum of this record"}
+			}
+			if s.Drawer {
+				v.Drawer = touchui.Drawer{ID: "fft", Colour: "c1", Page: 1 + r.Intn(3), Pages: 3}
+			}
 		}
 		if r.Intn(3) == 0 && s.Workspace != touchui.FFT {
 			for i := range 2 {
@@ -927,7 +944,7 @@ func TestHDSurvivesNonsense(*testing.T) {
 		v, f := hdAnyView(r)
 		for range 3 {
 			ch := &v.Channels[r.Intn(4)]
-			switch r.Intn(14) {
+			switch r.Intn(18) {
 			case 0:
 				ch.Scale.V = num()
 			case 1:
@@ -955,6 +972,15 @@ func TestHDSurvivesNonsense(*testing.T) {
 			case 12:
 				v.Memory.Rate.V, v.Memory.Depth.V = num(), num()
 				v.Memory.Strip[1] = touchui.Strip{On: true, Ch: 9, Low: [touchui.StripCols]float32{float32(num())}}
+			case 13:
+				v.State.Workspace, v.FFT.Span.V, v.FFT.Centre.V = touchui.FFT, num(), num()
+			case 14:
+				v.FFT.Top.V, v.FFT.PerDiv.V, v.FFT.Levels = num(), num(), append(v.FFT.Levels, float32(num()), float32(num()))
+			case 15:
+				v.FFT.Chosen, v.FFT.Peaks = r.Intn(9)-4, append(v.FFT.Peaks, touchui.Peak{Name: "H1", Frequency: hdValue("a", num(), "Hz", 4), Level: hdValue("b", num(), "dBV", 4)})
+			case 16:
+				v.State.Workspace, v.Mask.FailedAt = touchui.Mask, [2]float64{num(), num()}
+				v.Mask.Low, v.Mask.High = []float32{float32(num()), 0}, []float32{float32(num()), 1}
 			default:
 				v.Marks = append(v.Marks, touchui.Mark{ID: "cursor.a", Axis: touchui.Axis(r.Intn(3)), From: [2]float64{num(), num()}})
 			}

@@ -78,6 +78,13 @@ func hdOff(c hdCtl, why string) hdCtl {
 	return c
 }
 
+// hdTile is c as a tile: half a row wide.
+// TRLC-LINKS: REQ-DSO-401
+func hdTile(c hdCtl) hdCtl {
+	c.Half = true
+	return c
+}
+
 var hdEmptyRow = hdCtl{Kind: touchui.Text}
 
 // hdRowsOf are the rows of a page of drawer id in the state of v.
@@ -127,7 +134,7 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 			return hdCtls{{Kind: touchui.Text, Label: "An edge has no limits"}, hdEmptyRow, hdEmptyRow, hdEmptyRow, hdEmptyRow, off, hdMore(1, "Type, level, mode")}
 		}
 		return hdCtls{
-			hdPick("trig.pulse_when", "When the width is", 4, "Any", "Shorter", "Longer", "Between"),
+			hdNames("trig.pulse_when", "When the width is", 4, "Any", "Shorter", "Longer", "Between"),
 			hdStep("Shortest", hdValue("trig.pulse_min", 1e-6, "s", 3), touchui.Adjust), hdStep("Longest", hdValue("trig.pulse_max", 4e-6, "s", 3), 0),
 			hdStep("Width measured at", hdValue("trig.pulse_level", 50, "%", 3), 0), hdEmptyRow, off, hdMore(1, "Type, level, mode"),
 		}
@@ -145,14 +152,15 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 	case "acquire/1":
 		return hdCtls{
 			hdPick("acq.run", "Acquisition", 1, "Run", "Stop", "Single"), hdPick("acq.mode", "Mode", 1, "Normal", "Average", "ERes", "Peak detect"),
-			hdOff(hdNames("acq.averages", "Averages", 2, "4", "16", "32", "64"), "Needs Average mode"),
-			hdOff(hdNames("acq.eres", "ERes length", 1, "1", "3", "7", "15"), "Needs ERes mode"),
-			hdPick("acq.depth", "Memory", 4, "2.5k", "25k", "100k", "250k"), hdTurn("acq.ets", "Equivalent time", 0), hdMore(2, "Super-resolution"),
+			hdNames("acq.depth", "Memory", 6, "Auto", "10 kS", "100 kS", "1 MS", "10 MS", "50 MS"),
+			hdTurn("acq.ets", "Equivalent time", 0), hdMore(2, "Super-resolution"),
 		}
 	case "tools/1":
+		head := func(name string) hdCtl { return hdCtl{Kind: touchui.Heading, Label: name} }
 		return hdCtls{
-			hdDo("time.zoom", "Zoom"), hdGo("hd.open.cursors", "Cursors"), hdGo("hd.open.display", "Display"), hdTurn("hd.focus", "Focus", 0),
-			hdGo("hd.open.math", "Math"), hdGo("hd.open.reference", "Reference"), hdMore(2, "Pictures, setups, system"),
+			head("View"), hdTile(hdDo("time.zoom", "Zoom")), hdTile(hdGo("hd.open.cursors", "Cursors")), hdTile(hdGo("hd.open.display", "Display")), hdTile(hdTurn("hd.focus", "Focus", 0)),
+			head("Analyse"), hdTile(hdGo("hd.open.math", "Math")), hdTile(hdGo("hd.open.reference", "Reference")), hdTile(hdGo("hd.open.xy", "X-Y")), hdTile(hdDo("sys.autoset", "Auto setup")),
+			head("Instrument"), hdTile(hdDo("sys.print", "Picture")), hdTile(hdGo("hd.open.setups", "Setups")), hdTile(hdTurn("hd.lock", "Lock touch", 0)), hdTile(hdGo("hd.open.system", "System")),
 		}
 	case "math/1":
 		return hdCtls{
@@ -175,10 +183,15 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 			digits         int
 		}{
 			{"freq", "Frequency", "Hz", m.Freq, 5},
-			{"pkpk", "Peak-peak", "V", m.Vpp, 4},
 			{"period", "Period", "s", 1 / m.Freq, 4},
-			{"duty", "Duty", "%", 36, 4},
-			{"rise", "Rise time", "s", 40e-9, 4},
+			{"pkpk", "Peak-peak", "V", m.Vpp, 4},
+			{"rms", "RMS", "V", m.Vrms, 4},
+			{"mean", "Mean", "V", m.Vmean, 4},
+			{"ampl", "Amplitude", "V", m.Vampl, 4},
+			{"max", "Maximum", "V", m.Vmax, 4},
+			{"min", "Minimum", "V", m.Vmin, 4},
+			{"duty", "Duty", "%", m.Duty, 4},
+			{"rise", "Rise time", "s", m.RiseS, 4},
 		} {
 			c := hdTurn("meas."+r.id, r.name, 0)
 			c.Value = hdValue("meas.1."+r.id, r.v, r.unit, r.digits)
@@ -187,9 +200,9 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 					c.On, c.Value = 1, k.Readings[i]
 				}
 			}
-			l = append(l, c)
+			l = append(l, hdTile(c))
 		}
-		return append(l, hdMore(2, "Pulse, limits"))
+		return append(l, hdMore(2, "Levels, overshoot"))
 	case "setups/1":
 		return hdCtls{
 			hdDo("sys.default", "Default setup"), hdDo("file.setup1", "Setup 1", "Replace", "Recall"), hdDo("file.setup2", "Setup 2", "Save", ""),
@@ -204,12 +217,12 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 			hdPick("curs.mode", "Measure", 1, "Time", "Volts"), hdStep("Cursor A", cur(0), 0), hdStep("Cursor B", cur(1), touchui.Adjust),
 			hdPick("curs.active", "Adjust moves", on, "Cursor A", "Cursor B"), hdTake("curs.mode", "Cursors off"),
 		}
-	case "fft/1":
-		view := hdNames("view.view", "View", 3, "Y-T", "X-Y", "FFT", "Bode", "Spectrogram", "Sound")
-		return hdCtls{
-			view, hdPick("view.fft_source", "Source", 1, hdChs...), hdStep("Peaks listed", hdValue("view.peaks", 8, "", 3), 0),
-			hdDo("view.marker", "Marker to largest peak"), hdGo("hd.open.bode", "Bode"), hdGo("hd.open.sound", "Sound"),
+	case "fft/1": // the table of the peaks has the first places
+		l := make(hdCtls, touchui.PeakSlots, touchui.DrawerRows)
+		for i := range l {
+			l[i] = hdEmptyRow
 		}
+		return append(l, hdPick("view.fft_source", "Source", 1, hdChs...), hdDo("view.marker", "Marker to largest peak"), hdMore(2, "Window, axis, span"))
 	case "mask/1":
 		none := v.Mask.Phase == touchui.MaskNone
 		off := func(c hdCtl) hdCtl {
@@ -266,16 +279,16 @@ func hdPad(of render.HDKeypadOf, typed string) func(v *touchui.View) {
 	return func(v *touchui.View) {
 		k := render.NewHDKeypad(of)
 		for _, r := range typed {
-			hdPress(k, string(r))
+			k, _ = hdPress(k, string(r))
 		}
 		v.State.Drawer = true
 		k.Fill(&v.Drawer)
 	}
 }
 
-// hdPress presses the key with that name, and reports whether it ended it.
+// hdPress presses the key with that name.
 // TRLC-LINKS: REQ-DSO-409
-func hdPress(k *render.HDKeypad, key string) (float64, bool) {
+func hdPress(k *render.HDKeypad, key string) (*render.HDKeypad, render.HDTyped) {
 	var d touchui.Drawer
 	k.Fill(&d)
 	for _, r := range d.Rows[1:] {
@@ -285,12 +298,19 @@ func hdPress(k *render.HDKeypad, key string) (float64, bool) {
 			}
 		}
 	}
-	return 0, false
+	return k, render.HDTyped{}
 }
 
 // The keypads of the pictures: a scale, and a delay.
 var hdScalePad, hdDelayPad = render.HDKeypadOf{
-	Title: "Scale", Badge: "1", Colour: "c1", Was: hdValue("ch1.vdiv", 5, "V", 3), Min: 5e-3, Max: 100, Default: new(10.0),
+	Title: "Scale", Badge: "1", Colour: "c1", Was: hdValue("ch1.vdiv", 5, "V", 3), Min: 5e-3, Max: 100, Default: render.HDPadDefault,
 }, render.HDKeypadOf{
-	Title: "Delay", Colour: "chosen", Was: hdValue("time.trig_pos", 0, "s", 3), Min: -250e-6, Max: 10, Default: new(0.0),
+	Title: "Delay", Colour: "chosen", Was: hdValue("time.trig_pos", 0, "s", 3), Min: -250e-6, Max: 10, Default: render.HDPadDefault,
+}
+
+// The hex keypads: an address, and the bytes to match.
+var hdAddressPad, hdBytesPad = render.HDKeypadOf{
+	Title: "Address", Colour: "bus", Was: touchui.Value{Why: "Any"}, Max: 0x7F, Default: "Any", Hex: 2, Text: "Any",
+}, render.HDKeypadOf{
+	Title: "Bytes to match", Colour: "bus", Hex: 16, Bytes: true, Default: "Any", Text: "55 ?? A0",
 }

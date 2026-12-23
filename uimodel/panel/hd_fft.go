@@ -1,0 +1,506 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-PANEL
+
+package panel
+
+import (
+	"errors"
+	"math"
+	"slices"
+	"time"
+
+	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/render"
+	"github.com/labeth/open-dso-core/uimodel/touchui"
+)
+
+// The FFT workspace of the touch layout: the spectrum's levels, its peaks, the
+// markers and the axis they stand on. The spectrum itself is specFrame's.
+
+// hdSpecCols is how many levels the spectrum has at the most, and hdSpecPerDiv
+// a division's level.
+const (
+	hdSpecCols   = 804
+	hdSpecPerDiv = 10
+)
+
+// The ids of the spectrum's axis, which a knob's mark names.
+const (
+	hdSpan      = "fft.span"
+	hdCentre    = "fft.centre"
+	hdNoPeak    = "no peak"
+	hdNoFund    = "no peak above RBW"
+	hdRowWindow = "view.fft_window"
+	hdRowLog    = "view.fft_log"
+	hdRowSecond = "view.fft_second"
+)
+
+// errNoSpectrum is why there is no second marker.
+var errNoSpectrum = errors.New("there is no spectrum")
+
+// hdPeakIDs are the ids of the peaks' frequencies and levels, by their place.
+var hdPeakIDs = func() (l [maxPeaks][2]string) {
+	for i := range l {
+		n := itoa(i + 1)
+		l[i] = [2]string{"fft.peak." + n + ".frequency", "fft.peak." + n + ".level"}
+	}
+	return l
+}()
+
+// hdLevels32 are the spectrum's levels, made once a spectrum and axis.
+type hdLevels32 struct {
+	made     bool
+	ana      frameKey
+	ch, bins int
+	axis     touchui.FreqAxis
+	bin, vpc float64
+	win      framecalc.Window
+	top      float64
+	edges    [hdSpecCols + 1]int32 // the bin where each column begins
+	levels   []float32
+}
+
+// hdFreqAxis is the axis that the zoom's factor and place make of a spectrum:
+// a stretch of its span, or on a logarithmic axis of its decades from the first
+// bin on.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-405
+func hdFreqAxis(sp *framecalc.Spec, zoom int, off float64, log bool) touchui.FreqAxis {
+	lo, hi := specBand(1, zoom, off)
+	full := hdWholeAxis(sp, log)
+	if zoom <= 1 {
+		return full
+	}
+	ax := touchui.FreqAxis{Low: full.Hz(lo), High: full.Hz(hi), Log: full.Log}
+	if ax.Low < 1e-9*sp.SpanHz { // a rounding error is no frequency
+		ax.Low = full.Low
+	}
+	return ax
+}
+
+// hdWholeAxis is the axis of the whole span.
+// TRLC-LINKS: REQ-DSO-403
+func hdWholeAxis(sp *framecalc.Spec, log bool) touchui.FreqAxis {
+	if log && sp.BinHz < sp.SpanHz {
+		return touchui.FreqAxis{Low: sp.BinHz, High: sp.SpanHz, Log: true}
+	}
+	return touchui.FreqAxis{High: sp.SpanHz}
+}
+
+// spectrum fills the FFT workspace. Its span is the frequency zoom's.
+// TRLC-LINKS: REQ-DSO-403
+func (h *hdFill) spectrum(a *anaState) {
+	x, s := &h.v.FFT, h.s
+	x.Source = s.chOf(s.fftSrc)
+	why := ""
+	switch {
+	case s.viewMode != viewFFT:
+		why, x.Empty = "FFT is not shown", join(viewName(s.viewMode), " has no picture here yet")
+	case !a.specOK || len(a.specDBV) == 0 || !(a.spec.BinHz > 0):
+		why, x.Empty = "no spectrum", "No spectrum of this record"
+	}
+	var ax touchui.FreqAxis
+	if why == "" {
+		ax = hdFreqAxis(&a.spec, s.zoom, s.zoomOff, s.fftLog)
+	}
+	x.Span = h.spectral(hdSpan, ax.High-ax.Low, hdUnitHz, hdDigits, why)
+	x.Centre = h.spectral(hdCentre, ax.Centre(), hdUnitHz, hdDigits, why)
+	if why != "" {
+		x.Top, x.PerDiv = h.spectral("fft.top", 0, hdUnitDBV, 2, why), h.spectral("fft.division", hdSpecPerDiv, hdUnitDB, 2, "")
+		return
+	}
+	l := &h.u.cache.spec
+	if !l.made || a.key == (frameKey{}) || l.ana != a.key || l.ch != a.specCh || l.bins != len(a.specDBV) || l.axis != ax || l.vpc != a.specVPC || l.win != a.spec.Win {
+		if l.ch != a.specCh || l.vpc != a.specVPC { // another signal: the top is found anew
+			l.levels = l.levels[:0]
+		}
+		again := l.made && l.axis == ax && l.bins == len(a.specDBV) && l.bin == a.spec.BinHz
+		l.made, l.ana, l.ch, l.bins, l.axis, l.vpc, l.win, l.bin = true, a.key, a.specCh, len(a.specDBV), ax, a.specVPC, a.spec.Win, a.spec.BinHz
+		if !again {
+			l.place()
+		}
+		l.compute(a.specDBV)
+	}
+	x.Top, x.PerDiv = h.spectral("fft.top", l.top, hdUnitDBV, 3, ""), h.spectral("fft.division", hdSpecPerDiv, hdUnitDB, 2, "")
+	x.Levels = append(x.Levels, l.levels...)
+	h.peaks(a)
+	h.specMarks(a, ax, l.top)
+}
+
+// hdSpecLate is how long a spectrum may be of a record before the one drawn
+// until its numbers are marked as old.
+const hdSpecLate = time.Second
+
+// spectral is analysed for the FFT. Its transform takes longer than a record,
+// so while the scope runs it is of one of the last records, as the whole
+// picture of the spectrum is: marked each time, its numbers would flicker. They
+// are old when no new spectrum has come for a second, or when the traces are.
+// TRLC-LINKS: REQ-DSO-403
+func (h *hdFill) spectral(id string, val float64, unit string, digits int, why string) touchui.Value {
+	x := h.analysed(id, val, unit, digits, why)
+	l := &h.u.cache.late
+	if !l.made || l.key != h.anaKey {
+		*l = hdSpecSince{made: true, key: h.anaKey, since: h.s.now}
+	}
+	if x.Stale && !h.v.Run.Stale && h.s.now.Sub(l.since) < hdSpecLate {
+		x.Stale = false
+	}
+	return x
+}
+
+// hdSpecSince is since when the analysis has been that of one record.
+type hdSpecSince struct {
+	made  bool
+	key   frameKey
+	since time.Time
+}
+
+// peaks lists the peaks: harmonics by their number, others as S1, S2, and those
+// that the resolution cannot tell from the offset as what they are.
+// TRLC-LINKS: REQ-DSO-403
+func (h *hdFill) peaks(a *anaState) {
+	x := &h.v.FFT
+	_, _, row, _ := specMarker(&h.s.ui, a)
+	x.Chosen = row + 1
+	others := 0
+	for i := range min(len(a.peaks), maxPeaks) {
+		p := &a.peaks[i]
+		n := harmName(*p, a.spec.RBWHz)
+		if n == "" {
+			others++
+			n = join("S", itoa(others))
+		}
+		x.Peaks = append(x.Peaks, touchui.Peak{
+			Name:      n,
+			Frequency: h.spectral(hdPeakIDs[i][0], p.Freq, hdUnitHz, hdDigitsFreq, ""),
+			Level:     h.spectral(hdPeakIDs[i][1], p.DB, hdUnitDBV, hdDigits, ""),
+		})
+	}
+}
+
+// specMarks fills the markers that can be dragged, and what the contract's
+// Spectrum has no field for (touchui.SpecMark).
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-405
+func (h *hdFill) specMarks(a *anaState, ax touchui.FreqAxis, top float64) {
+	v, u := h.v, &h.s.ui
+	div := func(db float64) float64 { return (db - top) / hdSpecPerDiv }
+	if f, db, row, ok := specMarker(u, a); ok {
+		m := touchui.Mark{
+			ID: touchui.GripMarker, Text: "M", Value: h.spectral("fft.marker", f, hdUnitHz, hdDigitsFreq, ""), Colour: "fft-cursor", Active: true,
+			From: [2]float64{ax.Part(f), div(db)},
+		}
+		if row >= 0 && row < len(v.FFT.Peaks) {
+			m.Text = v.FFT.Peaks[row].Name
+		}
+		v.Marks = append(v.Marks, m)
+	}
+	if u.specRefSet {
+		f, db := specLevel(a, u.specRef)
+		v.Marks = append(v.Marks, touchui.Mark{
+			ID: touchui.GripSecond, Text: "R", Value: h.spectral("fft.second", f, hdUnitHz, hdDigitsFreq, ""), Colour: "ref",
+			From: [2]float64{ax.Part(f), div(db)},
+		})
+	}
+	v.Marks = append(v.Marks, touchui.Mark{Text: a.spec.Win.Name(), Value: h.spectral(touchui.SpecWindow, a.spec.RBWHz, hdUnitHz, hdDigits, "")})
+	if ax.Log {
+		v.Marks = append(v.Marks, touchui.Mark{Text: "Log", Value: h.spectral(touchui.SpecLog, 1, "", 1, "")})
+	}
+	why := ""
+	switch {
+	case a.thd.Fund < 0:
+		why = hdNoFund
+	case math.IsNaN(a.thd.Pct):
+		why = "no harmonics"
+	}
+	v.Marks = append(v.Marks, touchui.Mark{Text: "Distortion", Value: h.spectral(touchui.SpecDistortion, a.thd.Pct, "%", 3, why)})
+}
+
+// specLevel is the level at frequency f: a peak's where one stands there, else
+// that of its bin.
+// TRLC-LINKS: REQ-DSO-403
+func specLevel(a *anaState, f float64) (hz, db float64) {
+	u := uiState{specF: min(f, a.spec.SpanHz), specFSet: true}
+	hz, db, _, _ = specMarker(&u, a)
+	return hz, db
+}
+
+// place finds the bin where each column begins.
+// TRLC-LINKS: REQ-DSO-403
+func (l *hdLevels32) place() {
+	for x := range l.edges {
+		l.edges[x] = int32(clampInt(int(l.axis.Hz(float64(x)/hdSpecCols)/l.bin+.5), 0, l.bins)) //nolint:gosec // G115: a spectrum has some thousand bins
+	}
+}
+
+// compute fills the levels: the greatest bin of each column, in divisions
+// below the top. The top is a ten above the greatest of all; it stays while
+// that is less than twelve below it, so that a level about a ten does not move
+// the whole picture up and down.
+// TRLC-LINKS: REQ-DSO-403
+func (l *hdLevels32) compute(db []float64) {
+	most := math.Inf(-1)
+	for _, v := range db[min(1, len(db)-1):] { // the first bin is the offset
+		if !math.IsNaN(v) && !math.IsInf(v, 0) {
+			most = max(most, v)
+		}
+	}
+	if math.IsInf(most, -1) {
+		most = 0
+	}
+	if len(l.levels) == 0 || !(most <= l.top && most > l.top-hdSpecPerDiv-2) {
+		l.top = hdSpecPerDiv * math.Ceil(most/hdSpecPerDiv)
+	}
+	l.top += 0 // no −0
+	l.levels = l.levels[:0]
+	n := len(db)
+	for x := range hdSpecCols {
+		a := min(int(l.edges[x]), n-1)
+		d := (slices.Max(db[a:min(max(int(l.edges[x+1]), a+1), n)]) - l.top) / hdSpecPerDiv
+		if !(d > -100) { // no level at all is far below the plot
+			d = -100
+		}
+		l.levels = append(l.levels, float32(d))
+	}
+}
+
+// extraMarker is the spectrum's marker: its level, and that against the first
+// harmonic; with a second marker the difference of the two (c.amu held).
+// TRLC-LINKS: REQ-DSO-403
+func (h *hdFill) extraMarker(x *touchui.Extra) {
+	a, u := &h.c.ana, &h.s.ui
+	x.ID, x.Title, x.Colour = "marker", "Marker", "fft-cursor"
+	f, db, row, ok := specMarker(u, a)
+	why := ""
+	switch {
+	case h.v.FFT.Empty != "":
+		why = "no spectrum"
+	case !ok:
+		why = hdNoPeak
+	}
+	if why == "" {
+		x.Badge = "M"
+		if row >= 0 && row < len(h.v.FFT.Peaks) && h.v.FFT.Peaks[row].Name != belowRBW {
+			x.Badge = h.v.FFT.Peaks[row].Name
+		}
+		if u.specRefSet {
+			at, level := specLevel(a, u.specRef)
+			x.Title = join("Marker ", hdMinus, " R")
+			x.Values[0] = touchui.Labelled{Value: h.spectral("fft.difference", f-at, hdUnitHz, hdDigits, "")}
+			x.Values[1] = touchui.Labelled{Label: "Level", Value: h.spectral("fft.difference.level", db-level, hdUnitDB, hdDigits, "")}
+			return
+		}
+	}
+	rel, relWhy := math.NaN(), why
+	if n := a.thd.Fund; why == "" && n >= 0 && n < len(a.peaks) {
+		rel = db - a.peaks[n].DB
+	} else if why == "" {
+		relWhy = hdNoFund
+	}
+	x.Values[0] = touchui.Labelled{Value: h.spectral("fft.marker", f, hdUnitHz, hdDigitsFreq, why)}
+	x.Values[1] = touchui.Labelled{Value: h.spectral("fft.marker.level", db, hdUnitDBV, hdDigits, why)}
+	x.Values[2] = touchui.Labelled{Label: "to H1", Value: h.spectral("fft.marker.relative", rel, hdUnitDB, hdDigits, relWhy)}
+}
+
+// ---- what fingers and knobs do ----
+
+// hdSnapPx is how near a marker comes to a peak before it stands on it.
+const hdSnapPx = 12
+
+// markerRule drags a marker along the frequency axis. It takes a peak within
+// reach, and stands on any other frequency by itself. A marker is no setting:
+// it makes no step.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func (h *HD) markerRule(d *hdDrag, second bool) {
+	c := h.c
+	d.nav = true
+	var ax touchui.FreqAxis
+	d.begin = func(d *hdDrag) {
+		v := h.look()
+		ax = v.FreqAxis()
+		d.from = 0
+		for i := range v.Marks {
+			if v.Marks[i].ID == d.id { // off the axis its flag stands at the edge
+				d.from = clampF(v.Marks[i].From[0], 0, 1)
+			}
+		}
+	}
+	d.set = func(d *hdDrag) error {
+		w := float64(max(h.scr.frame.Plot.Dx(), 1))
+		part := clampF(d.from+d.dx()/w, 0, 1)
+		hz := ax.Hz(part)
+		c.amu.Lock()
+		if c.ana.specOK {
+			hz = clampF(hz, 0, c.ana.spec.SpanHz)
+			way := hdSnapPx / w
+			for i := range c.ana.peaks {
+				if p := ax.Part(c.ana.peaks[i].Freq); math.Abs(p-part) < way {
+					hz, way = c.ana.peaks[i].Freq, math.Abs(p-part)
+				}
+			}
+		}
+		c.amu.Unlock()
+		c.mu.Lock()
+		if second {
+			c.ui.specRef = hz
+		} else {
+			c.ui.specF, c.ui.specFSet = hz, true
+		}
+		c.mu.Unlock()
+		return nil
+	}
+}
+
+// tapPeak puts the marker on peak n of the table, from 1.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func (h *HD) tapPeak(n int) {
+	v := h.look()
+	if n < 1 || n > len(v.FFT.Peaks) || n > len(h.scr.peaks) {
+		h.refuse("No row here", "")
+		return
+	}
+	h.c.mu.Lock()
+	h.c.ui.specF, h.c.ui.specFSet = h.scr.peaks[n-1], true // the peak that the finger saw
+	h.c.mu.Unlock()
+	h.sayMarker()
+}
+
+// sayMarker says where the marker is.
+// TRLC-LINKS: REQ-DSO-417
+func (h *HD) sayMarker() {
+	v := h.look()
+	for i := range v.Marks {
+		if m := &v.Marks[i]; m.ID == touchui.GripMarker {
+			h.say(HDChange, choose(m.Text == "M", "Marker", join("Marker on ", m.Text)), render.HDValueText(&m.Value))
+			return
+		}
+	}
+	h.refuse("Marker", hdFront(hdNoPeak))
+}
+
+// setSecond puts a second marker at the marker's place, or takes it away.
+// TRLC-LINKS: REQ-DSO-401
+func (c *Controller) setSecond(on bool) error {
+	s := c.snap()
+	c.amu.Lock()
+	f, db, _, ok := specMarker(&s.ui, &c.ana)
+	c.amu.Unlock()
+	if on && !ok {
+		return errNoSpectrum
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if on && !c.ui.specRefSet {
+		c.ui.specRef, c.ui.specRefDB = f, db
+	}
+	c.ui.specRefSet = on
+	return nil
+}
+
+// markerPlace is the zoom's place that has the marker in the middle, 0 without
+// one: the whole span narrows about what is looked at.
+// TRLC-LINKS: REQ-DSO-408
+func (h *HD) markerPlace() float64 {
+	s := h.c.snap()
+	h.c.amu.Lock()
+	defer h.c.amu.Unlock()
+	f, _, _, ok := specMarker(&s.ui, &h.c.ana)
+	if !ok {
+		return 0
+	}
+	return clampF(hdWholeAxis(&h.c.ana.spec, s.fftLog).Part(f)-.5, -.5, .5)
+}
+
+// keepSpanLocked keeps the FFT's window within the spectrum on the touch layout:
+// a place beyond it looks like the one at the end, and a finger or a knob would
+// have to come all the way back before anything moved (c.mu held).
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-408
+func (c *Controller) keepSpanLocked() {
+	if !c.ui.touch || c.ui.ws.Workspace() != touchui.FFT || c.viewMode != viewFFT {
+		return
+	}
+	free := (1 - 1/float64(max(c.zoom, 1))) / 2
+	c.zoomOff = clampF(c.zoomOff, -free, free)
+}
+
+// hdSpanName is what the zoom of the frequency axis is called.
+const hdSpanName = "FFT span"
+
+// axisNow is the axis of the spectrum there is, wherever a control asks for it:
+// on the screen or on the page of a phone.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-418
+func (h *hdFill) axisNow() (ax touchui.FreqAxis, ok bool) {
+	s := h.s
+	if s.ui.ws.Workspace() != touchui.FFT || s.viewMode != viewFFT {
+		return ax, false
+	}
+	h.c.amu.Lock()
+	ok = h.c.ana.specOK
+	sp := h.c.ana.spec
+	h.c.amu.Unlock()
+	if !ok || !(sp.BinHz > 0) {
+		return ax, false
+	}
+	return hdFreqAxis(&sp, s.zoom, s.zoomOff, s.fftLog), true
+}
+
+// hdNoSpectrumOff is why the axis' steppers cannot be used.
+const hdNoSpectrumOff = "There is no spectrum"
+
+// hdSpanStepper makes the zoom's row of the FFT drawer the span it leaves.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func hdSpanStepper(h *hdFill, ct *touchui.Control) {
+	ax, ok := h.axisNow()
+	ct.Options, ct.On = nil, 0
+	ct.Value = h.spectral(hdSpan, ax.High-ax.Low, hdUnitHz, hdDigits, choose(ok, "", "no spectrum"))
+	if !ok {
+		ct.Off = hdNoSpectrumOff
+	}
+}
+
+// hdCentreStepper makes the zoom's place the frequency in the plot's middle.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func hdCentreStepper(h *hdFill, ct *touchui.Control) {
+	ax, ok := h.axisNow()
+	ct.Options, ct.On = nil, 0
+	ct.Value = h.spectral(hdCentre, ax.Centre(), hdUnitHz, hdDigits, choose(ok, "", "no spectrum"))
+	switch {
+	case !ok:
+		ct.Off = hdNoSpectrumOff
+	case h.s.zoom <= 1:
+		ct.Off = "The whole span is shown"
+	}
+}
+
+// axisWord is the span or the centre that the zoom's factor or place makes in
+// the FFT, "" for another row or elsewhere.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-417
+func (h *hdFill) axisWord(r *row, digits int) string {
+	if r.id != hdRowZoom && r.id != hdRowZoomPos {
+		return ""
+	}
+	ax, ok := h.axisNow()
+	switch {
+	case !ok:
+		return ""
+	case r.id == hdRowZoom:
+		return qty(ax.High-ax.Low, hdUnitHz, digits)
+	}
+	return qty(ax.Centre(), hdUnitHz, digits)
+}
+
+// peakRows notes which peak of the table stands where, and at what frequency:
+// the list may be another when a finger lifts.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
+func (s *hdScreen) peakRows(v *touchui.View) {
+	s.peaks = s.peaks[:0]
+	r := touchui.PeakTable(&s.frame, v)
+	if r.Empty() {
+		return
+	}
+	for i := range v.FFT.Peaks {
+		s.peaks = append(s.peaks, v.FFT.Peaks[i].Frequency.V)
+	}
+	first := touchui.PeakFirst(&v.FFT)
+	for i := range min(touchui.PeakRows, len(v.FFT.Peaks)) {
+		y := r.Min.Y + touchui.PeakHeadH + i*touchui.PeakRowH
+		s.rowAt = append(s.rowAt, hdListPlace{y0: y, y1: y + touchui.PeakRowH, n: first + i + 1})
+	}
+}

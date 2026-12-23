@@ -5,6 +5,8 @@ package analysis
 import (
 	"math"
 	"testing"
+
+	"github.com/labeth/open-dso-core/framecalc"
 )
 
 // comp is one sine component: cycles per record, amplitude (codes), phase.
@@ -64,6 +66,32 @@ func peaksOf(samples []float64, maxPeaks int) ([]Peak, []float64, float64) {
 	db := SpectrumDB(samples)
 	binHz := 1 / (float64(2*len(db)) * peakSampleS)
 	return Peaks(db, binHz, maxPeaks), db, binHz
+}
+
+// TestWindowPeaksReadTheTone: through each of the scope's windows a tone reads
+// its level and frequency wherever it lies between two bins.
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-070
+func TestWindowPeaksReadTheTone(t *testing.T) {
+	const n, amp = 4096, 50.0
+	defer framecalc.SetSpectrumWindow(framecalc.Hann)
+	for w := range framecalc.NumWindows {
+		framecalc.SetSpectrumWindow(w)
+		for _, d := range []float64{0, 0.1, 0.25, 0.4, 0.5} {
+			mags, _, _ := framecalc.Mags(tones(n, []comp{{300 + d, amp, 0.3}}, 0, 0, false))
+			db := make([]float64, len(mags))
+			for k, m := range mags {
+				db[k] = 20 * math.Log10(4*m/n/amp+1e-12)
+			}
+			ps := WindowPeaks(db, 1, 1, w)
+			off := 0.03
+			if w == framecalc.FlatTop { // its broad top places a tone less well
+				off = 0.2
+			}
+			if len(ps) != 1 || math.Abs(ps[0].DB) > 0.08 || math.Abs(ps[0].Freq-300-d) > off {
+				t.Errorf("%s: a 0 dB tone at bin %g reads %+v", w.Name(), 300+d, ps)
+			}
+		}
+	}
 }
 
 // TestPeaksAndTHDOfWaveforms: a square wave's odd harmonics and THD, a

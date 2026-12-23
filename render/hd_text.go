@@ -252,6 +252,7 @@ func (f *hdFont) cut(s string, room int) int {
 // the column after them and the pixels they cover.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-411
 func (p *hdPen) glyphs(x, y int, f *hdFont, c Color, s string, keep, n, over int, line bool) (end int, ink image.Rectangle) {
+	soft := hdSoft{}
 	put := func(g *hdGlyph) {
 		if g.w > 0 {
 			gx, gy := x+int(g.x), y+int(g.y)
@@ -259,7 +260,7 @@ func (p *hdPen) glyphs(x, y int, f *hdFont, c Color, s string, keep, n, over int
 			if line {
 				hdAround(p.sf, gx, gy, g, c)
 			} else {
-				hdGlyphOn(p.sf, gx, gy, g, c, p.around)
+				soft.glyph(p.sf, gx, gy, g, c, p.around)
 			}
 		}
 		x += int(g.adv)
@@ -283,19 +284,25 @@ func (p *hdPen) glyphs(x, y int, f *hdFont, c Color, s string, keep, n, over int
 	return x, ink
 }
 
-// hdGlyphOn draws a glyph with its box at (x, y). Its soft edge goes over what
-// is there, or over the colour around it where the plane under the picture
-// shows.
+// hdSoft is what each coverage makes of the pixel under a word's edges. Nearly
+// all of them lie on one colour: it is worked out once for the word.
+type hdSoft struct {
+	full, under, made uint32 // made has a bit for each coverage that is worked out; bit 0: full is
+	of                [16]uint32
+}
+
+// glyph draws a glyph with its box at (x, y). Its soft edge goes over what is
+// there, or over the colour around it where the plane under the picture shows.
+// One hdSoft is for one colour.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-411
-func hdGlyphOn(sf Canvas, x, y int, g *hdGlyph, c, around Color) {
+func (t *hdSoft) glyph(sf Canvas, x, y int, g *hdGlyph, c, around Color) {
 	w, h := int(g.w), int(g.h)
 	cov := hdFontData[g.off : int(g.off)+w*h]
 	if im, ok := sf.(*Image32); ok && x >= 0 && y >= 0 && x+w <= im.w && y+h <= im.h {
-		// Nearly all of a glyph's edge lies on one colour: what each coverage
-		// makes of it is worked out once.
-		var soft [16]uint32
-		under, made := uint32(0), uint32(0)
-		full := im.native(c)
+		if t.made&1 == 0 {
+			t.full, t.made = im.native(c), 1
+		}
+		full := t.full
 		for j := range h {
 			row := im.pix[(y+j)*im.s+x:][:w]
 			for i, a := range []byte(cov[j*w : (j+1)*w]) {
@@ -305,13 +312,13 @@ func hdGlyphOn(sf Canvas, x, y int, g *hdGlyph, c, around Color) {
 					row[i] = full
 				default:
 					v := row[i]
-					if v != under {
-						under, made = v, 0
+					if v != t.under {
+						t.under, t.made = v, 1
 					}
-					if made>>a&1 == 0 {
-						soft[a&15], made = im.native(hdOver(Color(v), c, around, a)), made|1<<a
+					if t.made>>a&1 == 0 {
+						t.of[a&15], t.made = im.native(hdOver(Color(v), c, around, a)), t.made|1<<a
 					}
-					row[i] = soft[a&15]
+					row[i] = t.of[a&15]
 				}
 			}
 		}

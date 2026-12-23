@@ -11,6 +11,7 @@ import (
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -92,6 +93,8 @@ type row struct {
 	minChans int
 	// boot: a row only a scope whose board offers a boot target has.
 	boot bool
+	// touch: a row only a scope with the touch layout has.
+	touch bool
 }
 
 // tab is one sheet tab.
@@ -419,6 +422,8 @@ type sv struct {
 	maskMsg        string
 	meas           []measItem // the controller's own list: never changed in place, replaced whole or appended to
 	fftSrc         int
+	fftWin         framecalc.Window
+	fftLog         bool
 	peakN          int
 	stackN         int
 	stacking       bool

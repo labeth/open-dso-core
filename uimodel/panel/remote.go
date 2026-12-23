@@ -1088,7 +1088,7 @@ func (c *Controller) applyRow(r *row, s *sv, value any, text string) error {
 				return fmt.Errorf("%s: give a value or text", r.label)
 			}
 		}
-		if r.id == "bus.i2c_address" && strings.EqualFold(strings.TrimSpace(text), "any") {
+		if r.id == rowI2CAddr && strings.EqualFold(strings.TrimSpace(text), "any") {
 			return r.setNumber(c, s, -1)
 		}
 		if r.id == "trig.holdoff" && strings.EqualFold(strings.TrimSpace(text), "off") {

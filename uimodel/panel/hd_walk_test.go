@@ -354,13 +354,15 @@ func TestHDTheWholeStateIsCopied(t *testing.T) {
 			}
 		case reflect.Struct:
 			x.Field(0).SetBool(true)
+		case reflect.Pointer:
+			x.Set(reflect.New(x.Type().Elem()))
 		case reflect.Func:
 			x.Set(reflect.ValueOf(touchui.LayoutOf))
 		default:
 			t.Fatalf("a field %s of a new kind", f.Name)
 		}
 	}
-	from.notice = hdNotice{kind: HDRefusal, line1: "x"}
+	from.notice = hdNotice{kind: HDRefusal, act: "x"}
 	hdCopyState(&to, &from)
 	w := reflect.ValueOf(&to).Elem()
 	for f, x := range v.Fields() {

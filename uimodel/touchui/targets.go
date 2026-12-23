@@ -50,32 +50,33 @@ var (
 	TargetsGround   = gripGrounds
 )
 
-// The most buttons a control can have, and the most steps that the Undo drawer
-// shows on a side of its bar, which is a row too.
+// The most buttons a control can have, and the most steps on a side of the Undo
+// list's bar.
 const (
 	MostPicks = 2 * (DrawerRows - 1)
-	MostSteps = DrawerRows - 1
+	MostSteps = 100
 )
 
 // The targets of an open drawer; N is the control's place in Drawer.Rows, from
 // 1. And the numbered ones of a list's keys (ListActions) and of the Undo
-// drawer, whose first step stands beside the bar.
+// drawer, whose first step stands beside the bar; those are Grips, since the
+// list is dragged.
 var (
-	TargetsLess   = numbered[[DrawerRows]string]("less:")  // a Stepper's keys
-	TargetsMore   = numbered[[DrawerRows]string]("more:")  //
-	TargetsValue  = numbered[[DrawerRows]string]("value:") // its underlined value, a Grip
-	TargetsRow    = numbered[[DrawerRows]string]("row:")   // a row that is one button: Switch, Action, Remove, Link
-	TargetsPage   = numbered[[DrawerRows]string]("page:")  // the page row, a Grip
-	TargetsPick   = picks()                                // "pick:N.M": button M of a Choice, or of an Action with options
+	TargetsLess   = numbered[[MostControls]string]("less:")  // a Stepper's keys
+	TargetsMore   = numbered[[MostControls]string]("more:")  //
+	TargetsValue  = numbered[[MostControls]string]("value:") // its underlined value, a Grip
+	TargetsRow    = numbered[[MostControls]string]("row:")   // a row that is one button: Switch, Action, Remove, Link
+	TargetsPage   = numbered[[MostControls]string]("page:")  // the page row, a Grip
+	TargetsPick   = picks()                                  // "pick:N.M": button M of a Choice, or of an Action with options
 	TargetsAct    = numbered[[DrawerRows]string]("act.")
-	TargetsDone   = numbered[[DrawerRows]string]("done.")
-	TargetsUndone = numbered[[DrawerRows]string]("undone.")
+	TargetsDone   = numbered[[MostSteps]string]("done.")
+	TargetsUndone = numbered[[MostSteps]string]("undone.")
 )
 
 // numbered are the ids that begin with before, from 1.
 // TRLC-LINKS: REQ-DSO-401
-func numbered[A ~[DrawerRows]string](before string) (a A) {
-	for i := range DrawerRows {
+func numbered[A [DrawerRows]string | [MostControls]string | [MostSteps]string](before string) (a A) {
+	for i := range len(a) {
 		a[i] = before + strconv.Itoa(i+1)
 	}
 	return a
@@ -83,7 +84,7 @@ func numbered[A ~[DrawerRows]string](before string) (a A) {
 
 // picks are the ids of the controls' buttons.
 // TRLC-LINKS: REQ-DSO-401
-func picks() (a [DrawerRows][MostPicks]string) {
+func picks() (a [MostControls][MostPicks]string) {
 	for i := range a {
 		for k := range a[i] {
 			a[i][k] = "pick:" + strconv.Itoa(i+1) + "." + strconv.Itoa(k+1)
@@ -109,6 +110,7 @@ func TargetsOf(f *Frame, v *View, grips []Grip, out []gesture.Target) []gesture.
 	if v.Notice.ID != "" {
 		stands = f.Notice
 		out = placed(out, TargetNotice, stands, gesture.Button)
+		out = placed(out, TargetNotice, NoticeRest(f, &v.Notice), gesture.Button)
 	}
 	for i, r := range f.HeadCells {
 		if !r.Overlaps(stands) {
@@ -173,28 +175,35 @@ func BarKeys(f *Frame) (less, factor, more, off image.Rectangle) {
 	return at(305, 245), at(245, 153), at(153, 93), at(83, 11)
 }
 
-// drawerTargets appends the open drawer's controls, each row of the full width.
+// UndoRect is place k of the Undo drawer r.
+// TRLC-LINKS: REQ-DSO-401
+func UndoRect(r image.Rectangle, k int) image.Rectangle {
+	top := r.Min.Y + DrawerTitleH + k*DrawerRowH
+	return image.Rect(r.Min.X, top, r.Max.X, top+DrawerRowH)
+}
+
+// drawerTargets appends the open drawer's controls.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 func drawerTargets(r image.Rectangle, v *View, out []gesture.Target) []gesture.Target {
 	out = placed(out, TargetClose, image.Rect(r.Min.X, r.Min.Y, r.Min.X+DrawerRowH, r.Min.Y+DrawerTitleH), gesture.Button)
-	at := func(y int) image.Rectangle {
-		top := r.Min.Y + DrawerTitleH + y*DrawerRowH
-		return image.Rect(r.Min.X, top, r.Max.X, top+DrawerRowH)
-	}
 	if v.Drawer.ID == TargetUndo {
-		up := min(len(v.Undo.Undone), MostSteps/2)
-		for i := range up {
-			out = placed(out, TargetsUndone[i], at(up-1-i), gesture.Button)
-		}
-		for i := range min(len(v.Undo.Done), MostSteps-up) {
-			out = placed(out, TargetsDone[i], at(up+1+i), gesture.Button)
+		for k := range DrawerRows {
+			switch n, ok := v.Undo.At(k); {
+			case ok && n > 0 && n <= MostSteps:
+				out = placed(out, TargetsDone[n-1], UndoRect(r, k), gesture.Grip)
+			case ok && n < 0 && -n <= MostSteps:
+				out = placed(out, TargetsUndone[-n-1], UndoRect(r, k), gesture.Grip)
+			}
 		}
 		return out
 	}
-	y := 0
-	for i := range min(len(v.Drawer.Rows), DrawerRows) {
-		out = controlTargets(at(y), &v.Drawer.Rows[i], i, out)
-		y += v.Drawer.Rows[i].Height()
+	if v.Drawer.ID == DrawerFFT && v.State.Workspace == FFT && v.Drawer.Page <= 1 && len(v.FFT.Peaks) > 0 {
+		top := r.Min.Y + DrawerTitleH + PeakHeadH
+		out = placed(out, TargetList, image.Rect(r.Min.X, top, r.Max.X, top+PeakRowH*min(PeakRows, len(v.FFT.Peaks))), gesture.Grip)
+	}
+	var room [MostControls]image.Rectangle
+	for i, b := range ControlRects(r, v.Drawer.Rows, room[:0]) {
+		out = controlTargets(b, &v.Drawer.Rows[i], i, out)
 	}
 	return out
 }
@@ -227,7 +236,7 @@ func controlTargets(b image.Rectangle, ct *Control, i int, out []gesture.Target)
 		return out
 	case Switch, Link:
 		return placed(out, TargetsRow[i], b, gesture.Button)
-	case Gauge, Text: // nothing to touch
+	case Gauge, Text, Heading: // nothing to touch
 	}
 	return out
 }

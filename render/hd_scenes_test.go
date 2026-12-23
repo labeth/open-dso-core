@@ -3,8 +3,10 @@
 package render_test
 
 import (
+	"cmp"
 	"math"
 	"math/rand"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -380,13 +382,13 @@ func hdNoBus(v *touchui.View) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
 func hdSteps(v *touchui.View) {
 	v.Undo = touchui.UndoList{
-		Undone: []touchui.UndoStep{{Name: "Time/div", From: "10.0 µs", To: "5.00 µs"}},
+		Undone: []touchui.UndoStep{{Name: "Time/div", From: "10.0 µs", To: "5.00 µs", Age: 4}},
 		Done: []touchui.UndoStep{
-			{Name: "CH2 position", From: "−5.00 V", To: "−3.00 V"},
-			{Name: "Trigger level", From: "2.50 V", To: "6.00 V"},
-			{Name: "CH1 scale", From: "2.00 V", To: "5.00 V"},
-			{Name: "Mask cleared"},
-			{Name: "Auto setup", To: "38 settings"},
+			{Name: "CH2 position", From: "−5.00 V", To: "−3.00 V", Age: 12},
+			{Name: "Trigger level", From: "2.50 V", To: "6.00 V", Age: 48},
+			{Name: "CH1 scale", From: "2.00 V", To: "5.00 V", Age: 95},
+			{Name: "Mask cleared", Age: 1260},
+			{Name: "Auto setup", To: "38 settings", Age: 7900},
 		},
 	}
 }
@@ -412,9 +414,12 @@ func hdMask(p touchui.MaskPhase, tested, failed float64) func(v *touchui.View) {
 		case touchui.MaskNone:
 			return
 		case touchui.MaskBuilding:
-			v.Run = touchui.Run{State: touchui.Busy, Note: "Building the mask"}
+			v.Run = touchui.Run{State: touchui.Busy, Word: "Building", Note: "38/64, tap: stop"}
 			v.Mask.Built, v.Mask.Of = 38, 64
-			e.Word, e.Values = "Building", [3]touchui.Labelled{}
+			e.Word = "–"
+			for i, id := range [2]string{"mask.failed", "mask.passed"} {
+				e.Values[i].Value = hdNone(id, "", "is being built")
+			}
 		case touchui.MaskPaused:
 			e.Word = "Paused"
 		case touchui.MaskFailed:
@@ -426,14 +431,90 @@ func hdMask(p touchui.MaskPhase, tested, failed float64) func(v *touchui.View) {
 	}
 }
 
-// hdMarker is the FFT's marker in the dock.
+// hdMasked is the mask test with its mask: the band about CH1's trace, wide
+// by a tolerance both ways, over the window. A failure is a dip in the record.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func hdMasked(p touchui.MaskPhase, tested, failed float64, more ...func(*touchui.View)) (*touchui.View, *sample.Frame) {
+	const cols, xTol, yTol = 1000, 3, .18
+	v, f := buck(append([]func(*touchui.View){hdOnly(0), hdMask(p, tested, failed)}, more...)...)
+	w := f.Traces[0].Codes16[hdN/2-hdWin/2 : hdN/2+hdWin/2]
+	lo, hi := make([]float64, cols), make([]float64, cols)
+	for c := range cols {
+		lo[c], hi[c] = math.Inf(1), math.Inf(-1)
+		for _, q := range w[c*len(w)/cols : (c+1)*len(w)/cols] {
+			d := (float64(q) - 0x8000) / rendertest.CodesPerDiv12
+			lo[c], hi[c] = min(lo[c], d), max(hi[c], d)
+		}
+	}
+	m := &v.Mask
+	for c := range cols {
+		a, b := max(c-xTol, 0), min(c+xTol+1, cols)
+		m.Low, m.High = append(m.Low, float32(slices.Min(lo[a:b])-yTol)), append(m.High, float32(slices.Max(hi[a:b])+yTol))
+	}
+	if p != touchui.MaskFailed {
+		return v, f
+	}
+	const at, wide = hdN/2 + 11.3e-6*hdRate, .35e-6 * hdRate // where, and how wide
+	g := *f
+	g.Traces = slices.Clone(f.Traces)
+	g.Traces[0].Codes16 = slices.Clone(f.Traces[0].Codes16)
+	for i := int(at - 2*wide); i < int(at+2*wide); i++ {
+		dip := 9 * math.Exp(-math.Pow((float64(i)-at)/wide*1.5, 2)) // volts
+		g.Traces[0].Codes16[i] -= uint16(dip / hdBuck[0].vdiv * rendertest.CodesPerDiv12)
+	}
+	m.FailedAt = [2]float64{(at - wide) / hdN, (at + wide) / hdN}
+	return v, &g
+}
+
+// hdMarker is the spectrum of CH1's pulses, 36 % of 10 µs, up to 5 MHz: a
+// noise floor, the harmonics, and the marker on the first.
 // TRLC-LINKS: REQ-DSO-401
-func hdMarker(v *touchui.View) {
+func hdMarker(v *touchui.View) { hdSpectrum(v, 0, 5e6, false) }
+
+// hdSpectrum fills the FFT workspace from lo to hi Hz.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func hdSpectrum(v *touchui.View, lo, hi float64, logs bool) {
+	const f0, duty, h1, rbw = 99.998e3, .36, 14.62, 3000.
 	v.State.Workspace = touchui.FFT
-	v.FFT = touchui.Spectrum{Span: hdValue("fft.span", 5e6, "Hz", 4), Centre: hdValue("fft.centre", 2.5e6, "Hz", 4)}
+	ax := touchui.FreqAxis{Low: lo, High: hi, Log: logs}
+	x := touchui.Spectrum{
+		Span: hdValue("fft.span", hi-lo, "Hz", 4), Centre: hdValue("fft.centre", ax.Centre(), "Hz", 4),
+		Top: hdValue("fft.top", 20, "dBV", 3), PerDiv: hdValue("fft.division", 10, "dB", 2), Chosen: 1,
+	}
+	level := func(n int) float64 { // of harmonic n
+		return h1 + 20*math.Log10(max(math.Abs(math.Sin(math.Pi*duty*float64(n))), 1e-3)/(float64(n)*math.Sin(math.Pi*duty)))
+	}
+	rnd := rand.New(rand.NewSource(5))
+	x.Levels = make([]float32, 804)
+	for i := range x.Levels {
+		a, b := ax.Hz(float64(i)/804), ax.Hz(float64(i+1)/804)
+		db := -62 + 5*rnd.NormFloat64()
+		for n := 1; n <= 50; n++ {
+			off := max(a-f0*float64(n), f0*float64(n)-b, 0) / rbw
+			db = max(db, level(n)-12*off*off)
+		}
+		x.Levels[i] = float32((db - x.Top.V) / 10)
+	}
+	for _, n := range []int{1, 2, 4, 3, 5, 7, 10, 6, 9, 13} {
+		x.Peaks = append(x.Peaks, touchui.Peak{
+			Name:      "H" + strconv.Itoa(n),
+			Frequency: hdValue("fft.peak."+strconv.Itoa(n)+".frequency", f0*float64(n), "Hz", 5),
+			Level:     hdValue("fft.peak."+strconv.Itoa(n)+".level", level(n), "dBV", 4),
+		})
+	}
+	slices.SortStableFunc(x.Peaks, func(a, b touchui.Peak) int { return cmp.Compare(b.Level.V, a.Level.V) })
+	v.FFT = x
+	v.Marks = append(v.Marks, touchui.Mark{
+		ID: touchui.GripMarker, Text: "H1", Value: hdValue("fft.marker", f0, "Hz", 5), Colour: "fft-cursor", Active: true,
+		From: [2]float64{ax.Part(f0), (h1 - x.Top.V) / 10},
+	}, touchui.Mark{Text: "Hann", Value: hdValue(touchui.SpecWindow, rbw, "Hz", 4)},
+		touchui.Mark{Text: "Distortion", Value: hdValue(touchui.SpecDistortion, 66.31, "%", 3)})
+	if logs {
+		v.Marks = append(v.Marks, touchui.Mark{Text: "Log", Value: hdValue(touchui.SpecLog, 1, "", 1)})
+	}
 	extra(touchui.Extra{ID: "marker", Badge: "H1", Title: "Marker", Colour: "fft-cursor", Values: [3]touchui.Labelled{
-		{Value: hdValue("fft.marker", 99.998e3, "Hz", 5)},
-		{Value: hdValue("fft.marker.level", 14.62, "dBV", 4)},
+		{Value: hdValue("fft.marker", f0, "Hz", 5)},
+		{Value: hdValue("fft.marker.level", h1, "dBV", 4)},
 		{Label: "to H1", Value: hdValue("fft.marker.relative", 0, "dB", 3)},
 	}})(v)
 }
@@ -541,15 +622,19 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	add("21_bus_uart")(bus(hdNoPacket("UART"), open("bus", "Bus", "bus", 1, 4)))
 	add("22_bus_none")(bus(hdNoBus, open("bus", "Bus", "bus", 1, 4)))
 	add("23_measure")(buck(work(touchui.Measure), hdTable))
-	add("24_fft")(buck(hdMarker, open("fft", "FFT", "chosen", 1, 1)))
+	add("24_fft")(buck(hdMarker, open("fft", "FFT", "chosen", 1, 3)))
+	add("24_fft_log")(buck(func(v *touchui.View) { hdSpectrum(v, 2e3, 20e6, true) }))
+	add("24_fft_span")(buck(func(v *touchui.View) { hdSpectrum(v, 60e3, 560e3, false) }))
 	add("25_mask_none")(buck(hdOnly(0), hdMask(touchui.MaskNone, 0, 0), open("mask", "Mask", "chosen", 1, 2)))
-	add("26_mask_run")(buck(hdOnly(0), hdMask(touchui.MaskTesting, 12804, 0), open("mask", "Mask", "chosen", 1, 2)))
-	add("27_mask_fail")(buck(hdOnly(0), hdMask(touchui.MaskFailed, 12806, 1), open("mask", "Mask", "chosen", 1, 2)))
+	add("26_mask_run")(hdMasked(touchui.MaskTesting, 12804, 0, open("mask", "Mask", "chosen", 1, 2)))
+	add("27_mask_fail")(hdMasked(touchui.MaskFailed, 12806, 1, open("mask", "Mask", "chosen", 1, 2)))
 	add("28_zoom")(buck(hdZoom))
 	add("29_cursors")(buck(hdCursors, tools("cursors", "Cursors")))
 	add("30_cursors_closed")(buck(hdCursors))
 	add("31_focus")(buck(func(v *touchui.View) { v.State.Focus = true }))
 	add("32_print")(buck(func(v *touchui.View) { v.State.Print, v.Clock = true, "2026-12-22 14:32" }))
+	add("31_focus_fft")(buck(hdMarker, func(v *touchui.View) { v.State.Focus = true }))
+	add("32_print_fft")(buck(hdMarker, func(v *touchui.View) { v.State.Print, v.Clock = true, "2026-12-22 14:32" }))
 	add("33_first")(hdFirst(tb))
 	add("34_busy")(buck(hdBusy))
 	add("35_error")(hdClipped())
@@ -557,7 +642,7 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	add("37_measure_add")(buck(work(touchui.Measure), hdTable, open("readings.1", "Readings", "c1", 1, 4)))
 	add("38_setups")(buck(open("setups", "Setups", "chosen", 1, 4)))
 	add("39_saved")(buck(hdNotice(touchui.Notice{ID: "saved", Line1: "Picture saved", Line2: "USB stick, SDS00012.png"})))
-	add("40_mask_build")(buck(hdOnly(0), hdMask(touchui.MaskBuilding, 0, 0), open("mask", "Mask", "chosen", 2, 2)))
+	add("40_mask_build")(hdMasked(touchui.MaskBuilding, 0, 0, open("mask", "Mask", "chosen", 2, 2)))
 	add("41_errors_only")(bus(hdList(6, 20e-6, true)))
 	add("42_cursors_rest")(buck(hdCursors, func(v *touchui.View) { v.Marks[1].Active = false }, tools("cursors", "Cursors")))
 	add("keypad_refused")(buck(hdPad(hdScalePad, "230V")))

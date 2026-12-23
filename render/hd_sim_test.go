@@ -108,7 +108,14 @@ func TestHDDrawsTheSimulatedScope(t *testing.T) {
 				continue
 			}
 			hdTruth(t, name, v, &p)
+			part := false // the lines of a long notice under its place in the head
 			for _, g := range p.hd.TargetsHD(v, nil) {
+				if g.ID == touchui.TargetNotice {
+					if part {
+						continue
+					}
+					part = true
+				}
 				if a := g.Area; (a == gesture.Button || a == gesture.Grip) && (g.R.Dx() < 47 || g.R.Dy() < 47) {
 					t.Errorf("%s: %s is %d x %d px", name, g.ID, g.R.Dx(), g.R.Dy())
 				}

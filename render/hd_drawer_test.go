@@ -50,14 +50,8 @@ func hdSquash(s string) string { return strings.NewReplacer(" ", "", "|", "").Re
 
 // hdRowRects are the places of a drawer's rows.
 // TRLC-LINKS: REQ-DSO-401
-func hdRowRects(v *touchui.View, fr *touchui.Frame) (out []image.Rectangle) {
-	y := fr.Drawer.Min.Y + touchui.DrawerTitleH
-	for i := range v.Drawer.Rows {
-		h := v.Drawer.Rows[i].Height() * touchui.DrawerRowH
-		out = append(out, image.Rect(fr.Drawer.Min.X, y, fr.Drawer.Max.X, y+h))
-		y += h
-	}
-	return out
+func hdRowRects(v *touchui.View, fr *touchui.Frame) []image.Rectangle {
+	return touchui.ControlRects(fr.Drawer, v.Drawer.Rows, nil)
 }
 
 // hdDrawerSays checks that an open drawer says all that its rows hold, each at
@@ -78,7 +72,10 @@ func hdDrawerSays(v *touchui.View, p *hdSeen) (faults []string) {
 	}
 	if v.Drawer.ID != touchui.TargetUndo {
 		rects := hdRowRects(v, &p.fr)
-		for i := range v.Drawer.Rows {
+		if len(rects) != len(v.Drawer.Rows) {
+			say("%d of %d rows have a place", len(rects), len(v.Drawer.Rows))
+		}
+		for i := range rects {
 			ct := &v.Drawer.Rows[i]
 			if strings.HasPrefix(ct.Row, render.HDKeypadRow) {
 				continue // its own test
@@ -89,9 +86,7 @@ func hdDrawerSays(v *touchui.View, p *hdSeen) (faults []string) {
 				}
 			}
 			has(rects[i], "the name", ct.Label)
-			if ct.Off != "Needs a scope with a decoded stream" { // it has shorter words
-				has(rects[i], "what it needs", ct.Off)
-			}
+			has(rects[i], "what it needs", ct.Off)
 			switch ct.Kind {
 			case touchui.Choice, touchui.Action:
 				for k, o := range ct.Options {
@@ -125,14 +120,14 @@ func hdDrawerSays(v *touchui.View, p *hdSeen) (faults []string) {
 					has(rects[i], "what is set", ct.Options[ct.On-1])
 				}
 			case touchui.Switch:
-				if ct.Value.ID == "" {
+				if ct.Value.ID == "" && !ct.Half { // a tile has the slide alone
 					has(rects[i], "the state", [2]string{"Off", "On"}[min(ct.On, 1)])
 				}
 			case touchui.More:
 				if len(ct.Options) > 0 {
 					has(rects[i], "the page", ct.Options[0])
 				}
-			case touchui.Remove, touchui.Gauge, touchui.Text:
+			case touchui.Remove, touchui.Gauge, touchui.Text, touchui.Heading:
 			}
 		}
 	}
@@ -182,9 +177,8 @@ func TestHDDrawersOfAWholeScope(t *testing.T) {
 					}
 					break
 				}
-				v.Notice, v.Run.Note = touchui.Notice{}, "Triggered" // the head's and the dock's texts have their own test
 				d := &v.Drawer
-				key := fmt.Sprint(d.ID, d.Title, d.Badge, d.Rows)
+				key := fmt.Sprint(d.ID, d.Title, d.Badge, d.Rows, v.Notice, v.Run.Word, v.Run.Note)
 				if !seen[key] {
 					seen[key] = true
 					pages++
@@ -265,7 +259,7 @@ func TestHDDrawersOfAWholeScope(t *testing.T) {
 		}
 	}
 	t.Logf("%d different pages, %d rows, kinds %v", pages, rows, kinds)
-	for k := touchui.Stepper; k <= touchui.More; k++ {
+	for k := touchui.Stepper; k <= touchui.Heading; k++ {
 		if kinds[k] == 0 {
 			t.Errorf("no control of kind %d was seen", k)
 		}
@@ -280,6 +274,10 @@ func hdKindSheets() []hdCtls {
 		c := hdTurn("meas."+id, "Pulse width, high", on)
 		val.ID = "meas.1." + id
 		c.Value = val
+		return c
+	}
+	named := func(c hdCtl, name string) hdCtl {
+		c.Label = name
 		return c
 	}
 	gauge := func(x float64, why string) hdCtl {
@@ -301,7 +299,7 @@ func hdKindSheets() []hdCtls {
 		},
 		{
 			hdPick("e", "Coupling", 0, "DC", "AC", "GND"), hdPick("trig.edge", "Source", 3, "1", "2", "3", "4"), hdPick("trig.edge", "Slope", 2, "Rising", "Falling"),
-			hdPick("e", "Mode", 4, "Normal", "Average", "ERes", "Peak detect"), hdPick("e", "Second", 4, hdChs...), hdOff(hdPick("trig.edge", "Slope", 1, "Rising", "Falling"), "Needs an edge"),
+			hdPick("e", "Mode", 4, "Normal", "Average", "ERes", "Peak detect"), hdOff(hdPick("trig.edge", "Slope", 1, "Rising", "Falling"), "Needs an edge"),
 			hdOff(hdPick("e", "First", 2, hdChs...), "Math is off"),
 		},
 		{hdPick("trig.type", "", 2, "Edge", "Pulse width", "Slope", "Video", "Window", "Interval", "Dropout", "Runt", "Pattern", "Qualified", "Nth edge", "Delay"), hdMore(2, "")},
@@ -327,6 +325,19 @@ func hdKindSheets() []hdCtls {
 			{Kind: touchui.Text, Label: "R1 is empty"},
 			{Kind: touchui.Text, Label: "Hold the knob to go back to the first setting of all, which is the default"},
 			hdMore(1, "Mode, memory"),
+		},
+		{
+			{Kind: touchui.Heading, Label: "View"},
+			hdTile(hdDo("time.zoom", "Zoom")), hdTile(hdGo("hd.open.cursors", "Cursors")), hdTile(hdTurn("hd.focus", "Focus", 1)), hdTile(hdTurn("hd.focus", "Focus", 0)),
+			{Kind: touchui.Heading, Label: "Analyse"},
+			hdTile(hdOff(hdGo("hd.open.xy", "X-Y"), "Needs two channels")), hdTile(hdOff(hdTurn("hd.lock", "Lock touch", 0), "Needs a touch screen")),
+			hdTile(hdOff(hdDo("sys.autoset", "Auto setup"), "It is running")), hdTile(hdDo("sys.print", "Save picture")),
+		},
+		{
+			hdTile(named(reading("freq", 1, hdValue("", 99998, "Hz", 5)), "Frequency")), hdTile(named(reading("pkpk", 1, hdNone("", "V", "clipped")), "Peak-peak")),
+			hdTile(named(reading("pwid", 0, hdValue("", -5e-10, "s", 4)), "+Width")), hdTile(named(reading("nwid", 0, hdNone("", "s", "needs a faster time/div")), "−Width")),
+			hdTile(hdDo("meas.stats", "Reset statistics")), hdTile(hdTake("meas.clear", "Remove all")),
+			hdNames("d", "When the width is", 4, "Any", "Shorter", "Longer", "Between"),
 		},
 	}
 }
@@ -404,8 +415,8 @@ func FuzzHDDrawer(f *testing.F) {
 		for range r.Intn(10) {
 			c := touchui.Control{
 				Row:  []string{"", "hd.channel", "trig.edge", "trig.type", "hd.keypad", "hd.keypad.0", "hd.keypad.unit", "hd.keypad.edit", "hd.focus"}[r.Intn(9)],
-				Kind: touchui.ControlKind(r.Intn(12)), Label: word(), On: r.Intn(20) - 3, Knob: touchui.Knob(r.Intn(5)),
-				Value: touchui.Value{ID: []string{"", "meas.1.freq", "range.1", "range.9", "meas.9.x"}[r.Intn(5)], V: number(), Unit: units[r.Intn(len(units))], Digits: r.Intn(12) - 1},
+				Kind: touchui.ControlKind(r.Intn(13)), Label: word(), On: r.Intn(20) - 3, Knob: touchui.Knob(r.Intn(5)),
+				Value: touchui.Value{ID: []string{"", "meas.1.freq", "range.1", "range.9", "meas.9.x"}[r.Intn(5)], V: number(), Unit: units[r.Intn(len(units))], Digits: r.Intn(12) - 1}, Half: r.Intn(3) == 0,
 			}
 			if r.Intn(3) == 0 {
 				c.Off = word()
@@ -418,9 +429,10 @@ func FuzzHDDrawer(f *testing.F) {
 			}
 			d.Rows = append(d.Rows, c)
 		}
-		for range r.Intn(9) {
-			v.Undo.Undone = append(v.Undo.Undone, touchui.UndoStep{Name: word(), From: word(), To: word()})
-			v.Undo.Done = append(v.Undo.Done, touchui.UndoStep{Name: word(), From: word(), To: word()})
+		v.Undo.Top = r.Intn(40) - 5
+		for range r.Intn(30) {
+			v.Undo.Undone = append(v.Undo.Undone, touchui.UndoStep{Name: word(), From: word(), To: word(), Age: number()})
+			v.Undo.Done = append(v.Undo.Done, touchui.UndoStep{Name: word(), From: word(), To: word(), Age: number()})
 		}
 		sf, hd := render.NewImage32(&render.Metrics1024x600, hal.XRGB8888), &render.HD{}
 		runs, _ := render.HDSee(func() { hd.RenderHD(sf, fr, v, false) })
@@ -443,7 +455,7 @@ func TestHDKeypadTypes(t *testing.T) {
 	least := hdScalePad
 	least.Was.Unit, least.Min, least.Max = "s", 1.0000000000000001e-07, 1.0000000000000002e-06 // as the panel works them out
 	count := render.HDKeypadOf{Title: "Peaks listed", Colour: "chosen", Was: hdValue("view.peaks", 8, "", 3), Min: 1, Max: 20}
-	part := render.HDKeypadOf{Title: "Zoom window at", Colour: "chosen", Was: hdValue("time.zoom_pos", 0, "%", 3), Min: -50, Max: 50, Default: new(0.0)}
+	part := render.HDKeypadOf{Title: "Zoom window at", Colour: "chosen", Was: hdValue("time.zoom_pos", 0, "%", 3), Min: -50, Max: 50, Default: render.HDPadDefault}
 	for _, x := range []struct {
 		of      render.HDKeypadOf
 		keys    string // one key each, a unit's name as one
@@ -461,7 +473,6 @@ func TestHDKeypadTypes(t *testing.T) {
 		{hdScalePad, "0 0 7 V", 7, ""},
 		{hdScalePad, "0 V", 0, "Too small"},
 		{hdScalePad, "± 5 V", 5, ""},
-		{hdScalePad, "Default", 10, ""},
 		{hdScalePad, "1 2 Delete V", 1, ""},
 		{hdScalePad, "1 Delete V", 0, "Type a number first"},
 		{hdScalePad, "1 2 3 4 5 6 7 8 9 0", 0, "9 figures at most"},
@@ -474,7 +485,6 @@ func TestHDKeypadTypes(t *testing.T) {
 		{hdDelayPad, "0 . 1 ns", .1e-9, ""},
 		{speed, "1 1 5 . 2 kb/s", 115200, ""},
 		{speed, "1 1 Mb/s", 0, "Too large"},
-		{speed, "Default", 0, ""},
 		{least, "1 0 0 ns", 1.0000000000000001e-07, ""},
 		{least, "1 µs", 1e-6, ""},
 		{least, "9 9 ns", 0, "Too small"},
@@ -483,14 +493,14 @@ func TestHDKeypadTypes(t *testing.T) {
 	} {
 		t.Run(x.of.Title+" "+x.keys, func(t *testing.T) {
 			k := render.NewHDKeypad(x.of)
-			var got float64
-			done := false
+			var end render.HDTyped
 			for key := range strings.FieldsSeq(x.keys) {
-				if done {
+				if end != (render.HDTyped{}) {
 					t.Fatal("it ended early")
 				}
-				got, done = hdPress(k, key)
+				k, end = hdPress(k, key)
 			}
+			got, done := end.V, end.Done
 			var d touchui.Drawer
 			k.Fill(&d)
 			show := &d.Rows[0]
@@ -541,8 +551,15 @@ func TestHDKeypadLimits(t *testing.T) {
 		}
 	}
 	k := render.NewHDKeypad(hdScalePad)
-	hdPress(k, "V")
-	hdPress(k, "7")
+	if _, end := hdPress(k, render.HDPadDefault); !end.Default || end.Done {
+		t.Errorf("Default gives %+v", end)
+	}
+	k, _ = hdPress(k, "V")
+	was := k
+	k, _ = hdPress(k, "7")
+	if was.Fill(&touchui.Drawer{}); was == k {
+		t.Error("a key changes the keypad that is being drawn")
+	}
 	var d touchui.Drawer
 	if k.Fill(&d); d.Rows[0].Off != "" || d.Rows[0].Label != "7" {
 		t.Errorf("after a key it says %q, %q", d.Rows[0].Off, d.Rows[0].Label)
@@ -551,8 +568,8 @@ func TestHDKeypadLimits(t *testing.T) {
 		row string
 		at  int
 	}{{"", 0}, {"hd.keypad", 0}, {"hd.keypad.789", 3}, {"hd.keypad.789", -1}, {"hd.keypad.0", 2}, {"ch1.vdiv", 0}} {
-		if _, done := k.Press(bad.row, bad.at); done {
-			t.Errorf("%q %d ended it", bad.row, bad.at)
+		if n, end := k.Press(bad.row, bad.at); n != k || end != (render.HDTyped{}) {
+			t.Errorf("%q %d did something", bad.row, bad.at)
 		}
 	}
 	if k.Fill(&d); d.Rows[0].Label != "7" {
@@ -560,6 +577,49 @@ func TestHDKeypadLimits(t *testing.T) {
 	}
 	if n := testing.AllocsPerRun(20, func() { k.Fill(&d) }); n > 0 {
 		t.Errorf("filling the drawer takes %g allocations", n)
+	}
+}
+
+// The hex keypad types an address, and bytes in pairs; it says what is wrong,
+// and eight bytes fit with their key words in every typeface.
+// TRLC-LINKS: REQ-DSO-324, REQ-DSO-401, REQ-DSO-403, REQ-DSO-409
+func TestHDKeypadTypesHex(t *testing.T) {
+	for _, x := range []struct {
+		of      render.HDKeypadOf
+		keys    string
+		want    render.HDTyped
+		refused string
+	}{
+		{hdAddressPad, "5 0 Set", render.HDTyped{Done: true, V: 0x50}, ""},
+		{hdAddressPad, "8 0 Set", render.HDTyped{}, "Too large"},
+		{hdAddressPad, "7 F F", render.HDTyped{}, "2 figures at most"},
+		{hdAddressPad, "Set", render.HDTyped{}, "Type a figure first"},
+		{hdAddressPad, "Any", render.HDTyped{Default: true}, ""},
+		{hdAddressPad, "1 Delete 3 Set", render.HDTyped{Done: true, V: 3}, ""},
+		{hdBytesPad, "5 5 ? ? A 0 Set", render.HDTyped{Done: true, Text: "55 ?? A0"}, ""},
+		{hdBytesPad, "5 5 A Set", render.HDTyped{}, "A byte has two figures"},
+		{hdBytesPad, strings.Repeat("D ", 16) + "Set", render.HDTyped{Done: true, Text: strings.TrimSpace(strings.Repeat("DD ", 8))}, ""},
+		{hdBytesPad, "0 1 2 3 4 5 6 7 8 9 A B C D E F 0", render.HDTyped{}, "16 figures at most"},
+	} {
+		k, end := render.NewHDKeypad(x.of), render.HDTyped{}
+		for key := range strings.FieldsSeq(x.keys) {
+			k, end = hdPress(k, key)
+		}
+		var d touchui.Drawer
+		if k.Fill(&d); end != x.want || d.Rows[0].Off != x.refused {
+			t.Errorf("%s: %+v, %q; want %+v, %q", x.keys, end, d.Rows[0].Off, x.want, x.refused)
+		}
+		v, f := buck(func(v *touchui.View) { v.State.Drawer, v.Drawer = true, d })
+		for face := range design.Typefaces {
+			v.Typeface = face
+			p := hdSee(v, f, hal.XRGB8888)
+			for _, e := range append(p.faults(), hdDrawerSays(v, &p)...) {
+				t.Errorf("%s, %s: %s", x.keys, design.Typefaces[face].Name, e)
+			}
+			if all := p.in(p.fr.Drawer); !strings.Contains(all, d.Rows[0].Label) || !strings.Contains(all, d.Rows[0].Options[0]) {
+				t.Errorf("%s: the display says %s", x.keys, p.in(hdRowRects(v, &p.fr)[0]))
+			}
+		}
 	}
 }
 
@@ -573,10 +633,11 @@ func FuzzHDKeypad(f *testing.F) {
 			k := render.NewHDKeypad(of)
 			rows := []string{"hd.keypad", "hd.keypad.789", "hd.keypad.456", "hd.keypad.123", "hd.keypad.0", "hd.keypad.unit", "hd.keypad.edit"}
 			for _, b := range keys {
-				x, done := k.Press(rows[int(b)%len(rows)], int(b)/len(rows)%5)
-				if done && (x < of.Min || x > of.Max || math.IsNaN(x)) {
-					t.Fatalf("%g is not in %g to %g", x, of.Min, of.Max)
+				next, x := k.Press(rows[int(b)%len(rows)], int(b)/len(rows)%5)
+				if x.Done && (x.V < of.Min || x.V > of.Max || math.IsNaN(x.V)) {
+					t.Fatalf("%g is not in %g to %g", x.V, of.Min, of.Max)
 				}
+				k = next
 			}
 		}
 	})

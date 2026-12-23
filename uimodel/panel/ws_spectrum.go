@@ -47,6 +47,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 		}
 	}
 	ch := s.chOf(s.fftSrc)
+	framecalc.SetSpectrumWindow(s.fftWin) // the drawing's too: it asks for the same spectrum
 	sp, ok := framecalc.SpectrumHeld(f, ch, f.SampleS)
 	// the display holding the spectrum it analysed: its levels and peaks stand
 	vpc := voltsPerCodeIn(f, s, ch)
@@ -54,7 +55,10 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 		&a.spec.Mags[0] == &sp.Mags[0] && a.specVPC == vpc && a.peaksN == s.peakN {
 		return
 	}
-	a.specOK, a.specCh = ok, ch
+	if !ok && s.ui.touch && a.specOK && a.specCh == ch && a.specTdiv == f.Snapshot.TdivS && !f.Flags.Has(sample.Roll) {
+		return // an envelope between two sampled records: the last spectrum stands
+	}
+	a.specOK, a.specCh, a.specTdiv = ok, ch, f.Snapshot.TdivS
 	if !ok || sp.BinHz <= 0 {
 		a.specOK = false
 		return
@@ -63,7 +67,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	// Reused by the next frame: like every reader of it, this holds amu.
 	db := slices.Grow(a.specDBV[:0], len(sp.Mags))[:len(sp.Mags)]
 	for k, m := range sp.Mags {
-		// a sine of amplitude A codes reads A*N/4 through the Hann window
+		// a sine of amplitude A codes reads A*N/4 through any window
 		db[k] = 20 * framecalc.Log10(4*m/float64(sp.N)*vpc/math.Sqrt2+1e-15)
 	}
 	a.spec, a.specDBV = sp, db
@@ -77,8 +81,12 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	c.mu.Unlock()
 	// The strongest peaks in frequency order: the table holds still frame to
 	// frame where a ranking by level would jitter.
-	a.peaks, a.peaksN = anaPeaks(db, sp.BinHz, clampInt(s.peakN, 1, maxPeaks)), s.peakN
-	a.thd = anaHarmonics(a.peaks, 0) // against the largest peak
+	a.peaks, a.peaksN = anaPeaks(db, sp.BinHz, clampInt(s.peakN, 1, maxPeaks), sp.Win), s.peakN
+	if s.ui.touch {
+		a.thd = resolvedHarmonics(a.peaks, sp.RBWHz)
+	} else {
+		a.thd = anaHarmonics(a.peaks, 0) // against the largest peak
+	}
 	if len(db) > 2 {
 		a.specMed = append(a.specMed[:0], db[1:]...)
 		a.floorDBV = median(a.specMed)
@@ -143,6 +151,9 @@ func specMarker(u *uiState, a *anaState) (f, db float64, row int, ok bool) {
 	f = u.specF
 	if !u.specFSet {
 		top := topPeak(a.peaks)
+		if n := a.thd.Fund; u.touch && n >= 0 && n < len(a.peaks) { // what is below the resolution is no tone
+			top = n
+		}
 		if top < 0 {
 			return 0, 0, -1, false
 		}
@@ -325,9 +336,38 @@ func (c *Controller) bodeMove(n int) {
 	c.mu.Unlock()
 }
 
-// harmName is a peak's harmonic tag: "H3".
+// resolvedHarmonics numbers the peaks against the largest one that the
+// spectrum tells from DC: at least a resolution bandwidth up. A burst signal's
+// repetition, a 992 Hz bump on a 2.86 kHz bandwidth, was "H1" of a spectrum
+// that cannot hold it, nor its harmonics apart.
 // TRLC-LINKS: REQ-DSO-216
-func harmName(p Peak) string {
+func resolvedHarmonics(ps []Peak, rbwHz float64) THD {
+	first := -1
+	for i, p := range ps {
+		if p.Freq >= rbwHz && (first < 0 || p.DB > ps[first].DB) {
+			first = i
+		}
+	}
+	if first < 0 {
+		none := THD{Fund: -1, Pct: math.NaN(), DB: math.NaN()}
+		for i := range ps {
+			ps[i].Harm = 0
+		}
+		return none
+	}
+	return anaHarmonics(ps, ps[first].Freq)
+}
+
+// belowRBW marks a peak nearer DC than the spectrum resolves.
+const belowRBW = "< RBW"
+
+// harmName is a peak's harmonic tag: "H3"; belowRBW where the resolution
+// bandwidth rbwHz can place no tone.
+// TRLC-LINKS: REQ-DSO-216
+func harmName(p Peak, rbwHz float64) string {
+	if p.Freq < rbwHz {
+		return belowRBW
+	}
 	if p.Harm < 1 {
 		return ""
 	}
@@ -415,7 +455,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		}
 		p.Rows = append(p.Rows, wsview.SpecRow{
 			Num: i + 1, Freq: t.q(q.Freq, "Hz"), Level: t.dB(q.DB, "dBV"),
-			Rel: rel, Harm: harmName(q), Sel: i == row,
+			Rel: rel, Harm: harmName(q, 0), Sel: i == row,
 		})
 	}
 	if ok && len(peaks) == 0 {
@@ -442,7 +482,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		p.HasMark, p.MarkHz, p.MarkRel = true, f, db-peaks[top].DB
 		harm := ""
 		if row >= 0 {
-			harm = harmName(peaks[row])
+			harm = harmName(peaks[row], 0)
 		}
 		specMarkText(u, t, p, f, db, harm)
 	}

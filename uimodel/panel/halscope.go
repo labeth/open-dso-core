@@ -661,6 +661,10 @@ func deepestRecord(p hal.Profile) int {
 	return d
 }
 
+// Deepest is the deepest record a capture can be asked for.
+// TRLC-LINKS: REQ-DSO-412
+func (h halHardware) Deepest() int { return deepestRecord(h.s.b.Profile()) }
+
 // withTdiv is s at timebase t, the trigger at the same place across the
 // screen (a delay of a slower timebase's screen lies past a fast record).
 // TRLC-LINKS: REQ-DSO-214

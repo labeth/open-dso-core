@@ -10,6 +10,8 @@ import (
 	"cmp"
 	"math"
 	"slices"
+
+	"github.com/labeth/open-dso-core/framecalc"
 )
 
 const (
@@ -24,11 +26,11 @@ const (
 // Peak is one spectral peak.
 //
 // DB is the tone's level, in the spectrum's own dB units: the peak bin's
-// level corrected for the Hann window's scalloping at the refined frequency.
-// A tone between two bins reads up to 1.42 dB low in its bin; corrected it
-// reads within 0.06 dB (the parabola's own vertex would read up to 0.32 dB
-// high). The spectrum must therefore be Hann-windowed, as both surfaces' FFTs
-// are. peaks.js shows the bin level, which is db[Bin].
+// level corrected for its window's scalloping at the refined frequency. A tone
+// between two bins reads up to 1.42 dB low in its bin through a Hann window
+// and 3.92 dB through none; corrected it reads within 0.06 dB (the parabola's
+// own vertex would read up to 0.32 dB high). peaks.js shows the bin level,
+// which is db[Bin].
 // TRLC-LINKS: REQ-DSO-216
 type Peak struct {
 	Freq  float64 // Hz, parabola-refined: (Bin + offset) * binHz
@@ -38,26 +40,54 @@ type Peak struct {
 	Harm  int     // harmonic number set by Harmonics: 1 the fundamental, 0 none
 }
 
-// hannGain is a Hann window's response to a tone d bins (|d| <= 0.5) from a
-// bin, relative to a tone on the bin: sinc(d) / (1 - d^2).
+// windowGain is a window's response to a tone d bins (|d| <= 0.5) from a bin,
+// relative to a tone on the bin: Hann sinc(d) / (1 - d^2), none sinc(d). The
+// flat top's is within 0.01 dB of 1, which is what it is for.
 // TRLC-LINKS: REQ-DSO-216
-func hannGain(d float64) float64 {
-	if d == 0 {
+func windowGain(w framecalc.Window, d float64) float64 {
+	if d == 0 || w == framecalc.FlatTop {
 		return 1
 	}
-	return math.Sin(math.Pi*d) / (math.Pi * d * (1 - d*d))
+	sinc := math.Sin(math.Pi*d) / (math.Pi * d)
+	if w == framecalc.Rectangular {
+		return sinc
+	}
+	return sinc / (1 - d*d)
 }
 
-// Peaks finds up to maxPeaks peaks in a magnitude spectrum db (dB, bin k at
-// k*binHz) as the web does (peaks.js detectPeaks): a bin above its two
+// peakOffset is how far (in bins) a tone lies from its peak bin of level b,
+// between neighbours of levels a and c (dB): the parabola through the three,
+// or, without a window, whose two bins a tone lies between stand in the ratio
+// of its distances to them, that ratio.
+// TRLC-LINKS: REQ-DSO-216
+func peakOffset(w framecalc.Window, a, b, c float64) float64 {
+	d := 0.5 * (a - c) / (a - 2*b + c) // within +-0.5 at a local maximum
+	if w == framecalc.Rectangular {
+		r := math.Pow(10, (math.Max(a, c)-b)/20)
+		d = math.Copysign(r/(1+r), c-a)
+	}
+	if !finite(d) || math.Abs(d) > 1 {
+		return 0
+	}
+	return d
+}
+
+// Peaks finds the peaks of a Hann-windowed spectrum: WindowPeaks.
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-070
+func Peaks(db []float64, binHz float64, maxPeaks int) []Peak {
+	return WindowPeaks(db, binHz, maxPeaks, framecalc.Hann)
+}
+
+// WindowPeaks finds up to maxPeaks peaks in a magnitude spectrum db (dB, bin k at
+// k*binHz) taken with window w, as the web does (peaks.js detectPeaks): a bin above its two
 // neighbours on each side (bin 1, next to DC, above bin 0 and its two
 // neighbours above it: a tone with one period in the window) and less than
 // 50 dB below the strongest bin, its
-// frequency refined by a parabola through the bin and its neighbours. The
+// frequency refined from the bin and its neighbours (peakOffset). The
 // strongest maxPeaks are kept and returned in frequency order, which holds
 // still frame to frame where a magnitude ranking would jitter.
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-070
-func Peaks(db []float64, binHz float64, maxPeaks int) []Peak {
+func WindowPeaks(db []float64, binHz float64, maxPeaks int, w framecalc.Window) []Peak {
 	if maxPeaks <= 0 || len(db) < 5 {
 		return nil
 	}
@@ -80,12 +110,8 @@ func Peaks(db []float64, binHz float64, maxPeaks int) []Peak {
 		if !(b > floor && b > db[k-1] && b >= db[k+1] && (k < 2 || b > db[k-2]) && b >= db[k+2]) {
 			continue
 		}
-		a, c := db[k-1], db[k+1]
-		d := 0.5 * (a - c) / (a - 2*b + c) // within +-0.5 at a local maximum
-		if !finite(d) || math.Abs(d) > 1 {
-			d = 0
-		}
-		lvl := b - 20*math.Log10(hannGain(math.Max(-0.5, math.Min(0.5, d))))
+		d := peakOffset(w, db[k-1], b, db[k+1])
+		lvl := b - 20*math.Log10(windowGain(w, math.Max(-0.5, math.Min(0.5, d))))
 		ps = append(ps, Peak{Freq: (float64(k) + d) * binHz, DB: lvl, Bin: k})
 	}
 	// the strongest first by bin level (the web's ranking), then by frequency

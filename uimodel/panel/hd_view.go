@@ -5,7 +5,6 @@ package panel
 import (
 	"math"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/labeth/open-dso-core/design"
@@ -39,6 +38,8 @@ type HDState struct {
 
 	Drawer   string                // the open drawer's id; "" none
 	Page     int                   // its page, from 1
+	Pad      *render.HDKeypad      // the keypad, while Drawer is the one it has; it does not change, a key makes another
+	Scrolled int                   // how far the Undo list was dragged, in rows
 	Adjust   string                // the row a tap gave to Adjust; "": the drawer's first
 	Split    [touchui.Mask + 1]int // where each workspace's divider was dragged; 0: default
 	Focus    bool
@@ -110,7 +111,9 @@ type hdCache struct {
 	nearStep  int        // the window about it, as it is shown: its width, and its place from the packet's middle
 	nearPan   float64
 	spec      hdLevels32
+	late      hdSpecSince
 	mask      hdMaskBand
+	edge      hdEdgeSeen
 	bars      []hdBar
 	barsKey   frameKey
 	barsN     int
@@ -148,10 +151,10 @@ const (
 // hdNotice is the notice that stands, and until when (zero: until it is
 // taken away).
 type hdNotice struct {
-	kind         HDNoticeKind
-	line1, line2 string
-	act          string
-	until        time.Time
+	kind  HDNoticeKind
+	lines [2 + touchui.NoticeLines]string
+	act   string
+	until time.Time
 }
 
 // rank orders the notices: a refusal over an offer, an offer over a report.
@@ -178,7 +181,7 @@ func (u *HDState) Say(k HDNoticeKind, line1, line2, act string, now time.Time) b
 	if u.notice.live(now) && k.rank() < u.notice.kind.rank() {
 		return false
 	}
-	n := hdNotice{kind: k, line1: line1, line2: line2, act: act, until: now.Add(hdNoticeFor)}
+	n := hdNotice{kind: k, lines: hdNoticeLines(line1, line2), act: act, until: now.Add(hdNoticeFor)}
 	switch k { //nolint:exhaustive // default: four seconds
 	case HDOffer:
 		n.until = time.Time{}
@@ -224,11 +227,34 @@ func (h *hdFill) notice() {
 	n, now := &h.u.notice, h.s.now
 	switch {
 	case n.live(now):
-		h.v.Notice = touchui.Notice{ID: hdNoticeIDs[n.kind], Line1: n.line1, Line2: n.line2, Refusal: n.kind.rank() == 2, Act: n.act}
+		h.v.Notice = touchui.Notice{ID: hdNoticeIDs[n.kind], Refusal: n.kind.rank() == 2, Act: n.act}
+		h.v.Notice.Line1, h.v.Notice.Line2 = n.lines[0], n.lines[1]
+		copy(h.v.Notice.More[:], n.lines[2:])
 	case h.s.ui.notice != "" && now.Before(h.s.ui.noticeUnt):
-		a, b := hdTwoLines(h.s.ui.notice)
-		h.v.Notice = touchui.Notice{ID: "report", Line1: a, Line2: b}
+		l := hdNoticeLines(h.s.ui.notice, "")
+		h.v.Notice = touchui.Notice{ID: "report", Line1: l[0], Line2: l[1]}
+		copy(h.v.Notice.More[:], l[2:])
 	}
+}
+
+// hdNoticeLines are the lines of a notice that says a, and b on a line of its
+// own. Only a text longer than all of them loses its end.
+// TRLC-LINKS: REQ-DSO-417
+func hdNoticeLines(a, b string) (l [2 + touchui.NoticeLines]string) {
+	n := 0
+	for _, t := range [2]string{a, b} {
+		for t != "" && n < len(l) {
+			if n == len(l)-1 {
+				l[n], t = hdFront(t), ""
+			} else {
+				l[n], t = hdTwoLines(t)
+			}
+			l[n] = hdFront(l[n]) // one long word
+			n++
+		}
+		n = max(n, 1)
+	}
+	return l
 }
 
 // hdTwoLines breaks a text at the last space of its first line; the parts
@@ -262,7 +288,7 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 	s := c.snapLent()
 	defer s.release()
 	h := &u.fill
-	*h = hdFill{c: c, s: s, u: u, v: v, shape: rowShape{nch: s.nch, boot: s.boot}}
+	*h = hdFill{c: c, s: s, u: u, v: v, shape: s.shape()}
 	defer func() { *h = hdFill{} }()
 	h.optsKey = hdOptsKeyOf(s)
 	h.record()
@@ -288,6 +314,7 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 	h.dragged()
 	h.lines()
 	h.cursors()
+	h.edgeMark()
 	h.analysis()
 	h.v.State.Extra = v.Extra.ID != ""
 	h.drawer()
@@ -341,6 +368,9 @@ func (h *hdFill) state() {
 	st.OwnColours = u.copied || design.Skins[h.v.Skin].OwnTraces()
 	copy(st.On[:], s.chDisp[:s.nch])
 	h.def = hdDrawerDefs[u.Drawer]
+	if u.Drawer == render.HDKeypadDrawer && u.Pad != nil {
+		h.def = &hdPadDef
+	}
 	if h.def != nil && !u.Focus && !u.Print && h.shown(u.Drawer) {
 		st.Drawer = true
 	} else {
@@ -419,8 +449,11 @@ func (h *hdFill) run() {
 func (h *hdFill) busy(r *touchui.Run) bool {
 	s := h.s
 	switch {
+	case s.maskBusy:
+		built, of := h.maskProgress()
+		r.Word, r.Note = "Building", join(itoa(built), "/", itoa(of), ", tap: stop")
 	case s.ui.busDetecting:
-		r.Note = "Looking for the bus"
+		r.Note = "Finding the bus"
 	case s.autoBusy:
 		r.Word, r.Note = "Auto setup", "Tap to stop"
 	case s.ui.busy != "":
@@ -571,7 +604,7 @@ func (h *hdFill) windowNow() [2]float64 {
 // TRLC-LINKS: REQ-DSO-408
 func (h *hdFill) selected() int {
 	if h.v.State.Workspace == touchui.Mask {
-		return h.s.chOf(h.s.st.TrigSource)
+		return h.maskChannel()
 	}
 	return clampInt(h.u.Selected, 0, max(h.s.nch-1, 0))
 }
@@ -727,7 +760,7 @@ var (
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) cursors() {
 	s, v := h.s, h.v
-	if !s.curOn {
+	if !s.curOn || v.State.Workspace == touchui.FFT { // they are of time and of volts
 		return
 	}
 	for k := range 2 {
@@ -782,222 +815,6 @@ func (h *hdFill) workspace() {
 		h.mask()
 	case touchui.Scope, touchui.Bus: // nothing beyond the traces; busNow's
 	}
-}
-
-// ---- FFT ----
-
-// hdSpecCols is how many levels the spectrum has at the most.
-const hdSpecCols = 804
-
-// hdSpecPerDiv is the spectrum's level a division.
-const hdSpecPerDiv = 10
-
-// hdLevels32 are the spectrum's levels, made once a spectrum and span.
-type hdLevels32 struct {
-	made        bool
-	ana         frameKey
-	ch, bins    int
-	lo, hi, vpc float64
-	top         float64
-	levels      []float32
-}
-
-// spectrum fills the FFT workspace. Its span is the frequency zoom's.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) spectrum(a *anaState) {
-	x, s := &h.v.FFT, h.s
-	x.Source = s.chOf(s.fftSrc)
-	why := ""
-	if !a.specOK || len(a.specDBV) == 0 || !(a.spec.BinHz > 0) {
-		why = "no spectrum"
-		x.Empty = "No spectrum of this record"
-	}
-	var lo, hi float64
-	if why == "" {
-		lo, hi = specBand(a.spec.SpanHz, s.zoom, s.zoomOff)
-	}
-	x.Span = h.analysed("fft.span", hi-lo, hdUnitHz, hdDigits, why)
-	x.Centre = h.analysed("fft.centre", (lo+hi)/2, hdUnitHz, hdDigits, why)
-	if why != "" {
-		x.Top, x.PerDiv = h.analysed("fft.top", 0, hdUnitDBV, 2, why), h.analysed("fft.division", hdSpecPerDiv, hdUnitDB, 2, "")
-		return
-	}
-	l := &h.u.cache.spec
-	if !l.made || a.key == (frameKey{}) || l.ana != a.key || l.ch != a.specCh || l.bins != len(a.specDBV) || l.lo != lo || l.hi != hi || l.vpc != a.specVPC {
-		l.made, l.ana, l.ch, l.bins, l.lo, l.hi, l.vpc = true, a.key, a.specCh, len(a.specDBV), lo, hi, a.specVPC
-		l.compute(a.specDBV, a.spec.BinHz)
-	}
-	x.Top, x.PerDiv = h.analysed("fft.top", l.top, hdUnitDBV, 2, ""), h.analysed("fft.division", hdSpecPerDiv, hdUnitDB, 2, "")
-	x.Levels = append(x.Levels, l.levels...)
-	_, _, row, _ := specMarker(&s.ui, a)
-	x.Chosen = row + 1
-	others := 0
-	for i := range a.peaks {
-		p := &a.peaks[i]
-		n := harmName(*p)
-		if n == "" {
-			others++
-			n = join("S", itoa(others))
-		}
-		x.Peaks = append(x.Peaks, touchui.Peak{
-			Name:      n,
-			Frequency: h.analysed(join("fft.", n, ".frequency"), p.Freq, hdUnitHz, hdDigitsFreq, ""),
-			Level:     h.analysed(join("fft.", n, ".level"), p.DB, hdUnitDBV, hdDigits, ""),
-		})
-	}
-}
-
-// compute fills the levels: the greatest bin of each column, in divisions
-// below the top, which is the next ten above the greatest of all.
-// TRLC-LINKS: REQ-DSO-403
-func (l *hdLevels32) compute(db []float64, bin float64) {
-	most := math.Inf(-1)
-	for _, v := range db[min(1, len(db)-1):] { // the first bin is the offset
-		if !math.IsNaN(v) && !math.IsInf(v, 0) {
-			most = max(most, v)
-		}
-	}
-	if math.IsInf(most, -1) {
-		most = 0
-	}
-	l.top = hdSpecPerDiv * math.Ceil(most/hdSpecPerDiv)
-	l.levels = l.levels[:0]
-	n := len(db)
-	for x := range hdSpecCols {
-		at := func(x int) float64 { return (l.lo + (l.hi-l.lo)*float64(x)/hdSpecCols) / bin }
-		a := clampInt(int(at(x)), 0, n-1)
-		b := clampInt(int(at(x+1)), a+1, max(n, a+1))
-		v := math.Inf(-1)
-		for _, d := range db[a:min(b, n)] {
-			v = max(v, d)
-		}
-		d := (v - l.top) / hdSpecPerDiv
-		if !(d > -100) { // no level at all is far below the plot
-			d = -100
-		}
-		l.levels = append(l.levels, float32(d))
-	}
-}
-
-// ---- Mask ----
-
-// hdMaskBand is the mask in divisions, made once for each mask and scale.
-type hdMaskBand struct {
-	made      bool
-	gen       uint64
-	cpd       float64
-	zoom      int
-	inv       bool
-	low, high []float32
-	win, ch   int
-	tdiv      float64
-	msg       string
-	built, of int
-}
-
-// mask fills the mask test. The channel is the trigger's source: the mask is
-// built around it.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) mask() {
-	m, s := &h.v.Mask, h.s
-	m.Channel = s.chOf(s.st.TrigSource)
-	m.Failed = uint64(max(s.st.MaskFail, 0))
-	m.Tested = uint64(max(s.st.MaskPass+s.st.MaskFail, 0))
-	b := &h.u.cache.mask
-	switch {
-	case s.maskBusy:
-		m.Phase = touchui.MaskBuilding
-		if b.msg != s.maskMsg {
-			b.msg = s.maskMsg
-			b.built, b.of = hdProgress(s.maskMsg)
-		}
-		m.Built, m.Of = b.built, b.of
-		if m.Of == 0 {
-			m.Of = s.maskN
-		}
-		return
-	case !s.st.MaskSet:
-		m.Phase = touchui.MaskNone
-		return
-	case s.st.MaskStopped:
-		m.Phase = touchui.MaskFailed
-	case s.st.MaskMode == 0:
-		m.Phase = touchui.MaskPaused
-	default:
-		m.Phase = touchui.MaskTesting
-	}
-	h.maskBand(b)
-	if h.f == nil || b.win != h.f.WinPoints || b.tdiv != h.f.Snapshot.TdivS || len(b.low) == 0 {
-		return // made for another window: it does not lie here
-	}
-	n := len(b.low)
-	if full := h.fullWindow(); full > 0 { // a drawer that leaves less than all divisions
-		n = clampInt(int(math.Round(float64(n)*(h.v.Window[1]-h.v.Window[0])/full)), 1, n)
-	}
-	m.Low, m.High = append(m.Low, b.low[:n]...), append(m.High, b.high[:n]...)
-}
-
-// fullWindow is the whole window of ten divisions as a part of the record.
-// TRLC-LINKS: REQ-DSO-404
-func (h *hdFill) fullWindow() float64 {
-	win := h.g.winCols
-	if win <= 0 || win > h.g.valid {
-		win = h.g.valid
-	}
-	return h.part(float64(win))
-}
-
-// maskBand reads the mask off the engine once for each mask and scale.
-// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
-func (h *hdFill) maskBand(b *hdMaskBand) {
-	s := h.s
-	ch := h.v.Mask.Channel
-	cpd, zoom, inv := s.cpdOf(ch), max(s.vert[ch].zoom, 1), s.hasInv && s.inv[ch]
-	if b.made && b.gen == s.st.MaskGen && b.cpd == cpd && b.zoom == zoom && b.inv == inv {
-		return
-	}
-	me, ok := h.c.eng.(hudMaskEnvelope)
-	if !ok {
-		return
-	}
-	k := me.MaskEnvelope()
-	b.made, b.gen, b.cpd, b.zoom, b.inv = true, s.st.MaskGen, cpd, zoom, inv
-	b.low, b.high, b.win = b.low[:0], b.high[:0], 0
-	if k == nil || len(k.Lo) != len(k.Hi) {
-		return
-	}
-	b.win, b.ch, b.tdiv = k.WinCols, k.Ch, k.TdivS
-	z := float64(zoom) / cpd
-	for i := range k.Lo {
-		lo, hi := (float64(k.Lo[i])-sample.Mid8)*z, (float64(k.Hi[i])-sample.Mid8)*z
-		if inv {
-			lo, hi = -hi, -lo
-		}
-		b.low, b.high = append(b.low, float32(lo)), append(b.high, float32(hi))
-	}
-}
-
-// hdProgress reads "38/64" at the end of the panel's word on a build, the one
-// place it is kept.
-// TRLC-LINKS: REQ-DSO-403
-func hdProgress(msg string) (got, of int) {
-	msg = msg[strings.LastIndexByte(msg, ' ')+1:]
-	a, b, ok := strings.Cut(msg, "/")
-	num := func(t string) (n int) {
-		for _, c := range t {
-			if c < '0' || c > '9' || n > 1e6 {
-				ok = false
-				return 0
-			}
-			n = 10*n + int(c-'0')
-		}
-		return n
-	}
-	got, of = num(a), num(b)
-	if !ok || of == 0 {
-		return 0, 0
-	}
-	return got, of
 }
 
 // ---- the extra cell ----
@@ -1125,63 +942,6 @@ func (h *hdFill) extraRef(x *touchui.Extra, i int) {
 	}
 }
 
-// extraMarker is the spectrum's marker: its level, and that against the
-// fundamental or, without one, the largest peak (c.amu held).
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) extraMarker(x *touchui.Extra) {
-	a := &h.c.ana
-	x.ID, x.Title, x.Colour = "marker", "Marker", "fft-cursor"
-	f, db, row, ok := specMarker(&h.s.ui, a)
-	why := ""
-	if !ok {
-		why = "no peak"
-	}
-	rel, relWhy := math.NaN(), why
-	if row >= 0 && row < len(h.v.FFT.Peaks) {
-		x.Badge = h.v.FFT.Peaks[row].Name
-		rel = a.peaks[row].RelDB
-		x.Values[2].Label = "to largest"
-		if n := a.thd.Fund; n >= 0 && n < len(a.peaks) && a.peaks[n].Harm == 1 {
-			rel, x.Values[2].Label = db-a.peaks[n].DB, "to H1"
-		}
-	} else if ok {
-		relWhy = "between peaks"
-	}
-	x.Values[0] = touchui.Labelled{Value: h.analysed("fft.marker", f, hdUnitHz, hdDigitsFreq, why)}
-	x.Values[1] = touchui.Labelled{Value: h.analysed("fft.marker.level", db, hdUnitDBV, hdDigits, why)}
-	x.Values[2].Value = h.analysed("fft.marker.relative", rel, hdUnitDB, hdDigits, relWhy)
-}
-
-// extraMask is the verdict, from the counts beside it.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) extraMask(x *touchui.Extra) {
-	m := &h.v.Mask
-	switch m.Phase {
-	case touchui.MaskNone:
-		return
-	case touchui.MaskBuilding:
-		x.Word = "Building"
-	case touchui.MaskPaused:
-		x.Word = "Paused"
-	case touchui.MaskTesting, touchui.MaskFailed:
-		switch {
-		case m.Failed > 0:
-			x.Word, x.Bad = "Failed", true
-		case m.Tested > 0:
-			x.Word = "Passing"
-		default:
-			x.Word = "No captures yet"
-		}
-	}
-	x.ID, x.Badge, x.Title, x.Colour = "mask", hdBadges[m.Channel], "Mask test", hdChanTokens[m.Channel]
-	if m.Phase == touchui.MaskBuilding {
-		return
-	}
-	x.Values[0] = touchui.Labelled{Label: "Failures", Value: h.difference("mask.failed", float64(m.Failed), "", "")}
-	x.Values[1] = touchui.Labelled{Label: "Passes", Value: h.difference("mask.passed", float64(m.Tested-m.Failed), "", "")}
-	x.Values[0].Value.Digits, x.Values[1].Value.Digits = hdDigitsCount, hdDigitsCount
-}
-
 // ---- knobs ----
 
 // knobs marks the values the knobs turn now: the table of the design's
@@ -1283,6 +1043,16 @@ func (h *hdFill) adjustsRow() string {
 
 // ---- undo ----
 
+// hdAge is how long ago a step was made, in whole seconds; -1 where that is not
+// known: the clock was set since.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-407
+func hdAge(now, at time.Time) float64 {
+	if now.Before(at) || now.Sub(at) > 365*24*time.Hour {
+		return -1
+	}
+	return math.Floor(now.Sub(at).Seconds())
+}
+
 // undo copies the list of steps.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 func (h *hdFill) undo() {
@@ -1290,11 +1060,13 @@ func (h *hdFill) undo() {
 		return
 	}
 	l := &h.v.Undo
+	defer func() { h.u.Scrolled = l.Scroll(h.u.Scrolled) }()
+	now := h.c.now()
 	done, undone := h.u.History.Steps()
 	for i := range done {
-		l.Done = append(l.Done, touchui.UndoStep{Name: done[i].Name, From: done[i].From, To: done[i].To})
+		l.Done = append(l.Done, touchui.UndoStep{Name: done[i].Name, From: done[i].From, To: done[i].To, Age: hdAge(now, done[i].At)})
 	}
 	for i := range undone {
-		l.Undone = append(l.Undone, touchui.UndoStep{Name: undone[i].Name, From: undone[i].From, To: undone[i].To})
+		l.Undone = append(l.Undone, touchui.UndoStep{Name: undone[i].Name, From: undone[i].From, To: undone[i].To, Age: hdAge(now, undone[i].At)})
 	}
 }

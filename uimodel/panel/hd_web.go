@@ -135,7 +135,7 @@ func (p *TouchPage) pages(h *hdFill) []uimodel.Drawer {
 				pg.Name = def.pages[n]
 			}
 			for i := range v.Rows {
-				if ct := &v.Rows[i]; ct.Kind != touchui.More && (ct.Kind != touchui.Text || ct.Label != "") {
+				if ct := &v.Rows[i]; ct.Kind != touchui.More && ct.Kind != touchui.Heading && (ct.Kind != touchui.Text || ct.Label != "") {
 					pg.Controls = append(pg.Controls, p.control(h, ct, i+1))
 				}
 			}

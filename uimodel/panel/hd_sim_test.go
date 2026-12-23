@@ -25,7 +25,7 @@ import (
 // hdDrawers are the drawers' ids and pages.
 var hdDrawers = map[string]int{
 	"trigger": 2, "time": 1, "acquire": 3, "tools": 2, "cursors": 1, "display": 1, "math": 1, "reference": 1, "xy": 1, "setups": 4,
-	"system": 1, "bus": 4, "fft": 1, "bode": 1, "sound": 4, "mask": 2, "undo": 1, "trig.type": 2, "bus.protocol": 5, "bus.layer": 1,
+	"system": 1, "bus": 4, "fft": 3, "bode": 1, "sound": 4, "mask": 2, "undo": 1, "trig.type": 2, "bus.protocol": 5, "bus.layer": 1,
 	"ch1": 2, "ch2": 2, "ch3": 2, "ch4": 2, "readings.1": 4, "readings.4": 4,
 }
 

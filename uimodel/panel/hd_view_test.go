@@ -31,10 +31,19 @@ type hdRig struct {
 func newHDRig(t *testing.T) *hdRig {
 	t.Helper()
 	r := &hdRig{viewRig: newViewRig(t)}
+	r.touch()
 	r.eng.set(func(st *instrument.Stats) {
 		st.TrigQual = engine.TrigQual{PulseLvl: .5, PulseMinNs: 100, PulseMaxNs: 1000, SlopeLo: .2, SlopeHi: .8, SlopeMinNs: 100, SlopeMaxNs: 1000}
 	})
 	return r
+}
+
+// touch gives the scope the rows of the touch layout.
+// TRLC-LINKS: REQ-DSO-401
+func (r *hdRig) touch() {
+	r.c.mu.Lock()
+	r.c.ui.touch = true
+	r.c.mu.Unlock()
 }
 
 // put shows f and fills the view.
@@ -122,7 +131,7 @@ func checkView(t *testing.T, name string, v *touchui.View) {
 			if x.Why != "" && !math.IsNaN(x.V) {
 				t.Errorf("%s: %s has the number %g beside its reason %q (T10)", name, id, x.V, x.Why)
 			}
-			if x.Seq != v.Seq && !x.Stale {
+			if x.Seq != v.Seq && !x.Stale && !strings.HasPrefix(id, "fft.") { // of those TestHDSpectrumIsLate
 				t.Errorf("%s: %s is of record %d, drawn is %d, and is not marked (T4)", name, id, x.Seq, v.Seq)
 			}
 			if x.Digits <= 0 {
@@ -152,13 +161,15 @@ func checkView(t *testing.T, name string, v *touchui.View) {
 	if v.State.Drawer != (v.Drawer.ID != "") {
 		t.Errorf("%s: State.Drawer %v, drawer %q", name, v.State.Drawer, v.Drawer.ID)
 	}
-	h := 0
-	for i := range v.Drawer.Rows {
-		h += v.Drawer.Rows[i].Height()
+	if n := hdPlaced(v.Drawer.Rows); n != len(v.Drawer.Rows) {
+		t.Errorf("%s: drawer %s page %d has room for %d of %d controls", name, v.Drawer.ID, v.Drawer.Page, n, len(v.Drawer.Rows))
 	}
-	if h > hdDrawerRows {
-		t.Errorf("%s: drawer %s page %d is %d rows high", name, v.Drawer.ID, v.Drawer.Page, h)
-	}
+}
+
+// hdPlaced is how many of a drawer's controls have a place in it.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func hdPlaced(rows []touchui.Control) int {
+	return len(touchui.ControlRects(touchui.LayoutOf(touchui.State{Drawer: true}).Drawer, rows, nil))
 }
 
 // Every settings row of the sheets has one place in a drawer, on a scope of
@@ -169,11 +180,8 @@ func TestHDEveryRowHasOnePlace(t *testing.T) {
 	count := map[string]int{}
 	for i := range hdPlaces {
 		p := &hdPlaces[i]
-		if p.slot < 1 || p.slot > hdDrawerRows || hdDrawerDefs[p.drawer] == nil {
+		if p.slot < 1 || p.slot > touchui.MostControls || hdDrawerDefs[p.drawer] == nil {
 			t.Errorf("%s: slot %d of %s", p.row, p.slot, p.drawer)
-		}
-		if len(hdAt[p.drawer]) > 1 && p.slot == hdDrawerRows {
-			t.Errorf("%s stands on the page row of %s", p.row, p.drawer)
 		}
 		if !p.own {
 			count[p.row]++
@@ -189,7 +197,7 @@ func TestHDEveryRowHasOnePlace(t *testing.T) {
 				if !tabShown(ti, nch) {
 					continue
 				}
-				for _, r := range tabRows(ti, rowShape{nch: nch, boot: boot}) {
+				for _, r := range tabRows(ti, rowShape{nch: nch, boot: boot, touch: true}) {
 					walked++
 					if count[r.id] != 1 {
 						t.Errorf("%d channels: row %s (%s) has %d places", nch, r.id, r.label, count[r.id])
@@ -217,6 +225,7 @@ func TestHDDrawersInEveryContext(t *testing.T) {
 	for _, x := range reachContexts() {
 		t.Run(x.name, func(t *testing.T) {
 			r := &hdRig{viewRig: rigFor(t, x)}
+			r.touch()
 			found := map[string]bool{}
 			for id, def := range hdDrawerDefs {
 				for page := 1; page <= max(len(def.pages), 1); page++ {
@@ -240,7 +249,7 @@ func TestHDDrawersInEveryContext(t *testing.T) {
 				if !tabShown(ti, s.nch) {
 					continue
 				}
-				for _, w := range tabRows(ti, rowShape{nch: s.nch, boot: s.boot}) {
+				for _, w := range tabRows(ti, rowShape{nch: s.nch, boot: s.boot, touch: true}) {
 					if w.relevant(s) && !found[w.id] {
 						t.Errorf("%s is in use and in no drawer", w.id)
 					}
@@ -272,7 +281,7 @@ func checkDrawer(t *testing.T, d *touchui.Drawer, found map[string]bool) {
 			}
 			continue
 		}
-		if ct.Kind == touchui.Text {
+		if ct.Kind == touchui.Text || ct.Kind == touchui.Heading {
 			if ct.Row != "" {
 				t.Errorf("%s: a text with a row", at)
 			}
@@ -1214,7 +1223,7 @@ func TestHDUndoList(t *testing.T) {
 		done: []history.Step{{Name: "CH2 position", From: "−3.00", To: "−6.00 V"}, {Name: "Mode", From: "Auto", To: "Normal"}}, undone: []history.Step{{Name: "Time/div"}},
 	}
 	v := r.fill()
-	if !slices.Equal(v.Undo.Done, []touchui.UndoStep{{Name: "CH2 position", From: "−3.00", To: "−6.00 V"}, {Name: "Mode", From: "Auto", To: "Normal"}}) || len(v.Undo.Undone) != 1 {
+	if !slices.Equal(v.Undo.Done, []touchui.UndoStep{{Name: "CH2 position", From: "−3.00", To: "−6.00 V", Age: -1}, {Name: "Mode", From: "Auto", To: "Normal", Age: -1}}) || len(v.Undo.Undone) != 1 {
 		t.Errorf("%+v", v.Undo)
 	}
 }
@@ -1252,7 +1261,7 @@ func TestHDKeptFiguresAreTheFigures(t *testing.T) {
 	for i := range steps {
 		w := rowByID[ids[rnd.IntN(len(ids))]]
 		s := r.c.snap()
-		if !rowShown(w.id, rowShape{nch: s.nch, boot: s.boot}) {
+		if !rowShown(w.id, rowShape{nch: s.nch, boot: s.boot, touch: true}) {
 			continue
 		}
 		switch o := w.options(s); {
@@ -1278,6 +1287,9 @@ func TestHDKeptFiguresAreTheFigures(t *testing.T) {
 		checkView(t, name, &r.v)
 		u2 := HDState{Frame: r.u.Frame, Drawer: r.u.Drawer, Page: r.u.Page, Reference: r.u.Reference, Selected: r.u.Selected}
 		var v2 touchui.View
+		k, k2 := &r.u.cache.spec, &u2.cache.spec // the spectrum's top is the one before while it is right
+		k2.ch, k2.vpc, k2.top, k2.levels = k.ch, k.vpc, k.top, slices.Clone(k.levels)
+		u2.cache.late = r.u.cache.late
 		r.c.HDView(&v2, &u2)
 		for k := range v2.Measure.Rows { // the bars are of the views before
 			v2.Measure.Rows[k].Bars = r.v.Measure.Rows[k].Bars

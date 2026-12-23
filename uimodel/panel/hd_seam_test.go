@@ -169,7 +169,6 @@ func hdWhole(t *testing.T) float64 {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-409
 func TestHDDrawersAndColoursFit(t *testing.T) {
 	named := map[string]bool{}
-	drawerH := touchui.LayoutOf(touchui.State{Drawer: true}).Drawer.Dy()
 	for _, x := range reachContexts() {
 		r := &hdRig{viewRig: rigFor(t, x)}
 		r.u.Layout = touchui.LayoutOf
@@ -181,12 +180,8 @@ func TestHDDrawersAndColoursFit(t *testing.T) {
 		for id, def := range hdDrawerDefs {
 			for page := 1; page <= max(len(def.pages), 1); page++ {
 				d := r.open(id, page)
-				rows := 0
-				for i := range d.Rows {
-					rows += d.Rows[i].Height()
-				}
-				if rows > touchui.DrawerRows || touchui.DrawerTitleH+rows*touchui.DrawerRowH > drawerH {
-					t.Errorf("%s: page %d of %s has %d rows", x.name, page, id, rows)
+				if n := hdPlaced(d.Rows); n != len(d.Rows) {
+					t.Errorf("%s: page %d of %s has room for %d of %d controls", x.name, page, id, n, len(d.Rows))
 				}
 				hdColours(&r.v, named)
 			}
@@ -249,7 +244,7 @@ func TestHDUndoListOfTheHistory(t *testing.T) {
 			shown []touchui.UndoStep
 		}{{d, v.Undo.Done}, {u, v.Undo.Undone}} {
 			if !slices.EqualFunc(side.steps, side.shown, func(s history.Step, x touchui.UndoStep) bool {
-				return x == touchui.UndoStep{Name: s.Name, From: s.From, To: s.To}
+				return x == touchui.UndoStep{Name: s.Name, From: s.From, To: s.To, Age: -1}
 			}) {
 				t.Fatalf("shown %+v of %+v", side.shown, side.steps)
 			}
@@ -262,7 +257,7 @@ func TestHDUndoListOfTheHistory(t *testing.T) {
 	}
 	h.Add(history.Step{Name: "Mode", From: "Auto", To: "Normal", At: at.Add(time.Second)})
 	check(3, 0)
-	if s := r.v.Undo.Done[1]; s != (touchui.UndoStep{Name: "Time/div", From: "0", To: "3"}) {
+	if s := r.v.Undo.Done[1]; s != (touchui.UndoStep{Name: "Time/div", From: "0", To: "3", Age: -1}) {
 		t.Errorf("three turns are %+v", s)
 	}
 	h.Undo()

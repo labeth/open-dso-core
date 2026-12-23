@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
 
@@ -122,8 +123,11 @@ func TestHDAdjustInADrawer(t *testing.T) {
 			break
 		}
 	}
-	if marked() != first {
-		t.Errorf("a tap gives the mark to %s, not %s", marked(), first)
+	if d := r.draw().Drawer; d.ID != render.HDKeypadDrawer || !d.Sub || d.Title != "Cursor A" {
+		t.Fatalf("a tap on the number opens %q %q", d.ID, d.Title)
+	}
+	if r.tap(touchui.TargetClose); r.draw().Drawer.ID != hdDrawCursors || marked() != first {
+		t.Errorf("back in %s the mark is on %s, not on %s", r.v.Drawer.ID, marked(), first)
 	}
 }
 

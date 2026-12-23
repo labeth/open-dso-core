@@ -398,7 +398,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		c.gate.Reset()
 	}
 	if c.cfg.Mask != nil {
-		_, v.MaskStop = c.cfg.Mask.Test(f, c.posFrac(), c.cur.Mode == hal.Average)
+		_, v.MaskStop = c.cfg.Mask.Test(f, c.posFrac(), c.cur.Mode == hal.Average, maskBasisOf(c.cur, c.cfg.Mask.Channel()))
 	}
 	if b := c.cfg.Bode; b != nil && b.Armed() {
 		b.Frame(sample.View8Frame(f), c.voltsDiv)

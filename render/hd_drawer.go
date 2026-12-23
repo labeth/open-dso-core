@@ -4,6 +4,7 @@ package render
 
 import (
 	"image"
+	"strconv"
 	"strings"
 
 	"github.com/labeth/open-dso-core/uimodel/touchui"
@@ -60,15 +61,9 @@ func (d *HD) drawer() {
 		d.undoSteps(r)
 		return
 	}
-	y := r.Min.Y + touchui.DrawerTitleH
-	for i := range min(len(w.Rows), touchui.DrawerRows) {
-		ct := &w.Rows[i]
-		h := ct.Height() * touchui.DrawerRowH
-		if y+h > r.Max.Y { // more rows than a drawer has: the panel does not make them
-			return
-		}
-		d.control(ct, image.Rect(r.Min.X, y, r.Max.X, y+h))
-		y += h
+	var room [touchui.MostControls]image.Rectangle
+	for i, b := range touchui.ControlRects(r, w.Rows, room[:0]) {
+		d.control(&w.Rows[i], b)
 	}
 }
 
@@ -125,11 +120,25 @@ func (d *HD) control(ct *touchui.Control, b image.Rectangle) {
 	if w.off {
 		w.fg = d.c(hdOffInk)
 	}
+	if ct.Half { // two stand as far apart as from the edges
+		mid := d.fr.Drawer.Min.X + d.fr.Drawer.Dx()/2
+		if b.Min.X < mid {
+			w.x1 = b.Max.X - hdDrawerGap/2
+		} else {
+			w.x0 = b.Min.X + hdDrawerGap/2
+		}
+	}
 	if strings.HasPrefix(ct.Row, HDKeypadRow) {
 		d.keypadRow(&w)
 		return
 	}
+	if ct.Half && (hdRowIcons[ct.Row] != "" || w.off && ct.Value.ID == "") {
+		d.tool(&w)
+		return
+	}
 	switch ct.Kind {
+	case touchui.Heading:
+		d.heading(&w)
 	case touchui.Stepper:
 		d.stepper(&w)
 	case touchui.Choice:
@@ -151,6 +160,66 @@ func (d *HD) control(ct *touchui.Control, b image.Rectangle) {
 	case touchui.More:
 		d.more(&w)
 	}
+}
+
+// heading draws the name of the controls below it.
+// TRLC-LINKS: REQ-DSO-401
+func (d *HD) heading(w *hdDrawerRow) {
+	d.oneLine(w.x0, w.y+touchui.DrawerHeadH/2+1, w.x1-w.x0, hdSans10, w.dim, w.ct.Label)
+}
+
+// tool draws a tile: a tool's picture over its name. A corner says that it
+// opens a drawer, a slide that it is a switch.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410
+func (d *HD) tool(w *hdDrawerRow) {
+	ct := w.ct
+	b := image.Rect(w.x0, w.y+3, w.x1, w.y+touchui.DrawerRowH-3)
+	ink, x, y := w.fg, (w.x0+w.x1)/2, b.Min.Y+17
+	if ct.Kind == touchui.Action {
+		ink = d.face(w, b, ink)
+	} else {
+		d.boxed(b, d.c(hdHair))
+		hdSeen("button", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
+	}
+	switch { // else the picture alone
+	case w.off:
+	case ct.Kind == touchui.Link:
+		d.chevron(b.Max.X-9, b.Min.Y+11, 4, hdRight, ink)
+		hdSeen("opens", b.Max.X-13, b.Min.Y+5, 9, 12)
+	case ct.Kind == touchui.Switch:
+		x -= 18
+		d.toggle(w, x+22, y)
+	}
+	room := b.Dx() - 6
+	at := (w.x0 + w.x1) / 2
+	if w.off { // what it needs takes the picture's place
+		l := d.wordLook([]string{ct.Label}, room, 1)
+		l.write(at, b.Min.Y+11, room, ink, ct.Label)
+		l = d.wordLook([]string{ct.Off}, room, 2)
+		l.face = hdSans10
+		l.write(at, b.Min.Y+36, room, w.dim, ct.Off)
+		return
+	}
+	d.icon(hdRowIcons[ct.Row], x-hdIconW/2, y-7, ink)
+	l := d.wordLook([]string{ct.Label}, room, 1)
+	l.write(at, b.Min.Y+40, room, ink, ct.Label)
+}
+
+// toggle draws a switch's slide from column x on.
+// TRLC-LINKS: REQ-DSO-401
+func (d *HD) toggle(w *hdDrawerRow, x, y int) {
+	switch {
+	case w.off:
+		d.boxed(image.Rect(x, y-7, x+28, y+7), w.fg)
+		fillRect(d.sf, x+3+14*min(max(w.ct.On, 0), 1), y-4, 8, 8, w.fg)
+	case w.ct.On != 0:
+		fillRect(d.sf, x, y-7, 28, 14, d.c(hdChosen))
+		fillRect(d.sf, x+16, y-5, 10, 10, d.c(hdChosenInk))
+	default:
+		d.boxed(image.Rect(x, y-7, x+28, y+7), w.dim)
+		fillRect(d.sf, x+3, y-4, 8, 8, w.dim)
+	}
+	hdSeen("slide", x, y-7, 28, 14)
 }
 
 // ---- words ----
@@ -341,16 +410,7 @@ func (d *HD) oneLine(x, y, room int, f hdFace, c Color, s string) {
 // why says in a greyed row's last line what the row needs.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
 func (d *HD) why(w *hdDrawerRow, x int) {
-	d.oneLine(x, w.y+hdWhyY, w.x1-x, hdSans10, w.dim, hdShortNeed(w.ct.Off))
-}
-
-// hdShortNeed is what a row needs in words short enough for its last line.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
-func hdShortNeed(need string) string {
-	if need == "Needs a scope with a decoded stream" {
-		return "Needs a decoded stream"
-	}
-	return need
+	d.oneLine(x, w.y+hdWhyY, w.x1-x, hdSans10, w.dim, w.ct.Off)
 }
 
 // label draws a row's name at its left; a greyed row, which has a third line,
@@ -554,6 +614,8 @@ func (w *hdDrawerRow) option(k, n int) image.Rectangle {
 		}
 	case w.off:
 		y, h = y+19, 21
+	case k >= cols: // close under the first line of buttons
+		y += 3
 	default:
 		y += hdButtonY
 	}
@@ -598,7 +660,7 @@ func (d *HD) choice(w *hdDrawerRow) {
 	}
 	switch {
 	case w.off && tall:
-		d.oneLine(w.x0, w.y+9, w.x1-w.x0, hdSans10, w.dim, hdShortNeed(ct.Off))
+		d.oneLine(w.x0, w.y+9, w.x1-w.x0, hdSans10, w.dim, ct.Off)
 	case w.off:
 		d.why(w, w.x0)
 	}
@@ -719,18 +781,7 @@ func (d *HD) slide(w *hdDrawerRow) {
 	if ct.On != 0 {
 		word = "On"
 	}
-	switch {
-	case w.off:
-		d.boxed(image.Rect(x, y-7, x+28, y+7), w.fg)
-		fillRect(d.sf, x+3+14*min(max(ct.On, 0), 1), y-4, 8, 8, w.fg)
-	case ct.On != 0:
-		fillRect(d.sf, x, y-7, 28, 14, d.c(hdChosen))
-		fillRect(d.sf, x+16, y-5, 10, 10, d.c(hdChosenInk))
-	default:
-		d.boxed(image.Rect(x, y-7, x+28, y+7), w.dim)
-		fillRect(d.sf, x+3, y-4, 8, 8, w.dim)
-	}
-	hdSeen("slide", x, y-7, 28, 14)
+	d.toggle(w, x, y)
 	d.text(x+35, d.middle(hdSans10B, y), 40, hdSans10B, w.fg, word)
 	if w.off {
 		d.why(w, w.x0)
@@ -760,15 +811,32 @@ func (d *HD) readingSwitch(w *hdDrawerRow) {
 		d.boxed(b, d.c(hdHair))
 		hdSeen("button", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
 	}
+	in := 8
+	if ct.Half {
+		in = 5
+	}
 	if place != "" {
 		const pw = 18
 		fillRect(d.sf, b.Max.X-pw, b.Min.Y, pw, 20, d.c(hdChosen))
 		d.mid(b.Max.X-pw/2, d.middle(hdSans10B, b.Min.Y+10), pw, hdSans10B, d.c(hdChosenInk), place)
 		end -= pw
 	}
-	x := w.x0 + 8
+	x := w.x0 + in
 	d.oneLine(x, w.y+18, end-x, hdSans10, w.dim, ct.Label)
 	v := &ct.Value
+	if ct.Half {
+		room := w.x1 - 3 - x
+		if v.Why != "" { // a dash would take the reason's room
+			why := hdShortWhy(v.Why)
+			l := d.wordLook([]string{why}, room, 2)
+			l.face = hdSans10
+			l.write(x+room/2, w.y+42, room, w.dim, why)
+			return
+		}
+		l := d.look(hdNum12, d.inkOf(v))
+		d.value(x, d.middle(hdNum12, w.y+42), room, &l, d.reading(v, room, &l))
+		return
+	}
 	l := d.look(hdNum14, d.inkOf(v))
 	const room = 100
 	if v.Why == "" {
@@ -855,7 +923,7 @@ func (d *HD) oneAction(w *hdDrawerRow) {
 	icon := hdRowIcons[ct.Row]
 	if w.off {
 		y = b.Min.Y + 15
-		need := hdShortNeed(ct.Off)
+		need := ct.Off
 		p := d.wordLook([]string{need}, room, 1)
 		p.face = hdSans10
 		p.write(x, b.Min.Y+35, room, w.dim, need)
@@ -896,7 +964,7 @@ func (d *HD) link(w *hdDrawerRow) {
 		d.icon(icon, w.x0+hdRowIconX, mid-7, w.fg)
 		d.oneLine(w.x0+hdRowWordX, mid, room-hdRowWordX, hdSans10B, w.fg, ct.Label)
 		if w.off {
-			d.oneLine(w.x0+4, w.y+43, w.x1-4-w.x0-4, hdSans10, w.dim, hdShortNeed(ct.Off))
+			d.oneLine(w.x0+4, w.y+43, w.x1-4-w.x0-4, hdSans10, w.dim, ct.Off)
 		}
 		return
 	}
@@ -988,58 +1056,95 @@ func (d *HD) gauge(w *hdDrawerRow) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
 func (d *HD) undoSteps(r image.Rectangle) {
 	l := &d.v.Undo
-	up := min(len(l.Undone), touchui.MostSteps/2)
-	down := min(len(l.Done), touchui.MostSteps-up)
-	at := func(i int) int { return r.Min.Y + touchui.DrawerTitleH + i*touchui.DrawerRowH }
-	for i := range up {
-		d.undoStep(r, at(up-1-i), &l.Undone[i], true)
+	all := len(l.Undone) + 1 + len(l.Done)
+	scrolls := all > touchui.DrawerRows
+	x1 := r.Max.X - hdDrawerIn
+	if scrolls {
+		x1 -= 4
+		d.undoBar(r, l.Top, all)
 	}
-	for i := range down {
-		d.undoStep(r, at(up+1+i), &l.Done[i], false)
+	for k := range touchui.DrawerRows {
+		b := touchui.UndoRect(r, k)
+		b.Max.X = x1 + hdDrawerIn
+		switch n, ok := l.At(k); {
+		case ok && n > 0:
+			d.undoStep(b, &l.Done[n-1], false)
+		case ok && n < 0:
+			d.undoStep(b, &l.Undone[-n-1], true)
+		case ok:
+			d.settingsNow(b, scrolls)
+		}
 	}
-	x, y := r.Min.X+hdDrawerIn, at(up)
-	fillRect(d.sf, r.Min.X+hdDrawerEdge, y+3, r.Dx()-hdDrawerEdge, 26, d.c(hdChosen))
-	d.text(x, d.middle(hdSans10B, y+16), r.Dx()-2*hdDrawerIn, hdSans10B, d.c(hdChosenInk), "The settings now")
-	hint, hidden := "Tap a step to go back", len(l.Done)-down+len(l.Undone)-up
+}
+
+// settingsNow draws the bar between what is undone and what is done.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
+func (d *HD) settingsNow(b image.Rectangle, scrolls bool) {
+	l := &d.v.Undo
+	x, y, room := b.Min.X+hdDrawerIn, b.Min.Y, b.Dx()-2*hdDrawerIn
+	fillRect(d.sf, b.Min.X+hdDrawerEdge, y+3, b.Dx()-hdDrawerEdge, 26, d.c(hdChosen))
+	d.text(x, d.middle(hdSans10B, y+16), room, hdSans10B, d.c(hdChosenInk), "The settings now")
+	hint := "Tap a step to go back"
 	switch {
-	case hidden > 0:
-		b := appendUint(d.buf[:0], hidden)
-		hint = bstr(append(b, " more, not shown"...))
-	case down == 0 && up == 0:
+	case scrolls:
+		hint = "Tap a step, or drag"
+	case len(l.Done) == 0 && len(l.Undone) == 0:
 		hint = "No changes yet"
-	case down == 0:
+	case len(l.Done) == 0:
 		hint = "Tap a step to redo to it"
 	}
-	d.oneLine(x, y+45, r.Dx()-2*hdDrawerIn, hdSans10, d.c(hdDim), hint)
+	d.oneLine(x, y+45, room, hdSans10, d.c(hdDim), hint)
 }
 
-// appendUint appends a small count.
-// TRLC-LINKS: REQ-DSO-403
-func appendUint(b []byte, n int) []byte {
-	if n >= 10 {
-		b = appendUint(b, n/10)
+// undoBar shows which part of the list is in sight.
+// TRLC-LINKS: REQ-DSO-401
+func (d *HD) undoBar(r image.Rectangle, top, all int) {
+	from, h := r.Min.Y+touchui.DrawerTitleH+4, touchui.DrawerRows*touchui.DrawerRowH-8
+	x := r.Max.X - 6
+	at, long := from+top*h/all, max(touchui.DrawerRows*h/all, 12)
+	at = min(at, from+h-long)
+	fillRect(d.sf, x, from, 4, h, d.c(hdHair))
+	fillRect(d.sf, x, at, 4, long, d.c(hdDim))
+	hdSeen("scroll", x, at, 4, long)
+}
+
+// appendAge appends how long ago a step was made, in one whole unit.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-407
+func appendAge(b []byte, s float64) []byte {
+	unit := " s"
+	switch {
+	case s >= 48*3600:
+		s, unit = s/(24*3600), " d"
+	case s >= 3600:
+		s, unit = s/3600, " h"
+	case s >= 60:
+		s, unit = s/60, " min"
 	}
-	return append(b, byte('0'+n%10))
+	return append(strconv.AppendInt(b, int64(min(s, 999)), 10), unit...)
 }
 
-// undoStep draws one step in the row at y.
+// undoStep draws one step in its place b: its name and age, and what it
+// changed.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
-func (d *HD) undoStep(r image.Rectangle, y int, s *touchui.UndoStep, undone bool) {
-	x0, x1 := r.Min.X+hdDrawerIn, r.Max.X-hdDrawerIn
+func (d *HD) undoStep(b image.Rectangle, s *touchui.UndoStep, undone bool) {
+	x0, x1, y := b.Min.X+hdDrawerIn, b.Max.X-hdDrawerIn, b.Min.Y
 	name, room := d.c(hdFg), x1-x0
+	word := "undone"
 	if undone {
-		const word = "undone"
+		name = d.c(hdDim)
+	} else if word = ""; s.Age >= 0 {
+		word = bstr(appendAge(d.buf[:0], s.Age))
+	}
+	if word != "" {
 		n := d.width(hdSans10, word)
 		d.right(x1, d.middle(hdSans10, y+18), n, hdSans10, d.c(hdDim), word)
-		name, room = d.c(hdDim), room-n-6
+		room -= n + 6
 	}
 	d.oneLine(x0, y+18, room, hdSans10B, name, s.Name)
-	b := append(d.buf[:0], s.From...)
+	t := append(d.buf[:0], s.From...)
 	if s.From != "" && s.To != "" {
-		b = append(b, " to "...)
+		t = append(t, " to "...)
 	}
-	d.oneLine(x0, y+41, x1-x0, hdSans10, d.c(hdDim), bstr(append(b, s.To...)))
-	if y+touchui.DrawerRowH < r.Max.Y-touchui.DrawerRowH/2 {
-		d.rule(r, y+touchui.DrawerRowH-1)
-	}
+	d.oneLine(x0, y+41, x1-x0, hdSans10, d.c(hdDim), bstr(append(t, s.To...)))
+	hline(d.sf, x0, x1-1, b.Max.Y-1, d.c(hdHair))
 }

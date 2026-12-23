@@ -82,7 +82,9 @@ func (c *Controller) seedMeas() {
 		return
 	}
 	c.showMeas = true
-	c.toastLocked("Measuring Vpp and Freq - the Measure key picks others", 1800*time.Millisecond)
+	if c.hd.Load() == nil { // the touch layout's table shows them, and its own Add
+		c.toastLocked("Measuring Vpp and Freq - the Measure key picks others", 1800*time.Millisecond)
+	}
 }
 
 // statK is what the statistics depend on, compared as a value (floats by
@@ -388,7 +390,7 @@ func cursorTimeAt(s *sv, x float64) float64 {
 
 // cursorRowID is the row of cursor sel (0 = A, 1 = B).
 // TRLC-LINKS: REQ-DSO-217
-func cursorRowID(sel int) string { return [2]string{"curs.a", "curs.b"}[sel&1] }
+func cursorRowID(sel int) string { return [2]string{rowCursA, rowCursB}[sel&1] }
 
 // cursorYOf is the screen fraction down (0 the +4 division row, 1 the -4)
 // where channel ch shows v volts at its tip.

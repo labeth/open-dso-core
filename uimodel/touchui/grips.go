@@ -92,8 +92,8 @@ func clampTo(v, most float64) float64 {
 //   - Of two grips at one place the first in the list wins, the selected
 //     channel's before the others'. Of grips that overlap the nearest wins,
 //     which is the recogniser's part.
-//   - The FFT's plot has no grounds and no trigger. Its marker comes with its
-//     drawing (slice 12), and so do lists.
+//   - The FFT's plot has no grounds and no trigger, in Focus neither. Its
+//     markers are taken at the level they mark (specGrip).
 //   - Maths and references have a tag at their zero (Line.Badge), below the
 //     channels'. A tap opens their drawer; they have no position to drag.
 //
@@ -109,7 +109,7 @@ func GripsOf(f *Frame, v *View, out []Grip) []Grip {
 		win = v.Zoomed
 	}
 	low := p.Max.Y - rulerH // flags stand above the ruler, wherever it is
-	if s.Workspace != FFT || s.Focus {
+	if s.Workspace != FFT {
 		for i := range v.Channels {
 			ch := i // the selected first, the others in order
 			switch sel := min(max(v.Selected, 0), len(v.Channels)-1); {
@@ -135,6 +135,10 @@ func GripsOf(f *Frame, v *View, out []Grip) []Grip {
 	for i := range v.Marks {
 		m := &v.Marks[i]
 		if m.ID == "" {
+			continue
+		}
+		if s.Workspace == FFT {
+			out = append(out, specGrip(f, m))
 			continue
 		}
 		if m.Axis == LevelAxis { // left of the trigger's level

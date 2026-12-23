@@ -135,8 +135,8 @@ func TestHDBackToAStep(t *testing.T) {
 		r.h.undo()
 	}
 	r.same(at[0], "all undone")
-	if r.h.undo(); r.h.u.notice.line1 != "Nothing to undo" {
-		t.Errorf("an empty list says %q", r.h.u.notice.line1)
+	if r.h.undo(); r.h.u.notice.lines[0] != "Nothing to undo" {
+		t.Errorf("an empty list says %q", r.h.u.notice.lines[0])
 	}
 }
 
@@ -362,8 +362,8 @@ func TestHDTheLevelAtANewSource(t *testing.T) {
 	if _, in, _ := r.h.levelIn(1); !in {
 		t.Errorf("the level is %g V, off the new source's screen", r.level())
 	}
-	if l := r.h.u.notice; !strings.HasPrefix(l.line1, "Level set to ") || !strings.Contains(l.line2, " was off CH2's") {
-		t.Errorf("the notice says %q, %q", l.line1, l.line2)
+	if l := r.h.u.notice; !strings.HasPrefix(l.lines[0], "Level set to ") || !strings.Contains(l.lines[1], " was off CH2's") {
+		t.Errorf("the notice says %q, %q", l.lines[0], l.lines[1])
 	}
 	if r.done() != n+1 {
 		t.Errorf("%d steps", r.done()-n)

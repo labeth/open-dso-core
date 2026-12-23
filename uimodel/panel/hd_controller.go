@@ -5,6 +5,8 @@ package panel
 import (
 	"errors"
 	"image"
+	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,6 +59,7 @@ type HD struct {
 	drag     hdDrag
 	own      [touchui.Mask + 1]bool // the workspaces whose own drawer is open
 	way      []hdStop               // the drawers the open one was reached through
+	padRow   *row                   // what the keypad types
 	spot     hdSpot
 	work     []hdWork
 	mask     hdMaskSeen
@@ -174,6 +177,9 @@ func (c *Controller) EnableHD(opt HDOptions) (*HD, error) {
 	}
 	h.u.Board, h.u.Fit, h.u.Layout, h.u.History = opt.Board, opt.Fit, touchui.LayoutOf, h.hist
 	h.steps = 1
+	c.mu.Lock()
+	c.ui.touch = true
+	c.mu.Unlock()
 	h.settle()
 	h.publish()
 	c.hd.Store(h)
@@ -262,7 +268,7 @@ func hdCopyState(to, from *HDState) {
 	to.Drawer, to.Page, to.Adjust, to.Split = from.Drawer, from.Page, from.Adjust, from.Split
 	to.Focus, to.Print, to.Panned, to.Locked, to.Selected = from.Focus, from.Print, from.Panned, from.Locked, from.Selected
 	to.Result, to.Reference, to.Measure, to.ErrorsOnly, to.Places = from.Result, from.Reference, from.Measure, from.ErrorsOnly, from.Places
-	to.Near = from.Near
+	to.Near, to.Pad, to.Scrolled = from.Near, from.Pad, from.Scrolled
 	to.notice, to.lit, to.dragged = from.notice, from.lit, from.dragged
 }
 
@@ -467,8 +473,7 @@ func (h *HD) Tick() {
 	case s := <-h.saved:
 		h.savedNow = false
 		if s.err != nil {
-			a, b := hdReason(s.err.Error())
-			h.say(HDSaveFailed, a, choose(b == "", "Picture not saved", b))
+			h.say(HDSaveFailed, "Picture not saved", hdReason(s.err.Error()))
 		} else {
 			h.say(HDSaved, "Picture saved", hdTail(s.name))
 		}
@@ -543,29 +548,28 @@ func (h *HD) SetHDSwitch(row string, on bool) {
 
 // ---- notices ----
 
-// say puts up a notice, its lines within their room.
+// say puts up a notice; what its two lines have no room for goes on below.
 // TRLC-LINKS: REQ-DSO-417
 func (h *HD) say(k HDNoticeKind, a, b string) { h.u.Say(k, a, b, "", h.c.now()) }
 
 // refuse says why something cannot be.
 // TRLC-LINKS: REQ-DSO-417
 func (h *HD) refuse(what, why string) {
-	if utf8.RuneCountInString(why) > hdNoticeChars {
-		what, why = hdReason(why)
+	if utf8.RuneCountInString(why) > hdNoticeChars { // the panel's own sentence
+		what, why = hdReason(why), ""
 	}
 	h.say(HDRefusal, what, why)
 }
 
-// hdReason is a long reason in two lines.
+// hdReason is a sentence of the panel as a notice says it.
 // TRLC-LINKS: REQ-DSO-417
-func hdReason(t string) (a, b string) {
+func hdReason(t string) string {
 	t, _, _ = strings.Cut(t, "\n")
 	t = strings.TrimPrefix(t, "super-res: ")
 	if r, n := utf8.DecodeRuneInString(t); n > 0 {
 		t = strings.ToUpper(string(r)) + t[n:]
 	}
-	a, b = hdTwoLines(t)
-	return hdFront(a), hdFront(b)
+	return t
 }
 
 // hdFront is a text's beginning, as much as a line of a notice holds.
@@ -737,6 +741,10 @@ func (h *HD) runKey() {
 	if h.sweeping() {
 		return
 	}
+	if c.snap().maskBusy { // the run cell says so
+		h.act(hdRowBuild, 0)
+		return
+	}
 	run := !c.eng.Snapshot().Running
 	if c.streaming() {
 		c.mu.Lock()
@@ -778,10 +786,15 @@ func (h *HD) zoomPush() {
 		}
 	})
 	spot, at := h.spot, h.scr.at
-	h.change(hdChange{name: "Zoom", row: rowByID[hdRowZoom], run: func() error {
+	fft := h.workspace() == touchui.FFT
+	h.change(hdChange{name: choose(fft, hdSpanName, "Zoom"), row: rowByID[hdRowZoom], run: func() error {
 		err := c.setZoom(z)
 		if z > 1 {
-			_ = c.setZoomOff(choose(spot.ok, spot.part-at, 0)) // cannot fail
+			to := choose(spot.ok, spot.part-at, 0)
+			if fft {
+				to = h.markerPlace()
+			}
+			_ = c.setZoomOff(to) // cannot fail
 		}
 		return err
 	}})
@@ -911,14 +924,21 @@ func (h *HD) knob(name string, n int, own bool) {
 // TRLC-LINKS: REQ-DSO-408
 func (h *HD) zoomBy(n int) {
 	fft := h.workspace() == touchui.FFT
-	h.change(hdChange{name: choose(fft, "FFT span", "Zoom"), row: rowByID[hdRowZoom], turn: true, step: true, run: func() error {
+	h.change(hdChange{name: choose(fft, hdSpanName, "Zoom"), row: rowByID[hdRowZoom], turn: true, step: true, run: func() error {
 		at := 0
 		for i, z := range zoomFactors {
 			if z == h.zoom() {
 				at = i
 			}
 		}
-		return h.c.setZoom(zoomFactors[clampInt(at+n, b2ic(!fft), len(zoomFactors)-1)])
+		place := h.markerPlace()
+		w := 1 / float64(h.zoom())
+		seen := fft && math.Abs(place-h.zoomAt()) <= w/2
+		err := h.c.setZoom(zoomFactors[clampInt(at+n, b2ic(!fft), len(zoomFactors)-1)])
+		if seen && n > 0 { // the marker that is in sight stays there, in the middle if it can
+			_ = h.c.setZoomOff(place) // cannot fail
+		}
+		return err
 	}})
 }
 
@@ -985,8 +1005,8 @@ func (h *HD) adjustPush() {
 // TRLC-LINKS: REQ-DSO-408
 func (h *HD) give(id, label string) {
 	h.u.Adjust = id
-	if id == "curs.a" || id == "curs.b" {
-		h.chooseCursor(b2ic(id == "curs.b"))
+	if id == rowCursA || id == rowCursB {
+		h.chooseCursor(b2ic(id == rowCursB))
 	}
 	h.say(HDChange, "Adjust turns", label)
 }
@@ -1044,7 +1064,7 @@ func (h *HD) measurement(id string) {
 		h.refuse("No measurement", "Choose one in Readings")
 		return
 	}
-	h.say(HDChange, hdFront(v.Measure.Rows[i-1].Name), join("Row ", itoa(i), " of ", itoa(len(v.Measure.Rows))))
+	h.say(HDChange, v.Measure.Rows[i-1].Name, join("Row ", itoa(i), " of ", itoa(len(v.Measure.Rows))))
 }
 
 // marker moves the FFT's marker n peaks, or what else its view has.
@@ -1075,8 +1095,7 @@ func (h *HD) marker(n int) {
 	case moved:
 		h.say(HDChange, "Marker", choose(view == viewBode, "Next point", "Next peak"))
 	case said != "":
-		a, b := hdReason(said)
-		h.say(HDRefusal, a, b)
+		h.say(HDRefusal, hdReason(said), "")
 	default:
 		h.refuse("Marker", choose(view == viewBode, "No more points", "No more peaks"))
 	}
@@ -1188,13 +1207,20 @@ func (h *HD) open(id string) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
 func (h *HD) into(id string) {
 	h.way = append(h.way, hdStop{h.u.Drawer, h.u.Page})
-	h.show(id, 1)
+	page := 1
+	if r := rowByID[id]; r != nil { // a list opens where its chosen one is
+		h.with(func(f *hdFill) {
+			page = max(slices.Index(f.opts(r, false).vals, f.choiceOf(r)), 0)/hdListLen + 1
+		})
+	}
+	h.show(id, page)
 }
 
 // show puts drawer id on the screen.
 // TRLC-LINKS: REQ-DSO-401
 func (h *HD) show(id string, page int) {
 	h.u.Focus, h.u.Drawer, h.u.Page, h.u.Adjust = false, id, page, ""
+	h.u.Pad, h.u.Scrolled = nil, 0
 }
 
 // closeDrawer is the cross or the arrow in the drawer's title: back to where it
@@ -1204,7 +1230,11 @@ func (h *HD) closeDrawer() {
 	if n := len(h.way); n > 0 {
 		s := h.way[n-1]
 		h.way = h.way[:n-1]
+		pad := h.u.Pad != nil
 		h.show(s.drawer, s.page)
+		if pad {
+			h.u.Adjust = h.padRow.id
+		}
 		return
 	}
 	ws, was := h.workspace(), h.u.Drawer
@@ -1284,9 +1314,15 @@ func (h *HD) tab(ws touchui.Workspace) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-408
 func (h *HD) tabKey(ws touchui.Workspace) { h.tab(ws) }
 
+// hdFocusHint is what a tap on the plot says, outside Focus and in it.
+var hdFocusHint = [2]string{"Tap twice for Focus", "Tap twice to leave Focus"}
+
 // focus gives the plot the whole screen, or takes it back.
 // TRLC-LINKS: REQ-DSO-401
 func (h *HD) focus(on bool) {
+	if t := h.u.notice.lines[0]; on != h.u.Focus && (t == hdFocusHint[0] || t == hdFocusHint[1]) {
+		h.u.notice = hdNotice{} // it was done
+	}
 	h.u.Focus = on
 	h.way = h.way[:0]
 	h.u.Drawer = ""

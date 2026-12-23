@@ -177,7 +177,7 @@ func comparePage(t *faults, name string, r *hdRig, page []uimodel.Drawer) (n int
 			k := 0
 			for slot := range want.Rows {
 				ct := &want.Rows[slot]
-				if ct.Kind == touchui.More || ct.Kind == touchui.Text && ct.Label == "" {
+				if ct.Kind == touchui.More || ct.Kind == touchui.Heading || ct.Kind == touchui.Text && ct.Label == "" {
 					continue
 				}
 				if k >= len(pg.Controls) {
@@ -276,6 +276,9 @@ func TestTouchPageHasEveryRow(t *testing.T) {
 		}
 		look()
 		for _, set := range [][2]string{
+			{"acq.mode", "Average"},
+			{"acq.mode", "ERes"},
+			{"acq.mode", "Normal"},
 			{"trig.type", "Pulse"},
 			{"trig.type", "Slope"},
 			{"trig.type", "Video"},

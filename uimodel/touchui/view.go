@@ -218,15 +218,43 @@ type Dragged struct {
 // GhostID is the Line that shows where a dragged trace was.
 const GhostID = "ghost"
 
-// UndoStep is a step as the list shows it.
+// UndoStep is a step as the list shows it. Age is how long ago it was made, in
+// seconds; negative: unknown.
 // TRLC-LINKS: REQ-DSO-407
-type UndoStep struct{ Name, From, To string }
+type UndoStep struct {
+	Name, From, To string
+	Age            float64
+}
 
 // UndoList is the steps of package history, both parts beginning at the bar
 // "The settings now": Done[0] is what Undo takes back, Undone[0] what Redo does
-// again.
+// again. The drawer shows DrawerRows places of the whole list, the bar one of
+// them, from place Top on (Scroll, At).
 // TRLC-LINKS: REQ-DSO-407
-type UndoList struct{ Done, Undone []UndoStep }
+type UndoList struct {
+	Done, Undone []UndoStep
+	Top          int
+}
+
+// undoAbove is how many undone steps stand over the bar when the list opens.
+const undoAbove = 3
+
+// Scroll sets Top to n places below where the list opens, up for n below 0, and
+// returns the n that there is room for.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
+func (l *UndoList) Scroll(n int) int {
+	rest := max(len(l.Undone)-undoAbove, 0)
+	l.Top = max(min(rest+n, len(l.Undone)+1+len(l.Done)-DrawerRows), 0)
+	return l.Top - rest
+}
+
+// At is what stands in place k of the drawer, from 0: Done[n-1] for n over 0,
+// Undone[-n-1] for n below 0, the bar for 0; ok is false below the list's end.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
+func (l *UndoList) At(k int) (n int, ok bool) {
+	n = l.Top + k - len(l.Undone)
+	return n, k >= 0 && k < DrawerRows && n >= -len(l.Undone) && n <= len(l.Done)
+}
 
 // CellKind is what a cell of the byte lane is.
 // TRLC-LINKS: REQ-DSO-401

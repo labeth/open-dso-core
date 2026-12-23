@@ -108,7 +108,7 @@ func (c *Controller) armSerial() error {
 	proto := c.decProto
 	c.mu.Unlock()
 	if proto == framecalc.ProtoOff {
-		c.toast("Serial trigger needs a bus: BUS workspace (F2) finds it, or set Protocol", 2200*time.Millisecond)
+		c.toast(choose(c.hd.Load() != nil, "The bus trigger needs a protocol", "Serial trigger needs a bus: BUS workspace (F2) finds it, or set Protocol"), 2200*time.Millisecond)
 		return errors.New("the serial trigger needs a bus: decode is off")
 	}
 	if !serialProto(proto) {
@@ -356,6 +356,7 @@ func (c *Controller) setZoom(z int) error {
 	} else {
 		c.ui.zoomLast = z
 	}
+	c.keepSpanLocked()
 	c.mu.Unlock()
 	return nil
 }
@@ -365,6 +366,7 @@ func (c *Controller) setZoom(z int) error {
 func (c *Controller) setZoomOff(f float64) error {
 	c.mu.Lock()
 	c.zoomOff = clampF(f, -0.5, 0.5)
+	c.keepSpanLocked()
 	c.mu.Unlock()
 	return nil
 }
