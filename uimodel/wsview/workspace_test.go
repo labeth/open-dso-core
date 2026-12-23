@@ -8,7 +8,7 @@ import (
 
 // The touch layout's names mean this package's workspaces, both ways, and a
 // number that is none is Scope.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func TestWorkspacesOfTheTouchLayout(t *testing.T) {
 	want := map[WS]touchui.Workspace{Scope: touchui.Scope, Bus: touchui.Bus, Spectrum: touchui.FFT, Measure: touchui.Measure, Compare: touchui.Mask}
 	if len(want) != Count {

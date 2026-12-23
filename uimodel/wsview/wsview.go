@@ -35,7 +35,7 @@ var (
 
 // Workspace is w as the touch layout counts it (touchui.State.Workspace); a
 // number that is no workspace is Scope.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func (w WS) Workspace() touchui.Workspace {
 	if w < 0 || w >= Count {
 		return touchui.Scope
@@ -45,7 +45,7 @@ func (w WS) Workspace() touchui.Workspace {
 
 // WSOf is the workspace w of the touch layout; a number that is no workspace
 // is Scope.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func WSOf(w touchui.Workspace) WS {
 	if w >= Count {
 		return Scope

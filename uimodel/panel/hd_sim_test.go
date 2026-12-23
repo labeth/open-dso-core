@@ -34,7 +34,7 @@ var hdDrawers = map[string]int{
 // that is in use is in a drawer, and a second view allocates nothing beyond the
 // reading of the controller's state.
 // DEMO_PROFILE and DEMO_FILE name the scope, as for the demo's matrix.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327, REQ-DSO-336, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-412, REQ-DSO-416
 func TestHDViewOfASimulatedScope(t *testing.T) {
 	profile, err := os.ReadFile(cmp.Or(os.Getenv("DEMO_PROFILE"), "../../simdemo/testdata/profile.yaml"))
 	if err != nil {
@@ -140,7 +140,7 @@ func TestHDViewOfASimulatedScope(t *testing.T) {
 }
 
 // hdSummary is the head and the dock in a line, for the log.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func hdSummary(v *touchui.View) string {
 	var s strings.Builder
 	fmt.Fprintf(&s, "%v %q, %s %s CH%d %.4g V, %.4g s/div, %.4g S/s, %.4g S", v.Run.State, v.Run.Note, v.Trigger.Type, v.Trigger.Mode,

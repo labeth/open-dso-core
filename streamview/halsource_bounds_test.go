@@ -15,7 +15,7 @@ import (
 // owner: its heartbeat goes on, the stream ends by hand or says why it
 // ended, and the run can go on. Planned from the decode of the line itself
 // the stream is refused, with the rates.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-294, REQ-DSO-222, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-294, REQ-DSO-222, REQ-DSO-415
 func TestHALDecodedStreamOverload(t *testing.T) {
 	c, st, _ := midiRig(t)
 	st.mu.Lock()

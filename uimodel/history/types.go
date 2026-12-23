@@ -12,7 +12,7 @@ const (
 )
 
 // Step is one change: a gesture, a turn of a knob, Auto setup.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 type Step struct {
 	Name, From, To string // "CH2 position", "-3.00", "-6.00 V"
 	At             time.Time
@@ -22,7 +22,7 @@ type Step struct {
 
 // History is what Undo's list shows. It belongs to one goroutine, the
 // controller's. A gesture that was cancelled is never added.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 type History interface {
 	// Add takes a change that was made. A Turn joins the newest step when that
 	// is a Turn of the same Name, at most JoinWithin before: the step keeps its

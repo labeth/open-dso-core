@@ -26,7 +26,7 @@ import (
 // what is open, what is chosen, and the room of the figures that are made once
 // a record. The zero value is a scope just switched on. It belongs to the
 // goroutine that draws.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 type HDState struct {
 	// Frame is the record that is drawn, nil before the first. The caller
 	// holds it for the time of HDView (the fan-out's lock).
@@ -108,7 +108,7 @@ type hdCache struct {
 
 // HDNoticeKind is which of the design's notices one is; it decides what it
 // replaces and when it ends.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 type HDNoticeKind uint8
 
 // The notices of the design's section 7, but for progress, which stands on
@@ -142,7 +142,7 @@ type hdNotice struct {
 }
 
 // rank orders the notices: a refusal over an offer, an offer over a report.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 func (k HDNoticeKind) rank() int {
 	switch k { //nolint:exhaustive // default: a report
 	case HDRefusal, HDSaveFailed:
@@ -157,7 +157,7 @@ func (k HDNoticeKind) rank() int {
 
 // Say puts up a notice; act is what a tap on it runs. It replaces one of its
 // own rank or below; one above it stays, and Say reports false.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 func (u *HDState) Say(k HDNoticeKind, line1, line2, act string, now time.Time) bool {
 	if k == 0 || k >= hdNoticeKinds {
 		return false
@@ -178,7 +178,7 @@ func (u *HDState) Say(k HDNoticeKind, line1, line2, act string, now time.Time) b
 
 // Input ends the notices that stand until the next input: a refusal and a
 // failed saving.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 func (u *HDState) Input() {
 	if u.notice.kind.rank() == 2 {
 		u.notice = hdNotice{}
@@ -187,7 +187,7 @@ func (u *HDState) Input() {
 
 // Withdraw takes away the offer that runs act: it was used, or its state is
 // gone.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 func (u *HDState) Withdraw(act string) {
 	if u.notice.kind == HDOffer && u.notice.act == act {
 		u.notice = hdNotice{}
@@ -195,7 +195,7 @@ func (u *HDState) Withdraw(act string) {
 }
 
 // live reports whether n still stands.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 func (n *hdNotice) live(now time.Time) bool {
 	return n.kind != 0 && (n.until.IsZero() || now.Before(n.until))
 }
@@ -206,7 +206,7 @@ const hdNoticeChars = 27
 
 // notice fills the notice: the touch layout's own, else what the panel says
 // at the plot, so that no message of it is lost.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 func (h *hdFill) notice() {
 	n, now := &h.u.notice, h.s.now
 	switch {
@@ -220,7 +220,7 @@ func (h *hdFill) notice() {
 
 // hdTwoLines breaks a text at the last space of its first line; the parts
 // share its bytes.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 func hdTwoLines(t string) (a, b string) {
 	n, cut := 0, -1
 	for i, r := range t {
@@ -242,7 +242,7 @@ func hdTwoLines(t string) (a, b string) {
 // HDView empties v and fills it from the instrument's state and u: head,
 // dock, drawer, workspace, knob marks. The record is u.Frame. It is called by
 // the goroutine that draws and must not read frames through the frame source.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327, REQ-DSO-328, REQ-DSO-332, REQ-DSO-336, REQ-DSO-340, REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-404, REQ-DSO-408, REQ-DSO-412, REQ-DSO-416, REQ-DSO-417
 func (c *Controller) HDView(v *touchui.View, u *HDState) {
 	v.Reset()
 	s := c.snapLent()
@@ -278,7 +278,7 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 
 // analysis fills what stands on OnFrame's analysis under one lock: the
 // workspace and the result cell are of the same one.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) analysis() {
 	h.c.amu.Lock()
 	defer h.c.amu.Unlock()
@@ -295,7 +295,7 @@ func (h *hdFill) analysis() {
 const hdPersistFor = time.Second
 
 // record takes the record that is drawn; View.Seq is set here alone.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) record() {
 	f := h.c.view8.Of(h.u.Frame)
 	if f == nil || f.Codes8Len() == 0 {
@@ -307,7 +307,7 @@ func (h *hdFill) record() {
 
 // state fills what the layout depends on, Extra aside; State.On is set here
 // alone.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func (h *hdFill) state() {
 	s, u := h.s, h.u
 	st := &h.v.State
@@ -326,7 +326,7 @@ func (h *hdFill) state() {
 
 // shown reports whether the scope has the thing drawer id is for: a channel
 // past its last has none.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func (h *hdFill) shown(id string) bool {
 	for ch := h.s.nch; ch < maxChans; ch++ {
 		if id == hdChanDrawers[ch] || id == hdReadDrawers[ch] {
@@ -341,7 +341,7 @@ func (h *hdFill) shown(id string) bool {
 const hdBusyAfter = 150
 
 // run fills the head's run cell.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (h *hdFill) run() {
 	s, r := h.s, &h.v.Run
 	held := h.f != nil
@@ -374,7 +374,7 @@ func (h *hdFill) run() {
 }
 
 // busy reports a long work and says which.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func (h *hdFill) busy(r *touchui.Run) bool {
 	s := h.s
 	switch {
@@ -393,7 +393,7 @@ func (h *hdFill) busy(r *touchui.Run) bool {
 }
 
 // hdWaitNote is how long a trigger is waited for: "For 2.4 s".
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func hdWaitNote(sec float64) string {
 	if sec >= 10 {
 		return join("For ", itoa(int(sec)), " s")
@@ -431,7 +431,7 @@ var hdSloped = [instrument.NumTrigTypes]bool{
 }
 
 // trigger fills the trigger that is set.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) trigger() {
 	s, t := h.s, &h.v.Trigger
 	t.Mode = "Auto"
@@ -456,7 +456,7 @@ func (h *hdFill) trigger() {
 }
 
 // at is the trigger's place in the record; before one, in the window.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) at() float64 {
 	if h.f == nil {
 		p := h.s.st.TrigPosFrac
@@ -470,7 +470,7 @@ func (h *hdFill) at() float64 {
 
 // edge is the sample the time zero stands on: the record's trigger, its
 // middle when it has none, as the traces are drawn.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) edge() float64 {
 	if h.g.edgeX < 0 {
 		return float64(h.g.valid) / 2
@@ -479,18 +479,18 @@ func (h *hdFill) edge() float64 {
 }
 
 // part is sample x as a part of the record.
-// TRLC-LINKS: REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-404
 func (h *hdFill) part(x float64) float64 { return x / float64(max(h.g.valid, 1)) }
 
 // time fills the head's time cell.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) time() {
 	h.v.Time = touchui.Timebase{Div: h.settingOf(hdRowTdiv), Delay: h.settingOf(hdRowTrigPos)}
 	h.v.Time.Roll = h.s.st.Roll || h.f != nil && h.f.Flags.Has(sample.Roll)
 }
 
 // window fills the part of the record that the plot shows, and the zoom's.
-// TRLC-LINKS: REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-404
 func (h *hdFill) window() {
 	v, s := h.v, h.s
 	v.Window = [2]float64{0, 1}
@@ -517,7 +517,7 @@ func (h *hdFill) window() {
 }
 
 // windowNow is windowOf as parts of the record.
-// TRLC-LINKS: REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-404
 func (h *hdFill) windowNow() [2]float64 {
 	left, win := windowOf(h.g, h.s)
 	return [2]float64{h.part(left), h.part(left + float64(win))}
@@ -525,7 +525,7 @@ func (h *hdFill) windowNow() [2]float64 {
 
 // selected is the channel the vertical knobs turn: the mask test's own in
 // its workspace, else the one selected.
-// TRLC-LINKS: REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-408
 func (h *hdFill) selected() int {
 	if h.v.State.Workspace == touchui.Mask {
 		return h.s.chOf(h.s.st.TrigSource)
@@ -534,7 +534,7 @@ func (h *hdFill) selected() int {
 }
 
 // coupling is channel ch's coupling in its row's words.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) coupling(ch int) string {
 	o := h.opts(rowByID[hdCouplingIDs[ch]], false)
 	if i := slices.Index(o.vals, h.s.cpl[ch]); i >= 0 {
@@ -546,7 +546,7 @@ func (h *hdFill) coupling(ch int) string {
 // places are the measurements in channel ch's dock cell: those given to it,
 // else the first ones chosen, filled up with frequency and peak-peak; of
 // these frequency is the first.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) places(ch int) [2]int {
 	out, n := [2]int{-1, -1}, 0
 	put := func(p int) {
@@ -577,7 +577,7 @@ func (h *hdFill) places(ch int) [2]int {
 }
 
 // dockChannel fills channel ch's cell, trace and grip.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (h *hdFill) dockChannel(ch int) {
 	s, d := h.s, h.channel(ch)
 	k := &h.v.Channels[ch]
@@ -593,7 +593,7 @@ func (h *hdFill) dockChannel(ch int) {
 }
 
 // memory fills the head's memory cell from the record.
-// TRLC-LINKS: REQ-DSO-327, REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-404
 func (h *hdFill) memory() {
 	m := &h.v.Memory
 	at, depth, why := h.g.sampleS, 0, hdNoRecord
@@ -631,7 +631,7 @@ var (
 
 // lines fills the traces that are no channel's. A reference is placed by time
 // about the trigger, so that it is true at another time/div too.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) lines() {
 	v, s := h.v, h.s
 	win := v.Window
@@ -677,7 +677,7 @@ var (
 
 // cursors fills the cursors' marks: at their time from the record's trigger,
 // or at their level on their channel.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) cursors() {
 	s, v := h.s, h.v
 	if !s.curOn {
@@ -699,7 +699,7 @@ func (h *hdFill) cursors() {
 }
 
 // level is where channel ch shows val volts, in divisions.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) level(ch int, val float64) float64 {
 	d := val / h.s.vdivTip(ch)
 	if math.IsNaN(d) || math.IsInf(d, 0) {
@@ -712,7 +712,7 @@ func (h *hdFill) level(ch int, val float64) float64 {
 }
 
 // timePart is where t seconds from the trigger are in the record.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) timePart(t float64) float64 {
 	if h.f != nil && h.g.sampleS > 0 {
 		return h.part(h.edge() + t/h.g.sampleS)
@@ -724,7 +724,7 @@ func (h *hdFill) timePart(t float64) float64 {
 }
 
 // workspace fills the workspace that is on the screen (c.amu held).
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (h *hdFill) workspace() {
 	switch h.v.State.Workspace {
 	case touchui.Bus:
@@ -768,7 +768,7 @@ type hdBusRows struct {
 }
 
 // hdPacketError is what is wrong with a packet, "" nothing.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdPacketError(p *Packet) string {
 	switch {
 	case p.Err != "":
@@ -785,7 +785,7 @@ func hdPacketError(p *Packet) string {
 }
 
 // bus fills the packets of the decoded bus.
-// TRLC-LINKS: REQ-DSO-327, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
 func (h *hdFill) bus(a *anaState) {
 	b, s := &h.v.Bus, h.s
 	if !busDecoding(s) {
@@ -834,7 +834,7 @@ func (h *hdFill) bus(a *anaState) {
 // busRows makes the listed packets: those about the chosen one, each with its
 // place in the record that is drawn. A row that this record does not hold (the
 // list stands still while captures go on) has none.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) busRows(l *hdBusRows, a *anaState, rows []Packet, sel int, partial bool) {
 	l.rows, l.starts, l.chosen, l.total, l.errors = l.rows[:0], l.starts[:0], 0, len(rows), 0
 	at, listed := 0, 0 // the chosen one's place among the listed, how many are
@@ -882,7 +882,7 @@ func (h *hdFill) busRows(l *hdBusRows, a *anaState, rows []Packet, sel int, part
 const hdRowBytes = 16
 
 // busRow is packet p, number i of the list.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) busRow(a *anaState, p *Packet, i int, bad string) touchui.BusRow {
 	r := touchui.BusRow{Num: i + 1, At: touchui.Value{ID: "bus." + itoa(i+1) + ".at"}, Error: bad}
 	r.Address = strings.TrimRight(analysis.AddrText(a.res.Proto, *p), " RWT")
@@ -920,7 +920,7 @@ type hdBar struct {
 
 // measure fills the table: the readings are the dock's own, the statistics
 // OnFrame's.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) measure(a *anaState) {
 	t := &h.v.Measure
 	h.history(a)
@@ -962,7 +962,7 @@ func (h *hdFill) measure(a *anaState) {
 
 // history adds a new record's readings to the bars. They begin again with the
 // statistics.
-// TRLC-LINKS: REQ-DSO-327, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
 func (h *hdFill) history(a *anaState) {
 	c := &h.u.cache
 	for i, it := range h.s.meas {
@@ -1004,7 +1004,7 @@ func (h *hdFill) history(a *anaState) {
 
 // scaled writes the bars from the least to the greatest of them as 0.1 to 1,
 // the newest last; 0 is no reading.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (b *hdBar) scaled(out *[touchui.HistoryBars]float32) {
 	l := b.v[len(b.v)-b.n:]
 	if len(l) == 0 {
@@ -1039,7 +1039,7 @@ type hdLevels32 struct {
 }
 
 // spectrum fills the FFT workspace. Its span is the frequency zoom's.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) spectrum(a *anaState) {
 	x, s := &h.v.FFT, h.s
 	x.Source = s.chOf(s.fftSrc)
@@ -1085,7 +1085,7 @@ func (h *hdFill) spectrum(a *anaState) {
 
 // compute fills the levels: the greatest bin of each column, in divisions
 // below the top, which is the next ten above the greatest of all.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (l *hdLevels32) compute(db []float64, bin float64) {
 	most := math.Inf(-1)
 	for _, v := range db[min(1, len(db)-1):] { // the first bin is the offset
@@ -1133,7 +1133,7 @@ type hdMaskBand struct {
 
 // mask fills the mask test. The channel is the trigger's source: the mask is
 // built around it.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) mask() {
 	m, s := &h.v.Mask, h.s
 	m.Channel = s.chOf(s.st.TrigSource)
@@ -1174,7 +1174,7 @@ func (h *hdFill) mask() {
 }
 
 // fullWindow is the whole window of ten divisions as a part of the record.
-// TRLC-LINKS: REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-404
 func (h *hdFill) fullWindow() float64 {
 	win := h.g.winCols
 	if win <= 0 || win > h.g.valid {
@@ -1184,7 +1184,7 @@ func (h *hdFill) fullWindow() float64 {
 }
 
 // maskBand reads the mask off the engine once for each mask and scale.
-// TRLC-LINKS: REQ-DSO-327, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
 func (h *hdFill) maskBand(b *hdMaskBand) {
 	s := h.s
 	ch := h.v.Mask.Channel
@@ -1215,7 +1215,7 @@ func (h *hdFill) maskBand(b *hdMaskBand) {
 
 // hdProgress reads "38/64" at the end of the panel's word on a build, the one
 // place it is kept.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdProgress(msg string) (got, of int) {
 	msg = msg[strings.LastIndexByte(msg, ' ')+1:]
 	a, b, ok := strings.Cut(msg, "/")
@@ -1240,7 +1240,7 @@ func hdProgress(msg string) (got, of int) {
 
 // extra fills the cell beside the channels: the workspace's result, else the
 // one chosen, else the first there is.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (h *hdFill) extra() {
 	x := &h.v.Extra
 	switch h.v.State.Workspace {
@@ -1280,7 +1280,7 @@ func (h *hdFill) extra() {
 var hdResults = []string{hdDrawCursors, hdDrawMath, hdRefIDs[0], hdRefIDs[1]}
 
 // isOn reports whether result id is on.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) isOn(id string) bool {
 	switch s := h.s; id {
 	case hdDrawCursors:
@@ -1296,7 +1296,7 @@ func (h *hdFill) isOn(id string) bool {
 }
 
 // extraCursors is the difference of the cursors.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) extraCursors(x *touchui.Extra) {
 	s := h.s
 	x.ID, x.Badge, x.Title, x.Colour = hdDrawCursors, hdCursorNames[s.curSel&1], "B − A", "cursor"
@@ -1317,7 +1317,7 @@ func (h *hdFill) extraCursors(x *touchui.Extra) {
 
 // difference is a value between two settings: it is no record's, and never
 // old.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) difference(id string, val float64, unit, why string) touchui.Value {
 	x := h.measured(id, val, unit, hdDigits, why)
 	x.Stale = false
@@ -1325,7 +1325,7 @@ func (h *hdFill) difference(id string, val float64, unit, why string) touchui.Va
 }
 
 // extraMath is the maths' own.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) extraMath(x *touchui.Extra) {
 	s := h.s
 	x.ID, x.Badge, x.Colour = hdDrawMath, "M", hdDrawMath
@@ -1344,7 +1344,7 @@ func (h *hdFill) extraMath(x *touchui.Extra) {
 }
 
 // extraRef is reference i's time/div, and the scale it was stored at.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) extraRef(x *touchui.Extra, i int) {
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
@@ -1363,7 +1363,7 @@ func (h *hdFill) extraRef(x *touchui.Extra, i int) {
 
 // extraBus is the decoded bus: its packets and errors as the list counts
 // them.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) extraBus(x *touchui.Extra) {
 	b := &h.v.Bus
 	if b.Protocol == "" {
@@ -1381,7 +1381,7 @@ func (h *hdFill) extraBus(x *touchui.Extra) {
 
 // extraMarker is the spectrum's marker: its level, and that against the
 // fundamental or, without one, the largest peak (c.amu held).
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) extraMarker(x *touchui.Extra) {
 	a := &h.c.ana
 	x.ID, x.Title, x.Colour = "marker", "Marker", "fft-cursor"
@@ -1407,7 +1407,7 @@ func (h *hdFill) extraMarker(x *touchui.Extra) {
 }
 
 // extraMask is the verdict, from the counts beside it.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) extraMask(x *touchui.Extra) {
 	m := &h.v.Mask
 	switch m.Phase {
@@ -1441,7 +1441,7 @@ func (h *hdFill) extraMask(x *touchui.Extra) {
 // knobs marks the values the knobs turn now: the table of the design's
 // section 8. A value that one of the first two turns keeps that mark in the
 // table when Adjust is given to it too; the drawer's row then has Adjust's.
-// TRLC-LINKS: REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-408
 func (h *hdFill) knobs() {
 	v := h.v
 	k := &v.Knobs
@@ -1475,7 +1475,7 @@ func (h *hdFill) knobs() {
 }
 
 // adjusts is the value Adjust turns, "" none.
-// TRLC-LINKS: REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-408
 func (h *hdFill) adjusts() string {
 	v, s := h.v, h.s
 	ws := v.State.Workspace
@@ -1501,7 +1501,7 @@ func (h *hdFill) adjusts() string {
 
 // adjustsRow is the value of the open drawer that Adjust turns: the one it
 // was given, else the drawer's own, else its first that no other knob turns.
-// TRLC-LINKS: REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-408
 func (h *hdFill) adjustsRow() string {
 	v := h.v
 	first := ""
@@ -1535,7 +1535,7 @@ func (h *hdFill) adjustsRow() string {
 // ---- undo ----
 
 // undo copies the list of steps.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 func (h *hdFill) undo() {
 	if h.u.History == nil {
 		return

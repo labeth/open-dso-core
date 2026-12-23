@@ -90,7 +90,7 @@ type finger struct {
 //   - A contact silent for ten seconds has lost its end. Its gesture ends with
 //     DragEnd or PinchEnd, since the finger left the value there.
 //
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406, REQ-DSO-416
 type Fingers struct {
 	f   [maxFingers]finger
 	now time.Time
@@ -113,11 +113,11 @@ type Fingers struct {
 var _ Recogniser = (*Fingers)(nil)
 
 // New is a recogniser with no finger down.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func New() *Fingers { return &Fingers{} }
 
 // Contact takes one report of one finger.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406, REQ-DSO-416
 func (g *Fingers) Contact(c Contact, targets []Target, out []Event) []Event {
 	if c.ID < 0 || c.ID >= maxFingers {
 		return g.Tick(c.T, out)
@@ -158,7 +158,7 @@ func (g *Fingers) Contact(c Contact, targets []Target, out []Event) []Event {
 }
 
 // Tick lets time pass: holds come due, silent contacts are given up.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406, REQ-DSO-416
 func (g *Fingers) Tick(now time.Time, out []Event) []Event {
 	g.setBack(now)
 	if now.After(g.now) {
@@ -180,7 +180,7 @@ func (g *Fingers) Tick(now time.Time, out []Event) []Event {
 
 // setBack moves every time kept to a clock that was set back, so that touch
 // does not stand still until the clock has caught up.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) setBack(now time.Time) {
 	by := now.Sub(g.now)
 	if by >= -clockSetBack {
@@ -195,7 +195,7 @@ func (g *Fingers) setBack(now time.Time) {
 }
 
 // land judges a contact that goes down.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (g *Fingers) land(c Contact, targets []Target, out []Event) []Event {
 	f := &g.f[c.ID]
 	*f = finger{phase: spent, start: c.At, at: c.At, landed: g.now, seen: c.T}
@@ -227,7 +227,7 @@ func (g *Fingers) land(c Contact, targets []Target, out []Event) []Event {
 }
 
 // pair takes two contacts that landed together, a before b.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) pair(a, b int, out []Event) []Event {
 	f, s := &g.f[a], &g.f[b]
 	able := f.inPlot && s.inPlot && (f.phase == pressed || f.phase == strayed || f.phase == dragging)
@@ -241,7 +241,7 @@ func (g *Fingers) pair(a, b int, out []Event) []Event {
 }
 
 // three cancels when too many contacts are down, resting ones counted.
-// TRLC-LINKS: REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-406
 func (g *Fingers) three(out []Event) []Event {
 	if g.count() < CancelContacts {
 		return out
@@ -254,7 +254,7 @@ func (g *Fingers) three(out []Event) []Event {
 }
 
 // move takes a finger's new place.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) move(i int, at image.Point, targets []Target, out []Event) []Event {
 	f := &g.f[i]
 	if at == f.at {
@@ -293,7 +293,7 @@ func (g *Fingers) move(i int, at image.Point, targets []Target, out []Event) []E
 // clear. The two fingers of one report arrive one after the other, so one may
 // be a report ahead: that both go the same way is told from each finger's own
 // way and not from their distance, which a fast pan changes for a moment.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) startTwo(out []Event) []Event {
 	a, b := &g.f[g.first], &g.f[g.second]
 	if !apart(a.at, a.start, MovedPx) || !apart(b.at, b.start, MovedPx) {
@@ -327,7 +327,7 @@ func (g *Fingers) startTwo(out []Event) []Event {
 
 // scaled is the finger whose trace a spread up and down scales, nil: none. The
 // selected trace goes before another, then the first finger's.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) scaled() *finger {
 	a, b := &g.f[g.first], &g.f[g.second]
 	for _, want := range [...]Area{SelectedTrace, Trace} {
@@ -342,7 +342,7 @@ func (g *Fingers) scaled() *finger {
 }
 
 // held decides about a finger that has been down for HoldAfter.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) held(i int, out []Event) []Event {
 	f := &g.f[i]
 	f.asked = true
@@ -360,7 +360,7 @@ func (g *Fingers) held(i int, out []Event) []Event {
 }
 
 // lift takes a finger off the glass.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (g *Fingers) lift(i int, targets []Target, out []Event) []Event {
 	f := &g.f[i]
 	switch {
@@ -377,7 +377,7 @@ func (g *Fingers) lift(i int, targets []Target, out []Event) []Event {
 }
 
 // lifted ends the block of three contacts when the last one has gone.
-// TRLC-LINKS: REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-406
 func (g *Fingers) lifted() {
 	if g.blocked && g.count() == 0 {
 		g.blocked, g.until = false, g.now.Add(IgnoreAfter)
@@ -385,7 +385,7 @@ func (g *Fingers) lifted() {
 }
 
 // tap is a finger's Tap, or the DoubleTap that it completes.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) tap(i int) Event {
 	f := &g.f[i]
 	double := g.tapped && f.area != Button && f.area != Grip &&
@@ -401,7 +401,7 @@ func (g *Fingers) tap(i int) Event {
 }
 
 // drop takes from a finger what it was doing, with a Cancel if that is owed.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (g *Fingers) drop(i int, out []Event) []Event {
 	f := &g.f[i]
 	switch {
@@ -417,7 +417,7 @@ func (g *Fingers) drop(i int, out []Event) []Event {
 }
 
 // finish ends what a finger was doing and keeps what it did.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) finish(i int, out []Event) []Event {
 	f := &g.f[i]
 	switch f.phase {
@@ -432,7 +432,7 @@ func (g *Fingers) finish(i int, out []Event) []Event {
 }
 
 // endPair ends the pair; both fingers give nothing until they lift.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (g *Fingers) endPair(k Kind, out []Event) []Event {
 	if g.two != NotTwo {
 		out = append(out, g.both(k))
@@ -443,7 +443,7 @@ func (g *Fingers) endPair(k Kind, out []Event) []Event {
 }
 
 // count is how many contacts are on the glass.
-// TRLC-LINKS: REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-406
 func (g *Fingers) count() int {
 	n := 0
 	for i := range g.f {
@@ -455,14 +455,14 @@ func (g *Fingers) count() int {
 }
 
 // one is an event of one finger.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) one(k Kind, i int) Event {
 	f := &g.f[i]
 	return Event{Kind: k, Target: f.id, At: f.at, Start: f.start, T: g.now}
 }
 
 // both is an event of the pair.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (g *Fingers) both(k Kind) Event {
 	a, b := &g.f[g.first], &g.f[g.second]
 	e := Event{
@@ -477,7 +477,7 @@ func (g *Fingers) both(k Kind) Event {
 
 // hit is the target under a finger: the first area that has it, and of several
 // targets of that area the one whose middle is nearest.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-416
 func hit(p image.Point, targets []Target) (Target, bool) {
 	best, way := -1, 0
 	for i := range targets {
@@ -498,7 +498,7 @@ func hit(p image.Point, targets []Target) (Target, bool) {
 }
 
 // inPlot says whether a place is on the plot and at least edge from its edge.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func inPlot(p image.Point, targets []Target, edge int) bool {
 	for i := range targets {
 		if targets[i].Area == Plot && p.In(targets[i].R.Inset(edge)) {
@@ -511,7 +511,7 @@ func inPlot(p image.Point, targets []Target, edge int) bool {
 // on says whether a finger is still where a tap of its target counts. The
 // picture may have changed under it: a button has to be there still, a trace
 // may have moved but the plot has to be there, or a drawer has opened over it.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func on(f *finger, targets []Target) bool {
 	switch f.area {
 	case Grip:
@@ -530,7 +530,7 @@ func on(f *finger, targets []Target) bool {
 }
 
 // listed says whether what a finger landed on is still there.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func listed(f *finger, targets []Target) bool {
 	for i := range targets {
 		if targets[i].ID == f.id && targets[i].Area == f.area {
@@ -541,19 +541,19 @@ func listed(f *finger, targets []Target) bool {
 }
 
 // apart says whether two places are px or more apart, in a straight line.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func apart(p, q image.Point, px int) bool {
 	d := p.Sub(q)
 	return d.X*d.X+d.Y*d.Y >= px*px
 }
 
 // distance is how far two places are apart.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func distance(p, q image.Point) float64 {
 	d := p.Sub(q)
 	return math.Hypot(float64(d.X), float64(d.Y))
 }
 
 // abs is |v|.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func abs(v int) int { return max(v, -v) }

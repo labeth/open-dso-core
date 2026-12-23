@@ -37,7 +37,7 @@ var (
 var tritanSight = [3][3]float64{{1.255528, -0.076749, -0.178779}, {-0.078411, 0.930809, 0.147602}, {0.004733, 0.691367, 0.303900}}
 
 // oklab is c in OKLab times 100, as a sight has it.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func oklab(c RGB, sight string) [3]float64 {
 	m := tritanSight
 	if sight != "tritan" {
@@ -60,7 +60,7 @@ func oklab(c RGB, sight string) [3]float64 {
 
 // apartOK is how far apart a and b look to a sight: the straight distance in
 // OKLab times 100, the lesser of 8-bit colours and an RGB565 display's.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func apartOK(a, b RGB, sight string) float64 {
 	d := func(a, b RGB) float64 {
 		p, q := oklab(a, sight), oklab(b, sight)
@@ -70,7 +70,7 @@ func apartOK(a, b RGB, sight string) float64 {
 }
 
 // chroma is how colourful c is, in OKLab times 100.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func chroma(c RGB) float64 {
 	v := oklab(c, "full")
 	return math.Hypot(v[1], v[2])
@@ -83,7 +83,7 @@ type touchSkin struct {
 }
 
 // tok is token name's colour in the touch layout.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func (s touchSkin) tok(name string) RGB {
 	s.t.Helper()
 	c, ok := TouchColour(s.i, name)
@@ -94,11 +94,11 @@ func (s touchSkin) tok(name string) RGB {
 }
 
 // mode is the name of the skin's mode.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func (s touchSkin) mode() string { return Modes[Skins[s.i].Mode] }
 
 // reads holds ink on ground to a contrast.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func (s touchSkin) reads(ink, ground string, floor float64) {
 	s.t.Helper()
 	if got := contrast(s.tok(ink), s.tok(ground)); got < floor {
@@ -107,7 +107,7 @@ func (s touchSkin) reads(ink, ground string, floor float64) {
 }
 
 // apart holds two tokens to a distance.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func (s touchSkin) apart(a, b, sight string, floor float64) {
 	s.t.Helper()
 	if got := apartOK(s.tok(a), s.tok(b), sight); got < floor {
@@ -116,7 +116,7 @@ func (s touchSkin) apart(a, b, sight string, floor float64) {
 }
 
 // eachTouchSkin runs f for every skin as a subtest.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func eachTouchSkin(t *testing.T, f func(s touchSkin)) {
 	t.Helper()
 	if len(Skins) != 40 {
@@ -128,7 +128,7 @@ func eachTouchSkin(t *testing.T, f func(s touchSkin)) {
 }
 
 // The measure is the design's: it gives the distances section 11 states.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func TestDistanceIsTheDesigns(t *testing.T) {
 	for _, c := range []struct {
 		a, b RGB
@@ -154,7 +154,7 @@ func TestDistanceIsTheDesigns(t *testing.T) {
 // Section 11's distances: trigger, error and accent from each other and from
 // each channel, channel from channel; in the colour-blind variants the same to
 // red-, green- and blue-blind sight too.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func TestTouchColoursStandApart(t *testing.T) {
 	eachTouchSkin(t, func(s touchSkin) {
 		seen := []string{"full"}
@@ -183,7 +183,7 @@ func TestTouchColoursStandApart(t *testing.T) {
 }
 
 // Section 11's contrasts.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func TestTouchColoursCanBeRead(t *testing.T) {
 	eachTouchSkin(t, func(s touchSkin) {
 		for _, ground := range []string{"dock", "drawer"} {
@@ -205,7 +205,7 @@ func TestTouchColoursCanBeRead(t *testing.T) {
 
 // What the design draws but section 11 has no floor for: the head, a refusal,
 // a list, a tag's letter, a channel's number and ruler, the traces themselves.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func TestTouchColoursReadWhereTheyStand(t *testing.T) {
 	eachTouchSkin(t, func(s touchSkin) {
 		for _, ink := range []string{"fg", "dim", "stale", "err-text"} {
@@ -265,13 +265,13 @@ func TestTouchColoursReadWhereTheyStand(t *testing.T) {
 // variants. Seven colours 15 apart to all three sights do not fit between 3:1
 // on the plot and the mode's limit of luminance: with traces at 3:1 the best
 // set found has its closest pair 14.2 apart. The distance is a floor of
-// REQ-DSO-333, the trace's contrast is not, so channels 3 and 4 give way. Their
+// REQ-DSO-409, the trace's contrast is not, so channels 3 and 4 give way. Their
 // numbers stand on dock and drawer in text-c3 and text-c4, which are lighter.
 const blindDarkTrace = 2.55
 
 // outshone are the skins whose chosen fill is lighter than their dimmest
 // trace, and why. It is never lighter than the brightest one.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func outshone(s *Skin) bool {
 	leafContrast := s.Name == "contrast"               // section 11 fixes its fill
 	blindDark := s.CVD && Modes[s.Mode] == "Dark room" // its dimmest trace is below 3:1 (blindDarkTrace), the fill may not be
@@ -282,7 +282,7 @@ func outshone(s *Skin) bool {
 // have no more luminance than the dimmest trace; on a light one, where every
 // colour is darker than the ground, they are less colourful than the least
 // colourful trace.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func TestTouchChromeDoesNotOutshineTheSignal(t *testing.T) {
 	fills := []string{"chosen", "action", "dock", "drawer", "head", "danger-bg", "trig-level"}
 	eachTouchSkin(t, func(s touchSkin) {
@@ -318,7 +318,7 @@ func TestTouchChromeDoesNotOutshineTheSignal(t *testing.T) {
 
 // Where the hardware draws the traces the channels have its colours; and in
 // every mode a channel has one colour whatever the scheme.
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
 func TestTouchChannelColours(t *testing.T) {
 	hw, owned := HardwareTraces(), 0
 	eachTouchSkin(t, func(s touchSkin) {
@@ -343,7 +343,7 @@ func TestTouchChannelColours(t *testing.T) {
 // One accent with one job, and a channel's colour means the channel: what
 // marks the selection is the accent, the run state is neutral, and no mark,
 // word or other trace has a channel's colour.
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
 func TestTouchColoursMeanOneThing(t *testing.T) {
 	same := map[string]string{
 		"cursor": "accent", "focus": "accent", "fft-cursor": "accent", "cursor-badge": "accent",
@@ -366,7 +366,7 @@ func TestTouchColoursMeanOneThing(t *testing.T) {
 
 // Dark room's touch colours stay dim, as TestDarkRoomIsDim has it for the
 // skins, on an RGB565 display too.
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
 func TestTouchDarkRoomIsDim(t *testing.T) {
 	limit := luminance(Tokens["text"]) / 2
 	eachTouchSkin(t, func(s touchSkin) {
@@ -383,7 +383,7 @@ func TestTouchDarkRoomIsDim(t *testing.T) {
 }
 
 // The five skins that the design gives values for have them (section 11).
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func TestTouchKeepsTheDesignedValues(t *testing.T) {
 	names := strings.Fields("chosen chosen-ink action err-text err trigger trig-level accent accent-ink ref")
 	for skin, values := range map[string]string{
@@ -413,7 +413,7 @@ func TestTouchKeepsTheDesignedValues(t *testing.T) {
 
 // TouchColour takes the touch layer first, the skin next, and has no colour
 // for what neither knows; it allocates nothing.
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
 func TestTouchColour(t *testing.T) {
 	if !slices.IsSorted(TouchTokenNames) || len(slices.Compact(slices.Clone(TouchTokenNames))) != len(TouchTokenNames) {
 		t.Fatal("TouchTokenNames are not sorted, or one is there twice: a search misses some")
@@ -452,7 +452,7 @@ func TestTouchColour(t *testing.T) {
 }
 
 // The small scopes' palette has nothing of the touch layout.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-409
 func TestTouchLeavesTheSkinsAlone(t *testing.T) {
 	css, err := fs.ReadFile(CSS, "tokens.css")
 	if err != nil {
@@ -476,7 +476,7 @@ func TestTouchLeavesTheSkinsAlone(t *testing.T) {
 
 // generate runs gen_tokens.go on tokens.json as edit leaves it, in a folder of
 // its own, which it returns.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-409
 func generate(t *testing.T, edit func(top, touch map[string]any)) (dir string, out []byte, err error) {
 	t.Helper()
 	raw, err := os.ReadFile("tokens.json")
@@ -516,7 +516,7 @@ var generated = []string{"palette_gen.go", "tokens.css", "touch_gen.go"}
 
 // The generated files are what tokens.json gives now, and the small scopes'
 // two are the same without its touch part.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-409
 func TestGeneratedFilesAreCurrent(t *testing.T) {
 	same := func(dir string, files []string) {
 		t.Helper()
@@ -543,7 +543,7 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 }
 
 // What is misspelt in the touch part stops the generator, which names it.
-// TRLC-LINKS: REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-409
 func TestGeneratorRefusesTouchMistakes(t *testing.T) {
 	part := func(m map[string]any, keys ...string) map[string]any {
 		for _, k := range keys {

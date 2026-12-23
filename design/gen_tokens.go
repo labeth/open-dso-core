@@ -216,7 +216,7 @@ func main() {
 
 // writeTouch writes touch_gen.go: the touch layout's tokens by name, and their
 // colours in each of skins. It reports how many tokens there are.
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
 func writeTouch(s *spec, skins []skin) (int, error) {
 	if err := checkTouch(s, skins); err != nil {
 		return 0, err
@@ -250,7 +250,7 @@ func writeTouch(s *spec, skins []skin) (int, error) {
 // checkTouch finds what is misspelt in the touch part: a scheme or a skin that
 // is none, a token that is neither a skin's nor new, a new one without a value
 // for all skins.
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
 func checkTouch(s *spec, skins []skin) error {
 	for n := range s.Touch.New {
 		if _, ok := s.Tokens[n]; ok {
@@ -295,7 +295,7 @@ func checkTouch(s *spec, skins []skin) error {
 // for its scheme, for the skin it wears its colour-blind traces on, and for
 // itself, the later over the earlier. A value that names a token is that
 // token's colour in the touch layout.
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-333
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
 func touchOver(s *spec, sk *skin) (map[string]string, error) {
 	over := maps.Clone(s.Touch.Tokens)
 	maps.Copy(over, s.Touch.Schemes[s.Schemes[sk.scheme].Name])

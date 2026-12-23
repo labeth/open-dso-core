@@ -7,7 +7,7 @@ import "image"
 // Workspace is which workspace is on the screen, in the order of the head's
 // tabs. It is wsview.WS under this layout's names: wsview.WS.Workspace and
 // wsview.WSOf convert.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 type Workspace uint8
 
 // The workspaces.
@@ -35,7 +35,7 @@ const (
 // Bus, Measure, FFT, Zoom and Focus are drawn by software on every board and
 // are always squeezed. The skin never counts: State.OwnColours changes
 // Frame.Traces, and with it perhaps the pictures a second, and no rectangle.
-// TRLC-LINKS: REQ-DSO-323, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-323, REQ-DSO-402
 type DrawerFit uint8
 
 // The two ways to make room for a drawer.
@@ -45,7 +45,7 @@ const (
 )
 
 // Drawing says who draws the traces.
-// TRLC-LINKS: REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-402
 type Drawing uint8
 
 // Who draws the traces.
@@ -59,14 +59,14 @@ const (
 // false, and so is checked and failed: the scope then does what is safe in
 // both cases. A board that does not report NarrowPlane never writes the
 // narrow width to its registers.
-// TRLC-LINKS: REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-402
 type Board struct {
 	NarrowPlane bool // the FPGA draws ten divisions in 804 columns (check U2)
 	FastTraces  bool // software traces are quick enough (check U6)
 }
 
 // State is all the layout may depend on. No measured value is in it.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-334
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410
 type State struct {
 	Workspace           Workspace
 	Drawer, Focus, Zoom bool
@@ -99,7 +99,7 @@ const (
 // Frame is where everything stands. Renderer, hit test and board read it. An
 // empty rectangle is a thing that is not there. It holds no slice, so that
 // LayoutOf allocates nothing and two frames can be compared.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-326, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402, REQ-DSO-416
 type Frame struct {
 	Head, Plot, Drawer, Dock image.Rectangle
 	Overview                 image.Rectangle // zoom, FFT's time strip
@@ -117,7 +117,7 @@ type Frame struct {
 // a place with less room rounds it, and measures nothing itself. A setting has
 // the id of its row in uimodel/panel ("ch1.vdiv", "time.tdiv", "trig.level"), a
 // reading "meas.", the channel and the measurement.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type Value struct {
 	ID     string // "meas.1.pkpk", "trig.level"; "": no value belongs here
 	V      float64
@@ -129,7 +129,7 @@ type Value struct {
 }
 
 // Knob is which knob turns a value now.
-// TRLC-LINKS: REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-408
 type Knob uint8
 
 // The knobs a value can carry the mark of.
@@ -141,7 +141,7 @@ const (
 )
 
 // Control is one row of a drawer.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
 type Control struct {
 	Row     string // the setting's id in uimodel/panel's rows ("ch1.vdiv")
 	Kind    ControlKind
@@ -154,7 +154,7 @@ type Control struct {
 }
 
 // ControlKind is how a row is drawn and used.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 type ControlKind uint8
 
 // The kinds of control.
@@ -171,7 +171,7 @@ const (
 )
 
 // Drawer is an open drawer, one page of it; without an ID none is open.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 type Drawer struct {
 	ID, Title, Badge, Colour string // Colour: a token's name
 	Sub                      bool   // back arrow in place of the cross
@@ -181,7 +181,7 @@ type Drawer struct {
 
 // Notice stands in the memory cell's place in the head; without an ID there is
 // none.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 type Notice struct {
 	ID           string // one of the design's notices (its section 7)
 	Line1, Line2 string

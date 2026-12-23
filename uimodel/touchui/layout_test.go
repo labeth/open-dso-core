@@ -26,7 +26,7 @@ var testSplits = []int{0, -300, 1, 127, 128, 175, 176, 260, 382, 383, 394, 395, 
 // skin and the divider's places. A drawer's page, a notice, a choice, which
 // result the extra cell holds, the skin's name and the typeface are no part of
 // a State, so no frame can depend on them.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func everyState(f func(s State)) int {
 	n := 0
 	for ws := Scope; ws <= Mask; ws++ {
@@ -56,7 +56,7 @@ type part struct {
 }
 
 // areas are the frame's areas that must lie apart.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func areas(f *Frame) []part {
 	return []part{
 		{"head", f.Head},
@@ -70,7 +70,7 @@ func areas(f *Frame) []part {
 }
 
 // cells are the frame's cells that a finger hits.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func cells(f *Frame) []part {
 	var out []part
 	for i, n := range []string{"tab Scope", "tab Bus", "tab FFT", "tab Measure", "tab Mask", "run", "trigger", "time", "memory", "Undo"} {
@@ -83,7 +83,7 @@ func cells(f *Frame) []part {
 }
 
 // checkFrame is what holds in every state whatever the state is.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402
 func checkFrame(t *testing.T, s State, f *Frame) {
 	t.Helper()
 	as, cs := areas(f), cells(f)
@@ -127,7 +127,7 @@ func checkFrame(t *testing.T, s State, f *Frame) {
 
 // In every state nothing overlaps, nothing leaves the screen, every target is
 // large enough and the drawer lies beside the plot.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402
 func TestLayoutHoldsInEveryState(t *testing.T) {
 	n := everyState(func(s State) {
 		f := LayoutOf(s)
@@ -144,7 +144,7 @@ func TestLayoutHoldsInEveryState(t *testing.T) {
 
 // Who draws, how many divisions and how wide: D1's two tables, written out for
 // each board and skin.
-// TRLC-LINKS: REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-402
 func TestLayoutFollowsTheSwitch(t *testing.T) {
 	type answer struct {
 		div    int
@@ -195,7 +195,7 @@ func TestLayoutFollowsTheSwitch(t *testing.T) {
 
 // What the FPGA draws stands where its plane is: from (19,50), 480 rows, over
 // 1000 columns or, only on a board that can do it, over 804.
-// TRLC-LINKS: REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-402
 func TestThePlaneStaysWhereTheFPGAHasIt(t *testing.T) {
 	everyState(func(s State) {
 		f := LayoutOf(s)
@@ -253,7 +253,7 @@ func TestASkinMovesNothing(t *testing.T) {
 
 // The head's cells stand at the same place in every state but Focus, and fill
 // the head without a gap.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-334
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410
 func TestHeadCellsAreFixed(t *testing.T) {
 	edges := []int{0, 64, 128, 192, 256, 320, 444, 630, 772, 964, 1024}
 	everyState(func(s State) {
@@ -271,7 +271,7 @@ func TestHeadCellsAreFixed(t *testing.T) {
 
 // Without an extra cell the channels have four fixed slots, on or off. With
 // one, the widths follow from which cells there are; the dock is always full.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-334
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410
 func TestDockCells(t *testing.T) {
 	everyState(func(s State) {
 		if s.Focus {
@@ -321,7 +321,7 @@ func TestDockCells(t *testing.T) {
 // The divider moves only the plot's foot, the lane and the list; it stops
 // where one division and two rows are left, follows the finger in between, and
 // other workspaces ignore it.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func TestTheDividerHasLimits(t *testing.T) {
 	for _, c := range []struct {
 		ws                              Workspace
@@ -358,7 +358,7 @@ func TestTheDividerHasLimits(t *testing.T) {
 // strip draws View.Window, so the frame has to say how much of the ten
 // divisions the plot shows: all when it says ten, and 804 of 1000 when it says
 // eight. Checked to one column of the strip, for windows all over the record.
-// TRLC-LINKS: REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-402
 func TestThePlotShowsWhatTheFrameSays(t *testing.T) {
 	everyState(func(s State) {
 		f := LayoutOf(s)
@@ -387,7 +387,7 @@ func TestThePlotShowsWhatTheFrameSays(t *testing.T) {
 
 // The drawer's cross stands at the drawer's left end, 52 x 48. It never
 // touches Undo and is more than a finger away from it.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func TestCloseIsFarFromUndo(t *testing.T) {
 	everyState(func(s State) {
 		f := LayoutOf(s)
@@ -408,7 +408,7 @@ func TestCloseIsFarFromUndo(t *testing.T) {
 
 // Focus ends every other wish: nothing else in the state changes its frame. Its
 // row is the one of picture 31.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402
 func TestFocusEndsEveryOtherWish(t *testing.T) {
 	want := Frame{
 		Head: image.Rect(0, 0, 1024, 50), Plot: image.Rect(19, 50, 1024, 600),
@@ -431,7 +431,7 @@ func TestFocusEndsEveryOtherWish(t *testing.T) {
 }
 
 // Zoom divides the plot of Scope and Mask and changes no other workspace.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func TestZoomIsForScopeAndMask(t *testing.T) {
 	everyState(func(s State) {
 		if s.Focus || !s.Zoom {
@@ -446,8 +446,8 @@ func TestZoomIsForScopeAndMask(t *testing.T) {
 	})
 }
 
-// REQ-DSO-340 for the layout: not one allocation, in any state.
-// TRLC-LINKS: REQ-DSO-340
+// REQ-DSO-416 for the layout: not one allocation, in any state.
+// TRLC-LINKS: REQ-DSO-416
 func TestLayoutAllocatesNothing(t *testing.T) {
 	var states []State
 	everyState(func(s State) {
@@ -467,7 +467,7 @@ func TestLayoutAllocatesNothing(t *testing.T) {
 }
 
 // Whatever numbers a State holds, a frame holds together.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402
 func FuzzLayoutOf(f *testing.F) {
 	f.Add(uint8(1), uint16(0), 0, uint8(0))
 	f.Add(uint8(200), uint16(0xffff), math.MinInt, uint8(9))
@@ -501,7 +501,7 @@ type shot struct {
 
 // shots are all of the design's pictures at the size of the screen. The
 // pictures show a board that can squeeze.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func shots() []shot {
 	all := [4]bool{true, true, true, true}
 	one, two := [4]bool{true}, [4]bool{true, true}
@@ -566,7 +566,7 @@ func shots() []shot {
 }
 
 // Each picture of the design has the places that the design's text gives it.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402
 func TestLayoutOfTheDesignsPictures(t *testing.T) {
 	for _, p := range shots() {
 		f := LayoutOf(p.s)
@@ -587,7 +587,7 @@ func TestLayoutOfTheDesignsPictures(t *testing.T) {
 // picture, for the eye. It needs the pictures, which are not in this
 // repository: TOUCHUI_SHOTS is their directory, TOUCHUI_OVERLAYS where the
 // result goes.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func TestLayoutOverThePictures(t *testing.T) {
 	from, to := os.Getenv("TOUCHUI_SHOTS"), os.Getenv("TOUCHUI_OVERLAYS")
 	if from == "" || to == "" {
@@ -633,7 +633,7 @@ func TestLayoutOverThePictures(t *testing.T) {
 }
 
 // outline draws the first and last rows and columns of r.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func outline(dst *image.RGBA, r image.Rectangle, c color.RGBA) {
 	for x := r.Min.X; x < r.Max.X; x++ {
 		dst.SetRGBA(x, r.Min.Y, c)

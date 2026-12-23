@@ -23,7 +23,7 @@ const (
 
 // Contact is one report of one finger. A contact that goes down with an ID
 // that is still down has lost its end: the old one ends as by Cancel.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 type Contact struct {
 	ID   int
 	At   image.Point
@@ -32,7 +32,7 @@ type Contact struct {
 }
 
 // Area is what a target is, which decides the rules for a finger on it.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 type Area uint8
 
 // The areas. A finger is on the first of Button, Grip, SelectedTrace, Trace,
@@ -47,7 +47,7 @@ const (
 
 // Target is a place a finger can hit; the renderer lists them as it draws. A
 // trace is several targets with one ID, each a box round a stretch of it.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
 type Target struct {
 	R    image.Rectangle
 	ID   string // "ch1", "ground.2", "trace.2", "plot", "less:ch1.vdiv"
@@ -55,7 +55,7 @@ type Target struct {
 }
 
 // Kind is what the fingers did.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 type Kind uint8
 
 // The kinds of event.
@@ -75,7 +75,7 @@ const (
 
 // Two is what two fingers do. It is settled when the gesture starts and stays,
 // so that one gesture changes one setting and is one step to undo.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-407
 type Two uint8
 
 // The gestures of two fingers. Any other way gives no event.
@@ -87,7 +87,7 @@ const (
 )
 
 // Event says what the fingers did; what it means is the controller's.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 type Event struct {
 	Kind      Kind
 	Target    string // where the first finger went down; for SpreadY the trace
@@ -125,7 +125,7 @@ type Event struct {
 // passed.
 //
 // Every start is followed by its end or by Cancel, whatever the track.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406, REQ-DSO-416
 type Recogniser interface {
 	// Contact takes one report and appends what it means to out. The targets
 	// are those of the picture on the screen; they are read, not kept. It

@@ -12,7 +12,7 @@ import (
 var t0 = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
 // bench is a made-up set of settings and a list that records their changes.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 type bench struct {
 	*List
 	set [4]int
@@ -20,15 +20,15 @@ type bench struct {
 }
 
 // newBench starts with every setting at 0.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func newBench() *bench { return &bench{List: New(), at: t0} }
 
 // settingName is setting i's name in the list.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func settingName(i int) string { return "setting " + strconv.Itoa(i) }
 
 // change sets setting i to v after a pause and adds the step.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (b *bench) change(i, v int, turn bool, pause time.Duration) {
 	old := b.set[i]
 	b.at = b.at.Add(pause)
@@ -40,7 +40,7 @@ func (b *bench) change(i, v int, turn bool, pause time.Duration) {
 }
 
 // all sets every setting at once, as Auto setup and Default setup do.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (b *bench) all(name string, to [4]int, pause time.Duration) {
 	old := b.set
 	b.at = b.at.Add(pause)
@@ -49,7 +49,7 @@ func (b *bench) all(name string, to [4]int, pause time.Duration) {
 }
 
 // wantCounts checks how many steps stand on each side of the bar.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func wantCounts(t *testing.T, l *List, done, undone int) {
 	t.Helper()
 	d, u := l.Steps()
@@ -59,7 +59,7 @@ func wantCounts(t *testing.T, l *List, done, undone int) {
 }
 
 // Nothing was changed: nothing to undo, to redo or to go back to.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestAnEmptyListDoesNothing(t *testing.T) {
 	l := New()
 	if s, ok := l.Undo(); ok || s.Name != "" {
@@ -77,7 +77,7 @@ func TestAnEmptyListDoesNothing(t *testing.T) {
 }
 
 // A Turn joins only a Turn of the same name, at most 600 ms after it.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestWhatJoins(t *testing.T) {
 	for _, c := range []struct {
 		name        string
@@ -121,7 +121,7 @@ func TestWhatJoins(t *testing.T) {
 
 // The joined step keeps its From and Undo and takes the new To, Redo and At,
 // so a chain of turns may last longer than 600 ms.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestALongTurnIsOneStep(t *testing.T) {
 	b := newBench()
 	b.set[0] = 7
@@ -142,7 +142,7 @@ func TestALongTurnIsOneStep(t *testing.T) {
 }
 
 // Another setting between two turns parts them: the list keeps their order.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestAChangeBetweenTurnsPartsThem(t *testing.T) {
 	b := newBench()
 	b.change(0, 1, true, 0)
@@ -153,7 +153,7 @@ func TestAChangeBetweenTurnsPartsThem(t *testing.T) {
 
 // A turn after Undo joins the step that is the newest then, and undoing it
 // still gives back what that step found.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestATurnAfterUndoJoinsTheStepAtTheBar(t *testing.T) {
 	b := newBench()
 	b.change(0, 1, true, 0)
@@ -168,7 +168,7 @@ func TestATurnAfterUndoJoinsTheStepAtTheBar(t *testing.T) {
 }
 
 // A new change forgets what was undone, also when it joins.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestAddForgetsWhatWasUndone(t *testing.T) {
 	for _, turn := range []bool{false, true} {
 		b := newBench()
@@ -186,7 +186,7 @@ func TestAddForgetsWhatWasUndone(t *testing.T) {
 }
 
 // BackTo undoes i+1 steps, newest first; without a step i it changes nothing.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestBackTo(t *testing.T) {
 	const steps = 5
 	for i := -2; i <= steps+1; i++ {
@@ -212,7 +212,7 @@ func TestBackTo(t *testing.T) {
 
 // Both parts begin at the bar: done[0] is what Undo takes back, undone[0] what
 // Redo does again. Undo and Redo return the step they moved.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestStepsBeginAtTheBar(t *testing.T) {
 	b := newBench()
 	for i := range 4 {
@@ -233,7 +233,7 @@ func TestStepsBeginAtTheBar(t *testing.T) {
 }
 
 // Appending to what Steps returned does not write into the list.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestAnAppendToStepsStaysOutside(t *testing.T) {
 	b := newBench()
 	b.change(0, 1, false, 0)
@@ -244,7 +244,7 @@ func TestAnAppendToStepsStaysOutside(t *testing.T) {
 
 // The list keeps 100 steps; the oldest falls off and its change stays. A turn
 // that joins drops none.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestTheOldestStepFallsOff(t *testing.T) {
 	const more = 7
 	b := newBench()
@@ -275,7 +275,7 @@ func TestTheOldestStepFallsOff(t *testing.T) {
 
 // A step without a name gets one, and two of them are never one step: they may
 // be two knobs.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestNoStepIsWithoutAName(t *testing.T) {
 	l := New()
 	l.Add(Step{At: t0, Turn: true})
@@ -293,7 +293,7 @@ func TestNoStepIsWithoutAName(t *testing.T) {
 // A step whose Undo or Redo is nil moves over the bar and does not crash. That
 // is also how a step passes whose setting cannot be set any more: its function
 // does nothing, and the steps beyond it stay within reach.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestAStepThatDoesNothingIsPassed(t *testing.T) {
 	b := newBench()
 	b.change(0, 1, false, 0)
@@ -314,7 +314,7 @@ func TestAStepThatDoesNothingIsPassed(t *testing.T) {
 
 // Setting the rows again is not a new change: a step's function that calls the
 // list changes nothing in it.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestAStepsFunctionCannotChangeTheList(t *testing.T) {
 	l, calls := New(), 0
 	meddle := func() {
@@ -346,7 +346,7 @@ func TestAStepsFunctionCannotChangeTheList(t *testing.T) {
 
 // If a step's function panics, the step stays on its side and the list works
 // on.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestAPanicLeavesTheStepInPlace(t *testing.T) {
 	l, broken := New(), true
 	fail := func() {
@@ -379,7 +379,7 @@ func TestAPanicLeavesTheStepInPlace(t *testing.T) {
 
 // Nothing the list does allocates: a turn that joins, a step in a full list,
 // undo, redo, going back and reading the steps.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestTheListAllocatesNothing(t *testing.T) {
 	f := func() {}
 	turn := Step{Name: "CH1 scale", From: "1.00 V", To: "2.00 V", At: t0, Turn: true, Undo: f, Redo: f}
@@ -412,7 +412,7 @@ func TestTheListAllocatesNothing(t *testing.T) {
 
 // wantNothingLeftBehind checks that no step is kept outside the two parts, and
 // that together they never exceed the limit.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func wantNothingLeftBehind(t *testing.T, l *List) {
 	t.Helper()
 	if l.done.n+l.undone.n > Limit {
@@ -429,7 +429,7 @@ func wantNothingLeftBehind(t *testing.T, l *List) {
 
 // was is a step in the reference model: whole copies of the settings, oldest
 // step first, and a bar.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 type was struct {
 	name          string
 	setting       int // -1: all of them
@@ -439,14 +439,14 @@ type was struct {
 }
 
 // model is what the list must do, written as plainly as possible.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 type model struct {
 	line []was
 	bar  int // steps before it are done
 }
 
 // add is the contract of Add.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (m *model) add(w *was) {
 	m.line = m.line[:m.bar]
 	if m.bar > 0 {
@@ -465,7 +465,7 @@ func (m *model) add(w *was) {
 }
 
 // now is what the settings must be: those of the step the bar stands at.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (m *model) now(start [4]int) [4]int {
 	switch {
 	case m.bar > 0:
@@ -477,7 +477,7 @@ func (m *model) now(start [4]int) [4]int {
 }
 
 // compare checks the settings, and every step's name and values on both sides.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (m *model) compare(t *testing.T, b *bench) {
 	t.Helper()
 	if want := m.now([4]int{}); b.set != want {
@@ -512,7 +512,7 @@ var pauses = [...]time.Duration{
 }
 
 // act does what two bytes say, to the list and to the model.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func act(t *testing.T, b *bench, m *model, op, arg byte) {
 	t.Helper()
 	before, pause := b.set, pauses[arg&7]
@@ -551,7 +551,7 @@ func act(t *testing.T, b *bench, m *model, op, arg byte) {
 
 // play runs a track of actions against the model, then undoes all and redoes
 // all: the same settings.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func play(t *testing.T, track []byte) {
 	t.Helper()
 	b, m := newBench(), &model{}
@@ -579,7 +579,7 @@ func play(t *testing.T, track []byte) {
 // T8 of the touch design: a step names the values that were really set, and
 // undo gives them back, for any order of changes, Undo, Redo and BackTo. Half
 // of the tracks mostly add, so that the list runs full.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func TestAnyTrackAgreesWithTheModel(t *testing.T) {
 	for seed := range uint64(80) {
 		r := rand.New(rand.NewPCG(seed, 5))
@@ -598,7 +598,7 @@ func TestAnyTrackAgreesWithTheModel(t *testing.T) {
 }
 
 // Any bytes are a track.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func FuzzList(f *testing.F) {
 	f.Add([]byte{0, 8, 0, 17, 10, 0, 12, 0})
 	f.Add([]byte{0, 8, 24, 16, 15, 80, 14, 3, 0, 31, 13, 0})

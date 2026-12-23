@@ -237,7 +237,7 @@ func TestDarkRoomIsDim(t *testing.T) {
 
 // Hardware with fixed trace colours serves Night and High contrast alone, so
 // long as traces are not colour-blind.
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-402
 func TestSkinsWithTracesOfTheirOwn(t *testing.T) {
 	fixed := 0
 	for i := range Skins {

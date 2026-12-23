@@ -575,7 +575,7 @@ func (s *halDecoded) newDecoder() {
 // The window of a slow bus is long - seconds of Morse, a tenth of a second
 // of an encoder at rest - and each piece decodes all of it: a line that
 // fills it with more edges is not that bus.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func (s *halDecoded) windowEdges() int {
 	if !decode.StreamBitsLine(s.name) {
 		return halDecodedWindowMax
@@ -641,7 +641,7 @@ func (l *levelTrack) edge(v uint8) bool {
 
 // edgesCut is the end of codes' first samples with no more than most edges
 // across thr, and the edges they hold.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func edgesCut(codes []uint8, thr float64, most int) (end, edges int) {
 	if len(codes) == 0 {
 		return 0, 0
@@ -661,7 +661,7 @@ func edgesCut(codes []uint8, thr float64, most int) (end, edges int) {
 
 // quietCut is quiet samples into the last stretch of as many or more without
 // an edge on either line (b nil for one), 0 when there is none.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func quietCut(a, b []uint8, p SerialParams, quiet int) int {
 	if len(a) == 0 {
 		return 0
@@ -855,7 +855,7 @@ func (s *halDecoded) learnB(b []uint8) {
 // the decoder still holds, the stream ending or a gap coming), in pieces
 // bounded in samples and edges with a heartbeat after each. A transcript
 // that overflowed ends the stream: nothing decoded after it would be read.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func (c *HALCycle) decodedPush(flush bool) {
 	s := &c.dec
 	if s.dec == nil || !s.active {
@@ -897,7 +897,7 @@ func (c *HALCycle) decodedPush(flush bool) {
 // decodedOver ends a piece: it beats the owner's heartbeat (a decode done is
 // progress, the next can take as long) and ends the stream when the
 // transcript is over, on the stop value (hit) or full.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-294, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-294, REQ-DSO-415
 func (c *HALCycle) decodedOver(hit bool) bool {
 	c.Beat()
 	if !hit && c.dec.err == nil {
@@ -915,7 +915,7 @@ func (c *HALCycle) decodedOver(hit bool) bool {
 // window's. A piece the edges bound ends where the lines last rested long
 // enough for every frame before to be handed out, if they did: a cut inside
 // a frame can cost it.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func (s *halDecoded) piece(a, b []uint8) (n, edges int) {
 	p := s.params()
 	most := min(len(a), halDecodedPushMax)
@@ -944,7 +944,7 @@ func (s *halDecoded) piece(a, b []uint8) (n, edges int) {
 
 // leaveOut lets go of the decoder's window and the n samples after it,
 // marks the loss in the transcript, and says so in the stream's mode.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func (s *halDecoded) leaveOut(n int) {
 	s.addEvent(decodedlines.Event{Kind: decodedlines.EventLoss, Sample: s.ord(s.base + s.dec.Next())})
 	s.dec.Skip(n)

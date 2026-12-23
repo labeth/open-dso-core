@@ -72,7 +72,7 @@ const (
 
 // hdMeasName is measurement p's name in the touch layout's words: the sheets'
 // but for those that say too little.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdMeasName(p int) string {
 	switch l := measParams[p].label; l {
 	case "Rise", "Fall":
@@ -109,7 +109,7 @@ var (
 var hdStatIDs = [4]string{".mean", ".min", ".max", ".deviation"}
 
 // hdPeriodic reports whether measurement p needs a repeating signal.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdPeriodic(p int) bool {
 	switch measParams[p].label {
 	case "Frequency", "Period", "Duty":
@@ -120,7 +120,7 @@ func hdPeriodic(p int) bool {
 
 // hdOnCrossings reports whether measurement p stands on the edges' crossings
 // alone, which clipping leaves; a clipped record cannot give the others.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdOnCrossings(p int) bool {
 	return hdPeriodic(p) || strings.HasSuffix(measParams[p].label, "Width")
 }
@@ -152,7 +152,7 @@ type hdChan struct {
 }
 
 // channel gives channel ch's figures of the record that is drawn.
-// TRLC-LINKS: REQ-DSO-327, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
 func (h *hdFill) channel(ch int) *hdChan {
 	d := &h.u.cache.chans[ch]
 	if h.f == nil {
@@ -173,7 +173,7 @@ func (h *hdFill) channel(ch int) *hdChan {
 }
 
 // measureChannel fills d from the record.
-// TRLC-LINKS: REQ-DSO-327, REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-404
 func (h *hdFill) measureChannel(d *hdChan, ch int) {
 	f, s := h.f, h.s
 	*d = hdChan{}
@@ -214,7 +214,7 @@ const hdFlatCodes = 8
 // hdRange is the share of the converter's range a channel's samples take, and
 // whether more than one in 200 stands at its end. The ends are the trace's
 // own; a trace that states none has those package measure knows.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdRange(t *sample.Trace, sig []uint8) (used float64, clipped bool) {
 	mn, mx := dsp.MinMax8(sig)
 	lo, hi := 0, 255
@@ -245,7 +245,7 @@ func hdRange(t *sample.Trace, sig []uint8) (used float64, clipped bool) {
 
 // miniature is the whole record of channel ch in the strip's columns, in
 // divisions as the trace is drawn: coupled, magnified and inverted.
-// TRLC-LINKS: REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-404
 func (h *hdFill) miniature(d *hdChan, ch int, sig []uint8) {
 	f, s := h.f, h.s
 	d.strip.On, d.strip.Ch = true, ch
@@ -279,7 +279,7 @@ func (h *hdFill) miniature(d *hdChan, ch int, sig []uint8) {
 }
 
 // whyNot is why channel ch has no measurement p now, "" when it has one.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) whyNot(d *hdChan, ch, p int) string {
 	switch {
 	case !h.s.chDisp[ch]:
@@ -304,7 +304,7 @@ func (h *hdFill) whyNot(d *hdChan, ch, p int) string {
 
 // reading is measurement p of channel ch, THE value of it: every place that
 // shows it is given this one.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) reading(ch, p int) touchui.Value {
 	d := h.channel(ch)
 	digits := hdDigits
@@ -316,7 +316,7 @@ func (h *hdFill) reading(ch, p int) touchui.Value {
 
 // measured makes a reading of the record that is drawn. Without a number (why)
 // it holds none, neither 0 nor the last. It is old when the traces are.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) measured(id string, val float64, unit string, digits int, why string) touchui.Value {
 	if why == "" && (math.IsNaN(val) || math.IsInf(val, 0)) {
 		why = hdNotInRecord
@@ -330,7 +330,7 @@ func (h *hdFill) measured(id string, val float64, unit string, digits int, why s
 // analysed is measured for a figure of OnFrame's analysis (a decode, a
 // spectrum, statistics): it belongs to the record analysed last, and is old
 // when that is not the one drawn.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) analysed(id string, val float64, unit string, digits int, why string) touchui.Value {
 	x := h.measured(id, val, unit, digits, why)
 	if h.anaKey != h.key {
@@ -341,7 +341,7 @@ func (h *hdFill) analysed(id string, val float64, unit string, digits int, why s
 
 // setting is the value of number row r, THE value of it. A setting is not
 // measured: it is never old.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) setting(r *row) touchui.Value {
 	x := touchui.Value{ID: r.id, Unit: r.unitFor(h.s), Digits: hdDigitsSet, Seq: h.v.Seq}
 	switch {
@@ -365,11 +365,11 @@ func (h *hdFill) setting(r *row) touchui.Value {
 }
 
 // settingOf is setting for the row named id.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) settingOf(id string) touchui.Value { return h.setting(rowByID[id]) }
 
 // hdDelay is the time from the trigger to the screen's centre.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdDelay(s *sv) float64 {
 	pos := s.st.TrigPosFrac
 	if math.IsNaN(pos) || math.IsInf(pos, 0) {
@@ -380,7 +380,7 @@ func hdDelay(s *sv) float64 {
 
 // ground is where zero volts of channel ch are drawn, in divisions: a
 // coupled trace is drawn about the centre, an inverted one is mirrored.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) ground(ch int) float64 {
 	s := h.s
 	if s.cpl[ch] != dsp.CoupleDC || !(s.vert[ch].vdiv > 0) {
@@ -421,7 +421,7 @@ type hdMath struct {
 
 // hdMathScale is the maths trace's units a division, as render draws it: a
 // product four times the product of the scales, a sum the first's.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdMathScale(s *sv) float64 {
 	a, b := s.vdivTip(s.mathCh[0]), s.vdivTip(s.mathCh[1])
 	if !(a > 0) {
@@ -437,7 +437,7 @@ func hdMathScale(s *sv) float64 {
 }
 
 // maths computes the maths trace over win, once a record and window.
-// TRLC-LINKS: REQ-DSO-327, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
 func (h *hdFill) maths(win [2]float64) *hdMath {
 	m := &h.u.cache.math
 	s := h.s
@@ -466,7 +466,7 @@ func (h *hdFill) maths(win [2]float64) *hdMath {
 
 // voltTable is each code of channel ch in volts at the tip, as the maths and
 // the measurements read it.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) voltTable(t *[256]float64, ch int) {
 	s := h.s
 	vpc := voltsPerCodeIn(h.f, s, ch)
@@ -487,7 +487,7 @@ func (h *hdFill) voltTable(t *[256]float64, ch int) {
 }
 
 // hdCombine is one sample of the maths.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdCombine(mode int, a, b float64) float64 {
 	switch mode {
 	case 1:
@@ -501,7 +501,7 @@ func hdCombine(mode int, a, b float64) float64 {
 }
 
 // compute fills the columns of win from the two channels' codes.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (m *hdMath) compute(ca, cb []uint8, ta, tb *[256]float64, mode int, win [2]float64, scale float64) {
 	n := len(ca)
 	from, span := win[0]*float64(n), (win[1]-win[0])*float64(n)
@@ -555,7 +555,7 @@ type hdRefKey struct {
 
 // refPoints are reference r's columns of channel ch in divisions at the live
 // scale, so that it keeps the volts it was stored at.
-// TRLC-LINKS: REQ-DSO-327, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
 func (h *hdFill) refPoints(slot, ch int, r *refWave) []float32 {
 	s, l := h.s, &h.u.cache.refs[slot][ch]
 	cpd := r.cpd[ch]
@@ -592,7 +592,7 @@ func (h *hdFill) refPoints(slot, ch int, r *refWave) []float32 {
 }
 
 // hdFrameGeom is where frame f's samples sit, as OnFrame keeps it.
-// TRLC-LINKS: REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-404
 func hdFrameGeom(f *sample.Frame) geom {
 	return geom{
 		valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS,

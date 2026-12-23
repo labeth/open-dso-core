@@ -1188,7 +1188,7 @@ decisions:
     The layout runs only when wsview.Layout.HD is set, which stays false until the last slice sets it by the profile''s
     facts, as before: a touch screen and none of F1-F5. Scopes with F-keys keep their layout byte for byte.'
   consequences:
-  - 'REQ-DSO-325 to REQ-DSO-342 state the layout and its rules; REQ-DSO-299 is retired. On the board, REQ-HD-017 to
+  - 'REQ-DSO-401 to REQ-DSO-418 state the layout and its rules; REQ-DSO-299 is retired. On the board, REQ-HD-017 to
     REQ-HD-019 are added.'
   - 'Alternatives weighed: keeping gestures to the view (safest against stray contacts, but the most direct control
     does nothing, and a channel''s position takes a sheet and a row); gestures that change settings anywhere on the

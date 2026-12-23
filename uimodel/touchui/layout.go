@@ -96,7 +96,7 @@ const (
 //     the trigger in the trigger's cell, and right of Undo are Picture and
 //     Leave, 60 px each. Drawer and Dock are empty.
 //
-// TRLC-LINKS: REQ-DSO-323, REQ-DSO-325, REQ-DSO-326, REQ-DSO-334, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-323, REQ-DSO-401, REQ-DSO-402, REQ-DSO-410, REQ-DSO-416
 func LayoutOf(s State) Frame {
 	f := Frame{Head: image.Rect(0, 0, screenW, headH), Divisions: divisions, Traces: BySoftware}
 	if s.Focus {
@@ -139,7 +139,7 @@ func LayoutOf(s State) Frame {
 
 // split is the row of the divider: def when it was never dragged, else row
 // within its limits.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 func split(row, def, least, most int) int {
 	if row == 0 {
 		return def
@@ -148,7 +148,7 @@ func split(row, def, least, most int) int {
 }
 
 // overview takes the plot's upper rows for an overview and the bar below it.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 func (f *Frame) overview(h, bar int) {
 	f.Overview = f.Plot
 	f.Overview.Max.Y = plotY + h
@@ -157,7 +157,7 @@ func (f *Frame) overview(h, bar int) {
 
 // fpga settles the states whose traces the FPGA can draw, Scope and Mask at
 // full height: who draws, and whether an open drawer squeezes the plot.
-// TRLC-LINKS: REQ-DSO-323, REQ-DSO-326, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-323, REQ-DSO-402, REQ-DSO-416
 func (f *Frame) fpga(s State) {
 	still := s.Drawer && (s.Fit == Still || !s.Board.NarrowPlane && !s.Board.FastTraces)
 	if still {
@@ -171,7 +171,7 @@ func (f *Frame) fpga(s State) {
 }
 
 // head places the head's cells. They never move.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-334, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410, REQ-DSO-416
 func (f *Frame) head() {
 	x := 0
 	for i := range f.HeadCells {
@@ -197,7 +197,7 @@ func (f *Frame) head() {
 // that never moves. With one, a channel that is off shrinks, and the cells
 // that are on are wide unless all four are; the extra cell has what is left,
 // at least 172. Which cells there are decides, never a value.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-334, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410, REQ-DSO-416
 func (f *Frame) dock(extra bool, on [4]bool) {
 	f.Dock = image.Rect(0, dockY, screenW, screenH)
 	f.Wide = !extra || on != [4]bool{true, true, true, true}
@@ -221,7 +221,7 @@ func (f *Frame) dock(extra bool, on [4]bool) {
 
 // focus places Focus: the plot to the screen's right and lower edge, and one
 // row above it.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-334, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410, REQ-DSO-416
 func (f *Frame) focus() {
 	f.Plot = image.Rect(plotX, plotY, screenW, screenH)
 	f.DivPx = float64(screenW-plotX) / divisions

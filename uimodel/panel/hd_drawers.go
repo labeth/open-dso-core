@@ -137,7 +137,7 @@ var hdPlaces = slices.Concat(
 var hdAt = map[string][][]*hdPlace{}
 
 // init indexes the table of places and the drawers' ids.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func init() {
 	for ch := range maxChans {
 		n := hdBadges[ch]
@@ -165,13 +165,13 @@ func init() {
 }
 
 // auto is a row's place with the look of its kind.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func auto(row, drawer string, page, slot int, label string) hdPlace {
 	return hdPlace{row: row, drawer: drawer, page: page, slot: slot, label: label, kind: hdKindAuto}
 }
 
 // typed is auto for a row that is there only while it is in use.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func typed(row, drawer string, page, slot int, label string) hdPlace {
 	p := auto(row, drawer, page, slot, label)
 	p.when = true
@@ -179,19 +179,19 @@ func typed(row, drawer string, page, slot int, label string) hdPlace {
 }
 
 // link is the layout's own row that opens drawer to.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func link(to, drawer string, page, slot int, label string) hdPlace {
 	return hdPlace{row: hdOpen + to, drawer: drawer, page: page, slot: slot, label: label, kind: touchui.Link, own: true}
 }
 
 // also is a second control of a row, or one of the layout's own.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func also(row, drawer string, page, slot int, label string, kind touchui.ControlKind, fill func(*hdFill, *touchui.Control)) hdPlace {
 	return hdPlace{row: row, drawer: drawer, page: page, slot: slot, label: label, kind: kind, own: true, fill: fill}
 }
 
 // as is place p with kind and fill of its own.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func (p hdPlace) as(kind touchui.ControlKind, fill func(*hdFill, *touchui.Control)) hdPlace {
 	p.kind, p.fill = kind, fill
 	return p
@@ -221,7 +221,7 @@ var hdTriggerPlaces = []hdPlace{
 }
 
 // hdChanPlaces are the channels' drawers.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdChanPlaces() (out []hdPlace) {
 	for ch := range maxChans {
 		d := hdChanDrawers[ch]
@@ -327,7 +327,7 @@ var hdToolPlaces = []hdPlace{
 
 // hdRefPlace is the place of a row of reference slot n, there while that
 // reference is the one the drawer shows.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdRefPlace(row string, n, slot int, label string, kind touchui.ControlKind) hdPlace {
 	p := auto(row, hdDrawRef, 1, slot, label)
 	p.kind, p.when = kind, true
@@ -340,7 +340,7 @@ func hdRefPlace(row string, n, slot int, label string, kind touchui.ControlKind)
 }
 
 // hdSetupPlaces are Default setup and the setup slots.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdSetupPlaces() []hdPlace {
 	out := []hdPlace{auto("sys.default", hdDrawSetups, 1, 1, "Default setup")}
 	for n := 1; n <= setupSlots; n++ {
@@ -437,7 +437,7 @@ const hdReadingsPage = hdDrawerRows - 2
 // hdReadingPlaces are the Readings drawers, one a channel. A measurement's row
 // is one row for all channels: its place is that of channel 1's drawer, and
 // the others' show the same row for their channel.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdReadingPlaces() (out []hdPlace) {
 	for ch := range maxChans {
 		d := hdReadDrawers[ch]
@@ -526,7 +526,7 @@ type hdOptsKey struct {
 }
 
 // hdOptsKeyOf is the key now.
-// TRLC-LINKS: REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-416
 func hdOptsKeyOf(s *sv) hdOptsKey {
 	return hdOptsKey{
 		nch: s.nch, depth: s.st.MemDepth, wantDepth: s.memDepth, proto: s.decProto, baud: s.decBaud, stopMode: s.srStopMode,
@@ -548,7 +548,7 @@ type hdOpts struct {
 }
 
 // opts gives row r's choices (kinds of choice) or buttons.
-// TRLC-LINKS: REQ-DSO-336, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-412, REQ-DSO-416
 func (h *hdFill) opts(r *row, buttons bool) *hdOpts {
 	c := &h.u.cache
 	if c.opts == nil || c.optsKey != h.optsKey {
@@ -571,7 +571,7 @@ func (h *hdFill) opts(r *row, buttons bool) *hdOpts {
 }
 
 // hdChoices are row r's choices now.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdChoices(s *sv, r *row) *hdOpts {
 	o := &hdOpts{rel: r.relevant(s)}
 	for _, x := range r.options(s) {
@@ -584,7 +584,7 @@ func hdChoices(s *sv, r *row) *hdOpts {
 }
 
 // hdChoiceWord is choice x of row id in the touch layout's words.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdChoiceWord(s *sv, id string, x opt) string {
 	if w, ok := hdLabels[id][x.t]; ok {
 		return w
@@ -610,14 +610,14 @@ func hdChoiceWord(s *sv, id string, x opt) string {
 
 // hdNamesChannel reports whether t is or ends with a channel in the sheets'
 // short form, "C1", which the touch layout writes CH1.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdNamesChannel(t string) bool {
 	n := len(t)
 	return n >= 2 && t[n-2] == 'C' && t[n-1] >= '1' && t[n-1] <= '4' && (n == 2 || t[n-3] == ' ')
 }
 
 // hdMathWord is an operation of channels a and b.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdMathWord(mode int, a, b string) string {
 	switch mode {
 	case 1:
@@ -633,14 +633,14 @@ func hdMathWord(mode int, a, b string) string {
 }
 
 // hdTolWord is mask tolerance i: up and down in divisions, across in samples.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdTolWord(i int) string {
 	t := maskTols[clampInt(i, 0, len(maskTols)-1)]
 	return join("± ", fixed(float64(t[1])/defaultCodesPerDiv, 2), " div")
 }
 
 // hdButtons are row r's buttons now.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdButtons(s *sv, r *row) *hdOpts {
 	o := &hdOpts{dim: true}
 	for _, a := range hdActs(s, r) {
@@ -666,7 +666,7 @@ func hdButtons(s *sv, r *row) *hdOpts {
 // hdActs are what the buttons of an Action or Remove control with row r do,
 // left to right: the row's own actions, or what the touch layout has a button
 // for and the sheets do with a choice, a preset or a push.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdActs(s *sv, r *row) []act {
 	one := func(id, t string, dim bool, run func(*Controller) error) []act {
 		return []act{{id: id, t: t, dim: dim, run: run}}
@@ -727,7 +727,7 @@ func hdActs(s *sv, r *row) []act {
 }
 
 // hdZoomFactor is the factor Zoom goes to: the one it had last.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdZoomFactor(s *sv) int {
 	if z := s.ui.zoomLast; z > 1 {
 		return z
@@ -738,7 +738,7 @@ func hdZoomFactor(s *sv) int {
 // option is the value of row r that choice n (from 1) on page of its
 // control stands for; page counts for a list drawer only, else it is 1. ok is
 // false when there is no such choice.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func (h *hdFill) option(r *row, page, n int) (v int, ok bool) {
 	o := h.opts(r, false)
 	i := n - 1 + (max(page, 1)-1)*hdListLen
@@ -750,7 +750,7 @@ func (h *hdFill) option(r *row, page, n int) (v int, ok bool) {
 
 // hdHeight is how many rows of a drawer control ct takes: names of a choice
 // of more than four stand two beside each other.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdHeight(ct *touchui.Control) int {
 	if ct.Kind == touchui.Choice && len(ct.Options) > 4 {
 		return (len(ct.Options) + 1) / 2
@@ -759,7 +759,7 @@ func hdHeight(ct *touchui.Control) int {
 }
 
 // drawer fills the open drawer's page.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
 func (h *hdFill) drawer() {
 	def := h.def
 	if def == nil {
@@ -803,7 +803,7 @@ func (h *hdFill) drawer() {
 
 // pageRow adds the page row to a drawer of several pages, in the last slot:
 // More, on the last page Back.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func (h *hdFill) pageRow(d *touchui.Drawer, pages []string) {
 	if d.Pages < 2 {
 		return
@@ -826,7 +826,7 @@ func (h *hdFill) pageRow(d *touchui.Drawer, pages []string) {
 }
 
 // list fills a drawer that is the list of row r's choices.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func (h *hdFill) list(d *touchui.Drawer, r *row) {
 	o := h.opts(r, false)
 	d.Pages = max(1, (len(o.labels)+hdListLen-1)/hdListLen)
@@ -846,7 +846,7 @@ func (h *hdFill) list(d *touchui.Drawer, r *row) {
 
 // choiceOf is the value of a choice row, the trigger's type as the head has
 // it: an armed bus trigger is none of a HAL scope's types.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) choiceOf(r *row) int {
 	if r.id == hdRowType && h.s.st.SerialMode != 0 {
 		return trigSerial
@@ -855,7 +855,7 @@ func (h *hdFill) choiceOf(r *row) int {
 }
 
 // control is the control at place p; a Text without words is an empty place.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func (h *hdFill) control(p *hdPlace) touchui.Control {
 	ct := &h.ct // not of its own: it goes to functions of the table
 	*ct = touchui.Control{Row: p.row, Kind: p.kind, Label: p.label}
@@ -883,7 +883,7 @@ func (h *hdFill) control(p *hdPlace) touchui.Control {
 }
 
 // look gives ct the kind, the value and the choices of row r.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func (h *hdFill) look(ct *touchui.Control, r *row) {
 	switch {
 	case ct.Kind == touchui.Action || ct.Kind == touchui.Remove || r.kind == wsview.Action || r.kind == wsview.Slot:
@@ -916,7 +916,7 @@ func (h *hdFill) look(ct *touchui.Control, r *row) {
 }
 
 // chooser gives ct the choices of Enum row r.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func (h *hdFill) chooser(ct *touchui.Control, r *row) {
 	o := h.opts(r, false)
 	at := slices.Index(o.vals, h.choiceOf(r)) + 1
@@ -952,7 +952,7 @@ func (h *hdFill) chooser(ct *touchui.Control, r *row) {
 }
 
 // text is t as a control's options, in the room the state keeps for them.
-// TRLC-LINKS: REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-416
 func (h *hdFill) text(t string) []string {
 	c := &h.u.cache
 	if h.texts >= len(c.texts) {
@@ -965,7 +965,7 @@ func (h *hdFill) text(t string) []string {
 
 // numberWord is what a number row says in place of its number, "" when the
 // number is to be shown.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) numberWord(r *row) string {
 	s := h.s
 	v := r.val(s)
@@ -988,7 +988,7 @@ func (h *hdFill) numberWord(r *row) string {
 }
 
 // hdHex is n as the hex rows write it.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdHex(n int) string {
 	const digits = "0123456789ABCDEF"
 	var buf [18]byte
@@ -1005,7 +1005,7 @@ func hdHex(n int) string {
 
 // matchWord is the serial trigger's match as the sheets write it, made again
 // when it changes.
-// TRLC-LINKS: REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-416
 func (h *hdFill) matchWord() string {
 	c := &h.u.cache
 	p := h.s.serial
@@ -1021,7 +1021,7 @@ func (h *hdFill) matchWord() string {
 }
 
 // whyOff is why row r cannot be used now, "" when it can.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func (h *hdFill) whyOff(r *row) string {
 	s := h.s
 	if r.id == hdRowLayer { // its own test makes the list of layers
@@ -1052,7 +1052,7 @@ func (h *hdFill) whyOff(r *row) string {
 }
 
 // hdTrigSource is the source of row trig.edge, a source and a slope in one.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdTrigSource(h *hdFill, ct *touchui.Control) {
 	ct.Options, ct.On = hdBadges[:h.s.nch], h.v.Trigger.Source+1
 }
@@ -1064,7 +1064,7 @@ var (
 )
 
 // hdTrigSlope is the slope of row trig.edge, for a pulse its polarity.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdTrigSlope(h *hdFill, ct *touchui.Control) {
 	ct.Options, ct.On = hdSlopes, 1+b2ic(!h.s.st.TrigRising)
 	if h.s.st.SerialMode == 0 && h.s.st.TrigType == int(instrument.TrigPulse) {
@@ -1073,7 +1073,7 @@ func hdTrigSlope(h *hdFill, ct *touchui.Control) {
 }
 
 // hdNoLimits says so where a type has no limits to set.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdNoLimits(h *hdFill, ct *touchui.Control) {
 	switch {
 	case h.s.st.SerialMode != 0:
@@ -1086,11 +1086,11 @@ func hdNoLimits(h *hdFill, ct *touchui.Control) {
 }
 
 // hdCursorKind shows the kinds of cursors as a choice, not as a switch.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdCursorKind(_ *hdFill, ct *touchui.Control) { ct.Kind = touchui.Choice }
 
 // rangeUsed is the gauge of a channel's drawer.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) rangeUsed(ct *touchui.Control, ch int) {
 	d := h.channel(ch)
 	why := ""
@@ -1110,13 +1110,13 @@ var hdRangeIDs = [maxChans]string{"range.1", "range.2", "range.3", "range.4"}
 var hdRefNames = []string{"R1", "R2"}
 
 // hdWhich is which reference the drawer shows.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func hdWhich(h *hdFill, ct *touchui.Control) {
 	ct.Options, ct.On = hdRefNames, clampInt(h.u.Reference, 0, 1)+1
 }
 
 // hdRefInfo says what the reference holds.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdRefInfo(h *hdFill, ct *touchui.Control) {
 	i := clampInt(h.u.Reference, 0, 1)
 	if !h.s.refHas[i] {
@@ -1127,7 +1127,7 @@ func hdRefInfo(h *hdFill, ct *touchui.Control) {
 }
 
 // hdProtoWord is protocol p's name in the touch layout's words.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func hdProtoWord(p int) string {
 	n := protoName(p)
 	if w, ok := hdLabels[hdRowProto][n]; ok {
@@ -1139,7 +1139,7 @@ func hdProtoWord(p int) string {
 // hdThreshold is the row Adjust turns while the bus is set up: a UART's
 // speed. The panel has no row for a bus's threshold, so no other protocol has
 // one.
-// TRLC-LINKS: REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-408
 func hdThreshold(s *sv) string {
 	if s.decProto == framecalc.ProtoUART {
 		return "bus.baud"

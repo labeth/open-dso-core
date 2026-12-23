@@ -5125,15 +5125,15 @@ requirements:
     any difference from the device main without a stated reason; the panel check fails on any key the board does not
     produce; replayed captures give exactly the reported fields; native and browser sessions agree field for field.
 - id: REQ-DSO-299
-  title: Touch-first layout on a touch screen without F-keys (replaced by REQ-DSO-325)
+  title: Touch-first layout on a touch screen without F-keys (replaced by REQ-DSO-401)
   text: The instrument shall lay the same workspaces, views, sheets and rows out for a finger on a scope whose profile
     has a touch screen and no F-keys - readouts that open their sheets, a touch bar with the workspaces, the
     workspace's views and the actions, sheet rows with their own touch controls - reach every choice an F-key or a
     knob job reaches by a tap, and act on the waveform's view alone (box zoom, pinch, two-finger pan, double-tap
     reset) without changing any setting.
   rationale: Retired on 2026-12-22, its text left as it was. It kept every gesture to the view, so that a stray
-    contact could not disturb a measurement, and it re-used the F-key interface's sheets. REQ-DSO-325 replaces the
-    layout and REQ-DSO-329 the rule for gestures, whose rationale says why it changes; REQ-DSO-330 and REQ-DSO-331
+    contact could not disturb a measurement, and it re-used the F-key interface's sheets. REQ-DSO-401 replaces the
+    layout and REQ-DSO-405 the rule for gestures, whose rationale says why it changes; REQ-DSO-406 and REQ-DSO-407
     keep the protection. The old layout still runs, and its code and tests still name this requirement, until the
     new one is switched on (layout field HD) and they are removed.
   status: retired
@@ -5621,7 +5621,7 @@ requirements:
     and I apart; the layout sweep passes in every typeface with the same texts, cut at the same places, and no letters
     or texts running together; a panel test sets the row, saves, restores and runs Default Setup.
   notes: Added on the owner's request to mix and match typeface and colours (2026-12-22).
-- id: REQ-DSO-325
+- id: REQ-DSO-401
   title: 'Touch layout: head, plot, dock and one drawer'
   text: The instrument shall show, on a scope with a touch screen and no F-keys, a head, a plot, a dock and at most
     one drawer at the right edge, each at the place given by one layout function.
@@ -5644,7 +5644,7 @@ requirements:
     places from the layout function alone.
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). Replaces REQ-DSO-299. Held
     behind the layout field HD until the switch-over.
-- id: REQ-DSO-326
+- id: REQ-DSO-402
   title: The drawer stands beside the plot
   text: The instrument shall keep an open drawer off the plot and show the ten time divisions beside it, or, where
     the scope can do that neither by hardware nor by software fast enough, show eight of them and mark the cut.
@@ -5666,7 +5666,7 @@ requirements:
     confirm and are not measured. The two facts come from the board (touchui.Board). Until a unit check has shown
     them they are false, and the drawer beside Scope and Mask then stands beside eight divisions, in every skin; the
     skin decides who draws the traces and never where (REQ-DSO-323).
-- id: REQ-DSO-327
+- id: REQ-DSO-403
   title: One value for one thing
   text: The instrument shall show one value for one thing on its touch layout, in every place that shows it.
   rationale: An instrument that contradicts itself is not believed again.
@@ -5688,9 +5688,9 @@ requirements:
     symbol, source, level and mode); T6 a mark on the plot points along the axis it measures; T7 a trace that is on
     has its trace, grip and dock cell, references and maths too; T8 an undo entry names the values that were set
     and undo gives them back; T9 a word or count comes from the same state as what it counts; T10 an answer that
-    cannot be given says so, with the reason if known, and is neither 0 nor the last value. T1 is REQ-DSO-328 and
-    T11 is in REQ-DSO-326.'
-- id: REQ-DSO-328
+    cannot be given says so, with the reason if known, and is neither 0 nor the last value. T1 is REQ-DSO-404 and
+    T11 is in REQ-DSO-402.'
+- id: REQ-DSO-404
   title: The memory strip shows the window of the plot
   text: The instrument shall draw as the memory strip's window the part of the record that the plot shows, in every
     state.
@@ -5707,7 +5707,7 @@ requirements:
   verificationCriteria: Over all states, both drawer fits included, the strip's window equals the plotted window to
     one strip column (rule T1).
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
-- id: REQ-DSO-329
+- id: REQ-DSO-405
   title: Which gestures may change a setting
   text: The instrument shall change a setting on a gesture on the plot only when the gesture is a drag of at least
     13 px that starts on a grip or on the selected trace, or a gesture of two fingers that landed together and both
@@ -5718,8 +5718,8 @@ requirements:
     serves the selected channel the signal is the most direct control, and because the danger can be met more
     narrowly: a stray contact would have to land on a grip or on the selected trace and move 13 px, two would have to
     land at the same time and both move, so that a resting hand or a cable changes nothing, three or more
-    contacts cancel (REQ-DSO-330), the change is named on the screen beside Undo and can be taken back
-    (REQ-DSO-331, REQ-DSO-341), and touch can be locked. Whether that is enough is to be shown by a hand resting on
+    contacts cancel (REQ-DSO-406), the change is named on the screen beside Undo and can be taken back
+    (REQ-DSO-407, REQ-DSO-417), and touch can be locked. Whether that is enough is to be shown by a hand resting on
     a real scope for ten minutes.'
   status: approved
   realizes:
@@ -5743,7 +5743,7 @@ requirements:
     settled then and stays; three or more contacts cancel. The numbers are in uimodel/gesture. A tap in the
     menu that a hold on the plot opens is a control, not a gesture on the plot. Controls in the head, the dock and
     the drawer are outside this rule: they act on release. Replaces the last part of REQ-DSO-299.'
-- id: REQ-DSO-330
+- id: REQ-DSO-406
   title: Three contacts cancel a gesture
   text: The instrument shall cancel the gesture under way and restore the value that it changed on three or more
     contacts at once.
@@ -5760,7 +5760,7 @@ requirements:
     gesture, no undo step is left, and contacts in the next 300 ms give nothing.
   notes: 'From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). The palm rule: touch is
     then ignored for 300 ms.'
-- id: REQ-DSO-331
+- id: REQ-DSO-407
   title: Every change can be undone
   text: The instrument shall record every change of a setting by touch, knob or key as one named step that can be
     undone and redone.
@@ -5779,7 +5779,7 @@ requirements:
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). A cleared mask or
     reference, Auto setup and Default setup come back too, one step each. Captures, statistics, counts and files do
     not.
-- id: REQ-DSO-332
+- id: REQ-DSO-408
   title: Knob marks
   text: The instrument shall mark every value on its touch layout that a knob turns now with the mark of that knob.
   status: approved
@@ -5796,7 +5796,7 @@ requirements:
     turning each knob changes the marked value and no other.
   notes: 'From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). Three marks: the vertical
     knobs and Level, the horizontal knobs, and Adjust. A mark has no letter, because A is cursor A.'
-- id: REQ-DSO-333
+- id: REQ-DSO-409
   title: Contrast and colour distance floors of the touch layout
   text: The instrument shall meet the contrast and colour distance floors of the touch design in every skin of the
     touch layout.
@@ -5818,7 +5818,7 @@ requirements:
     on the chosen and action fills 4.5; Off and an off channel''s digit, the chosen fill on the drawer, the error
     mark 3; the action fill on the drawer 1.25 with its foot line. The colour-blind floor needs traces drawn by
     software.'
-- id: REQ-DSO-334
+- id: REQ-DSO-410
   title: A reading keeps its size and place
   text: The instrument shall draw a reading of the touch layout at a size and place that do not depend on its
     value.
@@ -5834,7 +5834,7 @@ requirements:
     has every text at the same place and in the same size.
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). The dock has a wide and a
     narrow layout, chosen by which cells exist and not by a value.
-- id: REQ-DSO-335
+- id: REQ-DSO-411
   title: No filled backing on the plot
   text: The instrument shall draw text and marks on the plot of the touch layout without a filled backing.
   status: approved
@@ -5849,7 +5849,7 @@ requirements:
     and their 1 px outline.
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). An outline of 1 px in the
     plot's colour is allowed.
-- id: REQ-DSO-336
+- id: REQ-DSO-412
   title: Every function has a place in the touch layout
   text: The instrument shall give every function of the settings sheets a place in the touch layout.
   status: approved
@@ -5862,7 +5862,7 @@ requirements:
   - test
   verificationCriteria: A test walks the rows of the settings sheets and fails on a row without a place.
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
-- id: REQ-DSO-337
+- id: REQ-DSO-413
   title: A chosen packet is one selection
   text: The instrument shall treat a chosen packet, its bytes and its trace as one selection on the touch layout,
     from which a trigger can be set that names what it matches.
@@ -5879,7 +5879,7 @@ requirements:
     button equals the condition that it sets; a condition that the trigger cannot do is a disabled button with its
     reason.
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
-- id: REQ-DSO-338
+- id: REQ-DSO-414
   title: Measurement table without a limit on rows
   text: The instrument shall put no limit on the rows of the touch layout's measurement table and keep the table in
     sight while a measurement is added.
@@ -5895,7 +5895,7 @@ requirements:
   verificationCriteria: Forty measurements can be added and reached; the picture of adding one shows the table with
     all five figures.
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
-- id: REQ-DSO-339
+- id: REQ-DSO-415
   title: Bounded stream decode
   text: The instrument shall decode a stream in pieces of at most 8,192 edges, report itself alive between pieces
     and mark what it had to leave out.
@@ -5913,7 +5913,7 @@ requirements:
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). A push was bounded in
     samples and not in edges, so that noise on a bus line could hold the engine. The decoder's window is bounded in
     edges as well, since it is decoded again with every piece.
-- id: REQ-DSO-340
+- id: REQ-DSO-416
   title: The touch picture leaves no garbage
   text: The instrument shall draw a steady touch picture with at most one allocation per frame, and work out the
     layout, the hit test and the gestures without allocating.
@@ -5929,7 +5929,7 @@ requirements:
   verificationCriteria: Allocation tests, after warm-up, over every workspace for the picture and over generated
     tracks for the layout, the hit test and the recogniser.
   notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
-- id: REQ-DSO-341
+- id: REQ-DSO-417
   title: Notices have one place and one end
   text: The instrument shall show a notice of the touch layout in the head's notice place, one at a time, and end
     it as the touch design states.
@@ -5949,7 +5949,7 @@ requirements:
     the next change; a refusal with the next input or after 4 s; an offer when it is used or its state is gone; a
     saved file after 4 s; a failed save with the next input or after 10 s; a source change that moved the level
     after 4 s. Progress stands on the key that started the work and not in the head.'
-- id: REQ-DSO-342
+- id: REQ-DSO-418
   title: Web view of a touch scope
   text: The instrument shall offer in the web view of a touch scope the same drawers, names and values as on its
     screen.

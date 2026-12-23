@@ -18,7 +18,7 @@ const unnamed = "Change"
 //     nothing: setting the rows again is not a new change. If the function
 //     panics, its step stays where it was.
 //
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 type List struct {
 	done, undone pile
 	busy         bool // a step's Undo or Redo is running
@@ -27,11 +27,11 @@ type List struct {
 var _ History = (*List)(nil)
 
 // New returns an empty list.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func New() *List { return &List{} }
 
 // Add takes a change that was made, see History.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (l *List) Add(s Step) {
 	if l.busy {
 		return
@@ -49,7 +49,7 @@ func (l *List) Add(s Step) {
 }
 
 // joins says whether s goes on with the newest step.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (l *List) joins(s *Step) bool {
 	if l.done.n == 0 {
 		return false
@@ -63,7 +63,7 @@ func (l *List) joins(s *Step) bool {
 }
 
 // Undo takes the newest step back, see History.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (l *List) Undo() (Step, bool) {
 	if l.busy || l.done.n == 0 {
 		return Step{}, false
@@ -75,7 +75,7 @@ func (l *List) Undo() (Step, bool) {
 }
 
 // Redo does the last undone step again, see History.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (l *List) Redo() (Step, bool) {
 	if l.busy || l.undone.n == 0 {
 		return Step{}, false
@@ -87,7 +87,7 @@ func (l *List) Redo() (Step, bool) {
 }
 
 // BackTo undoes the steps 0 to i of done, see History.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (l *List) BackTo(i int) int {
 	if l.busy || i < 0 || i >= l.done.n {
 		return 0
@@ -99,13 +99,13 @@ func (l *List) BackTo(i int) int {
 }
 
 // Steps are both parts of the list, see History.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (l *List) Steps() (done, undone []Step) {
 	return l.done.all(), l.undone.all()
 }
 
 // run calls a step's function with the list closed to changes.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (l *List) run(f func()) {
 	if f == nil {
 		return
@@ -118,14 +118,14 @@ func (l *List) run(f func()) {
 // pile is one side of the bar "The settings now", the step beside it first.
 // Room that is not used holds no step, so that what a dropped step's functions
 // hold on to is released.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 type pile struct {
 	steps [Limit]Step
 	n     int
 }
 
 // push puts s beside the bar. In a full pile the farthest step falls off.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (p *pile) push(s Step) {
 	p.n = min(p.n+1, Limit)
 	copy(p.steps[1:p.n], p.steps[:])
@@ -133,7 +133,7 @@ func (p *pile) push(s Step) {
 }
 
 // pop takes the step beside the bar; the pile must have one.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (p *pile) pop() Step {
 	s := p.steps[0]
 	copy(p.steps[:], p.steps[1:p.n])
@@ -143,12 +143,12 @@ func (p *pile) pop() Step {
 }
 
 // clear forgets every step.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (p *pile) clear() {
 	clear(p.steps[:p.n])
 	p.n = 0
 }
 
 // all are the steps, without room behind them that an append could write to.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 func (p *pile) all() []Step { return p.steps[:p.n:p.n] }

@@ -6,7 +6,7 @@ import (
 )
 
 // fill builds a busy picture's view: every list has rows, every knob a mark.
-// TRLC-LINKS: REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-416
 func fill(v *View, ids []string) {
 	v.Reset()
 	v.State = State{Workspace: Bus, Drawer: true, On: [4]bool{true, true, true, true}, Extra: true}
@@ -32,7 +32,7 @@ func fill(v *View, ids []string) {
 
 // A view that is filled again for the next picture allocates nothing, and
 // nothing of the last picture is left in it.
-// TRLC-LINKS: REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-416
 func TestAViewIsFilledAgainWithoutGarbage(t *testing.T) {
 	ids := []string{"ch1.vdiv", "ch1.offset", "time.tdiv", "time.trig_pos"}
 	var v View
@@ -50,7 +50,7 @@ func TestAViewIsFilledAgainWithoutGarbage(t *testing.T) {
 }
 
 // A value has the mark of one knob, the last one given; a full table refuses.
-// TRLC-LINKS: REQ-DSO-332, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-408, REQ-DSO-416
 func TestKnobMarks(t *testing.T) {
 	var m KnobMarks
 	if m.Of("time.tdiv") != NoKnob || m.Set("", Adjust) {
@@ -77,7 +77,7 @@ func TestKnobMarks(t *testing.T) {
 
 // Two frames can be compared, and none has room for a slice that LayoutOf
 // would have to allocate.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 func TestAFrameIsComparable(t *testing.T) {
 	var a, b Frame
 	b.Cells[CellTools].Max.X = 1

@@ -17,7 +17,7 @@ import "time"
 //
 // An index that can be absent is a number that counts from 1, 0 being none.
 // A channel is counted from 0, as everywhere in this module.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327, REQ-DSO-328, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-404, REQ-DSO-416
 type View struct {
 	State    State
 	Skin     int           // an index of design.Skins
@@ -51,7 +51,7 @@ type View struct {
 }
 
 // Reset empties v for the next picture and keeps the room of its slices.
-// TRLC-LINKS: REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-416
 func (v *View) Reset() {
 	*v = View{
 		Lines:   v.Lines[:0],
@@ -66,7 +66,7 @@ func (v *View) Reset() {
 }
 
 // RunState is what the acquisition does.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 type RunState uint8
 
 // The run states, in the head's words.
@@ -78,7 +78,7 @@ const (
 )
 
 // Run is the head's run cell.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 type Run struct {
 	State RunState
 	Note  string // the line below: "Record held", "Single", what Busy does
@@ -86,7 +86,7 @@ type Run struct {
 }
 
 // Timebase is the head's time cell.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 type Timebase struct {
 	Div   Value // "time.tdiv"
 	Delay Value // "time.trig_pos", as seconds from the trigger to the centre
@@ -98,7 +98,7 @@ const StripCols = 192
 
 // Memory is the head's memory cell. Its strip is a miniature of the record;
 // the window drawn on it is View.Window and nothing else.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327, REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-404
 type Memory struct {
 	Rate  Value    // samples a second
 	Depth Value    // samples in the record
@@ -107,7 +107,7 @@ type Memory struct {
 
 // Strip is one trace of the miniature: its least and greatest place in each
 // column, in divisions.
-// TRLC-LINKS: REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-404
 type Strip struct {
 	On        bool
 	Ch        int
@@ -116,7 +116,7 @@ type Strip struct {
 }
 
 // Trigger is the trigger that is set, for the head, the tags and the drawer.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type Trigger struct {
 	Type, Mode, Icon string
 	Source           int // the channel
@@ -126,7 +126,7 @@ type Trigger struct {
 
 // Channel is a channel's dock cell, trace and grip. Whether it is on is in
 // State.On, once.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327, REQ-DSO-334
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-410
 type Channel struct {
 	Label    string // the user's name for it; "": none
 	Scale    Value  // V/div
@@ -142,7 +142,7 @@ type Channel struct {
 
 // Extra is the result in the dock cell beside the channels. State.Extra says
 // whether there is one.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 type Extra struct {
 	ID     string // "cursors", "math", "ref1", "bus", "mask", "marker"
 	Badge  string // "B", "R1"
@@ -155,14 +155,14 @@ type Extra struct {
 
 // Labelled is a value with a word of its own. Without a value's ID its place
 // is empty.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type Labelled struct {
 	Label string
 	Value Value
 }
 
 // Line is a trace that is no channel's: maths, a reference.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type Line struct {
 	ID     string // "math", "ref1"
 	Colour string // a token's name
@@ -174,7 +174,7 @@ type Line struct {
 }
 
 // Axis is what a mark measures along.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type Axis uint8
 
 // The axes.
@@ -185,7 +185,7 @@ const (
 
 // Mark is something on the plot that belongs to a value: a cursor and its
 // flag, the ticks of a rise time, the mask's "Failed here", a peak's name.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type Mark struct {
 	ID       string // a grip's target: "cursor.a"; "": it cannot be dragged
 	Text     string // "A", "Rise time"
@@ -197,17 +197,17 @@ type Mark struct {
 }
 
 // UndoStep is a step as the list shows it.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 type UndoStep struct{ Name, From, To string }
 
 // UndoList is the steps of package history, both parts beginning at the bar
 // "The settings now": Done[0] is what Undo takes back, Undone[0] what Redo does
 // again.
-// TRLC-LINKS: REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-407
 type UndoList struct{ Done, Undone []UndoStep }
 
 // CellKind is what a cell of the byte lane is.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 type CellKind uint8
 
 // The kinds of cell.
@@ -221,7 +221,7 @@ const (
 )
 
 // BusCell is a byte or a bit of a packet in the byte lane.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 type BusCell struct {
 	Text string // "51", "W"
 	Kind CellKind
@@ -229,7 +229,7 @@ type BusCell struct {
 }
 
 // BusRow is a packet.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type BusRow struct {
 	Num        int   // in the list of all packets, from 1
 	At         Value // from the record's trigger; choosing a packet moves none
@@ -244,7 +244,7 @@ type BusRow struct {
 
 // BusList is the Bus workspace: packets, bytes and trace are one selection,
 // Chosen.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type BusList struct {
 	Protocol   string // "": no bus is set up
 	Rows       []BusRow
@@ -262,7 +262,7 @@ type BusList struct {
 const HistoryBars = 32
 
 // MeasureRow is a measurement.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type MeasureRow struct {
 	ID                                  string // "meas.1.pkpk"
 	Name                                string // "Peak-peak"
@@ -273,7 +273,7 @@ type MeasureRow struct {
 }
 
 // MeasureTable is the Measure workspace. It has no limit on rows.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type MeasureTable struct {
 	Rows     []MeasureRow
 	Chosen   int // the place in Rows, from 1
@@ -282,14 +282,14 @@ type MeasureTable struct {
 }
 
 // Peak is a line of the spectrum.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type Peak struct {
 	Name             string // "H1", "S1"
 	Frequency, Level Value
 }
 
 // Spectrum is the FFT workspace.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type Spectrum struct {
 	Source       int // the channel
 	Span, Centre Value
@@ -301,7 +301,7 @@ type Spectrum struct {
 }
 
 // MaskPhase is what the mask test does.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type MaskPhase uint8
 
 // The phases.
@@ -314,7 +314,7 @@ const (
 )
 
 // MaskTest is the Mask workspace. Its verdict is in Extra.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 type MaskTest struct {
 	Phase          MaskPhase
 	Channel        int
@@ -330,7 +330,7 @@ type MaskTest struct {
 const maxKnobMarks = 12
 
 // KnobMark says which knob turns the value with that id.
-// TRLC-LINKS: REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-408
 type KnobMark struct {
 	ID   string // a Value's
 	Knob Knob
@@ -338,7 +338,7 @@ type KnobMark struct {
 
 // KnobMarks are the values that a knob turns now. The zero value has none. It
 // is a small table and no map, so that filling it allocates nothing.
-// TRLC-LINKS: REQ-DSO-332, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-408, REQ-DSO-416
 type KnobMarks struct {
 	n     int
 	marks [maxKnobMarks]KnobMark
@@ -347,7 +347,7 @@ type KnobMarks struct {
 // Set gives the value id the mark of knob k, or takes it away (NoKnob). It
 // reports false when the table is full or id is empty: then the value has no
 // mark.
-// TRLC-LINKS: REQ-DSO-332, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-408, REQ-DSO-416
 func (m *KnobMarks) Set(id string, k Knob) bool {
 	if id == "" {
 		return false
@@ -377,7 +377,7 @@ func (m *KnobMarks) Set(id string, k Knob) bool {
 }
 
 // Of is the knob that turns the value id, NoKnob when none does.
-// TRLC-LINKS: REQ-DSO-332, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-408, REQ-DSO-416
 func (m *KnobMarks) Of(id string) Knob {
 	for i := range m.marks[:m.n] {
 		if m.marks[i].ID == id {
@@ -388,5 +388,5 @@ func (m *KnobMarks) Of(id string) Knob {
 }
 
 // All are the marks, in no order; they belong to m.
-// TRLC-LINKS: REQ-DSO-332, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-408, REQ-DSO-416
 func (m *KnobMarks) All() []KnobMark { return m.marks[:m.n] }

@@ -142,7 +142,7 @@ func streamedProtos() map[int]float64 {
 // owner's heartbeat after each decode, and marks what it leaves out. A step
 // decoded all it held at once: 2^18 samples of a 1 MHz square read as PWM
 // were 130,000 frames.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-294, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-294, REQ-DSO-415
 func TestHALDecodedDenseLineBounded(t *testing.T) {
 	protos := streamedProtos()
 	for _, must := range []int{SerPWM, SerMiller, SerQuad, SerOneWire, SerModbus, SerMorse} {
@@ -187,7 +187,7 @@ func TestHALDecodedDenseLineBounded(t *testing.T) {
 // A PWM line 200 times the rate its stream was planned for overflows the
 // transcript of a reader that does not read: the stream ends with its last
 // event a loss, the reader is told why, and nothing more is decoded.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-294, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-294, REQ-DSO-415
 func TestHALDecodedOverflowEndsStream(t *testing.T) {
 	c, st, seen := boundsRig(t, SerPWM, 1000, 1e-6)
 	s := &c.dec
@@ -219,7 +219,7 @@ func TestHALDecodedOverflowEndsStream(t *testing.T) {
 
 // A line too fast for the bus is left out with a loss in the transcript and
 // a word in the mode, and the bus that comes back on it is read again.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func TestHALDecodedDenseLineMarked(t *testing.T) {
 	const sampleS = 5e-6
 	bus, err := synth.Make(synth.Spec{Proto: "modbus"}, 1/sampleS)
@@ -268,7 +268,7 @@ func TestHALDecodedDenseLineMarked(t *testing.T) {
 // shortest feature (the least the stream takes is three and a half), gives
 // the events the decoder gives fed without bounds, and nothing is left out:
 // the bounds are past anything a bus holds.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func TestHALDecodedCleanStreamsUnchanged(t *testing.T) {
 	names := SoftStreamNames()
 	names[SerMIDI] = "midi"
@@ -342,7 +342,7 @@ func TestHALDecodedCleanStreamsUnchanged(t *testing.T) {
 
 // edgesCut counts what the decoders' slicer finds at least, and cuts before
 // the edge past the most.
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-339
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func TestEdgesCut(t *testing.T) {
 	line := []uint8{100, 127, 129, 131, 200, 129, 127, 60, 60, 250}
 	for _, tc := range []struct{ most, end, edges int }{{9, 10, 3}, {3, 10, 3}, {2, 9, 2}, {1, 7, 1}, {0, 3, 0}} {

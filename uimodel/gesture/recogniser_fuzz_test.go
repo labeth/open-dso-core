@@ -32,14 +32,14 @@ type judged struct {
 }
 
 // newJudge is a judge of a new recogniser.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func newJudge(tb testing.TB, strict bool) *judge {
 	tb.Helper()
 	return &judge{tb: tb, strict: strict, down: map[int]*judged{}, open: Cancel}
 }
 
 // report takes a contact before the recogniser's events of it are judged.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (j *judge) report(c Contact, targets []Target) {
 	d := j.down[c.ID]
 	switch {
@@ -56,7 +56,7 @@ func (j *judge) report(c Contact, targets []Target) {
 }
 
 // inside is how far a place is from the plot's edge, negative outside.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func inside(p image.Point, targets []Target) int {
 	for _, t := range targets {
 		if t.Area == Plot {
@@ -68,7 +68,7 @@ func inside(p image.Point, targets []Target) int {
 
 // under says whether a target of an area, and of an id if one is given, is
 // under a place.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func under(p image.Point, targets []Target, area Area, id string) bool {
 	for _, t := range targets {
 		if t.Area == area && (id == "" || t.ID == id) && p.X >= t.R.Min.X && p.X < t.R.Max.X && p.Y >= t.R.Min.Y && p.Y < t.R.Max.Y {
@@ -79,7 +79,7 @@ func under(p image.Point, targets []Target, area Area, id string) bool {
 }
 
 // mayDrag is the rule for one finger.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (j *judge) mayDrag(e Event) bool {
 	if len(j.down) >= CancelContacts {
 		return false
@@ -100,7 +100,7 @@ func (j *judge) mayDrag(e Event) bool {
 }
 
 // mayPinch is D2's four conditions.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (j *judge) mayPinch(e Event) bool {
 	if len(j.down) != 2 {
 		return false
@@ -141,7 +141,7 @@ func (j *judge) mayPinch(e Event) bool {
 }
 
 // events judges what the recogniser said to the last report or tick at now.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (j *judge) events(out []Event, now time.Time) {
 	j.tb.Helper()
 	bad := func(e Event, why string) {
@@ -209,7 +209,7 @@ func (j *judge) events(out []Event, now time.Time) {
 }
 
 // isButton says whether an id of picture is a button's.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func isButton(id string) bool {
 	switch id {
 	case "dock.1", "dock.2", "undo", "less", "more":
@@ -220,7 +220,7 @@ func isButton(id string) bool {
 
 // track plays bytes as a stream of contacts and judges it: the first byte says
 // whether the stream may be broken, then four bytes are a report.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406, REQ-DSO-416
 func track(tb testing.TB, data []byte) (changing int) {
 	tb.Helper()
 	if len(data) == 0 {
@@ -299,7 +299,7 @@ func track(tb testing.TB, data []byte) (changing int) {
 
 // Any track keeps the design's rules, ends at rest and leaves the recogniser as
 // good as new.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406, REQ-DSO-416
 func FuzzFingers(f *testing.F) {
 	f.Add([]byte{0, 3, 0, 0, 10, 3, 30, 0, 10, 3, 30, 0, 10, 2, 0, 0, 10})               // a drag
 	f.Add([]byte{0, 3, 5, 0, 10, 19, 6, 0, 10, 3, 60, 0, 10, 19, 60, 0, 10, 2, 0, 0, 9}) // a pan
@@ -310,7 +310,7 @@ func FuzzFingers(f *testing.F) {
 
 // The same over a fixed set of random tracks, so that every test run covers
 // them, and a look that they do start gestures.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func TestRandomTracks(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(4, 4))
 	starts := 0

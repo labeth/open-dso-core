@@ -46,7 +46,7 @@ func (s *Skin) Colour(name string) (c RGB, ok bool) {
 // whose hardware draws them in fixed ones, bright on black: Day's ground is
 // light, a Dark room is dim, colour-blind traces are other colours. Software
 // draws them then, at the same place (touchui.State.OwnColours).
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-323, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-323, REQ-DSO-402
 func (s *Skin) OwnTraces() bool {
 	m := Modes[s.Mode]
 	return s.CVD || m == "Day" || m == "Dark room"

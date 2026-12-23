@@ -12,7 +12,7 @@ import (
 
 // The benchmark draws every scene onto the page it is given and says whether
 // they were quick enough.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
 func TestRun(t *testing.T) {
 	if testing.Short() {
 		t.Skip("draws a deep record")
@@ -41,7 +41,7 @@ func TestRun(t *testing.T) {
 
 // A display's own back buffer and way to the screen are used, a chosen scene
 // alone is drawn, and Next can end the run.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
 func TestRunOnADisplay(t *testing.T) {
 	back, shown := make([]byte, PageBytes), 0
 	o := Options{
@@ -59,7 +59,7 @@ func TestRunOnADisplay(t *testing.T) {
 
 // The verdict counts the time a picture takes and the slowest ones, and leaves
 // the stress scenes out.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
 func TestFast(t *testing.T) {
 	ok := Times{Picture: 19 * time.Millisecond, Worst: 39 * time.Millisecond}
 	slow := Times{Picture: 21 * time.Millisecond, Worst: 22 * time.Millisecond}

@@ -27,7 +27,7 @@ type hdRig struct {
 	v touchui.View
 }
 
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func newHDRig(t *testing.T) *hdRig {
 	t.Helper()
 	r := &hdRig{viewRig: newViewRig(t)}
@@ -38,14 +38,14 @@ func newHDRig(t *testing.T) *hdRig {
 }
 
 // put shows f and fills the view.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func (r *hdRig) put(f *sample.Frame) *touchui.View {
 	r.show(f)
 	return r.fill()
 }
 
 // fill fills the view of the frame that is shown.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func (r *hdRig) fill() *touchui.View {
 	r.u.Frame = r.f
 	r.c.HDView(&r.v, &r.u)
@@ -53,21 +53,21 @@ func (r *hdRig) fill() *touchui.View {
 }
 
 // open fills the view with a drawer open.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func (r *hdRig) open(id string, page int) *touchui.Drawer {
 	r.u.Drawer, r.u.Page = id, page
 	return &r.fill().Drawer
 }
 
 // workspace goes to workspace w.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func (r *hdRig) workspace(w touchui.Workspace) {
 	press(r.t, r.c, []string{"f1", "f2", "f3", "f4", "f5"}[w])
 	r.clk.advance(3 * time.Second)
 }
 
 // values walks v and gives every touchui.Value in it, with where it is.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func values(v *touchui.View) map[string][]touchui.Value {
 	out := map[string][]touchui.Value{}
 	var walk func(x reflect.Value)
@@ -98,7 +98,7 @@ func values(v *touchui.View) map[string][]touchui.Value {
 }
 
 // same reports whether two values say the same, NaN being NaN.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func same(a, b touchui.Value) bool {
 	if math.IsNaN(a.V) && math.IsNaN(b.V) {
 		a.V, b.V = 0, 0
@@ -108,7 +108,7 @@ func same(a, b touchui.Value) bool {
 
 // checkView holds the rules that every view keeps: T3, T4, T7, T10, unique
 // marks and results.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327, REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-408
 func checkView(t *testing.T, name string, v *touchui.View) {
 	t.Helper()
 	for id, l := range values(v) {
@@ -164,7 +164,7 @@ func checkView(t *testing.T, name string, v *touchui.View) {
 // Every settings row of the sheets has one place in a drawer, on a scope of
 // two, three and four channels, with a boot choice and without; no place is
 // for a row there is not, and each drawer has the room.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func TestHDEveryRowHasOnePlace(t *testing.T) {
 	count := map[string]int{}
 	for i := range hdPlaces {
@@ -211,7 +211,7 @@ func TestHDEveryRowHasOnePlace(t *testing.T) {
 // In every context a drawer page fits, keeps its slots, has the page row last
 // and says why a control cannot be used; every row in use is to be had, and
 // no control is both named by a missing row and shown.
-// TRLC-LINKS: REQ-DSO-336, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-412, REQ-DSO-403
 func TestHDDrawersInEveryContext(t *testing.T) {
 	pages := 0
 	for _, x := range reachContexts() {
@@ -254,7 +254,7 @@ func TestHDDrawersInEveryContext(t *testing.T) {
 }
 
 // checkDrawer holds the rules of one drawer page.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func checkDrawer(t *testing.T, d *touchui.Drawer, found map[string]bool) {
 	t.Helper()
 	if d.Title == "" || d.Colour == "" || d.Page < 1 || d.Page > d.Pages {
@@ -312,7 +312,7 @@ func checkDrawer(t *testing.T, d *touchui.Drawer, found map[string]bool) {
 
 // The words of section 10 that are not to be used are in no drawer, in no
 // context.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func TestHDWords(t *testing.T) {
 	not := []string{
 		"Pk-pk", "P-P", "Rise", "Least", "Most", "Width", "Level", "Reset 24", "Zero counts", "Test on",
@@ -344,7 +344,7 @@ func TestHDWords(t *testing.T) {
 // The buttons do what they say: a channel's last button switches it off and
 // on, the position goes to zero, the delay to the centre and the left, maths,
 // cursors and the zoom go off.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func TestHDButtons(t *testing.T) {
 	r := newHDRig(t)
 	r.put(toneFrame(""))
@@ -409,7 +409,7 @@ func TestHDButtons(t *testing.T) {
 }
 
 // rowsOf are a drawer page's rows and labels, in order, without empty places.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func rowsOf(d *touchui.Drawer) (out []string) {
 	for _, ct := range d.Rows {
 		if ct.Kind != touchui.More && (ct.Row != "" || ct.Label != "") {
@@ -420,7 +420,7 @@ func rowsOf(d *touchui.Drawer) (out []string) {
 }
 
 // The trigger drawer's rows for each type.
-// TRLC-LINKS: REQ-DSO-336, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-412, REQ-DSO-403
 func TestHDTriggerDrawerRows(t *testing.T) {
 	first := []string{"trig.type", "trig.edge", "trig.edge", "trig.level", "trig.mode", "trig.force"}
 	second := map[string][]string{
@@ -458,7 +458,7 @@ func TestHDTriggerDrawerRows(t *testing.T) {
 
 // Every protocol has its lines and its speed in the same places; the list
 // drawers hold each choice once, and a choice there is the row's value.
-// TRLC-LINKS: REQ-DSO-336
+// TRLC-LINKS: REQ-DSO-412
 func TestHDBusDrawerRows(t *testing.T) {
 	r := newHDRig(t)
 	r.put(toneFrame(""))
@@ -514,7 +514,7 @@ func TestHDBusDrawerRows(t *testing.T) {
 // T5: the head, the trigger drawer and the type list state the trigger that
 // is set, for every type, slope, mode and source of a scope that has them
 // all.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDHeadStatesTheTriggerSet(t *testing.T) {
 	c, m, _ := halRig(t, 4)
 	nodes := map[hal.TrigNode]hal.NodeCaps{}
@@ -569,7 +569,7 @@ func TestHDHeadStatesTheTriggerSet(t *testing.T) {
 
 // An armed bus trigger is the trigger in the head; the edge's level and
 // source are not.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDBusTriggerInTheHead(t *testing.T) {
 	r := newHDRig(t)
 	r.put(toneFrame(""))
@@ -585,7 +585,7 @@ func TestHDBusTriggerInTheHead(t *testing.T) {
 }
 
 // The knob table of section 8, for every workspace and state in it.
-// TRLC-LINKS: REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-408
 func TestHDKnobTable(t *testing.T) {
 	const vert, horz, adj = touchui.Vertical, touchui.Horizontal, touchui.Adjust
 	base := func(id ...string) map[string]touchui.Knob {
@@ -658,7 +658,7 @@ func TestHDKnobTable(t *testing.T) {
 // Bus: the chosen packet carries Adjust's mark, with setup open the speed.
 // The vertical knobs' marks are the selected channel's, in Mask the tested
 // one's. A value given to Adjust that has a knob keeps it in the head.
-// TRLC-LINKS: REQ-DSO-332
+// TRLC-LINKS: REQ-DSO-408
 func TestHDKnobMarksMove(t *testing.T) {
 	r := newHDRig(t)
 	r.workspace(touchui.Bus)
@@ -697,7 +697,7 @@ func TestHDKnobMarksMove(t *testing.T) {
 
 // T2: choosing another packet, a cursor or a zoom window moves neither the
 // trigger's place nor any time of the list.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDListTimesStandStill(t *testing.T) {
 	r := newHDRig(t)
 	r.workspace(touchui.Bus)
@@ -752,7 +752,7 @@ func TestHDListTimesStandStill(t *testing.T) {
 
 // A list that stands on packets of an older record gives them no time on the
 // drawn one, and marks what it has as old.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDOldAnalysisIsMarked(t *testing.T) {
 	r := newHDRig(t)
 	r.workspace(touchui.Bus)
@@ -776,7 +776,7 @@ func TestHDOldAnalysisIsMarked(t *testing.T) {
 
 // T3 and T9 for the Measure table: its values are the dock's and the
 // drawer's, each number once a record.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDOneSourcePerReading(t *testing.T) {
 	r := newHDRig(t)
 	r.workspace(touchui.Measure)
@@ -820,7 +820,7 @@ func TestHDOneSourcePerReading(t *testing.T) {
 
 // T10: what cannot be measured says why and gives no number: no record, a
 // channel that is off, no signal, a clipped one, an overview.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDNoAnswerSaysWhy(t *testing.T) {
 	r := newHDRig(t)
 	reads := func() [2]touchui.Value { return r.fill().Channels[0].Readings }
@@ -861,7 +861,7 @@ func TestHDNoAnswerSaysWhy(t *testing.T) {
 }
 
 // A 12-bit trace clips at its own rails, inside the 8-bit view's.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDClipsAtTheFormatsRails(t *testing.T) {
 	for _, x := range []struct {
 		lo, hi uint8
@@ -880,7 +880,7 @@ func TestHDClipsAtTheFormatsRails(t *testing.T) {
 
 // T4 and the run cell: stopped, running, waiting and busy, with their notes;
 // the readings are old exactly while the traces are.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func TestHDRunCell(t *testing.T) {
 	r := newHDRig(t)
 	check := func(name string, st touchui.RunState, note string, stale bool) {
@@ -930,7 +930,7 @@ func TestHDRunCell(t *testing.T) {
 
 // T7: maths and each reference that is On has a trace and a cell of its
 // colour; the workspace's result comes first, and what was chosen after it.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func TestHDWhatIsOnHasACell(t *testing.T) {
 	r := newHDRig(t)
 	r.put(toneFrame(""))
@@ -989,7 +989,7 @@ func TestHDWhatIsOnHasACell(t *testing.T) {
 
 // A reference lies on the trace it was stored from, and keeps its volts when
 // the live scale changes.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDReferenceKeepsItsVolts(t *testing.T) {
 	r := newHDRig(t)
 	r.put(toneFrame(""))
@@ -1017,7 +1017,7 @@ func TestHDReferenceKeepsItsVolts(t *testing.T) {
 }
 
 // T9: the mask's word comes from the counts beside it.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDMaskVerdict(t *testing.T) {
 	r := newHDRig(t)
 	r.workspace(touchui.Mask)
@@ -1059,7 +1059,7 @@ func TestHDMaskVerdict(t *testing.T) {
 }
 
 // The FFT's levels, peaks and marker are the panel's spectrum's.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDSpectrum(t *testing.T) {
 	r := newHDRig(t)
 	r.workspace(touchui.FFT)
@@ -1092,7 +1092,7 @@ func TestHDSpectrum(t *testing.T) {
 
 // The strip's window is the part of the record that is drawn; it is cut with
 // the divisions a drawer leaves in sight, and the zoom's window lies in it.
-// TRLC-LINKS: REQ-DSO-328
+// TRLC-LINKS: REQ-DSO-404
 func TestHDWindow(t *testing.T) {
 	r := newHDRig(t)
 	f := toneFrame("")
@@ -1135,7 +1135,7 @@ func TestHDWindow(t *testing.T) {
 
 // Notices: each ends in its time or with an input, a refusal stands over an
 // offer and an offer over a report, and the panel's own words are shown.
-// TRLC-LINKS: REQ-DSO-341
+// TRLC-LINKS: REQ-DSO-417
 func TestHDNotices(t *testing.T) {
 	now := time.Unix(1000, 0)
 	for a := HDChange; a < hdNoticeKinds; a++ {
@@ -1203,11 +1203,11 @@ type fakeHistory struct {
 	done, undone []history.Step
 }
 
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func (h *fakeHistory) Steps() (done, undone []history.Step) { return h.done, h.undone }
 
 // The undo list names the steps as the history does, newest first as it is.
-// TRLC-LINKS: REQ-DSO-325
+// TRLC-LINKS: REQ-DSO-401
 func TestHDUndoList(t *testing.T) {
 	r := newHDRig(t)
 	r.u.History = &fakeHistory{
@@ -1222,7 +1222,7 @@ func TestHDUndoList(t *testing.T) {
 // The delay is the time from the trigger to the centre, and a second view is
 // the first again in every state: random settings, with the kept figures and
 // without, give one view.
-// TRLC-LINKS: REQ-DSO-327, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
 func TestHDKeptFiguresAreTheFigures(t *testing.T) {
 	r := newHDRig(t)
 	r.put(toneFrame(""))
@@ -1297,7 +1297,7 @@ func TestHDKeptFiguresAreTheFigures(t *testing.T) {
 
 // A second view of an unchanged state allocates nothing, in every workspace
 // with every drawer: on a HAL scope's controller and on the software one's.
-// TRLC-LINKS: REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-416
 func TestHDViewAllocatesNothing(t *testing.T) {
 	r := newHDRig(t)
 	set(t, r.c, "bus.protocol", "UART")
@@ -1329,7 +1329,7 @@ func TestHDViewAllocatesNothing(t *testing.T) {
 // The view is filled while captures are analysed and settings change on other
 // goroutines, as on the scope: nothing is read without its lock, and each
 // view keeps the rules.
-// TRLC-LINKS: REQ-DSO-327
+// TRLC-LINKS: REQ-DSO-403
 func TestHDViewBesideTheAnalysis(t *testing.T) {
 	r := newHDRig(t)
 	set(t, r.c, "bus.protocol", "UART")

@@ -23,7 +23,7 @@ var (
 
 // picture lists its targets; with drawer the plot is narrow and a row of
 // buttons stands beside it.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func picture(drawer bool) []Target {
 	plot := plotR
 	t := []Target{
@@ -68,25 +68,25 @@ type rig struct {
 }
 
 // play is a fresh rig.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func play(t *testing.T) *rig {
 	t.Helper()
 	return &rig{t: t, g: New(), targets: picture(false), now: time.Unix(1000, 0)}
 }
 
 // send reports one contact now.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (r *rig) send(id, x, y int, down bool) {
 	r.at[id] = image.Pt(x, y)
 	r.got = r.g.Contact(Contact{ID: id, At: r.at[id], Down: down, T: r.now}, r.targets, r.got)
 }
 
 // down reports a finger at a place.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (r *rig) down(id, x, y int) { r.send(id, x, y, true) }
 
 // lift takes fingers off one after the other.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (r *rig) lift(ids ...int) {
 	for _, id := range ids {
 		r.send(id, r.at[id].X, r.at[id].Y, false)
@@ -94,7 +94,7 @@ func (r *rig) lift(ids ...int) {
 }
 
 // wait lets ms pass.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (r *rig) wait(ms int) {
 	for ; ms > 0; ms -= 10 {
 		r.now = r.now.Add(time.Duration(min(ms, 10)) * time.Millisecond)
@@ -103,7 +103,7 @@ func (r *rig) wait(ms int) {
 }
 
 // slide moves fingers together by dx, dy each, in steps of 10 ms.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (r *rig) slide(steps int, by map[int]image.Point) {
 	from := r.at
 	for s := 1; s <= steps; s++ {
@@ -118,7 +118,7 @@ func (r *rig) slide(steps int, by map[int]image.Point) {
 }
 
 // tap is a finger down for 60 ms.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (r *rig) tap(id, x, y int) {
 	r.down(id, x, y)
 	r.wait(60)
@@ -126,7 +126,7 @@ func (r *rig) tap(id, x, y int) {
 }
 
 // kinds are the events so far, runs of Drag and Pinch as one, and forgets them.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (r *rig) kinds() []Kind {
 	var k []Kind
 	for _, e := range r.got {
@@ -140,7 +140,7 @@ func (r *rig) kinds() []Kind {
 }
 
 // want compares the events since the last call.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (r *rig) want(k ...Kind) {
 	r.t.Helper()
 	if got := r.kinds(); !slices.Equal(got, k) {
@@ -149,7 +149,7 @@ func (r *rig) want(k ...Kind) {
 }
 
 // target checks the target of every event so far.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (r *rig) target(id string) {
 	r.t.Helper()
 	if len(r.got) == 0 {
@@ -163,11 +163,11 @@ func (r *rig) target(id string) {
 }
 
 // way is a way, short for the tables.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func way(x, y int) image.Point { return image.Pt(x, y) }
 
 // The named test cases of the design's slice 4, one finger.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestOneFinger(t *testing.T) {
 	t.Run("jitter-is-a-tap", func(t *testing.T) {
 		for _, p := range []image.Point{{400, 100}, {400, selectedY}, {400, otherY}, {50, 150}} {
@@ -362,7 +362,7 @@ func TestOneFinger(t *testing.T) {
 const DoubleTapWithinMs = int(DoubleTapWithin / time.Millisecond)
 
 // The named test cases of the design's slice 4, two fingers and more.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func TestMoreFingers(t *testing.T) {
 	t.Run("two-resting-contacts", func(t *testing.T) {
 		tremble := []image.Point{{6, 0}, {0, 6}, {-6, 0}, {0, -6}, {4, 4}, {-4, -4}, {0, 0}, {4, -4}}
@@ -656,7 +656,7 @@ func TestMoreFingers(t *testing.T) {
 
 // A track is judged by the finger that makes it, not by the order in which the
 // two fingers' reports come: in a fast pan one is a whole step ahead.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestAFastPanIsNoSpread(t *testing.T) {
 	for _, step := range []int{10, 14, 20, 40, 70, 120} {
 		for _, dir := range []int{-1, 1} {
@@ -692,7 +692,7 @@ func TestAFastPanIsNoSpread(t *testing.T) {
 
 // Fingers that turn about each other, and one that drags the other along, are
 // no gesture.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestAnUnclearPairStartsNothing(t *testing.T) {
 	r := play(t)
 	r.down(0, 300, selectedY)
@@ -715,7 +715,7 @@ func TestAnUnclearPairStartsNothing(t *testing.T) {
 
 // A quick pinch may start a drag before the second finger lands. The drag is
 // taken back and the two are a pair.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestASecondFingerInTimeEndsTheDrag(t *testing.T) {
 	for y, drag := range map[int]bool{selectedY: true, 100: false} {
 		r := play(t)
@@ -740,7 +740,7 @@ func TestASecondFingerInTimeEndsTheDrag(t *testing.T) {
 
 // Trembling up to the 6.5 px of the unit check is a tap or a rest, for as long
 // as it lasts, wherever the finger lies.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestTremblingIsNoDrag(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(4, 1))
 	for _, p := range []image.Point{{40, 150}, {400, selectedY}, {400, otherY}, {400, 100}} {
@@ -760,7 +760,7 @@ func TestTremblingIsNoDrag(t *testing.T) {
 }
 
 // A grip may be held as long as one likes before it moves.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestAGripWaitsForItsDrag(t *testing.T) {
 	r := play(t)
 	r.down(0, 40, 150)
@@ -773,7 +773,7 @@ func TestAGripWaitsForItsDrag(t *testing.T) {
 
 // A contact that lands and lifts in one report is no finger: no button acts, no
 // trace is selected.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestAContactWithinOneReport(t *testing.T) {
 	r := play(t)
 	r.down(0, 100, 560)
@@ -789,7 +789,7 @@ func TestAContactWithinOneReport(t *testing.T) {
 
 // A contact whose end never comes is given up after ten seconds of silence.
 // What it did stays, and it no longer blocks holds, pairs or the screen.
-// TRLC-LINKS: REQ-DSO-329, REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func TestALostEndTimesOut(t *testing.T) {
 	t.Run("drag", func(t *testing.T) {
 		r := play(t)
@@ -842,7 +842,7 @@ func TestALostEndTimesOut(t *testing.T) {
 // A contact number is used again by another finger: after its end at once, and
 // without one when it is far away after a silence. A finger that swipes and
 // loses reports stays one finger.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestSlotReuse(t *testing.T) {
 	r := play(t)
 	r.tap(0, 400, selectedY)
@@ -885,7 +885,7 @@ func TestSlotReuse(t *testing.T) {
 
 // Late and doubled reports: an older place is not taken, an end always is, and
 // a move after the end is no new finger.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestReportsOutOfOrder(t *testing.T) {
 	r := play(t)
 	at := func(ms int) time.Time { return r.now.Add(time.Duration(ms) * time.Millisecond) }
@@ -914,7 +914,7 @@ func TestReportsOutOfOrder(t *testing.T) {
 }
 
 // All reports of a track at one instant: whatever is dragged, it ends.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestEqualTimes(t *testing.T) {
 	r := play(t)
 	r.down(0, 40, 150)
@@ -925,7 +925,7 @@ func TestEqualTimes(t *testing.T) {
 }
 
 // A clock that is set back does not stop touch, and times go on from there.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestAClockSetBack(t *testing.T) {
 	r := play(t)
 	r.tap(0, 400, 200)
@@ -951,7 +951,7 @@ func TestAClockSetBack(t *testing.T) {
 // A cable that brushes over the plot in any direction, at any speed, from
 // anywhere but a grip or the selected trace changes nothing, even where it
 // crosses them, and even if reports of it are missing.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestACableBrush(t *testing.T) {
 	for _, gap := range []int{10, 20, 60, 200} {
 		for _, steps := range []int{2, 3, 5, 9, 40} {
@@ -985,7 +985,7 @@ func TestACableBrush(t *testing.T) {
 
 // A palm: many contacts in one report, or one after the other within a moment,
 // on the plot, the dock or both, trembling, sliding and lifting in any order.
-// TRLC-LINKS: REQ-DSO-330
+// TRLC-LINKS: REQ-DSO-406
 func TestAPalm(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(4, 2))
 	for n := 3; n <= maxFingers; n++ {
@@ -1031,7 +1031,7 @@ func TestAPalm(t *testing.T) {
 // A drawer opens while fingers are down. What is under way goes on and ends,
 // nothing in the drawer is hit by a finger that landed before it, and a plot
 // that has gone from under a finger gives no tap.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestADrawerOpensUnderFingers(t *testing.T) {
 	r := play(t)
 	r.down(0, 850, selectedY) // drags where the drawer will be
@@ -1075,7 +1075,7 @@ func TestADrawerOpensUnderFingers(t *testing.T) {
 
 // A button acts on release anywhere inside it, trembling over its border or
 // not, and is left 7 px outside.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestAButtonsBorder(t *testing.T) {
 	for off, want := range map[int]Kind{0: Tap, 6: Tap, 7: Cancel, 30: Cancel} {
 		r := play(t)
@@ -1091,7 +1091,7 @@ func TestAButtonsBorder(t *testing.T) {
 
 // Quick taps on a button are so many Taps, on a list's row or a grip too, and
 // taps on two traces select one after the other.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestQuickTapsAreNotDouble(t *testing.T) {
 	r := play(t)
 	for _, p := range [][2]image.Point{
@@ -1134,7 +1134,7 @@ func TestQuickTapsAreNotDouble(t *testing.T) {
 
 // Numbers that are no slot, no targets at all and places off every target do
 // nothing and break nothing.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func TestOddContacts(t *testing.T) {
 	r := play(t)
 	for _, id := range []int{-1, maxFingers, math.MaxInt, math.MinInt} {
@@ -1161,7 +1161,7 @@ func TestOddContacts(t *testing.T) {
 }
 
 // The recogniser allocates nothing while out has room.
-// TRLC-LINKS: REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-416
 func TestNoAllocation(t *testing.T) {
 	targets, g, out := picture(true), New(), make([]Event, 0, 64)
 	rnd := rand.New(rand.NewPCG(4, 3))
@@ -1203,7 +1203,7 @@ func TestNoAllocation(t *testing.T) {
 }
 
 // name of a kind, for the messages of a failed test.
-// TRLC-LINKS: REQ-DSO-329
+// TRLC-LINKS: REQ-DSO-405
 func (k Kind) name() string {
 	names := [...]string{"Press", "Tap", "DoubleTap", "Hold", "DragStart", "Drag", "DragEnd", "PinchStart", "Pinch", "PinchEnd", "Cancel"}
 	if int(k) < len(names) {

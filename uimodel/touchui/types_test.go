@@ -13,7 +13,7 @@ import (
 // What nobody has set is the design's default: a squeezed drawer, nothing
 // claimed of the board, traces by the FPGA, no knob's mark, a value that is
 // there and fresh.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-326
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402
 func TestZeroValuesAreTheDefaults(t *testing.T) {
 	var v View
 	if v.State.Fit != Squeezed {
@@ -40,7 +40,7 @@ func TestZeroValuesAreTheDefaults(t *testing.T) {
 
 // A State can be compared and be a map's key, so that a caller may keep the
 // Frame of the state it had.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-340
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 func TestAStateIsComparable(t *testing.T) {
 	a := State{On: [4]bool{true}}
 	b := a
@@ -58,7 +58,7 @@ func TestAStateIsComparable(t *testing.T) {
 
 // The contracts lean on nothing of this module, so that the panel, the
 // renderer and a board can all use them.
-// TRLC-LINKS: REQ-DSO-325, REQ-DSO-329, REQ-DSO-331
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-407
 func TestTheContractsImportNoOtherPackage(t *testing.T) {
 	for _, dir := range []string{".", "../gesture", "../history"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
