@@ -69,6 +69,7 @@ func DrawersCatalogue(t *testing.T, h http.Handler, ui *panel.Controller, states
 			if err := json.Unmarshal(body, &x.served); err != nil {
 				t.Fatalf("/api/drawers: %d %v", rec.Code, err)
 			}
+			x.served.Drawers = slices.DeleteFunc(x.served.Drawers, func(d uimodel.Drawer) bool { return d.ID == "screen" }) // the page's alone
 			for _, d := range x.served.Drawers {
 				for n := range d.Pages {
 					x.screen = append(x.screen, screenDrawer(ui, d.ID, n+1))
@@ -119,6 +120,9 @@ func DrawersCatalogue(t *testing.T, h http.Handler, ui *panel.Controller, states
 			}
 		}
 		for key := range left {
+			if strings.HasPrefix(key, "screen/") {
+				continue
+			}
 			t.Errorf("state %d: the page has %s, the screen has not", i, key)
 		}
 	}

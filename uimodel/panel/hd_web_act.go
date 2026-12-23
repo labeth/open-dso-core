@@ -68,6 +68,9 @@ func (p *TouchPage) use(call *uimodel.DrawerCall) (step *uimodel.DrawerStep, swe
 	default:
 		return nil, false, fmt.Errorf("no operation %q", call.Op)
 	}
+	if scr, ok := p.sw.(hdScreenPage); ok && call.Drawer == hdDrawScreen {
+		return nil, false, scr.useScreen(call)
+	}
 	var ct touchui.Control
 	var name, from string
 	do := func(h *hdFill) error {

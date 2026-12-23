@@ -23,7 +23,8 @@ import (
 // changes goes through the rows' own setters on the panel's goroutine.
 //
 // What differs from the screen: every page of every drawer is there at once,
-// so a page row is not; a list drawer (Trigger type, Protocol, Layer) stands
+// so a page row is not; the last drawer is what fingers do on the screen
+// besides (hd_web_screen.go); a list drawer (Trigger type, Protocol, Layer) stands
 // in the row that opens it; which reference is shown is the page's own; Focus
 // and Lock touch belong to the screen and need HDSwitches.
 
@@ -87,6 +88,9 @@ func (p *TouchPage) drawers(reference int) (out uimodel.Drawers) {
 		p.c.frameFn(fill)
 	} else {
 		fill(nil)
+	}
+	if scr, ok := p.sw.(hdScreenPage); ok {
+		out.Drawers = append(out.Drawers, scr.screenDrawer())
 	}
 	done, undone := p.hist.Steps()
 	out.Done, out.Undone = webSteps(done), webSteps(undone)
