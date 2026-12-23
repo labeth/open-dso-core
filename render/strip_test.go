@@ -466,6 +466,7 @@ func TestCursorTagsStayInThePlot(t *testing.T) {
 			}
 			for h.CurSel = range 2 {
 				h.CurX[h.CurSel], h.CurX[1-h.CurSel] = float64(px)/float64(m.W-1), 0.5
+				render.ResetShellHold() // the readings' corner held over from another picture
 				for range 2 {
 					render.Render(page, s.Frame, *h, true)
 				}
