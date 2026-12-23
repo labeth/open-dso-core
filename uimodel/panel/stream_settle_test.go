@@ -247,7 +247,7 @@ func TestSettledDecodeWantsALaterCapture(t *testing.T) {
 		case d < streamSettle+60*time.Millisecond:
 			return 2
 		default:
-			return 3 + uint64((d-streamSettle)/(20*time.Millisecond)) //nolint:gosec // G115: past the case above, positive
+			return 3 + uint64((d-streamSettle)/(20*time.Millisecond))
 		}
 	}
 	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(&sample.Frame{Seq: seq()}) })
