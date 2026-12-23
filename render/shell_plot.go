@@ -443,6 +443,7 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		zeroOK[ch] = true
 	}
 	marks := trigMarks(p, hud, g, tx, ly)
+	sides := openMargins(sf, g)
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
 		if !zeroOK[ch] {
 			continue
@@ -470,15 +471,20 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 			}
 		}
 		marks[2+ch] = image.Rect(bx, y-8, bx+bw, y+8)
-		fillRect(sf, bx, y-8, bw, 16, chanColor(ch))
-		UITextMid(sf, bx+bw/2, textY(fSansB, y-8, 16), chanDigits[ch], cBadgeInk, fSansB)
+		fillRect(sides[axisSide(ch)], bx, y-8, bw, 16, chanColor(ch))
+		UITextMid(sides[axisSide(ch)], bx+bw/2, textY(fSansB, y-8, 16), chanDigits[ch], cBadgeInk, fSansB)
 	}
 	drawRuler(sf, p, f, hud, g, &marks, over)
 	if !bus && !g.focus {
 		for ch := range min(hud.numChans(), 2) {
 			if zeroOK[ch] {
-				drawAxisNumbers(sf, p, hud, g, ch, zero, zeroOK, divOf, over)
+				drawAxisNumbers(sides[axisSide(ch)], p, hud, g, ch, zero, zeroOK, divOf, over)
 			}
+		}
+	}
+	for _, c := range sides {
+		if t, ok := c.(*tape); ok {
+			t.close() // never bad: a few badges and numbers, and nothing read
 		}
 	}
 	for _, b := range marks {
@@ -490,6 +496,23 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 			UITextMid(sf, b.Min.X+6, textY(fSansB, b.Min.Y, b.Dy()), "T", cBadgeInk, fSansB)
 		}
 	}
+}
+
+// openMargins are the canvases of the plot's left and right margin, each a
+// strip of the page on the plot's ground; sf itself where there is none.
+// TRLC-LINKS: REQ-DSO-021
+func openMargins(sf Canvas, g shellGeo) [2]Canvas {
+	sides := [2]Canvas{sf, sf}
+	if g.focus { // no margins
+		return sides
+	}
+	for i, r := range [2]image.Rectangle{image.Rect(0, g.cvT, g.gx, g.cvB), image.Rect(g.gx+g.gw, g.cvT, g.wsW, g.cvB)} {
+		if t := openStrip(sf, stLeft+stripKind(i), r); t != nil {
+			fillRect(t, r.Min.X, r.Min.Y, r.Dx(), r.Dy(), cPlot)
+			sides[i] = t
+		}
+	}
+	return sides
 }
 
 var chanDigits = [MaxChans]string{"1", "2", "3", "4"}
@@ -983,7 +1006,13 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	cols := navColumns(f, valid, w)
 	pending := shellPending(hud)
 	top, bot := t+4, b-5
-	yOf := func(v uint8) int { return bot - int(v)*(bot-top)/255 }
+	var yOf [256]int16 // a code's row
+	for v := range yOf {
+		yOf[v] = int16(bot - v*(bot-top)/255) //nolint:gosec // a screen's row
+	}
+	sc := getSpanScratch()
+	defer spanScratchPool.Put(sc)
+	tops, bots := sc.top[:w], sc.bot[:w]
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
 		if !hud.shown(ch) || cols.n == 0 || len(cols.lo[ch]) < w {
 			continue
@@ -992,18 +1021,16 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		if pending { // the record is from before the trigger armed: dimmed with its traces
 			in, out = navPend[ch%len(navPend)], navPendOut[ch%len(navPendOut)]
 		}
-		lo, hi := cols.lo[ch], cols.hi[ch]
-		for x := range w {
-			c := out
-			if x >= a && x <= e {
-				c = in
-			}
-			top, low := hi[x], lo[x]
-			if x > 0 { // an edge between two columns joins them
-				top, low = max(top, lo[x-1]), min(low, hi[x-1])
-			}
-			vline(sf, x, yOf(top), yOf(low), c)
+		lo, hi := cols.lo[ch][:w], cols.hi[ch][:w]
+		pt, pl := hi[0], lo[0]
+		for x, h := range hi { // an edge between two columns joins them
+			l := lo[x]
+			tops[x], bots[x] = yOf[max(h, pl)], yOf[min(l, pt)]
+			pt, pl = h, l
 		}
+		fillSpansFrom(sf, 0, tops[:a], bots[:a], out)
+		fillSpansFrom(sf, a, tops[a:e+1], bots[a:e+1], in)
+		fillSpansFrom(sf, e+1, tops[e+1:], bots[e+1:], out)
 	}
 	strokeRect(sf, a, t, e-a+1, h, cNavEdge)
 	for _, x := range [2]int{a, e} {
@@ -1074,20 +1101,50 @@ func navColumns(f *sample.Frame, valid, w int) *navCols {
 			c.lo[ch], c.hi[ch] = make([]uint8, w), make([]uint8, w)
 		}
 		lo, hi := c.lo[ch][:w], c.hi[ch][:w]
-		for x := range w {
-			i0, i1 := x*valid/w, (x+1)*valid/w
-			i1 = max(i1, i0+1)
-			st := max(1, (i1-i0)/navStride)
-			mn, mx := codes[i0], codes[i0]
-			for i := i0; i < i1; i += st {
-				v := codes[i]
-				mn, mx = min(mn, v), max(mx, v)
-			}
-			lo[x], hi[x] = mn, mx
-		}
+		navScan(codes[:valid], lo, hi)
 		c.lo[ch], c.hi[ch] = lo, hi
 	}
 	return c
+}
+
+// navScan is the lowest and highest code of each of len(lo) equal stretches
+// of codes (not empty), read at navStride samples or more: every sample of a
+// short stretch, on the vector unit where there is one.
+// TRLC-LINKS: REQ-DSO-021
+func navScan(codes, lo, hi []uint8) {
+	w := len(lo)
+	hi = hi[:w]
+	at := steps(len(codes), w)
+	if (at.q+1)/navStride <= 1 {
+		idx, ok := spanIdxPool.Get().(*spanIdx)
+		if !ok {
+			idx = new(spanIdx)
+		}
+		from, to := idx.lo[:w], idx.hi[:w]
+		for x := range from {
+			i0 := at.v
+			at.next()
+			from[x], to[x] = int32(i0), int32(max(at.v-1, i0)) //nolint:gosec // a record's length fits int32
+		}
+		dsp.MinMax8Spans(codes, from, to, lo, hi)
+		spanIdxPool.Put(idx)
+		return
+	}
+	for x := range lo {
+		i0 := at.v
+		at.next()
+		s := codes[i0:at.v]
+		st := len(s) / navStride
+		mn, mx := s[0], s[0]
+		for i := st; i < len(s); i += st {
+			if v := s[i]; v < mn {
+				mn = v
+			} else if v > mx {
+				mx = v
+			}
+		}
+		lo[x], hi[x] = mn, mx
+	}
 }
 
 // fftDivs are the spectrum's divisions of 10 dB.

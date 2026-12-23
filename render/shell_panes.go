@@ -3,6 +3,7 @@
 package render
 
 import (
+	"image"
 	"slices"
 	"strings"
 
@@ -24,6 +25,17 @@ const shFactsW = 225
 type tableCol struct {
 	x     int
 	right bool
+}
+
+// drawPaneStrip is drawShellPane, a table as a strip of the page: SPECTRUM's
+// pane and SOUND's plot the record.
+// TRLC-LINKS: REQ-DSO-211
+func drawPaneStrip(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
+	if hud.UI.Spec != nil || hud.UI.Sound != nil {
+		drawShellPane(sf, f, hud, g)
+		return
+	}
+	drawStrip(sf, stPane, image.Rect(0, g.paneT, g.wsW, g.paneB), func(sf Canvas) { drawShellPane(sf, f, hud, g) })
 }
 
 // drawShellPane draws the view's data pane.

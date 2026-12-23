@@ -4,6 +4,7 @@ package render
 
 import (
 	"cmp"
+	"image"
 	"math"
 	"strings"
 	"sync"
@@ -388,7 +389,14 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 	ui := &hud.UI
 	g := shellLayout(sm, f, hud)
 	shellFocusShown.Store(g.focus)
-	sf.Fill(cPlot)
+	keepStrips(sf)
+	W, foot := g.m.W, image.Rect(0, g.footT, g.m.W, g.footT+shFootH)
+	switch {
+	case g.focus:
+		sf.Fill(cPlot)
+	case ui.Confirm == nil && ui.Sheet == nil: // the bars, the column beside the plot and a sheet have grounds of their own
+		fillRect(sf, 0, shHeadH, g.wsW, g.footT-shHeadH, cPlot)
+	}
 
 	acquiring := hud.Running && f != nil && f.Snapshot.TdivS > 0 && hud.TdivS > 0 &&
 		math.Abs(f.Snapshot.TdivS-hud.TdivS) > 1e-9*hud.TdivS
@@ -399,30 +407,33 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 	}
 	var over overText
 	switch {
-	case ui.Confirm != nil:
-		drawShellFoot(sf, f, hud, g, false)
-		drawShellConfirm(sf, f, hud, g)
-	case ui.Sheet != nil:
-		drawShellFoot(sf, f, hud, g, false)
-		drawShellSheet(sf, f, hud, g)
+	case ui.Confirm != nil || ui.Sheet != nil:
+		if t := drawStrip(sf, stSheet, image.Rect(0, shHeadH, W, g.m.H), func(sf Canvas) { drawShellCard(sf, f, hud, g) }); t != nil && !t.hole.Empty() {
+			drawPreviewView(sf, f, hud, ui.Sheet, t.hole)
+		}
+		var keys *wsview.Keys
+		if keys = ui.Keys; ui.Confirm != nil {
+			keys = &wsview.Keys{Items: ui.Confirm.Keys}
+		}
+		drawKeysStrip(sf, keys, g)
 	case g.focus:
 		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring, &over)
 		cursorLines(sf, hud, g, &over)
 		drawShellFocus(sf, pf, hud, g)
 	default:
 		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring, &over)
-		drawShellPane(sf, f, hud, g)
+		drawPaneStrip(sf, f, hud, g)
 		said = drawShellSub(sf, f, hud, g, &over)
 		cursorLines(sf, hud, g, &over)
-		drawShellFoot(sf, f, hud, g, true)
+		drawStrip(sf, stFoot, foot, func(sf Canvas) { drawShellFoot(sf, f, hud, g, true) })
 		if ui.Keys != nil {
-			drawShellKeys(sf, ui.Keys, g)
+			drawKeysStrip(sf, ui.Keys, g)
 		} else {
-			drawShellRail(sf, ui.WS, g)
+			drawStrip(sf, stRail, image.Rect(W-shRailW, shHeadH, W, g.footT), func(sf Canvas) { drawShellRail(sf, ui.WS, g) })
 		}
 	}
 	if !g.focus {
-		drawShellHead(sf, pf, hud, g)
+		drawStrip(sf, stHead, image.Rect(0, 0, W, shHeadH), func(sf Canvas) { drawShellHead(sf, pf, hud, g) })
 	}
 	drawShellNotes(sf, g, hud, said)
 }

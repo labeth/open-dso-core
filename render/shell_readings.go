@@ -224,13 +224,60 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, over *over
 	return false
 }
 
+// haloSides are where the plot-coloured copies of a text lie under it.
+var haloSides = [4][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}
+
+// haloText draws the plot-coloured line round text s, as four copies of it
+// do, glyph by glyph: one whose copies fall on the bare plot is left out, as
+// that colour over itself changes nothing. The readings are placed clear of
+// the traces, so most are. False: nothing is drawn, s does not lie on m.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
+func haloText(m *Image565, x, y int, s string, f Face) bool {
+	r := takeRun()
+	if r == nil {
+		return false
+	}
+	defer textRuns.Put(r)
+	uiTextAt(&r.tape, x, y, s, cPlot, f, false)
+	p, n := pack565(cPlot), 0
+	for i := range r.ops {
+		x0, y0, x1, y1 := r.ops[i].box()
+		if x0 < 1 || y0 < 1 || x1 >= m.w || y1 >= m.h {
+			return false
+		}
+		other := uint16(0)
+		for row := y0 - 1; row <= y1; row++ {
+			for _, v := range m.pix[row*m.s+x0-1 : row*m.s+x1+1] {
+				other |= v ^ p
+			}
+			if other != 0 {
+				r.ops[n] = r.ops[i]
+				n++
+				break
+			}
+		}
+	}
+	if r.bad {
+		return false
+	}
+	for _, d := range haloSides {
+		for i := range r.ops[:n] {
+			o := &r.ops[i]
+			glyph565(m.pix, m.s, (int(o.y)+d[1])*m.s+int(o.x)+d[0], int(o.w), int(o.h), o.g.Coverage(), o.c)
+		}
+	}
+	return true
+}
+
 // uiTextOver draws s over the plot: a line of the plot's colour round the
 // letters keeps them readable on a trace, and nothing beside them is erased.
 // over gets its box, a column clear on each side.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
 func uiTextOver(sf Canvas, over *overText, x, y int, s string, c Color, f Face) int {
-	for _, d := range [4][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
-		uiTextAt(sf, x+d[0], y+d[1], s, cPlot, f, false)
+	if m, ok := sf.(*Image565); !ok || !haloText(m, x, y, s, f) {
+		for _, d := range haloSides {
+			uiTextAt(sf, x+d[0], y+d[1], s, cPlot, f, false)
+		}
 	}
 	xr := UIText(sf, x, y, s, c, f)
 	over.add(image.Rect(x-2, y, xr+2, y+shStatusH-2))
