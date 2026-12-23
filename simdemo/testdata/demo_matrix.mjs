@@ -367,7 +367,7 @@ add("sys-identity", async () => {
 });
 
 // Channel keys: an off channel's key turns it on with its lamp, another's
-// key selects that channel for the V/div knob, a channel turned off goes dark.
+// key selects that channel, a channel turned off goes dark.
 add("channel-keys", async () => {
   await defaultSetup();
   const log = [];
@@ -383,15 +383,23 @@ add("channel-keys", async () => {
   if (!(await on(2)) || !(await lamps()).includes("ch2")) throw new Error(`the C2 key did not turn C2 on: ${JSON.stringify(log)}`);
   await key("ch1");
   await sleep(500);
-  // the vertical knob is the selected channel's
-  // TRLC-LINKS: REQ-DSO-298
-  const vdiv = async (c) => (await rowOf(`ch${c}.vdiv`)).Value;
-  const v0 = [await vdiv(1), await vdiv(2)];
-  await knob("vdiv", 1);
-  await waitFor(async () => (await vdiv(1)) !== v0[0], 5000);
-  const v1 = [await vdiv(1), await vdiv(2)];
-  log.push({ step: "C1 key, V/div knob", v0, v1 });
-  if (v1[0] === v0[0] || v1[1] !== v0[1]) throw new Error(`the C1 key did not select C1: ${JSON.stringify(log)}`);
+  if (await touchFirst()) { // the one V/div knob is the selected channel's
+    // TRLC-LINKS: REQ-DSO-298
+    const vdiv = async (c) => (await rowOf(`ch${c}.vdiv`)).Value;
+    const v0 = [await vdiv(1), await vdiv(2)];
+    await api("/api/sim/input", { panel: "vscale", detents: -1 });
+    await waitFor(async () => (await vdiv(1)) !== v0[0], 5000);
+    const v1 = [await vdiv(1), await vdiv(2)];
+    log.push({ step: "C1 key, V/div knob", v0, v1 });
+    if (v1[0] === v0[0] || v1[1] !== v0[1]) throw new Error(`the C1 key did not select C1: ${JSON.stringify(log)}`);
+    return { log };
+  }
+  const tab = (await panel()).Sheet.Tab;
+  log.push({ step: "C1 key", tab });
+  if (!/1/.test(tab)) throw new Error(`the C1 key did not select C1: ${JSON.stringify(log)}`);
+  await key("ch1");
+  await sleep(500);
+  log.push({ step: "C1 key again", open: (await panel()).Sheet.Open, on1: await on(1) });
   return { log };
 });
 
