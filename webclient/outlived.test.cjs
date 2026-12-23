@@ -318,6 +318,17 @@ function zones(st) {
   p.c.dcfg.proto = "i2c"; await p.c.decPush("bus.protocol", 4);
   p.now += 5000; p.c.decFollowScope();
   eq(p.c.dcfg.proto, "off", "the scope decodes nothing: neither does the page");
+  // ---- the memory depth back at the scope's own choice (Auto, reported as 0)
+  const depth = { value: "20480", options: [{ value: "2048" }, { value: "20480" }],
+    // TRLC-LINKS: REQ-DSO-204
+    appendChild(o) { this.options.push(o); } };
+  p = page({ fmtDepth: String, document: {
+    // TRLC-LINKS: REQ-DSO-204
+    createElement: () => ({}) } });
+  const cj = read('caps.js');
+  vm.runInContext(cj.slice(cj.indexOf('// memDepthShow'), cj.indexOf('// End of memDepthShow')), p.c);
+  if (p.c.memDepthShow) p.c.memDepthShow(depth, 0);
+  eq([depth.value, depth.options.map((o) => o.textContent).pop()], ["0", "Auto"], "the depth in use, not the last one shown");
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });

@@ -356,7 +356,7 @@ function applyStatus() {
   updateQualRow();
   setFromStatus($("acq"), st.acq_mode || 0);
   updateAcqN();
-  if (!held($("memdepth")) && st.mem_depth) $("memdepth").value = st.mem_depth;
+  if (!held($("memdepth")) && st.mem_depth !== undefined) memDepthShow($("memdepth"), st.mem_depth);
   upd($("memdepth"), "disabled", st.band === "sram");
   upd($("memdepth"), "title", st.band === "sram" ? "Full SRAM retained; RUN transfers a preview, STOP recalls the complete record" : "Memory depth");
   if (!held($("holdoff"))) $("holdoff").value = st.holdoff_s || 0;

@@ -247,10 +247,9 @@ $("memdepth").onchange = async () => { // deeper = more to scroll, fewer fps
   const md = $("memdepth"), want = md.value;
   userZoomed = false;
   const r = await send("memdepth", +want);
-  if (r && r.ok) { md._kept = want; return; }
-  // refused: the depth in use shows again (a scope at its default reports none)
-  const kept = st && st.mem_depth ? String(st.mem_depth) : md._kept || String(recordMax() || "");
-  if (md.value === want && kept) md.value = kept;
+  if (r && r.ok) return;
+  // refused: the depth in use shows again
+  if (md.value === want && st && st.mem_depth !== undefined) memDepthShow(md, st.mem_depth);
 };
 
 // TRLC-LINKS: REQ-DSO-204
