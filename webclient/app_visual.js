@@ -144,7 +144,7 @@ function visDraw(force) {
   const rc = cv.getBoundingClientRect();
   const W = Math.max(50, Math.round(rc.width * dpr)), H = Math.max(50, Math.round(rc.height * dpr));
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const g = glCardCtx(cv, "#05080c");
+  const g = glCardCtx(cv, ink("card"));
   if (!g) return;
   try {
     if (vis.audio.on) visDrawAudio(g, W, H);

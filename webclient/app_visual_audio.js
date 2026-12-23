@@ -215,9 +215,9 @@ function visDrawAudio(g, W, H) {
   const bh = H / 2;
   r.ch.forEach((x, c) => {
     const y0 = c * bh, mid = y0 + bh / 2, n = x.length, cols = Math.max(1, Math.floor(W / dpr));
-    g.fillStyle = "#0b1016"; g.fillRect(0, y0 + dpr, W, bh - 2 * dpr);
-    g.fillStyle = "#263039"; g.fillRect(0, mid, W, dpr);
-    g.fillStyle = c ? "#ffb74d" : "#4fc3f7";
+    g.fillStyle = ink("card"); g.fillRect(0, y0 + dpr, W, bh - 2 * dpr);
+    g.fillStyle = ink("card-grid"); g.fillRect(0, mid, W, dpr);
+    g.fillStyle = ink(c ? "c2" : "c1");
     for (let k = 0; k < cols; k++) {
       const a = Math.floor(k * n / cols), b = Math.max(a + 1, Math.floor((k + 1) * n / cols));
       let lo = 1, hi = -1;
@@ -225,7 +225,7 @@ function visDrawAudio(g, W, H) {
       if (hi < lo) continue;
       g.fillRect(k * dpr, mid - hi * bh * 0.48, dpr, Math.max(dpr, (hi - lo) * bh * 0.48));
     }
-    g.fillStyle = "#8b98a5"; g.font = Math.round(10 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
+    g.fillStyle = ink("dim"); g.font = Math.round(10 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
     g.fillText(c ? "right" : "left", 4 * dpr, y0 + 3 * dpr);
   });
 }
@@ -242,13 +242,13 @@ function visDrawSpectrum(g, W, H, r) {
     const y0 = c * bh, h = bh - 14 * dpr;
     // TRLC-LINKS: REQ-DSO-283
     const yOf = (db) => y0 + 4 * dpr + (Math.min(0, Math.max(dbLo, db)) / dbLo) * (h - 4 * dpr);
-    g.fillStyle = "#0b1016"; g.fillRect(0, y0 + dpr, W, bh - 2 * dpr);
+    g.fillStyle = ink("card"); g.fillRect(0, y0 + dpr, W, bh - 2 * dpr);
     g.font = Math.round(9 * dpr) + "px monospace"; g.textAlign = "right"; g.textBaseline = "middle";
-    for (let db = 0; db >= dbLo; db -= 20) { g.fillStyle = "#1c2631"; g.fillRect(padL, Math.round(yOf(db)), W - padL, Math.max(1, dpr)); g.fillStyle = "#6b7884"; g.fillText(String(db), padL - 3 * dpr, yOf(db)); }
+    for (let db = 0; db >= dbLo; db -= 20) { g.fillStyle = ink("card-grid"); g.fillRect(padL, Math.round(yOf(db)), W - padL, Math.max(1, dpr)); g.fillStyle = ink("dim"); g.fillText(String(db), padL - 3 * dpr, yOf(db)); }
     g.textAlign = "center"; g.textBaseline = "top";
-    for (const f of [100, 1000, 10000]) if (f < fHi) { g.fillStyle = "#1c2631"; g.fillRect(Math.round(xOf(f)), y0 + 4 * dpr, Math.max(1, dpr), h - 4 * dpr); g.fillStyle = "#6b7884"; g.fillText(f >= 1000 ? f / 1000 + "k" : String(f), xOf(f), y0 + h + 1 * dpr); }
+    for (const f of [100, 1000, 10000]) if (f < fHi) { g.fillStyle = ink("card-grid"); g.fillRect(Math.round(xOf(f)), y0 + 4 * dpr, Math.max(1, dpr), h - 4 * dpr); g.fillStyle = ink("dim"); g.fillText(f >= 1000 ? f / 1000 + "k" : String(f), xOf(f), y0 + h + 1 * dpr); }
     if (!s.ok) return;
-    g.strokeStyle = c ? "#ffb74d" : "#4fc3f7"; g.lineWidth = 1.2 * dpr; g.beginPath();
+    g.strokeStyle = ink(c ? "c2" : "c1"); g.lineWidth = 1.2 * dpr; g.beginPath();
     let first = true, lastX = -1, lo = 0, hi = dbLo;
     for (let k = 1; k < s.db.length; k++) { // the most of each column (a log axis packs the high bins)
       const x = Math.round(xOf(k * s.bin)), v = s.db[k];
@@ -259,8 +259,8 @@ function visDrawSpectrum(g, W, H, r) {
     if (lastX >= 0 && !first) g.lineTo(lastX, yOf(hi));
     g.stroke();
     const tx = xOf(s.toneHz);
-    g.fillStyle = "#e6edf3"; g.textAlign = "left"; g.textBaseline = "top"; g.font = Math.round(10 * dpr) + "px monospace";
+    g.fillStyle = ink("text"); g.textAlign = "left"; g.textBaseline = "top"; g.font = Math.round(10 * dpr) + "px monospace";
     g.fillText((c ? "right " : "left ") + eng(s.toneHz, "Hz", 4) + "  THD " + (Number.isFinite(s.thdDb) ? s.thdDb.toFixed(1) + " dB" : "-") + "  ENOB " + (Number.isFinite(s.enob) ? s.enob.toFixed(1) : "-") + "  (" + eng(s.bin, "Hz", 3) + " a bin)", padL + 4 * dpr, y0 + 4 * dpr);
-    g.fillStyle = "#fff176"; g.fillRect(Math.round(tx), yOf(s.toneDb) - 6 * dpr, Math.max(1, dpr), 6 * dpr);
+    g.fillStyle = ink("trigger"); g.fillRect(Math.round(tx), yOf(s.toneDb) - 6 * dpr, Math.max(1, dpr), 6 * dpr);
   });
 }

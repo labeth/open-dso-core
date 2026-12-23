@@ -597,6 +597,8 @@ function uartWave(packets, baud, dt, stop, breakS) {
 // 2D context that takes any call and fails one with a coordinate not finite
 {
   vm.runInContext(`var dpr = 1, st = null, dcfg = { baud: 0 };
+    var skinNow = "night";
+    function ink() { return "#8b98a5"; }
     var vis = { wsOrder: "GRB", midiLead: 0, canPick: new Set(), sound: false, sy: null, ps2Kind: "", dbcName: "", layer: { notes: new Map() } };
     function eng(x, u) { return Number.isFinite(x) ? x + " " + u : "- " + u; }
     function escHTML(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
