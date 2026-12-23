@@ -242,7 +242,7 @@ func TestHDAListOpensAtTheChosen(t *testing.T) {
 }
 
 // A type that cannot run as it was left, or as the scope has it by default, is
-// given what it lacks when it is chosen on the touch screen, and only that.
+// given what it lacks when it is chosen, with either layout, and only that.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-417
 func TestHDEveryTriggerTypeCanBeChosen(t *testing.T) {
 	c, m, _ := halRig(t, 4)
@@ -260,35 +260,27 @@ func TestHDEveryTriggerTypeCanBeChosen(t *testing.T) {
 		return v.Text
 	}
 	left(instrument.TrigEdge, "source", "C3")
-	poor := func() {
+	for _, touch := range []bool{false, true} {
+		if touch {
+			if _, err := c.EnableHD(HDOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_ = c.setTrigType(0)
 		left(instrument.TrigPattern, "states", "X,X,X,X")
 		left(instrument.TrigDelay, "states", "X,X,X,X")
 		left(instrument.TrigQualified, "source", "C1")
 		left(instrument.TrigQualified, "gate_source", "C1")
-	}
-	poor()
-	for _, typ := range []instrument.TrigType{instrument.TrigPattern, instrument.TrigQualified, instrument.TrigDelay} {
-		if err := c.setTrigType(halTypeBase + int(typ)); err != nil { // the F-key layout leaves it
-			t.Logf("%v: %v", typ, err)
-		}
-	}
-	if has(instrument.TrigPattern, "states") != "X,X,X,X" || has(instrument.TrigQualified, "gate_source") != "C1" {
-		t.Error("the types change without the touch layout")
-	}
-	if _, err := c.EnableHD(HDOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	_ = c.setTrigType(0)
-	poor()
-	for typ, want := range map[instrument.TrigType][2]string{
-		instrument.TrigPattern: {"states", "X,X,H,X"}, instrument.TrigDelay: {"states", "X,X,H,X"}, instrument.TrigQualified: {"gate_source", "C3"},
-	} {
-		_ = c.setTrigType(0)
-		if err := c.setTrigType(halTypeBase + int(typ)); err != nil {
-			t.Errorf("%v: %v", typ, err)
-		}
-		if got := has(typ, want[0]); got != want[1] {
-			t.Errorf("%v: %s is %q, want %q", typ, want[0], got, want[1])
+		for typ, want := range map[instrument.TrigType][2]string{
+			instrument.TrigPattern: {"states", "X,X,H,X"}, instrument.TrigDelay: {"states", "X,X,H,X"}, instrument.TrigQualified: {"gate_source", "C3"},
+		} {
+			_ = c.setTrigType(0)
+			if err := c.setTrigType(halTypeBase + int(typ)); err != nil {
+				t.Errorf("%v: %v", typ, err)
+			}
+			if got := has(typ, want[0]); got != want[1] {
+				t.Errorf("touch %t, %v: %s is %q, want %q", touch, typ, want[0], got, want[1])
+			}
 		}
 	}
 	left(instrument.TrigPattern, "states", "L,X,X,H")

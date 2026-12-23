@@ -66,16 +66,7 @@ func (c *Controller) setTrigType(v int) error {
 		if !ok {
 			return errors.New("this scope's trigger types are edge, pulse, slope, video and serial")
 		}
-		t := instrument.TrigType(v - halTypeBase)
-		if m, ok := c.eng.(interface {
-			Change(fn func(*instrument.State) error) error
-		}); ok && c.hd.Load() != nil {
-			src := clampInt(c.chOf(c.eng.Snapshot().TrigSource), 0, c.nch-1)
-			if err := m.Change(func(s *instrument.State) error { return hdUsable(s, t, src, c.nch) }); err != nil {
-				return err
-			}
-		}
-		return e.SetTrigTypeOf(t)
+		return e.SetTrigTypeOf(instrument.TrigType(v - halTypeBase))
 	}
 	st := c.eng.Snapshot()
 	if v == trigSerial {
