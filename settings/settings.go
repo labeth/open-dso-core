@@ -55,7 +55,7 @@ type Acq struct {
 	AvgCount        int     `json:"avg_count"`
 	EresLen         int     `json:"eres_len"`
 	RollStream      bool    `json:"roll_stream,omitempty"` // roll on the stream image (gap-free)
-	MemDepth        int     `json:"mem_depth,omitempty"`   // requested depth (samples); 0 = not saved
+	MemDepth        int     `json:"mem_depth,omitempty"`   // requested depth (samples); 0: chosen by the scope
 }
 
 // Decode is the device protocol-decode setup (controller-owned; historically

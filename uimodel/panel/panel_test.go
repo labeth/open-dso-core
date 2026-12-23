@@ -243,7 +243,7 @@ func (f *fakeEng) SetMemDepth(n int) int {
 	f.record("memdepth", n, 0)
 	f.statMu.Lock()
 	defer f.statMu.Unlock()
-	if !inInts(n, 2048, 6144, 14336, 20480) {
+	if !inInts(n, 0, 2048, 6144, 14336, 20480) { // 0: the scope chooses
 		f.bad("SetMemDepth %d", n)
 		return f.stats.MemDepth
 	}

@@ -785,7 +785,7 @@ func acqRows() []*row {
 				}
 				return []opt{{s.st.MemDepth, depthText(s.st.MemDepth) + " (auto)"}}
 			}
-			o := []opt{{2048, "2k"}, {6144, "6k"}, {14336, "14k"}, {20480, "20k"}}
+			o := []opt{{0, "Auto"}, {2048, "2k"}, {6144, "6k"}, {14336, "14k"}, {20480, "20k"}}
 			if !slices.ContainsFunc(o, func(x opt) bool { return x.v == s.memDepth }) && s.memDepth > 0 {
 				// a depth the scope started with (or SCPI set) is shown and can
 				// be picked back
@@ -800,7 +800,7 @@ func acqRows() []*row {
 			return s.memDepth
 		},
 		set: func(c *Controller, v int) error { return directOnly(c, func() { c.eng.SetMemDepth(v) }) },
-		def: func(c *Controller) error { return directOnly(c, func() { c.eng.SetMemDepth(20480) }) },
+		def: func(c *Controller) error { return directOnly(c, func() { c.eng.SetMemDepth(0) }) },
 	}
 	run := &row{
 		id: "acq.run", label: "Acquisition", kind: wsview.Enum, hdr: "RUN CONTROL",

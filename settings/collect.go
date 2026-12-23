@@ -219,9 +219,7 @@ func applyEngine(s Settings, eng Engine, ext Extension, logf func(string, ...any
 	if p := s.Trigger.PosFrac; finite(p) && p > 0 && p <= 1 {
 		eng.SetTrigPosFrac(p)
 	}
-	if s.Acq.MemDepth > 0 {
-		eng.SetMemDepth(s.Acq.MemDepth) // clamps to the backend's range
-	}
+	eng.SetMemDepth(s.Acq.MemDepth) // 0: the scope chooses; clamps to the backend's range
 	if finite(s.Trigger.HoldoffS) {
 		eng.SetHoldoff(s.Trigger.HoldoffS) // clamps [0, 10] s
 	}
