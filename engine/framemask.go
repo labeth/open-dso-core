@@ -30,6 +30,7 @@ type FrameMask struct {
 	scale   sample.Scale // the vertical scale the mask was first compared at
 	scaleOK bool
 	basis   MaskBasis    // what the mask's frames were captured with, taken with the scale
+	why     MaskSkip     // why the last capture was not compared, "" when it was
 	mapped  MaskMapState // the mask read through time, for the owner
 
 	mode                      atomic.Int32
@@ -54,7 +55,7 @@ func (x *FrameMask) SetMask(m *Mask) {
 		cp = &c
 	}
 	x.mu.Lock()
-	x.mask, x.scaleOK, x.mapped = cp, false, MaskMapState{}
+	x.mask, x.scaleOK, x.mapped, x.why = cp, false, MaskMapState{}, ""
 	x.gen++
 	x.mu.Unlock()
 }
@@ -90,6 +91,11 @@ func (x *FrameMask) SetMaskMode(m int) {
 	if m != MaskStopFail {
 		x.stopped.Store(false)
 	}
+	if m == MaskOff {
+		x.mu.Lock()
+		x.why = ""
+		x.mu.Unlock()
+	}
 	x.mode.Store(int32(m))
 }
 
@@ -105,7 +111,7 @@ func (x *FrameMask) MaskMode() int { return int(x.mode.Load()) }
 // TRLC-LINKS: REQ-DSO-014
 func (x *FrameMask) ClearMaskFails() {
 	x.mu.Lock()
-	x.ring = nil
+	x.ring, x.why = nil, ""
 	x.mu.Unlock()
 	x.pass.Store(0)
 	x.fail.Store(0)
@@ -145,6 +151,23 @@ func (x *FrameMask) MaskEnvelope() *Mask {
 	return &c
 }
 
+// MaskSkip is why a capture could not be compared with the mask.
+type MaskSkip string
+
+// The reasons, in the order they are looked at.
+const (
+	MaskSkipChannel  MaskSkip = "channel"    // the mask's channel is not in the capture
+	MaskSkipAverage  MaskSkip = "average"    // an average is no capture
+	MaskSkipRoll     MaskSkip = "roll"       // nothing stands at a trigger
+	MaskSkipNoTrig   MaskSkip = "no trigger" // free-running
+	MaskSkipScale    MaskSkip = "scale"      // another V/div or probe factor
+	MaskSkipPosition MaskSkip = "position"   // another offset
+	MaskSkipCoupling MaskSkip = "coupling"
+	MaskSkipTrigger  MaskSkip = "trigger"   // another event
+	MaskSkipTimebase MaskSkip = "time/div"  // another time/div, or a window of another span
+	MaskSkipWindow   MaskSkip = "no window" // the screen lies wholly off the record
+)
+
 // MaskCounts are the test's counts: frames passed, failed and skipped as
 // not comparable, whether stop-on-fail stopped the run, the failures kept
 // and whether a mask is installed.
@@ -154,17 +177,18 @@ type MaskCounts struct {
 	Stopped, Set     bool
 	Ring             int
 	Gen              uint64
+	Why              MaskSkip // why the last capture was not compared, "" when it was
 }
 
 // Counts are the test's counts now.
 // TRLC-LINKS: REQ-DSO-014
 func (x *FrameMask) Counts() MaskCounts {
 	x.mu.Lock()
-	set, ring, gen := x.mask != nil, len(x.ring), x.gen
+	set, ring, gen, why := x.mask != nil, len(x.ring), x.gen, x.why
 	x.mu.Unlock()
 	return MaskCounts{
 		Mode: x.MaskMode(), Pass: x.pass.Load(), Fail: x.fail.Load(), Skip: x.skip.Load(),
-		Stopped: x.stopped.Load(), Set: set, Ring: ring, Gen: gen,
+		Stopped: x.stopped.Load(), Set: set, Ring: ring, Gen: gen, Why: why,
 	}
 }
 
@@ -203,14 +227,16 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 	}
 	// another vertical scale or offset, or coupling: the codes moved under the
 	// mask; another trigger event: other times stand at its columns
-	if !fits || tr.Scale != x.scale || !basis.Equal(x.basis) {
-		x.skip.Add(1)
-		return false, false
+	x.why = ""
+	if !fits {
+		return x.skipped(unfit(f, tr, averaged))
+	}
+	if why := x.moved(tr.Scale, basis); why != "" {
+		return x.skipped(why)
 	}
 	w, lo, hi, end, ok := x.window(m, f, valid, posFrac)
 	if !ok {
-		x.skip.Add(1)
-		return false, false
+		return x.skipped(MaskSkipTimebase)
 	}
 	seq := x.ordinal.Add(1)
 	left := int(math.Round(f.TriggerAt - float64(w)*posFrac))
@@ -227,9 +253,8 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 		}
 	}
 	switch {
-	case failCol < 0 && tested == 0:
-		x.skip.Add(1) // a window wholly off the record would pass on nothing
-		return false, false
+	case failCol < 0 && tested == 0: // a window wholly off the record would pass on nothing
+		return x.skipped(MaskSkipWindow)
 	case failCol < 0:
 		x.pass.Add(1)
 		return false, false
@@ -262,6 +287,47 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 		return true, true
 	}
 	return true, false
+}
+
+// skipped counts a capture that was not compared, and keeps why. x.mu is held.
+// TRLC-LINKS: REQ-DSO-014
+func (x *FrameMask) skipped(why MaskSkip) (fail, stop bool) {
+	x.why = why
+	x.skip.Add(1)
+	return false, false
+}
+
+// unfit is why frame f, with tr the mask's trace, cannot stand at a mask.
+// TRLC-LINKS: REQ-DSO-014
+func unfit(f *sample.Frame, tr *sample.Trace, averaged bool) MaskSkip {
+	switch {
+	case tr == nil:
+		return MaskSkipChannel
+	case averaged:
+		return MaskSkipAverage
+	case f.Flags.Has(sample.Roll):
+		return MaskSkipRoll
+	case f.TriggerAt < 0:
+		return MaskSkipNoTrig
+	}
+	return MaskSkipWindow
+}
+
+// moved is what has changed since the mask's first capture that moves the
+// picture under it, "" for nothing. x.mu is held.
+// TRLC-LINKS: REQ-DSO-014
+func (x *FrameMask) moved(scale sample.Scale, basis MaskBasis) MaskSkip {
+	switch {
+	case scale.PerCode != x.scale.PerCode:
+		return MaskSkipScale
+	case scale != x.scale:
+		return MaskSkipPosition
+	case basis.Coupling != x.basis.Coupling:
+		return MaskSkipCoupling
+	case !basis.Equal(x.basis):
+		return MaskSkipTrigger
+	}
+	return ""
 }
 
 // maskEnd is how many columns at either end of a screen are not tested: a

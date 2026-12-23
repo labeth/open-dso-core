@@ -104,16 +104,17 @@ type Stats struct {
 	TdivMaxS float64 `json:"tdiv_max_s,omitempty"`
 
 	// Zone trigger + mask testing (docs/zonemask-plan.md)
-	ZoneMode    int   `json:"zone_mode,omitempty"`  // 0 off, 1 trigger
-	ZoneCount   int   `json:"zone_count,omitempty"` // installed zones
-	ZoneSkip    int64 `json:"zone_skip,omitempty"`  // zone-armed publishes that were untestable (env/roll)
-	MaskMode    int   `json:"mask_mode,omitempty"`  // 0 off, 1 test, 2 stop-on-fail
-	MaskPass    int64 `json:"mask_pass,omitempty"`
-	MaskFail    int64 `json:"mask_fail,omitempty"`
-	MaskSkip    int64 `json:"mask_skip,omitempty"`    // frames not comparable (scale/mode changed)
-	MaskRing    int   `json:"mask_ring,omitempty"`    // captured failures available
-	MaskStopped bool  `json:"mask_stopped,omitempty"` // stop-on-fail latched
-	MaskSet     bool  `json:"mask_set,omitempty"`     // an envelope mask is installed
+	ZoneMode    int    `json:"zone_mode,omitempty"`  // 0 off, 1 trigger
+	ZoneCount   int    `json:"zone_count,omitempty"` // installed zones
+	ZoneSkip    int64  `json:"zone_skip,omitempty"`  // zone-armed publishes that were untestable (env/roll)
+	MaskMode    int    `json:"mask_mode,omitempty"`  // 0 off, 1 test, 2 stop-on-fail
+	MaskPass    int64  `json:"mask_pass,omitempty"`
+	MaskFail    int64  `json:"mask_fail,omitempty"`
+	MaskSkip    int64  `json:"mask_skip,omitempty"`    // frames not comparable (scale/mode changed)
+	MaskWhy     string `json:"mask_why,omitempty"`     // why the last capture was not compared: engine.MaskSkip
+	MaskRing    int    `json:"mask_ring,omitempty"`    // captured failures available
+	MaskStopped bool   `json:"mask_stopped,omitempty"` // stop-on-fail latched
+	MaskSet     bool   `json:"mask_set,omitempty"`     // an envelope mask is installed
 	// MaskGen counts the mask's installs and clears: a client that installed
 	// one knows whether it is still the one installed
 	MaskGen uint64 `json:"mask_gen,omitempty"`
