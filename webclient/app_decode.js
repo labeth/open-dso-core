@@ -142,7 +142,7 @@ function computeDecode() {
   else if (dcfg.proto === "spi")
     // dataLag: C2 samples 23/16 ns after C1 (decode.ChannelPhase16), in samples;
     // dataDelay: the scope's data delay (a device's late data), in samples
-    r = decodeSPI(decCodes(dcfg.clk), decCodes(dcfg.data), colTimeS, Object.assign(cfg, { cpol: dcfg.cpol, cpha: dcfg.cpha, bitOrder: dcfg.msb ? "msb" : "lsb",
+    r = decodeSPI(decCodes(dcfg.clk), decCodes(dcfg.data), colTimeS, Object.assign(cfg, { cpol: dcfg.cpol, cpha: dcfg.cpha, bitOrder: dcfg.msb ? "msb" : "lsb", record: true,
       dataLag: colTimeS > 0 ? (dcfg.clk === 2 ? 1 : -1) * 23 / 16e9 / colTimeS : 0, dataDelay: colTimeS > 0 ? (+dcfg.delayNs || 0) * 1e-9 / colTimeS : 0 }));
   else if (dcfg.proto === "manchester") // single line, self-clocking (auto bit rate)
     r = decodeManchester(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { bitrate: dcfg.baud > 0 ? dcfg.baud : 0, ieee: true, msb: true, bits: dcfg.bits || 8, haveThr: !dcfg.auto }));
@@ -159,6 +159,7 @@ function computeDecode() {
   else if (dcfg.proto === "flexray") // single line, BSS-framed bytes
     r = decodeFlexRay(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { bitrate: dcfg.baud > 0 ? dcfg.baud : 0, haveThr: !dcfg.auto }));
   else r = decodeMore(dcfg.proto, colTimeS, cfg);
+  r = cutEdges(r, frame.c1.length - (frame.tail | 0)); // a frame cut by the record's end or start claims no bytes, as on the scope
   if (r && r.ok && frame.peak_detect && frame.ordered) {
     const fs = decodeEnvelopeFeatureSamples(r);
     if (fs > 0 && fs < DECODE_MIN_ENVELOPE_FEATURE)

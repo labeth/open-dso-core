@@ -1,0 +1,32 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
+// The page reads a packet cut by the record's edge as the scope does: an SPI
+// byte is aligned from the packet's end, and a frame that opens unmarked and
+// is cut claims no bytes (REQ-DSO-018, REQ-DSO-207).
+"use strict";
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const src = fs.readFileSync('app_decode.js', 'utf8'), els = {};
+// SPI mode 0, 10 samples a bit: A5 3C, then idle; the first three bits are cut off.
+const clk = [], data = [];
+for (const b of "1010010100111100") for (let i = 0; i < 10; i++) { clk.push(i < 5 ? 20 : 230); data.push(b === "1" ? 230 : 20); }
+for (let i = 0; i < 100; i++) { clk.push(20); data.push(20); }
+const c = { frame: { c1: clk.slice(30), c2: data.slice(30) }, dcfg: { proto: "spi", clk: 1, data: 2, cpol: 0, cpha: 0, msb: true, fmt: "hex", auto: true, line: 1 }, asked: null,
+  // TRLC-LINKS: REQ-DSO-207
+  frameDtS: () => 1e-7,
+  // TRLC-LINKS: REQ-DSO-207
+  $: (id) => els[id] || (els[id] = { value: "128" }),
+  // TRLC-LINKS: REQ-DSO-207
+  decCodes: (n) => c.frame["c" + n],
+  // TRLC-LINKS: REQ-DSO-207
+  updateDecodeResults() {},
+  // TRLC-LINKS: REQ-DSO-207
+  decodeMore: () => ({ ok: true, proto: "midi", text: "40 90", bytes: [0x40, 0x90], meta: {},
+    spans: [{ i0: 0, i1: 50, text: "40", kind: "data", val: 0x40 }, { i0: 200, i1: 250, text: "90", kind: "start" }, { i0: 200, i1: 250, text: "90", kind: "data", val: 0x90 }] }) };
+vm.createContext(c);
+vm.runInContext(fs.readFileSync('decode.js', 'utf8').replace(/^function frameDtS/m, "function frameDtS0"), c);
+vm.runInContext(src.slice(src.indexOf('// TRLC-LINKS: REQ-DSO-207\nfunction decKey'), src.indexOf('// watchReason returns')), c);
+c.computeDecode();
+assert.deepEqual([...c.dcfg.result.bytes], [0x3C], "SPI: the cut byte is not guessed, the whole one is right");
+c.dcfg.proto = "midi";
+c.computeDecode();
+assert.deepEqual([...c.dcfg.result.bytes], [0x90], "MIDI: the message the record cut claims no bytes");
+console.log('ALL PASS');
