@@ -10,21 +10,6 @@
 // the receiver are the scope's, and the page sends only what is edited here.
 "use strict";
 
-// strict hex-token parse: "FF 3C" / "0x24" → [255,60] / 0x24; a token that is
-// not 1-2 hex digits returns null so the caller can REJECT (never silently drop
-// or truncate — "AA GG BB" must not become [AA,BB]).
-// TRLC-LINKS: REQ-DSO-206
-function stParseBytes(s, maxValue = 255) {
-  const toks = (s || "").trim().split(/[\s,]+/).filter(x => x !== "");
-  const out = [];
-  for (const t of toks) {
-    if (!/^(0x)?[0-9a-fA-F]{1,5}$/.test(t)) return null;
-    const value = parseInt(t.replace(/^0x/i, ""), 16);
-    if (value > maxValue) return null;
-    out.push(value);
-  }
-  return out.slice(0, 64);
-}
 // stParsePattern reads the trigger pattern (ADR-PROTOCOL-SEQUENCE-TRIGGER):
 // hex units, "??" for any unit, "?" digits as nibble wildcards (A? = A0..AF)
 // ERR for a decoder-reported error, SOF for the start of a frame, CMD for a

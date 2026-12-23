@@ -12,7 +12,7 @@ const busPk = new PacketList(200);
 let busLive = [];           // the last capture's packets, cut ones included
 let busSel = null;          // {i0, i1, n} of the packet zoomed onto, drawn on the trace ({stale} without a match)
 let busSelId = null;        // the selected row's id: one row, though others repeat its content
-let busRenderT = 0, busRenderedV = -1, busDetecting = false;
+let busRenderedV = -1, busDetecting = false;
 
 // busListKey is the decoder settings and the timebase the packet list belongs
 // to: a change (another protocol, rate, line or SPI mode; another timebase,

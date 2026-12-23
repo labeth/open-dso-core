@@ -125,24 +125,6 @@ function measAccumulate() {
   }
 }
 
-// One unit per row (picked from the row's largest value), so the columns hold
-// bare numbers that line up: "C1 Freq kHz | 25.20 24.61 24.02 25.33 0.362 120".
-const MEAS_PFX = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]];
-// TRLC-LINKS: REQ-DSO-217
-function measRowUnit(vals, unit) {
-  if (unit === "%") return { k: 1, u: "%" };
-  let ref = 0;
-  for (const v of vals) if (Number.isFinite(v)) ref = Math.max(ref, Math.abs(v));
-  const p = ref > 0 ? (MEAS_PFX.find(([f]) => ref >= f * 0.9995) || MEAS_PFX[MEAS_PFX.length - 1]) : [1, ""];
-  return { k: p[0], u: p[1] + unit };
-}
-// TRLC-LINKS: REQ-DSO-217
-function measBare(v, k, digits) {
-  if (!Number.isFinite(v)) return "—";
-  const x = v / k;
-  return Math.abs(x) < 1e-9 ? "0" : x.toPrecision(digits || 4);
-}
-
 // measFmt is one statistics cell: the value with its unit, a dash when the
 // reading is unavailable.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311

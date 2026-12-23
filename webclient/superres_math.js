@@ -46,7 +46,7 @@ function srCrossings(sig, level, rising) {
 
 // srAlign estimates the shift of sig relative to ref (in samples, sub-sample
 // precision) and a match score in [0,1]. Convention: shift is how far sig is
-// DELAYED — sig[i] ≈ ref[i − shift] — which is exactly what srAccum expects
+// DELAYED — sig[i] ≈ ref[i − shift] — which is exactly what srAccumCh expects
 // (samples land at fine bin (i − shift)·K). maxLag bounds the search
 // (trigger jitter is small — a handful of samples).
 //   score: peak normalized cross-correlation over the central window.
@@ -204,7 +204,7 @@ function srNew(n, K) {
     // averages ~frames/K).
     c: [chan(), chan()], // both channels stack; c[align] drives align/lucky
     align: 0, // which channel alignment/lucky-selection runs on
-    gated: false, hits: 0, // reference-lock v2: gate grid + occurrence count
+    gated: false, hits: 0, // locked reference: gate grid + occurrence count
     frames: 0, rejected: 0, clipped: 0, reseeds: 0,
     attempts: 0, // frames offered since the current reference was adopted
     scores: [], shifts: [],

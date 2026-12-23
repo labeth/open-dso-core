@@ -61,41 +61,6 @@ function srBuildTemplate(ref, n, edgeX, valid) {
   return { data, lo, hi, L, norm };
 }
 
-// srMatchLocate slides the reference's distinguishing TEMPLATE (srBuildTemplate)
-// over the high-passed frame and returns the best sub-window match: {shift, score,
-// ambig}. score = normalized correlation at the best location; ambig = a rival
-// peak (≥0.9·best, well separated) exists → the pattern is period-ambiguous or
-// absent, reject. shift aligns the frame's found pattern back onto the reference's
-// (so srAccumCh stacks the matched content, wherever it sat vs the trigger). This
-// is R4 (reject non-matches) + R5 (find a pattern displaced from the trigger).
-// TRLC-LINKS: REQ-DSO-019
-function srMatchLocate(st, sig, base, R) {
-  const t = st.tpl;
-  if (!t) return null;
-  const L = t.L, data = t.data, tnorm = t.norm;
-  base = base | 0;
-  // Search the template's expected position (trigger-predicted `base`) ± R, NOT
-  // the whole record: an unbounded search lets a DIFFERENT pattern reach for a
-  // favorable far partial-overlap and false-accept. R is the translation budget —
-  // how far the pattern may sit from where the trigger predicts (R5).
-  const center = t.lo + base;
-  const lo = Math.max(0, center - R), hi = Math.min(st.n - L, center + R);
-  if (hi < lo) return null;
-  let best = -2, bestLoc = center, second = -2;
-  for (let loc = lo; loc <= hi; loc++) {
-    let mean = 0;
-    for (let i = 0; i < L; i++) mean += sig[loc + i];
-    mean /= L;
-    let dot = 0, ss = 0;
-    for (let i = 0; i < L; i++) { const s = sig[loc + i] - mean; dot += data[i] * s; ss += s * s; }
-    const den = tnorm * Math.sqrt(ss);
-    const sc = den > 0 ? dot / den : 0;
-    if (sc > best) { if (Math.abs(loc - bestLoc) > (L >> 1)) second = best; best = sc; bestLoc = loc; }
-    else if (sc > second && Math.abs(loc - bestLoc) > (L >> 1)) second = sc;
-  }
-  return { shift: bestLoc - t.lo, score: best, ambig: second > 0.9 * best };
-}
-
 // srGateTemplate builds the zero-mean, unit-referenced matched filter for the
 // gate window [lo,hi) of the reference. Returns null if the window is flat.
 // It also precomputes SEGMENT sub-templates (each segment re-zero-meaned with
@@ -207,5 +172,5 @@ function srAmbientMax(st, ref) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { srBuildTemplate, srMatchLocate, srGateTemplate, srSegMatch, srAmbientMax };
+  module.exports = { srBuildTemplate, srGateTemplate, srSegMatch, srAmbientMax };
 }
