@@ -2,10 +2,7 @@
 
 package panel
 
-import (
-	"sync"
-	"time"
-)
+import "sync"
 
 // jobs are the controller's searches, sweeps, builds and starts under way off
 // the panel goroutine. They read frames and drive the engine, so the scope
@@ -34,10 +31,12 @@ func (c *Controller) ending() bool {
 	return c.jobs.ended
 }
 
-// End ends the jobs under way and starts no more; it reports whether they
-// ended within d. The panel goroutine (Run) ends by its own stop.
+// End ends the jobs under way and starts no more, and latches no more lamps:
+// the one thing a job sends the board itself (all else is the owner loop's).
+// The channel closes once the jobs have ended and no lamp word is under way.
+// The panel goroutine (Run) ends by its own stop.
 // TRLC-LINKS: REQ-DSO-135
-func (c *Controller) End(d time.Duration) bool {
+func (c *Controller) End() <-chan struct{} {
 	c.jobs.mu.Lock()
 	c.jobs.ended = true
 	c.jobs.mu.Unlock()
@@ -55,11 +54,11 @@ func (c *Controller) End(d time.Duration) bool {
 	}
 	c.mu.Unlock()
 	done := make(chan struct{})
-	go func() { c.jobs.run.Wait(); close(done) }()
-	select {
-	case <-done:
-		return true
-	case <-time.After(d):
-		return false
-	}
+	go func() {
+		defer close(done)
+		c.jobs.run.Wait()
+		c.ledMu.Lock()
+		defer c.ledMu.Unlock()
+	}()
+	return done
 }

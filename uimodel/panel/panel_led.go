@@ -171,6 +171,9 @@ const syncPublishEvery = 150 * time.Millisecond
 func (c *Controller) pushLEDs() {
 	c.ledMu.Lock()
 	defer c.ledMu.Unlock()
+	if c.ending() { // the scope lets go of the board
+		return
+	}
 	s := c.snapLent()
 	defer s.release()
 	w := c.lampWord(s)

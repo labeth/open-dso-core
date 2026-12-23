@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/simboard"
 	"github.com/labeth/open-dso-core/scopeapp"
 	"github.com/labeth/open-dso-core/simdemo"
@@ -74,5 +75,84 @@ func TestTheScopesEndEndsItsWork(t *testing.T) {
 				t.Errorf("%d lines logged, %d of them after the scope's end", lines.Load(), late.Load())
 			}
 		})
+	}
+}
+
+// boardUse counts what reaches the board of a scope.
+type boardUse struct {
+	*simboard.Board
+	arms atomic.Int64
+}
+
+type countedAcquirer struct {
+	hal.Acquirer
+	n *atomic.Int64
+}
+
+// TRLC-LINKS: REQ-DSO-1001
+func (a countedAcquirer) Arm() error {
+	a.n.Add(1)
+	return a.Acquirer.Arm()
+}
+
+// TRLC-LINKS: REQ-DSO-1001
+func (b *boardUse) Acquirer() hal.Acquirer { return countedAcquirer{b.Board.Acquirer(), &b.arms} }
+
+// A piece of the panel's work that does not end holds the scope's end for two
+// seconds and no longer, and reaches the board no more: the owner loop that
+// carries out its settings has ended, and it lights no lamp.
+// TRLC-LINKS: REQ-DSO-295, REQ-DSO-135
+func TestAStuckWorkerReachesNoBoard(t *testing.T) {
+	profileYAML, _, d := fixture(t)
+	var lamps, shown atomic.Int64
+	o := simdemo.Options{Version: "test", OnLamps: func([]string) { lamps.Add(1) }, OnPresent: func([]byte, int, int) { shown.Add(1) }}
+	sim, err := simdemo.Board(profileYAML, d, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &boardUse{Board: sim}
+	up, ended := make(chan *scopeapp.Env, 1), make(chan error, 1)
+	so := simdemo.Compose(d, o, sim)
+	so.Started = func(env *scopeapp.Env) { up <- env }
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go func() { ended <- scopeapp.Run(ctx, b, so) }()
+	var env *scopeapp.Env
+	select {
+	case env = <-up:
+	case err := <-ended:
+		t.Fatal(err)
+	}
+	stuck, let, worked := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	env.UI.SetHardcopy(func() (string, error) { // the panel's own background work
+		close(stuck)
+		<-let
+		defer close(worked)
+		env.Model.SetRunning(!env.Model.Snapshot().Running)
+		env.UI.SyncLEDs()
+		return "", nil
+	})
+	if !env.UI.InjectButtonWait("print", 5*time.Second) {
+		t.Fatal("the print key does not run")
+	}
+	<-stuck
+	time.Sleep(200 * time.Millisecond)
+	from := time.Now()
+	stop()
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(from); took < 1900*time.Millisecond || took > 2900*time.Millisecond {
+		t.Errorf("the scope ended after %v, want the 2 s it waits for its work", took)
+	}
+	arms, lit, pictures := b.arms.Load(), lamps.Load(), shown.Load()
+	if arms == 0 || lit == 0 || pictures == 0 {
+		t.Fatalf("%d arms, %d lamp words, %d pictures while it ran", arms, lit, pictures)
+	}
+	close(let)
+	<-worked
+	time.Sleep(300 * time.Millisecond)
+	if a, l, p := b.arms.Load(), lamps.Load(), shown.Load(); a != arms || l != lit || p != pictures {
+		t.Errorf("after the scope's end: %d arms, %d lamp words, %d pictures", a-arms, l-lit, p-pictures)
 	}
 }
