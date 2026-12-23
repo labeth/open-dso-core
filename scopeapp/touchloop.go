@@ -78,6 +78,9 @@ const (
 	touchStill   = 200 * time.Millisecond // the most while nothing seems to change: a notice, the clock
 	touchLiveFor = 300 * time.Millisecond // a record this young is live
 	touchMaxHits = render.HDTargets
+
+	touchPlaneUp = 250 * time.Millisecond // a plane shown this long has the record that came
+	touchSteady  = 3 * time.Second        // records no further apart come steadily
 )
 
 // asleep is the frame of a screen without a plane.
@@ -112,6 +115,14 @@ type touchLoop struct {
 	seq     uint64
 	fresh   time.Time // when seq was new
 	paints  int       // pictures drawn
+
+	// A plane draws a record as it is captured, and only while it is shown.
+	// One that came while software drew is missing on it (Single, a stop in
+	// another workspace): software draws that one too. Records that come
+	// steadily are handed to the plane.
+	planeAt time.Time // since when the plane is shown; zero: it is not
+	missed  bool      // the record is not on the plane
+	misses  int       // how many came like that, one soon after the other
 }
 
 // newTouchLoop is the loop over the parts of env's scope.
@@ -154,6 +165,7 @@ func (g *touchLoop) pass(frames touchFrames, now time.Time) {
 		g.mode, g.due, g.slept, g.step = m, true, now, 0
 		if m == panel.ScreenOff {
 			g.scr.Blank()
+			g.planeAt = time.Time{}
 			g.setLight(false)
 		}
 	}
@@ -180,6 +192,7 @@ func (g *touchLoop) pass(frames touchFrames, now time.Time) {
 // TRLC-LINKS: REQ-DSO-402
 func (g *touchLoop) drawFrame(f *sample.Frame) {
 	if f != nil && f.Seq != g.seq {
+		g.arrived()
 		g.seq, g.fresh, g.due = f.Seq, g.now, true
 	}
 	n := g.hd.Changes()
@@ -193,6 +206,8 @@ func (g *touchLoop) drawFrame(f *sample.Frame) {
 	g.hd.View(&g.view, f)
 	if !g.scr.Plane() {
 		g.view.State.OwnColours = true // nobody else draws the traces
+	} else {
+		g.notOnPlane()
 	}
 	g.at = touchui.LayoutOf(g.view.State)
 	g.paint.RenderHD(g.scr.Begin(&g.at), f, &g.view, f != nil && g.now.Sub(g.fresh) < touchLiveFor)
@@ -200,6 +215,33 @@ func (g *touchLoop) drawFrame(f *sample.Frame) {
 	g.targets = g.paint.TargetsHD(&g.view, g.targets[:0])
 	g.hd.Shown(g.targets)
 	g.paints++
+}
+
+// arrived notes whether the plane has the record that is new now.
+// TRLC-LINKS: REQ-DSO-402
+func (g *touchLoop) arrived() {
+	g.missed = g.planeAt.IsZero() || g.now.Sub(g.planeAt) < touchPlaneUp
+	switch {
+	case !g.missed:
+		g.misses = 0
+	case g.now.Sub(g.fresh) > touchSteady:
+		g.misses = 1
+	default:
+		g.misses++
+	}
+}
+
+// notOnPlane has software draw a record that the plane does not have, while it
+// is held or no other follows it soon.
+// TRLC-LINKS: REQ-DSO-402
+func (g *touchLoop) notOnPlane() {
+	s := &g.view.State
+	if s.Old {
+		g.misses = 0 // the wait for the next one is no steady run
+	}
+	if g.missed && (g.misses < 2 || g.view.Run.State == touchui.Stopped) {
+		s.OwnColours = true
+	}
 }
 
 // drawSaver draws the screen saver's picture, which no plane is under.
@@ -217,6 +259,12 @@ func (g *touchLoop) show(at *touchui.Frame) {
 		g.logf("touch layout: %v", err)
 	}
 	g.due = g.due || again
+	switch {
+	case at.Traces != touchui.ByFPGA:
+		g.planeAt = time.Time{}
+	case g.planeAt.IsZero() && !again:
+		g.planeAt = g.now
+	}
 }
 
 // setLight switches the panel's light.

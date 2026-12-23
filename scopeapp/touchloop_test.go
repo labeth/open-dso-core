@@ -74,6 +74,8 @@ func (m *modelFake) HUD(int) render.HUD { return render.HUD{} }
 // layoutFake is a controller with two channels on.
 type layoutFake struct {
 	skin    bool // of its own colours
+	old     bool // the record is an earlier one: Single or Normal waits
+	run     touchui.RunState
 	changes uint64
 	targets []gesture.Target
 }
@@ -81,7 +83,8 @@ type layoutFake struct {
 // TRLC-LINKS: REQ-DSO-401
 func (m *layoutFake) View(v *touchui.View, _ *sample.Frame) {
 	v.Reset()
-	v.State = touchui.State{On: [4]bool{true, true}, OwnColours: m.skin}
+	v.State = touchui.State{On: [4]bool{true, true}, OwnColours: m.skin, Old: m.old}
+	v.Run.State = m.run
 	v.Window = [2]float64{0, 1}
 }
 
@@ -173,6 +176,74 @@ func TestTouchLoopPace(t *testing.T) {
 	if got := l.scr.shown - n; got < 2 {
 		t.Errorf("%d pictures where the plane asked for one more", got)
 	}
+}
+
+// The plane draws a record as it is captured, while it is shown. One that came
+// while software drew, and is held or alone, software draws: the plot is never
+// empty over a record. Steady records and those the plane has are the plane's.
+// TRLC-LINKS: REQ-DSO-402
+func TestTouchLoopRecordThePlaneMissed(t *testing.T) {
+	l := newLoop(true)
+	seq := uint64(0)
+	record := func() {
+		seq++
+		l.frames.f = &sample.Frame{Seq: seq}
+		l.pass(touchPicture)
+	}
+	want := func(when string, by touchui.Drawing) {
+		t.Helper()
+		if l.scr.at.Traces != by {
+			t.Errorf("%s: drawn by %d, not %d", when, l.scr.at.Traces, by)
+		}
+	}
+	steady := func(n int) {
+		for range n {
+			record()
+			l.pass(200 * time.Millisecond)
+		}
+	}
+	l.hd.run = touchui.Running
+	l.pass(time.Second)
+	steady(3)
+	want("running", touchui.ByFPGA)
+	l.hd.run = touchui.Stopped
+	l.pass(time.Second)
+	want("stopped: the plane has it", touchui.ByFPGA)
+
+	l.hd.run, l.hd.old = touchui.Waiting, true // Single
+	l.pass(5 * time.Second)
+	l.hd.run, l.hd.old = touchui.Stopped, false
+	record()
+	want("Single's record", touchui.BySoftware)
+	l.pass(10 * time.Second)
+	want("Single's record, later", touchui.BySoftware)
+
+	l.hd.run = touchui.Running
+	steady(5)
+	want("running again", touchui.ByFPGA)
+	for range 3 { // Normal with a trigger now and then
+		l.hd.run, l.hd.old = touchui.Waiting, true
+		l.pass(time.Second)
+		l.hd.run, l.hd.old = touchui.Running, false
+		record()
+		want("a rare record", touchui.BySoftware)
+	}
+	steady(5)
+	l.hd.skin = true // another workspace, where software draws
+	steady(2)
+	l.hd.run = touchui.Stopped
+	l.pass(time.Second)
+	l.hd.skin = false
+	l.pass(time.Second)
+	want("stopped elsewhere", touchui.BySoftware)
+	l.hd.run = touchui.Running
+	steady(5)
+	l.hd.run = touchui.Stopped
+	l.hd.skin = true
+	l.pass(time.Second)
+	l.hd.skin = false
+	l.pass(time.Second)
+	want("held, and seen elsewhere", touchui.ByFPGA)
 }
 
 // Asleep the screen shows the saver, a picture every step and without its plane;
