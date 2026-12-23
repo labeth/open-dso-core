@@ -354,6 +354,7 @@ function applyWsView(id) {
 function setWsView(v) {
   const id = ws.cur;
   WSV[id] = v;
+  if (v === "XY") readersShow(xyPair);
   applyWsView(id);
   for (const h of WS_HOOKS) if (h.view) h.view(id, v);
   wsDots(); // a view can start or stop a feature (the waterfall runs while shown)
@@ -681,7 +682,7 @@ $("help").addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventD
 
 // ---- view controls ---------------------------------------------------------------------
 // TRLC-LINKS: REQ-DSO-219
-$("viewScope").onchange = () => { if (ws.cur === "scope") setWsView($("viewScope").value); else { WSV.scope = $("viewScope").value; setWs("scope"); } };
+$("viewScope").onchange = () => { const v = $("viewScope").value; if (ws.cur !== "scope") setWs("scope"); setWsView(v); };
 // TRLC-LINKS: REQ-DSO-219
 $("viewSpec").onchange = () => { if (ws.cur === "spectrum") setWsView($("viewSpec").value); else { WSV.spectrum = $("viewSpec").value; setWs("spectrum"); } };
 // TRLC-LINKS: REQ-DSO-308
@@ -691,7 +692,7 @@ $("maxBtn").onclick = () => toggleMax(ws.maxed[ws.cur] === "plot" ? null : "plot
 // TRLC-LINKS: REQ-DSO-219, REQ-DSO-204
 function keyView(v) {
   if (v === "FFT") { WSV.spectrum = "FFT"; if (ws.cur === "spectrum") setWsView("FFT"); else setWs("spectrum"); return; }
-  if (v === "XY") { WSV.scope = "XY"; if (ws.cur === "scope") setWsView("XY"); else setWs("scope"); return; }
+  if (v === "XY") { if (ws.cur !== "scope") setWs("scope"); setWsView("XY"); return; }
   // Y-T: every time-domain workspace already shows it; only SCOPE has X-Y, and
   // SPECTRUM is the frequency domain, so leave it for SCOPE.
   if (ws.cur === "scope") setWsView("YT");

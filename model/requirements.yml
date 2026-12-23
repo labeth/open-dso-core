@@ -5192,6 +5192,7 @@ requirements:
   - FU-DSO-ENGINE
   - FU-DSO-INSTRUMENT
   - FU-DSO-PANEL
+  - FU-DSO-WEBCLIENT
   verificationMethods:
   - test
   verificationCriteria: With the edge trigger, the SPI decoder and math on both channels, CH2 off by its key, its

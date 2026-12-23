@@ -160,18 +160,19 @@ function curScale(ch) {
   return { vpc: frame["vpc" + n] || 1 / 25, z: chanZoom(n), off: frame["off" + n + "_v"] || 0 };
 }
 
-// curVoltAt is channel ch's volts at canvas fraction y.
+// curVoltAt is channel ch's volts at canvas fraction y, on its trace as drawn
+// (inverted, that is mirrored about the centre).
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
 function curVoltAt(y, ch) {
   const k = curScale(ch);
-  return (codeAtY(y, k.z) - 128) * k.vpc - k.off;
+  return (chanCode(ch > 1 ? ch : 1, codeAtY(y, k.z)) - 128) * k.vpc - k.off;
 }
 
 // curYAt is the canvas fraction of channel ch's volts v.
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
 function curYAt(v, ch) {
   const k = curScale(ch);
-  return yFor(128 + (v + k.off) / k.vpc, k.z) / CH;
+  return yFor(chanCode(ch > 1 ? ch : 1, 128 + (v + k.off) / k.vpc), k.z) / CH;
 }
 
 // curAnchored reports whether the cursors map to the signal now (Y-T, a
@@ -384,13 +385,8 @@ function applyStatus() {
     if (val && !held(el))
       for (const o of el.options) if (Math.abs(+o.value - val) <= val * 1e-6) { o.selected = true; break; }
   }
-  // a channel switched on or off at the scope (its key, SCPI, another page)
-  // shows here too, unless this page's own click is still on its way
-  for (const ch of chans) {
-    const tog = $("tC" + ch);
-    if (!chanOnServed(ch) || !tog || (tog._userAt && performance.now() - tog._userAt < 1500)) continue;
-    if (view["c" + ch] !== st["on" + ch]) { showChan(ch, st["on" + ch]); redraw(); }
-  }
+  chanOnFollow(chans);
+  readersFollow();
   for (const ch of chans) setFromStatus($("probe" + ch), st["probe" + ch] || 1);
   for (const ch of chans) setFromStatus($("cpl" + ch), st["cpl" + ch] || 0);
   // channels past C2 have no sheet rows for their limit and invert: the status's

@@ -68,4 +68,16 @@ for (const inv of [0, 1]) {
   c.mk = hit; c.moveMarker({ y: zero });
   near(c.st.off1_v, 0.8, what + ": not moved, its offset stays");
 }
+// The voltage cursors stand on the trace of their volts: inverted, mirrored
+// about the centre, their volts as they were (as the LCD's).
+Object.assign(c.frame, { col_span_s: 1, edge_frac: 0.5 });
+c.cur = { v1: 0.25, v2: 0.6, t1: 0, t2: 1 };
+vm.runInContext(cut(fs.readFileSync('app_core.js', 'utf8'), '// curTimeAt is', '// curShows reports'), c);
+c.view.c1 = true; c.st.inv1 = 0; c.curSync();
+const upright = { ...c.cur.at };
+c.curSync(); c.st.inv1 = 1; c.curSync();
+assert.deepEqual([c.cur.at.v1, c.cur.at.v2], [upright.v1, upright.v2], "a cursor's volts do not change with the invert");
+near(c.cur.v1, c.yFor(255 - (128 + (upright.v1 + 0.8) / 0.04), 1) / 1000, "inverted: cursor A is on the trace at its volts");
+c.cur.v1 = 0.3; c.curAnchor("v1"); c.curSync();
+near(c.cur.v1, 0.3, "inverted: a dragged cursor stays where it was put");
 console.log('ALL PASS');

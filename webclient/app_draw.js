@@ -595,7 +595,7 @@ function xyOptions() {
     at.after(box);
     for (const [id, k] of [["xyX", 0], ["xyY", 1]]) {
       // TRLC-LINKS: REQ-DSO-071
-      $(id).onchange = () => { xyPair[k] = +$(id).value; redraw(); };
+      $(id).onchange = () => { xyPair[k] = +$(id).value; if (view.mode === "XY") readersShow(xyPair); redraw(); };
     }
   }
   for (const [id, k] of [["xyX", 0], ["xyY", 1]]) {

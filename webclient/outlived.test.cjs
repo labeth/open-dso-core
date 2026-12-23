@@ -329,6 +329,41 @@ function zones(st) {
   vm.runInContext(cj.slice(cj.indexOf('// memDepthShow'), cj.indexOf('// End of memDepthShow')), p.c);
   if (p.c.memDepthShow) p.c.memDepthShow(depth, 0);
   eq([depth.value, depth.options.map((o) => o.textContent).pop()], ["0", "Auto"], "the depth in use, not the last one shown");
+  // ---- a channel switched off is not sampled: what the page draws from it ends,
+  // as the scope's readers do, unless an armed bus trigger of two lines keeps it;
+  // and a status from before the page's own click does not undo the click
+  const says = [];
+  p = page({ view: { c1: true, c2: true, mode: "YT" }, st: { on1: true, on2: true, serial_mode: 0 }, stScope: null, statusAsked: 0, mathFn: "c1-c2", sr: { armed: false }, xyPair: [1, 2],
+    // TRLC-LINKS: REQ-DSO-300
+    chanNums: () => [1, 2],
+    // TRLC-LINKS: REQ-DSO-300
+    chanName: (n) => "C" + n,
+    // TRLC-LINKS: REQ-DSO-300
+    toast: (t) => says.push(t),
+    // TRLC-LINKS: REQ-DSO-300
+    setWsView: (v) => { p.c.view.mode = v; },
+    // TRLC-LINKS: REQ-DSO-300
+    updateMathHint() {},
+    // TRLC-LINKS: REQ-DSO-300
+    redraw() {} });
+  vm.runInContext(((s, a, b) => s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a))))(read('app_draw.js'), '// TRLC-LINKS: REQ-DSO-203\nfunction mathParse', '// TRLC-LINKS: REQ-DSO-203\nfunction computeMath()') + ((s) => s.slice(s.indexOf('// chanOnServed reports'), s.indexOf('for (const n of [1, 2]) wireChannel(n)')))(read('app_controls.js')) +
+    "function served(on2, asked) { st.on2 = on2; statusAsked = asked; chanOnFollow([1, 2]); readersFollow(); }", p.c);
+  if (!p.c.readersFollow) p.c.readersFollow = p.c.chanOnFollow = Object; // the page as it was
+  p.c.served(false, 1);
+  eq([p.c.mathFn, says], ["off", ["C2 is off: math off"]], "math on a channel switched off ends, and says so");
+  p.c.served(true, 2); p.c.view.mode = "XY"; p.c.served(false, 3);
+  eq([p.c.view.mode, says.pop()], ["YT", "C2 is off: X-Y off"], "X-Y on it goes back to Y-T");
+  p.c.served(true, 4); p.c.mathFn = "c1-c2"; p.c.st.serial_mode = 1; p.c.stScope = { proto: 2, chA: 0, chB: 1 }; p.c.served(false, 5);
+  eq(p.c.mathFn, "c1-c2", "an I2C trigger keeps the channel sampled, and math on it runs on");
+  p.c.stScope = { proto: 1, chA: 0, chB: 1 }; p.c.served(false, 6);
+  eq(p.c.mathFn, "off", "a UART trigger has one line and keeps nothing");
+  const tog = p.c.$("tC2");
+  tog._sending = 1; p.c.view.c2 = true; p.c.served(false, 7);
+  eq(p.c.view.c2, true, "the page's own click is on its way");
+  tog._sending = 0; tog._sentAt = 9; p.c.served(false, 8);
+  eq(p.c.view.c2, true, "a status asked for before the click's answer");
+  p.c.served(false, 10);
+  eq(p.c.view.c2, false, "one asked for after it");
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });
