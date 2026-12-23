@@ -700,7 +700,7 @@ func (c *Controller) setDecoder(p int, keepTrig bool) error {
 	if (rateProto(p) || p > framecalc.ProtoFlexRay) && p != prev {
 		c.decBaud = defaultRate(p)
 	}
-	if p == framecalc.ProtoUART && (rateProto(prev) || prev > framecalc.ProtoFlexRay && !baudProto(prev)) { // another bus's rate
+	if seeds := func(p int) bool { return rateProto(p) || p > framecalc.ProtoFlexRay }; seeds(prev) && !baudProto(prev) && !seeds(p) { // another bus's rate, no UART's
 		c.decBaud = 115200
 	}
 	if p != prev {

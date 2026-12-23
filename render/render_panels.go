@@ -178,6 +178,9 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 			return m.WithEnvelopeTiming(dsp.CoupleDisplay(sig, cpl)[a:b], vpc, off*probe, hud.SampleS).WithEdgeDetail(vpc, off*probe, measure.EdgeWindows(f, ch)...)
 		})
 	}
+	if clip := frameClipped(f)[ch]; clip.any() {
+		m = m.WithClip(clip.low, clip.high)
+	}
 	// After the timing: the invert swaps rise and fall and complements the
 	// duty, which the envelope's timing would otherwise put back.
 	if c.Inv {
@@ -195,6 +198,25 @@ type measRow struct{ name, value string }
 // the same everywhere.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-217
 func measParamRow(m *measure.Result, id string) (measRow, bool) {
+	r, ok := measExactRow(m, id)
+	if !ok {
+		return r, false
+	}
+	switch b, why := m.BoundOf(id); {
+	case b == measure.NoValue:
+		r.value = why
+	case b == measure.Exact:
+	case why == measure.WhyTooFast:
+		r.value = b.Mark() + fmtTdiv(m.LimitS(id))
+	default:
+		r.value = b.Mark() + r.value
+	}
+	return r, true
+}
+
+// measExactRow is measParamRow of a figure as measured, whatever its bound.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-217
+func measExactRow(m *measure.Result, id string) (measRow, bool) {
 	pct := func(v float64) string { return strconv.FormatFloat(v, 'g', 3, 64) + "%" }
 	switch id {
 	case "pkpk":
@@ -634,7 +656,7 @@ func drawHUD(sf Canvas, f *sample.Frame, hud HUD) {
 	if f != nil && f.Len() > 0 { // clipping warning — railed traces make readings suspect
 		clip := frameClipped(f)
 		for ch := range n {
-			if clip[ch] {
+			if clip[ch].any() {
 				DrawText(sf, 4+ch*sm.ChanLabelDX, 14, "CLIP", colTrig, 1)
 			}
 		}
@@ -776,21 +798,30 @@ var clipCache struct {
 	sync.Mutex
 	seq   uint64
 	valid int
-	clip  [MaxChans]bool
+	clip  [MaxChans]clipEnds
 }
 
-// frameClipped reports whether each channel's codes touch a rail.
+// clipEnds are the converter's ends a trace stands at.
+type clipEnds struct{ low, high bool }
+
+// any reports a clipped trace.
 // TRLC-LINKS: REQ-DSO-021
-func frameClipped(f *sample.Frame) [MaxChans]bool {
+func (c clipEnds) any() bool { return c.low || c.high }
+
+// frameClipped reports the rails each channel's codes stand at.
+// TRLC-LINKS: REQ-DSO-021
+func frameClipped(f *sample.Frame) [MaxChans]clipEnds {
 	valid := frameValid(f) // clamp to len(C1) — f.Valid can exceed the slice
 	clipCache.Lock()
 	defer clipCache.Unlock()
 	if f.Seq != 0 && clipCache.seq == f.Seq && clipCache.valid == valid {
 		return clipCache.clip
 	}
-	var clip [MaxChans]bool
+	var clip [MaxChans]clipEnds
 	for ch := range min(len(f.Traces), MaxChans) {
-		clip[ch] = len(f.Codes8(ch)) >= valid && measure.ClippedIn(f.Codes8(ch)[:valid], f.Traces[ch].Format)
+		if c := f.Codes8(ch); len(c) >= valid {
+			clip[ch].low, clip[ch].high = measure.ClipEnds(c[:valid], f.Traces[ch].Format)
+		}
 	}
 	clipCache.seq, clipCache.valid, clipCache.clip = f.Seq, valid, clip
 	return clip

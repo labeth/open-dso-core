@@ -682,7 +682,7 @@ func (c *Controller) Sheets() SheetsModel {
 	c.rmu.Unlock()
 	s := c.snap()
 	c.amu.Lock()
-	allVals, allOK := c.ana.allVals, c.ana.allOK
+	live := c.ana.liveVals
 	c.amu.Unlock()
 	for ti, t := range sheetTabs {
 		if !tabShown(ti, s.nch) {
@@ -691,7 +691,7 @@ func (c *Controller) Sheets() SheetsModel {
 		tm := TabModel{ID: t.id, Name: t.name, Title: t.title, Key: t.key}
 		for _, r := range tabRows(ti, s.shape()) {
 			rm := rowModel(s, r)
-			rm.Live = liveMeas(s, r, allVals, allOK)
+			rm.Live = liveMeas(s, r, &live)
 			tm.Rows = append(tm.Rows, rm)
 		}
 		if t.id == tabIDTrig {
@@ -710,7 +710,7 @@ func (c *Controller) Sheets() SheetsModel {
 // TRLC-LINKS: REQ-DSO-217
 func (c *Controller) liveSig(s *sv) uint64 {
 	c.amu.Lock()
-	allVals, allOK := c.ana.allVals, c.ana.allOK
+	live := c.ana.liveVals
 	c.amu.Unlock()
 	h, seen := newSig(), false
 	for ti := range sheetTabs {
@@ -718,7 +718,7 @@ func (c *Controller) liveSig(s *sv) uint64 {
 			continue
 		}
 		for _, r := range tabRows(ti, s.shape()) {
-			for _, v := range liveMeas(s, r, allVals, allOK) {
+			for _, v := range liveMeas(s, r, &live) {
 				h.str(v)
 				seen = true
 			}
@@ -733,17 +733,17 @@ func (c *Controller) liveSig(s *sv) uint64 {
 // liveMeas is a MEAS row's live values per channel as the sheet shows them,
 // nil for another row or while no channel's values are in.
 // TRLC-LINKS: REQ-DSO-217
-func liveMeas(s *sv, r *row, allVals [maxChans][]float64, allOK [maxChans]bool) []string {
+func liveMeas(s *sv, r *row, live *liveVals) []string {
 	if r.meas <= 0 {
 		return nil
 	}
 	var out []string
 	for ch := range s.nch {
-		if s.chDisp[ch] && allOK[ch] && len(allVals[ch]) > r.meas-1 {
+		if s.chDisp[ch] && live.has(ch, r.meas-1) {
 			if out == nil {
 				out = make([]string, s.nch)
 			}
-			out[ch] = fmtMeas(r.meas-1, allVals[ch][r.meas-1], readGridOf(s, ch))
+			out[ch] = live.text(s, fmtMeas, ch, r.meas-1)
 		}
 	}
 	return out

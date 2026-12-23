@@ -151,6 +151,7 @@ type HUD struct {
 	MaskPass       int64
 	MaskFail       int64
 	MaskSkip       int64
+	MaskWhy        string // what keeps the mask test from comparing now ("" nothing)
 	MaskStopped    bool
 	MaskMsg        string // panel build/status line ("" when idle)
 	ZoneSkip       int64  // zone-armed publishes that were untestable (env/roll)

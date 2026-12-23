@@ -169,7 +169,7 @@ const statNewFor = 4 * time.Second
 // statsResetLocked zeroes the statistics (c.amu held).
 // TRLC-LINKS: REQ-DSO-217
 func (c *Controller) statsResetLocked() {
-	c.ana.stats, c.ana.statLast, c.ana.statN = nil, nil, 0
+	c.ana.stats, c.ana.statLast, c.ana.statOff, c.ana.statN = nil, nil, nil, 0
 }
 
 // statsReset is the MEAS sheet's Statistics row: zero the statistics.
@@ -200,11 +200,17 @@ func measVals(a *anaState, s *sv, f *sample.Frame, need [maxChans]bool) {
 		if m == nil {
 			continue
 		}
-		vals := make([]float64, len(measParams))
+		vals, bounds := make([]float64, len(measParams)), make([]measure.Bound, len(measParams))
 		for p := range measParams {
 			vals[p] = measValue(m, p)
+			b, why := m.BoundOf(measParams[p].id)
+			bounds[p] = b
+			if why == measure.WhyTooFast {
+				vals[p] = m.LimitS(measParams[p].id)
+			}
 		}
 		a.allVals[ch], a.allOK[ch], a.allWin[ch] = vals, true, windowParams(m)
+		a.allBound[ch], a.clipped[ch] = bounds, m.ClipLow || m.ClipHigh
 	}
 }
 
@@ -281,20 +287,31 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	if a.stats == nil {
-		a.stats, a.statLast = map[measItem]*Stats{}, map[measItem]float64{}
+		a.stats, a.statLast, a.statOff = map[measItem]*Stats{}, map[measItem]string{}, map[measItem]boundStat{}
 	}
 	// An edge-window reading is counted once, on the frame it is new to.
 	edgeRead := engine.EdgeRead(f)
 	freshEdge := edgeRead == 0 || edgeRead != a.statEdge
 	a.statEdge = edgeRead
 	anyOn := false
+	ft := fmtMeas
+	if c.texts().frame {
+		ft = qtyMeas
+	}
 	for _, it := range s.meas {
 		if !a.allOK[it.ch] {
 			continue
 		}
 		v := a.allVals[it.ch][it.param]
-		a.statLast[it] = v
+		a.statLast[it] = a.text(s, ft, it.ch, it.param)
 		if a.allWin[it.ch][it.param] && !freshEdge {
+			continue
+		}
+		if a.allBound[it.ch][it.param] != measure.Exact {
+			if clip := a.clipped[it.ch]; clip || !math.IsNaN(v) {
+				a.statOff[it] = boundStat{a.statOff[it].n + 1, choose(clip, measure.WhyClipped, measure.WhyTooFast)}
+				anyOn = true
+			}
 			continue
 		}
 		st := a.stats[it]
@@ -691,10 +708,8 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	var rowBuf [maxMeasItems]statReading
 	rows := rowBuf[:0]
 	for _, it := range s.meas {
-		r := statReading{it: it, now: math.NaN(), mean: math.NaN(), mn: math.NaN(), mx: math.NaN(), sd: math.NaN()}
-		if v, ok := a.statLast[it]; ok {
-			r.now = v
-		}
+		r := statReading{it: it, mean: math.NaN(), mn: math.NaN(), mx: math.NaN(), sd: math.NaN()}
+		r.now, r.off = a.statLast[it], a.statOff[it]
 		if st := a.stats[it]; st != nil && st.N() > 0 {
 			r.mean, r.mn, r.mx, r.cnt = st.Mean(), st.Min(), st.Max(), st.N()
 			if st.N() > 1 {
@@ -703,7 +718,7 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		}
 		rows = append(rows, r)
 	}
-	all, allOK := a.allVals, a.allOK
+	all := a.liveVals
 	liveV, liveOK := a.curV, a.curOK
 	c.amu.Unlock()
 	if u.measAll {
@@ -711,7 +726,12 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		if t.frame {
 			p.Caption, p.Right = join("Live · ", bothChannels(s.nch)), ""
 		}
-		allValueRows(s, t, p, all, allOK)
+		for ch, on := range all.clipped {
+			if on && all.allOK[ch] && s.chDisp[ch] {
+				p.Caption = join(p.Caption, choose(t.frame, " · CH", ", C"), itoa(ch+1), " ", "clipped")
+			}
+		}
+		allValueRows(s, t, p, &all)
 	} else {
 		// The span runs to the last reading counted, not to now: stopped,
 		// a caption that kept counting redrew the whole LCD ten times a
@@ -735,7 +755,7 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		case s.st.MaskSkip > 0:
 			col = wsview.Amber
 		}
-		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail)), maskSkipText(s)), Col: col}
+		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail)), maskSkipText(s), notTesting(s)), Col: col}
 	}
 	head := []wsview.Seg{{Key: ctlAdjust, Job: jobNone}, {Key: ctlPush, Job: "time cursors"}}
 	if s.curOn {
@@ -751,9 +771,11 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 
 // statReading is one readout and its statistics, NaN for what there is none of.
 type statReading struct {
-	it                    measItem
-	now, mean, mn, mx, sd float64
-	cnt                   int
+	it               measItem
+	now              string
+	mean, mn, mx, sd float64
+	cnt              int
+	off              boundStat
 }
 
 // statRows writes the readouts' rows, the first eight of them.
@@ -771,11 +793,24 @@ func statRows(s *sv, t texts, p *wsview.MeasPane, rows []statReading) {
 			ft, name = qtyMeas, "CH"
 		}
 		g := readGridOf(s, r.it.ch)
-		p.Stats = append(p.Stats, wsview.StatRow{
+		if r.off.n > 0 { // a bound among them: none of these is known
+			r.mean, r.mn, r.mx, r.sd = math.NaN(), math.NaN(), math.NaN(), math.NaN()
+		}
+		q := wsview.StatRow{
 			Name: join(name, itoa(r.it.ch+1), " ", measParams[r.it.param].short),
-			Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now, g), Mean: ft(r.it.param, r.mean, g),
-			Min: ft(r.it.param, r.mn, g), Max: ft(r.it.param, r.mx, g), Sdev: ft(r.it.param, r.sd, g), N: itoa(r.cnt),
-		})
+			Col:  wsview.ChanCol(r.it.ch), Now: r.now, Mean: ft(r.it.param, r.mean, g),
+			Min: ft(r.it.param, r.mn, g), Max: ft(r.it.param, r.mx, g), Sdev: ft(r.it.param, r.sd, g), N: itoa(r.cnt + r.off.n),
+		}
+		if q.Now == "" {
+			q.Now = ft(r.it.param, math.NaN(), g)
+		}
+		if r.off.n > 0 {
+			q.Mean = r.off.why
+		}
+		if q.Min != q.Max || r.mx-r.mn >= g.least(r.it.param) { // they differ: a spread too small for a reading is still one
+			q.Sdev = ft(r.it.param, r.sd, readGrid{})
+		}
+		p.Stats = append(p.Stats, q)
 	}
 }
 
@@ -797,10 +832,10 @@ func statCaption(s *sv, t texts, p *wsview.MeasPane, n int, span float64, why st
 }
 
 // allValueRows fills MEASURE's all-values table from each channel's values
-// (all, per parameter; allOK whether the channel read), in the web's order
+// (all), in the web's order
 // and columns.
 // TRLC-LINKS: REQ-DSO-217
-func allValueRows(s *sv, t texts, p *wsview.MeasPane, all [maxChans][]float64, allOK [maxChans]bool) {
+func allValueRows(s *sv, t texts, p *wsview.MeasPane, all *liveVals) {
 	if s.nch > 2 {
 		p.AllChans = s.nch
 	}
@@ -816,8 +851,8 @@ func allValueRows(s *sv, t texts, p *wsview.MeasPane, all [maxChans][]float64, a
 		p.AllRows[row][0] = measParams[i].short
 		for ch := range s.nch {
 			p.AllRows[row][1+ch] = ft(i, math.NaN(), readGrid{})
-			if s.chDisp[ch] && allOK[ch] {
-				p.AllRows[row][1+ch] = ft(i, all[ch][i], readGridOf(s, ch))
+			if s.chDisp[ch] && all.has(ch, i) {
+				p.AllRows[row][1+ch] = all.text(s, ft, ch, i)
 			}
 		}
 	}

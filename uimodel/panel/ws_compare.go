@@ -713,10 +713,11 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 				c.mu.Lock()
 				ref := c.refs[k]
 				c.mu.Unlock()
-				r.Info = join("C1+C2 ", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), " ", si(ref.tdiv, "s"))
+				drawn := refScale(s, &ref, src)
+				r.Info = join("C1+C2 ", drawn, " ", si(ref.tdiv, "s"))
 				r.Info = join(r.Info, choose(s.refShow[k], "  shown", "  hidden"))
 				if t.frame {
-					r.Info = join(choose(s.refShow[k], "Shown", "Hidden"), " · ", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), "/div · ", si(ref.tdiv, "s"), "/div")
+					r.Info = join(choose(s.refShow[k], "Shown", "Hidden"), " · ", drawn, " · ", si(ref.tdiv, "s"), "/div")
 				}
 				d := diffs[k] //nolint:gosec // G602: k is 0 or 1 (REF A, REF B), diffs is [2]
 				switch {
@@ -752,6 +753,17 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 	return p
 }
 
+// refScale is the V/div reference ref is drawn at on channel ch, the live
+// trace's: it is drawn at its volts. Another one it was stored at is said.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-218
+func refScale(s *sv, ref *refWave, ch int) string {
+	stored := si(ref.vdiv[ch]*max(ref.probe[ch], 1), "V") + "/div"
+	if live := si(s.vdivTip(ch), "V") + "/div"; live != stored && s.chDisp[ch] {
+		return live + " (stored at " + stored + ")"
+	}
+	return stored
+}
+
 // maskRow is the COMPARE pane's MASK row: none, building, or the test's
 // mode and its counts.
 // TRLC-LINKS: REQ-DSO-218
@@ -764,7 +776,16 @@ func maskRow(s *sv, r *wsview.CmpRow) {
 		return
 	}
 	r.Info = []string{"built, test off", "counting", "stops on a fail"}[clampInt(s.st.MaskMode, 0, 2)]
-	if s.st.MaskMode != 0 {
+	switch why := maskWhy(s); {
+	case s.st.MaskMode == 0:
+	case why != "": // the counts are of the captures before
+		r.Info, r.InfoCol = "not testing: "+why, wsview.Warn
+		r.Extra = fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) + maskSkipText(s)
+		if maskMoved(s) {
+			r.Extra = "build new  " + r.Extra
+		}
+		r.ExtraCol = wsview.Amber
+	default:
 		tot := s.st.MaskPass + s.st.MaskFail
 		r.Extra = fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail)
 		if tot > 0 {

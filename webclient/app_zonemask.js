@@ -252,6 +252,14 @@ function zmLetGo() {
 // ---- zone-trigger + mask wiring ----
 
 
+// MASK_WHY names what keeps the mask test from comparing the captures
+// (status mask_why), and what to do about it, as the LCD says it.
+const MASK_WHY = {
+  channel: "its channel is off", average: "Average is on", roll: "roll view", "no trigger": "no trigger",
+  scale: "V/div or probe changed — build new", position: "position changed — build new", coupling: "coupling changed — build new",
+  trigger: "trigger changed — build new", "time/div": "time/div changed — build new", "no window": "no samples under it",
+};
+
 // ---- zone trigger + mask testing (engine-side; this is the config surface) ----
 // window property (not const): the scope draw path runs during load BEFORE
 // this glue executes — a lexical binding would be a TDZ landmine there.
@@ -261,7 +269,7 @@ window.zm = {
   drawArmed: false, drawA: null, drawB: null,
   failMark: null, // {frac, code} violation marker on a gallery frame
   lastRing: -1,
-  lastSkip: -1, lastZoneSkip: -1, // skip-delta trackers (stale-test warnings)
+  lastZoneSkip: -1, // skip-delta tracker (stale-test warnings)
 };
 
 
@@ -421,11 +429,9 @@ setInterval(() => {
       (st.mask_stopped ? " · STOPPED ON FAIL" : "");
     if (st.mask_skip > 0) line += ` · skip ${st.mask_skip}`;
     // a test that only skips is DEAD — say so instead of looking happy
-    if (st.mask_mode > 0 && (st.mask_skip || 0) > zm.lastSkip && zm.lastSkip >= 0)
-      line += " · MASK STALE (scale/timebase changed) — rebuild";
-    zm.lastSkip = st.mask_skip || 0;
+    if (st.mask_mode > 0 && st.mask_why) line = "NOT TESTING: " + (MASK_WHY[st.mask_why] || st.mask_why) + " · " + line;
     $("zmMeter").textContent = line;
-  } else { $("zmMeter").textContent = ""; zm.lastSkip = st.mask_skip || 0; }
+  } else { $("zmMeter").textContent = ""; }
   if (st.zone_mode > 0 && (st.zone_skip || 0) > zm.lastZoneSkip && zm.lastZoneSkip >= 0)
     zmStatus("zone trigger inactive at this timebase (env/roll frames can't qualify)");
   zm.lastZoneSkip = st.zone_skip || 0;
