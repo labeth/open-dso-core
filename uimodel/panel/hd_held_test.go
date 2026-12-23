@@ -59,6 +59,7 @@ func TestHDAHeldRecordKeepsItsVolts(t *testing.T) {
 func TestHDACopyHasItsTraces(t *testing.T) {
 	r := newHDHand(t)
 	f := toneFrame("")
+	f.Snapshot.TdivS = r.c.eng.Snapshot().TdivSet() // else software draws it
 	r.show(f)
 	if v := r.draw(); touchui.LayoutOf(v.State).Traces != touchui.ByFPGA {
 		t.Fatal("the FPGA does not draw the screen's traces")

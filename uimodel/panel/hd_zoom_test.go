@@ -38,7 +38,7 @@ func TestHDZoomIsItsShare(t *testing.T) {
 					}
 					continue
 				}
-				whole := r.f.Snapshot.TdivS * 10 // the record's ten divisions
+				whole := v.Time.Div.V * 10 // the screen's ten divisions
 				if got, want := v.Time.Zoomed.V*v.Factor.V, v.Time.Div.V; math.Abs(got/want-1) > 1e-6 {
 					t.Errorf("%s: %g s/div through %g is not %g", opts[i].t, v.Time.Div.V, v.Factor.V, v.Time.Zoomed.V)
 				}
