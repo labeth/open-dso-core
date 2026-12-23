@@ -1,0 +1,38 @@
+/* ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
+   The drawers of a touch scope in the All settings column (app_touch.js).
+   A colour scheme sets colours only: no size here depends on one. */
+#touchBar { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
+#touchBar > button { flex: 1 1 0; min-width: max-content; }
+#allNone { white-space: normal; }
+#touchBusy { margin: 0 0 4px; }
+/* a strip of four channels takes the strip's fitting steps (stripFit), a second
+   row at last: nothing of it is out of sight at its end */
+#strip.is-n { overflow-x: visible; }
+/* four channels: the plot's toolbar has their lists too, and beside this
+   column it takes a second row before one falls off its end */
+body.many .bar { flex: 0 0 auto; flex-wrap: wrap; height: auto; min-height: var(--bar-h); row-gap: 4px; padding-block: 3px; }
+body.many table.qt.is-n tbody td { font-size: 10px; }
+body.many table.qt.is-n thead th:first-child { width: 54px; }
+body.many #p-snd-tuner > .ph { flex: 0 0 auto; flex-wrap: wrap; height: auto; min-height: var(--ph-h); row-gap: 2px; }
+body.many #sndTunerSub { flex-shrink: 0; overflow: visible; }
+#p-setups .r > .l { flex: 0 0 auto; width: auto; min-width: 82px; }
+.td .agh { border-left: 3px solid var(--td, var(--edge)); padding-left: 6px; text-align: left; }
+.td .agh > span { white-space: nowrap; }
+.tpage { white-space: normal; font-size: 11px; color: var(--tdim); padding: 7px 0 1px; }
+.tr { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 3px 8px; min-height: 32px; padding: 3px 0; }
+.tr > .tl { flex: 1 0 auto; max-width: 100%; white-space: normal; font-size: 12px; color: var(--tdim); }
+.tr > .tc { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 3px; max-width: 100%; }
+.tr > .tw { flex: 1 0 100%; white-space: normal; font-size: 11px; color: var(--tdim); }
+.tr.off > .tl { opacity: .6; }
+.tc button { white-space: nowrap; }
+.tc button.tq { width: 26px; padding: 0; justify-content: center; }
+.tc > .tv:not(input) { padding: 0 4px; }
+.tv { font: 500 12px/1.4 var(--mono); white-space: nowrap; }
+.tv.old, .tv.none { color: var(--tdim); }
+.tv.none { font-family: inherit; white-space: normal; }
+.tc input.tv { min-width: 0; max-width: 100%; text-align: right; }
+.tc select { max-width: 100%; }
+.tg { width: 96px; height: 6px; border: 1px solid var(--edge); border-radius: 3px; overflow: hidden; }
+.tg > i { display: block; height: 100%; background: var(--td, currentColor); }
+.tstep { display: flex; flex-wrap: wrap; gap: 0 8px; width: 100%; height: auto; min-height: 28px; padding: 3px 6px; text-align: left; justify-content: flex-start; }
+.tstep > span { white-space: normal; }

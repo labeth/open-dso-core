@@ -118,6 +118,7 @@ func (s *Scope) capsDoc() wire.Caps {
 	if ui, ok := s.UI(); ok && ui != nil {
 		c.UI.Remote = true
 	}
+	c.UI.Drawers = s.cfg.Drawers != nil
 	c.Limits = wire.CapsLimits{FrameCols: [2]int{64, 4096}, LiveClients: p.Limits.WebClients, RecordMax: p.Limits.RecordMax}
 	if c.Limits.LiveClients == 0 {
 		c.Limits.LiveClients = 1

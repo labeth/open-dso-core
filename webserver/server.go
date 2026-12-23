@@ -91,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stream/words.bin", s.hStreamWords)
 	mux.HandleFunc("POST /api/stream/frames.bin", s.hStreamFrames)
 	mux.HandleFunc("GET /api/record.bin", s.hRecord)
+	mux.HandleFunc("/api/drawers", s.hDrawers)
 	mux.HandleFunc("/api/zones", s.hZones)
 	mux.HandleFunc("/api/serial", s.hSerial)
 	mux.HandleFunc("GET /api/serial/protocols", s.hSerialProtocols)

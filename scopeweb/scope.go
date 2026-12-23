@@ -59,6 +59,9 @@ type Config struct {
 	// remote); it may also implement webserver.Refs and the decoded
 	// stream's webserver.Stream methods.
 	UI webserver.UIModel
+	// Drawers are the touch layout's drawers; nil: the screen has none, and
+	// the page keeps its own list of all settings.
+	Drawers webserver.TouchDrawers
 	// Setups is the setup store; nil: the board's Storage setups over the
 	// instrument state, if the board has them.
 	Setups webserver.Setups
@@ -151,6 +154,11 @@ func (cfg Config) Resolved() Config {
 	}
 	return cfg
 }
+
+// TouchDrawers are the touch layout's drawers, nil without them
+// (webserver.DrawersSource).
+// TRLC-LINKS: REQ-DSO-418
+func (s *Scope) TouchDrawers() webserver.TouchDrawers { return s.cfg.Drawers }
 
 // WithCaps is the scope serving its capabilities document projected from
 // the board (webserver.CapsSource): the page reads its lists, channels and

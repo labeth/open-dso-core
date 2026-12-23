@@ -173,6 +173,8 @@ type CapsUI struct {
 	Workspaces []string `json:"workspaces,omitempty"`
 	Keys       []string `json:"keys,omitempty"`
 	Knobs      []string `json:"knobs,omitempty"`
+	// Drawers: the screen has the touch layout and /api/drawers its drawers.
+	Drawers bool `json:"drawers,omitempty"`
 }
 
 // CapsLimits bound what a page may ask for.
