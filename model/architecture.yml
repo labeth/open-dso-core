@@ -122,7 +122,8 @@ architecture:
     name: UI model
     group: FG-DSO-UI
     prose: 'The UI model''s contract shared by a scope''s display, the web page and the phone remote: panel snapshot,
-      settings sheets and rows, set results, references, workspace views.'
+      settings sheets and rows, set results, references, workspace views, and the touch layout''s contracts: its state,
+      frame and view (touchui), its gestures (gesture) and its undo list (history).'
     tags:
     - package:uimodel
   - id: FU-DSO-PANEL

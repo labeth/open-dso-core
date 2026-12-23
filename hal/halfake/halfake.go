@@ -93,7 +93,7 @@ var absent = map[string]string{
 	"streamer": "the fake board does not stream", "images": "the fake board has one fixed image",
 	"stacker": "the fake board has no stacker", "segments": "the fake board keeps one record",
 	"counter": "the fake board has no hardware counter", "logic-probe": "the fake board has no digital input",
-	"generator": "the fake board drives no signal source",
+	"generator": "the fake board drives no signal source", hal.PartScreenWindow: "the fake board reads its whole main window",
 }
 
 var ladder = []float64{0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10}

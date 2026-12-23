@@ -42,6 +42,16 @@ func (s *Skin) Colour(name string) (c RGB, ok bool) {
 	return RGB{s.colours[3*i], s.colours[3*i+1], s.colours[3*i+2]}, true
 }
 
+// OwnTraces reports a skin whose traces need colours of their own on a scope
+// whose hardware draws them in fixed ones, bright on black: Day's ground is
+// light, a Dark room is dim, colour-blind traces are other colours. Software
+// draws them then, at the same place (touchui.State.OwnColours).
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-323, REQ-DSO-402
+func (s *Skin) OwnTraces() bool {
+	m := Modes[s.Mode]
+	return s.CVD || m == "Day" || m == "Dark room"
+}
+
 // The look an SDS1102CML+ or SDS1000DL+ has until its user picks another:
 // Flint in Night, in the Condensed typeface.
 const (

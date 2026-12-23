@@ -5125,13 +5125,18 @@ requirements:
     any difference from the device main without a stated reason; the panel check fails on any key the board does not
     produce; replayed captures give exactly the reported fields; native and browser sessions agree field for field.
 - id: REQ-DSO-299
-  title: Touch-first layout on a touch screen without F-keys
+  title: Touch-first layout on a touch screen without F-keys (replaced by REQ-DSO-401)
   text: The instrument shall lay the same workspaces, views, sheets and rows out for a finger on a scope whose profile
     has a touch screen and no F-keys - readouts that open their sheets, a touch bar with the workspaces, the
     workspace's views and the actions, sheet rows with their own touch controls - reach every choice an F-key or a
     knob job reaches by a tap, and act on the waveform's view alone (box zoom, pinch, two-finger pan, double-tap
     reset) without changing any setting.
-  status: implemented
+  rationale: Retired on 2026-12-22, its text left as it was. It kept every gesture to the view, so that a stray
+    contact could not disturb a measurement, and it re-used the F-key interface's sheets. REQ-DSO-401 replaces the
+    layout and REQ-DSO-405 the rule for gestures, whose rationale says why it changes; REQ-DSO-406 and REQ-DSO-407
+    keep the protection. The old layout still runs, and its code and tests still name this requirement, until the
+    new one is switched on (layout field HD) and they are removed.
+  status: retired
   realizes:
   - CAP-DSO-FRONT-PANEL
   category: functional
@@ -5669,3 +5674,347 @@ requirements:
   - test
   verificationCriteria: Render tests draw every scene in every skin and find no other text in the trigger's or the selection's colour, no two roles of one colour, the dimmed texts at 4.5 to 1 on each of their grounds, and the tags clear of the edges in every typeface.
   notes: Added on two reviews of the frame's pictures for the SDS1102CML+ and the SDS1000DL+ (2026-12-22).
+- id: REQ-DSO-401
+  title: 'Touch layout: head, plot, dock and one drawer'
+  text: The instrument shall show, on a scope with a touch screen and no F-keys, a head, a plot, a dock and at most
+    one drawer at the right edge, each at the place given by one layout function.
+  rationale: REQ-DSO-299 laid the F-key interface out again for a finger, with a wide sheet that lies over the
+    waveform. On a touch screen without soft keys the settings can stand beside the signal, next to the knobs, so
+    that the effect of a setting is seen while it is made. One layout function keeps what is drawn, what is hit and
+    what the hardware draws at the same place.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-UIMODEL
+  - FU-DSO-RENDER
+  - FU-DSO-PANEL
+  verificationMethods:
+  - test
+  verificationCriteria: A table test over workspaces, drawers, channels on and off, the extra cell, both drawer
+    fits and light skins finds no two areas that overlap; the renderer, the hit test and the board read their
+    places from the layout function alone.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). Replaces REQ-DSO-299. Held
+    behind the layout field HD until the switch-over.
+- id: REQ-DSO-402
+  title: The drawer stands beside the plot
+  text: The instrument shall keep an open drawer off the plot and show the ten time divisions beside it, or, where
+    the scope can do that neither by hardware nor by software fast enough, show eight of them and mark the cut.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-UIMODEL
+  - FU-DSO-RENDER
+  - FU-DSO-PANEL
+  verificationMethods:
+  - test
+  verificationCriteria: The layout test finds plot and drawer apart in every state, with ten divisions when
+    squeezed and eight when still; with eight, the cut mark is drawn and can be tapped (rule T11).
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). Fast enough is four
+    channels at 25 pictures per second from at most half of one processor core, slow pictures under 40 ms, with the
+    acquisition running too, and no visible drop when a drawer opens; the figures are proposals for the owner to
+    confirm and are not measured. The two facts come from the board (touchui.Board). Until a unit check has shown
+    them they are false, and the drawer beside Scope and Mask then stands beside eight divisions, in every skin; the
+    skin decides who draws the traces and never where (REQ-DSO-323).
+- id: REQ-DSO-403
+  title: One value for one thing
+  text: The instrument shall show one value for one thing on its touch layout, in every place that shows it.
+  rationale: An instrument that contradicts itself is not believed again.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-UIMODEL
+  - FU-DSO-PANEL
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: One test per rule of the notes, T2 to T10.
+  notes: 'From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). The rules: T2 the trigger
+    marker, time zero and listed times belong to the record''s trigger, and choosing a packet, a cursor or a zoom
+    window moves none of them; T3 a reading has one source, and a smaller place only rounds it; T4 a reading
+    belongs to the record that is drawn or is marked stale; T5 the head shows the trigger that is set (type,
+    symbol, source, level and mode); T6 a mark on the plot points along the axis it measures; T7 a trace that is on
+    has its trace, grip and dock cell, references and maths too; T8 an undo entry names the values that were set
+    and undo gives them back; T9 a word or count comes from the same state as what it counts; T10 an answer that
+    cannot be given says so, with the reason if known, and is neither 0 nor the last value. T1 is REQ-DSO-404 and
+    T11 is in REQ-DSO-402.'
+- id: REQ-DSO-404
+  title: The memory strip shows the window of the plot
+  text: The instrument shall draw as the memory strip's window the part of the record that the plot shows, in every
+    state.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-UIMODEL
+  - FU-DSO-PANEL
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: Over all states, both drawer fits included, the strip's window equals the plotted window to
+    one strip column (rule T1).
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
+- id: REQ-DSO-405
+  title: Which gestures may change a setting
+  text: The instrument shall change a setting on a gesture on the plot only when the gesture is a drag of at least
+    13 px that starts on a grip or on the selected trace, or a gesture of two fingers that landed together and both
+    move.
+  rationale: 'REQ-DSO-299 and ADR-TOUCH-FIRST-LAYOUT said that a gesture changes no setting, because a hand or a
+    cable that brushes the glass must not disturb a measurement, and a change that nobody noticed is worse than a
+    slow one. That danger is still there. The rule changes because on a scope whose one pair of vertical knobs
+    serves the selected channel the signal is the most direct control, and because the danger can be met more
+    narrowly: a stray contact would have to land on a grip or on the selected trace and move 13 px, two would have to
+    land at the same time and both move, so that a resting hand or a cable changes nothing, three or more
+    contacts cancel (REQ-DSO-406), the change is named on the screen beside Undo and can be taken back
+    (REQ-DSO-407, REQ-DSO-417), and touch can be locked. Whether that is enough is to be shown by a hand resting on
+    a real scope for ten minutes.'
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-UIMODEL
+  - FU-DSO-PANEL
+  verificationMethods:
+  - test
+  verificationCriteria: Generated contact tracks at every place of the plot show that a single contact that is not
+    such a drag gives no setting change, jitter under 13 px included; so do two contacts at rest, two of which one
+    moves, two that land more than 150 ms apart and two of which one lands in the dead edge; each allowed gesture
+    changes the setting that the design names, names it in the notice place and leaves one step to undo.
+  notes: 'From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). A grip is a marker with a
+    target of its own: a channel''s ground, the trigger level and position, a cursor''s flag, the zoom window. A
+    tap that selects a channel, and a double tap that switches Focus, change no acquisition setting. Two fingers
+    (decided 2026-12-22 after the first slices, for the owner to confirm with the rest of the rule) change a setting
+    only if both land within 150 ms of each other on the plot, neither within 10 px of its edge, each moves 7 px or
+    more (more than a contact at rest trembles), and the pan or the pinch exceeds 13 px; which one setting it is, is
+    settled then and stays; three or more contacts cancel. The numbers are in uimodel/gesture. A tap in the
+    menu that a hold on the plot opens is a control, not a gesture on the plot. Controls in the head, the dock and
+    the drawer are outside this rule: they act on release. Replaces the last part of REQ-DSO-299.'
+- id: REQ-DSO-406
+  title: Three contacts cancel a gesture
+  text: The instrument shall cancel the gesture under way and restore the value that it changed on three or more
+    contacts at once.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-UIMODEL
+  - FU-DSO-PANEL
+  verificationMethods:
+  - test
+  verificationCriteria: Tracks with three or more contacts end in one cancel event, the setting reads as before the
+    gesture, no undo step is left, and contacts in the next 300 ms give nothing.
+  notes: 'From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). The palm rule: touch is
+    then ignored for 300 ms.'
+- id: REQ-DSO-407
+  title: Every change can be undone
+  text: The instrument shall record every change of a setting by touch, knob or key as one named step that can be
+    undone and redone.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-UIMODEL
+  - FU-DSO-PANEL
+  verificationMethods:
+  - test
+  verificationCriteria: A property test runs any steps, undoes all and redoes all, and finds the same settings;
+    turns of one knob within 600 ms are one step; a cancelled gesture leaves no step; the list holds 100 steps and
+    drops the oldest.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). A cleared mask or
+    reference, Auto setup and Default setup come back too, one step each. Captures, statistics, counts and files do
+    not.
+- id: REQ-DSO-408
+  title: Knob marks
+  text: The instrument shall mark every value on its touch layout that a knob turns now with the mark of that knob.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-UIMODEL
+  - FU-DSO-PANEL
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: A table test over workspaces and drawers compares the marks with the knobs' jobs, and
+    turning each knob changes the marked value and no other.
+  notes: 'From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). Three marks: the vertical
+    knobs and Level, the horizontal knobs, and Adjust. A mark has no letter, because A is cursor A.'
+- id: REQ-DSO-409
+  title: Contrast and colour distance floors of the touch layout
+  text: The instrument shall meet the contrast and colour distance floors of the touch design in every skin of the
+    touch layout.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-DESIGN
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: A test measures every floor of the notes in every skin.
+  notes: 'From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). Colour distance is the
+    straight distance in OKLab times 100, contrast the WCAG ratio. Distance: trigger, error and accent from each
+    other and from the four channels 20; channel from channel 12, with the number beside the colour; the same in
+    the colour-blind variants, seen with simulated colour blindness (red, green, blue), 15, with a letter or shape.
+    Contrast: a stale value, dim text in dock and drawer, words in the error colour, the trigger on the plot, ink
+    on the chosen and action fills 4.5; Off and an off channel''s digit, the chosen fill on the drawer, the error
+    mark 3; the action fill on the drawer 1.25 with its foot line. The colour-blind floor needs traces drawn by
+    software.'
+- id: REQ-DSO-410
+  title: A reading keeps its size and place
+  text: The instrument shall draw a reading of the touch layout at a size and place that do not depend on its
+    value.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: A dock cell drawn with 0, -385.4 mV, 99.99 kHz, no value with a reason and a clipped value
+    has every text at the same place and in the same size.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). The dock has a wide and a
+    narrow layout, chosen by which cells exist and not by a value.
+- id: REQ-DSO-411
+  title: No filled backing on the plot
+  text: The instrument shall draw text and marks on the plot of the touch layout without a filled backing.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: Each state drawn with and without its texts loses only the trace pixels under the letters
+    and their 1 px outline.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). An outline of 1 px in the
+    plot's colour is allowed.
+- id: REQ-DSO-412
+  title: Every function has a place in the touch layout
+  text: The instrument shall give every function of the settings sheets a place in the touch layout.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-PANEL
+  verificationMethods:
+  - test
+  verificationCriteria: A test walks the rows of the settings sheets and fails on a row without a place.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
+- id: REQ-DSO-413
+  title: A chosen packet is one selection
+  text: The instrument shall treat a chosen packet, its bytes and its trace as one selection on the touch layout,
+    from which a trigger can be set that names what it matches.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-PANEL
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: Choosing by row, by byte and on the trace gives the same selection; the text of the trigger
+    button equals the condition that it sets; a condition that the trigger cannot do is a disabled button with its
+    reason.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
+- id: REQ-DSO-414
+  title: Measurement table without a limit on rows
+  text: The instrument shall put no limit on the rows of the touch layout's measurement table and keep the table in
+    sight while a measurement is added.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-PANEL
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: Forty measurements can be added and reached; the picture of adding one shows the table with
+    all five figures.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
+- id: REQ-DSO-415
+  title: Bounded stream decode
+  text: The instrument shall decode a stream in pieces of at most 8,192 edges, report itself alive between pieces
+    and mark what it had to leave out.
+  status: implemented
+  realizes:
+  - CAP-DSO-PROTOCOL-DECODE
+  category: functional
+  appliesTo:
+  - FU-DSO-ENGINE
+  verificationMethods:
+  - test
+  verificationCriteria: A line that toggles at every sample keeps the engine's beat; what was left out is a gap in
+    the stream; clean streams decode as they did before, but for WS281x, S/PDIF and EM4100, whose output depends on
+    where a push ends, before this rule too.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). A push was bounded in
+    samples and not in edges, so that noise on a bus line could hold the engine. The decoder's window is bounded in
+    edges as well, since it is decoded again with every piece.
+- id: REQ-DSO-416
+  title: The touch picture leaves no garbage
+  text: The instrument shall draw a steady touch picture with at most one allocation per frame, and work out the
+    layout, the hit test and the gestures without allocating.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-UIMODEL
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: Allocation tests, after warm-up, over every workspace for the picture and over generated
+    tracks for the layout, the hit test and the recogniser.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
+- id: REQ-DSO-417
+  title: Notices have one place and one end
+  text: The instrument shall show a notice of the touch layout in the head's notice place, one at a time, and end
+    it as the touch design states.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-PANEL
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: A test raises each kind of notice, checks which one is shown when two meet, and finds each
+    ended by its own rule.
+  notes: 'From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). The place is that of the
+    memory cell. A refusal replaces an offer, an offer replaces a report. Ends: a change by touch after 4 s or with
+    the next change; a refusal with the next input or after 4 s; an offer when it is used or its state is gone; a
+    saved file after 4 s; a failed save with the next input or after 10 s; a source change that moved the level
+    after 4 s. Progress stands on the key that started the work and not in the head.'
+- id: REQ-DSO-418
+  title: Web view of a touch scope
+  text: The instrument shall offer in the web view of a touch scope the same drawers, names and values as on its
+    screen.
+  status: approved
+  realizes:
+  - CAP-DSO-WEB-UI
+  category: functional
+  appliesTo:
+  - FU-DSO-WEBCLIENT
+  - FU-DSO-WEBSERVER
+  verificationMethods:
+  - test
+  verificationCriteria: The web view's drawers, names and values are compared with those of the screen's view from
+    one state (rule T3).
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).

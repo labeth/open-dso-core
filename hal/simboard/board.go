@@ -213,6 +213,11 @@ func New(cfg Config) (*Board, error) {
 			p.Absent[part] = why
 		}
 	}
+	if p.RawAccess.WholeMost > 0 {
+		delete(p.Absent, hal.PartScreenWindow) // Readout places it
+	} else if p.Absent[hal.PartScreenWindow] == "" {
+		p.Absent[hal.PartScreenWindow] = "the simulated board reads its whole main window"
+	}
 	p.Options = 0
 	if p.Absent["counter"] == "" {
 		delete(p.Absent, "counter")
@@ -295,9 +300,15 @@ func (b *Board) Planner() hal.Planner { return planner{b} }
 // TRLC-LINKS: REQ-DSO-1001
 func (b *Board) Acquirer() hal.Acquirer { return acquirer{b} }
 
-// Readout implements hal.Board.
-// TRLC-LINKS: REQ-DSO-1001
-func (b *Board) Readout() hal.Readout { return readout{b} }
+// Readout implements hal.Board; a scope whose profile limits the records it
+// shows whole (RawAccess.WholeMost) places its screen window.
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
+func (b *Board) Readout() hal.Readout {
+	if b.profile.RawAccess.WholeMost > 0 {
+		return screenReadout{readout{b}}
+	}
+	return readout{b}
+}
 
 // Trigger implements hal.Board.
 // TRLC-LINKS: REQ-DSO-1001

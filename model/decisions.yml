@@ -1123,7 +1123,7 @@ decisions:
   - 'The SDS800X HD and the demo gain the same behaviour; SINGLE releasing the mask mark is ADR-SINGLE-AFTER-MASK-STOP (proposed).'
 - id: ADR-TOUCH-FIRST-LAYOUT
   title: 'A scope with a touch screen and no F-keys gets the touch-first layout of the one UI model'
-  status: proposed
+  status: superseded
   date: '2026-11-08'
   context: 'The task-workspace UI was laid out for the SDS1000CML+: F1-F5 beside the screen, a 30 px pictogram rail
     on them, sheets whose choices sit on the F-keys, knob jobs on Adjust and Position. The SDS800X HD has a 1024x600
@@ -1155,6 +1155,56 @@ decisions:
   - 'Multi-touch: the HD reader follows protocol B slots (and protocol A and single touch); with one contact
     reported, every action stays reachable by taps and sheets.'
   - 'To review with the owner: the bar''s order and sizes, the 1-2-5 snap of the box, the TOOLS button.'
+  - 'Superseded on 2026-12-22 by ADR-TOUCH-NATIVE-LAYOUT, which replaces the layout and the rule that gestures change no
+    setting, and says why. The text above is left as it was decided. It describes the layout that runs until the new
+    one is switched on.'
+
+- id: ADR-TOUCH-NATIVE-LAYOUT
+  title: 'On a touch scope without F-keys the signal is the control: a drawer beside the plot, and gestures that may
+    change settings'
+  status: proposed
+  date: '2026-12-22'
+  context: 'Supersedes ADR-TOUCH-FIRST-LAYOUT. That layout made the F-key interface large enough for a finger. Its
+    sheet lies over 760 px of the waveform while a setting is made, and its gestures act on the view alone. The rule
+    that gestures never change a setting was the owner''s: a hand or a cable that brushes the glass must not disturb a
+    measurement, and no change may go unnoticed. The SDS800X HD has six knobs and one pair of vertical ones for all
+    channels, all at the right of a 1024x600 touch screen, and no soft keys. So a setting is best shown at the right
+    edge, and the trace itself is the shortest way to its position and scale. The danger that the old rule met is still
+    there and has to be met in another way.'
+  decision: 'Frame: a head, a plot, a dock and at most one drawer of 200 px at the right edge, each at the place that
+    one pure function gives (touchui.LayoutOf); renderer, hit test and board read their places there. The drawer never
+    covers the plot. Layout switch: touchui.DrawerFit is Squeezed, ten divisions in 804 columns, or Still, the first
+    eight of the ten with the cut marked. Squeezed applies where software draws the traces, and where the FPGA draws
+    them if the board can draw ten divisions in 804 columns (Board.NarrowPlane) or software is fast enough
+    (Board.FastTraces); otherwise Still. The board reports the two facts once at start; no build tag and no user
+    setting chooses. Gestures: a drag that starts on a grip or on the selected trace and moves at least 13 px may
+    change a setting, and so may a gesture with two fingers that landed together and both move (a pinch that starts on a trace scales that trace, two
+    fingers sideways move the delay, a pinch sideways sets the time/div). Nothing else that touches the plot changes
+    one: one finger on empty plot or on a trace that is not selected moves nothing. Stray contacts: what stays under
+    13 px is a tap or nothing; the nearest grip wins; a dead edge of 10 px applies to the plot and not to grips; three
+    or more contacts cancel the gesture, restore the value and are ignored for 300 ms; touch can be locked. Every
+    change is named in the head beside Undo, is one step, and can be undone and redone. Every gesture also has a
+    visible control, and a knob or key where the scope has one. Values: one source for one value, wherever it is shown.
+    The layout runs only when wsview.Layout.HD is set, which stays false until the last slice sets it by the profile''s
+    facts, as before: a touch screen and none of F1-F5. Scopes with F-keys keep their layout byte for byte.'
+  consequences:
+  - 'REQ-DSO-401 to REQ-DSO-418 state the layout and its rules; REQ-DSO-299 is retired. On the board, REQ-HD-017 to
+    REQ-HD-019 are added.'
+  - 'Alternatives weighed: keeping gestures to the view (safest against stray contacts, but the most direct control
+    does nothing, and a channel''s position takes a sheet and a row); gestures that change settings anywhere on the
+    plot (every stray contact is a change); asking before each change (makes ordinary settings slow).'
+  - 'A stray contact can still change a setting when it lands on a grip or on the selected trace and moves 13 px, or
+    comes as two contacts. The notice and Undo cover it. A real scope has to show that this is enough: a resting hand
+    and a cable on the glass for ten minutes.'
+  - 'Not proven on a unit: ten correct divisions in 804 columns, the speed of software traces, the number of contacts
+    and their rate. Both drawer fits are built and tested whatever the answer is.'
+  - 'For the owner to confirm: the new rule for gestures, since the old one was the owner''s.'
+  - 'Settled on 2026-12-22 after the first slices. What a unit check has not shown is false: an unchecked scope writes
+    no narrow plane, shows eight divisions beside a drawer in Scope and Mask with the cut marked, and draws traces by
+    software only where there is no other way. The place of everything is the same in every skin; a skin with trace
+    colours of its own may only be drawn less often. Two contacts change a setting only if they land within 150 ms of
+    each other, on the plot and off its dead edge, and both move; a contact that rests changes nothing, alone or
+    beside another.'
 
 
 - id: ADR-INSTRUMENT-CLAMPS
