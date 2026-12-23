@@ -30,6 +30,7 @@ run(async (t) => {
     // the notes rise away above the keys in it
     // TRLC-LINKS: REQ-DSO-278
     const px = (rows) => ev((rows) => {
+      const want = [1, 3, 5].map((i) => parseInt(visChColour(0).slice(i, i + 2), 16)); // in the skin worn
       visDraw(true); // read in the task that drew (the drawing buffer is not kept)
       const cv = document.getElementById("visCv"), gl = cv.getContext("webgl2") || cv.getContext("webgl");
       if (!gl) return -1;
@@ -37,7 +38,7 @@ run(async (t) => {
       let n = 0;
       for (const yf of rows) { // fractions of the height from the bottom (GL's origin)
         gl.readPixels(0, Math.floor(h * yf), w, 1, gl.RGBA, gl.UNSIGNED_BYTE, line);
-        for (let i = 0; i < w; i++) if (Math.abs(line[4 * i] - 0x4f) < 3 && Math.abs(line[4 * i + 1] - 0xc3) < 3 && Math.abs(line[4 * i + 2] - 0xf7) < 3) n++;
+        for (let i = 0; i < w; i++) if (want.every((v, k) => Math.abs(line[4 * i + k] - v) < 3)) n++;
       }
       return n;
     }, rows);
