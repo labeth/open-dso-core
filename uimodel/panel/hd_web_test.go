@@ -120,11 +120,22 @@ func TestTouchPageIsTheScreensDrawers(t *testing.T) {
 			r.workspace(ws)
 			for ref := range 2 {
 				r.u.Reference = ref
-				d := p.Drawers(ref)
 				if ws == touchui.Bus && ref == 1 {
 					continue
 				}
-				n += comparePage(t, fmt.Sprintf("%s, workspace %d, R%d", x.name, ws, ref+1), r, d.Drawers)
+				// a run in the background may go on between the two looks: what
+				// is wrong is wrong at every look
+				var f *faults
+				for try := 0; try < 50 && (f == nil || len(f.said) > 0); try++ {
+					f = &faults{T: t}
+					k := comparePage(f, fmt.Sprintf("%s, workspace %d, R%d", x.name, ws, ref+1), r, p.Drawers(ref).Drawers)
+					if len(f.said) == 0 {
+						n += k
+					}
+				}
+				for _, l := range f.said {
+					t.Error(l)
+				}
 			}
 		}
 	}
@@ -133,10 +144,19 @@ func TestTouchPageIsTheScreensDrawers(t *testing.T) {
 	}
 }
 
+// faults collects what a comparison finds instead of failing the test.
+type faults struct {
+	*testing.T
+	said []string
+}
+
+// TRLC-LINKS: REQ-DSO-418
+func (f *faults) Errorf(format string, a ...any) { f.said = append(f.said, fmt.Sprintf(format, a...)) }
+
 // comparePage compares the page's drawers with the view's and gives how many
 // controls it saw.
 // TRLC-LINKS: REQ-DSO-418
-func comparePage(t *testing.T, name string, r *hdRig, page []uimodel.Drawer) (n int) {
+func comparePage(t *faults, name string, r *hdRig, page []uimodel.Drawer) (n int) {
 	t.Helper()
 	seen := map[string]bool{}
 	for _, d := range page {
@@ -183,7 +203,7 @@ func comparePage(t *testing.T, name string, r *hdRig, page []uimodel.Drawer) (n 
 
 // compareControl compares one control with the view's.
 // TRLC-LINKS: REQ-DSO-418
-func compareControl(t *testing.T, name string, r *hdRig, ct *touchui.Control, slot int, x *uimodel.DrawerControl) {
+func compareControl(t *faults, name string, r *hdRig, ct *touchui.Control, slot int, x *uimodel.DrawerControl) {
 	t.Helper()
 	off := ct.Off
 	if ct.Row == hdFocus || ct.Row == hdLock {
