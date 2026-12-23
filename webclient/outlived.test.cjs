@@ -189,6 +189,16 @@ function zones(st) {
     eq(arms, 1, "two presses arm it once" + (gate ? ", with a gate" : ""));
     if (gate) eq(restored, 1, "a gate refused puts the serial trigger back");
   }
+  // ---- Clear captures ends a capture's review, not a picture frozen by hand
+  for (const [idx, live] of [[-1, 0], [0, 1]]) {
+    let lives = 0;
+    // TRLC-LINKS: REQ-DSO-207
+    p = page({ dcfg: { captures: [{}], reviewIdx: idx }, frozen: true, reviewLive() { lives++; }, updateCaptureList() {} });
+    const dec = read('app_decode.js'), at = dec.indexOf('$("capClear").onclick');
+    vm.runInContext(dec.slice(at, dec.indexOf('\n  // TRLC', at)), p.c);
+    p.$("capClear").onclick();
+    eq(lives, live, idx < 0 ? "a picture frozen by hand stays" : "the review ends");
+  }
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });

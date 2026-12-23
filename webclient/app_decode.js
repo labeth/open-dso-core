@@ -611,7 +611,7 @@ async function decDetect() {
   $("captureList").addEventListener("click", ev => { const d = ev.target.closest(".cap"); if (d) reviewCapture(dcfg.captures.indexOf(d._cap)); });
   $("capLive").onclick = reviewLive;
   // TRLC-LINKS: REQ-DSO-207
-  $("capClear").onclick = () => { dcfg.captures = []; dcfg.reviewIdx = -1; dcfg.lastCapKey = ""; if (frozen) reviewLive(); updateCaptureList(); };
+  $("capClear").onclick = () => { const review = dcfg.reviewIdx >= 0; dcfg.captures = []; dcfg.reviewIdx = -1; dcfg.lastCapKey = ""; if (review) reviewLive(); updateCaptureList(); };
   // TRLC-LINKS: REQ-DSO-207
   $("capCopy").onclick = () => {
     const t = dcfg.captures.map(c => new Date(c.t).toISOString() + " #" + c.seq + " [" + c.reason + "] " + c.text).join("\n");
