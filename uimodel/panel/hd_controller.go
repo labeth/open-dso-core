@@ -242,7 +242,7 @@ func (h *HD) copyView(v *touchui.View, f *sample.Frame, printed bool) {
 	hdCopyState(&h.print, &h.pub)
 	h.printSteps.take(h.pubSteps.n, h.pubSteps.done, h.pubSteps.undone)
 	h.mu.Unlock()
-	h.print.Frame, h.print.History, h.print.Print = f, &h.printSteps, printed
+	h.print.Frame, h.print.History, h.print.Print, h.print.copied = f, &h.printSteps, printed, true
 	if printed {
 		h.print.notice = hdNotice{}
 	}

@@ -44,6 +44,7 @@ type HDState struct {
 	Split    [touchui.Mask + 1]int // where each workspace's divider was dragged; 0: default
 	Focus    bool
 	Print    bool // the view of the picture that is saved
+	copied   bool // for a copy, which has no plane of the scope's hardware under it: software draws the traces
 	Panned   bool // the cut mark was tapped: beside a drawer the end of the window is in sight, not its beginning
 	Locked   bool // "Lock touch"
 	Selected int  // the channel the vertical knobs turn
@@ -328,7 +329,7 @@ func (h *hdFill) state() {
 	st.Workspace, st.Focus, st.Print, st.Panned = s.ui.ws.Workspace(), u.Focus, u.Print, u.Panned
 	st.SplitRow = max(u.Split[st.Workspace], 0)
 	st.Fit, st.Board = u.Fit, u.Board
-	st.OwnColours = design.Skins[h.v.Skin].OwnTraces()
+	st.OwnColours = u.copied || design.Skins[h.v.Skin].OwnTraces()
 	copy(st.On[:], s.chDisp[:s.nch])
 	h.def = hdDrawerDefs[u.Drawer]
 	if h.def != nil && !u.Focus && !u.Print && h.shown(u.Drawer) {

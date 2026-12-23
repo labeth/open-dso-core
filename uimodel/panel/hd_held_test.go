@@ -52,6 +52,25 @@ func TestHDAHeldRecordKeepsItsVolts(t *testing.T) {
 	near(t, "the probe's factor", v.Channels[0].Probed, 10, 10)
 }
 
+// A copy of the screen has no plane under it, so software draws its traces,
+// while the screen leaves them to the FPGA. (Found in the simulator: the page's
+// picture of the screen had none.)
+// TRLC-LINKS: REQ-DSO-161, REQ-DSO-401, REQ-DSO-402
+func TestHDACopyHasItsTraces(t *testing.T) {
+	r := newHDHand(t)
+	f := toneFrame("")
+	r.show(f)
+	if v := r.draw(); touchui.LayoutOf(v.State).Traces != touchui.ByFPGA {
+		t.Fatal("the FPGA does not draw the screen's traces")
+	}
+	for name, view := range map[string]func(*touchui.View, *sample.Frame){"the screen's": r.h.MirrorView, "the saved": r.h.PrintView} {
+		var v touchui.View
+		if view(&v, f); touchui.LayoutOf(v.State).Traces != touchui.BySoftware {
+			t.Errorf("%s copy leaves its traces to the FPGA", name)
+		}
+	}
+}
+
 // hdLate is a source whose contacts come late.
 type hdLate struct {
 	q     []gesture.Contact
