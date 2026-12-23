@@ -40,6 +40,41 @@ run(async (t) => {
   const rows = await page.evaluate(() => document.querySelectorAll("#allList .ar[data-entry]").length);
   t.ok(rows === entries.length, `one row per setting (${rows} of ${entries.length})`);
   t.ok(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth + 1), "the page does not scroll sideways with the column open");
+  // nor where the system's font is wider than this machine's (letters set
+  // apart stand in for it), and the strip still shows every control whole
+  for (const em of [0, 0.06, 0.12]) {
+    const wide = await page.addStyleTag({ content: `#strip, #strip * { letter-spacing: ${em}em !important; }` });
+    for (const width of [1600, 1500, 1440, 1400, 1320]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.waitForTimeout(120);
+      const over = await page.evaluate(() => {
+        const end = document.getElementById("strip").getBoundingClientRect();
+        const out = [...document.querySelectorAll("#strip button, #strip select, #strip input")].filter((e) => {
+          const b = e.getBoundingClientRect();
+          return b.width > 0 && (b.right > end.right + 1 || b.left < end.left - 1 || b.bottom > end.bottom + 1);
+        }).map((e) => e.id || e.textContent);
+        if (document.body.scrollWidth > window.innerWidth + 1) out.push("the page scrolls to " + document.body.scrollWidth);
+        return out;
+      });
+      t.ok(over.length === 0, `${width} px, letters ${em} em apart: the strip fits` + (over.length ? " — " + over.join(", ") : ""));
+    }
+    await wide.evaluate((e) => e.remove());
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  // …and it is fitted with the change that widens it (a channel's hint, the
+  // trigger type's name), not a frame later: a busy page draws that frame late
+  const late = await page.evaluate(async () => {
+    const h = document.getElementById("chHint1"), was = [h.textContent, h.className], out = [];
+    h.classList.add("is-set");
+    for (let n = 1; n <= 60; n++) {
+      h.textContent = "8".repeat(n);
+      await Promise.resolve(); // no frame between
+      if (document.body.scrollWidth > window.innerWidth) out.push(n + " letters: " + document.body.scrollWidth);
+    }
+    [h.textContent, h.className] = was;
+    return out;
+  });
+  t.ok(late.length === 0, "the strip fits with the change itself" + (late.length ? " — " + late.slice(0, 6).join(", ") : ""));
 
   // decoding on (UART): the BUS rows' controls show
   await po.eval(() => { const e = document.getElementById("decProto"); e.value = "uart"; e.dispatchEvent(new Event("change")); });

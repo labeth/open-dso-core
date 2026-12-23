@@ -10,7 +10,7 @@ import "testing"
 func TestShellText(t *testing.T) {
 	for _, c := range [][2]string{
 		{"3V", "3 V"},
-		{"-680mV", "-680 mV"},
+		{"-680mV", "−680 mV"},
 		{"500us/div", "500 µs/div"},
 		{"1MHz", "1 MHz"},
 		{"100 us", "100 µs"},
@@ -31,6 +31,12 @@ func TestShellText(t *testing.T) {
 		{"S/DIV: span", "Time/Div: span"},
 		{"3.00 V", "3.00 V"},
 		{"+-50 cents", "±50 cents"},
+		{"0.0315 V/us", "0.0315 V/µs"},
+		{"C1 ---", "CH1 —"},
+		{"C1-C2", "CH1−CH2"},
+		{"-Width", "−Width"},
+		{"DC -10mV", "DC −10 mV"},
+		{"F2-F4 at 10-90%", "F2-F4 at 10-90%"},
 	} {
 		if got := shText(c[0]); got != c[1] {
 			t.Errorf("shText(%q) = %q, want %q", c[0], got, c[1])
@@ -40,6 +46,9 @@ func TestShellText(t *testing.T) {
 		t.Errorf("a kept text allocates %v times", n)
 	}
 	if got := shHeading("NO BUS FOUND"); got != "No bus found" {
+		t.Errorf("shHeading = %q", got)
+	}
+	if got := shHeading("SCOPE: X-Y"); got != "Scope: X-Y" {
 		t.Errorf("shHeading = %q", got)
 	}
 	if got := shHeading("UART AND LINE BUSES"); got != "UART and line buses" {

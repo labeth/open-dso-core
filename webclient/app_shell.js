@@ -302,7 +302,7 @@ function shellTicker(s) {
   shellText($("tkView"), shellSpan());
   const z = shellZoom();
   shellText($("tkZoom"), view.mode === "FFT" ? fftRangeText() : view.mode === "YT" ? "Zoom " + (Math.abs(z - 1) < 0.02 ? "1×" : z >= 1 ? (z < 10 ? +z.toFixed(1) : Math.round(z)) + "×" : "÷" + (1 / z).toFixed(1)) : "");
-  shellText($("tkRate"), view.mode !== "BODE" && frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + " per channel" : "");
+  shellText($("tkRate"), view.mode !== "BODE" && frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + "/ch" : "");
   shellFrameNo(s);
   // the note: a warning first, then what the picture is
   let note = "", cls = "";

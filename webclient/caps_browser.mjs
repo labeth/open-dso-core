@@ -3,7 +3,7 @@
 // for, as JSON, for webserver.TestCapsBrowser to compare: the requests it
 // made, the channel lists, the measurement and cursor tables and the frame
 // it draws. Prints SKIP when no browser is available.
-import { findPlaywright, pageObject, patient } from "./scope_po.mjs";
+import { findPlaywright, pageObject, paneOverflows, patient } from "./scope_po.mjs";
 
 const url = process.argv[2];
 const pw = findPlaywright();
@@ -65,7 +65,12 @@ const n = await page.evaluate(() => chanNums().length);
 // the last channel's V/div steps and its display toggles
 await po.click("vdiv" + n + "Up");
 await po.click("tC" + n);
-await page.waitForTimeout(600);
+// both tables say so on their next refresh, however long a busy host takes
+await page.waitForFunction((k) => ["quickBody", "measBody"].every((id) => {
+  const c = [...document.querySelectorAll(`#${id} td[data-meas^="${k}:"]`)];
+  return c.length > 0 && c.every((e) => / is hidden$/.test(e.title));
+}), n, { timeout: 5000 }).catch(() => {}); // what differs then shows in the comparison
+await page.waitForTimeout(100);
 const out = await page.evaluate(() => {
   // TRLC-LINKS: REQ-DSO-1004
   const f = frame, arr = (a) => a ? { type: a.constructor.name, n: a.length, head: Array.from(a.slice(0, 40)) } : null;
@@ -92,10 +97,6 @@ const out = await page.evaluate(() => {
 // ---- the parts that follow the caps' channels, on the last channel ----
 const last = n;
 await po.click("tC" + last); // shown again
-const vert = await page.evaluate(() => {
-  const vg = document.querySelector("#p-vert .vg");
-  return { over: [...vg.children].filter((c) => c.scrollWidth > c.clientWidth + 1).length + (vg.scrollWidth > vg.clientWidth + 1 ? 1 : 0) };
-});
 if (process.env.CAPS_SHOT) await page.locator("#p-vert").screenshot({ path: process.env.CAPS_SHOT + "-" + last + ".png" });
 // the trigger level, in volts
 await page.evaluate(() => { const l = document.getElementById("lvl"); l.value = "0.25"; l.dispatchEvent(new Event("change")); });
@@ -152,14 +153,22 @@ await po.click("allClose");
 if (await page.evaluate(() => !!soundNA())) await page.evaluate(() => setWs("sound")); else await po.ws("sound");
 if (wide) soundLanes = [last - 1, 0];
 await page.evaluate((k) => document.querySelector(`#sndCh > button[data-value="${k - 1}"]`).click(), last);
-await page.waitForTimeout(1500);
+// the labels follow the stream's next reply, however long a busy host takes
+const t0 = Date.now();
+await page.waitForFunction((want) => [1, 2].every((k) => document.querySelector(`#sndMeter${k} .snd-mh > b`).textContent === "CH" + want[k - 1]),
+  wide ? [last, 1] : [1, 2], { timeout: 15000 }).catch(() => {}); // what is wrong then shows in the report
+if (process.env.BROWSER_LOG_DIR) (await import("node:fs")).appendFileSync(process.env.BROWSER_LOG_DIR + "/caps_sound_wait.log", `${wide ? "four" : "two"} channels: lanes named after ${Date.now() - t0} ms\n`);
+await page.waitForTimeout(100);
 const sound = await page.evaluate(() => ({
   src: [...document.querySelectorAll('#sndSrc > button[data-value^="c"]')].map((b) => b.textContent),
   meters: [1, 2].map((k) => document.querySelector(`#sndMeter${k} .snd-mh > b`).textContent),
   gate: [...document.getElementById("sndGate").options].map((o) => o.textContent),
 }));
 await po.ws("scope");
-Object.assign(out, { cursorRows, vertOver: vert.over, areas, allGroups, allRows, sound });
+Object.assign(out, { cursorRows, areas, allGroups, allRows, sound });
+out.requests = [...requests].sort();
+// every pane holds its texts, whatever the system font's width
+out.paneOver = await paneOverflows(page);
 // a caps document of fewer channels takes the last one's controls away
 if (wide) {
   const fewer = Object.assign({}, capsDoc, { caps_gen: 99, channels: capsDoc.channels.slice(0, 3) });
@@ -168,7 +177,7 @@ if (wide) {
   await page.route("**/api/status", async (route) => {
     const r = await route.fetch(), j = await r.json();
     j.caps_gen = 99;
-    route.fulfill({ response: r, body: JSON.stringify(j) });
+    return route.fulfill({ response: r, body: JSON.stringify(j) });
   });
   await page.waitForFunction(() => chanNums().length === 3, null, { timeout: 8000 });
   await page.waitForTimeout(300);
@@ -183,9 +192,10 @@ if (wide) {
     keys: KEYMAP.filter((k) => /^Show \/ hide channel/.test(k.desc)).map((k) => k.key),
     stale: MIRRORS.filter((r) => !r.src.isConnected).length,
   }));
+  await po.click("allClose");
+  out.paneOver.push(...(await paneOverflows(page)).map((f) => "three channels: " + f));
 }
 out.errors = errors;
-out.requests = [...requests].sort();
 console.log(JSON.stringify(out));
 // the page keeps polling: a routed status fetch still in flight when the
 // browser closes would end the run with its rejection

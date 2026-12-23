@@ -238,7 +238,7 @@ function updateCursors() {
       const nums = chanNums().filter((n) => view["c" + n]);
       // TRLC-LINKS: REQ-DSO-319
       const row = (k, f) => `<tr><th>${k}</th>` + nums.map((n) => `<td class="cc${n}">${eng34(f(n), "V")}</td>`).join("") + "</tr>";
-      html = `<table class="grid curv"><thead><tr><th></th>${nums.map((n) => `<th class="cc${n}">${chanName(n)}</th>`).join("")}</tr></thead><tbody>` +
+      html = `<table class="grid curv${nums.length > 2 ? " is-n" : ""}"><thead><tr><th></th>${nums.map((n) => `<th class="cc${n}">${chanName(n)}</th>`).join("")}</tr></thead><tbody>` +
         row("A", (n) => v("v1", n)) + row("B", (n) => v("v2", n)) + row("ΔV", (n) => Math.abs(v("v2", n) - v("v1", n))) + "</tbody></table>";
     }
   }
@@ -544,7 +544,7 @@ function updateAcqN() {
   const names = ["normal", "average", "ERes", "peak detect", "precision"];
   // the header: the model's memory class (DL+), the rate each channel samples
   // at, or the reduction a mode does
-  const dl = typeof capsNote === "function" && capsNote(), perCh = frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + " per channel" : "";
+  const dl = typeof capsNote === "function" && capsNote(), perCh = frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + "/ch" : "";
   const red = m === 1 || m === 4 ? names[m] + (counted ? " ×" + $("acqn").value : "") : m === 2 ? "ERes " + (counted ? $("acqn").value : "") : m === 3 ? "peak detect" : "";
   const sub = red ? red.charAt(0).toUpperCase() + red.slice(1).trim() : dl ? "DL+" : perCh;
   // equivalent time is a choice at fast timebases only; the DL+ names its rate here

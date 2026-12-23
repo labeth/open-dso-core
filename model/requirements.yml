@@ -5562,8 +5562,9 @@ requirements:
   title: Selectable colour scheme, mode and colour-blind traces
   text: The instrument shall draw its LCD and its web page in the colour scheme (Leaf, Flint, Birch, Copper or Fjord),
     in the mode (Night, Day, High contrast or Dark room) and with or without the colour-blind traces that the SYS
-    tab's Colours, Mode and Colour-blind traces rows choose, each on its own, Leaf in Night without them at the first
-    power-on; apply a choice at the next picture; keep a trace's colour the same in every scheme of a mode; keep the
+    tab's Colours, Mode and Colour-blind traces rows choose, each on its own, Flint in Night without them at the
+    first power-on of an 800 x 480 instrument and after a factory reset, Leaf in Night on a larger screen; keep an
+    instrument whose saved settings name no scheme in Leaf in Night; apply a choice at the next picture; keep a trace's colour the same in every scheme of a mode; keep the
     choices over a restart as instrument preferences that a saved setup and Default Setup leave as they are; and let
     the web page read and set the same settings.
   status: approved
@@ -5600,8 +5601,8 @@ requirements:
   notes: Added on the owner's request for night, day and high contrast colours (2026-12-22).
 - id: REQ-DSO-324
   title: Selectable typeface
-  text: The instrument shall draw its LCD's text in the typeface chosen in the SYS tab's Typeface row, one of Standard
-    (the power-on typeface), Mono, Serif, Condensed and Rounded, whatever the colours; apply a choice at the next
+  text: The instrument shall draw its LCD's text in the typeface chosen in the SYS tab's Typeface row, one of Standard,
+    Mono, Serif, Condensed (the power-on typeface of an 800 x 480 instrument) and Rounded, whatever the colours; apply a choice at the next
     picture; keep everything on the screen at its place, and every text as whole, as in Standard; keep a reading's
     digits all as wide; keep the choice over a restart as an instrument preference that a saved setup and Default
     Setup leave as it is; say which typeface goes with the colour scheme without setting it; and let the web page
@@ -5621,6 +5622,58 @@ requirements:
     and I apart; the layout sweep passes in every typeface with the same texts, cut at the same places, and no letters
     or texts running together; a panel test sets the row, saves, restores and runs Default Setup.
   notes: Added on the owner's request to mix and match typeface and colours (2026-12-22).
+- id: REQ-DSO-331
+  title: The picture agrees with itself
+  text: The instrument shall draw every number of the Y-T plot's axes at the place of its value, whatever lies under the plot and however far it is zoomed; tell in the head the time a division that is drawn; number the time ruler in round steps of 1, 2, 2.5 or 5 from the trigger, with a 0 while the trigger is in view; and tell, zoomed, of what span the picture is a part.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: A render test draws the plot with and without a decode strip, the navigator, the focus view, cursors and at zooms from 2 to 200 times, and compares the axis numbers with the lines drawn, the head's time a division with the ruler, the head's level with its badge and the cursors' distance with their readout; another reads the ruler at every trigger position, zoom and pan.
+  notes: Added on two reviews of the frame's pictures for the SDS1102CML+ and the SDS1000DL+ (2026-12-22).
+- id: REQ-DSO-332
+  title: Readings erase no trace
+  text: The instrument shall write the readings inside the Y-T plot without a ground of their own, in a row no trace runs through, at the plot's bottom, else at its top, else in a row the plot gives up; and keep them there until the better row has been free for a while.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: A render test puts traces at either rail, at both and off the screen and finds each reading written and on no trace; another finds the readings at one place while a trace comes and goes, and back at the bottom after it stays away.
+  notes: Added on two reviews of the frame's pictures for the SDS1102CML+ and the SDS1000DL+ (2026-12-22).
+- id: REQ-DSO-333
+  title: The head and the foot hold their places and say everything
+  text: The instrument shall keep each of the head's figures in a place no figure's width moves; name a trigger that is no plain edge in words; tell the sample rate as each channel's when several are sampled; tell the frequency of the trigger's channel in every workspace; and tell in the foot every push of a knob that does something and the workspace key's next view, giving up the memory depth and the scales' words for them.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: Render tests draw the head over the ladders of times, levels and rates and find its dividers at the same columns, and the triggers and rates in words; a test drives the panel through every workspace, view and channel set and finds every push and next view of the pane in the foot.
+  notes: Added on two reviews of the frame's pictures for the SDS1102CML+ and the SDS1000DL+ (2026-12-22).
+- id: REQ-DSO-334
+  title: One job a colour, and dimmed text that can be read
+  text: The instrument shall, in the 800 x 480 frame, use the trigger's colour for the trigger only and the selection's colour for what is selected or being changed only; write what waits, works or is merely said in the text's own colours; write what is not in use now at a contrast of 4.5 to 1 at least; and give each workspace key's tag room clear of the column's edges in every typeface.
+  status: approved
+  realizes:
+  - CAP-DSO-FRONT-PANEL
+  category: functional
+  appliesTo:
+  - FU-DSO-RENDER
+  verificationMethods:
+  - test
+  verificationCriteria: Render tests draw every scene in every skin and find no other text in the trigger's or the selection's colour, no two roles of one colour, the dimmed texts at 4.5 to 1 on each of their grounds, and the tags clear of the edges in every typeface.
+  notes: Added on two reviews of the frame's pictures for the SDS1102CML+ and the SDS1000DL+ (2026-12-22).
 - id: REQ-DSO-401
   title: 'Touch layout: head, plot, dock and one drawer'
   text: The instrument shall show, on a scope with a touch screen and no F-keys, a head, a plot, a dock and at most

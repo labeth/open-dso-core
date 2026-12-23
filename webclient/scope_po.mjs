@@ -122,6 +122,58 @@ export async function openScope(url, opts = {}) {
   return { browser, page, pageErrors, po: pageObject(page), close: () => browser.close() };
 }
 
+// paneOverflows walks every workspace and names each thing in a pane that its
+// pane cuts off or whose text needs more than its box. steps are the window's
+// width and how far apart the letters are set, in em: a system font wider than
+// this machine's. A text that ends in an ellipsis and a box that scrolls in
+// itself are meant to.
+// TRLC-LINKS: REQ-DSO-308, REQ-DSO-204
+export async function paneOverflows(page, steps = [[1320, 0], [1600, 0], [1320, 0.12]]) {
+  const was = page.viewportSize(), found = [];
+  const [first, all] = await page.evaluate(() => [ws.cur, WSDEF.map((w) => w.id)]);
+  for (const [width, em] of steps) {
+    const style = em ? await page.addStyleTag({ content: `.pane, .pane * { letter-spacing: ${em}em !important; }` }) : null;
+    await page.setViewportSize({ width, height: 900 });
+    for (const id of all) {
+      await page.evaluate((i) => setWs(i), id);
+      await page.waitForTimeout(150);
+      const over = await page.evaluate(paneOverflowsNow);
+      found.push(...over.map((f) => `${id}, ${width} px, letters ${em} em apart: ${f}`));
+    }
+    if (style) await style.evaluate((e) => e.remove());
+  }
+  await page.setViewportSize(was);
+  await page.evaluate((i) => setWs(i), first);
+  return found;
+}
+
+// paneOverflowsNow runs in the page: what the panes on screen cut off now.
+// TRLC-LINKS: REQ-DSO-308
+function paneOverflowsNow() {
+  const out = [], scrolls = (e) => !e.classList.contains("pb") && /auto|scroll/.test(getComputedStyle(e).overflowX);
+  // TRLC-LINKS: REQ-DSO-308
+  const name = (e) => {
+    const x = e.closest("[id]"), text = e.textContent.trim().replace(/\s+/g, " ").slice(0, 16);
+    return `#${x ? x.id : ""}${x === e ? "" : ` ${e.tagName.toLowerCase()}.${e.className}`} "${text}"`;
+  };
+  // TRLC-LINKS: REQ-DSO-308
+  const walk = (e, end) => {
+    if (e.matches("svg, .visually-hidden") || !e.getClientRects().length) return;
+    const cs = getComputedStyle(e);
+    if (cs.visibility === "hidden" || cs.position === "absolute") return;
+    const past = e.getBoundingClientRect().right - end, own = !/^(INPUT|CANVAS|TEXTAREA|SELECT)$/.test(e.tagName);
+    if (past > 1) out.push(`${name(e)} ends ${Math.round(past)} px past its pane`);
+    else if (own && cs.display !== "inline" && cs.textOverflow !== "ellipsis" && !scrolls(e) && e.scrollWidth > e.clientWidth + 1) {
+      out.push(`${name(e)} needs ${e.scrollWidth} of ${e.clientWidth} px`);
+    }
+    if (own && !scrolls(e)) for (const c of e.children) walk(c, end);
+  };
+  for (const p of document.querySelectorAll(".pane")) {
+    if (p.getClientRects().length) for (const c of p.children) walk(c, p.getBoundingClientRect().right);
+  }
+  return out;
+}
+
 // ---- the page-object: intent methods over the UI, no per-driver DOM knowledge -
 // The UI is six task workspaces (SCOPE, BUS, SPECTRUM, MEASURE, COMPARE,
 // SOUND) over a fixed instrument strip: each the tall plot with a lower panel

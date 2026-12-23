@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"math/rand"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -187,6 +188,18 @@ func TestSweepSkins(t *testing.T) {
 	}
 }
 
+// liveReading: two texts of one reading. A running scope's readings are taken
+// again a few times a second, so also between the two pictures compared.
+// TRLC-LINKS: REQ-DSO-324
+func liveReading(a, b string) bool {
+	for _, unit := range []string{"Hz", "Vpp"} {
+		if strings.HasSuffix(a, unit) && strings.HasSuffix(b, unit) {
+			return true
+		}
+	}
+	return false
+}
+
 // asStandard tests that a picture's texts are the default typeface's, cut
 // where that one's are and nowhere else, their letters clear of each other.
 // TRLC-LINKS: REQ-DSO-324
@@ -197,7 +210,7 @@ func (w *sweeper) asStandard(state string, f *sample.Frame, hud render.HUD, runs
 	hud.UI.Layout.Typeface = 0
 	want := render.RecordTexts(w.std, func() { render.Render(w.std, f, hud, true) })
 	for k := range min(len(runs), len(want)) {
-		if a, b := runs[k], want[k]; a.S != b.S || a.F != b.F || a.Y-b.Y >= 3 || b.Y-a.Y >= 3 {
+		if a, b := runs[k], want[k]; a.S != b.S && !liveReading(a.S, b.S) || a.F != b.F || a.Y-b.Y >= 3 || b.Y-a.Y >= 3 {
 			w.hit(state, "%q at row %d in face %d, the default typeface has %q at row %d in face %d", a.S, a.Y, a.F, b.S, b.Y, b.F)
 			break
 		}
@@ -233,5 +246,27 @@ func TestSweepTypefaces(t *testing.T) {
 			}
 			w.report(t)
 		})
+	}
+}
+
+// Every typeface follows one case rule: a label is written with the letters
+// it has, in none in capitals, and the head names a workspace as the tabs
+// name theirs.
+// TRLC-LINKS: REQ-DSO-324
+func TestNoTypefaceShoutsItsLabels(t *testing.T) {
+	keep := map[string]bool{"UART": true, "SCP": true, "BUS": true, "FFT": true, "MEA": true, "CMP": true, "CH1": true, "CH2": true, "TIE": true, "SAMPLES/UI": true}
+	for face := range design.Typefaces {
+		for _, s := range rendertest.ShellScenes() {
+			s.HUD.UI.Layout.Typeface = face
+			sf := render.NewImage565(&render.Metrics800x480)
+			for _, r := range render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD, true) }) {
+				if r.Ink.Max.Y < 24 && r.X < 12 && r.S == strings.ToUpper(r.S) && !keep[r.S] {
+					t.Errorf("%s in %s: the head shouts %q", s.Name, design.Typefaces[face].Name, r.S)
+				}
+				if drawn := r.Letters(); drawn != "" && drawn != strings.ReplaceAll(r.S, " ", "") {
+					t.Errorf("%s in %s: %q is drawn as %q", s.Name, design.Typefaces[face].Name, r.S, drawn)
+				}
+			}
+		}
 	}
 }

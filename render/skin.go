@@ -48,6 +48,7 @@ func setSkin(n int) {
 	pillColours()
 	dimColours()
 	plotColours()
+	readColours()
 	visualColours()
 }
 

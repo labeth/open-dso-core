@@ -38,4 +38,9 @@ func TestReadoutIsThePicturesRecord(t *testing.T) {
 	if m := chanMeasure(frame(9004, 81, 179), hud, 0); m == busy {
 		t.Errorf("a stopped scope shows the record before's reading")
 	}
+	refiltered := frame(9004, 60, 200) // the stopped record filtered again: published as it was, its content another
+	refiltered.ContentID = 9005
+	if m := chanMeasure(refiltered, hud, 0); m.Vpp < 1.3*idle.Vpp*10 {
+		t.Errorf("the record filtered again reads %.3f V, the reading before", m.Vpp)
+	}
 }

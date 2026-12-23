@@ -84,7 +84,7 @@ func measFor(ch int, sig []uint8, a, b int, q []uint16, guard int, seq, content 
 		return c.m
 	}
 	if c.m != nil && c.vpc == vpc && c.off == off && c.ss == ss && c.cpl == cpl {
-		if seq == c.seq {
+		if seq == c.seq && content == c.content {
 			return c.m
 		}
 		if running && time.Since(c.at) < measRefresh {
@@ -856,6 +856,16 @@ func colorOf(c wsview.Col) Color {
 	case wsview.Text:
 	}
 	return colInfo
+}
+
+// inkOf is colorOf in the instrument frame, where amber is the trigger's
+// only: what the model marks with it is plain text there.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-334
+func inkOf(c wsview.Col) Color {
+	if c == wsview.Amber {
+		return cFg
+	}
+	return colorOf(c)
 }
 
 // trigTag names a trigger that is no plain edge for the readout: the serial

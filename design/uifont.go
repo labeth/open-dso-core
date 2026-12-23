@@ -19,6 +19,7 @@ const (
 	Mono12              // readouts: tabular digits
 	Mono12B             // emphasised readouts (values in tables and rows)
 	Sans11              // graticule axis numbers
+	Sans30B             // SOUND's note name: letters A to G, digits and signs only
 	nFaces
 )
 
@@ -28,14 +29,12 @@ const (
 type Typeface struct {
 	Name, Label string // as the settings keep it; for people
 	Faces       [nFaces]*UIFace
-	Caps        bool // labels and titles in capitals
-	LightUnits  bool // a reading's unit lighter than its number
 }
 
 // UIFaces are the faces the layout is measured in.
 var UIFaces = &Typefaces[0].Faces
 
-// TypefaceIndex is the typeface of that name in Typefaces, the default (0)
+// TypefaceIndex is the typeface of that name in Typefaces, the first (0)
 // for a name that is none's.
 // TRLC-LINKS: REQ-DSO-324
 func TypefaceIndex(name string) int {

@@ -91,7 +91,7 @@ function updatePrecisionLimits(f) {
   // A peak-detect frame's points are bucket extremes; the capture itself ran
   // at capture_sample_s (it read 20.8 MS/s at 10 us/div for a 500 MS/s record).
   const capS=f.capture_sample_s>0 ? f.capture_sample_s : f.sample_s;
-  if(rate) shellText(rate,capS>0 ? "Per channel "+engTrim(1/capS,"S/s")+(f.capture_sample_s>0?" (display: min/max of "+Math.round(2*f.sample_s/capS)+" samples)":"") : "Sample rate: —");
+  if(rate) shellText(rate,capS>0 ? engTrim(1/capS,"S/s")+"/ch"+(f.capture_sample_s>0?" (display: min/max of "+Math.round(2*f.sample_s/capS)+" samples)":"") : "Sample rate: —");
   const el=document.getElementById("precisionLimits");if(!el)return;
   const gain=f.noise_gain_ideal||1;
   const bits=Math.log2(gain);

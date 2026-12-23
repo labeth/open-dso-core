@@ -199,7 +199,7 @@ func main() {
 	list(&g, "Schemes are the colour schemes' names for people, in the order offered; the first is the default.", "Schemes", schemes)
 	list(&g, "SchemeTypefaces are the typefaces (Typeface.Name) suggested with each of Schemes.", "SchemeTypefaces", faces)
 	list(&g, "Modes are each scheme's modes, likewise.", "Modes", modes)
-	g.WriteString("\n// Skins are every scheme in every mode (SkinOf), then the same with\n// colour-blind traces; the first is the default.\nvar Skins = []Skin{\n")
+	g.WriteString("\n// Skins are every scheme in every mode (SkinOf), then the same with\n// colour-blind traces; the first is the page's without a data-skin.\nvar Skins = []Skin{\n")
 	for _, sk := range skins {
 		fmt.Fprintf(&g, "\t{Name: %q, Scheme: %d, Mode: %d, CVD: %v, colours: %s},\n", sk.name, sk.scheme, sk.mode, sk.cvd, packed(names, s.Tokens, sk.tokens))
 	}
