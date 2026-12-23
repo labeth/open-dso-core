@@ -59,7 +59,7 @@ run(async (t) => {
   await page.selectOption("#vdiv2", await page.evaluate(() => [...document.getElementById("vdiv2").options].find((o) => /^2 V/.test(o.textContent.trim())).value));
   await until(async () => (await status()).channels[1].vdiv === 2, "02 CH2 at 2 V/div");
   let ch = (await status()).channels;
-  t.ok(ch[0].vdiv === 1 && ch[0].offset_v === 0 && sets().every((s) => !/1$/.test(s.control) && s.ch !== 1 && s.ch !== undefined || /2$/.test(s.control)), "02 nothing is sent for CH1: " + quiet());
+  t.ok(ch[0].vdiv === 1 && ch[0].offset_v === 0 && sets().length > 0 && sets().every((s) => s.ch === 1), "02 nothing is sent for CH1: " + quiet());
   await until(() => page.evaluate(() => Math.abs(frame.m2.vpp - 2) < 0.4), "02 CH2 still measures 2 Vpp");
   await page.route("**/api/set", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false,"err":"not now"}' }));
   await page.selectOption("#vdiv2", { index: 0 });
