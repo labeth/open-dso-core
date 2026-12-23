@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/labeth/open-dso-core/simdemo"
+	"github.com/labeth/open-dso-core/simdemo/demotest"
 	"github.com/labeth/open-dso-core/testenv"
 	"github.com/labeth/open-dso-core/webclient"
 )
@@ -41,7 +42,7 @@ func TestFaultsBrowser(t *testing.T) {
 	}
 	var web http.Handler
 	if _, _, err := simdemo.Start(t.Context(), []byte(c.Profile), d, simdemo.Options{
-		Logf: t.Logf, Version: "test", Serve: func(h http.Handler) { web = h },
+		Logf: demotest.Logf(t), Version: "test", Serve: func(h http.Handler) { web = h },
 	}); err != nil {
 		t.Fatal(err)
 	}
