@@ -3,7 +3,8 @@
 // on 55 AA, address any. With this page's decoding on, it shows the scope's
 // match and posts no serial settings of its own (it used to push its empty
 // match once a second, turning the trigger to "any byte"); a match typed here
-// is this page's, and then it pushes. No page errors. SKIP/exit 0 without browser.
+// is this page's, and then it pushes; armed at the scope after this page's own
+// trigger was taken back, it stays. No page errors. SKIP/exit 0 without browser.
 import { openScope, run } from "./scope_po.mjs";
 
 run(async (t) => {
@@ -31,5 +32,18 @@ run(async (t) => {
   // typed here, the match is this page's: it is pushed
   await po.eval(() => { const el = document.getElementById("stBytes"); el.value = "48 69"; el.dispatchEvent(new Event("change", { bubbles: true })); });
   await t.until(async () => posts.some((p) => /"bytes":\[72,105\]/.test(p)), "a match typed here is pushed", 4000);
+
+  // decoding turned off here disarms it; the same match armed at the scope
+  // afterwards is the scope's: shown, and left armed
+  const url = process.argv[2];
+  // TRLC-LINKS: REQ-DSO-206
+  const mode = async () => (await (await fetch(url + "/api/status")).json()).serial_mode || 0;
+  await po.setSelect("decProto", "off");
+  await t.until(async () => await mode() === 0, "decoding turned off here disarms this page's trigger", 6000);
+  await t.until(() => po.eval(() => !st.serial_mode && !stArmed() && stModePending === null), "…and the page has seen it off", 8000);
+  await fetch(url + "/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ control: "serialmode", value: 1 }) });
+  await t.until(() => po.eval(() => !!st.serial_mode), "the same match armed at the scope reaches the page", 8000);
+  await new Promise((r) => setTimeout(r, 3000));
+  t.ok(await mode() === 1 && await po.hasClass("stArm", "on"), "…is shown armed and stays so");
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
