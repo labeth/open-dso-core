@@ -315,6 +315,15 @@ func hdEqual(a, b reflect.Value) bool {
 	case reflect.Float64:
 		x, y := a.Float(), b.Float()
 		return x == y || math.IsNaN(x) && math.IsNaN(y)
+	// plain values without an interface about each: a setting has hundreds
+	case reflect.Bool:
+		return a.Bool() == b.Bool()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return a.Int() == b.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return a.Uint() == b.Uint()
+	case reflect.String:
+		return a.String() == b.String()
 	case reflect.Struct:
 		if !hdOpenStruct(a.Type()) {
 			return reflect.DeepEqual(a.Interface(), b.Interface())
