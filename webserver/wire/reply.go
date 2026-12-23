@@ -205,7 +205,7 @@ func (f *Frame) replyHeader(rep *FrameReply) {
 		NoiseGainIdeal: rep.NoiseGainIdeal, MeasSeq: rep.MeasSeq, EdgeRead: rep.EdgeRead,
 	}
 	switch {
-	case rep.PeakDetect || rep.IsEnv:
+	case rep.PeakDetect:
 		f.Header.Content = "peak-pairs"
 	case rep.FullRate:
 		f.Header.Content = "raw-full-rate"

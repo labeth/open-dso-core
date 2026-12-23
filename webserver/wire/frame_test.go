@@ -159,6 +159,13 @@ func TestFromReply(t *testing.T) {
 	if !slices.Equal(f.Header.Flags, []string{FlagEnvelope}) || !bytes.Equal(f.Traces[0].Max.U8, []byte{5, 6, 7, 8}) || f.Traces[0].Codes.Len() != 0 {
 		t.Fatalf("envelope: %+v %+v", f.Header, f.Traces[0])
 	}
+	// an envelope over a plain record says so by its flag alone: its content
+	// is not peak pairs, and a mask is built from its raw codes
+	env.PeakDetect = false
+	f.FromReply(env)
+	if f.Header.Content != "" || !slices.Equal(f.Header.Flags, []string{FlagEnvelope}) {
+		t.Fatalf("envelope of a plain record: %+v", f.Header)
+	}
 }
 
 // The raw shape carries both channels' record whole under the raw role: the

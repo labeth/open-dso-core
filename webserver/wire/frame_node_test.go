@@ -200,12 +200,14 @@ func replies() map[string]wire.FrameReply {
 	env.IsEnv, env.PeakDetect, env.Ordered = true, true, true
 	env.E1Min, env.E1Max = []int16{1, 2, 3, 4, 5, 6}, []int16{11, 12, 13, 14, 15, 16}
 	env.E2Min, env.E2Max = []int16{21, 22, 23, 24, 25, 26}, []int16{31, 32, 33, 34, 35, 36}
+	plainEnv := env // an envelope over a record that is not peak pairs
+	plainEnv.PeakDetect = false
 	prec := native
 	prec.FractionBits = 8
 	prec.Q1, prec.Q2 = []uint16{256, 512 + 128, 768, 1024, 1280, 1536 + 1}, []uint16{64000, 64001, 64002, 64003, 64004, 65535}
 	empty := base
 	empty.C1, empty.C2 = []int16{-1, -1, -1, -1, -1, -1}, []int16{-1, -1, -1, -1, -1, -1}
-	return map[string]wire.FrameReply{"native": native, "deep": deep, "env": env, "precision": prec, "empty": empty}
+	return map[string]wire.FrameReply{"native": native, "deep": deep, "env": env, "plain env": plainEnv, "precision": prec, "empty": empty}
 }
 
 // binframe.js's own checks: hand-built messages of every shape and the
