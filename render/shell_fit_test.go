@@ -3,6 +3,7 @@
 package render_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,13 +49,16 @@ func TestBusCaptionFits(t *testing.T) {
 				b := *h.UI.Bus
 				b.Caption, b.CapCol = caption, wsview.Text
 				b.Facts = []wsview.Fact{
-					{Name: "SPI", Value: "CH2 · CH1"}, {Name: "Decodes", Value: reads}, {Name: "Mode", Value: "0"},
-					{Name: "Packet 01", Value: "8 bytes"}, {Name: "Start", Value: "−206 µs", Col: wsview.Amber},
+					{Name: "SPI", Value: "CH2 · CH1"},
+					{Name: "Decodes", Value: reads},
+					{Name: "Mode", Value: "0"},
+					{Name: "Packet 01", Value: "8 bytes"},
+					{Name: "Start", Value: "−206 µs", Col: wsview.Amber},
 				}
 				h.UI.Bus = &b
 			})
 			for _, want := range []string{caption, "Decodes", reads, "−206 µs"} {
-				if !contains(got, want) {
+				if !slices.Contains(got, want) {
 					t.Errorf("%s: %q is not whole in %q", tf.Name, want, got)
 				}
 			}
@@ -107,18 +111,8 @@ func TestStoppedStreamStripIsInTheFramesType(t *testing.T) {
 		h.StreamPage.TriggerLine = 0
 	})
 	for _, want := range []string{"t ms  hex  text", "-0.2411  48 69 20", "+0.1814  55 AA", "Zoom shows the list"} {
-		if !contains(got, want) {
+		if !slices.Contains(got, want) {
 			t.Errorf("%q is not among the frame's texts %q", want, got)
 		}
 	}
-}
-
-// TRLC-LINKS: REQ-DSO-021
-func contains(all []string, s string) bool {
-	for _, a := range all {
-		if a == s {
-			return true
-		}
-	}
-	return false
 }

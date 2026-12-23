@@ -121,31 +121,7 @@ func (c *Controller) runStream(again bool) {
 			}
 			stopWait(s)
 		}
-		if fresh {
-			c.eng.SetRunning(true)
-		}
-		res, sampleS, ok := read()
-		if !ok && !c.eng.Snapshot().Running { // a stopped stream's record decodes with other settings
-			c.eng.SetRunning(true)
-		}
-		if !ok {
-			all := func(*sample.Frame, bool) bool { return true }
-			l := c.detectWith(true, false, all, read, decimatedWait)
-			res, sampleS, ok = l.res, l.sampleS, l.found
-		}
-		// the frame on screen may hold none of a sparse bus's frames (AUTO's
-		// liveness frame between an SD card's commands): the next ones, a
-		// moment longer, before the stream is refused
-		for end := time.Now().Add(streamDecodeWait); !ok && time.Now().Before(end) && c.streaming() && current(); {
-			seq := c.frameSeq()
-			for next := time.Now().Add(400 * time.Millisecond); c.frameSeq() == seq && time.Now().Before(next) && current(); {
-				time.Sleep(20 * time.Millisecond)
-			}
-			res, sampleS, ok = read()
-		}
-		if ok {
-			res, sampleS = c.settledDecode(res, sampleS, read, current)
-		}
+		res, sampleS, ok := c.streamDecode(fresh, read, current)
 		sv := c.snap()
 		name := busName(sv.decProto, sv.decBaud, sv.decChA, sv.decChB, sv.decCPOL, sv.decCPHA)
 		c.logf("panel: stream: %s read in %v", name, time.Since(t0).Round(time.Millisecond))
@@ -204,6 +180,39 @@ func (c *Controller) runStream(again bool) {
 	})
 }
 
+// streamDecode is the decode a stream's levels are read from: of the capture
+// on screen (fresh: of the next ones), else of a sampled record, else of one
+// of the captures that come in streamDecodeWait, once its levels have settled.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-222, REQ-DSO-228
+func (c *Controller) streamDecode(fresh bool, read AutoSource, current func() bool) (decode.Result, float64, bool) {
+	if fresh {
+		c.eng.SetRunning(true)
+	}
+	res, sampleS, ok := read()
+	if !ok && !c.eng.Snapshot().Running { // a stopped stream's record decodes with other settings
+		c.eng.SetRunning(true)
+	}
+	if !ok {
+		all := func(*sample.Frame, bool) bool { return true }
+		l := c.detectWith(true, false, all, read, decimatedWait)
+		res, sampleS, ok = l.res, l.sampleS, l.found
+	}
+	// the frame on screen may hold none of a sparse bus's frames (AUTO's
+	// liveness frame between an SD card's commands): the next ones, a
+	// moment longer, before the stream is refused
+	for end := time.Now().Add(streamDecodeWait); !ok && time.Now().Before(end) && c.streaming() && current(); {
+		seq := c.frameSeq()
+		for next := time.Now().Add(400 * time.Millisecond); c.frameSeq() == seq && time.Now().Before(next) && current(); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		res, sampleS, ok = read()
+	}
+	if ok {
+		res, sampleS = c.settledDecode(res, sampleS, read, current)
+	}
+	return res, sampleS, ok
+}
+
 // streamSettle is the least time between the two captures a stream's levels
 // are read from: a scope just started, or its offset just set, captures while
 // the analog path still moves. A clock line was 42 codes high in the first
@@ -224,12 +233,13 @@ const (
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
 func (c *Controller) settledDecode(res decode.Result, sampleS float64, read AutoSource, current func() bool) (decode.Result, float64) {
 	for end := time.Now().Add(streamSettleMax); time.Now().Before(end) && c.eng.Snapshot().Running; {
-		seq, next, last := c.frameSeq(), time.Now().Add(streamSettle), time.Now().Add(400*time.Millisecond)
-		for time.Now().Before(next) || c.frameSeq() == seq {
+		time.Sleep(streamSettle)
+		// the second capture published since is taken after it: the next one
+		// may have waited in the pipeline as long as the lines moved
+		for seq, last := c.frameSeq(), time.Now().Add(freshWait); c.frameSeq() < seq+2; time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(last) || !current() {
 				return res, sampleS
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 		r, dt, ok := read()
 		if !ok {

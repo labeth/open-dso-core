@@ -344,7 +344,7 @@ func (c *Controller) bodeMove(n int) {
 func resolvedHarmonics(ps []Peak, rbwHz, binHz float64) THD {
 	first := -1
 	for i, p := range ps {
-		if p.Freq >= rbwHz && (first < 0 || p.DB > ps[first].DB) { //nolint:gosec // first is an index of ps once set
+		if p.Freq >= rbwHz && (first < 0 || p.DB > ps[first].DB) {
 			first = i
 		}
 	}

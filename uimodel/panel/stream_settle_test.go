@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
@@ -228,5 +229,36 @@ func TestStreamThatReadsNothingReadsItsLevelsAgain(t *testing.T) {
 	}
 	if now, _ := s.threshold(); now != thr {
 		t.Errorf("a quiet bus: threshold %.0f, was %.0f", now, thr)
+	}
+}
+
+// A capture that waited in the pipeline while the lines moved does not vouch
+// for the one before it: both are of the moment the scope started.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
+func TestSettledDecodeWantsALaterCapture(t *testing.T) {
+	eng := newEng()
+	c := newCtl(eng, &fakeFE{idx: [2]int{8, 8}}, testTdivs, 50e-6, t.Logf)
+	eng.SetRunning(true)
+	t0 := time.Now()
+	seq := func() uint64 { // the second capture comes just before the wait ends, the settled ones after it
+		switch d := time.Since(t0); {
+		case d < streamSettle-10*time.Millisecond:
+			return 1
+		case d < streamSettle+60*time.Millisecond:
+			return 2
+		default:
+			return 3 + uint64((d-streamSettle)/(20*time.Millisecond)) //nolint:gosec // G115: past the case above, positive
+		}
+	}
+	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(&sample.Frame{Seq: seq()}) })
+	read := func() (decode.Result, float64, bool) {
+		if seq() <= 2 {
+			return decode.Result{OK: true, Thr: 202}, 1e-6, true
+		}
+		return decode.Result{OK: true, Thr: 128}, 1e-6, true
+	}
+	r, dt, _ := read()
+	if r, _ = c.settledDecode(r, dt, read, func() bool { return true }); r.Thr != 128 {
+		t.Fatalf("threshold %.0f, of the captures before the lines settled", r.Thr)
 	}
 }

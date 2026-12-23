@@ -105,5 +105,5 @@ func (d *display) proofOf(scr Screen, fresh *render.Image565, seq uint64, drawn 
 func put565(img *image.RGBA, x, y int, c uint16) {
 	o := img.PixOffset(x, y)
 	d := img.Pix[o : o+4]
-	d[0], d[1], d[2], d[3] = uint8(c>>11)<<3, uint8(c>>5&0x3f)<<2, uint8(c&0x1f)<<3, 255 //nolint:gosec // a byte each
+	d[0], d[1], d[2], d[3] = uint8(c>>11)<<3, uint8(c>>5&0x3f)<<2, uint8(c&0x1f)<<3, 255
 }

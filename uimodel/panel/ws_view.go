@@ -763,24 +763,11 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		}
 		p.Lines = append(p.Lines, bl)
 	}
-	if c.texts().frame {
-		p.Facts = busFacts(s, rows, sel, res.Proto)
-		if len(rows) > 0 && sel >= 0 {
-			if st := packetStart(rowStart(rows, live, sel, partial), g); st != "" {
-				p.Facts = append(p.Facts, wsview.Fact{Name: "Start", Value: st, Col: wsview.Amber})
-			}
-		}
-		if n := len(rows); n > 0 && p.CapCol == wsview.Text && p.Error == "" { // the bus is named in the facts
-			p.Caption = join(itoa(n), " ", plural(n, "packet"), choose(partial, ", cut", ""))
-		}
+	start := ""
+	if c.texts().frame && len(rows) > 0 && sel >= 0 {
+		start = packetStart(rowStart(rows, live, sel, partial), g)
 	}
-	switch { // the pictures come slower: say why, in the frame where there is room for it
-	case reads == "" || p.CapCol != wsview.Text:
-	case c.texts().frame && len(p.Facts) > 0:
-		p.Facts = slices.Insert(p.Facts, 1, wsview.Fact{Name: "Decodes", Value: reads})
-	default:
-		p.Caption = join(p.Caption, c.texts().sep(), "reading ", reads, " to decode")
-	}
+	c.busWords(s, p, busSaid{rows: rows, sel: sel, partial: partial, proto: res.Proto, start: start, reads: reads})
 	p.Up, p.Dn = top > 0, top+8 < nLines
 	// the strip: the selected packet boxed (found by its message), matches ticked
 	p.Marks, p.MarksGen = marks, marksGen
@@ -876,6 +863,39 @@ func packetStart(i0 int, g geom) string {
 		t = 0
 	}
 	return sgnQty(t, "s", 3)
+}
+
+// busSaid is what BUS's caption and facts are written from.
+type busSaid struct {
+	rows         []Packet
+	sel          int
+	partial      bool // the rows are cut by the record's edges
+	proto, start string
+	reads        string // the records its pictures are read from, "" the live view
+}
+
+// busWords writes BUS's facts and what its caption says of the packets, and
+// why its pictures come slower: in the frame among the facts, where there is
+// room for it.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) busWords(s *sv, p *wsview.BusPane, b busSaid) {
+	plain := p.CapCol == wsview.Text
+	if c.texts().frame {
+		p.Facts = busFacts(s, b.rows, b.sel, b.proto)
+		if b.start != "" {
+			p.Facts = append(p.Facts, wsview.Fact{Name: "Start", Value: b.start, Col: wsview.Amber})
+		}
+		if n := len(b.rows); n > 0 && plain && p.Error == "" { // the bus is named in the facts
+			p.Caption = join(itoa(n), " ", plural(n, "packet"), choose(b.partial, ", cut", ""))
+		}
+	}
+	switch {
+	case b.reads == "" || !plain:
+	case len(p.Facts) > 0:
+		p.Facts = slices.Insert(p.Facts, 1, wsview.Fact{Name: "Decodes", Value: b.reads})
+	default:
+		p.Caption = join(p.Caption, c.texts().sep(), "reading ", b.reads, " to decode")
+	}
 }
 
 // busFacts are the bus's settings and the selected packet for the
