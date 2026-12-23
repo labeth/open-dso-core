@@ -543,7 +543,8 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 	mode := panel.ScreenOn
 	var saverT0, saverAt time.Time
 	lit := true
-	idle := false // the last tick drew nothing and saw no new frame
+	idle := false     // the last tick drew nothing and saw no new frame
+	var inputs uint64 // the inputs done when the last tick began
 	var busyDrawAt time.Time
 	var renderDue time.Time // when the next full picture may start
 	var govAt time.Time     // when gov last looked
@@ -567,10 +568,11 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 		case wasBusy:
 			time.Sleep(displayIdleWait) // busy mode: only its own few draws a second
 		case idle:
-			// Nothing moved: wait for the next frame, or displayIdleWait for
-			// the UI's own changes. Checking at the render cadence built the
-			// whole HUD hundreds of times a second on a still screen.
-			fo.WaitNext(lastSeq, max(e.RenderPeriod(), displayIdleWait))
+			// Nothing moved: wait for the next frame, an input, or
+			// displayIdleWait for the UI's own changes. Checking at the
+			// render cadence built the whole HUD hundreds of times a second
+			// on a still screen.
+			d.waitIdle(lastSeq, inputs, max(e.RenderPeriod(), displayIdleWait))
 		default:
 			time.Sleep(e.RenderPeriod()) // the display's cadence
 			// never faster than the panel refreshes, nor than the engine's
@@ -595,6 +597,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			}
 		}
 		seenSeq := lastSeq
+		inputs = d.inputs() // before the HUD is read: one done after it ends the wait
 		// Busy mode: while the engine reads a full record or loads an
 		// image, and while AUTO searches, the display draws only what shows
 		// the work going on (busyDraw), a few times a second; one full
@@ -764,6 +767,34 @@ func forceRepaint(hud render.HUD) bool {
 	return hud.Persist || (hud.ViewMode >= 3 && hud.ViewMode != soundView) || hud.SRActive ||
 		hud.MaskMode > 0 || hud.ZoneMode > 0
 }
+
+// inputs counts the inputs the UI model has carried out.
+// TRLC-LINKS: REQ-DSO-168
+func (d *display) inputs() uint64 {
+	if d.env.UI == nil {
+		return 0
+	}
+	return d.env.UI.InputsDone()
+}
+
+// waitIdle waits up to most for a frame other than lastSeq or for an input
+// after the first inputs.
+// TRLC-LINKS: REQ-DSO-168
+func (d *display) waitIdle(lastSeq, inputs uint64, most time.Duration) {
+	for end := time.Now().Add(most); d.inputs() == inputs; {
+		left := time.Until(end)
+		if left <= 0 {
+			return
+		}
+		if seq := d.env.Frames.WaitNext(lastSeq, min(left, inputLook)); seq != 0 && seq != lastSeq {
+			return
+		}
+	}
+}
+
+// inputLook is how often a still display looks for an input: a knob turned on
+// a stopped scope, or one waiting for its trigger, is drawn that soon.
+const inputLook = 4 * time.Millisecond
 
 // displayIdleWait bounds how long a still display waits for something to
 // change that brings no frame (a menu, a notice, the loading indicator).

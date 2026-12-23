@@ -54,12 +54,14 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 		case fn := <-c.inject:
 			c.noteInput(false) // a remote input wakes the screen and still does its job
 			fn()               // API-injected button/knob, run on the panel goroutine
+			c.inputs.Add(1)
 		case ev, ok := <-events:
 			if !ok {
 				events = nil
 				continue
 			}
 			c.Input(ev)
+			c.inputs.Add(1)
 		case <-tick.C:
 			// Lamps follow engine-side changes (a SINGLE self-stopping, web/SCPI
 			// run toggles) within a tick, whatever the LCD render costs.
@@ -68,6 +70,12 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 		}
 	}
 }
+
+// InputsDone counts the inputs Run has carried out: when it moved, the next
+// picture shows something new without a new frame. It is safe from any
+// goroutine.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-168
+func (c *Controller) InputsDone() uint64 { return c.inputs.Load() }
 
 // Input runs one event of the scope's own front panel: a key pressed, a
 // knob turned or the screen touched. An input that wakes the screen does
