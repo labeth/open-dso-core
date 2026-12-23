@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // Result is the full auto-measurement set: volts, seconds and Hz. HasTiming is
@@ -337,14 +338,38 @@ const minAmplCodes = 8
 // on overdrive, so low-rail pileup catches it; the high side only flags at the
 // hard clamp (>=253). >0.5 % of samples piled within 2 codes of the rail ⇒ clipped.
 // TRLC-LINKS: REQ-DSO-017
-func Clipped(sig []uint8) bool {
+func Clipped(sig []uint8) bool { return pinned(sig, railLo, railHi) }
+
+// railLo and railHi are where an 8-bit converter's rails are taken to be.
+const (
+	railLo = 6
+	railHi = 253
+)
+
+// ClippedIn is Clipped for samples of code format fm on the 8-bit view: a
+// converter whose range ends inside the view (a 12-bit one's 0x080 to 0xF7F
+// are 8 and 248 there) rails at its own ends, which Clipped's codes never are.
+// A zero format has Clipped's rails.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-1003
+func ClippedIn(sig []uint8, fm sample.CodeFormat) bool {
+	lo, hi := railLo, railHi
+	if fm.Bits != 0 && fm.Max > fm.Min {
+		lo, hi = max(lo, int(fm.Code8(fm.Min))), min(hi, int(fm.Code8(fm.Max)))
+	}
+	return pinned(sig, lo, hi)
+}
+
+// pinned reports whether more than one sample in 200 lies within 2 codes of
+// the record's extreme, that extreme being at or past rail lo or hi.
+// TRLC-LINKS: REQ-DSO-017
+func pinned(sig []uint8, railLo, railHi int) bool {
 	n := len(sig)
 	if n == 0 {
 		return false
 	}
 	lo8, hi8 := minMax8(sig)
 	mn, mx := int(lo8), int(hi8)
-	if mn > 6 && mx < 253 { // neither extreme is against a rail
+	if mn > railLo && mx < railHi { // neither extreme is against a rail
 		return false
 	}
 	hi, lo := 0, 0
@@ -357,7 +382,7 @@ func Clipped(sig []uint8) bool {
 			lo++
 		}
 	}
-	return (mn <= 6 && lo*200 > n) || (mx >= 253 && hi*200 > n)
+	return (mn <= railLo && lo*200 > n) || (mx >= railHi && hi*200 > n)
 }
 
 // Compute returns the measurement set for a record. voltsPerCode maps an ADC
