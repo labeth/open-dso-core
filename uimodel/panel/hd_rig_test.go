@@ -114,9 +114,6 @@ func newHDHand(t *testing.T) *hdHand {
 func (r *hdHand) show(f *sample.Frame) {
 	r.f = f
 	f.Seq++
-	if f.CaptureGen == 0 && f.Snapshot.TdivS > 0 { // a capture of the settings now, unless it says of which
-		f.Snapshot.TdivS = r.c.eng.Snapshot().TdivS
-	}
 	if f.ContentID == 0 {
 		f.ContentID = rigContent.Add(1)
 	}

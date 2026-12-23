@@ -325,7 +325,9 @@ func hdNoAnswer(rounds int) *sample.Frame {
 	for f.t < float64(n)*dt {
 		f.seg(true, true, bt)
 	}
-	return f.frame()
+	x := f.frame()
+	x.Snapshot.TdivS = 0 // it says no time/div: a record of the settings now
+	return x
 }
 
 // newBusHand is a hand at the Bus workspace with hdNoAnswer on the screen.
