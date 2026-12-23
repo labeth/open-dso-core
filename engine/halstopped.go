@@ -56,6 +56,7 @@ type recordAt struct {
 	rec  hal.RecordID
 	plan hal.Plan
 	cur  instrument.State
+	gate *Liveness // the qualifying gate it was captured with (HALCycle.gate)
 }
 
 // heldViews is each surface's view window last read for the held record.
@@ -64,7 +65,7 @@ type heldViews [instrument.ViewSurfaces]instrument.ViewWindow
 // settings is the record rec under the committed settings.
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) settings(rec hal.RecordID) recordAt {
-	return recordAt{rec: rec, plan: c.plan, cur: c.cur}
+	return recordAt{rec: rec, plan: c.plan, cur: c.cur, gate: c.gate}
 }
 
 // atRecord runs fn with the cycle's settings those of the stopped record's
@@ -76,9 +77,9 @@ func (c *HALCycle) atRecord(fn func()) {
 		fn()
 		return
 	}
-	plan, cur := c.plan, c.cur
-	defer func() { c.plan, c.cur, c.from = plan, cur, hal.RecordID{} }()
-	c.plan, c.cur, c.from = c.stopped.at.plan, c.stopped.at.cur, c.stopped.at.rec
+	plan, cur, gate := c.plan, c.cur, c.gate
+	defer func() { c.plan, c.cur, c.gate, c.from = plan, cur, gate, hal.RecordID{} }()
+	c.plan, c.cur, c.gate, c.from = c.stopped.at.plan, c.stopped.at.cur, c.stopped.at.gate, c.stopped.at.rec
 	fn()
 }
 
@@ -221,7 +222,7 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-012
 func (c *HALCycle) hold(f *sample.Frame) {
 	r := &c.stopped
-	c.atRecord(func() { c.placeEdge(f, true) })
+	c.atRecord(func() { c.placeTrigger(f, true, !f.Status.Triggered || f.Status.Forced) })
 	r.cond = heldCond{raw: f}
 	if c.eresLen > 1 {
 		raw := &sample.Frame{}
@@ -341,7 +342,7 @@ func (c *HALCycle) heldDetails(ctx context.Context) {
 			continue
 		}
 		moved[s], r.views[s] = true, v
-		c.atRecord(func() { c.viewWindow(ctx, &g, sample.RoleView(s), v) })
+		c.atRecord(func() { c.viewWindow(ctx, &g, sample.RoleView(s), v, c.moveOf(&g), true) })
 	}
 	for _, d := range g.Details {
 		scaledAs(d.Frame, r.held)

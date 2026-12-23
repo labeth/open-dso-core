@@ -204,6 +204,43 @@ func view8Line(f *sample.Frame, ch int) []uint8 {
 	return nil
 }
 
+// matchMove is how far the serial trigger's point of a record was moved from
+// where the board's receiver fired, in acquired samples (0: not moved).
+type matchMove struct {
+	rec hal.RecordID
+	by  float64
+}
+
+// placeTrigger places frame f's trigger point, of a live picture or of the
+// whole stopped record (whole): both by the same rule, so a stop or a SINGLE
+// shows its record where the live picture had it. forced: the trigger is no
+// event of the signal's. It reports whether the edge is where the trigger
+// says (placeEdge).
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-013
+func (c *HALCycle) placeTrigger(f *sample.Frame, whole, forced bool) bool {
+	placed := forced || c.placeEdge(f, whole)
+	if forced || !f.Status.Triggered || f.Status.Forced || f.TriggerAt < 0 {
+		return placed
+	}
+	per := 1.0 // acquired samples a frame value
+	if f.CaptureS > 0 && f.SampleS > 0 {
+		per = f.SampleS / f.CaptureS
+	}
+	hw, rec := f.TriggerAt, f.Status.Record
+	c.placeMatchStart(f)
+	switch {
+	case f.TriggerAt != hw:
+		c.match = matchMove{rec, (f.TriggerAt - hw) * per}
+	case whole && c.match.rec == rec:
+		// the record's envelope decodes to no match: where the live picture
+		// of the same record had it
+		f.TriggerAt += c.match.by / per
+	default:
+		c.match = matchMove{rec: rec}
+	}
+	return placed
+}
+
 // placeMatchStart moves frame f's trigger point from where the board's
 // protocol receiver fired, at the match's end (hal.MatchEndTrigger), to
 // the start of the match that ends there, found by decoding the request's
