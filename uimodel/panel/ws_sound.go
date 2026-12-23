@@ -43,11 +43,8 @@ func (c *Controller) soundPane(s *sv) *wsview.SoundPane {
 	switch {
 	case !streams:
 		why := (&sv{hw: c.hw}).absentWhy(featSound)
-		p.Caption, p.State, p.Absent = "no audio stream", "no audio stream: "+why, upperFirst(why)+"."
+		p.State, p.Absent = "no audio stream: "+why, upperFirst(why)+"."
 		p.Tip = "FFT, Waterfall and Bode work on this scope: press " + viewWay(wsview.Spectrum, viewName(viewFFT)) + "."
-		if c.texts().frame {
-			p.Caption = ""
-		}
 	case in.Active:
 		p.Caption = fmt.Sprintf("gap-free stream %.1f kSa/s", in.RateHz/1000)
 		if in.Losses > 0 {

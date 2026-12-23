@@ -561,7 +561,7 @@ func (c *Controller) streamScrollJob(on bool) {
 	if v := s.Snapshot(); stopped {
 		c.streamList = true
 		if v.TriggerLine >= 0 {
-			c.streamTop = max(0, v.TriggerLine-c.streamRows()/2)
+			c.streamTop = max(0, v.TriggerLine-streamListRows/2)
 		}
 	}
 }
@@ -757,7 +757,7 @@ func (c *Controller) toggleStreamList() {
 	if c.streamList {
 		c.streamTop = -1
 		if v.TriggerLine >= 0 {
-			c.streamTop = max(0, v.TriggerLine-c.streamRows()/2)
+			c.streamTop = max(0, v.TriggerLine-streamListRows/2)
 		}
 	}
 	c.mu.Unlock()
@@ -778,7 +778,7 @@ func (c *Controller) scrollStreamList(lines int) {
 	if stopped {
 		c.streamList = true
 	}
-	last := max(0, v.Lines-c.streamRows())
+	last := max(0, v.Lines-streamListRows)
 	top := c.streamTop
 	if top < 0 || top > last {
 		top = last

@@ -134,14 +134,7 @@ type Controller struct {
 	input Input // the board's front panel (Run's), guarded by mu
 	// screenHeight is the display's rows (SetScreen; 0: 480)
 	screenHeight atomic.Int64
-	// touchKeys is the screen's touch layout (SetTouchKeys), guarded by mu
-	touchKeys func(x, y int) string
-	// touchM is the screen of the touch-first layout (SetTouchLayout; nil:
-	// the F-key layout), guarded by mu; tin is its gestures under way, the
-	// panel goroutine's alone.
-	touchM atomic.Pointer[render.Metrics]
-	tin    touchIn
-	// hd is the touch layout's controller (EnableHD; nil: another layout).
+	// hd is the touch layout's controller (EnableHD; nil: the F-key layout).
 	hdTaken hdTaken // the probes the record on the touch layout was taken with
 	hd      atomic.Pointer[HD]
 	logf    func(string, ...any)

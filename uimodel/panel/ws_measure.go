@@ -341,9 +341,6 @@ func (c *Controller) setCursorMode(v int) {
 	c.curOn = v != 0
 	if v != 0 {
 		c.curType = v - 1
-		if !s.frame {
-			c.ui.adj = cursorRowID(c.curSel)
-		}
 	}
 	c.mu.Unlock()
 	c.pushLEDs()
@@ -681,7 +678,6 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	p := &wsview.MeasPane{All: u.measAll}
 	p.Title = "MEASURE"
 	p.Right = "Measure key: choose"
-	t := c.texts()
 	c.amu.Lock()
 	a := &c.ana
 	n, statAt, why := a.statN, a.statAt, a.statWhy
@@ -704,11 +700,8 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	liveV, liveOK := a.curV, a.curOK
 	c.amu.Unlock()
 	if u.measAll {
-		p.Caption = join("all values, ", bothChannels(s.nch), " (live)")
-		if t.frame {
-			p.Caption, p.Right = join("Live · ", bothChannels(s.nch)), ""
-		}
-		allValueRows(s, t, p, all, allOK)
+		p.Caption, p.Right = join("Live · ", bothChannels(s.nch)), ""
+		allValueRows(s, p, all, allOK)
 	} else {
 		// The span runs to the last reading counted, not to now: stopped,
 		// a caption that kept counting redrew the whole LCD ten times a
@@ -717,13 +710,11 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		if n > 0 && statAt.After(u.statT) {
 			span = statAt.Sub(u.statT).Seconds()
 		}
-		statCaption(s, t, p, n, span, why)
-		statRows(s, t, p, rows)
+		statCaption(s, p, n, span, why)
+		statRows(s, p, rows)
 	}
 	p.Cursor = cursorLines(s, liveV, liveOK)
-	if t.frame {
-		p.Facts = cursorFacts(s, liveV, liveOK)
-	}
+	p.Facts = cursorFacts(s, liveV, liveOK)
 	if s.st.MaskMode != 0 && s.st.MaskSet {
 		col := wsview.Mask
 		switch {
@@ -755,7 +746,7 @@ type statReading struct {
 
 // statRows writes the readouts' rows, the first eight of them.
 // TRLC-LINKS: REQ-DSO-217
-func statRows(s *sv, t texts, p *wsview.MeasPane, rows []statReading) {
+func statRows(s *sv, p *wsview.MeasPane, rows []statReading) {
 	p.Empty = len(rows) == 0
 	p.Stats = make([]wsview.StatRow, 0, min(len(rows), 8))
 	for i, r := range rows {
@@ -763,15 +754,11 @@ func statRows(s *sv, t texts, p *wsview.MeasPane, rows []statReading) {
 			p.More = fmt.Sprintf("+%d more: MEAS sheet", len(rows)-8)
 			break
 		}
-		ft, name := fmtMeas, "C"
-		if t.frame {
-			ft, name = qtyMeas, "CH"
-		}
 		g := readGridOf(s, r.it.ch)
 		p.Stats = append(p.Stats, wsview.StatRow{
-			Name: join(name, itoa(r.it.ch+1), " ", measParams[r.it.param].short),
-			Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now, g), Mean: ft(r.it.param, r.mean, g),
-			Min: ft(r.it.param, r.mn, g), Max: ft(r.it.param, r.mx, g), Sdev: ft(r.it.param, r.sd, g), N: itoa(r.cnt),
+			Name: join("CH", itoa(r.it.ch+1), " ", measParams[r.it.param].short),
+			Col:  wsview.ChanCol(r.it.ch), Now: qtyMeas(r.it.param, r.now, g), Mean: qtyMeas(r.it.param, r.mean, g),
+			Min: qtyMeas(r.it.param, r.mn, g), Max: qtyMeas(r.it.param, r.mx, g), Sdev: qtyMeas(r.it.param, r.sd, g), N: itoa(r.cnt),
 		})
 	}
 }
@@ -779,17 +766,14 @@ func statRows(s *sv, t texts, p *wsview.MeasPane, rows []statReading) {
 // statCaption is the statistics' caption: the readings counted and the span
 // they were taken in, or for a while why they began again.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
-func statCaption(s *sv, t texts, p *wsview.MeasPane, n int, span float64, why string) {
-	p.Caption = join("statistics  N ", itoa(n), "  over ", fixed(span, 1), " s")
-	if t.frame {
-		p.Right = ""
-		p.Caption = join("N ", itoa(n), " · ", fixed(span, 1), " s")
-		switch {
-		case why != "" && (n < 2 || s.now.Sub(s.ui.statT) < statNewFor):
-			p.Caption, p.CapCol = join("New population · ", why), wsview.Amber
-		case n == 0:
-			p.Caption = "Waiting for a reading"
-		}
+func statCaption(s *sv, p *wsview.MeasPane, n int, span float64, why string) {
+	p.Right = ""
+	p.Caption = join("N ", itoa(n), " · ", fixed(span, 1), " s")
+	switch {
+	case why != "" && (n < 2 || s.now.Sub(s.ui.statT) < statNewFor):
+		p.Caption, p.CapCol = join("New population · ", why), wsview.Amber
+	case n == 0:
+		p.Caption = "Waiting for a reading"
 	}
 }
 
@@ -797,13 +781,9 @@ func statCaption(s *sv, t texts, p *wsview.MeasPane, n int, span float64, why st
 // (all, per parameter; allOK whether the channel read), in the web's order
 // and columns.
 // TRLC-LINKS: REQ-DSO-217
-func allValueRows(s *sv, t texts, p *wsview.MeasPane, all [maxChans][]float64, allOK [maxChans]bool) {
+func allValueRows(s *sv, p *wsview.MeasPane, all [maxChans][]float64, allOK [maxChans]bool) {
 	if s.nch > 2 {
 		p.AllChans = s.nch
-	}
-	ft := fmtMeas
-	if t.frame {
-		ft = qtyMeas
 	}
 	for row, id := range measAllOrder {
 		i := measIndex(id)
@@ -812,9 +792,9 @@ func allValueRows(s *sv, t texts, p *wsview.MeasPane, all [maxChans][]float64, a
 		}
 		p.AllRows[row][0] = measParams[i].short
 		for ch := range s.nch {
-			p.AllRows[row][1+ch] = ft(i, math.NaN(), readGrid{})
+			p.AllRows[row][1+ch] = qtyMeas(i, math.NaN(), readGrid{})
 			if s.chDisp[ch] && allOK[ch] {
-				p.AllRows[row][1+ch] = ft(i, all[ch][i], readGridOf(s, ch))
+				p.AllRows[row][1+ch] = qtyMeas(i, all[ch][i], readGridOf(s, ch))
 			}
 		}
 	}

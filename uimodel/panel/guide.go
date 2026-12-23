@@ -46,7 +46,7 @@ type viewJob struct{ view, turn, push string }
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
 func guideJobs(ws wsview.WS) []viewJob {
 	two := func(name string, s sv) viewJob {
-		s.ui.ws, s.frame = ws, true
+		s.ui.ws = ws
 		a, b := adjustJobs(&s)
 		return viewJob{name, a, b}
 	}

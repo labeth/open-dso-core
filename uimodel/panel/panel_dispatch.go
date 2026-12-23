@@ -130,14 +130,7 @@ func (c *Controller) Input(ev hal.InputEvent) {
 		}
 		c.lcdKnob(ev.Knob, dir, steps)
 	case hal.TouchEvent:
-		if m := c.touchLayout(); m != nil {
-			c.touchEvent(m, ev)
-			return
-		}
-		if !ev.Down || ev.Gesture == hal.TouchMove || c.noteInput(true) {
-			return
-		}
-		c.touch(ev.TouchX, ev.TouchY)
+		// the touch layout takes its fingers itself (HDOptions.Contacts, HD.Input)
 	case hal.Overload: // an input's protection tripped: the board's own alarm, no notice of the UI model's yet
 	}
 }
@@ -343,31 +336,5 @@ func (c *Controller) setTrigMid() {
 		return
 	}
 	v := c.lv.SetTrigLevel((m[src].Vmax+m[src].Vmin)/2, src)
-	t := c.texts()
-	c.toast("Trigger level 50 %"+t.sep()+t.q(v, "V"), 1500*time.Millisecond)
-}
-
-// SetTouchKeys gives the screen's touch layout: the key a touch at (x, y)
-// presses, "" for none (the display's composition knows where it drew the
-// F-keys). Without one a touch does nothing.
-// TRLC-LINKS: REQ-DSO-135
-func (c *Controller) SetTouchKeys(fn func(x, y int) string) {
-	c.mu.Lock()
-	c.touchKeys = fn
-	c.mu.Unlock()
-}
-
-// touch presses the key the screen shows at (x, y).
-// TRLC-LINKS: REQ-DSO-135
-func (c *Controller) touch(x, y int) {
-	c.mu.Lock()
-	fn := c.touchKeys
-	c.mu.Unlock()
-	if fn == nil {
-		return
-	}
-	if key, ok := KeyName(fn(x, y)); ok {
-		c.lcdButton(key)
-		c.keyUp(key) // a tap is press and release
-	}
+	c.toast("Trigger level 50 %"+sepDot+qty(v, "V", 3), 1500*time.Millisecond)
 }

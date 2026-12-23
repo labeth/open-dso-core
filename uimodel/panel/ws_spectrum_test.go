@@ -431,7 +431,7 @@ func TestFFTWindowRow(t *testing.T) {
 		c.amu.Lock()
 		sp := c.ana.spec
 		c.amu.Unlock()
-		if want := name + " · RBW " + c.texts().q(sp.RBWHz, "Hz"); !strings.Contains(c.View().Spec.Caption, want) {
+		if want := name + " · RBW " + qty(sp.RBWHz, "Hz", 3); !strings.Contains(c.View().Spec.Caption, want) {
 			t.Errorf("caption %q does not say %q", c.View().Spec.Caption, want)
 		}
 		if d, _ := c.Snapshot(); d.FFTWindow != name {

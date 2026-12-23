@@ -17,8 +17,7 @@ import (
 
 // The analysis views inside the instrument frame, in its faces and palette:
 // the BUS eye, byte picker and stream transcript, the match editor,
-// SPECTRUM's spectrogram, Bode plot and SOUND. The touch-first layout keeps
-// its own drawings of them; the pictures' data is the same.
+// SPECTRUM's spectrogram, Bode plot and SOUND.
 
 // ---- BUS: the picker, the eye, the transcript ----
 

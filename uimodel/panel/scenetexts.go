@@ -48,9 +48,6 @@ func SceneTexts(v *wsview.View) {
 		}
 		sceneSide(&sh.Side)
 	}
-	if v.Layout.Touch {
-		touchWording(v)
-	}
 }
 
 // sceneStream gives a running stream's pane its controls: what stops it, the

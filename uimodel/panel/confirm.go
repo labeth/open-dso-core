@@ -223,7 +223,7 @@ func (c *Controller) slotOccupied(n int) bool {
 
 // saveSlotAct is a FILE row's Save: an empty slot saves at once, an
 // occupied or unknown one opens the review on the LCD. A remote's Save
-// and the touch-first layout's save at once (reviewsHere).
+// and the touch layout's save at once (reviewsHere).
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-307
 func (c *Controller) saveSlotAct(n int) error {
 	c.mu.Lock()
@@ -247,17 +247,17 @@ func (c *Controller) saveSlotAct(n int) error {
 
 // reviewsHere reports whether a write is reviewed by the panel itself: not
 // for a remote's action (the web page reviews it on its own) and not on the
-// touch-first layout, which draws no review and keeps its direct actions.
+// touch layout, which draws no review and keeps its direct actions.
 // TRLC-LINKS: REQ-DSO-306
 func (c *Controller) reviewsHere() bool {
 	c.mu.Lock()
 	remote := c.apiDepth > 0
 	c.mu.Unlock()
-	return !remote && c.touchLayout() == nil
+	return !remote && c.hd.Load() == nil
 }
 
 // stackMasterAct is the sheet's Stack master: on the LCD the same review as
-// COMPARE again; a remote's and the touch-first layout's start (reviewsHere).
+// COMPARE again; a remote's and the touch layout's start (reviewsHere).
 // TRLC-LINKS: REQ-DSO-218, REQ-DSO-306
 func (c *Controller) stackMasterAct() error {
 	if !c.reviewsHere() {

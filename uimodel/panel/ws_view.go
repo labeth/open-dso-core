@@ -30,15 +30,12 @@ func (c *Controller) Snapshot() (Display, wsview.View) {
 	return c.displayAndView(s)
 }
 
-// view builds the UI snapshot from one state read: laid out for the
-// F-keys, or for touch (touchView).
+// view builds the UI snapshot from one state read: laid out for the F-keys;
+// under the touch layout, which has a view of its own (HD.View), its shell.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) view(s *sv) wsview.View {
 	if h := c.hd.Load(); h != nil {
 		return h.shell(s)
-	}
-	if m := c.touchLayout(); m != nil {
-		return c.touchView(s, m)
 	}
 	return c.keysView(s, true)
 }
@@ -48,10 +45,11 @@ func (c *Controller) view(s *sv) wsview.View {
 // has from /api/sheets, are not built.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) statusView(s *sv) wsview.View {
-	if m := c.touchLayout(); m != nil {
-		return c.touchView(s, m)
+	v := c.keysView(s, false)
+	if c.hd.Load() != nil { // there are no F-keys to choose with
+		v.Keys = nil
 	}
-	return c.keysView(s, false)
+	return v
 }
 
 // keysView is the view laid out for the F-keys: the rail, the F-key column
@@ -202,7 +200,6 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	c.amu.Lock()
 	allVals, allOK, g := c.ana.allVals, c.ana.allOK, c.ana.g
 	c.amu.Unlock()
-	frame := c.texts().frame
 	nrows := len(rows)
 	for _, r := range rows {
 		if r.hdr != "" {
@@ -211,14 +208,14 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	}
 	sh.Rows = make([]wsview.Row, 0, nrows)
 	for i, r := range rows {
-		if frame && i != focus && r.hidden(s) {
+		if i != focus && r.hidden(s) {
 			continue
 		}
 		if r.hdr != "" {
 			sh.Rows = append(sh.Rows, wsview.Row{Kind: wsview.Header, Header: r.hdr})
 		}
 		sh.Rows = append(sh.Rows, c.rowView(s, r, i == focus, i == focus && u.edit, allVals, allOK))
-		if frame && r.id == "acq.depth" { // the rate beside the depth, and what the scope lacks
+		if r.id == "acq.depth" { // the rate beside the depth, and what the scope lacks
 			sh.Rows = append(sh.Rows, acqInfoRows(s, g)...)
 		}
 	}
@@ -282,11 +279,10 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans]
 		if r.kind == wsview.Slot {
 			rv.Used = s.slotUsed[r.slot]
 			rv.Value = r.status(s)
-			if s.frame { // a short row: the summary is whole in the row's help
-				rv.Label, rv.Value = fmt.Sprintf("Setup %02d", r.slot), upperFirst(rv.Value)
-				if parts := strings.Split(rv.Value, "  "); rv.Used && len(parts) > 1 {
-					rv.Value = strings.Join(parts[:2], " · ")
-				}
+			// a short row: the summary is whole in the row's help
+			rv.Label, rv.Value = fmt.Sprintf("Setup %02d", r.slot), upperFirst(rv.Value)
+			if parts := strings.Split(rv.Value, "  "); rv.Used && len(parts) > 1 {
+				rv.Value = strings.Join(parts[:2], " · ")
 			}
 		}
 	case wsview.Bytes:
@@ -330,7 +326,7 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 	}
 	rel := r.relevant(s)
 	sd := wsview.Side{Label: r.label, Value: r.longText(s)}
-	if s.frame && r.kind == wsview.Slot {
+	if r.kind == wsview.Slot {
 		sd.Label = fmt.Sprintf("Setup %02d", r.slot)
 		sd.Value = strings.NewReplacer("1^ ", "1 rising ", "1v ", "1 falling ", "2^ ", "2 rising ", "2v ", "2 falling ").Replace(sd.Value)
 	}
@@ -615,16 +611,14 @@ func (c *Controller) scopePane(s *sv) *wsview.ScopePane {
 		p.Hot = s.now.Sub(s.ui.adjT) < 1500*time.Millisecond
 		head[0].Job = join(r.label, " ", v)
 	}
-	if s.frame {
-		switch {
-		case s.curOn:
-			head = adjustSegs(s)
-		case r != nil:
-			head = append(head, wsview.Seg{Key: ctlPush, Job: "let go"})
-		default:
-			if l := lastValue(s); l != nil {
-				head = append(head, wsview.Seg{Key: ctlPush, Job: join("take ", l.label)})
-			}
+	switch {
+	case s.curOn:
+		head = adjustSegs(s)
+	case r != nil:
+		head = append(head, wsview.Seg{Key: ctlPush, Job: "let go"})
+	default:
+		if l := lastValue(s); l != nil {
+			head = append(head, wsview.Seg{Key: ctlPush, Job: join("take ", l.label)})
 		}
 	}
 	p.Tool = toolLine(s, head...)
@@ -767,7 +761,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		p.Lines = append(p.Lines, bl)
 	}
 	start := ""
-	if c.texts().frame && len(rows) > 0 && sel >= 0 {
+	if len(rows) > 0 && sel >= 0 {
 		start = packetStart(rowStart(rows, live, sel, partial), g)
 	}
 	c.busWords(s, p, busSaid{rows: rows, sel: sel, partial: partial, proto: res.Proto, start: start, reads: reads})
@@ -883,21 +877,19 @@ type busSaid struct {
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) busWords(s *sv, p *wsview.BusPane, b busSaid) {
 	plain := p.CapCol == wsview.Text
-	if c.texts().frame {
-		p.Facts = busFacts(s, b.rows, b.sel, b.proto)
-		if b.start != "" {
-			p.Facts = append(p.Facts, wsview.Fact{Name: "Start", Value: b.start, Col: wsview.Amber})
-		}
-		if n := len(b.rows); n > 0 && plain && p.Error == "" { // the bus is named in the facts
-			p.Caption = join(itoa(n), " ", plural(n, "packet"), choose(b.partial, ", cut", ""))
-		}
+	p.Facts = busFacts(s, b.rows, b.sel, b.proto)
+	if b.start != "" {
+		p.Facts = append(p.Facts, wsview.Fact{Name: "Start", Value: b.start, Col: wsview.Amber})
+	}
+	if n := len(b.rows); n > 0 && plain && p.Error == "" { // the bus is named in the facts
+		p.Caption = join(itoa(n), " ", plural(n, "packet"), choose(b.partial, ", cut", ""))
 	}
 	switch {
 	case b.reads == "" || !plain:
 	case len(p.Facts) > 0:
 		p.Facts = slices.Insert(p.Facts, 1, wsview.Fact{Name: "Decodes", Value: b.reads})
 	default:
-		p.Caption = join(p.Caption, c.texts().sep(), "reading ", b.reads, " to decode")
+		p.Caption = join(p.Caption, sepDot, "reading ", b.reads, " to decode")
 	}
 }
 
@@ -1053,9 +1045,8 @@ func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool,
 func (c *Controller) streamPane(s *sv) *wsview.BusPane {
 	p := c.streamPaneText(s)
 	p.Stream = true
-	if c.texts().frame { // the frame's title says Stream
-		p.Caption = upperFirst(strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(p.Caption, "STREAM"), ":")))
-	}
+	// the frame's title says Stream
+	p.Caption = upperFirst(strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(p.Caption, "STREAM"), ":")))
 	return p
 }
 
@@ -1211,10 +1202,8 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 		c.leaseEyeRaw() // between captures too: a deep raw record outlasts a lease renewed per capture
 		name = busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
 	}
-	p.Caption = join("EYE  ", name)
-	if c.texts().frame { // the frame's title says Eye diagram
-		p.Caption = upperFirst(name)
-	}
+	// the frame's title says Eye diagram
+	p.Caption = upperFirst(name)
 	if zoomed {
 		p.Caption = join(p.Caption, "  (zoom ", itoa(s.zoom), "x window)")
 	}

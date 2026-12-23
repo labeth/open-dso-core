@@ -286,7 +286,7 @@ func paneTool(s *sv, v wsview.View) ([]ToolSeg, string) {
 		p = &v.Cmp.Pane
 	case v.Visual != nil:
 		p = &v.Visual.Pane
-	case v.Scope != nil && s.frame:
+	case v.Scope != nil:
 		p = &v.Scope.Pane
 	}
 	if p != nil {
@@ -956,14 +956,11 @@ func (c *Controller) RemoteKnob(name string, dir, steps int, nomenu bool) SetRes
 const maxRemoteSteps = 1 << 16
 
 // adjustOpensMenu: the Adjust push opens a menu on the LCD in this
-// workspace: BUS's the byte picker while it decodes packets, on the touch
-// layout SCOPE's its target row's sheet.
+// workspace: BUS's the byte picker while it decodes packets.
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-220
 func (c *Controller) adjustOpensMenu() bool {
 	s := c.snap()
 	switch {
-	case s.ui.ws == wsview.Scope:
-		return !s.frame
 	case busPackets(&s.ui):
 		return busDecoding(s)
 	}

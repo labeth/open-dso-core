@@ -18,7 +18,6 @@ import (
 	"github.com/labeth/open-dso-core/hal/halfake"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
-	"github.com/labeth/open-dso-core/uimodel/panel"
 )
 
 // pagedScreen is a panel of its own page, as a framebuffer is: what Present
@@ -127,14 +126,18 @@ func TestPanelProofIsNotThereWithoutAPage(t *testing.T) {
 	paged := func() (Screen, error) {
 		return &pagedScreen{back: render.NewImage565(&render.Metrics1024x600), page: make([]byte, 2*1024*600)}, nil
 	}
-	for name, o := range map[string]Options{
-		"a screen without a page": {Display: Display{Open: plain}},
-		"no screen":               {Display: Display{Open: func() (Screen, error) { return nil, nil }}},
-		"the touch layout":        {Display: Display{Open: paged}, Touch: func(*Env) panel.HDOptions { return panel.HDOptions{} }},
+	for name, x := range map[string]struct {
+		open  func() (Screen, error)
+		touch bool
+	}{
+		"a screen without a page": {open: plain},
+		"no screen":               {open: func() (Screen, error) { return nil, nil }},
+		"the touch layout":        {open: paged, touch: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			o := Options{Display: Display{Open: x.open}}
 			var b hal.Board = halfake.New(halfake.Config{})
-			if o.Touch != nil {
+			if x.touch {
 				b = touchBoard{halfake.New(halfake.Config{Channels: 4}), nil}
 			}
 			ctx, cancel := context.WithCancel(t.Context())
@@ -149,7 +152,7 @@ func TestPanelProofIsNotThereWithoutAPage(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			if (env.HD != nil) != (o.Touch != nil) {
+			if (env.HD != nil) != x.touch {
 				t.Fatalf("the touch layout: %v", env.HD != nil)
 			}
 			time.Sleep(200 * time.Millisecond) // the display is up

@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +28,7 @@ import (
 	"github.com/labeth/open-dso-core/profile"
 	"github.com/labeth/open-dso-core/scopeapp"
 	"github.com/labeth/open-dso-core/uimodel/panel"
+	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
 
 // Demo is a scope's demo file (demo.json): what the profile does not say
@@ -110,11 +110,6 @@ type Options struct {
 	Started func(b *simboard.Board, env *scopeapp.Env)
 	// Ended hears that a demo of Start's has ended, nothing of it running.
 	Ended func()
-	// Touch puts the touch layout on the screen (scopeapp.Options.Touch).
-	Touch func(env *scopeapp.Env) panel.HDOptions
-	// TouchScreen is that layout's screen (scopeapp.Display.Touch); nil: the
-	// board's framebuffer.
-	TouchScreen func() (scopeapp.TouchScreen, error)
 }
 
 // Board builds the simulated board of a scope's profile and demo file.
@@ -148,7 +143,7 @@ func Board(profileYAML []byte, d Demo, o Options) (*simboard.Board, error) {
 		EdgeOvershoot: d.EdgeOvershoot,
 		Ladder:        d.Ladder, Depth: d.Depth, RecordDepth: d.RecordDepth, RecordScreens: d.RecordScreens,
 		Stored: o.Stored, Persist: o.Persist, OnPresent: o.OnPresent, OnLamps: o.OnLamps,
-		KeyTable: keysOf(d.KeyTable, o.Touch != nil),
+		KeyTable: d.KeyTable,
 	})
 	if err != nil {
 		return nil, err
@@ -224,30 +219,15 @@ func Compose(d Demo, o Options, b *simboard.Board) scopeapp.Options {
 		// owner loop tests every frame, as a scope without a mask
 		// comparator does.
 		SoftwareMask: true,
-		Listen:       o.Listen, Serve: o.Serve, Touch: o.Touch, Display: scopeapp.Display{Touch: o.TouchScreen},
+		Listen:       o.Listen, Serve: o.Serve,
+		// this machine draws the traces quickly enough
+		Touch: func(*scopeapp.Env) panel.HDOptions { return panel.HDOptions{Board: touchui.Board{FastTraces: true}} },
 		Started: func(env *scopeapp.Env) {
 			if o.Started != nil {
 				o.Started(b, env)
 			}
 		},
 	}
-}
-
-// keysOf is the panel's key table: with the touch layout, which has a job for
-// every key, those the F-key interface has none for go by the panel's name, as
-// the scope sends them then.
-// TRLC-LINKS: REQ-DSO-298, REQ-DSO-408
-func keysOf(t keytable.Table, touch bool) keytable.Table {
-	if !touch {
-		return t
-	}
-	t.Keys = slices.Clone(t.Keys)
-	for i := range t.Keys {
-		if k := &t.Keys[i]; k.Name == "" {
-			k.Name = k.Panel
-		}
-	}
-	return t
 }
 
 // maxDisplayHz bounds the demo's display cadence: the page shows at most

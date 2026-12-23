@@ -1224,10 +1224,6 @@ func drawTraces(sf Canvas, p plotArea, f *sample.Frame, hud HUD, pb Layer) {
 func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 	useSkin(&hud.UI.Layout)
 	defer skin.RUnlock()
-	if hud.UI.Layout.Touch {
-		renderTouch(sf, f, hud, live, persist)
-		return
-	}
 	// The frame's plot is its own: over a hardware waveform renderer, whose
 	// plane sits where the earlier layout's plot is, the earlier layout stays.
 	if hud.UI.Layout.Shell && underOf(sf).Empty() {
@@ -1239,8 +1235,7 @@ func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 	render(sf, f, hud, live, persist...)
 }
 
-// render is Render's picture on canvas sf: the whole screen, or under the
-// touch-first layout the band between its bars (renderTouch).
+// render is Render's picture on canvas sf: the whole screen.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 	// fine: a wider converter's words, or an 8-bit record's precision words
@@ -1298,11 +1293,9 @@ func render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 	}
 
 	// Liveness strip: green only for a fresh frame with real signal.
-	if !ui.Layout.Touch { // the touch layout's readout bar carries it
-		strip := liveStrip(f, live)
-		hline(sf, 0, sm.W-1, 0, strip)
-		hline(sf, 0, sm.W-1, 1, strip)
-	}
+	strip := liveStrip(f, live)
+	hline(sf, 0, sm.W-1, 0, strip)
+	hline(sf, 0, sm.W-1, 1, strip)
 
 	// Trigger/ground markers, the MEASURE readouts and cursors are time-domain
 	// concepts — only overlay them in Y-T, not on the X-Y/FFT plots.

@@ -164,7 +164,7 @@ func (*hdSteps) BackTo(int) int { return 0 }
 var errNoHD = errors.New("the touch layout needs an engine that keeps its settings as one value")
 
 // EnableHD gives the panel to the touch layout: keys, knobs and touches go to
-// it, and the view says Layout.HD. Call it before Run. No program does so yet.
+// it, and the view says Layout.HD. Call it before Run.
 // TRLC-LINKS: REQ-DSO-401
 func (c *Controller) EnableHD(opt HDOptions) (*HD, error) {
 	e, ok := c.eng.(hdEngine)

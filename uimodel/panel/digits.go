@@ -87,7 +87,7 @@ func (d digitEdit) text(s *sv, r *row) (string, int) {
 				pre = p.pre
 			}
 		}
-		if pre == "u" && s.frame {
+		if pre == "u" {
 			pre = "µ"
 		}
 	}
@@ -106,11 +106,10 @@ func (d digitEdit) text(s *sv, r *row) (string, int) {
 		i++
 	}
 	if d.v < 0 && math.Abs(d.v) >= pow10(fine)/2 {
-		sign := choose(s.frame, "−", "-")
-		n, i = sign+n, i+len(sign)
+		n, i = "−"+n, i+len("−")
 	}
 	if unit != "" {
-		n += choose(s.frame && unit != "%", " ", "") + pre + unit
+		n += choose(unit != "%", " ", "") + pre + unit
 	}
 	return n, i
 }

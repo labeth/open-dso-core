@@ -71,17 +71,45 @@ func viewWay(ws wsview.WS, name string) string {
 	return join(wsKeys[ws], " again")
 }
 
-// viewWays are the ways to every view and what a finger does instead: the
-// button with the view's name.
-// TRLC-LINKS: REQ-DSO-211, REQ-DSO-299
-func viewWays() (oldnew []string) {
-	for _, ws := range [...]wsview.WS{wsview.Bus, wsview.Spectrum} {
-		for i := range 4 {
-			way := viewWay(ws, viewLabel(ws, i))
-			oldnew = append(oldnew, " ("+way+")", "", way, "the button "+wsViewLabels[ws][i])
+// wsViewIndex is the workspace's view now, as its view list counts.
+// TRLC-LINKS: REQ-DSO-211
+func wsViewIndex(s *sv) int {
+	u := &s.ui
+	switch u.ws {
+	case wsview.Scope:
+		return choose(s.viewMode == viewXY, 1, 0)
+	case wsview.Bus:
+		switch {
+		case u.busEye:
+			return 1
+		case u.busStream:
+			return 2
+		case u.busVisual:
+			return 3
 		}
+	case wsview.Spectrum:
+		switch s.viewMode {
+		case viewSpectrogram:
+			return 1
+		case viewBode:
+			return 2
+		case viewSound:
+			return 3
+		}
+	case wsview.Measure:
+		return choose(u.measAll, 1, 0)
+	case wsview.Compare:
 	}
-	return oldnew
+	return 0
+}
+
+// wsViewLabels are the workspaces' views in the order of its view list.
+var wsViewLabels = [wsview.Count][]string{
+	{"Y-T", "X-Y"},
+	{"Packets", "Eye", "Stream", "Visual"},
+	{"FFT", "Waterfall", "Bode", "Sound"},
+	{"Stats", "All values"},
+	nil,
 }
 
 // viewKeys are the view list's F-keys: the views, the one shown selected,

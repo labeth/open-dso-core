@@ -174,19 +174,6 @@ type uiState struct {
 	confirm confirmState
 	keyNow  string
 	mute    string
-
-	// The touch-first layout's state the view shows (touch.go): a selection
-	// box being drawn, each tab's first row shown and the focus it followed,
-	// a row's open chooser (its row, presets or options, first choice
-	// shown), and the knobs' jobs offered as buttons.
-	tBox         wsview.Box
-	tBoxOn       bool
-	tScroll      [numTabs]int
-	tFocus       [numTabs]int
-	tChoose      string
-	tChoosePre   bool
-	tChooseFirst int
-	tTools       bool
 }
 
 // Notice durations.
@@ -286,7 +273,7 @@ func (s *sv) release() {
 // snapInto is snap into s, a zero sv.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) snapInto(s *sv) {
-	s.ctl, s.now, s.st, s.hw, s.tdivs, s.nch, s.frame = c, c.now(), c.eng.Snapshot(), c.hw, c.tdivs, c.nch, c.texts().frame
+	s.ctl, s.now, s.st, s.hw, s.tdivs, s.nch = c, c.now(), c.eng.Snapshot(), c.hw, c.tdivs, c.nch
 	for ch := range s.nch {
 		s.cpd[ch] = math.Float64frombits(c.cpd[ch].Load())
 	}

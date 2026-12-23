@@ -134,59 +134,24 @@ func si5(v float64, unit string) string {
 	return join(neg, fixed(x, max(0, 4-digits)), " ", p.pre, unit)
 }
 
-// texts are a surface's number formats: the touch-first layout's compact
-// ones (its 5×7 font has no µ) or the instrument frame's (qty).
-type texts struct{ frame bool }
+// sepDot parts two facts of one notice.
+const sepDot = " · "
 
-// q is a quantity: "1kHz", in the frame "1.00 kHz".
-// TRLC-LINKS: REQ-DSO-212, REQ-DSO-311
-func (t texts) q(v float64, unit string) string {
-	if t.frame {
-		return qty(v, unit, 3)
-	}
-	return si(v, unit)
-}
-
-// sep parts two facts of one notice: a middle dot, on the touch layout
-// (its font has none) a comma.
-// TRLC-LINKS: REQ-DSO-212, REQ-DSO-311
-func (t texts) sep() string { return choose(t.frame, " · ", ", ") }
-
-// dq is a signed difference: "+2kHz", in the frame "+2.00 kHz".
-// TRLC-LINKS: REQ-DSO-212, REQ-DSO-311
-func (t texts) dq(v float64, unit string) string {
-	if t.frame {
-		return sgnQty(v, unit, 3)
-	}
-	return sgnSI(v, unit)
-}
-
-// dB is a level: "2.6dBV", in the frame "2.61 dBV".
+// levelText is a level: "−2.61 dBV".
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-311
-func (t texts) dB(v float64, unit string) string {
-	if t.frame {
-		s := join(fixed(math.Abs(v), 2), " ", unit)
-		if v < 0 && s[:4] != "0.00" {
-			return join("−", s)
-		}
-		return s
+func levelText(v float64, unit string) string {
+	s := join(fixed(math.Abs(v), 2), " ", unit)
+	if v < 0 && s[:4] != "0.00" {
+		return join("−", s)
 	}
-	return join(fixed(v, 1), unit)
+	return s
 }
 
-// deg is a phase: "52deg", in the frame "52°".
+// phaseText is a phase: "52°".
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-311
-func (t texts) deg(v float64) string {
-	s := fixed(v, 0)
-	if t.frame {
-		return strings.Replace(s, "-", "−", 1) + "°"
-	}
-	return s + "deg"
+func phaseText(v float64) string {
+	return strings.Replace(fixed(v, 0), "-", "−", 1) + "°"
 }
-
-// texts are the number formats of the surface this scope draws.
-// TRLC-LINKS: REQ-DSO-212
-func (c *Controller) texts() texts { return texts{frame: c.touchLayout() == nil} }
 
 // g3 is three significant figures without exponent or trailing zeros.
 // TRLC-LINKS: REQ-DSO-212

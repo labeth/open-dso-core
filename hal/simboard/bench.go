@@ -236,7 +236,7 @@ func (b *Board) hInput(w http.ResponseWriter, r *http.Request) {
 // touchEvents are the events of a finger on the screen as a touch screen
 // reports them: a tap (the default) goes down and up at (x, y); "down",
 // "move" and "up" are one report of contact id. Nil for another gesture.
-// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-299
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-401
 func touchEvents(x, y, id int, gesture string) []hal.InputEvent {
 	ev := hal.InputEvent{Source: hal.FromTouch, Kind: hal.TouchEvent, TouchX: x, TouchY: y, Contact: id, Down: true}
 	switch gesture {

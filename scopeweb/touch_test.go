@@ -33,9 +33,12 @@ func touchRig(t *testing.T) (*rig, *panel.Controller) {
 	ui.SetFrameSource(r.fo.WithFrame)
 	m := &render.Metrics1024x600
 	ui.SetScreen(m.W, m.H)
-	ui.SetTouchLayout(m)
+	hd, err := ui.EnableHD(panel.HDOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	r.web = scopeweb.New(scopeweb.Config{
-		Board: r.b, Instrument: r.m, Frames: r.fo, Version: "test", Product: "open-dso test", UI: ui, Drawers: panel.NewTouchPage(ui, nil),
+		Board: r.b, Instrument: r.m, Frames: r.fo, Version: "test", Product: "open-dso test", UI: ui, Drawers: panel.NewTouchPage(ui, hd),
 	}).WithCaps()
 	return r, ui
 }

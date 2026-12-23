@@ -202,27 +202,6 @@ func TestRunAfterSingleSelfStop(t *testing.T) {
 	}
 }
 
-// A touch presses the key the screen's touch layout puts there.
-// TRLC-LINKS: REQ-DSO-135
-func TestTouchPressesTheLayoutsKey(t *testing.T) {
-	c, eng, _ := newC(t)
-	c.Input(hal.InputEvent{Kind: hal.TouchEvent, TouchX: 10, TouchY: 10, Down: true}) // no layout: nothing
-	c.SetTouchKeys(func(x, _ int) string {
-		if x > 900 {
-			return KeyRunStop
-		}
-		return ""
-	})
-	c.Input(hal.InputEvent{Kind: hal.TouchEvent, TouchX: 10, TouchY: 10, Down: true})
-	if len(eng.calls) != 0 {
-		t.Fatalf("a touch on nothing: %v", eng.calls)
-	}
-	c.Input(hal.InputEvent{Kind: hal.TouchEvent, TouchX: 950, TouchY: 10, Down: true})
-	if len(eng.calls) != 1 || eng.calls[0].what != "run" {
-		t.Fatalf("a touch on RUN: %v", eng.calls)
-	}
-}
-
 // A panel's own trigger-mode keys pick AUTO and NORMAL.
 // TRLC-LINKS: REQ-DSO-135
 func TestTriggerModeKeys(t *testing.T) {

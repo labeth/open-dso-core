@@ -25,40 +25,40 @@ func (b touchBoard) Profile() hal.Profile {
 	return p
 }
 
-// The page gets the touch layout's drawers only when the scope's application
-// asks for them and its screen is touch first.
+// The page gets the touch layout's drawers when the scope's screen is touch
+// first, and what the application says of its board reaches the layout.
 // TRLC-LINKS: REQ-DSO-418
-func TestTouchDrawersAreAskedFor(t *testing.T) {
+func TestTouchDrawersOfATouchScreen(t *testing.T) {
 	b := halfake.New(halfake.Config{Channels: 4})
 	env, stop := run(t, b)
 	defer stop()
 	for _, x := range []struct {
 		name  string
 		board hal.Board
-		on    bool
 		want  bool
 	}{
-		{"touch first, asked for", touchBoard{b, nil}, true, true},
-		{"touch first, not asked for", touchBoard{b, nil}, false, false},
-		{"touch and F-keys", touchBoard{b, []string{"F1"}}, true, false},
-		{"no touch", b, true, false},
+		{"touch first", touchBoard{b, nil}, true},
+		{"touch and F-keys", touchBoard{b, []string{"F1"}}, false},
+		{"no touch", b, false},
 	} {
-		e := *env
-		e.Board = x.board
-		o := Options{}
-		if x.on {
-			o.Touch = func(*Env) panel.HDOptions { return panel.HDOptions{} }
-		}
-		if err := buildUI(&e, o); err != nil {
-			t.Fatal(err)
-		}
-		sc, err := buildWeb(&e, o)
-		if err != nil {
-			t.Fatal(err)
-		}
-		src, ok := sc.(webserver.DrawersSource)
-		if got := ok && src.TouchDrawers() != nil; got != x.want {
-			t.Errorf("%s: drawers %v", x.name, got)
+		for _, told := range []bool{false, true} {
+			e, asked := *env, false
+			e.Board = x.board
+			o := Options{}
+			if told {
+				o.Touch = func(*Env) panel.HDOptions { asked = true; return panel.HDOptions{} }
+			}
+			if err := buildUI(&e, o); err != nil {
+				t.Fatal(err)
+			}
+			sc, err := buildWeb(&e, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, ok := sc.(webserver.DrawersSource)
+			if got := ok && src.TouchDrawers() != nil; got != x.want || asked != (told && x.want) {
+				t.Errorf("%s: drawers %v, the board's facts asked for %v", x.name, got, asked)
+			}
 		}
 	}
 }

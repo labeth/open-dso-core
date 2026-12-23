@@ -91,12 +91,9 @@ func (c *Controller) adjustJobToggle() {
 }
 
 // viewActHow names the way to the view's own action (viewAction): the view
-// list's F5, or the touch layout's TOOLS.
+// list's F5.
 // TRLC-LINKS: REQ-DSO-213
 func (c *Controller) viewActHow(s *sv) string {
-	if !s.frame {
-		return "TOOLS"
-	}
 	return wsKeys[s.ui.ws] + " again, F5"
 }
 

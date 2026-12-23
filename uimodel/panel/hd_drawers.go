@@ -563,7 +563,7 @@ func hdOptsKeyOf(s *sv) hdOptsKey {
 		maskMode: s.st.MaskMode, viewMode: s.viewMode, adsr: s.sndRow.adsr, band: s.st.BandKind, layer: s.decLayer, mathCh: s.mathCh,
 		tolCpd: s.cpdOf(s.st.TrigSource), srActive: s.srActive, noMeas: len(s.meas) == 0, maskBusy: s.maskBusy,
 		maskSet: s.st.MaskSet, stacking: s.stacking, streams: s.decMode == decModeStream, detecting: s.ui.busDetecting,
-		hardcopy: s.hasHardcopy, zoomed: s.zoom > 1, mathOn: s.mathMode != 0, curOn: s.curOn, frame: s.frame, serial: s.hasSerial,
+		hardcopy: s.hasHardcopy, zoomed: s.zoom > 1, mathOn: s.mathMode != 0, curOn: s.curOn, serial: s.hasSerial,
 		refHas: s.refHas, slots: s.slotUsed, on: s.chDisp,
 	}
 }

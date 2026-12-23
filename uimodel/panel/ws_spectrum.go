@@ -424,9 +424,8 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	p.Again = againText(s, wsview.Spectrum, viewName(nextSpecView(s.viewMode)))
 	if s.viewMode == viewBode {
 		c.bodePane(s, p)
-		if c.texts().frame { // the frame's title says Bode
-			p.Caption = upperFirst(strings.TrimPrefix(p.Caption, "BODE  "))
-		}
+		// the frame's title says Bode
+		p.Caption = upperFirst(strings.TrimPrefix(p.Caption, "BODE  "))
 		return p
 	}
 	c.amu.Lock()
@@ -436,44 +435,25 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	peaks := a.peaks // a frame's list: replaced whole by the next, never changed in place
 	sp, thd, floor := a.spec, a.thd, a.floorDBV
 	c.amu.Unlock()
-	kind := "FFT"
-	switch s.viewMode {
-	case viewSpectrogram:
-		kind, p.Heat = "SPGM", true
-	case viewFFT:
-	default:
-		kind = "FFT (view " + viewName(s.viewMode) + ")"
-	}
-	t := c.texts()
-	p.Right = "S/DIV: span"
+	p.Heat = s.viewMode == viewSpectrogram
 	if !ok {
-		p.Caption = fmt.Sprintf("%s C%d  waiting for a sampled frame", kind, s.fftSrc+1)
-		if t.frame {
-			p.Caption = fmt.Sprintf("CH%d · waiting for a sampled frame", s.fftSrc+1)
-		}
+		p.Caption = fmt.Sprintf("CH%d · waiting for a sampled frame", s.fftSrc+1)
 		p.Empty = "No spectrum: the frame on screen has no samples (roll or envelope)"
 	} else {
-		p.Caption = specCaption(s, t, kind, sp, floor)
+		p.Caption = specCaption(s, sp, floor)
 	}
 	p.TimeLabel = "TIME"
 	if s.zoom > 1 {
 		p.TimeLabel = fmt.Sprintf("TIME (ZOOM %dx; FFT: all)", s.zoom)
 	}
-	p.Head = [4]string{"FREQ", "LEVEL", "VS TOP", "HARM"}
-	if t.frame {
-		p.Head = [4]string{"Frequency", "Level", "Relative", "Harmonic"}
-	}
+	p.Head = [4]string{"Frequency", "Level", "Relative", "Harmonic"}
 	i0, n := specWindow(peaks, f, row, mk)
 	p.Rows = make([]wsview.SpecRow, 0, n)
 	for i := i0; i < i0+n; i++ {
 		q := peaks[i]
-		rel := "0dB"
-		if q.RelDB != 0 || t.frame {
-			rel = t.dB(q.RelDB, "dB")
-		}
 		p.Rows = append(p.Rows, wsview.SpecRow{
-			Num: i + 1, Freq: t.q(q.Freq, "Hz"), Level: t.dB(q.DB, "dBV"),
-			Rel: rel, Harm: harmName(q, sp.RBWHz), Sel: i == row,
+			Num: i + 1, Freq: qty(q.Freq, "Hz", 3), Level: levelText(q.DB, "dBV"),
+			Rel: levelText(q.RelDB, "dB"), Harm: harmName(q, sp.RBWHz), Sel: i == row,
 		})
 	}
 	if ok && len(peaks) == 0 {
@@ -482,8 +462,8 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	top := topPeak(peaks)
 	p.Readout = make([]wsview.Span, 0, 5)
 	if top >= 0 {
-		p.Readout = append(p.Readout, wsview.Span{Text: join("top ", t.q(peaks[top].Freq, "Hz")), Col: wsview.Text},
-			wsview.Span{Text: join("    ", t.dB(peaks[top].DB, "dBV")), Col: wsview.Text})
+		p.Readout = append(p.Readout, wsview.Span{Text: join("top ", qty(peaks[top].Freq, "Hz", 3)), Col: wsview.Text},
+			wsview.Span{Text: join("    ", levelText(peaks[top].DB, "dBV")), Col: wsview.Text})
 		th := "THD ---"
 		if !math.IsNaN(thd.Pct) {
 			th = join("THD ", fixed(thd.Pct, 1), "% (", itoa(thd.N), "h)")
@@ -491,7 +471,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		p.Readout = append(p.Readout, wsview.Span{Text: th, Col: wsview.Text})
 	}
 	if ok && sp.EffNyq > 0 {
-		p.Readout = append(p.Readout, wsview.Span{Text: join("fs ", t.q(2*sp.EffNyq, "Sa/s")), Col: wsview.Dim})
+		p.Readout = append(p.Readout, wsview.Span{Text: join("fs ", qty(2*sp.EffNyq, "Sa/s", 3)), Col: wsview.Dim})
 	}
 	if len(peaks) > n {
 		p.Readout = append(p.Readout, wsview.Span{Text: join("peaks ", itoa(i0+1), "-", itoa(i0+n), " of ", itoa(len(peaks))), Col: wsview.Dim})
@@ -502,12 +482,11 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		if row >= 0 {
 			harm = harmName(peaks[row], sp.RBWHz)
 		}
-		specMarkText(u, t, p, f, db, harm)
+		specMarkText(u, p, f, db, harm)
 	}
 	p.Tool = toolLine(s, adjustSegs(s)...)
-	if t.frame { // the range at the right end, the knob that sets it among the knobs
-		specFrameSpan(s, p, ok, sp.SpanHz)
-	}
+	// the range at the right end, the knob that sets it among the knobs
+	specFrameSpan(s, p, ok, sp.SpanHz)
 	return p
 }
 
@@ -515,27 +494,17 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 // on the plot and in the pane's marker line, against the reference where one
 // is set.
 // TRLC-LINKS: REQ-DSO-216
-func specMarkText(u *uiState, t texts, p *wsview.SpecPane, f, db float64, harm string) {
-	p.MarkText = join("M ", t.q(f, "Hz"), " ", t.dB(db, "dBV"))
-	m := join("MKR ", t.q(f, "Hz"), "  ", t.dB(db, "dBV"))
-	if t.frame { // the table names the peak: the line reads the marker
-		m = join(t.q(f, "Hz"), "  ", t.dB(db, "dBV"))
-		p.MarkText = t.q(f, "Hz")
-	}
+func specMarkText(u *uiState, p *wsview.SpecPane, f, db float64, harm string) {
+	// the table names the peak: the line reads the marker
+	m := join(qty(f, "Hz", 3), "  ", levelText(db, "dBV"))
+	p.MarkText = qty(f, "Hz", 3)
 	if harm != "" {
 		m = join(m, "  ", harm)
 	}
-	if !u.specFSet && !t.frame {
-		m += "  (largest peak)"
-	}
 	if u.specRefSet {
 		p.HasRef, p.RefHz = true, u.specRef
-		df, dl := t.dq(f-u.specRef, "Hz"), t.dB(db-u.specRefDB, "dB")
-		if t.frame {
-			m = join("Δ ", df, "  ", dl)
-		} else {
-			m = fmt.Sprintf("MKR %s  %s   D %s  %s", t.q(f, "Hz"), t.dB(db, "dBV"), df, dl)
-		}
+		df, dl := sgnQty(f-u.specRef, "Hz", 3), levelText(db-u.specRefDB, "dB")
+		m = join("Δ ", df, "  ", dl)
 	}
 	p.Marker = m
 }
@@ -598,27 +567,24 @@ func (c *Controller) specZoom(s *sv) bool {
 	}
 	_ = c.setZoom(z) // one of the offered zooms
 	_ = c.setZoomOff(centre - 0.5)
-	c.toast(fmt.Sprintf("Zoom %dx on %s", z, c.texts().q(f, "Hz")), 1400*time.Millisecond)
+	c.toast(fmt.Sprintf("Zoom %dx on %s", z, qty(f, "Hz", 3)), 1400*time.Millisecond)
 	return true
 }
 
 // specCaption is SPECTRUM's caption: the source, its span, the window
 // with its resolution bandwidth, and the noise floor.
 // TRLC-LINKS: REQ-DSO-216
-func specCaption(s *sv, t texts, kind string, sp framecalc.Spec, floor float64) string {
-	rbw := t.q(sp.RBWHz, "Hz")
+func specCaption(s *sv, sp framecalc.Spec, floor float64) string {
+	rbw := qty(sp.RBWHz, "Hz", 3)
 	if s.viewMode == viewSpectrogram && sp.N >= 2*framecalc.RowFFT { // a row a 2048-point stretch of the record
-		row := t.q(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz")
-		rbw += choose(t.frame, " · rows "+row, " (rows "+row+")") // a line may end before a fact, not inside a bracket
+		row := qty(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz", 3)
+		rbw += " · rows " + row // a line may end before a fact, not inside a bracket
 	}
-	if t.frame {
-		lvl := fixed(floor, 0)
-		if strings.HasPrefix(lvl, "-") {
-			lvl = join("−", lvl[1:])
-		}
-		return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV")
+	lvl := fixed(floor, 0)
+	if strings.HasPrefix(lvl, "-") {
+		lvl = join("−", lvl[1:])
 	}
-	return fmt.Sprintf("%s C%d  span 0-%s  %s RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), sp.Win.Name(), rbw, uimodel.ZeroAt(floor, 0))
+	return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV")
 }
 
 // bodePane fills the pane with the Bode sweep around the marker.
@@ -628,11 +594,7 @@ func (c *Controller) bodePane(s *sv, p *wsview.SpecPane) {
 	u := &s.ui
 	p.Bode = true
 	p.TimeLabel = "INPUTS"
-	t := c.texts()
-	p.Head = [4]string{"FREQ", "GAIN", "PHASE", ""}
-	if t.frame {
-		p.Head = [4]string{"Frequency", "Gain", "Phase", "Point"}
-	}
+	p.Head = [4]string{"Frequency", "Gain", "Phase", "Point"}
 	if len(pts) == 0 {
 		p.Caption = fmt.Sprintf("BODE  sweeping the source (ref C%d, DUT C%d)...", s.chOf(s.st.BodeRef)+1, s.chOf(s.st.BodeDut)+1)
 		p.Empty = "Sweeping..."
@@ -640,7 +602,7 @@ func (c *Controller) bodePane(s *sv, p *wsview.SpecPane) {
 			p.Empty = "No point: " + why
 		}
 	} else {
-		bodeSweep(s, t, p, pts)
+		bodeSweep(s, p, pts)
 	}
 	delta := "delta"
 	if u.bodeRef >= 0 {
@@ -652,18 +614,12 @@ func (c *Controller) bodePane(s *sv, p *wsview.SpecPane) {
 // bodeSweep fills the Bode pane from the sweep's points: the rows around
 // the marker, the start, peak and -3 dB readouts, and the marker's line.
 // TRLC-LINKS: REQ-DSO-216
-func bodeSweep(s *sv, t texts, p *wsview.SpecPane, pts []engine.BodePoint) {
-	p.Caption = fmt.Sprintf("BODE  ref C%d, DUT C%d  %d %s", s.chOf(s.st.BodeRef)+1, s.chOf(s.st.BodeDut)+1, len(pts), plural(len(pts), "point"))
-	if t.frame {
-		p.Caption = fmt.Sprintf("Ref CH%d, DUT CH%d · %d %s", s.chOf(s.st.BodeRef)+1, s.chOf(s.st.BodeDut)+1, len(pts), plural(len(pts), "point"))
-	}
+func bodeSweep(s *sv, p *wsview.SpecPane, pts []engine.BodePoint) {
+	p.Caption = fmt.Sprintf("Ref CH%d, DUT CH%d · %d %s", s.chOf(s.st.BodeRef)+1, s.chOf(s.st.BodeDut)+1, len(pts), plural(len(pts), "point"))
 	if why := s.st.BodeWhy; why != "" {
 		p.Caption += "  - " + why
 	}
-	p.Right = t.q(pts[0].FreqHz, "Hz") + ".." + t.q(pts[len(pts)-1].FreqHz, "Hz")
-	if t.frame {
-		p.Right = qty(pts[0].FreqHz, "Hz", 3) + " – " + qty(pts[len(pts)-1].FreqHz, "Hz", 3)
-	}
+	p.Right = qty(pts[0].FreqHz, "Hz", 3) + " – " + qty(pts[len(pts)-1].FreqHz, "Hz", 3)
 	mi := bodeIndex(&s.ui, len(pts))
 	p.BodeIdx = mi
 	if s.ui.bodeRef >= 0 && s.ui.bodeRef < len(pts) {
@@ -673,8 +629,8 @@ func bodeSweep(s *sv, t texts, p *wsview.SpecPane, pts []engine.BodePoint) {
 	for r := 0; r < 7 && i0+r < len(pts); r++ {
 		q := pts[i0+r]
 		p.Rows = append(p.Rows, wsview.SpecRow{
-			Num: i0 + r + 1, Freq: t.q(q.FreqHz, "Hz"),
-			Level: t.dB(q.GainDB, "dB"), Rel: t.deg(q.PhaseDeg), Sel: i0+r == mi,
+			Num: i0 + r + 1, Freq: qty(q.FreqHz, "Hz", 3),
+			Level: levelText(q.GainDB, "dB"), Rel: phaseText(q.PhaseDeg), Sel: i0+r == mi,
 		})
 	}
 	pk, f3 := 0, -1
@@ -698,25 +654,15 @@ func bodeSweep(s *sv, t texts, p *wsview.SpecPane, pts []engine.BodePoint) {
 		p.Readout = append(p.Readout, wsview.Span{Text: "-3dB ---", Col: wsview.Text})
 	}
 	m := pts[mi]
-	line := fmt.Sprintf("MKR %s  %s  %s", t.q(m.FreqHz, "Hz"), t.dB(m.GainDB, "dB"), t.deg(m.PhaseDeg))
-	if t.frame {
-		line = t.q(m.FreqHz, "Hz") + "  " + t.dB(m.GainDB, "dB") + "  " + t.deg(m.PhaseDeg)
-	}
+	line := qty(m.FreqHz, "Hz", 3) + "  " + levelText(m.GainDB, "dB") + "  " + phaseText(m.PhaseDeg)
 	if p.BodeRef >= 0 {
 		r := pts[p.BodeRef]
-		d := t.dq(m.FreqHz-r.FreqHz, "Hz") + "  " + t.dB(m.GainDB-r.GainDB, "dB") + "  " + t.deg(m.PhaseDeg-r.PhaseDeg)
-		if t.frame {
-			line = "Δ " + d
-		} else {
-			line += "   D " + d
-		}
+		d := sgnQty(m.FreqHz-r.FreqHz, "Hz", 3) + "  " + levelText(m.GainDB-r.GainDB, "dB") + "  " + phaseText(m.PhaseDeg-r.PhaseDeg)
+		line = "Δ " + d
 	}
 	p.Marker = line
 	p.HasMark, p.MarkHz = true, m.FreqHz
-	p.MarkText = "M " + t.q(m.FreqHz, "Hz") + " " + t.dB(m.GainDB, "dB")
-	if t.frame {
-		p.MarkText = t.q(m.FreqHz, "Hz")
-	}
+	p.MarkText = qty(m.FreqHz, "Hz", 3)
 }
 
 // nextSpecView is SPECTRUM again: FFT, spectrogram, Bode, SOUND, FFT.

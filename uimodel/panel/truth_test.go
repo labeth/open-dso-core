@@ -40,9 +40,8 @@ func follow(t *testing.T, c *Controller, text string) {
 }
 
 // Every instruction to a view, followed on the panel from each view of its
-// workspace, ends in the view it names; on the touch layout it names a button
-// of the bar.
-// TRLC-LINKS: REQ-DSO-211, REQ-DSO-213, REQ-DSO-299
+// workspace, ends in the view it names.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
 func TestAnInstructionLeadsWhereItSays(t *testing.T) {
 	c := newViewRig(t).c
 	for _, ws := range []wsview.WS{wsview.Bus, wsview.Spectrum} {
@@ -53,9 +52,6 @@ func TestAnInstructionLeadsWhereItSays(t *testing.T) {
 				way := viewWay(ws, viewLabel(ws, to))
 				if follow(t, c, way); wsViewIndex(c.snap()) != to {
 					t.Errorf("%q in %s's %s ends in view %d, not %s", way, wsview.Names[ws], viewLabel(ws, from), wsViewIndex(c.snap()), viewLabel(ws, to))
-				}
-				if got := touchWords.Replace("press " + way + "."); got != "press the button "+wsViewLabels[ws][to]+"." {
-					t.Errorf("for a finger: %q", got)
 				}
 			}
 		}
@@ -157,16 +153,14 @@ func TestThePushCancelsAStack(t *testing.T) {
 func TestNoReadingIsANegativeZero(t *testing.T) {
 	bad := regexp.MustCompile(`(^|[^+])[-−]0+(\.0*)?($|[^0-9.])`) // "+-" is ±
 	for _, v := range []float64{math.Copysign(0, -1), -1e-13, -4e-4, -0.004, -0.04, -0.4, -0.5, -0.049999, -0.00499} {
-		for _, tx := range []texts{{frame: true}, {frame: false}} {
-			for name, s := range map[string]string{
-				"q": tx.q(v, "V"), "q Hz": tx.q(v, "Hz"), "dq": tx.dq(v, "V"), "dq Hz": tx.dq(v, "Hz"), "dB": tx.dB(v, "dBV"), "deg": tx.deg(v),
-				"si": si(v, "V"), "si5": si5(v, "bit/s"), "sgnSI": sgnSI(v, "V"), "sgnQty": sgnQty(v, "Hz", 3), "g3": g3(v), "fmtPct": fmtPct(v),
-				"fixed 0": fixed(v, 0), "fixed 1": fixed(v, 1), "fixed 2": fixed(v, 2), "signed": signed(v, 2), "dbText": dbText(v, "dbv"),
-				"harmonics": spansText(soundHarmLines(zeroSound(v))), "modulation": spansText(soundModLines(zeroSound(v))),
-			} {
-				if bad.MatchString(s) {
-					t.Errorf("%s(%g) = %q", name, v, s)
-				}
+		for name, s := range map[string]string{
+			"qty": qty(v, "V", 3), "qty Hz": qty(v, "Hz", 3), "level": levelText(v, "dBV"), "phase": phaseText(v),
+			"si": si(v, "V"), "si5": si5(v, "bit/s"), "sgnSI": sgnSI(v, "V"), "sgnQty": sgnQty(v, "Hz", 3), "g3": g3(v), "fmtPct": fmtPct(v),
+			"fixed 0": fixed(v, 0), "fixed 1": fixed(v, 1), "fixed 2": fixed(v, 2), "signed": signed(v, 2), "dbText": dbText(v, "dbv"),
+			"harmonics": spansText(soundHarmLines(zeroSound(v))), "modulation": spansText(soundModLines(zeroSound(v))),
+		} {
+			if bad.MatchString(s) {
+				t.Errorf("%s(%g) = %q", name, v, s)
 			}
 		}
 	}

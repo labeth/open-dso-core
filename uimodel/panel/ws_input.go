@@ -71,13 +71,11 @@ func (c *Controller) enterWSLocked(i wsview.WS) {
 }
 
 // againKey is the active workspace's key again: the list of its views, the
-// other one of two (SCOPE, MEASURE), or COMPARE's master. The touch-first
-// layout has no F-keys to choose with: there it steps the views.
+// other one of two (SCOPE, MEASURE), or COMPARE's master.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-218
 func (c *Controller) againKey() {
-	frame := c.texts().frame
 	c.mu.Lock()
-	if frame && wsHasViewList(c.ui.ws) {
+	if wsHasViewList(c.ui.ws) {
 		c.openViewListLocked()
 		c.mu.Unlock()
 		return
@@ -98,8 +96,8 @@ func (c *Controller) nextView() {
 	switch {
 	case s.stacking:
 		c.stackCancel("", false) // stops the averaging: nothing stored is written
-	case c.touchLayout() != nil:
-		_ = c.stackStart() // the touch-first layout draws no review: it starts (it toasts why it cannot)
+	case c.hd.Load() != nil:
+		_ = c.stackStart() // the touch layout draws no review: it starts (it toasts why it cannot)
 	default:
 		c.openMasterReview() // what a master replaces; Start in it stacks
 	}
@@ -223,12 +221,12 @@ func (c *Controller) plotShownLocked() bool {
 
 // displayKey switches the focus view (the plot on the whole screen) on and
 // off; while a sheet is open, or where no Y-T plot shows, it is the sheet's
-// VIEW tab key, as it always is on the touch-first layout, which draws no
-// focus view.
-// TRLC-LINKS: REQ-DSO-321, REQ-DSO-299
+// VIEW tab key, as it always is on the touch layout, whose
+// focus view is its own.
+// TRLC-LINKS: REQ-DSO-321, REQ-DSO-401
 func (c *Controller) displayKey() {
 	c.mu.Lock()
-	open := c.ui.open || !c.plotShownLocked() || c.touchLayout() != nil
+	open := c.ui.open || !c.plotShownLocked() || c.hd.Load() != nil
 	if !open {
 		c.closePickLocked()
 		c.ui.vlist = false
@@ -277,7 +275,7 @@ func (c *Controller) adjustTurn(dir, steps int) {
 		c.specFine(dir, steps)
 	case ws == wsview.Spectrum:
 		c.specAdjust(dir, steps)
-	case ws == wsview.Measure, ws == wsview.Scope && cursors && c.texts().frame:
+	case ws == wsview.Measure, ws == wsview.Scope && cursors:
 		c.cursorTurn(dir, steps)
 	case ws == wsview.Compare:
 		c.cmpAdjust(dir * steps)
@@ -313,10 +311,7 @@ func posTool(s *sv) []wsview.Seg { return toolLine(s) }
 // instrument's frame says so, as it always names both knobs' jobs.
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-309
 func idleTool(s *sv) []wsview.Seg {
-	if s.frame {
-		return toolLine(s, wsview.Seg{Key: ctlAdjust, Job: jobNone})
-	}
-	return posTool(s)
+	return toolLine(s, wsview.Seg{Key: ctlAdjust, Job: jobNone})
 }
 
 // toolLine is a pane's tool line: head, then Position's segments, in one
@@ -390,7 +385,7 @@ func (c *Controller) adjustPush() {
 		c.adjustJobToggle() // the view list's F5 sets the delta marker
 	case ws == wsview.Spectrum:
 		c.specDelta()
-	case ws == wsview.Measure, ws == wsview.Scope && cursors && c.texts().frame:
+	case ws == wsview.Measure, ws == wsview.Scope && cursors:
 		c.cursorPush()
 	case ws == wsview.Compare:
 		c.cmpAction()
@@ -441,7 +436,7 @@ func (c *Controller) tdivPush() {
 			return
 		}
 	}
-	if s.frame && !s.ui.open && !s.ui.wpick && s.ui.ws == wsview.Spectrum && s.viewMode == viewFFT && c.specZoom(s) {
+	if !s.ui.open && !s.ui.wpick && s.ui.ws == wsview.Spectrum && s.viewMode == viewFFT && c.specZoom(s) {
 		return
 	}
 	if !zoomDrawn(s.viewMode) {
@@ -484,10 +479,10 @@ const adjHoldFor = 10 * time.Second
 const adjOfferFor = time.Minute
 
 // lastValue is the number row set last in a sheet, nil when there is none, it
-// is not in use now, or on the instrument's own frame its offer has run out.
+// is not in use now, or its offer has run out.
 // TRLC-LINKS: REQ-DSO-213
 func lastValue(s *sv) *row {
-	if s.frame && s.now.Sub(s.ui.adjSetT) >= adjOfferFor && s.now.Sub(s.ui.adjT) >= adjOfferFor {
+	if s.now.Sub(s.ui.adjSetT) >= adjOfferFor && s.now.Sub(s.ui.adjT) >= adjOfferFor {
 		return nil
 	}
 	if r := rowByID[s.ui.adj]; r != nil && r.kind == wsview.Number && r.relevant(s) {
@@ -496,20 +491,16 @@ func lastValue(s *sv) *row {
 	return nil
 }
 
-// adjTarget is the row SCOPE's Adjust tunes, nil for none. On the
-// instrument's own frame: the active cursor with the cursors on, else the
+// adjTarget is the row SCOPE's Adjust tunes, nil for none: the active cursor with the cursors on, else the
 // value set last in a sheet once a push has taken it, until it is unused for
-// adjHoldFor. The touch-first layout, whose Adjust is a pair of buttons no
-// sleeve can turn, tunes the last value at once, else the active cursor.
+// adjHoldFor.
 // TRLC-LINKS: REQ-DSO-213
 func adjTarget(s *sv) *row {
 	last := lastValue(s)
 	switch {
-	case !s.frame && last != nil:
-		return last
 	case s.curOn:
 		return rowByID[cursorRowID(s.curSel)]
-	case s.frame && s.ui.adjHeld && s.now.Sub(s.ui.adjT) < adjHoldFor:
+	case s.ui.adjHeld && s.now.Sub(s.ui.adjT) < adjHoldFor:
 		return last
 	}
 	return nil
@@ -546,39 +537,23 @@ func noAdjustText(s *sv) string {
 }
 
 // scopeAdjustPush is the Adjust push in SCOPE with the cursors off: take the
-// value set last in a sheet, or let go of it. The touch-first layout's opens
-// the sheet at the row Adjust tunes (else this workspace's sheet).
+// value set last in a sheet, or let go of it.
 // TRLC-LINKS: REQ-DSO-213
 func (c *Controller) scopeAdjustPush() {
 	s := c.snap()
 	r := adjTarget(s)
-	if s.frame {
-		take := r == nil
-		if take {
-			r = lastValue(s)
-		}
-		if r == nil {
-			c.toast(noAdjustText(s), 1800*time.Millisecond)
-			return
-		}
-		c.mu.Lock()
-		c.ui.adjHeld, c.ui.adjT = take, s.now
-		c.mu.Unlock()
-		c.toast(choose(take, "Adjust: "+r.label+" "+r.valueText(s)+"  (push: let go)", "Adjust let go of "+r.label), 1400*time.Millisecond)
-		return
+	take := r == nil
+	if take {
+		r = lastValue(s)
 	}
 	if r == nil {
-		r = rowByID[s.ui.adj]
+		c.toast(noAdjustText(s), 1800*time.Millisecond)
+		return
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if r == nil {
-		c.openWsSheetLocked()
-		return
-	}
-	ti := rowTab[r.id]
-	c.openSheetLocked(ti, "adjust")
-	c.ui.rowAt[ti] = rowIndex(r.id, c.shape())
+	c.ui.adjHeld, c.ui.adjT = take, s.now
+	c.mu.Unlock()
+	c.toast(choose(take, "Adjust: "+r.label+" "+r.valueText(s)+"  (push: let go)", "Adjust let go of "+r.label), 1400*time.Millisecond)
 }
 
 // ---- run control ----

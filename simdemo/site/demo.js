@@ -232,13 +232,13 @@ function drawScreen(rgba, w, ht) {
 // a drag (a selection box), two fingers (a pinch or a pan) and a double tap
 // reach the firmware as on the scope. With a mouse, Ctrl+wheel pinches about
 // the pointer and Shift+drag moves two fingers together.
-// TRLC-LINKS: REQ-DSO-298, REQ-DSO-299
+// TRLC-LINKS: REQ-DSO-298, REQ-DSO-401
 function wireScreen() {
   const c = $('#screen');
   if (!demo.touch) return;
   c.classList.add('touch');
   let chain = Promise.resolve();
-  // TRLC-LINKS: REQ-DSO-299
+  // TRLC-LINKS: REQ-DSO-401
   const send = (x, y, gesture, id) => {
     chain = chain.then(async () => {
       const res = await api('/api/sim/input', { touch: { x, y, gesture, id } });
@@ -246,12 +246,12 @@ function wireScreen() {
     });
     return chain;
   };
-  // TRLC-LINKS: REQ-DSO-299
+  // TRLC-LINKS: REQ-DSO-401
   const at = (e) => {
     const r = c.getBoundingClientRect();
     return [Math.round((e.clientX - r.left) / r.width * c.width), Math.round((e.clientY - r.top) / r.height * c.height)];
   };
-  // TRLC-LINKS: REQ-DSO-299
+  // TRLC-LINKS: REQ-DSO-401
   const ripple = (e) => {
     const r = c.getBoundingClientRect();
     const rip = h('div', { class: 'ripple' });
@@ -261,10 +261,10 @@ function wireScreen() {
     setTimeout(() => rip.remove(), 500);
   };
   const fingers = new Map(); // pointerId -> {id, pair, last, x, y, timer}
-  // TRLC-LINKS: REQ-DSO-299
+  // TRLC-LINKS: REQ-DSO-401
   const freeId = () => { for (let i = 0; ; i++) if (![...fingers.values()].some((f) => f.id === i || f.pair === i)) return i; };
   const pairDX = 30; // Shift+drag: the two fingers' distance from the pointer
-  // TRLC-LINKS: REQ-DSO-299
+  // TRLC-LINKS: REQ-DSO-401
   const moveTo = (f, x, y) => {
     f.x = x; f.y = y;
     if (f.timer) return;
@@ -294,7 +294,7 @@ function wireScreen() {
     const f = fingers.get(e.pointerId);
     if (f) moveTo(f, ...at(e));
   });
-  // TRLC-LINKS: REQ-DSO-299
+  // TRLC-LINKS: REQ-DSO-401
   const up = (e) => {
     const f = fingers.get(e.pointerId);
     if (!f) return;

@@ -122,14 +122,9 @@ type Layout struct {
 	// the plot inside its axis margins, the Scope navigator and the tool row.
 	// MenuW and PlotTop are then the renderer's own.
 	Shell bool
-	// Touch is the touch-first layout (a scope with a touch screen and no
-	// F-keys): no rail and no F-key column; a bar of readouts on top that
-	// open their sheets, a touch bar at the bottom (Bar), and a sheet as a
-	// panel of touch-sized rows (render's touch geometry).
-	Touch bool
-	// HD is the touch layout with a drawer beside the plot (uimodel/touchui),
-	// which replaces Touch. It stays false until that layout is complete;
-	// nothing reads it before.
+	// HD is the touch layout with a drawer beside the plot (uimodel/touchui):
+	// a scope with a touch screen and no F-keys. The picture is that layout's
+	// own (render.HD), not Render's.
 	HD bool
 	// Focus (the non-touch frame): a Y-T plot takes the whole screen, the
 	// bars, the rail and the margins away, until it is switched off.
@@ -140,37 +135,6 @@ type Layout struct {
 	// Typeface is the text's (an index of design.Typefaces, 0 the default):
 	// it changes the letters' shapes, never the layout.
 	Typeface int
-}
-
-// Btn is one button of the touch bar: its id (what a tap runs), its label,
-// and how it is drawn.
-type Btn struct {
-	ID    string
-	Label string
-	Sel   bool // selected or lit (filled amber)
-	Dim   bool // offered, nothing to do now
-	Col   Col  // the label's colour when neither selected nor dim (0: Text)
-}
-
-// TouchBar is the touch-first layout's bottom bar: the workspaces, the
-// workspace's views as a segmented control (or a menu's choices when one
-// is up), and the actions the panel's keys also run.
-type TouchBar struct {
-	Views   []Btn  // the workspace's views, the active one selected
-	Keys    []Btn  // a menu's choices (the picker, the match editor): they replace Views
-	Actions []Btn  // right end: AUTO, RUN/STOP, SINGLE, Menu
-	Zoom    string // "Zoom 10x" while the view is zoomed: a reset target over the plot ("" none)
-}
-
-// Box is a selection box being drawn on the plot, in screen pixels.
-type Box struct{ X0, Y0, X1, Y1 int }
-
-// Chooser is the touch sheet's list of choices for one row: an enum's
-// options or a number's presets, each a large target.
-type Chooser struct {
-	Title string
-	Opts  []Opt
-	First int // the first option shown (a long list pages)
 }
 
 // Key is one F-key label: a choice in a menu (sheet, picker, editor).
@@ -235,9 +199,7 @@ type View struct {
 	Meas        *MeasPane
 	Cmp         *CmpPane
 	Sound       *SoundPane
-	Confirm     *Confirm  // a review before a write (the instrument frame): over everything but the head and foot
-	Bar         *TouchBar // the touch-first layout's bottom bar
-	Box         *Box      // a selection box being drawn (touch-first layout)
+	Confirm     *Confirm // a review before a write (the instrument frame): over everything but the head and foot
 }
 
 // VisualPane is BUS's Visual view: the frame's decode drawn as what the bus
@@ -589,12 +551,6 @@ type Sheet struct {
 	ThumbView int // the mini view: 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram
 	FFTCh     int
 	Trig      *TrigMark // the trigger in the small picture (nil: no front end)
-	// The touch panel: the first row shown (rows scroll under a finger),
-	// a row's open chooser, and the menu's choices (a sub-mode's) as
-	// buttons along its foot.
-	Scroll int
-	Choose *Chooser
-	Keys   []Btn
 }
 
 // ConfirmRow is one line of a review: what the write touches.

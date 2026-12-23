@@ -10,7 +10,7 @@ import (
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/render"
-	"github.com/labeth/open-dso-core/render/rendertest"
+	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
 
 // WantRate is the pictures a second at which software traces are quick
@@ -139,9 +139,8 @@ type rig struct {
 	ui     time.Duration // the interface around a plot
 }
 
-// newRig times the interface: the dearest of today's touch workspaces, its
-// plot left to the hardware. The new one's head, dock and drawer take its place
-// when they are drawn.
+// newRig times the interface: the touch layout's head, dock and
+// drawer round a plot with no record in it.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
 func newRig(page []byte, o Options) *rig {
 	r := &rig{canvas: render.NewImage32(&render.Metrics1024x600, hal.ARGB8888), back: o.Back, page: page[:PageBytes], show: o.Present, least: o.Least}
@@ -151,15 +150,34 @@ func newRig(page []byte, o Options) *rig {
 	if r.least <= 0 {
 		r.least = leastPictures
 	}
-	for _, s := range rendertest.TouchScenes() {
-		if s.Name != "touch_scope" && s.Name != "touch_bus_packets" && s.Name != "touch_measure" {
-			continue
-		}
-		over := render.NewImage32(&render.Metrics1024x600, hal.ARGB8888)
-		over.SetUnder(Wide)
-		r.ui = max(r.ui, r.median(func() { render.Render(over, s.Frame, s.HUD, true) }))
-	}
+	v, hd := around(), &render.HD{}
+	r.ui = r.median(func() { hd.RenderHD(r.canvas, nil, v, true) })
 	return r
+}
+
+// around is the interface beside a plot without a record: four channels, their
+// readings and a drawer of settings.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
+func around() *touchui.View {
+	val := func(id string, v float64, unit string) touchui.Value { return touchui.Value{ID: id, V: v, Unit: unit} }
+	v := &touchui.View{
+		State:   touchui.State{Drawer: true, On: [4]bool{true, true, true, true}, OwnColours: true},
+		Run:     touchui.Run{State: touchui.Running},
+		Time:    touchui.Timebase{Div: val("time.tdiv", 1e-3, "s"), Delay: val("time.trig_pos", 0, "s")},
+		Memory:  touchui.Memory{Rate: val("acq.rate", 5e8, "Sa/s"), Depth: val("acq.depth", 1e6, "pts")},
+		Trigger: touchui.Trigger{Type: "Edge", Mode: "Auto", Icon: "edge.rise", Level: val("trig.level", 0.5, "V"), At: 0.5},
+		Window:  [2]float64{0, 1},
+		Drawer:  touchui.Drawer{ID: "ch1", Title: "CH1"},
+	}
+	for ch := range v.Channels {
+		c := &v.Channels[ch]
+		c.Scale, c.Position, c.Coupling, c.Probe = val("ch.vdiv", 0.5, "V"), val("ch.pos", 0, "V"), "DC", "10×"
+		c.Readings = [2]touchui.Value{val("meas.pkpk", 3.3, "V"), val("meas.freq", 1e3, "Hz")}
+	}
+	for i := range touchui.DrawerRows {
+		v.Drawer.Rows = append(v.Drawer.Rows, touchui.Control{Row: "ch1.vdiv", Kind: touchui.Stepper, Label: "Scale " + string(rune('1'+i)), Value: v.Channels[0].Scale})
+	}
+	return v
 }
 
 // median is do's median time.

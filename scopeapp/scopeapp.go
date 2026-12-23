@@ -99,11 +99,11 @@ type Options struct {
 	// the instrument state and the UI model, with its capabilities.
 	Web        func(env *Env) (webserver.Scope, error)
 	WebOptions []webserver.Option
-	// Touch puts the touch layout in place of the F-key interface, on a board
-	// whose screen is touch first: keys, knobs and fingers go to it (Env.HD),
-	// saved and copied pictures show it, and the page offers its drawers. It is
-	// asked once the board is up; Display.Touch may give it a screen of its
-	// own. nil: the interface there was.
+	// Touch is what the touch layout is told of its board. A scope with a
+	// touch screen and no F-keys (panel.TouchFirst) has that layout: keys,
+	// knobs and fingers go to it (Env.HD), and scopeapp draws it. It is asked
+	// once the board is up; Display.Touch may give it a screen of its own.
+	// Nil: software draws the traces and the fingers come from Input.
 	Touch func(env *Env) panel.HDOptions
 
 	// Settings is how the setup is kept.
@@ -185,7 +185,7 @@ type Env struct {
 	// cycle is the HAL owner loop's cycle (nil beside a scope's own owner).
 	cycle *engine.HALCycle
 	UI    *panel.Controller
-	HD    *panel.HD // the touch layout; nil without Options.Touch
+	HD    *panel.HD // the touch layout; nil on a scope with F-keys
 	SCPI  SCPI
 	// Setups is the setup memory the panel, SCPI and the web share (set
 	// after the settings are restored).
@@ -561,18 +561,16 @@ func buildUI(env *Env, o Options) error {
 	if spec.W > 0 && spec.H > 0 {
 		m := metricsFor(spec)
 		pc.SetScreen(m.W, m.H)
-		switch {
-		case panel.TouchFirst(env.Board.Profile()): // a touch screen and no F-keys
-			pc.SetTouchLayout(m)
-			if o.Touch != nil { // before the panel runs
-				hd, err := pc.EnableHD(o.Touch(env))
-				if err != nil {
-					return fmt.Errorf("scopeapp: %w", err)
-				}
-				env.HD = hd
+		if panel.TouchFirst(env.Board.Profile()) {
+			var opt panel.HDOptions
+			if o.Touch != nil {
+				opt = o.Touch(env)
 			}
-		case spec.Touch:
-			pc.SetTouchKeys(func(x, y int) string { return render.TouchKey(m, x, y) })
+			hd, err := pc.EnableHD(opt) // before the panel runs
+			if err != nil {
+				return fmt.Errorf("scopeapp: %w", err)
+			}
+			env.HD = hd
 		}
 	}
 	return nil

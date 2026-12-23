@@ -82,7 +82,7 @@ func (c *Controller) trigFreqText(s *sv) string {
 	if !(hz > 0) {
 		return "— Hz"
 	}
-	return c.texts().q(hz, "Hz")
+	return qty(hz, "Hz", 3)
 }
 
 // readingsStale: the scope waits for a trigger, so what is on screen, trace
@@ -133,6 +133,6 @@ func (c *Controller) trigMark(s *sv) *wsview.TrigMark {
 	}
 	return &wsview.TrigMark{
 		Ch: src, HasLevel: s.st.TrigType == 0 && s.st.SerialMode == 0, LevelDiv: hud.TrigLvlDiv, PosFrac: pos,
-		Level: c.texts().q(hud.TrigLvlV, "V"), Row: curRow(&s.ui).id == "trig.level", PosRow: curRow(&s.ui).id == "time.trig_pos",
+		Level: qty(hud.TrigLvlV, "V", 3), Row: curRow(&s.ui).id == "trig.level", PosRow: curRow(&s.ui).id == "time.trig_pos",
 	}
 }

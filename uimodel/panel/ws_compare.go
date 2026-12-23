@@ -597,7 +597,7 @@ func (c *Controller) cmpAgainText(s *sv) string {
 	if known && !stable && s.st.AcqMode != engine.AcqAverage {
 		return "needs a stable trigger"
 	}
-	if c.touchLayout() != nil {
+	if c.hd.Load() != nil {
 		return "stack master" // no review there: the button stacks at once
 	}
 	return "review master"
@@ -671,12 +671,7 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 	_, _, stable, known := stabVerdict(&c.ana)
 	diffs := c.ana.refDiff
 	c.amu.Unlock()
-	t := c.texts()
-	if t.frame {
-		p.Caption, p.CapCol = c.repeatBrief(s)
-	} else {
-		p.Caption, p.CapCol = c.repeatCaption(s)
-	}
+	p.Caption, p.CapCol = c.repeatBrief(s)
 	sel := clampInt(s.ui.cmpRow, 0, numCmpRows-1)
 	for i := range numCmpRows {
 		r := wsview.CmpRow{Sel: i == sel, InfoCol: wsview.Text, ExtraCol: wsview.Text}
@@ -686,10 +681,7 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 			k, of, ssrc, stackOn := c.stackStatus()
 			switch {
 			case stackOn:
-				r.Info, r.InfoCol = fmt.Sprintf("STACK %d/%d of C%d", k, of, ssrc+1), wsview.Amber
-				if t.frame {
-					r.Info = fmt.Sprintf("Averaging %d of %d · CH%d", k, of, ssrc+1)
-				}
+				r.Info, r.InfoCol = fmt.Sprintf("Averaging %d of %d · CH%d", k, of, ssrc+1), wsview.Amber
 				r.Bar, r.BarN, r.BarOf = true, k, of
 				r.BarNote, r.BarNoteCol = "averaging - then REF A + mask, test raw", wsview.Dim
 				if !s.st.Running {
@@ -699,10 +691,7 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 				r.Info, r.InfoCol = "needs a stable trigger", wsview.Warn
 				r.Extra, r.ExtraCol = "Trig Menu: holdoff or another edge; or a BUS serial trigger", wsview.Warn
 			case s.ui.hasMaster:
-				r.Info = fmt.Sprintf("REF A: %d x C%d, %.0f s ago", s.ui.masterN, s.ui.masterSrc+1, s.now.Sub(s.ui.masterT).Seconds())
-				if t.frame {
-					r.Info = fmt.Sprintf("REF A: %d × CH%d · %.0f s ago", s.ui.masterN, s.ui.masterSrc+1, s.now.Sub(s.ui.masterT).Seconds())
-				}
+				r.Info = fmt.Sprintf("REF A: %d × CH%d · %.0f s ago", s.ui.masterN, s.ui.masterSrc+1, s.now.Sub(s.ui.masterT).Seconds())
 				r.Extra, r.ExtraCol = "mask from the live captures after it", wsview.Dim
 			default:
 				r.Info, r.InfoCol = join("depth ", itoa(s.stackN), " captures of C", itoa(src+1)), wsview.Dim
@@ -717,20 +706,13 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 				c.mu.Lock()
 				ref := c.refs[k]
 				c.mu.Unlock()
-				r.Info = join("C1+C2 ", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), " ", si(ref.tdiv, "s"))
-				r.Info = join(r.Info, choose(s.refShow[k], "  shown", "  hidden"))
-				if t.frame {
-					r.Info = join(choose(s.refShow[k], "Shown", "Hidden"), " · ", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), "/div · ", si(ref.tdiv, "s"), "/div")
-				}
+				r.Info = join(choose(s.refShow[k], "Shown", "Hidden"), " · ", si(ref.vdiv[src]*max(ref.probe[src], 1), "V"), "/div · ", si(ref.tdiv, "s"), "/div")
 				d := diffs[k] //nolint:gosec // G602: k is 0 or 1 (REF A, REF B), diffs is [2]
 				switch {
 				case d.why != "":
 					r.Extra = d.why
 				case d.ok:
-					r.Extra = join("max|d| ", si(d.max, "V"), "  rms ", si(d.rms, "V"), "  ", fixed(d.pct, 1), "% in 0.5div")
-					if t.frame {
-						r.Extra = join("Max |Δ| ", qty(d.max, "V", 3), " · RMS ", qty(d.rms, "V", 3), " · ", fixed(d.pct, 1), "% within 0.5 div")
-					}
+					r.Extra = join("Max |Δ| ", qty(d.max, "V", 3), " · RMS ", qty(d.rms, "V", 3), " · ", fixed(d.pct, 1), "% within 0.5 div")
 				}
 			}
 		case cmpMask:
@@ -746,9 +728,7 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 		if r.Sel {
 			r.Action = cmpActionText(s, i)
 		}
-		if t.frame {
-			r.Info, r.Extra, r.BarNote = upperFirst(r.Info), upperFirst(strings.ReplaceAll(r.Extra, "  ", " · ")), upperFirst(r.BarNote)
-		}
+		r.Info, r.Extra, r.BarNote = upperFirst(r.Info), upperFirst(strings.ReplaceAll(r.Extra, "  ", " · ")), upperFirst(r.BarNote)
 		p.Rows[i] = r
 	}
 	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "row"}, wsview.Seg{Key: ctlPush, Job: "row action"})

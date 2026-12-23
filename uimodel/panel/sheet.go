@@ -69,7 +69,7 @@ type fkey struct {
 // leaveModesLocked ends an edit or a sub-mode (c.mu held).
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) leaveModesLocked() {
-	c.ui.edit, c.ui.tChoose = false, ""
+	c.ui.edit = false
 	if c.ui.sub == subPick {
 		c.toastLocked(pickCancelled, noticeFor)
 	}
@@ -209,7 +209,7 @@ func (c *Controller) openEdit(s *sv, r *row) {
 		c.ui.editWas = float64(r.get(s))
 	case wsview.Number:
 		c.ui.editWas = r.val(s)
-		if r.byDigits() && s.frame {
+		if r.byDigits() {
 			c.ui.digits = newDigits(s, r, c.ui.editWas)
 		}
 	}
@@ -395,7 +395,7 @@ func (c *Controller) noKeyHere(i int) {
 // setAdjTarget makes a number row SCOPE's Adjust target (the last value set).
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
 func (c *Controller) setAdjTarget(r *row) {
-	if r.kind != wsview.Number || c.texts().frame && (r.id == cursorRowID(0) || r.id == cursorRowID(1)) {
+	if r.kind != wsview.Number || (r.id == cursorRowID(0) || r.id == cursorRowID(1)) {
 		return // the cursors are Adjust's while they are on: they are no last value
 	}
 	c.mu.Lock()
@@ -482,7 +482,7 @@ func (c *Controller) sheetRowMove(n int) {
 		if i == at {
 			k = len(shown)
 		}
-		if i == at || !s.frame || !r.hidden(s) {
+		if i == at || !r.hidden(s) {
 			shown = append(shown, i)
 		}
 	}

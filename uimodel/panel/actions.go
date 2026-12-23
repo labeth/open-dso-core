@@ -190,7 +190,7 @@ func (c *Controller) startPulse(st instrument.Stats) {
 				c.pulseMin = nsLadderStep(c.pulseMin, 1)
 			}
 		}
-		note += c.texts().q(c.pulseMin*1e-9, "s")
+		note += qty(c.pulseMin*1e-9, "s", 3)
 	}, false) // cannot fail
 	c.toast(note, 2500*time.Millisecond)
 }

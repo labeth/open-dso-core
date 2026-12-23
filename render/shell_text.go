@@ -9,8 +9,8 @@ import (
 
 // The frame's wording (design-system.md: a unit with every value and a
 // space before it, channels as CH1 and CH2). The UI model's short texts are
-// shared with the web page, the remotes and the touch-first layout, which
-// write them compactly in ASCII ("C1 200mV/div", "500us", "max|d|"); the
+// shared with the web page and the remotes, which write them
+// compactly in ASCII ("C1 200mV/div", "500us", "max|d|"); the
 // frame writes the same facts its own way as it draws them, so no text has
 // two sources. Decoded bytes, file names and transcripts are drawn as they
 // are, never through here.
