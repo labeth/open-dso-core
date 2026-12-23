@@ -45,7 +45,7 @@ func TestAutodetectAnalogueWaveIsNoPWM(t *testing.T) {
 		quiet[i] = 128
 	}
 	wave := func(spb, noise float64, f func(phase float64) float64) []uint8 {
-		r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: a test's repeatable noise
+		r := rand.New(rand.NewPCG(1, 2))
 		out := make([]uint8, n)
 		for i := range out {
 			_, ph := math.Modf(float64(i) / spb)
