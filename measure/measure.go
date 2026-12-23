@@ -124,6 +124,7 @@ func (r *Result) WithEdgeDetail(voltsPerCode, offV float64, windows ...EdgeWindo
 		c.Vmean = sum / float64(count)
 		c.Vrms = math.Sqrt(sq / float64(count))
 		c.VrmsAC = math.Sqrt(math.Max(0, c.Vrms*c.Vrms-c.Vmean*c.Vmean))
+		c.settle(voltsPerCode / codeParts)
 		c.EnvAliased, c.WindowMean = false, true
 	}
 	if p := period.mean(); p > 0 {
@@ -389,7 +390,7 @@ func ComputeAcquisition(raw []uint8, q []uint16, voltsPerCode, offV, sampleS flo
 		return &Result{}
 	}
 	r := ComputeQ8(q, voltsPerCode, offV, sampleS)
-	if coupling == 1 {
+	if r != nil && coupling == 1 {
 		mean := r.Vmean
 		r.Vmin -= mean
 		r.Vmax -= mean
@@ -397,8 +398,26 @@ func ComputeAcquisition(raw []uint8, q []uint16, voltsPerCode, offV, sampleS flo
 		r.Vbase -= mean
 		r.Vmean = 0
 		r.Vrms = r.VrmsAC
+		r.settle(voltsPerCode / codeParts)
 	}
 	return r
+}
+
+// codeParts are the parts of a converter code a level can resolve at all: a
+// Q8.8 record's 256, and the mean of a million of them. What a surface shows
+// of it is its own.
+const codeParts = 1 << 24
+
+// settle reads 0 where a level is under half of res volts, the least a
+// record resolves: a mean that is what floating point left of code less
+// offset read "-0.000222 pV".
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
+func (r *Result) settle(res float64) {
+	for _, v := range [...]*float64{&r.Vpp, &r.Vmax, &r.Vmin, &r.Vmean, &r.Vrms, &r.VrmsAC, &r.Vtop, &r.Vbase, &r.Vampl} {
+		if math.Abs(*v) < res/2 {
+			*v = 0
+		}
+	}
 }
 
 // TRLC-LINKS: REQ-DSO-017
@@ -515,6 +534,7 @@ func computeMin[T ~uint8 | ~uint16](sig []T, voltsPerCode, offV, sampleS, scale,
 	// Reporting the standard deviation as Vrms reads 1.6 V for a 0-3.3 V square
 	// (2.32 V true RMS).
 	r.Vrms = math.Hypot(r.Vmean, r.VrmsAC)
+	r.settle(voltsPerCode * scale / codeParts)
 	// Over/preshoot are the excursions beyond the settled levels, as a percent
 	// of amplitude (0 when amplitude is degenerate).
 	if amp := topCode - baseCode; amp > 0 {
@@ -547,20 +567,16 @@ func computeMin[T ~uint8 | ~uint16](sig []T, voltsPerCode, offV, sampleS, scale,
 	// fall at or above it.
 	riseIdx, fallIdx = schmittCrossings(sig, lowCode, midCode, highCode, mid50, riseIdx, fallIdx)
 
-	if len(riseIdx) >= 2 {
-		period := cyclePeriod(riseIdx) * sampleS
-		if period > 0 {
-			r.Period, r.Freq, r.HasTiming = period, 1/period, true
-		}
-	}
 	// Positive width: a rising 50% crossing to the next falling one; negative:
-	// the reverse. Averaged over the record for stability.
-	if pw := avgWidth(riseIdx, fallIdx); pw > 0 {
-		r.PosWidthS = pw * sampleS
+	// the reverse. Of the period's own cycles, so that the two make the period
+	// and the duty; of a record without a whole cycle, whatever pulse it holds.
+	period, pw, nw := cycles(riseIdx, fallIdx)
+	if period > 0 {
+		r.Period, r.Freq, r.HasTiming = period*sampleS, 1/(period*sampleS), true
+	} else {
+		pw, nw = avgWidth(riseIdx, fallIdx), avgWidth(fallIdx, riseIdx)
 	}
-	if nw := avgWidth(fallIdx, riseIdx); nw > 0 {
-		r.NegWidthS = nw * sampleS
-	}
+	r.PosWidthS, r.NegWidthS = pw*sampleS, nw*sampleS
 	if r.HasTiming && r.Period > 0 {
 		r.Duty = r.PosWidthS / r.Period * 100
 	}
@@ -779,31 +795,43 @@ func modeInRange(hist []int, lo, hi int) int {
 	return best
 }
 
-// cyclePeriod is the period of the rising crossings at idx (in samples): the
-// mean of the edge-to-edge intervals within a quarter of their median. A
-// steady signal keeps every interval (the mean is then the span over the
-// cycles, to a fraction of a sample); a burst clock (an SPI flash read)
-// leaves out the idle gaps between its bursts, which as a span over the
-// record read a 104 MHz clock as 75 MHz.
+// cycles are the period, the high and the low time (in samples) of the
+// signal crossing up at rise and down at fall (which alternate): the means
+// over the cycles, rise to rise, within a quarter of their median. A steady
+// signal keeps every cycle (the period is then the span over the cycles, to a
+// fraction of a sample); a burst clock (an SPI flash read) leaves out the
+// idle gaps between its bursts, which as a span over the record read a
+// 104 MHz clock as 75 MHz, and as a low time made -Width 4.89 us of a 5 us
+// clock at half duty. High and low make the period. 0 without a whole cycle.
 // TRLC-LINKS: REQ-DSO-017
-func cyclePeriod(idx []float64) float64 {
+func cycles(rise, fall []float64) (period, high, low float64) {
+	if len(rise) < 2 {
+		return 0, 0, 0
+	}
 	var buf [256]float64
 	gaps := buf[:0]
-	for k := 1; k < len(idx); k++ {
-		gaps = append(gaps, idx[k]-idx[k-1])
+	for k := 1; k < len(rise); k++ {
+		gaps = append(gaps, rise[k]-rise[k-1])
 	}
-	med := nthFloat(gaps, len(gaps)/2)
-	sum, n := 0.0, 0
-	for k := 1; k < len(idx); k++ { // the gaps again, in their own order
-		if g := idx[k] - idx[k-1]; math.Abs(g-med) <= 0.25*med {
-			sum += g
-			n++
+	med := nthFloat(gaps, len(gaps)/2) // one of the cycles, so at least one is kept
+	n, j := 0, 0
+	for k := 1; k < len(rise); k++ { // the cycles again, in their own order
+		for j < len(fall) && fall[j] <= rise[k-1] {
+			j++
 		}
+		g := rise[k] - rise[k-1]
+		if j == len(fall) || math.Abs(g-med) > 0.25*med {
+			continue
+		}
+		period += g
+		high += fall[j] - rise[k-1]
+		n++
 	}
 	if n == 0 {
-		return med
+		return med, 0, 0
 	}
-	return sum / float64(n)
+	period, high = period/float64(n), high/float64(n)
+	return period, high, period - high
 }
 
 // nthFloat returns the value sorting would put at x[k] (Hoare selection,

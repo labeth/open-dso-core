@@ -16,7 +16,7 @@ import (
 // the Level row's help. So the pictures show the words the instrument shows.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
 func SceneTexts(v *wsview.View) {
-	switch again := againText(v.WS, ""); {
+	switch again := againText(nil, v.WS, ""); {
 	case v.Eye != nil:
 		v.Eye.Again = again
 	case v.Bus != nil:

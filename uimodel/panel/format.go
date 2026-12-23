@@ -16,6 +16,10 @@ var siSteps = []struct {
 	pre   string
 }{{1e9, "G"}, {1e6, "M"}, {1e3, "k"}, {1, ""}, {1e-3, "m"}, {1e-6, "u"}, {1e-9, "n"}, {1e-12, "p"}}
 
+// leastStep is the least any figure tells apart: a picovolt, a picosecond.
+// What is under half of it is floating point's leftover, and reads 0.
+const leastStep = 1e-12
+
 // si formats v at three significant figures with an SI prefix and unit, the
 // LCD's style ("1.25V", "500us", "-20mV"), never in exponent notation. The
 // prefix boundary is rounding-aware: 999.96 reads "1kHz", not "1e+03Hz".
@@ -24,7 +28,7 @@ func si(v float64, unit string) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return "---"
 	}
-	if v == 0 {
+	if v = uimodel.Resolved(v, leastStep); v == 0 {
 		return join("0", unit)
 	}
 	neg := ""
@@ -52,6 +56,7 @@ func qty(v float64, unit string, sig int) string {
 	if unit == "Hz" {
 		v = uimodel.ZeroAt(v, sig-1)
 	}
+	v = uimodel.Resolved(v, leastStep)
 	neg, a := "", v
 	if a < 0 {
 		neg, a = "−", -a
@@ -87,7 +92,7 @@ func sgnQty(v float64, unit string, sig int) string {
 	if unit == "Hz" {
 		v = uimodel.ZeroAt(v, sig-1)
 	}
-	if v > 0 {
+	if uimodel.Resolved(v, leastStep) > 0 {
 		return join("+", qty(v, unit, sig))
 	}
 	return qty(v, unit, sig)
@@ -110,7 +115,7 @@ func si5(v float64, unit string) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return "---"
 	}
-	if v == 0 {
+	if v = uimodel.Resolved(v, leastStep); v == 0 {
 		return "0 " + unit
 	}
 	neg, a := "", v
@@ -196,7 +201,7 @@ func g3(x float64) string {
 // sgnSI is si with an explicit + on positive values (positions, offsets).
 // TRLC-LINKS: REQ-DSO-212
 func sgnSI(v float64, unit string) string {
-	if v > 0 {
+	if uimodel.Resolved(v, leastStep) > 0 {
 		return join("+", si(v, unit))
 	}
 	return si(v, unit)

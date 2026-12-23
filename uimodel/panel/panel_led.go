@@ -16,7 +16,7 @@ import (
 // Acquire: acquisition not Normal, or super-res on. Display: a view other
 // than Y-T, or persistence. Utility: decoding. Save/Recall: the settings are
 // unchanged since the last save or recall. 1 and 2: the channel is shown.
-// Single: armed. Run/Stop: green running, amber waiting for a trigger
+// Single: armed. Run/Stop: green running (a decoded stream too), amber waiting for a trigger
 // (Normal or Single), red stopped. Math: a math trace is on. Ref: REF A or
 // REF B is shown. Cursors: the cursors are on. INTENSITY stays dark (no
 // firmware has lit it, so its latch bit is not confirmed).
@@ -41,6 +41,8 @@ func (c *Controller) lampWord(s *sv) uint16 {
 		w |= ledCursors
 	}
 	switch {
+	case streamOn(s) && !s.streamStopped:
+		w |= ledRun // a stream runs, the captures stopped for it
 	case !s.st.Running:
 		w |= ledStop
 	case s.st.Single || c.waitingForTrigger(s):

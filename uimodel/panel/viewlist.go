@@ -188,9 +188,13 @@ func (c *Controller) showView(i int) {
 const viewsAgain = "choose a view"
 
 // againText is a workspace key's next press at the tool line's end: the
-// view list, or where there is none the view named.
+// view list, or where there is none the view named; with the list open the
+// key is one of its choices, and says which.
 // TRLC-LINKS: REQ-DSO-211
-func againText(ws wsview.WS, next string) string {
+func againText(s *sv, ws wsview.WS, next string) string {
+	if s != nil && s.ui.listing(s.now) { // nil: the drawn test scenes
+		return join(wsKeys[ws], ": ", viewLabel(ws, int(wsKeys[ws][1]-'1')))
+	}
 	if wsHasViewList(ws) {
 		next = viewsAgain
 	}

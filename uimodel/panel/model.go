@@ -5,6 +5,7 @@ package panel
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +56,7 @@ type row struct {
 	kind  wsview.RowKind
 	away  bool // not drawn, nor stopped at by Adjust, while it is not in use (on the instrument's frame)
 	rel   func(s *sv) bool
+	early bool // may be set before it is in use: what it needs is the next thing set
 
 	// Enum
 	opts  func(s *sv) []opt
@@ -509,11 +511,11 @@ func matchTokens(s *sv) []string {
 // matchText is the match as written: "55 AA", or "any byte".
 // TRLC-LINKS: REQ-DSO-214
 func matchText(s *sv) string {
-	t := join1(matchTokens(s))
-	if t == "" {
-		return "any byte"
+	toks := matchTokens(s)
+	if !slices.ContainsFunc(toks, func(t string) bool { return t != "SOF" && t != "??" }) {
+		return "any byte" // the head's words for it, a frame's start or not
 	}
-	return t
+	return join1(toks)
 }
 
 // bothChannels names every channel of a scope with n: "both channels" on

@@ -479,10 +479,17 @@ func (c *Controller) eyeThresholdTurn(n int) {
 // used: then a bumped knob changes nothing again.
 const adjHoldFor = 10 * time.Second
 
-// lastValue is the number row set last in a sheet, nil when there is none or
-// it is not in use now.
+// adjOfferFor is how long SCOPE's Adjust push offers the number set last in
+// a sheet, unused: a holdoff set once was offered for the rest of the day.
+const adjOfferFor = time.Minute
+
+// lastValue is the number row set last in a sheet, nil when there is none, it
+// is not in use now, or on the instrument's own frame its offer has run out.
 // TRLC-LINKS: REQ-DSO-213
 func lastValue(s *sv) *row {
+	if s.frame && s.now.Sub(s.ui.adjSetT) >= adjOfferFor && s.now.Sub(s.ui.adjT) >= adjOfferFor {
+		return nil
+	}
 	if r := rowByID[s.ui.adj]; r != nil && r.kind == wsview.Number && r.relevant(s) {
 		return r
 	}
@@ -532,7 +539,7 @@ func noAdjustText(s *sv) string {
 	if l := lastValue(s); l != nil {
 		return "Adjust is free: push it to take " + l.label
 	}
-	if l := rowByID[s.ui.adj]; l != nil {
+	if l := rowByID[s.ui.adj]; l != nil && !l.relevant(s) {
 		return "Adjust: " + l.label + " is not in use now - set a value in a sheet"
 	}
 	return "Adjust is free: set a number in a menu, then push it here"

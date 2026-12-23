@@ -15,7 +15,7 @@ import (
 // 29 px over a `1.1fr 1fr` sheet pairing 34 px rows, the picked one with a
 // 3 px mint bar, with a 149 px preview and a help box; the rail becomes a
 // 92 px column of the picked row's choices on F1–F5). Within a sheet
-// Adjust moves rows, Time/Div changes tabs and the labelled F-keys pick
+// Adjust moves rows, S/DIV changes tabs and the labelled F-keys pick
 // (REQ-DSO-212, REQ-DSO-213); a review puts Cancel on F1 and its action on
 // F5 (REQ-DSO-306).
 
@@ -584,11 +584,11 @@ func sheetHintsFor(sh *wsview.Sheet) (parts []string, menu string) {
 }
 
 var (
-	sheetPickHints = [...]string{"Adjust or Position · first byte", "Push Adjust · trigger on them", "Time/Div · tab (discards)"}
-	sheetActHints  = [...]string{"Adjust · choose row", "Time/Div · tab", "F1–F5 · run"}
+	sheetPickHints = [...]string{"Adjust or Position · first byte", "Push Adjust · trigger on them", "S/DIV · tab (discards)"}
+	sheetActHints  = [...]string{"Adjust · choose row", "S/DIV · tab", "F1–F5 · run"}
 )
 
-var sheetHintParts = [...]string{"Adjust · row ⤓ edit", "Position · change ⤓ default", "Time/Div · tab", "F1–F5 · choose"}
+var sheetHintParts = [...]string{"Adjust · row ⤓ edit", "Position · change ⤓ default", "S/DIV · tab", "F1–F5 · choose"}
 
 // drawShellConfirm draws a review before a write: the resource and its
 // facts in the rows, the consequence in the help box, Cancel on F1 and the

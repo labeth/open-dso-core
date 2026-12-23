@@ -36,14 +36,25 @@ func ZeroAt(v float64, dec int) float64 {
 	return 0
 }
 
+// Resolved is v, or 0 where v is under half of res, the least the reading
+// resolves: what floating point leaves of a mean of nothing (-2e-16 V) is no
+// reading, and no prefix fits it. NaN stays, as does v with no res known.
+// TRLC-LINKS: REQ-DSO-311
+func Resolved(v, res float64) float64 {
+	if math.Abs(v) < res/2 {
+		return 0
+	}
+	return v
+}
+
 // halves are half a unit of the last of so many decimals.
 var halves = [...]float64{0.5, 0.05, 0.005, 0.0005, 0.00005}
 
 // units are the words that follow a number and are read with it, without
-// their SI prefix.
+// their SI prefix; none is a hex digit ("20 0A" are a bus's bytes).
 var units = []string{
 	"V", "Vpp", "Vrms", "V/div", "V/us", "V/µs", "dB", "dBV", "dBu", "s", "s/div", "Hz", "Sa/s", "S/s", "samples/s", "pts", "bit/s", "Bd",
-	"div", "deg", "°", "%", "×", "W", "A", "F", "Ω", "UI", "samples", "bytes", "bits", "captures", "cent", "cents", "min", "h",
+	"div", "deg", "°", "%", "×", "W", "Ω", "UI", "samples", "bytes", "bits", "captures", "cent", "cents", "min", "h",
 }
 
 // isUnit reports a word that is a unit, with an SI prefix or without.
@@ -80,10 +91,32 @@ func isByte(w string) bool {
 	return len(w) == 2 && strings.Trim(w, "0123456789ABCDEF?") == "" || w == "ERR" || w == "SOF" || w == "CMD" || w == "STS"
 }
 
+// isLabel reports a fact's name before its value, at the start of a line or
+// after a divider: "RBW", "floor".
+// TRLC-LINKS: REQ-DSO-311
+func isLabel(before string) bool {
+	at := strings.LastIndexByte(before, ' ') + 1
+	if at > 0 && !strings.HasSuffix(before[:at], "· ") {
+		return false
+	}
+	return before != "" && strings.Trim(strings.ToLower(before[at:]), "abcdefghijklmnopqrstuvwxyz") == "" && before[at:] != ""
+}
+
 // Breakable reports whether a line may end at the space s[i]: not between a
-// number and its unit, nor between the bytes of a match ("55 AA").
+// number and its unit, nor between a fact's name and its value ("· floor
+// −49 dBV"), nor between the bytes of a match ("55 AA").
 // TRLC-LINKS: REQ-DSO-311, REQ-DSO-214
 func Breakable(s string, i int) bool {
+	if w, _, _ := strings.Cut(s[i+1:], " "); isLabel(s[:i]) && isNumber(w) {
+		return false
+	}
+	return Whole(s, i)
+}
+
+// Whole reports whether the space s[i] parts whole values: not a number from
+// its unit, nor two bytes of a match.
+// TRLC-LINKS: REQ-DSO-311, REQ-DSO-214
+func Whole(s string, i int) bool {
 	before, after := s[:i], s[i+1:]
 	before = before[strings.LastIndexByte(before, ' ')+1:]
 	after, _, _ = strings.Cut(after, " ")
@@ -102,10 +135,10 @@ func Unbroken(s string, i int) int {
 	if s[i] != ' ' { // inside a word: it goes with the word before it, if with any
 		at = strings.LastIndexByte(s[:i], ' ')
 	}
-	if at <= 0 || Breakable(s, at) {
+	if at <= 0 || Whole(s, at) {
 		return i
 	}
-	for at > 0 && !Breakable(s, at) {
+	for at > 0 && !Whole(s, at) {
 		at = strings.LastIndexByte(s[:at], ' ')
 	}
 	if at <= 0 {

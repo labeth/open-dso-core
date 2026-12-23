@@ -3,6 +3,7 @@
 package render
 
 import (
+	"math"
 	"strconv"
 
 	"github.com/labeth/open-dso-core/dsp"
@@ -33,8 +34,8 @@ func siScale(v float64, units []siUnit) string {
 // TRLC-LINKS: REQ-DSO-021
 func appendSI(b []byte, v float64, units []siUnit) []byte {
 	a := v
-	if a == 0 {
-		a = 0 // a negative zero has no sign
+	if math.Abs(a) < units[len(units)-1].scale*0.005 {
+		a = 0 // zero, without a sign: no reading resolves so little
 	}
 	if a < 0 {
 		b, a = append(b, '-'), -a
