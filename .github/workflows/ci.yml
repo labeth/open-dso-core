@@ -30,6 +30,21 @@ jobs:
           version: v2.15.0
           working-directory: ${{ matrix.module }}
 
+  # The panel, its touch layout and what they are made of, all of it: every key,
+  # knob and tap in every state. The CML's and the DL's CI run the core's whole
+  # suite; this job tells here, before they do.
+  uimodel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: test the panel
+        run: go vet ./uimodel/... && go test -timeout 15m ./uimodel/...
+
   # The browser demo: the WebAssembly engine and the static site build from
   # the core's test scope (simdemo/testdata). Each scope's own CI builds its
   # site with `make demo`; publishing is not this job's.
