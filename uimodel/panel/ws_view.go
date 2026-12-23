@@ -687,7 +687,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		p.Caption, p.CapCol = "No hardware trigger yet: "+why, wsview.Warn
 	}
 	if len(rows) == 0 {
-		p.Empty = choose(waits, busAcquiring, "No packets on screen")
+		p.Empty = busEmpty(res, waits)
 	}
 	// the lines: 16 bytes each, at most 3 per packet; with a layer, its note
 	// on one line a packet and the selected packet's bytes on at most two
@@ -785,6 +785,20 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	p.SelNum = sel + 1
 	p.Tool = append(toolLine(s, wsview.Seg{Key: ctlAdjust, Job: choose(u.adj2, "next match", "packet")}, wsview.Seg{Key: ctlPush, Job: "pick bytes"}), wsview.Seg{Key: labelZoom, Job: zoomJob})
 	return p
+}
+
+// busEmpty is why the packet list is empty: the plot waits for a capture, the
+// record holds only the middle of a packet (decode.CutEdges), or there is
+// none.
+// TRLC-LINKS: REQ-DSO-214
+func busEmpty(res decode.Result, waits bool) string {
+	switch {
+	case waits:
+		return busAcquiring
+	case res.OK && len(res.Spans) > 0:
+		return "Packet cut at the edges: slower time/div"
+	}
+	return "No packets on screen"
 }
 
 // busMatchText is the match bytes and how many of the listed packets hold them.

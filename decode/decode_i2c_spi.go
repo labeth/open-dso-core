@@ -43,6 +43,11 @@ type SPICfg struct {
 	// where a device's data settles late (MeasureSPIEye), as the FPGA's
 	// receiver on the samples takes it with a delay.
 	DataDelay float64
+	// Record: the samples are a scope's record, which starts and ends
+	// anywhere on the bus: a burst its start may have cut is aligned from its
+	// end (spiFirstByte). Else the first clock is a byte's first bit, as in a
+	// stream's windows and in the bursts AUTO tries.
+	Record bool
 }
 
 // i2cGlitch is the longest run an I2C line holds as a spike: an eighth of
@@ -329,7 +334,6 @@ func SPI(clk, data []uint8, colTimeS float64, cfg SPICfg) Result { //nolint:gocy
 	var bytes []int
 	var toks []string
 	ck := -1
-	bitCount, val, bitStart, lastSample := 0, 0, 0, -1
 	halfAmp := DA.amp / 2
 	if halfAmp <= 0 {
 		halfAmp = 1
@@ -345,6 +349,7 @@ func SPI(clk, data []uint8, colTimeS float64, cfg SPICfg) Result { //nolint:gocy
 	if fine {
 		armedRise, armedFall = armedCrossings(CK, n)
 	}
+	bits := make([]spiBit, 0, len(eIn)/2+1)
 	// clock reads a sampling edge at sample i.
 	clock := func(i int, rising bool) {
 		at := float64(i)
@@ -357,25 +362,7 @@ func SPI(clk, data []uint8, colTimeS float64, cfg SPICfg) Result { //nolint:gocy
 		}
 		mSum += math.Min(1, math.Abs(float64(DA.codes[int(math.Round(at))])-DA.threshold)/halfAmp)
 		mN++
-		if lastSample >= 0 && float64(i-lastSample) > gapReset && bitCount > 0 {
-			bitCount, val = 0, 0 // idle gap → new frame
-		}
-		lastSample = i
-		if bitCount == 0 {
-			bitStart, val = i, 0
-		}
-		if cfg.MSB {
-			val = (val << 1) | bit
-		} else {
-			val |= bit << bitCount
-		}
-		bitCount++
-		if bitCount == 8 {
-			spans = append(spans, Span{bitStart, i, FmtByte(val, cfg.Format), kindData, val & 0xff})
-			toks = append(toks, FmtByte(val, cfg.Format))
-			bytes = append(bytes, val&0xff)
-			bitCount, val = 0, 0
-		}
+		bits = append(bits, spiBit{i, bit})
 	}
 	if fine {
 		ckLevel := CK.levels()
@@ -398,6 +385,35 @@ func SPI(clk, data []uint8, colTimeS float64, cfg SPICfg) Result { //nolint:gocy
 			}
 		}
 	}
+	from := 0
+	if cfg.Record {
+		from = spiFirstByte(bits, n, gapReset)
+	}
+	if from > 0 {
+		spans = append(spans, Span{bits[0].at, bits[from-1].at, "", "gap", 0})
+	}
+	bitCount, val, bitStart, lastSample := 0, 0, 0, -1
+	for _, b := range bits[from:] {
+		if lastSample >= 0 && float64(b.at-lastSample) > gapReset && bitCount > 0 {
+			bitCount, val = 0, 0 // idle gap → new frame
+		}
+		lastSample = b.at
+		if bitCount == 0 {
+			bitStart, val = b.at, 0
+		}
+		if cfg.MSB {
+			val = (val << 1) | b.v
+		} else {
+			val |= b.v << bitCount
+		}
+		bitCount++
+		if bitCount == 8 {
+			spans = append(spans, Span{bitStart, b.at, FmtByte(val, cfg.Format), kindData, val & 0xff})
+			toks = append(toks, FmtByte(val, cfg.Format))
+			bytes = append(bytes, val&0xff)
+			bitCount, val = 0, 0
+		}
+	}
 	margin := 0.0
 	if mN > 0 {
 		margin = mSum / float64(mN)
@@ -406,6 +422,30 @@ func SPI(clk, data []uint8, colTimeS float64, cfg SPICfg) Result { //nolint:gocy
 		OK: true, Proto: protoSPI, Spans: spans, Text: strings.Join(toks, " "),
 		Bytes: bytes, SPB: period, Thr: CK.threshold, Margin: margin,
 	}
+}
+
+// spiBit is a bit read at the sampling edge at sample at.
+type spiBit struct{ at, v int }
+
+// spiFirstByte is the first of bits a byte can be read from. A burst with an
+// idle gap before it starts with a byte. One the record's start may have cut
+// - its first clock comes less than a gap after the start - is aligned from
+// its end, the idle gap after it: whole bytes back from there, the bits
+// before them being the cut byte's rest. A burst cut at both ends says
+// nowhere where a byte starts, and none is read from it.
+// TRLC-LINKS: REQ-DSO-018
+func spiFirstByte(bits []spiBit, n int, gap float64) int {
+	if len(bits) == 0 || float64(bits[0].at) > gap {
+		return 0
+	}
+	run := 1
+	for run < len(bits) && float64(bits[run].at-bits[run-1].at) <= gap {
+		run++
+	}
+	if run == len(bits) && float64(n-1-bits[run-1].at) <= gap {
+		return run
+	}
+	return run % 8
 }
 
 // armedCrossings marks a sliced line's crossings as the FPGA's receiver on

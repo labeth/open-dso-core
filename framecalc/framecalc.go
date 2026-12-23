@@ -276,7 +276,7 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 	case ProtoI2C:
 		res = decode.I2C(ch(p.ChA), ch(p.ChB), f.SampleS, decode.I2CCfg{Format: p.Format})
 	case ProtoSPI:
-		cfg := decode.SPICfg{CPOL: p.CPOL, CPHA: p.CPHA, MSB: !p.LSB, Format: p.Format, DataLag: decode.SPIDataLag(p.ChA, f.SampleS)}
+		cfg := decode.SPICfg{CPOL: p.CPOL, CPHA: p.CPHA, MSB: !p.LSB, Format: p.Format, DataLag: decode.SPIDataLag(p.ChA, f.SampleS), Record: true}
 		if f.SampleS > 0 {
 			cfg.DataDelay = p.DataDelayS / f.SampleS
 		}
@@ -300,6 +300,7 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 	default:
 		res = decodeMore(p, ch, f.SampleS)
 	}
+	res = decode.CutEdges(res, valid)
 	if f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !EnvelopeResolves(res) {
 		res = decode.Result{Proto: res.Proto, Error: decode.Names[res.Proto] + unresolvedNote}
 	}

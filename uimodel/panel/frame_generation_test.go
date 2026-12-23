@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -182,6 +183,21 @@ func testMaskBuildTakesNoStaleFrame(t *testing.T) {
 	for _, v := range m.Hi {
 		if v > 230 {
 			t.Fatalf("the mask reaches %d: a stale capture is in it", v)
+		}
+	}
+}
+
+// A record all inside one packet lists none and says why.
+// TRLC-LINKS: REQ-DSO-214
+func TestBusSaysThePacketIsCut(t *testing.T) {
+	cut := decode.Result{OK: true, Proto: "spi", Spans: []decode.Span{{I0: 0, I1: 9, Kind: "gap"}}}
+	for want, got := range map[string]string{
+		"No packets on screen": busEmpty(decode.Result{OK: true, Proto: "spi"}, false),
+		busAcquiring:           busEmpty(cut, true),
+		"Packet cut at the edges: slower time/div": busEmpty(cut, false),
+	} {
+		if got != want {
+			t.Errorf("%q, want %q", got, want)
 		}
 	}
 }
