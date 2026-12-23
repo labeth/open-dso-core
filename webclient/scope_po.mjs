@@ -15,10 +15,10 @@
 //     await po.setMode("FFT");             // SPECTRUM workspace, FFT view
 //     t.ok(await po.isVisible("peakTable"), "the peak table shows in SPECTRUM");
 //   });
-import { appendFileSync, existsSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, statfsSync } from "node:fs";
 import { execSync } from "node:child_process";
 import path from "node:path";
-import { availableParallelism, getPriority, loadavg } from "node:os";
+import { availableParallelism, getPriority, loadavg, tmpdir } from "node:os";
 
 // SLOW is how much longer a wait may last on a busy host: the load per CPU,
 // twice that for a run at a lower priority (nice), which gets what the others
@@ -102,6 +102,15 @@ export async function run(body) {
 // TRLC-LINKS: REQ-DSO-180
 export function patient(page) {
   page.setDefaultTimeout(30000 * SLOW);
+  // A page whose renderer died answers nothing more: a step without a time
+  // limit waited for it until the whole test's.
+  // TRLC-LINKS: REQ-DSO-180
+  page.on("crash", () => {
+    let room = "";
+    try { const f = statfsSync(tmpdir()); room = `: ${tmpdir()} has ${Math.round(f.bavail * f.bsize / 1e6)} MB free, a user quota can leave less`; } catch { /* the crash is said without it */ }
+    console.error("FAIL - the browser's page crashed (one cause is no room for its shared memory" + room + ")");
+    process.exit(1);
+  });
   const wait = page.waitForFunction.bind(page);
   // TRLC-LINKS: REQ-DSO-180
   page.waitForFunction = (fn, arg, o) => wait(fn, arg, o && o.timeout ? { ...o, timeout: o.timeout * SLOW } : o);
