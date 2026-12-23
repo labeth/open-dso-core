@@ -38,6 +38,17 @@ func TestHDWhatIsDrawnDoesWhatItSays(t *testing.T) {
 			r.h.act("cmp.store_a", 0)
 			tried += r.sayings("zoomed, with cursors, maths and a reference")
 			r.back(&plain)
+			if ws == touchui.Bus { // with packets, one of them without an answer
+				set(t, r.c, "bus.protocol", "I2C")
+				r.show(hdNoAnswer(4))
+				tried += r.sayings("a bus")
+				r.turn(KnobAdjust, 3)
+				if r.draw(); len(r.v.Bus.Actions) != 3 {
+					t.Errorf("packet %d has the keys %+v", r.v.Bus.Chosen, r.v.Bus.Actions)
+				}
+				tried += r.sayings("a packet without an answer")
+				r.back(&plain)
+			}
 			for id, def := range hdDrawerDefs {
 				for p := range max(len(def.pages), 1) {
 					r.open(id, p+1)
@@ -64,15 +75,15 @@ func (r *hdHand) sayings(name string) (tried int) {
 			continue
 		}
 		seen[x.ID] = true
-		if r.slow("tap "+x.ID) != "" {
-			continue
-		}
 		r.clearHistory()
 		r.back(&b)
 		r.clearHistory()
 		r.draw()
 		if _, ok := r.find(x.ID); !ok {
 			r.t.Errorf("%s: %s is drawn and no finger finds it", name, x.ID)
+			continue
+		}
+		if r.slow("tap "+x.ID) != "" {
 			continue
 		}
 		var was touchui.View
@@ -82,6 +93,9 @@ func (r *hdHand) sayings(name string) (tried int) {
 			was.Drawer.Rows[i].Options = slices.Clone(was.Drawer.Rows[i].Options)
 			was.Drawer.Rows[i].Label = strings.Clone(was.Drawer.Rows[i].Label)
 		}
+		was.Bus, was.Measure = r.v.Bus, r.v.Measure
+		was.Bus.Rows, was.Measure.Rows = slices.Clone(was.Bus.Rows), slices.Clone(was.Measure.Rows)
+		was.Bus.Actions, was.Measure.Actions = slices.Clone(was.Bus.Actions), slices.Clone(was.Measure.Actions)
 		was.Drawer.ID, was.Drawer.Title = strings.Clone(was.Drawer.ID), strings.Clone(was.Drawer.Title)
 		r.tap(x.ID)
 		r.work()
@@ -128,8 +142,8 @@ func hdSaidSo(id string, was, now *touchui.View) string {
 	if verb, row, k, ok := hdPart(id); ok {
 		return hdRowSaid(verb, row, k, was, now)
 	}
-	if _, ok := hdNth(id, "act."); ok { // the walk has them, as below
-		return ""
+	if n, ok := hdNth(id, "act."); ok {
+		return hdListSaid(n-1, was, now)
 	}
 	switch id {
 	case touchui.TargetRun:
@@ -164,10 +178,60 @@ func hdSaidSo(id string, was, now *touchui.View) string {
 		if now.Run.Word != "Auto setup" {
 			return "no Auto setup"
 		}
-	case touchui.TargetUndo, touchui.TargetPicture, touchui.TargetErrors, touchui.TargetExtra:
+	case touchui.TargetErrors:
+		if now.Bus.ErrorsOnly == was.Bus.ErrorsOnly || now.Bus.Total != was.Bus.Total {
+			return fmt.Sprintf("errors only %t, %d packets of %d", now.Bus.ErrorsOnly, now.Bus.Total, was.Bus.Total)
+		}
+	case touchui.TargetLane:
+		if len(now.Bus.Rows) == 0 || now.Bus.Rows[now.Bus.Chosen-1].Part == ([2]float64{}) {
+			return "no packet of the lane is chosen"
+		}
+	case touchui.TargetUndo, touchui.TargetPicture, touchui.TargetExtra:
 		// the walk (TestHDEveryInputInEveryState) sees that they answer
 	default:
 		return "a button this test does not know"
+	}
+	return ""
+}
+
+// hdListSaid is hdSaidSo for key n of a list: the packets' or the measurements'.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-413, REQ-DSO-414
+func hdListSaid(n int, was, now *touchui.View) string {
+	acts := touchui.ListActions(was)
+	if n >= len(acts) {
+		return "no such key"
+	}
+	switch ct := &acts[n]; {
+	case ct.Off != "":
+		if !strings.Contains(now.Notice.Line1+now.Notice.Line2, ct.Off) {
+			return "the notice does not say " + ct.Off
+		}
+	case strings.HasPrefix(ct.Label, "Trigger on"):
+		if l := now.Bus.Actions; n >= len(l) || l[n].On == 0 && !now.Notice.Refusal {
+			return "the trigger has another condition"
+		}
+	case ct.Label == "Next like this":
+		if now.Bus.Rows[now.Bus.Chosen-1].Num == was.Bus.Rows[was.Bus.Chosen-1].Num && now.Notice.Line1 == "" {
+			return "the same packet, and no notice"
+		}
+	case ct.Label == "Remove":
+		if len(now.Measure.Rows) != len(was.Measure.Rows)-1 {
+			return fmt.Sprintf("%d rows of %d", len(now.Measure.Rows), len(was.Measure.Rows))
+		}
+	case ct.Label == "Reset statistics":
+		if now.Measure.Captures != 0 && now.Measure.Captures >= was.Measure.Captures {
+			return "the statistics go on"
+		}
+	case ct.Label == "Add":
+		if now.Drawer.ID == was.Drawer.ID {
+			return "no drawer"
+		}
+	case ct.Label == "Auto-detect":
+		if now.Notice.Line1 == "" && now.Bus.Protocol == was.Bus.Protocol {
+			return "nothing says what was found"
+		}
+	default:
+		return "a key this test does not know: " + ct.Label
 	}
 	return ""
 }

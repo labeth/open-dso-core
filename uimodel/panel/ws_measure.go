@@ -25,6 +25,7 @@ import (
 
 // setMeasParam sets a parameter's channels (bit 0 = C1, bit 1 = C2). The
 // readouts hold at most maxMeasItems; a new item past that drops the oldest.
+// The touch layout's table has no limit (REQ-DSO-414).
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-217
 func (c *Controller) setMeasParam(p, chans int) {
 	c.mu.Lock()
@@ -40,7 +41,7 @@ func (c *Controller) setMeasParam(p, chans int) {
 			keep = append(keep, measItem{ch: ch, param: p})
 		}
 	}
-	if len(keep) > maxMeasItems {
+	if len(keep) > maxMeasItems && c.hd.Load() == nil { // the touch layout has a table for them
 		keep, dropped = keep[len(keep)-maxMeasItems:], true
 	}
 	c.meas = keep
@@ -211,9 +212,9 @@ func measVals(a *anaState, s *sv, f *sample.Frame, need [maxChans]bool) {
 // edge windows, as the result marks them: the edge shape, the timing of a
 // signal the envelope does not resolve, its mean and RMS.
 var windowParamGroups = [3][]int{
-	{measIndex("rise"), measIndex("fall"), measIndex("ovsh"), measIndex("prsh")},
-	{measIndex("freq"), measIndex("period"), measIndex("duty"), measIndex("pwid"), measIndex("nwid")},
-	{measIndex("mean"), measIndex("rms"), measIndex("acrms")},
+	{measIndex(measRise), measIndex(measFall), measIndex("ovsh"), measIndex("prsh")},
+	{measIndex("freq"), measIndex("period"), measIndex(measDuty), measIndex(measPwid), measIndex(measNwid)},
+	{measIndex(measMean), measIndex("rms"), measIndex("acrms")},
 }
 
 // windowParams are the parameters m took from edge windows; nil for none.
@@ -281,12 +282,15 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 	edgeRead := engine.EdgeRead(f)
 	freshEdge := edgeRead == 0 || edgeRead != a.statEdge
 	a.statEdge = edgeRead
-	anyOn := false
+	anyOn, touch := false, c.hd.Load() != nil
 	for _, it := range s.meas {
 		if !a.allOK[it.ch] {
 			continue
 		}
 		v := a.allVals[it.ch][it.param]
+		if touch && hdReduced(f) && hdOfSamples[it.param] { // of samples, or not at all
+			v = math.NaN()
+		}
 		a.statLast[it] = v
 		if a.allWin[it.ch][it.param] && !freshEdge {
 			continue

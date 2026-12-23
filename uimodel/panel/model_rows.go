@@ -108,21 +108,21 @@ var measParams = []measParam{
 	{"freq", "Frequency", "Freq", "Hz"},
 	{"pkpk", "Peak-peak", "Vpp", "V"},
 	{"period", "Period", "Period", "s"},
-	{"duty", "Duty", "Duty", "%"},
-	{"rise", "Rise", "Rise", "s"},
-	{"fall", "Fall", "Fall", "s"},
-	{"pwid", "+Width", "+Width", "s"},
-	{"nwid", "-Width", "-Width", "s"},
-	{"ampl", "Amplitude", "Vampl", "V"},
+	{measDuty, "Duty", "Duty", "%"},
+	{measRise, "Rise", "Rise", "s"},
+	{measFall, "Fall", "Fall", "s"},
+	{measPwid, "+Width", "+Width", "s"},
+	{measNwid, "-Width", "-Width", "s"},
+	{measAmpl, "Amplitude", "Vampl", "V"},
 	{"max", "Maximum", "Vmax", "V"},
 	{"min", "Minimum", "Vmin", "V"},
 	{"top", "Top", "Vtop", "V"},
-	{"base", "Base", "Vbase", "V"},
-	{"mean", "Mean", "Vmean", "V"},
+	{measBase, "Base", "Vbase", "V"},
+	{measMean, "Mean", "Vmean", "V"},
 	{"rms", "RMS", "Vrms", "V"},
 	{"acrms", "AC RMS", "ACrms", "V"},
 	{"ovsh", "Overshoot", "Overshoot", "%"},
-	{"prsh", "Preshoot", "Preshoot", "%"}, // last: saved setups keep the indexes before it
+	{measPrsh, "Preshoot", "Preshoot", "%"}, // last: saved setups keep the indexes before it
 }
 
 // measAllOrder is the all-values view's order, the web's (MEAS_ALL: its

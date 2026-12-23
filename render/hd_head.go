@@ -150,13 +150,24 @@ func (d *HD) triggerCell(r image.Rectangle) {
 	d.text(r.Min.X+10, hdLine2, most-r.Min.X-10, hdSans10, d.c(hdDim), bstr(b))
 }
 
+// timeDiv is the time/div of the plot: that of the window about a packet, or
+// the one that is set.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-404, REQ-DSO-413
+func (d *HD) timeDiv() *touchui.Value {
+	if t := &d.v.Time; d.v.State.Workspace == touchui.Bus && t.Zoomed.ID != "" {
+		return &t.Zoomed
+	}
+	return &d.v.Time.Div
+}
+
 // timeCell draws time/div and, always with its word, the delay.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-408
 func (d *HD) timeCell(r image.Rectangle) {
 	t, x := &d.v.Time, r.Min.X+10
-	d.perDiv(x, hdLine1, r.Max.X-2-x, hdNum14, &t.Div)
+	div := d.timeDiv()
+	d.perDiv(x, hdLine1, r.Max.X-2-x, hdNum14, div)
 	room := r.Max.X - 2 - x
-	if d.knobOf(t.Div.ID, r.Max.X-19, 36, d.c(hdHead)) {
+	if d.knobOf(div.ID, r.Max.X-19, 36, d.c(hdHead)) {
 		room = r.Max.X - 19 - hdKnobReach - 2 - x
 	}
 	if t.Delay.ID == "" {

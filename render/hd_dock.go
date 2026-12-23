@@ -256,6 +256,10 @@ func (d *HD) toolsKey(r image.Rectangle) {
 // hdColumn is how far apart the extra cell's further values stand.
 const hdColumn = 118
 
+// hdBusColumn is the same for a bus, whose further values are counts: beside
+// its rate both stand next to two channels too.
+const hdBusColumn = 96
+
 // extraCell draws the one result: badge and title, the first value large, and
 // what more there is in columns from the right. In a small cell the second
 // value stands beside the title, if it can say there what it is.
@@ -277,16 +281,19 @@ func (d *HD) extraCell(r image.Rectangle) {
 	}
 	const first = 124 // what the large value takes at the most
 	free := right - x - first
-	more := 0
+	column, more := hdColumn, 0
+	if e.ID == "bus" {
+		column = hdBusColumn
+	}
 	for i := 1; i < len(e.Values); i++ {
-		if e.Values[i].Value.ID != "" && (more+1)*hdColumn <= free {
+		if e.Values[i].Value.ID != "" && (more+1)*column <= free {
 			more++
 		}
 	}
 	top, below := right, right // where title and first value end
 	if more > 0 {
-		d.columns(right, r.Min.Y, e.Values[1:1+more], hdColumn, hdNum14)
-		top, below = right-more*hdColumn, right-more*hdColumn
+		d.columns(right, r.Min.Y, e.Values[1:1+more], column, hdNum14)
+		top, below = right-more*column, right-more*column
 	} else if e.Values[1].Value.ID != "" {
 		top = d.beside(at, right, r.Min.Y)
 	}

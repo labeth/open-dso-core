@@ -43,6 +43,7 @@ type anaState struct {
 
 	// BUS
 	res     decode.Result // the frame's decode
+	busKey  frameKey      // the frame res is of: the one analysed last, or one before it (keepsBus)
 	resOK   bool
 	live    []Packet // this frame's packets (complete and cut)
 	list    PacketList
@@ -455,17 +456,17 @@ func measValue(m *measure.Result, p int) float64 {
 		return m.Vpp
 	case "period":
 		return timing(m.Period)
-	case "duty":
+	case measDuty:
 		return timing(m.Duty)
-	case "rise":
+	case measRise:
 		return pos(m.RiseS)
-	case "fall":
+	case measFall:
 		return pos(m.FallS)
-	case "pwid":
+	case measPwid:
 		return pos(m.PosWidthS)
-	case "nwid":
+	case measNwid:
 		return pos(m.NegWidthS)
-	case "ampl":
+	case measAmpl:
 		return m.Vampl
 	case "max":
 		return m.Vmax
@@ -473,24 +474,24 @@ func measValue(m *measure.Result, p int) float64 {
 		return m.Vmin
 	case "top":
 		return m.Vtop
-	case "base":
+	case measBase:
 		return m.Vbase
-	case "mean", "rms", "acrms":
+	case measMean, "rms", "acrms":
 		if m.EnvAliased { // an envelope of a signal faster than its buckets: unknown
 			return math.NaN()
 		}
 		switch measParams[p].id {
-		case "mean":
+		case measMean:
 			return m.Vmean
 		case "rms":
 			return m.Vrms
 		}
 		return m.VrmsAC
-	case "ovsh", "prsh":
+	case "ovsh", measPrsh:
 		if m.EnvTiming && !m.EdgeShape { // an envelope alone holds no edge shape: unknown, not 0 % (the web shows it so)
 			return math.NaN()
 		}
-		if measParams[p].id == "prsh" {
+		if measParams[p].id == measPrsh {
 			return timing(m.Preshoot)
 		}
 		return timing(m.Overshoot)

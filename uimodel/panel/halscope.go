@@ -231,6 +231,16 @@ func (e halEngine) LeaseSpectrumView(d time.Duration) {
 	e.Lease("spectrum", instrument.RecordNeed{Samples: spectrumViewSamples, Enough: true}, d)
 }
 
+// LeaseMeasure asks for the live record's samples for d, as deep as the scope
+// records them, where a board would read its picture reduced: a mean, an RMS or
+// a width is of samples. Any interval will do, which is a need that makes no
+// record shorter or longer (a count would: a board that picks its own depth is
+// asked for the count). d <= 0 ends it.
+// TRLC-LINKS: REQ-DSO-414, REQ-DSO-010
+func (e halEngine) LeaseMeasure(d time.Duration) {
+	e.Lease("measure", instrument.RecordNeed{SampleS: math.Inf(1), Enough: true}, d)
+}
+
 // LeaseBusSamples asks for records sampled every sampleS at the coarsest
 // for a bus decode, for d; sampleS <= 0 ends it.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-010

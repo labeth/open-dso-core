@@ -54,6 +54,8 @@ const (
 	hdGridCross
 	hdAxis
 	hdRulerInk
+	hdErr
+	hdBusInk
 	hdCh
 	hdChInk  = hdCh + 4
 	hdChText = hdChInk + 4
@@ -68,6 +70,7 @@ var hdTokNames = [hdToks]string{
 	hdChosen: "chosen", hdChosenInk: "chosen-ink", hdBadgeInk: "badge-ink", hdAccent: "accent", hdAccentInk: "accent-ink",
 	hdErrText: "err-text", hdDangerBg: "danger-bg", hdDangerFg: "danger-fg", hdStaleInk: "stale", hdOffInk: "off", hdEmpty: "slot-empty",
 	hdTrig: "trigger", hdTrigLine: "trig-level", hdGrid: "grid", hdGridCross: "grid-minor", hdAxis: "axis", hdRulerInk: "ruler",
+	hdErr: "err", hdBusInk: "bus",
 	hdCh: "c1", "c2", "c3", "c4",
 	hdChInk: "ink-c1", "ink-c2", "ink-c3", "ink-c4",
 	hdChText: "text-c1", "text-c2", "text-c3", "text-c4",
@@ -80,6 +83,9 @@ type hdPalette struct {
 	made bool
 	skin int
 	c    [hdToks]Color
+	// errCtrl is err-text where it stands on ctrl, the chosen row's ground: the
+	// design has it for the dock and the drawer.
+	errCtrl Color
 }
 
 // take fills the palette for a skin; the last one's is kept.
@@ -91,6 +97,10 @@ func (p *hdPalette) take(skin int) {
 	p.made, p.skin = true, skin
 	for i := range p.c {
 		p.c[i] = hdToken(skin, hdTokNames[i])
+	}
+	p.errCtrl = p.c[hdErrText]
+	for a := uint32(1); a < 15 && contrast(p.errCtrl, p.c[hdCtrl]) < 4.6; a++ {
+		p.errCtrl = blend(p.c[hdErrText], p.c[hdFg], a)
 	}
 	weakest := math.Inf(1)
 	for ch := range hdTok(4) {
@@ -144,6 +154,7 @@ type HD struct {
 	drawn       int    // how many
 	looked      bool   // the tracer's columns are those of the traces drawn
 	glow        hdGlowKey
+	picked      [2]int    // the lane's columns that are the chosen packet's
 	last        time.Time // of the picture before
 	now         func() time.Time
 }
@@ -198,6 +209,7 @@ func (d *HD) RenderHD(sf Canvas, f *sample.Frame, v *touchui.View, live bool) {
 		d.head()
 		d.dock()
 	}
+	d.lower()
 	d.notice()
 	d.lit()
 }
@@ -368,6 +380,12 @@ const hdReadingDigits = 4
 // sign, its point and its prefix are: the value of the moment does not decide.
 // TRLC-LINKS: REQ-DSO-410
 func (d *HD) digits(v *touchui.Value, room int, l *hdValueLook) int {
+	return d.digitsOf(v, room, l, hdReadingDigits)
+}
+
+// digitsOf is digits with most figures at the most.
+// TRLC-LINKS: REQ-DSO-410, REQ-DSO-414
+func (d *HD) digitsOf(v *touchui.Value, room int, l *hdValueLook, most int) int {
 	unit := 0
 	if v.Unit != "" {
 		pre := 0
@@ -384,7 +402,6 @@ func (d *HD) digits(v *touchui.Value, room int, l *hdValueLook) int {
 	if hdSigned(v) {
 		n--
 	}
-	most := hdReadingDigits
 	if v.Unit == "" { // a count is told whole
 		most = hdMaxDigits
 	}

@@ -39,10 +39,4 @@ assurance:
     responsibleRole: ACT-MAINTAINER
     artifacts:
     - path: uimodel/touchui/
-      description: Each slice links its requirement and removes the line below. REQ-DSO-413 by slice 12
-        (Bus), REQ-DSO-414 by slice 12 (Measure). This item completes with the switch-over.
-    defers:
-    - code: requirement.orphan
-      path: requirements[REQ-DSO-413]
-    - code: requirement.orphan
-      path: requirements[REQ-DSO-414]
+      description: Each slice links its requirement; all are linked. This item completes with the switch-over.

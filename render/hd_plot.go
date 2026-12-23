@@ -61,9 +61,11 @@ func (d *HD) plot(f *sample.Frame, since time.Duration) {
 			d.line(l, r)
 		}
 	}
+	d.besidePacket(r)
 	on := d.on(d.c(hdPlotBg))
 	d.levelRuler(&on, r)
 	d.timeRuler(&on)
+	d.measured(&on, r)
 	d.marks(&on)
 	d.dragged(&on)
 	d.cutMark(&on)
@@ -290,7 +292,7 @@ func HDPlaced(t *sample.Trace, k *touchui.Channel) (zoom, shift float64) {
 // what they did.
 // TRLC-LINKS: REQ-DSO-402
 func (d *HD) forget(r image.Rectangle) {
-	k := hdGlowKey{plot: r, skin: d.v.Skin, sel: d.v.Selected, on: d.v.State.On, div: d.v.Time.Div.V, delay: d.v.Time.Delay.V, from: d.fr.From}
+	k := hdGlowKey{plot: r, skin: d.v.Skin, sel: d.v.Selected, on: d.v.State.On, div: d.timeDiv().V, delay: d.v.Time.Delay.V, from: d.fr.From}
 	if d.v.State.Zoom {
 		if full := d.v.Window[1] - d.v.Window[0]; full > 0 {
 			k.zoom = [2]float32{float32(d.v.Factor.V), float32(math.Round((d.v.Zoomed[0] - d.v.Window[0]) / full * 1000))}
@@ -513,7 +515,7 @@ func (d *HD) timeScale() (s hdTimeScale, ok bool) {
 	full := d.v.Window[1] - d.v.Window[0]
 	from, to := d.fr.Seen()
 	w := d.window()
-	part := d.v.Time.Div.V * 10 * (to - from) / full // the time of the whole record
+	part := d.timeDiv().V * 10 * (to - from) / full // the time of the whole record
 	if !(part > 0) || math.IsInf(part, 0) || !(w[1] > w[0]) {
 		return s, false
 	}
@@ -600,8 +602,7 @@ func (d *HD) marks(on *hdPen) {
 			d.levelTag(on, g)
 		case touchui.GripPosition:
 			d.positionTag(on)
-		case touchui.GripDivider:
-			fillRect(d.sf, g.At.X-20, g.At.Y-2, 40, 4, d.c(hdDim))
+		case touchui.GripDivider: // lies on the list too (lower)
 		default:
 			for k := range d.v.Marks {
 				if m := &d.v.Marks[k]; m.ID == g.ID {

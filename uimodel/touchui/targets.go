@@ -29,6 +29,7 @@ const (
 	TargetPlot    = "plot"
 	TargetList    = "list"     // the packets or measurements, a Grip
 	TargetErrors  = "errors"   // "Errors only" in the packets' header
+	TargetLane    = "lane"     // the packets' bytes under the trace
 	TargetClose   = "close"    // the cross or the arrow of a drawer
 	TargetLess    = "bar.less" // Zoom's bar
 	TargetMore    = "bar.more"
@@ -57,8 +58,8 @@ const (
 )
 
 // The targets of an open drawer; N is the control's place in Drawer.Rows, from
-// 1. And the numbered ones of a list's header (Measure.Actions, Bus.Actions)
-// and of the Undo drawer, whose first step stands beside the bar.
+// 1. And the numbered ones of a list's keys (ListActions) and of the Undo
+// drawer, whose first step stands beside the bar.
 var (
 	TargetsLess   = numbered[[DrawerRows]string]("less:")  // a Stepper's keys
 	TargetsMore   = numbered[[DrawerRows]string]("more:")  //
@@ -170,76 +171,6 @@ func BarKeys(f *Frame) (less, factor, more, off image.Rectangle) {
 		return image.Rect(f.Bar.Max.X-from, f.Bar.Min.Y, f.Bar.Max.X-to, f.Bar.Max.Y)
 	}
 	return at(305, 245), at(245, 153), at(153, 93), at(83, 11)
-}
-
-// The rows of a list: its header, and below it rows of one height, but for the
-// chosen one, which is taller.
-const (
-	ListHeadH = 48
-
-	packetH     = 42
-	packetTall  = 58
-	measureH    = 40
-	measureTall = 48
-	listKeyW    = 140 // a key in the header
-)
-
-// listTargets appends a list's header and the list.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
-func listTargets(f *Frame, v *View, out []gesture.Target) []gesture.Target {
-	l := f.List
-	if l.Empty() {
-		return out
-	}
-	head := image.Rect(l.Min.X, l.Min.Y, l.Max.X, l.Min.Y+ListHeadH)
-	if v.State.Workspace == Bus {
-		out = placed(out, TargetErrors, image.Rect(head.Min.X, head.Min.Y, head.Min.X+listKeyW, head.Max.Y), gesture.Button)
-	}
-	for i := range min(len(v.Measure.Actions), 2) {
-		x := head.Max.X - listKeyW*(2-i)
-		out = placed(out, TargetsAct[i], image.Rect(x, head.Min.Y, x+listKeyW, head.Max.Y), gesture.Button)
-	}
-	return placed(out, TargetList, image.Rect(l.Min.X, head.Max.Y, l.Max.X, l.Max.Y), gesture.Grip)
-}
-
-// ListRowH is the height of a list's row.
-// TRLC-LINKS: REQ-DSO-401
-func ListRowH(w Workspace, chosen bool) int {
-	switch {
-	case w == Measure && chosen:
-		return measureTall
-	case w == Measure:
-		return measureH
-	case chosen:
-		return packetTall
-	}
-	return packetH
-}
-
-// ListRow is the row of the packets' or measurements' list at a place, from 1,
-// 0 none. The chosen row stands as near the middle as the list's ends let it, so
-// that the rows need no scrolling of their own.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
-func ListRow(f *Frame, v *View, at image.Point) int {
-	w := v.State.Workspace
-	n, chosen := len(v.Bus.Rows), v.Bus.Chosen
-	if w == Measure {
-		n, chosen = len(v.Measure.Rows), v.Measure.Chosen
-	}
-	y := at.Y - f.List.Min.Y - ListHeadH
-	if !at.In(f.List) || y < 0 || n == 0 {
-		return 0
-	}
-	fit := 1 + max(0, f.List.Dy()-ListHeadH-ListRowH(w, true))/ListRowH(w, false)
-	i := min(max(max(chosen, 1)-1-fit/2, 0), max(0, n-fit))
-	for ; i < n; i++ {
-		h := ListRowH(w, i+1 == chosen)
-		if y < h {
-			return i + 1
-		}
-		y -= h
-	}
-	return 0
 }
 
 // drawerTargets appends the open drawer's controls, each row of the full width.

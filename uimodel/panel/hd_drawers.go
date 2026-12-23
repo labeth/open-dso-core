@@ -369,6 +369,7 @@ var hdBusPlaces = []hdPlace{
 	typed("bus.bit_order", hdDrawBus, 2, 2, "Bit order"),
 	typed("bus.spi_delay", hdDrawBus, 2, 3, "Read after the edge"),
 	auto("bus.receiver", hdDrawBus, 2, 4, "Receiver"),
+	also("", hdDrawBus, 2, 5, "", touchui.Text, hdBusLevel),
 	auto(hdRowLayer, hdDrawBus, 3, 1, "Layer").as(touchui.Link, nil),
 	auto("bus.layer_address", hdDrawBus, 3, 2, "Only address"),
 	auto("bus.layer_direction", hdDrawBus, 3, 3, "Only"),
@@ -1129,8 +1130,8 @@ func hdProtoWord(p int) string {
 }
 
 // hdThreshold is the row Adjust turns while the bus is set up: a UART's
-// speed. The panel has no row for a bus's threshold, so no other protocol has
-// one.
+// speed. The decoders find a bus's threshold themselves (hdBusLevel), so no
+// other protocol has one to turn.
 // TRLC-LINKS: REQ-DSO-408
 func hdThreshold(s *sv) string {
 	if s.decProto == framecalc.ProtoUART {

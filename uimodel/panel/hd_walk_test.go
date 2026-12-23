@@ -37,6 +37,7 @@ type hdBench struct {
 	set  *hdSettings
 	ws   touchui.Workspace
 	run  bool
+	pick int // the chosen packet, from 0
 }
 
 // bench notes the state.
@@ -44,6 +45,9 @@ type hdBench struct {
 func (r *hdHand) bench(name string) hdBench {
 	b := hdBench{name: name, own: r.h.own, set: r.h.settings(), ws: r.h.workspace(), run: r.c.eng.Snapshot().Running}
 	hdCopyState(&b.u, &r.h.u)
+	r.c.amu.Lock()
+	b.pick = max(r.c.ana.list.Selected(), 0)
+	r.c.amu.Unlock()
 	return b
 }
 
@@ -61,7 +65,7 @@ func (r *hdHand) back(b *hdBench) {
 	c.ui.notice = ""
 	c.mu.Unlock()
 	c.amu.Lock()
-	c.ana.list.Select(0)
+	c.ana.list.Select(b.pick)
 	c.amu.Unlock()
 	hdCopyState(&h.u, &b.u)
 	h.restore(h.settings(), b.set)
@@ -304,6 +308,11 @@ func (r *hdHand) slow(n string) string {
 	if verb, i, _, ok := hdPart(id); ok && verb == "row" {
 		if row := r.h.shown.rows[i].row; slices.Contains([]string{"sys.autoset", "bus.auto_detect", hdRowBuild, "cmp.stack_master"}, row) {
 			return row
+		}
+	}
+	if i, ok := hdNth(id, "act."); ok { // TestHDDetectFromThePane taps it
+		if l := touchui.ListActions(&r.v); i <= len(l) && l[i-1].Row == hdRowDetect {
+			return hdRowDetect
 		}
 	}
 	return ""
