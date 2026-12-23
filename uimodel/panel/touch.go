@@ -553,7 +553,7 @@ func (c *Controller) touchSlide(k *contact) {
 	}
 	s := c.snap()
 	r := tabRows(s.ui.tab, s.shape())[i]
-	if r.kind != wsview.Number {
+	if r.kind != wsview.Number || c.unusedRow(s, r) {
 		return
 	}
 	in := k.r.Inset(12) // the slider's track inside its target
@@ -684,6 +684,9 @@ func (c *Controller) touchRowControl(kind, arg string) {
 	}
 	s := c.snap()
 	r := tabRows(s.ui.tab, s.shape())[i]
+	if c.unusedRow(s, r) {
+		return
+	}
 	var err error
 	switch kind {
 	case "opt":

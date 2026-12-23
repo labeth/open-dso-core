@@ -155,7 +155,7 @@ func (c *Controller) srFPGARun() {
 	// The engine's, not the knob index: the web sets the timebase too.
 	snap := c.eng.Snapshot()
 	tdiv, posFrac := snap.TdivS, snap.TrigPosFrac
-	go func() {
+	c.job(func() {
 		defer cancel()
 		res, err := fs.FPGAStack(ctx, req)
 		c.mu.Lock()
@@ -183,7 +183,7 @@ func (c *Controller) srFPGARun() {
 		if len(req.Stack.Template) > 0 {
 			c.srStatus += fmt.Sprintf(" rej %d", res.Rejected)
 		}
-	}()
+	})
 }
 
 // srRecordText is a running FPGA session's status: the record it is on

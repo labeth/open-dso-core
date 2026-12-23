@@ -80,7 +80,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	// The strongest peaks in frequency order: the table holds still frame to
 	// frame where a ranking by level would jitter.
 	a.peaks, a.peaksN = anaPeaks(db, sp.BinHz, clampInt(s.peakN, 1, maxPeaks), sp.Win), s.peakN
-	a.thd = anaHarmonics(a.peaks, 0) // against the largest peak
+	a.thd = resolvedHarmonics(a.peaks, sp.RBWHz)
 	if len(db) > 2 {
 		a.specMed = append(a.specMed[:0], db[1:]...)
 		a.floorDBV = median(a.specMed)
@@ -333,9 +333,38 @@ func (c *Controller) bodeMove(n int) {
 	c.mu.Unlock()
 }
 
-// harmName is a peak's harmonic tag: "H3".
+// resolvedHarmonics numbers the peaks against the largest one that the
+// spectrum tells from DC: at least a resolution bandwidth up. A burst signal's
+// repetition, a 992 Hz bump on a 2.86 kHz bandwidth, was "H1" of a spectrum
+// that cannot hold it, nor its harmonics apart.
 // TRLC-LINKS: REQ-DSO-216
-func harmName(p Peak) string {
+func resolvedHarmonics(ps []Peak, rbwHz float64) THD {
+	first := -1
+	for i, p := range ps {
+		if p.Freq >= rbwHz && (first < 0 || p.DB > ps[first].DB) { //nolint:gosec // first is an index of ps once set
+			first = i
+		}
+	}
+	if first < 0 {
+		none := THD{Fund: -1, Pct: math.NaN(), DB: math.NaN()}
+		for i := range ps {
+			ps[i].Harm = 0
+		}
+		return none
+	}
+	return anaHarmonics(ps, ps[first].Freq)
+}
+
+// belowRBW marks a peak nearer DC than the spectrum resolves.
+const belowRBW = "< RBW"
+
+// harmName is a peak's harmonic tag: "H3"; belowRBW where the resolution
+// bandwidth rbwHz can place no tone.
+// TRLC-LINKS: REQ-DSO-216
+func harmName(p Peak, rbwHz float64) string {
+	if p.Freq < rbwHz {
+		return belowRBW
+	}
 	if p.Harm < 1 {
 		return ""
 	}
@@ -371,7 +400,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	u := &s.ui
 	p := &wsview.SpecPane{BodeIdx: -1, BodeRef: -1, Ch: s.fftSrc}
 	p.Title = "SPECTRUM"
-	p.Again = againText(wsview.Spectrum, viewName(nextSpecView(s.viewMode)))
+	p.Again = againText(s, wsview.Spectrum, viewName(nextSpecView(s.viewMode)))
 	if s.viewMode == viewBode {
 		c.bodePane(s, p)
 		if c.texts().frame { // the frame's title says Bode
@@ -423,7 +452,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		}
 		p.Rows = append(p.Rows, wsview.SpecRow{
 			Num: i + 1, Freq: t.q(q.Freq, "Hz"), Level: t.dB(q.DB, "dBV"),
-			Rel: rel, Harm: harmName(q), Sel: i == row,
+			Rel: rel, Harm: harmName(q, sp.RBWHz), Sel: i == row,
 		})
 	}
 	if ok && len(peaks) == 0 {
@@ -450,7 +479,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		p.HasMark, p.MarkHz, p.MarkRel = true, f, db-peaks[top].DB
 		harm := ""
 		if row >= 0 {
-			harm = harmName(peaks[row])
+			harm = harmName(peaks[row], sp.RBWHz)
 		}
 		specMarkText(u, t, p, f, db, harm)
 	}

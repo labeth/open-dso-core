@@ -333,7 +333,7 @@ $("zmBuild").onclick = async () => {
       const key = [fw, f.tdiv_s, f.sample_s, !!f.peak_detect].join(":");
       if (!win || key !== geometry) {
         win = fw; geometry = key; got = 0;
-        frameGeometry = {tdiv_s: f.tdiv_s, sample_s: f.sample_s, peak_detect: !!f.peak_detect};
+        frameGeometry = {tdiv_s: f.tdiv_s, sample_s: f.sample_s, peak_detect: !!f.peak_detect, pos_frac: posFrac};
         if (!(win > 0) || win > 1048576) { zmStatus("mask build failed — window exceeds SRAM record depth"); return; }
         lo = new Array(win).fill(255); hi = new Array(win).fill(0);
       }

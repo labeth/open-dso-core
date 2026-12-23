@@ -202,16 +202,17 @@ func (s *Server) hMask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var m struct {
-		Lo         []int   `json:"lo"`
-		LoBytes    []uint8 `json:"lo_b64"`
-		HiBytes    []uint8 `json:"hi_b64"`
-		Hi         []int   `json:"hi"`
-		Win        int     `json:"win"`
-		Ch         int     `json:"ch"`
-		TdivS      float64 `json:"tdiv_s"`
-		SampleS    float64 `json:"sample_s"`
-		PeakDetect bool    `json:"peak_detect"`
-		IfGen      *uint64 `json:"if_gen"` // a re-install: the install it replaces (the status's mask_gen)
+		Lo         []int    `json:"lo"`
+		LoBytes    []uint8  `json:"lo_b64"`
+		HiBytes    []uint8  `json:"hi_b64"`
+		Hi         []int    `json:"hi"`
+		Win        int      `json:"win"`
+		Ch         int      `json:"ch"`
+		TdivS      float64  `json:"tdiv_s"`
+		SampleS    float64  `json:"sample_s"`
+		PeakDetect bool     `json:"peak_detect"`
+		PosFrac    *float64 `json:"pos_frac"` // the trigger's place across the window at build time
+		IfGen      *uint64  `json:"if_gen"`   // a re-install: the install it replaces (the status's mask_gen)
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&m); err != nil {
 		WriteBadJSON(w)
@@ -250,7 +251,7 @@ func (s *Server) hMask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	mk.SetMask(wire.Mask{Lo: lo, Hi: hi, WinCols: m.Win, Ch: m.Ch & 1, TdivS: m.TdivS, SampleS: m.SampleS, PeakDetect: m.PeakDetect})
+	mk.SetMask(wire.Mask{Lo: lo, Hi: hi, WinCols: m.Win, Ch: m.Ch & 1, TdivS: m.TdivS, SampleS: m.SampleS, PeakDetect: m.PeakDetect, PosFrac: m.PosFrac})
 	// gen names this install: the page keeps re-scaling its mask only while
 	// the scope still holds it (the status's mask_gen)
 	WriteJSON(w, map[string]any{"ok": true, "win": m.Win, "gen": mk.MaskGen()})

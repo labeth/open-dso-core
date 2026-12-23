@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -387,7 +388,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		c.gate.Reset()
 	}
 	if c.cfg.Mask != nil {
-		_, v.MaskStop = c.cfg.Mask.Test(f, c.posFrac(), c.cur.Mode == hal.Average)
+		_, v.MaskStop = c.cfg.Mask.Test(f, c.posFrac(), c.cur.Mode == hal.Average, maskBasisOf(c.cur, c.cfg.Mask.Channel()))
 	}
 	if b := c.cfg.Bode; b != nil && b.Armed() {
 		b.Frame(sample.View8Frame(f), c.voltsDiv)
@@ -718,9 +719,7 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 	if rn, ok := c.b.Acquirer().(hal.RateNoter); ok {
 		note = rn.RateNote()
 	}
-	if note == "" {
-		note = hiddenUse(s)
-	}
+	note = JoinUse(hiddenUse(s), note)
 	c.inst.SetRateNote(note)
 	return s, err
 }
@@ -754,15 +753,15 @@ func StateRequest(s instrument.State) hal.Request {
 }
 
 // ChannelUses is, a channel, what reads it besides the screen ("" nothing):
-// the armed serial trigger's bus, else the trigger's own lines, the zones',
-// then the user interface's readers (State.Uses).
+// the user interface's reader (State.Uses), and with it the armed serial
+// trigger's bus, else the trigger's own lines and the zones'.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
 func ChannelUses(s instrument.State) []string {
 	uses := make([]string, len(s.Channels))
 	copy(uses, s.Uses)
 	add := func(ch int, why string) {
 		if ch >= 0 && ch < len(uses) {
-			uses[ch] = why
+			uses[ch] = JoinUse(uses[ch], why)
 		}
 	}
 	if s.ZoneMode != instrument.ZoneOff {
@@ -771,9 +770,10 @@ func ChannelUses(s instrument.State) []string {
 		}
 	}
 	if s.SerialMode != 0 && s.Serial.Proto > 0 {
-		add(s.Serial.ChA, busRateNote)
-		if p := s.Serial.Proto; p == SerSPI || p == SerI2C || ClockedTwoLine(p) {
-			add(s.Serial.ChB, busRateNote)
+		for ch := range uses {
+			if SerialReads(s.Serial, ch) {
+				add(ch, busRateNote)
+			}
 		}
 		return uses
 	}
@@ -803,6 +803,30 @@ func ChannelUses(s instrument.State) []string {
 		}
 	}
 	return uses
+}
+
+// SerialReads reports whether a serial trigger on p reads channel ch: its
+// line, or its second on a bus of two.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
+func SerialReads(p SerialParams, ch int) bool {
+	two := p.Proto == SerSPI || p.Proto == SerI2C || ClockedTwoLine(p.Proto)
+	return ch == p.ChA || two && ch == p.ChB
+}
+
+// JoinUse names both of a channel's readers a and b, one of them "" for none
+// and each once: "bus decode, trigger".
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
+func JoinUse(a, b string) string {
+	word := strings.TrimPrefix(b, "bus ")
+	switch {
+	case a == "" || a == b:
+		return b
+	case b == "" || strings.HasSuffix(a, ", "+word):
+		return a
+	case strings.HasPrefix(a, "bus "):
+		b = word
+	}
+	return a + ", " + b
 }
 
 // hiddenUse is why the first channel that is off is sampled in state s, ""
@@ -880,6 +904,11 @@ func (c *HALCycle) request(s instrument.State) hal.Request {
 	// of it: SINGLE is what is looked at later
 	if c.need.Enough && !c.need.FullRate && !s.Single && s.Running {
 		r.ScreenSamples = want
+		if n.SampleS > 0 && s.TimeDivS > 0 {
+			// a board decimates by powers of two until a screen fits the
+			// count: twice it, so that none is sampled coarser than SampleS
+			r.ScreenSamples = max(n.Samples, 2*want)
+		}
 	}
 	return r
 }

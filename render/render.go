@@ -157,6 +157,9 @@ type HUD struct {
 	// The mask's timebase and sample interval, to draw it through time over a
 	// frame sampled otherwise.
 	MaskTdivS, MaskSampleS float64
+	// MaskShift is how far right of its place now the trigger stood when the
+	// mask was built, a fraction of the screen: the mask goes with the trigger.
+	MaskShift float64
 
 	// FRA / Bode plot (bode.go): the accumulated response curve, rendered when
 	// ViewMode == 3. Parallel arrays sorted ascending by frequency.

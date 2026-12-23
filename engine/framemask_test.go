@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -46,14 +47,14 @@ func TestFrameMask(t *testing.T) {
 		lo[i], hi[i] = 100, 140
 	}
 	x.SetMask(&Mask{Lo: lo, Hi: hi, WinCols: n, Ch: 2, TdivS: 1e-7, SampleS: 1e-9})
-	if fail, _ := x.Test(maskFrame(n, 2, 120, 120, 0), .5, false); fail {
+	if fail, _ := x.Test(maskFrame(n, 2, 120, 120, 0), .5, false, MaskBasis{}); fail {
 		t.Fatal("mask off: tested")
 	}
 	x.SetMaskMode(MaskTest)
-	if fail, stop := x.Test(maskFrame(n, 2, 120, 120, 0), .5, false); fail || stop {
+	if fail, stop := x.Test(maskFrame(n, 2, 120, 120, 0), .5, false, MaskBasis{}); fail || stop {
 		t.Fatal("a frame inside fails")
 	}
-	if fail, stop := x.Test(maskFrame(n, 2, 120, 200, 600), .5, false); !fail || stop {
+	if fail, stop := x.Test(maskFrame(n, 2, 120, 200, 600), .5, false, MaskBasis{}); !fail || stop {
 		t.Fatalf("a frame outside: fail %v stop %v", fail, stop)
 	}
 	if fs := x.MaskFails(); len(fs) != 1 || fs[0].FailSample != 600 || fs[0].FailCode != 200 {
@@ -61,17 +62,17 @@ func TestFrameMask(t *testing.T) {
 	}
 	other := maskFrame(n, 2, 120, 200, 600)
 	other.Snapshot.TdivS = 2e-7
-	x.Test(other, .5, false)
+	x.Test(other, .5, false, MaskBasis{})
 	scaled := maskFrame(n, 2, 120, 200, 600)
 	scaled.Traces[0].Scale.PerCode = 2
-	x.Test(scaled, .5, false)
-	x.Test(maskFrame(n, 2, 120, 200, 600), .5, true)
-	x.Test(maskFrame(n, 0, 120, 200, 600), .5, false)
+	x.Test(scaled, .5, false, MaskBasis{})
+	x.Test(maskFrame(n, 2, 120, 200, 600), .5, true, MaskBasis{})
+	x.Test(maskFrame(n, 0, 120, 200, 600), .5, false, MaskBasis{})
 	if k := x.Counts(); k.Pass != 1 || k.Fail != 1 || k.Skip != 4 || !k.Set || k.Ring != 1 {
 		t.Fatalf("counts %+v", k)
 	}
 	x.SetMaskMode(MaskStopFail)
-	if _, stop := x.Test(maskFrame(n, 2, 120, 200, 600), .5, false); !stop || !x.Counts().Stopped {
+	if _, stop := x.Test(maskFrame(n, 2, 120, 200, 600), .5, false, MaskBasis{}); !stop || !x.Counts().Stopped {
 		t.Fatal("stop on fail")
 	}
 	x.ClearMask()
@@ -129,6 +130,93 @@ func TestFrameMaskStopsTheHALLoop(t *testing.T) {
 		cy.Plan(context.Background()) // the press committed
 		if x.Counts().Stopped != c.stopped {
 			t.Fatalf("stop-on-fail mark %v, want %v", x.Counts().Stopped, c.stopped)
+		}
+	}
+}
+
+// A frame sampled otherwise than the mask's (the finer record SPECTRUM asks
+// for) passes with the same signal wherever its edges stand, at the screen's
+// ends too, where the mask's columns saw one side of the edge only; a fault
+// inside the screen still fails.
+// TRLC-LINKS: REQ-DSO-014
+func TestTheMaskReadsNoTimeItNeverSaw(t *testing.T) {
+	const cols, span = 1000, 1e-3
+	at := func(n int, shift float64) *sample.Frame { // a square of ten periods a screen
+		c := make([]uint8, n)
+		for i := range c {
+			p := math.Mod((float64(i)-float64(n)/2)/float64(n)*10+shift+100, 1)
+			c[i] = 60
+			if p < 0.5 {
+				c[i] = 190
+			}
+		}
+		return &sample.Frame{
+			WinPoints: n, TriggerAt: float64(n) / 2, SampleS: span / float64(n), Snapshot: sample.Settings{TdivS: span / 10},
+			Traces: []sample.Trace{{Codes8: c, Valid: n, CodesPerDiv: 25, Format: sample.Format8}},
+		}
+	}
+	for k := -30; k <= 30; k++ {
+		shift := float64(k) / 1000 // a tenth of a mask column a step
+		x := NewFrameMask()
+		x.SetMask(MaskFromFrame(at(cols, shift), 0, 0.5, 0.03, 0.2, 10))
+		x.SetMaskMode(MaskTest)
+		for _, n := range []int{317, 700, cols, 1300, 3200, 3271, 8000} {
+			if fail, _ := x.Test(at(n, shift), 0.5, false, MaskBasis{}); fail {
+				t.Errorf("shift %g: the mask's own signal in %d samples fails at sample %d", shift, n, x.MaskFails()[len(x.MaskFails())-1].FailSample)
+			}
+			late := at(n, shift+0.4*10/float64(max(n, cols))) // placed four tenths of a sample off
+			if fail, _ := x.Test(late, 0.5, false, MaskBasis{}); fail {
+				t.Errorf("shift %g: the signal in %d samples fails for its placement at sample %d", shift, n, x.MaskFails()[len(x.MaskFails())-1].FailSample)
+			}
+			bad := at(n, shift)
+			bad.Traces[0].Codes8[n*43/100] = 5
+			if fail, _ := x.Test(bad, 0.5, false, MaskBasis{}); !fail {
+				t.Errorf("shift %g: a fault in %d samples passes", shift, n)
+			}
+		}
+		if c := x.Counts(); c.Skip != 0 {
+			t.Errorf("shift %g: %d frames skipped", shift, c.Skip)
+		}
+	}
+}
+
+// The mask stands at the trigger: moved across the screen, the same signal
+// passes. A frame of another trigger event or coupling is not comparable, and
+// what the mask was built with is known before its test is turned on.
+// TRLC-LINKS: REQ-DSO-014
+func TestTheMaskGoesWithTheTrigger(t *testing.T) {
+	const n = 1000
+	c := make([]uint8, 3*n) // a record of three screens, the trigger in its middle
+	for i := range c {
+		c[i] = 60
+		if i >= 3*n/2 && i < 3*n/2+130 || i%270 < 40 {
+			c[i] = 190
+		}
+	}
+	f := &sample.Frame{
+		WinPoints: n, TriggerAt: 1.5 * n, SampleS: 1e-6, Snapshot: sample.Settings{TdivS: 1e-4},
+		Traces: []sample.Trace{{Codes8: c, Valid: 3 * n, CodesPerDiv: 25, Format: sample.Format8}},
+	}
+	rise := MaskBasis{Slope: hal.Rising}
+	for _, named := range []bool{true, false} { // the build's own place, or the first frame's (a mask that names none)
+		x := NewFrameMask()
+		m := MaskFromFrame(f, 0, .5, .03, .2, 10)
+		m.PosOK = named
+		x.SetMask(m)
+		x.Test(f, .5, false, rise) // off: noted, not counted
+		x.SetMaskMode(MaskTest)
+		for _, pos := range []float64{.5, .4, .1, 0, .77, 1} {
+			if fail, _ := x.Test(f, pos, false, rise); fail {
+				t.Errorf("trigger at %g of the screen: the mask's own signal fails", pos)
+			}
+		}
+		if e := x.MaskEnvelope(); !e.PosOK || e.PosFrac != .5 {
+			t.Errorf("the mask stands at %g, %v", e.PosFrac, e.PosOK)
+		}
+		x.Test(f, .5, false, MaskBasis{Slope: hal.Falling})
+		x.Test(f, .5, false, MaskBasis{Slope: hal.Rising, Coupling: hal.AC})
+		if k := x.Counts(); k.Pass != 6 || k.Fail != 0 || k.Skip != 2 {
+			t.Errorf("counts %+v, want 6 passes and 2 skips", k)
 		}
 	}
 }

@@ -29,14 +29,14 @@ const soundPlotTop = 262
 
 // soundPane builds the SOUND view.
 // TRLC-LINKS: REQ-DSO-273
-func (c *Controller) soundPane() *wsview.SoundPane {
+func (c *Controller) soundPane(s *sv) *wsview.SoundPane {
 	ss := c.snd
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	set := ss.set
 	p := &wsview.SoundPane{Ch: set.Ch, Page: soundPageNames[set.Page], PageNum: set.Page, Pages: numSoundPages}
 	p.Title = "SOUND"
-	p.Again = againText(wsview.Spectrum, viewName(nextSpecView(viewSound)))
+	p.Again = againText(s, wsview.Spectrum, viewName(nextSpecView(viewSound)))
 	p.Right = fmt.Sprintf("tuner C%d", set.Ch+1)
 	in := ss.info
 	_, streams := c.eng.(soundEngine)

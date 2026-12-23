@@ -228,13 +228,16 @@ func (e halEngine) LeaseSpectrumView(d time.Duration) {
 }
 
 // LeaseBusSamples asks for records sampled every sampleS at the coarsest
-// for a bus decode, for d; sampleS <= 0 ends it.
+// for a bus decode, for d; sampleS <= 0 ends it. They are all the decode
+// reads: a board that records its whole memory records that many instead (a
+// 200 kHz SPI bus at 500 us/div: 10k samples a screen, not 156k at 4 a
+// second).
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-010
 func (e halEngine) LeaseBusSamples(sampleS float64, d time.Duration) {
 	if !(sampleS > 0) {
 		d = 0
 	}
-	e.Lease("bus", instrument.RecordNeed{SampleS: sampleS}, d)
+	e.Lease("bus", instrument.RecordNeed{SampleS: sampleS, Enough: true}, d)
 }
 
 // LeaseRawFor asks for full-rate records for d as holder (the eye, a bus

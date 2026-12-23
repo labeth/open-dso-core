@@ -235,6 +235,13 @@ func TestHALRequestScreenSamples(t *testing.T) {
 			t.Fatalf("%s asked for %d samples a screen", name, r.ScreenSamples)
 		}
 	}
+	// a bus's records, sampled every 625 ns at the coarsest: a board that
+	// decimates by twos stays at that or finer
+	s.TimeDivS = 500e-6
+	c.need = instrument.RecordNeed{SampleS: 625e-9, Enough: true}
+	if r := c.request(s); r.ScreenSamples != 16000 {
+		t.Fatalf("a bus's records asked for %d samples a screen, want 16000", r.ScreenSamples)
+	}
 	c.need = instrument.RecordNeed{Samples: 8192, Enough: true}
 	s.Single = true
 	if r := c.request(s); r.ScreenSamples != 0 {

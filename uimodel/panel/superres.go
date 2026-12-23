@@ -104,7 +104,7 @@ func (c *Controller) srKick() bool {
 		return ok
 	}
 	if start {
-		go c.srSeeder()
+		c.job(c.srSeeder)
 	}
 	return true
 }
@@ -248,7 +248,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	if c1 != nil && cols*k > srSoftBinsMax && !c.eng.Snapshot().Running && c.srRunUntouched() {
 		stale := seq
 		c.eng.SetRunning(true)
-		for range 60 {
+		for n := 0; n < 60 && !c.ending(); n++ {
 			c.srLeaseRaw()
 			time.Sleep(50 * time.Millisecond)
 			fresh := false
@@ -337,7 +337,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	if resume {
 		c.eng.SetRunning(true)
 	}
-	go c.srLoop(stop, st, seedTdiv, lanes) // pass the Stack in — the loop is its sole owner, no shared read
+	c.job(func() { c.srLoop(stop, st, seedTdiv, lanes) }) // pass the Stack in — the loop is its sole owner, no shared read
 	return true
 }
 
@@ -677,7 +677,7 @@ func (c *Controller) srLeaseRaw() {
 // TRLC-LINKS: REQ-DSO-140
 func (c *Controller) srWaitRaw() {
 	c.srLeaseRaw()
-	for range 60 {
+	for n := 0; n < 60 && !c.ending(); n++ {
 		raw := false
 		c.frameFn(func(f *sample.Frame) {
 			raw = f != nil && !f.Flags.Has(sample.Envelope) && f.Content != sample.PeakPairs

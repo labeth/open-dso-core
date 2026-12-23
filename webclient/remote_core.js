@@ -32,7 +32,7 @@
   // TRLC-LINKS: REQ-DSO-220
   function si(v, unit) {
     if (!Number.isFinite(v)) return "---";
-    if (v === 0) return "0" + unit;
+    if (Math.abs(v) < 0.5e-12) return "0" + unit; // a sum's leftover (Go: leastStep)
     const neg = v < 0 ? "-" : "", a = Math.abs(v);
     for (const [sc, pre] of SI) if (a >= sc * 0.9995) return neg + g3(a / sc) + pre + unit;
     return neg + g3(a / 1e-12) + "p" + unit;

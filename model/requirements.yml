@@ -185,8 +185,9 @@ requirements:
     windows around the edge); masks are still tested in software on triggered frames, which is a pass/fail test
     of a capture, not a trigger. A mask tests every triggered frame of its timebase - a frame sampled otherwise
     than the frames it was built from (a full-rate record while a view holds a lease, the live envelope after one)
-    is read through trigger-relative time, on the LCD overlay as in the test; a frame of another timebase or window
-    span is skipped and counted as skipped.
+    is read through trigger-relative time, on the LCD overlay as in the test, and the mask goes with the trigger
+    when its position moves; time the mask's frames did not show (the ends of the screen) is not tested. A frame of
+    another timebase, window span, vertical scale, coupling or trigger event is skipped and counted as skipped.
   verificationMethods:
   - inspection
   - test
@@ -2699,7 +2700,8 @@ requirements:
 - id: REQ-DSO-212
   title: Full-screen settings sheets
   text: The instrument shall open a full-screen settings sheet on Menu On/Off or a menu key, with tabs that cover
-    every setting and each row's options written out, the rows of the trigger types not running and the limits their
+    every setting and each row's options written out, a row the other settings leave without use changed by no key and
+    answered with what it needs, the rows of the trigger types not running and the limits their
     condition does not use left out, the pulse trigger given the condition "shorter than" just over the source's
     measured pulse when it is chosen without one, and a help guide whose workspaces, views, tabs and keys are those
     the instrument has, pick the highlighted row's option with F1-F5, edit it with the Adjust push (Adjust then
@@ -2729,8 +2731,8 @@ requirements:
   text: The instrument shall give Adjust and its push jobs named on a tool line in each workspace, where a view
     tunes two things (cursor A and B in SCOPE and MEASURE, the peaks and a fine marker, the eye's threshold and
     sample point, what stops a stream and its transcript) switch Adjust between them with its push, change nothing
-    with Adjust in SCOPE while the cursors are off until its push takes the number set last in a sheet, which a
-    second push or 10 s without use releases, move the trigger position with Horizontal Position in every workspace
+    with Adjust in SCOPE while the cursors are off until its push takes the number set in a sheet or used in the
+    last minute, which a second push or 10 s without use releases, move the trigger position with Horizontal Position in every workspace
     and centre the trigger with its push always, whatever menu is open, and keep the printed jobs of V/DIV, vertical
     Position, S/DIV and their pushes (Variable, Zero, Zoom), with V/DIV and S/DIV turning the way their printed arcs
     show, with a detent of the Level knob going on to the next round multiple of a 1-2-5 step of at most a twentieth

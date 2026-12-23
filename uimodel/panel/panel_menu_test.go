@@ -164,6 +164,9 @@ func TestSuperresRows(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-010
 func TestRollStreamRow(t *testing.T) {
 	c, eng, _ := newC(t)
+	if res := c.SheetSet("time.tdiv", nil, "20 ms"); !res.OK { // roll is not in use faster
+		t.Fatal(res.Error)
+	}
 	press(t, c, "horizmenu")
 	goRow(t, c, "time.roll")
 	if rowText(c, "time.roll") != "Chunked" {

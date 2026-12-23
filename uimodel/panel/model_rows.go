@@ -1492,8 +1492,10 @@ func cmpRows() []*row {
 	tol.def = func(c *Controller) error { return tol.set(c, 1) }
 	counters := &row{
 		id: "cmp.counters", label: "Counters", kind: wsview.Action, help: "Zero the pass/fail counts.",
-		acts:   func(*sv) []act { return []act{{id: "reset", t: "Reset", run: (*Controller).resetMaskCounters}} },
-		status: func(s *sv) string { return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) },
+		acts: func(*sv) []act { return []act{{id: "reset", t: "Reset", run: (*Controller).resetMaskCounters}} },
+		status: func(s *sv) string {
+			return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) + maskSkipText(s)
+		},
 	}
 	depthOpts := func(*sv) []opt {
 		var o []opt
@@ -1863,7 +1865,7 @@ func busTabRows() []*row {
 		id: "bus.match", label: "Match bytes", kind: wsview.Bytes, hdr: "SERIAL TRIGGER",
 		help: "Bytes the serial trigger waits for: hex like 55 AA, A? = one nibble, ?? = any byte, ERR = a framing error.",
 		knob: "From screen: pick bytes you see decoded.",
-		rel:  serialBus, why: "a Protocol (decode on); the match can be preset",
+		rel:  serialBus, why: "a Protocol (decode on); the match can be preset", early: true,
 		def: func(c *Controller) error { return c.setMatchTokens(nil) },
 	}
 	arm := &row{

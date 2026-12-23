@@ -172,3 +172,29 @@ func TestDecodeStripReadsTheListsBytes(t *testing.T) {
 		t.Fatalf("strip on screen %s, the list there %s (sent % X)", got, want, msg)
 	}
 }
+
+// The strip's head counts the bytes the packet list shows: a record that
+// begins inside a byte decodes the rest of it as a byte of its own, which is
+// none of the bus's.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
+func TestDecodeStripHeadCountsTheListsBytes(t *testing.T) {
+	msg := []byte("SPI FLASH")
+	const n = 5000
+	c1, c2 := lateSPIFlash(msg, 0, 0.5e-6, 2e-6, n)
+	f := &sample.Frame{WinPoints: n, TriggerAt: n / 2, SampleS: 2e-9, Seq: 9, Snapshot: sample.Settings{TdivS: 1e-6}, Status: sample.Status{Triggered: true}, Traces: []sample.Trace{{Codes8: c1, Valid: n}, {Ch: 1, Codes8: c2, Valid: n}}}
+	h := defaultHUD()
+	h.DecProto, h.DecChA, h.DecChB = 4, 1, 0
+	res := decodeFrame(f, h)
+	whole := 0
+	for _, p := range analysis.Packets(res, n) {
+		if p.Complete {
+			whole += len(p.Bytes)
+		}
+	}
+	if whole == 0 || len(res.Bytes) <= whole {
+		t.Fatalf("%d bytes decoded, %d in whole packets: the record cuts none", len(res.Bytes), whole)
+	}
+	if got, want := decodeHead(f, h, res), fmt.Sprintf("SPI  %d bytes", whole); got != want {
+		t.Errorf("head %q, want %q", got, want)
+	}
+}

@@ -114,11 +114,11 @@ func pinCases() []pinCase {
 		{"native ac", "since=1&full=1", pinFrame(4000, native), ac, "906644d2a790beb7"},
 		{"native, the frames' scales", "since=1&full=1", pinFrame(3000, native), nil, "30fe6ce65d860e69"},
 		{"short, not full", "since=1", pinFrame(300, deep), pinScales{}, "b3fb45004faea217"},
-		{"deep", "since=1&full=1", pinFrame(20480, deep), pinScales{}, "8e143c978fce7967"},
+		{"deep", "since=1&full=1", pinFrame(20480, deep), pinScales{}, "39406b093b16eccb"},
 		{"deep gnd ac inverted", "since=1&full=1", pinFrame(6144, deep), gnd, "77a17ae25f7de3aa"},
-		{"precision", "since=1&full=1", pinFrame(20480, nil), pinScales{}, "5280c7b47a05b3d1"},
-		{"precision ac", "since=1&full=1", pinFrame(6144, nil), ac, "ef0b0667474e397f"},
-		{"precision gnd ac inverted", "since=1&full=1", pinFrame(6144, nil), gnd, "4554c22334d07c9a"},
+		{"precision", "since=1&full=1", pinFrame(20480, nil), pinScales{}, "87971676e705a31b"},
+		{"precision ac", "since=1&full=1", pinFrame(6144, nil), ac, "5d6a8af62022c603"},
+		{"precision gnd ac inverted", "since=1&full=1", pinFrame(6144, nil), gnd, "dfe00591edd5713a"},
 		{"envelope", "since=1&full=1", pinFrame(2048, envelope), pinScales{}, "bba9c1d5fea48172"},
 		{"peaks, held, zoomed", "since=1&full=1", pinFrame(2048, peaks), ac, "e3bacf20ad533254"},
 		{"raw", "since=1&raw=1", pinFrame(6144, deep), pinScales{}, "06fd2961eba3197d"},
@@ -156,7 +156,9 @@ func (c pinCase) get(tb testing.TB, h http.Handler, v string) []byte {
 
 // The reply bytes of a two-channel scope, in both frame wires, are those it
 // served before the frame path reused its storage; whatever frame that
-// storage held last, and with requests for other frames under way.
+// storage held last, and with requests for other frames under way. (Pinned
+// anew since for the widths of a period's own cycles, four cases: nothing
+// else in them moved.)
 // TRLC-LINKS: REQ-DSO-163
 func TestFrameBytesPinned(t *testing.T) {
 	cases := pinCases()

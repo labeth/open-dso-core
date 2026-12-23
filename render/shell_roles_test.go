@@ -15,11 +15,13 @@ import (
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
-// shellTexts are the texts of scene s in look look, as drawn.
+// shellTexts are the texts of scene s in look look, as its first picture draws
+// them: no pane or reading held where an earlier scene had it.
 // TRLC-LINKS: REQ-DSO-309
 func shellTexts(s rendertest.Scene, look design.Look) ([]render.TextRun, *render.Image565) {
 	s.HUD.UI.Layout.Skin, s.HUD.UI.Layout.Typeface = look.Skin, look.Typeface
 	sf := render.NewImage565(&render.Metrics800x480)
+	render.ResetShellHold()
 	return render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD, true) }), sf
 }
 

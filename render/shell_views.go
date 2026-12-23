@@ -268,9 +268,9 @@ func drawShellStream(sf Canvas, hud HUD, g shellGeo) {
 	b = appendInt(b, pg.Total)
 	switch last := pg.Top + len(pg.Lines); {
 	case v.State == streamwire.Streaming && last < pg.Total: // scrolled back: held there
-		b = append(b, " · push Position to follow the newest"...)
+		b = append(b, " · push Adjust to follow the newest"...)
 	case v.State != streamwire.Streaming && v.State != streamwire.Failed:
-		b = append(b, " · Position scrolls · Zoom shows the wave · Run/Stop streams again"...)
+		b = append(b, " · Adjust, pushed, scrolls · Zoom shows the wave · Run/Stop streams again"...)
 	}
 	UIText(sf, 9, g.cvB-17, fitText(bstr(b), g.wsW-18, fSans), cDim, fSans)
 }

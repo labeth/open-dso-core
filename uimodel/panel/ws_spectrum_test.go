@@ -135,8 +135,8 @@ func TestSpectrumLeasesSpectrumFrames(t *testing.T) {
 func TestOvershootUnknownOnEnvelopeTiming(t *testing.T) {
 	i := measIndex("ovsh")
 	env := &measure.Result{HasTiming: true, EnvTiming: true}
-	if v := measValue(env, i); !math.IsNaN(v) || fmtMeas(i, v) != "---" {
-		t.Fatalf("envelope timing: overshoot %g (%q)", v, fmtMeas(i, v))
+	if v := measValue(env, i); !math.IsNaN(v) || fmtMeas(i, v, readGrid{}) != "---" {
+		t.Fatalf("envelope timing: overshoot %g (%q)", v, fmtMeas(i, v, readGrid{}))
 	}
 	sampled := &measure.Result{HasTiming: true, Overshoot: 3.5}
 	if v := measValue(sampled, i); v != 3.5 {

@@ -126,6 +126,7 @@ type uiState struct {
 
 	adj      string    // the number row set last in a sheet: SCOPE's Adjust tunes it once pushed
 	adjT     time.Time // when Adjust last tuned or took it
+	adjSetT  time.Time // when a sheet set it last
 	adjHeld  bool      // SCOPE's Adjust push took it (adjTarget)
 	zoomLast int
 	// the zoom of the axis not shown: SPECTRUM's while in another workspace,

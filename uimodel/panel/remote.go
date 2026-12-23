@@ -38,6 +38,7 @@ const (
 	ctlPosition = "Position"
 	ctlPush     = "push"
 	jobCentre   = "centre" // the Position push, everywhere
+	jobStop     = "stop"
 )
 
 // The remote's calls that are not sheet rows, as SetResult.Row names them.
@@ -742,7 +743,7 @@ func liveMeas(s *sv, r *row, allVals [maxChans][]float64, allOK [maxChans]bool) 
 			if out == nil {
 				out = make([]string, s.nch)
 			}
-			out[ch] = fmtMeas(r.meas-1, allVals[ch][r.meas-1])
+			out[ch] = fmtMeas(r.meas-1, allVals[ch][r.meas-1], readGridOf(s, ch))
 		}
 	}
 	return out

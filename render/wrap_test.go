@@ -26,7 +26,14 @@ func TestAValueAndItsUnitStayTogether(t *testing.T) {
 				if UIWidth(l, f) > w {
 					t.Errorf("face %d: %q is wider than %d", f, l, w)
 				}
-				if at += len(l); !uimodel.Breakable(s, at) {
+				at += len(l)
+				name, value := s[strings.LastIndexByte(s[:at], ' ')+1:at], s[at+1:]
+				for i := 1; i < len(value); i++ {
+					if value[i] == ' ' && uimodel.Whole(value, i) {
+						value = value[:i]
+					}
+				}
+				if !uimodel.Whole(s, at) || !uimodel.Breakable(s, at) && UIWidth(name+" "+value, f) <= w {
 					t.Errorf("face %d, %d wide: a line ends in %q", f, w, l)
 				}
 				at++
