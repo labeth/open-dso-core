@@ -1,0 +1,71 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
+// What marks an inverted channel's trace stands where the trace is drawn, as
+// on the LCD (render asDrawn): the trigger level, the zero badge and the axis
+// numbers' zero, and a drag of a mark gives back the volts under the pointer
+// (REQ-DSO-071, REQ-DSO-204).
+"use strict";
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const draw = fs.readFileSync('app_draw.js', 'utf8'), shell = fs.readFileSync('app_shell.js', 'utf8'), geom = fs.readFileSync('app_geom.js', 'utf8');
+// TRLC-LINKS: REQ-DSO-071
+const cut = (s, from, to) => s.slice(s.indexOf(from), s.indexOf(to, s.indexOf(from)));
+const c = { view: { vwin: { a: 0, b: 1 }, win: { a: 0, b: 1 }, mode: "YT", c1: true }, CH: 1000, st: { inv1: 0, zoom1: 1, trig_code: 1 }, frozen: false,
+  frame: { vpc1: 0.04, off1_v: 0.8 }, mk: null, sent: [], els: {},
+  // TRLC-LINKS: REQ-DSO-071
+  plotH: () => 1000,
+  // TRLC-LINKS: REQ-DSO-071
+  trigChan: () => 1,
+  // TRLC-LINKS: REQ-DSO-071
+  chanNums: () => [1],
+  // TRLC-LINKS: REQ-DSO-071
+  chanSide: () => 0,
+  // TRLC-LINKS: REQ-DSO-071
+  levelKnown: () => true,
+  // TRLC-LINKS: REQ-DSO-071
+  ptToNorm: (e) => e,
+  // TRLC-LINKS: REQ-DSO-071
+  eng: String,
+  // TRLC-LINKS: REQ-DSO-071
+  scheduleRender() {}, box: { h: 1000 }, DIVY: 8,
+  // TRLC-LINKS: REQ-DSO-071
+  gridSubV: () => 1,
+  // TRLC-LINKS: REQ-DSO-071
+  ruUnit: () => [1, ""],
+  // TRLC-LINKS: REQ-DSO-071
+  ruDecimals: () => 1,
+  // TRLC-LINKS: REQ-DSO-071
+  badgeAt: () => 0,
+  // TRLC-LINKS: REQ-DSO-071
+  ruLabel: (_, k, text, x, y) => c.labels.push([text, y]),
+  // TRLC-LINKS: REQ-DSO-071
+  ruEnd() {},
+  // TRLC-LINKS: REQ-DSO-071
+  shellText() {},
+  // TRLC-LINKS: REQ-DSO-071
+  chanColor: () => "" };
+// TRLC-LINKS: REQ-DSO-071
+c.$ = (id) => c.els[id] || (c.els[id] = {});
+vm.createContext(c);
+vm.runInContext(cut(draw, 'function yFor(', '// dispKeep notes') + cut(draw, '// chanDisp is', '// inv (optional)') + cut(shell, '// ruSide labels', '// TRLC-LINKS: REQ-DSO-308, REQ-DSO-310, REQ-DSO-320\nfunction shellRulers') +
+  cut(geom, 'function markerHit(', '// TRLC-LINKS: REQ-DSO-202\nfunction commitMarker'), c);
+// near compares to a millionth: the codes are floats.
+// TRLC-LINKS: REQ-DSO-071
+const near = (a, b, m) => assert.ok(Math.abs(a - b) < 1e-6, m + ": " + a + ", want " + b);
+for (const inv of [0, 1]) {
+  c.st.inv1 = inv;
+  const what = inv ? "inverted" : "upright";
+  for (const volts of [0, 0.5, -1.2]) {
+    const code = 128 + (volts + 0.8) / 0.04, y = c.yFor(inv ? 255 - code : code, 1); // where drawTrace puts a sample of these volts
+    near(c.levelY(volts), y, what + ": the level's line is on the trace");
+    near(c.levelAt(y / 1000), volts, what + ": the level under the pointer");
+  }
+  c.labels = []; c.ruSide(null, { style: {} }, 1, false, 1000); // eight lines of 1 V, 125 px apart
+  const v0 = c.labels.map(([v, y]) => [+v, y + 6]).reduce((a, b) => Math.abs(b[0]) < Math.abs(a[0]) ? b : a); // the number nearest 0
+  assert.ok(Math.abs((v0[1] + v0[0] * 125) - c.yFor(inv ? 107 : 148, 1)) < 6, what + ": the axis numbers' zero is the trace's: " + v0);
+  c.st.trig_volts = 99; // the level far off: the zero is what is taken hold of
+  const zero = c.yFor(inv ? 255 - 148 : 148, 1) / 1000;
+  const hit = c.markerHit({ x: 0.05, y: zero });
+  assert.equal(hit && hit.kind, "off1", what + ": the zero badge is taken hold of where it stands");
+  c.mk = hit; c.moveMarker({ y: zero });
+  near(c.st.off1_v, 0.8, what + ": not moved, its offset stays");
+}
+console.log('ALL PASS');
