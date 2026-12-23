@@ -2,8 +2,8 @@ Third-party material in open-dso-core
 =====================================
 
 open-dso-core is MIT-licensed (see LICENSE) and uses no Go module beyond the
-standard library in its root module. Its design package holds bitmaps made
-from fonts, which keep the fonts' own licenses, below. Every program built
+standard library in its root module. Its design and render packages hold
+bitmaps made from fonts, which keep the fonts' own licenses, below. Every program built
 with the display renderer (a scope's app, the browser demo) contains them and
 is distributed with these notices.
 
@@ -13,13 +13,15 @@ screen's text, as bitmaps)
 ================================================================================
 
 The design package contains bitmaps of glyphs of these fonts, rasterised at 11
-to 15 pixels (design/uifont_gen.go):
+to 15 pixels (design/uifont_gen.go), and the render package at 12.5 to 28
+pixels (render/hd_font.bin):
 
-  Noto Sans 2.015         Regular, SemiBold, Bold; ExtraCondensed SemiBold
-                          and ExtraBold
+  Noto Sans 2.015         Regular, Medium, SemiBold, Bold; ExtraCondensed
+                          SemiBold and ExtraBold
   Noto Sans Mono 2.014    Medium, Bold; ExtraCondensed Medium, Bold and
-                          ExtraBold; Condensed Bold and ExtraBold
-  Noto Serif 2.015        Medium, Bold
+                          ExtraBold; Condensed Bold and ExtraBold;
+                          SemiCondensed SemiBold
+  Noto Serif 2.015        Medium, Bold; SemiCondensed Medium and Bold
   Comfortaa 3.105         Bold
   Liberation Mono 2.1.5   Regular, Bold
 
