@@ -485,8 +485,7 @@ function updateFFTSel(ch) {
     const H = spec ? harmonics(S.peaks, spec) : { harm: [], topDb: S.peaks.reduce((m, q) => Math.max(m, peakLvl(q)), -Infinity) };
     const picked = [...S.selIdx].sort((a, b) => a - b).filter((i) => S.peaks[i]);
     for (const i of picked) {
-      const p = S.peaks[i], lv = peakDBV(ch, p), hn = H.harm[i];
-      const name = hn ? "H" + hn : "#" + (i + 1);
+      const p = S.peaks[i], lv = peakDBV(ch, p), name = peakName(p, i, H.harm[i], spec);
       if (!sub) sub = name;
       let snr = "—";
       if (spec && floor > 0) {
@@ -495,7 +494,7 @@ function updateFFTSel(ch) {
       }
       // TRLC-LINKS: REQ-DSO-320
       const fact = (k, v, cls) => `<div class="fact"><span>${k}</span><b${cls ? ` class="${cls}"` : ""}>${escHTML(v)}</b></div>`;
-      if (picked.length > 1) html += `<div class="cap cc${ch}">CH${ch} · ${name}</div>`;
+      if (picked.length > 1) html += `<div class="cap cc${ch}">CH${ch} · ${escHTML(name)}</div>`;
       html += fact("Frequency", eng(p.freq, "Hz", 4), "cc" + ch) +
         fact("Level", Number.isFinite(lv) ? lv.toFixed(2) + " dBV" : "—") +
         fact("Relative", (peakLvl(p) - H.topDb).toFixed(2) + " dB") +
@@ -566,13 +565,13 @@ function updateFFTListCh(ch) {
       tr.style.boxShadow = col ? `inset 3px 0 0 ${col}` : "";
       tr.setAttribute("aria-selected", col ? "true" : "false");
     }
-    const lv = peakDBV(ch, p), hn = H.harm[i];
+    const lv = peakDBV(ch, p);
     // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
     const set = (cls, t) => { const c = tr.querySelector(cls); if (c.textContent !== t) c.textContent = t; };
     set(".pf", eng(p.freq, "Hz", 4));
     set(".pl", Number.isFinite(lv) ? lv.toFixed(2) + " dBV" : "—");
     set(".pr", (peakLvl(p) - H.topDb).toFixed(2) + " dB");
-    set(".ph", hn ? "H" + hn : "#" + (i + 1));
+    set(".ph", peakName(p, i, H.harm[i], specMemo[ch].spec));
   }
   shellText($("pkSub"), "CH" + ch);
   updateFFTSel(ch);

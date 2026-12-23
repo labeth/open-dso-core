@@ -348,7 +348,9 @@ function peakLvl(p) { return Number.isFinite(p.lvl) ? p.lvl : p.db; }
 
 // harmonics numbers the peaks that sit on multiples of the fundamental and
 // sums the THD, as analysis.Harmonics does for the LCD. The fundamental f0 is
-// the strongest peak (by tone level). A peak is harmonic n (n = round(f/f0),
+// the strongest peak (by tone level) the spectrum tells from DC, at least its
+// resolution bandwidth (spec.rbwHz) up: a peak below that is no H1 and no
+// harmonic (peakName writes "< RBW"). A peak is harmonic n (n = round(f/f0),
 // 1..10) when it lies within max(1.5 bins, 1 % of n·f0) of n·f0; of several,
 // the strongest. The bin width is recovered from the peaks (freq/k of the
 // highest bin). THD = √(Σ_{n=2..10} 10^((L_n − L_1)/10)) over the harmonics
@@ -356,26 +358,31 @@ function peakLvl(p) { return Number.isFinite(p.lvl) ? p.lvl : p.db; }
 // says how many it summed. Returns {f0, fund, topDb, harm[], thd, count}:
 // fund is the fundamental's index, topDb the strongest tone level (Rel is
 // relative to it), harm[i] 0 for a peak that is no harmonic, thd a fraction
-// (NaN without a harmonic). `spec` is accepted for older callers and unused.
+// (NaN without a harmonic).
 // TRLC-LINKS: REQ-DSO-216
-function harmonics(peaks, spec) { // eslint-disable-line no-unused-vars
+function harmonics(peaks, spec) {
   const out = { f0: 0, fund: -1, topDb: 0, harm: [], thd: NaN, count: 0 };
   if (!peaks || !peaks.length) return out;
   out.harm = peaks.map(() => 0);
-  let top = -1;
+  const rbw = spec && spec.rbwHz > 0 ? spec.rbwHz : 0;
+  let top = -1, first = -1; // the strongest of all (Rel is against it), and of those resolved
   for (let i = 0; i < peaks.length; i++) {
     const p = peaks[i], l = peakLvl(p);
-    if (Number.isFinite(l) && p.freq > 0 && Number.isFinite(p.freq) && (top < 0 || l > peakLvl(peaks[top]))) top = i;
+    if (!Number.isFinite(l) || !(p.freq > 0) || !Number.isFinite(p.freq)) continue;
+    if (top < 0 || l > peakLvl(peaks[top])) top = i;
+    if (p.freq >= rbw && (first < 0 || l > peakLvl(peaks[first]))) first = i;
   }
   if (top < 0) return out;
-  const f0 = peaks[top].freq;
-  out.f0 = f0; out.topDb = peakLvl(peaks[top]);
+  out.topDb = peakLvl(peaks[top]);
+  if (first < 0) return out;
+  const f0 = peaks[first].freq;
+  out.f0 = f0;
   let binHz = 0, topBin = 0;
   for (const p of peaks) if (p.k > topBin && p.freq > 0 && Number.isFinite(p.freq)) { binHz = p.freq / p.k; topBin = p.k; }
   const best = new Array(HARM_MAX + 1).fill(-1);
   for (let i = 0; i < peaks.length; i++) {
     const p = peaks[i], l = peakLvl(p);
-    if (!Number.isFinite(p.freq) || !Number.isFinite(l)) continue;
+    if (!Number.isFinite(p.freq) || !Number.isFinite(l) || p.freq < rbw) continue;
     const n = Math.round(p.freq / f0);
     if (!(n >= 1 && n <= HARM_MAX)) continue;
     if (Math.abs(p.freq - n * f0) > Math.max(1.5 * binHz, 0.01 * n * f0)) continue;
@@ -390,6 +397,14 @@ function harmonics(peaks, spec) { // eslint-disable-line no-unused-vars
   out.count = count;
   if (count) out.thd = Math.sqrt(sum);
   return out;
+}
+
+// peakName is what the table calls peak p, the list's i-th: "H3", its rank
+// "#6" for no harmonic, "< RBW" where the spectrum can place no tone.
+// TRLC-LINKS: REQ-DSO-216
+function peakName(p, i, harm, spec) {
+  if (spec && spec.rbwHz > 0 && p.freq < spec.rbwHz) return "< RBW";
+  return harm ? "H" + harm : "#" + (i + 1);
 }
 
 // PICK_BINS is how far a picked peak follows its tone from frame to frame:
@@ -422,5 +437,5 @@ function trackPicks(sel, peaks, binHz, lostSince, now) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { fftInPlace, windowMags, fftWindow, FFT_WINDOWS, spectrum, fftReduce, fftRows, SPG_ROW_POINTS, detectPeaks, nearestPeak, trackPicks, PICK_LOST_MS, component, fitTone, toneAmplitude, harmonics };
+  module.exports = { fftInPlace, windowMags, fftWindow, FFT_WINDOWS, spectrum, fftReduce, fftRows, SPG_ROW_POINTS, detectPeaks, nearestPeak, trackPicks, PICK_LOST_MS, component, fitTone, toneAmplitude, harmonics, peakName };
 }

@@ -197,6 +197,15 @@ function frame(amp1, amp2, seed) {
   const HL = harmonics(L);
   ok(HL.harm.join(",") === "1,0,3,0,0", "tolerance, strongest claimant and H10 limit: " + HL.harm.join(","));
   near(HL.thd, Math.pow(10, -5 / 20), 1e-12, "THD from the winning H3 only");
+  // a burst signal's repetition below the resolution bandwidth is no H1, even
+  // the strongest: the largest peak above it is (the LCD's resolvedHarmonics)
+  const { peakName } = require("./peaks.js");
+  const B = [{ k: 1, freq: 992, lvl: 0 }, { k: 10, freq: 10000, lvl: -3 }, { k: 30, freq: 30000, lvl: -13 }], res = { rbwHz: 2860 };
+  const HB = harmonics(B, res);
+  ok(HB.harm.join(",") === "0,1,3" && HB.fund === 1 && HB.topDb === 0, "below the RBW is no harmonic: " + HB.harm.join(","));
+  near(HB.thd, Math.pow(10, -10 / 20), 1e-12, "the THD is against the resolved H1");
+  ok(B.map((p, i) => peakName(p, i, HB.harm[i], res)).join(",") === "< RBW,H1,H3", "and is named so");
+  ok(harmonics([B[0]], res).fund === -1 && Number.isNaN(harmonics([B[0]], res).thd), "alone it gives no fundamental");
   // the tone level, not the bin level, picks the fundamental and sets Rel
   const T = [{ k: 10, freq: 1000, db: -1.0, lvl: 0.3 }, { k: 20, freq: 2000, db: 0, lvl: 0 }];
   const HT = harmonics(T);

@@ -31,6 +31,17 @@ run(async (t) => {
   t.ok(harm === "H1,H3,H5,H7,H9,#6,#7,#8", "Harmonic names the odd harmonics up to H9 (H11+ are past H10, their rank shown): " + harm);
   const f0 = T[0].f;
   t.ok(T.slice(0, 5).every((r, i) => Math.abs(r.f - (2 * i + 1) * f0) < f0 * 0.01), "the harmonics sit on 1, 3, 5, 7, 9 × the fundamental");
+  // a peak the resolution bandwidth cannot tell from DC is no harmonic
+  const low = await po.eval(() => {
+    const spec = specMemo[1].spec, was = spec.rbwHz;
+    spec.rbwHz = fftCh[1].peaks[0].freq * 1.5;
+    updateFFTListCh(1);
+    const names = [...document.querySelectorAll("#fftBody .ph")].slice(0, 2).map((e) => e.textContent), cut = [...document.querySelectorAll("#fftBody .ph")].some((e) => e.scrollWidth > e.clientWidth);
+    spec.rbwHz = was;
+    updateFFTListCh(1);
+    return { names, cut };
+  });
+  t.ok(low.names.join(",") === "< RBW,H1" && !low.cut, "a peak below the resolution bandwidth is named so and the next is H1: " + JSON.stringify(low));
   t.ok(parseFloat(T[0].cells[3]) === 0 && /dB$/.test(T[0].cells[3]), "the fundamental is the largest (Relative 0 dB): " + T[0].cells[3]);
   t.near(parseFloat(T[1].cells[3]), 20 * Math.log10(1 / 3), 0.3, "H3 is a third of H1 (Rel −9.5 dB)");
   // level: (4/π)·60 codes × 1/25 V per code, rms = 6.7 dBV

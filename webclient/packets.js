@@ -166,6 +166,28 @@ function decodePackets(r, recordLen) {
   return out;
 }
 
+// PK_WORD_BYTES is how many bytes a unit of a word bus takes in a packet.
+const PK_WORD_BYTES = { mil1553: 2, arinc429: 3 };
+
+// listedUnits counts the bytes (or a word bus's words) of the packets the
+// list takes from a capture: the whole ones, or the cut ones where there are
+// no others. A record that begins inside a byte decodes the rest of it as a
+// byte of its own, which is none of the bus's. As analysis.ListedUnits counts
+// for the LCD; a decode that groups into no packets counts its own bytes.
+// TRLC-LINKS: REQ-DSO-214
+function listedUnits(r, recordLen) {
+  const ps = decodePackets(r, recordLen), whole = ps.filter((p) => p.complete);
+  if (!ps.some((p) => p.bytes.length)) return r && r.bytes ? r.bytes.length : 0;
+  return (whole.length ? whole : ps).reduce((n, p) => n + p.bytes.length, 0) / (PK_WORD_BYTES[r.proto] || 1);
+}
+
+// unitWord names what n decoded units of a protocol are, as the LCD does.
+// TRLC-LINKS: REQ-DSO-207
+function unitWord(proto, n) {
+  const w = proto === "sent" ? "nibble" : proto === "mil1553" || proto === "arinc429" || proto === "manchester" ? "word" : "byte";
+  return n === 1 ? w : w + "s";
+}
+
 // TRLC-LINKS: REQ-DSO-214
 function pkHex(p) { return p.bytes.map((b, i) => (p.byteErr[i] ? "!" : "") + (b > 0xff ? b.toString(16).toUpperCase() : b.toString(16).toUpperCase().padStart(2, "0"))).join(" "); }
 // pkString renders the bytes as text: printable ASCII as is, anything else as ".".
@@ -295,5 +317,5 @@ class PacketList {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { pkAddrText, decodePackets, PacketList, pkHex, pkString, pkKey, pkMatch };
+  module.exports = { pkAddrText, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkMatch };
 }

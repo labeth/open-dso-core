@@ -268,7 +268,8 @@ function updateDecodeResults() {
   if (!r) { $("decodeText").value = ""; $("decodeCount").textContent = ""; return; }
   if (!r.ok) { $("decodeText").value = "(no decode)"; $("decodeCount").textContent = r.error || "no signal"; return; }
   $("decodeText").value = r.text;
-  $("decodeCount").textContent = r.bytes.length + " bytes" + (r.meta && r.meta.noCS ? " · no CS" : "");
+  const units = listedUnits(r, frame && frame.c1 ? frame.c1.length : 0); // the packet list's, not a byte the record's edge cut
+  $("decodeCount").textContent = units + " " + unitWord(r.proto, units) + (r.meta && r.meta.noCS ? " · no CS" : "");
 }
 
 // decRows gives each span its row in the strip, once a decode: 0 the whole

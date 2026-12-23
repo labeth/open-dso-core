@@ -780,3 +780,55 @@ func TestRemoteKnobHugeStepsKeepTheirDirection(t *testing.T) {
 		t.Fatalf("trigger code %d after a huge clockwise turn, want %d", c.eng.Snapshot().TrigCode, trigCodeMin)
 	}
 }
+
+// TestDimmedRowsTakeOrRefuseARemoteSet: the phone changes every setting, one
+// that is not in use now too (its sheet says what it needs, and Undo may
+// have to put back a value whose condition has gone). The scope must then
+// hold what it said it took, or refuse with a reason: never neither.
+// TRLC-LINKS: REQ-DSO-220
+func TestDimmedRowsTakeOrRefuseARemoteSet(t *testing.T) {
+	c, _, _ := newC(t)
+	n := 0
+	for _, tb := range c.Sheets().Tabs {
+		for _, m := range tb.Rows {
+			if m.Available || m.Kind != "enum" && m.Kind != "number" {
+				continue
+			}
+			n++
+			if m.Why == "" {
+				t.Errorf("%s is not in use and does not say what it needs", m.ID)
+			}
+			var want any
+			switch {
+			case m.Kind == "enum" && len(m.Options) > 1:
+				want = m.Options[0].Value
+				if m.Value == want {
+					want = m.Options[1].Value
+				}
+			case m.Kind == "number" && m.Max != nil:
+				want = *m.Max
+				if m.Value == want {
+					want = *m.Min
+				}
+			default:
+				continue
+			}
+			c2, _, _ := newC(t)
+			res := c2.SheetSet(m.ID, want, "")
+			got := rowModel(c2.snap(), rowByID[m.ID]).Value
+			if !res.OK && res.Error == "" {
+				t.Errorf("%s: refused %v without a reason", m.ID, want)
+			}
+			if res.OK && got != res.Value {
+				t.Errorf("%s: said it took %v, holds %v", m.ID, res.Value, got)
+			}
+			if res.OK && got == m.Value {
+				t.Errorf("%s: asked for %v, said yes and still has %v", m.ID, want, got)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no row is out of use: nothing was tested")
+	}
+	t.Logf("%d rows not in use", n)
+}
