@@ -42,6 +42,10 @@ type HALConfig struct {
 	// Bode is the frequency-response sweep measured on every capture read
 	// (not a stopped record shown again); nil: none.
 	Bode *Bode
+	// Hold keeps the first capture until it closes: the state is still being
+	// restored, and a capture of the settings before it is nobody's. Posted
+	// work is served meanwhile. nil: none.
+	Hold <-chan struct{}
 	Logf func(format string, a ...any)
 }
 
@@ -244,6 +248,9 @@ func (c *HALCycle) Claim(ctx context.Context) bool {
 // Plan commits a changed state and plans a capture while running.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-1001
 func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
+	if c.held(ctx) {
+		return Capture{}, false
+	}
 	s, gen := c.wanted()
 	committed, wasRunning := false, c.running
 	if need := c.inst.RecordNeed(); gen != c.gen || need != c.need || c.replace || c.img.again.Swap(false) {
@@ -780,6 +787,7 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 		s.Channels[ch] = got
 	}
 	req := c.request(s)
+	req.Trigger = new(s.WantedSpec()) // planned before it is programmed: not the one wanted by then
 	plan, err := c.b.Planner().Plan(req)
 	if err != nil {
 		return s, err
@@ -908,6 +916,25 @@ func (c *HALCycle) stopArmed() {
 	if c.b.Acquirer().State() == hal.Armed {
 		_ = c.b.Acquirer().Stop()
 	}
+}
+
+// held waits up to IdleWait for HALConfig.Hold and reports that it still
+// holds the captures.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-089
+func (c *HALCycle) held(ctx context.Context) bool {
+	if c.cfg.Hold == nil {
+		return false
+	}
+	t := time.NewTimer(c.cfg.IdleWait)
+	defer t.Stop()
+	select {
+	case <-c.cfg.Hold:
+		c.cfg.Hold = nil
+		return false
+	case <-ctx.Done():
+	case <-t.C:
+	}
+	return true
 }
 
 // idle waits IdleWait or until ctx ends.

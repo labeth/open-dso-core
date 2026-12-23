@@ -288,9 +288,10 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		h.snap = env.Model.Snapshot
 	}
 	var loop *engine.Loop
+	restored := make(chan struct{}) // closed once the setup is restored: the first capture is of it
 	loopDone := make(chan struct{}) // closed when the HAL owner loop has ended
 	if o.Owner == nil {
-		loop, env.cycle = engine.NewHALLoop(engine.HALConfig{Board: b, Instrument: env.Model, Logf: logf, Publish: o.Publish, Mask: env.Mask, Bode: env.Bode})
+		loop, env.cycle = engine.NewHALLoop(engine.HALConfig{Board: b, Instrument: env.Model, Logf: logf, Publish: o.Publish, Mask: env.Mask, Bode: env.Bode, Hold: restored})
 		// The heartbeat is the cycle's: its passes, its waits' polls and
 		// the steps of its LONG work, so a stream, an image load or a long
 		// NORMAL wait beats while it progresses, and a wedge does not.
@@ -341,6 +342,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	// The setup: restored now that every owner it reaches is up, then
 	// saved on change and kept in the setup memory.
 	saver := restoreSettings(env, o.Settings)
+	close(restored)
 	if saver != nil {
 		loops.Go(func() { saver.Run(stop) })
 	}
@@ -353,7 +355,11 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		if err != nil {
 			return err
 		}
-		ws := webserver.New(sc, append(slices.Clip(o.WebOptions), webserver.WithPanelProof(env.display.panelProof))...)
+		opts := append(slices.Clip(o.WebOptions), webserver.WithPanelProof(env.display.panelProof))
+		if env.Model != nil {
+			opts = append(opts, webserver.WithFalseTriggers(env.Model.FalseTriggers))
+		}
+		ws := webserver.New(sc, opts...)
 		env.Web = ws
 		env.display.web.Store(ws)
 		if o.Serve != nil {

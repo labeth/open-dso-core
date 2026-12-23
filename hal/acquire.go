@@ -29,6 +29,11 @@ type Request struct {
 	// the record is captured and read sooner; one that does not keeps its
 	// record. 0: the board's record.
 	ScreenSamples int
+	// Trigger is the trigger committed with this plan: the owner plans
+	// before it programs it, and a board whose plan depends on what the
+	// trigger reads must not ask another's. nil: the plan is not (yet)
+	// being committed. The plan does not keep it.
+	Trigger *TriggerSpec
 }
 
 // Feature names a core consumer and the content it accepts, so the engine
@@ -64,8 +69,12 @@ type Plan struct {
 	ETSFactor  int        // equivalent-time interleave; 1 = real time
 	Segments   int
 	WinSamples int // acquired samples spanning the screen's divisions
-	Precision  PrecisionSpec
-	Note       string // why the plan differs from the request, for the user
+	// IndexStep is the samples between the places this plan's trigger index
+	// can name, 0 for Profile.TriggerIndex's: a mode of twice the rate has
+	// twice the samples in a record word.
+	IndexStep int
+	Precision PrecisionSpec
+	Note      string // why the plan differs from the request, for the user
 }
 
 // PrecisionSpec is a finer conditioned word stream the board computes beside

@@ -3,13 +3,20 @@ package scopeapp
 import (
 	"bytes"
 	"context"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/halfake"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/settings"
+	"github.com/labeth/open-dso-core/uimodel/panel"
 )
 
 // defaults is a HAL scope's power-on state: every channel on at 1 V/div,
@@ -103,6 +110,71 @@ func TestRunRestoresTheSetupAcrossARestart(t *testing.T) {
 	})
 	if env.Setups == nil {
 		t.Fatal("no setup memory")
+	}
+}
+
+// The first capture is of the restored setup: one of the power-on settings,
+// made while the setup is still being put back, is nobody's. The heartbeat
+// goes on meanwhile. The false triggers' route is served.
+// TRLC-LINKS: REQ-DSO-295, REQ-DSO-089, REQ-DSO-294, REQ-DSO-161
+func TestNoCaptureBeforeTheSetupIsRestored(t *testing.T) {
+	b := halfake.New(halfake.Config{})
+	env, stop := run(t, b)
+	tdiv := 0.0
+	for _, v := range b.Profile().Timebase.TdivS {
+		if v != env.Model.State().TimeDivS {
+			tdiv = v
+		}
+	}
+	_ = env.Model.Change(func(st *instrument.State) error { st.TimeDivS = tdiv; return nil })
+	stop()
+
+	var mu sync.Mutex
+	var seen []float64
+	var beats uint64
+	ctx, cancel := context.WithCancel(t.Context())
+	envc, webc, done := make(chan *Env, 1), make(chan http.Handler, 1), make(chan error, 1)
+	go func() {
+		done <- Run(ctx, b, Options{
+			Logf: t.Logf, Product: "test", Defaults: defaults,
+			Publish: func(f *sample.Frame) {
+				mu.Lock()
+				seen = append(seen, f.SampleS*float64(f.WinPoints))
+				mu.Unlock()
+			},
+			UI: func(env *Env) (*panel.Controller, error) { // a slow start
+				b0 := env.cycle.Beats()
+				time.Sleep(300 * time.Millisecond)
+				beats = env.cycle.Beats() - b0
+				s := env.HALScope
+				return panel.New(s.Engine(), s.Analog(), s.Levels(), s.Hardware(), s.Tdivs(), env.Model.State().TimeDivS, env.Logf), nil
+			},
+			Started: func(e *Env) { envc <- e },
+			Serve:   func(h http.Handler) { webc <- h },
+		})
+	}()
+	web := <-webc
+	<-envc
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	waitFor(t, "frame", func() bool { mu.Lock(); defer mu.Unlock(); return len(seen) > 0 })
+	mu.Lock()
+	first := seen[0]
+	mu.Unlock()
+	if math.Abs(first-10*tdiv) > tdiv/10 {
+		t.Errorf("the first capture spans %g s, want the restored setup's %g", first, 10*tdiv)
+	}
+	if beats == 0 {
+		t.Error("no heartbeat while the captures are held")
+	}
+	rec := httptest.NewRecorder()
+	web.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/debug/triggers", nil))
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Errorf("/debug/triggers: %d %s", rec.Code, rec.Body)
 	}
 }
 
