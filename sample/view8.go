@@ -6,6 +6,17 @@ import "sync"
 // as they are, centred at Mid8.
 var Format8 = CodeFormat{Bits: 8, Storage: U8, Min: 0, Max: 255, Mid: Mid8}
 
+// on8 is format f on the 8-bit view: Format8 with the converter's own ends, so
+// that a reader of the view still sees where the converter clips.
+// TRLC-LINKS: REQ-DSO-1003
+func (f CodeFormat) on8() CodeFormat {
+	o := Format8
+	if f.Max > f.Min {
+		o.Min, o.Max = uint32(f.Code8(f.Min)), uint32(f.Code8(f.Max))
+	}
+	return o
+}
+
 // placed reports whether f's traces sit at their channel's index, or name
 // no distinct channels to place by (traces that all say channel 0).
 // TRLC-LINKS: REQ-DSO-1003
@@ -107,7 +118,7 @@ func (t *Trace) trace8() Trace {
 	if t.Held != nil {
 		o.Held = append([]bool(nil), t.Held...)
 	}
-	o.CodesPerDiv, o.Format = t.CodesPerDiv8(), Format8
+	o.CodesPerDiv, o.Format = t.CodesPerDiv8(), t.Format.on8()
 	return o
 }
 

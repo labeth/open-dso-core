@@ -242,7 +242,7 @@ func (fr frames) FrameV2(q webserver.FrameQueryV2, dst *wire.Frame) {
 			if q.Raw || f.Content == sample.PeakPairs {
 				continue
 			}
-			tr.Clip = measure.Clipped(t.View8())
+			tr.Clip = measure.ClippedIn(t.View8(), t.Format)
 			tr.Meas = traceMeas(f, t, cpl)
 		}
 	})
@@ -453,8 +453,8 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		v := shape.MeasVal{
 			M1:    measure.ComputeAcquisition(c1[a:b], qa(f.Precision(0)), vpc[0], moff[0], f.SampleS, cpl[0], f.Cond.Guard),
 			M2:    measure.ComputeAcquisition(c2[a:b], qa(f.Precision(1)), vpc[1], moff[1], f.SampleS, cpl[1], f.Cond.Guard),
-			Clip1: measure.Clipped(f.Codes8(0)[:f.Len()]), // raw rail state (pre-coupling)
-			Clip2: measure.Clipped(f.Codes8(1)[:f.Len()]),
+			Clip1: measure.ClippedIn(f.Codes8(0)[:f.Len()], f.Traces[0].Format), // raw rail state (pre-coupling)
+			Clip2: measure.ClippedIn(f.Codes8(1)[:f.Len()], f.Traces[1].Format),
 			Seq:   f.Seq, EdgeRead: engine.EdgeRead(f),
 		}
 		if f.Content == sample.PeakPairs {
