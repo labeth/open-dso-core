@@ -558,21 +558,30 @@ func buildUI(env *Env, o Options) error {
 		pc.SetBootTarget(bt) // the SYS sheet's Next boot row
 	}
 	spec := env.Board.Profile().Display
-	if spec.W > 0 && spec.H > 0 {
-		m := metricsFor(spec)
-		pc.SetScreen(m.W, m.H)
-		if panel.TouchFirst(env.Board.Profile()) {
-			var opt panel.HDOptions
-			if o.Touch != nil {
-				opt = o.Touch(env)
-			}
-			hd, err := pc.EnableHD(opt) // before the panel runs
-			if err != nil {
-				return fmt.Errorf("scopeapp: %w", err)
-			}
-			env.HD = hd
-		}
+	if spec.W <= 0 || spec.H <= 0 {
+		return nil
 	}
+	m := metricsFor(spec)
+	pc.SetScreen(m.W, m.H)
+	return enableTouch(env, o)
+}
+
+// enableTouch gives a scope with a touch screen and no F-keys its touch
+// layout, before the panel runs.
+// TRLC-LINKS: REQ-DSO-401
+func enableTouch(env *Env, o Options) error {
+	if !panel.TouchFirst(env.Board.Profile()) {
+		return nil
+	}
+	var opt panel.HDOptions
+	if o.Touch != nil {
+		opt = o.Touch(env)
+	}
+	hd, err := env.UI.EnableHD(opt)
+	if err != nil {
+		return fmt.Errorf("scopeapp: %w", err)
+	}
+	env.HD = hd
 	return nil
 }
 

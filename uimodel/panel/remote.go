@@ -960,11 +960,7 @@ const maxRemoteSteps = 1 << 16
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-220
 func (c *Controller) adjustOpensMenu() bool {
 	s := c.snap()
-	switch {
-	case busPackets(&s.ui):
-		return busDecoding(s)
-	}
-	return false
+	return busPackets(&s.ui) && busDecoding(s)
 }
 
 // remoteWaits is why a remote's key or knob does not run now ("" runs it):

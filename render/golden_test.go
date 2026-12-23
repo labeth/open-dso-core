@@ -121,9 +121,6 @@ func goldenCheck(t *testing.T, name string, got []byte) {
 	rendertest.Check(t, filepath.Join("testdata", "golden", dir), base, got, rendertest.MaxDiffPixels, *updateGolden)
 }
 
-// hdPlane is the SDS800X HD's waveform plane (its board's Renderer.Area).
-var hdPlane = image.Rect(19, 50, 1019, 530)
-
 // The instrument frame's scenes (open-dso/docs/ux): the design's states
 // and every workspace on the 800×480 RGB565 panel of the SDS1000CML+ and
 // the SDS1000DL+, in the look those start in and in Leaf, Night and Standard,

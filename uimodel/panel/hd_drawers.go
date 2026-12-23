@@ -549,7 +549,7 @@ type hdOptsKey struct {
 	mathCh                                                            [2]int
 	tolCpd                                                            float64
 	srActive, noMeas, maskBusy, maskSet, stacking, streams, detecting bool
-	hardcopy, zoomed, mathOn, curOn, frame, serial                    bool
+	hardcopy, zoomed, mathOn, curOn, serial                           bool
 	refHas                                                            [2]bool
 	slots                                                             [setupSlots + 1]bool
 	on                                                                [maxChans]bool

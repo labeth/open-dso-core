@@ -356,14 +356,6 @@ func (c *Controller) matchDelete() {
 	c.mu.Unlock()
 }
 
-// matchClear empties the pattern (the factory value: any byte).
-// TRLC-LINKS: REQ-DSO-013
-func (c *Controller) matchClear() {
-	c.mu.Lock()
-	c.kb.toks, c.kb.cur, c.kb.typing, c.kb.msg = nil, 0, false, ""
-	c.mu.Unlock()
-}
-
 // matchOK sets the match, arms the serial trigger on it as the byte picker
 // does, and returns to the sheet. With no bus to arm it on the match is kept
 // and the notice says it is not armed.
