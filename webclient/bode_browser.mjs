@@ -35,8 +35,10 @@ run(async (t) => {
   await po.click("bodeArm");
   t.ok(await po.hasClass("bodeArm", "on"), "bodeArm goes active on click");
   t.ok((await po.text("bodeArm")) === "Stop", "bodeArm label becomes Stop");
-  // a status read before the click must not undo it
-  t.ok(await page.evaluate(() => { const was = st.bode_mode; bode.pending = { armed: true, until: Infinity }; st.bode_mode = 0; bodeFollow(); st.bode_mode = was;
+  // a status read before the click must not undo it; the click's own pending
+  // state is put back: one without an end, left in place, would keep the page
+  // from ever following the scope
+  t.ok(await page.evaluate(() => { const was = st.bode_mode, real = bode.pending; bode.pending = { armed: true, until: Infinity }; st.bode_mode = 0; bodeFollow(); st.bode_mode = was; bode.pending = real;
     return bode.armed && $("bodeArm").textContent === "Stop"; }), "a stale status does not undo the click");
   await t.until(() => bodeModePost, "ARM posts bodemode", 2000);
   t.ok(bodeModePost && bodeModePost.value === 1, "ARM posts bodemode value=1");

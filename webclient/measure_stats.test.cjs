@@ -26,4 +26,16 @@ for (const f of feed) { c.frame = f; c.measAccumulate(); }
 assert.equal(c.count("1:Vpp"), 4, 'each reading once');
 assert.equal(c.count("1:Rise"), 3, 'each edge read once, and the raw frame\'s own');
 assert.equal(c.count("1:Freq"), 3, 'the timing the windows gave, once a read');
+// a change that alters the readings is said for a while, however fast the
+// captures come: by their number alone the note was gone before the table's
+// next drawing (REQ-DSO-312: a new population, said so)
+let now = 10000;
+c.performance = { now: () => now };
+assert.equal(c.measNote(), "", 'nothing changed yet');
+c.st = { tdiv_s: 1e-4 };
+for (let k = 0; k < 20; k++) { c.frame = { seq: 10 + k, meas_seq: 10 + k, m1: m(25e-9) }; c.measAccumulate(); now += 10; }
+assert.equal(c.count("1:Vpp"), 20, 'counted from zero');
+assert.equal(c.measNote(), "settings changed", 'still said after 20 captures in 0.2 s');
+now += 4000;
+assert.equal(c.measNote(), "", 'and gone after 4 s');
 console.log('ALL PASS');

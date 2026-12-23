@@ -35,16 +35,28 @@ run(async (t) => {
   // TRLC-LINKS: REQ-DSO-217
   const count = async () => +(await stat("1:Freq")).td[5];
   await t.until(async () => (await count()) > n1, "N keeps counting", 3000);
+  // a restart makes the readings' statistics anew: the count is no sign of it,
+  // as a fast host passes the old one again before the next look
+  // TRLC-LINKS: REQ-DSO-312
+  const keep = () => page.evaluate(() => { window.oldStat = measStats.get("1:Freq"); });
+  // TRLC-LINKS: REQ-DSO-312
+  const anew = () => page.evaluate(() => measStats.get("1:Freq") !== window.oldStat);
+  // TRLC-LINKS: REQ-DSO-312
+  const said = async (why) => (await po.text("measSub")).startsWith("New population: " + why);
+  await keep();
   await page.click("#statsReset");
-  await t.until(async () => +(await stat("1:Freq")).td[5] < n1, "Reset restarts the statistics", 2000);
+  await t.until(anew, "Reset restarts the statistics", 2000);
+  t.ok(await said("reset"), "…and says so");
   await t.until(async () => (await count()) >= 1, "…which count again from there", 3000);
   // a scale change restarts them too: those captures do not belong together
   await t.until(async () => (await count()) >= 3, "…and on", 5000);
-  const n3 = +(await stat("1:Freq")).td[5];
+  await keep();
   await page.click("#vdiv1Dn");
-  await t.until(async () => +(await stat("1:Freq")).td[5] < n3, "a V/div change restarts the statistics", 3000);
+  await t.until(anew, "a V/div change restarts the statistics", 3000);
+  await t.until(() => said("settings changed"), "…and says so", 2000);
+  await keep();
   await page.click("#vdiv1Up");
-  await po.wait(1000); // that change restarts them again
+  await t.until(anew, "…and the change back again", 3000);
   // as on the scope, they count only while MEASURE is shown (not every
   // workspace's captures: the FFT's are filtered frames)
   const r0 = +(await stat("1:Freq")).td[5];
