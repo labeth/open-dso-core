@@ -198,12 +198,20 @@ func buck(change ...func(v *touchui.View)) (*touchui.View, *sample.Frame) {
 	return &v, hdBuckFrame()
 }
 
-// open opens a drawer; its rows are slice 8's.
+// open opens a drawer with its rows in the view's state.
 // TRLC-LINKS: REQ-DSO-401
 func open(id, title, colour string, page, pages int) func(v *touchui.View) {
 	return func(v *touchui.View) {
 		v.State.Drawer = true
-		v.Drawer = touchui.Drawer{ID: id, Title: title, Colour: colour, Page: page, Pages: pages}
+		v.Drawer = touchui.Drawer{ID: id, Title: title, Colour: colour, Page: page, Pages: pages, Rows: hdRowsOf(v, id, page)}
+		switch id {
+		case "ch1", "readings.1":
+			v.Drawer.Badge = "1"
+		case "trigger":
+			v.Drawer.Badge = strconv.Itoa(v.Trigger.Source + 1)
+		case "trig.type", "math", "reference", "setups", "cursors":
+			v.Drawer.Sub = true
+		}
 	}
 }
 
@@ -365,6 +373,27 @@ func hdNoBus(v *touchui.View) {
 	v.Trigger.Type, v.Trigger.Icon, v.Trigger.Mode = "Edge", "edge.fall", "Auto"
 }
 
+// hdProto is a bus set up that has not heard anything yet.
+// TRLC-LINKS: REQ-DSO-401
+func hdProto(name string) func(v *touchui.View) {
+	return func(v *touchui.View) { v.Bus = touchui.BusList{Protocol: name} }
+}
+
+// hdSteps are the steps of picture 06.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
+func hdSteps(v *touchui.View) {
+	v.Undo = touchui.UndoList{
+		Undone: []touchui.UndoStep{{Name: "Time/div", From: "10.0 µs", To: "5.00 µs"}},
+		Done: []touchui.UndoStep{
+			{Name: "CH2 position", From: "−5.00 V", To: "−3.00 V"},
+			{Name: "Trigger level", From: "2.50 V", To: "6.00 V"},
+			{Name: "CH1 scale", From: "2.00 V", To: "5.00 V"},
+			{Name: "Mask cleared"},
+			{Name: "Auto setup", To: "38 settings"},
+		},
+	}
+}
+
 // ---- the other workspaces ----
 
 // work goes to a workspace.
@@ -490,35 +519,35 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	pulse := func(v *touchui.View) {
 		v.Trigger.Type, v.Trigger.Mode, v.Trigger.Icon = "Pulse width", "Normal", "pulse.rise"
 	}
-	tools := func(id, title string) func(*touchui.View) { return open(id, title, "", 1, 1) }
+	tools := func(id, title string) func(*touchui.View) { return open(id, title, "chosen", 1, 1) }
 
 	add("01_scope")(buck())
 	add("02_drag")(buck(hdDrag))
 	add("03_channel")(buck(ch1(1)))
-	add("04_keypad")(buck(ch1(1)))
-	add("05_readings")(buck(open("readings.1", "Readings 1", "c1", 1, 4)))
-	add("06_undo")(buck(tools("undo", "Undo")))
+	add("04_keypad")(buck(hdPad(hdScalePad, "2.5")))
+	add("05_readings")(buck(open("readings.1", "Readings", "c1", 1, 4)))
+	add("06_undo")(buck(hdSteps, tools("undo", "Undo")))
 	add("07_trigger")(buck(trig(1)))
-	add("08_trigger_type")(buck(open("trig.type", "Type", "trigger", 1, 2)))
-	add("09_pulse")(buck(trig(1), pulse))
-	add("10_pulse2")(buck(trig(2), pulse))
-	add("11_time")(buck(tools("time", "Time")))
-	add("12_delay")(buck(tools("time", "Time")))
-	add("13_acquire")(buck(tools("acquire", "Acquire")))
-	add("14_tools")(buck(tools("tools", "Tools")))
+	add("08_trigger_type")(buck(open("trig.type", "Trigger type", "trigger", 1, 1)))
+	add("09_pulse")(buck(pulse, trig(1)))
+	add("10_pulse2")(buck(pulse, trig(2)))
+	add("11_time")(buck(tools("time", "Time and delay")))
+	add("12_delay")(buck(hdPad(hdDelayPad, "230")))
+	add("13_acquire")(buck(open("acquire", "Acquire", "chosen", 1, 3)))
+	add("14_tools")(buck(open("tools", "Tools", "chosen", 1, 2)))
 	add("15_math")(buck(hdOnly(0, 1), hdMaths, open("math", "Math", "math", 1, 1)))
 	add("16_reference")(buck(hdOnly(0, 1), hdReference, open("reference", "Reference", "ref", 1, 1)))
 	add("17_bus")(bus())
 	add("18_bus_error")(bus(hdNotice(touchui.Notice{ID: "offer", Line1: "Trigger is set", Line2: "Tap to run and wait", Act: "run"})))
-	add("19_bus_i2c")(bus(open("bus", "Bus", "bus", 1, 1)))
-	add("20_bus_spi")(bus(hdNoBus, open("bus", "Bus", "bus", 1, 1)))
-	add("21_bus_uart")(bus(hdNoBus, open("bus", "Bus", "bus", 1, 1)))
-	add("22_bus_none")(bus(hdNoBus, open("bus", "Bus", "bus", 1, 1)))
+	add("19_bus_i2c")(bus(open("bus", "Bus", "bus", 1, 4)))
+	add("20_bus_spi")(bus(hdNoBus, hdProto("SPI"), open("bus", "Bus", "bus", 1, 4)))
+	add("21_bus_uart")(bus(hdNoBus, hdProto("UART"), open("bus", "Bus", "bus", 1, 4)))
+	add("22_bus_none")(bus(hdNoBus, open("bus", "Bus", "bus", 1, 4)))
 	add("23_measure")(buck(work(touchui.Measure)))
-	add("24_fft")(buck(hdMarker, open("fft", "FFT", "c1", 1, 1)))
-	add("25_mask_none")(buck(hdOnly(0), hdMask(touchui.MaskNone, 0, 0), open("mask", "Mask", "c1", 1, 1)))
-	add("26_mask_run")(buck(hdOnly(0), hdMask(touchui.MaskTesting, 12804, 0), open("mask", "Mask", "c1", 1, 1)))
-	add("27_mask_fail")(buck(hdOnly(0), hdMask(touchui.MaskFailed, 12806, 1), open("mask", "Mask", "c1", 1, 1)))
+	add("24_fft")(buck(hdMarker, open("fft", "FFT", "chosen", 1, 1)))
+	add("25_mask_none")(buck(hdOnly(0), hdMask(touchui.MaskNone, 0, 0), open("mask", "Mask", "chosen", 1, 2)))
+	add("26_mask_run")(buck(hdOnly(0), hdMask(touchui.MaskTesting, 12804, 0), open("mask", "Mask", "chosen", 1, 2)))
+	add("27_mask_fail")(buck(hdOnly(0), hdMask(touchui.MaskFailed, 12806, 1), open("mask", "Mask", "chosen", 1, 2)))
 	add("28_zoom")(buck(hdZoom))
 	add("29_cursors")(buck(hdCursors, tools("cursors", "Cursors")))
 	add("30_cursors_closed")(buck(hdCursors))
@@ -528,12 +557,14 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	add("34_busy")(buck(hdBusy))
 	add("35_error")(hdClipped())
 	add("36_channel2")(buck(ch1(2)))
-	add("37_measure_add")(buck(work(touchui.Measure), open("readings.1", "Readings 1", "c1", 1, 4)))
-	add("38_setups")(buck(tools("setups", "Setups")))
+	add("37_measure_add")(buck(work(touchui.Measure), open("readings.1", "Readings", "c1", 1, 4)))
+	add("38_setups")(buck(open("setups", "Setups", "chosen", 1, 4)))
 	add("39_saved")(buck(hdNotice(touchui.Notice{ID: "saved", Line1: "Picture saved", Line2: "USB stick, SDS00012.png"})))
-	add("40_mask_build")(buck(hdOnly(0), hdMask(touchui.MaskBuilding, 0, 0), open("mask", "Mask", "c1", 1, 1)))
+	add("40_mask_build")(buck(hdOnly(0), hdMask(touchui.MaskBuilding, 0, 0), open("mask", "Mask", "chosen", 2, 2)))
 	add("41_errors_only")(bus(func(v *touchui.View) { v.Bus.ErrorsOnly = true }))
-	add("42_cursors_rest")(buck(hdCursors, tools("cursors", "Cursors"), func(v *touchui.View) { v.Marks[1].Active = false }))
+	add("42_cursors_rest")(buck(hdCursors, func(v *touchui.View) { v.Marks[1].Active = false }, tools("cursors", "Cursors")))
+	add("keypad_refused")(buck(hdPad(hdScalePad, "230V")))
+	add("trigger_2")(buck(trig(2)))
 	add("fallback_still")(buck(ch1(1), hdStill(false)))
 	add("fallback_still_panned")(buck(ch1(1), hdStill(true)))
 	add("fallback_squeezed")(buck(ch1(1), func(v *touchui.View) { v.State.Board = touchui.Board{FastTraces: true} }))

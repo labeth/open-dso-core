@@ -39,6 +39,7 @@ const (
 	hdCtrl
 	hdChosen
 	hdChosenInk
+	hdAction
 	hdBadgeInk
 	hdAccent
 	hdAccentInk
@@ -65,7 +66,7 @@ const (
 // hdTokNames are the tokens' names.
 var hdTokNames = [hdToks]string{
 	hdFg: "fg", hdDim: "dim", hdHair: "lcd-line", hdHead: "head", hdDock: "dock", hdDrawerBg: "drawer", hdPlotBg: "plot", hdCtrl: "ctrl",
-	hdChosen: "chosen", hdChosenInk: "chosen-ink", hdBadgeInk: "badge-ink", hdAccent: "accent", hdAccentInk: "accent-ink",
+	hdChosen: "chosen", hdChosenInk: "chosen-ink", hdAction: "action", hdBadgeInk: "badge-ink", hdAccent: "accent", hdAccentInk: "accent-ink",
 	hdErrText: "err-text", hdDangerBg: "danger-bg", hdDangerFg: "danger-fg", hdStaleInk: "stale", hdOffInk: "off", hdEmpty: "slot-empty",
 	hdTrig: "trigger", hdTrigLine: "trig-level", hdGrid: "grid", hdGridCross: "grid-minor", hdAxis: "axis", hdRulerInk: "ruler",
 	hdCh: "c1", "c2", "c3", "c4",
@@ -197,6 +198,7 @@ func (d *HD) RenderHD(sf Canvas, f *sample.Frame, v *touchui.View, live bool) {
 	} else {
 		d.head()
 		d.dock()
+		d.drawer()
 	}
 	d.notice()
 	d.lit()

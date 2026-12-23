@@ -119,6 +119,10 @@ func (s *hdSeen) faults() (out []string) {
 				if m.Kind == "tag" && m.R.Overlaps(t.Ink) && !onTag(t.Ink) {
 					say("%q lies under a tag at %v", t.S, m.R)
 				}
+			case "button", "chosen", "display": // they hold their words whole
+				if t.Ink.Overlaps(m.R) && !t.Ink.In(m.R) {
+					say("%q at %v leaves the %s %v", t.S, t.Ink, m.Kind, m.R)
+				}
 			default:
 				if x := t.Ink.Intersect(m.R); !x.Empty() && (!onTag(t.Ink) || m.Kind != "knob") {
 					say("%q lies on %s by %v", t.S, m.Kind, x)
@@ -736,7 +740,7 @@ func TestHDTargets(t *testing.T) {
 			default:
 				t.Errorf("%s: %s has area %d", name, g.ID, g.Area)
 			}
-			if g.Area == gesture.Grip && g.ID != touchui.TargetList { // a list is dragged too, and has no mark
+			if g.Area == gesture.Grip && g.ID != touchui.TargetList && !g.R.In(p.fr.Drawer) { // a list and a drawer's values are dragged too, and have no mark
 				got = append(got, touchui.Grip{ID: g.ID, R: g.R})
 			}
 			for _, o := range l[:i] {
