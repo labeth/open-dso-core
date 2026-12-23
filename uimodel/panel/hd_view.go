@@ -78,8 +78,9 @@ type hdFill struct {
 	v       *touchui.View
 	f       *sample.Frame // the record on the 8-bit view, nil none
 	g       geom
-	key     frameKey // the record's
-	anaKey  frameKey // the record OnFrame analysed last
+	key     frameKey  // the record's
+	anaKey  frameKey  // the record OnFrame analysed last
+	anaAt   time.Time // when it did
 	shape   rowShape
 	optsKey hdOptsKey
 	def     *hdDrawerDef
@@ -111,7 +112,6 @@ type hdCache struct {
 	nearStep  int        // the window about it, as it is shown: its width, and its place from the packet's middle
 	nearPan   float64
 	spec      hdLevels32
-	late      hdSpecSince
 	mask      hdMaskBand
 	edge      hdEdgeSeen
 	bars      []hdBar
@@ -330,8 +330,8 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 func (h *hdFill) analysis() {
 	h.c.amu.Lock()
 	defer h.c.amu.Unlock()
-	if h.anaKey = h.c.ana.key; h.v.State.Workspace == touchui.Bus {
-		h.anaKey = h.c.ana.busKey
+	if h.anaKey, h.anaAt = h.c.ana.key, h.c.ana.at; h.v.State.Workspace == touchui.Bus {
+		h.anaKey, h.anaAt = h.c.ana.busKey, h.c.ana.busAt
 	}
 	if h.f == nil {
 		h.anaKey = h.key
@@ -545,11 +545,15 @@ func (h *hdFill) at() float64 {
 // edge is the sample the time zero stands on: the record's trigger, its
 // middle when it has none, as the traces are drawn.
 // TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) edge() float64 {
-	if h.g.edgeX < 0 {
-		return float64(h.g.valid) / 2
+func (h *hdFill) edge() float64 { return h.g.edge() }
+
+// edge is the sample the time zero stands on.
+// TRLC-LINKS: REQ-DSO-403
+func (g *geom) edge() float64 {
+	if g.edgeX < 0 {
+		return float64(g.valid) / 2
 	}
-	return h.g.edgeX
+	return g.edgeX
 }
 
 // part is sample x as a part of the record.

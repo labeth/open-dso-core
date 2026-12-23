@@ -115,6 +115,17 @@ func same(a, b touchui.Value) bool {
 	return a == b
 }
 
+// analysedID reports a figure of OnFrame's analysis.
+// TRLC-LINKS: REQ-DSO-403
+func analysedID(id string) bool {
+	for _, p := range hdStatIDs {
+		if strings.HasSuffix(id, p) {
+			return true
+		}
+	}
+	return strings.HasPrefix(id, "fft.") || strings.HasPrefix(id, "bus.")
+}
+
 // checkView holds the rules that every view keeps: T3, T4, T7, T10, unique
 // marks and results.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-408
@@ -131,7 +142,7 @@ func checkView(t *testing.T, name string, v *touchui.View) {
 			if x.Why != "" && !math.IsNaN(x.V) {
 				t.Errorf("%s: %s has the number %g beside its reason %q (T10)", name, id, x.V, x.Why)
 			}
-			if x.Seq != v.Seq && !x.Stale && !strings.HasPrefix(id, "fft.") { // of those TestHDSpectrumIsLate
+			if x.Seq != v.Seq && !x.Stale && !analysedID(id) { // those have hdOldAfter: TestHDSpectrumIsLate and others
 				t.Errorf("%s: %s is of record %d, drawn is %d, and is not marked (T4)", name, id, x.Seq, v.Seq)
 			}
 			if x.Digits <= 0 {
@@ -767,7 +778,8 @@ func TestHDListTimesStandStill(t *testing.T) {
 }
 
 // A list that stands on packets of an older record gives them no time on the
-// drawn one, and marks what it has as old.
+// drawn one after a second, and marks what it has as old. For the moment until
+// the analysis of the drawn one it does neither: that would flicker.
 // TRLC-LINKS: REQ-DSO-403
 func TestHDOldAnalysisIsMarked(t *testing.T) {
 	r := newHDRig(t)
@@ -780,6 +792,12 @@ func TestHDOldAnalysisIsMarked(t *testing.T) {
 	r.u.Frame = next
 	r.c.HDView(&r.v, &r.u)
 	checkView(t, "behind", &r.v)
+	if x := r.v.Bus.Rows[0]; x.At.Stale || x.At.Why != "" {
+		t.Errorf("a moment behind: %+v", x)
+	}
+	r.clk.advance(hdOldAfter)
+	r.c.HDView(&r.v, &r.u)
+	checkView(t, "old", &r.v)
 	if len(r.v.Bus.Rows) == 0 {
 		t.Fatal("no packets")
 	}
@@ -1320,7 +1338,6 @@ func TestHDKeptFiguresAreTheFigures(t *testing.T) {
 		var v2 touchui.View
 		k, k2 := &r.u.cache.spec, &u2.cache.spec // the spectrum's top is the one before while it is right
 		k2.ch, k2.vpc, k2.top, k2.levels = k.ch, k.vpc, k.top, slices.Clone(k.levels)
-		u2.cache.late = r.u.cache.late
 		r.c.HDView(&v2, &u2)
 		for k := range v2.Measure.Rows { // the bars are of the views before
 			v2.Measure.Rows[k].Bars = r.v.Measure.Rows[k].Bars

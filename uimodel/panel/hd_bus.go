@@ -57,6 +57,7 @@ type hdBusRows struct {
 	smplS    float64
 	valid    int
 	drawn    bool
+	of       geom // the record the places are of
 	rows     []touchui.BusRow
 	starts   []int // the rows' first samples, -1: not in this record
 	cells    []touchui.BusCell
@@ -138,7 +139,7 @@ func (h *hdFill) busNow() {
 	}
 	h.c.amu.Lock()
 	defer h.c.amu.Unlock()
-	h.anaKey = h.c.ana.busKey
+	h.anaKey, h.anaAt = h.c.ana.busKey, h.c.ana.busAt
 	if h.f == nil {
 		h.anaKey = h.key
 	}
@@ -168,18 +169,18 @@ func (h *hdFill) bus(a *anaState) {
 		l.key, l.made, l.rowsMade = k, true, false
 		l.facts(a, rows)
 	}
-	sel, drawn := busSelected(a, rows, partial), h.key == h.anaKey && h.f != nil
+	sel, drawn := busSelected(a, rows, partial), !h.late() && h.f != nil
 	if !l.rowsMade || l.sel != sel || l.only != b.ErrorsOnly || l.format != s.decFormat || l.edge != h.edge() ||
-		l.smplS != h.g.sampleS || l.valid != h.g.valid || l.drawn != drawn {
-		l.sel, l.only, l.format, l.edge, l.smplS, l.valid, l.drawn = sel, b.ErrorsOnly, s.decFormat, h.edge(), h.g.sampleS, h.g.valid, drawn
+		l.smplS != h.g.sampleS || l.valid != h.g.valid || l.drawn != drawn || l.of != a.busG {
+		l.sel, l.only, l.format, l.edge, l.smplS, l.valid, l.drawn, l.of = sel, b.ErrorsOnly, s.decFormat, h.edge(), h.g.sampleS, h.g.valid, drawn, a.busG
 		l.rowsMade = true
 		h.busRows(l, a, rows)
 	}
 	for i := range l.rows {
 		r := l.rows[i]
 		at, why := math.NaN(), hdNotInRecord
-		if x := l.starts[i]; x >= 0 && h.g.sampleS > 0 {
-			at, why = (float64(x)-h.edge())*h.g.sampleS, ""
+		if x := l.starts[i]; x >= 0 && a.busG.sampleS > 0 {
+			at, why = (float64(x)-a.busG.edge())*a.busG.sampleS, ""
 		}
 		r.At = h.analysed(r.At.ID, at, hdUnitS, hdDigits, why)
 		b.Rows = append(b.Rows, r)
@@ -265,7 +266,7 @@ func (h *hdFill) busRows(l *hdBusRows, a *anaState, rows []Packet) {
 		r.Cell = len(l.cells)
 		if p := l.inRecord(a, rows, i); p != nil && l.drawn && h.g.valid > 0 {
 			start = p.I0
-			r.Part = [2]float64{h.part(float64(start)), h.part(float64(start + max(p.I1-p.I0, 0) + 1))}
+			r.Part = [2]float64{h.busPart(l, start), h.busPart(l, start+max(p.I1-p.I0, 0)+1)}
 			if t := h.busCells(l, a, p, r.Error); r.Meaning[1] == "" {
 				r.Meaning[1] = t
 			}
@@ -363,6 +364,16 @@ func hdAddress(b []byte, proto string, p *Packet) []byte {
 	return hdAppendHex(b, p.Addr, 2)
 }
 
+// busPart is where sample x of the decoded record is on the drawn one, as a part
+// of it: at the same time from the trigger.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
+func (h *hdFill) busPart(l *hdBusRows, x int) float64 {
+	if l.of == h.g || !(h.g.sampleS > 0) {
+		return h.part(float64(x))
+	}
+	return h.part(h.edge() + (float64(x)-l.of.edge())*l.of.sampleS/h.g.sampleS)
+}
+
 // busCells appends the cells of packet p of the record: what the decoder read,
 // where it read it. Only a packet that the list calls faulty has a bad cell. A
 // text over cells there are already is what they mean together: it is given back
@@ -389,7 +400,7 @@ func (h *hdFill) busCells(l *hdBusRows, a *anaState, p *Packet, fault string) (m
 		if !ok {
 			continue
 		}
-		c := touchui.BusCell{Text: x.Text, Kind: kind, Part: [2]float64{h.part(float64(x.I0)), h.part(float64(x.I1 + 1))}}
+		c := touchui.BusCell{Text: x.Text, Kind: kind, Part: [2]float64{h.busPart(l, x.I0), h.busPart(l, x.I1+1)}}
 		if n := len(l.cells); n > first && kind != touchui.CellBad && c.Part[0] < l.cells[n-1].Part[0] {
 			meaning = c.Text
 			continue
@@ -716,8 +727,8 @@ func (h *hdFill) extraBus(x *touchui.Extra, a *anaState) {
 		why = "no packets"
 	}
 	k := 0
-	if r := h.u.cache.bus.rate; r > 0 && a.g.sampleS > 0 && b.Total > 0 && a.busKey == a.key {
-		x.Values[0], k = touchui.Labelled{Value: h.analysed("bus.rate", r/a.g.sampleS, "bit/s", hdDigitsSet, "")}, 1
+	if r := h.u.cache.bus.rate; r > 0 && a.busG.sampleS > 0 && b.Total > 0 && len(a.live) > 0 {
+		x.Values[0], k = touchui.Labelled{Value: h.analysed("bus.rate", r/a.busG.sampleS, "bit/s", hdDigitsSet, "")}, 1
 	}
 	x.Values[k] = touchui.Labelled{Label: "Packets", Value: h.analysed("bus.packets", float64(b.Total), "", hdDigitsCount, why)}
 	x.Values[k+1] = touchui.Labelled{Label: "Errors", Value: h.analysed("bus.errors", float64(b.Errors), "", hdDigitsCount, why)}

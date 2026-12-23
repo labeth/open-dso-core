@@ -83,6 +83,16 @@ func appendInts(b []byte, ns ...int) []byte {
 // busFrame decodes the frame and offers its packets to the held list.
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) busFrame(a *anaState, s *sv, f *sample.Frame) {
+	was := a.busKey
+	c.decodeBus(a, s, f)
+	if a.busKey != was {
+		a.busAt = s.now
+	}
+}
+
+// decodeBus is busFrame's decode.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 	if s.decProto == framecalc.ProtoOff {
 		a.res, a.resOK, a.live, a.rawKey = decode.Result{}, false, nil, ""
 		a.busKey = a.key
@@ -97,7 +107,7 @@ func (c *Controller) busFrame(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	before := a.busKey
-	a.resOK, a.busKey = a.res.OK, a.key
+	a.resOK, a.busKey, a.busG = a.res.OK, a.key, a.g
 	c.noteSPIEye(s, f)
 	touch := c.hd.Load() != nil
 	if !a.resOK {

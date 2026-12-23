@@ -152,6 +152,10 @@ func (r *hdRig) counts(name string) {
 	r.u.ErrorsOnly = false
 	v := r.fill()
 	r.agrees(name)
+	if len(want) == 0 && v.Bus.Total > 0 {
+		r.clk.advance(hdOldAfter)
+		v = r.fill()
+	}
 	if len(want) == 0 && v.Bus.Total > 0 { // nothing in this record: the last packets there were, as old ones
 		for _, x := range v.Bus.Rows {
 			if !x.At.Stale || x.Part != ([2]float64{}) {
@@ -700,11 +704,16 @@ func TestHDTextsKeepUntilTheNextPicture(t *testing.T) {
 }
 
 // A deep record's live picture is an envelope no bus is read from. The list, the
-// lane and the dock keep the last result meanwhile and say that it is old; the
-// F-key interface's readers are not touched.
+// lane and the dock keep the last result meanwhile, each packet at its time, and
+// say that it is old when no samples come for a second; the F-key interface's
+// readers are not touched.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
 func TestHDBusKeepsItsResultOnAnEnvelope(t *testing.T) {
 	r := newBusHand(t)
+	var was []float64
+	for _, x := range r.v.Bus.Rows {
+		was = append(was, x.At.V)
+	}
 	env := sample.Frame{
 		WinPoints: 8000, TriggerAt: 4000, SampleS: 1e-6, SourcePtp: 100, Content: sample.PeakPairs,
 		Snapshot: r.f.Snapshot, Status: sample.Status{Triggered: true},
@@ -712,15 +721,29 @@ func TestHDBusKeepsItsResultOnAnEnvelope(t *testing.T) {
 	}
 	r.show(&env)
 	b := &r.v.Bus
-	if b.Total != 20 || b.Errors != 4 || len(b.Rows) != 20 || r.v.Extra.Values[0].Value.V != 20 {
+	if b.Total != 20 || b.Errors != 4 || len(b.Rows) != 20 || r.v.Extra.Values[1].Value.V != 20 {
 		t.Fatalf("on an envelope: %d packets, %d errors, %q, dock %+v", b.Total, b.Errors, b.Empty, r.v.Extra.Values)
 	}
+	part := func(at float64) float64 { return (4000 + at/1e-6) / 8000 }
+	for i, x := range b.Rows {
+		if x.At.Stale || x.At.Why != "" || x.Next == x.Cell || x.At.V != was[i] || math.Abs(x.Part[0]-part(was[i])) > 1e-9 {
+			t.Fatalf("packet %d while the samples are fetched: %+v, was at %g", x.Num, x, was[i])
+		}
+	}
+	checkView(t, "envelope", &r.v)
+	r.clk.advance(hdOldAfter / 2)
+	r.show(&env)
+	if x := b.Rows[0]; x.At.Stale {
+		t.Fatal("half a second flickers")
+	}
+	r.clk.advance(hdOldAfter / 2)
+	r.show(&env)
 	for _, x := range b.Rows {
 		if !x.At.Stale || x.Part != ([2]float64{}) || x.At.Why == "" {
 			t.Fatalf("packet %d of an older record: %+v", x.Num, x)
 		}
 	}
-	checkView(t, "envelope", &r.v)
+	checkView(t, "old envelope", &r.v)
 	r.show(hdNoAnswer(3))
 	if b.Total != 15 && b.Total != 20 { // the list stands while the messages repeat
 		t.Errorf("samples again: %d packets", b.Total)

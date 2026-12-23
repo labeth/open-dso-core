@@ -6,7 +6,6 @@ import (
 	"errors"
 	"math"
 	"slices"
-	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/render"
@@ -101,10 +100,10 @@ func (h *hdFill) spectrum(a *anaState) {
 	if why == "" {
 		ax = hdFreqAxis(&a.spec, s.zoom, s.zoomOff, s.fftLog)
 	}
-	x.Span = h.spectral(hdSpan, ax.High-ax.Low, hdUnitHz, hdDigits, why)
-	x.Centre = h.spectral(hdCentre, ax.Centre(), hdUnitHz, hdDigits, why)
+	x.Span = h.analysed(hdSpan, ax.High-ax.Low, hdUnitHz, hdDigits, why)
+	x.Centre = h.analysed(hdCentre, ax.Centre(), hdUnitHz, hdDigits, why)
 	if why != "" {
-		x.Top, x.PerDiv = h.spectral("fft.top", 0, hdUnitDBV, 2, why), h.spectral("fft.division", hdSpecPerDiv, hdUnitDB, 2, "")
+		x.Top, x.PerDiv = h.analysed("fft.top", 0, hdUnitDBV, 2, why), h.analysed("fft.division", hdSpecPerDiv, hdUnitDB, 2, "")
 		return
 	}
 	l := &h.u.cache.spec
@@ -119,38 +118,10 @@ func (h *hdFill) spectrum(a *anaState) {
 		}
 		l.compute(a.specDBV)
 	}
-	x.Top, x.PerDiv = h.spectral("fft.top", l.top, hdUnitDBV, 3, ""), h.spectral("fft.division", hdSpecPerDiv, hdUnitDB, 2, "")
+	x.Top, x.PerDiv = h.analysed("fft.top", l.top, hdUnitDBV, 3, ""), h.analysed("fft.division", hdSpecPerDiv, hdUnitDB, 2, "")
 	x.Levels = append(x.Levels, l.levels...)
 	h.peaks(a)
 	h.specMarks(a, ax, l.top)
-}
-
-// hdSpecLate is how long a spectrum may be of a record before the one drawn
-// until its numbers are marked as old.
-const hdSpecLate = time.Second
-
-// spectral is analysed for the FFT. Its transform takes longer than a record,
-// so while the scope runs it is of one of the last records, as the whole
-// picture of the spectrum is: marked each time, its numbers would flicker. They
-// are old when no new spectrum has come for a second, or when the traces are.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) spectral(id string, val float64, unit string, digits int, why string) touchui.Value {
-	x := h.analysed(id, val, unit, digits, why)
-	l := &h.u.cache.late
-	if !l.made || l.key != h.anaKey {
-		*l = hdSpecSince{made: true, key: h.anaKey, since: h.s.now}
-	}
-	if x.Stale && !h.v.Run.Stale && h.s.now.Sub(l.since) < hdSpecLate {
-		x.Stale = false
-	}
-	return x
-}
-
-// hdSpecSince is since when the analysis has been that of one record.
-type hdSpecSince struct {
-	made  bool
-	key   frameKey
-	since time.Time
 }
 
 // peaks lists the peaks: harmonics by their number, others as S1, S2, and those
@@ -170,8 +141,8 @@ func (h *hdFill) peaks(a *anaState) {
 		}
 		x.Peaks = append(x.Peaks, touchui.Peak{
 			Name:      n,
-			Frequency: h.spectral(hdPeakIDs[i][0], p.Freq, hdUnitHz, hdDigitsFreq, ""),
-			Level:     h.spectral(hdPeakIDs[i][1], p.DB, hdUnitDBV, hdDigits, ""),
+			Frequency: h.analysed(hdPeakIDs[i][0], p.Freq, hdUnitHz, hdDigitsFreq, ""),
+			Level:     h.analysed(hdPeakIDs[i][1], p.DB, hdUnitDBV, hdDigits, ""),
 		})
 	}
 }
@@ -184,7 +155,7 @@ func (h *hdFill) specMarks(a *anaState, ax touchui.FreqAxis, top float64) {
 	div := func(db float64) float64 { return (db - top) / hdSpecPerDiv }
 	if f, db, row, ok := specMarker(u, a); ok {
 		m := touchui.Mark{
-			ID: touchui.GripMarker, Text: "M", Value: h.spectral("fft.marker", f, hdUnitHz, hdDigitsFreq, ""), Colour: "fft-cursor", Active: true,
+			ID: touchui.GripMarker, Text: "M", Value: h.analysed("fft.marker", f, hdUnitHz, hdDigitsFreq, ""), Colour: "fft-cursor", Active: true,
 			From: [2]float64{ax.Part(f), div(db)},
 		}
 		if row >= 0 && row < len(v.FFT.Peaks) {
@@ -195,13 +166,13 @@ func (h *hdFill) specMarks(a *anaState, ax touchui.FreqAxis, top float64) {
 	if u.specRefSet {
 		f, db := specLevel(a, u.specRef)
 		v.Marks = append(v.Marks, touchui.Mark{
-			ID: touchui.GripSecond, Text: "R", Value: h.spectral("fft.second", f, hdUnitHz, hdDigitsFreq, ""), Colour: "ref",
+			ID: touchui.GripSecond, Text: "R", Value: h.analysed("fft.second", f, hdUnitHz, hdDigitsFreq, ""), Colour: "ref",
 			From: [2]float64{ax.Part(f), div(db)},
 		})
 	}
-	v.Marks = append(v.Marks, touchui.Mark{Text: a.spec.Win.Name(), Value: h.spectral(touchui.SpecWindow, a.spec.RBWHz, hdUnitHz, hdDigits, "")})
+	v.Marks = append(v.Marks, touchui.Mark{Text: a.spec.Win.Name(), Value: h.analysed(touchui.SpecWindow, a.spec.RBWHz, hdUnitHz, hdDigits, "")})
 	if ax.Log {
-		v.Marks = append(v.Marks, touchui.Mark{Text: "Log", Value: h.spectral(touchui.SpecLog, 1, "", 1, "")})
+		v.Marks = append(v.Marks, touchui.Mark{Text: "Log", Value: h.analysed(touchui.SpecLog, 1, "", 1, "")})
 	}
 	why := ""
 	switch {
@@ -210,7 +181,7 @@ func (h *hdFill) specMarks(a *anaState, ax touchui.FreqAxis, top float64) {
 	case math.IsNaN(a.thd.Pct):
 		why = "no harmonics"
 	}
-	v.Marks = append(v.Marks, touchui.Mark{Text: "Distortion", Value: h.spectral(touchui.SpecDistortion, a.thd.Pct, "%", 3, why)})
+	v.Marks = append(v.Marks, touchui.Mark{Text: "Distortion", Value: h.analysed(touchui.SpecDistortion, a.thd.Pct, "%", 3, why)})
 }
 
 // specLevel is the level at frequency f: a peak's where one stands there, else
@@ -283,8 +254,8 @@ func (h *hdFill) extraMarker(x *touchui.Extra) {
 		if u.specRefSet {
 			at, level := specLevel(a, u.specRef)
 			x.Title = join("Marker ", hdMinus, " R")
-			x.Values[0] = touchui.Labelled{Value: h.spectral("fft.difference", f-at, hdUnitHz, hdDigits, "")}
-			x.Values[1] = touchui.Labelled{Label: "Level", Value: h.spectral("fft.difference.level", db-level, hdUnitDB, hdDigits, "")}
+			x.Values[0] = touchui.Labelled{Value: h.analysed("fft.difference", f-at, hdUnitHz, hdDigits, "")}
+			x.Values[1] = touchui.Labelled{Label: "Level", Value: h.analysed("fft.difference.level", db-level, hdUnitDB, hdDigits, "")}
 			return
 		}
 	}
@@ -294,9 +265,9 @@ func (h *hdFill) extraMarker(x *touchui.Extra) {
 	} else if why == "" {
 		relWhy = hdNoFund
 	}
-	x.Values[0] = touchui.Labelled{Value: h.spectral("fft.marker", f, hdUnitHz, hdDigitsFreq, why)}
-	x.Values[1] = touchui.Labelled{Value: h.spectral("fft.marker.level", db, hdUnitDBV, hdDigits, why)}
-	x.Values[2] = touchui.Labelled{Label: "to H1", Value: h.spectral("fft.marker.relative", rel, hdUnitDB, hdDigits, relWhy)}
+	x.Values[0] = touchui.Labelled{Value: h.analysed("fft.marker", f, hdUnitHz, hdDigitsFreq, why)}
+	x.Values[1] = touchui.Labelled{Value: h.analysed("fft.marker.level", db, hdUnitDBV, hdDigits, why)}
+	x.Values[2] = touchui.Labelled{Label: "to H1", Value: h.analysed("fft.marker.relative", rel, hdUnitDB, hdDigits, relWhy)}
 }
 
 // ---- what fingers and knobs do ----
@@ -449,7 +420,7 @@ const hdNoSpectrumOff = "There is no spectrum"
 func hdSpanStepper(h *hdFill, ct *touchui.Control) {
 	ax, ok := h.axisNow()
 	ct.Options, ct.On = nil, 0
-	ct.Value = h.spectral(hdSpan, ax.High-ax.Low, hdUnitHz, hdDigits, choose(ok, "", "no spectrum"))
+	ct.Value = h.analysed(hdSpan, ax.High-ax.Low, hdUnitHz, hdDigits, choose(ok, "", "no spectrum"))
 	if !ok {
 		ct.Off = hdNoSpectrumOff
 	}
@@ -460,7 +431,7 @@ func hdSpanStepper(h *hdFill, ct *touchui.Control) {
 func hdCentreStepper(h *hdFill, ct *touchui.Control) {
 	ax, ok := h.axisNow()
 	ct.Options, ct.On = nil, 0
-	ct.Value = h.spectral(hdCentre, ax.Centre(), hdUnitHz, hdDigits, choose(ok, "", "no spectrum"))
+	ct.Value = h.analysed(hdCentre, ax.Centre(), hdUnitHz, hdDigits, choose(ok, "", "no spectrum"))
 	switch {
 	case !ok:
 		ct.Off = hdNoSpectrumOff

@@ -41,10 +41,13 @@ type anaState struct {
 	shotFrom  frameKey
 	need      needKey
 	g         geom
+	at        time.Time // when it was analysed
 
 	// BUS
 	res      decode.Result // the frame's decode
 	busKey   frameKey      // the frame res is of: the one analysed last, or one before it (keepsBus)
+	busAt    time.Time     // when that was
+	busG     geom          // the record the places in res and live are of
 	resOK    bool
 	live     []Packet // this frame's packets (complete and cut)
 	list     PacketList
@@ -218,7 +221,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 		c.amu.Unlock() // another render path (a screenshot) analysed it meanwhile
 		return
 	}
-	a.key, a.need = k, need
+	a.key, a.need, a.at = k, need, s.now
 	a.g = geom{
 		valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS,
 		peak: f.Content == sample.PeakPairs, captureS: f.CaptureS,

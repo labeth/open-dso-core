@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
@@ -340,15 +341,30 @@ func (h *hdFill) measured(id string, val float64, unit string, digits int, why s
 }
 
 // analysed is measured for a figure of OnFrame's analysis (a decode, a
-// spectrum, statistics): it belongs to the record analysed last, and is old
-// when that is not the one drawn.
+// spectrum, statistics): it belongs to the record analysed last. The next
+// record may be drawn before its analysis, or be one that no bus can be read
+// from while its samples are fetched: marked each time, the figures would
+// flicker. They are old when no analysis has come for a second, or when the
+// traces are.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) analysed(id string, val float64, unit string, digits int, why string) touchui.Value {
 	x := h.measured(id, val, unit, digits, why)
 	if h.anaKey != h.key {
-		x.Seq, x.Stale = h.anaKey.seq, true
+		x.Seq = h.anaKey.seq
+		x.Stale = x.Stale || h.late()
 	}
 	return x
+}
+
+// hdOldAfter is how long an analysis may be of a record before the one drawn until
+// its figures are marked as old.
+const hdOldAfter = time.Second
+
+// late reports an analysis that is of another record than the drawn one and has
+// not moved on for hdOldAfter.
+// TRLC-LINKS: REQ-DSO-403
+func (h *hdFill) late() bool {
+	return h.anaKey != h.key && h.s.now.Sub(h.anaAt) >= hdOldAfter
 }
 
 // setting is the value of number row r, THE value of it. A setting is not

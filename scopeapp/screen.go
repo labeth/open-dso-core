@@ -64,6 +64,9 @@ func (d *display) touch(dst render.Canvas, saved bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	d.env.Frames.WithFrame(func(f *sample.Frame) {
+		if f != nil {
+			d.env.UI.OnFrame(f) // the screen's loop may not have seen it yet: its figures are of this record
+		}
 		if saved {
 			d.env.HD.PrintView(&k.view, f)
 		} else {
