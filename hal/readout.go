@@ -74,9 +74,13 @@ type Readout interface {
 // trigger point placed back in software, a protocol match's start), the
 // margins the board's reads need, and, with Envelope, compressed to the
 // board's display envelope (peak pairs) where the window holds more
-// samples than the display needs. With Record the window is the whole
-// stored record instead, uncompressed: what a stopped scope shows (the
-// other fields are then unused).
+// samples than the display needs. An envelope keeps every sample's extreme
+// (a pulse one sample wide is in it) and the trigger's place; a board that
+// only picks every nth sample delivers no envelope. With Record the window
+// is the whole stored record instead: what a stopped scope shows (the
+// other fields are then unused). It holds the record's samples, unless the
+// record is longer than RawAccess.WholeMost allows: then it may be the
+// record's envelope.
 type ScreenRequest struct {
 	PosFrac  float64
 	PreRoom  int

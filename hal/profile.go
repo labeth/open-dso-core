@@ -65,6 +65,14 @@ type RawAccess struct {
 	MaxDepth   int  `yaml:"max_depth"`   // per readout window
 	PerWindow  bool `yaml:"per_window"`  // one channel and one window at a time
 	ExportOnly bool `yaml:"export_only"` // raw only through the slow Readout.Export path
+	// WholeMost is the samples a channel of a stored record up to which a
+	// Record window (ScreenRequest.Record) is the record's samples. A longer
+	// record's Record window may be a display envelope (peak pairs) of the
+	// whole record instead: the engine then reads a stopped zoom's stretch,
+	// and the samples a lease asks for, from the stored record as they are
+	// wanted. It is given only with a readout that places its screen window
+	// (ScreenReader). 0: no limit, the Record window always holds samples.
+	WholeMost int `yaml:"whole_most"`
 }
 
 // DisplaySpec is the panel and its rendering paths.
@@ -184,8 +192,14 @@ var TriggerParts = []string{"zones"}
 
 // Features names what is no part of its own a profile may give an absent
 // reason for, so the panel says why where the user looks for it: the deep
-// record memory, SOUND's audio stream and BUS's Stream view.
-var Features = []string{"deep-memory", "sound", "bus-stream"}
+// record memory, SOUND's audio stream and BUS's Stream view; and the
+// reduced readout (PartScreenWindow).
+var Features = []string{"deep-memory", "sound", "bus-stream", PartScreenWindow}
+
+// PartScreenWindow names, in Profile.Absent, a readout that places no
+// screen window (no ScreenReader): every picture then costs its whole main
+// window. A board has the reader or gives the reason it has none.
+const PartScreenWindow = "screen-window"
 
 // AbsentReason is why part is absent on this scope: the profile's reason,
 // or a generic one when the profile gives none.

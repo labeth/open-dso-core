@@ -20,6 +20,14 @@ import (
 // shown. While stopped, a committed setting shows the held record again
 // at it, without reading the board. A board that cannot place its record
 // keeps the last live frame shown.
+//
+// A record longer than the board shows as samples (RawAccess.WholeMost) is
+// held as its envelope. It is still in the board's memory: a stretch a
+// surface zooms on is read from it as the live detail windows are
+// (haldetail.go), and the samples of all of it once, when a lease or the
+// filter needs them. Those reads are of the record as it was captured
+// (recordAt), whatever was set since, and of that record alone: once the
+// board holds another they are refused and what is shown stays.
 
 // stopWait is how long a capture a STOP lands in may still wait for its
 // trigger before it is forced: a stop on a triggering signal shows a
@@ -34,6 +42,51 @@ type stoppedRecord struct {
 	content uint64        // the ContentIDs the cycle has given (newContent)
 	stopAt  time.Time     // when a STOP landed in the waiting capture; zero: none
 	cond    heldCond      // the held record as read, and the filter its shown copy has (haleres.go)
+
+	at    recordAt   // the last live frame's record and what it was captured under
+	whole hal.Window // the whole record's window
+	short bool       // held is the record's envelope: its samples are in the board alone
+	lost  bool       // the board did not give the samples: not asked again for this record
+	views heldViews  // the view windows held was given (heldDetails)
+}
+
+// recordAt is a stored record and the committed settings of its capture,
+// which its reads are planned with.
+type recordAt struct {
+	rec  hal.RecordID
+	plan hal.Plan
+	cur  instrument.State
+}
+
+// heldViews is each surface's view window last read for the held record.
+type heldViews [instrument.ViewSurfaces]instrument.ViewWindow
+
+// settings is the record rec under the committed settings.
+// TRLC-LINKS: REQ-DSO-008
+func (c *HALCycle) settings(rec hal.RecordID) recordAt {
+	return recordAt{rec: rec, plan: c.plan, cur: c.cur}
+}
+
+// atRecord runs fn with the cycle's settings those of the stopped record's
+// capture and its reads bound to that record. A board that keeps no
+// envelope reads at the committed settings.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-1003
+func (c *HALCycle) atRecord(fn func()) {
+	if !c.reduces() || c.stopped.at.cur.Channels == nil {
+		fn()
+		return
+	}
+	plan, cur := c.plan, c.cur
+	defer func() { c.plan, c.cur, c.from = plan, cur, hal.RecordID{} }()
+	c.plan, c.cur, c.from = c.stopped.at.plan, c.stopped.at.cur, c.stopped.at.rec
+	fn()
+}
+
+// needsSamples reports that a lease or the filter reads samples, not an
+// envelope.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
+func (c *HALCycle) needsSamples() bool {
+	return c.need != (instrument.RecordNeed{}) || c.eresLen > 1
 }
 
 // recordReader is the board's readout as a ScreenReader, when it places
@@ -78,7 +131,24 @@ func (c *HALCycle) stoppedPlan(committed, wasRunning bool) (Capture, bool) {
 		r.replay = true
 		return Capture{Replay: true, Normal: true, Norm: true}, true
 	}
+	if r.held != nil && r.short && c.viewsMoved() {
+		r.replay = true // a surface zoomed on the held envelope: its stretch is read
+		return Capture{Replay: true, Normal: true, Norm: true}, true
+	}
 	return Capture{}, false
+}
+
+// viewsMoved reports a surface that leases another view window than the
+// held record was given. A lease that ended moves nothing: the window read
+// stays with the record.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func (c *HALCycle) viewsMoved() bool {
+	for s := range instrument.ViewSurfaces {
+		if v, ok := c.inst.ViewLease(s); ok && v != c.stopped.views[s] {
+			return true
+		}
+	}
+	return false
 }
 
 // livePlan forgets the stopped record and the roll view shown: a capture
@@ -119,12 +189,20 @@ func (c *HALCycle) stopForceDue() bool {
 }
 
 // stoppedFrame is the frame a stopped pass shows: the held record again,
-// or the stored record read whole (held for the next setting). false:
-// nothing to show (the read failed; the last frame stays shown).
+// with what is needed of it since read from the board where it is held as
+// an envelope, or the stored record read whole (held for the next setting).
+// false: nothing to show (the read failed; the last frame stays shown).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-1003
 func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bool) {
 	r := &c.stopped
 	if r.replay {
+		if r.short {
+			release := c.quietRead()
+			if !c.needsSamples() || r.lost || !c.heldSamples(ctx) {
+				c.heldDetails(ctx)
+			}
+			release()
+		}
 		g := *c.reconditioned(r) // a published frame never changes: the copy is numbered anew
 		return &g, Verdict{FullRecall: true}, true
 	}
@@ -135,7 +213,15 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 	if !ok {
 		return nil, Verdict{}, false
 	}
-	c.placeEdge(f, true)
+	c.hold(f)
+	return r.held, Verdict{FullRecall: true}, true
+}
+
+// hold places and filters the whole record f as read and holds it.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-012
+func (c *HALCycle) hold(f *sample.Frame) {
+	r := &c.stopped
+	c.atRecord(func() { c.placeEdge(f, true) })
 	r.cond = heldCond{raw: f}
 	if c.eresLen > 1 {
 		raw := &sample.Frame{}
@@ -147,25 +233,142 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 		f.ContentID = r.newContent()
 	}
 	r.held = f
-	return f, Verdict{FullRecall: true}, true
 }
 
 // readWhole reads the board's whole stored record of every enabled
-// channel into one frame.
+// channel into one frame: as the board shows it, its samples where they are
+// needed, and with an envelope's detail windows.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-1003
-func (c *HALCycle) readWhole(ctx context.Context) (*sample.Frame, bool) {
+func (c *HALCycle) readWhole(ctx context.Context) (f *sample.Frame, ok bool) {
 	sr, _ := c.recordReader()
 	w, err := sr.ScreenWindow(hal.ScreenRequest{Record: true})
 	if err != nil {
 		c.cfg.Logf("stopped record: %v", err)
 		return nil, false
 	}
-	f, err := c.read(ctx, w)
-	if err != nil {
-		c.cfg.Logf("stopped record: %v", err)
+	r := &c.stopped
+	r.whole, r.short = w, c.reduces() && w.Want == sample.PeakPairs && w.Points > 0
+	if r.short && c.needsSamples() {
+		if f, ok := c.readSamples(ctx); ok {
+			return f, true
+		}
+	}
+	c.atRecord(func() {
+		if f, err = c.read(ctx, w); err != nil {
+			c.cfg.Logf("stopped record: %v", err)
+			return
+		}
+		if ok = true; !r.short {
+			return
+		}
+		for s := range r.views {
+			r.views[s], _ = c.inst.ViewLease(s)
+		}
+		c.edges = edgeCarry{read: c.edges.read} // this record's own
+		c.details(ctx, f, f.Status.Triggered && !f.Status.Forced)
+	})
+	return f, ok
+}
+
+// samplesWindow is the window of the stopped record's samples: all of
+// them, or, of a record as long as the most the board hands the CPU in a
+// window (RawAccess.MaxDepth) or longer, those a live picture of it gets.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-1003
+func (c *HALCycle) samplesWindow() (hal.Window, error) {
+	w := c.stopped.whole
+	if most := c.b.Profile().RawAccess.MaxDepth; most > 0 && w.Span >= int64(most) {
+		sr, _ := c.recordReader()
+		return sr.ScreenWindow(hal.ScreenRequest{PosFrac: c.posFrac()})
+	}
+	w.Points, w.Want = int(w.Span), c.wordContent()
+	return w, nil
+}
+
+// readSamples reads the samples of the stopped record a board shows as an
+// envelope; false, for good, when the board does not give them.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-1003
+func (c *HALCycle) readSamples(ctx context.Context) (f *sample.Frame, ok bool) {
+	r := &c.stopped
+	c.atRecord(func() {
+		w, err := c.samplesWindow()
+		if err == nil {
+			f, err = c.read(ctx, w)
+		}
+		if err != nil {
+			c.cfg.Logf("stopped record's samples: %v", err)
+			return
+		}
+		ok = true
+	})
+	if !ok {
+		r.lost = true
 		return nil, false
 	}
+	r.short = false
+	f.ContentID = r.newContent() // not the envelope's: what was worked out from that is not theirs
 	return f, true
+}
+
+// heldSamples puts the samples of the record held as an envelope in its
+// place, as it was scaled.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-1003
+func (c *HALCycle) heldSamples(ctx context.Context) bool {
+	was := c.stopped.held
+	f, ok := c.readSamples(ctx)
+	if !ok {
+		return false
+	}
+	scaledAs(f, was)
+	c.hold(f)
+	return true
+}
+
+// heldDetails gives the held envelope the view windows leased now: one
+// that moved is read from the stored record, the others and the edge
+// windows stay. The frame held so far was published and never changes.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func (c *HALCycle) heldDetails(ctx context.Context) {
+	r := &c.stopped
+	if !c.viewsMoved() {
+		return
+	}
+	g := *r.held
+	g.Details = nil
+	moved := [instrument.ViewSurfaces]bool{}
+	for s := range instrument.ViewSurfaces {
+		v, ok := c.inst.ViewLease(s)
+		if !ok || v == r.views[s] {
+			continue
+		}
+		moved[s], r.views[s] = true, v
+		c.atRecord(func() { c.viewWindow(ctx, &g, sample.RoleView(s), v) })
+	}
+	for _, d := range g.Details {
+		scaledAs(d.Frame, r.held)
+	}
+	for _, d := range r.held.Details {
+		stays := true
+		for s, m := range moved {
+			stays = stays && (!m || d.Role != sample.RoleView(s))
+		}
+		if stays {
+			g.Details = append(g.Details, d)
+		}
+	}
+	r.held, r.cond.raw = &g, &g
+}
+
+// scaledAs gives frame f, read later from the record of, that record's
+// scales: a board states the scale of its front end as it is set now.
+// TRLC-LINKS: REQ-DSO-008
+func scaledAs(f, of *sample.Frame) {
+	for i := range f.Traces {
+		for k := range of.Traces {
+			if of.Traces[k].Ch == f.Traces[i].Ch {
+				f.Traces[i].Scale, f.Traces[i].CodesPerDiv = of.Traces[k].Scale, of.Traces[k].CodesPerDiv
+			}
+		}
+	}
 }
 
 // cycleContent marks the ContentIDs the cycle gives, apart from a board's.
