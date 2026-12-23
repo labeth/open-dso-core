@@ -4,6 +4,7 @@ package panel
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
@@ -11,20 +12,31 @@ import (
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
-// channelKeeper is a front end that captures a hidden channel while
-// something reads it (instrument.State.Uses).
-type channelKeeper interface {
-	SetChannelUses(uses []string)
-}
-
 // SetChannelUses gives the instrument state what reads each channel besides
 // the screen.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-135
-func (a halAnalog) SetChannelUses(uses []string) {
-	_ = a.s.m.Change(func(st *instrument.State) error {
+func (e halEngine) SetChannelUses(uses []string) {
+	_ = e.Change(func(st *instrument.State) error {
 		st.Uses = uses
 		return nil
 	})
+}
+
+// ChannelUse is what reads channel ch, in the engine's words (the foot's),
+// and whether the board's plan for the state captures it.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-212
+func (e halEngine) ChannelUse(ch int) (readers string, sampled bool) {
+	st := e.State()
+	if ch < 0 || ch >= len(st.Channels) {
+		return "", false
+	}
+	r := engine.StateRequest(st)
+	if e.b != nil && slices.Contains(r.Channels, ch) {
+		if p, err := e.b.Planner().Plan(r); err == nil {
+			r = p.Request
+		}
+	}
+	return engine.ChannelUses(st)[ch], slices.Contains(r.Channels, ch)
 }
 
 // channelUses is, a channel, what of the panel's reads it besides the
@@ -88,14 +100,10 @@ func (c *Controller) channelUses() (uses [maxChans]string) {
 	return uses
 }
 
-// syncUses tells the front end what the panel reads when that changed: at
+// syncUses tells the engine what the panel reads when that changed: at
 // every input and tick, so a reader set from a page or SCPI counts too.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-212
 func (c *Controller) syncUses() {
-	k, ok := c.fe.(channelKeeper)
-	if !ok {
-		return
-	}
 	uses := c.channelUses()
 	c.usesMu.Lock()
 	defer c.usesMu.Unlock()
@@ -103,32 +111,23 @@ func (c *Controller) syncUses() {
 		return
 	}
 	c.usesSent = uses
-	k.SetChannelUses(append([]string(nil), uses[:c.nch]...))
+	c.eng.SetChannelUses(append([]string(nil), uses[:c.nch]...))
 }
 
-// hiddenUseNote is what a channel switched off is still sampled for, "" when
-// nothing reads it.
+// hiddenUseNote is what a channel switched off is still sampled for, or what
+// stops with it on a board that does not capture it, "" when nothing reads
+// it.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-300
 func (c *Controller) hiddenUseNote(ch int) string {
-	why := engine.JoinUse(c.channelUses()[c.chOf(ch)], c.triggerUse(c.chOf(ch)))
-	if why == "" {
+	c.syncUses()
+	why, sampled := c.eng.ChannelUse(c.chOf(ch))
+	switch {
+	case why == "":
 		return ""
+	case !sampled:
+		return why + " stops"
 	}
 	return "still sampled: " + why
-}
-
-// triggerUse is how the trigger reads channel ch, in the engine's words
-// (engine.ChannelUses, whose reasons the foot shows), "" when it does not.
-// TRLC-LINKS: REQ-DSO-212, REQ-DSO-300
-func (c *Controller) triggerUse(ch int) string {
-	st := c.eng.Snapshot()
-	if st.SerialMode != 0 {
-		if sc, ok := c.eng.(hudSerialConfig); ok && engine.SerialReads(sc.SerialConfig(), ch) {
-			return "bus trigger"
-		}
-		return ""
-	}
-	return choose(c.chOf(st.TrigSource) == ch, "trigger", "")
 }
 
 // sayHiddenKnob says that the knob just turned works a channel that is

@@ -170,3 +170,28 @@ func TestChannelUsesNamesEveryReader(t *testing.T) {
 		}
 	}
 }
+
+// notKeeping is an engine over a board that captures only what is shown.
+type notKeeping struct{ Engine }
+
+// TRLC-LINKS: REQ-DSO-300
+func (e notKeeping) ChannelUse(ch int) (string, bool) {
+	why, _ := e.Engine.ChannelUse(ch)
+	return why, false
+}
+
+// On a board that does not capture a hidden channel the key's notice says
+// what stops with it, and the readers know that it is not captured.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-212
+func TestHiddenChannelNotKeptIsSaid(t *testing.T) {
+	c, _, _ := halRig(t, 2)
+	c.eng = notKeeping{c.eng}
+	_ = c.setDecProto(framecalc.ProtoSPI)
+	c.chanKey(1)
+	if n := c.View().Notice; n != "CH2 off, bus decode stops" {
+		t.Errorf("notice %q", n)
+	}
+	if s := c.snap(); s.captured[1] || !s.captured[0] {
+		t.Errorf("captured %v", s.captured)
+	}
+}

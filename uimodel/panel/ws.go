@@ -346,12 +346,12 @@ func (c *Controller) snapInto(s *sv) {
 	s.slope = [5]float64{q.SlopeLo, q.SlopeHi, q.SlopeMinNs, q.SlopeMaxNs, float64(q.SlopeCond)}
 	s.video = [3]int{q.VideoStd, q.VideoLine, b2ic(q.VideoNeg)}
 	s.chDisp, s.showMeas, s.persist = c.chDisp, c.showMeas, c.persist
-	_, keeps := c.fe.(channelKeeper)
-	c.usesMu.Lock()
-	for ch := range s.nch { // a front end that keeps no uses captures every channel always
-		s.captured[ch] = !keeps || s.chDisp[ch] || c.usesSent[ch] != "" || s.st.SerialMode == 0 && ch == s.chOf(s.st.TrigSource)
+	for ch := range s.nch {
+		s.captured[ch] = s.chDisp[ch]
+		if !s.captured[ch] {
+			_, s.captured[ch] = c.eng.ChannelUse(ch)
+		}
 	}
-	c.usesMu.Unlock()
 	s.viewMode, s.mathMode, s.zoom, s.zoomOff = c.viewMode, c.mathMode, c.zoom, c.zoomOff
 	s.mathCh, s.xyCh = c.mathCh, c.xyCh
 	s.decProto, s.decBaud, s.decChA, s.decChB = c.decProto, c.decBaud, c.decChA, c.decChB
