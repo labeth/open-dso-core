@@ -1019,8 +1019,8 @@ func (d *HD) gauge(w *hdDrawerRow) {
 	if n, ok := strings.CutPrefix(v.ID, "range."); ok {
 		if ch, ok := hdChannelDigit(n); ok {
 			c = d.chc(hdCh, ch)
-			if d.v.Channels[ch].Clipped && v.Why == "" {
-				word = "Clipped"
+			if v.Why == "" {
+				word = d.v.Channels[ch].Alarm()
 			}
 		}
 	}

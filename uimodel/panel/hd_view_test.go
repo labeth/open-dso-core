@@ -906,7 +906,7 @@ func TestHDClipsAtTheFormatsRails(t *testing.T) {
 			sig[i] = []uint8{x.lo, x.hi}[i/100%2]
 		}
 		tr := sample.Trace{Format: sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000}}
-		if used, clip := hdRange(&tr, sig); clip != x.clip || used <= 0 || used > 1 {
+		if used, clip, _ := hdRange(&tr, sig); clip != x.clip || used <= 0 || used > 1 {
 			t.Errorf("%d to %d: used %g, clipped %v", x.lo, x.hi, used, clip)
 		}
 	}

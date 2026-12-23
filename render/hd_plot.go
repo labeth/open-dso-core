@@ -752,6 +752,15 @@ func (d *HD) grounds() {
 			hline(d.sf, 4, 12, t.y+5, ink)
 			hline(d.sf, 4, 12, t.y+8, ink)
 		}
+		if t.ch == hdNoCh {
+			return
+		}
+		switch away := d.v.Channels[t.ch].Away; { // where the trace went
+		case away > 0:
+			d.triangle(p.Min.X+10, t.y, 6, hdUp, c)
+		case away < 0:
+			d.triangle(p.Min.X+10, t.y, 6, hdDown, c)
+		}
 	}
 	for _, order := range [3]func(ch int) bool{
 		func(ch int) bool { return ch == hdNoCh },

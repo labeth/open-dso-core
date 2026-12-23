@@ -136,6 +136,9 @@ func (h *hdFill) peaks(a *anaState) {
 		p := &a.peaks[i]
 		n := harmName(*p, a.spec.RBWHz)
 		if n == "" {
+			n = hdHarmonic(p.Freq, a)
+		}
+		if n == "" {
 			others++
 			n = join("S", itoa(others))
 		}
@@ -145,6 +148,22 @@ func (h *hdFill) peaks(a *anaState) {
 			Level:     h.analysed(hdPeakIDs[i][1], p.DB, hdUnitDBV, hdDigits, ""),
 		})
 	}
+}
+
+// hdHarmonic is the name of a peak at a multiple of the first harmonic past
+// those that the distortion counts, "" for another. The fundamental is known to
+// a part of a bin, and so is the multiple, the less the higher it is.
+// TRLC-LINKS: REQ-DSO-403
+func hdHarmonic(hz float64, a *anaState) string {
+	if a.thd.Fund < 0 || a.thd.Fund >= len(a.peaks) {
+		return ""
+	}
+	f := a.peaks[a.thd.Fund].Freq
+	n := math.Round(hz / f)
+	if !(f > 0) || n < 2 || math.Abs(hz-n*f) > min(max(a.spec.BinHz, n*a.spec.BinHz/10), f/4) {
+		return ""
+	}
+	return join("H", itoa(int(n)))
 }
 
 // specMarks fills the markers that can be dragged, and what the contract's
@@ -253,7 +272,7 @@ func (h *hdFill) extraMarker(x *touchui.Extra) {
 		}
 		if u.specRefSet {
 			at, level := specLevel(a, u.specRef)
-			x.Title = join("Marker ", hdMinus, " R")
+			x.Badge, x.Title = "Δ", join(choose(x.Badge == "M", "Marker", x.Badge), " ", hdMinus, " R") // a difference, not the peak's own
 			x.Values[0] = touchui.Labelled{Value: h.analysed("fft.difference", f-at, hdUnitHz, hdDigits, "")}
 			x.Values[1] = touchui.Labelled{Label: "Level", Value: h.analysed("fft.difference.level", db-level, hdUnitDB, hdDigits, "")}
 			return

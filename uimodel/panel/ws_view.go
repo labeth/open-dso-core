@@ -1308,21 +1308,9 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 // "" for any other error.
 // TRLC-LINKS: REQ-DSO-214
 func decodeRateHint(tdivs []float64, err string, tdiv float64, serial bool, matches int64) string {
-	before, _, ok := strings.Cut(err, "samples/bit")
-	if !ok || !(tdiv > 0) {
+	best := decodeTdiv(tdivs, err, tdiv)
+	if best < 0 {
 		return ""
-	}
-	var have, need float64
-	from := strings.LastIndex(strings.TrimRight(before, " "), " ") + 1 // the figure before "samples/bit"
-	if _, e := fmt.Sscanf(err[from:], "%g samples/bit; need >= %g", &have, &need); e != nil || !(have > 0) || !(need > have) {
-		return ""
-	}
-	want := tdiv * have / need
-	best := 0.0
-	for _, t := range tdivs {
-		if t <= want*(1+1e-9) && t > best {
-			best = t
-		}
 	}
 	h := fmt.Sprintf("Too few samples a bit to decode at %s/div: %s/div or faster decodes it.", si(tdiv, "s"), si(best, "s"))
 	if best == 0 {
@@ -1332,6 +1320,28 @@ func decodeRateHint(tdivs []float64, err string, tdiv float64, serial bool, matc
 		h += " The trigger fires (the FPGA reads every sample)."
 	}
 	return h
+}
+
+// decodeTdiv is the slowest of tdivs that gives a decode refused at tdiv for too
+// few samples a bit enough of them; 0: none does, -1: err is another one.
+// TRLC-LINKS: REQ-DSO-214
+func decodeTdiv(tdivs []float64, err string, tdiv float64) float64 {
+	before, _, ok := strings.Cut(err, "samples/bit")
+	if !ok || !(tdiv > 0) {
+		return -1
+	}
+	var have, need float64
+	from := strings.LastIndex(strings.TrimRight(before, " "), " ") + 1 // the figure before "samples/bit"
+	if _, e := fmt.Sscanf(err[from:], "%g samples/bit; need >= %g", &have, &need); e != nil || !(have > 0) || !(need > have) {
+		return -1
+	}
+	want, best := tdiv*have/need, 0.0
+	for _, t := range tdivs {
+		if t <= want*(1+1e-9) && t > best {
+			best = t
+		}
+	}
+	return best
 }
 
 // visualPane is BUS's Visual view: the picture, its tool line (Adjust only

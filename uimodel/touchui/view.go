@@ -143,9 +143,22 @@ type Channel struct {
 	Probed   float64  // the probe factor of now over the record's; 0: the same
 	Limit    string   // the bandwidth limit, "20M"; "": none, or the scope has none
 	Readings [2]Value // places 1 and 2
-	Clipped  bool
-	Used     float64 // the share of the converter's range in use, 0 to 1
+	Clipped  bool     // samples stand at the converter's end: the levels are not known
+	Away     int      // Clipped, all of them: +1 the trace is above the screen, -1 below
+	Used     float64  // the share of the converter's range in use, 0 to 1
 	Invert   bool
+}
+
+// Alarm is the word on a channel whose levels are not known, "" when they are.
+// TRLC-LINKS: REQ-DSO-403
+func (c *Channel) Alarm() string {
+	switch {
+	case c.Away != 0:
+		return "Off screen"
+	case c.Clipped:
+		return "Clipped"
+	}
+	return ""
 }
 
 // Extra is the result in the dock cell beside the channels. State.Extra says
@@ -159,6 +172,7 @@ type Extra struct {
 	Word   string // a verdict: "Passing", "Failed"; "": none
 	Bad    bool   // the verdict is a failure
 	Values [3]Labelled
+	Note   [2]string // why the verdict is none, and what to do; it stands in the counts' place
 }
 
 // Labelled is a value with a word of its own. Without a value's ID its place

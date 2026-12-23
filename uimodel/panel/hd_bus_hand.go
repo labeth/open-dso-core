@@ -60,12 +60,16 @@ func (h *HD) packetAt(at image.Point) bool {
 	a := &c.ana
 	rows, partial := busRows(a)
 	n, valid := 0, float64(a.g.valid)
-	if partial || len(rows) == 0 || a.busKey != a.key || valid <= 0 {
+	if partial || len(rows) == 0 || valid <= 0 {
 		c.amu.Unlock()
 		return false
 	}
 	px := (s.window[1] - s.window[0]) / float64(s.frame.Plot.Dx()) * valid // samples a pixel
 	x := s.window[0]*valid + float64(at.X-s.frame.Plot.Min.X)*px
+	if a.busG != a.g && a.g.sampleS > 0 && a.busG.sampleS > 0 { // decoded from a record before the drawn one
+		k := a.g.sampleS / a.busG.sampleS
+		x, px = a.busG.edge()+(x-a.g.edge())*k, px*k
+	}
 	best, num := hdReachPx*px, 0
 	for i := range a.live {
 		p := &a.live[i]
@@ -193,13 +197,17 @@ func (h *HD) runAndWait() {
 	if !h.c.eng.Snapshot().Running {
 		h.runKey()
 	}
-	h.say(HDChange, "Running", "Waits for the trigger")
+	h.say(HDChange, hdRunning, "Waits for the trigger")
 }
 
 // offerEnds takes the offer to run away when it has nothing left to do: the
-// scope runs, or the trigger is another.
+// scope runs, or the trigger is another. The word of a run that has ended goes
+// too.
 // TRLC-LINKS: REQ-DSO-417
 func (h *HD) offerEnds() {
+	if n := &h.u.notice; n.kind == HDChange && n.lines[0] == hdRunning && !h.c.eng.Snapshot().Running && !h.c.streaming() {
+		h.u.notice = hdNotice{} // a mask test stopped the run at once: the head says so
+	}
 	if h.u.notice.act != hdRunWait {
 		return
 	}
@@ -259,7 +267,7 @@ func (c *Controller) hdProto() int {
 
 // near reports that the plot on the screen shows the chosen packet closer.
 // TRLC-LINKS: REQ-DSO-413
-func (h *HD) near() bool { return h.u.Near.On && h.scr.near > 0 && h.workspace() == touchui.Bus }
+func (h *HD) near() bool { return h.u.Near.On && h.scr.isNear && h.workspace() == touchui.Bus }
 
 // nearBy makes the window n places narrower; past the whole record it ends,
 // and the knob turns the time/div again.

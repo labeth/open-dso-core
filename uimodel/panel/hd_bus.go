@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"unsafe"
 
 	"github.com/labeth/open-dso-core/analysis"
@@ -197,12 +198,34 @@ func (h *hdFill) bus(a *anaState) {
 	case len(b.Rows) > 0:
 		h.busActions(&rows[l.picked])
 	case !a.res.OK && a.res.Error != "":
-		b.Empty = hdFront(a.res.Error)
+		b.Empty = h.busWhy(a)
 	case b.ErrorsOnly && b.Total > 0:
 		b.Empty = "No packet has an error"
 	default:
 		b.Empty = "No packets in this record"
 	}
+}
+
+// busWhy is why nothing was decoded, in words about what the owner can set.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
+func (h *hdFill) busWhy(a *anaState) string {
+	e := a.res.Error
+	switch {
+	case tooFewSamples(a.res):
+		if t := decodeTdiv(h.c.tdivs, e, h.s.st.TdivSet()); t > 0 {
+			return join("Time/div too long: use ", qty(t, hdUnitS, 1), " or shorter")
+		}
+		return "Time/div too long: use a shorter one"
+	case strings.Contains(e, "amplitude"):
+		return "The signal is too small: use fewer V/div"
+	case strings.Contains(e, "needs both lines"):
+		return "Both lines are needed: choose two channels"
+	case strings.Contains(e, "too few"), strings.Contains(e, "no bits"), strings.Contains(e, "no bit time"), strings.Contains(e, "no/too"):
+		return "Too few edges in this record"
+	case strings.HasPrefix(e, "no "): // "no LIN break"
+		return join(hdFront(e), " in this record")
+	}
+	return hdFront(e)
 }
 
 // facts makes what stands on all of the list.
@@ -675,12 +698,13 @@ func (h *hdFill) near() {
 	}
 	u.cache.nearAt = part
 	k := hdNearStep(u.Near.Step, (part[1]-part[0])/full)
-	if k == 0 {
+	if k == 0 && part[0] >= v.Window[0] && part[1] <= v.Window[1] {
 		return
 	}
 	w := full / float64(hdNearFactors[k])
 	at := (part[0] + part[1]) / 2
-	mid := clampF(at+u.Near.Pan, v.Window[0]+w/2, v.Window[1]-w/2)
+	// anywhere in the record: the list has packets that the time axis leaves out
+	mid := clampF(at+u.Near.Pan, min(w/2, v.Window[0]+w/2), max(1-w/2, v.Window[1]-w/2))
 	u.cache.nearStep, u.cache.nearPan = k, mid-at
 	v.Window = [2]float64{mid - w/2, mid + w/2}
 	v.Time.Zoomed = v.Time.Div

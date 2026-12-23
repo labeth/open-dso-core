@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"math"
 	"strings"
 
 	"github.com/labeth/open-dso-core/render"
@@ -116,4 +117,16 @@ func (h *HD) typeKey(row string, k int) {
 		x.run = func() error { return r.setN(h.c, toRow(typed.V)) }
 	}
 	h.change(x)
+	if typed.Default || r.kind == wsview.Bytes {
+		return
+	}
+	set, unit := math.NaN(), ""
+	h.with(func(f *hdFill) { v := f.setting(r); set, unit = v.V, v.Unit })
+	if math.Abs(set-typed.V) > hdPadNear*math.Abs(typed.V) && h.u.notice.kind == HDChange { // the scope has steps, and took the nearest
+		h.say(HDChange, x.name, join(qty(set, unit, hdDigitsSet), " is the step nearest to ", qty(typed.V, unit, hdDigitsSet)))
+	}
 }
+
+// hdPadNear is how far from the typed number the one that was set may be, as a
+// part of it, before the notice says that it is another.
+const hdPadNear = .02

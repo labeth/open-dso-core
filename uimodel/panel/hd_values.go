@@ -61,6 +61,8 @@ const (
 	hdNoSignal    = "no signal"
 	hdNotPeriodic = "not periodic"
 	hdClippedWhy  = "clipped"
+	hdAwayWhy     = "off screen"
+	hdCoarseWhy   = "too few samples"
 	hdOverview    = "no full record"
 	hdTooFast     = "needs a faster time/div"
 	hdNotInRecord = "not in this record"
@@ -151,6 +153,8 @@ type hdChan struct {
 	partial bool // a display envelope: no record to measure
 	pairs   bool // the extremes of the record's buckets: hdOfSamples are not in them
 	clipped bool
+	away    int     // clipped with all of it: +1 above the screen, -1 below
+	coarse  [2]bool // the rise, the fall: too few samples lie on the edge to time it
 	used    float64
 	period  float64 // seconds, 0 unknown
 	vals    [32]float64
@@ -192,7 +196,10 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 	}
 	d.ok = true
 	sig := f.Codes8(ch)[:valid]
-	d.used, d.clipped = hdRange(&f.Traces[ch], sig)
+	d.used, d.clipped, d.away = hdRange(&f.Traces[ch], sig)
+	if s.hasInv && s.inv[ch] {
+		d.away = -d.away
+	}
 	h.miniature(d, ch, sig)
 	if f.Flags.Has(sample.Envelope) { // as OnFrame: nothing is measured on it
 		d.partial = true
@@ -206,7 +213,7 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 	for p := range measParams {
 		d.vals[p] = measValue(m, p)
 	}
-	d.pairs = hdReduced(f)
+	d.pairs, d.coarse = hdReduced(f), [2]bool{m.RiseCoarse, m.FallCoarse}
 	d.aliased, d.env = m.EnvAliased, m.EnvTiming && !m.EdgeShape
 	d.flat = m.Vpp < hdFlatCodes*voltsPerCodeIn(f, s, ch)
 	if m.HasTiming && m.Freq > 0 {
@@ -219,36 +226,33 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 // (its minAmplCodes): such a record has no signal.
 const hdFlatCodes = 8
 
-// hdRange is the share of the converter's range a channel's samples take, and
-// whether more than one in 200 stands at its end. The ends are the trace's
-// own; a trace that states none has those package measure knows.
+// hdRange is the share of the converter's range a channel's samples take,
+// whether more than one in 200 stands at its end, and at which when all of them
+// do. The ends are the trace's own; a trace that states none has those package
+// measure knows.
 // TRLC-LINKS: REQ-DSO-403
-func hdRange(t *sample.Trace, sig []uint8) (used float64, clipped bool) {
+func hdRange(t *sample.Trace, sig []uint8) (used float64, clipped bool, away int) {
 	mn, mx := dsp.MinMax8(sig)
 	lo, hi := 0, 255
 	if fm := t.Format; fm.Bits != 0 && fm.Max > fm.Min {
 		lo, hi = int(fm.Code8(fm.Min)), int(fm.Code8(fm.Max))
 	}
 	if hi <= lo {
-		return 0, false
+		return 0, false, 0
 	}
 	used = min(float64(int(mx)-int(mn))/float64(hi-lo), 1)
-	if measure.Clipped(sig) {
-		return used, true
+	if !measure.ClippedIn(sig, t.Format) {
+		return used, false, 0
 	}
-	if int(mn) > lo && int(mx) < hi {
-		return used, false
+	const noise = 2 // codes about the end, as package measure takes it
+	switch mid := (lo + hi) / 2; {
+	case mx-mn > noise:
+	case int(mn) > mid:
+		away = 1
+	default:
+		away = -1
 	}
-	atLo, atHi := 0, 0
-	for _, v := range sig {
-		if int(v) <= lo {
-			atLo++
-		}
-		if int(v) >= hi {
-			atHi++
-		}
-	}
-	return used, atLo*200 > len(sig) || atHi*200 > len(sig)
+	return used, true, away
 }
 
 // miniature is the whole record of channel ch in the strip's columns, in
@@ -286,6 +290,27 @@ func (h *hdFill) miniature(d *hdChan, ch int, sig []uint8) {
 	}
 }
 
+// The two measurements that time one edge.
+var mRise, mFall = measIndex(measRise), measIndex(measFall)
+
+// hdCoarse reports whether measurement p is one of the edges' times that too few
+// samples tell: it would be the sample interval, not the signal's.
+// TRLC-LINKS: REQ-DSO-403
+func hdCoarse(coarse [2]bool, p int) bool {
+	return coarse[0] && p == mRise || coarse[1] && p == mFall
+}
+
+// hdNot is what is wrong with a channel's record for some measurements.
+type hdNot struct {
+	clipped bool
+	coarse  [2]bool
+}
+
+// of reports whether measurement p is none then: no reading, and nothing for
+// the statistics.
+// TRLC-LINKS: REQ-DSO-403
+func (n hdNot) of(p int) bool { return n.clipped && !hdOnCrossings(p) || hdCoarse(n.coarse, p) }
+
 // whyNot is why channel ch has no measurement p now, "" when it has one.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) whyNot(d *hdChan, ch, p int) string {
@@ -296,8 +321,12 @@ func (h *hdFill) whyNot(d *hdChan, ch, p int) string {
 		return hdNoRecord
 	case d.partial, d.pairs && hdOfSamples[p]:
 		return hdOverview
+	case d.away != 0:
+		return hdAwayWhy
 	case d.clipped && !hdOnCrossings(p):
 		return hdClippedWhy
+	case hdCoarse(d.coarse, p):
+		return hdCoarseWhy
 	case !math.IsNaN(d.vals[p]) && !math.IsInf(d.vals[p], 0):
 		return ""
 	case d.flat:
@@ -324,7 +353,13 @@ func (h *hdFill) reading(ch, p int) touchui.Value {
 	if p == mFreq {
 		digits = hdDigitsFreq
 	}
-	return h.measured(hdMeasIDs[ch][p], readGridOf(h.s, ch).settle(p, d.vals[p]), measParams[p].unit, digits, h.whyNot(d, ch, p))
+	val, why := readGridOf(h.s, ch).settle(p, d.vals[p]), h.whyNot(d, ch, p)
+	if (p == mRise || p == mFall) && (why == "" || why == hdCoarseWhy) { // the edge in the zoom's window is the one that is looked at
+		if e := h.zoomedEdge(ch); e != nil && e.rising == (p == mRise) {
+			val, why = (e.at[1]-e.at[0])*h.g.sampleS, choose(measure.EdgeResolved(e.at[0], e.at[1]), "", hdCoarseWhy)
+		}
+	}
+	return h.measured(hdMeasIDs[ch][p], val, measParams[p].unit, digits, why)
 }
 
 // measured makes a reading of the record that is drawn. Without a number (why)

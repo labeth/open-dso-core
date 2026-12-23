@@ -106,7 +106,14 @@ func TestHDReducedRecordMeasuresNoSamples(t *testing.T) {
 		r.show(whole)
 	}
 	for _, x := range r.v.Measure.Rows {
-		w := measValue(want, hdParamOf(x.ID))
+		p := hdParamOf(x.ID)
+		if p == mRise || p == mFall { // the pulses' edges lie between two samples
+			if x.Now.Why != hdCoarseWhy || x.Mean.Why == "" {
+				t.Errorf("%s of a sharp edge: %+v, mean %+v", x.Name, x.Now, x.Mean)
+			}
+			continue
+		}
+		w := measValue(want, p)
 		if x.Now.Why != "" || math.Abs(x.Now.V-w) > 1e-6*math.Abs(w) || x.Mean.Why != "" || math.Abs(x.Mean.V-w) > .01*math.Abs(w)+1e-9 {
 			t.Errorf("%s of the samples: %+v, mean %+v, want %g", x.Name, x.Now, x.Mean, w)
 		}

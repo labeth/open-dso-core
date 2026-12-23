@@ -409,9 +409,10 @@ type hdChange struct {
 	row      *row   // whose value the notice and the step state; nil: from and to
 	part     int    // which value of a row with several: hdSource, hdSlope, or a channel of a reading
 	from, to string
-	turn     bool // a knob's: it joins the turn before it
-	step     bool // one of many places: without a change it is at its end
-	quiet    bool // nothing is said when nothing changes
+	turn     bool   // a knob's: it joins the turn before it
+	step     bool   // one of many places: without a change it is at its end
+	quiet    bool   // nothing is said when nothing changes
+	same     string // what is said then instead of what the panel says
 	run      func() error
 }
 
@@ -448,6 +449,8 @@ func (h *HD) change(x hdChange) bool {
 		h.refuse(x.name, err.Error())
 	case changed:
 	case x.quiet:
+	case x.same != "" && !strings.Contains(said, "no signal"):
+		h.say(HDChange, x.name, x.same)
 	case said != "":
 		h.say(HDRefusal, hdReason(said), "")
 	case x.step:
@@ -658,7 +661,7 @@ func (h *HD) begin(name, note string, narrow bool, busy func() bool, run func() 
 	if err != nil {
 		h.refuse(name, err.Error())
 	}
-	if !busy() && err == nil {
+	if !busy() && err == nil && name != hdBusWork { // that one has its own words
 		if said := h.c.hdSaid(till); said != "" && hdSame(before, h.settings()) {
 			h.say(HDRefusal, hdReason(said), "")
 			return
@@ -709,14 +712,72 @@ func (h *HD) workEnds() {
 		if hdSame(w.before, now) {
 			if why, failed := strings.CutPrefix(h.c.MaskStatus(), "MASK: "); w.narrow && failed {
 				h.refuse(w.name, why)
+			} else if w.name == hdBusWork {
+				h.say(HDRefusal, "No bus found", h.c.hdNoBus())
 			} else {
 				h.say(HDChange, w.name, "Ended, nothing changed")
 			}
 			continue
 		}
 		h.add(w.name, "", "", false, &hdStep{w.before, now})
+		if w.name == hdBusWork && h.c.hdProto() != framecalc.ProtoOff {
+			h.say(HDChange, h.c.hdBusFound(), hdAlso(w.before, now))
+			continue
+		}
 		h.say(HDChange, w.name, "Ready, Undo takes it back")
 	}
+}
+
+// hdBusFound names the bus a search has found.
+// TRLC-LINKS: REQ-DSO-413, REQ-DSO-417
+func (c *Controller) hdBusFound() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return strings.Replace(c.busNameLocked(), " on C", " on CH", 1)
+}
+
+// hdAlso is what a search for the bus has set besides the bus: the owner's
+// trigger and time/div are not replaced without a word.
+// TRLC-LINKS: REQ-DSO-407, REQ-DSO-417
+func hdAlso(was, now *hdSettings) string {
+	trig := !hdSame(&was.Inst.Trigger, &now.Inst.Trigger) || was.Inst.SerialMode != now.Inst.SerialMode || was.Inst.Qual != now.Inst.Qual
+	tdiv := was.Inst.TimeDivS != now.Inst.TimeDivS
+	switch {
+	case trig && tdiv:
+		return "Trigger and time/div are changed too, Undo takes all back"
+	case trig:
+		return "The trigger is changed too, Undo takes all back"
+	case tdiv:
+		return "Time/div is changed too, Undo takes all back"
+	}
+	return "Undo takes it back"
+}
+
+// hdNoBus is why a search may have found none: what the owner can see and
+// change.
+// TRLC-LINKS: REQ-DSO-413, REQ-DSO-417
+func (c *Controller) hdNoBus() string {
+	s := c.snap()
+	defer s.release()
+	if c.waitingForTrigger(s) {
+		return "The scope waits for a trigger: no new record"
+	}
+	var off []string
+	for ch := range s.nch {
+		if !s.chDisp[ch] {
+			off = append(off, allChans[ch].t)
+		}
+	}
+	switch n := len(off); {
+	case n == 1:
+		return off[0] + " is off. Is the bus there?"
+	case n > 1:
+		return strings.Join(off[:n-1], ", ") + " and " + off[n-1] + " are off. Is the bus there?"
+	}
+	if small := c.smallSwing(false); small != "" {
+		return "A signal is too small, set its V/div"
+	}
+	return "Check the lines, V/div and time/div"
 }
 
 // autoSetup starts Auto setup, or stops the one that runs.

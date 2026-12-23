@@ -57,6 +57,7 @@ type hdScreen struct {
 	acts       [hdListKeys]string // the rows of the list's keys
 	match      hdMatch            // what the first of a packet's sets
 	errorsOnly bool
+	isNear     bool    // the plot is at the chosen packet
 	near       int     // the plot's window about the packet, a place in hdNearFactors; 0: the whole
 	pan        float64 // and where it is from the packet's middle
 }
@@ -101,9 +102,9 @@ func (s *hdScreen) fill(h *HD, v *touchui.View) {
 			s.acts[i] = ct.Row
 		}
 	}
-	s.match, s.errorsOnly, s.near, s.pan = h.draw.cache.bus.match, v.Bus.ErrorsOnly, 0, 0
+	s.match, s.errorsOnly, s.isNear, s.near, s.pan = h.draw.cache.bus.match, v.Bus.ErrorsOnly, false, 0, 0
 	if v.State.Workspace == touchui.Bus && v.Time.Zoomed.ID != "" {
-		s.near, s.pan = h.draw.cache.nearStep, h.draw.cache.nearPan
+		s.isNear, s.near, s.pan = true, h.draw.cache.nearStep, h.draw.cache.nearPan
 	}
 	s.list(v)
 	s.peakRows(v)
@@ -1012,10 +1013,13 @@ func (h *HD) dropBuild() {
 	h.work = slices.DeleteFunc(h.work, func(w hdWork) bool { return w.narrow })
 }
 
+// hdBusWork is the name of a search for the bus.
+const hdBusWork = "Bus settings"
+
 // detect looks for the bus.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
 func (h *HD) detect() {
-	h.begin("Bus settings", "Looking for the bus", false, h.sweeps, func() error { h.c.autoDecodeBus(); return nil })
+	h.begin(hdBusWork, "Looking for the bus", false, h.sweeps, func() error { h.c.autoDecodeBus(); return nil })
 }
 
 // setup saves or recalls setup n. One that is used is written over after a

@@ -119,6 +119,8 @@ func (p *TouchPage) with(u *HDState, fn func(h *hdFill)) {
 	h.run()
 	h.trigger()
 	h.time()
+	h.window()
+	h.v.Selected = h.selected()
 	fn(h)
 }
 

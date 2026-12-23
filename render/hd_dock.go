@@ -122,8 +122,8 @@ func (d *HD) wideCell(ch int, r image.Rectangle) {
 		d.knobOf(k.Scale.ID, x+hdDockNumber, y+52, ground)
 	}
 	d.opens(ch, split-5, y+9)
-	if k.Clipped {
-		d.text(x+hdDockScale, y+59, hdDockSplit-hdDockScale-3, hdSans12B, d.c(hdErrText), "Clipped")
+	if word := k.Alarm(); word != "" {
+		d.oneLine(x+hdDockScale, y+54, hdDockSplit-hdDockScale-3, hdSans12B, d.c(hdErrText), word)
 	} else {
 		at := d.coupling(x+hdDockScale, y+54, k.Coupling, d.c(hdDim))
 		b, room := append(d.buf[:0], k.Probe...), split-3-at-4
@@ -202,7 +202,7 @@ func (d *HD) narrowCell(ch int, r image.Rectangle) {
 	room := r.Dx() - right - word - 58
 	switch {
 	case k.Clipped:
-		d.text(x+word, y+hdDockRow2-1, 54, hdSans10B, d.c(hdErrText), "Clipped")
+		d.oneLine(x+word, y+hdDockRow2-5, 56, hdSans10B, d.c(hdErrText), k.Alarm())
 	case first.ID != "":
 		d.text(x+word, y+hdDockRow2-1, 54, hdSans10, d.c(hdDim), hdShortName(first.ID))
 	}
@@ -400,6 +400,12 @@ func (d *HD) beside(x, right, y int) int {
 func (d *HD) verdict(r image.Rectangle, at int) {
 	e := &d.v.Extra
 	x, right := r.Min.X+12, r.Max.X-10
+	if e.Note[0] != "" { // no verdict: why stands where the counts would
+		d.text(at, r.Min.Y+hdDockNumber+6, right-at, hdSans12B, d.c(hdFg), e.Word)
+		d.text(x, r.Min.Y+45, right-x, hdSans10B, d.c(hdErrText), e.Note[0])
+		d.text(x, r.Min.Y+62, right-x, hdSans10, d.c(hdDim), e.Note[1])
+		return
+	}
 	const word, small = 84, 74
 	n := 0
 	for i := range e.Values {
@@ -467,8 +473,11 @@ func hdShortName(id string) string {
 // dock.
 // TRLC-LINKS: REQ-DSO-403
 func hdShortWhy(why string) string {
-	if why == "needs a faster time/div" {
+	switch why {
+	case "needs a faster time/div":
 		return "time/div too slow"
+	case "too few samples":
+		return "few samples"
 	}
 	return why
 }

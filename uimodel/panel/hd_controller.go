@@ -730,6 +730,9 @@ func (h *HD) channelKey(ch int, rest string, own bool) {
 	}
 }
 
+// hdRunning is the notice of a run that began.
+const hdRunning = "Running"
+
 // runKey is Run/Stop: a stream has its own.
 // TRLC-LINKS: REQ-DSO-401
 func (h *HD) runKey() {
@@ -758,13 +761,13 @@ func (h *HD) runKey() {
 	} else {
 		_ = c.setRun(b2ic(!run)) // cannot fail
 	}
-	h.say(HDChange, choose(run, "Running", "Stopped"), choose(run, "", "The record is held"))
+	h.say(HDChange, choose(run, hdRunning, "Stopped"), choose(run, "", "The record is held"))
 }
 
 // levelMiddle is "Level 50 %".
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-408
 func (h *HD) levelMiddle() {
-	h.change(hdChange{name: hdRowName(hdRowLevel), row: rowByID[hdRowLevel], run: func() error { h.c.setTrigMid(); return nil }})
+	h.change(hdChange{name: hdRowName(hdRowLevel), row: rowByID[hdRowLevel], same: "Is at 50 % already", run: func() error { h.c.setTrigMid(); return nil }})
 }
 
 // zoomPush is the push of the time/div knob and the Zoom key.

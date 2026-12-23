@@ -208,6 +208,11 @@ func measVals(a *anaState, s *sv, f *sample.Frame, need [maxChans]bool) {
 			vals[p] = measValue(m, p)
 		}
 		a.allVals[ch], a.allOK[ch], a.allWin[ch] = vals, true, windowParams(m)
+		a.allNot[ch] = hdNot{coarse: [2]bool{m.RiseCoarse, m.FallCoarse}}
+		if s.ui.touch {
+			codes := f.Codes8(ch)
+			a.allNot[ch].clipped = measure.ClippedIn(codes[:min(framecalc.Valid(f), len(codes))], f.Traces[ch].Format)
+		}
 	}
 }
 
@@ -296,7 +301,7 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 			continue
 		}
 		v := a.allVals[it.ch][it.param]
-		if touch && hdReduced(f) && hdOfSamples[it.param] { // of samples, or not at all
+		if touch && (hdReduced(f) && hdOfSamples[it.param] || a.allNot[it.ch].of(it.param)) { // of samples, or not at all
 			v = math.NaN()
 		}
 		a.statLast[it] = v

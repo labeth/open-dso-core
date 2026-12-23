@@ -270,6 +270,40 @@ func hdProgress(msg string) (got, of int) {
 	return got, of
 }
 
+// maskNote is why the captures of now are not compared with the mask, and what
+// helps; "" when they are. A verdict on captures before would be believed of the
+// trace on the screen.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-403
+func (h *hdFill) maskNote() (note [2]string) {
+	const again = "Build new"
+	ch := allChans[h.v.Mask.Channel].t
+	switch engine.MaskSkip(h.s.st.MaskWhy) {
+	case "":
+		return note
+	case engine.MaskSkipChannel:
+		return [2]string{join(ch, " is not captured"), "Switch it on"}
+	case engine.MaskSkipAverage:
+		return [2]string{"Averaging is on", "Switch it off"}
+	case engine.MaskSkipRoll:
+		return [2]string{"The trace rolls", "Time/div too long"}
+	case engine.MaskSkipNoTrig:
+		return [2]string{"No trigger", "Waits for one"}
+	case engine.MaskSkipScale:
+		return [2]string{join(ch, " scale changed"), again}
+	case engine.MaskSkipPosition:
+		return [2]string{join(ch, " position changed"), again}
+	case engine.MaskSkipCoupling:
+		return [2]string{join(ch, " coupling changed"), again}
+	case engine.MaskSkipTrigger:
+		return [2]string{"Trigger changed", again}
+	case engine.MaskSkipTimebase:
+		return [2]string{"Time/div changed", again}
+	case engine.MaskSkipWindow:
+		return [2]string{"Delay too long", "Set it nearer to 0"}
+	}
+	return [2]string{"Settings changed", again}
+}
+
 // extraMask is the verdict, from the counts beside it.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) extraMask(x *touchui.Extra) {
@@ -297,6 +331,11 @@ func (h *hdFill) extraMask(x *touchui.Extra) {
 	why := ""
 	if m.Phase == touchui.MaskBuilding {
 		why = "is being built"
+	}
+	if m.Phase == touchui.MaskTesting && h.s.st.Running {
+		if note := h.maskNote(); note[0] != "" {
+			x.Word, x.Note, x.Bad = "Not testing", note, false
+		}
 	}
 	count := func(id string, n uint64) touchui.Value {
 		v := h.difference(id, float64(n), "", why)

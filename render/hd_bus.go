@@ -6,6 +6,7 @@ import (
 	"image"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -586,7 +587,10 @@ func (d *HD) noPacket() {
 	title, one, two := b.Empty, "Auto-detect listens to the channels that are on", "and finds protocol, lines, speed and threshold."
 	if b.Protocol != "" {
 		title = bstr(append(append(d.buf[:0], b.Protocol...), " is set up, no packet yet"...))
-		one, two = b.Empty, "If none comes, check the lines."
+		one, two = b.Empty, ""
+		if strings.HasPrefix(b.Empty, "No") { // else it says what to set
+			two = "If none comes, check the lines."
+		}
 	}
 	d.text(x, y, room, hdSans14B, d.c(hdFg), title)
 	key := touchui.ListKey(&d.fr, d.v, 0)

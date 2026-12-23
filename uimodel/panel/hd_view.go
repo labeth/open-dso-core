@@ -692,7 +692,7 @@ func (h *hdFill) dockChannel(ch int) {
 		k.Readings[i] = h.reading(ch, p)
 	}
 	if s.chDisp[ch] {
-		k.Clipped, k.Used = d.clipped, d.used
+		k.Clipped, k.Away, k.Used = d.clipped, d.away, d.used
 	}
 }
 

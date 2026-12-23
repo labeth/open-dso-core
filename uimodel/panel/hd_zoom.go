@@ -3,8 +3,6 @@
 package panel
 
 import (
-	"strings"
-
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
@@ -12,11 +10,8 @@ import (
 
 // The zoom's mark on an edge: from 10 % to 90 % of the swing, and the time
 // between. It stands there when the selected channel's cell has the rise or the
-// fall, and tells of the edge it stands on: the cell tells of the record's
+// fall; the cell then tells of the edge that is marked, not of the record's
 // first.
-
-// hdEdgeID is the mark's value.
-const hdEdgeID = "zoom.edge"
 
 // hdEdge is an edge of a trace: the samples and the codes where it passes 10 %
 // and 90 % of the swing, the first of them first.
@@ -35,54 +30,71 @@ type hdEdgeSeen struct {
 	edge hdEdge
 }
 
-// edgeMark fills the mark on the edge nearest to the middle of the zoom.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-404
-func (h *hdFill) edgeMark() {
-	v, ch := h.v, h.v.Selected
-	if !v.State.Zoom || v.State.Focus || v.State.Print || h.f == nil || ch >= h.s.nch || !v.State.On[ch] || h.s.cpl[ch] == dsp.CoupleGND {
-		return
-	}
-	rise, fall := false, false
-	for i := range v.Channels[ch].Readings {
-		if r := &v.Channels[ch].Readings[i]; r.Why == "" {
-			rise = rise || strings.HasSuffix(r.ID, ".rise")
-			fall = fall || strings.HasSuffix(r.ID, ".fall")
-		}
-	}
-	if !rise && !fall {
-		return
+// zoomedEdge is the edge of the selected channel ch nearest to the middle of the
+// zoom, nil without one. Its rising is the trace's as it is drawn, its places
+// are samples of the record.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-404
+func (h *hdFill) zoomedEdge(ch int) *hdEdge {
+	v := h.v
+	if !v.State.Zoom || h.f == nil || ch != v.Selected || ch >= h.s.nch || !v.State.On[ch] || h.s.cpl[ch] == dsp.CoupleGND {
+		return nil
 	}
 	d := h.channel(ch)
 	n := h.g.valid
 	sig := h.f.Codes8(ch)
 	if !d.ok || d.partial || d.clipped || n <= 0 || len(sig) < n || !(h.g.sampleS > 0) {
-		return
+		return nil
 	}
 	a, b := clampInt(int(v.Zoomed[0]*float64(n)), 0, n), clampInt(int(v.Zoomed[1]*float64(n)+1), 0, n)
 	c := &h.u.cache.edge
 	if c.key != d.key || d.key.frame == (frameKey{}) || c.ch != ch || c.a != a || c.b != b {
 		lo, hi := hdSwing(sig[:n])
-		*c = hdEdgeSeen{key: d.key, ch: ch, a: a, b: b, edge: hdFindEdge(sig[a:b], lo, hi)}
+		e := hdFindEdge(sig[a:b], lo, hi)
+		e.at[0], e.at[1] = e.at[0]+float64(a), e.at[1]+float64(a)
+		if h.s.hasInv && h.s.inv[ch] {
+			e.rising = !e.rising
+		}
+		*c = hdEdgeSeen{key: d.key, ch: ch, a: a, b: b, edge: e}
 	}
-	e := &c.edge
-	inv := h.s.hasInv && h.s.inv[ch]
-	if up := e.rising != inv; !e.ok || up && !rise || !up && !fall {
+	if !c.edge.ok {
+		return nil
+	}
+	return &c.edge
+}
+
+// edgeMark marks that edge with the cell's value of it.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-404
+func (h *hdFill) edgeMark() {
+	v, ch := h.v, h.v.Selected
+	if v.State.Focus || v.State.Print || ch >= h.s.nch {
+		return
+	}
+	e := h.zoomedEdge(ch)
+	if e == nil {
+		return
+	}
+	var val *touchui.Value
+	for i := range v.Channels[ch].Readings {
+		if r := &v.Channels[ch].Readings[i]; r.ID == hdMeasIDs[ch][choose(e.rising, mRise, mFall)] {
+			val = r
+		}
+	}
+	if val == nil {
 		return
 	}
 	shift := 0.
 	if h.s.cpl[ch] == dsp.CoupleAC {
-		shift = float64(dsp.DCShift(sig[:n]))
+		shift = float64(dsp.DCShift(h.f.Codes8(ch)[:h.g.valid]))
 	}
 	z := float64(max(h.s.vert[ch].zoom, 1)) / frameCodesPerDiv(h.f, h.s, ch)
-	if inv {
+	if h.s.hasInv && h.s.inv[ch] {
 		z = -z
 	}
 	place := func(i int) [2]float64 {
-		return [2]float64{h.part(float64(a) + e.at[i] + .5), (e.code[i] + shift - sample.Mid8) * z}
+		return [2]float64{h.part(e.at[i] + .5), (e.code[i] + shift - sample.Mid8) * z}
 	}
 	v.Marks = append(v.Marks, touchui.Mark{
-		Text: choose(e.rising != inv, "This rise", "This fall"), Value: h.measured(hdEdgeID, (e.at[1]-e.at[0])*h.g.sampleS, hdUnitS, 3, ""),
-		Colour: hdChanTokens[ch], From: place(0), To: place(1),
+		Text: choose(e.rising, "This rise", "This fall"), Value: *val, Colour: hdChanTokens[ch], From: place(0), To: place(1),
 	})
 }
 

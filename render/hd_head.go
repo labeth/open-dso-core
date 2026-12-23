@@ -507,7 +507,7 @@ func (d *HD) focusChannel(ch int, r image.Rectangle) {
 	}
 	word, face, c := hdShortName(first.ID), hdSans10, d.c(hdDim)
 	if k.Clipped {
-		word, face, c = "Clipped", hdSans10B, d.c(hdErrText)
+		word, face, c = k.Alarm(), hdSans10B, d.c(hdErrText)
 	}
 	w := d.width(face, word)
 	d.focusScale(at, room-w-6, &k.Scale)

@@ -116,6 +116,7 @@ type anaState struct {
 	statEdge uint64              // the edge-window read counted last (engine.EdgeRead)
 	allVals  [maxChans][]float64 // MEASURE all values: per channel, per parameter
 	allOK    [maxChans]bool
+	allNot   [maxChans]hdNot        // what of allVals the touch layout does not take for a measurement
 	allWin   [maxChans]map[int]bool // the parameters taken from edge windows (carried between reads)
 	curV     [maxChans][2]float64   // each channel's volts at the time cursors A and B
 	curOK    [maxChans]bool

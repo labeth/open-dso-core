@@ -169,6 +169,8 @@ func hdExtras() []touchui.Extra {
 		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Failed", Bad: true, Values: [3]touchui.Labelled{lab("Failures", val("mask.failed", 12048, "", 9)), lab("Passes", val("mask.passed", 1204812, "", 9))}},
 		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Skipping", Values: [3]touchui.Labelled{lab("Failures", val("mask.failed", 0, "", 9)), lab("Passes", val("mask.passed", 0, "", 9)), lab("Skipped", val("mask.skipped", 4812, "", 9))}},
 		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "No captures yet"},
+		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Not testing", Note: [2]string{"CH2 coupling changed", "Build new"}},
+		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Not testing", Note: [2]string{"CH2 is not captured", "Set it nearer to 0"}},
 	}
 }
 
