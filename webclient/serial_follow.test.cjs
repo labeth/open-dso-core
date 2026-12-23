@@ -37,6 +37,8 @@ const c = {
   $: id => els[id],
   dcfg: {proto: 'spi', clk: 2, data: 1, bits: 8, msb: true, auto: true, baud: 115200},
   st: {serial_mode: 0}, superseded: false,
+  // TRLC-LINKS: REQ-DSO-206
+  get statusAsked() { return Date.now(); }, // each status is a new one
   document: {activeElement: null, hidden: false},
   // TRLC-LINKS: REQ-DSO-206
   send: async (control, value) => { if (control === 'serialmode') c.st.serial_mode = value; return {ok: true}; },
