@@ -22,7 +22,7 @@ import (
 func considerPhysLines(codes []uint8, colTimeS float64, format string, t lineTiming, consider func(Result)) {
 	lc := LineCfg{Format: format}
 	if t.edges >= 12 {
-		if r := PWM(codes, colTimeS, lc); pwmFillsRecord(r, len(codes)) {
+		if r := PWM(codes, colTimeS, lc); pwmFillsRecord(r, len(codes)) && switches(codes, r.SPB) {
 			consider(r)
 		}
 	}
@@ -382,6 +382,27 @@ func pwmFillsRecord(r Result, n int) bool {
 		return r.OK
 	}
 	return float64(first) <= 2*r.SPB+1 && float64(n-last) <= 2*r.SPB+1
+}
+
+// switches reports a line that is at one of its two levels most of the time,
+// as a digital output is: of a period of spb samples no more than two, or a
+// fifth, lie in the middle half of its swing. A sine has a third there and a
+// triangle half, and noise on their slow crossings moves a duty cycle: the
+// sine beside a UART was named PWM on a slow record.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-256
+func switches(codes []uint8, spb float64) bool {
+	lo, hi, why := rails(codes)
+	if why != "" || !(spb > 0) {
+		return false
+	}
+	q := (float64(hi) - float64(lo)) / 4
+	from, to, n := float64(lo)+q, float64(hi)-q, 0
+	for _, c := range codes {
+		if v := float64(c); v > from && v < to {
+			n++
+		}
+	}
+	return float64(n) <= max(.2, 2.2/spb)*float64(len(codes))
 }
 
 // pwmSteady reports a PWM decode's periods all within 5 % of their median.
