@@ -24,16 +24,29 @@ import (
 // hdHand is a hand at the touch layout of a HAL scope of four channels: it
 // touches the picture that is on the screen, with a clock of its own.
 type hdHand struct {
-	paint *render.HD // the real renderer; nil: its traces' targets are made up
+	paint *render.HD // the real renderer: the targets are of what it draws
 	page  *render.Image32
-	t     *testing.T
-	c     *Controller
-	m     *instrument.Model
-	h     *HD
-	clk   *testClock
-	f     *sample.Frame
-	v     touchui.View
-	inv   *hdInverter
+
+	painted hdPainted
+	t       *testing.T
+	c       *Controller
+	m       *instrument.Model
+	h       *HD
+	clk     *testClock
+	f       *sample.Frame
+	v       touchui.View
+	inv     *hdInverter
+}
+
+// hdPainted is what the places of the traces in a picture depend on. While it is
+// the same, the picture is not drawn again: tests take many thousands of them.
+type hdPainted struct {
+	f              *sample.Frame
+	seq            uint64
+	state          touchui.State
+	window, zoomed [2]float64
+	selected       int
+	at             [maxChans][2]float64
 }
 
 // hdInverter turns channels upside down.
@@ -111,23 +124,20 @@ func (r *hdHand) show(f *sample.Frame) {
 // draw makes the next picture.
 // TRLC-LINKS: REQ-DSO-401
 func (r *hdHand) draw() *touchui.View {
-	if r.paint == nil {
-		hdDrawn(r.h, &r.v, r.f)
-		return &r.v
-	}
 	r.h.View(&r.v, r.f)
-	r.paint.RenderHD(r.page, r.f, &r.v, true)
+	if r.paint == nil {
+		r.paint, r.page = &render.HD{}, render.NewImage32(&render.Metrics1024x600, hal.XRGB8888)
+	}
+	now := hdPainted{f: r.f, seq: r.f.Seq, state: r.v.State, window: r.v.Window, zoomed: r.v.Zoomed, selected: r.v.Selected}
+	for ch := range r.v.Channels {
+		now.at[ch] = [2]float64{r.v.Channels[ch].Scale.V, r.v.Channels[ch].Ground}
+	}
+	if now != r.painted {
+		r.painted = now
+		r.paint.RenderHD(r.page, r.f, &r.v, true)
+	}
 	r.h.Shown(r.paint.TargetsHD(&r.v, nil))
 	return &r.v
-}
-
-// hdDrawn makes a picture and shows it as a program does: the renderer's part is
-// the targets, all but the traces the layout's own.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
-func hdDrawn(h *HD, v *touchui.View, f *sample.Frame) {
-	h.View(v, f)
-	fr := touchui.LayoutOf(v.State)
-	h.Shown(touchui.TargetsOf(&fr, v, touchui.GripsOf(&fr, v, nil), h.traces(v, &fr, nil)))
 }
 
 // later lets d go by, a Tick at its end, and draws.
@@ -176,7 +186,7 @@ func (r *hdHand) find(id string) (image.Point, bool) {
 			continue
 		}
 		mid := t.R.Min.Add(t.R.Max).Div(2)
-		for _, off := range []image.Point{{}, {X: -25}, {X: 25}, {Y: -25}, {Y: 25}, {X: -60}, {X: 60}, {X: 120, Y: 150}, {X: -300, Y: 60}} {
+		for _, off := range []image.Point{{}, {X: -25}, {X: 25}, {Y: -25}, {Y: 25}, {X: -60}, {X: 60}, {X: 120, Y: 150}, {X: -300, Y: 60}, {Y: 215}, {X: 60, Y: 215}, {Y: -170}} {
 			if p := mid.Add(off); p.In(t.R) && hdHit(p, l) == id {
 				return p, true
 			}
@@ -371,51 +381,6 @@ func (r *hdHand) ids() (out []string) {
 	for _, t := range r.h.shown.targets {
 		if !slices.Contains(out, t.ID) {
 			out = append(out, t.ID)
-		}
-	}
-	return out
-}
-
-// hdPlaced adds a target that is somewhere.
-// TRLC-LINKS: REQ-DSO-401
-func hdPlaced(out []gesture.Target, id string, r image.Rectangle, a gesture.Area) []gesture.Target {
-	if r.Empty() {
-		return out
-	}
-	return append(out, gesture.Target{R: r, ID: id, Area: a})
-}
-
-// The boxes about a trace: so many columns of the record's miniature in one,
-// and so much room above and below for a finger.
-const (
-	hdTraceCols = 4
-	hdTraceRoom = 20
-)
-
-// traces appends the boxes round the traces of the channels that are on, from
-// their miniatures (the drawing goroutine's).
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-416
-func (h *HD) traces(v *touchui.View, f *touchui.Frame, out []gesture.Target) []gesture.Target {
-	if v.State.Workspace == touchui.FFT || v.State.Print || f.Plot.Empty() {
-		return out
-	}
-	win := v.Window
-	if v.State.Zoom {
-		win = v.Zoomed
-	}
-	for ch := range v.Channels {
-		k := &h.draw.cache.chans[ch].strip
-		if !v.State.On[ch] || !k.On {
-			continue
-		}
-		area := choose(ch == v.Selected, gesture.SelectedTrace, gesture.Trace)
-		for i := 0; i < touchui.StripCols; i += hdTraceCols {
-			lo, hi := slices.Min(k.Low[i:i+hdTraceCols]), slices.Max(k.High[i:i+hdTraceCols])
-			r := image.Rect(
-				f.TimeX(float64(i)/touchui.StripCols, win), f.LevelY(float64(hi))-hdTraceRoom,
-				f.TimeX(float64(i+hdTraceCols)/touchui.StripCols, win), f.LevelY(float64(lo))+hdTraceRoom,
-			)
-			out = hdPlaced(out, touchui.TargetsTrace[ch], r.Intersect(f.Plot), area)
 		}
 	}
 	return out

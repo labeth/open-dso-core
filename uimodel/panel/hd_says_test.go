@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/labeth/open-dso-core/hal"
-	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/uimodel/gesture"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -24,7 +22,6 @@ func TestHDWhatIsDrawnDoesWhatItSays(t *testing.T) {
 		t.Run(fmt.Sprintf("workspace %d", ws), func(t *testing.T) {
 			t.Parallel()
 			r := newHDHand(t)
-			r.paint, r.page = &render.HD{}, render.NewImage32(&render.Metrics1024x600, hal.XRGB8888)
 			r.h.enter(ws)
 			plain := r.bench("")
 			tried := r.sayings("plain")

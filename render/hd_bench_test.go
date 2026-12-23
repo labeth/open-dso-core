@@ -27,6 +27,9 @@ var hdBenched = []struct {
 	{"cursors", "30_cursors_closed", hal.XRGB8888},
 	{"plane", "01_scope", hal.ARGB8888},
 	{"plane_drawer", "03_channel", hal.ARGB8888},
+	{"readings", "05_readings", hal.ARGB8888},
+	{"types", "08_trigger_type", hal.ARGB8888},
+	{"keypad", "04_keypad", hal.ARGB8888},
 }
 
 // BenchmarkHDPicture is a whole picture and its targets, of a new record each
