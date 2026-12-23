@@ -279,6 +279,28 @@ func drawShellStream(sf Canvas, hud HUD, g shellGeo) {
 	UIText(sf, 9, g.cvB-17, fitText(bstr(b), g.wsW-18, fSans), cDim, fSans)
 }
 
+// drawShellStreamStrip draws the transcript's lines around the stop over the
+// record's waveform, the stop's lit, and the knob that opens the list. The
+// counts are in the pane.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func drawShellStreamStrip(sf Canvas, p plotArea, pg *streamwire.Page) {
+	const lineH, zoom = 14, "Zoom shows the list"
+	fillRect(sf, 0, p.y0+14, p.w, 20+lineH*len(pg.Lines)+3, cPlot)
+	y := p.y0 + 16
+	xr := UITextRight(sf, p.w-8, y, zoom, cDim, fSans)
+	UIText(sf, 9, y, fitText(pg.Header, xr-20, fMono), cDim, fMono)
+	y += 18
+	for i, l := range pg.Lines {
+		c := cFg
+		if pg.Top+i == pg.TriggerLine {
+			fillRect(sf, 6, y, p.w-14, lineH, cPickBg)
+			c = cPickFg
+		}
+		UIText(sf, 9, y-1, fitText(l, p.w-18, fMono), c, fMono)
+		y += lineH
+	}
+}
+
 // drawShellMatch draws the match editor between the head and the tool row,
 // left of the choices: the pattern with its cursor, its text, the key grid
 // with the highlighted key and what the keys mean.

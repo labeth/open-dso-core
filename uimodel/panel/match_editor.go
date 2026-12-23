@@ -384,10 +384,7 @@ func (c *Controller) matchOK() error {
 	if se := c.serialTrig(); se != nil {
 		toks = tokensOf(se.SerialConfig())
 	}
-	text := strings.Join(toks, " ")
-	if text == "" {
-		text = "any byte"
-	}
+	text := matchWords(toks)
 	if !c.canArmSerial() {
 		c.toast("Match kept, not armed: "+text+" (no bus is decoded: set Protocol)", 2500*time.Millisecond)
 		return nil
@@ -625,6 +622,6 @@ func (c *Controller) pickUse(n int) error {
 	if err := c.armSerial(); err != nil {
 		return err
 	}
-	c.toast("TRIG ON "+strings.Join(toks, " "), 1600*time.Millisecond)
+	c.toast("TRIG ON "+matchWords(toks), 1600*time.Millisecond)
 	return nil
 }

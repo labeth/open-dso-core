@@ -771,10 +771,14 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 			}
 		}
 		if n := len(rows); n > 0 && p.CapCol == wsview.Text && p.Error == "" { // the bus is named in the facts
-			p.Caption = join(itoa(n), " ", plural(n, "packet"), choose(partial, ", cut by the record's edges", ""))
+			p.Caption = join(itoa(n), " ", plural(n, "packet"), choose(partial, ", cut", ""))
 		}
 	}
-	if reads != "" && p.CapCol == wsview.Text { // the pictures come slower: say why
+	switch { // the pictures come slower: say why, in the frame where there is room for it
+	case reads == "" || p.CapCol != wsview.Text:
+	case c.texts().frame && len(p.Facts) > 0:
+		p.Facts = slices.Insert(p.Facts, 1, wsview.Fact{Name: "Decodes", Value: reads})
+	default:
 		p.Caption = join(p.Caption, c.texts().sep(), "reading ", reads, " to decode")
 	}
 	p.Up, p.Dn = top > 0, top+8 < nLines
@@ -792,9 +796,9 @@ func busMatchText(s *sv, toks []string, hits int) string {
 	case len(toks) == 0:
 		return "Match bytes: none yet"
 	case s.st.SerialMode != 0:
-		return join("TRIG ON ", join1(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
+		return join("TRIG ON ", matchWords(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
 	}
-	return join("match ", join1(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
+	return join("match ", matchWords(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
 }
 
 // listedPackets counts the packets the list shows and gives their text, as
@@ -985,7 +989,7 @@ func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool,
 			bl.Addr = analysis.AddrText(proto, q)
 		}
 		if len(toks) > 0 && tokMatch(toks, q) {
-			bl.Match = cut(join1(toks), 24)
+			bl.Match = cut(matchWords(toks), 24)
 		} else if !q.Complete {
 			bl.Cut = "cut at the record edge"
 		}

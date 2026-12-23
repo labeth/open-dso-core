@@ -379,7 +379,7 @@ func (c *Controller) busNextMatch(dir, steps int) {
 	if dir < 0 {
 		where = "above"
 	}
-	c.toast("No more packets with "+strings.Join(toks, " ")+" "+where, 1500*time.Millisecond)
+	c.toast("No more packets with "+matchWords(toks)+" "+where, 1500*time.Millisecond)
 }
 
 // busToTrigger is Position leaving BUS's next match: the packet list back

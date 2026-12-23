@@ -5,7 +5,6 @@ package panel
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -511,11 +511,22 @@ func matchTokens(s *sv) []string {
 // matchText is the match as written: "55 AA", or "any byte".
 // TRLC-LINKS: REQ-DSO-214
 func matchText(s *sv) string {
-	toks := matchTokens(s)
-	if !slices.ContainsFunc(toks, func(t string) bool { return t != "SOF" && t != "??" }) {
-		return "any byte" // the head's words for it, a frame's start or not
+	return matchWords(matchTokens(s))
+}
+
+// matchWords is a match's tokens in words (uimodel.AppendMatch, as the head
+// writes them): "55 AA", or "any byte".
+// TRLC-LINKS: REQ-DSO-214
+func matchWords(toks []string) string {
+	var buf [internMax]byte
+	b := buf[:0]
+	for i, t := range toks {
+		if i > 0 {
+			b = append(b, ' ')
+		}
+		b = append(b, t...)
 	}
-	return join1(toks)
+	return intern(uimodel.AppendMatch(nil, string(b)))
 }
 
 // bothChannels names every channel of a scope with n: "both channels" on

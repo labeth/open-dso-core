@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,8 +169,8 @@ func TestBusLeaseIsProvedAgain(t *testing.T) {
 	if !c.ana.resOK || !leased(c) {
 		t.Fatalf("a sampled frame: ok %v (%s), leased %v", c.ana.resOK, c.ana.res.Error, leased(c))
 	}
-	if p := c.busPane(c.snap()); !strings.Contains(p.Caption, "to decode") {
-		t.Errorf("caption %q does not say why the pictures come slower", p.Caption)
+	if p := c.busPane(c.snap()); !saysReads(p) {
+		t.Errorf("facts %+v do not say why the pictures come slower", p.Facts)
 	}
 	*now = now.Add(leaseRetryFirst)
 	c.OnFrame(spiFrame(3, 50e-6, 32e-9, false))
@@ -180,8 +181,8 @@ func TestBusLeaseIsProvedAgain(t *testing.T) {
 	if !c.ana.resOK || leased(c) {
 		t.Fatalf("the live view: ok %v, leased %v", c.ana.resOK, leased(c))
 	}
-	if p := c.busPane(c.snap()); strings.Contains(p.Caption, "to decode") {
-		t.Errorf("caption %q on the live view", p.Caption)
+	if p := c.busPane(c.snap()); saysReads(p) {
+		t.Errorf("facts %+v on the live view", p.Facts)
 	}
 	// where the live view cannot resolve the bus it is not tried: the
 	// packets would only blink
@@ -237,4 +238,10 @@ func TestSheetSummaryCountsTheListsBytes(t *testing.T) {
 	if count != "2 packets, 16 bytes on screen" || text != "48 69 20 55 AA 0F F0 0A 48 69 20 55 AA 0F F0 0A" {
 		t.Errorf("summary %q, %q", count, text)
 	}
+}
+
+// saysReads reports that BUS says which records its pictures are read from.
+// TRLC-LINKS: REQ-DSO-214
+func saysReads(p *wsview.BusPane) bool {
+	return slices.ContainsFunc(p.Facts, func(f wsview.Fact) bool { return f.Name == "Decodes" && strings.HasSuffix(f.Value, " records") })
 }
