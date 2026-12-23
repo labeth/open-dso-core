@@ -206,7 +206,7 @@ func (e halEngine) Snapshot() instrument.Stats {
 	if e.mask != nil {
 		k := e.mask.Counts()
 		st.MaskMode, st.MaskPass, st.MaskFail, st.MaskSkip = k.Mode, int64(k.Pass), int64(k.Fail), int64(k.Skip) //nolint:gosec // G115: frame counts
-		st.MaskRing, st.MaskStopped, st.MaskSet, st.MaskGen = k.Ring, k.Stopped, k.Set, k.Gen
+		st.MaskRing, st.MaskStopped, st.MaskSet, st.MaskGen, st.MaskWhy = k.Ring, k.Stopped, k.Set, k.Gen, string(k.Why)
 	}
 	return st
 }
