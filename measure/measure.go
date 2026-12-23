@@ -44,6 +44,12 @@ type Result struct {
 	PosWidthS float64 `json:"pos_width_s"`
 	NegWidthS float64 `json:"neg_width_s"`
 
+	// RiseCoarse and FallCoarse mark a time of an edge that too few samples lie
+	// on (EdgeResolved): the figure is about the sample interval, whatever the
+	// edge's own time is below that.
+	RiseCoarse bool `json:"-"`
+	FallCoarse bool `json:"-"`
+
 	HasTiming bool `json:"has_timing"`
 	// EnvTiming marks timing measured on a peak-detect envelope: period,
 	// frequency, duty and widths hold to a bucket, but edge shape (rise, fall,
@@ -112,10 +118,10 @@ func (r *Result) WithEdgeDetail(voltsPerCode, offV float64, windows ...EdgeWindo
 			continue
 		}
 		if c.RiseS == 0 && t.RiseS > 0 {
-			c.RiseS = t.RiseS
+			c.RiseS, c.RiseCoarse = t.RiseS, t.RiseCoarse
 		}
 		if c.FallS == 0 && t.FallS > 0 {
-			c.FallS = t.FallS
+			c.FallS, c.FallCoarse = t.FallS, t.FallCoarse
 		}
 		c.Overshoot, c.Preshoot = max(c.Overshoot, t.Overshoot), max(c.Preshoot, t.Preshoot)
 		c.EdgeShape = true
@@ -176,6 +182,7 @@ func (r *Result) Inverted() *Result {
 	c.Vtop, c.Vbase = -r.Vbase, -r.Vtop
 	c.Overshoot, c.Preshoot = r.Preshoot, r.Overshoot
 	c.RiseS, c.FallS = r.FallS, r.RiseS
+	c.RiseCoarse, c.FallCoarse = r.FallCoarse, r.RiseCoarse
 	c.PosWidthS, c.NegWidthS = r.NegWidthS, r.PosWidthS
 	if r.HasTiming && r.Duty != 0 {
 		c.Duty = 100 - r.Duty
@@ -194,6 +201,7 @@ func (r *Result) DropTiming() {
 	r.Freq, r.Period, r.Duty, r.RiseS, r.FallS, r.PosWidthS, r.NegWidthS = 0, 0, 0, 0, 0, 0, 0
 	r.Overshoot, r.Preshoot = 0, 0
 	r.HasTiming, r.EnvTiming, r.EdgeShape, r.WindowTiming = false, false, false, false
+	r.RiseCoarse, r.FallCoarse = false, false
 }
 
 // WithoutTiming returns a copy with the timing results removed (see
@@ -607,13 +615,20 @@ func computeMin[T ~uint8 | ~uint16](sig []T, voltsPerCode, offV, sampleS, scale,
 	}
 	// Rise/fall over the first clean 10→90 % edge.
 	if t10, t90, ok := firstEdge(sig, lo10, hi90, true); ok {
-		r.RiseS = (t90 - t10) * sampleS
+		r.RiseS, r.RiseCoarse = (t90-t10)*sampleS, !EdgeResolved(t10, t90)
 	}
 	if t90, t10, ok := firstEdge(sig, hi90, lo10, false); ok {
-		r.FallS = (t10 - t90) * sampleS
+		r.FallS, r.FallCoarse = (t10-t90)*sampleS, !EdgeResolved(t90, t10)
 	}
 	return r
 }
+
+// EdgeResolved reports whether an edge that crosses its 10 and 90 % levels at
+// the sample indices from and to has the samples on it to be timed: two at the
+// least. With fewer the crossings are where a straight line between a sample
+// before the edge and one after it puts them, which times the sampling.
+// TRLC-LINKS: REQ-DSO-017
+func EdgeResolved(from, to float64) bool { return math.Floor(to)-math.Ceil(from) >= 1 }
 
 // settledCodes are the settled top and base levels of a Q8.8 record (shift
 // 8): the mean of the samples in the top and base modes' whole codes (topC,
