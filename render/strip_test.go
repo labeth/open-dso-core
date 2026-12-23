@@ -20,6 +20,7 @@ import (
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -38,14 +39,19 @@ type walk struct {
 	f      *sample.Frame
 	seq    uint64
 	did    []string
+	saw    map[string]int // how often each of states was on a picture
 }
 
 // TRLC-LINKS: REQ-DSO-021
-func (w *walk) scene() {
-	s := w.scenes[w.r.Intn(len(w.scenes))]
+func (w *walk) scene() { w.show(w.scenes[w.r.Intn(len(w.scenes))]) }
+
+// show goes to scene s in the look and with the afterglow the walk has.
+// TRLC-LINKS: REQ-DSO-021
+func (w *walk) show(s rendertest.Scene) {
+	persist := w.hud.Persist
 	skin, face := w.hud.UI.Layout.Skin, w.hud.UI.Layout.Typeface
 	w.hud = s.HUD
-	w.hud.UI.Layout.Skin, w.hud.UI.Layout.Typeface = skin, face
+	w.hud.UI.Layout.Skin, w.hud.UI.Layout.Typeface, w.hud.Persist = skin, face, persist
 	w.f = new(sample.Frame)
 	w.f.CopyFrom(s.Frame)
 	w.record()
@@ -156,6 +162,113 @@ func (w *walk) anything() {
 // TRLC-LINKS: REQ-DSO-021
 func pick[T any](r *rand.Rand, of ...T) T { return of[r.Intn(len(of))] }
 
+// on goes to the first scene from a random one on that ok accepts, unless the
+// instrument is in one, and makes its view the walk's own to change.
+// TRLC-LINKS: REQ-DSO-021
+func (w *walk) on(ok func(v *wsview.View) bool) *wsview.View {
+	for i, n := w.r.Intn(len(w.scenes)), 0; !ok(&w.hud.UI) && n < len(w.scenes); n++ {
+		if s := w.scenes[(i+n)%len(w.scenes)]; ok(&s.HUD.UI) {
+			w.show(s)
+		}
+	}
+	clone(reflect.ValueOf(&w.hud.UI).Elem())
+	return &w.hud.UI
+}
+
+// digits edits a sheet's number digit by digit: the mark moves along it.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
+func (w *walk) digits() {
+	sh := w.on(func(v *wsview.View) bool {
+		return v.Confirm == nil && v.Sheet != nil && slices.ContainsFunc(v.Sheet.Rows, func(r wsview.Row) bool { return r.Kind == wsview.Number })
+	}).Sheet
+	at := slices.IndexFunc(sh.Rows, func(r wsview.Row) bool { return r.Kind == wsview.Number })
+	if at < 0 {
+		return
+	}
+	for i := range sh.Rows {
+		sh.Rows[i].Focus = i == at
+	}
+	r := &sh.Rows[at]
+	r.Edit, r.Rel = w.r.Intn(4) != 0, true
+	r.Value = pick(w.r, "2.000 ms", "2.010 ms", "-1.25 V", "115200")
+	r.Digit = 0
+	if r.Edit {
+		r.Digit = 1 + w.r.Intn(len(r.Value)-3)
+	}
+	sh.Side.Label, sh.Side.Value, sh.Side.Digit = r.Label, r.Value, r.Digit
+}
+
+// viewList opens BUS's or SPECTRUM's list of views in the keys' column.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
+func (w *walk) viewList() {
+	v := w.on(func(v *wsview.View) bool {
+		return v.Sheet == nil && v.Confirm == nil && (v.WS == wsview.Bus || v.WS == wsview.Spectrum)
+	})
+	names := [5]string{"Packets", "Eye diagram", "Stream", "Visual", "Detect"}
+	if v.WS == wsview.Spectrum {
+		names = [5]string{"FFT", "Waterfall", "Bode", "Sound", "Reference"}
+	}
+	v.Keys = &wsview.Keys{Title: "VIEW"}
+	sel := w.r.Intn(4)
+	for i, n := range names {
+		v.Keys.Items[i] = wsview.Key{Label: n, Sel: i == sel, Dim: i == 4 && w.r.Intn(2) == 0}
+	}
+	v.Keys.Items[4].Value = pick(w.r, "", "the bus", "matches only")
+}
+
+// stream starts, runs and ends a decoded stream.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-228
+func (w *walk) stream() {
+	w.on(func(v *wsview.View) bool { return v.Bus != nil && v.Bus.Stream })
+	w.hud.StreamOn, w.hud.Running = true, w.r.Intn(4) == 0
+	w.hud.Stream.State = pick(w.r, streamwire.Starting, streamwire.Streaming, streamwire.Streaming, streamwire.Triggered, streamwire.Stopped, streamwire.Failed)
+	w.hud.Stream.Units, w.hud.Stream.Errors = uint64(w.r.Intn(3)*4321), uint64(w.r.Intn(3))
+	w.hud.Stream.Note = pick(w.r, "", "loading the decoder's image")
+}
+
+// mask runs a mask test, its captures not judged counted.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-014
+func (w *walk) mask() {
+	h := &w.hud
+	h.MaskMode, h.MaskPass, h.MaskFail, h.MaskSkip = w.r.Intn(3), int64(w.r.Intn(2000)), int64(w.r.Intn(3)), int64(w.r.Intn(3)*9)
+	h.MaskStopped, h.MaskShift = h.MaskMode == 2 && h.MaskFail > 0, pick(w.r, 0, 0, 0.1)
+	if w.r.Intn(2) == 0 {
+		return
+	}
+	c := w.on(func(v *wsview.View) bool { return v.Sheet == nil && v.Confirm == nil && v.Cmp != nil }).Cmp
+	row := &c.Rows[slices.IndexFunc(c.Rows[:], func(r wsview.CmpRow) bool { return strings.HasPrefix(strings.ToUpper(r.Name), "MASK") })]
+	row.Info, row.Extra, row.ExtraCol = "counting", fmt.Sprintf("pass %d  fail %d", h.MaskPass, h.MaskFail), wsview.Text
+	if h.MaskSkip > 0 {
+		row.Extra, row.ExtraCol = row.Extra+fmt.Sprintf("  skip %d", h.MaskSkip), wsview.Amber
+	}
+}
+
+// reading says in BUS that its pictures come slower, and why.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
+func (w *walk) reading() {
+	b := w.on(func(v *wsview.View) bool { return v.Sheet == nil && v.Confirm == nil && v.Bus != nil && !v.Bus.Off }).Bus
+	b.Caption = pick(w.r, "5 packets", "128 packets") + pick(w.r, "", " · reading sampled records to decode", " · reading full records to decode")
+}
+
+// states are what a picture may show that the walk must have shown.
+var states = map[string]func(h *render.HUD) bool{
+	"a stream running":  func(h *render.HUD) bool { return h.StreamOn && h.Stream.State == streamwire.Streaming },
+	"a stream starting": func(h *render.HUD) bool { return h.StreamOn && h.Stream.State == streamwire.Starting },
+	"captures the mask skipped": func(h *render.HUD) bool {
+		return h.UI.Cmp != nil && slices.ContainsFunc(h.UI.Cmp.Rows[:], func(r wsview.CmpRow) bool { return strings.Contains(r.Extra, "skip ") })
+	},
+	"a digit edited": func(h *render.HUD) bool {
+		return h.UI.Sheet != nil && slices.ContainsFunc(h.UI.Sheet.Rows, func(r wsview.Row) bool { return r.Edit && r.Digit > 0 })
+	},
+	"the view list": func(h *render.HUD) bool { return h.UI.Keys != nil && h.UI.Keys.Title == "VIEW" },
+	"records read to decode": func(h *render.HUD) bool {
+		return h.UI.Bus != nil && strings.Contains(h.UI.Bus.Caption, "records to decode")
+	},
+	"afterglow": func(h *render.HUD) bool {
+		return h.Persist && h.ViewMode == 0 && h.UI.Sheet == nil && h.UI.Confirm == nil
+	},
+}
+
 // events are the things that happen to an instrument.
 // TRLC-LINKS: REQ-DSO-021
 func events() []struct {
@@ -176,7 +289,8 @@ func events() []struct {
 		{"skin", func(w *walk) { w.hud.UI.Layout.Skin = w.r.Intn(len(design.Skins)) }},
 		{"typeface", func(w *walk) { w.hud.UI.Layout.Typeface = w.r.Intn(len(design.Typefaces)) }},
 		{"notice", func(w *walk) {
-			w.hud.Notice = pick(w.r, "", "", "Saved", "Saved to USB: SDS00012.PNG (the full instrument screen)", "A note as long as notes get, so that it takes a second line under a sheet and more than one in the box over the traces of a small screen")
+			w.hud.Notice = pick(w.r, "", "", "Saved", "Saved to USB: SDS00012.PNG (the full instrument screen)", "A note as long as notes get, so that it takes a second line under a sheet and more than one in the box over the traces of a small screen",
+				"Min width is not in use: needs Type Pulse", "This number has one digit. F5: done", "Trigger level 50 % · 1.65 V", "No match bytes yet: push Adjust to pick them from a packet")
 		}},
 		{"rail note", func(w *walk) {
 			w.hud.UI.RailNote = pick(w.r, nil, &wsview.Note{Head: "F1 SCOPE", Text: "again: X-Y"})
@@ -225,6 +339,14 @@ func events() []struct {
 			w.hud.UI.TrigFreq, w.hud.UI.TrigCh = pick(w.r, "", "9.99 Hz", "100.001 kHz"), w.r.Intn(2)
 			w.hud.RateNote, w.hud.Roll = pick(w.r, "", "", "bus trigger"), w.r.Intn(4) == 0
 		}},
+		{"digits", (*walk).digits},
+		{"digits", (*walk).digits},
+		{"view list", (*walk).viewList},
+		{"decoded stream", (*walk).stream},
+		{"decoded stream", (*walk).stream},
+		{"mask", (*walk).mask},
+		{"reading records", (*walk).reading},
+		{"afterglow", func(w *walk) { w.hud.Persist = !w.hud.Persist }},
 		{"stream", func(w *walk) { w.hud.StreamOn, w.hud.StreamList = w.r.Intn(3) == 0, w.r.Intn(3) == 0 }},
 		{"menu", func(w *walk) {
 			w.hud.UI.Keys = nil
@@ -265,10 +387,12 @@ func TestNoStalePixel(t *testing.T) {
 		sums = bufio.NewWriter(out)
 	}
 	copied, drawn := render.NoStripWays, render.NoStripWays
+	saw := map[string]int{}
 	for i, m := range []*render.Metrics{&render.Metrics800x480, &render.Metrics800x480, &render.Metrics1024x600} {
-		w := &walk{r: rand.New(rand.NewSource(*stripSeed + int64(i))), scenes: rendertest.ShellScenes(), seq: 1 << 40}
+		w := &walk{r: rand.New(rand.NewSource(*stripSeed + int64(i))), scenes: rendertest.ShellScenes(), seq: 1 << 40, saw: saw}
 		render.ResetShellHold()
 		page, fresh := render.NewImage565(m), render.NewImage565(m)
+		glow, freshGlow := render.NewImage565(m), render.NewImage565(m) // each page's afterglow
 		w.scene()
 		evs := events()
 		for step := range *stripSteps {
@@ -288,11 +412,16 @@ func TestNoStalePixel(t *testing.T) {
 			due := w.r.Intn(4) == 0
 			was := render.KeepShellState()
 			render.RestoreShellState(&was, due)
-			render.Render(page, f, w.hud, true)
+			render.Render(page, f, w.hud, true, glow)
 			render.StripWays(page, &copied, &drawn)
 			render.ForgetPage(fresh)
 			render.RestoreShellState(&was, due)
-			render.Render(fresh, f, w.hud, true)
+			render.Render(fresh, f, w.hud, true, freshGlow)
+			for name, on := range states {
+				if on(&w.hud) {
+					saw[name]++
+				}
+			}
 			if w.r.Intn(10) == 0 {
 				busy := render.HUD{Busy: "read", BusyPct: float64(w.r.Intn(120) - 10), BusyPhase: step, URL: w.hud.URL}
 				render.RedrawStatusSlot(page, busy)
@@ -307,6 +436,12 @@ func TestNoStalePixel(t *testing.T) {
 	if err := sums.Flush(); err != nil {
 		t.Fatal(err)
 	}
+	for name := range states {
+		if saw[name] == 0 {
+			t.Errorf("no picture shows %s", name)
+		}
+	}
+	t.Logf("shown %v", saw)
 	t.Logf("strips %v: copied %v, drawn %v", render.StripNames, copied, drawn)
 	for k, name := range render.StripNames {
 		if copied[k] == 0 || drawn[k] == 0 {
