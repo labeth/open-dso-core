@@ -468,6 +468,7 @@ func buildModel(env *Env, o Options) {
 	// chosen; one another image runs loads that image (hal.ImageChooser).
 	m.SetTrigCaps(func() hal.TrigCaps { return hal.ReachableTrigCaps(b) })
 	m.SetTimebases(b.Profile().Timebase.TdivS)
+	m.OnTrigType(instrument.CarryTrigger)
 	env.Model, env.Controls = m, m
 	if o.SoftwareMask {
 		env.Mask = engine.NewFrameMask()

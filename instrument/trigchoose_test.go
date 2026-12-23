@@ -86,3 +86,49 @@ func TestATypeIsChosenSoThatItRuns(t *testing.T) {
 		t.Errorf("a pattern that runs became %s", got)
 	}
 }
+
+// A type chosen for the first time watches the signal that the one before it
+// did, at its level and slope; so does going back. Two levels stand about it,
+// and those that were set stay.
+// TRLC-LINKS: REQ-DSO-011
+func TestATypeTakesTheTriggerOver(t *testing.T) {
+	m := New(State{Channels: make([]hal.Channel, 4)}, nil)
+	if err := m.Change(func(s *State) error {
+		for ty := range NumTrigTypes {
+			s.Trigger.Configs[ty] = DefaultTrigConfig(ty, 4)
+		}
+		return s.Trigger.SetSource(hal.Source{Kind: hal.Analog, Index: 2}, 4)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.OnTrigType(CarryTrigger)
+	m.SetTrigSlope(false)
+	m.SetTrigLevel(1.5)
+	choose := func(typ TrigType) Trigger {
+		t.Helper()
+		if err := m.SetTrigTypeOf(typ); err != nil {
+			t.Fatal(err)
+		}
+		return m.State().Trigger
+	}
+	for _, typ := range []TrigType{TrigPulse, TrigInterval, TrigDropout, TrigEdge} {
+		if got := choose(typ); got.LevelV() != 1.5 || got.Source().Index != 2 || got.Active().Placed {
+			t.Errorf("%s: at %g V on C%d, placed %v", typ, got.LevelV(), got.Source().Index+1, got.Active().Placed)
+		}
+	}
+	if got := m.State().Trigger; got.Slope() != hal.Falling {
+		t.Errorf("back on edge its slope is %v", got.Slope())
+	}
+	levels := func(tr Trigger) hal.Levels { return tr.Active().Stages[0].Levels }
+	if l := levels(choose(TrigRunt)); l.High != 1.6 || l.Low != 1.4 {
+		t.Errorf("a runt's levels are %g and %g V, not about 1.5 V", l.High, l.Low)
+	}
+	choose(TrigEdge)
+	m.SetTrigLevel(.5)
+	if l := levels(choose(TrigRunt)); l.High != 1.6 || l.Low != 1.4 {
+		t.Errorf("a runt's own levels became %g and %g V", l.High, l.Low)
+	}
+	if got := choose(TrigSlope).Active(); !got.Placed || got.Stages[0].Levels.High != .1 {
+		t.Errorf("a slope trigger, placed on the swing, has %+v", got)
+	}
+}
