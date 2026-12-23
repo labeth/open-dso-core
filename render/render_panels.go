@@ -753,7 +753,7 @@ func frameClipped(f *sample.Frame) [MaxChans]bool {
 	}
 	var clip [MaxChans]bool
 	for ch := range min(len(f.Traces), MaxChans) {
-		clip[ch] = len(f.Codes8(ch)) >= valid && measure.Clipped(f.Codes8(ch)[:valid])
+		clip[ch] = len(f.Codes8(ch)) >= valid && measure.ClippedIn(f.Codes8(ch)[:valid], f.Traces[ch].Format)
 	}
 	clipCache.seq, clipCache.valid, clipCache.clip = f.Seq, valid, clip
 	return clip

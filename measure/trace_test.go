@@ -38,3 +38,45 @@ func TestComputeTraceFormats(t *testing.T) {
 		t.Errorf("an empty span measured %+v", r)
 	}
 }
+
+// A 12-bit converter that rails at its own ends, 8 and 248 on the 8-bit view,
+// clips there: neither end is a code an 8-bit converter's rails stand at. A
+// trace that only reaches past the screen's grid does not clip.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-1003
+func TestClippedInTheConvertersOwnRange(t *testing.T) {
+	f12 := sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000}
+	square := func(lo, hi uint16) *sample.Frame {
+		w := make([]uint16, 1000)
+		for i := range w {
+			w[i] = lo
+			if i%200 < 100 {
+				w[i] = hi
+			}
+		}
+		return &sample.Frame{Traces: []sample.Trace{{Format: f12, Codes16: w, Valid: len(w), CodesPerDiv: 30 * 256}}}
+	}
+	for _, c := range []struct {
+		name   string
+		lo, hi uint16
+		want   bool
+	}{
+		{"inside", 0x1000, 0xEFF0, false},
+		{"at the top", 0x8000, 0xF7F0, true},
+		{"at the bottom", 0x0800, 0x8000, true},
+		{"four codes below the top", 0x8000, 0xF400, false},
+	} {
+		tr := &sample.View8Frame(square(c.lo, c.hi)).Traces[0]
+		if got := ClippedIn(tr.Codes8, tr.Format); got != c.want {
+			t.Errorf("%s: clipped %v on the view, want %v (rails %d and %d)", c.name, got, c.want, tr.Format.Min, tr.Format.Max)
+		}
+	}
+	for _, v := range []uint8{7, 249} { // Clipped's calibration holds for a converter of the whole view
+		c := make([]uint8, 100)
+		for i := range c {
+			c[i] = v
+		}
+		if ClippedIn(c, sample.Format8) != Clipped(c) || ClippedIn(c, sample.CodeFormat{}) != Clipped(c) {
+			t.Errorf("code %d reads otherwise in an 8-bit format", v)
+		}
+	}
+}
