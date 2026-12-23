@@ -707,7 +707,7 @@ func (h *hdFill) cursors() {
 	}
 	for k := range 2 {
 		m := touchui.Mark{
-			ID: hdCursorMarks[k], Text: hdCursorNames[k], Value: h.settingOf(cursorRowID(k)), Colour: "cursor", Active: s.curSel == k,
+			ID: hdCursorMarks[k], Text: hdCursorNames[k], Value: h.settingOf(cursorRowID(k)), Colour: hdCursorInk, Active: s.curSel == k,
 		}
 		if s.curType == 1 {
 			y := h.level(s.curVCh, s.curV[k])

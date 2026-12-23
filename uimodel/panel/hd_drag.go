@@ -92,7 +92,7 @@ func (h *HD) dragSeen() hdDragged {
 	case d.ch >= 0:
 		s.grip, s.colour, s.ch, s.from = touchui.TargetsGround[d.ch], hdChanTokens[d.ch], d.ch+1, d.ground[d.ch]
 	case d.id == hdCursorMarks[0] || d.id == hdCursorMarks[1]:
-		s.colour = "cursor"
+		s.colour = hdCursorInk
 	case d.id != touchui.GripLevel && d.id != touchui.GripPosition: // a value of the drawer, or the zoom's window
 		return hdDragged{}
 	}
@@ -527,6 +527,9 @@ func (h *HD) partRule(d *hdDrag) bool {
 		}
 		by := k - d.n
 		d.n = k
+		if r.id == hdRowTrigPos { // as stepShown
+			by = -by
+		}
 		return h.stepOnce(r, by)
 	}
 	return true

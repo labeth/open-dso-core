@@ -78,7 +78,7 @@ func TestTheContractsImportNoOtherPackage(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if strings.Contains(path, ".") && !(dir == "." && strings.HasSuffix(path, "/uimodel/gesture")) {
+				if strings.Contains(path, ".") && (dir != "." || !strings.HasSuffix(path, "/uimodel/gesture")) {
 					t.Errorf("%s imports %s", name, path)
 				}
 			}

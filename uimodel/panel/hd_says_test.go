@@ -178,7 +178,7 @@ func hdChannelSaid(n int, drawer string, was, now *touchui.View, opens func(stri
 	switch {
 	case !now.State.On[n]:
 		return "the channel is off"
-	case now.Selected != n && !(now.State.Workspace == touchui.Mask && strings.Contains(now.Notice.Line1, "tested")):
+	case now.Selected != n && (now.State.Workspace != touchui.Mask || !strings.Contains(now.Notice.Line1, "tested")):
 		return fmt.Sprintf("channel %d is selected", now.Selected+1)
 	case was.State.On[n] && was.Selected == n:
 		return opens(drawer)

@@ -534,6 +534,16 @@ func appendHDValue(b []byte, v *touchui.Value, digits int) []byte {
 	return appendHDUnit(b, k, v.Unit)
 }
 
+// HDValueText is v as the touch layout's picture writes it, for a page beside it.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-418
+func HDValueText(v *touchui.Value) string {
+	digits := v.Digits
+	if digits == 0 {
+		digits = 3
+	}
+	return string(appendHDValue(nil, v, digits))
+}
+
 // appendHDZero appends zero with digits figures and prefix k: "0.00 V".
 // TRLC-LINKS: REQ-DSO-403
 func appendHDZero(b []byte, digits, k int, unit string) []byte {

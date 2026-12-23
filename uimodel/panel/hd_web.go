@@ -3,10 +3,12 @@
 package panel
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/history"
@@ -234,51 +236,18 @@ func (h *hdFill) valueWord(ct *touchui.Control) string {
 	return h.valueText(&ct.Value)
 }
 
-// valueText writes v out: a real minus sign, a point, a space and the unit.
-// What is smaller than its scale shows is 0 in the scale's unit, never a
-// negative one.
+// valueText writes v out as the screen does. What is smaller than its scale
+// shows is zero.
 // TRLC-LINKS: REQ-DSO-418
 func (h *hdFill) valueText(v *touchui.Value) string {
 	if v.Why != "" {
 		return v.Why
 	}
-	isReading := strings.HasPrefix(v.ID, "meas.") || strings.HasPrefix(v.ID, "range.")
-	x := v.V
-	if scale, part := h.scaleOf(v.ID, v.Unit); scale > 0 && x < scale*part && x > -scale*part {
-		_, unit, _ := strings.Cut(qty(scale, v.Unit, 3), " ")
-		return "0 " + unit
+	w := *v
+	if scale, part := h.scaleOf(v.ID, v.Unit); scale > 0 && math.Abs(w.V) < scale*part {
+		w.V = 0
 	}
-	if x == 0 && !isReading {
-		return strings.TrimSuffix("0 "+v.Unit, " ") // no negative zero
-	}
-	switch v.Unit {
-	case hdUnitV, hdUnitS, hdUnitHz, "b/s", "S/s", "S":
-		return qty(x, v.Unit, v.Digits)
-	}
-	return strings.TrimSuffix(plain(x, v.Digits, isReading)+" "+v.Unit, " ")
-}
-
-// plain is x without a prefix: at the most digits significant ones after the
-// point's left side, which is never rounded. A setting (zeros false) drops the
-// zeros at the end.
-// TRLC-LINKS: REQ-DSO-418
-func plain(x float64, digits int, zeros bool) string {
-	neg := x < 0
-	if neg {
-		x = -x
-	}
-	dec := digits - 1
-	if x > 0 {
-		dec = max(0, digits-1-floorLog10(x*(1+halfUnit(digits))))
-	}
-	t := fixed(x, min(dec, digits))
-	if !zeros && strings.Contains(t, ".") {
-		t = strings.TrimRight(strings.TrimRight(t, "0"), ".")
-	}
-	if neg && strings.Trim(t, "0.") != "" {
-		return hdMinus + t
-	}
-	return t
+	return render.HDValueText(&w)
 }
 
 // scaleOf is what the value named id is seen on, its channel's scale or the

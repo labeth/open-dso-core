@@ -126,11 +126,13 @@ func (d *HD) wideCell(ch int, r image.Rectangle) {
 		d.text(x+hdDockScale, y+59, hdDockSplit-hdDockScale-3, hdSans12B, d.c(hdErrText), "Clipped")
 	} else {
 		at := d.coupling(x+hdDockScale, y+54, k.Coupling, d.c(hdDim))
-		b := append(d.buf[:0], k.Probe...)
+		b, room := append(d.buf[:0], k.Probe...), split-3-at-4
 		if k.Limit != "" {
-			b = append(append(b, ' '), k.Limit...)
+			if b = append(append(b, ' '), k.Limit...); d.width(hdSans10, bstr(b)) > room { // the drawer has it
+				b = b[:len(k.Probe)]
+			}
 		}
-		d.text(at+4, y+59, split-3-at-4, hdSans10, d.c(hdDim), bstr(b))
+		d.text(at+4, y+59, room, hdSans10, d.c(hdDim), bstr(b))
 	}
 	if d.isOpen(touchui.TargetsReadings[ch]) {
 		d.rect(image.Rect(split+1, y+1, r.Max.X-1, r.Max.Y), d.c(hdCtrl))

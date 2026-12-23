@@ -656,6 +656,9 @@ func (h *hdFill) asTaken(ch int) func() {
 	return func() { s.vert[ch], s.offV[ch] = vert, off }
 }
 
+// hdCursorInk is the cursors' colour.
+const hdCursorInk = "cursor"
+
 // hdKnownYear is the least year of a clock that was ever set.
 const hdKnownYear = 2024
 

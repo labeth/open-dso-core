@@ -307,7 +307,7 @@ func TestTouchPageHasEveryRow(t *testing.T) {
 // goodText is what a value's text may look like.
 var goodText = regexp.MustCompile(`^−?[0-9]+(\.[0-9]+)?( [GMkmµnp]?(V|s|Hz|b/s|S/s|S|%|div|×|dB[A-Za-z]*))?$`)
 
-// A value's text: a real minus sign, a space and the unit, never a negative
+// A value's text is the picture's: a real minus sign, a space and the unit, never a negative
 // zero, never an exponent, never nothing.
 // TRLC-LINKS: REQ-DSO-418
 func TestTouchPageValueText(t *testing.T) {
@@ -317,23 +317,23 @@ func TestTouchPageValueText(t *testing.T) {
 		v    touchui.Value
 		want string
 	}{
-		{touchui.Value{ID: "ch1.offset", V: 0, Unit: "V", Digits: 3}, "0 V"},
-		{touchui.Value{ID: "ch1.offset", V: math.Copysign(0, -1), Unit: "V", Digits: 3}, "0 V"},
-		{touchui.Value{ID: "ch1.offset", V: -1e-17, Unit: "V", Digits: 3}, "0 V"},
+		{touchui.Value{ID: "ch1.offset", V: 0, Unit: "V", Digits: 3}, "0.00 V"},
+		{touchui.Value{ID: "ch1.offset", V: math.Copysign(0, -1), Unit: "V", Digits: 3}, "0.00 V"},
+		{touchui.Value{ID: "ch1.offset", V: -1e-17, Unit: "V", Digits: 3}, "0.00 V"},
 		{touchui.Value{ID: "ch1.offset", V: -.25, Unit: "V", Digits: 3}, "−250 mV"},
-		{touchui.Value{ID: "time.trig_pos", V: 2e-20, Unit: "s", Digits: 3}, "0 ms"},
-		{touchui.Value{ID: "time.trig_pos", V: 0, Unit: "s", Digits: 3}, "0 ms"},
+		{touchui.Value{ID: "time.trig_pos", V: 2e-20, Unit: "s", Digits: 3}, "0 s"},
+		{touchui.Value{ID: "time.trig_pos", V: 0, Unit: "s", Digits: 3}, "0 s"},
 		{touchui.Value{ID: "time.trig_pos", V: 235e-6, Unit: "s", Digits: 3}, "235 µs"},
-		{touchui.Value{ID: "meas.1.mean", V: 3e-9, Unit: "V", Digits: 4}, "0 V"},
+		{touchui.Value{ID: "meas.1.mean", V: 3e-9, Unit: "V", Digits: 4}, "0.000 V"},
 		{touchui.Value{ID: "meas.1.pkpk", V: 1.5, Unit: "V", Digits: 4}, "1.500 V"},
 		{touchui.Value{ID: "meas.1.duty", V: 50, Unit: "%", Digits: 4}, "50.00 %"},
 		{touchui.Value{ID: "meas.1.freq", V: 1000.04, Unit: "Hz", Digits: 5}, "1.0000 kHz"},
-		{touchui.Value{ID: "trig.pulse_level", V: 50, Unit: "%", Digits: 3}, "50 %"},
+		{touchui.Value{ID: "trig.pulse_level", V: 50, Unit: "%", Digits: 3}, "50.0 %"},
 		{touchui.Value{ID: "time.zoom_pos", V: -12.5, Unit: "%", Digits: 3}, "−12.5 %"},
 		{touchui.Value{ID: "time.zoom_pos", V: -.0004, Unit: "%", Digits: 3}, "0 %"},
 		{touchui.Value{ID: "trig.video_line", V: 625, Digits: 3}, "625"},
 		{touchui.Value{ID: "acq.sr_target", V: 100000, Digits: 3}, "100000"},
-		{touchui.Value{ID: "acq.sr_target", V: 4.5, Digits: 3}, "4.5"},
+		{touchui.Value{ID: "acq.sr_target", V: 4.5, Digits: 3}, "4.50"},
 		{touchui.Value{ID: "bus.bit_rate", V: 12e6, Unit: "b/s", Digits: 3}, "12.0 Mb/s"},
 		{touchui.Value{ID: "meas.1.rise", V: math.NaN(), Unit: "s", Digits: 4, Why: "not periodic"}, "not periodic"},
 	} {
@@ -539,14 +539,14 @@ func TestTouchPageStepNames(t *testing.T) {
 		text                   string
 		want                   uimodel.DrawerStep
 	}{
-		{"ch2", "ch2.offset", "Position", "text", 0, "−300 mV", uimodel.DrawerStep{Name: "CH2 position", From: "0 V", To: "−300 mV"}},
+		{"ch2", "ch2.offset", "Position", "text", 0, "−300 mV", uimodel.DrawerStep{Name: "CH2 position", From: "0.00 V", To: "−300 mV"}},
 		{"trigger", "trig.edge", "Source", "choose", 3, "", uimodel.DrawerStep{Name: "Trigger source", From: "CH1", To: "CH3"}},
 		{"trigger", "trig.edge", "Slope", "choose", 2, "", uimodel.DrawerStep{Name: "Trigger slope", From: "Rising", To: "Falling"}},
 		{"trigger", "trig.mode", "", "choose", 2, "", uimodel.DrawerStep{Name: "Trigger mode", From: "Auto", To: "Normal"}},
 		{"ch3", "ch3.coupling", "", "choose", 2, "", uimodel.DrawerStep{Name: "CH3 coupling", From: "DC", To: "AC"}},
 		{"ch4", "ch4.on", "", "press", 1, "", uimodel.DrawerStep{Name: "CH4 channel off"}},
 		{"time", "time.trig_pos", "Trigger at", "press", 2, "", uimodel.DrawerStep{Name: "Trigger at left"}},
-		{"time", "time.trig_pos", "Delay", "text", 0, "0", uimodel.DrawerStep{Name: "Delay", From: "4.00 ms", To: "0 ms"}},
+		{"time", "time.trig_pos", "Delay", "text", 0, "0", uimodel.DrawerStep{Name: "Delay", From: "4.00 ms", To: "0 s"}},
 		{"readings.2", "meas.freq", "", "choose", 1, "", uimodel.DrawerStep{Name: "CH2 frequency", From: "Off", To: "On"}},
 		{"math", "cmp.math", "", "choose", 2, "", uimodel.DrawerStep{Name: "Math operation", From: "Off", To: "1 − 2"}},
 		{"setups", "sys.default", "", "press", 1, "", uimodel.DrawerStep{Name: "Default setup"}},
@@ -572,7 +572,7 @@ func TestTouchPageRefusesBadText(t *testing.T) {
 		{"ch1", "ch1.offset", "3 s", "Position: "},
 		{"ch1", "ch1.offset", "1e9 V", "Position goes from −"},
 		{"time", "time.trig_pos", "1 s", "Delay goes from −5.00 ms to 4.80 ms"},
-		{"time", "time.trig_pos", "50 %", "Delay: "},
+		{"time", "time.trig_pos", "50.0 %", "Delay: "},
 		{"trigger", "trig.holdoff", "11 s", "Holdoff goes from 0 s to 10.0 s"},
 		{"time", "time.tdiv", "-1 ms", "Time/div goes from "},
 	} {

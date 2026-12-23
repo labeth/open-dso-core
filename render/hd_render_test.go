@@ -736,7 +736,7 @@ func TestHDTargets(t *testing.T) {
 			default:
 				t.Errorf("%s: %s has area %d", name, g.ID, g.Area)
 			}
-			if g.Area == gesture.Grip {
+			if g.Area == gesture.Grip && g.ID != touchui.TargetList { // a list is dragged too, and has no mark
 				got = append(got, touchui.Grip{ID: g.ID, R: g.R})
 			}
 			for _, o := range l[:i] {
