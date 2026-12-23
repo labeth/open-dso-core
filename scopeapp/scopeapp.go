@@ -423,6 +423,7 @@ func buildModel(env *Env, o Options) {
 	env.Model, env.Controls = m, m
 	if o.SoftwareMask {
 		env.Mask = engine.NewFrameMask()
+		env.Mask.Before(true) // unless the touch layout comes (buildUI)
 	}
 	env.Bode = engine.NewBode()
 	if o.OnModel != nil {
@@ -522,6 +523,7 @@ func buildUI(env *Env, o Options) error {
 					return fmt.Errorf("scopeapp: %w", err)
 				}
 				env.HD = hd
+				env.Mask.Before(false)
 			}
 		case spec.Touch:
 			pc.SetTouchKeys(func(x, y int) string { return render.TouchKey(m, x, y) })
