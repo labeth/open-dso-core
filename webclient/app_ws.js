@@ -370,11 +370,19 @@ function anaTools(v) {
 // way to Visual). act is what the shown view offers beside it.
 const VIEW_LISTS = {
   bus: { views: [["packets", "Packets"], ["eye", "Eye diagram"], ["stream", "Stream"], ["visual", "Visual"]],
-    cur: () => ws.busView, show: (v) => busSetView(v), // TRLC-LINKS: REQ-DSO-211
-    act: () => (ws.busView === "eye" ? ["Clear eye", () => $("ejReset").click()] : null) }, // TRLC-LINKS: REQ-DSO-215
+    // TRLC-LINKS: REQ-DSO-211
+    cur: () => ws.busView,
+    // TRLC-LINKS: REQ-DSO-211
+    show: (v) => busSetView(v),
+    // TRLC-LINKS: REQ-DSO-215
+    act: () => (ws.busView === "eye" ? ["Clear eye", () => $("ejReset").click()] : null) },
   spectrum: { views: [["FFT", "FFT"], ["SPG", "Waterfall"], ["BODE", "Bode"]],
-    cur: () => WSV.spectrum, show: (v) => setWsView(v), // TRLC-LINKS: REQ-DSO-211
-    act: () => (WSV.spectrum === "SPG" ? ["Clear waterfall", () => $("spgClear").click()] : null) }, // TRLC-LINKS: REQ-DSO-068
+    // TRLC-LINKS: REQ-DSO-211
+    cur: () => WSV.spectrum,
+    // TRLC-LINKS: REQ-DSO-211
+    show: (v) => setWsView(v),
+    // TRLC-LINKS: REQ-DSO-068
+    act: () => (WSV.spectrum === "SPG" ? ["Clear waterfall", () => $("spgClear").click()] : null) },
 };
 // VIEW_LIST_MS is how long an unused view list stays open (the scope's viewListFor).
 const VIEW_LIST_MS = 10000;
@@ -409,7 +417,8 @@ function viewListOpen(id) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "btn"; b.setAttribute("role", role); b.tabIndex = -1;
     b.textContent = (key ? key + "  " : "") + text;
-    b.onclick = () => { viewListClose(); run(); }; // TRLC-LINKS: REQ-DSO-211
+    // TRLC-LINKS: REQ-DSO-211
+    b.onclick = () => { viewListClose(); run(); };
     pop.appendChild(b);
     return b;
   };

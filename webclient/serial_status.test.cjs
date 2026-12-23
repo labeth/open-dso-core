@@ -56,7 +56,9 @@ assert.equal(paramsContext.stParams().chB,1);
   els.stRW.value='2';
   const sent=[];let tick,release;
   // TRLC-LINKS: REQ-DSO-206
-  const c={$:id=>els[id],dcfg:{proto:'uart',bits:8,baud:115200,auto:true},st:{serial_mode:0},statusAsked:0,STATUS_WAIT_MS:1,within:()=>({}),document:{activeElement:null},
+  const c={$:id=>els[id],dcfg:{proto:'uart',bits:8,baud:115200,auto:true},st:{serial_mode:0},statusAsked:0,STATUS_WAIT_MS:1,
+    // TRLC-LINKS: REQ-DSO-206
+    within:()=>({}),document:{activeElement:null},
     // TRLC-LINKS: REQ-DSO-206
     send:async(control,value)=>{sent.push([control,value]);return {ok:true};},
     // TRLC-LINKS: REQ-DSO-206
@@ -88,8 +90,13 @@ assert.equal(paramsContext.stParams().chB,1);
   // armed there is not.
   // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
   const scope={params:{}};let answer;
-  c.fetch=async(url,o)=>{if(o&&o.method==='POST')scope.params=JSON.parse(o.body);return {ok:true,json:async()=>({ok:true,params:scope.params})};};
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
+  const reply=async()=>({ok:true,params:scope.params});
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
+  c.fetch=async(url,o)=>{if(o&&o.method==='POST')scope.params=JSON.parse(o.body);return {ok:true,json:reply};};
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
   c.send=(control,value)=>{sent.push([control,value]);return value?new Promise(r=>{answer=r;}):(c.st.serial_mode=0,Promise.resolve({ok:true}));};
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
   const settle=()=>new Promise(r=>setTimeout(r,5));
   for (const other of [false,true]) {
     c.dcfg.proto='uart';c.st.serial_mode=0;sent.length=0;els.stBytes.value='55';els.stBytes.onchange();

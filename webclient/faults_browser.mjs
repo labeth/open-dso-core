@@ -118,6 +118,7 @@ add("latestatus", async (t, { page }) => {
 
 add("refused", async (t, { page, po }) => {
   const why = "the scope says no to this";
+  // TRLC-LINKS: REQ-DSO-180
   const tip = () => page.evaluate(() => { const e = document.getElementById("refuseTip"); return e.hidden ? "" : e.textContent; });
   const posts = [];
   await page.route("**/api/set", (r) => { posts.push(r.request().postDataJSON().control); return r.fulfill({ json: { ok: false, err: why } }); });
@@ -151,12 +152,14 @@ add("axis", async (t, { page }) => {
 add("sides", async (t, { page }) => {
   await statusAs(page, (j) => { j.trig_source = 0; });
   await page.waitForFunction(() => st && st.trig_source === 0 && frame, null, { timeout: 15000 });
+  // TRLC-LINKS: REQ-DSO-180
   const at = () => page.evaluate(() => { redraw(); shellMarks(); const s = document.getElementById("scope").getBoundingClientRect(), o = {};
     for (const e of document.querySelectorAll("#marks > .mk:not([hidden])")) { const r = e.getBoundingClientRect(); o[e.dataset.key] = r.right <= s.left + 1 ? "L" : r.left >= s.right - 1 ? "R" : "in"; } return o; });
   let m = await at();
   t.ok(m.off1 === "L" && m.off2 === "R", "CH1's zero is marked on the left, CH2's on the right " + JSON.stringify(m));
   t.ok(m.lvl === "L", "the level of a CH1 trigger is marked on the left");
   // a level on its channel's zero: both badges are whole, beside each other
+  // TRLC-LINKS: REQ-DSO-180
   const apart = await page.evaluate(() => { frozen = true; const l = st.trig_volts; st.trig_volts = 0; redraw(); shellMarks(); const r = (k) => document.querySelector(`#marks > .mk[data-key="${k}"]`).getBoundingClientRect(), a = r("lvl"), b = r("off1"); st.trig_volts = l; return { a: [a.left, a.right], b: [b.left, b.right] }; });
   t.ok(apart.a[1] <= apart.b[0] + 0.5 || apart.b[1] <= apart.a[0] + 0.5, "the level at 0 V stands beside CH1's zero, not over it " + JSON.stringify(apart));
   t.ok((await at()).lvl === "L", "still in the margin");
@@ -171,8 +174,11 @@ add("still", async (t, { page }) => {
   // the readings of the toolbar and the ticker change; what stands beside them,
   // the buttons above all, stays where it is
   const moved = await page.evaluate(() => {
+    // TRLC-LINKS: REQ-DSO-180
     clearTimeout(pollTimer); pollStatus = async () => {}; frozen = false;
+    // TRLC-LINKS: REQ-DSO-180
     const was = frame.seq, at = () => ["trigSum", "tbSum", "posBtn", "tposCentre", "tkZoom", "tkRate"].map((id) => [id, Math.round(document.getElementById(id).getBoundingClientRect().left)]);
+    // TRLC-LINKS: REQ-DSO-180
     const put = (trigd, volts, frac, seq) => { st.running = true; st.norm = false; st.roll = false; st.single = false; st.waiting = false; frame.trigd = trigd; st.trig_volts = volts; st.trig_pos_frac = frac; frame.seq = seq; shell.recsAt = performance.now(); shellStatus(); };
     put(true, -0.385, 1, 123456); const a = at();
     put(false, 1, 0.05, 7); const b = at();
@@ -201,8 +207,11 @@ add("packetclick", async (t, { page, po }) => {
   const box = await page.evaluate(() => {
     frozen = true; dcfg.proto = "uart"; dcfg.result = { ok: true, proto: "uart", spans: [], text: "", bytes: [], meta: {} };
     let n = 0;
+    // TRLC-LINKS: REQ-DSO-180
     window.next = () => { n++; busPk.replace ? 0 : 0; busPk.rows = Array.from({ length: 6 }, (_, i) => ({ id: n * 10 + i, key: "k" + n + i, bytes: [n & 255, i], byteErr: [], i0: 100 * i, i1: 100 * i + 50, complete: true, spans: [] })); busPk.version++; busRenderTable(); };
+    // TRLC-LINKS: REQ-DSO-180
     window.zoomed = null; busZoom = (i) => { window.zoomed = busSelId = busPk.rows[i].id; busRenderedV = -1; busRenderTable(); };
+    // TRLC-LINKS: REQ-DSO-180
     computeDecode = () => {}; window.next();
     const r = document.querySelector("#pkBody tr[data-i='1']").getBoundingClientRect();
     return { x: r.left + 40, y: r.top + r.height / 2 };
@@ -224,12 +233,14 @@ add("png", async (t, { page }) => {
   const r = await page.evaluate(async () => {
     frozen = true; shellMarks();
     let href = "";
+    // TRLC-LINKS: REQ-DSO-180
     HTMLAnchorElement.prototype.click = function () { href = this.href; };
     document.getElementById("ePNG").click();
     const im = new Image(); im.src = href; await im.decode();
     const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
     const g = c.getContext("2d"); g.drawImage(im, 0, 0);
     const w = document.getElementById("plotwrap").getBoundingClientRect(), k = im.width / w.width;
+    // TRLC-LINKS: REQ-DSO-180
     const lit = (e) => { const b = e.getBoundingClientRect(), d = g.getImageData((b.left - w.left) * k, (b.top - w.top) * k, b.width * k, b.height * k).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 200) n++; return n; };
     return { w: im.width, h: im.height, label: lit(document.querySelector("#ruL > i:not([hidden])")), badge: lit(document.querySelector("#marks .off")), href: href.length };
   });
@@ -245,6 +256,7 @@ add("autosetfail", async (t, { page }) => {
 
 add("stoppedtdiv", async (t, { page }) => {
   // stopped, the picture keeps its own time/div; the control is what the scope is set to
+  // TRLC-LINKS: REQ-DSO-180
   const sel = () => page.evaluate(() => +document.getElementById("tdiv").value);
   await page.evaluate(() => { if (st.running) document.getElementById("run").click(); });
   await t.until(() => page.evaluate(() => !st.running), "stopped", 10000);
@@ -284,6 +296,7 @@ add("dockbar", async (t, { page, po }) => {
         const kids = [...bar.querySelectorAll("button, #tbSum, #trigChip")].filter((e) => e.getClientRects().length);
         const out = kids.filter((e) => e.getBoundingClientRect().right > end + 1).map((e) => e.id || e.textContent);
         const boxes = kids.map((e) => [e.id || e.textContent, e.getBoundingClientRect()]).sort((a, b) => a[1].left - b[1].left);
+        // TRLC-LINKS: REQ-DSO-180
         const hit = (p, q) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1;
         const over = boxes.filter(([, b], i) => boxes.some(([, c], k) => k > i && hit(b, c)) || b.bottom > bar.getBoundingClientRect().bottom).map(([n]) => n);
         const cut = document.getElementById("tbSum"), spill = cut.scrollWidth > cut.clientWidth + 1 && getComputedStyle(cut).overflowX === "visible";
@@ -317,6 +330,7 @@ add("armlate", async (t, { page, po }) => {
   // the arm gets no answer within the page's 20 s and the operator cancels it:
   // the disarm follows, and the arm that reaches the scope after it, late, is
   // taken back
+  // TRLC-LINKS: REQ-DSO-180
   const mode = async () => (await (await fetch(URL + "/api/status")).json()).serial_mode || 0;
   await po.ws("bus");
   await po.waitFor(() => !busDetecting, null, 20000);
@@ -330,6 +344,7 @@ add("armlate", async (t, { page, po }) => {
     const was = window.fetch;
     window.armSent = [];
     setInterval(() => { shell.failAt = 0; }, 200);
+    // TRLC-LINKS: REQ-DSO-180
     window.fetch = function (u, o) {
       const b = u === "/api/set" && o && o.body ? JSON.parse(o.body) : {};
       if (b.control !== "serialmode") return was.apply(this, arguments);
@@ -341,6 +356,7 @@ add("armlate", async (t, { page, po }) => {
     };
     document.getElementById("stArm").click();
   });
+  // TRLC-LINKS: REQ-DSO-180
   const sent = () => page.evaluate(() => armSent.join());
   await t.until(() => page.evaluate(() => window.armLate), "the arm is sent", 30000);
   await t.until(async () => (await sent()) === "1,0", "the cancel reaches the scope though the arm got no answer", 40000);
@@ -415,6 +431,7 @@ add("sheetorder", async (t, { page }) => {
 
 add("heldview", async (t, { page }) => {
   // a held picture keeps the magnification and inversion it was taken with
+  // TRLC-LINKS: REQ-DSO-180
   const look = () => page.evaluate(() => { shell.rulersOk = false; redraw(); shellMarks(); shellRulers(); return JSON.stringify([chanZoom(1), chanInv(1), [...document.querySelectorAll("#ruL > i:not([hidden])")].map((e) => e.textContent)]); });
   await page.click("#freeze");
   const was = await look();

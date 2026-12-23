@@ -114,6 +114,7 @@ run(async (t) => {
   await again("Alt+3", 1);
   t.ok(await mode() === "FFT", "SPECTRUM again, 1: back to the FFT");
   await key("Alt+2");
+  // TRLC-LINKS: REQ-DSO-211
   const went = await page.evaluate(() => { window.busWent = []; const f = busSetView; busSetView = (v, s) => { window.busWent.push(v); return f(v, s); }; return true; });
   await key("Alt+2");
   l = await list();

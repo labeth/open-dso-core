@@ -567,7 +567,9 @@ function ruDecimals(lo, step, k, steps) {
   const v = [], u = step / k;
   for (let i = 0; i <= steps; i++) v.push(lo / k + i * u);
   let d = Math.max(0, Math.min(4, Math.ceil(-Math.log10(u / 20) - 1e-9)));
+  // TRLC-LINKS: REQ-DSO-308
   const round = (n) => v.every((x) => Math.abs(x - +x.toFixed(n)) < u * 1e-3);
+  // TRLC-LINKS: REQ-DSO-308
   const long = (n) => Math.max(...v.map((x) => x.toFixed(n).length));
   while (d > 0 && (round(d - 1) || (long(d) > 5 && (long(d) > 6 || 10 ** (1 - d) <= u / 2)))) d--;
   return d;
@@ -720,6 +722,7 @@ function shellMarks() {
   shell.lvlY = showL ? cly : -99;
   shell.lvlSide = chanSide(trigChan());
   // slot is a badge's place across its margin: the level first, then the channels in order
+  // TRLC-LINKS: REQ-DSO-308, REQ-DSO-317, REQ-DSO-319
   const slot = (side, y, skip) => (side ? PAD.l + W + 5 : 2) + (badgeAt(side, y, 17, skip, true) % 2) * 17;
   for (const n of chanNums()) {
     const el = markEl("off" + n, "off", String(n), chanName(n) + " offset: arrow keys move it");
