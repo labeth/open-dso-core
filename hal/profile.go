@@ -192,9 +192,13 @@ var TriggerParts = []string{"zones"}
 
 // Features names what is no part of its own a profile may give an absent
 // reason for, so the panel says why where the user looks for it: the deep
-// record memory, SOUND's audio stream and BUS's Stream view; and the
-// reduced readout (PartScreenWindow).
-var Features = []string{"deep-memory", "sound", "bus-stream", PartScreenWindow}
+// record memory, SOUND's audio stream and BUS's Stream view.
+var Features = []string{"deep-memory", "sound", "bus-stream"}
+
+// ReadoutParts names what a readout may lack with a reason in
+// Profile.Absent. It is the board's matter: no user looks for it, so it is
+// none of Features.
+var ReadoutParts = []string{PartScreenWindow}
 
 // PartScreenWindow names, in Profile.Absent, a readout that places no
 // screen window (no ScreenReader): every picture then costs its whole main
