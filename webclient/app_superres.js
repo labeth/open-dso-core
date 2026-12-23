@@ -282,6 +282,13 @@ function srIngest(f) {
   }
   const dz = sr.dither;
   if (dz.on) {
+    // the dither moves the offset by a code at most: further off, it was turned
+    // at the scope, and stays
+    const set = st && st["off" + sr.lanes[sr.alignCh] + "_v"];
+    if (Number.isFinite(set) && Math.abs(set - dz.base) > 3 * sr.st.c[sr.st.align].vpc) {
+      dz.on = false;
+      srStop("offset changed — stack kept"); return;
+    }
     if (dz.pending > 0) { dz.pending--; return; } // offset still staging — skip
     // No commanded-value correction: the cal volts mapping / DAC granularity
     // mis-corrects (half-code clustering).
@@ -445,7 +452,11 @@ $("srArm").onclick = async () => {
   sr.evt = $("srEvt").checked && !sr.ets; // decode-triggered byte-event stack (ETS wins if both)
   sr.evtByte = srEvtParseByte($("srEvtByte").value);
   if (sr.ets && st && st.norm) send("norm", 0); // free-run so every cycle is captured
-  if (sr.evt && !(await srEvtArm())) return; // the FPGA triggers on the byte
+  if (sr.evt) { // the FPGA triggers on the byte
+    if (sr.arming) return; // a press while it is being set
+    sr.arming = true;
+    try { if (!(await srEvtArm())) return; } finally { sr.arming = false; }
+  }
   // GATE markers set → seed the first frame as the reference with THAT region
   // (works from SINGLE or free-run). Otherwise: frozen → lock the frozen frame;
   // running → auto-adopt.
@@ -462,6 +473,7 @@ $("srArm").onclick = async () => {
       const gLo = Math.min(srGate.a, srGate.b), gHi = Math.max(srGate.a, srGate.b);
       sr.gateDt = { lo: gLo * frame.col_span_s, hi: gHi * frame.col_span_s };
     } else {
+      srEvtRestore();
       srStatus("gate needs a live/frozen trace on screen"); return;
     }
   }

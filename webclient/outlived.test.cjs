@@ -159,6 +159,36 @@ function zones(st) {
     p.asked.length = 0; p.c.sr = {}; p.$("srCh").value = v; p.$("srFpga").onclick(); await settle();
     eq(p.asked.map((a) => JSON.parse(a.body).stack.channel), [ch], "srCh " + v);
   }
+  // ---- the dither's offset: one turned at the scope stops the stack and stays
+  // TRLC-LINKS: REQ-DSO-019
+  const dith = (off) => {
+    const q = page({ st: { off1_v: off }, sr: { ch: 0, alignCh: 0, lanes: [1, 2], armed: true, stopVal: 0, dither: { on: true, base: 1, idx: 1, steps: 4, pending: 0, framesAtStep: 1 },
+      st: { align: 0, c: [{ vpc: 0.04 }, { vpc: 0.04 }] }, meta: { cols: 4, sample_s: 1, vpc1: 0.04, vpc2: 0.04 } },
+      // TRLC-LINKS: REQ-DSO-019
+      srL: () => [1], srVpc: () => 0.04, srFeed() {}, srUpdateStats() {}, srEvtRestore() {}, probeOf: () => 1, srStatus() {},
+      // TRLC-LINKS: REQ-DSO-019
+      sendChan(k, n, v) { q.sent.push(v); } });
+    vm.runInContext(sr.slice(sr.indexOf('// TRLC-LINKS: REQ-DSO-019\nfunction srIngest'), sr.indexOf('// The stack view is a first-class')), q.c);
+    q.c.srIngest({ cols: 4, sample_s: 1 });
+    return q;
+  };
+  p = dith(0.98); eq([p.sent, p.c.sr.armed], [[0.98], true], "the dither steps within a code");
+  p = dith(3); eq([p.sent, p.c.sr.armed], [[], false], "an offset turned at the scope is not taken back");
+
+  // ---- super-res ARM: pressed twice, or its gate refused, the serial trigger comes back
+  for (const gate of [false, true]) {
+    let arms = 0, restored = 0;
+    p = page({ st: { band: "sram", running: true }, sr: { dither: {} }, srGate: { on: gate }, frame: null, decodeBinFrame() {}, srNew() {}, srStop() {}, srStatus() {}, srUpdateStats() {}, srLoop() {}, trigChan: () => 1, parseFloat,
+      // TRLC-LINKS: REQ-DSO-019
+      srEvtParseByte: () => 0x48, srEvtArm: async () => { arms++; await settle(); return true; }, srEvtRestore() { restored++; } });
+    const from = sr.indexOf('$("srArm").onclick');
+    vm.runInContext(sr.slice(from, sr.indexOf('\n};', from) + 3), p.c);
+    p.$("srEvt").checked = true;
+    const one = p.$("srArm").onclick(), two = p.$("srArm").onclick();
+    await one; await two;
+    eq(arms, 1, "two presses arm it once" + (gate ? ", with a gate" : ""));
+    if (gate) eq(restored, 1, "a gate refused puts the serial trigger back");
+  }
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });
