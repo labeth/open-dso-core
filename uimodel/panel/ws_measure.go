@@ -13,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -507,16 +508,21 @@ func (c *Controller) moveCursor(k int, d float64) {
 
 // cursorTimes are the time cursors' times from the trigger (seconds).
 // TRLC-LINKS: REQ-DSO-217
-func cursorTimes(s *sv) (ta, tb float64) { return s.curT[0], s.curT[1] }
+func cursorTimes(s *sv) (ta, tb float64) {
+	least := 1e-6 * s.st.TdivS
+	return uimodel.Resolved(s.curT[0], least), uimodel.Resolved(s.curT[1], least)
+}
 
 // cursorVolts are a channel's volts at the voltage cursors: their own on the
 // channel they are placed on, the other's where the screen shows them.
 // TRLC-LINKS: REQ-DSO-217
 func cursorVolts(s *sv, ch int) (va, vb float64) {
-	if s.chOf(ch) == s.curVCh {
-		return s.curV[0], s.curV[1]
+	va, vb = s.curV[0], s.curV[1]
+	if s.chOf(ch) != s.curVCh {
+		va, vb = cursorVoltAt(s, s.curY[0], ch), cursorVoltAt(s, s.curY[1], ch)
 	}
-	return cursorVoltAt(s, s.curY[0], ch), cursorVoltAt(s, s.curY[1], ch)
+	least := readGridOf(s, ch).stepV
+	return uimodel.Resolved(va, least), uimodel.Resolved(vb, least)
 }
 
 // What the pane says with the cursors off, shared by every view: not to be
@@ -650,6 +656,7 @@ func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxCh
 				continue
 			}
 			v[ch][k] = (float64(sig[i])-sample.Mid8)*voltsPerCodeIn(f, s, ch) - s.offV[ch]*s.probe[ch]
+			v[ch][k] = uimodel.Resolved(v[ch][k], readGridOf(s, ch).stepV)
 		}
 		ok[ch] = true
 	}
@@ -700,7 +707,7 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 			span = statAt.Sub(u.statT).Seconds()
 		}
 		statCaption(s, t, p, n, span, why)
-		statRows(t, p, rows)
+		statRows(s, t, p, rows)
 	}
 	p.Cursor = cursorLines(s, liveV, liveOK)
 	if t.frame {
@@ -734,7 +741,7 @@ type statReading struct {
 
 // statRows writes the readouts' rows, the first eight of them.
 // TRLC-LINKS: REQ-DSO-217
-func statRows(t texts, p *wsview.MeasPane, rows []statReading) {
+func statRows(s *sv, t texts, p *wsview.MeasPane, rows []statReading) {
 	p.Empty = len(rows) == 0
 	p.Stats = make([]wsview.StatRow, 0, min(len(rows), 8))
 	for i, r := range rows {
@@ -746,14 +753,11 @@ func statRows(t texts, p *wsview.MeasPane, rows []statReading) {
 		if t.frame {
 			ft, name = qtyMeas, "CH"
 		}
-		sdev := ft(r.it.param, math.NaN())
-		if !math.IsNaN(r.sd) {
-			sdev = ft(r.it.param, r.sd)
-		}
+		g := readGridOf(s, r.it.ch)
 		p.Stats = append(p.Stats, wsview.StatRow{
 			Name: join(name, itoa(r.it.ch+1), " ", measParams[r.it.param].short),
-			Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now), Mean: ft(r.it.param, r.mean),
-			Min: ft(r.it.param, r.mn), Max: ft(r.it.param, r.mx), Sdev: sdev, N: itoa(r.cnt),
+			Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now, g), Mean: ft(r.it.param, r.mean, g),
+			Min: ft(r.it.param, r.mn, g), Max: ft(r.it.param, r.mx, g), Sdev: ft(r.it.param, r.sd, g), N: itoa(r.cnt),
 		})
 	}
 }
@@ -794,9 +798,9 @@ func allValueRows(s *sv, t texts, p *wsview.MeasPane, all [maxChans][]float64, a
 		}
 		p.AllRows[row][0] = measParams[i].short
 		for ch := range s.nch {
-			p.AllRows[row][1+ch] = ft(i, math.NaN())
+			p.AllRows[row][1+ch] = ft(i, math.NaN(), readGrid{})
 			if s.chDisp[ch] && allOK[ch] {
-				p.AllRows[row][1+ch] = ft(i, all[ch][i])
+				p.AllRows[row][1+ch] = ft(i, all[ch][i], readGridOf(s, ch))
 			}
 		}
 	}

@@ -348,6 +348,9 @@ func (c *Controller) sheetPressF(i int) {
 	}
 	k := keys[i]
 	r := curRow(&s.ui)
+	if k.label != "Undo" && c.unusedRow(s, r) {
+		return
+	}
 	c.mu.Lock()
 	if s.ui.sub == subNone {
 		c.ui.flashRow, c.ui.flashI, c.ui.flashUntil = r.id, i, c.now().Add(350*time.Millisecond)
@@ -368,6 +371,20 @@ func (c *Controller) sheetPressF(i int) {
 	}
 }
 
+// unusedRow answers a key or knob on row r, which the settings now leave
+// unused and the sheet draws dim: it changes nothing, and says what the row
+// needs, as the sheet's side does. A Source key changed the edge trigger's
+// channel behind a serial trigger, unseen until the type was set back.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-212
+func (c *Controller) unusedRow(s *sv, r *row) bool {
+	if s.ui.sub != subNone || r.early || r.relevant(s) || r.kind == wsview.Header {
+		return false
+	}
+	why := rowModel(s, r).Why
+	c.toast(join(r.label, " is not in use: needs ", choose(why == "", "another setting", why)), 2000*time.Millisecond)
+	return true
+}
+
 // noKeyHere says that F-key i has no choice beside it now: a press is never
 // left unanswered.
 // TRLC-LINKS: REQ-DSO-212
@@ -382,7 +399,7 @@ func (c *Controller) setAdjTarget(r *row) {
 		return // the cursors are Adjust's while they are on: they are no last value
 	}
 	c.mu.Lock()
-	c.ui.adj = r.id
+	c.ui.adj, c.ui.adjSetT = r.id, c.now()
 	c.mu.Unlock()
 }
 
@@ -481,6 +498,9 @@ func (c *Controller) sheetRowMove(n int) {
 func (c *Controller) sheetValueTurn(dir, steps int) {
 	s := c.snap()
 	r := curRow(&s.ui)
+	if c.unusedRow(s, r) {
+		return
+	}
 	var err error
 	switch r.kind { //nolint:exhaustive // default: every other row runs from its F-keys
 	case wsview.Enum:
@@ -524,6 +544,9 @@ func (c *Controller) sheetAdjustPush() {
 	}
 	s := c.snap()
 	r := curRow(&s.ui)
+	if c.unusedRow(s, r) {
+		return
+	}
 	switch r.kind { //nolint:exhaustive // default: a value row toggles editing
 	case wsview.Action, wsview.Slot:
 		c.toast("Nothing to edit: run it with the F-key beside its name", 1500*time.Millisecond)

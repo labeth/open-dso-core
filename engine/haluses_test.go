@@ -44,6 +44,14 @@ func TestHiddenChannelIsCapturedWhileRead(t *testing.T) {
 		{"decoder", func(s *instrument.State) { s.Uses = []string{"", "bus decode"} }, "bus decode"},
 		{"shown channel read too", func(s *instrument.State) { s.Uses = []string{"measured", ""} }, ""},
 		{"edge trigger", edgeOn2, "trigger"},
+		{"decoder and serial trigger", func(s *instrument.State) {
+			s.Uses = []string{"bus decode", "bus decode"}
+			s.SerialMode, s.Serial = SerialTrigger, SerialParams{Proto: SerSPI, ChA: 1, ChB: 0}
+		}, "bus decode, trigger"},
+		{"serial trigger alone", func(s *instrument.State) {
+			s.SerialMode, s.Serial = SerialTrigger, SerialParams{Proto: SerUART, ChA: 1}
+		}, "bus trigger"},
+		{"measured and edge trigger", func(s *instrument.State) { edgeOn2(s); s.Uses = []string{"", "measured"} }, "measured, trigger"},
 		{"zone", func(s *instrument.State) {
 			s.ZoneMode, s.Zones = instrument.ZoneTrigger, []instrument.Zone{{Ch: 1}}
 		}, "trigger"},

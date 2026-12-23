@@ -124,7 +124,7 @@ function eng(x, unit, digits) {
   // must render as a dash, not crash on x.toExponential(...) below.
   if (typeof x !== "number" || !isFinite(x)) return "— " + unit;
   const a = Math.abs(x);
-  if (a === 0) return "0 " + unit;
+  if (a < 0.5e-12) return "0 " + unit; // no reading resolves so little: floating point's leftover
   const pfx = ENG_PFX;
   for (let i = 0; i < pfx.length; i++) {
     const [p, s] = pfx[i];

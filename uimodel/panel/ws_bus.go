@@ -2265,11 +2265,11 @@ func staleFrame(s *sv, f *sample.Frame) bool {
 	return at > 0 && s.st.TdivS > 0 && math.Abs(at-s.st.TdivS) > 1e-3*s.st.TdivS
 }
 
-// A lease is proved again by the live view after leaseRetryMin, then half as
+// A lease is proved again by the live view after leaseRetryFirst, then half as
 // often each time it still is too coarse, at the least every leaseRetryMax.
 const (
-	leaseRetryMin = 2 * time.Second
-	leaseRetryMax = time.Minute
+	leaseRetryFirst = 2 * time.Second
+	leaseRetryMax   = time.Minute
 )
 
 // leaseBegun notes the live view, a point every pointS, too coarse for the
@@ -2280,7 +2280,7 @@ func (a *anaState) leaseBegun(key string, pointS float64, now time.Time) {
 		a.rawJudged, a.rawWait = key, 0
 	}
 	if a.rawKey != key {
-		a.rawAt, a.rawWait = now, min(max(2*a.rawWait, leaseRetryMin), leaseRetryMax)
+		a.rawAt, a.rawWait = now, min(max(2*a.rawWait, leaseRetryFirst), leaseRetryMax)
 	}
 	a.rawKey, a.rawPointS = key, pointS
 }

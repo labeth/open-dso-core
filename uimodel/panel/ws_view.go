@@ -129,7 +129,7 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 		v.Layout.HideViewCaptions, v.Layout.HideBottom = true, true
 		if s.viewMode == viewSound {
 			v.Layout.PlotTop, v.Layout.HideMeas = soundPlotTop, true
-			v.Sound = c.soundPane()
+			v.Sound = c.soundPane(s)
 			break
 		}
 		v.Spec = c.specPane(s)
@@ -252,7 +252,7 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans]
 		if r.meas > 0 {
 			for ch := range s.nch {
 				if s.chDisp[ch] && allOK[ch] && len(allVals[ch]) > r.meas-1 {
-					rv.Meas[ch] = fmtMeas(r.meas-1, allVals[ch][r.meas-1])
+					rv.Meas[ch] = fmtMeas(r.meas-1, allVals[ch][r.meas-1], readGridOf(s, ch))
 				} else if s.chDisp[ch] {
 					rv.Meas[ch] = "---"
 				}
@@ -622,11 +622,8 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	u := &s.ui
 	p := &wsview.BusPane{}
 	p.Title = "BUS"
-	p.Again = againText(wsview.Bus, "Eye diagram")
-	zoomJob := "on packet"
-	if s.zoom > 1 {
-		zoomJob = "zoom off"
-	}
+	p.Again = againText(s, wsview.Bus, "Eye diagram")
+	zoomJob := choose(s.zoom > 1, "zoom off", "on packet")
 	c.amu.Lock()
 	a := &c.ana
 	dec := busDecoding(s)
@@ -1017,7 +1014,7 @@ func (c *Controller) streamPane(s *sv) *wsview.BusPane {
 func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	u := &s.ui
 	p := &wsview.BusPane{Off: true}
-	p.Title, p.Again = "BUS", againText(wsview.Bus, busViewNext(u))
+	p.Title, p.Again = "BUS", againText(s, wsview.Bus, busViewNext(u))
 	stops := streamStopText(s.decTrig, s.decValue)
 	switch {
 	case u.busDetecting:
@@ -1140,7 +1137,7 @@ func eyeBoundsNote(recS float64, stride int) string {
 func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	u := &s.ui
 	p := &wsview.EyePane{}
-	p.Title, p.Again = "BUS", againText(wsview.Bus, labelStream)
+	p.Title, p.Again = "BUS", againText(s, wsview.Bus, labelStream)
 	zoomed := s.zoom > 1
 	c.amu.Lock()
 	a := &c.ana
@@ -1297,7 +1294,7 @@ func decodeRateHint(tdivs []float64, err string, tdiv float64, serial bool, matc
 // TRLC-LINKS: REQ-DSO-213, REQ-DSO-281
 func visualPane(s *sv) *wsview.VisualPane {
 	p := &wsview.VisualPane{}
-	p.Title, p.Again = "BUS", againText(wsview.Bus, busViewNext(&s.ui))
+	p.Title, p.Again = "BUS", againText(s, wsview.Bus, busViewNext(&s.ui))
 	p.Tool = idleTool(s)
 	if !busDecoding(s) {
 		p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjustPush, Job: "detect the bus"})

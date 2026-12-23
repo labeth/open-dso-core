@@ -1863,7 +1863,7 @@ func busTabRows() []*row {
 		id: "bus.match", label: "Match bytes", kind: wsview.Bytes, hdr: "SERIAL TRIGGER",
 		help: "Bytes the serial trigger waits for: hex like 55 AA, A? = one nibble, ?? = any byte, ERR = a framing error.",
 		knob: "From screen: pick bytes you see decoded.",
-		rel:  serialBus, why: "a Protocol (decode on); the match can be preset",
+		rel:  serialBus, why: "a Protocol (decode on); the match can be preset", early: true,
 		def: func(c *Controller) error { return c.setMatchTokens(nil) },
 	}
 	arm := &row{

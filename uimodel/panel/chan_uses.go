@@ -110,11 +110,25 @@ func (c *Controller) syncUses() {
 // nothing reads it.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-300
 func (c *Controller) hiddenUseNote(ch int) string {
-	why := c.channelUses()[c.chOf(ch)]
+	why := engine.JoinUse(c.channelUses()[c.chOf(ch)], c.triggerUse(c.chOf(ch)))
 	if why == "" {
 		return ""
 	}
 	return "still sampled: " + why
+}
+
+// triggerUse is how the trigger reads channel ch, in the engine's words
+// (engine.ChannelUses, whose reasons the foot shows), "" when it does not.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-300
+func (c *Controller) triggerUse(ch int) string {
+	st := c.eng.Snapshot()
+	if st.SerialMode != 0 {
+		if sc, ok := c.eng.(hudSerialConfig); ok && engine.SerialReads(sc.SerialConfig(), ch) {
+			return "bus trigger"
+		}
+		return ""
+	}
+	return choose(c.chOf(st.TrigSource) == ch, "trigger", "")
 }
 
 // sayHiddenKnob says that the knob just turned works a channel that is

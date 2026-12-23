@@ -54,7 +54,7 @@ var shUnits = [...]string{"samples/s", "bit/s", "V/div", "s/div", "Sa/s", "S/s",
 var shWords = map[string]string{
 	"C1": "CH1", "C2": "CH2", "C3": "CH3", "C4": "CH4",
 	"dt": "Δt", "dV": "ΔV", "dV1": "ΔV CH1", "dV2": "ΔV CH2", "dV3": "ΔV CH3", "dV4": "ΔV CH4",
-	"S/DIV": "Time/Div", "TREMOLO": "Tremolo", "VIBRATO": "Vibrato", "C1xC2": "CH1×CH2",
+	"TREMOLO": "Tremolo", "VIBRATO": "Vibrato", "C1xC2": "CH1×CH2",
 }
 
 // shWhole are whole texts whose "-" is a minus sign, no range or hyphen.
@@ -88,7 +88,7 @@ func shRewrite(s string) string {
 			i += len("Position < >")
 		case shAlpha(c) && !shWordByte(prev):
 			n := i
-			for n < len(s) && (shWordByte(s[n]) || s[n] == '/' && strings.HasPrefix(s[i:], "S/DIV")) {
+			for n < len(s) && shWordByte(s[n]) {
 				n++
 			}
 			if w, ok := shWords[s[i:n]]; ok {

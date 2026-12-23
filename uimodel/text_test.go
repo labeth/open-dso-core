@@ -38,7 +38,7 @@ func TestZeroAtHasNoSign(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-311, REQ-DSO-214
 func TestALineEndsAtNoValuesUnit(t *testing.T) {
 	for s, want := range map[string]bool{
-		"floor| −71 dBV": true, "−71| dBV": false, "3.00| V, then": false, "(500| µs)": false, "55| AA": false, "A?| ERR": false,
+		"floor| −71 dBV": false, "Hann · RBW 2.86 kHz · floor| −49 dBV": false, "Hann · RBW| 2.86 kHz": false, "RBW 2.86 kHz ·| floor −49 dBV": true, "pick at most| 8 peaks": true, "−71| dBV": false, "3.00| V, then": false, "(500| µs)": false, "55| AA": false, "A?| ERR": false,
 		"0F,| 64": true, "55| AA,": false, "at 50| %": false, "CH1| 5": true, "64| captures": false, "3| views": true, "F1| V": true, "to 10| MHz": false,
 	} {
 		i := 0

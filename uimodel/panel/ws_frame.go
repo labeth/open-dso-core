@@ -13,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -518,7 +519,8 @@ func measValue(m *measure.Result, p int) float64 {
 
 // fmtMeas formats a parameter's value in its unit.
 // TRLC-LINKS: REQ-DSO-217
-func fmtMeas(p int, v float64) string {
+func fmtMeas(p int, v float64, g readGrid) string {
+	v = g.settle(p, v)
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return "---"
 	}
@@ -526,20 +528,71 @@ func fmtMeas(p int, v float64) string {
 	case "%":
 		return join(g3(v), "%")
 	default:
+		if pre := g.prefix(p); v == 0 && pre != "" {
+			return join("0", pre, measParams[p].unit)
+		}
 		return si(v, measParams[p].unit)
 	}
 }
 
 // qtyMeas is fmtMeas for the instrument frame: "3.00 V", "50.0%", "—".
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
-func qtyMeas(p int, v float64) string {
+func qtyMeas(p int, v float64, g readGrid) string {
+	v = g.settle(p, v)
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return "—"
 	}
 	if measParams[p].unit == "%" {
 		return join(fixed(v, 1), "%")
 	}
+	if pre := g.prefix(p); v == 0 && pre != "" {
+		return join("0.00 ", choose(pre == "u", "µ", pre), measParams[p].unit)
+	}
 	return qty(v, measParams[p].unit, 3)
+}
+
+// readGrid is what a channel's readings resolve and the scales they are read
+// at: the least volts and seconds, V/div (at the tip) and time/div.
+type readGrid struct{ stepV, stepS, vdiv, tdiv float64 }
+
+// readGridOf is channel ch's grid: a 256th of a converter code, what a Q8.8
+// record resolves, and a millionth of a division of time, under what any
+// interpolated crossing does.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func readGridOf(s *sv, ch int) readGrid {
+	vd := s.vdivTip(ch)
+	return readGrid{stepV: vd / s.cpdOf(ch) / 256, stepS: 1e-6 * s.st.TdivS, vdiv: vd, tdiv: s.st.TdivS}
+}
+
+// settle is parameter p's v, 0 where it is less than the grid resolves.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func (g readGrid) settle(p int, v float64) float64 {
+	switch measParams[p].unit {
+	case "V":
+		return uimodel.Resolved(v, g.stepV)
+	case "s":
+		return uimodel.Resolved(v, g.stepS)
+	}
+	return uimodel.Resolved(v, 1e-3) // Hz, %
+}
+
+// prefix is the SI prefix of parameter p's scale ("m" at 200 mV/div), which a
+// zero reads in; "" for none.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func (g readGrid) prefix(p int) string {
+	scale := 0.0
+	switch measParams[p].unit {
+	case "V":
+		scale = g.vdiv
+	case "s":
+		scale = g.tdiv
+	}
+	for _, st := range siSteps {
+		if scale >= st.scale*0.9995 {
+			return st.pre
+		}
+	}
+	return ""
 }
 
 // median is the median of s (NaN for none), which it reorders.

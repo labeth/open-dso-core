@@ -51,7 +51,7 @@ func spiFrameFrom(seq uint64, tdiv, sampleS, t0 float64, envelope bool) *sample.
 		d, k := spiBus(t0 + t)
 		return [2]uint8{code(d), code(k)}
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		v := at(float64(i) * sampleS)
 		c1[i], c2[i] = v[0], v[1]
 	}
@@ -171,7 +171,7 @@ func TestBusLeaseIsProvedAgain(t *testing.T) {
 	if p := c.busPane(c.snap()); !strings.Contains(p.Caption, "to decode") {
 		t.Errorf("caption %q does not say why the pictures come slower", p.Caption)
 	}
-	*now = now.Add(leaseRetryMin)
+	*now = now.Add(leaseRetryFirst)
 	c.OnFrame(spiFrame(3, 50e-6, 32e-9, false))
 	if leased(c) {
 		t.Fatal("the lease stood on unproved")
@@ -206,14 +206,15 @@ func TestBusLeaseIsProvedAgain(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-214
 func TestLeaseRetryBacksOff(t *testing.T) {
 	a, now := &anaState{}, time.Unix(1000, 0)
-	for _, want := range []time.Duration{2, 4, 8, 16, 32, 60, 60} {
+	for _, sec := range []int{2, 4, 8, 16, 32, 60, 60} {
+		want := time.Duration(sec) * time.Second
 		a.leaseBegun("k", 1e-6, now)
-		if a.rawWait != want*time.Second {
-			t.Fatalf("wait %v, want %v s", a.rawWait, int(want))
+		if a.rawWait != want {
+			t.Fatalf("wait %v, want %v", a.rawWait, want)
 		}
 		a.rawKey = ""
 	}
-	if a.leaseBegun("other", 1e-6, now); a.rawWait != leaseRetryMin {
+	if a.leaseBegun("other", 1e-6, now); a.rawWait != leaseRetryFirst {
 		t.Fatalf("other settings wait %v", a.rawWait)
 	}
 }

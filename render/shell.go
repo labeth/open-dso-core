@@ -1375,7 +1375,7 @@ func wrapPx(s string, w int, f Face, out []string) int {
 				cut = i
 				break
 			}
-			if cut < 0 {
+			if cut < 0 || !uimodel.Whole(s, cut) && uimodel.Whole(s, i) { // a name wider than w with its value: between the two
 				cut = i
 			}
 		}
