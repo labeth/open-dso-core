@@ -235,6 +235,38 @@ function zones(st) {
     p.$("capClear").onclick();
     eq(lives, live, idx < 0 ? "a picture frozen by hand stays" : "the review ends");
   }
+  // ---- a step turned during Autoset goes from what Autoset set
+  for (const what of ["tdiv", "wheel", "vdiv1", "vdiv3"]) {
+    let done, step3;
+    p = page({ autosetBusy: true, autosetDone: new Promise((r) => { done = r; }),
+      // TRLC-LINKS: REQ-DSO-219
+      kickMirrors() {} });
+    const src = read('app_ui.js') + read('app_core.js') + read('app_geom.js') + read('app_controls.js');
+    // TRLC-LINKS: REQ-DSO-219
+    const fn = (name) => { const at = src.indexOf('\nfunction ' + name + '('); return at < 0 ? "" : src.slice(at, src.indexOf('\n}', at) + 2); };
+    vm.runInContext(["stepSelect", "stepTdiv", "stepAfterAutoset"].map(fn).join("\n"), p.c);
+    const sel = Object.assign(p.$(what === "wheel" ? "tdiv" : what), { options: [1, 2, 3, 4, 5, 6], selectedIndex: 1 });
+    Object.defineProperty(sel, "value", {
+      // TRLC-LINKS: REQ-DSO-219
+      get: () => sel.options[sel.selectedIndex] });
+    // TRLC-LINKS: REQ-DSO-219
+    sel.onchange = () => p.sent.push([what, sel.value]);
+    if (what === "vdiv3") {
+      const at = src.indexOf('  const step = (dir) => {');
+      // TRLC-LINKS: REQ-DSO-219
+      Object.assign(p.c, { n: 3, vd: sel, wireStepper: (id, f) => { step3 = f; } });
+      vm.runInContext(src.slice(at, src.indexOf('\n  // TRLC', at)), p.c);
+    }
+    // TRLC-LINKS: REQ-DSO-219
+    const step = () => what === "wheel" ? p.c.stepTdiv(1) : step3 ? step3(1) : p.c.stepSelect(sel, 1, what);
+    step(); step(); await settle();
+    eq(p.sent, [], what + ": nothing is sent while Autoset sets it");
+    sel.selectedIndex = 3; p.c.autosetBusy = false; done(true); await settle(); // Autoset's: 4
+    eq(p.sent.map((x) => x[1]), [5, 6], what + ": two steps from Autoset's value");
+    p.c.autosetBusy = true; p.c.autosetDone = Promise.resolve(false); p.sent.length = 0;
+    sel.selectedIndex = 1; step(); await settle();
+    eq(p.sent, [], what + ": none after an Autoset that failed");
+  }
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });

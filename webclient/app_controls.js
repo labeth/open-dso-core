@@ -159,12 +159,15 @@ function wireChannel(n) {
   const vd = $("vdiv" + n);
   // TRLC-LINKS: REQ-DSO-204
   vd.onchange = () => { vd._userAt = performance.now(); sendChan("vdiv", n, +vd.value); };
-  // TRLC-LINKS: REQ-DSO-204
-  wireStepper("vdiv" + n, n <= 2 ? (dir) => stepSelect(vd, dir, "vdiv" + n) : (dir) => {
+  // TRLC-LINKS: REQ-DSO-204, REQ-DSO-315
+  const step = (dir) => {
+    if (n <= 2) return stepSelect(vd, dir, "vdiv" + n);
+    if (stepAfterAutoset(() => step(dir))) return;
     const i = Math.max(0, Math.min(vd.options.length - 1, vd.selectedIndex + dir));
     if (!vd.options.length || i === vd.selectedIndex) return;
     vd.selectedIndex = i; vd.onchange(); kickMirrors();
-  });
+  };
+  wireStepper("vdiv" + n, step);
   // TRLC-LINKS: REQ-DSO-204
   $("zero" + n).onclick = () => { $("off" + n).value = 0; $("off" + n + "v").textContent = eng(0, "V"); sendChan("offset", n, 0); };
   // TRLC-LINKS: REQ-DSO-204

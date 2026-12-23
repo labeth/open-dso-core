@@ -259,6 +259,7 @@ function panWin(dir) {
 function stepTdiv(dir) {
   const sel = $("tdiv");
   if (!sel.options.length) return;
+  if (stepAfterAutoset(() => stepTdiv(dir))) return;
   const i = Math.max(0, Math.min(sel.options.length - 1, sel.selectedIndex + dir));
   if (i !== sel.selectedIndex) { sel.selectedIndex = i; send("tdiv", +sel.value); }
 }
