@@ -295,3 +295,25 @@ func TestTouchLoopAllocatesNothing(t *testing.T) {
 		}
 	}
 }
+
+// A slow picture on a single processor leaves the others as much time as it
+// took, but not for ever; with more processors nothing waits.
+// TRLC-LINKS: REQ-DSO-401
+func TestTouchLoopLeavesTime(t *testing.T) {
+	start := time.Now()
+	for _, c := range []struct {
+		took       time.Duration
+		processors int
+		rest       time.Duration
+	}{
+		{10 * time.Millisecond, 1, 10 * time.Millisecond},
+		{170 * time.Millisecond, 1, 170 * time.Millisecond},
+		{5 * time.Second, 1, touchRest},
+		{170 * time.Millisecond, 4, 0},
+	} {
+		end := start.Add(c.took)
+		if got := restAfter(start, end, c.processors).Sub(end); got != c.rest {
+			t.Errorf("a picture of %v on %d: rests %v, want %v", c.took, c.processors, got, c.rest)
+		}
+	}
+}

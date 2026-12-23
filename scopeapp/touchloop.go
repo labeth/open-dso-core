@@ -3,6 +3,7 @@
 package scopeapp
 
 import (
+	"runtime"
 	"time"
 
 	"github.com/labeth/open-dso-core/render"
@@ -76,6 +77,7 @@ const (
 	touchTick    = 15 * time.Millisecond  // a new record or a change is seen
 	touchPicture = 40 * time.Millisecond  // the least from one picture to the next
 	touchStill   = 200 * time.Millisecond // the most while nothing seems to change: a notice, the clock
+	touchRest    = 500 * time.Millisecond // the most a single processor rests from a picture
 	touchLiveFor = 300 * time.Millisecond // a record this young is live
 	touchMaxHits = render.HDTargets
 
@@ -111,6 +113,7 @@ type touchLoop struct {
 	due     bool      // something changed since the last picture
 	changes uint64    // the controller's, at the last picture
 	drawn   time.Time // when the last picture was
+	rest    time.Time // no pass before it
 	now     time.Time
 	seq     uint64
 	fresh   time.Time // when seq was new
@@ -153,9 +156,23 @@ func (g *touchLoop) run(frames touchFrames, stop <-chan struct{}) {
 			g.setLight(true)
 			return
 		case <-t.C:
-			g.pass(frames, time.Now())
+			if now := time.Now(); !now.Before(g.rest) {
+				g.pass(frames, now)
+				g.rest = restAfter(now, time.Now(), runtime.GOMAXPROCS(0))
+			}
 		}
 	}
+}
+
+// restAfter is when the next pass may begin after one from start to end. On a
+// single processor (the browser's) a slow picture leaves as much time to
+// everybody else as it took: capture and the web page would starve.
+// TRLC-LINKS: REQ-DSO-401
+func restAfter(start, end time.Time, processors int) time.Time {
+	if processors > 1 {
+		return end
+	}
+	return end.Add(min(end.Sub(start), touchRest))
 }
 
 // pass draws a picture when one is due.
