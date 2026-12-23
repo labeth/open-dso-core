@@ -450,6 +450,35 @@ func TestNoStalePixel(t *testing.T) {
 	}
 }
 
+// Nothing in the plot reaches into the margins beside it, which lie on it as
+// strips: the ring of the cursor chosen did by a column, two columns short of
+// the plot's end.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
+func TestCursorTagsStayInThePlot(t *testing.T) {
+	s := rendertest.ShellScenes()[0]
+	h := &s.HUD
+	h.CurOn, h.CurType = true, 0
+	for _, m := range []*render.Metrics{&render.Metrics800x480, &render.Metrics1024x600} {
+		page := render.NewImage565(m)
+		for px := range m.W {
+			if px > 40 && px < m.W-140 {
+				continue // clear of both ends
+			}
+			for h.CurSel = range 2 {
+				h.CurX[h.CurSel], h.CurX[1-h.CurSel] = float64(px)/float64(m.W-1), 0.5
+				for range 2 {
+					render.Render(page, s.Frame, *h, true)
+				}
+				fresh := render.NewImage565(m)
+				render.Render(fresh, s.Frame, *h, true)
+				if !bytes.Equal(page.Pix, fresh.Pix) {
+					t.Fatalf("screen %d, cursor at %d of %d: differs in %v", m.W, px, m.W, differ(page.Pix, fresh.Pix, m.W))
+				}
+			}
+		}
+	}
+}
+
 // TestNoStalePixel's comparison sees a single stale pixel of any strip.
 // TRLC-LINKS: REQ-DSO-021
 func TestAStalePixelShows(t *testing.T) {

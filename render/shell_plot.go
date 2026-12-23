@@ -796,7 +796,7 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int, ov
 		}
 		x := int(fx * float64(p.w-1))
 		bx := g.gx + x + 2
-		if bx+19 > end { // at the right end: left of its line
+		if bx+20 > end { // at the right end, the chosen one's ring counted: left of its line
 			bx = g.gx + x - 20
 		}
 		if g.focus { // beside the zero badges
