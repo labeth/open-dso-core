@@ -430,8 +430,12 @@ setInterval(() => {
   }
   // the scope's state, whatever this page decodes: armed on the scope or the
   // phone with this page's decode off it is still armed
-  if (st.serial_mode && stConfigError === ST_MODE_ERROR) stConfigError = ""; // the arm got there after all
-  if (st.serial_mode && !stArmed()) $("stArm").classList.add("on");   // engine armed, UI didn't know
+  const late = st.serial_mode && stConfigError === ST_MODE_ERROR;
+  if (late) stConfigError = ""; // the arm got there after all
+  if (st.serial_mode && !stArmed()) { // engine armed, UI didn't know: not this page's, unless its own arm came late
+    $("stArm").classList.add("on");
+    if (!late) stOwn = false;
+  }
   if (!st.serial_mode && stArmed()) { $("stArm").classList.remove("on"); stOwn = false; } // engine disarmed elsewhere
   if (stProtoNum() === 0) { if (stOwn && stArmed()) stSetArmed(false); stStatus(); return; }
   stStatus();

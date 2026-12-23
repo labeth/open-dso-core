@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -77,6 +78,12 @@ var noStartPulse = map[string]bool{"pwm": true, "swd": true}
 // receiver for a bus, AUTO in BUS frames it with that pulse.
 // TRLC-LINKS: REQ-DSO-223
 func TestStartPulseFramesEveryBus(t *testing.T) {
+	synctest.Test(t, testStartPulseFramesEveryBus)
+}
+
+// testStartPulseFramesEveryBus is TestStartPulseFramesEveryBus in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-223
+func testStartPulseFramesEveryBus(t *testing.T) {
 	for _, p := range synth.Protocols() {
 		for _, s := range synth.Variants(p.Proto) {
 			c1, c2, sampleS, b := synthRecord(t, s, 3)

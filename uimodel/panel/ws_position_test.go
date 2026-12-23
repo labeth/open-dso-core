@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
@@ -183,6 +184,12 @@ func TestAdjustJobResets(t *testing.T) {
 // it closes by itself.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-228
 func TestViewList(t *testing.T) {
+	synctest.Test(t, testViewList)
+}
+
+// testViewList is TestViewList in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-228
+func testViewList(t *testing.T) {
 	r := newViewRig(t)
 	c := r.c
 	st := &countStream{}

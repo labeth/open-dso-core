@@ -5,6 +5,7 @@ package panel
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -26,6 +27,12 @@ func guideText(p []gl) string {
 // Every page fits its panel.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-211
 func TestGuideSaysWhatThePanelDoes(t *testing.T) {
+	synctest.Test(t, testGuideSaysWhatThePanelDoes)
+}
+
+// testGuideSaysWhatThePanelDoes is TestGuideSaysWhatThePanelDoes in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-211
+func testGuideSaysWhatThePanelDoes(t *testing.T) {
 	r := newViewRig(t)
 	c := r.c
 	c.SetDecodeStream(&viewStream{})

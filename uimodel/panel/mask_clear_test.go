@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
@@ -145,6 +146,12 @@ func TestDefaultSetupClearsMatchAndMask(t *testing.T) {
 // clear while it builds drops it.
 // TRLC-LINKS: REQ-DSO-218, REQ-DSO-139
 func TestMasterMaskFromLiveCaptures(t *testing.T) {
+	synctest.Test(t, testMasterMaskFromLiveCaptures)
+}
+
+// testMasterMaskFromLiveCaptures is TestMasterMaskFromLiveCaptures in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-218, REQ-DSO-139
+func testMasterMaskFromLiveCaptures(t *testing.T) {
 	wave := func(tS float64) uint8 { // a UART-like line: 8.68 us bits
 		if bit := int(math.Floor(tS/8.68e-6)) + 1000; bit%3 == 0 || bit%7 == 1 {
 			return 60

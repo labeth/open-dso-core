@@ -5,6 +5,7 @@ package panel
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/framecalc"
@@ -286,6 +287,12 @@ func TestSettingsViewFrameStartMatchRoundTrip(t *testing.T) {
 // to when the page lets go.
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-211, REQ-DSO-228, REQ-DSO-281
 func TestSettingsViewKeepsTheBusView(t *testing.T) {
+	synctest.Test(t, testSettingsViewKeepsTheBusView)
+}
+
+// testSettingsViewKeepsTheBusView is TestSettingsViewKeepsTheBusView in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-211, REQ-DSO-228, REQ-DSO-281
+func testSettingsViewKeepsTheBusView(t *testing.T) {
 	r, _, uart := streamRig(t)
 	a := r.c
 	press(t, a, "f2", "adjustpush")

@@ -4,6 +4,7 @@ package panel
 
 import (
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/instrument"
 
@@ -32,6 +33,12 @@ func (f *fireEng) AcqLog(int) ([]engine.AcqSample, float64) {
 // The computed code misses the band → the scan must land the level inside it.
 // TRLC-LINKS: REQ-DSO-137
 func TestAutosetVerifyTrigLevelScansIntoBand(t *testing.T) {
+	synctest.Test(t, testAutosetVerifyTrigLevelScansIntoBand)
+}
+
+// testAutosetVerifyTrigLevelScansIntoBand is TestAutosetVerifyTrigLevelScansIntoBand in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137
+func testAutosetVerifyTrigLevelScansIntoBand(t *testing.T) {
 	fe := &fireEng{fireLo: 30200, fireHi: 33400}
 	c := &Controller{eng: fe, lv: newBoardLevels(fe, nil)}
 	fe.level = 29000 // the (wrong) computed commit
@@ -47,6 +54,12 @@ func TestAutosetVerifyTrigLevelScansIntoBand(t *testing.T) {
 // No band fires anywhere (quiet input) → the computed code must be kept.
 // TRLC-LINKS: REQ-DSO-137
 func TestAutosetVerifyTrigLevelKeepsComputedWhenNothingFires(t *testing.T) {
+	synctest.Test(t, testAutosetVerifyTrigLevelKeepsComputedWhenNothingFires)
+}
+
+// testAutosetVerifyTrigLevelKeepsComputedWhenNothingFires is TestAutosetVerifyTrigLevelKeepsComputedWhenNothingFires in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137
+func testAutosetVerifyTrigLevelKeepsComputedWhenNothingFires(t *testing.T) {
 	fe := &fireEng{fireLo: 1, fireHi: 2} // outside the DAC range → never fires
 	c := &Controller{eng: fe, lv: newBoardLevels(fe, nil)}
 	fe.level = 31000

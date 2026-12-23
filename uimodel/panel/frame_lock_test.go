@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"runtime"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/sample"
 )
@@ -18,6 +19,12 @@ import (
 // page's status waited behind the next snapshot all that time.
 // TRLC-LINKS: REQ-DSO-020, REQ-DSO-214
 func TestBusSearchHoldsTheFrameOnlyToCopyIt(t *testing.T) {
+	synctest.Test(t, testBusSearchHoldsTheFrameOnlyToCopyIt)
+}
+
+// testBusSearchHoldsTheFrameOnlyToCopyIt is TestBusSearchHoldsTheFrameOnlyToCopyIt in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-020, REQ-DSO-214
+func testBusSearchHoldsTheFrameOnlyToCopyIt(t *testing.T) {
 	c, _, _ := newC(t)
 	// a busy line: a UART's characters over noise-like level changes
 	rng := rand.New(rand.NewSource(1))

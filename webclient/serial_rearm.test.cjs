@@ -1,8 +1,9 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // The Trigger on bytes key against a scope that answers late: decoding turned
 // off takes an arm back at once, so the next press arms anew though the first
-// arm's answer is still out; and a status read before a command is not its
-// answer.
+// arm's answer is still out; a status read before a command is not its answer;
+// and a trigger armed at the scope is the scope's, whatever this page armed or
+// edited before.
 "use strict";
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const source = fs.readFileSync('app_serialtrig.js', 'utf8');
@@ -45,7 +46,7 @@ function page() {
     // TRLC-LINKS: REQ-DSO-206
     on: () => els.stArm.classList.contains('on'),
     // TRLC-LINKS: REQ-DSO-206
-    release: async () => { while (waiting.length) { waiting.shift()({ ok: true }); await settle(); } },
+    release: async (ok = true) => { while (waiting.length) { waiting.shift()({ ok }); await settle(); } },
     // TRLC-LINKS: REQ-DSO-206
     status: (mode, asked) => { c.st = { serial_mode: mode }; c.statusAsked = asked; tick(); },
     // TRLC-LINKS: REQ-DSO-206
@@ -91,6 +92,40 @@ const tests = {
     p.status(0, Date.now() + 1);
     p.status(1, Date.now() + 2000);
     assert.ok(p.on(), 'an arm made at the scope since is followed');
+  },
+  // TRLC-LINKS: REQ-DSO-206
+  'the same match armed at the scope, decoding off here since, stays armed': async () => {
+    const p = page(); await settle();
+    p.els.stArm.onclick(); await settle(); await p.release();
+    p.status(1, Date.now() + 1);
+    p.decode('off'); await p.release();
+    p.status(0, Date.now() + 1); // off, as this page asked
+    p.status(1, Date.now() + 5000); await settle(); // armed at the scope
+    p.status(1, Date.now() + 6000); await settle();
+    assert.deepEqual(p.sent, [1, 0], 'the page disarmed the scope\'s own trigger');
+    assert.ok(p.on(), 'shown as the scope has it');
+    p.decode('uart'); p.decode('off'); await settle();
+    assert.deepEqual(p.sent, [1, 0], 'nor does decoding turned on and off here');
+  },
+  // TRLC-LINKS: REQ-DSO-206
+  'a match only edited here does not make the scope\'s trigger this page\'s': async () => {
+    const p = page(); p.c.dcfg.proto = 'off'; await settle();
+    p.els.stBytes.value = '55'; p.els.stBytes.onchange();
+    p.status(1, Date.now() + 1); await settle();
+    p.status(1, Date.now() + 1000); await settle();
+    assert.deepEqual(p.sent, [], 'the page disarmed the scope\'s own trigger');
+    assert.ok(p.on());
+  },
+  // TRLC-LINKS: REQ-DSO-206
+  'a disarm the scope did not take is sent again': async () => {
+    const p = page(); await settle();
+    p.els.stArm.onclick(); await settle(); await p.release();
+    p.status(1, Date.now() + 1);
+    p.decode('off'); await p.release(false);
+    p.status(1, Date.now() + 1000); await settle();
+    assert.deepEqual(p.sent, [1, 0, 0]);
+    await p.release(); p.status(0, Date.now() + 1);
+    assert.ok(!p.on());
   },
 };
 (async () => {

@@ -6,6 +6,7 @@ import (
 	"math"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/measure"
@@ -145,6 +146,12 @@ func TestOffScreenSaturated(t *testing.T) {
 // A failed sweep must preserve calibrated requested offsets.
 // TRLC-LINKS: REQ-DSO-137
 func TestAutosetNoSignalRestoresRequestedOffsets(t *testing.T) {
+	synctest.Test(t, testAutosetNoSignalRestoresRequestedOffsets)
+}
+
+// testAutosetNoSignalRestoresRequestedOffsets is TestAutosetNoSignalRestoresRequestedOffsets in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137
+func testAutosetNoSignalRestoresRequestedOffsets(t *testing.T) {
 	c, eng, fe := newC(t)
 	eng.stats.TdivS = 1e-6
 	fe.offReqV = [2]float64{-1.35, 0.65}
@@ -203,6 +210,12 @@ func TestAutosetLeasesSampleFrames(t *testing.T) {
 // filtered decimated capture for 3 s after AUTO had finished.
 // TRLC-LINKS: REQ-DSO-137
 func TestAutosetEndsItsSampleLease(t *testing.T) {
+	synctest.Test(t, testAutosetEndsItsSampleLease)
+}
+
+// testAutosetEndsItsSampleLease is TestAutosetEndsItsSampleLease in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137
+func testAutosetEndsItsSampleLease(t *testing.T) {
 	c, e, _ := newC(t)
 	leaser := &autosetSampleEngine{fakeEng: e}
 	c.eng = leaser
@@ -238,6 +251,12 @@ func TestAutosetTriggersOnAResolvedChannel(t *testing.T) {
 // screen (it fitted 100 mV/div to a 3.3 V bus).
 // TRLC-LINKS: REQ-DSO-137
 func TestAutosetKeepsABurstsSwing(t *testing.T) {
+	synctest.Test(t, testAutosetKeepsABurstsSwing)
+}
+
+// testAutosetKeepsABurstsSwing is TestAutosetKeepsABurstsSwing in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137
+func testAutosetKeepsABurstsSwing(t *testing.T) {
 	c, e, fe := newC(t)
 	e.stats.TdivS = 1e-6
 	burst := make([]uint8, 200)
@@ -284,6 +303,12 @@ func TestAutosetKeepsABurstsSwing(t *testing.T) {
 // 200 mV/div finds it.
 // TRLC-LINKS: REQ-DSO-137
 func TestAutosetFindsALogicSignalThroughA10xProbe(t *testing.T) {
+	synctest.Test(t, testAutosetFindsALogicSignalThroughA10xProbe)
+}
+
+// testAutosetFindsALogicSignalThroughA10xProbe is TestAutosetFindsALogicSignalThroughA10xProbe in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137
+func testAutosetFindsALogicSignalThroughA10xProbe(t *testing.T) {
 	for _, pr := range []struct{ set, physical float64 }{{1, 1}, {10, 10}, {1, 10}} {
 		c, e, fe := newC(t)
 		e.stats.TdivS = 1e-6
@@ -328,6 +353,12 @@ func TestAutosetFindsALogicSignalThroughA10xProbe(t *testing.T) {
 // more captures and finds the frame, where the sweep said "no signal".
 // TRLC-LINKS: REQ-DSO-137
 func TestAutosetLooksAgainForASparseBus(t *testing.T) {
+	synctest.Test(t, testAutosetLooksAgainForASparseBus)
+}
+
+// testAutosetLooksAgainForASparseBus is TestAutosetLooksAgainForASparseBus in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137
+func testAutosetLooksAgainForASparseBus(t *testing.T) {
 	_, base, fe := newC(t)
 	e := &searchViewEng{fakeEng: base}
 	c := newCtl(e, fe, testTdivs, 500e-6, t.Logf)

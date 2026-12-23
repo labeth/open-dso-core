@@ -25,6 +25,12 @@ import (
 // says what it chose.
 // TRLC-LINKS: REQ-DSO-223
 func TestAutoInBusScansAndFramesTheBus(t *testing.T) {
+	synctest.Test(t, testAutoInBusScansAndFramesTheBus)
+}
+
+// testAutoInBusScansAndFramesTheBus is TestAutoInBusScansAndFramesTheBus in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-223
+func testAutoInBusScansAndFramesTheBus(t *testing.T) {
 	c, eng, _ := newEnvRig(t)
 	eng.leased.Store(true) // sampled captures, as the sweep's lease gives
 	set(t, c, "bus.protocol", "I2C")
@@ -211,6 +217,12 @@ func TestAutoWaitsForTheDetectionUnderWay(t *testing.T) {
 // the LCD stays on SCOPE. An unknown workspace is refused.
 // TRLC-LINKS: REQ-DSO-226
 func TestPageAutoFramesThePagesWorkspace(t *testing.T) {
+	synctest.Test(t, testPageAutoFramesThePagesWorkspace)
+}
+
+// testPageAutoFramesThePagesWorkspace is TestPageAutoFramesThePagesWorkspace in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-226
+func testPageAutoFramesThePagesWorkspace(t *testing.T) {
 	c, eng, _ := newEnvRig(t)
 	eng.leased.Store(true)
 	set(t, c, "bus.protocol", "I2C")
@@ -238,6 +250,12 @@ func TestPageAutoFramesThePagesWorkspace(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-226, REQ-DSO-224
 func TestPageAutoOnSpectrumWhileTheLCDIsOnBus(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testPageAutoOnSpectrumWhileTheLCDIsOnBus)
+}
+
+// testPageAutoOnSpectrumWhileTheLCDIsOnBus is TestPageAutoOnSpectrumWhileTheLCDIsOnBus in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-226, REQ-DSO-224
+func testPageAutoOnSpectrumWhileTheLCDIsOnBus(t *testing.T) {
 	sq := square(100e3, 0, 3.3)
 	b := newSimBench(t, func(tt, _ float64, _ int) float64 { return sq(tt) })
 	b.c.mu.Lock()
@@ -283,6 +301,12 @@ func TestStreamImageNote(t *testing.T) {
 // AA) goes, and BUS's AUTO arms the frame start, not the old bytes.
 // TRLC-LINKS: REQ-DSO-223
 func TestAutoInBusDropsTheOldMatch(t *testing.T) {
+	synctest.Test(t, testAutoInBusDropsTheOldMatch)
+}
+
+// testAutoInBusDropsTheOldMatch is TestAutoInBusDropsTheOldMatch in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-223
+func testAutoInBusDropsTheOldMatch(t *testing.T) {
 	c, eng, _ := newEnvRig(t)
 	eng.leased.Store(true)
 	if c.serialTrig() == nil {
@@ -345,6 +369,12 @@ func TestAutoMeasuresAMessageTheScreenCut(t *testing.T) {
 // is found.
 // TRLC-LINKS: REQ-DSO-223
 func TestAutoInBusSetsNormalAcquisition(t *testing.T) {
+	synctest.Test(t, testAutoInBusSetsNormalAcquisition)
+}
+
+// testAutoInBusSetsNormalAcquisition is TestAutoInBusSetsNormalAcquisition in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-223
+func testAutoInBusSetsNormalAcquisition(t *testing.T) {
 	c, eng, _ := newEnvRig(t)
 	eng.leased.Store(true)
 	eng.SetAcqMode(engine.AcqAverage)
@@ -386,26 +416,28 @@ func TestAutoInBusFindingNothingLeavesDecodeOff(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, eng, _ := newEnvRig(t)
-			eng.leased.Store(true)
-			f0 := sig()
-			c.SetFrameSource(func(fn func(*sample.Frame)) {
-				f := *f0
-				f.Snapshot.TdivS = eng.Snapshot().TdivS
-				fn(&f)
+			synctest.Test(t, func(t *testing.T) {
+				c, eng, _ := newEnvRig(t)
+				eng.leased.Store(true)
+				f0 := sig()
+				c.SetFrameSource(func(fn func(*sample.Frame)) {
+					f := *f0
+					f.Snapshot.TdivS = eng.Snapshot().TdivS
+					fn(&f)
+				})
+				set(t, c, "bus.protocol", "I2C")
+				c.mu.Lock()
+				c.ui.ws = wsview.Bus
+				c.mu.Unlock()
+				press(t, c, "auto")
+				s := c.snap()
+				if s.decProto != framecalc.ProtoOff || !s.ui.busFailed || c.AutosetBusy() {
+					t.Fatalf("protocol %d failed %v busy %v note %q", s.decProto, s.ui.busFailed, c.AutosetBusy(), s.ui.busNote)
+				}
+				if p := rowText(c, "bus.protocol"); p != "Off" || !strings.Contains(s.ui.busNote, "decode stays off") {
+					t.Fatalf("the row reads %q, the note %q", p, s.ui.busNote)
+				}
 			})
-			set(t, c, "bus.protocol", "I2C")
-			c.mu.Lock()
-			c.ui.ws = wsview.Bus
-			c.mu.Unlock()
-			press(t, c, "auto")
-			s := c.snap()
-			if s.decProto != framecalc.ProtoOff || !s.ui.busFailed || c.AutosetBusy() {
-				t.Fatalf("protocol %d failed %v busy %v note %q", s.decProto, s.ui.busFailed, c.AutosetBusy(), s.ui.busNote)
-			}
-			if p := rowText(c, "bus.protocol"); p != "Off" || !strings.Contains(s.ui.busNote, "decode stays off") {
-				t.Fatalf("the row reads %q, the note %q", p, s.ui.busNote)
-			}
 		})
 	}
 }

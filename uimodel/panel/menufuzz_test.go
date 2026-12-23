@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/render"
@@ -290,59 +291,61 @@ func TestUIFuzz(t *testing.T) {
 	}
 	for _, seed := range seeds {
 		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) {
-			r := newViewRig(t)
-			r.c.SetDecodeStream(&viewStream{}) // BUS Stream streams, the page can ask for it
-			c := r.c
-			eng := r.eng
-			r.show(uartFrame([]string{"Hello\r\n"}, 460800, 80e-6, 100e-9, 8000))
-			rng := rand.New(rand.NewSource(seed))
-			actions := make([]string, 0, steps)
-			tabs, wss, subs := map[int]bool{}, map[wsview.WS]bool{}, map[int]bool{}
-			wpick := false
-			dump := func() string {
-				return fmt.Sprintf("reproducing sequence (%d steps):\n%s", len(actions), strings.Join(actions, " "))
-			}
-			sf := render.NewImage565(&render.Metrics800x480)
-			for i := range steps {
-				a := alphabet[rng.Intn(len(alphabet))]
-				actions = append(actions, a.name)
-				func() {
-					defer func() {
-						if p := recover(); p != nil {
-							t.Logf("%s", dump())
-							t.Fatalf("seed %d step %d (%s) panicked: %v", seed, i, a.name, p)
+			synctest.Test(t, func(t *testing.T) {
+				r := newViewRig(t)
+				r.c.SetDecodeStream(&viewStream{}) // BUS Stream streams, the page can ask for it
+				c := r.c
+				eng := r.eng
+				r.show(uartFrame([]string{"Hello\r\n"}, 460800, 80e-6, 100e-9, 8000))
+				rng := rand.New(rand.NewSource(seed))
+				actions := make([]string, 0, steps)
+				tabs, wss, subs := map[int]bool{}, map[wsview.WS]bool{}, map[int]bool{}
+				wpick := false
+				dump := func() string {
+					return fmt.Sprintf("reproducing sequence (%d steps):\n%s", len(actions), strings.Join(actions, " "))
+				}
+				sf := render.NewImage565(&render.Metrics800x480)
+				for i := range steps {
+					a := alphabet[rng.Intn(len(alphabet))]
+					actions = append(actions, a.name)
+					func() {
+						defer func() {
+							if p := recover(); p != nil {
+								t.Logf("%s", dump())
+								t.Fatalf("seed %d step %d (%s) panicked: %v", seed, i, a.name, p)
+							}
+						}()
+						a.run(r)
+						if i%25 == 0 {
+							r.c.OnFrame(r.f)
+							render.Render(sf, r.f, r.hud(), true)
 						}
 					}()
-					a.run(r)
-					if i%25 == 0 {
-						r.c.OnFrame(r.f)
-						render.Render(sf, r.f, r.hud(), true)
+					r.clk.advance(100e6)
+					c.checkPageStream() // the panel loop's tick
+					if bad := checkUIInvariants(c); len(bad) > 0 {
+						t.Logf("%s", dump())
+						t.Fatalf("seed %d step %d (%s) violated:\n  %s", seed, i, a.name, strings.Join(bad, "\n  "))
 					}
-				}()
-				r.clk.advance(100e6)
-				c.checkPageStream() // the panel loop's tick
-				if bad := checkUIInvariants(c); len(bad) > 0 {
-					t.Logf("%s", dump())
-					t.Fatalf("seed %d step %d (%s) violated:\n  %s", seed, i, a.name, strings.Join(bad, "\n  "))
+					if ill := eng.takeIllegal(); len(ill) > 0 {
+						t.Logf("%s", dump())
+						t.Fatalf("seed %d step %d (%s) sent illegal engine commands:\n  %s", seed, i, a.name, strings.Join(ill, "\n  "))
+					}
+					c.mu.Lock()
+					wss[c.ui.ws] = true
+					if c.ui.open {
+						tabs[c.ui.tab] = true
+						subs[c.ui.sub] = true
+					}
+					wpick = wpick || c.ui.wpick
+					c.mu.Unlock()
 				}
-				if ill := eng.takeIllegal(); len(ill) > 0 {
-					t.Logf("%s", dump())
-					t.Fatalf("seed %d step %d (%s) sent illegal engine commands:\n  %s", seed, i, a.name, strings.Join(ill, "\n  "))
+				c.srCancel("cancelled")
+				if order, _ := tabOrder(0, c.nch); len(wss) != wsview.Count || len(tabs) != len(order) || !subs[subMatch] || !subs[subPick] || !wpick {
+					t.Errorf("seed %d left parts unvisited: workspaces %d/%d tabs %d/%d editor %v sheet picker %v BUS picker %v",
+						seed, len(wss), wsview.Count, len(tabs), len(order), subs[subMatch], subs[subPick], wpick)
 				}
-				c.mu.Lock()
-				wss[c.ui.ws] = true
-				if c.ui.open {
-					tabs[c.ui.tab] = true
-					subs[c.ui.sub] = true
-				}
-				wpick = wpick || c.ui.wpick
-				c.mu.Unlock()
-			}
-			c.srCancel("cancelled")
-			if order, _ := tabOrder(0, c.nch); len(wss) != wsview.Count || len(tabs) != len(order) || !subs[subMatch] || !subs[subPick] || !wpick {
-				t.Errorf("seed %d left parts unvisited: workspaces %d/%d tabs %d/%d editor %v sheet picker %v BUS picker %v",
-					seed, len(wss), wsview.Count, len(tabs), len(order), subs[subMatch], subs[subPick], wpick)
-			}
+			})
 		})
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
@@ -105,6 +106,7 @@ func screenStates() []walkState {
 func walkRig(t *testing.T, mk func(*testing.T) *viewRig, st walkState) *viewRig {
 	t.Helper()
 	r := mk(t)
+	r.spect = nil // the walk draws no picture
 	r.eng.set(func(st *instrument.Stats) { st.Running = true })
 	r.c.SetSetupMemory(&memSlots{saved: map[int]bool{1: true}})
 	if r.c.stream != nil {
@@ -116,6 +118,12 @@ func walkRig(t *testing.T, mk func(*testing.T) *viewRig, st walkState) *viewRig 
 	r.c.mu.Unlock()
 	return r
 }
+
+// end stops what the scope still does in the background (a mask build, a
+// super-res stack): a walk that leaves thousands of scopes at work pays for
+// all of them, and a bubble ends only with its goroutines.
+// TRLC-LINKS: REQ-DSO-211
+func (r *viewRig) end() { <-r.c.End() }
 
 // screenPrint is all the scope shows and is set to, without its notice.
 // TRLC-LINKS: REQ-DSO-211
@@ -148,6 +156,12 @@ func away(u *uiState) bool {
 // and Menu, at most three times, is back at the workspace.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212, REQ-DSO-135
 func TestEveryKeyInEveryState(t *testing.T) {
+	synctest.Test(t, testEveryKeyInEveryState)
+}
+
+// testEveryKeyInEveryState is TestEveryKeyInEveryState in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-212, REQ-DSO-135
+func testEveryKeyInEveryState(t *testing.T) {
 	for _, mk := range []struct {
 		name string
 		rig  func(*testing.T) *viewRig
@@ -166,6 +180,7 @@ func TestEveryKeyInEveryState(t *testing.T) {
 						item = v.Keys.Items[k]
 					}
 					if v := c.View(); (v.Confirm != nil || v.Keys != nil) && item.Label == "" {
+						r.end()
 						continue // no label beside the key: it promises nothing
 					}
 				}
@@ -189,6 +204,7 @@ func TestEveryKeyInEveryState(t *testing.T) {
 				if u := c.snap().ui; away(&u) {
 					t.Errorf("%s: Menu three times does not lead back", at)
 				}
+				r.end()
 			}
 		}
 	}
@@ -222,6 +238,12 @@ func TestHiddenChannelKnobAndForceSaySo(t *testing.T) {
 // direction at least, or says why not.
 // TRLC-LINKS: REQ-DSO-213
 func TestEveryKnobInEveryState(t *testing.T) {
+	synctest.Test(t, testEveryKnobInEveryState)
+}
+
+// testEveryKnobInEveryState is TestEveryKnobInEveryState in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-213
+func testEveryKnobInEveryState(t *testing.T) {
 	for _, st := range screenStates() {
 		for _, id := range []string{KnobHorizPos, KnobCh1Pos, KnobCh2Pos, KnobTdiv, KnobCh1Vdiv, KnobCh2Vdiv, KnobAdjust, KnobTrigLevel} {
 			acts := false
@@ -230,6 +252,7 @@ func TestEveryKnobInEveryState(t *testing.T) {
 				before := screenPrint(t, r)
 				boardKnob(r.c, id, n)
 				acts = acts || screenPrint(t, r) != before || r.c.View().Notice != ""
+				r.end()
 			}
 			if !acts {
 				t.Errorf("%s, %s: nothing happens and nothing is said", st.name, id)
@@ -242,9 +265,16 @@ func TestEveryKnobInEveryState(t *testing.T) {
 // a knob or push named with a job acts, one with none is named so.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
 func TestHintsNameKeysThatAct(t *testing.T) {
+	synctest.Test(t, testHintsNameKeysThatAct)
+}
+
+// testHintsNameKeysThatAct is TestHintsNameKeysThatAct in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
+func testHintsNameKeysThatAct(t *testing.T) {
 	for _, st := range screenStates() {
 		r := walkRig(t, newViewRig, st)
 		tool := r.c.PanelStatus().Tool
+		r.end()
 		knob := ""
 		for _, seg := range tool {
 			push := seg.Knob == ctlPush
@@ -287,6 +317,7 @@ func TestHintsNameKeysThatAct(t *testing.T) {
 					boardKnob(x.c, id, 3*dir)
 				}
 				acts = acts || screenPrint(t, x) != before || x.c.View().Notice != ""
+				x.end()
 			}
 			if !acts {
 				t.Errorf("%s: %s %s is said to be %q and does nothing", st.name, knob, choose(push, "push", "turn"), seg.Job)
@@ -301,6 +332,12 @@ func TestHintsNameKeysThatAct(t *testing.T) {
 // and Position act or say why not.
 // TRLC-LINKS: REQ-DSO-212
 func TestSheetKeysDoWhatTheirLabelsSay(t *testing.T) {
+	synctest.Test(t, testSheetKeysDoWhatTheirLabelsSay)
+}
+
+// testSheetKeysDoWhatTheirLabelsSay is TestSheetKeysDoWhatTheirLabelsSay in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-212
+func testSheetKeysDoWhatTheirLabelsSay(t *testing.T) {
 	for ti := range sheetTabs {
 		if !tabShown(ti, 2) {
 			continue
@@ -320,6 +357,7 @@ func TestSheetKeysDoWhatTheirLabelsSay(t *testing.T) {
 					}
 				}}
 				r := walkRig(t, newViewRig, at)
+				r.end() // looked at, not pressed
 				if edit && !r.c.snap().ui.edit {
 					continue
 				}
@@ -344,6 +382,7 @@ func TestSheetKeysDoWhatTheirLabelsSay(t *testing.T) {
 							t.Errorf("%s: the row then reads %q", name, got)
 						}
 					}
+					x.end()
 				}
 				for _, key := range []string{KeyAdjustPush, KeyHorizPosPush} {
 					x := walkRig(t, newViewRig, at)
@@ -352,6 +391,7 @@ func TestSheetKeysDoWhatTheirLabelsSay(t *testing.T) {
 					if screenPrint(t, x) == before && x.c.View().Notice == "" {
 						t.Errorf("%s, edit %v: %s does nothing and says nothing", row.id, edit, key)
 					}
+					x.end()
 				}
 			}
 		}
