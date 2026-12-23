@@ -225,6 +225,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	var edgeX, sampleS, seedTdiv float64
 	var cols, winCols int
 	var seq uint64
+	var format sample.CodeFormat
 	grab := func() {
 		c1, c2 = nil, nil
 		st := c.eng.Snapshot()
@@ -244,6 +245,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 			}
 			cols, edgeX, sampleS, winCols, seedTdiv, seq = v, f.TriggerAt, f.SampleS, f.WinPoints, f.Snapshot.TdivS, f.Seq
 			c1, c2 = srFrameCopy(f, v, lanes, nil, nil)
+			format = f.Traces[lanes[align]].Format
 		})
 	}
 	grab()
@@ -317,7 +319,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 		}
 	}
 	st := superres.New(cols, k)
-	st.Align = align
+	st.Align, st.Format = align, format
 	st.SampleS = sampleS
 	if !st.SeedRefGate(c1, c2, edgeX, stackLo, stackHi) { // lo<0 → auto gate; else manual
 		return fail("ref unusable (flat/clipped) - freeze a cleaner frame")
