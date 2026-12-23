@@ -6,6 +6,7 @@
 // stack's channel.
 "use strict";
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+// TRLC-LINKS: REQ-DSO-204
 const read = (f) => fs.readFileSync(f, 'utf8');
 // TRLC-LINKS: REQ-DSO-204
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
@@ -71,7 +72,9 @@ function page(more) {
 // TRLC-LINKS: REQ-DSO-014
 function zones(st) {
   // TRLC-LINKS: REQ-DSO-014
-  const p = page({ st, frame: null, chanArr: (f) => f.c1, maskDilate: (lo, hi) => ({ lo, hi }) });
+  const p = page({ st, frame: null, chanArr: (f) => f.c1,
+    // TRLC-LINKS: REQ-DSO-014
+    maskDilate: (lo, hi) => ({ lo, hi }) });
   vm.runInContext(read('app_zonemask.js'), p.c);
   // TRLC-LINKS: REQ-DSO-014
   p.c.zmCplOK = () => true;
@@ -165,7 +168,19 @@ function zones(st) {
     const q = page({ st: { off1_v: off }, sr: { ch: 0, alignCh: 0, lanes: [1, 2], armed: true, stopVal: 0, dither: { on: true, base: 1, idx: 1, steps: 4, pending: 0, framesAtStep: 1 },
       st: { align: 0, c: [{ vpc: 0.04 }, { vpc: 0.04 }] }, meta: { cols: 4, sample_s: 1, vpc1: 0.04, vpc2: 0.04 } },
       // TRLC-LINKS: REQ-DSO-019
-      srL: () => [1], srVpc: () => 0.04, srFeed() {}, srUpdateStats() {}, srEvtRestore() {}, probeOf: () => 1, srStatus() {},
+      srL: () => [1],
+      // TRLC-LINKS: REQ-DSO-019
+      srVpc: () => 0.04,
+      // TRLC-LINKS: REQ-DSO-019
+      srFeed() {},
+      // TRLC-LINKS: REQ-DSO-019
+      srUpdateStats() {},
+      // TRLC-LINKS: REQ-DSO-019
+      srEvtRestore() {},
+      // TRLC-LINKS: REQ-DSO-019
+      probeOf: () => 1,
+      // TRLC-LINKS: REQ-DSO-019
+      srStatus() {},
       // TRLC-LINKS: REQ-DSO-019
       sendChan(k, n, v) { q.sent.push(v); } });
     vm.runInContext(sr.slice(sr.indexOf('// TRLC-LINKS: REQ-DSO-019\nfunction srIngest'), sr.indexOf('// The stack view is a first-class')), q.c);
@@ -178,9 +193,28 @@ function zones(st) {
   // ---- super-res ARM: pressed twice, or its gate refused, the serial trigger comes back
   for (const gate of [false, true]) {
     let arms = 0, restored = 0;
-    p = page({ st: { band: "sram", running: true }, sr: { dither: {} }, srGate: { on: gate }, frame: null, decodeBinFrame() {}, srNew() {}, srStop() {}, srStatus() {}, srUpdateStats() {}, srLoop() {}, trigChan: () => 1, parseFloat,
+    p = page({ st: { band: "sram", running: true }, sr: { dither: {} }, srGate: { on: gate }, frame: null,
       // TRLC-LINKS: REQ-DSO-019
-      srEvtParseByte: () => 0x48, srEvtArm: async () => { arms++; await settle(); return true; }, srEvtRestore() { restored++; } });
+      decodeBinFrame() {},
+      // TRLC-LINKS: REQ-DSO-019
+      srNew() {},
+      // TRLC-LINKS: REQ-DSO-019
+      srStop() {},
+      // TRLC-LINKS: REQ-DSO-019
+      srStatus() {},
+      // TRLC-LINKS: REQ-DSO-019
+      srUpdateStats() {},
+      // TRLC-LINKS: REQ-DSO-019
+      srLoop() {},
+      // TRLC-LINKS: REQ-DSO-019
+      trigChan: () => 1,
+      parseFloat,
+      // TRLC-LINKS: REQ-DSO-019
+      srEvtParseByte: () => 0x48,
+      // TRLC-LINKS: REQ-DSO-019
+      srEvtArm: async () => { arms++; await settle(); return true; },
+      // TRLC-LINKS: REQ-DSO-019
+      srEvtRestore() { restored++; } });
     const from = sr.indexOf('$("srArm").onclick');
     vm.runInContext(sr.slice(from, sr.indexOf('\n};', from) + 3), p.c);
     p.$("srEvt").checked = true;
@@ -193,7 +227,9 @@ function zones(st) {
   for (const [idx, live] of [[-1, 0], [0, 1]]) {
     let lives = 0;
     // TRLC-LINKS: REQ-DSO-207
-    p = page({ dcfg: { captures: [{}], reviewIdx: idx }, frozen: true, reviewLive() { lives++; }, updateCaptureList() {} });
+    p = page({ dcfg: { captures: [{}], reviewIdx: idx }, frozen: true, reviewLive() { lives++; },
+      // TRLC-LINKS: REQ-DSO-207
+      updateCaptureList() {} });
     const dec = read('app_decode.js'), at = dec.indexOf('$("capClear").onclick');
     vm.runInContext(dec.slice(at, dec.indexOf('\n  // TRLC', at)), p.c);
     p.$("capClear").onclick();
