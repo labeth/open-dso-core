@@ -23,6 +23,9 @@ func TestEqualSeesEveryField(t *testing.T) {
 	base := twoChannels()
 	v := reflect.ValueOf(&base).Elem()
 	for i := range v.NumField() {
+		if v.Type().Field(i).Name == "CaptureGen" {
+			continue // names the settings, is none
+		}
 		s := base.Clone()
 		f := reflect.ValueOf(&s).Elem().Field(i)
 		change, ok := map[reflect.Kind]func(){
@@ -189,4 +192,35 @@ func TestWithFrame(t *testing.T) {
 			t.Fatal("not the fan-out's frame")
 		}
 	})
+}
+
+// CaptureGen moves with everything a capture is made with, a run or a
+// shot started and a hidden channel read among it, and stays through a stop
+// and another name for the same reader; a writer's own is not taken.
+// TRLC-LINKS: REQ-DSO-008
+func TestCaptureGeneration(t *testing.T) {
+	m := New(twoChannels(), nil)
+	for _, x := range []struct {
+		name  string
+		do    func(s *State)
+		moves bool
+	}{
+		{"timebase", func(s *State) { s.TimeDivS = 1e-4 }, true},
+		{"the same timebase", func(s *State) { s.TimeDivS = 1e-4 }, false},
+		{"V/div", func(s *State) { s.Channels[0].VoltsDiv = 2 }, true},
+		{"a channel read", func(s *State) { s.Uses = []string{"", "math"} }, true},
+		{"by another reader", func(s *State) { s.Uses = []string{"", "measured"} }, false},
+		{"stop", func(s *State) { s.Running = false }, false},
+		{"run", func(s *State) { s.Running = true }, true},
+		{"single", func(s *State) { s.Single = true }, true},
+		{"a writer's own", func(s *State) { s.CaptureGen = 99 }, false},
+	} {
+		was := m.Snapshot().CaptureGen
+		if err := m.Change(func(s *State) error { x.do(s); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if now := m.Snapshot().CaptureGen; (now != was) != x.moves || now != m.State().CaptureGen || now == 99 {
+			t.Errorf("%s: generation %d, was %d", x.name, now, was)
+		}
+	}
 }

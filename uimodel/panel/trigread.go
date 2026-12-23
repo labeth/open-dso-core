@@ -37,6 +37,10 @@ func (c *Controller) trigFreqFrame(a *anaState, s *sv, f *sample.Frame) {
 		a.trig.owed = true
 		return
 	}
+	if staleFrame(s, f) {
+		a.trig.owed = true // a channel just read may be flat in it
+		return
+	}
 	a.trig = trigFreq{ch: src, at: s.now}
 	if m := measureCh(&a.couple, f, s, src); m != nil && m.HasTiming {
 		a.trig.hz = m.Freq

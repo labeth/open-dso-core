@@ -224,6 +224,7 @@ func TestLeaseRetryBacksOff(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
 func TestSheetSummaryCountsTheListsBytes(t *testing.T) {
 	c, _, _ := spiCtl(t, wsview.Bus)
+	c.eng.SetTdiv(100e-6)
 	c.OnFrame(spiFrameFrom(1, 100e-6, 32e-9, 275e-6, false)) // inside a burst: its tail, then two whole ones
 	if n := len(c.ana.res.Bytes); n <= 16 {
 		t.Fatalf("%d bytes decoded: the record holds no cut byte", n)
@@ -232,7 +233,7 @@ func TestSheetSummaryCountsTheListsBytes(t *testing.T) {
 	if len(rows) != 2 || len(rows[0].Bytes) != 8 || len(rows[1].Bytes) != 8 {
 		t.Fatalf("list %+v", rows)
 	}
-	count, text := screenPackets(c.ana.res, c.ana.live)
+	count, text := listedPackets(c.ana.res, rows, c.ana.live, false)
 	if count != "2 packets, 16 bytes on screen" || text != "48 69 20 55 AA 0F F0 0A 48 69 20 55 AA 0F F0 0A" {
 		t.Errorf("summary %q, %q", count, text)
 	}

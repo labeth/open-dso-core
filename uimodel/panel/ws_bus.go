@@ -97,16 +97,31 @@ func (c *Controller) busFrame(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	a.live = layerPackets(s, a.res.Proto, anaPackets(a.res, a.g.valid))
+	if staleFrame(s, f) {
+		return // the rows stay as its picture does, until one of the settings now is shown
+	}
 	if k := busListKey(s); k != a.listKey {
 		a.list.Reset()
 		a.listKey = k
 	}
-	if s.st.Running {
-		a.list.Update(a.live) // held still while the messages repeat
-	} else {
+	span := float64(f.Len()) * f.SampleS
+	if !s.st.Running {
 		a.list.Replace(a.live) // stopped: the capture on screen
+		a.listSpan = math.Inf(1)
+		return
 	}
+	if span < listShrunk*a.listSpan { // the rows of a stopped or a leased record, deeper than the picture's
+		a.list.Renew()
+		a.listSpan = 0
+	}
+	a.listSpan = max(a.listSpan, span)
+	a.list.Update(a.live) // held still while the messages repeat
 }
+
+// listShrunk is how much shorter than the listed record a capture is that
+// starts the rows over: they would stay on the fullest view, of packets that
+// are no longer captured.
+const listShrunk = .75
 
 // busHits counts the rows the match tokens hit: the rows and a frame's
 // packets are replaced whole, never changed in place, so the count holds
@@ -2109,6 +2124,9 @@ func (c *Controller) eyeFrame(a *anaState, s *sv, f *sample.Frame) {
 		a.eyeKey, a.eyeRes, a.eyeOK, a.eyeFed, a.eyeOff = key, EyeResult{}, false, frameKey{}, 0
 	}
 	a.eyeCh = ch
+	if staleFrame(s, f) {
+		return // folded at the scale and the trigger before
+	}
 	if seen(&a.eyeFed, keyOf(f)) {
 		return // folded already
 	}
@@ -2259,13 +2277,30 @@ func (c *Controller) busRawFrames(a *anaState, s *sv, f *sample.Frame) {
 	c.holdBusLease(want)
 }
 
-// staleFrame reports a frame captured at another time per division than the
-// one set: one still in the pipeline as it changed. A frame that does not say
-// (0) is the setting's.
+// staleFrame reports a frame captured before the last change of a running
+// scope's settings: one still in the pipeline as they changed. It is shown,
+// but nothing that starts over with the settings - the packet list, the
+// bus's lease, the eye, the statistics, the repeat verdict, a master, a mask
+// being built - takes it for a capture of theirs. An engine or a frame that
+// states no generation is judged by its time per division, and one that does
+// not say that either is the setting's.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-215, REQ-DSO-217, REQ-DSO-218
+func staleFrame(s *sv, f *sample.Frame) bool { return staleIn(&s.st, f) }
+
+// staleIn is staleFrame in the engine's snapshot st.
 // TRLC-LINKS: REQ-DSO-214
-func staleFrame(s *sv, f *sample.Frame) bool {
+func staleIn(st *instrument.Stats, f *sample.Frame) bool {
+	if st.CaptureGen > 0 && f.CaptureGen > 0 {
+		return st.Running && f.CaptureGen != st.CaptureGen
+	}
+	return otherTdiv(st, f)
+}
+
+// otherTdiv reports a frame at another time per division than the one set.
+// TRLC-LINKS: REQ-DSO-214
+func otherTdiv(st *instrument.Stats, f *sample.Frame) bool {
 	at := f.Snapshot.TdivS
-	return at > 0 && s.st.TdivS > 0 && math.Abs(at-s.st.TdivS) > 1e-3*s.st.TdivS
+	return at > 0 && st.TdivS > 0 && math.Abs(at-st.TdivS) > 1e-3*st.TdivS
 }
 
 // A lease is proved again by the live view after leaseRetryFirst, then half as

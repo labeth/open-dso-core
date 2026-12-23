@@ -646,7 +646,7 @@ func (c *HALCycle) Publish(f *sample.Frame, v Verdict, publish bool) {
 		return
 	}
 	c.seq++
-	f.Seq = c.seq
+	f.Seq, f.CaptureGen = c.seq, c.cur.CaptureGen
 	c.pubAt = time.Now()
 	c.mu.Lock()
 	c.latest, c.fresh, c.latestAt = f, true, c.pubAt

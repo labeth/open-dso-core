@@ -493,12 +493,14 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 	case "bus":
 		c.amu.Lock()
 		res, ok, live := c.ana.res, c.ana.resOK, c.ana.live
+		rows, _ := busRows(&c.ana)
+		deep := c.ana.g.winCols > 0 && float64(c.ana.g.valid) > 1.5*float64(c.ana.g.winCols)
 		c.amu.Unlock()
 		switch {
 		case s.decProto == framecalc.ProtoOff:
 			out = append(out, dim("Decode off. Pick a protocol here, or Auto-detect to find the bus."))
 		case ok:
-			count, text := screenPackets(res, live)
+			count, text := listedPackets(res, rows, live, deep)
 			out = append(out, dim(join(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), ": ", count)))
 			if text != "" {
 				out = append(out, wsview.Span{Text: cut("Screen: "+text, 76), Col: wsview.Text})
@@ -795,25 +797,42 @@ func busMatchText(s *sv, toks []string, hits int) string {
 	return join("match ", join1(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
 }
 
-// screenPackets counts the packets the list takes from the capture on screen
-// and gives their text: the whole ones, or the cut ones where there are no
-// others. A record that begins inside a byte decodes the rest of it as a byte
-// of its own ("E0" before "48 69 20..."), which is none of the bus's.
+// listedPackets counts the packets the list shows and gives their text, as
+// the decoder formats them in the capture on screen: the sheet and the list
+// say the same. The list takes the whole packets, or the cut ones where there
+// are no others: a record that begins inside a byte decodes the rest of it as
+// a byte of its own ("E0" before "48 69 20..."), which is none of the bus's.
+// deep: the record is longer than the screen.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
-func screenPackets(res decode.Result, live []Packet) (count, text string) {
-	ps, whole := analysis.Listed(live)
+func listedPackets(res decode.Result, rows, live []Packet, deep bool) (count, text string) {
+	ps, whole := analysis.Listed(rows)
 	var words []string
 	n, bytes := len(ps), 0
-	for i := range ps {
-		p := &ps[i]
-		bytes += len(p.Bytes)
+	texts := map[string][]string{} // a message's words where the capture holds it
+	for i := range live {
+		p := &live[i]
+		k := string(p.Bytes)
+		if texts[k] != nil {
+			continue
+		}
 		for _, sp := range res.Spans {
 			if sp.I0 >= p.I0 && sp.I1 <= p.I1 && sp.Text != "" {
-				words = append(words, sp.Text)
+				texts[k] = append(texts[k], sp.Text)
 			}
 		}
 	}
-	return join(itoa(n), " ", plural(n, "packet"), choose(whole || n == 0, "", " cut by the record's edges"), ", ", itoa(bytes), " ", plural(bytes, "byte"), " on screen"),
+	for i := range ps {
+		p := &ps[i]
+		bytes += len(p.Bytes)
+		if w := texts[string(p.Bytes)]; w != nil {
+			words = append(words, w...)
+			continue
+		}
+		for _, v := range p.Bytes {
+			words = append(words, hex2(v))
+		}
+	}
+	return join(itoa(n), " ", plural(n, "packet"), choose(whole || n == 0, "", " cut by the record's edges"), ", ", itoa(bytes), " ", plural(bytes, "byte"), choose(deep, " in the record", " on screen")),
 		strings.Join(words, " ")
 }
 

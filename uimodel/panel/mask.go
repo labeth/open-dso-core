@@ -80,7 +80,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	win, got := 0, 0
 	var sampleS, tdivS, cpd float64
 	var peak bool
-	var lastSeq uint64
+	var lastSeq, set uint64 // set: the settings the frames are captured with
 	start := time.Now()
 	for tries := 0; got < n && tries < n*20 && !c.maskCleared(gen); tries++ {
 		// no locked frame at all: the trigger is off the signal; say so now,
@@ -95,6 +95,9 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 				(f.Content == sample.PeakPairs && !f.Flags.Has(sample.Ordered) && c.eng.Snapshot().AcqMode != engine.AcqPeak) {
 				return
 			}
+			if st := c.eng.Snapshot(); staleIn(&st, f) {
+				return
+			}
 			lastSeq = f.Seq
 			sig := f.Codes8(ch)
 			valid := min(f.Len(), len(sig))
@@ -105,10 +108,10 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 			if w <= 0 || w > valid {
 				w = valid
 			}
-			if win != w || sampleS != f.SampleS || tdivS != f.Snapshot.TdivS || peak != (f.Content == sample.PeakPairs) {
+			if win != w || sampleS != f.SampleS || tdivS != f.Snapshot.TdivS || peak != (f.Content == sample.PeakPairs) || set != f.CaptureGen {
 				// A stopped full record can precede the first live preview.
 				// Start a new envelope when acquisition geometry changes.
-				got = 0
+				got, set = 0, f.CaptureGen
 				sampleS, tdivS, peak = f.SampleS, f.Snapshot.TdivS, f.Content == sample.PeakPairs
 				cpd = traceCodesPerDiv(f, ch)
 				win = w

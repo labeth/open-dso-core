@@ -84,7 +84,8 @@ func (m *Model) Snapshot() Stats {
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-009
 func wantStats(s *State) Stats {
 	return Stats{
-		Running: s.Running, Norm: s.Sweep == hal.NormalSweep || s.Sweep == hal.Single, Single: s.Single,
+		CaptureGen: s.CaptureGen,
+		Running:    s.Running, Norm: s.Sweep == hal.NormalSweep || s.Sweep == hal.Single, Single: s.Single,
 		TdivS: s.TimeDivS, DisplayedS: s.TimeDivS, TrigPosFrac: posFrac(*s),
 		TrigRising: s.Trigger.Slope() != hal.Falling, TrigSource: s.Trigger.Source().Index,
 		TrigType: int(s.Trigger.running()), TrigQual: s.Qual, HoldoffS: s.Trigger.Active().HoldoffS,

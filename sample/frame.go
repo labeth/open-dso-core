@@ -98,6 +98,9 @@ type Frame struct {
 	Cond      Conditioning
 	Stream    StreamPos
 	Seq       uint64 // advances only on a publish
+	// CaptureGen names the settings the frame was captured with
+	// (instrument.State.CaptureGen), 0 from a producer that states none.
+	CaptureGen uint64
 	// ContentID is the same for frames that show the same conditioned record
 	// (a stopped record re-shown at a new scale): consumers may reuse results
 	// across them. 0 = unknown, never shared.

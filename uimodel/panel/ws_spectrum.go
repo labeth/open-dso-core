@@ -73,7 +73,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	// largest peak: kept, it named a frequency the spectrum does not hold,
 	// with the level of the span's top bin.
 	c.mu.Lock()
-	if c.ui.specFSet && c.ui.specF > sp.SpanHz*(1+1e-9) {
+	if c.ui.specFSet && c.ui.specF > sp.SpanHz*(1+1e-9) && !staleFrame(s, f) {
 		c.ui.specFSet = false
 	}
 	c.mu.Unlock()

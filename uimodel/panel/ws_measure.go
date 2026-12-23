@@ -271,6 +271,11 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 	if seen(&a.statFed, keyOf(f)) {
 		return // counted already
 	}
+	if f.CaptureGen > 0 && s.st.CaptureGen > 0 {
+		if a.statSkip = false; staleFrame(s, f) {
+			return
+		}
+	}
 	if a.statSkip { // captured before the change took effect: its codes read at the new scale
 		a.statSkip = false
 		return
