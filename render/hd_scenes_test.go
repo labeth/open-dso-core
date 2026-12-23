@@ -1,0 +1,545 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-RENDER
+
+package render_test
+
+import (
+	"math"
+	"math/rand"
+	"strconv"
+	"sync"
+	"testing"
+
+	"github.com/labeth/open-dso-core/decode/synth"
+	"github.com/labeth/open-dso-core/design"
+	"github.com/labeth/open-dso-core/measure"
+	"github.com/labeth/open-dso-core/render/rendertest"
+	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/touchui"
+)
+
+// The states of the touch layout's frozen pictures, by their names, as a
+// touchui.View and the record it is of: for this slice's goldens and for
+// those that draw drawers, lists and analysis after it. Every figure is
+// computed from the record, so that a picture cannot contradict itself.
+
+// hdScene is one of the design's pictures.
+type hdScene struct {
+	name string
+	view *touchui.View
+	f    *sample.Frame
+}
+
+// The scenes' signal: a 12 V buck converter at 100 kHz on four channels, 500
+// MSa/s, 500 us of record, 50 us of it in the plot.
+const (
+	hdRate = 500e6
+	hdN    = 250000
+	hdWin  = 25000
+)
+
+// hdBuck are the channels: volts a division, ground.
+var hdBuck = [4]struct {
+	vdiv, ground float64
+	coupling     string
+	probe        string
+}{{5, 1, "DC", "10×"}, {5, -.6, "DC", "10×"}, {.5, -2.6, "DC", "1×"}, {.02, -3.15, "DC", "1×"}}
+
+// buckVolts is what the four probes see at t seconds of a period of 10 us.
+// TRLC-LINKS: REQ-DSO-401
+func buckVolts(t float64) (v [4]float64) {
+	const period, on = 10e-6, 3.6e-6
+	ph := t - period*math.Floor(t/period)
+	ring := func(dt, a float64) float64 { return a * math.Exp(-dt/250e-9) * math.Sin(2*math.Pi*4.2e6*dt) }
+	x := ph / period
+	v[3] = .0105*math.Sin(2*math.Pi*(x-.2)) + .0025*math.Sin(4*math.Pi*x) + ring(ph, .0022)
+	if ph < on {
+		v[0] = 12*(1-math.Exp(-ph/18e-9)) + ring(ph, 3.4)
+		v[1] = 5 * (1 - math.Exp(-ph/90e-9))
+		v[2] = .2 + .36*ph/on
+		return v
+	}
+	v[0] = 12*math.Exp(-(ph-on)/18e-9) - ring(ph-on, 2.2)
+	v[1] = 5 * math.Exp(-(ph-on)/90e-9)
+	v[2] = .56 - .36*(ph-on)/(period-on)
+	v[3] += ring(ph-on, .0016)
+	return v
+}
+
+// frameOf is a record of n samples of volts at ground and vdiv.
+// TRLC-LINKS: REQ-DSO-401
+func hdFrameOf(n int, rate float64, vdiv, ground [4]float64, volts func(ch, i int) float64) *sample.Frame {
+	gens := make([]func(int) float64, 4)
+	for ch := range gens {
+		gens[ch] = func(i int) float64 { return volts(ch, i)/vdiv[ch] + ground[ch] }
+	}
+	f := rendertest.Frame12(n, gens...)
+	f.Seq, f.SampleS, f.CaptureS, f.Depth, f.TriggerAt = 1, 1/rate, 1/rate, n, float64(n)/2
+	for ch := range f.Traces {
+		f.Traces[ch].Scale = sample.Scale{
+			Zero: 0x8000, PerCode: vdiv[ch] / rendertest.CodesPerDiv12, OffsetV: ground[ch] * vdiv[ch],
+		}
+	}
+	return f
+}
+
+var hdBuckFrame = sync.OnceValue(func() *sample.Frame {
+	r := rand.New(rand.NewSource(9))
+	noise := [4]float64{.05, .04, .002, .0003}
+	var vdiv, ground [4]float64
+	for ch, k := range hdBuck {
+		vdiv[ch], ground[ch] = k.vdiv, k.ground
+	}
+	last, at := [4]float64{}, -1
+	f := hdFrameOf(hdN, hdRate, vdiv, ground, func(ch, i int) float64 {
+		if i != at {
+			last, at = buckVolts((float64(i)-hdN/2)/hdRate), i
+		}
+		return last[ch] + r.NormFloat64()*noise[ch]
+	})
+	f.WinPoints = hdWin
+	return f
+})
+
+// hdValue is a value with an id.
+// TRLC-LINKS: REQ-DSO-403
+func hdValue(id string, v float64, unit string, digits int) touchui.Value {
+	return touchui.Value{ID: id, V: v, Unit: unit, Digits: digits, Seq: 1}
+}
+
+// hdNone is a value there is none of.
+// TRLC-LINKS: REQ-DSO-403
+func hdNone(id, unit, why string) touchui.Value {
+	return touchui.Value{ID: id, V: math.NaN(), Unit: unit, Digits: 4, Seq: 1, Why: why}
+}
+
+// hdMeasured are the measurements of the part of trace ch that is on the
+// screen.
+// TRLC-LINKS: REQ-DSO-403
+func hdMeasured(f *sample.Frame, ch int) *measure.Result {
+	t := &f.Traces[ch]
+	n := len(t.Codes16)
+	a, b := max(n/2-hdWin, 0), min(n/2+hdWin, n)
+	return measure.ComputeQ8(t.Codes16[a:b], t.Scale.PerCode*256, t.Scale.OffsetV, f.SampleS)
+}
+
+// hdStripOf is trace ch in small.
+// TRLC-LINKS: REQ-DSO-404
+func hdStripOf(f *sample.Frame, ch int) (s touchui.Strip) {
+	w := f.Traces[ch].Codes16
+	s.On, s.Ch, s.Outline = true, ch, len(w) > 100000
+	for c := range s.Low {
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for _, q := range w[c*len(w)/touchui.StripCols : (c+1)*len(w)/touchui.StripCols] {
+			d := (float64(q) - 0x8000) / rendertest.CodesPerDiv12
+			lo, hi = min(lo, d), max(hi, d)
+		}
+		s.Low[c], s.High[c] = float32(lo), float32(hi)
+	}
+	return s
+}
+
+var hdBuckView = sync.OnceValue(func() *touchui.View {
+	f := hdBuckFrame()
+	v := &touchui.View{Seq: 1}
+	v.State.On = [4]bool{true, true, true, true}
+	v.State.Board.NarrowPlane = true
+	v.Run = touchui.Run{State: touchui.Running, Note: "Triggered"}
+	v.Trigger = touchui.Trigger{Type: "Edge", Mode: "Auto", Icon: "edge.rise", Level: hdValue("trig.level", 6, "V", 3), At: .5}
+	v.Time = touchui.Timebase{Div: hdValue("time.tdiv", 5e-6, "s", 3), Delay: hdValue("time.trig_pos", 0, "s", 3)}
+	v.Memory.Rate, v.Memory.Depth = hdValue("memory.rate", hdRate, "S/s", 4), hdValue("memory.depth", hdN, "S", 4)
+	v.Memory.Strip[0] = hdStripOf(f, 0)
+	v.Window = [2]float64{.45, .55}
+	for ch, k := range hdBuck {
+		n := strconv.Itoa(ch + 1)
+		m := hdMeasured(f, ch)
+		v.Channels[ch] = touchui.Channel{
+			Scale: hdValue("ch"+n+".vdiv", k.vdiv, "V", 3), Position: hdValue("ch"+n+".offset", k.ground*k.vdiv, "V", 3),
+			Ground: k.ground, Coupling: k.coupling, Probe: k.probe, Used: .5,
+			Readings: [2]touchui.Value{hdValue("meas."+n+".freq", m.Freq, "Hz", 5), hdValue("meas."+n+".pkpk", m.Vpp, "V", 4)},
+		}
+	}
+	hdKnobs(v)
+	v.Undo.Done = []touchui.UndoStep{{Name: "CH1 scale", From: "2.00 V", To: "5.00 V"}}
+	return v
+})
+
+// hdKnobs gives the marks of the knobs as the panel does.
+// TRLC-LINKS: REQ-DSO-408
+func hdKnobs(v *touchui.View) {
+	v.Knobs = touchui.KnobMarks{}
+	k := &v.Channels[v.Selected]
+	v.Knobs.Set(k.Scale.ID, touchui.Vertical)
+	v.Knobs.Set(k.Position.ID, touchui.Vertical)
+	v.Knobs.Set("trig.level", touchui.Vertical)
+	switch {
+	case v.State.Workspace == touchui.FFT:
+		v.Knobs.Set("fft.span", touchui.Horizontal)
+	case v.State.Zoom:
+		v.Knobs.Set("time.zoom", touchui.Horizontal)
+	default:
+		v.Knobs.Set("time.tdiv", touchui.Horizontal)
+		v.Knobs.Set("time.trig_pos", touchui.Horizontal)
+	}
+	for i := range v.Marks {
+		if v.Marks[i].Active {
+			v.Knobs.Set(v.Marks[i].Value.ID, touchui.Adjust)
+		}
+	}
+}
+
+// buck is the scope scene, changed by change.
+// TRLC-LINKS: REQ-DSO-401
+func buck(change ...func(v *touchui.View)) (*touchui.View, *sample.Frame) {
+	v := *hdBuckView()
+	for _, c := range change {
+		c(&v)
+	}
+	hdKnobs(&v)
+	return &v, hdBuckFrame()
+}
+
+// open opens a drawer; its rows are slice 8's.
+// TRLC-LINKS: REQ-DSO-401
+func open(id, title, colour string, page, pages int) func(v *touchui.View) {
+	return func(v *touchui.View) {
+		v.State.Drawer = true
+		v.Drawer = touchui.Drawer{ID: id, Title: title, Colour: colour, Page: page, Pages: pages}
+	}
+}
+
+// hdStill makes the drawer cover the plot and not squeeze it: View.Window is
+// what is in sight.
+// TRLC-LINKS: REQ-DSO-402, REQ-DSO-404
+func hdStill(panned bool) func(v *touchui.View) {
+	return func(v *touchui.View) {
+		v.State.Fit, v.State.Panned = touchui.Still, panned
+		fr := touchui.LayoutOf(v.State)
+		from, to := fr.Seen()
+		a, w := v.Window[0], v.Window[1]-v.Window[0]
+		v.Window = [2]float64{a + from*w, a + to*w}
+	}
+}
+
+// extra puts a result beside the channels.
+// TRLC-LINKS: REQ-DSO-401
+func extra(e touchui.Extra) func(v *touchui.View) {
+	return func(v *touchui.View) { v.State.Extra, v.Extra = true, e }
+}
+
+// hdOnly switches the other channels off.
+// TRLC-LINKS: REQ-DSO-401
+func hdOnly(ch ...int) func(v *touchui.View) {
+	return func(v *touchui.View) {
+		v.State.On = [4]bool{}
+		for _, c := range ch {
+			v.State.On[c] = true
+		}
+	}
+}
+
+// notice puts up a notice.
+// TRLC-LINKS: REQ-DSO-417
+func hdNotice(n touchui.Notice) func(v *touchui.View) {
+	return func(v *touchui.View) { v.Notice = n }
+}
+
+// hdCursors puts the cursors on, A at the trigger and B at the falling edge after it.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func hdCursors(v *touchui.View) {
+	at := func(t float64) float64 { return .5 + t*hdRate/hdN }
+	for i, t := range [2]float64{0, 3.6e-6} {
+		n := string(rune('a' + i))
+		x := at(t)
+		v.Marks = append(v.Marks, touchui.Mark{
+			ID: "cursor." + n, Text: string(rune('A' + i)), Value: hdValue("curs."+n, t, "s", 4), Colour: "cursor", Active: i == 1,
+			From: [2]float64{x, -4}, To: [2]float64{x, 4},
+		})
+	}
+	extra(touchui.Extra{ID: "cursors", Badge: "B", Title: "B − A", Colour: "cursor", Values: [3]touchui.Labelled{
+		{Value: hdValue("cursors.time", 3.6e-6, "s", 4)}, {Label: "1/Δ", Value: hdValue("cursors.rate", 1/3.6e-6, "Hz", 4)},
+	}})(v)
+}
+
+// hdMaths adds CH1 − CH2.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func hdMaths(v *touchui.View) {
+	l := touchui.Line{ID: "math", Colour: "math", Window: v.Window, Ground: 0}
+	const per = 5.0
+	least, most := math.Inf(1), math.Inf(-1)
+	for x := range 1000 {
+		t := (float64(x) - 500) / 1000 * 50e-6
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for k := range 8 {
+			w := buckVolts(t + float64(k)/8*50e-9)
+			d := w[0] - w[1]
+			lo, hi = min(lo, d/per), max(hi, d/per)
+		}
+		l.Low, l.High = append(l.Low, float32(lo)), append(l.High, float32(hi))
+		least, most = min(least, lo), max(most, hi)
+	}
+	v.Lines = append(v.Lines, l)
+	extra(touchui.Extra{ID: "math", Badge: "M", Title: "CH1 − CH2", Colour: "math", Values: [3]touchui.Labelled{
+		{Label: "Peak-peak", Value: hdValue("math.pkpk", (most-least)*per, "V", 4)}, {Label: "per div", Value: hdValue("math.scale", per, "V", 3)},
+	}})(v)
+}
+
+// hdReference adds a reference of CH1, a little earlier.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func hdReference(v *touchui.View) {
+	l := touchui.Line{ID: "ref1", Colour: "ref", Dashed: true, Window: v.Window, Ground: 1}
+	for x := range 1000 {
+		w := buckVolts((float64(x)-500)/1000*50e-6 + .7e-6)
+		l.Low = append(l.Low, float32(w[0]*.8/5+1))
+	}
+	v.Lines = append(v.Lines, l)
+	extra(touchui.Extra{ID: "ref1", Badge: "R1", Title: "Reference", Colour: "ref", Values: [3]touchui.Labelled{
+		{Label: "per div", Value: hdValue("ref1.tdiv", 5e-6, "s", 3)}, {Label: "CH1", Value: hdValue("ref1.vdiv", 5, "V", 3)},
+	}})(v)
+}
+
+// ---- the bus ----
+
+// The bus record: its length, its rate, and where its last packet starts.
+const (
+	hdBusN, hdBusRate = 25000, 5e6
+	hdBusStart        = 10099. / hdBusN
+)
+
+var hdBusFrame = sync.OnceValue(func() *sample.Frame {
+	p := synth.I2CBus(100e3, hdBusRate, []synth.I2CTransfer{
+		{Addr: 0x68, Data: []int{0}},
+		{Addr: 0x68, Read: true, Data: []int{0x42, 0x17, 0x09}},
+		{Addr: 0x50, Data: []int{0, 0x10}},
+		{Addr: 0x50, Read: true, Data: []int{0x12, 0x34, 0x56, 0x78}},
+		{Addr: 0x50, Data: []int{0, 0x20, 0xA5, 0x5A}},
+	}, []int{12, 12, 12, 12, 12})
+	line := [2][]uint8{p.A.Codes(), p.B.Codes()}
+	f := hdFrameOf(hdBusN, hdBusRate, [4]float64{2, 2, 1, 1}, [4]float64{.8, -3, 0, 0}, func(ch, i int) float64 {
+		if ch > 1 {
+			return 0
+		}
+		c := line[ch]
+		if c[min(i, len(c)-1)] > 128 {
+			return 3.3
+		}
+		return .1
+	})
+	f.WinPoints = 2500
+	return f
+})
+
+// bus is the Bus workspace; its list and lane are slice 12's.
+// TRLC-LINKS: REQ-DSO-401
+func bus(change ...func(v *touchui.View)) (*touchui.View, *sample.Frame) {
+	v, f := *hdBuckView(), hdBusFrame()
+	v.State.Workspace, v.State.On = touchui.Bus, [4]bool{true, true}
+	v.Run = touchui.Run{State: touchui.Stopped, Note: "Record held"}
+	v.Trigger = touchui.Trigger{Type: "I²C bytes", Mode: "Normal", Icon: "bus", Source: 1, Level: hdValue("trig.level", 1.65, "V", 3), At: hdBusStart}
+	v.Time = touchui.Timebase{Div: hdValue("time.tdiv", 50e-6, "s", 3), Delay: hdValue("time.trig_pos", 235e-6, "s", 3)}
+	v.Memory.Rate, v.Memory.Depth = hdValue("memory.rate", hdBusRate, "S/s", 4), hdValue("memory.depth", hdBusN, "S", 4)
+	v.Memory.Strip = [2]touchui.Strip{hdStripOf(f, 0), hdStripOf(f, 1)}
+	c := hdBusStart + 235e-6*hdBusRate/hdBusN
+	v.Window = [2]float64{c - .05, c + .05}
+	for ch := range 2 {
+		n := strconv.Itoa(ch + 1)
+		k := &v.Channels[ch]
+		k.Scale, k.Ground, k.Coupling, k.Probe = hdValue("ch"+n+".vdiv", 2, "V", 3), []float64{.8, -3}[ch], "DC", "10×"
+		k.Readings = [2]touchui.Value{hdNone("meas."+n+".freq", "Hz", "not periodic"), hdValue("meas."+n+".pkpk", 3.2, "V", 4)}
+	}
+	v.Bus = touchui.BusList{Protocol: "I²C", Total: 10, Errors: 1}
+	extra(touchui.Extra{ID: "bus", Title: "I²C", Colour: "bus", Values: [3]touchui.Labelled{
+		{Label: "Packets", Value: hdValue("bus.packets", 10, "", 9)}, {Label: "Errors", Value: hdValue("bus.errors", 1, "", 9)},
+	}})(&v)
+	for _, c := range change {
+		c(&v)
+	}
+	hdKnobs(&v)
+	return &v, f
+}
+
+// hdNoBus is the Bus workspace before a bus is set up.
+// TRLC-LINKS: REQ-DSO-401
+func hdNoBus(v *touchui.View) {
+	v.State.Extra, v.Extra, v.Bus = false, touchui.Extra{}, touchui.BusList{Empty: "No bus is set up"}
+	v.Run = touchui.Run{State: touchui.Running, Note: "Triggered"}
+	v.Trigger.Type, v.Trigger.Icon, v.Trigger.Mode = "Edge", "edge.fall", "Auto"
+}
+
+// ---- the other workspaces ----
+
+// work goes to a workspace.
+// TRLC-LINKS: REQ-DSO-401
+func work(w touchui.Workspace) func(v *touchui.View) {
+	return func(v *touchui.View) { v.State.Workspace = w }
+}
+
+// hdMask is a mask test in a phase; its band is slice 13's.
+// TRLC-LINKS: REQ-DSO-401
+func hdMask(p touchui.MaskPhase, tested, failed float64) func(v *touchui.View) {
+	return func(v *touchui.View) {
+		v.State.Workspace = touchui.Mask
+		v.Mask = touchui.MaskTest{Phase: p, Tested: uint64(tested), Failed: uint64(failed)}
+		e := touchui.Extra{ID: "mask", Badge: "1", Title: "Mask", Colour: "c1", Word: "Passing", Values: [3]touchui.Labelled{
+			{Label: "Tested", Value: hdValue("mask.tested", tested, "", 9)}, {Label: "Failed", Value: hdValue("mask.failed", failed, "", 9)},
+		}}
+		switch p {
+		case touchui.MaskNone:
+			return
+		case touchui.MaskBuilding:
+			v.Run = touchui.Run{State: touchui.Busy, Note: "Building the mask"}
+			v.Mask.Built, v.Mask.Of = 38, 64
+			e.Word, e.Values = "Building", [3]touchui.Labelled{}
+		case touchui.MaskPaused:
+			e.Word = "Paused"
+		case touchui.MaskFailed:
+			v.Run = touchui.Run{State: touchui.Stopped, Note: "Record held"}
+			e.Word, e.Bad = "Failed", true
+		case touchui.MaskTesting:
+		}
+		extra(e)(v)
+	}
+}
+
+// hdMarker is the FFT's marker in the dock.
+// TRLC-LINKS: REQ-DSO-401
+func hdMarker(v *touchui.View) {
+	v.State.Workspace = touchui.FFT
+	v.FFT = touchui.Spectrum{Span: hdValue("fft.span", 5e6, "Hz", 4), Centre: hdValue("fft.centre", 2.5e6, "Hz", 4)}
+	extra(touchui.Extra{ID: "marker", Badge: "H1", Title: "Marker", Colour: "fft-cursor", Values: [3]touchui.Labelled{
+		{Value: hdValue("fft.marker", 99.998e3, "Hz", 5)},
+		{Value: hdValue("fft.marker.level", 14.62, "dBV", 4)},
+		{Label: "to H1", Value: hdValue("fft.marker.relative", 0, "dB", 3)},
+	}})(v)
+}
+
+// hdZoom is the zoom, ten times.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-404
+func hdZoom(v *touchui.View) {
+	v.State.Zoom, v.Factor = true, hdValue("time.zoom", 10, "×", 3)
+	v.Zoomed = [2]float64{.4975, .5075}
+}
+
+// stale makes everything old.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func hdBusy(v *touchui.View) {
+	v.Run = touchui.Run{State: touchui.Busy, Note: "Auto setup", Stale: true}
+	for ch := range v.Channels {
+		for i := range v.Channels[ch].Readings {
+			v.Channels[ch].Readings[i].Stale = true
+		}
+	}
+}
+
+// hdFirst is a scope just switched on, nothing connected.
+// TRLC-LINKS: REQ-DSO-401
+func hdFirst(testing.TB) (*touchui.View, *sample.Frame) {
+	r := rand.New(rand.NewSource(3))
+	f := hdFrameOf(10000, 100e6, [4]float64{1, 1, 1, 1}, [4]float64{}, func(int, int) float64 { return r.NormFloat64() * .006 })
+	v, _ := buck(hdOnly(0))
+	v.Run.Note = "Not triggered"
+	v.Trigger.Level = hdValue("trig.level", 0, "V", 3)
+	v.Time.Div, v.Memory.Rate, v.Memory.Depth = hdValue("time.tdiv", 1e-6, "s", 3), hdValue("memory.rate", 100e6, "S/s", 4), hdValue("memory.depth", 10000, "S", 4)
+	v.Window, v.Undo.Done = [2]float64{.45, .55}, nil
+	v.Memory.Strip[0] = hdStripOf(f, 0)
+	k := &v.Channels[0]
+	k.Scale, k.Position, k.Ground = hdValue("ch1.vdiv", 1, "V", 3), hdValue("ch1.offset", 0, "V", 3), 0
+	k.Readings = [2]touchui.Value{hdNone("meas.1.freq", "Hz", "no signal"), hdValue("meas.1.pkpk", hdMeasured(f, 0).Vpp, "V", 4)}
+	return v, f
+}
+
+// hdClipped is CH1 too large for its scale, and a refusal.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-417
+func hdClipped() (*touchui.View, *sample.Frame) {
+	r := rand.New(rand.NewSource(4))
+	f := hdFrameOf(hdN/10, hdRate/10, [4]float64{2, 5, .5, .02}, [4]float64{1, -.6, -2.6, -3.15}, func(ch, i int) float64 {
+		return buckVolts((float64(i) - hdN/20) * 10 / hdRate)[ch] + r.NormFloat64()*.0003
+	})
+	v, _ := buck(hdNotice(touchui.Notice{ID: "refusal", Line1: "Level stops at 9.60 V", Line2: "The range ends there", Refusal: true}))
+	k := &v.Channels[0]
+	k.Clipped, k.Used, k.Scale = true, 1, hdValue("ch1.vdiv", 2, "V", 3)
+	k.Readings[1] = hdNone("meas.1.pkpk", "V", "clipped")
+	v.Memory.Rate, v.Memory.Depth, v.Memory.Strip[0] = hdValue("memory.rate", hdRate/10, "S/s", 4), hdValue("memory.depth", hdN/10, "S", 4), hdStripOf(f, 0)
+	v.Trigger.Level = hdValue("trig.level", 6, "V", 3)
+	return v, f
+}
+
+// hdSceneList are all the design's pictures, in their order.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402, REQ-DSO-404, REQ-DSO-405, REQ-DSO-410, REQ-DSO-417
+func hdSceneList(tb testing.TB) (l []hdScene) {
+	tb.Helper()
+	add := func(name string) func(*touchui.View, *sample.Frame) {
+		return func(v *touchui.View, f *sample.Frame) { l = append(l, hdScene{name, v, f}) }
+	}
+	ch1 := func(page int) func(*touchui.View) { return open("ch1", "Channel 1", "c1", page, 2) }
+	trig := func(page int) func(*touchui.View) { return open("trigger", "Trigger", "trigger", page, 2) }
+	pulse := func(v *touchui.View) {
+		v.Trigger.Type, v.Trigger.Mode, v.Trigger.Icon = "Pulse width", "Normal", "pulse.rise"
+	}
+	tools := func(id, title string) func(*touchui.View) { return open(id, title, "", 1, 1) }
+
+	add("01_scope")(buck())
+	add("02_drag")(buck(hdNotice(touchui.Notice{ID: "change", Line1: "CH1 position", Line2: "5.00 V, was 4.50 V"})))
+	add("03_channel")(buck(ch1(1)))
+	add("04_keypad")(buck(ch1(1)))
+	add("05_readings")(buck(open("readings.1", "Readings 1", "c1", 1, 4)))
+	add("06_undo")(buck(tools("undo", "Undo")))
+	add("07_trigger")(buck(trig(1)))
+	add("08_trigger_type")(buck(open("trig.type", "Type", "trigger", 1, 2)))
+	add("09_pulse")(buck(trig(1), pulse))
+	add("10_pulse2")(buck(trig(2), pulse))
+	add("11_time")(buck(tools("time", "Time")))
+	add("12_delay")(buck(tools("time", "Time")))
+	add("13_acquire")(buck(tools("acquire", "Acquire")))
+	add("14_tools")(buck(tools("tools", "Tools")))
+	add("15_math")(buck(hdOnly(0, 1), hdMaths, open("math", "Math", "math", 1, 1)))
+	add("16_reference")(buck(hdOnly(0, 1), hdReference, open("reference", "Reference", "ref", 1, 1)))
+	add("17_bus")(bus())
+	add("18_bus_error")(bus(hdNotice(touchui.Notice{ID: "offer", Line1: "Trigger is set", Line2: "Tap to run and wait", Act: "run"})))
+	add("19_bus_i2c")(bus(open("bus", "Bus", "bus", 1, 1)))
+	add("20_bus_spi")(bus(hdNoBus, open("bus", "Bus", "bus", 1, 1)))
+	add("21_bus_uart")(bus(hdNoBus, open("bus", "Bus", "bus", 1, 1)))
+	add("22_bus_none")(bus(hdNoBus, open("bus", "Bus", "bus", 1, 1)))
+	add("23_measure")(buck(work(touchui.Measure)))
+	add("24_fft")(buck(hdMarker, open("fft", "FFT", "c1", 1, 1)))
+	add("25_mask_none")(buck(hdOnly(0), hdMask(touchui.MaskNone, 0, 0), open("mask", "Mask", "c1", 1, 1)))
+	add("26_mask_run")(buck(hdOnly(0), hdMask(touchui.MaskTesting, 12804, 0), open("mask", "Mask", "c1", 1, 1)))
+	add("27_mask_fail")(buck(hdOnly(0), hdMask(touchui.MaskFailed, 12806, 1), open("mask", "Mask", "c1", 1, 1)))
+	add("28_zoom")(buck(hdZoom))
+	add("29_cursors")(buck(hdCursors, tools("cursors", "Cursors")))
+	add("30_cursors_closed")(buck(hdCursors))
+	add("31_focus")(buck(func(v *touchui.View) { v.State.Focus = true }))
+	add("32_print")(buck(func(v *touchui.View) { v.State.Print = true }))
+	add("33_first")(hdFirst(tb))
+	add("34_busy")(buck(hdBusy))
+	add("35_error")(hdClipped())
+	add("36_channel2")(buck(ch1(2)))
+	add("37_measure_add")(buck(work(touchui.Measure), open("readings.1", "Readings 1", "c1", 1, 4)))
+	add("38_setups")(buck(tools("setups", "Setups")))
+	add("39_saved")(buck(hdNotice(touchui.Notice{ID: "saved", Line1: "Picture saved", Line2: "USB stick, SDS00012.png"})))
+	add("40_mask_build")(buck(hdOnly(0), hdMask(touchui.MaskBuilding, 0, 0), open("mask", "Mask", "c1", 1, 1)))
+	add("41_errors_only")(bus(func(v *touchui.View) { v.Bus.ErrorsOnly = true }))
+	add("42_cursors_rest")(buck(hdCursors, tools("cursors", "Cursors"), func(v *touchui.View) { v.Marks[1].Active = false }))
+	add("fallback_still")(buck(ch1(1), hdStill(false)))
+	add("fallback_still_panned")(buck(ch1(1), hdStill(true)))
+	add("fallback_squeezed")(buck(ch1(1), func(v *touchui.View) { v.State.Board = touchui.Board{FastTraces: true} }))
+	add("focus_notice")(buck(func(v *touchui.View) { v.State.Focus = true }, hdNotice(touchui.Notice{ID: "refusal", Line1: "Level stops at 9.60 V", Line2: "The range ends there", Refusal: true})))
+	add("waiting")(buck(func(v *touchui.View) {
+		v.Channels[3].Coupling, v.Channels[3].Ground = "AC", 0 // the panel draws an AC channel about the centre
+		v.Run = touchui.Run{State: touchui.Waiting, Note: "For 2.4 s", Stale: true}
+		v.Trigger.Mode = "Normal"
+	}))
+	return l
+}
+
+// hdSkinNo is a skin's index.
+// TRLC-LINKS: REQ-DSO-322
+func hdSkinNo(tb testing.TB, name string) int {
+	tb.Helper()
+	for i := range design.Skins {
+		if design.Skins[i].Name == name {
+			return i
+		}
+	}
+	tb.Fatalf("no skin %q", name)
+	return 0
+}
