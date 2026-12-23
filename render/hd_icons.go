@@ -92,7 +92,7 @@ func (p *hdPen) icon(name string, x, y int, c Color) bool {
 		if lines, ok = hdIcons[base]; !ok {
 			return false
 		}
-		fall = side == "fall"
+		fall = side == hdFall
 	}
 	hdSeen("icon."+name, x, y, hdIconW, hdIconH)
 	for _, l := range lines {
@@ -146,6 +146,7 @@ func (p *hdPen) triangle(x, y, r int, d hdDir, c Color) {
 			vline(p.sf, x+i, y+r/2-n, y+r/2, c)
 		case hdDown:
 			vline(p.sf, x+i, y-r/2, y-r/2+n, c)
+		case hdNoWay:
 		}
 	}
 }
@@ -228,7 +229,7 @@ func hdTagBox(x, y int, d hdDir, l, w int) image.Rectangle {
 		return image.Rect(x, y-w/2, x+l, y+w/2+1)
 	case hdDown:
 		return image.Rect(x-w/2, y-l+1, x+w/2+1, y+1)
-	case hdUp:
+	case hdUp, hdNoWay:
 	}
 	return image.Rect(x-w/2, y, x+w/2+1, y+l)
 }
@@ -248,6 +249,7 @@ func (p *hdPen) tagShape(x, y int, d hdDir, l, w, out int, c Color) {
 			vline(p.sf, x+i, y+k, y+l-1+out, c)
 		case hdDown:
 			vline(p.sf, x+i, y-l+1-out, y-k, c)
+		case hdNoWay:
 		}
 	}
 }
