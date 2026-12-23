@@ -67,8 +67,7 @@ func newRig(t *testing.T, cfg halfake.Config) *rig {
 }
 
 // The web scope over a two-channel 8-bit fake and a four-channel 12-bit
-// one passes the conformance suite: the first serves frame wire v1 and v2,
-// the second v2 only.
+// one passes the conformance suite.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
 func TestConformance(t *testing.T) {
 	for _, tc := range []struct {

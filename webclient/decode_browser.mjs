@@ -60,7 +60,7 @@ run(async (t) => {
   await po.wait(120);
   t.ok(await po.eval(() => view.win.a === 0 && view.win.b === 1), "double-click nav resets to the full record");
 
-  // Regression: "when zoomed out I can only see 1 of the 2 bytes". Two bytes with
+  // Zoomed out, both of two bytes show their label. Two bytes with
   // tiny boxes but idle space around them — each label must spill into the gap.
   const spill = await po.eval(() => {
     const n = frame.c1.length;

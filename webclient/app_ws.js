@@ -688,7 +688,7 @@ $("viewSpec").onchange = () => { if (ws.cur === "spectrum") setWsView($("viewSpe
 // TRLC-LINKS: REQ-DSO-308
 $("maxBtn").onclick = () => toggleMax(ws.maxed[ws.cur] === "plot" ? null : "plot");
 
-// Y / X / F (and the old view buttons) reach the workspace that owns the view.
+// Y / X / F reach the workspace that owns the view.
 // TRLC-LINKS: REQ-DSO-219, REQ-DSO-204
 function keyView(v) {
   if (v === "FFT") { WSV.spectrum = "FFT"; if (ws.cur === "spectrum") setWsView("FFT"); else setWs("spectrum"); return; }

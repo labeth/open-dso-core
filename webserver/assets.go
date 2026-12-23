@@ -81,7 +81,7 @@ var assetTypes = map[string]string{
 // (immutable): opening the page moves only the page, and an OTA update swaps
 // the binary, the tags and so the URLs, so a cached script can never meet a
 // newer server's wire format. A file asked for without its tag (the audio
-// worklet, the analysis worker) is revalidated as before.
+// worklet, the analysis worker) is revalidated on every load.
 var assetTags, assetPages = tagAssets()
 
 // tagAssets hashes every embedded file and makes the pages as served.

@@ -15,7 +15,7 @@
 //
 // A scope with more than two channels (its caps) gets the same channel
 // actions for each channel past the second, appended to the palette, so a
-// two-channel scope's seeds replay as before. VIEWPORT=WxH sizes the page
+// two-channel scope's seeds replay alike. VIEWPORT=WxH sizes the page
 // (operator.mjs), e.g. 1024x600 for a scope's own panel size.
 //
 // STALL_MS sets how long I2 waits for the next frame (default 5000): a scope

@@ -106,7 +106,7 @@ const SPB = 40, COLT = 1 / (SPB * 115200);
 // On the 1-200 ns/div bands col_span_s is a display nominal (2 ns capture
 // shown at 1 ns), so a baud derived from it reads 2x high. The frame helpers
 // and the dispatcher must prefer the server's dt_s and fall back
-// to col_span_s/n for frames that lack it (superres view, old captures).
+// to col_span_s/n for frames that lack it (superres view).
 {
   const SPB = 16, dt = 1 / (SPB * 115200); // true col time for 115200 baud
   const codes = uartGen([0x41, 0x42, 0x55], SPB);

@@ -38,9 +38,9 @@ function decodeUSBLS(dp, colTimeS, cfg) {
     T = (1 / cfg.bitrate) / colTimeS;
   } else {
     // Cluster walk (mirrors decode_usbls.go): a keep-alive train floods the
-    // gap list with 2-bit SE0s and huge inter-KA gaps, and the old blind
-    // low-percentile collapsed the estimate until decode failed on a capture
-    // sigrok reads fine (found by the sigrok oracle). Gaps beyond ~16
+    // gap list with 2-bit SE0s and huge inter-KA gaps, and a blind
+    // low percentile collapses the estimate on captures sigrok reads fine
+    // (the sigrok oracle has them). Gaps beyond ~16
     // candidate bits carry no bit-timing evidence and are excluded.
     const gaps = [];
     for (let k = 1; k < S.edges.length; k++) { const g = S.edges[k].i - S.edges[k - 1].i; if (g >= 1) gaps.push(g); }

@@ -34,7 +34,7 @@ type Zone struct {
 	Ch             int
 }
 
-// ZoneV is a zone in the v2 shape: seconds from the trigger edge by volts
+// ZoneV is a zone in volts: seconds from the trigger edge by volts
 // at the probe tip on a channel.
 type ZoneV struct {
 	DtLoS, DtHiS float64

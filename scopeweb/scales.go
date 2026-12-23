@@ -8,7 +8,7 @@ import (
 	"github.com/labeth/open-dso-core/sample"
 )
 
-// scales is how the v1 wire reads the codes: the scope's own, or the
+// scales is how the codes read: the scope's own, or the
 // shared one over the frames and the instrument state.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func (s *Scope) scales() Scales {

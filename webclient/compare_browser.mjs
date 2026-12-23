@@ -10,7 +10,7 @@
 //     has its own tests): the page sets
 //     the depth, starts the stack, follows the row and takes the scope's REF A
 //     ("master ×64"); a refusal is said in the scope's words; Esc cancels.
-//     The page no longer averages itself (it timed out on the SRAM image).
+//     The page does not average itself.
 // The Go wrapper checks the page drove no acquisition of its own.
 // SKIP/exit 0 without a browser.
 import { openScope, run } from "./scope_po.mjs";

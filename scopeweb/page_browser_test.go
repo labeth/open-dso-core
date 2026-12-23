@@ -43,10 +43,8 @@ type pageLoad struct {
 
 // The shared page runs against the web scope of a four-channel 12-bit
 // board driven by the core's HAL loop: it builds four channels from caps,
-// reads frame wire v2 from the first request on and draws every channel's
-// ±2-division square at its volts; its V/div step on C1 reaches the
-// instrument state through the v1 name's alias; no page error, no failed
-// reply.
+// draws every channel's ±2-division square at its volts; its V/div step on
+// C1 reaches the instrument state; no page error, no failed reply.
 // TRLC-LINKS: REQ-DSO-162, REQ-DSO-163, REQ-DSO-164, REQ-DSO-1004
 func TestPageBrowser(t *testing.T) {
 	testenv.NeedNode(t)

@@ -50,7 +50,7 @@ const ownUI = "the scope's UI model runs over the HAL scope's engine with its ow
 const ownDisplay = "the scope's display ticks at its board's render knob (the debug tuning's) and counts the pictures it puts up for the status, over the cycle's pace and quiet lock; the demo's ticks at the profile's display rate"
 
 // ownWeb is why a scope serves its own web scope.
-const ownWeb = "the scope serves its own web scope over the HAL scope's engine (its own routes, its v1 page's DAC codes, its board's counters); the demo serves the core's over the simulated board"
+const ownWeb = "the scope serves its own web scope over the HAL scope's engine (its own routes, its DAC-code trigger level, its board's counters); the demo serves the core's over the simulated board"
 
 // CompositionFixture is a scope's device composition as the core keeps it
 // for the demo's alignment test: the description its device main's

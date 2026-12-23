@@ -28,7 +28,7 @@ run(async (t) => {
     await po.eval(() => document.getElementById("stStats").textContent)),
     "the status names why the FPGA has no trigger yet", 6000);
   // Disarmed, the page follows the scope's stored match: set (or cleared) on
-  // the LCD, a phone or by Default setup, the field showed the old one.
+  // the LCD, a phone or by Default setup, the field shows it.
   await po.toggle("stArm");
   await t.until(async () => !(await po.hasClass("stArm", "on")), "Trigger on match again disarms", 4000);
   await fetch(process.argv[2] + "/api/serial", { method: "POST", headers: { "Content-Type": "application/json" },

@@ -3,7 +3,7 @@
 // headless Chromium via Playwright. It is launched by fft_browser_test.go
 // against a local httptest server (URL in argv[2]) that serves a synthetic
 // multi-tone frame whose peak magnitudes swap dominance every poll — the exact
-// condition that made the old index-based selection jump. This asserts, in a
+// condition under which a selection by index would jump. This asserts, in a
 // real browser DOM:
 //   * peaks are detected and listed (one table, C1/C2 chosen in its header),
 //   * clicking a peak picks it and clicking another ADDS it; clicking a picked

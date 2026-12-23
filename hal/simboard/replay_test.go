@@ -11,7 +11,7 @@ import (
 )
 
 // q88 is an 8-bit scope's codes with eight fraction bits below them, as
-// wire v2 carries its precision words beside its codes.
+// the frame wire carries its precision words beside its codes.
 var q88 = sample.CodeFormat{Bits: 8, Storage: sample.U16, Frac: 8, Max: 255 << 8, Mid: 128 << 8}
 
 // pairsRecord is a peak-pairs record of n Q8.8 words a channel on two

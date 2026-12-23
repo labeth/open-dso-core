@@ -1,10 +1,10 @@
 // Real-browser e2e: a serial trigger armed elsewhere (the LCD, a phone, another
 // page) is shown, never replaced (argv[2]=URL). The Go side arms the fake scope
 // on 55 AA, address any. With this page's decoding on, it shows the scope's
-// match and posts no serial settings of its own (it used to push its empty
-// match once a second, turning the trigger to "any byte"); a match typed here
-// is this page's, and then it pushes; armed at the scope after this page's own
-// trigger was taken back, it stays. No page errors. SKIP/exit 0 without browser.
+// match and posts no serial settings of its own (its empty match would turn
+// the trigger to "any byte"); a match typed here is this page's, and then it
+// pushes; armed at the scope after this page's own trigger was taken back, it
+// stays. No page errors. SKIP/exit 0 without browser.
 import { openScope, run } from "./scope_po.mjs";
 
 run(async (t) => {
