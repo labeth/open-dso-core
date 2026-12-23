@@ -593,14 +593,7 @@ func (c *Controller) showRef(i int, on bool) error {
 // storeRef snapshots the screen into a reference slot.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-138
 func (c *Controller) storeRef(i int) error {
-	c.captureRef(i & 1)
-	c.mu.Lock()
-	ok := c.refs[i&1].has
-	c.mu.Unlock()
-	if !ok {
-		return errors.New("no frame to store")
-	}
-	return nil
+	return c.captureRef(i & 1)
 }
 
 // ---- mask ----

@@ -219,8 +219,9 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	var seq uint64
 	grab := func() {
 		c1, c2 = nil, nil
+		st := c.eng.Snapshot()
 		c.frameFn(func(f *sample.Frame) {
-			if f == nil || f.Flags.Has(sample.Envelope) || f.Content == sample.PeakPairs {
+			if f == nil || st.Running && otherCapture(&st, f) || f.Flags.Has(sample.Envelope) || f.Content == sample.PeakPairs {
 				return
 			}
 			v := f.Len()
@@ -682,9 +683,9 @@ func (c *Controller) srLeaseRaw() {
 func (c *Controller) srWaitRaw() {
 	c.srLeaseRaw()
 	for n := 0; n < 60 && !c.ending(); n++ {
-		raw := false
-		c.frameFn(func(f *sample.Frame) {
-			raw = f != nil && !f.Flags.Has(sample.Envelope) && f.Content != sample.PeakPairs
+		raw, st := false, c.eng.Snapshot()
+		c.frameFn(func(f *sample.Frame) { // of the settings now: a seed of the ones before is another signal
+			raw = f != nil && !f.Flags.Has(sample.Envelope) && f.Content != sample.PeakPairs && !(st.Running && otherCapture(&st, f))
 		})
 		if raw {
 			return

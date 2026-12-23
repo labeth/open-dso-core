@@ -93,7 +93,11 @@ func (c *Controller) srFPGARun() {
 	var sig []uint8
 	var fine []float64
 	var sampleS, edgeX float64
+	stale, st := false, c.eng.Snapshot()
 	c.frameFn(func(f *sample.Frame) {
+		if stale = f != nil && st.Running && otherCapture(&st, f); stale {
+			return
+		}
 		if f == nil || f.Flags.Has(sample.Envelope) || f.Len() < 8 || f.Len() > len(f.Codes8(ch)) {
 			return
 		}
@@ -109,6 +113,10 @@ func (c *Controller) srFPGARun() {
 		}
 		sampleS, edgeX = f.SampleS, f.TriggerAt
 	})
+	if stale { // the crossing level would be read at the scale before
+		c.srSetStatus("FPGA: still acquiring at these settings - run it again")
+		return
+	}
 	level, hysteresis, ok := fpgaLevel(sig)
 	if !ok {
 		c.srSetStatus("FPGA: no signal swing on the channel")

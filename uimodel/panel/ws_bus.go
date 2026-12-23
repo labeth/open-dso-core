@@ -650,7 +650,7 @@ func (c *Controller) decodeOnScreenIf(ok func(*sample.Frame) bool) (decode.Resul
 		return decode.Result{}, 0, false
 	}
 	res := framecalc.Decode(f, p)
-	return res, f.SampleS, res.OK && len(res.Bytes) > 0
+	return res, f.SampleS, readsBus(res)
 }
 
 // readableFeature is the points per bus feature the timebase step aims for:

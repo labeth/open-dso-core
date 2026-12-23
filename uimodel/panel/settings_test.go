@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -238,6 +239,11 @@ func TestSettingsViewDisplayStateRoundTrip(t *testing.T) {
 	got := full
 	got.MathMode, got.ShowMeas, got.Persist, got.Hidden = 0, false, false, [2]bool{}
 	got.CurAt, got.CurT, got.CurV, got.CurVCh = false, [2]float64{}, [2]float64{}, 0
+	for i, y := range got.CurY { // through volts and back: to the last digit
+		if math.Abs(y-want.CurY[i]) < 1e-9 {
+			got.CurY[i] = want.CurY[i]
+		}
+	}
 	if got != want {
 		t.Fatalf("display state (an older file's screen places):\n got %+v\nwant %+v", got, want)
 	}
