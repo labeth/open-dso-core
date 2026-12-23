@@ -377,6 +377,11 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	if saver != nil {
 		saver.Flush() // a change still inside the debounce window survives the restart
 	}
+	end := time.Now().Add(stopWait)
+	panelDone := env.UI.End()
+	if srv != nil {
+		_ = srv.Close() // the process is ending: parked long polls are cut off, not waited for
+	}
 	// Never leave the panel dark behind the screen saver.
 	if s := <-scr; s != nil {
 		<-displayDone
@@ -384,46 +389,42 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 			logf("display: backlight: %v", err)
 		}
 	}
-	if o.Owner != nil && !o.Owner.Stop(2*time.Second) {
-		logf("WARNING: engine did not stop in time")
-	}
-	if o.Owner == nil {
-		// the cycle's last pass and its sessions' close before a worker
-		// the board reads through goes (OnStop)
-		select {
-		case <-loopDone:
-		case <-time.After(2 * time.Second):
+	// The owner loop is what drives the board: its last pass and its
+	// sessions' close come before a worker the board reads through goes
+	// (OnStop); with it ended, a setting still made reaches no hardware.
+	if o.Owner != nil {
+		if !o.Owner.Stop(time.Until(end)) {
 			logf("WARNING: engine did not stop in time")
 		}
+	} else {
+		awaitEnd(loopDone, end, logf, "engine")
 	}
-	awaitPanel(env, &loops)
+	awaitEnd(panelDone, end, logf, "a panel search")
+	loopsDone := make(chan struct{})
+	go func() { loops.Wait(); close(loopsDone) }()
+	awaitEnd(loopsDone, end, logf, "a loop")
 	if o.OnStop != nil {
 		o.OnStop()
-	}
-	if srv != nil {
-		_ = srv.Close() // the process is ending: parked long polls are cut off, not waited for
 	}
 	return nil
 }
 
-// stopWait bounds the wait for the panel's work under way when the scope stops.
+// stopWait bounds the wait for all the scope's work when it stops, under the
+// 3 s the supervisor gives the process.
 const stopWait = 2 * time.Second
 
-// awaitPanel waits (bounded) for the panel's searches and sweeps, which read
-// frames and drive the engine, and for the loops that watch stop: they end
-// before the board goes.
-// TRLC-LINKS: REQ-DSO-295, REQ-DSO-135
-func awaitPanel(env *Env, loops *sync.WaitGroup) {
-	end := time.Now().Add(stopWait)
-	if !env.UI.End(stopWait) {
-		env.Logf("WARNING: a panel search did not stop in time")
-	}
-	ended := make(chan struct{})
-	go func() { loops.Wait(); close(ended) }()
+// awaitEnd waits until end for what closes done, and says what did not.
+// TRLC-LINKS: REQ-DSO-295
+func awaitEnd(done <-chan struct{}, end time.Time, logf func(string, ...any), what string) {
 	select {
-	case <-ended:
+	case <-done:
+		return
 	case <-time.After(time.Until(end)):
-		env.Logf("WARNING: a loop did not stop in time")
+	}
+	select {
+	case <-done: // ended while something else was waited for
+	default:
+		logf("WARNING: %s did not stop in time", what)
 	}
 }
 
