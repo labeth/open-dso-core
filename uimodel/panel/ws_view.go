@@ -645,9 +645,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	}
 	p.Right = busMatchText(s, toks, hits)
 	name := busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
-	if s.decAuto {
-		name = join(name, " (Auto)")
-	}
+	name = join(name, choose(s.decAuto, " (Auto)", ""))
 	if l, ok := analysis.LayerByID(s.decLayer); ok && s.decLayer != "" {
 		name = join(name, " / ", l.Name)
 	}
