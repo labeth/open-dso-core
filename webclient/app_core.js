@@ -238,7 +238,7 @@ function updateCursors() {
       const nums = chanNums().filter((n) => view["c" + n]);
       // TRLC-LINKS: REQ-DSO-319
       const row = (k, f) => `<tr><th>${k}</th>` + nums.map((n) => `<td class="cc${n}">${eng34(f(n), "V")}</td>`).join("") + "</tr>";
-      html = `<table class="grid curv"><thead><tr><th></th>${nums.map((n) => `<th class="cc${n}">${chanName(n)}</th>`).join("")}</tr></thead><tbody>` +
+      html = `<table class="grid curv${nums.length > 2 ? " is-n" : ""}"><thead><tr><th></th>${nums.map((n) => `<th class="cc${n}">${chanName(n)}</th>`).join("")}</tr></thead><tbody>` +
         row("A", (n) => v("v1", n)) + row("B", (n) => v("v2", n)) + row("ΔV", (n) => Math.abs(v("v2", n) - v("v1", n))) + "</tbody></table>";
     }
   }
