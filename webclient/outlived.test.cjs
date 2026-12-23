@@ -318,6 +318,14 @@ function zones(st) {
   p.c.dcfg.proto = "i2c"; await p.c.decPush("bus.protocol", 4);
   p.now += 5000; p.c.decFollowScope();
   eq(p.c.dcfg.proto, "off", "the scope decodes nothing: neither does the page");
+  // the same settings again, after a set here, are no change: an arm under way
+  // with decoding off (its bus search) is not cancelled by them
+  let panels = 0;
+  // TRLC-LINKS: REQ-DSO-207
+  p.c.updateDecodePanel = () => { panels++; };
+  await p.c.decPush("bus.protocol", 0);
+  p.now += 5000; p.c.decFollowScope();
+  eq(panels, 0, "what the page has already is not followed again");
   // ---- the memory depth back at the scope's own choice (Auto, reported as 0)
   const depth = { value: "20480", options: [{ value: "2048" }, { value: "20480" }],
     // TRLC-LINKS: REQ-DSO-204

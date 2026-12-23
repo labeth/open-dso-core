@@ -465,7 +465,11 @@ function decFollowScope() {
   if (!s || performance.now() - decPushT < DEC_PUSH_HOLD_MS) return;
   const sig = JSON.stringify(s);
   if (sig === decScopeSig) return;
+  const pushed = decScopeSig === "" && (dcfg.auto || !d.DecAuto) && Object.keys(s).every((k) => dcfg[k] === s[k]);
   decScopeSig = sig;
+  // the scope has what was set here: no change (following it would end an arm
+  // under way with decoding off)
+  if (pushed) return;
   Object.assign(dcfg, s);
   if (d.DecAuto) dcfg.auto = true; // Auto's settings: the threshold tracks the signal, as on the scope
   if (s.proto === "sent") $("decSentTick").value = 0; // the tick from the SYNC, as the scope decodes it
