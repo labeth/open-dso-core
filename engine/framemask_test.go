@@ -81,6 +81,55 @@ func TestFrameMask(t *testing.T) {
 	}
 }
 
+// A capture that is not compared says why, and the reason goes with the next
+// one that is: a verdict before it is no verdict of now.
+// TRLC-LINKS: REQ-DSO-014
+func TestFrameMaskSaysWhyItDoesNotTest(t *testing.T) {
+	const n = 1000
+	x := NewFrameMask()
+	lo, hi := make([]uint8, n), make([]uint8, n)
+	for i := range lo {
+		lo[i], hi[i] = 100, 140
+	}
+	x.SetMask(&Mask{Lo: lo, Hi: hi, WinCols: n, Ch: 2, TdivS: 1e-7, SampleS: 1e-9})
+	x.SetMaskMode(MaskTest)
+	good := func() *sample.Frame { return maskFrame(n, 2, 120, 120, 0) }
+	for _, c := range []struct {
+		why      MaskSkip
+		averaged bool
+		basis    MaskBasis
+		change   func(f *sample.Frame)
+	}{
+		{why: MaskSkipScale, change: func(f *sample.Frame) { f.Traces[0].Scale.PerCode = 2 }},
+		{why: MaskSkipPosition, change: func(f *sample.Frame) { f.Traces[0].Scale.OffsetV = .2 }},
+		{why: MaskSkipTimebase, change: func(f *sample.Frame) { f.Snapshot.TdivS = 2e-7 }},
+		{why: MaskSkipNoTrig, change: func(f *sample.Frame) { f.TriggerAt = -1 }},
+		{why: MaskSkipRoll, change: func(f *sample.Frame) { f.Flags.Set(sample.Roll, true) }},
+		{why: MaskSkipChannel, change: func(f *sample.Frame) { f.Traces[0].Ch = 1 }},
+		{why: MaskSkipAverage, averaged: true},
+		{why: MaskSkipCoupling, basis: MaskBasis{Coupling: hal.AC}},
+		{why: MaskSkipTrigger, basis: MaskBasis{Type: instrument.TrigPulse}},
+	} {
+		x.Test(good(), .5, false, MaskBasis{})
+		if k := x.Counts(); k.Why != "" {
+			t.Fatalf("before %s: a compared capture says %q", c.why, k.Why)
+		}
+		f := good()
+		if c.change != nil {
+			c.change(f)
+		}
+		was := x.Counts()
+		x.Test(f, .5, c.averaged, c.basis)
+		if k := x.Counts(); k.Why != c.why || k.Skip != was.Skip+1 || k.Pass != was.Pass {
+			t.Errorf("%s: %+v after %+v", c.why, k, was)
+		}
+	}
+	x.SetMaskMode(MaskOff)
+	if k := x.Counts(); k.Why != "" {
+		t.Errorf("paused, it says %q", k.Why)
+	}
+}
+
 // Through the HAL cycle: every frame read is tested; a mask the signal
 // leaves fails it, and stop-on-fail stops the run with the failure shown.
 // TRLC-LINKS: REQ-DSO-014
