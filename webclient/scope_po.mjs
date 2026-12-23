@@ -150,6 +150,7 @@ export async function paneOverflows(page, steps = [[1320, 0], [1600, 0], [1320, 
 // paneOverflowsNow runs in the page: what the panes on screen cut off now.
 // TRLC-LINKS: REQ-DSO-308
 function paneOverflowsNow() {
+  // TRLC-LINKS: REQ-DSO-308
   const out = [], scrolls = (e) => !e.classList.contains("pb") && /auto|scroll/.test(getComputedStyle(e).overflowX);
   // TRLC-LINKS: REQ-DSO-308
   const name = (e) => {

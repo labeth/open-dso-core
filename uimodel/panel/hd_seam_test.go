@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -276,7 +277,7 @@ func TestHDUndoListOfTheHistory(t *testing.T) {
 	check(0, 0)
 	h.Add(history.Step{Name: "CH2 position", From: "−3.00", To: "−6.00 V", At: at})
 	for i := range 3 {
-		h.Add(history.Step{Name: "Time/div", From: fmt.Sprint(i), To: fmt.Sprint(i + 1), At: at.Add(time.Duration(i) * 100 * time.Millisecond), Turn: true})
+		h.Add(history.Step{Name: "Time/div", From: strconv.Itoa(i), To: strconv.Itoa(i + 1), At: at.Add(time.Duration(i) * 100 * time.Millisecond), Turn: true})
 	}
 	h.Add(history.Step{Name: "Mode", From: "Auto", To: "Normal", At: at.Add(time.Second)})
 	check(3, 0)
