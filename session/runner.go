@@ -127,13 +127,24 @@ func (t *Target) skipReason(s *Session) string {
 	return ""
 }
 
+// touchLayout reports whether the scope serves the touch layout's drawers.
+// TRLC-LINKS: REQ-DSO-295
+func (t *Target) touchLayout(ctx context.Context) bool {
+	_, _, err := t.Client.Do(ctx, http.MethodGet, "/api/drawers", nil)
+	return err == nil
+}
+
 // RunSession runs s on t: its signals, its start state, its steps, and the
 // restore of the state the scope had before it.
 // TRLC-LINKS: REQ-DSO-295
 func (t *Target) RunSession(ctx context.Context, s *Session, base Baseline) *Played {
 	sr := &Played{Session: s}
 	t.logf("== %s on %s: %s", s.Name, t.Name, s.About)
-	if why := t.skipReason(s); why != "" {
+	why := t.skipReason(s)
+	if why == "" && slices.Contains(s.Needs, NeedMenus) && t.touchLayout(ctx) {
+		why = "needs the menus of a scope with F-keys, which has no touch layout"
+	}
+	if why != "" {
 		sr.Skipped = why
 		t.logf("   skipped: %s", why)
 		return sr

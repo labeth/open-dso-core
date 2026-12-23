@@ -675,19 +675,21 @@ const hdKnownYear = 2024
 var hdRefBadges = [2]string{"R1", "R2"}
 
 // old reports that the record is not what the scope's hardware would draw: it
-// is an old one, which has to look old, or it is held while a scale, a position
-// or the time/div was turned. The trace must stand where the numbers say.
+// is an old one, which has to look old, it is held while a scale or a position
+// was turned, or it was taken at another time/div. The trace must stand where
+// the numbers say.
 // TRLC-LINKS: REQ-DSO-402, REQ-DSO-403, REQ-DSO-404
 func (h *hdFill) old() bool {
 	switch f := h.u.Frame; {
 	case h.v.Run.Stale:
 		return true
-	case h.f == nil || f == nil || h.s.st.Running:
+	case h.f == nil || f == nil:
+		return false
+	case h.stretch() != 1: // running, too: until the first record at the new time/div
+		return true
+	case h.s.st.Running:
 		return false
 	default:
-		if now := h.s.st.TdivSet(); h.g.tdivS > 0 && math.Abs(h.g.tdivS/now-1) > .01 {
-			return true
-		}
 		for ch := range min(h.s.nch, len(f.Traces)) {
 			k := &h.v.Channels[ch]
 			if zoom, shift := render.HDPlaced(&f.Traces[ch], k); h.v.State.On[ch] && (shift != 0 || zoom != math.Trunc(zoom) || zoom < 1) {

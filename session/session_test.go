@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -227,6 +228,24 @@ func TestDryRun(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the plan lacks %q:\n%s", want, out.String())
 		}
+	}
+}
+
+// A session about the menus is skipped on a scope that has none.
+// TRLC-LINKS: REQ-DSO-295
+func TestMenusAreSkippedWithoutThem(t *testing.T) {
+	for _, touch := range []bool{true, false} {
+		mux := http.NewServeMux()
+		if touch {
+			mux.HandleFunc("/api/drawers", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) })
+		}
+		srv := httptest.NewServer(mux)
+		tg := &Target{Client: NewClient(srv.URL), Signals: SimBench{C: NewClient(srv.URL)}}
+		r := tg.RunSession(t.Context(), &Session{Name: "m", Needs: []string{NeedMenus}}, Baseline{})
+		if skipped := strings.Contains(r.Skipped, "menus"); skipped != touch {
+			t.Errorf("touch layout %v: skipped %q", touch, r.Skipped)
+		}
+		srv.Close()
 	}
 }
 

@@ -2,6 +2,7 @@
   "name": "sheets-keys",
   "about": "Menu keys open their sheet tabs and close them again; Menu On/Off closes an open sheet",
   "relays": false,
+  "needs": ["menus"],
   "signals": {"C1": {"kind": "square", "hz": 10e6, "vpp": 3.3, "offset": 1.65}},
   "start": {"rows": {"time.tdiv": "100ns", "trig.level": "1.65V"}},
   "steps": [

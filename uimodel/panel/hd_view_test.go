@@ -1106,6 +1106,30 @@ func TestHDSpectrum(t *testing.T) {
 	}
 }
 
+// A record of another time/div stands where the axis of now says, about the
+// trigger, and is the software's to draw; one that is shorter than the plot
+// leaves it empty at its sides.
+// TRLC-LINKS: REQ-DSO-402, REQ-DSO-404
+func TestHDWindowAtAnotherTimebase(t *testing.T) {
+	r := newHDRig(t)
+	f := toneFrame("")
+	f.WinPoints = 10000 // half the record
+	v := r.put(f)
+	same := v.Window
+	still := same[0] + (same[1]-same[0])*r.c.snap().st.TrigPosFrac
+	for _, k := range []float64{.2, 1, 5, 5000} { // now over the record's
+		r.eng.set(func(st *instrument.Stats) { st.TdivSetS = k * f.Snapshot.TdivS })
+		v = r.fill()
+		want := [2]float64{still + (same[0]-still)*k, still + (same[1]-still)*k}
+		if math.Abs(v.Window[0]-want[0]) > 1e-6*k || math.Abs(v.Window[1]-want[1]) > 1e-6*k {
+			t.Errorf("time/div %g times the record's: window %v, want %v", k, v.Window, want)
+		}
+		if v.State.Old != (k != 1) {
+			t.Errorf("time/div %g times the record's: old %v", k, v.State.Old)
+		}
+	}
+}
+
 // The strip's window is the part of the record that is drawn; it is cut with
 // the divisions a drawer leaves in sight, and the zoom's window lies in it.
 // TRLC-LINKS: REQ-DSO-404

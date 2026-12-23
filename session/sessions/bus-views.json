@@ -2,6 +2,7 @@
   "name": "bus-views",
   "about": "BUS's F-key again cycles Packets, Eye and the other views on a decoded UART",
   "relays": false,
+  "needs": ["menus"],
   "signals": {
     "C1": {"kind": "uart", "rate": 115200, "vpp": 3.3, "offset": 1.65, "hex": "48692055aa0ff00a"},
     "C2": {"kind": "uart", "rate": 115200, "vpp": 3.3, "offset": 1.65, "hex": "48692055aa0ff00a"}

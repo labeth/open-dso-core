@@ -2,6 +2,7 @@
   "name": "finding-bus-entry-keeps-tdiv",
   "about": "Entering BUS with a known bus sets the time/div that reads it, by F-key or the web switch, and going back to SCOPE keeps it",
   "relays": false,
+  "needs": ["menus"],
   "signals": {
     "C1": {"kind": "uart", "rate": 9600, "vpp": 3.3, "offset": 1.65, "text": "hello"},
     "C2": {"kind": "dc", "offset": 0}

@@ -2,6 +2,7 @@
   "name": "finding-bus-auto-uart-hello",
   "about": "BUS AUTO finds a 9600 baud UART sending 'hello' on C1 while C2 sits at 0 V DC, decodes it and frames a whole message",
   "relays": true,
+  "needs": ["menus"],
   "signals": {
     "C1": {"kind": "uart", "rate": 9600, "vpp": 3.3, "offset": 1.65, "text": "hello"},
     "C2": {"kind": "dc", "offset": 0}

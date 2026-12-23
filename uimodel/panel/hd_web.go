@@ -90,7 +90,8 @@ func (p *TouchPage) drawers(reference int) (out uimodel.Drawers) {
 		fill(nil)
 	}
 	if scr, ok := p.sw.(hdScreenPage); ok {
-		out.Drawers = append(out.Drawers, scr.screenDrawer())
+		// before Undo, the last, which grows a line with every change
+		out.Drawers = slices.Insert(out.Drawers, max(0, len(out.Drawers)-1), scr.screenDrawer())
 	}
 	done, undone := p.hist.Steps()
 	out.Done, out.Undone = webSteps(done), webSteps(undone)

@@ -2,7 +2,7 @@
   "name": "finding-channel-key-panel",
   "about": "The same channel key pressed through the board's panel queue, as the demo's bench page sends it: it turns the trace off, then on again",
   "relays": false,
-  "needs": ["board-input"],
+  "needs": ["menus", "board-input"],
   "signals": {"C1": {"kind": "square", "hz": 10e6, "vpp": 3.3, "offset": 1.65}},
   "start": {"rows": {"time.tdiv": "100ns", "trig.level": "1.65V"}},
   "steps": [

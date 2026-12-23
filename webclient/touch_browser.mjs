@@ -83,7 +83,7 @@ run(async (t) => {
 
   // dim, with the reason, as on the screen; the typeface is the screen's
   t.ok(await page.evaluate(() => { const r = document.querySelector('#touchList [data-row="sys.typeface"]'); return [...r.querySelectorAll("button, input")].every((b) => b.disabled) && r.textContent.includes("This screen has one typeface"); }), "the typeface is dim and says why");
-  t.ok(await page.evaluate(() => { const r = document.querySelector('#touchList [data-row="hd.lock"]'); return r.querySelector("button").disabled && r.textContent.includes("Only at the scope"); }), "the touch lock is the scope's own");
+  t.ok(await page.evaluate(() => { const r = document.querySelector('#touchList [data-row="hd.lock"]'); return !r.querySelector("button").disabled && !r.textContent.includes("Only at the scope"); }), "the page can lock the scope's glass");
 
   // the filter
   await page.fill("#allFilter", "coupling");

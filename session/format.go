@@ -21,7 +21,9 @@ type Session struct {
 	// relays on a real scope; a minimal-relay run skips the session.
 	Relays bool `json:"relays"`
 	// Needs are target abilities the session cannot run without:
-	// "board-input" (keys pressed through the board's own panel queue).
+	// "board-input" (keys pressed through the board's own panel queue) and
+	// "menus" (F-keys and sheets on the scope's screen; a scope with the
+	// touch layout has none).
 	Needs []string `json:"needs,omitempty"`
 	// Signals are the inputs' signals, by input name ("C1"). An input not
 	// named is left as the target has it.
@@ -178,6 +180,10 @@ const (
 // NeedBoardInput is the Needs entry of a session that presses keys
 // through the board's panel queue.
 const NeedBoardInput = "board-input"
+
+// NeedMenus is the Needs entry of a session that presses F-keys or checks the
+// sheet on the scope's screen.
+const NeedMenus = "menus"
 
 // relayKeys are keys whose action changes the analog front end.
 var relayKeys = map[string]bool{"auto": true, "defaultsetup": true}

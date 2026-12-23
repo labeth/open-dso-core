@@ -2,6 +2,7 @@
   "name": "workspace-tour-keys",
   "about": "Every workspace in turn through its F-key, as on the panel: the workspace, its view, its F-keys and the time/div",
   "relays": false,
+  "needs": ["menus"],
   "signals": {"C1": {"kind": "square", "hz": 10e6, "vpp": 3.3, "offset": 1.65}},
   "start": {"rows": {"time.tdiv": "100ns", "trig.level": "1.65V"}},
   "steps": [

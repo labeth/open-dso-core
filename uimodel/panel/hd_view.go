@@ -592,11 +592,32 @@ func (h *hdFill) window() {
 	}
 }
 
-// windowNow is windowOf as parts of the record.
+// windowNow is windowOf as parts of the record, at the time/div of now: a
+// record of another one, held or shown until the next is there, is stretched
+// about the trigger, so that it stands where the axis says.
 // TRLC-LINKS: REQ-DSO-404
 func (h *hdFill) windowNow() [2]float64 {
-	left, win := windowOf(h.g, h.s)
-	return [2]float64{h.part(left), h.part(left + float64(win))}
+	left, columns := windowOf(h.g, h.s)
+	win := float64(columns)
+	if k := h.stretch(); k != 1 {
+		still := .5 // a zoom's middle
+		if pos := h.s.st.TrigPosFrac; h.s.zoom <= 1 && pos >= 0 && pos <= 1 {
+			still = pos
+		}
+		left -= win * (k - 1) * still
+		win *= k
+	}
+	return [2]float64{h.part(left), h.part(left + win)}
+}
+
+// stretch is the time/div of now over the record's own, 1 when it is the same
+// or the record does not say.
+// TRLC-LINKS: REQ-DSO-404
+func (h *hdFill) stretch() float64 {
+	if now := h.s.st.TdivSet(); h.g.tdivS > 0 && now > 0 && math.Abs(h.g.tdivS/now-1) > .01 {
+		return now / h.g.tdivS
+	}
+	return 1
 }
 
 // selected is the channel the vertical knobs turn: the mask test's own in
