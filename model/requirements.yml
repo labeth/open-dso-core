@@ -4946,11 +4946,11 @@ requirements:
     qualification.'
 - id: REQ-DSO-136
   title: Panel menus and shared display state
-  text: The instrument shall expose softkey menus, bounded control ladders, cursor and decode settings, and shared
-    display state for rendering and setup restoration, for ten seconds after Default Setup, a recalled setup or a
-    reference replaced or deleted at the instrument put back the whole state it replaced when the same action is
-    pressed again (a remote's repeated command undoing nothing), and end Default Setup in the SCOPE workspace with
-    every menu and the focus view closed.
+  text: The instrument shall expose settings sheets, bounded control ladders, cursor and decode settings, and
+    shared display state for rendering and setup restoration, for ten seconds after Default Setup, a recalled
+    setup or a reference replaced or deleted at the instrument put back the whole state it replaced when the
+    same action is pressed again (a remote's repeated command undoing nothing), and end Default Setup in the
+    SCOPE workspace with every menu and the focus view closed.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL
