@@ -99,7 +99,8 @@ func heat(t float64) Color {
 // stride of its own drew 0 to 20.8 MHz under a caption of 0 to 83.3 MHz); a
 // record of several 2048-point stretches gives a row each
 // (framecalc.SpectrumRows), so the waterfall fills that many times faster
-// than a row a capture. effNyq is the frame's Nyquist, for a frame without a
+// than a row a capture. Rows of another span would sit at the wrong
+// frequencies of the one axis: the waterfall starts anew. effNyq is the frame's Nyquist, for a frame without a
 // sample interval.
 // TRLC-LINKS: REQ-DSO-068
 func (sg *Spectrogram) Push(f *sample.Frame, ch int, effNyq float64) {
@@ -124,7 +125,11 @@ func (sg *Spectrogram) Push(f *sample.Frame, ch int, effNyq float64) {
 	}
 	sg.mu565.Lock() // a screen grab gets the waterfall before the push or after it
 	defer sg.mu565.Unlock()
-	sg.effNyq = rows[n-1].SpanHz
+	span := rows[n-1].SpanHz
+	if sg.rows > 0 && math.Abs(span-sg.effNyq) > 1e-6*sg.effNyq { // the rows there are on another axis
+		sg.clear()
+	}
+	sg.effNyq = span
 	sg.scroll(n)
 	for i := range n { // the newest (last) stretch on the top row
 		sg.paintRow(sgY0+n-1-i, rows[i].Mags, rows[i].Peak)
@@ -190,6 +195,12 @@ func (sg *Spectrogram) paintRow(y int, mags []float64, peak float64) {
 func (sg *Spectrogram) Clear() {
 	sg.mu565.Lock()
 	defer sg.mu565.Unlock()
+	sg.clear()
+}
+
+// clear is Clear for a caller that holds mu565.
+// TRLC-LINKS: REQ-DSO-068
+func (sg *Spectrogram) clear() {
 	clear(sg.img)
 	clear(sg.ok565)
 	sg.rows, sg.top = 0, 0
