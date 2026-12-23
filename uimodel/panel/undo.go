@@ -211,6 +211,7 @@ func undoneText(key string) string {
 // mask test's counts, a frequency response's points, a super-res stack.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) restoreState(u *savedState) {
+	defer c.HoldReaders()()
 	c.clearMask() // with a build or a master's stack under way
 	c.mu.Lock()
 	streaming := c.decMode == decModeStream

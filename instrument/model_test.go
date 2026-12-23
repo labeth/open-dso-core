@@ -195,7 +195,7 @@ func TestWithFrame(t *testing.T) {
 }
 
 // CaptureGen moves with everything a capture is made with, a run or a
-// shot started and a hidden channel read among it, and stays through a stop
+// shot started and a channel switched off among it, and stays through a stop
 // and another name for the same reader; a writer's own is not taken.
 // TRLC-LINKS: REQ-DSO-008
 func TestCaptureGeneration(t *testing.T) {
@@ -208,8 +208,7 @@ func TestCaptureGeneration(t *testing.T) {
 		{"timebase", func(s *State) { s.TimeDivS = 1e-4 }, true},
 		{"the same timebase", func(s *State) { s.TimeDivS = 1e-4 }, false},
 		{"V/div", func(s *State) { s.Channels[0].VoltsDiv = 2 }, true},
-		{"a channel read", func(s *State) { s.Uses = []string{"", "math"} }, true},
-		{"by another reader", func(s *State) { s.Uses = []string{"", "measured"} }, false},
+		{"a channel off", func(s *State) { s.Channels[1].On = false }, true},
 		{"stop", func(s *State) { s.Running = false }, false},
 		{"run", func(s *State) { s.Running = true }, true},
 		{"single", func(s *State) { s.Single = true }, true},

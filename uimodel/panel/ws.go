@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal/prototrig"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -192,6 +193,7 @@ type uiState struct {
 const (
 	railNoteFor   = 1600 * time.Millisecond
 	noticeFor     = 1500 * time.Millisecond
+	readersFor    = 4 * time.Second // what a channel switched off ended: more to read
 	remoteNoteFor = 1500 * time.Millisecond
 )
 
@@ -346,11 +348,9 @@ func (c *Controller) snapInto(s *sv) {
 	s.slope = [5]float64{q.SlopeLo, q.SlopeHi, q.SlopeMinNs, q.SlopeMaxNs, float64(q.SlopeCond)}
 	s.video = [3]int{q.VideoStd, q.VideoLine, b2ic(q.VideoNeg)}
 	s.chDisp, s.showMeas, s.persist = c.chDisp, c.showMeas, c.persist
-	for ch := range s.nch {
-		s.captured[ch] = s.chDisp[ch]
-		if !s.captured[ch] {
-			_, s.captured[ch] = c.eng.ChannelUse(ch)
-		}
+	s.captured = s.chDisp
+	if s.st.SerialMode != 0 && prototrig.TwoLine(s.serial.Proto) {
+		s.captured[c.chOf(s.serial.ChA)], s.captured[c.chOf(s.serial.ChB)] = true, true
 	}
 	s.viewMode, s.mathMode, s.zoom, s.zoomOff = c.viewMode, c.mathMode, c.zoom, c.zoomOff
 	s.mathCh, s.xyCh = c.mathCh, c.xyCh

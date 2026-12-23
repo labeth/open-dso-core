@@ -54,6 +54,9 @@ func (c *Controller) maskBuildStart() {
 	c.mu.Unlock()
 	st := c.eng.Snapshot()
 	ch := c.chOf(st.TrigSource)
+	c.mu.Lock()
+	c.maskBuildCh = ch
+	c.mu.Unlock()
 	if c.fe != nil && c.fe.Coupling(ch) != dsp.CoupleDC {
 		c.maskSetMsg(fmt.Sprintf("MASK: set C%d coupling to DC first", ch+1))
 		c.mu.Lock()

@@ -670,7 +670,10 @@ func restoreSettings(env *Env, o Settings) *settings.Saver {
 		ctl = o.Controls(env)
 	}
 	collect := func() settings.Settings { return settings.Collect(ctl, fe, env.UI, ext) }
-	apply := func(s settings.Settings) { settings.Apply(s, ctl, fe, env.UI, ext, env.Logf) }
+	apply := func(s settings.Settings) {
+		defer env.UI.HoldReaders()()
+		settings.Apply(s, ctl, fe, env.UI, ext, env.Logf)
+	}
 	kv := st.Settings()
 	var saver *settings.Saver
 	if kv != nil {

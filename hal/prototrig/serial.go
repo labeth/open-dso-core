@@ -56,6 +56,36 @@ type SerialParams struct {
 	Pattern []PatternElem `json:"pattern,omitempty"`
 }
 
+// The buses of two lines, by protocol id (package engine's Ser* constants).
+const (
+	busI2C     = 2
+	busSPI     = 3
+	busPS2     = 27
+	busSWD     = 28
+	busMDIO    = 29
+	busWiegand = 30
+	busQuad    = 31
+	busStepper = 32
+	busSDCard  = 47
+	busPDI     = 48
+	busCJTAG   = 49
+	busMaple   = 50
+	busCaliper = 51
+)
+
+// TwoLine reports a protocol decoded from two lines: I2C and SPI, PS/2, SWD
+// and MDIO (clock and data), Wiegand (D0 and D1), a quadrature encoder (A
+// and B), a stepper (STEP and DIR), an SD card's CLK and CMD, PDI, cJTAG,
+// Maple (SDCKA and SDCKB) and calipers.
+// TRLC-LINKS: REQ-DSO-013
+func TwoLine(proto int) bool {
+	switch proto {
+	case busI2C, busSPI, busPS2, busSWD, busMDIO, busWiegand, busQuad, busStepper, busSDCard, busPDI, busCJTAG, busMaple, busCaliper:
+		return true
+	}
+	return false
+}
+
 // Equal reports that p and o ask the same: every field, Bytes and Pattern
 // element by element (nil apart from empty).
 // TRLC-LINKS: REQ-DSO-013

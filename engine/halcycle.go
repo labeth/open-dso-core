@@ -7,7 +7,6 @@ import (
 	"errors"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -340,7 +339,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	} else {
 		c.inst.SetRun(instrument.AutoRun)
 	}
-	on := StateRequest(c.cur).Channels
+	on := c.cur.Request().Channels
 	if len(on) == 0 {
 		_ = c.b.Acquirer().Stop()
 		return nil, Verdict{}, false
@@ -486,7 +485,7 @@ func sortPairs(f *sample.Frame) {
 // window.
 // TRLC-LINKS: REQ-DSO-001, REQ-DSO-1003
 func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error) {
-	on := StateRequest(c.cur).Channels
+	on := c.cur.Request().Channels
 	var ws []hal.Window
 	if lim := c.b.Readout().Limits(); lim.ChannelsPerWindow == 1 {
 		for _, ch := range on {
@@ -799,129 +798,25 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 	c.plan = plan
 	s.ETS = s.ETS && plan.ETSFactor > 1 // the plan says whether the board samples in equivalent time
 	err = c.programTrigger(s)
-	note := ""
-	if rn, ok := c.b.Acquirer().(hal.RateNoter); ok {
+	note := hiddenUse(s)
+	if rn, ok := c.b.Acquirer().(hal.RateNoter); ok && note == "" {
 		note = rn.RateNote()
 	}
-	note = JoinUse(hiddenUse(s), note)
 	c.inst.SetRateNote(note)
 	return s, err
 }
 
-// The reasons a hidden channel is sampled for the trigger, in
-// hal.RateNoter's words; the other readers name their own (State.Uses).
-const (
-	busRateNote  = "bus trigger"
-	trigRateNote = "trigger"
-)
+// busRateNote is what a channel that is off is sampled for, in
+// hal.RateNoter's words: a bus trigger that decodes two lines.
+const busRateNote = "bus trigger"
 
-// StateRequest is what the planner is asked for in state s: the channels
-// shown and every one that is off and something still reads (ChannelUses). A
-// decoder, a measurement or a trigger on a channel not captured reads a
-// flat line, and said nothing of it. A board's faster one-channel mode so
-// runs only while one line is needed at all.
-// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
-func StateRequest(s instrument.State) hal.Request {
-	r := s.Request()
-	uses := ChannelUses(s)
-	if len(r.Channels) == 0 && !slices.ContainsFunc(s.Uses, func(u string) bool { return u != "" }) {
-		return r // every channel off: a trigger alone captures nothing
-	}
-	r.Channels = r.Channels[:0:0]
-	for ch := range s.Channels {
-		if s.Channels[ch].On || uses[ch] != "" {
-			r.Channels = append(r.Channels, ch)
-		}
-	}
-	return r
-}
-
-// ChannelUses is, a channel, what reads it besides the screen ("" nothing):
-// the user interface's reader (State.Uses), and with it the armed serial
-// trigger's bus, else the trigger's own lines and the zones'.
-// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
-func ChannelUses(s instrument.State) []string {
-	uses := make([]string, len(s.Channels))
-	copy(uses, s.Uses)
-	add := func(ch int, why string) {
-		if ch >= 0 && ch < len(uses) {
-			uses[ch] = JoinUse(uses[ch], why)
-		}
-	}
-	if s.ZoneMode != instrument.ZoneOff {
-		for _, z := range s.Zones {
-			add(z.Ch, trigRateNote)
-		}
-	}
-	if s.SerialMode != 0 && s.Serial.Proto > 0 {
-		for ch := range uses {
-			if SerialReads(s.Serial, ch) {
-				add(ch, busRateNote)
-			}
-		}
-		return uses
-	}
-	line := func(src hal.Source) {
-		if src.Kind == hal.Analog {
-			add(src.Index, trigRateNote)
-		}
-	}
-	spec := s.TriggerSpec()
-	stages := spec.Stages
-	if spec.Reset != nil {
-		stages = append(slices.Clip(stages), *spec.Reset)
-	}
-	for _, g := range stages {
-		if g.Node != hal.NodePattern {
-			line(g.Source)
-		}
-		if g.Gate != nil {
-			line(g.Gate.Source)
-		}
-		if g.Pattern != nil {
-			for _, t := range g.Pattern.Terms {
-				if t.State != hal.DontCare {
-					line(t.Source)
-				}
-			}
-		}
-	}
-	return uses
-}
-
-// SerialReads reports whether a serial trigger on p reads channel ch: its
-// line, or its second on a bus of two.
-// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
-func SerialReads(p SerialParams, ch int) bool {
-	two := p.Proto == SerSPI || p.Proto == SerI2C || ClockedTwoLine(p.Proto)
-	return ch == p.ChA || two && ch == p.ChB
-}
-
-// JoinUse names both of a channel's readers a and b, one of them "" for none
-// and each once: "bus decode, trigger".
-// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
-func JoinUse(a, b string) string {
-	word := strings.TrimPrefix(b, "bus ")
-	switch {
-	case a == "" || a == b:
-		return b
-	case b == "" || strings.HasSuffix(a, ", "+word):
-		return a
-	case strings.HasPrefix(a, "bus "):
-		b = word
-	}
-	return a + ", " + b
-}
-
-// hiddenUse is why the first channel that is off is sampled in state s, ""
-// when none is.
-// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
+// hiddenUse is busRateNote when a channel that is off is sampled in state s
+// (State.Sampled), else "".
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013, REQ-DSO-300
 func hiddenUse(s instrument.State) string {
-	on := StateRequest(s).Channels
-	uses := ChannelUses(s)
-	for _, ch := range on {
-		if !s.Channels[ch].On {
-			return uses[ch]
+	for ch := range s.Channels {
+		if !s.Channels[ch].On && s.Sampled(ch) {
+			return busRateNote
 		}
 	}
 	return ""
@@ -935,7 +830,7 @@ func hiddenUse(s instrument.State) string {
 // samples a screen (ScreenSamples).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
 func (c *HALCycle) request(s instrument.State) hal.Request {
-	r, avg := c.averaged(StateRequest(s), s.Averages)
+	r, avg := c.averaged(s.Request(), s.Averages)
 	if !avg {
 		c.avg.reset()
 	}

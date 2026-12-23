@@ -94,10 +94,7 @@ func (c *Controller) TraceOn(ch int) bool {
 // lamp included.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) SetTraceOn(ch int, on bool) {
-	c.mu.Lock()
-	c.chDisp[c.chOf(ch)] = on
-	c.mu.Unlock()
-	c.pushShown()
+	_ = c.setChanShown(ch, on) // never fails
 	c.pushLEDs()
 }
 

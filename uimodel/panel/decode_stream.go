@@ -572,7 +572,12 @@ func (c *Controller) streamScrollJob(on bool) {
 // protocol starts at its usual rate; clock and data stay on different
 // channels; an armed serial trigger follows the bus.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214, REQ-DSO-222
-func (c *Controller) setDecProto(p int) error {
+func (c *Controller) setDecProto(p int) error { return c.setDecoder(p, false) }
+
+// setDecoder is setDecProto; keepTrig leaves an armed serial trigger as it
+// is, one on another bus than the decoder's that ends.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-300
+func (c *Controller) setDecoder(p int, keepTrig bool) error {
 	if p < framecalc.ProtoOff || p >= framecalc.NumProtos {
 		return fmt.Errorf("no protocol %d", p)
 	}
@@ -609,11 +614,13 @@ func (c *Controller) setDecProto(p int) error {
 	}
 	c.mu.Unlock()
 	c.syncDecodeView(p != framecalc.ProtoOff)
-	if p == framecalc.ProtoOff && c.eng.Snapshot().SerialMode != 0 {
+	if p == framecalc.ProtoOff && !keepTrig && c.eng.Snapshot().SerialMode != 0 {
 		c.setTrigTypeIndex(c.eng.Snapshot(), 0)
 		c.toast("Serial trigger off (no decode): Edge", 1800*time.Millisecond)
 	}
-	c.syncSerialBus()
+	if !keepTrig {
+		c.syncSerialBus()
+	}
 	if stop {
 		c.leaveStream()
 	}

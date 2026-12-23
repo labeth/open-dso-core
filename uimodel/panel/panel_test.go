@@ -41,14 +41,6 @@ type fakeEng struct {
 // trigger, no Bode, no publish clock).
 type plainEng struct{ Engine }
 
-// SetChannelUses keeps nothing: the fake captures every channel always.
-// TRLC-LINKS: REQ-DSO-135
-func (f *fakeEng) SetChannelUses([]string) {}
-
-// ChannelUse has every channel captured, for no named reader.
-// TRLC-LINKS: REQ-DSO-135
-func (f *fakeEng) ChannelUse(int) (string, bool) { return "", true }
-
 // TRLC-LINKS: REQ-DSO-135
 func (f *fakeEng) record(what string, a, b int) {
 	f.statMu.Lock()

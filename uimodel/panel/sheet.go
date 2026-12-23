@@ -151,16 +151,15 @@ func (c *Controller) chanKey(ch int) {
 	c.mu.Lock()
 	on := !c.chDisp[ch]
 	c.mu.Unlock()
-	src := c.eng.Snapshot().TrigSource
-	_ = c.setChanShown(ch, on) // never fails
+	c.sayChan(ch, on, c.switchChan(ch, on))
+}
+
+// sayChan is the notice of a channel switched on or off and what went with
+// it (switchChan's notes).
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-300
+func (c *Controller) sayChan(ch int, on bool, notes []string) {
 	note := fmt.Sprintf("CH%d %s", ch+1, choose(on, "on", "off"))
-	if now := c.eng.Snapshot().TrigSource; now != src {
-		note += fmt.Sprintf(", trigger on C%d", now+1)
-	}
-	if why := c.hiddenUseNote(ch); why != "" && !on {
-		note += ", " + why
-	}
-	c.toast(note, 1500*time.Millisecond)
+	c.toast(strings.Join(append([]string{note}, notes...), ", "), choose(len(notes) == 0, noticeFor, readersFor))
 }
 
 // chanMenu is the V/DIV push: the channel's tab (coupling, probe, offset,

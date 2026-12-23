@@ -23,6 +23,7 @@ import (
 // (defaultSetupUI), which shows SCOPE.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) DefaultSetup() {
+	defer c.HoldReaders()()
 	c.endWebCapture()
 	c.srCancel("")
 	c.eng.SetNorm(false)

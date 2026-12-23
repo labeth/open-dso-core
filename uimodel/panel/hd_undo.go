@@ -124,7 +124,7 @@ func (h *HD) settings() *hdSettings {
 		x.Norm = sweep == hal.NormalSweep
 	}
 	x.Inst.Sweep, x.Inst.Single, x.Inst.Running = 0, false, false
-	x.Inst.Uses, x.Inst.CaptureGen = nil, 0
+	x.Inst.CaptureGen = 0
 	x.Bode, x.Roll, x.Mask.Mode = [2]int{s.st.BodeRef, s.st.BodeDut}, s.st.RollStream, s.st.MaskMode
 	gen, set := s.st.MaskGen, s.st.MaskSet
 	s.release()
@@ -212,6 +212,7 @@ func (c *Controller) hdSetPanelLocked(p *hdPanelSet) {
 // TRLC-LINKS: REQ-DSO-407
 func (h *HD) restore(was, will *hdSettings) {
 	c, now := h.c, h.settings()
+	defer c.HoldReaders()()
 	if !hdSame(&was.Inst, &will.Inst) {
 		to := will.Inst.Clone()
 		if err := h.eng.Change(func(s *instrument.State) error { hdMerge(s, &was.Inst, &to); return nil }); err != nil {
@@ -430,6 +431,7 @@ func (h *HD) change(x hdChange) bool {
 	before, from := h.settings(), h.words(&x)
 	till := h.c.hdNoticeTill()
 	err := x.run()
+	h.c.sayReaders()
 	after := h.settings()
 	if building && !h.building() { // the mask was ready just now: a step of its own
 		i := &before.Inst
@@ -455,6 +457,19 @@ func (h *HD) change(x hdChange) bool {
 		h.say(HDChange, x.name, "Done")
 	}
 	return changed
+}
+
+// views makes a step of the channel that a view just opened switched on.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-407
+func (h *HD) views() {
+	if h.sweeping() {
+		return
+	}
+	before := h.settings()
+	h.c.sayReaders()
+	if after := h.settings(); !hdSame(before, after) {
+		h.add("Channel for this view", "", "", false, &hdStep{before, after})
+	}
 }
 
 // ends says that a value cannot go farther.

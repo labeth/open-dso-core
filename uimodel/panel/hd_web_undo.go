@@ -214,6 +214,7 @@ func (p *TouchPage) note(before kept, main, name, from, to string, turn bool) *u
 // noteRows is note for the rows of only, all when it is nil.
 // TRLC-LINKS: REQ-DSO-407, REQ-DSO-418
 func (p *TouchPage) noteRows(before kept, only []string, main, name, from, to string, turn bool) *uimodel.DrawerStep {
+	p.c.sayReaders()
 	s := p.c.snap()
 	st := &pageStep{main: main, before: map[string]rowState{}, after: map[string]rowState{}, kept: before}
 	eachRow(s, func(r *row) {
@@ -392,6 +393,7 @@ func (p *TouchPage) replay(st *pageStep, redo bool) {
 		return
 	}
 	c := p.c
+	defer c.HoldReaders()()
 	from, to := st.after, st.before
 	if redo {
 		from, to = st.before, st.after
