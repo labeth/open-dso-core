@@ -300,6 +300,24 @@ function zones(st) {
   Object.assign(p.c.snd, { modAt: 5, specAt: 6, abAt: 7, spec: [1, 2] });
   p.c.sndSetView("mod");
   eq([p.c.snd.modAt, p.c.snd.specAt, p.c.snd.abAt, p.c.snd.spec], [0, 0, 0, [null, null]], "a view starts anew");
+  // ---- a bus picked here and put back at the scope before the page looked again
+  p = page({ st: { panel: { Display: { p: "off" } } }, dcfg: { proto: "off" },
+    // TRLC-LINKS: REQ-DSO-207
+    decScopeSettings: (d) => ({ proto: d.p }),
+    // TRLC-LINKS: REQ-DSO-207
+    syncDecodeControls() {},
+    // TRLC-LINKS: REQ-DSO-207
+    updateDecodePanel() {},
+    // TRLC-LINKS: REQ-DSO-207
+    recompute() {},
+    // TRLC-LINKS: REQ-DSO-207
+    sheetSet: async () => ({ ok: true }) });
+  const de = read('app_decode.js');
+  vm.runInContext(de.slice(de.indexOf('// DEC_PUSH_HOLD_MS is'), de.indexOf('// decPushRate sets')), p.c);
+  p.c.decFollowScope();
+  p.c.dcfg.proto = "i2c"; await p.c.decPush("bus.protocol", 4);
+  p.now += 5000; p.c.decFollowScope();
+  eq(p.c.dcfg.proto, "off", "the scope decodes nothing: neither does the page");
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });

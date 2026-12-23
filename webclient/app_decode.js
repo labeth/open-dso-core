@@ -481,7 +481,8 @@ async function decPush(row, value) {
   decPushT = performance.now();
   const r = await sheetSet(row, value);
   decPushT = performance.now();
-  if (!r || r.ok === false) { decScopeSig = ""; decPushT = -Infinity; }
+  decScopeSig = ""; // followed after this whatever it is: put back at the scope meanwhile, it is what it was before
+  if (!r || r.ok === false) decPushT = -Infinity;
   return r;
 }
 
