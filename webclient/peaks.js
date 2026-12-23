@@ -340,6 +340,11 @@ function component(samples, cyclesPerLen) {
 // HARM_MAX is the highest harmonic numbered and counted in the THD
 // (analysis.MaxHarmonic).
 const HARM_MAX = 10;
+// A fundamental under HARM_BINS bins has a quarter of all places and more
+// within 1.5 bins of a multiple; a peak between the multiples at most
+// HARM_STRONG_DB under it is then of the signal (panel's harmBins and
+// harmStrongDB).
+const HARM_BINS = 12, HARM_STRONG_DB = 12;
 
 // peakLvl: a peak's tone level (detectPeaks' lvl), its bin level for a peak
 // from elsewhere.
@@ -350,7 +355,9 @@ function peakLvl(p) { return Number.isFinite(p.lvl) ? p.lvl : p.db; }
 // sums the THD, as analysis.Harmonics does for the LCD. The fundamental f0 is
 // the strongest peak (by tone level) the spectrum tells from DC, at least its
 // resolution bandwidth (spec.rbwHz) up: a peak below that is no H1 and no
-// harmonic (peakName writes "< RBW"). A peak is harmonic n (n = round(f/f0),
+// harmonic (peakName writes "< RBW"). Nor is there one to number where the
+// strongest is under HARM_BINS bins up and strong peaks lie between its
+// multiples: the lobes of a burst (panel's resolvedHarmonics). A peak is harmonic n (n = round(f/f0),
 // 1..10) when it lies within max(1.5 bins, 1 % of n·f0) of n·f0; of several,
 // the strongest. The bin width is recovered from the peaks (freq/k of the
 // highest bin). THD = √(Σ_{n=2..10} 10^((L_n − L_1)/10)) over the harmonics
@@ -389,6 +396,11 @@ function harmonics(peaks, spec) {
     if (best[n] < 0 || l > peakLvl(peaks[best[n]])) best[n] = i;
   }
   best.forEach((i, n) => { if (i >= 0) out.harm[i] = n; });
+  if (spec && f0 < HARM_BINS * spec.binHz &&
+      peaks.some((p, i) => !out.harm[i] && p.freq > f0 && peakLvl(p) > peakLvl(peaks[first]) - HARM_STRONG_DB)) {
+    out.harm.fill(0); out.f0 = 0;
+    return out;
+  }
   out.fund = best[1];
   if (out.fund < 0) return out;
   const l1 = peakLvl(peaks[out.fund]);
