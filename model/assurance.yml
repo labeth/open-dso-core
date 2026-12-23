@@ -39,12 +39,10 @@ assurance:
     responsibleRole: ACT-MAINTAINER
     artifacts:
     - path: uimodel/touchui/
-      description: Each slice links its requirement and removes the line below. REQ-DSO-333 by slice 6
-        (touch colours), REQ-DSO-335 by slice 7 (plot furniture), REQ-DSO-337 by slice 12 (Bus), REQ-DSO-338
-        by slice 12 (Measure), REQ-DSO-342 by slice 14 (web view). This item completes with the switch-over.
+      description: Each slice links its requirement and removes the line below. REQ-DSO-335 by slice 7
+        (plot furniture), REQ-DSO-337 by slice 12 (Bus), REQ-DSO-338 by slice 12 (Measure), REQ-DSO-342
+        by slice 14 (web view). This item completes with the switch-over.
     defers:
-    - code: requirement.orphan
-      path: requirements[REQ-DSO-333]
     - code: requirement.orphan
       path: requirements[REQ-DSO-335]
     - code: requirement.orphan
