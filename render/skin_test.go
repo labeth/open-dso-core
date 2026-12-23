@@ -209,6 +209,7 @@ func (w *sweeper) asStandard(state string, f *sample.Frame, hud render.HUD, runs
 		w.std = render.NewImage565(w.m)
 	}
 	hud.UI.Layout.Typeface = 0
+	render.ResetShellHold()
 	want := render.RecordTexts(w.std, func() { render.Render(w.std, f, hud, true) })
 	for k := range min(len(runs), len(want)) {
 		if a, b := runs[k], want[k]; a.S != b.S && !liveReading(a.S, b.S) || a.F != b.F || a.Y-b.Y >= 3 || b.Y-a.Y >= 3 {
