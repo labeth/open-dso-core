@@ -116,3 +116,54 @@ jobs:
         with:
           name: sessions
           path: build/sessions/
+
+  # The page itself: its node tests, the scopeweb workflows, faults and touch
+  # pages and the demo's operator fuzz in headless Chromium.
+  # CI_REQUIRE_BROWSER=1 makes a skip a failure. The scopes' own browser lanes
+  # run the page on their boards.
+  browser-test:
+    # Ubuntu 24.04, not ubuntu-latest: the pinned Playwright has no Chromium
+    # build for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PW_VERSION: 1.58.2 # pin: the scope repositories' browser lane uses the same
+      CI_REQUIRE_BROWSER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # the pinned Playwright cannot extract its browser under Node 24
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ env.PW_VERSION }}
+      - name: Install Playwright + Chromium
+        timeout-minutes: 25
+        env:
+          DEBUG: pw:install # a stalled download names itself in the log
+        run: |
+          mkdir -p "$HOME/pw" && cd "$HOME/pw"
+          npm init -y >/dev/null
+          npm install "playwright@${PW_VERSION}"
+          # the OS libraries through apt without prompts; the browser from the cache when present
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive npx playwright install-deps chromium
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install chromium
+          fi
+          echo "PLAYWRIGHT_DIR=$HOME/pw/node_modules" >> "$GITHUB_ENV"
+      - name: the page's node tests (skips are failures here)
+        run: go test -timeout 10m ./webclient/ ./framecalc/ ./sound/
+      - name: the page in a browser on the simulated scope
+        if: ${{ !cancelled() }}
+        run: go test -timeout 40m ./scopeweb/
+      - name: the demo in a browser
+        if: ${{ !cancelled() }}
+        run: go test -timeout 25m -run Browser ./simdemo/
