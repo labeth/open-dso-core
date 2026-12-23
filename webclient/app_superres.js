@@ -788,8 +788,9 @@ function srFpgaShow() {
 $("srFpga").onclick = async () => {
   if (sr.fpgaBusy) return;
   if (sr.showing) srExitView();
-  const live = frame;
-  const align = +$("srCh").value === 2 ? 1 : 0;
+  const live = frame, ch = +$("srCh").value;
+  if (ch > 2) { srStatus("FPGA: it aligns on C1 or C2, not " + chanName(ch)); return; }
+  const align = ch === 2 ? 1 : 0;
   const lv = live && srFpgaLevel(align ? live.c2 : live.c1);
   if (!lv) { srStatus("FPGA: need a live frame with signal swing on the align channel"); return; }
   const K = +$("srK").value || 32, records = Math.max(1, Math.min(1000, +$("srFpgaN").value || 20));

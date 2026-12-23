@@ -137,7 +137,9 @@ function spgRender() { if (view.mode === "SPG") scheduleRender(); }
 async function bodeRenderNow() {
   if (typeof bodeDraw !== "function") return 0;
   let pts = { freq: [], gain_db: [], phase_deg: [] };
+  const asked = bode.asked = (bode.asked || 0) + 1;
   try { const r = await (await fetch("/api/bode")).json(); if (r.ok) pts = r; } catch (e) { }
+  if (asked !== bode.asked) return (bode.pts && bode.pts.n) || 0; // asked again since: that answer is the newer
   bode.pts = pts;
   if (view.mode === "BODE") scheduleRender();
   if (typeof specOnBode === "function") specOnBode(pts);
@@ -170,9 +172,7 @@ $("bodeArm").onclick = () => {
 };
 // TRLC-LINKS: REQ-DSO-125
 $("bodeClear").onclick = () => {
-  send("bodeclear", 0);
-  bode.lastN = -1;
-  bodeRenderNow();
+  send("bodeclear", 0).then(bodeRenderNow);
   bodeStatus(bode.armed ? "cleared — sweeping" : "cleared");
 };
 // The channels are the scope's (its VIEW tab's Bode REF / DUT rows show them):

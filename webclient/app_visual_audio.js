@@ -77,6 +77,7 @@ async function visAudioCapture() {
     for (const t of tds) if (2 * 15 * t / want <= VIS_RECORD_WORDS && t > td) td = t;
     if (td > 0 && st && Math.abs(st.tdiv_s - td) > 1e-3 * td) {
       if (!a.prevTdiv) a.prevTdiv = st.tdiv_s;
+      a.setTdiv = td;
       await send("tdiv", td);
     }
     visAudioMsg("capturing " + eng(want, "s", 3) + " a sample" + (td ? " at " + eng(td, "s", 3) + "/div" : "") + "...");
@@ -176,7 +177,10 @@ function visAudioOff() {
   const a = vis.audio;
   a.on = false; a.live = false;
   visAudioPlay(false);
-  if (a.prevTdiv) { send("tdiv", a.prevTdiv); a.prevTdiv = 0; }
+  // put back unless it was turned since: the timebase is then the user's
+  const own = a.prevTdiv && st && [a.setTdiv, a.prevTdiv].some((t) => Math.abs(st.tdiv_s - t) <= 1e-3 * t); // or a status from before the view's
+  if (own) send("tdiv", a.prevTdiv);
+  a.prevTdiv = 0;
   visSide(true); visDraw(true);
 }
 

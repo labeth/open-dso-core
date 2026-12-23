@@ -1,0 +1,164 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
+// What the page keeps does not outlive the scope's, and an answer asked for
+// before a change is not taken as the one after it: the zone trigger's toggle,
+// a mask cleared while it is built, Bode's points cleared, the stream's lines
+// of the bus before, the timebase the audio view puts back, and the FPGA
+// stack's channel.
+"use strict";
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const read = (f) => fs.readFileSync(f, 'utf8');
+// TRLC-LINKS: REQ-DSO-204
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+const bad = [];
+// TRLC-LINKS: REQ-DSO-204
+const eq = (got, want, what) => { try { assert.deepEqual(JSON.parse(JSON.stringify(got)), want); } catch (e) { bad.push(`${what}: ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
+// el is a stand-in for an element, with its classes.
+// TRLC-LINKS: REQ-DSO-204
+function el() {
+  const cls = new Set();
+  return { value: "0", textContent: "", innerHTML: "", dataset: {}, classList: {
+    // TRLC-LINKS: REQ-DSO-204
+    add: (c) => cls.add(c),
+    // TRLC-LINKS: REQ-DSO-204
+    remove: (c) => cls.delete(c),
+    // TRLC-LINKS: REQ-DSO-204
+    contains: (c) => cls.has(c),
+    // TRLC-LINKS: REQ-DSO-204
+    toggle: (c, on) => (on === undefined ? !cls.has(c) : on) ? cls.add(c) : cls.delete(c) } };
+}
+// page is a context with elements, sends and fetches that answer when told.
+// TRLC-LINKS: REQ-DSO-204
+function page(more) {
+  const els = {}, p = { sent: [], asked: [], now: 1e6, ticks: [] };
+  p.c = { console, Math, JSON, Map, Set, Number, Promise, btoa, document: {
+      // TRLC-LINKS: REQ-DSO-204
+      querySelectorAll: () => [] },
+    performance: {
+      // TRLC-LINKS: REQ-DSO-204
+      now: () => p.now },
+    // TRLC-LINKS: REQ-DSO-204
+    $: (id) => els[id] || (els[id] = el()),
+    // TRLC-LINKS: REQ-DSO-204
+    setInterval: (f) => p.ticks.push(f),
+    // TRLC-LINKS: REQ-DSO-204
+    setTimeout: (f) => setImmediate(f),
+    // TRLC-LINKS: REQ-DSO-204
+    send: async (k, v) => { p.sent.push([k, v]); return { ok: true }; },
+    // TRLC-LINKS: REQ-DSO-204
+    sendBody: async (b) => { p.sent.push([b.control, b.value]); return { ok: true }; },
+    // TRLC-LINKS: REQ-DSO-204
+    postOrdered: async () => ({ ok: true }),
+    // TRLC-LINKS: REQ-DSO-204
+    fetch: (url, o) => new Promise((ok) => p.asked.push({ url, body: o && o.body,
+      // TRLC-LINKS: REQ-DSO-204
+      answer: (j) => ok({ ok: true,
+        // TRLC-LINKS: REQ-DSO-204
+        json: async () => j }) })),
+    // TRLC-LINKS: REQ-DSO-204
+    redraw() {},
+    // TRLC-LINKS: REQ-DSO-204
+    feature: () => ({ ok: true }),
+    // TRLC-LINKS: REQ-DSO-204
+    pressedIn: () => false,
+    // TRLC-LINKS: REQ-DSO-204
+    scheduleRender() {}, view: { mode: "YT" }, statusAsked: 0, ...more };
+  p.c.window = p.c;
+  vm.createContext(p.c);
+  p.$ = p.c.$;
+  return p;
+}
+// zones is the page's zone and mask pane.
+// TRLC-LINKS: REQ-DSO-014
+function zones(st) {
+  // TRLC-LINKS: REQ-DSO-014
+  const p = page({ st, frame: null, chanArr: (f) => f.c1, maskDilate: (lo, hi) => ({ lo, hi }) });
+  vm.runInContext(read('app_zonemask.js'), p.c);
+  // TRLC-LINKS: REQ-DSO-014
+  p.c.zmCplOK = () => true;
+  return p;
+}
+(async () => {
+  // ---- the zone trigger's toggle is the scope's
+  let p = zones({ zone_mode: 1, win_cols: 4 });
+  for (const f of p.ticks) f();
+  eq(p.$("zmTrig").classList.contains("on"), true, "a zone trigger on at the scope shows on");
+  p.$("zmTrig").onclick(); await settle();
+  eq(p.sent, [["zonemode", 0]], "one press turns it off");
+  for (const f of p.ticks) f();
+  eq(p.$("zmTrig").classList.contains("on"), false, "the status before the press does not turn it back");
+  p.now += 60000; p.c.st.zone_mode = 1; for (const f of p.ticks) f();
+  p.c.st.zone_mode = 0; for (const f of p.ticks) f();
+  eq(p.$("zmTrig").classList.contains("on"), false, "Default setup on the scope turns it off here");
+
+  // ---- a mask cleared while it is built stays cleared
+  p = zones({ win_cols: 4, trig_pos_frac: 0.5 });
+  let seq = 0;
+  // TRLC-LINKS: REQ-DSO-014
+  p.c.rawFrame = async () => { if (++seq === 3) { p.$("zmClearMask").onclick(); await settle(); } return { seq, edge_x: 2, sample_s: 1e-6, win_cols: 4, cols: 4, tdiv_s: 1e-3, c1: [1, 2, 3, 4] }; };
+  p.$("zmN").value = "8";
+  const built = p.$("zmBuild").onclick();
+  for (let i = 0; i < 5; i++) { await settle(); for (const a of p.asked) a.answer({ ok: true, gen: 1 }); }
+  await built;
+  eq(p.asked.map((a) => JSON.parse(a.body).win), [0], "only the clear is sent");
+  eq(p.c.zm.mask, null, "the page holds no mask");
+
+  // ---- Bode's points: an answer asked for before the clear is not shown after
+  p = page({ bode: { armed: true, ch: [0, 1], pts: null }, st: { bode_mode: 1, bode_points: 5 },
+    // TRLC-LINKS: REQ-DSO-125
+    bodeDraw() {} });
+  const views = read('app_views.js');
+  vm.runInContext(views.slice(views.indexOf('// bodeRenderNow fetches'), views.indexOf('// The channels are the scope')) + 'function bodeStatus() {}', p.c);
+  const old = p.c.bodeRenderNow();
+  p.$("bodeClear").onclick(); await settle();
+  eq(p.sent, [["bodeclear", 0]], "the clear is sent");
+  p.asked[1].answer({ ok: true, n: 0, freq: [] }); await settle();
+  p.asked[0].answer({ ok: true, n: 5, freq: [1, 2, 3, 4, 5] }); await old;
+  eq(p.c.bode.pts.n, 0, "the points cleared stay cleared");
+
+  // ---- the stream's lines asked for before the bus changed
+  const vis = read('app_visual.js');
+  p = page({ vis: { proto: "midi", s: { proto: "midi", out: [], got: 0 }, stream: { next: 7, base: 0, lastS: 0, lag: 0, anchor: {}, busy: false } }, VIS_KINDS: {} });
+  p.c.document.hidden = false;
+  vm.runInContext(vis.slice(vis.indexOf('const VIS_ORD_HZ'), vis.indexOf('// visAskStream puts')) + `
+    function busScopeStreaming() { return true; } function visStreamed() { return true; } function visShown() { return false; }
+    function visAnchor() { return 0; } function visStreamLine(S, l, t, frames) { frames.push({ units: [l], t }); } function visStreamFlush() {} function visSound() {}
+    function visIngestUnits(s) { s.got++; }`, p.c);
+  const tick = p.c.visStreamTick();
+  p.c.vis.proto = "dmx"; p.c.vis.s = { proto: "dmx", out: [], got: 0 }; p.c.vis.stream.next = -1;
+  p.asked[0].answer({ next: 9, lines: [{ s: 1 }, { s: 2 }] }); await tick;
+  eq([p.c.vis.s.got, p.c.vis.stream.next], [0, -1], "MIDI's lines are no DMX, which starts at its newest");
+
+  // ---- the timebase the audio view puts back
+  const au = read('app_visual_audio.js');
+  for (const [now, want] of [[1e-3, [["tdiv", 5e-3]]], [5e-3, [["tdiv", 5e-3]]], [2e-2, []]]) {
+    p = page({ vis: { audio: { on: true, play: null, prevTdiv: 5e-3, setTdiv: 1e-3 } }, st: { tdiv_s: now },
+      // TRLC-LINKS: REQ-DSO-280
+      visSide() {},
+      // TRLC-LINKS: REQ-DSO-280
+      visDraw() {} });
+    vm.runInContext(au.slice(au.indexOf('// visAudioPlay plays'), au.indexOf('// visAudioFigures are')), p.c);
+    p.c.visAudioOff();
+    eq(p.sent, want, now < 2e-2 ? "as the view left it, or a status from before it: put back" : "turned at the scope since: it stays");
+  }
+
+  // ---- the FPGA stack aligns on C1 or C2 only
+  const sr = read('app_superres.js'), at = sr.indexOf('$("srFpga").onclick');
+  p = page({ sr: {}, frame: { c1: [1], c2: [1], c3: [1] }, said: [],
+    // TRLC-LINKS: REQ-DSO-141
+    srStatus(m) { p.c.said.push(m); },
+    // TRLC-LINKS: REQ-DSO-141
+    srFpgaLevel: () => ({ level: 1, hysteresis: 1 }),
+    // TRLC-LINKS: REQ-DSO-141
+    chanName: (n) => "C" + n, FPGA_WINDOW: 4, AbortController });
+  vm.runInContext(sr.slice(at, sr.indexOf('\n};', at) + 3), p.c);
+  p.$("srCh").value = "3";
+  p.$("srFpga").onclick(); await settle();
+  eq(p.asked.length, 0, "C3 is not stacked as C1");
+  eq(/C3/.test(p.c.said.join()), true, "and it says so");
+  for (const [v, ch] of [["0", 0], ["1", 0], ["2", 1]]) {
+    p.asked.length = 0; p.c.sr = {}; p.$("srCh").value = v; p.$("srFpga").onclick(); await settle();
+    eq(p.asked.map((a) => JSON.parse(a.body).stack.channel), [ch], "srCh " + v);
+  }
+  if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
+  console.log('ALL PASS');
+})().catch((e) => { console.log(e); process.exit(1); });
