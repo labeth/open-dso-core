@@ -43,3 +43,13 @@ func HDPalette(skin int) map[string]Color {
 	}
 	return m
 }
+
+// HDFirstSkin puts the small scopes' package-wide skin and typeface back to
+// what a start of the program has.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
+func HDFirstSkin() {
+	skin.Lock()
+	defer skin.Unlock()
+	setSkin(0)
+	setTypeface(0)
+}

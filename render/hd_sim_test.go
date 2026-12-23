@@ -27,6 +27,7 @@ import (
 // TRLC-LINKS: REQ-DSO-401
 func hdRunDemo(t *testing.T) (*panel.Controller, *sample.Frame, int) {
 	t.Helper()
+	t.Cleanup(render.HDFirstSkin) // the demo draws its own screen, in its own skin
 	profile, err := os.ReadFile("../simdemo/testdata/profile.yaml")
 	if err != nil {
 		t.Fatal(err)

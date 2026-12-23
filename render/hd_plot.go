@@ -366,6 +366,9 @@ type hdRung struct{ n, y int }
 // at the plot's left edge is left free.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (d *HD) rungs(r image.Rectangle, out []hdRung) []hdRung {
+	if d.fr.Ruler > 0 { // a low plot has no room for them: the tags say where 0 is
+		return out
+	}
 	ch := min(max(d.v.Selected, 0), 3)
 	k := &d.v.Channels[ch]
 	if !d.v.State.On[ch] || !(k.Scale.V > 0) || math.IsInf(k.Scale.V, 0) || k.Coupling == "GND" || !(math.Abs(k.Ground) < 1000) {
