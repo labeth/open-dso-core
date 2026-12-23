@@ -340,13 +340,12 @@ function stepAfterAutoset(step) {
   return true;
 }
 // TRLC-LINKS: REQ-DSO-219
-function stepSelect(sel, dir, control) {
+function stepSelect(sel, dir) {
   if (!sel || !sel.options.length) return;
-  if (stepAfterAutoset(() => stepSelect(sel, dir, control))) return;
+  if (stepAfterAutoset(() => stepSelect(sel, dir))) return;
   const i = Math.max(0, Math.min(sel.options.length - 1, sel.selectedIndex + dir));
   if (i === sel.selectedIndex) return;
   sel.selectedIndex = i;
-  sel._userAt = performance.now();
-  send(control, +sel.value);
+  sel.onchange();
   kickMirrors();
 }

@@ -105,7 +105,7 @@ func richReply() FrameReply {
 	}
 }
 
-// richSampleFrame builds a sample.Frame covering every v2 header and trace field.
+// richSampleFrame builds a sample.Frame covering every header and trace field.
 // TRLC-LINKS: REQ-DSO-163
 func richSampleFrame(n int, precision bool) *sample.Frame {
 	f := &sample.Frame{
@@ -157,101 +157,6 @@ func richSampleFrame(n int, precision bool) *sample.Frame {
 	return f
 }
 
-// TestEncodeBinFrameHeaderMatchesStdJSON pins EncodeBinFrame's binary envelope,
-// exact header JSON bytes against encoding/json.Marshal, and payload bytes for
-// every v1 shape (native, deep+view, envelope, precision, empty, unchanged, raw, NaN).
-// TRLC-LINKS: REQ-DSO-163
-func TestEncodeBinFrameHeaderMatchesStdJSON(t *testing.T) {
-	deep := richReply()
-	native := FrameReply{
-		Seq: 12, Cols: 8, EdgeX: 4, TdivS: 1e-6, DisplayedS: 1e-6, ColSpanS: 1e-5,
-		EdgeFrac: 0.5, WinFrac: 1, Vpc1: 0.04, Vpc2: 0.02, Off1V: 0, Off2V: -0.25,
-		C1: []int16{10, 20, 30, 40, 50, 60, 70, 80},
-		C2: []int16{80, 70, 60, 50, 40, 30, 20, 10},
-		M1: sampleMeas(1), M2: sampleMeas(2),
-	}
-	env := native
-	env.IsEnv, env.C1, env.C2 = true, nil, nil
-	env.E1Min = []int16{1, 2, 3, 4, 5, 6, 7, 8}
-	env.E1Max = []int16{11, 12, 13, 14, 15, 16, 17, 18}
-	env.E2Min = []int16{21, 22, 23, 24, 25, 26, 27, 28}
-	env.E2Max = []int16{31, 32, 33, 34, 35, 36, 37, 38}
-	prec := native
-	prec.FractionBits = 8
-	prec.Q1 = []uint16{10 << 8, 20<<8 + 1, 30 << 8, 40 << 8, 50 << 8, 60 << 8, 70 << 8, 80 << 8}
-	prec.Q2 = []uint16{80 << 8, 70 << 8, 60<<8 + 128, 50 << 8, 40 << 8, 30 << 8, 20 << 8, 10 << 8}
-	unch := FrameReply{Seq: 12, Unchanged: true, EdgeX: -1}
-	empty := native
-	empty.C1 = []int16{-1, -1, -1, -1, -1, -1, -1, -1}
-	empty.C2 = []int16{-1, -1, -1, -1, -1, -1, -1, -1}
-	empty.Cols = 8
-
-	for name, rep := range map[string]FrameReply{
-		"deep_rich": deep,
-		"native":    native,
-		"env":       env,
-		"precision": prec,
-		"unchanged": unch,
-		"empty":     empty,
-	} {
-		t.Run(name, func(t *testing.T) {
-			got := EncodeBinFrame(rep)
-			if len(got) < 8 || got[0] != BinMagic {
-				t.Fatalf("bad magic/len: %d", len(got))
-			}
-			hlen := int(binary.LittleEndian.Uint32(got[4:8]))
-			gotJSON := got[8 : 8+hlen]
-			var round FrameReply
-			if err := json.Unmarshal(gotJSON, &round); err != nil {
-				t.Fatalf("invalid json: %v\n%s", err, gotJSON)
-			}
-			// Against the reply given, not the header read back: a field the
-			// encoder left out would be missing from both.
-			hdr := rep
-			hdr.C1, hdr.C2, hdr.VC1, hdr.VC2 = nil, nil, nil, nil
-			hdr.E1Min, hdr.E1Max, hdr.E2Min, hdr.E2Max = nil, nil, nil, nil
-			hdr.Head, hdr.Tail = round.Head, round.Tail
-			wantJSON, err := json.Marshal(hdr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(gotJSON, wantJSON) {
-				t.Fatalf("json bytes differ:\n got: %s\nwant: %s", gotJSON, wantJSON)
-			}
-		})
-	}
-
-	// Non-finite float must fall back to the exact well-formed unchanged frame.
-	bad := native
-	bad.EdgeX = math.NaN()
-	gotBad := EncodeBinFrame(bad)
-	const wantFallback = `{"seq":0,"unchanged":true,"edge_x":-1}`
-	if gotBad[0] != BinMagic || gotBad[1] != FlagUnchanged || string(gotBad[8:]) != wantFallback {
-		t.Fatalf("NaN fallback: magic=%#x flags=%#x body=%q", gotBad[0], gotBad[1], gotBad[8:])
-	}
-
-	// Raw frame parity and NaN fallback.
-	rf := RawFrame{
-		Header:  FrameReply{Seq: 7, Cols: 4, EdgeX: 1.5, SampleS: 2e-9, EdgeFrac: -1, WinFrac: 1, Filter: "x\n\t\"\\"},
-		Payload: []byte{1, 2, 3, 4, 5, 6, 7, 8},
-	}
-	gotRaw := EncodeRawFrame(rf)
-	hlen := int(binary.LittleEndian.Uint32(gotRaw[4:8]))
-	wantRawJSON, err := json.Marshal(rf.Header)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gotRaw[0] != BinMagic || gotRaw[1] != FlagRaw || !bytes.Equal(gotRaw[8:8+hlen], wantRawJSON) || !bytes.Equal(gotRaw[8+hlen:], rf.Payload) {
-		t.Fatalf("raw mismatch: json=%s payload=%x", gotRaw[8:8+hlen], gotRaw[8+hlen:])
-	}
-	rfBad := rf
-	rfBad.Header.SampleS = math.Inf(1)
-	gotRawBad := EncodeRawFrame(rfBad)
-	if gotRawBad[1] != (FlagRaw|FlagUnchanged) || string(gotRawBad[8:]) != wantFallback {
-		t.Fatalf("raw Inf fallback: flags=%#x body=%q", gotRawBad[1], gotRawBad[8:])
-	}
-}
-
 // TestEncodeFrame2HeaderMatchesStdJSON pins EncodeFrame2's header JSON bytes
 // byte-for-byte against encoding/json.Marshal across rich sample frames,
 // precision frames, unchanged frames, and special float/string values.
@@ -273,7 +178,7 @@ func TestEncodeFrame2HeaderMatchesStdJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(gotJSON, wantJSON) {
-			t.Fatalf("v2 json differs:\n got: %s\nwant: %s", gotJSON, wantJSON)
+			t.Fatalf("json differs:\n got: %s\nwant: %s", gotJSON, wantJSON)
 		}
 		start := align8(8 + hlen)
 		for i := 8 + hlen; i < start; i++ {
@@ -454,87 +359,23 @@ func TestFromReplyCopies(t *testing.T) {
 	}
 }
 
-// TestAppendIntoPrefix verifies AppendBinFrame, AppendRawFrame, and
-// AppendFrame2 preserve any existing prefix bytes in dst.
+// TestAppendIntoPrefix verifies AppendFrame2 preserves any existing prefix
+// bytes in dst.
 // TRLC-LINKS: REQ-DSO-163
 func TestAppendIntoPrefix(t *testing.T) {
 	prefix := []byte("PRE:")
-	rep := richReply()
-	wantV1 := EncodeBinFrame(rep)
-	gotV1 := AppendBinFrame(append([]byte(nil), prefix...), rep)
-	if !bytes.HasPrefix(gotV1, prefix) || !bytes.Equal(gotV1[len(prefix):], wantV1) {
-		t.Fatal("AppendBinFrame prefix mismatch")
-	}
-	rf := RawFrame{Header: FrameReply{Seq: 3, EdgeX: 1, Cols: 2}, Payload: []byte{1, 2, 3, 4}}
-	wantRaw := EncodeRawFrame(rf)
-	gotRaw := AppendRawFrame(append([]byte(nil), prefix...), rf)
-	if !bytes.HasPrefix(gotRaw, prefix) || !bytes.Equal(gotRaw[len(prefix):], wantRaw) {
-		t.Fatal("AppendRawFrame prefix mismatch")
-	}
 	var f Frame
 	f.FromSample(richSampleFrame(15, true))
-	wantV2, err := EncodeFrame2(&f)
+	want, err := EncodeFrame2(&f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotV2, err := AppendFrame2(append([]byte(nil), prefix...), &f)
+	got, err := AppendFrame2(append([]byte(nil), prefix...), &f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(gotV2, prefix) || !bytes.Equal(gotV2[len(prefix):], wantV2) {
+	if !bytes.HasPrefix(got, prefix) || !bytes.Equal(got[len(prefix):], want) {
 		t.Fatal("AppendFrame2 prefix mismatch")
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-163
-func BenchmarkEncodeBinFrameNative(b *testing.B) {
-	rep := FrameReply{
-		Seq: 42, Cols: 800, EdgeX: 400, TdivS: 1e-6, DisplayedS: 1e-6, ColSpanS: 1e-5,
-		DtS: 1.25e-8, EdgeFrac: 0.5, WinFrac: 1, Vpc1: 0.04, Vpc2: 0.04, Interp: true,
-		Trigd: true, Coherent: true, Ptp: 120, TriggerKind: "hardware-edge",
-		C1: make([]int16, 800), C2: make([]int16, 800),
-		M1: sampleMeas(1), M2: sampleMeas(0.5), MeasSeq: 42,
-	}
-	for i := range 800 {
-		rep.C1[i] = int16(128 + (i % 60))
-		rep.C2[i] = int16(128 - (i % 60))
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		_ = EncodeBinFrame(rep)
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-163
-func BenchmarkEncodeBinFrameDeepPrecision(b *testing.B) {
-	const n = 20480
-	rep := FrameReply{
-		Seq: 42, Cols: n, Depth: n, CaptureDepth: n, EdgeX: n / 2, TdivS: 1e-5, DisplayedS: 1e-5,
-		ColSpanS: float64(n) * 1e-8, DtS: 1e-8, SampleS: 1e-8, EdgeFrac: 0.5, WinFrac: 0.5,
-		Vpc1: 0.04, Vpc2: 0.04, FractionBits: 8, Trigd: true, Coherent: true,
-		C1: make([]int16, n), C2: make([]int16, n),
-		Q1: make([]uint16, n), Q2: make([]uint16, n),
-		M1: sampleMeas(1), M2: sampleMeas(0.5), MeasSeq: 42,
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		_ = EncodeBinFrame(rep)
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-163
-func BenchmarkEncodeRawFrame(b *testing.B) {
-	const n = 20480
-	rf := RawFrame{
-		Header: FrameReply{
-			Seq: 42, Cols: n, EdgeX: 10000.5, SampleS: 2e-9, ColSpanS: float64(n) * 2e-9,
-			TdivS: 1e-6, DisplayedS: 1e-6, EdgeFrac: -1, WinFrac: 1, Vpc1: 0.04, Vpc2: 0.04,
-		},
-		Payload: make([]byte, 2*n),
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		_ = EncodeRawFrame(rf)
 	}
 }
 
@@ -617,5 +458,17 @@ func BenchmarkFromReplyNative(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		f.FromReply(rep)
+	}
+}
+
+// TRLC-LINKS: REQ-DSO-163
+func BenchmarkFromRecord(b *testing.B) {
+	const n = 20480
+	rep := FrameReply{Seq: 42, Cols: n, EdgeX: 10000.5, SampleS: 2e-9, EdgeFrac: -1, WinFrac: 1, Vpc1: 0.04, Vpc2: 0.04}
+	codes := [2][]uint8{make([]uint8, n), make([]uint8, n)}
+	var f Frame
+	b.ReportAllocs()
+	for b.Loop() {
+		f.FromRecord(rep, codes, [2][]uint16{})
 	}
 }

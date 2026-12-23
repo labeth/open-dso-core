@@ -4,331 +4,414 @@ package wire
 
 import (
 	"encoding/binary"
+	"fmt"
 	"slices"
 
 	"github.com/labeth/open-dso-core/measure"
+	"github.com/labeth/open-dso-core/sample"
 )
 
-// Binary frame layout served by /api/frame.bin (all integers little-endian):
+// The frame wire (/api/frame.bin), all integers little-endian:
 //
-//	[0]     u8  magic 0xF5 — bump on any layout change
-//	[1]     u8  flags: bit0 unchanged, bit1 envelope, bit2 deep, bit3 empty,
-//	            bit4 raw, bit5 precision
-//	[2:4]   u16 reserved (0)
+//	[0:4]   "DSF2"
 //	[4:8]   u32 H = JSON header byte length
-//	[8:8+H]     UTF-8 JSON header: FrameReply with the array fields nilled,
-//	            plus head/tail = the contiguous -1 margin counts
-//	[8+H:]      payload, raw uint8 ADC codes:
-//	            native: c1[cols] c2[cols]
-//	            deep:   c1[cols-head-tail] c2[cols-head-tail] (cols == depth)
-//	            env:    e1min[cols] e1max[cols] e2min[cols] e2max[cols]
-//	            precision: q1[body] q2[body], u16 Q8.8 codes
-//	            unchanged/empty: none
-//	            then, when the header's view_n > 0 (a request that leased a
-//	            view window, view=): vc1[view_n] vc2[view_n]
+//	[8:8+H] UTF-8 JSON header (FrameHeader), its traces and segs filled
+//	pad     zero bytes to a multiple of 8 from the message start
+//	payload the segments of header.segs; each starts at its at (bytes from
+//	        the payload start, a multiple of 8) and holds n words of its
+//	        storage, so a client views it in place as a typed array
 //
-// The -1 sentinels in the int16 reply arrays are provably contiguous head/tail
-// runs (the deep path serves the record verbatim; window() rail-extends off-record
-// columns), so two counts replace the in-band sentinel and the payload narrows to uint8.
+// Any number of channels and any code format travel the same way: a trace
+// says how its stored words read as volts (scale) and as divisions
+// (codes_per_div), and the payload carries the words as the scope stored
+// them, with no conversion.
 
-// BinMagic is a v1 frame's first byte, bumped on any change of the layout above.
-const BinMagic = 0xF5
+// FrameMagic2 is a frame's first four bytes.
+var FrameMagic2 = [4]byte{'D', 'S', 'F', '2'}
 
-// The flags byte's bits.
+// The segment roles of a frame.
 const (
-	FlagUnchanged = 1 << 0
-	FlagEnv       = 1 << 1
-	FlagDeep      = 1 << 2
-	FlagEmpty     = 1 << 3
-	FlagRaw       = 1 << 4 // raw=1: un-windowed record, payload c1[cols] c2[cols]
-	FlagPrecision = 1 << 5 // the payload is u16 Q8.8 words
+	RoleCodes = "codes" // the trace's samples
+	RoleMin   = "min"   // peak pairs: each bucket's lowest word
+	RoleMax   = "max"   // peak pairs: each bucket's highest word
+	RoleView  = "view"  // the leased view window at full detail
+	RoleRaw   = "raw"   // the un-windowed record (?raw=1)
 )
 
-// FrameReply is a published frame as /api/frame.bin serves it: the header
-// fields and the per-channel arrays EncodeBinFrame lays out after it.
+// FlagEnvelope is the header flag of a frame that stands for a display
+// envelope (sample.Envelope): a min and a max a column, no samples in time.
+const FlagEnvelope = "envelope"
+
+// CodeFormat is sample.CodeFormat as the wire names it: how a trace's
+// stored words map to the converter's codes.
+type CodeFormat struct {
+	Bits    uint8  `json:"bits"`
+	Storage string `json:"storage"` // "u8" or "u16"
+	Shift   uint8  `json:"shift"`   // left alignment of the code in its word
+	Frac    uint8  `json:"frac"`    // fraction bits below one code
+	Mid     uint32 `json:"mid"`
+	Min     uint32 `json:"min"`
+	Max     uint32 `json:"max"`
+}
+
+// FormatOf is f as the wire names it.
 // TRLC-LINKS: REQ-DSO-163
-type FrameReply struct {
-	NoiseGainIdeal float64  `json:"noise_gain_ideal,omitempty"`
-	PassbandHz     float64  `json:"passband_hz,omitempty"`
-	Q1, Q2         []uint16 `json:"-"`
-	FractionBits   uint8    `json:"fraction_bits,omitempty"`
-	Decimation     uint32   `json:"decimation,omitempty"`
-	BandwidthHz    float64  `json:"bandwidth_hz,omitempty"`
-	FilterGuard    int      `json:"filter_guard,omitempty"`
-	Filter         string   `json:"filter,omitempty"`
-	CaptureDepth   int      `json:"capture_depth,omitempty"`
-	TriggerKind    string   `json:"trigger_kind,omitempty"`
-	Seq            uint64   `json:"seq"`
-	Unchanged      bool     `json:"unchanged,omitempty"`
-	C1             []int16  `json:"c1,omitempty"`
-	C2             []int16  `json:"c2,omitempty"`
-	IsEnv          bool     `json:"is_env,omitempty"`
-	// PeakDetect: the samples are (min, max) pairs per bucket, sample_s apart -
-	// extremes, not a time series; spectra and timing use the pair midpoints.
-	PeakDetect bool `json:"peak_detect,omitempty"`
-	// Ordered: a peak-detect frame whose pairs are in time order, so it decodes
-	// as samples sample_s apart (the live envelope; engine orderEnvelope).
-	Ordered bool `json:"ordered,omitempty"`
-	// FullRate: the converters' own samples at the full rate (engine
-	// Frame.FullRate), the only frames the eye folds.
-	FullRate bool `json:"full_rate,omitempty"`
-	// CaptureSampleS is the converters' sample interval when it differs from
-	// sample_s (a peak-detect frame): the rate the scope really sampled at.
-	CaptureSampleS float64 `json:"capture_sample_s,omitempty"`
-	E1Min          []int16 `json:"e1min,omitempty"`
-	E1Max          []int16 `json:"e1max,omitempty"`
-	E2Min          []int16 `json:"e2min,omitempty"`
-	E2Max          []int16 `json:"e2max,omitempty"`
-	EdgeX          float64 `json:"edge_x"`
-	// MatchEndS is where the hardware UART matcher received the matched
-	// character's stop bit, seconds after the trigger point (engine
-	// Frame.MatchEndS): the page's UART decode frames the characters back to
-	// back with it from there. Absent without such a match.
-	MatchEndS  *float64 `json:"match_end_s,omitempty"`
-	Ptp        int      `json:"ptp"`
+func FormatOf(f sample.CodeFormat) CodeFormat {
+	var st string
+	switch f.Storage {
+	case sample.U8:
+		st = "u8"
+	case sample.U16:
+		st = "u16"
+	default:
+		if b, err := f.Storage.MarshalText(); err == nil {
+			st = string(b)
+		}
+	}
+	return CodeFormat{Bits: f.Bits, Storage: st, Shift: f.Shift, Frac: f.Frac, Mid: f.Mid, Min: f.Min, Max: f.Max}
+}
+
+// TraceScale reads a trace's stored words, at the probe tip:
+// volts = (word − Zero)·PerCodeV − OffV, and on the screen
+// divisions = (word − Zero)/CodesPerDiv + the channel's offset in divisions.
+// Every value is in stored-word units, fraction bits included.
+type TraceScale struct {
+	Zero        float64 `json:"zero"`
+	PerCodeV    float64 `json:"per_code_v"`
+	OffV        float64 `json:"off_v"`
+	CodesPerDiv float64 `json:"codes_per_div"`
+}
+
+// TraceHeader is one channel's entry in a frame header.
+type TraceHeader struct {
+	Ch       int             `json:"ch"`
+	Fmt      CodeFormat      `json:"fmt"`
+	Scale    TraceScale      `json:"scale"`
+	Coupling string          `json:"coupling,omitempty"`
+	Clip     bool            `json:"clip,omitempty"` // railed against full scale: readings suspect
+	Head     int             `json:"head,omitempty"` // columns before the record (no samples served there)
+	Tail     int             `json:"tail,omitempty"` // columns after it
+	Meas     *measure.Result `json:"meas,omitempty"`
+}
+
+// Seg places one payload segment.
+type Seg struct {
+	Ch      int    `json:"ch"`
+	Role    string `json:"role"`
+	Storage string `json:"storage"`
+	N       int    `json:"n"`  // words
+	At      int    `json:"at"` // bytes from the payload start
+}
+
+// FrameHeader is a frame's JSON header: every field that is not per channel,
+// what the samples are, and the traces and their segments. The encoder fills
+// Traces and Segs from the frame's traces.
+type FrameHeader struct {
+	Seq       uint64 `json:"seq"`
+	Unchanged bool   `json:"unchanged,omitempty"`
+	Raw       bool   `json:"raw,omitempty"` // the raw shape: segments of role raw
+
+	Content   string   `json:"content,omitempty"` // sample.Content's name
+	Flags     []string `json:"flags,omitempty"`   // sample.ContentFlag names
+	SampleS   float64  `json:"sample_s,omitempty"`
+	CaptureS  float64  `json:"capture_s,omitempty"`
+	AcqDecim  int      `json:"acq_decim,omitempty"`
+	TriggerAt float64  `json:"trigger_at"`
+	TrigKind  string   `json:"trig_kind,omitempty"`
+
 	TdivS      float64  `json:"tdiv_s"`
 	DisplayedS float64  `json:"displayed_sdiv_s"`
+	Cols       int      `json:"cols"`
+	ColSpanS   float64  `json:"col_span_s"`
+	DtS        float64  `json:"dt_s,omitempty"`
+	Depth      int      `json:"depth,omitempty"`
+	CaptureDep int      `json:"capture_depth,omitempty"`
+	WinCols    int      `json:"win_cols,omitempty"`
+	EdgeX      float64  `json:"edge_x"`
+	EdgeFrac   float64  `json:"edge_frac"`
+	WinFrac    float64  `json:"win_frac"`
+	Held       [][2]int `json:"held,omitempty"`
+	ViewA      float64  `json:"view_a,omitempty"`
+	ViewB      float64  `json:"view_b,omitempty"`
+	ViewN      int      `json:"view_n,omitempty"`
+	StreamSeq  uint64   `json:"stream_seq,omitempty"`
+	WindowNs   int64    `json:"window_ns,omitempty"`
+	GapNs      int64    `json:"gap_ns,omitempty"`
+	MatchEndS  *float64 `json:"match_end_s,omitempty"`
+	Ptp        int      `json:"ptp"`
 	Interp     bool     `json:"interp"`
 	Norm       bool     `json:"norm"`
 	Trigd      bool     `json:"trigd"`
 	Coherent   bool     `json:"coherent"`
-	Degraded   bool     `json:"degraded,omitempty"` // native-fast dead tail survived retries: half-capture
+	Degraded   bool     `json:"degraded,omitempty"`
 
-	// Scale factors the client uses for cursors/FFT/XY/measurements.
-	Cols     int     `json:"cols"`       // number of columns returned per trace
-	ColSpanS float64 `json:"col_span_s"` // seconds spanned by the whole column array
+	Filter         string  `json:"filter,omitempty"`
+	FilterGuard    int     `json:"filter_guard,omitempty"`
+	BandwidthHz    float64 `json:"bandwidth_hz,omitempty"`
+	PassbandHz     float64 `json:"passband_hz,omitempty"`
+	NoiseGainIdeal float64 `json:"noise_gain_ideal,omitempty"`
+	MeasSeq        uint64  `json:"meas_seq,omitempty"`
+	EdgeRead       uint64  `json:"edge_read,omitempty"`
 
-	// DtS is the TRUE capture time per served point. It differs from
-	// col_span_s/cols on the 1–200 ns/div bands, where the display window is
-	// deliberately sized at the 1 ns nominal while the hardware samples every
-	// 2 ns (spec 04 §6): col_span_s carries the nominal so the screen matches
-	// the labelled tdiv, and anything reconstructing real time from the served
-	// points (CSV/sigrok export, decode) must use dt_s instead. 0 on envelope/
-	// roll frames, which aggregate many acquisitions and have no per-point time.
-	DtS float64 `json:"dt_s,omitempty"`
-
-	// Deep-memory (full=1 on decimated bands): the served array is the FULL
-	// drained record, not the 10-div screen slice; the client windows it.
-	Depth    int     `json:"depth,omitempty"` // full-record sample count served (0 = not deep)
-	EdgeFrac float64 `json:"edge_frac"`       // trigger anchor as a fraction of the served array (-1 = free-run)
-	WinFrac  float64 `json:"win_frac"`        // one 10-div screen as a fraction of the served array (1 = whole)
-	// Held is a roll view's served sample ranges [a, b) no capture covered:
-	// the last value held between chunks, drawn dimmed, no signal.
-	Held [][2]int `json:"held,omitempty"`
-	// The page's zoom into a live envelope at full detail (its view window,
-	// leased with view=): ViewN values a channel, coupled as the trace is,
-	// the first at ViewA and the last at ViewB of the served array (value i
-	// of n at i/(n-1), as the page draws them). On the binary transport they
-	// follow the payload, ViewN bytes a channel.
-	ViewA float64 `json:"view_a,omitempty"`
-	ViewB float64 `json:"view_b,omitempty"`
-	ViewN int     `json:"view_n,omitempty"`
-	VC1   []int16 `json:"vc1,omitempty"`
-	VC2   []int16 `json:"vc2,omitempty"`
-
-	// Stream/stitch mode: continuity so the client stitches windows on one axis.
-	StreamSeq uint64  `json:"stream_seq,omitempty"` // monotonic window counter (0 = not a stream frame)
-	WindowNs  int64   `json:"window_ns,omitempty"`  // this window's captured duration
-	GapNs     int64   `json:"gap_ns,omitempty"`     // blackout (drain+re-arm) before this window
-	Vpc1      float64 `json:"vpc1"`                 // volts per ADC code, CH1 (Vdiv/32)
-	Vpc2      float64 `json:"vpc2"`                 // volts per ADC code, CH2
-	Off1V     float64 `json:"off1_v"`               // applied offset volts (input-referred)
-	Off2V     float64 `json:"off2_v"`
-
-	M1 *measure.Result `json:"m1,omitempty"` // CH1 auto-measurements
-	M2 *measure.Result `json:"m2,omitempty"` // CH2
-	// MeasSeq is the frame M1 and M2 were measured on (reused for the frames
-	// of the next 100 ms while running), EdgeRead that frame's edge-window
-	// read: statistics count each reading once.
-	MeasSeq  uint64 `json:"meas_seq,omitempty"`
-	EdgeRead uint64 `json:"edge_read,omitempty"`
-
-	Clip1 bool `json:"clip1,omitempty"` // CH1 railed against the ADC full scale
-	Clip2 bool `json:"clip2,omitempty"` // CH2 railed — readings/measurements suspect
-
-	// Binary-transport margin counts (set only on /api/frame.bin headers,
-	// never on the JSON endpoint): the served arrays' contiguous -1 head/tail
-	// runs, so the payload can carry raw uint8 codes with no in-band sentinel.
-	Head int `json:"head,omitempty"`
-	Tail int `json:"tail,omitempty"`
-
-	// Raw-shape only (/api/frame.bin?raw=1): the per-sample capture interval.
-	// The raw shape serves the un-windowed, un-interpolated record for the
-	// super-resolution stacker; edge_x is then an absolute (sub-sample)
-	// index into that record.
-	SampleS float64 `json:"sample_s,omitempty"`
-	WinCols int     `json:"win_cols,omitempty"`
-
-	// Buf, when set, is the borrowed storage of the reply's arrays: whoever
-	// encodes the reply hands it back with Release.
-	Buf *ReplyBuf `json:"-"`
+	Traces []TraceHeader `json:"traces,omitempty"`
+	Segs   []Seg         `json:"segs,omitempty"`
 }
 
-// EncodeBinFrame serializes a built reply to the binary wire format. It runs
-// after WithFrame returns — rep owns its data, so no lock is held here.
-// TRLC-LINKS: REQ-DSO-163
-func EncodeBinFrame(rep FrameReply) []byte {
-	return AppendBinFrame(nil, rep)
+// Samples is one segment's words: U8 or U16, as the trace's storage says.
+type Samples struct {
+	U8  []uint8
+	U16 []uint16
 }
 
-// AppendBinFrame appends a serialized v1 binary frame to dst and returns the
-// extended slice, avoiding per-frame allocations when dst is reused.
+// Len is the segment's word count.
 // TRLC-LINKS: REQ-DSO-163
-func AppendBinFrame(dst []byte, rep FrameReply) []byte {
-	var flags byte
-	precision := rep.FractionBits == 8 && len(rep.Q1) == len(rep.C1) && len(rep.Q2) == len(rep.C2) && len(rep.Q1) > 0
-	var segs [4][]int16
-	nSegs := 0
-	head, tail := 0, 0
+func (s Samples) Len() int { return max(len(s.U8), len(s.U16)) }
+
+// storage names the segment's word type; "" when it holds none.
+// TRLC-LINKS: REQ-DSO-163
+func (s Samples) storage() string {
 	switch {
-	case rep.Unchanged:
-		flags |= FlagUnchanged
-	case rep.IsEnv:
-		flags |= FlagEnv
-		segs = [4][]int16{rep.E1Min, rep.E1Max, rep.E2Min, rep.E2Max}
-		nSegs = 4
-	default:
-		if rep.Depth > 0 {
-			flags |= FlagDeep
+	case len(s.U16) > 0:
+		return "u16"
+	case len(s.U8) > 0:
+		return "u8"
+	}
+	return ""
+}
+
+// FrameTrace is one channel of a frame: its header entry and its
+// segments' words. A peak-pairs trace fills Min and Max; a raw frame's
+// trace fills Codes, sent as role raw.
+type FrameTrace struct {
+	TraceHeader
+	Codes, Min, Max, View Samples
+}
+
+// Frame is a published frame as /api/frame.bin serves it. A scope fills it (FromSample
+// does the parts a sample.Frame holds; the shaping fields of Header are
+// the scope's), and EncodeFrame2 lays it out. It owns its memory; the
+// server reuses one across requests.
+type Frame struct {
+	Header FrameHeader
+	Traces []FrameTrace
+
+	// The header's own storage, kept across Reset. A slice a scope set in
+	// Header stays the scope's: it is never taken over.
+	flagsBuf  []string
+	tracesBuf []TraceHeader
+	segsBuf   []Seg
+	heldBuf   [][2]int
+	matchEnd  float64
+}
+
+// Reset empties f for reuse, keeping its own storage.
+// TRLC-LINKS: REQ-DSO-163
+func (f *Frame) Reset() {
+	*f = Frame{Traces: f.Traces[:0], flagsBuf: f.flagsBuf, tracesBuf: f.tracesBuf, segsBuf: f.segsBuf, heldBuf: f.heldBuf}
+}
+
+// flagNames are sample.ContentFlag's bits by name, low bit first.
+var flagNames = [...]string{"ordered", "interp", "roll", "held", "segmented", "precision", FlagEnvelope}
+
+// trigKindNames are sample.TrigKind's names.
+var trigKindNames = [...]string{"", "hardware-node", "software-refined", "forced", "stream-stop"}
+
+// FromSample fills f's header and traces from a published sample frame:
+// what the samples are, the timing, the trigger, the state and every
+// trace's words, format and scale. A trace with precision words on a frame
+// flagged Precision is served as those words (u16 with their fraction
+// bits), its scale stretched to match. The words are copied (f owns them).
+// The page's shaping fields (cols, col_span_s, edge_frac, win_frac, view)
+// are the scope's to set after it.
+// TRLC-LINKS: REQ-DSO-163
+func (f *Frame) FromSample(src *sample.Frame) {
+	h := &f.Header
+	h.Seq = src.Seq
+	h.Content = ""
+	if src.Content != 0 {
+		h.Content = src.Content.String()
+	}
+	flags := f.flagsBuf[:0]
+	for i, n := range flagNames {
+		if src.Flags&(1<<i) != 0 {
+			flags = append(flags, n)
 		}
-		n := len(rep.C1)
-		for head < n && rep.C1[head] < 0 {
-			head++
-		}
-		if head == n { // whole array is margin (defensive: Valid<1 never publishes)
-			flags |= FlagEmpty
+	}
+	f.flagsBuf = flags
+	if len(flags) == 0 {
+		h.Flags = nil
+	} else {
+		h.Flags = flags
+	}
+	h.SampleS, h.CaptureS, h.AcqDecim = src.SampleS, src.CaptureS, src.AcqDecim
+	h.TriggerAt = src.TriggerAt
+	h.TrigKind = ""
+	if int(src.TrigKind) < len(trigKindNames) {
+		h.TrigKind = trigKindNames[src.TrigKind]
+	}
+	h.CaptureDep, h.WinCols = src.Depth, src.WinPoints
+	h.TdivS, h.DisplayedS, h.Norm = src.Snapshot.TdivS, src.Snapshot.DisplayedS, src.Snapshot.Norm
+	h.Trigd, h.Coherent, h.Degraded = src.Status.Triggered, src.Status.Coherent, src.Status.Degraded
+	h.Interp = src.Flags&sample.Interp != 0
+	h.Filter, h.FilterGuard = src.Cond.Filter, src.Cond.Guard
+	h.BandwidthHz, h.PassbandHz, h.NoiseGainIdeal = src.Cond.BandwidthHz, src.Cond.PassbandHz, src.Cond.NoiseGain
+	// A frame outside a decoded stream carries the zero StreamPos.
+	h.StreamSeq = src.Stream.Seq
+	h.WindowNs = int64(src.Stream.WindowS * 1e9)
+	h.GapNs = int64(src.Stream.GapS * 1e9)
+	h.MatchEndS = nil
+	if src.Match != nil {
+		f.matchEnd = src.Match.EndS
+		h.MatchEndS = &f.matchEnd
+	}
+	precision := src.Flags&sample.Precision != 0
+	f.Traces = f.Traces[:0]
+	for i := range src.Traces {
+		t := &src.Traces[i]
+		if i < cap(f.Traces) {
+			f.Traces = f.Traces[:i+1]
 		} else {
-			for rep.C1[n-1-tail] < 0 {
-				tail++
+			f.Traces = append(f.Traces, FrameTrace{})
+		}
+		out := &f.Traces[i]
+		n := t.Valid
+		out.Min = Samples{U8: reuse(out.Min.U8, t.Min8, n), U16: reuse(out.Min.U16, t.Min16, n)}
+		out.Max = Samples{U8: reuse(out.Max.U8, t.Max8, n), U16: reuse(out.Max.U16, t.Max16, n)}
+		out.View = Samples{U8: out.View.U8[:0], U16: out.View.U16[:0]}
+		if precision && len(t.Precision) > 0 && t.PrecisionFrac > 0 {
+			k := float64(uint32(1) << t.PrecisionFrac)
+			fr := t.PrecisionFrac
+			out.TraceHeader = TraceHeader{
+				Ch: t.Ch,
+				Fmt: CodeFormat{
+					Bits: t.Format.Bits, Storage: "u16", Shift: t.Format.Shift, Frac: t.Format.Frac + fr,
+					Mid: t.Format.Mid << fr, Min: t.Format.Min << fr, Max: t.Format.Max << fr,
+				},
+				Scale: TraceScale{
+					Zero: t.Scale.Zero * k, PerCodeV: t.Scale.PerCode / k,
+					OffV: t.Scale.OffsetV, CodesPerDiv: t.CodesPerDiv * k,
+				},
 			}
-			segs[0], segs[1] = rep.C1, rep.C2
-			nSegs = 2
+			out.Codes = Samples{U8: out.Codes.U8[:0], U16: reuse(out.Codes.U16, t.Precision, n)}
+		} else {
+			out.TraceHeader = TraceHeader{
+				Ch: t.Ch, Fmt: FormatOf(t.Format),
+				Scale: TraceScale{Zero: t.Scale.Zero, PerCodeV: t.Scale.PerCode, OffV: t.Scale.OffsetV, CodesPerDiv: t.CodesPerDiv},
+			}
+			out.Codes = Samples{U8: reuse(out.Codes.U8, t.Codes8, n), U16: reuse(out.Codes.U16, t.Codes16, n)}
 		}
 	}
-	if precision {
-		flags |= FlagPrecision
+}
+
+// reuse copies src's first n words into buf's storage.
+// TRLC-LINKS: REQ-DSO-163
+func reuse[T uint8 | uint16](buf, src []T, n int) []T {
+	return append(buf[:0], src[:min(n, len(src))]...)
+}
+
+// EncodeFrame2 lays f out on the wire. It fills f.Header.Traces and Segs. A
+// trace whose segments disagree with its format's storage is an error (the
+// page would read its words with the wrong width).
+// TRLC-LINKS: REQ-DSO-163
+func EncodeFrame2(f *Frame) ([]byte, error) {
+	return AppendFrame2(nil, f)
+}
+
+// AppendFrame2 appends f as EncodeFrame2 lays it out to dst and returns the extended
+// slice, avoiding per-frame allocations when dst is reused. It fills
+// f.Header.Traces and Segs.
+// TRLC-LINKS: REQ-DSO-163
+func AppendFrame2(dst []byte, f *Frame) ([]byte, error) {
+	h := &f.Header
+	traces, segs := f.tracesBuf[:0], f.segsBuf[:0]
+	payload := 0
+	if !h.Unchanged {
+		for i := range f.Traces {
+			t := &f.Traces[i]
+			traces = append(traces, t.TraceHeader)
+			codes := RoleCodes
+			if h.Raw {
+				codes = RoleRaw
+			}
+			for _, s := range [...]struct {
+				role string
+				w    Samples
+			}{{codes, t.Codes}, {RoleMin, t.Min}, {RoleMax, t.Max}, {RoleView, t.View}} {
+				st := s.w.storage()
+				if st == "" {
+					continue
+				}
+				if st != t.Fmt.Storage {
+					f.tracesBuf, f.segsBuf = traces, segs
+					return nil, fmt.Errorf("wire: channel %d %s words are %s, its format says %q", t.Ch, s.role, st, t.Fmt.Storage)
+				}
+				n := s.w.Len()
+				segs = append(segs, Seg{Ch: t.Ch, Role: s.role, Storage: st, N: n, At: payload})
+				payload = align8(payload + n*storageBytes(st))
+			}
+		}
 	}
-	hdr := rep
-	hdr.C1, hdr.C2 = nil, nil
-	hdr.E1Min, hdr.E1Max, hdr.E2Min, hdr.E2Max = nil, nil, nil, nil
-	hdr.VC1, hdr.VC2 = nil, nil
-	hdr.Head, hdr.Tail = head, tail
-	view := !rep.Unchanged && !rep.IsEnv && rep.ViewN > 0 && len(rep.VC1) == rep.ViewN && len(rep.VC2) == rep.ViewN
-	if !view {
-		hdr.ViewA, hdr.ViewB, hdr.ViewN = 0, 0, 0
+	f.tracesBuf, f.segsBuf = traces, segs
+	if len(traces) == 0 {
+		h.Traces = nil
+	} else {
+		h.Traces = traces
 	}
-	segLen := 0
-	if nSegs > 0 {
-		segLen = len(segs[0]) - head - tail
-	}
-	payloadBytes := segLen * nSegs
-	if precision {
-		payloadBytes = 2 * (len(rep.Q1) + len(rep.Q2))
-	}
-	if view {
-		payloadBytes += 2 * rep.ViewN
+	if len(segs) == 0 {
+		h.Segs = nil
+	} else {
+		h.Segs = segs
 	}
 	hdrEst := 256
-	if !rep.Unchanged {
-		hdrEst = 512
-		if rep.M1 != nil {
-			hdrEst += 420
-		}
-		if rep.M2 != nil {
-			hdrEst += 420
-		}
+	if !h.Unchanged {
+		hdrEst = 384 + 384*len(traces) + 64*len(segs)
 	}
-	dst = slices.Grow(dst, 8+hdrEst+payloadBytes)
+	dst = slices.Grow(dst, 8+hdrEst+8+payload)
 	base := len(dst)
-	dst = append(dst, BinMagic, flags, 0, 0, 0, 0, 0, 0)
-	out, err := appendFrameReplyJSON(dst, &hdr)
-	if err != nil { // unreachable with finite inputs; keep the wire well-formed
-		dst = dst[:base+8]
-		dst[base+1] = FlagUnchanged
-		dst = append(dst, `{"seq":0,"unchanged":true,"edge_x":-1}`...)
-		binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(len(dst)-(base+8))) //nolint:gosec // G115: fixed fallback header
-		return dst
+	dst = append(dst, FrameMagic2[0], FrameMagic2[1], FrameMagic2[2], FrameMagic2[3], 0, 0, 0, 0)
+	var err error
+	dst, err = appendFrameHeaderJSON(dst, h)
+	if err != nil {
+		return nil, err
 	}
-	dst = out
-	binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(len(dst)-(base+8))) //nolint:gosec // G115: a JSON header of a few KB
-	dst = slices.Grow(dst, payloadBytes)
-	// The payload written in place: the precision words as their
-	// little-endian bytes, the codes a byte each.
-	if precision {
-		dst = append(dst, LEBytes(rep.Q1)...)
-		dst = append(dst, LEBytes(rep.Q2)...)
-	} else if segLen > 0 {
-		at := len(dst)
-		dst = dst[:at+segLen*nSegs]
-		for si := range nSegs {
-			out := dst[at : at+segLen]
-			src := segs[si][head : head+segLen]
-			for i, v := range src {
-				out[i] = uint8(v & 0xff) // a display code, 0..255
+	hlen := len(dst) - (base + 8)
+	binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(hlen)) //nolint:gosec // G115: a JSON header of a few KB
+	var zeros [8]byte
+	if rem := (8 + hlen) & 7; rem != 0 {
+		dst = append(dst, zeros[:8-rem]...)
+	}
+	if h.Unchanged {
+		return dst, nil
+	}
+	dst = slices.Grow(dst, payload)
+	for i := range f.Traces {
+		t := &f.Traces[i]
+		for _, w := range [...]Samples{t.Codes, t.Min, t.Max, t.View} {
+			if w.storage() == "" {
+				continue
 			}
-			at += segLen
+			if len(w.U16) > 0 {
+				dst = append(dst, LEBytes(w.U16)...)
+			} else {
+				dst = append(dst, w.U8...)
+			}
+			if rem := (len(dst) - base) & 7; rem != 0 {
+				dst = append(dst, zeros[:8-rem]...)
+			}
 		}
 	}
-	if view {
-		views := [2][]int16{rep.VC1, rep.VC2}
-		at := len(dst)
-		dst = dst[:at+2*rep.ViewN]
-		for _, seg := range views {
-			out := dst[at : at+len(seg)]
-			for i, v := range seg {
-				out[i] = uint8(v & 0xff) // a display code, 0..255
-			}
-			at += len(seg)
-		}
-	}
-	return dst
+	return dst, nil
 }
 
-// RawFrame is the raw shape (/api/frame.bin?raw=1) as a scope built it
-// under its frame lock: the un-windowed, un-interpolated, pre-coupling
-// record for the super-resolution stacker. Header carries sample_s and the
-// sub-sample edge_x; Payload is c1[n] c2[n] codes, or u16 Q8.8 words with
-// Precision. It owns its memory.
-type RawFrame struct {
-	Header           FrameReply
-	Unchanged, Empty bool
-	Precision        bool
-	Payload          []byte
-}
-
-// EncodeRawFrame serializes a raw-shape frame: the frame layout's header
-// with the raw flag, then the payload as built.
+// align8 rounds n up to a multiple of 8.
 // TRLC-LINKS: REQ-DSO-163
-func EncodeRawFrame(f RawFrame) []byte {
-	return AppendRawFrame(nil, f)
-}
+func align8(n int) int { return (n + 7) &^ 7 }
 
-// AppendRawFrame appends a serialized v1 raw-shape frame to dst and returns
-// the extended slice, avoiding per-frame allocations when dst is reused.
+// storageBytes is a stored word's size.
 // TRLC-LINKS: REQ-DSO-163
-func AppendRawFrame(dst []byte, f RawFrame) []byte {
-	var flags byte = FlagRaw
-	if f.Unchanged {
-		flags |= FlagUnchanged
+func storageBytes(st string) int {
+	if st == "u16" {
+		return 2
 	}
-	if f.Empty {
-		flags |= FlagEmpty
-	}
-	if f.Precision {
-		flags |= FlagPrecision
-	}
-	dst = slices.Grow(dst, 8+512+len(f.Payload))
-	base := len(dst)
-	dst = append(dst, BinMagic, flags, 0, 0, 0, 0, 0, 0)
-	out, err := appendFrameReplyJSON(dst, &f.Header)
-	if err != nil { // unreachable with finite inputs
-		dst = dst[:base+8]
-		dst[base+1] = FlagRaw | FlagUnchanged
-		dst = append(dst, `{"seq":0,"unchanged":true,"edge_x":-1}`...)
-		binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(len(dst)-(base+8))) //nolint:gosec // G115: fixed fallback header
-		return dst
-	}
-	dst = out
-	binary.LittleEndian.PutUint32(dst[base+4:base+8], uint32(len(dst)-(base+8))) //nolint:gosec // G115: a JSON header of a few KB
-	return append(dst, f.Payload...)
+	return 1
 }

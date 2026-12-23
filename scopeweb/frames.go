@@ -19,16 +19,10 @@ import (
 // Frames is the scope's frame source for /api/frame.bin.
 // TRLC-LINKS: REQ-DSO-163
 func (s *Scope) Frames() webserver.Frames {
-	fr := frames{s}
-	switch {
-	case !s.v1Wire() && s.cfg.Quiet != nil:
-		return quietFramesV2Only{framesV2Only{fr}}
-	case !s.v1Wire():
-		return framesV2Only{fr}
-	case s.cfg.Quiet != nil:
-		return quietFrames{fr}
+	if s.cfg.Quiet != nil {
+		return quietFrames{frames{s}}
 	}
-	return fr
+	return frames{s}
 }
 
 // frames serves the fan-out's frames.
@@ -44,34 +38,38 @@ func (q quietFrames) QuietRLock() { q.s.cfg.Quiet.QuietRLock() }
 // TRLC-LINKS: REQ-DSO-163
 func (q quietFrames) QuietRUnlock() { q.s.cfg.Quiet.QuietRUnlock() }
 
-// quietFramesV2Only are frames v1 cannot carry whose serialisation waits
-// out the acquisition's load-sensitive windows.
-type quietFramesV2Only struct{ framesV2Only }
-
-// TRLC-LINKS: REQ-DSO-163
-func (q quietFramesV2Only) QuietRLock() { q.s.cfg.Quiet.QuietRLock() }
-
-// TRLC-LINKS: REQ-DSO-163
-func (q quietFramesV2Only) QuietRUnlock() { q.s.cfg.Quiet.QuietRUnlock() }
-
-// framesV2Only are the frames of a scope v1 cannot carry.
-type framesV2Only struct{ frames }
-
-// V2Only marks frames v1 cannot carry.
-// TRLC-LINKS: REQ-DSO-163
-func (framesV2Only) V2Only() {}
-
 // Wait parks until the fan-out snapshots a frame after since, or timeout.
 // TRLC-LINKS: REQ-DSO-163
 func (fr frames) Wait(since uint64, timeout time.Duration) {
 	fr.s.cfg.Frames.WaitNext(since, timeout)
 }
 
-// Frame builds the v1 reply for q from the newest frame, with the current
-// scales and trigger position; measurements reuse the previous frame's for
-// 100 ms while running free (not on a single capture or stopped).
+// Frame fills dst for q from the newest frame: a two-channel 8-bit scope's
+// reply, any other scope's every channel as it was read.
+// TRLC-LINKS: REQ-DSO-163
+func (fr frames) Frame(q webserver.FrameQuery, dst *wire.Frame) {
+	s := fr.s
+	switch {
+	case !s.twoChannel8():
+		fr.wide(q, dst)
+	case q.Raw:
+		j := s.newJob()
+		defer j.done()
+		j.q.Since, j.dst = q.Since, dst
+		s.cfg.Frames.WithFrame(j.raw)
+	default:
+		rep := fr.reply(q)
+		dst.FromReply(rep)
+		rep.Release()
+	}
+}
+
+// reply builds a two-channel 8-bit scope's reply for q from the newest
+// frame, with the current scales and trigger position; measurements reuse
+// the previous frame's for 100 ms while running free (not on a single
+// capture or stopped).
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
-func (fr frames) Frame(q webserver.FrameQuery) wire.FrameReply {
+func (fr frames) reply(q webserver.FrameQuery) wire.FrameReply {
 	s := fr.s
 	posFrac, running, single := s.scales().Position()
 	if !(posFrac >= 0 && posFrac <= 1) {
@@ -84,20 +82,6 @@ func (fr frames) Frame(q webserver.FrameQuery) wire.FrameReply {
 	return j.rep
 }
 
-// RawFrame builds the raw shape (?raw=1).
-// TRLC-LINKS: REQ-DSO-163
-func (fr frames) RawFrame(since uint64) wire.RawFrame {
-	s := fr.s
-	if !s.v1Wire() {
-		return wire.RawFrame{Header: wire.FrameReply{Seq: since, Unchanged: true, EdgeX: -1}, Unchanged: true}
-	}
-	j := s.newJob()
-	defer j.done()
-	j.q.Since = since
-	s.cfg.Frames.WithFrame(j.raw)
-	return j.rawRep
-}
-
 // job is one request's work under the fan-out's lock. reply and raw are its
 // methods bound once: a closure a request, with all it captures, would be
 // the frame path's garbage (WithFrame is called through an interface).
@@ -106,8 +90,8 @@ type job struct {
 	q         ReplyQuery
 	ownScales bool // the scales are the frame's own, not in q yet
 
-	rep    wire.FrameReply
-	rawRep wire.RawFrame
+	rep wire.FrameReply // what reply builds
+	dst *wire.Frame     // what raw fills
 
 	reply, raw func(*sample.Frame)
 }
@@ -154,17 +138,17 @@ func (j *job) buildReply(f *sample.Frame) {
 	j.rep.Buf = b
 }
 
-// buildRaw builds the raw shape in borrowed storage.
+// buildRaw fills the wire frame with the raw shape.
 // TRLC-LINKS: REQ-DSO-163
 func (j *job) buildRaw(f *sample.Frame) {
 	if rep, none := noNews(f, j.q.Since); none {
-		j.rawRep = wire.RawFrame{Header: rep, Unchanged: true}
+		j.dst.FromRecord(rep, [2][]uint8{}, [2][]uint16{})
 		return
 	}
 	if j.ownScales {
 		j.q.Off, j.q.Vpc = frameScales(f)
 	}
-	j.rawRep = rawFrame(f, j.q.Off, j.q.Vpc)
+	rawFrame(j.dst, f, j.q.Off, j.q.Vpc)
 }
 
 // noNews is the unchanged reply when f is not a frame after since.
@@ -189,23 +173,11 @@ func (fr frames) Lease(n webserver.Need) bool {
 	return false
 }
 
-// FrameV2 fills dst for q: a v1 scope's reply in wire v2, or the newest
-// frame's whole record with its traces as they were read.
+// wide fills dst with the newest frame's whole record, its traces as they
+// were read.
 // TRLC-LINKS: REQ-DSO-163
-func (fr frames) FrameV2(q webserver.FrameQueryV2, dst *wire.Frame) {
+func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame) {
 	s := fr.s
-	if s.v1Wire() {
-		var rep wire.FrameReply
-		if q.Raw {
-			rep = fr.RawFrame(q.Since).Reply()
-		} else {
-			rep = fr.Frame(q.FrameQuery)
-		}
-		dst.FromReply(rep)
-		dst.Header.Raw = q.Raw
-		rep.Release()
-		return
-	}
 	st := s.state()
 	s.cfg.Frames.WithFrame(func(f *sample.Frame) {
 		if f == nil || f.Seq == 0 || f.Seq == q.Since || f.Len() == 0 {
@@ -276,7 +248,7 @@ func couplingName(c int) string {
 	return "DC"
 }
 
-// ReplyQuery is what a v1 reply is built for: the page's columns, whether
+// ReplyQuery is what a reply is built for: the page's columns, whether
 // it wants the whole record, the frame it holds, the channels' scales,
 // where the trigger sits and whether measurements may lag 100 ms.
 type ReplyQuery struct {
@@ -288,8 +260,7 @@ type ReplyQuery struct {
 	MeasThrottle bool
 }
 
-// BuildReply assembles the v1 frame reply (binary header + raw payload)
-// of a two-channel 8-bit frame. It must run inside the fan-out's
+// BuildReply assembles the frame reply of a two-channel 8-bit frame. It must run inside the fan-out's
 // WithFrame (f is valid only under its read lock); the reply owns all its
 // data. MeasThrottle permits reusing measurements up to 100 ms old on a
 // seq advance (running free only: a single capture or a stopped record is
@@ -439,8 +410,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	}
 	// Measurements over the raw record (accurate, band-independent),
 	// computed once per published frame via the value-keyed cache: repeat
-	// requests for the same seq (several clients, or a v2 and a v1 read)
-	// reuse it.
+	// requests for the same seq (several clients) reuse it.
 	inv := sc.Inverted() // measure what the inverted trace shows
 	key := shape.MeasKey{Seq: f.Seq, Cpl1: cpl[0], Cpl2: cpl[1], Vpc: vpc, Off: moff, SampleS: f.SampleS, Inv: inv}
 	mv := s.meas.Get(key, q.MeasThrottle, func() shape.MeasVal {
@@ -498,22 +468,22 @@ func captureSampleS(f *sample.Frame) float64 {
 	return 0
 }
 
-// rawFrame assembles the raw-shape frame (?raw=1) of f: the un-windowed,
+// rawFrame fills dst with the raw shape (?raw=1) of f: the un-windowed,
 // un-interpolated, pre-coupling record — what the page's super-resolution
-// stacker aligns and drizzles. Payload = c1[n] c2[n] codes (or both
-// channels' Q8.8 precision words), copied under the fan-out lock (the
-// arrays are reused by the next snapshot) into borrowed storage; the header
-// carries sample_s and the sub-sample edge_x. No measurements: the stacker
-// computes its own statistics, and skipping the measurement keeps the raw
-// feed cheap next to the display path.
+// stacker aligns and drizzles. The channels' codes (or both channels' Q8.8
+// precision words) are copied under the fan-out lock (the arrays are reused
+// by the next snapshot); the header carries sample_s and the sub-sample
+// edge_x. No measurements: the stacker computes its own statistics, and
+// skipping the measurement keeps the raw feed cheap next to the display path.
 // TRLC-LINKS: REQ-DSO-163
-func rawFrame(f *sample.Frame, off, vpc [2]float64) wire.RawFrame {
+func rawFrame(dst *wire.Frame, f *sample.Frame, off, vpc [2]float64) {
 	// clamp to the sample slices: Valid > len is an engine-invariant
 	// violation, but a serve-path slice panic on one bad frame must never
 	// crash the UI (frame-serve fuzz). C2 may be shorter than C1.
 	n := min(f.Len(), len(f.Codes8(0)), len(f.Codes8(1)))
 	if n <= 0 {
-		return wire.RawFrame{Header: wire.FrameReply{Seq: f.Seq, Unchanged: true, EdgeX: -1}, Unchanged: true, Empty: true}
+		dst.FromRecord(wire.FrameReply{Seq: f.Seq, Unchanged: true, EdgeX: -1}, [2][]uint8{}, [2][]uint16{})
+		return
 	}
 	hdr := wire.FrameReply{
 		Seq: f.Seq, EdgeX: f.TriggerAt, Ptp: f.SourcePtp, TdivS: f.Snapshot.TdivS, WinCols: min(f.WinPoints, n),
@@ -529,13 +499,5 @@ func rawFrame(f *sample.Frame, off, vpc [2]float64) wire.RawFrame {
 	hdr.NoiseGainIdeal, hdr.PassbandHz = f.Cond.NoiseGain, f.Cond.PassbandHz
 	hdr.Decimation, hdr.CaptureDepth, hdr.TriggerKind = uint32(f.AcqDecim), f.Depth, f.TriggerName() //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
 	hdr.FullRate = f.Content == sample.RawFullRate
-	b := wire.BorrowReplyBuf()
-	hdr.Buf = b
-	if len(f.Precision(0)) == n && len(f.Precision(1)) == n {
-		hdr.FractionBits = 8
-		b.Payload = append(append(b.Payload[:0], wire.LEBytes(f.Precision(0))...), wire.LEBytes(f.Precision(1))...)
-		return wire.RawFrame{Header: hdr, Precision: true, Payload: b.Payload}
-	}
-	b.Payload = append(append(b.Payload[:0], f.Codes8(0)[:n]...), f.Codes8(1)[:n]...)
-	return wire.RawFrame{Header: hdr, Payload: b.Payload}
+	dst.FromRecord(hdr, [2][]uint8{f.Codes8(0)[:n], f.Codes8(1)[:n]}, [2][]uint16{f.Precision(0), f.Precision(1)})
 }

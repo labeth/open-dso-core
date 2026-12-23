@@ -66,8 +66,8 @@ func finiteSeries(v reflect.Value) bool {
 // null (encoding/json refuses them): structs by their JSON names. A field
 // tagged omitempty is left out when it is an empty slice, map or array or
 // a nil pointer or interface, as encoding/json leaves it out; an omitempty
-// scalar (a false, a zero, an empty string) is still written, as this
-// fallback always wrote it and pages read err and paused from it.
+// scalar (a false, a zero, an empty string) is still written:
+// pages read err and paused from it.
 // TRLC-LINKS: REQ-DSO-274
 func JSONSafe(v reflect.Value) any {
 	switch v.Kind() { //nolint:exhaustive // the kinds that can hold a NaN; every other value encodes as it is

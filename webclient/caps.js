@@ -3,20 +3,17 @@
 // and the per-channel helpers every part of the page draws and lists
 // channels with (classic script; loaded after app.js and app_ui.js).
 //
-// A scope that serves caps puts "caps_gen" in its status; the page reads
-// /api/caps then, and again when caps_gen moves (an image switch, a
-// variant or probe change that moves a ladder). A scope that serves none
-// is the two-channel 8-bit scope the page was written for: CAPS_FALLBACK
-// is exactly what the page assumed of it, so its page asks for nothing
-// more and shows nothing different.
+// The scope's status names its caps' generation ("caps_gen"): the page reads
+// /api/caps at the first one and again when it moves (an image switch, a
+// variant or probe change that moves a ladder). Until the first are read the
+// page stands on CAPS_START.
 "use strict";
 
-// CAPS_FALLBACK is what the page assumes of a scope without caps: two
-// channels of 8-bit codes, 25 codes a division about code 128, frames in
-// wire v1, the four trigger types on C1 or C2.
-const CAPS_FALLBACK = Object.freeze({
-  api: 1, caps_gen: 0,
-  wire: { frame: [1] },
+// CAPS_START is what the page's own markup holds before the scope's caps are
+// read, and what fills in what they leave out: two channels of 8-bit codes, 25
+// codes a division about code 128, the four trigger types on C1 or C2.
+const CAPS_START = Object.freeze({
+  caps_gen: 0,
   channels: [{ ch: 0, name: "C1", color: "c1" }, { ch: 1, name: "C2", color: "c2" }],
   codes: { bits: 8, storage: "u8", shift: 0, frac: 0, min: 0, max: 255, mid: 128, codes_per_div: 25, frac_bits_precision: 8 },
   trigger: { types: ["edge", "pulse", "slope", "video"], sources: ["C1", "C2"] },
@@ -26,8 +23,8 @@ const CAPS_FALLBACK = Object.freeze({
 // TRIG_TYPES are the page's trigger types in the order of its #ttype values.
 const TRIG_TYPES = ["edge", "pulse", "slope", "video"];
 
-let caps = CAPS_FALLBACK;  // the scope's capabilities, or the fallback
-let capsServed = false;    // the scope served caps
+let caps = CAPS_START;     // the scope's capabilities
+let capsServed = false;    // they are read
 let capsGenSeen;           // the caps_gen last read
 let capsBusy = false;
 
@@ -96,13 +93,12 @@ function chanOff(f, n) { return (f && f["off" + n + "_v"]) || 0; }
 // TRLC-LINKS: REQ-DSO-204
 function chanShown(n) { return !!view["c" + n]; }
 
-// rawFrame reads one reply of the raw feed (/api/frame.bin?raw=1&…): in
-// frame wire v2 when the scope lists it, so an analyzer reads every channel
-// in the page's display domain whatever the scope's code format; else v1,
-// the request as it always was. null when the reply does not decode.
+// rawFrame reads one reply of the raw feed (/api/frame.bin?raw=1&…): every
+// channel in the page's display domain whatever the scope's code format.
+// null when the reply does not decode.
 // TRLC-LINKS: REQ-DSO-023
 async function rawFrame(query) {
-  const r = await fetch("/api/frame.bin?" + query + frameWireQuery());
+  const r = await fetch("/api/frame.bin?" + query);
   if (!r.ok) throw new Error("http " + r.status);
   return decodeFrameReply(await r.arrayBuffer());
 }
@@ -119,65 +115,49 @@ function trigSourceChan(src) {
 // trigChan is the trigger source's channel number now (1 when unknown).
 // TRLC-LINKS: REQ-DSO-204
 function trigChan() {
-  if (!capsServed) return st && st.trig_source === 1 ? 2 : 1;
   return trigSourceChan(st ? st.trig_source : 0) || 1;
 }
 
-// frameWireQuery is the frame request's wire choice: "&v=2" when the scope
-// lists frame wire v2, else nothing (v1, the request as it always was).
-// TRLC-LINKS: REQ-DSO-023
-function frameWireQuery() {
-  return capsServed && caps.wire && Array.isArray(caps.wire.frame) && caps.wire.frame.includes(2) ? "&v=2" : "";
-}
-
-// decodeFrameReply decodes a frame reply of either wire.
-// TRLC-LINKS: REQ-DSO-023
-function decodeFrameReply(buf) {
-  return capsServed ? decodeAnyFrame(buf) : decodeBinFrame(buf);
-}
-
 // capsControl is caps' entry for an /api/set control, or null when the
-// scope does not list it (a scope without caps lists none).
+// scope does not list it.
 // TRLC-LINKS: REQ-DSO-204
 function capsControl(name) {
-  return (capsServed && Array.isArray(caps.controls) && caps.controls.find((c) => c && c.name === name)) || null;
+  return (Array.isArray(caps.controls) && caps.controls.find((c) => c && c.name === name)) || null;
 }
 
-// feature is caps' entry for a feature: {ok, why}; a scope without caps,
-// or one that does not list it, has it.
+// feature is caps' entry for a feature: {ok, why}; a scope that does not
+// list it has it.
 // TRLC-LINKS: REQ-DSO-204
 function feature(name) {
   const f = caps.features && caps.features[name];
   return f || { ok: true };
 }
 
-// capsNormalize fills what a served document leaves out from the fallback.
+// capsNormalize fills what a served document leaves out from CAPS_START.
 // TRLC-LINKS: REQ-DSO-204
 function capsNormalize(c) {
-  const out = Object.assign({}, CAPS_FALLBACK, c);
-  if (!Array.isArray(out.channels) || !out.channels.length) out.channels = CAPS_FALLBACK.channels;
+  const out = Object.assign({}, CAPS_START, c);
+  if (!Array.isArray(out.channels) || !out.channels.length) out.channels = CAPS_START.channels;
   // a name is written into the page's tables: no markup comes with it
   if (out.channels.some((ch) => /[<>&"]/.test(ch.name))) out.channels = out.channels.map((ch) => Object.assign({}, ch, { name: String(ch.name).replace(/[<>&"]/g, "") }));
-  out.codes = Object.assign({}, CAPS_FALLBACK.codes, c.codes);
-  out.trigger = Object.assign({}, CAPS_FALLBACK.trigger, c.trigger);
+  out.codes = Object.assign({}, CAPS_START.codes, c.codes);
+  out.trigger = Object.assign({}, CAPS_START.trigger, c.trigger);
   if (!Array.isArray(out.trigger.sources) || !out.trigger.sources.length) out.trigger.sources = out.channels.map((ch) => ch.name);
-  out.wire = Object.assign({ frame: [1] }, c.wire);
   out.features = c.features || {};
   return out;
 }
 
 // capsFollow reads the scope's caps when its status names a generation the
-// page has not read (a scope without caps names none: nothing is asked).
+// page has not read.
 // TRLC-LINKS: REQ-DSO-204
 async function capsFollow() {
-  if (!st || st.caps_gen === undefined || st.caps_gen === capsGenSeen || capsBusy) return;
+  if (!st || st.caps_gen === capsGenSeen || capsBusy) return;
   capsBusy = true;
   const gen = st.caps_gen;
   let got = null;
   try {
     const r = await fetch("/api/caps", within(STATUS_WAIT_MS)); // without an end, a scope that goes now would never be asked again
     if (r.ok) got = await r.json();
-    else if (r.status === 404) capsGenSeen = gen; // a status that names caps the scope does not serve: the fallback stays
   } catch (e) { /* the next status poll tries again */ } finally { capsBusy = false; }
   if (!got) return;
   caps = capsNormalize(got);
@@ -253,7 +233,7 @@ function recordMax() { return (caps.limits && caps.limits.record_max) || 0; }
 // capsOnChipOnly reports a scope that records in on-chip memory only: one
 // whose longest record is short of the external SRAM's depths.
 // TRLC-LINKS: REQ-DSO-313
-function capsOnChipOnly() { const m = recordMax(); return capsServed && m > 0 && m < SRAM_MIN; }
+function capsOnChipOnly() { const m = recordMax(); return m > 0 && m < SRAM_MIN; }
 
 // capsIsDL reports the SDS1000DL+ (its model as its caps name it).
 // TRLC-LINKS: REQ-DSO-313
@@ -286,7 +266,7 @@ function capsNote() { return capsIsDL() ? "On-chip memory only" : ""; }
 function capsAcq() {
   const model = scopeModel() || "this scope";
   const acq = $("acq");
-  const modes = capsServed && caps.acquisition && Array.isArray(caps.acquisition.modes) ? caps.acquisition.modes : null;
+  const modes = caps.acquisition && Array.isArray(caps.acquisition.modes) ? caps.acquisition.modes : null;
   if (acq) for (const o of acq.options) {
     const m = ACQ_MODES[+o.value], ok = !modes || modes.includes(m);
     o.disabled = !ok;
@@ -294,7 +274,7 @@ function capsAcq() {
     o.textContent = o.textContent.replace(/ \(not here\)$/, "") + (ok ? "" : " (not here)");
   }
   const md = $("memdepth"), max = recordMax();
-  if (md && capsServed && max > 0) {
+  if (md && max > 0) {
     const was = md.value;
     md.replaceChildren();
     const depths = MEM_DEPTHS.filter((d) => d !== 16384 || max === 16384);
@@ -584,5 +564,5 @@ function chanLayout() {
 
 if (typeof module !== "undefined") {
   // TRLC-LINKS: REQ-DSO-1004
-  module.exports = { CAPS_FALLBACK, TRIG_TYPES, capsNormalize, setCaps: (c, served) => { caps = c; capsServed = served; } };
+  module.exports = { CAPS_START, TRIG_TYPES, capsNormalize, setCaps: (c, served) => { caps = c; capsServed = served; } };
 }

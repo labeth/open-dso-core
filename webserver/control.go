@@ -13,8 +13,13 @@ import (
 	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
-// hSet applies one scalar control: {"control":name,"value":v} and the
-// qualifiers' parameters. The reply is {"ok","applied","err"}.
+// PerChannel is the controls that take a channel.
+var PerChannel = map[string]bool{
+	"vdiv": true, "offset": true, "probe": true, "coupling": true, "bwlimit": true, "invert": true, "on": true,
+}
+
+// hSet applies one scalar control: {"control":name,"value":v}, with "ch" the
+// channel of a per-channel one, and the qualifiers' parameters. The reply is {"ok","applied","err"}.
 // TRLC-LINKS: REQ-DSO-162
 func (s *Server) hSet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -37,7 +42,6 @@ func (s *Server) hSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	req.Translate()
 	a := s.sc.Settings().Set(r.Context(), req)
 	out := map[string]any{"ok": a.OK}
 	if a.Value != nil {
@@ -50,8 +54,8 @@ func (s *Server) hSet(w http.ResponseWriter, r *http.Request) {
 }
 
 // hZones installs the zone-trigger rectangles (POST JSON array of zones in
-// edge-anchored seconds x display codes, or in the v2 body x volts at the
-// probe tip: v_lo, v_hi). Empty array clears.
+// edge-anchored seconds x display codes, or x volts at the probe tip: v_lo,
+// v_hi). Empty array clears.
 // TRLC-LINKS: REQ-DSO-162
 func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -68,7 +72,7 @@ func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 		DtHiS  float64  `json:"dt_hi_s"`
 		CodeLo int      `json:"code_lo"`
 		CodeHi int      `json:"code_hi"`
-		VLo    *float64 `json:"v_lo"` // v2: volts at the probe tip
+		VLo    *float64 `json:"v_lo"` // volts at the probe tip
 		VHi    *float64 `json:"v_hi"`
 		Avoid  bool     `json:"avoid"`
 		Ch     int      `json:"ch"`
@@ -81,7 +85,7 @@ func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 		zs = zs[:4]
 	}
 	if len(zs) > 0 && zs[0].VLo != nil {
-		zv, ok := tr.(ZonesV2)
+		zv, ok := tr.(ZonesVolts)
 		if !ok {
 			WriteJSON(w, map[string]any{"ok": false, "err": "this scope's zone trigger takes display codes (code_lo, code_hi)"})
 			return
@@ -186,8 +190,8 @@ func clampI(v, lo, hi int) int {
 	return v
 }
 
-// hMask uploads the envelope mask (POST JSON {lo:[],hi:[],win,ch}; empty lo
-// clears). Full masks use compact base64 lo_b64/hi_b64 byte arrays.
+// hMask uploads the envelope mask (POST JSON {lo_b64,hi_b64,win,ch}, a byte
+// a column in base64; win 0 clears).
 // The envelopes are display-window columns (win = the scope's window
 // columns at build time); the client builds and dilates.
 // TRLC-LINKS: REQ-DSO-162
@@ -202,10 +206,8 @@ func (s *Server) hMask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var m struct {
-		Lo         []int    `json:"lo"`
-		LoBytes    []uint8  `json:"lo_b64"`
-		HiBytes    []uint8  `json:"hi_b64"`
-		Hi         []int    `json:"hi"`
+		Lo         []uint8  `json:"lo_b64"`
+		Hi         []uint8  `json:"hi_b64"`
 		Win        int      `json:"win"`
 		Ch         int      `json:"ch"`
 		TdivS      float64  `json:"tdiv_s"`
@@ -218,29 +220,14 @@ func (s *Server) hMask(w http.ResponseWriter, r *http.Request) {
 		WriteBadJSON(w)
 		return
 	}
-	var lo, hi []uint8
-	if len(m.LoBytes) > 0 {
-		if len(m.Lo) > 0 || len(m.Hi) > 0 || len(m.LoBytes) != m.Win || len(m.HiBytes) != m.Win || m.Win <= 0 || m.Win > 1<<20 {
-			WriteJSON(w, map[string]any{"ok": false, "err": "length mismatch"})
-			return
-		}
-		lo, hi = m.LoBytes, m.HiBytes
-	} else {
-		if len(m.Lo) == 0 {
-			mk.ClearMask()
-			WriteJSON(w, map[string]any{"ok": true, "cleared": true, "gen": mk.MaskGen()})
-			return
-		}
-		// Preserve the original bounded numeric upload for older clients.
-		if len(m.Lo) != m.Win || len(m.Hi) != m.Win || m.Win <= 0 || m.Win > 1<<16 {
-			WriteJSON(w, map[string]any{"ok": false, "err": "length mismatch"})
-			return
-		}
-		lo, hi = make([]uint8, m.Win), make([]uint8, m.Win)
-		for i := range m.Win {
-			lo[i] = uint8(clampI(m.Lo[i], 0, 255) & 0xff)
-			hi[i] = uint8(clampI(m.Hi[i], 0, 255) & 0xff)
-		}
+	if m.Win == 0 && len(m.Lo) == 0 && len(m.Hi) == 0 {
+		mk.ClearMask()
+		WriteJSON(w, map[string]any{"ok": true, "cleared": true, "gen": mk.MaskGen()})
+		return
+	}
+	if len(m.Lo) != m.Win || len(m.Hi) != m.Win || m.Win <= 0 || m.Win > 1<<20 {
+		WriteJSON(w, map[string]any{"ok": false, "err": "length mismatch"})
+		return
 	}
 	// a page re-scaling its mask to a new V/div names the install it replaces:
 	// refused once the scope's mask changed since (cleared or replaced on the
@@ -251,7 +238,7 @@ func (s *Server) hMask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	mk.SetMask(wire.Mask{Lo: lo, Hi: hi, WinCols: m.Win, Ch: m.Ch & 1, TdivS: m.TdivS, SampleS: m.SampleS, PeakDetect: m.PeakDetect, PosFrac: m.PosFrac})
+	mk.SetMask(wire.Mask{Lo: m.Lo, Hi: m.Hi, WinCols: m.Win, Ch: m.Ch & 1, TdivS: m.TdivS, SampleS: m.SampleS, PeakDetect: m.PeakDetect, PosFrac: m.PosFrac})
 	// gen names this install: the page keeps re-scaling its mask only while
 	// the scope still holds it (the status's mask_gen)
 	WriteJSON(w, map[string]any{"ok": true, "win": m.Win, "gen": mk.MaskGen()})
@@ -294,10 +281,6 @@ func (s *Server) hMaskFail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := ring[i]
-	if r.URL.Query().Get("v") == "2" {
-		WriteJSON(w, maskFailV2(mk, f, i, len(ring)))
-		return
-	}
 	// Current calibrated vertical scales, so the replay view reads real volts.
 	// The ring stores raw codes only, so these are the scales NOW — exact
 	// unless V/div, offset, or probe changed since the failure was captured,
@@ -312,35 +295,4 @@ func (s *Server) hMaskFail(w http.ResponseWriter, r *http.Request) {
 		"vpc1": vpc[0], "vpc2": vpc[1], "off1_v": off[0], "off2_v": off[1],
 		"c1": shape.RawInt16(f.C1), "c2": shape.RawInt16(f.C2),
 	})
-}
-
-// maskFailV2 is a captured failing frame in the v2 shape: its traces with
-// their format and scale (volts at the tip now), any channel.
-// TRLC-LINKS: REQ-DSO-162
-func maskFailV2(mk Masks, f wire.MaskFail, i, count int) map[string]any {
-	off, vpc := mk.VertScales()
-	type trace struct {
-		Ch    int             `json:"ch"`
-		Fmt   wire.CodeFormat `json:"fmt"`
-		Scale wire.TraceScale `json:"scale"`
-		Codes []int16         `json:"codes"`
-	}
-	fmt8 := wire.CodeFormat{Bits: 8, Storage: "u8", Max: 255, Mid: 128}
-	var traces []trace
-	for ch, c := range [][]uint8{f.C1, f.C2} {
-		if len(c) == 0 {
-			continue
-		}
-		traces = append(traces, trace{
-			Ch: ch, Fmt: fmt8, Codes: shape.RawInt16(c),
-			Scale: wire.TraceScale{Zero: 128, PerCodeV: vpc[ch], OffV: off[ch], CodesPerDiv: 25},
-		})
-	}
-	return map[string]any{
-		"ok": true, "i": i, "count": count,
-		"seq": f.Seq, "at_ms": f.AtNs / 1e6,
-		"fail_col": f.FailCol, "fail_code": f.FailCode, "fail_sample": f.FailSample,
-		"edge_x": f.EdgeX, "sample_s": f.SampleS, "valid": f.Valid, "win_cols": f.WinCols,
-		"traces": traces,
-	}
 }

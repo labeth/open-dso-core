@@ -9,14 +9,14 @@ import (
 	"fmt"
 )
 
-// DecodeFrame2 reads a wire v2 frame as the page does: the header, and
+// DecodeFrame2 reads a served frame as the page does: the header, and
 // each trace's segments by role (the raw role into Codes). The words are
 // copied out of b.
 // TRLC-LINKS: REQ-DSO-163
 func DecodeFrame2(b []byte) (Frame, error) {
 	var f Frame
 	if len(b) < 8 || string(b[:4]) != string(FrameMagic2[:]) {
-		return f, errors.New("wire: not a v2 frame")
+		return f, errors.New("wire: not a frame")
 	}
 	n := int(binary.LittleEndian.Uint32(b[4:8]))
 	if 8+n > len(b) {

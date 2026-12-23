@@ -38,7 +38,7 @@ function render() { renders++; }
 const context = {
   ...EJ, console, Math, JSON, Float32Array, Float64Array, Int16Array, Uint8Array, Array,
   Date: { now: clock }, performance: { now: clock },
-  $: byId, ejStatus: status, eng: engStub, setTimeout: nop, fetch: fetchStub, decodeBinFrame: same,
+  $: byId, ejStatus: status, eng: engStub, setTimeout: nop, fetch: fetchStub, decodeFrameReply: same,
   st: { running: true, acq_mode: 0, tdiv_s: 1e-6, full_rate_tdiv_s: 200e-6, zoom1: 1, inv1: false },
   sr: { armed: false },
   ej: { st: null, armed: false, gen: 0, lastSeq: 0, fails: 0, lastUi: 0, vpc: 1 / 25 },

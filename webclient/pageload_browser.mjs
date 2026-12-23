@@ -1,6 +1,6 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // Loads the real page against any scope and prints, as one JSON line, what
-// it made of it: the channels it built from caps, the frame wire it read,
+// it made of it: the channels it built from caps, the frame wire they name,
 // each drawn channel's span in display units and volts per unit, the page
 // errors and the API replies that failed, and what a V/div step on C1 did
 // to the scope's status. A scope's own harness (a simulator's, a bench's)
@@ -119,7 +119,7 @@ const out = await page.evaluate(() => {
     return { n: a.length, type: a.constructor.name, lo, hi };
   };
   const drawn = Object.fromEntries(chanNums().filter((k) => frame["c" + k]).map((k) => ["c" + k, { ...span(frame["c" + k]), vpc: frame["vpc" + k], off: frame["off" + k + "_v"] }]));
-  return { capsServed, chans: chanNums(), wire: frame.wire || 1, drawn };
+  return { capsServed, chans: chanNums(), wire: caps.wire ? caps.wire.frame[0] : 0, drawn };
 });
 console.log(JSON.stringify({ ...out, vdiv1: [before, after], trig, errors, failed }));
 await browser.close();

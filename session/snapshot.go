@@ -2,8 +2,6 @@ package session
 
 import (
 	"context"
-	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -15,7 +13,6 @@ import (
 
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/uimodel"
-	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
 // Value is one field of a snapshot: its value, the number it stands for,
@@ -273,11 +270,10 @@ func parseSI(t string) (float64, bool) {
 // measFields are the frame measurements a snapshot keeps.
 var measFields = []string{"vpp", "vmax", "vmin", "vmean", "vrms", "freq", "period", "duty"}
 
-// measures adds the served frame's measurements of each channel, from a v2
-// header's traces or a v1 header's m1 and m2.
+// measures adds the served frame's measurements of each channel.
 // TRLC-LINKS: REQ-DSO-295
 func (s Snapshot) measures(ctx context.Context, c *Client, since uint64) {
-	b, _, err := c.Do(ctx, http.MethodGet, fmt.Sprintf("/api/frame.bin?v=2&cols=1024&since=%d&waitms=%d", since, frameWaitMs), nil)
+	b, _, err := c.Do(ctx, http.MethodGet, fmt.Sprintf("/api/frame.bin?cols=1024&since=%d&waitms=%d", since, frameWaitMs), nil)
 	if err != nil {
 		s["fmeas."] = na("no frame: " + err.Error())
 		return
@@ -286,47 +282,19 @@ func (s Snapshot) measures(ctx context.Context, c *Client, since uint64) {
 }
 
 // measuresOf adds the measurements of each channel a served frame's
-// header carries: a v2 header's traces' or a v1 header's m1 and m2.
+// header carries.
 // TRLC-LINKS: REQ-DSO-295
 func (s Snapshot) measuresOf(b []byte) {
-	per := map[int]map[string]any{}
-	switch {
-	case len(b) >= 8 && string(b[:4]) == string(wire.FrameMagic2[:]):
-		n := int(binary.LittleEndian.Uint32(b[4:8]))
-		var h struct {
-			Traces []struct {
-				Ch   int            `json:"ch"`
-				Meas map[string]any `json:"meas"`
-			} `json:"traces"`
-		}
-		if 8+n > len(b) || json.Unmarshal(b[8:8+n], &h) != nil {
-			s["fmeas."] = na("an unreadable v2 frame header")
-			return
-		}
-		for _, t := range h.Traces {
-			if t.Meas != nil {
-				per[t.Ch] = t.Meas
-			}
-		}
-	case len(b) >= 8 && b[0] == wire.BinMagic:
-		n := int(binary.LittleEndian.Uint32(b[4:8]))
-		var h struct {
-			M1 map[string]any `json:"m1"`
-			M2 map[string]any `json:"m2"`
-		}
-		if 8+n > len(b) || json.Unmarshal(b[8:8+n], &h) != nil {
-			s["fmeas."] = na("an unreadable v1 frame header")
-			return
-		}
-		if h.M1 != nil {
-			per[0] = h.M1
-		}
-		if h.M2 != nil {
-			per[1] = h.M2
-		}
-	default:
-		s["fmeas."] = na("an unknown frame format")
+	h, ok := headOf(b)
+	if !ok {
+		s["fmeas."] = na("an unreadable frame header")
 		return
+	}
+	per := map[int]map[string]any{}
+	for _, t := range h.Traces {
+		if t.Meas != nil {
+			per[t.Ch] = t.Meas
+		}
 	}
 	for _, ch := range slices.Sorted(maps.Keys(per)) {
 		for _, f := range measFields {

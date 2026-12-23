@@ -47,7 +47,6 @@ type pageRun struct {
 	CapsServed    bool                       `json:"capsServed"`
 	Chans         []int                      `json:"chans"`
 	Colors        []string                   `json:"colors"`
-	Wire          int                        `json:"wire"`
 	Frame         map[string]json.RawMessage `json:"frame"`
 	Vpc           []float64                  `json:"vpc"`
 	Shown         []bool                     `json:"shown"`
@@ -153,11 +152,11 @@ func drivePage(t *testing.T, sc webserver.Scope, publish func()) pageRun {
 	return r
 }
 
-// The page over a scope without caps, over the same two-channel 8-bit
-// scope serving caps and v2 frames, and over a four-channel 12-bit scope:
-// the first two build the same page and draw the same frame (the second
-// only reads caps and asks for v2 besides), and the third lists, draws,
-// measures and sets four channels.
+// The page as it starts (a scope that names no caps), over the same
+// two-channel 8-bit scope serving them, and over a four-channel 12-bit scope:
+// the first two build the same page and draw the same frame (the second only
+// reads caps besides), and the third lists, draws, measures and sets four
+// channels.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func TestCapsBrowser(t *testing.T) {
 	testenv.NeedNode(t)
@@ -166,17 +165,17 @@ func TestCapsBrowser(t *testing.T) {
 	twin := webtest.NewTwin()
 	served := drivePage(t, twinScope{twin}, twin.Publish)
 
-	if plain.CapsServed || plain.Wire != 1 || !served.CapsServed || served.Wire != 2 {
-		t.Fatalf("caps served %v/%v, wire %d/%d", plain.CapsServed, served.CapsServed, plain.Wire, served.Wire)
+	if plain.CapsServed || !served.CapsServed {
+		t.Fatalf("caps served %v/%v", plain.CapsServed, served.CapsServed)
 	}
 	for _, r := range plain.Requests {
-		if strings.Contains(r, "/api/caps") || strings.Contains(r, "v=2") {
+		if strings.Contains(r, "/api/caps") {
 			t.Fatalf("a scope without caps was asked %q", r)
 		}
 	}
-	// the same page: everything but the wire and caps reads
+	// the same page: everything but the caps read
 	a, b := plain, served
-	a.CapsServed, a.Wire, a.Requests = b.CapsServed, b.Wire, nil
+	a.CapsServed, a.Requests = b.CapsServed, nil
 	b.Requests = nil
 	b.Brand, b.BrandName, b.Title = a.Brand, a.BrandName, a.Title
 	if !reflect.DeepEqual(a, b) {
@@ -186,8 +185,7 @@ func TestCapsBrowser(t *testing.T) {
 	}
 	var extra []string
 	for _, r := range served.Requests {
-		base := strings.ReplaceAll(strings.ReplaceAll(r, "&v=2", ""), "?v=2", "")
-		if !slices.Contains(plain.Requests, base) {
+		if !slices.Contains(plain.Requests, r) {
 			extra = append(extra, r)
 		}
 	}
@@ -197,8 +195,8 @@ func TestCapsBrowser(t *testing.T) {
 
 	wide := webtest.NewWide()
 	w := drivePage(t, wide, wide.Publish)
-	if !reflect.DeepEqual(w.Chans, []int{1, 2, 3, 4}) || w.Wire != 2 {
-		t.Fatalf("channels %v wire %d", w.Chans, w.Wire)
+	if !reflect.DeepEqual(w.Chans, []int{1, 2, 3, 4}) {
+		t.Fatalf("channels %v", w.Chans)
 	}
 	if w.Colors[2] != "#4fa8ff" || w.Colors[3] != "#5fd35f" || w.Colors[0] != plain.Colors[0] {
 		t.Fatalf("colours %v", w.Colors)
@@ -254,8 +252,9 @@ func hasRequest(rs []string, p string) bool {
 	return slices.ContainsFunc(rs, func(r string) bool { return strings.HasPrefix(r, p) })
 }
 
-// checkTwoChannelAreas: on the two-channel scope without caps every part
-// keeps its two-channel shape and v1 requests.
+// checkTwoChannelAreas: on the two-channel scope every part has its
+// two-channel shape, and the level goes as a DAC code while no caps list it
+// in volts.
 // TRLC-LINKS: REQ-DSO-164
 func checkTwoChannelAreas(t *testing.T, p pageRun) {
 	t.Helper()
@@ -263,8 +262,8 @@ func checkTwoChannelAreas(t *testing.T, p pageRun) {
 	if !hasRequest(p.Requests, `POST /api/set {"control":"triglevelcode","value":`) || hasRequest(p.Requests, `POST /api/set {"control":"triglevel",`) {
 		t.Errorf("the trigger level was not set as a DAC code: %v", p.Requests)
 	}
-	if hasRequest(p.Requests, `POST /api/set {"control":"coupling","ch"`) || !hasRequest(p.Requests, `POST /api/set {"control":"coupling2","value":1}`) {
-		t.Errorf("C2's coupling was not set by its v1 name: %v", p.Requests)
+	if !hasRequest(p.Requests, `POST /api/set {"control":"coupling","ch":1,"value":1}`) {
+		t.Errorf("C2's coupling was not set by its channel: %v", p.Requests)
 	}
 	if !hasRequest(p.Requests, "GET /api/frame.bin?lease=raw") && !slices.ContainsFunc(p.Requests, func(r string) bool { return strings.Contains(r, "raw=1") }) {
 		t.Errorf("the mask did not read the raw feed: %v", p.Requests)
@@ -327,9 +326,9 @@ func checkFourChannelAreas(t *testing.T, w pageRun) {
 		t.Errorf("a DAC code was sent to a scope that takes volts")
 	}
 	if !slices.ContainsFunc(w.Requests, func(r string) bool {
-		return strings.HasPrefix(r, "GET /api/frame.bin?") && strings.Contains(r, "raw=1") && strings.Contains(r, "v=2")
+		return strings.HasPrefix(r, "GET /api/frame.bin?") && strings.Contains(r, "raw=1")
 	}) {
-		t.Errorf("the raw feed was not read in wire v2: %v", w.Requests)
+		t.Errorf("the raw feed was not read: %v", w.Requests)
 	}
 	if !slices.ContainsFunc(w.Requests, func(r string) bool { return strings.HasPrefix(r, "POST /api/mask ") && strings.Contains(r, `"ch":3`) }) {
 		t.Errorf("no mask of C4 was installed")

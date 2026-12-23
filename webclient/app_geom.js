@@ -49,7 +49,7 @@ function srGateDefaultFromView() {
 }
 
 // The ONE column<->pixel mapping: traces, overlays and decode all go through it,
-// so they stay aligned at any zoom. At win={0,1} it equals the legacy i/(n-1)*(CW-1).
+// so they stay aligned at any zoom. At win={0,1} it is i/(n-1)*(CW-1).
 // TRLC-LINKS: REQ-DSO-202
 function xForCol(i, n) { const w = view.win; return (i / (n - 1) - w.a) / (w.b - w.a) * (CW - 1); }
 
@@ -138,10 +138,9 @@ function ptToNorm(ev) {
   return { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height };
 }
 
-// levelKnown reports whether the scope says its trigger level: a v1 scope by
-// a DAC code, one with caps by the volts.
+// levelKnown reports whether the scope says its trigger level.
 // TRLC-LINKS: REQ-DSO-202
-function levelKnown() { return !!st && (!!st.trig_code || (capsServed && Number.isFinite(st.trig_volts))); }
+function levelKnown() { return !!st && Number.isFinite(st.trig_volts); }
 
 // TRLC-LINKS: REQ-DSO-202
 function markerHit(p) {

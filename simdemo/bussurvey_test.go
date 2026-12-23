@@ -268,7 +268,7 @@ func (u *rig) runCase(set func(int, string) error, nch int, id string, s synth.S
 }
 
 func (u *rig) rawFrame() (*sample.Frame, error) {
-	r, err := http.Get(u.url + "/api/frame.bin?v=2&raw=1&waitms=2000") //nolint:noctx // test
+	r, err := http.Get(u.url + "/api/frame.bin?raw=1&waitms=2000") //nolint:noctx // test
 	if err != nil {
 		return nil, err
 	}

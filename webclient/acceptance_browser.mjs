@@ -95,7 +95,7 @@ run(async (t) => {
   const sets = [];
   page.on("request", (r) => { if (r.url().endsWith("/api/set")) try { sets.push(JSON.parse(r.postData())); } catch {} });
   await po.seg("cpl2", "1");
-  await t.until(() => sets.some((s) => s.control === "coupling2" && s.value === 1), "C2 coupling AC is sent");
+  await t.until(() => sets.some((s) => s.control === "coupling" && s.ch === 1 && s.value === 1), "C2 coupling AC is sent");
   const td0 = await po.eval(() => document.getElementById("tdiv").selectedIndex);
   await po.click("tdivUp");
   await t.until(() => sets.some((s) => s.control === "tdiv"), "the strip's + steps the timebase");

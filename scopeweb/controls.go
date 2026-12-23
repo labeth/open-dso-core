@@ -14,7 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/webserver"
 )
 
-// controls is /api/set over the instrument model: each settings v2 control
+// controls is /api/set over the instrument model: each control
 // edits the wanted state, which the owner loop commits at its next commit
 // point. What the board can tell without hardware (a ladder, a grid) is
 // checked here; what only the hardware can refuse comes back through the
@@ -156,8 +156,6 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 	case "serialmode":
 		m.SetSerialMode(int(v))
 		return v, false, nil
-	case "triglevelcode":
-		return nil, false, errors.New("the trigger level is set in volts on this scope (triglevel)")
 	case "vdiv":
 		var vd float64
 		err := edit(func(st *instrument.State) error {
@@ -292,15 +290,15 @@ func (c controls) bodeControl(req webserver.Control, nch int) (ok bool, err erro
 	return true, nil
 }
 
-// otherControls are the v1 controls of features the shared settings do not
-// carry: refused with the reason, not as unknown.
+// otherControls are the page's controls of features the shared settings do
+// not carry: refused with the reason, not as unknown.
 var otherControls = map[string]struct{}{
-	"ets": {}, "rollstream": {}, "precisionrate": {}, "frameperiod": {}, "decodeview": {}, "stream": {},
+	"ets": {}, "rollstream": {}, "precisionrate": {}, "frameperiod": {}, "stream": {},
 	"zonemode": {}, "maskmode": {}, "maskclear": {}, "bodemode": {}, "bodeclear": {},
 	"avgcount": {}, "eres": {}, "eresbits": {},
 }
 
-// acqModes are the v1 acquisition mode numbers.
+// acqModes are the acquisition modes by the number the page sends.
 var acqModes = map[int]hal.AcqMode{0: hal.Normal, 1: hal.Average, 2: hal.HighRes, 3: hal.PeakDetect}
 
 // onLadder is the ladder's entry v names (within a part in a million).
@@ -374,7 +372,7 @@ func hasCoupling(opts []hal.CouplingOption, c hal.Coupling) bool {
 	return false
 }
 
-// bwLimitOf is the bandwidth limit the v1 value names: 0 full, k the k-th
+// bwLimitOf is the bandwidth limit the value names: 0 full, k the k-th
 // limit the scope lists after "full" ("20M" is 20 MHz).
 // TRLC-LINKS: REQ-DSO-162
 func bwLimitOf(names []string, v float64) (float64, bool) {
@@ -467,7 +465,7 @@ func (c controls) trigType(m *instrument.Model, req webserver.Control) (any, boo
 		return nil, false, err
 	}
 	if req.Text == "" {
-		return float64(t), false, nil // the v1 page sends and reads the number
+		return float64(t), false, nil // asked by number, answered by number
 	}
 	return t.String(), false, nil
 }

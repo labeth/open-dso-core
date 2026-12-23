@@ -57,8 +57,8 @@
 
   // ---- state ----------------------------------------------------------------------------
 
-  // History's storage key, versioned: entries of an older page are not read
-  const HIST_KEY = "history2";
+  // History's storage key
+  const HIST_KEY = "changes";
   const S = {
     model: { rows: new Map(), tabs: [] }, // RC.index(/api/sheets)
     panel: null,                          // the panel status (/api/panel/wait)

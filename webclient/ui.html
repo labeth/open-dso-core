@@ -399,7 +399,7 @@
 </section>
 
 <section class="pane" id="p-match" data-title="Match">
-  <div class="ph"><span class="pt">Match</span><span class="pa"><span class="ps" id="stSumSub"></span></span></div>
+  <div class="ph"><span class="pt">Match</span></div>
   <div class="pb">
     <div id="stSum" class="sub" role="status">Not armed</div>
     <div class="r"><span class="l">Bytes</span><input id="stBytes" type="text" placeholder="hex, e.g. 55 AA (blank = any)" class="num grow" aria-label="serial trigger match pattern" spellcheck="false" autocomplete="off" title="Hex units, up to 32: bytes, SENT nibbles, MIL-1553 16-bit words or ARINC 429 data. ?? any unit, A? any low nibble, ERR any decoder error. Enter arms the trigger."></div>
@@ -497,7 +497,7 @@
 </section>
 
 <section class="pane" id="p-mask" data-title="Mask test">
-  <div class="ph"><span class="pt">Mask test</span><span class="pa"><span class="ps strong" id="maskSub"></span></span></div>
+  <div class="ph"><span class="pt">Mask test</span></div>
   <div class="pb">
     <div class="r"><span class="l">Source</span><span class="seg" id="zmCh" aria-label="mask channel" data-value="0"><button data-value="0" class="cc1">CH1</button><button data-value="1" class="cc2">CH2</button></span><span class="hint">N</span><input id="zmN" type="number" min="4" max="200" value="32" class="w-xs" aria-label="mask captures"></div>
     <div class="r"><button type="button" id="zmBuild" class="btn" title="Build the golden mask from the next N raw captures of the channel, dilated by the tolerances">Build</button><button type="button" id="zmClearMask" class="btn" title="Remove the mask: its test goes off and its counts and failures are cleared">Clear</button></div>
@@ -544,7 +544,7 @@
 <span id="cmpViewWrap" class="hl"><span class="cmpview"><button type="button" id="cmpA" class="btn" aria-pressed="false" title="Show or hide REF A">REF A</button><button type="button" id="cmpB" class="btn" aria-pressed="false" title="Show or hide REF B">REF B</button><button type="button" id="cmpMath" class="btn" aria-pressed="false" title="Math on or off (choose the operation in the Math panel)">Math</button></span></span>
 
 <section class="pane lowp" id="p-diff" data-title="Difference">
-  <div class="ph"><span class="pt">Difference</span><span class="pa"><span class="ps refa" id="diffSub"></span></span></div>
+  <div class="ph"><span class="pt">Difference</span></div>
   <div class="pb">
     <table class="grid df" aria-label="Difference to reference">
       <colgroup><col class="c-r"><col><col><col></colgroup>
@@ -649,7 +649,7 @@
 </section>
 
 <section class="pane" id="p-snd-ctx" data-title="Details">
-  <div class="ph"><span class="pt" id="sndCtxTitle">Details</span><span class="ps" id="sndCtxSub"></span></div>
+  <div class="ph"><span class="pt" id="sndCtxTitle">Details</span></div>
   <div class="pb"><table class="grid snd-tab"><tbody id="sndCtxBody"></tbody></table></div>
 </section>
 
@@ -754,7 +754,6 @@
 <script src="layers.js"></script>
 <script src="wsmath.js"></script>
 <script src="binframe.js"></script>
-<script src="binframe2.js"></script>
 <script src="sigrok_export.js"></script>
 <script src="superres_math.js"></script>
 <script src="superres_template.js"></script>

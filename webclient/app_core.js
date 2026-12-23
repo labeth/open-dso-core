@@ -337,7 +337,7 @@ function applyStatus() {
   $("run").classList.toggle("is-run", !st.running);
   setFromStatus($("mode"), st.norm ? 1 : 0);
   setFromStatus($("slope"), st.trig_rising ? 1 : 0);
-  setFromStatus($("source"), capsServed ? st.trig_source || 0 : st.trig_source === 1 ? 1 : 0);
+  setFromStatus($("source"), st.trig_source || 0);
   $("ets").classList.toggle("on", !!st.ets && st.band !== "sram");
   upd($("ets"), "disabled", st.band === "sram");
   upd($("ets"), "title", st.band === "sram" ? "Equivalent-time acquisition is unavailable with SRAM capture" : "Equivalent-time sampling (≤50 ns/div)");
@@ -364,11 +364,10 @@ function applyStatus() {
   upd($("memdepth"), "title", st.band === "sram" ? "Full SRAM retained; RUN transfers a preview, STOP recalls the complete record" : "Memory depth");
   if (!held($("holdoff"))) $("holdoff").value = st.holdoff_s || 0;
   upd($("holdHint"), "textContent", st.holdoff_s > 0 ? "s" : "s · Off");
-  // the level in volts: a scope with caps names no DAC code
-  if (!lvlDragging && (st.trig_code || (capsServed && Number.isFinite(st.trig_volts)))) { $("lvl").value = st.trig_volts; $("lvlv").textContent = eng(st.trig_volts, "V"); }
+  if (!lvlDragging && levelKnown()) { $("lvl").value = st.trig_volts; $("lvlv").textContent = eng(st.trig_volts, "V"); }
   // the ladders the status carries, else the scope's caps'
-  const tdivs = st.tdivs || (capsServed && caps.timebase && caps.timebase.tdivs);
-  const vdivs = st.vdivs || (capsServed && caps.vertical && caps.vertical.vdivs);
+  const tdivs = st.tdivs || (caps.timebase && caps.timebase.tdivs);
+  const vdivs = st.vdivs || (caps.vertical && caps.vertical.vdivs);
   const chans = chanNums();
   if ($("tdiv").options.length === 0 && tdivs)
     for (const t of tdivs) { const o = document.createElement("option"); o.value = t; o.textContent = fmtTdiv(t); $("tdiv").appendChild(o); }
@@ -486,24 +485,6 @@ function updateStatusLine() {
   if (typeof shellFrame === "function") shellFrame();
 }
 
-// awaitFrame resolves when a fresh frame satisfying `pred` arrives (the global
-// `frame` is updated by the poll loop), or after `timeout` ms. Used by autoset
-// to converge across scale changes instead of relying on one stale capture.
-// TRLC-LINKS: REQ-DSO-204
-function awaitFrame(pred, timeout = 2500) {
-  return new Promise((resolve) => {
-    const startSeq = frame ? frame.seq : 0;
-    const t0 = Date.now();
-    // TRLC-LINKS: REQ-DSO-204
-    const tick = () => {
-      if (frame && frame.seq !== startSeq && pred(frame)) return resolve(true);
-      if (Date.now() - t0 > timeout) return resolve(false);
-      setTimeout(tick, 60);
-    };
-    tick();
-  });
-}
-
 // updateQualRow shows the qualifier block of the chosen trigger type (Edge has none).
 // TRLC-LINKS: REQ-DSO-204
 function updateQualRow() {
@@ -527,7 +508,7 @@ function updateQualRow() {
 // TRLC-LINKS: REQ-DSO-204, REQ-DSO-313
 function acqCounted(control) {
   if (st && (control === "eres" ? st.eres_len : st.avg_count) !== undefined) return true;
-  return !capsServed || !Array.isArray(caps.controls) || !!capsControl(control);
+  return !Array.isArray(caps.controls) || !!capsControl(control);
 }
 
 // TRLC-LINKS: REQ-DSO-204
@@ -667,7 +648,7 @@ async function pollFrameBin() {
   if (frozen || document.hidden) { pollIdleT = setTimeout(pollFrameBin, 90); return; } // idle tick; hidden tabs stop hitting the device
   const asked = performance.now();
   try {
-    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + viewParam() + frameWireQuery(), within(FRAME_WAIT_MS));
+    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + viewParam(), within(FRAME_WAIT_MS));
     if (r.status === 409) { showSuperseded(); return; } // a newer browser claimed the device — stop loading it
     if (!r.ok) throw new Error("http " + r.status);
     const f = decodeFrameReply(await r.arrayBuffer());
@@ -718,7 +699,7 @@ async function fetchFftRaw() {
   try {
     fftLeased = true;
     const since = fftRaw && st && st.running ? "&since=" + fftRaw.seq : "";
-    const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since + frameWireQuery(), within(FRAME_WAIT_MS));
+    const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since, within(FRAME_WAIT_MS));
     if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && f.c1 && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
   } catch (e) { /* transient — the next tick retries */ } finally { fftRawBusy = false; }
 }
@@ -903,7 +884,7 @@ const SET_WAITED_MS = 1000;
 // setting the status does not name.
 // TRLC-LINKS: REQ-DSO-023, REQ-DSO-301
 function setShown(body, s) {
-  const m = /^(vdiv|offset|coupling)(\d?)$/.exec(body.control), n = m && (m[2] ? +m[2] : body.ch + 1);
+  const m = /^(vdiv|offset|coupling)$/.exec(body.control), n = m && body.ch + 1;
   let now, want = body.value, eps = 0;
   // TRLC-LINKS: REQ-DSO-023
   const tenth = (ch) => 0.1 * (s["vdiv" + ch] || 0) * probeOf(ch); // of a division, at the tip

@@ -98,7 +98,7 @@ try {
   // the next V/div change
   await page.waitForFunction(() => zm.mask && typeof zm.mask.gen === "number" && !zm.mask.inflight, null, { timeout: 5000 });
   await page.evaluate(async () => {
-    await fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lo: [], hi: [], win: 0 }) });
+    await fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ win: 0 }) });
     frame.vpc1 = frame.vpc1 / 2; // a V/div change before this page's next status poll
     window.zmRescale();
   });
@@ -113,12 +113,12 @@ try {
   await page.evaluate(async () => {
     // TRLC-LINKS: REQ-DSO-180
     const post = (u, b) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
-    await post("/api/mask", { lo: [10, 10], hi: [200, 200], win: 2, ch: 0 });
+    await post("/api/mask", { lo_b64: btoa("\x0a\x0a"), hi_b64: btoa("\xc8\xc8"), win: 2, ch: 0 });
     await post("/api/set", { control: "maskmode", value: 1 });
   });
   await page.waitForFunction(() => $("zmMode").value === "1" && /^the scope has a mask/.test($("zmStats").textContent), null, { timeout: 5000 });
   ok(true, "a mask and its test set elsewhere: the pane shows Count and that the scope has a mask");
-  await page.evaluate(() => fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lo: [], hi: [], win: 0 }) }));
+  await page.evaluate(() => fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ win: 0 }) }));
   await page.waitForFunction(() => $("zmMode").value === "0" && /^no mask/.test($("zmStats").textContent), null, { timeout: 5000 });
   ok(true, "…and back to Off and no mask once it is cleared");
 

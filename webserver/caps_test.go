@@ -12,22 +12,21 @@ import (
 	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
-// A four-channel 12-bit scope with caps and v2 frames passes the
+// A four-channel 12-bit scope with caps passes the
 // conformance suite.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func TestConformanceWide(t *testing.T) {
 	webtest.Run(t, func() webserver.Scope { return webtest.NewWide() })
 }
 
-// A two-channel 8-bit scope with caps, serving v2 from its v1 replies,
-// passes it too.
+// A two-channel 8-bit scope with caps passes it too.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func TestConformanceTwin(t *testing.T) {
 	webtest.Run(t, func() webserver.Scope { return webtest.NewTwin() })
 }
 
 // A scope with caps puts api and caps_gen first in its status and keeps
-// the rest of its document; one without caps has its status as before.
+// the rest of its document; one without caps serves it as it is.
 // TRLC-LINKS: REQ-DSO-164
 func TestStatusCapsGen(t *testing.T) {
 	wide := serve(t, webserver.New(webtest.NewWide()).Handler(), http.MethodGet, "/api/status", "").Body.String()
@@ -40,21 +39,16 @@ func TestStatusCapsGen(t *testing.T) {
 	}
 }
 
-// v2 is served only on ?v=2 and only by a scope with v2 frames; every
-// other request, and every request to a v1 scope, is v1.
+// Every frame request is answered in the one frame wire, from any scope and
+// whatever else its query says.
 // TRLC-LINKS: REQ-DSO-163
-func TestFrameV2Negotiation(t *testing.T) {
-	wide := webserver.New(webtest.NewWide()).Handler()
-	if b := serve(t, wide, http.MethodGet, "/api/frame.bin?v=2", "").Body.Bytes(); string(b[:4]) != "DSF2" {
-		t.Fatalf("v2 of a v2 scope: % x", b[:4])
-	}
-	for _, p := range []string{"/api/frame.bin", "/api/frame.bin?v=1", "/api/frame.bin?raw=1"} {
-		if b := serve(t, wide, http.MethodGet, p, "").Body.Bytes(); b[0] != wire.BinMagic {
-			t.Fatalf("%s of a v2 scope: % x", p, b[:4])
+func TestFrameWire(t *testing.T) {
+	for name, sc := range map[string]webserver.Scope{"fake": webtest.NewFake(false), "twin": webtest.NewTwin(), "wide": webtest.NewWide()} {
+		h := webserver.New(sc).Handler()
+		for _, p := range []string{"/api/frame.bin", "/api/frame.bin?v=1", "/api/frame.bin?raw=1", "/api/frame.bin?since=1"} {
+			if _, err := wire.DecodeFrame2(serve(t, h, http.MethodGet, p, "").Body.Bytes()); err != nil {
+				t.Errorf("%s of the %s scope: %v", p, name, err)
+			}
 		}
-	}
-	plain := webserver.New(webtest.NewFake(false)).Handler()
-	if b := serve(t, plain, http.MethodGet, "/api/frame.bin?v=2", "").Body.Bytes(); b[0] != wire.BinMagic {
-		t.Fatalf("v2 of a v1 scope: % x", b[:4])
 	}
 }

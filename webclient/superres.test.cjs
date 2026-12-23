@@ -495,7 +495,7 @@ function frame(n, period, shift, noise, amp, harmonics) {
   check("meas: rise measured", m.rise_s > 0 && m.rise_s < period * 1e-8, (m.rise_s * 1e9).toFixed(1) + " ns");
 }
 
-// ---- reference-lock v2: gated MULTI-HIT on a repetitive waveform ----
+// ---- reference lock: gated MULTI-HIT on a repetitive waveform ----
 // The auto-gate narrows to ONE period, so every cycle in every frame is an
 // independent occurrence — one frame yields many stacks (fast convergence), and
 // the sub-sample offset of each hit fills the fine grid (super-resolution, not
@@ -514,19 +514,19 @@ function frame(n, period, shift, noise, amp, harmonics) {
   };
   const st = srNew(N, 16);
   st.align = 0; st.c[0].vpc = st.c[1].vpc = 1 / 32;
-  check("v2/multihit: seed a repetitive reference", srSeedRef(st, tri(0, 0), tri(0, 0), EDGE) === true && st.gated === true);
-  check("v2/multihit: auto-gate narrowed to ~1 period", Math.abs(st.gridL - P) <= 8, "gridL=" + st.gridL);
+  check("lock/multihit: seed a repetitive reference", srSeedRef(st, tri(0, 0), tri(0, 0), EDGE) === true && st.gated === true);
+  check("lock/multihit: auto-gate narrowed to ~1 period", Math.abs(st.gridL - P) <= 8, "gridL=" + st.gridL);
   const before = st.hits;
   const disp = srFeed(st, tri(0, 6), tri(0, 6), { edgeX: EDGE });
-  check("v2/multihit: one frame -> many hits", disp.startsWith("stacked") && st.hits - before >= 10, "hits+=" + (st.hits - before) + " " + disp);
+  check("lock/multihit: one frame -> many hits", disp.startsWith("stacked") && st.hits - before >= 10, "hits+=" + (st.hits - before) + " " + disp);
   for (let k = 0; k < 10; k++) srFeed(st, tri(0, 6), tri(0, 6), { edgeX: EDGE });
   const res = srResult(st, { stride: 1 });
-  check("v2/multihit: bits gained > 0.5", res.bitsGained > 0.5, "+" + res.bitsGained.toFixed(2) + "b, hits=" + st.hits);
+  check("lock/multihit: bits gained > 0.5", res.bitsGained > 0.5, "+" + res.bitsGained.toFixed(2) + "b, hits=" + st.hits);
   // a sub-sample-shifted repeat must still align (parabolic offset), not reject
-  check("v2/multihit: sub-sample-shifted frame stacks", srFeed(st, tri(0.5, 6), tri(0.5, 6), { edgeX: EDGE }).startsWith("stacked"));
+  check("lock/multihit: sub-sample-shifted frame stacks", srFeed(st, tri(0.5, 6), tri(0.5, 6), { edgeX: EDGE }).startsWith("stacked"));
 }
 
-// ---- reference-lock v2: GATED feature detection (UART-with-a-glitch) ----
+// ---- reference lock: GATED feature detection (UART-with-a-glitch) ----
 // Freeze a specific feature → the gate isolates it. Frames CONTAINING it stack;
 // frames without it (zero occurrences) are rejected. General: the feature is
 // whatever you froze — a glitch, one UART byte, a runt pulse.
@@ -548,15 +548,15 @@ function frame(n, period, shift, noise, amp, harmonics) {
   };
   const st = srNew(N, 16);
   st.align = 0; st.c[0].vpc = st.c[1].vpc = 1 / 32;
-  check("v2/gate: seed a feature reference", srSeedRef(st, withFeat(0), withFeat(0), EDGE) === true);
-  check("v2/gate: gate isolates the feature", st.gridL >= 16 && st.gridL <= 90, "gridL=" + st.gridL);
-  check("v2/gate: frame WITH the feature stacks", srFeed(st, withFeat(6), withFeat(6), { edgeX: EDGE }).startsWith("stacked"));
+  check("lock/gate: seed a feature reference", srSeedRef(st, withFeat(0), withFeat(0), EDGE) === true);
+  check("lock/gate: gate isolates the feature", st.gridL >= 16 && st.gridL <= 90, "gridL=" + st.gridL);
+  check("lock/gate: frame WITH the feature stacks", srFeed(st, withFeat(6), withFeat(6), { edgeX: EDGE }).startsWith("stacked"));
   const rejBefore = st.rejected;
   const d2 = srFeed(st, other(6), other(6), { edgeX: EDGE });
-  check("v2/gate: frame WITHOUT the feature rejected", d2.startsWith("rejected") && st.rejected === rejBefore + 1, d2);
+  check("lock/gate: frame WITHOUT the feature rejected", d2.startsWith("rejected") && st.rejected === rejBefore + 1, d2);
 }
 
-// ---- reference-lock v2: the DRIZZLE kernel is preserved on the gated path ----
+// ---- reference lock: the DRIZZLE kernel is preserved on the gated path ----
 // interp is the default (smooth, lowest noise); drizzle deposits real samples at
 // their sub-sample position — near-Nyquist fidelity at a higher noise floor (the
 // 250 MHz path). Both must stack; drizzle must fill the fine grid (not all gaps).
@@ -571,15 +571,15 @@ function frame(n, period, shift, noise, amp, harmonics) {
   const st = srNew(N, 16);
   st.align = 0; st.c[0].vpc = st.c[1].vpc = 1 / 32;
   st.kernel = "drizzle";
-  check("v2/drizzle: seed", srSeedRef(st, tri(0, 0), tri(0, 0), EDGE) === true && st.kernel === "drizzle");
+  check("lock/drizzle: seed", srSeedRef(st, tri(0, 0), tri(0, 0), EDGE) === true && st.kernel === "drizzle");
   for (let k = 0; k < 12; k++) srFeed(st, tri(k * 0.13, 6), tri(k * 0.13, 6), { edgeX: EDGE }); // varied sub-sample phase
   const res = srResult(st, { stride: 1 });
   const filled = res.mean.reduce((a, v) => a + (v >= 0 ? 1 : 0), 0);
-  check("v2/drizzle: fine grid filled (not gappy staircase)", filled / res.mean.length > 0.6, (100 * filled / res.mean.length).toFixed(0) + "% filled");
-  check("v2/drizzle: bits gained > 0.5", res.bitsGained > 0.5, "+" + res.bitsGained.toFixed(2) + "b, hits=" + st.hits);
+  check("lock/drizzle: fine grid filled (not gappy staircase)", filled / res.mean.length > 0.6, (100 * filled / res.mean.length).toFixed(0) + "% filled");
+  check("lock/drizzle: bits gained > 0.5", res.bitsGained > 0.5, "+" + res.bitsGained.toFixed(2) + "b, hits=" + st.hits);
 }
 
-// ---- reference-lock v2: SEGMENT + LEVEL consistency (breaker distillates) ----
+// ---- reference lock: SEGMENT + LEVEL consistency (breaker distillates) ----
 // A hit must match the template everywhere it has information, not just on
 // energy-weighted average. Distilled from the 50-family adversarial corpus:
 // (a) a two-level DECOY whose differences sit in the template's flat plateaus
@@ -611,10 +611,10 @@ function frame(n, period, shift, noise, amp, harmonics) {
   };
   const st = srNew(N, 16);
   st.align = 0; st.c[0].vpc = st.c[1].vpc = 1 / 32;
-  check("v2/seg: seed square feature", srSeedRef(st, mkframe(square, 0), mkframe(square, 0), -1, { lo: 300, hi: 300 + L }) === true);
-  check("v2/seg: genuine square stacks", srFeed(st, mkframe(square, 5), mkframe(square, 5), {}).startsWith("stacked"));
+  check("lock/seg: seed square feature", srSeedRef(st, mkframe(square, 0), mkframe(square, 0), -1, { lo: 300, hi: 300 + L }) === true);
+  check("lock/seg: genuine square stacks", srFeed(st, mkframe(square, 5), mkframe(square, 5), {}).startsWith("stacked"));
   const d = srFeed(st, mkframe(dec, 5), mkframe(dec, 5), {});
-  check("v2/seg: plateau-pulse decoy REJECTED (level check)", d.startsWith("rejected"), d);
+  check("lock/seg: plateau-pulse decoy REJECTED (level check)", d.startsWith("rejected"), d);
 }
 {
   // ambient-floor: a single smooth hump (low-information template) in an
@@ -644,13 +644,13 @@ function frame(n, period, shift, noise, amp, harmonics) {
   const ref = mk([[400, 12, 60]], [[900, 14, 40], [1500, 10, 45]], 0);
   const st = srNew(N, 16);
   st.align = 0; st.c[0].vpc = st.c[1].vpc = 1 / 32;
-  check("v2/ambient: seed hump", srSeedRef(st, ref, ref, -1, { lo: 360, hi: 460 }) === true);
-  check("v2/ambient: floor raised above ambient", st.adaptFloor > 0.82, "floor=" + st.adaptFloor.toFixed(2));
+  check("lock/ambient: seed hump", srSeedRef(st, ref, ref, -1, { lo: 360, hi: 460 }) === true);
+  check("lock/ambient: floor raised above ambient", st.adaptFloor > 0.82, "floor=" + st.adaptFloor.toFixed(2));
   // a frame with the REAL hump + fresh rect junk: only the real one may stack
   const f1 = mk([[700, 12, 60]], [[1200, 12, 42], [1800, 9, 47]], 4);
   const before = st.hits;
   const disp = srFeed(st, f1, f1, {});
-  check("v2/ambient: real hump found once (junk pulses not stacked)",
+  check("lock/ambient: real hump found once (junk pulses not stacked)",
     disp === "stacked:1" && st.hits === before + 1, disp + " hits+=" + (st.hits - before));
 }
 

@@ -12,7 +12,7 @@ for(const [file,key,loop,end] of [['app_eye.js','ej','ejLoop','// TRLC-LINKS: RE
   // TRLC-LINKS: REQ-DSO-019, REQ-DSO-067
   fetch:async()=>noBuffer,
   // TRLC-LINKS: REQ-DSO-019, REQ-DSO-067
-  decodeBinFrame:()=>sample,
+  decodeFrameReply:()=>sample,
   // TRLC-LINKS: REQ-DSO-019, REQ-DSO-067
   [key+'Ingest'](){ingested++;},
   // TRLC-LINKS: REQ-DSO-019, REQ-DSO-067

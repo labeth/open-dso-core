@@ -1,87 +1,136 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 "use strict";
-// binframe.js — decoder for the /api/frame.bin binary transport (layout doc
-// in web.go next to encodeBinFrame). Produces the SAME frame object shape as
-// the /api/frame JSON reply, with c1/c2/e* as Int16Array and the contiguous
-// -1 head/tail margins refilled from the header's head/tail counts, so every
-// existing consumer (draw/zoom/decode/FFT/CSV/refs/captures) is untouched.
+// binframe.js — decoder for the frame wire (/api/frame.bin; layout doc
+// beside wire.FrameHeader): a "DSF2" magic, a u32 header length, the JSON
+// header, padding to 8 bytes, then the segments the header lists, each a
+// typed array viewed in place.
 //
-// Every call allocates FRESH typed arrays. Never pool or reuse buffers here:
-// dcfg.captures and refs in app.js hold frames BY REFERENCE — a reused buffer
-// would silently overwrite saved captures with later frames.
+// decodeFrame gives {...header, traces: [{ch, fmt, scale, coupling, clip,
+// head, tail, meas, codes|min|max|view: TypedArray}]}: the words exactly as
+// the scope stored them (Uint8Array or Uint16Array), any channel count.
 //
-// Returns null on ANY protocol mismatch (bad magic, truncated header, payload
-// size not matching the header's cols/head/tail). Callers treat null as
-// "protocol failure" and retry the poll with backoff rather than render garbage.
-const BIN_MAGIC = 0xf5;
-const BIN_FLAG_RAW = 0x10;
+// frameDisplay turns that into the frame object every consumer of the page
+// reads: per channel n (1-based) c<n> (or e<n>min/e<n>max for an envelope,
+// vc<n> for a view window), vpc<n>, off<n>_v, m<n>, clip<n>, in the display
+// domain the drawing works in — 25 units a division about 128, the centre
+// line, at the probe tip's volts = (unit − 128)·vpc − off. A two-channel
+// 8-bit frame of that scale maps word for word (Int16Array); any other
+// format maps to Float32Array with nothing rounded away, precision words
+// among them. traces[] stays on the object for consumers that read stored
+// words and their scale.
+//
+// Every call allocates fresh arrays (captures and references hold frames by
+// reference). A protocol mismatch returns null.
+
+const FRAME_MAGIC = [0x44, 0x53, 0x46, 0x32]; // "DSF2"
+
+// DISPLAY_CPD and DISPLAY_MID are the display domain the drawing code works in.
+const DISPLAY_CPD = 25, DISPLAY_MID = 128;
 
 // TRLC-LINKS: REQ-DSO-023
-function decodeBinFrame(buf) {
+function decodeFrame(buf) {
+  if (!buf || buf.byteLength < 8) return null;
   const u8 = new Uint8Array(buf);
-  if (u8.length < 8 || u8[0] !== BIN_MAGIC) return null;
-  const flags = u8[1];
+  if (FRAME_MAGIC.some((b, i) => u8[i] !== b)) return null;
   const hlen = new DataView(buf).getUint32(4, true);
   if (hlen < 2 || 8 + hlen > u8.length) return null;
-  let f;
+  let h;
   try {
-    f = JSON.parse(new TextDecoder().decode(u8.subarray(8, 8 + hlen)));
+    h = JSON.parse(new TextDecoder().decode(u8.subarray(8, 8 + hlen)));
   } catch (e) {
     return null;
   }
-  if (typeof f !== "object" || f === null || typeof f.seq !== "number") return null;
-  let pay = u8.subarray(8 + hlen);
-  if (f.unchanged) return pay.length === 0 ? f : null;
-  // A leased view window trails the payload: vc1[view_n] vc2[view_n].
-  const vn = f.view_n | 0;
-  if (vn < 0 || 2 * vn > pay.length) return null;
-  if (vn > 0) {
-    const vb = pay.subarray(pay.length - 2 * vn);
-    f.vc1 = new Int16Array(vn); f.vc1.set(vb.subarray(0, vn));
-    f.vc2 = new Int16Array(vn); f.vc2.set(vb.subarray(vn));
-    pay = pay.subarray(0, pay.length - 2 * vn);
+  if (typeof h !== "object" || h === null || typeof h.seq !== "number") return null;
+  const start = (8 + hlen + 7) & ~7;
+  if (h.unchanged) return u8.length <= start && !(h.segs && h.segs.length) ? h : null;
+  const traces = Array.isArray(h.traces) ? h.traces : [];
+  const byCh = new Map();
+  for (const t of traces) {
+    if (typeof t !== "object" || t === null || !(t.ch >= 0) || byCh.has(t.ch)) return null;
+    if (!t.fmt || !t.scale || !(t.scale.codes_per_div > 0)) return null;
+    byCh.set(t.ch, t);
   }
-  const cols = f.cols | 0, head = f.head | 0, tail = f.tail | 0;
-  if (cols <= 0 || head < 0 || tail < 0 || head + tail > cols) return null;
-  // RAW-shape payload is ALWAYS c1+c2 (even when the frame is an envelope —
-  // is_env stays set in the header so the stacker can refuse the band, but
-  // the layout must not switch to the 4-segment env decode).
-  if (f.is_env && !(flags & BIN_FLAG_RAW)) {
-    if (pay.length !== 4 * cols) return null;
-    // TRLC-LINKS: REQ-DSO-023
-    const seg = (i) => {
-      const out = new Int16Array(cols);
-      out.set(pay.subarray(i * cols, (i + 1) * cols)); // u8 -> i16 element-wise
-      return out;
-    };
-    f.e1min = seg(0); f.e1max = seg(1); f.e2min = seg(2); f.e2max = seg(3);
-    return f;
+  for (const s of Array.isArray(h.segs) ? h.segs : []) {
+    const t = byCh.get(s.ch);
+    if (!t || (s.storage !== "u8" && s.storage !== "u16") || s.storage !== t.fmt.storage) return null;
+    const size = s.storage === "u16" ? 2 : 1, n = s.n | 0, at = s.at | 0;
+    if (n < 0 || at < 0 || at % size || start + at + n * size > u8.length) return null;
+    if (!["codes", "min", "max", "view", "raw"].includes(s.role) || t[s.role]) return null;
+    // a view in place: the payload starts on 8 bytes and each segment on its word size
+    t[s.role] = size === 2 ? new Uint16Array(buf, start + at, n) : new Uint8Array(buf, start + at, n);
   }
-  const body = cols - head - tail;
-  if (flags & 0x20) {
-    if (f.fraction_bits !== 8 || pay.length !== 4 * body || f.is_env) return null;
-    const view = new DataView(pay.buffer, pay.byteOffset, pay.byteLength);
-    // TRLC-LINKS: REQ-DSO-023
-    const chan = (ch) => {
-      const out = new Float32Array(cols);
-      if (head || tail) out.fill(-1);
-      // * 2^-8 is exactly / 256, without a divide a sample
-      for (let i = 0, o = 2 * ch * body; i < body; i++, o += 2) out[head + i] = view.getUint16(o, true) * 0.00390625;
-      return out;
-    };
-    f.c1=chan(0); f.c2=chan(1); return f;
+  h.traces = traces;
+  return h;
+}
+
+// identityScale reports a trace whose words are the display domain itself.
+// TRLC-LINKS: REQ-DSO-023
+function identityScale(t) {
+  return t.fmt.storage === "u8" && !t.fmt.frac && t.scale.zero === DISPLAY_MID && t.scale.codes_per_div === DISPLAY_CPD;
+}
+
+// toDisplay maps a trace's words into the display domain over len columns,
+// head of them before the words (-1: the margins, no sample).
+// TRLC-LINKS: REQ-DSO-023
+function toDisplay(t, words, len, head) {
+  const exact = identityScale(t);
+  const out = exact ? new Int16Array(len) : new Float32Array(len);
+  if (len > words.length) out.fill(-1);
+  if (exact) { out.set(words, head); return out; }
+  const k = DISPLAY_CPD / t.scale.codes_per_div, z = t.scale.zero;
+  for (let i = 0; i < words.length; i++) out[head + i] = DISPLAY_MID + (words[i] - z) * k;
+  return out;
+}
+
+// frameDisplay is the page's frame object of a decoded frame (see the
+// file comment); null when its margins disagree with its columns.
+// TRLC-LINKS: REQ-DSO-023
+function frameDisplay(h) {
+  if (!h || h.unchanged) return h;
+  const f = Object.assign({}, h);
+  delete f.segs;
+  const flags = Array.isArray(h.flags) ? h.flags : [];
+  if (flags.includes("envelope")) f.is_env = true;
+  if (h.content === "peak-pairs") f.peak_detect = true;
+  if (h.content === "raw-full-rate") f.full_rate = true;
+  if (flags.includes("ordered")) f.ordered = true;
+  if (h.capture_s > 0 && h.capture_s !== h.sample_s) f.capture_sample_s = h.capture_s;
+  if (h.trig_kind) f.trigger_kind = h.trig_kind;
+  if (h.acq_decim > 1) f.decimation = h.acq_decim;
+  let cols = h.cols | 0;
+  for (const t of h.traces) {
+    const n = t.ch + 1, head = t.head | 0, tail = t.tail | 0;
+    const words = t.codes || t.raw;
+    if (words || head + tail > 0) {
+      const w = words || new Uint8Array(0), len = head + w.length + tail;
+      if (cols > 0 && len !== cols && !h.raw) return null;
+      f["c" + n] = toDisplay(t, w, len, head);
+      if (!(cols > 0)) cols = len;
+    }
+    if (t.min && t.max) {
+      if (t.min.length !== t.max.length) return null;
+      f.is_env = true;
+      f["e" + n + "min"] = toDisplay(t, t.min, t.min.length, 0);
+      f["e" + n + "max"] = toDisplay(t, t.max, t.max.length, 0);
+    }
+    if (!f.rail && !identityScale(t) && t.fmt.max > t.fmt.min) { // the converter's ends, where they are not an 8-bit one's
+      const k = DISPLAY_CPD / t.scale.codes_per_div;
+      f.rail = [DISPLAY_MID + (t.fmt.min - t.scale.zero) * k, DISPLAY_MID + (t.fmt.max - t.scale.zero) * k];
+    }
+    if (t.view) f["vc" + n] = toDisplay(t, t.view, t.view.length, 0);
+    if (t.fmt.frac > 0) f.fraction_bits = t.fmt.frac;
+    // volts per display unit, so (unit − 128)·vpc − off reads the tip's volts
+    f["vpc" + n] = t.scale.per_code_v * t.scale.codes_per_div / DISPLAY_CPD;
+    f["off" + n + "_v"] = t.scale.off_v || 0;
+    if (t.meas) f["m" + n] = t.meas;
+    if (t.clip) f["clip" + n] = true;
   }
-  if (pay.length !== 2 * body) return null;
-  // TRLC-LINKS: REQ-DSO-023
-  const chan = (off) => {
-    const out = new Int16Array(cols);
-    if (head || tail) out.fill(-1); // margins; body overwrites the middle
-    out.set(pay.subarray(off, off + body), head);
-    return out;
-  };
-  f.c1 = chan(0);
-  f.c2 = chan(body);
+  f.cols = cols;
   return f;
 }
 
-if (typeof module !== "undefined") module.exports = { decodeBinFrame, BIN_MAGIC, BIN_FLAG_RAW };
+// decodeFrameReply decodes a frame reply into the page's frame object.
+// TRLC-LINKS: REQ-DSO-023
+function decodeFrameReply(buf) { return frameDisplay(decodeFrame(buf)); }
+
+if (typeof module !== "undefined") module.exports = { decodeFrame, frameDisplay, decodeFrameReply };

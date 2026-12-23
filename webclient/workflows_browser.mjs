@@ -297,7 +297,7 @@ run(async (t) => {
   await page.click("#refShowA"); await po.wait(400); await page.click("#refShowA"); await po.wait(400);
   t.ok(sent.every((s) => !/store|clear/.test(s.body)) && (await status()).panel.Refs[0].Gen === gen, "19 hiding and showing keep the reference: " + quiet());
   await page.evaluate(() => send("tdiv", 200e-6));
-  await until(async () => /timebase/i.test(await po.text("diffBody") + await po.text("diffSub")), "19 at another timebase the comparison says why it has no figures", 10000);
+  await until(async () => /timebase/i.test(await po.text("diffBody")), "19 at another timebase the comparison says why it has no figures", 10000);
   await page.evaluate(() => send("tdiv", 500e-6));
 
   // ---- 20 setups ----------------------------------------------------------------------------------------------------

@@ -7,7 +7,6 @@ package webtest
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -64,26 +63,6 @@ func (c client) json(method, path, body string, wantCode int) map[string]any {
 		c.t.Fatalf("%s %s: %v (%s)", method, path, err, rec.Body.String())
 	}
 	return out
-}
-
-// frame fetches /api/frame.bin and decodes its header, flags and payload.
-// TRLC-LINKS: REQ-DSO-163
-func (c client) frame(path string) (wire.FrameReply, byte, []byte) {
-	c.t.Helper()
-	rec := c.do(http.MethodGet, path, "")
-	b := rec.Body.Bytes()
-	if rec.Code != http.StatusOK || len(b) < 8 || b[0] != wire.BinMagic {
-		c.t.Fatalf("%s: status %d, %d bytes", path, rec.Code, len(b))
-	}
-	h := int(binary.LittleEndian.Uint32(b[4:8]))
-	if 8+h > len(b) {
-		c.t.Fatalf("%s: header of %d bytes overruns %d", path, h, len(b))
-	}
-	var rep wire.FrameReply
-	if err := json.Unmarshal(b[8:8+h], &rep); err != nil {
-		c.t.Fatalf("%s: header: %v", path, err)
-	}
-	return rep, b[1], b[8+h:]
 }
 
 // Run checks the server over the scope newScope makes (a fresh one each
@@ -147,16 +126,12 @@ func checkPages(t *testing.T, c client, _ webserver.Scope) {
 // checkClaim checks that a superseded page's frame requests conflict and the
 // current epoch's are served.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
-func checkClaim(t *testing.T, c client, sc webserver.Scope) {
+func checkClaim(t *testing.T, c client, _ webserver.Scope) {
 	t.Helper()
 	out := c.json(http.MethodGet, "/api/claim", "", http.StatusOK)
 	epoch, _ := out["epoch"].(float64)
 	if rec := c.do(http.MethodGet, fmt.Sprintf("/api/frame.bin?epoch=%d&cols=64", uint64(epoch)-1), ""); rec.Code != http.StatusConflict {
 		t.Fatalf("a superseded page: %d", rec.Code)
-	}
-	if _, only := sc.Frames().(webserver.V2Only); only {
-		c.frame2(fmt.Sprintf("/api/frame.bin?epoch=%d&cols=64&v=2", uint64(epoch)))
-		return
 	}
 	c.frame(fmt.Sprintf("/api/frame.bin?epoch=%d&cols=64", uint64(epoch)))
 }
@@ -187,35 +162,39 @@ func checkSet(t *testing.T, c client, _ webserver.Scope) {
 	}
 }
 
-// checkFrames checks v1 frames: a native frame's payload size, a held frame
-// unchanged, raw frames, and clamped column counts; a scope v1 cannot carry
-// serves those requests in v2.
+// checkFrames checks the frames: a native frame's segments fill its columns,
+// a held frame is unchanged (or a newer one), raw frames are raw, and column
+// counts are clamped.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
-func checkFrames(t *testing.T, c client, sc webserver.Scope) {
+func checkFrames(t *testing.T, c client, _ webserver.Scope) {
 	t.Helper()
-	if _, only := sc.Frames().(webserver.V2Only); only {
-		for _, p := range []string{"/api/frame.bin?cols=100", "/api/frame.bin?raw=1"} {
-			c.frame2(p) // served in v2, which its magic says
-		}
-		return
-	}
-	rep, flags, pay := c.frame("/api/frame.bin?cols=100")
-	if rep.Seq == 0 || flags&wire.FlagUnchanged != 0 {
+	h := c.frame("/api/frame.bin?cols=100")
+	if h.Seq == 0 || h.Unchanged {
 		t.Skip("the scope has published no frame")
 	}
-	if flags&(wire.FlagEnv|wire.FlagDeep|wire.FlagEmpty|wire.FlagPrecision) == 0 && len(pay) != 2*(rep.Cols-rep.Head-rep.Tail) {
-		t.Fatalf("a native frame of %d columns carries %d bytes", rep.Cols, len(pay))
+	if len(h.Traces) == 0 {
+		t.Fatalf("a frame without traces")
+	}
+	for _, tr := range h.Traces {
+		if tr.Scale.CodesPerDiv <= 0 || tr.Scale.PerCodeV <= 0 {
+			t.Fatalf("channel %d scale %+v", tr.Ch, tr.Scale)
+		}
+		for _, s := range h.Segs {
+			if s.Ch == tr.Ch && s.Role == wire.RoleCodes && s.N != h.Cols-tr.Head-tr.Tail {
+				t.Fatalf("channel %d carries %d words of %d columns, head %d tail %d", tr.Ch, s.N, h.Cols, tr.Head, tr.Tail)
+			}
+		}
 	}
 	// a running scope may have published a newer frame since: that one, or
 	// the frame held as unchanged
-	if again, flags, pay := c.frame(fmt.Sprintf("/api/frame.bin?cols=100&since=%d", rep.Seq)); again.Seq <= rep.Seq && (!again.Unchanged || flags&wire.FlagUnchanged == 0 || len(pay) != 0) {
-		t.Fatalf("the frame held: %+v flags %#x", again, flags)
+	if again := c.frame("/api/frame.bin?cols=100&since=" + jsonUint(h.Seq)); again.Seq <= h.Seq && (!again.Unchanged || len(again.Segs) != 0) {
+		t.Fatalf("the frame held: %+v", again)
 	}
-	if _, flags, _ := c.frame("/api/frame.bin?raw=1"); flags&wire.FlagRaw == 0 {
-		t.Fatalf("raw: flags %#x", flags)
+	if raw := c.frame("/api/frame.bin?raw=1"); !raw.Unchanged && (!raw.Raw || len(raw.Segs) == 0 || raw.Segs[0].Role != wire.RoleRaw) {
+		t.Fatalf("raw: %+v", raw)
 	}
 	for _, cols := range []string{"1", "99999", "x"} {
-		if r, _, _ := c.frame("/api/frame.bin?cols=" + cols); r.Cols != 0 && (r.Cols < 64 || r.Cols > 4096) && r.Depth == 0 {
+		if r := c.frame("/api/frame.bin?cols=" + cols); r.Cols != 0 && (r.Cols < 64 || r.Cols > 4096) && r.Depth == 0 {
 			t.Fatalf("cols=%s: %d columns", cols, r.Cols)
 		}
 	}
@@ -318,7 +297,7 @@ func checkParts(t *testing.T, c client, sc webserver.Scope) {
 		}
 	}
 	if _, ok := sc.Masks(); ok {
-		if out := c.json(http.MethodPost, "/api/mask", `{"lo":[]}`, http.StatusOK); out["ok"] != true || out["cleared"] != true {
+		if out := c.json(http.MethodPost, "/api/mask", `{"win":0}`, http.StatusOK); out["ok"] != true || out["cleared"] != true {
 			t.Fatalf("mask clear: %v", out)
 		}
 		c.json(http.MethodGet, "/api/maskfail?i=999", "", http.StatusOK)

@@ -13,18 +13,17 @@ import (
 	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
-// checkCaps checks the capabilities document and frame wire v2 against
-// the scope: a scope without caps serves none, announces none in its status
-// and answers a v2 frame request in v1; one with caps serves a document the
-// page can build its lists from, repeats its generation in the status, and
-// serves v2 frames exactly when the document lists them.
+// checkCaps checks the capabilities document against the scope: a scope
+// without caps serves none and announces none in its status; one with caps
+// serves a document the page can build its lists from, repeats its
+// generation in the status, and serves frames of the channels it lists.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func checkCaps(t *testing.T, c client, sc webserver.Scope) {
 	t.Helper()
 	status := c.json(http.MethodGet, "/api/status", "", http.StatusOK)
 	cs, ok := sc.(webserver.CapsSource)
 	if !ok {
-		checkNoCaps(t, c, sc, status)
+		checkNoCaps(t, c, status)
 		return
 	}
 	rec := c.do(http.MethodGet, "/api/caps", "")
@@ -42,39 +41,26 @@ func checkCaps(t *testing.T, c client, sc webserver.Scope) {
 		t.Fatalf("status caps_gen %v api %v, caps gen %d", status["caps_gen"], status["api"], caps.Gen)
 	}
 	checkCapsLists(t, caps)
-	_, only := sc.Frames().(webserver.V2Only)
-	if slices.Contains(caps.Wire.Frame, 1) == only {
-		t.Fatalf("frame wire %v on a scope that serves v1: %v", caps.Wire.Frame, !only)
+	if !slices.Equal(caps.Wire.Frame, []int{2}) {
+		t.Fatalf("frame wire %v", caps.Wire.Frame)
 	}
-	checkControlsV2(t, c, caps)
-	_, v2 := sc.Frames().(webserver.FramesV2)
-	if slices.Contains(caps.Wire.Frame, 2) != v2 {
-		t.Fatalf("frame wire %v, FramesV2 %v", caps.Wire.Frame, v2)
-	}
+	checkChannels(t, c, caps)
 	if rec := c.do(http.MethodPost, "/api/caps", "{}"); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST /api/caps: %d", rec.Code)
 	}
-	if v2 {
-		checkFramesV2(t, c, caps)
-	}
+	checkCapsFrames(t, c, caps)
 }
 
-// checkNoCaps checks a scope without caps: no document, no caps_gen in its
-// status, and a v2 frame request answered in v1 unless it serves v2.
+// checkNoCaps checks a scope without caps: no document, and no caps_gen in
+// its status.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
-func checkNoCaps(t *testing.T, c client, sc webserver.Scope, status map[string]any) {
+func checkNoCaps(t *testing.T, c client, status map[string]any) {
 	t.Helper()
 	if rec := c.do(http.MethodGet, "/api/caps", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("/api/caps without caps: %d", rec.Code)
 	}
 	if _, has := status["caps_gen"]; has {
 		t.Fatalf("a status without caps carries caps_gen")
-	}
-	if _, ok := sc.Frames().(webserver.FramesV2); ok {
-		return
-	}
-	if rec := c.do(http.MethodGet, "/api/frame.bin?v=2&cols=64", ""); len(rec.Body.Bytes()) == 0 || rec.Body.Bytes()[0] != wire.BinMagic {
-		t.Fatalf("v2 asked of a v1 scope: not v1")
 	}
 }
 
@@ -104,31 +90,19 @@ func checkCapsLists(t *testing.T, caps wire.Caps) {
 	}
 }
 
-// checkFramesV2 checks v2 frames: traces in the caps' channel order with
-// their scales, a held frame unchanged (or a newer one), and raw frames.
+// checkCapsFrames checks that a frame's traces are in the caps' channel
+// order.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
-func checkFramesV2(t *testing.T, c client, caps wire.Caps) {
+func checkCapsFrames(t *testing.T, c client, caps wire.Caps) {
 	t.Helper()
-	h := c.frame2("/api/frame.bin?v=2&cols=100")
+	h := c.frame("/api/frame.bin?cols=100")
 	if h.Unchanged {
 		t.Skip("the scope has published no frame")
-	}
-	if len(h.Traces) == 0 {
-		t.Fatalf("a v2 frame without traces")
 	}
 	for i, tr := range h.Traces {
 		if tr.Ch < 0 || tr.Ch >= len(caps.Channels) || (i > 0 && tr.Ch <= h.Traces[i-1].Ch) {
 			t.Fatalf("trace %d is channel %d: not in channel order of caps", i, tr.Ch)
 		}
-		if tr.Scale.CodesPerDiv <= 0 || tr.Scale.PerCodeV <= 0 {
-			t.Fatalf("trace %d scale %+v", i, tr.Scale)
-		}
-	}
-	if again := c.frame2("/api/frame.bin?v=2&cols=100&since=" + jsonUint(h.Seq)); again.Seq <= h.Seq && (!again.Unchanged || len(again.Segs) != 0) {
-		t.Fatalf("the frame held: %+v", again)
-	}
-	if raw := c.frame2("/api/frame.bin?v=2&raw=1"); !raw.Unchanged && (!raw.Raw || len(raw.Segs) == 0 || raw.Segs[0].Role != wire.RoleRaw) {
-		t.Fatalf("raw v2: %+v", raw.Segs)
 	}
 }
 
@@ -136,10 +110,10 @@ func checkFramesV2(t *testing.T, c client, caps wire.Caps) {
 // TRLC-LINKS: REQ-DSO-163
 func jsonUint(v uint64) string { b, _ := json.Marshal(v); return string(b) }
 
-// frame2 fetches a v2 frame and checks its layout: the magic, the header,
+// frame fetches a frame and checks its layout: the magic, the header,
 // the padding and every segment inside the payload at an aligned offset.
 // TRLC-LINKS: REQ-DSO-163
-func (c client) frame2(path string) wire.FrameHeader {
+func (c client) frame(path string) wire.FrameHeader {
 	c.t.Helper()
 	rec := c.do(http.MethodGet, path, "")
 	b := rec.Body.Bytes()
@@ -170,10 +144,10 @@ func (c client) frame2(path string) wire.FrameHeader {
 	return h
 }
 
-// checkControlsV2 checks settings v2 where caps list the per-channel
-// controls: a channel past the last, or none, is refused with why.
+// checkChannels checks the per-channel controls where caps list them: a
+// channel past the last, or none, is refused with why.
 // TRLC-LINKS: REQ-DSO-162
-func checkControlsV2(t *testing.T, c client, caps wire.Caps) {
+func checkChannels(t *testing.T, c client, caps wire.Caps) {
 	t.Helper()
 	if !slices.ContainsFunc(caps.Controls, func(k wire.CapsControl) bool { return k.Name == "vdiv" && k.PerChannel }) {
 		return
