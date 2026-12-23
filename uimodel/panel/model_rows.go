@@ -1392,7 +1392,7 @@ func cmpRows() []*row {
 			help: "Store the screen as reference " + n + " and show it (COMPARE: the REF " + n + " row push), or delete it.",
 			acts: func(s *sv) []act {
 				return []act{
-					{id: "store", t: "Store now", undo: undoStore + n, run: func(c *Controller) error { return c.replaceRef(i) }},
+					{id: "store", t: "Store now", undo: undoStore + n, run: func(c *Controller) error { return c.storeRefAct(i) }},
 					{id: actClear, t: labelClear, dim: !s.refHas[i], undo: undoClear + n, run: func(c *Controller) error { return c.clearRefUndo(i) }},
 				}
 			},
@@ -1495,7 +1495,7 @@ func cmpRows() []*row {
 		id: "cmp.counters", label: "Counters", kind: wsview.Action, help: "Zero the pass/fail counts.",
 		acts: func(*sv) []act { return []act{{id: "reset", t: "Reset", run: (*Controller).resetMaskCounters}} },
 		status: func(s *sv) string {
-			return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) + maskSkipText(s)
+			return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) + maskSkipText(s) + notTesting(s)
 		},
 	}
 	depthOpts := func(*sv) []opt {

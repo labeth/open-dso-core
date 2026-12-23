@@ -608,12 +608,19 @@ func sheetHintsFor(sh *wsview.Sheet) (parts []string, menu string) {
 	return sheetHintParts[:], "Menu · close"
 }
 
+// SheetHints are the tool row's hints for sheet sh as it stands.
+// TRLC-LINKS: REQ-DSO-212
+func SheetHints(sh *wsview.Sheet) []string {
+	parts, _ := sheetHintsFor(sh)
+	return parts
+}
+
 var (
 	sheetPickHints = [...]string{"Adjust or Position · first byte", "Push Adjust · trigger on them", "S/DIV · tab (discards)"}
 	sheetActHints  = [...]string{"Adjust · choose row", "S/DIV · tab", "F1–F5 · run"}
 )
 
-var sheetHintParts = [...]string{"Adjust · row ⤓ edit", "Position · change ⤓ default", "S/DIV · tab", "F1–F5 · choose"}
+var sheetHintParts = [...]string{"Adjust · row ⤓ edit", "Position · change ⤓ centre trigger", "S/DIV · tab", "F1–F5 · choose"}
 
 // drawShellConfirm draws a review before a write: the resource and its
 // facts in the rows, the consequence in the help box, Cancel on F1 and the
