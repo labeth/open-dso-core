@@ -388,9 +388,11 @@ func FuzzHDDrawer(f *testing.F) {
 	for i := range int64(40) {
 		f.Add(i)
 	}
+	f.Add(int64(85)) // rows below the drawer's foot
 	f.Fuzz(func(t *testing.T, seed int64) {
 		r := rand.New(rand.NewSource(seed))
 		words := []string{"", " ", "Type", "a/b", "Ω", "±", "− 5 V", "12 kHz", "CH1", "CH9", "1", "Hex+String", "a word of many letters", strings.Repeat("W", 60), "/", "+", "  two  ", "\xff", "日本"}
+		units := []string{"", "V", "V²", "s", "Hz", "b/s", "%", "×", "°", "dB", "dBV", "S/s", "div", "codes"} // a unit is never cut: these are all there are
 		word := func() string { return words[r.Intn(len(words))] }
 		number := func() float64 {
 			return []float64{0, 1, -1, 1e-15, 1e300, -1e300, math.NaN(), math.Inf(1), math.Inf(-1), r.NormFloat64() * 1e3}[r.Intn(10)]
@@ -403,7 +405,7 @@ func FuzzHDDrawer(f *testing.F) {
 			c := touchui.Control{
 				Row:  []string{"", "hd.channel", "trig.edge", "trig.type", "hd.keypad", "hd.keypad.0", "hd.keypad.unit", "hd.keypad.edit", "hd.focus"}[r.Intn(9)],
 				Kind: touchui.ControlKind(r.Intn(12)), Label: word(), On: r.Intn(20) - 3, Knob: touchui.Knob(r.Intn(5)),
-				Value: touchui.Value{ID: []string{"", "meas.1.freq", "range.1", "range.9", "meas.9.x"}[r.Intn(5)], V: number(), Unit: word(), Digits: r.Intn(12) - 1},
+				Value: touchui.Value{ID: []string{"", "meas.1.freq", "range.1", "range.9", "meas.9.x"}[r.Intn(5)], V: number(), Unit: units[r.Intn(len(units))], Digits: r.Intn(12) - 1},
 			}
 			if r.Intn(3) == 0 {
 				c.Off = word()

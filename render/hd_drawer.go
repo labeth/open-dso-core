@@ -64,6 +64,9 @@ func (d *HD) drawer() {
 	for i := range min(len(w.Rows), touchui.DrawerRows) {
 		ct := &w.Rows[i]
 		h := ct.Height() * touchui.DrawerRowH
+		if y+h > r.Max.Y { // more rows than a drawer has: the panel does not make them
+			return
+		}
 		d.control(ct, image.Rect(r.Min.X, y, r.Max.X, y+h))
 		y += h
 	}
