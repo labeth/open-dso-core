@@ -110,14 +110,14 @@ func pinCases() []pinCase {
 	}
 	ac, gnd := pinScales{cpl: [2]int{1, 0}}, pinScales{cpl: [2]int{2, 1}, inv: [2]bool{true, true}}
 	return []pinCase{
-		{"native", "since=1&full=1", pinFrame(4000, native), pinScales{}, "c6b81080c476be38"},
-		{"native ac", "since=1&full=1", pinFrame(4000, native), ac, "906644d2a790beb7"},
-		{"native, the frames' scales", "since=1&full=1", pinFrame(3000, native), nil, "30fe6ce65d860e69"},
-		{"short, not full", "since=1", pinFrame(300, deep), pinScales{}, "b3fb45004faea217"},
-		{"deep", "since=1&full=1", pinFrame(20480, deep), pinScales{}, "39406b093b16eccb"},
+		{"native", "since=1&full=1", pinFrame(4000, native), pinScales{}, "793da2d9d11983d8"},
+		{"native ac", "since=1&full=1", pinFrame(4000, native), ac, "0a88c05ed70395fd"},
+		{"native, the frames' scales", "since=1&full=1", pinFrame(3000, native), nil, "175a30604ee72f2e"},
+		{"short, not full", "since=1", pinFrame(300, deep), pinScales{}, "8624b965d417ad3a"},
+		{"deep", "since=1&full=1", pinFrame(20480, deep), pinScales{}, "5c7ae03da1dc00a4"},
 		{"deep gnd ac inverted", "since=1&full=1", pinFrame(6144, deep), gnd, "77a17ae25f7de3aa"},
-		{"precision", "since=1&full=1", pinFrame(20480, nil), pinScales{}, "87971676e705a31b"},
-		{"precision ac", "since=1&full=1", pinFrame(6144, nil), ac, "5d6a8af62022c603"},
+		{"precision", "since=1&full=1", pinFrame(20480, nil), pinScales{}, "53ded95c43db3066"},
+		{"precision ac", "since=1&full=1", pinFrame(6144, nil), ac, "68d6c4559576f27f"},
 		{"precision gnd ac inverted", "since=1&full=1", pinFrame(6144, nil), gnd, "dfe00591edd5713a"},
 		{"envelope", "since=1&full=1", pinFrame(2048, envelope), pinScales{}, "bba9c1d5fea48172"},
 		{"peaks, held, zoomed", "since=1&full=1", pinFrame(2048, peaks), ac, "e3bacf20ad533254"},
@@ -157,8 +157,9 @@ func (c pinCase) get(tb testing.TB, h http.Handler, v string) []byte {
 // The reply bytes of a two-channel scope, in both frame wires, are those it
 // served before the frame path reused its storage; whatever frame that
 // storage held last, and with requests for other frames under way. (Pinned
-// anew since for the widths of a period's own cycles, four cases: nothing
-// else in them moved.)
+// anew since for the widths of a period's own cycles, four cases, and
+// for the limits of an edge too few samples lie on, seven: nothing else in
+// them moved.)
 // TRLC-LINKS: REQ-DSO-163
 func TestFrameBytesPinned(t *testing.T) {
 	cases := pinCases()

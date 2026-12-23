@@ -46,7 +46,7 @@ type CaptureFile struct {
 	Reported Snapshot `json:"reported"`
 	// Redefined names the measurements (as measure.Result's fields) and
 	// the other fields (whole: "packets") this software takes otherwise
-	// than the scope's did: what the scope reported
+	// than the scope's did, or did not have: what the scope reported
 	// of them stands above, and is not compared. A new capture has none.
 	Redefined []string `json:"redefined,omitempty"`
 }
@@ -377,7 +377,7 @@ func (f *CaptureFile) Mismatches(got Snapshot) []string {
 		}
 	}
 	for k := range got {
-		if _, ok := f.Reported[k]; !ok && strings.HasPrefix(k, "fmeas.") {
+		if _, ok := f.Reported[k]; !ok && strings.HasPrefix(k, "fmeas.") && !slices.Contains(f.Redefined, k[strings.LastIndexByte(k, '.')+1:]) {
 			out = append(out, fmt.Sprintf("%s: not reported, replayed %s", k, got[k].text()))
 		}
 	}
