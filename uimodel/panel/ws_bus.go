@@ -933,7 +933,7 @@ func (c *Controller) envelopeRuns(wait bool, accept func(*sample.Frame, bool) bo
 				runs[ch], busy[ch] = decode.EnvelopeRun(f.Codes8(ch)[:f.Len()], f.SampleS)
 			}
 		})
-		if seen || !wait || c.detectSync || !c.now().Before(end) {
+		if seen || !wait || c.detectSync || c.ending() || !c.now().Before(end) {
 			return runs, busy, seen
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -1237,9 +1237,12 @@ const fewUARTBytes = 16
 // AUTO's own: BUS entry's search on a front end Default setup left unfitted
 // found nothing in nine seconds, and AUTO waited for it before fitting the
 // vertical - also when it began just after the press. Read by the search
-// itself (under searchMu).
+// itself (under searchMu). The scope stopping drops every search.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func (c *Controller) searchDropped() bool {
+	if c.ending() {
+		return true
+	}
 	if c.searchOwn {
 		return false
 	}
@@ -1710,7 +1713,7 @@ func (c *Controller) offPanel(fn func()) {
 		fn()
 		return
 	}
-	go fn()
+	c.job(fn)
 }
 
 // foundBusNote sets up the bus a detection found (res, read at sampleS,
@@ -1809,7 +1812,7 @@ func (c *Controller) autoDecode() {
 		c.runDetect()
 		return
 	}
-	go c.runDetect()
+	c.job(c.runDetect)
 }
 
 // detectWait bounds how long BUS's auto-detect waits for a sampled frame.

@@ -16,6 +16,7 @@ import (
 	"github.com/labeth/open-dso-core/hal/simboard"
 	"github.com/labeth/open-dso-core/scopeapp"
 	"github.com/labeth/open-dso-core/simdemo"
+	"github.com/labeth/open-dso-core/simdemo/demotest"
 )
 
 // fixture is the test scope's profile and demo file.
@@ -65,11 +66,7 @@ func startDemo(t *testing.T) *demoServer {
 			s.present++
 		},
 	}
-	b, env, err := simdemo.Start(t.Context(), profileYAML, d, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.b, s.env = b, env
+	s.b, s.env = demotest.Start(t, profileYAML, d, o)
 	mux := http.NewServeMux()
 	mux.Handle("/demo/", simdemo.SiteHandler("/demo/", simdemo.Mode{Mode: "native", UI: "/"}, profileYAML, demoJSON))
 	mux.Handle("/", web)

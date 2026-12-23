@@ -21,6 +21,7 @@ import (
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/simdemo"
+	"github.com/labeth/open-dso-core/simdemo/demotest"
 	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/webserver/wire"
 )
@@ -64,10 +65,7 @@ func TestAutoInBusSurvey(t *testing.T) {
 			t.Logf(f, a...)
 		}
 	}, Version: "test", Serve: func(h http.Handler) { web = h }}
-	b, _, err := simdemo.Start(t.Context(), profileYAML, d, o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	b, _ := demotest.Start(t, profileYAML, d, o)
 	srv := httptest.NewServer(web)
 	defer srv.Close()
 	nch := b.Signals().Inputs()

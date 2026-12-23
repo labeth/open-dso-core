@@ -74,7 +74,7 @@ func (c *Controller) startStream() {
 	current := func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		return c.streamGen == gen
+		return c.streamGen == gen && !c.ending()
 	}
 	queued := time.Now()
 	c.offPanel(func() {
@@ -108,7 +108,7 @@ func (c *Controller) startStream() {
 		// moment longer, before the stream is refused
 		for end := time.Now().Add(streamDecodeWait); !ok && time.Now().Before(end) && c.streaming() && current(); {
 			seq := c.frameSeq()
-			for next := time.Now().Add(400 * time.Millisecond); c.frameSeq() == seq && time.Now().Before(next); {
+			for next := time.Now().Add(400 * time.Millisecond); c.frameSeq() == seq && time.Now().Before(next) && current(); {
 				time.Sleep(20 * time.Millisecond)
 			}
 			res, sampleS, ok = c.decodeOnScreen()

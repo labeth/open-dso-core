@@ -309,7 +309,7 @@ func (c *Controller) printScreen() {
 		c.toast("Print unavailable: this scope has no USB screenshot", 3*time.Second)
 		return
 	}
-	go func() {
+	c.job(func() {
 		name, err := fn()
 		if err != nil {
 			c.logf("panel: print: %v", err)
@@ -317,5 +317,5 @@ func (c *Controller) printScreen() {
 			return
 		}
 		c.toast("Print · screenshot saved to USB · "+name, 3*time.Second)
-	}()
+	})
 }

@@ -251,9 +251,12 @@ func TestNativeDemoSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	ended := make(chan struct{})
+	defer func() { cancel(); <-ended }() // nothing of the demo runs under a later test
 	var web http.Handler
-	if _, _, err := simdemo.Start(ctx, profileYAML, d, simdemo.Options{Version: "test", Serve: func(h http.Handler) { web = h }}); err != nil {
+	if _, _, err := simdemo.Start(ctx, profileYAML, d, simdemo.Options{
+		Version: "test", Serve: func(h http.Handler) { web = h }, Ended: func() { close(ended) },
+	}); err != nil {
 		t.Fatal(err)
 	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")

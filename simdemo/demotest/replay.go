@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labeth/open-dso-core/hal/simboard"
+	"github.com/labeth/open-dso-core/scopeapp"
 	"github.com/labeth/open-dso-core/session"
 	"github.com/labeth/open-dso-core/simdemo"
 )
@@ -137,6 +139,23 @@ func make1(ctx context.Context, t *testing.T, c *session.Client, dir string, r R
 	}
 }
 
+// Start runs a demo until the test ends: the test's end waits for the
+// demo's, so nothing of it logs, draws or searches under a later test.
+// TRLC-LINKS: REQ-DSO-295, REQ-DSO-298
+func Start(t *testing.T, profileYAML []byte, d simdemo.Demo, o simdemo.Options) (*simboard.Board, *scopeapp.Env) {
+	t.Helper()
+	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
+	ended := make(chan struct{})
+	o.Ended = func() { close(ended) }
+	b, env, err := simdemo.Start(ctx, profileYAML, d, o)
+	t.Cleanup(func() { stop(); <-ended })
+	if err != nil {
+		stop()
+		t.Fatal(err)
+	}
+	return b, env
+}
+
 // startDemo runs the native demo of a scope's files until the test ends
 // and returns a client of its web API.
 // TRLC-LINKS: REQ-DSO-298
@@ -146,13 +165,9 @@ func startDemo(t *testing.T, profileYAML, demoJSON []byte) *session.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	var h http.Handler
-	if _, _, err := simdemo.Start(ctx, profileYAML, d, simdemo.Options{Logf: func(string, ...any) {}, Version: "test", Serve: func(x http.Handler) { h = x }}); err != nil {
-		cancel()
-		t.Fatal(err)
-	}
+	Start(t, profileYAML, d, simdemo.Options{Version: "test", Serve: func(x http.Handler) { h = x }})
 	srv := httptest.NewServer(h)
-	t.Cleanup(func() { srv.Close(); cancel() })
+	t.Cleanup(srv.Close)
 	return session.NewClient(srv.URL)
 }
