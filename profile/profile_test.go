@@ -2,6 +2,7 @@ package profile
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -331,5 +332,26 @@ func TestAbsentReasons(t *testing.T) {
 	}
 	if got := p.AbsentReason("generator"); got != "this scope has no generator" {
 		t.Errorf("generator reason %q", got)
+	}
+}
+
+// A profile may say why its readout places no screen window. That is none of
+// the features the panel explains: a board with the reader gives no reason.
+// TRLC-LINKS: REQ-DSO-1002, REQ-DSO-1003
+func TestTheScreenWindowIsNoFeatureOfThePanel(t *testing.T) {
+	if slices.Contains(hal.Features, hal.PartScreenWindow) {
+		t.Errorf("%s is among the panel's features %v", hal.PartScreenWindow, hal.Features)
+	}
+	const reason = `logic-probe: "no digital input on this model"`
+	text := doc(oneVariant)
+	if !strings.Contains(text, reason) {
+		t.Fatalf("the test profile has no %q", reason)
+	}
+	p, err := Load([]byte(strings.Replace(text, reason, hal.PartScreenWindow+": reads all of it", 1)), hal.Identity{Model: "SDS1102CML+"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Absent[hal.PartScreenWindow]; got != "reads all of it" {
+		t.Errorf("reason %q", got)
 	}
 }

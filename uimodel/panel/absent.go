@@ -106,6 +106,7 @@ func acqInfoRows(s *sv, g geom) []wsview.Row {
 // Words the panel's keys and knob jobs share.
 const (
 	labelUnavailable = "Unavailable"
+	labelUndo        = "Undo"
 	labelCancel      = "Cancel"
 	jobNone          = "no job here"
 	ctlAdjustPush    = "Adjust push"

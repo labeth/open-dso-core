@@ -141,7 +141,7 @@ func soundRows() []*row {
 		acts: func(*sv) []act {
 			return []act{
 				{id: "take", t: "Take", run: func(c *Controller) error { return c.snd.action("voct_capture") }},
-				{id: "undo", t: "Undo", run: func(c *Controller) error { return c.snd.action("voct_undo") }},
+				{id: "undo", t: labelUndo, run: func(c *Controller) error { return c.snd.action("voct_undo") }},
 				{id: actClear, t: labelClear, run: func(c *Controller) error { return c.snd.action("voct_clear") }},
 			}
 		},

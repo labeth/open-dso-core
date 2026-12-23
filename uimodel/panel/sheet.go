@@ -318,7 +318,7 @@ func (c *Controller) rowKeys(s *sv, r *row) []fkey {
 			k := fkey{label: a.t, dim: a.dim, run: func() error { return a.run(c) }}
 			switch {
 			case c.undoOn(a.undo):
-				k.label, k.value, k.dim = "Undo", "as before", false
+				k.label, k.value, k.dim = labelUndo, "as before", false
 			case r.kind == wsview.Slot:
 				k.value = c.slotKeyValue(a.id, r.slot, s.slotUsed[r.slot])
 			}
@@ -348,7 +348,7 @@ func (c *Controller) sheetPressF(i int) {
 	}
 	k := keys[i]
 	r := curRow(&s.ui)
-	if k.label != "Undo" && c.unusedRow(s, r) {
+	if k.label != labelUndo && c.unusedRow(s, r) {
 		return
 	}
 	c.mu.Lock()

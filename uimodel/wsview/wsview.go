@@ -6,7 +6,10 @@
 // builds it) and the LCD (which draws it) share one definition.
 package wsview
 
-import "github.com/labeth/open-dso-core/uimodel"
+import (
+	"github.com/labeth/open-dso-core/uimodel"
+	"github.com/labeth/open-dso-core/uimodel/touchui"
+)
 
 // WS identifies a workspace; F1..F5 select them in this order.
 type WS int
@@ -32,6 +35,26 @@ var (
 	Short = [Count]string{"Scope", "Bus", "FFT", "Meas", "Comp"}
 	IDs   = [Count]string{"scope", "bus", "spectrum", "measure", "compare"}
 )
+
+// Workspace is w as the touch layout counts it (touchui.State.Workspace); a
+// number that is no workspace is Scope.
+// TRLC-LINKS: REQ-DSO-401
+func (w WS) Workspace() touchui.Workspace {
+	if w < 0 || w >= Count {
+		return touchui.Scope
+	}
+	return touchui.Workspace(w)
+}
+
+// WSOf is the workspace w of the touch layout; a number that is no workspace
+// is Scope.
+// TRLC-LINKS: REQ-DSO-401
+func WSOf(w touchui.Workspace) WS {
+	if w >= Count {
+		return Scope
+	}
+	return WS(w)
+}
 
 // Col is a semantic colour; the LCD maps it to its generated palette.
 type Col uint8
@@ -104,6 +127,10 @@ type Layout struct {
 	// open their sheets, a touch bar at the bottom (Bar), and a sheet as a
 	// panel of touch-sized rows (render's touch geometry).
 	Touch bool
+	// HD is the touch layout with a drawer beside the plot (uimodel/touchui),
+	// which replaces Touch. It stays false until that layout is complete;
+	// nothing reads it before.
+	HD bool
 	// Focus (the non-touch frame): a Y-T plot takes the whole screen, the
 	// bars, the rail and the margins away, until it is switched off.
 	Focus bool

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +39,35 @@ const halDecodedEventsMax = 131072
 // halDecodedPushMax bounds the samples a line one decode takes: a decode's
 // working memory grows with its window.
 const halDecodedPushMax = 1 << 18
+
+// halDecodedPushEdges bounds the edges of a line one decode takes anew: a
+// decode's work and memory follow its edges, and a line far faster than the
+// stream was planned for packs a frame into every few samples (2^18 samples
+// of a square read as PWM decoded to 130,000 frames and 170 MB at once). The
+// owner's heartbeat beats after each piece. The SDS1000CML+'s bound.
+const halDecodedPushEdges = 1 << 13
+
+// halDecodedStepEdges bounds the edges of a line one step decodes, where
+// the most a step holds of a bus the stream resolves (halDecodedMinSamples a
+// feature) is some 130,000. What a denser line has more is left out and
+// marked.
+const halDecodedStepEdges = 32 * halDecodedPushEdges
+
+// halDecodedWindowMin and halDecodedWindowMax bound the edges of a line the
+// decoder's window may hold (windowEdges); a carrier the decoder reads the
+// envelope of (an RFID field) takes the most.
+const (
+	halDecodedWindowMin = 2 * halDecodedPushEdges
+	halDecodedWindowMax = 8 * halDecodedPushEdges
+)
+
+// halDecodedEdgeBand is the codes past the threshold a line must swing to
+// count as an edge: the least hysteresis any decoder slices with (a tenth of
+// the least swing it takes, 20 codes), so a decoder finds no more edges.
+const halDecodedEdgeBand = 2
+
+// halDecodedDense ends the mode of a stream that left parts out.
+const halDecodedDense = "; the line is faster than the bus set: parts are left out"
 
 // halDecodedMinSamples is the samples the shortest feature of a bus needs
 // for a decode of the stream: the SDS1000CML+'s gap-free rule
@@ -100,6 +130,9 @@ type halDecoded struct {
 	seqNext  uint64 // the board's sequence number of the next block
 	haveSeq  bool   // seqNext is known (a block since the board's stream started)
 	pushN    int
+	winMax   int  // the most edges of a line the decoder's window may hold
+	winEdges int  // at least the edges of a line it holds
+	dense    bool // the window held more: it was not decoded
 	pendA    []uint8
 	pendB    []uint8
 	bLo, bHi uint8
@@ -533,19 +566,126 @@ func (s *halDecoded) newDecoder() {
 	s.dec.SetSubframes(s.name == "spdif")
 	s.dec.SetLead(int(decode.StreamLead(s.name, float64(s.p.Baud)) / s.sampleS))
 	s.base = s.next
+	s.winMax, s.winEdges, s.dense = s.windowEdges(), 0, false
+}
+
+// windowEdges is the most edges of a line the decoder's window holds of a
+// bus the stream was planned for: one a shortest feature in the longest
+// window (decode.StreamDecoder: twice Max and the lead), and a piece more.
+// The window of a slow bus is long - seconds of Morse, a tenth of a second
+// of an encoder at rest - and each piece decodes all of it: a line that
+// fills it with more edges is not that bus.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
+func (s *halDecoded) windowEdges() int {
+	if !decode.StreamBitsLine(s.name) {
+		return halDecodedWindowMax
+	}
+	window := 2*max(s.longest+s.quiet, 4*s.quiet) + decode.StreamLead(s.name, float64(s.p.Baud))
+	return int(min(max(window/s.feature+halDecodedPushEdges, halDecodedWindowMin), halDecodedWindowMax))
+}
+
+// params is the request's settings with line B's learned level.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func (s *halDecoded) params() SerialParams {
+	p := s.p
+	if !p.HaveThrB && s.bSeen && int(s.bHi)-int(s.bLo) >= 24 {
+		p.ThresholdB, p.HaveThrB = (float64(s.bLo)+float64(s.bHi))/2, true
+	}
+	return p
 }
 
 // decodeFunc is the registry decoder at the stream's sample time and the
-// request's settings, with line B's learned level.
+// request's settings. A window with more edges than the bus can have
+// (winMax) is not decoded, only marked (dense).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 func (s *halDecoded) decodeFunc() func(a, b []uint8) decode.Result {
 	return func(a, b []uint8) decode.Result {
-		p := s.p
-		if !p.HaveThrB && s.bSeen && int(s.bHi)-int(s.bLo) >= 24 {
-			p.ThresholdB, p.HaveThrB = (float64(s.bLo)+float64(s.bHi))/2, true
+		p := s.params()
+		if s.winEdges > s.winMax { // counted anew: frames handed out took theirs along
+			_, s.winEdges = edgesCut(a, p.Threshold, len(a))
+			_, eb := edgesCut(b, p.ThresholdB, len(b))
+			s.winEdges = max(s.winEdges, eb)
+			if s.dense = s.winEdges > s.winMax; s.dense {
+				return decode.Result{}
+			}
 		}
 		return s.decoder.Decode(a, b, s.sampleS, p)
 	}
+}
+
+// levelTrack follows a line's level across a threshold.
+type levelTrack struct {
+	up, down int // the codes it rises at and falls at
+	high     bool
+}
+
+// trackLevel is the level of a line that starts with code first, sliced at
+// thr (halDecodedEdgeBand either side).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func trackLevel(first uint8, thr float64) levelTrack {
+	return levelTrack{
+		up: int(math.Ceil(thr + halDecodedEdgeBand)), down: int(math.Floor(thr - halDecodedEdgeBand)),
+		high: float64(first) >= thr,
+	}
+}
+
+// edge takes the line's next code and reports whether its level changed.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func (l *levelTrack) edge(v uint8) bool {
+	if (l.high && int(v) > l.down) || (!l.high && int(v) < l.up) {
+		return false
+	}
+	l.high = !l.high
+	return true
+}
+
+// edgesCut is the end of codes' first samples with no more than most edges
+// across thr, and the edges they hold.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
+func edgesCut(codes []uint8, thr float64, most int) (end, edges int) {
+	if len(codes) == 0 {
+		return 0, 0
+	}
+	l := trackLevel(codes[0], thr)
+	for i, v := range codes {
+		if !l.edge(v) {
+			continue
+		}
+		if edges == most {
+			return i, edges
+		}
+		edges++
+	}
+	return len(codes), edges
+}
+
+// quietCut is quiet samples into the last stretch of as many or more without
+// an edge on either line (b nil for one), 0 when there is none.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
+func quietCut(a, b []uint8, p SerialParams, quiet int) int {
+	if len(a) == 0 {
+		return 0
+	}
+	la := trackLevel(a[0], p.Threshold)
+	var lb levelTrack
+	if b != nil {
+		lb = trackLevel(b[0], p.ThresholdB)
+	}
+	cut, last := 0, 0
+	for i, v := range a {
+		moved := la.edge(v)
+		if b != nil && lb.edge(b[i]) {
+			moved = true
+		}
+		if !moved {
+			continue
+		}
+		if i-last >= quiet {
+			cut = last + quiet
+		}
+		last = i
+	}
+	return cut
 }
 
 // decodedRun starts the board's stream of the committed state's channels
@@ -647,13 +787,16 @@ func (c *HALCycle) decodedBlock(b hal.StreamBlock) {
 			return
 		}
 		c.decodedPush(true)
+		if !s.active {
+			return // the transcript ended in the decode of what came before
+		}
 		c.decodedTiming(b.SampleS)
 		s.gap = true
 	}
 	if jump := s.haveSeq && b.First > s.seqNext; s.gap || jump {
 		c.decodedPush(true)
 		if !s.active {
-			return // the stop value came in the decode before the gap
+			return // the transcript ended in the decode before the gap
 		}
 		if s.next > 0 {
 			s.addEvent(decodedlines.Event{Kind: decodedlines.EventLoss, Sample: s.ord(s.next)})
@@ -709,11 +852,13 @@ func (s *halDecoded) learnB(b []uint8) {
 }
 
 // decodedPush decodes the queued samples (flush: and closes the frames
-// the decoder still holds, the stream ending or a gap coming).
-// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+// the decoder still holds, the stream ending or a gap coming), in pieces
+// bounded in samples and edges with a heartbeat after each. A transcript
+// that overflowed ends the stream: nothing decoded after it would be read.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func (c *HALCycle) decodedPush(flush bool) {
 	s := &c.dec
-	if s.dec == nil {
+	if s.dec == nil || !s.active {
 		return
 	}
 	a := s.pendA
@@ -722,21 +867,92 @@ func (c *HALCycle) decodedPush(flush bool) {
 		b = s.pendB
 	}
 	s.pendA, s.pendB = s.pendA[:0], s.pendB[:0]
-	for len(a) > 0 {
-		n := min(len(a), halDecodedPushMax)
+	for held := 0; len(a) > 0; {
+		if held >= halDecodedStepEdges {
+			s.leaveOut(len(a))
+			break
+		}
+		n, edges := s.piece(a, b)
+		held += edges
 		var bn []uint8
 		if b != nil {
 			bn, b = b[:n], b[n:]
 		}
 		frames := s.dec.Push(a[:n], bn)
 		a = a[n:]
-		if s.emit(frames) {
-			c.decodedEnd(nil)
+		if s.dense {
+			s.leaveOut(0)
+		}
+		if c.decodedOver(s.emit(frames)) {
 			return
 		}
 	}
-	if flush && s.emit(s.dec.Flush()) {
-		c.decodedEnd(nil)
+	if flush {
+		frames := s.dec.Flush()
+		s.winEdges, s.dense = 0, false
+		c.decodedOver(s.emit(frames))
+	}
+}
+
+// decodedOver ends a piece: it beats the owner's heartbeat (a decode done is
+// progress, the next can take as long) and ends the stream when the
+// transcript is over, on the stop value (hit) or full.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-294, REQ-DSO-415
+func (c *HALCycle) decodedOver(hit bool) bool {
+	c.Beat()
+	if !hit && c.dec.err == nil {
+		return false
+	}
+	if !hit {
+		c.cfg.Logf("decoded stream: ended: %v", c.dec.err)
+	}
+	c.decodedEnd(nil)
+	return true
+}
+
+// piece is the length of the next piece of the queued samples (b nil for
+// one line) and the edges of its busier line, which it counts into the
+// window's. A piece the edges bound ends where the lines last rested long
+// enough for every frame before to be handed out, if they did: a cut inside
+// a frame can cost it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
+func (s *halDecoded) piece(a, b []uint8) (n, edges int) {
+	p := s.params()
+	most := min(len(a), halDecodedPushMax)
+	count := func(n int) (int, int) {
+		n, edges := edgesCut(a[:n], p.Threshold, halDecodedPushEdges)
+		if b != nil {
+			var eb int
+			n, eb = edgesCut(b[:n], p.ThresholdB, halDecodedPushEdges)
+			edges = max(edges, eb)
+		}
+		return n, edges
+	}
+	n, edges = count(most)
+	if n < most {
+		var bn []uint8
+		if b != nil {
+			bn = b[:n]
+		}
+		if cut := quietCut(a[:n], bn, p, 2*int(s.quiet/s.sampleS)); cut > 0 {
+			n, edges = count(cut)
+		}
+	}
+	s.winEdges += edges + 1 // and the one between two pieces
+	return n, edges
+}
+
+// leaveOut lets go of the decoder's window and the n samples after it,
+// marks the loss in the transcript, and says so in the stream's mode.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
+func (s *halDecoded) leaveOut(n int) {
+	s.addEvent(decodedlines.Event{Kind: decodedlines.EventLoss, Sample: s.ord(s.base + s.dec.Next())})
+	s.dec.Skip(n)
+	s.winEdges, s.dense = 0, false
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !strings.HasSuffix(s.mode, halDecodedDense) {
+		s.mode += halDecodedDense
 	}
 }
 
@@ -752,6 +968,9 @@ func (s *halDecoded) ord(i uint64) uint64 {
 func (s *halDecoded) emit(frames []decode.StreamFrame) bool {
 	ord := func(i uint64) uint64 { return s.ord(s.base + i) }
 	for _, f := range frames {
+		if s.err != nil {
+			return false // the transcript overflowed: a value past its end stops nothing
+		}
 		s.addEvent(decodedlines.Event{Kind: decodedlines.EventStart, Sample: ord(f.I0), Value: decodedlines.StartNoteCode(streamFrameStart(f))})
 		hit := false
 		for _, sp := range f.Spans {
@@ -796,16 +1015,18 @@ func streamFrameStart(f decode.StreamFrame) string {
 	return ""
 }
 
-// addEvent queues one event.
+// addEvent queues one event. The one that finds the queue full becomes a
+// loss, the last the transcript takes, and err the reason.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 func (s *halDecoded) addEvent(ev decodedlines.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.events)-s.evHead >= halDecodedEventsMax {
-		if s.err == nil {
-			s.err = errors.New("decoded host buffer overflow; transcript incomplete")
+		if s.err != nil {
+			return
 		}
-		return
+		s.err = errors.New("decoded host buffer overflow; transcript incomplete")
+		ev = decodedlines.Event{Kind: decodedlines.EventLoss, Sample: ev.Sample}
 	}
 	if s.evHead > 0 && s.evHead >= len(s.events)/2 {
 		s.events = s.events[:copy(s.events, s.events[s.evHead:])]

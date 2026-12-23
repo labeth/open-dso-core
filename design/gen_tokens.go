@@ -1,13 +1,16 @@
 //go:build ignore
 
-// Generates the shared palette from tokens.json into two files, so a scope's
+// Generates the shared palette from tokens.json into three files, so a scope's
 // web UI and its display share one source of truth:
 //   - tokens.css      : the web :root custom properties, and what each skin
 //     changes under :root[data-skin="<name>"]
 //   - palette_gen.go  : Tokens and Skins, the same colours for displays
+//   - touch_gen.go    : what the touch layout lays over the skins (TouchColour);
+//     the other two do not have it
 //
 // Run: go generate ./design   (or: cd design && go run gen_tokens.go)
-// TestPaletteParity asserts both files match tokens.json.
+// TestPaletteParity and TestGeneratedFilesAreCurrent assert the files match
+// tokens.json.
 package main
 
 import (
@@ -16,6 +19,7 @@ import (
 	"go/format"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -31,6 +35,24 @@ type spec struct {
 			CVD    map[string]string `json:"cvd"`
 		} `json:"modes"`
 	} `json:"schemes"`
+	Touch touch `json:"touch"`
+}
+
+// touch is tokens.json's part for the touch layout: values for all skins, for
+// a scheme, for a skin. New explains the tokens that a skin does not have.
+type touch struct {
+	New     map[string]string            `json:"new"`
+	Tokens  map[string]string            `json:"tokens"`
+	Schemes map[string]map[string]string `json:"schemes"`
+	Skins   map[string]map[string]string `json:"skins"`
+}
+
+// skin is a skin's colours by token, and the touch layout's over them.
+type skin struct {
+	name                  string
+	scheme, mode          int
+	cvd                   bool
+	tokens, changes, over map[string]string
 }
 
 type choice struct {
@@ -54,6 +76,9 @@ func cssVars(css *strings.Builder, m map[string]string) {
 // three bytes a colour.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-322
 func packed(names []string, base, m map[string]string) string {
+	if len(names) == 0 {
+		return `""`
+	}
 	var b strings.Builder
 	for i, n := range names {
 		c, ok := m[n]
@@ -98,12 +123,6 @@ func main() {
 	must(json.Unmarshal(raw, &s))
 
 	// each scheme in each mode, then all of them with colour-blind traces
-	type skin struct {
-		name                  string
-		scheme, mode          int
-		cvd                   bool
-		tokens, changes, over map[string]string
-	}
 	var skins []skin
 	for _, cvd := range []bool{false, true} {
 		for i, sc := range s.Schemes {
@@ -189,8 +208,124 @@ func main() {
 	must(err)
 	must(os.WriteFile("palette_gen.go", formatted, 0o644))
 
-	fmt.Printf("generated tokens.css + palette_gen.go (%d tokens, %d skins)\n", len(s.Tokens), len(skins))
+	touchNames, err := writeTouch(&s, skins)
+	must(err)
+
+	fmt.Printf("generated tokens.css + palette_gen.go + touch_gen.go (%d tokens, %d skins, %d touch tokens)\n", len(s.Tokens), len(skins), touchNames)
 }
+
+// writeTouch writes touch_gen.go: the touch layout's tokens by name, and their
+// colours in each of skins. It reports how many tokens there are.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
+func writeTouch(s *spec, skins []skin) (int, error) {
+	if err := checkTouch(s, skins); err != nil {
+		return 0, err
+	}
+	all := map[string]string{}
+	maps.Copy(all, s.Touch.Tokens)
+	for _, m := range s.Touch.Skins {
+		maps.Copy(all, m)
+	}
+	names := sorted(all)
+
+	var g strings.Builder
+	g.WriteString("// Code generated from tokens.json by gen_tokens.go. DO NOT EDIT.\n\npackage design\n")
+	list(&g, "TouchTokenNames are the names, in order, of the tokens that the touch layout\n// lays over a skin (TouchColour).", "TouchTokenNames", names)
+	g.WriteString("\n// touchColours are their colours in each of Skins, three bytes a token.\nvar touchColours = [...]string{\n")
+	for i := range skins {
+		over, err := touchOver(s, &skins[i])
+		if err != nil {
+			return 0, err
+		}
+		fmt.Fprintf(&g, "\t%s, // %s\n", packed(names, skins[i].tokens, over), skins[i].name)
+	}
+	g.WriteString("}\n")
+	formatted, err := format.Source([]byte(g.String()))
+	if err != nil {
+		return 0, err
+	}
+	return len(names), os.WriteFile("touch_gen.go", formatted, 0o644)
+}
+
+// checkTouch finds what is misspelt in the touch part: a scheme or a skin that
+// is none, a token that is neither a skin's nor new, a new one without a value
+// for all skins.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
+func checkTouch(s *spec, skins []skin) error {
+	for n := range s.Touch.New {
+		if _, ok := s.Tokens[n]; ok {
+			return fmt.Errorf("touch: the skins have a token %q, it is not new", n)
+		}
+		if _, ok := s.Touch.Tokens[n]; !ok {
+			return fmt.Errorf("touch: the new token %q has no value in \"tokens\"", n)
+		}
+	}
+	known := func(where string, m map[string]string) error {
+		for _, n := range sorted(m) {
+			_, old := s.Tokens[n]
+			if _, isNew := s.Touch.New[n]; !old && !isNew {
+				return fmt.Errorf("touch %s: no token %q", where, n)
+			}
+		}
+		return nil
+	}
+	if err := known("tokens", s.Touch.Tokens); err != nil {
+		return err
+	}
+	for name, m := range s.Touch.Schemes {
+		if !slices.ContainsFunc(skins, func(k skin) bool { return s.Schemes[k.scheme].Name == name }) {
+			return fmt.Errorf("touch: no scheme %q", name)
+		}
+		if err := known("scheme "+name, m); err != nil {
+			return err
+		}
+	}
+	for name, m := range s.Touch.Skins {
+		if !slices.ContainsFunc(skins, func(k skin) bool { return k.name == name }) {
+			return fmt.Errorf("touch: no skin %q", name)
+		}
+		if err := known("skin "+name, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// touchOver is what the touch layout lays over sk: the values for all skins,
+// for its scheme, for the skin it wears its colour-blind traces on, and for
+// itself, the later over the earlier. A value that names a token is that
+// token's colour in the touch layout.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
+func touchOver(s *spec, sk *skin) (map[string]string, error) {
+	over := maps.Clone(s.Touch.Tokens)
+	maps.Copy(over, s.Touch.Schemes[s.Schemes[sk.scheme].Name])
+	maps.Copy(over, s.Touch.Skins[strings.TrimSuffix(sk.name, "-cvd")])
+	maps.Copy(over, s.Touch.Skins[sk.name])
+	out := map[string]string{}
+	for n := range over {
+		v := n
+		for range len(over) + 1 { // more steps than tokens go round in a circle
+			next, ok := over[v]
+			if !ok {
+				next, ok = sk.tokens[v]
+			}
+			if !ok {
+				return nil, fmt.Errorf("touch, skin %s, token %s: %q is neither a colour nor a token", sk.name, n, v)
+			}
+			if v = next; strings.HasPrefix(v, "#") {
+				break
+			}
+		}
+		if !hexColour.MatchString(v) {
+			return nil, fmt.Errorf("touch, skin %s, token %s: %q is no colour", sk.name, n, v)
+		}
+		out[n] = v
+	}
+	return out, nil
+}
+
+// hexColour is a colour as tokens.json writes it.
+var hexColour = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // TRLC-LINKS: REQ-DSO-021
 func must(err error) {
