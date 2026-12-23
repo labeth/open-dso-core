@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/labeth/open-dso-core/decode/synth"
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/render/rendertest"
@@ -176,9 +175,18 @@ func hdKnobs(v *touchui.View) {
 		v.Knobs.Set("fft.span", touchui.Horizontal)
 	case v.State.Zoom:
 		v.Knobs.Set("time.zoom", touchui.Horizontal)
+	case v.State.Workspace == touchui.Bus && v.Time.Zoomed.ID != "":
+		v.Knobs.Set("time.zoomed", touchui.Horizontal)
+		v.Knobs.Set("time.near", touchui.Horizontal)
 	default:
 		v.Knobs.Set("time.tdiv", touchui.Horizontal)
 		v.Knobs.Set("time.trig_pos", touchui.Horizontal)
+	}
+	if n := v.Bus.Chosen; n > 0 {
+		v.Knobs.Set(v.Bus.Rows[n-1].At.ID, touchui.Adjust)
+	}
+	if n := v.Measure.Chosen; n > 0 {
+		v.Knobs.Set(v.Measure.Rows[n-1].ID, touchui.Adjust)
 	}
 	for i := range v.Marks {
 		if v.Marks[i].Active {
@@ -307,21 +315,15 @@ func hdReference(v *touchui.View) {
 
 // ---- the bus ----
 
-// The bus record: its length, its rate, and where its last packet starts.
+// The bus record: its length, its rate, and where the trigger is before a bus
+// is set up.
 const (
 	hdBusN, hdBusRate = 25000, 5e6
 	hdBusStart        = 10099. / hdBusN
 )
 
 var hdBusFrame = sync.OnceValue(func() *sample.Frame {
-	p := synth.I2CBus(100e3, hdBusRate, []synth.I2CTransfer{
-		{Addr: 0x68, Data: []int{0}},
-		{Addr: 0x68, Read: true, Data: []int{0x42, 0x17, 0x09}},
-		{Addr: 0x50, Data: []int{0, 0x10}},
-		{Addr: 0x50, Read: true, Data: []int{0x12, 0x34, 0x56, 0x78}},
-		{Addr: 0x50, Data: []int{0, 0x20, 0xA5, 0x5A}},
-	}, []int{12, 12, 12, 12, 12})
-	line := [2][]uint8{p.A.Codes(), p.B.Codes()}
+	line := hdBusLines()
 	f := hdFrameOf(hdBusN, hdBusRate, [4]float64{2, 2, 1, 1}, [4]float64{.8, -3, 0, 0}, func(ch, i int) float64 {
 		if ch > 1 {
 			return 0
@@ -336,7 +338,7 @@ var hdBusFrame = sync.OnceValue(func() *sample.Frame {
 	return f
 })
 
-// bus is the Bus workspace; its list and lane are slice 12's.
+// bus is the Bus workspace, packet 5 chosen.
 // TRLC-LINKS: REQ-DSO-401
 func bus(change ...func(v *touchui.View)) (*touchui.View, *sample.Frame) {
 	v, f := *hdBuckView(), hdBusFrame()
@@ -354,10 +356,7 @@ func bus(change ...func(v *touchui.View)) (*touchui.View, *sample.Frame) {
 		k.Scale, k.Ground, k.Coupling, k.Probe = hdValue("ch"+n+".vdiv", 2, "V", 3), []float64{.8, -3}[ch], "DC", "10×"
 		k.Readings = [2]touchui.Value{hdNone("meas."+n+".freq", "Hz", "not periodic"), hdValue("meas."+n+".pkpk", 3.2, "V", 4)}
 	}
-	v.Bus = touchui.BusList{Protocol: "I²C", Total: 10, Errors: 1}
-	extra(touchui.Extra{ID: "bus", Title: "I²C", Colour: "bus", Values: [3]touchui.Labelled{
-		{Label: "Packets", Value: hdValue("bus.packets", 10, "", 9)}, {Label: "Errors", Value: hdValue("bus.errors", 1, "", 9)},
-	}})(&v)
+	hdList(5, 50e-6, false)(&v)
 	for _, c := range change {
 		c(&v)
 	}
@@ -368,15 +367,13 @@ func bus(change ...func(v *touchui.View)) (*touchui.View, *sample.Frame) {
 // hdNoBus is the Bus workspace before a bus is set up.
 // TRLC-LINKS: REQ-DSO-401
 func hdNoBus(v *touchui.View) {
-	v.State.Extra, v.Extra, v.Bus = false, touchui.Extra{}, touchui.BusList{Empty: "No bus is set up"}
+	v.State.Extra, v.Extra, v.Bus = false, touchui.Extra{}, touchui.BusList{Empty: "No bus is set up", Actions: []touchui.Control{{Kind: touchui.Action, Label: "Auto-detect"}}}
+	const delay = 235e-6
+	c := hdBusStart + delay*hdBusRate/hdBusN
+	v.Window, v.Trigger.At = [2]float64{c - .05, c + .05}, hdBusStart
+	v.Time.Zoomed, v.Time.Delay = touchui.Value{}, hdValue("time.trig_pos", delay, "s", 3)
 	v.Run = touchui.Run{State: touchui.Running, Note: "Triggered"}
 	v.Trigger.Type, v.Trigger.Icon, v.Trigger.Mode = "Edge", "edge.fall", "Auto"
-}
-
-// hdProto is a bus set up that has not heard anything yet.
-// TRLC-LINKS: REQ-DSO-401
-func hdProto(name string) func(v *touchui.View) {
-	return func(v *touchui.View) { v.Bus = touchui.BusList{Protocol: name} }
 }
 
 // hdSteps are the steps of picture 06.
@@ -538,12 +535,12 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	add("15_math")(buck(hdOnly(0, 1), hdMaths, open("math", "Math", "math", 1, 1)))
 	add("16_reference")(buck(hdOnly(0, 1), hdReference, open("reference", "Reference", "ref", 1, 1)))
 	add("17_bus")(bus())
-	add("18_bus_error")(bus(hdNotice(touchui.Notice{ID: "offer", Line1: "Trigger is set", Line2: "Tap to run and wait", Act: "run"})))
+	add("18_bus_error")(bus(hdList(6, 20e-6, false), hdNotice(touchui.Notice{ID: "offer", Line1: "Trigger is set", Line2: "Tap to run and wait", Act: "run"})))
 	add("19_bus_i2c")(bus(open("bus", "Bus", "bus", 1, 4)))
-	add("20_bus_spi")(bus(hdNoBus, hdProto("SPI"), open("bus", "Bus", "bus", 1, 4)))
-	add("21_bus_uart")(bus(hdNoBus, hdProto("UART"), open("bus", "Bus", "bus", 1, 4)))
+	add("20_bus_spi")(bus(hdNoPacket("SPI"), open("bus", "Bus", "bus", 1, 4)))
+	add("21_bus_uart")(bus(hdNoPacket("UART"), open("bus", "Bus", "bus", 1, 4)))
 	add("22_bus_none")(bus(hdNoBus, open("bus", "Bus", "bus", 1, 4)))
-	add("23_measure")(buck(work(touchui.Measure)))
+	add("23_measure")(buck(work(touchui.Measure), hdTable))
 	add("24_fft")(buck(hdMarker, open("fft", "FFT", "chosen", 1, 1)))
 	add("25_mask_none")(buck(hdOnly(0), hdMask(touchui.MaskNone, 0, 0), open("mask", "Mask", "chosen", 1, 2)))
 	add("26_mask_run")(buck(hdOnly(0), hdMask(touchui.MaskTesting, 12804, 0), open("mask", "Mask", "chosen", 1, 2)))
@@ -557,14 +554,15 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	add("34_busy")(buck(hdBusy))
 	add("35_error")(hdClipped())
 	add("36_channel2")(buck(ch1(2)))
-	add("37_measure_add")(buck(work(touchui.Measure), open("readings.1", "Readings", "c1", 1, 4)))
+	add("37_measure_add")(buck(work(touchui.Measure), hdTable, open("readings.1", "Readings", "c1", 1, 4)))
 	add("38_setups")(buck(open("setups", "Setups", "chosen", 1, 4)))
 	add("39_saved")(buck(hdNotice(touchui.Notice{ID: "saved", Line1: "Picture saved", Line2: "USB stick, SDS00012.png"})))
 	add("40_mask_build")(buck(hdOnly(0), hdMask(touchui.MaskBuilding, 0, 0), open("mask", "Mask", "chosen", 2, 2)))
-	add("41_errors_only")(bus(func(v *touchui.View) { v.Bus.ErrorsOnly = true }))
+	add("41_errors_only")(bus(hdList(6, 20e-6, true)))
 	add("42_cursors_rest")(buck(hdCursors, func(v *touchui.View) { v.Marks[1].Active = false }, tools("cursors", "Cursors")))
 	add("keypad_refused")(buck(hdPad(hdScalePad, "230V")))
 	add("trigger_2")(buck(trig(2)))
+	add("bus_long")(bus(hdLongList))
 	add("fallback_still")(buck(ch1(1), hdStill(false)))
 	add("fallback_still_panned")(buck(ch1(1), hdStill(true)))
 	add("fallback_squeezed")(buck(ch1(1), func(v *touchui.View) { v.State.Board = touchui.Board{FastTraces: true} }))

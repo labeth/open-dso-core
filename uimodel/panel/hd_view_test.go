@@ -790,7 +790,7 @@ func TestHDOneSourcePerReading(t *testing.T) {
 	v := r.put(toneFrame(""))
 	checkView(t, "measure", v)
 	all := values(v)
-	if n := len(all["meas.1.freq"]); n != 3 { // dock, table, drawer
+	if n := len(all["meas.1.freq"]); n != 4 { // dock, table, drawer, the mark on the trace
 		t.Errorf("CH1's frequency stands in %d places", n)
 	}
 	if x := all["meas.1.freq"][0]; math.Abs(x.V-1000) > 2 || x.Digits != 5 {

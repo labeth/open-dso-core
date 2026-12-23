@@ -50,7 +50,16 @@ type hdScreen struct {
 	notice   bool   // one stands
 	rowAt    []hdListPlace
 	steps    uint64 // which list of steps it shows
+
+	acts       [hdListKeys]string // the rows of the list's keys
+	match      hdMatch            // what the first of a packet's sets
+	errorsOnly bool
+	near       int     // the plot's window about the packet, a place in hdNearFactors; 0: the whole
+	pan        float64 // and where it is from the packet's middle
 }
+
+// hdListKeys is how many keys a list has at the most.
+const hdListKeys = 3
 
 // hdListPlace is a row of the list and the screen rows it covers.
 type hdListPlace struct {
@@ -83,6 +92,16 @@ func (s *hdScreen) fill(h *HD, v *touchui.View) {
 		}
 	}
 	s.rowAt, s.listed = s.rowAt[:0], s.listed[:0]
+	s.acts = [hdListKeys]string{}
+	for i, ct := range touchui.ListActions(v) {
+		if i < len(s.acts) {
+			s.acts[i] = ct.Row
+		}
+	}
+	s.match, s.errorsOnly, s.near, s.pan = h.draw.cache.bus.match, v.Bus.ErrorsOnly, 0, 0
+	if v.State.Workspace == touchui.Bus && v.Time.Zoomed.ID != "" {
+		s.near, s.pan = h.draw.cache.nearStep, h.draw.cache.nearPan
+	}
 	s.list(v)
 }
 
@@ -146,6 +165,8 @@ type hdPress struct {
 	drawer hdStop
 	ws     touchui.Workspace
 	steps  uint64
+	acts   [hdListKeys]string
+	match  hdMatch
 }
 
 // play acts on the recogniser's events.
@@ -185,7 +206,7 @@ func (h *HD) play() {
 // press notes what the button under the finger says.
 // TRLC-LINKS: REQ-DSO-406
 func (h *HD) press(id string) {
-	p := hdPress{id: id, drawer: hdStop{h.scr.drawer, h.scr.page}, ws: h.scr.state.Workspace, steps: h.scr.steps}
+	p := hdPress{id: id, drawer: hdStop{h.scr.drawer, h.scr.page}, ws: h.scr.state.Workspace, steps: h.scr.steps, acts: h.scr.acts, match: h.scr.match}
 	if _, n, _, ok := hdPart(id); ok {
 		p.seen = h.scr.rows[n]
 	}
@@ -287,7 +308,9 @@ func (h *HD) tap(e *gesture.Event) {
 	}
 	for ch := range maxChans {
 		if id == touchui.TargetsTrace[ch] || id == touchui.TargetsGround[ch] {
-			h.tapTrace(ch)
+			if id != touchui.TargetsTrace[ch] || !h.packetAt(e.At) { // on the trace of a packet: that
+				h.tapTrace(ch)
+			}
 			return
 		}
 	}
@@ -306,7 +329,7 @@ func (h *HD) tap(e *gesture.Event) {
 		return
 	}
 	if n, ok := hdNth(id, "act."); ok {
-		h.listAct(n - 1)
+		h.listAct(n-1, &p)
 		return
 	}
 	h.tapPlace(id, e)
@@ -317,7 +340,9 @@ func (h *HD) tap(e *gesture.Event) {
 func (h *HD) tapPlace(id string, e *gesture.Event) {
 	switch id {
 	case touchui.TargetPlot:
-		h.say(HDChange, "Tap twice for Focus", "or hold it for Tools here")
+		h.tapPlot(e.At)
+	case touchui.TargetLane:
+		h.tapLane(e.At)
 	case touchui.TargetList:
 		h.tapList(e.At.Y)
 	case touchui.TargetCut:
@@ -325,8 +350,7 @@ func (h *HD) tapPlace(id string, e *gesture.Event) {
 	case touchui.TargetClose:
 		h.closeDrawer()
 	case touchui.TargetErrors:
-		h.u.ErrorsOnly = !h.u.ErrorsOnly
-		h.say(HDChange, "Packets", choose(h.u.ErrorsOnly, "Errors only", "All"))
+		h.errorsOnly()
 	case touchui.TargetLess:
 		h.zoomBy(-1)
 	case touchui.TargetMore:
@@ -491,23 +515,36 @@ func (h *HD) tapList(y int) {
 	h.refuse("No row here", "")
 }
 
-// listAct runs a key of the list's header.
-// TRLC-LINKS: REQ-DSO-401
-func (h *HD) listAct(n int) {
+// listAct runs key n of the list, the one the finger landed on.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-413, REQ-DSO-414
+func (h *HD) listAct(n int, p *hdPress) {
 	v := h.look()
-	if n < 0 || n >= len(v.Measure.Actions) {
-		h.refuse("Not now", "")
+	l := touchui.ListActions(v)
+	i := -1
+	if n >= 0 && n < len(p.acts) && p.acts[n] != "" {
+		i = slices.IndexFunc(l, func(c touchui.Control) bool { return c.Row == p.acts[n] })
+	}
+	if i < 0 {
+		h.refuse("The list has changed", "Tap again")
 		return
 	}
-	if v.Measure.Actions[n].Row != hdRemoveMeas {
+	ct := &l[i]
+	switch {
+	case v.State.Workspace == touchui.Bus:
+		h.busAct(ct, p.match)
+	case ct.Off != "":
+		h.refuse(ct.Label, ct.Off)
+	case ct.Row == hdAddMeas:
+		h.open(hdReadDrawers[v.Selected])
+	case ct.Row != hdRemoveMeas:
 		h.act("meas.stats", 0)
-		return
-	}
-	id := v.Measure.Rows[v.Measure.Chosen-1].ID
-	for ch := range hdMeasIDs {
-		if p := slices.Index(hdMeasIDs[ch], id); p >= 0 {
-			h.reading(ch, p, false)
-			return
+	default:
+		id := v.Measure.Rows[v.Measure.Chosen-1].ID
+		for ch := range hdMeasIDs {
+			if k := slices.Index(hdMeasIDs[ch], id); k >= 0 {
+				h.reading(ch, k, false)
+				return
+			}
 		}
 	}
 }
@@ -604,6 +641,9 @@ func (h *HD) holdPlot(at image.Point) {
 // TRLC-LINKS: REQ-DSO-417
 func (h *HD) offered(act string) {
 	h.u.Withdraw(act)
+	if act == hdRunWait {
+		h.runAndWait()
+	}
 	if n, ok := hdNth(act, hdReplace); ok {
 		h.saveSetup(n)
 	}

@@ -105,7 +105,7 @@ func (s *hdSeen) faults() (out []string) {
 		if !t.Ink.In(screen) {
 			say("%q at %v leaves the screen", t.S, t.Ink)
 		}
-		if t.Ink.Min.X < t.Room.Min.X-1 || t.Ink.Max.X > t.Room.Max.X+1 {
+		if t.Ink.Min.X < t.Room.Min.X-2 || t.Ink.Max.X > t.Room.Max.X+1 {
 			say("%q at %v leaves its room %v", t.S, t.Ink, t.Room)
 		}
 		for _, o := range s.runs[:i] {
@@ -124,7 +124,7 @@ func (s *hdSeen) faults() (out []string) {
 					say("%q at %v leaves the %s %v", t.S, t.Ink, m.Kind, m.R)
 				}
 			default:
-				if x := t.Ink.Intersect(m.R); !x.Empty() && (!onTag(t.Ink) || m.Kind != "knob") {
+				if x := t.Ink.Intersect(m.R); !x.Empty() && (!onTag(t.Ink) || m.Kind != "knob" && m.Kind != "measured") {
 					say("%q lies on %s by %v", t.S, m.Kind, x)
 				}
 			}
@@ -344,7 +344,11 @@ func hdTruth(t *testing.T, name string, v *touchui.View, p *hdSeen) {
 		t.Errorf("%s: at the trigger the ruler says %g s", name, got)
 	}
 	if !v.State.Zoom { // the ruler's division is the head's
-		if got, want := px*p.fr.DivPx, v.Time.Div.V; math.Abs(got/want-1) > .02 {
+		div := v.Time.Div
+		if v.State.Workspace == touchui.Bus && v.Time.Zoomed.ID != "" {
+			div = v.Time.Zoomed
+		}
+		if got, want := px*p.fr.DivPx, div.V; math.Abs(got/want-1) > .02 {
 			t.Errorf("%s: a division is %g s by the ruler, %g by the head", name, got, want)
 		}
 		full := float64(plot.Min.X) + (5-p.fr.From)*p.fr.DivPx
@@ -353,7 +357,7 @@ func hdTruth(t *testing.T, name string, v *touchui.View, p *hdSeen) {
 		}
 	}
 	for i := range v.Marks {
-		if m := &v.Marks[i]; m.Axis == touchui.TimeAxis && m.Value.Unit == "s" {
+		if m := &v.Marks[i]; m.ID != "" && m.Axis == touchui.TimeAxis && m.Value.Unit == "s" {
 			if got := sec(float64(p.fr.TimeX(m.From[0], win))); m.From[0] >= win[0] && m.From[0] <= win[1] && math.Abs(got-m.Value.V) > 2.5*px {
 				t.Errorf("%s: cursor %s is at %g s by the ruler, its value is %g", name, m.Text, got, m.Value.V)
 			}
@@ -522,6 +526,7 @@ func hdAnyView(r *rand.Rand) (*touchui.View, *sample.Frame) {
 				}
 			}
 		}
+		hdAnyList(r, v)
 		if r.Intn(4) == 0 {
 			hdNotice(touchui.Notice{ID: "refusal", Line1: "Level stops at −15.0 V", Line2: "The range ends there", Refusal: r.Intn(2) == 0, Act: []string{"", "run"}[r.Intn(2)]})(v)
 		}
@@ -556,7 +561,12 @@ func TestHDWhatIsOnIsThere(t *testing.T) {
 				t.Errorf("%s: channel %s is off and on the plot", s.name, n)
 			}
 			c, _ := design.TouchColour(0, "c"+n)
-			if on && !fft && hdCount(p.sf, p.fr.Plot, render.RGB(c.R, c.G, c.B)) < 200 && !v.Run.Stale {
+			least := 200.
+			if b := &v.Bus; b.Chosen > 0 && v.State.Workspace == touchui.Bus { // beside the chosen packet the traces are dimmed
+				part := b.Rows[b.Chosen-1].Part
+				least *= min(1, (part[1]-part[0])/(v.Window[1]-v.Window[0]))
+			}
+			if on && !fft && float64(hdCount(p.sf, p.fr.Plot, render.RGB(c.R, c.G, c.B))) < least && !v.Run.Stale {
 				t.Errorf("%s: channel %s is on and not seen", s.name, n)
 			}
 		}

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/instrument"
@@ -53,6 +52,7 @@ type HDState struct {
 	Reference  int    // the reference the drawer shows, 0 or 1
 	Measure    string // the chosen row of the Measure workspace, a reading's id
 	ErrorsOnly bool   // Bus lists the packets with an error only
+	Near       hdNear // Bus's window about the chosen packet
 	// Places are the readings a channel's dock cell was given by hand, as
 	// numbers of measParams from 1; 0: the first ones chosen, else frequency
 	// and peak-peak.
@@ -65,6 +65,7 @@ type HDState struct {
 	dragged hdDragged
 	cache   hdCache
 	fill    hdFill
+	samples bool // a reading that the view shows needs the record's samples
 }
 
 // hdFill is one filling of the view: what it reads and what it fills.
@@ -105,11 +106,15 @@ type hdCache struct {
 	match     engine.SerialParams
 	matchText string
 	bus       hdBusRows
+	nearAt    [2]float64 // where the chosen packet was last, as parts of the record
+	nearStep  int        // the window about it, as it is shown: its width, and its place from the packet's middle
+	nearPan   float64
 	spec      hdLevels32
 	mask      hdMaskBand
 	bars      []hdBar
 	barsKey   frameKey
 	barsN     int
+	edges     hdEdges
 }
 
 // ---- notices ----
@@ -253,6 +258,7 @@ func hdTwoLines(t string) (a, b string) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-404, REQ-DSO-408, REQ-DSO-412, REQ-DSO-416, REQ-DSO-417
 func (c *Controller) HDView(v *touchui.View, u *HDState) {
 	v.Reset()
+	u.samples = false
 	s := c.snapLent()
 	defer s.release()
 	h := &u.fill
@@ -271,6 +277,7 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 	h.run()
 	h.trigger()
 	h.time()
+	h.busNow()
 	h.window()
 	v.Selected, v.Lit = h.selected(), u.lit
 	for ch := range s.nch {
@@ -296,7 +303,9 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 func (h *hdFill) analysis() {
 	h.c.amu.Lock()
 	defer h.c.amu.Unlock()
-	h.anaKey = h.c.ana.key
+	if h.anaKey = h.c.ana.key; h.v.State.Workspace == touchui.Bus {
+		h.anaKey = h.c.ana.busKey
+	}
 	if h.f == nil {
 		h.anaKey = h.key
 	}
@@ -528,9 +537,7 @@ func (h *hdFill) window() {
 	v.Window = [2]float64{0, 1}
 	z := s.zoom
 	if h.f != nil {
-		if v.State.Zoom || v.State.Workspace == touchui.FFT { // the whole window; FFT's zoom is along frequency
-			s.zoom = 1
-		}
+		s.zoom = 1 // the whole window: a zoom has its own, FFT's is along frequency, and Bus and Measure have none
 		v.Window = h.windowNow()
 		s.zoom = z
 	}
@@ -540,12 +547,13 @@ func (h *hdFill) window() {
 		at, w := v.Window[0], v.Window[1]-v.Window[0]
 		v.Window = [2]float64{at + w*from, at + w*to}
 	}
+	h.near()
 	if !v.State.Zoom {
 		return
 	}
 	v.Factor = h.settingOf(hdRowZoom)
 	v.Time.Zoomed = v.Time.Div
-	v.Time.Zoomed.ID, v.Time.Zoomed.V = "time.zoomed", v.Time.Div.V/float64(max(z, 1))
+	v.Time.Zoomed.ID, v.Time.Zoomed.V = hdZoomedID, v.Time.Div.V/float64(max(z, 1))
 	if h.f != nil {
 		v.Zoomed = h.windowNow()
 	}
@@ -766,296 +774,13 @@ func (h *hdFill) timePart(t float64) float64 {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (h *hdFill) workspace() {
 	switch h.v.State.Workspace {
-	case touchui.Bus:
-		h.bus(&h.c.ana)
 	case touchui.Measure:
 		h.measure(&h.c.ana)
 	case touchui.FFT:
 		h.spectrum(&h.c.ana)
 	case touchui.Mask:
 		h.mask()
-	case touchui.Scope: // nothing beyond the traces
-	}
-}
-
-// ---- Bus ----
-
-// hdBusWindow is how many packets the view lists about the chosen one; the
-// list shows about six at once.
-const hdBusWindow = 48
-
-// hdBusKey is what the listed packets depend on.
-type hdBusKey struct {
-	first, live *Packet
-	n, nLive    int
-	ana         frameKey
-	sel, proto  int
-	layer       string
-	edge, smplS float64
-	valid       int
-	errs, part  bool
-}
-
-// hdBusRows are the packets the view lists, made once for a key.
-type hdBusRows struct {
-	made          bool
-	key           hdBusKey
-	rows          []touchui.BusRow
-	starts        []int // the rows' first samples, -1: not in this record
-	chosen        int
-	total, errors int
-}
-
-// hdPacketError is what is wrong with a packet, "" nothing.
-// TRLC-LINKS: REQ-DSO-403
-func hdPacketError(p *Packet) string {
-	switch {
-	case p.Err != "":
-		if e := strings.ToLower(p.Err); strings.Contains(e, "nack") || strings.Contains(e, "no ack") {
-			return "No answer"
-		}
-		return p.Err
-	case slices.Contains(p.ByteErr, true):
-		return "Byte error"
-	case p.NoteErr:
-		return "Not valid here"
-	}
-	return ""
-}
-
-// bus fills the packets of the decoded bus.
-// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
-func (h *hdFill) bus(a *anaState) {
-	b, s := &h.v.Bus, h.s
-	if !busDecoding(s) {
-		b.Empty = "No bus is set up"
-		return
-	}
-	b.Protocol, b.ErrorsOnly = hdProtoWord(s.decProto), h.u.ErrorsOnly
-	rows, partial := busRows(a)
-	sel := busSelected(a, rows, partial)
-	l := &h.u.cache.bus
-	k := hdBusKey{
-		n: len(rows), nLive: len(a.live), ana: a.key, sel: sel, proto: s.decProto, layer: s.decLayer,
-		edge: h.edge(), smplS: h.g.sampleS, valid: h.g.valid, errs: b.ErrorsOnly, part: partial,
-	}
-	if len(rows) > 0 {
-		k.first = &rows[0]
-	}
-	if len(a.live) > 0 {
-		k.live = &a.live[0]
-	}
-	if !l.made || l.key != k {
-		l.key, l.made = k, true
-		h.busRows(l, a, rows, sel, partial)
-	}
-	for i := range l.rows {
-		r := l.rows[i]
-		at, why := math.NaN(), hdNotInRecord
-		if x := l.starts[i]; x >= 0 && h.f != nil && h.g.sampleS > 0 {
-			at, why = (float64(x)-h.edge())*h.g.sampleS, ""
-		}
-		r.At = h.analysed(r.At.ID, at, hdUnitS, hdDigits, why)
-		b.Rows = append(b.Rows, r)
-	}
-	b.Chosen, b.Total, b.Errors = l.chosen, l.total, l.errors
-	switch {
-	case len(b.Rows) > 0:
-	case !a.res.OK && a.res.Error != "":
-		b.Empty = a.res.Error
-	case b.ErrorsOnly && b.Total > 0:
-		b.Empty = "No packet has an error"
-	default:
-		b.Empty = "No packets in this record"
-	}
-}
-
-// busRows makes the listed packets: those about the chosen one, each with its
-// place in the record that is drawn. A row that this record does not hold (the
-// list stands still while captures go on) has none.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) busRows(l *hdBusRows, a *anaState, rows []Packet, sel int, partial bool) {
-	l.rows, l.starts, l.chosen, l.total, l.errors = l.rows[:0], l.starts[:0], 0, len(rows), 0
-	at, listed := 0, 0 // the chosen one's place among the listed, how many are
-	for i := range rows {
-		bad := hdPacketError(&rows[i]) != ""
-		l.errors += b2ic(bad)
-		if h.u.ErrorsOnly && !bad {
-			continue
-		}
-		if i <= sel {
-			at = listed
-		}
-		listed++
-	}
-	from := clampInt(at-hdBusWindow/2, 0, max(0, listed-hdBusWindow))
-	n := -1
-	for i := range rows {
-		p := &rows[i]
-		bad := hdPacketError(p)
-		if h.u.ErrorsOnly && bad == "" {
-			continue
-		}
-		if n++; n < from {
-			continue
-		}
-		if n >= from+hdBusWindow {
-			break
-		}
-		l.rows = append(l.rows, h.busRow(a, p, i, bad))
-		start := -1
-		if h.key == h.anaKey {
-			start = rowStart(rows, a.live, i, partial)
-		}
-		l.starts = append(l.starts, start)
-		if start >= 0 && h.g.valid > 0 {
-			l.rows[len(l.rows)-1].Part = [2]float64{h.part(float64(start)), h.part(float64(start + max(p.I1-p.I0, 0) + 1))}
-		}
-		if i == sel {
-			l.chosen = len(l.rows)
-		}
-	}
-}
-
-// hdRowBytes is how many bytes of a packet its row writes out.
-const hdRowBytes = 16
-
-// busRow is packet p, number i of the list.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) busRow(a *anaState, p *Packet, i int, bad string) touchui.BusRow {
-	r := touchui.BusRow{Num: i + 1, At: touchui.Value{ID: "bus." + itoa(i+1) + ".at"}, Error: bad}
-	r.Address = strings.TrimRight(analysis.AddrText(a.res.Proto, *p), " RWT")
-	if a.res.Proto == "mil1553" {
-		r.Address = "RT" + itoa(p.Addr)
-	}
-	if a.res.Proto == "i2c" && p.HasAddr {
-		r.Direction = choose(p.Read, "read", "write")
-	}
-	var b strings.Builder
-	for j, x := range p.Bytes[:min(len(p.Bytes), hdRowBytes)] {
-		if j > 0 {
-			b.WriteByte(' ')
-		}
-		b.WriteString(hex2(x))
-	}
-	if len(p.Bytes) > hdRowBytes {
-		b.WriteString(" …")
-	}
-	r.Data = b.String()
-	if l, ok := analysis.LayerByID(h.s.decLayer); ok && h.s.decLayer != "" {
-		r.Meaning = [2]string{l.Name, p.Note}
-	}
-	return r
-}
-
-// ---- Measure ----
-
-// hdBar is the history of one measurement.
-type hdBar struct {
-	it measItem
-	v  [touchui.HistoryBars]float64
-	n  int
-}
-
-// measure fills the table: the readings are the dock's own, the statistics
-// OnFrame's.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) measure(a *anaState) {
-	t := &h.v.Measure
-	h.history(a)
-	t.Captures = uint64(max(a.statN, 0))
-	for i, it := range h.s.meas {
-		if it.ch >= h.s.nch {
-			continue
-		}
-		p := measParams[it.param]
-		r := touchui.MeasureRow{ID: hdMeasIDs[it.ch][it.param], Name: hdMeasName(it.param), Colour: hdChanTokens[it.ch], Now: h.reading(it.ch, it.param)}
-		vals, why := [4]float64{}, "no captures yet"
-		if st := a.stats[it]; st != nil && st.N() > 0 {
-			vals, why = [4]float64{st.Mean(), st.Min(), st.Max(), st.Sdev()}, ""
-		}
-		for k, dst := range [4]*touchui.Value{&r.Mean, &r.Minimum, &r.Maximum, &r.Spread} {
-			*dst = h.analysed(join(r.ID, hdStatIDs[k]), vals[k], p.unit, r.Now.Digits, why)
-		}
-		for k, q := range h.places(it.ch) {
-			if q == it.param {
-				r.Place = k + 1
-			}
-		}
-		h.u.cache.bars[i].scaled(&r.Bars)
-		t.Rows = append(t.Rows, r)
-		if r.ID == h.u.Measure {
-			t.Chosen = len(t.Rows)
-		}
-	}
-	if len(t.Rows) == 0 {
-		return
-	}
-	t.Chosen = max(t.Chosen, 1)
-	t.Actions = append(
-		t.Actions,
-		touchui.Control{Row: hdRemoveMeas, Kind: touchui.Remove, Label: "Remove"},
-		touchui.Control{Row: "meas.stats", Kind: touchui.Action, Label: "Reset statistics"},
-	)
-}
-
-// history adds a new record's readings to the bars. They begin again with the
-// statistics.
-// TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
-func (h *hdFill) history(a *anaState) {
-	c := &h.u.cache
-	for i, it := range h.s.meas {
-		if i >= len(c.bars) {
-			c.bars = append(c.bars, hdBar{it: it})
-		}
-		if c.bars[i].it != it {
-			old := slices.IndexFunc(c.bars, func(b hdBar) bool { return b.it == it })
-			if old >= 0 {
-				c.bars[i], c.bars[old] = c.bars[old], c.bars[i]
-			} else {
-				c.bars = slices.Insert(c.bars, i, hdBar{it: it})
-			}
-		}
-	}
-	c.bars = c.bars[:len(h.s.meas)]
-	if a.statN < c.barsN {
-		for i := range c.bars {
-			c.bars[i].n = 0
-		}
-	}
-	c.barsN = a.statN
-	if h.key == (frameKey{}) || h.key == c.barsKey {
-		return
-	}
-	c.barsKey = h.key
-	for i := range c.bars {
-		b := &c.bars[i]
-		if b.it.ch >= h.s.nch {
-			continue
-		}
-		if x := h.reading(b.it.ch, b.it.param); x.Why == "" {
-			copy(b.v[:], b.v[1:])
-			b.v[len(b.v)-1] = x.V
-			b.n = min(b.n+1, len(b.v))
-		}
-	}
-}
-
-// scaled writes the bars from the least to the greatest of them as 0.1 to 1,
-// the newest last; 0 is no reading.
-// TRLC-LINKS: REQ-DSO-403
-func (b *hdBar) scaled(out *[touchui.HistoryBars]float32) {
-	l := b.v[len(b.v)-b.n:]
-	if len(l) == 0 {
-		return
-	}
-	lo, hi := slices.Min(l), slices.Max(l)
-	for i, x := range l {
-		y := .55
-		if hi > lo {
-			y = .1 + .9*(x-lo)/(hi-lo)
-		}
-		out[len(out)-b.n+i] = float32(y)
+	case touchui.Scope, touchui.Bus: // nothing beyond the traces; busNow's
 	}
 }
 
@@ -1284,7 +1009,7 @@ func (h *hdFill) extra() {
 	x := &h.v.Extra
 	switch h.v.State.Workspace {
 	case touchui.Bus:
-		h.extraBus(x)
+		h.extraBus(x, &h.c.ana)
 	case touchui.FFT:
 		h.extraMarker(x)
 	case touchui.Mask:
@@ -1400,24 +1125,6 @@ func (h *hdFill) extraRef(x *touchui.Extra, i int) {
 	}
 }
 
-// extraBus is the decoded bus: its packets and errors as the list counts
-// them.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) extraBus(x *touchui.Extra) {
-	b := &h.v.Bus
-	if b.Protocol == "" {
-		return
-	}
-	x.ID, x.Title, x.Colour = "bus", b.Protocol, "bus"
-	why := ""
-	if b.Total == 0 {
-		why = "no packets"
-	}
-	x.Values[0] = touchui.Labelled{Label: "Packets", Value: h.analysed("bus.packets", float64(b.Total), "", hdDigitsFreq, why)}
-	x.Values[1] = touchui.Labelled{Label: "Errors", Value: h.analysed("bus.errors", float64(b.Errors), "", hdDigitsFreq, why)}
-	x.Bad = b.Errors > 0
-}
-
 // extraMarker is the spectrum's marker: its level, and that against the
 // fundamental or, without one, the largest peak (c.amu held).
 // TRLC-LINKS: REQ-DSO-403
@@ -1494,6 +1201,9 @@ func (h *hdFill) knobs() {
 	case v.State.Zoom:
 		k.Set(hdRowZoom, touchui.Horizontal)
 		k.Set(hdRowZoomPos, touchui.Horizontal)
+	case v.Time.Zoomed.ID != "":
+		k.Set(hdZoomedID, touchui.Horizontal)
+		k.Set(hdNearID, touchui.Horizontal)
 	default:
 		k.Set(hdRowTdiv, touchui.Horizontal)
 		k.Set(hdRowTrigPos, touchui.Horizontal)

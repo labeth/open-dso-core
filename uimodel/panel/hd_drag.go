@@ -347,6 +347,13 @@ func (s *hdScreen) onPlot(ch int, v float64) float64 {
 // zoom's window: it goes along, so that what is under the finger stays there.
 // TRLC-LINKS: REQ-DSO-405, REQ-DSO-408
 func (h *HD) delayRule(d *hdDrag, way float64) {
+	if h.near() { // the window about a packet, which is no setting
+		w, dx := h.scr.window[1]-h.scr.window[0], float64(max(h.scr.frame.Plot.Dx(), 1))
+		d.nav = true
+		d.begin = func(d *hdDrag) { d.from = h.scr.pan }
+		d.set = func(d *hdDrag) error { h.u.Near.Pan = d.from - way*d.dx()/dx*w; return nil }
+		return
+	}
 	if h.zoomed() {
 		d.name, d.row = h.panName(), rowByID[hdRowZoomPos]
 		d.begin = func(d *hdDrag) { d.from, d.aside = h.zoomAt(), h.shownPart() }
@@ -566,6 +573,22 @@ func (h *HD) pinchStart(e *gesture.Event) {
 // spreadRule pinches the time/div, in a Zoom and in the FFT the factor.
 // TRLC-LINKS: REQ-DSO-405
 func (h *HD) spreadRule(d *hdDrag, fft bool) {
+	if h.near() {
+		first := float64(hdNearFactors[h.scr.near])
+		d.nav = true
+		d.begin = func(*hdDrag) {}
+		d.set = func(d *hdDrag) error {
+			k := 0
+			for i, f := range hdNearFactors {
+				if math.Abs(math.Log(first*d.by()/float64(f))) < math.Abs(math.Log(first*d.by()/float64(hdNearFactors[k]))) {
+					k = i
+				}
+			}
+			h.nearTo(k)
+			return nil
+		}
+		return
+	}
 	if fft || h.zoomed() {
 		d.name, d.row = choose(fft, "FFT span", "Zoom"), rowByID[hdRowZoom]
 		d.begin = func(d *hdDrag) { d.from = float64(h.zoom()) }

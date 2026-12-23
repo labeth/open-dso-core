@@ -80,6 +80,9 @@ type HD struct {
 	shownN   uint64
 
 	changes atomic.Uint64
+	samples atomic.Bool // the picture shows a reading that needs the record's samples (leaseMeasure)
+	leased  time.Time   // when they were asked for last, zero: not
+	panned  uint64      // the picture whose window nearPan moved
 
 	// the drawing goroutine's
 	draw      HDState
@@ -206,6 +209,7 @@ func (h *HD) View(v *touchui.View, f *sample.Frame) {
 	h.mu.Unlock()
 	h.draw.Frame, h.draw.History = f, &h.drawSteps
 	h.c.HDView(v, &h.draw)
+	h.samples.Store(h.draw.samples)
 	h.next.fill(h, v)
 	h.draw.Frame = nil
 }
@@ -258,6 +262,7 @@ func hdCopyState(to, from *HDState) {
 	to.Drawer, to.Page, to.Adjust, to.Split = from.Drawer, from.Page, from.Adjust, from.Split
 	to.Focus, to.Print, to.Panned, to.Locked, to.Selected = from.Focus, from.Print, from.Panned, from.Locked, from.Selected
 	to.Result, to.Reference, to.Measure, to.ErrorsOnly, to.Places = from.Result, from.Reference, from.Measure, from.ErrorsOnly, from.Places
+	to.Near = from.Near
 	to.notice, to.lit, to.dragged = from.notice, from.lit, from.dragged
 }
 
@@ -456,6 +461,8 @@ func (h *HD) Tick() {
 	h.tellTime(now)
 	h.dragNow(now)
 	h.workEnds()
+	h.leaseMeasure(now)
+	h.offerEnds()
 	select {
 	case s := <-h.saved:
 		h.savedNow = false
@@ -755,6 +762,15 @@ func (h *HD) levelMiddle() {
 // zoomPush is the push of the time/div knob and the Zoom key.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-408
 func (h *HD) zoomPush() {
+	switch h.workspace() {
+	case touchui.Bus:
+		h.nearPush()
+		return
+	case touchui.Measure:
+		h.refuse("Measure has no Zoom", "Scope and Mask have one")
+		return
+	case touchui.Scope, touchui.FFT, touchui.Mask:
+	}
 	c, z := h.c, 1
 	h.with(func(f *hdFill) {
 		if f.s.zoom <= 1 {
@@ -775,6 +791,11 @@ func (h *HD) zoomPush() {
 // zoom's window, to the middle.
 // TRLC-LINKS: REQ-DSO-408
 func (h *HD) positionPush() {
+	if h.near() {
+		h.u.Near.Pan = 0
+		h.say(HDChange, "Window at the packet", "In the middle")
+		return
+	}
 	if h.zoomed() {
 		h.change(hdChange{name: h.panName(), row: rowByID[hdRowZoomPos], run: func() error { return h.c.setZoomOff(0) }})
 		return
@@ -846,12 +867,20 @@ func (h *HD) picture() {
 func (h *HD) knob(name string, n int, own bool) {
 	switch name {
 	case KnobTdiv:
+		if h.near() {
+			h.nearBy(n)
+			return
+		}
 		if h.zoomed() || h.workspace() == touchui.FFT {
 			h.zoomBy(n)
 			return
 		}
 		h.stepRow(rowByID[hdRowTdiv], -n)
 	case KnobHorizPos:
+		if h.near() {
+			h.nearPan(-.05 * float64(n)) // clockwise: the trace to the right
+			return
+		}
 		if h.zoomed() {
 			h.stepRow(rowByID[hdRowZoomPos], n)
 			return
@@ -983,7 +1012,11 @@ func (h *HD) navigate(n int) {
 			h.say(HDChange, "Navigate", "The arrows change packets")
 			return
 		}
-		h.packet(v.Bus.Rows[clampInt(max(v.Bus.Chosen, 1)-1+n, 0, len(v.Bus.Rows)-1)].Num)
+		if at := max(v.Bus.Chosen, 1) - 1 + n; v.Bus.ErrorsOnly || at >= 0 && at < len(v.Bus.Rows) {
+			h.packet(v.Bus.Rows[clampInt(at, 0, len(v.Bus.Rows)-1)].Num)
+			return
+		}
+		h.packet(clampInt(v.Bus.Rows[max(v.Bus.Chosen, 1)-1].Num+n, 1, v.Bus.Total)) // past what the view lists
 	case ws == touchui.Measure && len(v.Measure.Rows) > 0:
 		if n == 0 {
 			h.say(HDChange, "Navigate", "The arrows change rows")
@@ -998,29 +1031,6 @@ func (h *HD) navigate(n int) {
 		h.refuse("No packet to go to", choose(v.Bus.Empty == "No bus is set up", v.Bus.Empty, ""))
 	default:
 		h.refuse("Nothing to go through", "Bus, FFT, Measure have some")
-	}
-}
-
-// packet chooses packet num of the list, from 1.
-// TRLC-LINKS: REQ-DSO-403, REQ-DSO-408
-func (h *HD) packet(num int) {
-	c := h.c
-	c.amu.Lock()
-	rows, partial := busRows(&c.ana)
-	ok := num >= 1 && num <= len(rows) && !partial
-	same := ok && busSelected(&c.ana, rows, partial) == num-1
-	if ok && !same {
-		c.ana.list.Select(num - 1)
-	}
-	total := len(rows)
-	c.amu.Unlock()
-	switch {
-	case !ok:
-		h.refuse("The list is not whole yet", "Wait for a full record")
-	case same && (num == 1 || num == total):
-		h.say(HDChange, join("Packet ", itoa(num)), choose(num == 1, "is the first", "is the last"))
-	default:
-		h.say(HDChange, join("Packet ", itoa(num)), join("of ", itoa(total)))
 	}
 }
 
@@ -1242,7 +1252,7 @@ func (h *HD) enter(ws touchui.Workspace) {
 	if ws == touchui.Measure && !h.sweeps() {
 		h.change(hdChange{name: "Measurements", quiet: true, from: "None", to: "First ones", run: func() error { c.seedMeas(); return nil }})
 	}
-	h.way = h.way[:0]
+	h.way, h.u.Near = h.way[:0], hdNear{}
 	h.u.Drawer = ""
 	if h.own[ws] {
 		h.show(h.ownDrawer(), 1)

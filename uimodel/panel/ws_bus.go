@@ -85,15 +85,26 @@ func appendInts(b []byte, ns ...int) []byte {
 func (c *Controller) busFrame(a *anaState, s *sv, f *sample.Frame) {
 	if s.decProto == framecalc.ProtoOff {
 		a.res, a.resOK, a.live, a.rawKey = decode.Result{}, false, nil, ""
+		a.busKey = a.key
 		c.endBusRaw()
 		return
 	}
+	keep, was := c.keepsBus(a, s, f), a.res
 	a.res = framecalc.Decode(f, decodeParamsOf(s))
 	c.busRawFrames(a, s, f)
-	a.resOK = a.res.OK
+	if keep && !a.res.OK {
+		a.res = was
+		return
+	}
+	before := a.busKey
+	a.resOK, a.busKey = a.res.OK, a.key
 	c.noteSPIEye(s, f)
+	touch := c.hd.Load() != nil
 	if !a.resOK {
 		a.live = nil
+		if touch {
+			a.oldBus(before, s)
+		}
 		return
 	}
 	a.live = layerPackets(s, a.res.Proto, anaPackets(a.res, a.g.valid))
@@ -105,6 +116,9 @@ func (c *Controller) busFrame(a *anaState, s *sv, f *sample.Frame) {
 		a.list.Update(a.live) // held still while the messages repeat
 	} else {
 		a.list.Replace(a.live) // stopped: the capture on screen
+	}
+	if touch && len(a.live) == 0 {
+		a.oldBus(before, s)
 	}
 }
 

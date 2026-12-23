@@ -146,6 +146,7 @@ type hdChan struct {
 	aliased bool // an envelope whose columns span the swing
 	env     bool // an envelope: the edges' shape is not in it
 	partial bool // a display envelope: no record to measure
+	pairs   bool // the extremes of the record's buckets: hdOfSamples are not in them
 	clipped bool
 	used    float64
 	period  float64 // seconds, 0 unknown
@@ -202,6 +203,7 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 	for p := range measParams {
 		d.vals[p] = measValue(m, p)
 	}
+	d.pairs = hdReduced(f)
 	d.aliased, d.env = m.EnvAliased, m.EnvTiming && !m.EdgeShape
 	d.flat = m.Vpp < hdFlatCodes*voltsPerCodeIn(f, s, ch)
 	if m.HasTiming && m.Freq > 0 {
@@ -289,7 +291,7 @@ func (h *hdFill) whyNot(d *hdChan, ch, p int) string {
 		return hdOff
 	case h.f == nil || !d.ok:
 		return hdNoRecord
-	case d.partial:
+	case d.partial, d.pairs && hdOfSamples[p]:
 		return hdOverview
 	case d.clipped && !hdOnCrossings(p):
 		return hdClippedWhy
@@ -299,6 +301,8 @@ func (h *hdFill) whyNot(d *hdChan, ch, p int) string {
 		return hdNoSignal
 	case d.aliased || d.env:
 		return hdTooFast
+	case d.pairs: // its samples may tell
+		return hdOverview
 	case hdPeriodic(p):
 		return hdNotPeriodic
 	}
@@ -310,6 +314,9 @@ func (h *hdFill) whyNot(d *hdChan, ch, p int) string {
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) reading(ch, p int) touchui.Value {
 	d := h.channel(ch)
+	if hdOfSamples[p] && h.s.chDisp[ch] {
+		h.u.samples = true
+	}
 	digits := hdDigits
 	if p == mFreq {
 		digits = hdDigitsFreq
