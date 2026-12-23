@@ -326,7 +326,7 @@ func TestSpectrogramStartsAnewWithTheSpan(t *testing.T) {
 	for r := per; r < sgRows; r++ {
 		k := sg.imgRow(r) * sgCols
 		for _, px := range sg.img[k : k+sgCols] {
-			if px != (NewSpectrogram().img[0]) {
+			if px != NewSpectrogram().img[0] {
 				t.Fatalf("row %d still shows the old span", r)
 			}
 		}

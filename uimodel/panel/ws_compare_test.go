@@ -222,8 +222,8 @@ func TestCompareRefKeepsItsProbe(t *testing.T) {
 	}
 	r.show(toneFrame("")) // the same codes: ten times the volts at the tip
 	row = c.View().Cmp.Rows[cmpRefA]
-	if !strings.HasPrefix(row.Info, "Shown · 1V/div · ") {
-		t.Fatalf("REF A row after a x10 probe: %q, want its own 1V/div", row.Info)
+	if !strings.HasPrefix(row.Info, "Shown · 10V/div (stored at 1V/div) · ") { // drawn at the live scale
+		t.Fatalf("REF A row after a x10 probe: %q", row.Info)
 	}
 	if m := maxV(row.Extra); m == "0.00 V" || !strings.HasSuffix(m, " V") {
 		t.Fatalf("REF A against a live trace ten times its volts: %q", row.Extra)
