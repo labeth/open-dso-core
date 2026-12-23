@@ -98,7 +98,9 @@ run(async (t) => {
   await page.evaluate(() => { document.querySelector("#allpane .pb").scrollTop = 0; });
   for (const [row, names] of [["display/1/2/sys.skin", ["+", "+", "+", "+"]], ["display/1/3/sys.mode", ["Day", "High contrast", "Dark room", "Night"]]]) {
     for (const n of names) {
-      const skin = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--c1") + document.documentElement.dataset.skin), old = await skin();
+      // TRLC-LINKS: REQ-DSO-418
+      const skin = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--c1") + document.documentElement.dataset.skin);
+      const old = await skin();
       const value = await text(at("display/1/2/sys.skin"));
       let before = await boxes();
       for (let i = 0, last = ""; i < 20 && last !== before; i++) { last = before; await page.waitForTimeout(300); before = await boxes(); } // until the page is still

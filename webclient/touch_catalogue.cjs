@@ -10,19 +10,36 @@ const fs = require("node:fs"), path = require("node:path"), vm = require("node:v
 // Node is the little of an element that app_touch.js uses.
 class Node {
   // TRLC-LINKS: REQ-DSO-418
-  constructor(tag) { Object.assign(this, { tagName: tag.toUpperCase(), children: [], dataset: {}, attrs: {}, own: "", className: "", hidden: false, disabled: false, value: "", parent: null }); this.style = { setProperty() {} }; }
+  constructor(tag) {
+    Object.assign(this, { tagName: tag.toUpperCase(), children: [], dataset: {}, attrs: {}, own: "", className: "", hidden: false, disabled: false, value: "", parent: null });
+    this.style = {
+      // TRLC-LINKS: REQ-DSO-418
+      setProperty() {},
+    };
+  }
   // TRLC-LINKS: REQ-DSO-418
   get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this.own; }
   // TRLC-LINKS: REQ-DSO-418
   set textContent(t) { this.children = []; this.own = String(t); }
   // TRLC-LINKS: REQ-DSO-418
-  get firstChild() { return this.children[0]; }
+  get firstChild() {
+    return this.children[0];
+  }
+
   // TRLC-LINKS: REQ-DSO-418
-  get lastChild() { return this.children[this.children.length - 1]; }
+  get lastChild() {
+    return this.children[this.children.length - 1];
+  }
+
   // TRLC-LINKS: REQ-DSO-418
   get classList() {
-    const has = () => this.className.split(" ").filter(Boolean);
-    return { toggle: (c, on) => { const l = has().filter((x) => x !== c); if (on) l.push(c); this.className = l.join(" "); }, contains: (c) => has().includes(c) };
+    const l = this.className.split(" ").filter(Boolean);
+    return {
+      // TRLC-LINKS: REQ-DSO-418
+      toggle: (c, on) => { this.className = [...l.filter((x) => x !== c), ...(on ? [c] : [])].join(" "); },
+      // TRLC-LINKS: REQ-DSO-418
+      contains: (c) => l.includes(c),
+    };
   }
   // TRLC-LINKS: REQ-DSO-418
   append(...l) { for (const c of l) { if (c.parent) c.parent.children = c.parent.children.filter((x) => x !== c); c.parent = this; this.children.push(c); } }
@@ -49,12 +66,24 @@ class Node {
 const byId = { pane: new Node("div") };
 for (const id of ["allFilter", "allList", "allcol", "allNone", "allSub"]) byId[id] = new Node("div");
 // TRLC-LINKS: REQ-DSO-418
-const find = (id) => { if (byId[id]) return byId[id]; const all = [byId.pane], i = () => all.flatMap((e) => [e, ...e.querySelectorAll("div"), ...e.querySelectorAll("button")]).find((e) => e.id === id); return i() || null; };
+const find = (id) => byId[id] || ["div", "button"].flatMap((t) => byId.pane.querySelectorAll(t)).find((e) => e.id === id) || null;
+// TRLC-LINKS: REQ-DSO-418
+const nothing = () => {};
 const page = {
-  $: find, CAPS_HOOKS: [], caps: { ui: { drawers: true } }, console, clearTimeout() {}, setTimeout() {}, fetch: () => Promise.reject(new Error("no scope")),
-  document: { createElement: (t) => new Node(t), activeElement: null, body: null }, toast() {}, kickStatus() {}, allToggle() {},
+  $: find, CAPS_HOOKS: [], caps: { ui: { drawers: true } }, console, clearTimeout: nothing, setTimeout: nothing, toast: nothing, kickStatus: nothing, allToggle: nothing,
   // TRLC-LINKS: REQ-DSO-418
-  Option: function (text, value, def, on) { const o = new Node("option"); o.textContent = text; o.value = value; o.selected = !!on; return o; },
+  fetch: () => Promise.reject(new Error("no scope")),
+  document: {
+    activeElement: null, body: null,
+    // TRLC-LINKS: REQ-DSO-418
+    createElement: (t) => new Node(t),
+  },
+  // TRLC-LINKS: REQ-DSO-418
+  Option: function (text, value, def, on) {
+    const o = new Node("option");
+    o.textContent = text; o.value = value; o.selected = !!on;
+    return o;
+  },
 };
 vm.createContext(page);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "app_touch.js"), "utf8"), page);
