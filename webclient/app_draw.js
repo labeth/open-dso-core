@@ -124,8 +124,8 @@ function chanZoom(n) { return chanDisp("zoom" + n) || 1; }
 // TRLC-LINKS: REQ-DSO-071, REQ-DSO-305
 function chanInv(n) { return !!chanDisp("inv" + n); }
 // chanCode is where channel n draws code, and back: an inverted trace is
-// mirrored about the centre, and what marks it (its zero, the trigger level,
-// a cursor) with it.
+// mirrored about the centre, and what marks it (its zero, the trigger level)
+// with it.
 // TRLC-LINKS: REQ-DSO-071
 function chanCode(n, code) { return chanInv(n) ? 255 - code : code; }
 
