@@ -508,10 +508,15 @@ func matchTokens(s *sv) []string {
 	return tokensOf(s.serial)
 }
 
-// matchText is the match as written: "55 AA", or "any byte".
+// matchText is the match as its row has it, to be read and sent back: its
+// tokens ("SOF 55 ERR"), or "any byte" where every one will do.
 // TRLC-LINKS: REQ-DSO-214
 func matchText(s *sv) string {
-	return matchWords(matchTokens(s))
+	toks := matchTokens(s)
+	if matchWords(toks) == uimodel.AnyByte {
+		return uimodel.AnyByte
+	}
+	return join1(toks)
 }
 
 // matchWords is a match's tokens in words (uimodel.AppendMatch, as the head
