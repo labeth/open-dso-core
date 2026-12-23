@@ -187,8 +187,9 @@ architecture:
     name: Web scope
     group: FG-DSO-UI
     prose: 'webserver.Scope implemented once over the HAL board, the instrument model, the engine''s frame fan-out
-      and the core engine''s parts: frames in wire v1 and v2, settings v2 over the instrument state, the status, the
-      capabilities from the HAL, records, setups, triggers, masks, Bode, SOUND and the client decode.'
+      and the core engine''s parts: frames in the one frame wire, settings by control and channel over the
+      instrument state, the status, the capabilities from the HAL, records, setups, triggers, masks, Bode, SOUND
+      and the client decode.'
     tags:
     - package:scopeweb
   - id: FU-DSO-WEBCLIENT
