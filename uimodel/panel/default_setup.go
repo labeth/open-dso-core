@@ -5,6 +5,7 @@ package panel
 import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/framecalc"
 )
 
 // DefaultSetup returns the instrument to its power-on setup (DEFAULT SETUP key,
@@ -96,6 +97,7 @@ func (c *Controller) DefaultSetup() {
 	// no measurement chosen (MEASURE then measures Vpp and Freq), the FFT on C1
 	// listing 8 peaks, a master of 64 captures, a stream stopped by an error
 	c.meas, c.fftSrc, c.peakN, c.stackN = nil, 0, defPeaks, 64
+	c.fftWin, c.fftLog = framecalc.Hann, false
 	c.decTrig, c.decValue = 0, 0
 	streaming := c.decMode == decModeStream
 	c.decProto, c.decMode = 0, decModeView

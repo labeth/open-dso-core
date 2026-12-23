@@ -356,6 +356,7 @@ func (c *Controller) setZoom(z int) error {
 	} else {
 		c.ui.zoomLast = z
 	}
+	c.keepSpanLocked()
 	c.mu.Unlock()
 	return nil
 }
@@ -365,6 +366,7 @@ func (c *Controller) setZoom(z int) error {
 func (c *Controller) setZoomOff(f float64) error {
 	c.mu.Lock()
 	c.zoomOff = clampF(f, -0.5, 0.5)
+	c.keepSpanLocked()
 	c.mu.Unlock()
 	return nil
 }

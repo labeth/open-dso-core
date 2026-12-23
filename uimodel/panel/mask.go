@@ -5,6 +5,7 @@ package panel
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
@@ -81,6 +82,10 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	var sampleS, tdivS, cpd float64
 	var peak bool
 	var lastSeq uint64
+	c.mu.Lock()
+	shown := c.ui.touch
+	c.mu.Unlock()
+	defer c.maskGrown.Store(nil)
 	start := time.Now()
 	for tries := 0; got < n && tries < n*20 && !c.maskCleared(gen); tries++ {
 		// no locked frame at all: the trigger is off the signal; say so now,
@@ -123,6 +128,11 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 		})
 		if ok {
 			got++
+			if shown {
+				c.maskGrown.Store(&maskGrowing{got: got, of: n, mask: &engine.Mask{
+					Lo: slices.Clone(lo), Hi: slices.Clone(hi), WinCols: win, Ch: ch, TdivS: tdivS, SampleS: sampleS, PosFrac: posFrac, PosOK: true,
+				}})
+			}
 			if got%8 == 0 {
 				c.maskSetMsg(fmt.Sprintf("MASK: building %d/%d", got, n))
 			}
@@ -145,6 +155,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 		return
 	}
 	m.FrameIdent, m.TdivS, m.SampleS, m.PeakDetect = true, tdivS, sampleS, peak
+	m.PosFrac, m.PosOK = posFrac, true
 	c.eng.SetMask(m)
 	c.noteMaskSetup()
 	c.mu.Lock()
@@ -158,6 +169,13 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 		return
 	}
 	c.maskSetMsg(fmt.Sprintf("MASK: ready (%d frames, C%d) - set Mode to Test", got, ch+1))
+}
+
+// maskGrowing is a mask while it is built: the captures' extremes so far, which
+// have no tolerance yet, and how many captures of how many.
+type maskGrowing struct {
+	mask    *engine.Mask
+	got, of int
 }
 
 // foldEnvelope widens the column extremes lo, hi by a frame's samples sig

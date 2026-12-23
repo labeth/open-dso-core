@@ -65,7 +65,7 @@ func TestGripsAndTheCutMark(t *testing.T) {
 			}
 		}
 		// what is there has its grip
-		ground := !s.Print && (s.Workspace != FFT || s.Focus)
+		ground := !s.Print && s.Workspace != FFT
 		for i, on := range s.On {
 			if seen[gripGrounds[i]] != (on && ground) {
 				t.Fatalf("%+v: channel %d has a grip: %v", s, i+1, seen[gripGrounds[i]])

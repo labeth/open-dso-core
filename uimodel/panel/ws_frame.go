@@ -72,6 +72,7 @@ type anaState struct {
 
 	// SPECTRUM
 	specOK   bool
+	specTdiv float64 // the time/div it was taken at
 	spec     framecalc.Spec
 	specDBV  []float64 // per bin, dBV (rms); written over by the next spectrum
 	specMed  []float64 // room for the noise floor's median of them
@@ -152,10 +153,11 @@ func seen(last *frameKey, k frameKey) bool {
 // needKey is what the panes analyse: when it changes, the frame on screen
 // is analysed again (a stopped scope has no next frame).
 type needKey struct {
-	ws           wsview.WS
-	measTab, eye bool
-	refs         [2]RefTag // a reference stored, shown or cleared while stopped is compared at once
-	peaks        int       // SPECTRUM's peak count: a stopped spectrum lists the new count at once
+	ws             wsview.WS
+	measTab, eye   bool
+	refs           [2]RefTag // a reference stored, shown or cleared while stopped is compared at once
+	peaks          int       // SPECTRUM's peak count: a stopped spectrum lists the new count at once
+	fftSrc, fftWin int       // the touch layout's: a stopped spectrum is of the new channel and window at once
 }
 
 // need reads the needKey (c.mu).
@@ -164,6 +166,9 @@ func (c *Controller) need() needKey {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	k := needKey{ws: c.ui.ws, measTab: c.ui.open && sheetTabs[c.ui.tab].id == tabIDMeas, eye: c.ui.busEye, peaks: c.peakN}
+	if c.ui.touch {
+		k.fftSrc, k.fftWin = c.fftSrc, int(c.fftWin)
+	}
 	for i, r := range c.refs {
 		k.refs[i] = RefTag{Has: r.has, Show: r.has && r.show, Gen: r.gen}
 	}

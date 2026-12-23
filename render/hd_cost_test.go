@@ -20,7 +20,7 @@ import (
 // PC, a tenth over what it took when they were written. A picture that needs
 // more on purpose raises its number here, and says why in the commit.
 var hdMost = map[string]float64{
-	"scope": 5.5, "bus": 2.8, "fft": 1.5, "measure": 4.7, "mask": 3.0, "zoom": 6.0,
+	"scope": 5.5, "bus": 2.8, "fft": 4.1, "fft_log": 4.1, "fft_focus": 3.1, "mask_fail": 3.8, "measure": 4.7, "mask": 3.7, "zoom": 6.0,
 	"focus": 5.2, "maths": 4.2, "cursors": 5.5, "plane": 4.1, "plane_drawer": 4.1,
 }
 

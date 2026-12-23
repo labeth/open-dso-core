@@ -260,6 +260,10 @@ func drawerTargets(r image.Rectangle, v *View, out []gesture.Target) []gesture.T
 		}
 		return out
 	}
+	if v.Drawer.ID == DrawerFFT && v.State.Workspace == FFT && v.Drawer.Page <= 1 && len(v.FFT.Peaks) > 0 {
+		head := at(0)
+		out = placed(out, TargetList, image.Rect(head.Min.X, head.Min.Y+PeakHeadH, head.Max.X, head.Min.Y+PeakHeadH+PeakRowH*min(PeakRows, len(v.FFT.Peaks))), gesture.Grip)
+	}
 	y := 0
 	for i := range min(len(v.Drawer.Rows), DrawerRows) {
 		out = controlTargets(at(y), &v.Drawer.Rows[i], i, out)

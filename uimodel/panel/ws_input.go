@@ -719,7 +719,7 @@ func (c *Controller) defaultSetupUI() {
 	c.mu.Lock()
 	old := c.ui
 	c.ui = freshUI()
-	c.ui.nch, c.ui.boot = c.nch, old.boot
+	c.ui.nch, c.ui.boot, c.ui.touch = c.nch, old.boot, old.touch
 	c.ui.ws = old.ws
 	if c.apiDepth > 0 {
 		u := &c.ui

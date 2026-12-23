@@ -36,15 +36,17 @@ func (c *Controller) bootNextLocked() int {
 
 // shape is which rows this scope's sheets have.
 // TRLC-LINKS: REQ-DSO-212
-func (c *Controller) shape() rowShape { return rowShape{nch: c.nch, boot: c.ui.boot} }
+func (c *Controller) shape() rowShape {
+	return rowShape{nch: c.nch, boot: c.ui.boot, touch: c.ui.touch}
+}
 
 // shape is which rows the snapshot's scope has.
 // TRLC-LINKS: REQ-DSO-212
-func (s *sv) shape() rowShape { return rowShape{nch: s.nch, boot: s.boot} }
+func (s *sv) shape() rowShape { return rowShape{nch: s.nch, boot: s.boot, touch: s.ui.touch} }
 
 // shape is which rows the UI state's scope has.
 // TRLC-LINKS: REQ-DSO-212
-func (u *uiState) shape() rowShape { return rowShape{nch: u.nch, boot: u.boot} }
+func (u *uiState) shape() rowShape { return rowShape{nch: u.nch, boot: u.boot, touch: u.touch} }
 
 // bootRow is the SYS sheet's Next boot row, on a scope whose board offers
 // a boot target. It has no factory value: Default setup leaves it alone,

@@ -306,7 +306,11 @@ func (d *HD) extraTitle(x, y, right int) {
 	if knob {
 		right -= 2*hdKnobR + 8
 	}
-	end := d.text(x, y+hdDockNumber+6, right-x, hdSans12B, d.c(hdFg), e.Title)
+	name := e.Title
+	if e.ID == "mask" && d.width(hdSans12B, name) > right-x {
+		name = "Mask" // its word below says that it is the test
+	}
+	end := d.text(x, y+hdDockNumber+6, right-x, hdSans12B, d.c(hdFg), name)
 	if knob {
 		d.knobOf(id, end+14, y+hdDockNumber, d.c(hdDock))
 	}
@@ -406,6 +410,9 @@ func (d *HD) verdict(r image.Rectangle, at int) {
 		i := 0 // the failures, or of a test that passes the passes
 		if !e.Bad && n > 1 {
 			i = 1
+		}
+		if n > 2 && e.Values[0].Value.V == 0 && e.Values[1].Value.V == 0 {
+			i = 2 // all were skipped: that is the news
 		}
 		d.columns(right, r.Min.Y, e.Values[i:i+1], small, hdNum12)
 		end = right - small

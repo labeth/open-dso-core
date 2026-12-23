@@ -44,10 +44,12 @@ func (d *HD) window() [2]float64 {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-402, REQ-DSO-411
 func (d *HD) plot(f *sample.Frame, since time.Duration) {
 	d.drawn, d.looked = 0, false
-	if d.v.State.Workspace == touchui.FFT && !d.v.State.Focus && !d.v.State.Print {
+	if d.v.State.Workspace == touchui.FFT {
+		d.spectrum()
 		return
 	}
 	r := d.field()
+	d.maskBand(r)
 	d.grid(r)
 	d.guides(r)
 	for i := range d.v.Lines {
@@ -61,9 +63,11 @@ func (d *HD) plot(f *sample.Frame, since time.Duration) {
 			d.line(l, r)
 		}
 	}
+	d.failure(r)
 	on := d.on(d.c(hdPlotBg))
 	d.levelRuler(&on, r)
 	d.timeRuler(&on)
+	d.spans(&on, r)
 	d.marks(&on)
 	d.dragged(&on)
 	d.cutMark(&on)
@@ -1074,6 +1078,16 @@ func (d *HD) zoomBar() {
 	x = d.perDiv(x, base, 130, hdNum14, &d.v.Time.Zoomed) + 28
 	b := append(d.buf[:0], "Overview "...)
 	b = append(appendHDValue(b, &d.v.Time.Div, d.v.Time.Div.Digits), "/div"...)
+	if dl := &d.v.Time.Delay; dl.ID != "" { // the head has the zoom's words in its place
+		at := len(b)
+		b = append(b, ", delay "...)
+		if dl.V > 0 {
+			b = append(b, '+')
+		}
+		if b = appendHDValue(b, dl, dl.Digits); d.width(hdSans10, bstr(b)) > less.Min.X-x-8 {
+			b = b[:at]
+		}
+	}
 	if room := less.Min.X - x - 8; d.width(hdSans10, bstr(b)) <= room { // the head says it too
 		d.text(x, base-1, room, hdSans10, d.c(hdDim), bstr(b))
 	}

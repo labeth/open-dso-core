@@ -49,7 +49,8 @@ type hdScreen struct {
 	act      string // what a tap on the notice runs
 	notice   bool   // one stands
 	rowAt    []hdListPlace
-	steps    uint64 // which list of steps it shows
+	peaks    []float64 // the frequencies of the spectrum's peaks
+	steps    uint64    // which list of steps it shows
 }
 
 // hdListPlace is a row of the list and the screen rows it covers.
@@ -84,6 +85,7 @@ func (s *hdScreen) fill(h *HD, v *touchui.View) {
 	}
 	s.rowAt, s.listed = s.rowAt[:0], s.listed[:0]
 	s.list(v)
+	s.peakRows(v)
 }
 
 // list notes which row of a list stands where.
@@ -131,10 +133,12 @@ func hdSeen(ct *touchui.Control) hdSeenRow {
 func (s *hdScreen) copy(from *hdScreen) {
 	was := *s
 	*s = *from
+	s.peaks = was.peaks[:0]
 	s.targets, s.grips = was.targets[:0], was.grips[:0]
 	s.listed, s.rowAt = was.listed[:0], was.rowAt[:0]
 	s.targets, s.grips = append(s.targets, from.targets...), append(s.grips, from.grips...)
 	s.listed, s.rowAt = append(s.listed, from.listed...), append(s.rowAt, from.rowAt...)
+	s.peaks = append(s.peaks, from.peaks...)
 }
 
 // ---- events ----
@@ -317,7 +321,7 @@ func (h *HD) tap(e *gesture.Event) {
 func (h *HD) tapPlace(id string, e *gesture.Event) {
 	switch id {
 	case touchui.TargetPlot:
-		h.say(HDChange, "Tap twice for Focus", "or hold it for Tools here")
+		h.say(HDChange, choose(h.u.Focus, hdFocusHint[1], hdFocusHint[0]), choose(h.u.Focus, "or tap Leave", "or hold it for Tools here"))
 	case touchui.TargetList:
 		h.tapList(e.At.Y)
 	case touchui.TargetCut:
@@ -347,6 +351,10 @@ func (h *HD) tapPlace(id string, e *gesture.Event) {
 		h.state(hdRowName(hdRowLevel), hdRowLevel)
 	case touchui.GripPosition:
 		h.state(hdRowName(hdRowTrigPos), hdRowTrigPos)
+	case touchui.GripMarker:
+		h.sayMarker()
+	case touchui.GripSecond:
+		h.say(HDChange, "Second marker", "Drag it, or drag the marker")
 	case hdCursorMarks[0], hdCursorMarks[1]:
 		h.chooseCursor(b2ic(id == hdCursorMarks[1]))
 	}
@@ -477,14 +485,19 @@ func (h *HD) nextResult() {
 // tapList chooses the row of a list at screen row y.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (h *HD) tapList(y int) {
+	ws := h.scr.state.Workspace
 	for i, p := range h.scr.rowAt {
 		if y < p.y0 || y >= p.y1 {
 			continue
 		}
-		if h.scr.state.Workspace == touchui.Bus {
+		switch ws {
+		case touchui.Bus:
 			h.packet(p.n)
-		} else {
+		case touchui.FFT:
+			h.tapPeak(p.n)
+		case touchui.Measure:
 			h.measurement(h.scr.listed[i])
+		case touchui.Scope, touchui.Mask: // they have no list
 		}
 		return
 	}
@@ -680,6 +693,10 @@ func (h *HD) tapStepper(verb string, ct *touchui.Control) {
 func (h *HD) stepShown(r *row, n int) {
 	if r.id == hdRowTrigPos {
 		n = -n
+	}
+	if r.id == hdRowZoom && h.workspace() == touchui.FFT && h.u.Drawer == hdDrawFFT { // more span is less zoom
+		h.zoomBy(-n)
+		return
 	}
 	h.stepRow(r, n)
 }
@@ -902,7 +919,13 @@ func (h *HD) act(row string, k int) {
 	case "bus.auto_detect/detect":
 		h.detect()
 	case hdRowBuild + "/build":
-		h.begin("Build mask", "The dock counts captures", true, h.building, func() error { return a.run(c) })
+		h.begin("Build mask", "The run key counts captures", true, h.building, func() error {
+			mode := max(c.eng.Snapshot().MaskMode, 1)
+			c.mu.Lock()
+			c.maskAutoTest, c.maskAutoMode = true, mode // what is built is tested, as it was before
+			c.mu.Unlock()
+			return a.run(c)
+		})
 	case "cmp.stack_master/stack":
 		h.begin("Mask from average", "Captures are averaged", true, h.building, c.stackStart)
 	case hdRowBuild + "/stop", "cmp.stack_master/cancel":

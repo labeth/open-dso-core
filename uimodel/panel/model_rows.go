@@ -156,8 +156,8 @@ const (
 var (
 	sheetTabs [numTabs]*tab
 	// rowsByShape[n][b][ti] are tab ti's rows on a scope of n channels, with
-	// (b 1) or without (b 0) a boot target.
-	rowsByShape [maxChans + 1][2][numTabs][]*row
+	// a boot target where b has 1 and the touch layout where it has 2.
+	rowsByShape [maxChans + 1][4][numTabs][]*row
 	rowByID     = map[string]*row{}
 	rowTab      = map[string]int{}
 )
@@ -184,10 +184,10 @@ func init() {
 		{id: "sys", name: "SYS", title: "System and help", key: "Help", rows: sysRows()},
 	}
 	for n := 1; n <= maxChans; n++ {
-		for b := range 2 {
+		for b := range len(rowsByShape[n]) {
 			for ti, t := range sheetTabs {
 				for _, r := range t.rows {
-					if (rowShape{nch: n, boot: b == 1}).has(r) {
+					if (rowShape{nch: n, boot: b&1 != 0, touch: b&2 != 0}).has(r) {
 						rowsByShape[n][b][ti] = append(rowsByShape[n][b][ti], r)
 					}
 				}
@@ -212,15 +212,17 @@ func tabShown(ti, nch int) bool {
 }
 
 // rowShape is what decides which rows a scope's sheets have: its channels
-// and whether its board offers a boot target.
+// whether its board offers a boot target, and whether it has the touch layout.
 type rowShape struct {
-	nch  int
-	boot bool
+	nch         int
+	boot, touch bool
 }
 
 // has reports whether row r is on a scope of shape sh (its tab aside).
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-297
-func (sh rowShape) has(r *row) bool { return r.minChans <= sh.nch && (!r.boot || sh.boot) }
+func (sh rowShape) has(r *row) bool {
+	return r.minChans <= sh.nch && (!r.boot || sh.boot) && (!r.touch || sh.touch)
+}
 
 // rowShown reports whether row id is on a scope of shape sh.
 // TRLC-LINKS: REQ-DSO-212
@@ -235,6 +237,9 @@ func tabRows(ti int, sh rowShape) []*row {
 	b := 0
 	if sh.boot {
 		b = 1
+	}
+	if sh.touch {
+		b |= 2
 	}
 	return rowsByShape[min(max(sh.nch, 1), maxChans)][b][ti]
 }
@@ -976,6 +981,43 @@ func viewRows() []*row {
 		},
 	}
 	src.def = func(c *Controller) error { return src.set(c, 0) }
+	win := &row{
+		id: "view.fft_window", label: "FFT window", kind: wsview.Enum, touch: true,
+		help: "Hann: for most signals. Flat top: a tone's level right to 0.1 dB, close tones run together. Rectangular: parts two close tones, or a burst inside the record; other tones spread.",
+		knob: "Its name stands beside RBW, the bandwidth one point takes in: 1.5 bins with Hann, 3.8 Flat top, 1 Rectangular.",
+		opts: staticOpts(labelOpts(framecalc.WindowNames[:])),
+		get:  func(s *sv) int { return int(s.fftWin) },
+		set: func(c *Controller, v int) error {
+			w := framecalc.Window(clampInt(v, 0, int(framecalc.NumWindows)-1))
+			c.mu.Lock()
+			c.fftWin = w
+			c.mu.Unlock()
+			framecalc.SetSpectrumWindow(w)
+			return nil
+		},
+	}
+	win.def = func(c *Controller) error { return win.set(c, int(framecalc.Hann)) }
+	logs := &row{
+		id: hdRowLog, label: "FFT axis", kind: wsview.Enum, touch: true,
+		help: "The spectrum's frequency axis: linear, or logarithmic with the same room for each decade.",
+		opts: staticOpts([]opt{{0, "Linear"}, {1, "Log"}}),
+		get:  func(s *sv) int { return b2ic(s.fftLog) },
+		set: func(c *Controller, v int) error {
+			c.mu.Lock()
+			c.fftLog = v != 0
+			c.mu.Unlock()
+			return nil
+		},
+	}
+	logs.def = func(c *Controller) error { return logs.set(c, 0) }
+	second := &row{
+		id: hdRowSecond, label: "Second marker", kind: wsview.Enum, touch: true,
+		help: "A second marker R on the spectrum, at the marker's place when it is switched on: the marker is then read against it.",
+		opts: staticOpts(onOff),
+		get:  func(s *sv) int { return b2ic(s.ui.specRefSet) },
+		set:  func(c *Controller, v int) error { return c.setSecond(v != 0) },
+	}
+	second.def = func(c *Controller) error { return second.set(c, 0) }
 	peaks := numRow("view.peaks", "Peaks listed", "", func(s *sv) float64 { return float64(s.peakN) },
 		constLim(1, maxPeaks), constStep(1),
 		func(c *Controller, v float64) error {
@@ -1041,7 +1083,7 @@ func viewRows() []*row {
 	}
 	xyX := pairRow("view.xy_x", "X-Y across", "The channel X-Y plots across.", func(c *Controller) *[2]int { return &c.xyCh }, func(s *sv) [2]int { return s.xyCh }, 0)
 	xyY := pairRow("view.xy_y", "X-Y up", "The channel X-Y plots up.", func(c *Controller) *[2]int { return &c.xyCh }, func(s *sv) [2]int { return s.xyCh }, 1)
-	return []*row{view, src, peaks, xyX, xyY, persist, bodeRef, bodeDut, bodeClear, marker}
+	return []*row{view, src, win, logs, second, peaks, xyX, xyY, persist, bodeRef, bodeDut, bodeClear, marker}
 }
 
 // pairRow is role k of a channel pair's row (math's operands, X-Y's axes):

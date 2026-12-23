@@ -97,6 +97,7 @@ type uiState struct {
 	open  bool              // a settings sheet is open
 	tab   int               // the sheet's tab (index into sheetTabs)
 	nch   int               // the scope's channels (the tabs and rows it has)
+	touch bool              // the touch layout (EnableHD)
 	boot  bool              // the board offers a boot target (the SYS sheet's Next boot row)
 	via   string            // the key that opened it
 	rowAt [numTabs]int      // the remembered row of each tab
@@ -370,6 +371,7 @@ func (c *Controller) snapInto(s *sv) {
 	}
 	s.maskN, s.maskTol, s.maskBusy, s.maskMsg = c.maskN, c.maskTol, c.maskBuilding, c.maskMsg
 	s.meas = slices.Clip(c.meas)
+	s.fftWin, s.fftLog = c.fftWin, c.fftLog
 	s.fftSrc, s.peakN, s.stackN, s.stacking = c.fftSrc, c.peakN, c.stackN, c.stack != nil
 	s.slotUsed, s.slotSum = c.slotUsed, c.slotSum
 	s.remoteNotices, s.hasHardcopy = c.remoteNotices, c.hardcopy != nil

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -232,6 +233,11 @@ func (p *TouchPage) runOf(call *uimodel.DrawerCall, ct *touchui.Control, r *row)
 			return nil
 		}
 		if r.kind != wsview.Number {
+			if r.id == hdRowZoom && call.Drawer == hdDrawFFT { // more span is less zoom
+				return func(c *Controller) error {
+					return c.setZoom(zoomFactors[clampInt(slices.Index(zoomFactors, c.snap().zoom)-n, 0, len(zoomFactors)-1)])
+				}
+			}
 			at := ct.On + n
 			if ct.On == 0 { // none of them is on: the nearest end
 				at = choose(n > 0, 1, len(ct.Options))

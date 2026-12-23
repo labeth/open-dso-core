@@ -54,6 +54,8 @@ const (
 	hdGridCross
 	hdAxis
 	hdRulerInk
+	hdMaskEdge
+	hdErr
 	hdCh
 	hdChInk  = hdCh + 4
 	hdChText = hdChInk + 4
@@ -67,7 +69,7 @@ var hdTokNames = [hdToks]string{
 	hdFg: "fg", hdDim: "dim", hdHair: "lcd-line", hdHead: "head", hdDock: "dock", hdDrawerBg: "drawer", hdPlotBg: "plot", hdCtrl: "ctrl",
 	hdChosen: "chosen", hdChosenInk: "chosen-ink", hdBadgeInk: "badge-ink", hdAccent: "accent", hdAccentInk: "accent-ink",
 	hdErrText: "err-text", hdDangerBg: "danger-bg", hdDangerFg: "danger-fg", hdStaleInk: "stale", hdOffInk: "off", hdEmpty: "slot-empty",
-	hdTrig: "trigger", hdTrigLine: "trig-level", hdGrid: "grid", hdGridCross: "grid-minor", hdAxis: "axis", hdRulerInk: "ruler",
+	hdTrig: "trigger", hdTrigLine: "trig-level", hdGrid: "grid", hdGridCross: "grid-minor", hdAxis: "axis", hdRulerInk: "ruler", hdMaskEdge: "mask", hdErr: "err",
 	hdCh: "c1", "c2", "c3", "c4",
 	hdChInk: "ink-c1", "ink-c2", "ink-c3", "ink-c4",
 	hdChText: "text-c1", "text-c2", "text-c3", "text-c4",
@@ -188,10 +190,16 @@ func (d *HD) RenderHD(sf Canvas, f *sample.Frame, v *touchui.View, live bool) {
 	since := d.since(live)
 	d.ground()
 	d.plot(f, since)
-	if v.State.Zoom && !d.fr.Overview.Empty() {
+	switch {
+	case d.fr.Overview.Empty():
+	case v.State.Workspace == touchui.FFT:
+		d.specStrip(f)
+		d.specBar()
+	case v.State.Zoom:
 		d.overview(f)
 		d.zoomBar()
 	}
+	d.peakTable()
 	if v.State.Focus || v.State.Print {
 		d.focusHead()
 	} else {
@@ -327,13 +335,16 @@ func (d *HD) inkOf(v *touchui.Value) Color {
 }
 
 // hdSigned reports whether a value can have a sign: volts, levels and a time
-// between cursors do, but not the sizes and scales among them.
+// between cursors or a frequency between markers do, but not the sizes and
+// scales among them.
 // TRLC-LINKS: REQ-DSO-410
 func hdSigned(v *touchui.Value) bool {
 	switch v.Unit {
 	case "V", "dB", "dBV", "V²":
 	case "s":
 		return v.ID == "cursors.time"
+	case "Hz":
+		return v.ID == "fft.difference"
 	default:
 		return false
 	}

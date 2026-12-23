@@ -154,6 +154,11 @@ func (d *HD) triggerCell(r image.Rectangle) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-408
 func (d *HD) timeCell(r image.Rectangle) {
 	t, x := &d.v.Time, r.Min.X+10
+	if d.v.State.Zoom && !d.fr.Overview.Empty() { // of what is drawn; the knob's mark is at the factor
+		d.perDiv(x, hdLine1, r.Max.X-2-x, hdNum14, &t.Zoomed)
+		d.text(x, hdLine2, r.Max.X-2-x, hdSans10, d.c(hdDim), bstr(d.zoomWords(d.buf[:0])))
+		return
+	}
 	d.perDiv(x, hdLine1, r.Max.X-2-x, hdNum14, &t.Div)
 	room := r.Max.X - 2 - x
 	if d.knobOf(t.Div.ID, r.Max.X-19, 36, d.c(hdHead)) {

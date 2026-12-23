@@ -272,6 +272,8 @@ func (h *HD) dragRule(d *hdDrag) bool {
 		h.windowRule(d)
 	case hdCursorMarks[0], hdCursorMarks[1]:
 		h.cursorRule(d, b2ic(d.id == hdCursorMarks[1]))
+	case touchui.GripMarker, touchui.GripSecond:
+		h.markerRule(d, d.id == touchui.GripSecond)
 	case touchui.TargetList:
 		h.listRule(d)
 	case hdDrawMath:
@@ -474,6 +476,9 @@ func (h *HD) dividerRule(d *hdDrag) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
 func (h *HD) listRule(d *hdDrag) {
 	high := touchui.ListRowH(h.scr.state.Workspace, false)
+	if h.scr.state.Workspace == touchui.FFT {
+		high = touchui.PeakRowH
+	}
 	d.nav = true
 	d.begin = func(*hdDrag) {}
 	d.set = func(d *hdDrag) error {
@@ -567,9 +572,22 @@ func (h *HD) pinchStart(e *gesture.Event) {
 // TRLC-LINKS: REQ-DSO-405
 func (h *HD) spreadRule(d *hdDrag, fft bool) {
 	if fft || h.zoomed() {
-		d.name, d.row = choose(fft, "FFT span", "Zoom"), rowByID[hdRowZoom]
-		d.begin = func(d *hdDrag) { d.from = float64(h.zoom()) }
-		d.set = func(d *hdDrag) error { return h.c.setZoom(hdNearestZoom(d.from*d.by(), choose(fft, 1, 2))) }
+		d.name, d.row = choose(fft, hdSpanName, "Zoom"), rowByID[hdRowZoom]
+		under := 0. // where the fingers' middle is on the plot, from its middle
+		d.begin = func(d *hdDrag) {
+			d.from = float64(h.zoom())
+			under = clampF(float64(d.at.X-h.scr.frame.Plot.Min.X)/float64(max(h.scr.frame.Plot.Dx(), 1)), 0, 1) - .5
+			w := 1 / d.from
+			d.aside = clampF(h.zoomAt(), (w-1)/2, (1-w)/2) + under*w
+		}
+		d.set = func(d *hdDrag) error {
+			z := hdNearestZoom(d.from*d.by(), choose(fft, 1, 2))
+			err := h.c.setZoom(z)
+			if fft { // what is between the fingers stays there
+				_ = h.c.setZoomOff(d.aside - under/float64(z)) // cannot fail
+			}
+			return err
+		}
 		return
 	}
 	d.name, d.row = hdRowName(hdRowTdiv), rowByID[hdRowTdiv]

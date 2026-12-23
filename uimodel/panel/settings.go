@@ -30,7 +30,7 @@ func (c *Controller) SettingsView() settings.ViewState {
 	}
 	ui := settings.UI{
 		Set: true, Workspace: int(c.ui.ws), BusEye: c.ui.busEye, BusStream: c.ui.busStream, BusVisual: c.ui.busVisual,
-		MeasAll: c.ui.measAll, FFTSource: c.fftSrc, Peaks: peaks, MasterDepth: c.stackN, RemoteNotices: c.remoteNotices,
+		MeasAll: c.ui.measAll, FFTSource: c.fftSrc, FFTWindow: int(c.fftWin), FFTLog: c.fftLog, Peaks: peaks, MasterDepth: c.stackN, RemoteNotices: c.remoteNotices,
 		MaskFrames: c.maskN, MaskTol: c.maskTol + 1, SrCh: c.srCh + 1, SrGrid: c.srK, SrStop: c.srStopMode + 1, SrTarget: c.srStopVal,
 	}
 	for i := range ui.Views {
@@ -352,6 +352,11 @@ func (c *Controller) applyUILocked(u settings.UI) (restream bool) {
 		}
 	}
 	c.fftSrc = c.chOf(u.FFTSource)
+	c.fftWin = framecalc.Hann
+	if u.FFTWindow > 0 && u.FFTWindow < int(framecalc.NumWindows) {
+		c.fftWin = framecalc.Window(u.FFTWindow)
+	}
+	c.fftLog = u.FFTLog
 	c.peakN = defPeaks
 	if u.Peaks >= 1 && u.Peaks <= maxPeaks {
 		c.peakN = u.Peaks

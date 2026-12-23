@@ -114,7 +114,7 @@ var hdDrawerDefs = map[string]*hdDrawerDef{
 	hdDrawSetups:  {title: "Setups", colour: hdChosen, sub: true, pages: []string{"1 to 5", "6 to 11", "12 to 17", "18 to 20"}},
 	hdDrawSystem:  {title: "System", colour: hdChosen, sub: true, pages: []string{""}},
 	hdDrawBus:     {title: "Bus", colour: "bus", pages: []string{"Protocol, lines", "Framing", "Layer, trigger", "Stream"}},
-	hdDrawFFT:     {title: "FFT", colour: hdChosen, pages: []string{""}},
+	hdDrawFFT:     {title: "FFT", colour: hdChosen, pages: []string{"Peaks", "Window, axis, span", "Other views"}},
 	hdDrawBode:    {title: "Bode", colour: hdChosen, sub: true, pages: []string{""}},
 	hdDrawSound:   {title: "Sound", colour: hdChosen, sub: true, pages: []string{"Tuner", "Trace, envelope", "V/oct, drift", "Take"}},
 	hdDrawMask:    {title: "Mask", colour: hdChosen, pages: []string{"Test", "Build"}},
@@ -383,12 +383,18 @@ var hdBusPlaces = []hdPlace{
 }
 
 var hdSpectrumPlaces = []hdPlace{
-	auto(hdRowView, hdDrawFFT, 1, 1, "View"),
-	auto("view.fft_source", hdDrawFFT, 1, 2, "Source"),
-	auto("view.peaks", hdDrawFFT, 1, 3, "Peaks listed"),
-	auto("view.marker", hdDrawFFT, 1, 4, "Marker"),
-	link(hdDrawBode, hdDrawFFT, 1, 5, "Bode"),
-	link(hdDrawSound, hdDrawFFT, 1, 6, "Sound"),
+	// the table of the peaks has the first touchui.PeakSlots places
+	auto("view.fft_source", hdDrawFFT, 1, 5, "Source"),
+	auto("view.marker", hdDrawFFT, 1, 6, "Marker"),
+	also(hdRowZoom, hdDrawFFT, 2, 1, "Span", touchui.Stepper, hdSpanStepper),
+	also(hdRowZoomPos, hdDrawFFT, 2, 2, "Centre", touchui.Stepper, hdCentreStepper),
+	auto(hdRowWindow, hdDrawFFT, 2, 3, "Window"),
+	auto(hdRowLog, hdDrawFFT, 2, 4, "Frequency axis"),
+	auto(hdRowSecond, hdDrawFFT, 2, 5, "Second marker"),
+	auto("view.peaks", hdDrawFFT, 2, 6, "Peaks listed"),
+	auto(hdRowView, hdDrawFFT, 3, 1, "View"),
+	link(hdDrawBode, hdDrawFFT, 3, 3, "Bode"),
+	link(hdDrawSound, hdDrawFFT, 3, 4, "Sound"),
 
 	auto("view.bode_ref", hdDrawBode, 1, 1, "Reference"),
 	auto("view.bode_dut", hdDrawBode, 1, 2, "Measured"),
