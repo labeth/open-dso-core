@@ -85,10 +85,9 @@ decisions:
     CML-shaped (two channels, 8-bit codes, DAC codes, detent indexes).
   decision: open-dso-core/webserver serves the shared client over one API; a scope implements webserver.Scope
     (capabilities, status, frames, settings, and optional parts by typed accessor). The page reads a capabilities
-    document (/api/caps) and adapts to the scope. Frames gain a self-describing v2 wire format; the v1 formats
-    stay for one release. Steps are in WEB-API-DESIGN.md (M0-M10).
+    document (/api/caps) and adapts to the scope. Frames travel in one self-describing wire format.
   consequences:
-  - M0-M3 move the server without changing a byte the CML serves.
+  - The page and the server hold no scope's name; what a scope can do is read from its capabilities.
 
 - id: ADR-REMOTE-SCOPE-NEUTRAL
   title: The phone remote is driven by the shared workspaces and sheets
@@ -197,12 +196,12 @@ decisions:
   consequences:
   - 'Designed in HAL v1 (the HAL and move plan for the family).'
 
-- id: ADR-HAL-SETTINGS-FORMAT-KEPT
-  title: 'The CML settings file stays byte-identical'
+- id: ADR-HAL-SETTINGS-FORMAT
+  title: 'One settings file format; a board adds its own fields'
   status: accepted
   date: '2026-11-06'
-  context: 'pure split; a format change is a later, separate step'
-  decision: 'The CML settings file stays byte-identical; its `level_code` is written by the board''s settings extension'
+  context: 'The settings of every scope are written by the core; the SDS1000CML+ also keeps its trigger level as a DAC code.'
+  decision: 'The core writes the settings file; a board''s own fields, as the CML''s `level_code`, are written by its settings extension. A field that is missing or a value that is not known loads as the default.'
   consequences:
   - 'Designed in HAL v1 (the HAL and move plan for the family).'
 
@@ -531,17 +530,9 @@ decisions:
   title: 'scopeweb takes hooks for state the instrument model does not hold yet'
   status: accepted
   date: '2026-11-07'
-  context: 'The CML''s status counters, v1 set switch, scales and leases live in its engine, not yet in the instrument model.'
+  context: 'The CML''s status counters, set switch, scales and leases live in its engine, not yet in the
+    instrument model.'
   decision: 'scopeweb is one implementation over the board, the instrument model and the fan-out; Status, Controls, Scales, Quiet and Routes hooks stand in for state not yet in core, each naming what it replaces so it can go when that state moves.'
-  consequences:
-  - 'From the core web scope step (S8).'
-
-- id: ADR-WEB-V2-ONLY-SERVES-V2
-  title: 'A scope with only frame wire v2 answers every frame request in v2'
-  status: accepted
-  date: '2026-11-07'
-  context: 'The page asks for its first frame before reading caps and reads a 409 as another page taking over.'
-  decision: 'A v2-only scope serves v2 to every frame request; the page tells the wires apart by their first bytes. Departs from the design''s 409.'
   consequences:
   - 'From the core web scope step (S8).'
 
@@ -554,24 +545,6 @@ decisions:
   consequences:
   - 'From the core web scope step (S8).'
   - 'HALCycle.Publish numbers frames from 1; the web scope uses the plain frame fan-out (fanout.NewFrames).'
-
-- id: ADR-WEB-SETTINGS-ALIAS
-  title: 'The server translates v1 setting names to v2'
-  status: accepted
-  date: '2026-11-07'
-  context: 'Deployed pages and tools send vdiv1, offset2 and similar.'
-  decision: 'The server maps the v1 per-channel names onto {control, ch, value} before the scope sees them.'
-  consequences:
-  - 'From the core web scope step (S8).'
-
-- id: ADR-WEB-CAPS-OFF-CML-UNTIL-S9
-  title: 'The CML serves no capabilities document until the UI model moves'
-  status: accepted
-  date: '2026-11-07'
-  context: 'Serving caps puts api and caps_gen at the front of every status reply, changing the CML''s status bytes.'
-  decision: 'The CML keeps caps off until the UI model step; other scopes serve caps.'
-  consequences:
-  - 'From the core web scope step (S8).'
 
 - id: ADR-RUN-CONTROL
   title: 'Run control is three facts: running, the trigger mode and a single shot armed'
@@ -621,15 +594,6 @@ decisions:
   date: '2026-11-07'
   context: 'Pages read the lamp word from the status document.'
   decision: 'The lamp word in the status keeps the SDS1000CML+ bit layout as a wire format; boards map named lamps onto their own hardware.'
-  consequences:
-  - 'From the UI model step (S9).'
-
-- id: ADR-CML-CAPS-WIRE-V1
-  title: 'The CML serves caps but keeps frame wire v1 for now'
-  status: proposed
-  date: '2026-11-07'
-  context: 'With v2 frames listed, the first mask the page built from a v2 raw frame differed from the v1 one.'
-  decision: 'The CML serves /api/caps with frame wire v1 only until the v2 mask difference is explained and an on-device A/B shows no cost.'
   consequences:
   - 'From the UI model step (S9).'
 
@@ -1478,7 +1442,7 @@ decisions:
     engine''s lock around a frame reply''s serialisation, and the core''s web scope over a HAL scope took none.'
   decision: 'The web scope the core builds over a HAL owner gets the owner loop as its quiet lock by the
     display''s rule (Budget.QuietAcquire, a board that does not pace its own records); frame replies are
-    serialised under it, on the v1 wire and on frames v1 cannot carry alike.'
+    serialised under it.'
   consequences:
   - 'No profile in use asks for it on the HAL path yet (the SDS1000CML+ runs its own owner; the demo''s board
     paces itself), so nothing changes until the SDS1000CML+ runs the cycle.'
@@ -1855,35 +1819,32 @@ decisions:
   consequences:
   - 'The bench checks the switched device against 1.2 (the HAL migration''s bench checklist).'
   - 'The CML engine and its private-loop tests are removed. Recorded hardware configurations, HUD and SCPI
-    expectations preserve compatibility without retaining a second acquisition owner.'
+    expectations hold the behaviour; there is one acquisition owner.'
 
 - id: ADR-GUI-CML-DL-DESIGN
   title: 'The SDS1000CML+ and SDS1000DL+ GUI follows the approved paired web and panel design'
   status: accepted
   date: '2026-12-21'
-  context: 'The owner delegated the choice of a GUI rebuild for the CML+ and DL+ scopes after a three-way review
-    and asked for a desktop web page and the non-touch 800 x 480 panel designed together. The design, its 20 bench
-    workflows with acceptance checks, its state and recovery rules and its release checks are in docs/ux of open-dso
-    on branch cml-dl-gui (implementation.md, design-system.md, tasks.md, evidence.md, workflows/01-20.md). Two of
-    its rules contradicted the model: BUS entry detected the bus when decoding was off, which can step the timebase
-    (REQ-DSO-214), and F5 again in COMPARE started a master that replaces REF A and starts a mask test (REQ-DSO-218),
-    so a repeated workspace shortcut could write a reference.'
+  context: 'The CML+ and DL+ scopes need a desktop web page and the non-touch 800 x 480 panel designed together.
+    The design, its 20 bench workflows with acceptance checks, its state and recovery rules and its release
+    checks are in docs/ux of open-dso (implementation.md, design-system.md, tasks.md, evidence.md,
+    workflows/01-20.md). A detection can step the timebase (REQ-DSO-214) and a master replaces REF A and starts
+    a mask test (REQ-DSO-218), so neither may follow from a workspace key alone.'
   decision: 'Adopt the design (its decisions D8-D12) before code. On the web, the tall plot over its overview with
     the readings at the right and the fixed bottom strip kept in every workspace (REQ-DSO-308); on the LCD, the
-    30 px F1-F5 rail and labelled knob jobs on the tool line (REQ-DSO-309). BUS entry issues no detection; an explicit
-    Auto-detect warns about the timebase beside a manual route, and BUS''s own AUTO stays (REQ-DSO-214). F5 or Alt+5
-    again in COMPARE opens a review naming REF A and the mask test, Start needs a separate activation after release,
-    auto-repeat is ignored and Cancel writes nothing (REQ-DSO-211, REQ-DSO-218, REQ-DSO-306). The state rules
-    become requirements: one pending action per control with refusals restoring the confirmed value and the scope''s
-    reason, no automatic replay, a stale picture on disconnect, Frozen apart from Stopped, confirmation before
-    replacing an occupied setup slot or reference (REQ-DSO-301 to REQ-DSO-307), and the workflows'' remaining checks
-    (REQ-DSO-310 to REQ-DSO-320). The input model stays: REQ-DSO-212, REQ-DSO-213 and REQ-DSO-219, SOUND as the
-    fourth SPECTRUM view on the LCD and Alt+6 on the web (REQ-DSO-273, REQ-DSO-274), AUTO from a page framing the
-    page''s workspace (REQ-DSO-226) and the scope''s references shown on the page (REQ-DSO-227).'
+    F1-F5 rail and labelled knob jobs on the tool line (REQ-DSO-309). BUS entry issues no detection; an explicit
+    Auto-detect warns about the timebase beside a manual route, and BUS''s own AUTO stays (REQ-DSO-214). F5 or
+    Alt+5 again in COMPARE opens a review naming REF A and the mask test, Start needs a separate activation
+    after release, auto-repeat is ignored and Cancel writes nothing (REQ-DSO-211, REQ-DSO-218, REQ-DSO-306). The
+    state rules become requirements: one pending action per control with refusals restoring the confirmed value
+    and the scope''s reason, no automatic replay, a stale picture on disconnect, Frozen apart from Stopped,
+    confirmation before replacing an occupied setup slot or reference (REQ-DSO-301 to REQ-DSO-307), and the
+    workflows'' remaining checks (REQ-DSO-310 to REQ-DSO-320). The input model stays: REQ-DSO-212, REQ-DSO-213
+    and REQ-DSO-219, SOUND as the fourth SPECTRUM view on the LCD and Alt+6 on the web (REQ-DSO-273,
+    REQ-DSO-274), AUTO from a page framing the page''s workspace (REQ-DSO-226) and the scope''s references shown
+    on the page (REQ-DSO-227).'
   consequences:
-  - 'REQ-DSO-211, REQ-DSO-214 and REQ-DSO-218 go back from implemented to approved until the code and its tests
-    follow; the scopes'' REQ-SDS-211, REQ-SDS-214 and REQ-SDS-218 change with them.'
-  - 'BUS entry''s detection in the scopes'' ADR-TASK-WORKSPACES and ADR-BUS-READABLE-DECODE is superseded; their
-    search and readable-timebase rules still hold for the explicit Auto-detect and for AUTO in BUS.'
+  - 'The search and readable-timebase rules of the scopes'' ADR-BUS-READABLE-DECODE hold for the explicit
+    Auto-detect and for AUTO in BUS.'
   - 'The design''s references use simulated signals; each scope is qualified separately on its own hardware, the
     DL+ panel map against open-sds1000dl specs/14-bring-up.md B6.'

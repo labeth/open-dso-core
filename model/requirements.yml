@@ -452,9 +452,8 @@ requirements:
     claims: some fixtures share CRC helpers, omit complete trailers, permit decode failure, or assert only no panic.
     The USB tight-gap fixture merges packets, and the CRC-named fixture is accepted without an error; native passing
     status excludes those disabled assertions. Decoders run on live time-ordered envelope frames (Ordered), so a
-    decoding display leases no raw frames; the decodeview web control is accepted and ignored. The LCD caches each
-    decode per frame content; Auto is no decoder (REQ-SDS-222) and detects only when asked or when the bus it found
-    is lost.'
+    decoding display leases no raw frames. The LCD caches each decode per frame content; Auto is no decoder
+    (REQ-SDS-222) and detects only when asked or when the bus it found is lost.'
   verificationMethods:
   - inspection
   - test
@@ -546,8 +545,8 @@ requirements:
     require independently identified device evidence.
 - id: REQ-DSO-021
   title: LCD display
-  text: The instrument shall render instrument data with bitmap text and scaled readout labels on an 800 by 480
-    RGB565 little-endian surface, export screen images, and present complete back buffers through the Linux framebuffer
+  text: The instrument shall render instrument data with text and scaled readout labels on an 800 by 480 RGB565
+    little-endian surface, export screen images, and present complete back buffers through the Linux framebuffer
     interface.
   status: implemented
   realizes:
@@ -604,7 +603,6 @@ requirements:
   - CODE-RENDER-TIMED-CACHE-TEST-GO
   - CODE-RENDER-TRACE-DENSE-TEST-GO
   - CODE-RENDER-TRACE-WINDOW-TEST-GO
-  - CODE-RENDER-URL-TEST-GO
   - CODE-RENDER-VIEW8-GO
   - CODE-RENDER-ZOOM-VIEW-TEST-GO
   appliesTo:
@@ -2681,9 +2679,8 @@ requirements:
   verificationCriteria: Panel state-machine tests and LCD goldens of every workspace; a held F1-F5 with auto-repeat
     events counts once; the view list shows each view named and starts no stream on the way to another; F5 again in
     COMPARE opens the review and writes nothing; on the device, captures of each workspace after F1-F5.
-  notes: Amended for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN); repeated F5 used to start a master. F2 and
-    F3 again used to cycle four views forward only. A remote's again still steps to the next view, and the
-    touch-first layout shows the views as buttons.
+  notes: Design in ADR-GUI-CML-DL-DESIGN. A remote's again steps to the next view, and the touch-first layout
+    shows the views as buttons.
   sourceRefs:
   - CODE-RENDER-GOLDEN-TEST-GO
   - CODE-RENDER-HELPERS-TEST-GO
@@ -2777,11 +2774,10 @@ requirements:
     decoding off and on and see no detection request and the timebase unchanged, see the Auto-detect warning before
     its search, and see a failed search restore the timebase and name the manual route; on the device, the FPGA UART,
     SPI and I2C sources decoded after Auto-detect and after manual setup.
-  notes: Amended for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN); entry used to detect when decoding was
-    off, which could step the timebase. The search reads a decimated record first and keeps a bus whose shortest
-    feature spans 8 of its samples, else a full-rate record; each lease ends with its phase. A reading of one byte,
-    a UART with a fifth of its bytes misframed or an I2C clock faster than 5 MHz is no bus, and a SENT reading of
-    one distinct CRC-valid frame weighs less than a clean UART at a standard rate.
+  notes: Design in ADR-GUI-CML-DL-DESIGN. The search reads a decimated record first and keeps a bus whose
+    shortest feature spans 8 of its samples, else a full-rate record; each lease ends with its phase. A reading
+    of one byte, a UART with a fifth of its bytes misframed or an I2C clock faster than 5 MHz is no bus, and a
+    SENT reading of one distinct CRC-valid frame weighs less than a clean UART at a standard rate.
   sourceRefs:
   - CODE-ANALYSIS-ADDR-TEXT-TEST-GO
   - CODE-ANALYSIS-FUZZ-TEST-GO
@@ -2949,8 +2945,7 @@ requirements:
   verificationCriteria: Master-stacking tests with a repeating and a free-running source; panel and browser tests
     repeat F5 and Alt+5 (held, auto-repeated and pressed twice) and see the review with zero reference or mask writes,
     Cancel with zero writes, and Start stack only after a release; device mask test on the FPGA square wave.
-  notes: Amended for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN); a repeated F5 used to start the master
-    at once.
+  notes: Design in ADR-GUI-CML-DL-DESIGN.
   sourceRefs:
   - CODE-ANALYSIS-COMPARE-GO
   - CODE-ANALYSIS-COMPARE-REF-TEST-GO
@@ -2968,8 +2963,7 @@ requirements:
 - id: REQ-DSO-219
   title: Web task workspaces
   text: The instrument shall offer in its web app the same five workspaces with keyboard switching, a fixed instrument
-    strip for run control, timebase, channels and trigger, and an all-settings view, replacing the single dock of
-    cards.
+    strip for run control, timebase, channels and trigger, and an all-settings view.
   status: implemented
   realizes:
   - CAP-DSO-WEB-UI
@@ -2980,7 +2974,7 @@ requirements:
   - FU-DSO-SCOPEWEB
   verificationMethods:
   - test
-  verificationCriteria: Browser tests drive every workspace and setting through the new layout.
+  verificationCriteria: Browser tests drive every workspace and setting.
   sourceRefs:
   - CODE-WEBCLIENT-ALLSETTINGS-BROWSER-MJS
   - CODE-WEBCLIENT-APP-ALLSET-JS
@@ -5223,7 +5217,7 @@ requirements:
   verificationCriteria: Browser tests with delayed replies activate a control twice and see one request; a refused
     probe, depth and averaging change each restore the confirmed value with the scope's reason beside the control;
     a dropped acknowledgement leads to a status read before any retry is offered.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux implementation.md "State and
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux implementation.md "State and
     recovery").
 - id: REQ-DSO-302
   title: No automatic replay of writes
@@ -5239,7 +5233,7 @@ requirements:
   - test
   verificationCriteria: Browser tests time out and drop the replies of Run/Stop, Single, a channel toggle, a setup
     save and a master Start, then reconnect, and see no second request without a new activation.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN). A toggle sent twice undoes itself, and a
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN). A toggle sent twice undoes itself, and a
     replayed setup or master write can replace what another operator stored.
 - id: REQ-DSO-303
   title: Stale picture on disconnect
@@ -5258,7 +5252,7 @@ requirements:
   verificationCriteria: A browser test interrupts the connection during live capture and sees the last frame
     labelled stale, controls refusing writes and no live label; on reconnection it sees capabilities and status
     read before the first fresh frame and a delayed reply from the earlier session ignored.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN).
 - id: REQ-DSO-304
   title: Acquisition state apart from the action
   text: The instrument shall show the scope's acquisition state (running, waiting, triggered, Single armed, stopped,
@@ -5280,7 +5274,7 @@ requirements:
     waiting status is never overridden by an earlier triggered frame, that Single shows waiting and then stopped
     with the frame advanced once in Normal mode, that an interrupted wait reports no capture, and that Stop keeps
     the final frame number; LCD goldens of running, waiting, armed and stopped.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflows 01, 04 and 06).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflows 01, 04 and 06).
 - id: REQ-DSO-305
   title: Frozen is not Stopped
   text: The instrument shall hold the web page's displayed frame on Freeze without sending any acquisition command,
@@ -5297,7 +5291,7 @@ requirements:
   verificationCriteria: A browser test freezes frame 102 while the scope keeps running and sees no run request,
     the LCD still running, a stop on the scope shown beside the Frozen label, and Unfreeze sending nothing and
     catching up to the live frame.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN). Freeze is local to one page; the LCD has
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN). Freeze is local to one page; the LCD has
     no Freeze.
 - id: REQ-DSO-306
   title: Confirmation before replacing stored data
@@ -5320,7 +5314,7 @@ requirements:
   verificationCriteria: Panel and browser tests pre-fill REF A and setup slot 03, open each replacement from both
     entry paths, cancel and see both stores unchanged, hold and auto-repeat the action key and see no write, then
     replace with a separate press; a slot whose read failed is read again before a write.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN). An empty slot or reference stores without
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN). An empty slot or reference stores without
     a review.
 - id: REQ-DSO-307
   title: Setup slots
@@ -5339,7 +5333,7 @@ requirements:
   - test
   verificationCriteria: Panel and browser tests reach all 20 slots, see Recall refused on an empty one, and after
     recalling slot 03 see the controls match the status and the next live frame at its timebase.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 20).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 20).
 - id: REQ-DSO-308
   title: Web layout with the tall plot
   text: The instrument shall lay its web page out on a desktop as a header with the workspace tabs in the panel's
@@ -5359,13 +5353,13 @@ requirements:
   verificationCriteria: Browser layout tests at 1366 x 768, 1600 x 960 and 1920 x 1080 find the strip and tabs in
     place in every workspace, a graticule of about 1177 x 680 px and sixteen readings in Scope at 1600 x 960, and
     pane sizes and settings unchanged after Scope to Measure and back.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux design-system.md and decision D8).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux design-system.md and decision D8).
 - id: REQ-DSO-309
   title: Panel layout with the F-key rail and labelled knob jobs
   text: The instrument shall lay its 800 x 480 LCD out with the active workspace and acquisition state on the top
-    line, the 30 px F1-F5 rail of REQ-DSO-211 with each of its five rows level with its key and an inactive choice
-    marked as such, and a bottom tool line naming the current Adjust and Horizontal Position jobs (REQ-DSO-213) beside
-    the channel summaries, keep readings off the traces, and need no touch.
+    line, the F1-F5 rail of REQ-DSO-211 with each of its five rows level with its key and an inactive choice
+    marked as such, and a bottom tool line naming the current Adjust and Horizontal Position jobs (REQ-DSO-213)
+    beside the channel summaries, keep readings off the traces, and need no touch.
   status: approved
   realizes:
   - CAP-DSO-FRONT-PANEL
@@ -5378,7 +5372,7 @@ requirements:
   verificationCriteria: LCD goldens at 800 x 480 in RGB565 of every workspace, a sheet and a review check the rail's
     rows against the keys, the tool line's job names and that no reading overlaps a trace; on the device, the rail
     rows line up with the bezel keys.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux design-system.md and decision D9).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux design-system.md and decision D9).
 - id: REQ-DSO-310
   title: View zoom sends no acquisition change
   text: The instrument shall zoom, pan and reset its view of a record on the LCD and the web page without sending
@@ -5396,7 +5390,7 @@ requirements:
   - test
   verificationCriteria: Panel and browser tests zoom a stopped record 5x and 10x, pan and reset, and see no
     acquisition request, the frame identity unchanged and the bracket on the visible span.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflows 03 and 07).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflows 03 and 07).
 - id: REQ-DSO-311
   title: Honest readings
   text: The instrument shall show an unavailable or invalid reading as a dash with its reason instead of a number,
@@ -5413,7 +5407,7 @@ requirements:
   - test
   verificationCriteria: Panel and browser tests with a missing period, a clipped channel and a grayscale render see
     a dash with a reason, never a numeric zero, and the clip marked without colour.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 05).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 05).
 - id: REQ-DSO-312
   title: Statistics population
   text: The instrument shall count each capture at most once in the measurement statistics and only while MEASURE
@@ -5430,7 +5424,7 @@ requirements:
   - test
   verificationCriteria: Panel and browser tests repeat one frame and see one count, change V/div and see New
     population with the earlier readings excluded, and change the channel filter alone and see the count kept.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 14).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 14).
 - id: REQ-DSO-313
   title: Choices follow the connected scope
   text: The instrument shall offer only the modes, depths and rates the connected scope reports, show the actual
@@ -5450,7 +5444,7 @@ requirements:
   verificationCriteria: Panel and browser tests on the CML+ and DL+ profiles see the DL+ deep depth, Stream and
     SOUND unavailable with their reasons, packets decoded, the actual rate beside the depth, and Alt+6 on the DL+
     leaving the workspace as it was.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflows 12 and 13). Extends
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflows 12 and 13). Extends
     REQ-DSO-1004.
 - id: REQ-DSO-314
   title: Export names its frame and extent
@@ -5471,7 +5465,7 @@ requirements:
   verificationCriteria: Browser tests export a frozen zoomed frame as PNG and CSV (262144 points give stride 2 and
     131072 rows, stated in the header), and an untriggered frame names its first point as the time origin; a panel
     test presses Print with and without USB.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 15).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 15).
 - id: REQ-DSO-315
   title: Autoset named apart from Auto trigger mode
   text: The instrument shall name the framing action Autoset apart from the Auto trigger mode, run one sweep for
@@ -5488,7 +5482,7 @@ requirements:
   - test
   verificationCriteria: Browser tests activate Autoset twice quickly and see one sweep, see busy released only by
     the scope's completion and never by a stable reading, and see a timeout marked unconfirmed.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 09).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 09).
 - id: REQ-DSO-316
   title: A packet selection holds the page without Stop
   text: The instrument shall, when a packet row is selected on the web page, hold that page's frame without sending
@@ -5505,7 +5499,7 @@ requirements:
   verificationCriteria: Browser tests select a UART byte and see no stop request and the row and plot on the same
     bytes, select a repeated payload and see the nearest occurrence or the uncertainty, and unfreeze with the decoder
     settings unchanged.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 17).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 17).
 - id: REQ-DSO-317
   title: Keyboard focus on the web page
   text: The instrument shall let a focused control or editor take Space, Enter and typed keys before any global
@@ -5521,7 +5515,7 @@ requirements:
   - test
   verificationCriteria: Browser tests press Space on a focused button and a packet row and see no acquisition
     toggle, walk Esc through an edit, an editor and a maximized pane, and move each marker and cursor by keyboard.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux design-system.md).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux design-system.md).
 - id: REQ-DSO-318
   title: Channel controls change their own channel
   text: The instrument shall change only the channel a control names, label a toggle that only hides a trace as
@@ -5539,7 +5533,7 @@ requirements:
   verificationCriteria: Panel and browser tests change CH2's V/div, offset and probe and see no CH1 request, hide a
     trace on a scope without channel state and see no request, and read a 10x probe as ten times the connector
     voltage in the scale, offset and trigger level.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflows 02 and 08).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflows 02 and 08).
 - id: REQ-DSO-319
   title: Cursors keep their signal coordinates
   text: The instrument shall keep the A and B cursors at their signal coordinates through zoom and scale changes and
@@ -5556,7 +5550,7 @@ requirements:
   - test
   verificationCriteria: Panel and browser tests place cursors at 0 and 1 ms in either order and read 1 ms and 1 kHz,
     zoom and change scale and read the same, and coincide them and read zero and a dash.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 10).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 10).
 - id: REQ-DSO-320
   title: A picked spectral peak follows its frequency
   text: The instrument shall keep a picked FFT peak on its frequency and channel when the peak table reorders, show
@@ -5572,7 +5566,7 @@ requirements:
   - test
   verificationCriteria: Panel and browser tests pick the 3 kHz harmonic of a 1 kHz square wave and read 9.54 dB
     below the fundamental, reorder the table and see the pick kept, and clear it with no acquisition request.
-  notes: Added for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 18).
+  notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN, docs/ux workflow 18).
 - id: REQ-DSO-321
   title: The non-touch LCD gives the plot the screen
   text: The instrument shall give a Y-T plot on the non-touch LCD side margins no wider than its axis numbers or a
@@ -5602,11 +5596,11 @@ requirements:
   text: The instrument shall draw its LCD and its web page in the colour scheme (Leaf, Flint, Birch, Copper or
     Fjord), in the mode (Night, Day, High contrast or Dark room) and with or without the colour-blind traces that
     the VIEW tab's Colours, Mode and Colour-blind traces rows choose, each on its own, Flint in Night without them
-    at the first power-on of an 800 x 480 instrument and after a factory reset, Leaf in Night on a larger screen;
-    keep an instrument whose saved settings name no scheme in Leaf in Night; apply a choice at the next picture;
-    keep a trace's colour the same in every scheme of a mode; keep the choices over a restart as instrument
-    preferences that a saved setup and Default Setup leave as they are; and let the web page read and set the same
-    settings.
+    at the first power-on of an 800 x 480 instrument and after a factory reset, Leaf in Night on a larger
+    screen; give an instrument whose saved settings name no known scheme its first power-on look; apply a choice
+    at the next picture; keep a trace's colour the same in every scheme of a mode; keep the choices over a
+    restart as instrument preferences that a saved setup and Default Setup leave as they are; and let the web
+    page read and set the same settings.
   status: approved
   realizes:
   - CAP-DSO-FRONT-PANEL
