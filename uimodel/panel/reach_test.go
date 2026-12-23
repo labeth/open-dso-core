@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/instrument"
 
@@ -255,34 +256,36 @@ func TestEveryRowReachableThroughSheetsAPI(t *testing.T) {
 	rc := newReach()
 	for _, x := range reachContexts() {
 		t.Run(x.name, func(t *testing.T) {
-			r := rigFor(t, x)
-			model := r.c.Sheets()
-			for _, tab := range model.Tabs {
-				for _, m := range tab.Rows {
-					if !m.Available || !settable(m) {
-						continue
-					}
-					v, ok := otherValue(m)
-					if !ok {
-						rc.why[m.ID] = fmt.Sprintf("no other value than %v", m.Value)
-						continue
-					}
-					res := r.c.SheetSet(m.ID, v, "")
-					if !res.OK {
-						rc.why[m.ID] = fmt.Sprintf("%s: set %v: %s", x.name, v, res.Error)
-						continue
-					}
-					got := rowModel(r.c.snap(), rowByID[m.ID])
-					if !sameValue(got.Value, v, tolOf(m)) || !sameValue(res.Value, got.Value, 0) {
-						t.Errorf("%s: set %v, reads %v (answer %v)", m.ID, v, got.Value, res.Value)
-						continue
-					}
-					rc.ok[m.ID] = true
-					if res := r.c.SheetSet(m.ID, m.Value, ""); !res.OK { // as it was, for the rows after it
-						t.Errorf("%s: back to %v: %s", m.ID, m.Value, res.Error)
+			synctest.Test(t, func(t *testing.T) {
+				r := rigFor(t, x)
+				model := r.c.Sheets()
+				for _, tab := range model.Tabs {
+					for _, m := range tab.Rows {
+						if !m.Available || !settable(m) {
+							continue
+						}
+						v, ok := otherValue(m)
+						if !ok {
+							rc.why[m.ID] = fmt.Sprintf("no other value than %v", m.Value)
+							continue
+						}
+						res := r.c.SheetSet(m.ID, v, "")
+						if !res.OK {
+							rc.why[m.ID] = fmt.Sprintf("%s: set %v: %s", x.name, v, res.Error)
+							continue
+						}
+						got := rowModel(r.c.snap(), rowByID[m.ID])
+						if !sameValue(got.Value, v, tolOf(m)) || !sameValue(res.Value, got.Value, 0) {
+							t.Errorf("%s: set %v, reads %v (answer %v)", m.ID, v, got.Value, res.Value)
+							continue
+						}
+						rc.ok[m.ID] = true
+						if res := r.c.SheetSet(m.ID, m.Value, ""); !res.OK { // as it was, for the rows after it
+							t.Errorf("%s: back to %v: %s", m.ID, m.Value, res.Error)
+						}
 					}
 				}
-			}
+			})
 		})
 	}
 	if never := rc.never(); len(never) > 0 {
@@ -298,39 +301,41 @@ func TestEveryRowReachableFromThePanel(t *testing.T) {
 	rc := newReach()
 	for _, x := range reachContexts() {
 		t.Run(x.name, func(t *testing.T) {
-			r := rigFor(t, x)
-			c := r.c
-			for ti := range sheetTabs {
-				if !tabShown(ti, c.nch) {
-					continue
-				}
-				for _, rw := range tabRows(ti, c.shape()) {
-					if !rw.relevant(c.snap()) || rw.kind == wsview.Action || rw.kind == wsview.Slot || rc.ok[rw.id] {
+			synctest.Test(t, func(t *testing.T) {
+				r := rigFor(t, x)
+				c := r.c
+				for ti := range sheetTabs {
+					if !tabShown(ti, c.nch) {
 						continue
 					}
-					goRow(t, c, rw.id)
-					before := rowModel(c.snap(), rw)
-					if rw.kind == wsview.Bytes {
-						pickKey(t, c, "Edit bytes") // the match editor: type 7 7, OK
-						turn(c, "adjust", 7)
-						press(t, c, "adjustpush", "adjustpush", "f5")
-					} else {
-						turn(c, "horizpos", 1)
-						if after := rowModel(c.snap(), rw); sameValue(after.Value, before.Value, 0) {
-							turn(c, "horizpos", -2) // at the end: the other way
+					for _, rw := range tabRows(ti, c.shape()) {
+						if !rw.relevant(c.snap()) || rw.kind == wsview.Action || rw.kind == wsview.Slot || rc.ok[rw.id] {
+							continue
 						}
+						goRow(t, c, rw.id)
+						before := rowModel(c.snap(), rw)
+						if rw.kind == wsview.Bytes {
+							pickKey(t, c, "Edit bytes") // the match editor: type 7 7, OK
+							turn(c, "adjust", 7)
+							press(t, c, "adjustpush", "adjustpush", "f5")
+						} else {
+							turn(c, "horizpos", 1)
+							if after := rowModel(c.snap(), rw); sameValue(after.Value, before.Value, 0) {
+								turn(c, "horizpos", -2) // at the end: the other way
+							}
+						}
+						if after := rowModel(c.snap(), rw); sameValue(after.Value, before.Value, 0) {
+							rc.why[rw.id] = fmt.Sprintf("%s: Position left %v (%s)", x.name, before.Value, c.View().Notice)
+							continue
+						}
+						if strings.HasSuffix(rw.id, "_when") { // as it was: the limits' rows after it follow it
+							c.SheetSet(rw.id, before.Value, "")
+						}
+						rc.ok[rw.id] = true
 					}
-					if after := rowModel(c.snap(), rw); sameValue(after.Value, before.Value, 0) {
-						rc.why[rw.id] = fmt.Sprintf("%s: Position left %v (%s)", x.name, before.Value, c.View().Notice)
-						continue
-					}
-					if strings.HasSuffix(rw.id, "_when") { // as it was: the limits' rows after it follow it
-						c.SheetSet(rw.id, before.Value, "")
-					}
-					rc.ok[rw.id] = true
 				}
-			}
-			press(t, c, "menu")
+				press(t, c, "menu")
+			})
 		})
 	}
 	if never := rc.never(); len(never) > 0 {

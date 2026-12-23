@@ -135,6 +135,12 @@ func TestCoarseEnvelopeIsNotDecoded(t *testing.T) {
 // found live, and says so; a bus the timebase reads keeps it.
 // TRLC-LINKS: REQ-DSO-214
 func TestBusDetectPicksAReadableTimebase(t *testing.T) {
+	synctest.Test(t, testBusDetectPicksAReadableTimebase)
+}
+
+// testBusDetectPicksAReadableTimebase is TestBusDetectPicksAReadableTimebase in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-214
+func testBusDetectPicksAReadableTimebase(t *testing.T) {
 	c, eng, _ := newC(t)
 	raw := i2cFrame(184e3, 2e-9, 1000000, 0x55, 0xAA, 0x0F, 0xF0)
 	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(raw) })
@@ -178,6 +184,12 @@ func TestBusDetectPicksAReadableTimebase(t *testing.T) {
 // timebase goes back.
 // TRLC-LINKS: REQ-DSO-214
 func TestBusDetectRetriesAtTheFullRate(t *testing.T) {
+	synctest.Test(t, testBusDetectRetriesAtTheFullRate)
+}
+
+// testBusDetectRetriesAtTheFullRate is TestBusDetectRetriesAtTheFullRate in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-214
+func testBusDetectRetriesAtTheFullRate(t *testing.T) {
 	c, eng, _ := newC(t)
 	fast := uartFrame([]string{"Hi U\x55\xaa"}, 20e6, 2e-6, 2e-9, 100000) // 50 ns bits
 	coarse := uartFrame([]string{"Hi U\x55\xaa"}, 20e6, 2e-6, 32e-9, 20000)
@@ -429,6 +441,12 @@ func TestAutoFindingNothingKeepsTheSettings(t *testing.T) {
 // and the timebase as they were.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214, REQ-DSO-222
 func TestStreamStartsFromTheFilledInSettings(t *testing.T) {
+	synctest.Test(t, testStreamStartsFromTheFilledInSettings)
+}
+
+// testStreamStartsFromTheFilledInSettings is TestStreamStartsFromTheFilledInSettings in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214, REQ-DSO-222
+func testStreamStartsFromTheFilledInSettings(t *testing.T) {
 	c, eng, st := newEnvRig(t)
 	set(t, c, "bus.protocol", "Auto")
 	tdiv := eng.Snapshot().TdivS
@@ -449,6 +467,12 @@ func TestStreamStartsFromTheFilledInSettings(t *testing.T) {
 // waits for them and starts; it failed at once.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
 func TestStreamWaitsForTheLevels(t *testing.T) {
+	synctest.Test(t, testStreamWaitsForTheLevels)
+}
+
+// testStreamWaitsForTheLevels is TestStreamWaitsForTheLevels in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
+func testStreamWaitsForTheLevels(t *testing.T) {
 	c, _, st := newEnvRig(t)
 	set(t, c, "bus.protocol", "Auto")
 	st.mu.Lock()
@@ -466,6 +490,12 @@ func TestStreamWaitsForTheLevels(t *testing.T) {
 // streams that bus, though a detection would name the faster one on C1.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
 func TestStreamUsesTypedInSettingsAsTheyAre(t *testing.T) {
+	synctest.Test(t, testStreamUsesTypedInSettingsAsTheyAre)
+}
+
+// testStreamUsesTypedInSettingsAsTheyAre is TestStreamUsesTypedInSettingsAsTheyAre in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
+func testStreamUsesTypedInSettingsAsTheyAre(t *testing.T) {
 	c, eng, _ := newC(t)
 	c.detectSync = true
 	fast := uartFrame([]string{"Hi U\x55\xaa"}, 115200, 300e-6, 20e-9, 200000)
@@ -532,20 +562,22 @@ func TestLeavingAStreamRunsAgain(t *testing.T) {
 		{"Default setup", func(c *Controller) { c.DefaultSetup() }},
 	} {
 		t.Run(leave.name, func(t *testing.T) {
-			c, eng, st := newEnvRig(t)
-			set(t, c, "bus.protocol", "Auto")
-			set(t, c, "bus.stream", "On")
-			if !st.Active() {
-				t.Fatal("no stream")
-			}
-			leave.do(c)
-			for i := 0; st.Active(); i++ {
-				if i == 100 {
-					t.Fatal("the stream kept running")
+			synctest.Test(t, func(t *testing.T) {
+				c, eng, st := newEnvRig(t)
+				set(t, c, "bus.protocol", "Auto")
+				set(t, c, "bus.stream", "On")
+				if !st.Active() {
+					t.Fatal("no stream")
 				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			runsAgain(t, eng)
+				leave.do(c)
+				for i := 0; st.Active(); i++ {
+					if i == 100 {
+						t.Fatal("the stream kept running")
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				runsAgain(t, eng)
+			})
 		})
 	}
 }
@@ -622,6 +654,12 @@ func TestAutoSearchGivesTheTimebaseBackWhenLeft(t *testing.T) {
 // replaces a UART picked on the phone meanwhile.
 // TRLC-LINKS: REQ-DSO-214
 func TestBusDetectKeepsAProtocolPickedMeanwhile(t *testing.T) {
+	synctest.Test(t, testBusDetectKeepsAProtocolPickedMeanwhile)
+}
+
+// testBusDetectKeepsAProtocolPickedMeanwhile is TestBusDetectKeepsAProtocolPickedMeanwhile in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-214
+func testBusDetectKeepsAProtocolPickedMeanwhile(t *testing.T) {
 	idle := make([]uint8, 1000)
 	for i := range idle {
 		idle[i] = 210

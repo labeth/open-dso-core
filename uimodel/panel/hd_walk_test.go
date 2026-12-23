@@ -47,7 +47,7 @@ func (r *hdHand) bench(name string) hdBench {
 	return b
 }
 
-// back goes to state b again, with an empty list of steps.
+// back goes to state b again, with an empty list of steps; the caller draws it.
 // TRLC-LINKS: REQ-DSO-401
 func (r *hdHand) back(b *hdBench) {
 	h, c := r.h, r.c
@@ -73,7 +73,8 @@ func (r *hdHand) back(b *hdBench) {
 	for h.hist.BackTo(0) > 0 {
 		h.steps++
 	}
-	r.later(time.Second)
+	r.clk.advance(time.Second)
+	h.Tick()
 }
 
 // clearHistory empties the list, whose steps would else be run backwards.

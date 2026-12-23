@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
@@ -302,6 +303,12 @@ func TestScreenExtremesCoupled(t *testing.T) {
 // a tick handed out must read the same after any number of later ones.
 // TRLC-LINKS: REQ-DSO-211
 func TestHUDKeepsItsValues(t *testing.T) {
+	synctest.Test(t, testHUDKeepsItsValues)
+}
+
+// testHUDKeepsItsValues is TestHUDKeepsItsValues in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-211
+func testHUDKeepsItsValues(t *testing.T) {
 	r := newViewRig(t)
 	acts := fuzzAlphabet()
 	slices.SortFunc(acts, func(a, b fuzzAction) int { return strings.Compare(a.name, b.name) })

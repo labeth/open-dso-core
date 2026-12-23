@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -81,7 +82,7 @@ type viewRig struct {
 	fmu   sync.Mutex // f: the super-res loop reads it from its goroutine
 	f     *sample.Frame
 	seq   uint64
-	spect *render.Spectrogram
+	spect *render.Spectrogram // nil: no picture is drawn
 }
 
 // fakeStream is a decoded stream that never starts (Auto finds nothing).
@@ -146,7 +147,7 @@ func (r *viewRig) show(f *sample.Frame) {
 	r.fmu.Unlock()
 	r.eng.set(func(st *instrument.Stats) { st.Seq, st.TdivS = r.seq, f.Snapshot.TdivS })
 	r.c.OnFrame(f)
-	if f.SampleS > 0 && !f.Flags.Has(sample.Envelope) {
+	if r.spect != nil && f.SampleS > 0 && !f.Flags.Has(sample.Envelope) {
 		d, _ := r.c.Snapshot()
 		r.spect.Push(f, d.FFTSrc, 0.5/f.SampleS)
 	}
@@ -250,32 +251,45 @@ func uartFrame(msgs []string, baud, gapS, sampleS float64, n int) *sample.Frame 
 	}
 }
 
-// toneFrame is a 1 kHz square on C1 and a 3 kHz sine on C2 over 5 ms.
+// toneFrame is a 1 kHz square on C1 and a 3 kHz sine on C2 over 5 ms, a
+// record of the caller's own.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212, REQ-DSO-214, REQ-DSO-215, REQ-DSO-216, REQ-DSO-217, REQ-DSO-218
 func toneFrame(filter string) *sample.Frame {
-	const n = 20000
-	sampleS := 5e-3 / n
-	f := &sample.Frame{
+	const n = toneSamples
+	codes := toneCodes()
+	return &sample.Frame{
 		WinPoints: n,
 		TriggerAt: n / 2,
 		SourcePtp: 150,
-		SampleS:   sampleS,
+		SampleS:   toneSampleS,
 		Cond:      sample.Conditioning{Filter: filter},
 		Snapshot:  sample.Settings{TdivS: 500e-6},
 		Status:    sample.Status{Triggered: true},
-		Traces:    []sample.Trace{{Codes8: make([]uint8, n), Valid: n}, {Ch: 1, Codes8: make([]uint8, n), Valid: n}},
+		Traces:    []sample.Trace{{Codes8: slices.Clone(codes[0]), Valid: n}, {Ch: 1, Codes8: slices.Clone(codes[1]), Valid: n}},
 	}
-	for i := range n {
-		ph := float64(i-n/2) * sampleS * 1e3
+}
+
+// toneFrame's record.
+const (
+	toneSamples = 20000
+	toneSampleS = 5e-3 / toneSamples
+)
+
+// toneCodes are toneFrame's codes, worked out once: the walks show the tone
+// thousands of times.
+var toneCodes = sync.OnceValue(func() (codes [2][]uint8) {
+	codes = [2][]uint8{make([]uint8, toneSamples), make([]uint8, toneSamples)}
+	for i := range toneSamples {
+		ph := float64(i-toneSamples/2) * toneSampleS * 1e3
 		v := 60.0
 		if ph-math.Floor(ph) < 0.5 {
 			v = 196
 		}
-		f.Codes8(0)[i] = uint8(v + 2*math.Sin(float64(i)*1.3))
-		f.Codes8(1)[i] = uint8(128 + 50*math.Sin(2*math.Pi*3*ph))
+		codes[0][i] = uint8(v + 2*math.Sin(float64(i)*1.3))
+		codes[1][i] = uint8(128 + 50*math.Sin(2*math.Pi*3*ph))
 	}
-	return f
-}
+	return codes
+})
 
 // TestWorkspaceScreens walks every workspace, view, sheet and picker.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212, REQ-DSO-214, REQ-DSO-215, REQ-DSO-216, REQ-DSO-217, REQ-DSO-218

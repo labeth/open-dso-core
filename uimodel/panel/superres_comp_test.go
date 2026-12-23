@@ -5,6 +5,7 @@ package panel
 import (
 	"reflect"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/superres"
@@ -63,6 +64,12 @@ func TestSoftwareReviewCannotOverwriteFPGAProgress(t *testing.T) {
 
 // TRLC-LINKS: REQ-DSO-140
 func TestNativeStackRefusesPeakEnvelopeSeed(t *testing.T) {
+	synctest.Test(t, testNativeStackRefusesPeakEnvelopeSeed)
+}
+
+// testNativeStackRefusesPeakEnvelopeSeed is TestNativeStackRefusesPeakEnvelopeSeed in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-140
+func testNativeStackRefusesPeakEnvelopeSeed(t *testing.T) {
 	c, _, _ := newC(t)
 	c.frameFn = func(fn func(*sample.Frame)) {
 		fn(&sample.Frame{Content: sample.PeakPairs, Traces: []sample.Trace{{Codes8: []uint8{50, 200, 50, 200, 50, 200, 50, 200}, Valid: 8}, {Ch: 1, Valid: 8}}})

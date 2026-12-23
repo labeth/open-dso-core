@@ -5,6 +5,7 @@ package panel
 import (
 	"fmt"
 	"testing"
+	"testing/synctest"
 )
 
 // knobState is what the knobs move, in one line.
@@ -27,6 +28,12 @@ func knobState(r *viewRig) string {
 // sheet's rows, options and values, and in the byte picker. None is dropped.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-213
 func TestEveryDetentOfAnEventCounts(t *testing.T) {
+	synctest.Test(t, testEveryDetentOfAnEventCounts)
+}
+
+// testEveryDetentOfAnEventCounts is TestEveryDetentOfAnEventCounts in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-213
+func testEveryDetentOfAnEventCounts(t *testing.T) {
 	places := []struct {
 		name string
 		at   func(t *testing.T, r *viewRig)

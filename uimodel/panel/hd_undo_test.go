@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -20,6 +21,12 @@ import (
 // they were there (T8).
 // TRLC-LINKS: REQ-DSO-407
 func TestHDUndoAndRedoAreExact(t *testing.T) {
+	synctest.Test(t, testHDUndoAndRedoAreExact)
+}
+
+// testHDUndoAndRedoAreExact is TestHDUndoAndRedoAreExact in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-407
+func testHDUndoAndRedoAreExact(t *testing.T) {
 	r := newHDHand(t)
 	rnd := rand.New(rand.NewPCG(7, 11))
 	rows := r.settable()

@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -103,6 +104,12 @@ func TestSoundViewStatusTool(t *testing.T) {
 // 6 Hz sine vibrato as a 7.7 Hz saw on the scope; fitted, the vibrato reads.
 // TRLC-LINKS: REQ-DSO-269
 func TestSoundModulationNeedsASwing(t *testing.T) {
+	synctest.Test(t, testSoundModulationNeedsASwing)
+}
+
+// testSoundModulationNeedsASwing is TestSoundModulationNeedsASwing in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-269
+func testSoundModulationNeedsASwing(t *testing.T) {
 	for _, amp := range []float64{0.06, 2} {
 		vib := func(t float64) float64 {
 			return amp * math.Sin(2*math.Pi*440*t+20.0/1200*math.Ln2*440/6*-math.Cos(2*math.Pi*6*t))

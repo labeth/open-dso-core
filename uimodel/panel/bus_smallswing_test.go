@@ -5,6 +5,7 @@ package panel
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/sample"
 )
@@ -14,6 +15,12 @@ import (
 // division) is named as that, not as "no bus" with "check the connection".
 // TRLC-LINKS: REQ-DSO-214
 func TestNoBusNamesASmallSwing(t *testing.T) {
+	synctest.Test(t, testNoBusNamesASmallSwing)
+}
+
+// testNoBusNamesASmallSwing is TestNoBusNamesASmallSwing in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-214
+func testNoBusNamesASmallSwing(t *testing.T) {
 	c, eng, _ := newC(t)
 	small := make([]uint8, 4000)
 	for i := range small {

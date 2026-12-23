@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -285,6 +286,12 @@ func (e *busySoundEng) SoundInfo() engine.SoundInfo {
 // its notice says so, not that both channels were fitted.
 // TRLC-LINKS: REQ-DSO-273
 func TestSoundAutoFitNoStream(t *testing.T) {
+	synctest.Test(t, testSoundAutoFitNoStream)
+}
+
+// testSoundAutoFitNoStream is TestSoundAutoFitNoStream in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-273
+func testSoundAutoFitNoStream(t *testing.T) {
 	quiet := func(float64) float64 { return 0 }
 	e := &busySoundEng{newSoundEng([2]func(float64) float64{quiet, quiet}, 1)}
 	c := newCtl(e, &fakeFE{idx: [2]int{8, 8}}, testTdivs, 500e-6, t.Logf)

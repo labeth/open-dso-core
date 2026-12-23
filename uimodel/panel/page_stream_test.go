@@ -5,6 +5,7 @@ package panel
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -16,6 +17,12 @@ import (
 // scope ran already, keeps the stream the scope's.
 // TRLC-LINKS: REQ-DSO-228, REQ-DSO-278
 func TestPageStreamEndsWhenThePageIsGone(t *testing.T) {
+	synctest.Test(t, testPageStreamEndsWhenThePageIsGone)
+}
+
+// testPageStreamEndsWhenThePageIsGone is TestPageStreamEndsWhenThePageIsGone in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-228, REQ-DSO-278
+func testPageStreamEndsWhenThePageIsGone(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
 	press(t, c, "f2", "adjustpush")
@@ -75,6 +82,12 @@ func TestPageStreamEndsWhenThePageIsGone(t *testing.T) {
 // its view; a stream a key on the scope took over stays.
 // TRLC-LINKS: REQ-DSO-228, REQ-DSO-278
 func TestPageLeaveEndsOnlyItsStream(t *testing.T) {
+	synctest.Test(t, testPageLeaveEndsOnlyItsStream)
+}
+
+// testPageLeaveEndsOnlyItsStream is TestPageLeaveEndsOnlyItsStream in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-228, REQ-DSO-278
+func testPageLeaveEndsOnlyItsStream(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
 	press(t, c, "f2", "adjustpush")
@@ -96,6 +109,12 @@ func TestPageLeaveEndsOnlyItsStream(t *testing.T) {
 // page's leave then keeps it.
 // TRLC-LINKS: REQ-DSO-228, REQ-DSO-278
 func TestPhysicalKeyTakesThePagesStream(t *testing.T) {
+	synctest.Test(t, testPhysicalKeyTakesThePagesStream)
+}
+
+// testPhysicalKeyTakesThePagesStream is TestPhysicalKeyTakesThePagesStream in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-228, REQ-DSO-278
+func testPhysicalKeyTakesThePagesStream(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
 	press(t, c, "f2", "adjustpush")

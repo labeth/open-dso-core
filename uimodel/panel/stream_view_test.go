@@ -111,6 +111,12 @@ func streamRig(t *testing.T) (*viewRig, *viewStream, func()) {
 
 // TRLC-LINKS: REQ-DSO-228
 func TestBusStreamViewStartsAndEndsTheStream(t *testing.T) {
+	synctest.Test(t, testBusStreamViewStartsAndEndsTheStream)
+}
+
+// testBusStreamViewStartsAndEndsTheStream is TestBusStreamViewStartsAndEndsTheStream in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-228
+func testBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
 	press(t, c, "f2", "adjustpush")
@@ -198,6 +204,12 @@ func TestBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 // Another workspace ends the stream; back in BUS, its Stream view streams again.
 // TRLC-LINKS: REQ-DSO-228
 func TestBusStreamViewEndsWithTheWorkspace(t *testing.T) {
+	synctest.Test(t, testBusStreamViewEndsWithTheWorkspace)
+}
+
+// testBusStreamViewEndsWithTheWorkspace is TestBusStreamViewEndsWithTheWorkspace in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-228
+func testBusStreamViewEndsWithTheWorkspace(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
 	press(t, c, "f2", "adjustpush")
@@ -229,6 +241,12 @@ func TestBusStreamViewEndsWithTheWorkspace(t *testing.T) {
 // detects it and the stream starts on it.
 // TRLC-LINKS: REQ-DSO-228
 func TestBusStreamViewWithNoBus(t *testing.T) {
+	synctest.Test(t, testBusStreamViewWithNoBus)
+}
+
+// testBusStreamViewWithNoBus is TestBusStreamViewWithNoBus in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-228
+func testBusStreamViewWithNoBus(t *testing.T) {
 	r := newViewRig(t)
 	c := r.c
 	rs := &viewStream{}
@@ -258,6 +276,12 @@ func TestBusStreamViewWithNoBus(t *testing.T) {
 // packets.
 // TRLC-LINKS: REQ-DSO-228
 func TestStreamRowShowsTheStreamView(t *testing.T) {
+	synctest.Test(t, testStreamRowShowsTheStreamView)
+}
+
+// testStreamRowShowsTheStreamView is TestStreamRowShowsTheStreamView in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-228
+func testStreamRowShowsTheStreamView(t *testing.T) {
 	r, rs, uart := streamRig(t)
 	c := r.c
 	press(t, c, "f2", "adjustpush")

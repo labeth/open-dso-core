@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -16,6 +17,12 @@ import (
 // the walk is Menu, pressed at most three times, is back at the workspace.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-212, REQ-DSO-306
 func TestBoardWalkKeepsItsWayOut(t *testing.T) {
+	synctest.Test(t, testBoardWalkKeepsItsWayOut)
+}
+
+// testBoardWalkKeepsItsWayOut is TestBoardWalkKeepsItsWayOut in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-212, REQ-DSO-306
+func testBoardWalkKeepsItsWayOut(t *testing.T) {
 	keys := make([]string, 0, len(tabKeys)+24)
 	for k := range tabKeys {
 		keys = append(keys, k)

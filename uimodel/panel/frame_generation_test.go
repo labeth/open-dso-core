@@ -5,6 +5,7 @@ package panel
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/sample"
@@ -133,6 +134,12 @@ func TestStaleFramesCountForNothing(t *testing.T) {
 // in the pipeline are passed over.
 // TRLC-LINKS: REQ-DSO-139
 func TestMaskBuildTakesNoStaleFrame(t *testing.T) {
+	synctest.Test(t, testMaskBuildTakesNoStaleFrame)
+}
+
+// testMaskBuildTakesNoStaleFrame is TestMaskBuildTakesNoStaleFrame in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-139
+func testMaskBuildTakesNoStaleFrame(t *testing.T) {
 	c, eng, _ := spiCtl(t, wsview.Compare)
 	eng.statMu.Lock()
 	eng.stats.CaptureGen = 2

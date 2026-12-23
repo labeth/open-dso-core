@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
@@ -143,6 +144,12 @@ func (b *simBench) onScreen(t *testing.T, ch int, tol float64) {
 // TRLC-LINKS: REQ-DSO-224
 func TestAutoScopeFramesTwoCycles(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoScopeFramesTwoCycles)
+}
+
+// testAutoScopeFramesTwoCycles is TestAutoScopeFramesTwoCycles in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-224
+func testAutoScopeFramesTwoCycles(t *testing.T) {
 	sq := square(1e6, 0, 3.3)
 	b := newSimBench(t, func(tt, _ float64, _ int) float64 { return sq(tt) })
 	note := b.run(wsview.Scope, -1)
@@ -173,6 +180,12 @@ func TestAutoScopeFramesTwoCycles(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-224
 func TestAutoMeasureFramesTenCycles(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoMeasureFramesTenCycles)
+}
+
+// testAutoMeasureFramesTenCycles is TestAutoMeasureFramesTenCycles in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-224
+func testAutoMeasureFramesTenCycles(t *testing.T) {
 	sq := square(1e6, -0.725, 0.725)
 	b := newSimBench(t, func(tt, _ float64, _ int) float64 { return sq(tt) })
 	note := b.run(wsview.Measure, -1)
@@ -197,6 +210,12 @@ func TestAutoMeasureFramesTenCycles(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-224
 func TestAutoMeasurePlacesTheCursors(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoMeasurePlacesTheCursors)
+}
+
+// testAutoMeasurePlacesTheCursors is TestAutoMeasurePlacesTheCursors in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-224
+func testAutoMeasurePlacesTheCursors(t *testing.T) {
 	sq := square(1e6, -0.725, 0.725)
 	b := newSimBench(t, func(tt, _ float64, _ int) float64 { return sq(tt) })
 	b.run(wsview.Measure, -1)
@@ -217,6 +236,12 @@ func TestAutoMeasurePlacesTheCursors(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-224
 func TestAutoSpectrumFramesManyCycles(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoSpectrumFramesManyCycles)
+}
+
+// testAutoSpectrumFramesManyCycles is TestAutoSpectrumFramesManyCycles in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-224
+func testAutoSpectrumFramesManyCycles(t *testing.T) {
 	fast, slow := square(1e6, 0, 3.3), square(100e3, 0, 3.3)
 	b := newSimBench(t, func(tt, _ float64, ch int) float64 {
 		if ch == 1 {
@@ -272,6 +297,12 @@ func TestAutoSpectrumStaysSampled(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-224, REQ-DSO-138
 func TestAutoCompareTakesTheReference(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoCompareTakesTheReference)
+}
+
+// testAutoCompareTakesTheReference is TestAutoCompareTakesTheReference in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-224, REQ-DSO-138
+func testAutoCompareTakesTheReference(t *testing.T) {
 	sq := square(1e6, 0, 3.3)
 	b := newSimBench(t, func(tt, _ float64, _ int) float64 { return sq(tt) })
 	note := b.run(wsview.Compare, -1)
@@ -318,6 +349,12 @@ func TestAutoCompareTakesTheReference(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-225
 func TestAutoStepsCoarserWhenClipped(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoStepsCoarserWhenClipped)
+}
+
+// testAutoStepsCoarserWhenClipped is TestAutoStepsCoarserWhenClipped in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-225
+func testAutoStepsCoarserWhenClipped(t *testing.T) {
 	sq := square(1e6, 0, 2)
 	b := newSimBench(t, func(tt, tdiv float64, _ int) float64 {
 		if tdiv < 1e-6 && math.Mod(tt*1e6, 1) > 0.9 {
@@ -371,6 +408,12 @@ func TestClipStretch(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-225
 func TestAutoStepsOnWhileRailed(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoStepsOnWhileRailed)
+}
+
+// testAutoStepsOnWhileRailed is TestAutoStepsOnWhileRailed in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-225
+func testAutoStepsOnWhileRailed(t *testing.T) {
 	big, small := square(1e6, 0, 3.3), square(1e6, 0, 0.2)
 	b := newSimBench(t, func(tt, tdiv float64, ch int) float64 {
 		if ch == 1 && tdiv >= 1e-6 {
@@ -457,6 +500,12 @@ func TestClipFiltered(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-224
 func TestAutoRefinesOnTheScreenItLeaves(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoRefinesOnTheScreenItLeaves)
+}
+
+// testAutoRefinesOnTheScreenItLeaves is TestAutoRefinesOnTheScreenItLeaves in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-224
+func testAutoRefinesOnTheScreenItLeaves(t *testing.T) {
 	sq := square(1e6, 0, 3.3)
 	b := newSimBench(t, func(tt, tdiv float64, _ int) float64 {
 		v := sq(tt)
@@ -508,6 +557,12 @@ func TestClippedTraceThatFitsIsCentred(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
 func TestAutoLeavesAQuietChannelCoarse(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoLeavesAQuietChannelCoarse)
+}
+
+// testAutoLeavesAQuietChannelCoarse is TestAutoLeavesAQuietChannelCoarse in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
+func testAutoLeavesAQuietChannelCoarse(t *testing.T) {
 	sq := square(1e3, 0, 3.3)
 	b := newSimBench(t, func(tt, _ float64, ch int) float64 {
 		if ch == 1 { // a 1 ms pulse 60 ms into each 100 ms: past every capture AUTO takes
@@ -564,6 +619,12 @@ func TestOverScreen(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
 func TestAutoFitsALevelSlowerThanItsToggle(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoFitsALevelSlowerThanItsToggle)
+}
+
+// testAutoFitsALevelSlowerThanItsToggle is TestAutoFitsALevelSlowerThanItsToggle in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
+func testAutoFitsALevelSlowerThanItsToggle(t *testing.T) {
 	sq := square(1e6, 0, 3.3)
 	toggle := square(5e6, -0.3, 0.3)
 	b := newSimBench(t, func(tt, tdiv float64, ch int) float64 {
@@ -587,6 +648,12 @@ func TestAutoFitsALevelSlowerThanItsToggle(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-137
 func TestAutoCancelPutsTheSettingsBack(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testAutoCancelPutsTheSettingsBack)
+}
+
+// testAutoCancelPutsTheSettingsBack is TestAutoCancelPutsTheSettingsBack in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-137
+func testAutoCancelPutsTheSettingsBack(t *testing.T) {
 	sq := square(1e6, 0, 3.3)
 	b := newSimBench(t, func(tt, _ float64, _ int) float64 { return sq(tt) })
 	b.c.setVdiv(0, nearestLadderStep(testLadder, 0.2))
