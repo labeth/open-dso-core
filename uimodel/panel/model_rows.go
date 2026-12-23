@@ -1764,6 +1764,7 @@ func busTabRows() []*row {
 		}
 		if !std && s.decBaud > 0 && baudProto(s.decProto) {
 			o = append(o, opt{s.decBaud, baudName(s.decBaud)})
+			slices.SortFunc(o, func(a, b opt) int { return a.v - b.v }) // in its place: < and > go through them in order
 		}
 		return o
 	}
