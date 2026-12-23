@@ -44,6 +44,10 @@ type CaptureFile struct {
 	// (ReplayFields): every measurement of its frame's header
 	// (fmeas.chN.name) and the packets of its record.
 	Reported Snapshot `json:"reported"`
+	// Redefined names the measurements (as measure.Result's fields) this
+	// software takes otherwise than the scope's did: what the scope reported
+	// of them stands above, and is not compared. A new capture has none.
+	Redefined []string `json:"redefined,omitempty"`
 }
 
 // CaptureScope is the scope that held the record, as its capabilities name
@@ -347,13 +351,14 @@ func (f *CaptureFile) FromEdgeWindows(got Snapshot) []string {
 // Mismatches lists the reported fields got differs from the capture's in,
 // exactly: the same record through the same code reports the same. The
 // fields the scope measured on edge windows the replay did not have
-// (FromEdgeWindows) are not compared.
+// (FromEdgeWindows) and those taken otherwise since (Redefined) are not
+// compared.
 // TRLC-LINKS: REQ-DSO-295
 func (f *CaptureFile) Mismatches(got Snapshot) []string {
 	var out []string
 	skip := f.FromEdgeWindows(got)
 	for _, k := range slices.Sorted(maps.Keys(f.Reported)) {
-		if _, found := slices.BinarySearch(skip, k); found {
+		if _, found := slices.BinarySearch(skip, k); found || strings.HasPrefix(k, "fmeas.") && slices.Contains(f.Redefined, k[strings.LastIndexByte(k, '.')+1:]) {
 			continue
 		}
 		w, g := f.Reported[k], got[k]
