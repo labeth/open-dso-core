@@ -801,15 +801,11 @@ func busMatchText(s *sv, toks []string, hits int) string {
 // of its own ("E0" before "48 69 20..."), which is none of the bus's.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
 func screenPackets(res decode.Result, live []Packet) (count, text string) {
-	whole := slices.ContainsFunc(live, func(p Packet) bool { return p.Complete })
+	ps, whole := analysis.Listed(live)
 	var words []string
-	n, bytes := 0, 0
-	for i := range live {
-		p := &live[i]
-		if whole && !p.Complete {
-			continue
-		}
-		n++
+	n, bytes := len(ps), 0
+	for i := range ps {
+		p := &ps[i]
 		bytes += len(p.Bytes)
 		for _, sp := range res.Spans {
 			if sp.I0 >= p.I0 && sp.I1 <= p.I1 && sp.Text != "" {

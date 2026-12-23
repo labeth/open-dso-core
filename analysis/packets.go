@@ -113,6 +113,45 @@ func Packets(r decode.Result, recordLen int) []Packet {
 	return g.out
 }
 
+// Listed are the packets of a capture the packet list shows: the whole ones,
+// or, with none whole, the ones the record's edges cut.
+// TRLC-LINKS: REQ-DSO-214
+func Listed(ps []Packet) (out []Packet, whole bool) {
+	n := 0
+	for i := range ps {
+		if ps[i].Complete {
+			n++
+		}
+	}
+	if n == 0 || n == len(ps) {
+		return ps, n > 0
+	}
+	out = make([]Packet, 0, n)
+	for i := range ps {
+		if ps[i].Complete {
+			out = append(out, ps[i])
+		}
+	}
+	return out, true
+}
+
+// ListedUnits counts the units (bytes, or a word bus's words) of r's listed
+// packets: a record that begins inside a byte decodes the rest of it as a
+// byte of its own, which is none of the bus's. recordLen is Packets'.
+// TRLC-LINKS: REQ-DSO-214
+func ListedUnits(r decode.Result, recordLen int) int {
+	ps, _ := Listed(Packets(r, recordLen))
+	n := 0
+	for i := range ps {
+		n += len(ps[i].Bytes)
+	}
+	switch r.Proto {
+	case protoMIL1553, protoARINC429, "manchester":
+		n /= wordWidth(r)
+	}
+	return n
+}
+
 // wordWidth is the number of bytes a decoded word takes in Packet.Bytes.
 // TRLC-LINKS: REQ-DSO-214
 func wordWidth(r decode.Result) int {

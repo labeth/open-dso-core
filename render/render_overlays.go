@@ -7,6 +7,7 @@ import (
 	"math"
 	"sync"
 
+	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
@@ -353,15 +354,7 @@ func drawDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, po
 		DrawText(sf, 10, yLbl, name+": "+res.Error, colStale, 1)
 		return
 	}
-	label := name
-	unit := "bytes"
-	switch res.Proto {
-	case "mil1553", "arinc429", "manchester":
-		unit = "words"
-	case "sent":
-		unit = "nibbles"
-	}
-	head := fmt.Sprintf("%s  %d %s", label, len(res.Bytes), unit)
+	head := decodeHead(f, hud, res)
 	DrawText(sf, 10, yLbl, head, colDim, 1)
 	headEnd := 10 + TextWidth(head, 1) + 6 // the label row's marks start right of it
 	// Map a sample index to screen x via the same window the trace uses.
@@ -398,6 +391,20 @@ func drawDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, po
 			}
 		}
 	}
+}
+
+// decodeHead is the decode strip's head: the protocol and how many bytes (or
+// words) of the capture the packet list shows.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
+func decodeHead(f *sample.Frame, hud HUD, res decode.Result) string {
+	unit := "bytes"
+	switch res.Proto {
+	case "mil1553", "arinc429", "manchester":
+		unit = "words"
+	case "sent":
+		unit = "nibbles"
+	}
+	return fmt.Sprintf("%s  %d %s", protoNames[hud.DecProto%len(protoNames)], analysis.ListedUnits(res, framecalc.Valid(f)), unit)
 }
 
 // drawDecodeSpans draws the spans on the screen in the decode strip: each

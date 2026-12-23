@@ -3,9 +3,10 @@
 package panel
 
 import (
+	"math"
 	"math/rand"
+	"runtime"
 	"testing"
-	"time"
 
 	"github.com/labeth/open-dso-core/sample"
 )
@@ -28,29 +29,54 @@ func TestBusSearchHoldsTheFrameOnlyToCopyIt(t *testing.T) {
 	}
 	// Each call lends a fresh snapshot and wipes it once the callback
 	// returns, as the next capture overwrites the fan-out's: work done on
-	// the snapshot itself rather than a copy finds nothing. The time bound
-	// is far above a copy and far below a search.
-	var held time.Duration
+	// the snapshot itself rather than a copy finds nothing. What the callback
+	// does is judged by what it allocates, not by the clock, which a loaded
+	// host stretches: a copy makes the frame's few slices, a decode over
+	// twice as many and a search tens of thousands.
+	copied := leastAllocs(func(count func(func())) {
+		count(func() { new(sample.Frame).CopyFrom(f) })
+	})
+	var count func(func())
 	c.SetFrameSource(func(fn func(*sample.Frame)) {
 		var g sample.Frame
 		g.CopyFrom(f)
-		t0 := time.Now()
-		fn(&g)
-		held += time.Since(t0)
+		count(func() { fn(&g) })
 		clear(g.Codes8(0))
 		clear(g.Codes8(1))
 	})
 	check := func(name string, run func() bool) {
-		held = 0
-		if !run() {
-			t.Fatalf("%s found nothing on the frame: it read the snapshot after letting it go", name)
-		}
-		if held > 50*time.Millisecond {
-			t.Errorf("%s: the frame was held %v", name, held)
+		t.Helper()
+		held := leastAllocs(func(n func(func())) {
+			count = n
+			if !run() {
+				t.Fatalf("%s found nothing on the frame: it read the snapshot after letting it go", name)
+			}
+		})
+		if held > copied+3 {
+			t.Errorf("%s: %d allocations while the frame was held, a copy of it makes %d", name, held, copied)
 		}
 	}
 	check("search", func() bool { _, _, ok := c.detectOnScreen(); return ok })
 	set(t, c, "bus.protocol", "UART")
 	set(t, c, "bus.baud", "460800")
 	check("decode", func() bool { _, _, ok := c.decodeOnScreen(); return ok })
+}
+
+// leastAllocs is the least number of allocations made in the counted parts of
+// a run, over three runs: another goroutine's cannot be in all of them.
+// TRLC-LINKS: REQ-DSO-020, REQ-DSO-214
+func leastAllocs(run func(count func(func()))) uint64 {
+	least := uint64(math.MaxUint64)
+	for range 3 {
+		var n uint64
+		run(func(fn func()) {
+			var a, b runtime.MemStats
+			runtime.ReadMemStats(&a)
+			fn()
+			runtime.ReadMemStats(&b)
+			n += b.Mallocs - a.Mallocs
+		})
+		least = min(least, n)
+	}
+	return least
 }
