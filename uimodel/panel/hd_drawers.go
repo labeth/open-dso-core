@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -1021,7 +1022,7 @@ func (h *hdFill) whyOff(r *row) string {
 		return ""
 	}
 	if r.id == "time.roll" {
-		if !(s.hw.RollMinTdivS() > 0) {
+		if t := s.hw.RollMinTdivS(); !(t > 0) || math.IsInf(t, 1) {
 			return "This scope has no roll"
 		}
 		return join("Roll needs ", qty(s.hw.RollMinTdivS(), hdUnitS, hdDigitsSet), "/div or slower")

@@ -89,10 +89,10 @@ func TestHDViewOfASimulatedScope(t *testing.T) {
 	ui.OnFrame(f)
 	u, v := &panel.HDState{Frame: f}, &touchui.View{}
 	nch := env.Board.Profile().Channels
-	// a HAL scope's instrument state is copied whole for each question to it
-	// (instrument.Model.State): the read costs that before the view begins
 	base := panel.LeastAllocs(ui.ReadState)
-	t.Logf("reading the state allocates %g times", base)
+	if base != 0 {
+		t.Errorf("reading the state allocates %g times", base)
+	}
 	for ws, key := range []string{"f1", "f2", "f3", "f4", "f5"} {
 		for _, down := range []bool{true, false} {
 			ui.Input(hal.InputEvent{Source: hal.FromPanel, Kind: hal.KeyEvent, Key: key, Down: down})
@@ -137,6 +137,10 @@ func TestHDViewOfASimulatedScope(t *testing.T) {
 		t.Error("no channel is on")
 	}
 	t.Log(hdSummary(v))
+	ui.Input(hal.InputEvent{Source: hal.FromPanel, Kind: hal.KeyEvent, Key: "f1", Down: true})
+	for seed := range uint64(3) {
+		panel.HDRandomHands(t, ui, f, seed, 1500)
+	}
 }
 
 // hdSummary is the head and the dock in a line, for the log.
