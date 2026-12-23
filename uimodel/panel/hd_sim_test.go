@@ -137,6 +137,10 @@ func TestHDViewOfASimulatedScope(t *testing.T) {
 		t.Error("no channel is on")
 	}
 	t.Log(hdSummary(v))
+	ui.Input(hal.InputEvent{Source: hal.FromPanel, Kind: hal.KeyEvent, Key: "f1", Down: true})
+	for seed := range uint64(3) {
+		panel.HDRandomHands(t, ui, f, seed, 1500)
+	}
 }
 
 // hdSummary is the head and the dock in a line, for the log.
