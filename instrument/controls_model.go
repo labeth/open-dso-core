@@ -295,7 +295,7 @@ func (m *Model) SetTrigTypeOf(t TrigType) error {
 	}
 	return m.Change(func(s *State) error {
 		from := s.Trigger.Type
-		s.Trigger.Type = t
+		s.ChooseTrigType(t)
 		if from != t {
 			for _, fn := range m.typed {
 				fn(s, from)
