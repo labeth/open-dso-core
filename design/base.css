@@ -470,7 +470,7 @@ button.go:hover { background: var(--ctrl); color: var(--fg); }
 #strip.is-n .sg:not(.sg-trig):not([aria-label^="CH"]) > .sgc { display: none; }
 #strip.is-n #tdiv { min-width: 72px; }
 .vg.vg-n .seg > button { flex: 1 1 auto; padding: 0 1px; font-size: 10px; }
-table.qt.is-n tbody td { font-size: 11px; }
+table.qt.is-n tbody td { font-size: 10px; } table.qt.is-n thead th:first-child { width: 54px; }
 
 @media (max-width: 1400px) { .sgh { display: none; } }
 /* The strip's own fit (stripFit, app_ws.js): a wider system font, or a probe

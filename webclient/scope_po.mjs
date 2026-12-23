@@ -222,10 +222,14 @@ export async function pageFit(page, steps = [[1320, 0], [1600, 0], [1320, 0.12]]
   for (const [width, em] of steps) {
     const style = em ? await page.addStyleTag({ content: apartCSS(em) }) : null;
     await page.setViewportSize({ width, height: 900 });
-    for (const [where, open, arg, leave] of places) {
+    // the panes are as wide in a wide window: only what the window lays out differs there
+    for (const [where, open, arg, leave] of width > 1400 ? places.slice(0, ids.length) : places) {
       await page.evaluate(open, arg);
       await page.waitForTimeout(150);
+      // a scope without readings shows dashes: as wide as a reading gets instead
+      await page.evaluate(() => { for (const c of measCells || []) if (c.text === "—") c.el.textContent = eng(-0.00123, "V"); });
       const over = await page.evaluate(fitFaults, ".pane, .pop, #help .sheet, #strip, #top");
+      await page.evaluate(() => { for (const c of measCells || []) c.el.textContent = c.text; });
       found.push(...over.map((f) => `${where}, ${width} px, letters ${em} em apart: ${f}`));
       if (leave) await page.evaluate(leave);
     }

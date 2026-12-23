@@ -102,6 +102,8 @@ function updateMeas() {
     const rows = Math.ceil(MEAS_ALL.length / 2);
     for (let i = 0; i < rows; i++) html += `<tr>${cell(MEAS_ALL[i])}<td></td>${cell(MEAS_ALL[rows + i])}</tr>`;
     $("measBody").innerHTML = html;
+    const cols = `<col class="c-k">` + "<col>".repeat(nums.length);
+    $("valuesTable").querySelector("colgroup").innerHTML = cols + `<col class="c-gap">` + cols;
     measCells = [...document.querySelectorAll("#quickBody [data-meas], #measBody [data-meas]")].map((el) => {
       const [ch, k] = el.dataset.meas.split(":");
       return { el, ch: +ch, k, text: "", why: "" };
