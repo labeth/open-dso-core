@@ -21,13 +21,25 @@ import (
 // before, skipped while its signature stays, copied and flipped. A pixel
 // left over by any of that is on no screen.png. Asked for one, the display
 // loop reads the page the panel scans out at the end of its pass, whether the
-// pass drew or not, and draws the same frame and heads-up state afresh.
+// pass drew or not, and draws the same frame and heads-up state afresh, with
+// the readouts' measurements the page was drawn with (render.Measured): a
+// readout is refreshed by the clock, and one refreshed between the two
+// drawings is no pixel left over. The two pages are compared and encoded by who
+// asked: that takes seconds on a busy core, and the display would stand.
 
 // PageReader is a Screen whose page on show can be read back.
 type PageReader interface {
 	// ReadShown copies the page the panel scans out now, RGB565 little-endian
 	// and tightly packed, into dst (display goroutine).
 	ReadShown(dst []byte) error
+}
+
+// proofPages are the page on show and the same picture drawn afresh.
+type proofPages struct {
+	page  []byte
+	fresh *render.Image565
+	seq   uint64
+	drawn bool // the page was drawn in the same pass
 }
 
 // errNoProof is why a display with a page has no proof to give now.
@@ -41,7 +53,7 @@ func (d *display) panelProof() (webserver.PanelProof, error) {
 	if !d.paged.Load() {
 		return webserver.PanelProof{}, webserver.ErrNoPanelPage
 	}
-	reply := make(chan *webserver.PanelProof, 1)
+	reply := make(chan *proofPages, 1)
 	t := time.NewTimer(shotWait)
 	defer t.Stop()
 	select {
@@ -54,26 +66,27 @@ func (d *display) panelProof() (webserver.PanelProof, error) {
 		if p == nil {
 			return webserver.PanelProof{}, errNoProof
 		}
-		return *p, nil
+		return p.compare(), nil
 	case <-t.C:
 		return webserver.PanelProof{}, errNoProof
 	}
 }
 
-// freshPage is frame f under hud on a canvas that keeps nothing.
+// freshPage is frame f under hud on a canvas that keeps nothing, with the
+// measurements m the page was drawn with.
 // TRLC-LINKS: REQ-DSO-168
-func freshPage(back render.Canvas, f *sample.Frame, hud render.HUD, live bool) *render.Image565 {
+func freshPage(back render.Canvas, f *sample.Frame, hud render.HUD, live bool, m *render.Measured) *render.Image565 {
 	if _, ok := back.(*render.Image565); !ok {
 		return nil
 	}
 	c := render.NewImage565(back.Metrics())
-	render.Render(c, f, hud, live)
+	m.With(func() { render.Render(c, f, hud, live) })
 	return c
 }
 
-// proofOf compares the page on show with fresh; nil when it cannot be read.
+// proofOf reads the page on show beside fresh; nil when it cannot be read.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-168
-func (d *display) proofOf(scr Screen, fresh *render.Image565, seq uint64, drawn bool) *webserver.PanelProof {
+func (d *display) proofOf(scr Screen, fresh *render.Image565, seq uint64, drawn bool) *proofPages {
 	r, ok := scr.(PageReader)
 	if !ok || fresh == nil {
 		return nil
@@ -83,11 +96,18 @@ func (d *display) proofOf(scr Screen, fresh *render.Image565, seq uint64, drawn 
 		d.env.Logf("display: read the panel's page: %v", err)
 		return nil
 	}
-	m := fresh.Metrics()
-	p := &webserver.PanelProof{Seq: seq, Drawn: drawn}
+	return &proofPages{page, fresh, seq, drawn}
+}
+
+// compare counts the pixels the two pages differ in and draws one over the
+// other.
+// TRLC-LINKS: REQ-DSO-161, REQ-DSO-168
+func (pp *proofPages) compare() webserver.PanelProof {
+	m := pp.fresh.Metrics()
+	p := webserver.PanelProof{Seq: pp.seq, Drawn: pp.drawn}
 	both := image.NewRGBA(image.Rect(0, 0, m.W, 2*m.H))
 	for i := range m.W * m.H {
-		a, b := binary.LittleEndian.Uint16(page[2*i:]), binary.LittleEndian.Uint16(fresh.Pix[2*i:])
+		a, b := binary.LittleEndian.Uint16(pp.page[2*i:]), binary.LittleEndian.Uint16(pp.fresh.Pix[2*i:])
 		x, y := i%m.W, i/m.W
 		if a != b {
 			p.Diff++
@@ -98,9 +118,7 @@ func (d *display) proofOf(scr Screen, fresh *render.Image565, seq uint64, drawn 
 	}
 	var buf bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	if enc.Encode(&buf, both) != nil {
-		return nil // not reached: a fixed-size image into a memory buffer
-	}
+	_ = enc.Encode(&buf, both) // a fixed-size image into a memory buffer: it cannot fail
 	p.PNG = buf.Bytes()
 	return p
 }

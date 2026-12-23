@@ -34,19 +34,51 @@ import (
 // (over the whole of it, as drawn) only where a measurement is taken.
 const measRefresh = 250 * time.Millisecond
 
+// measSlot is a channel's measurement kept, and what it was taken of.
+type measSlot struct {
+	seq, content uint64
+	at           time.Time
+	vpc, off, ss float64
+	probe        float64
+	cpl          int
+	m            *measure.Result
+	lo, hi       uint8 // the measured record's extremes, uncoupled
+}
+
 var (
-	measMu    sync.Mutex
-	measSlots [MaxChans]struct {
-		seq, content uint64
-		at           time.Time
-		vpc, off, ss float64
-		probe        float64
-		cpl          int
-		m            *measure.Result
-		lo, hi       uint8 // the measured record's extremes, uncoupled
-	}
+	measMu     sync.Mutex
+	measSlots  [MaxChans]measSlot
 	measCouple []uint8 // room for a coupled record; a Result keeps none of it
+	measHeld   bool    // the refresh waits: Measured.With draws
 )
+
+// Measured are the measurements a picture's readouts were drawn with, for the
+// same picture to be drawn again.
+type Measured struct{ slots [MaxChans]measSlot }
+
+// Take keeps the measurements of the picture just drawn.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
+func (m *Measured) Take() {
+	measMu.Lock()
+	m.slots = measSlots
+	measMu.Unlock()
+}
+
+// With runs draw on the measurements taken, however long ago: its readouts
+// are that picture's, not refreshed since. Those of now are put back after.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
+func (m *Measured) With(draw func()) {
+	measMu.Lock()
+	now := measSlots
+	measSlots, measHeld = m.slots, true
+	measMu.Unlock()
+	defer func() {
+		measMu.Lock()
+		measSlots, measHeld = now, false
+		measMu.Unlock()
+	}()
+	draw()
+}
 
 // measAlike is how many codes a record's extremes may differ from the
 // measured record's for its reading to stand until the refresh.
@@ -74,7 +106,7 @@ func measFor(ch int, sig []uint8, a, b int, q []uint16, guard int, seq, content 
 		if seq == c.seq && content == c.content {
 			return c.m
 		}
-		if running && time.Since(c.at) < measRefresh {
+		if running && (measHeld || time.Since(c.at) < measRefresh) {
 			if lo, hi := dsp.MinMax8(sig[a:b]); alike(lo, c.lo) && alike(hi, c.hi) {
 				return c.m
 			}
