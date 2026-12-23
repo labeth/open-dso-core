@@ -95,7 +95,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 				(f.Content == sample.PeakPairs && !f.Flags.Has(sample.Ordered) && c.eng.Snapshot().AcqMode != engine.AcqPeak) {
 				return
 			}
-			if st := c.eng.Snapshot(); staleIn(&st, f) {
+			if st := c.eng.Snapshot(); st.Running && otherCapture(&st, f) {
 				return
 			}
 			lastSeq = f.Seq

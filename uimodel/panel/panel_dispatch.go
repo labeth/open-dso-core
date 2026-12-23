@@ -67,6 +67,7 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 			// run toggles) within a tick, whatever the LCD render costs.
 			c.SyncLEDs()
 			c.checkPageStream()
+			c.checkStream()
 		}
 	}
 }

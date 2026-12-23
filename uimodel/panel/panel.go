@@ -215,6 +215,9 @@ type Controller struct {
 	streamList bool
 	streamTop  int // list's first line; -1 follows the newest
 	streamGen  int // counts stream starts: a start superseded meanwhile gives way
+	// the stream's settings, and what is known of one that reads nothing
+	streamP     engine.SerialParams
+	streamQuiet quietStream
 
 	// UI state (ADR-TASK-WORKSPACES): written by the panel goroutine, read by
 	// the LCD renderer and the remote, guarded by mu. inject runs API-driven

@@ -1114,7 +1114,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	switch {
 	case v.Err != "":
 		p.Msg = append(p.Msg, wsview.Span{Text: cut(v.Err, 120), Col: wsview.Stop})
-	case v.Note != "" && v.State == streamwire.Starting:
+	case v.Note != "" && (v.State == streamwire.Starting || v.State == streamwire.Streaming):
 		p.Msg = append(p.Msg, wsview.Span{Text: cut(v.Note, 120), Col: wsview.Amber})
 	}
 	p.Msg = append(p.Msg, wsview.Span{Text: again, Col: wsview.Dim},

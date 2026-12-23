@@ -370,7 +370,7 @@ func (c *Controller) stackProgress(f *sample.Frame) bool {
 		c.stackCancel("Master stopped: the acquisition was changed", true)
 		return false
 	}
-	if staleIn(&st, f) {
+	if st.Running && otherCapture(&st, f) {
 		c.mu.Unlock()
 		return false // an average of before the master's settings
 	}

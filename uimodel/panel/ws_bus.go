@@ -2291,9 +2291,16 @@ func staleFrame(s *sv, f *sample.Frame) bool { return staleIn(&s.st, f) }
 // TRLC-LINKS: REQ-DSO-214
 func staleIn(st *instrument.Stats, f *sample.Frame) bool {
 	if st.CaptureGen > 0 && f.CaptureGen > 0 {
-		return st.Running && f.CaptureGen != st.CaptureGen
+		return st.Running && otherCapture(st, f)
 	}
 	return otherTdiv(st, f)
+}
+
+// otherCapture reports a frame of other settings than the ones set, stopped
+// or not; one that states none is not judged.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-018
+func otherCapture(st *instrument.Stats, f *sample.Frame) bool {
+	return st.CaptureGen > 0 && f.CaptureGen > 0 && f.CaptureGen != st.CaptureGen
 }
 
 // otherTdiv reports a frame at another time per division than the one set.

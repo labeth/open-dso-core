@@ -575,7 +575,7 @@ func (c *Controller) srTakeFrame(lastSeq uint64, lanes [2]int, buf1, buf2 *[]uin
 	var fr srFrame
 	st := c.eng.Snapshot()
 	c.frameFn(func(f *sample.Frame) {
-		if f != nil && staleIn(&st, f) {
+		if f != nil && st.Running && otherCapture(&st, f) {
 			return
 		}
 		if f != nil && (f.Flags.Has(sample.Envelope) || f.Content == sample.PeakPairs) {

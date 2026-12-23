@@ -241,7 +241,11 @@ func drawShellStream(sf Canvas, hud HUD, g shellGeo) {
 	hline(sf, 6, g.wsW-8, y+17, cEdge)
 	y += 20
 	if len(pg.Lines) == 0 && v.State != streamwire.Failed {
-		UIText(sf, 9, y+2, "No bytes yet", cDim, fSans)
+		msg := "No bytes yet"
+		if v.Note != "" && v.State == streamwire.Streaming {
+			msg = v.Note
+		}
+		UIText(sf, 9, y+2, fitText(msg, g.wsW-18, fSans), cDim, fSans)
 	}
 	const lineH = 14
 	for i, l := range pg.Lines {

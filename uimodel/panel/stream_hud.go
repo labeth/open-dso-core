@@ -52,6 +52,7 @@ func (c *Controller) FillStreamHUD(hud *render.HUD) {
 		return
 	}
 	v := sv.Snapshot()
+	c.noteQuiet(&v)
 	list, top := c.StreamList()
 	hud.StreamOn, hud.Stream = true, v
 	hud.StreamList = list || v.State == streamwire.Streaming || v.State == streamwire.Failed || v.State == streamwire.Starting
