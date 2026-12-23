@@ -2682,8 +2682,7 @@ requirements:
     events counts once; the view list shows each view named and starts no stream on the way to another; F5 again in
     COMPARE opens the review and writes nothing; on the device, captures of each workspace after F1-F5.
   notes: Amended for the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN); repeated F5 used to start a master. F2 and
-    F3 again used to cycle four views forward only. A remote's again still steps to the next view, and the
-    touch-first layout shows the views as buttons.
+    F3 again used to cycle four views forward only. A remote's again still steps to the next view.
   sourceRefs:
   - CODE-RENDER-GOLDEN-TEST-GO
   - CODE-RENDER-HELPERS-TEST-GO
@@ -5151,30 +5150,6 @@ requirements:
   verificationCriteria: The demo matrix passes on every scope's site in a headless browser; the composition test fails on
     any difference from the device main without a stated reason; the panel check fails on any key the board does not
     produce; replayed captures give exactly the reported fields; native and browser sessions agree field for field.
-- id: REQ-DSO-299
-  title: Touch-first layout on a touch screen without F-keys (replaced by REQ-DSO-401)
-  text: The instrument shall lay the same workspaces, views, sheets and rows out for a finger on a scope whose profile
-    has a touch screen and no F-keys - readouts that open their sheets, a touch bar with the workspaces, the
-    workspace's views and the actions, sheet rows with their own touch controls - reach every choice an F-key or a
-    knob job reaches by a tap, and act on the waveform's view alone (box zoom, pinch, two-finger pan, double-tap
-    reset) without changing any setting.
-  rationale: Retired on 2026-12-22, its text left as it was. It kept every gesture to the view, so that a stray
-    contact could not disturb a measurement, and it re-used the F-key interface's sheets. REQ-DSO-401 replaces the
-    layout and REQ-DSO-405 the rule for gestures, whose rationale says why it changes; REQ-DSO-406 and REQ-DSO-407
-    keep the protection. The old layout still runs, and its code and tests still name this requirement, until the
-    new one is switched on (layout field HD) and they are removed.
-  status: retired
-  realizes:
-  - CAP-DSO-FRONT-PANEL
-  category: functional
-  appliesTo:
-  - FU-DSO-RENDER
-  - FU-DSO-PANEL
-  verificationMethods:
-  - test
-  verificationCriteria: Touch goldens for every workspace and an open sheet; panel tests reach every workspace, view
-    and sheet by touch and show no engine or front-end call from any gesture; the simulator's ui area and the demo
-    matrix drive taps and multi-touch gestures and read no setting row changed by a gesture.
 - id: REQ-DSO-300
   title: A channel switched off
   text: The instrument shall move a one-channel analog trigger off a channel being switched off to the first channel
@@ -5711,8 +5686,7 @@ requirements:
   title: 'Touch layout: head, plot, dock and one drawer'
   text: The instrument shall show, on a scope with a touch screen and no F-keys, a head, a plot, a dock and at most
     one drawer at the right edge, each at the place given by one layout function.
-  rationale: REQ-DSO-299 laid the F-key interface out again for a finger, with a wide sheet that lies over the
-    waveform. On a touch screen without soft keys the settings can stand beside the signal, next to the knobs, so
+  rationale: On a touch screen without soft keys the settings can stand beside the signal, next to the knobs, so
     that the effect of a setting is seen while it is made. One layout function keeps what is drawn, what is hit and
     what the hardware draws at the same place.
   status: approved
@@ -5728,8 +5702,7 @@ requirements:
   verificationCriteria: A table test over workspaces, drawers, channels on and off, the extra cell, both drawer
     fits and light skins finds no two areas that overlap; the renderer, the hit test and the board read their
     places from the layout function alone.
-  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22). Replaces REQ-DSO-299. Held
-    behind the layout field HD until the switch-over.
+  notes: From the touch design for the SDS800X HD (ADR-TOUCH-NATIVE-LAYOUT, 2026-12-22).
 - id: REQ-DSO-402
   title: The drawer stands beside the plot
   text: The instrument shall keep an open drawer off the plot and show the ten time divisions beside it, or, where
@@ -5798,11 +5771,9 @@ requirements:
   text: The instrument shall change a setting on a gesture on the plot only when the gesture is a drag of at least
     13 px that starts on a grip or on the selected trace, or a gesture of two fingers that landed together and both
     move.
-  rationale: 'REQ-DSO-299 and ADR-TOUCH-FIRST-LAYOUT said that a gesture changes no setting, because a hand or a
-    cable that brushes the glass must not disturb a measurement, and a change that nobody noticed is worse than a
-    slow one. That danger is still there. The rule changes because on a scope whose one pair of vertical knobs
-    serves the selected channel the signal is the most direct control, and because the danger can be met more
-    narrowly: a stray contact would have to land on a grip or on the selected trace and move 13 px, two would have to
+  rationale: 'A hand or a cable that brushes the glass must not disturb a measurement, and a change that nobody
+    noticed is worse than a slow one. But on a scope whose one pair of vertical knobs serves the selected channel the
+    signal is the most direct control. So the danger is met narrowly: a stray contact would have to land on a grip or on the selected trace and move 13 px, two would have to
     land at the same time and both move, so that a resting hand or a cable changes nothing, three or more
     contacts cancel (REQ-DSO-406), the change is named on the screen beside Undo and can be taken back
     (REQ-DSO-407, REQ-DSO-417), and touch can be locked. Whether that is enough is to be shown by a hand resting on
@@ -5828,7 +5799,7 @@ requirements:
     more (more than a contact at rest trembles), and the pan or the pinch exceeds 13 px; which one setting it is, is
     settled then and stays; three or more contacts cancel. The numbers are in uimodel/gesture. A tap in the
     menu that a hold on the plot opens is a control, not a gesture on the plot. Controls in the head, the dock and
-    the drawer are outside this rule: they act on release. Replaces the last part of REQ-DSO-299.'
+    the drawer are outside this rule: they act on release.'
 - id: REQ-DSO-406
   title: Three contacts cancel a gesture
   text: The instrument shall cancel the gesture under way and restore the value that it changed on three or more

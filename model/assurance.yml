@@ -7,12 +7,6 @@ assurance:
       in the split without requirements; the ones written for them since are not yet approved by the owner.
     status: open
     owner: ACT-MAINTAINER
-  - id: RISK-TOUCH-SLICES
-    title: Requirements of the touch layout wait for their code
-    statement: The requirements of the touch layout were written before its code, so that the model files have one
-      author while the slices are built side by side. Until a slice lands, its requirements name no code.
-    status: open
-    owner: ACT-MAINTAINER
   poamItems:
   - id: POAM-CORE-SPLIT-REQUIREMENTS
     riskRef: RISK-CORE-SPLIT-REQUIREMENTS
@@ -32,11 +26,3 @@ assurance:
       path: requirements[154].status
     - code: lifecycle.requirement_unapproved
       path: requirements[155].status
-  - id: POAM-TOUCH-SLICES
-    riskRef: RISK-TOUCH-SLICES
-    milestone: tier:product
-    status: planned
-    responsibleRole: ACT-MAINTAINER
-    artifacts:
-    - path: uimodel/touchui/
-      description: Each slice links its requirement; all are linked. This item completes with the switch-over.
