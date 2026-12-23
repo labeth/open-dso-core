@@ -31,15 +31,15 @@ run(async (t) => {
   const d = await stat("1:Duty");
   t.near(parseFloat(d.td[1]), 50, 1, "mean duty (%)");
   const n1 = +f.td[5];
-  await po.wait(800);
-  t.ok(+(await stat("1:Freq")).td[5] > n1, "N keeps counting");
+  // the captures come at the host's pace: every count below is waited for
+  // TRLC-LINKS: REQ-DSO-217
+  const count = async () => +(await stat("1:Freq")).td[5];
+  await t.until(async () => (await count()) > n1, "N keeps counting", 3000);
   await page.click("#statsReset");
   await t.until(async () => +(await stat("1:Freq")).td[5] < n1, "Reset restarts the statistics", 2000);
-  await po.wait(600);
-  const n2 = +(await stat("1:Freq")).td[5];
-  t.ok(n2 >= 1, "…which count again from there: " + n2);
+  await t.until(async () => (await count()) >= 1, "…which count again from there", 3000);
   // a scale change restarts them too: those captures do not belong together
-  await po.wait(1000);
+  await t.until(async () => (await count()) >= 3, "…and on", 5000);
   const n3 = +(await stat("1:Freq")).td[5];
   await page.click("#vdiv1Dn");
   await t.until(async () => +(await stat("1:Freq")).td[5] < n3, "a V/div change restarts the statistics", 3000);
@@ -54,11 +54,13 @@ run(async (t) => {
   // switch may still land, then nothing more
   // TRLC-LINKS: REQ-DSO-217
   const counted = () => page.evaluate(() => { const s = measStats.get("1:Freq"); return s ? s.n : 0; });
-  await po.wait(300);
+  // TRLC-LINKS: REQ-DSO-217
+  const captures = async (n) => { const q = await page.evaluate(() => frame.seq); await po.waitFor((k) => frame.seq >= k, q + n, 10000); };
+  await captures(2);
   const s0 = await counted();
-  await po.wait(1500);
+  await captures(5);
   const s1 = await counted();
-  t.ok(s1 === s0, `no counting while SCOPE was shown (${s0} -> ${s1} across 1.5 s)`);
+  t.ok(s1 === s0, `no counting while SCOPE was shown (${s0} -> ${s1} across 5 captures)`);
   await page.click("#tab-measure");
   const n5 = +(await stat("1:Freq")).td[5];
   await t.until(async () => +(await stat("1:Freq")).td[5] > n5, "…and counting again in MEASURE", 3000);

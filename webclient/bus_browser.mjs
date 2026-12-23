@@ -64,9 +64,9 @@ run(async (t) => {
   // the rows hold still while the same message repeats
   await page.evaluate(() => { for (const r of document.querySelectorAll("#pkBody tr[data-i]")) r.dataset.keep = "1"; });
   const seq0 = await page.evaluate(() => frame.seq);
-  await po.wait(1500);
+  await t.until(() => page.evaluate((q) => frame.seq > q + 5, seq0), "more captures of it come in", 5000);
   const held = await page.evaluate(() => ({ frames: frame.seq, kept: document.querySelectorAll('#pkBody tr[data-keep="1"]').length, rows: document.querySelectorAll("#pkBody tr[data-i]").length }));
-  t.ok(held.frames > seq0 + 5 && held.kept === 2 && held.rows === 2, `the rows hold still while the message repeats (${held.frames - seq0} frames; ${held.kept} rows kept)`);
+  t.ok(held.kept === 2 && held.rows === 2, `the rows hold still while the message repeats (${held.frames - seq0} frames; ${held.kept} rows kept)`);
   // a trigger pattern marks the matching rows; the columns keep their widths
   await po.eval(() => { const e = document.getElementById("stBytes"); e.value = "48 69"; e.dispatchEvent(new Event("change", { bubbles: true })); });
   await t.until(() => page.evaluate(() => document.querySelectorAll("#pkBody tr.hit").length === 2), "the rows holding the trigger-on-bytes pattern are marked ◆", 3000);
