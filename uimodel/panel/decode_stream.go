@@ -591,7 +591,7 @@ func (c *Controller) setDecProto(p int) error {
 	if (rateProto(p) || p > framecalc.ProtoFlexRay) && p != prev {
 		c.decBaud = defaultRate(p)
 	}
-	if p == framecalc.ProtoUART && rateProto(prev) {
+	if p == framecalc.ProtoUART && (rateProto(prev) || prev > framecalc.ProtoFlexRay && !baudProto(prev)) { // another bus's rate
 		c.decBaud = 115200
 	}
 	if p != prev {
