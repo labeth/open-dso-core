@@ -670,12 +670,13 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	if l, ok := analysis.LayerByID(s.decLayer); ok && s.decLayer != "" {
 		name = join(name, " / ", l.Name)
 	}
-	if waits {
+	switch {
+	case waits:
 		p.Caption, p.CapCol = join(name, "  -  ", busAcquiring), wsview.Text
-	} else if !res.OK {
+	case !res.OK:
 		p.Caption, p.CapCol, p.Error = res.Error, wsview.Stop, res.Error
 		p.Hint = decodeRateHint(s.tdivs, res.Error, s.st.TdivS, s.st.SerialMode != 0, s.st.SerialMatches)
-	} else {
+	default:
 		p.Caption, p.CapCol = packetCaption(name, rows, live, partial), wsview.Text
 	}
 	if u.busDetecting { // Auto again, on the bus decoded meanwhile

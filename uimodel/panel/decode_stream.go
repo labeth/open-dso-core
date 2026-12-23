@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -310,13 +311,13 @@ func streamFront(s *sv) string {
 	if framecalc.TwoLine(s.decProto) {
 		chs = append(chs, s.decChB)
 	}
-	out := ""
+	var out strings.Builder
 	for _, ch := range chs {
 		if ch >= 0 && ch < maxChans {
-			out += fmt.Sprintf("%d:%g:%g:%d:%v ", ch, s.vert[ch].vdiv, s.offV[ch], s.cpl[ch], s.inv[ch])
+			fmt.Fprintf(&out, "%d:%g:%g:%d:%v ", ch, s.vert[ch].vdiv, s.offV[ch], s.cpl[ch], s.inv[ch])
 		}
 	}
-	return out
+	return out.String()
 }
 
 // streamQuietAfter is how long a stream reads nothing before its levels are

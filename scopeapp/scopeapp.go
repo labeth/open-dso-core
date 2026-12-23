@@ -231,6 +231,17 @@ func (e *Env) Canvas() render.Canvas { return e.display.canvas() }
 // TRLC-LINKS: REQ-DSO-168
 func (e *Env) ScreenPNG() []byte { return e.display.screenPNG() }
 
+// debugRoutes are the web server's routes that explain the scope: the
+// panel's page read back and, of a HAL scope, the last false triggers.
+// TRLC-LINKS: REQ-DSO-295, REQ-DSO-161
+func debugRoutes(env *Env) []webserver.Option {
+	opts := []webserver.Option{webserver.WithPanelProof(env.display.panelProof)}
+	if env.Model != nil {
+		opts = append(opts, webserver.WithFalseTriggers(env.Model.FalseTriggers))
+	}
+	return opts
+}
+
 // webHeaderTimeout bounds a request's header only: the frame route parks a
 // request up to 2 s (its long poll), so a global write timeout would kill
 // every parked request; slow peers are bounded per response inside the
@@ -355,11 +366,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		if err != nil {
 			return err
 		}
-		opts := append(slices.Clip(o.WebOptions), webserver.WithPanelProof(env.display.panelProof))
-		if env.Model != nil {
-			opts = append(opts, webserver.WithFalseTriggers(env.Model.FalseTriggers))
-		}
-		ws := webserver.New(sc, opts...)
+		ws := webserver.New(sc, append(slices.Clip(o.WebOptions), debugRoutes(env)...)...)
 		env.Web = ws
 		env.display.web.Store(ws)
 		if o.Serve != nil {
