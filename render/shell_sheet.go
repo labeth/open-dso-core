@@ -3,6 +3,7 @@
 package render
 
 import (
+	"image"
 	"slices"
 	"strings"
 	"sync"
@@ -42,14 +43,26 @@ func sheetCols(g shellGeo) (lx, lr, rx, rr int) {
 	return 12, 12 + lw, 24 + lw, g.wsW - 12
 }
 
-// drawShellSheet draws the open sheet: tabs, rows, preview and help, the
-// choices on F1–F5 and the sheet's key hints.
+// drawShellCard draws the open review, else the open sheet, on a ground of its
+// own from the head to the screen's bottom, the keys' column aside.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-306
+func drawShellCard(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
+	drawShellFoot(sf, f, hud, g, false) // first: each ground touches the one before (tape.covers)
+	fillRect(sf, 0, shHeadH, g.m.W, g.footT-shHeadH, cPlot)
+	if hud.UI.Confirm != nil {
+		drawShellConfirm(sf, f, hud, g)
+	} else {
+		drawShellSheet(sf, f, hud, g)
+	}
+}
+
+// drawShellSheet draws the open sheet: tabs, rows, preview and help, and the
+// sheet's key hints.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-309
 func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	sh := hud.UI.Sheet
 	if hud.Match.Open { // the editor takes the sheet's place, its keys the column
 		drawShellMatch(sf, hud, g)
-		drawShellKeys(sf, hud.UI.Keys, g)
 		return
 	}
 	drawShellTabs(sf, sh.Tabs, g)
@@ -120,7 +133,6 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	if sh.Sub != nil { // the byte picker takes the preview's side: the row stays in view
 		drawShellSheetPick(sf, sh.Sub, rx, rr, top, bottom)
-		drawShellKeys(sf, hud.UI.Keys, g)
 		drawSheetHints(sf, g, sh, hud)
 		return
 	}
@@ -136,7 +148,6 @@ func drawShellSheet(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		}
 		drawHelpBox(sf, rx, rr, py, bottom, label, sh.Side)
 	}
-	drawShellKeys(sf, hud.UI.Keys, g)
 	drawSheetHints(sf, g, sh, hud)
 }
 
@@ -403,7 +414,16 @@ func drawTab(sf Canvas, x, w, y int, name string, c Color) {
 func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, top int, title string, h int) int {
 	UIText(sf, rx+shTextIn, top+2, title, cTitle, fChoice)
 	y0 := top + 28
-	w := rr - rx
+	if r := image.Rect(rx, y0, rr, y0+h); !leave(sf, r) {
+		drawPreviewView(sf, f, hud, sh, r)
+	}
+	return y0 + h + 14
+}
+
+// drawPreviewView draws the preview's view of the signal in rectangle r.
+// TRLC-LINKS: REQ-DSO-212
+func drawPreviewView(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, r image.Rectangle) {
+	rx, y0, w, h := r.Min.X, r.Min.Y, r.Dx(), r.Dy()
 	view := 0
 	if sh != nil {
 		view = sh.ThumbView
@@ -422,7 +442,6 @@ func drawPreview(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet, rx, rr, 
 		drawShellMini(sf, f, hud, rx, y0, w, h)
 		drawPreviewTrig(sf, f, hud, rx, y0, w, h)
 	}
-	return y0 + h + 14
 }
 
 // drawPreviewTrig draws the trigger's level and place in the preview, what
@@ -485,6 +504,12 @@ func drawHelpBox(sf Canvas, rx, rr, y, bottom int, label string, sd wsview.Side)
 		UIText(sf, rx+shTextIn, ly, fitText(l.Text, rr-rx-2*shTextIn, fSans), c, fSans)
 		ly += 17
 	}
+}
+
+// drawKeysStrip is drawShellKeys as a strip of the page.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-309
+func drawKeysStrip(sf Canvas, k *wsview.Keys, g shellGeo) {
+	drawStrip(sf, stRail, image.Rect(g.m.W-shKeysW, shHeadH, g.m.W, g.footT), func(sf Canvas) { drawShellKeys(sf, k, g) })
 }
 
 // drawShellKeys draws the 92 px column of F1–F5 choices beside the keys:
@@ -620,8 +645,6 @@ func drawShellConfirm(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		sd.Lines = append(sd.Lines, wsview.Span{Text: l, Col: wsview.Text})
 	}
 	drawHelpBox(sf, rx, rr, py, bottom, cf.Title, sd)
-	keys := wsview.Keys{Items: cf.Keys}
-	drawShellKeys(sf, &keys, g)
 	if noted(hud) { // the note takes the hints' row for its time
 		return
 	}

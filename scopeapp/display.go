@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -60,11 +61,12 @@ type Screen interface {
 type DisplayEngine interface {
 	// RenderPeriod is the display's tick.
 	RenderPeriod() time.Duration
-	// SetDisplayPace asks each capture to take at least d, so a display
-	// falling behind gets the core.
+	// SetDisplayPace has each capture wait for the display, up to d from the
+	// last, so a display falling behind gets the core.
 	SetDisplayPace(d time.Duration)
-	// QuietRLock holds off the engine's load-sensitive windows (arm and
-	// drain) while a picture is drawn; QuietRUnlock ends it.
+	// QuietRLock holds off the engine's record reads while a picture is
+	// drawn (its cost to a record that fills meanwhile: display.run);
+	// QuietRUnlock ends it.
 	QuietRLock()
 	QuietRUnlock()
 	// NoteLCDFrame counts a frame the display put up.
@@ -543,7 +545,9 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 	mode := panel.ScreenOn
 	var saverT0, saverAt time.Time
 	lit := true
-	idle := false // the last tick drew nothing and saw no new frame
+	idle := false     // the last tick drew nothing and saw no new frame
+	forced := true    // the last picture changes without a frame (forceRepaint)
+	var inputs uint64 // the inputs done when the last tick began
 	var busyDrawAt time.Time
 	var renderDue time.Time // when the next full picture may start
 	var govAt time.Time     // when gov last looked
@@ -567,10 +571,11 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 		case wasBusy:
 			time.Sleep(displayIdleWait) // busy mode: only its own few draws a second
 		case idle:
-			// Nothing moved: wait for the next frame, or displayIdleWait for
-			// the UI's own changes. Checking at the render cadence built the
-			// whole HUD hundreds of times a second on a still screen.
-			fo.WaitNext(lastSeq, max(e.RenderPeriod(), displayIdleWait))
+			// Nothing moved: wait for the next frame, an input, or
+			// displayIdleWait for the UI's own changes. Checking at the
+			// render cadence built the whole HUD hundreds of times a second
+			// on a still screen.
+			d.waitIdle(lastSeq, inputs, max(e.RenderPeriod(), displayIdleWait))
 		default:
 			time.Sleep(e.RenderPeriod()) // the display's cadence
 			// never faster than the panel refreshes, nor than the engine's
@@ -593,8 +598,14 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			if mode == panel.ScreenOn && now.Before(renderDue) {
 				continue
 			}
+			// The picture after one just drawn waits for its frame, not for
+			// a tick that builds the whole HUD and finds none.
+			if !forced && mode == panel.ScreenOn && d.hw == nil {
+				d.waitIdle(lastSeq, inputs, displayIdleWait)
+			}
 		}
 		seenSeq := lastSeq
+		inputs = d.inputs() // before the HUD is read: one done after it ends the wait
 		// Busy mode: while the engine reads a full record or loads an
 		// image, and while AUTO searches, the display draws only what shows
 		// the work going on (busyDraw), a few times a second; one full
@@ -625,9 +636,12 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 		if wasBusy {
 			wasBusy, haveSig = false, false // the work is done: one full redraw
 		}
-		// Render only outside the engine's load-sensitive windows (arm
-		// settle and drain): a concurrent render burst there corrupts a
-		// capture on a single core.
+		d.take(lastSeq)
+		// The quiet lock keeps the drawing out of the record's read, not out
+		// of its filling (take). Measured on the SDS1000CML+: drawing over
+		// the record adds 0.2-0.5 mV of width on CH1 (about 0.01 ADC code),
+		// for 46.4 pictures a second instead of 40.4 in Scope at 50 us/div,
+		// and 44.3 instead of 39.5 in Bus.
 		e.QuietRLock()
 		if pc != nil {
 			fo.WithFrame(pc.OnFrame) // the workspace pane's analysis, once per new frame
@@ -697,6 +711,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			}
 			// Repaint only when the picture changed.
 			force := forceRepaint(hud)
+			forced = force
 			sig := renderSigOf(f, hud, live)
 			slot := statusSlot{hud.Busy, int(hud.BusyPct), hud.BusyPhase}
 			// Stopped and the engine is re-showing the held record at the
@@ -765,6 +780,55 @@ func forceRepaint(hud render.HUD) bool {
 		hud.MaskMode > 0 || hud.ZoneMode > 0
 }
 
+// take tells the owner loop that the picture of the newest frame begins, when
+// it is not lastSeq, and lets it arm: the next record fills while the picture
+// is drawn. The owner reads it after the picture (the quiet lock).
+// TRLC-LINKS: REQ-DSO-168
+func (d *display) take(lastSeq uint64) {
+	c := d.env.cycle
+	if c == nil {
+		return
+	}
+	var seq uint64
+	d.env.Frames.WithFrame(func(f *sample.Frame) {
+		if f != nil {
+			seq = f.Seq
+		}
+	})
+	if seq != 0 && seq != lastSeq {
+		c.DisplayTook(seq)
+		runtime.Gosched() // on one core the owner would else arm only when the picture is done
+	}
+}
+
+// inputs counts the inputs the UI model has carried out.
+// TRLC-LINKS: REQ-DSO-168
+func (d *display) inputs() uint64 {
+	if d.env.UI == nil {
+		return 0
+	}
+	return d.env.UI.InputsDone()
+}
+
+// waitIdle waits up to most for a frame other than lastSeq or for an input
+// after the first inputs.
+// TRLC-LINKS: REQ-DSO-168
+func (d *display) waitIdle(lastSeq, inputs uint64, most time.Duration) {
+	for end := time.Now().Add(most); d.inputs() == inputs; {
+		left := time.Until(end)
+		if left <= 0 {
+			return
+		}
+		if seq := d.env.Frames.WaitNext(lastSeq, min(left, inputLook)); seq != 0 && seq != lastSeq {
+			return
+		}
+	}
+}
+
+// inputLook is how often a still display looks for an input: a knob turned on
+// a stopped scope, or one waiting for its trigger, is drawn that soon.
+const inputLook = 4 * time.Millisecond
+
 // displayIdleWait bounds how long a still display waits for something to
 // change that brings no frame (a menu, a notice, the loading indicator).
 const displayIdleWait = 20 * time.Millisecond
@@ -796,8 +860,8 @@ const (
 )
 
 // displayGov is the display's share of the core: its period, how long it
-// keeps a spectrum (framecalc.SetSpectrumHold) and the least time it asks
-// an engine capture to take (DisplayEngine.SetDisplayPace).
+// keeps a spectrum (framecalc.SetSpectrumHold) and the longest an engine
+// capture waits for it (DisplayEngine.SetDisplayPace).
 type displayGov struct {
 	period, hold, pace time.Duration
 	lcd                float64 // pictures a second, smoothed
@@ -815,8 +879,9 @@ func newDisplayGov() *displayGov { return &displayGov{period: panelPeriod} }
 //
 // With no page the panel is the only view and gets the core: pictures at
 // the panel's rate, a new spectrum each. A picture needs a new frame, so
-// while the display falls behind the engine's frames on a busy core the
-// engine is paced (never under 20 frames a second) until it keeps up.
+// while the display falls behind the engine's frames on a busy core each
+// capture waits until the display takes the last one's frame (never under 20
+// frames a second), until it keeps up.
 //
 // With a page the engine's rate is what the page sees: while the engine is
 // under engineFPS on a busy core the display's period grows, then it keeps
@@ -841,7 +906,7 @@ func (g *displayGov) step(st instrument.Stats, lcd, busy float64, page, drawing 
 		g.period, g.hold = panelPeriod, 0
 		switch {
 		case busyCore && g.lcd < min(st.FPS, 52)-2:
-			g.pace = min(g.pace+paceStep, longestPace)
+			g.pace = longestPace // the display ends the hold (take): no step could be too long
 		case g.lcd >= st.FPS-1 || busy < coreWaiting:
 			g.pace = max(g.pace-paceStep, 0)
 		}

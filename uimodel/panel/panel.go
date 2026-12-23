@@ -298,8 +298,9 @@ type Controller struct {
 	busSampHeld  atomic.Bool // BUS holds a lease of finely sampled records to decode (holdBusLease)
 	inject       chan func()
 	jobs         jobs
-	looping      atomic.Bool // Run is serving inject (else a remote change runs inline)
-	inlineMu     sync.Mutex  // orders inline remote changes without the loop
+	looping      atomic.Bool   // Run is serving inject (else a remote change runs inline)
+	inputs       atomic.Uint64 // the keys, turns, touches and remote inputs Run has done (InputsDone)
+	inlineMu     sync.Mutex    // orders inline remote changes without the loop
 
 	// frameFn reads the latest published frame (fo.WithFrame) for autoset; nil
 	// until SetFrameSource is called (AUTO then falls back to plain AUTO/run).
