@@ -51,7 +51,7 @@ func fuzzAlphabet() []fuzzAction {
 	for _, n := range []string{
 		"menu", "f1", "f2", "f3", "f4", "f5", "trigmenu", "acquire", "display", "horizmenu",
 		"cursors", "ref", "math", "measure", "ch1", "ch2", "utility", "saverecall", "help", "adjustpush",
-		"runstop", "single", "ch1vdivpush", "ch2vdivpush", "triglvlpush", "ch1pospush", "ch2pospush",
+		"run", "single", "ch1vdivpush", "ch2vdivpush", "triglvlpush", "ch1pospush", "ch2pospush",
 		"tdivpush", "horizpospush", "set50", "force", "print",
 	} {
 		code, _ := KeyName(n)

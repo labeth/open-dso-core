@@ -693,7 +693,7 @@ func TestSingleThenRunLamp(t *testing.T) {
 	if eng.lastLEDs()&ledSingle == 0 {
 		t.Fatalf("SINGLE lamp not lit after SINGLE: %#04x", eng.lastLEDs())
 	}
-	press(t, c, "runstop") // RUN/STOP leaves single mode → lamp must darken
+	press(t, c, "run") // RUN/STOP leaves single mode → lamp must darken
 	if eng.lastLEDs()&ledSingle != 0 {
 		t.Fatalf("SINGLE lamp still lit after RUN/STOP: %#04x", eng.lastLEDs())
 	}

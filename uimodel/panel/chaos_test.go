@@ -18,7 +18,7 @@ import (
 func TestPanelChaos(t *testing.T) {
 	var buttons []string
 	for _, n := range []string{
-		"runstop", "single", "auto", "ch1vdivpush", "ch2vdivpush", "triglvlpush", "utility",
+		"run", "single", "auto", "ch1vdivpush", "ch2vdivpush", "triglvlpush", "utility",
 		"adjustpush", "f1", "f2", "f3", "f4", "f5", "trigmenu", "acquire", "display", "horizmenu", "menu", "measure",
 		"cursors", "math", "ref", "ch1", "ch2", "print", "saverecall", "set50", "defaultsetup", "force", "help",
 		"ch1pospush", "ch2pospush", "tdivpush", "horizpospush",

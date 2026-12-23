@@ -12,10 +12,10 @@ import (
 // TRLC-LINKS: REQ-DSO-135
 func TestPhysicalNamesReachTheDispatcher(t *testing.T) {
 	for _, name := range []string{
-		"run", "runstop", "single", "auto", "ch1vdivpush", "ch2vdivpush", "triglvlpush",
-		"utility", "util", "adjustpush", "intensity", "f1", "f2", "f3", "f4", "f5", "trigmenu", "trigger", "acquire",
-		"acq", "display", "disp", "horizmenu", "horiz", "menu", "measure", "meas", "cursors", "cursor", "math", "ref",
-		"ch1", "ch2", "print", "hardcopy", "saverecall", "set50", "defaultsetup", "force", "help", "ch1pospush",
+		"run", "single", "auto", "ch1vdivpush", "ch2vdivpush", "triglvlpush",
+		"utility", "adjustpush", "f1", "f2", "f3", "f4", "f5", "trigmenu", "acquire",
+		"display", "horizmenu", "menu", "measure", "cursors", "math", "ref",
+		"ch1", "ch2", "print", "saverecall", "set50", "defaultsetup", "force", "help", "ch1pospush",
 		"ch2pospush", "tdivpush", "horizpospush",
 	} {
 		c, _, _ := newC(t)

@@ -9,7 +9,7 @@ import (
 
 // The keys the UI model acts on, by their core names: a board's front panel
 // reports its keys under these names (hal.InputEvent.Key), and /api/panel
-// and SCPI inject them by the same names or an alias (KeyName).
+// and SCPI inject them by the same names (KeyName).
 const (
 	KeyRunStop      = "run"
 	KeySingle       = "single"
@@ -88,13 +88,6 @@ var tabKeys = map[string]bool{
 	KeyCursors: true, KeyMath: true, KeyRef: true, KeyUtility: true, KeySaveRecall: true,
 }
 
-// keyAliases are the other names /api/panel and SCPI have always taken.
-var keyAliases = map[string]string{
-	"runstop": KeyRunStop, "util": KeyUtility, "intensity": KeyAdjustPush, "trigger": KeyTrigMenu,
-	"acq": KeyAcquire, "disp": KeyDisplay, "horiz": KeyHorizMenu, "meas": KeyMeasure,
-	"cursor": KeyCursors, "hardcopy": KeyPrint,
-}
-
 // coreKeys are the keys by their core names.
 var coreKeys = func() map[string]bool {
 	m := map[string]bool{}
@@ -141,14 +134,11 @@ func (c *Controller) hasKey(name string) bool {
 	return !ok || ch < c.nch
 }
 
-// KeyName is the core name of a key named name or one of its aliases (any
-// case); ok is false for a name the UI model has no key for.
+// KeyName is the core name of a key named name in any case; ok is false for
+// a name the UI model has no key for.
 // TRLC-LINKS: REQ-DSO-135
 func KeyName(name string) (string, bool) {
 	n := strings.ToLower(name)
-	if a, ok := keyAliases[n]; ok {
-		n = a
-	}
 	return n, coreKeys[n]
 }
 

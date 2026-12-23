@@ -66,7 +66,6 @@ type row struct {
 	long  func(s *sv) string                // the full value text for the side panel
 	busy  func(s *sv) string                // the row's text while an action it started runs ("" when none)
 	parse func(s *sv, t string) (int, bool) // typed values beyond the labels (a custom baud)
-	alias map[string]string                 // other names a page or script types for a label
 
 	// Number: val in unit; setN validates against lim and quantises like the
 	// knob; stepN is one knob detent (or F-key Down/Up).
@@ -284,9 +283,6 @@ func (r *row) setNumber(c *Controller, s *sv, v float64) error {
 // TRLC-LINKS: REQ-DSO-212
 func (r *row) parseEnum(s *sv, text string) (int, error) {
 	t := strings.TrimSpace(text)
-	if l, ok := r.alias[strings.ToLower(t)]; ok {
-		t = l
-	}
 	for _, o := range r.options(s) {
 		if strings.EqualFold(o.t, t) {
 			return o.v, nil

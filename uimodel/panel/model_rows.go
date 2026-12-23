@@ -302,8 +302,8 @@ func constLim(lo, hi float64) func(*sv) (float64, float64) {
 // TRLC-LINKS: REQ-DSO-212
 func siFmt(unit string) func(float64) string { return func(v float64) string { return si(v, unit) } }
 
-// nsLadder is the 1-2-5 ladder of pulse widths and slope times (10 ns..10 s),
-// what the old qualifier page stepped through.
+// nsLadderStep is cur n steps along the 1-2-5 ladder of pulse widths and
+// slope times (10 ns..10 s).
 // TRLC-LINKS: REQ-DSO-212
 func nsLadderStep(cur float64, n int) float64 {
 	for ; n > 0; n-- {
@@ -975,13 +975,12 @@ func superResRows() []*row {
 func viewRows() []*row {
 	view := &row{
 		id: "view.view", label: "View", kind: wsview.Enum,
-		help:  "Time view, X-Y, spectrum (FFT), frequency response (Bode), waterfall (spectrogram) or SOUND (tuner, meters, readouts).",
-		alias: map[string]string{"spectrogram": "Waterfall"},
-		knob:  "F1 again in SCOPE: Y-T / X-Y. F3 again in SPECTRUM: choose FFT, Waterfall, Bode or Sound.",
-		opts:  staticOpts([]opt{{viewYT, "Y-T"}, {viewXY, "X-Y"}, {viewFFT, "FFT"}, {viewBode, "Bode"}, {viewSpectrogram, "Waterfall"}, {viewSound, "Sound"}}),
-		get:   func(s *sv) int { return s.viewMode },
-		set:   func(c *Controller, v int) error { return c.setView(v) },
-		def:   func(c *Controller) error { return c.setView(viewYT) },
+		help: "Time view, X-Y, spectrum (FFT), frequency response (Bode), waterfall (spectrogram) or SOUND (tuner, meters, readouts).",
+		knob: "F1 again in SCOPE: Y-T / X-Y. F3 again in SPECTRUM: choose FFT, Waterfall, Bode or Sound.",
+		opts: staticOpts([]opt{{viewYT, "Y-T"}, {viewXY, "X-Y"}, {viewFFT, "FFT"}, {viewBode, "Bode"}, {viewSpectrogram, "Waterfall"}, {viewSound, "Sound"}}),
+		get:  func(s *sv) int { return s.viewMode },
+		set:  func(c *Controller, v int) error { return c.setView(v) },
+		def:  func(c *Controller) error { return c.setView(viewYT) },
 	}
 	src := &row{
 		id: "view.fft_source", label: "FFT source", kind: wsview.Enum,
