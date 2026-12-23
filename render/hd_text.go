@@ -291,15 +291,27 @@ func hdGlyphOn(sf Canvas, x, y int, g *hdGlyph, c, around Color) {
 	w, h := int(g.w), int(g.h)
 	cov := hdFontData[g.off : int(g.off)+w*h]
 	if im, ok := sf.(*Image32); ok && x >= 0 && y >= 0 && x+w <= im.w && y+h <= im.h {
+		// Nearly all of a glyph's edge lies on one colour: what each coverage
+		// makes of it is worked out once.
+		var soft [16]uint32
+		under, made := uint32(0), uint32(0)
+		full := im.native(c)
 		for j := range h {
 			row := im.pix[(y+j)*im.s+x:][:w]
 			for i, a := range []byte(cov[j*w : (j+1)*w]) {
 				switch {
 				case a == 0:
 				case a >= 15:
-					row[i] = im.native(c)
+					row[i] = full
 				default:
-					row[i] = im.native(hdOver(Color(row[i]), c, around, a))
+					v := row[i]
+					if v != under {
+						under, made = v, 0
+					}
+					if made>>a&1 == 0 {
+						soft[a&15], made = im.native(hdOver(Color(v), c, around, a)), made|1<<a
+					}
+					row[i] = soft[a&15]
 				}
 			}
 		}
