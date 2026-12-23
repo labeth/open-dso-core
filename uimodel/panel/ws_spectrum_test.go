@@ -317,8 +317,7 @@ func TestSpectrumPeakCount(t *testing.T) {
 	if got := c.snap().peakN; got != defPeaks {
 		t.Fatalf("Default Setup: %d peaks", got)
 	}
-	// the factory count is not written, so a file at it keeps its bytes; a
-	// file without it (older, or at the factory count) lists 8
+	// the factory count is not written: a file without it lists 8
 	if sv = c.SettingsView(); sv.UI.Peaks != 0 {
 		t.Fatalf("the factory count saved as %d", sv.UI.Peaks)
 	}

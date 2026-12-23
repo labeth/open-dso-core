@@ -52,7 +52,7 @@ func (c *Controller) SettingsView() settings.ViewState {
 		MathMode: c.mathMode, ShowMeas: c.showMeas, Persist: c.persist,
 		Hidden: [2]bool{!c.chDisp[0], !c.chDisp[1]},
 		MathCh: pairOut(c.mathCh), XYCh: pairOut(c.xyCh),
-		Set: true, CurX: s.curX, CurY: s.curY, CurAt: true, CurT: c.curT, CurV: c.curV, CurVCh: c.curVCh,
+		Set: true, CurAt: true, CurT: c.curT, CurV: c.curV, CurVCh: c.curVCh,
 		CurSel: c.curSel, Zoom: c.zoom, ZoomOff: c.zoomOff,
 	}
 	for i := range disp.HiddenMore {
@@ -87,22 +87,20 @@ func (c *Controller) SettingsView() settings.ViewState {
 		},
 		UI:     ui,
 		Serial: ser,
-		Screen: settings.Screen{Set: true, SaverMin: c.saverMin, OffMin: c.offMin, Skin: skinName(c.skin), Typeface: typefaceName(c.typeface)},
+		Screen: settings.Screen{Set: true, SaverMin: c.saverMin, OffMin: c.offMin, Skin: design.Skins[c.skin].Name, Typeface: design.Typefaces[c.typeface].Name},
 		Sound:  soundSettingsOut(s.snd),
 	}
 }
 
-// savedLook is the look of saved settings sc. The file has "" for Leaf in
-// Night and for Standard, as it had when those were the default: an instrument
-// that has saved its screen settings keeps looking as it did, picked or never
-// touched. A name that is none's is the default.
+// savedLook is the look of saved settings sc; a name that is none's, or none
+// at all, is the default.
 // TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
 func (c *Controller) savedLook(sc settings.Screen) (skin, typeface int) {
 	skin, typeface = design.SkinIndex(sc.Skin), design.TypefaceIndex(sc.Typeface)
-	if skin == 0 && sc.Skin != "" && sc.Skin != design.Skins[0].Name {
+	if design.Skins[skin].Name != sc.Skin {
 		skin = c.defLook.Skin
 	}
-	if typeface == 0 && sc.Typeface != "" && sc.Typeface != design.Typefaces[0].Name {
+	if design.Typefaces[typeface].Name != sc.Typeface {
 		typeface = c.defLook.Typeface
 	}
 	return skin, typeface
@@ -188,13 +186,8 @@ func (c *Controller) restoreSerial(s settings.Serial) {
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-211, REQ-DSO-221, REQ-DSO-222, REQ-DSO-322
 func (c *Controller) ApplySettingsView(v settings.ViewState) {
 	d := v.Decode
-	if d.Proto < framecalc.ProtoOff || d.Proto >= framecalc.NumProtos {
-		d.Proto = framecalc.ProtoOff
-	}
-	// A setup saved while Auto was a decoding mode holds it: Auto detects the
-	// bus once and fills in the settings.
-	detect := d.Proto == framecalc.ProtoAuto
-	if detect {
+	// Auto is a detection, not a decoder to load.
+	if d.Proto < framecalc.ProtoOff || d.Proto >= framecalc.NumProtos || d.Proto == framecalc.ProtoAuto {
 		d.Proto = framecalc.ProtoOff
 	}
 	if d.Baud < 50 || d.Baud > maxDecBaud {
@@ -268,9 +261,6 @@ func (c *Controller) ApplySettingsView(v settings.ViewState) {
 	if restream {
 		c.syncStreamView()
 	}
-	if detect {
-		c.autoDecode()
-	}
 }
 
 // syncDecodeView tells the engine whether the display decodes the frame, so
@@ -298,16 +288,12 @@ func finiteAll(v ...float64) bool {
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-211
 func (c *Controller) applyDisplayLocked(ds settings.Display) {
 	c.curOn, c.curType = ds.CurMode == 1 || ds.CurMode == 2, max(0, min(ds.CurMode-1, 1))
-	// the cursors' signal times and levels; an older file's screen
-	// places are anchored at the scales restored
+	// the cursors' signal times and levels; with none saved the cursors go to
+	// their power-on places
 	if ds.CurAt && finiteAll(ds.CurT[0], ds.CurT[1], ds.CurV[0], ds.CurV[1]) {
 		c.curT, c.curV, c.curVCh, c.curPend = ds.CurT, ds.CurV, ds.CurVCh&1, nil
 	} else {
-		p := [2][2]float64{}
-		for k := range 2 {
-			p[0][k], p[1][k] = clampF(ds.CurX[k], 0, 1), clampF(ds.CurY[k], 0, 1)
-		}
-		c.curPend, c.curVCh = &p, 0
+		c.curPend, c.curVCh = &cursorHome, 0
 	}
 	c.curSel = ds.CurSel & 1
 	c.zoom, c.zoomOff = 1, 0
@@ -367,7 +353,7 @@ func (c *Controller) applyUILocked(u settings.UI) (restream bool) {
 		}
 	}
 	c.remoteNotices = u.RemoteNotices
-	for _, n := range []int{16, 32, 64, 128} { // the rows' own values; an older file keeps them
+	for _, n := range []int{16, 32, 64, 128} { // the rows' own values; any other leaves the row
 		if u.MaskFrames == n {
 			c.maskN = n
 		}

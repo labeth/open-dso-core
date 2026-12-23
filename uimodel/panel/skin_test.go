@@ -171,9 +171,8 @@ func TestTypefaceIsOnlySuggested(t *testing.T) {
 }
 
 // What an instrument looks like at power-on: one with nothing saved in the
-// default look; one whose saved settings name no look as it did, in Leaf, Night
-// and Standard, whether that was picked or never touched, its file unchanged; a
-// pick of Leaf stays Leaf; and a larger screen in Leaf, also after a factory
+// default look, and so one whose saved settings name no look, or one there is
+// none of; a pick of Leaf stays Leaf; and a larger screen in Leaf, also after a factory
 // reset.
 // TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
 func TestTheLookAtPowerOn(t *testing.T) {
@@ -185,12 +184,18 @@ func TestTheLookAtPowerOn(t *testing.T) {
 	if got := look(fresh); got != "flint-night condensed" {
 		t.Errorf("nothing saved: %s", got)
 	}
-	old := fresh.SettingsView()
-	old.Screen = settings.Screen{Set: true, SaverMin: 15, OffMin: 60} // as Leaf in Night was kept
-	b, _, _ := newC(t)
-	b.ApplySettingsView(old)
-	if got, sc := look(b), b.SettingsView().Screen; got != "night standard" || sc != old.Screen {
-		t.Errorf("an older file: %s, saved again as %+v", got, sc)
+	saved := fresh.SettingsView()
+	for _, sc := range []settings.Screen{
+		{Set: true, SaverMin: 15, OffMin: 60},
+		{Set: true, SaverMin: 15, OffMin: 60, Skin: "plaid", Typeface: "Gothic"},
+	} {
+		v := saved
+		v.Screen = sc
+		b, _, _ := newC(t)
+		b.ApplySettingsView(v)
+		if got := look(b); got != "flint-night condensed" {
+			t.Errorf("saved as %+v: %s", sc, got)
+		}
 	}
 	fresh.SheetSet("sys.skin", nil, "Leaf")
 	fresh.SheetSet("sys.typeface", nil, "Standard")
@@ -199,7 +204,7 @@ func TestTheLookAtPowerOn(t *testing.T) {
 	if got := look(c); got != "night standard" {
 		t.Errorf("Leaf and Standard picked: %s", got)
 	}
-	unset := old
+	unset := saved
 	unset.Screen = settings.Screen{} // a file with no word of the screen
 	d, _, _ := newC(t)
 	d.ApplySettingsView(unset)
