@@ -293,6 +293,7 @@ type Controller struct {
 	hudBodeArmed atomic.Bool
 	busSampHeld  atomic.Bool // BUS holds a lease of finely sampled records to decode (holdBusLease)
 	inject       chan func()
+	jobs         jobs
 	looping      atomic.Bool // Run is serving inject (else a remote change runs inline)
 	inlineMu     sync.Mutex  // orders inline remote changes without the loop
 

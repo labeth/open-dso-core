@@ -63,7 +63,7 @@ func (c *Controller) maskBuildStart() {
 	}
 	c.eng.SetRunning(true) // the build needs live frames
 	c.maskSetMsg(fmt.Sprintf("MASK: building 0/%d", n))
-	go c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac)
+	c.job(func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) })
 }
 
 // maskBuildRun accumulates the per-column envelope over n distinct locked
@@ -130,7 +130,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	}
 	c.mu.Lock()
 	c.maskBuilding = false
-	cleared := c.maskGen != gen
+	cleared := c.maskGen != gen || c.ending()
 	c.mu.Unlock()
 	if cleared { // the mask was cleared while this one was built
 		return
@@ -186,6 +186,9 @@ var maskNoLockWait = 5 * time.Second
 // maskCleared reports whether the mask was cleared since gen.
 // TRLC-LINKS: REQ-DSO-139
 func (c *Controller) maskCleared(gen uint64) bool {
+	if c.ending() {
+		return true
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.maskGen != gen

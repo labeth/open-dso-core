@@ -36,8 +36,8 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 		c.input, c.ledSet = in, false
 	}
 	c.mu.Unlock()
-	c.looping.Store(true) // the remote's changes now run on this goroutine
-	go c.snd.run(stop)    // SOUND reads the audio stream while something needs it
+	c.looping.Store(true)             // the remote's changes now run on this goroutine
+	c.job(func() { c.snd.run(stop) }) // SOUND reads the audio stream while something needs it
 	defer c.looping.Store(false)
 
 	var events <-chan hal.InputEvent

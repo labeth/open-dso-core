@@ -157,7 +157,7 @@ func (c *Controller) noteSPIEye(s *sv, f *sample.Frame) {
 	auto := c.decDelayAuto
 	c.mu.Unlock()
 	if auto && moved {
-		go c.syncSerialBus()
+		c.job(c.syncSerialBus)
 	}
 }
 
