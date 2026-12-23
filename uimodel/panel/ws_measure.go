@@ -395,7 +395,8 @@ func cursorTimeAt(s *sv, x float64) float64 {
 func cursorRowID(sel int) string { return [2]string{"curs.a", "curs.b"}[sel&1] }
 
 // cursorYOf is the screen fraction down (0 the +4 division row, 1 the -4)
-// where channel ch shows v volts at its tip.
+// where channel ch shows v volts at its tip; an inverted channel is drawn
+// mirrored about the screen's centre.
 // TRLC-LINKS: REQ-DSO-217
 func cursorYOf(s *sv, v float64, ch int) float64 {
 	vd := s.vdivTip(ch)
@@ -403,13 +404,21 @@ func cursorYOf(s *sv, v float64, ch int) float64 {
 		return 0.5
 	}
 	ch = s.chOf(ch)
-	return (4 - (v+s.offV[ch]*s.probe[ch])/vd) / 8
+	y := (4 - (v+s.offV[ch]*s.probe[ch])/vd) / 8
+	if s.hasInv && s.inv[ch] {
+		return 1 - y
+	}
+	return y
 }
 
-// cursorVoltAt is channel ch's volts at its tip at screen fraction y down.
+// cursorVoltAt is channel ch's volts at its tip at screen fraction y down
+// (cursorYOf's inverse).
 // TRLC-LINKS: REQ-DSO-217
 func cursorVoltAt(s *sv, y float64, ch int) float64 {
 	ch = s.chOf(ch)
+	if s.hasInv && s.inv[ch] {
+		y = 1 - y
+	}
 	return (4-y*8)*s.vdivTip(ch) - s.offV[ch]*s.probe[ch]
 }
 

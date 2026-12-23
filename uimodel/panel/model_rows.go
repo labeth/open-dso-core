@@ -1337,7 +1337,8 @@ func cursorText(s *sv, k int) string {
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-217
 func cursorRange(s *sv) (lo, hi float64) {
 	if s.curType == 1 {
-		return cursorVoltAt(s, 1, s.curVCh), cursorVoltAt(s, 0, s.curVCh)
+		a, b := cursorVoltAt(s, 1, s.curVCh), cursorVoltAt(s, 0, s.curVCh)
+		return min(a, b), max(a, b)
 	}
 	return cursorTimeAt(s, 0), cursorTimeAt(s, 1)
 }
