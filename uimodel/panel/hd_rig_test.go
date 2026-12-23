@@ -9,6 +9,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ type hdHand struct {
 	m     *instrument.Model
 	h     *HD
 	clk   *testClock
+	fmu   sync.Mutex // f: the work in the background reads it from its goroutine
 	f     *sample.Frame
 	v     touchui.View
 	inv   *hdInverter
@@ -80,7 +82,12 @@ func newHDHand(t *testing.T) *hdHand {
 	c := New(s.Engine(), s.Analog(), s.Levels(), s.Hardware(), s.Tdivs(), 1e-3, t.Logf)
 	r := &hdHand{t: t, c: c, m: m, clk: withClock(c), inv: &hdInverter{}}
 	c.detectSync = true
-	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(r.f) })
+	c.SetFrameSource(func(fn func(*sample.Frame)) {
+		r.fmu.Lock()
+		f := r.f
+		r.fmu.Unlock()
+		fn(f)
+	})
 	c.SetInverter(r.inv)
 	c.SetDecodeStream(&fakeStream{})
 	c.SetSetupMemory(&hdSlots{c: c})
@@ -96,15 +103,19 @@ func newHDHand(t *testing.T) *hdHand {
 	return r
 }
 
-// show gives the scope record f, and draws it.
+// show gives the scope a copy of record f, for one that is published does not
+// change, and draws it.
 // TRLC-LINKS: REQ-DSO-401
 func (r *hdHand) show(f *sample.Frame) {
-	r.f = f
 	f.Seq++
 	if f.ContentID == 0 {
 		f.ContentID = rigContent.Add(1)
 	}
-	r.c.OnFrame(f)
+	shown := *f
+	r.fmu.Lock()
+	r.f = &shown
+	r.fmu.Unlock()
+	r.c.OnFrame(&shown)
 	r.draw()
 }
 
@@ -317,7 +328,8 @@ func (r *hdHand) work() {
 		}
 		r.clk.advance(20 * time.Millisecond)
 		r.h.Tick()
-		r.show(r.f) // what is built is built from new records
+		next := *r.f
+		r.show(&next) // what is built is built from new records
 	}
 }
 
