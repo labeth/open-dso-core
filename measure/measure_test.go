@@ -711,3 +711,39 @@ func TestBurstClockFrequency(t *testing.T) {
 		t.Fatalf("freq %.2f MHz, want the burst's 100 MHz", r.Freq/1e6)
 	}
 }
+
+// An edge faster than the samples can time is marked so, and one with samples
+// on it is not; with the edge inverted the marks change sides with the times.
+// TRLC-LINKS: REQ-DSO-017
+func TestAnEdgeTheSamplesCannotTime(t *testing.T) {
+	ramp := func(rise, fall int) *Result { // of so many samples from level to level
+		var sig []uint8
+		for range 4 {
+			for range 60 {
+				sig = append(sig, 40)
+			}
+			for i := 1; i < rise; i++ {
+				sig = append(sig, uint8(40+160*i/rise))
+			}
+			for range 60 {
+				sig = append(sig, 200)
+			}
+			for i := 1; i < fall; i++ {
+				sig = append(sig, uint8(200-160*i/fall))
+			}
+		}
+		return Compute(sig, .01, 0, 1e-9)
+	}
+	for _, c := range []struct {
+		rise, fall             int
+		riseCoarse, fallCoarse bool
+	}{{1, 1, true, true}, {2, 10, true, false}, {10, 2, false, true}, {4, 5, false, false}} {
+		r := ramp(c.rise, c.fall)
+		if r.RiseCoarse != c.riseCoarse || r.FallCoarse != c.fallCoarse || !(r.RiseS > 0) || !(r.FallS > 0) {
+			t.Errorf("edges of %d and %d samples: rise %g coarse %v, fall %g coarse %v", c.rise, c.fall, r.RiseS, r.RiseCoarse, r.FallS, r.FallCoarse)
+		}
+		if i := r.Inverted(); i.RiseCoarse != r.FallCoarse || i.FallCoarse != r.RiseCoarse {
+			t.Errorf("edges of %d and %d samples, inverted: %v and %v", c.rise, c.fall, i.RiseCoarse, i.FallCoarse)
+		}
+	}
+}
