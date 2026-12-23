@@ -380,7 +380,7 @@ func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, over *o
 		readingText(sf, over, x, y, hz, col, fSansB)
 		x += fw + 8
 		if clipped { // the trace went past the converter's range: its Vpp is at least this
-			x = readingText(sf, over, x, y, measure.WhyClipped, cWait, fSansB) + 8
+			x = readingText(sf, over, x, y, measure.WhyClipped, cWarnText, fSansB) + 8
 		}
 	}
 	return x
