@@ -90,7 +90,7 @@ let stParsed = null;
 function stParams(base = stScope) {
   const P = stProtoNum();
   // TRLC-LINKS: REQ-DSO-206
-  const rc = r => (r === 2 ? 1 : 0);             // dcfg role 1/2 → engine chan 0/1
+  const rc = r => (r > 1 ? r - 1 : 0);           // dcfg role 1..4 → engine chan 0..3
   const addr = stParseAddr($("stAddr").value);
   const bits = Math.max(1, Math.min(16, dcfg.bits || 8));
   const maxValue = P === 7 ? 65535 : P === 8 ? 0x7ffff : P === 5 ? 15 : P === 1 || P === 4 ? 2 ** bits - 1 : 255;

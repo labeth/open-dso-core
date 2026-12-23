@@ -755,7 +755,7 @@ function decode(frame, cfg) {
   cfg = cfg || {};
   const n = frame.c1.length, colTimeS = frameDtS(frame, n);
   // TRLC-LINKS: REQ-DSO-018
-  const pick = r => (r === 2 || r === "c2") ? frame.c2 : frame.c1;
+  const pick = r => frame["c" + (r > 1 ? r : r === "c2" ? 2 : 1)];
   const p = cfg.protocol || cfg.proto;
   if (p === "uart") return decodeUART(pick(cfg.line || 1), colTimeS, cfg);
   if (p === "i2c") return decodeI2C(pick(cfg.scl || 1), pick(cfg.sda || 2), colTimeS, cfg);

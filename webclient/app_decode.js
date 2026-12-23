@@ -433,7 +433,7 @@ const DEC_FRAME_BITS = ["irsirc", "wiegand", "t55xx", "rcencode", "ook", "pjdl",
 function decScopeSettings(d) {
   const proto = d && DEC_SCOPE_PROTOS[d.DecProto];
   if (!proto) return null;
-  const a = (d.DecChA & 1) + 1, b = (d.DecChB & 1) + 1, s = { proto };
+  const a = (d.DecChA | 0) + 1, b = (d.DecChB | 0) + 1, s = { proto };
   if (proto === "i2c") { s.scl = a; s.sda = b; }
   else if (proto === "spi") { s.clk = a; s.data = b; s.cpol = d.DecCPOL ? 1 : 0; s.cpha = d.DecCPHA ? 1 : 0; s.msb = !d.DecLSB; s.delayNs = +d.DecDelayNs || 0; }
   else if (DEC_CLOCKED.includes(proto)) { s.clk = a; s.data = b; }

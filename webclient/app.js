@@ -405,7 +405,7 @@ let ejBigKind = "eye";
 
 // ---- Bode / Frequency-Response-Analysis (engine-accumulated; this is the
 // control + render surface) ------------------------------------------------
-const bode = { armed: false, lastN: -1, timer: 0, pending: null, pendingCh: null };
+const bode = { armed: false, lastN: -1, timer: 0, pending: null, pendingCh: null, ch: [0, 1] }; // ch: the reference and DUT shown (0 = C1)
 
 // ---- Spectrogram ("FFT over time") waterfall ------------------------------
 const spg = { armed: false, sg: null, lastSeq: -1, ch: 1 };

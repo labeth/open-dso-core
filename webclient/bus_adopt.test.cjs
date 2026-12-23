@@ -33,6 +33,8 @@ assert.deepEqual({ ...c.decScopeSettings({ DecProto: 7, DecChA: 1, DecChB: 0, De
   { proto: 'can', line: 2, baud: 500000, layer: '' }, 'CAN on C2 at the scope\'s bit rate');
 assert.deepEqual({ ...c.decScopeSettings({ DecProto: 6, DecChA: 0, DecBaud: 115200 }) },
   { proto: 'sent', line: 1, layer: '' }, 'SENT keeps its own tick');
+assert.deepEqual({ ...c.decScopeSettings({ DecProto: 3, DecChA: 2, DecChB: 3 }) },
+  { proto: 'i2c', scl: 3, sda: 4, layer: '', layerAddr: -1, layerDir: 0 }, 'a four-channel scope\'s I2C on C3 and C4');
 const src = fs.readFileSync('app_bus.js', 'utf8');
 
 // The table lists the complete packets kept, or else the capture's cut ones.
