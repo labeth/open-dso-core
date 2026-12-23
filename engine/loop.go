@@ -227,7 +227,7 @@ func (l *Loop) pass(ctx context.Context) {
 	c.Done(doneAt, l.lastPace)
 	l.paceHold(doneAt, v.Qualified && f.Status.Triggered, 0)
 	if _, display := c.Pacing(); display > 0 {
-		l.paceHold(a.ArmAt, false, display)
+		l.displayHold(a.ArmAt, display)
 	}
 	l.lastPace = l.cfg.Clock.Now().Sub(doneAt)
 }
@@ -333,6 +333,31 @@ func (l *Loop) gate(f *sample.Frame, v Verdict, norm bool, singleGen uint64) {
 	c.Publish(f, v, publish)
 	if publish && (v.Qualified && v.Complete || v.UserForced) && c.SingleArmed() && !v.FullRecall && singleGen == c.SingleGen() {
 		c.SingleDone(v)
+	}
+}
+
+// DisplayWaiter is a Cycle that knows when the display has taken the newest
+// frame: the display's share of the core ends there, before its full time.
+type DisplayWaiter interface {
+	// AwaitDisplay waits up to d for it; true: taken.
+	AwaitDisplay(d time.Duration) bool
+}
+
+// displayHold gives the display its share of the core: most after the arm,
+// less when the display takes the frame before.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-168
+func (l *Loop) displayHold(armAt time.Time, most time.Duration) {
+	w, ok := l.c.(DisplayWaiter)
+	if !ok {
+		l.paceHold(armAt, false, most)
+		return
+	}
+	for !l.Stopping() && l.c.Running() && !l.c.ForcePending() {
+		d := most - l.cfg.Clock.Now().Sub(armAt)
+		if d <= 0 || w.AwaitDisplay(min(d, 50*time.Millisecond)) {
+			return
+		}
+		l.c.Beat()
 	}
 }
 

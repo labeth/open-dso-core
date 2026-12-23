@@ -78,9 +78,11 @@ type HALCycle struct {
 	gates   [2]Liveness           // the protocol trigger's, the zones'
 	pubAt   time.Time             // when the newest frame was published
 
-	quietAcq bool         // the board shares its core with the display (halpace.go)
-	quiet    sync.RWMutex // held while the owner reads a record, on such a board
-	pace     atomic.Int64 // the display's pace, ns (SetDisplayPace)
+	quietAcq bool          // the board shares its core with the display (halpace.go)
+	quiet    sync.RWMutex  // held while the owner reads a record, on such a board
+	pace     atomic.Int64  // the display's pace, ns (SetDisplayPace)
+	taken    atomic.Uint64 // the newest frame the display took (DisplayTook)
+	took     chan struct{} // holds a notice after a DisplayTook
 
 	snd       halSound    // the audio stream on the board's stream (halsound.go)
 	dec       halDecoded  // the decoded stream on the board's stream (haldecoded.go)
@@ -135,7 +137,7 @@ func NewHALLoop(cfg HALConfig) (*Loop, *HALCycle) {
 	c := &HALCycle{
 		cfg: cfg, b: cfg.Board, inst: cfg.Instrument, good: cfg.Instrument.State(),
 		ext: make([]extent, n), placed: make([]bool, n), quietAcq: cfg.Board.Profile().Budget.QuietAcquire,
-		news: make(chan struct{}, 1),
+		news: make(chan struct{}, 1), took: make(chan struct{}, 1),
 	}
 	if ctr, ok := cfg.Board.Counter(); ok && ctr != nil {
 		c.counter = ctr
