@@ -381,6 +381,60 @@ function zones(st) {
     const calls = read(file).split("\n").filter((l) => l.includes(call));
     eq(calls.length > 0 && calls.every((l) => l.includes("within(")), true, file + ": " + call + " has an end");
   }
+  // ---- a status asked for before a setting was sent, back after it, with the
+  // last one shown over 5 s old: not taken; settings sent without a pause still
+  // let one through every 5 s
+  const reads = [];
+  p = page({ superseded: false, pollTimer: 0, pollBusy: false, pollKick: false, lastLineHTML: "", setWrites: { seq: 0 }, st: { v: "own" }, Date: {
+      // TRLC-LINKS: REQ-DSO-023
+      now: () => p.now },
+    // TRLC-LINKS: REQ-DSO-023
+    readStatus: () => new Promise((ok) => reads.push(ok)),
+    // TRLC-LINKS: REQ-DSO-023
+    clearTimeout() {},
+    // TRLC-LINKS: REQ-DSO-023
+    setTimeout() {},
+    // TRLC-LINKS: REQ-DSO-023
+    capsFollow() {},
+    // TRLC-LINKS: REQ-DSO-023
+    skinFollow() {},
+    // TRLC-LINKS: REQ-DSO-023
+    applyStatus() {},
+    // TRLC-LINKS: REQ-DSO-023
+    sheetsFollow() {} });
+  const co = read('app_core.js'), from = co.indexOf('let statusAsked = 0');
+  vm.runInContext(co.slice(from, co.indexOf('// sheetSet sets one of', from)), p.c);
+  // TRLC-LINKS: REQ-DSO-023
+  const late = async (v) => { p.c.pollStatus(); p.c.setWrites.seq++; p.now += 3000; reads.pop()({ v }); await settle(); return vm.runInContext("st.v", p.c); };
+  eq(await late("old"), "own", "a status from before the setting, the last one long ago");
+  eq([await late("old"), await late("old")], ["own", "old"], "settings sent all the time: one status after 5 s");
+  // ---- the trigger's type while a serial trigger decides
+  const tg = read('app_trigger.js');
+  // TRLC-LINKS: REQ-DSO-011
+  const node = (tag) => ({ tag, kids: [], dataset: {}, options: [],
+    // TRLC-LINKS: REQ-DSO-011
+    append(...k) { this.kids.push(...k); },
+    // TRLC-LINKS: REQ-DSO-011
+    appendChild(k) { this.kids.push(k); },
+    // TRLC-LINKS: REQ-DSO-011
+    replaceChildren(...k) { this.kids = k; },
+    // TRLC-LINKS: REQ-DSO-011
+    setAttribute() {} });
+  const tbox = node("div");
+  p = page({ caps: { channels: [1, 2] }, module: undefined, document: {
+    // TRLC-LINKS: REQ-DSO-011
+    createElement: node,
+    // TRLC-LINKS: REQ-DSO-011
+    getElementById: (id) => id === "trigTypeBox" ? tbox : null } });
+  vm.runInContext(tg, p.c);
+  p.c.trigBuild(node("div"), { type_avail: [{ id: "edge", ok: true }], params: {} }, "serial");
+  const list = tbox.kids[0].kids[1];
+  eq([list.kids.map((o) => [o.value, !!o.disabled]), list.value], [[["edge", false], ["serial", true]], "serial"], "the armed serial trigger is named, not a blank");
+  // ---- the waterfall's rows of another span
+  const { sgNew, sgPushRow } = require('./spectrogram.js'), sg = sgNew(10, 4), mags = new Float32Array(10);
+  mags[5] = 1;
+  sgPushRow(sg, mags, 10, 1, 100); sgPushRow(sg, mags, 10, 1, 100); sgPushRow(sg, mags, 10, 1, 500);
+  eq([sg.rows, sg.nyq, sg.data.slice(40).some((v) => v)], [1, 500, false], "rows of a fifth of the span do not stay under the new axis");
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });

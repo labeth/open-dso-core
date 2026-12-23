@@ -131,6 +131,11 @@ function trigBuild(box, tc, type) {
     op.value = a.id; op.disabled = !a.ok; if (a.why) op.title = a.why;
     sel.appendChild(op);
   }
+  if (!tc.type_avail.some((a) => a.id === type)) { // the serial trigger, armed in BUS: named, not picked here
+    const op = trigEl("option", "", trigTypeLabel(type));
+    op.value = type; op.disabled = true; op.title = "Armed in BUS, Trigger on bytes";
+    sel.appendChild(op);
+  }
   sel.value = type;
   // TRLC-LINKS: REQ-DSO-011
   sel.onchange = () => trigSend({ control: "trigtype", text: sel.value });
