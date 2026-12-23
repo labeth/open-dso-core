@@ -12,6 +12,17 @@ const (
 )
 
 // Step is one change: a gesture, a turn of a knob, Auto setup.
+//
+//   - Name names one setting of one channel, because turns join by it: "CH2
+//     position" and never "Position". An empty Name shows as "Change" and joins
+//     nothing.
+//   - Undo and Redo set the values that From and To show, never "one step
+//     more": they may run long after, and in any order the list allows. A call of
+//     the History from inside one of them does nothing.
+//   - A step whose setting no longer applies (the bus has another protocol) is
+//     the controller's to answer: its Undo sets what it can.
+//   - A step that ends where it began stays in the list.
+//
 // TRLC-LINKS: REQ-DSO-407
 type Step struct {
 	Name, From, To string // "CH2 position", "-3.00", "-6.00 V"
@@ -24,13 +35,13 @@ type Step struct {
 // controller's. A gesture that was cancelled is never added.
 // TRLC-LINKS: REQ-DSO-407
 type History interface {
-	// Add takes a change that was made. A Turn joins the newest step when that
-	// is a Turn of the same Name, at most JoinWithin before: the step keeps its
-	// From and Undo and takes the new To, Redo and At. What was undone is
-	// forgotten.
+	// Add takes a change that was made. A Turn that is stamped before the newest
+	// step joins nothing; any other joins the newest step when that is a Turn of
+	// the same Name, at most JoinWithin before: the step keeps its From and Undo
+	// and takes the new To, Redo and At. What was undone is forgotten.
 	Add(s Step)
 	// Undo takes the newest step back: it calls the step's Undo and returns the
-	// step; false when there is none.
+	// step; false when there is none. A panic in it passes through.
 	Undo() (Step, bool)
 	// Redo does the last undone step again, in the same way.
 	Redo() (Step, bool)

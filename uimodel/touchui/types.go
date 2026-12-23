@@ -70,9 +70,11 @@ type Board struct {
 type State struct {
 	Workspace           Workspace
 	Drawer, Focus, Zoom bool
+	Print               bool    // the picture that is saved (32): Focus's plot and no key; it wins over Focus
+	Panned              bool    // the cut mark was tapped: a still plot shows its end instead of its beginning
 	Extra               bool    // a cell beside the channels
 	On                  [4]bool // channels
-	SplitRow            int     // where the divider was dragged; 0: default
+	SplitRow            int     // where this workspace's divider was dragged; 0: default. The controller keeps one for each workspace
 	OwnColours          bool    // design.Skin.OwnTraces: the FPGA's fixed colours do not serve, software draws
 	Fit                 DrawerFit
 	Board               Board
@@ -84,8 +86,10 @@ const (
 	HeadRun = iota + 5
 	HeadTrigger
 	HeadTime
-	HeadMemory // a Notice stands here
-	HeadUndo
+	HeadMemory // a Notice stands here: Frame.Notice
+	HeadUndo   // at one place in every state, and nothing else ever stands there
+	HeadPicture
+	HeadLeave // HeadPicture and HeadLeave are Focus's
 	HeadCount
 )
 
@@ -99,12 +103,20 @@ const (
 // Frame is where everything stands. Renderer, hit test and board read it. An
 // empty rectangle is a thing that is not there. It holds no slice, so that
 // LayoutOf allocates nothing and two frames can be compared.
+//
+// A cell or key is as large as its target. What can be dragged on the plot
+// depends on values and is no part of a Frame: GripsOf has it, for renderer
+// and hit test alike.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-402, REQ-DSO-416
 type Frame struct {
 	Head, Plot, Drawer, Dock image.Rectangle
 	Overview                 image.Rectangle // zoom, FFT's time strip
+	Bar                      image.Rectangle // between Overview and Plot: Zoom's factor and Off, FFT's span
+	Notice                   image.Rectangle // where a Notice stands, never over a key
 	Lane, List               image.Rectangle // bytes; packets or measurements
-	Cut                      image.Rectangle // the mark "2 div hidden"; there when Divisions is 8
+	Cut                      image.Rectangle // the mark "2 div hidden"; there when Divisions is 8. CutMark says where it stands beside the grips
+	Ruler                    int             // rows at the plot's foot that are the time ruler's alone; 0: it is written on the traces
+	From                     float64         // time divisions hidden before Plot.Min.X; not 0 only when Panned
 	Divisions                int             // time divisions in sight: 10, or 8
 	DivPx                    float64         // a time division's width; Plot may end within one
 	Traces                   Drawing
@@ -119,10 +131,10 @@ type Frame struct {
 // reading "meas.", the channel and the measurement.
 // TRLC-LINKS: REQ-DSO-403
 type Value struct {
-	ID     string // "meas.1.pkpk", "trig.level"; "": no value belongs here
-	V      float64
+	ID     string  // "meas.1.pkpk", "trig.level"; "": no value belongs here
+	V      float64 // NaN when there is a Why
 	Unit   string
-	Digits int
+	Digits int    // significant ones
 	Seq    uint64 // the capture it was measured on
 	Why    string // why there is none ("not periodic"); "": there is one
 	Stale  bool
@@ -140,7 +152,28 @@ const (
 	Adjust
 )
 
+// The rows of a drawer: a title, then DrawerRows places of DrawerRowH. A
+// drawer of several pages has its page row in the last place.
+const (
+	DrawerTitleH = 47
+	DrawerRowH   = 61
+	DrawerRows   = 7
+)
+
 // Control is one row of a drawer.
+//
+//   - A Choice has one button per option; On counts from 1, 0 is none. More than
+//     four stand two beside each other (Height).
+//   - A Switch has On 0 or 1.
+//   - An Action or Remove without Options is one button, Label. With Options it
+//     is one button per option, and an option "" is a button that cannot be
+//     used now and keeps its place.
+//   - A Link's Row is the row whose list it opens, or the layout's own
+//     "hd.open." and the drawer's id.
+//   - A Stepper whose Value has a Why shows that in place of the number.
+//   - More has the names of the page it goes to in Options[0], its number in On.
+//   - A Text without a Label is an empty place.
+//
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
 type Control struct {
 	Row     string // the setting's id in uimodel/panel's rows ("ch1.vdiv")
@@ -151,6 +184,15 @@ type Control struct {
 	On      int // chosen option, switch state
 	Knob    Knob
 	Off     string // why it cannot be used now; "": it can
+}
+
+// Height is how many of a drawer's DrawerRows the control takes.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func (c *Control) Height() int {
+	if c.Kind == Choice && len(c.Options) > 4 {
+		return (len(c.Options) + 1) / 2
+	}
+	return 1
 }
 
 // ControlKind is how a row is drawn and used.
@@ -179,8 +221,8 @@ type Drawer struct {
 	Rows                     []Control
 }
 
-// Notice stands in the memory cell's place in the head; without an ID there is
-// none.
+// Notice stands in Frame.Notice, the memory cell's place in the head; without
+// an ID there is none.
 // TRLC-LINKS: REQ-DSO-417
 type Notice struct {
 	ID           string // one of the design's notices (its section 7)

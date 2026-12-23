@@ -34,15 +34,17 @@ type HDState struct {
 
 	Board touchui.Board
 	Fit   touchui.DrawerFit
-	// Layout is the layout function, touchui.LayoutOf: the view asks it how
-	// many divisions a drawer leaves in sight. nil: always all ten.
+	// Layout is the layout function, touchui.LayoutOf: the view asks it which
+	// part of the ten divisions the plot shows (Frame.Seen). nil: all.
 	Layout func(touchui.State) touchui.Frame
 
-	Drawer   string // the open drawer's id; "" none
-	Page     int    // its page, from 1
-	Adjust   string // the row a tap gave to Adjust; "": the drawer's first
-	SplitRow int    // where the divider was dragged; 0: default
+	Drawer   string                // the open drawer's id; "" none
+	Page     int                   // its page, from 1
+	Adjust   string                // the row a tap gave to Adjust; "": the drawer's first
+	Split    [touchui.Mask + 1]int // where each workspace's divider was dragged; 0: default
 	Focus    bool
+	Print    bool // the view of the picture that is saved
+	Panned   bool // the cut mark was tapped: beside a drawer the end of the window is in sight, not its beginning
 	Locked   bool // "Lock touch"
 	Selected int  // the channel the vertical knobs turn
 
@@ -311,12 +313,13 @@ func (h *hdFill) record() {
 func (h *hdFill) state() {
 	s, u := h.s, h.u
 	st := &h.v.State
-	st.Workspace, st.Focus, st.SplitRow = s.ui.ws.Workspace(), u.Focus, max(u.SplitRow, 0)
+	st.Workspace, st.Focus, st.Print, st.Panned = s.ui.ws.Workspace(), u.Focus, u.Print, u.Panned
+	st.SplitRow = max(u.Split[st.Workspace], 0)
 	st.Fit, st.Board = u.Fit, u.Board
 	st.OwnColours = design.Skins[h.v.Skin].OwnTraces()
 	copy(st.On[:], s.chDisp[:s.nch])
 	h.def = hdDrawerDefs[u.Drawer]
-	if h.def != nil && !u.Focus && h.shown(u.Drawer) {
+	if h.def != nil && !u.Focus && !u.Print && h.shown(u.Drawer) {
 		st.Drawer = true
 	} else {
 		h.def = nil
@@ -503,9 +506,10 @@ func (h *hdFill) window() {
 		s.zoom = z
 	}
 	if h.u.Layout != nil {
-		if d := h.u.Layout(v.State).Divisions; d > 0 && d < 10 {
-			v.Window[1] = v.Window[0] + (v.Window[1]-v.Window[0])*float64(d)/10
-		}
+		f := h.u.Layout(v.State)
+		from, to := f.Seen()
+		at, w := v.Window[0], v.Window[1]-v.Window[0]
+		v.Window = [2]float64{at + w*from, at + w*to}
 	}
 	if !v.State.Zoom {
 		return

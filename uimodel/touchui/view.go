@@ -29,7 +29,7 @@ type View struct {
 	Trigger Trigger
 	Time    Timebase
 	Memory  Memory
-	Window  [2]float64 // the part of the record the plot shows, 0 to 1
+	Window  [2]float64 // the part of the record the plot shows; below 0 or above 1 where there is no record. Of ten divisions it has Frame.Seen
 	Zoomed  [2]float64 // the part the zoom plot shows; both 0: no zoom
 	Factor  Value      // the zoom's
 
@@ -118,10 +118,11 @@ type Strip struct {
 // Trigger is the trigger that is set, for the head, the tags and the drawer.
 // TRLC-LINKS: REQ-DSO-403
 type Trigger struct {
-	Type, Mode, Icon string
-	Source           int // the channel
-	Level            Value
-	At               float64 // its place in the record, below 0 or above 1 off it; a selection never moves it
+	Type, Mode string
+	Icon       string // "edge", "pulse", ... of its type, with ".rise" or ".fall" where it has a side; "bus"
+	Source     int    // the channel
+	Level      Value
+	At         float64 // its place in the record, below 0 or above 1 off it; a selection never moves it
 }
 
 // Channel is a channel's dock cell, trace and grip. Whether it is on is in
@@ -264,12 +265,12 @@ const HistoryBars = 32
 // MeasureRow is a measurement.
 // TRLC-LINKS: REQ-DSO-403
 type MeasureRow struct {
-	ID                                  string // "meas.1.pkpk"
-	Name                                string // "Peak-peak"
-	Colour                              string // its channel's token, or maths'
-	Now, Mean, Minimum, Maximum, Spread Value  // Spread: the deviation
-	Place                               int    // 1 or 2 in the dock cell; 0: not there
-	Bars                                [HistoryBars]float32
+	ID                                  string               // "meas.1.pkpk"
+	Name                                string               // "Peak-peak"
+	Colour                              string               // its channel's token, or maths'
+	Now, Mean, Minimum, Maximum, Spread Value                // Spread: the deviation
+	Place                               int                  // 1 or 2 in the dock cell; 0: not there
+	Bars                                [HistoryBars]float32 // the latest last, 0.1 to 1 of the range; 0: none
 }
 
 // MeasureTable is the Measure workspace. It has no limit on rows.

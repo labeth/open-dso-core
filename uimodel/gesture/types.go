@@ -21,14 +21,22 @@ const (
 	IgnoreAfter     = 300 * time.Millisecond // after a cancel by contacts
 )
 
-// Contact is one report of one finger. A contact that goes down with an ID
-// that is still down has lost its end: the old one ends as by Cancel.
+// Contact is one report of one finger. ID is the slot, 0 to 9.
+//
+// Began tells a landing from a move, which Down alone does not; it is an
+// hal.InputEvent's Down without Gesture hal.TouchMove. A landing with an ID
+// that is still down says that the old finger's end was lost: that finger has
+// left the value where it was, so its gesture ends with DragEnd or PinchEnd,
+// and a pressed button with Cancel. A move of an ID that is not down has lost
+// its landing: where it landed is not known, so it gives nothing until it
+// lifts, but it counts as a contact.
 // TRLC-LINKS: REQ-DSO-405
 type Contact struct {
-	ID   int
-	At   image.Point
-	Down bool
-	T    time.Time
+	ID    int
+	At    image.Point
+	Down  bool
+	Began bool // with Down: it lands with this report
+	T     time.Time
 }
 
 // Area is what a target is, which decides the rules for a finger on it.
@@ -36,7 +44,13 @@ type Contact struct {
 type Area uint8
 
 // The areas. A finger is on the first of Button, Grip, SelectedTrace, Trace,
-// Plot that has it; of several grips the nearest wins.
+// Plot that has it; of several grips the nearest wins. What a finger is on is
+// settled when it lands: nothing that moves under it later takes it away.
+//
+// What slides without being on the plot is a Grip too: a list, a drawer's page
+// row, an underlined value. It gives a Tap, or a drag after StartPx, and no
+// Hold. A Button inside it would win, so a list's rows are not Buttons: the
+// controller finds the row from the Tap's place.
 const (
 	Button        Area = iota // off the plot: acts on release, sliding off cancels
 	Grip                      // over the plot: drags, free of the dead edge
@@ -133,4 +147,8 @@ type Recogniser interface {
 	Contact(c Contact, targets []Target, out []Event) []Event
 	// Tick tells the time between reports.
 	Tick(now time.Time, out []Event) []Event
+	// Reset cancels what is under way and forgets every contact: touch was
+	// locked or switched off, and ends may no longer come. A finger that is
+	// still on the glass gives nothing until it lands again.
+	Reset(now time.Time, out []Event) []Event
 }

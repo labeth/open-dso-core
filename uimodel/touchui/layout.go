@@ -46,6 +46,14 @@ const (
 	keyW          = 60
 )
 
+// The saved picture's row: four channels, and the trigger, the time and the
+// date in what is left.
+const printChannelW = 188
+
+// rulerH is the time ruler's height where the plot is too low to have it on
+// the traces.
+const rulerH = 18
+
 // The dock's cells.
 const (
 	toolsW  = 96
@@ -72,7 +80,7 @@ const (
 // list keeps its header (48), the chosen row and one more: 58 and 42 for
 // packets, 48 and 40 for measurements.
 const (
-	leastPlotH    = 18 + 60
+	leastPlotH    = rulerH + 60
 	leastPackets  = 48 + 58 + 42
 	leastMeasures = 48 + 48 + 40
 )
@@ -85,22 +93,26 @@ const (
 //   - Plot is what is in sight. Its traces are laid out over ten times DivPx
 //     columns from Plot.Min.X, so the plot shows Plot.Dx()/(10*DivPx) of them:
 //     all, or 804 of 1000 when Divisions is 8.
-//   - The bars of Zoom (48 px: factor, Off) and FFT (24 px: span) are the rows
-//     between Overview and Plot.
+//   - A still plot shows the first 804 columns, Panned the last. Panned is
+//     drawn by software on every board: no way is known to make the FPGA draw
+//     its plane from another place.
+//   - Bar is 48 px in Zoom (factor, Off) and 24 in FFT (span; no target).
 //   - Zoom changes Scope and Mask only. Bus and Measure need the rows for
 //     their list, and FFT has its own overview.
 //   - SplitRow is the screen row of the list's upper edge. Only Bus and
 //     Measure have a divider.
 //   - In Focus the head holds what is left: Cells has the four channels, in
-//     the head, and HeadCells trigger, run and Undo. The time stands under
-//     the trigger in the trigger's cell, and right of Undo are Picture and
-//     Leave, 60 px each. Drawer and Dock are empty.
+//     the head, and HeadCells trigger, run, Leave, Picture and Undo. The time
+//     stands under the trigger in the trigger's cell. Drawer and Dock are
+//     empty. Undo stands where it does in every other state, so that a habitual
+//     tap never leaves Focus.
+//   - Print is Focus without a key: it is a picture and nothing hits it.
 //
 // TRLC-LINKS: REQ-DSO-323, REQ-DSO-401, REQ-DSO-402, REQ-DSO-410, REQ-DSO-416
 func LayoutOf(s State) Frame {
 	f := Frame{Head: image.Rect(0, 0, screenW, headH), Divisions: divisions, Traces: BySoftware}
-	if s.Focus {
-		f.focus()
+	if s.Print || s.Focus {
+		f.focus(s.Print)
 		return f
 	}
 	f.head()
@@ -120,12 +132,12 @@ func LayoutOf(s State) Frame {
 	switch {
 	case s.Workspace == Bus:
 		y := split(s.SplitRow, plotY+busPlotH+laneH, plotY+leastPlotH+laneH, dockY-leastPackets)
-		f.Plot.Max.Y = y - laneH
+		f.Plot.Max.Y, f.Ruler = y-laneH, rulerH
 		f.Lane = image.Rect(0, y-laneH, edge, y)
 		f.List = image.Rect(0, y, edge, dockY)
 	case s.Workspace == Measure:
 		y := split(s.SplitRow, plotY+measurePlotH, plotY+leastPlotH, dockY-leastMeasures)
-		f.Plot.Max.Y = y
+		f.Plot.Max.Y, f.Ruler = y, rulerH
 		f.List = image.Rect(0, y, edge, dockY)
 	case s.Workspace == FFT:
 		f.overview(fftTopH, fftBarH)
@@ -152,7 +164,8 @@ func split(row, def, least, most int) int {
 func (f *Frame) overview(h, bar int) {
 	f.Overview = f.Plot
 	f.Overview.Max.Y = plotY + h
-	f.Plot.Min.Y = f.Overview.Max.Y + bar
+	f.Bar = image.Rect(0, plotY+h, f.Plot.Max.X, plotY+h+bar)
+	f.Plot.Min.Y, f.Ruler = f.Bar.Max.Y, rulerH
 }
 
 // fpga settles the states whose traces the FPGA can draw, Scope and Mask at
@@ -164,6 +177,11 @@ func (f *Frame) fpga(s State) {
 		f.Divisions = divisionsStill
 		f.DivPx = float64(planeW) / divisions
 		f.Cut = image.Rect(f.Plot.Max.X-cutW, plotY, f.Plot.Max.X, plotY+cutH)
+		if s.Panned {
+			f.From = divisions - float64(f.Plot.Dx())/f.DivPx
+			f.Cut = image.Rect(plotX, plotY, plotX+cutW, plotY+cutH)
+			return
+		}
 	}
 	if !s.OwnColours && (!s.Drawer || still || s.Board.NarrowPlane) {
 		f.Traces = ByFPGA
@@ -174,7 +192,7 @@ func (f *Frame) fpga(s State) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-410, REQ-DSO-416
 func (f *Frame) head() {
 	x := 0
-	for i := range f.HeadCells {
+	for i := range HeadPicture {
 		w := tabW
 		switch i {
 		case HeadRun:
@@ -191,6 +209,7 @@ func (f *Frame) head() {
 		f.HeadCells[i] = image.Rect(x, 0, x+w, headH)
 		x += w
 	}
+	f.Notice = f.HeadCells[HeadMemory]
 }
 
 // dock places the dock's cells. Without an extra cell each channel has a slot
@@ -219,10 +238,11 @@ func (f *Frame) dock(extra bool, on [4]bool) {
 	f.Cells[CellTools] = image.Rect(screenW-toolsW, dockY, screenW, screenH)
 }
 
-// focus places Focus: the plot to the screen's right and lower edge, and one
-// row above it.
+// focus places Focus or the saved picture: the plot to the screen's right and
+// lower edge, and one row above it. Focus's notice stands over channel 4 and the
+// trigger, which a tap only selects: its keys and the run state stay free.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-410, REQ-DSO-416
-func (f *Frame) focus() {
+func (f *Frame) focus(picture bool) {
 	f.Plot = image.Rect(plotX, plotY, screenW, screenH)
 	f.DivPx = float64(screenW-plotX) / divisions
 	x := 0
@@ -230,10 +250,21 @@ func (f *Frame) focus() {
 		x += w
 		return image.Rect(x-w, 0, x, headH)
 	}
+	w := focusChannelW
+	if picture {
+		w = printChannelW
+	}
 	for i := range CellExtra {
-		f.Cells[i] = next(focusChannelW)
+		f.Cells[i] = next(w)
+	}
+	if picture {
+		f.HeadCells[HeadTrigger] = next(screenW - x)
+		return
 	}
 	f.HeadCells[HeadTrigger] = next(focusTriggerW)
 	f.HeadCells[HeadRun] = next(focusRunW)
+	f.HeadCells[HeadLeave] = next(keyW)
+	f.HeadCells[HeadPicture] = next(keyW)
 	f.HeadCells[HeadUndo] = next(keyW)
+	f.Notice = f.Cells[CellExtra-1].Union(f.HeadCells[HeadTrigger])
 }

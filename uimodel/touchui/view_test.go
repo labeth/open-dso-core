@@ -81,7 +81,7 @@ func TestKnobMarks(t *testing.T) {
 func TestAFrameIsComparable(t *testing.T) {
 	var a, b Frame
 	b.Cells[CellTools].Max.X = 1
-	if a == b || CellTools != CellCount-1 || HeadUndo != HeadCount-1 || int(HeadRun) != int(Mask)+1 {
+	if a == b || CellTools != CellCount-1 || HeadLeave != HeadCount-1 || int(HeadRun) != int(Mask)+1 {
 		t.Error("frames, or the places in them, do not fit")
 	}
 }

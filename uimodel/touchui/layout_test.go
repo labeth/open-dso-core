@@ -22,7 +22,7 @@ const leastTarget = 47
 var testSplits = []int{0, -300, 1, 127, 128, 175, 176, 260, 382, 383, 394, 395, 5000}
 
 // everyState calls f with every state there is: 5 workspaces, drawer, Focus,
-// zoom, extra cell, 16 channel patterns, both fits, four boards, both kinds of
+// zoom, extra cell, the saved picture, a panned plot, 16 channel patterns, both fits, four boards, both kinds of
 // skin and the divider's places. A drawer's page, a notice, a choice, which
 // result the extra cell holds, the skin's name and the typeface are no part of
 // a State, so no frame can depend on them.
@@ -30,7 +30,7 @@ var testSplits = []int{0, -300, 1, 127, 128, 175, 176, 260, 382, 383, 394, 395, 
 func everyState(f func(s State)) int {
 	n := 0
 	for ws := Scope; ws <= Mask; ws++ {
-		for bits := range 1 << 12 {
+		for bits := range 1 << 14 {
 			b := func(i int) bool { return bits>>i&1 == 1 }
 			s := State{
 				Workspace: ws, Drawer: b(0), Focus: b(1), Zoom: b(2), Extra: b(3),
@@ -40,7 +40,12 @@ func everyState(f func(s State)) int {
 			if b(11) {
 				s.Fit = Still
 			}
-			for _, r := range testSplits {
+			s.Print, s.Panned = b(12), b(13)
+			splits := testSplits
+			if s.Print || s.Panned { // no part of a divider's rules
+				splits = testSplits[:1]
+			}
+			for _, r := range splits {
 				s.SplitRow = r
 				f(s)
 				n++
@@ -61,6 +66,7 @@ func areas(f *Frame) []part {
 	return []part{
 		{"head", f.Head},
 		{"overview", f.Overview},
+		{"bar", f.Bar},
 		{"plot", f.Plot},
 		{"lane", f.Lane},
 		{"list", f.List},
@@ -73,7 +79,7 @@ func areas(f *Frame) []part {
 // TRLC-LINKS: REQ-DSO-401
 func cells(f *Frame) []part {
 	var out []part
-	for i, n := range []string{"tab Scope", "tab Bus", "tab FFT", "tab Measure", "tab Mask", "run", "trigger", "time", "memory", "Undo"} {
+	for i, n := range []string{"tab Scope", "tab Bus", "tab FFT", "tab Measure", "tab Mask", "run", "trigger", "time", "memory", "Undo", "Picture", "Leave"} {
 		out = append(out, part{n, f.HeadCells[i]})
 	}
 	for i, n := range []string{"CH1", "CH2", "CH3", "CH4", "extra", "Tools"} {
@@ -98,7 +104,7 @@ func checkFrame(t *testing.T, s State, f *Frame) {
 			if !a.r.In(testScreen) {
 				t.Errorf("%+v: %s %v leaves the screen", s, a.name, a.r)
 			}
-			if a.r.Dx() < leastTarget || a.r.Dy() < leastTarget {
+			if a.r.Dx() < leastTarget || a.r.Dy() < leastTarget && a.name != "bar" { // FFT's is no target
 				t.Errorf("%+v: %s %v is under 47 px", s, a.name, a.r)
 			}
 			for _, b := range list[i+1:] {
@@ -137,7 +143,7 @@ func TestLayoutHoldsInEveryState(t *testing.T) {
 		}
 	})
 	t.Logf("%d states", n)
-	if n != 5*4096*len(testSplits) {
+	if n != 5*4096*(len(testSplits)+3) {
 		t.Errorf("%d states", n)
 	}
 }
@@ -162,7 +168,7 @@ func TestLayoutFollowsTheSwitch(t *testing.T) {
 		var want answer
 		scope := s.Workspace == Scope || s.Workspace == Mask
 		switch {
-		case s.Focus:
+		case s.Focus || s.Print:
 			want = answer{10, 100.5, 1005, BySoftware}
 		case scope && !s.Zoom && s.Drawer:
 			want = beside[[2]bool{s.Board.NarrowPlane, s.Board.FastTraces}]
@@ -176,7 +182,7 @@ func TestLayoutFollowsTheSwitch(t *testing.T) {
 		default:
 			want = answer{10, 100, 1000, BySoftware}
 		}
-		if s.OwnColours {
+		if s.OwnColours || s.Panned && want.div == 8 { // the FPGA cannot draw from another place
 			want.traces = BySoftware
 		}
 		f := LayoutOf(s)
@@ -186,6 +192,9 @@ func TestLayoutFollowsTheSwitch(t *testing.T) {
 		cut := image.Rectangle{}
 		if want.div == 8 {
 			cut = image.Rect(823-118, 50, 823, 50+48)
+			if s.Panned {
+				cut = image.Rect(19, 50, 19+118, 50+48)
+			}
 		}
 		if f.Cut != cut {
 			t.Fatalf("%+v: the cut mark is at %v, want %v", s, f.Cut, cut)
@@ -251,19 +260,56 @@ func TestASkinMovesNothing(t *testing.T) {
 	}
 }
 
-// The head's cells stand at the same place in every state but Focus, and fill
-// the head without a gap.
+// The head's cells stand at the same place in every state but Focus and the
+// saved picture, and fill the head without a gap.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-410
 func TestHeadCellsAreFixed(t *testing.T) {
 	edges := []int{0, 64, 128, 192, 256, 320, 444, 630, 772, 964, 1024}
 	everyState(func(s State) {
-		if s.Focus {
+		if s.Focus || s.Print {
 			return
 		}
 		f := LayoutOf(s)
 		for i, r := range f.HeadCells {
-			if want := image.Rect(edges[i], 0, edges[i+1], 50); r != want {
+			want := image.Rectangle{}
+			if i < HeadPicture {
+				want = image.Rect(edges[i], 0, edges[i+1], 50)
+			}
+			if r != want {
 				t.Fatalf("%+v: head cell %d is %v, want %v", s, i, r, want)
+			}
+		}
+	})
+}
+
+// Undo stands at one place in every state, and nowhere does anything else
+// stand there: a tap out of habit never does another thing. A notice stands
+// over no key.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-417
+func TestUndoHasItsPlaceAlone(t *testing.T) {
+	corner := image.Rect(964, 0, 1024, 50)
+	everyState(func(s State) {
+		f := LayoutOf(s)
+		if s.Print {
+			if f.HeadCells[HeadUndo] != (image.Rectangle{}) || f.Notice != (image.Rectangle{}) {
+				t.Fatalf("%+v: the saved picture has a key or a notice", s)
+			}
+			return
+		}
+		if f.HeadCells[HeadUndo] != corner {
+			t.Fatalf("%+v: Undo is at %v", s, f.HeadCells[HeadUndo])
+		}
+		for i, c := range cells(&f) {
+			if i != HeadUndo && c.r.Overlaps(corner) {
+				t.Fatalf("%+v: %s stands where Undo does", s, c.name)
+			}
+		}
+		if f.Notice.Dx() < 190 || !f.Notice.In(f.Head) {
+			t.Fatalf("%+v: the notice is at %v", s, f.Notice)
+		}
+		for _, i := range []int{HeadRun, HeadUndo, HeadPicture, HeadLeave} {
+			if f.Notice.Overlaps(f.HeadCells[i]) {
+				t.Fatalf("%+v: the notice lies over key %d", s, i)
 			}
 		}
 	})
@@ -274,7 +320,7 @@ func TestHeadCellsAreFixed(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-410
 func TestDockCells(t *testing.T) {
 	everyState(func(s State) {
-		if s.Focus {
+		if s.Focus || s.Print {
 			return
 		}
 		f := LayoutOf(s)
@@ -392,7 +438,7 @@ func TestCloseIsFarFromUndo(t *testing.T) {
 	everyState(func(s State) {
 		f := LayoutOf(s)
 		if f.Drawer.Empty() {
-			if s.Drawer && !s.Focus {
+			if s.Drawer && !s.Focus && !s.Print {
 				t.Fatalf("%+v: no drawer", s)
 			}
 			return
@@ -407,7 +453,7 @@ func TestCloseIsFarFromUndo(t *testing.T) {
 }
 
 // Focus ends every other wish: nothing else in the state changes its frame. Its
-// row is the one of picture 31.
+// row is the one of picture 31 with Undo at the right end.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-402
 func TestFocusEndsEveryOtherWish(t *testing.T) {
 	want := Frame{
@@ -419,22 +465,30 @@ func TestFocusEndsEveryOtherWish(t *testing.T) {
 	}
 	want.HeadCells[HeadTrigger] = image.Rect(656, 0, 786, 50)
 	want.HeadCells[HeadRun] = image.Rect(786, 0, 844, 50)
-	want.HeadCells[HeadUndo] = image.Rect(844, 0, 904, 50)
+	want.HeadCells[HeadLeave] = image.Rect(844, 0, 904, 50)
+	want.HeadCells[HeadPicture] = image.Rect(904, 0, 964, 50)
+	want.HeadCells[HeadUndo] = image.Rect(964, 0, 1024, 50)
+	want.Notice = image.Rect(492, 0, 786, 50)
+	picture := Frame{Head: want.Head, Plot: want.Plot, Divisions: 10, DivPx: 100.5, Traces: BySoftware}
+	for i := range 4 {
+		picture.Cells[i] = image.Rect(188*i, 0, 188*(i+1), 50)
+	}
+	picture.HeadCells[HeadTrigger] = image.Rect(752, 0, 1024, 50)
 	everyState(func(s State) {
-		if f := LayoutOf(s); s.Focus && f != want {
+		switch f := LayoutOf(s); {
+		case s.Print && f != picture:
+			t.Fatalf("%+v: %+v, want %+v", s, f, picture)
+		case s.Focus && !s.Print && f != want:
 			t.Fatalf("%+v: %+v, want %+v", s, f, want)
 		}
 	})
-	if free := want.Head.Max.X - want.HeadCells[HeadUndo].Max.X; free != 2*60 {
-		t.Errorf("%d px for Picture and Leave", free)
-	}
 }
 
 // Zoom divides the plot of Scope and Mask and changes no other workspace.
 // TRLC-LINKS: REQ-DSO-401
 func TestZoomIsForScopeAndMask(t *testing.T) {
 	everyState(func(s State) {
-		if s.Focus || !s.Zoom {
+		if s.Focus || s.Print || !s.Zoom {
 			return
 		}
 		off := s
@@ -559,7 +613,8 @@ func shots() []shot {
 	},
 		"25_mask_none", "26_mask_run", "27_mask_fail", "40_mask_build")
 	add(shot{s: State{On: all, Zoom: true}, overview: r(19, 50, 1019, 154), plot: r(19, 202, 1019, 530), lastOnCh: ch4}, "28_zoom")
-	add(shot{s: State{On: all, Focus: true}, plot: r(19, 50, 1024, 600), lastOnCh: r(492, 0, 656, 50)}, "31_focus", "32_print")
+	add(shot{s: State{On: all, Focus: true}, plot: r(19, 50, 1024, 600), lastOnCh: r(492, 0, 656, 50)}, "31_focus")
+	add(shot{s: State{On: all, Print: true}, plot: r(19, 50, 1024, 600), lastOnCh: r(564, 0, 752, 50)}, "32_print")
 	add(shot{s: State{On: one}, plot: full, lastOnCh: r(0, 530, 232, 600)}, "33_first")
 	add(shot{s: State{On: all, Drawer: true, Fit: Still}, plot: beside, lastOnCh: ch4}, "fallback_still")
 	return out

@@ -18,11 +18,6 @@ const (
 	// is far longer than anyone holds a finger that still.
 	silentFor = 10 * time.Second
 
-	// A contact that is suddenly this far away, after reports have been
-	// missing for so long, is another finger: the end was lost between.
-	reusedPx  = 100
-	reusedGap = 50 * time.Millisecond
-
 	// A report older than the newest by more than this is no late report: the
 	// clock was set back.
 	clockSetBack = time.Second
@@ -83,10 +78,6 @@ type finger struct {
 //     starts nothing.
 //   - The place in a contact's end is not used: the last one it reported is.
 //   - A contact that lands and lifts at one instant is no finger.
-//   - A contact number that is far away after a silence is a new finger if
-//     a gesture was under way, which is cancelled. If none was it gives nothing
-//     until it lifts: it may as well be a cable that sweeps by, and that must
-//     not land on a grip half way.
 //   - A contact silent for ten seconds has lost its end. Its gesture ends with
 //     DragEnd or PinchEnd, since the finger left the value there.
 //
@@ -138,21 +129,27 @@ func (g *Fingers) Contact(c Contact, targets []Target, out []Event) []Event {
 	if late { // an older place, or a move after the end
 		return out
 	}
-	if f.phase == up {
+	switch {
+	case c.Began && f.phase != up: // its end was lost
+		if out = g.finish(c.ID, out); f.phase == pressed {
+			out = g.drop(c.ID, out)
+		}
+		f.phase, f.silent = up, false
+		g.lifted()
 		return g.land(c, targets, out)
+	case c.Began:
+		return g.land(c, targets, out)
+	case f.phase == up: // its landing was lost, or it is a move after the end
+		if !c.T.After(f.seen) {
+			return out
+		}
+		*f = finger{phase: spent, start: c.At, at: c.At, landed: g.now, seen: c.T}
+		return g.three(out)
 	}
-	quiet := c.T.Sub(f.seen)
 	f.seen = c.T
 	if f.silent {
 		f.silent = false
 		out = g.three(out)
-	}
-	if quiet >= reusedGap && apart(c.At, f.at, reusedPx) {
-		gesture := f.phase == dragging || f.phase == paired && g.two != NotTwo
-		out = g.drop(c.ID, out)
-		if gesture {
-			return g.land(c, targets, out)
-		}
 	}
 	return g.move(c.ID, c.At, targets, out)
 }
@@ -175,6 +172,21 @@ func (g *Fingers) Tick(now time.Time, out []Event) []Event {
 			g.lifted()
 		}
 	}
+	return out
+}
+
+// Reset cancels what is under way and forgets every contact.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-416
+func (g *Fingers) Reset(now time.Time, out []Event) []Event {
+	g.setBack(now)
+	if now.After(g.now) {
+		g.now = now
+	}
+	for i := range g.f {
+		out = g.drop(i, out)
+		g.f[i].phase, g.f[i].silent = up, false
+	}
+	g.blocked, g.until, g.tapped = false, time.Time{}, false
 	return out
 }
 

@@ -69,7 +69,7 @@ const (
 // seven, the page row included. hdListLen is how many names a page of a list
 // drawer holds, two beside each other.
 const (
-	hdDrawerRows = 7
+	hdDrawerRows = touchui.DrawerRows
 	hdListLen    = 2 * (hdDrawerRows - 1)
 )
 
@@ -748,16 +748,6 @@ func (h *hdFill) option(r *row, page, n int) (v int, ok bool) {
 	return o.vals[i], true
 }
 
-// hdHeight is how many rows of a drawer control ct takes: names of a choice
-// of more than four stand two beside each other.
-// TRLC-LINKS: REQ-DSO-412
-func hdHeight(ct *touchui.Control) int {
-	if ct.Kind == touchui.Choice && len(ct.Options) > 4 {
-		return (len(ct.Options) + 1) / 2
-	}
-	return 1
-}
-
 // drawer fills the open drawer's page.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
 func (h *hdFill) drawer() {
@@ -810,7 +800,7 @@ func (h *hdFill) pageRow(d *touchui.Drawer, pages []string) {
 	}
 	n := 1
 	for i := range d.Rows {
-		n += hdHeight(&d.Rows[i])
+		n += d.Rows[i].Height()
 	}
 	for ; n < hdDrawerRows; n++ {
 		d.Rows = append(d.Rows, touchui.Control{Kind: touchui.Text})

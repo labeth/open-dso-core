@@ -65,6 +65,7 @@ type rig struct {
 	now     time.Time
 	got     []Event
 	at      [maxFingers]image.Point
+	on      [maxFingers]bool
 }
 
 // play is a fresh rig.
@@ -74,11 +75,19 @@ func play(t *testing.T) *rig {
 	return &rig{t: t, g: New(), targets: picture(false), now: time.Unix(1000, 0)}
 }
 
-// send reports one contact now.
+// send reports one contact now; one that was not down lands with it.
 // TRLC-LINKS: REQ-DSO-405
 func (r *rig) send(id, x, y int, down bool) {
 	r.at[id] = image.Pt(x, y)
-	r.got = r.g.Contact(Contact{ID: id, At: r.at[id], Down: down, T: r.now}, r.targets, r.got)
+	r.got = r.g.Contact(Contact{ID: id, At: r.at[id], Down: down, Began: down && !r.on[id], T: r.now}, r.targets, r.got)
+	r.on[id] = down
+}
+
+// again lands a finger with a number that is still down: its end was lost.
+// TRLC-LINKS: REQ-DSO-405
+func (r *rig) again(id, x, y int) {
+	r.on[id] = false
+	r.down(id, x, y)
 }
 
 // down reports a finger at a place.
@@ -283,14 +292,14 @@ func TestOneFinger(t *testing.T) {
 		r.slide(5, map[int]image.Point{0: way(0, 60)})
 		r.want(Press, DragStart, Drag)
 		r.wait(500)
-		r.down(0, 40, 150)
+		r.again(0, 40, 150)
 		r.wait(20)
 		r.down(0, 40, 170)
 		r.lift(0)
 		if r.got[0].Target != "trace.1" || r.got[1].Target != "ground.1" {
 			t.Errorf("targets %q, %q", r.got[0].Target, r.got[1].Target)
 		}
-		r.want(Cancel, Press, DragStart, DragEnd)
+		r.want(DragEnd, Press, DragStart, DragEnd)
 	})
 	t.Run("button-slide-off", func(t *testing.T) {
 		r := play(t)
@@ -839,9 +848,9 @@ func TestALostEndTimesOut(t *testing.T) {
 	})
 }
 
-// A contact number is used again by another finger: after its end at once, and
-// without one when it is far away after a silence. A finger that swipes and
-// loses reports stays one finger.
+// A contact number is used again by another finger, after its end or without
+// one: the landing says so. A finger that swipes and loses reports stays one
+// finger, however far it is away then.
 // TRLC-LINKS: REQ-DSO-405
 func TestSlotReuse(t *testing.T) {
 	r := play(t)
@@ -859,28 +868,84 @@ func TestSlotReuse(t *testing.T) {
 	r.lift(0)
 	r.want(Press, DragStart, Drag, DragEnd)
 
-	r.down(0, 400, selectedY) // a gap, but not far
+	r.down(0, 400, selectedY) // a gap, and far
 	r.wait(400)
-	r.down(0, 400, selectedY-99)
+	r.down(0, 400, selectedY-240)
 	r.lift(0)
 	r.want(Press, DragStart, DragEnd)
 
-	r.down(0, 400, selectedY) // no gesture yet: a swipe or a lost end, so nothing
+	r.down(0, 400, selectedY) // nothing was under way: it is as if it had lifted
 	r.wait(400)
-	r.down(0, 40, 150)
+	r.again(0, 40, 150)
 	r.slide(5, map[int]image.Point{0: way(0, 40)})
 	r.lift(0)
-	r.want(Press)
+	r.want(Press, Press, DragStart, Drag, DragEnd)
+
+	r.down(0, 990, 25) // a button whose end is lost does not act
+	r.again(0, 990, 25)
+	r.wait(60)
+	r.lift(0)
+	r.want(Press, Cancel, Press, Tap)
 
 	r.down(0, 300, 100) // one of two is another finger now
 	r.down(1, 500, 100)
 	r.slide(5, map[int]image.Point{0: way(60, 0), 1: way(60, 0)})
 	r.wait(200)
 	r.kinds()
-	r.down(1, 40, 150)
+	r.again(1, 40, 150)
 	r.slide(5, map[int]image.Point{0: way(60, 0), 1: way(0, 40)})
 	r.lift(0, 1)
-	r.want(Cancel, Press, DragStart, Drag, DragEnd)
+	r.want(PinchEnd, Press, DragStart, Drag, DragEnd)
+}
+
+// A contact whose landing was lost gives nothing until it lifts, on a grip
+// too, but it counts.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
+func TestALostLanding(t *testing.T) {
+	r := play(t)
+	r.on[0] = true
+	r.down(0, 40, 150)
+	r.slide(5, map[int]image.Point{0: way(0, 40)})
+	r.want()
+	r.wait(200)
+	r.down(1, 990, 25)
+	r.wait(700)
+	r.want(Press, Cancel) // no hold with a second contact
+	r.down(2, 400, 100)
+	r.lift(0, 1, 2)
+	r.wait(310)
+	r.tap(0, 990, 25)
+	r.want(Press, Tap)
+}
+
+// Touch is locked during a gesture: what it did is taken back, and a finger
+// that stays gives nothing until it lands again.
+// TRLC-LINKS: REQ-DSO-405
+func TestReset(t *testing.T) {
+	r := play(t)
+	reset := func() { r.got = r.g.Reset(r.now, r.got) }
+	reset()
+	r.want()
+	r.down(0, 40, 150)
+	r.slide(5, map[int]image.Point{0: way(0, 40)})
+	reset()
+	r.slide(5, map[int]image.Point{0: way(0, 40)})
+	r.lift(0)
+	r.want(Press, DragStart, Drag, Cancel)
+	r.down(0, 300, 100)
+	r.down(1, 500, 100)
+	r.slide(5, map[int]image.Point{0: way(60, 0), 1: way(60, 0)})
+	reset()
+	r.want(Press, PinchStart, Pinch, Cancel)
+	r.on = [maxFingers]bool{}
+	for id := range 3 {
+		r.down(id, 300+100*id, 100)
+	}
+	reset()
+	r.kinds()
+	r.on = [maxFingers]bool{}
+	r.tap(5, 990, 25) // three were down: their block is forgotten too
+	r.want(Press, Tap)
 }
 
 // Late and doubled reports: an older place is not taken, an end always is, and
@@ -889,8 +954,13 @@ func TestSlotReuse(t *testing.T) {
 func TestReportsOutOfOrder(t *testing.T) {
 	r := play(t)
 	at := func(ms int) time.Time { return r.now.Add(time.Duration(ms) * time.Millisecond) }
+	on := false
 	send := func(ms, y int, down bool) {
-		r.got = r.g.Contact(Contact{At: way(40, y), Down: down, T: at(ms)}, r.targets, r.got)
+		r.got = r.g.Contact(Contact{At: way(40, y), Down: down, Began: down && !on, T: at(ms)}, r.targets, r.got)
+		on = down
+	}
+	move := func(ms, y int) {
+		r.got = r.g.Contact(Contact{At: way(40, y), Down: true, T: at(ms)}, r.targets, r.got)
 	}
 	send(0, 150, true)
 	send(100, 170, true)
@@ -903,8 +973,9 @@ func TestReportsOutOfOrder(t *testing.T) {
 		t.Errorf("ended at %v", e.At)
 	}
 	r.want(DragEnd)
-	send(80, 170, true)
-	send(98, 300, true)
+	move(80, 170)
+	move(98, 300)
+	move(100, 300)
 	r.want()
 	send(120, 150, true)
 	send(200, 150, false)
@@ -1138,7 +1209,7 @@ func TestQuickTapsAreNotDouble(t *testing.T) {
 func TestOddContacts(t *testing.T) {
 	r := play(t)
 	for _, id := range []int{-1, maxFingers, math.MaxInt, math.MinInt} {
-		r.got = r.g.Contact(Contact{ID: id, At: way(40, 150), Down: true, T: r.now}, r.targets, r.got)
+		r.got = r.g.Contact(Contact{ID: id, At: way(40, 150), Down: true, Began: true, T: r.now}, r.targets, r.got)
 	}
 	r.targets = nil
 	r.down(0, 40, 150)
@@ -1178,7 +1249,8 @@ func TestNoAllocation(t *testing.T) {
 		if f.phase == up && rnd.IntN(2) == 0 {
 			p = way(rnd.IntN(1024), rnd.IntN(600))
 		}
-		out = g.Contact(Contact{ID: id, At: p, Down: rnd.IntN(8) != 0, T: now}, targets, out[:0])
+		down := rnd.IntN(8) != 0
+		out = g.Contact(Contact{ID: id, At: p, Down: down, Began: down && f.phase == up, T: now}, targets, out[:0])
 		out = g.Tick(now, out)
 		for _, e := range out {
 			seen[e.Kind]++

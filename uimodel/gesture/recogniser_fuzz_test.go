@@ -42,6 +42,10 @@ func newJudge(tb testing.TB, strict bool) *judge {
 // TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (j *judge) report(c Contact, targets []Target) {
 	d := j.down[c.ID]
+	if d != nil && c.Began { // its end was lost
+		delete(j.down, c.ID)
+		d = nil
+	}
 	switch {
 	case !c.Down && d != nil:
 		delete(j.down, c.ID)
@@ -260,7 +264,7 @@ func track(tb testing.TB, data []byte) (changing int) {
 		case op == 2 && held:
 			send(Contact{ID: id, At: at[id], T: now})
 		case op == 12 && !strict: // anywhere, late, any number
-			send(Contact{ID: id, At: image.Pt(dx*20, dy*20), Down: b[3]&3 != 0, T: now.Add(-time.Duration(b[3]) * 3 * time.Millisecond)})
+			send(Contact{ID: id, At: image.Pt(dx*20, dy*20), Down: b[3]&3 != 0, Began: b[3]&4 != 0, T: now.Add(-time.Duration(b[3]) * 3 * time.Millisecond)})
 		case op == 13 && !strict: // an end is lost, a finger is silent
 			now = now.Add(time.Duration(b[1]) * 100 * time.Millisecond)
 			if j.down[id] != nil {
@@ -270,7 +274,7 @@ func track(tb testing.TB, data []byte) (changing int) {
 			now = now.Add(-time.Duration(b[1]) * 100 * time.Millisecond)
 		case !held:
 			at[id%maxFingers] = spots[int(b[1])%len(spots)].Add(image.Pt(int(b[2])%16-8, int(b[2]>>4)))
-			send(Contact{ID: id, At: at[id%maxFingers], Down: true, T: now})
+			send(Contact{ID: id, At: at[id%maxFingers], Down: true, Began: true, T: now})
 		default:
 			at[id%maxFingers] = at[id%maxFingers].Add(image.Pt(dx, dy))
 			send(Contact{ID: id, At: at[id%maxFingers], Down: true, T: now})
@@ -286,9 +290,9 @@ func track(tb testing.TB, data []byte) (changing int) {
 	now = now.Add(20 * time.Second)
 	j.lifted = time.Time{}
 	n := j.changing
-	for _, y := range []int{150, 170, 190} {
+	for i, y := range []int{150, 170, 190} {
 		now = now.Add(20 * time.Millisecond)
-		send(Contact{At: image.Pt(40, y), Down: true, T: now})
+		send(Contact{At: image.Pt(40, y), Down: true, Began: i == 0, T: now})
 	}
 	send(Contact{At: image.Pt(40, 190), T: now})
 	if j.changing != n+1 || j.open != Cancel {

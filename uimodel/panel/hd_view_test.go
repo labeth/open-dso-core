@@ -154,7 +154,7 @@ func checkView(t *testing.T, name string, v *touchui.View) {
 	}
 	h := 0
 	for i := range v.Drawer.Rows {
-		h += hdHeight(&v.Drawer.Rows[i])
+		h += v.Drawer.Rows[i].Height()
 	}
 	if h > hdDrawerRows {
 		t.Errorf("%s: drawer %s page %d is %d rows high", name, v.Drawer.ID, v.Drawer.Page, h)
@@ -1104,20 +1104,20 @@ func TestHDWindow(t *testing.T) {
 		t.Fatalf("window %v, want %v", v.Window, want)
 	}
 	full := v.Window
-	r.u.Layout = func(st touchui.State) touchui.Frame {
-		if st.Drawer {
-			return touchui.Frame{Divisions: 8}
-		}
-		return touchui.Frame{Divisions: 10}
-	}
+	r.u.Layout = touchui.LayoutOf // of a scope that nobody has checked
 	if r.fill(); v.Window != full {
 		t.Errorf("no drawer: %v", v.Window)
 	}
 	r.u.Drawer = hdDrawTime
-	if r.fill(); v.Window[0] != full[0] || math.Abs((v.Window[1]-v.Window[0])/(full[1]-full[0])-.8) > 1e-12 {
-		t.Errorf("eight divisions: %v of %v", v.Window, full)
+	w := full[1] - full[0]
+	if r.fill(); v.Window[0] != full[0] || math.Abs((v.Window[1]-v.Window[0])/w-.804) > 1e-12 {
+		t.Errorf("804 of 1000 columns: %v of %v", v.Window, full)
 	}
-	r.u.Drawer = ""
+	r.u.Panned = true
+	if r.fill(); math.Abs((v.Window[0]-full[0])/w-.196) > 1e-12 || math.Abs(v.Window[1]-full[1]) > 1e-12 {
+		t.Errorf("panned: %v of %v", v.Window, full)
+	}
+	r.u.Drawer, r.u.Panned = "", false
 	set(t, r.c, "time.zoom", "5x")
 	r.fill()
 	if !v.State.Zoom || v.Window != full || v.Factor.V != 5 || math.Abs((v.Zoomed[1]-v.Zoomed[0])/(full[1]-full[0])-.2) > 1e-3 ||
