@@ -15,6 +15,7 @@ import (
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/gesture"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
@@ -23,14 +24,16 @@ import (
 // hdHand is a hand at the touch layout of a HAL scope of four channels: it
 // touches the picture that is on the screen, with a clock of its own.
 type hdHand struct {
-	t   *testing.T
-	c   *Controller
-	m   *instrument.Model
-	h   *HD
-	clk *testClock
-	f   *sample.Frame
-	v   touchui.View
-	inv *hdInverter
+	paint *render.HD // the real renderer; nil: its traces' targets are made up
+	page  *render.Image32
+	t     *testing.T
+	c     *Controller
+	m     *instrument.Model
+	h     *HD
+	clk   *testClock
+	f     *sample.Frame
+	v     touchui.View
+	inv   *hdInverter
 }
 
 // hdInverter turns channels upside down.
@@ -108,7 +111,13 @@ func (r *hdHand) show(f *sample.Frame) {
 // draw makes the next picture.
 // TRLC-LINKS: REQ-DSO-401
 func (r *hdHand) draw() *touchui.View {
-	hdDrawn(r.h, &r.v, r.f)
+	if r.paint == nil {
+		hdDrawn(r.h, &r.v, r.f)
+		return &r.v
+	}
+	r.h.View(&r.v, r.f)
+	r.paint.RenderHD(r.page, r.f, &r.v, true)
+	r.h.Shown(r.paint.TargetsHD(&r.v, nil))
 	return &r.v
 }
 

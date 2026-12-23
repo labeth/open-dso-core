@@ -666,12 +666,22 @@ func (h *HD) tapRow(verb string, n, k int, p *hdPress) {
 func (h *HD) tapStepper(verb string, ct *touchui.Control) {
 	switch verb {
 	case "less":
-		h.stepRow(rowByID[ct.Row], -1)
+		h.stepShown(rowByID[ct.Row], -1)
 	case "more":
-		h.stepRow(rowByID[ct.Row], 1)
+		h.stepShown(rowByID[ct.Row], 1)
 	default:
 		h.give(ct.Row, ct.Label)
 	}
+}
+
+// stepShown steps row r so that the number a drawer shows for it grows with n:
+// the row of the delay counts the way the trace goes, which is the other one.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-408
+func (h *HD) stepShown(r *row, n int) {
+	if r.id == hdRowTrigPos {
+		n = -n
+	}
+	h.stepRow(r, n)
 }
 
 // choice runs button k of a Choice.

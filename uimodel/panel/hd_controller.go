@@ -899,7 +899,7 @@ func (h *HD) adjust(n int) {
 	v := h.look()
 	for i := range v.Drawer.Rows {
 		if ct := &v.Drawer.Rows[i]; ct.Kind == touchui.Stepper && ct.Knob == touchui.Adjust {
-			h.stepRow(rowByID[ct.Row], n)
+			h.stepShown(rowByID[ct.Row], n)
 			return
 		}
 	}
@@ -1333,7 +1333,7 @@ func (h *HD) isChannel(id string) bool {
 // TRLC-LINKS: REQ-DSO-408, REQ-DSO-417
 func (h *HD) selected(ch int) {
 	if k := h.vertical(); k != ch {
-		h.say(HDChange, join("CH", hdBadges[ch], " is selected"), join("Knobs stay on tested CH", hdBadges[k]))
+		h.say(HDChange, join("CH", hdBadges[k], " is being tested"), "The knobs stay on it")
 		return
 	}
 	h.say(HDChange, join("CH", hdBadges[ch], " is selected"), "The vertical knobs turn it")
