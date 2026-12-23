@@ -120,11 +120,10 @@ func TestGoldenSkins(t *testing.T) {
 	}
 }
 
-// The touch layout and the earlier one follow the skin, their picture in
-// Night the same after it.
+// The touch layout follows the skin, its picture in Night the same after it.
 // TRLC-LINKS: REQ-DSO-322
-func TestSkinsOfTheOtherLayouts(t *testing.T) {
-	scenes := slices.Concat(rendertest.Scenes(), rendertest.TouchScenes())
+func TestSkinsOfTheTouchLayout(t *testing.T) {
+	scenes := rendertest.TouchScenes()
 	draw := func(s rendertest.Scene, n int) []byte {
 		s.HUD.UI.Layout.Skin = n
 		sf := render.NewImage32(&render.Metrics1024x600, hal.XRGB8888)

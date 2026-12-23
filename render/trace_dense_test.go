@@ -46,13 +46,8 @@ func TestStaleTimebaseFrameNotDrawn(t *testing.T) {
 	count := func(hud HUD) int {
 		sf := NewImage565(m800)
 		Render(sf, f, hud, true)
-		n := 0
-		for x := range W {
-			if at565(sf, x, sampleToY(200)) == pack565(colC1) {
-				n++
-			}
-		}
-		return n
+		g := shellLayout(m800, f, hud)
+		return countColorIn(sf, colC1, g.gx, g.gy, g.gx+g.gw, g.gy+g.gh)
 	}
 	hud := HUD{Ch: [MaxChans]Channel{{VdivV: 1}, {VdivV: 1}}, Running: true, TdivS: 0.1, NumChans: 2, RecordS: 137}
 	if count(hud) < W/2 {
@@ -60,7 +55,7 @@ func TestStaleTimebaseFrameNotDrawn(t *testing.T) {
 	}
 	hud.TdivS = 10
 	if n := count(hud); n != 0 {
-		t.Fatalf("stale frame drawn across %d columns", n)
+		t.Fatalf("stale frame drawn: %d pixels of its trace", n)
 	}
 }
 

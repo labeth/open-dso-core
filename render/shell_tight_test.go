@@ -15,7 +15,6 @@ func tightHUD() HUD {
 	for ch := range 2 {
 		h.Ch[ch] = Channel{Show: true, VdivV: 1, Probe: 1}
 	}
-	h.UI.Layout.Shell = true
 	h.UI.WS = wsview.Scope
 	return h
 }

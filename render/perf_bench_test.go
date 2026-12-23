@@ -78,8 +78,6 @@ func BenchmarkDrawTraceSparse(b *testing.B) {
 // TRLC-LINKS: REQ-DSO-021
 func BenchmarkFmtLabels(b *testing.B) {
 	for b.Loop() {
-		_ = vdivLabel(0.2, 10)
-		_ = vdivLabel(0.05, 1)
 		_ = fmtTdiv(-999.9e-9)
 		_ = fmtFreq(1234567)
 	}
@@ -113,7 +111,7 @@ func BenchmarkDrawMatchEditor(b *testing.B) {
 	}
 	sf := NewImage565(m800)
 	for b.Loop() {
-		drawMatchEditor(sf, m)
+		drawMatchEditorIn(sf, m, W, H, nil)
 	}
 }
 

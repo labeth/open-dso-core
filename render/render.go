@@ -15,7 +15,7 @@ import (
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
-// Colour palette (spec 07 §2.2). The col* variables in palette.go are tokens
+// Colour palette (spec 07 §8). The col* variables in palette.go are tokens
 // of open-dso-core/design's shared palette, the single source of truth for the
 // web UI too, so the two surfaces cannot diverge (they did: the trigger colour
 // was red on web but green here). Edit open-dso-core/design/tokens.json and run
@@ -186,25 +186,6 @@ func (h HUD) chanPair(p [2]int) (a, b int) {
 	return p[0], p[1]
 }
 
-// mathName is the math trace's legend ("C1+C2"), "" for none; the font has
-// no multiplication sign.
-// TRLC-LINKS: REQ-DSO-021
-func mathName(h HUD) string {
-	a, b := h.chanPair(h.MathCh)
-	na, nb := chanName(a), chanName(b)
-	switch h.MathMode {
-	case 1:
-		return na + "+" + nb
-	case 2:
-		return na + "-" + nb
-	case 3:
-		return nb + "-" + na
-	case 4:
-		return na + "x" + nb
-	}
-	return ""
-}
-
 // MaxChans is the most channels a HUD describes: the family's scopes have
 // two or four. The HUD is copied by value through the drawing calls, so it
 // stays no larger than they need.
@@ -283,7 +264,7 @@ func hline(sf Canvas, x0, x1, y int, c Color) {
 	}
 }
 
-// drawLine is a Bresenham segment (spec 07 §3.5).
+// drawLine is a Bresenham segment (spec 07 §6.2).
 // TRLC-LINKS: REQ-DSO-021
 func drawLine(sf Canvas, x0, y0, x1, y1 int, c Color) {
 	dx := x1 - x0
@@ -1075,7 +1056,7 @@ func columnHeld(held []bool, left float64, win, w, x int) bool {
 	return true
 }
 
-// drawEnvelope fills each column min→max (spec 07 §4): every pixel lies
+// drawEnvelope fills each column min→max (spec 07 §6.3): every pixel lies
 // between a real captured min and max, magnified about mid-scale by the
 // channel's display zoom like drawTrace.
 // TRLC-LINKS: REQ-DSO-021
@@ -1144,7 +1125,7 @@ func invertCodes(sig []uint8) []uint8 {
 	return out
 }
 
-// ---- value formatting (spec 07 §6.2): 3 sig figs, ASCII suffixes ----
+// ---- value formatting (spec 07 §10.0): 3 sig figs, ASCII suffixes ----
 
 // siUnit is one prefix row for siScale (high→low).
 // TRLC-LINKS: REQ-DSO-021
@@ -1217,10 +1198,9 @@ func drawTraces(sf Canvas, p plotArea, f *sample.Frame, hud HUD, pb Layer) {
 	}
 }
 
-// Render draws one complete frame into the back buffer (spec 07 §3.2):
-// fill → graticule → trace/envelope → liveness strip → readouts → the
-// workspace UI (the pane, the rail, a sheet or the picker). Never blanks on
-// a held frame; the strip goes red instead. The colours are the view's skin's.
+// Render draws one complete picture into the back buffer: the instrument
+// frame (renderShell), or on a touch screen the touch-first layout. The
+// colours are the view's skin's.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-322
 func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 	useSkin(&hud.UI.Layout)
@@ -1229,40 +1209,26 @@ func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 		renderTouch(sf, f, hud, live, persist)
 		return
 	}
-	// The frame's plot is its own: over a hardware waveform renderer, whose
-	// plane sits where the earlier layout's plot is, the earlier layout stays.
-	if hud.UI.Layout.Shell && underOf(sf).Empty() {
-		shellSlotShown.Store(true)
-		renderShell(sf, f, hud, persist)
-		return
-	}
-	shellSlotShown.Store(false)
-	render(sf, f, hud, live, persist...)
+	shellSlotShown.Store(true)
+	renderShell(sf, f, hud, persist)
 }
 
-// render is Render's picture on canvas sf: the whole screen, or under the
-// touch-first layout the band between its bars (renderTouch).
+// render is the touch-first layout's picture on canvas sf, the band between
+// its bars (renderTouch): the graticule, the traces and the workspace's pane.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
-func render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
+func render(sf Canvas, f *sample.Frame, hud HUD, persist ...Layer) {
 	// fine: a wider converter's words, or an 8-bit record's precision words
 	// (a converter calibration's sub-code corrections, a decimation
 	// filter's extra bits), which rounding back to codes would lose
 	fine := f != nil && (f.Wide() || hasPrecision(f))
 	f = view8(f)
 	ui := &hud.UI
-	sheet := ui.Sheet != nil
 	sm := metricsOf(sf)
-	if sheet {
-		// drawSheet fills every row from 12 down: only the rows above it
-		// need clearing (TestRenderCoversTheWholeCanvas).
-		fillRect(sf, 0, 0, sm.W, 12, colBG)
-	} else {
-		sf.Fill(colBG)
-	}
+	sf.Fill(colBG)
 	p := plotOf(sm, ui.Layout)
 	p.setCodesPerDiv(codesPerDiv(f))
 	p.fine = fine
-	traces := !sheet && !ui.Layout.HideTraces
+	traces := !ui.Layout.HideTraces
 	if traces && decodeStrip(hud) {
 		p = p.aboveStrip()
 	}
@@ -1298,13 +1264,6 @@ func render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 		drawTraces(sf, p, f, hud, pb)
 	}
 
-	// Liveness strip: green only for a fresh frame with real signal.
-	if !ui.Layout.Touch { // the touch layout's readout bar carries it
-		strip := liveStrip(f, live)
-		hline(sf, 0, sm.W-1, 0, strip)
-		hline(sf, 0, sm.W-1, 1, strip)
-	}
-
 	// Trigger/ground markers, the MEASURE readouts and cursors are time-domain
 	// concepts — only overlay them in Y-T, not on the X-Y/FFT plots.
 	yt := traces && hud.ViewMode == 0 && !streamFullScreen(hud)
@@ -1318,12 +1277,10 @@ func render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
 	if yt {
 		drawCursors(sf, p, hud)
 	}
-	if !sheet {
-		if hud.SRActive {
-			drawSuperresHUD(sf, p, hud)
-		}
-		drawMaskHUD(sf, hud)
+	if hud.SRActive {
+		drawSuperresHUD(sf, p, hud)
 	}
+	drawMaskHUD(sf, hud)
 	drawUI(sf, f, hud, p)
 	switch {
 	case hud.AutosetBusy:

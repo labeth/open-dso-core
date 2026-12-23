@@ -46,7 +46,7 @@ func plotOf(m *Metrics, l wsview.Layout) plotArea {
 // under layout l.
 // TRLC-LINKS: REQ-DSO-211
 func PlotColumns(m *Metrics, l wsview.Layout) int {
-	if l.Shell && !l.Touch {
+	if !l.Touch {
 		if l.Focus {
 			return m.W
 		}
@@ -125,7 +125,7 @@ func (p *plotArea) setCodesPerDiv(cpd float64) {
 
 // sy maps a code of the 8-bit view to a row: higher code = higher on
 // screen, the view's centre (sample.Mid8) on the centre line, p.cpd codes a
-// division (spec 07 §3.4, spec 10 §7.1).
+// division (spec 07 §6.1, spec 10 §7.1).
 // TRLC-LINKS: REQ-DSO-021
 func (p plotArea) sy(v float64) int {
 	y := p.bot - int(((v-sample.Mid8)/p.span+0.5)*float64(p.bot-p.top)+0.5)

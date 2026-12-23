@@ -31,19 +31,6 @@ func benchRender(b *testing.B, f *sample.Frame, h render.HUD) {
 // TRLC-LINKS: REQ-DSO-021
 func BenchmarkRenderTrace(b *testing.B) { benchRender(b, rendertest.YTFrame(), rendertest.YTHUD()) }
 
-// TRLC-LINKS: REQ-DSO-211
-func BenchmarkRenderScopeRail(b *testing.B) {
-	v := wsview.View{WS: wsview.Scope, Layout: rendertest.PaneLayout(0), Rail: true, Scope: &wsview.ScopePane{AdjustTag: "Adjust: Level 200mV"}}
-	benchRender(b, rendertest.YTFrame(), rendertest.UIHUD(v))
-}
-
-// TRLC-LINKS: REQ-DSO-212
-func BenchmarkRenderSheet(b *testing.B) {
-	keys := &wsview.Keys{Title: "LEVEL", Top: 30, Items: [5]wsview.Key{{Label: "Down"}, {Label: "Up"}}}
-	v := wsview.View{WS: wsview.Scope, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: rendertest.Sheet(), Keys: keys}
-	benchRender(b, rendertest.YTFrame(), rendertest.UIHUD(v))
-}
-
 // TRLC-LINKS: REQ-DSO-215
 func BenchmarkRenderBusEye(b *testing.B) {
 	const cols, rows = 384, 166

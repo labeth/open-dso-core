@@ -109,7 +109,7 @@ func fuzzView(rng *rand.Rand) wsview.View {
 		sh := &wsview.Sheet{
 			WSName: str(), Status: spans(), Guide: spans(), Hint: wsview.Span{Text: str()},
 			ThumbView: rng.Intn(8) - 1, FFTCh: rng.Intn(4) - 1,
-			Side: wsview.Side{Title: str(), Label: str(), Value: str(), Big: pick(2), Lines: spans(), Hints: spans()},
+			Side: wsview.Side{Title: str(), Label: str(), Value: str(), Lines: spans()},
 		}
 		for i := rng.Intn(20); i > 0; i-- {
 			sh.Tabs = append(sh.Tabs, wsview.Tab{Name: str(), Own: pick(2), Active: pick(3)})

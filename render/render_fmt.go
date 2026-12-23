@@ -67,24 +67,6 @@ func cplTag(mode int) string {
 	return ""
 }
 
-// vdivLabel formats a channel's volts/div at the probe tip. A probe factor
-// >1 scales the electrical V/div and appends a "10x"/"100x" tag so the label
-// matches what the operator actually measures.
-// TRLC-LINKS: REQ-DSO-021
-func vdivLabel(vdivV, probe float64) string {
-	if probe < 1 {
-		probe = 1
-	}
-	var buf [32]byte
-	b := appendSI(buf[:0], vdivV*probe, voltUnits)
-	if probe != 1 {
-		b = append(b, ' ')
-		b = strconv.AppendFloat(b, probe, 'g', -1, 64)
-		b = append(b, 'x')
-	}
-	return string(b)
-}
-
 // TRLC-LINKS: REQ-DSO-021
 func fmtTdiv(s float64) string { return siScale(s, timeUnits) }
 

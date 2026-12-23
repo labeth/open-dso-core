@@ -18,14 +18,12 @@ import (
 )
 
 // The instrument frame (open-dso/docs/ux/design-system.md, "Native 800 ×
-// 480 Non-Touch LCD"): a 28 px head with the workspace, the acquisition
-// state and the trigger, timebase, rate and frame; a 26 px foot with the
-// channels' scales and the trigger mode and depth; between them the
-// workspace column and the 30 px rail of F1–F5 (a 92 px column of choices
-// while a sheet is open). A workspace stacks a 25 px sub-bar, its data
-// pane, the plot with its graticule inside L32/R34/T19/D19 margins, the
-// Scope navigator and the 23 px tool row. A Layout without Shell keeps the
-// older full-screen picture.
+// 480 Non-Touch LCD"): a head with the workspace, the acquisition state and
+// the trigger, timebase, rate and frame; a foot with the channels' scales,
+// the trigger mode and the knobs' jobs; between them the workspace column
+// and the rail of F1–F5 (a wider column of choices while a sheet is open). A
+// workspace stacks a sub-bar, its data pane, the plot with its graticule
+// inside the margins, and the Scope navigator.
 
 // The frame's geometry (design-system.md).
 const (

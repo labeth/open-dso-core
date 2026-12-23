@@ -40,7 +40,7 @@ func TestRenderCoversTheWholeCanvas(t *testing.T) {
 		"remote":   func(h *render.HUD) { h.Remote = "phone: V/div" },
 	}
 	var scenes []rendertest.Scene
-	for _, set := range [][]rendertest.Scene{rendertest.Scenes(), rendertest.FourChanScenes(), rendertest.TouchScenes(), rendertest.ShellScenes()} {
+	for _, set := range [][]rendertest.Scene{rendertest.Views(), rendertest.TouchScenes(), rendertest.ShellScenes()} {
 		scenes = append(scenes, set...)
 	}
 	for _, s := range scenes {

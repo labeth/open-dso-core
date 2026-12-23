@@ -629,74 +629,16 @@ func trigFrac(f *sample.Frame, hud HUD) (float64, bool) {
 	return frac, frac >= 0 && frac <= 1
 }
 
+// drawHUD draws the band's own readouts: the precision filter's gain and
+// each channel's quick readout.
 // TRLC-LINKS: REQ-DSO-021
 func drawHUD(sf Canvas, f *sample.Frame, hud HUD) {
-	sm := metricsOf(sf)
-	// The top bar: the channels' labels a ChanLabelDX apart (room for two at
-	// least), then the timebase (x tx), its zoom tag and the math legend, the
-	// trigger readout right-aligned.
-	n := hud.numChans()
-	tx := topBarTimeX(sm, hud)
-	touch := hud.UI.Layout.Touch // the readout bar above carries the top bar's readouts
 	if f != nil && f.Cond.NoiseGain > 1 {
 		label := fmt.Sprintf("Ideal +%.2f bits (not ENOB)", math.Log2(f.Cond.NoiseGain))
 		if f.Cond.PassbandHz > 0 {
 			label += "  pass " + fmtFreq(f.Cond.PassbandHz) + fmt.Sprintf("  FPGA /%d", f.AcqDecim)
 		}
-		DrawText(sf, tx, 14, label, colInfo, 1)
-	}
-	if touch {
-		drawBottomReadouts(sf, f, hud)
-		return
-	}
-	for ch := range n {
-		c := hud.Ch[ch]
-		DrawText(sf, 4+ch*sm.ChanLabelDX, 2, chanName(ch)+" "+vdivLabel(c.VdivV, c.Probe)+cplTag(c.Cpl), chanColor(ch), 1)
-	}
-	if f != nil && f.Len() > 0 { // clipping warning — railed traces make readings suspect
-		clip := frameClipped(f)
-		for ch := range n {
-			if clip[ch].any() {
-				DrawText(sf, 4+ch*sm.ChanLabelDX, 14, "CLIP", colTrig, 1)
-			}
-		}
-	}
-	// The horizontal axis is time only in Y-T; in FFT it's frequency and in X-Y
-	// it's C1 voltage, so "M <t/div>" would be misleading there. But X-Y/FFT
-	// fall through to Y-T on an envelope frame, so only label them when the
-	// alternate view actually renders (matches the Render() branch condition).
-	altView := f != nil && !f.Flags.Has(sample.Envelope) && f.Codes8Len() > 0
-	switch {
-	case hud.ViewMode == 1 && altView:
-		DrawText(sf, tx, 2, "X-Y", colMath, 1)
-	case hud.ViewMode == 2 && altView:
-		DrawText(sf, tx, 2, "FFT", colMath, 1)
-	case hud.ViewMode == 3:
-		DrawText(sf, tx, 2, "BODE", colMath, 1)
-	case hud.ViewMode == 4:
-		DrawText(sf, tx, 2, "SPGM", colMath, 1)
-	default:
-		DrawText(sf, tx, 2, "M "+fmtTdiv(hud.TdivS), colInfo, 1)
-		if hud.Zoom > 1 { // horizontal magnification tag
-			DrawText(sf, tx+62, 2, fmt.Sprintf("x%d", hud.Zoom), colTrig, 1) // "Z50x" read as 250x
-		}
-	}
-	// Math legend so the purple trace is identified (and not confused with a ref).
-	if hud.MathMode != 0 && hud.ViewMode == 0 {
-		if name := mathName(hud); name != "" {
-			DrawText(sf, tx+100, 2, "M:"+name, colMath, 1)
-		}
-	}
-
-	DrawTextRight(sf, sm.W-4, 2, trigReadout(hud), colTrig, 1)
-
-	// Device URL (post-takeover support: "what do I browse to?"). Right-aligned
-	// on the top bar in the dead zone between the math legend (ends ≤ ~345) and
-	// the trigger readout (starts ≥ ~670) — clear of the trace band, readouts
-	// and the menu panel in every view. No network → nothing.
-	drawStatusSlot(sf, hud)
-	if hud.Counter != "" {
-		DrawTextRight(sf, sm.StatusSlotX, 14, hud.Counter, colInfo, 1)
+		DrawText(sf, topBarTimeX(metricsOf(sf), hud), 14, label, colInfo, 1)
 	}
 	drawBottomReadouts(sf, f, hud)
 }
@@ -734,14 +676,6 @@ func drawBottomReadouts(sf Canvas, f *sample.Frame, hud HUD) {
 // labels, room for two at least.
 // TRLC-LINKS: REQ-DSO-021
 func topBarTimeX(sm *Metrics, hud HUD) int { return 4 + max(hud.numChans(), 2)*sm.ChanLabelDX + 12 }
-
-// trigReadout is the top bar's trigger readout: source, edge, level (or the
-// qualified trigger's tag) and the acquisition state.
-// TRLC-LINKS: REQ-DSO-021
-func trigReadout(hud HUD) string {
-	what, state := trigParts(hud)
-	return "T " + what + " " + state
-}
 
 // stateStop is the trigger readout's state while the acquisition is
 // stopped.
@@ -827,8 +761,7 @@ func frameClipped(f *sample.Frame) [MaxChans]clipEnds {
 	return clip
 }
 
-// drawStatusSlot draws the top bar's status slot (between the math legend and
-// the trigger readout): the loading indicator while a frame is being read or
+// drawStatusSlot draws the status slot of the touch layout's readout bar: the loading indicator while a frame is being read or
 // processed, else the device URL.
 // TRLC-LINKS: REQ-DSO-168
 func drawStatusSlot(sf Canvas, hud HUD) {
@@ -848,7 +781,7 @@ func drawStatusSlot(sf Canvas, hud HUD) {
 func RedrawStatusSlot(sf Canvas, hud HUD) {
 	useSkinOf(&hud)
 	defer skin.RUnlock()
-	if hud.UI.Layout.Shell || hud.UI.Layout == (wsview.Layout{}) && shellSlotShown.Load() {
+	if !hud.UI.Layout.Touch && shellSlotShown.Load() {
 		redrawShellSlot(sf, hud)
 		return
 	}

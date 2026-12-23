@@ -584,7 +584,7 @@ func BenchmarkStepTrigLevel(b *testing.B) {
 	}
 }
 
-// foldEnvelopeRef is the column-by-column fold foldEnvelope replaced.
+// foldEnvelopeRef folds column by column, what foldEnvelope must equal.
 // TRLC-LINKS: REQ-DSO-139
 func foldEnvelopeRef(lo, hi, sig []uint8, left int) {
 	for j := range lo {

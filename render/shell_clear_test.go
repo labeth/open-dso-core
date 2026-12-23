@@ -132,7 +132,7 @@ func TestBodesNamesAreClear(t *testing.T) {
 	for face, tf := range design.Typefaces {
 		for _, r := range [][4]float64{{-20, 0, -90, 0}, {-60, 20, -180, 180}, {-3, 0, -30, 0}, {-110, 6, -360, 45}, {0, 40, 0, 90}} {
 			h := rendertest.DesignHUD()
-			h.UI = wsview.View{WS: wsview.Spectrum, Layout: wsview.Layout{MenuW: 30, Shell: true, Typeface: face}, Rail: true, Spec: &wsview.SpecPane{Bode: true, BodeIdx: -1, BodeRef: -1}}
+			h.UI = wsview.View{WS: wsview.Spectrum, Layout: wsview.Layout{MenuW: 30, Typeface: face}, Rail: true, Spec: &wsview.SpecPane{Bode: true, BodeIdx: -1, BodeRef: -1}}
 			h.ViewMode = 3
 			for i := range 25 {
 				a := float64(i) / 24

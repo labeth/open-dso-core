@@ -49,10 +49,10 @@ func paletteColours() {
 	}
 }
 
-// chanColor is channel ch's trace colour; past the palette's channel
-// tokens the colours repeat.
+// chanColor is channel ch's trace colour (none, below 0, is C1's); past the
+// palette's channel tokens the colours repeat.
 // TRLC-LINKS: REQ-DSO-021
-func chanColor(ch int) Color { return colChans[ch%len(colChans)] }
+func chanColor(ch int) Color { return colChans[max(ch, 0)%len(colChans)] }
 
 // chanName is channel ch's name, C1 first.
 // TRLC-LINKS: REQ-DSO-021

@@ -346,9 +346,9 @@ func UIHUD(v wsview.View) render.HUD {
 	return h
 }
 
-// PaneLayout is a workspace layout: the rail and a pane above the plot.
+// paneLayout is a workspace layout: the rail and a pane above the plot.
 // TRLC-LINKS: REQ-DSO-211
-func PaneLayout(top int) wsview.Layout { return wsview.Layout{MenuW: 30, PlotTop: top} }
+func paneLayout(top int) wsview.Layout { return wsview.Layout{MenuW: 30, PlotTop: top} }
 
 // sceneScopeRail pins SCOPE: the full-height trace beside the
 // pictogram rail (SCOPE active, inverted amber), the label after F1, the
@@ -356,7 +356,7 @@ func PaneLayout(top int) wsview.Layout { return wsview.Layout{MenuW: 30, PlotTop
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
 func sceneScopeRail() Scene {
 	v := wsview.View{
-		WS: wsview.Scope, Layout: PaneLayout(0), Rail: true,
+		WS: wsview.Scope, Layout: paneLayout(0), Rail: true,
 		RailNote: &wsview.Note{WS: wsview.Scope, Head: "F1 SCOPE"},
 		Scope:    &wsview.ScopePane{AdjustTag: "Adjust: Level 200mV", Hot: true},
 	}
@@ -384,7 +384,7 @@ func sceneBusPackets() Scene {
 	b.Lines[3].Err[1], b.Lines[3].Hex[1] = true, "ER"
 	b.Marks = []wsview.PacketMark{{I0: 800, I1: 1150, Sel: true, Match: true}, {I0: 1700, I1: 2050, Match: true}}
 	b.SelNum = 2
-	v := wsview.View{WS: wsview.Bus, Layout: PaneLayout(136), Rail: true, Bus: b}
+	v := wsview.View{WS: wsview.Bus, Layout: paneLayout(136), Rail: true, Bus: b}
 	h := UIHUD(v)
 	h.TdivS, h.SampleS, h.DecProto, h.DecBaud = 100e-6, 0.5e-6, 2, 250000
 	return Scene{Name: "ws_bus_packets", Frame: BusFrame(), HUD: h, Prefill: true}
@@ -494,7 +494,7 @@ func sceneBusStream() Scene {
 			{Text: "37961 units  8.78k/s  errors 0  lost 0", Col: wsview.Text},
 		},
 	}
-	v := wsview.View{WS: wsview.Bus, Layout: PaneLayout(136), Rail: true, Bus: b}
+	v := wsview.View{WS: wsview.Bus, Layout: paneLayout(136), Rail: true, Bus: b}
 	h := UIHUD(v)
 	h.TdivS, h.SampleS = 100e-6, 0.5e-6
 	h.StreamOn, h.StreamList = true, true
@@ -607,7 +607,7 @@ func sceneCompare() Scene {
 	c.Rows[2] = wsview.CmpRow{Name: "REF B", Info: "empty", InfoCol: wsview.Dim}
 	c.Rows[3] = wsview.CmpRow{Name: "MASK", Info: "counting", Extra: "pass 91  fail 0  (0.0% fail)"}
 	c.Rows[4] = wsview.CmpRow{Name: "MATH", Info: "Off", InfoCol: wsview.Dim}
-	v := wsview.View{WS: wsview.Compare, Layout: PaneLayout(104), Rail: true, Cmp: c}
+	v := wsview.View{WS: wsview.Compare, Layout: paneLayout(104), Rail: true, Cmp: c}
 	return Scene{Name: "ws_compare", Frame: YTFrame(), HUD: UIHUD(v), Prefill: true}
 }
 
@@ -643,11 +643,10 @@ func Sheet() *wsview.Sheet {
 	}
 	sh.Status = []wsview.Span{{Text: "Status: Trig'd", Col: wsview.Dim}}
 	sh.Side = wsview.Side{
-		Label: "Level", Value: "200mV", Big: true,
+		Label: "Level", Value: "200mV",
 		Lines: []wsview.Span{
 			{Text: "Range -6.4V .. 6.4V", Col: wsview.Dim},
 		},
-		Hints: []wsview.Span{{Text: "F1..F5: pick", Col: wsview.Dim}, {Text: "Push Adjust: edit", Col: wsview.Dim}},
 	}
 	return sh
 }
@@ -1038,24 +1037,4 @@ func FourChanHUD() render.HUD {
 	h.Trigd = true
 	h.URL = "http://192.168.1.42:8080"
 	return h
-}
-
-// FourChanScenes are pictures only a four-channel 12-bit scope shows: the
-// Y-T screen, its MEASURE boxes and volt cursors, and SCOPE's rail.
-// TRLC-LINKS: REQ-DSO-021
-func FourChanScenes() []Scene {
-	yt := FourChanHUD()
-	meas := FourChanHUD()
-	meas.ShowMeas = true
-	meas.CurOn, meas.CurType, meas.CurY = true, 1, [2]float64{0.3, 0.6}
-	rail := UIHUD(wsview.View{
-		WS: wsview.Scope, Layout: PaneLayout(0), Rail: true,
-		Scope: &wsview.ScopePane{AdjustTag: "Adjust: Level 500mV", Hot: true},
-	})
-	rail.Ch, rail.NumChans, rail.ChanExplicit = yt.Ch, 4, true
-	return []Scene{
-		{Name: "yt_4ch_12bit", Frame: FourChanFrame(), HUD: yt},
-		{Name: "measure_4ch_12bit", Frame: FourChanFrame(), HUD: meas},
-		{Name: "ws_scope_4ch", Frame: FourChanFrame(), HUD: rail, Prefill: true},
-	}
 }

@@ -10,8 +10,7 @@ import (
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
-// The review before a write (REQ-DSO-306, implementation.md "Compatibility
-// decisions"): a master that replaces REF A and the mask, a reference stored
+// The review before a write (REQ-DSO-306): a master that replaces REF A and the mask, a reference stored
 // over another, or a setup slot overwritten. It names the resource and the consequence over the sheet;
 // F1 (or Menu) cancels and writes nothing, F5 does the write. F5 counts
 // only once the key that opened the review has been released: a held key

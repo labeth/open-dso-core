@@ -674,7 +674,7 @@ func lower(s string) string {
 	return s
 }
 
-// reflow joins lines wrapped for the older 6 px font into sentences of one
+// reflow joins lines the panel wrapped by columns into sentences of one
 // colour and wraps them again to w pixels. The last text is kept: a sheet
 // shows the same help frame after frame.
 // TRLC-LINKS: REQ-DSO-212

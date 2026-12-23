@@ -261,7 +261,7 @@ func renderTouch(sf Canvas, f *sample.Frame, hud HUD, live bool, persist []Layer
 			layers = append(layers, l)
 		}
 	}
-	render(bandOf(sf, TouchTopH, bm), f, inner, live, layers...)
+	render(bandOf(sf, TouchTopH, bm), f, inner, layers...)
 	td := touchDraw{sf: sf}
 	td.chrome(f, hud, live)
 }

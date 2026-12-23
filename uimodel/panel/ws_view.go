@@ -80,12 +80,12 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 		v.Notice = n // the LCD's captures wait while a page streams SOUND
 	}
 	if cf := c.confirmView(s); cf != nil { // a review before a write covers everything
-		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true, Skin: s.skin, Typeface: s.typeface}
+		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Skin: s.skin, Typeface: s.typeface}
 		v.Confirm = cf
 		return v
 	}
 	if u.open {
-		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true, Skin: s.skin, Typeface: s.typeface}
+		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Skin: s.skin, Typeface: s.typeface}
 		if sheet {
 			v.Sheet = c.sheetView(s)
 		}
@@ -97,7 +97,7 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 		v.Keys = keyColumn(title, 30, keys, flash)
 		return v
 	}
-	v.Layout = wsview.Layout{MenuW: 30, PlotTop: wsDefs[u.ws].plotTop, Shell: true, Focus: u.focus, Skin: s.skin, Typeface: s.typeface}
+	v.Layout = wsview.Layout{MenuW: 30, PlotTop: wsDefs[u.ws].plotTop, Focus: u.focus, Skin: s.skin, Typeface: s.typeface}
 	listing := u.listing(s.now)
 	v.Rail = !u.wpick && !listing
 	if listing {
@@ -191,7 +191,7 @@ func keyColumn(title string, top int, keys []fkey, flash int) *wsview.Keys {
 func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	u := &s.ui
 	t := sheetTabs[u.tab]
-	sh := &wsview.Sheet{WSName: wsview.Names[u.ws], ThumbView: s.viewMode, FFTCh: s.fftSrc, Trig: c.trigMark(s)}
+	sh := &wsview.Sheet{WSName: wsview.Names[u.ws], ThumbView: s.viewMode, FFTCh: s.fftSrc}
 	order, own := tabOrder(u.ws, s.nch)
 	sh.Tabs = make([]wsview.Tab, 0, len(order))
 	for i, ti := range order {
@@ -339,8 +339,7 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 		sd.Value, sd.Digit = t, i+1
 	}
 	sd.Lines = make([]wsview.Span, 0, 16)
-	sd.Big = len(sd.Value) <= 15
-	if !sd.Big {
+	if len(sd.Value) > 15 {
 		for _, l := range wrapText(sd.Value, nc) {
 			sd.Lines = append(sd.Lines, text(l))
 		}
@@ -370,23 +369,6 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 		for _, l := range wrapText(r.knob, nc) {
 			sd.Lines = append(sd.Lines, text(l))
 		}
-	}
-	switch {
-	case u.edit && u.digits.on:
-		d := digitsNow(s, r)
-		sd.Hints = []wsview.Span{
-			{Text: "EDITING", Col: wsview.Amber},
-			dim("Turn Adjust: " + digitText(s, r, d.at) + " a click"),
-			dim("Push it: the next digit"), dim("F5: done  F1: cancel"),
-		}
-	case u.edit:
-		sd.Hints = []wsview.Span{{Text: "EDITING", Col: wsview.Amber}, dim("Turn Adjust: change"), dim("Push Adjust or F5: done"), dim("F1: cancel  F4: default")}
-	case r.kind == wsview.Action || r.kind == wsview.Slot:
-		sd.Hints = []wsview.Span{dim("F1..F5: run (beside the keys)"), dim("Nothing to edit here"), dim("Adjust: other rows")}
-	case r.kind == wsview.Bytes:
-		sd.Hints = []wsview.Span{dim("F1 edit  F2 from screen"), dim("F3 any byte"), dim("Push Adjust: edit")}
-	default:
-		sd.Hints = []wsview.Span{dim("F1..F5: pick"), dim("Push Adjust: edit"), dim("Position < >: change")}
 	}
 	return sd
 }

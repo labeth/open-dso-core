@@ -8,12 +8,10 @@ import (
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
-	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // What every screen tells of the trigger: the frequency of its channel
-// (View.TrigFreq), its level and place for the sheet's small picture
-// (Sheet.Trig), and whether the readings are of now (View.Stale).
+// (View.TrigFreq), and whether the readings are of now (View.Stale).
 
 // trigFreqEvery is the least time between two measurements of the trigger
 // channel for its frequency: a reading to be read, not a measurement a frame.
@@ -113,26 +111,4 @@ func (c *Controller) hudChannel(s *sv, ch int) render.Channel {
 		k.OffV = c.lv.OffsetIn(ch, s.st)
 	}
 	return k
-}
-
-// trigMark is the trigger for the sheet's small picture.
-// TRLC-LINKS: REQ-DSO-212
-func (c *Controller) trigMark(s *sv) *wsview.TrigMark {
-	if c.fe == nil {
-		return nil
-	}
-	src := s.chOf(s.st.TrigSource)
-	hud := render.HUD{NumChans: s.nch}
-	hud.Ch[src] = c.hudChannel(s, src)
-	st := s.st
-	st.TrigSource = src
-	c.fillHUDLevel(&hud, &st)
-	pos := s.st.TrigPosFrac
-	if !(pos > 0 && pos <= 1) {
-		pos = 0.5
-	}
-	return &wsview.TrigMark{
-		Ch: src, HasLevel: s.st.TrigType == 0 && s.st.SerialMode == 0, LevelDiv: hud.TrigLvlDiv, PosFrac: pos,
-		Level: c.texts().q(hud.TrigLvlV, "V"), Row: curRow(&s.ui).id == "trig.level", PosRow: curRow(&s.ui).id == "time.trig_pos",
-	}
 }

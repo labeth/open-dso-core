@@ -2,9 +2,7 @@
 
 package design
 
-// Glyphs is the 5×7 bitmap font every scope's display draws text with (the
-// SDS1000CML+'s spec 07 §10.0 is its normative table). Each glyph is 5 column
-// bytes; each column byte is a 7-bit vertical bitmap, bit 0 = top row, bit 6 =
+// Glyphs is the 5×7 bitmap font. Each glyph is 5 column bytes; each column byte is a 7-bit vertical bitmap, bit 0 = top row, bit 6 =
 // bottom row, bit 7 a descender row. Advance = 6 px per glyph at scale 1;
 // unknown runes render blank.
 var Glyphs = map[rune][5]byte{

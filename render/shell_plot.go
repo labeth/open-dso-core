@@ -736,8 +736,8 @@ func rulerStep(div float64) float64 {
 // lines come last (cursorLines): the time cursors'
 // A and B badges inside the plot's top; the volts cursors' badges at
 // the plot's left end. A badge keeps clear of the trigger's, the axes' units,
-// the ruler and the other cursor's. A cursor beyond the plot keeps the older
-// arrow.
+// the ruler and the other cursor's. A cursor beyond the plot shows as an
+// arrow at its edge.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
 func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int, over *overText) {
 	if !hud.CurOn {

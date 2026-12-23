@@ -177,7 +177,7 @@ func drawShellEyePlot(sf Canvas, e *wsview.EyePane) {
 			UITextMid(sf, x, ty, t, cRuler, fAxis)
 		}
 	}
-	if e.Why != "" || e.Rows == 0 || len(e.Grid) < e.Cols*e.Rows {
+	if e.Why != "" || e.Rows <= 0 || e.Cols <= 0 || len(e.Grid) < e.Cols*e.Rows {
 		msg := "Folding the bit stream…"
 		if e.Why != "" {
 			msg = "No eye yet"

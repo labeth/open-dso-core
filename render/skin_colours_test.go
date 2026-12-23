@@ -205,7 +205,7 @@ func TestSaverIsBlackInEverySkin(t *testing.T) {
 	for i, sk := range design.Skins {
 		sf := NewImage565(m800)
 		hud := HUD{Running: true, TdivS: 1e-3}
-		hud.UI.Layout.Shell, hud.UI.Layout.Skin = true, i
+		hud.UI.Layout.Skin = i
 		DrawSaver(sf, nil, hud, 0)
 		seen := map[Color]int{}
 		for y := range m800.H {

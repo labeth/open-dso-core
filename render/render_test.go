@@ -92,8 +92,8 @@ func TestRenderPersistence(t *testing.T) {
 		}
 		return false
 	}
-	Render(sf, flat(210), h, true, persist) // high trace
-	Render(sf, flat(46), h, true, persist)  // low trace (different position)
+	drawTraces(sf, fullPlot, flat(210), h, persist) // high trace
+	drawTraces(sf, fullPlot, flat(46), h, persist)  // low trace (different position)
 	if !rowHasInk(persist, sampleToY(210)) {
 		t.Error("persistence lost the previous (faded) trace — no afterglow")
 	}
@@ -103,15 +103,14 @@ func TestRenderPersistence(t *testing.T) {
 	// With persistence OFF, the persist layer is untouched (no fade/draw).
 	blank := NewImage565(m800)
 	h.Persist = false
-	Render(sf, flat(128), h, true, blank)
+	drawTraces(sf, fullPlot, flat(128), h, blank)
 	if rowHasInk(blank, sampleToY(128)) {
 		t.Error("persistence off should not draw onto the persist layer")
 	}
 }
 
 // The alternate views (web parity) must each render distinct output: X-Y and
-// math draw the purple math colour; FFT draws a spectrum; the autoset banner
-// draws its amber box centred.
+// math draw the purple math colour; FFT draws a spectrum.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-070
 func TestRenderAltViews(t *testing.T) {
 	f := testFrame(2048)
@@ -161,151 +160,6 @@ func TestRenderAltViews(t *testing.T) {
 	if countColor(math, colMath) == 0 {
 		t.Error("math overlay drew no math-coloured trace")
 	}
-
-	banner := NewImage565(m800)
-	h = defaultHUD()
-	h.AutosetBusy = true
-	Render(banner, f, h, true)
-	// the banner box is centred; assert amber pixels in the middle region.
-	if countColorIn(banner, colTrig, W/2-160, H/2-30, W/2+160, H/2+30) == 0 {
-		t.Error("autoset banner not drawn centre-screen")
-	}
-}
-
-// The current choice in the F-key column is a FILLED inverted amber bar (not
-// a 1px outline): its slot must be a solid block of colTrig with dark
-// (colBG) inverted text on top.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
-func TestRenderKeysSelectedFilled(t *testing.T) {
-	m := NewImage565(m800)
-	h := defaultHUD()
-	h.UI = wsview.View{
-		Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true}, Sheet: &wsview.Sheet{WSName: "SCOPE"},
-		Keys: &wsview.Keys{Title: "MODE", Top: 30, Items: [5]wsview.Key{{Label: "Auto"}, {Label: "Normal", Sel: true}, {Label: "Single"}}},
-	}
-	// slot 1 (F2), aligned to the physical button at m800.SoftkeyY[1]
-	Render(m, testFrame(2048), h, true)
-	// slot i=1 bar spans y in [m800.SoftkeyY[1]-9, m800.SoftkeyY[1]+9], x in [687,797]
-	y0, y1 := m800.SoftkeyY[1]-9, m800.SoftkeyY[1]+9
-	fill := countColorIn(m, colTrig, 687, y0, 797, y1)
-	if fill < 800 {
-		t.Fatalf("selected softkey should be a FILLED amber bar, got only %d colTrig px in the slot", fill)
-	}
-	if inv := countColorIn(m, colBG, 687, y0, 797, y1); inv < 10 {
-		t.Fatalf("selected softkey text should be inverted (dark on amber), got %d colBG px in the bar", inv)
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-021
-func TestRenderMeasPanel(t *testing.T) {
-	Night()
-	box := colBoxBg // drawMeasPanel background fill
-	// Off: no MEASURE panel box.
-	off := NewImage565(m800)
-	Render(off, testFrame(2048), defaultHUD(), true)
-	if countColor(off, box) != 0 {
-		t.Fatal("MEASURE panel drawn while ShowMeas is off")
-	}
-	// On: the panel box + calibrated text appear at the top-left.
-	h := defaultHUD()
-	h.ShowMeas = true
-	on := NewImage565(m800)
-	Render(on, testFrame(2048), h, true)
-	if countColor(on, box) < 200 {
-		t.Fatalf("MEASURE panel box not drawn (%d fill px)", countColor(on, box))
-	}
-	found := false
-	for x := 5; x < 112 && !found; x++ {
-		for y := 24; y < 90; y++ {
-			if at565(on, x, y) == pack565(colInfo) {
-				found = true
-				break
-			}
-		}
-	}
-	if !found {
-		t.Fatal("MEASURE panel text not drawn")
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-021
-func TestRenderCursors(t *testing.T) {
-	Night()
-	// Off: no cursor readout box.
-	box := colBoxBg
-	off := NewImage565(m800)
-	Render(off, testFrame(2048), defaultHUD(), true)
-	baseline := countColor(off, box)
-
-	// On, time cursors at 0.3/0.7: the readout box appears and the active
-	// cursor (A) draws in the trigger colour, the other in the grid colour.
-	h := defaultHUD()
-	h.CurOn, h.CurType, h.CurSel = true, 0, 0
-	h.CurX = [2]float64{0.3, 0.7}
-	on := NewImage565(m800)
-	Render(on, testFrame(2048), h, true)
-	if countColor(on, box) <= baseline {
-		t.Fatal("cursor Δ readout box not drawn")
-	}
-	// The active vertical cursor column has trigger-colour dashes.
-	fx := h.CurX[0]
-	xA := int(fx * float64(W-1))
-	n := 0
-	for y := 8; y < 470; y++ {
-		if at565(on, xA, y) == pack565(colTrig) {
-			n++
-		}
-	}
-	if n < 20 {
-		t.Fatalf("active time cursor not drawn at x=%d (%d px)", xA, n)
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-021
-func TestRenderTraceFrame(t *testing.T) {
-	m := NewImage565(m800)
-	Render(m, testFrame(2048), defaultHUD(), true)
-
-	if n := countColor(m, colC1); n < 500 {
-		t.Fatalf("C1 trace pixels = %d, want a real trace", n)
-	}
-	if n := countColor(m, colC2); n < 500 {
-		t.Fatalf("C2 trace pixels = %d", n)
-	}
-	// Liveness strip green on rows 0-1 (fresh + real ptp).
-	if at565(m, 400, 0) != pack565(colOK) || at565(m, 400, 1) != pack565(colOK) {
-		t.Fatal("liveness strip not green on a fresh frame")
-	}
-	// Graticule centre cross uses the axis colour somewhere mid-screen.
-	if at565(m, W/2, 100) != pack565(colAxis) && at565(m, (W-1)/2, 100) != pack565(colAxis) {
-		t.Fatalf("centre vertical axis missing (got %#04x)", at565(m, W/2, 100))
-	}
-	// HUD text present (any colInfo pixels near the M readout).
-	found := false
-	for x := 200; x < 320 && !found; x++ {
-		for y := 2; y < 10; y++ {
-			if at565(m, x, y) == pack565(colInfo) {
-				found = true
-				break
-			}
-		}
-	}
-	if !found {
-		t.Fatal("timebase readout not drawn")
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-021
-func TestRenderHeldFrameStripRed(t *testing.T) {
-	m := NewImage565(m800)
-	Render(m, testFrame(2048), defaultHUD(), false) // held → red strip
-	if at565(m, 400, 0) != pack565(colStale) {
-		t.Fatal("liveness strip not red on a held frame")
-	}
-	// The trace must still be drawn (never blank on hold).
-	if n := countColor(m, colC1); n < 500 {
-		t.Fatal("held frame blanked the trace")
-	}
 }
 
 // TRLC-LINKS: REQ-DSO-021
@@ -333,34 +187,6 @@ func TestRenderNilFrame(t *testing.T) {
 	Render(m, nil, defaultHUD(), false)
 	if at565(m, 400, 240) != pack565(colBG) && at565(m, 400, 240) != pack565(colGrid) && at565(m, 400, 240) != pack565(colAxis) {
 		t.Fatal("nil frame should render graticule over background only")
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-021
-func TestRenderFlatRailNoFabrication(t *testing.T) {
-	f := testFrame(2048)
-	for i := range f.Codes8(0) {
-		f.Codes8(0)[i] = 128
-		f.Codes8(1)[i] = 128
-	}
-	f.TriggerAt = -1
-	f.SourcePtp = 0
-	m := NewImage565(m800)
-	Render(m, f, defaultHUD(), true)
-	// Flat rail draws at mid-screen; strip red (ptp < 8 even though fresh).
-	if at565(m, 400, 0) != pack565(colStale) {
-		t.Fatal("flat rail should show a red strip")
-	}
-	y := sampleToY(128)
-	foundMid := false
-	for x := 300; x < 500; x++ {
-		if at565(m, x, y) == pack565(colC1) || at565(m, x, y-1) == pack565(colC1) || at565(m, x, y+1) == pack565(colC1) {
-			foundMid = true
-			break
-		}
-	}
-	if !foundMid {
-		t.Fatal("flat rail not drawn at mid-level")
 	}
 }
 
@@ -428,10 +254,6 @@ func TestRenderZoneMaskOverlay(t *testing.T) {
 	}
 	if countColorIn(m, colStale, 0, m800.TraceTop+20, W-1, m800.TraceBot) < 50 {
 		t.Error("avoid zone rectangle missing")
-	}
-	// failures flash the meter red/orange: text at the top edge
-	if countColorIn(m, colStale, 0, 0, W-1, 24) == 0 { // the top two text rows
-		t.Error("mask fail meter missing at the top edge")
 	}
 	// geometry mismatch: mask must NOT render (engine skips those frames too)
 	hud.MaskWin = 1024
@@ -522,64 +344,17 @@ func TestRenderBothChannelsHidden(t *testing.T) {
 	h.ShowMeas = true
 	m := NewImage565(m800)
 	Render(m, testFrame(2048), h, true)
-	if countColorIn(m, colC1, 10, 14, W-10, H) < 500 || countColorIn(m, colC2, 10, 14, W-10, H) < 500 {
+	g := shellLayout(m800, testFrame(2048), h)
+	if countColorIn(m, colC1, g.gx, g.gy, g.gx+g.gw, g.gy+g.gh) < 500 || countColorIn(m, colC2, g.gx, g.gy, g.gx+g.gw, g.gy+g.gh) < 500 {
 		t.Fatal("unset channel flags must draw both channels")
 	}
 	h.ChanExplicit = true
 	m = NewImage565(m800)
 	Render(m, testFrame(2048), h, true)
 	for _, c := range []Color{colC1, colC2} {
-		if n := countColorIn(m, c, 10, 14, W-10, H); n != 0 {
+		if n := countColorIn(m, c, g.gx, g.gy, g.gx+g.gw, g.gy+g.gh); n != 0 {
 			t.Fatalf("hidden channels drew %d px of %#04x", n, c)
 		}
-	}
-}
-
-// The sheet writes its tab's live status under the rows in the status
-// colour: the ACQ tab says why super-res did not arm, not only while
-// super-res is active.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
-func TestRenderSheetStatus(t *testing.T) {
-	h := defaultHUD()
-	sh := &wsview.Sheet{WSName: "SCOPE", Rows: []wsview.Row{{Kind: wsview.Enum, Label: "Super-res", Opts: []wsview.Opt{{Text: "Off", Sel: true}, {Text: "On"}}}}}
-	h.UI = wsview.View{Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true}, Sheet: sh}
-	m := NewImage565(m800)
-	Render(m, testFrame(2048), h, true)
-	y := rowY0 + rowH + 8
-	if n := countColorIn(m, colSR, 0, y, 470, y+10); n != 0 {
-		t.Fatalf("no status, yet %d SR px", n)
-	}
-	sh.Status = []wsview.Span{{Text: "Super-res: window too deep for software stacking", Col: wsview.SR}}
-	m = NewImage565(m800)
-	Render(m, testFrame(2048), h, true)
-	if n := countColorIn(m, colSR, 0, y, 470, y+10); n < 50 {
-		t.Fatalf("idle SR status not drawn (%d px)", n)
-	}
-}
-
-// The match editor covers the screen left of the F-key column with its
-// keyboard (the highlighted key filled).
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
-func TestRenderMatchEditor(t *testing.T) {
-	h := defaultHUD()
-	h.UI = wsview.View{
-		Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true}, Sheet: &wsview.Sheet{WSName: "BUS"},
-		Keys: &wsview.Keys{Title: "MATCH EDITOR", Top: 30, Items: [5]wsview.Key{{Label: "Keys", Value: "Hex"}, {Label: "Type"}}},
-	}
-	h.Match = MatchView{
-		Open: true, Set: "Hex", Proto: "UART", Toks: []string{"55", "A?", "ERR"}, Cur: 3,
-		Keys: [][]string{{"0", "1", "2"}, {"3", "4", "5"}}, Row: 1, Col: 2,
-	}
-	m := NewImage565(m800)
-	Render(m, testFrame(2048), h, true)
-	if n := countColorIn(m, colTrig, 4+2*226, 80+56, 4+3*226, 80+2*56); n < 2000 {
-		t.Fatalf("highlighted key not filled (%d px)", n)
-	}
-	if n := countColorIn(m, colC1, 0, 14, W-116, H); n != 0 {
-		t.Fatalf("trace drawn through the editor (%d px)", n)
-	}
-	if n := countColorIn(m, colMenuBg, W-110, 40, W-4, H-4); n < 1000 {
-		t.Fatalf("the F-key column is not drawn beside the editor (%d px)", n)
 	}
 }
 
@@ -658,25 +433,6 @@ func TestBusPaneFaultAndAddress(t *testing.T) {
 	}
 	if count(bad, matchX, matchX+18, colStale) == 0 || count(ok, addrX, matchX, colInfo) == 0 {
 		t.Fatal("the fault is not named, or the address not shown")
-	}
-}
-
-// The zoom tag beside the timebase cannot be misread: "Z50x" in the 5x7
-// font read as "250x".
-// TRLC-LINKS: REQ-DSO-021
-func TestZoomTagReadsTheFactor(t *testing.T) {
-	hud := defaultHUD()
-	hud.Zoom = 50
-	m := NewImage565(m800)
-	drawHUD(m, nil, hud)
-	want := NewImage565(m800)
-	DrawText(want, 262, 2, "x50", colTrig, 1)
-	for y := 2; y < 10; y++ {
-		for x := 262; x < 298; x++ {
-			if (at565(m, x, y) == pack565(colTrig)) != (at565(want, x, y) == pack565(colTrig)) {
-				t.Fatalf("the zoom tag differs from \"x50\" at (%d,%d)", x, y)
-			}
-		}
 	}
 }
 

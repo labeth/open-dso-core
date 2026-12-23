@@ -31,10 +31,10 @@ func (s Scene) Draw(sf render.Canvas) {
 	render.Render(sf, s.Frame, s.HUD, true)
 }
 
-// Scenes builds the golden scenes, fresh each call (a HUD's spectrogram
-// holds state).
+// Views are the display's views with no workspace pane beside them, fresh
+// each call (a HUD's spectrogram holds state).
 // TRLC-LINKS: REQ-DSO-021
-func Scenes() []Scene {
+func Views() []Scene {
 	return []Scene{
 		sceneYTDual(),
 		sceneYTDecodeUART(),
@@ -46,6 +46,15 @@ func Scenes() []Scene {
 		sceneSpectrogram(),
 		sceneCursorsTime(),
 		sceneCursorsVolts(),
+		sceneSuperresReview(),
+		sceneSuperresReviewFFT(),
+	}
+}
+
+// workspaces are every workspace's states, fresh each call.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
+func workspaces() []Scene {
+	return []Scene{
 		sceneScopeRail(),
 		sceneBusPackets(),
 		sceneBusPicker(),
@@ -62,7 +71,5 @@ func Scenes() []Scene {
 		sceneSoundEnvelope(),
 		sceneSoundTake(),
 		sceneSoundHarmonics(),
-		sceneSuperresReview(),
-		sceneSuperresReviewFFT(),
 	}
 }

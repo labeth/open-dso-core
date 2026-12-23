@@ -21,19 +21,6 @@ type MatchView struct {
 	Msg      string
 }
 
-// drawMatchEditor fills the screen left of the F-key column with the match
-// editor: the pattern with its cursor, an ASCII preview, the key grid with
-// the highlighted key, and the knob hints. The F-key column (Keys, Type,
-// Delete, OK, Cancel) is the sheet's.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
-func drawMatchEditor(sf Canvas, m MatchView) {
-	if !m.Open {
-		return
-	}
-	sm := metricsOf(sf)
-	drawMatchEditorIn(sf, m, sm.W-116, sm.H, nil) // left of the softkey column
-}
-
 // drawMatchEditorIn draws the match editor in the area areaW wide down to
 // row bottom; add, when given, takes each key's cell (the touch layout's
 // targets).

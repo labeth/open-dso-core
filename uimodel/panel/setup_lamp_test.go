@@ -26,7 +26,7 @@ func (w *wholeSlots) CurrentSetup() settings.Settings {
 }
 
 // The Save/Recall lamp compares the whole setup a save writes: a change
-// outside the old fingerprint (MEASURE's all-values view, BUS's eye, the
+// anywhere in it (MEASURE's all-values view, BUS's eye, the
 // serial match, memory depth...) puts it out, and going back lights it
 // again.
 // TRLC-LINKS: REQ-DSO-136

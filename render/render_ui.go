@@ -13,55 +13,33 @@ import (
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
-// The task-workspace UI on the LCD (ADR-TASK-WORKSPACES): a 30 px pictogram
-// rail at the right edge with no menu open, each workspace's task pane
-// above the plot, and a full-screen settings sheet or the BUS byte picker
-// with the F-key text column when a menu is open. Flat 1 px lines and
-// fills, the 5x7 font and the palette only.
-
-// Rail geometry (REQ-DSO-211): one 28x34 tab per F-key row.
-const railW = 30
+// The workspaces' task panes above the touch layout's plot
+// (ADR-TASK-WORKSPACES): flat 1 px lines and fills, the 5x7 font and the
+// palette only.
 
 // drawUI draws the UI over the base render.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func drawUI(sf Canvas, f *sample.Frame, hud HUD, p plotArea) {
-	ui := &hud.UI
-	if ui.Sheet != nil {
-		drawSheet(sf, f, hud)
-	} else {
-		switch {
-		case ui.Scope != nil:
-			drawScopeChrome(sf, p, f, hud)
-		case ui.Picker != nil:
-			drawPickerPane(sf, p, ui.Picker)
-		case ui.Bus != nil:
-			drawBusPane(sf, p, ui.Bus)
-		case ui.Eye != nil:
-			drawEyePlot(sf, p, ui.Eye)
-			drawEyePane(sf, p, f, hud, ui.Eye)
-		case ui.Visual != nil:
-			drawVisualPane(sf, p, f, hud)
-		case ui.Spec != nil:
-			drawSpecPane(sf, p, f, hud, ui.Spec)
-		case ui.Meas != nil:
-			drawMeasPane(sf, p, ui.Meas)
-		case ui.Cmp != nil:
-			drawCmpPane(sf, p, ui.Cmp)
-		case ui.Sound != nil:
-			drawSoundPane(sf, p, ui.Sound)
-		}
-	}
-	if hud.Match.Open {
-		drawMatchEditor(sf, hud.Match)
-	}
-	if ui.Keys != nil {
-		drawKeys(sf, ui.Keys)
-	}
-	if ui.Rail {
-		drawRail(sf, ui.WS)
-		if n := ui.RailNote; n != nil {
-			drawRailNote(sf, n)
-		}
+	switch ui := &hud.UI; {
+	case ui.Scope != nil:
+		drawScopeChrome(sf, p, hud)
+	case ui.Picker != nil:
+		drawPickerPane(sf, p, ui.Picker)
+	case ui.Bus != nil:
+		drawBusPane(sf, p, ui.Bus)
+	case ui.Eye != nil:
+		drawEyePlot(sf, p, ui.Eye)
+		drawEyePane(sf, p, f, hud, ui.Eye)
+	case ui.Visual != nil:
+		drawVisualPane(sf, p, f, hud)
+	case ui.Spec != nil:
+		drawSpecPane(sf, p, f, hud, ui.Spec)
+	case ui.Meas != nil:
+		drawMeasPane(sf, p, ui.Meas)
+	case ui.Cmp != nil:
+		drawCmpPane(sf, p, ui.Cmp)
+	case ui.Sound != nil:
+		drawSoundPane(sf, p, ui.Sound)
 	}
 }
 
@@ -117,84 +95,11 @@ func drawPicto(sf Canvas, ws wsview.WS, x, y int, fg, fg2 Color) {
 	}
 }
 
-// drawRail draws the five workspace tabs beside F1..F5, the active one
-// inverted in amber.
-// TRLC-LINKS: REQ-DSO-211
-func drawRail(sf Canvas, active wsview.WS) {
-	sm := metricsOf(sf)
-	railX := sm.W - railW
-	fillRect(sf, railX, 12, railW, sm.H-12, colBG)
-	for i := range wsview.Count {
-		x0, w, y0, h := railX+1, railW-2, sm.SoftkeyY[i]-17, 34
-		fg, fg2, tag := colInfo, colDim, colDim
-		if wsview.WS(i) == active {
-			fillRect(sf, x0, y0, w, h, colTrig)
-			fg, fg2, tag = colBG, colBG, colBG
-		} else {
-			strokeRect(sf, x0, y0, w, h, colGrid)
-		}
-		drawPicto(sf, wsview.WS(i), x0+3, y0+4, fg, fg2)
-		t := wsview.Tags[i]
-		DrawText(sf, x0+w/2-TextWidth(t, 1)/2, y0+23, t, tag, 1)
-	}
-}
-
-// drawRailNote is the short label beside the rail after a workspace key:
-// "F3 SPECTRUM   again: FFT / Spectrogram / Bode".
-// TRLC-LINKS: REQ-DSO-211
-func drawRailNote(sf Canvas, n *wsview.Note) {
-	sm := metricsOf(sf)
-	w := TextWidth(n.Head, 1) + TextWidth(n.Text, 1) + 26
-	x, y := sm.W-railW-3-w, sm.SoftkeyY[clampI(int(n.WS), 0, 4)]-8
-	fillRect(sf, x, y, w, 17, colMenuBg)
-	strokeRect(sf, x, y, w, 17, colTrig)
-	DrawText(sf, x+7, y+5, n.Head, colTrig, 1)
-	DrawText(sf, x+7+TextWidth(n.Head, 1)+12, y+5, n.Text, colInfo, 1)
-}
-
 // clampI clamps v into [lo, hi].
 // TRLC-LINKS: REQ-DSO-211
 func clampI(v, lo, hi int) int { return min(max(v, lo), hi) }
 
 // ---- the F-key text column (a menu is open) ----
-
-// drawKeys draws today's softkey column with the menu's choices: the title,
-// then each choice on its key's row (label over value), the current one
-// filled amber.
-// TRLC-LINKS: REQ-DSO-212
-func drawKeys(sf Canvas, k *wsview.Keys) {
-	sm := metricsOf(sf)
-	const mw = keysColumnW
-	x0 := sm.W - mw
-	fillRect(sf, x0, k.Top, mw, sm.H-2-k.Top, colMenuBg)
-	vline(sf, x0, k.Top, sm.H-3, colTrig)
-	maxC := (mw - 9) / 6
-	fit := func(s string) string {
-		if len(s) > maxC {
-			return s[:maxC-2] + ".."
-		}
-		return s
-	}
-	DrawText(sf, x0+6, k.Top+4, fit(k.Title), colTrig, 1)
-	for i, it := range k.Items {
-		if it.Label == "" && it.Value == "" {
-			continue
-		}
-		sy := sm.SoftkeyY[i] - 7
-		lc, vc := colInfo, colTrig
-		if it.Dim {
-			lc, vc = colDim, colDim
-		}
-		if it.Sel {
-			fillRect(sf, x0+3, sy-2, mw-6, 19, colTrig)
-			lc, vc = colBG, colBG
-		}
-		DrawText(sf, x0+6, sy, fit(it.Label), lc, 1)
-		if it.Value != "" {
-			DrawText(sf, x0+6, sy+8, fit(it.Value), vc, 1)
-		}
-	}
-}
 
 // ---- the pane frame ----
 
@@ -248,22 +153,9 @@ func cutText(s string, n int) string {
 
 // ---- SCOPE ----
 
-// drawScopeChrome draws SCOPE's name in the top bar (clear of the trigger
-// pointer) and the Adjust tag in the bottom row.
+// drawScopeChrome draws SCOPE's Adjust tag over the bottom row of readouts.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
-func drawScopeChrome(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
-	tx := trigX(p, f, hud)
-	x0 := topBarTimeX(p.m, hud) + 210 // clear of the timebase, its zoom tag and the math legend
-	x := x0
-	if tx > x0-12 && tx < x0+38 {
-		x = tx + 8
-		if tx >= x0+112 {
-			x = tx - 38
-		}
-	}
-	if !hud.UI.Layout.Touch { // the touch bar names the workspace
-		DrawText(sf, x, 2, "SCOPE", colTrig, 1)
-	}
+func drawScopeChrome(sf Canvas, p plotArea, hud HUD) {
 	sp := hud.UI.Scope
 	if sp == nil || sp.AdjustTag == "" {
 		return
@@ -272,11 +164,9 @@ func drawScopeChrome(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	if sp.Hot {
 		col = colTrig
 	}
-	y := p.m.H - 9
+	y := p.m.H - 21
 	if hud.DecProto != 0 { // above the decode strip's label
 		y = p.m.H - 47
-	} else if hud.numChans() > 2 || hud.UI.Layout.Touch { // the channels' readouts fill the bottom row
-		y -= 12
 	}
 	fillRect(sf, 158, y-2, TextWidth(sp.AdjustTag, 1)+4, 11, colBG)
 	DrawText(sf, 160, y, sp.AdjustTag, col, 1)
@@ -912,437 +802,6 @@ func miniScopeChan(sf Canvas, f *sample.Frame, hud HUD, ch, x0, w int, yOf func(
 		vline(sf, x0+x, yt, yb, col)
 		prev = yOf(sig[hi])
 	}
-}
-
-// ---- the sheet ----
-
-// Sheet geometry (hud/sheet.js): the tab strip, the rows, the side panel
-// with the mini view, the hint line.
-// The sheet's geometry: the rows left of the side panel, which sits left of
-// the F-key column (116 px and a 4 px gap); the hint on the bottom row.
-const (
-	tabY   = 12
-	tabH   = 17
-	rowY0  = 34
-	rowH   = 17
-	hdrH   = 13
-	xLbl   = 12
-	xOpt   = 110
-	sideW  = 202
-	thumbY = 34
-	thumbH = 158
-)
-
-// drawSheet draws a full-screen settings sheet.
-// TRLC-LINKS: REQ-DSO-212
-func drawSheet(sf Canvas, f *sample.Frame, hud HUD) {
-	sm := metricsOf(sf)
-	hintY := sm.H - 11
-	rowsBottom := sm.H - 22
-	sh := hud.UI.Sheet
-	fillRect(sf, 0, 12, sm.W, sm.H-12, colBG)
-	drawTabs(sf, sh)
-	bottom, matchY := drawRows(sf, sh)
-	y := bottom + 8
-	for _, l := range sh.Status {
-		if y > rowsBottom-8 {
-			break
-		}
-		DrawText(sf, 4, y, cutText(l.Text, 77), colorOf(l.Col), 1)
-		y += 11
-	}
-	if len(sh.Guide) > 0 {
-		y = max(y, bottom+10)
-		for i, l := range sh.Guide {
-			if i > 0 && l.Col == wsview.Amber {
-				y += 5
-			}
-			if y <= rowsBottom-8 {
-				DrawText(sf, 6, y, l.Text, colorOf(l.Col), 1)
-			}
-			y += 12
-		}
-	}
-	if sh.Sub != nil && matchY >= 0 {
-		drawSheetSub(sf, sh.Sub, matchY)
-	}
-	drawThumb(sf, f, hud, sh)
-	drawSide(sf, sh)
-	DrawText(sf, 4, hintY, cutText(sh.Hint.Text, 132), colorOf(sh.Hint.Col), 1)
-}
-
-// drawTabs draws the tab strip: the workspace's name, its own tabs, a double
-// bar, the other tabs dim; the open tab filled amber.
-// TRLC-LINKS: REQ-DSO-212
-func drawTabs(sf Canvas, sh *wsview.Sheet) {
-	sm := metricsOf(sf)
-	fillRect(sf, 0, tabY, sm.W, tabH, colMenuBg)
-	hline(sf, 0, sm.W-1, tabY+tabH, colAxis)
-	x := 4
-	DrawText(sf, x, tabY+5, sh.WSName, colTrig, 1)
-	x += TextWidth(sh.WSName, 1) + 6
-	DrawText(sf, x, tabY+5, ":", colTrig, 1)
-	x += 8
-	for i, t := range sh.Tabs {
-		w := TextWidth(t.Name, 1) + 12
-		if i > 0 && !t.Own && sh.Tabs[i-1].Own {
-			vline(sf, x+1, tabY+2, tabY+tabH-2, colDim)
-			vline(sf, x+3, tabY+2, tabY+tabH-2, colDim)
-			x += 6
-		}
-		col := colDim
-		if t.Own {
-			col = colInfo
-		}
-		if t.Active {
-			fillRect(sf, x, tabY+1, w, tabH, colTrig)
-			col = colBG
-		}
-		DrawText(sf, x+6, tabY+5, t.Name, col, 1)
-		x += w
-		if i < len(sh.Tabs)-1 && !t.Active && !sh.Tabs[i+1].Active && (t.Own == sh.Tabs[i+1].Own) {
-			vline(sf, x, tabY+4, tabY+tabH-4, colAxis)
-		}
-		x++
-	}
-	DrawTextRight(sf, 796, tabY+5, "< S/DIV >", colDim, 1)
-}
-
-// drawRows draws the rows; it returns the row area's bottom and the y of the
-// Match bytes row (-1 when the tab has none).
-// TRLC-LINKS: REQ-DSO-212
-func drawRows(sf Canvas, sh *wsview.Sheet) (bottom, matchY int) {
-	sm := metricsOf(sf)
-	xEnd := sm.W - 116 - 4 - sideW - 8
-	y, matchY := rowY0, -1
-	for _, r := range sh.Rows {
-		if r.Kind == wsview.Header {
-			DrawText(sf, 4, y+3, r.Header, colDim, 1)
-			w := TextWidth(r.Header, 1) + 8
-			hline(sf, 4+w, xEnd, y+6, colGrid)
-			y += hdrH
-			continue
-		}
-		if r.Kind == wsview.Bytes {
-			matchY = y
-		}
-		drawRow(sf, r, y)
-		y += rowH
-	}
-	return y, matchY
-}
-
-// drawRow draws one row at y.
-// TRLC-LINKS: REQ-DSO-212
-func drawRow(sf Canvas, r wsview.Row, y int) {
-	sm := metricsOf(sf)
-	xEnd := sm.W - 116 - 4 - sideW - 8
-	if r.Focus {
-		bg := colGrid
-		if r.Edit {
-			bg = colMenuBg
-		}
-		fillRect(sf, 0, y, xEnd+4, rowH-1, bg)
-		if r.Edit {
-			strokeRect(sf, 0, y, xEnd+4, rowH-1, colTrig)
-		}
-		DrawText(sf, 3, y+5, ">", colTrig, 1)
-	}
-	lc := colDim
-	switch {
-	case r.Edit:
-		lc = colTrig
-	case r.Rel:
-		lc = colInfo
-	}
-	DrawText(sf, xLbl, y+5, cutText(r.Label, 15), lc, 1)
-	xe := xEnd
-	switch r.Kind {
-	case wsview.Header: // drawn by drawRows as a section title
-	case wsview.Enum:
-		limit := xEnd + 2
-		if r.Meas != [4]string{} {
-			limit = 290
-		}
-		xe = drawOptions(sf, r.Opts, xOpt, y, r.Rel, limit)
-		if r.Meas != [4]string{} {
-			for ch, v := range r.Meas {
-				if v == "" {
-					continue
-				}
-				DrawText(sf, 300+88*ch, y+5, cutText("C"+itoa(ch+1)+" "+v, 13), chanColor(ch), 1)
-			}
-			xe = xEnd
-		}
-	case wsview.Number:
-		vc := colDim
-		if r.Rel {
-			vc = colTrig
-		}
-		DrawText(sf, xOpt, y+5, cutText(r.Value, 15), vc, 1)
-		end := xEnd - 6
-		if r.Edit {
-			end = xEnd - 36
-		}
-		drawGauge(sf, xOpt+100, end, y, r.Gauge, r.Rel)
-		xe = xEnd - 34
-	case wsview.Action:
-		x := xOpt
-		for _, a := range r.Acts {
-			w := TextWidth(a.Text, 1) + 8
-			col := colInfo
-			switch {
-			case a.Flash:
-				fillRect(sf, x, y+2, w, rowH-4, colTrig)
-				col = colBG
-			case a.Dim || !r.Rel:
-				strokeRect(sf, x, y+2, w, rowH-4, colAxis)
-				col = colDim
-			default:
-				strokeRect(sf, x, y+2, w, rowH-4, colDim)
-			}
-			DrawText(sf, x+4, y+5, a.Text, col, 1)
-			x += w + 4
-		}
-		if r.Status != "" {
-			DrawText(sf, x+4, y+5, cutText(r.Status, max(4, (xEnd-x-4)/6)), colDim, 1)
-		}
-	case wsview.Slot:
-		col := colDim
-		if r.Used {
-			col = colInfo
-		}
-		DrawText(sf, xOpt, y+5, cutText(r.Value, 57), col, 1)
-	case wsview.Bytes:
-		col := colTrig
-		if r.Value == "any byte" {
-			col = colDim
-		}
-		DrawText(sf, xOpt, y+5, cutText(r.Value, 40), col, 1)
-		if r.Armed {
-			DrawText(sf, xOpt+TextWidth(cutText(r.Value, 40), 1)+12, y+5, "(armed)", colOK, 1)
-		}
-	}
-	if r.Edit && xe <= xEnd-30 {
-		DrawTextRight(sf, xEnd, y+5, "EDIT", colTrig, 1)
-	}
-}
-
-// drawOptions writes an enum row's options inline, the current one filled
-// (amber when active, grey for "Off" or a row not in use); a list too long
-// for the row shows a window around the current option.
-// TRLC-LINKS: REQ-DSO-212
-func drawOptions(sf Canvas, opts []wsview.Opt, x, y int, rel bool, xmax int) int {
-	ws := make([]int, len(opts))
-	cur := 0
-	for i, o := range opts {
-		ws[i] = TextWidth(o.Text, 1) + 6
-		if o.Sel {
-			cur = i
-		}
-	}
-	total := func(a, b, gap int) int {
-		t := 0
-		for i := a; i < b; i++ {
-			t += ws[i] + gap
-		}
-		return t - gap
-	}
-	gap, i0, i1 := 3, 0, len(opts)
-	if x+total(0, len(opts), 3) > xmax {
-		gap = 2
-	}
-	if x+total(0, len(opts), gap) > xmax {
-		i0, i1 = cur, cur+1
-		for {
-			grew := false
-			if i1 < len(opts) && x+16+total(i0, i1+1, gap) <= xmax {
-				i1++
-				grew = true
-			}
-			if i0 > 0 && x+16+total(i0-1, i1, gap) <= xmax {
-				i0--
-				grew = true
-			}
-			if !grew {
-				break
-			}
-		}
-		if i0 > 0 {
-			DrawText(sf, x, y+5, "<", colDim, 1)
-			x += 8
-		}
-	}
-	for i := i0; i < i1; i++ {
-		o := opts[i]
-		col := colDim
-		if rel {
-			col = colInfo
-		}
-		if o.Sel {
-			bg := colTrig
-			col = colBG
-			if o.Quiet {
-				bg, col = colAxis, colInfo
-			}
-			fillRect(sf, x, y+2, ws[i], rowH-4, bg)
-		}
-		DrawText(sf, x+3, y+5, o.Text, col, 1)
-		x += ws[i] + gap
-	}
-	if i1 < len(opts) {
-		DrawText(sf, x, y+5, ">", colDim, 1)
-	}
-	return x
-}
-
-// drawGauge draws a number row's range gauge with its value's knob.
-// TRLC-LINKS: REQ-DSO-212
-func drawGauge(sf Canvas, x0, x1, y int, pos float64, rel bool) {
-	yy := y + 8
-	hline(sf, x0, x1-1, yy, colAxis)
-	vline(sf, x0, yy-2, yy+2, colAxis)
-	vline(sf, x1-1, yy-2, yy+2, colAxis)
-	px := x0 + int(math.Round(math.Min(math.Max(pos, 0), 1)*float64(x1-x0-3)))
-	col := colDim
-	if rel {
-		col = colTrig
-	}
-	fillRect(sf, px, yy-4, 3, 9, col)
-}
-
-// drawSheetSub draws the sheet's byte picker under the Match bytes row.
-// TRLC-LINKS: REQ-DSO-214
-func drawSheetSub(sf Canvas, s *wsview.Sub, rowY int) {
-	sm := metricsOf(sf)
-	xEnd := sm.W - 116 - 4 - sideW - 8
-	rowsBottom := sm.H - 22
-	const bh = 120
-	by := rowY + rowH + 2
-	if by+bh > rowsBottom {
-		by = rowY - bh - 2
-	}
-	fillRect(sf, 2, by, xEnd+2, bh, colBoxBg)
-	strokeRect(sf, 2, by, xEnd+2, bh, colTrig)
-	DrawText(sf, 10, by+6, s.Title, colTrig, 1)
-	drawTokens(sf, 12, by+30, xEnd-6, s.Toks, s.Cur, s.Count)
-	for i, l := range s.Lines {
-		DrawText(sf, 12, by+62+i*12, l.Text, colorOf(l.Col), 1)
-	}
-}
-
-// drawSide draws the panel explaining the highlighted row.
-// TRLC-LINKS: REQ-DSO-212
-func drawSide(sf Canvas, sh *wsview.Sheet) {
-	sm := metricsOf(sf)
-	sideX := sm.W - 116 - 4 - sideW
-	rowsBottom := sm.H - 22
-	y0 := thumbY + thumbH + 6
-	h := rowsBottom - y0
-	fillRect(sf, sideX, y0, sideW, h, colBoxBg)
-	strokeRect(sf, sideX, y0, sideW, h, colGrid)
-	x, y := sideX+6, y0+5
-	sd := sh.Side
-	if sd.Title != "" {
-		DrawText(sf, x, y, sd.Title, colTrig, 1)
-		y += 14
-		for _, l := range sd.Lines {
-			DrawText(sf, x, y, l.Text, colorOf(l.Col), 1)
-			y += 10
-		}
-		return
-	}
-	DrawText(sf, x, y, cutText(sd.Label, 31), colTrig, 1)
-	y += 12
-	if sd.Big && sd.Value != "" {
-		DrawText(sf, x, y, sd.Value, colInfo, 2)
-		y += 20
-	}
-	limit := y0 + h - 4 - len(sd.Hints)*10 - 8
-	for _, l := range sd.Lines {
-		if y > limit-10 {
-			break
-		}
-		DrawText(sf, x, y, l.Text, colorOf(l.Col), 1)
-		y += 10
-	}
-	hy := y0 + h - 4 - len(sd.Hints)*10
-	hline(sf, sideX+4, sideX+sideW-5, hy-4, colGrid)
-	for _, l := range sd.Hints {
-		DrawText(sf, x, hy, l.Text, colorOf(l.Col), 1)
-		hy += 10
-	}
-}
-
-// drawThumb draws the sheet's live mini view: the trace with its cursors,
-// or the FFT, X-Y, Bode or spectrogram being shown, tagged LIVE, WAIT or
-// STOP.
-// TRLC-LINKS: REQ-DSO-212
-func drawThumb(sf Canvas, f *sample.Frame, hud HUD, sh *wsview.Sheet) {
-	sm := metricsOf(sf)
-	sideX := sm.W - 116 - 4 - sideW
-	x0, y0, w, h := sideX, thumbY, sideW, thumbH
-	tag, tagCol := "LIVE", colOK
-	switch {
-	case !hud.Running:
-		tag, tagCol = "STOP", colStale
-	case hud.Waiting || hud.Single:
-		tag, tagCol = "WAIT", colTrig
-	}
-	switch sh.ThumbView {
-	case 1, 2, 3:
-		fillRect(sf, x0, y0, w, h, colBG)
-		for i := 1; i < 4; i++ {
-			hline(sf, x0+1, x0+w-2, y0+i*h/4, colGrid)
-		}
-		for i := 1; i < 5; i++ {
-			vline(sf, x0+i*w/5, y0+1, y0+h-2, colGrid)
-		}
-		switch sh.ThumbView {
-		case 1:
-			tag = "X-Y"
-			drawThumbXY(sf, f, hud, x0, y0, w, h)
-		case 2:
-			tag = "FFT CH" + itoa(sh.FFTCh+1)
-			drawThumbFFT(sf, f, hud, sh.FFTCh, x0, y0, w, h)
-		case 3:
-			tag = "BODE " + itoa(len(hud.BodeFreq))
-			drawThumbBode(sf, hud, x0, y0, w, h)
-		}
-		strokeRect(sf, x0, y0, w, h, colAxis)
-	case 4:
-		fillRect(sf, x0, y0, w, h, colBG)
-		tag = "SPGM CH" + itoa(sh.FFTCh+1)
-		if _, ok := blitSpectrogram(windowOf(sf, x0+1, y0+1, winMetrics(sm, w-2, h-2)), hud.Spect, w-2, h-2); !ok {
-			DrawText(sf, x0+w/2-TextWidth("waiting for data", 1)/2, y0+h/2-4, "waiting for data", colDim, 1)
-		}
-		strokeRect(sf, x0, y0, w, h, colAxis)
-	default:
-		drawMiniScope(sf, f, hud, x0, y0, w, h)
-		if hud.CurOn {
-			for k := range 2 {
-				col := colDim
-				if k == hud.CurSel {
-					col = colTrig
-				}
-				lab := string(rune('A' + k))
-				if f := [2]float64{hud.CurX[k], hud.CurY[k]}[hud.CurType&1]; f < 0 || f > 1 {
-					continue // off the screen
-				}
-				if hud.CurType == 0 {
-					xx := x0 + int(hud.CurX[k]*float64(w-1))
-					vdash(sf, xx, y0+1, y0+h-2, col)
-					DrawText(sf, xx+2, y0+8, lab, col, 1)
-				} else {
-					yy := y0 + int(hud.CurY[k]*float64(h-1))
-					hdash(sf, x0+1, x0+w-2, yy, col)
-					DrawText(sf, x0+w-9, yy+2, lab, col, 1)
-				}
-			}
-		}
-	}
-	fillRect(sf, x0+1, y0+h-11, TextWidth(tag, 1)+5, 10, colBG)
-	DrawText(sf, x0+3, y0+h-10, tag, tagCol, 1)
 }
 
 // drawThumbXY is the X-Y mini view of the X-Y pair (HUD.XYCh).

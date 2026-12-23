@@ -62,7 +62,7 @@ func TestRenderINVSFlipsTrace(t *testing.T) {
 
 	render := func(h HUD) *Image565 {
 		sf := NewImage565(m800)
-		Render(sf, f, h, true)
+		drawTraces(sf, fullPlot, f, h, nil)
 		return sf
 	}
 
@@ -117,7 +117,7 @@ func TestRenderINVSFlipsEnvelope(t *testing.T) {
 		NumChans: 2, Running: true,
 	}
 	sf := NewImage565(m800)
-	Render(sf, f, hud, true)
+	drawTraces(sf, fullPlot, f, hud, nil)
 	lo, hi, ok := traceRows(sf, colC1)
 	if !ok || lo != sampleToY(150) || hi != sampleToY(100) {
 		t.Fatalf("baseline env band [%d,%d] ok=%v, want [%d,%d]",
@@ -126,7 +126,7 @@ func TestRenderINVSFlipsEnvelope(t *testing.T) {
 
 	hud.Ch[0].Inv = true
 	sf = NewImage565(m800)
-	Render(sf, f, hud, true)
+	drawTraces(sf, fullPlot, f, hud, nil)
 	lo, hi, ok = traceRows(sf, colC1)
 	if !ok || lo != sampleToY(255-100) || hi != sampleToY(255-150) {
 		t.Fatalf("inverted env band [%d,%d] ok=%v, want [%d,%d]",

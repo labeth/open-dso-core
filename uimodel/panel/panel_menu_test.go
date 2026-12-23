@@ -13,8 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/sample"
 )
 
-// The sheets' rows drive the instrument as the old menu pages did: the
-// cursors, the decoder, the holdoff, super-res, the roll mode.
+// The sheets' rows drive the instrument: the cursors, the decoder, the holdoff, super-res, the roll mode.
 
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
 func TestCursorRows(t *testing.T) {

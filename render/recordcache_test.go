@@ -133,10 +133,8 @@ func TestRedrawAfterAnyChangeIsAFreshDraw(t *testing.T) {
 		{"time zoom", false, func(s *cacheScene) { s.hud.Zoom = 3 }},
 		{"pan", true, func(s *cacheScene) { s.hud.Zoom, s.hud.ZoomOff = 3, 0.21 }},
 		{"trigger position", false, func(s *cacheScene) { s.hud.TrigPosFrac = 0.3 }},
-		{"a menu beside the plot", false, func(s *cacheScene) { s.hud.UI.Layout.MenuW = 30 }},
-		{"a pane above the plot", false, func(s *cacheScene) { s.hud.UI.Layout.PlotTop = 120 }},
 		{"the decode strip", false, func(s *cacheScene) { s.hud.DecProto, s.hud.DecBaud = 1, 115200 }},
-		{"the instrument frame", false, func(s *cacheScene) { s.hud.UI.Layout.Shell = true }},
+		{"the focus view", false, func(s *cacheScene) { s.hud.UI.Layout.Focus = true }},
 		{"another screen", false, func(s *cacheScene) { s.m = &Metrics1024x600 }},
 	}
 	for _, fine := range []bool{false, true} {
