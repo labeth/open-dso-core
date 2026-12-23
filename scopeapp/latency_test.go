@@ -145,3 +145,62 @@ func TestAnInputEndsTheIdleWait(t *testing.T) {
 		t.Fatalf("with nothing new the wait took %v, want 30 ms", d)
 	}
 }
+
+// pacedEngine holds every capture of env's owner loop for its display, for as
+// long as the loop may (longestPace).
+type pacedEngine struct{ env func() *Env }
+
+// TRLC-LINKS: REQ-DSO-168
+func (pacedEngine) RenderPeriod() time.Duration { return 5 * time.Millisecond }
+
+// TRLC-LINKS: REQ-DSO-168
+func (e pacedEngine) SetDisplayPace(time.Duration) { e.env().cycle.SetDisplayPace(longestPace) }
+
+// TRLC-LINKS: REQ-DSO-168
+func (e pacedEngine) QuietRLock() { e.env().cycle.QuietRLock() }
+
+// TRLC-LINKS: REQ-DSO-168
+func (e pacedEngine) QuietRUnlock() { e.env().cycle.QuietRUnlock() }
+
+// TRLC-LINKS: REQ-DSO-168
+func (pacedEngine) NoteLCDFrame() {}
+
+// A scope stops while its owner loop holds a capture for the display and the
+// display waits for a frame: neither waits for the other, and the stop does
+// not come to its two seconds.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-295
+func TestAStopEndsTheDisplaysHold(t *testing.T) {
+	for range 5 {
+		scr := &shownScreen{canvas: render.NewImage565(&render.Metrics800x480)}
+		ctx, cancel := context.WithCancel(t.Context())
+		envc, done := make(chan *Env, 1), make(chan error, 1)
+		var env *Env
+		ready := make(chan struct{})
+		get := func() *Env { <-ready; return env }
+		go func() {
+			done <- Run(ctx, halfake.New(halfake.Config{}), Options{
+				Logf: t.Logf, Product: "test", Defaults: defaults,
+				Started: func(e *Env) { envc <- e },
+				Display: Display{Open: func() (Screen, error) { return scr, nil }, Engine: pacedEngine{get}},
+			})
+		}()
+		env = <-envc
+		close(ready)
+		waitFor(t, "pictures of a paced scope", func() bool { return len(scr.pictures()) > 5 && paced(env) })
+		start := time.Now()
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d > stopWait*3/4 {
+			t.Errorf("the stop took %v", d)
+		}
+	}
+}
+
+// paced reports that env's owner loop holds its captures for the display.
+// TRLC-LINKS: REQ-DSO-168
+func paced(env *Env) bool {
+	_, display := env.cycle.Pacing()
+	return display > 0
+}
