@@ -12,7 +12,7 @@ import (
 
 // plotArea is the rectangle the waveform views draw in (REQ-DSO-211): the
 // full screen when no UI is laid out, else left of the right column (the
-// 30 px pictogram rail or a menu's F-key column) and below a workspace's
+// rail or a menu's F-key column) and below a workspace's
 // pane. top and bot are the rows ±4 divisions map to.
 type plotArea struct {
 	w, y0, h int // x runs 0..w-1, y y0..y0+h-1

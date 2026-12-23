@@ -109,7 +109,7 @@ type Fact struct {
 
 // Layout tells the renderer how the screen is divided.
 type Layout struct {
-	MenuW            int  // right column: 30 = the pictogram rail, 116 = a menu's F-key column
+	MenuW            int  // the right column's width: the rail's, or a menu's F-key column's
 	PlotTop          int  // first plot row (0 = full height)
 	HideTraces       bool // the plot shows no live traces (sheet, eye diagram)
 	HideBottom       bool // no bottom Vpp/f readouts

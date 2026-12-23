@@ -351,8 +351,7 @@ func UIHUD(v wsview.View) render.HUD {
 func paneLayout(top int) wsview.Layout { return wsview.Layout{MenuW: 30, PlotTop: top} }
 
 // sceneScopeRail pins SCOPE: the full-height trace beside the
-// pictogram rail (SCOPE active, inverted amber), the label after F1, the
-// workspace's name in the top bar and the Adjust tag.
+// rail with SCOPE active, the label after F1 and Adjust's job.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
 func sceneScopeRail() Scene {
 	v := wsview.View{

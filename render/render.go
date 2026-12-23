@@ -117,7 +117,7 @@ type HUD struct {
 	Counter string
 
 	// UI is the task-workspace UI (ADR-TASK-WORKSPACES): the layout, the
-	// pictogram rail, the workspace's pane, a settings sheet or the byte
+	// rail, the workspace's pane, a settings sheet or the byte
 	// picker. The zero View draws no UI over a full-screen plot.
 	UI wsview.View
 
