@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/uimodel/gesture"
 	"github.com/labeth/open-dso-core/uimodel/history"
@@ -226,12 +228,71 @@ func TestHDAListOpensAtTheChosen(t *testing.T) {
 	if len(names) <= hdListLen {
 		t.Fatalf("one page: %v", names)
 	}
-	for _, i := range []int{2, len(names) - 1} {
-		set(t, r.c, hdRowProto, names[i])
+	for name, proto := range map[string]int{"I²C": framecalc.ProtoI2C, "LIN": framecalc.ProtoLIN, "S/PDIF": framecalc.ProtoSPDIF} {
+		if err := rowByID[hdRowProto].set(r.c, proto); err != nil {
+			t.Fatal(err)
+		}
 		r.open(hdDrawBus, 1)
 		r.tap(touchui.TargetsRow[r.row(hdRowProto)])
-		if d := &r.draw().Drawer; d.ID != hdRowProto || d.Page != i/hdListLen+1 || d.Rows[0].On != i%hdListLen+1 {
-			t.Errorf("%s: %s page %d, %d of it chosen", names[i], d.ID, d.Page, d.Rows[0].On)
+		i := slices.Index(names, name)
+		if d := &r.draw().Drawer; i < 0 || d.ID != hdRowProto || d.Page != i/hdListLen+1 || d.Rows[0].On != i%hdListLen+1 {
+			t.Errorf("%s, place %d: %s page %d, %d of it chosen", name, i, d.ID, d.Page, d.Rows[0].On)
 		}
+	}
+}
+
+// A type that cannot run as it was left, or as the scope has it by default, is
+// given what it lacks when it is chosen on the touch screen, and only that.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-417
+func TestHDEveryTriggerTypeCanBeChosen(t *testing.T) {
+	c, m, _ := halRig(t, 4)
+	left := func(typ instrument.TrigType, id, text string) {
+		t.Helper()
+		if err := m.Change(func(s *instrument.State) error { return s.SetTrigParam(typ, id, instrument.ParamValue{Text: text}) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	has := func(typ instrument.TrigType, id string) string {
+		v, err := m.State().TrigParam(typ, id, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Text
+	}
+	left(instrument.TrigEdge, "source", "C3")
+	poor := func() {
+		left(instrument.TrigPattern, "states", "X,X,X,X")
+		left(instrument.TrigDelay, "states", "X,X,X,X")
+		left(instrument.TrigQualified, "source", "C1")
+		left(instrument.TrigQualified, "gate_source", "C1")
+	}
+	poor()
+	for _, typ := range []instrument.TrigType{instrument.TrigPattern, instrument.TrigQualified, instrument.TrigDelay} {
+		if err := c.setTrigType(halTypeBase + int(typ)); err != nil { // the F-key layout leaves it
+			t.Logf("%v: %v", typ, err)
+		}
+	}
+	if has(instrument.TrigPattern, "states") != "X,X,X,X" || has(instrument.TrigQualified, "gate_source") != "C1" {
+		t.Error("the types change without the touch layout")
+	}
+	if _, err := c.EnableHD(HDOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.setTrigType(0)
+	poor()
+	for typ, want := range map[instrument.TrigType][2]string{
+		instrument.TrigPattern: {"states", "X,X,H,X"}, instrument.TrigDelay: {"states", "X,X,H,X"}, instrument.TrigQualified: {"gate_source", "C3"},
+	} {
+		_ = c.setTrigType(0)
+		if err := c.setTrigType(halTypeBase + int(typ)); err != nil {
+			t.Errorf("%v: %v", typ, err)
+		}
+		if got := has(typ, want[0]); got != want[1] {
+			t.Errorf("%v: %s is %q, want %q", typ, want[0], got, want[1])
+		}
+	}
+	left(instrument.TrigPattern, "states", "L,X,X,H")
+	if _ = c.setTrigType(halTypeBase + int(instrument.TrigPattern)); has(instrument.TrigPattern, "states") != "L,X,X,H" {
+		t.Error("a pattern that can run is changed")
 	}
 }

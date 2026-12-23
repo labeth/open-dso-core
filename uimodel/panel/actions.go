@@ -66,7 +66,16 @@ func (c *Controller) setTrigType(v int) error {
 		if !ok {
 			return errors.New("this scope's trigger types are edge, pulse, slope, video and serial")
 		}
-		return e.SetTrigTypeOf(instrument.TrigType(v - halTypeBase))
+		t := instrument.TrigType(v - halTypeBase)
+		if m, ok := c.eng.(interface {
+			Change(fn func(*instrument.State) error) error
+		}); ok && c.hd.Load() != nil {
+			src := clampInt(c.chOf(c.eng.Snapshot().TrigSource), 0, c.nch-1)
+			if err := m.Change(func(s *instrument.State) error { return hdUsable(s, t, src, c.nch) }); err != nil {
+				return err
+			}
+		}
+		return e.SetTrigTypeOf(t)
 	}
 	st := c.eng.Snapshot()
 	if v == trigSerial {
@@ -535,7 +544,13 @@ func (c *Controller) storeRef(i int) error {
 // setMaskMode sets Off, Test or Stop on fail.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-139
 func (c *Controller) setMaskMode(m int) error {
-	c.eng.SetMaskMode(clampInt(m, 0, 2))
+	m = clampInt(m, 0, 2)
+	if m > 0 {
+		c.mu.Lock()
+		c.maskGoOn = m
+		c.mu.Unlock()
+	}
+	c.eng.SetMaskMode(m)
 	c.maskSetMsg("")
 	return nil
 }

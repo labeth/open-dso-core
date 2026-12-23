@@ -5,6 +5,8 @@ package panel
 import (
 	"fmt"
 	"image"
+	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -251,7 +253,11 @@ func TestHDEveryInputInEveryState(t *testing.T) {
 	}
 }
 
-// everyInput is the walk through one workspace.
+// hdWalkOwn is what a workspace's own drawers begin with.
+var hdWalkOwn = map[touchui.Workspace]string{touchui.Bus: hdDrawBus, touchui.FFT: hdDrawFFT, touchui.Measure: hdDrawReadings, touchui.Mask: hdDrawMask}
+
+// everyInput is the walk through one workspace. HD_WALK=all walks every page
+// in every workspace.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-407, REQ-DSO-408, REQ-DSO-417
 func (r *hdHand) everyInput(ws touchui.Workspace) {
 	tried, slow := 0, map[string]bool{}
@@ -280,8 +286,15 @@ func (r *hdHand) everyInput(ws touchui.Workspace) {
 	r.h.focus(true)
 	walk("Focus", true)
 	r.back(&plain)
-	for id, def := range hdDrawerDefs {
-		for p := range max(len(def.pages), (len(r.listOf(id))+hdListLen-1)/hdListLen) {
+	n := 0
+	for _, id := range slices.Sorted(maps.Keys(hdDrawerDefs)) {
+		for p := range max(len(hdDrawerDefs[id].pages), (len(r.listOf(id))+hdListLen-1)/hdListLen) {
+			// The pages that belong to the workspace, and a fourth of the others:
+			// the four beside the scope have each page once more between them.
+			n++
+			if ws != touchui.Scope && !strings.HasPrefix(id, hdWalkOwn[ws]) && n%4 != int(ws)%4 && os.Getenv("HD_WALK") == "" {
+				continue
+			}
 			r.open(id, p+1)
 			walk(fmt.Sprintf("%s page %d", id, p+1), ws == touchui.Scope && p == 0)
 			r.back(&plain)

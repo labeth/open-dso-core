@@ -69,7 +69,7 @@ run(async (t) => {
   await t.until(() => on("display/1/1/view.persist", "On"), "a switch switches on");
   await page.selectOption(at("bus/1/1/bus.protocol") + " select", { label: "UART" });
   await t.until(() => page.evaluate((s) => !!document.querySelector(s), at("bus/3/6/bus.trigger_on") + " button:enabled"), "a protocol chosen from the list lights the rows that need one");
-  await press("tools/1/2/hd.open.cursors", "Open");
+  await press("tools/1/3/hd.open.cursors", "Open");
   await t.until(() => page.evaluate(() => document.activeElement.closest(".td")?.dataset.drawer === "cursors"), "a link goes to its drawer");
   await press("readings.1/1/1/hd.channel", "3");
   await t.until(() => page.evaluate(() => document.activeElement.closest(".td")?.dataset.drawer === "readings.3"), "the readings' channel goes to that channel's");
@@ -96,7 +96,7 @@ run(async (t) => {
   // TRLC-LINKS: REQ-DSO-418
   const boxes = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('#touchList .td:not([data-drawer="undo"]) *')].filter((e) => e.getClientRects().length).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.x * 4), Math.round(b.y * 4 + document.querySelector("#allpane .pb").scrollTop * 4), Math.round(b.width * 4), Math.round(b.height * 4), (e.closest(".tr") || e.closest(".td")).textContent.slice(0, 50)]; })));
   await page.evaluate(() => { document.querySelector("#allpane .pb").scrollTop = 0; });
-  for (const [row, names] of [["display/1/2/sys.skin", ["+", "+", "+", "+"]], ["display/1/3/sys.mode", ["Day", "High contrast", "Dark room", "Night"]]]) {
+  for (const [row, names] of [["display/1/2/sys.skin", ["+", "+", "+", "+"]], ["display/1/3/sys.mode", ["+", "+", "+", "−"]]]) {
     for (const n of names) {
       // TRLC-LINKS: REQ-DSO-418
       const skin = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--c1") + document.documentElement.dataset.skin);

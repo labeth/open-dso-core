@@ -53,6 +53,7 @@ func hdRunScope(t *testing.T, profile, demo []byte) (*panel.Controller, *sample.
 	go func() {
 		ended <- simdemo.Run(ctx, profile, d, simdemo.Options{
 			Version: "test", Started: func(_ *simboard.Board, env *scopeapp.Env) { up <- env },
+			Touch: func(*scopeapp.Env) panel.HDOptions { return panel.HDOptions{} }, // the rows that it alone has
 		})
 	}()
 	var env *scopeapp.Env

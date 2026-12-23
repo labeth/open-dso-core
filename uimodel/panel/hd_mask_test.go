@@ -211,3 +211,21 @@ func TestHDMaskBuildFlow(t *testing.T) {
 		t.Error("Undo brings no band back")
 	}
 }
+
+// A paused mask test goes on as it was: a test that stops when it fails does
+// not become one that goes on.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func TestHDMaskGoesOnAsItWas(t *testing.T) {
+	r := hdMaskHand(t)
+	for _, mode := range []int{engine.MaskStopFail, engine.MaskTest} {
+		if err := r.c.setMaskMode(mode); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []int{0, mode} { // Pause, then Continue
+			r.h.act(hdRowMask, 0)
+			if got := r.c.eng.Snapshot().MaskMode; got != want {
+				t.Errorf("of mode %d: %d, want %d", mode, got, want)
+			}
+		}
+	}
+}

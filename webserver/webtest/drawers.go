@@ -103,7 +103,7 @@ func DrawersCatalogue(t *testing.T, h http.Handler, ui *panel.Controller, states
 		for _, d := range x.screen {
 			for slot := range d.Rows {
 				ct := &d.Rows[slot]
-				if ct.Kind == touchui.More || ct.Kind == touchui.Text && ct.Label == "" {
+				if ct.Kind == touchui.More || ct.Kind == touchui.Heading || ct.Kind == touchui.Text && ct.Label == "" {
 					continue
 				}
 				key := fmt.Sprintf("%s/%d/%d/%s", d.ID, d.Page, slot+1, ct.Row)

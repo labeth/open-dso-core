@@ -227,6 +227,17 @@ func TestHDDrawersOfAWholeScope(t *testing.T) {
 		"reference", "xy", "setups", "system", "bus", "bus.protocol", "bus.layer", "fft", "bode", "sound", "mask", "undo",
 	}
 	walk("at rest", all...)
+	for i, key := range []string{"f2", "f3", "f4", "f5", "f1"} { // each at work: the FFT's drawer has a spectrum
+		for _, down := range []bool{true, false} {
+			ui.Input(hal.InputEvent{Source: hal.FromPanel, Kind: hal.KeyEvent, Key: key, Down: down})
+		}
+		f.Seq++
+		ui.OnFrame(f)
+		walk(fmt.Sprintf("workspace %d", (i+1)%5), all...)
+		if key == "f3" && len(v.FFT.Levels) == 0 {
+			t.Error("the FFT has no spectrum")
+		}
+	}
 	set := func(id string, val int) {
 		if r := ui.SheetSet(id, val, ""); !r.OK {
 			t.Logf("%s %d: %s", id, val, r.Error)

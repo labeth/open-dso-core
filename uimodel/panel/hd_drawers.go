@@ -502,6 +502,7 @@ var hdLabels = map[string]map[string]string{
 	hdRowProto:      {"I2C": "I²C", "Manch": "Manchester", "1553": "MIL-1553", "ARINC": "ARINC 429"},
 	"snd.page":      {"MODULATION": "Modulation", "ENVELOPE": "Envelope", "HARMONICS": "Harmonics", "V/OCT": "V/oct"},
 	"snd.trig_gate": {"TRIG": "Trigger"},
+	hdRowWindow:     {"Rectangular": "Rect."}, // the plot says it in full
 }
 
 // hdCondWords are the words of a time condition.
@@ -534,7 +535,7 @@ var hdWhy = map[string]string{
 	"trig.edge": "The bus is the source", hdRowLevel: "The bus's bytes decide", "acq.sr_show": "Needs Super-resolution on",
 	"acq.sr_gate_start": "Needs Super-resolution on", "acq.sr_gate_end": "Needs Super-resolution on",
 	"bus.strip_format": "Needs a protocol", hdDrawBus + ".match": "Needs a protocol", "bus.trigger_on": "Needs a protocol",
-	rowI2CAddr: "Needs I²C", "bus.receiver": "Needs UART, I²C or SPI", hdRowLayer: "This protocol has no layers",
+	rowI2CAddr: "Needs I²C", "bus.receiver": "Needs UART, I²C or SPI", "bus.stream_value": "Needs On value", hdRowLayer: "This protocol has no layers",
 	rowLayerAddr: "Needs the Address filter", "bus.layer_direction": "Needs the Address filter",
 	"cmp.show_a": "R1 is empty", "cmp.show_b": "R2 is empty", "view.marker": "Needs the FFT",
 	"sys.typeface": "This screen has one typeface",
@@ -755,7 +756,12 @@ func hdActs(s *sv, r *row) []act {
 		if s.st.MaskMode != 0 {
 			return one("pause", "Pause", false, pick(0))
 		}
-		return one("continue", "Continue", !s.st.MaskSet, pick(1))
+		return one("continue", "Continue", !s.st.MaskSet, func(c *Controller) error { // as it was before the pause
+			c.mu.Lock()
+			mode := max(c.maskGoOn, 1)
+			c.mu.Unlock()
+			return r.set(c, mode)
+		})
 	case "cmp.counters":
 		a := r.acts(s)
 		a[0].dim = !s.st.MaskSet

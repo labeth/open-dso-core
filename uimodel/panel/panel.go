@@ -366,6 +366,7 @@ type Controller struct {
 	// envelope from N live frames on the trigger-source channel, dilate by the
 	// selected tolerance preset, install in the engine. All guarded by mu.
 	maskN        int                         // frames per build
+	maskGoOn     int                         // the mask test's last mode but off: what a paused test goes on in
 	setups       SetupMemory                 // SAVE/RECALL slots (nil = unavailable)
 	maskTol      int                         // index into maskTols presets
 	maskBuilding bool                        // a build goroutine is running
