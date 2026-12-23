@@ -68,12 +68,21 @@ var hdRunWords = [...]string{touchui.Stopped: "Stopped", touchui.Running: "Runni
 func (d *HD) runCell(r image.Rectangle) {
 	x, w := r.Min.X, r.Dx()
 	d.runMark(x+20, 16)
-	d.text(x+36, hdLine1, w-38, hdSans12B, d.c(hdFg), hdRunWords[d.runState()])
+	d.text(x+36, hdLine1, w-38, hdSans12B, d.c(hdFg), d.runWord())
 	d.text(x+10, hdLine2, w-12, hdSans10, d.c(hdDim), d.v.Run.Note)
 	if m := &d.v.Mask; d.v.Run.State == touchui.Busy && m.Phase == touchui.MaskBuilding && m.Of > 0 { // how far it is
 		fillRect(d.sf, x+1, r.Max.Y-4, w-1, 3, d.c(hdCtrl))
 		fillRect(d.sf, x+1, r.Max.Y-4, (w-1)*min(max(m.Built, 0), m.Of)/m.Of, 3, d.c(hdFg))
 	}
+}
+
+// runWord is what the run cell says.
+// TRLC-LINKS: REQ-DSO-401
+func (d *HD) runWord() string {
+	if d.v.Run.Word != "" {
+		return d.v.Run.Word
+	}
+	return hdRunWords[d.runState()]
 }
 
 // runState is the run state, one of the four.
@@ -432,6 +441,11 @@ func (d *HD) focusTrigger(r image.Rectangle) {
 		d.value(x, hdLine1, r.Max.X-1-x, &l, d.setting(&v.Level, r.Max.X-1-x, &l))
 	}
 	room := r.Dx() - 10
+	if d.v.State.Print && d.v.Clock != "" { // when it was
+		w := d.width(hdSans10, d.v.Clock)
+		d.right(r.Max.X-6, hdLine2+2, w, hdSans10, d.c(hdDim), d.v.Clock)
+		room -= w + 10
+	}
 	if !d.v.State.Print && d.knobOf(d.v.Time.Div.ID, r.Max.X-17, 38, d.c(hdHead)) {
 		room = r.Dx() - 17 - hdKnobReach - 10
 	}

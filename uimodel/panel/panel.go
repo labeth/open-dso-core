@@ -132,8 +132,9 @@ type Controller struct {
 	touchM atomic.Pointer[render.Metrics]
 	tin    touchIn
 	// hd is the touch layout's controller (EnableHD; nil: another layout).
-	hd   atomic.Pointer[HD]
-	logf func(string, ...any)
+	hdTaken hdTaken // the probes the record on the touch layout was taken with
+	hd      atomic.Pointer[HD]
+	logf    func(string, ...any)
 
 	tdivs   []float64
 	tdivIdx int

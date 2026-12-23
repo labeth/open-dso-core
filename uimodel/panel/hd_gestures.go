@@ -15,233 +15,8 @@ import (
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
 
-// ---- targets ----
-
-// What can be hit, by id. A renderer that lists its own targets
-// (HDOptions.Targets) uses the same ones:
-//
-//	head.0 to head.11       Frame.HeadCells; head.3n and dock cells are Buttons
-//	dock.0 to dock.5        Frame.Cells; a channel's right half is dock.N.read
-//	cut                     the mark "2 div hidden"
-//	bar.less more off       Zoom's bar
-//	errors                  "Errors only" in the packets' header
-//	act.1 act.2 ...         Measure.Actions, Bus.Actions
-//	close                   the cross or the arrow of a drawer
-//	less:N more:N           a Stepper's keys; N is its place in Drawer.Rows, from 1
-//	value:N                 its underlined value, a Grip
-//	pick:N.M                button M of a Choice, or of an Action with options
-//	row:N                   a row that is one button: Switch, Action, Remove, Link
-//	page:N                  the page row, a Grip
-//	done.N undone.N         a step of the Undo drawer, 1 beside the bar
-//	list                    the packets or measurements, a Grip
-//	trace.1 to trace.4      SelectedTrace or Trace
-//	plot                    Plot
-//
-// and the grips by their own (touchui.GripsOf).
-const (
-	hdTargetPlot  = "plot"
-	hdTargetList  = "list"
-	hdTargetCut   = "cut"
-	hdTargetClose = "close"
-	hdTargetErrs  = "errors"
-	hdTargetLess  = "bar.less"
-	hdTargetMore  = "bar.more"
-	hdTargetOff   = "bar.off"
-)
-
-// hdMostSteps is how many steps the Undo drawer shows beside the bar.
-const hdMostSteps = hdDrawerRows - 1
-
 // hdPicks is how many buttons a control may have.
-const hdPicks = hdListLen
-
-// hdIDs are the numbered ids, made once.
-var hdIDs = struct {
-	head                         [touchui.HeadCount]string
-	dock                         [touchui.CellCount]string
-	read, trace                  [maxChans]string
-	less, more, value, row, page [hdDrawerRows]string
-	pick                         [hdDrawerRows][hdPicks]string
-	act                          [4]string
-	done, undone                 [hdMostSteps]string
-}{}
-
-// init makes the ids.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
-func init() {
-	number := func(l []string, before, after string, from int) {
-		for i := range l {
-			l[i] = before + itoa(i+from) + after
-		}
-	}
-	d := &hdIDs
-	number(d.head[:], "head.", "", 0)
-	number(d.dock[:], "dock.", "", 0)
-	number(d.read[:], "dock.", ".read", 0)
-	number(d.trace[:], "trace.", "", 1)
-	number(d.less[:], "less:", "", 1)
-	number(d.more[:], "more:", "", 1)
-	number(d.value[:], "value:", "", 1)
-	number(d.row[:], "row:", "", 1)
-	number(d.page[:], "page:", "", 1)
-	for i := range d.pick {
-		number(d.pick[i][:], "pick:"+itoa(i+1)+".", "", 1)
-	}
-	number(d.act[:], "act.", "", 1)
-	number(d.done[:], "done.", "", 1)
-	number(d.undone[:], "undone.", "", 1)
-}
-
-// hdPlaced adds a target that is somewhere.
-// TRLC-LINKS: REQ-DSO-401
-func hdPlaced(out []gesture.Target, id string, r image.Rectangle, a gesture.Area) []gesture.Target {
-	if r.Empty() {
-		return out
-	}
-	return append(out, gesture.Target{R: r, ID: id, Area: a})
-}
-
-// HDTargets appends to out what can be hit in the picture v with frame f, but
-// for the traces, which only the drawing goroutine knows. It serves until each
-// renderer lists its own, and the tests. It allocates nothing while out has
-// room.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402, REQ-DSO-405, REQ-DSO-416
-func HDTargets(f *touchui.Frame, v *touchui.View, out []gesture.Target) []gesture.Target {
-	if v.State.Print {
-		return out
-	}
-	d := &hdIDs
-	for i, r := range f.HeadCells {
-		out = hdPlaced(out, d.head[i], r, gesture.Button)
-	}
-	for i, r := range f.Cells {
-		if i < maxChans && !v.State.Focus && r.Dx() >= 2*touchTargetPx {
-			mid := (r.Min.X + r.Max.X) / 2
-			out = hdPlaced(out, d.read[i], image.Rect(mid, r.Min.Y, r.Max.X, r.Max.Y), gesture.Button)
-			r.Max.X = mid
-		}
-		out = hdPlaced(out, d.dock[i], r, gesture.Button)
-	}
-	var room [16]touchui.Grip
-	grips := touchui.GripsOf(f, v, room[:0])
-	out = hdPlaced(out, hdTargetCut, touchui.CutMark(f, grips), gesture.Button)
-	for i := range grips {
-		out = hdPlaced(out, grips[i].ID, grips[i].R, gesture.Grip)
-	}
-	if v.State.Zoom && !f.Bar.Empty() {
-		b, x := f.Bar, (f.Bar.Min.X+f.Bar.Max.X)/2
-		out = hdPlaced(out, hdTargetLess, image.Rect(x-160, b.Min.Y, x-100, b.Max.Y), gesture.Button)
-		out = hdPlaced(out, hdTargetMore, image.Rect(x, b.Min.Y, x+60, b.Max.Y), gesture.Button)
-		out = hdPlaced(out, hdTargetOff, image.Rect(x+80, b.Min.Y, x+160, b.Max.Y), gesture.Button)
-	}
-	if l := f.List; !l.Empty() {
-		head := image.Rect(l.Min.X, l.Min.Y, l.Max.X, l.Min.Y+hdListHead)
-		if v.State.Workspace == touchui.Bus {
-			out = hdPlaced(out, hdTargetErrs, image.Rect(head.Min.X, head.Min.Y, head.Min.X+140, head.Max.Y), gesture.Button)
-		}
-		for i := range min(len(v.Measure.Actions), 2) {
-			x := head.Max.X - 140*(2-i)
-			out = hdPlaced(out, d.act[i], image.Rect(x, head.Min.Y, x+140, head.Max.Y), gesture.Button)
-		}
-		out = hdPlaced(out, hdTargetList, image.Rect(l.Min.X, head.Max.Y, l.Max.X, l.Max.Y), gesture.Grip)
-	}
-	if v.State.Drawer && !f.Drawer.Empty() {
-		out = hdDrawerTargets(f.Drawer, v, out)
-	}
-	return append(out, gesture.Target{R: f.Plot, ID: hdTargetPlot, Area: gesture.Plot})
-}
-
-// touchTargetPx is the least side of a target in the touch layout.
-const touchTargetPx = 47
-
-// hdDrawerTargets appends the open drawer's controls, each row of the full
-// width.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
-func hdDrawerTargets(r image.Rectangle, v *touchui.View, out []gesture.Target) []gesture.Target {
-	d := &hdIDs
-	out = hdPlaced(out, hdTargetClose, image.Rect(r.Min.X, r.Min.Y, r.Min.X+touchui.DrawerRowH, r.Min.Y+touchui.DrawerTitleH), gesture.Button)
-	at := func(y int) image.Rectangle {
-		top := r.Min.Y + touchui.DrawerTitleH + y*touchui.DrawerRowH
-		return image.Rect(r.Min.X, top, r.Max.X, top+touchui.DrawerRowH)
-	}
-	if v.Drawer.ID == hdDrawUndo {
-		up := min(len(v.Undo.Undone), (hdDrawerRows-1)/2) // the bar is a row too
-		for i := range up {
-			out = hdPlaced(out, d.undone[i], at(up-1-i), gesture.Button)
-		}
-		for i := range min(len(v.Undo.Done), hdDrawerRows-1-up) {
-			out = hdPlaced(out, d.done[i], at(up+1+i), gesture.Button)
-		}
-		return out
-	}
-	y := 0
-	for i := range v.Drawer.Rows {
-		if i >= hdDrawerRows {
-			break
-		}
-		ct := &v.Drawer.Rows[i]
-		b := at(y)
-		y += ct.Height()
-		switch ct.Kind {
-		case touchui.Stepper:
-			key := touchui.DrawerRowH
-			out = hdPlaced(out, d.less[i], image.Rect(b.Min.X, b.Min.Y, b.Min.X+key, b.Max.Y), gesture.Button)
-			out = hdPlaced(out, d.value[i], image.Rect(b.Min.X+key, b.Min.Y, b.Max.X-key, b.Max.Y), gesture.Grip)
-			out = hdPlaced(out, d.more[i], image.Rect(b.Max.X-key, b.Min.Y, b.Max.X, b.Max.Y), gesture.Button)
-		case touchui.More:
-			out = hdPlaced(out, d.page[i], b, gesture.Grip)
-		case touchui.Choice, touchui.Action, touchui.Remove:
-			n := min(len(ct.Options), hdPicks)
-			if n == 0 {
-				out = hdPlaced(out, d.row[i], b, gesture.Button)
-			}
-			cols := choose(ct.Height() > 1, 2, max(n, 1))
-			for k := range n {
-				w := b.Dx() / cols
-				p := image.Rect(b.Min.X+k%cols*w, b.Min.Y+k/cols*touchui.DrawerRowH, b.Min.X+(k%cols+1)*w, b.Min.Y+(k/cols+1)*touchui.DrawerRowH)
-				out = hdPlaced(out, d.pick[i][k], p, gesture.Button)
-			}
-		case touchui.Switch, touchui.Link:
-			out = hdPlaced(out, d.row[i], b, gesture.Button)
-		case touchui.Gauge, touchui.Text: // nothing to touch
-		}
-	}
-	return out
-}
-
-// The rows of a list below its header.
-const (
-	hdListHead   = 48
-	hdPacketH    = 42
-	hdPacketTall = 58 // the chosen one
-	hdMeasureH   = 40
-	hdMeasTall   = 48
-)
-
-// HDListRow is the row of the packets' or measurements' list at a place, from
-// 1, 0 none. The chosen row stands as near the middle as the list's ends let
-// it, so that the rows need no scrolling of their own.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
-func HDListRow(f *touchui.Frame, v *touchui.View, at image.Point) int {
-	n, chosen, low, tall := len(v.Bus.Rows), v.Bus.Chosen, hdPacketH, hdPacketTall
-	if v.State.Workspace == touchui.Measure {
-		n, chosen, low, tall = len(v.Measure.Rows), v.Measure.Chosen, hdMeasureH, hdMeasTall
-	}
-	y := at.Y - f.List.Min.Y - hdListHead
-	if !at.In(f.List) || y < 0 || n == 0 {
-		return 0
-	}
-	fit := 1 + max(0, f.List.Dy()-hdListHead-tall)/low
-	i := clampInt(max(chosen, 1)-1-fit/2, 0, max(0, n-fit))
-	for ; i < n; i++ {
-		h := choose(i+1 == chosen, tall, low)
-		if y < h {
-			return i + 1
-		}
-		y -= h
-	}
-	return 0
-}
+const hdPicks = touchui.MostPicks
 
 // ---- the picture on the screen ----
 
@@ -272,6 +47,7 @@ type hdScreen struct {
 	invert   [maxChans]bool
 	selected int
 	act      string // what a tap on the notice runs
+	notice   bool   // one stands
 	rowAt    []hdListPlace
 	steps    uint64 // which list of steps it shows
 }
@@ -286,11 +62,6 @@ type hdListPlace struct {
 func (s *hdScreen) fill(h *HD, v *touchui.View) {
 	s.state, s.frame = v.State, touchui.LayoutOf(v.State)
 	s.grips = touchui.GripsOf(&s.frame, v, s.grips[:0])
-	if h.opt.Targets != nil {
-		s.targets = h.opt.Targets(&s.frame, v, s.targets[:0])
-	} else {
-		s.targets = h.traces(v, &s.frame, HDTargets(&s.frame, v, s.targets[:0]))
-	}
 	s.drawer, s.page = v.Drawer.ID, v.Drawer.Page
 	s.rows = [hdDrawerRows]hdSeenRow{}
 	for i := range v.Drawer.Rows {
@@ -299,6 +70,7 @@ func (s *hdScreen) fill(h *HD, v *touchui.View) {
 		}
 	}
 	s.at, s.window, s.zoomed, s.selected, s.act = v.Trigger.At, v.Window, v.Zoomed, v.Selected, v.Notice.Act
+	s.notice = v.Notice.ID != ""
 	for ch := range v.Channels {
 		c := &v.Channels[ch]
 		s.scale[ch], s.ground[ch], s.invert[ch] = c.Scale.V, c.Ground, c.Invert
@@ -311,20 +83,20 @@ func (s *hdScreen) fill(h *HD, v *touchui.View) {
 		}
 	}
 	s.rowAt, s.listed = s.rowAt[:0], s.listed[:0]
-	s.list(h, v)
+	s.list(v)
 }
 
 // list notes which row of a list stands where.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
-func (s *hdScreen) list(h *HD, v *touchui.View) {
+func (s *hdScreen) list(v *touchui.View) {
 	l := s.frame.List
 	if l.Empty() {
 		return
 	}
 	mid := (l.Min.X + l.Max.X) / 2
 	last := 0
-	for y := l.Min.Y + hdListHead; y < l.Max.Y; y++ {
-		n := h.opt.ListRow(&s.frame, v, image.Pt(mid, y))
+	for y := l.Min.Y + touchui.ListHeadH; y < l.Max.Y; y++ {
+		n := touchui.ListRow(&s.frame, v, image.Pt(mid, y))
 		if n < 1 || n > max(len(v.Bus.Rows), len(v.Measure.Rows)) {
 			last = 0
 			continue
@@ -365,42 +137,6 @@ func (s *hdScreen) copy(from *hdScreen) {
 	s.listed, s.rowAt = append(s.listed, from.listed...), append(s.rowAt, from.rowAt...)
 }
 
-// The boxes about a trace: so many columns of the record's miniature in one,
-// and so much room above and below for a finger.
-const (
-	hdTraceCols = 4
-	hdTraceRoom = 20
-)
-
-// traces appends the boxes round the traces of the channels that are on, from
-// their miniatures (the drawing goroutine's).
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-416
-func (h *HD) traces(v *touchui.View, f *touchui.Frame, out []gesture.Target) []gesture.Target {
-	if v.State.Workspace == touchui.FFT || v.State.Print || f.Plot.Empty() {
-		return out
-	}
-	win := v.Window
-	if v.State.Zoom {
-		win = v.Zoomed
-	}
-	for ch := range v.Channels {
-		k := &h.draw.cache.chans[ch].strip
-		if !v.State.On[ch] || !k.On {
-			continue
-		}
-		area := choose(ch == v.Selected, gesture.SelectedTrace, gesture.Trace)
-		for i := 0; i < touchui.StripCols; i += hdTraceCols {
-			lo, hi := slices.Min(k.Low[i:i+hdTraceCols]), slices.Max(k.High[i:i+hdTraceCols])
-			r := image.Rect(
-				f.TimeX(float64(i)/touchui.StripCols, win), f.LevelY(float64(hi))-hdTraceRoom,
-				f.TimeX(float64(i+hdTraceCols)/touchui.StripCols, win), f.LevelY(float64(lo))+hdTraceRoom,
-			)
-			out = hdPlaced(out, hdIDs.trace[ch], r.Intersect(f.Plot), area)
-		}
-	}
-	return out
-}
-
 // ---- events ----
 
 // hdPress is what a finger found when it landed on a button.
@@ -415,6 +151,9 @@ type hdPress struct {
 // play acts on the recogniser's events.
 // TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (h *HD) play() {
+	if len(h.events) > 0 {
+		h.changes.Add(1)
+	}
 	for i := range h.events {
 		e := &h.events[i]
 		switch e.Kind {
@@ -534,16 +273,20 @@ func (h *HD) tap(e *gesture.Event) {
 		h.tapRow(verb, n, k, &p)
 		return
 	}
-	if n, ok := hdNth(id, "head."); ok {
+	if n := slices.Index(touchui.TargetsHead[:], id); n >= 0 {
 		h.tapHead(n)
 		return
 	}
-	if n, ok := hdNth(strings.TrimSuffix(id, ".read"), "dock."); ok {
-		h.tapDock(n, strings.HasSuffix(id, ".read"))
+	if n := slices.Index(touchui.TargetsDock[:], id); n >= 0 {
+		h.tapDock(n, false)
+		return
+	}
+	if n := slices.Index(touchui.TargetsReadings[:], id); n >= 0 {
+		h.tapDock(n, true)
 		return
 	}
 	for ch := range maxChans {
-		if id == hdIDs.trace[ch] || id == hdGroundIDs[ch] {
+		if id == touchui.TargetsTrace[ch] || id == touchui.TargetsGround[ch] {
 			h.tapTrace(ch)
 			return
 		}
@@ -569,30 +312,33 @@ func (h *HD) tap(e *gesture.Event) {
 	h.tapPlace(id, e)
 }
 
-// hdGroundIDs are the grips of the channels' grounds.
-var hdGroundIDs = [maxChans]string{"ground.1", "ground.2", "ground.3", "ground.4"}
-
 // tapPlace runs a target that has no number.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-402, REQ-DSO-405
 func (h *HD) tapPlace(id string, e *gesture.Event) {
 	switch id {
-	case hdTargetPlot:
+	case touchui.TargetPlot:
 		h.say(HDChange, "Tap twice for Focus", "or hold it for Tools here")
-	case hdTargetList:
+	case touchui.TargetList:
 		h.tapList(e.At.Y)
-	case hdTargetCut:
+	case touchui.TargetCut:
 		h.u.Panned = !h.u.Panned
-	case hdTargetClose:
+	case touchui.TargetClose:
 		h.closeDrawer()
-	case hdTargetErrs:
+	case touchui.TargetErrors:
 		h.u.ErrorsOnly = !h.u.ErrorsOnly
 		h.say(HDChange, "Packets", choose(h.u.ErrorsOnly, "Errors only", "All"))
-	case hdTargetLess:
+	case touchui.TargetLess:
 		h.zoomBy(-1)
-	case hdTargetMore:
+	case touchui.TargetMore:
 		h.zoomBy(1)
-	case hdTargetOff:
+	case touchui.TargetOff:
 		h.setRow(rowByID[hdRowZoom], 1)
+	case touchui.TargetNotice:
+		h.tapNotice()
+	case touchui.TargetFirst:
+		h.autoSetup()
+	case hdDrawMath, hdRefIDs[0], hdRefIDs[1]: // the tag at its zero
+		h.resultOf(id)
 	case touchui.GripDivider:
 		h.say(HDChange, "Drag it up or down", "More trace or more list")
 	case touchui.GripZoomFrom, touchui.GripZoomTo, touchui.GripZoomWindow:
@@ -625,10 +371,6 @@ func (h *HD) tapHead(n int) {
 		}
 		h.toggle(choose(n == touchui.HeadTrigger, hdDrawTrigger, hdDrawTime))
 	case touchui.HeadMemory:
-		if act := h.scr.act; act != "" && h.u.notice.live(h.c.now()) && h.u.notice.act == act {
-			h.offered(act)
-			return
-		}
 		h.toggle(hdDrawAcquire)
 	case touchui.HeadUndo:
 		h.undo()
@@ -639,6 +381,20 @@ func (h *HD) tapHead(n int) {
 	default:
 		h.tab(touchui.Workspace(clampInt(n, 0, int(touchui.Mask)))) //nolint:gosec // G115: one of five
 	}
+}
+
+// tapNotice runs what the notice offers; one that only reports goes away, and
+// the memory cell is back.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-417
+func (h *HD) tapNotice() {
+	if act := h.scr.act; act != "" && h.u.notice.live(h.c.now()) && h.u.notice.act == act {
+		h.offered(act)
+		return
+	}
+	h.u.notice = hdNotice{}
+	h.c.mu.Lock()
+	h.c.ui.notice = ""
+	h.c.mu.Unlock()
 }
 
 // tapDock runs a cell of the dock.
@@ -672,7 +428,12 @@ var hdResultDrawers = map[string]string{
 // result opens the drawer of the extra cell's result.
 // TRLC-LINKS: REQ-DSO-401
 func (h *HD) result() {
-	id := h.look().Extra.ID
+	h.resultOf(h.look().Extra.ID)
+}
+
+// resultOf opens the drawer of the result id.
+// TRLC-LINKS: REQ-DSO-401
+func (h *HD) resultOf(id string) {
 	if id == hdRefIDs[0] || id == hdRefIDs[1] {
 		h.u.Reference = b2ic(id == hdRefIDs[1])
 	}
@@ -766,20 +527,20 @@ func (h *HD) reading(ch, p int, on bool) {
 // TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (h *HD) hold(e *gesture.Event) {
 	switch id := e.Target; id {
-	case hdIDs.head[touchui.HeadUndo]:
+	case touchui.TargetUndo:
 		h.pressed(id)
 		h.toggle(hdDrawUndo)
 		return
-	case hdIDs.dock[touchui.CellExtra]:
+	case touchui.TargetExtra:
 		h.pressed(id)
 		h.nextResult()
 		return
-	case hdTargetPlot:
+	case touchui.TargetPlot:
 		h.holdPlot(e.At)
 		return
 	default:
 		for ch := range maxChans {
-			if id == hdIDs.trace[ch] {
+			if id == touchui.TargetsTrace[ch] {
 				h.holdPlot(e.At)
 				return
 			}

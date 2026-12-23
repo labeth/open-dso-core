@@ -59,13 +59,16 @@ type HDState struct {
 
 	History history.History // nil: nothing to undo
 
-	notice hdNotice
-	cache  hdCache
-	fill   hdFill
+	notice  hdNotice
+	lit     string // the target under a finger
+	dragged hdDragged
+	cache   hdCache
+	fill    hdFill
 }
 
 // hdFill is one filling of the view: what it reads and what it fills.
 type hdFill struct {
+	probe   [maxChans]float64 // what the record was taken with
 	c       *Controller
 	s       *sv
 	u       *HDState
@@ -89,6 +92,8 @@ type hdCache struct {
 	chans     [maxChans]hdChan
 	couple    []uint8
 	math      hdMath
+	ghost     hdGhost
+	signal    bool // one was seen since the start
 	refs      [2][maxChans]hdRefLines
 	opts      map[string]*hdOpts
 	acts      map[string]*hdOpts
@@ -255,6 +260,9 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 	h.optsKey = hdOptsKeyOf(s)
 	h.record()
 	v.Skin, v.Typeface = clampInt(s.skin, 0, len(design.Skins)-1), clampInt(s.typeface, 0, len(design.Typefaces)-1)
+	if t := s.now; u.Print && t.Year() >= hdKnownYear {
+		v.Clock = t.Format("2006-01-02 15:04")
+	}
 	if s.persist {
 		v.Persist = hdPersistFor
 	}
@@ -263,11 +271,13 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 	h.trigger()
 	h.time()
 	h.window()
-	v.Selected = h.selected()
+	v.Selected, v.Lit = h.selected(), u.lit
 	for ch := range s.nch {
 		h.dockChannel(ch)
 	}
+	v.State.Old = h.old()
 	h.memory()
+	h.dragged()
 	h.lines()
 	h.cursors()
 	h.analysis()
@@ -276,6 +286,7 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 	h.knobs()
 	h.notice()
 	h.undo()
+	h.firstRun()
 }
 
 // analysis fills what stands on OnFrame's analysis under one lock: the
@@ -305,6 +316,7 @@ func (h *hdFill) record() {
 	}
 	h.f, h.g, h.key = f, hdFrameGeom(f), keyOf(f)
 	h.v.Seq = f.Seq
+	h.probe = h.c.hdTaken.of(f, &h.s.probe)
 }
 
 // state fills what the layout depends on, Extra aside; State.On is set here
@@ -371,7 +383,7 @@ func (h *hdFill) run() {
 		case h.f.Status.Triggered:
 			r.Note = "Triggered"
 		default:
-			r.Note = "Not triggered"
+			r.Note = "No trigger"
 		}
 	}
 }
@@ -384,7 +396,7 @@ func (h *hdFill) busy(r *touchui.Run) bool {
 	case s.ui.busDetecting:
 		r.Note = "Looking for the bus"
 	case s.autoBusy:
-		r.Note = "Auto setup"
+		r.Word, r.Note = "Auto setup", "Tap to stop"
 	case s.ui.busy != "":
 		r.Note = s.ui.busy
 	case s.st.Busy != "" && s.st.BusyMs >= hdBusyAfter:
@@ -515,6 +527,8 @@ func (h *hdFill) window() {
 		return
 	}
 	v.Factor = h.settingOf(hdRowZoom)
+	v.Time.Zoomed = v.Time.Div
+	v.Time.Zoomed.ID, v.Time.Zoomed.V = "time.zoomed", v.Time.Div.V/float64(max(z, 1))
 	if h.f != nil {
 		v.Zoomed = h.windowNow()
 	}
@@ -587,7 +601,10 @@ func (h *hdFill) dockChannel(ch int) {
 	k := &h.v.Channels[ch]
 	k.Scale, k.Position, k.Ground = h.settingOf(hdVdivIDs[ch]), h.settingOf(hdOffsetIDs[ch]), h.ground(ch)
 	k.Coupling, k.Probe = h.coupling(ch), join(itoa(int(s.probe[ch]+.5)), hdTimes)
-	k.Invert = s.hasInv && s.inv[ch]
+	k.Invert, k.Probed = s.hasInv && s.inv[ch], h.probed(ch)
+	if s.hasBWL && s.bwl[ch] {
+		k.Limit = "20M"
+	}
 	for i, p := range h.places(ch) {
 		k.Readings[i] = h.reading(ch, p)
 	}
@@ -643,7 +660,7 @@ func (h *hdFill) lines() {
 		win = v.Zoomed
 	}
 	if s.mathMode != 0 {
-		l := touchui.Line{ID: hdDrawMath, Colour: hdDrawMath, Window: win}
+		l := touchui.Line{ID: hdDrawMath, Badge: "M", Colour: hdDrawMath, Window: win}
 		if m := h.maths(win); m.ok {
 			l.Low, l.High = m.low, m.high
 		}
@@ -656,7 +673,7 @@ func (h *hdFill) lines() {
 		if !r.has || !h.isOn(hdRefIDs[i]) {
 			continue
 		}
-		span := v.Window
+		span, badge := v.Window, hdRefBadges[i]
 		if h.f != nil && h.g.sampleS > 0 && r.tdiv > 0 {
 			w := h.part(10 * r.tdiv / h.g.sampleS)
 			span[0] = v.Trigger.At - r.posFrac*w
@@ -667,8 +684,9 @@ func (h *hdFill) lines() {
 				continue
 			}
 			v.Lines = append(v.Lines, touchui.Line{
-				ID: hdRefIDs[i], Colour: hdRefColours[i], Dashed: true, Ground: h.ground(ch), Window: span, Low: h.refPoints(i, ch, r),
+				ID: hdRefIDs[i], Badge: badge, Colour: hdRefColours[i], Dashed: true, Ground: h.ground(ch), Window: span, Low: h.refPoints(i, ch, r),
 			})
+			badge = "" // one tag a reference, at its first channel's zero
 		}
 	}
 }
@@ -1431,12 +1449,12 @@ func (h *hdFill) extraMask(x *touchui.Extra) {
 			x.Word = "No captures yet"
 		}
 	}
-	x.ID, x.Badge, x.Title, x.Colour = "mask", hdBadges[m.Channel], "Mask", hdChanTokens[m.Channel]
+	x.ID, x.Badge, x.Title, x.Colour = "mask", hdBadges[m.Channel], "Mask test", hdChanTokens[m.Channel]
 	if m.Phase == touchui.MaskBuilding {
 		return
 	}
-	x.Values[0] = touchui.Labelled{Label: "Tested", Value: h.difference("mask.tested", float64(m.Tested), "", "")}
-	x.Values[1] = touchui.Labelled{Label: "Failed", Value: h.difference("mask.failed", float64(m.Failed), "", "")}
+	x.Values[0] = touchui.Labelled{Label: "Failures", Value: h.difference("mask.failed", float64(m.Failed), "", "")}
+	x.Values[1] = touchui.Labelled{Label: "Passes", Value: h.difference("mask.passed", float64(m.Tested-m.Failed), "", "")}
 	x.Values[0].Value.Digits, x.Values[1].Value.Digits = hdDigitsCount, hdDigitsCount
 }
 

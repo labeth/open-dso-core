@@ -7,6 +7,7 @@ import (
 	"image"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -33,12 +34,9 @@ import (
 type HDOptions struct {
 	Board touchui.Board // what the unit check has shown; not checked is false
 	Fit   touchui.DrawerFit
-	// Targets lists what can be hit in the picture, as the renderer drew it, by
-	// the ids of HDTargets. nil: HDTargets.
-	Targets func(f *touchui.Frame, v *touchui.View, out []gesture.Target) []gesture.Target
-	// ListRow is the row of the packets' or measurements' list at a place, from
-	// 1; 0 none. nil: HDListRow.
-	ListRow func(f *touchui.Frame, v *touchui.View, at image.Point) int
+	// Contacts are the board's fingers; nil: they come as touch events
+	// (hal.TouchEvent), which have no time of their own.
+	Contacts gesture.Source
 }
 
 // HD is the touch layout's controller.
@@ -69,7 +67,11 @@ type HD struct {
 	steps    uint64 // counts the changes of hist
 	saved    chan hdSavedAs
 	savedNow bool
-	swallow  [10]bool // the fingers that woke the screen
+	swallow  [hdFingers]bool            // the fingers that woke the screen
+	down     [hdFingers]gesture.Contact // the fingers of opt.Contacts, their last reports
+	told     time.Time                  // the latest time the recogniser was told
+	taken    [32]gesture.Contact
+	dragNo   uint64 // counts the drags
 
 	mu       sync.Mutex
 	pub      HDState // what the drawing goroutine takes from u
@@ -77,13 +79,16 @@ type HD struct {
 	shown    hdScreen
 	shownN   uint64
 
+	changes atomic.Uint64
+
 	// the drawing goroutine's
 	draw      HDState
 	drawSteps hdSteps
 	next      hdScreen
 
-	printMu sync.Mutex // PrintView's
-	print   HDState
+	printMu    sync.Mutex // copyView's
+	print      HDState
+	printSteps hdSteps
 }
 
 // hdStop is a drawer and its page.
@@ -160,9 +165,6 @@ func (c *Controller) EnableHD(opt HDOptions) (*HD, error) {
 	if !ok {
 		return nil, errNoHD
 	}
-	if opt.ListRow == nil {
-		opt.ListRow = HDListRow
-	}
 	h := &HD{
 		c: c, eng: e, opt: opt, rec: gesture.New(), hist: history.New(), events: make([]gesture.Event, 0, 32),
 		saved: make(chan hdSavedAs, 1),
@@ -194,7 +196,8 @@ func (h *HD) shell(s *sv) wsview.View {
 // ---- the picture ----
 
 // View fills v for record f, which the caller holds. It belongs to the
-// goroutine that draws.
+// goroutine that draws, which then draws v and calls Shown with what can be hit
+// in it: a finger is always on the picture that is on the screen.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 func (h *HD) View(v *touchui.View, f *sample.Frame) {
 	h.mu.Lock()
@@ -205,6 +208,13 @@ func (h *HD) View(v *touchui.View, f *sample.Frame) {
 	h.c.HDView(v, &h.draw)
 	h.next.fill(h, v)
 	h.draw.Frame = nil
+}
+
+// Shown says that the picture of the last View is on the screen and what can be
+// hit there, by touchui's ids; targets is copied.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-416
+func (h *HD) Shown(targets []gesture.Target) {
+	h.next.targets = append(h.next.targets[:0], targets...)
 	h.mu.Lock()
 	h.shown, h.next = h.next, h.shown
 	h.shownN++
@@ -215,13 +225,27 @@ func (h *HD) View(v *touchui.View, f *sample.Frame) {
 // PrintView fills v for the picture that is saved, which has no key and no
 // target. Any goroutine may call it that holds f.
 // TRLC-LINKS: REQ-DSO-401
-func (h *HD) PrintView(v *touchui.View, f *sample.Frame) {
+func (h *HD) PrintView(v *touchui.View, f *sample.Frame) { h.copyView(v, f, true) }
+
+// MirrorView fills v for a copy of what is on the screen, as a page or a remote
+// asks for it: with drawers, keys and the notice. Any goroutine may call it that
+// holds f.
+// TRLC-LINKS: REQ-DSO-401
+func (h *HD) MirrorView(v *touchui.View, f *sample.Frame) { h.copyView(v, f, false) }
+
+// copyView fills v without touching the picture on the screen.
+// TRLC-LINKS: REQ-DSO-401
+func (h *HD) copyView(v *touchui.View, f *sample.Frame, printed bool) {
 	h.printMu.Lock()
 	defer h.printMu.Unlock()
 	h.mu.Lock()
 	hdCopyState(&h.print, &h.pub)
+	h.printSteps.take(h.pubSteps.n, h.pubSteps.done, h.pubSteps.undone)
 	h.mu.Unlock()
-	h.print.Frame, h.print.History, h.print.Print, h.print.notice = f, nil, true, hdNotice{}
+	h.print.Frame, h.print.History, h.print.Print = f, &h.printSteps, printed
+	if printed {
+		h.print.notice = hdNotice{}
+	}
 	h.c.HDView(v, &h.print)
 	h.print.Frame = nil
 }
@@ -234,12 +258,19 @@ func hdCopyState(to, from *HDState) {
 	to.Drawer, to.Page, to.Adjust, to.Split = from.Drawer, from.Page, from.Adjust, from.Split
 	to.Focus, to.Print, to.Panned, to.Locked, to.Selected = from.Focus, from.Print, from.Panned, from.Locked, from.Selected
 	to.Result, to.Reference, to.Measure, to.ErrorsOnly, to.Places = from.Result, from.Reference, from.Measure, from.ErrorsOnly, from.Places
-	to.notice = from.notice
+	to.notice, to.lit, to.dragged = from.notice, from.lit, from.dragged
 }
+
+// Changes is another number after each key, knob, gesture and page switch: the
+// one who draws need not wait for its next picture. What changes by itself, or
+// from a page's setting, is not counted. Any goroutine may ask.
+// TRLC-LINKS: REQ-DSO-401
+func (h *HD) Changes() uint64 { return h.changes.Load() }
 
 // publish gives the drawing goroutine what is open now.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
 func (h *HD) publish() {
+	h.u.lit, h.u.dragged = h.Lit(), h.dragSeen()
 	h.mu.Lock()
 	hdCopyState(&h.pub, &h.u)
 	done, undone := h.hist.Steps()
@@ -305,6 +336,7 @@ func (h *HD) Input(ev hal.InputEvent) {
 // done ends an input that may have changed something.
 // TRLC-LINKS: REQ-DSO-401
 func (h *HD) done() {
+	h.changes.Add(1)
 	h.settle()
 	h.c.afterInput()
 	h.publish()
@@ -313,27 +345,105 @@ func (h *HD) done() {
 // touch gives a finger's report to the recogniser and acts on what it means.
 // TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
 func (h *HD) touch(ev hal.InputEvent, now time.Time) {
-	if ev.Contact < 0 || ev.Contact >= len(h.swallow) {
+	h.contact(gesture.Contact{
+		ID: ev.Contact, At: image.Pt(ev.TouchX, ev.TouchY), Down: ev.Down, Began: ev.Down && ev.Gesture != hal.TouchMove, T: now,
+	}, ev.Source != hal.FromRemote)
+}
+
+// hdFingers is how many fingers are followed.
+const hdFingers = 10
+
+// contact gives a report of a finger to the recogniser and acts on what it
+// means; own: it is on the scope's own glass.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
+func (h *HD) contact(ct gesture.Contact, own bool) {
+	if ct.ID < 0 || ct.ID >= len(h.swallow) {
 		return
 	}
-	began := ev.Down && ev.Gesture != hal.TouchMove
-	if woke := h.c.noteInput(ev.Source != hal.FromRemote); began {
-		h.swallow[ev.Contact] = woke
+	if woke := h.c.noteInput(own); ct.Began {
+		h.swallow[ct.ID] = woke
 		if woke {
 			return // the recogniser counts the finger, whose landing it never saw
 		}
 		h.u.Input()
 	}
 	if h.u.Locked {
-		if began {
+		if ct.Began {
 			h.say(HDRefusal, "Touch is locked", "Press Touch or Menu")
 		}
 		return
 	}
 	h.sync()
-	h.events = h.rec.Contact(gesture.Contact{
-		ID: ev.Contact, At: image.Pt(ev.TouchX, ev.TouchY), Down: ev.Down, Began: began, T: now,
-	}, h.scr.targets, h.events[:0])
+	h.events = h.rec.Contact(ct, h.scr.targets, h.events[:0])
+	h.play()
+}
+
+// hdContacts wakes when the board has news of fingers; nil without a source.
+// TRLC-LINKS: REQ-DSO-405
+func (c *Controller) hdContacts() <-chan struct{} {
+	h := c.hd.Load()
+	if h == nil || h.opt.Contacts == nil {
+		return nil
+	}
+	return h.opt.Contacts.Wake()
+}
+
+// takeContacts acts on the contacts that wait.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
+func (h *HD) takeContacts() {
+	for h.opt.Contacts != nil {
+		n, reset := h.opt.Contacts.Take(h.taken[:])
+		if reset { // at the last time told, not now: what comes next is older
+			h.down = [hdFingers]gesture.Contact{}
+			h.events = h.rec.Reset(h.told, h.events[:0])
+			h.play()
+		}
+		for _, ct := range h.taken[:n] {
+			if ct.T.After(h.told) {
+				h.told = ct.T
+			}
+			if ct.ID >= 0 && ct.ID < hdFingers {
+				h.down[ct.ID] = ct
+			}
+			h.contact(ct, true)
+		}
+		if n > 0 || reset {
+			h.settle()
+			h.publish()
+		}
+		if n == 0 {
+			return
+		}
+	}
+}
+
+// hdSay is after how long a finger of opt.Contacts that rests is reported
+// again: the source tells of every end, so that its silence means rest, and the
+// recogniser must not give the finger up.
+const hdSay = 2 * time.Second
+
+// tellTime tells the recogniser the time. With a source of contacts, whose times
+// are older than now, what waits goes first, and with no finger down it is not
+// told: a tap that comes late would else end at the time it began.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
+func (h *HD) tellTime(now time.Time) {
+	if h.opt.Contacts != nil {
+		h.takeContacts()
+		rests := false
+		for i := range h.down {
+			ct := &h.down[i]
+			rests = rests || ct.Down
+			if ct.Down && now.Sub(ct.T) >= hdSay {
+				ct.T, ct.Began = now, false
+				h.contact(*ct, true)
+			}
+		}
+		if !rests {
+			return
+		}
+		h.told = now
+	}
+	h.events = h.rec.Tick(now, h.events[:0])
 	h.play()
 }
 
@@ -343,8 +453,7 @@ func (h *HD) touch(ev hal.InputEvent, now time.Time) {
 func (h *HD) Tick() {
 	now := h.c.now()
 	h.sync()
-	h.events = h.rec.Tick(now, h.events[:0])
-	h.play()
+	h.tellTime(now)
 	h.dragNow(now)
 	h.workEnds()
 	select {
@@ -357,6 +466,9 @@ func (h *HD) Tick() {
 			h.say(HDSaved, "Picture saved", hdTail(s.name))
 		}
 	default:
+	}
+	if h.drag.id != "" {
+		h.changes.Add(1)
 	}
 	h.settle()
 	h.publish()
@@ -398,6 +510,28 @@ func (h *HD) settle() {
 	if h.u.Drawer != hdDrawTools && h.u.Drawer != hdDrawCursors {
 		h.spot = hdSpot{}
 	}
+}
+
+// HDSwitch and SetHDSwitch are Focus and Lock touch for a page (HDSwitches);
+// the second runs on the panel's goroutine.
+// TRLC-LINKS: REQ-DSO-418
+func (h *HD) HDSwitch(row string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return row == hdFocus && h.pub.Focus || row == hdLock && h.pub.Locked
+}
+
+// SetHDSwitch sets the switch of that row.
+// TRLC-LINKS: REQ-DSO-418
+func (h *HD) SetHDSwitch(row string, on bool) {
+	switch {
+	case row == hdFocus && on != h.u.Focus:
+		h.focus(on)
+	case row == hdLock && on != h.u.Locked:
+		h.lock(on)
+	}
+	h.settle()
+	h.publish()
 }
 
 // ---- notices ----
@@ -589,6 +723,10 @@ func (h *HD) channelKey(ch int, rest string, own bool) {
 // TRLC-LINKS: REQ-DSO-401
 func (h *HD) runKey() {
 	c := h.c
+	if auto, _ := c.hdSweep(); auto { // the run cell says so
+		h.autoSetup()
+		return
+	}
 	if h.sweeping() {
 		return
 	}

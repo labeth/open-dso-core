@@ -41,8 +41,8 @@ const (
 var hdBuck = [4]struct {
 	vdiv, ground float64
 	coupling     string
-	probe        string
-}{{5, 1, "DC", "10×"}, {5, -.6, "DC", "10×"}, {.5, -2.6, "DC", "1×"}, {.02, -3.15, "DC", "1×"}}
+	probe, limit string
+}{{5, 1, "DC", "10×", ""}, {5, -.6, "DC", "10×", ""}, {.5, -2.6, "DC", "1×", ""}, {.02, -3.15, "DC", "1×", "20M"}}
 
 // buckVolts is what the four probes see at t seconds of a period of 10 us.
 // TRLC-LINKS: REQ-DSO-401
@@ -154,7 +154,7 @@ var hdBuckView = sync.OnceValue(func() *touchui.View {
 		m := hdMeasured(f, ch)
 		v.Channels[ch] = touchui.Channel{
 			Scale: hdValue("ch"+n+".vdiv", k.vdiv, "V", 3), Position: hdValue("ch"+n+".offset", k.ground*k.vdiv, "V", 3),
-			Ground: k.ground, Coupling: k.coupling, Probe: k.probe, Used: .5,
+			Ground: k.ground, Coupling: k.coupling, Probe: k.probe, Limit: k.limit, Used: .5,
 			Readings: [2]touchui.Value{hdValue("meas."+n+".freq", m.Freq, "Hz", 5), hdValue("meas."+n+".pkpk", m.Vpp, "V", 4)},
 		}
 	}
@@ -263,7 +263,7 @@ func hdCursors(v *touchui.View) {
 // hdMaths adds CH1 − CH2.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func hdMaths(v *touchui.View) {
-	l := touchui.Line{ID: "math", Colour: "math", Window: v.Window, Ground: 0}
+	l := touchui.Line{ID: "math", Badge: "M", Colour: "math", Window: v.Window, Ground: 0}
 	const per = 5.0
 	least, most := math.Inf(1), math.Inf(-1)
 	for x := range 1000 {
@@ -286,7 +286,7 @@ func hdMaths(v *touchui.View) {
 // hdReference adds a reference of CH1, a little earlier.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func hdReference(v *touchui.View) {
-	l := touchui.Line{ID: "ref1", Colour: "ref", Dashed: true, Window: v.Window, Ground: 1}
+	l := touchui.Line{ID: "ref1", Badge: "R1", Colour: "ref", Dashed: true, Window: v.Window, Ground: 1}
 	for x := range 1000 {
 		w := buckVolts((float64(x)-500)/1000*50e-6 + .7e-6)
 		l.Low = append(l.Low, float32(w[0]*.8/5+1))
@@ -379,8 +379,8 @@ func hdMask(p touchui.MaskPhase, tested, failed float64) func(v *touchui.View) {
 	return func(v *touchui.View) {
 		v.State.Workspace = touchui.Mask
 		v.Mask = touchui.MaskTest{Phase: p, Tested: uint64(tested), Failed: uint64(failed)}
-		e := touchui.Extra{ID: "mask", Badge: "1", Title: "Mask", Colour: "c1", Word: "Passing", Values: [3]touchui.Labelled{
-			{Label: "Tested", Value: hdValue("mask.tested", tested, "", 9)}, {Label: "Failed", Value: hdValue("mask.failed", failed, "", 9)},
+		e := touchui.Extra{ID: "mask", Badge: "1", Title: "Mask test", Colour: "c1", Word: "Passing", Values: [3]touchui.Labelled{
+			{Label: "Failures", Value: hdValue("mask.failed", failed, "", 9)}, {Label: "Passes", Value: hdValue("mask.passed", tested-failed, "", 9)},
 		}}
 		switch p {
 		case touchui.MaskNone:
@@ -412,17 +412,32 @@ func hdMarker(v *touchui.View) {
 	}})(v)
 }
 
+// hdDrag is CH2's ground in the middle of a drag: it was half a division higher.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-405
+func hdDrag(v *touchui.View) {
+	v.Selected = 1
+	k := &v.Channels[1]
+	g := touchui.Line{ID: touchui.GhostID, Colour: "c2", Window: v.Window, Ground: k.Ground + .6}
+	for x := range 1000 {
+		w := buckVolts((float64(x) - 500) / 1000 * 50e-6)
+		g.Low = append(g.Low, float32(w[1]/k.Scale.V+g.Ground))
+	}
+	v.Lines = []touchui.Line{g}
+	v.Drag = touchui.Dragged{ID: "ground.2", Value: k.Position, Colour: "c2"}
+	hdNotice(touchui.Notice{ID: "change", Line1: "CH2 position", Line2: "0 to −3.00 V"})(v)
+}
+
 // hdZoom is the zoom, ten times.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-404
 func hdZoom(v *touchui.View) {
 	v.State.Zoom, v.Factor = true, hdValue("time.zoom", 10, "×", 3)
-	v.Zoomed = [2]float64{.4975, .5075}
+	v.Zoomed, v.Time.Zoomed = [2]float64{.494, .504}, hdValue("time.zoomed", 5e-7, "s", 3)
 }
 
 // stale makes everything old.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func hdBusy(v *touchui.View) {
-	v.Run = touchui.Run{State: touchui.Busy, Note: "Auto setup", Stale: true}
+	v.Run, v.State.Old = touchui.Run{State: touchui.Busy, Word: "Auto setup", Note: "Tap to stop", Stale: true}, true
 	for ch := range v.Channels {
 		for i := range v.Channels[ch].Readings {
 			v.Channels[ch].Readings[i].Stale = true
@@ -436,7 +451,7 @@ func hdFirst(testing.TB) (*touchui.View, *sample.Frame) {
 	r := rand.New(rand.NewSource(3))
 	f := hdFrameOf(10000, 100e6, [4]float64{1, 1, 1, 1}, [4]float64{}, func(int, int) float64 { return r.NormFloat64() * .006 })
 	v, _ := buck(hdOnly(0))
-	v.Run.Note = "Not triggered"
+	v.Run.Note, v.FirstRun = "No trigger", true
 	v.Trigger.Level = hdValue("trig.level", 0, "V", 3)
 	v.Time.Div, v.Memory.Rate, v.Memory.Depth = hdValue("time.tdiv", 1e-6, "s", 3), hdValue("memory.rate", 100e6, "S/s", 4), hdValue("memory.depth", 10000, "S", 4)
 	v.Window, v.Undo.Done = [2]float64{.45, .55}, nil
@@ -478,7 +493,7 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	tools := func(id, title string) func(*touchui.View) { return open(id, title, "", 1, 1) }
 
 	add("01_scope")(buck())
-	add("02_drag")(buck(hdNotice(touchui.Notice{ID: "change", Line1: "CH1 position", Line2: "5.00 V, was 4.50 V"})))
+	add("02_drag")(buck(hdDrag))
 	add("03_channel")(buck(ch1(1)))
 	add("04_keypad")(buck(ch1(1)))
 	add("05_readings")(buck(open("readings.1", "Readings 1", "c1", 1, 4)))
@@ -508,7 +523,7 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	add("29_cursors")(buck(hdCursors, tools("cursors", "Cursors")))
 	add("30_cursors_closed")(buck(hdCursors))
 	add("31_focus")(buck(func(v *touchui.View) { v.State.Focus = true }))
-	add("32_print")(buck(func(v *touchui.View) { v.State.Print = true }))
+	add("32_print")(buck(func(v *touchui.View) { v.State.Print, v.Clock = true, "2026-12-22 14:32" }))
 	add("33_first")(hdFirst(tb))
 	add("34_busy")(buck(hdBusy))
 	add("35_error")(hdClipped())
@@ -525,7 +540,7 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	add("focus_notice")(buck(func(v *touchui.View) { v.State.Focus = true }, hdNotice(touchui.Notice{ID: "refusal", Line1: "Level stops at 9.60 V", Line2: "The range ends there", Refusal: true})))
 	add("waiting")(buck(func(v *touchui.View) {
 		v.Channels[3].Coupling, v.Channels[3].Ground = "AC", 0 // the panel draws an AC channel about the centre
-		v.Run = touchui.Run{State: touchui.Waiting, Note: "For 2.4 s", Stale: true}
+		v.Run, v.State.Old = touchui.Run{State: touchui.Waiting, Note: "For 2.4 s", Stale: true}, true
 		v.Trigger.Mode = "Normal"
 	}))
 	return l

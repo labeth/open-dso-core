@@ -64,9 +64,10 @@ func hdDraw(s *hdScene, skin, face int) *render.Image32 {
 	return sf
 }
 
-// hdSkins are the skins of the goldens: the first one, a second scheme, a
-// light one and one for the colour-blind.
-var hdSkins = []string{"flint-night", "night", "day", "night-cvd"}
+// hdSkins are the skins of the goldens: the one a screen of this size starts
+// with (design.DefaultLook), in which the design was accepted, a second scheme,
+// a light one and one for the colour-blind.
+var hdSkins = []string{"night", "flint-night", "day", "night-cvd"}
 
 // Every picture of the frozen design, drawn as it was accepted.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-402, REQ-DSO-404, REQ-DSO-408, REQ-DSO-410, REQ-DSO-411, REQ-DSO-416, REQ-DSO-417

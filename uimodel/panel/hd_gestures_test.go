@@ -44,15 +44,15 @@ func TestHDTapADockCell(t *testing.T) {
 	if r.v.State.On[2] {
 		t.Fatal("CH3 is on")
 	}
-	r.tap("dock.2")
+	r.tap("ch3")
 	if !r.v.State.On[2] || r.v.Selected != 2 || r.v.Drawer.ID != "" || !strings.HasPrefix(r.step(), "CH3: ") {
 		t.Errorf("a tap on CH3, off: on %v, selected %d, drawer %q, step %q", r.v.State.On[2], r.v.Selected, r.v.Drawer.ID, r.step())
 	}
-	r.tap("dock.1")
+	r.tap("ch2")
 	if r.v.Selected != 1 || r.v.Drawer.ID != "" || r.done() != 1 {
 		t.Errorf("a tap on CH2: selected %d, drawer %q, %d steps", r.v.Selected, r.v.Drawer.ID, r.done())
 	}
-	for _, half := range []struct{ id, want string }{{"dock.1", "ch2"}, {"dock.1", ""}, {"dock.1.read", "readings.2"}, {"dock.1.read", ""}} {
+	for _, half := range []struct{ id, want string }{{"ch2", "ch2"}, {"ch2", ""}, {"readings.2", "readings.2"}, {"readings.2", ""}} {
 		if r.tap(half.id); r.v.Drawer.ID != half.want {
 			t.Errorf("a tap on %s opens %q, want %q", half.id, r.v.Drawer.ID, half.want)
 		}
@@ -71,7 +71,7 @@ func TestHDDragsMoveTheirValue(t *testing.T) {
 		ch       int
 	}{{"ground.1", "CH1 position", 0}, {"trace.2", "CH2 position", 1}} {
 		if c.ch == 1 {
-			r.tap("dock.1")
+			r.tap("ch2")
 		}
 		was, n := r.offset(c.ch), r.done()
 		scale := r.v.Channels[c.ch].Scale.V
@@ -86,7 +86,7 @@ func TestHDDragsMoveTheirValue(t *testing.T) {
 			t.Errorf("%s: %d steps, the last %q", c.id, r.done()-n, r.step())
 		}
 	}
-	r.tap("dock.0")
+	r.tap("ch1")
 	was := r.level()
 	r.drag(touchui.GripLevel, up(r.div())...)
 	near(t, "the level dragged one division", r.level()-was, r.v.Channels[0].Scale.V, 10*r.v.Channels[0].Scale.V)
@@ -170,7 +170,7 @@ func TestHDTwoFingers(t *testing.T) {
 	if now := r.c.eng.Snapshot().TdivSet(); now > tdiv || r.done() > 2 {
 		t.Errorf("a pinch apart takes the time/div from %g to %g in %d steps", tdiv, now, r.done()-1)
 	}
-	r.tap("dock.0")
+	r.tap("ch1")
 	at, n, scale := r.target("trace.1"), r.done(), r.v.Channels[0].Scale.V
 	other := image.Pt(at.X+40, at.Y+30)
 	r.two(at, other, image.Pt(0, -60), image.Pt(0, 60))
@@ -248,7 +248,7 @@ func TestHDALostEndKeepsTheValue(t *testing.T) {
 	r := newHDHand(t)
 	r.take("ground.1", image.Pt(0, -20), image.Pt(0, -r.div()))
 	is := r.offset(0)
-	r.finger(0, r.target("head.2"), true, true) // number 0 lands anew
+	r.finger(0, r.target(touchui.TargetsHead[2]), true, true) // number 0 lands anew
 	near(t, "the position after a lost end", r.offset(0), is, 1)
 	if r.done() != 1 || !strings.HasPrefix(r.step(), "CH1 position: ") {
 		t.Errorf("%d steps, %q", r.done(), r.step())
@@ -262,19 +262,19 @@ func TestHDALostEndKeepsTheValue(t *testing.T) {
 func TestHDTheCutMark(t *testing.T) {
 	r := newHDHand(t)
 	r.open("trigger", 1)
-	if _, ok := r.find(hdTargetCut); !ok {
+	if _, ok := r.find(touchui.TargetCut); !ok {
 		t.Fatal("a still plot has no mark")
 	}
-	r.tap(hdTargetCut)
+	r.tap(touchui.TargetCut)
 	if !r.v.State.Panned {
 		t.Error("the mark does not pan")
 	}
-	r.tap(hdTargetCut)
+	r.tap(touchui.TargetCut)
 	if r.v.State.Panned {
 		t.Error("a second tap does not pan back")
 	}
-	r.tap(hdTargetCut)
-	r.tap(hdTargetClose)
+	r.tap(touchui.TargetCut)
+	r.tap(touchui.TargetClose)
 	if r.v.State.Panned || r.v.Drawer.ID != "" {
 		t.Error("closing the drawer leaves the plot panned")
 	}
@@ -314,7 +314,7 @@ func TestHDThePlotAndUndoHeld(t *testing.T) {
 			t.Errorf("Focus after a double tap is %v", r.v.State.Focus)
 		}
 	}
-	r.hold(hdIDs.head[touchui.HeadUndo])
+	r.hold(touchui.TargetsHead[touchui.HeadUndo])
 	if r.v.Drawer.ID != "undo" {
 		t.Errorf("held Undo opens %q (%s)", r.v.Drawer.ID, r.says())
 	}
@@ -325,10 +325,10 @@ func TestHDThePlotAndUndoHeld(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-406
 func TestHDButtonsActOnRelease(t *testing.T) {
 	r := newHDHand(t)
-	at := r.target("dock.1")
+	at := r.target("ch2")
 	r.later(time.Second)
 	r.finger(0, at, true, true)
-	if r.h.Lit() != "dock.1" || r.v.Selected != 0 {
+	if r.h.Lit() != "ch2" || r.v.Selected != 0 {
 		t.Errorf("under the finger: lit %q, selected %d", r.h.Lit(), r.v.Selected)
 	}
 	r.finger(0, at.Add(image.Pt(0, -200)), true, false)
@@ -363,13 +363,13 @@ func TestHDDividerAndList(t *testing.T) {
 	if len(r.v.Measure.Rows) < 2 {
 		t.Fatalf("%d rows", len(r.v.Measure.Rows))
 	}
-	r.drag(hdTargetList, image.Pt(0, -20), image.Pt(0, -hdMeasureH-5))
+	r.drag(touchui.TargetList, image.Pt(0, -20), image.Pt(0, -touchui.ListRowH(touchui.Measure, false)-5))
 	if r.v.Measure.Chosen != 2 {
 		t.Errorf("a drag by a row chose row %d", r.v.Measure.Chosen)
 	}
 	p := r.h.shown.rowAt[0]
 	r.later(time.Second)
-	place := image.Pt(r.target(hdTargetList).X, (p.y0+p.y1)/2)
+	place := image.Pt(r.target(touchui.TargetList).X, (p.y0+p.y1)/2)
 	r.finger(0, place, true, true)
 	r.finger(0, place, false, false)
 	if r.v.Measure.Chosen != p.n {
@@ -504,7 +504,7 @@ func TestHDTheWakingTouch(t *testing.T) {
 	r.c.offMin = 1
 	r.c.mu.Unlock()
 	r.clk.advance(3 * time.Hour)
-	at := r.target("dock.1")
+	at := r.target("ch2")
 	if r.c.Screen() != ScreenOff {
 		t.Fatal("the screen is not off")
 	}
@@ -513,7 +513,7 @@ func TestHDTheWakingTouch(t *testing.T) {
 	if r.v.Selected != 0 {
 		t.Error("the touch that woke the screen selected CH2")
 	}
-	r.tap("dock.1")
+	r.tap("ch2")
 	if r.v.Selected != 1 {
 		t.Error("the next one does not")
 	}

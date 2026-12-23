@@ -4,9 +4,12 @@ package scopeapp
 
 import (
 	"image"
+	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/render"
+	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
 
 // shotWait bounds how long a screen capture waits for the display loop
@@ -37,8 +40,37 @@ func (d *display) screenPNG() []byte {
 		}
 	}
 	c := d.canvas()
-	d.Render(c)
+	if d.env.HD != nil {
+		d.touch(c, false)
+	} else {
+		d.Render(c)
+	}
 	return render.EncodePNG(c)
+}
+
+// touchCopy draws copies of the touch layout, for whoever asks: the one who
+// draws the screen has a painter of its own.
+type touchCopy struct {
+	mu    sync.Mutex
+	paint render.HD
+	view  touchui.View
+}
+
+// touch draws the touch layout headless: the picture that is saved, or the
+// screen as it is, its traces by software.
+// TRLC-LINKS: REQ-DSO-161, REQ-DSO-168, REQ-DSO-401
+func (d *display) touch(dst render.Canvas, saved bool) {
+	k := &d.copy
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	d.env.Frames.WithFrame(func(f *sample.Frame) {
+		if saved {
+			d.env.HD.PrintView(&k.view, f)
+		} else {
+			d.env.HD.MirrorView(&k.view, f)
+		}
+		k.paint.RenderHD(dst, f, &k.view, false)
+	})
 }
 
 // capturePNG reads the board's composed screen back and draws ui, the UI

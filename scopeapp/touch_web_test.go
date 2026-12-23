@@ -7,6 +7,7 @@ import (
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/halfake"
+	"github.com/labeth/open-dso-core/uimodel/panel"
 	"github.com/labeth/open-dso-core/webserver"
 )
 
@@ -44,7 +45,14 @@ func TestTouchDrawersAreAskedFor(t *testing.T) {
 	} {
 		e := *env
 		e.Board = x.board
-		sc, err := buildWeb(&e, Options{TouchDrawers: x.on})
+		o := Options{}
+		if x.on {
+			o.Touch = func(*Env) panel.HDOptions { return panel.HDOptions{} }
+		}
+		if err := buildUI(&e, o); err != nil {
+			t.Fatal(err)
+		}
+		sc, err := buildWeb(&e, o)
 		if err != nil {
 			t.Fatal(err)
 		}

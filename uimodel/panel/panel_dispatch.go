@@ -49,6 +49,7 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 	defer tick.Stop()
 	hdTick, hdStopTicks := c.hdTicks()
 	defer hdStopTicks()
+	hdContacts := c.hdContacts()
 	for {
 		select {
 		case <-stop:
@@ -62,6 +63,8 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 				continue
 			}
 			c.Input(ev)
+		case <-hdContacts:
+			c.hd.Load().takeContacts()
 		case <-hdTick:
 			c.hd.Load().Tick()
 		case <-tick.C:

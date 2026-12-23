@@ -292,7 +292,7 @@ func TestHDHowNoticesEnd(t *testing.T) {
 	if r.turn("ch1vdiv", 1000); r.v.Notice.Line2 != "The range ends there" {
 		t.Errorf("at its end: %q", r.says())
 	}
-	at := r.target("dock.1")
+	at := r.target("ch2")
 	r.finger(0, at, true, true)
 	none("a refusal after the next input", true)
 	r.finger(0, at, false, false)
@@ -317,7 +317,7 @@ func TestHDHowNoticesEnd(t *testing.T) {
 		t.Fatal("not the rig's setups")
 	}
 	n := saves.saves
-	r.tap(hdIDs.head[touchui.HeadMemory])
+	r.tap(touchui.TargetNotice)
 	if saves.saves != n+1 || r.v.Notice.Line2 != "Saved" {
 		t.Errorf("the offer taken: %d saves, %q", saves.saves-n, r.says())
 	}
@@ -327,6 +327,11 @@ func TestHDHowNoticesEnd(t *testing.T) {
 	r.draw()
 	if r.v.Notice.Line2 != "Not saved" {
 		t.Errorf("a failed save says %q", r.says())
+	}
+	r.tap(touchui.TargetNotice) // it offers nothing: read, it goes
+	none("a failed save that was tapped", true)
+	if saves.saves != n+1 {
+		t.Error("the tap that took the notice away saved")
 	}
 }
 

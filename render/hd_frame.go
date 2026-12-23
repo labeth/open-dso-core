@@ -11,6 +11,7 @@ import (
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/gesture"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
 
@@ -189,6 +190,7 @@ func (d *HD) RenderHD(sf Canvas, f *sample.Frame, v *touchui.View, live bool) {
 	d.plot(f, since)
 	if v.State.Zoom && !d.fr.Overview.Empty() {
 		d.overview(f)
+		d.zoomBar()
 	}
 	if v.State.Focus || v.State.Print {
 		d.focusHead()
@@ -197,6 +199,28 @@ func (d *HD) RenderHD(sf Canvas, f *sample.Frame, v *touchui.View, live bool) {
 		d.dock()
 	}
 	d.notice()
+	d.lit()
+}
+
+// lit draws the target under the finger as pressed, a line around it: the same
+// for a key of any look, and for one that has a colour of its own.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-406
+func (d *HD) lit() {
+	id := d.v.Lit
+	if id == "" || d.v.State.Print {
+		return
+	}
+	var room [HDTargets]gesture.Target
+	for _, t := range touchui.TargetsOf(&d.fr, d.v, d.grips, room[:0]) {
+		if t.ID != id || t.Area != gesture.Button {
+			continue
+		}
+		for i := range 3 {
+			d.boxed(t.R.Inset(i), d.c(hdAccent))
+		}
+		hdSeen("lit", t.R.Min.X, t.R.Min.Y, t.R.Dx(), t.R.Dy())
+		return
+	}
 }
 
 // begin takes a view and its frame.

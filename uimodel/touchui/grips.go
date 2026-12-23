@@ -94,7 +94,8 @@ func clampTo(v, most float64) float64 {
 //     which is the recogniser's part.
 //   - The FFT's plot has no grounds and no trigger. Its marker comes with its
 //     drawing (slice 12), and so do lists.
-//   - A trace that is no channel's has no grip: it has no position of its own.
+//   - Maths and references have a tag at their zero (Line.Badge), below the
+//     channels'. A tap opens their drawer; they have no position to drag.
 //
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-416
 func GripsOf(f *Frame, v *View, out []Grip) []Grip {
@@ -119,6 +120,11 @@ func GripsOf(f *Frame, v *View, out []Grip) []Grip {
 			}
 			if s.On[ch] {
 				out = append(out, gripAt(gripGrounds[ch], image.Pt(0, f.LevelY(v.Channels[ch].Ground)), image.Rect(0, p.Min.Y, gripPx, p.Max.Y)))
+			}
+		}
+		for i := range v.Lines {
+			if l := &v.Lines[i]; l.Badge != "" {
+				out = append(out, gripAt(l.ID, image.Pt(0, f.LevelY(l.Ground)), image.Rect(0, p.Min.Y, gripPx, p.Max.Y)))
 			}
 		}
 		if y, ok := v.levelRow(f); ok {

@@ -1,0 +1,132 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-PANEL
+
+package panel
+
+import (
+	"image"
+	"math"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/gesture"
+	"github.com/labeth/open-dso-core/uimodel/touchui"
+)
+
+// A held record keeps its volts whatever knob is turned, is drawn by software
+// then, and reads ten times more behind another probe factor. (Found by hand on
+// the demo: 3 V pp became 6 V pp with the next V/div.)
+// TRLC-LINKS: REQ-DSO-402, REQ-DSO-403
+func TestHDAHeldRecordKeepsItsVolts(t *testing.T) {
+	r := newHDHand(t)
+	f := toneFrame("")
+	for i := range f.Traces {
+		tr := &f.Traces[i]
+		st := r.m.State().Channels[i]
+		if tr.CodesPerDiv == 0 {
+			tr.CodesPerDiv = 25 * 256
+		}
+		tr.Scale = sample.Scale{Zero: 0x8000, PerCode: st.VoltsDiv / tr.CodesPerDiv, OffsetV: st.OffsetV}
+	}
+	f.Snapshot.TdivS = r.c.snap().st.TdivSet()
+	r.show(f)
+	r.key(KeyRunStop)
+	v := r.draw()
+	vpp := v.Channels[0].Readings[1].V
+	if !(vpp > 0) || v.State.Old {
+		t.Fatalf("held: %v V pp, old %v", vpp, v.State.Old)
+	}
+	r.turn("ch1vdiv", -1)
+	v = r.draw()
+	near(t, "the swing after V/div", v.Channels[0].Readings[1].V, vpp, vpp)
+	if !v.State.Old {
+		t.Error("the FPGA draws a record of another scale")
+	}
+	r.turn("ch1pos", 5)
+	near(t, "the swing after the position", r.draw().Channels[0].Readings[1].V, vpp, vpp)
+	was := r.c.snap().probe[0]
+	r.c.fe.SetProbe(0, 10*was)
+	v = r.draw()
+	near(t, "the swing behind another probe", v.Channels[0].Readings[1].V, 10*vpp, 10*vpp)
+	near(t, "the probe's factor", v.Channels[0].Probed, 10, 10)
+}
+
+// hdLate is a source whose contacts come late.
+type hdLate struct {
+	q     []gesture.Contact
+	reset bool
+}
+
+// TRLC-LINKS: REQ-DSO-405
+func (f *hdLate) Wake() <-chan struct{} { return nil }
+
+// TRLC-LINKS: REQ-DSO-405
+func (f *hdLate) Take(dst []gesture.Contact) (int, bool) {
+	n, r := copy(dst, f.q), f.reset
+	f.q, f.reset = f.q[n:], false
+	return n, r
+}
+
+// A slow picture brings the board's contacts late, stamped before the last tick.
+// A tap is still a tap, after a reset too; a finger that rests holds, and still
+// drags after a minute, though the driver says nothing of a finger at rest.
+// (Found in the simulator on a loaded host: the recogniser's time had run ahead
+// and every other tap was cancelled.)
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-406
+func TestHDLateContacts(t *testing.T) {
+	r := newHDHand(t)
+	in := &hdLate{}
+	r.h.opt.Contacts = in
+	pass := func(d time.Duration) {
+		for ; d > 0; d -= hdTickEvery {
+			r.later(hdTickEvery)
+		}
+	}
+	say := func(at image.Point, down, began bool, ago time.Duration) {
+		in.q = append(in.q, gesture.Contact{At: at, Down: down, Began: began, T: r.clk.now().Add(-ago)})
+	}
+	pass(time.Second)
+	for _, late := range []time.Duration{0, 5 * time.Millisecond, 100 * time.Millisecond, 700 * time.Millisecond} {
+		for _, reset := range []bool{false, true} {
+			for i, id := range []string{touchui.TargetTools, touchui.TargetClose, touchui.TargetTools, touchui.TargetClose} {
+				at := r.target(id)
+				in.reset = reset
+				say(at, true, true, late+80*time.Millisecond)
+				say(at, false, false, late)
+				pass(time.Second)
+				if open := r.h.u.Drawer != ""; open != (i%2 == 0) {
+					t.Fatalf("%v late, reset %v: tap %d on %s: a drawer is open: %v", late, reset, i, id, open)
+				}
+			}
+		}
+	}
+	at := r.target(touchui.TargetTools)
+	say(at, true, true, 0)
+	pass(gesture.HoldAfter + 2*hdTickEvery)
+	if n := len(r.h.events); r.h.Lit() != "" && n != 0 {
+		t.Errorf("a hold leaves the key lit")
+	}
+	say(at, false, false, 0)
+	pass(time.Second)
+	r.key(KeyMenu)
+	for r.h.u.Drawer != "" {
+		r.key(KeyMenu)
+	}
+	grip := r.take(touchui.TargetsGround[0], image.Point{})
+	was := r.draw().Channels[0].Position.V
+	say(grip, true, true, 0)
+	pass(time.Minute)
+	for i := range 10 {
+		say(grip.Add(image.Pt(0, 10*i)), true, false, 0)
+		pass(30 * time.Millisecond)
+	}
+	say(grip.Add(image.Pt(0, 90)), false, false, 0)
+	pass(200 * time.Millisecond)
+	if now := r.draw().Channels[0].Position.V; math.Abs(now-was) < 1e-9 {
+		t.Error("a finger that rested a minute does not drag")
+	}
+	if !slices.Contains(r.ids(), touchui.TargetTools) {
+		t.Error("no tools")
+	}
+}

@@ -40,7 +40,9 @@ type hdDrag struct {
 
 	words         hdWords
 	before, after *hdSettings
-	n             int // rows or detents already gone
+	n             int               // rows or detents already gone
+	no            uint64            // which drag it is
+	ground        [maxChans]float64 // where the grounds were when it began
 }
 
 // to notes where the fingers are now.
@@ -68,6 +70,34 @@ func (d *hdDrag) by() float64 { return d.spread / d.first }
 // hdRest is the least time between the end of one setting and the next: a slow
 // scope must not be given each place of a finger.
 const hdRest = 10 * time.Millisecond
+
+// hdDragged is what is dragged, for the goroutine that draws.
+type hdDragged struct {
+	grip, row, colour string  // the grip and the value's row; "": none
+	no                uint64  // another drag has another number
+	ch                int     // the channel whose trace moves, from 1; 0: none
+	from              float64 // where its ground was
+}
+
+// dragSeen is what the picture shows of the drag under way. What two fingers do
+// has no place on the plot; the head shows it.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-405
+func (h *HD) dragSeen() hdDragged {
+	d := &h.drag
+	if d.id == "" || d.nav || d.row == nil || d.two != gesture.NotTwo {
+		return hdDragged{}
+	}
+	s := hdDragged{grip: d.id, row: d.row.id, colour: "trigger", no: d.no}
+	switch {
+	case d.ch >= 0:
+		s.grip, s.colour, s.ch, s.from = touchui.TargetsGround[d.ch], hdChanTokens[d.ch], d.ch+1, d.ground[d.ch]
+	case d.id == hdCursorMarks[0] || d.id == hdCursorMarks[1]:
+		s.colour = "cursor"
+	case d.id != touchui.GripLevel && d.id != touchui.GripPosition: // a value of the drawer, or the zoom's window
+		return hdDragged{}
+	}
+	return s
+}
 
 // dragNow sets the value of the last place, if the scope is ready for it.
 // TRLC-LINKS: REQ-DSO-405, REQ-DSO-417
@@ -166,7 +196,7 @@ func (h *HD) rebase() {
 func (h *HD) stillThere(v *touchui.View) bool {
 	d := &h.drag
 	switch {
-	case d.two != gesture.NotTwo && d.two != gesture.SpreadY, d.id == hdTargetList:
+	case d.two != gesture.NotTwo && d.two != gesture.SpreadY, d.id == touchui.TargetList:
 		return true
 	case d.row != nil && d.ch >= 0:
 		return v.State.On[d.ch]
@@ -213,6 +243,8 @@ func (h *HD) take(d hdDrag) {
 	if !d.nav && h.sweeping() {
 		return
 	}
+	h.dragNo++
+	d.no, d.ground = h.dragNo, h.scr.ground
 	h.drag = d
 	h.fresh(&h.drag)
 	h.drag.begin(&h.drag)
@@ -223,7 +255,7 @@ func (h *HD) take(d hdDrag) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
 func (h *HD) dragRule(d *hdDrag) bool {
 	for ch := range maxChans {
-		if d.id == hdIDs.trace[ch] || d.id == hdGroundIDs[ch] {
+		if d.id == touchui.TargetsTrace[ch] || d.id == touchui.TargetsGround[ch] {
 			h.u.Selected = ch
 			h.positionRule(d, ch)
 			return true
@@ -240,8 +272,14 @@ func (h *HD) dragRule(d *hdDrag) bool {
 		h.windowRule(d)
 	case hdCursorMarks[0], hdCursorMarks[1]:
 		h.cursorRule(d, b2ic(d.id == hdCursorMarks[1]))
-	case hdTargetList:
+	case touchui.TargetList:
 		h.listRule(d)
+	case hdDrawMath:
+		h.refuse("Maths has no position", "It follows its channels")
+		return false
+	case hdRefIDs[0], hdRefIDs[1]:
+		h.refuse("A reference has no position", "It follows its channel")
+		return false
 	default:
 		return h.partRule(d)
 	}
@@ -435,7 +473,7 @@ func (h *HD) dividerRule(d *hdDrag) {
 // listRule drags a list: up for the rows below.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
 func (h *HD) listRule(d *hdDrag) {
-	high := choose(h.scr.state.Workspace == touchui.Bus, hdPacketH, hdMeasureH)
+	high := touchui.ListRowH(h.scr.state.Workspace, false)
 	d.nav = true
 	d.begin = func(*hdDrag) {}
 	d.set = func(d *hdDrag) error {

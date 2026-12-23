@@ -15,12 +15,12 @@ import (
 
 // The dock's rows and columns, from a cell's upper left corner.
 const (
-	hdDockRow1   = 28  // the upper text line's baseline: scale, first reading
-	hdDockRow2   = 62  // the lower one's
-	hdDockEdge   = 6   // the channel's colour at the left
-	hdDockNumber = 22  // the middle of the channel's number, both ways
-	hdDockScale  = 40  // where scale, coupling and probe begin
-	hdDockSplit  = 112 // between settings and readings
+	hdDockRow1   = 28                // the upper text line's baseline: scale, first reading
+	hdDockRow2   = 62                // the lower one's
+	hdDockEdge   = 6                 // the channel's colour at the left
+	hdDockNumber = 22                // the middle of the channel's number, both ways
+	hdDockScale  = 40                // where scale, coupling and probe begin
+	hdDockSplit  = touchui.DockSplit // between settings and readings
 )
 
 // dock draws the row at the screen's foot.
@@ -45,14 +45,6 @@ func (d *HD) dock() {
 	}
 	d.toolsKey(d.fr.Cells[touchui.CellTools])
 }
-
-// The drawers that belong to a cell of the dock.
-var (
-	hdChannelDrawers = [4]string{"ch1", "ch2", "ch3", "ch4"}
-	hdReadingDrawers = [4]string{"readings.1", "readings.2", "readings.3", "readings.4"}
-)
-
-const hdToolsDrawer = "tools"
 
 // isOpen reports whether that drawer is open.
 // TRLC-LINKS: REQ-DSO-401
@@ -81,7 +73,7 @@ func (d *HD) channelHead(ch int, settings image.Rectangle) Color {
 	x, y := settings.Min.X, settings.Min.Y
 	ground := d.c(hdDock)
 	fillRect(d.sf, x, y+1, hdDockEdge, d.fr.Dock.Dy()-1, d.chc(hdCh, ch))
-	if d.isOpen(hdChannelDrawers[ch]) {
+	if d.isOpen(touchui.TargetsDock[ch]) {
 		ground = d.c(hdCtrl)
 		d.rect(image.Rect(x+hdDockEdge, y+1, settings.Max.X, settings.Max.Y), ground)
 	}
@@ -114,7 +106,7 @@ func (d *HD) inverted(x, y int, ink Color) {
 // opens its drawer.
 // TRLC-LINKS: REQ-DSO-401
 func (d *HD) opens(ch, x, y int) {
-	if ch == d.v.Selected && !d.isOpen(hdChannelDrawers[ch]) {
+	if ch == d.v.Selected && !d.isOpen(touchui.TargetsDock[ch]) {
 		d.chevron(x, y, 4, hdRight, d.c(hdDim))
 	}
 }
@@ -134,9 +126,13 @@ func (d *HD) wideCell(ch int, r image.Rectangle) {
 		d.text(x+hdDockScale, y+59, hdDockSplit-hdDockScale-3, hdSans12B, d.c(hdErrText), "Clipped")
 	} else {
 		at := d.coupling(x+hdDockScale, y+54, k.Coupling, d.c(hdDim))
-		d.text(at+4, y+59, split-3-at-4, hdSans10, d.c(hdDim), k.Probe)
+		b := append(d.buf[:0], k.Probe...)
+		if k.Limit != "" {
+			b = append(append(b, ' '), k.Limit...)
+		}
+		d.text(at+4, y+59, split-3-at-4, hdSans10, d.c(hdDim), bstr(b))
 	}
-	if d.isOpen(hdReadingDrawers[ch]) {
+	if d.isOpen(touchui.TargetsReadings[ch]) {
 		d.rect(image.Rect(split+1, y+1, r.Max.X-1, r.Max.Y), d.c(hdCtrl))
 	}
 	vline(d.sf, split, y+12, r.Max.Y-13, d.c(hdHair))
@@ -245,7 +241,7 @@ func (d *HD) coupling(x, y int, word string, c Color) int {
 // TRLC-LINKS: REQ-DSO-401
 func (d *HD) toolsKey(r image.Rectangle) {
 	ink := d.c(hdFg)
-	if d.isOpen(hdToolsDrawer) {
+	if d.isOpen(touchui.TargetTools) {
 		d.cutBox(r.Min.X, r.Min.Y+1, r.Dx(), r.Dy()-1, 9, d.c(hdChosen))
 		ink = d.c(hdChosenInk)
 	}
@@ -405,8 +401,8 @@ func (d *HD) verdict(r image.Rectangle, at int) {
 		d.columns(right, r.Min.Y, e.Values[:n], hdColumn, hdNum14)
 		end = right - n*hdColumn
 	case n > 0 && small <= free:
-		i := 0
-		if e.Bad && n > 1 {
+		i := 0 // the failures, or of a test that passes the passes
+		if !e.Bad && n > 1 {
 			i = 1
 		}
 		d.columns(right, r.Min.Y, e.Values[i:i+1], small, hdNum12)

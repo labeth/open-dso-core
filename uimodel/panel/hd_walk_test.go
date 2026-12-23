@@ -156,9 +156,9 @@ func (r *hdHand) wayOut(name string) {
 	r.h.publish()
 	r.draw()
 	for i := 0; !plain(); i++ {
-		id := hdTargetClose
+		id := touchui.TargetClose
 		if r.h.u.Focus {
-			id = hdIDs.head[touchui.HeadLeave]
+			id = touchui.TargetsHead[touchui.HeadLeave]
 		}
 		if i == 6 {
 			r.t.Fatalf("%s: no way out by touch", name)
@@ -174,10 +174,10 @@ func (r *hdHand) inputs(all bool) (names []string, run map[string]func()) {
 	run = map[string]func(){}
 	add := func(n string, f func()) { names, run[n] = append(names, n), f }
 	for _, id := range r.ids() {
-		if _, ok := r.find(id); !ok {
+		if _, ok := r.find(id); !ok || id == touchui.TargetNotice { // TestHDHowNoticesEnd has that
 			continue
 		}
-		drawer := strings.Contains(id, ":") || strings.HasPrefix(id, "done") || id == hdTargetClose
+		drawer := strings.Contains(id, ":") || strings.HasPrefix(id, "done") || id == touchui.TargetClose
 		if !all && !drawer {
 			continue
 		}

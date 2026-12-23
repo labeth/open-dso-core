@@ -118,7 +118,7 @@ func TestHDAdjustInADrawer(t *testing.T) {
 	}
 	for i := range r.v.Drawer.Rows {
 		if r.v.Drawer.Rows[i].Row == first {
-			r.tap(hdIDs.value[i])
+			r.tap(touchui.TargetsValue[i])
 			break
 		}
 	}

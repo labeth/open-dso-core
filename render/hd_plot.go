@@ -51,13 +51,13 @@ func (d *HD) plot(f *sample.Frame, since time.Duration) {
 	d.grid(r)
 	d.guides(r)
 	for i := range d.v.Lines {
-		if l := &d.v.Lines[i]; l.Dashed { // what was stored lies under what is measured
+		if l := &d.v.Lines[i]; l.Dashed || l.ID == touchui.GhostID { // what was stored lies under what is measured
 			d.line(l, r)
 		}
 	}
 	d.channels(f, r, since)
 	for i := range d.v.Lines {
-		if l := &d.v.Lines[i]; !l.Dashed {
+		if l := &d.v.Lines[i]; !l.Dashed && l.ID != touchui.GhostID {
 			d.line(l, r)
 		}
 	}
@@ -65,6 +65,7 @@ func (d *HD) plot(f *sample.Frame, since time.Duration) {
 	d.levelRuler(&on, r)
 	d.timeRuler(&on)
 	d.marks(&on)
+	d.dragged(&on)
 	d.cutMark(&on)
 	d.firstRun(&on, r)
 }
@@ -231,7 +232,8 @@ func (d *HD) takeTraces(f *sample.Frame) {
 			continue
 		}
 		k, bg := &d.v.Channels[ch], d.c(hdPlotBg)
-		t := HDTrace{Rec: &f.Traces[ch], Color: d.chc(hdCh, ch), Inv: k.Invert, Zoom: hdMagnified(&f.Traces[ch], k.Scale.V)}
+		t := HDTrace{Rec: &f.Traces[ch], Color: d.chc(hdCh, ch), Inv: k.Invert}
+		t.Zoom, t.Shift = HDPlaced(&f.Traces[ch], k)
 		switch k.Coupling {
 		case "AC":
 			t.Cpl = dsp.CoupleAC
@@ -250,21 +252,38 @@ func (d *HD) takeTraces(f *sample.Frame) {
 	}
 }
 
-// hdMagnified is how many times a trace is magnified so that a division has
-// scale volts: the finest scales are shown from a coarser range's codes. A
-// record that was not taken for this scale (it is held and the scale turned)
-// has no whole number, and is shown as it was taken.
+// HDPlaced is how a record is drawn so that its volts stand where the scale and
+// the ground of now have them: how many times it is magnified, and how many
+// divisions it is moved. For a record taken with the settings of now that is 1
+// and 0; the finest scales are shown from a coarser range's codes; one that is
+// held while a knob turns goes along. The coupled ones are drawn about the
+// centre and move no way.
 // TRLC-LINKS: REQ-DSO-403
-func hdMagnified(t *sample.Trace, scale float64) int {
-	taken := t.Scale.PerCode * t.CodesPerDiv
-	if !(taken > 0) || !(scale > 0) {
-		return 1
+func HDPlaced(t *sample.Trace, k *touchui.Channel) (zoom, shift float64) {
+	probed := k.Probed
+	if probed == 0 {
+		probed = 1
 	}
-	z := math.Round(taken / scale)
-	if z < 1 || z > 100 || math.Abs(taken/scale-z) > .01*z {
-		return 1
+	taken := math.Abs(t.Scale.PerCode) * t.CodesPerDiv * probed // negative: inverted by the board
+	if !(taken > 0) || !(k.Scale.V > 0) {
+		return 1, 0
 	}
-	return int(z)
+	const near = .005 // what a scale's rounding makes
+	zoom = taken / k.Scale.V
+	if r := math.Round(zoom); r >= 1 && math.Abs(zoom-r) < near*r {
+		zoom = r
+	}
+	if k.Coupling == "AC" || k.Coupling == "GND" {
+		return zoom, 0
+	}
+	was := t.Scale.OffsetV * probed / k.Scale.V
+	if k.Invert {
+		was = -was
+	}
+	if shift = k.Ground - was; math.Abs(shift) < .02 || math.IsNaN(shift) || math.IsInf(shift, 0) {
+		shift = 0
+	}
+	return zoom, shift
 }
 
 // forget takes away the old traces of the afterglow when they no longer mean
@@ -297,7 +316,7 @@ func (d *HD) line(l *touchui.Line, r image.Rectangle) {
 		return
 	}
 	ink := hdToken(d.v.Skin, l.Colour)
-	if d.v.Run.Stale {
+	if d.v.Run.Stale || l.ID == touchui.GhostID {
 		ink = blend(d.c(hdPlotBg), ink, 6)
 	}
 	at := func(x int) float64 { // the place in l.Low of the plot's column x
@@ -600,9 +619,20 @@ const (
 	hdGroundShift = 16
 )
 
-// hdGround is the mark of a channel's ground: the row it marks and the row it
-// stands in.
-type hdGround struct{ ch, at, y int }
+// hdGround is the mark of a zero, a channel's or that of maths or a reference:
+// the row it marks and the row it stands in.
+type hdGround struct {
+	ch    int // hdNoCh: a line's
+	line  *touchui.Line
+	at, y int
+}
+
+// hdNoCh is no channel's, hdTags how many marks there may be: the channels',
+// maths' and two references'.
+const (
+	hdNoCh = -1
+	hdTags = 7
+)
 
 // apart orders the grounds from the top down and moves those that would lie on
 // each other gap rows apart, none by more than shift, all within rows from and
@@ -628,64 +658,94 @@ func apart(l []hdGround, gap, shift, from, to int) {
 	}
 }
 
+// zeros lists the marks of the zeros: the channels' that are on and the lines'
+// with a badge.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func (d *HD) zeros(l []hdGround) []hdGround {
+	for ch := range hdNumbers {
+		if d.v.State.On[ch] {
+			l = append(l, hdGround{ch: ch, at: d.fr.LevelY(d.v.Channels[ch].Ground)})
+		}
+	}
+	for i := range d.v.Lines {
+		if n := &d.v.Lines[i]; n.Badge != "" && len(l) < cap(l) {
+			l = append(l, hdGround{ch: hdNoCh, line: n, at: d.fr.LevelY(n.Ground)})
+		}
+	}
+	return l
+}
+
+// badge is what a zero's mark says and its colours.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func (d *HD) badge(g *hdGround) (word string, fill, ink Color) {
+	if g.ch == hdNoCh {
+		return g.line.Badge, hdToken(d.v.Skin, g.line.Colour), d.c(hdBadgeInk)
+	}
+	return hdNumbers[g.ch], d.chc(hdCh, g.ch), d.chc(hdChInk, g.ch)
+}
+
 // printed draws the grounds of a saved picture: plain boxes, for nobody can
 // drag them. A tick at the plot's edge is at the ground itself.
 // TRLC-LINKS: REQ-DSO-401
 func (d *HD) printed() {
 	const h = 20
-	var room [4]hdGround
-	l, p := room[:0], d.fr.Plot
-	for ch := range hdNumbers {
-		if d.v.State.On[ch] {
-			y := min(max(d.fr.LevelY(d.v.Channels[ch].Ground), p.Min.Y+h/2), p.Max.Y-h/2)
-			l = append(l, hdGround{ch, y, y})
-		}
+	var room [hdTags]hdGround
+	p := d.fr.Plot
+	l := d.zeros(room[:0])
+	for i := range l {
+		l[i].at = min(max(l[i].at, p.Min.Y+h/2), p.Max.Y-h/2)
+		l[i].y = l[i].at
 	}
 	apart(l, h+1, p.Dy(), p.Min.Y+h/2, p.Max.Y-h/2)
-	for _, g := range l {
-		fillRect(d.sf, 0, g.y-h/2, 18, h, d.chc(hdCh, g.ch))
-		d.mid(9, d.middle(hdSans10B, g.y), 16, hdSans10B, d.chc(hdChInk, g.ch), hdNumbers[g.ch])
+	for i := range l {
+		word, fill, ink := d.badge(&l[i])
+		fillRect(d.sf, 0, l[i].y-h/2, 18, h, fill)
+		d.mid(9, d.middle(hdSans10B, l[i].y), 18, hdSans10B, ink, word)
 	}
 }
 
-// grounds draws the channels' grounds: tags in the gutter left of the plot,
-// each with a tick at its zero. Tags that would lie on each other stand apart,
-// as far as each stays on its grip.
+// grounds draws the zeros' marks: tags in the gutter left of the plot, each
+// with a tick at its zero. Tags that would lie on each other stand apart, as far
+// as each stays on its grip.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
 func (d *HD) grounds() {
-	var room [4]hdGround
-	tags := room[:0]
-	for i := range d.grips {
-		id := d.grips[i].ID
-		if len(id) == len("ground.1") && id[:len("ground.")] == "ground." {
-			tags = append(tags, hdGround{int(id[len("ground.")] - '1'), d.grips[i].At.Y, d.grips[i].At.Y})
-		}
-	}
+	var room [hdTags]hdGround
 	p, f := d.fr.Plot, d.field()
+	tags := d.zeros(room[:0])
+	for i := range tags { // where touchui.GripsOf has the grip
+		tags[i].at = min(max(tags[i].at, p.Min.Y), p.Max.Y)
+		tags[i].y = tags[i].at
+	}
 	apart(tags, hdGroundGap, hdGroundShift, p.Min.Y+13, p.Max.Y-14)
 	draw := func(t *hdGround) {
-		c, ink := d.chc(hdCh, t.ch), d.chc(hdChInk, t.ch)
-		zero := d.fr.LevelY(d.v.Channels[t.ch].Ground)
+		word, c, ink := d.badge(t)
 		d.tag(p.Min.X-1, t.y, hdRight, 19, 27, c)
-		d.mid(8, d.middle(hdSans10B, t.y-4), 14, hdSans10B, ink, hdNumbers[t.ch])
-		switch {
-		case zero < f.Min.Y:
+		d.mid(8, d.middle(hdSans10B, t.y-4), 16, hdSans10B, ink, word)
+		zero := 0.
+		if t.ch == hdNoCh {
+			zero = t.line.Ground
+		} else {
+			zero = d.v.Channels[t.ch].Ground
+		}
+		switch y := d.fr.LevelY(zero); {
+		case y < f.Min.Y:
 			d.triangle(8, t.y+8, 5, hdUp, ink)
-		case zero >= f.Max.Y:
+		case y >= f.Max.Y:
 			d.triangle(8, t.y+8, 5, hdDown, ink)
 		default:
 			hline(d.sf, 4, 12, t.y+5, ink)
 			hline(d.sf, 4, 12, t.y+8, ink)
 		}
 	}
-	for i := range tags {
-		if tags[i].ch != d.v.Selected {
-			draw(&tags[i])
-		}
-	}
-	for i := range tags {
-		if tags[i].ch == d.v.Selected {
-			draw(&tags[i])
+	for _, order := range [3]func(ch int) bool{
+		func(ch int) bool { return ch == hdNoCh },
+		func(ch int) bool { return ch != hdNoCh && ch != d.v.Selected },
+		func(ch int) bool { return ch == d.v.Selected },
+	} {
+		for i := range tags {
+			if order(tags[i].ch) {
+				draw(&tags[i])
+			}
 		}
 	}
 }
@@ -731,6 +791,44 @@ func (d *HD) levelTag(on *hdPen, g *touchui.Grip) {
 	default:
 		hline(d.sf, x+9, x+17, y+5, d.c(hdBadgeInk))
 		hline(d.sf, x+9, x+17, y+8, d.c(hdBadgeInk))
+	}
+}
+
+// dragged writes the value a finger is changing beside what it moves: right of
+// a ground's tag, left of the level's, below the trigger's place. It is where
+// the eye is, and the finger is not over it.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-405, REQ-DSO-411
+func (d *HD) dragged(on *hdPen) {
+	g := &d.v.Drag
+	if g.ID == "" || g.Value.ID == "" || d.v.State.Print {
+		return
+	}
+	p := d.fr.Plot
+	for i := range d.grips {
+		if d.grips[i].ID != g.ID {
+			continue
+		}
+		const w, up, out = 150, 24, 56
+		l := d.look(hdNum16, hdToken(d.v.Skin, g.Colour))
+		at := d.grips[i].At
+		x, y := p.Min.X+out, at.Y+up
+		switch {
+		case g.ID == touchui.GripLevel:
+			x = p.Max.X - out - w
+		case g.ID == touchui.GripPosition:
+			x, y = at.X+out/2, p.Min.Y+2*up
+		case at.X > p.Min.X: // a cursor's flag
+			x, y = at.X+out/2, at.Y-2*up
+		}
+		if y > p.Max.Y-hdRulerH-6 {
+			y = at.Y - up/2
+		}
+		s := d.setting(&g.Value, w, &l)
+		if x+d.valueWidth(&l, s) > p.Max.X-4 {
+			x = at.X - out/2 - d.valueWidth(&l, s)
+		}
+		on.value(max(x, p.Min.X+4), y, w, &l, s)
+		return
 	}
 }
 
@@ -940,55 +1038,17 @@ func (d *HD) cutMark(on *hdPen) {
 
 // ---- the first run ----
 
-// The key that the empty plot offers a scope that has seen no signal yet.
-const (
-	hdFirstW = 200
-	hdFirstH = 56
-)
-
-// firstKey is where the first run's Auto setup stands, empty when this is no
-// first run: nothing was changed yet, nothing is open, and no channel that is
-// on has a signal. It goes with the first signal and with the first change.
-// TRLC-LINKS: REQ-DSO-401
-func (d *HD) firstKey() image.Rectangle {
-	v, s := d.v, &d.v.State
-	if s.Workspace != touchui.Scope || s.Drawer || s.Focus || s.Print || s.Zoom || s.Extra || v.Run.State != touchui.Running && v.Run.State != touchui.Waiting {
-		return image.Rectangle{}
-	}
-	if len(v.Undo.Done)+len(v.Undo.Undone)+len(v.Lines) > 0 {
-		return image.Rectangle{}
-	}
-	on := false
-	for ch := range v.Channels {
-		if !s.On[ch] {
-			continue
-		}
-		on = true
-		for i := range v.Channels[ch].Readings {
-			if r := &v.Channels[ch].Readings[i]; r.ID != "" && r.Why != "no signal" && r.Why != "no record" && hdMeasure(r.ID) == "freq" {
-				return image.Rectangle{}
-			}
-		}
-	}
-	if !on {
-		return image.Rectangle{}
-	}
-	f := d.field()
-	x, y := (f.Min.X+f.Max.X)/2, f.Min.Y+134
-	return image.Rect(x-hdFirstW/2, y, x+hdFirstW/2, y+hdFirstH)
-}
-
 // firstRun says what to do when there is no signal yet.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-411
 func (d *HD) firstRun(on *hdPen, f image.Rectangle) {
-	r := d.firstKey()
-	if r.Empty() {
+	if !d.v.FirstRun {
 		return
 	}
+	r := touchui.FirstKey(&d.fr)
 	x, room := (r.Min.X+r.Max.X)/2, f.Dx()-160
 	on.mid(x, r.Min.Y-50, room, hdSans14B, d.c(hdFg), "No signal yet")
 	ch := 0
-	for !d.v.State.On[ch] {
+	for ch < 3 && !d.v.State.On[ch] {
 		ch++
 	}
 	b := append(append(append(d.buf[:0], "Connect a probe to channel "...), hdNumbers[ch]...), ", then"...)
@@ -996,6 +1056,46 @@ func (d *HD) firstRun(on *hdPen, f image.Rectangle) {
 	d.cutBox(r.Min.X, r.Min.Y, r.Dx(), r.Dy(), 0, d.c(hdChosen))
 	d.mid(x, d.middle(hdSans14B, (r.Min.Y+r.Max.Y)/2), r.Dx()-10, hdSans14B, d.c(hdChosenInk), "Auto setup")
 	on.mid(x, r.Max.Y+27, room, hdSans10, d.c(hdDim), "This goes away with the first signal.")
+}
+
+// ---- the zoom's bar ----
+
+// zoomBar draws the bar between overview and plot: the time/div of the zoomed
+// plot with the mark of its knob, that of the overview, and the keys.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-404, REQ-DSO-408
+func (d *HD) zoomBar() {
+	r := d.fr.Bar
+	base := (r.Min.Y+r.Max.Y)/2 + 7
+	less, factor, more, off := touchui.BarKeys(&d.fr)
+	x := d.fr.Plot.Min.X + 6
+	if d.knobOf(d.v.Factor.ID, x+14, base-6, d.c(hdDock)) {
+		x += 36
+	}
+	x = d.perDiv(x, base, 130, hdNum14, &d.v.Time.Zoomed) + 28
+	b := append(d.buf[:0], "Overview "...)
+	b = append(appendHDValue(b, &d.v.Time.Div, d.v.Time.Div.Digits), "/div"...)
+	if room := less.Min.X - x - 8; d.width(hdSans10, bstr(b)) <= room { // the head says it too
+		d.text(x, base-1, room, hdSans10, d.c(hdDim), bstr(b))
+	}
+	mid := func(r image.Rectangle) int { return (r.Min.X + r.Max.X) / 2 }
+	y := (r.Min.Y + r.Max.Y) / 2
+	fillRect(d.sf, mid(less)-8, y-1, 16, 3, d.c(hdFg))
+	fillRect(d.sf, mid(more)-8, y-1, 16, 3, d.c(hdFg))
+	fillRect(d.sf, mid(more)-1, y-8, 3, 16, d.c(hdFg))
+	l := d.look(hdNum16, d.c(hdFg))
+	s := d.setting(&d.v.Factor, factor.Dx(), &l)
+	d.value(mid(factor)-d.valueWidth(&l, s)/2, base+1, factor.Dx(), &l, s)
+	d.boxed(off.Inset(4), d.c(hdHair))
+	d.mid(mid(off), base-1, off.Dx()-10, hdSans10, d.c(hdFg), "Off")
+}
+
+// boxed draws a thin line around r.
+// TRLC-LINKS: REQ-DSO-401
+func (d *HD) boxed(r image.Rectangle, c Color) {
+	hline(d.sf, r.Min.X, r.Max.X-1, r.Min.Y, c)
+	hline(d.sf, r.Min.X, r.Max.X-1, r.Max.Y-1, c)
+	vline(d.sf, r.Min.X, r.Min.Y, r.Max.Y-1, c)
+	vline(d.sf, r.Max.X-1, r.Min.Y, r.Max.Y-1, c)
 }
 
 // ---- the zoom's overview ----

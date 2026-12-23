@@ -108,8 +108,17 @@ func (r *hdHand) show(f *sample.Frame) {
 // draw makes the next picture.
 // TRLC-LINKS: REQ-DSO-401
 func (r *hdHand) draw() *touchui.View {
-	r.h.View(&r.v, r.f)
+	hdDrawn(r.h, &r.v, r.f)
 	return &r.v
+}
+
+// hdDrawn makes a picture and shows it as a program does: the renderer's part is
+// the targets, all but the traces the layout's own.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func hdDrawn(h *HD, v *touchui.View, f *sample.Frame) {
+	h.View(v, f)
+	fr := touchui.LayoutOf(v.State)
+	h.Shown(touchui.TargetsOf(&fr, v, touchui.GripsOf(&fr, v, nil), h.traces(v, &fr, nil)))
 }
 
 // later lets d go by, a Tick at its end, and draws.
@@ -353,6 +362,51 @@ func (r *hdHand) ids() (out []string) {
 	for _, t := range r.h.shown.targets {
 		if !slices.Contains(out, t.ID) {
 			out = append(out, t.ID)
+		}
+	}
+	return out
+}
+
+// hdPlaced adds a target that is somewhere.
+// TRLC-LINKS: REQ-DSO-401
+func hdPlaced(out []gesture.Target, id string, r image.Rectangle, a gesture.Area) []gesture.Target {
+	if r.Empty() {
+		return out
+	}
+	return append(out, gesture.Target{R: r, ID: id, Area: a})
+}
+
+// The boxes about a trace: so many columns of the record's miniature in one,
+// and so much room above and below for a finger.
+const (
+	hdTraceCols = 4
+	hdTraceRoom = 20
+)
+
+// traces appends the boxes round the traces of the channels that are on, from
+// their miniatures (the drawing goroutine's).
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-416
+func (h *HD) traces(v *touchui.View, f *touchui.Frame, out []gesture.Target) []gesture.Target {
+	if v.State.Workspace == touchui.FFT || v.State.Print || f.Plot.Empty() {
+		return out
+	}
+	win := v.Window
+	if v.State.Zoom {
+		win = v.Zoomed
+	}
+	for ch := range v.Channels {
+		k := &h.draw.cache.chans[ch].strip
+		if !v.State.On[ch] || !k.On {
+			continue
+		}
+		area := choose(ch == v.Selected, gesture.SelectedTrace, gesture.Trace)
+		for i := 0; i < touchui.StripCols; i += hdTraceCols {
+			lo, hi := slices.Min(k.Low[i:i+hdTraceCols]), slices.Max(k.High[i:i+hdTraceCols])
+			r := image.Rect(
+				f.TimeX(float64(i)/touchui.StripCols, win), f.LevelY(float64(hi))-hdTraceRoom,
+				f.TimeX(float64(i+hdTraceCols)/touchui.StripCols, win), f.LevelY(float64(lo))+hdTraceRoom,
+			)
+			out = hdPlaced(out, touchui.TargetsTrace[ch], r.Intersect(f.Plot), area)
 		}
 	}
 	return out

@@ -69,29 +69,10 @@ func hdPictures(t *testing.T, f func(t *testing.T, p hdPicture)) int {
 	return n
 }
 
-// hdTargets are the picture's targets as the renderer will list them: the
-// frame's cells and the cut mark, the drawer, the grips and the plot.
+// hdTargets are the picture's targets but for the traces, as the renderer and
+// the controller have them.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
-func hdTargets(p *hdPicture) []gesture.Target {
-	var out []gesture.Target
-	button := func(id string, r image.Rectangle) {
-		if !r.Empty() {
-			out = append(out, gesture.Target{R: r, ID: id, Area: gesture.Button})
-		}
-	}
-	for i, r := range p.f.HeadCells {
-		button(fmt.Sprint("head.", i), r)
-	}
-	for i, r := range p.f.Cells {
-		button(fmt.Sprint("dock.", i), r)
-	}
-	button("cut", touchui.CutMark(&p.f, p.grips))
-	button("drawer", p.f.Drawer)
-	for _, g := range p.grips {
-		out = append(out, gesture.Target{R: g.R, ID: g.ID, Area: gesture.Grip})
-	}
-	return append(out, gesture.Target{R: p.f.Plot, ID: "plot", Area: gesture.Plot})
-}
+func hdTargets(p *hdPicture) []gesture.Target { return touchui.TargetsOf(&p.f, p.v, p.grips, nil) }
 
 // Every grip of every picture can be taken by a finger: a landing on its middle
 // and 20 px of way start a drag of it, or of one that lies nearer there. The
@@ -129,7 +110,7 @@ func TestHDEveryGripCanBeDragged(t *testing.T) {
 		}
 		if m := touchui.CutMark(&p.f, p.grips); !m.Empty() {
 			cuts++
-			if out := play(m.Min.Add(m.Max).Div(2), 0); len(out) != 2 || out[1].Kind != gesture.Tap || out[1].Target != "cut" {
+			if out := play(m.Min.Add(m.Max).Div(2), 0); len(out) != 2 || out[1].Kind != gesture.Tap || out[1].Target != touchui.TargetCut {
 				t.Fatalf("%s: a tap on the cut mark gave %+v", p.name, out)
 			}
 		}

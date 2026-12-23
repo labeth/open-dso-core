@@ -557,8 +557,8 @@ func TestHDWhatIsOnIsThere(t *testing.T) {
 			}
 		}
 		cut := p.fr.Divisions != 10
-		if got := p.text(p.fr.Plot, "2 div hidden"); got != cut || has(render.HDTargetCut) != cut {
-			t.Errorf("%s: %d divisions, the cut is marked %t, can be tapped %t", s.name, p.fr.Divisions, got, has(render.HDTargetCut))
+		if got := p.text(p.fr.Plot, "2 div hidden"); got != cut || has(touchui.TargetCut) != cut {
+			t.Errorf("%s: %d divisions, the cut is marked %t, can be tapped %t", s.name, p.fr.Divisions, got, has(touchui.TargetCut))
 		}
 		for _, l := range v.Lines {
 			c, _ := design.TouchColour(0, l.Colour)
@@ -703,7 +703,7 @@ func TestHDTargets(t *testing.T) {
 		if len(l) > render.HDTargets {
 			t.Errorf("%s: %d targets, room for %d", name, len(l), render.HDTargets)
 		}
-		if g := l[len(l)-1]; g.ID != render.HDTargetPlot || g.Area != gesture.Plot || g.R != p.fr.Plot {
+		if g := l[len(l)-1]; g.ID != touchui.TargetPlot || g.Area != gesture.Plot || g.R != p.fr.Plot {
 			t.Errorf("%s: the last target is %+v", name, g)
 		}
 		ids := map[string]bool{}

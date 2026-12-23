@@ -39,10 +39,11 @@ const HDForever = time.Duration(math.MaxInt64)
 type HDTrace struct {
 	Rec   *sample.Trace // its samples; nil draws nothing
 	Color Color
-	Held  Color // where no capture covered the record (Trace.Held); 0: Color toward the ground
-	Halo  Color // a pixel around the line; 0: none
-	Zoom  int   // vertical magnification about the centre line; below 1: 1
-	Cpl   int   // dsp.CoupleDC, CoupleAC, CoupleGND
+	Held  Color   // where no capture covered the record (Trace.Held); 0: Color toward the ground
+	Halo  Color   // a pixel around the line; 0: none
+	Zoom  float64 // vertical magnification about the centre line; 0: 1
+	Shift float64 // divisions up from where the record has it, after Zoom and Inv
+	Cpl   int     // dsp.CoupleDC, CoupleAC, CoupleGND
 	Inv   bool
 }
 
@@ -204,6 +205,7 @@ func (t *HDTracer) prepare(l *hdLane, tr *HDTrace, p *HDPlot) {
 type hdRows struct {
 	view   wordView
 	z      float64
+	shift  float64 // codes of the 8-bit view
 	p      *plotArea
 	format sample.CodeFormat
 	direct bool // the words are Q8.8 as they are
@@ -216,6 +218,7 @@ type hdTable struct {
 	made bool
 	p    plotArea
 	z    float64
+	up   float64
 	inv  bool
 	row  [4096]int16
 }
@@ -224,14 +227,17 @@ type hdTable struct {
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-402, REQ-DSO-096
 func (t *HDTracer) rowsOf(tr *HDTrace, mean float64) hdRows {
 	r := hdRows{
-		view: wordView{cpl: tr.Cpl, inv: tr.Inv, mean: mean}, z: float64(max(tr.Zoom, 1)), p: &t.plot,
+		view: wordView{cpl: tr.Cpl, inv: tr.Inv, mean: mean}, z: tr.Zoom, shift: tr.Shift * t.plot.cpd, p: &t.plot,
 		format: tr.Rec.Format, direct: hdDirect(tr.Rec),
+	}
+	if !(r.z > 0) {
+		r.z = 1
 	}
 	if tr.Cpl != dsp.CoupleDC || !r.direct || r.format.Shift != 4 {
 		return r
 	}
-	if b := &t.table; !b.made || b.p != t.plot || b.z != r.z || b.inv != tr.Inv {
-		b.made, b.p, b.z, b.inv = true, t.plot, r.z, tr.Inv
+	if b := &t.table; !b.made || b.p != t.plot || b.z != r.z || b.up != r.shift || b.inv != tr.Inv {
+		b.made, b.p, b.z, b.up, b.inv = true, t.plot, r.z, r.shift, tr.Inv
 		for i := range b.row {
 			b.row[i] = r.of(uint16(i) << 4)
 		}
@@ -261,7 +267,7 @@ func (r *hdRows) code(w uint16) float64 {
 // at is the row of a code of the 8-bit view, as drawFineTraceID's.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
 func (r *hdRows) at(code float64) int16 {
-	return int16(r.p.sy(sample.Mid8 + (code-sample.Mid8)*r.z)) //nolint:gosec // a plot row
+	return int16(r.p.sy(sample.Mid8 + (code-sample.Mid8)*r.z + r.shift)) //nolint:gosec // a plot row
 }
 
 // of is the row of word w.

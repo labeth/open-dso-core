@@ -714,7 +714,7 @@ func (h *HD) autoSetup() {
 		h.say(HDChange, "Auto setup", "Being stopped")
 		return
 	}
-	h.begin("Auto setup", "Press Auto to stop it", false, h.sweeps, func() error { h.c.runAuto(); return nil })
+	h.begin("Auto setup", "Press Run to stop it", false, h.sweeps, func() error { h.c.runAuto(); return nil })
 }
 
 // hdNoticeTill and hdSaid tell whether a setter had something to say: the time
