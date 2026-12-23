@@ -4,6 +4,7 @@ package panel
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -24,10 +25,11 @@ func genFrame(seq, gen uint64, tdiv float64) *sample.Frame {
 // summary count.
 // TRLC-LINKS: REQ-DSO-214
 func listCounts(c *Controller) (rows int, sheet string) {
+	s := c.snap()
 	c.amu.Lock()
 	defer c.amu.Unlock()
-	r, _ := busRows(&c.ana)
-	sheet, _ = listedPackets(c.ana.res, r, c.ana.live, false)
+	r, live, _ := busShown(s, &c.ana)
+	sheet, _ = listedPackets(c.ana.res, r, live, false)
 	return len(r), sheet
 }
 
@@ -64,7 +66,10 @@ func TestPacketListLeavesWhatIsNoLongerCaptured(t *testing.T) {
 	for seq := uint64(2); seq < 5; seq++ {
 		c.OnFrame(deep(seq, 1)) // captured before the change
 	}
-	check("the picture before the change", many) // the list is its picture's
+	check("the plot acquiring", 0) // its picture is gone, and the rows with it
+	if p := c.busPane(c.snap()); len(p.Lines) != 0 || len(p.Marks) != 0 || p.Empty != busAcquiring || strings.Contains(p.Caption, "packet") {
+		t.Errorf("the plot acquiring: %d lines, %d marks, %q, caption %q", len(p.Lines), len(p.Marks), p.Empty, p.Caption)
+	}
 	c.OnFrame(genFrame(5, 2, 50e-6))
 	check("50 us/div", 1)
 

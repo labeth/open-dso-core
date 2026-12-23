@@ -48,6 +48,7 @@ type anaState struct {
 	live     []Packet // this frame's packets (complete and cut)
 	list     PacketList
 	listKey  string
+	recTdivS float64 // the time per division the last decoded capture was made at
 	listSpan float64 // the longest running capture the list took since it began, seconds (+Inf: the stopped record)
 	rawKey   string  // the bus settings whose live view was too coarse: sampled frames leased (busRawFrames)
 	rawNo    string  // the bus settings whose full-rate records were too coarse as well

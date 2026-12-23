@@ -495,13 +495,16 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 		}
 	case "bus":
 		c.amu.Lock()
-		res, ok, live := c.ana.res, c.ana.resOK, c.ana.live
-		rows, _ := busRows(&c.ana)
+		res, ok := c.ana.res, c.ana.resOK
+		rows, live, _ := busShown(s, &c.ana)
+		waits := busWaits(s, &c.ana)
 		deep := c.ana.g.winCols > 0 && float64(c.ana.g.valid) > 1.5*float64(c.ana.g.winCols)
 		c.amu.Unlock()
 		switch {
 		case s.decProto == framecalc.ProtoOff:
 			out = append(out, dim("Decode off. Pick a protocol here, or Auto-detect to find the bus."))
+		case waits:
+			out = append(out, dim(join(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), ": ", busAcquiring)))
 		case ok:
 			count, text := listedPackets(res, rows, live, deep)
 			out = append(out, dim(join(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), ": ", count)))
@@ -645,10 +648,13 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	res := a.res
 	// No copies: the list's rows and a frame's packets are replaced whole,
 	// never changed in place, so these stay as they are after the unlock.
-	rows, partial := busRows(a)
+	rows, live, partial := busShown(s, a)
+	waits := busWaits(s, a)
 	sel := busSelected(a, rows, partial)
-	live := a.live
-	liveSel := selectedLive(a, partial, sel)
+	liveSel := -1
+	if !waits {
+		liveSel = selectedLive(a, partial, sel)
+	}
 	toks := matchTokens(s)
 	hits := a.matchHits(rows, toks)
 	marks, marksGen := a.packetMarks(live, liveSel, toks)
@@ -664,7 +670,9 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	if l, ok := analysis.LayerByID(s.decLayer); ok && s.decLayer != "" {
 		name = join(name, " / ", l.Name)
 	}
-	if !res.OK {
+	if waits {
+		p.Caption, p.CapCol = join(name, "  -  ", busAcquiring), wsview.Text
+	} else if !res.OK {
 		p.Caption, p.CapCol, p.Error = res.Error, wsview.Stop, res.Error
 		p.Hint = decodeRateHint(s.tdivs, res.Error, s.st.TdivS, s.st.SerialMode != 0, s.st.SerialMatches)
 	} else {
@@ -679,7 +687,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		p.Caption, p.CapCol = "No hardware trigger yet: "+why, wsview.Warn
 	}
 	if len(rows) == 0 {
-		p.Empty = "No packets on screen"
+		p.Empty = choose(waits, busAcquiring, "No packets on screen")
 	}
 	// the lines: 16 bytes each, at most 3 per packet; with a layer, its note
 	// on one line a packet and the selected packet's bytes on at most two
