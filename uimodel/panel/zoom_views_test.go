@@ -16,9 +16,9 @@ func TestNoInvisibleZoom(t *testing.T) {
 		keys []string
 	}{
 		{"X-Y", []string{KeyF1}},
-		{"spectrogram", []string{KeyF3, KeyF3}},
+		{"waterfall", []string{KeyF3, KeyF3, KeyF2}},
 		{"Bode", []string{KeyF3, KeyF3, KeyF3}},
-		{"sound", []string{KeyF3, KeyF3, KeyF3, KeyF3}},
+		{"sound", []string{KeyF3, KeyF3, KeyF4}},
 	} {
 		r := newViewRig(t)
 		c := r.c

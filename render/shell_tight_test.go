@@ -94,6 +94,7 @@ func TestBadgesTakeTheirChannelsSide(t *testing.T) {
 // view gives the plot every pixel.
 // TRLC-LINKS: REQ-DSO-321
 func TestHeadKeepsItsColumnsAndFocusFillsTheScreen(t *testing.T) {
+	Night()
 	h := tightHUD()
 	a, b := NewImage565(m800), NewImage565(m800)
 	renderShell(a, &sample.Frame{Seq: 102}, h, nil)

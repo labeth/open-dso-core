@@ -19,9 +19,10 @@ import (
 // what the board applied, what it refused, the run state and every frame
 // it publishes. Every method is safe for concurrent use.
 type Model struct {
-	mu   sync.Mutex
-	want State
-	gen  uint64 // bumped by every change of want
+	mu       sync.Mutex
+	want     State
+	gen      uint64 // bumped by every change of want
+	captures uint64 // the last State.CaptureGen given
 	// wantStats is Snapshot's part from want while wantOK; every write of
 	// want clears wantOK
 	wantStats Stats
@@ -68,7 +69,8 @@ func New(s State, check func(State) error) *Model {
 	if s.Sweep == hal.Single { // a shot armed from the start
 		s.Sweep, s.Single = hal.NormalSweep, true
 	}
-	return &Model{want: s, gen: 1, check: check, run: Armed}
+	s.CaptureGen = 1
+	return &Model{want: s, gen: 1, captures: 1, check: check, run: Armed}
 }
 
 // SetTrigCaps gives the trigger's capabilities (the board's
@@ -144,7 +146,12 @@ func (m *Model) commitLocked(s State, r runMemory) error {
 		}
 	}
 	m.runMem = r
+	s.CaptureGen = m.want.CaptureGen
 	if !s.Equal(m.want) {
+		if !m.want.sameCapture(s) {
+			m.captures++
+			s.CaptureGen = m.captures
+		}
 		m.want = s
 		m.gen++
 		m.wantOK = false

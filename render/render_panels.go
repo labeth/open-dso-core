@@ -52,19 +52,6 @@ var (
 // measured record's for its reading to stand until the refresh.
 const measAlike = 3
 
-// extremes are the lowest and highest code of sig (0, 0 for none).
-// TRLC-LINKS: REQ-DSO-021
-func extremes(sig []uint8) (lo, hi uint8) {
-	if len(sig) == 0 {
-		return 0, 0
-	}
-	lo, hi = sig[0], sig[0]
-	for _, v := range sig {
-		lo, hi = min(lo, v), max(hi, v)
-	}
-	return lo, hi
-}
-
 // alike reports extremes a and b within measAlike codes.
 // TRLC-LINKS: REQ-DSO-021
 func alike(a, b uint8) bool { return max(a, b)-min(a, b) <= measAlike }
@@ -88,12 +75,12 @@ func measFor(ch int, sig []uint8, a, b int, q []uint16, guard int, seq, content 
 			return c.m
 		}
 		if running && time.Since(c.at) < measRefresh {
-			if lo, hi := extremes(sig[a:b]); alike(lo, c.lo) && alike(hi, c.hi) {
+			if lo, hi := dsp.MinMax8(sig[a:b]); alike(lo, c.lo) && alike(hi, c.hi) {
 				return c.m
 			}
 		}
 	}
-	c.lo, c.hi = extremes(sig[a:b])
+	c.lo, c.hi = dsp.MinMax8(sig[a:b])
 	sig = dsp.CoupleDisplayInto(&measCouple, sig, cpl)[a:b]
 	m := measure.ComputeAcquisition(sig, q, vpc, off, ss, cpl, guard)
 	c.seq, c.content, c.at, c.vpc, c.off, c.ss, c.probe, c.cpl, c.m = seq, content, time.Now(), vpc, off, ss, probe, cpl, m
@@ -719,6 +706,8 @@ func trigParts(hud HUD) (what, state string) {
 		state = "NORM"
 	}
 	switch {
+	case streamLive(hud):
+		state = "STREAM"
 	case hud.Single && hud.Running:
 		state = "SNGL" // armed, waiting for the single trigger
 	case !hud.Running && hud.Single:

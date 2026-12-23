@@ -39,7 +39,47 @@ func shellNote(hud HUD, focus bool) string {
 			return shText(s)
 		}
 	}
-	return shText(hud.Notice)
+	return noticeText.of(hud.Notice)
+}
+
+// noticeText keeps the last notice as the frame writes it.
+var noticeText noticeTexts
+
+type noticeTexts struct {
+	mu         sync.Mutex
+	from, text string
+}
+
+// of is notice s as the frame writes it, the workspaces' names in the case
+// the head and the keys have them ("Measure", not "MEASURE").
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
+func (n *noticeTexts) of(s string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.from != s {
+		n.from, n.text = strings.Clone(s), wsNamed(shText(s))
+	}
+	return n.text
+}
+
+// wsNamed is s with every workspace's name, a word in capitals, in sentence
+// case.
+// TRLC-LINKS: REQ-DSO-211
+func wsNamed(s string) string {
+	for _, name := range wsview.Names {
+		for from := 0; ; {
+			at := strings.Index(s[from:], name)
+			if at < 0 {
+				break
+			}
+			at += from
+			from = at + len(name)
+			if (at == 0 || !shWordByte(s[at-1])) && (from == len(s) || !shWordByte(s[from])) {
+				s = s[:at+1] + strings.ToLower(name[1:]) + s[from:]
+			}
+		}
+	}
+	return s
 }
 
 // railText holds the last workspace key's note as it is written: it shows
@@ -61,7 +101,7 @@ func (r *railTexts) of(n *wsview.Note) string {
 	if r.note != *n {
 		r.note, r.text = *n, ""
 		if key, view, ok := strings.Cut(n.Head, " "); ok {
-			r.text = shHeading(view) + " · " + key + " " + n.Text
+			r.text = wsNamed(shHeading(view)) + " · " + key + " " + n.Text
 		}
 	}
 	return r.text

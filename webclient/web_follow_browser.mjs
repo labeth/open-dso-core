@@ -36,6 +36,14 @@ run(async (t) => {
   await t.until(async () => (await sheet("ch2.invert")) === 0, "…and its invert", 4000);
   await page.evaluate(() => { const e = document.getElementById("fftN"); e.value = "12"; e.dispatchEvent(new Event("change")); });
   await t.until(async () => (await sheet("view.peaks")) === 12, "…and its peak count, SPECTRUM's Peaks listed", 4000);
+  // the FFT window is the scope's: chosen on either, both take their spectra through it
+  // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+  await set("view.fft_window", 1);
+  await t.until(async () => (await po.value("fftWin")) === "1" && await page.evaluate(() => fftWin) === 1, "the scope's flat top window is the page's", 6000);
+  await page.evaluate(() => { const e = document.getElementById("fftWin"); e.value = "2"; e.dispatchEvent(new Event("change")); });
+  await t.until(async () => (await sheet("view.fft_window")) === 2, "the page's window is the scope's", 4000);
+  await set("view.fft_window", 0);
+  await t.until(async () => (await page.evaluate(() => fftWin)) === 0, "and back to Hann", 6000);
   // the scope's colour skin is the page's too: chosen on the scope it colours the page and its canvases,
   // nothing moving; chosen on the page it is the scope's own row. The look it starts with is the scope's default
   // TRLC-LINKS: REQ-DSO-323

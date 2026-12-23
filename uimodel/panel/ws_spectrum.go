@@ -13,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -75,18 +76,14 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	// largest peak: kept, it named a frequency the spectrum does not hold,
 	// with the level of the span's top bin.
 	c.mu.Lock()
-	if c.ui.specFSet && c.ui.specF > sp.SpanHz*(1+1e-9) {
+	if c.ui.specFSet && c.ui.specF > sp.SpanHz*(1+1e-9) && !staleFrame(s, f) {
 		c.ui.specFSet = false
 	}
 	c.mu.Unlock()
 	// The strongest peaks in frequency order: the table holds still frame to
 	// frame where a ranking by level would jitter.
 	a.peaks, a.peaksN = anaPeaks(db, sp.BinHz, clampInt(s.peakN, 1, maxPeaks), sp.Win), s.peakN
-	if s.ui.touch {
-		a.thd = resolvedHarmonics(a.peaks, sp.RBWHz)
-	} else {
-		a.thd = anaHarmonics(a.peaks, 0) // against the largest peak
-	}
+	a.thd = resolvedHarmonics(a.peaks, sp.RBWHz, sp.BinHz)
 	if len(db) > 2 {
 		a.specMed = append(a.specMed[:0], db[1:]...)
 		a.floorDBV = median(a.specMed)
@@ -231,7 +228,7 @@ func peakStep(peaks []Peak, f, tol float64, dir, steps int) (int, bool) {
 	return 0, false
 }
 
-// specFine is Position's second job in SPECTRUM: the marker bin by bin
+// specFine is Adjust's second job in SPECTRUM: the marker bin by bin
 // (Bode: point).
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-213
 func (c *Controller) specFine(dir, n int) {
@@ -252,8 +249,9 @@ func (c *Controller) specFine(dir, n int) {
 	c.mu.Unlock()
 }
 
-// specDelta is the Adjust push in SPECTRUM: a delta reference at the marker,
-// or off.
+// specDelta is the view list's F5 on the FFT and the waterfall and the Adjust
+// push on Bode: a delta reference at the marker, or off. SOUND's push runs
+// its page.
 // TRLC-LINKS: REQ-DSO-216
 func (c *Controller) specDelta() {
 	s := c.snap()
@@ -273,6 +271,7 @@ func (c *Controller) specDelta() {
 		}
 		pts := c.bodePoints()
 		if len(pts) == 0 {
+			c.toastLocked(noBodePoints, noticeFor)
 			return
 		}
 		c.ui.bodeRef = bodeIndex(&c.ui, len(pts))
@@ -293,7 +292,7 @@ func (c *Controller) specDelta() {
 		return
 	}
 	c.ui.specRef, c.ui.specRefDB, c.ui.specRefSet = f, db, true
-	c.toastLocked("Delta reference at "+si(f, "Hz")+" (push again: off)", 1500*time.Millisecond)
+	c.toastLocked("Delta reference at "+si(f, "Hz")+" ("+c.viewActHow(s)+": off)", 1500*time.Millisecond)
 }
 
 // specLargest is the VIEW sheet's Marker row: the marker back to the
@@ -324,11 +323,15 @@ func bodeIndex(u *uiState, n int) int {
 	return u.bodeIdx
 }
 
+// noBodePoints is why Adjust and its push do nothing on an empty sweep.
+const noBodePoints = "No Bode points yet: sweep the generator"
+
 // bodeMove moves the Bode marker n points.
 // TRLC-LINKS: REQ-DSO-216
 func (c *Controller) bodeMove(n int) {
 	pts := c.bodePoints()
 	if len(pts) == 0 {
+		c.toast(noBodePoints, noticeFor)
 		return
 	}
 	c.mu.Lock()
@@ -339,24 +342,39 @@ func (c *Controller) bodeMove(n int) {
 // resolvedHarmonics numbers the peaks against the largest one that the
 // spectrum tells from DC: at least a resolution bandwidth up. A burst signal's
 // repetition, a 992 Hz bump on a 2.86 kHz bandwidth, was "H1" of a spectrum
-// that cannot hold it, nor its harmonics apart.
+// that cannot hold it, nor its harmonics apart. Nor are there harmonics to
+// number where the largest peak is so few bins up that every other place is
+// near a multiple of it, and strong peaks lie between the multiples: the
+// lobes of that burst's 11.6 kHz read "H1", "", "H3", "", "H4".
 // TRLC-LINKS: REQ-DSO-216
-func resolvedHarmonics(ps []Peak, rbwHz float64) THD {
+func resolvedHarmonics(ps []Peak, rbwHz, binHz float64) THD {
 	first := -1
 	for i, p := range ps {
 		if p.Freq >= rbwHz && (first < 0 || p.DB > ps[first].DB) {
 			first = i
 		}
 	}
-	if first < 0 {
-		none := THD{Fund: -1, Pct: math.NaN(), DB: math.NaN()}
-		for i := range ps {
-			ps[i].Harm = 0
+	if first >= 0 {
+		thd := anaHarmonics(ps, ps[first].Freq)
+		if ps[first].Freq >= harmBins*binHz || !slices.ContainsFunc(ps, func(p Peak) bool {
+			return p.Harm == 0 && p.Freq > ps[first].Freq && p.DB > ps[first].DB-harmStrongDB
+		}) {
+			return thd
 		}
-		return none
 	}
-	return anaHarmonics(ps, ps[first].Freq)
+	for i := range ps {
+		ps[i].Harm = 0
+	}
+	return THD{Fund: -1, Pct: math.NaN(), DB: math.NaN()}
 }
+
+// A peak is a harmonic within 1.5 bins of a multiple: of a fundamental under
+// harmBins bins that is a quarter of all places and more. harmStrongDB under
+// the fundamental at most, a peak between the multiples is of the signal.
+const (
+	harmBins     = 12
+	harmStrongDB = 12
+)
 
 // belowRBW marks a peak nearer DC than the spectrum resolves.
 const belowRBW = "< RBW"
@@ -403,7 +421,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	u := &s.ui
 	p := &wsview.SpecPane{BodeIdx: -1, BodeRef: -1, Ch: s.fftSrc}
 	p.Title = "SPECTRUM"
-	p.Again = join("F3 again: ", viewName(nextSpecView(s.viewMode)))
+	p.Again = againText(s, wsview.Spectrum, viewName(nextSpecView(s.viewMode)))
 	if s.viewMode == viewBode {
 		c.bodePane(s, p)
 		if c.texts().frame { // the frame's title says Bode
@@ -455,7 +473,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		}
 		p.Rows = append(p.Rows, wsview.SpecRow{
 			Num: i + 1, Freq: t.q(q.Freq, "Hz"), Level: t.dB(q.DB, "dBV"),
-			Rel: rel, Harm: harmName(q, 0), Sel: i == row,
+			Rel: rel, Harm: harmName(q, sp.RBWHz), Sel: i == row,
 		})
 	}
 	if ok && len(peaks) == 0 {
@@ -482,16 +500,12 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		p.HasMark, p.MarkHz, p.MarkRel = true, f, db-peaks[top].DB
 		harm := ""
 		if row >= 0 {
-			harm = harmName(peaks[row], 0)
+			harm = harmName(peaks[row], sp.RBWHz)
 		}
 		specMarkText(u, t, p, f, db, harm)
 	}
-	delta := "delta"
-	if u.specRefSet {
-		delta = "delta off"
-	}
-	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "peak"}, wsview.Seg{Key: ctlPush, Job: delta})
-	if t.frame {
+	p.Tool = toolLine(s, adjustSegs(s)...)
+	if t.frame { // the range at the right end, the knob that sets it among the knobs
 		specFrameSpan(s, p, ok, sp.SpanHz)
 	}
 	return p
@@ -542,7 +556,7 @@ func specFrameSpan(s *sv, p *wsview.SpecPane, ok bool, spanHz float64) {
 	if zoomed {
 		turn, push = labelZoom, "zoom off"
 	}
-	p.Tool = append(p.Tool, wsview.Seg{Key: "Time/Div", Job: turn})
+	p.Tool = append(p.Tool, wsview.Seg{Key: "S/DIV", Job: turn})
 	if s.viewMode == viewFFT {
 		p.Tool = append(p.Tool, wsview.Seg{Key: ctlPush, Job: push})
 	}
@@ -588,22 +602,23 @@ func (c *Controller) specZoom(s *sv) bool {
 	return true
 }
 
-// specCaption is SPECTRUM's caption: the source, its span, the bin width and
-// the noise floor.
+// specCaption is SPECTRUM's caption: the source, its span, the window
+// with its resolution bandwidth, and the noise floor.
 // TRLC-LINKS: REQ-DSO-216
 func specCaption(s *sv, t texts, kind string, sp framecalc.Spec, floor float64) string {
-	rbw := t.q(sp.BinHz, "Hz")
+	rbw := t.q(sp.RBWHz, "Hz")
 	if s.viewMode == viewSpectrogram && sp.N >= 2*framecalc.RowFFT { // a row a 2048-point stretch of the record
-		rbw += " (rows " + t.q(sp.BinHz*float64(sp.N/framecalc.RowFFT), "Hz") + ")"
+		row := t.q(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz")
+		rbw += choose(t.frame, " · rows "+row, " (rows "+row+")") // a line may end before a fact, not inside a bracket
 	}
 	if t.frame {
 		lvl := fixed(floor, 0)
 		if strings.HasPrefix(lvl, "-") {
 			lvl = join("−", lvl[1:])
 		}
-		return join("CH", itoa(s.fftSrc+1), " · RBW ", rbw, " · floor ", lvl, " dBV")
+		return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV")
 	}
-	return fmt.Sprintf("%s C%d  span 0-%s  RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), rbw, floor)
+	return fmt.Sprintf("%s C%d  span 0-%s  %s RBW %s  floor %.0fdBV", kind, s.fftSrc+1, si(sp.SpanHz, "Hz"), sp.Win.Name(), rbw, uimodel.ZeroAt(floor, 0))
 }
 
 // bodePane fills the pane with the Bode sweep around the marker.
@@ -675,8 +690,8 @@ func bodeSweep(s *sv, t texts, p *wsview.SpecPane, pts []engine.BodePoint) {
 		}
 	}
 	p.Readout = append(p.Readout,
-		wsview.Span{Text: fmt.Sprintf("start %.1fdB", pts[0].GainDB), Col: wsview.Text},
-		wsview.Span{Text: fmt.Sprintf("peak %.1fdB %s", pts[pk].GainDB, si(pts[pk].FreqHz, "Hz")), Col: wsview.Text})
+		wsview.Span{Text: fmt.Sprintf("start %.1fdB", uimodel.ZeroAt(pts[0].GainDB, 1)), Col: wsview.Text},
+		wsview.Span{Text: fmt.Sprintf("peak %.1fdB %s", uimodel.ZeroAt(pts[pk].GainDB, 1), si(pts[pk].FreqHz, "Hz")), Col: wsview.Text})
 	if f3 >= 0 {
 		p.Readout = append(p.Readout, wsview.Span{Text: "-3dB near " + si(pts[f3].FreqHz, "Hz"), Col: wsview.Text})
 	} else {

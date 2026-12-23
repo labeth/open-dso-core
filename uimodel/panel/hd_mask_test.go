@@ -144,7 +144,12 @@ func TestHDMaskFailedAt(t *testing.T) {
 func TestHDMaskSkips(t *testing.T) {
 	r := hdMaskHand(t)
 	was := r.engineMask().Counts()
-	for i, b := range []engine.MaskBasis{{Slope: hal.Falling}, {Type: 1}, {Source: hal.Source{Index: 1}}, {Coupling: hal.AC}} {
+	for i, b := range []engine.MaskBasis{
+		{Stages: []hal.TrigStage{{Levels: hal.Levels{Slope: hal.Falling}}}},
+		{Type: 1},
+		{Stages: []hal.TrigStage{{Source: hal.Source{Index: 1}}}},
+		{Coupling: hal.AC},
+	} {
 		r.test(hdMaskTone(), b)
 		k := r.engineMask().Counts()
 		if k.Skip != uint64(i+1) || k.Fail != was.Fail || k.Pass != was.Pass {

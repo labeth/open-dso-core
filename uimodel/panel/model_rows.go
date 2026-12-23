@@ -62,6 +62,7 @@ const (
 	labelClear     = "Clear"
 	labelStats     = "Statistics"
 	labelAllValues = "All values"
+	labelPackets   = "Packets"
 	labelStream    = "Stream"
 	actClear       = "clear"
 )
@@ -174,7 +175,7 @@ func init() {
 		{id: "ch4", name: "CH4", title: "Channel 4", key: "4", rows: chanRows(3)},
 		{id: tabIDTime, name: "TIME", title: "Horizontal", key: "Hori Menu", rows: timeRows()},
 		{id: "acq", name: "ACQ", title: "Acquire", key: "Acquire", rows: acqRows()},
-		{id: "view", name: "VIEW", title: "Display", key: "Display", rows: viewRows()},
+		{id: tabIDView, name: "VIEW", title: "Display", key: "Display", rows: viewRows()},
 		{id: "snd", name: "SOUND", title: "Sound: tuner, meters, readouts", rows: soundRows()},
 		{id: tabIDMeas, name: "MEAS", title: "Measure", key: "Measure", rows: measRows(), home: 2},
 		{id: "curs", name: "CURS", title: "Cursors", key: "Cursors", rows: cursRows()},
@@ -319,6 +320,22 @@ func nsLadderStep(cur float64, n int) float64 {
 	return cur
 }
 
+// The limits a pulse or slope condition can use.
+const (
+	minLimit = 1 << iota
+	maxLimit
+)
+
+// condLimits are the limits of the conditions Any, < min, > max, In range.
+var condLimits = [4]int{0, minLimit, maxLimit, minLimit | maxLimit}
+
+// usesLimit is a relevance test for a limit's row: its trigger type runs
+// with a condition that reads the limit.
+// TRLC-LINKS: REQ-DSO-212
+func usesLimit(typ func(*sv) bool, limit int, cond func(*sv) int) func(*sv) bool {
+	return func(s *sv) bool { return typ(s) && condLimits[cond(s)&3]&limit != 0 }
+}
+
 // timeQualLadder is 10 ns to 10 s in 1-2-5 steps.
 var timeQualLadder = func() (l []float64) {
 	for d := 10e-9; d <= 10.0001; d *= 10 {
@@ -358,7 +375,7 @@ func trigRows() []*row {
 	edge := &row{
 		id: "trig.edge", label: "Source/slope", kind: wsview.Enum,
 		help: "Channel the trigger watches and its edge in one choice. Pulse trigger: Rise = positive pulse.",
-		knob: "The Level knob moves the level; its push = 0 V.",
+		knob: "The Level knob moves the level; its push = 50 % of the signal.",
 		rel:  notSerial, why: "Type other than Serial (Serial uses the BUS lines)",
 		opts: func(s *sv) []opt { return edgeOpts[:2*min(max(s.nch, 1), maxChans)] },
 		get:  func(s *sv) int { return s.chOf(s.st.TrigSource)*2 + b2ic(!s.st.TrigRising) },
@@ -373,8 +390,8 @@ func trigRows() []*row {
 	level := numRow("trig.level", "Level", "V", func(s *sv) float64 { return s.trigV },
 		func(s *sv) (float64, float64) { return s.trigLo, s.trigHi }, func(s *sv) float64 { return s.trigStep },
 		func(c *Controller, v float64) error { return c.setTrigLevelV(v) }, siFmt("V"))
-	level.help = "Voltage the trigger source must cross."
-	level.knob = "Also the Level knob (any time); its push = 0 V."
+	level.help = "Voltage the trigger source must cross. (Type = Pulse and Slope measure at their own levels, % of the swing.)"
+	level.knob = "Also the Level knob (any time); its push = 50 % of the signal."
 	level.rel, level.why = notSerial, "Type other than Serial"
 	level.stepN = func(c *Controller, n int) error { return c.stepTrigLevel(n) }
 	level.presets = func(*sv) []preset {
@@ -385,7 +402,7 @@ func trigRows() []*row {
 	mode := &row{
 		id: "trig.mode", label: "Mode", kind: wsview.Enum,
 		help: "Auto free-runs when nothing triggers; Normal waits for a trigger.",
-		knob: "Single also switches to Normal.",
+		knob: "Single waits as Normal does; Run after it brings back the mode set here.",
 		opts: staticOpts([]opt{{0, labelAuto}, {1, "Normal"}}),
 		get:  func(s *sv) int { return b2ic(s.st.Norm) },
 		set:  func(c *Controller, v int) error { return c.setNorm(v == 1) },
@@ -445,18 +462,18 @@ func trigRows() []*row {
 	pulseLevel := numRow("trig.pulse_level", "Pulse level", "%", func(s *sv) float64 { return math.Round(s.pulse[0] * 100) },
 		constLim(5, 95), constStep(5),
 		func(c *Controller, v float64) error { return c.editPulse(func() { c.pulseLvl = v / 100 }, false) }, fmtPct)
-	pulseLevel.help, pulseLevel.rel, pulseLevel.why = "The level the pulse width is measured at, % of the swing.", isPulse, "Type = Pulse"
+	pulseLevel.help, pulseLevel.rel, pulseLevel.why = "Where on the pulse its width is measured, % of the signal's swing. Level is a voltage and belongs to Type = Edge: a pulse trigger does not use it.", isPulse, "Type = Pulse"
 	pulseLevel.def = func(c *Controller) error { return pulseLevel.setN(c, 50) }
 	pulseMin := timeQualRow("trig.pulse_min", "Min width", func(s *sv) float64 { return s.pulse[1] },
 		func(c *Controller, ns float64) error { return c.editPulse(func() { c.pulseMin = ns }, false) })
-	pulseMin.help, pulseMin.rel, pulseMin.why = "Lower pulse-width limit.", isPulse, "Type = Pulse"
+	pulseMin.help, pulseMin.rel, pulseMin.why = "Pulses shorter than this trigger (In range: the least width).", usesLimit(isPulse, minLimit, func(s *sv) int { return int(s.pulse[3]) }), "Pulse when = < min or In range"
 	pulseMin.presets = func(*sv) []preset {
 		return []preset{{t: "100 ns", v: 100e-9}, {t: "1 us", v: 1e-6}, {t: "10 us", v: 10e-6}}
 	}
 	pulseMin.def = func(c *Controller) error { return pulseMin.setN(c, 100e-9) }
 	pulseMax := timeQualRow("trig.pulse_max", "Max width", func(s *sv) float64 { return s.pulse[2] },
 		func(c *Controller, ns float64) error { return c.editPulse(func() { c.pulseMax = ns }, true) })
-	pulseMax.help, pulseMax.rel, pulseMax.why = "Upper pulse-width limit.", isPulse, "Type = Pulse"
+	pulseMax.help, pulseMax.rel, pulseMax.why = "Pulses longer than this trigger (In range: the most width).", usesLimit(isPulse, maxLimit, func(s *sv) int { return int(s.pulse[3]) }), "Pulse when = > max or In range"
 	pulseMax.presets = func(*sv) []preset {
 		return []preset{{t: "1 us", v: 1e-6}, {t: "10 us", v: 10e-6}, {t: "100 us", v: 100e-6}}
 	}
@@ -471,14 +488,14 @@ func trigRows() []*row {
 	}
 	slopeMin := timeQualRow("trig.slope_min", "Min time", func(s *sv) float64 { return s.slope[2] },
 		func(c *Controller, ns float64) error { return c.editSlope(func() { c.slopeMin = ns }, false, false) })
-	slopeMin.help, slopeMin.rel, slopeMin.why = "Lower transition-time limit.", isSlope, whySlope
+	slopeMin.help, slopeMin.rel, slopeMin.why = "Edges quicker than this trigger (In range: the least time).", usesLimit(isSlope, minLimit, func(s *sv) int { return int(s.slope[4]) }), "Edge time when = < min or In range"
 	slopeMin.presets = func(*sv) []preset {
 		return []preset{{t: "10 ns", v: 10e-9}, {t: "100 ns", v: 100e-9}, {t: "1 us", v: 1e-6}}
 	}
 	slopeMin.def = func(c *Controller) error { return slopeMin.setN(c, 100e-9) }
 	slopeMax := timeQualRow("trig.slope_max", "Max time", func(s *sv) float64 { return s.slope[3] },
 		func(c *Controller, ns float64) error { return c.editSlope(func() { c.slopeMax = ns }, false, true) })
-	slopeMax.help, slopeMax.rel, slopeMax.why = "Upper transition-time limit.", isSlope, whySlope
+	slopeMax.help, slopeMax.rel, slopeMax.why = "Edges slower than this trigger (In range: the most time).", usesLimit(isSlope, maxLimit, func(s *sv) int { return int(s.slope[4]) }), "Edge time when = > max or In range"
 	slopeMax.presets = func(*sv) []preset {
 		return []preset{{t: "20 ns", v: 20e-9}, {t: "200 ns", v: 200e-9}, {t: "2 us", v: 2e-6}}
 	}
@@ -519,6 +536,9 @@ func trigRows() []*row {
 		set:  func(c *Controller, v int) error { return c.editVideo(func() { c.videoNeg = v == 1 }) },
 		def:  func(c *Controller) error { return c.editVideo(func() { c.videoNeg = true }) },
 	}
+	for _, r := range []*row{pulseWhen, pulseLevel, pulseMin, pulseMax, slopeWhen, slopeMin, slopeMax, slopeLow, slopeHigh, videoStd, videoLine, videoSync} {
+		r.away = true // another type's settings, and a limit its condition does not use, only push the type's own off the screen
+	}
 	return []*row{
 		edge, level, mode, typ, holdoff, force, pulseWhen, pulseLevel, pulseMin, pulseMax,
 		slopeWhen, slopeMin, slopeMax, slopeLow, slopeHigh, videoStd, videoLine, videoSync,
@@ -551,7 +571,7 @@ func chanRows(ch int) []*row {
 		def:  func(c *Controller) error { return c.setProbe(ch, 1) },
 	}
 	vdiv := &row{
-		id: p + "vdiv", label: "V/div", kind: wsview.Number, unit: "V",
+		id: p + "vdiv", label: "V/div", kind: wsview.Number, unit: "V", whole: true,
 		help: "Vertical scale of the channel.", knob: "Also the " + C + " V/DIV knob (clockwise toward mV).",
 		rel: hasFE, why: "an analog front end",
 		val:  func(s *sv) float64 { return s.vdivTip(ch) },
@@ -610,7 +630,7 @@ func chanRows(ch int) []*row {
 // TRLC-LINKS: REQ-DSO-212
 func timeRows() []*row {
 	tdiv := &row{
-		id: "time.tdiv", label: "Time/div", kind: wsview.Number, unit: "s",
+		id: "time.tdiv", label: "Time/div", kind: wsview.Number, unit: "s", whole: true,
 		help: "Seconds per horizontal division.", knob: "No sheet open: the S/DIV knob (clockwise toward nS).",
 		val:    func(s *sv) float64 { return s.st.TdivSet() }, // asked for: the engine takes it at its next capture
 		fmtN:   siFmt("s"),
@@ -634,7 +654,7 @@ func timeRows() []*row {
 		return math.Round(f * 100)
 	}, constLim(2, 100), constStep(1), func(c *Controller, v float64) error { return c.setTrigPos(v / 100) }, fmtPct)
 	pos.help = "Where the trigger sits across the screen (50 % = centre)."
-	pos.knob = "The Position knob in every workspace; its push = centre (BUS, SPECTRUM, MEASURE: the push switches the knob to their second job and back)."
+	pos.knob = "The Position knob in every workspace; its push = centre, always."
 	pos.presets = func(*sv) []preset {
 		return []preset{{t: "Centre", run: (*Controller).centreTrigger}, {t: "10 %", v: 10}, {t: "90 %", v: 90}}
 	}
@@ -960,12 +980,13 @@ func superResRows() []*row {
 func viewRows() []*row {
 	view := &row{
 		id: "view.view", label: "View", kind: wsview.Enum,
-		help: "Time view, X-Y, spectrum (FFT), frequency response (Bode), spectrogram or SOUND (tuner, meters, readouts).",
-		knob: "F1 again in SCOPE: Y-T / X-Y. F3 again in SPECTRUM: FFT / Spectrogram / Bode / Sound.",
-		opts: staticOpts([]opt{{viewYT, "Y-T"}, {viewXY, "X-Y"}, {viewFFT, "FFT"}, {viewBode, "Bode"}, {viewSpectrogram, "Spectrogram"}, {viewSound, "Sound"}}),
-		get:  func(s *sv) int { return s.viewMode },
-		set:  func(c *Controller, v int) error { return c.setView(v) },
-		def:  func(c *Controller) error { return c.setView(viewYT) },
+		help:  "Time view, X-Y, spectrum (FFT), frequency response (Bode), waterfall (spectrogram) or SOUND (tuner, meters, readouts).",
+		alias: map[string]string{"spectrogram": "Waterfall"},
+		knob:  "F1 again in SCOPE: Y-T / X-Y. F3 again in SPECTRUM: choose FFT, Waterfall, Bode or Sound.",
+		opts:  staticOpts([]opt{{viewYT, "Y-T"}, {viewXY, "X-Y"}, {viewFFT, "FFT"}, {viewBode, "Bode"}, {viewSpectrogram, "Waterfall"}, {viewSound, "Sound"}}),
+		get:   func(s *sv) int { return s.viewMode },
+		set:   func(c *Controller, v int) error { return c.setView(v) },
+		def:   func(c *Controller) error { return c.setView(viewYT) },
 	}
 	src := &row{
 		id: "view.fft_source", label: "FFT source", kind: wsview.Enum,
@@ -982,7 +1003,7 @@ func viewRows() []*row {
 	}
 	src.def = func(c *Controller) error { return src.set(c, 0) }
 	win := &row{
-		id: "view.fft_window", label: "FFT window", kind: wsview.Enum, touch: true,
+		id: "view.fft_window", label: "FFT window", kind: wsview.Enum,
 		help: "Hann: for most signals. Flat top: a tone's level right to 0.1 dB, close tones run together. Rectangular: parts two close tones, or a burst inside the record; other tones spread.",
 		knob: "Its name stands beside RBW, the bandwidth one point takes in: 1.5 bins with Hann, 3.8 Flat top, 1 Rectangular.",
 		opts: staticOpts(labelOpts(framecalc.WindowNames[:])),
@@ -1083,7 +1104,7 @@ func viewRows() []*row {
 	}
 	xyX := pairRow("view.xy_x", "X-Y across", "The channel X-Y plots across.", func(c *Controller) *[2]int { return &c.xyCh }, func(s *sv) [2]int { return s.xyCh }, 0)
 	xyY := pairRow("view.xy_y", "X-Y up", "The channel X-Y plots up.", func(c *Controller) *[2]int { return &c.xyCh }, func(s *sv) [2]int { return s.xyCh }, 1)
-	return []*row{view, src, win, logs, second, peaks, xyX, xyY, persist, bodeRef, bodeDut, bodeClear, marker}
+	return append([]*row{view, src, win, logs, second, peaks, xyX, xyY, persist, bodeRef, bodeDut, bodeClear, marker}, lookRows()...)
 }
 
 // pairRow is role k of a channel pair's row (math's operands, X-Y's axes):
@@ -1126,7 +1147,7 @@ var mathOptsBy = func() (o [maxChans][maxChans][]opt) {
 func bodeChanRow(id, label, help string, dut bool) *row {
 	r := &row{
 		id: id, label: label, kind: wsview.Enum, help: help,
-		knob: "SPECTRUM again (F3) shows Bode, which measures with these.",
+		knob: "Bode measures with these. In SPECTRUM: " + viewWay(wsview.Spectrum, viewName(viewBode)) + ".",
 		opts: chNameChoices,
 		get: func(s *sv) int {
 			if dut {
@@ -1220,7 +1241,7 @@ func cursRows() []*row {
 	mode := &row{
 		id: "curs.mode", label: "Cursors", kind: wsview.Enum,
 		help: "Off, two time cursors or two voltage cursors.",
-		knob: "MEASURE workspace: the Adjust push cycles Off / Time / Volts.",
+		knob: "SCOPE and MEASURE: Adjust moves a cursor, its push takes the other one.",
 		opts: staticOpts([]opt{{0, "Off"}, {1, "Time"}, {2, "Volts"}}),
 		get: func(s *sv) int {
 			if !s.curOn {
@@ -1279,23 +1300,22 @@ func cursRows() []*row {
 			lo, hi := r.lim(s)
 			return r.setN(c, clampF(r.val(s)+float64(n)*r.step(s), lo, hi))
 		}
-		if k == 0 {
-			r.knob = "MEASURE workspace: the Adjust knob."
-		} else {
-			r.knob = "MEASURE workspace: the Position knob, once its push has switched it to cursor B."
-		}
+		r.knob = "SCOPE and MEASURE: Adjust moves it (its push: the other cursor); click by click is fine, a quick turn coarse."
 		return r
 	}
 	active := &row{
 		id: "curs.active", label: "Adjust moves", kind: wsview.Enum,
-		help: "Which cursor Adjust moves in SCOPE when no sheet value is tagged.",
+		help: "The cursor Adjust moves in SCOPE and MEASURE; its push swaps them there.",
 		rel:  on, why: "Cursors on",
 		opts: staticOpts([]opt{{0, "Cursor A"}, {1, "Cursor B"}}),
 		get:  func(s *sv) int { return s.curSel },
 		set: func(c *Controller, v int) error {
+			frame := c.texts().frame
 			c.mu.Lock()
 			c.curSel = v & 1
-			c.ui.adj = "curs." + string(rune('a'+v&1))
+			if !frame {
+				c.ui.adj = cursorRowID(v)
+			}
 			c.mu.Unlock()
 			return nil
 		},
@@ -1397,8 +1417,8 @@ func cmpRows() []*row {
 			help: "Store the screen as reference " + n + " and show it (COMPARE: the REF " + n + " row push), or delete it.",
 			acts: func(s *sv) []act {
 				return []act{
-					{id: "store", t: "Store now", run: func(c *Controller) error { return c.storeRef(i) }},
-					{id: actClear, t: labelClear, dim: !s.refHas[i], run: func(c *Controller) error { return c.clearRef(i) }},
+					{id: "store", t: "Store now", undo: undoStore + n, run: func(c *Controller) error { return c.replaceRef(i) }},
+					{id: actClear, t: labelClear, dim: !s.refHas[i], undo: undoClear + n, run: func(c *Controller) error { return c.clearRefUndo(i) }},
 				}
 			},
 			status: func(s *sv) string {
@@ -1429,12 +1449,14 @@ func cmpRows() []*row {
 	sa.hdr = "REFERENCES"
 	clearRow := &row{
 		id: "cmp.clear_refs", label: "Clear refs", kind: wsview.Action, help: "Delete both references.",
-		acts: func(*sv) []act { return []act{{id: actClear, t: "Clear A + B", run: (*Controller).clearRefs}} },
+		acts: func(s *sv) []act {
+			return []act{{id: actClear, t: "Clear A + B", dim: !s.refHas[0] && !s.refHas[1], undo: undoClear, run: (*Controller).clearRefsUndo}}
+		},
 	}
 	maskMode := &row{
 		id: "cmp.mask", label: "Mask test", kind: wsview.Enum, hdr: "MASK TEST",
 		help: "Count captures that leave the mask, and optionally stop on the first.",
-		knob: "COMPARE workspace: the MASK row push switches it once a mask exists.",
+		knob: "COMPARE workspace: the MASK row's push steps Off, count, stop on fail; it keeps the mask.",
 		opts: staticOpts([]opt{{0, "Off"}, {1, "Test"}, {2, "Stop on fail"}}),
 		get:  func(s *sv) int { return s.st.MaskMode },
 		set:  func(c *Controller, v int) error { return c.setMaskMode(v) },
@@ -1496,8 +1518,10 @@ func cmpRows() []*row {
 	tol.def = func(c *Controller) error { return tol.set(c, 1) }
 	counters := &row{
 		id: "cmp.counters", label: "Counters", kind: wsview.Action, help: "Zero the pass/fail counts.",
-		acts:   func(*sv) []act { return []act{{id: "reset", t: "Reset", run: (*Controller).resetMaskCounters}} },
-		status: func(s *sv) string { return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) },
+		acts: func(*sv) []act { return []act{{id: "reset", t: "Reset", run: (*Controller).resetMaskCounters}} },
+		status: func(s *sv) string {
+			return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) + maskSkipText(s)
+		},
 	}
 	depthOpts := func(*sv) []opt {
 		var o []opt
@@ -1744,7 +1768,7 @@ func busTabRows() []*row {
 	format := &row{
 		id: "bus.strip_format", label: "Strip format", kind: wsview.Enum,
 		help: "Format of the decode strip under the trace: Hex, String (text) or both. The BUS packet list always shows hex and string.",
-		knob: "Set here only (default Hex). F2 again in BUS cycles Packets / Eye diagram / Stream.",
+		knob: "Set here only (default Hex).",
 		rel:  decOn, why: whyDecodeOn,
 		opts: staticOpts([]opt{{0, "Hex"}, {1, "String"}, {2, "Hex+String"}}),
 		get:  func(s *sv) int { return s.decFormat },
@@ -1867,7 +1891,7 @@ func busTabRows() []*row {
 		id: "bus.match", label: "Match bytes", kind: wsview.Bytes, hdr: "SERIAL TRIGGER",
 		help: "Bytes the serial trigger waits for: hex like 55 AA, A? = one nibble, ?? = any byte, ERR = a framing error.",
 		knob: "From screen: pick bytes you see decoded.",
-		rel:  serialBus, why: "a Protocol (decode on); the match can be preset",
+		rel:  serialBus, why: "a Protocol (decode on); the match can be preset", early: true,
 		def: func(c *Controller) error { return c.setMatchTokens(nil) },
 	}
 	arm := &row{
@@ -1899,6 +1923,7 @@ func busTabRows() []*row {
 			}
 			return hexText(v)
 		})
+	addr.whole = true // written in hex
 	addr.help = "The I2C address the serial trigger requires (Any: every address)."
 	addr.rel, addr.why = func(s *sv) bool { return serialBus(s) && s.decProto == framecalc.ProtoI2C }, "Protocol = I2C"
 	addr.presets = func(*sv) []preset { return []preset{{t: "Any", v: -1}} }
@@ -1951,7 +1976,7 @@ func streamRows() []*row {
 	stream := &row{
 		id: "bus.stream", label: labelStream, kind: wsview.Enum,
 		help: "Decode the bus continuously into a transcript (Stream mode says how), with the settings below: BUS's Stream view, which On shows and Off leaves.",
-		knob: "F2 again in BUS (after the eye diagram) starts it, F2 once more ends it. Run/Stop stops and restarts a stream.",
+		knob: "In BUS: " + viewWay(wsview.Bus, labelStream) + " starts it; another view ends it. Run/Stop stops and restarts a stream.",
 		rel:  isAuto, why: whyDecodeOn,
 		opts: staticOpts(onOff),
 		get:  func(s *sv) int { return b2ic(s.decMode == decModeStream) },
@@ -1994,6 +2019,7 @@ func streamRows() []*row {
 			return nil
 		}, hexText)
 	streamMode.whyOf = noStream
+	streamVal.whole = true // written in hex
 	streamVal.help = "The decoded unit that ends a stream (Stream stops = On value): a byte, a MIL-1553, MDIO or Wiegand word, an ARINC 429 word's 19-bit data field, an S/PDIF sample."
 	streamVal.rel, streamVal.why = func(s *sv) bool { return isAuto(s) && s.decTrig == 1 }, "Stream stops = On value"
 	streamVal.def = func(c *Controller) error { return streamVal.setN(c, 0) }
@@ -2096,7 +2122,7 @@ func fileRows() []*row {
 			acts: func(s *sv) []act {
 				return []act{
 					{id: "save", t: choose(s.slotUsed[n], "Replace", "Save"), run: func(c *Controller) error { return c.saveSlotAct(n) }},
-					{id: "recall", t: "Recall", dim: !s.slotUsed[n], run: func(c *Controller) error { return c.recallSlot(n) }},
+					{id: "recall", t: "Recall", dim: !s.slotUsed[n], undo: undoRecall + strconv.Itoa(n), run: func(c *Controller) error { return c.recallSlot(n) }},
 				}
 			},
 			status: func(s *sv) string {
@@ -2112,7 +2138,7 @@ func fileRows() []*row {
 
 // ---- SYS ----
 
-var guideNames = []string{"This workspace", "Sheets", "Knobs, lamps"}
+var guideNames = []string{"Workspace", "Sheets", "Keys"}
 
 // labelOpts are choices numbered in the order of their labels.
 // TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
@@ -2143,7 +2169,7 @@ func typefaceName(n int) string {
 	return design.Typefaces[n].Name
 }
 
-// lookRows are the SYS tab's rows of how the screen and the web page look:
+// lookRows are the VIEW tab's rows of how the screen and the web page look:
 // the colour scheme, its mode, the colour-blind traces and the typeface, each
 // on its own.
 // TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
@@ -2151,7 +2177,7 @@ func lookRows() []*row {
 	// a choice of the skin changes one of its parts and leaves the others
 	skin := func(id, label, help string, labels []string, get func(design.Skin) int, with func(design.Skin, int) int) *row {
 		r := &row{
-			id: id, label: label, kind: wsview.Enum, help: help, look: true,
+			id: id, label: label, kind: wsview.Enum, help: help,
 			opts: staticOpts(labelOpts(labels)),
 			get:  func(s *sv) int { return get(design.Skins[s.skin]) },
 			set: func(c *Controller, v int) error {
@@ -2169,7 +2195,7 @@ func lookRows() []*row {
 		faces[i] = t.Label
 	}
 	face := &row{
-		id: "sys.typeface", label: "Typeface", kind: wsview.Enum, look: true,
+		id: "sys.typeface", label: "Typeface", kind: wsview.Enum,
 		help: "The letters of this screen. Any typeface goes with any colours, and the layout stays.",
 		opts: staticOpts(labelOpts(faces)),
 		rel:  func(s *sv) bool { return s.frame }, why: "a screen with a choice of letters (this one has a single typeface)",
@@ -2239,7 +2265,7 @@ func sysRows() []*row {
 		id: "sys.default", label: "Default setup", kind: wsview.Action,
 		help: "Factory settings and colours; saved setups and references are kept. The Default Setup key keeps the colours.",
 		acts: func(*sv) []act {
-			return []act{{id: "default", t: "Factory reset", run: func(c *Controller) error { c.factoryReset(); return nil }}}
+			return []act{{id: "default", t: "Factory reset", undo: undoDefault, run: func(c *Controller) error { return c.factoryResetKey() }}}
 		},
 	}
 	remote := &row{
@@ -2283,5 +2309,5 @@ func sysRows() []*row {
 		},
 	}
 	off.def = func(c *Controller) error { return off.set(c, defOffMin) }
-	return slices.Concat([]*row{help, printRow, auto, def}, lookRows(), []*row{remote, saver, off, bootRow()})
+	return []*row{help, printRow, auto, def, remote, saver, off, bootRow()}
 }

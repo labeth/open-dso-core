@@ -82,6 +82,12 @@ func (l *PacketList) Replace(ps []Packet) (changed bool) {
 // TRLC-LINKS: REQ-DSO-214
 func (l *PacketList) Reset() { *l = PacketList{} }
 
+// Renew empties the list as Reset does and keeps the message selected: the
+// captures after it show another stretch of the same bus (a run started, a
+// record that is shorter).
+// TRLC-LINKS: REQ-DSO-214
+func (l *PacketList) Renew() { *l = PacketList{sel: l.sel, selKey: l.selKey, hasSel: l.hasSel} }
+
 // Rows are the listed packets in capture order. The slice is the list's own:
 // it stays the same while the list holds still, and must not be modified.
 // TRLC-LINKS: REQ-DSO-214

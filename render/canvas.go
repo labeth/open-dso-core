@@ -97,6 +97,9 @@ type Image565 struct {
 	w, h int // m's, held here: the fast paths read them per segment
 	s    int // the row pitch in pixels: w, or the whole page's in a window (windowOf)
 	wins [2]atomic.Pointer[pageWin]
+
+	drawn  bool              // a frame was drawn on it before
+	strips *[stripKinds]tape // the frame's strips it keeps (keepStrips); nil: none
 }
 
 // NewImage565 returns a blank (black) RGB565 page of screen m's size.
@@ -500,6 +503,9 @@ func fillSpan(sf Canvas, x0, y0, x1, y1 int, c Color) bool {
 	case *Image32:
 		fillPx(m.pix, m.s, m.w, m.h, x0, y0, x1, y1, m.native(c))
 		return true
+	case *tape:
+		m.fill(x0, y0, x1, y1, c)
+		return true
 	}
 	return false
 }
@@ -514,6 +520,8 @@ func vline(sf Canvas, x, y0, y1 int, c Color) {
 		vlineClip(m.pix, m.s, m.w, m.h, x, y0, y1, pack565(c))
 	case *Image32:
 		vlineClip(m.pix, m.s, m.w, m.h, x, y0, y1, m.native(c))
+	case *tape:
+		m.fill(x, y0, x+1, y1+1, c)
 	default:
 		for y := y0; y <= y1; y++ {
 			sf.SetPixel(x, y, c)

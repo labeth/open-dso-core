@@ -280,7 +280,9 @@ func TestTouchPageHasEveryRow(t *testing.T) {
 			{"acq.mode", "ERes"},
 			{"acq.mode", "Normal"},
 			{"trig.type", "Pulse"},
+			{"trig.pulse_when", "In range"}, // uses both limits: one not used has no row
 			{"trig.type", "Slope"},
+			{"trig.slope_when", "In range"},
 			{"trig.type", "Video"},
 			{"trig.type", "Edge"},
 			{"bus.protocol", "UART"},

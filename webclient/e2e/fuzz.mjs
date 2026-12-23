@@ -31,6 +31,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { launch } from "./operator.mjs";
+import { SLOW } from "../scope_po.mjs"; // a busy host: longer waits
 
 const URL = process.env.SCOPE_URL || "http://192.168.1.209:8080";
 const N = parseInt(process.env.ITERS || "200", 10);
@@ -81,7 +82,7 @@ async function selRandom(op, id) {
   if (b && (await b.isVisible())) {
     // a choice this scope refuses is disabled with its reason: skipped, as clickId does
     if (!(await b.isEnabled())) return `${v} disabled (${(await b.getAttribute("title")) || "no reason given"}) — skipped`;
-    await b.click({ timeout: 6000 });
+    await b.click({ timeout: 6000 * SLOW });
   } else {
     await op.page.evaluate((a) => {
       const e = document.getElementById(a.id);
@@ -109,7 +110,7 @@ async function clickId(op, id) {
   await reveal(op, id);
   if (!(await el.isVisible())) return `#${id} hidden — skipped`;
   if (!(await el.isEnabled())) return `#${id} disabled — skipped`;
-  await el.click({ timeout: 6000 });
+  await el.click({ timeout: 6000 * SLOW });
   return null;
 }
 // press a single-letter shortcut the way a user does: nothing editable focused
@@ -215,9 +216,9 @@ const ACTIONS = [
   {
     // TRLC-LINKS: REQ-DSO-180, REQ-DSO-278
     name: "visual-control", w: 2, hold: true, run: async (op) => {
-      await op.page.click("#tab-bus", { timeout: 6000 });
+      await op.page.click("#tab-bus", { timeout: 6000 * SLOW });
       const vb = await op.page.$('#busView > button[data-value="visual"]');
-      if (vb && (await vb.isVisible()) && (await reachable(vb))) await vb.click({ timeout: 6000 });
+      if (vb && (await vb.isVisible()) && (await reachable(vb))) await vb.click({ timeout: 6000 * SLOW });
       const el = await anyVisible(op, "#visSide button, #visSide select, #visFull");
       if (!el) return "no Visual control";
       const id = await el.evaluate((e) => e.id || e.textContent);
@@ -226,11 +227,11 @@ const ACTIONS = [
         await el.selectOption(v);
         return "visual " + id + "=" + v;
       }
-      await el.click({ timeout: 6000 });
+      await el.click({ timeout: 6000 * SLOW });
       if (id === "visFull") { // full screen comes a moment after the click; leave it (Esc does for a person)
-        await op.page.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
+        await op.page.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 3000 * SLOW }).catch(() => {});
         await op.page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
-        await op.page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 3000 });
+        await op.page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 3000 * SLOW });
       }
       return "visual " + id;
     },
@@ -242,7 +243,7 @@ const ACTIONS = [
     name: "pane-collapse", w: 2, run: async (op) => {
       const c = await anyVisible(op, ".ws:not([hidden]) .pane > .ph > .pc");
       if (!c) return "no pane caret";
-      await c.click({ timeout: 6000 });
+      await c.click({ timeout: 6000 * SLOW });
       return "caret";
     },
   },
@@ -252,7 +253,7 @@ const ACTIONS = [
       // a title a user can reach: not one under a maximized pane
       const t = await anyVisible(op, ".ws:not([hidden]) .pane:not([inert] .pane):not([inert]) > .ph > .pt");
       if (!t) return "no pane title";
-      await t.dblclick({ timeout: 6000 });
+      await t.dblclick({ timeout: 6000 * SLOW });
       if (rng() < 0.6) { await op.page.waitForTimeout(300); await key(op, "Escape"); return "maximize + restore"; }
       return "maximize";
     },
@@ -288,7 +289,7 @@ const ACTIONS = [
     name: "packet-click", w: 1, run: async (op) => {
       const r = await anyVisible(op, "#pkBody tr[data-i]");
       if (!r) return "no packet row";
-      await r.click({ timeout: 6000 });
+      await r.click({ timeout: 6000 * SLOW });
       return "packet zoom";
     },
   },

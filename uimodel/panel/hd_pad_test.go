@@ -151,7 +151,7 @@ func TestHDKeypadTypesBytes(t *testing.T) {
 func TestHDEveryNumberCanBeTyped(t *testing.T) {
 	typed := map[string]bool{}
 	r := newHDHand(t)
-	for _, set := range [][2]string{{hdRowProto, "I2C"}, {hdRowProto, "SPI"}, {hdRowType, "Pulse"}, {hdRowType, "Slope"}, {hdRowCursors, "Time"}, {"acq.superres", "On"}} {
+	for _, set := range [][2]string{{hdRowProto, "I2C"}, {hdRowProto, "SPI"}, {hdRowType, "Pulse"}, {"trig.pulse_when", "In range"}, {hdRowType, "Slope"}, {"trig.slope_when", "In range"}, {hdRowCursors, "Time"}, {"acq.superres", "On"}} {
 		if res := r.c.SheetSet(set[0], nil, set[1]); !res.OK {
 			t.Logf("%v: %s", set, res.Error)
 		}

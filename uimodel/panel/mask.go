@@ -64,7 +64,7 @@ func (c *Controller) maskBuildStart() {
 	}
 	c.eng.SetRunning(true) // the build needs live frames
 	c.maskSetMsg(fmt.Sprintf("MASK: building 0/%d", n))
-	go c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac)
+	c.job(func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) })
 }
 
 // maskBuildRun accumulates the per-column envelope over n distinct locked
@@ -81,7 +81,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	win, got := 0, 0
 	var sampleS, tdivS, cpd float64
 	var peak bool
-	var lastSeq uint64
+	var lastSeq, set uint64 // set: the settings the frames are captured with
 	c.mu.Lock()
 	shown := c.ui.touch
 	c.mu.Unlock()
@@ -100,6 +100,9 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 				(f.Content == sample.PeakPairs && !f.Flags.Has(sample.Ordered) && c.eng.Snapshot().AcqMode != engine.AcqPeak) {
 				return
 			}
+			if st := c.eng.Snapshot(); st.Running && otherCapture(&st, f) {
+				return
+			}
 			lastSeq = f.Seq
 			sig := f.Codes8(ch)
 			valid := min(f.Len(), len(sig))
@@ -110,10 +113,10 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 			if w <= 0 || w > valid {
 				w = valid
 			}
-			if win != w || sampleS != f.SampleS || tdivS != f.Snapshot.TdivS || peak != (f.Content == sample.PeakPairs) {
+			if win != w || sampleS != f.SampleS || tdivS != f.Snapshot.TdivS || peak != (f.Content == sample.PeakPairs) || set != f.CaptureGen {
 				// A stopped full record can precede the first live preview.
 				// Start a new envelope when acquisition geometry changes.
-				got = 0
+				got, set = 0, f.CaptureGen
 				sampleS, tdivS, peak = f.SampleS, f.Snapshot.TdivS, f.Content == sample.PeakPairs
 				cpd = traceCodesPerDiv(f, ch)
 				win = w
@@ -140,7 +143,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	}
 	c.mu.Lock()
 	c.maskBuilding = false
-	cleared := c.maskGen != gen
+	cleared := c.maskGen != gen || c.ending()
 	c.mu.Unlock()
 	if cleared { // the mask was cleared while this one was built
 		return
@@ -204,6 +207,9 @@ var maskNoLockWait = 5 * time.Second
 // maskCleared reports whether the mask was cleared since gen.
 // TRLC-LINKS: REQ-DSO-139
 func (c *Controller) maskCleared(gen uint64) bool {
+	if c.ending() {
+		return true
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.maskGen != gen
@@ -238,8 +244,8 @@ func (c *Controller) ClearMask() {
 	})
 }
 
-// clearMaskAction is Clear mask on the COMPARE sheet and the MASK row's push
-// after stop on fail: clearMask, said on the LCD.
+// clearMaskAction is Clear mask on the COMPARE sheet and in the master
+// review: clearMask, said on the LCD.
 // TRLC-LINKS: REQ-DSO-139, REQ-DSO-218
 func (c *Controller) clearMaskAction() error {
 	c.mu.Lock()
@@ -252,6 +258,18 @@ func (c *Controller) clearMaskAction() error {
 		c.toast("Mask cleared", 1200*time.Millisecond)
 	}
 	return nil
+}
+
+// maskSkipText is the count of captures the mask cannot be compared with (a
+// V/div, offset, timebase or trigger other than it was built with), after the
+// passes and fails wherever they show: without it a test that stopped testing
+// would read as passing. "" with none.
+// TRLC-LINKS: REQ-DSO-139
+func maskSkipText(s *sv) string {
+	if s.st.MaskSkip <= 0 {
+		return ""
+	}
+	return "  skip " + itoa(int(s.st.MaskSkip))
 }
 
 // maskSetMsg sets the mask build's status line.

@@ -18,7 +18,7 @@ type Status struct {
 	WorkspaceID string
 	View        string // the active workspace's view
 	Views       [WorkspaceCount]string
-	Mode        string // workspace, sheet, picker, editor
+	Mode        string // workspace, views (F2 or F3 again: the view list), sheet, picker, editor, review
 	Sheet       SheetStatus
 	FKeys       [5]KeyStatus
 	Tool        []ToolSeg
@@ -88,6 +88,7 @@ type Display struct {
 	Skin             string `json:",omitempty"` // the colour skin (design.Skins' name), "" Leaf in Night
 	Typeface         string `json:",omitempty"` // the typeface (design.Typefaces' name), "" the default
 	FFTSrc           int
+	FFTWindow        string // the spectrum's window: Hann, Flat top, Rectangular (framecalc.WindowNames)
 	DecProto         int
 	DecBaud          int
 	DecChA, DecChB   int

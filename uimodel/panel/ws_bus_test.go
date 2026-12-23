@@ -39,21 +39,24 @@ func TestBusPacketTools(t *testing.T) {
 		t.Fatalf("the list moved: %d -> %d rows", rows, len(c.ana.list.Rows()))
 	}
 	c.SheetSet("bus.match", nil, "4F 4B") // "OK"
-	press(t, c, "horizpospush")
-	if tl := toolText(c); !strings.Contains(tl, "Position:next match push:trigger position") {
+	tapKey(c, KeyF2)
+	pickKey(t, c, "Adjust") // matches only
+	if tl := toolText(c); !strings.Contains(tl, "Adjust:next match push:pick bytes") {
 		t.Fatalf("next match tool line %q", tl)
 	}
-	turn(c, "horizpos", 1)
+	turn(c, "adjust", 1)
 	if sel := c.View().Bus.SelNum; sel != 3 {
-		t.Fatalf("Position: packet %d, want the first OK (3)", sel)
+		t.Fatalf("Adjust: packet %d, want the first OK (3)", sel)
 	}
-	turn(c, "horizpos", 1)
+	turn(c, "adjust", 1)
 	if sel := c.View().Bus.SelNum; sel != 6 {
-		t.Fatalf("Position again: packet %d, want 6", sel)
+		t.Fatalf("Adjust again: packet %d, want 6", sel)
 	}
+	tapKey(c, KeyF2)
+	pickKey(t, c, "Adjust") // each packet again
 	turn(c, "adjust", -1)
 	if sel := c.View().Bus.SelNum; sel != 5 {
-		t.Fatalf("Adjust back: packet %d", sel)
+		t.Fatalf("Adjust: packet %d", sel)
 	}
 	press(t, c, "tdivpush") // zoom onto packet 5
 	if c.zoom <= 1 || r.eng.Snapshot().Running || !strings.Contains(c.View().Notice, "on packet 5") {
@@ -64,14 +67,14 @@ func TestBusPacketTools(t *testing.T) {
 		t.Fatalf("zoom off: %d", c.zoom)
 	}
 	press(t, c, "horizpospush")
-	if sel := c.View().Bus.SelNum; sel != 1 || !strings.Contains(toolText(c), "Position:trigger position push:next match") {
+	if sel := c.View().Bus.SelNum; sel != 1 || !strings.Contains(toolText(c), "Position:trigger position push:centre") {
 		t.Fatalf("Position push: packet %d, tool %q", sel, toolText(c))
 	}
 }
 
 // BUS again: the eye folds the data line; Adjust moves the threshold and,
-// pushed to its second job, Position the sample point; the Adjust push
-// clears the eye and puts both cursors back.
+// pushed, the sample point; the view list's F5 clears the eye and puts both
+// cursors back.
 // TRLC-LINKS: REQ-DSO-215
 func TestBusEyeTools(t *testing.T) {
 	r := newViewRig(t)
@@ -88,19 +91,20 @@ func TestBusEyeTools(t *testing.T) {
 	}
 	th := e.ThreshRow
 	turn(c, "adjust", 10)
-	press(t, c, "horizpospush") // Position: sample point
-	turn(c, "horizpos", 8)
+	press(t, c, "adjustpush") // Adjust: sample point
+	turn(c, "adjust", 8)
 	e = c.View().Eye
 	if e.ThreshRow >= th || e.SampleCol <= e.Cols/2 || !strings.HasPrefix(e.Cursor, "SAMPLE PT +0.12 UI") {
 		t.Fatalf("cursors: row %d (was %d) col %d cursor %q", e.ThreshRow, th, e.SampleCol, e.Cursor)
 	}
-	press(t, c, "horizpospush") // back to the trigger: the cursors stay
-	if e = c.View().Eye; e.SampleCol <= e.Cols/2 || c.ui.posJob {
-		t.Fatalf("Position push: col %d, second job %v", e.SampleCol, c.ui.posJob)
+	press(t, c, "adjustpush", "horizpospush") // back to the threshold, the trigger centred: the cursors stay
+	if e = c.View().Eye; e.SampleCol <= e.Cols/2 || c.ui.adj2 {
+		t.Fatalf("pushed again: col %d, second job %v", e.SampleCol, c.ui.adj2)
 	}
-	press(t, c, "adjustpush")
+	tapKey(c, KeyF2)
+	pickKey(t, c, "Clear eye")
 	if e = c.View().Eye; e.Why == "" {
-		t.Fatal("Adjust push did not clear the eye")
+		t.Fatal("Clear eye did not clear the eye")
 	}
 	uart()
 	if e = c.View().Eye; e.Why != "" || e.ThreshRow != th || e.SampleCol != e.Cols/2 {

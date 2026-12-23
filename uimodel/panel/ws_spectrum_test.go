@@ -16,7 +16,7 @@ import (
 )
 
 // SPECTRUM: the peak table finds the square wave's odd harmonics with THD,
-// the Adjust push sets a delta reference (again: off), the source follows
+// the view list's F5 sets a delta reference (again: off), the source follows
 // the VIEW tab, and in Bode the knobs move the marker point by point.
 // TRLC-LINKS: REQ-DSO-216
 func TestSpectrumTools(t *testing.T) {
@@ -30,11 +30,13 @@ func TestSpectrumTools(t *testing.T) {
 		t.Fatalf("peaks %+v readout %+v", v.Rows, v.Readout)
 	}
 	turn(c, "adjust", 1)
-	press(t, c, "adjustpush")
+	tapKey(c, KeyF3)
+	pickKey(t, c, "Delta")
 	if v := c.View().Spec; !v.HasRef || !strings.HasPrefix(v.Marker, "Δ ") {
 		t.Fatalf("delta: %+v", v)
 	}
-	press(t, c, "adjustpush")
+	tapKey(c, KeyF3)
+	pickKey(t, c, "Delta")
 	if v := c.View().Spec; v.HasRef {
 		t.Fatal("delta not off")
 	}
@@ -48,9 +50,7 @@ func TestSpectrumTools(t *testing.T) {
 	if v := c.View().Spec; !v.Bode || v.BodeIdx != 2 {
 		t.Fatalf("Bode follows the sweep: %+v", v)
 	}
-	turn(c, "adjust", -1)
-	press(t, c, "horizpospush") // Position: point
-	turn(c, "horizpos", -1)
+	turn(c, "adjust", -2)
 	if v := c.View().Spec; v.BodeIdx != 0 || !strings.HasPrefix(v.Marker, "100 Hz") {
 		t.Fatalf("Bode marker %d %q", v.BodeIdx, v.Marker)
 	}
@@ -135,8 +135,8 @@ func TestSpectrumLeasesSpectrumFrames(t *testing.T) {
 func TestOvershootUnknownOnEnvelopeTiming(t *testing.T) {
 	i := measIndex("ovsh")
 	env := &measure.Result{HasTiming: true, EnvTiming: true}
-	if v := measValue(env, i); !math.IsNaN(v) || fmtMeas(i, v) != "---" {
-		t.Fatalf("envelope timing: overshoot %g (%q)", v, fmtMeas(i, v))
+	if v := measValue(env, i); !math.IsNaN(v) || fmtMeas(i, v, readGrid{}) != "---" {
+		t.Fatalf("envelope timing: overshoot %g (%q)", v, fmtMeas(i, v, readGrid{}))
 	}
 	sampled := &measure.Result{HasTiming: true, Overshoot: 3.5}
 	if v := measValue(sampled, i); v != 3.5 {
@@ -240,7 +240,7 @@ func TestSpectrogramCaptionNamesTheRowRBW(t *testing.T) {
 	c.mu.Lock()
 	c.viewMode = viewSpectrogram
 	c.mu.Unlock()
-	want := "RBW " + qty(sp.BinHz, "Hz", 3) + " (rows " + qty(sp.BinHz*float64(sp.N/framecalc.RowFFT), "Hz", 3) + ")"
+	want := "RBW " + qty(sp.RBWHz, "Hz", 3) + " · rows " + qty(sp.RBWHz*float64(sp.N/framecalc.RowFFT), "Hz", 3)
 	if v := c.View().Spec; sp.N < 2*framecalc.RowFFT || !strings.Contains(v.Caption, want) {
 		t.Fatalf("spectrogram caption %q, want %q (N %d)", v.Caption, want, sp.N)
 	}
@@ -410,5 +410,53 @@ func TestSpectrumAdjustLiveList(t *testing.T) {
 	c.dispatch("adjust", 1, 3)
 	if f := marker(); f != full[4].Freq {
 		t.Fatalf("three detents from %g: %g, want %g", full[1].Freq, f, full[4].Freq)
+	}
+}
+
+// The FFT window is a row of the VIEW tab: its name and the bandwidth it
+// gives stand in the caption, the status names it, a setup keeps it and
+// Default Setup goes back to Hann. A tone off the bins reads the same level
+// through each.
+// TRLC-LINKS: REQ-DSO-216, REQ-DSO-070, REQ-DSO-136
+func TestFFTWindowRow(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	tapKey(c, KeyF3)
+	level := map[string]float64{}
+	for _, name := range []string{"Hann", "Flat top", "Rectangular"} {
+		if res := c.SheetSet("view.fft_window", nil, name); !res.OK {
+			t.Fatal(res.Error)
+		}
+		r.show(toneFrame(""))
+		c.amu.Lock()
+		sp := c.ana.spec
+		c.amu.Unlock()
+		if want := name + " · RBW " + c.texts().q(sp.RBWHz, "Hz"); !strings.Contains(c.View().Spec.Caption, want) {
+			t.Errorf("caption %q does not say %q", c.View().Spec.Caption, want)
+		}
+		if d, _ := c.Snapshot(); d.FFTWindow != name {
+			t.Errorf("the status names %q, not %q", d.FFTWindow, name)
+		}
+		_, db, _, _ := specMarker(&c.snap().ui, &c.ana)
+		level[name] = db
+	}
+	for name, db := range level { // each window's loss between bins is made good
+		if math.Abs(db-level["Flat top"]) > 0.05 {
+			t.Errorf("%s reads %.2f dBV, the flat top %.2f", name, db, level["Flat top"])
+		}
+	}
+	v := c.SettingsView()
+	tapKey(c, KeyDefaultSetup)
+	if got := rowText(c, "view.fft_window"); got != "Hann" {
+		t.Errorf("after Default Setup %s", got)
+	}
+	c.ApplySettingsView(v)
+	if got := rowText(c, "view.fft_window"); got != "Rectangular" {
+		t.Errorf("restored %s", got)
+	}
+	v.UI.FFTWindow = 99
+	c.ApplySettingsView(v)
+	if got := rowText(c, "view.fft_window"); got != "Hann" {
+		t.Errorf("window 99 restored as %s", got)
 	}
 }

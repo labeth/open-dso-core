@@ -9,7 +9,8 @@ import (
 	"testing"
 )
 
-// wrapTextRef is wrapText word by word, the reference its fast path keeps.
+// wrapTextRef is wrapText word by word, the reference it keeps to on texts
+// without a value.
 // TRLC-LINKS: REQ-DSO-212
 func wrapTextRef(s string, n int) []string {
 	var out []string

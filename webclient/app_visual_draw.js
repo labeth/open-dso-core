@@ -600,7 +600,7 @@ const VIS_VIEWS = {
   usbpd: {
     draw: visDrawPD,
     // TRLC-LINKS: REQ-DSO-278
-    figures: (s) => visTab([["contract", s.contract || (s.request ? (s.request.rejected ? "rejected" : "asked: " + escHTML(s.request.text)) : "-")], ...s.caps.map((c, i) => [(i + 1) + " " + c.type, c.text])]) +
+    figures: (s) => visTab([["contract", s.contract ? escHTML(s.contract) : (s.request ? (s.request.rejected ? "rejected" : "asked: " + escHTML(s.request.text)) : "-")], ...s.caps.map((c, i) => [(i + 1) + " " + escHTML(c.type), escHTML(c.text)])]) +
       visLog("messages", s.msgs.slice(-12).reverse().map((m) => m.sop + " " + m.name)),
   },
   wiegand: {

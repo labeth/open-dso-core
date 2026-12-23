@@ -11,6 +11,7 @@ import (
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/sound"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -28,14 +29,14 @@ const soundPlotTop = 262
 
 // soundPane builds the SOUND view.
 // TRLC-LINKS: REQ-DSO-273
-func (c *Controller) soundPane() *wsview.SoundPane {
+func (c *Controller) soundPane(s *sv) *wsview.SoundPane {
 	ss := c.snd
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	set := ss.set
 	p := &wsview.SoundPane{Ch: set.Ch, Page: soundPageNames[set.Page], PageNum: set.Page, Pages: numSoundPages}
 	p.Title = "SOUND"
-	p.Again = "F3 again: " + viewName(nextSpecView(viewSound))
+	p.Again = againText(s, wsview.Spectrum, viewName(nextSpecView(viewSound)))
 	p.Right = fmt.Sprintf("tuner C%d", set.Ch+1)
 	in := ss.info
 	_, streams := c.eng.(soundEngine)
@@ -43,6 +44,7 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 	case !streams:
 		why := (&sv{hw: c.hw}).absentWhy(featSound)
 		p.Caption, p.State, p.Absent = "no audio stream", "no audio stream: "+why, upperFirst(why)+"."
+		p.Tip = "FFT, Waterfall and Bode work on this scope: press " + viewWay(wsview.Spectrum, viewName(viewFFT)) + "."
 		if c.texts().frame {
 			p.Caption = ""
 		}
@@ -67,14 +69,14 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 		{Key: ctlAdjust, Job: "readout"},
 		{Key: ctlPush, Job: soundPushJob(set.Page)},
 		{Key: ctlPosition, Job: "cycles"},
-		{Key: ctlPush, Job: "C1/C2"},
+		{Key: ctlPush, Job: jobCentre},
 	}
 	trigFrom := "TRIG"
 	if set.TrigGate {
 		trigFrom = "the gate"
 	}
 	if p.Absent != "" { // nothing to turn: the knobs have no job here
-		p.Tool = []wsview.Seg{{Key: ctlAdjust, Job: "no job here"}, {Key: ctlPosition, Job: "no job here"}}
+		p.Tool = []wsview.Seg{{Key: ctlAdjust, Job: jobNone}, {Key: ctlPosition, Job: jobNone}}
 		p.Right = ""
 		return p
 	}
@@ -90,7 +92,7 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 	}
 	if ss.tv.tk != nil {
 		p.Take = ss.takePaneLocked(soundTakeWidth)
-		p.Tool[2].Job, p.Tool[3].Job = "scroll", "trigger/all"
+		p.Tool[2].Job, p.Tool[3].Job = "scroll", "to trigger"
 		p.Tool = append(p.Tool, wsview.Seg{Key: "S/DIV", Job: jobZoom})
 	}
 	// The tuner.
@@ -132,7 +134,7 @@ func (c *Controller) soundPane() *wsview.SoundPane {
 		m.Hot = l.DB > 0 && set.Ref != "dbu" && set.Ref != "dbv"
 		m.Lines = []string{
 			dbText(l.DB, set.Ref), "rms " + si(l.RMS, "V"), "pk " + si(l.Peak, "V"),
-			"Vpp " + si(l.Vpp, "V"), "DC " + sgnSI(l.DC, "V"), fmt.Sprintf("crest %.1fdB", l.CrestDB),
+			"Vpp " + si(l.Vpp, "V"), "DC " + sgnSI(l.DC, "V"), fmt.Sprintf("crest %.1fdB", uimodel.ZeroAt(l.CrestDB, 1)),
 		}
 	}
 	p.Lines = soundPageLines(ss, set)
@@ -198,7 +200,7 @@ func dbText(db float64, ref string) string {
 	if math.IsInf(db, -1) || math.IsNaN(db) {
 		return "--- " + unit
 	}
-	return fmt.Sprintf("%.1f %s", db, unit)
+	return fmt.Sprintf("%.1f %s", uimodel.ZeroAt(db, 1), unit)
 }
 
 // pctText writes a percentage, "---" for none.
@@ -243,7 +245,7 @@ func soundModLines(ss *soundSvc) []wsview.Span {
 	default:
 		out = append(out, a("TREMOLO (AM)"))
 		if m.HasAM {
-			out = append(out, t(fmt.Sprintf("depth %.1f%%  %.1f dB", m.AMPct, m.AMDB)), t(fmt.Sprintf("rate %.3g Hz  %s", m.AMRate, m.AMShape)))
+			out = append(out, t(fmt.Sprintf("depth %.1f%%  %.1f dB", m.AMPct, uimodel.ZeroAt(m.AMDB, 1))), t(fmt.Sprintf("rate %.3g Hz  %s", m.AMRate, m.AMShape)))
 		} else {
 			out = append(out, d(fmt.Sprintf("none (%.1f%%)", m.AMPct)))
 		}
@@ -271,14 +273,14 @@ func soundHarmLines(ss *soundSvc) []wsview.Span {
 	if !h.OK {
 		return append(out, d("waiting for a tone"))
 	}
-	out = append(out, t("H1 "+si(h.F0, "Hz")+fmt.Sprintf("  %.1f dBV", h.H[0].DBV)))
+	out = append(out, t("H1 "+si(h.F0, "Hz")+fmt.Sprintf("  %.1f dBV", uimodel.ZeroAt(h.H[0].DBV, 1))))
 	for i := 1; i < 10; i += 2 {
 		var lb strings.Builder
 		for k := i; k < i+2 && k < 10; k++ {
 			x := h.H[k]
 			v := "  -- "
 			if x.Found {
-				v = fmt.Sprintf("%6.1f", x.RelDB)
+				v = fmt.Sprintf("%6.1f", uimodel.ZeroAt(x.RelDB, 1))
 			} else if x.DBV > math.Inf(-1) {
 				v = "   ---"
 			}
@@ -288,10 +290,10 @@ func soundHarmLines(ss *soundSvc) []wsview.Span {
 	}
 	out = append(out, t("THD "+pctText(h.THDPct)))
 	if !math.IsNaN(h.EvenOdd) {
-		out = append(out, t(fmt.Sprintf("even/odd %.1f dB", h.EvenOdd)), d(h.Character))
+		out = append(out, t(fmt.Sprintf("even/odd %.1f dB", uimodel.ZeroAt(h.EvenOdd, 1))), d(h.Character))
 	}
 	if h.Hum.Found {
-		out = append(out, t(fmt.Sprintf("hum %g Hz %.1f dBV", h.Hum.MainHz, h.Hum.DBV)))
+		out = append(out, t(fmt.Sprintf("hum %g Hz %.1f dBV", h.Hum.MainHz, uimodel.ZeroAt(h.Hum.DBV, 1))))
 	}
 	return out
 }
@@ -331,7 +333,7 @@ func soundPageLines(ss *soundSvc, set SoundSettings) []wsview.Span {
 			out = append(out, t("attack "+secText(r.Attack1090)+" (10-90)"), t("  0-100 "+secText(r.Attack0100)))
 			if r.HasSustain {
 				out = append(out, t("decay "+secText(r.Decay)+"  tau "+secText(r.DecayTau)),
-					t(fmt.Sprintf("sustain %.0f%%  %.1f dB", r.SustainPct, r.SustainDB)),
+					t(fmt.Sprintf("sustain %.0f%%  %.1f dB", r.SustainPct, uimodel.ZeroAt(r.SustainDB, 1))),
 					t("release "+secText(r.Release)+"  tau "+secText(r.ReleaseTau)))
 			} else {
 				out = append(out, t("decay "+secText(r.Decay)+"  tau "+secText(r.DecayTau)), d("no sustain (percussive)"))
@@ -345,8 +347,8 @@ func soundPageLines(ss *soundSvc, set SoundSettings) []wsview.Span {
 			out = append(out, d("waiting: "+r.Why))
 			break
 		}
-		out = append(out, t(fmt.Sprintf("gain %.2f dB at %s", r.GainDB, si(r.F0, "Hz"))), t(fmt.Sprintf("phase %.1f deg", r.PhaseDeg)),
-			t(fmt.Sprintf("RMS gain %.2f dB", r.RMSGainDB)))
+		out = append(out, t(fmt.Sprintf("gain %.2f dB at %s", uimodel.ZeroAt(r.GainDB, 2), si(r.F0, "Hz"))), t(fmt.Sprintf("phase %.1f deg", uimodel.ZeroAt(r.PhaseDeg, 1))),
+			t(fmt.Sprintf("RMS gain %.2f dB", uimodel.ZeroAt(r.RMSGainDB, 2))))
 		if r.DelayOK {
 			out = append(out, t("delay "+si(r.DelayS, "s")))
 		}
@@ -364,12 +366,12 @@ func soundPageLines(ss *soundSvc, set SoundSettings) []wsview.Span {
 			rows = rows[len(rows)-7:]
 		}
 		for _, r := range rows {
-			out = append(out, t(fmt.Sprintf("%6.3fV %-4s %+6.1fc", r.V, r.Note, r.ErrCents)))
+			out = append(out, t(fmt.Sprintf("%6.3fV %-4s %+6.1fc", uimodel.ZeroAt(r.V, 3), r.Note, uimodel.ZeroAt(r.ErrCents, 1))))
 		}
 		if f.OK {
-			out = append(out, a(fmt.Sprintf("scale %+.1fc/V trim %+.2f%%", f.ScaleCents, f.TrimPct)))
+			out = append(out, a(fmt.Sprintf("scale %+.1fc/V trim %+.2f%%", uimodel.ZeroAt(f.ScaleCents, 1), uimodel.ZeroAt(f.TrimPct, 2))))
 			if len(f.Rows) >= 4 {
-				out = append(out, t(fmt.Sprintf("top vs low fit %+.1fc", f.HFDevCents)))
+				out = append(out, t(fmt.Sprintf("top vs low fit %+.1fc", uimodel.ZeroAt(f.HFDevCents, 1))))
 			}
 		} else if len(f.Rows) < 2 {
 			out = append(out, d("push Adjust: take a point"))
@@ -446,14 +448,9 @@ func (c *Controller) soundPosition(dir int) {
 	c.toast(fmt.Sprintf("Cycle trace: %d %s", set.Cycles, plural(set.Cycles, "cycle")), 900*time.Millisecond)
 }
 
-// soundChannel puts a take's trigger at the centre (or shows all of the
-// take); live, it swaps the tuned channel.
-// TRLC-LINKS: REQ-DSO-267, REQ-DSO-273, REQ-DSO-275
+// soundChannel swaps the tuned channel (the view list's F5).
+// TRLC-LINKS: REQ-DSO-267, REQ-DSO-273
 func (c *Controller) soundChannel() {
-	if msg := c.snd.takeToTrigger(); msg != "" {
-		c.toast(msg, 900*time.Millisecond)
-		return
-	}
 	set := c.snd.update(func(s *SoundSettings) { s.Ch = c.chOf(s.Ch + 1) })
 	c.toast(fmt.Sprintf("Tuner: C%d", set.Ch+1), 900*time.Millisecond)
 }

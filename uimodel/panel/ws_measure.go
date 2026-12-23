@@ -13,13 +13,14 @@ import (
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // MEASURE (REQ-DSO-217): running statistics of the chosen measurements (now,
-// mean, min, max, standard deviation, N) and the cursors on two knobs:
-// Adjust moves cursor A, Position cursor B, the Adjust push cycles Off /
-// Time / Volts and the Position push zeroes the statistics. MEASURE again
+// mean, min, max, standard deviation, N) and the cursors:
+// Adjust moves a cursor and its push takes the other one, as in SCOPE (with
+// the cursors off it turns them on). MEASURE again
 // shows all values of both channels. Entering it with nothing chosen
 // measures what the bottom bar shows: Vpp and Freq of each shown channel.
 
@@ -273,6 +274,11 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 	if seen(&a.statFed, keyOf(f)) {
 		return // counted already
 	}
+	if f.CaptureGen > 0 && s.st.CaptureGen > 0 {
+		if a.statSkip = false; staleFrame(s, f) {
+			return
+		}
+	}
 	if a.statSkip { // captured before the change took effect: its codes read at the new scale
 		a.statSkip = false
 		return
@@ -335,7 +341,9 @@ func (c *Controller) setCursorMode(v int) {
 	c.curOn = v != 0
 	if v != 0 {
 		c.curType = v - 1
-		c.ui.adj = cursorRowID(c.curSel)
+		if !s.frame {
+			c.ui.adj = cursorRowID(c.curSel)
+		}
 	}
 	c.mu.Unlock()
 	c.pushLEDs()
@@ -488,11 +496,11 @@ func (c *Controller) cursorAtTrigger(k int) {
 	c.curT[k&1] = 0
 }
 
-// measCursor moves cursor k by n knob steps (MEASURE: Adjust A, Position B):
-// a step is a hundredth of the screen at the scale now; a cursor off the
-// screen comes in from the edge it is beyond.
+// moveCursor moves cursor k by a share d of the screen at the scale now
+// (clockwise right or up); a cursor off the screen comes in from the edge it
+// is beyond.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-213
-func (c *Controller) measCursor(k, dir, n int) {
+func (c *Controller) moveCursor(k int, d float64) {
 	s := c.snap()
 	c.mu.Lock()
 	if !c.curOn {
@@ -501,36 +509,31 @@ func (c *Controller) measCursor(k, dir, n int) {
 		return
 	}
 	c.curSel = k & 1
-	step := 0.01 * float64(dir*max(n, 1))
 	if c.curType == 1 {
-		c.placeCursorLocked(s, k, clampF(clampF(s.curY[k&1], 0, 1)-step, 0, 1)) // clockwise raises the cursor
+		c.placeCursorLocked(s, k, clampF(clampF(s.curY[k&1], 0, 1)-d, 0, 1)) // clockwise raises the cursor
 	} else {
-		c.placeCursorLocked(s, k, clampF(clampF(s.curX[k&1], 0, 1)+step, 0, 1))
+		c.placeCursorLocked(s, k, clampF(clampF(s.curX[k&1], 0, 1)+d, 0, 1))
 	}
 	c.mu.Unlock()
 }
 
-// measCursorMode is the Adjust push in MEASURE: cursors Off, Time, Volts.
-// TRLC-LINKS: REQ-DSO-217
-func (c *Controller) measCursorMode() {
-	s := c.snap()
-	next := map[int]int{0: 1, 1: 2, 2: 0}[choose(s.curOn, 1+s.curType, 0)]
-	c.setCursorMode(next)
-	c.toast("Cursors "+[]string{"off", "Time (Adjust: A; push Position, then turn it: B)", "Volts (Adjust: A; push Position, then turn it: B)"}[next], 1400*time.Millisecond)
-}
-
 // cursorTimes are the time cursors' times from the trigger (seconds).
 // TRLC-LINKS: REQ-DSO-217
-func cursorTimes(s *sv) (ta, tb float64) { return s.curT[0], s.curT[1] }
+func cursorTimes(s *sv) (ta, tb float64) {
+	least := 1e-6 * s.st.TdivS
+	return uimodel.Resolved(s.curT[0], least), uimodel.Resolved(s.curT[1], least)
+}
 
 // cursorVolts are a channel's volts at the voltage cursors: their own on the
 // channel they are placed on, the other's where the screen shows them.
 // TRLC-LINKS: REQ-DSO-217
 func cursorVolts(s *sv, ch int) (va, vb float64) {
-	if s.chOf(ch) == s.curVCh {
-		return s.curV[0], s.curV[1]
+	va, vb = s.curV[0], s.curV[1]
+	if s.chOf(ch) != s.curVCh {
+		va, vb = cursorVoltAt(s, s.curY[0], ch), cursorVoltAt(s, s.curY[1], ch)
 	}
-	return cursorVoltAt(s, s.curY[0], ch), cursorVoltAt(s, s.curY[1], ch)
+	least := readGridOf(s, ch).stepV
+	return uimodel.Resolved(va, least), uimodel.Resolved(vb, least)
 }
 
 // What the pane says with the cursors off, shared by every view: not to be
@@ -540,7 +543,7 @@ var (
 		{Text: "CURSORS OFF", Col: wsview.Dim},
 		{Text: "Push Adjust: time cursors", Col: wsview.Dim},
 		{Text: "then Adjust moves A,", Col: wsview.Dim},
-		{Text: "Position moves B.", Col: wsview.Dim},
+		{Text: "pushed again B.", Col: wsview.Dim},
 	}
 	cursorsOffFacts = []wsview.Fact{{Name: "Cursors", Value: "Off"}, {Name: "Push Adjust", Value: "Time cursors"}}
 )
@@ -664,6 +667,7 @@ func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxCh
 				continue
 			}
 			v[ch][k] = (float64(sig[i])-sample.Mid8)*voltsPerCodeIn(f, s, ch) - s.offV[ch]*s.probe[ch]
+			v[ch][k] = uimodel.Resolved(v[ch][k], readGridOf(s, ch).stepV)
 		}
 		ok[ch] = true
 	}
@@ -714,7 +718,7 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 			span = statAt.Sub(u.statT).Seconds()
 		}
 		statCaption(s, t, p, n, span, why)
-		statRows(t, p, rows)
+		statRows(s, t, p, rows)
 	}
 	p.Cursor = cursorLines(s, liveV, liveOK)
 	if t.frame {
@@ -722,16 +726,19 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	}
 	if s.st.MaskMode != 0 && s.st.MaskSet {
 		col := wsview.Mask
-		if s.st.MaskFail > 0 {
+		switch {
+		case s.st.MaskFail > 0:
 			col = wsview.Stop
+		case s.st.MaskSkip > 0:
+			col = wsview.Amber
 		}
-		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail))), Col: col}
+		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail)), maskSkipText(s)), Col: col}
 	}
-	next := "Time"
+	head := []wsview.Seg{{Key: ctlAdjust, Job: jobNone}, {Key: ctlPush, Job: "time cursors"}}
 	if s.curOn {
-		next = [...]string{"Time", "Volts", "off"}[1+s.curType]
+		head = adjustSegs(s)
 	}
-	p.Tool = toolLine(s, wsview.Seg{Key: ctlAdjust, Job: "cursor A"}, wsview.Seg{Key: ctlPush, Job: join("cursors ", next)})
+	p.Tool = toolLine(s, head...)
 	p.Again = "F4 again: All values"
 	if u.measAll {
 		p.Again = "F4 again: Statistics"
@@ -748,7 +755,7 @@ type statReading struct {
 
 // statRows writes the readouts' rows, the first eight of them.
 // TRLC-LINKS: REQ-DSO-217
-func statRows(t texts, p *wsview.MeasPane, rows []statReading) {
+func statRows(s *sv, t texts, p *wsview.MeasPane, rows []statReading) {
 	p.Empty = len(rows) == 0
 	p.Stats = make([]wsview.StatRow, 0, min(len(rows), 8))
 	for i, r := range rows {
@@ -760,14 +767,11 @@ func statRows(t texts, p *wsview.MeasPane, rows []statReading) {
 		if t.frame {
 			ft, name = qtyMeas, "CH"
 		}
-		sdev := ft(r.it.param, math.NaN())
-		if !math.IsNaN(r.sd) {
-			sdev = ft(r.it.param, r.sd)
-		}
+		g := readGridOf(s, r.it.ch)
 		p.Stats = append(p.Stats, wsview.StatRow{
 			Name: join(name, itoa(r.it.ch+1), " ", measParams[r.it.param].short),
-			Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now), Mean: ft(r.it.param, r.mean),
-			Min: ft(r.it.param, r.mn), Max: ft(r.it.param, r.mx), Sdev: sdev, N: itoa(r.cnt),
+			Col:  wsview.ChanCol(r.it.ch), Now: ft(r.it.param, r.now, g), Mean: ft(r.it.param, r.mean, g),
+			Min: ft(r.it.param, r.mn, g), Max: ft(r.it.param, r.mx, g), Sdev: ft(r.it.param, r.sd, g), N: itoa(r.cnt),
 		})
 	}
 }
@@ -808,9 +812,9 @@ func allValueRows(s *sv, t texts, p *wsview.MeasPane, all [maxChans][]float64, a
 		}
 		p.AllRows[row][0] = measParams[i].short
 		for ch := range s.nch {
-			p.AllRows[row][1+ch] = ft(i, math.NaN())
+			p.AllRows[row][1+ch] = ft(i, math.NaN(), readGrid{})
 			if s.chDisp[ch] && allOK[ch] {
-				p.AllRows[row][1+ch] = ft(i, all[ch][i])
+				p.AllRows[row][1+ch] = ft(i, all[ch][i], readGridOf(s, ch))
 			}
 		}
 	}

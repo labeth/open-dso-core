@@ -3,6 +3,8 @@
 package panel
 
 import (
+	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -23,140 +25,199 @@ func gT(t string) gl { return gl{Text: t, Col: wsview.Amber} }
 // TRLC-LINKS: REQ-DSO-212
 func gN(t string) gl { return gl{Text: t, Col: wsview.Text} }
 
-// gD is a dim guide line (a note).
+// The guide is made of the tables the panel runs on: the workspaces' names
+// and views (wsDefs, viewNames), their sheet's tabs (tabOrder), the keys that
+// open a tab (keyTabs) and guideKeys, one line for every key the panel has.
+// guide_test.go holds it to them, so no line names what does not exist and
+// no view, tab or key goes unsaid.
+
+// guideAbout is what each workspace is for.
+var guideAbout = [wsview.Count]string{
+	"the traces, large", "a serial bus decoded: list, eye, stream, picture; trigger on its bytes",
+	"what frequencies are in the signal; frequency response; sound", "readings and their statistics, cursors",
+	"the live trace against a master, references and a mask; math",
+}
+
+// viewJob is a view's name and what Adjust and its push do there.
+type viewJob struct{ view, turn, push string }
+
+// guideJobs are the views of each workspace in the order of its list (or of
+// its key again) with Adjust's jobs, in the tool line's words.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
+func guideJobs(ws wsview.WS) []viewJob {
+	two := func(name string, s sv) viewJob {
+		s.ui.ws, s.frame = ws, true
+		a, b := adjustJobs(&s)
+		return viewJob{name, a, b}
+	}
+	spec := func(mode int) viewJob { return two(viewName(mode), sv{viewMode: mode}) }
+	cursors := func(name string) viewJob { return two(name+", cursors on", sv{curOn: true}) }
+	switch ws { //nolint:exhaustive // COMPARE is below
+	case wsview.Scope:
+		return []viewJob{
+			{viewName(viewYT), jobNone, "take the number set last in a sheet, to turn it here"},
+			{viewName(viewXY), "", ""},
+			cursors("Either"),
+		}
+	case wsview.Bus:
+		eye := sv{}
+		eye.ui.busEye = true
+		return []viewJob{{busViews[0], "packet", "pick bytes"}, two(busViews[1], eye), {busViews[2], "what stops it", "transcript"}, {busViews[3], jobNone, ""}}
+	case wsview.Spectrum:
+		return []viewJob{spec(specViews[0]), spec(specViews[1]), {viewName(specViews[2]), "point", "delta"}, {viewName(specViews[3]), "page", ""}}
+	case wsview.Measure:
+		return []viewJob{{"Statistics", jobNone, "time cursors"}, {"All values", "", ""}, cursors("Either")}
+	}
+	return []viewJob{{"Compare", "choose a row", "run its action"}}
+}
+
+// guideKeys says what each key does with no menu open; keyed by the panel's
+// key names, so a test finds a key without a line. The V/DIV and Position
+// pushes are said for all channels at once.
+var guideKeys = []struct {
+	keys []string
+	name string
+	does string
+}{
+	{[]string{KeyRunStop}, "Run/Stop", "stop, run again; after Single in the mode set before it"},
+	{[]string{KeySingle}, "Single", "wait for one trigger, show it, stop"},
+	{[]string{KeyAuto}, "Auto", "fit the scales to the signal; in BUS, find the bus"},
+	{[]string{KeyDefaultSetup}, "Default", "factory settings, in SCOPE; press again within 10 s: undo"},
+	{[]string{KeyMenu}, "Menu On/Off", "the workspace's sheet; back from any menu"},
+	{[]string{KeyDisplay}, "Display", "focus view: the plot alone; again or F1-F5: back"},
+	{[]string{KeyCh1, KeyCh2, KeyCh3, KeyCh4}, "1, 2", "channel on, off (what still reads it stays sampled)"},
+	{[]string{KeyCh1VdivPush, KeyCh2VdivPush, KeyCh3VdivPush, KeyCh4VdivPush}, "V/DIV push", "the channel's tab"},
+	{[]string{KeyCh1PosPush, KeyCh2PosPush, KeyCh3PosPush, KeyCh4PosPush}, "Position push", "the channel's offset to 0 V"},
+	{[]string{KeyTrigLvlPush, KeySet50}, "Level push, 50%", "trigger level to 50 % of the signal (0 V: TRIG tab)"},
+	{[]string{KeyHorizPosPush}, "Horizontal push", "the trigger to the centre, always"},
+	{[]string{KeyTdivPush}, "S/DIV push", "zoom on, off"},
+	{[]string{KeyAdjustPush}, ctlAdjustPush, "the view's other job, as its line says"},
+	{[]string{KeyForce}, "Force", "trigger once now"},
+	{[]string{KeyPrint}, "Print", "save the screen to USB"},
+	{[]string{KeyHelp}, "Help", "this guide (SYS tab)"},
+}
+
+// guideLine is a guide line of a name and what it does; without a name it
+// goes on from the line above.
 // TRLC-LINKS: REQ-DSO-212
-func gD(t string) gl { return gl{Text: t, Col: wsview.Dim} }
-
-var wsGuide = [wsview.Count][]gl{
-	{
-		gT("SCOPE (F1): THE WHOLE TRACE AND THE EVERYDAY READOUTS"),
-		gN("Adjust ......... the last value you set in a sheet (tag at the bottom),"),
-		gD("                 else the active cursor"),
-		gN("Adjust push .... opens the sheet at that row"),
-		gN("Position < > ... trigger position (zoomed: zoom position); push = centre"),
-		gN("F1 again ....... Y-T / X-Y"),
-		gN("Menu On/Off .... sheet with TRIG CH1 CH2 TIME ACQ first"),
-	},
-	{
-		gT("BUS (F2): PACKETS (HEX DUMP), EYE DIAGRAM OR STREAM, TRIGGER ON BYTES"),
-		gD("Entering with decode off finds the bus and decodes it at once;"),
-		gD("decoding stays on when you leave (BUS sheet: Protocol Off ends it)."),
-		gD("Packets: hex and string of each complete packet; the decode strip under"),
-		gD("the trace uses the Strip format of the BUS sheet (default Hex)."),
-		gN("F2 again ....... Packets / Eye diagram / Stream"),
-		gN("Position < > ... trigger position; push: its second job, again: back"),
-		gN("PACKETS  Adjust: packet  push: pick bytes (push again: trigger on it)"),
-		gN("         Position pushed: next match (back: list to the trigger)"),
-		gN("         S/DIV push: zoom onto the packet"),
-		gN("EYE      Adjust: threshold  push: clear eye, cursors back"),
-		gN("         Position pushed: sample point   S/DIV push: fold the zoom"),
-		gD("The eye folds the data line at the recovered bit period, every capture."),
-		gD("Zoom gives finer samples; < and > mark figures the sample interval limits."),
-		gN("STREAM   Adjust: what stops it  push: stop / stream again (Run/Stop too)"),
-		gN("         Position pushed: scroll the transcript   S/DIV push: list / wave"),
-		gD("The stream decodes the bus in hardware without gaps; leaving the view ends it."),
-		gN("Menu On/Off .... sheet with BUS TRIG TIME first"),
-	},
-	{
-		gT("SPECTRUM (F3): FFT, SPECTROGRAM OR BODE, PEAKS, TIME TRACE"),
-		gD("Entering turns the screen to the analysis view; leaving returns."),
-		gN("Adjust ......... marker to the next / previous peak of the table"),
-		gN("Adjust push .... delta marker on / off (the readout shows the difference)"),
-		gN("Position < > ... trigger position; push: fine marker (bin by bin),"),
-		gD("                 push again: back.  VIEW sheet Marker: largest peak"),
-		gN("S/DIV .......... time/div sets the span and the resolution"),
-		gN("F3 again ....... FFT / Spectrogram / Bode"),
-		gN("Menu On/Off .... sheet with VIEW (FFT source, Bode channels) ACQ TIME first"),
-	},
-	{
-		gT("MEASURE (F4): STATISTICS OF YOUR MEASUREMENTS, CURSORS"),
-		gD("Entering with nothing chosen measures Vpp and Freq of each channel."),
-		gN("Adjust ......... cursor A"),
-		gN("Adjust push .... cursors Off / Time / Volts"),
-		gN("Position < > ... trigger position; push: cursor B, again: back"),
-		gD("                 MEAS sheet Statistics: zero them"),
-		gN("F4 again ....... statistics / all values of both channels"),
-		gN("Menu On/Off .... sheet with MEAS CURS ACQ first"),
-	},
-	{
-		gT("COMPARE (F5): A STACKED MASTER, REFERENCES, MASK TEST, MATH"),
-		gN("F5 again ....... stack a master (again while stacking: cancel):"),
-		gD("                 average N captures of the trigger source, store them"),
-		gD("                 as REF A, build the mask from them, restore the"),
-		gD("                 acquisition and test the live captures raw"),
-		gD("                 Only when the source repeats (the caption says so);"),
-		gD("                 else set a stable trigger first: Trig Menu holdoff"),
-		gD("                 or another edge, or a BUS serial trigger"),
-		gN("Adjust ......... choose a row: MASTER, REF A, REF B, MASK, MATH"),
-		gN("Adjust push .... the row's action, written at its right end: depth N,"),
-		gD("                 store or show/hide, build the mask then its test"),
-		gD("                 (counting, stop on the first fail, off), next math"),
-		gN("Position < > ... trigger position (zoomed: zoom position); push = centre"),
-		gN("Menu On/Off .... sheet with MATH/REF CH1 CH2 first"),
-	},
+func guideLine(name, does string) gl {
+	if name == "" {
+		return gN("  " + does)
+	}
+	return gN(name + ": " + does)
 }
 
-var guideCommon = []gl{
-	gT("ANY WORKSPACE"),
-	gN("F1-F5 .......... switch workspace (the pictogram rail beside the keys)"),
-	gD("                 the active key again: the next view (tool line, right)"),
-	gN("Keys (Trig Menu, Acquire ...) open their sheet tab; again closes"),
-	gN("1, 2 ........... channel on / off; V/DIV push: the channel's tab"),
-	gN("V/DIV, Position, Level, S/DIV as printed; pushes Menu, Zero, Zoom"),
-	gD("                 (BUS, SPECTRUM, MEASURE: the Position push = 2nd job)"),
+// guideWS is workspace ws's page.
+// TRLC-LINKS: REQ-DSO-212
+func guideWS(ws wsview.WS, nch int) []gl {
+	f := fmt.Sprintf("F%d", ws+1)
+	jobs := guideJobs(ws)
+	out := []gl{gT(wsview.Names[ws] + " (" + f + "): " + guideAbout[ws])}
+	switch {
+	case wsHasViewList(ws):
+		var l []string
+		for i := range 4 {
+			l = append(l, fmt.Sprintf("F%d %s", i+1, jobs[i].view))
+		}
+		out = append(out, guideLine(f+" again", "a list of views: "+strings.Join(l, "  ")), guideLine("", "F5 there: the view's own action, when it has one"))
+	case ws == wsview.Compare:
+		out = append(out, guideLine(f+" again", "review the master, then F5 starts it; while stacking: cancel"))
+	default:
+		out = append(out, guideLine(f+" again", jobs[0].view+" / "+jobs[1].view))
+	}
+	out = append(out, gT("ADJUST: the view's line tells what it does now"))
+	for _, j := range jobs {
+		switch {
+		case j.turn == "" && j.push == "":
+			continue
+		case j.push == "":
+			out = append(out, guideLine(j.view, "turn: "+j.turn))
+		default:
+			out = append(out, guideLine(j.view, "turn: "+j.turn+"   push: "+j.push))
+		}
+	}
+	order, own := tabOrder(ws, nch)
+	var tabs []string
+	for _, ti := range order[:own] {
+		tabs = append(tabs, sheetTabs[ti].name)
+	}
+	return append(out,
+		gT("ANY WORKSPACE"),
+		guideLine("F1-F5", strings.Join(wsview.Names[:], "  ")),
+		guideLine("Horizontal", "the trigger position; push: to the centre"),
+		guideLine("Menu On/Off", "the settings; first here: "+strings.Join(tabs, " ")),
+		guideLine("Next page", "F2 Sheets, F3 Keys"),
+	)
 }
 
-var guideSheets = []gl{
-	gT("SHEET OPEN: F1-F5 BELONG TO THE SHEET"),
-	gN("S/DIV knob ......... previous / next tab (clockwise = next)"),
-	gN("Adjust turn ........ move the row cursor"),
-	gN("F1..F5 ............. pick the choice shown beside the key"),
-	gN("Adjust push ........ edit the row with Adjust, push again = done"),
-	gN("Position < > ....... change the row directly; push = default"),
-	gN("Menu On/Off ........ close: back to the workspace"),
-	gN("Same key again ..... closes the sheet"),
-	gT("THE WORKSPACE'S OWN TABS COME FIRST, THE REST AFTER THE BAR"),
-	gN("Trig Menu TRIG   V/DIV push CH1 CH2   Hori Menu TIME   Acquire ACQ"),
-	gN("Display VIEW   Measure MEAS   Cursors CURS   Math/Ref MATH/REF"),
-	gN("Utility BUS   Save/Recall FILE   Help SYS (this guide)"),
+// guideSheet is the page of the settings sheet: how it works and which key
+// opens which tab.
+// TRLC-LINKS: REQ-DSO-212
+func guideSheet(nch int) []gl {
+	out := []gl{
+		gT("SETTINGS (Menu On/Off, or a tab's own key; the same key closes)"),
+		guideLine("S/DIV", "the next tab"),
+		guideLine("Adjust", "the next row; push: edit it"),
+		guideLine("F1-F5", "the choice beside the key"),
+		guideLine("Horizontal", "changes the row in steps"),
+		gT("EDITING A ROW"),
+		guideLine("Adjust", "changes it; a number digit by digit, push: the next digit"),
+		guideLine("F1 F4 F5", "cancel, factory value, done (in every editor F1 cancels)"),
+		gT("TABS AND THEIR KEYS (the workspace's own come first)"),
+	}
+	for i, t := range sheetTabs {
+		if !tabShown(i, nch) {
+			continue
+		}
+		key := t.key
+		if t.id == "cmp" {
+			key = "Math, Ref"
+		}
+		title := t.title
+		if key != "" {
+			title += "  (" + key + ")"
+		}
+		out = append(out, guideLine(t.name, title))
+	}
+	return out
 }
 
-var guideKnobs = []gl{
-	gT("NO MENU OPEN: KNOBS AND KEYS AS PRINTED"),
-	gN("V/DIV ....... volts/div       (clockwise toward mV, as the printed arc)"),
-	gD("              push: the channel's tab (coupling, probe, offset)"),
-	gN("Position .... trace offset    push Zero: offset 0 V"),
-	gN("S/DIV ....... time/div        push Zoom: zoom on/off"),
-	gD("              (clockwise toward nS; zoomed: more zoom; BUS: on the packet)"),
-	gN("Level ....... trigger level   push Zero: level 0 V"),
-	gN("Horiz Position .. trigger position; push: centre, or the 2nd job"),
-	gN("Adjust ........... the workspace's tool (page 1)"),
-	gN("Single = Normal + one capture.   Auto and Default keep the workspace."),
-	gT("LAMPS (one meaning: the key's function is in use)"),
-	gN("Measure: readouts on    Acquire: not Normal or super-res    1, 2: shown"),
-	gN("Display: not Y-T or persistence    Utility: decoding"),
-	gN("Math: a math trace    Ref: a reference shown    Cursors: on    Single: armed"),
-	gN("Save/Recall: settings unchanged since the last save or recall"),
-	gN("Run/Stop: green running, amber waiting for a trigger, red stopped"),
+// guideKeyPage is the page of the keys and lamps.
+// TRLC-LINKS: REQ-DSO-212
+func guideKeyPage() []gl {
+	out := []gl{gT("KEYS AND KNOB PUSHES")}
+	for _, k := range guideKeys {
+		out = append(out, guideLine(k.name, k.does))
+	}
+	return append(out,
+		gT("LAMPS (the key's function is in use)"),
+		guideLine("Run/Stop", "green: running, amber: waiting for a trigger, red: stopped"),
+		guideLine("Single  1  2", "armed; channel shown"),
+		guideLine("Measure Cursors", "readouts on; cursors on"),
+		guideLine("Math  Ref", "a math trace; a reference shown"),
+		guideLine("Acquire Display", "not Normal; not Y-T, or persistence"),
+		guideLine("Utility Save", "decoding; settings as last saved or recalled"),
+	)
 }
+
+// guidePages are the guide's pages by channel count (1..maxChans), made
+// once: a page is drawn every frame.
+var guidePages = sync.OnceValue(func() (p [maxChans + 1][int(wsview.Count) + 2][]gl) {
+	for n := 1; n <= maxChans; n++ {
+		for ws := range int(wsview.Count) {
+			p[n][ws] = guideWS(wsview.WS(ws), n)
+		}
+		p[n][wsview.Count], p[n][wsview.Count+1] = guideSheet(n), guideKeyPage()
+	}
+	return p
+})
 
 // guidePage is the Help page on show.
 // TRLC-LINKS: REQ-DSO-212
 func guidePage(s *sv) []wsview.Span {
-	switch s.ui.guide {
-	case 1:
-		return guideSheets
-	case 2:
-		return guideKnobs
+	page := int(s.ui.ws)
+	if s.ui.guide > 0 {
+		page = int(wsview.Count) + min(s.ui.guide, 2) - 1
 	}
-	return wsGuidePages()[s.ui.ws]
+	return guidePages()[min(max(s.nch, 1), maxChans)][page]
 }
-
-// wsGuidePages are the workspaces' guide pages, each its own lines then the
-// common ones, joined once (the pages are shared, as guideSheets is).
-var wsGuidePages = sync.OnceValue(func() (p [wsview.Count][]wsview.Span) {
-	for ws := range p {
-		p[ws] = append(append(make([]wsview.Span, 0, len(wsGuide[ws])+len(guideCommon)), wsGuide[ws]...), guideCommon...)
-	}
-	return p
-})

@@ -52,13 +52,13 @@ func (c *Controller) SetPersist(on bool) {
 	c.persist = on
 }
 
-// MenuOpen reports whether a menu is open: a settings sheet or the byte
-// picker (SCPI MENU?).
+// MenuOpen reports whether a menu is open: a settings sheet, the byte
+// picker or the view list (SCPI MENU?).
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
 func (c *Controller) MenuOpen() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.ui.open || c.ui.wpick
+	return c.ui.menuUp(c.now())
 }
 
 // SetMenuOpen is the SCPI MENU ON/OFF verb, as Menu On/Off does it: ON opens
@@ -71,6 +71,7 @@ func (c *Controller) SetMenuOpen(on bool) {
 	case on && !c.ui.open && !c.ui.wpick:
 		c.openWsSheetLocked()
 	case !on:
+		c.ui.vlist = false
 		c.closePickLocked()
 		c.closeSheetLocked()
 	}

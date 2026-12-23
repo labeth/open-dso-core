@@ -110,7 +110,7 @@ function masterCancel() { if (master.busy) { master.abort = true; masterSay("can
 // TRLC-LINKS: REQ-DSO-218
 const msleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // TRLC-LINKS: REQ-DSO-218
-async function masterStatus() { try { st = await (await fetch("/api/status")).json(); applyStatus(); } catch (e) { /* keep the last */ } return st; }
+async function masterStatus() { try { st = await readStatus(); applyStatus(); } catch (e) { /* keep the last */ } return st; }
 
 // masterAct runs the scope's Stack master row (stack, or cancel while stacking).
 // TRLC-LINKS: REQ-DSO-218

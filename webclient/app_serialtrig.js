@@ -147,7 +147,7 @@ function stMatchSig(p) { return JSON.stringify([p.bytes || [], p.pattern || [], 
 // TRLC-LINKS: REQ-DSO-206, REQ-DSO-229
 function stShowClock(hz, text) {
   const el = $("dsClock");
-  if (!el || document.activeElement === el) return;
+  if (!el || held(el)) return;
   const v = hz > 0 ? String(+(hz / 1e6).toPrecision(9)) : "";
   if (el.value !== v) el.value = v;
   if (text !== undefined) el.placeholder = hz > 0 ? "" : text;
@@ -207,8 +207,7 @@ function stAdopt() {
     if (stOwn && stLastSig && sig !== stLastSig) stOwn = false;
     stLastSig = sig;
     if (stOwn) return;
-    const a = document.activeElement;
-    if (a && (a.id === "stBytes" || a.id === "stAddr" || (a.closest && a.closest("#stRW")))) return;
+    if (held($("stBytes")) || held($("stAddr")) || held($("stRW"))) return;
     stScopeProto = p.proto || 0;
     $("stBytes").value = stMatchText(p);
     $("stAddr").value = p.addr >= 0 ? p.addr.toString(16).toUpperCase().padStart(2, "0") : "";
@@ -221,6 +220,15 @@ function stAdopt() {
 // TRLC-LINKS: REQ-DSO-206
 function stFollowScope() { stOwn = false; stLastSig = ""; return stAdopt(); }
 let stModePending = null, stModeGeneration = 0, stArmGeneration = 0;
+let stModeAckAt = 0; // when the scope answered the mode asked for last (0: not yet, or never)
+const ST_MODE_ERROR = "Trigger mode was not applied. Check the connection and retry.";
+// stTakeBack: an arm was cancelled, and it or the disarm that followed it got
+// no answer: either may reach the scope late or never. A status asked for
+// since (at) that shows this page's match (sig) armed all the same is that
+// arm, and gets the cancel's disarm once more (the operator cancelled it; no
+// arm is ever sent again). It ends then, or a minute after (until).
+let stTakeBack = null;
+let stPushing = Promise.resolve();
 // stPush sends this page's match and decoder settings, on an edit made here,
 // over the scope's serial trigger as it is now (read first), so the scope's
 // own settings stay.
@@ -228,6 +236,13 @@ let stModePending = null, stModeGeneration = 0, stArmGeneration = 0;
 function stPush() {
   if (!stParams()) return Promise.reject(new Error("bad pattern")); // stStatus() surfaces the invalid hex
   const gen = ++stSendGen;
+  // one at a time: an earlier edit's request arriving last would undo this one
+  const push = stPushing.then(() => stPushNow(gen));
+  stPushing = push.catch(() => {});
+  return push;
+}
+// TRLC-LINKS: REQ-DSO-206
+function stPushNow(gen) {
   return fetch("/api/serial").then((r) => r.json()).then((j) => { if (j && j.ok && j.params) stScope = j.params; }, () => {})
     .then(() => {
       const p = stParams();
@@ -246,17 +261,50 @@ function stPush() {
 // TRLC-LINKS: REQ-DSO-206
 function stSetArmed(on) {
   const generation = ++stModeGeneration;
-  stModePending = on ? 1 : 0;
+  stModePending = on ? 1 : 0; stModeAckAt = 0;
+  if (on) stTakeBack = null;
   $("stArm").classList.toggle("on", on);
   return send("serialmode", stModePending).then(r => {
-    if (generation !== stModeGeneration) return;
-    if (!r.ok) {
+    if (generation !== stModeGeneration) return r;
+    if (r.ok) stModeAckAt = Date.now();
+    else {
       stModePending = null;
       $("stArm").classList.toggle("on", !!(st && st.serial_mode));
-      stConfigError = "Trigger mode was not applied. Check the connection and retry.";
+      stConfigError = ST_MODE_ERROR;
       stStatus();
     }
+    return r;
   });
+}
+
+// stCancelArm takes back an arm that was sent (its answer in armed).
+// TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
+async function stCancelArm(armed) {
+  const press = stArmGeneration, sig = stLastSig;
+  stOwn = false;
+  const r = await stSetArmed(false);
+  if (press !== stArmGeneration) return; // armed again meanwhile
+  if (!r.ok || !armed || !(armed.ok || armed.err)) stTakeBack = { sig, at: Date.now(), until: Date.now() + 60000 };
+  if (r.ok) stStatus("arming cancelled");
+}
+
+// stTakeBackTick disarms a cancelled arm that reached the scope after all.
+// TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
+function stTakeBackTick() {
+  const b = stTakeBack;
+  if (!b) return;
+  if (typeof shell !== "undefined" && shell.stale) { b.until = Date.now() + 60000; return; } // what the scope has shows once it is back
+  if (Date.now() > b.until) { stTakeBack = null; return; }
+  if (!st.serial_mode || statusAsked <= b.at || b.busy) return;
+  // armed: with this page's match, read now, or with one set elsewhere since
+  b.busy = true;
+  fetch("/api/serial", within(STATUS_WAIT_MS)).then((r) => r.json()).then((j) => {
+    if (stTakeBack !== b || !j || !j.ok) return;
+    stTakeBack = null;
+    if (stMatchSig(j.params || {}) !== b.sig) return;
+    stOwn = false;
+    return stSetArmed(false).then((r) => { if (r.ok) { stConfigError = ""; stStatus("arming cancelled"); } });
+  }).catch(() => {}).finally(() => { b.busy = false; });
 }
 
 // serial is only tested on the real-time bands that flow through the trigger
@@ -313,14 +361,14 @@ function stOnPageEdit() {
 (function initSerialTrig() {
   if (!$("stArm")) return;
   stAdopt(); // the scope's stored match, armed or not
-  let arming = 0, cancel = false; // the arm under way (its generation): a bus search and the config push take seconds
+  let arming = 0, cancel = false, sent = false, armed = null; // the arm under way (its generation): a bus search and the config push take seconds
   // TRLC-LINKS: REQ-DSO-206
   $("stArm").onclick = async () => {
     // A click while an arm is under way cancels it, not starts an arm of its
     // own (two quick clicks would arm).
     if (arming) { cancel = true; ++stArmGeneration; stStatus("arming cancelled"); return; }
     const on = !stArmed(), generation = ++stArmGeneration;
-    if (on) { arming = generation; cancel = false; }
+    if (on) { arming = generation; cancel = sent = false; armed = null; }
     try {
       // With decoding off, find the bus first (BUS's Trigger on bytes pane): a
       // serial trigger needs the decoder's protocol and settings.
@@ -340,15 +388,20 @@ function stOnPageEdit() {
         try { await stPush(); } catch { stStatusHeld = 0; stStatus(); return; } // install config BEFORE arming; abort on invalid/rejected
       }
       if (generation !== stArmGeneration || stProtoNum() === 0) return;
-      await stSetArmed(on);
+      if (on) sent = true;
+      const r = await stSetArmed(on);
+      if (on) armed = r;
+      if (generation !== stArmGeneration) return;
       stStatusHeld = 0;
       stStatus();
     } finally {
       if (arming === generation) {
         arming = 0;
-        // cancelled once the arm was on its way to the scope: take it back
-        if (cancel && stArmed()) { stOwn = false; await stSetArmed(false); stStatus("arming cancelled"); }
+        // cancelled once the arm was on its way to the scope: take it back,
+        // answered or not (an arm without an answer may still get there)
+        const back = cancel && sent;
         cancel = false;
+        if (back) await stCancelArm(armed);
       }
     }
   };
@@ -366,13 +419,16 @@ setInterval(() => {
   // Default setup, AUTO - the field follows; armed, the strip's caption
   // names it too)
   if (!document.hidden) stAdopt();
-  // Ignore pre-command status polls until one acknowledges the requested mode.
+  stTakeBackTick();
+  // Ignore pre-command status polls until one acknowledges the requested mode;
+  // one asked for well after the scope's answer is the scope's state, as asked or not.
   if (stModePending !== null) {
-    if ((st.serial_mode || 0) === stModePending) stModePending = null;
+    if ((st.serial_mode || 0) === stModePending || (stModeAckAt && statusAsked > stModeAckAt + 1500)) stModePending = null;
     else { stStatus(); return; }
   }
   // the scope's state, whatever this page decodes: armed on the scope or the
   // phone with this page's decode off it is still armed
+  if (st.serial_mode && stConfigError === ST_MODE_ERROR) stConfigError = ""; // the arm got there after all
   if (st.serial_mode && !stArmed()) $("stArm").classList.add("on");   // engine armed, UI didn't know
   if (!st.serial_mode && stArmed()) { $("stArm").classList.remove("on"); stOwn = false; } // engine disarmed elsewhere
   if (stProtoNum() === 0) { if (stOwn && stArmed()) stSetArmed(false); stStatus(); return; }

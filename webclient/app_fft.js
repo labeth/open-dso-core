@@ -105,14 +105,36 @@ function fftBandHz() { const f = fftUseRaw() ? fftRaw : frame; return (f && f.ba
 // TRLC-LINKS: REQ-DSO-070
 function displayNyq() { let s = null; for (const n of chanNums()) if ((s = spectrumFor(n))) break; return s ? s.nyq : peakNyq(); }
 
+// fftWin is the window of the page's spectra: the scope's (view.fft_window),
+// so both show the same levels.
+let fftWin = 0;
+// fftWinFollow takes the scope's window, set on the LCD, a phone or this page,
+// and shows a held record's spectrum through it too.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+function fftWinFollow(v) {
+  setFromStatus($("fftWin"), v);
+  fftWinApply();
+}
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+function fftWinApply() {
+  const v = +$("fftWin").value | 0;
+  if (v === fftWin || !FFT_WINDOWS[v]) return;
+  fftWin = v;
+  peakListLastT = 0; // the list too, past its 1 Hz throttle
+  redraw();
+  if (ws.cur === "spectrum") specReadout();
+}
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+$("fftWin").onchange = () => { $("fftWin")._userAt = performance.now(); fftWinApply(); sheetSet("view.fft_window", fftWin); };
+
 // TRLC-LINKS: REQ-DSO-070
 function spectrumFor(ch) {
   const src = peakSrcCh(ch), m = specMemo[ch];
   if (!src) { m.src = null; m.spec = null; return null; } // channel off / env frame: no source
-  if (m.src === src) return m.spec;
-  m.src = src;
+  if (m.src === src && m.win === fftWin) return m.spec;
+  m.src = src; m.win = fftWin;
   const g = gapFill(fftUseRaw() && fftRaw.peak_detect ? pairMids(src) : src);
-  m.spec = g ? fftReduce(g, peakNyq(), fftBandHz(), FFT_MAX) : null;
+  m.spec = g ? fftReduce(g, peakNyq(), fftBandHz(), FFT_MAX, fftWin) : null;
   return m.spec;
 }
 
@@ -194,7 +216,7 @@ function specFine(spec) {
   if (spec.fine !== undefined) return spec.fine;
   const N = spec.points, x = spec.x, M = Math.min(65536, 8 * N), k = M / N;
   if (!x || k < 2) return (spec.fine = null);
-  const mags = hannMags(x, N, M, (spec.half - 1) * k + 1);
+  const mags = windowMags(x, N, M, (spec.half - 1) * k + 1, spec.win);
   let peak = 1e-9;
   for (let i = k; i < mags.length; i++) if (mags[i] > peak) peak = mags[i];
   return (spec.fine = { mags, half: mags.length, peak });
@@ -385,7 +407,7 @@ function drawYTPeaks(g) {
       row++;
     }
     if (!S.selIdx.size) continue;
-    const src = peakSrcCh(ch), zoom = st ? st["zoom" + ch] : 1, pal = COMPCOLS[ch];
+    const src = peakSrcCh(ch), zoom = chanZoom(ch), pal = COMPCOLS[ch];
     if (!src) continue; // selections can outlive a channel being toggled off
     let k = 0;
     for (const i of [...S.selIdx].sort((a, b) => a - b)) {
@@ -404,8 +426,8 @@ function drawYTPeaks(g) {
 }
 
 // peakVolts: absolute amplitude (volts, peak) of a spectral line. |X| of a
-// sine of amplitude A through a Hann window is A·N·cg/2 with coherent gain
-// cg = 0.5, so A = 4·|X|/N codes; ×vpc for volts. Parabolic-refined peaks
+// sine of amplitude A through any of the windows is A·N·cg/2 with coherent gain
+// cg = 0.5 (fftWindow), so A = 4·|X|/N codes; ×vpc for volts. Parabolic-refined peaks
 // under-read by up to ~15% (scalloping) — labelled ≈ for that reason.
 // TRLC-LINKS: REQ-DSO-070
 function peakVolts(ch, p) {
@@ -463,8 +485,7 @@ function updateFFTSel(ch) {
     const H = spec ? harmonics(S.peaks, spec) : { harm: [], topDb: S.peaks.reduce((m, q) => Math.max(m, peakLvl(q)), -Infinity) };
     const picked = [...S.selIdx].sort((a, b) => a - b).filter((i) => S.peaks[i]);
     for (const i of picked) {
-      const p = S.peaks[i], lv = peakDBV(ch, p), hn = H.harm[i];
-      const name = hn ? "H" + hn : "#" + (i + 1);
+      const p = S.peaks[i], lv = peakDBV(ch, p), name = peakName(p, i, H.harm[i], spec);
       if (!sub) sub = name;
       let snr = "—";
       if (spec && floor > 0) {
@@ -473,7 +494,7 @@ function updateFFTSel(ch) {
       }
       // TRLC-LINKS: REQ-DSO-320
       const fact = (k, v, cls) => `<div class="fact"><span>${k}</span><b${cls ? ` class="${cls}"` : ""}>${escHTML(v)}</b></div>`;
-      if (picked.length > 1) html += `<div class="cap cc${ch}">CH${ch} · ${name}</div>`;
+      if (picked.length > 1) html += `<div class="cap cc${ch}">CH${ch} · ${escHTML(name)}</div>`;
       html += fact("Frequency", eng(p.freq, "Hz", 4), "cc" + ch) +
         fact("Level", Number.isFinite(lv) ? lv.toFixed(2) + " dBV" : "—") +
         fact("Relative", (peakLvl(p) - H.topDb).toFixed(2) + " dB") +
@@ -544,13 +565,13 @@ function updateFFTListCh(ch) {
       tr.style.boxShadow = col ? `inset 3px 0 0 ${col}` : "";
       tr.setAttribute("aria-selected", col ? "true" : "false");
     }
-    const lv = peakDBV(ch, p), hn = H.harm[i];
+    const lv = peakDBV(ch, p);
     // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
     const set = (cls, t) => { const c = tr.querySelector(cls); if (c.textContent !== t) c.textContent = t; };
     set(".pf", eng(p.freq, "Hz", 4));
     set(".pl", Number.isFinite(lv) ? lv.toFixed(2) + " dBV" : "—");
     set(".pr", (peakLvl(p) - H.topDb).toFixed(2) + " dB");
-    set(".ph", hn ? "H" + hn : "#" + (i + 1));
+    set(".ph", peakName(p, i, H.harm[i], specMemo[ch].spec));
   }
   shellText($("pkSub"), "CH" + ch);
   updateFFTSel(ch);

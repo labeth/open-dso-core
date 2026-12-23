@@ -443,6 +443,13 @@ func TestHDTriggerDrawerRows(t *testing.T) {
 	set(t, r.c, "bus.protocol", "UART")
 	for typ, want := range second {
 		set(t, r.c, "trig.type", typ)
+		if when := map[string]string{"Pulse": "trig.pulse_when", "Slope": "trig.slope_when"}[typ]; when != "" {
+			set(t, r.c, when, "< min") // a limit the condition does not use has no row
+			if got := rowsOf(r.open(hdDrawTrigger, 2)); slices.Contains(got, want[2]) || !slices.Contains(got, want[1]) {
+				t.Errorf("%s below the least: page 2 %v", typ, got)
+			}
+			set(t, r.c, when, "In range")
+		}
 		if got := rowsOf(r.open(hdDrawTrigger, 1)); !slices.Equal(got, first) {
 			t.Errorf("%s: page 1 %v", typ, got)
 		}
@@ -1351,23 +1358,25 @@ func TestHDViewBesideTheAnalysis(t *testing.T) {
 	for _, f := range fs {
 		r.show(f)
 	}
-	done := make(chan struct{})
+	stop, begun, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := range 40 {
+		for i := 0; ; i++ {
 			r.c.OnFrame(fs[i%2])
 			r.c.SheetSet("time.zoom", nil, []string{"Off", "10x"}[i%2])
+			if i == 0 {
+				close(begun)
+			}
+			select {
+			case <-stop:
+				return
+			default:
+			}
 		}
 	}()
-	for i := 0; ; i++ {
-		select {
-		case <-done:
-			if i == 0 {
-				t.Error("no view was filled meanwhile")
-			}
-			return
-		default:
-		}
+	defer func() { close(stop); <-done }()
+	<-begun
+	for i := range 60 {
 		r.u.Frame, r.u.Drawer = fs[i%2], []string{hdDrawBus, hdDrawTime, ""}[i%3]
 		r.c.HDView(&r.v, &r.u)
 		checkView(t, "beside", &r.v)

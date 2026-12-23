@@ -36,6 +36,15 @@ type Engine interface {
 	SetMask(m *engine.Mask)
 	SetMaskMode(m int)
 	ClearMaskFails()
+	// SetChannelUses says, a channel, what of the UI model's reads it
+	// besides the screen ("" nothing): it is captured while it is off
+	// (instrument.State.Uses). It is no optional capability of a board's
+	// front end: one that lacked it left a decoder on a flat line while the
+	// screen said the channel was still sampled.
+	SetChannelUses(uses []string)
+	// ChannelUse is all that reads channel ch, the trigger too, and whether
+	// the board captures ch as the scope is set.
+	ChannelUse(ch int) (readers string, sampled bool)
 }
 
 // Analog is the V/div front end, in volts at the BNC (the HAL's Ladder is
@@ -137,11 +146,12 @@ type Controller struct {
 	hd      atomic.Pointer[HD]
 	logf    func(string, ...any)
 
-	tdivs   []float64
-	tdivIdx int
-	running bool
-	norm    bool
-	single  bool // a single-shot is armed/waiting → SINGLE lamp
+	tdivs      []float64
+	tdivIdx    int
+	running    bool
+	norm       bool
+	single     bool // a single-shot is armed/waiting → SINGLE lamp
+	singleAuto bool // SINGLE took the trigger mode from Auto to Normal: Run brings Auto back
 
 	zoom    int     // horizontal magnification (1,2,5,10,20,50); 1 = no zoom
 	zoomOff float64 // pan offset of the zoom window, fraction of the record
@@ -208,6 +218,9 @@ type Controller struct {
 	streamList bool
 	streamTop  int // list's first line; -1 follows the newest
 	streamGen  int // counts stream starts: a start superseded meanwhile gives way
+	// the stream's settings, and what is known of one that reads nothing
+	streamP     engine.SerialParams
+	streamQuiet quietStream
 
 	// UI state (ADR-TASK-WORKSPACES): written by the panel goroutine, read by
 	// the LCD renderer and the remote, guarded by mu. inject runs API-driven
@@ -244,6 +257,7 @@ type Controller struct {
 	rmu    sync.Mutex
 	remote remoteState
 
+	undo           undoOffer // what the last Default Setup, recall or reference change replaced (undo.go)
 	apiDepth       int       // a remote action is running: it leaves the LCD's menus alone
 	page           pageClaim // a stream the web page asked for (page_stream.go), guarded by mu
 	ledWord        uint16    // the lamp word lit
@@ -299,8 +313,10 @@ type Controller struct {
 	hudBodeArmed atomic.Bool
 	busSampHeld  atomic.Bool // BUS holds a lease of finely sampled records to decode (holdBusLease)
 	inject       chan func()
-	looping      atomic.Bool // Run is serving inject (else a remote change runs inline)
-	inlineMu     sync.Mutex  // orders inline remote changes without the loop
+	jobs         jobs
+	looping      atomic.Bool   // Run is serving inject (else a remote change runs inline)
+	inputs       atomic.Uint64 // the keys, turns, touches and remote inputs Run has done (InputsDone)
+	inlineMu     sync.Mutex    // orders inline remote changes without the loop
 
 	// frameFn reads the latest published frame (fo.WithFrame) for autoset; nil
 	// until SetFrameSource is called (AUTO then falls back to plain AUTO/run).
@@ -371,6 +387,8 @@ type Controller struct {
 	maskTol      int                         // index into maskTols presets
 	maskBuilding bool                        // a build goroutine is running
 	maskGrown    atomic.Pointer[maskGrowing] // the touch layout's: what it has so far
+	usesMu       sync.Mutex                  // guards usesSent
+	usesSent     [maxChans]string            // what the engine was last told reads each channel (syncUses)
 	maskGen      uint64                      // counts mask clears: a build running when the mask is cleared installs nothing
 	maskMsg      string                      // build/status line for the LCD HUD
 	srFrames     int                         // stacked frame count (guarded by mu — srStack.Frames races)

@@ -124,7 +124,7 @@ function eng(x, unit, digits) {
   // must render as a dash, not crash on x.toExponential(...) below.
   if (typeof x !== "number" || !isFinite(x)) return "— " + unit;
   const a = Math.abs(x);
-  if (a === 0) return "0 " + unit;
+  if (a < 0.5e-12) return "0 " + unit; // no reading resolves so little: floating point's leftover
   const pfx = ENG_PFX;
   for (let i = 0; i < pfx.length; i++) {
     const [p, s] = pfx[i];
@@ -248,8 +248,8 @@ let measDomSig = "", measCells = null;
 
 
 // ---- DIRECT MANIPULATION of the on-screen markers ----
-// You drag the TRIGGER-LEVEL handle (right edge) or a channel's GROUND/offset
-// arrow (left edge) right on the display — a vertical quantity moved vertically,
+// You drag the TRIGGER-LEVEL handle or a channel's GROUND/offset badge, each at
+// the edge its channel has (C1 left, C2 right), on the display — a vertical quantity moved vertically,
 // in the direction you drag. Far better than a horizontal slider for an up/down
 // value. (The footer sliders remain for fine keyboard/number entry.)
 let mk = null;
@@ -368,8 +368,8 @@ const MOUSEMAP = [
   { label: "Ctrl+Wheel", desc: "Time/div (up = faster)" },
   { label: "Wheel on time/div or V/div", desc: "Up = faster / more sensitive, as on the knobs" },
   { label: "Double-click", desc: "Reset the zoom (time + voltage; FFT: frequency)" },
-  { label: "Drag ▸ handle (right)", desc: "Move the trigger level" },
-  { label: "Drag ◂ arrow (left)", desc: "Move a channel's offset" },
+  { label: "Drag T beside the plot", desc: "Move the trigger level (on its source's side)" },
+  { label: "Drag a numbered badge", desc: "Move that channel's offset (CH1 left, CH2 right)" },
   { label: "Shift+click", desc: "Set the trigger level where you click" },
   { label: "Gap between panes", desc: "Drag to resize; double-click resets" },
   { label: "Caret in a pane title", desc: "Collapse or expand the pane" },

@@ -16,10 +16,10 @@ const WSDEF = [
     again: "Y-T ⇄ X-Y" },
   { id: "bus", name: "BUS", alt: "Alt+2", view: "YT",
     blurb: "Decode a bus, read its packets and trigger on bytes. Opening BUS sends nothing to the scope: Auto-detect is a separate action.",
-    again: "packets → eye diagram → stream → visual" },
+    again: "choose a view: packets, eye diagram, stream or visual" },
   { id: "spectrum", name: "SPECTRUM", alt: "Alt+3", view: "FFT",
     blurb: "A large FFT with a peak table, harmonics and THD beside a small time trace.",
-    again: "FFT → spectrogram → Bode" },
+    again: "choose a view: FFT, waterfall or Bode" },
   { id: "measure", name: "MEASURE", alt: "Alt+4", view: "YT",
     blurb: "Every measurement on both channels with statistics, cursors, the mask test, acquisition, super-resolution and precision.",
     again: "statistics ⇄ all values" },
@@ -356,7 +356,7 @@ function setWsView(v) {
   WSV[id] = v;
   applyWsView(id);
   for (const h of WS_HOOKS) if (h.view) h.view(id, v);
-  wsDots(); // a view can start or stop a feature (the spectrogram runs while shown)
+  wsDots(); // a view can start or stop a feature (the waterfall runs while shown)
 }
 
 // TRLC-LINKS: REQ-DSO-219
@@ -364,20 +364,107 @@ function anaTools(v) {
   for (const t of document.querySelectorAll(".anatools")) t.hidden = t.dataset.ana !== v;
 }
 
-// "Again": pressing the shown workspace's key once more shows its next view,
-// as F1-F5 do on the scope. COMPARE's again opens the master review and
+// VIEW_LISTS are the workspaces with more than two views: their key again
+// lists the views instead of stepping them, as F2 and F3 do on the scope, so
+// that one is entered only when it is chosen (Stream starts no stream on the
+// way to Visual). act is what the shown view offers beside it.
+const VIEW_LISTS = {
+  bus: { views: [["packets", "Packets"], ["eye", "Eye diagram"], ["stream", "Stream"], ["visual", "Visual"]],
+    // TRLC-LINKS: REQ-DSO-211
+    cur: () => ws.busView,
+    // TRLC-LINKS: REQ-DSO-211
+    show: (v) => busSetView(v),
+    // TRLC-LINKS: REQ-DSO-215
+    act: () => (ws.busView === "eye" ? ["Clear eye", () => $("ejReset").click()] : null) },
+  spectrum: { views: [["FFT", "FFT"], ["SPG", "Waterfall"], ["BODE", "Bode"]],
+    // TRLC-LINKS: REQ-DSO-211
+    cur: () => WSV.spectrum,
+    // TRLC-LINKS: REQ-DSO-211
+    show: (v) => setWsView(v),
+    // TRLC-LINKS: REQ-DSO-068
+    act: () => (WSV.spectrum === "SPG" ? ["Clear waterfall", () => $("spgClear").click()] : null) },
+};
+// VIEW_LIST_MS is how long an unused view list stays open (the scope's viewListFor).
+const VIEW_LIST_MS = 10000;
+let viewListT = 0, viewListBack = null;
+
+// viewListClose closes the list and gives the keys back to what had them: left
+// on the tab, Space would no longer be Run/Stop.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-317
+function viewListClose() {
+  clearTimeout(viewListT);
+  const inside = $("wsViews").contains(document.activeElement);
+  if (popOpenEl === $("wsViews")) popClose();
+  if (!inside) return;
+  const b = viewListBack;
+  if (b && b !== document.body && b.isConnected && b.offsetParent) b.focus({ preventScroll: true });
+  else if (document.activeElement) document.activeElement.blur();
+}
+// TRLC-LINKS: REQ-DSO-211
+function viewListKeep() { clearTimeout(viewListT); viewListT = setTimeout(viewListClose, VIEW_LIST_MS); }
+
+// viewListOpen lists a workspace's views under its tab, the shown one marked
+// and focused; its key pressed once more closes the list.
+// TRLC-LINKS: REQ-DSO-211
+function viewListOpen(id) {
+  const pop = $("wsViews"), L = VIEW_LISTS[id];
+  if (popOpenEl === pop) { viewListClose(); return; }
+  viewListBack = document.activeElement;
+  pop.replaceChildren();
+  pop.setAttribute("aria-label", WSBY[id].name + " view");
+  // TRLC-LINKS: REQ-DSO-211
+  const item = (text, key, role, run) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn"; b.setAttribute("role", role); b.tabIndex = -1;
+    b.textContent = (key ? key + "  " : "") + text;
+    // TRLC-LINKS: REQ-DSO-211
+    b.onclick = () => { viewListClose(); run(); };
+    pop.appendChild(b);
+    return b;
+  };
+  let at = null;
+  L.views.forEach(([v, text], i) => {
+    const on = L.cur() === v, b = item(text, String(i + 1), "menuitemradio", () => { if (L.cur() !== v) L.show(v); });
+    b.dataset.view = v;
+    b.setAttribute("aria-checked", String(on));
+    b.classList.toggle("on", on);
+    if (on) at = b;
+  });
+  const act = L.act();
+  if (act) item(act[0], "", "menuitem", act[1]);
+  popToggle(pop, $("tab-" + id));
+  pop.style.left = Math.round($("tab-" + id).getBoundingClientRect().left) + "px";
+  (at || pop.firstChild).focus();
+  viewListKeep();
+}
+// Up/Down, Home/End and 1-4 in the list; Esc closes it.
+$("wsViews").addEventListener("keydown", (ev) => {
+  if (ev.altKey || ev.ctrlKey || ev.metaKey) return; // the workspace keys
+  const all = [...$("wsViews").children], i = all.indexOf(document.activeElement);
+  const to = { ArrowDown: (i + 1) % all.length, ArrowUp: (i + all.length - 1) % all.length, Home: 0, End: all.length - 1 }[ev.key];
+  viewListKeep();
+  if (to !== undefined) all[to].focus();
+  else if (ev.key === "Escape") viewListClose();
+  else if (/^[1-4]$/.test(ev.key) && all[ev.key - 1] && all[ev.key - 1].dataset.view) { if (!ev.repeat) all[ev.key - 1].click(); }
+  else if (ev.key === "Tab") { viewListClose(); return; }
+  else { if (ev.key.length === 1 && ev.key !== " ") viewListClose(); return; } // a letter is the page's shortcut
+  ev.preventDefault(); ev.stopPropagation();
+});
+$("wsViews").addEventListener("pointermove", viewListKeep);
+
+// "Again": pressing the shown workspace's key once more shows its other view,
+// or lists its views where there are more, as F1-F5 do on the scope. COMPARE's again opens the master review and
 // changes no view; Start is a separate press after the key is released.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-218
 function wsAgain(id) {
   if (id === "scope") setWsView(WSV.scope === "XY" ? "YT" : "XY");
-  else if (id === "bus") busSetView({ packets: "eye", eye: "stream", stream: "visual", visual: "packets" }[ws.busView] || "eye");
-  else if (id === "spectrum") setWsView({ FFT: "SPG", SPG: "BODE", BODE: "FFT" }[WSV.spectrum] || "FFT");
+  else if (VIEW_LISTS[id]) viewListOpen(id);
   else if (id === "measure") measSetView(ws.measView === "stats" ? "values" : "stats");
   else if (id === "compare") { if (typeof masterReview === "function") masterReview($("tab-compare"), true); }
   else if (id === "sound") sndNextView();
 }
 
-// wsKey is a workspace key: the shown one again shows its next view. Alt+6
+// wsKey is a workspace key: the shown one again is wsAgain. Alt+6
 // on a scope without SOUND keeps the current workspace and says why.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-313
 function wsKey(id) {
@@ -416,7 +503,7 @@ function wsDots() {
   set("scope", false);
   set("bus", decoding || serial, false, serial ? "serial trigger armed" : "decoding " + (decoding ? dcfg.proto.toUpperCase() : ""));
   const sgOn = typeof spg !== "undefined" && spg.armed, bdOn = typeof bode !== "undefined" && bode.armed;
-  set("spectrum", sgOn || bdOn, false, bdOn ? "Bode armed" : "spectrogram running");
+  set("spectrum", sgOn || bdOn, false, bdOn ? "Bode armed" : "waterfall running");
   const maskOn = !!(st && st.mask_mode > 0), fails = !!(st && st.mask_fail > 0);
   const srOn = typeof sr !== "undefined" && sr.armed, srScope = !!(st && st.sr_active);
   set("measure", maskOn || srOn || srScope, maskOn && fails, maskOn ? "mask test running" + (fails ? ", " + st.mask_fail + " failures" : "") :
@@ -478,6 +565,9 @@ function revealControl(el) {
   if (!el.getClientRects().length) {
     if (el.closest("#p-peaks") && !el.closest("#bodeTable") && WSV.spectrum === "BODE") setWsView("FFT");
   }
+  // SOUND's readouts show one at a time: the one that holds the control
+  const read = el.closest("#sndReadAdsr, #sndReadVoct, #sndReadDrift");
+  if (read && read.hidden) $("sndRead").querySelector(`button[data-value="${read.id.slice(7).toLowerCase()}"]`).click();
   if (pane.classList.contains("is-collapsed")) setCollapsed(pane, false);
   if (ws.maxed[ws.cur]) toggleMax(null);
   const q = el.closest(".qb");
@@ -566,7 +656,7 @@ function toggleHelp(force) {
       `<tr><th colspan="2" class="cap">Workspaces</th></tr>` +
       WSDEF.map((w) => `<tr><td><kbd>${w.alt}</kbd></td><td><b>${w.name}</b> <span class="dim">${esc(w.blurb)} Again: ${esc(w.again)}.</span></td></tr>`).join("");
     $("helpKeys").innerHTML = `<tr><th colspan="2" class="cap">Keys</th></tr>` +
-      rows([{ label: "Alt+1 – 6", desc: "Workspace; the shown workspace's key again shows its next view" },
+      rows([{ label: "Alt+1 – 6", desc: "Workspace; the shown workspace's key again shows its other view or lists its views" },
         { label: "Ctrl+,", desc: "All settings" }]) + rows(KEYMAP) +
       rows([{ label: "Esc", desc: "Cancel an edit, then close an editor or menu, then restore a maximized plot; cancel a master" },
         { label: "Arrows", desc: "On a value field or a plot marker: step it (Shift: ten steps)" }]);

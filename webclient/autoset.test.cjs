@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('app_core.js', 'utf8');
-const code = source.slice(source.indexOf('async function send(control, value)'));
+const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/.exec(source)[0] + source.slice(source.indexOf('async function send(control, value)'));
 (async () => {
   let busy = true, polls = 0, writes = [], now = 0;
   const sandbox = {
@@ -32,7 +32,7 @@ const code = source.slice(source.indexOf('async function send(control, value)'))
         polls++;
         busy = polls >= 20 && polls < 40;
         // TRLC-LINKS: REQ-DSO-204
-        return {json: async () => ({panel: {AutosetBusy: busy}})};
+        return {ok: true, json: async () => ({panel: {AutosetBusy: busy}})};
       }
       if (url === '/api/set') writes.push({busy, command: JSON.parse(options.body)});
       // TRLC-LINKS: REQ-DSO-204
@@ -67,7 +67,7 @@ const code = source.slice(source.indexOf('async function send(control, value)'))
     if (url === '/api/status') {
       polls++;
       // TRLC-LINKS: REQ-DSO-204
-      return {json: async () => ({panel: {AutosetBusy: !pressed, AutosetDone: pressed ? 7 : 6}})};
+      return {ok: true, json: async () => ({panel: {AutosetBusy: !pressed, AutosetDone: pressed ? 7 : 6}})};
     }
     if (url === '/api/panel') pressed = true;
     if (url === '/api/set') writes.push(JSON.parse(options.body));
@@ -87,7 +87,7 @@ const code = source.slice(source.indexOf('async function send(control, value)'))
     if (url === '/api/status') {
       polls++;
       // TRLC-LINKS: REQ-DSO-204
-      return {json: async () => ({panel: {AutosetBusy: polls < 180, AutosetDone: polls < 180 ? 7 : 8}})};
+      return {ok: true, json: async () => ({panel: {AutosetBusy: polls < 180, AutosetDone: polls < 180 ? 7 : 8}})};
     }
     if (url === '/api/set') writes.push({polls, command: JSON.parse(options.body)});
     // TRLC-LINKS: REQ-DSO-204

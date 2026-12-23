@@ -30,6 +30,7 @@ type Server struct {
 	frameAt atomic.Int64
 
 	pprof bool
+	proof func() (PanelProof, error) // the panel's page read back (WithPanelProof)
 }
 
 // Option configures a Server.
@@ -107,6 +108,9 @@ func (s *Server) Handler() http.Handler {
 	if s.pprof {
 		mux.HandleFunc("/debug/pprof/", pprof.Index)
 		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	}
+	if s.proof != nil {
+		mux.HandleFunc("GET /debug/panel.png", s.hPanelProof)
 	}
 	// "/" catches the page plus every embedded .js/.css (served in hRoot).
 	return mux

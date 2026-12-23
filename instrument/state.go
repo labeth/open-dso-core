@@ -61,6 +61,19 @@ type State struct {
 	// installed, untested.
 	ZoneMode int
 	Zones    []Zone
+	// Uses is, a channel, what reads it besides the screen, in the words the
+	// screen says it with ("bus decode", "measured", "math"), "" for nothing:
+	// a channel something reads is captured while it is off (Channel.On says
+	// only whether it is shown). The user interface keeps it; it is no
+	// setting and is saved nowhere. The trigger's own lines are not in it
+	// (engine.StateRequest adds them).
+	Uses []string `json:"-"`
+	// CaptureGen moves whenever something changes that a capture is made
+	// with, a run or a shot started among it, and not when a run is stopped. The model gives it (whatever a writer puts
+	// there), every frame carries its capture's (sample.Frame.CaptureGen),
+	// and Stats the wanted state's: a frame with another one was captured
+	// before the last change. It is no setting: Equal leaves it out.
+	CaptureGen uint64 `json:"-"`
 }
 
 // Clone is s with its own Channels and trigger stages.
@@ -71,6 +84,7 @@ func (s State) Clone() State {
 	s.Serial.Bytes = slices.Clone(s.Serial.Bytes)
 	s.Serial.Pattern = slices.Clone(s.Serial.Pattern)
 	s.Zones = slices.Clone(s.Zones)
+	s.Uses = slices.Clone(s.Uses)
 	return s
 }
 
@@ -89,8 +103,28 @@ func (s State) Equal(o State) bool {
 		s.Averages == o.Averages && s.EresLen == o.EresLen && s.Precision == o.Precision &&
 		s.PrecisionRateHz == o.PrecisionRateHz && s.ETS == o.ETS &&
 		s.Trigger.Equal(o.Trigger) && s.LevelSet == o.LevelSet && s.Qual == o.Qual && s.Sweep == o.Sweep && s.Single == o.Single && s.Running == o.Running &&
-		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones)
+		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones) && slices.Equal(s.Uses, o.Uses)
 }
+
+// sameCapture reports that a capture made in state o is one of state s: they
+// differ in no more than a run stopped or what a read channel is read for.
+// TRLC-LINKS: REQ-DSO-008
+func (s State) sameCapture(o State) bool {
+	if o.Running && !s.Running || o.Single && !s.Single {
+		return false // a run or a shot started: what is shown is of the one before
+	}
+	for ch := range s.Channels {
+		if s.reads(ch) != o.reads(ch) {
+			return false
+		}
+	}
+	o.Running, o.Single, o.Uses = s.Running, s.Single, s.Uses
+	return s.Equal(o)
+}
+
+// reads reports a channel something besides the screen reads.
+// TRLC-LINKS: REQ-DSO-008
+func (s State) reads(ch int) bool { return ch < len(s.Uses) && s.Uses[ch] != "" }
 
 // Request is what the planner is asked for in state s: the channels that
 // are on, the timebase, the depth and the mode.

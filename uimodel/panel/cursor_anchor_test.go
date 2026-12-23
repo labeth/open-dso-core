@@ -52,7 +52,7 @@ func TestCursorsStayOnTheSignal(t *testing.T) {
 	}
 	// a knob step brings an off-screen cursor in from its edge, a hundredth
 	// of the screen at the timebase now
-	c.measCursor(1, -1, 1)
+	c.moveCursor(1, -curStep)
 	if s := c.snap(); math.Abs(s.curX[1]-0.99) > 1e-9 {
 		t.Fatalf("a step left from beyond the right edge: at %g of the screen, want 0.99", s.curX[1])
 	}

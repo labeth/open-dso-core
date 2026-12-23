@@ -31,6 +31,17 @@ run(async (t) => {
   t.ok(harm === "H1,H3,H5,H7,H9,#6,#7,#8", "Harmonic names the odd harmonics up to H9 (H11+ are past H10, their rank shown): " + harm);
   const f0 = T[0].f;
   t.ok(T.slice(0, 5).every((r, i) => Math.abs(r.f - (2 * i + 1) * f0) < f0 * 0.01), "the harmonics sit on 1, 3, 5, 7, 9 × the fundamental");
+  // a peak the resolution bandwidth cannot tell from DC is no harmonic
+  const low = await po.eval(() => {
+    const spec = specMemo[1].spec, was = spec.rbwHz;
+    spec.rbwHz = fftCh[1].peaks[0].freq * 1.5;
+    updateFFTListCh(1);
+    const names = [...document.querySelectorAll("#fftBody .ph")].slice(0, 2).map((e) => e.textContent), cut = [...document.querySelectorAll("#fftBody .ph")].some((e) => e.scrollWidth > e.clientWidth);
+    spec.rbwHz = was;
+    updateFFTListCh(1);
+    return { names, cut };
+  });
+  t.ok(low.names.join(",") === "< RBW,H1" && !low.cut, "a peak below the resolution bandwidth is named so and the next is H1: " + JSON.stringify(low));
   t.ok(parseFloat(T[0].cells[3]) === 0 && /dB$/.test(T[0].cells[3]), "the fundamental is the largest (Relative 0 dB): " + T[0].cells[3]);
   t.near(parseFloat(T[1].cells[3]), 20 * Math.log10(1 / 3), 0.3, "H3 is a third of H1 (Rel −9.5 dB)");
   // level: (4/π)·60 codes × 1/25 V per code, rms = 6.7 dBV
@@ -76,15 +87,31 @@ run(async (t) => {
   await t.until(async () => /^CH2/.test((await readout()).Source || ""), "…and the readout follows it", 3000);
   await po.seg("pkCh", "1");
 
-  // SPECTRUM again: spectrogram → Bode → FFT
+  // the window: each reads the same level (the fundamental lies between two
+  // bins), with its own resolution, as the scope's FFT
+  const lvl0 = parseFloat((await table()).find((r) => r.cells[0] === "H1").cells[2]), res = [ro.Resolution];
+  for (const [v, name] of [["1", "Flat top"], ["2", "Rectangular"], ["0", "Hann"]]) {
+    await po.setSelect("fftWin", v);
+    await t.until(async () => (await readout()).Window === name && Math.abs(parseFloat(((await table()).find((r) => r.cells[0] === "H1") || { cells: [] }).cells[2]) - lvl0) < 0.15,
+      name + ": the readout names it and the fundamental reads the same level", 4000);
+    res.push((await readout()).Resolution);
+  }
+  t.ok(parseFloat(res[1]) > 2 * parseFloat(res[0]) && parseFloat(res[2]) < parseFloat(res[0]) && res[3] === res[0], "the resolution is the window's: " + res.join(", "));
+
+  // SPECTRUM again: its views, one entered only when it is chosen
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press("Alt+3");
-  t.ok(await page.evaluate(() => view.mode) === "SPG" && await po.hasClass("spgArm", "on"), "SPECTRUM again: the spectrogram, running");
+  t.ok(await po.isVisible("wsViews") && await page.evaluate(() => view.mode) === "FFT", "SPECTRUM again lists the views and changes nothing yet");
+  await page.keyboard.press("2");
+  t.ok(await page.evaluate(() => view.mode) === "SPG" && await po.hasClass("spgArm", "on"), "…2: the waterfall, running");
   await t.until(async () => /Waterfall/.test(Object.keys(await readout()).join()), "…its rows counted in the readout", 4000);
   await page.keyboard.press("Alt+3");
-  t.ok(await page.evaluate(() => view.mode) === "BODE" && !(await po.hasClass("spgArm", "on")), "SPECTRUM again: Bode (the spectrogram stops)");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  t.ok(await page.evaluate(() => view.mode) === "BODE" && !(await po.hasClass("spgArm", "on")), "…down, Enter: Bode (the waterfall stops)");
   t.ok(await po.isVisible("bodeTable") && !(await po.isVisible("peakTable")), "…the peak pane lists Bode points instead of peaks");
   await page.keyboard.press("Alt+3");
-  t.ok(await page.evaluate(() => view.mode) === "FFT" && await po.isVisible("peakTable"), "SPECTRUM again: back to the FFT and its peaks");
+  await page.keyboard.press("1");
+  t.ok(await page.evaluate(() => view.mode) === "FFT" && await po.isVisible("peakTable"), "…1: back to the FFT and its peaks");
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

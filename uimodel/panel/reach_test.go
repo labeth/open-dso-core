@@ -44,8 +44,16 @@ func set(t *testing.T, c *Controller, id, text string) {
 func reachContexts() []reachContext {
 	return []reachContext{
 		{"base", func(*testing.T, *viewRig) {}},
-		{"pulse", setsRow("trig.type", "Pulse")},
-		{"slope", setsRow("trig.type", "Slope")},
+		{"pulse", func(t *testing.T, r *viewRig) {
+			t.Helper()
+			set(t, r.c, "trig.type", "Pulse")
+			set(t, r.c, "trig.pulse_when", "In range") // both limits in use
+		}},
+		{"slope", func(t *testing.T, r *viewRig) {
+			t.Helper()
+			set(t, r.c, "trig.type", "Slope")
+			set(t, r.c, "trig.slope_when", "In range")
+		}},
 		{"video", setsRow("trig.type", "Video")},
 		{"uart", setsRow("bus.protocol", "UART")},
 		{"i2c serial", func(t *testing.T, r *viewRig) {
@@ -305,7 +313,7 @@ func TestEveryRowReachableFromThePanel(t *testing.T) {
 					if rw.kind == wsview.Bytes {
 						pickKey(t, c, "Edit bytes") // the match editor: type 7 7, OK
 						turn(c, "adjust", 7)
-						press(t, c, "adjustpush", "adjustpush", "f4")
+						press(t, c, "adjustpush", "adjustpush", "f5")
 					} else {
 						turn(c, "horizpos", 1)
 						if after := rowModel(c.snap(), rw); sameValue(after.Value, before.Value, 0) {
@@ -315,6 +323,9 @@ func TestEveryRowReachableFromThePanel(t *testing.T) {
 					if after := rowModel(c.snap(), rw); sameValue(after.Value, before.Value, 0) {
 						rc.why[rw.id] = fmt.Sprintf("%s: Position left %v (%s)", x.name, before.Value, c.View().Notice)
 						continue
+					}
+					if strings.HasSuffix(rw.id, "_when") { // as it was: the limits' rows after it follow it
+						c.SheetSet(rw.id, before.Value, "")
 					}
 					rc.ok[rw.id] = true
 				}
@@ -350,7 +361,8 @@ func TestSheetsModelListsEveryRow(t *testing.T) {
 		}
 		for _, rw := range tab.Rows {
 			n++
-			if seen[rw.ID] || !strings.HasPrefix(rw.ID, tab.ID+".") {
+			look := tab.ID == "view" && slices.Contains([]string{"sys.skin", "sys.mode", "sys.cvd", "sys.typeface"}, rw.ID) // moved from SYS, their ids kept for the web page
+			if seen[rw.ID] || !look && !strings.HasPrefix(rw.ID, tab.ID+".") {
 				t.Errorf("row id %q: duplicate or outside its tab %s", rw.ID, tab.ID)
 			}
 			seen[rw.ID] = true

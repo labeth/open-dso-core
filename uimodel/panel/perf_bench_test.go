@@ -244,7 +244,7 @@ func BenchmarkSoundPane(b *testing.B) {
 	}
 	ss.mu.Unlock()
 	for b.Loop() {
-		c.soundPane()
+		c.soundPane(c.snap())
 	}
 }
 

@@ -278,9 +278,9 @@ run(async (t) => {
     const g = await po.eval(() => {
       const r = scope.getBoundingClientRect();
       const vpc = (st.trig_source === 1 ? frame.vpc2 : frame.vpc1) || (1 / 32);
-      return { left: r.left, top: r.top, w: r.width, h: r.height, yN: yFor(128 + st.trig_volts / vpc, 1) / CH };
+      return { left: r.left, top: r.top, w: r.width, h: r.height, yN: yFor(128 + st.trig_volts / vpc, 1) / CH, side: chanSide(trigChan()) };
     });
-    const hx = g.left + g.w * 0.97, hy = g.top + g.h * g.yN;
+    const hx = g.left + g.w * (g.side ? 0.97 : 0.03), hy = g.top + g.h * g.yN;
     await po.page.mouse.move(hx, hy);
     await po.page.mouse.down();
     await po.page.mouse.move(hx, hy - 120, { steps: 8 }); // drag UP

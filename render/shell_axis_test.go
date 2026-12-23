@@ -16,9 +16,11 @@ import (
 )
 
 // drawnTexts draws the frame of hud over the design's record and gives its
-// texts and regions.
+// texts and regions. The scenes before it hold nothing: a hold that ran out
+// between the picture and its regions gave another plot than the one drawn.
 // TRLC-LINKS: REQ-DSO-321
 func drawnTexts(hud render.HUD) ([]render.TextRun, render.ShellRegions, *render.Image565) {
+	render.ResetShellHold()
 	f := rendertest.DesignFrame()
 	f.Snapshot.TdivS = hud.TdivS
 	sf := render.NewImage565(&render.Metrics800x480)

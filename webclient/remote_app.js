@@ -23,7 +23,7 @@
   const WS = [
     { id: "scope", name: "SCOPE", tag: "SCOP", icon: "wave", what: "The full-height trace: Y-T or X-Y.", words: "scope general y-t x-y yt xy trace" },
     { id: "bus", name: "BUS", tag: "BUS", icon: "bus", what: "Decoded packets, serial trigger, eye, stream, the bus drawn.", words: "bus decode packets packet hex string uart i2c spi serial eye diagram stream transcript visual picture midi dmx" },
-    { id: "spectrum", name: "SPECTRUM", tag: "SPEC", icon: "spectrum", what: "FFT with peak marker, spectrogram, Bode.", words: "spectrum fft spectrogram bode frequency harmonics thd marker peak" },
+    { id: "spectrum", name: "SPECTRUM", tag: "SPEC", icon: "spectrum", what: "FFT with peak marker, waterfall, Bode.", words: "spectrum fft waterfall spectrogram bode frequency harmonics thd marker peak" },
     { id: "measure", name: "MEASURE", tag: "MEAS", icon: "measure", what: "Statistics; cursors on Adjust and Position.", words: "measure measurements statistics stats cursors values" },
     { id: "compare", name: "COMPARE", tag: "COMP", icon: "compare", what: "Master, references, mask test and math.", words: "compare master stack golden mask reference references refs math" },
   ];
@@ -692,13 +692,13 @@
   }
 
   // what the Adjust push does here: on the scope, or, where it would open a
-  // menu on the LCD (SCOPE: the Adjust row; BUS packets: the byte picker),
-  // the same job on the phone
+  // menu on the LCD (the touch layout's SCOPE: the Adjust row; BUS packets:
+  // the byte picker), the same job on the phone
   // TRLC-LINKS: REQ-DSO-220
   function adjustPush() {
     const t = tools();
     if (/pick/i.test(t.adjust.push)) { openEditor("bus.match"); toast("Pick bytes here: type the match bytes", "ok"); return; }
-    if (wsNow() === "scope" || /sheet/i.test(t.adjust.push)) {
+    if (/sheet/i.test(t.adjust.push)) {
       const id = panel().AdjustRow;   // by id: CH1 and CH2 both have an Offset and a V/div
       if (id && row(id)) openEditor(id); else toast("Adjust tunes the last value set in a sheet; nothing is set yet", "err");
       return;
@@ -1181,12 +1181,12 @@
       p.dataset.push = "1";
       wrap.append(head, h("div", { class: "k3" }, a, p, b));
       bind(head, () => {
-        const t = tools(), j = knob === "adjust" ? t.adjust : t.position, w = RC.turnWords(j.job || ""), off = scopeMenu();
+        const t = tools(), j = knob === "adjust" ? t.adjust : t.position, w = RC.turnWords(j.job || ""), off = scopeMenu(), free = !j.job || j.job === "no job here"; // SCOPE's Adjust until its push takes a value
         // an Adjust push that would open a menu on the LCD does its job here instead
-        const here = knob === "adjust" && (/pick|sheet/i.test(j.push) || wsNow() === "scope");
+        const here = knob === "adjust" && /pick|sheet/i.test(j.push);
         head.textContent = name + " knob: " + (off ? "the scope's menu" : j.job || "—");
         a.textContent = LQ + " " + w[0]; b.textContent = w[1] + " " + RQ;
-        a.disabled = b.disabled = off || !j.job;
+        a.disabled = b.disabled = off || free;
         p.disabled = off || !j.push;
         a.setAttribute("aria-label", name + " " + w[0]); b.setAttribute("aria-label", name + " " + w[1]);
         p.setLabel(here ? (/pick/i.test(j.push) ? "Pick bytes" : "Open it here") : cap(j.push || "push"));
@@ -1247,7 +1247,7 @@
       h("h3", { text: "History" }),
       P("Every change of a setting, made here or on the scope (its knobs, keys and menus), newest first, with where it came from. Undo puts the old value back, and the undo is itself a change you can undo. Steps on one setting in a row make one entry. Tap an entry for its details and to go back to before it (a 1 s hold). History is kept on this phone."),
       h("h3", { text: "Keys" }),
-      P("Force, Set to 50 %, Print, the 1 and 2 keys (channel on / off), the knob pushes (Zero, Zoom), the Adjust and Position jobs, the menu keys (they open the menu here) and Default Setup (hold it for 1 s)."),
+      P("Force, Set to 50 %, Print, the 1 and 2 keys (channel on / off), the knob pushes (level to 50 %, offset to 0 V, trigger to the centre, Zoom), the Adjust and Position jobs, the menu keys (they open the menu here) and Default Setup (hold it for 1 s)."),
       h("h3", { text: "The phone" }),
       P("The eye keeps the screen on: with a wake lock where the browser has one, else (the scope serves plain HTTP, where browsers have none) with a muted video behind the remote, or, on an iPhone or with Stronger keep-awake in Keys, a video with a silent sound track. The corner button goes fullscreen on Android. An iPhone has no fullscreen for pages: Share, Add to Home Screen opens the remote without browser bars."));
     // TRLC-LINKS: REQ-DSO-220
@@ -1636,7 +1636,7 @@
     const hposB = key("horizpospush", "Position push", "centre", () => pressKey("horizpospush", "", true));
     group("Trigger", "k3", [key("force", "Force", "trigger now", () => pressKey("force")),
       key("set50", "Set to 50 %", "level", () => pressKey("set50", "Set to 50 %")),
-      key("triglvlpush", "Level push", "Zero: 0 V", () => pressKey("triglvlpush", "Level push: 0 V"))]);
+      key("triglvlpush", "Level push", "50 %", () => pressKey("triglvlpush"))]);
     group("Vertical", "k2", [v1, v2, key("ch1pospush", "CH1 Position", "Zero: 0 V", () => pressKey("ch1pospush", "CH1 Position push: 0 V")),
       key("ch2pospush", "CH2 Position", "Zero: 0 V", () => pressKey("ch2pospush", "CH2 Position push: 0 V"))]);
     group("Horizontal", "k2", [zoomB, hposB]);
@@ -1671,7 +1671,7 @@
     V.keys.appendChild(wrap);
     bind(wrap, () => {
       const t = tools();
-      hposB.setSub(scopeMenu() ? "waits: scope menu open" : cap(t.position.push || "zero"));
+      hposB.setSub(scopeMenu() ? "waits: scope menu open" : cap(t.position.push || "centre"));
       hposB.disabled = scopeMenu();
       const z = row("time.zoom");
       zoomB.setSub("Zoom: " + (!z || z.Value === 1 ? "off" : z.Text));

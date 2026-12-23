@@ -106,7 +106,7 @@ func (c *Controller) watchBus(s *sv, f *sample.Frame) {
 	}
 	c.mu.Unlock()
 	if lost {
-		go c.autoDecode() // OnFrame's caller holds the frame source
+		c.job(c.autoDecode) // OnFrame's caller holds the frame source
 	}
 }
 

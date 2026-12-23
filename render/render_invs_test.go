@@ -206,4 +206,17 @@ func TestMaskOverlayThroughTime(t *testing.T) {
 				at565(own, c.x, p.sy(c.code)) == pack565(colMask), at565(env, c.x, p.sy(c.code)) == pack565(colMask))
 		}
 	}
+	// the trigger moved from the middle to a quarter: the step stands at it
+	hud.TrigPosFrac, hud.MaskShift = .25, .25
+	f := &sample.Frame{WinPoints: 1000, TriggerAt: 250, SampleS: 1e-9, Snapshot: sample.Settings{TdivS: 100e-9}, Traces: []sample.Trace{{Codes8: make([]uint8, 1000), Valid: 1000}, {Ch: 1, Valid: 1000}}}
+	moved := NewImage565(m800)
+	drawZoneMask(moved, fullPlot, f, hud, 1000, 250, .25)
+	for _, c := range []struct {
+		x    int
+		code float64
+	}{{p.w/4 - 6, 20}, {p.w/4 + 6, 200}, {p.w / 2, 220}} {
+		if at565(moved, c.x, p.sy(c.code)) != pack565(colMask) {
+			t.Errorf("trigger at a quarter: no mask line at x %d, code %g", c.x, c.code)
+		}
+	}
 }

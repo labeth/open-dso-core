@@ -216,6 +216,13 @@ func (s *Scope) status() any {
 		out["mask_ring"], out["mask_stopped"], out["mask_set"], out["mask_gen"] = k.Ring, k.Stopped, k.Set, k.Gen
 		out["features"] = map[string]any{"mask": map[string]any{"mode": k.Mode, "pass": k.Pass, "fail": k.Fail, "gen": k.Gen}}
 	}
+	if b, ok := s.cfg.Parts.Bode.(bodeStatus); ok {
+		var bs instrument.Stats
+		b.FillStats(&bs)
+		out["bode_mode"], out["bode_ref"], out["bode_dut"], out["bode_points"] = bs.BodeMode, bs.BodeRef, bs.BodeDut, bs.BodePoints
+		out["bode_valid"], out["bode_why"] = bs.BodeValid, bs.BodeWhy
+		out["bode_freq_hz"], out["bode_gain_db"], out["bode_phase_deg"] = bs.BodeFreqHz, bs.BodeGainDB, bs.BodePhaseDeg
+	}
 	return out
 }
 

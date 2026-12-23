@@ -15,16 +15,28 @@
 //     await po.setMode("FFT");             // SPECTRUM workspace, FFT view
 //     t.ok(await po.isVisible("peakTable"), "the peak table shows in SPECTRUM");
 //   });
-import { existsSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, statfsSync } from "node:fs";
 import { execSync } from "node:child_process";
 import path from "node:path";
-import { availableParallelism, getPriority, loadavg } from "node:os";
+import { availableParallelism, getPriority, loadavg, tmpdir } from "node:os";
 
 // SLOW is how much longer a wait may last on a busy host: the load per CPU,
 // twice that for a run at a lower priority (nice), which gets what the others
 // leave: 1 to 10, read when the driver starts. It lengthens deadlines only; a
 // condition met early ends its wait as before.
 export const SLOW = Math.max(1, Math.min(10, loadavg()[0] / availableParallelism() * (getPriority() > 0 ? 2 : 1)));
+
+// BROWSER_LOG_DIR (environment) keeps each driver's lines as they come, with the
+// seconds since its start and the host's load: a test killed at its time limit
+// shows nothing of its driver's output, which it collects to the end.
+if (process.env.BROWSER_LOG_DIR) {
+  const file = path.join(process.env.BROWSER_LOG_DIR, path.basename(process.argv[1] || "driver", ".mjs") + "-" + process.pid + ".log"), log = console.log;
+  // TRLC-LINKS: REQ-DSO-180
+  const keep = (...a) => appendFileSync(file, `${process.uptime().toFixed(1)}s load ${loadavg()[0].toFixed(0)} ${a.join(" ")}\n`);
+  // TRLC-LINKS: REQ-DSO-180
+  console.log = (...a) => { log(...a); keep(...a); };
+  keep("SLOW " + SLOW.toFixed(1) + " " + process.argv.slice(2).join(" ")); // the file only: a driver's own output may be read as JSON
+}
 
 // ---- Playwright discovery (identical policy to the original drivers) ---------
 // TRLC-LINKS: REQ-DSO-180
@@ -85,13 +97,30 @@ export async function run(body) {
   process.exit(fails ? 1 : 0);
 }
 
-// patient lengthens a page's own deadlines by SLOW.
+// patient lengthens a page's own deadlines by SLOW, and lets a route's handler
+// outlive its route.
 // TRLC-LINKS: REQ-DSO-180
 export function patient(page) {
   page.setDefaultTimeout(30000 * SLOW);
+  // A page whose renderer died answers nothing more: a step without a time
+  // limit waited for it until the whole test's.
+  // TRLC-LINKS: REQ-DSO-180
+  page.on("crash", () => {
+    let room = "";
+    try { const f = statfsSync(tmpdir()); room = `: ${tmpdir()} has ${Math.round(f.bavail * f.bsize / 1e6)} MB free, a user quota can leave less`; } catch { /* the crash is said without it */ }
+    console.error("FAIL - the browser's page crashed (one cause is no room for its shared memory" + room + ")");
+    process.exit(1);
+  });
   const wait = page.waitForFunction.bind(page);
   // TRLC-LINKS: REQ-DSO-180
   page.waitForFunction = (fn, arg, o) => wait(fn, arg, o && o.timeout ? { ...o, timeout: o.timeout * SLOW } : o);
+  // A handler still at work when its route is removed or its page closes has no
+  // one left to answer: its error would end the driver between two checks.
+  const route = page.route.bind(page);
+  // TRLC-LINKS: REQ-DSO-180
+  page.route = (glob, fn, o) => route(glob, async (r, q) => {
+    try { await fn(r, q); } catch (e) { if (!/already handled|has been closed|context disposed|aborted/i.test(e.message)) throw e; }
+  }, o);
   return page;
 }
 
@@ -120,59 +149,6 @@ export async function openScope(url, opts = {}) {
     await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.c1, null, { timeout: 45000 });
   // TRLC-LINKS: REQ-DSO-180
   return { browser, page, pageErrors, po: pageObject(page), close: () => browser.close() };
-}
-
-// paneOverflows walks every workspace and names each thing in a pane that its
-// pane cuts off or whose text needs more than its box. steps are the window's
-// width and how far apart the letters are set, in em: a system font wider than
-// this machine's. A text that ends in an ellipsis and a box that scrolls in
-// itself are meant to.
-// TRLC-LINKS: REQ-DSO-308, REQ-DSO-204
-export async function paneOverflows(page, steps = [[1320, 0], [1600, 0], [1320, 0.12]]) {
-  const was = page.viewportSize(), found = [];
-  const [first, all] = await page.evaluate(() => [ws.cur, WSDEF.map((w) => w.id)]);
-  for (const [width, em] of steps) {
-    const style = em ? await page.addStyleTag({ content: `.pane, .pane * { letter-spacing: ${em}em !important; }` }) : null;
-    await page.setViewportSize({ width, height: 900 });
-    for (const id of all) {
-      await page.evaluate((i) => setWs(i), id);
-      await page.waitForTimeout(150);
-      const over = await page.evaluate(paneOverflowsNow);
-      found.push(...over.map((f) => `${id}, ${width} px, letters ${em} em apart: ${f}`));
-    }
-    if (style) await style.evaluate((e) => e.remove());
-  }
-  await page.setViewportSize(was);
-  await page.evaluate((i) => setWs(i), first);
-  return found;
-}
-
-// paneOverflowsNow runs in the page: what the panes on screen cut off now.
-// TRLC-LINKS: REQ-DSO-308
-function paneOverflowsNow() {
-  // TRLC-LINKS: REQ-DSO-308
-  const out = [], scrolls = (e) => !e.classList.contains("pb") && /auto|scroll/.test(getComputedStyle(e).overflowX);
-  // TRLC-LINKS: REQ-DSO-308
-  const name = (e) => {
-    const x = e.closest("[id]"), text = e.textContent.trim().replace(/\s+/g, " ").slice(0, 16);
-    return `#${x ? x.id : ""}${x === e ? "" : ` ${e.tagName.toLowerCase()}.${e.className}`} "${text}"`;
-  };
-  // TRLC-LINKS: REQ-DSO-308
-  const walk = (e, end) => {
-    if (e.matches("svg, .visually-hidden") || !e.getClientRects().length) return;
-    const cs = getComputedStyle(e);
-    if (cs.visibility === "hidden" || cs.position === "absolute") return;
-    const past = e.getBoundingClientRect().right - end, own = !/^(INPUT|CANVAS|TEXTAREA|SELECT)$/.test(e.tagName);
-    if (past > 1) out.push(`${name(e)} ends ${Math.round(past)} px past its pane`);
-    else if (own && cs.display !== "inline" && cs.textOverflow !== "ellipsis" && !scrolls(e) && e.scrollWidth > e.clientWidth + 1) {
-      out.push(`${name(e)} needs ${e.scrollWidth} of ${e.clientWidth} px`);
-    }
-    if (own && !scrolls(e)) for (const c of e.children) walk(c, end);
-  };
-  for (const p of document.querySelectorAll(".pane")) {
-    if (p.getClientRects().length) for (const c of p.children) walk(c, p.getBoundingClientRect().right);
-  }
-  return out;
 }
 
 // ---- does every text fit? -----------------------------------------------------
@@ -233,6 +209,47 @@ export function fitFaults(roots) {
 // machine's.
 // TRLC-LINKS: REQ-DSO-308
 export const apartCSS = (em) => `body * { letter-spacing: ${em}em !important; }`;
+
+// pageFit shows every workspace, each of its views, the editors, All settings,
+// the view list and the help, and names what does not fit there. steps are the
+// window's width and how far apart the letters are set, in em.
+// TRLC-LINKS: REQ-DSO-308, REQ-DSO-204
+export async function pageFit(page, steps = [[1320, 0], [1600, 0], [1320, 0.12]]) {
+  const was = page.viewportSize(), found = [];
+  const [first, ids, lists] = await page.evaluate(() => [ws.cur, WSDEF.map((w) => w.id), Object.entries(VIEW_LISTS).map(([id, l]) => [id, l.cur(), l.views.map((v) => v[0])])]);
+  // where to look: a name, how to open it and how to leave it
+  const places = [];
+  for (const id of ids) places.push([id, (i) => setWs(i), id]);
+  // TRLC-LINKS: REQ-DSO-308
+  const view = ([i, v]) => { setWs(i); VIEW_LISTS[i].show(v); };
+  for (const [id, cur, views] of lists) {
+    for (const v of views) if (v !== cur) places.push([`${id} ${v}`, view, [id, v]]);
+    places.push([`${id} view list`, ([i, v]) => { setWs(i); VIEW_LISTS[i].show(v); viewListOpen(i); }, [id, cur], () => viewListClose()]);
+  }
+  places.push(["measure's other view", () => { setWs("measure"); measSetView(ws.measView === "stats" ? "values" : "stats"); }, null, () => measSetView(ws.measView === "stats" ? "values" : "stats")]);
+  for (const ed of ["p-horiz", "p-setups", "p-export", "p-master"]) places.push([ed, (i) => { setWs("compare"); openEditor(i); }, ed, () => closeEditor()]);
+  places.push(["All settings", () => { setWs("scope"); if ($("allcol").hidden) $("allBtn").click(); }, null, () => $("allClose").click()]);
+  places.push(["help", () => toggleHelp(true), null, () => toggleHelp(false)]);
+  for (const [width, em] of steps) {
+    const style = em ? await page.addStyleTag({ content: apartCSS(em) }) : null;
+    await page.setViewportSize({ width, height: 900 });
+    // the panes are as wide in a wide window: only what the window lays out differs there
+    for (const [where, open, arg, leave] of width > 1400 ? places.slice(0, ids.length) : places) {
+      await page.evaluate(open, arg);
+      await page.waitForTimeout(150);
+      // a scope without readings shows dashes: as wide as a reading gets instead
+      await page.evaluate(() => { for (const c of measCells || []) if (c.text === "—") c.el.textContent = eng(-0.00123, "V"); });
+      const over = await page.evaluate(fitFaults, ".pane, .pop, #help .sheet, #strip, #top");
+      await page.evaluate(() => { for (const c of measCells || []) c.el.textContent = c.text; });
+      found.push(...over.map((f) => `${where}, ${width} px, letters ${em} em apart: ${f}`));
+      if (leave) await page.evaluate(leave);
+    }
+    if (style) await style.evaluate((e) => e.remove());
+  }
+  await page.setViewportSize(was);
+  await page.evaluate((i) => setWs(i), first);
+  return [...new Set(found)];
+}
 
 // ---- the page-object: intent methods over the UI, no per-driver DOM knowledge -
 // The UI is six task workspaces (SCOPE, BUS, SPECTRUM, MEASURE, COMPARE,

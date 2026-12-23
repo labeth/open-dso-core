@@ -233,7 +233,7 @@ button.pc:hover { color: var(--fg); background: transparent; }
 
 /* rows */
 .r { display: flex; align-items: center; gap: 7px; min-height: 26px; flex-wrap: wrap; }
-.r > .l, .l { flex: 0 0 82px; width: 82px; font-size: 12px; color: var(--tdim); white-space: nowrap; }
+.r > .l, .l { flex: 0 0 auto; min-width: 82px; font-size: 12px; color: var(--tdim); white-space: nowrap; }
 .r > select.grow, .r > input.grow { flex: 1 1 0; }
 .r.acts { gap: 6px; }
 .l.refa { color: var(--refa); font-weight: 600; } .l.refb { color: var(--ref-b); font-weight: 600; }
@@ -241,7 +241,7 @@ button.pc:hover { color: var(--fg); background: transparent; }
 .vg .vc { display: flex; align-items: center; gap: 4px; min-width: 0; }
 /* A choice whose texts need more than their cell (a wide system font, four
    channels) takes a second row in it: never cut, never into the next cell. */
-.vg > .l { width: auto; }
+.vg > .l { min-width: 0; }
 .vg .vc > .seg { flex: 1 1 0; display: flex; flex-wrap: wrap; row-gap: 1px; min-width: 0; }
 .vg .vc > .seg > button { flex: 1 1 0; padding: 0 2px; min-width: max-content; }
 .vg .vc > .vfield { flex: 1 1 auto; }
@@ -321,7 +321,7 @@ table.kv tbody tr + tr > * { border-top: 0; }
 
 /* ---- the plot ------------------------------------------------------------- */
 .display { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1 1 auto; background: var(--plot);
-  border: 1px solid var(--edge); border-radius: 5px; overflow: hidden; }
+  border: 1px solid var(--edge); border-radius: 5px; overflow: hidden; overflow: clip; } /* clip: the focus never scrolls it sideways */
 #panelib .display, body > .display { display: none; }
 .bar { flex: 0 0 var(--bar-h); height: var(--bar-h); display: flex; align-items: center; gap: 7px; padding: 0 10px; background: var(--toolbar);
   border-bottom: 1px solid var(--edge); font-size: 12px; min-width: 0; }
@@ -330,7 +330,15 @@ table.kv tbody tr + tr > * { border-top: 0; }
 .bar .barview .hl { gap: 7px; }
 .bar .anatools { display: inline-flex; align-items: center; gap: 5px; }
 .bar .cmpview { display: inline-flex; gap: 7px; }
-#tbSum { font-size: 12px; }
+#tbSum { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* All settings docked: the plot is narrower than the window says, so its
+   toolbar goes compact, and to a second row before a tool falls off its end */
+body.alldock .bar { flex: 0 0 auto; flex-wrap: wrap; height: auto; min-height: var(--bar-h); gap: 4px 5px; padding-block: 3px; }
+body.alldock .bar .btn { padding: 0 6px; }
+body.alldock .bar .btn.sq { padding: 0; }
+body.alldock .bar .btn:not(.sq) > .ico { display: none; }
+body.alldock .bar .div { margin: 0; }
+body.alldock .bar .tools, body.alldock .bar .barview, body.alldock .bar .posgrp { gap: 5px; }
 #trigSum { padding: 0 2px; height: 24px; font-weight: 600; color: var(--trigger); gap: 5px; }
 #trigSum:hover { background: transparent; text-decoration: underline; }
 .state { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--live); flex: 0 0 auto; }
@@ -348,14 +356,14 @@ table.kv tbody tr + tr > * { border-top: 0; }
 #rulers .ru { position: absolute; color: var(--tdim); }
 #rulers .ul { left: 10px; top: 6px; } #rulers .ur { right: 9px; top: 6px; } #rulers .ub { right: 8px; bottom: 9px; }
 #rulers .rl, #rulers .rr, #rulers .rb { position: absolute; }
-#rulers .rl { left: 0; top: 24px; width: 34px; bottom: 27px; }
+#rulers .rl { left: 0; top: 24px; width: 36px; bottom: 27px; }
 #rulers .rr { right: 0; top: 24px; width: 38px; bottom: 27px; }
 #rulers .rb { left: 38px; right: 42px; bottom: 0; height: 27px; }
 #rulers .rl > i, #rulers .rr > i, #rulers .rb > i { position: absolute; font-style: normal; white-space: nowrap; top: 0; }
 #rulers i.o { color: var(--trigger); }
 #rulers .rl { color: var(--axis-c1); } #rulers .rr { color: var(--axis-c2); } #rulers .rb, #rulers .rl i.ax { color: var(--ruler); }
-#rulers .rl > i { right: 2px; }
-#rulers .rr > i { left: 6px; }
+#rulers .rl > i { right: 0; }
+#rulers .rr > i { left: 1px; }
 #rulers .rb > i { top: 9px; left: 0; }
 #rulers.no-time .rb, #rulers.no-time .ub { display: none; }
 #marks { position: absolute; inset: 0; pointer-events: none; }
@@ -363,15 +371,17 @@ table.kv tbody tr + tr > * { border-top: 0; }
   font: 700 11px/17px system-ui, sans-serif; color: var(--ink-ch); border-radius: 2px; user-select: none; touch-action: none; top: 0; left: 0; border: 0; }
 #marks > .mk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #marks > .mk.off { width: 33px; padding: 0; cursor: ns-resize; }
-#marks > .mk.off.is-half { width: 16px; min-width: 16px; }
-#marks > .mk.lvl { left: auto; right: 4px; width: 35px; cursor: ns-resize; background: var(--trigger); }
+#marks > .mk.is-half { width: 16px !important; min-width: 16px; padding: 0; }
+#marks > .mk.lvl { width: 33px; padding: 0; cursor: ns-resize; background: var(--trigger); }
 #marks > .mk.tpos { width: 17px; background: var(--trigger); cursor: ew-resize; }
 #marks > .mk.cur { width: 17px; padding: 0; background: var(--cursor-badge); color: var(--cursor-ink); font-size: 10px; cursor: ew-resize; }
 #marks > .mk.curv { width: 17px; padding: 0; background: var(--cursor-badge); color: var(--cursor-ink); font-size: 10px; cursor: ns-resize; }
 #marks > .mk.is-edge { opacity: .7; }
 .stale { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); padding: 6px 12px; border-radius: 3px; background: var(--dz-bg);
   border: 1px solid var(--dz-edge); color: var(--dz-fg); font-size: 12px; font-weight: 600; pointer-events: none; }
+#updBar { height: auto; pointer-events: auto; cursor: pointer; white-space: nowrap; }
 body.is-stale #scopebox { opacity: .6; }
+body.is-stale #updBar { display: none; }
 body.is-prev #scopebox { opacity: .62; }
 body.is-prev .pane.meas table.qt tbody td { opacity: .6; }
 .refuse-tip { position: fixed; z-index: 45; max-width: 330px; white-space: normal; padding: 6px 10px; font-size: 12px; border-radius: 3px;
@@ -429,7 +439,8 @@ button.agh:hover { color: var(--fg); }
 .agn { margin-left: auto; font: 500 10px/1 var(--mono); }
 .agb { padding: 3px 0 6px; }
 .ar { display: grid; grid-template-columns: 118px minmax(0, 1fr) 24px; align-items: center; column-gap: 6px; min-height: 32px; }
-.al { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--tdim); }
+.al { font-size: 12px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; color: var(--tdim); }
+#allList .seg { flex: 0 1 auto; flex-wrap: wrap; row-gap: 1px; min-width: 0; } /* a long choice takes another row, never past the column */
 .ar .ac { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; padding: 2px 0; }
 button.go { width: 24px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--tdim); }
 button.go:hover { background: var(--ctrl); color: var(--fg); }
@@ -454,13 +465,12 @@ button.go:hover { background: var(--ctrl); color: var(--fg); }
 #capsNote { margin-top: 2px; }
 #strip.is-n .sg[aria-label^="CH"] .stb { display: none; }
 #strip.is-n .sg[aria-label^="CH"] select { min-width: 64px; }
-#strip.is-n { overflow-x: auto; scrollbar-width: thin; }
 #strip.is-n .sg { padding: 0 8px; gap: 6px; }
 #strip.is-n .sg .badge { display: none; }
 #strip.is-n .sg:not(.sg-trig):not([aria-label^="CH"]) > .sgc { display: none; }
-#strip.is-n #tdiv { min-width: 72px; width: 76px; }
+#strip.is-n #tdiv { min-width: 72px; }
 .vg.vg-n .seg > button { flex: 1 1 auto; padding: 0 1px; font-size: 10px; }
-table.qt.is-n tbody td { font-size: 11px; }
+table.qt.is-n tbody td { font-size: 10px; } table.qt.is-n thead th:first-child { width: 54px; }
 
 @media (max-width: 1400px) { .sgh { display: none; } }
 /* The strip's own fit (stripFit, app_ws.js): a wider system font, or a probe
@@ -495,6 +505,7 @@ table.pkt td.stat.bad { color: var(--err); }
 table.pkt tbody tr.is-stale td { color: var(--pend); background: transparent; box-shadow: inset 0 1px var(--pend), inset 0 -1px var(--pend); font-style: italic; }
 #busView > button.na { color: var(--muted); }
 table.pkt2 col.c-hn { width: 61px; } table.pkt2 col.c-lv { width: 87px; }
+#bodeTable th, #bodeTable td { padding-inline: 4px; }
 table.pkt2 th { overflow: hidden; text-overflow: ellipsis; }
 table.pkt2 td.ph { color: var(--tdim); }
 table.pkt2 tr.is-sel td.ph { color: var(--pick-fg); }
@@ -586,9 +597,8 @@ table.ejt td.bnd { color: var(--pend); }
 }
 @media (max-width: 1400px) {
   #top .utils #setupsBtn > .ico, #top .utils #exportBtn > .ico, #top .utils #allBtn > .ico { display: none; }
-  #strip select { min-width: 0; width: 72px; }
-  #strip #tdiv { width: 80px; }
-  #strip .vfield { width: 54px; }
+  #strip select { min-width: 72px; }
+  #strip #tdiv { min-width: 80px; }
   .sg { padding: 0 6px; gap: 4px; }
   .sgb { gap: 3px; }
   #strip .btn, #strip .seg > button { padding: 0 5px; }

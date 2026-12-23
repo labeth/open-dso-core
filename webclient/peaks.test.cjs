@@ -197,6 +197,15 @@ function frame(amp1, amp2, seed) {
   const HL = harmonics(L);
   ok(HL.harm.join(",") === "1,0,3,0,0", "tolerance, strongest claimant and H10 limit: " + HL.harm.join(","));
   near(HL.thd, Math.pow(10, -5 / 20), 1e-12, "THD from the winning H3 only");
+  // a burst signal's repetition below the resolution bandwidth is no H1, even
+  // the strongest: the largest peak above it is (the LCD's resolvedHarmonics)
+  const { peakName } = require("./peaks.js");
+  const B = [{ k: 1, freq: 992, lvl: 0 }, { k: 10, freq: 10000, lvl: -3 }, { k: 30, freq: 30000, lvl: -13 }], res = { rbwHz: 2860 };
+  const HB = harmonics(B, res);
+  ok(HB.harm.join(",") === "0,1,3" && HB.fund === 1 && HB.topDb === 0, "below the RBW is no harmonic: " + HB.harm.join(","));
+  near(HB.thd, Math.pow(10, -10 / 20), 1e-12, "the THD is against the resolved H1");
+  ok(B.map((p, i) => peakName(p, i, HB.harm[i], res)).join(",") === "< RBW,H1,H3", "and is named so");
+  ok(harmonics([B[0]], res).fund === -1 && Number.isNaN(harmonics([B[0]], res).thd), "alone it gives no fundamental");
   // the tone level, not the bin level, picks the fundamental and sets Rel
   const T = [{ k: 10, freq: 1000, db: -1.0, lvl: 0.3 }, { k: 20, freq: 2000, db: 0, lvl: 0 }];
   const HT = harmonics(T);
@@ -259,6 +268,22 @@ function frame(amp1, amp2, seed) {
   const at = (s) => { let k = 1; for (let i = 1; i < s.half; i++) if (s.mags[i] > s.mags[k]) k = i; return k * s.binHz; };
   ok(rows.every((r) => Math.abs(at(r) - tone) <= r.binHz), "the tone sits in the same place on every row");
   ok(fftRows(g.subarray(0, 2048), nyq0, 0, 8192).length === 1, "a record of one row's points gives one row");
+}
+
+// --- the scope's windows: a tone reads its level and place between bins --------
+{
+  const { FFT_WINDOWS } = require("./peaks.js");
+  FFT_WINDOWS.forEach((name, win) => {
+    for (const d of [0, 0.1, 0.25, 0.4, 0.5]) {
+      const n = 4096, g = Float64Array.from({ length: n }, (_, i) => 128 + 50 * Math.sin(2 * Math.PI * (300 + d) * i / n + 0.3));
+      const s = fftReduce(g, n / 2, 0, 8192, win), p = detectPeaks(s, { maxPeaks: 1 })[0]; // 1 Hz a bin
+      const lvl = p.lvl + 20 * Math.log10(4 * s.peak / n / 50);
+      ok(Math.abs(lvl) < 0.08 && Math.abs(p.freq - 300 - d) < (win === 1 ? 0.2 : 0.03), `${name}: a 0 dB tone at bin ${300 + d} reads ${lvl.toFixed(3)} dB at ${p.freq.toFixed(3)}`);
+    }
+  });
+  const g = Float64Array.from({ length: 4096 }, (_, i) => Math.sin(i));
+  const rbw = [0, 1, 2].map((w) => +fftReduce(g, 2048, 0, 8192, w).rbwHz.toFixed(2));
+  ok(rbw.join() === "1.5,3.77,1", "resolution bandwidth 1.5 bins for Hann, 3.77 flat top, 1 without a window: " + rbw.join());
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASS");

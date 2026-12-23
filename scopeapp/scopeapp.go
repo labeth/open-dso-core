@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"os"
 	"runtime/debug"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -250,6 +252,9 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	logf, silence := logUntil(logf)
+	defer silence()
+	var loops sync.WaitGroup // what ends by itself once stop closes
 	mark := o.Mark
 	if mark == nil {
 		mark = func(stage string) { logf("start: %s at %v", stage, time.Since(start).Round(time.Millisecond)) }
@@ -292,14 +297,14 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		h.beats = env.cycle.Beats
 	}
 	if tok := b.Platform().Handover().HealthTok; tok != "" && h.beats != nil {
-		go writeHealth(tok, h, stop, logf, mark)
+		loops.Go(func() { writeHealth(tok, h, stop, logf, mark) })
 	}
 	if o.Owner != nil {
 		go o.Owner.Run()
-		go env.Frames.Run(o.Owner, stop)
+		loops.Go(func() { env.Frames.Run(o.Owner, stop) })
 	} else {
 		env.Model.SetFrames(env.Frames)
-		go env.Frames.Run(env.cycle, stop)
+		loops.Go(func() { env.Frames.Run(env.cycle, stop) })
 		go func() {
 			defer close(loopDone)
 			loop.Run(ctx)
@@ -318,9 +323,9 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		in = b.Input()
 	}
 	if r, ok := in.(interface{ Run(stop <-chan struct{}) }); ok {
-		go r.Run(stop)
+		loops.Go(func() { r.Run(stop) })
 	}
-	go env.UI.Run(stop, in)
+	loops.Go(func() { env.UI.Run(stop, in) })
 	mark("panel up")
 
 	// The display: built now, so SCPI's screen dump and the web's
@@ -337,9 +342,9 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	// saved on change and kept in the setup memory.
 	saver := restoreSettings(env, o.Settings)
 	if saver != nil {
-		go saver.Run(stop)
+		loops.Go(func() { saver.Run(stop) })
 	}
-	restoreRefs(env, stop)
+	restoreRefs(env, stop, &loops)
 
 	// The web server.
 	var srv *http.Server
@@ -348,7 +353,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		if err != nil {
 			return err
 		}
-		ws := webserver.New(sc, o.WebOptions...)
+		ws := webserver.New(sc, append(slices.Clip(o.WebOptions), webserver.WithPanelProof(env.display.panelProof))...)
 		env.Web = ws
 		env.display.web.Store(ws)
 		if o.Serve != nil {
@@ -381,6 +386,11 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	if saver != nil {
 		saver.Flush() // a change still inside the debounce window survives the restart
 	}
+	end := time.Now().Add(stopWait)
+	panelDone := env.UI.End()
+	if srv != nil {
+		_ = srv.Close() // the process is ending: parked long polls are cut off, not waited for
+	}
 	// Never leave the panel dark behind the screen saver.
 	if s := <-scr; s != nil {
 		<-displayDone
@@ -388,25 +398,63 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 			logf("display: backlight: %v", err)
 		}
 	}
-	if o.Owner != nil && !o.Owner.Stop(2*time.Second) {
-		logf("WARNING: engine did not stop in time")
-	}
-	if o.Owner == nil {
-		// the cycle's last pass and its sessions' close before a worker
-		// the board reads through goes (OnStop)
-		select {
-		case <-loopDone:
-		case <-time.After(2 * time.Second):
+	// The owner loop is what drives the board: its last pass and its
+	// sessions' close come before a worker the board reads through goes
+	// (OnStop); with it ended, a setting still made reaches no hardware.
+	if o.Owner != nil {
+		if !o.Owner.Stop(time.Until(end)) {
 			logf("WARNING: engine did not stop in time")
 		}
+	} else {
+		awaitEnd(loopDone, end, logf, "engine")
 	}
+	awaitEnd(panelDone, end, logf, "a panel search")
+	loopsDone := make(chan struct{})
+	go func() { loops.Wait(); close(loopsDone) }()
+	awaitEnd(loopsDone, end, logf, "a loop")
 	if o.OnStop != nil {
 		o.OnStop()
 	}
-	if srv != nil {
-		_ = srv.Close() // the process is ending: parked long polls are cut off, not waited for
-	}
 	return nil
+}
+
+// stopWait bounds the wait for all the scope's work when it stops, under the
+// 3 s the supervisor gives the process.
+const stopWait = 2 * time.Second
+
+// awaitEnd waits until end for what closes done, and says what did not.
+// TRLC-LINKS: REQ-DSO-295
+func awaitEnd(done <-chan struct{}, end time.Time, logf func(string, ...any), what string) {
+	select {
+	case <-done:
+		return
+	case <-time.After(time.Until(end)):
+	}
+	select {
+	case <-done: // ended while something else was waited for
+	default:
+		logf("WARNING: %s did not stop in time", what)
+	}
+}
+
+// logUntil is logf until silence is called: what a request or a loop that
+// outlasts Run would still say goes nowhere, Run's caller has let go of the
+// log. silence waits for a line being written.
+// TRLC-LINKS: REQ-DSO-295
+func logUntil(logf func(string, ...any)) (until func(string, ...any), silence func()) {
+	var mu sync.RWMutex
+	over := false
+	return func(format string, a ...any) {
+			mu.RLock()
+			defer mu.RUnlock()
+			if !over {
+				logf(format, a...)
+			}
+		}, func() {
+			mu.Lock()
+			over = true
+			mu.Unlock()
+		}
 }
 
 // buildModel builds the HAL path's instrument state from the scope's
@@ -423,7 +471,6 @@ func buildModel(env *Env, o Options) {
 	env.Model, env.Controls = m, m
 	if o.SoftwareMask {
 		env.Mask = engine.NewFrameMask()
-		env.Mask.Before(true) // unless the touch layout comes (buildUI)
 	}
 	env.Bode = engine.NewBode()
 	if o.OnModel != nil {
@@ -523,7 +570,6 @@ func buildUI(env *Env, o Options) error {
 					return fmt.Errorf("scopeapp: %w", err)
 				}
 				env.HD = hd
-				env.Mask.Before(false)
 			}
 		case spec.Touch:
 			pc.SetTouchKeys(func(x, y int) string { return render.TouchKey(m, x, y) })
@@ -574,7 +620,7 @@ func startDisplay(env *Env, cfg Display, stop <-chan struct{}) (<-chan Screen, <
 // of their own beside the setup file) and stores them on every change
 // until stop.
 // TRLC-LINKS: REQ-DSO-138
-func restoreRefs(env *Env, stop <-chan struct{}) {
+func restoreRefs(env *Env, stop <-chan struct{}, loops *sync.WaitGroup) {
 	st := env.Board.Storage()
 	if st == nil {
 		return
@@ -587,7 +633,7 @@ func restoreRefs(env *Env, stop <-chan struct{}) {
 		env.UI.ApplyRefs(r)
 		env.Logf("settings: references restored from %s", keyName(kv, settings.RefsKey))
 	}
-	go settings.WatchRefs(kv, env.UI, refsPoll, stop, env.Logf)
+	loops.Go(func() { settings.WatchRefs(kv, env.UI, refsPoll, stop, env.Logf) })
 }
 
 // refsPoll is how often the references are checked for a change to store.

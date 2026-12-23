@@ -197,7 +197,12 @@ func TestTheMaskGoesWithTheTrigger(t *testing.T) {
 		WinPoints: n, TriggerAt: 1.5 * n, SampleS: 1e-6, Snapshot: sample.Settings{TdivS: 1e-4},
 		Traces: []sample.Trace{{Codes8: c, Valid: 3 * n, CodesPerDiv: 25, Format: sample.Format8}},
 	}
-	rise := MaskBasis{Slope: hal.Rising}
+	on := func(sl hal.Slope) MaskBasis {
+		return MaskBasis{Stages: []hal.TrigStage{{Node: hal.NodeEdge, Levels: hal.Levels{Slope: sl}}}}
+	}
+	rise := on(hal.Rising)
+	ac := on(hal.Rising)
+	ac.Coupling = hal.AC
 	for _, named := range []bool{true, false} { // the build's own place, or the first frame's (a mask that names none)
 		x := NewFrameMask()
 		m := MaskFromFrame(f, 0, .5, .03, .2, 10)
@@ -213,35 +218,10 @@ func TestTheMaskGoesWithTheTrigger(t *testing.T) {
 		if e := x.MaskEnvelope(); !e.PosOK || e.PosFrac != .5 {
 			t.Errorf("the mask stands at %g, %v", e.PosFrac, e.PosOK)
 		}
-		x.Test(f, .5, false, MaskBasis{Slope: hal.Falling})
-		x.Test(f, .5, false, MaskBasis{Slope: hal.Rising, Coupling: hal.AC})
+		x.Test(f, .5, false, on(hal.Falling))
+		x.Test(f, .5, false, ac)
 		if k := x.Counts(); k.Pass != 6 || k.Fail != 0 || k.Skip != 2 {
 			t.Errorf("counts %+v, want 6 passes and 2 skips", k)
-		}
-	}
-}
-
-// A scope without the touch layout keeps the test it had: every column of the
-// screen, the mask still while the trigger's place moves, and every trigger.
-// TRLC-LINKS: REQ-DSO-014
-func TestTheMaskBefore(t *testing.T) {
-	const n = 1000
-	lo, hi := make([]uint8, n), make([]uint8, n)
-	for i := range lo {
-		lo[i], hi[i] = 100, 140
-	}
-	for _, before := range []bool{false, true} {
-		x := NewFrameMask()
-		x.Before(before)
-		x.SetMask(&Mask{Lo: lo, Hi: hi, WinCols: n, TdivS: 1e-7, SampleS: 1e-9, PosFrac: .5, PosOK: true})
-		x.SetMaskMode(MaskTest)
-		x.Test(maskFrame(n, 0, 120, 120, 0), .5, false, MaskBasis{})
-		if fail, _ := x.Test(maskFrame(n, 0, 120, 200, 1), .5, false, MaskBasis{}); fail != before {
-			t.Errorf("before %t: the screen's second column fails %t", before, fail)
-		}
-		x.Test(maskFrame(n, 0, 120, 120, 0), .5, false, MaskBasis{Slope: hal.Falling})
-		if got := x.Counts().Skip; (got == 0) != before {
-			t.Errorf("before %t: %d skipped", before, got)
 		}
 	}
 }

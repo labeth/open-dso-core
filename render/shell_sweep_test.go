@@ -72,6 +72,9 @@ func (w *sweeper) hit(state, format string, args ...any) {
 // TRLC-LINKS: REQ-DSO-321
 func (w *sweeper) check(state string, f *sample.Frame, hud render.HUD) []render.TextRun {
 	w.n++
+	if w.also != nil { // compared with another picture: both as a first one, nothing held
+		render.ResetShellHold()
+	}
 	runs := render.RecordTexts(w.sf, func() { render.Render(w.sf, f, hud, true) })
 	if w.also != nil {
 		w.also(state, f, hud, runs)

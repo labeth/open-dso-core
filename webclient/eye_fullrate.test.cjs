@@ -46,7 +46,7 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext(fs.readFileSync("caps.js", "utf8"), context);
-vm.runInContext(fs.readFileSync("app_eye.js", "utf8"), context);
+vm.runInContext("var frozen = false;" + /function chanDisp[^]*?function chanInv[^\n]*\n/.exec(fs.readFileSync('app_draw.js','utf8'))[0] + fs.readFileSync("app_eye.js", "utf8"), context);
 context.ejRender = render;
 
 // PRBS7 NRZ, spb samples a bit, from phase: n samples

@@ -32,6 +32,7 @@ type HALScope struct {
 		sync.Mutex
 		at [maxChans]rangeZoom
 	}
+	uses   usesMemo
 	levels struct { // the trigger level as last looked up (level)
 		sync.Mutex
 		of *hal.TrigStage // the stages it was read from, kept so that no other take their place
@@ -95,7 +96,7 @@ func (s *HALScope) WithMask(x *engine.FrameMask) *HALScope {
 // Engine is the Model's controls with the owner's mask test.
 // TRLC-LINKS: REQ-DSO-135
 func (s *HALScope) Engine() Engine {
-	e := halEngine{Model: s.m, mask: s.mask, bode: s.bode, b: s.b, cycle: s.cycle}
+	e := halEngine{Model: s.m, mask: s.mask, bode: s.bode, b: s.b, cycle: s.cycle, uses: &s.uses}
 	if s.sound != nil {
 		if t, ok := s.sound.(soundTaker); ok {
 			return halTakeEngine{halSoundEngine{e, s.sound}, t}
@@ -148,6 +149,7 @@ type halEngine struct {
 	bode  *engine.Bode
 	b     hal.Board
 	cycle CycleSource
+	uses  *usesMemo // nil: worked out for each question
 }
 
 // TRLC-LINKS: REQ-DSO-014
@@ -155,6 +157,24 @@ func (e halEngine) SetMask(m *engine.Mask) {
 	if e.mask != nil {
 		e.mask.SetMask(m)
 	}
+}
+
+// MaskEnvelope is a copy of the installed mask, nil without one.
+// TRLC-LINKS: REQ-DSO-014
+func (e halEngine) MaskEnvelope() *engine.Mask {
+	if e.mask == nil {
+		return nil
+	}
+	return e.mask.MaskEnvelope()
+}
+
+// MaskChannel is the channel the installed mask tests, -1 without one.
+// TRLC-LINKS: REQ-DSO-014
+func (e halEngine) MaskChannel() int {
+	if e.mask == nil {
+		return -1
+	}
+	return e.mask.Channel()
 }
 
 // TRLC-LINKS: REQ-DSO-014
@@ -242,13 +262,16 @@ func (e halEngine) LeaseMeasure(d time.Duration) {
 }
 
 // LeaseBusSamples asks for records sampled every sampleS at the coarsest
-// for a bus decode, for d; sampleS <= 0 ends it.
+// for a bus decode, for d; sampleS <= 0 ends it. They are all the decode
+// reads: a board that records its whole memory records that many instead (a
+// 200 kHz SPI bus at 500 us/div: 10k samples a screen, not 156k at 4 a
+// second).
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-010
 func (e halEngine) LeaseBusSamples(sampleS float64, d time.Duration) {
 	if !(sampleS > 0) {
 		d = 0
 	}
-	e.Lease("bus", instrument.RecordNeed{SampleS: sampleS}, d)
+	e.Lease("bus", instrument.RecordNeed{SampleS: sampleS, Enough: true}, d)
 }
 
 // LeaseRawFor asks for full-rate records for d as holder (the eye, a bus

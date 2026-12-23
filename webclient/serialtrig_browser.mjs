@@ -46,13 +46,18 @@ run(async (t) => {
       await route.continue();
     });
     const sent = posts.length;
-    await po.click("stArm");
-    await po.waitFor(() => document.getElementById("stArm").classList.contains("on"), null, 8000); // the arm is sent
-    await po.click("stArm");   // ...and the cancel lands before its answer
+    // the second press is made in the page as the arm goes out: a click from
+    // here can take a busy browser longer than the 20 s the page gives the
+    // arm, and would then arm again (faults_browser.mjs armlate: past the limit)
+    await page.evaluate(() => new Promise((ok) => {
+      const b = document.getElementById("stArm");
+      b.click();
+      const tm = setInterval(() => { if (b.classList.contains("on")) { clearInterval(tm); b.click(); ok(); } }, 10);
+    }));
     release();
     await t.until(async () => posts.slice(sent).some((p) => p.body.control === "serialmode" && p.body.value === 0),
       "a cancel that came after the arm was sent takes it back", 6000);
-    t.ok(!(await po.hasClass("stArm", "on")), "…and the trigger shows off");
+    await t.until(async () => !(await po.hasClass("stArm", "on")), "…and the trigger shows off", 3000);
     await page.unroute("**/api/set");
     await po.setSelect("decProto", "off");
   }

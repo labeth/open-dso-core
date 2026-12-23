@@ -61,3 +61,59 @@ func TestHALSharedCorePaceAndQuiet(t *testing.T) {
 	}
 	t.Fatal("no frame after the quiet lock was let go")
 }
+
+// The display's share ends when the display takes the newest frame, and after
+// its full time when it does not: what a picture costs less than that goes into
+// more captures.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-008
+func TestTheDisplayEndsItsHold(t *testing.T) {
+	const pace, frames = 40 * time.Millisecond, 10
+	run := func(take bool) time.Duration {
+		var c *HALCycle
+		var l *Loop
+		at := make(chan time.Time, 1000)
+		l, c = NewHALLoop(HALConfig{
+			Board: sharedCore{halfake.New(halfake.Config{})}, Instrument: instrument.New(loopState(hal.Auto), nil), IdleWait: time.Millisecond, WaitSlice: time.Millisecond,
+			Publish: func(f *sample.Frame) {
+				if take {
+					c.DisplayTook(f.Seq)
+				}
+				at <- time.Now()
+			},
+		})
+		c.SetDisplayPace(pace)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { l.Run(ctx); close(done) }()
+		defer func() { cancel(); <-done }()
+		first := <-at
+		for range frames - 1 {
+			<-at
+		}
+		return (<-at).Sub(first)
+	}
+	if d := run(false); d < (frames-1)*pace {
+		t.Errorf("%d captures no display took came in %v: under %v each", frames, d, pace)
+	}
+	if d := run(true); d > frames*pace/2 {
+		t.Errorf("%d captures the display took at once came in %v: held for the full %v each", frames, d, pace)
+	}
+}
+
+// A frame taken before the wait ends it at once; an older frame's notice does
+// not.
+// TRLC-LINKS: REQ-DSO-168
+func TestAwaitDisplay(t *testing.T) {
+	c := &HALCycle{took: make(chan struct{}, 1), seq: 7}
+	c.DisplayTook(6)
+	if c.AwaitDisplay(5 * time.Millisecond) {
+		t.Fatal("the frame before ended the wait")
+	}
+	go c.DisplayTook(7)
+	if !c.AwaitDisplay(10 * time.Second) {
+		t.Fatal("the newest frame did not end the wait")
+	}
+	if !c.AwaitDisplay(0) {
+		t.Fatal("a frame taken already is waited for")
+	}
+}

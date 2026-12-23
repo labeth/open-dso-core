@@ -827,8 +827,6 @@ func makeMagsTable(n int, w Window) *magsTable {
 		case Rectangular:
 			t.win[i] = 0.5
 		case Hann, NumWindows:
-			fallthrough
-		default:
 			t.win[i] = 0.5 - 0.5*math.Cos(x)
 		}
 	}

@@ -122,7 +122,11 @@ func TestFrameTextsReadAsFmt(t *testing.T) {
 			v = []float64{0, math.Copysign(0, -1), math.NaN(), math.Inf(1), math.Inf(-1), 0.5, 1.5, 9.995, 1e300}[i/50%9]
 		}
 		for dec := range 4 {
-			eq(fixed(v, dec), fmt.Sprintf("%.*f", dec, v))
+			want := fmt.Sprintf("%.*f", dec, v)
+			if strings.Trim(want, "-0.") == "" { // a zero has no sign
+				want = strings.TrimPrefix(want, "-")
+			}
+			eq(fixed(v, dec), want)
 		}
 		eq(itoa(n), strconv.Itoa(n))
 		eq(itoa2(n), fmt.Sprintf("%02d", n))

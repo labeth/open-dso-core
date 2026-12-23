@@ -1,8 +1,8 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // app_spectrum.js — the SPECTRUM workspace: a large FFT (the scope canvas in FFT
 // view), a small time trace beside it, the peak table with harmonic numbers and
-// THD (app_fft.js + peaks.js harmonics), and a readout. SPECTRUM again cycles
-// FFT → spectrogram → Bode; the spectrogram runs while its view is shown.
+// THD (app_fft.js + peaks.js harmonics), and a readout. SPECTRUM again lists its
+// views (app_ws.js); the waterfall runs while its view is shown.
 // Classic script; shares app.js globals.
 "use strict";
 
@@ -26,7 +26,7 @@ function specViewChanged(v) {
   if (v === "BODE") $("pkSub").textContent = "";
   $("tPersist").hidden = true; $("tCursors").hidden = v !== "YT"; $("freeze").hidden = v === "BODE"; // no afterglow on a spectrum (shown again on leaving)
   specTimeSub();
-  $("roTdiv").hidden = v === "BODE";
+  $("roTdiv").hidden = $("roWin").hidden = v === "BODE";
   $("spgStats").hidden = v !== "SPG";
   $("bodeStats").hidden = v !== "BODE";
   if (v === "BODE") bodeRenderNow();
@@ -63,7 +63,7 @@ function drawMiniTrace() {
     const h = homeWindow(f);
     // TRLC-LINKS: REQ-DSO-216
     const yOf = (code, zoom) => H * (1 - (0.5 + (code - 128) * zoom / 200));
-    const chans = chanNums().reverse().map((n) => [n, chanShown(n), chanColor(n), (st && st["zoom" + n]) || 1]);
+    const chans = chanNums().reverse().map((n) => [n, chanShown(n), chanColor(n), chanZoom(n)]);
     for (const [ch, on, col, zoom] of chans) {
       if (!on) continue;
       g.strokeStyle = col; g.lineWidth = 1.2 * (window.devicePixelRatio || 1);
@@ -124,9 +124,9 @@ function specReadout() {
     const ch = pkChannel(), spec = specMemo[ch] && specMemo[ch].spec;
     rows.push(["Source", "CH" + ch + (chOn(ch) ? "" : " (off)")]);
     rows.push(["Visible range", fftRangeText()]);
-    rows.push(["Window", "Hann"]);
+    rows.push(["Window", FFT_WINDOWS[fftWin]]);
     if (spec) {
-      rows.push(["Resolution", eng(spec.binHz, "Hz", 3) + " · " + spec.points + " pt"]);
+      rows.push(["Resolution", eng(spec.rbwHz, "Hz", 3) + " · " + spec.points + " pt"]);
       const fl = specFloor(ch);
       if (fl > 0) rows.push(["Noise floor", (20 * Math.log10(fl / spec.peak)).toFixed(1) + " dB"]);
       const P = fftCh[ch].peaks;
@@ -143,7 +143,7 @@ function specReadout() {
   const html = rows.map(([a, b]) => `<tr><th>${a}</th><td>${escHTML(b)}</td></tr>`).join("");
   const body = $("roBody");
   if (body.dataset.sig !== html) { body.dataset.sig = html; body.innerHTML = html; }
-  const sub = v === "BODE" ? "Bode" : "CH" + pkChannel() + (v === "SPG" ? " · spectrogram" : "");
+  const sub = v === "BODE" ? "Bode" : "CH" + pkChannel() + (v === "SPG" ? " · waterfall" : "");
   if ($("roSub").textContent !== sub) $("roSub").textContent = sub;
 }
 

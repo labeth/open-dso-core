@@ -8,30 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/labeth/open-dso-core/hal"
-	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 )
-
-// MaskBasis is what a frame was captured with beyond its scale and its
-// timebase: a mask compares with frames of the event and the coupling it was
-// first compared with.
-type MaskBasis struct {
-	Type     instrument.TrigType
-	Source   hal.Source
-	Slope    hal.Slope
-	Coupling hal.Coupling // the tested channel's
-}
-
-// maskBasisOf is state s's basis for a mask on channel ch.
-// TRLC-LINKS: REQ-DSO-014
-func maskBasisOf(s instrument.State, ch int) MaskBasis {
-	b := MaskBasis{Type: s.Trigger.Type, Source: s.Trigger.Source(), Slope: s.Trigger.Slope()}
-	if ch >= 0 && ch < len(s.Channels) {
-		b.Coupling = s.Channels[ch].Coupling
-	}
-	return b
-}
 
 // FrameMask is the envelope mask test run in software on the frames a
 // HAL cycle reads, for a board whose hardware has no mask comparison: the
@@ -57,17 +35,6 @@ type FrameMask struct {
 	mode                      atomic.Int32
 	pass, fail, skip, ordinal atomic.Uint64
 	stopped                   atomic.Bool
-	before                    atomic.Bool // Before
-}
-
-// Before keeps the rules of the scopes without the touch layout: a frame of
-// another trigger event or coupling is tested, the mask stands still when the
-// trigger's position moves, and the screen's ends are tested like the rest.
-// TRLC-LINKS: REQ-DSO-014
-func (x *FrameMask) Before(on bool) {
-	if x != nil { // a scope without a mask test
-		x.before.Store(on)
-	}
 }
 
 // NewFrameMask is a mask test with no mask, off.
@@ -207,8 +174,8 @@ func (x *FrameMask) Counts() MaskCounts {
 // notes what a new mask is comparable with. OWNER.
 // TRLC-LINKS: REQ-DSO-014
 func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis MaskBasis) (fail, stop bool) {
-	mode, before := int(x.mode.Load()), x.before.Load()
-	if f == nil || before && mode == MaskOff {
+	mode := int(x.mode.Load())
+	if f == nil {
 		return false, false
 	}
 	x.mu.Lock()
@@ -236,21 +203,14 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 	}
 	// another vertical scale or offset, or coupling: the codes moved under the
 	// mask; another trigger event: other times stand at its columns
-	if !fits || tr.Scale != x.scale || !before && basis != x.basis {
+	if !fits || tr.Scale != x.scale || !basis.Equal(x.basis) {
 		x.skip.Add(1)
 		return false, false
 	}
-	at, maskAt := posFrac, m.PosFrac
-	if before {
-		maskAt = at
-	}
-	w, lo, hi, end, ok := x.window(m, f, valid, at, maskAt)
+	w, lo, hi, end, ok := x.window(m, f, valid, posFrac)
 	if !ok {
 		x.skip.Add(1)
 		return false, false
-	}
-	if before {
-		end = 0
 	}
 	seq := x.ordinal.Add(1)
 	left := int(math.Round(f.TriggerAt - float64(w)*posFrac))
@@ -316,9 +276,9 @@ const maskEnd = 2
 // read through trigger-relative time. The samples at the screen's ends that
 // reach past what the mask saw are not tested: end of them either side, or lo
 // over hi in a mask read through time. ok is false for a frame of another
-// timebase or span. maskAt is the trigger's place on the mask. x.mu is held.
+// timebase or span. x.mu is held.
 // TRLC-LINKS: REQ-DSO-014
-func (x *FrameMask) window(m *Mask, f *sample.Frame, valid int, posFrac, maskAt float64) (w int, lo, hi []uint8, end int, ok bool) {
+func (x *FrameMask) window(m *Mask, f *sample.Frame, valid int, posFrac float64) (w int, lo, hi []uint8, end int, ok bool) {
 	w = f.WinPoints
 	if w <= 0 || w > valid {
 		w = valid
@@ -327,7 +287,7 @@ func (x *FrameMask) window(m *Mask, f *sample.Frame, valid int, posFrac, maskAt 
 		return w, nil, nil, 0, false
 	}
 	peak := f.Content == sample.PeakPairs
-	if w == m.WinCols && math.Abs(posFrac-maskAt) < 1e-9 && (m.SampleS == 0 || m.SampleS == f.SampleS) && m.PeakDetect == peak {
+	if w == m.WinCols && math.Abs(posFrac-m.PosFrac) < 1e-9 && (m.SampleS == 0 || m.SampleS == f.SampleS) && m.PeakDetect == peak {
 		return w, m.Lo, m.Hi, maskEnd, true
 	}
 	cols := min(m.WinCols, len(m.Lo), len(m.Hi))
@@ -348,12 +308,9 @@ func (x *FrameMask) window(m *Mask, f *sample.Frame, valid int, posFrac, maskAt 
 	}
 	lo, hi = make([]uint8, w), make([]uint8, w)
 	for i := range w {
-		jc := (float64(i)-float64(w)*posFrac)*ratio + float64(m.WinCols)*maskAt
+		jc := (float64(i)-float64(w)*posFrac)*ratio + float64(m.WinCols)*m.PosFrac
 		a, b := int(math.Floor(jc-reach*ratio-0.5)), int(math.Ceil(jc+reach*ratio+0.5))
 		l, h := uint8(255), uint8(0)
-		if x.before.Load() {
-			a, b = max(a, 0), min(b, cols-1)
-		}
 		if a < 0 || b >= cols {
 			// The sample reads past the mask's first or last column, where the
 			// mask saw no signal: an edge standing at the screen's end is in

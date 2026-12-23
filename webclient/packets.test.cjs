@@ -178,4 +178,18 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   assert.deepEqual(pl.rows.map((r) => r.id), [ids[1], ids[0]]);
   assert.ok(!pl.relist([pk(0xAA, 50), pk(0x55, 150)]), "the same capture again changes nothing");
 }
+// the count beside the transcript is the packet list's: a byte cut by the
+// record's start is none of the bus's, unless there is nothing whole
+{
+  // TRLC-LINKS: REQ-DSO-214
+  const by = (i0, val) => ({ i0, i1: i0 + 80, kind: "data", text: val.toString(16), val });
+  // TRLC-LINKS: REQ-DSO-214
+  const uart = (spans) => ({ ok: true, proto: "uart", spans, bytes: spans.map((s) => s.val) });
+  const cut = by(2, 0xE0), whole = [by(400, 0x48), by(490, 0x69)];
+  assert.equal(P.listedUnits(uart([cut, ...whole]), 2000), 2, "the cut byte is not counted");
+  assert.equal(P.listedUnits(uart([cut]), 2000), 1, "with nothing whole the cut byte is");
+  assert.equal(P.listedUnits({ ok: true, proto: "pwm", spans: [{ i0: 5, i1: 9, kind: "duty", text: "50%" }], bytes: [1, 2, 3] }, 100), 3, "no packets: the decode's own count");
+  assert.equal(P.listedUnits({ ok: true, proto: "arinc429", bytes: [1], spans: [{ i0: 100, i1: 108, kind: "addr", text: "310", val: 200 }, { i0: 110, i1: 128, kind: "data", text: "ABCD", val: 0xABCD }] }, 400), 1, "a word is one unit");
+  assert.deepEqual([P.unitWord("uart", 1), P.unitWord("uart", 2), P.unitWord("sent", 3), P.unitWord("arinc429", 1)], ["byte", "bytes", "nibbles", "word"]);
+}
 console.log("ALL PASS");

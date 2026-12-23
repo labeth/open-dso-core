@@ -146,36 +146,29 @@ function levelKnown() { return !!st && (!!st.trig_code || (capsServed && Number.
 // TRLC-LINKS: REQ-DSO-202
 function markerHit(p) {
   if (!st || view.mode !== "YT" || !frame) return null;
-  const vpcT = frame["vpc" + trigChan()] || (1 / 25);
-  if (levelKnown() && p.x > 0.85) {                 // trigger LEVEL handle (right edge)
-    const offT = frame["off" + trigChan() + "_v"] || 0; // the level sits on the offset-shifted trace, as drawn
-    const ly = yFor(128 + (st.trig_volts + offT) / vpcT, 1) / CH;
-    if (Math.abs(p.y - ly) < 0.06) return { kind: "level", vpc: vpcT, off: offT };
+  // The badges' lines are taken hold of near the margin they stand in: the
+  // level on its source's side, a channel's ground on its own; the nearest wins.
+  const side = p.x < 0.13 ? 0 : p.x > 0.85 ? 1 : -1;
+  if (side < 0) return null;
+  let best = null, d = 0.06;
+  if (levelKnown() && chanSide(trigChan()) === side) {
+    const e = Math.abs(p.y - levelY(st.trig_volts) / CH);
+    if (e < d) { best = { kind: "level" }; d = e; }
   }
-  if (p.x < 0.13) {                                 // channel GROUND / offset arrows (left edge)
-    for (const n of chanNums()) {
-      const h = offHit(p, n, view["c" + n], frame["vpc" + n], frame["off" + n + "_v"], st["zoom" + n] || 1);
-      if (h) return h;
-    }
-    return null;
+  for (const n of chanNums()) {
+    if (chanSide(n) !== side || !view["c" + n] || !frame["vpc" + n]) continue;
+    const zoom = chanZoom(n), vpc = frame["vpc" + n];
+    const e = Math.abs(p.y - yFor(128 + (frame["off" + n + "_v"] || 0) / vpc, zoom) / CH);
+    if (e < d) { best = { kind: "off" + n, vpc, zoom }; d = e; }
   }
-  return null;
-}
-
-// offHit is markerHit's test of one channel's ground arrow, the channels
-// tried in order without a table built a pointer move.
-// TRLC-LINKS: REQ-DSO-202
-function offHit(p, ch, en, vpc, offV, zoom) {
-  if (!en || !vpc) return null;
-  const gy = yFor(128 + (offV || 0) / vpc, zoom) / CH;
-  return Math.abs(p.y - gy) < 0.06 ? { kind: "off" + ch, vpc, zoom } : null;
+  return best;
 }
 
 // TRLC-LINKS: REQ-DSO-202
 function moveMarker(ev) {
   const cy = Math.max(0, Math.min(1, ptToNorm(ev).y));
   if (mk.kind === "level") {
-    const volts = (codeAtY(cy, 1) - 128) * mk.vpc - (mk.off || 0); // top of screen = higher level = up
+    const volts = levelAt(cy); // top of screen = higher level = up
     st.trig_volts = volts; $("lvl").value = volts; $("lvlv").textContent = eng(volts, "V");
   } else {
     const ch = +mk.kind.slice(3), offV = (codeAtY(cy, mk.zoom) - 128) * mk.vpc;

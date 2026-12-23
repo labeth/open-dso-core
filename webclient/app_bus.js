@@ -83,7 +83,7 @@ function busRenderTable() {
   const cell = (p, str) => (layer ? `<td class="str${p.noteErr ? " bad" : ""}" title="${escHTML(p.note || "")}">${escHTML(p.note || "")}</td>` : `<td class="str" title="${escHTML(str)}">${escHTML(str)}</td>`);
   const sig = busPk.version + "|" + toks.join(" ") + "|" + layer + "|" + (r && !r.ok ? r.error : "") +
     (shown.partial ? "|" + shown.rows.map((p) => pkHex(p)).join("/") : "");
-  if (sig === busRenderedV) return;
+  if (sig === busRenderedV || pressedIn($("pkBody"))) return;
   busRenderedV = sig;
   const tb = $("pkBody");
   const focusId = document.activeElement && document.activeElement.parentElement === tb ? document.activeElement.dataset.id : null;
@@ -172,6 +172,15 @@ function busZoom(i) {
   clearPersist(); redraw();
 }
 
+// busZoomRow selects a table row's packet. The list may have moved on since the
+// row was made: the packet is found by its id, not by its place.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
+function busZoomRow(tr) {
+  const i = busPk.rows.findIndex((p) => String(p.id) === tr.dataset.id);
+  if (i >= 0) busZoom(i);
+  else { busRenderedV = -1; busRenderTable(); toast("That packet has left the list.", "warn"); }
+}
+
 // busPacketPanel is the inspector's panel of the selected packet: its number,
 // start from the trigger, length and bytes. Away while nothing is selected.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
@@ -202,12 +211,12 @@ function busDrawSel(g, bandY, bandH) {
 
 $("pkBody").addEventListener("click", (ev) => {
   const tr = ev.target.closest("tr[data-i]");
-  if (tr) busZoom(+tr.dataset.i);
+  if (tr) busZoomRow(tr);
 });
 $("pkBody").addEventListener("keydown", (ev) => {
   const tr = ev.target.closest("tr[data-i]");
   if (!tr) return;
-  if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); busZoom(+tr.dataset.i); }
+  if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); busZoomRow(tr); }
   else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
     const nx = ev.key === "ArrowDown" ? tr.nextElementSibling : tr.previousElementSibling;
     if (nx && nx.tabIndex === 0) { ev.preventDefault(); nx.focus(); }

@@ -253,3 +253,14 @@ async function dsPoll() {
 }
 $("dsStart").onclick = dsStart; $("dsEnd").onclick = dsEnd; $("dsRaw").onclick = dsDownload;
 setInterval(dsPoll, 500);
+
+// dsAvail offers the retained capture where the scope has one: it runs on the
+// gap-free stream, and a scope without both says why.
+// TRLC-LINKS: REQ-DSO-313
+function dsAvail() {
+  const f = caps.features && caps.features.decoded_capture, ok = f ? f.ok : feature("streamer").ok, b = $("dsStart");
+  if (ds.id === null) b.disabled = !ok;
+  b.title = ok ? "" : "Unavailable: " + ((f && f.why) || feature("streamer").why || "this scope has no gap-free stream");
+  if (!ok) dsMessage(b.title);
+}
+if (typeof CAPS_HOOKS !== "undefined") CAPS_HOOKS.push(dsAvail);

@@ -528,7 +528,7 @@ func (t touchDraw) sheet(sh *wsview.Sheet) {
 	more := false
 	if sh.Sub != nil {
 		DrawText(t.sf, x0, y0+8, sh.Sub.Title, colTrig, 1)
-		drawTokens(t.sf, x0, y0+28, x1, sh.Sub.Toks, sh.Sub.Cur)
+		drawTokens(t.sf, x0, y0+28, x1, sh.Sub.Toks, sh.Sub.Cur, sh.Sub.Count)
 		for i, l := range sh.Sub.Lines {
 			DrawText(t.sf, x0, y0+56+i*12, cutText(l.Text, (x1-x0)/6), colorOf(l.Col), 1)
 		}

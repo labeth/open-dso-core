@@ -20,7 +20,7 @@ import (
 // chosen, the FFT analyses C1 and a master stacks 64 captures. Saved references
 // and setups are kept, and the instrument's own preferences (screen saver,
 // remote notices). The workspace UI is reset by the key's handler
-// (defaultSetupUI), which keeps the workspace.
+// (defaultSetupUI), which shows SCOPE.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) DefaultSetup() {
 	c.endWebCapture()

@@ -56,7 +56,7 @@ function redraw() {
     // grid; channel/trigger markers sit on top. See R.persistFade/Composite.
     drawGrid(ctx); drawRefs(ctx);
     GLR.persistFade(0.14);
-    for (const n of chanNums().reverse()) if (view["c" + n]) drawTrace(ctx, frame["c" + n], chanColor(n), st ? st["zoom" + n] : 1, !!(st && st["inv" + n]));
+    for (const n of chanNums().reverse()) if (view["c" + n]) drawTrace(ctx, frame["c" + n], chanColor(n), chanZoom(n), chanInv(n));
     drawMath(ctx);
     GLR.persistComposite();
     drawChannelMarkers(ctx); drawTrigMarkers(ctx);
@@ -102,6 +102,8 @@ function updateMeas() {
     const rows = Math.ceil(MEAS_ALL.length / 2);
     for (let i = 0; i < rows; i++) html += `<tr>${cell(MEAS_ALL[i])}<td></td>${cell(MEAS_ALL[rows + i])}</tr>`;
     $("measBody").innerHTML = html;
+    const cols = `<col class="c-k">` + "<col>".repeat(nums.length);
+    $("valuesTable").querySelector("colgroup").innerHTML = cols + `<col class="c-gap">` + cols;
     measCells = [...document.querySelectorAll("#quickBody [data-meas], #measBody [data-meas]")].map((el) => {
       const [ch, k] = el.dataset.meas.split(":");
       return { el, ch: +ch, k, text: "", why: "" };
@@ -155,7 +157,7 @@ function curXAt(t) {
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
 function curScale(ch) {
   const n = ch > 1 ? ch : 1;
-  return { vpc: frame["vpc" + n] || 1 / 25, z: (st && st["zoom" + n]) || 1, off: frame["off" + n + "_v"] || 0 };
+  return { vpc: frame["vpc" + n] || 1 / 25, z: chanZoom(n), off: frame["off" + n + "_v"] || 0 };
 }
 
 // curVoltAt is channel ch's volts at canvas fraction y.
@@ -264,6 +266,7 @@ function applyFrame(f) {
     $("srShow").classList.remove("on");
   }
   frame = f; lastSeq = f.seq;
+  dispKeep();
  if (typeof updatePrecisionLimits === "function") updatePrecisionLimits(f);
   const sig = acqSig(f);
   if (sig !== lastSig) { userZoomed = false; lastSig = sig; } // band/depth/run change → re-home
@@ -317,6 +320,7 @@ function upd(o, k, v) { if (o[k] != v) o[k] = v; } // eslint-disable-line eqeqeq
 
 // TRLC-LINKS: REQ-DSO-204
 function applyStatus() {
+  dispKeep();
   const counter = $("counterReadout");
   if (counter) {
     counter.hidden = !st.counter;
@@ -338,7 +342,7 @@ function applyStatus() {
   upd($("decStream"), "title", st.band === "sram" ? "Use Stream + trigger (Trigger on bytes pane) for continuous FPGA decoding and a retained capture" : "Stitch back-to-back captures into a continuous history");
   $("single").classList.toggle("on", !!st.single);
   setFromStatus($("rollStream"), st.roll_stream ? 1 : 0);
-  if (document.activeElement !== $("tpos") && Number.isFinite(st.trig_pos_frac) && st.trig_pos_frac >= 0 && st.trig_pos_frac <= 1) {
+  if (!held($("tpos")) && Number.isFinite(st.trig_pos_frac) && st.trig_pos_frac >= 0 && st.trig_pos_frac <= 1) {
     $("tpos").value = st.trig_pos_frac;
     $("tposv").textContent = Math.round(st.trig_pos_frac * 100) + " %";
   }
@@ -352,10 +356,10 @@ function applyStatus() {
   updateQualRow();
   setFromStatus($("acq"), st.acq_mode || 0);
   updateAcqN();
-  if (document.activeElement !== $("memdepth") && st.mem_depth) $("memdepth").value = st.mem_depth;
+  if (!held($("memdepth")) && st.mem_depth) $("memdepth").value = st.mem_depth;
   upd($("memdepth"), "disabled", st.band === "sram");
   upd($("memdepth"), "title", st.band === "sram" ? "Full SRAM retained; RUN transfers a preview, STOP recalls the complete record" : "Memory depth");
-  if (document.activeElement !== $("holdoff")) $("holdoff").value = st.holdoff_s || 0;
+  if (!held($("holdoff"))) $("holdoff").value = st.holdoff_s || 0;
   upd($("holdHint"), "textContent", st.holdoff_s > 0 ? "s" : "s · Off");
   // the level in volts: a scope with caps names no DAC code
   if (!lvlDragging && (st.trig_code || (capsServed && Number.isFinite(st.trig_volts)))) { $("lvl").value = st.trig_volts; $("lvlv").textContent = eng(st.trig_volts, "V"); }
@@ -373,9 +377,11 @@ function applyStatus() {
     const el = $("vdiv" + ch), p = probeOf(ch);
     if (el._probe !== p) { el._probe = p; for (const o of el.options) o.textContent = fmtVdiv(+(o.value * p).toPrecision(3)); }
   }
-  for (const [id, val] of [["tdiv", st.tdiv_s]].concat(chans.map((ch) => ["vdiv" + ch, st["vdiv" + ch]]))) {
+  // the control is the setting: stopped, or on a slow sweep, the picture shown
+  // still has the time/div it was taken at (tdiv_s, the plot's)
+  for (const [id, val] of [["tdiv", st.tdiv_set_s || st.tdiv_s]].concat(chans.map((ch) => ["vdiv" + ch, st["vdiv" + ch]]))) {
     const el = $(id);
-    if (val && document.activeElement !== el && !(el._userAt && performance.now() - el._userAt < 1500))
+    if (val && !held(el))
       for (const o of el.options) if (Math.abs(+o.value - val) <= val * 1e-6) { o.selected = true; break; }
   }
   // a channel switched on or off at the scope (its key, SCPI, another page)
@@ -472,10 +478,10 @@ function updateStatusLine() {
   // this page's own SOUND tab the holder is this page.
   const heldTxt = st.sound_held && !(typeof ws !== "undefined" && ws.cur === "sound") ? ' · <b style="color:var(--stale,#e66)">⚠ ' + escHTML(st.sound_held) + "</b>" : "";
   const html =
-    "<b>" + fmtTdiv(b) + "/div</b>" + zoomTxt + " · " + st.band + " · " + st.fps.toFixed(0) + " fps · seq <b>" + st.seq + "</b>" +
+    "<b>" + fmtTdiv(b) + "/div</b>" + zoomTxt + " · " + escHTML(st.band) + " · " + st.fps.toFixed(0) + " fps · seq <b>" + st.seq + "</b>" +
     " · cols " + reqCols + (st.mmap_drain ? "" : " (ioctl)") + (st.dead_runs ? " · DEAD " + st.dead_runs : "") +
     degradedTxt + adcTxt + heldTxt +
-    " · cal:" + (st.cal_source || "?") + " · " + st.version;
+    " · cal:" + escHTML(st.cal_source || "?") + " · " + escHTML(st.version);
   if (html !== lastLineHTML) { lastLineHTML = html; $("line").innerHTML = html; }
   const aria = "oscilloscope — trigger " + trigState() + ", " + fmtTdiv(b) + "/div";
   if (aria !== lastAria) { lastAria = aria; $("scope").setAttribute("aria-label", aria); }
@@ -533,7 +539,7 @@ function updateAcqN() {
     const hz=500e6/2**log,o=document.createElement("option");o.value=hz;o.textContent=hz.toLocaleString(undefined,{maximumFractionDigits:6})+" S/s";rate.appendChild(o);
   }
   $("precisionRateLabel").hidden = +$("acq").value !== 4;
-  if(document.activeElement!==rate) rate.value=(st && st.precision_rate_hz)||31250000;
+  if(!held(rate)) rate.value=(st && st.precision_rate_hz)||31250000;
 
   const m = +$("acq").value, row = $("acqnRow");
   const counted = acqCounted(m === 2 ? "eres" : "avgcount");
@@ -562,7 +568,7 @@ function updateAcqN() {
 function fillAcqN(opts, sel) {
   const n = $("acqn");
   if (n.dataset.opts !== opts.join()) { n.innerHTML = ""; for (const v of opts) { const o = document.createElement("option"); o.value = v; o.textContent = v; n.appendChild(o); } n.dataset.opts = opts.join(); }
-  if (document.activeElement !== n && sel) n.value = sel;
+  if (!held(n) && sel) n.value = sel;
 }
 
 // ---- view ----
@@ -663,7 +669,7 @@ async function pollFrameBin() {
   if (frozen || document.hidden) { pollIdleT = setTimeout(pollFrameBin, 90); return; } // idle tick; hidden tabs stop hitting the device
   const asked = performance.now();
   try {
-    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + viewParam() + frameWireQuery());
+    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + viewParam() + frameWireQuery(), within(FRAME_WAIT_MS));
     if (r.status === 409) { showSuperseded(); return; } // a newer browser claimed the device — stop loading it
     if (!r.ok) throw new Error("http " + r.status);
     const f = decodeFrameReply(await r.arrayBuffer());
@@ -714,18 +720,44 @@ async function fetchFftRaw() {
   try {
     fftLeased = true;
     const since = fftRaw && st && st.running ? "&since=" + fftRaw.seq : "";
-    const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since + frameWireQuery());
+    const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since + frameWireQuery(), within(FRAME_WAIT_MS));
     if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && f.c1 && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
   } catch (e) { /* transient — the next tick retries */ } finally { fftRawBusy = false; }
 }
 
+// The page's waits for a status and a frame (within): a scope whose power or
+// network went answers nothing at all, and a request without an end would hold
+// the polls, and the page's claim that the scope runs, for good.
+const STATUS_WAIT_MS = 8000;
+const FRAME_WAIT_MS = 12000;
+
+// readStatus reads the scope's status; an error reply is no status, whatever
+// its body holds.
+// TRLC-LINKS: REQ-DSO-303
+async function readStatus() {
+  const r = await fetch("/api/status", within(STATUS_WAIT_MS));
+  if (!r.ok) throw new Error("http " + r.status);
+  return r.json();
+}
+
 let pollTimer = 0, pollBusy = false, pollKick = false;
+let statusAt = 0; // when a status was last taken
+let statusAsked = 0; // when the status shown was asked for (Date.now)
 // TRLC-LINKS: REQ-DSO-023
 async function pollStatus() {
   if (superseded) return; // taken over by another browser; stop loading the device
   clearTimeout(pollTimer);
   pollBusy = true; pollKick = false;
-  try { st = await (await fetch("/api/status")).json(); capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow(); }
+  const seq = setWrites.seq, asked = Date.now();
+  try {
+    const got = await readStatus();
+    // It may have left the scope before a setting sent meanwhile and would put
+    // the old value back until the next read: read again (at least every 5 s
+    // one is taken, whatever is being dragged).
+    if (seq !== setWrites.seq && st && performance.now() - statusAt < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
+    statusAt = performance.now(); statusAsked = asked;
+    st = got; capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
+  }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
   pollBusy = false;
   // While a SINGLE is armed or the device is loading, poll fast so the self-stop
@@ -736,13 +768,7 @@ async function pollStatus() {
 // sheetSet sets one of the scope's sheet rows, as the phone does, and polls
 // the status soon after.
 // TRLC-LINKS: REQ-DSO-211
-async function sheetSet(row, value) {
-  try {
-    const r = await (await fetch("/api/sheets/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row, value }) })).json();
-    kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
-    return r;
-  } catch (e) { return null; }
-}
+async function sheetSet(row, value) { return postOrdered("/api/sheets/set", "row " + row, { row, value }); }
 
 // pageStream asks the scope for its stream for this page, which then reads
 // it (on), or ends it: the scope ends a stream its page stopped reading.
@@ -810,7 +836,7 @@ async function sheetsFollow() {
   if (seq === undefined || seq === sheetsSeqSeen || sheetsBusy) return;
   sheetsBusy = true;
   try {
-    const m = await (await fetch("/api/sheets")).json();
+    const m = await (await fetch("/api/sheets", within(STATUS_WAIT_MS))).json();
     const rows = {};
     for (const t of m.Tabs || []) for (const r of t.Rows || []) rows[r.ID] = r;
     for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
@@ -819,9 +845,14 @@ async function sheetsFollow() {
     if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
     const peaks = rows["view.peaks"];
     if (peaks && peaks.Value !== undefined && typeof pkCountFollow === "function") pkCountFollow(+peaks.Value); // SPECTRUM's peak count
+    const win = rows["view.fft_window"];
+    if (win && win.Value !== undefined && typeof fftWinFollow === "function") fftWinFollow(+win.Value); // the spectra's window
     const clock = rows["bus.spi_clock"];
     if (clock && typeof stShowClock === "function") stShowClock(+clock.Value || 0, clock.Text); // MHz in the field, Auto's rate as its placeholder
-    sheetsSeqSeen = seq;
+    // a control the user has hold of kept its own value: asked for again, or a
+    // change made on the scope just after one made here never showed
+    const ids = SHEET_FOLLOW.concat(SKINROWS).map(([id]) => id).concat("pkCh", "fftN", "fftWin");
+    if (!ids.some((id) => $(id) && held($(id)))) sheetsSeqSeen = seq;
   } catch (e) { /* the next status poll tries again */ } finally { sheetsBusy = false; }
 }
 
@@ -837,10 +868,58 @@ function kickStatus() {
 // ---- controls ----
 // TRLC-LINKS: REQ-DSO-023
 async function send(control, value) {
-  if (autosetBusy && !await autosetDone) return { ok: false };
-  try { const r = await (await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ control, value }) })).json(); kickStatus(); return r; }
-  catch (e) { return { ok: false }; }
+  if (autosetBusy && !await autosetDone) return { ok: false, err: AUTOSET_FAILED };
+  return postSet({ control, value });
 }
+// postSet posts one /api/set body, in order with the control's others.
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
+function postSet(body) { return postOrdered("/api/set", body.control + "/" + (body.ch || 0), body); }
+// postOrdered posts body to url. One write of a setting (key) is on its way at
+// a time: requests sent together may reach the scope in any order, and an early
+// one arriving last would undo the newest. A newer value waits for the answer,
+// and only the newest waiting one is sent.
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
+function postOrdered(url, key, body) {
+  const w = setWrites.get(key);
+  if (!w) return postNow(url, key, body);
+  w.body = body;
+  if (!w.next) w.next = w.now.then(() => {
+    if (typeof shell === "undefined" || !shell.stale) return postNow(url, key, w.body);
+    setWrites.delete(key);
+    return { ok: false, stale: true }; // the scope was lost meanwhile: nothing is sent when it is back
+  });
+  return w.next;
+}
+const setWrites = new Map();
+setWrites.seq = 0; // counts the settings sent and answered
+// within gives a request an end after ms.
+// TRLC-LINKS: REQ-DSO-303
+function within(ms) {
+  if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) return { signal: AbortSignal.timeout(ms) };
+  if (typeof AbortController === "undefined") return {};
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return { signal: c.signal };
+}
+const WRITE_WAIT_MS = 20000;
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
+function postNow(url, key, body) {
+  const w = { now: null, next: null, body: null };
+  setWrites.set(key, w);
+  setWrites.seq++;
+  w.now = (async () => {
+    let r;
+    try {
+      r = await (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...within(WRITE_WAIT_MS) })).json();
+      kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
+    } catch (e) { r = { ok: false }; }
+    setWrites.seq++;
+    if (!w.next) setWrites.delete(key);
+    return r;
+  })();
+  return w.now;
+}
+const AUTOSET_FAILED = "Not sent: the Autoset before it did not finish.";
 // AUTOSET_WAIT_MS bounds the page's wait for the scope's AUTO, as the phone's
 // (AUTOSET_MS): AUTO in BUS on a packet-image bus loads two FPGA images and
 // runs 11 to 14 s (ARINC 429), close to the 15 s the page waited.
@@ -852,7 +931,7 @@ const AUTOSET_WAIT_MS = 30000;
 async function autoset(forWs) {
   if (autosetBusy) return;
   autosetBusy = true;
-  let finishAutoset, completed = false;
+  let finishAutoset, completed = false, why = "no answer from the scope";
   autosetDone = new Promise(resolve => { finishAutoset = resolve; });
   const btn = $("autoset"); btn.classList.add("on");
   try {
@@ -861,7 +940,7 @@ async function autoset(forWs) {
     // sweep's end is named by AutosetDone moving on.
     let doneBefore = 0, noticeBefore = "";
     try {
-      const p = (await (await fetch("/api/status")).json()).panel || {};
+      const p = (await readStatus()).panel || {};
       doneBefore = p.AutosetDone || 0;
       noticeBefore = p.Notice || "";
     } catch (e) { return; }
@@ -869,8 +948,9 @@ async function autoset(forWs) {
     // framed for the workspace this page shows, whichever the LCD shows
     if (typeof forWs !== "string") forWs = typeof ws !== "undefined" ? ws.cur : "";
     try {
-      const response = await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ button: "auto", for: forWs }) });
-      if (!response.ok || !(await response.json()).ok) return;
+      const response = await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ button: "auto", for: forWs }), ...within(WRITE_WAIT_MS) });
+      const got = response.ok ? await response.json() : { err: "the scope answered " + response.status };
+      if (!got.ok) { why = got.err || got.error || "the scope did not take it"; return; }
     }
     catch (e) { return; }
     // Stable frequency can be a stale frame while the device is still
@@ -879,7 +959,7 @@ async function autoset(forWs) {
     let sawBusy = false;
     while (Date.now() - t0 < AUTOSET_WAIT_MS) {
       await new Promise(resolve => setTimeout(resolve, 100));
-      const status = await (await fetch("/api/status")).json();
+      const status = await readStatus();
       if (status.panel && status.panel.AutosetBusy) sawBusy = true;
       else if (sawBusy || (status.panel && (status.panel.AutosetDone || 0) !== doneBefore)) {
         st = status;
@@ -887,7 +967,7 @@ async function autoset(forWs) {
         break;
       }
     }
-    if (!completed) return;
+    if (!completed) { why = "the scope is still busy after " + AUTOSET_WAIT_MS / 1000 + " s"; return; }
     goHome();
     applyStatus();
     // what the scope's AUTO did, as its notice says ("AUTO: 2 cycles, C1 500mV/div");
@@ -901,5 +981,6 @@ async function autoset(forWs) {
     autosetBusy = false;
     finishAutoset(completed);
     $("autoset").classList.remove("on");
+    if (!completed && typeof toast === "function") toast("Autoset did not finish: " + why, "warn");
   }
 }

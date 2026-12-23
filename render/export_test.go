@@ -9,6 +9,7 @@ import (
 
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // The internals the external tests and benchmarks drive with the golden
@@ -35,14 +36,17 @@ func init() {
 	ColC1, ColOK = colC1, colOK
 }
 
+// Night puts the package's colours in Night and its text in the standard
+// typeface for a test that reads them before it draws, or draws below Render:
+// both stay as the last drawn picture had them. No test here runs parallel.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-324
+func Night() {
+	useSkin(&wsview.Layout{})
+	skin.RUnlock()
+}
+
 // ShellRailW is the key column's width.
 const ShellRailW = shRailW
-
-// RailTag draws tag at row y of the key column, as the workspaces' are.
-// TRLC-LINKS: REQ-DSO-334
-func RailTag(sf *Image565, y int, tag string) {
-	UITextMid(sf, sf.w-shRailW/2, y, tag, cRailFg, fAxis)
-}
 
 // PlainToken is a token's colour in the skin set.
 // TRLC-LINKS: REQ-DSO-322

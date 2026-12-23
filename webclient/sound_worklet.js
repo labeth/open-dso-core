@@ -19,6 +19,8 @@ const SW_TARGET_STEP = 40; // ms the jitter buffer's target grows at an underrun
 const SW_TARGET_MAX = 400; // ms
 const SW_CALM = 20; // seconds of clean play before the target steps back
 const SW_LOW = 25; // ms left in the buffer that count as nearly dry
+const SW_EXCESS = 150; // ms above the target that, never used in SW_STANDING, are only delay
+const SW_STANDING = 2; // seconds
 
 // TRLC-LINKS: REQ-DSO-265
 class SoundPlayerCore {
@@ -53,6 +55,8 @@ class SoundPlayerCore {
     this.under = 0;
     this.over = 0;
     this.quiet = 0;
+    this.low = Infinity; // the least fill since lowAt (samples)
+    this.lowAt = -1; // seconds, -1 before the first block
     this.lastReport = -1;
   }
 
@@ -85,11 +89,11 @@ class SoundPlayerCore {
   render(oL, oR, now) {
     const sampleRate = this.rate;
     const n = oL.length;
-    const fill = this.w - this.r;
+    let fill = this.w - this.r;
     const targetS = this.target / 1000 * this.srcRate;
     if (!this.primed) {
       oL.fill(0); if (oR !== oL) oR.fill(0);
-      if (fill >= targetS) { this.primed = true; this.fade = 0; }
+      if (fill >= targetS) { this.primed = true; this.fade = 0; this.low = Infinity; this.lowAt = now; }
       this.report(fill, now);
       return;
     }
@@ -98,6 +102,21 @@ class SoundPlayerCore {
     if (fill < SW_LOW / 1000 * this.srcRate && now - this.calm > 1 && this.target < SW_TARGET_MAX) {
       this.target = Math.min(SW_TARGET_MAX, this.target + SW_TARGET_STEP);
       this.calm = now;
+    }
+    // A stall of the output leaves its length queued, and the rate below would
+    // take minutes to play it off: what stayed above the target all through
+    // SW_STANDING is dropped, with a fade.
+    this.low = Math.min(this.low, fill);
+    if (this.lowAt < 0) this.lowAt = now;
+    if (now - this.lowAt >= SW_STANDING) {
+      if (this.low > targetS + SW_EXCESS / 1000 * this.srcRate) {
+        this.r += this.low - targetS;
+        fill -= this.low - targetS;
+        this.fade = 0;
+        this.over++;
+      }
+      this.low = Infinity;
+      this.lowAt = now;
     }
     // The rate follows the fill: half a percent at most, slowly.
     const err = (fill - targetS) / targetS;

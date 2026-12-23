@@ -37,6 +37,9 @@ func HDRandomHands(t *testing.T, c *Controller, f *sample.Frame, seed uint64, n 
 	c.lastInput, c.wakeUntil = time.Time{}, time.Time{} // of a clock that ran ahead of this one
 	c.setups = nil                                      // no file is written
 	c.hardcopy = nil
+	c.jobs.mu.Lock()
+	c.jobs.ended = false // the program's loops are over, its jobs are the hand's again
+	c.jobs.mu.Unlock()
 	h, err := c.EnableHD(HDOptions{})
 	if err != nil {
 		t.Fatal(err)

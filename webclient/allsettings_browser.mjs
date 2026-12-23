@@ -47,15 +47,17 @@ run(async (t) => {
     for (const width of [1600, 1500, 1440, 1400, 1320]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.waitForTimeout(120);
-      const over = await page.evaluate(() => {
+      const over = await page.evaluate((apart) => {
         const end = document.getElementById("strip").getBoundingClientRect();
         const out = [...document.querySelectorAll("#strip button, #strip select, #strip input")].filter((e) => {
           const b = e.getBoundingClientRect();
           return b.width > 0 && (b.right > end.right + 1 || b.left < end.left - 1 || b.bottom > end.bottom + 1);
         }).map((e) => e.id || e.textContent);
+        const l = document.getElementById("lvlIn"), was = l.value; // the level with its unit
+        l.value = "-3.29 mV"; if (!apart && l.scrollWidth > l.clientWidth) out.push("the level's unit is cut"); l.value = was;
         if (document.body.scrollWidth > window.innerWidth + 1) out.push("the page scrolls to " + document.body.scrollWidth);
         return out;
-      });
+      }, em);
       t.ok(over.length === 0, `${width} px, letters ${em} em apart: the strip fits` + (over.length ? " — " + over.join(", ") : ""));
     }
     await wide.evaluate((e) => e.remove());
@@ -81,11 +83,20 @@ run(async (t) => {
 
   // ---- every arrow shows its control -----------------------------------------------
   const bad = [];
-  for (const id of entries) {
-    await page.evaluate(() => { const tt = document.getElementById("toast"); tt.hidden = true; tt.textContent = ""; });
-    const go = page.locator(`#allList .ar[data-entry="${id}"] .go`);
-    await go.scrollIntoViewIfNeeded();
-    await go.click();
+  for (const [n, id] of entries.entries()) {
+    console.log(`..  - arrow ${n + 1} of ${entries.length}: ${id}`); // a control that hangs the page is named by the last line
+    // in one step in the page, 211 times: a click from here waits for several
+    // frames, which took a busy host half an hour. The arrow has to be where a
+    // pointer reaches it, as for a click from here.
+    const hit = await page.evaluate((i) => {
+      const tt = document.getElementById("toast"); tt.hidden = true; tt.textContent = "";
+      const go = document.querySelector(`#allList .ar[data-entry="${i}"] .go`);
+      go.scrollIntoView({ block: "center" });
+      const b = go.getBoundingClientRect(), at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      go.click();
+      return go.contains(at) ? "" : (at && (at.id || at.className)) || "nothing";
+    }, id);
+    if (hit) bad.push(`${id} (its arrow is under ${hit})`);
     await page.waitForTimeout(40);
     const r = await page.evaluate((i) => {
       const el = (i === "ttype" && document.getElementById("trigType")) || document.getElementById(i), a = document.activeElement, tt = document.getElementById("toast");
@@ -98,6 +109,14 @@ run(async (t) => {
       bad.push(`${id} (shown ${r.vis}, focused ${r.focused}${r.said ? ', said "' + r.said + '"' : ""})`);
   }
   t.ok(bad.length === 0, `every row's arrow shows its control or says when it shows (${entries.length} rows)` + (bad.length ? " — " + bad.join("; ") : ""));
+  // SOUND shows one readout at a time: the arrow opens the one with the control
+  for (const [id, read] of [["sndVTake", "voct"], ["sndDriftClear", "drift"], ["sndArm", "adsr"]]) {
+    const got = await page.evaluate((i) => {
+      document.querySelector(`#allList .ar[data-entry="${i}"] .go`).click();
+      return { shown: document.getElementById(i).getClientRects().length > 0, read: document.getElementById("sndRead").value };
+    }, id);
+    t.ok(got.shown && got.read === read, `the arrow to ${id} opens the ${read} readout (${JSON.stringify(got)})`);
+  }
   // a control shown only under a protocol says so
   await page.locator('#allList .ar[data-entry="decScl"] .go').click();
   t.ok(/I²C SCL channel shows with I²C decoding/.test(await po.text("toast")), "an I²C role's arrow says it shows with I²C decoding");

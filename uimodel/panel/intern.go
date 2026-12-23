@@ -6,6 +6,8 @@ import (
 	"math"
 	"strconv"
 	"sync"
+
+	"github.com/labeth/open-dso-core/uimodel"
 )
 
 // The panes' texts are made anew at every display tick, nearly always the
@@ -99,11 +101,11 @@ func itoa2(n int) string {
 	return itoa(n)
 }
 
-// fixed is v with dec decimals ("%.1f").
+// fixed is v with dec decimals ("%.1f"), never "-0.0".
 // TRLC-LINKS: REQ-DSO-211
 func fixed(v float64, dec int) string {
 	var buf [32]byte
-	return intern(strconv.AppendFloat(buf[:0], v, 'f', dec, 64))
+	return intern(strconv.AppendFloat(buf[:0], uimodel.ZeroAt(v, dec), 'f', dec, 64))
 }
 
 // halfUnit is half a unit of the sig'th significant figure of 1:

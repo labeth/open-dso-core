@@ -11,6 +11,7 @@ import (
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -22,10 +23,10 @@ import (
 // ---- BUS: the picker, the eye, the transcript ----
 
 // drawShellTokens draws picker bytes between x and xr around the current
-// one: it filled, the next three (the bytes the F-keys would add)
+// one: it filled, the others of the n picked (what F5 triggers on)
 // underlined, a bar before each message.
 // TRLC-LINKS: REQ-DSO-214
-func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur int) {
+func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur, n int) {
 	const cell = 32 // a byte's cell: "ERR" and its gap
 	per := max((xr-x-24)/cell, 1)
 	i0 := clampI(cur-3, 0, max(0, len(toks)-per))
@@ -46,7 +47,7 @@ func drawShellTokens(sf Canvas, x, xr, y int, toks []wsview.PickTok, cur int) {
 		case i == cur:
 			fillRect(sf, x+1, y, cell-3, 22, cAccent)
 			c = cAccentInk
-		case i > cur && i < cur+4:
+		case i > cur && i < cur+n:
 			fillRect(sf, x+4, y+19, cell-9, 2, cPickEdge)
 		}
 		UITextMid(sf, x+cell/2, textY(fMonoB, y, 22), t.Text, c, fMonoB)
@@ -64,7 +65,7 @@ func drawShellPicker(sf Canvas, pk *wsview.Picker, g shellGeo) {
 	now := shText(pk.Now)
 	w := min(UIWidth(now, fSansB), g.wsW/3)
 	UITextRight(sf, g.wsW-14, textY(fSansB, g.paneT+8, 22), fitText(now, w, fSansB), cTrig, fSansB)
-	drawShellTokens(sf, 0, g.wsW-14-w-12, g.paneT+8, pk.Toks, pk.Cur)
+	drawShellTokens(sf, 0, g.wsW-14-w-12, g.paneT+8, pk.Toks, pk.Cur, pk.Count)
 	if len(pk.Lines) > 0 { // what the marks mean; the keys and knobs are named beside and under
 		UIText(sf, 14, g.paneT+38, fitText(shText(pk.Lines[0].Text), g.wsW-28, fSans), cDim, fSans)
 	}
@@ -240,7 +241,11 @@ func drawShellStream(sf Canvas, hud HUD, g shellGeo) {
 	hline(sf, 6, g.wsW-8, y+17, cEdge)
 	y += 20
 	if len(pg.Lines) == 0 && v.State != streamwire.Failed {
-		UIText(sf, 9, y+2, "No bytes yet", cDim, fSans)
+		msg := "No bytes yet"
+		if v.Note != "" && v.State == streamwire.Streaming {
+			msg = v.Note
+		}
+		UIText(sf, 9, y+2, fitText(msg, g.wsW-18, fSans), cDim, fSans)
 	}
 	const lineH = 14
 	for i, l := range pg.Lines {
@@ -267,11 +272,33 @@ func drawShellStream(sf Canvas, hud HUD, g shellGeo) {
 	b = appendInt(b, pg.Total)
 	switch last := pg.Top + len(pg.Lines); {
 	case v.State == streamwire.Streaming && last < pg.Total: // scrolled back: held there
-		b = append(b, " · push Position to follow the newest"...)
+		b = append(b, " · push Adjust to follow the newest"...)
 	case v.State != streamwire.Streaming && v.State != streamwire.Failed:
-		b = append(b, " · Position scrolls · Zoom shows the wave · Run/Stop streams again"...)
+		b = append(b, " · Adjust, pushed, scrolls · Zoom shows the wave · Run/Stop streams again"...)
 	}
 	UIText(sf, 9, g.cvB-17, fitText(bstr(b), g.wsW-18, fSans), cDim, fSans)
+}
+
+// drawShellStreamStrip draws the transcript's lines around the stop over the
+// record's waveform, the stop's lit, and the knob that opens the list. The
+// counts are in the pane.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func drawShellStreamStrip(sf Canvas, p plotArea, pg *streamwire.Page) {
+	const lineH, zoom = 14, "Zoom shows the list"
+	fillRect(sf, 0, p.y0+14, p.w, 20+lineH*len(pg.Lines)+3, cPlot)
+	y := p.y0 + 16
+	xr := UITextRight(sf, p.w-8, y, zoom, cDim, fSans)
+	UIText(sf, 9, y, fitText(pg.Header, xr-20, fMono), cDim, fMono)
+	y += 18
+	for i, l := range pg.Lines {
+		c := cFg
+		if pg.Top+i == pg.TriggerLine {
+			fillRect(sf, 6, y, p.w-14, lineH, cPickBg)
+			c = cPickFg
+		}
+		UIText(sf, 9, y-1, fitText(l, p.w-18, fMono), c, fMono)
+		y += lineH
+	}
 }
 
 // drawShellMatch draws the match editor between the head and the tool row,
@@ -575,7 +602,7 @@ func drawShellBode(sf, pw Canvas, hud HUD, g shellGeo) {
 	xOf := func(f float64) int {
 		return clampI(int((math.Log10(max(f, f0))-lf0)/span*float64(w-1)), 0, w-1)
 	}
-	const gap = 16
+	const gap = 26 // the phase's name has it to itself, clear of both axes' end numbers
 	gh := (g.gh - gap) * 56 / 100
 	py := gh + gap
 	ph := g.gh - py
@@ -622,7 +649,7 @@ func drawShellBode(sf, pw Canvas, hud HUD, g shellGeo) {
 	axis(gLo, gHi, gridStep(gLo, gHi, []float64{1, 2, 5, 10, 20, 50}), gy, cAxisC1)
 	axis(pLo, pHi, gridStep(pLo, pHi, []float64{15, 30, 45, 90, 180}), py2, cAxisC2)
 	UIText(sf, g.gx, g.cvT+2, "Gain · dB", chanColor(0), fAxis)
-	UIText(sf, g.gx, g.gy+gh, "Phase · °", chanColor(1), fAxis)
+	UIText(sf, g.gx+4, g.gy+gh+(gap-16)/2, "Phase · °", chanColor(1), fAxis)
 	ax, ay, ap := 0, 0, 0
 	for i := range n {
 		x, y, q := xOf(hud.BodeFreq[i]), gy(hud.BodeGain[i]), py2(hud.BodePhase[i])
@@ -657,7 +684,7 @@ func drawShellSound(sf Canvas, s *wsview.SoundPane, g shellGeo) {
 		for i, l := range lines[:n] {
 			UIText(sf, 14, y+24+18*i, l, cDim, fSans)
 		}
-		UIText(sf, 14, y+30+18*n, "The FFT, the spectrogram and Bode work on this scope: press F3.", cDim, fSans)
+		UIText(sf, 14, y+30+18*n, fitText(shText(s.Tip), g.wsW-28, fSans), cDim, fSans)
 		return
 	}
 	top, bottom := g.paneT+6, g.paneB-6
@@ -712,12 +739,13 @@ func drawShellTuner(sf Canvas, s *wsview.SoundPane, x0, w, top, bottom int) {
 	var buf [24]byte
 	if s.HasPitch {
 		b := buf[:0]
-		if s.Cents >= 0 {
+		cents := uimodel.ZeroAt(s.Cents, 1)
+		if cents >= 0 {
 			b = append(b, '+')
 		} else {
 			b = append(b, "−"...)
 		}
-		b = append(strconv.AppendFloat(b, math.Abs(s.Cents), 'f', 1, 64), " cent"...)
+		b = append(strconv.AppendFloat(b, math.Abs(cents), 'f', 1, 64), " cent"...)
 		UITextRight(sf, xr, top+17, bstr(b), c, fMonoB)
 	} else {
 		UITextRight(sf, xr, top+17, "— cent", cDim, fMonoB)

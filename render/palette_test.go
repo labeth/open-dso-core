@@ -14,6 +14,7 @@ import (
 // value cannot drift from the design unnoticed.
 // TRLC-LINKS: REQ-DSO-021
 func TestPaletteMatchesTokens(t *testing.T) {
+	Night()
 	for name, c := range map[string]struct {
 		got     Color
 		r, g, b uint8

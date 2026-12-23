@@ -31,6 +31,7 @@ func TestSpectrumJSParity(t *testing.T) {
 		Nyq     float64   `json:"nyq"`
 		Band    float64   `json:"band"`
 		MaxN    int       `json:"maxN"`
+		Win     Window    `json:"win"`
 		f       *sample.Frame
 	}
 	square := func(n int, period, phase float64) []uint8 {
@@ -59,6 +60,14 @@ func TestSpectrumJSParity(t *testing.T) {
 	add("long record (100000)", square(100000, 2000, 11), 2e-9, 0)
 	add("band above Nyquist", square(4096, 64, 0), 32e-9, 1e9)
 	add("too short", square(10, 4, 0), 2e-9, 0)
+	for _, v := range vs[:3] { // and through the scope's other windows
+		for _, w := range []Window{FlatTop, Rectangular} {
+			v.Win = w
+			v.f = &sample.Frame{SampleS: v.f.SampleS, Seq: uint64(len(vs) + 1), Cond: v.f.Cond, Traces: v.f.Traces}
+			v.Name += ", " + w.Name()
+			vs = append(vs, v)
+		}
+	}
 
 	dir := t.TempDir()
 	blob, err := json.Marshal(vs)
@@ -82,6 +91,7 @@ func TestSpectrumJSParity(t *testing.T) {
 		Fs     float64   `json:"fs"`
 		Points int       `json:"points"`
 		Peak   float64   `json:"peak"`
+		RBW    float64   `json:"rbw"`
 		Mags   []float64 `json:"mags"`
 	}
 	if err := json.Unmarshal(out, &web); err != nil {
@@ -90,8 +100,10 @@ func TestSpectrumJSParity(t *testing.T) {
 	if len(web) != len(vs) {
 		t.Fatalf("peaks.js answered %d of %d records", len(web), len(vs))
 	}
+	defer SetSpectrumWindow(Hann)
 	for i, v := range vs {
 		js := web[i]
+		SetSpectrumWindow(v.Win)
 		sp, ok := Spectrum(v.f, 0, v.f.SampleS)
 		if !ok {
 			if js.Half != 0 {
@@ -100,9 +112,9 @@ func TestSpectrumJSParity(t *testing.T) {
 			continue
 		}
 		rel := func(a, b float64) bool { return math.Abs(a-b) <= 1e-9*math.Max(math.Abs(a), math.Abs(b)) }
-		if len(sp.Mags) != js.Half || sp.N != js.Points || !rel(sp.SpanHz, js.Nyq) || !rel(2*sp.EffNyq, js.Fs) || !rel(sp.Peak, js.Peak) {
-			t.Errorf("%s: LCD %d bins of %d, span %g, fs %g, peak %g; web %d of %d, %g, %g, %g", v.Name,
-				len(sp.Mags), sp.N, sp.SpanHz, 2*sp.EffNyq, sp.Peak, js.Half, js.Points, js.Nyq, js.Fs, js.Peak)
+		if len(sp.Mags) != js.Half || sp.N != js.Points || !rel(sp.SpanHz, js.Nyq) || !rel(2*sp.EffNyq, js.Fs) || !rel(sp.Peak, js.Peak) || !rel(sp.RBWHz, js.RBW) {
+			t.Errorf("%s: LCD %d bins of %d, span %g, fs %g, peak %g, RBW %g; web %d of %d, %g, %g, %g, %g", v.Name,
+				len(sp.Mags), sp.N, sp.SpanHz, 2*sp.EffNyq, sp.Peak, sp.RBWHz, js.Half, js.Points, js.Nyq, js.Fs, js.Peak, js.RBW)
 			continue
 		}
 		for k, m := range sp.Mags {

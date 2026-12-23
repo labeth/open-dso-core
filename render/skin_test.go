@@ -149,6 +149,7 @@ func TestSkinsOfTheOtherLayouts(t *testing.T) {
 // middle of a change) each hold one skin.
 // TRLC-LINKS: REQ-DSO-322
 func TestSkinsAtOnce(t *testing.T) {
+	render.ResetShellHold()
 	live := rendertest.ShellScenes()[0]
 	draw := func(n int) []byte {
 		hud := live.HUD
@@ -208,6 +209,7 @@ func (w *sweeper) asStandard(state string, f *sample.Frame, hud render.HUD, runs
 		w.std = render.NewImage565(w.m)
 	}
 	hud.UI.Layout.Typeface = 0
+	render.ResetShellHold()
 	want := render.RecordTexts(w.std, func() { render.Render(w.std, f, hud, true) })
 	for k := range min(len(runs), len(want)) {
 		if a, b := runs[k], want[k]; a.S != b.S && !liveReading(a.S, b.S) || a.F != b.F || a.Y-b.Y >= 3 || b.Y-a.Y >= 3 {
@@ -254,7 +256,7 @@ func TestSweepTypefaces(t *testing.T) {
 // name theirs.
 // TRLC-LINKS: REQ-DSO-324
 func TestNoTypefaceShoutsItsLabels(t *testing.T) {
-	keep := map[string]bool{"UART": true, "SCP": true, "BUS": true, "FFT": true, "MEA": true, "CMP": true, "CH1": true, "CH2": true, "TIE": true, "SAMPLES/UI": true}
+	keep := map[string]bool{"UART": true, "FFT": true, "CH1": true, "CH2": true, "TIE": true, "SAMPLES/UI": true}
 	for face := range design.Typefaces {
 		for _, s := range rendertest.ShellScenes() {
 			s.HUD.UI.Layout.Typeface = face

@@ -56,7 +56,9 @@ assert.equal(paramsContext.stParams().chB,1);
   els.stRW.value='2';
   const sent=[];let tick,release;
   // TRLC-LINKS: REQ-DSO-206
-  const c={$:id=>els[id],dcfg:{proto:'uart',bits:8,baud:115200,auto:true},st:{serial_mode:0},document:{activeElement:null},
+  const c={$:id=>els[id],dcfg:{proto:'uart',bits:8,baud:115200,auto:true},st:{serial_mode:0},statusAsked:0,STATUS_WAIT_MS:1,
+    // TRLC-LINKS: REQ-DSO-206
+    within:()=>({}),document:{activeElement:null},
     // TRLC-LINKS: REQ-DSO-206
     send:async(control,value)=>{sent.push([control,value]);return {ok:true};},
     // TRLC-LINKS: REQ-DSO-206
@@ -80,7 +82,39 @@ assert.equal(paramsContext.stParams().chB,1);
       // TRLC-LINKS: REQ-DSO-206
       json:async()=>({ok:true})});
   });
-  const arming=els.stArm.onclick();c.dcfg.proto='off';c.stOnDecodeChange();release();await arming;
+  const arming=els.stArm.onclick();for(let i=0;i<50&&!release;i++)await new Promise(r=>setTimeout(r,5));c.dcfg.proto='off';c.stOnDecodeChange();release();await arming;
   assert.deepEqual(sent.at(-1),['serialmode',0],'an in-flight config must not rearm after Decode Off');
+
+  // An arm that gets no answer, cancelled meanwhile: the disarm follows, and the
+  // arm that reaches the scope after it is taken back once; a different match
+  // armed there is not.
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
+  const scope={params:{}};let answer;
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
+  const reply=async()=>({ok:true,params:scope.params});
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
+  c.fetch=async(url,o)=>{if(o&&o.method==='POST')scope.params=JSON.parse(o.body);return {ok:true,json:reply};};
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
+  c.send=(control,value)=>{sent.push([control,value]);return value?new Promise(r=>{answer=r;}):(c.st.serial_mode=0,Promise.resolve({ok:true}));};
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-302
+  const settle=()=>new Promise(r=>setTimeout(r,5));
+  for (const other of [false,true]) {
+    c.dcfg.proto='uart';c.st.serial_mode=0;sent.length=0;els.stBytes.value='55';els.stBytes.onchange();
+    const arm=els.stArm.onclick();
+    for(let i=0;i<50&&!sent.length;i++)await settle();
+    assert.deepEqual(sent,[['serialmode',1]]);
+    els.stArm.onclick();
+    answer({ok:false}); // nothing came: the request's time ran out
+    await arm;
+    assert.deepEqual(sent,[['serialmode',1],['serialmode',0]],'the cancel is sent though the arm got no answer');
+    assert.ok(!els.stArm.classList.contains('on'));
+    if(other)scope.params={...scope.params,bytes:[0x66]};
+    c.st.serial_mode=1;c.statusAsked=Date.now()+5000;tick();await settle();tick();await settle();
+    assert.equal(sent.length,other?2:3,other?'a trigger armed elsewhere stays':'the late arm is taken back');
+    assert.equal(els.stArm.classList.contains('on'),other,'the page shows what the scope has');
+    c.st.serial_mode=0;tick();await settle();c.st.serial_mode=1;tick();await settle();
+    assert.equal(sent.length,other?2:3,'once: the cancel is not sent again');
+    c.st.serial_mode=0;tick();await settle();
+  }
   console.log('serial mode race PASS');
 })().catch(e=>{console.error(e);process.exit(1)});

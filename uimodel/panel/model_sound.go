@@ -74,8 +74,8 @@ func soundRows() []*row {
 	ch := sndEnum("snd.ch", "Tuned channel", "The channel the tuner, the cycle trace, modulation and harmonics read (the VCO for V/oct, its CV on the other).",
 		chans, func(s SoundSettings) int { return s.Ch }, func(s *SoundSettings, v int) { s.Ch = v })
 	ch.opts = chanOpts
-	ch.hdr = "TUNER  (SPECTRUM: F3 again to SOUND)"
-	ch.knob = "In the SOUND view: push Position."
+	ch.hdr = "TUNER  (SPECTRUM: " + viewWay(wsview.Spectrum, viewName(viewSound)) + ")"
+	ch.knob = "In the SOUND view: F3 again, then F5."
 	a4 := numRow("snd.a4", "A4", "Hz", func(s *sv) float64 { return s.snd.A4 }, constLim(400, 480), constStep(1),
 		func(c *Controller, v float64) error {
 			c.snd.update(func(s *SoundSettings) { s.A4 = math.Round(v) })
@@ -141,7 +141,7 @@ func soundRows() []*row {
 		acts: func(*sv) []act {
 			return []act{
 				{id: "take", t: "Take", run: func(c *Controller) error { return c.snd.action("voct_capture") }},
-				{id: "undo", t: "Undo", run: func(c *Controller) error { return c.snd.action("voct_undo") }},
+				{id: "undo", t: labelUndo, run: func(c *Controller) error { return c.snd.action("voct_undo") }},
 				{id: actClear, t: labelClear, run: func(c *Controller) error { return c.snd.action("voct_clear") }},
 			}
 		},

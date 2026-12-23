@@ -167,9 +167,10 @@ func TestSoundView(t *testing.T) {
 	if r := c.SoundReport(false, false); len(r.VOct) != 1 || math.Abs(r.VOct[0].V-0.2) > 0.01 || math.Abs(Cents(r.VOct[0].Hz, f0)) > 1 {
 		t.Fatalf("V/oct %+v", r.VOct)
 	}
-	// Position: the cycles drawn; its push the tuned channel.
+	// Position: the cycles drawn; the view list's F5 the tuned channel.
 	turn(c, "horizpos", 1)
-	press(t, c, "horizpospush")
+	tapKey(c, KeyF3)
+	pickKey(t, c, "Tuner")
 	if s := c.SoundSettings(); s.Cycles != 4 || s.Ch != 1 {
 		t.Fatalf("settings %+v", s)
 	}

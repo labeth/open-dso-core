@@ -13,7 +13,9 @@ import (
 
 // Settings sheets (REQ-DSO-212): full screen, every option written out.
 // S/DIV turns the tab, Adjust moves the row, F1..F5 pick the highlighted
-// row's choices, Position changes the row directly and its push resets it.
+// row's choices, Position changes the row directly. The Adjust push edits the
+// row: Adjust then changes it, F1 cancels (the value it had comes back), F4
+// is its factory value and F5 is done.
 // Menu On/Off and the dedicated keys open and close them; the key that
 // opened a tab closes it. Actions run only from their labelled F-key.
 
@@ -106,7 +108,7 @@ func (c *Controller) closeSheetLocked() {
 func (c *Controller) openSheetLocked(ti int, via string) {
 	c.closePickLocked()
 	c.leaveModesLocked()
-	c.ui.posJob = false // Position is back on the trigger when the sheet closes
+	c.ui.adj2, c.ui.vlist = false, false // Adjust is back on its first job when the sheet closes
 	c.ui.open, c.ui.tab, c.ui.via = true, ti, via
 }
 
@@ -155,6 +157,9 @@ func (c *Controller) chanKey(ch int) {
 	if now := c.eng.Snapshot().TrigSource; now != src {
 		note += fmt.Sprintf(", trigger on C%d", now+1)
 	}
+	if why := c.hiddenUseNote(ch); why != "" && !on {
+		note += ", " + why
+	}
 	c.toast(note, 1500*time.Millisecond)
 }
 
@@ -188,9 +193,91 @@ func (c *Controller) sheetKeys(s *sv) (string, []fkey) {
 	r := curRow(u)
 	title := strings.ToUpper(r.label)
 	if u.edit {
-		title = "EDIT " + title
+		return "EDIT " + title, c.editKeys(s, r)
 	}
 	return title, c.rowKeys(s, r)
+}
+
+// openEdit begins editing row r, keeping its value for Cancel.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) openEdit(s *sv, r *row) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ui.edit, c.ui.digits = true, digitEdit{}
+	switch r.kind { //nolint:exhaustive // only these are edited
+	case wsview.Enum:
+		c.ui.editWas = float64(r.get(s))
+	case wsview.Number:
+		c.ui.editWas = r.val(s)
+		if r.byDigits() && s.frame {
+			c.ui.digits = newDigits(s, r, c.ui.editWas)
+		}
+	}
+}
+
+// endEdit ends editing the row.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) endEdit() {
+	c.mu.Lock()
+	c.ui.edit = false
+	c.mu.Unlock()
+}
+
+// editKeys are the F-keys while a row is edited: Cancel, a larger and a
+// finer digit of a number, its factory value, Done.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) editKeys(s *sv, r *row) []fkey {
+	was := s.ui.editWas
+	old := ""
+	if r.kind == wsview.Number {
+		old = r.format(s, was)
+	} else {
+		for _, o := range r.options(s) {
+			if o.v == int(was) {
+				old = o.t
+			}
+		}
+	}
+	cancel := func() error {
+		c.endEdit()
+		var err error
+		if r.kind == wsview.Number {
+			err = r.setNumber(c, c.snap(), was)
+		} else if r.get(c.snap()) != int(was) {
+			err = r.setEnum(c, c.snap(), int(was))
+		}
+		if err == nil {
+			c.toast("Cancelled: "+r.label+" as it was", noticeFor)
+		}
+		return err
+	}
+	out := []fkey{
+		{label: "Cancel", value: "back to " + old, run: cancel},
+		{},
+		{},
+		{},
+		{label: "Done", value: r.valueText(s), run: func() error { c.endEdit(); c.setAdjTarget(r); return nil }},
+	}
+	if d := digitsNow(s, r); d.on {
+		move := func(n int) func() error { return func() error { c.digitMove(n, false); return nil } }
+		if d.at < d.top {
+			out[1] = fkey{label: "Larger", value: "digit " + digitText(s, r, d.at+1), run: move(-1)}
+		}
+		if d.at > d.fine {
+			out[2] = fkey{label: "Finer", value: "digit " + digitText(s, r, d.at-1), run: move(1)}
+		}
+	}
+	if r.def != nil {
+		out[3] = fkey{label: "Default", value: "factory value", run: func() error {
+			if err := r.def(c); err != nil {
+				return err
+			}
+			c.setAdjTarget(r)
+			c.toast(r.label+": default", 900*time.Millisecond)
+			return nil
+		}}
+	}
+	return out
 }
 
 // rowKeys are a row's F-key choices: options, Down/Up and presets, actions,
@@ -229,23 +316,11 @@ func (c *Controller) rowKeys(s *sv, r *row) []fkey {
 				break
 			}
 			k := fkey{label: a.t, dim: a.dim, run: func() error { return a.run(c) }}
-			if r.kind == wsview.Slot {
-				used := s.slotUsed[r.slot]
-				switch a.id {
-				case "save":
-					k.value = "store here"
-					if used {
-						k.value = "overwrite"
-					}
-				case "recall":
-					k.value = "empty"
-					if used {
-						k.value = "restore"
-						if w := c.slotWorkspace(r.slot); w >= 0 {
-							k.value = "into " + wsview.Names[w]
-						}
-					}
-				}
+			switch {
+			case c.undoOn(a.undo):
+				k.label, k.value, k.dim = labelUndo, "as before", false
+			case r.kind == wsview.Slot:
+				k.value = c.slotKeyValue(a.id, r.slot, s.slotUsed[r.slot])
 			}
 			out = append(out, k)
 		}
@@ -267,14 +342,17 @@ func (c *Controller) rowKeys(s *sv, r *row) []fkey {
 func (c *Controller) sheetPressF(i int) {
 	s := c.snap()
 	_, keys := c.sheetKeys(s)
-	if i >= len(keys) {
+	if i >= len(keys) || keys[i].run == nil {
+		c.noKeyHere(i)
 		return
 	}
 	k := keys[i]
 	r := curRow(&s.ui)
+	if k.label != labelUndo && c.unusedRow(s, r) {
+		return
+	}
 	c.mu.Lock()
 	if s.ui.sub == subNone {
-		c.ui.edit = false
 		c.ui.flashRow, c.ui.flashI, c.ui.flashUntil = r.id, i, c.now().Add(350*time.Millisecond)
 	}
 	c.mu.Unlock()
@@ -293,14 +371,35 @@ func (c *Controller) sheetPressF(i int) {
 	}
 }
 
+// unusedRow answers a key or knob on row r, which the settings now leave
+// unused and the sheet draws dim: it changes nothing, and says what the row
+// needs, as the sheet's side does. A Source key changed the edge trigger's
+// channel behind a serial trigger, unseen until the type was set back.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-212
+func (c *Controller) unusedRow(s *sv, r *row) bool {
+	if s.ui.sub != subNone || r.early || r.relevant(s) || r.kind == wsview.Header {
+		return false
+	}
+	why := rowModel(s, r).Why
+	c.toast(join(r.label, " is not in use: needs ", choose(why == "", "another setting", why)), 2000*time.Millisecond)
+	return true
+}
+
+// noKeyHere says that F-key i has no choice beside it now: a press is never
+// left unanswered.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) noKeyHere(i int) {
+	c.toast(fmt.Sprintf("F%d has no choice here", i+1), 1000*time.Millisecond)
+}
+
 // setAdjTarget makes a number row SCOPE's Adjust target (the last value set).
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
 func (c *Controller) setAdjTarget(r *row) {
-	if r.kind != wsview.Number {
-		return
+	if r.kind != wsview.Number || c.texts().frame && (r.id == cursorRowID(0) || r.id == cursorRowID(1)) {
+		return // the cursors are Adjust's while they are on: they are no last value
 	}
 	c.mu.Lock()
-	c.ui.adj = r.id
+	c.ui.adj, c.ui.adjSetT = r.id, c.now()
 	c.mu.Unlock()
 }
 
@@ -327,9 +426,8 @@ func (c *Controller) sheetAdjust(dir, steps int) {
 	c.mu.Lock()
 	sub, edit := c.ui.sub, c.ui.edit
 	if sub == subNone && !edit {
-		n := len(tabRows(c.ui.tab, c.shape()))
-		c.ui.rowAt[c.ui.tab] = ((c.ui.rowAt[c.ui.tab]+dir*steps)%n + n) % n
 		c.mu.Unlock()
+		c.sheetRowMove(dir * steps)
 		return
 	}
 	c.mu.Unlock()
@@ -339,6 +437,14 @@ func (c *Controller) sheetAdjust(dir, steps int) {
 	case subPick:
 		c.pickMove(dir * steps)
 	default:
+		if s := c.snap(); s.ui.digits.on && s.ui.edit {
+			r := curRow(&s.ui)
+			if err := c.digitTurn(s, r, dir*max(steps, 1)); err != nil {
+				c.toast(err.Error(), 2000*time.Millisecond)
+			}
+			c.setAdjTarget(r)
+			return
+		}
 		c.sheetValueTurn(dir, steps)
 	}
 }
@@ -356,8 +462,34 @@ func (c *Controller) sheetPosition(dir, steps int) {
 	case subPick:
 		c.pickMove(dir * steps)
 	default:
+		if s := c.snap(); s.ui.edit && s.ui.digits.on { // along the digits: clockwise finer
+			c.digitMove(dir*steps, false)
+			return
+		}
 		c.sheetValueTurn(dir, steps)
 	}
+}
+
+// sheetRowMove moves the row cursor n rows on, round the ends, over the rows
+// that are not drawn.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) sheetRowMove(n int) {
+	s := c.snap()
+	rows := tabRows(s.ui.tab, s.shape())
+	at := clampInt(s.ui.rowAt[s.ui.tab], 0, len(rows)-1)
+	shown, k := make([]int, 0, len(rows)), 0
+	for i, r := range rows {
+		if i == at {
+			k = len(shown)
+		}
+		if i == at || !s.frame || !r.hidden(s) {
+			shown = append(shown, i)
+		}
+	}
+	m := len(shown)
+	c.mu.Lock()
+	c.ui.rowAt[s.ui.tab] = shown[((k+n)%m+m)%m]
+	c.mu.Unlock()
 }
 
 // sheetValueTurn steps the highlighted row: as many options on or back as
@@ -366,6 +498,9 @@ func (c *Controller) sheetPosition(dir, steps int) {
 func (c *Controller) sheetValueTurn(dir, steps int) {
 	s := c.snap()
 	r := curRow(&s.ui)
+	if c.unusedRow(s, r) {
+		return
+	}
 	var err error
 	switch r.kind { //nolint:exhaustive // default: every other row runs from its F-keys
 	case wsview.Enum:
@@ -404,50 +539,47 @@ func (c *Controller) sheetAdjustPush() {
 		c.matchTypeKey()
 		return
 	case subPick:
-		c.pickUseKey(1)
+		c.pickUseKey()
 		return
 	}
 	s := c.snap()
 	r := curRow(&s.ui)
+	if c.unusedRow(s, r) {
+		return
+	}
 	switch r.kind { //nolint:exhaustive // default: a value row toggles editing
 	case wsview.Action, wsview.Slot:
 		c.toast("Nothing to edit: run it with the F-key beside its name", 1500*time.Millisecond)
 	case wsview.Bytes:
 		c.openMatchSub()
 	default:
-		c.mu.Lock()
-		c.ui.edit = !c.ui.edit
-		c.mu.Unlock()
+		switch {
+		case s.ui.edit && s.ui.digits.on:
+			c.digitMove(1, true)
+			return
+		case s.ui.edit:
+			c.endEdit()
+			return
+		}
+		c.openEdit(s, r)
 	}
 }
 
-// sheetPositionPush is Position push (Zero) with a sheet open: the row back
-// to its factory value.
+// slotKeyValue is the small line under a setup slot's Save or Recall key:
+// what it does to a slot that is used or not.
 // TRLC-LINKS: REQ-DSO-212
-func (c *Controller) sheetPositionPush() {
-	c.mu.Lock()
-	sub := c.ui.sub
-	c.mu.Unlock()
-	switch sub {
-	case subMatch:
-		c.matchClear()
-		return
-	case subPick:
-		c.mu.Lock()
-		c.ui.pick.start = c.ui.pick.first
-		c.mu.Unlock()
-		return
+func (c *Controller) slotKeyValue(id string, slot int, used bool) string {
+	switch id {
+	case "save":
+		return choose(used, "overwrite", "store here")
+	case "recall":
+		if !used {
+			return "empty"
+		}
+		if w := c.slotWorkspace(slot); w >= 0 {
+			return "into " + wsview.Names[w]
+		}
+		return "restore"
 	}
-	s := c.snap()
-	r := curRow(&s.ui)
-	if r.def == nil {
-		c.toast("Nothing to reset on this row", 1000*time.Millisecond)
-		return
-	}
-	if err := r.def(c); err != nil {
-		c.toast(err.Error(), 2000*time.Millisecond)
-		return
-	}
-	c.setAdjTarget(r)
-	c.toast(r.label+": default", 900*time.Millisecond)
+	return ""
 }

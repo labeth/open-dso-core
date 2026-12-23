@@ -3,6 +3,7 @@
 package render
 
 import (
+	"image"
 	"math"
 	"sync"
 
@@ -177,7 +178,7 @@ func shortNote(hud HUD) string {
 // notice or the cursors' readout between them. It reports whether a notice was
 // written.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-311, REQ-DSO-321, REQ-DSO-332
-func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
+func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, over *overText) bool {
 	// clear of the badges at the plot's two ends
 	const h, end = shStatusH - 1, 24
 	y0 := readRow(hud, g)
@@ -185,14 +186,14 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	xl := g.gx + end
 	ui := &hud.UI
 	if ui.WS == wsview.Scope {
-		xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, true, &g.meas) + 8
+		xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, over, &g.meas) + 8
 	}
 	xr := g.gx + g.gw - end
 	var buf [96]byte
 	if hud.Zoom > 1 {
 		s := bstr(appendSpan(buf[:0], hud))
 		if w := UIWidth(s, fSans); w+14 <= xr-xl {
-			uiTextOver(sf, xr-w, textY(fSans, y0, h), s, cFg, fSans)
+			uiTextOver(sf, over, xr-w, textY(fSans, y0, h), s, cFg, fSans)
 			xr -= w + 14
 		}
 	}
@@ -201,7 +202,7 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 			return false
 		}
 		msg = fitText(msg, xr-xl, fSansB)
-		uiTextOver(sf, xr-UIWidth(msg, fSansB), y, msg, c, fSansB)
+		uiTextOver(sf, over, xr-UIWidth(msg, fSansB), y, msg, c, fSansB)
 		return true
 	}
 	note := shellStatusNote(hud)
@@ -223,14 +224,64 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	return false
 }
 
+// haloSides are where the plot-coloured copies of a text lie under it.
+var haloSides = [4][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}
+
+// haloText draws the plot-coloured line round text s, as four copies of it
+// do, glyph by glyph: one whose copies fall on the bare plot is left out, as
+// that colour over itself changes nothing. The readings are placed clear of
+// the traces, so most are. False: nothing is drawn, s does not lie on m.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
+func haloText(m *Image565, x, y int, s string, f Face) bool {
+	r := takeRun()
+	if r == nil {
+		return false
+	}
+	defer textRuns.Put(r)
+	uiTextAt(&r.tape, x, y, s, cPlot, f, false)
+	p, n := pack565(cPlot), 0
+	for i := range r.ops {
+		x0, y0, x1, y1 := r.ops[i].box()
+		if x0 < 1 || y0 < 1 || x1 >= m.w || y1 >= m.h {
+			return false
+		}
+		other := uint16(0)
+		for row := y0 - 1; row <= y1; row++ {
+			for _, v := range m.pix[row*m.s+x0-1 : row*m.s+x1+1] {
+				other |= v ^ p
+			}
+			if other != 0 {
+				r.ops[n] = r.ops[i]
+				n++
+				break
+			}
+		}
+	}
+	if r.bad {
+		return false
+	}
+	for _, d := range haloSides {
+		for i := range r.ops[:n] {
+			o := &r.ops[i]
+			glyph565(m.pix, m.s, (int(o.y)+d[1])*m.s+int(o.x)+d[0], int(o.w), int(o.h), o.g.Coverage(), o.c)
+		}
+	}
+	return true
+}
+
 // uiTextOver draws s over the plot: a line of the plot's colour round the
 // letters keeps them readable on a trace, and nothing beside them is erased.
+// over gets its box, a column clear on each side.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
-func uiTextOver(sf Canvas, x, y int, s string, c Color, f Face) int {
-	for _, d := range [4][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
-		uiTextAt(sf, x+d[0], y+d[1], s, cPlot, f, false)
+func uiTextOver(sf Canvas, over *overText, x, y int, s string, c Color, f Face) int {
+	if m, ok := sf.(*Image565); !ok || !haloText(m, x, y, s, f) {
+		for _, d := range haloSides {
+			uiTextAt(sf, x+d[0], y+d[1], s, cPlot, f, false)
+		}
 	}
-	return UIText(sf, x, y, s, c, f)
+	xr := UIText(sf, x, y, s, c, f)
+	over.add(image.Rect(x-2, y, xr+2, y+shStatusH-2))
+	return xr
 }
 
 // readDim are the channels' colours for a reading of the record before the
@@ -271,25 +322,26 @@ func readable(c Color, a uint32, on ...Color) Color {
 	return c
 }
 
-// readingText writes a reading: over the plot, or on a bar.
+// readingText writes a reading: over the plot, or with over nil on a bar.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
-func readingText(sf Canvas, over bool, x, y int, s string, c Color, f Face) int {
-	if over {
-		return uiTextOver(sf, x, y, s, c, f)
+func readingText(sf Canvas, over *overText, x, y int, s string, c Color, f Face) int {
+	if over != nil {
+		return uiTextOver(sf, over, x, y, s, c, f)
 	}
 	return UIText(sf, x, y, s, c, f)
 }
 
 // drawSubReadings draws Scope's readings: each channel's Vpp and frequency,
-// or Off; it returns the first free column.
+// or Off, over the plot (over) the shown ones only; it returns the first free
+// column.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
-func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, shownOnly bool, meas *[MaxChans]*measure.Result) int {
+func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, over *overText, meas *[MaxChans]*measure.Result) int {
 	var buf [48]byte
 	x := x0
 	// fixed cells: a reading that changes width moves nothing beside it
 	vw, fw := UIWidth("888 mVpp", fSansB), UIWidth("888 MHz", fSansB)
 	for ch := range hud.numChans() {
-		if shownOnly && !hud.shown(ch) {
+		if over != nil && !hud.shown(ch) {
 			continue
 		}
 		if x > x0 {
@@ -297,9 +349,9 @@ func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, shownOn
 			x += 9
 		}
 		col := readingColour(hud, ch)
-		x = readingText(sf, shownOnly, x, y, chanLongName(ch), col, fSansB) + 8
+		x = readingText(sf, over, x, y, chanLongName(ch), col, fSansB) + 8
 		if !hud.shown(ch) {
-			readingText(sf, shownOnly, x, y, "Off", col, fSansB)
+			readingText(sf, over, x, y, "Off", col, fSansB)
 			x += vw + 8 + fw + 8
 			continue
 		}
@@ -320,9 +372,9 @@ func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, shownOn
 				hz = bstr(b[n:])
 			}
 		}
-		readingText(sf, shownOnly, x, y, vpp, col, fSansB)
+		readingText(sf, over, x, y, vpp, col, fSansB)
 		x += vw + 8
-		readingText(sf, shownOnly, x, y, hz, col, fSansB)
+		readingText(sf, over, x, y, hz, col, fSansB)
 		x += fw + 8
 	}
 	return x

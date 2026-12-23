@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/labeth/open-dso-core/design"
+	"github.com/labeth/open-dso-core/uimodel"
 )
 
 // The instrument frame's text (design-system.md, Typography): Noto Sans and
@@ -162,7 +163,8 @@ type fitKey struct {
 	f Face
 }
 
-// cutTextUI is s, wider than w in face f, cut to it with "…" after it.
+// cutTextUI is s, wider than w in face f, cut to it with "…" after it: a
+// value goes whole, never its unit alone.
 // TRLC-LINKS: REQ-DSO-021
 func cutTextUI(s string, w int, f Face) string {
 	ell := UIWidth("…", f)
@@ -171,7 +173,7 @@ func cutTextUI(s string, w int, f Face) string {
 	for i, r := range s {
 		if g := ft.Glyph(r); g != nil {
 			if x+int(g.Adv)+ell > w {
-				return s[:i] + "…"
+				return s[:uimodel.Unbroken(s, i)] + "…"
 			}
 			x += int(g.Adv)
 		}
@@ -253,6 +255,9 @@ func drawUIGlyph(sf Canvas, x, y int, g *design.UIGlyph, c Color) {
 			glyph32(m.pix, m.s, y*m.s+x, w, h, cov, c, m.opaque)
 			return
 		}
+	case *tape:
+		m.glyph(x, y, g, c)
+		return
 	}
 	for r := range h {
 		for k := range w {
@@ -287,21 +292,23 @@ func glyph565(px []uint16, s, o, w, h int, cov string, c Color) {
 	// low), with room above each for a 4-bit factor: one multiply blends
 	// all three.
 	src := (uint32(p) | uint32(p)<<16) & mask565
-	i := 0
-	for range h {
-		row := px[o : o+w]
+	for i := 0; i < w*h; i += w {
+		row, in := px[o:o+w], cov[i:i+w]
 		for k := range row {
-			a := uint32(cov[i])
-			i++
-			switch a {
-			case 0:
-			case 15:
-				row[k] = p
-			default:
-				d := (uint32(row[k]) | uint32(row[k])<<16) & mask565
-				d = (d + (src-d)*(a+a>>3)>>4) & mask565
-				row[k] = uint16(d | d>>16) //nolint:gosec // the 16 bits of a 565 colour
+			if k >= len(in) { // never: it spares the check a pixel
+				break
 			}
+			a := uint32(in[k])
+			if a == 0 {
+				continue
+			}
+			if a == 15 {
+				row[k] = p
+				continue
+			}
+			d := (uint32(row[k]) | uint32(row[k])<<16) & mask565
+			d = (d + (src-d)*(a+a>>3)>>4) & mask565
+			row[k] = uint16(d | d>>16) //nolint:gosec // the 16 bits of a 565 colour
 		}
 		o += s
 	}

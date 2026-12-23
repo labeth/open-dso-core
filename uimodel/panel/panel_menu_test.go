@@ -107,9 +107,10 @@ func TestTriggerHoldoffRow(t *testing.T) {
 	if rowText(c, "trig.holdoff") == "Off" {
 		t.Fatal("holdoff value not shown after set")
 	}
-	press(t, c, "horizpospush")
+	press(t, c, "adjustpush")
+	pickKey(t, c, "Default")
 	if eng.Snapshot().HoldoffS != 0 {
-		t.Fatalf("Position push left holdoff %g", eng.Snapshot().HoldoffS)
+		t.Fatalf("the edit's Default left holdoff %g", eng.Snapshot().HoldoffS)
 	}
 }
 
@@ -163,6 +164,9 @@ func TestSuperresRows(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-010
 func TestRollStreamRow(t *testing.T) {
 	c, eng, _ := newC(t)
+	if res := c.SheetSet("time.tdiv", nil, "20 ms"); !res.OK { // roll is not in use faster
+		t.Fatal(res.Error)
+	}
 	press(t, c, "horizmenu")
 	goRow(t, c, "time.roll")
 	if rowText(c, "time.roll") != "Chunked" {

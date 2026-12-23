@@ -4,6 +4,7 @@ package render
 
 import (
 	"cmp"
+	"image"
 	"math"
 	"strings"
 	"sync"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/streamwire"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -386,7 +389,14 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 	ui := &hud.UI
 	g := shellLayout(sm, f, hud)
 	shellFocusShown.Store(g.focus)
-	sf.Fill(cPlot)
+	keepStrips(sf)
+	W, foot := g.m.W, image.Rect(0, g.footT, g.m.W, g.footT+shFootH)
+	switch {
+	case g.focus:
+		sf.Fill(cPlot)
+	case ui.Confirm == nil && ui.Sheet == nil: // the bars, the column beside the plot and a sheet have grounds of their own
+		fillRect(sf, 0, shHeadH, g.wsW, g.footT-shHeadH, cPlot)
+	}
 
 	acquiring := hud.Running && f != nil && f.Snapshot.TdivS > 0 && hud.TdivS > 0 &&
 		math.Abs(f.Snapshot.TdivS-hud.TdivS) > 1e-9*hud.TdivS
@@ -395,29 +405,35 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 	if acquiring {
 		pf = nil
 	}
+	var over overText
 	switch {
-	case ui.Confirm != nil:
-		drawShellFoot(sf, f, hud, g, false)
-		drawShellConfirm(sf, f, hud, g)
-	case ui.Sheet != nil:
-		drawShellFoot(sf, f, hud, g, false)
-		drawShellSheet(sf, f, hud, g)
+	case ui.Confirm != nil || ui.Sheet != nil:
+		if t := drawStrip(sf, stSheet, image.Rect(0, shHeadH, W, g.m.H), func(sf Canvas) { drawShellCard(sf, f, hud, g) }); t != nil && !t.hole.Empty() {
+			drawPreviewView(sf, f, hud, ui.Sheet, t.hole)
+		}
+		var keys *wsview.Keys
+		if keys = ui.Keys; ui.Confirm != nil {
+			keys = &wsview.Keys{Items: ui.Confirm.Keys}
+		}
+		drawKeysStrip(sf, keys, g)
 	case g.focus:
-		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring)
+		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring, &over)
+		cursorLines(sf, hud, g, &over)
 		drawShellFocus(sf, pf, hud, g)
 	default:
-		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring)
-		drawShellPane(sf, f, hud, g)
-		said = drawShellSub(sf, f, hud, g)
-		drawShellFoot(sf, f, hud, g, true)
+		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring, &over)
+		drawPaneStrip(sf, f, hud, g)
+		said = drawShellSub(sf, f, hud, g, &over)
+		cursorLines(sf, hud, g, &over)
+		drawStrip(sf, stFoot, foot, func(sf Canvas) { drawShellFoot(sf, f, hud, g, true) })
 		if ui.Keys != nil {
-			drawShellKeys(sf, ui.Keys, g)
+			drawKeysStrip(sf, ui.Keys, g)
 		} else {
-			drawShellRail(sf, ui.WS, g)
+			drawStrip(sf, stRail, image.Rect(W-shRailW, shHeadH, W, g.footT), func(sf Canvas) { drawShellRail(sf, ui.WS, g) })
 		}
 	}
 	if !g.focus {
-		drawShellHead(sf, pf, hud, g)
+		drawStrip(sf, stHead, image.Rect(0, 0, W, shHeadH), func(sf Canvas) { drawShellHead(sf, pf, hud, g) })
 	}
 	drawShellNotes(sf, g, hud, said)
 }
@@ -505,14 +521,26 @@ func drawFocusBusy(sf Canvas, hud HUD) {
 
 // ---- the head ----
 
+// streamLive reports a decoded stream under way or starting: the instrument
+// runs, though the display's captures are stopped for it.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-228
+func streamLive(hud HUD) bool {
+	return hud.StreamOn && (hud.Stream.State == streamwire.Streaming || hud.Stream.State == streamwire.Starting)
+}
+
 // shellState is the head's acquisition state: its text, colour and whether
 // the marker is the stopped square. Waiting stays apart from triggered and
-// a stopped record never reads as live (implementation.md, State rules).
+// a stopped record never reads as live (implementation.md, State rules); a
+// stream is running, not stopped with the captures it stands in for.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-304, REQ-DSO-315
 func shellState(hud HUD) (text string, c Color, square bool) {
 	switch {
 	case hud.AutosetBusy:
 		return "Autoset · searching", cWait, false
+	case streamLive(hud) && hud.Stream.State == streamwire.Starting:
+		return "Stream · starting", cWait, false
+	case streamLive(hud):
+		return "Running · stream", cRun, false
 	case !hud.Running && hud.UI.Single:
 		return "Stopped · single", cStopped, true
 	case !hud.Running:
@@ -660,11 +688,16 @@ func freqChan(hud HUD) int {
 // read from the record before the trigger armed.
 // TRLC-LINKS: REQ-DSO-304, REQ-DSO-311, REQ-DSO-333
 func drawHeadFreq(sf Canvas, f *sample.Frame, hud HUD, x, y int) {
+	var buf [40]byte
+	if ch, v := hud.UI.TrigCh, hud.UI.TrigFreq; v != "" { // the panel's: the counter's, and of a hidden source too
+		b := append(append(buf[:0], chanLongName(ch)...), ' ')
+		UIText(sf, x, y, bstr(append(b, v...)), readingColour(hud, ch), fSansB)
+		return
+	}
 	ch := freqChan(hud)
 	if ch < 0 {
 		return
 	}
-	var buf [32]byte
 	b := append(append(buf[:0], chanLongName(ch)...), ' ')
 	UIText(sf, x, y, bstr(appendFreq(b, f, hud, ch)), readingColour(hud, ch), fSansB)
 }
@@ -690,7 +723,7 @@ func appendTrigTag(b []byte, hud HUD) []byte {
 		if n := hud.DecProto; n > 0 && n < len(protoNames) && protoNames[n] != "" {
 			name = protoNames[n]
 		}
-		return appendMatch(append(append(b, name...), " · "...), hud.SerialMatch)
+		return uimodel.AppendMatch(append(append(b, name...), " · "...), hud.SerialMatch)
 	}
 	q := &hud.TrigQual
 	kind, cond, lo, hi := "", 0, 0.0, 0.0
@@ -726,39 +759,14 @@ func appendTrigTag(b []byte, hud HUD) []byte {
 // trigTagW is the room a trigger in words has.
 const trigTagW = 150
 
-// appendMatch appends a serial trigger's match in words: its bytes, without
-// the frame's start before them; "any byte" when every byte will do.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214, REQ-DSO-333
-func appendMatch(b []byte, m string) []byte {
-	n, wild := len(b), true
-	for m != "" {
-		var t string
-		t, m, _ = strings.Cut(m, " ")
-		switch t {
-		case "", "SOF":
-			continue
-		case "ERR":
-			t, wild = "error", false
-		case "CMD":
-			t, wild = "command", false
-		default:
-			wild = wild && strings.Trim(t, "?") == ""
-		}
-		if len(b) > n {
-			b = append(b, ' ')
-		}
-		b = append(b, t...)
-	}
-	if wild {
-		return append(b[:n], "any byte"...)
-	}
-	return b
-}
-
 // headRate is the record's sample rate a channel, not the share of it the
-// display was given; 0 unknown.
+// display was given; 0 unknown. The eye's figures are of the record folded,
+// which may not be the one on the screen: its rate stands there.
 // TRLC-LINKS: REQ-DSO-211
 func headRate(hud HUD) float64 {
+	if e := hud.UI.Eye; e != nil && e.SampleS > 0 {
+		return 1 / e.SampleS
+	}
 	if hud.RecordHz > 0 || hud.SampleS <= 0 {
 		return hud.RecordHz
 	}
@@ -997,10 +1005,14 @@ func railKeyRows(m *Metrics) (b [6]int) {
 }
 
 // railShort are the workspaces' rail tags (design-system.md).
-var railShort = [wsview.Count]string{"SCP", "BUS", "FFT", "MEA", "CMP"}
+var railShort = wsview.Short
 
 // fKeyNames are "F1".."F5".
 var fKeyNames = [5]string{"F1", "F2", "F3", "F4", "F5"}
+
+// railInkL and railInkR are the columns of the rail its letters keep to: two
+// clear on each side, between the rail's line and the screen's edge.
+const railInkL, railInkR = 3, shRailW - 2
 
 // drawShellRail draws the five workspace keys, the active one filled.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-309
@@ -1016,11 +1028,10 @@ func drawShellRail(sf Canvas, active wsview.WS, g shellGeo) {
 			switch sty.sel {
 			case selBar:
 				fillRect(sf, x0+1, t, shRailW-1, b-t-1, cSelBg)
-				fillRect(sf, x0+1, t, 3, b-t-1, cAccent)
+				fillRect(sf, x0+1, b-4, shRailW-1, 3, cAccent) // under the tag: at its side it would touch the letters
 				fg, fg2 = cPickFg, cPickFg
 			case selSoft:
-				fillRect(sf, x0+3, t+3, shRailW-6, b-t-7, cSelBg)
-				roundOff(sf, x0+3, t+3, shRailW-6, b-t-7)
+				fillRound(sf, x0+1, t+3, shRailW-1, b-t-7, cSelBg, cRailBg)
 				fg, fg2 = cPickFg, cPickFg
 			case selFrame, selBlock:
 				fillRect(sf, x0+1, t, shRailW-1, b-t-1, cAccent)
@@ -1031,22 +1042,22 @@ func drawShellRail(sf Canvas, active wsview.WS, g shellGeo) {
 			hline(sf, x0+1, g.m.W-1, b-1, cEdge)
 		}
 		cy := g.m.SoftkeyY[i]
-		UITextMid(sf, x0+shRailW/2, cy-16, fKeyNames[i], fg, fSansB)
-		UITextMid(sf, x0+shRailW/2, cy, railShort[i], fg2, fAxis)
+		uiTextWithin(sf, x0+railInkL, x0+railInkR, cy-16, fKeyNames[i], fg, fSansB)
+		uiTextWithin(sf, x0+railInkL, x0+railInkR, cy, railShort[i], fg2, fAxis)
 	}
 }
 
 // ---- the sub-bar and the tool row ----
 
-// drawShellSub draws the sub-bar: in Scope each channel's two key readings
+// drawShellSub draws the sub-bar (over: as in drawShellPlot): in Scope each channel's two key readings
 // (Off when it is hidden), a status in the middle and the span right; in
 // the other workspaces the pane's title, caption and range. A notice takes
 // the middle for its time; it reports whether it was drawn there (a long
 // one, or one with a progress bar, needs the box over the plot).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-311
-func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
+func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, over *overText) bool {
 	if g.inPlot {
-		return drawShellInPlot(sf, f, hud, g)
+		return drawShellInPlot(sf, f, hud, g, over)
 	}
 	if g.noSub {
 		return false
@@ -1078,7 +1089,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) bool {
 	if !scope {
 		x = UIText(sf, 9, y, shellPaneTitle(ui, pn), cTitle, fSansB) + 12
 	} else {
-		x = drawSubReadings(sf, f, hud, 9, y, cy, false, &g.meas)
+		x = drawSubReadings(sf, f, hud, 9, y, cy, nil, &g.meas)
 	}
 	mid := func(msg string, c Color) {
 		msg = fitText(msg, xr-x, fSansB)
@@ -1196,10 +1207,11 @@ func shellPaneOf(v *wsview.View) *wsview.Pane {
 	return nil
 }
 
-// pickerPane is the byte picker's sub-bar and knob jobs.
+// pickerPane is the byte picker's sub-bar and knob jobs: both knobs turn to
+// the first byte, so one entry says it; their pushes differ.
 var pickerPane = wsview.Pane{
 	Right: "Menu · back",
-	Tool:  []wsview.Seg{{Key: "Adjust", Job: "First byte"}, {Key: keyPushName, Job: "trigger on it"}, {Key: "Position", Job: "First byte"}},
+	Tool:  []wsview.Seg{{Key: "Adjust or Position", Job: "First byte"}, {Key: "Adjust push", Job: "trigger on them"}, {Key: "Position push", Job: "trigger to centre"}},
 }
 
 // againText is "F2 again: Eye diagram" as the tool row says it: "F2 again ·
@@ -1326,7 +1338,8 @@ func toolJob(b []byte, s wsview.Seg, hud HUD) []byte {
 }
 
 // wrapPx wraps s into lines no wider than w in face f, at most len(out);
-// it returns how many.
+// it returns how many. No line ends inside a value or a match
+// (uimodel.Breakable) unless that alone is wider than w.
 // TRLC-LINKS: REQ-DSO-021
 func wrapPx(s string, w int, f Face, out []string) int {
 	n := 0
@@ -1337,9 +1350,15 @@ func wrapPx(s string, w int, f Face, out []string) int {
 		}
 		cut := -1
 		for i := len(s) - 1; i > 0; i-- {
-			if s[i] == ' ' && UIWidth(s[:i], f) <= w {
+			if s[i] != ' ' || UIWidth(s[:i], f) > w {
+				continue
+			}
+			if uimodel.Breakable(s, i) {
 				cut = i
 				break
+			}
+			if cut < 0 || !uimodel.Whole(s, cut) && uimodel.Whole(s, i) { // a name wider than w with its value: between the two
+				cut = i
 			}
 		}
 		if cut < 0 {
@@ -1376,7 +1395,7 @@ func shellPaneTitle(v *wsview.View, pn *wsview.Pane) string {
 	case v.Spec != nil && v.Spec.Bode:
 		return "Bode"
 	case v.Spec != nil && v.Spec.Heat:
-		return "Spectrogram"
+		return "Waterfall"
 	case v.Spec != nil:
 		return "Peaks"
 	case v.Meas != nil && v.Meas.All:

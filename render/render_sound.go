@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -329,7 +330,7 @@ func drawSoundTake(sf Canvas, p plotArea, t *wsview.SoundTake) {
 func centsText(c float64) string {
 	b := make([]byte, 1, 16)
 	b[0] = '+'
-	b = strconv.AppendFloat(b, c, 'f', 1, 64)
+	b = strconv.AppendFloat(b, uimodel.ZeroAt(c, 1), 'f', 1, 64)
 	if b[1] == '-' || b[1] == '+' {
 		b = b[1:]
 	}
@@ -338,4 +339,4 @@ func centsText(c float64) string {
 
 // si3 writes v to three significant digits.
 // TRLC-LINKS: REQ-DSO-273
-func si3(v float64) string { return strconv.FormatFloat(v, 'g', 3, 64) }
+func si3(v float64) string { return g3(v) }

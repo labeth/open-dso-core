@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -26,13 +27,15 @@ import (
 
 // Packet faults (Packet.Err).
 const (
-	FaultNAK    = "NAK"     // I2C: the address was not acknowledged; CAN: no node acknowledged
-	FaultNoStop = "no STOP" // I2C: the record ended inside the transaction
-	FaultCRC    = "CRC"     // CAN, FlexRay or USB check sequence mismatch (CAN: or a stuffing violation)
-	FaultPID    = "PID"     // USB: the PID check nibble does not match
-	FaultStuff  = "stuff"   // USB: a bit-stuffing violation
-	FaultCoding = "coding"  // Manchester: a cell without its mid-cell transition
-	FaultParity = "parity"  // ARINC 429 or MIL-STD-1553 word parity
+	FaultNAK = "NAK" // I2C: the address was not acknowledged; CAN: no node acknowledged
+	// FaultNoDevice is a 1-Wire reset without a presence pulse after it.
+	FaultNoDevice = "no device"
+	FaultNoStop   = "no STOP" // I2C: the record ended inside the transaction
+	FaultCRC      = "CRC"     // CAN, FlexRay or USB check sequence mismatch (CAN: or a stuffing violation)
+	FaultPID      = "PID"     // USB: the PID check nibble does not match
+	FaultStuff    = "stuff"   // USB: a bit-stuffing violation
+	FaultCoding   = "coding"  // Manchester: a cell without its mid-cell transition
+	FaultParity   = "parity"  // ARINC 429 or MIL-STD-1553 word parity
 )
 
 // Packet is one message of a decoded bus.
@@ -68,6 +71,12 @@ type Packet struct {
 	NoteErr bool
 }
 
+// Bad reports an error anywhere in the packet: a fault of the whole (a CRC,
+// an address no device answered), a byte with a framing or parity error or
+// refused, or a transaction its layer found broken.
+// TRLC-LINKS: REQ-DSO-214
+func (p *Packet) Bad() bool { return p.Err != "" || p.NoteErr || slices.Contains(p.ByteErr, true) }
+
 // Packets groups the spans of r into packets in record order. recordLen is
 // the number of samples the decode ran on; with 0 the record is taken to end
 // at the last span, so its last packet counts as cut.
@@ -102,6 +111,45 @@ func Packets(r decode.Result, recordLen int) []Packet {
 		g.gaps(r.Proto == protoUART, r.Spans)
 	}
 	return g.out
+}
+
+// Listed are the packets of a capture the packet list shows: the whole ones,
+// or, with none whole, the ones the record's edges cut.
+// TRLC-LINKS: REQ-DSO-214
+func Listed(ps []Packet) (out []Packet, whole bool) {
+	n := 0
+	for i := range ps {
+		if ps[i].Complete {
+			n++
+		}
+	}
+	if n == 0 || n == len(ps) {
+		return ps, n > 0
+	}
+	out = make([]Packet, 0, n)
+	for i := range ps {
+		if ps[i].Complete {
+			out = append(out, ps[i])
+		}
+	}
+	return out, true
+}
+
+// ListedUnits counts the units (bytes, or a word bus's words) of r's listed
+// packets: a record that begins inside a byte decodes the rest of it as a
+// byte of its own, which is none of the bus's. recordLen is Packets'.
+// TRLC-LINKS: REQ-DSO-214
+func ListedUnits(r decode.Result, recordLen int) int {
+	ps, _ := Listed(Packets(r, recordLen))
+	n := 0
+	for i := range ps {
+		n += len(ps[i].Bytes)
+	}
+	switch r.Proto {
+	case protoMIL1553, protoARINC429, "manchester":
+		n /= wordWidth(r)
+	}
+	return n
 }
 
 // wordWidth is the number of bytes a decoded word takes in Packet.Bytes.
@@ -516,6 +564,15 @@ func (g *grouper) opened(proto string, spans []decode.Span) {
 			units = 0
 		}
 		g.span(sp)
+		if sp.Kind == "nak" { // 1-Wire: a reset no device answered; CEC: a block no follower took
+			if proto == protoOneWire {
+				g.cur.Err = FaultNoDevice
+			} else {
+				g.markLast()
+				g.cur.Err = FaultNAK
+			}
+			continue
+		}
 		bad := sp.Kind == kindFrameError || sp.Kind == kindParityError
 		if sp.Kind != kindData && !bad {
 			continue

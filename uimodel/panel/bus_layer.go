@@ -151,6 +151,7 @@ func layerRows() []*row {
 			}
 			return hexText(v)
 		})
+	addr.whole = true // written in hex, −1 any
 	addr.help = "The I2C address the Address filter layer lists (Any: every address)."
 	addr.rel, addr.why = isFilter, "Layer = Address filter"
 	addr.presets = func(*sv) []preset { return []preset{{t: "Any", v: -1}} }

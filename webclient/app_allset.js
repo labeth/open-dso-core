@@ -31,9 +31,9 @@ const ALL_GROUPS = [
     ["freeze", "Freeze display", "hold"], ["skinSel", "Colours", "skin theme scheme leaf flint birch copper fjord"], ["skinMode", "Colour mode", "skin theme night day dark high contrast"],
     ["skinCvd", "Colour-blind traces", "skin theme red green"], ["skinFace", "Typeface of the scope's display", "font letters text mono serif condensed rounded"]]],
   ["Measure", [["measView", "Measurement view", "statistics values"], ["measCh", "Statistics channels", "c1 c2"], ["statsReset", "Reset statistics", "zero clear"]]],
-  ["Spectrum", [["viewSpec", "Spectrum view", "fft spectrogram bode frequency"], ["pkCh", "Peaks channel", "fft"], ["fftN", "Peaks listed", "top count"],
-    ["fftClear", "Clear picked peaks", "fft"], ["spgArm", "Spectrogram", "waterfall run"], ["spgCh", "Spectrogram channel", ""], ["spgFloor", "Spectrogram floor", "db"],
-    ["spgClear", "Clear spectrogram", "waterfall"], ["bodeArm", "Bode / FRA", "frequency response sweep"], ["bodeRef", "Bode reference channel", "fra"],
+  ["Spectrum", [["viewSpec", "Spectrum view", "fft waterfall spectrogram bode frequency"], ["fftWin", "FFT window", "hann flat top rectangular amplitude resolution"], ["pkCh", "Peaks channel", "fft"], ["fftN", "Peaks listed", "top count"],
+    ["fftClear", "Clear picked peaks", "fft"], ["spgArm", "Waterfall", "spectrogram run"], ["spgCh", "Waterfall channel", "spectrogram"], ["spgFloor", "Waterfall floor", "spectrogram db"],
+    ["spgClear", "Clear waterfall", "spectrogram"], ["bodeArm", "Bode / FRA", "frequency response sweep"], ["bodeRef", "Bode reference channel", "fra"],
     ["bodeDut", "Bode DUT channel", "fra"], ["bodeClear", "Clear Bode points", "fra"]]],
   ["Decode (BUS)", [["decProto", "Protocol", "decode uart i2c spi can sent manchester"], ["decDetect", "Auto-detect the bus", "find protocol"], ["busView", "BUS view", "packets log eye stream visual midi dmx keyboard led audio i2s spdif pdm"], ["streamStops", "What stops the scope's stream", "stream trigger error value hand"], ["streamWebDec", "Decode the stream in this browser", "stream decode browser client worker gap-free"],
     ["decScl", "I²C SCL channel", "i2c clock"], ["decSda", "I²C SDA channel", "i2c data"], ["decClk", "Clock channel (SPI, PS/2, SWD, MDIO, SD, PDI, cJTAG, Maple, caliper; Wiegand D0; encoder A; STEP)", ""], ["decData", "Data channel (SPI, PS/2, SWD, MDIO, SD, PDI, cJTAG, Maple, caliper; Wiegand D1; encoder B; DIR)", ""],
@@ -79,7 +79,7 @@ const ALL_GROUPS = [
 ];
 // Controls that are not settings: navigation, menus, dialogs, the read-only
 // decode transcript and SOUND's Take the scope (shown only while paused).
-const ALL_EXCLUDE = new Set(["decodeText", "tab-scope", "tab-bus", "tab-spectrum", "tab-measure", "tab-compare", "tab-sound", "allBtn", "allClose", "allFilter", "helpClose",
+const ALL_EXCLUDE = new Set(["decodeText", "tab-scope", "tab-bus", "tab-spectrum", "tab-measure", "tab-compare", "tab-sound", "allBtn", "updBar", "allClose", "allFilter", "helpClose",
   "exportBtn", "setupsBtn", "quickMore", "pkDetect", "streamDetect", "tdivDn", "tdivUp", "vdiv1Dn", "vdiv1Up", "vdiv2Dn", "vdiv2Up", "mYT", "mXY", "mFFT", "mSPG", "mBODE",
   "sndTakeScope", "visFull",
   // the plot's toolbar actions and the editors' own buttons (Position, Setups,
@@ -223,7 +223,13 @@ function allBuild() {
     `<button type="button" class="xs" id="allSave">Save</button><button type="button" class="xs" id="allRecall">Recall</button></span></div></div>`;
   list.appendChild(sec);
   // TRLC-LINKS: REQ-DSO-219
-  $("allSave").onclick = () => setupOp("save", +$("allSlot").value);
+  $("allSave").onclick = () => {
+    // through the Setups editor: it shows the slots, and an occupied one is
+    // replaced only after its review
+    openEditor("p-setups", $("setupsBtn"));
+    setupsPick(+$("allSlot").value, false);
+    return setupsSave();
+  };
   // TRLC-LINKS: REQ-DSO-219
   $("allRecall").onclick = () => setupOp("recall", +$("allSlot").value);
   syncMirrors();
@@ -279,6 +285,8 @@ function allFit() {
 function allToggle(force) {
   const open = force === undefined ? $("allcol").hidden : !!force;
   $("allcol").hidden = !open; $("allgut").hidden = !open;
+  document.body.classList.toggle("alldock", open);
+  shellHoldNone(); // the toolbar's readings take their room anew
   if (open && touchOn()) touchOpen(); // the drawers of the scope's screen (app_touch.js)
   else if (open) { touchShut(); if (!allBuilt) allBuild(); }
   $("allBtn").classList.toggle("on", open);
@@ -553,11 +561,12 @@ $("defaultBtn").onclick = () => setupsConfirm("default",
   "Return the instrument to its power-on settings? Every current setting (timebase, channels, trigger, acquisition) is replaced. Saved slots are kept.", "Default setup");
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-302
 async function defaultSetup() {
-  if (await panelPress("defaultsetup")) {
+  const asked = await panelAsk("defaultsetup");
+  if (asked.ok) {
     for (const el of document.querySelectorAll("[id]")) if (el._userAt) el._userAt = 0;
     setupsSay("Default setup applied: the power-on settings are restored.");
     setTimeout(goHome, 400);
     if (typeof stFollowScope === "function") stFollowScope(); // the match it cleared, not this page's
-  } else setupsSay("Default setup is not available on this scope.", true);
+  } else setupsSay(asked.none ? "Default setup is not available on this scope." : "Default setup was not applied.", true);
   $("defaultBtn").focus();
 }

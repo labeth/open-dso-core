@@ -135,8 +135,8 @@ func TestDefaultSetupKey(t *testing.T) {
 	if d.DecProto != 0 {
 		t.Fatalf("decode still on after DEFAULT SETUP: proto %d", d.DecProto)
 	}
-	if v.WS != 3 || !d.ShowMeas || len(d.MeasItems) == 0 {
-		t.Fatalf("MEASURE did not stay with its readouts: ws %d meas %v", v.WS, d.MeasItems)
+	if v.WS != 0 || d.ShowMeas || len(d.MeasItems) != 0 {
+		t.Fatalf("not in SCOPE as at power-on: ws %d meas %v", v.WS, d.MeasItems)
 	}
 	c.mu.Lock()
 	refShown, refKept := c.refs[0].show, c.refs[0].has
@@ -165,6 +165,7 @@ func TestTriggerQualifierLimitsStayOrdered(t *testing.T) {
 		}
 	}
 	c.SheetSet("trig.type", nil, "Slope")
+	c.SheetSet("trig.slope_when", nil, "In range") // both limits in use
 	goRow(t, c, "trig.slope_high")
 	for range 20 {
 		turn(c, "horizpos", -1)

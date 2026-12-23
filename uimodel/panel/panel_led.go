@@ -16,7 +16,7 @@ import (
 // Acquire: acquisition not Normal, or super-res on. Display: a view other
 // than Y-T, or persistence. Utility: decoding. Save/Recall: the settings are
 // unchanged since the last save or recall. 1 and 2: the channel is shown.
-// Single: armed. Run/Stop: green running, amber waiting for a trigger
+// Single: armed. Run/Stop: green running (a decoded stream too), amber waiting for a trigger
 // (Normal or Single), red stopped. Math: a math trace is on. Ref: REF A or
 // REF B is shown. Cursors: the cursors are on. INTENSITY stays dark (no
 // firmware has lit it, so its latch bit is not confirmed).
@@ -41,6 +41,8 @@ func (c *Controller) lampWord(s *sv) uint16 {
 		w |= ledCursors
 	}
 	switch {
+	case streamOn(s) && !s.streamStopped:
+		w |= ledRun // a stream runs, the captures stopped for it
 	case !s.st.Running:
 		w |= ledStop
 	case s.st.Single || c.waitingForTrigger(s):
@@ -125,6 +127,7 @@ func setupPrint(s *sv) string {
 	}
 	b = append(b, "] "...)
 	n(s.fftSrc)
+	n(int(s.fftWin))
 	n(int(s.ui.ws))
 	return string(b)
 }
@@ -140,12 +143,16 @@ func (c *Controller) SyncLEDs() {
 	st := c.eng.Snapshot()
 	c.mu.Lock()
 	c.running, c.norm, c.single = st.Running, st.Norm, st.Single
+	if !st.Norm || st.Running && !st.Single {
+		c.singleAuto = false // a page or SCPI chose a mode, or ran on in this one
+	}
 	webTook := st.DecodedWeb && !c.webCapture
 	c.webCapture = st.DecodedWeb
 	c.mu.Unlock()
 	if webTook { // the acquisition stops while a web page streams decoded captures: say why, and how to end it
 		c.toast("A web page streams decoded captures - RUN here ends it", 4*time.Second)
 	}
+	c.syncUses()
 	c.pushLEDs()
 	c.rmu.Lock()
 	at, waiting := c.remote.pubAt, c.remote.waiting > 0
@@ -166,6 +173,9 @@ const syncPublishEvery = 150 * time.Millisecond
 func (c *Controller) pushLEDs() {
 	c.ledMu.Lock()
 	defer c.ledMu.Unlock()
+	if c.ending() { // the scope lets go of the board
+		return
+	}
 	s := c.snapLent()
 	defer s.release()
 	w := c.lampWord(s)

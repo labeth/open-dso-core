@@ -38,7 +38,13 @@ page.on("request", (r) => {
 const status = () => fetch(url + "/api/status").then((r) => r.json()).catch(() => ({}));
 await page.goto(url, { waitUntil: "domcontentloaded" });
 await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.c1 && document.getElementById("tdiv").options.length > 0, null, { timeout: 20000 });
-await page.waitForTimeout(1500); // the caps a status names are read and applied
+// the caps are applied and the first status has built the trigger's type list,
+// however long a busy host takes
+const capsDoc = await fetch(url + "/api/caps").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const typed = !!(capsDoc && capsDoc.trigger && capsDoc.trigger.params && capsDoc.trigger.type_avail);
+await page.waitForFunction(([has, list]) => (!has || capsServed) && (!list || document.getElementById("trigType")), [!!capsDoc, typed], { timeout: 20000 })
+  .catch(() => {}); // what is missing then shows in the report
+await page.waitForTimeout(500);
 const before = (await status()).vdiv1;
 await pageObject(page).click("vdiv1Up");
 let after = before;

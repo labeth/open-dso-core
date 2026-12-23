@@ -96,7 +96,7 @@ try {
   // unfreeze if the monkey froze the display, then require liveness
   await page.evaluate(() => { if (typeof frozen !== "undefined" && frozen) { frozen = false; lastSig = ""; } });
   const s0 = await page.evaluate(() => frame ? frame.seq : 0);
-  await page.waitForTimeout(1500);
+  await page.waitForFunction((n) => frame && frame.seq > n, s0, { timeout: 5000 }).catch(() => {});
   const s1 = await page.evaluate(() => frame ? frame.seq : 0);
   ok(s1 > s0, `render loop alive after chaos (seq ${s0} -> ${s1})`);
 } catch (e) {

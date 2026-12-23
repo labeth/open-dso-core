@@ -36,8 +36,8 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 		c.input, c.ledSet = in, false
 	}
 	c.mu.Unlock()
-	c.looping.Store(true) // the remote's changes now run on this goroutine
-	go c.snd.run(stop)    // SOUND reads the audio stream while something needs it
+	c.looping.Store(true)             // the remote's changes now run on this goroutine
+	c.job(func() { c.snd.run(stop) }) // SOUND reads the audio stream while something needs it
 	defer c.looping.Store(false)
 
 	var events <-chan hal.InputEvent
@@ -57,12 +57,14 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 		case fn := <-c.inject:
 			c.noteInput(false) // a remote input wakes the screen and still does its job
 			fn()               // API-injected button/knob, run on the panel goroutine
+			c.inputs.Add(1)
 		case ev, ok := <-events:
 			if !ok {
 				events = nil
 				continue
 			}
 			c.Input(ev)
+			c.inputs.Add(1)
 		case <-hdContacts:
 			c.hd.Load().takeContacts()
 		case <-hdTick:
@@ -72,9 +74,16 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 			// run toggles) within a tick, whatever the LCD render costs.
 			c.SyncLEDs()
 			c.checkPageStream()
+			c.checkStream()
 		}
 	}
 }
+
+// InputsDone counts the inputs Run has carried out: when it moved, the next
+// picture shows something new without a new frame. It is safe from any
+// goroutine.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-168
+func (c *Controller) InputsDone() uint64 { return c.inputs.Load() }
 
 // Input runs one event of the scope's own front panel: a key pressed, a
 // knob turned or the screen touched. An input that wakes the screen does
@@ -172,8 +181,8 @@ func (c *Controller) button(key string) {
 	case KeyAuto:
 		c.runAuto()
 	case KeyDefaultSetup:
-		c.defaultSetupUI()
-	case KeySet50:
+		_ = c.defaultSetupKey("press again") // cannot fail
+	case KeySet50, KeyTrigLvlPush: // the 50 % key and the Level knob's push do one thing
 		c.setTrigMid()
 	case KeyTrigAuto, KeyTrigNormal:
 		_ = c.setNorm(key == KeyTrigNormal) // cannot fail
@@ -190,13 +199,10 @@ func (c *Controller) button(key string) {
 			_ = c.setOffsetTip(ch, 0) // Zero: the trace back to 0 V
 			c.toast(fmt.Sprintf("CH%d offset 0 V", ch+1), 900*time.Millisecond)
 		}
-	case KeyTrigLvlPush:
-		_ = c.zeroTrigLevel() // Zero: the trigger level to 0 V
-		c.toast("Trigger level 0 V", 900*time.Millisecond)
 	case KeyTdivPush:
 		c.tdivPush()
 	case KeyHorizPosPush:
-		c.positionPush()
+		c.trigCentre()
 	case KeyAdjustPush:
 		c.adjustPush()
 	case KeyMenu:
@@ -299,6 +305,7 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 		if err := c.setVpos(ch, clampInt(c.vpos(ch)-dir*steps, 0, len(c.ladder(ch))-1)); err != nil {
 			c.logf("panel: SetVdiv: %v", err)
 		}
+		c.sayHiddenKnob(ch)
 	case KnobCh1Pos, KnobCh2Pos, KnobCh3Pos, KnobCh4Pos:
 		ch, _, _ := keyChan(name)
 		if c.fe == nil {
@@ -309,11 +316,9 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 		// 1 V/div but 2 div at 2 mV/div and 0.02 div at 10 V/div.
 		v := c.fe.OffsetReqV(ch) + float64(dir*steps)*panelOffsetStepDiv*c.fe.VdivV(ch)
 		c.lv.SetOffset(ch, v)
+		c.sayHiddenKnob(ch)
 	case "triglevel":
-		// CW raises the level. The step is 40 level steps (DAC codes) per
-		// accel step at 1 V/div, scaled by the source's displayed V/div (at
-		// least one): a fixed 40 was 22 div at 2 mV/div.
-		c.lv.StepTrigLevel(dir*c.trigSteps()*steps, c.chOf(c.eng.Snapshot().TrigSource))
+		_ = c.stepTrigLevel(dir * steps) // CW raises the level; cannot fail
 	case "adjust":
 		// The workspace's tool, the sheet's row, or the picker's byte.
 		c.adjustTurn(dir, steps)
@@ -326,31 +331,10 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 // panelOffsetStepDiv is the position knob's step in displayed divisions.
 const panelOffsetStepDiv = 0.2
 
-// panelTrigStepsPerVdiv is the trigger-level knob's step in level steps
-// (TrigLevelGrid, one DAC code) per volt of the source channel's V/div at
-// the BNC (40 at 1 V/div, 0.044 div).
-const panelTrigStepsPerVdiv = 40.0
-
-// trigSteps is the trigger-level knob step for the current source.
-// TRLC-LINKS: REQ-DSO-135
-func (c *Controller) trigSteps() int {
-	if c.fe == nil {
-		return int(panelTrigStepsPerVdiv)
-	}
-	return trigStepsAt(c.fe.VdivV(c.chOf(c.eng.Snapshot().TrigSource)))
-}
-
-// trigStepsAt is trigSteps for the trigger source's V/div at the BNC vdiv
-// already read (snap holds it).
-// TRLC-LINKS: REQ-DSO-135
-func trigStepsAt(vdiv float64) int {
-	return max(1, int(math.Round(panelTrigStepsPerVdiv*vdiv)))
-}
-
-// setTrigMid is SET TO 50%: the trigger level at the midpoint of the source
-// channel's latest frame. Without a signal there it says so and leaves the
-// level as it is.
-// TRLC-LINKS: REQ-DSO-135
+// setTrigMid is SET TO 50 % and the Level knob's push: the trigger level at
+// the midpoint of the source channel's latest frame, said with the level it
+// gave. Without a signal there it says so and leaves the level as it is.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-213
 func (c *Controller) setTrigMid() {
 	m, ok := c.measureChans()
 	src := c.chOf(c.eng.Snapshot().TrigSource)
@@ -358,7 +342,9 @@ func (c *Controller) setTrigMid() {
 		c.toast(fmt.Sprintf("Set to 50 %%: no signal on C%d", src+1), 1500*time.Millisecond)
 		return
 	}
-	c.lv.SetTrigLevel((m[src].Vmax+m[src].Vmin)/2, src)
+	v := c.lv.SetTrigLevel((m[src].Vmax+m[src].Vmin)/2, src)
+	t := c.texts()
+	c.toast("Trigger level 50 %"+t.sep()+t.q(v, "V"), 1500*time.Millisecond)
 }
 
 // SetTouchKeys gives the screen's touch layout: the key a touch at (x, y)

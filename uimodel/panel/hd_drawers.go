@@ -121,7 +121,7 @@ var hdDrawerDefs = map[string]*hdDrawerDef{
 	hdDrawBode:    {title: "Bode", colour: hdChosen, sub: true, pages: []string{""}},
 	hdDrawSound:   {title: "Sound", colour: hdChosen, sub: true, pages: []string{"Tuner", "Trace, envelope", "V/oct, drift", "Take"}},
 	hdDrawMask:    {title: "Mask", colour: hdChosen, pages: []string{"Test", "Build"}},
-	hdDrawUndo:    {title: "Undo", colour: hdChosen, pages: []string{""}},
+	hdDrawUndo:    {title: labelUndo, colour: hdChosen, pages: []string{""}},
 	hdRowType:     {title: "Trigger type", colour: "trigger", sub: true},
 	hdRowProto:    {title: "Protocol", colour: "bus", sub: true},
 	hdRowLayer:    {title: "Layer", colour: "bus", sub: true},
@@ -522,7 +522,7 @@ var hdActLabels = map[string]string{
 // hdDimWhy says why a row's only button cannot be used, by the row.
 var hdDimWhy = map[string]string{
 	"sys.print": "No USB stick output here", "acq.sr_restart": "Needs Super-resolution on", "meas.clear": "None is chosen",
-	"cmp.clear_mask": "There is no mask", "bus.auto_detect": "It is looking for the bus", "bus.stream_mode": "The stream runs",
+	"cmp.clear_refs": "There is no reference", "cmp.clear_mask": "There is no mask", "bus.auto_detect": "It is looking for the bus", "bus.stream_mode": "The stream runs",
 	hdRowMath: "Math is off", hdRowCursors: "Cursors are off",
 	hdRowMask: "There is no mask", "cmp.counters": "There is no mask",
 }

@@ -157,6 +157,9 @@ type HUD struct {
 	// The mask's timebase and sample interval, to draw it through time over a
 	// frame sampled otherwise.
 	MaskTdivS, MaskSampleS float64
+	// MaskShift is how far right of its place now the trigger stood when the
+	// mask was built, a fraction of the screen: the mask goes with the trigger.
+	MaskShift float64
 
 	// FRA / Bode plot (bode.go): the accumulated response curve, rendered when
 	// ViewMode == 3. Parallel arrays sorted ascending by frequency.
@@ -937,15 +940,23 @@ func spanRow[P pixel](row []P, t0, ht []int32, cc []P, r int32) {
 // fillSpansSolid is fillSpans when every column has the same colour col: no
 // per-column colour slice, no second pool borrow, and c stays in a register.
 // TRLC-LINKS: REQ-DSO-021
-func fillSpansSolid(sf Canvas, top, bot []int16, col Color) {
+func fillSpansSolid(sf Canvas, top, bot []int16, col Color) { fillSpansFrom(sf, 0, top, bot, col) }
+
+// fillSpansFrom is fillSpansSolid for the columns from x0 (not negative) on.
+// TRLC-LINKS: REQ-DSO-021
+func fillSpansFrom(sf Canvas, x0 int, top, bot []int16, col Color) {
 	switch m := sf.(type) {
 	case *Image565:
-		fillSpansSolidPx(m.pix, m.s, m.w, m.h, top, bot, pack565(col))
+		if x0 < m.w {
+			fillSpansSolidPx(m.pix[x0:], m.s, m.w-x0, m.h, top, bot, pack565(col))
+		}
 	case *Image32:
-		fillSpansSolidPx(m.pix, m.s, m.w, m.h, top, bot, m.native(col))
+		if x0 < m.w {
+			fillSpansSolidPx(m.pix[x0:], m.s, m.w-x0, m.h, top, bot, m.native(col))
+		}
 	default:
 		for x := range top {
-			vline(sf, x, int(top[x]), int(bot[x]), col)
+			vline(sf, x0+x, int(top[x]), int(bot[x]), col)
 		}
 	}
 }

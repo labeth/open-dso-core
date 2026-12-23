@@ -12,7 +12,7 @@
 // primitive THROWS immediately — no retry, no workaround — so the caller stops
 // and the failure is root-caused.
 import path from "node:path";
-import { findPlaywright } from "../scope_po.mjs";
+import { findPlaywright, SLOW } from "../scope_po.mjs";
 
 // TRLC-LINKS: REQ-DSO-180
 export async function launch(url) {
@@ -41,7 +41,7 @@ export async function launch(url) {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
   // a frame of ANY kind (a slow envelope/roll band has no per-sample c1 array,
   // so don't require c1 — just that the transport is delivering frames)
-  await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.seq > 0, null, { timeout: 25000 });
+  await page.waitForFunction(() => typeof frame !== "undefined" && frame && frame.seq > 0, null, { timeout: 25000 * SLOW });
   return new Op(browser, page, pageErrors, url);
 }
 
@@ -125,7 +125,7 @@ export class Op {
   // TRLC-LINKS: REQ-DSO-180
   async clickExpect(id, effect, { timeout = 4000, why = "" } = {}) {
     const el = await this.requireVisible(id, why || `click ${id}`);
-    await el.click({ timeout: 2000 });
+    await el.click({ timeout: 2000 * SLOW });
     await this._settle(effect, timeout, `button #${id} clicked but produced no effect (${why})`);
     this._checkNoErrors(`click #${id}`);
   }
@@ -134,7 +134,7 @@ export class Op {
   // TRLC-LINKS: REQ-DSO-180
   async click(id, { why = "" } = {}) {
     const el = await this.requireVisible(id, why || `click ${id}`);
-    await el.click({ timeout: 2000 });
+    await el.click({ timeout: 2000 * SLOW });
     await this.page.waitForTimeout(120);
     this._checkNoErrors(`click #${id}`);
   }
@@ -142,11 +142,11 @@ export class Op {
   // TRLC-LINKS: REQ-DSO-180
   async selectExpect(id, value, effect, { timeout = 4000, why = "" } = {}) {
     const el = await this.requireVisible(id, why || `select ${id}`);
-    if (await el.evaluate((e) => e.tagName === "SELECT")) await el.selectOption(String(value), { timeout: 2000 });
+    if (await el.evaluate((e) => e.tagName === "SELECT")) await el.selectOption(String(value), { timeout: 2000 * SLOW });
     else {
       const b = await this.page.$(`#${id} > button[data-value="${value}"]`);
       if (!b) throw new Error(`choice #${id} has no option ${value} (${why})`);
-      await b.click({ timeout: 2000 });
+      await b.click({ timeout: 2000 * SLOW });
     }
     if (effect) await this._settle(effect, timeout, `select #${id}=${value} had no effect (${why})`);
     this._checkNoErrors(`select #${id}`);
@@ -154,7 +154,7 @@ export class Op {
   // TRLC-LINKS: REQ-DSO-180
   async fill(id, value, { why = "" } = {}) {
     const el = await this.requireVisible(id, why || `fill ${id}`);
-    await el.fill(String(value), { timeout: 2000 });
+    await el.fill(String(value), { timeout: 2000 * SLOW });
     this._checkNoErrors(`fill #${id}`);
   }
   // TRLC-LINKS: REQ-DSO-180
@@ -164,7 +164,7 @@ export class Op {
       let ok = false;
       try { ok = await effect(); } catch { ok = false; }
       if (ok) return true;
-      if (Date.now() - t0 > timeout) throw new Error(failMsg);
+      if (Date.now() - t0 > timeout * SLOW) throw new Error(failMsg);
       await this.page.waitForTimeout(120);
     }
   }
@@ -177,7 +177,7 @@ export class Op {
       let v = null;
       try { v = await fn(); } catch { v = null; }
       if (v != null && v !== false) return v;
-      if (Date.now() - t0 > timeout) throw new Error(failMsg);
+      if (Date.now() - t0 > timeout * SLOW) throw new Error(failMsg);
       await this.page.waitForTimeout(150);
     }
   }
@@ -318,7 +318,7 @@ export class Op {
         last = v;
         if (stable >= 2) return v;
       }
-      if (Date.now() - t0 > timeout) {
+      if (Date.now() - t0 > timeout * SLOW) {
         if (last != null) return last; // return best-effort; caller asserts range
         throw new Error(`measurement ${key} on C${ch} never became readable`);
       }

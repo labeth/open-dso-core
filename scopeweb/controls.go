@@ -265,6 +265,12 @@ type bodeSweep interface {
 	ClearBode()
 }
 
+// bodeStatus is a Bode part that reports its sweep: armed or not, its
+// channels and live point, which the page's Bode view follows.
+type bodeStatus interface {
+	FillStats(st *instrument.Stats)
+}
+
 // bodeControl applies bodemode (value 0 off, else on; the reference and
 // DUT channels in lo and hi, 0 = C1) and bodeclear when the scope's Bode
 // part takes them; ok false for another control or without one.

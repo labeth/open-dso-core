@@ -41,6 +41,14 @@ type fakeEng struct {
 // trigger, no Bode, no publish clock).
 type plainEng struct{ Engine }
 
+// SetChannelUses keeps nothing: the fake captures every channel always.
+// TRLC-LINKS: REQ-DSO-135
+func (f *fakeEng) SetChannelUses([]string) {}
+
+// ChannelUse has every channel captured, for no named reader.
+// TRLC-LINKS: REQ-DSO-135
+func (f *fakeEng) ChannelUse(int) (string, bool) { return "", true }
+
 // TRLC-LINKS: REQ-DSO-135
 func (f *fakeEng) record(what string, a, b int) {
 	f.statMu.Lock()
@@ -573,7 +581,9 @@ func withClock(c *Controller) *testClock {
 	return k
 }
 
-// press runs physical buttons by their API names, as the panel does.
+// press runs physical buttons by their API names, as the panel does. F2 or
+// F3 again opens the view list: here it goes on to the next view with the
+// F-key beside it (tapKey leaves the list open).
 // TRLC-LINKS: REQ-DSO-135
 func press(t *testing.T, c *Controller, names ...string) {
 	t.Helper()
@@ -584,6 +594,16 @@ func press(t *testing.T, c *Controller, names ...string) {
 		}
 		c.button(code)
 		c.keyUp(code) // a press is a press and a release
+		pickNextView(c)
+	}
+}
+
+// pickNextView chooses the view after the one shown where the view list is
+// open.
+// TRLC-LINKS: REQ-DSO-211
+func pickNextView(c *Controller) {
+	if s := c.snap(); s.ui.listing(s.now) {
+		tapKey(c, softkeys[(wsViewIndex(s)+1)%4])
 	}
 }
 

@@ -108,19 +108,37 @@ func (c *Controller) busFrame(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	a.live = layerPackets(s, a.res.Proto, anaPackets(a.res, a.g.valid))
+	if staleFrame(s, f) {
+		if touch && len(a.list.Rows()) > 0 {
+			a.busKey = before
+		}
+		return // the rows stay as its picture does, until one of the settings now is shown
+	}
 	if k := busListKey(s); k != a.listKey {
 		a.list.Reset()
 		a.listKey = k
 	}
-	if s.st.Running {
-		a.list.Update(a.live) // held still while the messages repeat
-	} else {
+	span := float64(f.Len()) * f.SampleS
+	if !s.st.Running {
 		a.list.Replace(a.live) // stopped: the capture on screen
+		a.listSpan = math.Inf(1)
+		return
 	}
+	if span < listShrunk*a.listSpan { // the rows of a stopped or a leased record, deeper than the picture's
+		a.list.Renew()
+		a.listSpan = 0
+	}
+	a.listSpan = max(a.listSpan, span)
+	a.list.Update(a.live) // held still while the messages repeat
 	if touch && len(a.live) == 0 {
 		a.oldBus(before, s)
 	}
 }
+
+// listShrunk is how much shorter than the listed record a capture is that
+// starts the rows over: they would stay on the fullest view, of packets that
+// are no longer captured.
+const listShrunk = .75
 
 // busHits counts the rows the match tokens hit: the rows and a frame's
 // packets are replaced whole, never changed in place, so the count holds
@@ -192,7 +210,7 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsv
 		marks = append(marks, wsview.PacketMark{
 			Num: n, Bad: slices.Contains(q.ByteErr, true),
 			I0: q.I0, I1: q.I1, Sel: i == liveSel, Match: len(toks) > 0 && tokMatch(toks, q),
-			Text: q.Note, Err: q.NoteErr,
+			Text: q.Note, Err: q.Bad(),
 		})
 	}
 	a.marks = busMarks{live: first, n: len(live), sel: liveSel, toks: key, marks: marks, gen: marksGen.Add(1), have: true}
@@ -378,7 +396,7 @@ func (c *Controller) busNextMatch(dir, steps int) {
 	if dir < 0 {
 		where = "above"
 	}
-	c.toast("No more packets with "+strings.Join(toks, " ")+" "+where, 1500*time.Millisecond)
+	c.toast("No more packets with "+matchWords(toks)+" "+where, 1500*time.Millisecond)
 }
 
 // busToTrigger is Position leaving BUS's next match: the packet list back
@@ -947,7 +965,7 @@ func (c *Controller) envelopeRuns(wait bool, accept func(*sample.Frame, bool) bo
 				runs[ch], busy[ch] = decode.EnvelopeRun(f.Codes8(ch)[:f.Len()], f.SampleS)
 			}
 		})
-		if seen || !wait || c.detectSync || !c.now().Before(end) {
+		if seen || !wait || c.detectSync || c.ending() || !c.now().Before(end) {
 			return runs, busy, seen
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -1251,9 +1269,12 @@ const fewUARTBytes = 16
 // AUTO's own: BUS entry's search on a front end Default setup left unfitted
 // found nothing in nine seconds, and AUTO waited for it before fitting the
 // vertical - also when it began just after the press. Read by the search
-// itself (under searchMu).
+// itself (under searchMu). The scope stopping drops every search.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func (c *Controller) searchDropped() bool {
+	if c.ending() {
+		return true
+	}
 	if c.searchOwn {
 		return false
 	}
@@ -1724,7 +1745,7 @@ func (c *Controller) offPanel(fn func()) {
 		fn()
 		return
 	}
-	go fn()
+	c.job(fn)
 }
 
 // foundBusNote sets up the bus a detection found (res, read at sampleS,
@@ -1823,7 +1844,7 @@ func (c *Controller) autoDecode() {
 		c.runDetect()
 		return
 	}
-	go c.runDetect()
+	c.job(c.runDetect)
 }
 
 // detectWait bounds how long BUS's auto-detect waits for a sampled frame.
@@ -1943,7 +1964,7 @@ func (c *Controller) openPickWS() {
 	_ = s
 	c.mu.Lock()
 	c.ui.pick = pickFrom(toks, starts, sel, pickUnitOf(c.ana.res.Proto))
-	c.ui.wpick, c.ui.posJob = true, false
+	c.ui.wpick, c.ui.adj2 = true, false
 	c.mu.Unlock()
 }
 
@@ -2001,7 +2022,7 @@ func eyeConfig(s *sv, a *anaState) (ch int, bit float64, measured bool, why stri
 // TRLC-LINKS: REQ-DSO-215
 func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	if !busDecoding(s) {
-		return 0, 0, "No bus decoded: F2 again for Packets, then push Adjust to find it"
+		return 0, 0, "No bus decoded: show Packets (" + viewWay(wsview.Bus, labelPackets) + "), then push Adjust to find it"
 	}
 	res := a.res
 	if !res.OK {
@@ -2017,7 +2038,7 @@ func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	case proto == framecalc.ProtoSPI || proto == framecalc.ProtoI2C:
 		ch = chB
 		bit = res.SPB * a.g.sampleS
-		if !s.chDisp[s.chOf(chA)] {
+		if !s.captured[s.chOf(chA)] {
 			return 0, 0, fmt.Sprintf("The clock channel C%d is off", chA+1)
 		}
 	default:
@@ -2026,7 +2047,7 @@ func eyeConfigOf(s *sv, a *anaState) (ch int, bit float64, why string) {
 	if !(bit > 0) {
 		return 0, 0, "No bit period yet"
 	}
-	if !s.chDisp[s.chOf(ch)] {
+	if !s.captured[s.chOf(ch)] {
 		return 0, 0, fmt.Sprintf("The data channel C%d is off", ch+1)
 	}
 	return s.chOf(ch), bit, ""
@@ -2120,6 +2141,9 @@ func (c *Controller) eyeFrame(a *anaState, s *sv, f *sample.Frame) {
 		a.eyeKey, a.eyeRes, a.eyeOK, a.eyeFed, a.eyeOff = key, EyeResult{}, false, frameKey{}, 0
 	}
 	a.eyeCh = ch
+	if staleFrame(s, f) {
+		return // folded at the scale and the trigger before
+	}
 	if seen(&a.eyeFed, keyOf(f)) {
 		return // folded already
 	}
@@ -2151,7 +2175,7 @@ func (c *Controller) eyeFrame(a *anaState, s *sv, f *sample.Frame) {
 	a.eyeRes = r
 	a.eyeOK = r.Records > 0
 	a.eyeWhy = ""
-	a.eyeAt = c.now()
+	a.eyeAt, a.eyeRecS, a.eyeStride = c.now(), f.SampleS, stride
 	if !a.eyeOK {
 		a.eyeWhy = eyeWhyText(r.LastErr, ch)
 	}
@@ -2206,6 +2230,18 @@ func (c *Controller) busRawFrames(a *anaState, s *sv, f *sample.Frame) {
 	if aliasedClock(a, bus, f) {
 		a.res = decode.Result{Proto: a.res.Proto, Error: fmt.Sprintf("%.1f cols/clock; too few samples/bit", 2*a.featS/f.SampleS)}
 	}
+	a.busReads = ""
+	if staleFrame(s, f) {
+		// Captured at the time per division before: it says nothing of the
+		// view set now. Judged, a 500 us/div envelope still in the pipeline
+		// as BUS opened, a setup came back or the scope started leased whole
+		// records at 50 us/div, where the live view decodes.
+		if a.rawKey != key {
+			a.rawKey = ""
+			c.endBusRaw()
+		}
+		return
+	}
 	live := f.Content == sample.PeakPairs || s.st.Roll // a view the engine reads coarser than its record
 	// Records sampled at a quarter of the feature, where the capture can
 	// decimate that finely (busFinestDecimated); else the full rate.
@@ -2231,19 +2267,23 @@ func (c *Controller) busRawFrames(a *anaState, s *sv, f *sample.Frame) {
 	case a.rawNo == key:
 		a.rawKey = ""
 	case live && (framecalc.Unresolved(a.res) || tooFewSamples(a.res) || coarseFor(a, bus, f)):
-		a.rawKey = key
+		a.leaseBegun(key, f.SampleS, c.now())
 		a.res.Error = decode.Names[a.res.Proto] + ": the live view is too coarse - reading sampled records (slower frames)"
 	case !live && a.rawKey == key && tooFewSamples(a.res) && uint32(f.AcqDecim) > own: //nolint:gosec // G115: AcqDecim holds the fabric's 32-bit decimation word
 		a.rawFull, want = key, 0 // sampled too coarsely: the full rate
 	case !live && a.rawKey == key && tooFewSamples(a.res):
 		a.rawKey, a.rawNo = "", key
-	case a.rawKey != key:
-		a.rawKey = ""
+	case a.rawKey != key, !live && a.leaseRetry(f, c.now()):
+		a.rawKey = "" // other settings, or the live view is tried again
+	}
+	if live && a.res.OK {
+		a.rawWait = 0
 	}
 	if a.rawKey == "" || !s.st.Running {
 		c.endBusRaw()
 		return
 	}
+	a.busReads = choose(!live && uint32(f.AcqDecim) > own, "sampled records", "full records") //nolint:gosec // G115: AcqDecim holds the fabric's 32-bit decimation word
 	// The full rate where the timebase cannot record it is its own record,
 	// asked for as sampled records: a raw lease read it whole and bucketed
 	// (a 10 MHz SPI bus at 1ms/div: an envelope of 388k words every 17 s,
@@ -2252,6 +2292,72 @@ func (c *Controller) busRawFrames(a *anaState, s *sv, f *sample.Frame) {
 		want = sampleS
 	}
 	c.holdBusLease(want)
+}
+
+// staleFrame reports a frame captured before the last change of a running
+// scope's settings: one still in the pipeline as they changed. It is shown,
+// but nothing that starts over with the settings - the packet list, the
+// bus's lease, the eye, the statistics, the repeat verdict, a master, a mask
+// being built - takes it for a capture of theirs. An engine or a frame that
+// states no generation is judged by its time per division, and one that does
+// not say that either is the setting's.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-215, REQ-DSO-217, REQ-DSO-218
+func staleFrame(s *sv, f *sample.Frame) bool { return staleIn(&s.st, f) }
+
+// staleIn is staleFrame in the engine's snapshot st.
+// TRLC-LINKS: REQ-DSO-214
+func staleIn(st *instrument.Stats, f *sample.Frame) bool {
+	if st.CaptureGen > 0 && f.CaptureGen > 0 {
+		return st.Running && otherCapture(st, f)
+	}
+	return otherTdiv(st, f)
+}
+
+// otherCapture reports a frame of other settings than the ones set, stopped
+// or not; one that states none is not judged.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-018
+func otherCapture(st *instrument.Stats, f *sample.Frame) bool {
+	return st.CaptureGen > 0 && f.CaptureGen > 0 && f.CaptureGen != st.CaptureGen
+}
+
+// otherTdiv reports a frame at another time per division than the one set.
+// TRLC-LINKS: REQ-DSO-214
+func otherTdiv(st *instrument.Stats, f *sample.Frame) bool {
+	at := f.Snapshot.TdivS
+	return at > 0 && st.TdivS > 0 && math.Abs(at-st.TdivS) > 1e-3*st.TdivS
+}
+
+// A lease is proved again by the live view after leaseRetryFirst, then half as
+// often each time it still is too coarse, at the least every leaseRetryMax.
+const (
+	leaseRetryFirst = 2 * time.Second
+	leaseRetryMax   = time.Minute
+)
+
+// leaseBegun notes the live view, a point every pointS, too coarse for the
+// bus at settings key.
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) leaseBegun(key string, pointS float64, now time.Time) {
+	if key != a.rawJudged {
+		a.rawJudged, a.rawWait = key, 0
+	}
+	if a.rawKey != key {
+		a.rawAt, a.rawWait = now, min(max(2*a.rawWait, leaseRetryFirst), leaseRetryMax)
+	}
+	a.rawKey, a.rawPointS = key, pointS
+}
+
+// leaseRetry reports a lease whose reason may be gone: due to be proved by
+// the live view again, unless this sampled frame's own decode measures a bus
+// the live view's points cannot resolve (then the live view would only blink
+// the packets away).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) leaseRetry(f *sample.Frame, now time.Time) bool {
+	if now.Sub(a.rawAt) < a.rawWait {
+		return false
+	}
+	feature := decode.EnvelopeFeatureSamples(a.res) * f.SampleS
+	return !a.res.OK || !(feature > 0) || feature >= readableFeature*a.rawPointS
 }
 
 // aliasedClock reports a clocked bus's decode (I2C, SPI: their decoders

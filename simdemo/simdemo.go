@@ -108,6 +108,8 @@ type Options struct {
 	OnLamps   func(on []string)
 	// Started hears the board and the composition once everything runs.
 	Started func(b *simboard.Board, env *scopeapp.Env)
+	// Ended hears that a demo of Start's has ended, nothing of it running.
+	Ended func()
 	// Touch puts the touch layout on the screen (scopeapp.Options.Touch).
 	Touch func(env *scopeapp.Env) panel.HDOptions
 	// TouchScreen is that layout's screen (scopeapp.Display.Touch); nil: the
@@ -266,7 +268,8 @@ func check(s instrument.State) error {
 const startTimeout = 30 * time.Second
 
 // Start runs the demo on its own goroutine and returns once it is up, with
-// the board and the composition; the demo ends with ctx.
+// the board and the composition; the demo ends some time after ctx does
+// (Options.Ended).
 // TRLC-LINKS: REQ-DSO-295
 func Start(ctx context.Context, profileYAML []byte, d Demo, o Options) (*simboard.Board, *scopeapp.Env, error) {
 	type up struct {
@@ -282,7 +285,12 @@ func Start(ctx context.Context, profileYAML []byte, d Demo, o Options) (*simboar
 		}
 		ready <- up{b, env}
 	}
-	go func() { done <- Run(ctx, profileYAML, d, o) }()
+	go func() {
+		if o.Ended != nil {
+			defer o.Ended()
+		}
+		done <- Run(ctx, profileYAML, d, o)
+	}()
 	select {
 	case u := <-ready:
 		return u.b, u.env, nil

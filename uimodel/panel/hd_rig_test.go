@@ -114,6 +114,9 @@ func newHDHand(t *testing.T) *hdHand {
 func (r *hdHand) show(f *sample.Frame) {
 	r.f = f
 	f.Seq++
+	if f.CaptureGen == 0 && f.Snapshot.TdivS > 0 { // a capture of the settings now, unless it says of which
+		f.Snapshot.TdivS = r.c.eng.Snapshot().TdivS
+	}
 	if f.ContentID == 0 {
 		f.ContentID = rigContent.Add(1)
 	}
@@ -323,7 +326,7 @@ func (r *hdHand) work() {
 	r.t.Helper()
 	for end := time.Now().Add(time.Minute); len(r.h.work) > 0 || r.h.savedNow; time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
-			r.t.Fatalf("still at work: %d", len(r.h.work))
+			r.t.Fatalf("still at work: %s, mask %q", r.h.work[0].name, r.c.MaskStatus())
 		}
 		r.clk.advance(20 * time.Millisecond)
 		r.h.Tick()
