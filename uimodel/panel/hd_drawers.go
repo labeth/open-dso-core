@@ -214,6 +214,14 @@ func (p hdPlace) as(kind touchui.ControlKind, fill func(*hdFill, *touchui.Contro
 	return p
 }
 
+// hdXYElsewhere says where X-Y is drawn: this screen has no picture of it yet.
+// TRLC-LINKS: REQ-DSO-412
+func hdXYElsewhere(h *hdFill, ct *touchui.Control) {
+	if h.s.viewMode != viewXY { // the way back stays
+		ct.Off = "It is on the web page"
+	}
+}
+
 var hdTriggerPlaces = []hdPlace{
 	auto(hdRowType, hdDrawTrigger, 1, 1, "Type").as(touchui.Link, nil),
 	auto("trig.edge", hdDrawTrigger, 1, 2, "Source").as(touchui.Choice, hdTrigSource),
@@ -334,7 +342,7 @@ var hdToolPlaces = []hdPlace{
 	hdRefPlace("cmp.store_b", 1, 4, "R2", hdKindAuto),
 	auto("cmp.clear_refs", hdDrawRef, 1, 5, "Clear R1 and R2").as(touchui.Remove, nil),
 
-	also(hdRowView, hdDrawXY, 1, 1, "X-Y", touchui.Action, nil),
+	also(hdRowView, hdDrawXY, 1, 1, "X-Y", touchui.Action, hdXYElsewhere),
 	auto("view.xy_x", hdDrawXY, 1, 2, "Across"),
 	auto("view.xy_y", hdDrawXY, 1, 3, "Up"),
 
