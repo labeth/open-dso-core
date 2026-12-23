@@ -263,7 +263,12 @@ func visDrawMIDI(sf Canvas, a visArea, spans []decode.Span) string {
 		}
 		fillRect(sf, x+1, keyTop, w-1, kbH-1, c)
 		if n%12 == 0 && names > 0 {
-			UIText(sf, x+1, keyTop+kbH, "C"+strconv.Itoa(n/12-1), cRuler, fAxis)
+			name := "C" + strconv.Itoa(n/12-1)
+			nw := UIWidth(name, fAxis)
+			if own != nil {
+				nw = fitOwn(name, fAxis, nw).w // as drawn: some typefaces' names are wider than a key
+			}
+			UIText(sf, min(x+1, a.x0+a.w-nw), keyTop+kbH, name, cRuler, fAxis)
 		}
 	}
 	for n := lo; n <= hi; n++ {
