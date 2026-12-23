@@ -323,7 +323,7 @@ func (h *hdFill) reading(ch, p int) touchui.Value {
 	if p == mFreq {
 		digits = hdDigitsFreq
 	}
-	return h.measured(hdMeasIDs[ch][p], d.vals[p], measParams[p].unit, digits, h.whyNot(d, ch, p))
+	return h.measured(hdMeasIDs[ch][p], readGridOf(h.s, ch).settle(p, d.vals[p]), measParams[p].unit, digits, h.whyNot(d, ch, p))
 }
 
 // measured makes a reading of the record that is drawn. Without a number (why)

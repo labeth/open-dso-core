@@ -347,3 +347,28 @@ func TestHDMeasureFortyRows(t *testing.T) {
 		t.Errorf("the empty table: %+v", r.v.Measure)
 	}
 }
+
+// A figure below what the scope resolves is what floating point leaves of
+// nothing: the deviation of a steady frequency is 0, not picohertz.
+// TRLC-LINKS: REQ-DSO-311, REQ-DSO-403
+func TestHDResidueIsZero(t *testing.T) {
+	r := newHDHand(t)
+	set(t, r.c, "meas.freq", "C1")
+	r.key("f4")
+	r.show(toneFrame(""))
+	it := measItem{ch: 0, param: mFreq}
+	st := r.c.ana.stats[it]
+	if st == nil {
+		t.Fatalf("no statistics of %v: %v", it, r.c.ana.stats)
+	}
+	st.Reset()
+	st.Add(1000)
+	st.Add(1000 + 1e-7)
+	i := slices.IndexFunc(r.draw().Measure.Rows, func(x touchui.MeasureRow) bool { return x.ID == hdMeasIDs[0][mFreq] })
+	if i < 0 {
+		t.Fatalf("no row: %+v", r.v.Measure.Rows)
+	}
+	if x := r.v.Measure.Rows[i]; x.Spread.V != 0 || x.Spread.Why != "" || math.Abs(x.Mean.V-1000) > 1e-3 {
+		t.Errorf("mean %+v, deviation %+v", x.Mean, x.Spread)
+	}
+}

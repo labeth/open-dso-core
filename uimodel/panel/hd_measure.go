@@ -104,6 +104,9 @@ func (h *hdFill) measure(a *anaState) {
 		if st := a.stats[it]; st != nil && st.N() > 0 {
 			vals, why = [4]float64{st.Mean(), st.Min(), st.Max(), st.Sdev()}, ""
 		}
+		for k, grid := 0, readGridOf(h.s, it.ch); k < len(vals); k++ {
+			vals[k] = grid.settle(it.param, vals[k])
+		}
 		for k, dst := range [4]*touchui.Value{&r.Mean, &r.Minimum, &r.Maximum, &r.Spread} {
 			*dst = h.analysed(join(r.ID, hdStatIDs[k]), vals[k], p.unit, r.Now.Digits, why)
 		}
