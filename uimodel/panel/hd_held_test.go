@@ -71,6 +71,38 @@ func TestHDACopyHasItsTraces(t *testing.T) {
 	}
 }
 
+// A running scope says that it reads around every record. However long that
+// takes, the picture is not old and stays the hardware's; a stopped one, and one
+// that loads an image, is busy. (Found in the simulator: the plane was hidden for
+// a moment now and then.)
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402
+func TestHDReadingARecordIsNotBusy(t *testing.T) {
+	r := newHDHand(t)
+	r.show(toneFrame(""))
+	for _, c := range []struct {
+		what  string
+		ms    float64
+		state touchui.RunState
+		note  string
+		old   bool
+	}{
+		{"reading", 200, touchui.Running, "", false},
+		{"processing", 5000, touchui.Running, "Reading a record", false},
+		{"loading serial image", 200, touchui.Busy, "loading serial image", true},
+	} {
+		f := hdFill{c: r.c, s: r.c.snap(), u: &HDState{}, v: &touchui.View{}, f: r.f}
+		f.s.st.Busy, f.s.st.BusyMs = c.what, c.ms
+		f.run()
+		if g := f.v.Run; g.State != c.state || g.Stale != c.old || c.note != "" && g.Note != c.note {
+			t.Errorf("%s for %v ms: %+v", c.what, c.ms, g)
+		}
+		f.s.st.Running, f.v.Run = false, touchui.Run{}
+		if f.run(); f.v.Run.State != touchui.Busy || !f.v.Run.Stale {
+			t.Errorf("stopped, %s: %+v", c.what, f.v.Run)
+		}
+	}
+}
+
 // hdLate is a source whose contacts come late.
 type hdLate struct {
 	q     []gesture.Contact

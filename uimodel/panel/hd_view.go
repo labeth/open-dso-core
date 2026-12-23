@@ -356,6 +356,19 @@ func (h *hdFill) shown(id string) bool {
 // the F-key interface does.
 const hdBusyAfter = 150
 
+// hdReadsAfter is how long, in ms, a running scope reads a record before the run
+// cell says so.
+const hdReadsAfter = 1000
+
+// hdReads reports a running scope that reads its next record or works on it. It
+// does that for every one, and a deep one takes long. The picture is the last
+// record meanwhile, as it is between any two: neither busy nor waiting, and not
+// old, or it would dim and leave the scope's hardware with every capture.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-402
+func hdReads(st *instrument.Stats) bool {
+	return st.Running && (st.Busy == "reading" || st.Busy == "processing")
+}
+
 // run fills the head's run cell.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (h *hdFill) run() {
@@ -370,13 +383,16 @@ func (h *hdFill) run() {
 		var hud render.HUD
 		hud.SerialArmed, hud.ZoneTrig, hud.TrigType = s.st.SerialMode != 0, s.st.ZoneMode != 0, s.st.TrigType
 		h.c.fillHUDWait(&hud, &s.st)
-		if hud.Waiting || s.st.Single {
+		reads := hdReads(&s.st)
+		if hud.Waiting && !reads || s.st.Single {
 			r.State, r.Stale = touchui.Waiting, held
 			r.Note = choose(s.st.Single, "Single", hdWaitNote(hud.WaitS))
 			return
 		}
 		r.State = touchui.Running
 		switch {
+		case reads && s.st.BusyMs >= hdReadsAfter:
+			r.Note = "Reading a record"
 		case !held:
 			r.Note = "No record yet"
 		case h.f.Flags.Has(sample.Roll):
@@ -400,7 +416,7 @@ func (h *hdFill) busy(r *touchui.Run) bool {
 		r.Word, r.Note = "Auto setup", "Tap to stop"
 	case s.ui.busy != "":
 		r.Note = s.ui.busy
-	case s.st.Busy != "" && s.st.BusyMs >= hdBusyAfter:
+	case s.st.Busy != "" && s.st.BusyMs >= hdBusyAfter && !hdReads(&s.st):
 		r.Note = s.st.Busy
 	default:
 		return false
