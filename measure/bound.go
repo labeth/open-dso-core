@@ -1,0 +1,107 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-MEASURE
+
+package measure
+
+// Bound is how a figure stands to the signal's own.
+type Bound uint8
+
+// The bounds. A figure is Exact unless the record cannot give it.
+const (
+	Exact   Bound = iota
+	AtLeast       // the signal's own is this or more: ">"
+	AtMost        // the signal's own is this or less: "<"
+	NoValue       // the record does not tell
+)
+
+// The reasons of a bound, as a reading shows them.
+const (
+	WhyClipped = "Clipped"
+	WhyTooFast = "Too fast"
+)
+
+// Mark is what stands before a figure of bound b.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
+func (b Bound) Mark() string {
+	switch b {
+	case AtLeast:
+		return ">"
+	case AtMost:
+		return "<"
+	case Exact, NoValue:
+	}
+	return ""
+}
+
+// WithClip is r of a record that stands at the converter's low or high end
+// (ClipEnds of the codes as they were read, whatever the coupling shows).
+// TRLC-LINKS: REQ-DSO-017
+func (r *Result) WithClip(low, high bool) *Result {
+	if r == nil || !low && !high {
+		return r
+	}
+	c := *r
+	c.ClipLow, c.ClipHigh = low, high
+	return &c
+}
+
+// BoundOf is how r's parameter id (the panel's name of it: "pkpk", "rise")
+// stands to the signal's own, and why when it is not exact. A clipped record
+// holds the least the signal swings, and neither its levels' shares (rise,
+// fall, overshoot) nor its RMS; the times between its crossings stand. An
+// edge that too few samples lie on took less than the intervals they span.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
+func (r *Result) BoundOf(id string) (b Bound, why string) {
+	if r == nil {
+		return Exact, ""
+	}
+	if r.ClipLow || r.ClipHigh {
+		if b = r.clipBound(id); b != Exact {
+			return b, WhyClipped
+		}
+	}
+	if r.LimitS(id) > 0 {
+		return AtMost, WhyTooFast
+	}
+	return Exact, ""
+}
+
+// LimitS is what an edge too few samples lie on (id "rise" or "fall") took
+// less than, 0 for one they resolve and for any other parameter.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
+func (r *Result) LimitS(id string) float64 {
+	switch id {
+	case "rise":
+		return r.RiseLimS
+	case "fall":
+		return r.FallLimS
+	}
+	return 0
+}
+
+// clipBound is BoundOf in a clipped record.
+// TRLC-LINKS: REQ-DSO-017
+func (r *Result) clipBound(id string) Bound {
+	switch id {
+	case "pkpk", "ampl", "acrms":
+		return AtLeast
+	case "max", "top":
+		if r.ClipHigh {
+			return AtLeast
+		}
+	case "min", "base":
+		if r.ClipLow {
+			return AtMost
+		}
+	case "mean":
+		switch {
+		case r.ClipLow && r.ClipHigh:
+			return NoValue
+		case r.ClipHigh:
+			return AtLeast
+		}
+		return AtMost
+	case "rms", "rise", "fall", "ovsh", "prsh":
+		return NoValue
+	}
+	return Exact
+}

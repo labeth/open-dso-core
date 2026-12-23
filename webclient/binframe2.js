@@ -116,6 +116,10 @@ function frameDisplay(h) {
       f["e" + n + "min"] = toDisplay(t, t.min, t.min.length, 0);
       f["e" + n + "max"] = toDisplay(t, t.max, t.max.length, 0);
     }
+    if (!f.rail && !identityScale(t) && t.fmt.max > t.fmt.min) { // the converter's ends, where they are not an 8-bit one's
+      const k = DISPLAY_CPD / t.scale.codes_per_div;
+      f.rail = [DISPLAY_MID + (t.fmt.min - t.scale.zero) * k, DISPLAY_MID + (t.fmt.max - t.scale.zero) * k];
+    }
     if (t.view) f["vc" + n] = toDisplay(t, t.view, t.view.length, 0);
     if (t.fmt.frac > 0) f.fraction_bits = t.fmt.frac;
     // volts per display unit, so (unit − 128)·vpc − off reads the tip's volts

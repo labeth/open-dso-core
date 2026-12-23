@@ -206,6 +206,7 @@ function srEvtIngest(f) {
   if (!sr.st) {
     const K = +$("srK").value || 32;
     sr.st = srNew(f.cols, K);
+    sr.st.rail = f.rail || null;
     sr.st.kernel = $("srKernel").value || "interp";
     sr.st.align = sr.alignCh; sr.st.sampleS = dt;
     sr.st.c[0].vpc = srVpc(f, 0) || 1 / 25; sr.st.c[0].offV = srOff(f, 0);
@@ -240,6 +241,7 @@ function srIngest(f) {
   if (!sr.st) {
     const K = +$("srK").value || 32;
     sr.st = srNew(f.cols, K);
+    sr.st.rail = f.rail || null;
     sr.st.kernel = $("srKernel").value || "interp"; // resample vs deposit (near-Nyquist)
     sr.st.align = sr.alignCh; // matching/alignment channel; BOTH channels stack
     sr.st.sampleS = f.sample_s || 0;

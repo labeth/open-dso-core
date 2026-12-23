@@ -49,7 +49,7 @@ func (st *Stack) drizzleHit(ch int, sig []float32, p float64, odd bool) {
 func (st *Stack) SeedRefGate(sig1, sig2 []uint8, edgeX float64, gateLo, gateHi int) bool {
 	sigs := [2][]uint8{sig1, sig2}
 	alignSig := sigs[st.Align]
-	if len(alignSig) < st.N || Clipped(alignSig) {
+	if len(alignSig) < st.N || st.railed(alignSig) {
 		return false
 	}
 	lo, hi := 255, 0
@@ -180,7 +180,7 @@ func (st *Stack) Feed(sig1, sig2 []uint8, edgeX float64) string {
 	if len(alignSig) < st.N {
 		return "rejected:short"
 	}
-	if Clipped(alignSig) {
+	if st.railed(alignSig) {
 		st.Clipped++
 		st.Rejected++
 		return "rejected:clip"
@@ -220,7 +220,7 @@ func (st *Stack) Feed(sig1, sig2 []uint8, edgeX float64) string {
 			if len(s) < st.N || st.C[ch].ref == nil {
 				continue
 			}
-			if ch != st.Align && Clipped(s) {
+			if ch != st.Align && st.railed(s) {
 				st.C[ch].clipSkips++
 				continue
 			}

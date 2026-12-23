@@ -52,7 +52,7 @@ function srSeedRef(st, sig1, sig2, edgeX, gate) {
   const sigs = [sig1, sig2];
   const alignSig = sigs[st.align];
   if (!alignSig || alignSig.length < st.n) return false;
-  if (srClipped(alignSig)) return false;
+  if (srClipped(alignSig, st.rail)) return false;
   let lo = 255, hi = 0;
   for (let i = 0; i < st.n; i++) { const v = alignSig[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
   if (hi - lo < 12) return false; // flat/untriggered — not a usable reference
@@ -111,7 +111,7 @@ function srFeed(st, sig1, sig2, opts) {
   const sigs = [sig1, sig2];
   const alignSig = sigs[st.align];
   if (!alignSig || alignSig.length < st.n) return "rejected:short";
-  if (srClipped(alignSig)) { st.clipped++; st.rejected++; return "rejected:clip"; }
+  if (srClipped(alignSig, st.rail)) { st.clipped++; st.rejected++; return "rejected:clip"; }
   // REFERENCE RE-SEED: if most frames refuse to align to the current
   // reference, the reference itself is the outlier (this hardware's deep
   // drains come in populations — a reference from the minority rejects the
@@ -124,7 +124,7 @@ function srFeed(st, sig1, sig2, opts) {
   // is deliberately chosen and LOCKED — never drift off it, so a burst stays the
   // reference and the slow-stuff majority is rejected instead of taking over.
   if (st.c[st.align].ref && !st.userRef && st.attempts >= 30 && st.frames / st.attempts < 0.3) {
-    const keep = { sampleS: st.sampleS, align: st.align, kernel: st.kernel, reseeds: st.reseeds + 1 };
+    const keep = { rail: st.rail, sampleS: st.sampleS, align: st.align, kernel: st.kernel, reseeds: st.reseeds + 1 };
     const scales = st.c.map(c => ({ vpc: c.vpc, offV: c.offV }));
     const fresh = srNew(st.n, st.K);
     Object.assign(st, fresh, keep);
@@ -193,7 +193,7 @@ function srFeed(st, sig1, sig2, opts) {
     if (!s || !(s.length >= st.n) || !st.c[ch].ref) continue;
     // Companion-channel clipping only excludes THAT channel's data for this
     // frame (the align channel was already vetted above).
-    if (ch !== st.align && srClipped(s)) { st.c[ch].clipSkips++; continue; }
+    if (ch !== st.align && srClipped(s, st.rail)) { st.c[ch].clipSkips++; continue; }
     if (opts.normalize !== false) {
       const { g, b } = srGainOffset(st.c[ch].ref, s, shiftInt, wLo, wHi);
       if (g !== 1 || b !== 0) {
