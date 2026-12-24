@@ -527,6 +527,22 @@ func pdiErrorsFromFirstGood(spans []Span) int {
 	return errs
 }
 
+// pdiClockPauses reports PDI characters whose clock rests inside them. The
+// programmer's clock runs on through an instruction (the chip leaves the
+// interface when it stops), so a character read across a pause is another
+// bus's: SPI's bytes 9F 3A C5 17 00 81 E4 2B, eight a message, read as three
+// PDI instructions, one character of them half in the next message.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+func pdiClockPauses(r Result) bool {
+	for _, s := range r.Spans {
+		// eleven clocks, and three more for the edges a noisy line loses
+		if s.Kind == kindData && r.SPB > 0 && float64(s.I1-s.I0) > 14*r.SPB {
+			return true
+		}
+	}
+	return false
+}
+
 // sdCardAnswers reports an SD bus's CMD line: the card answers the host's
 // commands on it (every one but CMD0 has a response). A card in SPI mode
 // answers on MISO, so its MOSI holds the same command tokens bit for bit

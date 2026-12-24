@@ -863,7 +863,7 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 			// an SPI clock's short pulses, or a square beside a carrier,
 			// clocks no PDI
 			if r.Proto == protoPDI {
-				if share, n := phaseLock(&clk[a], &clk[1-a].s); clk[a].pulseClock() || (n >= 12 && share < 0.6) {
+				if share, n := phaseLock(&clk[a], &clk[1-a].s); clk[a].pulseClock() || (n >= 12 && share < 0.6) || pdiClockPauses(r) {
 					return
 				}
 			}
