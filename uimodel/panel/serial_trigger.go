@@ -168,7 +168,9 @@ func (c *Controller) serialBus(p engine.SerialParams) engine.SerialParams {
 		if c.decParity != "" {
 			p.Parity = c.decParity
 		}
-		p.Inverted = c.decInv
+	}
+	if framecalc.HasPolarity(c.decProto) {
+		p.Inverted = c.decInv // the line's level at rest, as Auto found it or the Line row says
 	}
 	switch c.decProto {
 	case framecalc.ProtoIRSIRC, framecalc.ProtoWiegand, framecalc.ProtoT55xx:

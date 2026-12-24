@@ -30,7 +30,9 @@ assert.deepEqual({ ...c.decScopeSettings({ DecProto: 4, DecChA: 0, DecChB: 1, De
 assert.equal(c.decScopeSettings({ DecProto: 4, DecChA: 1, DecChB: 0, DecDelayNs: 7.1875 }).delayNs, 7.1875, 'SPI read at the scope\'s data delay');
 assert.equal(c.decScopeSettings({ DecProto: 4, DecLSB: true }).msb, false, 'SPI LSB first');
 assert.deepEqual({ ...c.decScopeSettings({ DecProto: 7, DecChA: 1, DecChB: 0, DecBaud: 500000 }) },
-  { proto: 'can', line: 2, baud: 500000, layer: '' }, 'CAN on C2 at the scope\'s bit rate');
+  { proto: 'can', line: 2, baud: 500000, inverted: false, layer: '' }, 'CAN on C2 at the scope\'s bit rate');
+assert.deepEqual({ ...c.decScopeSettings({ DecProto: 7, DecInverted: true, DecChA: 1, DecChB: 0, DecBaud: 500000 }) },
+  { proto: 'can', line: 2, baud: 500000, inverted: true, layer: '' }, 'CAN on a line that rests low');
 assert.deepEqual({ ...c.decScopeSettings({ DecProto: 6, DecChA: 0, DecBaud: 115200 }) },
   { proto: 'sent', line: 1, layer: '' }, 'SENT keeps its own tick');
 assert.deepEqual({ ...c.decScopeSettings({ DecProto: 3, DecChA: 2, DecChB: 3 }) },

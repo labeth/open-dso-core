@@ -95,7 +95,7 @@ type Display struct {
 	DecCPOL, DecCPHA bool
 	DecLSB           bool
 	DecParity        string // Modbus RTU's framing ("": found by the decoder)
-	DecInverted      bool   // the IR and DALI lines' marks at the high level
+	DecInverted      bool   // the line rests at the other level than its bus's (framecalc.HasPolarity), or an IR or DALI line's marks are high
 	DecBits          int    // SIRC's or Wiegand's frame length (0: not known)
 	// DecLayer is the bus's layer (analysis.Layers' ID, "" none) and
 	// DecLayerAddr/Dir the I2C filter's address (-1 any) and direction.

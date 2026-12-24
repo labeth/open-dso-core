@@ -208,7 +208,7 @@ func TestDecodeCANFDStandardRoundTrip(t *testing.T) {
 	codes := canRender(wire, spb, true, 8, 8)
 
 	// explicit baud
-	r := CANFD(codes, colTimeS, CANFDCfg{NominalBaud: baud, DominantLow: true})
+	r := CANFD(codes, colTimeS, CANFDCfg{NominalBaud: baud})
 	if !r.OK {
 		t.Fatalf("decode failed: %s", r.Error)
 	}
@@ -240,7 +240,7 @@ func TestDecodeCANFDStandardRoundTrip(t *testing.T) {
 	}
 
 	// auto baud (infer samples/bit from the edge gaps)
-	ra := CANFD(codes, colTimeS, CANFDCfg{DominantLow: true})
+	ra := CANFD(codes, colTimeS, CANFDCfg{})
 	if !ra.OK {
 		t.Fatalf("auto-baud decode failed: %s", ra.Error)
 	}
@@ -272,7 +272,7 @@ func TestDecodeCANFDExtendedRoundTrip(t *testing.T) {
 	baud := int(1.0 / (float64(spb) * colTimeS))
 	codes := canRender(wire, spb, true, 8, 8)
 
-	r := CANFD(codes, colTimeS, CANFDCfg{NominalBaud: baud, DominantLow: true})
+	r := CANFD(codes, colTimeS, CANFDCfg{NominalBaud: baud})
 	if !r.OK {
 		t.Fatalf("extended decode failed: %s", r.Error)
 	}
@@ -289,7 +289,7 @@ func TestDecodeCANFDExtendedRoundTrip(t *testing.T) {
 
 // TRLC-LINKS: REQ-DSO-018
 func TestDecodeCANFDInvertedPolarity(t *testing.T) {
-	// DominantLow=false: dominant is the HIGH level. Same frame must still decode.
+	// Inverted: dominant is the HIGH level. Same frame must still decode.
 	id := 0x2AA
 	data := []int{0x11, 0x22, 0x00, 0x00, 0x00, 0x00}
 	_, wire := canStdFrame(id, len(data), data)
@@ -298,7 +298,7 @@ func TestDecodeCANFDInvertedPolarity(t *testing.T) {
 	baud := int(1.0 / (float64(spb) * colTimeS))
 	codes := canRender(wire, spb, false /*dominant high*/, 8, 8)
 
-	r := CANFD(codes, colTimeS, CANFDCfg{NominalBaud: baud, DominantLow: false})
+	r := CANFD(codes, colTimeS, CANFDCfg{NominalBaud: baud, Inverted: true})
 	if !r.OK {
 		t.Fatalf("inverted-polarity decode failed: %s", r.Error)
 	}
@@ -321,7 +321,7 @@ func TestDecodeCANFDFDBestEffort(t *testing.T) {
 	baud := int(1.0 / (float64(spb) * colTimeS))
 	codes := canRender(wire, spb, true, 8, 8)
 
-	r := CANFD(codes, colTimeS, CANFDCfg{NominalBaud: baud, DominantLow: true})
+	r := CANFD(codes, colTimeS, CANFDCfg{NominalBaud: baud})
 	if !r.OK {
 		t.Fatalf("FD decode failed: %s", r.Error)
 	}
@@ -373,7 +373,7 @@ func TestDecodeCANFDNoPanic(t *testing.T) {
 		cfg := CANFDCfg{
 			NominalBaud: bauds[rng.Intn(len(bauds))],
 			DataBaud:    bauds[rng.Intn(len(bauds))],
-			DominantLow: rng.Intn(2) == 0,
+			Inverted:    rng.Intn(2) == 0,
 			Threshold:   rng.Float64()*300 - 30,
 			HaveThr:     rng.Intn(2) == 0,
 		}
@@ -392,7 +392,7 @@ func TestDecodeCANFDNoPanic(t *testing.T) {
 	}
 	// Explicitly exercise the empty/degenerate inputs too.
 	for _, c := range [][]uint8{nil, {}, {128}, {0, 255}, make([]uint8, 3)} {
-		CANFD(c, 1e-6, CANFDCfg{NominalBaud: 25000, DominantLow: true})
+		CANFD(c, 1e-6, CANFDCfg{NominalBaud: 25000})
 	}
 }
 
@@ -417,7 +417,7 @@ func TestCANEnvelopeCaptureResync(t *testing.T) {
 	for i, v := range f.C1 {
 		c1[i] = uint8(v)
 	}
-	r := CANFD(c1, f.SampleS, CANFDCfg{DominantLow: true})
+	r := CANFD(c1, f.SampleS, CANFDCfg{})
 	if !strings.Contains(r.Text, "ID:123 DLC:4 55 AA 0F F0 CRC:5EE1 ACK") {
 		t.Fatalf("decode %q", r.Text)
 	}

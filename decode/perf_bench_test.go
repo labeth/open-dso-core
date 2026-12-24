@@ -116,7 +116,7 @@ func BenchmarkDec(b *testing.B) {
 	{
 		_, wire := canStdFrame(0x123, 8, []int{1, 2, 3, 4, 5, 6, 7, 8})
 		gen("canfd", canRender(append(append([]int{}, wire...), wire...), 40, true, 80, 80), func(c []uint8) Result {
-			return CANFD(c, 1e-6, CANFDCfg{DominantLow: true})
+			return CANFD(c, 1e-6, CANFDCfg{})
 		})
 	}
 	{

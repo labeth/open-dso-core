@@ -796,11 +796,15 @@ func Autodetect(c1, c2 []uint8, colTimeS float64, format string) Result { //noli
 	// false claims on foreign signals cosmically unlikely — try every channel.
 	for _, k := range active {
 		consider(sentOnLine(SENT(chans[k], colTimeS, SENTCfg{}), &clk[k].s), chName(k), line(k))
-		consider(CANFD(chans[k], colTimeS, CANFDCfg{DominantLow: true}), chName(k), line(k))
+		consider(CANFD(chans[k], colTimeS, CANFDCfg{}), chName(k), line(k))
 		consider(MIL1553(chans[k], colTimeS, MIL1553Cfg{}), chName(k), line(k))
 		consider(ARINC429(chans[k], colTimeS, ARINC429Cfg{}), chName(k), line(k))
 		consider(USBLS(chans[k], colTimeS, USBLSCfg{}), chName(k), line(k))
 		consider(FlexRay(chans[k], colTimeS, FlexRayCfg{}), chName(k), line(k))
+		if t := timingOf(clk[k].s, colTimeS); t.maxLow > t.maxHigh { // a line resting low: the buses that rest high, inverted
+			consider(CANFD(chans[k], colTimeS, CANFDCfg{Inverted: true}), chName(k), line(k))
+			consider(FlexRay(chans[k], colTimeS, FlexRayCfg{Inverted: true}), chName(k), line(k))
+		}
 		// LIN through S/PDIF, each by its own check (decode_autodetect_proto.go)
 		considerLines(chans[k], &clk[k].s, colTimeS, format, uartBaud[k], func(r Result) {
 			// the line that clocks the other is a clock, its duty moved

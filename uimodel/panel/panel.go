@@ -151,7 +151,8 @@ type Controller struct {
 	decCPOL, decCPHA bool
 	decLSB           bool // SPI least significant bit first
 	// decParity is Modbus RTU's framing ("even", "odd", "none"; "" the
-	// decoder finds it); decInv says the IR or DALI line's marks are at its
+	// decoder finds it); decInv says a UART, CAN or FlexRay line rests low
+	// (framecalc.HasPolarity), the IR or DALI line's marks are at its
 	// high level (an emitter's drive), as detected, and for the protocols
 	// whose decoders report it the polarity or line they found (Result.Inverted:
 	// an RC, Morse or DCF77 line's marks low, a DSI line's high, an RFID

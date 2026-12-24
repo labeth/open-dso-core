@@ -707,9 +707,5 @@ func decodeFrame(f *sample.Frame, hud HUD) decode.Result {
 // so the strip shares the packet list's decode of the record and its bytes.
 // TRLC-LINKS: REQ-DSO-018
 func decodeParams(hud HUD) framecalc.DecodeParams {
-	p := framecalc.Params(hud.DecProto, hud.DecBaud, hud.DecChA, hud.DecChB, hud.DecCPOL, hud.DecCPHA, hud.DecLSB, hud.DecFormat, hud.DecDelayNs, hud.DecParity)
-	if hud.DecProto == framecalc.ProtoUART { // the framing detection or the S.BUS layer set, as the panel's
-		p.Parity, p.Inverted = hud.DecParity, hud.DecInverted
-	}
-	return p
+	return framecalc.Params(hud.DecProto, hud.DecBaud, hud.DecChA, hud.DecChB, hud.DecCPOL, hud.DecCPHA, hud.DecLSB, hud.DecFormat, hud.DecDelayNs, hud.DecParity, hud.DecInverted)
 }

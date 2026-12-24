@@ -139,8 +139,8 @@ type DecodeParams struct {
 	// sampling edge (0: at the edge, the channels' phase only).
 	DataDelayS float64
 	// Parity is Modbus RTU's character framing ("even", "odd", "none"; ""
-	// the decoder finds it), and a UART's ("" none); Inverted, a UART line
-	// idling low (S.BUS).
+	// the decoder finds it), and a UART's ("" none); Inverted, a line that
+	// rests low (HasPolarity).
 	Parity   string
 	Inverted bool
 }
@@ -155,7 +155,7 @@ var Formats = [3]string{"hex", "ascii", "both"}
 // bytes the list does (the strip without SPI's data delay read a late
 // 104 MHz device one bit behind the list).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-func Params(proto, baud, chA, chB int, cpol, cpha, lsb bool, format int, spiDelayNs float64, parity string) DecodeParams {
+func Params(proto, baud, chA, chB int, cpol, cpha, lsb bool, format int, spiDelayNs float64, parity string, inverted bool) DecodeParams {
 	p := DecodeParams{
 		Proto: proto, Baud: baud, ChA: chA, ChB: chB, CPOL: cpol, CPHA: cpha, LSB: lsb,
 		Format: Formats[((format%3)+3)%3],
@@ -163,10 +163,19 @@ func Params(proto, baud, chA, chB int, cpol, cpha, lsb bool, format int, spiDela
 	if proto == ProtoSPI {
 		p.DataDelayS = spiDelayNs * 1e-9
 	}
-	if proto == ProtoModbus {
+	if proto == ProtoModbus || proto == ProtoUART { // the framing the detection or the S.BUS layer set (a UART's 8N1 by default)
 		p.Parity = parity
 	}
+	p.Inverted = inverted && HasPolarity(proto)
 	return p
+}
+
+// HasPolarity reports a decoder that reads a line resting high, or inverted
+// one resting low, as it is told: Auto finds which, and the Line row sets it.
+// The other decoders have one level or find it themselves.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func HasPolarity(proto int) bool {
+	return proto == ProtoUART || proto == ProtoCAN || proto == ProtoFlexRay
 }
 
 // decodeKey identifies a frame and the decode settings a cached decode was made for.
@@ -288,7 +297,7 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 	case ProtoSENT:
 		res = decode.SENT(ch(p.ChA), f.SampleS, decode.SENTCfg{})
 	case ProtoCAN:
-		res = decode.CANFD(ch(p.ChA), f.SampleS, decode.CANFDCfg{NominalBaud: p.Baud, DominantLow: true})
+		res = decode.CANFD(ch(p.ChA), f.SampleS, decode.CANFDCfg{NominalBaud: p.Baud, Inverted: p.Inverted})
 	case ProtoMIL1553:
 		res = decode.MIL1553(ch(p.ChA), f.SampleS, decode.MIL1553Cfg{Bitrate: p.Baud})
 	case ProtoARINC429:
@@ -296,7 +305,7 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 	case ProtoUSB:
 		res = decode.USBLS(ch(p.ChA), f.SampleS, decode.USBLSCfg{Bitrate: p.Baud})
 	case ProtoFlexRay:
-		res = decode.FlexRay(ch(p.ChA), f.SampleS, decode.FlexRayCfg{Bitrate: p.Baud})
+		res = decode.FlexRay(ch(p.ChA), f.SampleS, decode.FlexRayCfg{Bitrate: p.Baud, Inverted: p.Inverted})
 	default:
 		res = decodeMore(p, ch, f.SampleS)
 	}

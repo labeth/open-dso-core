@@ -274,7 +274,7 @@ func TestSBUSLayerSetsTheFraming(t *testing.T) {
 	if p := r.c.serialBus(engine.SerialParams{}); p.Parity != "even" || !p.Inverted {
 		t.Fatalf("trigger params %+v", p)
 	}
-	if m := rowModel(r.c.snap(), rowByID["bus.uart_line"]); m.Text != "Inverted" {
+	if m := rowModel(r.c.snap(), rowByID["bus.line"]); m.Text != "Inverted" {
 		t.Fatalf("UART line row %q", m.Text)
 	}
 	set(t, r.c, "bus.protocol", "Modbus")

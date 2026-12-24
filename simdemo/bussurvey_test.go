@@ -212,10 +212,7 @@ func (u *rig) runCase(set func(int, string) error, nch int, id string, s synth.S
 	took := time.Since(t0).Round(100 * time.Millisecond)
 	p, named, settings := u.busSettings()
 	if d := u.panel().Display; d.DecProto == p.Proto { // the decode the app runs
-		p = framecalc.Params(d.DecProto, d.DecBaud, d.DecChA, d.DecChB, d.DecCPOL, d.DecCPHA, d.DecLSB, 0, d.DecDelayNs, d.DecParity)
-		if p.Proto == framecalc.ProtoUART {
-			p.Parity, p.Inverted = d.DecParity, d.DecInverted
-		}
+		p = framecalc.Params(d.DecProto, d.DecBaud, d.DecChA, d.DecChB, d.DecCPOL, d.DecCPHA, d.DecLSB, 0, d.DecDelayNs, d.DecParity, d.DecInverted)
 	}
 	st := u.status()
 	trig := fmt.Sprintf("trig=%v ser=%v tb=%v sb=%v tdiv=%v", st["trig"], st["serial_mode"], st["trigger_backend"], st["serial_backend"], st["tdiv_set_s"])
@@ -355,7 +352,7 @@ func (u *rig) busSettings() (framecalc.DecodeParams, string, string) {
 				if r.Text != "Auto" {
 					p.Parity = strings.ToLower(r.Text)
 				}
-			case "bus.uart_line":
+			case "bus.line":
 				p.Inverted = r.Text == "Inverted"
 			case "bus.baud":
 				p.Baud = baudOf(r.Text)

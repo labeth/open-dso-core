@@ -128,7 +128,7 @@ func serialDecoderTable() []SerialDecoder {
 			return decode.SENTCfg{Inverted: p.Inverted, TickNs: p.TickNs, Nibbles: p.Nibbles, Threshold: p.Threshold, HaveThr: p.HaveThr}
 		}, decode.SENT, nil),
 		lineDecoder(SerCAN, "CAN FD", func(p SerialParams) decode.CANFDCfg {
-			return decode.CANFDCfg{NominalBaud: p.Baud, DataBaud: p.DataBaud, DominantLow: true, Threshold: p.Threshold, HaveThr: p.HaveThr}
+			return decode.CANFDCfg{NominalBaud: p.Baud, DataBaud: p.DataBaud, Inverted: p.Inverted, Threshold: p.Threshold, HaveThr: p.HaveThr}
 		}, decode.CANFD, nil),
 		lineDecoder(SerMIL1553, "MIL-STD-1553", func(p SerialParams) decode.MIL1553Cfg {
 			return decode.MIL1553Cfg{Inverted: p.Inverted, Bitrate: p.Baud, Threshold: p.Threshold, HaveThr: p.HaveThr}
@@ -140,7 +140,7 @@ func serialDecoderTable() []SerialDecoder {
 			return decode.USBLSCfg{Bitrate: p.Baud, Threshold: p.Threshold, HaveThr: p.HaveThr}
 		}, decode.USBLS, nil),
 		lineDecoder(SerFlexRay, "FlexRay", func(p SerialParams) decode.FlexRayCfg {
-			return decode.FlexRayCfg{Bitrate: p.Baud, Threshold: p.Threshold, HaveThr: p.HaveThr}
+			return decode.FlexRayCfg{Inverted: p.Inverted, Bitrate: p.Baud, Threshold: p.Threshold, HaveThr: p.HaveThr}
 		}, decode.FlexRay, nil),
 		lineDecoder(SerLIN, "LIN", func(p SerialParams) decode.LINCfg {
 			return decode.LINCfg{Baud: p.Baud, Threshold: p.Threshold, HaveThr: p.HaveThr}

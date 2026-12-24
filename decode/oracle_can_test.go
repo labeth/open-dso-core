@@ -105,7 +105,7 @@ func canOracleWire(f canOFrame) (wire []int, nStuff, txCRC int) {
 }
 
 // canOracleBits lays wire bit sequences on the float timeline at the given
-// bit rate (recessive=1=high level, i.e. the standard DominantLow mapping the
+// bit rate (recessive=1=high level, i.e. the standard mapping the
 // sigrok PD also assumes), with lead idle and enough trail idle for sigrok's
 // EOF annotation (which only completes 10 bit times after the ACK delimiter).
 // TRLC-LINKS: REQ-DSO-018
@@ -172,7 +172,7 @@ func TestOracleCAN(t *testing.T) {
 	}
 	decode := func(t *testing.T, bits []byte, baud int) Result {
 		t.Helper()
-		res := CANFD(bitsToCodes(bits), 1.0/sr, CANFDCfg{NominalBaud: baud, DominantLow: true})
+		res := CANFD(bitsToCodes(bits), 1.0/sr, CANFDCfg{NominalBaud: baud})
 		if !res.OK {
 			t.Fatalf("repo decode failed: %s", res.Error)
 		}

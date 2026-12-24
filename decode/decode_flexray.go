@@ -17,6 +17,7 @@ import (
 // TRLC-LINKS: REQ-DSO-018
 type FlexRayCfg struct {
 	Bitrate   int
+	Inverted  bool // the line rests low
 	Threshold float64
 	HaveThr   bool
 }
@@ -90,6 +91,12 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 	// timebase's own record still reads the bus
 	const minSPB = 3.0
 	const tssMinLowBits = 4.0 // "~5 bit-times of LOW" — accept a little short for jitter
+	if cfg.Inverted {
+		codes = invertLogic(codes)
+		if cfg.HaveThr {
+			cfg.Threshold = 255 - cfg.Threshold
+		}
+	}
 	S := sliceChannel(codes, cfg.Threshold, cfg.HaveThr)
 	if !S.ok {
 		return Result{Proto: protoFlexRay, Error: S.reason}
@@ -303,7 +310,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 	// confident, valid FlexRay frame.
 	res := Result{
 		OK: goodFrames > 0, Proto: protoFlexRay, Spans: spans, Text: strings.Join(toks, " "),
-		Bytes: bytesOut, Baud: baud, SPB: T, Thr: S.threshold,
+		Bytes: bytesOut, Baud: baud, SPB: T, Thr: S.threshold, Inverted: cfg.Inverted,
 	}
 	if goodFrames == 0 {
 		res.Error = "no CRC-valid FlexRay frame"

@@ -107,7 +107,7 @@ func FuzzDecodedPackets(f *testing.F) {
 		case 2:
 			r = decode.I2C(w[:half], w[half:2*half], 1e-6, decode.I2CCfg{})
 		case 3:
-			r = decode.CANFD(w, 1e-6, decode.CANFDCfg{DominantLow: true})
+			r = decode.CANFD(w, 1e-6, decode.CANFDCfg{})
 		case 4:
 			r = decode.Manchester(w, 1e-6, decode.ManchesterCfg{IEEE: true, MSB: true})
 		case 5:

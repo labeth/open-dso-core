@@ -4,7 +4,7 @@
 // the on-device LCD agree byte-for-byte. Classic CAN is decoded fully; CAN-FD
 // base frames to their CRC-17/21 (ISO 11898-1: stuff count and fixed stuff
 // bits), flagged FD. A single sliced logic line: dominant = logic 0,
-// recessive = logic 1; dominantLow (default true) maps dominant to the LOW rail.
+// recessive = logic 1; the line rests recessive, high; cfg.inverted: it rests low.
 //
 // Depends on sliceChannel / logicAt / fmtByte from decode.js (loaded first in
 // the browser; pulled from the module under node).
@@ -81,7 +81,7 @@ function canReadRaw(r) {
   r.pos += r.spb;
   const lvl = logicAt(r.S, center);
   if (lvl < 0) return -1;
-  return r.dominantLow ? lvl : (1 - lvl);
+  return r.inverted ? 1 - lvl : lvl;
 }
 
 // canNext returns the next destuffed bit, dropping a stuff bit after 5 identical.
@@ -182,8 +182,8 @@ function canInferSPB(S) {
 // canOneFrame decodes a single frame starting at sofStart (fractional samples).
 // Returns { ok, spans, toks, bytes, endI }.
 // TRLC-LINKS: REQ-DSO-018
-function canOneFrame(S, dominantLow, sofStart, spb, dataSpb) {
-  const r = { S, dominantLow, pos: sofStart, spb, runVal: -1, runLen: 0,
+function canOneFrame(S, inverted, sofStart, spb, dataSpb) {
+  const r = { S, inverted, pos: sofStart, spb, runVal: -1, runLen: 0,
     stuffOn: true, record: true, stuffed: 0, stuffErr: false, bits: [], wire: [], li0: -1, li1: -1 };
   const fail = { ok: false };
   const spans = [], toks = [];
@@ -354,7 +354,7 @@ function canFDTrailer(r, spb, nBytes, spans, toks) {
 // TRLC-LINKS: REQ-DSO-018
 function decodeCANFD(codes, colTimeS, cfg) {
   cfg = cfg || {};
-  const dominantLow = cfg.dominantLow !== false; // default true
+  const inverted = !!cfg.inverted; // the line rests low
   const S = sliceChannel(codes, { threshold: cfg.haveThr ? cfg.threshold : undefined });
   if (!S.ok) return canFail(S.reason);
 
@@ -374,7 +374,7 @@ function decodeCANFD(codes, colTimeS, cfg) {
     if (ds >= 3) dataSpb = ds;
   }
 
-  const sofDir = dominantLow ? -1 : 1;
+  const sofDir = inverted ? 1 : -1;
   const spans = [], toks = [], bytes = [];
   let frames = 0, nextAllowed = 0;
   for (let k = 0; k < S.edges.length; k++) {
@@ -386,7 +386,7 @@ function decodeCANFD(codes, colTimeS, cfg) {
     const idle = e.x - (k > 0 ? S.edges[k - 1].x : 0) >= CAN_SOF_IDLE_BITS * spb;
     if (!idle && k > 0) continue;
     if (frames >= 4096) break;
-    const fr = canOneFrame(S, dominantLow, e.x, spb, dataSpb);
+    const fr = canOneFrame(S, inverted, e.x, spb, dataSpb);
     if (!fr.ok || (!idle && !fr.crcOK)) continue;
     frames++;
     for (const s of fr.spans) spans.push(s);

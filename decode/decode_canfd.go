@@ -13,15 +13,14 @@ import (
 //
 // The input is a single, already single-ended logic line (e.g. CAN_H-CAN_L
 // through a transceiver, or a pre-sliced probe). We map the sliced logic level
-// to the CAN bus state: dominant = logic 0, recessive = logic 1. Because a
-// physical CAN bus drives dominant LOW, DominantLow should be true for standard
-// captures (the JS twin defaults it true; in Go the zero value is false so the
-// caller must set it — Autodetect/menus pass DominantLow:true).
+// to the CAN bus state: dominant = logic 0, recessive = logic 1. The bus rests
+// recessive, which is the high level; Inverted, the low one (CAN_L alone, or a
+// transceiver's inverted output).
 // TRLC-LINKS: REQ-DSO-018
 type CANFDCfg struct {
 	NominalBaud int     // arbitration-phase bit rate; 0 => auto-infer from the shortest bit run
 	DataBaud    int     // FD data-phase bit rate (used after a recessive BRS); 0 => same as nominal
-	DominantLow bool    // true: the dominant bus state is the LOW level (standard CAN)
+	Inverted    bool    // the line rests low: dominant is the high level
 	Threshold   float64 // slice threshold override
 	HaveThr     bool    // honour Threshold instead of the auto midpoint
 }
@@ -74,20 +73,20 @@ func fdDataLen(dlc int) int {
 // false and the caller aborts the frame.
 // TRLC-LINKS: REQ-DSO-018
 type canReader struct {
-	S           sliced
-	dominantLow bool
-	pos         float64
-	spb         float64
-	runVal      int
-	runLen      int
-	stuffOn     bool
-	record      bool
-	stuffed     int
-	stuffErr    bool // a stuff bit was NOT the opposite of its 5-run (6 same = violation)
-	bits        []int
-	wire        []int // the bits as sent while record is set, stuff bits among them (CAN FD's CRC)
-	li0, li1    int   // sample span of the last raw bit read
-	ei          int   // next edge to consider for resynchronization
+	S        sliced
+	inverted bool
+	pos      float64
+	spb      float64
+	runVal   int
+	runLen   int
+	stuffOn  bool
+	record   bool
+	stuffed  int
+	stuffErr bool // a stuff bit was NOT the opposite of its 5-run (6 same = violation)
+	bits     []int
+	wire     []int // the bits as sent while record is set, stuff bits among them (CAN FD's CRC)
+	li0, li1 int   // sample span of the last raw bit read
+	ei       int   // next edge to consider for resynchronization
 }
 
 // canResync re-synchronizes the bit clock as a CAN controller does: an edge
@@ -125,10 +124,10 @@ func (r *canReader) readRaw() (int, bool) {
 	if lvl < 0 {
 		return -1, false
 	}
-	if r.dominantLow {
-		return lvl, true // low(0) = dominant(0)
+	if r.inverted {
+		return 1 - lvl, true // high = dominant
 	}
-	return 1 - lvl, true // high = dominant
+	return lvl, true // low(0) = dominant(0)
 }
 
 // next returns the next destuffed CAN bit, consuming a preceding stuff bit when
@@ -230,7 +229,7 @@ func CANFD(codes []uint8, colTimeS float64, cfg CANFDCfg) Result {
 	// A SOF is the first dominant bit after idle (recessive): a falling edge when
 	// dominant is low, a rising edge when dominant is high.
 	sofDir := -1
-	if !cfg.DominantLow {
+	if cfg.Inverted {
 		sofDir = 1
 	}
 
@@ -272,7 +271,7 @@ func CANFD(codes []uint8, colTimeS float64, cfg CANFDCfg) Result {
 	}
 	return Result{
 		OK: true, Proto: protoCANFD, Spans: spans, Text: strings.Join(toks, " "),
-		Bytes: allBytes, Baud: baud, SPB: spb, Thr: S.threshold,
+		Bytes: allBytes, Baud: baud, SPB: spb, Thr: S.threshold, Inverted: cfg.Inverted,
 	}
 }
 
@@ -391,7 +390,7 @@ func canIdleBefore(sl sliced, k int, spb float64) bool {
 // TRLC-LINKS: REQ-DSO-018
 func decodeCANOneFrame(sl sliced, cfg CANFDCfg, sofStart, spb, dataSpb float64) canFrame {
 	r := &canReader{
-		S: sl, dominantLow: cfg.DominantLow, pos: sofStart, spb: spb,
+		S: sl, inverted: cfg.Inverted, pos: sofStart, spb: spb,
 		runVal: -1, runLen: 0, stuffOn: true, record: true,
 	}
 	// The resync walks the edges from the first one at a sample a bit before

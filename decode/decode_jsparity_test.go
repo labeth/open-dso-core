@@ -156,14 +156,16 @@ func TestJSDecoderParity(t *testing.T) {
 		_, wire := canStdFrame(0x123, 3, []int{0xDE, 0xAD, 0xBE})
 		codes := canRender(wire, spb, true, 8*spb, 8*spb)
 		ct := 1.0 / (float64(spb) * 500000.0)
-		add("canfd", codes, ct, jsCfg{"nominalBaud": 500000, "dominantLow": true},
-			CANFD(codes, ct, CANFDCfg{NominalBaud: 500000, DominantLow: true}))
+		add("canfd", codes, ct, jsCfg{"nominalBaud": 500000},
+			CANFD(codes, ct, CANFDCfg{NominalBaud: 500000}))
+		add("canfd", invertLogic(codes), ct, jsCfg{"nominalBaud": 500000, "inverted": true},
+			CANFD(invertLogic(codes), ct, CANFDCfg{NominalBaud: 500000, Inverted: true}))
 		// a record opening inside a frame (no SOF read there), then the next
 		// frame, its rate inferred 1.2 % off the standard 500 kbit/s
 		two := append(append([]uint8{}, codes...), codes...)
 		cut := two[len(codes)/3:]
 		ct2 := 1.0 / (float64(spb) * 506000.0)
-		add("canfd", cut, ct2, jsCfg{"dominantLow": true}, CANFD(cut, ct2, CANFDCfg{DominantLow: true}))
+		add("canfd", cut, ct2, jsCfg{}, CANFD(cut, ct2, CANFDCfg{}))
 		// CAN FD frames to their CRC-17 and CRC-21: clean, a CRC bit
 		// flipped, and cut inside the CRC field
 		for _, n := range []int{4, 20} {
@@ -174,13 +176,13 @@ func TestJSDecoderParity(t *testing.T) {
 			dlc := map[int]int{4: 4, 20: 11}[n]
 			fd := canFDStdFrame(0x2A5, dlc, data)
 			fc := canRender(fd, spb, true, 8*spb, 8*spb)
-			add("canfd", fc, ct, jsCfg{"dominantLow": true}, CANFD(fc, ct, CANFDCfg{DominantLow: true}))
+			add("canfd", fc, ct, jsCfg{}, CANFD(fc, ct, CANFDCfg{}))
 			bad := append([]int{}, fd...)
 			bad[len(bad)-20] ^= 1
 			bc := canRender(bad, spb, true, 8*spb, 8*spb)
-			add("canfd", bc, ct, jsCfg{"dominantLow": true}, CANFD(bc, ct, CANFDCfg{DominantLow: true}))
+			add("canfd", bc, ct, jsCfg{}, CANFD(bc, ct, CANFDCfg{}))
 			short := fc[:len(fc)-(8+22)*spb]
-			add("canfd", short, ct, jsCfg{"dominantLow": true}, CANFD(short, ct, CANFDCfg{DominantLow: true}))
+			add("canfd", short, ct, jsCfg{}, CANFD(short, ct, CANFDCfg{}))
 		}
 	}
 
@@ -434,9 +436,9 @@ func TestJSDecoderParity(t *testing.T) {
 		},
 		{
 			"canfd", canCT,
-			jsCfg{"nominalBaud": 500000, "dominantLow": true},
+			jsCfg{"nominalBaud": 500000},
 			canW,
-			func(w []uint8) Result { return CANFD(w, canCT, CANFDCfg{NominalBaud: 500000, DominantLow: true}) },
+			func(w []uint8) Result { return CANFD(w, canCT, CANFDCfg{NominalBaud: 500000}) },
 		},
 		{
 			"arinc429", 2.5e-7,

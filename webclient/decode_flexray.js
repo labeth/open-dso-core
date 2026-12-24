@@ -72,6 +72,13 @@ function decodeFlexRay(codes, colTimeS, cfg) {
   cfg = cfg || {};
   const minSPB = 3;
   const tssMinLowBits = 4; // "~5 bit-times of LOW" — accept a little short for jitter
+  if (cfg.inverted) { // the line rests low
+    const inv = new Float64Array(codes.length);
+    for (let i = 0; i < codes.length; i++) { const x = codes[i]; inv[i] = x < 0 ? x : 255 - x; }
+    codes = inv;
+    cfg = Object.assign({}, cfg);
+    if (cfg.threshold != null) cfg.threshold = 255 - cfg.threshold;
+  }
   const S = sliceChannel(codes, { threshold: cfg.haveThr ? cfg.threshold : undefined });
   if (!S.ok) return fxFail(S.reason);
   if (S.edges.length < 2) return fxFail("too few edges");

@@ -161,7 +161,7 @@ func TestDecodeFuzzNewProtos(t *testing.T) {
 			case 1:
 				SENT(a, ct, SENTCfg{TickNs: float64(br), Nibbles: rng.Intn(70), Threshold: thr, HaveThr: hv})
 			case 2:
-				CANFD(a, ct, CANFDCfg{NominalBaud: br, DataBaud: br, DominantLow: hv, Threshold: thr, HaveThr: hv})
+				CANFD(a, ct, CANFDCfg{NominalBaud: br, DataBaud: br, Inverted: hv, Threshold: thr, HaveThr: hv})
 			case 3:
 				MIL1553(a, ct, MIL1553Cfg{Bitrate: br, Threshold: thr, HaveThr: hv})
 			case 4:

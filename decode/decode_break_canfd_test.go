@@ -176,7 +176,7 @@ func safeDecodeCAN(t *testing.T, tag string, codes []uint8, ct float64, cfg CANF
 // exactly `spb` (NominalBaud=1, colTimeS=1/spb  =>  spb = (1/1)/(1/spb)).
 // TRLC-LINKS: REQ-DSO-018
 func exactBaudCfg(spb int, dominantLow bool) (float64, CANFDCfg) {
-	return 1.0 / float64(spb), CANFDCfg{NominalBaud: 1, DominantLow: dominantLow}
+	return 1.0 / float64(spb), CANFDCfg{NominalBaud: 1, Inverted: !dominantLow}
 }
 
 // ---- the suite ---------------------------------------------------------------
@@ -293,7 +293,7 @@ func breakCANFalseNeg(t *testing.T) {
 			wire, split := canFDBRSFrameB(id, fdDLC, fdData)
 			codes := canRenderTwoRateB(wire, split, spb1, spb2, dom, lead, trail)
 			ct := 1.0 / float64(spb1) // nominal spb = spb1
-			cfg := CANFDCfg{NominalBaud: 1, DataBaud: spb1 / spb2, DominantLow: dom}
+			cfg := CANFDCfg{NominalBaud: 1, DataBaud: spb1 / spb2, Inverted: !dom}
 			r := safeDecodeCAN(t, "fn/fdbrs", codes, ct, cfg)
 			if !r.OK {
 				t.Errorf("FALSE-NEG fd-brs: ok=false spb1=%d spb2=%d dlc=%d n=%d err=%q", spb1, spb2, fdDLC, n, r.Error)
@@ -321,7 +321,7 @@ func breakCANFalseNeg(t *testing.T) {
 			_, wire = canStdFrame(rng.Intn(1<<11), dlc, data)
 		}
 		codes := canRender(wire, spb, true, 6+rng.Intn(16), 6+rng.Intn(16))
-		r := safeDecodeCAN(t, "fn/auto", codes, 1e-6, CANFDCfg{DominantLow: true})
+		r := safeDecodeCAN(t, "fn/auto", codes, 1e-6, CANFDCfg{})
 		if !r.OK {
 			t.Errorf("FALSE-NEG auto: ok=false spb=%d ext=%v dlc=%d err=%q", spb, ext, dlc, r.Error)
 			continue
@@ -405,7 +405,7 @@ func breakCANFalsePos(t *testing.T) {
 			}
 		}
 		for _, baud := range []int{0, 250000, 1000000} {
-			r := safeDecodeCAN(t, "fp/garbage", codes, 1e-7, CANFDCfg{NominalBaud: baud, DominantLow: true})
+			r := safeDecodeCAN(t, "fp/garbage", codes, 1e-7, CANFDCfg{NominalBaud: baud})
 			if confidentValidCAN(r) {
 				garbageFP++
 				if garbageFP <= 8 {
@@ -506,7 +506,7 @@ func breakCANFalsePos(t *testing.T) {
 		}
 		ct := 1e-7
 		baud := int(1.0 / (float64(spb) * ct))
-		r := safeDecodeCAN(t, "fp/nyquist", codes, ct, CANFDCfg{NominalBaud: baud, DominantLow: true})
+		r := safeDecodeCAN(t, "fp/nyquist", codes, ct, CANFDCfg{NominalBaud: baud})
 		if confidentValidCAN(r) {
 			nyqFP++
 			if nyqSample == "" {
@@ -594,12 +594,12 @@ func breakCANEdge(t *testing.T) {
 		for i := range codes {
 			codes[i] = uint8(i%2) * 210 // whatever; too short to be a frame
 		}
-		r := safeDecodeCAN(t, fmt.Sprintf("edge/short-%d", n), codes, 1e-6, CANFDCfg{NominalBaud: 250000, DominantLow: true})
+		r := safeDecodeCAN(t, fmt.Sprintf("edge/short-%d", n), codes, 1e-6, CANFDCfg{NominalBaud: 250000})
 		if confidentValidCAN(r) {
 			t.Errorf("EDGE short n=%d decoded as confident frame: %q", n, r.Text)
 		}
 		// auto-baud too
-		safeDecodeCAN(t, fmt.Sprintf("edge/short-auto-%d", n), codes, 1e-6, CANFDCfg{DominantLow: true})
+		safeDecodeCAN(t, fmt.Sprintf("edge/short-auto-%d", n), codes, 1e-6, CANFDCfg{})
 	}
 
 	// degenerate colTimeS / baud combinations must not panic (fuzz-style).
@@ -614,10 +614,10 @@ func breakCANEdge(t *testing.T) {
 	for _, ct := range degCT {
 		for _, nb := range degBaud {
 			for _, db := range degBaud {
-				cfg := CANFDCfg{NominalBaud: nb, DataBaud: db, DominantLow: true}
+				cfg := CANFDCfg{NominalBaud: nb, DataBaud: db}
 				safeDecodeCAN(t, fmt.Sprintf("edge/deg ct=%g nb=%d db=%d", ct, nb, db), base, ct, cfg)
 				// with HaveThr overrides at extremes too
-				cfg2 := CANFDCfg{NominalBaud: nb, DominantLow: false, Threshold: -50, HaveThr: true}
+				cfg2 := CANFDCfg{NominalBaud: nb, Inverted: true, Threshold: -50, HaveThr: true}
 				safeDecodeCAN(t, "edge/deg-thr", base, ct, cfg2)
 			}
 		}
@@ -711,7 +711,7 @@ func TestCANBitRateSnapsToStandard(t *testing.T) {
 	for _, c := range []struct{ wire, want float64 }{{506000, 500000}, {494000, 500000}, {126500, 125000}, {300000, 300000}} {
 		const spb = 8
 		codes := canRender(w, spb, true, 12, 12)
-		r := CANFD(codes, 1/(spb*c.wire), CANFDCfg{DominantLow: true})
+		r := CANFD(codes, 1/(spb*c.wire), CANFDCfg{})
 		if !r.OK || fmtInts(r.Bytes) != fmtInts(data) {
 			t.Fatalf("%.0f bit/s: ok=%v bytes=%v err=%q", c.wire, r.OK, r.Bytes, r.Error)
 		}

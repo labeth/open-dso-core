@@ -59,7 +59,7 @@ func TestWireErrorsMarkThePacket(t *testing.T) {
 		for _, b := range canFrameBits(0x123, false, []byte{1, 2, 3}, ack) {
 			w = line(w, level(b), spb)
 		}
-		return decode.CANFD(line(w, lvHi, 60*spb), 1e-6, decode.CANFDCfg{DominantLow: true})
+		return decode.CANFD(line(w, lvHi, 60*spb), 1e-6, decode.CANFDCfg{})
 	}
 	for _, x := range []struct {
 		name      string

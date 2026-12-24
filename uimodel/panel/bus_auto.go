@@ -35,13 +35,11 @@ const (
 // ends (a load takes a few seconds).
 const imageWait = 10 * time.Second
 
-// busSearchTdiv is the timebase AUTO in BUS searches from at the fastest:
-// Default setup's.
+// busSearchTdiv is the timebase AUTO in BUS searches from, Default setup's,
+// whatever it was before: from a slower one a fast bus's record is averaged,
+// and what AUTO found hung on where the knob stood. Slower buses are looked
+// for after (findSlowBus).
 const busSearchTdiv = 500e-6
-
-// busSearchMaxTdiv is the timebase AUTO in BUS searches from at the slowest:
-// under the hardware's roll timebase.
-const busSearchMaxTdiv = 5e-3
 
 // busTrigPos is where AUTO in BUS puts the trigger: near the left, so the
 // message that starts there fills the screen.
@@ -106,7 +104,6 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 	}
 	entry := c.autoEntryNow()
 	c.autoClearMatch(entry)
-	entryTdiv := entry.tdiv
 	c.forgetBus()
 	// A bus is read from its own captures: an average of captures that do
 	// not repeat, ERES's and Precision's filtering smooth its edges away (the
@@ -137,13 +134,10 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 		return
 	default:
 	}
-	// The search starts where BUS entry's does after Default setup, on a screen
-	// of many messages: the autoset's few cycles of the fastest edge rate held
-	// part of an ARINC 429 word, and the search found no bus. A rolling
-	// screen's chunks leave gaps no frame survives: an entry there searches
-	// from the slowest timebase that does not roll (slower buses are looked
-	// for after, findSlowBus).
-	c.setTdivNearest(min(max(entryTdiv, busSearchTdiv), busSearchMaxTdiv))
+	// The search starts on a screen of many messages: the autoset's few cycles
+	// of the fastest edge rate held part of an ARINC 429 word, and the search
+	// found no bus.
+	c.setTdivNearest(busSearchTdiv)
 	// The trigger near the left, where AUTO leaves it: a frame starts at the
 	// trigger, and the slow look's screen holds it whole only after it (an
 	// IR Denon pair's 133 ms at 20ms/div, the trigger left at 57% of the
@@ -249,6 +243,32 @@ type busMsgs struct {
 	// featureS is the bus's shortest feature, which a slower look must
 	// still resolve (0: no slower look)
 	featureS float64
+	// mid is the middle of each line's swing on the record measured, in volts;
+	// has says which lines moved
+	mid [maxChans]float64
+	has [maxChans]bool
+}
+
+// middles notes the middle of each line's swing on f, the record the bus was
+// read on: the sweep's slow captures averaged a fast bus's bursts, and the
+// level at the middle of those stood at a quarter of the line's swing.
+// TRLC-LINKS: REQ-DSO-223
+func (m *busMsgs) middles(c *Controller, f *sample.Frame) {
+	st := c.eng.Snapshot()
+	for ch, r := range c.measureFrame(f, &st) {
+		if m.has[ch] = has(r); m.has[ch] {
+			m.mid[ch] = (r.Vmax + r.Vmin) / 2
+		}
+	}
+}
+
+// levelOnBus puts the trigger level at the middle of the line the trigger
+// watches.
+// TRLC-LINKS: REQ-DSO-223
+func (c *Controller) levelOnBus(m busMsgs) {
+	if src := c.chOf(c.eng.Snapshot().TrigSource); m.has[src] {
+		c.lv.SetTrigLevel(m.mid[src], src)
+	}
 }
 
 // measureMsgs measures the bus's messages on a sampled record decoded with
@@ -291,6 +311,7 @@ func (c *Controller) measureMsgs() busMsgs {
 	valid := framecalc.Valid(kept)
 	m := msgsOf(res, sampleS, valid)
 	m.startPulse(framecalc.Channel(kept, c.snap().decChA, valid), anaPackets(res, valid), sampleS)
+	m.middles(c, kept)
 	return m
 }
 
@@ -600,7 +621,7 @@ func (c *Controller) frameTriggerAt(m busMsgs) (note string, lead float64, own b
 	}
 	if s.decProto == framecalc.ProtoUART {
 		if w := uartIdle(m); w > 0 {
-			c.idleTrigger(s.decChA, w, true)
+			c.idleTrigger(s.decChA, w, !s.decInv)
 			return fmt.Sprintf("TRIG: UART first byte (idle > %s)", si(w, "s")), 0, true
 		}
 		if refused == "" {
@@ -699,12 +720,12 @@ func (c *Controller) edgeTrigger(ch int) {
 	c.eng.SetTrigSlope(true)
 }
 
-// edgeOnBus moves a trigger that watches another channel to the bus's line, on a
-// touch layout: triggered on something else, the bus runs through the screen.
-// TRLC-LINKS: REQ-DSO-223, REQ-DSO-401
+// edgeOnBus moves a trigger that watches another channel to the bus's line:
+// triggered on something else, the bus runs through the screen.
+// TRLC-LINKS: REQ-DSO-223
 func (c *Controller) edgeOnBus(s *sv) {
 	src := c.chOf(s.st.TrigSource)
-	if !c.touchLayout() || src == c.chOf(s.decChA) || (s.decProto == framecalc.ProtoI2C || s.decProto == framecalc.ProtoSPI) && src == c.chOf(s.decChB) {
+	if src == c.chOf(s.decChA) || (s.decProto == framecalc.ProtoI2C || s.decProto == framecalc.ProtoSPI) && src == c.chOf(s.decChB) {
 		return
 	}
 	c.edgeTrigger(s.decChA)
@@ -892,12 +913,13 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 			}
 			valid := 0       // the decoded record's own, which its last message's cut is judged by
 			var line []uint8 // its trigger line (startPulse)
+			var rec *sample.Frame
 			decodeAt := func() (decode.Result, float64, bool) {
 				f := c.frameCopy(searchable)
 				if f == nil || !accept(f, true) {
 					return decode.Result{}, 0, false
 				}
-				seen = max(seen, f.Seq)
+				seen, rec = max(seen, f.Seq), f
 				res := framecalc.Decode(f, decodeParamsOf(c.snap()))
 				valid = framecalc.Valid(f)
 				line = framecalc.Channel(f, c.snap().decChA, valid)
@@ -918,6 +940,7 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 			}
 			if got.longest > 0 {
 				got.startPulse(line, anaPackets(l.res, valid), l.sampleS)
+				got.middles(c, rec)
 				if want == nil || want(got) {
 					return got
 				}
@@ -995,6 +1018,7 @@ func (c *Controller) frameBus(featureS float64, auto bool, session float64) stri
 	}
 	m.longest = max(m.longest, session)
 	note, lead, own := c.frameTriggerAt(m)
+	c.levelOnBus(m)
 	if own {
 		m.lead = lead // a pulse on the line fires where it ends
 	}

@@ -149,7 +149,7 @@ function computeDecode() {
   else if (dcfg.proto === "sent") // single line, tick auto-derived from the 56-tick sync
     r = decodeSENT(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { tickNs: +$("decSentTick").value, nibbles: +$("decSentNibbles").value, pausePulse: false, haveThr: !dcfg.auto }));
   else if (dcfg.proto === "can") // single line (dominant = low), nominal baud auto or from decBaud
-    r = decodeCANFD(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { nominalBaud: dcfg.baud > 0 ? dcfg.baud : 0, dataBaud: 0, dominantLow: true, haveThr: !dcfg.auto }));
+    r = decodeCANFD(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { nominalBaud: dcfg.baud > 0 ? dcfg.baud : 0, dataBaud: 0, haveThr: !dcfg.auto }));
   else if (dcfg.proto === "mil1553") // single line, 1Mbit Manchester + 3-bit sync
     r = decodeMIL1553(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { bitrate: dcfg.baud > 0 ? dcfg.baud : 0, haveThr: !dcfg.auto }));
   else if (dcfg.proto === "arinc429") // single line, bipolar tri-level RZ
@@ -427,6 +427,10 @@ const DEC_SCOPE_PROTOS = ["off", null, "uart", "i2c", "spi", "manchester", "sent
 // the scope keeps (DecBits) for its hardware matcher.
 const DEC_FRAME_BITS = ["irsirc", "wiegand", "t55xx", "rcencode", "ook", "pjdl", "irmp"];
 
+// DEC_POLARITY are the protocols whose line may rest low (framecalc.HasPolarity):
+// the scope has a row for it, and Auto sets it.
+const DEC_POLARITY = ["uart", "can", "flexray"];
+
 // decScopeSettings is the scope's decode (the status's panel Display) as this
 // page's settings: protocol, lines, rate, SPI mode and bit order; null when
 // the status names none.
@@ -441,7 +445,8 @@ function decScopeSettings(d) {
   else if (proto !== "off") s.line = a;
   if (proto !== "off" && proto !== "i2c" && proto !== "spi" && proto !== "sent") s.baud = d.DecBaud > 0 ? d.DecBaud : 0;
   if (proto === "modbus") s.modbusParity = d.DecParity || "";
-  if (proto === "uart") { s.parity = d.DecParity || "none"; s.inverted = !!d.DecInverted; } // the framing Auto or the S.BUS layer set
+  if (proto === "uart") s.parity = d.DecParity || "none"; // the framing Auto or the S.BUS layer set
+  if (DEC_POLARITY.includes(proto)) s.inverted = !!d.DecInverted;
   if (proto !== "off") s.layer = d.DecLayer || ""; // the bus's layer (BUS sheet)
   if (proto === "i2c") { s.layerAddr = d.DecLayerAddr === undefined ? -1 : d.DecLayerAddr; s.layerDir = d.DecLayerDir || 0; }
   if (DEC_FRAME_BITS.includes(proto)) s.frameBits = +d.DecBits || 0;
@@ -582,7 +587,7 @@ async function decDetect() {
   // TRLC-LINKS: REQ-DSO-207
   $("decInverted").onchange = () => {
     dcfg.inverted = $("decInverted").checked; recompute(); decPageEdit();
-    if (dcfg.proto === "uart") decPush("bus.uart_line", dcfg.inverted ? 1 : 0);
+    if (DEC_POLARITY.includes(dcfg.proto)) decPush("bus.line", dcfg.inverted ? 1 : 0);
   };
   // TRLC-LINKS: REQ-DSO-241
   $("decLayer").onchange = () => {

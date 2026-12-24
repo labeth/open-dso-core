@@ -1921,7 +1921,7 @@ func busTabRows() []*row {
 	addr.def = func(c *Controller) error { return c.setI2CAddr(-1) }
 	parity := parityRow()
 	rows := append([]*row{proto, format}, streamRows()...)
-	rows = append(rows, baud, rate, parity, uartLineRow(), line, scl, sda, clk, data, spiMode, bitOrder)
+	rows = append(rows, baud, rate, parity, lineRow(), line, scl, sda, clk, data, spiMode, bitOrder)
 	rows = append(rows, spiTimingRows(isSPI)...)
 	rows = append(rows, busDetectRow())
 	rows = append(rows, layerRows()...)

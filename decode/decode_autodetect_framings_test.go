@@ -114,13 +114,13 @@ func TestAutodetectCANFD(t *testing.T) {
 		}
 		dlc := map[int]int{8: 8, 20: 11}[n]
 		fd := canFDStdFrame(0x155, dlc, data)
-		if r := CANFD(canRender(fd, 16, true, 160, 160), 1e-7, CANFDCfg{DominantLow: true}); !r.OK || strings.Contains(r.Text, "!") {
+		if r := CANFD(canRender(fd, 16, true, 160, 160), 1e-7, CANFDCfg{}); !r.OK || strings.Contains(r.Text, "!") {
 			t.Errorf("%d bytes: %q", n, r.Text)
 		}
 		at := len(fd) - 13 - 9 // within the CRC sequence
 		bad := slices.Clone(fd)
 		bad[at] ^= 1
-		if r := CANFD(canRender(bad, 16, true, 160, 160), 1e-7, CANFDCfg{DominantLow: true}); !strings.Contains(r.Text, "CRC:!") {
+		if r := CANFD(canRender(bad, 16, true, 160, 160), 1e-7, CANFDCfg{}); !strings.Contains(r.Text, "CRC:!") {
 			t.Errorf("%d bytes, CRC bit flipped: %q", n, r.Text)
 		}
 	}
@@ -276,6 +276,28 @@ func TestAutodetectI2CBurstsAreNoManchester(t *testing.T) {
 		}
 		if r, _ := AutodetectFast(a, b, dt, "hex"); r.Proto == protoManchester {
 			t.Errorf("start %d: %s %q", k, r.Proto, r.Text)
+		}
+	}
+}
+
+// A CAN or FlexRay line that rests low (CAN_L alone, an inverting
+// transceiver) is found on either channel, read as the upright one, and
+// named inverted; the upright one is not.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
+func TestAutodetectInvertedCANAndFlexRay(t *testing.T) {
+	for _, proto := range []string{protoCANFD, protoFlexRay} {
+		b, sr := synthBus(t, synth.Spec{Proto: proto}, 0)
+		c1, c2 := repeated(b, 3)
+		up, _ := AutodetectFast(c1, c2, 1/sr, "hex")
+		if up.Proto != proto || up.Inverted {
+			t.Fatalf("%s upright: %s inverted=%v %q", proto, up.Proto, up.Inverted, up.Text)
+		}
+		for ch := range 2 {
+			lines := [2][]uint8{invertLogic(c1), invertLogic(c2)}
+			r, _ := AutodetectFast(lines[ch], lines[1-ch], 1/sr, "hex")
+			if r.Proto != proto || !r.Inverted || r.Roles.ChA != ch || r.Text != up.Text || r.Baud != up.Baud {
+				t.Errorf("%s inverted on C%d: %s inverted=%v C%d %d Bd %q, want %d Bd %q", proto, ch+1, r.Proto, r.Inverted, r.Roles.ChA+1, r.Baud, r.Text, up.Baud, up.Text)
+			}
 		}
 	}
 }

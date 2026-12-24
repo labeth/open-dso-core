@@ -362,11 +362,7 @@ func (c *Controller) noteTdivCap(s *sv) {
 // them from the Display (framecalc.Params).
 // TRLC-LINKS: REQ-DSO-214
 func decodeParamsOf(s *sv) framecalc.DecodeParams {
-	p := framecalc.Params(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA, s.decLSB, s.decFormat, s.spiDelayNs(), s.decParity)
-	if s.decProto == framecalc.ProtoUART { // the framing detection or the S.BUS layer set (8N1 by default)
-		p.Parity, p.Inverted = s.decParity, s.decInv
-	}
-	return p
+	return framecalc.Params(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA, s.decLSB, s.decFormat, s.spiDelayNs(), s.decParity, s.decInv)
 }
 
 // window is the sample span the screen shows: [left, left+win) of the frame

@@ -65,7 +65,7 @@ var PageRows = []RowSpec{
 	{"bus.baud", KindEnum, ""},
 	{"bus.bit_rate", KindNumber, "b/s"},
 	{"bus.parity", KindEnum, ""},
-	{"bus.uart_line", KindEnum, ""},
+	{"bus.line", KindEnum, ""},
 	{"bus.source", KindEnum, ""},
 	{"bus.scl", KindEnum, ""},
 	{"bus.sda", KindEnum, ""},

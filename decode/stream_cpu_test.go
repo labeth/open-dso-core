@@ -92,7 +92,7 @@ var streamCPUExtra = []streamCase{
 		l.A.Idle((14 + rng.Float64()*40) / 500000)
 		oneLine(l)
 	}, dec: func(a, _ []uint8, s float64) Result {
-		return CANFD(a, s, CANFDCfg{NominalBaud: 500000, DominantLow: true, Threshold: 128, HaveThr: true})
+		return CANFD(a, s, CANFDCfg{NominalBaud: 500000, Threshold: 128, HaveThr: true})
 	}},
 	{name: "manchester", baud: 100000, lines: 1, gen: func(l twoLine, i int, rng *rand.Rand) {
 		h := 0.5 / 100000

@@ -410,7 +410,7 @@ func TestPacketsCAN(t *testing.T) {
 	for i, v := range f.C1 {
 		c1[i] = uint8(v)
 	}
-	r := decode.CANFD(c1, f.SampleS, decode.CANFDCfg{DominantLow: true})
+	r := decode.CANFD(c1, f.SampleS, decode.CANFDCfg{})
 	found := false
 	for _, p := range Packets(r, len(c1)) {
 		if p.Complete && p.HasAddr && p.Addr == 0x123 && fmt.Sprintf("% X", p.Bytes) == "55 AA 0F F0" && p.Err == "" {
@@ -435,7 +435,7 @@ func TestPacketsCAN(t *testing.T) {
 	for _, b := range wire {
 		w = line(w, level(b), spb) // recessive high
 	}
-	r = decode.CANFD(w, 1e-7, decode.CANFDCfg{DominantLow: true})
+	r = decode.CANFD(w, 1e-7, decode.CANFDCfg{})
 	checkPackets(t, "frames", r, len(w), "@123W:55 AA 0F F0", "@7FFR:", "@A5W:01 !NAK", "~@321W:C0 FF EE")
 }
 

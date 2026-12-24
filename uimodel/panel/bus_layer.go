@@ -174,14 +174,14 @@ func layerRows() []*row {
 	return []*row{layer, addr, dir}
 }
 
-// uartLineRow is the UART's idle level: Normal (high) or Inverted (low, as
-// S.BUS sends it).
+// lineRow is the line's level at rest of the buses that rest high: Normal, or
+// Inverted (a UART as S.BUS sends it, CAN_L alone, an inverting transceiver).
 // TRLC-LINKS: REQ-DSO-244
-func uartLineRow() *row {
+func lineRow() *row {
 	r := &row{
-		id: "bus.uart_line", label: "UART line", kind: wsview.Enum,
-		help: "Normal: the line idles high; Inverted: it idles low (S.BUS). Auto and the S.BUS layer set it.",
-		rel:  func(s *sv) bool { return s.decProto == framecalc.ProtoUART }, why: "Protocol = UART",
+		id: "bus.line", label: "Line", kind: wsview.Enum,
+		help: "Normal: the line rests high; Inverted: it rests low. Auto and the S.BUS layer set it.",
+		rel:  func(s *sv) bool { return framecalc.HasPolarity(s.decProto) }, why: "Protocol = UART, CAN or FlexRay",
 		opts: staticOpts([]opt{{0, "Normal"}, {1, "Inverted"}}),
 		get:  func(s *sv) int { return b2ic(s.decInv) },
 		set: func(c *Controller, v int) error {
