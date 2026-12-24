@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/labeth/open-dso-core/design"
-	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
 	"github.com/labeth/open-dso-core/sample"
@@ -20,7 +19,7 @@ import (
 
 // groundTokens are the colours areas are filled with.
 var groundTokens = []string{
-	"plot", "screen", "well", "lcd-bar", "lcd-bar2", "lcd-menu", "lcd-box", "pane-bg",
+	"plot", "screen", "well", "lcd-bar", "lcd-bar2", "lcd-box", "pane-bg",
 	"on-bg", "tab-on", "pick-bg", "info-bg", "danger-bg", "pill", "pill-sel", "cursor-badge", "fft-mark-bg",
 }
 
@@ -120,30 +119,6 @@ func TestGoldenSkins(t *testing.T) {
 	}
 }
 
-// The earlier layout follows the skin, its picture in Night the same after it.
-// TRLC-LINKS: REQ-DSO-322
-func TestSkinsOfTheEarlierLayout(t *testing.T) {
-	scenes := rendertest.Scenes()
-	draw := func(s rendertest.Scene, n int) []byte {
-		s.HUD.UI.Layout.Skin = n
-		sf := render.NewImage32(&render.Metrics1024x600, hal.XRGB8888)
-		s.Draw(sf)
-		return render.EncodePNG(sf)
-	}
-	for _, s := range scenes {
-		night := draw(s, 0)
-		for m := range design.Modes { // each mode and each scheme once
-			i := design.SkinOf(m+1, m, m%2 == 1)
-			if bytes.Equal(draw(s, i), night) {
-				t.Errorf("%s: %s is Night's picture", s.Name, design.Skins[i].Name)
-			}
-		}
-		if !bytes.Equal(draw(s, 0), night) {
-			t.Errorf("%s: Night changed after the other skins", s.Name)
-		}
-	}
-}
-
 // Pictures drawn at once in different skins (a display and a grab in the
 // middle of a change) each hold one skin.
 // TRLC-LINKS: REQ-DSO-322
@@ -154,7 +129,7 @@ func TestSkinsAtOnce(t *testing.T) {
 		hud := live.HUD
 		hud.UI.Layout.Skin, hud.UI.Layout.Typeface = n, n%len(design.Typefaces)
 		sf := render.NewImage565(&render.Metrics800x480)
-		render.Render(sf, live.Frame, hud, true)
+		render.Render(sf, live.Frame, hud)
 		return sf.Pix
 	}
 	want := make([][]byte, len(design.Skins))
@@ -209,7 +184,7 @@ func (w *sweeper) asStandard(state string, f *sample.Frame, hud render.HUD, runs
 	}
 	hud.UI.Layout.Typeface = 0
 	render.ResetShellHold()
-	want := render.RecordTexts(w.std, func() { render.Render(w.std, f, hud, true) })
+	want := render.RecordTexts(w.std, func() { render.Render(w.std, f, hud) })
 	for k := range min(len(runs), len(want)) {
 		if a, b := runs[k], want[k]; a.S != b.S && !liveReading(a.S, b.S) || a.F != b.F || a.Y-b.Y >= 3 || b.Y-a.Y >= 3 {
 			w.hit(state, "%q at row %d in face %d, the default typeface has %q at row %d in face %d", a.S, a.Y, a.F, b.S, b.Y, b.F)
@@ -260,7 +235,7 @@ func TestNoTypefaceShoutsItsLabels(t *testing.T) {
 		for _, s := range rendertest.ShellScenes() {
 			s.HUD.UI.Layout.Typeface = face
 			sf := render.NewImage565(&render.Metrics800x480)
-			for _, r := range render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD, true) }) {
+			for _, r := range render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD) }) {
 				if r.Ink.Max.Y < 24 && r.X < 12 && r.S == strings.ToUpper(r.S) && !keep[r.S] {
 					t.Errorf("%s in %s: the head shouts %q", s.Name, design.Typefaces[face].Name, r.S)
 				}

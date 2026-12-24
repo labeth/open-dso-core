@@ -18,14 +18,12 @@ import (
 )
 
 // The instrument frame (open-dso/docs/ux/design-system.md, "Native 800 ×
-// 480 Non-Touch LCD"): a 28 px head with the workspace, the acquisition
-// state and the trigger, timebase, rate and frame; a 26 px foot with the
-// channels' scales and the trigger mode and depth; between them the
-// workspace column and the 30 px rail of F1–F5 (a 92 px column of choices
-// while a sheet is open). A workspace stacks a 25 px sub-bar, its data
-// pane, the plot with its graticule inside L32/R34/T19/D19 margins, the
-// Scope navigator and the 23 px tool row. A Layout without Shell keeps the
-// older full-screen picture.
+// 480 Non-Touch LCD"): a head with the workspace, the acquisition state and
+// the trigger, timebase, rate and frame; a foot with the channels' scales,
+// the trigger mode and the knobs' jobs; between them the workspace column
+// and the rail of F1–F5 (a wider column of choices while a sheet is open). A
+// workspace stacks a sub-bar, its data pane, the plot with its graticule
+// inside the margins, and the Scope navigator.
 
 // The frame's geometry (design-system.md).
 const (
@@ -55,7 +53,7 @@ var (
 	cInfoFg, cSlotEmpty, cGridMaj, cGridMinor, cCentre, cTrigZero Color
 	cTrigLevel, cAxisC1, cAxisC2, cRuler, cBadgeInk               Color
 	cNavEdge, cNavHandle, cCurLine, cCurBadge, cCurInk            Color
-	cRef, cFFTCursor, cFFTMarkBg, cDangerFg, cWarnText, cSelBg    Color
+	cFFTCursor, cFFTMarkBg, cDangerFg, cWarnText, cSelBg          Color
 	cSelEdge, cDisabledFg, cTitle, cDangerBg                      Color
 )
 
@@ -109,7 +107,6 @@ func shellColours() {
 	cCurLine = tok("cursor")
 	cCurBadge = tok("cursor-badge")
 	cCurInk = tok("cursor-ink")
-	cRef = tok("ref")
 	cFFTCursor = tok("fft-cursor")
 	cFFTMarkBg = tok("fft-mark-bg")
 	cDangerFg = tok("danger-fg")
@@ -1131,7 +1128,7 @@ func drawShellSub(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, over *overTex
 // the row over the decode strip while a bus is decoded under the plot.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
 func shellPlotLast(hud HUD, g shellGeo) int {
-	p := plotOf(winMetrics(g.m, g.gw, g.gh), wsview.Layout{})
+	p := fullPlotOf(winMetrics(g.m, g.gw, g.gh))
 	if !hud.UI.Layout.HideTraces && decodeStrip(hud) {
 		p = p.aboveStrip()
 	}
@@ -1411,12 +1408,8 @@ func shellPaneTitle(v *wsview.View, pn *wsview.Pane) string {
 
 // The head's status slot: the loading indicator while a frame is read or
 // processed, else the device's address, right-aligned between the state
-// and the trigger readout. shellSlotShown records that the last picture
-// was the frame's, so RedrawStatusSlot (given only the busy state) turns
-// the indicator in the frame's head.
+// and the trigger readout.
 const shSlotL, shSlotR = 240, 440
-
-var shellSlotShown atomic.Bool
 
 // shellSlotR is the slot's right edge in the last head drawn: the frequency
 // takes its end in most workspaces.

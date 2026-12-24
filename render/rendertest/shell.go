@@ -85,7 +85,7 @@ func DesignHUD() render.HUD {
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
 func ScopeView() wsview.View {
 	return wsview.View{
-		WS: wsview.Scope, Layout: wsview.Layout{MenuW: 30, Shell: true}, Rail: true,
+		WS: wsview.Scope,
 		Scope: &wsview.ScopePane{Pane: wsview.Pane{
 			Title: "SCOPE", Again: "F1 again: X-Y",
 			Tool: []wsview.Seg{{Key: keyAdjust, Job: "Holdoff"}, {Key: keyPush, Job: "edit"}, {Key: keyPosition, Job: jobTriggerPosition}, {Key: keyPush, Job: jobCentre}},
@@ -93,8 +93,8 @@ func ScopeView() wsview.View {
 	}
 }
 
-// ShellScenes are the frame's scenes: the design's states, then Scenes'
-// workspace scenes in the frame.
+// ShellScenes are the frame's scenes: the design's states, then every
+// workspace's.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-309
 func ShellScenes() []Scene {
 	live := Scene{Name: "live", Frame: DesignFrame(), HUD: DesignHUD(), Prefill: true}
@@ -125,7 +125,7 @@ func ShellScenes() []Scene {
 	add("replace", func(h *render.HUD, _ *sample.Frame) {
 		h.UI = wsview.View{
 			WS:     wsview.Scope,
-			Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true},
+			Layout: wsview.Layout{Sheet: true, HideTraces: true},
 			Confirm: &wsview.Confirm{
 				WSName: "FILE",
 				Tabs:   []wsview.Tab{{Name: "TRIG"}, {Name: "ACQ"}, {Name: "FILE", Active: true}, {Name: "SYS"}},
@@ -141,11 +141,7 @@ func ShellScenes() []Scene {
 			},
 		}
 	})
-	for _, s := range Scenes() {
-		if s.HUD.UI.Layout.MenuW == 0 && s.HUD.UI.Sheet == nil && s.HUD.UI.Picker == nil {
-			continue // a bare view: no workspace UI
-		}
-		s.HUD.UI.Layout.Shell = true
+	for _, s := range workspaces() {
 		if s.HUD.UI.Scope != nil {
 			s.HUD.UI.Scope = ScopeView().Scope
 		}
@@ -234,8 +230,7 @@ func packetTexts(b *wsview.BusPane, f *sample.Frame) {
 }
 
 // frameTexts gives a workspace scene the texts the panel writes for the
-// frame: figures of three digits with their units, facts in place of the
-// older cursor lines.
+// frame: figures of three digits with their units, and facts.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func frameTexts(v *wsview.View) {
 	switch {

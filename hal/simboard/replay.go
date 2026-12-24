@@ -68,7 +68,7 @@ func (b *Board) Replay(f *sample.Frame) error {
 
 // codesWithPrecision is trace t, whose words are the codes of format conv
 // with fraction bits below them (a scope's precision words beside its
-// 8-bit codes, as wire v2 carries them: the code format with the fraction
+// 8-bit codes, as the frame wire carries them: the code format with the fraction
 // bits added, its mid, rails and scale stated in the finer words), as the
 // scope held it: its codes rounded to conv's (a half rounds up, as the
 // scope rounds its Q8.8 words), the words kept beside them as its
@@ -214,8 +214,8 @@ func (r *replay) fill(w hal.Window, rec record, chans []int, divs int, f *sample
 	return true, nil
 }
 
-// hReplay plays back the raw record in the body (a v2 raw frame as a
-// scope's /api/frame.bin?v=2&raw=1&full=1 serves it); DELETE returns the
+// hReplay plays back the raw record in the body (a raw frame as a
+// scope's /api/frame.bin?raw=1&full=1 serves it); DELETE returns the
 // inputs to the generator.
 // TRLC-LINKS: REQ-DSO-1001
 func (b *Board) hReplay(w http.ResponseWriter, r *http.Request) {
@@ -244,11 +244,11 @@ func (b *Board) hReplay(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]any{"ok": true, "channels": chans, "sample_s": f.SampleS, "samples": f.Len()})
 }
 
-// FrameOfWire is a v2 raw frame as the record it carries: its traces'
+// FrameOfWire is a raw frame as the record it carries: its traces'
 // codes, code format and scale, its sample interval, trigger and timebase.
 // TRLC-LINKS: REQ-DSO-1001
 func FrameOfWire(b []byte) (*sample.Frame, error) {
-	wf, err := wire.DecodeFrame2(b)
+	wf, err := wire.DecodeFrame(b)
 	if err != nil {
 		return nil, err
 	}

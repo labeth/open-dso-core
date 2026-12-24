@@ -71,7 +71,7 @@ func TestCompareAgainOpensTheMasterReview(t *testing.T) {
 	}
 	v := c.View()
 	cf := v.Confirm
-	if cf == nil || v.Rail || v.Keys != nil || !v.Layout.Sheet || !v.Layout.HideTraces {
+	if cf == nil || v.Keys != nil || !v.Layout.Sheet || !v.Layout.HideTraces {
 		t.Fatalf("no review: %+v layout %+v", cf, v.Layout)
 	}
 	if cf.WSName != "COMPARE" || cf.Rows[0].Label != "Stack master" || cf.Rows[0].Value != "Review" || cf.Title != "Stack master" ||

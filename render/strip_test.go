@@ -232,7 +232,7 @@ func (w *walk) mask() {
 	h := &w.hud
 	h.MaskMode, h.MaskPass, h.MaskFail, h.MaskSkip = w.r.Intn(3), int64(w.r.Intn(2000)), int64(w.r.Intn(3)), int64(w.r.Intn(3)*9)
 	h.MaskStopped, h.MaskShift = h.MaskMode == 2 && h.MaskFail > 0, pick(w.r, 0, 0, 0.1)
-	if w.r.Intn(2) == 0 {
+	if w.r.Intn(8) == 0 { // mostly where its figures are read
 		return
 	}
 	c := w.on(func(v *wsview.View) bool { return v.Sheet == nil && v.Confirm == nil && v.Cmp != nil }).Cmp
@@ -349,6 +349,8 @@ func events() []struct {
 		{"decoded stream", (*walk).stream},
 		{"decoded stream", (*walk).stream},
 		{"mask", (*walk).mask},
+		{"mask", (*walk).mask},
+		{"mask", (*walk).mask},
 		{"reading records", (*walk).reading},
 		{"afterglow", func(w *walk) { w.hud.Persist = !w.hud.Persist }},
 		{"stream", func(w *walk) { w.hud.StreamOn, w.hud.StreamList = w.r.Intn(3) == 0, w.r.Intn(3) == 0 }},
@@ -416,11 +418,11 @@ func TestNoStalePixel(t *testing.T) {
 			due := w.r.Intn(4) == 0
 			was := render.KeepShellState()
 			render.RestoreShellState(&was, due)
-			render.Render(page, f, w.hud, true, glow)
+			render.Render(page, f, w.hud, glow)
 			render.StripWays(page, &copied, &drawn)
 			render.ForgetPage(fresh)
 			render.RestoreShellState(&was, due)
-			render.Render(fresh, f, w.hud, true, freshGlow)
+			render.Render(fresh, f, w.hud, freshGlow)
 			for name, on := range states {
 				if on(&w.hud) {
 					saw[name]++
@@ -472,10 +474,10 @@ func TestCursorTagsStayInThePlot(t *testing.T) {
 				h.CurX[h.CurSel], h.CurX[1-h.CurSel] = float64(px)/float64(m.W-1), 0.5
 				render.ResetShellHold() // the readings' corner held over from another picture
 				for range 2 {
-					render.Render(page, s.Frame, *h, true)
+					render.Render(page, s.Frame, *h)
 				}
 				fresh := render.NewImage565(m)
-				render.Render(fresh, s.Frame, *h, true)
+				render.Render(fresh, s.Frame, *h)
 				if !bytes.Equal(page.Pix, fresh.Pix) {
 					t.Fatalf("screen %d, cursor at %d of %d: differs in %v", m.W, px, m.W, differ(page.Pix, fresh.Pix, m.W))
 				}
@@ -492,13 +494,13 @@ func TestAStalePixelShows(t *testing.T) {
 		for k, name := range render.StripNames {
 			page := render.NewImage565(&render.Metrics800x480)
 			for range 4 {
-				render.Render(page, s.Frame, s.HUD, true)
+				render.Render(page, s.Frame, s.HUD)
 			}
 			good := slices.Clone(page.Pix)
 			if !render.SpoilStrip(page, k) {
 				continue
 			}
-			render.Render(page, s.Frame, s.HUD, true)
+			render.Render(page, s.Frame, s.HUD)
 			if bytes.Equal(good, page.Pix) {
 				if name != "sheet" { // its middle may be under the live preview
 					t.Errorf("%s: a stale pixel of the %s is not on the page", s.Name, name)
@@ -524,7 +526,7 @@ func TestStripsAreTaped(t *testing.T) {
 			s.HUD.UI.Layout.Typeface = face
 			page := render.NewImage565(&render.Metrics800x480)
 			for range 3 {
-				render.Render(page, s.Frame, s.HUD, true)
+				render.Render(page, s.Frame, s.HUD)
 			}
 			if rest := render.StripsAtRest(page); len(rest) > 0 {
 				t.Errorf("%s in %s: %v not taped", s.Name, design.Typefaces[face].Name, rest)

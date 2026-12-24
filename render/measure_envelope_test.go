@@ -6,7 +6,6 @@ import (
 	"math"
 	"testing"
 
-	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -31,19 +30,5 @@ func TestInvertedEnvelopeDuty(t *testing.T) {
 	inv := chanMeasure(f, hud, 0)
 	if plain == nil || inv == nil || !plain.HasTiming || math.Abs(plain.Duty-30) > 2 || math.Abs(inv.Duty-70) > 2 {
 		t.Fatalf("duty: plain %+v, inverted %+v", plain, inv)
-	}
-}
-
-// An envelope too slow for its signal reads no mean or RMS: the readout shows
-// none rather than its (min, max) pairs' midpoint.
-// TRLC-LINKS: REQ-DSO-021
-func TestAliasedEnvelopeHidesMean(t *testing.T) {
-	for _, id := range []string{"mean", "rms", "acrms"} {
-		if _, ok := measParamRow(&measure.Result{Vmean: 1.6, EnvAliased: true}, id); ok {
-			t.Errorf("%s shown on an aliased envelope", id)
-		}
-		if _, ok := measParamRow(&measure.Result{Vmean: 0.6}, id); !ok {
-			t.Errorf("%s hidden on a resolved frame", id)
-		}
 	}
 }

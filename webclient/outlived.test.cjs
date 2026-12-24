@@ -197,8 +197,6 @@ function zones(st) {
     let arms = 0, restored = 0;
     p = page({ st: { band: "sram", running: true }, sr: { dither: {} }, srGate: { on: gate }, frame: null,
       // TRLC-LINKS: REQ-DSO-019
-      decodeBinFrame() {},
-      // TRLC-LINKS: REQ-DSO-019
       srNew() {},
       // TRLC-LINKS: REQ-DSO-019
       srStop() {},
@@ -238,8 +236,8 @@ function zones(st) {
     eq(lives, live, idx < 0 ? "a picture frozen by hand stays" : "the review ends");
   }
   // ---- a step turned during Autoset goes from what Autoset set
-  for (const what of ["tdiv", "wheel", "vdiv1", "vdiv3"]) {
-    let done, step3;
+  for (const what of ["tdiv", "wheel", "vdiv3"]) {
+    let done;
     p = page({ autosetBusy: true, autosetDone: new Promise((r) => { done = r; }),
       // TRLC-LINKS: REQ-DSO-219
       kickMirrors() {} });
@@ -253,14 +251,8 @@ function zones(st) {
       get: () => sel.options[sel.selectedIndex] });
     // TRLC-LINKS: REQ-DSO-219
     sel.onchange = () => p.sent.push([what, sel.value]);
-    if (what === "vdiv3") {
-      const at = src.indexOf('  const step = (dir) => {');
-      // TRLC-LINKS: REQ-DSO-219
-      Object.assign(p.c, { n: 3, vd: sel, wireStepper: (id, f) => { step3 = f; } });
-      vm.runInContext(src.slice(at, src.indexOf('\n  // TRLC', at)), p.c);
-    }
     // TRLC-LINKS: REQ-DSO-219
-    const step = () => what === "wheel" ? p.c.stepTdiv(1) : step3 ? step3(1) : p.c.stepSelect(sel, 1, what);
+    const step = () => what === "wheel" ? p.c.stepTdiv(1) : p.c.stepSelect(sel, 1);
     step(); step(); await settle();
     eq(p.sent, [], what + ": nothing is sent while Autoset sets it");
     sel.selectedIndex = 3; p.c.autosetBusy = false; done(true); await settle(); // Autoset's: 4

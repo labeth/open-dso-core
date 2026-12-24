@@ -21,7 +21,7 @@ async function run(reject,pos=.5){
  // TRLC-LINKS: REQ-DSO-014
  btoa:s=>Buffer.from(s,'binary').toString('base64'),
  // TRLC-LINKS: REQ-DSO-014
- decodeBinFrame:f=>f,
+ decodeFrameReply:f=>f,
  // TRLC-LINKS: REQ-DSO-014
  fetch:async(url,opts)=>{
  // TRLC-LINKS: REQ-DSO-014
@@ -53,7 +53,7 @@ async function fullRecord(n=131072,tol=65536) {
  // TRLC-LINKS: REQ-DSO-014
  btoa:s=>Buffer.from(s,'binary').toString('base64'),
  // TRLC-LINKS: REQ-DSO-014
- decodeBinFrame:f=>f,
+ decodeFrameReply:f=>f,
  // TRLC-LINKS: REQ-DSO-014
  fetch:async(url,opts)=>{
   // TRLC-LINKS: REQ-DSO-014
@@ -88,7 +88,7 @@ async function geometryTransition() {
  // TRLC-LINKS: REQ-DSO-014
  btoa:s=>Buffer.from(s,'binary').toString('base64'),
  // TRLC-LINKS: REQ-DSO-014
- decodeBinFrame:f=>f,
+ decodeFrameReply:f=>f,
  // TRLC-LINKS: REQ-DSO-014
  fetch:async(url,opts)=>{
   // TRLC-LINKS: REQ-DSO-014
@@ -121,7 +121,7 @@ async function droppedTransfer() {
  // TRLC-LINKS: REQ-DSO-014
  btoa:s=>Buffer.from(s,'binary').toString('base64'),
  // TRLC-LINKS: REQ-DSO-014
- decodeBinFrame:f=>f,
+ decodeFrameReply:f=>f,
  // TRLC-LINKS: REQ-DSO-014
  fetch:async(url,opts)=>{
   // TRLC-LINKS: REQ-DSO-014

@@ -12,7 +12,7 @@ type ShellState struct {
 	free           int
 	meas           [MaxChans]any
 	slotR          int32
-	slot, focus    bool
+	focus          bool
 }
 
 // KeepShellState is the state now.
@@ -23,7 +23,7 @@ func KeepShellState() (s ShellState) {
 	for ch := range measSlots {
 		s.meas[ch] = measSlots[ch]
 	}
-	s.slotR, s.slot, s.focus = shellSlotR.Load(), shellSlotShown.Load(), shellFocusShown.Load()
+	s.slotR, s.focus = shellSlotR.Load(), shellFocusShown.Load()
 	return s
 }
 
@@ -44,7 +44,6 @@ func RestoreShellState(s *ShellState, due bool) {
 	}
 	navCache.c.n = 0
 	shellSlotR.Store(s.slotR)
-	shellSlotShown.Store(s.slot)
 	shellFocusShown.Store(s.focus)
 }
 

@@ -43,9 +43,9 @@ const (
 	eyeRestartOff = 3
 )
 
-// eyeRows is the eye grid's height for the BUS plot.
+// eyeRows is the eye grid's height: half the rows the screen has for it.
 // TRLC-LINKS: REQ-DSO-214
-func eyeRows(screenH int) int { return (screenH - wsDefs[wsview.Bus].plotTop - 12) / 2 }
+func eyeRows(screenH int) int { return (screenH - 148) / 2 }
 
 // busDecoding reports a bus being decoded (decode not off).
 // TRLC-LINKS: REQ-DSO-214

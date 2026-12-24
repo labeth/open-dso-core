@@ -1,9 +1,8 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
-// Regression (from the 200-iteration operator fuzz): frames that lack a
-// per-sample channel array — channel toggled OFF, or an envelope/roll band —
-// must never throw in the FFT/spectrogram/decode draw paths. Root cause was
-// peakNyq() reading frame.c1.length unguarded (app_fft.js), reached from
-// drawFFT→displayNyq and the spectrogram status ticker. Exits 1 on any error.
+// Frames that lack a per-sample channel array — channel toggled OFF, or an
+// envelope/roll band — must never throw in the FFT/spectrogram/decode draw
+// paths. peakNyq() (app_fft.js) reads the channel array, reached from drawFFT→displayNyq and
+// the spectrogram status ticker. Exits 1 on any error.
 import { launch } from "./operator.mjs";
 
 const URL = process.env.SCOPE_URL || "http://192.168.1.209:8080";

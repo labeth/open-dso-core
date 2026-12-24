@@ -359,7 +359,7 @@ func (t *Target) settle(ctx context.Context, maxWait time.Duration) error {
 		prev = cur
 		if stable >= 2 {
 			if cur.running && st.Seq != nil {
-				_, _, _ = t.Client.Do(ctx, http.MethodGet, fmt.Sprintf("/api/frame.bin?v=2&cols=64&since=%d&waitms=%d", *st.Seq, frameWaitMs), nil)
+				_, _, _ = t.Client.Do(ctx, http.MethodGet, fmt.Sprintf("/api/frame.bin?cols=64&since=%d&waitms=%d", *st.Seq, frameWaitMs), nil)
 			}
 			return nil
 		}

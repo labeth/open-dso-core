@@ -1,11 +1,11 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // Real-browser e2e for the frame transport (argv[2]=URL). There is ONE
-// transport — the binary /api/frame.bin long-poll — with no JSON fallback.
+// transport — the binary /api/frame.bin long-poll — and no other.
 // Verifies:
 // (1) frames arrive over /api/frame.bin as Int16Array, measurements ride in the
 //     binary header, and the sequence advances;
 // (2) killing /api/frame.bin STOPS frame advance — there is no silent fallback
-//     that would fake-pass at old performance — and raises NO uncaught errors
+//     that would hide a dead transport — and raises NO uncaught errors
 //     (the poll retries with backoff); restoring the endpoint RESUMES advance
 //     (the single path self-heals).
 // SKIP/exit 0 when the browser is absent.

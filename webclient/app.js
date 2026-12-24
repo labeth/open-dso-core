@@ -29,7 +29,7 @@ const probeOf = (ch) => (st && st["probe" + (ch > 1 ? ch : 1)]) || 1;
 // TRLC-LINKS: REQ-DSO-204
 const trigProbe = () => probeOf(trigChan());
 // Per-detent trigger cal pushed by the server (code = zero − cpv·V, BNC volts).
-// Falls back to the pre-cal global fit so an old server still works.
+// Before the first status: the nominal fit.
 // TRLC-LINKS: REQ-DSO-204
 const trigCodeFor = (tipVolts) => {
   const zero = (st && st.trig_zero) || 31437, cpv = (st && st.trig_cpv) || 911;
@@ -257,7 +257,7 @@ let mk = null;
 // Rubber-band box zoom: drag a rectangle → zoom into it. In Y-T each axis
 // applies only if the box has real extent there (a flat drag zooms time
 // only); in FFT the x-extent sets the frequency window. Esc/short drags
-// cancel; double-click resets as before.
+// cancel; double-click resets.
 const boxZoom = { active: false, moved: false, sx: 0, sy: 0, ex: 0, ey: 0 };
 let fftHoverRaf = 0;
 
@@ -269,9 +269,8 @@ const navWin = () => view.mode === "FFT" ? view.fwin : view.win; // which window
 
 // ---- frame transport: /api/frame.bin long-poll (the ONE transport) ----
 // The server PARKS the request (waitms) until a new frame publishes, then
-// replies with a small JSON header + raw uint8 payload that binframe.js expands
-// to Int16Array — decode is ~0 vs the 50-150 ms the device burned JSON-encoding
-// int16 arrays, and there's no client-side poll gap (request-when-ready is the
+// replies with a small JSON header + the stored code words, which binframe.js
+// views in place — decode is ~0, and there's no client-side poll gap (request-when-ready is the
 // pacing). Any failure (bad reply, OTA app restart) retries with jittered
 // backoff — the endpoint comes back at full speed; there is no second transport.
 let binFailures = 0;
@@ -289,9 +288,7 @@ let lastLineHTML = "", lastAria = "", lastLineSt = null, lastLineView = 0; // th
 // the DEVICE autoset routine (the same one the front-panel AUTO button runs):
 // a single, robust implementation that sweeps the timebase to find the signal's
 // NATIVE band (so the frequency is never read off an aliased slow band), fits
-// each channel's vertical, and sets an edge trigger. The web UI used to carry a
-// second, divergent autoset that mis-read aliased frequencies from slow/roll
-// timebases — delegating removes that whole class of bug.
+// each channel's vertical, and sets an edge trigger.
 let autosetBusy = false;
 let autosetDone = Promise.resolve(true);
 // TRLC-LINKS: REQ-DSO-023

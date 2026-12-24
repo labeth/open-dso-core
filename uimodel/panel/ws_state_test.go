@@ -448,7 +448,7 @@ func TestLampsMeanFunctionInUse(t *testing.T) {
 	}
 	press(t, c, "single")
 	check("single armed", ledSingle, true)
-	press(t, c, "runstop")
+	press(t, c, "run")
 	check("stopped", ledRun, false)
 	check("stopped", ledStop, true)
 	check("stopped", ledSingle, false)

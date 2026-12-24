@@ -33,7 +33,6 @@ const SRCOMP_HCAL = [
   0.2966, 0.2641, 0.2329, 0.2056, 0.1819, 0.1612, 0.1445, 0.1323,
 ];
 const SRCOMP_MEAS_F3_HZ = 16.4e6;   // measured chain −3 dB (reported in the UI)
-const SRCOMP_FPGA_FC_HZ = 175e6;    // FPGA-driver corner (spec best guess)
 const SRCOMP_FCA = 20.8e6;          // 2-pole fit: dominant pole (interconnect + input C)
 const SRCOMP_FCB = 92e6;            //             second pole (≈ scope 100 MHz front-end)
 
@@ -250,6 +249,6 @@ function srCompensate(mean, dtFine, opts) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     srCompensate, srCompGain, srCompCalH, srCompTargetH, srCompInfo, srCompAuto, srCompFFT, srCompResample,
-    SRCOMP_HCAL, SRCOMP_DF, SRCOMP_DEFAULT, SRCOMP_MEAS_F3_HZ, SRCOMP_FPGA_FC_HZ,
+    SRCOMP_HCAL, SRCOMP_DF, SRCOMP_DEFAULT, SRCOMP_MEAS_F3_HZ,
   };
 }

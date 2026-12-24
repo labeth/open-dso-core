@@ -36,7 +36,6 @@ func Parse(raw []byte) (Settings, error) {
 		return Settings{}, fmt.Errorf("settings: %w", err)
 	}
 	if s.Version != Version {
-		// Future versions add migrations here, keyed on s.Version.
 		return Settings{}, fmt.Errorf("settings: unsupported schema version %d", s.Version)
 	}
 	return s, nil

@@ -100,7 +100,7 @@ func TestHALScopeDrawsOverTheWaveformPlane(t *testing.T) {
 	img := render.NewImage32(&render.Metrics1024x600, hal.ARGB8888)
 	area := image.Rect(12, 60, 1012, 540)
 	img.SetUnder(area)
-	render.Render(img, nil, c.HUD(4), true)
+	render.Render(img, nil, c.HUD(4))
 	if a := img.At(500, 300) >> 24; a != 0 {
 		t.Fatalf("the waveform plane's area: alpha %#x", a)
 	}
@@ -108,7 +108,7 @@ func TestHALScopeDrawsOverTheWaveformPlane(t *testing.T) {
 		t.Fatal("the UI beside the plane is transparent")
 	}
 	press(t, c, "menu")
-	render.Render(img, nil, c.HUD(4), true)
+	render.Render(img, nil, c.HUD(4))
 	if !c.PanelStatus().Sheet.Open {
 		t.Fatal("the menu key opened no sheet")
 	}

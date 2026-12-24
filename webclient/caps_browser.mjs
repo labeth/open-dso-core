@@ -37,7 +37,7 @@ if (wide) {
     : route.continue());
 }
 // SOUND's stream names the channel each of its two lanes carries in its
-// scales' chans; the shared server's sound wire has no such field yet, so
+// scales' chans; the shared server's sound wire has no such field, so
 // for the four-channel scope the lanes (the tuned channel and C1) are
 // named here, in the reply's JSON header
 let soundLanes = null;
@@ -77,7 +77,7 @@ const out = await page.evaluate(() => {
   // TRLC-LINKS: REQ-DSO-1004
   const opts = (id) => [...document.querySelectorAll("#" + id + " > option, #" + id + " > button")].map((o) => o.textContent.trim() + "=" + (o.value || o.dataset.value));
   return {
-    capsServed, chans: chanNums(), colors: chanNums().map(chanColor), wire: f.wire || 1,
+    capsServed, chans: chanNums(), colors: chanNums().map(chanColor),
     frame: Object.fromEntries(chanNums().map((k) => ["c" + k, arr(f["c" + k])])),
     vpc: chanNums().map((k) => f["vpc" + k]),
     shown: chanNums().map((k) => view["c" + k]),

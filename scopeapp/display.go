@@ -272,7 +272,7 @@ func (d *display) Render(dst render.Canvas) {
 			hud.SampleS, hud.RecordHz = f.SampleS, recordHz(f)
 			hud.Trigd = f.Status.Triggered
 		}
-		render.Render(dst, f, hud, true)
+		render.Render(dst, f, hud)
 	})
 }
 
@@ -536,12 +536,12 @@ func hudExtraSig(hud *render.HUD) uint64 {
 func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // the display loop: one tick's render decisions, read top to bottom in the order they apply
 	env, e, fo := d.env, d.eng, d.env.Frames
 	back, persistLayer := scr.Canvas(), scr.Layer()
-	draw := func(f *sample.Frame, hud render.HUD, live bool) {
+	draw := func(f *sample.Frame, hud render.HUD) {
 		if persistLayer != nil {
-			render.Render(back, f, hud, live, persistLayer)
+			render.Render(back, f, hud, persistLayer)
 			return
 		}
-		render.Render(back, f, hud, live)
+		render.Render(back, f, hud)
 	}
 	var sgSeq uint64 // last frame pushed into the waterfall
 	sgSrc := -1      // the channel the waterfall shows (it restarts on a change)
@@ -642,7 +642,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 				} else {
 					hud := d.hud()
 					fo.WithFrame(func(f *sample.Frame) {
-						draw(f, hud, true)
+						draw(f, hud)
 						if f != nil && f.Seq != lastPresented {
 							lastSeq, lastFresh, lastPresented = f.Seq, now, f.Seq
 							e.NoteLCDFrame()
@@ -713,11 +713,13 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			}
 			// The UI model's own tick keeps the lamps and the remote's
 			// snapshot in step; doing it here too doubles their cost.
+			// goes false once after the last new frame: a last picture, with the
+			// readings the frame held back while frames came
 			live := f != nil && time.Since(lastFresh) < 300*time.Millisecond
 			if proof != nil && mode == panel.ScreenOn {
 				defer func() {
 					if !held { // else the page shows another view than hud on purpose
-						fresh = freshPage(back, f, hud, live, &measured)
+						fresh = freshPage(back, f, hud, &measured)
 					}
 				}()
 			}
@@ -771,7 +773,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 				renderDue = now.Add(streamPeriod) // the transcript's text: a few pictures a second read it
 			}
 			pictures++
-			draw(f, hud, live)
+			draw(f, hud)
 			measured.Take()
 			present = true
 		})

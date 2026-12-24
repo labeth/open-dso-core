@@ -392,8 +392,7 @@ function glRenderer(canvas) {
   // An accumulation framebuffer: each frame the old content decays toward
   // transparent (only alpha fades, so colour is preserved) and the new trace is
   // drawn on top; the whole layer is then composited over the grid, so the grid
-  // shows through wherever the afterglow has faded out. Replaces the old 2D
-  // offscreen-canvas persistence layer.
+  // shows through wherever the afterglow has faded out.
   // TRLC-LINKS: REQ-DSO-071
   function ensurePersist() {
     if (persistTex && persistW === R.w && persistH === R.h) return;
@@ -592,8 +591,8 @@ function glContext2D(R, canvasEl) {
   ctx.scale = (sx, sy) => R.scale(sx, sy === undefined ? sx : sy);
   // TRLC-LINKS: REQ-DSO-071
   ctx.drawImage = (src, dx, dy, dw, dh) => { if (src && src._glTex) R.image(src._glTex, dx || 0, dy || 0, dw || src.width, dh || src.height); };
-  // blit a raw RGBA buffer (heatmaps); the app calls this instead of the old
-  // putImageData → temp-canvas → drawImage dance.
+  // blit a raw RGBA buffer (heatmaps); in one texture upload, without a
+  // temporary canvas.
   // TRLC-LINKS: REQ-DSO-071
   ctx.blit = (rgba, w, h, dx, dy, dw, dh, smooth) => R.blit(rgba, w, h, dx, dy, dw, dh, smooth);
   // TRLC-LINKS: REQ-DSO-071

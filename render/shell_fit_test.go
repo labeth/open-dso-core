@@ -28,7 +28,7 @@ func sceneTexts(t *testing.T, name string, face int, edit func(h *render.HUD)) [
 		edit(&h)
 		sf := render.NewImage565(&render.Metrics800x480)
 		var out []string
-		for _, r := range render.RecordTexts(sf, func() { render.Render(sf, sc.Frame, h, true) }) {
+		for _, r := range render.RecordTexts(sf, func() { render.Render(sf, sc.Frame, h) }) {
 			out = append(out, r.S)
 		}
 		return out

@@ -168,8 +168,8 @@ const SAMPLE_S = 2e-9;
 
 // ---- 5) breaker distillates: the root-cause fixes stay fixed ----
 {
-  // (a) LOW-DUTY signal (sparse pulse train): percentile levels used to sit the
-  // threshold low, fabricating ~1-sample DCD between rise/fall. With dual-
+  // (a) LOW-DUTY signal (sparse pulse train): percentile levels would sit the
+  // threshold low and fabricate ~1-sample DCD between rise/fall. With dual-
   // histogram-mode levels the clean sparse train must show NO significant DJ.
   const st = EJ.ejNew({});
   // TRLC-LINKS: REQ-DSO-181, REQ-DSO-199
@@ -248,11 +248,11 @@ const SAMPLE_S = 2e-9;
 }
 
 
-// ---- 6) review distillates ----
+// ---- 6) known edge cases ----
 {
-  // (a) BLOCKER regression: a stable clock with pure DCD (rising on-grid,
-  // falling late) must show DJ = the DCD but period/c2c jitter ≈ 0 — the old
-  // cross-polarity accumulation read the duty error as period instability.
+  // (a) a stable clock with pure DCD (rising on-grid,
+  // falling late) must show DJ = the DCD but period/c2c jitter ≈ 0 — a
+  // cross-polarity accumulation would read the duty error as period instability.
   const st = EJ.ejNew({});
   const n = 20480, ui = 100, dcd = 4; // falling edges 4 samples late
   for (let r = 0; r < 12; r++) {

@@ -204,7 +204,7 @@ func (h *HD) shell(s *sv) wsview.View {
 	}
 	in := u.ws == wsview.Spectrum && s.viewMode == viewSound
 	c.snd.setLCD(in, in)
-	return wsview.View{WS: u.ws, Layout: wsview.Layout{Shell: true, HD: true, Skin: s.skin, Typeface: s.typeface}}
+	return wsview.View{WS: u.ws, Layout: wsview.Layout{HD: true, Skin: s.skin, Typeface: s.typeface}}
 }
 
 // ---- the picture ----

@@ -15,12 +15,9 @@ import (
 // The internals the external tests and benchmarks drive with the golden
 // fixtures of rendertest.
 var (
-	DrawMeasPanel     = drawMeasPanel
 	FullPlot          = fullPlot
 	MathCodes         = mathCodes
-	DrawSoundPane     = drawSoundPane
 	DrawSoundTrace    = drawSoundTrace
-	PlotOf            = plotOf
 	DrawSuperresTrace = drawSuperresTrace
 	SRResampleArray   = srResampleArray
 	ColC1, ColOK      Color // Night's

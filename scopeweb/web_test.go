@@ -53,11 +53,11 @@ func (r *rig) set(t *testing.T, body string) map[string]any {
 	return out
 }
 
-// frame2 fetches the frame after since in wire v2.
-func (r *rig) frame2(t *testing.T, since uint64) wire.Frame {
+// frame fetches the frame after since.
+func (r *rig) frame(t *testing.T, since uint64) wire.Frame {
 	t.Helper()
-	rec := r.serve(t, http.MethodGet, "/api/frame.bin?v=2&waitms=1000&since="+jsonNum(since), "")
-	f, err := wire.DecodeFrame2(rec.Body.Bytes())
+	rec := r.serve(t, http.MethodGet, "/api/frame.bin?waitms=1000&since="+jsonNum(since), "")
+	f, err := wire.DecodeFrame(rec.Body.Bytes())
 	if err != nil {
 		t.Fatalf("frame: %d %v", rec.Code, err)
 	}
@@ -80,7 +80,7 @@ func (r *rig) settled(t *testing.T, fn func(wire.Frame) bool) wire.Frame {
 	t.Helper()
 	var f wire.Frame
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
-		f = r.frame2(t, f.Header.Seq)
+		f = r.frame(t, f.Header.Seq)
 		if !f.Header.Unchanged && fn(f) {
 			return f
 		}
@@ -102,9 +102,8 @@ func swing(tr *wire.FrameTrace) (lo, hi float64) {
 // near reports a within 1 % of b.
 func near(a, b float64) bool { return math.Abs(a-b) <= 0.01*math.Max(math.Abs(b), 1e-3) }
 
-// A four-channel 12-bit scope: v2 frames decode to the fake's ±2-division
-// square on every channel; settings v2 bodies and the v1 names of C1/C2
-// reach the board through the instrument model and the frames follow;
+// A four-channel 12-bit scope: frames decode to the fake's ±2-division
+// square on every channel; each channel's settings reach the board through the instrument model and the frames follow;
 // what is not on the ladder is refused with why; the status reads back.
 // TRLC-LINKS: REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
 func TestSettingsRoundTrip(t *testing.T) {
@@ -125,12 +124,13 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if out := r.set(t, `{"control":"vdiv","ch":3,"value":0.5}`); out["applied"] != 0.5 {
 		t.Fatalf("vdiv C4: %v", out)
 	}
-	r.set(t, `{"control":"vdiv2","value":0.2}`)
+	r.set(t, `{"control":"vdiv","ch":1,"value":0.2}`)
 	r.set(t, `{"control":"offset","ch":2,"value":0.25}`)
 	f = r.settled(t, func(f wire.Frame) bool {
 		_, hi3 := swing(&f.Traces[3])
 		_, hi1 := swing(&f.Traces[1])
-		return near(hi3, 1) && near(hi1, 0.4)
+		_, hi2 := swing(&f.Traces[2])
+		return near(hi3, 1) && near(hi1, 0.4) && near(hi2, 1.75)
 	})
 	if lo, hi := swing(&f.Traces[2]); !near(lo, -2.25) || !near(hi, 1.75) {
 		t.Fatalf("C3 with a 0.25 V offset swings %g … %g V", lo, hi)
@@ -176,7 +176,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 }
 
 // The capabilities of a four-channel 12-bit scope come from its HAL: four
-// channels, its code format, its ladders and couplings, frame wire v2 only,
+// channels, its code format, its ladders and couplings, the frame wire,
 // the shared controls, and the parts it lacks with the profile's reasons.
 // TRLC-LINKS: REQ-DSO-164
 func TestCapsFromHAL(t *testing.T) {
@@ -211,7 +211,7 @@ func TestCapsFromHAL(t *testing.T) {
 		t.Fatalf("controls %+v screen %+v limits %+v", caps.Controls, caps.Screen, caps.Limits)
 	}
 	if rec := r.serve(t, http.MethodGet, "/api/frame.bin?cols=100", ""); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), string(wire.FrameMagic2[:])) {
-		t.Fatalf("a v1 request to a v2-only scope: %d %.20q", rec.Code, rec.Body)
+		t.Fatalf("a frame: %d %.20q", rec.Code, rec.Body)
 	}
 }
 
@@ -245,23 +245,15 @@ func TestRecordChannels(t *testing.T) {
 	_ = lo
 }
 
-// A two-channel 8-bit scope serves v1 frames too: the same square in the
-// v1 codes about 128 at the v1 scales, and its record as v1 carries it.
+// A two-channel 8-bit scope serves its frame in display codes about 128 at
+// its scales, with its measurements; a record of too few samples is refused.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-280
-func TestV1Scope(t *testing.T) {
+func TestTwoChannelScope(t *testing.T) {
 	r := newRig(t, halfake.Config{})
-	rec := r.serve(t, http.MethodGet, "/api/frame.bin?cols=100&waitms=500&full=1", "")
-	b := rec.Body.Bytes()
-	if rec.Code != http.StatusOK || len(b) < 8 || b[0] != wire.BinMagic {
-		t.Fatalf("v1 frame: %d", rec.Code)
-	}
-	n := int(binary.LittleEndian.Uint32(b[4:8]))
-	var h wire.FrameReply
-	if err := json.Unmarshal(b[8:8+n], &h); err != nil {
-		t.Fatal(err)
-	}
-	if !near(h.Vpc1, 1/25.5) || h.M1 == nil || !near(h.M1.Vpp, 4) {
-		t.Fatalf("v1 header vpc1 %g meas %+v", h.Vpc1, h.M1)
+	f := r.settled(t, func(f wire.Frame) bool { return len(f.Traces) == 2 })
+	tr := &f.Traces[0]
+	if tr.Fmt.Storage != "u8" || tr.Scale.Zero != 128 || !near(tr.Scale.PerCodeV, 1/25.5) || tr.Meas == nil || !near(tr.Meas.Vpp, 4) {
+		t.Fatalf("C1 %+v meas %+v", tr.TraceHeader, tr.Meas)
 	}
 	out := r.json(t, http.MethodGet, "/api/record.bin?sample_s=1&wait_ms=10", "")
 	if out["err"] == nil {
@@ -275,16 +267,16 @@ func TestV1Scope(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-163
 func TestProbeFactorOnTheWire(t *testing.T) {
 	r := newRig(t, halfake.Config{Channels: 4, Format: format12})
-	r.set(t, `{"control":"vdiv2","value":1}`)
-	r.set(t, `{"control":"probe2","value":10}`)
+	r.set(t, `{"control":"vdiv","ch":1,"value":1}`)
+	r.set(t, `{"control":"probe","ch":1,"value":10}`)
 	st := r.json(t, http.MethodGet, "/api/status", "")
 	if st["vdiv2"] != 1.0 || st["probe2"] != 10.0 || r.m.State().Channels[1].VoltsDiv != 10 {
 		t.Fatalf("10x: status %v V/div at %vx, instrument %g V/div", st["vdiv2"], st["probe2"], r.m.State().Channels[1].VoltsDiv)
 	}
-	if out := r.set(t, `{"control":"vdiv2","value":0.5}`); out["applied"] != 0.5 || r.m.State().Channels[1].VoltsDiv != 5 {
+	if out := r.set(t, `{"control":"vdiv","ch":1,"value":0.5}`); out["applied"] != 0.5 || r.m.State().Channels[1].VoltsDiv != 5 {
 		t.Fatalf("0.5 V range at 10x: %v, instrument %g V/div", out, r.m.State().Channels[1].VoltsDiv)
 	}
-	r.set(t, `{"control":"offset2","value":0.25}`)
+	r.set(t, `{"control":"offset","ch":1,"value":0.25}`)
 	st = r.json(t, http.MethodGet, "/api/status", "")
 	if off, ok := st["off2_v"].(float64); !ok || !near(off, 2.5) {
 		t.Fatalf("0.25 V at the BNC reads %v V at the tip", st["off2_v"])
@@ -313,16 +305,16 @@ func TestProbePickMovesTheLevelOnce(t *testing.T) {
 			t.Errorf("%s: %g V/div, offset %g, level %g; want %g, %g, %g", what, ch.VoltsDiv, ch.OffsetV, st.Trigger.LevelV(), vdiv, off, level)
 		}
 	}
-	r.set(t, `{"control":"probe1","value":10}`)
+	r.set(t, `{"control":"probe","ch":0,"value":10}`)
 	check("10x", 10, 5, 15)
-	r.set(t, `{"control":"probe1","value":10}`)
+	r.set(t, `{"control":"probe","ch":0,"value":10}`)
 	check("10x picked again", 10, 5, 15)
-	r.set(t, `{"control":"probe2","value":10}`)
+	r.set(t, `{"control":"probe","ch":1,"value":10}`)
 	check("CH2 at 10x", 10, 5, 15)
 	if out := r.json(t, http.MethodPost, "/api/setup", `{"op":"save","slot":5}`); out["ok"] != true {
 		t.Fatalf("save: %v", out)
 	}
-	r.set(t, `{"control":"probe1","value":1}`)
+	r.set(t, `{"control":"probe","ch":0,"value":1}`)
 	check("back at 1x", 1, 0.5, 1.5)
 	if out := r.json(t, http.MethodPost, "/api/setup", `{"op":"recall","slot":5}`); out["ok"] != true {
 		t.Fatalf("recall: %v", out)
@@ -405,8 +397,8 @@ type zoneRecorder struct{ got []engine.Zone }
 func (z *zoneRecorder) SetZones(zs []engine.Zone) { z.got = zs }
 
 // Zones in volts become display codes at the channel's scale; a zone on a
-// channel the zone qualifier does not compare is refused with why; a
-// failing frame reads in the v2 shape with its traces' scales.
+// channel the zone qualifier does not compare is refused with why;
+// zones in display codes are taken as they are.
 // TRLC-LINKS: REQ-DSO-162
 func TestZonesVolts(t *testing.T) {
 	r := newRig(t, halfake.Config{})
@@ -420,7 +412,7 @@ func TestZonesVolts(t *testing.T) {
 		t.Fatalf("a zone on C3: %v", out)
 	}
 	if out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"code_lo":10,"code_hi":20,"ch":3}]`); out["ok"] != true || zr.got[0].Ch != 1 {
-		t.Fatalf("a v1 zone: %v %+v", out, zr.got)
+		t.Fatalf("a zone in codes: %v %+v", out, zr.got)
 	}
 }
 

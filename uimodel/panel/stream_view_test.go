@@ -161,7 +161,7 @@ func testBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 		t.Fatalf("Adjust: %d starts, last %+v", n, rs.last())
 	}
 	// Run/Stop stops it (the record to the display), again streams again
-	press(t, c, "runstop")
+	press(t, c, "run")
 	r.eng.SetRunning(false)
 	if c.lampWord(c.snap())&(ledRun|ledStop) != ledStop {
 		t.Fatalf("stream stopped: lamps %#x", c.lampWord(c.snap()))
@@ -169,7 +169,7 @@ func testBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 	if rs.Active() || !strings.Contains(toolText(c), "Run/Stop:stream again") || !strings.Contains(toolText(c), "Zoom:list") {
 		t.Fatalf("Run/Stop did not stop the stream: %q", toolText(c))
 	}
-	press(t, c, "runstop")
+	press(t, c, "run")
 	if n, _ := rs.counts(); n != 3 || !rs.Active() {
 		t.Fatalf("Run/Stop again: %d starts", n)
 	}

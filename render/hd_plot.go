@@ -470,9 +470,6 @@ func (d *HD) levelRuler(on *hdPen, r image.Rectangle) {
 		if i == len(l)-1 {
 			b = append(append(append(b, ' '), hdPrefixes[exp+hdOne]...), hdVolt...)
 		}
-		if i == len(l)-1 { // the one with the unit is read, whatever runs behind it
-			d.rect(image.Rect(r.Min.X+7, g.y-9, r.Min.X+min(11+d.width(hdRulerFace, bstr(b)), hdRungW), g.y+9), d.c(hdPlotBg))
-		}
 		on.text(r.Min.X+9, on.middle(hdRulerFace, g.y), hdRungW-9, hdRulerFace, d.chc(hdChAxis, ch), bstr(b))
 	}
 }
@@ -609,7 +606,6 @@ func (d *HD) timeRuler(on *hdPen) {
 	if d.levelAt() > p.Max.Y-hdRulerH-hdLevelW/2 { // the level's tag stands there
 		right = d.levelX() - 4
 	}
-	d.rect(image.Rect(right-w-3, p.Max.Y-hdRulerH, right+3, p.Max.Y), d.c(hdPlotBg)) // no trace runs through it
 	on.right(right, y, w, hdSans10, ink, bstr(b))
 	end := right - w - 8
 	perPx := s.step / d.fr.DivPx

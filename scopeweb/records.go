@@ -67,19 +67,19 @@ func (rs records) Take(ctx context.Context, want float64, wait time.Duration) (w
 		}
 		return wire.Record{}, errors.New("no record sampled that finely came in time: a waiting or streaming scope captures none, and the memory bounds the record (a slower timebase at this rate does not fit)")
 	}
-	if s.v1Wire() {
+	if s.twoChannel8() {
 		rec.Off, rec.Vpc = s.scales().Scales()
 	}
 	return rec, nil
 }
 
 // recordOf copies frame f's record: a two-channel 8-bit scope's two
-// channels as v1 carries them, any other scope's every channel on the
+// channels in C1 and C2, any other scope's every channel on the
 // 8-bit view with its own scale. False when it holds too few samples.
 // TRLC-LINKS: REQ-DSO-280
 func (s *Scope) recordOf(f *sample.Frame) (wire.Record, bool) {
 	rec := wire.Record{Seq: f.Seq, SampleS: f.SampleS, TdivS: f.Snapshot.TdivS}
-	if s.v1Wire() {
+	if s.twoChannel8() {
 		n := min(f.Len(), len(f.Codes8(0)), len(f.Codes8(1)))
 		if n < recordMin {
 			return rec, false

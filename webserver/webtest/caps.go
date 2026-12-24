@@ -47,9 +47,8 @@ func vdivLadder(lo float64) []float64 {
 }
 
 // Caps2x8 is the capabilities of a two-channel 8-bit scope that draws 25
-// codes a division about code 128 with Q8.8 precision words: exactly what
-// the shared page assumes of a scope that serves no caps, so a scope that
-// serves these sees no change in the page.
+// codes a division about code 128 with Q8.8 precision words: what the
+// shared page starts from before a scope's caps are read.
 // TRLC-LINKS: REQ-DSO-164
 func Caps2x8() wire.Caps {
 	return wire.Caps{
@@ -125,9 +124,9 @@ func Caps4x12() wire.Caps {
 // wide12 is the four-channel fake's code format.
 var wide12 = wire.CapsCodes{Bits: 12, Storage: "u16", Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000, CodesPerDiv: 7680}
 
-// Wide is a four-channel 12-bit scope: the Fake with capabilities and v2
+// Wide is a four-channel 12-bit scope: the Fake with capabilities and
 // frames of four channels (a sine, a square, a triangle and a ramp, 12-bit
-// codes left-aligned in 16-bit words). Its v1 frames are the Fake's.
+// codes left-aligned in 16-bit words).
 type Wide struct {
 	*Fake
 }
@@ -144,15 +143,15 @@ func (w *Wide) Caps() wire.Caps { return Caps4x12() }
 // TRLC-LINKS: REQ-DSO-164
 func (w *Wide) CapsGen() uint64 { return 1 }
 
-// Frames serves v2 frames beside the Fake's v1.
+// Frames serves the four channels' frames.
 // TRLC-LINKS: REQ-DSO-163
 func (w *Wide) Frames() webserver.Frames { return wideFrames{fakeFrames{w.Fake}} }
 
-// wideFrames are the Fake's frames plus v2.
+// wideFrames are the Fake's frames with four channels in them.
 type wideFrames struct{ fakeFrames }
 
 // WideRecord is the four-channel fake's record of n samples per channel, as
-// a sample frame: the words a v2 frame of it carries.
+// a sample frame: the words a served frame of it carries.
 // TRLC-LINKS: REQ-DSO-163
 func WideRecord(seq uint64, n int) *sample.Frame {
 	f := &sample.Frame{
@@ -191,9 +190,9 @@ func WideRecord(seq uint64, n int) *sample.Frame {
 	return f
 }
 
-// FrameV2 serves the whole record of four channels.
+// Frame serves the whole record of four channels.
 // TRLC-LINKS: REQ-DSO-163
-func (fr wideFrames) FrameV2(q webserver.FrameQueryV2, dst *wire.Frame) {
+func (fr wideFrames) Frame(q webserver.FrameQuery, dst *wire.Frame) {
 	fr.f.mu.Lock()
 	seq := fr.f.seq
 	fr.f.mu.Unlock()
@@ -232,9 +231,8 @@ func (w *Wide) Status() any {
 	return st
 }
 
-// Twin is the Fake serving Caps2x8 and its frames in wire v2 too: the
-// two-channel 8-bit scope with caps, which the page must show exactly as
-// it shows the Fake without them.
+// Twin is the Fake serving Caps2x8: the two-channel 8-bit scope with caps,
+// which the page must show exactly as it shows the Fake without them.
 type Twin struct {
 	*Fake
 }
@@ -250,33 +248,3 @@ func (t *Twin) Caps() wire.Caps { return Caps2x8() }
 // CapsGen is Caps2x8's generation.
 // TRLC-LINKS: REQ-DSO-164
 func (t *Twin) CapsGen() uint64 { return 1 }
-
-// Frames serves the Fake's frames in either wire.
-// TRLC-LINKS: REQ-DSO-163
-func (t *Twin) Frames() webserver.Frames { return twinFrames{fakeFrames{t.Fake}} }
-
-// twinFrames serve v2 from the Fake's v1 replies.
-type twinFrames struct{ fakeFrames }
-
-// FrameV2 is the Fake's v1 reply as v2.
-// TRLC-LINKS: REQ-DSO-163
-func (fr twinFrames) FrameV2(q webserver.FrameQueryV2, dst *wire.Frame) {
-	if !q.Raw {
-		dst.FromReply(fr.Frame(q.FrameQuery))
-		return
-	}
-	raw := fr.RawFrame(q.Since)
-	rep := raw.Header
-	if !raw.Unchanged {
-		n := len(raw.Payload) / 2
-		for i, b := range raw.Payload {
-			if i < n {
-				rep.C1 = append(rep.C1, int16(b))
-			} else {
-				rep.C2 = append(rep.C2, int16(b))
-			}
-		}
-	}
-	dst.FromReply(rep)
-	dst.Header.Raw = true
-}

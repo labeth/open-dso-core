@@ -240,7 +240,7 @@ func applyEngine(s Settings, eng Engine, ext Extension, logf func(string, ...any
 }
 
 // applyQualifiers restores the pulse, slope and video trigger qualifiers.
-// A missing qualifier block in an older file has PulseLvl 0.
+// A file without the qualifier block has PulseLvl 0.
 // TRLC-LINKS: REQ-DSO-072
 func applyQualifiers(q instrument.TrigQual, eng Engine) {
 	if q.PulseLvl <= 0 {

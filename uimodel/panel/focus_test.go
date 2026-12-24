@@ -30,7 +30,7 @@ func TestDisplayKeySwitchesFocus(t *testing.T) {
 		t.Fatalf("the focus view did not come back: %+v", v.Layout)
 	}
 	press(t, c, KeyDisplay)
-	if v := c.View(); v.Layout.Focus || !v.Rail {
+	if v := c.View(); v.Layout.Focus {
 		t.Fatalf("DISPLAY again: the frame is not back: %+v", v.Layout)
 	}
 	if n := len(r.eng.calls); n != calls {

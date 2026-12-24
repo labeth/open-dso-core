@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/labeth/open-dso-core/sample"
-	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // TRLC-LINKS: REQ-DSO-068
@@ -177,7 +176,7 @@ func TestRenderSpectrogramView(t *testing.T) {
 	hud.ViewMode = 4
 	hud.Spect = sg
 	m := NewImage565(m800)
-	Render(m, noise(), hud, true)
+	Render(m, noise(), hud)
 	// count painted (non-background, non-black) pixels inside the heatmap rect —
 	// proves the ViewMode==4 dispatch ran and the blit loop drew the waterfall.
 	painted := 0
@@ -196,11 +195,11 @@ func TestRenderSpectrogramView(t *testing.T) {
 	hud2 := defaultHUD()
 	hud2.ViewMode = 4
 	hud2.Spect = NewSpectrogram()
-	Render(NewImage565(m800), nil, hud2, true)
+	Render(NewImage565(m800), nil, hud2)
 	// nil Spect must also be safe
 	hud3 := defaultHUD()
 	hud3.ViewMode = 4
-	Render(NewImage565(m800), nil, hud3, true)
+	Render(NewImage565(m800), nil, hud3)
 }
 
 // heatStops is the inferno ramp both heat() (Go) and sgHeat() (JS) hardcode.
@@ -291,10 +290,10 @@ func TestSpectrogramBlitMatchesPixels(t *testing.T) {
 			sg.Push(sgSine(4096, 10e6+15e6*float64(s), 2e-9), 0, 0.5/2e-9)
 		}
 	}
-	for _, p := range []plotArea{fullPlot, plotOf(m800, paneLayout(136)), plotOf(m800, wsview.Layout{MenuW: 116})} {
+	for _, p := range []plotArea{fullPlot, partPlot(30, 136), partPlot(116, 0)} {
 		fast, slow := NewImage565(m800), NewImage565(m800)
-		drawSpectrogram(fast, p, sg, false)
-		drawSpectrogram(pixelSurface{slow}, p, sg, false)
+		drawSpectrogramMark(fast, p, sg, nil)
+		drawSpectrogramMark(pixelSurface{slow}, p, sg, nil)
 		if !bytes.Equal(fast.Pix, slow.Pix) {
 			t.Fatalf("plot %+v: fast blit differs from the pixel blit", p)
 		}

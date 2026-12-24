@@ -30,20 +30,19 @@ func (r *recordingSettings) Set(_ context.Context, c webserver.Control) webserve
 	return webserver.Applied{OK: true, Value: c.Value}
 }
 
-// A v1 per-channel name reaches the scope as its v2 control and channel,
-// a v2 body as it is (value_v as the value), and a v1 name the v2 API keeps
-// unchanged with no channel.
+// A per-channel control reaches the scope with its channel (value_v as the
+// value), any other with none; a channel is never read out of a name.
 // TRLC-LINKS: REQ-DSO-162
-func TestSetAliases(t *testing.T) {
+func TestSetControls(t *testing.T) {
 	rs := &recordingSettings{}
 	h := webserver.New(settingsScope{Fake: webtest.NewFake(false), s: rs}).Handler()
 	for _, body := range []string{
-		`{"control":"vdiv2","value":0.5}`,
-		`{"control":"coupling1","value":1}`,
+		`{"control":"vdiv","ch":1,"value":0.5}`,
+		`{"control":"coupling","ch":0,"value":1}`,
 		`{"control":"offset","ch":3,"value":-0.25}`,
 		`{"control":"triglevel","ch":2,"value_v":0.125}`,
 		`{"control":"tdiv","value":1e-6}`,
-		`{"control":"bwl2","value":1}`,
+		`{"control":"vdiv2","value":1}`,
 	} {
 		rec := serve(t, h, http.MethodPost, "/api/set", body)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
@@ -51,36 +50,50 @@ func TestSetAliases(t *testing.T) {
 		}
 	}
 	want := []webserver.Control{
-		{Name: "vdiv", Ch: 1, Value: 0.5, V1: "vdiv2"},
-		{Name: "coupling", Ch: 0, Value: 1, V1: "coupling1"},
+		{Name: "vdiv", Ch: 1, Value: 0.5},
+		{Name: "coupling", Ch: 0, Value: 1},
 		{Name: "offset", Ch: 3, Value: -0.25},
 		{Name: "triglevel", Ch: 2, Value: 0.125},
 		{Name: "tdiv", Ch: -1, Value: 1e-6},
-		{Name: "bwlimit", Ch: 1, Value: 1, V1: "bwl2"},
+		{Name: "vdiv2", Ch: -1, Value: 1},
 	}
 	if len(rs.got) != len(want) {
 		t.Fatalf("%d controls", len(rs.got))
 	}
 	for i, w := range want {
-		if g := rs.got[i]; g.Name != w.Name || g.Ch != w.Ch || g.Value != w.Value || g.V1 != w.V1 || g.ValueV != nil {
+		if g := rs.got[i]; g.Name != w.Name || g.Ch != w.Ch || g.Value != w.Value || g.ValueV != nil {
 			t.Fatalf("control %d: %+v, want %+v", i, g, w)
 		}
 	}
 }
 
-// A failing frame of the mask test reads in the v2 shape with ?v=2: its
-// traces with their channel, format and scale; without, as v1.
+// A failing frame of the mask test comes with its codes and their volts, and
+// zones in volts are refused by a scope that takes display codes.
 // TRLC-LINKS: REQ-DSO-162
-func TestMaskFailV2(t *testing.T) {
+func TestMaskFailAndZones(t *testing.T) {
 	h := webserver.New(webtest.NewFake(false)).Handler()
-	v2 := serve(t, h, http.MethodGet, "/api/maskfail?i=0&v=2", "").Body.String()
-	if !strings.Contains(v2, `"traces":[{"ch":0,"fmt":{"bits":8,"storage":"u8"`) || !strings.Contains(v2, `"per_code_v":0.04`) || strings.Contains(v2, `"vpc1"`) {
-		t.Fatalf("v2: %s", v2)
-	}
-	if v1 := serve(t, h, http.MethodGet, "/api/maskfail?i=0", "").Body.String(); !strings.Contains(v1, `"vpc1":0.04`) || strings.Contains(v1, "traces") {
-		t.Fatalf("v1: %s", v1)
+	if out := serve(t, h, http.MethodGet, "/api/maskfail?i=0", "").Body.String(); !strings.Contains(out, `"vpc1":0.04`) || !strings.Contains(out, `"c1":[`) {
+		t.Fatalf("maskfail: %s", out)
 	}
 	if out := serve(t, h, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"v_lo":0,"v_hi":1}]`).Body.String(); !strings.Contains(out, "display codes") {
-		t.Fatalf("v2 zones on a scope that takes codes: %s", out)
+		t.Fatalf("zones in volts on a scope that takes codes: %s", out)
+	}
+}
+
+// A mask is a byte a column, as many low as high and as the window says; one
+// of no columns clears it.
+// TRLC-LINKS: REQ-DSO-162
+func TestMaskUpload(t *testing.T) {
+	h := webserver.New(webtest.NewFake(false)).Handler()
+	for body, want := range map[string]string{
+		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2}`: `"ok":true`,
+		`{"lo_b64":"Cgo=","hi_b64":"yA==","win":2}`: "length mismatch",
+		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":0}`: "length mismatch",
+		`{"lo_b64":"","hi_b64":"","win":2}`:         "length mismatch",
+		`{"win":0}`:                                 `"cleared":true`,
+	} {
+		if out := serve(t, h, http.MethodPost, "/api/mask", body).Body.String(); !strings.Contains(out, want) {
+			t.Errorf("%s: %s, want %s", body, out, want)
+		}
 	}
 }

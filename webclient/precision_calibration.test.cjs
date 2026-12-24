@@ -39,7 +39,7 @@ c.fetch=async(url)=>{asked++;assert.match(url,/raw=1&lease=raw/);return {ok:true
   // TRLC-LINKS: REQ-DSO-205
   arrayBuffer:async()=>null};};
 // TRLC-LINKS: REQ-DSO-205
-c.decodeBinFrame=()=>raw;
+c.decodeFrameReply=()=>raw;
 c.frame.m1.freq=50000;
 for(const flag of ['peak_detect','is_env']){
   c.frame[flag]=true;await els.precisionFit.onclick();
@@ -50,7 +50,7 @@ for(const flag of ['peak_detect','is_env']){
 assert.equal(asked,2,'one raw capture asked each time');
 // stopped, no capture of samples comes: the advice names what works
 // TRLC-LINKS: REQ-DSO-205
-c.frame.peak_detect=true;c.st.running=false;c.decodeBinFrame=()=>({unchanged:true});
+c.frame.peak_detect=true;c.st.running=false;c.decodeFrameReply=()=>({unchanged:true});
 await els.precisionFit.onclick();
 assert.match(els.precisionFitResult.textContent,/min\/max envelopes cannot be fitted and no capture of samples came. Run, or a faster time\/div/);
 delete c.frame.peak_detect;c.st.running=true;

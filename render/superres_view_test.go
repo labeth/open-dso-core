@@ -217,7 +217,7 @@ func TestSuperresReviewRoutesByViewMode(t *testing.T) {
 	yt := NewImage565(m800)
 	hyt := h
 	hyt.ViewMode = 0
-	Render(yt, f, hyt, true)
+	Render(yt, f, hyt)
 
 	// count the Y-T super-res trace ONLY in the trace band (the SR status line at
 	// the bottom uses colSR too and is drawn in every view — exclude it).
@@ -229,7 +229,7 @@ func TestSuperresReviewRoutesByViewMode(t *testing.T) {
 	xy := NewImage565(m800)
 	hxy := h
 	hxy.ViewMode = 1
-	Render(xy, f, hxy, true)
+	Render(xy, f, hxy)
 	if countColor(xy, colMath) == 0 {
 		t.Error("stacked X-Y drew no figure")
 	}
@@ -240,7 +240,7 @@ func TestSuperresReviewRoutesByViewMode(t *testing.T) {
 	fft := NewImage565(m800)
 	hf := h
 	hf.ViewMode = 2
-	Render(fft, f, hf, true)
+	Render(fft, f, hf)
 	if countColor(fft, colC1) == 0 {
 		t.Error("stacked FFT drew no C1 spectrum")
 	}
@@ -261,7 +261,7 @@ func TestSuperresXYNeedsCH2(t *testing.T) {
 	h.NumChans = 1
 	h.ViewMode = 1
 	sf := NewImage565(m800)
-	Render(sf, nil, h, true) // must not panic
+	Render(sf, nil, h) // must not panic
 	if countColor(sf, colMath) != 0 {
 		t.Error("X-Y without CH2 should not draw a figure")
 	}

@@ -78,8 +78,6 @@ func BenchmarkDrawTraceSparse(b *testing.B) {
 // TRLC-LINKS: REQ-DSO-021
 func BenchmarkFmtLabels(b *testing.B) {
 	for b.Loop() {
-		_ = vdivLabel(0.2, 10)
-		_ = vdivLabel(0.05, 1)
 		_ = fmtTdiv(-999.9e-9)
 		_ = fmtFreq(1234567)
 	}
@@ -98,22 +96,6 @@ func BenchmarkStreamStatus(b *testing.B) {
 	v := streamwire.View{Label: "UART 115200", State: streamwire.Streaming, Units: 123456, UnitsPerSecond: 11520, Errors: 2, Lost: 1, Mode: "hex"}
 	for b.Loop() {
 		_ = streamStatus(v)
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-214
-func BenchmarkDrawMatchEditor(b *testing.B) {
-	toks := make([]string, 32)
-	for i := range toks {
-		toks[i] = [...]string{"48", "65", "6C", "?F", "??", "ERR", "20"}[i%7]
-	}
-	m := MatchView{
-		Open: true, Set: "Hex", Proto: "UART", Toks: toks, Cur: 30,
-		Keys: [][]string{{"0", "1", "2", "3", "4", "5"}, {"6", "7", "8", "9", "A", "B"}, {"C", "D", "E", "F", "?", "??"}}, Row: 1, Col: 4,
-	}
-	sf := NewImage565(m800)
-	for b.Loop() {
-		drawMatchEditor(sf, m)
 	}
 }
 
@@ -137,7 +119,7 @@ func BenchmarkSpectrogramPaneBlit(b *testing.B) {
 	m := NewImage565(m800)
 	p := plotArea{w: W - 70, y0: 40, h: H - 40, top: 48, bot: H - 8, m: m800, cpd: defaultCodesPerDiv, span: 8 * defaultCodesPerDiv}
 	for b.Loop() {
-		drawSpectrogramMark(m, p, sg, true, nil)
+		drawSpectrogramMark(m, p, sg, nil)
 	}
 }
 

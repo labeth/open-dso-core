@@ -25,8 +25,8 @@ func TestAFrameLeavesNoGarbage(t *testing.T) {
 		for _, look := range []design.Look{{}, design.DefaultLook(800)} {
 			s.HUD.UI.Layout.Skin, s.HUD.UI.Layout.Typeface = look.Skin, look.Typeface
 			sf := render.NewImage565(&render.Metrics800x480)
-			render.Render(sf, s.Frame, s.HUD, true)
-			if n := testing.AllocsPerRun(20, func() { render.Render(sf, s.Frame, s.HUD, true) }); n > limit {
+			render.Render(sf, s.Frame, s.HUD)
+			if n := testing.AllocsPerRun(20, func() { render.Render(sf, s.Frame, s.HUD) }); n > limit {
 				t.Errorf("%s in %s: %v allocations a frame, at most %v", s.Name, design.Skins[look.Skin].Name, n, limit)
 			}
 		}
@@ -39,8 +39,8 @@ func TestEveryLookLeavesNoGarbage(t *testing.T) {
 	count := func(s rendertest.Scene, skin, face int) float64 {
 		s.HUD.UI.Layout.Skin, s.HUD.UI.Layout.Typeface = skin, face
 		sf := render.NewImage565(&render.Metrics800x480)
-		render.Render(sf, s.Frame, s.HUD, true)
-		return testing.AllocsPerRun(20, func() { render.Render(sf, s.Frame, s.HUD, true) })
+		render.Render(sf, s.Frame, s.HUD)
+		return testing.AllocsPerRun(20, func() { render.Render(sf, s.Frame, s.HUD) })
 	}
 	for _, s := range rendertest.ShellScenes() {
 		most := count(s, 0, 0)

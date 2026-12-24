@@ -22,7 +22,7 @@ func shellTexts(s rendertest.Scene, look design.Look) ([]render.TextRun, *render
 	s.HUD.UI.Layout.Skin, s.HUD.UI.Layout.Typeface = look.Skin, look.Typeface
 	sf := render.NewImage565(&render.Metrics800x480)
 	render.ResetShellHold()
-	return render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD, true) }), sf
+	return render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD) }), sf
 }
 
 // shellScene is the frame's scene of that name.

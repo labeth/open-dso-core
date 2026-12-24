@@ -8,7 +8,6 @@ import (
 	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
-	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // TestDecodeStripClearsTrace: with a protocol decoded, the Y-T plot ends
@@ -30,20 +29,17 @@ func TestDecodeStripClearsTrace(t *testing.T) {
 	for i := range f.Codes8(0) {
 		f.Codes8(0)[i] = 128 - 88 // -3.52 div
 	}
-	for _, top := range []int{0, 104, 136, 142} {
+	{
 		h := defaultHUD()
 		h.TdivS, h.SampleS, h.TrigPosFrac = 100e-6, 1e-6, 0.5
 		h.DecProto, h.DecBaud = 2, 9600
 		h.Ch[1].Show, h.Ch[0].Show, h.ChanExplicit = false, true, true
-		if top > 0 {
-			h.UI.Layout = wsview.Layout{MenuW: 30, PlotTop: top}
-		}
-		p := plotOf(m800, h.UI.Layout).aboveStrip()
+		p := fullPlot.aboveStrip()
 		if p.sy(28) >= m800.decodeStripTop() || p.last() >= m800.decodeStripTop() {
-			t.Fatalf("plot top %d: -4 div at row %d, plot ends %d: in the strip from %d", top, p.sy(28), p.last(), m800.decodeStripTop())
+			t.Fatalf("-4 div at row %d, plot ends %d: in the strip from %d", p.sy(28), p.last(), m800.decodeStripTop())
 		}
 		sf := NewImage565(m800)
-		Render(sf, f, h, true)
+		Render(sf, f, h)
 		x, found := 300, -1
 		for y := 12; y < m800.decodeStripTop(); y++ {
 			if at565(sf, x, y) == pack565(colC1) {
@@ -51,11 +47,11 @@ func TestDecodeStripClearsTrace(t *testing.T) {
 			}
 		}
 		if found < 0 {
-			t.Errorf("plot top %d: the trace at -3.5 div is not above the decode strip (column %d)", top, x)
+			t.Errorf("the trace at -3.5 div is not above the decode strip (column %d)", x)
 		}
 		h.DecProto = 0
-		if q := plotOf(m800, h.UI.Layout); decodeStrip(h) || q.last() != H-1 {
-			t.Errorf("plot top %d: no decode, yet the plot ends at %d", top, q.last())
+		if q := fullPlot; decodeStrip(h) || q.last() != H-1 {
+			t.Errorf("no decode, yet the plot ends at %d", q.last())
 		}
 	}
 }

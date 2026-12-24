@@ -3,9 +3,9 @@
 // setup memories (Slots), the slice of it the UI model owns (ViewState),
 // and the paths that collect it from and apply it to the instrument's
 // controls (Collect, Apply). Every field is comparable, so a saver detects
-// a change with plain ==. The file's bytes are the SDS1000CML+'s as they
-// have always been (ADR-HAL-SETTINGS-FORMAT-KEPT): what a scope with more
-// channels or a level in volts adds is left out when it is zero.
+// a change with plain ==. What a scope with more channels or a level in
+// volts adds is left out of the file when it is zero
+// (ADR-HAL-SETTINGS-FORMAT).
 // ENGMODEL-OWNER-UNIT: FU-DSO-SETTINGS
 package settings
 
@@ -14,8 +14,8 @@ import "github.com/labeth/open-dso-core/instrument"
 // MaxChannels is the most analog channels a setup keeps.
 const MaxChannels = 4
 
-// Version is the schema version written to (and required from) the file.
-// Bump it and add a migration in Parse when the shape changes.
+// Version is the schema version written to the file and required from it: a
+// file of another is no settings, and the scope starts with its defaults.
 const Version = 1
 
 // Channel is one vertical channel's persisted setup.
@@ -122,8 +122,8 @@ type Settings struct {
 }
 
 // Bode is the frequency response's reference (DUT input) and DUT output
-// channels, 0 = C1 (the VIEW tab's Bode rows). Set marks a saved block: an
-// older file has none and keeps C1 / C2.
+// channels, 0 = C1 (the VIEW tab's Bode rows). Set marks a saved block; a
+// file without it keeps C1 / C2.
 // TRLC-LINKS: REQ-DSO-066, REQ-DSO-089
 type Bode struct {
 	Set bool `json:"set"`
@@ -135,8 +135,7 @@ type Bode struct {
 // range and smoothing, the meters' 0 dB, the LCD's readout page, the cycles
 // drawn, A/B's input, the envelope's trigger, the V/oct and drift jobs and a
 // triggered take's pre- and post-trigger times and trigger.
-// Set marks a saved block (an older file has none and keeps the power-on
-// settings).
+// Set marks a saved block (a file without it keeps the power-on settings).
 // TRLC-LINKS: REQ-DSO-273, REQ-DSO-089
 type Sound struct {
 	Set      bool    `json:"set"`
@@ -161,11 +160,10 @@ type Sound struct {
 // Screen is the screen saver (ADR-SCREEN-SAVER), minutes without input
 // before the saver and before the screen goes off, 0 for never, and the
 // colour skin and the typeface by their names (design.Skins,
-// design.Typefaces), "" for Leaf in Night and
-// for Standard, which are not the default (design.DefaultLook). It belongs
+// design.Typefaces). It belongs
 // to the instrument, so the setup memories leave it out and their recall
-// leaves it as it is. Set marks a saved block (an older file has none and
-// keeps the factory times).
+// leaves it as it is. Set marks a saved block (a file without it keeps the
+// factory times and look).
 // TRLC-LINKS: REQ-DSO-221, REQ-DSO-089, REQ-DSO-322, REQ-DSO-324
 type Screen struct {
 	Set      bool   `json:"set"`
@@ -177,8 +175,8 @@ type Screen struct {
 
 // Serial is the serial trigger: its match as the panel writes it ("55 AA",
 // "A? ??"; empty = any byte), the I2C address and direction it waits for, and
-// whether it is armed. Set marks a saved block: an older file has none and
-// boots with the trigger disarmed.
+// whether it is armed. Set marks a saved block: without it the scope boots
+// with the trigger disarmed.
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-089
 type Serial struct {
 	Set   bool   `json:"set"`
@@ -190,8 +188,8 @@ type Serial struct {
 
 // UI is where the panel's task workspaces were (ADR-TASK-WORKSPACES): the
 // workspace, each one's view, and the panel-held choices beside them, so a
-// restart or a recalled setup returns there. Set marks a saved block (an
-// older file has none and keeps the power-on workspaces).
+// restart or a recalled setup returns there. Set marks a saved block (a
+// file without it keeps the power-on workspaces).
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-089
 type UI struct {
 	Set       bool   `json:"set"`
@@ -211,7 +209,7 @@ type UI struct {
 	MasterDepth   int     `json:"master_depth,omitempty"`
 	RemoteNotices bool    `json:"remote_notices"`
 	// The mask build's frames and tolerance, and super-res's channel, grid and
-	// stop, kept over a restart. Zero is the factory value (an older file);
+	// stop, kept over a restart. Zero is the factory value;
 	// the indexes are stored plus one.
 	MaskFrames int     `json:"mask_frames,omitempty"`
 	MaskTol    int     `json:"mask_tol,omitempty"` // preset index + 1
@@ -222,7 +220,7 @@ type UI struct {
 }
 
 // Display is the LCD's display setup beyond the view mode. Zero values are the
-// power-on state (both channels shown), so an older file reads as defaults.
+// power-on state (both channels shown).
 // TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
 type Display struct {
 	MathMode int     `json:"math_mode"` // 0 off, 1 C1+C2, 2 C1-C2, 3 C2-C1, 4 C1xC2
@@ -236,18 +234,15 @@ type Display struct {
 	HiddenMore [MaxChannels - 2]bool `json:"hidden_more,omitzero"`
 	MathCh     [2]int                `json:"math_ch,omitzero"`
 	XYCh       [2]int                `json:"xy_ch,omitzero"`
-	// Set marks the blocks below (an older file has none: invert off, no
-	// zoom, the cursors where they were). A recalled setup brings them back.
+	// Set marks the blocks below (without it: invert off, no zoom, the
+	// cursors where they were). A recalled setup brings them back.
 	Set    bool    `json:"set,omitempty"`
 	Invert [2]bool `json:"invert"` // the channel drawn upside down (the CH tabs' Invert)
 	// InvertMore are the channels past C2 drawn upside down (C3, C4).
 	InvertMore [MaxChannels - 2]bool `json:"invert_more,omitzero"`
 	CurMode    int                   `json:"cur_mode"` // the cursors: 0 off, 1 time, 2 volts
-	CurX       [2]float64            `json:"cur_x"`    // A and B, screen fractions across
-	CurY       [2]float64            `json:"cur_y"`    // A and B, screen fractions down
-	// The cursors anchored to the signal (CurAt; an older file has only
-	// their screen places): times from the trigger (s), volts at the tip of
-	// channel CurVCh.
+	// Where the cursors stand, CurAt saying they are saved: times from the
+	// trigger (s), volts at the tip of channel CurVCh.
 	CurAt   bool       `json:"cur_at,omitempty"`
 	CurT    [2]float64 `json:"cur_t"`
 	CurV    [2]float64 `json:"cur_v"`

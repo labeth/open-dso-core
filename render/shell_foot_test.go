@@ -25,7 +25,7 @@ func TestFootCutsNoSecondJob(t *testing.T) {
 					h.Ch[ch] = render.Channel{Show: true, VdivV: 0.5, Probe: probe, Cpl: cpl}
 				}
 				sf := render.NewImage565(&render.Metrics800x480)
-				runs := render.RecordTexts(sf, func() { render.Render(sf, s.Frame, h, true) })
+				runs := render.RecordTexts(sf, func() { render.Render(sf, s.Frame, h) })
 				foot, knobs := runs[:0:0], 0
 				for _, r := range runs {
 					if r.Y < 456 {

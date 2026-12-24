@@ -158,7 +158,7 @@
     return RN.press(button, label ? { label } : {}, nomenu).then(async (r) => {
       if (!answer(r).ok) return r;
       if (r.notice) { toast(r.notice); return r; }
-      const id = button === "runstop" || button === "single" ? null : (r.changed || []).find((x) => row(x));   // the dock shows the run state
+      const id = button === "run" || button === "single" ? null : (r.changed || []).find((x) => row(x));   // the dock shows the run state
       if (id) {
         await r.after;
         const x = row(id);
@@ -325,7 +325,7 @@
   // ---- the run dock ---------------------------------------------------------------------------
 
   // TRLC-LINKS: REQ-DSO-220
-  const runB = button({ label: "Run/Stop", sub: "running", cls: "dk", aria: "Run/Stop", onTap: () => pressKey("runstop") });
+  const runB = button({ label: "Run/Stop", sub: "running", cls: "dk", aria: "Run/Stop", onTap: () => pressKey("run") });
   runB.id = "runstop";
   // TRLC-LINKS: REQ-DSO-220
   const singleB = button({ label: "Single", sub: "one shot", cls: "dk", aria: "Single", onTap: () => { singleSeen = false; pressKey("single"); } });

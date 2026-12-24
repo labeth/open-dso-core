@@ -64,8 +64,7 @@ func TestWindowNoEndGaps(t *testing.T) {
 	for i := range sig {
 		sig[i] = uint8(i % 256)
 	}
-	// edge at 935 (off-centre) — previously produced ~89 leading gaps.
-	// Allow at most a single fractional overshoot at the extreme right.
+	// edge at 935 (off-centre): the window runs past the data. Allow at most a single fractional overshoot at the extreme right.
 	out := Window(sig, 2048, 2048, 935, false, 800, 0.5)
 	gaps := 0
 	for _, v := range out {
@@ -81,8 +80,8 @@ func TestWindowNoEndGaps(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-163
 func TestWindowRailExtendCentres(t *testing.T) {
 	// Repeat-rail: an edge near a record END (no crossing near the middle, the
-	// sub-period case) must still land at posFrac. With WinCols==Valid the old
-	// left-clamp shoved it off-centre; repeat-rail keeps it centred by extending
+	// sub-period case) must still land at posFrac. With WinCols==Valid a
+	// left-clamp would shove it off-centre; repeat-rail keeps it centred by extending
 	// the rail off-record instead of clamping the window.
 	sig := make([]uint8, 2048)
 	for i := range sig {
@@ -102,8 +101,8 @@ func TestWindowRailExtendCentres(t *testing.T) {
 	if cross < 0 {
 		t.Fatal("edge vanished from the rendered window")
 	}
-	// posFrac 0.5 → the edge must sit at ~col 400 of 800 (dead centre), NOT at
-	// the clamped ~col 365 the old code produced.
+	// posFrac 0.5 → the edge must sit at ~col 400 of 800 (dead centre), not
+	// clamped to the record.
 	if cross < 396 || cross > 404 {
 		t.Fatalf("edge at col %d of 800 (frac %.3f), want ≈400/0.500", cross, float64(cross)/800)
 	}

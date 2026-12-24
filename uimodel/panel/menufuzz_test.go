@@ -51,7 +51,7 @@ func fuzzAlphabet() []fuzzAction {
 	for _, n := range []string{
 		"menu", "f1", "f2", "f3", "f4", "f5", "trigmenu", "acquire", "display", "horizmenu",
 		"cursors", "ref", "math", "measure", "ch1", "ch2", "utility", "saverecall", "help", "adjustpush",
-		"runstop", "single", "ch1vdivpush", "ch2vdivpush", "triglvlpush", "ch1pospush", "ch2pospush",
+		"run", "single", "ch1vdivpush", "ch2vdivpush", "triglvlpush", "ch1pospush", "ch2pospush",
 		"tdivpush", "horizpospush", "set50", "force", "print",
 	} {
 		code, _ := KeyName(n)
@@ -243,14 +243,14 @@ func checkUIInvariants(c *Controller) []string {
 	// The view agrees with the mode; a review before a write covers it all.
 	v := c.View()
 	if u.confirm.kind != confirmNone {
-		if v.Confirm == nil || v.Rail || v.Keys != nil || c.PanelStatus().Mode != "review" {
-			fail("review open: view confirm %v rail %v keys %v", v.Confirm != nil, v.Rail, v.Keys != nil)
+		if v.Confirm == nil || v.Keys != nil || c.PanelStatus().Mode != "review" {
+			fail("review open: view confirm %v keys %v", v.Confirm != nil, v.Keys != nil)
 		}
 		return bad
 	}
 	menu := u.open || u.wpick || u.listing(c.now())
-	if v.Rail == menu || (v.Keys != nil) != menu || (v.Sheet != nil) != u.open || (v.Picker != nil) != u.wpick {
-		fail("view rail %v keys %v sheet %v picker %v for open %v picker %v", v.Rail, v.Keys != nil, v.Sheet != nil, v.Picker != nil, u.open, u.wpick)
+	if (v.Keys != nil) != menu || (v.Sheet != nil) != u.open || (v.Picker != nil) != u.wpick {
+		fail("view keys %v sheet %v picker %v for open %v picker %v", v.Keys != nil, v.Sheet != nil, v.Picker != nil, u.open, u.wpick)
 	}
 	if !menu {
 		panes := 0
@@ -318,7 +318,7 @@ func TestUIFuzz(t *testing.T) {
 						a.run(r)
 						if i%25 == 0 {
 							r.c.OnFrame(r.f)
-							render.Render(sf, r.f, r.hud(), true)
+							render.Render(sf, r.f, r.hud())
 						}
 					}()
 					r.clk.advance(100e6)

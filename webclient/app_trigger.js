@@ -16,7 +16,7 @@ let trigRefusedSeen = 0; // the status's refusal count last shown
 async function trigSend(body) {
   // sendBody (app_controls.js, wrapped by app_shell.js) shows the pending
   // state and a refusal's reason beside the control
-  return sendBody(body, "Trigger");
+  return sendBody(body);
 }
 
 // trigEl makes an element with a class and text.

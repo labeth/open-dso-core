@@ -75,9 +75,9 @@ const tdiv = (v) => ({ control: "tdiv", value: v });
   r.answers.shift()({ ok: true }); await settle();
   assert.deepEqual(r.sent.map((b) => b.value), [5e-4, 1e-4], "one made meanwhile is sent");
   // the units of each setting: an offset is sent at the BNC and read at the tip
-  r = rig({ off1_v: 0, vdiv1: 1 }); await r.two({ control: "offset1", value: 0.1 }, { control: "offset1", value: 0.2 }, 5000, { off1_v: 1.01, vdiv1: 1 });
+  r = rig({ off1_v: 0, vdiv1: 1 }); await r.two({ control: "offset", ch: 0, value: 0.1 }, { control: "offset", ch: 0, value: 0.2 }, 5000, { off1_v: 1.01, vdiv1: 1 });
   assert.equal(r.sent.length, 2, "0.1 V at the BNC is 1 V at a 10x tip");
-  r = rig({ off1_v: 0, vdiv1: 1 }); await r.two({ control: "offset1", value: 0.1 }, { control: "offset1", value: 0.2 }, 5000, { off1_v: -3, vdiv1: 1 });
+  r = rig({ off1_v: 0, vdiv1: 1 }); await r.two({ control: "offset", ch: 0, value: 0.1 }, { control: "offset", ch: 0, value: 0.2 }, 5000, { off1_v: -3, vdiv1: 1 });
   assert.equal(r.sent.length, 1, "an offset turned at the scope stays");
   r = rig({ vdiv3: 1 }); await r.two({ control: "vdiv", ch: 2, value: 0.5 }, { control: "vdiv", ch: 2, value: 0.2 }, 5000, { vdiv3: 5 });
   assert.equal(r.sent.length, 1, "CH3's V/div");

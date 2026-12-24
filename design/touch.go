@@ -25,13 +25,3 @@ func TouchColour(skin int, token string) (c RGB, ok bool) {
 	s := touchColours[skin][3*i:]
 	return RGB{s[0], s[1], s[2]}, true
 }
-
-// HardwareTraces are the colours in which the SDS800X HD's FPGA draws channels
-// 1 to 4: yellow, magenta, cyan and green (spec 07, 7.1). The spec has the
-// names only; the values are this design's and have not been measured on a
-// unit. In every skin whose traces the hardware draws (Skin.OwnTraces false)
-// the touch layout's c1 to c4 are these.
-// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
-func HardwareTraces() [4]RGB {
-	return [4]RGB{{0xf5, 0xd9, 0x0a}, {0xf0, 0x6c, 0xc4}, {0x35, 0xc8, 0xe8}, {0x5f, 0xd3, 0x5f}}
-}

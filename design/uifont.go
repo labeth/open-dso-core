@@ -8,7 +8,7 @@ import "slices"
 
 // Face names one of the instrument screen's anti-aliased faces
 // (uifont_gen.go): the 800 × 480 layout's text (design-system.md,
-// Typography). The 5×7 Glyphs stay for the older layouts.
+// Typography). The touch layout's 5×7 letters are Glyphs.
 type Face uint8
 
 // The faces, in UIFaces' order.

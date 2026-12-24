@@ -31,11 +31,15 @@ type benchScope struct {
 // TRLC-LINKS: REQ-DSO-163
 func (s *benchScope) Frames() webserver.Frames { return &s.frames }
 
-// benchFrames serves prebuilt v1, raw, and v2 frames with a Quiet lock.
+// benchFrames serves prebuilt frames with a Quiet lock: a two-channel 8-bit
+// scope's reply, or with sample set every channel's stored words; and its
+// record raw.
 type benchFrames struct {
 	mu      sync.RWMutex
+	sample  bool
 	reply   wire.FrameReply
-	raw     wire.RawFrame
+	raw     wire.FrameReply // the raw shape's header
+	codes   [2][]uint8      // and its record
 	sf      *sample.Frame
 	m1, m2  *measure.Result
 	leases  int
@@ -59,31 +63,21 @@ func (b *benchFrames) Lease(n webserver.Need) bool {
 }
 
 // TRLC-LINKS: REQ-DSO-163
-func (b *benchFrames) Frame(q webserver.FrameQuery) wire.FrameReply {
-	if q.Since == b.reply.Seq {
-		return wire.FrameReply{Seq: b.reply.Seq, Unchanged: true, EdgeX: -1}
-	}
-	return b.reply
-}
-
-// TRLC-LINKS: REQ-DSO-163
-func (b *benchFrames) RawFrame(since uint64) wire.RawFrame {
-	if since == b.raw.Header.Seq {
-		return wire.RawFrame{Header: wire.FrameReply{Seq: b.raw.Header.Seq, Unchanged: true, EdgeX: -1}, Unchanged: true}
-	}
-	return b.raw
-}
-
-// TRLC-LINKS: REQ-DSO-163
-func (b *benchFrames) FrameV2(q webserver.FrameQueryV2, dst *wire.Frame) {
-	if q.Since == b.sf.Seq {
+func (b *benchFrames) Frame(q webserver.FrameQuery, dst *wire.Frame) {
+	switch {
+	case q.Since == b.sf.Seq:
 		dst.Header = wire.FrameHeader{Seq: b.sf.Seq, Unchanged: true, EdgeX: -1, TriggerAt: -1}
+		return
+	case q.Raw:
+		dst.FromRecord(b.raw, b.codes, [2][]uint16{})
+		return
+	case !b.sample:
+		dst.FromReply(b.reply)
 		return
 	}
 	dst.FromSample(b.sf)
 	n := b.sf.Len()
 	h := &dst.Header
-	h.Raw = q.Raw
 	h.Cols, h.Depth, h.EdgeX = n, n, b.sf.TriggerAt
 	h.ColSpanS, h.DtS = float64(n)*b.sf.SampleS, b.sf.SampleS
 	h.EdgeFrac, h.WinFrac = 0.5, 0.5
@@ -92,9 +86,10 @@ func (b *benchFrames) FrameV2(q webserver.FrameQueryV2, dst *wire.Frame) {
 	dst.Traces[1].Coupling, dst.Traces[1].Meas = "AC", b.m2
 }
 
-// newBenchScope constructs a benchScope with n samples per channel.
+// newBenchScope constructs a benchScope with n samples per channel, served
+// as a reply or, sampled, as the frame's stored words.
 // TRLC-LINKS: REQ-DSO-163
-func newBenchScope(n int, precision bool) *benchScope {
+func newBenchScope(n int, sampled, precision bool) *benchScope {
 	m1 := &measure.Result{
 		Vpp: 3.3, Vmax: 1.65, Vmin: -1.65, Vmean: 0.001, Vrms: 1.16, VrmsAC: 1.16,
 		Vtop: 1.6, Vbase: -1.6, Vampl: 3.2, Freq: 1000, Period: 1e-3, Duty: 50,
@@ -106,9 +101,9 @@ func newBenchScope(n int, precision bool) *benchScope {
 		c1[i] = int16(128 + (i % 60))
 		c2[i] = int16(128 - (i % 60))
 	}
-	rawPay := make([]byte, 2*n)
-	for i := range rawPay {
-		rawPay[i] = byte(i)
+	raw := [2][]uint8{make([]uint8, n), make([]uint8, n)}
+	for i := range n {
+		raw[0][i], raw[1][i] = byte(i), byte(n+i)
 	}
 	sf := &sample.Frame{
 		Content: sample.RawFullRate, Flags: sample.Ordered | sample.Interp,
@@ -144,15 +139,14 @@ func newBenchScope(n int, precision bool) *benchScope {
 				Interp: true, Trigd: true, Coherent: true, Ptp: 120, TriggerKind: "hardware-edge",
 				C1: c1, C2: c2, M1: m1, M2: m2, MeasSeq: 42,
 			},
-			raw: wire.RawFrame{
-				Header: wire.FrameReply{
-					Seq: 42, Cols: n, EdgeX: float64(n) / 2, SampleS: 2e-9,
-					ColSpanS: float64(n) * 2e-9, TdivS: 1e-6, DisplayedS: 1e-6,
-					EdgeFrac: -1, WinFrac: 1, Vpc1: 0.04, Vpc2: 0.04,
-				},
-				Payload: rawPay,
+			raw: wire.FrameReply{
+				Seq: 42, Cols: n, EdgeX: float64(n) / 2, SampleS: 2e-9,
+				ColSpanS: float64(n) * 2e-9, TdivS: 1e-6, DisplayedS: 1e-6,
+				EdgeFrac: -1, WinFrac: 1, Vpc1: 0.04, Vpc2: 0.04,
 			},
-			sf: sf, m1: m1, m2: m2,
+			codes:  raw,
+			sample: sampled,
+			sf:     sf, m1: m1, m2: m2,
 		},
 	}
 }
@@ -185,85 +179,35 @@ func (d *discardWriter) reset() {
 }
 
 // TestFrameRouteBytesPinned pins the exact response bytes of /api/frame.bin
-// across v1 native, v1 raw, v2 codes, v2 precision, and v2 unchanged against
-// golden lengths and SHA-256 digests recorded from the reference encoder.
+// for a reply, a raw record, stored codes, precision words and an unchanged
+// frame by length and SHA-256 digest, and as the encoder gives them.
 // TRLC-LINKS: REQ-DSO-163
 func TestFrameRouteBytesPinned(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		precision bool
-		path      string
-		wantLen   int
-		wantSHA   string
-		wantBytes func(sc *benchScope) []byte
+		name               string
+		sampled, precision bool
+		path               string
+		q                  webserver.FrameQuery
+		wantLen            int
+		wantSHA            string
 	}{
+		{name: "reply", path: "/api/frame.bin?since=0&cols=800&full=1&waitms=0", q: webserver.FrameQuery{Cols: 800, Full: true}, wantLen: 2952, wantSHA: "4fc8775e4bea81c6c39ff1ccda48b7b90a5234c01d17fe7346bc64b4110d77ad"},
+		{name: "raw", path: "/api/frame.bin?raw=1&since=0&waitms=0", q: webserver.FrameQuery{Cols: 800, Raw: true}, wantLen: 1200, wantSHA: "1bcf8eed8e1c5148698273c9134fefed3982dacb471ef9423aa628bb4076e365"},
 		{
-			name:    "v1_native",
-			path:    "/api/frame.bin?since=0&cols=800&full=1&waitms=0",
-			wantLen: 2532,
-			wantSHA: "8bf8b77627c4dcf007b54e2ef056c6b507b7e163ed539f7cb247d592fa028449",
-			wantBytes: func(sc *benchScope) []byte {
-				return wire.EncodeBinFrame(sc.frames.reply)
-			},
+			name: "codes", sampled: true, path: "/api/frame.bin?since=0&cols=800&full=1&waitms=0", q: webserver.FrameQuery{Cols: 800, Full: true},
+			wantLen: 2040, wantSHA: "5dacb215a7c9ecc92c7f3536d0381dbb26533b90ceb1087d21a611ca03c20e9d",
 		},
 		{
-			name:    "v1_unchanged",
-			path:    "/api/frame.bin?since=42&cols=800&waitms=0",
-			wantLen: 237,
-			wantSHA: "1116ef80d8c87edc7721b95f62d8d528c1a60a3c36e5eb3e6477f58a341355fa",
-			wantBytes: func(*benchScope) []byte {
-				return wire.EncodeBinFrame(wire.FrameReply{Seq: 42, Unchanged: true, EdgeX: -1})
-			},
+			name: "precision", sampled: true, precision: true, path: "/api/frame.bin?since=0&cols=800&full=1&waitms=0", q: webserver.FrameQuery{Cols: 800, Full: true},
+			wantLen: 2592, wantSHA: "b85a06cbefb9db0644f2542fecd69a4b2c6d2309ecb8aee2de2e988e57905007",
 		},
 		{
-			name:    "v1_raw",
-			path:    "/api/frame.bin?raw=1&since=0&waitms=0",
-			wantLen: 778,
-			wantSHA: "4436b2ccc83bde9392d0a92425baad63b9f7a27d6e64070262f810a35cc0bf0c",
-			wantBytes: func(sc *benchScope) []byte {
-				return wire.EncodeRawFrame(sc.frames.raw)
-			},
-		},
-		{
-			name:    "v2_codes",
-			path:    "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2",
-			wantLen: 2040,
-			wantSHA: "5dacb215a7c9ecc92c7f3536d0381dbb26533b90ceb1087d21a611ca03c20e9d",
-			wantBytes: func(sc *benchScope) []byte {
-				var f wire.Frame
-				sc.frames.FrameV2(webserver.FrameQueryV2{FrameQuery: webserver.FrameQuery{Cols: 800, Full: true}}, &f)
-				b, _ := wire.EncodeFrame2(&f)
-				return b
-			},
-		},
-		{
-			name:      "v2_precision",
-			precision: true,
-			path:      "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2",
-			wantLen:   2592,
-			wantSHA:   "b85a06cbefb9db0644f2542fecd69a4b2c6d2309ecb8aee2de2e988e57905007",
-			wantBytes: func(sc *benchScope) []byte {
-				var f wire.Frame
-				sc.frames.FrameV2(webserver.FrameQueryV2{FrameQuery: webserver.FrameQuery{Cols: 800, Full: true}}, &f)
-				b, _ := wire.EncodeFrame2(&f)
-				return b
-			},
-		},
-		{
-			name:    "v2_unchanged",
-			path:    "/api/frame.bin?since=42&cols=800&waitms=0&v=2",
-			wantLen: 216,
-			wantSHA: "31cba302287cf137484b7388ed46e2f284c73ce33682858cf0feb685d63a0e99",
-			wantBytes: func(sc *benchScope) []byte {
-				var f wire.Frame
-				sc.frames.FrameV2(webserver.FrameQueryV2{FrameQuery: webserver.FrameQuery{Since: 42, Cols: 800}}, &f)
-				b, _ := wire.EncodeFrame2(&f)
-				return b
-			},
+			name: "unchanged", path: "/api/frame.bin?since=42&cols=800&waitms=0", q: webserver.FrameQuery{Since: 42, Cols: 800},
+			wantLen: 216, wantSHA: "31cba302287cf137484b7388ed46e2f284c73ce33682858cf0feb685d63a0e99",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sc := newBenchScope(256, tc.precision)
+			sc := newBenchScope(256, tc.sampled, tc.precision)
 			h := webserver.New(sc).Handler()
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil))
@@ -276,12 +220,24 @@ func TestFrameRouteBytesPinned(t *testing.T) {
 			if len(got) != tc.wantLen || gotSHA != tc.wantSHA {
 				t.Fatalf("golden pin mismatch: len=%d (want %d), sha256=%s (want %s)", len(got), tc.wantLen, gotSHA, tc.wantSHA)
 			}
-			want := tc.wantBytes(sc)
-			if !bytes.Equal(got, want) {
+			if want := encoded(t, sc, tc.q); !bytes.Equal(got, want) {
 				t.Fatalf("route vs encoder mismatch: len %d vs %d", len(got), len(want))
 			}
 		})
 	}
+}
+
+// encoded is sc's frame for q as the encoder lays it out.
+// TRLC-LINKS: REQ-DSO-163
+func encoded(t *testing.T, sc *benchScope, q webserver.FrameQuery) []byte {
+	t.Helper()
+	var f wire.Frame
+	sc.frames.Frame(q, &f)
+	b, err := wire.EncodeFrame(&f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // slowCopyWriter delays mid-write to verify pooled frame buffers are never
@@ -309,28 +265,19 @@ func (w *slowCopyWriter) Write(p []byte) (int, error) {
 }
 
 // TestFrameRouteConcurrentSlowReaders hammers /api/frame.bin concurrently with
-// slow and fast writers across v1/v2/raw shapes under -race to verify buffer
+// slow and fast writers across the shapes under -race to verify buffer
 // pool ownership safety.
 // TRLC-LINKS: REQ-DSO-163
 func TestFrameRouteConcurrentSlowReaders(t *testing.T) {
-	sc := newBenchScope(2048, false)
+	sc := newBenchScope(2048, true, false)
 	h := webserver.New(sc).Handler()
-	wantV1 := wire.EncodeBinFrame(sc.frames.reply)
-	wantRaw := wire.EncodeRawFrame(sc.frames.raw)
-	var f wire.Frame
-	sc.frames.FrameV2(webserver.FrameQueryV2{FrameQuery: webserver.FrameQuery{Cols: 800, Full: true}}, &f)
-	wantV2, err := wire.EncodeFrame2(&f)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	paths := []struct {
 		url  string
 		want []byte
 	}{
-		{"/api/frame.bin?since=0&cols=800&full=1", wantV1},
-		{"/api/frame.bin?since=0&cols=800&full=1&v=2", wantV2},
-		{"/api/frame.bin?raw=1&since=0", wantRaw},
+		{"/api/frame.bin?since=0&cols=800&full=1", encoded(t, sc, webserver.FrameQuery{Cols: 800, Full: true})},
+		{"/api/frame.bin?raw=1&since=0", encoded(t, sc, webserver.FrameQuery{Raw: true})},
+		{"/api/frame.bin?since=42", encoded(t, sc, webserver.FrameQuery{Since: 42})},
 	}
 
 	var wg sync.WaitGroup
@@ -366,10 +313,10 @@ func TestFrameRouteConcurrentSlowReaders(t *testing.T) {
 // server so wire framing and Content-Length behavior are verified end-to-end.
 // TRLC-LINKS: REQ-DSO-163
 func TestFrameRouteHTTPTransfer(t *testing.T) {
-	sc := newBenchScope(2048, false)
+	sc := newBenchScope(2048, true, false)
 	srv := httptest.NewServer(webserver.New(sc).Handler())
 	defer srv.Close()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/frame.bin?since=0&cols=800&full=1&v=2", http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/frame.bin?since=0&cols=800&full=1", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,9 +329,7 @@ func TestFrameRouteHTTPTransfer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var f wire.Frame
-	sc.frames.FrameV2(webserver.FrameQueryV2{FrameQuery: webserver.FrameQuery{Cols: 800, Full: true}}, &f)
-	want, _ := wire.EncodeFrame2(&f)
+	want := encoded(t, sc, webserver.FrameQuery{Cols: 800, Full: true})
 	if !bytes.Equal(body, want) {
 		t.Fatalf("http body mismatch: %d vs %d bytes", len(body), len(want))
 	}
@@ -427,8 +372,8 @@ func TestFrameRouteQueryEdgeCases(t *testing.T) {
 }
 
 // TRLC-LINKS: REQ-DSO-163
-func BenchmarkFrameRouteV1Native(b *testing.B) {
-	sc := newBenchScope(2048, false)
+func BenchmarkFrameRouteReply(b *testing.B) {
+	sc := newBenchScope(2048, false, false)
 	h := webserver.New(sc).Handler()
 	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&epoch=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
@@ -440,8 +385,8 @@ func BenchmarkFrameRouteV1Native(b *testing.B) {
 }
 
 // TRLC-LINKS: REQ-DSO-163
-func BenchmarkFrameRouteV1Raw(b *testing.B) {
-	sc := newBenchScope(20480, false)
+func BenchmarkFrameRouteRaw(b *testing.B) {
+	sc := newBenchScope(20480, false, false)
 	h := webserver.New(sc).Handler()
 	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?raw=1&lease=spectrum&since=0&waitms=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
@@ -453,10 +398,10 @@ func BenchmarkFrameRouteV1Raw(b *testing.B) {
 }
 
 // TRLC-LINKS: REQ-DSO-163
-func BenchmarkFrameRouteV2Codes(b *testing.B) {
-	sc := newBenchScope(20480, false)
+func BenchmarkFrameRouteCodes(b *testing.B) {
+	sc := newBenchScope(20480, true, false)
 	h := webserver.New(sc).Handler()
-	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2&epoch=0&view=0.1,0.9,800", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&epoch=0&view=0.1,0.9,800", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -466,10 +411,10 @@ func BenchmarkFrameRouteV2Codes(b *testing.B) {
 }
 
 // TRLC-LINKS: REQ-DSO-163
-func BenchmarkFrameRouteV2Precision(b *testing.B) {
-	sc := newBenchScope(20480, true)
+func BenchmarkFrameRoutePrecision(b *testing.B) {
+	sc := newBenchScope(20480, true, true)
 	h := webserver.New(sc).Handler()
-	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2&epoch=0", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&epoch=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -479,10 +424,10 @@ func BenchmarkFrameRouteV2Precision(b *testing.B) {
 }
 
 // TRLC-LINKS: REQ-DSO-163
-func BenchmarkFrameRouteV2Unchanged(b *testing.B) {
-	sc := newBenchScope(2048, false)
+func BenchmarkFrameRouteUnchanged(b *testing.B) {
+	sc := newBenchScope(2048, true, false)
 	h := webserver.New(sc).Handler()
-	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=42&cols=800&full=1&waitms=0&v=2&epoch=0", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=42&cols=800&full=1&waitms=0&epoch=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -492,7 +437,7 @@ func BenchmarkFrameRouteV2Unchanged(b *testing.B) {
 }
 
 // TRLC-LINKS: REQ-DSO-163
-func BenchmarkFrameRouteFakeV1(b *testing.B) {
+func BenchmarkFrameRouteFake(b *testing.B) {
 	h := webserver.New(webtest.NewFake(false)).Handler()
 	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
@@ -504,9 +449,9 @@ func BenchmarkFrameRouteFakeV1(b *testing.B) {
 }
 
 // TRLC-LINKS: REQ-DSO-163
-func BenchmarkFrameRouteWideV2(b *testing.B) {
+func BenchmarkFrameRouteWide(b *testing.B) {
 	h := webserver.New(webtest.NewWide()).Handler()
-	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0&v=2", nil)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/frame.bin?since=0&cols=800&full=1&waitms=0", nil)
 	w := &discardWriter{h: make(http.Header, 8)}
 	b.ReportAllocs()
 	for b.Loop() {

@@ -123,7 +123,7 @@ func BenchmarkFramePicture(b *testing.B) {
 				c.OnFrame(f)
 				hud := c.HUD(2)
 				hud.SampleS, hud.Trigd = f.SampleS, true
-				render.Render(sf, f, hud, true)
+				render.Render(sf, f, hud)
 			}
 		})
 	}
@@ -142,7 +142,7 @@ func BenchmarkFrameRender(b *testing.B) {
 			for b.Loop() {
 				f.Seq++
 				f.ContentID++
-				render.Render(sf, f, hud, true)
+				render.Render(sf, f, hud)
 			}
 		})
 	}

@@ -45,9 +45,6 @@ func (s *Scope) capsDoc() wire.Caps {
 	c := wire.Caps{
 		Identity: wire.Identity{Vendor: p.Identity.Vendor, Model: p.Identity.Model, Product: s.cfg.Product, Firmware: s.cfg.Version, Stage: p.Stage},
 	}
-	if !s.v1Wire() {
-		c.Wire.Frame = []int{2}
-	}
 	var sources []string
 	for ch := range n {
 		name := "C" + strconv.Itoa(ch+1)
@@ -63,7 +60,7 @@ func (s *Scope) capsDoc() wire.Caps {
 		Bits: f.Bits, Storage: st8, Shift: f.Shift, Frac: f.Frac, Min: f.Min, Max: f.Max, Mid: f.Mid,
 		CodesPerDiv: s.codesPerDiv(),
 	}
-	if s.v1Wire() {
+	if s.twoChannel8() {
 		c.Codes.FracBitsPrecision = 8
 	}
 	c.Timebase = wire.CapsTimebase{
@@ -115,7 +112,7 @@ func (s *Scope) capsDoc() wire.Caps {
 		c.Controls = slices.DeleteFunc(slices.Clone(sharedControls), func(k wire.CapsControl) bool { return k.Name == "invert" })
 	}
 	if s.cfg.Controls != nil {
-		c.Controls = nil // the scope's own controls take its v1 names
+		c.Controls = nil // the scope's own controls are not the shared settings'
 	}
 	c.Screen = wire.CapsScreen{W: p.Display.W, H: p.Display.H, Format: pixelFormat(p.Display.Format), Touch: p.Display.Touch}
 	c.UI = wire.CapsUI{Keys: p.Inputs.Keys, Knobs: p.Inputs.Knobs}
@@ -173,7 +170,7 @@ func trigTypeCaps(tc hal.TrigCaps) (names []string, avail []wire.CapsTrigType, p
 // as on its screen.
 const noInvert = "this scope has no display invert"
 
-// sharedControls are the settings v2 controls of the instrument model.
+// sharedControls are the controls of the instrument model.
 var sharedControls = []wire.CapsControl{
 	{Name: "tdiv", Unit: "s", Ladder: "timebase.tdivs"},
 	{Name: "vdiv", Unit: "V", PerChannel: true, Ladder: "vertical.vdivs"},

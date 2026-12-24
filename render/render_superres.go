@@ -12,15 +12,6 @@ import (
 // colSR (palette.go, token "sr") is the super-res overlay colour — the old
 // C2 cyan since C2 took the panel's pink; distinct from C1/C2/trigger.
 
-// drawSuperresHUD overlays the super-res status line (focus/bits/count) along the
-// bottom edge while stacking is active, and — in the gate-edit foci — the gate
-// markers over the live trace with the active edge highlighted.
-// TRLC-LINKS: REQ-DSO-021
-func drawSuperresHUD(sf Canvas, p plotArea, hud HUD) {
-	drawSRGate(sf, p, hud)
-	drawSRLine(sf, p, srLine(hud))
-}
-
 // srLine is the super-res status.
 // TRLC-LINKS: REQ-DSO-021
 func srLine(hud HUD) string {
@@ -53,20 +44,6 @@ func drawSRGate(sf Canvas, p plotArea, hud HUD) {
 		marker(xAt(mLo), hud.SRFocus == 1)
 		marker(xAt(mHi), hud.SRFocus == 2)
 	}
-}
-
-// drawSRLine is the super-res status line.
-// TRLC-LINKS: REQ-DSO-021
-func drawSRLine(sf Canvas, p plotArea, msg string) {
-	// Bottom-left, one row above the Vpp/f quick readout (at H-12 it covers
-	// the C1 readout); a thin backing bar keeps it legible over the trace.
-	y := p.m.H - 21
-	for by := y - 1; by < y+9 && by < p.m.H; by++ {
-		for bx := 0; bx < TextWidth(msg, 1)+8 && bx < p.w; bx++ {
-			sf.SetPixel(bx, by, colBG)
-		}
-	}
-	DrawText(sf, 4, y, msg, colSR, 1)
 }
 
 // TRLC-LINKS: REQ-DSO-021

@@ -168,7 +168,7 @@ function srEvtParseByte(s) {
 }
 
 // srEvtDecode decodes the align channel of a RAW frame and returns the spans of
-// the target byte (data only). v1: UART (the Decode card must be set to UART).
+// the target byte (data only): UART only (the Decode card must be set to UART).
 // TRLC-LINKS: REQ-DSO-019
 function srEvtDecode(sig, sampleS, target) {
   if (typeof dcfg === "undefined" || dcfg.proto !== "uart" || typeof decodeUART !== "function") return null;
@@ -437,8 +437,8 @@ $("srArm").onclick = async () => {
     srStatus("unsupported band (" + (st ? st.band : "?") + ") — select a sampled waveform timebase");
     return;
   }
-  if (typeof decodeBinFrame !== "function" || typeof srNew !== "function") {
-    srStatus("superres/binframe scripts missing");
+  if (typeof srNew !== "function") {
+    srStatus("superres script missing");
     return;
   }
   if (typeof ej !== "undefined" && ej.armed) ejStop("stopped — superres armed (one raw consumer)");

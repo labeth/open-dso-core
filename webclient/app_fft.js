@@ -57,8 +57,8 @@ function selColorCh(ch, i) {
 }
 
 // gapFill trims the -1 head/tail margins and linearly interpolates interior
-// gaps so the FFT sees a UNIFORM time grid. Filtering the gaps out (the old
-// behavior) compacts time and scales every reported frequency by the fill
+// gaps so the FFT sees a UNIFORM time grid. Filtering the gaps out would
+// compact time and scale every reported frequency by the fill
 // factor — badly wrong on a partially-filled superres stack, subtly wrong on
 // a deep record's margins. Trimming doesn't change the sample interval, so
 // peakNyq() (= 1/(2·dt)) stays correct.

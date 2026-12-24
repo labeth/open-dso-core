@@ -164,34 +164,26 @@ func (fr fakeFrames) Wait(since uint64, timeout time.Duration) {
 	}
 }
 
+// Frame fills the wire frame from the fake's reply, or its record raw.
 // TRLC-LINKS: REQ-DSO-163
-func (fr fakeFrames) Frame(q webserver.FrameQuery) wire.FrameReply {
+func (fr fakeFrames) Frame(q webserver.FrameQuery, dst *wire.Frame) {
 	fr.f.mu.Lock()
 	seq, tdiv := fr.f.seq, fr.f.tdivS
 	fr.f.mu.Unlock()
-	if seq == q.Since {
-		return wire.FrameReply{Seq: seq, Unchanged: true, EdgeX: -1}
-	}
 	c1, c2 := record()
-	return wire.FrameReply{
-		Seq: seq, Cols: q.Cols, EdgeX: 1000, TdivS: tdiv, DisplayedS: tdiv, ColSpanS: 10 * tdiv, Interp: true,
-		C1: shape.Window(c1, fakeN, 1000, 1000, true, q.Cols, 0.5), C2: shape.Window(c2, fakeN, 1000, 1000, true, q.Cols, 0.5),
-		EdgeFrac: 0.5, WinFrac: 1, Vpc1: 0.04, Vpc2: 0.04,
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-163
-func (fr fakeFrames) RawFrame(since uint64) wire.RawFrame {
-	fr.f.mu.Lock()
-	seq := fr.f.seq
-	fr.f.mu.Unlock()
-	if seq == since {
-		return wire.RawFrame{Header: wire.FrameReply{Seq: seq, Unchanged: true, EdgeX: -1}, Unchanged: true}
-	}
-	c1, c2 := record()
-	return wire.RawFrame{
-		Header:  wire.FrameReply{Seq: seq, Cols: fakeN, EdgeX: 1000, SampleS: 1e-8, EdgeFrac: -1, WinFrac: 1},
-		Payload: append(c1, c2...),
+	switch {
+	case seq == q.Since:
+		dst.Header = wire.FrameHeader{Seq: seq, Unchanged: true, Raw: q.Raw, EdgeX: -1, TriggerAt: -1}
+	case q.Raw:
+		dst.FromRecord(wire.FrameReply{
+			Seq: seq, Cols: fakeN, EdgeX: 1000, SampleS: 1e-8, EdgeFrac: -1, WinFrac: 1, Vpc1: 0.04, Vpc2: 0.04,
+		}, [2][]uint8{c1, c2}, [2][]uint16{})
+	default:
+		dst.FromReply(wire.FrameReply{
+			Seq: seq, Cols: q.Cols, EdgeX: 1000, TdivS: tdiv, DisplayedS: tdiv, ColSpanS: 10 * tdiv, Interp: true,
+			C1: shape.Window(c1, fakeN, 1000, 1000, true, q.Cols, 0.5), C2: shape.Window(c2, fakeN, 1000, 1000, true, q.Cols, 0.5),
+			EdgeFrac: 0.5, WinFrac: 1, Vpc1: 0.04, Vpc2: 0.04,
+		})
 	}
 }
 

@@ -346,19 +346,14 @@ func UIHUD(v wsview.View) render.HUD {
 	return h
 }
 
-// PaneLayout is a workspace layout: the rail and a pane above the plot.
-// TRLC-LINKS: REQ-DSO-211
-func PaneLayout(top int) wsview.Layout { return wsview.Layout{MenuW: 30, PlotTop: top} }
-
 // sceneScopeRail pins SCOPE: the full-height trace beside the
-// pictogram rail (SCOPE active, inverted amber), the label after F1, the
-// workspace's name in the top bar and the Adjust tag.
+// rail with SCOPE active, the label after F1 and Adjust's job.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-213
 func sceneScopeRail() Scene {
 	v := wsview.View{
-		WS: wsview.Scope, Layout: PaneLayout(0), Rail: true,
+		WS:       wsview.Scope,
 		RailNote: &wsview.Note{WS: wsview.Scope, Head: "F1 SCOPE"},
-		Scope:    &wsview.ScopePane{AdjustTag: "Adjust: Level 200mV", Hot: true},
+		Scope:    &wsview.ScopePane{Hot: true},
 	}
 	return Scene{Name: "ws_scope", Frame: YTFrame(), HUD: UIHUD(v), Prefill: true}
 }
@@ -384,7 +379,7 @@ func sceneBusPackets() Scene {
 	b.Lines[3].Err[1], b.Lines[3].Hex[1] = true, "ER"
 	b.Marks = []wsview.PacketMark{{I0: 800, I1: 1150, Sel: true, Match: true}, {I0: 1700, I1: 2050, Match: true}}
 	b.SelNum = 2
-	v := wsview.View{WS: wsview.Bus, Layout: PaneLayout(136), Rail: true, Bus: b}
+	v := wsview.View{WS: wsview.Bus, Bus: b}
 	h := UIHUD(v)
 	h.TdivS, h.SampleS, h.DecProto, h.DecBaud = 100e-6, 0.5e-6, 2, 250000
 	return Scene{Name: "ws_bus_packets", Frame: BusFrame(), HUD: h, Prefill: true}
@@ -413,7 +408,7 @@ func sceneBusPicker() Scene {
 		{},
 		{Label: "Trig on 2", Value: "48 69"},
 	}}
-	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, PlotTop: 136}, Picker: pk, Keys: keys}
+	v := wsview.View{WS: wsview.Bus, Picker: pk, Keys: keys}
 	h := UIHUD(v)
 	h.TdivS, h.SampleS = 100e-6, 0.5e-6
 	return Scene{Name: "ws_bus_picker", Frame: BusFrame(), HUD: h, Prefill: true}
@@ -475,7 +470,7 @@ func sceneBusEye() Scene {
 		Box: [4]int{cols/4 + 14, rows/10 + 3, 3*cols/4 - 14, rows - rows/10 - 4}, HasBox: true,
 		SampleCol: cols / 2, ThreshRow: rows / 2, TimeLabel: "TIME",
 	}
-	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 30, PlotTop: 136, HideTraces: true, HideBottom: true}, Rail: true, Eye: e}
+	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{HideTraces: true}, Eye: e}
 	h := UIHUD(v)
 	h.TdivS, h.SampleS = 100e-6, 0.5e-6
 	return Scene{Name: "ws_bus_eye", Frame: BusFrame(), HUD: h, Prefill: true}
@@ -494,7 +489,7 @@ func sceneBusStream() Scene {
 			{Text: "37961 units  8.78k/s  errors 0  lost 0", Col: wsview.Text},
 		},
 	}
-	v := wsview.View{WS: wsview.Bus, Layout: PaneLayout(136), Rail: true, Bus: b}
+	v := wsview.View{WS: wsview.Bus, Bus: b}
 	h := UIHUD(v)
 	h.TdivS, h.SampleS = 100e-6, 0.5e-6
 	h.StreamOn, h.StreamList = true, true
@@ -534,7 +529,7 @@ func sceneSpectrumPeaks() Scene {
 		Marker:    "MKR 1MHz  8.9dBV  H1  (largest peak)",
 		TimeLabel: "TIME", HasMark: true, MarkHz: 1.001e6, MarkRel: 0, MarkText: "M 1MHz 8.9dBV", BodeIdx: -1, BodeRef: -1,
 	}
-	v := wsview.View{WS: wsview.Spectrum, Layout: wsview.Layout{MenuW: 30, PlotTop: 150, HideViewCaptions: true, HideBottom: true}, Rail: true, Spec: s}
+	v := wsview.View{WS: wsview.Spectrum, Spec: s}
 	h := UIHUD(v)
 	h.ViewMode, h.SampleS = 2, 50e-9
 	return Scene{Name: "ws_spectrum", Frame: f, HUD: h, Prefill: true}
@@ -585,7 +580,7 @@ func sceneMeasureStats() Scene {
 			{Text: "C1 A 2.8V  B -2.8V", Col: wsview.C1},
 		},
 	}
-	v := wsview.View{WS: wsview.Measure, Layout: wsview.Layout{MenuW: 30, PlotTop: 142, HideMeas: true}, Rail: true, Meas: m}
+	v := wsview.View{WS: wsview.Measure, Meas: m}
 	h := UIHUD(v)
 	h.CurOn, h.CurType, h.CurSel, h.CurX = true, 0, 0, [2]float64{0.35, 0.65}
 	return Scene{Name: "ws_measure", Frame: YTFrame(), HUD: h, Prefill: true}
@@ -607,7 +602,7 @@ func sceneCompare() Scene {
 	c.Rows[2] = wsview.CmpRow{Name: "REF B", Info: "empty", InfoCol: wsview.Dim}
 	c.Rows[3] = wsview.CmpRow{Name: "MASK", Info: "counting", Extra: "pass 91  fail 0  (0.0% fail)"}
 	c.Rows[4] = wsview.CmpRow{Name: "MATH", Info: "Off", InfoCol: wsview.Dim}
-	v := wsview.View{WS: wsview.Compare, Layout: PaneLayout(104), Rail: true, Cmp: c}
+	v := wsview.View{WS: wsview.Compare, Cmp: c}
 	return Scene{Name: "ws_compare", Frame: YTFrame(), HUD: UIHUD(v), Prefill: true}
 }
 
@@ -643,11 +638,10 @@ func Sheet() *wsview.Sheet {
 	}
 	sh.Status = []wsview.Span{{Text: "Status: Trig'd", Col: wsview.Dim}}
 	sh.Side = wsview.Side{
-		Label: "Level", Value: "200mV", Big: true,
+		Label: "Level", Value: "200mV",
 		Lines: []wsview.Span{
 			{Text: "Range -6.4V .. 6.4V", Col: wsview.Dim},
 		},
-		Hints: []wsview.Span{{Text: "F1..F5: pick", Col: wsview.Dim}, {Text: "Push Adjust: edit", Col: wsview.Dim}},
 	}
 	return sh
 }
@@ -662,7 +656,7 @@ func sceneSheet() Scene {
 		{Label: "0 V"},
 		{Label: "50 %"},
 	}}
-	v := wsview.View{WS: wsview.Scope, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: Sheet(), Keys: keys}
+	v := wsview.View{WS: wsview.Scope, Layout: wsview.Layout{Sheet: true, HideTraces: true}, Sheet: Sheet(), Keys: keys}
 	return Scene{Name: "ws_sheet", Frame: YTFrame(), HUD: UIHUD(v), Prefill: true}
 }
 
@@ -696,7 +690,7 @@ func sceneSheetPicker() Scene {
 		{},
 		{Label: "Trig on 2", Value: "55 AA"},
 	}}
-	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: sh, Keys: keys}
+	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{Sheet: true, HideTraces: true}, Sheet: sh, Keys: keys}
 	h := UIHUD(v)
 	h.TdivS = 100e-6
 	return Scene{Name: "ws_sheet_picker", Frame: BusFrame(), HUD: h, Prefill: true}
@@ -713,7 +707,7 @@ func sceneMatchEditor() Scene {
 		{Label: "Delete", Value: "<"},
 		{Label: "OK", Value: "trigger on them"},
 	}}
-	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: &wsview.Sheet{WSName: "BUS"}, Keys: keys}
+	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{Sheet: true, HideTraces: true}, Sheet: &wsview.Sheet{WSName: "BUS"}, Keys: keys}
 	h := UIHUD(v)
 	h.TdivS = 100e-6
 	h.Match = render.MatchView{
@@ -766,8 +760,8 @@ func SoundPane(page string, lines []wsview.Span) *wsview.SoundPane {
 // TRLC-LINKS: REQ-DSO-021
 func soundScene(name string, s *wsview.SoundPane) Scene {
 	v := wsview.View{
-		WS: wsview.Spectrum, Layout: wsview.Layout{MenuW: 30, PlotTop: 262, HideViewCaptions: true, HideBottom: true, HideMeas: true},
-		Rail: true, Sound: s,
+		WS:    wsview.Spectrum,
+		Sound: s,
 	}
 	h := UIHUD(v)
 	h.ViewMode = 5
@@ -1038,24 +1032,4 @@ func FourChanHUD() render.HUD {
 	h.Trigd = true
 	h.URL = "http://192.168.1.42:8080"
 	return h
-}
-
-// FourChanScenes are pictures only a four-channel 12-bit scope shows: the
-// Y-T screen, its MEASURE boxes and volt cursors, and SCOPE's rail.
-// TRLC-LINKS: REQ-DSO-021
-func FourChanScenes() []Scene {
-	yt := FourChanHUD()
-	meas := FourChanHUD()
-	meas.ShowMeas = true
-	meas.CurOn, meas.CurType, meas.CurY = true, 1, [2]float64{0.3, 0.6}
-	rail := UIHUD(wsview.View{
-		WS: wsview.Scope, Layout: PaneLayout(0), Rail: true,
-		Scope: &wsview.ScopePane{AdjustTag: "Adjust: Level 500mV", Hot: true},
-	})
-	rail.Ch, rail.NumChans, rail.ChanExplicit = yt.Ch, 4, true
-	return []Scene{
-		{Name: "yt_4ch_12bit", Frame: FourChanFrame(), HUD: yt},
-		{Name: "measure_4ch_12bit", Frame: FourChanFrame(), HUD: meas},
-		{Name: "ws_scope_4ch", Frame: FourChanFrame(), HUD: rail, Prefill: true},
-	}
 }

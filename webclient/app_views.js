@@ -165,7 +165,7 @@ async function bodeRenderNow() {
 function bodeSend(pend, ref, dut) {
   pend.until = Infinity;
   // /api/set bodemode carries ref/dut in lo/hi
-  sendBody({ control: "bodemode", value: bode.armed ? 1 : 0, lo: ref, hi: dut }, "Bode")
+  sendBody({ control: "bodemode", value: bode.armed ? 1 : 0, lo: ref, hi: dut })
     .then((r) => { pend.until = r && r.ok === false ? 0 : Date.now() + 1500; });
 }
 // TRLC-LINKS: REQ-DSO-125

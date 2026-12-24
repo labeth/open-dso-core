@@ -23,7 +23,7 @@ import (
 const CaptureFormat = "open-dso capture 1"
 
 // CaptureFile is one record a scope held, as it served it, with what it
-// reported of it: the raw record (a v2 raw frame, its traces' codes, code
+// reported of it: the raw record (a raw frame, its traces' codes, code
 // format and scale), the sheet rows that set it up, the decoder the panel
 // had set, and the measurements its frame carried and the packets its
 // record decodes to. Replayed through the demo (simboard's replay), the
@@ -38,7 +38,7 @@ type CaptureFile struct {
 	Rows map[string]string `json:"rows"`
 	// Decode is the panel's decoder (nil: none set).
 	Decode *CaptureDecode `json:"decode,omitempty"`
-	// Frame is the raw record: /api/frame.bin?v=2&raw=1&full=1.
+	// Frame is the raw record: /api/frame.bin?raw=1&full=1.
 	Frame []byte `json:"frame"`
 	// Reported are the fields the scope reported of the record
 	// (ReplayFields): every measurement of its frame's header
@@ -186,18 +186,15 @@ func RecordCapture(ctx context.Context, c *Client, about string) (*CaptureFile, 
 // of it with decoder dec.
 // TRLC-LINKS: REQ-DSO-295
 func recordOf(ctx context.Context, c *Client, dec *CaptureDecode) ([]byte, Snapshot, error) {
-	raw, _, err := c.Do(ctx, http.MethodGet, "/api/frame.bin?v=2&raw=1&full=1", nil)
+	raw, _, err := c.Do(ctx, http.MethodGet, "/api/frame.bin?raw=1&full=1", nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	if raw, err = rawAsV2(raw); err != nil {
-		return nil, nil, err
-	}
-	shown, _, err := c.Do(ctx, http.MethodGet, "/api/frame.bin?v=2&cols=1024", nil)
+	shown, _, err := c.Do(ctx, http.MethodGet, "/api/frame.bin?cols=1024", nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	rec, err := frameOfV2(raw)
+	rec, err := frameOfWire(raw)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -220,73 +217,44 @@ func recordOf(ctx context.Context, c *Client, dec *CaptureDecode) ([]byte, Snaps
 	return raw, s, nil
 }
 
-// rawAsV2 is a served raw record in wire v2: as served, or a v1 scope's
-// raw shape (a scope that serves frame wire v1 alone) as a v1 scope serves
-// it in v2 (wire.RawV2), so a capture holds one format whichever wire the
-// scope serves.
-// TRLC-LINKS: REQ-DSO-295
-func rawAsV2(raw []byte) ([]byte, error) {
-	if len(raw) >= 4 && string(raw[:4]) == string(wire.FrameMagic2[:]) {
-		return raw, nil
-	}
-	rf, err := wire.DecodeRawFrame(raw)
-	if err != nil {
-		return nil, fmt.Errorf("the scope serves no raw record: %w", err)
-	}
-	if rf.Unchanged || rf.Empty {
-		return nil, errors.New("the scope holds no record")
-	}
-	return wire.RawV2(rf)
+// frameHead is what a snapshot reads of a served frame's header.
+type frameHead struct {
+	Seq    uint64 `json:"seq"`
+	Traces []struct {
+		Ch   int            `json:"ch"`
+		Meas map[string]any `json:"meas"`
+	} `json:"traces"`
 }
 
-// headerSeq is a frame's sequence number, v2 or v1 (both carry it in the
-// JSON header after an 8-byte prefix).
+// headOf reads a served frame's header (JSON after the magic and its
+// length); false when b is not a frame.
 // TRLC-LINKS: REQ-DSO-295
-func headerSeq(b []byte) uint64 {
-	if len(b) < 8 {
-		return 0
+func headOf(b []byte) (frameHead, bool) {
+	var h frameHead
+	if len(b) < 8 || string(b[:4]) != string(wire.FrameMagic2[:]) {
+		return h, false
 	}
 	n := int(binary.LittleEndian.Uint32(b[4:8]))
-	var h struct {
-		Seq uint64 `json:"seq"`
-	}
-	if 8+n > len(b) || json.Unmarshal(b[8:8+n], &h) != nil {
+	return h, 8+n <= len(b) && json.Unmarshal(b[8:8+n], &h) == nil
+}
+
+// headerSeq is a frame's sequence number, 0 when b is not a frame.
+// TRLC-LINKS: REQ-DSO-295
+func headerSeq(b []byte) uint64 {
+	h, ok := headOf(b)
+	if !ok {
 		return 0
 	}
 	return h.Seq
 }
 
-// allMeasures adds every measurement a frame header carries: a v2
-// header's traces' or a v1 header's m1 and m2.
+// allMeasures adds every measurement a frame header's traces carry.
 // TRLC-LINKS: REQ-DSO-295
 func allMeasures(s Snapshot, b []byte) {
-	var h struct {
-		Traces []struct {
-			Ch   int            `json:"ch"`
-			Meas map[string]any `json:"meas"`
-		} `json:"traces"`
-		M1 map[string]any `json:"m1"`
-		M2 map[string]any `json:"m2"`
-	}
-	v2 := len(b) >= 8 && string(b[:4]) == string(wire.FrameMagic2[:])
-	if !v2 && (len(b) < 8 || b[0] != wire.BinMagic) {
-		s["fmeas."] = na("an unknown frame format")
-		return
-	}
-	n := int(binary.LittleEndian.Uint32(b[4:8]))
-	if 8+n > len(b) || json.Unmarshal(b[8:8+n], &h) != nil {
+	h, ok := headOf(b)
+	if !ok {
 		s["fmeas."] = na("an unreadable frame header")
 		return
-	}
-	if !v2 {
-		for ch, m := range []map[string]any{h.M1, h.M2} {
-			if m != nil {
-				h.Traces = append(h.Traces, struct {
-					Ch   int            `json:"ch"`
-					Meas map[string]any `json:"meas"`
-				}{ch, m})
-			}
-		}
 	}
 	for _, t := range h.Traces {
 		for _, k := range slices.Sorted(maps.Keys(t.Meas)) {
@@ -310,7 +278,7 @@ func (f *CaptureFile) ReplayReport(ctx context.Context, c *Client) (Snapshot, *s
 	if err != nil {
 		return nil, nil, err
 	}
-	rec, err := frameOfV2(raw)
+	rec, err := frameOfWire(raw)
 	return s, rec, err
 }
 
@@ -395,7 +363,7 @@ func ParseCapture(data []byte) (*CaptureFile, error) {
 	if f.Format != CaptureFormat {
 		return nil, fmt.Errorf("a capture file of format %q, want %q", f.Format, CaptureFormat)
 	}
-	if _, err := frameOfV2(f.Frame); err != nil {
+	if _, err := frameOfWire(f.Frame); err != nil {
 		return nil, fmt.Errorf("the capture's record: %w", err)
 	}
 	return &f, nil
@@ -425,7 +393,7 @@ func (f *CaptureFile) Replay(ctx context.Context, c *Client) (Snapshot, []string
 			}
 		}
 	}
-	want, err := frameOfV2(f.Frame)
+	want, err := frameOfWire(f.Frame)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -434,9 +402,9 @@ func (f *CaptureFile) Replay(ctx context.Context, c *Client) (Snapshot, []string
 	}
 	end := time.Now().Add(replayWait)
 	for {
-		raw, _, err := c.Do(ctx, http.MethodGet, "/api/frame.bin?v=2&raw=1&full=1", nil)
+		raw, _, err := c.Do(ctx, http.MethodGet, "/api/frame.bin?raw=1&full=1", nil)
 		if err == nil {
-			if got, err := frameOfV2(raw); err == nil && sameRecord(got, want) && headerSeq(raw) > 0 {
+			if got, err := frameOfWire(raw); err == nil && sameRecord(got, want) && headerSeq(raw) > 0 {
 				var st statusDoc
 				if st, err = readStatus(ctx, c); err == nil && st.Running != nil && !*st.Running {
 					break
@@ -445,8 +413,8 @@ func (f *CaptureFile) Replay(ctx context.Context, c *Client) (Snapshot, []string
 		}
 		if time.Now().After(end) {
 			got := "none"
-			if raw, _, err := c.Do(ctx, http.MethodGet, "/api/frame.bin?v=2&raw=1&full=1", nil); err == nil {
-				if g, err := frameOfV2(raw); err == nil {
+			if raw, _, err := c.Do(ctx, http.MethodGet, "/api/frame.bin?raw=1&full=1", nil); err == nil {
+				if g, err := frameOfWire(raw); err == nil {
 					got = fmt.Sprintf("%g s a sample, trigger at %g", g.SampleS, g.TriggerAt)
 				}
 			}
@@ -484,7 +452,7 @@ func sameRecord(a, b *sample.Frame) bool {
 // its record (a capture made on a scope whose panel had no decoder set).
 // TRLC-LINKS: REQ-DSO-295
 func (f *CaptureFile) WithDecode(dec *CaptureDecode) error {
-	rec, err := frameOfV2(f.Frame)
+	rec, err := frameOfWire(f.Frame)
 	if err != nil {
 		return err
 	}

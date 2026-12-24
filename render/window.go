@@ -104,12 +104,9 @@ func winMetrics(m *Metrics, w, h int) *Metrics {
 	}
 	t := &Metrics{
 		W: w, H: h, TraceTop: 0, TraceBot: h - 1,
-		MinPlotW: w, MaxPlotTop: 0,
 		DecodeStripH: m.DecodeStripH,
 		SoftkeyY:     m.SoftkeyY,
-		ChanLabelDX:  m.ChanLabelDX, ReadoutDX: m.ReadoutDX,
-		StatusSlotX: w,
-		SaverW:      m.SaverW, SaverH: m.SaverH,
+		SaverW:       m.SaverW, SaverH: m.SaverH,
 		DivsH: m.DivsH, DivsV: m.DivsV,
 		window: true,
 	}

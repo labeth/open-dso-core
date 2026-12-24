@@ -307,14 +307,14 @@ func TestRemoteKeysAnswerWhatTheyDid(t *testing.T) {
 	if st := c.PanelStatus().Sheet; !st.Open || st.Row.ID != before.Row.ID || st.Edit != before.Edit || eng.Snapshot().Norm {
 		t.Fatalf("the LCD's sheet moved: %+v", st)
 	}
-	if res := c.RemoteKey("runstop", false); !res.OK || eng.Snapshot().Running {
+	if res := c.RemoteKey("run", false); !res.OK || eng.Snapshot().Running {
 		t.Fatalf("Run/Stop with the menu open: %+v", res)
 	}
 	press(t, c, "trigmenu")
 	c.mu.Lock()
 	c.autosetBusy = true // a sweep running
 	c.mu.Unlock()
-	for i, res := range []SetResult{c.RemoteKey("runstop", false), c.RemoteKnob("adjust", 1, 1, false)} {
+	for i, res := range []SetResult{c.RemoteKey("run", false), c.RemoteKnob("adjust", 1, 1, false)} {
 		if res.OK || res.Error != autosetRefusal {
 			t.Fatalf("%d during Autoset: %+v", i, res)
 		}

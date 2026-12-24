@@ -84,11 +84,10 @@ func TestVisualPicturesNeverBreak(t *testing.T) {
 		// Visual's plots (the rail's menu, a sheet's; from the top) must hold
 		// the picture; any other size of plot only must not break it
 		isReal := rnd(2) == 0
-		l := wsview.Layout{MenuW: []int{30, 116}[rnd(2)]}
+		p := partPlot([]int{30, 116}[rnd(2)], 0)
 		if !isReal {
-			l = wsview.Layout{MenuW: rnd(W), PlotTop: rnd(320)}
+			p = partPlot(rnd(W), rnd(300))
 		}
-		p := plotOf(m800, l)
 		a := visArea{x0: 0, y0: p.y0 + 16, w: p.w, h: p.h - 18, n: rnd(3) * rnd(10000), dt: float64(rnd(3)) * 1e-6}
 		proto := protos[rnd(len(protos))]
 		visDrawBus(sf, a, decode.Result{OK: true, Proto: proto, Spans: spans})
@@ -114,7 +113,7 @@ func TestVisualLongFrameFits(t *testing.T) {
 	}
 	spans = append(spans, decode.Span{Kind: "sof"})
 	for _, menu := range []int{30, 116} {
-		p := plotOf(m800, wsview.Layout{MenuW: menu})
+		p := partPlot(menu, 0)
 		a := visArea{x0: 0, y0: p.y0 + 16, w: p.w, h: p.h - 18, n: 1000, dt: 1e-6}
 		sf := NewImage565(m800)
 		visDrawBus(sf, a, decode.Result{OK: true, Proto: "canfd", Spans: spans})

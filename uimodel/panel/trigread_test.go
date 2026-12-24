@@ -3,7 +3,6 @@
 package panel
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -86,29 +85,6 @@ func TestReadingsStaleWhileWaiting(t *testing.T) {
 		if got := c.View().Stale; got != x.want {
 			t.Errorf("%s: stale %v", x.name, got)
 		}
-	}
-}
-
-// The sheet's small picture has the trigger: its level on the source's scale
-// and its place, marked while their rows are highlighted; a type that does
-// not trigger at Level has no line.
-// TRLC-LINKS: REQ-DSO-212
-func TestSheetPreviewHasTheTrigger(t *testing.T) {
-	c, _, _ := halRig(t, 2)
-	c.lv.SetTrigLevel(1.5, 0) // at 1 V/div
-	c.eng.SetTrigPosFrac(0.3)
-	goRow(t, c, "trig.level")
-	m := c.View().Sheet.Trig
-	if m == nil || !m.HasLevel || m.Ch != 0 || m.LevelDiv < 1.4 || m.LevelDiv > 1.6 || m.PosFrac != 0.3 || !m.Row || !strings.HasPrefix(m.Level, "1.5") {
-		t.Fatalf("the level's row: %+v", m)
-	}
-	goRow(t, c, "time.trig_pos")
-	if m = c.View().Sheet.Trig; m.Row || !m.PosRow {
-		t.Errorf("the position's row: %+v", m)
-	}
-	c.SheetSet("trig.type", nil, "Pulse")
-	if m = c.View().Sheet.Trig; m.HasLevel {
-		t.Error("a pulse trigger draws a level line")
 	}
 }
 

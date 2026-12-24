@@ -31,7 +31,7 @@ func TestReadingsAreTheDrawnRecords(t *testing.T) {
 		h := rendertest.DesignHUD()
 		h.Running = running
 		sf := render.NewImage565(&render.Metrics800x480)
-		for _, r := range render.RecordTexts(sf, func() { render.Render(sf, f, h, true) }) {
+		for _, r := range render.RecordTexts(sf, func() { render.Render(sf, f, h) }) {
 			if strings.HasSuffix(r.S, "Vpp") {
 				return r.S // CH1's is the first
 			}

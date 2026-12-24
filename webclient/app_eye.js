@@ -527,7 +527,7 @@ $("ejArm").onclick = () => {
     ejStatus("unsupported band (" + (st ? st.band : "?") + ") — select a sampled waveform timebase");
     return;
   }
-  if (typeof ejNew !== "function" || typeof decodeBinFrame !== "function") { ejStatus("eyejitter/binframe scripts missing"); return; }
+  if (typeof ejNew !== "function") { ejStatus("eyejitter script missing"); return; }
   if (sr.armed) srStop("stopped — eye/jitter armed (one raw consumer)");
   ej.st = ejNew({ eyeW: EJ_EYE_W, eyeH: EJ_EYE_H });
   ej.lastSeq = 0; ej.gen++; ej.fails = 0;

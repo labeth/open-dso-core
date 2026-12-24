@@ -188,8 +188,7 @@ func (t triggers) SerialConfig() (any, int, bool) {
 // receivers take. Arm and disarm are separate (/api/set serialmode). The
 // SPI clock rate, the data delay and the receiver stay the scope's: its
 // bus settings set them (the one path for the display, a phone and a
-// page), so a page's post, one running an older page's scripts too, never
-// replaces them.
+// page), so a page's post never replaces them.
 // TRLC-LINKS: REQ-DSO-162
 func (t triggers) SetSerial(decode func(v any) error) error {
 	st := t.s.cfg.Parts.Serial

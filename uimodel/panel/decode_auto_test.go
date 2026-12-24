@@ -117,20 +117,15 @@ func TestHandSetSettingsAreNotRedetected(t *testing.T) {
 	})
 }
 
-// A setup saved while Auto was a decoding mode holds Protocol = Auto: it
-// loads as one detection that fills in the settings, never an error, and
-// is saved again with the protocol found.
+// Auto is no decoder: settings that name it as the protocol load with
+// decoding off and start no detection.
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-214
-func TestSavedAutoLoadsAsOneDetection(t *testing.T) {
+func TestSettingsNamingAutoLoadWithDecodingOff(t *testing.T) {
 	r := newViewRig(t)
 	r.show(fastUART())
 	r.c.ApplySettingsView(settings.ViewState{Decode: settings.Decode{Proto: framecalc.ProtoAuto, Baud: 115200, ChB: 1}})
-	s := r.c.snap()
-	if s.decProto != framecalc.ProtoUART || s.decBaud != 460800 || !s.decAuto {
-		t.Fatalf("loaded Auto: protocol %d baud %d filled %v", s.decProto, s.decBaud, s.decAuto)
-	}
-	if d := r.c.SettingsView().Decode; d.Proto != framecalc.ProtoUART || d.Baud != 460800 {
-		t.Fatalf("saved again as %+v", d)
+	if s := r.c.snap(); s.decProto != framecalc.ProtoOff || s.decAuto || s.ui.busDetecting {
+		t.Fatalf("protocol %d, filled %v, detecting %v", s.decProto, s.decAuto, s.ui.busDetecting)
 	}
 }
 

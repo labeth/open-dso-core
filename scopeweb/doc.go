@@ -8,7 +8,7 @@
 //
 // Every part has a shared implementation. A scope whose engine still holds
 // settings or state outside the instrument model (run control kept in its
-// own flags, a trigger level kept as a DAC code, a v1 status document of
+// own flags, a trigger level kept as a DAC code, a status document of
 // its own engine's counters) hands those to Config in place of the shared
 // ones; each such hook says what it stands in for, so it goes when that
 // state moves to the core.

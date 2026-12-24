@@ -234,7 +234,7 @@ func TestTheFootSaysWhyInEveryWorkspace(t *testing.T) {
 			hud := c.HUD(2)
 			hud.RateNote, hud.Notice = note, ""
 			sf := render.NewImage565(&render.Metrics800x480)
-			render.Render(sf, nil, hud, true)
+			render.Render(sf, nil, hud)
 			return sf
 		}
 		with, without := foot("bus trigger"), foot("")

@@ -2,8 +2,6 @@
 
 package render
 
-import "github.com/labeth/open-dso-core/uimodel/wsview"
-
 // The SDS1000CML+'s screen, which the package's tests draw on.
 const (
 	W = 800
@@ -44,9 +42,16 @@ func uartWave(bytes []int, spb, n int) []uint8 {
 	return w[:n]
 }
 
-// paneLayout is a workspace layout: the rail and a pane above the plot.
+// partPlot is a plot that leaves right columns of the screen free, and top rows.
 // TRLC-LINKS: REQ-DSO-211
-func paneLayout(top int) wsview.Layout { return wsview.Layout{MenuW: 30, PlotTop: top} }
+func partPlot(right, top int) plotArea {
+	p := fullPlot
+	p.w = max(p.w-right, 200)
+	if top > 0 {
+		p.y0, p.h, p.top, p.bot = top, p.m.H-top, top, p.m.H-1
+	}
+	return p
+}
 
 // at565 is the RGB565 word canvas sf shows at (x, y).
 // TRLC-LINKS: REQ-DSO-021

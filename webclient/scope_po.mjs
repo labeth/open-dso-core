@@ -1,7 +1,7 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // Shared Playwright page-object + harness for the scope web-UI acceptance suite.
 // Every `<path>_browser.mjs` driver imports this so a DOM-id or launch change is
-// fixed in ONE place (the audit's #1 e2e finding: the drivers duplicated setup).
+// fixed in ONE place.
 //
 // It self-locates a Playwright install across dev-machine layouts and SKIPs
 // (prints "SKIP: ...", the caller exits 0) when the browser is unavailable — so
@@ -23,7 +23,7 @@ import { availableParallelism, getPriority, loadavg, tmpdir } from "node:os";
 // SLOW is how much longer a wait may last on a busy host: the load per CPU,
 // twice that for a run at a lower priority (nice), which gets what the others
 // leave: 1 to 10, read when the driver starts. It lengthens deadlines only; a
-// condition met early ends its wait as before.
+// condition met early ends its wait at once.
 export const SLOW = Math.max(1, Math.min(10, loadavg()[0] / availableParallelism() * (getPriority() > 0 ? 2 : 1)));
 
 // BROWSER_LOG_DIR (environment) keeps each driver's lines as they come, with the

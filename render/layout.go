@@ -11,9 +11,7 @@ import (
 )
 
 // plotArea is the rectangle the waveform views draw in (REQ-DSO-211): the
-// full screen when no UI is laid out, else left of the right column (the
-// 30 px pictogram rail or a menu's F-key column) and below a workspace's
-// pane. top and bot are the rows ±4 divisions map to.
+// whole of a screen or window. top and bot are the rows ±4 divisions map to.
 type plotArea struct {
 	w, y0, h int // x runs 0..w-1, y y0..y0+h-1
 	top, bot int // the trace's +4 and -4 division rows
@@ -25,34 +23,14 @@ type plotArea struct {
 	thick    bool    // traces stroke two pixels (the instrument frame: 1.6 px in the design)
 }
 
-// plotOf is the plot area a layout leaves. With no pane the trace keeps the
-// full-screen mapping (TraceTop..TraceBot, clear of the status bar); under
-// a pane the eight divisions span the plot exactly, aligned with its
-// graticule.
-// TRLC-LINKS: REQ-DSO-211
-func plotOf(m *Metrics, l wsview.Layout) plotArea {
-	p := plotArea{w: m.W - max(0, min(l.MenuW, m.W-m.MinPlotW)), y0: max(0, min(l.PlotTop, m.MaxPlotTop)), m: m}
-	p.setCodesPerDiv(defaultCodesPerDiv)
-	p.h = m.H - p.y0
-	if p.y0 == 0 {
-		p.top, p.bot = m.TraceTop, m.TraceBot
-	} else {
-		p.top, p.bot = p.y0, m.H-1
-	}
-	return p
-}
-
 // PlotColumns is how many columns wide the waveform views draw on screen m
 // under layout l.
 // TRLC-LINKS: REQ-DSO-211
 func PlotColumns(m *Metrics, l wsview.Layout) int {
-	if l.Shell {
-		if l.Focus {
-			return m.W
-		}
-		return ShellPlotColumns(m)
+	if l.Focus {
+		return m.W
 	}
-	return plotOf(m, l).w
+	return ShellPlotColumns(m)
 }
 
 // chanCol is channel ch's trace colour on this plot: dimmed while the
@@ -109,7 +87,7 @@ func (p plotArea) aboveStrip() plotArea {
 // TRLC-LINKS: REQ-DSO-021
 func (p plotArea) last() int { return p.y0 + p.h - 1 }
 
-// fullPlotOf is screen m's whole area (thumbnails and tests).
+// fullPlotOf is the plot that takes screen or window m whole.
 // TRLC-LINKS: REQ-DSO-021
 func fullPlotOf(m *Metrics) plotArea {
 	p := plotArea{w: m.W, y0: 0, h: m.H, top: m.TraceTop, bot: m.TraceBot, m: m}
@@ -125,7 +103,7 @@ func (p *plotArea) setCodesPerDiv(cpd float64) {
 
 // sy maps a code of the 8-bit view to a row: higher code = higher on
 // screen, the view's centre (sample.Mid8) on the centre line, p.cpd codes a
-// division (spec 07 §3.4, spec 10 §7.1).
+// division (spec 07 §6.1, spec 10 §7.1).
 // TRLC-LINKS: REQ-DSO-021
 func (p plotArea) sy(v float64) int {
 	y := p.bot - int(((v-sample.Mid8)/p.span+0.5)*float64(p.bot-p.top)+0.5)
@@ -174,10 +152,6 @@ var codeRowCache struct {
 // gridY is the row of graticule line r (0..DivsV, top to bottom).
 // TRLC-LINKS: REQ-DSO-021
 func (p plotArea) gridY(r int) int { return p.y0 + r*(p.h-1)/p.m.DivsV }
-
-// gridX is the column of graticule line c (0..DivsH, left to right).
-// TRLC-LINKS: REQ-DSO-021
-func (p plotArea) gridX(c int) int { return c * (p.w - 1) / p.m.DivsH }
 
 // stepper counts i*num/den for i = 0, 1, 2, … (num >= 0, den > 0) by carrying
 // the quotient and remainder: this ARM divides integers in software, and the

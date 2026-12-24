@@ -24,7 +24,7 @@ func drawnTexts(hud render.HUD) ([]render.TextRun, render.ShellRegions, *render.
 	f := rendertest.DesignFrame()
 	f.Snapshot.TdivS = hud.TdivS
 	sf := render.NewImage565(&render.Metrics800x480)
-	runs := render.RecordTexts(sf, func() { render.Render(sf, f, hud, true) })
+	runs := render.RecordTexts(sf, func() { render.Render(sf, f, hud) })
 	return runs, render.ShellRegionsOf(&render.Metrics800x480, f, hud), sf
 }
 
@@ -173,7 +173,7 @@ func TestBadgesSitOnTheirTraces(t *testing.T) {
 					codes[i] = rendertest.Clamp(128 + 25*div)
 				}
 				sf := render.NewImage565(&render.Metrics800x480)
-				runs := render.RecordTexts(sf, func() { render.Render(sf, f, h, true) })
+				runs := render.RecordTexts(sf, func() { render.Render(sf, f, h) })
 				g := render.ShellRegionsOf(&render.Metrics800x480, f, h)
 				trace := -1
 				for y := g.Plot.Min.Y; y < g.Plot.Max.Y && trace < 0; y++ {

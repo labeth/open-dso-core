@@ -25,7 +25,6 @@ const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/
     // TRLC-LINKS: REQ-DSO-204
     setTimeout: fn => setImmediate(() => { now += 100; fn(); }),
     // TRLC-LINKS: REQ-DSO-204
-    awaitFrame: async () => { now += 100; },
     // TRLC-LINKS: REQ-DSO-204
     fetch: async (url, options) => {
       if (url === '/api/status') {

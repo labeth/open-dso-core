@@ -10,15 +10,14 @@ import (
 	"testing"
 
 	"github.com/labeth/open-dso-core/design"
-	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
 )
 
 // Golden-image harness: each rendertest scene is rendered into a canvas,
 // PNG-encoded (the same EncodePNG the web's screen view uses) and compared
-// pixel by pixel with testdata/golden/. The renderer is pure Go over a fixed
-// bitmap font, so renders are deterministic up to cross-platform float
+// pixel by pixel with testdata/golden/. The renderer is pure Go over fonts
+// rasterised ahead, so renders are deterministic up to cross-platform float
 // rounding at trace edges.
 //
 // Regenerating goldens after an intended render change (commit the PNGs with
@@ -37,67 +36,7 @@ var (
 	goldenExact = flag.String("golden-exact", "", "compare each golden render exactly against this directory's")
 )
 
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
-func TestGolden(t *testing.T) {
-	for _, s := range rendertest.Scenes() {
-		t.Run(s.Name, func(t *testing.T) {
-			sf := render.NewImage565(&render.Metrics800x480)
-			s.Draw(sf)
-			goldenCheck(t, s.Name, render.EncodePNG(sf))
-		})
-	}
-}
-
-// The same scenes on a 1024×600 XRGB8888 screen: the right column, the
-// strips and the readouts follow the screen, the font and the panes keep
-// their size.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
-func TestGolden1024x600(t *testing.T) {
-	for _, s := range rendertest.Scenes() {
-		t.Run(s.Name, func(t *testing.T) {
-			sf := render.NewImage32(&render.Metrics1024x600, hal.XRGB8888)
-			s.Draw(sf)
-			goldenCheck(t, "1024x600/"+s.Name, render.EncodePNG(sf))
-		})
-	}
-}
-
-// Four channels of 12-bit codes on a 1024×600 ARGB8888 screen: drawn by
-// the CPU, and as the UI over a hardware waveform renderer whose 1000×480
-// plane shows through a transparent area (ADR-HAL-UI-OVER-HW-RENDERER).
-// TRLC-LINKS: REQ-DSO-021
-func TestGolden4Ch12Bit(t *testing.T) {
-	for _, s := range rendertest.FourChanScenes() {
-		t.Run(s.Name, func(t *testing.T) {
-			sf := render.NewImage32(&render.Metrics1024x600, hal.ARGB8888)
-			s.Draw(sf)
-			goldenCheck(t, "1024x600argb/"+s.Name, render.EncodePNG(sf))
-		})
-		t.Run(s.Name+"_over_hw", func(t *testing.T) {
-			sf := render.NewImage32(&render.Metrics1024x600, hal.ARGB8888)
-			sf.SetUnder(hwPlane)
-			s.Draw(sf)
-			uncovered := 0 // the UI drawn over the plane (markers, readouts, the rail) may cover some of it
-			for y := hwPlane.Min.Y; y < hwPlane.Max.Y; y++ {
-				for x := hwPlane.Min.X; x < hwPlane.Max.X; x++ {
-					if sf.At(x, y) == render.Transparent {
-						uncovered++
-					}
-				}
-			}
-			if area := hwPlane.Dx() * hwPlane.Dy(); uncovered < area*3/4 {
-				t.Fatalf("%d of the waveform plane's %d pixels transparent", uncovered, area)
-			}
-			if sf.At(0, 0) == render.Transparent || sf.At(hwPlane.Max.X, hwPlane.Max.Y) == render.Transparent {
-				t.Fatal("the UI outside the plane is transparent")
-			}
-			goldenCheck(t, "1024x600argb/"+s.Name+"_over_hw", render.EncodePNG(sf))
-		})
-	}
-}
-
-// hwPlane is a 1000×480 waveform plane under a 1024×600 screen, as the
-// SDS800X HD's PL composes it under fb0.
+// hwPlane is a 1000×480 waveform plane under a 1024×600 screen.
 var hwPlane = image.Rect(12, 60, 1012, 540)
 
 // goldenCheck compares one render with its golden, as the flags say; name
@@ -124,7 +63,7 @@ func goldenCheck(t *testing.T, name string, got []byte) {
 // The instrument frame's scenes (open-dso/docs/ux): the design's states
 // and every workspace on the 800×480 RGB565 panel of the SDS1000CML+ and
 // the SDS1000DL+, in the look those start in and in Leaf, Night and Standard,
-// which they started in before and the layout is measured in.
+// which the layout is measured in.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-309
 func TestGoldenShell(t *testing.T) {
 	for dir, look := range map[string]design.Look{"shell": design.DefaultLook(800), "shell-leaf": {}} {

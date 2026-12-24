@@ -774,16 +774,15 @@ run(async (t) => {
     await P.ctx.close();
   }
 
-  // ---- History kept on the phone: entries of another shape are dropped, the badge counts only new ones ----
+  // ---- History kept on the phone: broken entries are dropped, the badge counts only new ones ----
   {
     await ctrl("/reset");
     // TRLC-LINKS: REQ-DSO-220
     const P = await phone("Pixel 7", { label: "stored history", init: () => {
       const row = { id: "time.tdiv", tab: "TIME", label: "Time/div", kind: "number", old: { value: 1e-3, text: "1ms", key: "0.001" }, neu: { value: 5e-4, text: "500us", key: "0.0005" } };
-      localStorage.setItem("sds-remote:history", JSON.stringify([{ id: 1, t: Date.now(), src: "phone" }]));   // an older page's
-      localStorage.setItem("sds-remote:history2", JSON.stringify([{ id: 9, t: Date.now(), src: "scope", rows: [row], undoable: true },
+      localStorage.setItem("sds-remote:changes", JSON.stringify([{ id: 9, t: Date.now(), src: "scope", rows: [row], undoable: true },
         { id: 8, t: Date.now(), src: "phone" }, { id: 7, t: Date.now(), src: "phone", rows: [{ id: "time.tdiv" }], undoable: true }, "junk"]));
-      localStorage.setItem("sds-remote:history2-seen", "9");
+      localStorage.setItem("sds-remote:changes-seen", "9");
     } });
     t.ok(!(await P.visible("#hist-badge")), "stored history: the badge counts no entry as new after a reload");
     await P.tap('[data-tabbar="hist"]');

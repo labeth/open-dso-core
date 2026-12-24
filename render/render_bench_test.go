@@ -24,25 +24,12 @@ func benchRender(b *testing.B, f *sample.Frame, h render.HUD) {
 	sf := render.NewImage565(&render.Metrics800x480)
 	b.ReportAllocs()
 	for range b.N {
-		render.Render(sf, f, h, true)
+		render.Render(sf, f, h)
 	}
 }
 
 // TRLC-LINKS: REQ-DSO-021
 func BenchmarkRenderTrace(b *testing.B) { benchRender(b, rendertest.YTFrame(), rendertest.YTHUD()) }
-
-// TRLC-LINKS: REQ-DSO-211
-func BenchmarkRenderScopeRail(b *testing.B) {
-	v := wsview.View{WS: wsview.Scope, Layout: rendertest.PaneLayout(0), Rail: true, Scope: &wsview.ScopePane{AdjustTag: "Adjust: Level 200mV"}}
-	benchRender(b, rendertest.YTFrame(), rendertest.UIHUD(v))
-}
-
-// TRLC-LINKS: REQ-DSO-212
-func BenchmarkRenderSheet(b *testing.B) {
-	keys := &wsview.Keys{Title: "LEVEL", Top: 30, Items: [5]wsview.Key{{Label: "Down"}, {Label: "Up"}}}
-	v := wsview.View{WS: wsview.Scope, Layout: wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true}, Sheet: rendertest.Sheet(), Keys: keys}
-	benchRender(b, rendertest.YTFrame(), rendertest.UIHUD(v))
-}
 
 // TRLC-LINKS: REQ-DSO-215
 func BenchmarkRenderBusEye(b *testing.B) {
@@ -52,7 +39,7 @@ func BenchmarkRenderBusEye(b *testing.B) {
 		Pane: wsview.Pane{Title: "BUS"}, Grid: grid, Cols: cols, Rows: rows, Max: mx, HasBox: true,
 		Box: [4]int{110, 20, 270, 145}, SampleCol: cols / 2, ThreshRow: rows / 2, TimeLabel: "TIME",
 	}
-	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{MenuW: 30, PlotTop: 136, HideTraces: true, HideBottom: true}, Rail: true, Eye: e}
+	v := wsview.View{WS: wsview.Bus, Layout: wsview.Layout{HideTraces: true}, Eye: e}
 	h := rendertest.UIHUD(v)
 	h.TdivS = 100e-6
 	benchRender(b, rendertest.BusFrame(), h)
@@ -125,18 +112,6 @@ func BenchmarkRenderCursorsMeasure(b *testing.B) {
 	benchRender(b, rendertest.YTFrame(), h)
 }
 
-// TRLC-LINKS: REQ-DSO-217
-func BenchmarkDrawMeasPanel(b *testing.B) {
-	f := rendertest.YTFrame()
-	f.Seq = 7 // measured once, then cached: the panel's own cost
-	h := rendertest.YTHUD()
-	h.MeasItems = []string{"1:pkpk", "1:freq", "1:duty", "1:rise", "2:pkpk", "2:mean", "2:period", "2:ovsh"}
-	sf := render.NewImage565(&render.Metrics800x480)
-	for b.Loop() {
-		render.DrawMeasPanel(sf, render.FullPlot, f, h)
-	}
-}
-
 // TRLC-LINKS: REQ-DSO-021
 func BenchmarkMathCodes(b *testing.B) {
 	c1, c2 := make([]uint8, 20000), make([]uint8, 20000)
@@ -150,17 +125,6 @@ func BenchmarkMathCodes(b *testing.B) {
 			h.MathMode = mode
 			render.MathCodes(c1, c2, h, 25)
 		}
-	}
-}
-
-// TRLC-LINKS: REQ-DSO-273
-func BenchmarkDrawSoundPane(b *testing.B) {
-	s := rendertest.SoundPane("MODULATION", []wsview.Span{{Text: "TREMOLO (AM)", Col: wsview.Amber}, {Text: "depth 30.0%  5.4 dB", Col: wsview.Text}})
-	p := render.PlotOf(&render.Metrics800x480, wsview.Layout{MenuW: 30, PlotTop: 262})
-	sf := render.NewImage565(&render.Metrics800x480)
-	for b.Loop() {
-		render.DrawSoundPane(sf, p, s)
-		render.DrawSoundTrace(sf, p, s)
 	}
 }
 
@@ -223,7 +187,7 @@ func BenchmarkRenderShell(b *testing.B) {
 	sf := render.NewImage565(&render.Metrics800x480)
 	b.ReportAllocs()
 	for b.Loop() {
-		render.Render(sf, s.Frame, s.HUD, true)
+		render.Render(sf, s.Frame, s.HUD)
 	}
 }
 
@@ -239,7 +203,7 @@ func BenchmarkRenderShellSheet(b *testing.B) {
 	sf := render.NewImage565(&render.Metrics800x480)
 	b.ReportAllocs()
 	for b.Loop() {
-		render.Render(sf, s.Frame, s.HUD, true)
+		render.Render(sf, s.Frame, s.HUD)
 	}
 }
 
@@ -255,6 +219,6 @@ func BenchmarkRenderShellBus(b *testing.B) {
 	sf := render.NewImage565(&render.Metrics800x480)
 	b.ReportAllocs()
 	for b.Loop() {
-		render.Render(sf, s.Frame, s.HUD, true)
+		render.Render(sf, s.Frame, s.HUD)
 	}
 }

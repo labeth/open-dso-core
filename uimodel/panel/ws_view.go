@@ -78,12 +78,12 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 		v.Notice = n // the LCD's captures wait while a page streams SOUND
 	}
 	if cf := c.confirmView(s); cf != nil { // a review before a write covers everything
-		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true, Skin: s.skin, Typeface: s.typeface}
+		v.Layout = wsview.Layout{Sheet: true, HideTraces: true, Skin: s.skin, Typeface: s.typeface}
 		v.Confirm = cf
 		return v
 	}
 	if u.open {
-		v.Layout = wsview.Layout{MenuW: 116, Sheet: true, HideTraces: true, HideBottom: true, Shell: true, Skin: s.skin, Typeface: s.typeface}
+		v.Layout = wsview.Layout{Sheet: true, HideTraces: true, Skin: s.skin, Typeface: s.typeface}
 		if sheet {
 			v.Sheet = c.sheetView(s)
 		}
@@ -95,14 +95,12 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 		v.Keys = keyColumn(title, 30, keys, flash)
 		return v
 	}
-	v.Layout = wsview.Layout{MenuW: 30, PlotTop: wsDefs[u.ws].plotTop, Shell: true, Focus: u.focus, Skin: s.skin, Typeface: s.typeface}
+	v.Layout = wsview.Layout{Focus: u.focus, Skin: s.skin, Typeface: s.typeface}
 	listing := u.listing(s.now)
-	v.Rail = !u.wpick && !listing
 	if listing {
-		v.Layout.MenuW = 116
 		v.Keys = keyColumn(wsview.Names[u.ws]+" VIEW", 12, c.viewKeys(s), -1)
 	}
-	if v.Rail && s.now.Before(u.noteUntil) {
+	if !u.wpick && !listing && s.now.Before(u.noteUntil) {
 		v.RailNote = &wsview.Note{WS: u.noteWS, Head: u.noteHead, Text: u.noteText}
 	}
 	switch u.ws {
@@ -111,31 +109,27 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 	case wsview.Bus:
 		switch {
 		case u.wpick:
-			v.Layout.MenuW = 116
 			v.Picker = pickerView(s)
 			v.Keys = keyColumn("PICK BYTES", 12, c.pickKeys(s), flashIndex(s, "wpick"))
 			v.Bus = c.busPane(s) // the strip marks still show
 		case u.busEye:
-			v.Layout.HideTraces, v.Layout.HideBottom = true, true
+			v.Layout.HideTraces = true
 			v.Eye = c.eyePane(s)
 		case u.busStream:
 			v.Bus = c.streamPane(s)
 		case u.busVisual: // no packet list above it: the picture takes the screen
-			v.Layout.HideTraces, v.Layout.PlotTop = true, 0
+			v.Layout.HideTraces = true
 			v.Visual = visualPane(s)
 		default:
 			v.Bus = c.busPane(s)
 		}
 	case wsview.Spectrum:
-		v.Layout.HideViewCaptions, v.Layout.HideBottom = true, true
 		if s.viewMode == viewSound {
-			v.Layout.PlotTop, v.Layout.HideMeas = soundPlotTop, true
 			v.Sound = c.soundPane(s)
 			break
 		}
 		v.Spec = c.specPane(s)
 	case wsview.Measure:
-		v.Layout.HideMeas = true
 		v.Meas = c.measPane(s)
 	case wsview.Compare:
 		v.Cmp = c.cmpPane(s)
@@ -189,7 +183,7 @@ func keyColumn(title string, top int, keys []fkey, flash int) *wsview.Keys {
 func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	u := &s.ui
 	t := sheetTabs[u.tab]
-	sh := &wsview.Sheet{WSName: wsview.Names[u.ws], ThumbView: s.viewMode, FFTCh: s.fftSrc, Trig: c.trigMark(s)}
+	sh := &wsview.Sheet{WSName: wsview.Names[u.ws], ThumbView: s.viewMode, FFTCh: s.fftSrc}
 	order, own := tabOrder(u.ws, s.nch)
 	sh.Tabs = make([]wsview.Tab, 0, len(order))
 	for i, ti := range order {
@@ -335,8 +329,7 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 		sd.Value, sd.Digit = t, i+1
 	}
 	sd.Lines = make([]wsview.Span, 0, 16)
-	sd.Big = len(sd.Value) <= 15
-	if !sd.Big {
+	if len(sd.Value) > 15 {
 		for _, l := range wrapText(sd.Value, nc) {
 			sd.Lines = append(sd.Lines, text(l))
 		}
@@ -366,23 +359,6 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 		for _, l := range wrapText(r.knob, nc) {
 			sd.Lines = append(sd.Lines, text(l))
 		}
-	}
-	switch {
-	case u.edit && u.digits.on:
-		d := digitsNow(s, r)
-		sd.Hints = []wsview.Span{
-			{Text: "EDITING", Col: wsview.Amber},
-			dim("Turn Adjust: " + digitText(s, r, d.at) + " a click"),
-			dim("Push it: the next digit"), dim("F5: done  F1: cancel"),
-		}
-	case u.edit:
-		sd.Hints = []wsview.Span{{Text: "EDITING", Col: wsview.Amber}, dim("Turn Adjust: change"), dim("Push Adjust or F5: done"), dim("F1: cancel  F4: default")}
-	case r.kind == wsview.Action || r.kind == wsview.Slot:
-		sd.Hints = []wsview.Span{dim("F1..F5: run (beside the keys)"), dim("Nothing to edit here"), dim("Adjust: other rows")}
-	case r.kind == wsview.Bytes:
-		sd.Hints = []wsview.Span{dim("F1 edit  F2 from screen"), dim("F3 any byte"), dim("Push Adjust: edit")}
-	default:
-		sd.Hints = []wsview.Span{dim("F1..F5: pick"), dim("Push Adjust: edit"), dim("Position < >: change")}
 	}
 	return sd
 }
@@ -600,7 +576,7 @@ func pickerView(s *sv) *wsview.Picker {
 
 // ---- the panes ----
 
-// scopePane is SCOPE's chrome: the Adjust tag.
+// scopePane is SCOPE's tool line, with what Adjust turns.
 // TRLC-LINKS: REQ-DSO-213
 func (c *Controller) scopePane(s *sv) *wsview.ScopePane {
 	p := &wsview.ScopePane{}
@@ -610,7 +586,6 @@ func (c *Controller) scopePane(s *sv) *wsview.ScopePane {
 	r := adjTarget(s)
 	if r != nil {
 		v := r.valueText(s)
-		p.AdjustTag = cut(join("Adjust: ", r.label, " ", v), 38)
 		p.Hot = s.now.Sub(s.ui.adjT) < 1500*time.Millisecond
 		head[0].Job = join(r.label, " ", v)
 	}

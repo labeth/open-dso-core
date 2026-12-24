@@ -50,19 +50,18 @@ func viewName(v int) string {
 
 // wsDef is a workspace's fixed layout.
 type wsDef struct {
-	tabs    []string // its own sheet tabs, first in its sheet
-	plotTop int      // first plot row below its pane (0: no pane)
-	view    int      // the view it starts on
-	cycle   string   // what its key again cycles (rail label)
+	tabs  []string // its own sheet tabs, first in its sheet
+	view  int      // the view it starts on
+	cycle string   // what its key again cycles (rail label)
 }
 
 // wsDefs are the five workspaces (REQ-DSO-211).
 var wsDefs = [wsview.Count]wsDef{
-	{tabs: []string{tabIDTrig, "ch1", "ch2", "ch3", "ch4", tabIDTime, "acq"}, plotTop: 0, view: viewYT, cycle: "Y-T / X-Y"},
-	{tabs: []string{"bus", tabIDTrig, tabIDTime}, plotTop: 136, view: viewYT, cycle: viewsAgain},
-	{tabs: []string{tabIDView, "snd", "acq", tabIDTime}, plotTop: 150, view: viewFFT, cycle: viewsAgain},
-	{tabs: []string{tabIDMeas, "curs", "acq"}, plotTop: 142, view: viewYT, cycle: "statistics / all values"},
-	{tabs: []string{"cmp", "ch1", "ch2", "ch3", "ch4"}, plotTop: 104, view: viewYT, cycle: "stack a master"},
+	{tabs: []string{tabIDTrig, "ch1", "ch2", "ch3", "ch4", tabIDTime, "acq"}, view: viewYT, cycle: "Y-T / X-Y"},
+	{tabs: []string{"bus", tabIDTrig, tabIDTime}, view: viewYT, cycle: viewsAgain},
+	{tabs: []string{tabIDView, "snd", "acq", tabIDTime}, view: viewFFT, cycle: viewsAgain},
+	{tabs: []string{tabIDMeas, "curs", "acq"}, view: viewYT, cycle: "statistics / all values"},
+	{tabs: []string{"cmp", "ch1", "ch2", "ch3", "ch4"}, view: viewYT, cycle: "stack a master"},
 }
 
 // wsKeys name the F-key of each workspace.

@@ -75,7 +75,7 @@ func (w *sweeper) check(state string, f *sample.Frame, hud render.HUD) []render.
 	if w.also != nil { // compared with another picture: both as a first one, nothing held
 		render.ResetShellHold()
 	}
-	runs := render.RecordTexts(w.sf, func() { render.Render(w.sf, f, hud, true) })
+	runs := render.RecordTexts(w.sf, func() { render.Render(w.sf, f, hud) })
 	if w.also != nil {
 		w.also(state, f, hud, runs)
 	}

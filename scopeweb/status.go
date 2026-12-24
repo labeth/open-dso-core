@@ -14,8 +14,8 @@ import (
 	"github.com/labeth/open-dso-core/webserver"
 )
 
-// The status document's v2 keys (WEB-API-DESIGN §2.4), beside the flat
-// fields the page has always read.
+// The status document's grouped keys (WEB-API-DESIGN §2.4), beside the flat
+// fields the page reads.
 
 // RunStatus is the acquisition's run state.
 type RunStatus struct {
@@ -98,7 +98,7 @@ func (m *fpsMeter) sample(seq uint64, now time.Time) float64 {
 }
 
 // status is the shared status document: the flat fields the page reads
-// (channel by number: vdiv1, probe3, …) and the v2 keys.
+// (channel by number: vdiv1, probe3, …) and the grouped keys.
 // TRLC-LINKS: REQ-DSO-164
 func (s *Scope) status() any {
 	st := s.state()
@@ -275,7 +275,7 @@ func sweepName(s hal.Sweep) string {
 	return "auto"
 }
 
-// acqModeNumber is state st's mode as v1's acq_mode numbers it
+// acqModeNumber is state st's mode as the page's acq_mode numbers it
 // (acqModes; 4 is precision, high resolution from the precision words).
 // TRLC-LINKS: REQ-DSO-164
 func acqModeNumber(st instrument.State) int {

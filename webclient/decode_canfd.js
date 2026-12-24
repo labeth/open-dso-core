@@ -120,8 +120,8 @@ function canReadField(r, nbits) {
 // canInferSPB — deterministic cluster walk (mirrors decode_canfd.go's
 // inferCANspb, which mirrors inferUARTspb): a low-transition payload (0x33/
 // 0xCC patterns) can leave ONE single-bit gap in a sea of 2-bit ones, and
-// the old blind low-percentile seeded on the 2-bit cluster and halved the
-// rate (found by the sigrok oracle). Each ascending gap cluster is tried as
+// a blind low percentile seeds on the 2-bit cluster and halves the rate
+// (the sigrok oracle has such captures). Each ascending gap cluster is tried as
 // the 1-bit hypothesis, refined by re-centered mean, validated by the
 // fraction of gaps explained as integer bit multiples; ties go to the larger
 // period. Gaps beyond ~16 candidate bits are idle spacing, not evidence.

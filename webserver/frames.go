@@ -11,8 +11,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
 // screenCols is the frame's column count when a page names none.
@@ -33,16 +31,6 @@ var (
 	hdrNoStore     = []string{"no-store"}
 )
 
-// V2Only is optional on Frames (with FramesV2): frames that wire v1 cannot
-// carry (more than two channels, words wider than 8 bits). Every frame
-// request is served in wire v2, whose magic tells a client which wire it
-// reads, and caps list frame wire 2 only. A refusal would not do: the page
-// asks its first frames before it has read caps, and a 409 on frame.bin is
-// how the page learns that another page took the scope over.
-type V2Only interface {
-	V2Only()
-}
-
 // frameParams holds the query parameters parsed once per /api/frame.bin request.
 type frameParams struct {
 	epoch  string
@@ -54,11 +42,10 @@ type frameParams struct {
 	end    bool
 	full   bool
 	raw    bool
-	v2     bool
 }
 
 // frameKeys are the query's keys.
-var frameKeys = [...]string{"since", "cols", "full", "waitms", "epoch", "view", "v", "raw", "lease", "end"}
+var frameKeys = [...]string{"since", "cols", "full", "waitms", "epoch", "view", "raw", "lease", "end"}
 
 // parseFrameParams reads the /api/frame.bin query in one pass, by net/url's
 // rules (the first of a repeated key counts, a pair with a bad escape or a
@@ -109,8 +96,6 @@ func parseFrameParams(rawQuery string) frameParams {
 			}
 		case "raw":
 			p.raw = v == "1"
-		case "v":
-			p.v2 = v == "2"
 		}
 	}
 	p.cols = min(max(p.cols, 64), 4096)
@@ -147,25 +132,13 @@ func encodeFrameQuiet(dst []byte, fr Frames, p frameParams) []byte {
 		q.QuietRLock()
 		defer q.QuietRUnlock()
 	}
-	if v2, ok := wantV2(fr, p.v2); ok {
-		return appendEncodeV2(dst, v2, FrameQueryV2{FrameQuery: FrameQuery{Since: p.since, Cols: p.cols, Full: p.full}, Raw: p.raw})
-	}
-	if p.raw {
-		raw := fr.RawFrame(p.since)
-		dst = wire.AppendRawFrame(dst, raw)
-		raw.Header.Release()
-		return dst
-	}
-	rep := fr.Frame(FrameQuery{Since: p.since, Cols: p.cols, Full: p.full})
-	dst = wire.AppendBinFrame(dst, rep)
-	rep.Release()
-	return dst
+	return appendFrame(dst, fr, FrameQuery{Since: p.since, Cols: p.cols, Full: p.full, Raw: p.raw})
 }
 
 // hFrameBin is the long-poll binary frame endpoint: a small JSON header and
-// the raw code payload (wire.AppendBinFrame / wire.AppendFrame2) — about 1 ms
-// on a scope's ARM against 50-150 ms of reflective JSON over int16 arrays,
-// which capped the browser at a few fps. With since= and waitms= the request
+// the stored code words (wire.AppendFrame) — about 1 ms on a scope's ARM,
+// where reflective JSON over the samples takes 50-150 ms and would cap the
+// browser at a few fps. With since= and waitms= the request
 // parks (no locks held) until the scope publishes a newer frame, so delivery
 // latency is one response write and the client needs no poll timer:
 // request-when-ready IS the backpressure, and a slow client simply skips to

@@ -82,18 +82,6 @@ func drawFFT(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	if sp := hud.UI.Spec; sp != nil && !sp.Bode {
 		drawSpecMarker(sf, p, sp, fLo, fHi)
 	}
-	if hud.UI.Layout.HideViewCaptions {
-		return
-	}
-	// The labels go on a backing, so no spectrum runs through them (tall
-	// low-frequency peaks garble the labels and the span otherwise).
-	labels = append(labels, label{fmtFreq(fLo) + ".." + fmtFreq(fHi), colDim})
-	row := p.y0 + 10
-	for _, l := range labels {
-		fillRect(sf, 8, row-2, TextWidth(l.s, 1)+4, 11, colBG)
-		DrawText(sf, 10, row, l.s, l.c, 1)
-		row += 12
-	}
 }
 
 // drawSpecMarker draws SPECTRUM's marker in the FFT plot: a dotted amber
@@ -161,43 +149,6 @@ func vdashPx[P pixel](px []P, s, w, h, x, y0, y1 int, c P) {
 	col := px[y0*s+x : y1*s+x+1]
 	for o := 0; o < len(col); o += step {
 		col[o] = c
-	}
-}
-
-// hdash draws a dotted horizontal line (every other pixel).
-// TRLC-LINKS: REQ-DSO-021
-func hdash(sf Canvas, x0, x1, y int, c Color) {
-	switch m := sf.(type) {
-	case *Image565:
-		hdashPx(m.pix, m.s, m.w, m.h, x0, x1, y, pack565(c))
-	case *Image32:
-		hdashPx(m.pix, m.s, m.w, m.h, x0, x1, y, m.native(c))
-	default:
-		for x := x0; x <= x1; x += 2 {
-			sf.SetPixel(x, y, c)
-		}
-	}
-}
-
-// hdashPx draws every other pixel of row y from x0 to x1 inclusive onto a w×h
-// pixel page (rows s apart), preserving x0's parity when clipped.
-// TRLC-LINKS: REQ-DSO-021
-func hdashPx[P pixel](px []P, s, w, h, x0, x1, y int, c P) {
-	if y < 0 || y >= h || x0 > x1 {
-		return
-	}
-	if x0 < 0 {
-		x0 &= 1
-	}
-	if x1 >= w {
-		x1 = w - 1
-	}
-	if x0 > x1 {
-		return
-	}
-	row := px[y*s+x0 : y*s+x1+1]
-	for i := 0; i < len(row); i += 2 {
-		row[i] = c
 	}
 }
 

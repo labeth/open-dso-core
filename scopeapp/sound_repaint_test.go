@@ -45,7 +45,7 @@ func TestSoundViewRepaintsOnlyOnChange(t *testing.T) {
 func TestRenderSigSeesUIChanges(t *testing.T) {
 	view := func(typ string) wsview.View {
 		return wsview.View{
-			Layout: wsview.Layout{MenuW: 116, Sheet: true},
+			Layout: wsview.Layout{Sheet: true},
 			Sheet: &wsview.Sheet{
 				WSName: "SCOPE", Rows: []wsview.Row{{
 					Kind: wsview.Enum, Label: "Type",

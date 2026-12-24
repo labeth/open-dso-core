@@ -136,7 +136,7 @@ func TestRenderFuzzNoPanic(t *testing.T) {
 					t.Fatalf("iteration %d panicked: %v (frame=%+v)", i, r, f)
 				}
 			}()
-			Render(sf, f, hud, rng.Intn(2) == 0, persist)
+			Render(sf, f, hud, persist)
 		}()
 	}
 }

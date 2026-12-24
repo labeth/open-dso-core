@@ -21,12 +21,8 @@ import (
 // TRLC-LINKS: REQ-DSO-021
 func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	valid := frameValid(f)
-	captions := !hud.UI.Layout.HideViewCaptions
 	xa, ya := hud.chanPair(hud.XYCh)
 	if len(f.Codes8(ya)) < valid || len(f.Codes8(xa)) < valid {
-		if captions {
-			DrawText(sf, 10, p.y0+10, "X-Y needs CH"+itoa(max(xa, ya)+1), colDim, 1)
-		}
 		return
 	}
 	c1, c2 := f.Codes8(xa)[:valid], f.Codes8(ya)[:valid]
@@ -48,9 +44,6 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 			drawLine(sf, px, py, x, y, colMath)
 		}
 		px, py = x, y
-	}
-	if captions {
-		DrawText(sf, 10, p.y0+10, "X:"+chanName(xa)+"  Y:"+chanName(ya), colDim, 1)
 	}
 }
 
@@ -619,26 +612,6 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 			}
 		}
 	}
-}
-
-// drawMaskHUD paints the mask pass/fail meter (top edge, under the liveness
-// strip) whenever mask testing or the zone trigger is on, plus the panel's
-// build/status line.
-// TRLC-LINKS: REQ-DSO-021
-func drawMaskHUD(sf Canvas, hud HUD) {
-	line, col := maskLine(hud)
-	if line == "" {
-		return
-	}
-	// Second row, right-aligned under the address: on the top row a status
-	// over ~30 characters runs into the device URL. Under a
-	// workspace pane it sits at the top of the plot instead.
-	y := 14
-	if t := hud.UI.Layout.PlotTop; t > 0 {
-		y = t + 14
-	}
-	sm := metricsOf(sf)
-	DrawTextRight(sf, min(sm.StatusSlotX, plotOf(sm, hud.UI.Layout).w-4), y, line, col, 1)
 }
 
 // maskLine is the mask test's and the zones' status and its colour, "" when

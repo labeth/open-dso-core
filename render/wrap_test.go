@@ -50,8 +50,8 @@ func TestAValueAndItsUnitStayTogether(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-311
 func TestNoPlotNumberIsANegativeZero(t *testing.T) {
 	for _, v := range []float64{-0.0004, -0.04, -1e-14} {
-		for _, s := range []string{string(appendNum(nil, v, 1)), centsText(v), g3(v * 0), si3(v * 0), siScale(v*0, voltUnits)} {
-			if strings.HasPrefix(s, "-0") && strings.Trim(s, "-0. c") == "" || strings.HasPrefix(s, "−") {
+		for _, s := range []string{string(appendNum(nil, v, 1)), g3(v * 0), si3(v * 0), siScale(v*0, voltUnits)} {
+			if strings.HasPrefix(s, "-0") && strings.Trim(s, "-0.") == "" || strings.HasPrefix(s, "−") {
 				t.Errorf("%g is written %q", v, s)
 			}
 		}

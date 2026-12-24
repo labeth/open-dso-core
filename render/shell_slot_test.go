@@ -22,8 +22,8 @@ func TestLoadingInTheFocusView(t *testing.T) {
 	idle, sf, full := render.NewImage565(&render.Metrics800x480), render.NewImage565(&render.Metrics800x480), render.NewImage565(&render.Metrics800x480)
 	for _, pct := range []float64{-1, 0, 42, 100, 150} {
 		h.Busy = ""
-		render.Render(idle, f, h, true)
-		render.Render(sf, f, h, true)
+		render.Render(idle, f, h)
+		render.Render(sf, f, h)
 		busy := render.HUD{Busy: "READ", BusyPct: pct, BusyPhase: 2, URL: h.URL} // as the display loop calls it
 		render.RedrawStatusSlot(sf, busy)
 		changed := 0
@@ -41,7 +41,7 @@ func TestLoadingInTheFocusView(t *testing.T) {
 			t.Errorf("%g%%: no loading indicator", pct)
 		}
 		h.Busy, h.BusyPct, h.BusyPhase = "READ", pct, 2
-		render.Render(full, f, h, true)
+		render.Render(full, f, h)
 		if !slices.Equal(full.Pix, sf.Pix) {
 			t.Errorf("%g%%: the indicator alone and the whole picture differ", pct)
 		}

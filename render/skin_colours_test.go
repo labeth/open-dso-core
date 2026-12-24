@@ -178,7 +178,7 @@ func TestPersistenceFadesToTheGround(t *testing.T) {
 					}
 					return best
 				}
-				p := plotOf(m800, hud.UI.Layout)
+				p := fullPlot
 				drawTraces(sf, p, f, hud, layer)
 				fresh := at()
 				if dist(fresh) < dist(chanColor(0))*9/10 {
@@ -205,7 +205,7 @@ func TestSaverIsBlackInEverySkin(t *testing.T) {
 	for i, sk := range design.Skins {
 		sf := NewImage565(m800)
 		hud := HUD{Running: true, TdivS: 1e-3}
-		hud.UI.Layout.Shell, hud.UI.Layout.Skin = true, i
+		hud.UI.Layout.Skin = i
 		DrawSaver(sf, nil, hud, 0)
 		seen := map[Color]int{}
 		for y := range m800.H {

@@ -109,19 +109,8 @@ type Fact struct {
 
 // Layout tells the renderer how the screen is divided.
 type Layout struct {
-	MenuW            int  // right column: 30 = the pictogram rail, 116 = a menu's F-key column
-	PlotTop          int  // first plot row (0 = full height)
-	HideTraces       bool // the plot shows no live traces (sheet, eye diagram)
-	HideBottom       bool // no bottom Vpp/f readouts
-	HideMeas         bool // no MEAS boxes (the MEASURE pane shows them)
-	HideViewCaptions bool // the analysis views' captions are in the pane
-	Sheet            bool // a full-screen settings sheet is open
-	// Shell is the instrument frame of open-dso/docs/ux (design-system.md,
-	// "Native 800 × 480 Non-Touch LCD"): a head and a foot, the 30 px rail
-	// (92 px of choices under a sheet), a sub-bar, the workspace's data pane,
-	// the plot inside its axis margins, the Scope navigator and the tool row.
-	// MenuW and PlotTop are then the renderer's own.
-	Shell bool
+	HideTraces bool // the plot shows no live traces (sheet, eye diagram)
+	Sheet      bool // a full-screen settings sheet is open
 	// HD is the touch layout with a drawer beside the plot (uimodel/touchui):
 	// a scope with a touch screen and no F-keys. The picture is that layout's
 	// own (render.HD), not Render's.
@@ -170,7 +159,6 @@ type Pane struct {
 type View struct {
 	WS       WS
 	Layout   Layout
-	Rail     bool  // draw the pictogram rail (workspace mode)
 	RailNote *Note // nil when none is showing
 	Single   bool  // the stopped record is a Single's
 	Notice   string
@@ -208,12 +196,11 @@ type VisualPane struct {
 	Pane // its tool line and "F2 again" (the LCD draws the picture alone)
 }
 
-// ScopePane is SCOPE's chrome: its name in the top bar and the Adjust tag;
-// under the instrument frame its tool row (Pane.Tool, Pane.Again).
+// ScopePane is SCOPE's chrome: its name and its tool row
+// (Pane.Tool, Pane.Again).
 type ScopePane struct {
 	Pane
-	AdjustTag string // "Adjust: Holdoff 2.00 ms"; "" when Adjust has no target
-	Hot       bool   // just turned: draw it amber
+	Hot bool // just turned: draw it amber
 }
 
 // PacketMark is a decoded packet of the frame on screen, for the strip.
@@ -511,10 +498,8 @@ type Side struct {
 	Title string // sub-mode title (match editor, picker); "" for a row
 	Label string
 	Value string
-	Digit int  // 1 + the byte of Value that is the digit Adjust turns, as Row.Digit; 0: none
-	Big   bool // the value fits at scale 2
+	Digit int // 1 + the byte of Value that is the digit Adjust turns, as Row.Digit; 0: none
 	Lines []Span
-	Hints []Span
 }
 
 // Sub is a sub-mode box under the Match bytes row: the sheet's byte picker.
@@ -524,18 +509,6 @@ type Sub struct {
 	Cur   int
 	Count int // the bytes picked, from Cur on: what F5 triggers on
 	Lines []Span
-}
-
-// TrigMark is the trigger for the sheet's small picture of the signal, whose
-// channel may be off.
-type TrigMark struct {
-	Ch       int     // the source (0 = C1)
-	HasLevel bool    // the running type triggers at Level (Edge): draw the line
-	LevelDiv float64 // divisions above the centre, on the source's scale and offset
-	Level    string  // "1.65 V", at the probe tip
-	PosFrac  float64 // the trigger's place across the screen, 0..1
-	Row      bool    // the highlighted row changes the level: draw the line and its value strong
-	PosRow   bool    // the highlighted row changes the place
 }
 
 // Sheet is a full-screen settings sheet.
@@ -550,7 +523,6 @@ type Sheet struct {
 	Sub       *Sub
 	ThumbView int // the mini view: 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram
 	FFTCh     int
-	Trig      *TrigMark // the trigger in the small picture (nil: no front end)
 }
 
 // ConfirmRow is one line of a review: what the write touches.
@@ -561,8 +533,7 @@ type ConfirmRow struct {
 
 // Confirm is a review before a write that cannot be undone (a reference
 // replaced, a setup overwritten): the resource and the consequence, Cancel
-// on F1 and the labelled action on F5 (implementation.md, Compatibility
-// decisions). Keys holds the F-keys' labels; the panel ignores the action
+// on F1 and the labelled action on F5. Keys holds the F-keys' labels; the panel ignores the action
 // until its key has been released since the review opened.
 type Confirm struct {
 	WSName string // the head's name

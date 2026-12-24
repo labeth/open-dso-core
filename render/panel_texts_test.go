@@ -162,7 +162,7 @@ func TestPanelShots(t *testing.T) {
 		}
 		sf := render.NewImage565(&render.Metrics800x480)
 		s.hud.UI.Layout.Skin, s.hud.UI.Layout.Typeface = design.SkinIndex(*shellSkin), design.TypefaceIndex(*shellFace)
-		render.Render(sf, s.f, s.hud, true)
+		render.Render(sf, s.f, s.hud)
 		name := strings.Map(func(r rune) rune {
 			if r == ' ' || r == ',' || r == '/' {
 				return '_'

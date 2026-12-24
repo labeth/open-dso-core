@@ -1,118 +1,151 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
-// Node tests for binframe.js — golden byte fixtures built to the wire layout
-// documented in web.go (encodeBinFrame). Run by binframe_node_test.go.
+// Node tests for binframe.js. With no argument it checks hand-built
+// messages; with a directory it decodes every *.bin there (frames the Go
+// encoder wrote) and prints one JSON line per file for the Go side to
+// compare: wire.TestFrameNodeRoundTrip.
 "use strict";
-const { decodeBinFrame, BIN_MAGIC } = require("./binframe.js");
+const fs = require("fs");
+const path = require("path");
+const { decodeFrame, frameDisplay, decodeFrameReply } = require("./binframe.js");
+
+// summary is a decoded frame as plain JSON: typed arrays as {type, v}.
+// TRLC-LINKS: REQ-DSO-163
+function summary(f) {
+  if (f === null || f === undefined) return null;
+  const out = {};
+  for (const k of Object.keys(f).sort()) {
+    const v = f[k];
+    if (ArrayBuffer.isView(v)) out[k] = { type: v.constructor.name, v: Array.from(v) };
+    else if (k === "traces") out[k] = v.map(summary);
+    else out[k] = v;
+  }
+  return out;
+}
+
+if (process.argv[2]) {
+  const dir = process.argv[2];
+  for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".bin")).sort()) {
+    const b = fs.readFileSync(path.join(dir, name));
+    const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    console.log(JSON.stringify({ name, frame: summary(decodeFrameReply(buf)) }));
+  }
+  process.exit(0);
+}
 
 let fails = 0;
 // TRLC-LINKS: REQ-DSO-163
 function check(name, ok) {
-  if (!ok) {
-    console.log("FAIL " + name);
-    fails++;
-  } else {
-    console.log("ok   " + name);
-  }
+  if (!ok) { console.log("FAIL " + name); fails++; } else console.log("ok   " + name);
 }
 
+// msg builds a message: header (segs are placed here), padded payload.
 // TRLC-LINKS: REQ-DSO-163
-function msg(flags, hdrObj, payload) {
-  const hdr = new TextEncoder().encode(JSON.stringify(hdrObj));
-  const buf = new Uint8Array(8 + hdr.length + payload.length);
-  buf[0] = BIN_MAGIC;
-  buf[1] = flags;
-  new DataView(buf.buffer).setUint32(4, hdr.length, true);
-  buf.set(hdr, 8);
-  buf.set(payload, 8 + hdr.length);
-  return buf.buffer;
+function msg(header, segs) {
+  let at = 0;
+  header.segs = segs.map((s) => {
+    const size = s.storage === "u16" ? 2 : 1, seg = { ch: s.ch, role: s.role, storage: s.storage, n: s.words.length, at };
+    at = (at + s.words.length * size + 7) & ~7;
+    return seg;
+  });
+  const hj = new TextEncoder().encode(JSON.stringify(header));
+  const start = (8 + hj.length + 7) & ~7;
+  const buf = new ArrayBuffer(start + at);
+  const u8 = new Uint8Array(buf);
+  u8.set([0x44, 0x53, 0x46, 0x32]);
+  new DataView(buf).setUint32(4, hj.length, true);
+  u8.set(hj, 8);
+  segs.forEach((s, i) => {
+    const o = start + header.segs[i].at;
+    if (s.storage === "u16") new Uint16Array(buf, o, s.words.length).set(s.words);
+    else u8.set(s.words, o);
+  });
+  return buf;
 }
 
-// native: 4 cols, no margins.
+const fmt8 = { bits: 8, storage: "u8", shift: 0, frac: 0, mid: 128, min: 0, max: 255 };
+// TRLC-LINKS: REQ-DSO-163
+const sc8 = (vpc, off) => ({ zero: 128, per_code_v: vpc, off_v: off, codes_per_div: 25 });
+
+// A two-channel 8-bit frame at 25 codes a division reads word for word.
 {
-  const f = decodeBinFrame(msg(0, { seq: 5, cols: 4, vpc1: 1 / 32 }, new Uint8Array([1, 2, 3, 4, 9, 8, 7, 6])));
-  check("native decodes", f && f.seq === 5);
-  check("native c1", f && f.c1 instanceof Int16Array && [...f.c1].join() === "1,2,3,4");
-  check("native c2", f && [...f.c2].join() === "9,8,7,6");
+  const c1 = [100, 128, 156, 200], c2 = [10, 20, 30, 40];
+  const f = decodeFrameReply(msg({
+    seq: 5, cols: 4, edge_x: 2, trigger_at: 2,
+    traces: [{ ch: 0, fmt: fmt8, scale: sc8(0.04, 0.1) }, { ch: 1, fmt: fmt8, scale: sc8(0.02, 0) }],
+  }, [{ ch: 0, role: "codes", storage: "u8", words: c1 }, { ch: 1, role: "codes", storage: "u8", words: c2 }]));
+  check("8-bit decodes", !!f && f.seq === 5 && f.cols === 4 && f.edge_x === 2 && !f.is_env && !f.peak_detect);
+  check("8-bit words", f && f.c1 instanceof Int16Array && [...f.c1].join() === c1.join() && [...f.c2].join() === c2.join());
+  check("8-bit scales", f && Math.abs(f.vpc1 - 0.04) < 1e-15 && Math.abs(f.vpc2 - 0.02) < 1e-15 && f.off1_v === 0.1 && f.off2_v === 0);
 }
 
-// deep: 8 cols, head 2, tail 1 → body 5 per channel, margins refilled as -1.
+// Margins come back as -1.
 {
-  const pay = new Uint8Array([10, 11, 12, 13, 14, 20, 21, 22, 23, 24]);
-  const f = decodeBinFrame(msg(4, { seq: 6, cols: 8, depth: 8, head: 2, tail: 1 }, pay));
-  check("deep decodes", !!f);
-  check("deep c1 margins", f && [...f.c1].join() === "-1,-1,10,11,12,13,14,-1");
-  check("deep c2 margins", f && [...f.c2].join() === "-1,-1,20,21,22,23,24,-1");
+  const f = decodeFrameReply(msg({ seq: 6, cols: 6, depth: 6, traces: [{ ch: 0, fmt: fmt8, scale: sc8(0.04, 0), head: 2, tail: 1 }] },
+    [{ ch: 0, role: "codes", storage: "u8", words: [7, 8, 9] }]));
+  check("margins", f && [...f.c1].join() === "-1,-1,7,8,9,-1" && f.c2 === undefined);
 }
 
-// empty: all margin, zero payload.
+// Four channels of 12-bit codes left-aligned in u16 about 0x8000, 7680 a
+// division: display units 128 + (w − 0x8000)/7680·25, nothing rounded.
+const fmt12 = { bits: 12, storage: "u16", shift: 4, frac: 0, mid: 0x8000, min: 0x0800, max: 0xf7f0 };
+// TRLC-LINKS: REQ-DSO-163
+const sc12 = (vdiv, off) => ({ zero: 0x8000, per_code_v: vdiv / 7680, off_v: off, codes_per_div: 7680 });
 {
-  const f = decodeBinFrame(msg(8, { seq: 7, cols: 4, head: 4, tail: 0 }, new Uint8Array(0)));
-  check("empty all -1", f && [...f.c1].join() === "-1,-1,-1,-1");
+  const w = [0x8000, 0x8000 + 16, 0x8000 + 7680, 0x8000 - 3 * 7680];
+  const traces = [0, 1, 2, 3].map((ch) => ({ ch, fmt: fmt12, scale: sc12(0.5 * (ch + 1), 0.01 * ch), meas: { vpp: ch } }));
+  const f = decodeFrameReply(msg({ seq: 7, cols: 4, content: "raw-full-rate", traces }, [0, 1, 2, 3].map((ch) => ({ ch, role: "codes", storage: "u16", words: w }))));
+  check("12-bit decodes 4 channels", f && f.c1 && f.c2 && f.c3 && f.c4 && f.c4 instanceof Float32Array);
+  check("12-bit display units", f && Math.abs(f.c3[0] - 128) < 1e-9 && Math.abs(f.c3[1] - (128 + 16 * 25 / 7680)) < 1e-4 && f.c3[2] === 153 && f.c3[3] === 53);
+  check("12-bit volts per unit", f && Math.abs(f.vpc4 - 2 / 25) < 1e-15 && Math.abs((f.c4[2] - 128) * f.vpc4 - 2) < 1e-6);
+  check("12-bit offsets and meas", f && f.off3_v === 0.02 && f.m4.vpp === 3 && f.full_rate === true);
+  const raw = decodeFrame(msg({ seq: 7, cols: 4, traces }, [{ ch: 2, role: "codes", storage: "u16", words: w }]));
+  check("words viewed in place", raw && raw.traces[2].codes instanceof Uint16Array && raw.traces[2].codes[1] === 0x8010);
 }
 
-// env: 4 segments of cols bytes.
+// Peak pairs in time order are samples; an envelope is a min and a max a
+// column, and a raw record of one says so by its flag.
 {
-  const pay = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-  const f = decodeBinFrame(msg(2, { seq: 8, cols: 2, is_env: true }, pay));
-  check("env decodes", f && [...f.e1min].join() === "1,2" && [...f.e1max].join() === "3,4" &&
-    [...f.e2min].join() === "5,6" && [...f.e2max].join() === "7,8");
-  check("env typed", f && f.e2max instanceof Int16Array);
+  const traces = [{ ch: 0, fmt: fmt8, scale: sc8(0.04, 0) }], codes = [{ ch: 0, role: "codes", storage: "u8", words: [1, 9] }];
+  const live = decodeFrameReply(msg({ seq: 8, cols: 2, content: "peak-pairs", flags: ["ordered"], traces }, codes));
+  check("ordered pairs are no envelope", live && live.peak_detect && live.ordered && !live.is_env && live.c1[1] === 9);
+  const rec = decodeFrameReply(msg({ seq: 8, cols: 2, content: "peak-pairs", flags: ["envelope"], traces }, codes));
+  check("an envelope's record", rec && rec.is_env && rec.c1.length === 2);
 }
 
-// unchanged: no payload allowed.
+// Peak pairs and a view window.
 {
-  const f = decodeBinFrame(msg(1, { seq: 9, unchanged: true }, new Uint8Array(0)));
-  check("unchanged passes through", f && f.unchanged === true && f.seq === 9);
-  const bad = decodeBinFrame(msg(1, { seq: 9, unchanged: true }, new Uint8Array(3)));
-  check("unchanged rejects stray payload", bad === null);
+  const f = decodeFrameReply(msg({ seq: 8, cols: 2, content: "peak-pairs", flags: ["ordered"], view_n: 3, traces: [{ ch: 1, fmt: fmt8, scale: sc8(0.04, 0) }] },
+    [{ ch: 1, role: "min", storage: "u8", words: [1, 2] }, { ch: 1, role: "max", storage: "u8", words: [3, 4] }, { ch: 1, role: "view", storage: "u8", words: [5, 6, 7] }]));
+  check("peak pairs", f && f.is_env && f.peak_detect && f.ordered && [...f.e2min].join() === "1,2" && [...f.e2max].join() === "3,4");
+  check("view window", f && [...f.vc2].join() === "5,6,7" && f.e1min === undefined);
 }
 
-// protocol failures → null, never garbage.
+// Precision words (u16, frac 8) read in display units, their fraction kept.
 {
-  const good = msg(0, { seq: 5, cols: 4 }, new Uint8Array(8));
-  const badMagic = new Uint8Array(good.slice(0));
-  badMagic[0] = 0x00;
-  check("bad magic", decodeBinFrame(badMagic.buffer) === null);
-  check("truncated", decodeBinFrame(good.slice(0, 6)) === null);
-  check("short payload", decodeBinFrame(msg(0, { seq: 5, cols: 4 }, new Uint8Array(7))) === null);
-  check("margins exceed cols", decodeBinFrame(msg(4, { seq: 5, cols: 4, head: 3, tail: 2 }, new Uint8Array(0))) === null);
-  check("env payload mismatch", decodeBinFrame(msg(2, { seq: 5, cols: 4, is_env: true }, new Uint8Array(15))) === null);
-  const hdrOverrun = new Uint8Array(12);
-  hdrOverrun[0] = BIN_MAGIC;
-  new DataView(hdrOverrun.buffer).setUint32(4, 4096, true);
-  check("header overrun", decodeBinFrame(hdrOverrun.buffer) === null);
-  check("bad header json", decodeBinFrame(msg(0, "not-an-object", new Uint8Array(0))) === null);
-  check("missing seq", decodeBinFrame(msg(0, { cols: 4 }, new Uint8Array(8))) === null);
+  const q = [128 << 8, (129 << 8) + 64];
+  const fmtq = { bits: 8, storage: "u16", shift: 0, frac: 8, mid: 128 << 8, min: 0, max: 255 << 8 };
+  const f = decodeFrameReply(msg({ seq: 9, cols: 2, traces: [{ ch: 0, fmt: fmtq, scale: { zero: 32768, per_code_v: 0.04 / 256, off_v: 0, codes_per_div: 6400 } }] },
+    [{ ch: 0, role: "codes", storage: "u16", words: q }]));
+  check("precision", f && f.c1 instanceof Float32Array && f.c1[0] === 128 && f.c1[1] === 129.25 && f.fraction_bits === 8 && Math.abs(f.vpc1 - 0.04) < 1e-15);
 }
 
-// fresh allocations: two decodes of the same bytes share nothing.
+// Unchanged and protocol failures.
 {
-  const bytes = msg(0, { seq: 5, cols: 2 }, new Uint8Array([1, 2, 3, 4]));
-  const a = decodeBinFrame(bytes.slice(0)), b = decodeBinFrame(bytes.slice(0));
-  a.c1[0] = 99;
-  check("no shared buffers", b.c1[0] === 1);
+  const u = decodeFrameReply(msg({ seq: 10, unchanged: true }, []));
+  check("unchanged", u && u.unchanged && u.seq === 10);
+  const good = msg({ seq: 11, cols: 2, traces: [{ ch: 0, fmt: fmt8, scale: sc8(0.04, 0) }] }, [{ ch: 0, role: "codes", storage: "u8", words: [1, 2] }]);
+  check("good", decodeFrameReply(good) !== null);
+  check("truncated", decodeFrameReply(good.slice(0, good.byteLength - 8)) === null);
+  const bad = new Uint8Array(good.slice(0)); bad[3] = 0x33;
+  check("bad magic", decodeFrame(bad.buffer) === null);
+  check("storage mismatch", decodeFrameReply(msg({ seq: 12, cols: 2, traces: [{ ch: 0, fmt: fmt8, scale: sc8(0.04, 0) }] },
+    [{ ch: 0, role: "codes", storage: "u16", words: [1, 2] }])) === null);
+  check("segment of no trace", decodeFrameReply(msg({ seq: 12, cols: 2, traces: [] }, [{ ch: 3, role: "codes", storage: "u8", words: [1, 2] }])) === null);
+  check("columns disagree", decodeFrameReply(msg({ seq: 12, cols: 5, traces: [{ ch: 0, fmt: fmt8, scale: sc8(0.04, 0) }] },
+    [{ ch: 0, role: "codes", storage: "u8", words: [1, 2] }])) === null);
+  check("no scale", decodeFrameReply(msg({ seq: 12, cols: 2, traces: [{ ch: 0, fmt: fmt8 }] }, [])) === null);
+  check("display of null", frameDisplay(null) === null);
 }
 
-
-// raw flag (0x10) forces the c1/c2 layout even when is_env is set — a band
-// change to envelope mid-capture must decode (and be refused by the stacker),
-// not fail decode and spin the raw loop.
-{
-  const pay = new Uint8Array([1, 2, 3, 4, 9, 8, 7, 6]);
-  const f = decodeBinFrame(msg(0x10, { seq: 12, cols: 4, is_env: true, sample_s: 1e-8 }, pay));
-  check("raw env decodes as c1/c2", f && f.is_env === true && [...f.c1].join() === "1,2,3,4" && f.sample_s === 1e-8);
-}
-
-{
- const hdr={seq:99,cols:2,fraction_bits:8};
- const payload=new Uint8Array([1,100,255,255,128,100,0,0]);
- const f=decodeBinFrame(msg(0x20,hdr,payload));
- check("Q8 fractions and channel order",f && f.c1 instanceof Float32Array && f.c1[0]===100+1/256 && f.c1[1]===255+255/256 && f.c2[0]===100.5 && f.c2[1]===0);
- check("Q8 truncated rejected",decodeBinFrame(msg(0x20,hdr,payload.slice(1)))===null);
- check("Q8 format mismatch rejected",decodeBinFrame(msg(0x20,{...hdr,fraction_bits:0},payload))===null);
-}
-if (fails) {
-  console.log(fails + " FAILURES");
-  process.exit(1);
-}
-console.log("ALL PASS");
+console.log(fails ? fails + " FAILED" : "ALL PASS");
+process.exit(fails ? 1 : 0);

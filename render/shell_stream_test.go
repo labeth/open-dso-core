@@ -20,7 +20,4 @@ func TestHeadSaysAStreamRuns(t *testing.T) {
 			t.Errorf("stream %v: head %q, want %q", state, got, want)
 		}
 	}
-	if _, state := trigParts(HUD{StreamOn: true, Stream: streamwire.View{State: streamwire.Streaming}}); state != "STREAM" {
-		t.Errorf("the panel tile says %q", state)
-	}
 }

@@ -75,12 +75,12 @@ func (d *display) panelProof() (webserver.PanelProof, error) {
 // freshPage is frame f under hud on a canvas that keeps nothing, with the
 // measurements m the page was drawn with.
 // TRLC-LINKS: REQ-DSO-168
-func freshPage(back render.Canvas, f *sample.Frame, hud render.HUD, live bool, m *render.Measured) *render.Image565 {
+func freshPage(back render.Canvas, f *sample.Frame, hud render.HUD, m *render.Measured) *render.Image565 {
 	if _, ok := back.(*render.Image565); !ok {
 		return nil
 	}
 	c := render.NewImage565(back.Metrics())
-	m.With(func() { render.Render(c, f, hud, live) })
+	m.With(func() { render.Render(c, f, hud) })
 	return c
 }
 

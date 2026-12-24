@@ -18,22 +18,18 @@ type countQuiet struct{ held, taken int }
 func (q *countQuiet) QuietRLock()   { q.held++; q.taken++ }
 func (q *countQuiet) QuietRUnlock() { q.held-- }
 
-// A scope given a quiet lock serves frames that take it, on the v1 wire
-// and on a board v1 cannot carry alike; without one its frames take none.
+// A scope given a quiet lock serves frames that take it, whatever its
+// channels; without one its frames take none.
 // TRLC-LINKS: REQ-DSO-163
 func TestFramesTakeTheQuietLock(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		chans int
-		v2    bool
-	}{{"v1 wire", 2, false}, {"v2 only", 4, true}} {
+	}{{"two channels", 2}, {"four channels", 4}} {
 		b := halfake.New(halfake.Config{Channels: c.chans})
 		inst := instrument.New(instrument.State{}, nil)
 		q := &countQuiet{}
 		fr := scopeweb.New(scopeweb.Config{Board: b, Instrument: inst, Frames: fanout.NewFrames(), Quiet: q}).Frames()
-		if _, v2 := fr.(interface{ V2Only() }); v2 != c.v2 {
-			t.Errorf("%s: v2 only %v", c.name, v2)
-		}
 		qf, ok := fr.(webserver.Quiet)
 		if !ok {
 			t.Fatalf("%s: the frames take no quiet lock", c.name)

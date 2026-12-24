@@ -238,8 +238,8 @@ func TestWorkspaceKeyLeavesFocus(t *testing.T) {
 			t.Fatal("no focus view")
 		}
 		tapKey(c, x.key)
-		if v := c.View(); v.Layout.Focus || !v.Rail || v.WS != x.ws || c.PanelStatus().View != x.view {
-			t.Fatalf("%s in the focus view: focus %v rail %v workspace %d view %s", x.key, v.Layout.Focus, v.Rail, v.WS, c.PanelStatus().View)
+		if v := c.View(); v.Layout.Focus || v.WS != x.ws || c.PanelStatus().View != x.view {
+			t.Fatalf("%s in the focus view: focus %v workspace %d view %s", x.key, v.Layout.Focus, v.WS, c.PanelStatus().View)
 		}
 	}
 }

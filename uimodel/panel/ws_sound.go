@@ -24,9 +24,6 @@ import (
 // V/oct point, swap A/B), Position the cycles drawn, its push the tuned
 // channel.
 
-// soundPlotTop is the first plot row under the SOUND pane.
-const soundPlotTop = 262
-
 // soundPane builds the SOUND view.
 // TRLC-LINKS: REQ-DSO-273
 func (c *Controller) soundPane(s *sv) *wsview.SoundPane {

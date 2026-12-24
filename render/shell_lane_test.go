@@ -31,7 +31,7 @@ func busScene(t *testing.T) rendertest.Scene {
 func draw(s rendertest.Scene) ([]render.TextRun, *render.Image565) {
 	render.ResetShellHold()
 	sf := render.NewImage565(&render.Metrics800x480)
-	return render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD, true) }), sf
+	return render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD) }), sf
 }
 
 // A packet with a byte that was decoded with an error says so: "Error", in

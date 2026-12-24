@@ -75,22 +75,22 @@ type Config struct {
 
 	// Status is the scope's own /api/status document in place of the
 	// shared one: a scope whose engine keeps counters and state the
-	// instrument model does not hold yet (its v1 dialect).
+	// instrument model does not hold.
 	Status func() any
 	// Controls is the scope's own /api/set in place of the instrument
 	// model's: a scope whose engine keeps run control or levels outside
 	// the instrument model.
 	Controls webserver.Settings
-	// Scales is how the v1 wire reads the codes of a two-channel 8-bit
-	// scope whose frames do not carry their scale yet; nil: the frames'
-	// traces and the instrument state.
+	// Scales is how the codes of a two-channel 8-bit scope read when its
+	// frames do not carry their scale; nil: the frames' traces and the
+	// instrument state.
 	Scales Scales
 	// Quiet brackets the serialisation of a reply on a scope whose
 	// acquisition a CPU burst disturbs (Budget.QuietAcquire).
 	Quiet webserver.Quiet
 }
 
-// Scales is how a two-channel 8-bit scope's v1 wire reads its codes and
+// Scales is how a two-channel 8-bit scope reads its codes and
 // where it shows the trigger, from its own engine's state.
 type Scales interface {
 	// Scales are each channel's offset volts and volts a code, at the
@@ -120,9 +120,9 @@ type Scope struct {
 
 var _ webserver.Scope = (*Scope)(nil)
 
-// New is the web scope over cfg. It serves no capabilities document: a
-// page then keeps the two-channel 8-bit constants it was written for
-// (WithCaps serves one).
+// New is the web scope over cfg. It serves no capabilities document
+// (WithCaps serves one): a page then stays as it starts, before a scope's
+// caps are read.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
 func New(cfg Config) *Scope {
 	s := &Scope{cfg: cfg.Resolved(), refusals: &refusals{}}
@@ -194,10 +194,10 @@ func (s *Scope) profile() hal.Profile {
 	return s.cfg.Board.Profile()
 }
 
-// v1Wire reports whether frame wire v1 can carry this scope's frames: two
-// channels of 8-bit codes (a scope without a board is one).
+// twoChannel8 reports a scope of two channels of 8-bit codes, whose frames
+// are built as wire.FrameReply (a scope without a board is one).
 // TRLC-LINKS: REQ-DSO-163
-func (s *Scope) v1Wire() bool {
+func (s *Scope) twoChannel8() bool {
 	if s.cfg.Board == nil {
 		return true
 	}

@@ -30,10 +30,9 @@ func fuzzView(rng *rand.Rand) wsview.View {
 		Tool: []wsview.Seg{{Key: str(), Job: str()}, {Key: "Adjust", Job: "packet"}},
 	}
 	v := wsview.View{
-		WS: wsview.WS(rng.Intn(9) - 2), Rail: pick(2), Notice: str(),
+		WS: wsview.WS(rng.Intn(9) - 2), Notice: str(),
 		Layout: wsview.Layout{
-			MenuW: []int{-50, 0, 30, 116, 2000}[rng.Intn(5)], PlotTop: []int{-9, 0, 104, 150, 900}[rng.Intn(5)],
-			HideTraces: pick(2), HideBottom: pick(2), HideMeas: pick(2), HideViewCaptions: pick(2), Sheet: pick(3),
+			HideTraces: pick(2), Sheet: pick(3),
 		},
 	}
 	if pick(2) {
@@ -52,7 +51,7 @@ func fuzzView(rng *rand.Rand) wsview.View {
 	}
 	switch rng.Intn(9) {
 	case 0:
-		v.Scope = &wsview.ScopePane{AdjustTag: str(), Hot: pick(2)}
+		v.Scope = &wsview.ScopePane{Hot: pick(2)}
 	case 1:
 		b := &wsview.BusPane{Pane: pane, Off: pick(3), Msg: spans(), Error: str(), Empty: str(), Up: pick(2), Dn: pick(2)}
 		for i := rng.Intn(20); i > 0; i-- {
@@ -109,7 +108,7 @@ func fuzzView(rng *rand.Rand) wsview.View {
 		sh := &wsview.Sheet{
 			WSName: str(), Status: spans(), Guide: spans(), Hint: wsview.Span{Text: str()},
 			ThumbView: rng.Intn(8) - 1, FFTCh: rng.Intn(4) - 1,
-			Side: wsview.Side{Title: str(), Label: str(), Value: str(), Big: pick(2), Lines: spans(), Hints: spans()},
+			Side: wsview.Side{Title: str(), Label: str(), Value: str(), Lines: spans()},
 		}
 		for i := rng.Intn(20); i > 0; i-- {
 			sh.Tabs = append(sh.Tabs, wsview.Tab{Name: str(), Own: pick(2), Active: pick(3)})

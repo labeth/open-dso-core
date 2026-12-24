@@ -378,8 +378,7 @@ var cursorHome = [2][2]float64{{0.35, 0.65}, {0.35, 0.65}}
 
 // cursorScreen is how the screen shows time: the screen fraction pos where
 // the time at shows, and the screen's span (s) at the timebase set (a new
-// one is drawn from the next capture: the cursors go there with it, and an
-// older settings file's places are anchored at the timebase restored).
+// one is drawn from the next capture: the cursors go there with it).
 // Zoomed, the screen is centred on the trigger plus the pan, a fraction of
 // the record, which is s.records screens long (0: unknown, the pan left out).
 // TRLC-LINKS: REQ-DSO-217

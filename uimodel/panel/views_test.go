@@ -198,7 +198,7 @@ func (r *viewRig) shot(name string) wsview.View {
 				r.t.Fatalf("%s: render panicked: %v", name, p)
 			}
 		}()
-		render.Render(sf, r.f, r.hud(), true)
+		render.Render(sf, r.f, r.hud())
 	}()
 	if dir := os.Getenv("PANEL_VIEWS_DIR"); dir != "" {
 		if err := os.WriteFile(filepath.Join(dir, name+".png"), render.EncodePNG(sf), 0o644); err != nil {
@@ -301,12 +301,12 @@ func TestWorkspaceScreens(t *testing.T) {
 
 	// SCOPE: the rail and its label, X-Y, the sheet with its own tabs first.
 	press(t, c, "f2", "f1")
-	if v := r.shot("scope_rail"); !v.Rail || v.RailNote == nil || v.Scope == nil {
+	if v := r.shot("scope_rail"); v.RailNote == nil || v.Scope == nil {
 		t.Fatalf("SCOPE rail %+v", v)
 	}
 	r.clk.advance(2 * time.Second)
 	press(t, c, "f1")
-	if v := r.shot("scope_xy"); c.viewMode != viewXY || v.Layout.MenuW != 30 {
+	if v := r.shot("scope_xy"); c.viewMode != viewXY || v.Keys != nil {
 		t.Fatalf("SCOPE again: view %d", c.viewMode)
 	}
 	press(t, c, "f1", "menu")
@@ -326,8 +326,8 @@ func TestWorkspaceScreens(t *testing.T) {
 	press(t, c, "adjustpush") // edit mode on the row
 	r.shot("sheet_trig_edit")
 	press(t, c, "adjustpush", "menu", "adjustpush") // Adjust takes the level set
-	if v := r.shot("scope_adjust"); v.Scope == nil || !strings.HasPrefix(v.Scope.AdjustTag, "Adjust: Level") {
-		t.Fatalf("SCOPE Adjust tag %+v", v.Scope)
+	if v := r.shot("scope_adjust"); v.Scope == nil || len(v.Scope.Tool) == 0 || !strings.HasPrefix(v.Scope.Tool[0].Job, "Level") {
+		t.Fatalf("SCOPE Adjust job %+v", v.Scope)
 	}
 
 	// BUS: entered, it detects nothing; the Adjust push auto-detects the

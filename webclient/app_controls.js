@@ -44,7 +44,7 @@ $("mode").onchange = () => { const on = $("mode").value === "1"; send("norm", on
 // TRLC-LINKS: REQ-DSO-204
 $("slope").onchange = () => { const r = $("slope").value === "1"; send("trigslope", r ? 1 : 0); if (st) { st.trig_rising = r; applyStatus(); } };
 // TRLC-LINKS: REQ-DSO-204
-$("source").onchange = () => { const c = capsServed ? +$("source").value || 0 : $("source").value === "1" ? 1 : 0; send("trigsource", c); if (st) { st.trig_source = c; applyStatus(); } };
+$("source").onchange = () => { const c = +$("source").value || 0; send("trigsource", c); if (st) { st.trig_source = c; applyStatus(); } };
 // TRLC-LINKS: REQ-DSO-204
 $("rollStream").onchange = () => { const on = $("rollStream").value === "1"; send("rollstream", on ? 1 : 0); if (st) { st.roll_stream = on; applyStatus(); } };
 // TRLC-LINKS: REQ-DSO-204
@@ -63,10 +63,8 @@ function wireStepper(id, step) {
   $(id + "Up").onclick = () => step(1);
 }
 // TRLC-LINKS: REQ-DSO-204
-wireStepper("tdiv", (dir) => stepSelect($("tdiv"), dir, "tdiv"));
+wireStepper("tdiv", (dir) => stepSelect($("tdiv"), dir));
 // 50 % and Force are the front panel's keys: one implementation, on the device.
-// TRLC-LINKS: REQ-DSO-204
-async function panelPress(name) { return (await panelAsk(name)).ok; }
 // panelAsk presses a front panel key: none tells a scope without that key. A
 // refusal, a lost answer and a scope not connected are said here, as a
 // setting's are, and are no missing key.
@@ -119,35 +117,30 @@ $("refSaveB").onclick = () => saveRef("B");
 // TRLC-LINKS: REQ-DSO-204
 $("holdoff").onchange = () => send("holdoff", +$("holdoff").value);
 
-// sendChan sets channel n's control: channels 1 and 2 by the names the
-// scope has always taken (vdiv1, offset2, coupling1…), any other as the
-// settings v2 body (WEB-API-DESIGN §2.5): {control, ch, value} with ch the
-// channel's index (C3 is 2) and the v2 control's name and unit — vdiv
+// sendChan sets channel n's control (WEB-API-DESIGN §2.5): {control, ch,
+// value} with ch the channel's index (C3 is 2) and the control's unit — vdiv
 // (V/div at the tip), offset (V at the tip), probe (a vertical.probes
 // entry), coupling (0 DC, 1 AC, 2 GND), bwlimit (0 full, 1 the limit) and
 // invert (0/1).
 // TRLC-LINKS: REQ-DSO-204
-async function sendChan(control, n, value) {
-  if (n <= 2) return send(control + n, value);
-  return sendBody({ control, ch: n - 1, value }, chanName(n) + " " + control);
-}
+async function sendChan(control, n, value) { return sendBody({ control, ch: n - 1, value }); }
 
-// sendBody posts one /api/set body as it is and says a refusal.
+// sendBody posts one /api/set body as it is.
 // TRLC-LINKS: REQ-DSO-204
-async function sendBody(body, what) {
+async function sendBody(body) {
   if (autosetBusy && !await autosetDone) return { ok: false, err: AUTOSET_FAILED };
   return postSet(body);
 }
 
 // sendTrigLevel sets the trigger level, tipVolts at the source's probe tip.
 // A scope whose caps list the "triglevel" control takes the volts as the
-// settings v2 body {control: "triglevel", ch, value_v} (WEB-API-DESIGN §2.5:
-// ch the source channel's index; the scope converts with its own
-// calibration); one without takes the v1 DAC code "triglevelcode" the page
+// body {control: "triglevel", ch, value_v} (WEB-API-DESIGN §2.5: ch the
+// source channel's index; the scope converts with its own calibration); one
+// that keeps its level as a DAC code takes "triglevelcode", which the page
 // works out from the status's trig_zero/trig_cpv.
 // TRLC-LINKS: REQ-DSO-204
 function sendTrigLevel(tipVolts) {
-  if (capsControl("triglevel")) return sendBody({ control: "triglevel", ch: trigChan() - 1, value_v: tipVolts }, "Trigger level");
+  if (capsControl("triglevel")) return sendBody({ control: "triglevel", ch: trigChan() - 1, value_v: tipVolts });
   return send("triglevelcode", trigCodeFor(tipVolts));
 }
 
@@ -159,15 +152,8 @@ function wireChannel(n) {
   const vd = $("vdiv" + n);
   // TRLC-LINKS: REQ-DSO-204
   vd.onchange = () => { vd._userAt = performance.now(); sendChan("vdiv", n, +vd.value); };
-  // TRLC-LINKS: REQ-DSO-204, REQ-DSO-315
-  const step = (dir) => {
-    if (n <= 2) return stepSelect(vd, dir, "vdiv" + n);
-    if (stepAfterAutoset(() => step(dir))) return;
-    const i = Math.max(0, Math.min(vd.options.length - 1, vd.selectedIndex + dir));
-    if (!vd.options.length || i === vd.selectedIndex) return;
-    vd.selectedIndex = i; vd.onchange(); kickMirrors();
-  };
-  wireStepper("vdiv" + n, step);
+  // TRLC-LINKS: REQ-DSO-204
+  wireStepper("vdiv" + n, (dir) => stepSelect(vd, dir));
   // TRLC-LINKS: REQ-DSO-204
   $("zero" + n).onclick = () => { $("off" + n).value = 0; $("off" + n + "v").textContent = eng(0, "V"); sendChan("offset", n, 0); };
   // TRLC-LINKS: REQ-DSO-204
@@ -195,7 +181,7 @@ function wireChannel(n) {
       tog._sending = (tog._sending || 0) + 1;
       // TRLC-LINKS: REQ-DSO-204
       const sent = () => { tog._sending--; tog._sentAt = Date.now(); };
-      sendBody({ control: "on", ch: n - 1, value: on ? 1 : 0 }, chanName(n) + " on").then(sent, sent);
+      sendBody({ control: "on", ch: n - 1, value: on ? 1 : 0 }).then(sent, sent);
       readersFollow();
     }
     redraw();

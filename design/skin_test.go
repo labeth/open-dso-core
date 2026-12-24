@@ -104,7 +104,7 @@ var inks = []string{
 	"well: rail-fg fg dim",
 	"lcd-bar: fg dim tab-fg tool-fg tool-key run stop pending accent c1 c2 c3 c4 trigger",
 	"lcd-bar2: fg dim tab-fg tool-fg tool-key pending accent c1 c2 warn",
-	"lcd-menu: text dim trigger", "lcd-box: text dim",
+	"lcd-box: text dim",
 	"pane-bg: fg dim c1 c2 c3 c4 pending accent run stop warn",
 	"on-bg: on-fg pick-fg fg dim dim-on", "tab-on: fg accent", "pick-bg: pick-fg fg dim",
 	"danger-bg: danger-fg", "info-bg: info-fg fg",

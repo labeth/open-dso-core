@@ -38,7 +38,7 @@ function sgPushRow(sg, mags, half, peak, nyq) {
   const invFloor = 1 / (-floor);
   // The linear level the floor maps to, less a margin: below it the colour
   // is black (t = 0) whatever the rounding of the log would be. NaN floors
-  // keep the old path (blackBelow = 0).
+  // take the log for every pixel (blackBelow = 0).
   const blackBelow = floor < 0 ? Math.pow(10, floor / 20) * (1 - 1e-6) : 0;
   for (let x = 0; x < w; x++) {
     // a pixel shows the largest of its bins: one sampled bin misses a narrow tone

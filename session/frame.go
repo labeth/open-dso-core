@@ -2,9 +2,7 @@ package session
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,25 +20,21 @@ import (
 const frameWaitMs = 2000
 
 // rawFrame reads the scope's current record as it serves it for a page's
-// own decoding: a v2 raw frame where the scope serves v2, else the v1 raw
-// shape (two channels of 8-bit codes or Q8.8 words).
+// own decoding.
 // TRLC-LINKS: REQ-DSO-295
 func rawFrame(ctx context.Context, c *Client, since uint64) (*sample.Frame, error) {
-	b, _, err := c.Do(ctx, http.MethodGet, fmt.Sprintf("/api/frame.bin?v=2&raw=1&full=1&since=%d&waitms=%d", since, frameWaitMs), nil)
+	b, _, err := c.Do(ctx, http.MethodGet, fmt.Sprintf("/api/frame.bin?raw=1&full=1&since=%d&waitms=%d", since, frameWaitMs), nil)
 	if err != nil {
 		return nil, err
 	}
-	if len(b) >= 4 && string(b[:4]) == string(wire.FrameMagic2[:]) {
-		return frameOfV2(b)
-	}
-	return frameOfV1Raw(b)
+	return frameOfWire(b)
 }
 
-// frameOfV2 is a v2 raw frame as a sample frame: one trace per channel,
+// frameOfWire is a served raw frame as a sample frame: one trace per channel,
 // in channel order.
 // TRLC-LINKS: REQ-DSO-295
-func frameOfV2(b []byte) (*sample.Frame, error) {
-	wf, err := wire.DecodeFrame2(b)
+func frameOfWire(b []byte) (*sample.Frame, error) {
+	wf, err := wire.DecodeFrame(b)
 	if err != nil {
 		return nil, err
 	}
@@ -72,63 +66,6 @@ func sampleFormat(w wire.CodeFormat) sample.CodeFormat {
 	var st sample.StorageKind
 	_ = st.UnmarshalText([]byte(w.Storage)) // an unknown storage leaves none: the trace then has no codes to read
 	return sample.CodeFormat{Bits: w.Bits, Storage: st, Shift: w.Shift, Frac: w.Frac, Min: w.Min, Max: w.Max, Mid: w.Mid}
-}
-
-// v1RawHeader is what the v1 raw shape's header says of its record.
-type v1RawHeader struct {
-	Seq     uint64  `json:"seq"`
-	SampleS float64 `json:"sample_s"`
-	EdgeX   float64 `json:"edge_x"`
-	DtS     float64 `json:"dt_s"`
-}
-
-// frameOfV1Raw is a v1 raw frame (c1[n] c2[n], 8-bit codes or Q8.8
-// words) as a two-channel 8-bit sample frame.
-// TRLC-LINKS: REQ-DSO-295
-func frameOfV1Raw(b []byte) (*sample.Frame, error) {
-	if len(b) < 8 || b[0] != wire.BinMagic {
-		return nil, errors.New("not a frame")
-	}
-	flags := b[1]
-	n := int(binary.LittleEndian.Uint32(b[4:8]))
-	if 8+n > len(b) {
-		return nil, errors.New("a short frame header")
-	}
-	if flags&wire.FlagRaw == 0 || flags&(wire.FlagEmpty|wire.FlagUnchanged) != 0 {
-		return nil, errors.New("no raw record served")
-	}
-	var h v1RawHeader
-	if err := json.Unmarshal(b[8:8+n], &h); err != nil {
-		return nil, err
-	}
-	payload := b[8+n:]
-	f := &sample.Frame{SampleS: h.SampleS, TriggerAt: h.EdgeX, Seq: h.Seq}
-	if f.SampleS == 0 {
-		f.SampleS = h.DtS
-	}
-	format := sample.CodeFormat{Bits: 8, Storage: sample.U8, Max: 255, Mid: 128}
-	var codes [2][]uint8
-	if flags&wire.FlagPrecision != 0 {
-		m := len(payload) / 4
-		for ch := range 2 {
-			codes[ch] = make([]uint8, m)
-			for i := range m {
-				w := binary.LittleEndian.Uint16(payload[2*(ch*m+i):])
-				codes[ch][i] = uint8(min((uint32(w)+0x80)>>8, 255))
-			}
-		}
-	} else {
-		m := len(payload) / 2
-		codes = [2][]uint8{payload[:m], payload[m : 2*m]}
-	}
-	for ch := range 2 {
-		f.Traces = append(f.Traces, sample.Trace{Ch: ch, Format: format, Codes8: codes[ch]})
-	}
-	f.SetLen(len(codes[0]))
-	if f.Len() == 0 {
-		return nil, errors.New("the raw frame holds no samples")
-	}
-	return f, nil
 }
 
 // decodePackets decodes f with the panel's decode settings as the scope's

@@ -115,9 +115,6 @@ func drawBode(sf Canvas, p plotArea, hud HUD) {
 		fillRect(sf, q[0]-1, q[1]-1, 3, 3, colC1)
 		fillRect(sf, q[0]-1, q[2]-1, 3, 3, colC2)
 	}
-	if !hud.UI.Layout.HideViewCaptions {
-		DrawText(sf, plotL+2, padT-14, "dB", colC1, 1)
-	}
 	DrawText(sf, plotL+2, phY0-14, "phase deg", colC2, 1)
 	// In the plot gap, not the header row (it covered the trigger status).
 	DrawText(sf, plotL+2+TextWidth("phase deg  ", 1), phY0-14, strconv.Itoa(n)+" pts", colDim, 1)

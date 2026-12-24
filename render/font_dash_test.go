@@ -87,26 +87,11 @@ func TestDashMatchesPixelSurface(t *testing.T) {
 		if !bytes.Equal(fw.Pix, rw.Pix) {
 			t.Fatalf("vdash(%v) window differs", coords)
 		}
-		// hdash on full page and sub-window.
-		fast, ref = NewImage565(m), NewImage565(m)
-		hdash(fast, coords[1], coords[2], coords[0], colC2)
-		hdash(pixelSurface{ref}, coords[1], coords[2], coords[0], colC2)
-		if !bytes.Equal(fast.Pix, ref.Pix) {
-			t.Fatalf("hdash(%v) full page differs", coords)
-		}
-		fw, rw = NewImage565(m), NewImage565(m)
-		hdash(windowOf(fw, 7, 5, wm), coords[1], coords[2], coords[0], colC2)
-		hdash(pixelSurface{window565(t, rw, 7, 5, wm)}, coords[1], coords[2], coords[0], colC2)
-		if !bytes.Equal(fw.Pix, rw.Pix) {
-			t.Fatalf("hdash(%v) window differs", coords)
-		}
 		// Image32 check.
 		f32 := NewImage32(m, hal.XRGB8888)
 		vdash(f32, coords[0], coords[1], coords[2], colTrig)
-		hdash(f32, coords[1], coords[2], coords[0], colC2)
 		ref565 := NewImage565(m)
 		vdash(pixelSurface{ref565}, coords[0], coords[1], coords[2], colTrig)
-		hdash(pixelSurface{ref565}, coords[1], coords[2], coords[0], colC2)
 		for y := range m.H {
 			for x := range m.W {
 				if pack565(f32.At(x, y)) != at565(ref565, x, y) {

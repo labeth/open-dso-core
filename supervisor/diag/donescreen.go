@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// glyphs5x7 are spec 07 §10.0's glyphs for the letters, digits and marks the
+// glyphs5x7 are 5×7 glyphs for the letters, digits and marks the
 // DONE screen uses: five column bytes, bit 0 the top row.
 var glyphs5x7 = map[rune][5]byte{
 	' ': {0, 0, 0, 0, 0}, '-': {0x08, 0x08, 0x08, 0x08, 0x08}, '.': {0x00, 0x60, 0x60, 0x00, 0x00},

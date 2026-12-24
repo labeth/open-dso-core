@@ -19,7 +19,7 @@ func checkQuery(t *testing.T, raw string) {
 	}
 	want := frameParams{
 		epoch: q.Get("epoch"), lease: q.Get("lease"), view: q.Get("view"), cols: screenCols,
-		end: q.Get("end") == "1", full: q.Get("full") == "1", raw: q.Get("raw") == "1", v2: q.Get("v") == "2",
+		end: q.Get("end") == "1", full: q.Get("full") == "1", raw: q.Get("raw") == "1",
 	}
 	if n, err := strconv.ParseUint(q.Get("since"), 10, 64); err == nil {
 		want.since = n
@@ -40,10 +40,10 @@ func checkQuery(t *testing.T, raw string) {
 // missing values, escapes good and bad, '+', ';', numbers out of range.
 var queries = []string{
 	"", "&", "&&since=1&&", "=", "=5&since=4", "since", "since=", "since=&since=7", "since=5&since=7",
-	"since=42&cols=2048&full=1&waitms=1000&epoch=17&view=-0.5,0.5,1024&v=2", "raw=1&lease=spectrum&waitms=300&v=2",
+	"since=42&cols=2048&full=1&waitms=1000&epoch=17&view=-0.5,0.5,1024", "raw=1&lease=spectrum&waitms=300",
 	"since=%34%32", "%73ince=42", "since=4%zz&since=8", "%zz=1&since=8", "since=+4", "lease=a+b", "cols=1;since=3&since=9",
 	"since=1&full=1;", "since=99999999999999999999&waitms=99999999999999999999&cols=-99999999999999999999",
-	"since=-1&waitms=-5&raw=2", "since=NaN&waitms=1e3&cols=812.5", "cols=0x40", "view=a=b=c", "since=1=2", "Since=3", "v=2&v=1", "epoch=\xff&lease=\x00",
+	"since=-1&waitms=-5&raw=2", "since=NaN&waitms=1e3&cols=812.5", "cols=0x40", "view=a=b=c", "since=1=2", "Since=3", "raw=1&raw=0", "epoch=\xff&lease=\x00",
 	"since=1&" + "x=" + strings.Repeat("y", 1<<16) + "&full=1",
 }
 

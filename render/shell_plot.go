@@ -27,11 +27,10 @@ import (
 // written over it, which the cursors' lines give way to (cursorLines).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
 func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine bool, persist []Layer, acquiring bool, over *overText) {
-	hud.UI.Layout.HideViewCaptions = true // the frame's margins name the axes
 	ui := &hud.UI
 	wm := winMetrics(g.m, g.gw, g.gh)
 	pw := windowOf(sf, g.gx, g.gy, wm)
-	p := plotOf(wm, wsview.Layout{})
+	p := fullPlotOf(wm)
 	p.setCodesPerDiv(codesPerDiv(rec))
 	p.fine = fine
 	p.dim = shellPending(hud)
@@ -736,8 +735,8 @@ func rulerStep(div float64) float64 {
 // lines come last (cursorLines): the time cursors'
 // A and B badges inside the plot's top; the volts cursors' badges at
 // the plot's left end. A badge keeps clear of the trigger's, the axes' units,
-// the ruler and the other cursor's. A cursor beyond the plot keeps the older
-// arrow.
+// the ruler and the other cursor's. A cursor beyond the plot shows as an
+// arrow at its edge.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
 func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int, over *overText) {
 	if !hud.CurOn {
@@ -1005,9 +1004,7 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	win, xc, posFrac := traceWindow(f, hud, valid)
 	left := xc - float64(win)*posFrac
 	w := g.wsW
-	a := int(math.Floor(left / float64(valid) * float64(w)))
-	e := int(math.Ceil((left + float64(win)) / float64(valid) * float64(w)))
-	a, e = min(max(a, 0), w-2), min(max(e, a+2), w-1)
+	a, e := navBracket(left/float64(valid), (left+float64(win))/float64(valid), w)
 	fillRect(sf, a, t, e-a+1, h, navInside)
 	navCache.Lock()
 	defer navCache.Unlock()
@@ -1044,6 +1041,15 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	for _, x := range [2]int{a, e} {
 		fillRect(sf, x-2, t+h/2-7, 4, 14, cNavHandle)
 	}
+}
+
+// navBracket is the first and last of w columns that the interval from..to,
+// in shares of the record, takes: three at least, and inside the navigator
+// wherever the interval lies.
+// TRLC-LINKS: REQ-DSO-310
+func navBracket(from, to float64, w int) (a, e int) {
+	a = min(max(int(math.Floor(from*float64(w))), 0), w-3)
+	return a, min(max(int(math.Ceil(to*float64(w))), a+2), w-1)
 }
 
 // navInside and navDim are the navigator's colours: the bracket's tint, and

@@ -234,7 +234,7 @@ func TestReadingsEraseNoTrace(t *testing.T) {
 		}
 		render.ResetShellHold()
 		sf := render.NewImage565(&render.Metrics800x480)
-		runs := render.RecordTexts(sf, func() { render.Render(sf, f, h, true) })
+		runs := render.RecordTexts(sf, func() { render.Render(sf, f, h) })
 		n := 0
 		for _, r := range runs {
 			if strings.HasSuffix(r.S, "Vpp") {
@@ -297,7 +297,7 @@ func TestReadingsDoNotJump(t *testing.T) {
 			codes[i] = rendertest.Clamp(float64(codes[i]) + 25*(off+2))
 		}
 		sf := render.NewImage565(&render.Metrics800x480)
-		for _, r := range render.RecordTexts(sf, func() { render.Render(sf, f, h, true) }) {
+		for _, r := range render.RecordTexts(sf, func() { render.Render(sf, f, h) }) {
 			if strings.HasSuffix(r.S, "Vpp") {
 				return r.Y
 			}
@@ -332,7 +332,7 @@ func TestOldReadingsAreDimmed(t *testing.T) {
 		render.ResetShellHold()
 		sf := render.NewImage565(&render.Metrics800x480)
 		n := 0
-		for _, r := range render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD, true) }) {
+		for _, r := range render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD) }) {
 			if !strings.HasSuffix(r.S, "Vpp") && !strings.HasSuffix(r.S, "kHz") {
 				continue
 			}

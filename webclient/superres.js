@@ -86,7 +86,7 @@ function srSeedRef(st, sig1, sig2, edgeX, gate) {
 }
 
 
-// ===== Gated multi-hit sub-sample stacker (reference-lock v2) ==============
+// ===== Gated multi-hit sub-sample stacker (locked reference) ===========
 // The frozen reference defines a GATE [gateLo, gateHi): the deterministic
 // feature of interest. Each frame is matched-filtered for ALL occurrences of
 // the gate pattern; every occurrence is sub-sample aligned (parabolic peak) and
@@ -154,7 +154,7 @@ function srFeed(st, sig1, sig2, opts) {
   // (slow stuff), find a burst wherever it sits, align to it, and stack. A FIXED
   // cut (0.62) — the adaptive ratchet over-rejects genuine weak/displaced bursts
   // once the reference is locked (it exists only for the auto deep-drain case).
-  if (st.gated) return srGateFeed(st, sig1, sig2, opts); // reference-lock v2
+  if (st.gated) return srGateFeed(st, sig1, sig2, opts); // the locked reference
   // Coarse alignment from the trigger-edge headers: on decimated deep bands
   // the trigger wanders through the drained record far beyond the NCC search
   // window, and a periodic signal is NCC-ambiguous modulo its period — the
@@ -213,17 +213,13 @@ function srFeed(st, sig1, sig2, opts) {
   return "stacked";
 }
 
-// srAccum drizzles one aligned frame onto the fine grid with LINEAR WEIGHTS:
+// srAccumCh drizzles one aligned frame onto the fine grid with LINEAR WEIGHTS:
 // sample i lands at fine position (i − shift)·K and splits between the two
 // adjacent bins by fractional distance — nearest-bin deposit left adjacent
 // bins averaging disjoint frame subsets, whose independent errors rendered
 // as a zig-zag ribbon; the linear kernel correlates neighbours at no
 // information cost. Bins off the grid are dropped. Odd frames also land in
 // the A half-stack (see srNew).
-// srAccum kept as the single-channel entry (tests, channel 0).
-// TRLC-LINKS: REQ-DSO-019
-function srAccum(st, sig, shift) { srAccumCh(st, 0, sig, shift); }
-
 // TRLC-LINKS: REQ-DSO-019
 function srAccumCh(st, ch, sig, shift) {
   const K = st.K, nb = st.nbins, n = st.n;
@@ -374,5 +370,5 @@ function srResult(st, opts) {
 
 
 if (typeof module !== "undefined") {
-  module.exports = { srAlign, srCrossings, srGainOffset, srNew, srSeedRef, srFeed, srAccum, srResult, srModelFit, srClipped, srMeanStd, srMeasure };
+  module.exports = { srAlign, srCrossings, srGainOffset, srNew, srSeedRef, srFeed, srResult, srModelFit, srClipped, srMeanStd, srMeasure };
 }

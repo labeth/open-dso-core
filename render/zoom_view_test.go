@@ -54,7 +54,7 @@ func setView(f *sample.Frame, v *sample.Detail) {
 // TRLC-LINKS: REQ-DSO-021
 func highRuns(sf *Image565, y int) int {
 	runs, in := 0, false
-	for x := range W - railW {
+	for x := range W - 30 {
 		on := at565(sf, x, y) == pack565(colC1)
 		if on && !in {
 			runs++
@@ -79,7 +79,7 @@ func TestZoomDrawsTheViewWindow(t *testing.T) {
 	}
 	render := func(f *sample.Frame, h HUD) *Image565 {
 		sf := NewImage565(m800)
-		Render(sf, f, h, true)
+		drawTraces(sf, fullPlot, f, h, nil)
 		return sf
 	}
 	if r := highRuns(render(f, hud), sampleToY(200)); r < 8 || r > 9 {
@@ -110,7 +110,7 @@ func TestZoomViewCoupledAsTheTrace(t *testing.T) {
 	setView(f, v)
 	hud := HUD{Ch: [MaxChans]Channel{{VdivV: 1, Show: true, Cpl: dsp.CoupleAC}, {VdivV: 1}}, TdivS: 200e-6, TrigPosFrac: 0.5, ChanExplicit: true, Running: true, Zoom: 50}
 	sf := NewImage565(m800)
-	Render(sf, f, hud, true)
+	drawTraces(sf, fullPlot, f, hud, nil)
 	if r := highRuns(sf, sampleToY(178)); r < 8 || r > 9 {
 		t.Fatalf("AC: %d high stretches on the shifted row, want 8-9", r)
 	}

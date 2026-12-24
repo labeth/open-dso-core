@@ -3,8 +3,11 @@
 package wire
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"math"
+	"slices"
 	"testing"
 
 	"github.com/labeth/open-dso-core/sample"
@@ -57,11 +60,11 @@ func TestFromSamplePrecision(t *testing.T) {
 // The encoder pads the header to 8 bytes, places every segment at an
 // 8-byte offset and refuses words that contradict their format.
 // TRLC-LINKS: REQ-DSO-163
-func TestEncodeFrame2Layout(t *testing.T) {
+func TestEncodeFrameLayout(t *testing.T) {
 	var f Frame
 	f.FromSample(cmlLike(false))
 	f.Traces[0].View = Samples{U8: []uint8{1, 2}}
-	b, err := EncodeFrame2(&f)
+	b, err := EncodeFrame(&f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,21 +87,21 @@ func TestEncodeFrame2Layout(t *testing.T) {
 		t.Fatalf("payload % x", b[start:])
 	}
 	f.Traces[1].Codes = Samples{U16: []uint16{1}}
-	if _, err := EncodeFrame2(&f); err == nil {
+	if _, err := EncodeFrame(&f); err == nil {
 		t.Fatal("u16 words in a u8 trace encoded")
 	}
 }
 
-// A v2 frame decodes back to the words and scales it was encoded from.
+// A frame decodes back to the words and scales it was encoded from.
 // TRLC-LINKS: REQ-DSO-163
-func TestDecodeFrame2(t *testing.T) {
+func TestDecodeFrame(t *testing.T) {
 	var f Frame
 	f.FromSample(cmlLike(true))
-	b, err := EncodeFrame2(&f)
+	b, err := EncodeFrame(&f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := DecodeFrame2(b)
+	got, err := DecodeFrame(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +119,7 @@ func TestDecodeFrame2(t *testing.T) {
 			}
 		}
 	}
-	if _, err := DecodeFrame2(b[:9]); err == nil {
+	if _, err := DecodeFrame(b[:9]); err == nil {
 		t.Fatal("a cut frame decoded")
 	}
 }
@@ -132,6 +135,79 @@ func TestFromSampleLeavesUnreadChannels(t *testing.T) {
 		f.FromSample(src)
 		if len(f.Traces) != len(src.Traces)-1 || f.Traces[0].Ch != src.Traces[1].Ch {
 			t.Fatalf("%d traces, the first of channel %d", len(f.Traces), f.Traces[0].Ch)
+		}
+	}
+}
+
+// A reply's frame says what its samples are: peak pairs in time order are
+// samples, an envelope is flagged as one, raw too; margins become head and
+// tail, and the view window takes its trace's format.
+// TRLC-LINKS: REQ-DSO-163
+func TestFromReply(t *testing.T) {
+	base := FrameReply{Seq: 3, Cols: 4, Vpc1: 0.04, Vpc2: 0.02, Off1V: 0.1}
+	pairs := base
+	pairs.C1, pairs.C2, pairs.PeakDetect, pairs.Ordered = []int16{-1, 7, 8, -1}, []int16{1, 2, 3, 4}, true, true
+	pairs.ViewA, pairs.ViewB, pairs.ViewN, pairs.VC1, pairs.VC2 = 0.2, 0.8, 2, []int16{5, 6}, []int16{15, 16}
+	var f Frame
+	f.FromReply(pairs)
+	if h := f.Header; h.Content != "peak-pairs" || !slices.Equal(h.Flags, []string{"ordered"}) || h.ViewN != 2 {
+		t.Fatalf("pairs: %+v", h)
+	}
+	if tr := f.Traces[0]; tr.Head != 1 || tr.Tail != 1 || !bytes.Equal(tr.Codes.U8, []byte{7, 8}) || !bytes.Equal(tr.View.U8, []byte{5, 6}) {
+		t.Fatalf("pairs C1: %+v", tr)
+	}
+
+	words := pairs
+	words.FractionBits, words.Q1, words.Q2 = 8, []uint16{0, 7<<8 | 5, 8 << 8, 0}, []uint16{1, 2, 3, 4}
+	f.FromReply(words)
+	if tr := f.Traces[0]; tr.Fmt.Frac != 8 || !slices.Equal(tr.Codes.U16, []uint16{7<<8 | 5, 8 << 8}) || !slices.Equal(tr.View.U16, []uint16{5 << 8, 6 << 8}) || len(tr.View.U8) != 0 {
+		t.Fatalf("precision C1: %+v", tr)
+	}
+	if _, err := EncodeFrame(&f); err != nil {
+		t.Fatal(err)
+	}
+
+	env := base
+	env.IsEnv, env.PeakDetect = true, true
+	env.E1Min, env.E1Max, env.E2Min, env.E2Max = []int16{1, 2, 3, 4}, []int16{5, 6, 7, 8}, []int16{1, 1, 1, 1}, []int16{2, 2, 2, 2}
+	f.FromReply(env)
+	if !slices.Equal(f.Header.Flags, []string{FlagEnvelope}) || !bytes.Equal(f.Traces[0].Max.U8, []byte{5, 6, 7, 8}) || f.Traces[0].Codes.Len() != 0 {
+		t.Fatalf("envelope: %+v %+v", f.Header, f.Traces[0])
+	}
+	// an envelope over a plain record says so by its flag alone: its content
+	// is not peak pairs, and a mask is built from its raw codes
+	env.PeakDetect = false
+	f.FromReply(env)
+	if f.Header.Content != "" || !slices.Equal(f.Header.Flags, []string{FlagEnvelope}) {
+		t.Fatalf("envelope of a plain record: %+v", f.Header)
+	}
+}
+
+// The raw shape carries both channels' record whole under the raw role: the
+// codes, or the precision words where both channels have them.
+// TRLC-LINKS: REQ-DSO-163
+func TestFromRecord(t *testing.T) {
+	codes, words := [2][]uint8{{1, 2, 3}, {4, 5, 6}}, [2][]uint16{{256, 513, 768}, {1024, 1280, 1536}}
+	for _, precision := range []bool{false, true} {
+		w := [2][]uint16{}
+		if precision {
+			w = words
+		}
+		var f Frame
+		f.FromRecord(FrameReply{Seq: 9, Cols: 3, EdgeX: 1.5, SampleS: 2e-9, Vpc1: 0.04, Vpc2: 0.08}, codes, w)
+		b, err := EncodeFrame(&f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := DecodeFrame(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h := got.Header; !h.Raw || h.Seq != 9 || len(h.Segs) != 2 || h.Segs[0].Role != RoleRaw || h.EdgeX != 1.5 || h.TriggerAt != 1.5 {
+			t.Fatalf("header %+v", h)
+		}
+		if tr := got.Traces[1]; precision != slices.Equal(tr.Codes.U16, words[1]) || precision == bytes.Equal(tr.Codes.U8, codes[1]) || math.Abs(tr.Volts(tr.Codes, 0)-(4-128)*0.08) > 1e-12 {
+			t.Fatalf("precision %v: C2 %+v", precision, tr)
 		}
 	}
 }

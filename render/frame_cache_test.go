@@ -139,9 +139,6 @@ func TestWindowsKeptAndEmpty(t *testing.T) {
 		for _, sf := range []Canvas{NewImage565(m800), NewImage32(m800, hal.ARGB8888)} {
 			win := windowOf(sf, 0, 480-max(h, 0), wm)
 			drawShellEyePlot(win, e)
-			p := fullPlot
-			p.m, p.w, p.h = wm, 770, h
-			drawEyePlot(win, p, e)
 		}
 	}
 }

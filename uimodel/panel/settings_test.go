@@ -164,7 +164,7 @@ func TestSettingsViewStreamTriggerRoundTrip(t *testing.T) {
 }
 
 // The serial trigger's match, I2C address/direction and armed state survive a
-// restart or a recalled setup; an older file without the block leaves it
+// restart or a recalled setup; a file without the block leaves it
 // alone, and a match that no longer parses comes back as any byte.
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-089
 func TestSettingsViewSerialRoundTrip(t *testing.T) {
@@ -193,9 +193,9 @@ func TestSettingsViewSerialRoundTrip(t *testing.T) {
 		t.Fatalf("restored params %+v", p)
 	}
 
-	old := saved
-	old.Serial = settings.Serial{} // a file from before the block
-	b.ApplySettingsView(old)
+	none := saved
+	none.Serial = settings.Serial{}
+	b.ApplySettingsView(none)
 	if beng.Snapshot().SerialMode == 0 {
 		t.Fatal("a file without the serial block disarmed the trigger")
 	}
@@ -228,36 +228,37 @@ func TestSettingsViewDisplayStateRoundTrip(t *testing.T) {
 	inv := &fakeInverter{}
 	c.SetInverter(Inverter2(inv))
 	want := settings.Display{
-		Set: true, Invert: [2]bool{true, false}, CurMode: 2, CurX: [2]float64{0.2, 0.7},
-		CurY: [2]float64{0.3, 0.6}, CurSel: 1, Zoom: 5, ZoomOff: 0.25,
+		Set: true, Invert: [2]bool{true, false}, CurMode: 2, CurAt: true,
+		CurT: [2]float64{-1e-3, 2e-3}, CurV: [2]float64{0.5, -0.25}, CurVCh: 1, CurSel: 1, Zoom: 5, ZoomOff: 0.25,
 	}
 	c.ApplySettingsView(settings.ViewState{Display: want})
 	if inv.inv != [2]bool{true, false} {
 		t.Fatalf("invert not restored: %v", inv.inv)
 	}
-	full := c.SettingsView().Display
-	got := full
+	got := c.SettingsView().Display
 	got.MathMode, got.ShowMeas, got.Persist, got.Hidden = 0, false, false, [2]bool{}
-	got.CurAt, got.CurT, got.CurV, got.CurVCh = false, [2]float64{}, [2]float64{}, 0
-	for i, y := range got.CurY { // through volts and back: to the last digit
-		if math.Abs(y-want.CurY[i]) < 1e-9 {
-			got.CurY[i] = want.CurY[i]
-		}
-	}
 	if got != want {
-		t.Fatalf("display state (an older file's screen places):\n got %+v\nwant %+v", got, want)
-	}
-	// saved anchored: the signal times and volts come back as they were
-	if !full.CurAt {
-		t.Fatalf("cursors not saved anchored to the signal: %+v", full)
-	}
-	full.CurT, full.CurV, full.CurVCh = [2]float64{-1e-3, 2e-3}, [2]float64{0.5, -0.25}, 1
-	c.ApplySettingsView(settings.ViewState{Display: full})
-	if back := c.SettingsView().Display; back.CurT != full.CurT || back.CurV != full.CurV || back.CurVCh != 1 {
-		t.Fatalf("anchored cursors: saved %v %v on C2, restored %v %v on C%d", full.CurT, full.CurV, back.CurT, back.CurV, back.CurVCh+1)
+		t.Fatalf("display state:\n got %+v\nwant %+v", got, want)
 	}
 	if rowText(c, "curs.mode") != "Volts" || rowText(c, "time.zoom") != "5x" || rowText(c, "ch1.invert") != "On" {
 		t.Fatalf("rows: cursors %q zoom %q C1 invert %q", rowText(c, "curs.mode"), rowText(c, "time.zoom"), rowText(c, "ch1.invert"))
+	}
+}
+
+// A saved display that names no cursor places, or impossible ones, leaves
+// the cursors at their power-on places.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-217
+func TestSavedCursorsWithoutPlaces(t *testing.T) {
+	for _, ds := range []settings.Display{
+		{Set: true, CurMode: 1},
+		{Set: true, CurMode: 1, CurAt: true, CurT: [2]float64{math.NaN(), 0}},
+	} {
+		c, _, _ := newC(t)
+		c.ApplySettingsView(settings.ViewState{Display: ds})
+		s := c.snap()
+		if math.Abs(s.curX[0]-cursorHome[0][0]) > 1e-9 || math.Abs(s.curX[1]-cursorHome[0][1]) > 1e-9 {
+			t.Errorf("%+v: the cursors stand at %v, not %v", ds, s.curX, cursorHome[0])
+		}
 	}
 }
 

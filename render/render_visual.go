@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/labeth/open-dso-core/decode"
-	"github.com/labeth/open-dso-core/sample"
 )
 
 // kindData is the kind of a decoded span that carries a unit.
@@ -22,9 +21,6 @@ const kindData = "data"
 // PS/2's key presses, and a reading for the buses with one (an IR button, a
 // caliper, a Wiegand card, PWM's duty, the DCF77 time, steps), LIN's and
 // CAN's frames by identifier, a terminal's text.
-
-// visTop is the picture's first row: under the status line.
-const visTop = 14
 
 // visChColours colour MIDI's sixteen channels in the skin shown.
 var visChColours [16]Color
@@ -46,36 +42,6 @@ var visChBase = [16]Color{
 	rgb(79, 195, 247), rgb(255, 183, 77), rgb(129, 199, 132), rgb(229, 115, 115), rgb(186, 104, 200), rgb(255, 241, 118),
 	rgb(77, 182, 172), rgb(240, 98, 146), rgb(149, 117, 205), rgb(161, 136, 127), rgb(174, 213, 129), rgb(100, 181, 246),
 	rgb(255, 138, 101), rgb(144, 164, 174), rgb(220, 231, 117), rgb(121, 134, 203),
-}
-
-// drawVisualPane draws the frame's bus as what it carries in the plot.
-// TRLC-LINKS: REQ-DSO-281
-func drawVisualPane(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
-	// under the status line (channels, timebase, trigger): it stays
-	if top := visTop - p.y0; top > 0 {
-		p.y0, p.h = visTop, p.h-top
-	}
-	fillRect(sf, 0, p.y0, p.w, p.h, colBG)
-	if hud.DecProto == 0 || f == nil {
-		UIText(sf, 8, p.y0+4, "VISUAL  no bus decoded: AUTO finds one", cDim, fSans)
-		return
-	}
-	res := decodeFrame(f, hud)
-	if !res.OK {
-		UIText(sf, 8, p.y0+4, "VISUAL  "+protoNames[hud.DecProto%len(protoNames)]+": "+res.Error, cWarnText, fSans)
-		return
-	}
-	n := f.Codes8Len()
-	dt := f.SampleS
-	if !(dt > 0) && n > 0 {
-		dt = f.Snapshot.TdivS * 14 / float64(n)
-	}
-	a := visArea{x0: 0, y0: p.y0 + 20, w: p.w, h: p.h - 22, n: n, dt: dt}
-	title, sub := visDrawBus(sf, a, res)
-	x := UIText(sf, 8, p.y0+2, "VISUAL  "+title, cFg, fSansB)
-	if sub != "" {
-		UITextRight(sf, p.w-6, p.y0+2, fitText(sub, p.w-6-x-16, fSans), cDim, fSans)
-	}
 }
 
 // The pictures' text starts at column visX; their lines are visRowH apart.

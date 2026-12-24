@@ -21,7 +21,7 @@ func TestSpectrogramPushBesideAGrab(t *testing.T) {
 		wg.Go(func() {
 			sf := NewImage565(m800)
 			for range 20 {
-				drawSpectrogramMark(sf, fullPlot, sg, false, nil)
+				drawSpectrogramMark(sf, fullPlot, sg, nil)
 			}
 		})
 	}
@@ -40,16 +40,13 @@ func TestSpectrogramPushBesideAGrab(t *testing.T) {
 
 // The other views of the waterfall, beside the pushes and clears: the
 // frame's plot on both kinds of page and through a window without pixels of
-// its own, and the sheet's thumbnail.
-// TRLC-LINKS: REQ-DSO-068, REQ-DSO-212
+// its own.
+// TRLC-LINKS: REQ-DSO-068
 func TestSpectrogramPushBesideItsViews(t *testing.T) {
 	g := shellGeoOf(m800, &wsview.View{}, 0)
 	mark := &wsview.SpecPane{HasMark: true, MarkHz: 50e6, MarkText: "50 MHz", HasRef: true, RefHz: 20e6}
 	shell := func(sf Canvas, sg *Spectrogram) {
 		drawShellSpectrogram(sf, windowOf(sf, g.gx, g.gy, winMetrics(m800, g.gw, g.gh)), sg, mark, g)
-	}
-	thumb := func(sf Canvas, sg *Spectrogram) {
-		drawThumb(sf, nil, HUD{Spect: sg}, &wsview.Sheet{ThumbView: 4})
 	}
 	page565 := func() Canvas { return NewImage565(m800) }
 	page32 := func() Canvas { return NewImage32(m800, hal.ARGB8888) }
@@ -61,9 +58,7 @@ func TestSpectrogramPushBesideItsViews(t *testing.T) {
 		{"plot, RGB565", page565, shell},
 		{"plot, 32 bits", page32, shell},
 		{"plot, by pixels", func() Canvas { return pixelSurface{NewImage565(m800)} }, shell},
-		{"full screen, 32 bits", page32, func(sf Canvas, sg *Spectrogram) { drawSpectrogramMark(sf, fullPlot, sg, false, mark) }},
-		{"thumbnail, RGB565", page565, thumb},
-		{"thumbnail, 32 bits", page32, thumb},
+		{"full screen, 32 bits", page32, func(sf Canvas, sg *Spectrogram) { drawSpectrogramMark(sf, fullPlot, sg, mark) }},
 	} {
 		t.Run(v.name, func(*testing.T) {
 			sg := NewSpectrogram()

@@ -16,9 +16,7 @@
 // running scope then takes one record with SINGLE and the capture waits
 // for it to stop (-single takes a fresh one on a stopped scope too), and
 // -decode reports the packets with that decoder
-// ({"proto":2,"baud":115200,"ch_a":0}) in place of the panel's. A scope
-// that serves frame wire v1 alone has its raw record kept in v2 as a v1
-// scope serves it there (wire.RawV2). The demo replays it
+// ({"proto":2,"baud":115200,"ch_a":0}) in place of the panel's. The demo replays it
 // (session.CaptureFile.Replay, simdemo/demotest.Captures) and must report
 // the same.
 //

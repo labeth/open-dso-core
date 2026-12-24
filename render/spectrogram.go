@@ -3,7 +3,6 @@
 package render
 
 import (
-	"fmt"
 	"math"
 	"sync"
 
@@ -61,12 +60,6 @@ var (
 	heatDelta = [6][3]float64{
 		{40, 0, 90}, {90, 20, 0}, {70, 30, -70}, {40, 100, -10}, {10, 70, 70}, {5, 35, 175},
 	}
-	sgKeyCols = func() (cols [40]Color) {
-		for i := range cols {
-			cols[i] = heat(float64(i) / 39)
-		}
-		return cols
-	}()
 )
 
 // heat maps t∈[0,1] to a perceptual black→blue→cyan→green→yellow→red→white
@@ -210,7 +203,7 @@ func (sg *Spectrogram) clear() {
 // image: the full-screen plot is 1:1) with its axis and colour key, and
 // SPECTRUM's marker when one is given.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-068, REQ-DSO-216
-func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bool, m *wsview.SpecPane) {
+func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, m *wsview.SpecPane) {
 	if sg != nil {
 		sg.mu565.Lock()
 		defer sg.mu565.Unlock()
@@ -305,16 +298,6 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, hideCaptions bo
 		fillRect(sf, lx, y0+2, lw, 10, colBG)
 		DrawText(sf, lx+2, y0+3, m.MarkText, colTrig, 1)
 	}
-	if hideCaptions {
-		return
-	}
-	// dB colour key along the top-right, clear of the status bar
-	ky := max(p.y0+6, 13)
-	for i, c := range sgKeyCols {
-		vline(sf, x1-44+i, ky, ky+7, c)
-	}
-	DrawText(sf, x1-64, ky, "dB", colDim, 1)
-	DrawText(sf, x0+2, ky, fmt.Sprintf("spgm %.0fdB floor", sg.floorDB), colDim, 1)
 }
 
 // sgColumns is the image column each of cols plot columns shows, in sc.

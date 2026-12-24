@@ -15,7 +15,7 @@ import (
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
-// Colour palette (spec 07 §2.2). The col* variables in palette.go are tokens
+// Colour palette (spec 07 §8). The col* variables in palette.go are tokens
 // of open-dso-core/design's shared palette, the single source of truth for the
 // web UI too, so the two surfaces cannot diverge (they did: the trigger colour
 // was red on web but green here). Edit open-dso-core/design/tokens.json and run
@@ -117,7 +117,7 @@ type HUD struct {
 	Counter string
 
 	// UI is the task-workspace UI (ADR-TASK-WORKSPACES): the layout, the
-	// pictogram rail, the workspace's pane, a settings sheet or the byte
+	// rail, the workspace's pane, a settings sheet or the byte
 	// picker. The zero View draws no UI over a full-screen plot.
 	UI wsview.View
 
@@ -186,25 +186,6 @@ func (h HUD) chanPair(p [2]int) (a, b int) {
 	return p[0], p[1]
 }
 
-// mathName is the math trace's legend ("C1+C2"), "" for none; the font has
-// no multiplication sign.
-// TRLC-LINKS: REQ-DSO-021
-func mathName(h HUD) string {
-	a, b := h.chanPair(h.MathCh)
-	na, nb := chanName(a), chanName(b)
-	switch h.MathMode {
-	case 1:
-		return na + "+" + nb
-	case 2:
-		return na + "-" + nb
-	case 3:
-		return nb + "-" + na
-	case 4:
-		return na + "x" + nb
-	}
-	return ""
-}
-
 // MaxChans is the most channels a HUD describes: the family's scopes have
 // two or four. The HUD is copied by value through the drawing calls, so it
 // stays no larger than they need.
@@ -251,27 +232,6 @@ type Zone struct {
 	Ch             int  // 0 = C1, 1 = C2
 }
 
-// drawGraticule draws the plot's 10 x 8 divisions, centre axes brighter.
-// TRLC-LINKS: REQ-DSO-021
-func drawGraticule(sf Canvas, p plotArea) {
-	for c := range p.m.DivsH + 1 {
-		x := p.gridX(c)
-		col := colGrid
-		if c == p.m.DivsH/2 {
-			col = colAxis
-		}
-		vline(sf, x, p.y0, p.last(), col)
-	}
-	for r := range p.m.DivsV + 1 {
-		y := p.gridY(r)
-		col := colGrid
-		if r == p.m.DivsV/2 {
-			col = colAxis
-		}
-		hline(sf, 0, p.w-1, y, col)
-	}
-}
-
 // hline draws row y from x0 to x1 inclusive.
 // TRLC-LINKS: REQ-DSO-021
 func hline(sf Canvas, x0, x1, y int, c Color) {
@@ -283,7 +243,7 @@ func hline(sf Canvas, x0, x1, y int, c Color) {
 	}
 }
 
-// drawLine is a Bresenham segment (spec 07 §3.5).
+// drawLine is a Bresenham segment (spec 07 §6.2).
 // TRLC-LINKS: REQ-DSO-021
 func drawLine(sf Canvas, x0, y0, x1, y1 int, c Color) {
 	dx := x1 - x0
@@ -658,18 +618,6 @@ func stepsPx[P pixel](px []P, s, w, h int, ys, held []int16, col, hCol P, thick 
 			stepLinePx(px, s, w, h, x, prevY+1, y+1, c)
 		}
 		prevY = y
-	}
-}
-
-// drawAcquiring notes that the capture for the current timebase is still
-// filling its record.
-// TRLC-LINKS: REQ-DSO-021
-func drawAcquiring(sf Canvas, p plotArea, hud HUD) {
-	lines := acquiringLines(hud)
-	y := (p.top+p.bot)/2 - 8 - 7*(len(lines)-1)
-	DrawText(sf, (p.w-TextWidth(lines[0], 2))/2, y, lines[0], colDim, 2)
-	for i, l := range lines[1:] {
-		DrawText(sf, (p.w-TextWidth(l, 1))/2, y+24+14*i, l, colDim, 1)
 	}
 }
 
@@ -1075,7 +1023,7 @@ func columnHeld(held []bool, left float64, win, w, x int) bool {
 	return true
 }
 
-// drawEnvelope fills each column min→max (spec 07 §4): every pixel lies
+// drawEnvelope fills each column min→max (spec 07 §6.3): every pixel lies
 // between a real captured min and max, magnified about mid-scale by the
 // channel's display zoom like drawTrace.
 // TRLC-LINKS: REQ-DSO-021
@@ -1144,7 +1092,7 @@ func invertCodes(sig []uint8) []uint8 {
 	return out
 }
 
-// ---- value formatting (spec 07 §6.2): 3 sig figs, ASCII suffixes ----
+// ---- value formatting (spec 07 §10.0): 3 sig figs, ASCII suffixes ----
 
 // siUnit is one prefix row for siScale (high→low).
 // TRLC-LINKS: REQ-DSO-021
@@ -1217,128 +1165,14 @@ func drawTraces(sf Canvas, p plotArea, f *sample.Frame, hud HUD, pb Layer) {
 	}
 }
 
-// Render draws one complete frame into the back buffer (spec 07 §3.2):
-// fill → graticule → trace/envelope → liveness strip → readouts → the
-// workspace UI (the pane, the rail, a sheet or the picker). Never blanks on
-// a held frame; the strip goes red instead. The colours are the view's skin's.
+// Render draws one complete picture into the back buffer: the instrument
+// frame (renderShell) in the colours of the view's skin. The touch layout has a
+// picture of its own (HD).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-322
-func Render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
+func Render(sf Canvas, f *sample.Frame, hud HUD, persist ...Layer) {
 	useSkin(&hud.UI.Layout)
 	defer skin.RUnlock()
-	// The frame's plot is its own: over a hardware waveform renderer, whose
-	// plane sits where the earlier layout's plot is, the earlier layout stays.
-	if hud.UI.Layout.Shell && underOf(sf).Empty() {
-		shellSlotShown.Store(true)
-		renderShell(sf, f, hud, persist)
-		return
-	}
-	shellSlotShown.Store(false)
-	render(sf, f, hud, live, persist...)
-}
-
-// render is Render's picture on canvas sf: the whole screen.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
-func render(sf Canvas, f *sample.Frame, hud HUD, live bool, persist ...Layer) {
-	// fine: a wider converter's words, or an 8-bit record's precision words
-	// (a converter calibration's sub-code corrections, a decimation
-	// filter's extra bits), which rounding back to codes would lose
-	fine := f != nil && (f.Wide() || hasPrecision(f))
-	f = view8(f)
-	ui := &hud.UI
-	sheet := ui.Sheet != nil
-	sm := metricsOf(sf)
-	if sheet {
-		// drawSheet fills every row from 12 down: only the rows above it
-		// need clearing (TestRenderCoversTheWholeCanvas).
-		fillRect(sf, 0, 0, sm.W, 12, colBG)
-	} else {
-		sf.Fill(colBG)
-	}
-	p := plotOf(sm, ui.Layout)
-	p.setCodesPerDiv(codesPerDiv(f))
-	p.fine = fine
-	traces := !sheet && !ui.Layout.HideTraces
-	if traces && decodeStrip(hud) {
-		p = p.aboveStrip()
-	}
-	// Over a hardware waveform renderer the plane under the canvas shows the
-	// graticule and the waveforms: its area stays transparent under the
-	// markers, readouts and UI drawn over it.
-	under := underOf(sf)
-	hw := !under.Empty()
-	if hw {
-		fillRect(sf, under.Min.X, under.Min.Y, under.Dx(), under.Dy(), Transparent)
-	}
-	if traces && !hw {
-		drawGraticule(sf, p)
-	}
-	// Running, a frame captured at another timebase is not this view: drawn
-	// under the new label it misreads by the ratio, and at 10 s/div the next
-	// frame takes minutes to fill. Show the graticule and
-	// say a record is filling instead, as a scope clears on a timebase change.
-	acquiring := hud.Running && f != nil && f.Snapshot.TdivS > 0 && hud.TdivS > 0 &&
-		math.Abs(f.Snapshot.TdivS-hud.TdivS) > 1e-9*hud.TdivS
-	if acquiring {
-		f = nil
-		if traces {
-			defer drawAcquiring(sf, p, hud)
-		}
-	}
-
-	if traces && !hw {
-		var pb Layer
-		if len(persist) > 0 {
-			pb = persist[0]
-		}
-		drawTraces(sf, p, f, hud, pb)
-	}
-
-	// Liveness strip: green only for a fresh frame with real signal.
-	strip := liveStrip(f, live)
-	hline(sf, 0, sm.W-1, 0, strip)
-	hline(sf, 0, sm.W-1, 1, strip)
-
-	// Trigger/ground markers, the MEASURE readouts and cursors are time-domain
-	// concepts — only overlay them in Y-T, not on the X-Y/FFT plots.
-	yt := traces && hud.ViewMode == 0 && !streamFullScreen(hud)
-	if yt {
-		drawMarkers(sf, p, f, hud)
-	}
-	drawHUD(sf, f, hud)
-	if yt && hud.ShowMeas && !ui.Layout.HideMeas {
-		drawMeasPanel(sf, p, f, hud)
-	}
-	if yt {
-		drawCursors(sf, p, hud)
-	}
-	if !sheet {
-		if hud.SRActive {
-			drawSuperresHUD(sf, p, hud)
-		}
-		drawMaskHUD(sf, hud)
-	}
-	drawUI(sf, f, hud, p)
-	switch {
-	case hud.AutosetBusy:
-		drawAutosetBanner(sf, p, hud.AutosetMsg)
-	case hud.Notice != "" && hud.UI.HasProgress:
-		drawProgress(sf, p, hud.Notice, hud.UI.Progress)
-	case hud.Notice != "":
-		drawNotice(sf, p, hud.Notice)
-	}
-	if hud.Remote != "" {
-		drawRemote(sf, p, hud.Remote)
-	}
-}
-
-// liveStrip is the liveness strip's colour: green only for a fresh frame
-// with real signal.
-// TRLC-LINKS: REQ-DSO-021
-func liveStrip(f *sample.Frame, live bool) Color {
-	if live && f != nil && f.SourcePtp >= 8 {
-		return colOK
-	}
-	return colStale
+	renderShell(sf, f, hud, persist)
 }
 
 // drawViews draws the plot's content for the view: the transcript, the
@@ -1375,7 +1209,7 @@ func drawViews(sf, traceTarget Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	case hud.ViewMode == 5:
 		drawSoundTrace(sf, p, hud.UI.Sound)
 	case hud.ViewMode == 4:
-		drawSpectrogramMark(sf, p, hud.Spect, hud.UI.Layout.HideViewCaptions, hud.UI.Spec)
+		drawSpectrogramMark(sf, p, hud.Spect, hud.UI.Spec)
 	case f != nil && f.Codes8Len() > 0:
 		drawYT(sf, traceTarget, p, f, hud)
 	}

@@ -132,7 +132,7 @@ func TestSoundView(t *testing.T) {
 		t.Fatalf("F3 x4 reached view %d", c.viewMode)
 	}
 	v := c.View()
-	if v.Sound == nil || v.Layout.PlotTop != soundPlotTop {
+	if v.Sound == nil {
 		t.Fatalf("no SOUND pane: %+v", v.Layout)
 	}
 	now := time.Now()

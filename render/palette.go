@@ -11,9 +11,9 @@ import (
 // The display palette: each colour is a token of the shared palette
 // (open-dso-core/design), so the display and the web UI cannot diverge.
 var (
-	colAxis, colBG, colBoxBg, colC1, colC2, colCursor   Color
-	colDim, colGrid, colInfo, colMath, colMenuBg, colOK Color
-	colSR, colStale, colTrig, colWarn                   Color
+	colAxis, colBG, colBoxBg, colC1, colC2, colCursor Color
+	colDim, colGrid, colInfo, colMath, colOK          Color
+	colSR, colStale, colTrig, colWarn                 Color
 )
 
 // colChans are the channels' trace colours, C1 first: tokens c1, c2, ...
@@ -32,7 +32,6 @@ func paletteColours() {
 	colGrid = tok("grid")
 	colInfo = tok("text")
 	colMath = tok("math")
-	colMenuBg = tok("lcd-menu")
 	colOK = tok("run")
 	colSR = tok("sr")
 	colStale = tok("stop")
@@ -49,10 +48,10 @@ func paletteColours() {
 	}
 }
 
-// chanColor is channel ch's trace colour; past the palette's channel
-// tokens the colours repeat.
+// chanColor is channel ch's trace colour (none, below 0, is C1's); past the
+// palette's channel tokens the colours repeat.
 // TRLC-LINKS: REQ-DSO-021
-func chanColor(ch int) Color { return colChans[ch%len(colChans)] }
+func chanColor(ch int) Color { return colChans[max(ch, 0)%len(colChans)] }
 
 // chanName is channel ch's name, C1 first.
 // TRLC-LINKS: REQ-DSO-021

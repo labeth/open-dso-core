@@ -101,37 +101,26 @@ func (s *filler) fill(v reflect.Value) {
 	}
 }
 
-// checkJSON compares the hand-written encoders with encoding/json on headers
+// checkJSON compares the hand-written encoder with encoding/json on a header
 // filled from data: the same bytes, or an error from both. It reports whether
-// both headers were encoded.
+// it was encoded.
 // TRLC-LINKS: REQ-DSO-163
 func checkJSON(tb testing.TB, data []byte) (encoded bool) {
 	tb.Helper()
-	encoded = true
-	compare := func(got []byte, gotErr error, v any) {
-		tb.Helper()
-		want, wantErr := json.Marshal(v)
-		if (gotErr != nil) != (wantErr != nil) {
-			tb.Fatalf("%T: error %v, encoding/json's %v", v, gotErr, wantErr)
-		}
-		encoded = encoded && wantErr == nil
-		if wantErr == nil && !bytes.Equal(got, want) {
-			tb.Fatalf("%T:\n got %s\nwant %s", v, got, want)
-		}
-	}
 	var h FrameHeader
 	(&filler{tb, data}).fill(reflect.ValueOf(&h).Elem())
-	got, err := appendFrameHeaderJSON(nil, &h)
-	compare(got, err, &h)
-
-	var r FrameReply
-	(&filler{tb, data}).fill(reflect.ValueOf(&r).Elem())
-	got, err = appendFrameReplyJSON(nil, &r)
-	compare(got, err, &r)
-	return encoded
+	got, gotErr := appendFrameHeaderJSON(nil, &h)
+	want, wantErr := json.Marshal(&h)
+	if (gotErr != nil) != (wantErr != nil) {
+		tb.Fatalf("error %v, encoding/json's %v", gotErr, wantErr)
+	}
+	if wantErr == nil && !bytes.Equal(got, want) {
+		tb.Fatalf("\n got %s\nwant %s", got, want)
+	}
+	return wantErr == nil
 }
 
-// TestFrameJSONMatchesStd compares the hand-written header encoders with
+// TestFrameJSONMatchesStd compares the hand-written header encoder with
 // encoding/json over random headers: each field set and unset, in every mix.
 // A field added to a wire struct, renamed, moved or tagged anew without the
 // encoder fails here.

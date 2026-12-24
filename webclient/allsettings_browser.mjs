@@ -133,7 +133,7 @@ run(async (t) => {
   await po.eval(() => { const e = document.getElementById("allFilter"); e.value = ""; e.dispatchEvent(new Event("input")); });
   await page.locator('#allList .ar[data-entry="cpl1"] .ac button[data-value="1"]').click();
   await t.until(async () => (await po.value("cpl1")) === "1", "CH1 coupling AC in its row sets the Vertical pane's coupling");
-  await t.until(() => posts.some((p) => p.control === "coupling1" && p.value === 1), "…and the scope is told (coupling1 = AC)", 3000);
+  await t.until(() => posts.some((p) => p.control === "coupling" && p.ch === 0 && p.value === 1), "…and the scope is told (CH1 coupling = AC)", 3000);
   await page.locator('#allList .ar[data-entry="cpl1"] .ac button[data-value="0"]').click();
   await po.seg("mode", "1");
   await t.until(() => page.evaluate(() => document.querySelector('#allList .ar[data-entry="mode"] .ac .seg button.on')?.dataset.value === "1"),

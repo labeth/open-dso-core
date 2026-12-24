@@ -5,7 +5,6 @@ package render
 import (
 	"fmt"
 	"math"
-	"strings"
 	"testing"
 )
 
@@ -71,15 +70,10 @@ func TestMathCodesMatchesRef(t *testing.T) {
 	}
 }
 
-// The tuner's cents text reads as fmt's "%+.1f c", si3 as "%.3g"; a zero has
-// no minus.
+// si3 reads as fmt's "%.3g"; a zero has no minus.
 // TRLC-LINKS: REQ-DSO-273
 func TestSoundTextMatchesFmt(t *testing.T) {
-	plain := strings.NewReplacer("-0.0 c", "+0.0 c")
 	for _, c := range []float64{0, math.Copysign(0, -1), 3.14, -3.14, -0.04, 0.04, 49.96, -50, 1e-7, 123456, math.NaN(), math.Inf(1), math.Inf(-1)} {
-		if got, want := centsText(c), plain.Replace(fmt.Sprintf("%+.1f c", c)); got != want {
-			t.Errorf("centsText(%v) = %q, fmt %q", c, got, want)
-		}
 		if got, want := si3(c), fmt.Sprintf("%.3g", c+0); got != want {
 			t.Errorf("si3(%v) = %q, fmt %q", c, got, want)
 		}

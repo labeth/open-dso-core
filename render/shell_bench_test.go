@@ -81,7 +81,7 @@ func BenchmarkShellPicture(b *testing.B) {
 				seq++
 				f := two[seq&1]
 				f.Seq, f.ContentID = seq, seq
-				render.Render(sf, f, hud, true)
+				render.Render(sf, f, hud)
 			}
 		})
 	}

@@ -205,7 +205,7 @@ func testViewList(t *testing.T) {
 				t.Fatalf("list %+v on view %s", s.FKeys, s.View)
 			}
 		}
-		if v := c.View(); v.Rail || v.Keys == nil || v.RailNote != nil {
+		if v := c.View(); v.Keys == nil || v.RailNote != nil {
 			t.Fatal("the list is not shown in place of the rail")
 		}
 		tapKey(c, softkeys[i])

@@ -280,8 +280,7 @@ type Controller struct {
 	// anchored to the signal: the time cursors' times from the trigger (s),
 	// the voltage cursors' volts at the tip of channel curVCh; ADJUST moves
 	// the selected one. curPend holds screen fractions (across, down) to
-	// anchor at the next state read (the power-on and factory places, an older
-	// settings file's).
+	// anchor at the next state read (the power-on and factory places).
 	curOn   bool
 	curType int // 0 = X (time), 1 = Y (volts)
 	curSel  int // 0 = A, 1 = B

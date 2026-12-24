@@ -57,7 +57,6 @@
   --lcd-box: #101921;
   --lcd-foot-line: #364357;
   --lcd-line: #30404d;
-  --lcd-menu: #17212b;
   --mask: #5a78a0;
   --mast-top: #354556;
   --math: #b98cff;
@@ -170,7 +169,6 @@
   --lcd-box: #e8eef2;
   --lcd-foot-line: #aebbc7;
   --lcd-line: #b3bfca;
-  --lcd-menu: #e0e7ed;
   --mast-top: #bac7d2;
   --math: #6a3bc6;
   --muted: #6f7f8e;
@@ -282,7 +280,6 @@
   --lcd-box: #000000;
   --lcd-foot-line: #8fa3b5;
   --lcd-line: #8fa3b5;
-  --lcd-menu: #000000;
   --mask: #8fb0dc;
   --mast-top: #a9bccd;
   --math: #cfa8ff;
@@ -395,7 +392,6 @@
   --lcd-box: #100806;
   --lcd-foot-line: #45291e;
   --lcd-line: #40261c;
-  --lcd-menu: #160c08;
   --mask: #6a5468;
   --mast-top: #452a1f;
   --math: #b07ec0;
@@ -502,7 +498,6 @@
   --lcd-box: #212021;
   --lcd-foot-line: #2e2c29;
   --lcd-line: #2e2c29;
-  --lcd-menu: #212021;
   --mask: #6f5694;
   --mast-top: #2e2c29;
   --muted: #858076;
@@ -611,7 +606,6 @@
   --lcd-box: #f7f5f1;
   --lcd-foot-line: #d8d3c9;
   --lcd-line: #d8d3c9;
-  --lcd-menu: #f7f5f1;
   --mask: #ad93e0;
   --mast-top: #d8d3c9;
   --math: #6a3bc6;
@@ -724,7 +718,6 @@
   --lcd-box: #101010;
   --lcd-foot-line: #8c8a86;
   --lcd-line: #8c8a86;
-  --lcd-menu: #101010;
   --mask: #725c8c;
   --mast-top: #8c8a86;
   --math: #cfa8ff;
@@ -837,7 +830,6 @@
   --lcd-box: #141314;
   --lcd-foot-line: #2f2c29;
   --lcd-line: #2f2c29;
-  --lcd-menu: #141314;
   --mask: #64496d;
   --mast-top: #2f2c29;
   --math: #b07ec0;
@@ -944,7 +936,6 @@
   --lcd-box: #292421;
   --lcd-foot-line: #4a4138;
   --lcd-line: #4a4138;
-  --lcd-menu: #292421;
   --mask: #755a97;
   --mast-top: #4a4138;
   --muted: #938776;
@@ -1053,7 +1044,6 @@
   --lcd-box: #f5eedd;
   --lcd-foot-line: #d2c6ae;
   --lcd-line: #d2c6ae;
-  --lcd-menu: #f5eedd;
   --mask: #ab8fd6;
   --mast-top: #d2c6ae;
   --math: #6a3bc6;
@@ -1166,7 +1156,6 @@
   --lcd-box: #181410;
   --lcd-foot-line: #9a907f;
   --lcd-line: #9a907f;
-  --lcd-menu: #181410;
   --mask: #725c8c;
   --mast-top: #9a907f;
   --math: #cfa8ff;
@@ -1279,7 +1268,6 @@
   --lcd-box: #181410;
   --lcd-foot-line: #33291d;
   --lcd-line: #33291d;
-  --lcd-menu: #181410;
   --mask: #684b6d;
   --mast-top: #33291d;
   --math: #b07ec0;
@@ -1386,7 +1374,6 @@
   --lcd-box: #181818;
   --lcd-foot-line: #4b4d55;
   --lcd-line: #4b4d55;
-  --lcd-menu: #181818;
   --mask: #6a5291;
   --mast-top: #4b4d55;
   --muted: #8d8f96;
@@ -1495,7 +1482,6 @@
   --lcd-box: #eceef1;
   --lcd-foot-line: #aeb2bb;
   --lcd-line: #aeb2bb;
-  --lcd-menu: #eceef1;
   --mask: #ad93e0;
   --mast-top: #aeb2bb;
   --math: #6a3bc6;
@@ -1608,7 +1594,6 @@
   --lcd-box: #101214;
   --lcd-foot-line: #8f939c;
   --lcd-line: #8f939c;
-  --lcd-menu: #101214;
   --mask: #725c8c;
   --mast-top: #8f939c;
   --math: #cfa8ff;
@@ -1721,7 +1706,6 @@
   --lcd-box: #141518;
   --lcd-foot-line: #303238;
   --lcd-line: #303238;
-  --lcd-menu: #141518;
   --mask: #64496d;
   --mast-top: #303238;
   --math: #b07ec0;
@@ -1828,7 +1812,6 @@
   --lcd-box: #2e3844;
   --lcd-foot-line: #414b5c;
   --lcd-line: #414b5c;
-  --lcd-menu: #2e3844;
   --mask: #755fa2;
   --mast-top: #414b5c;
   --muted: #8f9aa8;
@@ -1937,7 +1920,6 @@
   --lcd-box: #e8edf4;
   --lcd-foot-line: #c0cbd9;
   --lcd-line: #c0cbd9;
-  --lcd-menu: #e8edf4;
   --mask: #a88fdd;
   --mast-top: #c0cbd9;
   --math: #6a3bc6;
@@ -2050,7 +2032,6 @@
   --lcd-box: #0e1820;
   --lcd-foot-line: #8296aa;
   --lcd-line: #8296aa;
-  --lcd-menu: #0e1820;
   --mask: #735f91;
   --mast-top: #8296aa;
   --math: #cfa8ff;
@@ -2163,7 +2144,6 @@
   --lcd-box: #121920;
   --lcd-foot-line: #26323d;
   --lcd-line: #26323d;
-  --lcd-menu: #121920;
   --mask: #654c72;
   --mast-top: #26323d;
   --math: #b07ec0;

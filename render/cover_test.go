@@ -40,7 +40,7 @@ func TestRenderCoversTheWholeCanvas(t *testing.T) {
 		"remote":   func(h *render.HUD) { h.Remote = "phone: V/div" },
 	}
 	var scenes []rendertest.Scene
-	for _, set := range [][]rendertest.Scene{rendertest.Scenes(), rendertest.FourChanScenes(), rendertest.ShellScenes()} {
+	for _, set := range [][]rendertest.Scene{rendertest.Views(), rendertest.ShellScenes()} {
 		scenes = append(scenes, set...)
 	}
 	for _, s := range scenes {
@@ -52,9 +52,9 @@ func TestRenderCoversTheWholeCanvas(t *testing.T) {
 				dirty, dp := mk()
 				dirty.Fill(render.RGB(255, 0, 255))
 				render.ResetShellHold() // each as its first picture: a held place may give way between two
-				render.Render(clean, s.Frame, hud, true)
+				render.Render(clean, s.Frame, hud)
 				render.ResetShellHold()
-				render.Render(dirty, s.Frame, hud, true)
+				render.Render(dirty, s.Frame, hud)
 				if !bytes.Equal(cp, dp) {
 					t.Errorf("%s on %s %s: the last picture shows through", s.Name, cn, on)
 				}

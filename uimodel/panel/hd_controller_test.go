@@ -179,7 +179,7 @@ func TestHDChannelOffSaysWhatStopped(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-401
 func TestHDOnlyWhenEnabled(t *testing.T) {
 	r := newHDHand(t)
-	if v := r.c.View(); !v.Layout.HD || !v.Layout.Shell {
+	if v := r.c.View(); !v.Layout.HD {
 		t.Errorf("the layout is %+v", v.Layout)
 	}
 	c, m, b := halRig(t, 2)

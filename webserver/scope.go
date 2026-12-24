@@ -52,14 +52,10 @@ type Route struct {
 type Frames interface {
 	// Wait parks until a frame after since has published, or timeout.
 	Wait(since uint64, timeout time.Duration)
-	// Frame builds the reply for q under the scope's frame lock; the reply
-	// owns its data (no lock is held when it is encoded and written), or
-	// borrows it (wire.FrameReply.Buf), which the server releases once the
-	// reply is encoded. The raw frame's header does the same.
-	Frame(q FrameQuery) wire.FrameReply
-	// RawFrame builds the raw shape (?raw=1): the un-windowed, pre-coupling
-	// record, or an unchanged reply when no frame after since published.
-	RawFrame(since uint64) wire.RawFrame
+	// Frame fills dst (reset, its storage reused) for q under the scope's
+	// frame lock: an unchanged header when no frame after q.Since published.
+	// dst owns its data: no lock is held when it is encoded and written.
+	Frame(q FrameQuery, dst *wire.Frame)
 	// Lease keeps a consumer's need alive (Hold 0 ends it). false: the
 	// scope has no such need to lease; the request goes on as a plain poll.
 	Lease(n Need) bool
@@ -78,6 +74,7 @@ type FrameQuery struct {
 	Since uint64 // the frame the page holds: an unchanged reply when no newer one
 	Cols  int    // screen columns, 64..4096
 	Full  bool   // the whole record where it is deeper than the screen; the page windows it
+	Raw   bool   // the raw shape: the un-windowed, pre-coupling record
 }
 
 // The needs a page leases with lease= (frame.bin), each kept alive by its
@@ -111,10 +108,8 @@ type Settings interface {
 }
 
 // Control is one /api/set request: the control's name, the channel of a
-// per-channel control, its value in the control's unit and the trigger
-// qualifiers' parameters. The server hands a scope settings v2 controls
-// only: a v1 name (vdiv1, coupling2, …) arrives as its v2 control with its
-// channel (Translate), and V1 keeps the name it came as.
+// per-channel control (PerChannel), its value in the control's unit and the
+// trigger qualifiers' parameters.
 type Control struct {
 	Name string `json:"control"`
 	// Ch is the channel of a per-channel control (C1 is 0); -1 when the
@@ -125,9 +120,7 @@ type Control struct {
 	// it into Value.
 	ValueV *float64 `json:"value_v,omitempty"`
 	// Text is an enum control's choice by name ("DC", "edge"); empty: Value.
-	Text string `json:"text,omitempty"`
-	// V1 is the v1 name the control was sent as; empty for a v2 body.
-	V1   string  `json:"-"`
+	Text string  `json:"text,omitempty"`
 	Lvl  float64 `json:"lvl"`  // pulse level fraction 0..1
 	Lo   float64 `json:"lo"`   // slope low fraction
 	Hi   float64 `json:"hi"`   // slope high fraction
@@ -243,10 +236,10 @@ type Triggers interface {
 	SerialProtocols() any
 }
 
-// ZonesV2 is optional on Triggers: zones in volts at the probe tip on any
-// channel (the /api/zones v2 body). It answers how many it installed, or
+// ZonesVolts is optional on Triggers: zones in volts at the probe tip on any
+// channel. It answers how many it installed, or
 // why it refused them.
-type ZonesV2 interface {
+type ZonesVolts interface {
 	SetZonesV(z []wire.ZoneV) (int, error)
 }
 

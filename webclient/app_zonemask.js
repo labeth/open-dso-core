@@ -352,7 +352,7 @@ $("zmBuild").onclick = async () => {
       for (let j = 0; j < win; j++) {
         const s = left + j;
         if (s < 0 || s >= f.cols) continue;
-        // the mask is whole display units: a finer code (a v2 frame of more
+        // the mask is whole display units: a finer code (a frame of more
         // bits) widens it to the units about it
         const v = sig[s], vl = Math.floor(v), vh = Math.ceil(v);
         if (vl < lo[j]) lo[j] = vl;
@@ -396,7 +396,7 @@ $("zmMode").onchange = () => send("maskmode", +$("zmMode").value);
 $("zmClearMask").onclick = async () => {
   zm.build = (zm.build || 0) + 1;
   try {
-    await fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lo: [], hi: [], win: 0 }) });
+    await fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ win: 0 }) });
   } catch (e) { /* the status poll shows the scope's state */ }
   zm.mask = null; zm.failMark = null;
   $("zmMode").value = "0";
@@ -466,8 +466,7 @@ setInterval(() => {
             is_env: false, cols: r.valid, col_span_s: r.valid * r.sample_s, dt_s: r.sample_s,
             tdiv_s: st.tdiv_s, displayed_sdiv_s: st.displayed_sdiv_s,
             // Server-supplied CURRENT calibration (exact unless V/div/offset/
-            // probe changed since the failure) — was hard-coded 1 V/div ×1,
-            // which made cursor/export volts wrong at every other scale.
+            // probe changed since the failure).
             vpc1: r.vpc1 || 1 / 25, vpc2: r.vpc2 || 1 / 25, off1_v: r.off1_v || 0, off2_v: r.off2_v || 0,
             edge_frac: r.edge_x >= 0 ? r.edge_x / r.valid : -1,
             win_frac: Math.min(1, r.win_cols / r.valid), depth: r.valid,
