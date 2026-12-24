@@ -61,12 +61,14 @@ func (c *Controller) busAuto() {
 			c.autosetStop = nil
 		}
 		c.mu.Unlock()
+		c.dropSearch()
 		return
 	}
 	stop := make(chan struct{})
-	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTO: framing the bus..."
+	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTO: framing the bus - any key stops"
 	c.autosetRun++
 	c.autosetFrom = from
+	c.searchAnew()
 	sync := c.detectSync
 	c.mu.Unlock()
 	c.pushLEDs()
@@ -144,7 +146,7 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 	// screen, was found one AUTO in six)
 	_ = c.setTrigPos(busTrigPos)
 	c.mu.Lock()
-	c.autosetMsg = "AUTO: finding the bus..."
+	c.autosetMsg = "AUTO: finding the bus - any key stops"
 	c.ui.busDetecting = true
 	c.busFrameNext = busFrameAuto
 	c.mu.Unlock()
@@ -153,6 +155,7 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 	c.autoSearch.Store(true)
 	c.runDetect()
 	c.autoSearch.Store(false)
+	c.cancelledAuto(stop, entry) // a press during the search or the framing after it
 }
 
 // forgetBus is AUTO in BUS forgetting the bus decoded before: a serial
@@ -704,7 +707,7 @@ func (c *Controller) serialRefusal() string {
 			return ""
 		case refused && !engine.Waiting(why):
 			return why
-		case waits.out(), c.ending():
+		case waits.out(), c.searchDropped():
 			return ""
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -1048,7 +1051,7 @@ func (c *Controller) edgeOnGeneralImage() {
 	if st := c.eng.Snapshot(); st.SerialMode != 0 || st.TrigType != 0 {
 		c.setTrigTypeIndex(st, 0)
 	}
-	for end, settled := c.now().Add(imageWait), 0; settled < 2 && c.now().Before(end) && !c.detectSync && !c.ending(); time.Sleep(100 * time.Millisecond) {
+	for end, settled := c.now().Add(imageWait), 0; settled < 2 && c.now().Before(end) && !c.detectSync && !c.searchDropped(); time.Sleep(100 * time.Millisecond) {
 		st := c.eng.Snapshot()
 		general := st.Image == "" || st.Image == "general" || (st.Image == "qualify" && c.qualHeld.Load())
 		if general && !strings.HasPrefix(st.Busy, "loading") {

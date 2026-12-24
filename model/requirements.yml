@@ -4834,7 +4834,8 @@ requirements:
   title: AUTO in BUS frames the bus for reading
   text: The instrument shall, when AUTO is pressed in the BUS workspace, forget the bus decoded, fit the vertical with
     the threshold midway, detect the bus again and fill in the decoder settings, and put the hardware trigger on the
-    start of the bus's frames with a timebase that shows whole messages with every bit resolved.
+    start of the bus's frames with a timebase that shows whole messages with every bit resolved, and end the search
+    at once at any key but Print and Help, which then does its own job on the settings from before.
   status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
@@ -4952,7 +4953,7 @@ requirements:
     setup or a reference replaced or deleted at the instrument put back the whole state it replaced when the
     same action is pressed again (a remote's repeated command undoing nothing), and end Default Setup in the
     SCOPE workspace with every menu and the focus view closed and the trigger level at the middle of CH1's signal,
-    or at 0 V when the first four captures show no signal.
+    or at 0 V when the captures of the first second after its inputs have settled show no signal.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL
@@ -4966,7 +4967,9 @@ requirements:
 - id: REQ-DSO-137
   title: Panel autoset sweep
   text: The instrument shall offer a cancellable autoset sweep using live-frame measurements to select timebase,
-    vertical scale, centering and trigger level, with a no-signal scale restoration path.
+    vertical scale, centering and trigger level, with a no-signal scale restoration path, choose the same at every
+    press for the same signal, reading a line that does not repeat, as a bus's data, by twice its shortest pulse, and
+    end at any key but Print and Help, which then does its own job on the settings from before.
   status: implemented
   realizes:
   - CAP-DSO-AUTOSET

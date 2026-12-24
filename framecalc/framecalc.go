@@ -423,13 +423,20 @@ func Detect(f *sample.Frame, format string) decode.Result {
 // and the result's roles (Roles, Src) name scope channels.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214, REQ-DSO-222
 func DetectPair(f *sample.Frame, format string, pair [2]int) decode.Result {
+	return DetectPairStep(f, format, pair, func() {})
+}
+
+// DetectPairStep is DetectPair with step called between the decoders tried: a
+// caller that needs the answer no more ends the goroutine there.
+// TRLC-LINKS: REQ-DSO-214
+func DetectPairStep(f *sample.Frame, format string, pair [2]int, step func()) decode.Result {
 	if f == nil || len(codes8(f, first(f))) == 0 {
 		return decode.Result{}
 	}
 	valid := Valid(f)
 	// Strided: a full Autodetect of a 500 k-sample screen took 14 s on the
 	// scope's ARM.
-	res, st := decode.AutodetectFast(Channel(f, pair[0], valid), Channel(f, pair[1], valid), f.SampleS, format)
+	res, st := decode.AutodetectStep(Channel(f, pair[0], valid), Channel(f, pair[1], valid), f.SampleS, format, step)
 	if pair != [2]int{0, 1} {
 		res = onPair(res, pair)
 	}

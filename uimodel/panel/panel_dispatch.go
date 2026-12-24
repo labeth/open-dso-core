@@ -141,12 +141,9 @@ func (c *Controller) button(key string) {
 	if !c.hasKey(key) {
 		return
 	}
-	// While an autoset sweep runs, ignore everything except AUTO (which cancels)
-	// — this both gives a clean "busy" UX and avoids racing its scale changes.
-	c.mu.Lock()
-	busy := c.autosetBusy
-	c.mu.Unlock()
-	if busy && key != KeyAuto {
+	// A key pressed while AUTO runs ends it and then does its own job, on the
+	// settings from before; AUTO's own is to end it (runAuto).
+	if key != KeyAuto && c.leave(key) {
 		return
 	}
 	defer c.afterInput()

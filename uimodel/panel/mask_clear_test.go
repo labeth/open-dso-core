@@ -327,14 +327,25 @@ func TestNoMaskOfAClippedTrace(t *testing.T) {
 		}
 		fn(f)
 	})
+	refused := func(when string) {
+		t.Helper()
+		if got := rowModel(c.snap(), rowByID["cmp.build_mask"]).Text; got != "build failed - C1 is clipped: raise its V/div" {
+			t.Errorf("%s the row says %q", when, got)
+		}
+	}
+	c.maskBuildStart()
+	refused("at once")
 	c.mu.Lock()
+	building := c.maskBuilding
 	c.maskBuilding = true
 	gen := c.maskGen
+	c.maskMsg = ""
 	c.mu.Unlock()
-	c.maskBuildRun(gen, 8, 1, 2, 0, .5)
-	if got := rowModel(c.snap(), rowByID["cmp.build_mask"]).Text; got != "build failed - C1 is clipped: raise its V/div" {
-		t.Errorf("the row says %q", got)
+	if building {
+		t.Error("a build began")
 	}
+	c.maskBuildRun(gen, 8, 1, 2, 0, .5)
+	refused("clipped during the build")
 	if e.Snapshot().MaskSet {
 		t.Error("a mask of the clipped trace is set")
 	}

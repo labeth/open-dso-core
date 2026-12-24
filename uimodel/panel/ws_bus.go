@@ -683,7 +683,7 @@ func (c *Controller) detectOnScreen() (decode.Result, float64, bool) {
 	f = framecalc.Thin(f, c.leasedSamples(f))
 	var res decode.Result
 	pair := c.busPair(f)
-	atSearchPriority(func() { res = framecalc.DetectPair(f, "hex", pair) })
+	res = c.detectIn(f, pair)
 	return res, f.SampleS, res.OK && res.Proto != "" && res.Proto != "off"
 }
 
@@ -1042,7 +1042,7 @@ func (c *Controller) envelopeRuns(wait bool, accept func(*sample.Frame, bool) bo
 				runs[ch], busy[ch] = decode.EnvelopeRun(f.Codes8(ch)[:f.Len()], f.SampleS)
 			}
 		})
-		if seen || !wait || c.detectSync || c.ending() || waits.out() {
+		if seen || !wait || c.detectSync || c.searchDropped() || waits.out() {
 			return runs, busy, seen
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -1529,7 +1529,7 @@ const fewUARTBytes = 16
 // itself (under searchMu). The scope stopping drops every search.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func (c *Controller) searchDropped() bool {
-	if c.ending() {
+	if c.ending() || c.searchDrop.Load() {
 		return true
 	}
 	if c.searchOwn {
@@ -2171,6 +2171,7 @@ func (c *Controller) autoDecode() {
 		return
 	}
 	c.ui.busDetecting = true
+	c.searchAnew()
 	sync := c.detectSync
 	c.mu.Unlock()
 	c.syncDecodeView(true)
@@ -2204,15 +2205,24 @@ func (c *Controller) runDetect() {
 	mine := func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		return c.decGen == gen
+		return c.decGen == gen && !c.searchDrop.Load()
 	}
 	entry := c.snap().st.TdivSet()
 	res, sampleS, found, stepped := c.findBus(c.detectOnScreen, mine)
 	if !mine() {
 		auto := c.takeBusFrame() == busFrameAuto
+		if c.searchDrop.Load() && !auto {
+			c.setTdivNearest(entry)
+		}
 		c.mu.Lock()
 		c.ui.busDetecting = false
-		if auto {
+		switch {
+		case c.searchDrop.Load():
+			c.ui.busNote = "the search was stopped"
+			if !auto { // AUTO says so itself, all of its settings back (cancelledAuto)
+				c.toastLocked("AUTO: "+c.ui.busNote, autoNoticeFor)
+			}
+		case auto:
 			c.ui.busNote = protoName(c.decProto) + " set during the search stays"
 			c.toastLocked("AUTO: "+c.ui.busNote, busAutoNoticeFor)
 		}

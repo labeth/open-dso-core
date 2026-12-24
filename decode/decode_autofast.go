@@ -12,9 +12,16 @@ import "strings"
 // the result with the sample time it was decoded at (colTimeS × stride).
 // TRLC-LINKS: REQ-DSO-018
 func AutodetectFast(c1, c2 []uint8, colTimeS float64, format string) (Result, float64) {
+	return AutodetectStep(c1, c2, colTimeS, format, func() {})
+}
+
+// AutodetectStep is AutodetectFast with step called between its decoders: a
+// caller that needs the answer no more ends the goroutine there.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func AutodetectStep(c1, c2 []uint8, colTimeS float64, format string, step func()) (Result, float64) {
 	c1, c2 = quietFlat(c1), quietFlat(c2)
 	if keep := activeBlocks(c1, c2); keep != nil {
-		res, st := autodetectStrided(compact(c1, keep), compact(c2, keep), colTimeS, format)
+		res, st := autodetectStrided(compact(c1, keep), compact(c2, keep), colTimeS, format, step)
 		// The cut keeps a pulse-width bus's edges but not its long levels (a
 		// 1-Wire reset's 480 us low): what it does not name is looked for on
 		// the whole record. Nor PWM: an output runs on, with no idle to cut,
@@ -27,7 +34,7 @@ func AutodetectFast(c1, c2 []uint8, colTimeS float64, format string) (Result, fl
 		// record's, read at the cut's stride.
 		if res.OK && (strings.Contains(res.Src, " DATA ") || strings.Contains(res.Src, " SDA ")) {
 			k := max(1, int(st/colTimeS+0.5))
-			w := Autodetect(everyK(c1, k), everyK(c2, k), colTimeS*float64(k), format)
+			w := autodetect(everyK(c1, k), everyK(c2, k), colTimeS*float64(k), format, step)
 			if w.OK && w.Proto != res.Proto && scoreResult(w) > scoreResult(res) {
 				return w, colTimeS * float64(k)
 			}
@@ -41,7 +48,7 @@ func AutodetectFast(c1, c2 []uint8, colTimeS float64, format string) (Result, fl
 			return res, st
 		}
 	}
-	return autodetectStrided(c1, c2, colTimeS, format)
+	return autodetectStrided(c1, c2, colTimeS, format, step)
 }
 
 // quietFlat is a line with no swing of its own (rails) as one level: its
@@ -160,7 +167,7 @@ func crossingsEnd(c []uint8, budget int) int {
 // autodetectStrided is AutodetectFast on the record as given, from its start
 // to where its busiest channel spends autoEdgeBudget crossings.
 // TRLC-LINKS: REQ-DSO-018
-func autodetectStrided(c1, c2 []uint8, colTimeS float64, format string) (Result, float64) {
+func autodetectStrided(c1, c2 []uint8, colTimeS float64, format string, step func()) (Result, float64) {
 	if n := budgetEnd(c1, c2, autoEdgeBudget); n < len(c1) {
 		c1 = c1[:n]
 		if c2 != nil {
@@ -169,10 +176,10 @@ func autodetectStrided(c1, c2 []uint8, colTimeS float64, format string) (Result,
 	}
 	stride := autoStride(c1, c2)
 	if stride <= 1 {
-		return Autodetect(c1, c2, colTimeS, format), colTimeS
+		return autodetect(c1, c2, colTimeS, format, step), colTimeS
 	}
 	st := colTimeS * float64(stride)
-	return Autodetect(everyK(c1, stride), everyK(c2, stride), st, format), st
+	return autodetect(everyK(c1, stride), everyK(c2, stride), st, format, step), st
 }
 
 // everyK is every k-th sample of c (nil stays nil).

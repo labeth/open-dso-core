@@ -759,7 +759,9 @@ func (h *HD) runKey() {
 		h.autoSetup()
 		return
 	}
-	if h.sweeping() {
+	if _, search := c.hdSweep(); search { // the run cell says so
+		c.leave(KeyRunStop)
+		h.say(HDChange, "Search for the bus", "Stopped")
 		return
 	}
 	if c.snap().maskBusy { // the run cell says so

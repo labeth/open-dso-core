@@ -913,6 +913,9 @@ func (c *Controller) RemoteKey(name string, nomenu bool) SetResult {
 		return SetResult{Row: name, Error: fmt.Sprintf("the %s key works the scope's menus: a remote opens its own", name)}
 	}
 	return c.remoteCall(name, func() SetResult {
+		if code != KeyAuto {
+			c.leave(code) // as on the panel
+		}
 		if why := c.remoteWaits(code != KeyAuto, nomenu || code == KeyAdjustPush || code == KeyHorizPosPush); why != "" {
 			return SetResult{Row: name, Error: why}
 		}

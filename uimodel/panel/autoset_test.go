@@ -238,8 +238,12 @@ func TestAutosetTriggersOnAResolvedChannel(t *testing.T) {
 	if got := autosetTrigSource([maxChans]*measure.Result{sq, pulse}); got != 0 {
 		t.Fatalf("1 kHz on C1, unresolved pulse on C2: triggers on C%d", got+1)
 	}
-	both := &measure.Result{Vpp: 3.91, Freq: 100e3}
-	if got := autosetTrigSource([maxChans]*measure.Result{sq, both}); got != 1 {
+	alike := &measure.Result{Vpp: 3.91, Freq: 100e3}
+	if got := autosetTrigSource([maxChans]*measure.Result{sq, alike}); got != 0 {
+		t.Fatalf("both resolved and as large but for the noise: the first, got C%d", got+1)
+	}
+	larger := &measure.Result{Vpp: 8, Freq: 100e3}
+	if got := autosetTrigSource([maxChans]*measure.Result{sq, larger}); got != 1 {
 		t.Fatalf("both resolved: the stronger C2, got C%d", got+1)
 	}
 }

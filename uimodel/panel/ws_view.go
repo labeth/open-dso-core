@@ -976,7 +976,7 @@ func busOffPane(s *sv, p *wsview.BusPane) {
 	switch {
 	case u.busDetecting:
 		p.Caption, p.CapCol = "AUTO: detecting the bus on CH1 and CH2...", wsview.Amber
-		p.Msg = []wsview.Span{{Text: "DETECTING...", Col: wsview.Text}}
+		p.Msg = []wsview.Span{{Text: "DETECTING... Run/Stop ends it", Col: wsview.Text}}
 	default:
 		p.Caption, p.CapCol = choose(failed, "no bus found - decode is off", "decode is off"), wsview.Dim
 		p.Msg = []wsview.Span{
@@ -1109,7 +1109,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	case u.busDetecting:
 		p.Caption, p.CapCol = "STREAM: detecting the bus on CH1 and CH2...", wsview.Amber
 		p.Msg = []wsview.Span{
-			{Text: "DETECTING...", Col: wsview.Text},
+			{Text: "DETECTING... Run/Stop ends it", Col: wsview.Text},
 			{Text: "The stream starts on the bus found.", Col: wsview.Dim},
 		}
 		p.Tool = idleTool(s)

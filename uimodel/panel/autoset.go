@@ -67,12 +67,14 @@ func (c *Controller) autoset() {
 			c.autosetStop = nil
 		}
 		c.mu.Unlock()
+		c.dropSearch()
 		return
 	}
 	stop := make(chan struct{})
 	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTOSET..."
 	c.autosetRun++
 	c.autosetFrom = from
+	c.searchAnew()
 	ws, view := c.autoTargetLocked()
 	c.mu.Unlock()
 	c.pushLEDs()
@@ -490,7 +492,7 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 	//     fast captures (an ARINC 429 line without the bandwidth limit, found
 	//     on its 50 MHz NULL toggle at 1us/div, read +-0.38 V there, fitted
 	//     200mV/div, and its 3.3 V data level ran off the screen).
-	if sw.foundTd < swingTdiv && !c.autoWidenSwing(stop, &sw) {
+	if !c.autoWidenSwing(stop, &sw) {
 		return res, false
 	}
 	found, swing, timed := sw.found, sw.swing, sw.timed
@@ -576,7 +578,10 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 	// 4. Trigger: re-measure the now-centred trace and put an EDGE trigger at its
 	//    midpoint (this is why it must be measured AFTER the vertical settles —
 	//    else the level lands off-screen).
-	src, ok := c.autoTrigger(stop, &m, swing, g)
+	if !c.autoTime(stop, &m, &swing) {
+		return res, false
+	}
+	src, ok := c.autoTrigger(stop, m, g)
 	if !ok {
 		return res, false
 	}
@@ -604,7 +609,10 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 			return res, false
 		}
 		if again {
-			src, ok := c.autoTrigger(stop, &m, swing, g)
+			for ch := range m {
+				m[ch] = widestSwing(m[ch], swing[ch])
+			}
+			src, ok := c.autoTrigger(stop, m, g)
 			if !ok {
 				return res, false
 			}
@@ -645,6 +653,9 @@ func (c *Controller) entryScale(entry instrument.Stats) (restore func()) {
 // cancelled.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) autoWidenSwing(stop chan struct{}, sw *autoSweep) bool {
+	if sw.foundTd >= swingTdiv {
+		return true // the sweep's own window was as long
+	}
 	ss := c.setTdivNearest(swingTdiv)
 	if !c.waitBandFrame(stop, ss) {
 		return false
@@ -1052,35 +1063,29 @@ const (
 	refineShare  = 0.9
 )
 
-// refineVertical reads the swing again at the V/div in use, on two captures
-// (the smaller reading: one read a 3.4 V square 3.8 V), and takes a finer
-// detent that fits g, re-centred, for each channel whose capture holds the
-// swing seen: refineShare of its extremes or of its step (an edge's ringing
-// on the sweep's capture widened the extremes, not the step). It reports
-// whether a channel moved; ok false when cancelled.
+// refineVertical reads the swing again at the V/div in use, on several captures
+// (fitSpan), and takes the detent that fits g, re-centred, for each channel whose
+// captures hold the swing seen: finer or coarser, so that what AUTO leaves does
+// not hang on the detent it came from. It reports whether a channel moved; ok
+// false when cancelled.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
 func (c *Controller) refineVertical(stop chan struct{}, m, swing [maxChans]*measure.Result, g autoGoal) (moved, ok bool) {
-	mf, _ := c.measureChans()
-	if !c.waitFrame(stop) {
+	ls, ok := c.looks(stop, fitLooks, 0, &swing)
+	if !ok {
 		return false, false
 	}
-	m2, _ := c.measureChans()
-	for ch := range mf {
-		if has(m2[ch]) && (!has(mf[ch]) || m2[ch].Vpp < mf[ch].Vpp) {
-			mf[ch] = m2[ch]
-		}
-	}
-	step := func(r *measure.Result) float64 { return r.Vtop - r.Vbase }
 	for ch := range c.nch {
-		if !has(m[ch]) || !has(mf[ch]) || !has(swing[ch]) || swing[ch].Vpp < refineMinVpp || c.clipped(ch) ||
-			mf[ch].Vpp < refineShare*swing[ch].Vpp && !(step(mf[ch]) >= refineShare*step(swing[ch]) && step(swing[ch]) > 0) {
+		if !has(m[ch]) || !has(swing[ch]) || swing[ch].Vpp < refineMinVpp || c.clipped(ch) {
+			continue
+		}
+		span, r := fitSpan(ls, ch, swing[ch], g.fill)
+		if r == nil {
 			continue
 		}
 		p := c.fe.ProbeFactor(ch)
-		snap := c.vposs()
-		if d := ladderStepFor(c.ladder(ch), refineMargin*mf[ch].Vpp/p, g.fill); d < snap[ch] {
+		if d := ladderStepFor(c.ladder(ch), span/p, g.fill); d != c.vposs()[ch] {
 			c.setVdiv(ch, d)
-			c.lv.SetOffset(ch, -(mf[ch].Vmax+mf[ch].Vmin)/2/p)
+			c.lv.SetOffset(ch, -(r.Vmax+r.Vmin)/2/p)
 			moved = true
 		}
 	}
@@ -1174,17 +1179,13 @@ func (c *Controller) coarsen(stop chan struct{}, ch int, sw *[maxChans]*measure.
 	return true, true
 }
 
-// autoTrigger re-measures the fitted trace and puts an EDGE trigger at its
-// midpoint on the source AUTO times the screen by (SPECTRUM: the FFT source
+// autoTrigger puts an EDGE trigger at the midpoint of the fitted trace (m) on
+// the source AUTO times the screen by (SPECTRUM: the FFT source
 // when it shows a frequency), rising at mid-screen for g.centre, then checks
 // the comparator fires there. It returns the source; ok false when cancelled.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
-func (c *Controller) autoTrigger(stop chan struct{}, m *[maxChans]*measure.Result, swing [maxChans]*measure.Result, g autoGoal) (src int, ok bool) {
-	*m, _ = c.measureChans()
-	for ch := range m {
-		m[ch] = widestSwing(m[ch], swing[ch])
-	}
-	src = autosetTrigSource(*m)
+func (c *Controller) autoTrigger(stop chan struct{}, m [maxChans]*measure.Result, g autoGoal) (src int, ok bool) {
+	src = autosetTrigSource(m)
 	if g.spectrum {
 		c.mu.Lock()
 		fs := c.chOf(c.fftSrc)
@@ -1817,17 +1818,23 @@ func noneHas(m [maxChans]*measure.Result) bool {
 	return true
 }
 
-// strongestBy is the channel with the largest swing among those ok accepts,
-// the lowest on a tie; C1 when ok accepts none.
+// strongestBy is the first channel whose swing is about the largest (alikeSwing)
+// among those ok accepts: of two lines of one bus the noise makes either the
+// larger. C1 when ok accepts none.
 // TRLC-LINKS: REQ-DSO-137
 func strongestBy(m [maxChans]*measure.Result, ok func(*measure.Result) bool) int {
-	best := 0
-	for ch := 1; ch < len(m); ch++ {
-		if ok(m[ch]) && (!ok(m[best]) || m[ch].Vpp > m[best].Vpp) {
-			best = ch
+	most := 0.0
+	for _, r := range m {
+		if ok(r) {
+			most = max(most, r.Vpp)
 		}
 	}
-	return best
+	for ch, r := range m {
+		if ok(r) && r.Vpp >= alikeSwing*most {
+			return ch
+		}
+	}
+	return 0
 }
 
 // Codes a line's swing spans for smallActive: from smallActiveMin (a 3.3 V
@@ -1939,11 +1946,11 @@ func widestSwing(r, seen *measure.Result) *measure.Result {
 	return &w
 }
 
-// strongerCh is the channel with the largest swing (the lowest on a tie).
+// strongerCh is the first channel whose swing is about the largest.
 // TRLC-LINKS: REQ-DSO-137
 func strongerCh(m [maxChans]*measure.Result) int { return strongestBy(m, has) }
 
-// autosetTrigSource is the channel AUTO triggers on: the stronger one, unless
+// autosetTrigSource is the channel AUTO triggers on: the first of the strongest, unless
 // only the other's repetition is resolved at the fitted timebase - a stronger
 // channel without a frequency there (a 10 Hz pulse beside a 1 kHz square)
 // fires on few screens, and the display timebase follows the trigger source.

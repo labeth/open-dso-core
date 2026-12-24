@@ -66,9 +66,29 @@ func (c *Controller) maskBuildStart() {
 		c.mu.Unlock()
 		return
 	}
+	clipped := false // on the screen now: said at once, not after the first capture
+	c.frameFn(func(f *sample.Frame) {
+		if f != nil && c.maskTakes(f) {
+			low, high := measure.TraceClips(&f.Traces[ch], min(f.Len(), len(f.Codes8(ch))))
+			clipped = low || high
+		}
+	})
+	if clipped {
+		c.maskSetMsg(maskClipped(ch))
+		c.mu.Lock()
+		c.maskBuilding = false
+		c.mu.Unlock()
+		return
+	}
 	c.eng.SetRunning(true) // the build needs live frames
 	c.maskSetMsg(fmt.Sprintf("MASK: building 0/%d", n))
 	c.job(func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) })
+}
+
+// maskClipped is why no mask is built of a clipped trace.
+// TRLC-LINKS: REQ-DSO-139
+func maskClipped(ch int) string {
+	return fmt.Sprintf("MASK: build failed - C%d is clipped: raise its V/div", ch+1)
 }
 
 // maskTakes reports a frame a mask is built from: triggered, of samples in
@@ -168,7 +188,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 		return
 	}
 	if clipped {
-		c.maskSetMsg(fmt.Sprintf("MASK: build failed - C%d is clipped: raise its V/div", ch+1))
+		c.maskSetMsg(maskClipped(ch))
 		return
 	}
 	if got < 8 || win == 0 {

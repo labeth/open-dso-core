@@ -653,7 +653,14 @@ func levelRunStats(s *sliced) (median, longest, at int) {
 // the two channels (c1=index 0, c2=index 1) and returns the best-scoring decoded
 // Result, formatted per `format`. A Result with Proto=="off" means nothing matched.
 // TRLC-LINKS: REQ-DSO-018
-func Autodetect(c1, c2 []uint8, colTimeS float64, format string) Result { //nolint:gocyclo,funlen // Autodetect's stages run in order on its shared state and closures
+func Autodetect(c1, c2 []uint8, colTimeS float64, format string) Result {
+	return autodetect(c1, c2, colTimeS, format, func() {})
+}
+
+// autodetect is Autodetect with step called between its decoders: a caller that
+// needs the answer no more ends the goroutine there.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Result { //nolint:gocyclo,funlen // Autodetect's stages run in order on its shared state and closures
 	chans := [2][]uint8{c1, c2}
 	// The helpers below take the channels' figures by address: copies of
 	// them as arguments were merged by the compiler (go1.26) into the stack
@@ -712,6 +719,7 @@ func Autodetect(c1, c2 []uint8, colTimeS float64, format string) Result { //noli
 		return best
 	}
 	consider := func(r Result, src string, roles Roles) {
+		step()
 		if r.Proto == protoSPI && r.OK {
 			spiBytes = max(spiBytes, len(r.Bytes))
 		}
@@ -807,6 +815,7 @@ func Autodetect(c1, c2 []uint8, colTimeS float64, format string) Result { //noli
 		}
 		// LIN through S/PDIF, each by its own check (decode_autodetect_proto.go)
 		considerLines(chans[k], &clk[k].s, colTimeS, format, uartBaud[k], func(r Result) {
+			step()
 			// the line that clocks the other is a clock, its duty moved
 			// by noise and slow edges: no PWM, and its bursts no Miller
 			// line code (an MDIO bus's MDC, cut to a frame)
@@ -826,6 +835,7 @@ func Autodetect(c1, c2 []uint8, colTimeS float64, format string) Result { //noli
 			}
 		}
 		considerPairs(c1, c2, [2]*sliced{&clk[0].s, &clk[1].s}, colTimeS, format, clockLine, func(r Result, a int) {
+			step()
 			// MDIO moves at MDC's rise, the station's bits and the PHY's
 			// alike: a line that keeps that place no better than now and
 			// then (an IR code beside a square) carries no MDIO frame

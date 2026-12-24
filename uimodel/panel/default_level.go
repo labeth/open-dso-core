@@ -16,7 +16,7 @@ import (
 // Default setup's trigger level is the middle of the signal on CH1. The signal
 // is known only once the settings have been captured with, so the level starts
 // at 0 V, where AUTO shows a picture at once, and goes to the middle of the
-// signal as two captures of the settled inputs agree on it: a logic line from 0
+// signal as the captures of the settled inputs agree on it: a logic line from 0
 // to 3 V is not left with its level on the low side's noise. Nothing waits for it.
 const (
 	// midSwingDiv is the swing in divisions that counts as a signal: at 1 V/div
@@ -29,8 +29,14 @@ const (
 	// switch, and a channel that was driven past its range recovers. A capture
 	// that comes before is made with the new settings and shows neither signal.
 	midSettle = 250 * time.Millisecond
-	// midAgreeDiv is how near two captures' middles are, in divisions.
-	midAgreeDiv = 0.2
+	// midAgreeDiv is how near the captures' middles are, in divisions, that agree,
+	// and midApart how long they do: a trace on its way back from an offset of -3 V
+	// moves less than that from one capture to the next (on the CML+ the level went
+	// to 1.07 V of a 3.3 V line). midLast is how long after the inputs settled the
+	// last capture decides where none agree.
+	midAgreeDiv = 0.1
+	midApart    = 150 * time.Millisecond
+	midLast     = time.Second
 )
 
 // midLevel is Default setup's level still to be placed.
@@ -40,6 +46,8 @@ type midLevel struct {
 	left  int                       // the captures still to look at
 	seen  *float64                  // the middle the last capture with a signal showed
 	clean bool                      // that capture was not clipped
+	first *float64                  // the middle of the first of the unclipped captures that agree,
+	at    time.Time                 // and when it came
 	level instrument.TrigLevelSaved // the level and trigger it left: changed since, they are the user's
 	src   int
 	kind  int
@@ -91,22 +99,31 @@ func (c *Controller) placeMidLevel(f *sample.Frame) {
 	if otherCapture(&st, f) || f.Flags.Has(sample.Envelope) || c.now().Before(p.from) {
 		return // captured before the reset, before the inputs settled, or without its samples
 	}
+	now := c.now()
 	next := *p
-	next.seq, next.left = f.Seq, p.left-1
+	next.seq, next.left = f.Seq, max(p.left-1, 0)
 	agreed := false
 	src := c.chOf(p.src)
 	if m := c.measureFrame(f, &st)[src]; m != nil && m.Vpp >= midSwingDiv*defaultVdivV {
 		v := (m.Vmax + m.Vmin) / 2
 		low, high := measure.TraceClips(&f.Traces[src], framecalc.Valid(f))
 		clean := !low && !high
-		agreed = clean && p.clean && p.seen != nil && math.Abs(v-*p.seen) <= midAgreeDiv*defaultVdivV
+		switch {
+		case !clean:
+			next.first = nil
+		case p.first == nil || math.Abs(v-*p.first) > midAgreeDiv*defaultVdivV:
+			next.first, next.at = &v, now
+		default:
+			agreed = now.Sub(p.at) >= midApart
+		}
 		if clean || !p.clean {
 			next.seen, next.clean = &v, clean
 		}
 	}
+	last := next.left == 0 && now.Sub(p.from) >= midLast
 	// The last capture decides alone where no two agreed: a packet at times, or a
 	// signal larger than the range, whose middle as far as it shows is still on it.
-	if next.seen != nil && (agreed || next.left == 0) {
+	if next.seen != nil && (agreed || last) {
 		found := next
 		found.v = next.seen
 		if c.hd.Load() != nil {
@@ -116,7 +133,7 @@ func (c *Controller) placeMidLevel(f *sample.Frame) {
 		}
 		return
 	}
-	if next.left == 0 {
+	if last {
 		c.mid.CompareAndSwap(p, nil)
 		return
 	}

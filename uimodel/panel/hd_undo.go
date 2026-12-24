@@ -675,7 +675,7 @@ func (h *HD) sweeping() bool {
 	case auto:
 		h.refuse("Auto setup is running", "Press Auto to stop it")
 	case search:
-		h.refuse("Looking for the bus", "Wait a moment")
+		h.refuse("Looking for the bus", "Press Run to stop it")
 	}
 	return auto || search
 }

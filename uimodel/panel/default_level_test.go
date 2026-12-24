@@ -5,6 +5,7 @@ package panel
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
@@ -21,8 +22,8 @@ func levelFrame(seq uint64, lo, hi uint8) *sample.Frame {
 	return f
 }
 
-// Default setup leaves the level at 0 V until two captures of the settled inputs
-// agree on the signal's middle, or the last of four has shown one. What is
+// Default setup leaves the level at 0 V until the captures of the settled inputs
+// agree on the signal's middle for a while, or the last of a second has shown one. What is
 // captured before that, while the relays switch and a clipped channel recovers,
 // counts for nothing, and so does a clipped capture beside a whole one. With no
 // signal it stays at 0 V, noise of a few codes is none, a level the user set
@@ -44,11 +45,11 @@ func TestDefaultSetupLevelIsTheSignalsMiddle(t *testing.T) {
 		{"one capture is no proof", [][2]uint8{{128, 203}}, 0},
 		{"a capture off by itself", [][2]uint8{{90, 160}, {128, 203}, {128, 203}}, 1.5},
 		{"clipped at first", [][2]uint8{{0, 255}, {0, 255}, {128, 203}, {128, 203}}, 1.5},
-		{"clipped at last", [][2]uint8{{128, 128}, {128, 203}, {0, 255}, {0, 255}}, 1.5},
-		{"larger than the range", [][2]uint8{{128, 255}, {128, 255}, {128, 255}, {128, 255}}, 2.54},
-		{"idle at first", [][2]uint8{{128, 128}, {126, 130}, {128, 128}, {128, 203}}, 1.5},
-		{"noise", [][2]uint8{{126, 130}, {126, 130}, {126, 130}, {126, 130}}, 0},
-		{"a level of 2 V, no edges", [][2]uint8{{178, 178}, {178, 178}, {178, 178}, {178, 178}, {128, 203}}, 0},
+		{"clipped at last", [][2]uint8{{128, 128}, {128, 203}, {0, 255}, {0, 255}, {0, 255}}, 1.5},
+		{"larger than the range", [][2]uint8{{128, 255}, {128, 255}, {128, 255}, {128, 255}, {128, 255}}, 2.54},
+		{"idle at first", [][2]uint8{{128, 128}, {126, 130}, {128, 128}, {128, 128}, {128, 203}}, 1.5},
+		{"noise", [][2]uint8{{126, 130}, {126, 130}, {126, 130}, {126, 130}, {126, 130}}, 0},
+		{"a level of 2 V, no edges", [][2]uint8{{178, 178}, {178, 178}, {178, 178}, {178, 178}, {178, 178}, {128, 203}}, 0},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			c, m, _ := halRig(t, 2)
@@ -66,6 +67,7 @@ func TestDefaultSetupLevelIsTheSignalsMiddle(t *testing.T) {
 			}
 			clk.advance(midSettle)
 			for i, f := range x.frames {
+				clk.advance(200 * time.Millisecond)
 				c.OnFrame(levelFrame(uint64(i+1), f[0], f[1]))
 			}
 			if v := level(m); math.Abs(v-x.want) > .05 {
@@ -90,9 +92,24 @@ func TestDefaultSetupLevelIsTheSignalsMiddle(t *testing.T) {
 	c.lv.SetTrigLevel(.3, 0)
 	clk.advance(midSettle)
 	c.OnFrame(levelFrame(1, 128, 203))
+	clk.advance(midApart)
 	c.OnFrame(levelFrame(2, 128, 203))
 	if v := level(m); math.Abs(v-.3) > .05 {
 		t.Errorf("the user's level went to %g V", v)
+	}
+	// a trace on its way back from an offset, a capture every 40 ms, each near the
+	// one before
+	c, m, _ = halRig(t, 2)
+	clk = withClock(c)
+	c.DefaultSetup()
+	clk.advance(midSettle)
+	for i := range 30 {
+		d := uint8(40 * math.Exp(-float64(i)/5))
+		c.OnFrame(levelFrame(uint64(i+1), 128-d, 203-d))
+		clk.advance(40 * time.Millisecond)
+	}
+	if v := level(m); math.Abs(v-1.5) > .1 {
+		t.Errorf("the level of a trace that moved is %g V", v)
 	}
 }
 
@@ -125,6 +142,7 @@ func TestHDDefaultSetupStepHoldsTheMiddle(t *testing.T) {
 		r.clk.advance(midSettle)
 		for range 2 {
 			seq++
+			r.clk.advance(midApart)
 			c.OnFrame(levelFrame(seq, 128, 203))
 		}
 	}
@@ -178,6 +196,7 @@ func TestPageDefaultSetupStepHoldsTheMiddle(t *testing.T) {
 		clk.advance(midSettle)
 		for range 2 {
 			seq++
+			clk.advance(midApart)
 			w.c.OnFrame(levelFrame(seq, 128, 203))
 		}
 	}
