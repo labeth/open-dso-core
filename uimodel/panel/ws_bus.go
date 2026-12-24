@@ -1249,6 +1249,14 @@ func (c *Controller) findOn(auto AutoSource, wanted func() bool, res decode.Resu
 			res, sampleS, found, at = r, s, true, stepped
 		}
 	}
+	return c.findPast(auto, wanted, dec, res, sampleS, found, at, entry, slowFirst, slowDone)
+}
+
+// findPast is findOn past the full rate, whose find so far is res (found) at the
+// timebase at: the timebases between it and the entry, the slower ones, and the
+// one that resolves what the first look dec named.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) findPast(auto AutoSource, wanted func() bool, dec look, res decode.Result, sampleS float64, found bool, at, entry float64, slowFirst, slowDone bool) (decode.Result, float64, bool, float64) {
 	// A message longer than the full-rate screen and too fine for the entry's
 	// (a SWIM transaction of 700 us, a USB PD message's end) is whole on the
 	// timebases between the two.
@@ -1591,7 +1599,7 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 			}
 			// the slower bus the held find is a part of, on two looks alike, few
 			// samples a bit or not (a T55xx tag on a record of 16384)
-			if held != nil && slices.Contains(heldFor(held.res), l.res.Proto) && sameBus(before, l) && !envHides(l) {
+			if held != nil && partOf(*held, before, l) {
 				return keep(l, at)
 			}
 			before = l
@@ -1650,6 +1658,13 @@ func heldFor(res decode.Result) []string {
 		}
 	}
 	return nil
+}
+
+// partOf reports that two looks alike (before, l) name a slower bus the held find
+// may be a part of.
+// TRLC-LINKS: REQ-DSO-214
+func partOf(held, before, l look) bool {
+	return slices.Contains(heldFor(held.res), l.res.Proto) && sameBus(before, l) && !envHides(l)
 }
 
 // oddSlowBaud reports a rate under 10 kBd more than a hundredth off every one a

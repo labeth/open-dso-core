@@ -97,11 +97,12 @@ func autoNames(t *testing.T, profile, demo []byte, p synth.Protocol, first int, 
 	}
 	for i, role := range p.Roles {
 		ch := (first + i) % n
-		spec := fmt.Sprintf("bus.%s.%s,0,%s", s.Proto, role, volts)
+		var spec strings.Builder
+		fmt.Fprintf(&spec, "bus.%s.%s,0,%s", s.Proto, role, volts)
 		for k, v := range s.Set {
-			spec += "," + k + "=" + v
+			fmt.Fprintf(&spec, ",%s=%s", k, v)
 		}
-		if err := b.Signals().Set(ch, spec); err != nil {
+		if err := b.Signals().Set(ch, spec.String()); err != nil {
 			t.Fatal(err)
 		}
 		do(http.MethodPost, "/api/sheets/set", fmt.Sprintf(`{"row":"ch%d.on","text":"On"}`, ch+1), &res)

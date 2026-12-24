@@ -918,7 +918,7 @@ func TestHDClipsAtTheFormatsRails(t *testing.T) {
 		words, sig := make([]uint16, 4000), make([]uint8, 4000)
 		for i := range words {
 			words[i] = []uint16{x.lo, x.hi}[i/100%2]
-			sig[i] = uint8(min(int(words[i])+0x80, 0xFFFF) >> 8) //nolint:gosec // the view's rounding
+			sig[i] = uint8(min(int(words[i])+0x80, 0xFFFF) >> 8)
 		}
 		tr := sample.Trace{Format: sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000}, Codes16: words, Valid: len(words)}
 		if used, clip, _ := hdRange(&tr, sig); clip != x.clip || used <= 0 || used > 1 {

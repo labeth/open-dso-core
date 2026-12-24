@@ -71,6 +71,20 @@ func (c *Controller) maskBuildStart() {
 	c.job(func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) })
 }
 
+// maskTakes reports a frame a mask is built from: triggered, of samples in
+// their order, captured with the settings of now.
+// TRLC-LINKS: REQ-DSO-139
+func (c *Controller) maskTakes(f *sample.Frame) bool {
+	if f.TriggerAt < 0 || f.SampleS <= 0 || f.Flags.Has(sample.Envelope) || blockAvgRE.MatchString(f.Cond.Filter) {
+		return false
+	}
+	st := c.eng.Snapshot()
+	if st.Running && otherCapture(&st, f) {
+		return false
+	}
+	return f.Content != sample.PeakPairs || f.Flags.Has(sample.Ordered) || st.AcqMode == engine.AcqPeak
+}
+
 // maskBuildRun accumulates the per-column envelope over n distinct locked
 // frames (window()-consistent mapping, same as the engine test point) and
 // installs the dilated mask, unless the mask was cleared since the build
@@ -100,11 +114,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 		time.Sleep(60 * time.Millisecond)
 		ok := false
 		c.frameFn(func(f *sample.Frame) {
-			if f == nil || f.Seq == lastSeq || f.TriggerAt < 0 || f.SampleS <= 0 || f.Flags.Has(sample.Envelope) || blockAvgRE.MatchString(f.Cond.Filter) ||
-				(f.Content == sample.PeakPairs && !f.Flags.Has(sample.Ordered) && c.eng.Snapshot().AcqMode != engine.AcqPeak) {
-				return
-			}
-			if st := c.eng.Snapshot(); st.Running && otherCapture(&st, f) {
+			if f == nil || f.Seq == lastSeq || !c.maskTakes(f) {
 				return
 			}
 			lastSeq = f.Seq
