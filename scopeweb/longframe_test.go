@@ -179,3 +179,82 @@ func TestOneLongRecordIsSentAtATime(t *testing.T) {
 		t.Errorf("memory %s", b)
 	}
 }
+
+// arriving is a scope whose newest frame becomes next while a request waits
+// for the acquisition to be over (Quiet): a Single's long record.
+type arriving struct {
+	oneFrame
+	next *sample.Frame
+	held int
+}
+
+func (a *arriving) QuietRLock()   { a.f = a.next }
+func (a *arriving) QuietRUnlock() {}
+
+func (a *arriving) WithFrame(fn func(*sample.Frame)) { a.oneFrame.WithFrame(fn) }
+
+func (a *arriving) Hold(want func(*sample.Frame) bool) (*sample.Frame, func()) {
+	if !want(a.f) {
+		return nil, nil
+	}
+	a.held++
+	return a.f, func() {}
+}
+
+// A long record that comes while a request waits to be answered is lent as
+// well, in the same reply: it was copied whole, as the wait for a Single's
+// record always ends so.
+// TRLC-LINKS: REQ-DSO-163
+func TestALongRecordThatArrivesDuringTheWaitIsLent(t *testing.T) {
+	const n = 1 << 17
+	st := instrument.State{TimeDivS: 1e-6, DelayS: 1e-6}
+	for range 2 {
+		st.Channels = append(st.Channels, hal.Channel{On: true, VoltsDiv: 1, Probe: 1, Impedance: 1e6})
+	}
+	short, whole := pinFrame(2048, nil), pinFrame(n, nil)
+	whole.Seq = short.Seq + 1
+	src := &arriving{oneFrame: oneFrame{short}, next: whole}
+	h := webserver.New(scopeweb.New(scopeweb.Config{Board: halfake.New(halfake.Config{}), Instrument: instrument.New(st, nil), Frames: src, Scales: pinScales{}, Quiet: src})).Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, fmt.Sprintf("/api/frame.bin?full=1&since=%d", short.Seq), nil))
+	hd, p := split(t, rec.Body.Bytes())
+	if hd.Unchanged || hd.Seq != whole.Seq || len(p) < 2*2*n {
+		t.Errorf("frame %d, unchanged %v, %d bytes", hd.Seq, hd.Unchanged, len(p))
+	}
+	if src.held != 1 {
+		t.Errorf("the record was lent %d times: it was copied", src.held)
+	}
+}
+
+// cut is a page whose connection ends after the reply's first piece.
+type cut struct {
+	*httptest.ResponseRecorder
+	left int
+}
+
+func (c *cut) Write(b []byte) (int, error) {
+	if c.left--; c.left < 0 {
+		return 0, io.ErrClosedPipe
+	}
+	return c.ResponseRecorder.Write(b)
+}
+
+// A long record cut short is given back, and the page that asks again for
+// what follows the frame it holds gets it whole.
+// TRLC-LINKS: REQ-DSO-163
+func TestALongRecordCutShortIsSentAgain(t *testing.T) {
+	out := 0
+	h := longScope(t, pinFrame(1<<17, nil), [2]int{}, &out)
+	ask := func(w http.ResponseWriter) {
+		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/frame.bin?full=1", nil))
+	}
+	ask(&cut{httptest.NewRecorder(), 2})
+	if out != 0 {
+		t.Fatalf("%d records are still held", out)
+	}
+	rec := httptest.NewRecorder()
+	ask(rec)
+	if hd, _ := split(t, rec.Body.Bytes()); hd.Unchanged || rec.Header().Get("Content-Length") != strconv.Itoa(rec.Body.Len()) {
+		t.Errorf("unchanged %v, %d of %s bytes", hd.Unchanged, rec.Body.Len(), rec.Header().Get("Content-Length"))
+	}
+}

@@ -42,6 +42,7 @@ type frameParams struct {
 	end    bool
 	full   bool
 	raw    bool
+	short  bool // FrameQuery.Short: the server's, not in the query
 }
 
 // frameKeys are the query's keys.
@@ -138,7 +139,7 @@ func encodeFrameQuiet(dst []byte, fr Frames, p frameParams) []byte {
 // query is what the request asks of the scope's frames.
 // TRLC-LINKS: REQ-DSO-163
 func (p frameParams) query() FrameQuery {
-	return FrameQuery{Since: p.since, Cols: p.cols, Full: p.full, Raw: p.raw}
+	return FrameQuery{Since: p.since, Cols: p.cols, Full: p.full, Raw: p.raw, Short: p.short}
 }
 
 // hFrameBin is the long-poll binary frame endpoint: a small JSON header and
@@ -194,16 +195,26 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	if p.waitms > 0 {
 		fr.Wait(p.since, time.Duration(p.waitms)*time.Millisecond)
 	}
-	if lf, ok := fr.(LongFrames); ok && lf.Long(p.query()) {
+	lf, lends := fr.(LongFrames)
+	if lends && lf.Long(p.query()) {
 		s.serveLong(w, r, fr, lf, p)
 		return
 	}
+	p.short = lends
 	bp, _ := frameWireBufs.Get().(*[]byte)
 	// Serialize under the quiet READ-lock so this CPU burst pauses during the
 	// scope's load-sensitive windows (an arm-settle and drain it would
 	// otherwise corrupt on a single core). Held only for the ~ms of
 	// serialization, not the network write.
 	buf := encodeFrameQuiet((*bp)[:0], fr, p)
+	if lends && lf.Long(p.query()) {
+		// a long record came while the quiet lock was waited for, as after
+		// every Single: buf says no news of it
+		*bp = buf
+		frameWireBufs.Put(bp)
+		s.serveLong(w, r, fr, lf, p)
+		return
+	}
 	hdr := w.Header()
 	hdr["Content-Type"] = hdrOctetStream
 	hdr["Cache-Control"] = hdrNoStore

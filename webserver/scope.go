@@ -87,6 +87,7 @@ type FrameQuery struct {
 	Full  bool   // the whole record where it is deeper than the screen; the page windows it
 	Raw   bool   // the raw shape: the un-windowed, pre-coupling record
 	Lend  bool   // the words are lent (LongFrames), not copied
+	Short bool   // a record that would be lent is no news: it is not copied instead
 }
 
 // The needs a page leases with lease= (frame.bin), each kept alive by its

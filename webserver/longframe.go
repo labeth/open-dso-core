@@ -79,6 +79,7 @@ func (s *Server) serveLong(w http.ResponseWriter, r *http.Request, fr Frames, lf
 		defer release()
 	}
 	if !lent || err != nil {
+		p.short = !lent // the newest is another one by now
 		head, payload = encodeFrameQuiet(nil, fr, p), 0
 	}
 	s.longServed.Add(1)

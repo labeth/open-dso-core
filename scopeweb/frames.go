@@ -49,6 +49,10 @@ func (fr frames) Wait(since uint64, timeout time.Duration) {
 // reply, any other scope's every channel as it was read.
 // TRLC-LINKS: REQ-DSO-163
 func (fr frames) Frame(q webserver.FrameQuery, dst *wire.Frame) {
+	if q.Short {
+		_, holds := fr.s.cfg.Frames.(FrameHolder)
+		q.Short = holds && (q.Full || q.Raw) // else Long lends none
+	}
 	fr.fill(q, dst, fr.s.cfg.Frames.WithFrame)
 }
 
@@ -62,12 +66,15 @@ func long(f *sample.Frame) bool { return f != nil && f.Len() > longWords }
 
 // Long says that the newest frame, one after q.Since, is lent.
 // TRLC-LINKS: REQ-DSO-163
-func (fr frames) Long(q webserver.FrameQuery) (is bool) {
+func (fr frames) Long(q webserver.FrameQuery) bool {
 	if _, ok := fr.s.cfg.Frames.(FrameHolder); !ok || !q.Full && !q.Raw {
 		return false
 	}
-	fr.s.cfg.Frames.WithFrame(func(f *sample.Frame) { is = long(f) && f.Seq != q.Since })
-	return is
+	j, _ := jobs.Get().(*job)
+	defer j.done()
+	j.q.Since = q.Since
+	fr.s.cfg.Frames.WithFrame(j.ask)
+	return j.isLong
 }
 
 // Lend is Frame over the fan-out's own words, until release.
@@ -81,7 +88,7 @@ func (fr frames) Lend(q webserver.FrameQuery, dst *wire.Frame) (release func(), 
 	if f == nil {
 		return nil, false
 	}
-	q.Lend = true
+	q.Lend, q.Short = true, false
 	fr.fill(q, dst, func(fn func(*sample.Frame)) { fn(f) })
 	return release, true
 }
@@ -96,7 +103,7 @@ func (fr frames) fill(q webserver.FrameQuery, dst *wire.Frame, with func(func(*s
 	case q.Raw:
 		j := s.newJob()
 		defer j.done()
-		j.q.Since, j.q.Lend, j.dst = q.Since, q.Lend, dst
+		j.q.Since, j.q.Lend, j.short, j.dst = q.Since, q.Lend, q.Short, dst
 		with(j.raw)
 	default:
 		rep := fr.reply(q, with)
@@ -119,28 +126,31 @@ func (fr frames) reply(q webserver.FrameQuery, with func(func(*sample.Frame))) w
 	j := s.newJob()
 	defer j.done()
 	j.q.Cols, j.q.Full, j.q.Since, j.q.PosFrac, j.q.MeasThrottle = q.Cols, q.Full, q.Since, posFrac, running && !single
-	j.q.Lend = q.Lend
+	j.q.Lend, j.short = q.Lend, q.Short
 	with(j.reply)
 	return j.rep
 }
 
-// job is one request's work under the fan-out's lock. reply and raw are its
+// job is one request's work under the fan-out's lock. reply, raw and ask are its
 // methods bound once: a closure a request, with all it captures, would be
 // the frame path's garbage (WithFrame is called through an interface).
 type job struct {
 	s         *Scope
 	q         ReplyQuery
 	ownScales bool // the scales are the frame's own, not in q yet
+	short     bool // a long record is no news (FrameQuery.Short)
 
 	rep wire.FrameReply // what reply builds
 	dst *wire.Frame     // what raw fills
 
-	reply, raw func(*sample.Frame)
+	isLong bool // what ask answers
+
+	reply, raw, ask func(*sample.Frame)
 }
 
 var jobs = sync.Pool{New: func() any {
 	j := new(job)
-	j.reply, j.raw = j.buildReply, j.buildRaw
+	j.reply, j.raw, j.ask = j.buildReply, j.buildRaw, j.askLong
 	return j
 }}
 
@@ -161,13 +171,20 @@ func (s *Scope) newJob() *job {
 // done hands the job back.
 // TRLC-LINKS: REQ-DSO-163
 func (j *job) done() {
-	*j = job{reply: j.reply, raw: j.raw}
+	*j = job{reply: j.reply, raw: j.raw, ask: j.ask}
 	jobs.Put(j)
 }
+
+// askLong says whether f is a long record after the page's.
+// TRLC-LINKS: REQ-DSO-163
+func (j *job) askLong(f *sample.Frame) { j.isLong = long(f) && f.Seq != j.q.Since }
 
 // buildReply builds the display's reply in borrowed storage.
 // TRLC-LINKS: REQ-DSO-163
 func (j *job) buildReply(f *sample.Frame) {
+	if j.short && long(f) {
+		f = nil
+	}
 	if rep, none := noNews(f, j.q.Since); none {
 		j.rep = rep
 		return
@@ -183,6 +200,9 @@ func (j *job) buildReply(f *sample.Frame) {
 // buildRaw fills the wire frame with the raw shape.
 // TRLC-LINKS: REQ-DSO-163
 func (j *job) buildRaw(f *sample.Frame) {
+	if j.short && long(f) {
+		f = nil
+	}
 	if rep, none := noNews(f, j.q.Since); none {
 		j.dst.FromRecord(rep, [2][]uint8{}, [2][]uint16{})
 		return
@@ -222,6 +242,9 @@ func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame, with func(func(*s
 	s := fr.s
 	st := s.state()
 	with(func(f *sample.Frame) {
+		if q.Short && long(f) {
+			f = nil
+		}
 		if f == nil || f.Seq == 0 || f.Seq == q.Since || f.Len() == 0 {
 			var seq uint64
 			if f != nil {
