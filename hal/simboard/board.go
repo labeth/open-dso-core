@@ -86,6 +86,11 @@ type Config struct {
 	OnPresent func(rgba []byte, w, h int)
 	// OnLamps hears the lit lamps each time they change.
 	OnLamps func(on []string)
+	// Turn, if set, is called by the acquisition before it waits for a record
+	// and by the display after a picture, no lock held: a host with one thread
+	// for everything (a browser's worker) takes its own events in it, which
+	// would else wait until neither has anything to do.
+	Turn func()
 	// KeyTable is the panel's key table: the events the bench's hand
 	// makes are the ones the real panel makes (keytable); empty: the
 	// profile's keys and knobs, a key pressed and released.
@@ -375,6 +380,14 @@ func (b *Board) Generator() (hal.Generator, bool) { return nil, false }
 // the front panel's keys and knobs, the screen).
 // TRLC-LINKS: REQ-DSO-1001
 func (b *Board) Extensions() []hal.Extension { return []hal.Extension{b.bench()} }
+
+// turn gives the host its turn.
+// TRLC-LINKS: REQ-DSO-1001
+func (b *Board) turn() {
+	if b.cfg.Turn != nil {
+		b.cfg.Turn()
+	}
+}
 
 // SetDisplayPace asks every record to take at least d from the last one (a
 // display that shares one thread with the acquisition: in a browser the

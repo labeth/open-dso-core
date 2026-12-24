@@ -373,14 +373,21 @@ func hdDiff(a, b *hdSettings) (out []string) {
 // TRLC-LINKS: REQ-DSO-407
 func (r *hdHand) same(want *hdSettings, when string) {
 	r.t.Helper()
+	if d := r.differs(want); len(d) > 0 {
+		r.t.Fatalf("%s: these settings differ: %v", when, d)
+	}
+}
+
+// differs are the settings that are not as in want. The channel the cursors
+// are on is none: they follow the selected one.
+// TRLC-LINKS: REQ-DSO-407
+func (r *hdHand) differs(want *hdSettings) []string {
 	now := r.h.settings()
-	if a, b := &want.Panel, &now.Panel; a.CursorOf != b.CursorOf { // they follow the selected channel, which is no setting
+	if a, b := &want.Panel, &now.Panel; a.CursorOf != b.CursorOf {
 		like := *want
 		like.Panel.CursorOf, like.Panel.CursorV, want = b.CursorOf, b.CursorV, &like
 	}
-	if d := hdDiff(want, now); len(d) > 0 {
-		r.t.Fatalf("%s: these settings differ: %v", when, d)
-	}
+	return hdDiff(want, now)
 }
 
 // near fails when got is not want within a part in a thousand of of.

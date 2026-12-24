@@ -210,6 +210,7 @@ func (a acquirer) Arm() error {
 // TRLC-LINKS: REQ-DSO-1001
 func (a acquirer) Wait(ctx context.Context, timeout time.Duration) (hal.Status, error) {
 	b := a.b
+	b.turn()
 	deadline := time.Now().Add(timeout)
 	for {
 		if err := ctx.Err(); err != nil {

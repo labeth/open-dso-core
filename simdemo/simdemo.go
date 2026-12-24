@@ -122,11 +122,12 @@ type Options struct {
 	// the handler to a host that serves it itself (the browser's worker).
 	Listen string
 	Serve  func(h http.Handler)
-	// Stored, Persist, OnPresent and OnLamps are the board's (simboard.Config).
+	// Stored, Persist, OnPresent, OnLamps and Turn are the board's (simboard.Config).
 	Stored    map[string]map[string][]byte
 	Persist   func(store, key string, val []byte)
 	OnPresent func(rgba []byte, w, h int)
 	OnLamps   func(on []string)
+	Turn      func()
 	// Started hears the board and the composition once everything runs.
 	Started func(b *simboard.Board, env *scopeapp.Env)
 	// Ended hears that a demo of Start's has ended, nothing of it running.
@@ -163,7 +164,7 @@ func Board(profileYAML []byte, d Demo, o Options) (*simboard.Board, error) {
 		LevelStepsPerDiv: d.LevelStepsPerDiv, OffsetStepsPerDiv: d.OffsetStepsPerDiv, LevelStepV: d.LevelStepV,
 		EdgeOvershoot: d.EdgeOvershoot,
 		Ladder:        d.Ladder, Depth: d.Depth, RecordDepth: d.RecordDepth, RecordScreens: d.RecordScreens,
-		Stored: o.Stored, Persist: o.Persist, OnPresent: o.OnPresent, OnLamps: o.OnLamps,
+		Stored: o.Stored, Persist: o.Persist, OnPresent: o.OnPresent, OnLamps: o.OnLamps, Turn: o.Turn,
 		KeyTable: d.KeyTable,
 	})
 	if err != nil {

@@ -57,7 +57,7 @@ func main() {
 		arr js.Value
 	}
 	o := simdemo.Options{
-		Logf: logf, Version: "demo", Stored: stored(cfg.Get("stored")),
+		Logf: logf, Version: "demo", Stored: stored(cfg.Get("stored")), Turn: turn,
 		Persist: func(store, key string, val []byte) {
 			host.Call("persist", store, key, base64.StdEncoding.EncodeToString(val))
 		},
@@ -92,6 +92,18 @@ func main() {
 	}))
 	host.Call("ready")
 	select {}
+}
+
+// turn returns after the worker took the events that wait for it. Go looks at
+// them only when no goroutine can run, and the acquisition and the display
+// together may leave no such moment: a tap would wait for seconds.
+// TRLC-LINKS: REQ-DSO-298
+func turn() {
+	done := make(chan struct{})
+	f := js.FuncOf(func(js.Value, []js.Value) any { close(done); return nil })
+	defer f.Release()
+	js.Global().Call("setTimeout", f, 0)
+	<-done
 }
 
 // stored is the stores' content the page kept: store to key to value.

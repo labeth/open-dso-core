@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -269,5 +270,33 @@ func TestStartSettings(t *testing.T) {
 				t.Errorf("said %q", said)
 			}
 		})
+	}
+}
+
+// A host with one thread gets its turn from the acquisition and from the
+// display, each round, and may use the board in it.
+// TRLC-LINKS: REQ-DSO-298, REQ-DSO-1001
+func TestHostGetsItsTurn(t *testing.T) {
+	profileYAML, _, d := fixture(t)
+	var turns, pictures atomic.Int64
+	var board atomic.Pointer[simboard.Board]
+	o := simdemo.Options{
+		Logf: t.Logf, Started: func(b *simboard.Board, _ *scopeapp.Env) { board.Store(b) },
+		OnPresent: func([]byte, int, int) { pictures.Add(1) },
+		Turn: func() {
+			turns.Add(1)
+			if b := board.Load(); b != nil {
+				b.Lamps() // takes the board's lock
+			}
+		},
+	}
+	demotest.Start(t, profileYAML, d, o)
+	for end := time.Now().Add(20 * time.Second); pictures.Load() < 5; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d pictures", pictures.Load())
+		}
+	}
+	if n, p := turns.Load(), pictures.Load(); n <= p {
+		t.Errorf("%d turns for %d pictures: the acquisition gives none", n, p)
 	}
 }

@@ -66,7 +66,7 @@ func testHDUndoAndRedoAreExact(t *testing.T) {
 			r.h.setRow(row, vals[rnd.IntN(len(vals))])
 			r.work()
 		}
-		if d := hdDiff(before, r.h.settings()); len(d) > 0 {
+		if d := r.differs(before); len(d) > 0 {
 			changed++
 			if r.done() != n+1 && n < 100 {
 				t.Fatalf("%s changed %v in %d steps", what, d, r.done()-n)

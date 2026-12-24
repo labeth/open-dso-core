@@ -201,6 +201,7 @@ func (f framebuffer) Present() error {
 		b.cfg.OnPresent(s.rgba, s.spec.W, s.spec.H)
 		s.mu.Unlock()
 	}
+	b.turn()
 	return nil
 }
 
