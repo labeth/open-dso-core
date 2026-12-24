@@ -1231,7 +1231,7 @@ func (h *HD) enter(ws touchui.Workspace) {
 	}
 	c.syncStreamView()
 	if ws == touchui.Measure && !h.sweeps() {
-		h.change(hdChange{name: "Measurements", quiet: true, from: "None", to: "First ones", run: func() error { c.seedMeas(); return nil }})
+		h.change(hdChange{name: "Measurements", quiet: true, from: "None", to: "The usual ones", run: func() error { c.seedMeas(); return nil }})
 	}
 	h.way, h.u.Near = h.way[:0], hdNear{}
 	h.u.Drawer = ""

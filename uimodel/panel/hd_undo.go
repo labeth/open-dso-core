@@ -714,13 +714,15 @@ func (h *HD) workEnds() {
 			now = &own
 		}
 		if hdSame(w.before, now) {
-			if why, failed := strings.CutPrefix(h.c.MaskStatus(), "MASK: "); w.narrow && failed {
+			why, failed := strings.CutPrefix(h.c.MaskStatus(), "MASK: ")
+			switch {
+			case w.narrow && failed:
 				h.refuse(w.name, why)
-			} else if w.name == hdBusWork {
+			case w.name == hdBusWork:
 				h.say(HDRefusal, "No bus found", h.c.hdNoBus())
-			} else if w.narrow { // stopped, or the new one is equal
+			case w.narrow: // stopped, or the new one is equal
 				h.say(HDChange, w.name, "The mask is as it was")
-			} else {
+			default:
 				h.say(HDChange, w.name, "Ended, nothing changed")
 			}
 			continue
