@@ -316,7 +316,7 @@ func (s *HALScope) level() (v float64) {
 			v = st.Trigger.LevelV()
 			return
 		}
-		if is && tt == instrument.TrigPulse && c.Placed && !c.AtLevel {
+		if is && st.Trigger.LevelIsShare() {
 			v = placed // a share of the swing: where the board has it
 			return
 		}
@@ -609,8 +609,8 @@ func (l halLevels) TrigStepsV(n int) float64 {
 // TRLC-LINKS: REQ-DSO-098
 func (l halLevels) SaveTrigLevel() (kept instrument.TrigLevelSaved) {
 	l.s.m.View(func(st *instrument.State) {
-		if c := st.Trigger.Running(); st.Trigger.Type == instrument.TrigPulse && c.Placed && !c.AtLevel {
-			kept.Word = halShareWord
+		if st.Trigger.LevelIsShare() {
+			kept.Word = instrument.TrigLevelShare
 		}
 	})
 	if kept.Set() {
@@ -618,10 +618,6 @@ func (l halLevels) SaveTrigLevel() (kept instrument.TrigLevelSaved) {
 	}
 	return instrument.TrigLevelSaved{Word: math.Float64bits(l.s.level()) + 1}
 }
-
-// halShareWord is the kept word of a pulse trigger's level that is a share of
-// the swing: no number's.
-const halShareWord = math.MaxUint64
 
 // SaveTrigLevelIn is SaveTrigLevel: the Model is the state.
 // TRLC-LINKS: REQ-DSO-098
@@ -632,7 +628,7 @@ func (l halLevels) SaveTrigLevelIn(instrument.Stats) instrument.TrigLevelSaved {
 // RestoreTrigLevel puts a kept level back.
 // TRLC-LINKS: REQ-DSO-098
 func (l halLevels) RestoreTrigLevel(s instrument.TrigLevelSaved) {
-	if s.Word == halShareWord {
+	if s.Word == instrument.TrigLevelShare {
 		l.s.m.PlacePulse()
 	} else if s.Set() {
 		v := math.Float64frombits(s.Word - 1)

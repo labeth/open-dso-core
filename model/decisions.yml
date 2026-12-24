@@ -1749,8 +1749,11 @@ decisions:
     trigger semantics unchanged.'
   decision: 'The model lets a board project a type change and a slope its running type has no setting for,
     inside the change (Model.OnTrigType, Model.OnTrigSlope); a model without such hooks behaves as before. The
-    SDS1000CML+ composition registers board.ShareTrigger, which gives the type picked the source, the slope and
-    (once set) the level of the type before it, and board.KeepSlope, which keeps the comparator''s slope on the
+    core registers instrument.CarryTrigger for every scope, which gives an edge, pulse or slope type picked the
+    source, the slope and the level of the type before it; the SDS1000CML+ composition adds
+    board.Levels.ShareTrigger, which does what that leaves out on one comparator (the slope of a type with no
+    slope setting, the comparator''s level behind a type whose level is a share of the swing), and
+    board.KeepSlope, which keeps the comparator''s slope on the
     stages of a type without a slope setting (video). Every controller (the panel, SCPI, the web, the settings
     file) sets the type through the model, so all of them share it. The hooks are in the model rather than in a
     wrapper of the HAL scope''s engine, which would hide the engine''s optional parts the UI model looks for.'
@@ -1758,7 +1761,9 @@ decisions:
   - 'Read-backs equal the engine''s across type changes (TestOneTriggerSourceAcrossTypes, TestDialectOverTheModel
     with the projection).'
   - 'The board programs the video trigger on the shared slope, as the engine did.'
-  - 'Other scopes keep a source, slope and level per type.'
+  - 'Other scopes carry the same through CarryTrigger alone; a level placed as shares of the swing (video, slope)
+    stays so, for a voltage would take the sync slice from under a video trigger.'
+  - 'A pulse trigger has the edge''s level in volts, and keeps its width across a level or type change.'
 
 - id: ADR-CML-ON-HAL-CYCLE
   title: 'The SDS1000CML+ runs the core''s HAL cycle'

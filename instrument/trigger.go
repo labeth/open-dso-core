@@ -296,6 +296,18 @@ func (t *Trigger) levelKnown(tt TrigType) bool {
 	return !c.Placed || c.AtLevel
 }
 
+// LevelInVolts reports that the running type runs at its own level: not a
+// pulse, slope or video trigger measured at shares of the swing.
+// TRLC-LINKS: REQ-DSO-011
+func (t *Trigger) LevelInVolts() bool { return t.levelKnown(t.running()) }
+
+// LevelIsShare reports a pulse trigger that runs at its share of the swing,
+// not at a level in volts.
+// TRLC-LINKS: REQ-DSO-011
+func (t *Trigger) LevelIsShare() bool {
+	return t.running() == TrigPulse && !t.levelKnown(TrigPulse)
+}
+
 // SetSlope sets the running type's slope.
 // TRLC-LINKS: REQ-DSO-011
 func (t *Trigger) SetSlope(s hal.Slope, channels int) error {

@@ -390,7 +390,7 @@ func trigRows() []*row {
 	level := numRow("trig.level", "Level", "V", func(s *sv) float64 { return s.trigV },
 		func(s *sv) (float64, float64) { return s.trigLo, s.trigHi }, func(s *sv) float64 { return s.trigStep },
 		func(c *Controller, v float64) error { return c.setTrigLevelV(v) }, siFmt("V"))
-	level.help = "Voltage the trigger source must cross. (Type = Pulse and Slope measure at their own levels, % of the swing.)"
+	level.help = "Voltage the trigger source must cross. (Type = Pulse takes the same level; Slope measures between two of its own, % of the swing.)"
 	level.knob = "Also the Level knob (any time); its push = 50 % of the signal."
 	level.rel, level.why = notSerial, "Type other than Serial"
 	level.stepN = func(c *Controller, n int) error { return c.stepTrigLevel(n) }
@@ -465,7 +465,7 @@ func trigRows() []*row {
 			c.placePulse()
 			return c.editPulse(func() { c.pulseLvl = v / 100 }, false)
 		}, fmtPct)
-	pulseLevel.help, pulseLevel.rel, pulseLevel.why = "Where on the pulse its width is measured, % of the signal's swing. Level is a voltage and belongs to Type = Edge: a pulse trigger does not use it.", isPulse, "Type = Pulse"
+	pulseLevel.help, pulseLevel.rel, pulseLevel.why = "Where on the pulse its width is measured, % of the signal's swing. It is the one level a pulse trigger has: Level sets it in volts, this in % of the swing, the last set counts.", isPulse, "Type = Pulse"
 	pulseLevel.def = func(c *Controller) error { return pulseLevel.setN(c, 50) }
 	pulseMin := timeQualRow("trig.pulse_min", "Min width", func(s *sv) float64 { return s.pulse[1] },
 		func(c *Controller, ns float64) error { return c.editPulse(func() { c.pulseMin = ns }, false) })

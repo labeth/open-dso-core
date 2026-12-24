@@ -51,9 +51,10 @@ func (s *State) ChooseTrigType(t TrigType) {
 // the same when another type of trigger is chosen for it, and a level of 0 V
 // from a type never set up would lose it. A type without one of them keeps its
 // own; one with two levels never set gets them about the level. A pulse trigger
-// keeps its width and condition; a share of the swing is no level to take over. A level that
-// was never set stays unset; one other than 0 V was, by the scope's defaults or
-// by who sets it on the board's grid.
+// keeps its width and condition; a share of the swing is no level to take over,
+// and a slope or video trigger measured at such shares stays there. A level
+// that was never set stays unset; one other than 0 V was, by the scope's
+// defaults or by who sets it on the board's grid.
 // TRLC-LINKS: REQ-DSO-011
 func CarryTrigger(s *State, from TrigType) {
 	before := s.Trigger
@@ -66,13 +67,15 @@ func CarryTrigger(s *State, from TrigType) {
 	if !s.LevelSet && level == 0 || !before.levelKnown(from) || len(c.Stages) == 0 || len(def.Stages) == 0 {
 		return
 	}
+	if c.Placed && s.Trigger.Type != TrigPulse { // at its shares of the swing, wherever it stands: a video's sync slice
+		return
+	}
 	d := def.Stages[len(def.Stages)-1].Levels
 	if !(d.High > d.Low) {
 		_ = s.Trigger.SetPanelLevel(level, n)
 		return
 	}
-	// placed levels are a share of the swing, wherever it stands
-	if l := &c.Stages[len(c.Stages)-1].Levels; !c.Placed && l.High == d.High && l.Low == d.Low {
+	if l := &c.Stages[len(c.Stages)-1].Levels; l.High == d.High && l.Low == d.Low {
 		l.High, l.Low = l.High+level, l.Low+level
 	}
 }

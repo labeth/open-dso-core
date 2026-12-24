@@ -57,6 +57,10 @@ type Timebase struct {
 // is no level kept (the board's power-on level).
 type TrigLevelSaved struct{ Word uint64 }
 
+// TrigLevelShare is the kept word of a pulse trigger's level that is a share
+// of the swing (Trigger.LevelIsShare): no board's step and no number's bits.
+const TrigLevelShare = ^uint64(0)
+
 // Set reports a kept level.
 // TRLC-LINKS: REQ-DSO-098
 func (s TrigLevelSaved) Set() bool { return s.Word != 0 }

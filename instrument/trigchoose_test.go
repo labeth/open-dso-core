@@ -127,6 +127,11 @@ func TestATypeTakesTheTriggerOver(t *testing.T) {
 	if got := choose(TrigEdge); got.LevelV() != 1.5 {
 		t.Errorf("a share of the swing is taken over as %g V", got.LevelV())
 	}
+	m.SetVideoParams(0, 0, true) // the sync slice on the swing, not the edge's level
+	if got := choose(TrigVideo); !got.Active().Placed {
+		t.Error("the level taken over drops the video trigger's sync slice")
+	}
+	choose(TrigEdge)
 	levels := func(tr Trigger) hal.Levels { return tr.Active().Stages[0].Levels }
 	if l := levels(choose(TrigRunt)); l.High != 1.6 || l.Low != 1.4 {
 		t.Errorf("a runt's levels are %g and %g V, not about 1.5 V", l.High, l.Low)
