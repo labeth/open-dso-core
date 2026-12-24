@@ -3,6 +3,7 @@ package simdemo_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -238,5 +239,35 @@ func TestBadDemoFile(t *testing.T) {
 	}
 	if _, err := simdemo.ParseDemo([]byte("{")); err == nil {
 		t.Fatal("a demo file that is no JSON")
+	}
+}
+
+// The demo file's settings are made at the start, unless the visitor left a
+// setup; a row the scope has not is said, and stops nothing.
+// TRLC-LINKS: REQ-DSO-295
+func TestStartSettings(t *testing.T) {
+	profileYAML, _, d := fixture(t)
+	d.Start.Settings = []simdemo.Setting{{Row: "bus.protocol", Value: 2}, {Row: "ch2.vdiv", Value: 5}, {Row: "no.row", Value: 1}}
+	for name, stored := range map[string]map[string]map[string][]byte{
+		"first visit": nil, "a setup left": {"settings": {"other": []byte("x")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			said := ""
+			_, env := demotest.Start(t, profileYAML, d, simdemo.Options{Stored: stored, Logf: func(f string, a ...any) {
+				mu.Lock()
+				defer mu.Unlock()
+				said += fmt.Sprintf(f, a...) + "\n"
+			}})
+			first := stored == nil
+			if got := env.Model.State().Channels[1].VoltsDiv; (got == 5) != first {
+				t.Errorf("CH2 is at %g V/div", got)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if strings.Contains(said, "no.row") != first {
+				t.Errorf("said %q", said)
+			}
+		})
 	}
 }

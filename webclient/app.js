@@ -277,7 +277,7 @@ let binFailures = 0;
 
 // Buttons that are ON/OFF toggles get an aria-pressed mirror of their .on class.
 // (Segmented controls carry aria-checked on their options instead.)
-const PRESSED = ["tPersist", "tCursors", "tC1", "tC2", "freeze", "ets", "single", "decAuto", "decWatch", "decStream",
+const PRESSED = ["tPersist", "tCursors", "tC1", "tC2", "freeze", "single", "decAuto", "decWatch", "decStream",
   "ejArm", "srArm", "srShow", "srGate", "srFpga", "spgArm", "bodeArm", "zmDraw", "zmTrig", "stArm", "refShowA", "refShowB"];
 
 

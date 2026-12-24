@@ -27,6 +27,7 @@ import (
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/profile"
 	"github.com/labeth/open-dso-core/scopeapp"
+	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/panel"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -70,6 +71,9 @@ type Demo struct {
 		VoltsDiv   float64 `json:"volts_div"`
 		ChannelsOn []int   `json:"channels_on"` // 1-based
 		TrigLevelV float64 `json:"trig_level"`  // the edge trigger's level on C1
+		// Settings are made after that, in their order: rows of the
+		// settings sheets by name, as POST /api/sheets/set takes them.
+		Settings []Setting `json:"settings"`
 	} `json:"start"`
 	// Panel is the front panel's layout for the page, by the panel's own
 	// control names (the key table's); the demo checks it against the key
@@ -80,6 +84,23 @@ type Demo struct {
 	// events the real panel makes; empty: the profile's names, a key
 	// pressed and released.
 	KeyTable keytable.Table `json:"keytable"`
+}
+
+// Setting is one row of the settings sheets and its value.
+type Setting struct {
+	Row   string  `json:"row"`
+	Value float64 `json:"value"`
+}
+
+// settle makes the start's settings on the UI model.
+// TRLC-LINKS: REQ-DSO-295
+func (d Demo) settle(set func(row string, value any, text string) uimodel.SetResult) error {
+	for _, s := range d.Start.Settings {
+		if res := set(s.Row, s.Value, ""); !res.OK {
+			return fmt.Errorf("start setting %s: %s", s.Row, res.Error)
+		}
+	}
+	return nil
 }
 
 // ParseDemo reads a demo file.
@@ -223,6 +244,11 @@ func Compose(d Demo, o Options, b *simboard.Board) scopeapp.Options {
 		// this machine draws the traces quickly enough
 		Touch: func(*scopeapp.Env) panel.HDOptions { return panel.HDOptions{Board: touchui.Board{FastTraces: true}} },
 		Started: func(env *scopeapp.Env) {
+			if len(o.Stored["settings"]) == 0 { // else as the visitor left it
+				if err := d.settle(env.UI.SheetSet); err != nil {
+					logf("demo: %v", err)
+				}
+			}
 			if o.Started != nil {
 				o.Started(b, env)
 			}

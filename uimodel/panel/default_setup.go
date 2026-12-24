@@ -14,7 +14,7 @@ import (
 // at 31.25 MSa/s, roll chunked), both channels 1 V/div DC x1 at 0 V at
 // full bandwidth and not inverted, and every overlay off (math, cursors, zoom, measurements, persistence,
 // X-Y/FFT views, super-res, protocol decode with its bus settings and its
-// stream, reference display, mask/zone/serial triggering, ETS, the frequency
+// stream, reference display, mask/zone/serial triggering, the frequency
 // response on C1 / C2 with its points forgotten). The mask is cleared and the
 // serial trigger's match bytes and I2C address with it; no measurement stays
 // chosen, the FFT analyses C1 and a master stacks 64 captures. Saved references

@@ -57,8 +57,8 @@ func TestHoldoffStepsToNearestSettingInRequestedDirection(t *testing.T) {
 	}
 }
 
-// The SRAM image has no ETS and no decimated depth: those rows are not in
-// use there and refuse without an engine command; the mode row offers
+// The SRAM image has no decimated depth: its row is not in
+// use there and refuses without an engine command; the mode row offers
 // Precision and names it.
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
 func TestSRAMAcquisitionRowsUseBackendCapabilities(t *testing.T) {
@@ -69,7 +69,7 @@ func TestSRAMAcquisitionRowsUseBackendCapabilities(t *testing.T) {
 	for _, set := range []struct {
 		id string
 		v  float64
-	}{{"acq.ets", 1}, {"acq.depth", 6144}} {
+	}{{"acq.depth", 6144}} {
 		if rowByID[set.id].relevant(c.snap()) {
 			t.Errorf("%s in use on SRAM", set.id)
 		}

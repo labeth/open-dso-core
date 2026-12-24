@@ -48,7 +48,6 @@ $("source").onchange = () => { const c = +$("source").value || 0; send("trigsour
 // TRLC-LINKS: REQ-DSO-204
 $("rollStream").onchange = () => { const on = $("rollStream").value === "1"; send("rollstream", on ? 1 : 0); if (st) { st.roll_stream = on; applyStatus(); } };
 // TRLC-LINKS: REQ-DSO-204
-$("ets").onclick = () => { const on = !(st && st.ets); send("ets", on ? 1 : 0); if (st) { st.ets = on; applyStatus(); } };
 // TRLC-LINKS: REQ-DSO-204
 $("tdiv").onchange = () => { $("tdiv")._userAt = performance.now(); send("tdiv", +$("tdiv").value); };
 // −/+ steppers and the knob wheel rule: up (or −) = a bigger trace. The ladders

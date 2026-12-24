@@ -430,7 +430,7 @@ func EncodePNG(sf Canvas) []byte {
 }
 
 // StatusSlotRows are the rows the status slot spans (RedrawStatusSlot).
-const StatusSlotRows = 11
+const StatusSlotRows = shHeadH
 
 // pixel is a memory canvas's pixel word.
 type pixel interface{ ~uint16 | ~uint32 }

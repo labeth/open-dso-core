@@ -21,7 +21,7 @@ import (
 // has, in Settings Sheet's tabs. Where the prototype's catalogue differs from
 // the instrument, the instrument wins: no trigger coupling and no fine V/div
 // (the hardware has neither), and the real extras are rows too (pulse level,
-// ETS, memory depth, roll mode, super-res channel and gate, decode stream,
+// memory depth, roll mode, super-res channel and gate, decode stream,
 // the extra decoders, mask frames and tolerance, the master).
 
 // Tab indexes, in the standard order.
@@ -693,7 +693,7 @@ func timeRows() []*row {
 
 // ---- ACQ ----
 
-// directOnly runs a setting the SRAM image does not have (ETS, the
+// directOnly runs a setting the SRAM image does not have (the
 // decimated memory depth) only on the direct-capture image; on SRAM it
 // refuses without an engine command.
 // TRLC-LINKS: REQ-DSO-212
@@ -771,23 +771,6 @@ func acqRows() []*row {
 		},
 		def: func(c *Controller) error { c.eng.SetEresLen(1); return nil },
 	}
-	ets := &row{
-		id: "acq.ets", label: "ETS", kind: wsview.Enum,
-		help: "Equivalent-time sampling of repetitive signals on the fastest timebases.",
-		rel:  func(s *sv) bool { return !isSRAM(s) && !s.ctl.noETS }, why: "the direct-capture image (not SRAM)",
-		whyOf: func(s *sv) string {
-			return choose(s.ctl.noETS, "a scope with equivalent time (this one samples in real time)", "")
-		},
-		opts: staticOpts(onOff),
-		get:  func(s *sv) int { return b2ic(s.st.ETS) },
-		set: func(c *Controller, v int) error {
-			if v == 1 && c.noETS {
-				return errors.New("this scope samples in real time only")
-			}
-			return directOnly(c, func() { c.eng.SetETS(v == 1) })
-		},
-		def: func(c *Controller) error { return directOnly(c, func() { c.eng.SetETS(false) }) },
-	}
 	depth := &row{
 		id: "acq.depth", label: "Memory depth", kind: wsview.Enum,
 		help: "Decimated record depth: frame rate against detail.",
@@ -835,7 +818,7 @@ func acqRows() []*row {
 		set: func(c *Controller, v int) error { return c.setRun(v) },
 		def: func(c *Controller) error { return c.setRun(0) },
 	}
-	rows := append([]*row{mode, avg, eres, ets, depth}, superResRows()...)
+	rows := append([]*row{mode, avg, eres, depth}, superResRows()...)
 	return append(rows, run)
 }
 

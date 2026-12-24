@@ -301,7 +301,7 @@ func (c controls) bodeControl(req webserver.Control, nch int) (ok bool, err erro
 // otherControls are the page's controls of features the shared settings do
 // not carry: refused with the reason, not as unknown.
 var otherControls = map[string]struct{}{
-	"ets": {}, "rollstream": {}, "precisionrate": {}, "frameperiod": {}, "stream": {},
+	"rollstream": {}, "precisionrate": {}, "frameperiod": {}, "stream": {},
 	"zonemode": {}, "maskmode": {}, "maskclear": {}, "bodemode": {}, "bodeclear": {},
 	"avgcount": {}, "eres": {}, "eresbits": {},
 }

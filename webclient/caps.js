@@ -260,8 +260,7 @@ function capsNote() { return capsIsDL() ? "On-chip memory only" : ""; }
 // capsAcq makes the Acquisition panel the scope's: only the modes it reports
 // can be chosen (the others stay listed, disabled, with the reason), the
 // Memory list offers the depths it can record and names why the deeper ones
-// are missing, ETS says why it is unavailable, and an on-chip-only scope says
-// what that costs. Nothing is changed on the scope here: a mode or depth the
+// are missing, and an on-chip-only scope says what that costs. Nothing is changed on the scope here: a mode or depth the
 // scope holds is shown as it is, never swapped for another.
 // TRLC-LINKS: REQ-DSO-313
 function capsAcq() {
@@ -296,9 +295,6 @@ function capsAcq() {
     memDepthShow(md, st && st.mem_depth !== undefined ? st.mem_depth : md._capsSet ? +was : max);
     md._capsSet = true;
   }
-  // shown at the timebases it works at (app_core.js updateAcqN)
-  const ets = $("ets"), fe = feature("ets");
-  if (ets) { ets.title = fe.ok ? "Equivalent-time sampling (≤50 ns/div)" : "ETS: " + (fe.why || "unavailable"); }
   // the DL+'s memory limits lead its inspector
   const side = WS_LAYOUT.scope.side, first = capsIsDL();
   if ((side[0] === "p-acq") !== first) {

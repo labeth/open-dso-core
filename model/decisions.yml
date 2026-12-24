@@ -1560,7 +1560,8 @@ decisions:
   decision: 'hal.Request gains ETS; the committed state keeps ETS only when the plan''s ETSFactor is above 1, so a
     board that samples in real time snaps it off as the CML does.'
   consequences:
-  - 'No board in use samples in equivalent time: ETS reads back off everywhere on the HAL path.'
+  - 'No board in use samples in equivalent time: ETS reads back off everywhere on the HAL path, and neither the
+    screen nor the web page has a control for it.'
 
 - id: ADR-HAL-STATUS-BAND
   title: 'A profile names the band word every capture reports'

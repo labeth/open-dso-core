@@ -290,7 +290,6 @@ var hdAcquirePlaces = []hdPlace{
 	typed("acq.averages", hdDrawAcquire, 1, 3, "Averages"),
 	typed("acq.eres", hdDrawAcquire, 1, 3, "ERes length"),
 	auto(hdRowDepth, hdDrawAcquire, 1, 4, "Memory"),
-	auto("acq.ets", hdDrawAcquire, 1, 5, "Equivalent time"),
 	auto("acq.superres", hdDrawAcquire, 2, 1, "Super-resolution"),
 	auto("acq.sr_channel", hdDrawAcquire, 2, 2, "Channel"),
 	auto("acq.sr_grid", hdDrawAcquire, 2, 3, "Time grid"),
@@ -554,7 +553,7 @@ var hdDimWhy = map[string]string{
 // hdWhy says why a row cannot be used, where the sheets' reason does not fit
 // after "Needs", by the row.
 var hdWhy = map[string]string{
-	"acq.averages": "Needs Average mode", "acq.eres": "Needs ERes mode", "acq.ets": "Not with this memory", "acq.depth": "Time/div sets it here",
+	"acq.averages": "Needs Average mode", "acq.eres": "Needs ERes mode", "acq.depth": "Time/div sets it here",
 	hdRowZoomPos: "Needs Zoom on", rowCursA: hdCursorsOff, rowCursB: hdCursorsOff, "curs.active": hdCursorsOff,
 	"trig.edge": "The bus is the source", hdRowLevel: "The bus's bytes decide", "acq.sr_show": "Needs Super-resolution on",
 	"acq.sr_gate_start": "Needs Super-resolution on", "acq.sr_gate_end": "Needs Super-resolution on",
@@ -1248,9 +1247,6 @@ func (h *hdFill) whyOff(r *row) string {
 			return "No roll here"
 		}
 		return join("Roll needs ", qty(from, hdUnitS, hdDigitsSet), "/div or slower")
-	}
-	if r.id == "acq.ets" && s.ctl.noETS {
-		return "This scope has none"
 	}
 	if r.whyOf != nil {
 		if w := r.whyOf(s); w != "" {

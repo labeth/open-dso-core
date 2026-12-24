@@ -453,7 +453,7 @@ function busSummary() {
   if (!armed) txt = "Not armed — the trigger is " + ["Edge", "Pulse", "Slope", "Video"][(st && st.trig_type) || 0] + " on " + chanName(((st && st.trig_source) || 0) + 1) + ".";
   else if (dcfg.proto === "off" && !stOwn && scopeProto) { cls += " is-on"; txt = "Armed on the scope: triggering on " + pat + " in its " + scopeProto + " decode (decode here to list the packets)."; }
   else if (dcfg.proto === "off") { cls += " is-warn"; txt = "Armed, but decoding is off — choose a protocol."; }
-  else if (stBandInactive()) { cls += " is-warn"; txt = "Armed, but inactive on this band (envelope, roll, stream or ETS)."; }
+  else if (stBandInactive()) { cls += " is-warn"; txt = "Armed, but inactive on this band (envelope, roll or stream)."; }
   else { cls += " is-on"; txt = "Armed: triggering on " + pat + " in the " + $("decProto").selectedOptions[0].textContent + " decode."; }
   if (el.className !== cls) el.className = cls;
   if (el.textContent !== txt) el.textContent = txt;

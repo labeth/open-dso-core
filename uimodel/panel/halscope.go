@@ -136,21 +136,6 @@ func (s *HALScope) Hardware() Hardware { return halHardware{s} }
 // TRLC-LINKS: REQ-DSO-089
 func (s *HALScope) Settings() settings.Analog { return halAnalog{s} }
 
-// OffersETS reports whether the board's plan has equivalent time on any
-// timebase.
-// TRLC-LINKS: REQ-DSO-135
-func (e halEngine) OffersETS() bool {
-	r := e.State().Request()
-	r.ETS = true
-	for _, t := range e.b.Profile().Timebase.TdivS {
-		r.TimePerDivS = t
-		if p, err := e.b.Planner().Plan(r); err == nil && p.ETSFactor > 1 {
-			return true
-		}
-	}
-	return false
-}
-
 // Tdivs is the profile's timebase ladder.
 // TRLC-LINKS: REQ-DSO-135
 func (s *HALScope) Tdivs() []float64 { return s.b.Profile().Timebase.TdivS }

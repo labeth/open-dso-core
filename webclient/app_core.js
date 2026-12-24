@@ -338,9 +338,6 @@ function applyStatus() {
   setFromStatus($("mode"), st.norm ? 1 : 0);
   setFromStatus($("slope"), st.trig_rising ? 1 : 0);
   setFromStatus($("source"), st.trig_source || 0);
-  $("ets").classList.toggle("on", !!st.ets && st.band !== "sram");
-  upd($("ets"), "disabled", st.band === "sram");
-  upd($("ets"), "title", st.band === "sram" ? "Equivalent-time acquisition is unavailable with SRAM capture" : "Equivalent-time sampling (≤50 ns/div)");
   upd($("decStream"), "disabled", st.band === "sram");
   upd($("decStream"), "title", st.band === "sram" ? "Use Stream + trigger (Trigger on bytes pane) for continuous FPGA decoding and a retained capture" : "Stitch back-to-back captures into a continuous history");
   $("single").classList.toggle("on", !!st.single);
@@ -532,12 +529,8 @@ function updateAcqN() {
   const dl = typeof capsNote === "function" && capsNote(), perCh = frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + "/ch" : "";
   const red = m === 1 || m === 4 ? names[m] + (counted ? " ×" + $("acqn").value : "") : m === 2 ? "ERes " + (counted ? $("acqn").value : "") : m === 3 ? "peak detect" : "";
   const sub = red ? red.charAt(0).toUpperCase() + red.slice(1).trim() : dl ? "DL+" : perCh;
-  // equivalent time is a choice at fast timebases only; the DL+ names its rate here
-  const td = (frame && frame.tdiv_s) || (st && st.tdiv_s) || 0, ets = td > 0 && td <= 50.5e-9 && feature("ets").ok;
-  const on = !!(st && st.ets) || $("ets").classList.contains("on");
-  if ($("ets").hidden !== !(ets || on)) $("ets").hidden = !(ets || on);
-  const rowOff = !(ets || on || dl);
-  if ($("etsRow").hidden !== rowOff) $("etsRow").hidden = rowOff;
+  const rowOff = !dl; // the DL+ names its rate here
+  if ($("rateRow").hidden !== rowOff) $("rateRow").hidden = rowOff;
   const an = m === 1 ? "Use a repeatable, stable trigger for averaging. Return to Normal to inspect individual captures." : "";
   if ($("avgNote").textContent !== an) { $("avgNote").textContent = an; $("avgNote").hidden = !an; }
   if ($("acqSub").textContent !== sub) $("acqSub").textContent = sub;

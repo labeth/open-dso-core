@@ -271,7 +271,6 @@ const ACTIONS = [
   // TRLC-LINKS: REQ-DSO-180
   { name: "acq-mode", w: 2, run: async (op) => "acq=" + (await selRandom(op, "acq")) },
   // TRLC-LINKS: REQ-DSO-180
-  { name: "ets-toggle", w: 1, run: async (op) => clickId(op, "ets") },
   // TRLC-LINKS: REQ-DSO-180
   { name: "persist", w: 1, run: async (op) => clickId(op, "tPersist") },
   // TRLC-LINKS: REQ-DSO-180

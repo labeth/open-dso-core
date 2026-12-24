@@ -246,7 +246,6 @@ func (s *Scope) features(p hal.Profile) map[string]wire.Feature {
 		"zones":         why(parts.Zones != nil, s.zonesWhy(p, noEngine)),
 		"serial":        why(parts.Serial != nil, noEngine),
 		"invert":        why(s.cfg.Drawers == nil, noInvert),
-		"ets":           {Why: "equivalent-time sampling is not available on this acquisition"},
 	}
 	if _, ok := s.Refs(); ok {
 		out["refs"] = wire.Feature{OK: true, Slots: 2}

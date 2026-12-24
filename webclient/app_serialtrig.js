@@ -293,10 +293,10 @@ function stTakeBackTick() {
 }
 
 // serial is only tested on the real-time bands that flow through the trigger
-// gate — envelope/roll/stream/ETS bypass it, so warn when armed on those.
+// gate — envelope/roll/stream bypass it, so warn when armed on those.
 // TRLC-LINKS: REQ-DSO-206
 function stBandInactive() {
-  return !!(st && (st.band === "envelope" || st.band === "roll" || st.stream || st.ets));
+  return !!(st && (st.band === "envelope" || st.band === "roll" || st.stream));
 }
 
 // A message (arming cancelled, turn on decode) stays a few seconds over the
@@ -312,7 +312,7 @@ function stStatus(msg) {
   if (stProtoNum() && stParams() === null) { $("stStats").textContent = "invalid hex in the match pattern" + (stArmed() ? " · previous settings remain armed" : ""); return; }
   if (stConfigError) { $("stStats").textContent = stConfigError + (stArmed() ? " Previous settings remain armed." : ""); return; }
   if (!stArmed()) { $("stStats").textContent = ""; return; }
-  if (stBandInactive()) { $("stStats").textContent = "⚠ inactive on this band (env/roll/stream/ETS)"; return; }
+  if (stBandInactive()) { $("stStats").textContent = "⚠ inactive on this band (env/roll/stream)"; return; }
   // The FPGA decides a serial trigger; "none: <why>" is an armed match it
   // cannot take yet (the levels still being learned, no matcher in the image).
   const backendName = (st && st.serial_backend) || "";

@@ -26,7 +26,7 @@ const ALL_GROUPS = [
     ["s-lo", "Slope low threshold", "qualifier percent"], ["s-hi", "Slope high threshold", "qualifier percent"], ["v-std", "Video standard", "pal ntsc"],
     ["v-neg", "Video sync", "negative positive polarity"], ["v-line", "Video line", "tv"]]],
   ["Acquisition", [["acq", "Acquisition mode", "normal average eres peak precision"], ["acqn", "Averages / ERes length", "count"], ["memdepth", "Memory depth", "record length deep"],
-    ["precisionRate", "Precision rate", "samples per second"], ["ets", "Equivalent time (ETS)", "sampling"]]],
+    ["precisionRate", "Precision rate", "samples per second"]]],
   ["Display", [["viewScope", "Scope view", "y-t x-y xy lissajous"], ["tCursors", "Cursors", "measure time voltage", ["curTime", "curVolt"]], ["tPersist", "Persistence", "afterglow"],
     ["freeze", "Freeze display", "hold"], ["skinSel", "Colours", "skin theme scheme leaf flint birch copper fjord"], ["skinMode", "Colour mode", "skin theme night day dark high contrast"],
     ["skinCvd", "Colour-blind traces", "skin theme red green"], ["skinFace", "Typeface of the scope's display", "font letters text mono serif condensed rounded"]]],

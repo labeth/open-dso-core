@@ -153,7 +153,7 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 		return hdCtls{
 			hdPick("acq.run", "Acquisition", 1, "Run", "Stop", "Single"), hdPick("acq.mode", "Mode", 1, "Normal", "Average", "ERes", "Peak detect"),
 			hdNames("acq.depth", "Memory", 6, "Auto", "10 kS", "100 kS", "1 MS", "10 MS", "50 MS"),
-			hdTurn("acq.ets", "Equivalent time", 0), hdMore(2, "Super-resolution"),
+			hdMore(2, "Super-resolution"),
 		}
 	case "tools/1":
 		head := func(name string) hdCtl { return hdCtl{Kind: touchui.Heading, Label: name} }
