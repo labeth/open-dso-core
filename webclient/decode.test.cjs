@@ -226,7 +226,11 @@ const SPB = 40, COLT = 1 / (SPB * 115200);
   let s = 12345 >>> 0;
   // TRLC-LINKS: REQ-DSO-181
   const rnd = () => (s = (s + 0x6d2b79f5) | 0, ((Math.imul(s ^ (s >>> 15), 1 | s) + 0x6d2b79f5) >>> 0) / 4294967296);
-  const t0 = Date.now();
+  // the CPU's time, not the clock's: on a busy machine the clock ran out with
+  // every input decoded in time
+  // TRLC-LINKS: REQ-DSO-207
+  const cpuMs = () => process.cpuUsage().user / 1000;
+  const w0 = Date.now(), t0 = cpuMs();
   for (let i = 0; i < 2000; i++) {
     const n = Math.floor(rnd() * 3000);
     const a = new Uint8Array(n), b = new Uint8Array(n);
@@ -238,9 +242,9 @@ const SPB = 40, COLT = 1 / (SPB * 115200);
       decodeI2C(a, b, ct, { fmt: fm });
       decodeSPI(a, b, ct, { cpol: rnd() < 0.5, cpha: rnd() < 0.5, fmt: fm });
     } catch (e) { ok(false, `fuzz iter ${i} threw: ${e.message}`); break; }
-    if (Date.now() - t0 > 15000) { ok(false, `fuzz hung after ${i} iters (DoS)`); break; }
+    if (cpuMs() - t0 > 15000) { ok(false, `fuzz hung after ${i} iters (DoS)`); break; }
   }
-  ok(true, `decoder fuzz survived hostile input (${Date.now() - t0}ms)`);
+  ok(true, `decoder fuzz survived hostile input (${Math.round(cpuMs() - t0)} ms of CPU in ${Date.now() - w0} ms)`);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASS");

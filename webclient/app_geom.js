@@ -158,7 +158,7 @@ function markerHit(p) {
   for (const n of chanNums()) {
     if (chanSide(n) !== side || !view["c" + n] || !frame["vpc" + n]) continue;
     const zoom = chanZoom(n), vpc = frame["vpc" + n];
-    const e = Math.abs(p.y - yFor(128 + (frame["off" + n + "_v"] || 0) / vpc, zoom) / CH);
+    const e = Math.abs(p.y - yFor(chanCode(n, 128 + (frame["off" + n + "_v"] || 0) / vpc), zoom) / CH);
     if (e < d) { best = { kind: "off" + n, vpc, zoom }; d = e; }
   }
   return best;
@@ -171,7 +171,7 @@ function moveMarker(ev) {
     const volts = levelAt(cy); // top of screen = higher level = up
     st.trig_volts = volts; $("lvl").value = volts; $("lvlv").textContent = eng(volts, "V");
   } else {
-    const ch = +mk.kind.slice(3), offV = (codeAtY(cy, mk.zoom) - 128) * mk.vpc;
+    const ch = +mk.kind.slice(3), offV = (chanCode(ch, codeAtY(cy, mk.zoom)) - 128) * mk.vpc;
     st["off" + ch + "_v"] = offV; $("off" + ch).value = offV; $("off" + ch + "v").textContent = eng(offV, "V");
   }
   scheduleRender();
@@ -259,6 +259,7 @@ function panWin(dir) {
 function stepTdiv(dir) {
   const sel = $("tdiv");
   if (!sel.options.length) return;
+  if (stepAfterAutoset(() => stepTdiv(dir))) return;
   const i = Math.max(0, Math.min(sel.options.length - 1, sel.selectedIndex + dir));
   if (i !== sel.selectedIndex) { sel.selectedIndex = i; send("tdiv", +sel.value); }
 }

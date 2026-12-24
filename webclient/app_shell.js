@@ -584,7 +584,8 @@ function ruSide(host, head, n, right, ph) {
   const on = n && view["c" + n] && frame["vpc" + n];
   let k = 0, unit = "";
   if (on) {
-    const vpc = frame["vpc" + n], off = frame["off" + n + "_v"] || 0, z = chanZoom(n), sub = gridSubV();
+    // inverted, the volts are those drawn (up is positive), their zero the trace's
+    const vpc = frame["vpc" + n], off = (chanInv(n) ? -1 : 1) * (frame["off" + n + "_v"] || 0), z = chanZoom(n), sub = gridSubV();
     const lo = -100 / z * vpc - off, hi = 100 / z * vpc - off, u = ruUnit(Math.max(Math.abs(lo), Math.abs(hi)));
     unit = u[1] + "V";
     const step = 25 / z * vpc / sub, w = view.vwin, i0 = sub > 1 ? Math.max(0, Math.ceil(w.a * DIVY * sub)) : 0;
@@ -614,8 +615,8 @@ function shellRulers() {
     const span = w.b - w.a;
     a[6] = Math.round(((frame.edge_frac >= 0 ? frame.edge_frac : 0.5) - w.a) / span * 2e3); // half a pixel
     a[7] = span * frame.col_span_s; a[8] = frame.tdiv_s;
-    a[9] = view["c" + n1] ? frame["vpc" + n1] : 0; a[10] = frame["off" + n1 + "_v"]; a[11] = chanZoom(n1);
-    if (n2) { a[12] = view["c" + n2] ? frame["vpc" + n2] : 0; a[13] = frame["off" + n2 + "_v"]; a[14] = chanZoom(n2); }
+    a[9] = view["c" + n1] ? frame["vpc" + n1] : 0; a[10] = frame["off" + n1 + "_v"]; a[11] = (chanInv(n1) ? -1 : 1) * chanZoom(n1);
+    if (n2) { a[12] = view["c" + n2] ? frame["vpc" + n2] : 0; a[13] = frame["off" + n2 + "_v"]; a[14] = (chanInv(n2) ? -1 : 1) * chanZoom(n2); }
     a[15] = Math.round(shell.lvlY); a[16] = shell.lvlSide;
     if (nums.length > 2) { a[17] = Math.round(shell.offY[nums[2]]); a[18] = Math.round(shell.offY[nums[3]]); }
   } else if (fft) { a[6] = view.fwin.a; a[7] = view.fwin.b; a[8] = displayNyq(); }
@@ -716,7 +717,7 @@ function shellMarks() {
   const ys = shell.offY;
   for (const n of chanNums()) {
     const on = yt && view["c" + n] && frame["vpc" + n];
-    ys[n] = on ? yFor(128 + (frame["off" + n + "_v"] || 0) / frame["vpc" + n], chanZoom(n)) / CH * H : NaN;
+    ys[n] = on ? yFor(chanCode(n, 128 + (frame["off" + n + "_v"] || 0) / frame["vpc" + n]), chanZoom(n)) / CH * H : NaN;
     if (on) ys[n] = Math.max(0, Math.min(ph, ys[n]));
   }
   let showL = false, ly = 0;

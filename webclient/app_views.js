@@ -148,7 +148,9 @@ function spgRender() { if (view.mode === "SPG") scheduleRender(); }
 async function bodeRenderNow() {
   if (typeof bodeDraw !== "function") return 0;
   let pts = { freq: [], gain_db: [], phase_deg: [] };
+  const asked = bode.asked = (bode.asked || 0) + 1;
   try { const r = await (await fetch("/api/bode")).json(); if (r.ok) pts = r; } catch (e) { }
+  if (asked !== bode.asked) return (bode.pts && bode.pts.n) || 0; // asked again since: that answer is the newer
   bode.pts = pts;
   if (view.mode === "BODE") scheduleRender();
   if (typeof specOnBode === "function") specOnBode(pts);
@@ -181,9 +183,7 @@ $("bodeArm").onclick = () => {
 };
 // TRLC-LINKS: REQ-DSO-125
 $("bodeClear").onclick = () => {
-  send("bodeclear", 0);
-  bode.lastN = -1;
-  bodeRenderNow();
+  send("bodeclear", 0).then(bodeRenderNow);
   bodeStatus(bode.armed ? "cleared — sweeping" : "cleared");
 };
 // The channels are the scope's (its VIEW tab's Bode REF / DUT rows show them):
@@ -193,9 +193,10 @@ $("bodeClear").onclick = () => {
 for (const id of ["bodeRef", "bodeDut"]) $(id).onchange = () => {
   let ref = +$("bodeRef").value || 0, dut = +$("bodeDut").value || 0;
   if (ref === dut) {
-    if (id === "bodeRef") dut = 1 - ref; else ref = 1 - dut;
+    if (id === "bodeRef") dut = bode.ch[0]; else ref = bode.ch[1];
     $("bodeRef").value = String(ref); $("bodeDut").value = String(dut);
   }
+  bode.ch = [ref, dut];
   bode.pendingCh = { ref, dut };
   bodeSend(bode.pendingCh, ref, dut);
 };
@@ -219,12 +220,15 @@ function bodeFollow() {
   // focus, and ARM would send what it shows)
   const pc = bode.pendingCh;
   if (pc) {
-    if (!((st.bode_ref & 1) === pc.ref && (st.bode_dut & 1) === pc.dut) && bodePending(pc)) return;
+    if (!(st.bode_ref === pc.ref && st.bode_dut === pc.dut) && bodePending(pc)) return;
     bode.pendingCh = null;
   }
-  for (const [id, v] of [["bodeRef", st.bode_ref], ["bodeDut", st.bode_dut]]) {
-    if (Number.isInteger(v) && !held($(id)) && $(id).value !== String(v & 1)) $(id).value = String(v & 1);
-  }
+  [st.bode_ref, st.bode_dut].forEach((v, i) => {
+    const el = $(i ? "bodeDut" : "bodeRef");
+    if (!Number.isInteger(v) || held(el)) return;
+    if (el.value !== String(v)) el.value = String(v);
+    bode.ch[i] = v;
+  });
 }
 // 1 Hz: refresh the curve + the live-point readout while armed (or non-empty),
 // and whenever the Bode view is shown.

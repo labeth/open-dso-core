@@ -4,12 +4,19 @@
 // phone sets them) shows on the page; one saved, hidden or cleared on the page is the scope's; the difference
 // readout compares against them. AUTO on the page frames for the workspace the page shows: with the LCD on
 // SCOPE, the page on BUS runs BUS's AUTO and the page on COMPARE COMPARE's. SKIP/exit 0 without a browser.
-import { openScope, run } from "./scope_po.mjs";
+import { openScope, run, SLOW } from "./scope_po.mjs";
 
 run(async (t) => {
   const app = process.argv[2], ctrl = process.argv[3];
   const { page, po, browser, pageErrors } = await openScope(app);
   t.browser = browser;
+  // the page gives a status up after 8 s and then waits for the next: on a busy
+  // host its deadlines are longer, as this driver's are
+  await page.evaluate((k) => {
+    const timeout = AbortSignal.timeout;
+    // TRLC-LINKS: REQ-DSO-227
+    AbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms * k);
+  }, SLOW);
   // TRLC-LINKS: REQ-DSO-227
   const post = (path, body) => page.evaluate(([u, b]) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(b) }).then((x) => x.json()), [app + path, body]);

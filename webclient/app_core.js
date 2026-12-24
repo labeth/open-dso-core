@@ -162,18 +162,19 @@ function curScale(ch) {
   return { vpc: frame["vpc" + n] || 1 / 25, z: chanZoom(n), off: frame["off" + n + "_v"] || 0 };
 }
 
-// curVoltAt is channel ch's volts at canvas fraction y.
+// curVoltAt is channel ch's volts at canvas fraction y, on its trace as drawn
+// (inverted, that is mirrored about the centre).
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
 function curVoltAt(y, ch) {
   const k = curScale(ch);
-  return (codeAtY(y, k.z) - 128) * k.vpc - k.off;
+  return (chanCode(ch > 1 ? ch : 1, codeAtY(y, k.z)) - 128) * k.vpc - k.off;
 }
 
 // curYAt is the canvas fraction of channel ch's volts v.
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
 function curYAt(v, ch) {
   const k = curScale(ch);
-  return yFor(128 + (v + k.off) / k.vpc, k.z) / CH;
+  return yFor(chanCode(ch > 1 ? ch : 1, 128 + (v + k.off) / k.vpc), k.z) / CH;
 }
 
 // curAnchored reports whether the cursors map to the signal now (Y-T, a
@@ -358,7 +359,7 @@ function applyStatus() {
   updateQualRow();
   setFromStatus($("acq"), st.acq_mode || 0);
   updateAcqN();
-  if (!held($("memdepth")) && st.mem_depth) $("memdepth").value = st.mem_depth;
+  if (!held($("memdepth")) && st.mem_depth !== undefined) memDepthShow($("memdepth"), st.mem_depth);
   upd($("memdepth"), "disabled", st.band === "sram");
   upd($("memdepth"), "title", st.band === "sram" ? "Full SRAM retained; RUN transfers a preview, STOP recalls the complete record" : "Memory depth");
   if (!held($("holdoff"))) $("holdoff").value = st.holdoff_s || 0;
@@ -386,13 +387,8 @@ function applyStatus() {
     if (val && !held(el))
       for (const o of el.options) if (Math.abs(+o.value - val) <= val * 1e-6) { o.selected = true; break; }
   }
-  // a channel switched on or off at the scope (its key, SCPI, another page)
-  // shows here too, unless this page's own click is still on its way
-  for (const ch of chans) {
-    const tog = $("tC" + ch);
-    if (!chanOnServed(ch) || !tog || (tog._userAt && performance.now() - tog._userAt < 1500)) continue;
-    if (view["c" + ch] !== st["on" + ch]) { showChan(ch, st["on" + ch]); redraw(); }
-  }
+  chanOnFollow(chans);
+  readersFollow();
   for (const ch of chans) setFromStatus($("probe" + ch), st["probe" + ch] || 1);
   for (const ch of chans) setFromStatus($("cpl" + ch), st["cpl" + ch] || 0);
   // channels past C2 have no sheet rows for their limit and invert: the status's
@@ -745,6 +741,7 @@ async function readStatus() {
 let pollTimer = 0, pollBusy = false, pollKick = false;
 let statusAt = 0; // when a status was last taken
 let statusAsked = 0; // when the status shown was asked for (Date.now)
+let stServed = null; // that status as it came: st takes a control's new value at once
 // TRLC-LINKS: REQ-DSO-023
 async function pollStatus() {
   if (superseded) return; // taken over by another browser; stop loading the device
@@ -758,6 +755,7 @@ async function pollStatus() {
     // one is taken, whatever is being dragged).
     if (seq !== setWrites.seq && st && performance.now() - statusAt < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
     statusAt = performance.now(); statusAsked = asked;
+    stServed = { ...got };
     st = got; capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
   }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
@@ -879,19 +877,55 @@ function postSet(body) { return postOrdered("/api/set", body.control + "/" + (bo
 // postOrdered posts body to url. One write of a setting (key) is on its way at
 // a time: requests sent together may reach the scope in any order, and an early
 // one arriving last would undo the newest. A newer value waits for the answer,
-// and only the newest waiting one is sent.
+// and only the newest waiting one is sent - unless the setting was changed at
+// the scope since (setOvertaken).
 // TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
 function postOrdered(url, key, body) {
   const w = setWrites.get(key);
   if (!w) return postNow(url, key, body);
-  w.body = body;
-  if (!w.next) w.next = w.now.then(() => {
-    if (typeof shell === "undefined" || !shell.stale) return postNow(url, key, w.body);
+  w.body = body; w.bodyT = performance.now();
+  if (!w.next) w.next = w.now.then(async () => {
+    const made = w.bodyT;
+    const newer = performance.now() - made > SET_WAITED_MS && await setOvertaken(w) && made === w.bodyT; // one made meanwhile is the newest again
+    if (!newer && (typeof shell === "undefined" || !shell.stale)) return postNow(url, key, w.body);
     setWrites.delete(key);
+    if (newer) { kickStatus(); return { ok: false, err: "Not sent: changed on the scope meanwhile" }; }
     return { ok: false, stale: true }; // the scope was lost meanwhile: nothing is sent when it is back
   });
   return w.next;
 }
+// SET_WAITED_MS: a change that waited longer is looked at before it is sent.
+const SET_WAITED_MS = 1000;
+// setShown is what status s says of the setting body writes, and what body
+// asks for in the same units, with the difference that is none; null for a
+// setting the status does not name.
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-301
+function setShown(body, s) {
+  const m = /^(vdiv|offset|coupling)(\d?)$/.exec(body.control), n = m && (m[2] ? +m[2] : body.ch + 1);
+  let now, want = body.value, eps = 0;
+  // TRLC-LINKS: REQ-DSO-023
+  const tenth = (ch) => 0.1 * (s["vdiv" + ch] || 0) * probeOf(ch); // of a division, at the tip
+  if (m && m[1] === "offset") { now = s["off" + n + "_v"]; want *= probeOf(n); eps = tenth(n); }
+  else if (m) now = s[(m[1] === "vdiv" ? "vdiv" : "cpl") + n];
+  else if (body.control === "tdiv") now = s.tdiv_s;
+  else if (body.control === "trigpos") { now = s.trig_pos_frac; eps = 0.01; }
+  else if (body.control === "trigsource") now = s.trig_source;
+  else if (body.control === "triglevel") { now = s.trig_volts; want = body.value_v; eps = tenth(body.ch + 1); }
+  return Number.isFinite(now) && Number.isFinite(want) ? { now, want, eps: Math.max(eps, 0.01 * Math.abs(want)) } : null;
+}
+// setOvertaken: the setting of write w, answered now, is neither what w sent
+// nor what the scope had before it (as served, or by the write before): it was changed at the scope, after the
+// change still waiting here.
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-301
+async function setOvertaken(w) {
+  let s;
+  try { s = await readStatus(); } catch (e) { return false; }
+  const got = setShown(w.sent, s), was = w.was && setShown(w.sent, w.was);
+  const prev = w.prev && setShown(w.prev, s);
+  if (!got || !was) return false;
+  return Math.abs(got.now - got.want) > got.eps && Math.abs(got.now - was.now) > got.eps && !(prev && Math.abs(prev.now - prev.want) <= prev.eps);
+}
+const setSent = new Map(); // each setting's last body sent
 const setWrites = new Map();
 setWrites.seq = 0; // counts the settings sent and answered
 // within gives a request an end after ms.
@@ -906,8 +940,8 @@ function within(ms) {
 const WRITE_WAIT_MS = 20000;
 // TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
 function postNow(url, key, body) {
-  const w = { now: null, next: null, body: null };
-  setWrites.set(key, w);
+  const w = { now: null, next: null, body: null, bodyT: 0, sent: body, was: stServed, prev: setSent.get(key) };
+  setWrites.set(key, w); setSent.set(key, body);
   setWrites.seq++;
   w.now = (async () => {
     let r;

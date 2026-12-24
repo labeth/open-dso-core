@@ -854,7 +854,8 @@ function sndSetView(v) {
   $("sndView").value = v;
   $("sndCycles").hidden = v !== "cycle";
   snd.cycles = []; snd.cycleAt = -1; snd.cycleHist = []; snd.cycleShown = null; snd.cycleRange = null;
-  snd.genView = (snd.genView || 0) + 1; snd.busy = {}; // replies for the view before are dropped snd.modAt = 0; snd.specAt = 0; snd.abAt = 0; snd.spec = [null, null];
+  snd.genView = (snd.genView || 0) + 1; snd.busy = {}; // replies for the view before are dropped
+  snd.modAt = 0; snd.specAt = 0; snd.abAt = 0; snd.spec = [null, null];
   try { localStorage.setItem(SND_PREF + "view", v); } catch (e) { /* private window */ }
 }
 
@@ -876,6 +877,16 @@ function sndEnter() {
   clearInterval(sndTimer);
   sndTimer = setInterval(sndTick, 100);
 }
+
+// SOUND shown before the scope's caps came was started without them: once they
+// are here, a scope with no audio stream says why instead of its errors.
+CAPS_HOOKS.push(() => {
+  if (ws.cur !== "sound") return;
+  const f = feature("sound");
+  if (!!f.ok === !snd.unavailable) return;
+  if (!f.ok) sndLeave();
+  sndEnter();
+});
 
 // sndLeave stops the stream and Listen as SOUND goes: the scope captures again.
 // TRLC-LINKS: REQ-DSO-274

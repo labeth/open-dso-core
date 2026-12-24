@@ -52,6 +52,7 @@ function skinFollow() {
   RU.was[0] = NaN; // the rulers paint only what changed: again, in the new colours
   if (GLR && !GLR.lost()) GLR.persistClear(); // the afterglow holds the old colours
   if (typeof ejRender === "function") ejRender(true); // a held eye too
+  if (typeof visDraw === "function") visDraw(true); // and the Visual view
   scheduleRender();
 }
 

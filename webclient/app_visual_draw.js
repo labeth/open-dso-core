@@ -9,9 +9,23 @@
 // card's WebGL 2D context. Classic script; shares app.js globals.
 "use strict";
 
-// VIS_CH_COLOURS colour MIDI's sixteen channels.
-const VIS_CH_COLOURS = ["#4fc3f7", "#ffb74d", "#81c784", "#e57373", "#ba68c8", "#fff176", "#4db6ac", "#f06292",
-  "#9575cd", "#a1887f", "#aed581", "#64b5f6", "#ff8a65", "#90a4ae", "#dce775", "#7986cb"];
+// VIS_CH_TOKENS colour MIDI's sixteen channels, in the skin worn: the first
+// eight in these, the others in the same nearer the text's colour. The legend
+// names each.
+const VIS_CH_TOKENS = ["c3", "warn", "c4", "ref", "math", "c1", "accent", "c2"];
+const visChCache = { skin: "", col: [] };
+// TRLC-LINKS: REQ-DSO-278, REQ-DSO-323
+function visChColour(ch) {
+  if (visChCache.skin !== skinNow) { visChCache.skin = skinNow; visChCache.col = []; }
+  return visChCache.col[ch] || (visChCache.col[ch] = ch < 8 ? ink(VIS_CH_TOKENS[ch]) : visMix(ink(VIS_CH_TOKENS[ch & 7]), ink("text"), 0.45));
+}
+// visMix is colour a moved the share k towards b (#rrggbb).
+// TRLC-LINKS: REQ-DSO-323
+function visMix(a, b, k) {
+  let out = "#";
+  for (const i of [1, 3, 5]) { const x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16); out += Math.round(x + (y - x) * k).toString(16).padStart(2, "0"); }
+  return out;
+}
 
 // visDcfHint says what the time needs: a whole minute (60 of the bus's
 // seconds) after the record's trigger, so two minutes in the record, and the
@@ -36,27 +50,27 @@ function visDrawFrames(g, W, H, s, hint) {
   all.slice(0, cols * rows).forEach(([id, f], k) => {
     const x = (k % cols) * tw, y = Math.floor(k / cols) * th, age = Math.max(0, now - f.t);
     g.globalAlpha = Math.max(0.25, 1 - age / 5);
-    g.fillStyle = "#1f2a36"; g.fillRect(x + 2 * dpr, y + 2 * dpr, tw - 4 * dpr, th - 4 * dpr);
-    g.fillStyle = "#4fc3f7"; g.font = Math.round(12 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
+    g.fillStyle = ink("ctrl"); g.fillRect(x + 2 * dpr, y + 2 * dpr, tw - 4 * dpr, th - 4 * dpr);
+    g.fillStyle = ink("accent"); g.font = Math.round(12 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
     g.fillText(id.toString(16).toUpperCase().padStart(2, "0") + "  ×" + f.count + (Number.isFinite(f.period) ? "  every " + eng(f.period, "s", 3) : ""), x + 8 * dpr, y + 6 * dpr);
-    g.fillStyle = "#e6edf3"; g.font = Math.round(11 * dpr) + "px monospace";
+    g.fillStyle = ink("text"); g.font = Math.round(11 * dpr) + "px monospace";
     g.fillText(f.bytes.map(visHex2).join(" ").slice(0, Math.floor(tw / (7 * dpr))), x + 8 * dpr, y + 22 * dpr);
   });
   g.globalAlpha = 1;
-  g.fillStyle = "#8b98a5"; g.font = Math.round(11 * dpr) + "px monospace"; g.textAlign = "center"; g.textBaseline = "bottom";
+  g.fillStyle = ink("dim"); g.font = Math.round(11 * dpr) + "px monospace"; g.textAlign = "center"; g.textBaseline = "bottom";
   g.fillText(hint, W / 2, H - 2 * dpr);
 }
 
 // visBig writes a large reading and a line under it, with a history graph.
 // TRLC-LINKS: REQ-DSO-278
 function visBig(g, W, H, big, small, hist) {
-  g.fillStyle = "#e6edf3"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillStyle = ink("text"); g.textAlign = "center"; g.textBaseline = "middle";
   const p = Math.max(14, Math.min(H * 0.22, W / Math.max(6, big.length) * 1.6));
   g.font = Math.round(p) + "px monospace";
   g.fillText(big, W / 2, H * (hist && hist.length > 1 ? 0.3 : 0.42));
-  g.font = Math.round(12 * dpr) + "px monospace"; g.fillStyle = "#8b98a5";
+  g.font = Math.round(12 * dpr) + "px monospace"; g.fillStyle = ink("dim");
   g.fillText(small, W / 2, H * (hist && hist.length > 1 ? 0.5 : 0.62));
-  if (hist && hist.length > 1) visSpark(g, 12 * dpr, H * 0.6, W - 24 * dpr, H * 0.35, hist, "#4fc3f7");
+  if (hist && hist.length > 1) visSpark(g, 12 * dpr, H * 0.6, W - 24 * dpr, H * 0.35, hist, ink("accent"));
 }
 
 // visSpark draws a history (points {t, v}) as a line, its range written.
@@ -67,14 +81,14 @@ function visSpark(g, x, y, w, h, hist, col) {
   for (const p of hist) { lo = Math.min(lo, p.v); hi = Math.max(hi, p.v); }
   if (hi === lo) { hi += 1; lo -= 1; }
   const t0 = hist[0].t, t1 = hist[hist.length - 1].t || t0 + 1;
-  g.strokeStyle = "#263039"; g.lineWidth = dpr; g.strokeRect(x, y, w, h);
+  g.strokeStyle = ink("card-grid"); g.lineWidth = dpr; g.strokeRect(x, y, w, h);
   g.strokeStyle = col; g.lineWidth = 1.5 * dpr; g.beginPath();
   hist.forEach((p, i) => {
     const px = x + (t1 > t0 ? (p.t - t0) / (t1 - t0) : i / (hist.length - 1)) * w, py = y + h - (p.v - lo) / (hi - lo) * h;
     if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
   });
   g.stroke();
-  g.fillStyle = "#8b98a5"; g.font = Math.round(10 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
+  g.fillStyle = ink("dim"); g.font = Math.round(10 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
   g.fillText(visNum(hi), x + 3 * dpr, y + 2 * dpr);
   g.textBaseline = "bottom"; g.fillText(visNum(lo), x + 3 * dpr, y + h - 2 * dpr);
 }
@@ -110,10 +124,10 @@ function visPianoGeom(W, H) {
 // visDrawPianoBack draws the space above the keys and its octave lanes.
 // TRLC-LINKS: REQ-DSO-278
 function visDrawPianoBack(g, W, P) {
-  g.fillStyle = "#070a0f"; g.fillRect(0, 0, W, P.hitY);
+  g.fillStyle = ink("card"); g.fillRect(0, 0, W, P.hitY);
   for (let k = 0; k < P.whites.length; k++) {
     const m = P.whites[k] % 12;
-    if (m === 0 || m === 5) { g.fillStyle = m === 0 ? "#18222e" : "#10171f"; g.fillRect(Math.round(k * P.ww), P.legH, Math.max(1, dpr), P.rollH); }
+    if (m === 0 || m === 5) { g.fillStyle = m === 0 ? ink("card-grid") : ink("card-grid"); g.fillRect(Math.round(k * P.ww), P.legH, Math.max(1, dpr), P.rollH); }
   }
 }
 
@@ -124,7 +138,7 @@ function visDrawPianoKeys(g, W, P, lit) {
   const { ww, kbH, felt, keyTop, hitY, keyX } = P;
   for (const [note, n] of lit) {
     const k = keyX(note);
-    g.fillStyle = VIS_CH_COLOURS[n.ch];
+    g.fillStyle = visChColour(n.ch);
     g.globalAlpha = 0.18; g.fillRect(k.x - ww * 0.2, hitY - 22 * dpr, k.w + ww * 0.4, 22 * dpr);
     g.globalAlpha = 0.35; g.fillRect(k.x, hitY - 9 * dpr, k.w, 9 * dpr);
   }
@@ -135,11 +149,11 @@ function visDrawPianoKeys(g, W, P, lit) {
   const gap = Math.max(1, Math.round(0.6 * dpr));
   for (const n of P.whites) {
     const k = keyX(n), h = lit.get(n);
-    g.fillStyle = h ? VIS_CH_COLOURS[h.ch] : "#f3f1ea"; g.fillRect(k.x + gap, keyTop, k.w - 2 * gap, kbH - 2 * dpr);
+    g.fillStyle = h ? visChColour(h.ch) : "#f3f1ea"; g.fillRect(k.x + gap, keyTop, k.w - 2 * gap, kbH - 2 * dpr);
     if (!h) { g.fillStyle = "#d4d1c6"; g.fillRect(k.x + gap, keyTop + kbH - 6 * dpr, k.w - 2 * gap, 4 * dpr); }
     else { g.globalAlpha = 0.25; g.fillStyle = "#000000"; g.fillRect(k.x + gap, keyTop, k.w - 2 * gap, 4 * dpr); g.globalAlpha = 1; }
     if (n % 12 === 0 && ww >= 9 * dpr) {
-      g.fillStyle = h ? "#10161c" : "#8a8676"; g.font = Math.round(Math.min(10 * dpr, ww * 0.55)) + "px monospace"; g.textAlign = "center"; g.textBaseline = "bottom";
+      g.fillStyle = h ? ink("card") : "#8a8676"; g.font = Math.round(Math.min(10 * dpr, ww * 0.55)) + "px monospace"; g.textAlign = "center"; g.textBaseline = "bottom";
       g.fillText("C" + (n / 12 - 1), k.x + k.w / 2, keyTop + kbH - 8 * dpr);
     }
   }
@@ -151,7 +165,7 @@ function visDrawPianoKeys(g, W, P, lit) {
     if (!k.black) continue;
     const h = lit.get(n);
     g.fillStyle = "#0c0c0f"; g.fillRect(k.x, keyTop, k.w, bh);
-    g.fillStyle = h ? VIS_CH_COLOURS[h.ch] : "#2b2b33"; g.fillRect(k.x + k.w * 0.12, keyTop, k.w * 0.76, bh - 5 * dpr);
+    g.fillStyle = h ? visChColour(h.ch) : "#2b2b33"; g.fillRect(k.x + k.w * 0.12, keyTop, k.w * 0.76, bh - 5 * dpr);
     if (!h) { g.fillStyle = "#44444e"; g.fillRect(k.x + k.w * 0.12, keyTop + bh - 9 * dpr, k.w * 0.76, 3 * dpr); }
   }
 }
@@ -163,8 +177,8 @@ function visDrawLegend(g, P, s, chans) {
   let lx = 8 * dpr;
   for (const ch of [...chans].sort((a, b) => a - b)) {
     const label = (ch + 1) + " " + midiInstrument(ch, s.prog[ch]);
-    g.fillStyle = VIS_CH_COLOURS[ch]; g.fillRect(lx, P.legH / 2 - 5 * dpr, 10 * dpr, 10 * dpr);
-    g.fillStyle = "#c9d1d9"; g.fillText(label, lx + 14 * dpr, P.legH / 2);
+    g.fillStyle = visChColour(ch); g.fillRect(lx, P.legH / 2 - 5 * dpr, 10 * dpr, 10 * dpr);
+    g.fillStyle = ink("text"); g.fillText(label, lx + 14 * dpr, P.legH / 2);
     lx += 14 * dpr + (label.length + 2) * 6.6 * dpr;
   }
 }
@@ -208,7 +222,7 @@ function visDrawMIDI(g, W, H, s) {
       }
       if (yb - yt < 1 && !(rise && held)) continue;
       const pad = k.black ? ww * 0.04 : ww * 0.1, x = k.x + pad, w = Math.max(2 * dpr, k.w - 2 * pad), h = Math.max(3 * dpr, yb - yt);
-      const c = VIS_CH_COLOURS[n.ch];
+      const c = visChColour(n.ch);
       g.globalAlpha = (0.6 + 0.4 * n.vel / 127) * fade; g.fillStyle = c; g.fillRect(x, yb - h, w, h);
       g.globalAlpha = 0.45 * fade; g.fillStyle = "#ffffff"; g.fillRect(x, rise ? yb - h : yb - Math.min(h, 2 * dpr), w, Math.min(h, 2 * dpr)); // a lit edge leading
       g.globalAlpha = 0.35 * fade; g.fillStyle = "#000000"; g.fillRect(x + w - Math.max(1, dpr), yb - h, Math.max(1, dpr), h); // a shaded side
@@ -218,7 +232,7 @@ function visDrawMIDI(g, W, H, s) {
   visDrawPianoKeys(g, W, P, lit);
   visDrawLegend(g, P, s, chans);
   if (!s.roll.length) {
-    g.fillStyle = "#8b98a5"; g.textAlign = "center";
+    g.fillStyle = ink("dim"); g.textAlign = "center";
     g.fillText(rise ? "a note presses its key as it plays, then rises away: Sound plays it" : "notes fall onto the keys: Sound plays them as they land", W / 2, legH + rollH / 2);
   }
 }
@@ -239,8 +253,8 @@ function visDrawMIDICapture(g, W, H, s) {
   g.font = Math.round(10 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "middle";
   for (let k = 0; k <= 4; k++) {
     const age = span * k / 4, y = hitY - 6 * dpr - (k / 4) * h;
-    g.fillStyle = "#1c2631"; g.fillRect(0, Math.round(y), W, Math.max(1, dpr));
-    g.fillStyle = "#6b7884"; g.fillText(k ? eng(age, "s", 2) + " before" : "the capture's end", 4 * dpr, y - 6 * dpr);
+    g.fillStyle = ink("card-grid"); g.fillRect(0, Math.round(y), W, Math.max(1, dpr));
+    g.fillStyle = ink("dim"); g.fillText(k ? eng(age, "s", 2) + " before" : "the capture's end", 4 * dpr, y - 6 * dpr);
   }
   const lit = new Map(), chans = new Set(), cap = s.cap;
   for (const e of cap) {
@@ -250,7 +264,7 @@ function visDrawMIDICapture(g, W, H, s) {
   const sz = Math.max(4 * dpr, Math.min(ww * 0.45, 8 * dpr)), label = cap.length <= 48 && ww >= 6 * dpr;
   for (const e of cap) {
     if (e.note < lo || e.note > hi) continue;
-    const k = keyX(e.note), cx = k.x + k.w / 2, y = yOf(e.t), c = VIS_CH_COLOURS[e.ch];
+    const k = keyX(e.note), cx = k.x + k.w / 2, y = yOf(e.t), c = visChColour(e.ch);
     g.globalAlpha = 0.25; g.fillStyle = c; g.fillRect(cx - Math.max(1, dpr) / 2, y, Math.max(1, dpr), hitY - y); // its lane down to the key
     g.globalAlpha = 1;
     g.beginPath();
@@ -262,13 +276,13 @@ function visDrawMIDICapture(g, W, H, s) {
       g.strokeStyle = c; g.lineWidth = 1.5 * dpr; g.stroke();
     }
     if (label) {
-      g.fillStyle = "#c9d1d9"; g.font = Math.round(9 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "middle";
+      g.fillStyle = ink("text"); g.font = Math.round(9 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "middle";
       g.fillText(midiNoteName(e.note), cx + sz + 2 * dpr, y);
     }
   }
   visDrawPianoKeys(g, W, P, lit);
   visDrawLegend(g, P, s, chans);
-  g.fillStyle = "#8b98a5"; g.font = Math.round(11 * dpr) + "px monospace"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillStyle = ink("dim"); g.font = Math.round(11 * dpr) + "px monospace"; g.textAlign = "center"; g.textBaseline = "middle";
   if (!cap.length) g.fillText("this capture holds no push or release", W / 2, legH + rollH / 2);
 }
 
@@ -280,11 +294,11 @@ function visDrawDMX(g, W, H, s) {
   g.font = Math.round(Math.min(10 * dpr, cw / 3)) + "px monospace"; g.textBaseline = "top"; g.textAlign = "left";
   for (let i = 0; i < 512; i++) {
     const x = (i % cols) * cw, y = Math.floor(i / cols) * ch, v = s.levels[i];
-    g.fillStyle = i < s.slots ? "#101820" : "#080b0f"; g.fillRect(x + dpr, y + dpr, cw - 2 * dpr, ch - 2 * dpr);
-    if (v > 0) { g.fillStyle = "hsl(" + (200 - v / 255 * 160) + ",70%,55%)"; const bh = (ch - 2 * dpr) * v / 255; g.fillRect(x + dpr, y + ch - dpr - bh, cw - 2 * dpr, bh); }
-    if (now - s.changed[i] < 0.5) { g.strokeStyle = "#fff"; g.lineWidth = dpr; g.strokeRect(x + dpr, y + dpr, cw - 2 * dpr, ch - 2 * dpr); }
-    if (i % 8 === 0 || cw > 30 * dpr) { g.fillStyle = "#6b7884"; g.fillText(String(i + 1), x + 2 * dpr, y + 2 * dpr); }
-    if (cw > 30 * dpr && ch > 26 * dpr) { g.fillStyle = "#e6edf3"; g.textBaseline = "bottom"; g.fillText(String(v), x + 2 * dpr, y + ch - 2 * dpr); g.textBaseline = "top"; }
+    g.fillStyle = i < s.slots ? ink("ctrl") : ink("card"); g.fillRect(x + dpr, y + dpr, cw - 2 * dpr, ch - 2 * dpr);
+    if (v > 0) { g.fillStyle = ink("accent"); const bh = (ch - 2 * dpr) * v / 255; g.globalAlpha = 0.45; g.fillRect(x + dpr, y + ch - dpr - bh, cw - 2 * dpr, bh); g.globalAlpha = 1; } // its number stands on it
+    if (now - s.changed[i] < 0.5) { g.strokeStyle = ink("text"); g.lineWidth = dpr; g.strokeRect(x + dpr, y + dpr, cw - 2 * dpr, ch - 2 * dpr); }
+    if (i % 8 === 0 || cw > 30 * dpr) { g.fillStyle = ink("dim"); g.fillText(String(i + 1), x + 2 * dpr, y + 2 * dpr); }
+    if (cw > 30 * dpr && ch > 26 * dpr) { g.fillStyle = ink("text"); g.textBaseline = "bottom"; g.fillText(String(v), x + 2 * dpr, y + ch - 2 * dpr); g.textBaseline = "top"; }
   }
 }
 
@@ -300,14 +314,14 @@ function visDrawKeyboard(g, W, H, s) {
   g.textAlign = "center"; g.textBaseline = "middle";
   for (const k of PS2_LAYOUT) {
     const on = held.has(k.code), x = ox + k.x * u, y = oy + k.y * u;
-    g.fillStyle = on ? "#4fc3f7" : "#1b2430"; g.fillRect(x + 1.5 * dpr, y + 1.5 * dpr, k.w * u - 3 * dpr, u - 3 * dpr);
-    if (!on && touched.has(k.code)) { g.strokeStyle = "#4fc3f7"; g.lineWidth = 2 * dpr; g.strokeRect(x + 2.5 * dpr, y + 2.5 * dpr, k.w * u - 5 * dpr, u - 5 * dpr); }
-    g.fillStyle = on ? "#05080c" : "#c9d3dc";
+    g.fillStyle = on ? ink("accent") : ink("ctrl"); g.fillRect(x + 1.5 * dpr, y + 1.5 * dpr, k.w * u - 3 * dpr, u - 3 * dpr);
+    if (!on && touched.has(k.code)) { g.strokeStyle = ink("accent"); g.lineWidth = 2 * dpr; g.strokeRect(x + 2.5 * dpr, y + 2.5 * dpr, k.w * u - 5 * dpr, u - 5 * dpr); }
+    g.fillStyle = ink(on ? "accent-ink" : "text");
     g.font = Math.round(Math.min(u * 0.32, (k.w * u) / Math.max(2, k.label.length) * 1.4)) + "px monospace";
     g.fillText(k.label, x + k.w * u / 2, y + u / 2);
   }
   if (s.cap) {
-    g.fillStyle = "#8b98a5"; g.font = Math.round(11 * dpr) + "px monospace"; g.textBaseline = "bottom";
+    g.fillStyle = ink("dim"); g.font = Math.round(11 * dpr) + "px monospace"; g.textBaseline = "bottom";
     g.fillText("this capture: pressed and still down lit, released ringed · Gap-free shows every key", W / 2, H - 2 * dpr);
   }
 }
@@ -322,17 +336,17 @@ function visDrawMouse(g, W, H, s) {
   const span = Math.max(50, x1 - x0, y1 - y0), sc = Math.min(W * 0.7, H * 0.85) / span, cx = W * 0.4 - (x0 + x1) / 2 * sc, cy = H / 2 + (y0 + y1) / 2 * sc;
   g.lineWidth = 2 * dpr;
   for (let i = 1; i < tr.length; i++) {
-    g.globalAlpha = 0.15 + 0.85 * i / tr.length; g.strokeStyle = tr[i].btn ? "#ffb74d" : "#4fc3f7";
+    g.globalAlpha = 0.15 + 0.85 * i / tr.length; g.strokeStyle = tr[i].btn ? ink("warn") : ink("accent");
     g.beginPath(); g.moveTo(cx + tr[i - 1].x * sc, cy - tr[i - 1].y * sc); g.lineTo(cx + tr[i].x * sc, cy - tr[i].y * sc); g.stroke();
   }
   g.globalAlpha = 1;
   const bx = W * 0.8, by = H * 0.3, bw = W * 0.06, bh = H * 0.25;
   ["L", "M", "R"].forEach((n, i) => {
     const on = (s.btn >> [0, 2, 1][i]) & 1;
-    g.fillStyle = on ? "#ffb74d" : "#1b2430"; g.fillRect(bx + i * bw * 1.1 - bw * 1.6, by, bw, bh);
-    g.fillStyle = "#c9d3dc"; g.font = Math.round(12 * dpr) + "px monospace"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(n, bx + i * bw * 1.1 - bw * 1.1, by + bh / 2);
+    g.fillStyle = on ? ink("warn") : ink("ctrl"); g.fillRect(bx + i * bw * 1.1 - bw * 1.6, by, bw, bh);
+    g.fillStyle = ink("text"); g.font = Math.round(12 * dpr) + "px monospace"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(n, bx + i * bw * 1.1 - bw * 1.1, by + bh / 2);
   });
-  g.fillStyle = "#8b98a5"; g.textAlign = "center";
+  g.fillStyle = ink("dim"); g.textAlign = "center";
   g.fillText((s.cap ? "this capture's moves: " : "") + "x " + s.x + "  y " + s.y + (s.wheel ? "  wheel " + s.wheelPos : ""), bx - bw * 0.5, by + bh + 20 * dpr);
 }
 
@@ -345,9 +359,9 @@ function visDrawLEDs(g, W, H, s) {
   const d = Math.min(W / per, H / rows), r = d * 0.42;
   leds.forEach((c, i) => {
     const x = (i % per) * d + d / 2 + (W - per * d) / 2, y = Math.floor(i / per) * d + d / 2 + (H - rows * d) / 2;
-    g.fillStyle = "#1b2430"; g.beginPath(); g.arc(x, y, r + dpr, 0, 2 * Math.PI); g.fill();
+    g.fillStyle = ink("ctrl"); g.beginPath(); g.arc(x, y, r + dpr, 0, 2 * Math.PI); g.fill();
     g.fillStyle = "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")"; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill();
-    if (d > 26 * dpr) { g.fillStyle = "#8b98a5"; g.font = Math.round(9 * dpr) + "px monospace"; g.textAlign = "center"; g.textBaseline = "top"; g.fillText(String(i + 1), x, y + r + dpr); }
+    if (d > 26 * dpr) { g.fillStyle = ink("dim"); g.font = Math.round(9 * dpr) + "px monospace"; g.textAlign = "center"; g.textBaseline = "top"; g.fillText(String(i + 1), x, y + r + dpr); }
   });
 }
 
@@ -358,20 +372,20 @@ function visDrawPWM(g, W, H, s) {
   const cx = W * 0.3, cy = H * 0.62, r = Math.min(W * 0.25, H * 0.5);
   // TRLC-LINKS: REQ-DSO-278
   const arc = (v, col, w) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.arc(cx, cy, r, Math.PI, Math.PI + Math.PI * v); g.stroke(); };
-  arc(1, "#1b2430", 14 * dpr);
-  if (Number.isFinite(s.duty)) arc(Math.max(0, Math.min(1, s.duty / 100)), "#4fc3f7", 14 * dpr);
-  g.fillStyle = "#e6edf3"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = Math.round(r * 0.3) + "px monospace";
+  arc(1, ink("ctrl"), 14 * dpr);
+  if (Number.isFinite(s.duty)) arc(Math.max(0, Math.min(1, s.duty / 100)), ink("accent"), 14 * dpr);
+  g.fillStyle = ink("text"); g.textAlign = "center"; g.textBaseline = "middle"; g.font = Math.round(r * 0.3) + "px monospace";
   g.fillText(Number.isFinite(s.duty) ? s.duty.toFixed(1) + " %" : "--", cx, cy - r * 0.2);
-  g.font = Math.round(12 * dpr) + "px monospace"; g.fillStyle = "#8b98a5";
+  g.font = Math.round(12 * dpr) + "px monospace"; g.fillStyle = ink("dim");
   g.fillText(Number.isFinite(s.freq) ? eng(s.freq, "Hz", 4) : "", cx, cy + 16 * dpr);
   const a = pwmServo(s);
   if (Number.isFinite(a)) {
     const sx = W * 0.75, sy = H * 0.62, sr = Math.min(W * 0.18, H * 0.45), ang = Math.PI + a / 180 * Math.PI;
-    g.strokeStyle = "#1b2430"; g.lineWidth = 3 * dpr; g.beginPath(); g.arc(sx, sy, sr, Math.PI, 2 * Math.PI); g.stroke();
-    g.strokeStyle = "#ffb74d"; g.lineWidth = 4 * dpr; g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + Math.cos(ang) * sr, sy + Math.sin(ang) * sr); g.stroke();
-    g.fillStyle = "#e6edf3"; g.fillText("servo " + a.toFixed(0) + "°", sx, sy + 16 * dpr);
+    g.strokeStyle = ink("ctrl"); g.lineWidth = 3 * dpr; g.beginPath(); g.arc(sx, sy, sr, Math.PI, 2 * Math.PI); g.stroke();
+    g.strokeStyle = ink("warn"); g.lineWidth = 4 * dpr; g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + Math.cos(ang) * sr, sy + Math.sin(ang) * sr); g.stroke();
+    g.fillStyle = ink("text"); g.fillText("servo " + a.toFixed(0) + "°", sx, sy + 16 * dpr);
   }
-  if (s.hist.length > 1) visSpark(g, 12 * dpr, 6 * dpr, W - 24 * dpr, H * 0.18, s.hist, "#4fc3f7");
+  if (s.hist.length > 1) visSpark(g, 12 * dpr, 6 * dpr, W - 24 * dpr, H * 0.18, s.hist, ink("accent"));
 }
 
 // visDrawDial draws an encoder's or a stepper's position on a dial (a turn
@@ -379,14 +393,14 @@ function visDrawPWM(g, W, H, s) {
 // TRLC-LINKS: REQ-DSO-278
 function visDrawDial(g, W, H, s) {
   const cx = W * 0.3, cy = H / 2, r = Math.min(W * 0.22, H * 0.4), a = (s.pos % 200) / 200 * 2 * Math.PI - Math.PI / 2;
-  g.strokeStyle = "#1b2430"; g.lineWidth = 6 * dpr; g.beginPath(); g.arc(cx, cy, r, 0, 2 * Math.PI); g.stroke();
-  g.strokeStyle = "#4fc3f7"; g.lineWidth = 4 * dpr; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); g.stroke();
-  g.fillStyle = "#e6edf3"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = Math.round(r * 0.35) + "px monospace";
+  g.strokeStyle = ink("ctrl"); g.lineWidth = 6 * dpr; g.beginPath(); g.arc(cx, cy, r, 0, 2 * Math.PI); g.stroke();
+  g.strokeStyle = ink("accent"); g.lineWidth = 4 * dpr; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); g.stroke();
+  g.fillStyle = ink("text"); g.textAlign = "center"; g.textBaseline = "middle"; g.font = Math.round(r * 0.35) + "px monospace";
   g.fillText(String(s.pos), W * 0.72, H * 0.35);
-  g.font = Math.round(12 * dpr) + "px monospace"; g.fillStyle = "#8b98a5";
+  g.font = Math.round(12 * dpr) + "px monospace"; g.fillStyle = ink("dim");
   g.fillText((s.fwd ? "forward" : "reverse") + " · " + Math.abs(s.speed).toFixed(0) + " steps/s", W * 0.72, H * 0.5);
   g.fillText(s.gapless ? "gap-free: every step counted" : "counted in the captures (not between them)", W * 0.72, H * 0.5 + 16 * dpr);
-  if (s.hist.length > 1) visSpark(g, W * 0.52, H * 0.6, W * 0.45, H * 0.3, s.hist, "#81c784");
+  if (s.hist.length > 1) visSpark(g, W * 0.52, H * 0.6, W * 0.45, H * 0.3, s.hist, ink("dec-good"));
 }
 
 // visDrawPD draws the source's offers as bars by voltage (the one asked for
@@ -397,10 +411,10 @@ function visDrawPD(g, W, H, s) {
   const n = s.caps.length, bw = W / (n + 1), maxV = Math.max(...s.caps.map((c) => c.mv)) || 1;
   s.caps.forEach((c, i) => {
     const asked = s.request && s.request.pos === i + 1, h = (H * 0.7) * c.mv / maxV, x = bw * (i + 0.5), y = H * 0.85 - h;
-    g.fillStyle = asked ? (s.contract ? "#81c784" : "#ffb74d") : "#29435a"; g.fillRect(x, y, bw * 0.8, h);
-    g.fillStyle = "#e6edf3"; g.textAlign = "center"; g.textBaseline = "bottom"; g.font = Math.round(Math.min(12 * dpr, bw / 8)) + "px monospace";
+    g.fillStyle = asked ? (s.contract ? ink("dec-good") : ink("warn")) : ink("ctrl"); g.fillRect(x, y, bw * 0.8, h);
+    g.fillStyle = ink("text"); g.textAlign = "center"; g.textBaseline = "bottom"; g.font = Math.round(Math.min(12 * dpr, bw / 8)) + "px monospace";
     g.fillText(c.text, x + bw * 0.4, y - 3 * dpr);
-    g.textBaseline = "top"; g.fillStyle = "#8b98a5"; g.fillText(c.type + " " + (i + 1), x + bw * 0.4, H * 0.87);
+    g.textBaseline = "top"; g.fillStyle = ink("dim"); g.fillText(c.type + " " + (i + 1), x + bw * 0.4, H * 0.87);
   });
 }
 
@@ -414,8 +428,8 @@ function visDrawCAN(g, W, H, s) {
   if (!show.length) return visBig(g, W, H, "no frame of the DBC file yet", "the ids seen list beside");
   const bh = H / show.length;
   show.forEach((e, i) => {
-    visSpark(g, 8 * dpr, i * bh + 16 * dpr, W - 16 * dpr, bh - 22 * dpr, e.hist, VIS_CH_COLOURS[i]);
-    g.fillStyle = "#e6edf3"; g.font = Math.round(11 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
+    visSpark(g, 8 * dpr, i * bh + 16 * dpr, W - 16 * dpr, bh - 22 * dpr, e.hist, visChColour(i));
+    g.fillStyle = ink("text"); g.font = Math.round(11 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
     g.fillText(e.msg + "." + e.name + " = " + visNum(e.v) + " " + e.unit, 8 * dpr, i * bh + 2 * dpr);
   });
 }
@@ -427,8 +441,8 @@ function visDrawLayer(g, W, H) {
   if (!rows.length) return visBig(g, W, H, "no value yet", "the layer's notes list beside; those with numbers graph here");
   const bh = H / rows.length;
   rows.forEach((e, i) => {
-    visSpark(g, 8 * dpr, i * bh + 16 * dpr, W - 16 * dpr, bh - 22 * dpr, e.hist, VIS_CH_COLOURS[i]);
-    g.fillStyle = "#e6edf3"; g.font = Math.round(11 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
+    visSpark(g, 8 * dpr, i * bh + 16 * dpr, W - 16 * dpr, bh - 22 * dpr, e.hist, visChColour(i));
+    g.fillStyle = ink("text"); g.font = Math.round(11 * dpr) + "px monospace"; g.textAlign = "left"; g.textBaseline = "top";
     g.fillText(e.note.slice(0, 80), 8 * dpr, i * bh + 2 * dpr);
   });
 }

@@ -212,7 +212,7 @@ async function refsFollow(force) {
   refsBusy = true;
   const sent = refsTaken;
   try {
-    const j = await (await fetch("/api/refs")).json();
+    const j = await (await fetch("/api/refs", within(STATUS_WAIT_MS))).json();
     if (j && j.ok && sent === refsTaken) { refsTaken++; takeScopeRefs(j.refs); refsTag = tag; }
   } catch (e) { /* the next status tries again */ } finally { refsBusy = false; }
 }

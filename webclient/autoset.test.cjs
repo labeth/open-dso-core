@@ -7,7 +7,7 @@ const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/
 (async () => {
   let busy = true, polls = 0, writes = [], now = 0;
   const sandbox = {
-    autosetBusy: false, autosetDone: Promise.resolve(true), st: {},
+    autosetBusy: false, autosetDone: Promise.resolve(true), st: {}, stServed: null,
     // Existing valid measurements must not end autoset before the device ends it.
     frame: {m1: {vpp: 3.3, freq: 1e6}},
     // TRLC-LINKS: REQ-DSO-204

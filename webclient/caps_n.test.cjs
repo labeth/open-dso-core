@@ -3,7 +3,7 @@
 // a four-channel scope: SOUND names its lanes from the stream's scales, BUS
 // Visual reads a record of any channels, a reference holds every channel it
 // was stored with, super-res puts a stack on its lanes' channels, and the
-// FFT keeps a peak list per channel. Run by TestCapsNJS (caps_n_node_test.go).
+// FFT keeps a peak list per channel. Run by TestNodeJS (node_test.go).
 "use strict";
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
 // TRLC-LINKS: REQ-DSO-204
@@ -135,7 +135,7 @@ function ctx(extra) {
     st: { trig_source: 2 },
   });
   const ctl = src("app_controls.js"), core = src("app_core.js");
-  vm.runInContext("const setWrites = new Map();" + "const WRITE_WAIT_MS = 1;" + fn(core, "within") + fn(core, "postSet") + fn(core, "postOrdered") + fn(core, "postNow") + fn(ctl, "sendBody") + fn(ctl, "sendTrigLevel"), c);
+  vm.runInContext("const setWrites = new Map(), setSent = new Map(), stServed = null;" + "const WRITE_WAIT_MS = 1;" + fn(core, "within") + fn(core, "postSet") + fn(core, "postOrdered") + fn(core, "postNow") + fn(ctl, "sendBody") + fn(ctl, "sendTrigLevel"), c);
   vm.runInContext('caps = capsNormalize({ channels: caps.channels, trigger: { sources: ["C1", "C2", "C3", "C4"] }, controls: [{ name: "triglevel", unit: "V" }] });', c);
   c.sendTrigLevel(0.3).then(() => assert.deepEqual(sent, ['{"control":"triglevel","ch":2,"value_v":0.3}'], "C3's level in volts"));
 }

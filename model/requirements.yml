@@ -2531,7 +2531,7 @@ requirements:
   - CODE-WEBCLIENT-APP-WS-JS
   - CODE-WEBCLIENT-AUTOSET-TEST-CJS
   - CODE-WEBCLIENT-CAPS-JS
-  - CODE-WEBCLIENT-CAPS-N-NODE-TEST-GO
+  - CODE-WEBCLIENT-NODE-TEST-GO
   - CODE-WEBCLIENT-CAPS-N-TEST-CJS
   - CODE-WEBCLIENT-RUN-TOGGLE-TEST-CJS
   appliesTo:
@@ -5167,6 +5167,7 @@ requirements:
   - FU-DSO-ENGINE
   - FU-DSO-INSTRUMENT
   - FU-DSO-PANEL
+  - FU-DSO-WEBCLIENT
   verificationMethods:
   - test
   verificationCriteria: With the edge trigger, the SPI decoder and math on both channels, CH2 off by its key, its

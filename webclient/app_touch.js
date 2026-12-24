@@ -66,7 +66,7 @@ async function touchPoll() {
   if (!touchOn() || $("allcol").hidden) return;
   const calls = touch.calls;
   try {
-    const r = await fetch("/api/drawers?reference=" + touch.ref);
+    const r = await fetch("/api/drawers?reference=" + touch.ref, within(STATUS_WAIT_MS));
     const d = r.ok ? await r.json() : null;
     if (d && calls === touch.calls) touchShow(d); // older than a call since: dropped
   } catch (e) { /* the next poll tries again */ }
@@ -82,7 +82,7 @@ function touchCall(call) {
     if (touch.turn === call) touch.turn = null; // it goes now: later turns are another call
     let r = null;
     try {
-      r = await (await fetch("/api/drawers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ reference: touch.ref }, call)) })).json();
+      r = await (await fetch("/api/drawers", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ reference: touch.ref }, call)) })).json();
     } catch (e) { toast("No answer from the scope: nothing is known to have changed.", "warn"); }
     if (r && !r.ok) toast(r.error, "warn");
     else if (r && r.notice) toast(r.notice);

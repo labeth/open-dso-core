@@ -159,12 +159,15 @@ function wireChannel(n) {
   const vd = $("vdiv" + n);
   // TRLC-LINKS: REQ-DSO-204
   vd.onchange = () => { vd._userAt = performance.now(); sendChan("vdiv", n, +vd.value); };
-  // TRLC-LINKS: REQ-DSO-204
-  wireStepper("vdiv" + n, n <= 2 ? (dir) => stepSelect(vd, dir, "vdiv" + n) : (dir) => {
+  // TRLC-LINKS: REQ-DSO-204, REQ-DSO-315
+  const step = (dir) => {
+    if (n <= 2) return stepSelect(vd, dir, "vdiv" + n);
+    if (stepAfterAutoset(() => step(dir))) return;
     const i = Math.max(0, Math.min(vd.options.length - 1, vd.selectedIndex + dir));
     if (!vd.options.length || i === vd.selectedIndex) return;
     vd.selectedIndex = i; vd.onchange(); kickMirrors();
-  });
+  };
+  wireStepper("vdiv" + n, step);
   // TRLC-LINKS: REQ-DSO-204
   $("zero" + n).onclick = () => { $("off" + n).value = 0; $("off" + n + "v").textContent = eng(0, "V"); sendChan("offset", n, 0); };
   // TRLC-LINKS: REQ-DSO-204
@@ -189,8 +192,11 @@ function wireChannel(n) {
     const on = !view["c" + n];
     showChan(n, on);
     if (chanOnServed(n)) {
-      tog._userAt = performance.now();
-      sendBody({ control: "on", ch: n - 1, value: on ? 1 : 0 }, chanName(n) + " on");
+      tog._sending = (tog._sending || 0) + 1;
+      // TRLC-LINKS: REQ-DSO-204
+      const sent = () => { tog._sending--; tog._sentAt = Date.now(); };
+      sendBody({ control: "on", ch: n - 1, value: on ? 1 : 0 }, chanName(n) + " on").then(sent, sent);
+      readersFollow();
     }
     redraw();
   };
@@ -210,6 +216,51 @@ function showChan(n, on) {
   tog.classList.toggle("on", on);
   tog.textContent = on ? "On" : "Off";
 }
+
+// chanOnFollow shows a channel switched on or off at the scope (its key, SCPI,
+// another page) here too, once the scope has answered this page's own click
+// and the status was asked for after that.
+// TRLC-LINKS: REQ-DSO-204
+function chanOnFollow(chans) {
+  for (const n of chans) {
+    const tog = $("tC" + n);
+    if (!chanOnServed(n) || !tog || tog._sending || statusAsked < (tog._sentAt || 0)) continue;
+    if (view["c" + n] !== st["on" + n]) { showChan(n, st["on" + n]); redraw(); }
+  }
+}
+
+// ST_TWO_LINES are the serial trigger's protocols of two lines (the core's
+// prototrig.TwoLine).
+const ST_TWO_LINES = [2, 3, 27, 28, 29, 30, 31, 32, 47, 48, 49, 50, 51];
+
+// chanSampled reports whether the scope samples channel n: it is on, or an
+// armed bus trigger decodes two lines, one of them n.
+// TRLC-LINKS: REQ-DSO-300
+function chanSampled(n) {
+  if (view["c" + n] || !chanOnServed(n)) return true;
+  const p = st.serial_mode ? stScope : null;
+  return !!p && ST_TWO_LINES.includes(p.proto) && (p.chA === n - 1 || p.chB === n - 1);
+}
+
+// readersFollow ends what this page itself draws from a channel no longer
+// sampled, whose samples are none: math, X-Y and a running stack. The scope
+// ends its own readers (the decoder, Bode, SOUND, the mask), which the page follows.
+// TRLC-LINKS: REQ-DSO-300
+function readersFollow() {
+  // TRLC-LINKS: REQ-DSO-300
+  const gone = (chans) => chans.find((n) => !chanSampled(n));
+  const p = mathParse(mathFn), m = p ? gone(p.op === "res" ? [p.a] : [p.a, p.b]) : 0;
+  if (m) { mathFn = "off"; $("mathFn").value = "off"; updateMathHint(); toast(chanName(m) + " is off: math off"); redraw(); }
+  const x = view.mode === "XY" ? gone(xyPair) : 0;
+  if (x) { $("viewScope").value = "YT"; setWsView("YT"); toast(chanName(x) + " is off: X-Y off"); }
+  const s = sr.armed && sr.ch ? gone([sr.ch]) : 0;
+  if (s) srStop(chanName(s) + " is off");
+}
+
+// readersShow switches the channels on that something here was just put on.
+// TRLC-LINKS: REQ-DSO-300
+function readersShow(chans) { for (const n of chans) if (!chanSampled(n)) $("tC" + n).click(); }
+
 for (const n of [1, 2]) wireChannel(n);
 // TRLC-LINKS: REQ-DSO-204
 $("lvl").oninput = () => { lvlDragging = true; $("lvlv").textContent = eng(+$("lvl").value, "V"); };
@@ -244,10 +295,9 @@ $("memdepth").onchange = async () => { // deeper = more to scroll, fewer fps
   const md = $("memdepth"), want = md.value;
   userZoomed = false;
   const r = await send("memdepth", +want);
-  if (r && r.ok) { md._kept = want; return; }
-  // refused: the depth in use shows again (a scope at its default reports none)
-  const kept = st && st.mem_depth ? String(st.mem_depth) : md._kept || String(recordMax() || "");
-  if (md.value === want && kept) md.value = kept;
+  if (r && r.ok) return;
+  // refused: the depth in use shows again
+  if (md.value === want && st && st.mem_depth !== undefined) memDepthShow(md, st.mem_depth);
 };
 
 // TRLC-LINKS: REQ-DSO-204
@@ -504,7 +554,12 @@ document.addEventListener("DOMContentLoaded", () => WS_HOOKS.push({
 }));
 for (const id of ["eSR", "eVCD", "eWAV", "ePrint"]) $(id).addEventListener("click", () => { if (id !== "ePrint") closeEditor(); });
 // TRLC-LINKS: REQ-DSO-203
-$("mathFn").onchange = () => { mathFn = $("mathFn").value; updateMathHint(); redraw(); };
+$("mathFn").onchange = () => {
+  mathFn = $("mathFn").value;
+  const p = mathParse(mathFn);
+  if (p) readersShow(p.op === "res" ? [p.a] : [p.a, p.b]);
+  updateMathHint(); redraw();
+};
 
 // TRLC-LINKS: REQ-DSO-204
 $("precisionRate").onchange = () => send("precisionrate", +$("precisionRate").value);

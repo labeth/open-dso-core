@@ -232,6 +232,20 @@ const ACQ_MODES = ["normal", "average", "eres", "peak", "precision"];
 const MEM_DEPTHS = [2048, 6144, 14336, 16384, 20480, 524288, 1048576];
 const SRAM_MIN = 524288;
 
+// memDepthShow shows depth n in the Memory list, as the scope reports it: 0 is
+// the scope's own choice, and one the list does not hold is added.
+// TRLC-LINKS: REQ-DSO-204
+function memDepthShow(md, n) {
+  const v = String(n);
+  if (![...md.options].some((o) => o.value === v)) {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = n ? fmtDepth(n) : "Auto";
+    md.appendChild(o);
+  }
+  if (md.value !== v) md.value = v;
+}
+// End of memDepthShow.
+
 // recordMax is the longest record the scope reports (0: it reports none).
 // TRLC-LINKS: REQ-DSO-313
 function recordMax() { return (caps.limits && caps.limits.record_max) || 0; }
@@ -297,13 +311,9 @@ function capsAcq() {
       o.title = why;
       md.appendChild(o);
     }
-    // the scope's depth when it reports one; else the longest it can record
-    const cur = st && st.mem_depth ? String(st.mem_depth) : md._capsSet ? was : String(max);
+    // the scope's depth; before its first status the longest it can record
+    memDepthShow(md, st && st.mem_depth !== undefined ? st.mem_depth : md._capsSet ? +was : max);
     md._capsSet = true;
-    md.value = cur;
-    if (md.value !== cur) { // a depth the list does not hold is shown as it is
-      const o = document.createElement("option"); o.value = cur; o.textContent = fmtDepth(+cur); md.appendChild(o); md.value = cur;
-    }
   }
   // shown at the timebases it works at (app_core.js updateAcqN)
   const ets = $("ets"), fe = feature("ets");

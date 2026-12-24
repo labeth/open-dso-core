@@ -142,7 +142,7 @@ function computeDecode() {
   else if (dcfg.proto === "spi")
     // dataLag: C2 samples 23/16 ns after C1 (decode.ChannelPhase16), in samples;
     // dataDelay: the scope's data delay (a device's late data), in samples
-    r = decodeSPI(decCodes(dcfg.clk), decCodes(dcfg.data), colTimeS, Object.assign(cfg, { cpol: dcfg.cpol, cpha: dcfg.cpha, bitOrder: dcfg.msb ? "msb" : "lsb",
+    r = decodeSPI(decCodes(dcfg.clk), decCodes(dcfg.data), colTimeS, Object.assign(cfg, { cpol: dcfg.cpol, cpha: dcfg.cpha, bitOrder: dcfg.msb ? "msb" : "lsb", record: true,
       dataLag: colTimeS > 0 ? (dcfg.clk === 2 ? 1 : -1) * 23 / 16e9 / colTimeS : 0, dataDelay: colTimeS > 0 ? (+dcfg.delayNs || 0) * 1e-9 / colTimeS : 0 }));
   else if (dcfg.proto === "manchester") // single line, self-clocking (auto bit rate)
     r = decodeManchester(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { bitrate: dcfg.baud > 0 ? dcfg.baud : 0, ieee: true, msb: true, bits: dcfg.bits || 8, haveThr: !dcfg.auto }));
@@ -159,6 +159,7 @@ function computeDecode() {
   else if (dcfg.proto === "flexray") // single line, BSS-framed bytes
     r = decodeFlexRay(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { bitrate: dcfg.baud > 0 ? dcfg.baud : 0, haveThr: !dcfg.auto }));
   else r = decodeMore(dcfg.proto, colTimeS, cfg);
+  r = cutEdges(r, frame.c1.length - (frame.tail | 0)); // a frame cut by the record's end or start claims no bytes, as on the scope
   if (r && r.ok && frame.peak_detect && frame.ordered) {
     const fs = decodeEnvelopeFeatureSamples(r);
     if (fs > 0 && fs < DECODE_MIN_ENVELOPE_FEATURE)
@@ -433,7 +434,7 @@ const DEC_FRAME_BITS = ["irsirc", "wiegand", "t55xx", "rcencode", "ook", "pjdl",
 function decScopeSettings(d) {
   const proto = d && DEC_SCOPE_PROTOS[d.DecProto];
   if (!proto) return null;
-  const a = (d.DecChA & 1) + 1, b = (d.DecChB & 1) + 1, s = { proto };
+  const a = (d.DecChA | 0) + 1, b = (d.DecChB | 0) + 1, s = { proto };
   if (proto === "i2c") { s.scl = a; s.sda = b; }
   else if (proto === "spi") { s.clk = a; s.data = b; s.cpol = d.DecCPOL ? 1 : 0; s.cpha = d.DecCPHA ? 1 : 0; s.msb = !d.DecLSB; s.delayNs = +d.DecDelayNs || 0; }
   else if (DEC_CLOCKED.includes(proto)) { s.clk = a; s.data = b; }
@@ -464,7 +465,11 @@ function decFollowScope() {
   if (!s || performance.now() - decPushT < DEC_PUSH_HOLD_MS) return;
   const sig = JSON.stringify(s);
   if (sig === decScopeSig) return;
+  const pushed = decScopeSig === "" && (dcfg.auto || !d.DecAuto) && Object.keys(s).every((k) => dcfg[k] === s[k]);
   decScopeSig = sig;
+  // the scope has what was set here: no change (following it would end an arm
+  // under way with decoding off)
+  if (pushed) return;
   Object.assign(dcfg, s);
   if (d.DecAuto) dcfg.auto = true; // Auto's settings: the threshold tracks the signal, as on the scope
   if (s.proto === "sent") $("decSentTick").value = 0; // the tick from the SYNC, as the scope decodes it
@@ -481,7 +486,8 @@ async function decPush(row, value) {
   decPushT = performance.now();
   const r = await sheetSet(row, value);
   decPushT = performance.now();
-  if (!r || r.ok === false) { decScopeSig = ""; decPushT = -Infinity; }
+  decScopeSig = ""; // followed after this whatever it is: put back at the scope meanwhile, it is what it was before
+  if (!r || r.ok === false) decPushT = -Infinity;
   return r;
 }
 
@@ -611,7 +617,7 @@ async function decDetect() {
   $("captureList").addEventListener("click", ev => { const d = ev.target.closest(".cap"); if (d) reviewCapture(dcfg.captures.indexOf(d._cap)); });
   $("capLive").onclick = reviewLive;
   // TRLC-LINKS: REQ-DSO-207
-  $("capClear").onclick = () => { dcfg.captures = []; dcfg.reviewIdx = -1; dcfg.lastCapKey = ""; if (frozen) reviewLive(); updateCaptureList(); };
+  $("capClear").onclick = () => { const review = dcfg.reviewIdx >= 0; dcfg.captures = []; dcfg.reviewIdx = -1; dcfg.lastCapKey = ""; if (review) reviewLive(); updateCaptureList(); };
   // TRLC-LINKS: REQ-DSO-207
   $("capCopy").onclick = () => {
     const t = dcfg.captures.map(c => new Date(c.t).toISOString() + " #" + c.seq + " [" + c.reason + "] " + c.text).join("\n");

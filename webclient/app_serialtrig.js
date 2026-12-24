@@ -90,7 +90,7 @@ let stParsed = null;
 function stParams(base = stScope) {
   const P = stProtoNum();
   // TRLC-LINKS: REQ-DSO-206
-  const rc = r => (r === 2 ? 1 : 0);             // dcfg role 1/2 → engine chan 0/1
+  const rc = r => (r > 1 ? r - 1 : 0);           // dcfg role 1..4 → engine chan 0..3
   const addr = stParseAddr($("stAddr").value);
   const bits = Math.max(1, Math.min(16, dcfg.bits || 8));
   const maxValue = P === 7 ? 65535 : P === 8 ? 0x7ffff : P === 5 ? 15 : P === 1 || P === 4 ? 2 ** bits - 1 : 255;
@@ -198,7 +198,7 @@ function stAdopt() {
   if (stAdopting) return Promise.resolve();
   stAdopting = true;
   const gen = stSendGen;
-  return fetch("/api/serial").then((r) => r.json()).then((j) => {
+  return fetch("/api/serial", within(STATUS_WAIT_MS)).then((r) => r.json()).then((j) => {
     if (!j || !j.ok || gen !== stSendGen) return;
     const p = j.params || {};
     stScope = p;
@@ -243,12 +243,12 @@ function stPush() {
 }
 // TRLC-LINKS: REQ-DSO-206
 function stPushNow(gen) {
-  return fetch("/api/serial").then((r) => r.json()).then((j) => { if (j && j.ok && j.params) stScope = j.params; }, () => {})
+  return fetch("/api/serial", within(STATUS_WAIT_MS)).then((r) => r.json()).then((j) => { if (j && j.ok && j.params) stScope = j.params; }, () => {})
     .then(() => {
       const p = stParams();
       if (!p) throw new Error("bad pattern");
       if (!p.proto) throw new Error("decode off"); // turned off meanwhile: nothing to send
-      return fetch("/api/serial", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) })
+      return fetch("/api/serial", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) })
         .then(async r => { const j = await r.json(); if (!r.ok || !j || !j.ok) throw new Error("rejected"); return p; });
     })
     .then((p) => { stScope = p; stLastSig = stMatchSig(p); if (gen === stSendGen) ++stSendGen; if (stConfigError) { stConfigError = ""; stStatus(); } })

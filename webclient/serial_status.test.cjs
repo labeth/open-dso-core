@@ -37,6 +37,8 @@ assert.equal(paramsContext.stParams({spiClockHz:104000000,spiDelayNs:7.5}).spiCl
 assert.equal(paramsContext.stParams({spiClockHz:104000000,spiDelayNs:7.5}).spiDelayNs,7.5);
 assert.equal(paramsContext.stParams().chA,0);
 assert.equal(paramsContext.stParams().chB,1);
+Object.assign(paramsContext.dcfg,{clk:3,data:4});
+assert.equal(paramsContext.stParams().chA+','+paramsContext.stParams().chB,'2,3','C3 and C4 of a four-channel scope');
 
 // A pre-arm poll must not erase pending state; Decode Off cancels an in-flight arm.
 (async () => {
@@ -56,7 +58,7 @@ assert.equal(paramsContext.stParams().chB,1);
   els.stRW.value='2';
   const sent=[];let tick,release;
   // TRLC-LINKS: REQ-DSO-206
-  const c={$:id=>els[id],dcfg:{proto:'uart',bits:8,baud:115200,auto:true},st:{serial_mode:0},statusAsked:0,STATUS_WAIT_MS:1,
+  const c={$:id=>els[id],dcfg:{proto:'uart',bits:8,baud:115200,auto:true},st:{serial_mode:0},statusAsked:0,STATUS_WAIT_MS:1,WRITE_WAIT_MS:1,
     // TRLC-LINKS: REQ-DSO-206
     within:()=>({}),document:{activeElement:null},
     // TRLC-LINKS: REQ-DSO-206

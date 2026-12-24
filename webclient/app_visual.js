@@ -12,7 +12,7 @@ const vis = {
   proto: "", s: null, layer: null, seq: -1, sy: null, sound: false,
   stream: { next: -1, busy: false, base: NaN, anchor: {}, lastS: 0, rate: 0, on: false, frame: null },
   wsOrder: "GRB", ps2Kind: "", dbcText: "", dbcName: "", canPick: new Set(),
-  audio: { on: false, kind: "auto", res: null, busy: false, live: false, play: null, gain: 0.6, prevTdiv: 0, sampleS: 0, msg: "", view: "wave" },
+  audio: { on: false, kind: "auto", res: null, busy: false, live: false, play: null, gain: 0.6, prevTdiv: 0, setTdiv: 0, sampleS: 0, msg: "", view: "wave" },
   drawT: 0, midiLead: 0, autoStream: false, gapless: null, // gapless: Gap-free as last set here (null: never)
   recDone: null, // a MIDI recording ended, kept to save
 
@@ -91,10 +91,12 @@ async function visStreamTick() {
   S.on = typeof busScopeStreaming === "function" && busScopeStreaming() && visStreamed(vis.proto);
   if (!S.on || S.busy || !vis.s || document.hidden) return;
   S.busy = true;
+  const s = vis.s, next = S.next;
   try {
-    const r = await fetch("/api/stream/lines?from=" + Math.max(0, S.next) + "&max=4000");
+    const r = await fetch("/api/stream/lines?from=" + Math.max(0, S.next) + "&max=4000", within(STATUS_WAIT_MS));
     if (!r.ok) return;
     const p = await r.json(), now = performance.now() / 1000;
+    if (vis.s !== s || S.next !== next) return; // another bus or stream since: these lines are not its
     if (S.next < 0) { S.next = p.next; return; } // the newest from here on
     const lines = p.lines || [];
     if (!lines.length) { S.next = p.next; return; }
@@ -144,7 +146,7 @@ function visDraw(force) {
   const rc = cv.getBoundingClientRect();
   const W = Math.max(50, Math.round(rc.width * dpr)), H = Math.max(50, Math.round(rc.height * dpr));
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const g = glCardCtx(cv, "#05080c");
+  const g = glCardCtx(cv, ink("card"));
   if (!g) return;
   try {
     if (vis.audio.on) visDrawAudio(g, W, H);

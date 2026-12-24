@@ -15,8 +15,9 @@ for (const proto of ['manchester', 'spi']) {
     // TRLC-LINKS: REQ-DSO-207
     $: () => el,
     // TRLC-LINKS: REQ-DSO-207
-    // TRLC-LINKS: REQ-DSO-207
     updateDecodeResults() {},
+    // TRLC-LINKS: REQ-DSO-207
+    cutEdges: (r) => r,
     // TRLC-LINKS: REQ-DSO-207
     decCodes: () => [0, 255],
     // TRLC-LINKS: REQ-DSO-207

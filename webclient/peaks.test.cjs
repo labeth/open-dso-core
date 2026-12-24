@@ -197,6 +197,19 @@ function frame(amp1, amp2, seed) {
   const HL = harmonics(L);
   ok(HL.harm.join(",") === "1,0,3,0,0", "tolerance, strongest claimant and H10 limit: " + HL.harm.join(","));
   near(HL.thd, Math.pow(10, -5 / 20), 1e-12, "THD from the winning H3 only");
+  // the lobes of a burst are no harmonics, as on the LCD (the vectors of
+  // panel's TestLobesOfABurstAreNoHarmonics); a square wave as low keeps its
+  // own, and a tone among a high one's does not take them
+  {
+    const bin = 1953, S = { rbwHz: 2860, binHz: bin };
+    // TRLC-LINKS: REQ-DSO-216
+    const peak = (hz, db) => ({ k: Math.round(hz / bin), freq: hz, db, lvl: db });
+    const burst = harmonics([peak(993, -3.49), peak(11.6e3, -4.19), peak(28.9e3, -12.03), peak(33.9e3, -12.43), peak(39.4e3, -16.01), peak(44.5e3, -17)], S);
+    ok(burst.fund === -1 && burst.count === 0 && Number.isNaN(burst.thd) && burst.harm.join() === "0,0,0,0,0,0", "a burst's lobes are no harmonics: " + burst.harm.join());
+    near(burst.topDb, -3.49, 1e-9, "…their Rel still against the strongest");
+    ok(harmonics([peak(11.7e3, 0), peak(35.1e3, -9.5), peak(58.6e3, -14)], S).harm.join() === "1,3,5", "a square wave as low keeps its harmonics");
+    ok(harmonics([peak(200e3, 0), peak(270e3, -3), peak(400e3, -20)], S).harm.join() === "1,0,2", "a tone beside a harmonic one");
+  }
   // a burst signal's repetition below the resolution bandwidth is no H1, even
   // the strongest: the largest peak above it is (the LCD's resolvedHarmonics)
   const { peakName } = require("./peaks.js");

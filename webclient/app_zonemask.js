@@ -292,6 +292,7 @@ $("zmTrig").onclick = () => {
   const on = !$("zmTrig").classList.contains("on");
   if (on && zmRefused("zones", "The zone trigger")) return;
   $("zmTrig").classList.toggle("on", on);
+  zm.trigAt = performance.now();
   send("zonemode", on ? 1 : 0);
   zmStatus(on ? "zone trigger ON — the FPGA fires only on edges that pass every zone" : "zone trigger off");
 };
@@ -323,6 +324,7 @@ $("zmBuild").onclick = async () => {
   const tolT = Math.max(0, Math.min(1048576, Math.floor(+$("zmTolT").value || 0))), tolV = Math.max(0, Math.min(255, +$("zmTolV").value || 0));
   const ch = +$("zmCh").value || 0;
   if (!zmCplOK(ch)) return;
+  const build = zm.build = (zm.build || 0) + 1; // a newer build or Clear mask ends this one
   let win = 0;
   const posFrac = Number.isFinite(st.trig_pos_frac) && st.trig_pos_frac >= 0 && st.trig_pos_frac <= 1 ? st.trig_pos_frac : 0.5;
   let lo, hi, geometry, frameGeometry;
@@ -332,6 +334,7 @@ $("zmBuild").onclick = async () => {
     tries++;
     try {
       const f = await rawFrame("since=" + lastSeq + "&waitms=1000&raw=1");
+      if (build !== zm.build) return;
       if (!f || f.unchanged || f.seq === lastSeq) continue;
       lastSeq = f.seq;
       if (!(f.edge_x >= 0) || !(f.sample_s > 0) || (f.peak_detect && !f.ordered && st.acq_mode !== 3)) continue;
@@ -360,6 +363,7 @@ $("zmBuild").onclick = async () => {
     } catch (e) {
       // A dropped transfer (a full-rate record while a view holds a lease is
       // megabytes) costs one try, not the build.
+      if (build !== zm.build) return;
       lastErr = (e && e.message) || String(e);
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
@@ -390,6 +394,7 @@ $("zmMode").onchange = () => send("maskmode", +$("zmMode").value);
 // or master under way on the LCD); this page lets its copy go.
 // TRLC-LINKS: REQ-DSO-014, REQ-DSO-139
 $("zmClearMask").onclick = async () => {
+  zm.build = (zm.build || 0) + 1;
   try {
     await fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lo: [], hi: [], win: 0 }) });
   } catch (e) { /* the status poll shows the scope's state */ }
@@ -432,6 +437,9 @@ setInterval(() => {
     if (st.mask_mode > 0 && st.mask_why) line = "NOT TESTING: " + (MASK_WHY[st.mask_why] || st.mask_why) + " · " + line;
     $("zmMeter").textContent = line;
   } else { $("zmMeter").textContent = ""; }
+  // the zone trigger as the scope has it: Default setup, a phone or another
+  // page turned it (not for 3 s after a press here, as the test mode above)
+  if (!(performance.now() - zm.trigAt < 3000)) $("zmTrig").classList.toggle("on", st.zone_mode > 0);
   if (st.zone_mode > 0 && (st.zone_skip || 0) > zm.lastZoneSkip && zm.lastZoneSkip >= 0)
     zmStatus("zone trigger inactive at this timebase (env/roll frames can't qualify)");
   zm.lastZoneSkip = st.zone_skip || 0;

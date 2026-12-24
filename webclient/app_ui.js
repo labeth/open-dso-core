@@ -330,9 +330,19 @@ function knobWheel(el, step) {
   }, { passive: false });
 }
 
+// stepAfterAutoset holds a step turned while Autoset runs until it ended: it
+// goes from the value Autoset set, not over it from the one before. True when
+// it waits.
+// TRLC-LINKS: REQ-DSO-219, REQ-DSO-315
+function stepAfterAutoset(step) {
+  if (!autosetBusy) return false;
+  autosetDone.then((ok) => { if (ok) step(); });
+  return true;
+}
 // TRLC-LINKS: REQ-DSO-219
 function stepSelect(sel, dir, control) {
   if (!sel || !sel.options.length) return;
+  if (stepAfterAutoset(() => stepSelect(sel, dir, control))) return;
   const i = Math.max(0, Math.min(sel.options.length - 1, sel.selectedIndex + dir));
   if (i === sel.selectedIndex) return;
   sel.selectedIndex = i;
