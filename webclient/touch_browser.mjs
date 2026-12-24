@@ -2,8 +2,8 @@
 // The All settings column of a touch scope in a real browser: it shows the
 // drawers of /api/drawers, every kind of control works and shows the scope's
 // answer, Undo takes back this page's change by its name, a field somebody
-// types in is left alone, no colour scheme moves anything, there is no
-// typeface to choose, and in every drawer all texts fit at 1320 and 1600 px
+// types in is left alone, no colour scheme moves anything, the
+// scope's typeface can be chosen, and in every drawer all texts fit at 1320 and 1600 px
 // and with the letters set 0.06 and 0.12 em apart. SHOTS (environment) keeps
 // pictures of it. The second argument is what to look at: "use" or "fit". Run
 // by TestTouchDrawersBrowser and TestTouchFitBrowser.
@@ -26,7 +26,7 @@ run(async (t) => {
 
   await page.waitForFunction(() => caps.ui && caps.ui.drawers);
   // before the column was ever opened: the look controls beside the setups
-  await t.until(() => page.evaluate(() => document.getElementById("skinFace").closest(".r").hidden && !document.getElementById("skinSel").closest(".r").hidden), "the Setups editor offers colours and no typeface", 8000);
+  await t.until(() => page.evaluate(() => !document.getElementById("skinFace").closest(".r").hidden && !document.getElementById("skinSel").closest(".r").hidden), "the Setups editor offers colours and typefaces", 8000);
   await page.click("#allBtn");
   await page.waitForSelector(at("ch1/1/1/ch1.vdiv"));
   const served = await (await page.request.get(new URL("/api/drawers", page.url()).href)).json();
@@ -38,17 +38,17 @@ run(async (t) => {
 
   if (process.argv[3] !== "fit") {
   // a choice, by its name; Undo names it and takes it back
-  await press("ch2/1/4/ch2.coupling", "AC");
-  await t.until(() => on("ch2/1/4/ch2.coupling", "AC"), "CH2's coupling is AC");
+  await press("ch2/1/3/ch2.coupling", "AC");
+  await t.until(() => on("ch2/1/3/ch2.coupling", "AC"), "CH2's coupling is AC");
   t.ok(await page.evaluate(() => document.activeElement && document.activeElement.textContent === "AC"), "the button pressed keeps the focus");
   t.ok((await page.getAttribute("#touchUndo", "title")) === "Undo CH2 coupling", "Undo says what it takes back: " + (await page.getAttribute("#touchUndo", "title")));
   await page.click("#touchUndo");
-  await t.until(() => on("ch2/1/4/ch2.coupling", "DC"), "Undo gives DC back");
+  await t.until(() => on("ch2/1/3/ch2.coupling", "DC"), "Undo gives DC back");
   await page.click("#touchRedo");
-  await t.until(() => on("ch2/1/4/ch2.coupling", "AC"), "Redo sets AC again");
+  await t.until(() => on("ch2/1/3/ch2.coupling", "AC"), "Redo sets AC again");
 
   // a number: typed, wrong, stepped
-  const pos = at("ch1/1/3/ch1.offset") + " input";
+  const pos = at("ch1/1/2/ch1.offset") + " input";
   await page.fill(pos, "-1.5 V"); await page.press(pos, "Enter");
   await t.until(async () => (await text(pos)) === "−1.50 V", "a typed position is shown as the scope writes it");
   await page.fill(pos, "banana"); await page.press(pos, "Enter");
@@ -81,8 +81,7 @@ run(async (t) => {
   await page.evaluate(() => document.querySelector('#touchList [data-drawer="undo"]').scrollIntoView());
   await shot("undo");
 
-  // dim, with the reason, as on the screen; the typeface is the screen's
-  t.ok(await page.evaluate(() => { const r = document.querySelector('#touchList [data-row="sys.typeface"]'); return [...r.querySelectorAll("button, input")].every((b) => b.disabled) && r.textContent.includes("This screen has one typeface"); }), "the typeface is dim and says why");
+  t.ok(await page.evaluate(() => { const r = document.querySelector('#touchList [data-row="sys.typeface"]'); return [...r.querySelectorAll("button, input")].some((b) => !b.disabled); }), "the scope's typeface can be chosen");
   t.ok(await page.evaluate(() => { const r = document.querySelector('#touchList [data-row="hd.lock"]'); return !r.querySelector("button").disabled && !r.textContent.includes("Only at the scope"); }), "the page can lock the scope's glass");
 
   // the filter

@@ -39,11 +39,16 @@ type pageRow struct {
 	Named   bool     `json:"named"`
 }
 
+// setupPlaces are the places a scope keeps setups in.
+const setupPlaces = 20
+
 // DrawersCatalogue holds that the page of a touch scope offers what its
 // screen does and nothing else (REQ-DSO-418, rule T3), without a browser: in
 // every state that states sets (the scope stopped), each control of every page of every drawer of
 // ui's view is on the page, with the same label, choices, the same one on,
-// and dim with the same reason. h is the scope's web server.
+// and dim with the same reason. Two drawers differ, for the page scrolls: each
+// place of the Setups list has a row, and the cursors' rows stand there dim
+// while the screen leaves them out. h is the scope's web server.
 // TRLC-LINKS: REQ-DSO-418
 func DrawersCatalogue(t *testing.T, h http.Handler, ui *panel.Controller, states ...func()) {
 	t.Helper()
@@ -101,7 +106,28 @@ func DrawersCatalogue(t *testing.T, h http.Handler, ui *panel.Controller, states
 		for _, r := range pages[i] {
 			left[r.Key] = r
 		}
+		setups := 0
+		for key, r := range left {
+			drawer, _, _ := strings.Cut(key, "/")
+			row := key[strings.LastIndexByte(key, '/')+1:]
+			switch {
+			case drawer == "setups" && (row == "sys.default" || strings.HasPrefix(row, "file.setup")):
+				setups++
+			case drawer == "cursors" && r.Dim && r.Why != "" && strings.HasPrefix(row, "curs."):
+			default:
+				continue
+			}
+			if drawer == "setups" || !onScreen(x.screen, drawer, row) {
+				delete(left, key)
+			}
+		}
+		if setups != 1+setupPlaces {
+			t.Errorf("state %d: %d rows of setups on the page, want Default setup and %d", i, setups, setupPlaces)
+		}
 		for _, d := range x.screen {
+			if d.ID == "setups" {
+				continue
+			}
 			for slot := range d.Rows {
 				ct := &d.Rows[slot]
 				if ct.Kind == touchui.More || ct.Kind == touchui.Heading || ct.Kind == touchui.Text && ct.Label == "" {
@@ -126,6 +152,17 @@ func DrawersCatalogue(t *testing.T, h http.Handler, ui *panel.Controller, states
 			t.Errorf("state %d: the page has %s, the screen has not", i, key)
 		}
 	}
+}
+
+// onScreen reports whether drawer id of the screen has the row.
+// TRLC-LINKS: REQ-DSO-418
+func onScreen(screen []touchui.Drawer, id, row string) bool {
+	for i := range screen {
+		if screen[i].ID == id && slices.ContainsFunc(screen[i].Rows, func(ct touchui.Control) bool { return ct.Row == row }) {
+			return true
+		}
+	}
+	return false
 }
 
 // screenDrawer is page n of drawer id on ui's screen.

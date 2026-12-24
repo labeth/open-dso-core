@@ -104,7 +104,7 @@ func TestTouchDrawersRoute(t *testing.T) {
 			t.Errorf("%s: ok %v, %q", body, out["ok"], out["error"])
 		}
 	}
-	out := r.json(t, http.MethodPost, "/api/drawers", `{"op":"choose","drawer":"ch2","page":1,"slot":4,"row":"ch2.coupling","n":2}`)
+	out := r.json(t, http.MethodPost, "/api/drawers", `{"op":"choose","drawer":"ch2","page":1,"slot":3,"row":"ch2.coupling","n":2}`)
 	step, _ := out["step"].(map[string]any)
 	if out["ok"] != true || step["name"] != "CH2 coupling" || step["to"] != "AC" || rowValue(ui, "ch2.coupling") != "AC" {
 		t.Errorf("coupling: %v %v %v, the scope has %s", out["ok"], out["error"], step, rowValue(ui, "ch2.coupling"))
