@@ -45,6 +45,30 @@ jobs:
       - name: test the panel
         run: go vet ./uimodel/... && go test -timeout 15m ./uimodel/...
 
+  # Everything else in the core, on every push here: a push to the core starts
+  # no scope repository's CI, so a fault in the renderer, the engine, a decoder
+  # or SCPI showed only when a scope was next pushed. The page's browser runs
+  # are browser-test's; the tests against a scope's FPGA sources and web UI skip
+  # here and run in the scopes' CI, which has both.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: vet
+        run: go vet ./...
+      # -timeout is per package: the slowest are decode and render
+      - name: test all but the panel (uimodel's job)
+        run: go test -timeout 30m $(go list ./... | grep -v '/uimodel')
+      - name: test the supervisor module
+        if: ${{ !cancelled() }}
+        working-directory: supervisor
+        run: go vet ./... && go test ./...
+
   # The browser demo: the WebAssembly engine and the static site build from
   # the core's test scope (simdemo/testdata). Each scope's own CI builds its
   # site with `make demo`; publishing is not this job's.
