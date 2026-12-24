@@ -87,8 +87,8 @@ func (c *Controller) InputsDone() uint64 { return c.inputs.Load() }
 
 // Input runs one event of the scope's own front panel: a key pressed, a
 // knob turned or the screen touched. An input that wakes the screen does
-// nothing else; knobs are inert while Autoset sweeps. Call it on the panel
-// goroutine (Run does).
+// nothing else; a key or a knob ends an AUTO or search for a bus first (leave).
+// Call it on the panel goroutine (Run does).
 // TRLC-LINKS: REQ-DSO-135
 func (c *Controller) Input(ev hal.InputEvent) {
 	if h := c.hd.Load(); h != nil {
@@ -112,15 +112,7 @@ func (c *Controller) Input(ev hal.InputEvent) {
 		if ev.Steps == 0 || !knobNames[ev.Knob] || !c.hasKey(ev.Knob) {
 			return
 		}
-		// Autoset owns the shadows while it sweeps; resync() below writes
-		// them unguarded, so the busy check comes first.
-		c.mu.Lock()
-		busy := c.autosetBusy
-		c.mu.Unlock()
-		if busy {
-			return
-		}
-		c.resync()
+		c.resync() // but while AUTO sweeps, which owns the shadows (leaveKnob does then)
 		if c.noteInput(true) {
 			return // it woke the screen: nothing else
 		}
@@ -269,10 +261,7 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 	if !c.hasKey(name) {
 		return
 	}
-	c.mu.Lock()
-	busy := c.autosetBusy
-	c.mu.Unlock()
-	if busy { // knobs are inert while autoset sweeps (avoids racing its writes)
+	if c.leaveKnob(name) {
 		return
 	}
 	defer c.afterInput()

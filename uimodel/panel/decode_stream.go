@@ -328,7 +328,11 @@ var streamQuietAfter = [...]time.Duration{3 * time.Second, 10 * time.Second, 30 
 // checkStream reads the levels of a stream again that runs and has read not
 // one unit - the levels moved since it started, or were read too early - or
 // that read and lost them (streamMoved). A line the hardware counter finds
-// still is waited for instead. The panel goroutine calls it every tick.
+// still is waited for instead. A stream set to stop on an error that the
+// change of a line's V/div or offset itself ended (its relays switch, and what
+// the decoder reads then is no bus) starts again too; one that ended on the
+// bus's own error keeps its record, whatever is changed to look at it. The
+// panel goroutine calls it every tick.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) checkStream() {
 	if !c.streaming() {
@@ -336,10 +340,11 @@ func (c *Controller) checkStream() {
 	}
 	c.mu.Lock()
 	s, q, chs := c.stream, c.streamQuiet, [2]int{c.decChA, c.decChB}
-	two := framecalc.TwoLine(c.decProto)
+	two, onError := framecalc.TwoLine(c.decProto), decTrigKinds[mod3(c.decTrig)] == engine.StreamOnError
 	c.mu.Unlock()
 	v := s.Snapshot()
-	if v.State != streamwire.Streaming || q.front == "" {
+	ended := v.State == streamwire.Triggered && onError
+	if v.State != streamwire.Streaming && !ended || q.front == "" {
 		return
 	}
 	k := c.eng.Snapshot().Counter
@@ -349,7 +354,7 @@ func (c *Controller) checkStream() {
 		c.runStream(true)
 		return
 	}
-	if v.Units > 0 || q.tries >= len(streamQuietAfter) || v.Elapsed < streamQuietAfter[q.tries] || counted && !(k.FreqHz > 0) {
+	if ended || v.Units > 0 || q.tries >= len(streamQuietAfter) || v.Elapsed < streamQuietAfter[q.tries] || counted && !(k.FreqHz > 0) {
 		return
 	}
 	c.mu.Lock()
@@ -370,6 +375,8 @@ func (c *Controller) streamMoved(v *streamwire.View, edges bool) string {
 	q := &c.streamQuiet
 	why := ""
 	switch {
+	case front == q.front && v.State == streamwire.Triggered:
+		q.front, q.moved = "", "" // the bus's own error: its record stays
 	case front == q.front:
 		q.moved = ""
 		if q.health.lost(v.Units, v.Errors, edges, v.Elapsed) {

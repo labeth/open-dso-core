@@ -291,6 +291,7 @@ type Controller struct {
 	// screen's pan is a fraction of the record): float64 bits
 	curRecords atomic.Uint64
 	eyeLeased  atomic.Bool // the eye holds a raw lease (leaseEyeRaw, endEyeRaw)
+	busLeaseMu sync.Mutex  // one hand on BUS's leases: the frame's analysis and AUTO (holdBusLease, endBusRaw)
 	busRawHeld atomic.Bool // BUS holds a raw lease to decode (busRawFrames, endBusRaw)
 	// hudBodeArmed: the BODE view armed the frequency response (fillHUDBode)
 	hudBodeArmed atomic.Bool

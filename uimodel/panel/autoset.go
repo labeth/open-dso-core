@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
@@ -105,7 +106,7 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 	}
 	res, ok := c.autosetSweep(stop, g)
 	if !ok {
-		c.cancelledAuto(stop, entry)
+		c.endedAuto(stop, entry)
 		return
 	}
 	if g.spectrum {
@@ -117,8 +118,8 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 	c.toast(autoNotice(g, res, c.vdivAt), autoNoticeFor)
 }
 
-// autoEntry is what AUTO changes, as it stood when AUTO was pressed: a second
-// press puts it back. A cancelled sweep left the scope at its 2 V/div and
+// autoEntry is what AUTO changes, as it stood when AUTO was pressed: an AUTO
+// that ends without a signal, a bus or its time puts it back. A cancelled sweep left the scope at its 2 V/div and
 // 1us/div, the user's setup gone, and said nothing (in BUS the decoder off
 // and the trigger an edge too).
 type autoEntry struct {
@@ -134,6 +135,28 @@ type autoEntry struct {
 	auto          autoWatch
 	match         []string // the serial trigger's match: AUTO starts without it
 	hasMatch      bool
+	eye           decode.SPIEye // the data delay measured on the bus before
+	eyeKey        spiEyeK
+	eyeVotes      decode.SPIEyeVotes
+	rows          map[string]rowState // every row AUTO may change (autoRow)
+}
+
+// autoRow reports a sheet row AUTO may change. A channel's own switch is none:
+// one switched off while AUTO ran stays off.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
+func autoRow(id string) bool {
+	tab, name, _ := strings.Cut(id, ".")
+	switch tab {
+	case "trig":
+		return true
+	case "time":
+		return name != "roll"
+	case "acq":
+		return name == "mode"
+	case "bus":
+		return !strings.HasPrefix(name, "stream") && name != "strip_format"
+	}
+	return strings.HasPrefix(tab, "ch") && (name == "vdiv" || name == "offset" || name == "coupling")
 }
 
 // autoEntryNow reads what AUTO may change.
@@ -154,7 +177,15 @@ func (c *Controller) autoEntryNow() autoEntry {
 	}
 	c.mu.Lock()
 	e.proto, e.mode, e.auto = c.decProto, c.decMode, c.auto
+	e.eye, e.eyeKey, e.eyeVotes = c.spiEye, c.spiEyeKey, c.spiEyeVotes
 	c.mu.Unlock()
+	s := c.snap()
+	e.rows = map[string]rowState{}
+	eachRow(s, func(r *row) {
+		if autoRow(r.id) {
+			e.rows[r.id] = stateOf(s, r)
+		}
+	})
 	if se := c.serialTrig(); se != nil {
 		e.match, e.hasMatch = tokensOf(se.SerialConfig()), true
 	}
@@ -180,6 +211,27 @@ func (c *Controller) cancelledAuto(stop chan struct{}, e autoEntry) {
 	default:
 		return // not cancelled
 	}
+	c.restoreAuto(e, true)
+	c.toast("AUTO cancelled: the settings are as before", autoNoticeFor)
+}
+
+// endedAuto puts the settings back after an AUTO that framed nothing: one
+// cancelled, or without a signal or captures to fit.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
+func (c *Controller) endedAuto(stop chan struct{}, e autoEntry) {
+	select {
+	case <-stop:
+		c.cancelledAuto(stop, e)
+	default:
+		c.restoreAuto(e, false)
+	}
+}
+
+// restoreAuto puts every setting AUTO changes back to what it was at e, watch
+// also the watch over the bus decoded then (without it, that bus is not looked
+// for again by itself: AUTO just did).
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
+func (c *Controller) restoreAuto(e autoEntry, watch bool) {
 	if e.tdiv > 0 {
 		c.setTdivNearest(e.tdiv)
 	}
@@ -195,12 +247,16 @@ func (c *Controller) cancelledAuto(stop chan struct{}, e autoEntry) {
 	c.mu.Lock()
 	restoreBus := c.decProto != e.proto
 	if restoreBus {
-		c.decProto, c.decMode, c.auto = e.proto, e.mode, e.auto
+		c.decProto, c.decMode = e.proto, e.mode
 		c.decGen++
+		if watch {
+			c.auto = e.auto
+		}
 	}
+	c.spiEye, c.spiEyeKey, c.spiEyeVotes = e.eye, e.eyeKey, e.eyeVotes
 	c.mu.Unlock()
 	if restoreBus {
-		c.syncDecodeView(true)
+		c.syncDecodeView(e.proto != framecalc.ProtoOff)
 	}
 	c.eng.SetTrigSource(e.src)
 	c.eng.SetTrigSlope(e.rising)
@@ -208,12 +264,14 @@ func (c *Controller) cancelledAuto(stop chan struct{}, e autoEntry) {
 	if st := c.eng.Snapshot(); e.trig != st.TrigType || (e.trig == trigSerial) != (st.SerialMode != 0) {
 		c.setTrigTypeIndex(st, e.trig)
 	}
+	for id := range c.setAll(e.rows) {
+		c.logf("panel: AUTO: %s is not back as before", id)
+	}
 	c.eng.SetNorm(e.norm)
 	c.eng.SetRunning(e.running)
 	c.mu.Lock()
 	c.norm, c.running = e.norm, e.running
 	c.mu.Unlock()
-	c.toast("AUTO cancelled: the settings are as before", autoNoticeFor)
 }
 
 // autoGoal is what AUTO frames the signal for in a workspace: the cycles of
@@ -451,6 +509,7 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 	c.mu.Lock()
 	c.norm, c.running = false, true // keep the shadows in step (RUN/STOP + LEDs)
 	c.mu.Unlock()
+	slow, slowS := c.leaveSlowBand(entry)
 	c.edgeOnGeneralImage() // the sweep measures on the general image, edge-triggered
 
 	// 1. Coarse vertical first so nothing is railed (a clipped trace measures as
@@ -466,17 +525,11 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 			c.lv.SetOffset(ch, 0)
 		}
 	}
-	// If we START on an envelope/roll band (≥5 ms/div), the direct jump to
-	// 1 µs/div in the sweep transitions through a slow, envelope-publishing
-	// state and the first measurable frame can arrive aliased. Drop to a
-	// decimated band FIRST and wait for a real per-sample frame, so the sweep
-	// begins from a clean decimated state (autoset from ≥5 ms/div used to
-	// converge on a low aliased frequency).
-	if entry.TdivS >= 5e-3 {
-		ss := c.setTdivNearest(500e-6)
-		if !c.waitBandFrame(stop, ss) {
-			return res, false
-		}
+	// From a slow band, wait for a real per-sample frame, so the sweep begins
+	// from a clean decimated state (autoset from ≥5 ms/div used to converge on
+	// a low aliased frequency).
+	if slow && !c.waitBandFrame(stop, slowS) {
+		return res, false
 	}
 	sw, ok := c.autoSweepFind(stop)
 	if !ok {
@@ -621,6 +674,20 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 		}
 	}
 	return res, true
+}
+
+// leaveSlowBand moves a sweep that starts on an envelope or roll band (from
+// 5 ms/div) to a decimated one (slow), sampled every sampleS: the direct jump
+// to 1 us/div passes a slow, envelope-publishing state, and the first
+// measurable frame can arrive aliased. It goes before the trigger's step back
+// to an edge: at 50 ms/div the edge rolls, a roll keeps the image it started
+// on, and the wait for the general one ran its whole ten seconds.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) leaveSlowBand(entry instrument.Stats) (slow bool, sampleS float64) {
+	if entry.TdivS < 5e-3 {
+		return false, 0
+	}
+	return true, c.setTdivNearest(500e-6)
 }
 
 // entryScale snapshots the scale autoset starts from (entry the engine's

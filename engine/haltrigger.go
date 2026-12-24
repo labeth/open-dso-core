@@ -432,14 +432,14 @@ const imageLoading = "loading the "
 
 // Waiting reports whether why, a trigger's backend reason without its
 // "none: ", is a wait and not the board's refusal: the levels still being
-// learned, the trigger's FPGA image loading, or a served SPI clock being
-// measured again. Each ends within about a second of records, and the
+// learned, the trigger's FPGA image loading, or a rate the request leaves
+// open being measured (a served SPI clock, a UART's bit rate, a SENT tick). Each ends within about a second of records, and the
 // board then takes the trigger or says why it does not.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-013
 func Waiting(why string) bool {
 	return strings.HasPrefix(why, "learning the signal levels") ||
 		strings.HasPrefix(why, imageLoading) && strings.HasSuffix(why, " FPGA image") ||
-		why == SPIMeasuring
+		why == SPIMeasuring || why == uartMeasuring || why == sentMeasuring
 }
 
 // tryProgram programs ws when the board is on the image it runs on and

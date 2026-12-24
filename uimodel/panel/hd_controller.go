@@ -340,6 +340,10 @@ func (h *HD) Input(ev hal.InputEvent) {
 		}
 		h.breakDrag()
 		h.u.Input()
+		if h.sweeps() { // it ends Auto setup or the search, as on the other scopes
+			c.leaveKnob(ev.Knob)
+			h.workEnds()
+		}
 		h.knob(ev.Knob, ev.Steps, ev.Source == hal.FromPanel)
 		h.rebase()
 	case hal.TouchEvent:

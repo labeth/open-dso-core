@@ -65,7 +65,7 @@ func (c *Controller) busAuto() {
 		return
 	}
 	stop := make(chan struct{})
-	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTO: framing the bus - any key stops"
+	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTO: framing the bus - any key or knob stops"
 	c.autosetRun++
 	c.autosetFrom = from
 	c.searchAnew()
@@ -84,6 +84,8 @@ func (c *Controller) busAuto() {
 // TRLC-LINKS: REQ-DSO-223
 func (c *Controller) runBusAuto(stop chan struct{}) {
 	defer c.endAutoset(stop)
+	c.endBusRaw() // the bus decoded before wants no records now (holdBusLease)
+	c.endEyeRaw()
 	// A UART framed before left the qualifier image loaded: the sweep and the
 	// detection run on it (an edge there is as on the general image), and the
 	// idle qualifier the UART is framed with needs it again, so neither load
@@ -126,7 +128,7 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 		}
 	}
 	if _, ok := c.autosetSweep(stop, goalBus); !ok {
-		c.cancelledAuto(stop, entry)
+		c.endedAuto(stop, entry)
 		c.noSignalBus(stop)
 		return
 	}
@@ -146,16 +148,40 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 	// screen, was found one AUTO in six)
 	_ = c.setTrigPos(busTrigPos)
 	c.mu.Lock()
-	c.autosetMsg = "AUTO: finding the bus - any key stops"
+	c.autosetMsg = "AUTO: finding the bus - any key or knob stops"
 	c.ui.busDetecting = true
 	c.busFrameNext = busFrameAuto
 	c.mu.Unlock()
 	c.pushLEDs()
 	c.syncDecodeView(true)
 	c.autoSearch.Store(true)
-	c.runDetect()
+	end := c.detect(entry.proto)
 	c.autoSearch.Store(false)
-	c.cancelledAuto(stop, entry) // a press during the search or the framing after it
+	switch end {
+	case detectNone:
+		c.endedAuto(stop, entry)
+	case detectTaken:
+		c.takenAuto(entry)
+	case detectFound, detectDropped:
+		c.cancelledAuto(stop, entry) // a press during the search or the framing after it
+	}
+}
+
+// takenAuto is AUTO in BUS ended by a protocol set while it searched: that
+// one stays, with the bus rows set with it, and the rest is as before.
+// TRLC-LINKS: REQ-DSO-223
+func (c *Controller) takenAuto(e autoEntry) {
+	for id := range e.rows {
+		if strings.HasPrefix(id, "bus.") {
+			delete(e.rows, id)
+		}
+	}
+	c.mu.Lock()
+	e.proto, e.mode = c.decProto, c.decMode
+	e.eye, e.eyeKey, e.eyeVotes = c.spiEye, c.spiEyeKey, c.spiEyeVotes
+	c.mu.Unlock()
+	e.hasMatch = false
+	c.restoreAuto(e, true)
 }
 
 // forgetBus is AUTO in BUS forgetting the bus decoded before: a serial
@@ -193,7 +219,10 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 		return // cancelled: cancelledAuto said so
 	default:
 	}
-	note := c.noBusNote("no signal on CH1 or CH2 - no bus to find, decode stays off")
+	c.mu.Lock()
+	proto := c.decProto
+	c.mu.Unlock()
+	note := c.noBusNote("no signal on CH1 or CH2 - no bus to find, decode stays " + decodeStays(proto))
 	c.mu.Lock()
 	c.ui.busFailed = c.decProto == framecalc.ProtoOff
 	c.ui.busNote = note

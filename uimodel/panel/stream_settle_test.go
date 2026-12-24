@@ -321,6 +321,52 @@ func TestStreamReadsItsLevelsAgainAfterItsLineMoved(t *testing.T) {
 	}
 }
 
+// errorEnds ends the stream as the hardware ends one on a decode error.
+// TRLC-LINKS: REQ-DSO-018
+func (s *levelStream) errorEnds() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.active, s.state = false, streamwire.Triggered
+}
+
+// A stream set to stop on an error survives a change of its line's V/div: the
+// error the switching relays make is not the bus's, and it starts again. One
+// that ended on an error of the bus keeps its record through any change.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func TestStopOnErrorOutlivesAVdivChange(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		t.Run(choose(own, "the bus's own error", "the relays'"), func(t *testing.T) {
+			c, s, tick := runningStream(t)
+			c.mu.Lock()
+			c.decTrig = 2
+			c.mu.Unlock()
+			_, n := s.threshold()
+			if own {
+				s.errorEnds()
+				c.checkStream()
+			}
+			c.setVdivV(1, 2)
+			if !own {
+				s.errorEnds()
+			}
+			if own {
+				for range 60 {
+					c.checkStream()
+					time.Sleep(20 * time.Millisecond)
+				}
+				if _, k := s.threshold(); k != n || s.Active() {
+					t.Fatalf("%d starts, were %d: the record of the bus's error is gone", k, n)
+				}
+				return
+			}
+			if !tick(func() bool { _, k := s.threshold(); return k == n+1 && s.Active() }) {
+				_, k := s.threshold()
+				t.Fatalf("%d starts, were %d: the change ended the stream", k, n)
+			}
+		})
+	}
+}
+
 // What a stream's counts say of its levels: units that came and turn to
 // errors, or stop while the counter still finds edges on the line, lost
 // them; a bus that rests, one with some errors, and one that never read well

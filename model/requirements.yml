@@ -3005,8 +3005,8 @@ requirements:
     "remote":true}) are answered once they have run and never work the LCD's menus. The menu keys and F-keys are
     refused. The S/DIV, Adjust and Position turns and the Adjust and Position pushes wait while a menu is open there.
     The Adjust push is refused where it would open one. While Autoset sweeps, every remote change (sheet sets, actions,
-    presets, typed text, workspace keys, keys and knobs, from any client) is refused with the reason; only Autoset
-    itself runs, to cancel the sweep. Each answer lists the rows that call changed, measured on the panel goroutine.
+    presets, typed text, workspace keys, from any client) is refused with the reason; Autoset itself cancels the
+    sweep, and a key or a knob of the panel ends it and then does its own job. Each answer lists the rows that call changed, measured on the panel goroutine.
     An Autoset the phone starts reports its sweep's rows when it ends. The history lives in the phone's browser.
     It books only those rows as the phone's, and every other change as the scope's or another remote's. Live texts
     (a mask test's counts, COMPARE's trigger stability) stay out of the remote's Seq, and SheetsSeq moves only with
@@ -3161,7 +3161,8 @@ requirements:
     view. On the device, the view cycle on the FPGA UART source with its timings, and every bench bus streamed with
     each stop.
   notes: Adjust picks the stop (Run/Stop by hand, the default, the Stream value, a decode error) and a running
-    stream starts again with it; Run/Stop stops and restarts the stream; the Adjust push turns Adjust to scrolling the transcript;
+    stream starts again with it; a stream that the change of a line's V/div or offset itself ended with an error starts
+    again too; Run/Stop stops and restarts the stream; the Adjust push turns Adjust to scrolling the transcript;
     Zoom shows a stopped stream's list or its record's waveform. A detection or AUTO ends the stream for its sweep
     and the view streams the bus it leaves. The web page's BUS view follows the scope's view.
   sourceRefs:
@@ -4834,8 +4835,9 @@ requirements:
   title: AUTO in BUS frames the bus for reading
   text: The instrument shall, when AUTO is pressed in the BUS workspace, forget the bus decoded, fit the vertical with
     the threshold midway, detect the bus again and fill in the decoder settings, and put the hardware trigger on the
-    start of the bus's frames with a timebase that shows whole messages with every bit resolved, and end the search
-    at once at any key but Print and Help, which then does its own job on the settings from before.
+    start of the bus's frames with a timebase that shows whole messages with every bit resolved, end the search
+    at once at any key but Print and Help and at any knob, which then does its own job on the settings from before, and
+    put every setting back as it was when it finds no signal or no bus or is ended.
   status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
@@ -4968,8 +4970,9 @@ requirements:
   title: Panel autoset sweep
   text: The instrument shall offer a cancellable autoset sweep using live-frame measurements to select timebase,
     vertical scale, centering and trigger level, with a no-signal scale restoration path, choose the same at every
-    press for the same signal, reading a line that does not repeat, as a bus's data, by twice its shortest pulse, and
-    end at any key but Print and Help, which then does its own job on the settings from before.
+    press for the same signal, reading a line that does not repeat, as a bus's data, by twice its shortest pulse,
+    end at any key but Print and Help and at any knob, which then does its own job on the settings from before, and put
+    every setting back as it was when it finds no signal.
   status: implemented
   realizes:
   - CAP-DSO-AUTOSET

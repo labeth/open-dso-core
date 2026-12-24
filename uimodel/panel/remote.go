@@ -946,6 +946,7 @@ func (c *Controller) RemoteKnob(name string, dir, steps int, nomenu bool) SetRes
 	dir = choose(dir >= 0, 1, -1)
 	menuKnob := name == "tdiv" || name == "adjust" || name == "horizpos"
 	return c.remoteCall(name, func() SetResult {
+		c.leaveKnob(name) // as on the panel
 		if why := c.remoteWaits(true, nomenu || menuKnob); why != "" {
 			return SetResult{Row: name, Error: why}
 		}

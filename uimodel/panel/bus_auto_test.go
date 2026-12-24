@@ -397,11 +397,11 @@ func testAutoInBusSetsNormalAcquisition(t *testing.T) {
 	}
 }
 
-// AUTO in BUS that finds no bus leaves decode off, whatever was decoded
-// before: the protocol row reads Off, BUS says NO BUS FOUND and the notice
-// says why, so a protocol kept from before never reads as AUTO's verdict.
+// AUTO in BUS that finds no bus leaves decode as it was: off stays off and
+// BUS says NO BUS FOUND, a protocol set before stays set, and the notice
+// says which.
 // TRLC-LINKS: REQ-DSO-223
-func TestAutoInBusFindingNothingLeavesDecodeOff(t *testing.T) {
+func TestAutoInBusFindingNothingLeavesDecodeAsItWas(t *testing.T) {
 	for name, sig := range map[string]func() *sample.Frame{
 		"a tone": func() *sample.Frame { return toneFrame("") },
 		"flat lines": func() *sample.Frame {
@@ -415,30 +415,34 @@ func TestAutoInBusFindingNothingLeavesDecodeOff(t *testing.T) {
 			return f
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				c, eng, _ := newEnvRig(t)
-				eng.leased.Store(true)
-				f0 := sig()
-				c.SetFrameSource(func(fn func(*sample.Frame)) {
-					f := *f0
-					f.Snapshot.TdivS = eng.Snapshot().TdivS
-					fn(&f)
+		for _, proto := range []string{"Off", "I2C"} {
+			t.Run(name+", decode "+proto, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					c, eng, _ := newEnvRig(t)
+					eng.leased.Store(true)
+					f0 := sig()
+					c.SetFrameSource(func(fn func(*sample.Frame)) {
+						f := *f0
+						f.Snapshot.TdivS = eng.Snapshot().TdivS
+						fn(&f)
+					})
+					if proto != "Off" {
+						set(t, c, "bus.protocol", proto)
+					}
+					c.mu.Lock()
+					c.ui.ws = wsview.Bus
+					c.mu.Unlock()
+					press(t, c, "auto")
+					s := c.snap()
+					if s.ui.busFailed != (proto == "Off") || c.AutosetBusy() {
+						t.Fatalf("protocol %d failed %v busy %v note %q", s.decProto, s.ui.busFailed, c.AutosetBusy(), s.ui.busNote)
+					}
+					if p := rowText(c, "bus.protocol"); p != proto || !strings.Contains(s.ui.busNote, "decode stays "+choose(proto == "Off", "off", proto)) {
+						t.Fatalf("the row reads %q, the note %q", p, s.ui.busNote)
+					}
 				})
-				set(t, c, "bus.protocol", "I2C")
-				c.mu.Lock()
-				c.ui.ws = wsview.Bus
-				c.mu.Unlock()
-				press(t, c, "auto")
-				s := c.snap()
-				if s.decProto != framecalc.ProtoOff || !s.ui.busFailed || c.AutosetBusy() {
-					t.Fatalf("protocol %d failed %v busy %v note %q", s.decProto, s.ui.busFailed, c.AutosetBusy(), s.ui.busNote)
-				}
-				if p := rowText(c, "bus.protocol"); p != "Off" || !strings.Contains(s.ui.busNote, "decode stays off") {
-					t.Fatalf("the row reads %q, the note %q", p, s.ui.busNote)
-				}
 			})
-		})
+		}
 	}
 }
 

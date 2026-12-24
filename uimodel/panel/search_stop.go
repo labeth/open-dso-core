@@ -33,19 +33,35 @@ func (c *Controller) dropSearch() { c.searchDrop.Store(true) }
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) searchAnew() { c.searchDrop.Store(false) }
 
-// stopsAuto reports a key that ends AUTO, and leavesSearch one that ends a
-// search for a bus without it (a menu works beside that one, and a protocol
-// picked there ends it).
+// stopsAuto reports a key or knob that ends AUTO, and leavesSearch one that
+// ends a search for a bus without it (a menu works beside that one, and a
+// protocol picked there ends it; the Adjust knob moves in menus and lists).
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-223
 func stopsAuto(key string) bool { return key != KeyPrint && key != KeyHelp }
 
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-214
 func leavesSearch(key string) bool {
-	return key == KeyRunStop || key == KeySingle || key == KeyDefaultSetup
+	return key == KeyRunStop || key == KeySingle || key == KeyDefaultSetup || knobNames[key] && key != KnobAdjust
 }
 
-// leave ends AUTO or the search for a bus that key ends, the settings going back
-// to what they were, before the key does its own job. busy reports that AUTO
+// leaveKnob is leave for a knob: the step it takes next is from the settings
+// as they are back. A menu open keeps the knobs that move in it to itself.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-214, REQ-DSO-223
+func (c *Controller) leaveKnob(name string) (busy bool) {
+	c.mu.Lock()
+	auto, search := c.autosetBusy, c.ui.busDetecting
+	menu := c.ui.menuUp(c.now())
+	c.mu.Unlock()
+	if !auto && (!search || menu && (name == KnobTdiv || name == KnobHorizPos)) {
+		return false
+	}
+	busy = c.leave(name)
+	c.resync()
+	return busy
+}
+
+// leave ends AUTO or the search for a bus that key (or a knob) ends, the settings
+// going back to what they were, before the key does its own job. busy reports that AUTO
 // still runs (the key does not end it, or it did not end in time).
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-214, REQ-DSO-223
 func (c *Controller) leave(key string) (busy bool) {

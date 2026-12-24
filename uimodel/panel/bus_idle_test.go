@@ -258,6 +258,7 @@ func TestUARTIdleWhereverTheScreenStarts(t *testing.T) {
 type loadingEng struct {
 	*bodeEng
 	looks *int
+	why   string
 }
 
 // TrigTypes marks a scope whose instrument state says what decides the
@@ -271,7 +272,7 @@ func (e loadingEng) Snapshot() instrument.Stats {
 		*e.looks++
 		st.SerialBackend = "hardware"
 		if *e.looks < 3 {
-			st.SerialBackend = "none: loading the frame FPGA image"
+			st.SerialBackend = "none: " + e.why
 		}
 	}
 	return st
@@ -280,19 +281,24 @@ func (e loadingEng) Snapshot() instrument.Stats {
 // A frame-start trigger whose FPGA image is still loading is a wait, not
 // the board's refusal: AUTO keeps the serial trigger, where it took the
 // load for a board with no receiver and fell back to an edge (SENT on the
-// frame image).
+// frame image), and so is a rate still being measured (one SENT AUTO in 40).
 // TRLC-LINKS: REQ-DSO-223, REQ-DSO-013
 func TestFrameStartWaitsForItsImage(t *testing.T) {
-	r := newViewRig(t)
-	looks := 0
-	eng := loadingEng{r.eng, &looks}
-	r.c.eng = eng
-	set(t, r.c, "bus.protocol", "DMX512")
-	note, _, own := r.c.frameTriggerAt(busMsgs{startW: 600e-6, startHigh: true})
-	if st := r.eng.Snapshot(); own || st.SerialMode == 0 || !strings.Contains(note, "frame start") || looks < 3 {
-		t.Fatalf("framed with %q after %d looks (own %v): %+v", note, looks, own, st)
+	waits := []string{
+		"learning the signal levels on C1", "loading the qualifier FPGA image", "loading the frame FPGA image",
+		engine.SPIMeasuring, "measuring the UART bit rate", "measuring the SENT tick",
 	}
-	for _, why := range []string{"learning the signal levels on C1", "loading the qualifier FPGA image", engine.SPIMeasuring} {
+	for _, why := range waits {
+		r := newViewRig(t)
+		looks := 0
+		r.c.eng = loadingEng{r.eng, &looks, why}
+		set(t, r.c, "bus.protocol", "DMX512")
+		note, _, own := r.c.frameTriggerAt(busMsgs{startW: 600e-6, startHigh: true})
+		if st := r.eng.Snapshot(); own || st.SerialMode == 0 || !strings.Contains(note, "frame start") || looks < 3 {
+			t.Errorf("%s: framed with %q after %d looks (own %v): %+v", why, note, looks, own, st)
+		}
+	}
+	for _, why := range waits {
 		if !engine.Waiting(why) {
 			t.Errorf("%q is a wait", why)
 		}

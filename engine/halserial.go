@@ -160,13 +160,13 @@ func (c *HALCycle) planRates(p SerialParams) (SerialParams, string) {
 	}
 	if p.Proto == SerUART && p.Baud <= 0 {
 		if !(s.baud > 0) {
-			return p, "measuring the UART bit rate"
+			return p, uartMeasuring
 		}
 		p.Baud = int(s.baud)
 	}
 	if p.Proto == SerSENT && (p.TickNs <= 0 || p.Nibbles <= 0) {
 		if !(s.sentNs > 0) {
-			return p, "measuring the SENT tick"
+			return p, sentMeasuring
 		}
 		if p.TickNs <= 0 {
 			p.TickNs = s.sentNs

@@ -201,6 +201,13 @@ func ClockRate(codes []uint8, sampleS float64, extremes bool) float64 {
 // SPIMeasuring is serialPlanParams' reason while the SPI clock is measured.
 const SPIMeasuring = "measuring the SPI clock rate"
 
+// The reasons while a UART's bit rate and a SENT line's tick are measured
+// (planRates).
+const (
+	uartMeasuring = "measuring the UART bit rate"
+	sentMeasuring = "measuring the SENT tick"
+)
+
 // SPIQuietNs is how long a learned SPI clock may go without a hardware
 // trigger before one capture measures it again.
 const SPIQuietNs = int64(2 * time.Second)

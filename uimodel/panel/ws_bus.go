@@ -2197,7 +2197,36 @@ const detectWait = 6 * time.Second
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
 func (c *Controller) runDetect() {
 	c.mu.Lock()
-	gen, prev := c.decGen, c.decProto
+	prev := c.decProto
+	c.mu.Unlock()
+	c.detect(prev)
+}
+
+// detectEnd is how a search for a bus ended.
+type detectEnd int
+
+const (
+	detectNone    detectEnd = iota // no bus
+	detectFound                    // a bus, filled in
+	detectDropped                  // stopped
+	detectTaken                    // a protocol was set meanwhile, which stays
+)
+
+// decodeStays names protocol p in a notice that decoding stays as it was.
+// TRLC-LINKS: REQ-DSO-214
+func decodeStays(p int) string {
+	if p == framecalc.ProtoOff {
+		return "off"
+	}
+	return protoName(p)
+}
+
+// detect is runDetect; prev is the protocol that stays when no bus is found
+// (AUTO in BUS has forgotten it for the search).
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222, REQ-DSO-223
+func (c *Controller) detect(prev int) detectEnd {
+	c.mu.Lock()
+	gen := c.decGen
 	c.mu.Unlock()
 	// A protocol set while the search ran (seconds at slow timebases) stands:
 	// the search's lock, or its "decode stays off", must not undo a UART picked
@@ -2229,7 +2258,7 @@ func (c *Controller) runDetect() {
 		c.mu.Unlock()
 		c.syncStreamView()
 		c.publish()
-		return
+		return choose(c.searchDrop.Load(), detectDropped, detectTaken)
 	}
 	locked := found && c.fillIn(res)
 	tdivNote, none := "", ""
@@ -2241,10 +2270,8 @@ func (c *Controller) runDetect() {
 		tdivNote = c.foundBusNote(res, sampleS, stepped, frame)
 	} else if small := c.smallSwing(frame == busFrameAuto); small != "" {
 		none = c.noBusNote(small)
-	} else if prev == framecalc.ProtoOff {
-		none = c.noBusNote("no bus found on CH1 or CH2 - decode stays off")
 	} else { // the settings in use stay: a bus found again decodes with them
-		none = c.noBusNote("no bus found on CH1 or CH2 - decode stays " + protoName(prev))
+		none = c.noBusNote("no bus found on CH1 or CH2 - decode stays " + decodeStays(prev))
 	}
 	// AUTO in BUS says what it did for longer than BUS entry's detection: its
 	// frame-start trigger may load an image after the search
@@ -2272,6 +2299,7 @@ func (c *Controller) runDetect() {
 	c.amu.Unlock()
 	c.syncStreamView() // BUS's Stream view streams the bus found
 	c.publish()
+	return choose(locked, detectFound, detectNone)
 }
 
 // ---- pickers ----
@@ -2737,9 +2765,18 @@ func busFeatureKey(s *sv) string {
 
 // holdBusLease renews BUS's lease for its decode: records sampled every
 // sampleS at the coarsest (engine LeaseBusSamples), or full-rate ones
-// (sampleS 0, LeaseRawFor), ending the other.
-// TRLC-LINKS: REQ-DSO-214
+// (sampleS 0, LeaseRawFor), ending the other. AUTO reads its own records: a
+// deep one still decoding as AUTO was pressed leased ten seconds more of
+// them, and every look of the sweep and the search read a record of
+// hundreds of thousands of samples (12 s for an AUTO of 5).
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func (c *Controller) holdBusLease(sampleS float64) {
+	c.busLeaseMu.Lock()
+	defer c.busLeaseMu.Unlock()
+	if c.AutosetBusy() {
+		c.endBusLeases()
+		return
+	}
 	e, ok := c.eng.(busSampleLeaser)
 	if sampleS > 0 && ok {
 		if c.busRawHeld.Swap(false) {
@@ -2786,6 +2823,14 @@ func tooFewSamples(res decode.Result) bool {
 // decode off, or the bus's settings changed.
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) endBusRaw() {
+	c.busLeaseMu.Lock()
+	defer c.busLeaseMu.Unlock()
+	c.endBusLeases()
+}
+
+// endBusLeases is endBusRaw (c.busLeaseMu held).
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) endBusLeases() {
 	if c.busRawHeld.Swap(false) {
 		c.leaseRaw(rawForBus, 0)
 	}
@@ -2815,7 +2860,7 @@ func (c *Controller) leaseRaw(holder string, d time.Duration) {
 // TRLC-LINKS: REQ-DSO-215
 func (c *Controller) leaseEyeRaw() {
 	c.mu.Lock()
-	on := c.ui.ws == wsview.Bus && c.ui.busEye // a frame analysed as the eye closed renews nothing
+	on := c.ui.ws == wsview.Bus && c.ui.busEye && !c.autosetBusy // a frame analysed as the eye closed, or as AUTO began, renews nothing
 	c.mu.Unlock()
 	if !on {
 		return
