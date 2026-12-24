@@ -95,13 +95,14 @@ for (const ev of ["pointerdown", "keydown", "input", "change", "focusout"]) {
 // pressedIn tells whether the pointer is down on a row of a list. A list made
 // again then would take the row away and the click with it (a click goes only to
 // an element that was there from press to release): the list waits.
-let pressedOn = null;
-document.addEventListener("pointerdown", (e) => { pressedOn = e.button ? null : e.target; }, true);
+let pressedOn = null, presses = 0;
+document.addEventListener("pointerdown", (e) => { presses++; pressedOn = e.button ? null : e.target; }, true);
 // a release outside the window, or under a menu, is not told: the next move is
 document.addEventListener("pointermove", (e) => { if (pressedOn && !e.buttons) pressedOn = null; }, true);
 addEventListener("blur", () => { pressedOn = null; });
 document.addEventListener("click", () => { pressedOn = null; }, true); // what the click does may write the list
-for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => setTimeout(() => { pressedOn = null; }, 0), true);
+// a busy page takes the next press before the timer of this release: it ends its own press only
+for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => { const own = presses; setTimeout(() => { if (own === presses) pressedOn = null; }, 0); }, true);
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
 function pressedIn(list) { return !!pressedOn && list.contains(pressedOn); }
 

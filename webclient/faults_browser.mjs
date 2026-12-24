@@ -219,8 +219,9 @@ add("packetclick", async (t, { page, po }) => {
   await page.mouse.move(box.x, box.y); await page.mouse.down();
   await page.evaluate(() => { for (let i = 0; i < 3; i++) busRenderTable(); busPk.version++; busPk.rows = [{ ...busPk.rows[0], id: 999, key: "new" }, ...busPk.rows]; busRenderTable(); });
   await page.mouse.up();
-  t.ok((await page.evaluate(() => window.zoomed)) === 11, "a click on a packet selects it although the list changed under the press");
-  t.ok(await page.evaluate(() => document.querySelector("#pkBody tr[data-id='11']").getAttribute("aria-selected") === "true"), "and shows it selected at once");
+  const got = await page.evaluate(() => ({ zoomed: window.zoomed, proto: dcfg.proto, rows: [...document.querySelectorAll("#pkBody tr")].map((r) => (r.dataset.id || "") + (r.getAttribute("aria-selected") === "true" ? " selected" : "")) }));
+  t.ok(got.zoomed === 11, "a click on a packet selects it although the list changed under the press: " + JSON.stringify(got));
+  t.ok(got.rows.includes("11 selected"), "and shows it selected at once");
 });
 
 add("watchtext", async (t, { page }) => {
