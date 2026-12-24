@@ -122,12 +122,12 @@ export const maskv = [
     await op.autosetStable(1);
     const initial = await op.page.evaluate(() => document.getElementById("source").value);
     const other = initial === "0" ? "1" : "0";
-    await op.selectExpect("source", other, async () => (await op.readText("source")) === (other === "0" ? "C1" : "C2"),
+    await op.selectExpect("source", other, async () => (await op.readText("source")) === (other === "0" ? "CH1" : "CH2"),
       { why: "the strip's trigger-source choice switches channels" });
     await op.page.waitForTimeout(1200);
     assert((await op.status()).running, "scope stopped after switching trigger source");
-    assert((await op.readText("source")) === (other === "0" ? "C1" : "C2"), "the scope did not keep the new trigger source");
-    await op.selectExpect("source", initial, async () => (await op.readText("source")) === (initial === "0" ? "C1" : "C2"),
+    assert((await op.readText("source")) === (other === "0" ? "CH1" : "CH2"), "the scope did not keep the new trigger source");
+    await op.selectExpect("source", initial, async () => (await op.readText("source")) === (initial === "0" ? "CH1" : "CH2"),
       { why: "the trigger source returns to the initial channel" });
   }},
   // TRLC-LINKS: REQ-DSO-208
