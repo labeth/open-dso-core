@@ -510,3 +510,13 @@ func TestChannelOnOff(t *testing.T) {
 		}
 	}
 }
+
+// Before the first frame the codes a division come from the profile: the 12-bit
+// scope's are the 7680 its frames state.
+// TRLC-LINKS: REQ-DSO-164
+func TestCapsCodesPerDivBeforeAFrame(t *testing.T) {
+	p := hal.Profile{Format: sample.CodeFormat{Bits: 12, Shift: 4, Min: 0x0800, Max: 0xF7F0}, Display: hal.DisplaySpec{DivsV: 8}}
+	if got := scopeweb.ProfileCodesPerDiv(p); got != 7680 {
+		t.Errorf("%g codes a division, want 7680", got)
+	}
+}

@@ -332,9 +332,15 @@ func (s *Scope) codesPerDiv() float64 {
 	if cpd > 0 {
 		return cpd
 	}
-	p := s.profile()
-	if p.Display.DivsV > 0 && p.Format.Max > p.Format.Min {
-		return float64(p.Format.Max-p.Format.Min) / float64(p.Display.DivsV)
+	return profileCodesPerDiv(s.profile())
+}
+
+// profileCodesPerDiv is the code range, its last code's height included, over
+// the graticule's divisions down.
+// TRLC-LINKS: REQ-DSO-164
+func profileCodesPerDiv(p hal.Profile) float64 {
+	if f := p.Format; p.Display.DivsV > 0 && f.Max > f.Min {
+		return float64(f.Max-f.Min+1<<(f.Shift+f.Frac)) / float64(p.Display.DivsV)
 	}
 	return 25
 }
