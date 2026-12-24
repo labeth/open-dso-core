@@ -21,6 +21,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -143,6 +144,7 @@ func New(cfg *config.Config, board Board, version string) *Agent {
 // Run starts everything and blocks until Stop.
 // TRLC-LINKS: REQ-DSO-122
 func (a *Agent) Run() error {
+	debug.SetMemoryLimit(memoryLimit)
 	if err := a.store.Init(); err != nil {
 		a.log.Printf("slot store init: %v (continuing)", err)
 	}
@@ -183,6 +185,7 @@ func (a *Agent) Run() error {
 
 	go a.superviseLoop()
 	go a.boardHeartbeat()
+	go a.keepLogShort()
 
 	if a.cfg.TCPListen != "" {
 		go a.serveTCP()
