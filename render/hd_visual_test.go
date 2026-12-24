@@ -324,9 +324,11 @@ func TestHDMaskKeepsItsFailures(t *testing.T) {
 			v.Extra.Values[2] = touchui.Labelled{Label: "Skipped", Value: hdValue("mask.skipped", skipped, "", 9)}
 		}
 		seen := ""
+		var seenSb327 strings.Builder
 		for _, m := range hdSee(v, f, hal.XRGB8888).runs {
-			seen += m.S + "|"
+			seenSb327.WriteString(m.S + "|")
 		}
+		seen += seenSb327.String()
 		for _, want := range []string{"Failures", "Passes"} {
 			if !strings.Contains(seen, want) {
 				t.Errorf("%g skipped: the cell has no %s", skipped, want)
