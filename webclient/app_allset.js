@@ -343,12 +343,14 @@ function slotState(n) {
 // setupsRead reads every slot's occupancy; false when the scope did not say.
 // TRLC-LINKS: REQ-DSO-307, REQ-DSO-306
 async function setupsRead() {
+  const read = setups.read = (setups.read || 0) + 1;
   try {
-    const j = await (await fetch("/api/setup")).json();
+    const j = await (await fetch("/api/setup", within(STATUS_WAIT_MS))).json();
+    if (read !== setups.read) return !!setups.slots; // one asked for since (after a save) counts
     if (j && j.ok && Array.isArray(j.slots)) { setups.slots = j.slots; return true; }
     setups.slots = null;
     setups.err = (j && j.err) || "setup memory is not available on this scope";
-  } catch (e) { setups.slots = null; setups.err = "no answer from the scope"; }
+  } catch (e) { if (read === setups.read) { setups.slots = null; setups.err = "no answer from the scope"; } }
   return false;
 }
 
@@ -407,7 +409,7 @@ async function setupOp(op, slot) {
   if (typeof shell !== "undefined" && shell.stale) { setupsSay("Not sent: the scope is not connected.", true); return false; }
   let j = null;
   try {
-    const r = await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, slot }) });
+    const r = await fetch("/api/setup", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, slot }) });
     j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) {
       setupsSay((op === "save" ? "Slot " + slotLabel(slot) + " was not saved: " : "Slot " + slotLabel(slot) + " was not recalled: ") + (j.err || "setup memory is not available on this scope"), true);

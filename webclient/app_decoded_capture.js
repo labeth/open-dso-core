@@ -241,7 +241,7 @@ function dsGone() {
 async function dsPoll() {
   const id = ds.id; if (!id || ds.statusBusy) return; ds.statusBusy = true;
   try {
-    const response = await dsRequest(`/api/decoded/status?${dsQuery(id)}`), m = await response.json();
+    const response = await dsRequest(`/api/decoded/status?${dsQuery(id)}`, within(STATUS_WAIT_MS)), m = await response.json();
     if (ds.id !== id) return;
     if (m.data_fault) { dsMessage("Acquisition data fault; raw capture is invalid."); $("dsRaw").disabled = true; return; }
     if (m.frozen && m.ready) {

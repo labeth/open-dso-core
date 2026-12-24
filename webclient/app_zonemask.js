@@ -226,7 +226,7 @@ function zmReinstall(m) {
   m.inflight = true;
   const body = { lo_b64: zmPackMask(m.lo), hi_b64: zmPackMask(m.hi), win: m.win, ch: m.ch || 0, ...m.geometry };
   if (typeof m.gen === "number") body.if_gen = m.gen;
-  fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  fetch("/api/mask", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
     .then((r) => r.json())
     .then((j) => {
       m.inflight = false;
@@ -374,11 +374,13 @@ $("zmBuild").onclick = async () => {
   const { lo: dLo, hi: dHi } = maskDilate(lo, hi, tolT, tolV);
   let gen = null; // this install's number: the scope may clear or replace it later
   try {
-    const response = await fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lo_b64: zmPackMask(dLo), hi_b64: zmPackMask(dHi), win, ch, ...frameGeometry }) });
+    const install = zm.installing = fetch("/api/mask", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lo_b64: zmPackMask(dLo), hi_b64: zmPackMask(dHi), win, ch, ...frameGeometry }) });
+    const response = await install;
     const result = await response.json();
+    if (build !== zm.build) return; // cleared, or built again, while it was on its way
     if (!response.ok || !result.ok) throw new Error(result.err || "server rejected mask");
     if (typeof result.gen === "number") gen = result.gen;
-  } catch (e) { zmStatus("mask build failed — " + e.message); return; }
+  } catch (e) { if (build === zm.build) zmStatus("mask build failed — " + e.message); return; }
   zm.mask = { lo: dLo, hi: dHi, win, ch, posFrac, geometry: frameGeometry, gen, genAt: Date.now() };
   const c = zmVctx(ch);
   if (c) { // frozen source for exact re-mapping on later V/div / offset changes
@@ -395,8 +397,10 @@ $("zmMode").onchange = () => send("maskmode", +$("zmMode").value);
 // TRLC-LINKS: REQ-DSO-014, REQ-DSO-139
 $("zmClearMask").onclick = async () => {
   zm.build = (zm.build || 0) + 1;
+  zm.picked = (zm.picked || 0) + 1; // a failed capture asked for is not shown any more
+  try { await zm.installing; } catch (e) { /* it never arrived, or may yet: cleared either way */ } // sent beside it, the clear could arrive first
   try {
-    await fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ win: 0 }) });
+    await fetch("/api/mask", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ win: 0 }) });
   } catch (e) { /* the status poll shows the scope's state */ }
   zm.mask = null; zm.failMark = null;
   $("zmMode").value = "0";
@@ -457,9 +461,10 @@ setInterval(() => {
     for (const b of document.querySelectorAll("#zmGallery .zmf")) {
       // TRLC-LINKS: REQ-DSO-014
       b.onclick = async () => {
+        const pick = zm.picked = (zm.picked || 0) + 1; // the last one picked shows, whichever answer comes last
         try {
-          const r = await (await fetch("/api/maskfail?i=" + b.dataset.i)).json();
-          if (!r.ok) return;
+          const r = await (await fetch("/api/maskfail?i=" + b.dataset.i, within(STATUS_WAIT_MS))).json();
+          if (!r.ok || pick !== zm.picked) return;
           frame = {
             seq: r.seq, unchanged: false,
             c1: Int16Array.from(r.c1), c2: r.c2 ? Int16Array.from(r.c2) : null,

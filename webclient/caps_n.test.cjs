@@ -57,7 +57,9 @@ function ctx(extra) {
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
   };
   for (const [h, want] of [[{ n: 2, sample_s: 1e-6 }, { c1: [0, 1], c2: [2, 3] }], [{ n: 2, sample_s: 1e-6, chans: [0, 2, 3] }, { c1: [0, 1], c3: [2, 3], c4: [4, 5] }]]) {
-    const c = ctx({
+    const c = ctx({ AUDIO_WAIT_MS: 1,
+      // TRLC-LINKS: REQ-DSO-1004
+      within: () => ({}),
       // TRLC-LINKS: REQ-DSO-1004
       fetch: async () => ({
         ok: true,

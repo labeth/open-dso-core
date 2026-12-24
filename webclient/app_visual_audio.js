@@ -110,11 +110,15 @@ async function visAudioCapture() {
 // second for a record it could not give.
 const VIS_AUDIO_RETRY_MS = 2000;
 
+// AUDIO_WAIT_MS is the longest wait for a record: the scope's own 6 s to take
+// it, and the megabytes of it over a slow link.
+const AUDIO_WAIT_MS = 60000;
+
 // visFetchRecord fetches a whole sampled record (/api/record.bin) as codes.
 // TRLC-LINKS: REQ-DSO-280
 async function visFetchRecord(sampleS) {
   try {
-    const r = await fetch("/api/record.bin?sample_s=" + sampleS + "&wait_ms=6000");
+    const r = await fetch("/api/record.bin?sample_s=" + sampleS + "&wait_ms=6000", within(AUDIO_WAIT_MS));
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       return { ok: false, error: j.err || "no record (" + r.status + ")", never: j.err === "this acquisition cannot serve sampled records" };

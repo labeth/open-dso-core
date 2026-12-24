@@ -191,6 +191,7 @@
       return reading;
     }
     reading = (async () => {
+      let again;
       do {
         readAgain = false;
         const t0 = now();
@@ -198,7 +199,11 @@
         applySheets(sh, t0);
         book();
         emit("model");
-      } while (readAgain || (readUpTo && S.sheetsSeq < readUpTo));
+        // one more is enough, begun after the target was named: the count of
+        // an app that was restarted since never comes
+        again = readAgain || readUpTo > S.sheetsSeq;
+        readUpTo = 0;
+      } while (again);
     })().finally(() => { reading = null; readUpTo = 0; });
     return reading;
   }

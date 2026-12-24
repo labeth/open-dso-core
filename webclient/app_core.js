@@ -758,7 +758,7 @@ async function sheetSet(row, value) { return postOrdered("/api/sheets/set", "row
 // TRLC-LINKS: REQ-DSO-228, REQ-DSO-278
 async function pageStream(on) {
   try {
-    const r = await (await fetch("/api/stream/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) })).json();
+    const r = await (await fetch("/api/stream/page", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) })).json();
     pageStreamHeld = on && !!(r && r.ok);
     kickStatus(); // a refusal's reason is shown beside the control (app_shell.js)
     return r;
@@ -975,10 +975,12 @@ async function autoset(forWs) {
     // Stable frequency can be a stale frame while the device is still
     // sweeping. Wait for the actual panel operation before releasing controls.
     const t0 = Date.now();
-    let sawBusy = false;
+    let sawBusy = false, heard = t0;
     while (Date.now() - t0 < AUTOSET_WAIT_MS) {
       await new Promise(resolve => setTimeout(resolve, 100));
-      const status = await readStatus();
+      let status;
+      // one status lost is no end of the sweep; none for as long as one may take is
+      try { status = await readStatus(); heard = Date.now(); } catch (e) { if (Date.now() - heard > STATUS_WAIT_MS) throw e; continue; }
       if (status.panel && status.panel.AutosetBusy) sawBusy = true;
       else if (sawBusy || (status.panel && (status.panel.AutosetDone || 0) !== doneBefore)) {
         st = status;
