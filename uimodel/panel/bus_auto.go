@@ -672,7 +672,7 @@ func (c *Controller) serialRefusal() string {
 	if _, ok := c.eng.(typeLister); !ok {
 		return ""
 	}
-	end := c.now().Add(serialVerdictWait)
+	waits := c.patientFor(serialVerdictWait)
 	for {
 		st := c.eng.Snapshot()
 		why, refused := strings.CutPrefix(st.SerialBackend, "none: ")
@@ -683,7 +683,7 @@ func (c *Controller) serialRefusal() string {
 			return ""
 		case refused && !engine.Waiting(why):
 			return why
-		case !c.now().Before(end), c.ending():
+		case waits.out(), c.ending():
 			return ""
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -862,7 +862,7 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 	// BUS view's sampled ones are a screen's budget (a sample every 261 us
 	// at 5ms/div, under the bench DCF77's 300 us pulse)
 	if e, ok := c.eng.(searchViewLeaser); ok {
-		e.LeaseSearchView(10 * time.Second)
+		e.LeaseSearchView(searchLease * messageLooks)
 		defer e.LeaseSearchView(0)
 	}
 	tds := slices.Clone(c.tdivs)

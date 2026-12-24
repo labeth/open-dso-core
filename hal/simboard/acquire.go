@@ -280,7 +280,7 @@ func (b *Board) poll() (st hal.Status, ready bool, next time.Duration, err error
 		return st, false, gap, nil
 	}
 	if now < q.doneAt {
-		return st, false, time.Duration((q.doneAt - now) * float64(time.Second)), nil
+		return st, false, time.Duration((q.doneAt-now)*float64(time.Second)) + 1, nil // at least a nanosecond: a wait of none never ends on a clock that stands still meanwhile
 	}
 	b.recSeq++
 	b.lastDone = wall

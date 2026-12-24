@@ -436,6 +436,15 @@ func (b *Board) SetDisplayPace(d time.Duration) {
 	b.pace = d
 }
 
+// SetFrameInterval has records come at least d apart from now on, as those of
+// a slower scope do (Config.FrameInterval).
+// TRLC-LINKS: REQ-DSO-1001
+func (b *Board) SetFrameInterval(d time.Duration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.cfg.FrameInterval = d
+}
+
 // frameInterval is the least time between two records.
 // TRLC-LINKS: REQ-DSO-1001
 func (b *Board) frameInterval() time.Duration {

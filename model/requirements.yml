@@ -2773,6 +2773,10 @@ requirements:
     shortest feature spans 8 of its samples, else a full-rate record; each lease ends with its phase. A reading
     of one byte, a UART with a fifth of its bytes misframed or an I2C clock faster than 5 MHz is no bus, and a
     SENT reading of one distinct CRC-valid frame weighs less than a clean UART at a standard rate.
+    A look ends by the captures it has seen (four past its least time), not by a clock, so a scope whose captures
+    or decodes are slow names the same buses; a bus named by its frames' checks stands over the UART, SPI or
+    Manchester reading a shorter record gives of a part of its frame. TestAutoNamesEveryProtocol holds the names
+    of the whole catalog on two scopes' compositions; Morse's 60 ms dot is past the slowest screen searched.
   sourceRefs:
   - CODE-ANALYSIS-ADDR-TEXT-TEST-GO
   - CODE-ANALYSIS-FUZZ-TEST-GO

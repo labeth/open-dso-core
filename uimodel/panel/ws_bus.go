@@ -876,8 +876,8 @@ func (c *Controller) detectWith(decimated, stepped bool, accept func(*sample.Fra
 	if decimated {
 		kind = "decimated"
 	}
-	deadline := t0.Add(c.captureWait(wait, decimated))
-	loadEnd := deadline.Add(imageWait) // the longest an image load holds the wait
+	waits := c.patientFor(wait)
+	loadEnd := waits.end.Add(imageWait) // the longest an image load holds the wait
 	// While running, a frame captured after the search began: the one on
 	// screen, or one in flight, may predate a setting just changed (an ARINC
 	// bus is not found in a frame from before its bandwidth limit).
@@ -903,7 +903,7 @@ func (c *Controller) detectWith(decimated, stepped bool, accept func(*sample.Fra
 	var envRun, envBusy [maxChans]float64
 	envSeen := false
 	if decimated && !stepped { // the frame on screen, no wait (a find that needs one reads it, weighEnvelope)
-		envRun, envBusy, envSeen = c.envelopeRuns(false, accept, deadline)
+		envRun, envBusy, envSeen = c.envelopeRuns(false, accept)
 	}
 	for {
 		lease(3 * time.Second)
@@ -924,19 +924,16 @@ func (c *Controller) detectWith(decimated, stepped bool, accept func(*sample.Fra
 		// screen from before it is no sample of the bus now: the wait starts
 		// after the load (a UART streamed before was found on an I2C bus).
 		if !got && strings.HasPrefix(c.eng.Snapshot().Busy, "loading") {
-			if d := c.now().Add(wait); d.After(deadline) {
-				deadline = minTime(d, loadEnd)
+			if d := time.Now().Add(wait); d.After(waits.end) {
+				waits.end = minTime(d, loadEnd)
 			}
 		}
 		if c.searchDropped() {
 			return look{}
 		}
-		last := c.detectSync || !c.now().Before(deadline)
+		last := c.detectSync || waits.out()
 		if got || (usable && last && !decimated) {
 			t1 := c.now()
-			if got {
-				c.tookToCapture(t1.Sub(t0), decimated)
-			}
 			res, sampleS, found := auto()
 			// The search's steps in the log: where AUTO's seconds went.
 			c.logf("panel: bus search: %s look at %s/div waited %v, searched %v: %s", kind, si(c.snap().st.TdivSet(), "s"),
@@ -951,53 +948,23 @@ func (c *Controller) detectWith(decimated, stepped bool, accept func(*sample.Fra
 	}
 }
 
-// captureWaitMax bounds captureWait: a scope waiting for a trigger
-// captures nothing however long a look waits.
-const captureWaitMax = 20 * time.Second
-
-// captureWait is how long a look waits for a sampled record: wait, or
-// three times as long as the search's records have recently taken to come
-// when that is longer (bounded by captureWaitMax). A board whose records
-// come slower than the scope's own (a simulated one, an emulated firmware:
-// two seconds and more for a decimated look at 50ms/div) is waited for: a
-// fixed wait of the scope's measure ended the looks with no capture, and
-// AUTO in BUS framed the bus on the timebase it found it at (a DCF77
-// minute's 180 ms on 5ms/div).
-// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
-func (c *Controller) captureWait(wait time.Duration, decimated bool) time.Duration {
-	c.mu.Lock()
-	took := c.lookTook[b2ic(decimated)]
-	c.mu.Unlock()
-	return max(wait, min(3*took, captureWaitMax))
-}
-
-// tookToCapture keeps how long a look's record took to come (captureWait):
-// the longest of late, forgotten by an eighth a look.
-// TRLC-LINKS: REQ-DSO-214
-func (c *Controller) tookToCapture(d time.Duration, decimated bool) {
-	c.mu.Lock()
-	k := b2ic(decimated)
-	c.lookTook[k] = max(d, c.lookTook[k]-c.lookTook[k]/8)
-	c.mu.Unlock()
-}
-
-// envWait bounds the wait for the live envelope of a timebase the search
-// stepped to: its first capture there, tens of milliseconds.
+// envWait is the least wait for the live envelope of a timebase the search
+// stepped to (patience): its first capture there, tens of milliseconds.
 const envWait = 400 * time.Millisecond
 
 // envelopeRuns reads the live envelope of a timebase (decode.EnvelopeRun per
 // channel: the bound on its busy runs, and the share of buckets it is busy
 // in): the edges of a line faster than a decimated record's samples show
-// there, and nowhere in the record. wait waits (bounded by envWait and
-// deadline) for the timebase's first envelope, a capture with no sample
+// there, and nowhere in the record. wait waits (envWait, and as many captures as
+// a look does: patience) for the timebase's first envelope, a capture with no sample
 // lease; else only the frame on screen is looked at. seen is false (and the
 // figures zeros) when none is seen.
 // TRLC-LINKS: REQ-DSO-214
-func (c *Controller) envelopeRuns(wait bool, accept func(*sample.Frame, bool) bool, deadline time.Time) (runs, busy [maxChans]float64, seen bool) {
+func (c *Controller) envelopeRuns(wait bool, accept func(*sample.Frame, bool) bool) (runs, busy [maxChans]float64, seen bool) {
 	if c.frameFn == nil {
 		return runs, busy, false
 	}
-	end := minTime(deadline, c.now().Add(envWait))
+	waits := c.patientFor(envWait)
 	for {
 		c.frameFn(func(f *sample.Frame) {
 			pair := c.busPair(f)
@@ -1009,7 +976,7 @@ func (c *Controller) envelopeRuns(wait bool, accept func(*sample.Frame, bool) bo
 				runs[ch], busy[ch] = decode.EnvelopeRun(f.Codes8(ch)[:f.Len()], f.SampleS)
 			}
 		})
-		if seen || !wait || c.detectSync || c.ending() || !c.now().Before(end) {
+		if seen || !wait || c.detectSync || c.ending() || waits.out() {
 			return runs, busy, seen
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -1088,7 +1055,7 @@ func (c *Controller) weighEnvelope(l *look, accept func(*sample.Frame, bool) boo
 		return stands(*l)
 	}
 	if !l.envSeen {
-		l.envRun, l.envBusy, l.envSeen = c.envelopeRuns(true, accept, c.now().Add(envWait))
+		l.envRun, l.envBusy, l.envSeen = c.envelopeRuns(true, accept)
 	}
 	// A bus taking its clock from the record (clockFromRecord) is weighed
 	// where an envelope was read, with no short run in the record too: a
@@ -1184,7 +1151,45 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 	c.searchMu.Lock()
 	defer c.searchMu.Unlock()
 	c.searchOwn = c.autoSearch.Load()
+	entry := c.snap().st.TdivSet()
 	res, sampleS, found, dec := c.detectOn(auto)
+	r, s, ok, at := c.findOn(auto, wanted, res, sampleS, found, dec)
+	if ok && namedFirst(dec, r, s) && wanted() {
+		c.setTdivNearest(entry)
+		return dec.res, dec.sampleS, true, 0
+	}
+	if ok && dmxRateUART(r) && !c.waitingForTrigger(c.snap()) {
+		if d, ds, found, stepped := c.findDMX(auto, wanted); found {
+			return d, ds, true, stepped
+		}
+	}
+	return r, s, ok, at
+}
+
+// namedFirst reports that the bus the first look named stands over the find
+// (res, on a record sampled every sampleS) of a shorter record: a bus told by
+// its frames (checkedFind, a DMX512 break), read too coarsely to stand alone,
+// where the shorter record holds a part of a frame and reads as the plain line
+// it is built on - a DMX512 universe as a UART or SDQ, a PDI or SD card line as
+// SPI - with edges as far apart, which shows the first record aliased none.
+// TRLC-LINKS: REQ-DSO-214
+func namedFirst(first look, res decode.Result, sampleS float64) bool {
+	if !first.found || !framedFind(first.res) || framedFind(res) || envHides(first) {
+		return false
+	}
+	return sameFeature(first.res, first.sampleS, res, sampleS)
+}
+
+// framedFind reports a bus told by its frames: their checks (checkedFind) or
+// DMX512's break.
+// TRLC-LINKS: REQ-DSO-214
+func framedFind(res decode.Result) bool { return checkedFind(res) || res.Proto == "dmx512" }
+
+// findOn is findBus after its first look, which read res (found: a bus) on a
+// record sampled every sampleS, its decimated record's look dec.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) findOn(auto AutoSource, wanted func() bool, res decode.Result, sampleS float64, found bool, dec look) (decode.Result, float64, bool, float64) {
+	entry := c.snap().st.TdivSet()
 	at := 0.0 // the timebase the search stepped to
 	// A UART of a byte or two, or at a rate no UART uses, on a short record is
 	// as likely part of another bus's frame (a CAN frame at 5us/div read as
@@ -1198,11 +1203,9 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 	// three). The full rate's find replaces it; with none there it stands.
 	full := c.fullRateS()
 	scant := found && (scantFind(res) || clockFromRecord(res) && full > 0 && sampleS > 1.25*full)
-	if !found {
-		c.seeEnvelope(&dec)
-	}
-	if r, s, ok, stepped := c.findChecked(found, dec, auto, wanted); ok {
-		return r, s, true, stepped
+	// a record resolving its edges is weighed against the live envelope (slowFirst)
+	if !found && dec.resolved && !dec.envSeen {
+		dec.envRun, dec.envBusy, dec.envSeen = c.envelopeRuns(true, func(*sample.Frame, bool) bool { return true })
 	}
 	// A record of the timebase on screen with no edges on either line (an IR
 	// remote's 67 ms frame among its idle, at 500us/div), or one resolving
@@ -1239,11 +1242,26 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 			first = &dec
 		}
 		r, s, ok, stepped := c.findAtFullRate(full, t, first, auto, wanted)
-		if ok && !weakFind(r) {
+		if ok && !weakFind(r) && !partSPI(r) {
 			return r, s, true, stepped
 		}
 		if ok {
 			res, sampleS, found, at = r, s, true, stepped
+		}
+	}
+	// A message longer than the full-rate screen and too fine for the entry's
+	// (a SWIM transaction of 700 us, a USB PD message's end) is whole on the
+	// timebases between the two.
+	if found && dmxRateUART(res) {
+		return res, sampleS, true, at // no slower bus holds 4 us bits: findBus looks for DMX512's break
+	}
+	// So is a frame a few bytes at a fast UART's rate are a part of (a 500 kbit/s
+	// CAN line on 100 us), which the whole full-rate record would show too, in
+	// seconds.
+	// A few bytes of SPI are as often an SWD transfer of 46 bits.
+	if (!found || scantFind(res) || fewUART(res) && res.Baud >= partUARTRate || partSPI(res)) && !c.waitingForTrigger(c.snap()) {
+		if r, s, ok, stepped := c.findBetween(c.fullRateTdiv(), max(entry, betweenTdiv), res, auto, wanted); ok {
+			return r, s, true, stepped
 		}
 	}
 	// A UART of a few bytes may be a frame of a slow bus built on one (a LIN
@@ -1273,25 +1291,114 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 	return res, sampleS, found, at
 }
 
-// seeEnvelope reads the live envelope for a look whose record resolves its
-// edges and that read none: findBus weighs the record against it (slowFirst).
-// TRLC-LINKS: REQ-DSO-214
-func (c *Controller) seeEnvelope(l *look) {
-	if l.resolved && !l.envSeen {
-		l.envRun, l.envBusy, l.envSeen = c.envelopeRuns(true, func(*sample.Frame, bool) bool { return true }, c.now().Add(envWait))
-	}
-}
+// partUARTRate is the rate from which a UART of a few bytes is looked at again on the
+// timebases between the full-rate one and the entry's: the slower ones resolve
+// their frames in the entry's own record.
+const partUARTRate = 100000
 
-// findChecked is, with no bus found yet, findResolved for a bus the record named by its frames'
-// checks, at too few samples a bit to stand (a 500 kbit/s CAN line at
-// 500us/div). It is looked for before anything else: a shorter record holds
-// a part of a frame, which reads as a few bytes of a UART.
+// partSPI reports an SPI find of so few bytes that it may be one SWD transfer.
 // TRLC-LINKS: REQ-DSO-214
-func (c *Controller) findChecked(found bool, dec look, auto AutoSource, wanted func() bool) (decode.Result, float64, bool, float64) {
-	if found || !dec.found || !checkedFind(dec.res) || c.waitingForTrigger(c.snap()) {
+func partSPI(res decode.Result) bool { return res.Proto == "spi" && len(res.Bytes) < 8 }
+
+// betweenTdiv is the timebase findBetween looks up to from a faster entry (a 500
+// kbit/s CAN line, AUTO pressed at 5us/div).
+const betweenTdiv = 1e-3
+
+// findBetween looks for a bus on the timebases between the full-rate one
+// (fast) and the entry's (slow), faster first, and keeps the first find that
+// stands and is not the weak one made so far (prior) again.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) findBetween(fast, slow float64, prior decode.Result, auto AutoSource, wanted func() bool) (decode.Result, float64, bool, float64) {
+	if !(fast > 0) {
 		return decode.Result{}, 0, false, 0
 	}
-	return c.findResolved(dec, auto, wanted)
+	prev := c.snap().st.TdivSet()
+	tds := slices.Clone(c.tdivs)
+	slices.Sort(tds)
+	var before look // the look before's
+	for _, t := range tds {
+		if t <= fast*1.001 || t >= slow*0.999 {
+			continue
+		}
+		c.setTdivNearest(t)
+		at := c.snap().st.TdivSet()
+		accept := func(f *sample.Frame, _ bool) bool {
+			return f.Snapshot.TdivS == 0 || math.Abs(f.Snapshot.TdivS-at) <= 1e-3*at
+		}
+		l := c.detectWith(true, true, accept, auto, decimatedWait)
+		// Named by its frames' checks, or the same with the same edges on two
+		// records sampled at two rates (a WS281x strip at 50 and 100us/div): no
+		// alias, too few samples a feature or not. A line the live envelope
+		// shows faster stands never.
+		if l.found && l.res.Proto != prior.Proto && !weakFind(l.res) && wanted() &&
+			(c.weighEnvelope(&l, accept) || (checkedFind(l.res) || sameBus(before, l)) && !envHides(l)) {
+			return l.res, l.sampleS, true, at
+		}
+		before = l
+	}
+	c.setTdivNearest(prev)
+	return decode.Result{}, 0, false, 0
+}
+
+// sameBus reports two looks that name the same bus with edges as far apart.
+// TRLC-LINKS: REQ-DSO-214
+func sameBus(a, b look) bool {
+	return a.found && b.found && a.res.Proto == b.res.Proto && sameFeature(a.res, a.sampleS, b.res, b.sampleS)
+}
+
+// sameFeature reports two finds, on records sampled every aS and bS, whose
+// shortest features last as long, within a factor of two.
+// TRLC-LINKS: REQ-DSO-214
+func sameFeature(a decode.Result, aS float64, b decode.Result, bS float64) bool {
+	was, is := decode.FeatureSamples(a)*aS, decode.FeatureSamples(b)*bS
+	return was > 0 && is > 0 && was <= 2*is && is <= 2*was
+}
+
+// dmxLooks is how many records a find at DMX512's rate is given to show the
+// break between two universes (findDMX), one in two of which cut it.
+const dmxLooks = 4
+
+// findDMX looks for the break that tells a DMX512 universe (up to 23 ms) from a
+// UART at its rate, on the slowest timebase whose search record still resolves
+// its 4 us bits.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) findDMX(auto AutoSource, wanted func() bool) (decode.Result, float64, bool, float64) {
+	prev := c.snap().st.TdivSet()
+	const step = 1e-6 // the record's sample interval, at most
+	at := 0.0
+	for _, t := range c.tdivs {
+		if c.searchSampleS(t) <= step*1.001 && t > at {
+			at = t
+		}
+	}
+	if at == 0 {
+		return decode.Result{}, 0, false, 0
+	}
+	if e, ok := c.eng.(searchViewLeaser); ok {
+		e.LeaseSearchView(searchLease)
+		defer e.LeaseSearchView(0)
+	}
+	c.setTdivNearest(at)
+	set := c.snap().st.TdivSet()
+	var seen uint64
+	for range dmxLooks {
+		after := seen
+		accept := func(f *sample.Frame, _ bool) bool {
+			ok := (f.Snapshot.TdivS == 0 || math.Abs(f.Snapshot.TdivS-set) <= 1e-3*set) && (after == 0 || f.Seq > after) && f.SampleS <= 2*step
+			if ok {
+				seen = max(seen, f.Seq)
+			}
+			return ok
+		}
+		if l := c.detectWith(true, true, accept, auto, decimatedWait); l.found && l.res.Proto == "dmx512" && wanted() {
+			return l.res, l.sampleS, true, set
+		}
+		if seen == after {
+			break // no record came
+		}
+	}
+	c.setTdivNearest(prev)
+	return decode.Result{}, 0, false, 0
 }
 
 // findResolved looks for the bus a decimated look named but did not
@@ -1320,7 +1427,7 @@ func (c *Controller) findResolved(dec look, auto AutoSource, wanted func() bool)
 	accept := func(f *sample.Frame, _ bool) bool {
 		return f.Snapshot.TdivS == 0 || math.Abs(f.Snapshot.TdivS-set) <= 1e-3*set
 	}
-	if l := c.detectWith(true, true, accept, auto, decimatedWait); l.found && l.res.Proto == dec.res.Proto && decimatedStands(l.res) && wanted() {
+	if l := c.detectWith(true, true, accept, auto, decimatedWait); l.found && (l.res.Proto == dec.res.Proto || framedFind(l.res)) && decimatedStands(l.res) && wanted() {
 		return l.res, l.sampleS, true, set
 	}
 	c.setTdivNearest(prev)
@@ -1420,7 +1527,7 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 	prev := c.snap().st.TdivSet()
 	e, searching := c.eng.(searchViewLeaser)
 	if searching {
-		e.LeaseSearchView(10 * time.Second)
+		e.LeaseSearchView(searchLease)
 		defer e.LeaseSearchView(0)
 	}
 	// a Manchester line found faster may be a slower burst's middle (an
@@ -1431,6 +1538,11 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 	// looked past)
 	var held *look
 	heldAt := 0.0
+	// a bus named by its frames' checks at few samples a bit (a 1-Wire reset, its
+	// presence and ROM command), should no look resolve one
+	var named *look
+	namedAt := 0.0
+	var before look // the look before's
 	keep := func(l look, at float64) (decode.Result, float64, bool, float64, bool) {
 		if !wanted() {
 			c.setTdivNearest(prev)
@@ -1447,13 +1559,16 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 		at := c.snap().st.TdivSet()
 		var seen uint64 // the newest frame a look here was offered
 		for range slowLooks(i) {
+			if searching {
+				e.LeaseSearchView(searchLease)
+			}
 			after := seen
 			// a frame of the search's own screen, not one the live view or
 			// the look on screen read at the timebase (four times coarser),
 			// and newer than the look before read
 			accept := func(f *sample.Frame, _ bool) bool {
 				ok := (f.Snapshot.TdivS == 0 || math.Abs(f.Snapshot.TdivS-at) <= 1e-3*at) && (after == 0 || f.Seq > after) &&
-					(!searching || f.SampleS <= 2*10*at/float64(c.hw.SearchSamples()))
+					(!searching || f.SampleS <= 2*c.searchSampleS(at))
 				if ok {
 					seen = max(seen, f.Seq)
 				}
@@ -1464,21 +1579,30 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 			// the bus found faster, again - but for a find that may be a slower
 			// burst's middle, held below while the slower looks see (an
 			// Oregon burst read as Manchester at 5 ms/div, and again here)
-			if l.found && decimatedStands(l.res) && l.res.Proto == prior && len(heldFor(prior)) == 0 {
+			if l.found && decimatedStands(l.res) && l.res.Proto == prior && len(heldFor(l.res)) == 0 {
 				c.setTdivNearest(prev)
 				return decode.Result{}, 0, false, 0, true
 			}
 			if l.found && slowAlias(l.res, l.sampleS, priorFeat) {
 				continue // the faster find's edges, aliased
 			}
+			if l.found && checkedFind(l.res) && !decimatedStands(l.res) && !envHides(l) && named == nil {
+				named, namedAt = &l, at
+			}
+			// the slower bus the held find is a part of, on two looks alike, few
+			// samples a bit or not (a T55xx tag on a record of 16384)
+			if held != nil && slices.Contains(heldFor(held.res), l.res.Proto) && sameBus(before, l) && !envHides(l) {
+				return keep(l, at)
+			}
+			before = l
 			if l.found && decimatedStands(l.res) {
 				if held != nil && l.res.Proto == held.res.Proto {
 					continue // the held find again, this record cutting the burst too: look on
 				}
-				if held != nil && !slices.Contains(heldFor(held.res.Proto), l.res.Proto) {
+				if held != nil && !slices.Contains(heldFor(held.res), l.res.Proto) {
 					return keep(*held, heldAt)
 				}
-				if held == nil && i < len(slowTdivs)-1 && len(heldFor(l.res.Proto)) > 0 {
+				if held == nil && i < len(slowTdivs)-1 && len(heldFor(l.res)) > 0 {
 					held, heldAt = &l, at
 					break
 				}
@@ -1489,22 +1613,55 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 	if held != nil {
 		return keep(*held, heldAt)
 	}
+	if named != nil && prior == "" {
+		return keep(*named, namedAt)
+	}
 	c.setTdivNearest(prev)
 	return decode.Result{}, 0, false, 0, false
 }
 
+// searchLease is the search's lease of whole records, taken anew at each look
+// and given back after the last: it outlasts any look (patience).
+const searchLease = 2 * time.Minute
+
+// searchSampleS is the sample interval of the record a search reads at tdivS:
+// SearchSamples over the screen, or the board's whole record where that holds
+// fewer (an SDS1000DL+'s 16384: asked for more, its every slow look waited for a
+// record that never came).
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) searchSampleS(tdivS float64) float64 {
+	return max(10*tdivS/float64(max(c.hw.SearchSamples(), 1)), c.recordSampleS(tdivS))
+}
+
 // heldFor is the slower buses a find may be part of (findSlowBus): an
-// Oregon burst's middle, or an EM4100 tag's 64-bit frame cut, reads as a
-// Manchester line or RC-5, a DCF77 code's seconds as PWM; nil for none.
+// Oregon burst's middle, an EM4100 tag's 64-bit frame or a Qi packet cut,
+// reads as a Manchester line or RC-5, a DCF77 code's seconds as PWM, and a
+// CEC message without its start bit as a UART of a few bytes; nil for none.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-256
-func heldFor(proto string) []string {
-	switch proto {
+func heldFor(res decode.Result) []string {
+	switch res.Proto {
 	case "manchester", "irrc5", "irrc6":
-		return []string{"ook", "em4100"}
+		return []string{"ook", "em4100", "qi"}
 	case "pwm":
 		return []string{"dcf77"}
+	case protoUART:
+		if fewUART(res) && oddSlowBaud(res.Baud) { // CEC's bits read as 1236 Bd, a T55xx tag's as 4883
+			return []string{"cec", "t55xx"}
+		}
 	}
 	return nil
+}
+
+// oddSlowBaud reports a rate under 10 kBd more than a hundredth off every one a
+// UART uses.
+// TRLC-LINKS: REQ-DSO-214
+func oddSlowBaud(baud int) bool {
+	for _, b := range []float64{300, 600, 1200, 2400, 4800, 9600} {
+		if math.Abs(float64(baud)/b-1) <= .01 {
+			return false
+		}
+	}
+	return baud < 10000
 }
 
 // slowLooks is how many records findSlowBus reads at the i-th of slowTdivs:
@@ -1563,7 +1720,7 @@ func (c *Controller) findAtFullRate(full, t float64, first *look, auto AutoSourc
 	// look that found nothing too (the flash's decimated record names no
 	// bus: 16 s to find it on the window's record).
 	if !dec.envSeen {
-		dec.envRun, dec.envBusy, dec.envSeen = c.envelopeRuns(true, at(t), c.now().Add(envWait))
+		dec.envRun, dec.envBusy, dec.envSeen = c.envelopeRuns(true, at(t))
 	}
 	var dense *look // a few SPI bytes on the dense record: kept, should the window's show nothing
 	denseAt := 0.0
@@ -1578,12 +1735,16 @@ func (c *Controller) findAtFullRate(full, t float64, first *look, auto AutoSourc
 	}
 	// A bus too fast for it is examined at the full rate on a short record
 	// first: its frames are short, and the whole record takes seconds to
-	// read. A UART of a few bytes there may be a part of a longer frame (a
-	// 500 kbit/s CAN line on 100 us, one record in two).
+	// read.
 	var cut *look // a find the short record may have cut a frame of: kept, should the whole record show nothing else
 	if w := c.windowTdiv(); w > 0 && w < t {
 		c.setTdivNearest(w)
-		if l := c.detectWith(false, true, at(w), auto, detectWait); l.found && !usbPDRateManchester(l.res) && !fewUART(l.res) {
+		if l := c.detectWith(false, true, at(w), auto, detectWait); l.found && namedFirst(dec, l.res, l.sampleS) {
+			// the whole record named the bus this short one holds a part of (a
+			// 1 Mbit/s CAN line, few samples a bit): the few bytes do not count
+			c.setTdivNearest(t)
+			return keep(dec.res, dec.sampleS, t)
+		} else if l.found && !usbPDRateManchester(l.res) {
 			return keep(l.res, l.sampleS, w)
 		} else if l.found {
 			cut = &l

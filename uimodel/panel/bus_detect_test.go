@@ -138,8 +138,9 @@ func TestBusSearchReadsAShortFullRateRecord(t *testing.T) {
 }
 
 // The short full-rate record can hold a part of a frame that reads as a clean
-// UART of a few bytes (a 500 kbit/s CAN line on 100 us, one record in two):
-// the whole record is read too, and names the bus.
+// UART of a few bytes (a 500 kbit/s CAN line on 100 us, one record in two), on
+// a scope whose full rate reaches no longer: the sampled records between that
+// timebase and the entry's hold whole frames and name the bus.
 // TRLC-LINKS: REQ-DSO-214
 func TestBusSearchReadsOnFromAFewUARTBytes(t *testing.T) {
 	line, err := siggen.Parse("can,5e5,3.3,1.65,data=deadbeef")
@@ -164,17 +165,20 @@ func TestBusSearchReadsOnFromAFewUARTBytes(t *testing.T) {
 	_, base, fe := newC(t)
 	eng := &searchLeaseEng{fakeEng: base}
 	ctl := newCtl(eng, fe, testTdivs, 500e-6, t.Logf)
+	ctl.hw = shortRecordHW{}
 	ctl.detectSync = true
 	ctl.SetFrameSource(func(fn func(*sample.Frame)) {
 		tdiv := eng.Snapshot().TdivS
 		var f sample.Frame
 		switch {
-		case eng.raw.Load() && tdiv <= 50e-6:
+		case eng.raw.Load() && tdiv <= 10e-6:
 			f = *cut
 		case eng.raw.Load():
 			f = *record(0, 10e-9, int(10*tdiv/10e-9))
 		case eng.sampled.Load():
-			f = *record(0, 1e-6, 8192) // 2 samples a bit: no bus
+			if f = *record(0, 1e-6, 8192); tdiv < 500e-6 { // 2 samples a bit at the entry's: no bus
+				f = *record(0, 10*tdiv/8192, 8192)
+			}
 		default:
 			f = *envelope2(record(0, 10e-9, 100000), 50)
 		}
@@ -527,5 +531,35 @@ func TestBusSearchLooksSlowerFirstForAFewByteUART(t *testing.T) {
 		if proto != c.proto {
 			t.Errorf("%s: found %d (notice %q), want %d", c.name, proto, notice, c.proto)
 		}
+	}
+}
+
+// A record that names a bus by its frames' checks at a few samples a bit stands
+// over the UART bytes a shorter one reads out of a part of a frame, also where
+// the entry's own look named nothing: no whole full-rate record is read.
+// TRLC-LINKS: REQ-DSO-214
+func TestBusSearchKeepsWhatTheWholeRecordNamed(t *testing.T) {
+	_, base, fe := newC(t)
+	eng := &searchLeaseEng{fakeEng: base}
+	ctl := newCtl(eng, fe, testTdivs, 500e-6, t.Logf)
+	ctl.detectSync = true
+	ctl.SetFrameSource(func(fn func(*sample.Frame)) {
+		tdiv := eng.Snapshot().TdivS
+		f := *uartFrame([]string{"U"}, 115200, 30e-6, choose(eng.raw.Load(), 1e-9, 1e-6), 8192)
+		f.Snapshot.TdivS = tdiv
+		fn(&f)
+	})
+	auto := func() (decode.Result, float64, bool) {
+		switch tdiv := eng.Snapshot().TdivS; {
+		case tdiv > 200e-6:
+			return decode.Result{}, 0, false
+		case eng.raw.Load():
+			return decode.Result{OK: true, Proto: protoUART, SPB: 1000, Baud: 1000000, Bytes: make([]int, 6)}, 1e-9, true
+		}
+		return decode.Result{OK: true, Proto: "canfd", SPB: 5, Baud: 1000000}, 200e-9, true
+	}
+	res, _, found, at := ctl.findBus(auto, func() bool { return true })
+	if !found || res.Proto != "canfd" || at != 200e-6 {
+		t.Errorf("found %v %q at %g s/div, want CAN at 200us/div", found, res.Proto, at)
 	}
 }

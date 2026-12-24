@@ -480,7 +480,7 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 	if !ok {
 		return res, false
 	}
-	if sw.found == nil || sw.found.Freq <= 0 {
+	if sw.found == nil || sw.found.Freq <= 0 && sw.found.Vpp < refineMinVpp {
 		noSignal() // restore the user's scale + tell them nothing was found
 		return res, false
 	}
@@ -499,7 +499,10 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 	//    aperiodic/serial signal (UART, a bursty stream) can miss the full swing,
 	//    under-reading Vpp — which then picks a too-sensitive V/div that CLIPS.
 	//    Measuring over ~30 cycles captures the true min/max regardless of pattern.
-	fit := (measCycles / found.Freq) / divX
+	fit := sw.foundTd // a clear swing that no capture timed: where it was seen
+	if found.Freq > 0 {
+		fit = (measCycles / found.Freq) / divX
+	}
 	if g.fitTdiv > 0 {
 		fit = min(fit, g.fitTdiv)
 	}
@@ -709,6 +712,10 @@ type autoSweep struct {
 	foundTd float64
 }
 
+// restShare is the share of a swing already seen under which a finer read shows
+// the signal at rest.
+const restShare = 0.25
+
 // autoSweepTdivs are the timebases the sweep steps through, fast to slow.
 var autoSweepTdivs = []float64{1e-6, 1e-5, 1e-4, 1e-3, 1e-2}
 
@@ -725,9 +732,19 @@ func (c *Controller) autoSweepFind(stop chan struct{}) (autoSweep, bool) {
 			if c.fe == nil || (sw.found != nil && sw.found.Freq > 0) {
 				break
 			}
+			seen := sw.swing
 			sw = autoSweep{foundTd: sw.foundTd}
 			for ch := range c.nch {
-				c.setVdiv(ch, nearestLadderStep(c.ladder(ch), tip/c.fe.ProbeFactor(ch)))
+				p := c.fe.ProbeFactor(ch)
+				if r := seen[ch]; has(r) && r.Vpp >= refineMinVpp {
+					// a swing seen whole and only not timed (a burst): read finer,
+					// not cut off at a scale for a few codes
+					sw.swing[ch] = r
+					c.setVdiv(ch, ladderStepFor(c.ladder(ch), r.Vpp/p, goalMeasure.fill))
+					c.lv.SetOffset(ch, -(r.Vmax+r.Vmin)/2/p)
+					continue
+				}
+				c.setVdiv(ch, nearestLadderStep(c.ladder(ch), tip/p))
 				c.lv.SetOffset(ch, 0)
 			}
 		}
@@ -742,6 +759,9 @@ func (c *Controller) autoSweepFind(stop chan struct{}) (autoSweep, bool) {
 			// every step's capture counts towards the swing: a pulse slower than
 			// the screen shows one level in one capture and the other in the next
 			for ch := range m {
+				if pass > 0 && has(m[ch]) && has(sw.swing[ch]) && sw.swing[ch].Vpp >= refineMinVpp && m[ch].Vpp < restShare*sw.swing[ch].Vpp {
+					m[ch] = nil // the noise of a burst's rest, read finer: its frequency is none
+				}
 				sw.timed[ch] = sw.timed[ch] || has(m[ch]) && m[ch].Freq > 0
 				m[ch] = widestSwing(m[ch], sw.swing[ch])
 				sw.swing[ch] = m[ch]
@@ -793,7 +813,7 @@ func (c *Controller) autoSweepLook(stop chan struct{}, pass int, td float64) (m 
 	e, leased := c.eng.(searchViewLeaser)
 	for k := 0; k < sparseLooks && missing(); k++ {
 		if leased {
-			e.LeaseSearchView(2 * time.Second)
+			e.LeaseSearchView(searchLease)
 		}
 		if !c.waitFrames(stop, 2) {
 			return m, false, false
@@ -1178,7 +1198,7 @@ func (c *Controller) autoTrigger(stop chan struct{}, m *[maxChans]*measure.Resul
 	}
 	// The board maps tip volts to its DAC with the source's calibration at
 	// this V/div (the global fit without a front end).
-	mid := (m[src].Vmax + m[src].Vmin) / 2
+	mid := c.offIdle(src, m[src])
 	c.lv.SetTrigLevel(mid, src)
 	c.eng.SetTrigSource(src)
 	c.eng.SetTrigType(0) // EDGE
@@ -1194,7 +1214,7 @@ func (c *Controller) autoTrigger(stop chan struct{}, m *[maxChans]*measure.Resul
 	// not what AUTO promises). Rather than model every detent, probe the
 	// hardware: if the comparator isn't firing, scan the code range and centre
 	// on the band that fires (WYSIWYG — same discipline as the level recommit).
-	if !c.verifyTrigLevel(stop, mid) {
+	if !c.verifyTrigLevel(stop, mid, m[src]) {
 		return src, false
 	}
 	select {
@@ -1226,13 +1246,54 @@ func (c *Controller) trigFiring() bool {
 	return n >= 2 && len(log) >= 2
 }
 
+// offIdle is the trigger level for a signal of swing r on channel ch: its
+// middle, unless the signal rests there (a burst about 0 V, a line with a
+// level between its two): in the noise of the rest the trigger would fire at
+// any time, so the level is half-way from the middle to the top.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) offIdle(ch int, r *measure.Result) float64 {
+	mid := (r.Vmax + r.Vmin) / 2
+	rests := false
+	st := c.eng.Snapshot()
+	c.frameFn(func(f *sample.Frame) {
+		if f == nil || f.Flags.Has(sample.Envelope) {
+			return
+		}
+		sig := f.Codes8(ch)
+		sig = sig[:min(max(f.Len(), 0), len(sig))]
+		vpc, offV := c.tipScale(f, ch, &st)
+		at, band := (mid+offV)/vpc+sample.Mid8, max(1, idleBand*r.Vpp/vpc)
+		n := 0
+		for _, v := range sig {
+			if math.Abs(float64(v)-at) <= band {
+				n++
+			}
+		}
+		rests = float64(n) > idleShare*float64(len(sig))
+	})
+	if rests {
+		return mid + r.Vpp/4
+	}
+	return mid
+}
+
+// A signal rests at a level where more than idleShare of a capture lies
+// within idleBand of its swing about it (a triangle has a tenth there); a
+// trigger level found by trying keeps as far from the swing's ends, where the
+// noise of a resting line fires too.
+const (
+	idleBand  = 0.05
+	idleShare = 0.25
+)
+
 // verifyTrigLevel checks the committed level fires; if not, it scans the
-// level's range and centres the level on the empirically-firing band.
+// level's range and centres the level on the empirically-firing band inside
+// the swing of.
 // Returns false only when cancelled; a no-fire-anywhere signal keeps the
 // computed level (a quiet or non-repetitive input legitimately never fires —
 // AUTO free-runs).
 // TRLC-LINKS: REQ-DSO-137
-func (c *Controller) verifyTrigLevel(stop chan struct{}, computed float64) bool {
+func (c *Controller) verifyTrigLevel(stop chan struct{}, computed float64, of *measure.Result) bool {
 	if !c.waitFrames(stop, 2) {
 		return false
 	}
@@ -1246,7 +1307,7 @@ func (c *Controller) verifyTrigLevel(stop chan struct{}, computed float64) bool 
 		if !c.waitFrame(stop) {
 			return false
 		}
-		if c.trigFiring() {
+		if c.trigFiring() && v > of.Vmin+idleBand*of.Vpp && v < of.Vmax-idleBand*of.Vpp {
 			fires = append(fires, v)
 		}
 	}
@@ -1276,8 +1337,9 @@ func (c *Controller) waitFrames(stop chan struct{}, n int) bool {
 func (c *Controller) waitFrame(stop chan struct{}) bool {
 	// Autoset measures chronological samples. Renew its own lease (evenly
 	// sampled frames; a decimated live capture keeps the sweep fast).
-	if e, ok := c.eng.(sampleViewLeaser); ok {
-		e.LeaseSampleView(3 * time.Second)
+	e, leased := c.eng.(sampleViewLeaser)
+	if leased {
+		e.LeaseSampleView(sweepLease)
 	}
 	seq0 := c.frameSeq()
 	select {
@@ -1288,8 +1350,19 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 	// A frame published after the change can have been captured before it:
 	// measured at the new V/div, it read a wrong midpoint and the offset
 	// pushed the trace two divisions off (SPECTRUM draws ~5 frames a
-	// second). The second frame published since is captured after it.
-	for end := time.Now().Add(freshWait); seq0 != 0 && c.frameSeq() < seq0+2 && time.Now().Before(end); {
+	// second). The second frame published since is captured after it. Where
+	// captures take longer than freshWait for the two, the first one that says
+	// it was made with the settings of now will do; a frame of other settings
+	// is never one (a 2.5 kHz pulse captured every 1.5 s was fitted 2 V/div
+	// from the V/div before).
+	for waits := c.patientFor(freshWait); seq0 != 0; {
+		seq, other := c.frameNow()
+		if !other && seq >= seq0+2 || waits.out() || !other && seq > seq0 && !time.Now().Before(waits.end) {
+			break
+		}
+		if leased {
+			e.LeaseSampleView(sweepLease)
+		}
 		select {
 		case <-stop:
 			return false
@@ -1299,8 +1372,26 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 	return true
 }
 
-// freshWait bounds waitFrame's wait for frames published after a change.
-const freshWait = time.Second
+// freshWait is how long waitFrame waits for two frames published after a
+// change, before one captured after it will do (patience). sweepLease is the
+// sweep's lease of evenly sampled frames, renewed while it waits.
+const (
+	freshWait  = time.Second
+	sweepLease = 3 * time.Second
+)
+
+// frameNow is the latest frame's publish number and whether it was captured
+// with other settings than the ones set now.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) frameNow() (seq uint64, other bool) {
+	st := c.eng.Snapshot()
+	c.frameFn(func(f *sample.Frame) {
+		if f != nil {
+			seq, other = f.Seq, otherCapture(&st, f)
+		}
+	})
+	return seq, other
+}
 
 // frameSeq is the latest frame's publish number (0: none or unnumbered).
 // TRLC-LINKS: REQ-DSO-137
@@ -1339,27 +1430,108 @@ func (c *Controller) measureChans() ([maxChans]*measure.Result, bool) {
 				continue
 			}
 			sig = sig[:valid]
-			vdiv, probe, offV := noFrontEnd.rng, 1.0, 0.0 // volts per code on the analog range
-			if c.fe != nil {
-				vdiv = c.fe.RangeV(ch)
-				probe = c.fe.ProbeFactor(ch)
-				offV = c.lv.OffsetStagedIn(ch, st) // calibrated per-detent zero, not the fixed fallback
-			}
-			vpc := vdiv / traceCodesPerDiv(f, ch) * probe
+			vpc, offV := c.tipScale(f, ch, &st)
 			if q := f.Precision(ch); len(q) >= valid {
-				m[ch] = measure.ComputeQ8(q[:valid], vpc, offV*probe, f.SampleS)
+				m[ch] = measure.ComputeQ8(q[:valid], vpc, offV, f.SampleS)
 			} else {
-				m[ch] = measure.Compute(sig, vpc, offV*probe, f.SampleS)
+				m[ch] = measure.Compute(sig, vpc, offV, f.SampleS)
 			}
 			if f.Content == sample.PeakPairs {
-				m[ch] = m[ch].WithEnvelopeTiming(sig, vpc, offV*probe, f.SampleS)
+				m[ch] = m[ch].WithEnvelopeTiming(sig, vpc, offV, f.SampleS)
 			}
 			if f.Cond.BandwidthHz > 0 {
-				m[ch] = ringFree(m[ch], sig, vpc, offV*probe)
+				m[ch] = ringFree(m[ch], sig, vpc, offV)
 			}
+			m[ch] = rippleFree(m[ch], sig, vpc, offV, f.SampleS)
 		}
 	})
 	return m, ok
+}
+
+// tipScale is channel ch's volts per code of frame f and its offset, at the
+// probe tip, in the engine's snapshot st.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) tipScale(f *sample.Frame, ch int, st *instrument.Stats) (vpc, offV float64) {
+	rng, probe := noFrontEnd.rng, 1.0 // volts per code on the analog range
+	if c.fe != nil {
+		rng, probe = c.fe.RangeV(ch), c.fe.ProbeFactor(ch)
+		offV = c.lv.OffsetStagedIn(ch, *st) * probe // calibrated per-detent zero, not the fixed fallback
+	}
+	return rng / traceCodesPerDiv(f, ch) * probe, offV
+}
+
+// rippleFree is r with its frequency read off whole cycles where noise about
+// the signal's middle counts as cycles: on a slope that fills the capture
+// (a 1 kHz sine burst at 10us/div read 10 MHz, and AUTO left it at 200ns/div)
+// or on the level a burst rests at (its 1 kHz was timed in some captures and
+// AUTO said "no signal" at the others). A signal's own cycles reach
+// rippleBand of the swing from the middle to both sides; without two alike
+// there is no frequency.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
+func rippleFree(r *measure.Result, sig []uint8, vpc, offV, sampleS float64) *measure.Result {
+	if r == nil || !(vpc > 0) || !(sampleS > 0) || r.EnvTiming || r.Vpp < refineMinVpp {
+		return r
+	}
+	// the extremes: the histogram's top and base of a burst are its rest
+	mid, band := ((r.Vmax+r.Vmin)/2+offV)/vpc+sample.Mid8, rippleBand*r.Vpp/vpc
+	small, full := risesThrough(sig, mid, max(1, band/rippleRatio)), risesThrough(sig, mid, band)
+	if len(full) > 1 && 2*len(full) >= len(small) {
+		return r
+	}
+	if len(small) < 2 {
+		// No cycle reaches a twentieth of the swing: what the measurement timed is
+		// noise, unless the signal goes between its top and base and the extremes
+		// are a rare spike's.
+		own := (r.Vtop - r.Vbase) / vpc
+		if !r.HasTiming || len(risesThrough(sig, ((r.Vtop+r.Vbase)/2+offV)/vpc+sample.Mid8, max(1, rippleBand*own))) > 1 {
+			return r
+		}
+	}
+	w := *r
+	w.Freq, w.Period, w.HasTiming = 0, 0, false
+	for i := len(full) - 1; i > 0; i-- {
+		full[i] -= full[i-1]
+	}
+	if len(full) > 2 {
+		gaps := full[1:]
+		slices.Sort(gaps)
+		p := gaps[len(gaps)/2]
+		alike := 0
+		for _, g := range gaps {
+			if math.Abs(float64(g-p)) <= rippleSpread*float64(p)+1 {
+				alike++
+			}
+		}
+		if p > 0 && 2*alike > len(gaps) {
+			w.Period, w.HasTiming = float64(p)*sampleS, true
+			w.Freq = 1 / w.Period
+		}
+	}
+	return &w
+}
+
+// A cycle is a ripple's where it does not reach rippleBand of the swing from
+// the middle; the measurement counts one from a rippleRatio-th of that band. Whole cycles are alike within rippleSpread.
+const (
+	rippleBand   = 0.2
+	rippleRatio  = 4
+	rippleSpread = 0.1
+)
+
+// risesThrough is where sig rises from under mid-band to over mid+band.
+// TRLC-LINKS: REQ-DSO-137
+func risesThrough(sig []uint8, mid, band float64) (at []int) {
+	low := false
+	for i, v := range sig {
+		switch fv := float64(v); {
+		case fv < mid-band:
+			low = true
+		case low && fv > mid+band:
+			low = false
+			at = append(at, i)
+		}
+	}
+	return at
 }
 
 // ringFree is r of a filtered decimated capture without the filter's ringing

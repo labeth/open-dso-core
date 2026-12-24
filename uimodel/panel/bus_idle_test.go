@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/decode/synth"
@@ -171,33 +170,6 @@ func TestFrameStartOnABoardWithoutTheReceiver(t *testing.T) {
 	note, _, own = r.c.frameTriggerAt(busMsgs{startW: 600e-6, startHigh: true})
 	if st = r.eng.Snapshot(); own || st.SerialMode == 0 || !strings.Contains(note, "frame start") {
 		t.Fatalf("a board with the receiver: %q, %+v", note, st)
-	}
-}
-
-// A look waits for a sampled record as long as three of the records the
-// search read lately took, when that is longer than its own wait: a slow
-// board's records (an emulated firmware's two seconds at 50ms/div) are not
-// given up on. The longest is forgotten by an eighth a look.
-// TRLC-LINKS: REQ-DSO-214
-func TestCaptureWaitFollowsTheRecords(t *testing.T) {
-	c, _, _ := newC(t)
-	if w := c.captureWait(decimatedWait, true); w != decimatedWait {
-		t.Fatalf("no record read yet: %v", w)
-	}
-	c.tookToCapture(2*time.Second, true)
-	if w := c.captureWait(decimatedWait, true); w != 6*time.Second {
-		t.Fatalf("records of 2 s: wait %v", w)
-	}
-	if w := c.captureWait(detectWait, false); w != detectWait {
-		t.Fatalf("the full-rate looks keep their own: %v", w)
-	}
-	c.tookToCapture(100*time.Millisecond, true)
-	if w := c.captureWait(decimatedWait, true); w != 3*(2*time.Second-2*time.Second/8) {
-		t.Fatalf("forgotten by an eighth: %v", w)
-	}
-	c.tookToCapture(time.Minute, true)
-	if w := c.captureWait(decimatedWait, true); w != captureWaitMax {
-		t.Fatalf("bounded: %v", w)
 	}
 }
 

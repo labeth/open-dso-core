@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/measure"
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/sample"
@@ -43,7 +44,7 @@ func testAutosetVerifyTrigLevelScansIntoBand(t *testing.T) {
 	c := &Controller{eng: fe, lv: newBoardLevels(fe, nil)}
 	fe.level = 29000 // the (wrong) computed commit
 	stop := make(chan struct{})
-	if !c.verifyTrigLevel(stop, trigLevelVolts(29000)) {
+	if !c.verifyTrigLevel(stop, trigLevelVolts(29000), &measure.Result{Vmax: 10, Vmin: -10, Vpp: 20}) {
 		t.Fatal("verify reported cancelled")
 	}
 	if fe.level < fe.fireLo || fe.level > fe.fireHi {
@@ -64,7 +65,7 @@ func testAutosetVerifyTrigLevelKeepsComputedWhenNothingFires(t *testing.T) {
 	c := &Controller{eng: fe, lv: newBoardLevels(fe, nil)}
 	fe.level = 31000
 	stop := make(chan struct{})
-	if !c.verifyTrigLevel(stop, trigLevelVolts(31000)) {
+	if !c.verifyTrigLevel(stop, trigLevelVolts(31000), &measure.Result{Vmax: 10, Vmin: -10, Vpp: 20}) {
 		t.Fatal("verify reported cancelled")
 	}
 	if fe.level != 31000 {

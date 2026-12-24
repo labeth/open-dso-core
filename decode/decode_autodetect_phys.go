@@ -50,7 +50,9 @@ func considerPhysLines(codes []uint8, colTimeS float64, format string, t lineTim
 		consider(SWIM(codes, colTimeS, lc))
 	}
 	if t.edges >= 20 && t.minRun <= 6 && t.maxLow >= 12 {
-		consider(SDQ(codes, colTimeS, lc))
+		if r := SDQ(codes, colTimeS, lc); sdqWidths(codes, r) {
+			consider(r)
+		}
 	}
 	if t.edges >= 20 && t.minRun >= 15 && t.minRun <= 70 {
 		consider(PJDL(codes, colTimeS, lc))
@@ -64,6 +66,31 @@ func considerPhysLines(codes []uint8, colTimeS float64, format string, t lineTim
 	if t.edges >= 20 && t.minRun >= 150 && t.maxRun >= 3000 {
 		consider(IRMP(codes, colTimeS, lc))
 	}
+}
+
+// sdqWidths reports a line whose low pulses, but for the breaks, come in SDQ's
+// two widths: a UART at 250 kbit/s (DMX512's slots, cut from their break) has
+// lows of one, two and three of its bits under SDQ's bit time.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-256
+func sdqWidths(codes []uint8, r Result) bool {
+	if !r.OK {
+		return false
+	}
+	var lows []float64
+	falls, rises := fallsAndRises(samplesIn(codes).slice(r.Thr, true))
+	for k, f := range falls {
+		if d := rises[k] - f; rises[k] >= 0 && d <= 1.2*r.SPB {
+			lows = append(lows, d)
+		}
+	}
+	slices.Sort(lows)
+	widths := 1
+	for k := 1; k < len(lows); k++ {
+		if lows[k]-lows[k-1] > .15*r.SPB {
+			widths++
+		}
+	}
+	return widths <= 2
 }
 
 // considerPhysPairs tries the two-line protocols beyond the first thirty
@@ -240,7 +267,9 @@ func scorePhys(r Result) float64 { //nolint:gocyclo,funlen // one self-contained
 	case protoSDQ:
 		// bytes all ones (or zeros) are a pulse train, not a device's reply:
 		// an RFID reader's carrier read as SDQ byte FF after byte FF
-		if frames == 0 || n < 2 || inner > 0 || pulseBytes(r.Bytes) {
+		// (a break opens a transaction: more breaks than bytes are the long
+		// lows of a UART's characters, DMX512's slots at 250 kbit/s)
+		if frames == 0 || n < 2 || n < frames || inner > 0 || pulseBytes(r.Bytes) {
 			return -1e9
 		}
 		return float64(50 + 5*min(n, 20))

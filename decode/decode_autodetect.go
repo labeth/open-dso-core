@@ -693,7 +693,7 @@ func Autodetect(c1, c2 []uint8, colTimeS float64, format string) Result { //noli
 	// SWDIO) frames as transfers whose parities check, a repeated message
 	// read as one transfer again and again
 	var i2cBest Result
-	i2cScore, i2cAcked := 0.0, 0
+	i2cScore, i2cAcked, i2cBytes := 0.0, 0, 0
 	settle := func() Result {
 		if best.Proto == protoSWD && spiBytes >= 8 && swdWholeReads(best) < 2 && !strings.Contains(best.Text, "LINERESET") {
 			return Result{Proto: "off", Error: "one SWD transfer or SPI bytes: show more of the signal"}
@@ -703,6 +703,11 @@ func Autodetect(c1, c2 []uint8, colTimeS float64, format string) Result { //noli
 				return i2cBest
 			}
 			return Result{Proto: "off", Error: "I2C transfers read as SWD: show more of the signal"}
+		}
+		// a lone SWD transfer against an address and bytes a device acknowledged
+		// one after another, on a record that holds one I2C message
+		if best.Proto == protoSWD && i2cBytes >= 3 && i2cScore > 0 && swdWholeReads(best) < 2 && !strings.Contains(best.Text, "LINERESET") {
+			return i2cBest
 		}
 		return best
 	}
@@ -898,6 +903,7 @@ func Autodetect(c1, c2 []uint8, colTimeS float64, format string) Result { //noli
 				continue
 			}
 			i2cAcked = max(i2cAcked, i2cAckedTransfers(r))
+			i2cBytes = max(i2cBytes, i2cAckedBytes(r))
 			if sc := scoreResult(r); sc > i2cScore {
 				i2cScore, i2cBest = sc, r
 				i2cBest.Src, i2cBest.Roles = "SCL "+chName(ord[0])+" SDA "+chName(ord[1]), Roles{ChA: ord[0], ChB: ord[1]}
@@ -1114,6 +1120,23 @@ func i2cAckedTransfers(r Result) int {
 		return 0
 	}
 	return n
+}
+
+// i2cAckedBytes is the most bytes, the address among them, an I2C reading has
+// acknowledged one after another from a START on.
+// TRLC-LINKS: REQ-DSO-018
+func i2cAckedBytes(r Result) int {
+	n, most := 0, 0
+	for _, s := range r.Spans {
+		switch s.Kind {
+		case kindStart, "nak":
+			n = 0
+		case "ack":
+			n++
+			most = max(most, n)
+		}
+	}
+	return most
 }
 
 // clockOrPulseBytes reports a UART reading of eight bytes or more that is a
