@@ -1268,7 +1268,11 @@ func (c *Controller) findPast(auto AutoSource, wanted func() bool, dec look, res
 	// seconds.
 	// A few bytes of SPI are as often an SWD transfer of 46 bits.
 	if (!found || scantFind(res) || fewUART(res) && res.Baud >= partUARTRate || partSPI(res)) && !c.waitingForTrigger(c.snap()) {
-		if r, s, ok, stepped := c.findBetween(c.fullRateTdiv(), max(entry, betweenTdiv), res, auto, wanted); ok {
+		prior := "" // what a look named and the search did not keep is no find to look past
+		if found {
+			prior = res.Proto
+		}
+		if r, s, ok, stepped := c.findBetween(c.fullRateTdiv(), max(entry, betweenTdiv), prior, dec, auto, wanted); ok {
 			return r, s, true, stepped
 		}
 	}
@@ -1314,9 +1318,10 @@ const betweenTdiv = 1e-3
 
 // findBetween looks for a bus on the timebases between the full-rate one
 // (fast) and the entry's (slow), faster first, and keeps the first find that
-// stands and is not the weak one made so far (prior) again.
+// stands and is not the weak one made so far (prior) again; first is the search's
+// first look.
 // TRLC-LINKS: REQ-DSO-214
-func (c *Controller) findBetween(fast, slow float64, prior decode.Result, auto AutoSource, wanted func() bool) (decode.Result, float64, bool, float64) {
+func (c *Controller) findBetween(fast, slow float64, prior string, first look, auto AutoSource, wanted func() bool) (decode.Result, float64, bool, float64) {
 	if !(fast > 0) {
 		return decode.Result{}, 0, false, 0
 	}
@@ -1338,8 +1343,8 @@ func (c *Controller) findBetween(fast, slow float64, prior decode.Result, auto A
 		// records sampled at two rates (a WS281x strip at 50 and 100us/div): no
 		// alias, too few samples a feature or not. A line the live envelope
 		// shows faster stands never.
-		if l.found && l.res.Proto != prior.Proto && !weakFind(l.res) && wanted() &&
-			(c.weighEnvelope(&l, accept) || (checkedFind(l.res) || sameBus(before, l)) && !envHides(l)) {
+		if l.found && l.res.Proto != prior && !weakFind(l.res) && wanted() &&
+			(c.weighEnvelope(&l, accept) || (checkedFind(l.res) || sameBus(before, l) || sameBus(first, l)) && !envHides(l)) {
 			return l.res, l.sampleS, true, at
 		}
 		before = l
