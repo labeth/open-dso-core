@@ -9,7 +9,8 @@ import (
 )
 
 // DefaultSetup returns the instrument to its power-on setup (DEFAULT SETUP key,
-// SCPI *RST): AUTO and running on a rising CH1 edge at 0 V, 500 us/div with the
+// SCPI *RST): AUTO and running on a rising CH1 edge at the middle
+// of its signal (midLevel; 0 V without one), 500 us/div with the
 // trigger centred, normal acquisition (16 averages, ERES length 1, precision
 // at 31.25 MSa/s, roll chunked), both channels 1 V/div DC x1 at 0 V at
 // full bandwidth and not inverted, and every overlay off (math, cursors, zoom, measurements, persistence,
@@ -75,7 +76,7 @@ func (c *Controller) DefaultSetup() {
 		for ch := range c.nch {
 			c.defaultChannel(ch)
 		}
-		// the level at 0 V (here, not under the invert below: that runs only with
+		// the level at 0 V until a capture shows the signal (here, not under the invert below: that runs only with
 		// an inverter wired)
 		c.lv.ResetTrigLevel()
 	}
@@ -125,6 +126,9 @@ func (c *Controller) DefaultSetup() {
 	c.syncDecodeView(false)
 	c.pushShown()
 	c.pushLEDs()
+	if c.fe != nil {
+		c.midLevelDue()
+	}
 }
 
 // powerOnPrecisionRateHz is the engine's precision rate at power-on.

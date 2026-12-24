@@ -4951,7 +4951,8 @@ requirements:
     shared display state for rendering and setup restoration, for ten seconds after Default Setup, a recalled
     setup or a reference replaced or deleted at the instrument put back the whole state it replaced when the
     same action is pressed again (a remote's repeated command undoing nothing), and end Default Setup in the
-    SCOPE workspace with every menu and the focus view closed.
+    SCOPE workspace with every menu and the focus view closed and the trigger level at the middle of CH1's signal,
+    or at 0 V when the first four captures show no signal.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL

@@ -122,7 +122,8 @@ type Controller struct {
 	fe    Analog
 	lv    Levels
 	hw    Hardware
-	input Input // the board's front panel (Run's), guarded by mu
+	mid   atomic.Pointer[midLevel] // Default setup's level still to be placed; nil: none
+	input Input                    // the board's front panel (Run's), guarded by mu
 	// screenHeight is the display's rows (SetScreen; 0: 480)
 	screenHeight atomic.Int64
 	// hd is the touch layout's controller (EnableHD; nil: the F-key layout).

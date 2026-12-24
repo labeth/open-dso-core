@@ -1423,29 +1423,37 @@ func (c *Controller) measureChans() ([maxChans]*measure.Result, bool) {
 			return
 		}
 		ok = true
-		valid := min(max(f.Len(), 1), f.Codes8Len())
-		for ch := range c.nch {
-			sig := f.Codes8(ch)
-			if len(sig) < valid {
-				continue
-			}
-			sig = sig[:valid]
-			vpc, offV := c.tipScale(f, ch, &st)
-			if q := f.Precision(ch); len(q) >= valid {
-				m[ch] = measure.ComputeQ8(q[:valid], vpc, offV, f.SampleS)
-			} else {
-				m[ch] = measure.Compute(sig, vpc, offV, f.SampleS)
-			}
-			if f.Content == sample.PeakPairs {
-				m[ch] = m[ch].WithEnvelopeTiming(sig, vpc, offV, f.SampleS)
-			}
-			if f.Cond.BandwidthHz > 0 {
-				m[ch] = ringFree(m[ch], sig, vpc, offV)
-			}
-			m[ch] = rippleFree(m[ch], sig, vpc, offV, f.SampleS)
-		}
+		m = c.measureFrame(f, &st)
 	})
 	return m, ok
+}
+
+// measureFrame is each channel's measurement in frame f, whose samples are not
+// an envelope's, in volts at the probe tip with the settings of st.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) measureFrame(f *sample.Frame, st *instrument.Stats) (m [maxChans]*measure.Result) {
+	valid := min(max(f.Len(), 1), f.Codes8Len())
+	for ch := range c.nch {
+		sig := f.Codes8(ch)
+		if len(sig) < valid {
+			continue
+		}
+		sig = sig[:valid]
+		vpc, offV := c.tipScale(f, ch, st)
+		if q := f.Precision(ch); len(q) >= valid {
+			m[ch] = measure.ComputeQ8(q[:valid], vpc, offV, f.SampleS)
+		} else {
+			m[ch] = measure.Compute(sig, vpc, offV, f.SampleS)
+		}
+		if f.Content == sample.PeakPairs {
+			m[ch] = m[ch].WithEnvelopeTiming(sig, vpc, offV, f.SampleS)
+		}
+		if f.Cond.BandwidthHz > 0 {
+			m[ch] = ringFree(m[ch], sig, vpc, offV)
+		}
+		m[ch] = rippleFree(m[ch], sig, vpc, offV, f.SampleS)
+	}
+	return m
 }
 
 // tipScale is channel ch's volts per code of frame f and its offset, at the

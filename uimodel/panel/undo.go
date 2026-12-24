@@ -216,6 +216,7 @@ func undoneText(key string) string {
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) restoreState(u *savedState) {
 	defer c.HoldReaders()()
+	c.mid.Store(nil)
 	c.clearMask() // with a build or a master's stack under way
 	c.mu.Lock()
 	streaming := c.decMode == decModeStream

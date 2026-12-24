@@ -262,6 +262,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 		return
 	}
 	c.noteCodesPerDiv(f)
+	c.placeMidLevel(f)
 	k, need := keyOf(f), c.need()
 	c.amu.Lock()
 	if k != (frameKey{}) && k == c.ana.key && need == c.ana.need {
