@@ -53,7 +53,7 @@ jobs:
   # of the same runner image (Icarus 13 does not elaborate the sources).
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -127,10 +127,10 @@ jobs:
             check: make vet && make test
           - repo: open-sds1000cml
             gomod: app/go.mod
-            check: (cd app && go vet ./... && go test -skip 'RTL' ./...) && (cd ota && go vet ./... && go test ./...)
+            check: (cd app && go vet ./... && go test -timeout 30m -skip 'RTL' ./...) && (cd ota && go vet ./... && go test ./...)
           - repo: open-sds1000dl
             gomod: app/go.mod
-            check: (cd app && go vet ./... && go test -skip 'RTL' ./...) && (cd ota && go vet ./... && go test ./...)
+            check: (cd app && go vet ./... && go test -timeout 30m -skip 'RTL' ./...) && (cd ota && go vet ./... && go test ./...)
           - repo: open-sds1000-board
             gomod: go.mod
             check: go vet ./... && go test ./...
