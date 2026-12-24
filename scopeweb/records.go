@@ -93,6 +93,9 @@ func (s *Scope) recordOf(f *sample.Frame) (wire.Record, bool) {
 	}
 	for i := range f.Traces {
 		t := &f.Traces[i]
+		if t.Unread {
+			continue
+		}
 		v := t.View8()
 		if len(v) < recordMin {
 			return rec, false

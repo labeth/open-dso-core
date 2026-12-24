@@ -255,6 +255,7 @@ type Trace struct {
 	Valid         int    // the valid prefix of the codes, precision words and held marks
 	Scale         Scale
 	CodesPerDiv   float64
+	Unread        bool // no samples: the channel was not read, and a flat line holds its place
 }
 
 // Word returns sample i as a stored word, from Codes8 or Codes16.

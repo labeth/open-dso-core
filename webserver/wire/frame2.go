@@ -265,12 +265,16 @@ func (f *Frame) FromSample(src *sample.Frame) {
 	f.Traces = f.Traces[:0]
 	for i := range src.Traces {
 		t := &src.Traces[i]
-		if i < cap(f.Traces) {
-			f.Traces = f.Traces[:i+1]
+		if t.Unread { // a reader would take its line for a signal at 0 V
+			continue
+		}
+		k := len(f.Traces)
+		if k < cap(f.Traces) {
+			f.Traces = f.Traces[:k+1]
 		} else {
 			f.Traces = append(f.Traces, FrameTrace{})
 		}
-		out := &f.Traces[i]
+		out := &f.Traces[k]
 		n := t.Valid
 		out.Min = Samples{U8: reuse(out.Min.U8, t.Min8, n), U16: reuse(out.Min.U16, t.Min16, n)}
 		out.Max = Samples{U8: reuse(out.Max.U8, t.Max8, n), U16: reuse(out.Max.U16, t.Max16, n)}

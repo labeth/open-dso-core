@@ -4,6 +4,7 @@ package scopeweb
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -233,7 +234,8 @@ func (fr frames) FrameV2(q webserver.FrameQueryV2, dst *wire.Frame) {
 		h.Ptp = f.SourcePtp
 		for i := range dst.Traces {
 			tr := &dst.Traces[i]
-			t := &f.Traces[i]
+			at := slices.IndexFunc(f.Traces, func(t sample.Trace) bool { return t.Ch == tr.Ch && !t.Unread })
+			t := &f.Traces[at] // tr was made of it
 			cpl := 0
 			if t.Ch >= 0 && t.Ch < len(st.Channels) {
 				cpl = int(st.Channels[t.Ch].Coupling)

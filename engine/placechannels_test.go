@@ -24,6 +24,9 @@ func TestPlaceChannels(t *testing.T) {
 	if got := f.Codes8(0); len(got) != 3 || got[0] != 128 || got[2] != 128 || f.Traces[0].Valid != 3 || f.Traces[0].CodesPerDiv != 25 {
 		t.Fatalf("C1 off: %+v", f.Traces[0])
 	}
+	if !f.Traces[0].Unread || f.Traces[1].Unread {
+		t.Error("the line that holds C1's place is not told from C2's samples")
+	}
 	both := &sample.Frame{Traces: []sample.Trace{{Ch: 0, Codes8: []uint8{1}}, {Ch: 1, Codes8: []uint8{2}}}}
 	placeChannels(both, 2)
 	if both.Codes8(0)[0] != 1 || both.Codes8(1)[0] != 2 {

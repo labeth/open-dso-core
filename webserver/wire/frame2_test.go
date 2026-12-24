@@ -120,3 +120,18 @@ func TestDecodeFrame2(t *testing.T) {
 		t.Fatal("a cut frame decoded")
 	}
 }
+
+// A channel that was not read is not on the wire: its line would be read as a
+// signal at 0 V.
+// TRLC-LINKS: REQ-DSO-163
+func TestFromSampleLeavesUnreadChannels(t *testing.T) {
+	src := cmlLike(false)
+	src.Traces[0].Unread = true
+	var f Frame
+	for range 2 { // the second time into its own storage
+		f.FromSample(src)
+		if len(f.Traces) != len(src.Traces)-1 || f.Traces[0].Ch != src.Traces[1].Ch {
+			t.Fatalf("%d traces, the first of channel %d", len(f.Traces), f.Traces[0].Ch)
+		}
+	}
+}

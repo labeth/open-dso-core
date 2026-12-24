@@ -78,7 +78,7 @@ func View8Frame(f *Frame) *Frame {
 		}
 		v.Traces = make([]Trace, top)
 		for ch := range v.Traces {
-			v.Traces[ch] = Trace{Ch: ch, Format: Format8, Valid: n}
+			v.Traces[ch] = Trace{Ch: ch, Format: Format8, Valid: n, Unread: true}
 		}
 		for i := range f.Traces {
 			v.Traces[f.Traces[i].Ch] = f.Traces[i].trace8()
