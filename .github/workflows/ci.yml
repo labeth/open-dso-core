@@ -45,6 +45,121 @@ jobs:
       - name: test the panel
         run: go vet ./uimodel/... && go test -timeout 15m ./uimodel/...
 
+  # Everything else in the core, on every push here: a push to the core starts
+  # no scope repository's CI, so a fault in the renderer, the engine, a decoder
+  # or SCPI showed only when a scope was next pushed. The page's browser runs
+  # are browser-test's. The RTL and parity tests hold the core against a scope's
+  # FPGA sources and web UI: the CML's main, as in its own CI, with the iverilog
+  # of the same runner image (Icarus 13 does not elaborate the sources).
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check out open-sds1000cml (its FPGA sources and web UI)
+        uses: actions/checkout@v4
+        with:
+          repository: labeth/open-sds1000cml
+          ref: main
+          path: .sds1000cml
+      - name: Place it next to the repository
+        run: mv .sds1000cml ../open-sds1000cml
+      - name: Install iverilog
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends iverilog
+      - name: vet
+        run: go vet ./...
+      # -timeout is per package: the slowest are decode and render. The images'
+      # top-level simulations (*TopRTL) are rtl-top's.
+      - name: test all but the panel (uimodel's job)
+        env:
+          DSO_SCOPE_DIR: ${{ github.workspace }}/../open-sds1000cml
+        run: go test -timeout 30m -skip 'TopRTL' $(go list ./... | grep -v '/uimodel')
+      - name: test the supervisor module
+        if: ${{ !cancelled() }}
+        working-directory: supervisor
+        run: go vet ./... && go test ./...
+
+  # The FPGA images' top levels driven by the core's decoders, as the CML's
+  # rtl-sim job runs them: minutes of simulation each.
+  rtl-top:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check out open-sds1000cml (its FPGA sources and web UI)
+        uses: actions/checkout@v4
+        with:
+          repository: labeth/open-sds1000cml
+          ref: main
+          path: .sds1000cml
+      - name: Place it next to the repository
+        run: mv .sds1000cml ../open-sds1000cml
+      - name: Install iverilog
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends iverilog
+      - name: Top-level simulations
+        env:
+          DSO_SCOPE_DIR: ${{ github.workspace }}/../open-sds1000cml
+        run: go test -timeout 30m -run 'TopRTL' ./decode/
+
+  # What is built on the core and starts no run when the core moves: the
+  # scopes' firmware and the SDS1000 board library, each repository's main
+  # against the core as pushed: vet and the tests that need neither a browser
+  # nor an RTL simulator (the repository's own CI runs those). A change the
+  # core and one of them make together is red here until the other is pushed:
+  # run the job again then.
+  dependents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: open-sds800xhd
+            gomod: app/go.mod
+            check: make vet && make test
+          - repo: open-sds1000cml
+            gomod: app/go.mod
+            check: (cd app && go vet ./... && go test -timeout 30m -skip 'RTL' ./...) && (cd ota && go vet ./... && go test ./...)
+          - repo: open-sds1000dl
+            gomod: app/go.mod
+            check: (cd app && go vet ./... && go test -timeout 30m -skip 'RTL' ./...) && (cd ota && go vet ./... && go test ./...)
+          - repo: open-sds1000-board
+            gomod: go.mod
+            check: go vet ./... && go test ./...
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: open-dso-core
+      - name: Check out ${{ matrix.repo }}
+        uses: actions/checkout@v4
+        with:
+          repository: labeth/${{ matrix.repo }}
+          ref: main
+          path: ${{ matrix.repo }}
+      - name: Check out open-sds1000-board, which the SDS1000 scopes require
+        if: matrix.repo == 'open-sds1000cml' || matrix.repo == 'open-sds1000dl'
+        uses: actions/checkout@v4
+        with:
+          repository: labeth/open-sds1000-board
+          ref: main
+          path: open-sds1000-board
+      # beside each other, where the go.mod replaces look
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.repo }}/${{ matrix.gomod }}
+          cache: false
+      - name: vet and test against this core
+        working-directory: ${{ matrix.repo }}
+        run: ${{ matrix.check }}
+
   # The browser demo: the WebAssembly engine and the static site build from
   # the core's test scope (simdemo/testdata). Each scope's own CI builds its
   # site with `make demo`; publishing is not this job's.
