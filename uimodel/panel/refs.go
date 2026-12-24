@@ -131,6 +131,9 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 		if ch < len(f.Traces) {
 			r.cpd[ch] = codesPerDiv8(&f.Traces[ch])
 		}
+		if ch < len(f.Traces) && f.Traces[ch].Unread { // no samples: its line is nobody's signal
+			continue
+		}
 		if codes := f.Codes8(ch); len(codes) >= valid {
 			r.cs[ch] = screenColumns(dsp.CoupleDisplay(codes[:valid], cpl[ch]), left, win, f.Flags.Has(sample.Interp))
 		}

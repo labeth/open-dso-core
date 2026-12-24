@@ -1074,6 +1074,23 @@ func TestHDReferenceKeepsItsVolts(t *testing.T) {
 	}
 }
 
+// A channel that was not read holds a flat line's place in the record: a
+// reference does not store it.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-403
+func TestReferenceLeavesUnreadChannels(t *testing.T) {
+	r := newHDRig(t)
+	f := toneFrame("")
+	f.Traces[1].Unread = true
+	r.put(f)
+	if !r.c.SheetAction("cmp.store_a", "store").OK {
+		t.Fatal("not stored")
+	}
+	set(t, r.c, "cmp.show_a", "On")
+	if v := r.fill(); len(v.Lines) != 1 || len(r.c.refs[0].cs[0]) == 0 || r.c.refs[0].cs[1] != nil {
+		t.Errorf("%d lines, channel 2 stored: %t", len(v.Lines), r.c.refs[0].cs[1] != nil)
+	}
+}
+
 // T9: the mask's word comes from the counts beside it.
 // TRLC-LINKS: REQ-DSO-403
 func TestHDMaskVerdict(t *testing.T) {
