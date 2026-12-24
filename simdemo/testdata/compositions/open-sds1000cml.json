@@ -566,7 +566,7 @@
     "host": {
       "listen": ":8080",
       "mark": "true",
-      "memory_limit": "50331648",
+      "memory_limit": "58720256",
       "on_stop": "true",
       "product": "",
       "publish": "false",

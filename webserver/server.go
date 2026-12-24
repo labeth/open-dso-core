@@ -3,6 +3,8 @@
 package webserver
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/pprof"
 	"strings"
@@ -37,6 +39,16 @@ type Server struct {
 	// longServed and longRefused count them.
 	long                    chan struct{}
 	longServed, longRefused atomic.Uint64
+
+	// panics counts the requests that ended in a panic, lastPanic says what
+	// the newest was (counted).
+	panics    atomic.Uint64
+	lastPanic atomic.Pointer[string]
+
+	// memShort says the scope is short of memory (WithMemoryShort; nil: it
+	// is never); memRefused counts what was refused for it.
+	memShort   func() bool
+	memRefused atomic.Uint64
 
 	pprof bool
 	proof func() (PanelProof, error) // the panel's page read back (WithPanelProof)
@@ -102,7 +114,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/stream/window", s.hStreamWindow)
 	mux.HandleFunc("GET /api/stream/words.bin", s.hStreamWords)
 	mux.HandleFunc("POST /api/stream/frames.bin", s.hStreamFrames)
-	mux.HandleFunc("GET /api/record.bin", s.hRecord)
+	mux.HandleFunc("GET /api/record.bin", s.canWait(s.hRecord))
 	mux.HandleFunc("/api/drawers", s.hDrawers)
 	mux.HandleFunc("/api/zones", s.hZones)
 	mux.HandleFunc("/api/serial", s.hSerial)
@@ -113,7 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sound.bin", s.hSoundBin)
 	mux.HandleFunc("GET /api/sound/take.bin", s.hSoundTakeBin)
 	mux.HandleFunc("/api/sound", s.hSound)
-	mux.HandleFunc("/api/screen.png", s.hScreen)
+	mux.HandleFunc("/api/screen.png", s.canWait(s.hScreen))
 	mux.HandleFunc("/api/claim", s.claims.ServeClaim)
 	mux.HandleFunc("/api/setup", s.hSetup)
 	mux.HandleFunc("GET /debug/memory", s.hMemory)
@@ -122,13 +134,35 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
 	}
 	if s.proof != nil {
-		mux.HandleFunc("GET /debug/panel.png", s.hPanelProof)
+		mux.HandleFunc("GET /debug/panel.png", s.canWait(s.hPanelProof))
 	}
 	if s.falseTrigs != nil {
 		mux.HandleFunc("GET /debug/triggers", s.hFalseTriggers)
 	}
 	// "/" catches the page plus every embedded .js/.css (served in hRoot).
-	return mux
+	return s.counted(mux)
+}
+
+// counted is h with its panics counted and named in the status document
+// (handler_panics, last_panic): net/http ends the one connection and writes
+// the stack to the log, which nobody watches.
+// TRLC-LINKS: REQ-DSO-161, REQ-DSO-164
+func (s *Server) counted(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			p := recover()
+			if p == nil {
+				return
+			}
+			if err, ok := p.(error); !ok || !errors.Is(err, http.ErrAbortHandler) {
+				what := fmt.Sprintf("%s: %v", r.URL.Path, p)
+				s.lastPanic.Store(&what)
+				s.panics.Add(1)
+			}
+			panic(p)
+		}()
+		h.ServeHTTP(w, r)
+	})
 }
 
 // hStatus serves the scope's status document: everything the page polls

@@ -158,8 +158,12 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.frameAt.Store(time.Now().UnixNano())
-	s.frameRequests.Add(1)
+	open := s.frameRequests.Add(1)
 	defer s.frameRequests.Add(-1)
+	if open > pageFrames && s.short() {
+		s.refuseShort(w)
+		return
+	}
 	fr := s.sc.Frames()
 	// A consumer that needs true samples renews a lease before waiting (a
 	// closed analyzer lets it expire): lease=raw for full-rate samples (eye,

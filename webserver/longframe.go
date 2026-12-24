@@ -22,6 +22,9 @@ const (
 	longWait = 4 * time.Second
 	// longPieceTime bounds one piece's write to a slow page.
 	longPieceTime = 5 * time.Second
+	// pageFrames is the frame requests one page keeps open: its picture and
+	// a tool's raw feed.
+	pageFrames = 2
 )
 
 // longPieces lends the pieces' buffers.
@@ -111,8 +114,11 @@ type memory struct {
 	GCPauseMS     float64 `json:"gc_pause_total_ms"`
 	Goroutines    int     `json:"goroutines"`
 	FrameRequests int32   `json:"frame_requests"` // open now: about one a page
+	HandlerPanics uint64  `json:"handler_panics"`
 	LongServed    uint64  `json:"long_served"`
 	LongRefused   uint64  `json:"long_refused"`
+	Short         bool    `json:"short"`          // of memory: what can wait is refused
+	MemoryRefused uint64  `json:"memory_refused"` // requests refused for it
 }
 
 // hMemory serves the process's memory figures.
@@ -125,6 +131,37 @@ func (s *Server) hMemory(w http.ResponseWriter, _ *http.Request) {
 		HeapInUse: ms.HeapInuse, HeapAlloc: ms.HeapAlloc, HeapSys: ms.HeapSys, HeapReleased: ms.HeapReleased, Sys: ms.Sys,
 		NextGC: ms.NextGC, Limit: debug.SetMemoryLimit(-1), TotalAlloc: ms.TotalAlloc,
 		NumGC: ms.NumGC, GCPauseMS: float64(ms.PauseTotalNs) / 1e6, Goroutines: runtime.NumGoroutine(),
-		FrameRequests: s.frameRequests.Load(), LongServed: s.longServed.Load(), LongRefused: s.longRefused.Load(),
+		FrameRequests: s.frameRequests.Load(), HandlerPanics: s.panics.Load(), LongServed: s.longServed.Load(), LongRefused: s.longRefused.Load(),
+		Short: s.short(), MemoryRefused: s.memRefused.Load(),
 	})
+}
+
+// WithMemoryShort tells the server when the scope is short of memory: it then
+// refuses what can wait (canWait) and frame requests beyond one page's.
+// TRLC-LINKS: REQ-DSO-161
+func WithMemoryShort(short func() bool) Option { return func(s *Server) { s.memShort = short } }
+
+// short reports the scope short of memory.
+// TRLC-LINKS: REQ-DSO-161
+func (s *Server) short() bool { return s.memShort != nil && s.memShort() }
+
+// refuseShort answers a request the scope has no memory for now.
+// TRLC-LINKS: REQ-DSO-161
+func (s *Server) refuseShort(w http.ResponseWriter) {
+	s.memRefused.Add(1)
+	w.Header().Set("Retry-After", "2")
+	http.Error(w, "the scope is short of memory: ask again in a moment", http.StatusServiceUnavailable)
+}
+
+// canWait is h, refused while the scope is short of memory: a picture or a
+// record of megabytes, made for the request.
+// TRLC-LINKS: REQ-DSO-161
+func (s *Server) canWait(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.short() {
+			s.refuseShort(w)
+			return
+		}
+		h(w, r)
+	}
 }

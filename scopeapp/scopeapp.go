@@ -363,12 +363,18 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 
 	// The web server.
 	var srv *http.Server
+	webOpts := slices.Clip(o.WebOptions)
+	if o.MemoryLimit > 0 { // a scope with little memory
+		mem := newMemWatch()
+		loops.Go(func() { mem.Run(stop) })
+		webOpts = append(webOpts, webserver.WithMemoryShort(mem.Short))
+	}
 	if o.Listen != "" || o.Serve != nil {
 		sc, err := buildWeb(env, o)
 		if err != nil {
 			return err
 		}
-		ws := webserver.New(sc, append(slices.Clip(o.WebOptions), debugRoutes(env)...)...)
+		ws := webserver.New(sc, append(webOpts, debugRoutes(env)...)...)
 		env.Web = ws
 		env.display.web.Store(ws)
 		if o.Serve != nil {

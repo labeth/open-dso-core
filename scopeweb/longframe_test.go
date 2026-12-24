@@ -170,12 +170,19 @@ func TestOneLongRecordIsSentAtATime(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/debug/memory", nil))
-	var m map[string]float64
+	var m struct {
+		Heap     float64 `json:"heap_in_use"`
+		Sys      float64 `json:"sys"`
+		NextGC   float64 `json:"next_gc"`
+		Requests int     `json:"frame_requests"`
+		Served   int     `json:"long_served"`
+		Refused  int     `json:"long_refused"`
+	}
 	b, _ := io.ReadAll(rec.Body)
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatalf("%s: %v", b, err)
 	}
-	if m["heap_in_use"] <= 0 || m["sys"] <= 0 || m["next_gc"] <= 0 || m["frame_requests"] != 0 || m["long_served"] != 1 || m["long_refused"] != 1 {
+	if m.Heap <= 0 || m.Sys <= 0 || m.NextGC <= 0 || m.Requests != 0 || m.Served != 1 || m.Refused != 1 {
 		t.Errorf("memory %s", b)
 	}
 }

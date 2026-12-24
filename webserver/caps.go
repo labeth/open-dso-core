@@ -73,7 +73,8 @@ func (s *Server) hCaps(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeStatus writes the status document, with "api" and "caps_gen" first
-// when the scope serves caps (its own document must not carry those keys):
+// (and handler_panics, last_panic once a request ended in a panic) when the
+// scope serves caps (its own document must not carry those keys):
 // the page re-reads /api/caps when caps_gen moves. A scope without caps gets
 // its document encoded exactly as it is.
 // TRLC-LINKS: REQ-DSO-164
@@ -94,6 +95,15 @@ func (s *Server) writeStatus(w http.ResponseWriter, st any) {
 	out.WriteString(strconv.Itoa(APIVersion))
 	out.WriteString(`,"caps_gen":`)
 	out.WriteString(strconv.FormatUint(cs.CapsGen(), 10))
+	if n := s.panics.Load(); n > 0 {
+		out.WriteString(`,"handler_panics":`)
+		out.WriteString(strconv.FormatUint(n, 10))
+		if what := s.lastPanic.Load(); what != nil {
+			b, _ := json.Marshal(*what) // a string always encodes
+			out.WriteString(`,"last_panic":`)
+			out.Write(b)
+		}
+	}
 	if len(b) > 2 {
 		out.WriteByte(',')
 	}
