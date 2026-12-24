@@ -46,7 +46,10 @@ type HALConfig struct {
 	// restored, and a capture of the settings before it is nobody's. Posted
 	// work is served meanwhile. nil: none.
 	Hold <-chan struct{}
-	Logf func(format string, a ...any)
+	// OnBeat hears every beat of the owner's heartbeat (Beats), on the owner;
+	// nil: none.
+	OnBeat func()
+	Logf   func(format string, a ...any)
 }
 
 // HALCycle is the owner's cycle of a board whose settings are all HAL
@@ -86,7 +89,7 @@ type HALCycle struct {
 	pubAt   time.Time   // when the newest frame was published
 
 	quietAcq bool          // the board shares its core with the display (halpace.go)
-	quiet    sync.RWMutex  // held while the owner reads a record, on such a board
+	quiet    quietGate     // held while the owner reads a record, on such a board
 	pace     atomic.Int64  // the display's pace, ns (SetDisplayPace)
 	taken    atomic.Uint64 // the newest frame the display took (DisplayTook)
 	took     chan struct{} // holds a notice after a DisplayTook
@@ -213,7 +216,7 @@ func (c *HALCycle) Close() {
 // decoded requests first. Every commit point beats the heartbeat.
 // TRLC-LINKS: REQ-DSO-001, REQ-DSO-008, REQ-DSO-294
 func (c *HALCycle) Serve() {
-	c.beats.Add(1)
+	c.Beat()
 	c.serveSessions()
 	c.b.Platform().Service()
 	c.readCounter(time.Now())
@@ -240,6 +243,7 @@ func (c *HALCycle) Claim(ctx context.Context) bool {
 	c.stopArmed()
 	for _, w := range work {
 		w(ctx)
+		c.Beat()
 	}
 	c.gen = 0
 	return c.sessionStep(ctx) || c.decodedStep(ctx) // a stream goes on (or starts) after the work
@@ -391,9 +395,12 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	c.details(ctx, f, st.Triggered && !forced)
 	c.times.detail = time.Now()
 	release()
+	c.Beat() // the record is read; its processing is a step of its own
 	c.condition(f)
+	c.Beat()
 	c.learn(f)
 	c.learnSerial(f, st.Triggered && !forced)
+	c.Beat()
 	placed := c.placeTrigger(f, false, forced)
 	if c.avg.on {
 		if c.reduces() {
@@ -509,7 +516,7 @@ func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error
 		fs[i] = &sample.Frame{}
 	}
 	c.inst.SetBusy("reading") // the loading indicator of a long read (a progress the board reports)
-	if err := c.b.Readout().Read(ctx, hal.ReadRequest{Record: c.from, Windows: ws}, fs, c.b.Platform().Service); err != nil {
+	if err := c.b.Readout().Read(ctx, hal.ReadRequest{Record: c.from, Windows: ws}, fs, c.reading); err != nil {
 		c.inst.SetBusy("")
 		return nil, err
 	}
@@ -520,6 +527,14 @@ func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error
 	}
 	placeChannels(f, len(c.cur.Channels))
 	return f, nil
+}
+
+// reading is a long read's service between its pieces: the board's
+// housekeeping, and the heartbeat, for a piece read is progress.
+// TRLC-LINKS: REQ-DSO-001, REQ-DSO-294
+func (c *HALCycle) reading() {
+	c.Beat()
+	c.b.Platform().Service()
 }
 
 // placeChannels puts frame f's traces in channel order, one a channel of
@@ -683,7 +698,12 @@ func (c *HALCycle) Pacing() (holdoff, display time.Duration) { return 0, time.Du
 // wait and every slice of a pacing hold, a board's LONG work between its
 // steps (hal.BeatBoard), a board session's long step (its host's Beat).
 // TRLC-LINKS: REQ-DSO-001, REQ-DSO-294
-func (c *HALCycle) Beat() { c.beats.Add(1) }
+func (c *HALCycle) Beat() {
+	c.beats.Add(1)
+	if c.cfg.OnBeat != nil {
+		c.cfg.OnBeat()
+	}
+}
 
 // Beats is the heartbeat: the commit points served (one a pass, one a
 // poll of a wait), the loop's beats and the beats of LONG work. It stands

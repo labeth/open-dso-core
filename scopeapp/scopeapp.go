@@ -284,6 +284,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 
 	// The instrument and its owner loop.
 	h := health{}
+	token := &tokenWriter{logf: logf, mark: mark}
 	env.Frames = fanout.NewFrames()
 	if o.Owner != nil {
 		env.Controls = o.Owner
@@ -302,14 +303,15 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	restored := make(chan struct{}) // closed once the setup is restored: the first capture is of it
 	loopDone := make(chan struct{}) // closed when the HAL owner loop has ended
 	if o.Owner == nil {
-		loop, env.cycle = engine.NewHALLoop(engine.HALConfig{Board: b, Instrument: env.Model, Logf: logf, Publish: o.Publish, Mask: env.Mask, Bode: env.Bode, Hold: restored})
+		loop, env.cycle = engine.NewHALLoop(engine.HALConfig{Board: b, Instrument: env.Model, Logf: logf, Publish: o.Publish, Mask: env.Mask, Bode: env.Bode, Hold: restored, OnBeat: token.beaten})
 		// The heartbeat is the cycle's: its passes, its waits' polls and
 		// the steps of its LONG work, so a stream, an image load or a long
 		// NORMAL wait beats while it progresses, and a wedge does not.
-		h.beats = env.cycle.Beats
+		h.beats, h.wedged = env.cycle.Beats, loop.Wedged
 	}
 	if tok := b.Platform().Handover().HealthTok; tok != "" && h.beats != nil {
-		loops.Go(func() { writeHealth(tok, h, stop, logf, mark) })
+		token.path, token.h = tok, h
+		loops.Go(func() { token.run(stop) })
 	}
 	if o.Owner != nil {
 		go o.Owner.Run()

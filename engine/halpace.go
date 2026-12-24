@@ -2,7 +2,10 @@
 
 package engine
 
-import "time"
+import (
+	"sync"
+	"time"
+)
 
 // On a board whose acquisition shares one core with the display
 // (Budget.QuietAcquire), as the SDS1000CML+'s does, the owner gives the
@@ -11,8 +14,8 @@ import "time"
 // (Pacing's display share) at most. The hold is no fixed time, so what a
 // picture costs less goes into more captures and pictures;
 // and a consumer drawing a picture or serialising a frame holds the quiet
-// lock, which the owner takes while it reads the record off the board, so
-// their work runs in the loop's dead time. Elsewhere the board paces itself
+// lock, which the owner takes while it reads the record off the board (it
+// waits for them quietMost at most), so their work runs in the loop's dead time. Elsewhere the board paces itself
 // and nothing waits.
 
 // SetDisplayPace has each live capture wait for the display, up to d from the
@@ -52,14 +55,102 @@ func (c *HALCycle) AwaitDisplay(d time.Duration) bool {
 	}
 }
 
-// QuietRLock holds the owner's record reads off while a consumer's work
-// runs; QuietRUnlock ends it.
+// quietMost is how long the owner waits for the consumers before it reads its
+// record beside them: several pictures' time. The lock spares a record some
+// noise (0.2-0.5 mV on the SDS1000CML+), it guards no data; a consumer without
+// the core, reading the panel's page back or encoding a long record, held the
+// capture loop for seconds.
+const quietMost = 250 * time.Millisecond
+
+// quietGate is the quiet lock: any number of consumers, or the owner, who
+// waits for them no longer than quietMost. A consumer that comes while the
+// owner reads or waits to waits for it, and is let in when it ends, before the
+// owner's next read.
+type quietGate struct {
+	mu      sync.Mutex
+	inside  int // consumers at work
+	waiting int // consumers waiting for the owner
+	owner   bool
+	admit   chan struct{} // closed when the owner ends; nil: nobody waits
+	clear   chan struct{} // closed when the last consumer leaves; nil: the owner does not wait
+}
+
+// enter lets a consumer in.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-001
-func (c *HALCycle) QuietRLock() { c.quiet.RLock() }
+func (g *quietGate) enter() {
+	g.mu.Lock()
+	if !g.owner {
+		g.inside++
+		g.mu.Unlock()
+		return
+	}
+	if g.admit == nil {
+		g.admit = make(chan struct{})
+	}
+	g.waiting++
+	admit := g.admit
+	g.mu.Unlock()
+	<-admit
+}
+
+// leave ends a consumer's work.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-001
+func (g *quietGate) leave() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.inside--
+	if g.inside == 0 && g.clear != nil {
+		close(g.clear)
+		g.clear = nil
+	}
+}
+
+// take gives the owner the gate: once the consumers inside have left, or after
+// most.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-001
+func (g *quietGate) take(most time.Duration) {
+	g.mu.Lock()
+	g.owner = true
+	if g.inside == 0 {
+		g.mu.Unlock()
+		return
+	}
+	left := make(chan struct{})
+	g.clear = left
+	g.mu.Unlock()
+	t := time.NewTimer(most)
+	defer t.Stop()
+	select {
+	case <-left:
+	case <-t.C:
+		g.mu.Lock()
+		g.clear = nil
+		g.mu.Unlock()
+	}
+}
+
+// end lets in the consumers that waited for the owner.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-001
+func (g *quietGate) end() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.owner = false
+	g.inside += g.waiting
+	g.waiting = 0
+	if g.admit != nil {
+		close(g.admit)
+		g.admit = nil
+	}
+}
+
+// QuietRLock holds the owner's record reads off while a consumer's work
+// runs, quietMost at most; QuietRUnlock ends it.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-001
+func (c *HALCycle) QuietRLock() { c.quiet.enter() }
 
 // QuietRUnlock ends a QuietRLock.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-001
-func (c *HALCycle) QuietRUnlock() { c.quiet.RUnlock() }
+func (c *HALCycle) QuietRUnlock() { c.quiet.leave() }
 
 // quietRead takes the quiet lock for a record read on a board that shares
 // its core; the function returned lets it go.
@@ -68,6 +159,7 @@ func (c *HALCycle) quietRead() func() {
 	if !c.quietAcq {
 		return func() {}
 	}
-	c.quiet.Lock()
-	return c.quiet.Unlock
+	c.quiet.take(quietMost)
+	c.Beat()
+	return c.quiet.end
 }

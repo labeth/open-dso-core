@@ -117,3 +117,54 @@ func TestAwaitDisplay(t *testing.T) {
 		t.Fatal("a frame taken already is waited for")
 	}
 }
+
+// The quiet gate keeps the owner out while a consumer works, but no longer than
+// its most; a consumer that comes while the owner reads waits, and is in before
+// the owner can take the gate again.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-001
+func TestQuietGate(t *testing.T) {
+	var g quietGate
+	g.enter()
+	g.take(time.Millisecond) // a consumer that never leaves
+	in := make(chan struct{})
+	go func() { g.enter(); close(in) }()
+	for {
+		g.mu.Lock()
+		n := g.waiting
+		g.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case <-in:
+		t.Fatal("a consumer came in while the owner reads")
+	default:
+	}
+	g.end()
+	if g.inside != 2 {
+		t.Fatalf("%d consumers inside, want the first and the one that waited", g.inside)
+	}
+	<-in
+	took := make(chan struct{})
+	go func() { g.take(time.Hour); close(took) }()
+	for {
+		g.mu.Lock()
+		owner := g.owner
+		g.mu.Unlock()
+		if owner {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	g.leave()
+	select {
+	case <-took:
+		t.Fatal("the owner took the gate with a consumer inside")
+	default:
+	}
+	g.leave()
+	<-took
+	g.end()
+}
