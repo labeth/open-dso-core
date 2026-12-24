@@ -32,7 +32,7 @@ function page() {
     // TRLC-LINKS: REQ-DSO-206
     $: (id) => els[id],
     // TRLC-LINKS: REQ-DSO-206
-    within: () => ({}),
+    within: () => ({}), STATUS_WAIT_MS: 1, WRITE_WAIT_MS: 1,
     // TRLC-LINKS: REQ-DSO-206
     send: (control, value) => { sent.push(value); return new Promise((r) => waiting.push(r)); },
     // TRLC-LINKS: REQ-DSO-206

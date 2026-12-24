@@ -59,6 +59,8 @@ const c = {
     // TRLC-LINKS: REQ-DSO-227
     return new Promise((r) => held.push(() => r(answer)));
   }};
+// TRLC-LINKS: REQ-DSO-303
+c.within = () => ({}); c.STATUS_WAIT_MS = 1;
 vm.createContext(c);
 vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
 vm.runInContext(compare + '\n' + refAct, c);

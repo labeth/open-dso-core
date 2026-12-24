@@ -404,7 +404,7 @@ async function busScopeStream() {
   if (ws.cur !== "bus" || busStreamBusy || document.hidden) return;
   busStreamBusy = true;
   try {
-    const r = await fetch("/api/stream/window?rows=12");
+    const r = await fetch("/api/stream/window?rows=12", within(STATUS_WAIT_MS));
     if (r.ok) {
       const p = await r.json(), t = [p.Header, ...(p.Lines || [])].join("\n");
       if ($("scopeStreamText").textContent !== t) $("scopeStreamText").textContent = t;

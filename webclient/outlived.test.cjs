@@ -121,6 +121,8 @@ function zones(st) {
   // ---- the stream's lines asked for before the bus changed
   const vis = read('app_visual.js');
   p = page({ vis: { proto: "midi", s: { proto: "midi", out: [], got: 0 }, stream: { next: 7, base: 0, lastS: 0, lag: 0, anchor: {}, busy: false } }, VIS_KINDS: {} });
+  // TRLC-LINKS: REQ-DSO-303
+  p.c.within = () => ({}); p.c.STATUS_WAIT_MS = 1;
   p.c.document.hidden = false;
   vm.runInContext(vis.slice(vis.indexOf('const VIS_ORD_HZ'), vis.indexOf('// visAskStream puts')) + `
     function busScopeStreaming() { return true; } function visStreamed() { return true; } function visShown() { return false; }
@@ -372,6 +374,13 @@ function zones(st) {
   eq(p.c.view.c2, true, "a status asked for before the click's answer");
   p.c.served(false, 10);
   eq(p.c.view.c2, false, "one asked for after it");
+  // a request that a busy flag or a queue waits for ends by itself: one answer
+  // lost with the link stopped what it feeds until the page was loaded again
+  for (const [file, call] of [["app_serialtrig.js", 'fetch("/api/serial"'], ["app_bus.js", 'fetch("/api/stream/window'],
+    ["app_compare.js", 'const j = await (await fetch("/api/refs", '], ["app_touch.js", 'fetch("/api/drawers'], ["app_visual.js", 'fetch("/api/stream/lines']]) {
+    const calls = read(file).split("\n").filter((l) => l.includes(call));
+    eq(calls.length > 0 && calls.every((l) => l.includes("within(")), true, file + ": " + call + " has an end");
+  }
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });

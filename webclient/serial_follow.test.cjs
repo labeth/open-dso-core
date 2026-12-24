@@ -57,6 +57,8 @@ const c = {
 c.performance = performance;
 vm.createContext(c);
 vm.runInContext(/function held[^]*?\n}\n/.exec(fs.readFileSync('app_ui.js','utf8'))[0],c);
+c.AbortSignal = AbortSignal; c.STATUS_WAIT_MS = 40; c.WRITE_WAIT_MS = 80;
+vm.runInContext(/function within[^]*?\n}\n/.exec(fs.readFileSync('app_core.js', 'utf8'))[0], c);
 vm.runInContext(source, c);
 // TRLC-LINKS: REQ-DSO-206
 const settle = () => new Promise(r => setTimeout(r, 5));
@@ -83,6 +85,22 @@ async function seconds(n) { for (let i = 0; i < n; i++) { tick(); await settle()
     assert.equal(els.dsClock.value, hz ? '104' : '', 'the page shows the scope\'s clock rate (MHz; empty: Auto)');
   }
 
+  // an answer that never comes (a link that dropped) ends after its wait: the
+  // page goes on following the scope, and an edit made after it is sent
+  const answered = c.fetch;
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-303
+  const lost = (url, opt) => new Promise((ok, no) => { if (opt && opt.signal) opt.signal.addEventListener('abort', () => no(opt.signal.reason)); });
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-303
+  const wait = () => new Promise((r) => setTimeout(r, 120));
+  c.fetch = lost; tick(); await settle(); c.fetch = answered;
+  scope.spiClockHz = 25e6; await wait(); await seconds(2);
+  assert.equal(els.dsClock.value, '25', 'a read that got no answer does not end the following');
+  scope.spiClockHz = 0; await seconds(2);
+  c.fetch = lost; els.stBytes.value = '11'; els.stBytes.onchange(); await settle(); c.fetch = answered;
+  await wait(); posts.length = 0;
+  els.stBytes.value = ''; els.stBytes.onchange(); await wait(); await seconds(2);
+  assert.equal(posts.length, 1, 'an edit after one that got no answer is sent');
+  posts.length = 1;
   // an edit made here reaches the scope once: the clock rate through its row
   els.dsClock.value = '50'; await els.dsClock.onchange(); await seconds(3);
   assert.deepEqual(sheets, [['bus.spi_clock', 50e6]], 'the clock rate typed here goes to the Clock rate row, once');

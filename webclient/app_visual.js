@@ -93,7 +93,7 @@ async function visStreamTick() {
   S.busy = true;
   const s = vis.s, next = S.next;
   try {
-    const r = await fetch("/api/stream/lines?from=" + Math.max(0, S.next) + "&max=4000");
+    const r = await fetch("/api/stream/lines?from=" + Math.max(0, S.next) + "&max=4000", within(STATUS_WAIT_MS));
     if (!r.ok) return;
     const p = await r.json(), now = performance.now() / 1000;
     if (vis.s !== s || S.next !== next) return; // another bus or stream since: these lines are not its
