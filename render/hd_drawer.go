@@ -6,6 +6,7 @@ import (
 	"image"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -92,7 +93,12 @@ func (d *HD) drawerTitle(r image.Rectangle) {
 	} else if w.Colour == "trigger" {
 		x += 4
 	}
-	d.text(x, d.middle(hdSans12B, y), r.Max.X-4-x, hdSans12B, fg, w.Title)
+	if a, b, two := strings.Cut(w.Title, " "); two && d.width(hdSans12B, w.Title) > r.Max.X-4-x { // whole, on two lines
+		d.text(x, d.middle(hdSans12B, y-8), r.Max.X-4-x, hdSans12B, fg, a)
+		d.text(x, d.middle(hdSans12B, y+9), r.Max.X-4-x, hdSans12B, fg, b)
+	} else {
+		d.text(x, d.middle(hdSans12B, y), r.Max.X-4-x, hdSans12B, fg, w.Title)
+	}
 	d.rule(r, r.Min.Y+touchui.DrawerTitleH-1)
 }
 
@@ -447,10 +453,7 @@ func (d *HD) label(w *hdDrawerRow) {
 	const gap = 8
 	p, why, name := d.hdPen, hdShortNeed(w.ct.Off), w.ct.Label
 	fits := func() bool { return p.width(hdSans10, name)+gap+p.width(hdSans10, why) <= w.x1-x }
-	if !fits() {
-		p.words = &hdWordFaces[hdCondensed]
-	}
-	if !fits() {
+	if !fits() { // in the row itself there is room for it in the same letters
 		w.inside = true
 		d.oneLine(x, y, w.x1-x, hdSans10, w.dim, name)
 		return
@@ -515,11 +518,8 @@ func (d *HD) stepper(w *hdDrawerRow) {
 		}
 	}
 	d.stepKeys(w.x0+13, w.x1-13, signs, names, less, more)
-	if w.off {
-		d.label(w)
-	} else {
-		d.stepLabel(w, mid)
-	}
+	w.inside = w.say // between its keys, whose name stands above them on or off
+	d.stepLabel(w, mid)
 	switch {
 	case w.inside:
 		d.need(w, mid, at, hdStepRoom)
@@ -615,7 +615,11 @@ func (d *HD) stepKeys(x0, x1, y int, names bool, less, more Color) {
 func (d *HD) stepLabel(w *hdDrawerRow, mid int) {
 	ct, y := w.ct, w.y+13
 	turn, reach := hdTurnA, hdKnobR
-	switch ct.Knob {
+	knob := ct.Knob
+	if w.off {
+		knob = touchui.NoKnob
+	}
+	switch knob {
 	case touchui.Vertical:
 		turn = hdTurnV
 	case touchui.Horizontal:
@@ -717,8 +721,9 @@ func (d *HD) oneOption(w *hdDrawerRow, l *hdWordLook, k int, b image.Rectangle, 
 	x, y := (b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2
 	if isCh {
 		if chosen && !w.off { // the fill says chosen, the line under it whose
-			fillRect(d.sf, b.Min.X+3, b.Max.Y-6, b.Dx()-6, 4, d.pal.under[ch])
-			y -= 2
+			fillRect(d.sf, b.Min.X, b.Max.Y-8, b.Dx(), 8, d.c(hdDrawerBg)) // on it the channels' colours are made to be seen
+			fillRect(d.sf, b.Min.X, b.Max.Y-5, b.Dx(), 5, d.chc(hdCh, ch))
+			y -= 4
 		}
 		d.mid(x, d.middle(hdSans12B, y), b.Dx()-4, hdSans12B, ink, hdNumbers[ch])
 		return
@@ -820,10 +825,10 @@ func (d *HD) readingSwitch(w *hdDrawerRow) {
 		in = 5
 	}
 	if place != "" {
-		const pw = 18
+		const pw = 14
 		fillRect(d.sf, b.Max.X-pw, b.Min.Y, pw, 20, d.c(hdChosen))
 		d.mid(b.Max.X-pw/2, d.middle(hdSans10B, b.Min.Y+10), pw, hdSans10B, d.c(hdChosenInk), place)
-		end -= pw
+		end -= pw - 4
 	}
 	x := w.x0 + in
 	d.oneLine(x, w.y+18, end-x, hdSans10, w.dim, ct.Label)
@@ -877,10 +882,10 @@ func (d *HD) action(w *hdDrawerRow) {
 	for k := range n {
 		b := w.option(k)
 		s, ink := ct.Options[k], w.fg
-		if s == "" { // one without a name is not to be had now
+		if !ct.Has(k) {
 			d.boxed(b, d.c(hdHair))
 			hdSeen("button", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
-			s, ink = hdNoValue, d.c(hdOffInk)
+			ink = d.c(hdOffInk)
 		} else {
 			ink = d.face(w, b, ink)
 		}
@@ -1016,7 +1021,15 @@ func (d *HD) pages(w *hdDrawerRow, back, on image.Rectangle, names string) {
 	if names != "" {
 		y = w.y + 20
 	}
-	x, room := on.Min.X+10, w.x1-26-on.Min.X-10
+	x, room := on.Min.X+10, w.x1-24-on.Min.X-10
+	for { // the first of what is there tells enough, if all of it has no room
+		n := d.width(hdSans10, names)
+		at := strings.LastIndex(names, ", ")
+		if n-closer(utf8.RuneCountInString(names), n) <= room || at < 0 {
+			break
+		}
+		names = names[:at]
+	}
 	d.text(x, d.middle(hdSans10B, y), room, hdSans10B, w.fg, bstr(s))
 	if names != "" {
 		d.oneLine(x, w.y+43, room, hdSans10, w.dim, names)

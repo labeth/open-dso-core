@@ -29,8 +29,9 @@ const (
 	rowKeyW    = 116 // a key of the chosen packet
 	rowKeyGap  = 4
 	removeW    = 98
-	addW       = 70
-	resetW     = 100
+	addW       = 86
+	headKeyGap = 10
+	resetW     = 92
 	fullListW  = 1000 // a list this wide has no drawer beside it
 	detectX    = 40
 	detectDown = 133
@@ -173,7 +174,7 @@ func ListKey(f *Frame, v *View, i int) image.Rectangle {
 		case 0:
 			return image.Rect(right-removeW, row.Min.Y, right, row.Max.Y)
 		case 1:
-			return head(right-addW-rowKeyGap-resetW, resetW)
+			return head(right-addW-headKeyGap-resetW, resetW)
 		case 2:
 			return head(right-addW, addW)
 		}

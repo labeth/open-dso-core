@@ -68,11 +68,25 @@ func (h *HD) adjust(n int) {
 	case ws == touchui.Bus, ws == touchui.Measure, ws == touchui.FFT:
 		h.navigate(n)
 	case v.State.Zoom:
-		h.refuse("Adjust turns nothing here", "Zoom has the other knobs")
+		h.nothing(v)
 	case ws == touchui.Mask:
 		h.stepRow(rowByID[hdRowTol], n)
 	case h.cursorsOn():
 		h.stepRow(rowByID[h.cursorRow()], n)
+	default:
+		h.nothing(v)
+	}
+}
+
+// nothing says what a turn or a push of Adjust says where it has no value, or,
+// for a push, no other one than it has.
+// TRLC-LINKS: REQ-DSO-408, REQ-DSO-417
+func (h *HD) nothing(v *touchui.View) {
+	switch {
+	case adjusted(v) >= 0, v.State.Workspace == touchui.Mask:
+		h.refuse("Adjust has one value here", "Open a drawer for others")
+	case v.State.Zoom:
+		h.refuse("Adjust turns nothing here", "Zoom has the other knobs")
 	default:
 		h.refuse("Adjust turns nothing here", "Open a drawer or Cursors")
 	}
@@ -114,8 +128,8 @@ func (h *HD) turn(i, n int) {
 		switch {
 		case ct.Kind == touchui.Link:
 			h.follow(ct.Row)
-		case k < len(ct.Options) && ct.Options[k] == "":
-			h.refuse(choose(ct.Label == "", "Not now", ct.Label), "Not to be had now")
+		case !ct.Has(k):
+			h.refuse(choose(ct.Options[k] == "", ct.Label, ct.Options[k]), "Not to be had now")
 		default:
 			h.act(ct.Row, k)
 		}
@@ -128,7 +142,7 @@ func (h *HD) turn(i, n int) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-408, REQ-DSO-412
 func (h *HD) turnChoice(ct *touchui.Control, i, n int) {
 	switch ct.Row {
-	case hdWhichRef, hdReadChan, hdRowEdge, hdWhichSetup:
+	case hdWhichRef, hdRefDrawn, hdReadChan, hdRowEdge, hdWhichSetup:
 		k := clampInt(ct.On-1+n, 0, len(ct.Options)-1)
 		h.choice(ct, k)
 		h.u.Adjust = hdAtRow + itoa(i+1)
@@ -172,7 +186,7 @@ func (h *HD) adjustPush() {
 	case ws == touchui.Scope && !v.State.Zoom && h.cursorsOn():
 		h.chooseCursor(1 - h.cursor())
 	default:
-		h.refuse("Adjust has one value here", "Open a drawer for others")
+		h.nothing(v)
 	}
 }
 
@@ -190,7 +204,7 @@ func (h *HD) stand(i int) {
 		h.say(HDChange, choose(ct.Label == "", "This switch", ct.Label), "Left off, right on")
 	case touchui.Action, touchui.Remove:
 		if n := len(ct.Options); n > 1 {
-			h.say(HDChange, join("Left: ", choose(ct.Options[0] == "", hdNoButton, ct.Options[0])), join("Right: ", choose(ct.Options[n-1] == "", hdNoButton, ct.Options[n-1])))
+			h.say(HDChange, join("Left: ", choose(ct.Has(0), ct.Options[0], hdNoButton)), join("Right: ", choose(ct.Has(n-1), ct.Options[n-1], hdNoButton)))
 			return
 		}
 		h.say(HDChange, choose(ct.Label == "" && len(ct.Options) > 0, "This button", ct.Label), hdRight(ct))

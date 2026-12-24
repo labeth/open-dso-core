@@ -85,6 +85,7 @@ const (
 	Pinch
 	PinchEnd
 	Cancel // take back what this gesture did
+	Swipe  // one finger went sideways over the empty plot and is gone: nothing moved
 )
 
 // Two is what two fingers do. It is settled when the gesture starts and stays,

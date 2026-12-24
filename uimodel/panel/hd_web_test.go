@@ -172,7 +172,13 @@ func comparePage(t *faults, name string, r *hdRig, page []uimodel.Drawer) (n int
 			want := *r.open(d.ID, i+1)
 			want.Rows = slices.Clone(want.Rows) // the lists open drawers of their own
 			for j := range want.Rows {
-				want.Rows[j].Options = slices.Clone(want.Rows[j].Options)
+				ct := &want.Rows[j]
+				ct.Options = slices.Clone(ct.Options)
+				for k := range ct.Options {
+					if !ct.Has(k) && ct.Unfit>>k&1 != 0 { // the page leaves out what the screen has greyed
+						ct.Options[k] = ""
+					}
+				}
 			}
 			if !strings.HasPrefix(d.Title, want.Title) || d.Colour != want.Colour {
 				t.Errorf("%s: drawer %q %s, the screen's %q %s", name, d.Title, d.Colour, want.Title, want.Colour)

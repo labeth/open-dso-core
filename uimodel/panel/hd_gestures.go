@@ -211,9 +211,20 @@ func (h *HD) play() {
 			h.pinchStart(e)
 		case gesture.Cancel:
 			h.cancel(e.Target)
+		case gesture.Swipe:
+			h.swipe()
 		}
 	}
 	h.events = h.events[:0]
+}
+
+// swipe says how a view that can be moved is moved: with one finger the traces
+// and grips are, and a hand that brushes the plot changes nothing.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-417
+func (h *HD) swipe() {
+	if h.near() || h.zoomed() || h.workspace() == touchui.FFT {
+		h.say(HDChange, "Two fingers move the view", "One moves traces and marks")
+	}
 }
 
 // press notes what the button under the finger says.
@@ -681,6 +692,10 @@ func (h *HD) offered(act string) {
 	if act == hdRunWait {
 		h.runAndWait()
 	}
+	if n, ok := hdNth(act, hdReplaceRef); ok {
+		h.storeRef(clampInt(n-1, 0, 1))
+		return
+	}
 	if n, ok := hdNth(act, hdReplace); ok {
 		h.saveSetup(n)
 	}
@@ -693,6 +708,9 @@ const hdRowEdge = "trig.edge"
 
 // hdReplace begins the act of the offer to write over a setup.
 const hdReplace = "replace."
+
+// hdReplaceRef begins the act of the offer to write over a reference.
+const hdReplaceRef = "replace.reference."
 
 // tapRow runs button k of row n of the open drawer, if it is still what the
 // finger landed on.
@@ -729,8 +747,8 @@ func (h *HD) tapRow(verb string, n, k int, p *hdPress) {
 	case touchui.Switch:
 		h.switched(ct)
 	case touchui.Action, touchui.Remove:
-		if len(ct.Options) > k && ct.Options[k] == "" {
-			h.refuse(choose(ct.Label == "", "Not now", ct.Label), "Not to be had now")
+		if !ct.Has(k) {
+			h.refuse(choose(ct.Options[k] == "", ct.Label, ct.Options[k]), "Not to be had now")
 			return
 		}
 		h.act(ct.Row, k)
@@ -774,6 +792,28 @@ func (h *HD) stepShown(r *row, n int) {
 	h.stepRow(r, n)
 }
 
+// drawRef draws reference i with its channel, or as it was stored.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-401, REQ-DSO-407
+func (h *HD) drawRef(i, k int) {
+	c := h.c
+	c.mu.Lock()
+	was := b2ic(c.refs[i].own)
+	c.mu.Unlock()
+	h.change(hdChange{name: join(hdRefNames[i], " drawn"), from: hdRefPlaces[was], to: hdRefPlaces[k], same: hdRefPlaces[k], run: func() error {
+		c.mu.Lock()
+		c.refs[i].own = k == 1
+		c.mu.Unlock()
+		return nil
+	}})
+}
+
+// storeRef stores reference i; one that is there is written over after a second
+// tap only, as a setup.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-401, REQ-DSO-417
+func (h *HD) storeRef(i int) {
+	h.change(hdChange{name: join("Reference ", hdRefNames[i]), from: "", to: "Stored", run: func() error { return h.c.storeRef(i) }})
+}
+
 // choice runs button k of a Choice.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
 func (h *HD) choice(ct *touchui.Control, k int) {
@@ -784,6 +824,9 @@ func (h *HD) choice(ct *touchui.Control, k int) {
 	switch ct.Row {
 	case hdWhichRef:
 		h.u.Reference = k
+		return
+	case hdRefDrawn:
+		h.drawRef(clampInt(h.u.Reference, 0, 1), k)
 		return
 	case hdReadChan:
 		h.u.Drawer = hdReadDrawers[k]
@@ -1034,6 +1077,16 @@ func (h *HD) act(row string, k int) {
 		h.zoomPush()
 	case "bus.auto_detect/detect":
 		h.detect()
+	case "cmp.store_a/store", "cmp.store_b/store":
+		i := b2ic(row == "cmp.store_b")
+		c.mu.Lock()
+		used := c.refs[i].has
+		c.mu.Unlock()
+		if used {
+			h.u.Say(HDOffer, join(hdRefNames[i], " is in use"), "Tap here to replace it", hdReplaceRef+itoa(i+1), c.now())
+			return
+		}
+		h.storeRef(i)
 	case "sys.default/default":
 		h.defaultSetup(func() error { return a.run(c) })
 	case hdRowBuild + "/build":

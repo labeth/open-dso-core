@@ -223,6 +223,11 @@ func (p *TouchPage) control(h *hdFill, ct *touchui.Control, slot int) uimodel.Dr
 		}
 	case touchui.Action, touchui.Remove:
 		x.Options = slices.Clone(ct.Options)
+		for k := range x.Options {
+			if !ct.Has(k) {
+				x.Options[k] = ""
+			}
+		}
 		if len(x.Options) == 0 { // one button: its words are the label
 			x.Options, x.Label = []string{ct.Label}, ""
 		}

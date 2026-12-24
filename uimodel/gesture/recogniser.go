@@ -376,6 +376,8 @@ func (g *Fingers) held(i int, out []Event) []Event {
 func (g *Fingers) lift(i int, targets []Target, out []Event) []Event {
 	f := &g.f[i]
 	switch {
+	case f.phase == strayed && f.area == Plot && g.count() == 1 && sideways(f.start, f.at):
+		out = append(out, g.one(Swipe, i))
 	case f.phase != pressed:
 		out = g.finish(i, out)
 	case g.now.Equal(f.landed) || !on(f, targets):
@@ -386,6 +388,14 @@ func (g *Fingers) lift(i int, targets []Target, out []Event) []Event {
 	f.phase, f.silent = up, false
 	g.lifted()
 	return out
+}
+
+// sideways reports a way across the plot that is meant: well beyond where a drag
+// starts, and more across than up or down.
+// TRLC-LINKS: REQ-DSO-405
+func sideways(from, to image.Point) bool {
+	dx, dy := max(to.X-from.X, from.X-to.X), max(to.Y-from.Y, from.Y-to.Y)
+	return dx >= 3*StartPx && dx > 2*dy
 }
 
 // lifted ends the block of three contacts when the last one has gone.

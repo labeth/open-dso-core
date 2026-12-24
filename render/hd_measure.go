@@ -47,7 +47,6 @@ func (d *HD) measurements() {
 		d.text(l.Min.X+hdListEdge, y, l.Dx()-2*hdListEdge, hdSans12B, d.c(hdFg), "Nothing is measured")
 		d.text(l.Min.X+hdListEdge, y+26, l.Dx()-2*hdListEdge, hdSans12, d.c(hdDim), "Add chooses what to measure.")
 	}
-	named := false // the first range says what its ends are
 	for n := max(first, 1); n <= len(m.Rows); n++ {
 		chosen, mark := n == m.Chosen, Color(0)
 		if chosen {
@@ -58,8 +57,7 @@ func (d *HD) measurements() {
 		}
 		if r, ground := d.listRow(n, chosen, mark); !r.Empty() {
 			d.measureRow(&m.Rows[n-1], r, ground)
-			if y := (r.Min.Y + r.Max.Y) / 2; !chosen && r.Max.X > hdMeasRange+hdMeasRangeW && d.rangeLine(&m.Rows[n-1], y) && !named {
-				named = true
+			if y := (r.Min.Y + r.Max.Y) / 2; !chosen && r.Max.X > hdMeasRange+hdMeasRangeW && d.rangeLine(&m.Rows[n-1], y) {
 				d.text(hdMeasRange, y+18, 60, hdSans10, d.c(hdDim), "Min")
 				d.right(hdMeasRange+hdMeasRangeW, y+18, 60, hdSans10, d.c(hdDim), "Max")
 			}

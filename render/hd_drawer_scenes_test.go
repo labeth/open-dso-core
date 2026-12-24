@@ -61,14 +61,14 @@ func hdGo(row, label string, set ...string) hdCtl {
 	return hdCtl{Row: row, Kind: touchui.Link, Label: label, Options: set, On: len(set)}
 }
 
-// hdMore is the page row to a page.
+// hdMore is the page row of the page before page, of two; of the second one when
+// page is 1.
 // TRLC-LINKS: REQ-DSO-401
 func hdMore(page int, what string) hdCtl {
-	c := hdCtl{Kind: touchui.More, Label: "More", On: page, Options: []string{what}}
 	if page == 1 {
-		c.Label = "Back"
+		return hdCtl{Kind: touchui.More, Label: "Page 2 of 2"}
 	}
-	return c
+	return hdCtl{Kind: touchui.More, Label: "Page 1 of 2", On: page, Options: []string{what}}
 }
 
 // hdOff is c greyed, with what it needs.
@@ -147,7 +147,7 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 			hdStep("Time/div", v.Time.Div, touchui.Horizontal), hdStep("Delay", v.Time.Delay, touchui.Horizontal),
 			hdDo("time.trig_pos", "Trigger at", "Centre", "Left"), zoom,
 			hdOff(hdStep("Zoom window at", hdValue("time.zoom_pos", 0, "%", 3), 0), "Needs Zoom on"),
-			hdOff(hdPick("time.roll", "Roll", 1, "Chunked", "Stream"), "This scope has no roll"),
+			hdOff(hdPick("time.roll", "Roll", 1, "Chunked", "Stream"), "No roll here"),
 		}
 	case "acquire/1":
 		return hdCtls{
@@ -207,7 +207,7 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 		return hdCtls{
 			hdDo("sys.default", "Default setup"),
 			hdPick("hd.setup", "", 1, "Setup 1", "Empty 2", "Empty 3", "Empty 4", "Empty 5", "Empty 6", "Empty 7", "Empty 8"),
-			hdDo("file.setup1", "Setup 1", "Replace", "Recall"), hdMore(2, "From Empty 9"),
+			hdDo("file.setup1", "Setup 1", "Replace", "Recall"), hdMore(2, "Setups 9 to 16"),
 		}
 	case "cursors/1":
 		on := 2

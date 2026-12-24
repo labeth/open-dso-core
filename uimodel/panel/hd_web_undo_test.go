@@ -215,7 +215,7 @@ func TestTouchPageBesideThePanel(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-418
 func TestTouchRollReason(t *testing.T) {
 	w := newWebRig(t)
-	if _, ct := w.find("time", "time.roll", ""); ct.Off != "This scope has no roll" {
+	if _, ct := w.find("time", "time.roll", ""); ct.Off != "No roll here" {
 		t.Errorf("%q", ct.Off)
 	}
 }

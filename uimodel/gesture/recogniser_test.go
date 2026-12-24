@@ -416,7 +416,7 @@ func TestMoreFingers(t *testing.T) {
 	t.Run("pair-too-late", func(t *testing.T) {
 		r := late(151)
 		r.t = t
-		r.want(Press, Press)
+		r.want(Press, Press, Swipe)
 	})
 	t.Run("pair-just-in-time", func(t *testing.T) {
 		for _, ms := range []int{0, 149, 150} {
@@ -1045,7 +1045,7 @@ func TestACableBrush(t *testing.T) {
 				r.down(0, r.at[0].X+20, r.at[0].Y+20)
 				r.lift(0)
 				for _, e := range r.got {
-					if e.Kind != Press && e.Kind != Cancel && e.Kind != Hold { // a slow one is a Hold, which changes no setting
+					if e.Kind != Press && e.Kind != Cancel && e.Kind != Hold && e.Kind != Swipe { // a slow one is a Hold; like a Swipe it changes no setting
 						t.Fatalf("%v in %d steps of %d ms: %+v", c, steps, gap, e)
 					}
 				}
@@ -1200,7 +1200,7 @@ func TestQuickTapsAreNotDouble(t *testing.T) {
 	r.slide(3, map[int]image.Point{0: way(60, 0)})
 	r.lift(0)
 	r.tap(0, 400, 200)
-	r.want(Press, Tap, Press, Press, Tap)
+	r.want(Press, Tap, Press, Swipe, Press, Tap)
 }
 
 // Numbers that are no slot, no targets at all and places off every target do
@@ -1277,7 +1277,7 @@ func TestNoAllocation(t *testing.T) {
 // name of a kind, for the messages of a failed test.
 // TRLC-LINKS: REQ-DSO-405
 func (k Kind) name() string {
-	names := [...]string{"Press", "Tap", "DoubleTap", "Hold", "DragStart", "Drag", "DragEnd", "PinchStart", "Pinch", "PinchEnd", "Cancel"}
+	names := [...]string{"Press", "Tap", "DoubleTap", "Hold", "DragStart", "Drag", "DragEnd", "PinchStart", "Pinch", "PinchEnd", "Cancel", "Swipe"}
 	if int(k) < len(names) {
 		return names[k]
 	}

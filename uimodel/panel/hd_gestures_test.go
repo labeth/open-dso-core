@@ -535,3 +535,29 @@ func TestHDWhatIsNoInput(t *testing.T) {
 		t.Errorf("%d steps", r.done())
 	}
 }
+
+// One finger across a plot that can be moved says that two move it; where one
+// view is all there is, a hand that brushes the plot says nothing.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-417
+func TestHDOneFingerSaysWhatMovesTheView(t *testing.T) {
+	r := newHDHand(t)
+	swipe := func() string {
+		r.later(5 * time.Second)
+		at := image.Pt(300, 420)
+		r.finger(0, at, true, true)
+		for i := range 8 {
+			r.finger(0, at.Add(image.Pt(20*i, 0)), true, false)
+		}
+		r.finger(0, at.Add(image.Pt(140, 0)), false, false)
+		return r.says()
+	}
+	if s := swipe(); strings.Contains(s, "Two fingers") {
+		t.Errorf("with the whole view a brush says %q", s)
+	}
+	r.h.setRow(rowByID[hdRowZoom], 10)
+	r.h.publish()
+	was := r.draw().Zoomed
+	if s := swipe(); !strings.HasPrefix(s, "Two fingers move the view") || r.v.Zoomed != was {
+		t.Errorf("zoomed it says %q", s)
+	}
+}

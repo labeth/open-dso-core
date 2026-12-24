@@ -4,6 +4,7 @@ package panel
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -257,3 +258,49 @@ func TestHDPulseLevelIsTheLevel(t *testing.T) {
 // hdZeroCode is the code of channel 1's zero.
 // TRLC-LINKS: REQ-DSO-403
 func hdZeroCode(r *hdHand) float64 { return 128 + 25*r.v.Channels[0].Ground }
+
+// A reference goes with its channel, so that its volts can be read off the same
+// ruler, or stays as it was stored, so that the channel can be set apart from
+// it; that is a step of its own. Storing over one asks first.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-401, REQ-DSO-407, REQ-DSO-417
+func TestHDAReferenceCanStayAsStored(t *testing.T) {
+	r := newHDHand(t)
+	line := func() *touchui.Line {
+		t.Helper()
+		r.h.publish()
+		r.draw()
+		for i := range r.v.Lines {
+			if r.v.Lines[i].Badge == "R1" {
+				return &r.v.Lines[i]
+			}
+		}
+		t.Fatal("no R1 on the plot")
+		return nil
+	}
+	r.open(hdDrawRef, 1)
+	r.h.act("cmp.store_a", 0)
+	was, zero := slices.Clone(line().Low), line().Ground
+	move := func() { r.turn("ch1vdiv", 1); r.turn("ch1pos", 3) }
+	move()
+	if now := line(); slices.Equal(now.Low, was) || now.Ground == zero {
+		t.Error("the reference did not go with its channel")
+	}
+	n := r.done()
+	r.h.choice(r.ctl(hdRefDrawn), 1)
+	if now := line(); !slices.Equal(now.Low, was) || now.Ground != zero || r.done() != n+1 {
+		t.Errorf("as stored it is elsewhere than when it was stored: zero %g, was %g; %d steps", now.Ground, zero, r.done()-n)
+	}
+	move()
+	if now := line(); !slices.Equal(now.Low, was) || now.Ground != zero {
+		t.Error("as stored it goes with its channel")
+	}
+	n = r.done()
+	r.h.act("cmp.store_a", 0)
+	if r.done() != n || !strings.HasPrefix(r.h.u.notice.lines[0], "R1 is in use") {
+		t.Errorf("storing over R1: %d steps, %q", r.done()-n, r.h.u.notice.lines[0])
+	}
+	r.h.offered(r.h.u.notice.act)
+	if r.done() != n+1 || !r.c.refs[0].own {
+		t.Errorf("the tap on the offer: %d steps, %q", r.done()-n, r.step())
+	}
+}

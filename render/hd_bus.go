@@ -64,6 +64,19 @@ func (d *HD) besidePacket(r image.Rectangle) {
 
 // ---- the lane ----
 
+// hdNoBytes is what a lane without a packet says: that there is none, or that
+// those there are have no error and only errors are shown.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-413
+func hdNoBytes(b *touchui.BusList) string {
+	if b.ErrorsOnly && b.Total > 0 {
+		if b.Total == 1 {
+			return "Errors only: none in the 1 packet"
+		}
+		return "Errors only: none in " + itoa(b.Total) + " packets"
+	}
+	return "Decoded bytes appear here"
+}
+
 // lane draws the packets in sight under their trace, byte by byte.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-413
 func (d *HD) lane() {
@@ -71,7 +84,7 @@ func (d *HD) lane() {
 	d.rect(l, d.c(hdDrawerBg))
 	mid := l.Min.Y + (hdCellTop+hdCellFoot)/2
 	if len(b.Rows) == 0 {
-		d.text(l.Min.X+24, d.middle(hdSans12, mid), l.Dx()-30, hdSans12, d.c(hdDim), "Decoded bytes appear here")
+		d.text(l.Min.X+24, d.middle(hdSans12, mid), l.Dx()-30, hdSans12, d.c(hdDim), hdNoBytes(b))
 		return
 	}
 	d.picked = [2]int{math.MaxInt, math.MaxInt}

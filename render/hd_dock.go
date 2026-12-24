@@ -4,6 +4,7 @@ package render
 
 import (
 	"image"
+	"strings"
 
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -139,15 +140,15 @@ func (d *HD) wideCell(ch int, r image.Rectangle) {
 	}
 	vline(d.sf, split, y+12, r.Max.Y-13, d.c(hdHair))
 	right, room := r.Max.X-5, r.Dx()-hdDockSplit-7
-	d.firstReading(&k.Readings[0], right, y, room)
+	d.firstReading(&k.Readings[0], k.Alarm(), right, y, room)
 	d.secondReading(&k.Readings[1], right, y+hdDockRow2, room)
 }
 
 // firstReading draws a channel's first reading, and below it a word where one
 // is needed: why there is no value, or what is measured when the unit alone
-// does not tell.
+// does not tell. The cell's alarm, which is that reason, is not said twice.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-410
-func (d *HD) firstReading(v *touchui.Value, right, y, room int) {
+func (d *HD) firstReading(v *touchui.Value, alarm string, right, y, room int) {
 	if v.ID == "" {
 		return
 	}
@@ -156,6 +157,9 @@ func (d *HD) firstReading(v *touchui.Value, right, y, room int) {
 	word := hdShortName(v.ID)
 	if v.Why != "" {
 		word = hdShortWhy(v.Why)
+	}
+	if alarm != "" && strings.EqualFold(word, alarm) {
+		return
 	}
 	if w := d.width(hdSans10, word); w > 0 && w-closer(len(word), w) <= room {
 		d.right(right, y+44, room, hdSans10, d.c(hdDim), word)
@@ -207,7 +211,11 @@ func (d *HD) narrowCell(ch int, r image.Rectangle) {
 		d.oneLine(x+hdDockScale, y+hdDockRow2-6, name, hdSans10, d.c(hdDim), hdShortName(first.ID))
 	}
 	if first.ID != "" {
-		l := d.look(hdNum18, d.inkOf(first))
+		f := hdNum18 // as many figures as the wide cell has, in smaller ones if need be: the cell decides, not the value
+		for f > hdNum14 && d.width(f, "−8.888")+hdUnitGap+d.width(hdSans10, "MHz") > room {
+			f--
+		}
+		l := d.look(f, d.inkOf(first))
 		d.valueRight(r.Max.X-right, y+hdDockRow2, room, &l, d.reading(first, room, &l))
 	}
 }

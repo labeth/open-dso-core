@@ -88,8 +88,7 @@ type hdPalette struct {
 	// errCtrl is err-text where it stands on ctrl, the chosen row's ground: the
 	// design has it for the dock and the drawer.
 	errCtrl Color
-	// under is a channel's colour as the line below its chosen button.
-	under [4]Color
+	wait    [2]Color // the run cell while it waits, and the ink on it
 	halo  uint32  // how much of a trace's colour its halo has, of 15
 	oldly float64 // the least contrast of an old trace to the plot
 	olds  [hdOlds][2]Color
@@ -162,7 +161,10 @@ func (p *hdPalette) take(skin int) {
 	p.c[hdErrText] = reads(p.c[hdErrText], p.c[hdFg], hdWordReads, dock, drawer, p.c[hdHead])
 	for ch := range hdTok(4) {
 		p.c[hdChText+ch] = reads(p.c[hdChText+ch], p.c[hdFg], hdWordReads, dock, drawer, p.c[hdHead], p.c[hdCtrl])
-		p.under[ch] = reads(p.c[hdCh+ch], p.c[hdChosenInk], hdLineReads, p.c[hdChosen])
+	}
+	p.wait = [2]Color{p.c[hdTrig], p.c[hdBadgeInk]}
+	if contrast(p.c[hdHead], RGB(255, 255, 255)) < hdLineReads { // by day the trigger's colour is as dark as what has stopped, and red
+		p.wait = [2]Color{hdWaitDay, reads(p.c[hdFg], RGB(0, 0, 0), hdWordReads, hdWaitDay)}
 	}
 	p.olds, p.oldly, p.halo = [hdOlds][2]Color{}, hdLineReads, 4
 	if design.Modes[design.Skins[min(max(skin, 0), len(design.Skins)-1)].Mode] == "High contrast" { // its traces are heavier
@@ -179,6 +181,9 @@ func (p *hdPalette) take(skin int) {
 		}
 	}
 }
+
+// hdWaitDay is the ground of the run cell while it waits, on a light head.
+var hdWaitDay = RGB(240, 176, 48)
 
 // hdChromeShare is how strong a line that only measures may be, of the weakest
 // trace's contrast to the plot.

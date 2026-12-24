@@ -143,11 +143,24 @@ func (r *hdHand) try(b *hdBench, what string, input func()) {
 	r.wayOut(name)
 }
 
-// hdChanges is hdDiff without the cursors' channel, which follows the selected
-// one: that is no setting.
+// hdChanges is hdDiff without what nobody set: the cursors' channel, which
+// follows the selected one, with their volts, which stay at their place, and the
+// first measurements, which the Measure workspace begins with.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
 func hdChanges(a, b *hdSettings) []string {
-	return slices.DeleteFunc(hdDiff(a, b), func(d string) bool { return strings.HasPrefix(d, ".Panel.CursorOf") })
+	d := hdDiff(a, b)
+	is := func(names ...string) func(d string) bool {
+		return func(d string) bool {
+			return slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(d, ".Panel."+n) })
+		}
+	}
+	if slices.ContainsFunc(d, is("CursorOf")) {
+		d = slices.DeleteFunc(d, is("CursorOf", "CursorV."))
+	}
+	if slices.ContainsFunc(d, is("Meas: [], ")) {
+		d = slices.DeleteFunc(d, is("Meas: ", "ShowMeas: false, true"))
+	}
+	return d
 }
 
 // wayOut checks that a few presses of Menu, and a few taps, lead back to the

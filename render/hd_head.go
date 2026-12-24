@@ -72,7 +72,7 @@ func (d *HD) runLook() (fill, ink, dim Color) {
 	case touchui.Stopped:
 		return d.c(hdFg), d.c(hdHead), d.c(hdHead)
 	case touchui.Waiting:
-		return d.c(hdTrig), d.c(hdBadgeInk), d.c(hdBadgeInk)
+		return d.pal.wait[0], d.pal.wait[1], d.pal.wait[1]
 	case touchui.Running, touchui.Busy:
 	}
 	return d.c(hdHead), d.c(hdFg), d.c(hdDim)
@@ -448,8 +448,12 @@ func (d *HD) notice() {
 	if r.Min.Y >= d.fr.Plot.Min.Y { // Focus has it on the plot
 		hdSeen("notice", r.Min.X, r.Min.Y, r.Dx(), r.Dy())
 	}
-	d.text(x, r.Min.Y+hdLine1, room, hdSans10B, ink, n.Line1)
-	d.text(x, r.Min.Y+hdLine2, room, hdSans10, ink, n.Line2)
+	if n.Line2 == "" {
+		d.text(x, d.middle(hdSans10B, (r.Min.Y+r.Max.Y)/2), room, hdSans10B, ink, n.Line1)
+	} else {
+		d.text(x, r.Min.Y+hdLine1, room, hdSans10B, ink, n.Line1)
+		d.text(x, r.Min.Y+hdLine2, room, hdSans10, ink, n.Line2)
+	}
 	rest := touchui.NoticeRest(&d.fr, n)
 	if rest.Empty() {
 		return

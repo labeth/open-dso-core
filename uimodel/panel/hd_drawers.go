@@ -46,6 +46,7 @@ const (
 	hdLock         = hdOwn + "lock"
 	hdSpanKeys     = hdOwn + "span"
 	hdWhichRef     = hdOwn + "reference"
+	hdRefDrawn     = hdOwn + "reference.drawn"
 	hdReadChan     = hdOwn + "channel"
 	hdRemoveMeas   = hdOwn + "measure.remove"
 	hdDrawTrigger  = "trigger"
@@ -352,7 +353,8 @@ var hdToolPlaces = []hdPlace{
 	hdRefPlace("cmp.show_b", 1, 3, "Show R2", hdKindAuto),
 	hdRefPlace("cmp.store_a", 0, 4, "R1", hdKindAuto),
 	hdRefPlace("cmp.store_b", 1, 4, "R2", hdKindAuto),
-	auto("cmp.clear_refs", hdDrawRef, 1, 5, "Clear R1 and R2").as(touchui.Remove, nil),
+	also(hdRefDrawn, hdDrawRef, 1, 5, "Scale and place", touchui.Choice, hdDrawnAt),
+	auto("cmp.clear_refs", hdDrawRef, 1, 6, "Clear R1 and R2").as(touchui.Remove, nil),
 
 	also(hdRowView, hdDrawXY, 1, 1, "X-Y", touchui.Action, hdXYElsewhere),
 	auto("view.xy_x", hdDrawXY, 1, 2, "Across"),
@@ -595,6 +597,7 @@ type hdOpts struct {
 	labels []string
 	vals   []int // the choices' values
 	dim    bool  // the only button, or every one, cannot be used
+	unfit  uint8 // the buttons that cannot be used now, a bit each
 	rel    bool  // the row's relevance, of the one row whose test allocates
 }
 
@@ -763,7 +766,7 @@ func hdButtons(s *sv, r *row) *hdOpts {
 	if len(o.labels) > 1 {
 		for i, a := range hdActs(s, r) {
 			if a.dim {
-				o.labels[i] = ""
+				o.unfit |= 1 << i
 			}
 		}
 	}
@@ -931,14 +934,8 @@ func (h *hdFill) pageRow(d *touchui.Drawer, pages []string) {
 	for n += b2ic(right); n < hdDrawerRows; n++ {
 		d.Rows = append(d.Rows, touchui.Control{Kind: touchui.Text})
 	}
-	ct := touchui.Control{Kind: touchui.More, Label: "More", On: d.Page + 1}
-	switch {
-	case d.Pages > 2: // it leads both ways, and ends at the ends
-		ct.Label = h.pageWord(d.Page, d.Pages)
-		ct.On %= d.Pages + 1
-	case d.Page == d.Pages:
-		ct.Label, ct.On = "Back", 1
-	}
+	// it leads both ways, and ends at the ends
+	ct := touchui.Control{Kind: touchui.More, Label: h.pageWord(d.Page, d.Pages), On: (d.Page + 1) % (d.Pages + 1)}
 	if pages != nil && ct.On > 0 {
 		ct.Options = pages[ct.On-1 : ct.On]
 	}
@@ -978,8 +975,8 @@ func (h *hdFill) list(d *touchui.Drawer, r *row) {
 		c.nextAt, c.next[0] = at, ""
 		if to < len(o.labels) {
 			c.next[0], _, _ = strings.Cut(o.labels[to], " (")
-			if utf8.RuneCountInString(c.next[0]) <= 8 {
-				c.next[0] = join("From ", c.next[0])
+			if utf8.RuneCountInString(c.next[0]) <= 11 {
+				c.next[0] = join("Next: ", c.next[0])
 			}
 		}
 	}
@@ -1032,10 +1029,17 @@ func (h *hdFill) setups(d *touchui.Drawer) {
 	d.Rows = append(d.Rows, h.control(hdAt[hdDrawSetups][0][0]), names, keys)
 	h.pageRow(d, nil)
 	if ct := &d.Rows[len(d.Rows)-1]; to < setupSlots {
-		c.next[0], c.nextAt = c.setups[to], hdNextPage{}
-		ct.Options = c.next[:]
+		ct.Options = hdSetupRanges[d.Page : d.Page+1]
 	}
 }
+
+// hdSetupRanges are the setups on each page of their drawer: "9 to 16".
+var hdSetupRanges = func() (out []string) {
+	for from := 1; from <= setupSlots; from += hdSetupsPage {
+		out = append(out, "Setups "+itoa(from)+" to "+itoa(min(from+hdSetupsPage-1, setupSlots)))
+	}
+	return out
+}()
 
 // The setups' rows, their names, and what the key of an empty one says.
 var hdSetupIDs, hdSetupNames, hdSetupSaves = func() (id, name, save [setupSlots + 1]string) {
@@ -1097,7 +1101,7 @@ func (h *hdFill) look(ct *touchui.Control, r *row) {
 		case len(o.labels) == 1:
 			ct.Label = o.labels[0]
 		default:
-			ct.Options = o.labels
+			ct.Options, ct.Unfit = o.labels, o.unfit
 		}
 		if o.dim {
 			ct.Off = hdDimWhy[r.id]
@@ -1241,7 +1245,7 @@ func (h *hdFill) whyOff(r *row) string {
 	if r.id == "time.roll" {
 		from := s.hw.RollMinTdivS()
 		if !(from > 0) || math.IsInf(from, 1) {
-			return "This scope has no roll"
+			return "No roll here"
 		}
 		return join("Roll needs ", qty(from, hdUnitS, hdDigitsSet), "/div or slower")
 	}
@@ -1342,6 +1346,23 @@ var hdRefNames = []string{"R1", "R2"}
 // TRLC-LINKS: REQ-DSO-412
 func hdWhich(h *hdFill, ct *touchui.Control) {
 	ct.Options, ct.On = hdRefNames, clampInt(h.u.Reference, 0, 1)+1
+}
+
+// hdRefPlaces are where a reference is drawn: with its channel, so that its
+// volts can be read off the same ruler, or as it was stored, so that the channel
+// can be moved and scaled apart from it.
+var hdRefPlaces = []string{"With channel", "As stored"}
+
+// hdDrawnAt is the choice between them.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-401, REQ-DSO-412
+func hdDrawnAt(h *hdFill, ct *touchui.Control) {
+	i := clampInt(h.u.Reference, 0, 1)
+	if !h.s.refHas[i] {
+		ct.Off = join(hdRefNames[i], " is empty")
+	}
+	h.c.mu.Lock()
+	ct.Options, ct.On = hdRefPlaces, 1+b2ic(h.c.refs[i].own)
+	h.c.mu.Unlock()
 }
 
 // hdRefInfo says what the reference holds.

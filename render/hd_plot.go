@@ -77,7 +77,20 @@ func (d *HD) plot(f *sample.Frame, since time.Duration) {
 	d.marks(&on)
 	d.dragged(&on)
 	d.cutMark(&on)
+	d.noMask(&on, r)
 	d.firstRun(&on, r)
+}
+
+// noMask says on the plot of the Mask workspace that nothing is tested, and
+// what makes a mask.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func (d *HD) noMask(on *hdPen, r image.Rectangle) {
+	if d.v.State.Workspace != touchui.Mask || d.v.Mask.Phase != touchui.MaskNone || d.v.FirstRun {
+		return
+	}
+	x, y, room := (r.Min.X+r.Max.X)/2, r.Max.Y-88, r.Dx()-60
+	on.mid(x, y, room, hdSans14B, d.c(hdFg), "No mask: nothing is tested")
+	on.mid(x, y+22, room, hdSans12, d.c(hdDim), "Build new makes one from the trace on the screen")
 }
 
 // grid draws the graticule in r, crosses and dots: it measures and does not
@@ -457,6 +470,9 @@ func (d *HD) levelRuler(on *hdPen, r image.Rectangle) {
 		if i == len(l)-1 {
 			b = append(append(append(b, ' '), hdPrefixes[exp+hdOne]...), hdVolt...)
 		}
+		if i == len(l)-1 { // the one with the unit is read, whatever runs behind it
+			d.rect(image.Rect(r.Min.X+7, g.y-9, r.Min.X+min(11+d.width(hdRulerFace, bstr(b)), hdRungW), g.y+9), d.c(hdPlotBg))
+		}
 		on.text(r.Min.X+9, on.middle(hdRulerFace, g.y), hdRungW-9, hdRulerFace, d.chc(hdChAxis, ch), bstr(b))
 	}
 }
@@ -593,6 +609,7 @@ func (d *HD) timeRuler(on *hdPen) {
 	if d.levelAt() > p.Max.Y-hdRulerH-hdLevelW/2 { // the level's tag stands there
 		right = d.levelX() - 4
 	}
+	d.rect(image.Rect(right-w-3, p.Max.Y-hdRulerH, right+3, p.Max.Y), d.c(hdPlotBg)) // no trace runs through it
 	on.right(right, y, w, hdSans10, ink, bstr(b))
 	end := right - w - 8
 	perPx := s.step / d.fr.DivPx

@@ -675,8 +675,12 @@ func (h *hdFill) refPoints(slot, ch int, r *refWave) []float32 {
 	if s.cpl[ch] != dsp.CoupleDC {
 		off = 0
 	}
+	vdiv, probe := s.vert[ch].vdiv, s.probe[ch]
+	if r.own {
+		vdiv, off, probe = r.vdiv[ch], r.off[ch], r.probe[ch]
+	}
 	k := hdRefKey{
-		gen: r.gen, vdiv: s.vert[ch].vdiv, off: off, probe: s.probe[ch], zoom: max(s.vert[ch].zoom, 1),
+		gen: r.gen, vdiv: vdiv, off: off, probe: probe, zoom: max(s.vert[ch].zoom, 1),
 		refVdiv: r.vdiv[ch], refOff: r.off[ch], refP: r.probe[ch], rcpd: cpd, inv: s.hasInv && s.inv[ch],
 	}
 	if l.made && l.key == k && len(l.pts) == len(r.cs[ch]) {

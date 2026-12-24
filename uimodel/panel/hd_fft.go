@@ -325,7 +325,11 @@ func (h *hdFill) extraMarker(x *touchui.Extra) {
 		if u.specRefSet {
 			at, level := specLevel(a, u.specRef)
 			x.Badge, x.Title = "Δ", join(choose(x.Badge == "M", "Marker", x.Badge), " ", hdMinus, " R") // a difference, not the peak's own
-			x.Values[0] = touchui.Labelled{Value: h.analysed("fft.difference", f-at, hdUnitHz, hdDigits, "")}
+			together := ""
+			if f == at { // nothing but the other one's name is seen where they stand together
+				together = "R is here: drag one"
+			}
+			x.Values[0] = touchui.Labelled{Value: h.analysed("fft.difference", choose(f == at, math.NaN(), f-at), hdUnitHz, hdDigits, together)}
 			x.Values[1] = touchui.Labelled{Label: "Level", Value: h.analysed("fft.difference.level", db-level, hdUnitDB, hdDigits, "")}
 			return
 		}

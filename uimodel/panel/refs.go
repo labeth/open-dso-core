@@ -35,6 +35,7 @@ type refWave struct {
 	cpd       [maxChans]float64 // each channel's codes a division then (0: defaultCodesPerDiv)
 	has       bool
 	show      bool
+	own       bool     // drawn at the scale and place it was stored at, not at its channel's (the touch layout)
 	setup     cmpSetup // the setup it was stored at, for AUTO in COMPARE
 	gen       uint64   // names this store (a web page reloads the slot when it changes)
 	at        time.Time
@@ -143,6 +144,7 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 	c.mu.Lock()
 	c.refGen++
 	r.gen = c.refGen
+	r.own = c.refs[slot].own
 	c.refs[slot] = r
 	c.mu.Unlock()
 	return true

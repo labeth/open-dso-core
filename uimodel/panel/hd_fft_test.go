@@ -130,7 +130,7 @@ func TestHDSecondMarker(t *testing.T) {
 	if a == nil || b == nil || a.Value.V != b.Value.V {
 		t.Fatalf("markers %+v, %+v", a, b)
 	}
-	if x := r.v.Extra; x.Badge != "Δ" || !strings.HasSuffix(x.Title, " − R") || x.Values[0].Value.V != 0 || x.Values[1].Value.V != 0 {
+	if x := r.v.Extra; x.Badge != "Δ" || !strings.HasSuffix(x.Title, " − R") || x.Values[0].Value.Why == "" || x.Values[1].Value.V != 0 {
 		t.Errorf("both at one place: %+v", x)
 	}
 	r.drag(touchui.GripMarker, image.Pt(80, 0), image.Pt(200, 0))

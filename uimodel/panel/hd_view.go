@@ -781,11 +781,20 @@ func (h *hdFill) lines() {
 				continue
 			}
 			v.Lines = append(v.Lines, touchui.Line{
-				ID: hdRefIDs[i], Badge: badge, Colour: hdRefColours[i], Dashed: true, Ground: h.ground(ch), Window: span, Low: h.refPoints(i, ch, r),
+				ID: hdRefIDs[i], Badge: badge, Colour: hdRefColours[i], Dashed: true, Ground: h.refGround(ch, r), Window: span, Low: h.refPoints(i, ch, r),
 			})
 			badge = "" // one tag a reference, at its first channel's zero
 		}
 	}
+}
+
+// refGround is where channel ch's zero of reference r stands.
+// TRLC-LINKS: REQ-DSO-403
+func (h *hdFill) refGround(ch int, r *refWave) float64 {
+	if r.own && r.vdiv[ch] > 0 {
+		return r.off[ch] / r.vdiv[ch]
+	}
+	return h.ground(ch)
 }
 
 // The cursors' marks and rows.
@@ -972,7 +981,7 @@ func (h *hdFill) extraRef(x *touchui.Extra, i int) {
 	}
 	stored := r.vdiv[first] * max(r.probe[first], 1)
 	drawn := stored
-	if h.s.chDisp[first] {
+	if h.s.chDisp[first] && !r.own {
 		drawn = h.s.vdivTip(first)
 	}
 	if math.Abs(drawn-stored) > 1e-6*stored {

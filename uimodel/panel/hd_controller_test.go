@@ -6,6 +6,7 @@ import (
 	"image"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func TestHDKeysOpenWhatTheyName(t *testing.T) {
 			t.Errorf("%s opens workspace %d", k, r.v.State.Workspace)
 		}
 	}
-	if r.done() != 1 { // Measure's first measurements
+	if r.done() != 0 { // Measure's first measurements are nobody's
 		t.Errorf("%d steps", r.done())
 	}
 }
@@ -162,7 +163,7 @@ func TestHDChannelOffSaysWhatStopped(t *testing.T) {
 	r.h.change(hdChange{name: "CH1", row: rowByID["ch1.on"], run: func() error { return r.c.setChanShown(0, false) }})
 	r.later(0)
 	n := &r.v.Notice
-	if n.Line1 != "CH1 off" || n.Line2 != "Bus decode off" {
+	if n.Line1 != "CH1 off" || n.Line2 != "Trigger on CH2, decode off" {
 		t.Errorf("notice %q, %q, %q", n.Line1, n.Line2, n.More)
 	}
 	r.c.mu.Lock()
@@ -313,5 +314,23 @@ func TestHDInputAllocatesNothing(t *testing.T) {
 		r.report(0, at.Add(image.Pt(0, -20)), true, false)
 	}); a > 0 {
 		t.Errorf("a grip that is held still allocates %g times", a)
+	}
+}
+
+// Opening Measure is no change of a setting: Undo has nothing to take back. And
+// a push of Adjust says what a turn of it says.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-407, REQ-DSO-408, REQ-DSO-417
+func TestHDWhatNobodySetIsNoStep(t *testing.T) {
+	r := newHDHand(t)
+	r.turn("adjust", 1)
+	turn := r.says()
+	r.later(time.Second)
+	r.key("adjust")
+	if push := r.says(); turn != push || !strings.HasPrefix(push, "Adjust turns nothing here") {
+		t.Errorf("a turn says %q, a push %q", turn, push)
+	}
+	r.key("f4")
+	if r.done() != 0 || len(r.c.meas) == 0 {
+		t.Errorf("Measure opened: %d steps, %q, %d measurements", r.done(), r.step(), len(r.c.meas))
 	}
 }

@@ -195,8 +195,15 @@ type Control struct {
 	Knob    Knob
 	Off     string // why it cannot be used now; "": it can
 	Half    bool
-	Typed   bool // a tap on the value opens the keypad
-	Px      int  // its height, 0: DrawerRowH a row
+	Typed   bool  // a tap on the value opens the keypad
+	Px      int   // its height, 0: DrawerRowH a row
+	Unfit   uint8 // a bit a button: it cannot be had now, and stays in its place with its name
+}
+
+// Has reports whether button k can be had now: it has a name, and is not unfit.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func (c *Control) Has(k int) bool {
+	return k >= len(c.Options) || c.Options[k] != "" && c.Unfit>>k&1 == 0
 }
 
 // longName is how many letters the longest of four names beside each other can

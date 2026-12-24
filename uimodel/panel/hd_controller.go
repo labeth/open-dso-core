@@ -776,7 +776,11 @@ func (h *HD) runKey() {
 	} else {
 		_ = c.setRun(b2ic(!run)) // cannot fail
 	}
-	h.say(HDChange, choose(run, hdRunning, "Stopped"), choose(run, "", "The record is held"))
+	if !run { // the run cell says it, in the brightest place of the screen
+		h.u.notice = hdNotice{}
+		return
+	}
+	h.say(HDChange, hdRunning, "")
 }
 
 // levelMiddle is "Level 50 %".
@@ -1221,7 +1225,8 @@ func (h *HD) toggle(id string) {
 }
 
 // enter goes to a workspace, with its own drawer if that was open there. A
-// Measure without a measurement gets the first ones, which is a step.
+// Measure without a measurement gets the first ones, which is no step: nobody
+// set them.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
 func (h *HD) enter(ws touchui.Workspace) {
 	c := h.c
@@ -1234,7 +1239,7 @@ func (h *HD) enter(ws touchui.Workspace) {
 	}
 	c.syncStreamView()
 	if ws == touchui.Measure && !h.sweeps() {
-		h.change(hdChange{name: "Measurements", quiet: true, from: "None", to: "The usual ones", run: func() error { c.seedMeas(); return nil }})
+		c.seedMeas()
 	}
 	h.way, h.u.Near = h.way[:0], hdNear{}
 	h.u.Drawer = ""

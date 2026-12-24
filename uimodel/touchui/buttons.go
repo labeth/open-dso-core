@@ -94,8 +94,8 @@ func KeyAt(b image.Rectangle, ct *Control) (box, touch image.Rectangle) {
 	return box, touch
 }
 
-// PageKeys are the parts of a drawer's page row: back, there from the third page
-// on (Drawer.Pages), and the rest, which goes on.
+// PageKeys are the parts of a drawer's page row: back, and the rest, which goes
+// on; both are there from two pages on (Drawer.Pages).
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
 func PageKeys(b image.Rectangle, pages int) (back, on image.Rectangle) {
 	if pages < leastBack {
@@ -107,9 +107,8 @@ func PageKeys(b image.Rectangle, pages int) (back, on image.Rectangle) {
 	return back, on
 }
 
-// leastBack is how many pages a drawer has whose page row leads back as well: of
-// two the other one is both the next and the one before.
-const leastBack = 3
+// leastBack is how many pages a drawer has whose page row leads back as well.
+const leastBack = 2
 
 // b2i is 1 for true.
 // TRLC-LINKS: REQ-DSO-401

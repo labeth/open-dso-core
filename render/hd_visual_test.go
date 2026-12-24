@@ -336,3 +336,56 @@ func TestHDMaskKeepsItsFailures(t *testing.T) {
 		}
 	}
 }
+
+// Every text of a drawer is in one typeface, also a long reason, and a
+// stepper's name stands where it does when the stepper can be used.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410, REQ-DSO-412
+func TestHDReasonsKeepTheTypeface(t *testing.T) {
+	at := map[string]int{}
+	for _, off := range []string{"", "Needs Zoom on", "The bus is the source"} {
+		v, f := buck(open("time", "Time and delay", "chosen", 1, 2), func(v *touchui.View) {
+			v.Drawer.Rows = hdCtls{hdOff(hdStep("Zoom window at", hdValue("time.zoom_pan", 0, "s", 3), 0), off)}
+		})
+		p := hdSee(v, f, hal.XRGB8888)
+		for _, r := range p.runs {
+			if r.S == "Zoom window at" {
+				x := (r.Ink.Min.X + r.Ink.Max.X) / 2
+				if was, ok := at[r.S]; ok && max(x-was, was-x) > 12 { // the knob's mark stands before the name
+					t.Errorf("%q: the name moved from %d to %d", off, was, x)
+				}
+				at[r.S] = x
+			}
+		}
+		if len(at) != 1 {
+			t.Fatalf("%q: no name", off)
+		}
+	}
+}
+
+// The day's Waiting is light, so that it is neither Stopped nor an error.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-409
+func TestHDWaitingByDayIsNoError(t *testing.T) {
+	for i := range design.Skins {
+		if design.Modes[design.Skins[i].Mode] != "Day" {
+			continue
+		}
+		v, f := buck(func(v *touchui.View) { v.Skin, v.Run = i, touchui.Run{State: touchui.Waiting, Note: "x"} })
+		p := hdSee(v, f, hal.XRGB8888)
+		c := p.fr.HeadCells[touchui.HeadRun]
+		if d := render.HDContrast(p.sf.At(c.Max.X-3, c.Min.Y+3), render.RGB(0, 0, 0)); d < 9 {
+			t.Errorf("%s: the ground of Waiting has contrast %.1f to black", design.Skins[i].Name, d)
+		}
+	}
+}
+
+// The plot of a Mask workspace without a mask says so; with one it does not.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func TestHDNoMaskIsSaid(t *testing.T) {
+	for phase, want := range map[touchui.MaskPhase]bool{touchui.MaskNone: true, touchui.MaskTesting: false} {
+		v, f := buck(hdOnly(0), hdMask(phase, 0, 0))
+		p := hdSee(v, f, hal.XRGB8888)
+		if got := slices.ContainsFunc(p.runs, func(r render.HDTextRun) bool { return r.S == "No mask: nothing is tested" }); got != want {
+			t.Errorf("phase %d: said %v", phase, got)
+		}
+	}
+}

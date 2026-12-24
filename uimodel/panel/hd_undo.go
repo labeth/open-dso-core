@@ -498,7 +498,7 @@ func (h *HD) ends(x *hdChange, at string) {
 	name := x.name
 	a, b := join(name, " stops at ", at), "The range ends there"
 	if x.row != nil && x.row.id == hdRowTrigPos { // five divisions, however long the record is
-		b = "Zoom or a longer time/div"
+		b = "Zoom shows all the record"
 	}
 	if utf8.RuneCountInString(a) > hdNoticeChars {
 		a, b = name, join("The range ends at ", at)

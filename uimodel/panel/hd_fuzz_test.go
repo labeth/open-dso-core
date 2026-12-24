@@ -135,7 +135,7 @@ func (r *hdHand) random(seed uint64, n int) {
 		}
 		r.draw()
 		now := r.h.settings()
-		if d := hdDiff(last, now); len(d) > 0 && r.h.steps == count && r.h.drag.id == "" && (began == nil || !hdSame(began, now)) {
+		if d := hdChanges(last, now); len(d) > 0 && r.h.steps == count && r.h.drag.id == "" && (began == nil || !hdSame(began, now)) {
 			fail("changed without a step: %v", d)
 		}
 		if d, _ := r.h.hist.Steps(); r.h.steps != count && len(d) > 0 {
@@ -154,7 +154,7 @@ func (r *hdHand) random(seed uint64, n int) {
 			fail("Undo of %q says that not all came back", step)
 		}
 		r.h.redo(1)
-		if d := hdDiff(now, r.h.settings()); len(d) > 0 {
+		if d := hdChanges(now, r.h.settings()); len(d) > 0 {
 			fail("Undo and Redo of %q: %v", step, d)
 		}
 		last, count = r.h.settings(), r.h.steps

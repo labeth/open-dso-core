@@ -289,15 +289,9 @@ func checkDrawer(t *testing.T, d *touchui.Drawer, found map[string]bool) {
 		at := fmt.Sprintf("%s page %d row %d %s %q", d.ID, d.Page, i, ct.Row, ct.Label)
 		found[ct.Row] = true
 		if ct.Kind == touchui.More {
-			last, want := d.Page == d.Pages, "More"
-			switch {
-			case d.Pages > 2: // it leads both ways and has a number
-				want = fmt.Sprintf("Page %d of %d", d.Page, d.Pages)
-			case last:
-				want = "Back"
-			}
-			if on := ct.On; i != len(d.Rows)-1 || on != d.Page%d.Pages+1 && (on != 0 || !last || d.Pages <= 2) {
-				t.Errorf("%s: goes to %d", at, on)
+			want := fmt.Sprintf("Page %d of %d", d.Page, d.Pages)
+			if i != len(d.Rows)-1 || ct.On != (d.Page+1)%(d.Pages+1) {
+				t.Errorf("%s: goes to %d", at, ct.On)
 			}
 			if ct.Label != want {
 				t.Errorf("%s: it says %q, want %q", at, ct.Label, want)
