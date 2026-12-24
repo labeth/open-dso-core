@@ -804,7 +804,6 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 		return s, err
 	}
 	c.plan = plan
-	s.ETS = s.ETS && plan.ETSFactor > 1 // the plan says whether the board samples in equivalent time
 	err = c.programTrigger(s)
 	note := hiddenUse(s)
 	if rn, ok := c.b.Acquirer().(hal.RateNoter); ok && note == "" {

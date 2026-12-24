@@ -121,7 +121,7 @@ func (p planner) Plan(r hal.Request) (hal.Plan, error) {
 	if r.Depth > 0 {
 		depth, screens = min(r.Depth, prof.MaxDepth), 1
 	}
-	plan := hal.Plan{Request: r, Mode: r.Mode, ETSFactor: 1, Segments: 1, AcqDecim: 1, SampleS: 1 / rate}
+	plan := hal.Plan{Request: r, Mode: r.Mode, Segments: 1, AcqDecim: 1, SampleS: 1 / rate}
 	full := span * rate
 	if full <= float64(depth) {
 		plan.WinSamples = max(int(math.Round(full)), 2)

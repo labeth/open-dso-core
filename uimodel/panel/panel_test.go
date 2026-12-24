@@ -233,12 +233,6 @@ func (f *fakeEng) SetEresLen(l int) {
 }
 
 // TRLC-LINKS: REQ-DSO-135
-func (f *fakeEng) SetETS(on bool) {
-	f.record("ets", b2i(on), 0)
-	f.set(func(st *instrument.Stats) { st.ETS = on })
-}
-
-// TRLC-LINKS: REQ-DSO-135
 func (f *fakeEng) SetMemDepth(n int) int {
 	f.record("memdepth", n, 0)
 	f.statMu.Lock()

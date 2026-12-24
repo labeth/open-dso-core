@@ -72,12 +72,11 @@ type Stats struct {
 	HoldoffS        float64  `json:"holdoff_s"`              // trigger holdoff (0 = off)
 	Seq             uint64   `json:"seq"`
 	MmapDrain       bool     `json:"mmap_drain"` // the fast (EDMA) BURST drain is active; json name kept for the UI
-	ETS             bool     `json:"ets"`
-	BandKind        string   `json:"band"`      // native-fast | decimated | envelope | roll
-	HaltMode        string   `json:"halt_mode"` // capture-halt | latch-no-halt
-	TrigType        int      `json:"trig_type"` // 0=edge 1=pulse 2=slope 3=video
-	TrigQual        TrigQual `json:"trig_qual"` // the pulse/slope qualifier parameters in effect
-	AcqMode         int      `json:"acq_mode"`  // 0=normal 1=average 2=eres 3=peak
+	BandKind        string   `json:"band"`       // native-fast | decimated | envelope | roll
+	HaltMode        string   `json:"halt_mode"`  // capture-halt | latch-no-halt
+	TrigType        int      `json:"trig_type"`  // 0=edge 1=pulse 2=slope 3=video
+	TrigQual        TrigQual `json:"trig_qual"`  // the pulse/slope qualifier parameters in effect
+	AcqMode         int      `json:"acq_mode"`   // 0=normal 1=average 2=eres 3=peak
 	AvgCount        int      `json:"avg_count"`
 	PrecisionRateHz float64  `json:"precision_rate_hz"`
 	EresLen         int      `json:"eres_len"`

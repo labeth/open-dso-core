@@ -20,9 +20,6 @@ type Request struct {
 	PretrigRoom int
 	Segments    int // 0 or 1: one record
 	Need        []Feature
-	// ETS asks for equivalent-time sampling where the board has it; the
-	// plan's ETSFactor says whether it does (1: real time).
-	ETS bool
 	// ScreenSamples, when not 0, is all a reader of the record reads: about
 	// that many samples a screen (a bus search's quick look). A board whose
 	// record is deeper than that may record fewer, decimated further, so
@@ -66,7 +63,6 @@ type Plan struct {
 	Depth      int        // acquired samples per channel
 	AcqDecim   int        // hardware decimation before storage; 1 = full rate
 	Pick       bool       // decimate by picking one sample per bucket, not by filtering
-	ETSFactor  int        // equivalent-time interleave; 1 = real time
 	Segments   int
 	WinSamples int // acquired samples spanning the screen's divisions
 	// IndexStep is the samples between the places this plan's trigger index

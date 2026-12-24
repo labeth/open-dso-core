@@ -92,7 +92,7 @@ func wantStats(s *State) Stats {
 		TdivS: s.TimeDivS, DisplayedS: s.TimeDivS, TrigPosFrac: posFrac(*s),
 		TrigRising: s.Trigger.Slope() != hal.Falling, TrigSource: s.Trigger.Source().Index,
 		TrigType: int(s.Trigger.running()), TrigQual: s.Qual, HoldoffS: s.Trigger.Active().HoldoffS,
-		AvgCount: s.Averages, EresLen: s.EresLen, ETS: s.ETS, MemDepth: s.Depth,
+		AvgCount: s.Averages, EresLen: s.EresLen, MemDepth: s.Depth,
 		AcqMode: acqModeNumber(*s), PrecisionRateHz: s.PrecisionRateHz,
 		SerialMode: s.SerialMode, SerialSet: len(s.Serial.Bytes) > 0 || len(s.Serial.Pattern) > 0,
 		ZoneMode: s.ZoneMode, ZoneCount: len(s.Zones),
@@ -432,7 +432,3 @@ func (m *Model) SetAvgCount(n int) { m.set(func(s *State) { s.Averages = ClampAv
 // SetEresLen sets the high-resolution filter's length.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-012
 func (m *Model) SetEresLen(l int) { m.set(func(s *State) { s.EresLen = ClampEresLen(l) }) }
-
-// SetETS switches equivalent-time sampling.
-// TRLC-LINKS: REQ-DSO-008, REQ-DSO-012
-func (m *Model) SetETS(on bool) { m.set(func(s *State) { s.ETS = on }) }

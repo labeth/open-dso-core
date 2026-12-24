@@ -374,7 +374,7 @@ func (p planner) Plan(r hal.Request) (hal.Plan, error) {
 	}
 	return hal.Plan{
 		Request: r, Mode: r.Mode, Content: prof.Content,
-		SampleS: sampleS, Depth: depth, AcqDecim: 1, ETSFactor: 1, Segments: 1, WinSamples: win,
+		SampleS: sampleS, Depth: depth, AcqDecim: 1, Segments: 1, WinSamples: win,
 	}, nil
 }
 

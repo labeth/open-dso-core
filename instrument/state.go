@@ -38,7 +38,6 @@ type State struct {
 	// rate is kept whatever the mode, as the user set it (0: the board's).
 	Precision       bool
 	PrecisionRateHz float64
-	ETS             bool
 	Trigger         Trigger
 	// LevelSet says the trigger level was set: until then a board may keep
 	// the level it powered up with (the SDS1000CML+'s boot comparator),
@@ -93,7 +92,7 @@ func (s State) Equal(o State) bool {
 	}
 	return s.TimeDivS == o.TimeDivS && s.DelayS == o.DelayS && s.Depth == o.Depth && s.Mode == o.Mode &&
 		s.Averages == o.Averages && s.EresLen == o.EresLen && s.Precision == o.Precision &&
-		s.PrecisionRateHz == o.PrecisionRateHz && s.ETS == o.ETS &&
+		s.PrecisionRateHz == o.PrecisionRateHz &&
 		s.Trigger.Equal(o.Trigger) && s.LevelSet == o.LevelSet && s.Qual == o.Qual && s.Sweep == o.Sweep && s.Single == o.Single && s.Running == o.Running &&
 		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones)
 }
@@ -119,7 +118,7 @@ func (s State) Request() hal.Request {
 			on = append(on, c)
 		}
 	}
-	return hal.Request{Channels: on, TimePerDivS: s.TimeDivS, DelayS: s.DelayS, Depth: s.Depth, Mode: s.Mode, ETS: s.ETS}
+	return hal.Request{Channels: on, TimePerDivS: s.TimeDivS, DelayS: s.DelayS, Depth: s.Depth, Mode: s.Mode}
 }
 
 // Sampled reports whether channel ch is sampled in state s: it is on, or a

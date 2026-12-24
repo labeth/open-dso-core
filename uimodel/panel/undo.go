@@ -225,7 +225,6 @@ func (c *Controller) restoreState(u *savedState) {
 	if streaming {
 		c.leaveStream()
 	}
-	c.eng.SetETS(u.st.ETS)
 	if e, ok := c.eng.(interface{ SetZoneMode(int) }); ok {
 		e.SetZoneMode(u.st.ZoneMode)
 	}

@@ -284,18 +284,3 @@ func TestHALConverterCheck(t *testing.T) {
 	n := len(c.waitFor(t, 1))
 	c.waitFor(t, n+2) // the captures go on after the recovery
 }
-
-// Equivalent-time sampling is what the plan says: a board that samples in
-// real time snaps it off.
-// TRLC-LINKS: REQ-DSO-019, REQ-DSO-010
-func TestHALETSIsThePlans(t *testing.T) {
-	b := newImageBoard()
-	inst := instrument.New(instrument.State{
-		Channels: []hal.Channel{{On: true, VoltsDiv: 1}, {VoltsDiv: 1}}, TimeDivS: 1e-6, Running: true, Sweep: hal.Auto,
-	}, nil)
-	c := startLoop(b, inst)
-	defer c.stop()
-	c.waitFor(t, 1)
-	inst.SetETS(true)
-	waitUntil(t, "ETS snapped off", func() bool { _, g := inst.Wanted(); return !inst.State().ETS && g > 1 })
-}

@@ -40,7 +40,6 @@ type Controls interface {
 	SetAcqMode(m int) // 0 normal, 1 average, 2 ERES, 3 peak, 4 precision
 	SetAvgCount(n int)
 	SetEresLen(l int)
-	SetETS(on bool)
 }
 
 // Timebase is a timebase step as the scope resolved it: its seconds a

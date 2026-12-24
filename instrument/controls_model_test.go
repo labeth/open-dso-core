@@ -116,7 +116,6 @@ func TestModelControls(t *testing.T) {
 	m.SetAcqMode(1)
 	m.SetAvgCount(64)
 	m.SetEresLen(3)
-	m.SetETS(true)
 	if got := m.SetHoldoff(-1); got != 0 {
 		t.Fatalf("a negative holdoff: %g", got)
 	}
@@ -124,7 +123,7 @@ func TestModelControls(t *testing.T) {
 	st := m.Snapshot()
 	if st.TdivS != 2e-6 || st.TrigPosFrac < .2499 || st.TrigPosFrac > .2501 || st.TrigSource != 1 || st.TrigRising ||
 		st.TrigType != 2 || math.Abs(st.TrigQual.SlopeHi-.8) > 1e-12 || st.AcqMode != 1 || st.AvgCount != 64 || st.EresLen != 3 ||
-		!st.ETS || st.MemDepth != 10000 {
+		st.MemDepth != 10000 {
 		t.Fatalf("snapshot %+v", st)
 	}
 }
