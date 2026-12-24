@@ -1198,18 +1198,11 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 	// three). The full rate's find replaces it; with none there it stands.
 	full := c.fullRateS()
 	scant := found && (scantFind(res) || clockFromRecord(res) && full > 0 && sampleS > 1.25*full)
-	// a record resolving its edges is weighed against the live envelope (slowFirst)
-	if !found && dec.resolved && !dec.envSeen {
-		dec.envRun, dec.envBusy, dec.envSeen = c.envelopeRuns(true, func(*sample.Frame, bool) bool { return true }, c.now().Add(envWait))
+	if !found {
+		c.seeEnvelope(&dec)
 	}
-	// A bus the record named by its frames' checks, at too few samples a bit to
-	// stand (a 500 kbit/s CAN line at 500us/div), is looked for where a record
-	// resolves it before anything else: a shorter record holds a part of a
-	// frame, which reads as a few bytes of a UART.
-	if !found && dec.found && checkedFind(dec.res) && !c.waitingForTrigger(c.snap()) {
-		if r, s, ok, stepped := c.findResolved(dec, auto, wanted); ok {
-			return r, s, true, stepped
-		}
+	if r, s, ok, stepped := c.findChecked(found, dec, auto, wanted); ok {
+		return r, s, true, stepped
 	}
 	// A record of the timebase on screen with no edges on either line (an IR
 	// remote's 67 ms frame among its idle, at 500us/div), or one resolving
@@ -1278,6 +1271,27 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 		}
 	}
 	return res, sampleS, found, at
+}
+
+// seeEnvelope reads the live envelope for a look whose record resolves its
+// edges and that read none: findBus weighs the record against it (slowFirst).
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) seeEnvelope(l *look) {
+	if l.resolved && !l.envSeen {
+		l.envRun, l.envBusy, l.envSeen = c.envelopeRuns(true, func(*sample.Frame, bool) bool { return true }, c.now().Add(envWait))
+	}
+}
+
+// findChecked is, with no bus found yet, findResolved for a bus the record named by its frames'
+// checks, at too few samples a bit to stand (a 500 kbit/s CAN line at
+// 500us/div). It is looked for before anything else: a shorter record holds
+// a part of a frame, which reads as a few bytes of a UART.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) findChecked(found bool, dec look, auto AutoSource, wanted func() bool) (decode.Result, float64, bool, float64) {
+	if found || !dec.found || !checkedFind(dec.res) || c.waitingForTrigger(c.snap()) {
+		return decode.Result{}, 0, false, 0
+	}
+	return c.findResolved(dec, auto, wanted)
 }
 
 // findResolved looks for the bus a decimated look named but did not
