@@ -467,7 +467,7 @@ func (h *hdFill) busy(r *touchui.Run) bool {
 		built, of := h.maskProgress()
 		r.Word, r.Note = "Building", join(itoa(built), "/", itoa(of), ", tap: stop")
 	case s.ui.busDetecting:
-		r.Word, r.Note = "Finding the bus", "Tap to stop"
+		r.Word, r.Note = "Bus search", "Tap to stop"
 	case s.autoBusy:
 		r.Word, r.Note = "Auto setup", "Tap to stop"
 	case s.ui.busy != "":
