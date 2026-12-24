@@ -22,6 +22,7 @@ const (
 	markApart    = 20.0 // trigger, error and accent, from each other and the channels
 	channelApart = 12.0 // channel from channel, its number beside the colour
 	blindApart   = 15.0 // both, to a colour-blind eye in the colour-blind variants
+	dimApart     = 14.0 // Dark room's trigger, whose hue the dim traces and marks are near
 	textFloor    = 4.5
 	largeFloor   = 3.0  // a digit, a mark, a fill
 	actionFloor  = 1.25 // an action key's fill, with the line at its foot
@@ -175,8 +176,28 @@ func TestTouchColoursStandApart(t *testing.T) {
 					if Skins[s.i].Name == "day" && a == "c2" && b == "err" {
 						floor = 19.95 // both are fixed by section 11: 20.1 apart in 8 bits, 19.96 in RGB565
 					}
+					if b == "trigger" && s.mode() == "Dark room" && !Skins[s.i].CVD {
+						floor = dimApart
+					}
 					s.apart(a, b, sight, floor)
 				}
+			}
+		}
+	})
+}
+
+// The trigger is of one hue in every skin, amber to its dark brown, so that who
+// changes the skin need not learn it again, and Dark room has no blue in it.
+// The one exception is Dark room to colour-blind eyes: its dim channels are red
+// and orange, and no amber is 15 from them to all three sights.
+// TRLC-LINKS: REQ-DSO-409
+func TestTouchTriggerIsAmber(t *testing.T) {
+	eachTouchSkin(t, func(s touchSkin) {
+		for _, name := range []string{"trigger", "trig-level"} {
+			v := oklab(s.tok(name), "full")
+			hue := math.Atan2(v[2], v[1]) * 180 / math.Pi
+			if amber := hue > 20 && hue < 95; amber == (Skins[s.i].CVD && s.mode() == "Dark room") {
+				t.Errorf("%s: the hue of %s is %.0f degrees", Skins[s.i].Name, name, hue)
 			}
 		}
 	})
@@ -245,7 +266,7 @@ func TestTouchColoursReadWhereTheyStand(t *testing.T) {
 			s.reads(c, "plot", trace)
 			s.reads("axis-"+c, "plot", textFloor)
 			for _, ground := range []string{"dock", "drawer"} {
-				s.reads("text-"+c, ground, largeFloor)
+				s.reads("text-"+c, ground, textFloor)
 				if on, off := contrast(s.tok("text-"+c), s.tok(ground)), contrast(s.tok("off-"+c), s.tok(ground)); on < 1.25*off {
 					t.Errorf("%s: channel %s off (%.2f) stands out from the %s almost like on (%.2f)", Skins[s.i].Name, c, off, ground, on)
 				}
@@ -390,8 +411,8 @@ func TestTouchKeepsTheDesignedValues(t *testing.T) {
 		"night":        "7c92a8 060b11 2c3e4c ff7468 fe0c18 ce902a 7a5520 eef2ff 060b11 aebccb",
 		"day":          "44627f ffffff c3d0db b80008 ea0008 681400 b08a80 10204a ffffff 66737f",
 		"contrast":     "b8cfe4 000000 2e3a44 ff7c68 fe0c18 ce902a a3672a ffffff 000000 c8d4e0",
-		"birch-night":  "b08d57 15100c 46382a fe7a24 fe6a0c 7880fc 4a4e88 f4eef6 211c18 c4b9a8",
-		"copper-night": "c27c4c 120c08 44464e ff8478 fe0c18 f0e0ff 7c7488 ce902a 0a0a0a aeb4bd",
+		"birch-night":  "b08d57 15100c 46382a ff7c70 fe0c18 ce902a 6a4b1c f4eef6 211c18 c4b9a8",
+		"copper-night": "c27c4c 120c08 44464e ff8478 fe0c18 ce902a 7a5520 eef2ff 0a0a0a aeb4bd",
 	} {
 		s := touchSkin{t, SkinIndex(skin)}
 		for i, want := range strings.Fields(values) {
