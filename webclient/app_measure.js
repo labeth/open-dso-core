@@ -53,7 +53,7 @@ function measValue(key, m) {
 // by the end it stands at (low, high, both): ">" at least, "<" at most, "" the
 // record does not tell; the others are exact. The scope's Result.BoundOf.
 const MEAS_CLIPPED = (() => {
-  const both = { Vpp: ">", Vampl: ">", ACrms: ">", Vrms: "", Rise: "", Fall: "", Overshoot: "", Preshoot: "" };
+  const both = { Vpp: ">", Vampl: ">", ACrms: ">", Vrms: "", Rise: "", Fall: "", Overshoot: "", Preshoot: "", Duty: "", "+Width": "", "-Width": "" };
   const low = { Vmin: "<", Vbase: "<" }, high = { Vmax: ">", Vtop: ">" };
   return { low: { ...both, ...low, Vmean: "<" }, high: { ...both, ...high, Vmean: ">" }, both: { ...both, ...low, ...high, Vmean: "" } };
 })();

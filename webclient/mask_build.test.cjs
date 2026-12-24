@@ -33,6 +33,25 @@ async function run(reject,pos=.5){
  assert.equal(body.win,4);assert.deepEqual(body.lo,pos===0?[190,190,0,0]:[60,60,190,190]);assert.deepEqual(body.hi,pos===0?[191,191,255,255]:[61,61,191,191]);
  if(reject){assert.match(message,/failed.*rejected/);assert.equal(c.zm.mask,undefined);}else{assert.match(message,/mask built from 4/);assert.equal(c.zm.mask.win,4);}
 }
+// A clipped trace builds no mask: the row says why, nothing is sent.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-311
+async function clipped(){
+ let message,sent=false;
+ const els={zmBuild:{},zmN:{value:4},zmTolT:{value:0},zmTolV:{value:0},zmCh:{value:0}};
+ const c={st:{win_cols:4,trig_pos_frac:.5},zm:{},
+ // TRLC-LINKS: REQ-DSO-014
+ $:id=>els[id],
+ // TRLC-LINKS: REQ-DSO-014
+ zmCplOK:()=>true,
+ // TRLC-LINKS: REQ-DSO-014
+ zmStatus:t=>message=t,
+ // TRLC-LINKS: REQ-DSO-014
+ decodeBinFrame:f=>f,
+ // TRLC-LINKS: REQ-DSO-014
+ fetch:async(url)=>{sent=sent||url==='/api/mask';return {ok:true,arrayBuffer:async()=>({seq:1,edge_x:2,sample_s:1e-6,tdiv_s:1e-3,cols:4,win_cols:4,c1:[0,0,255,255],clip1:true})};}};
+ vm.createContext(c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
+ assert.match(message,/C1 is clipped/);assert.equal(sent,false);assert.equal(c.zm.mask,undefined);
+}
 // TRLC-LINKS: REQ-DSO-014
 async function fullRecord(n=131072,tol=65536) {
  const lo=60.25, hi=190.75;
@@ -133,7 +152,7 @@ async function droppedTransfer() {
  c.STATUS_WAIT_MS=c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext('function within(){return {};}',c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
  assert.match(message,/mask built from 4/);assert.equal(body.win,4);
 }
-(async()=>{await run(false);await run(true);await run(false,0);await geometryTransition();await droppedTransfer();await fullRecord(500,7);await fullRecord();console.log('ALL PASS')})().catch(e=>{console.error(e);process.exit(1)});
+(async()=>{await run(false);await run(true);await run(false,0);await geometryTransition();await droppedTransfer();await clipped();await fullRecord(500,7);await fullRecord();console.log('ALL PASS')})().catch(e=>{console.error(e);process.exit(1)});
 
 // Deep records retain the mask at its trigger-relative times, rather than
 // hiding it or stretching its four samples across the eight-sample record.

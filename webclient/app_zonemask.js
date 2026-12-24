@@ -340,6 +340,8 @@ $("zmBuild").onclick = async () => {
       if (!(f.edge_x >= 0) || !(f.sample_s > 0) || (f.peak_detect && !f.ordered && st.acq_mode !== 3)) continue;
       const sig = chanArr(f, ch + 1);
       if (!sig) continue;
+      // what a clipped trace hides, its mask would pass
+      if (f["clip" + (ch + 1)]) { zmStatus("mask build failed — C" + (ch + 1) + " is clipped: raise its V/div"); return; }
       const fw = Math.min(f.win_cols || st.win_cols, f.cols);
       const key = [fw, f.tdiv_s, f.sample_s, !!f.peak_detect].join(":");
       if (!win || key !== geometry) {

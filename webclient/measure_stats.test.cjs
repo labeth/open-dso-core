@@ -46,7 +46,8 @@ assert.equal(JSON.stringify(c.measBound("Vpp", { clip_high: true })), '{"mark":"
 assert.equal(c.measBound("Vmin", { clip_high: true }), null, 'the low end stands');
 assert.equal(c.measBound("Vmin", { clip_low: true }).mark, "<");
 assert.equal(c.measBound("Vmean", { clip_low: true, clip_high: true }).mark, "");
-assert.equal(c.measBound("Freq", { clip_low: true, clip_high: true }), null);
+for (const k of ["Freq", "Period"]) assert.equal(c.measBound(k, { clip_low: true, clip_high: true }), null, k);
+for (const k of ["Duty", "+Width", "-Width", "Vrms", "Rise"]) assert.equal(c.measBound(k, { clip_high: true }).mark, "", k); // the record does not tell
 assert.equal(c.measBound("Rise", { rise_lim_s: 2e-9 }).mark, "<");
 // TRLC-LINKS: REQ-DSO-217
 c.measRender = () => {};

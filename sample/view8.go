@@ -118,6 +118,9 @@ func (t *Trace) trace8() Trace {
 	if t.Held != nil {
 		o.Held = append([]bool(nil), t.Held...)
 	}
+	if t.Format.Max > t.Format.Min {
+		o.Ends = [2]uint16{t.Format.Q88(t.Format.Min), t.Format.Q88(t.Format.Max)}
+	}
 	o.CodesPerDiv, o.Format = t.CodesPerDiv8(), t.Format.on8()
 	return o
 }

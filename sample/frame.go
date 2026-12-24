@@ -255,7 +255,8 @@ type Trace struct {
 	Valid         int    // the valid prefix of the codes, precision words and held marks
 	Scale         Scale
 	CodesPerDiv   float64
-	Unread        bool // no samples: the channel was not read, and a flat line holds its place
+	Ends          [2]uint16 // the converter's lowest and highest sample as precision words, on the 8-bit view of wider words (zero: Format's)
+	Unread        bool      // no samples: the channel was not read, and a flat line holds its place
 }
 
 // Word returns sample i as a stored word, from Codes8 or Codes16.

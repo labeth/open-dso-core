@@ -387,6 +387,39 @@ func ClipEnds(sig []uint8, fm sample.CodeFormat) (low, high bool) {
 	return pinned(sig, lo, hi)
 }
 
+// TraceClips is ClipEnds of trace t's first n samples: whether they stand at the
+// converter's low and high end, which is not the screen's edge. Words wider than
+// the 8-bit view are read as they are: sixteen of a 12-bit converter's codes share
+// the view's last one, and a trace that only comes near the end is not clipped.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-1003
+func TraceClips(t *sample.Trace, n int) (low, high bool) {
+	if t.Ends[1] > t.Ends[0] && len(t.Precision) >= n {
+		return standsAt(t.Precision[:n], t.Ends[0], t.Ends[1])
+	}
+	if fm := t.Format; fm.Storage == sample.U16 && fm.Bits > 8 && fm.Max > fm.Min && len(t.Codes16) >= n {
+		return standsAt(t.Codes16[:n], uint16(fm.Min), uint16(fm.Max)) //nolint:gosec // words of 16 bits
+	}
+	if t.Format.Storage == sample.U16 {
+		return ClipEnds(t.View8()[:min(n, t.Valid)], t.Format)
+	}
+	return ClipEnds(t.Codes8[:min(n, len(t.Codes8))], t.Format)
+}
+
+// standsAt reports whether more than one word in 200 is at or past lo or hi.
+// TRLC-LINKS: REQ-DSO-017
+func standsAt(w []uint16, lo, hi uint16) (low, high bool) {
+	atLo, atHi := 0, 0
+	for _, v := range w {
+		if v <= lo {
+			atLo++
+		}
+		if v >= hi {
+			atHi++
+		}
+	}
+	return atLo*200 > len(w), atHi*200 > len(w)
+}
+
 // pinned reports whether more than one sample in 200 lies within 2 codes of
 // the record's extreme, that extreme being at or past the low or the high rail.
 // TRLC-LINKS: REQ-DSO-017

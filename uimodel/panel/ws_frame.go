@@ -509,7 +509,7 @@ func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
 	if f.Content == sample.PeakPairs && m != nil {
 		m = m.WithEnvelopeTiming(sig, vpc, off*s.probe[ch], f.SampleS).WithEdgeDetail(vpc, off*s.probe[ch], measure.EdgeWindows(f, ch)...)
 	}
-	m = m.WithClip(measure.ClipEnds(f.Codes8(ch)[:valid], f.Traces[ch].Format))
+	m = m.WithClip(measure.TraceClips(&f.Traces[ch], valid))
 	// After the timing: the invert swaps rise and fall and complements the
 	// duty, which the envelope's timing would otherwise put back.
 	if s.hasInv && s.inv[ch] {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -83,14 +84,14 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	var lo, hi []uint8
 	win, got := 0, 0
 	var sampleS, tdivS, cpd float64
-	var peak bool
+	var peak, clipped bool
 	var lastSeq, set uint64 // set: the settings the frames are captured with
 	c.mu.Lock()
 	shown := c.ui.touch
 	c.mu.Unlock()
 	defer c.maskGrown.Store(nil)
 	start := time.Now()
-	for tries := 0; got < n && tries < n*20 && !c.maskCleared(gen); tries++ {
+	for tries := 0; got < n && !clipped && tries < n*20 && !c.maskCleared(gen); tries++ {
 		// no locked frame at all: the trigger is off the signal; say so now,
 		// not after n*20 tries (2.5 min at 128 frames)
 		if got == 0 && time.Since(start) > maskNoLockWait {
@@ -110,6 +111,11 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 			sig := f.Codes8(ch)
 			valid := min(f.Len(), len(sig))
 			if valid == 0 {
+				return
+			}
+			// what a clipped trace hides, its mask would pass
+			if low, high := measure.TraceClips(&f.Traces[ch], valid); low || high {
+				clipped = true
 				return
 			}
 			w := f.WinPoints
@@ -149,6 +155,10 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	cleared := c.maskGen != gen || c.ending()
 	c.mu.Unlock()
 	if cleared { // the mask was cleared while this one was built
+		return
+	}
+	if clipped {
+		c.maskSetMsg(fmt.Sprintf("MASK: build failed - C%d is clipped: raise its V/div", ch+1))
 		return
 	}
 	if got < 8 || win == 0 {

@@ -47,7 +47,10 @@ func (r *Result) WithClip(low, high bool) *Result {
 // BoundOf is how r's parameter id (the panel's name of it: "pkpk", "rise")
 // stands to the signal's own, and why when it is not exact. A clipped record
 // holds the least the signal swings, and neither its levels' shares (rise,
-// fall, overshoot) nor its RMS; the times between its crossings stand. An
+// fall, overshoot) nor its RMS. Its period stands: the same crossing comes round
+// once a period at whatever level it is taken. The widths and the duty do not: they
+// are taken halfway between the top and the base, and a cut one moves that level (a
+// 50 % sine cut at its top reads 53 %). An
 // edge that too few samples lie on took less than the intervals they span.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
 func (r *Result) BoundOf(id string) (b Bound, why string) {
@@ -100,7 +103,7 @@ func (r *Result) clipBound(id string) Bound {
 			return AtLeast
 		}
 		return AtMost
-	case "rms", "rise", "fall", "ovsh", "prsh":
+	case "rms", "rise", "fall", "ovsh", "prsh", "duty", "pwid", "nwid":
 		return NoValue
 	}
 	return Exact

@@ -907,20 +907,22 @@ func TestHDNoAnswerSaysWhy(t *testing.T) {
 	}
 }
 
-// A 12-bit trace clips at its own rails, inside the 8-bit view's.
+// A 12-bit trace clips at its own converter's ends, and not a few codes inside
+// them, where its 8-bit view already shows the ends'.
 // TRLC-LINKS: REQ-DSO-403
 func TestHDClipsAtTheFormatsRails(t *testing.T) {
 	for _, x := range []struct {
-		lo, hi uint8
+		lo, hi uint16
 		clip   bool
-	}{{8, 248, true}, {9, 247, false}, {8, 200, true}, {60, 248, true}, {100, 150, false}} {
-		sig := make([]uint8, 4000)
-		for i := range sig {
-			sig[i] = []uint8{x.lo, x.hi}[i/100%2]
+	}{{0x0800, 0xF7F0, true}, {0x0810, 0xF7E0, false}, {0x0800, 0xC800, true}, {0x3C00, 0xF7F0, true}, {0x6400, 0x9600, false}} {
+		words, sig := make([]uint16, 4000), make([]uint8, 4000)
+		for i := range words {
+			words[i] = []uint16{x.lo, x.hi}[i/100%2]
+			sig[i] = uint8(min(int(words[i])+0x80, 0xFFFF) >> 8) //nolint:gosec // the view's rounding
 		}
-		tr := sample.Trace{Format: sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000}}
+		tr := sample.Trace{Format: sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000}, Codes16: words, Valid: len(words)}
 		if used, clip, _ := hdRange(&tr, sig); clip != x.clip || used <= 0 || used > 1 {
-			t.Errorf("%d to %d: used %g, clipped %v", x.lo, x.hi, used, clip)
+			t.Errorf("%#x to %#x: used %g, clipped %v", x.lo, x.hi, used, clip)
 		}
 	}
 }

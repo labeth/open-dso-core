@@ -312,6 +312,34 @@ func TestMaskBuildSaysWhyItFailed(t *testing.T) {
 	}
 }
 
+// A mask is not built on a clipped trace: the converter's end hides what the
+// signal does past it, and the mask would pass it.
+// TRLC-LINKS: REQ-DSO-139, REQ-DSO-311
+func TestNoMaskOfAClippedTrace(t *testing.T) {
+	c, e, _ := newC(t)
+	var seq uint64
+	c.SetFrameSource(func(fn func(*sample.Frame)) {
+		seq++
+		f := smallFrame()
+		f.Seq, f.TriggerAt = seq, float64(f.Len()/2)
+		for i := range f.Codes8(0) {
+			f.Codes8(0)[i] = uint8(128 + 127*(i/8%2))
+		}
+		fn(f)
+	})
+	c.mu.Lock()
+	c.maskBuilding = true
+	gen := c.maskGen
+	c.mu.Unlock()
+	c.maskBuildRun(gen, 8, 1, 2, 0, .5)
+	if got := rowModel(c.snap(), rowByID["cmp.build_mask"]).Text; got != "build failed - C1 is clipped: raise its V/div" {
+		t.Errorf("the row says %q", got)
+	}
+	if e.Snapshot().MaskSet {
+		t.Error("a mask of the clipped trace is set")
+	}
+}
+
 // DEFAULT SETUP returns the mask build's frames and tolerance and super-res's
 // channel, grid and stop to their factory values (a restart keeps them), and
 // the trigger level to 0 V with no display invert wired (the level's reset

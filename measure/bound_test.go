@@ -3,6 +3,7 @@
 package measure
 
 import (
+	"math"
 	"testing"
 
 	"github.com/labeth/open-dso-core/sample"
@@ -57,6 +58,68 @@ func TestClipEndsInEveryFormat(t *testing.T) {
 	}
 }
 
+// A trace that comes near the converter's end, or lies on the screen's edge short
+// of it, is not clipped: on the words, on their 8-bit view, and on an 8-bit
+// converter whose screen ends inside its range.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-1003
+func TestNearTheEndIsNotClipped(t *testing.T) {
+	wide := sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000}
+	for _, c := range []struct {
+		lo, hi    uint16
+		low, high bool
+	}{
+		{0x0800, 0x8000, true, false}, {0x0810, 0x8000, false, false}, {0x8000, 0xF7F0, false, true}, {0x8000, 0xF7E0, false, false},
+	} {
+		w := make([]uint16, 1000)
+		for i := range w {
+			w[i] = c.lo
+			if i%200 < 100 {
+				w[i] = c.hi
+			}
+		}
+		f := &sample.Frame{Traces: []sample.Trace{{Format: wide, Codes16: w, Valid: len(w), CodesPerDiv: 7680}}}
+		for name, g := range map[string]*sample.Frame{"the words": f, "their view": sample.View8Frame(f)} {
+			if low, high := TraceClips(&g.Traces[0], len(w)); low != c.low || high != c.high {
+				t.Errorf("%s, %#x to %#x: clips low %v high %v", name, c.lo, c.hi, low, high)
+			}
+		}
+	}
+	// the small scopes': 8 divisions of 25 codes are 28 to 228
+	sig := make([]uint8, 1000)
+	for i := range sig {
+		sig[i] = 28
+		if i%200 < 100 {
+			sig[i] = 228
+		}
+	}
+	if low, high := TraceClips(&sample.Trace{Format: sample.Format8, Codes8: sig, Valid: len(sig)}, len(sig)); low || high {
+		t.Error("a trace on the screen's first and last row reads as clipped")
+	}
+}
+
+// A sine cut at its top reads its own period and another duty: what clipping
+// leaves of a record's figures, measured.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
+func TestWhatClippingLeaves(t *testing.T) {
+	cut := func(top float64) *Result {
+		sig := make([]uint8, 4000)
+		for i := range sig {
+			sig[i] = uint8(128 + min(top, 160*math.Sin(2*math.Pi*float64(i)/1000)*.7))
+		}
+		return Compute(sig, .01, 0, 1e-6)
+	}
+	whole, r := cut(200), cut(60)
+	if math.Abs(r.Freq/whole.Freq-1) > .001 || math.Abs(r.Period/whole.Period-1) > .001 {
+		t.Errorf("the period changed: %g Hz, whole %g", r.Freq, whole.Freq)
+	}
+	if math.Abs(r.Duty-whole.Duty) < 1 || math.Abs(r.PosWidthS/whole.PosWidthS-1) < .02 {
+		t.Errorf("cut, the duty is %g and the width %g; whole %g and %g: they would be worth showing", r.Duty, r.PosWidthS, whole.Duty, whole.PosWidthS)
+	}
+	if r.Vpp >= whole.Vpp || r.VrmsAC >= whole.VrmsAC || r.Vmean >= whole.Vmean {
+		t.Errorf("cut, Vpp %g, AC RMS %g, mean %g are not under the whole's", r.Vpp, r.VrmsAC, r.Vmean)
+	}
+}
+
 // A clipped record's figures are bounds, by the end it stands at; turned
 // over, the ends change places.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
@@ -64,7 +127,7 @@ func TestBoundOf(t *testing.T) {
 	r := (&Result{Vpp: 1.6, RiseLimS: 2e-9}).WithClip(false, true)
 	for id, want := range map[string]Bound{
 		"pkpk": AtLeast, "max": AtLeast, "min": Exact, "base": Exact, "mean": AtLeast, "rms": NoValue,
-		"rise": NoValue, "freq": Exact, "duty": Exact,
+		"rise": NoValue, "freq": Exact, "period": Exact, "duty": NoValue, "pwid": NoValue, "nwid": NoValue,
 	} {
 		b, why := r.BoundOf(id)
 		if b != want || (why == WhyClipped) != (want != Exact) {

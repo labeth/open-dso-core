@@ -4,7 +4,6 @@ package panel
 
 import (
 	"math"
-	"strings"
 	"sync"
 	"time"
 
@@ -126,11 +125,11 @@ func hdPeriodic(p int) bool {
 	return false
 }
 
-// hdOnCrossings reports whether measurement p stands on the edges' crossings
-// alone, which clipping leaves; a clipped record cannot give the others.
+// hdOnCrossings reports whether measurement p stands on the period alone, which
+// clipping leaves (measure.Result.BoundOf); a clipped record cannot give the others.
 // TRLC-LINKS: REQ-DSO-403
 func hdOnCrossings(p int) bool {
-	return hdPeriodic(p) || strings.HasSuffix(measParams[p].label, "Width")
+	return measParams[p].id == "freq" || measParams[p].id == "period"
 }
 
 // hdChanKey is all that a channel's figures depend on besides its record.
@@ -228,9 +227,8 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 const hdFlatCodes = 8
 
 // hdRange is the share of the converter's range a channel's samples take,
-// whether more than one in 200 stands at its end, and at which when all of them
-// do. The ends are the trace's own; a trace that states none has those package
-// measure knows.
+// whether they stand at its end (measure.TraceClips), and at which when all of
+// them do. The ends are the trace's own.
 // TRLC-LINKS: REQ-DSO-403
 func hdRange(t *sample.Trace, sig []uint8) (used float64, clipped bool, away int) {
 	mn, mx := dsp.MinMax8(sig)
@@ -242,7 +240,7 @@ func hdRange(t *sample.Trace, sig []uint8) (used float64, clipped bool, away int
 		return 0, false, 0
 	}
 	used = min(float64(int(mx)-int(mn))/float64(hi-lo), 1)
-	if !measure.ClippedIn(sig, t.Format) {
+	if low, high := measure.TraceClips(t, len(sig)); !low && !high {
 		return used, false, 0
 	}
 	const noise = 2 // codes about the end, as package measure takes it

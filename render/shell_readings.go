@@ -7,6 +7,7 @@ import (
 	"math"
 	"sync"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -334,6 +335,24 @@ func readingText(sf Canvas, over *overText, x, y int, s string, c Color, f Face)
 	return UIText(sf, x, y, s, c, f)
 }
 
+// offScreen reports a trace that goes past the screen's top or bottom row. It
+// says nothing of the converter, whose range ends elsewhere (measure.TraceClips):
+// what lies past the screen is still measured.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
+func offScreen(sf Canvas, f *sample.Frame, hud HUD, ch int) bool {
+	sig := f.Codes8(ch)[:frameValid(f)]
+	lo, hi := dsp.MinMax8(sig)
+	shift := 0
+	switch hud.Ch[ch].Cpl {
+	case dsp.CoupleGND:
+		return false
+	case dsp.CoupleAC:
+		shift = dsp.DCShift(sig)
+	}
+	edge := float64(metricsOf(sf).DivsV) / 2 * codesPerDiv(f) / float64(zoomOf(hud, ch))
+	return float64(int(hi)+shift-sample.Mid8) > edge || float64(sample.Mid8-int(lo)-shift) > edge
+}
+
 // drawSubReadings draws Scope's readings: each channel's Vpp and frequency,
 // or Off, over the plot (over) the shown ones only; it returns the first free
 // column.
@@ -384,6 +403,8 @@ func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, over *o
 		x += fw + 8
 		if clipped { // the trace went past the converter's range: its Vpp is at least this
 			x = readingText(sf, over, x, y, measure.WhyClipped, cWarnText, fSansB) + 8
+		} else if m != nil && offScreen(sf, f, hud, ch) { // the picture's edge: the readings hold
+			x = readingText(sf, over, x, y, "Off screen", col, fSansB) + 8
 		}
 	}
 	return x
