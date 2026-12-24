@@ -61,6 +61,37 @@ type chanWatch struct {
 	sampled [maxChans]bool // the channels sampled then
 	reads   [maxChans]chanReader
 	lost    [maxChans]bool // the channels whose switching off ended the decoder
+	on      [maxChans]bool // the channels switched on
+	trig    chanTrig
+}
+
+// chanTrig is what of the trigger a channel switched off changes.
+type chanTrig struct {
+	src           int
+	serial, zones bool
+}
+
+// chanTrigNow is the trigger as it is set.
+// TRLC-LINKS: REQ-DSO-300
+func (c *Controller) chanTrigNow() chanTrig {
+	st := c.eng.Snapshot()
+	return chanTrig{st.TrigSource, st.SerialMode != 0, st.ZoneMode != instrument.ZoneOff}
+}
+
+// went is what a channel switched off took from the trigger was, in the notices'
+// words, now that it is now.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-212
+func (was chanTrig) went(now chanTrig) (notes []string) {
+	if was.serial && !now.serial {
+		notes = append(notes, "bus trigger off")
+	}
+	if was.zones && !now.zones {
+		notes = append(notes, "zones off")
+	}
+	if now.src != was.src || was.serial && !now.serial {
+		notes = append(notes, fmt.Sprintf("trigger on C%d", now.src+1))
+	}
+	return notes
 }
 
 // sampledNow is which channels are sampled as the scope is set: those on
@@ -160,12 +191,23 @@ func (c *Controller) sayReaders() {
 	if !c.settling.TryLock() {
 		return // being done
 	}
+	c.watchMu.Lock()
+	was := c.watch
+	c.watchMu.Unlock()
 	stopped, shown := c.settle()
 	c.settling.Unlock()
+	on, _ := c.sampledNow()
 	said := make([]string, 0, maxChans)
 	for ch := range c.nch {
+		var went []string
+		if was.seen && was.on[ch] && !on[ch] && (was.trig.src == ch || was.trig.serial) {
+			went = was.trig.went(c.chanTrigNow())
+		}
 		if stopped[ch] != "" {
-			said = append(said, fmt.Sprintf("CH%d off: %s", ch+1, stopped[ch]))
+			went = append(went, stopped[ch])
+		}
+		if len(went) > 0 {
+			said = append(said, fmt.Sprintf("CH%d off, %s", ch+1, strings.Join(went, ", ")))
 		}
 		if shown[ch] != 0 {
 			said = append(said, fmt.Sprintf("CH%d on for %s", ch+1, shown[ch]))
@@ -211,7 +253,7 @@ func (c *Controller) settle() (stopped [maxChans]string, shown [maxChans]chanRea
 	}
 	c.watchMu.Lock()
 	if c.watch.held == 0 {
-		c.watch = chanWatch{seen: true, sampled: sampled, reads: reads, lost: w.lost}
+		c.watch = chanWatch{seen: true, sampled: sampled, reads: reads, lost: w.lost, on: on, trig: c.chanTrigNow()}
 	}
 	c.watchMu.Unlock()
 	return stopped, shown
@@ -315,18 +357,9 @@ func (c *Controller) switchChan(ch int, on bool) (notes []string) {
 	c.settling.Lock()
 	defer c.settling.Unlock()
 	c.settle() // what another controller changed before
-	was := c.eng.Snapshot()
+	was := c.chanTrigNow()
 	c.showChan(ch, on)
-	now := c.eng.Snapshot()
-	if was.SerialMode != 0 && now.SerialMode == 0 {
-		notes = append(notes, "bus trigger off")
-	}
-	if was.ZoneMode != instrument.ZoneOff && now.ZoneMode == instrument.ZoneOff {
-		notes = append(notes, "zones off")
-	}
-	if now.TrigSource != was.TrigSource || was.SerialMode != 0 && now.SerialMode == 0 {
-		notes = append(notes, fmt.Sprintf("trigger on C%d", now.TrigSource+1))
-	}
+	notes = was.went(c.chanTrigNow())
 	stopped, _ := c.settle()
 	if stopped[ch] != "" {
 		notes = append(notes, stopped[ch])

@@ -12,6 +12,8 @@ import (
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -114,6 +116,38 @@ func TestAChannelSwitchedOffStopsItsReaders(t *testing.T) {
 				t.Errorf("CH2 on again: read again %v, on %v", x.reading(c), c.TraceOn(1))
 			}
 			if n := c.View().Notice; x.name == "decoder" && n != "CH2 on, bus decode stays off" {
+				t.Errorf("notice %q", n)
+			}
+		})
+	}
+}
+
+// The trigger's own channel switched off, with the decoder and a spectrum on it:
+// one notice names all that stopped or moved, whoever switched it - the key, the
+// sheet's row or another remote through the instrument.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-212
+func TestTheNoticeNamesAllThatWent(t *testing.T) {
+	for name, off := range map[string]func(c *Controller, m *instrument.Model){
+		"key": func(c *Controller, _ *instrument.Model) { c.chanKey(1) },
+		"row": func(c *Controller, _ *instrument.Model) { c.SheetSet("ch2.on", nil, "Off") },
+		"SCPI": func(_ *Controller, m *instrument.Model) {
+			_ = m.Change(func(st *instrument.State) error { st.Channels[1].On = false; return nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, m, _ := halRig(t, 2)
+			if err := m.Change(func(st *instrument.State) error {
+				return st.Trigger.SetSource(hal.Source{Kind: hal.Analog, Index: 1}, len(st.Channels))
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_ = c.setDecProto(framecalc.ProtoSPI)
+			c.SheetSet("view.fft_source", nil, "CH2")
+			tapKey(c, KeyF3)
+			c.SyncLEDs()
+			off(c, m)
+			c.SyncLEDs()
+			if n := c.View().Notice; n != "CH2 off, trigger on C1, bus decode off, FFT on CH1" {
 				t.Errorf("notice %q", n)
 			}
 		})
