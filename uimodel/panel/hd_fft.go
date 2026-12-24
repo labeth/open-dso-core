@@ -4,6 +4,7 @@ package panel
 
 import (
 	"errors"
+	"image"
 	"math"
 	"slices"
 
@@ -27,7 +28,7 @@ const (
 	hdSpan      = "fft.span"
 	hdCentre    = "fft.centre"
 	hdNoPeak    = "no peak"
-	hdNoFund    = "no peak above RBW"
+	hdNoFund    = "no tone found"
 	hdRowWindow = "view.fft_window"
 	hdRowLog    = "view.fft_log"
 	hdRowSecond = "view.fft_second"
@@ -121,20 +122,71 @@ func (h *hdFill) spectrum(a *anaState) {
 	x.Top, x.PerDiv = h.analysed("fft.top", l.top, hdUnitDBV, 3, ""), h.analysed("fft.division", hdSpecPerDiv, hdUnitDB, 2, "")
 	x.Levels = append(x.Levels, l.levels...)
 	h.peaks(a)
+	x.Hint = h.specHint(a)
 	h.specMarks(a, ax, l.top)
 }
 
-// peaks lists the peaks: harmonics by their number, others as S1, S2, and those
-// that the resolution cannot tell from the offset as what they are.
+// hdPeakRow is the row in the table of peak i, -1 for one that is not listed:
+// what the resolution cannot tell from the offset is no tone.
+// TRLC-LINKS: REQ-DSO-403
+func hdPeakRow(a *anaState, i int) int {
+	if i < 0 || i >= min(len(a.peaks), maxPeaks) || a.peaks[i].Freq < a.spec.RBWHz {
+		return -1
+	}
+	row := 0
+	for k := range i {
+		row += b2ic(a.peaks[k].Freq >= a.spec.RBWHz)
+	}
+	return row
+}
+
+// hdToneRBW is how many times the resolution a tone has to be away from 0 Hz to
+// stand apart from it, and its harmonics from each other.
+const hdToneRBW = 4
+
+// specHint says what helps when the spectrum of a signal has no tone because the
+// record holds too little of it: which time/div does.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func (h *hdFill) specHint(a *anaState) string {
+	d := h.channel(h.v.FFT.Source)
+	const some = "Time/div too short: use a longer one"
+	switch {
+	case a.thd.Fund >= 0 || !d.ok || d.flat:
+		return ""
+	case !(d.period > 0) || h.f.Snapshot.TdivS <= 0: // not one period on the record
+		if top := topPeak(a.peaks); top < 0 || a.peaks[top].Freq >= a.spec.RBWHz {
+			return ""
+		}
+		return some
+	case hdToneRBW*a.spec.RBWHz*d.period <= 1:
+		return "" // it is long enough: the signal has no tone
+	}
+	want := h.f.Snapshot.TdivS * hdToneRBW * a.spec.RBWHz * d.period
+	best := math.Inf(1)
+	for _, t := range h.c.tdivs {
+		if t >= want && t < best {
+			best = t
+		}
+	}
+	if math.IsInf(best, 1) {
+		return some
+	}
+	return join("Time/div too short: use ", qty(best, hdUnitS, 1), " or longer")
+}
+
+// peaks lists the peaks: harmonics by their number, others as S1, S2.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) peaks(a *anaState) {
 	x := &h.v.FFT
 	_, _, row, _ := specMarker(&h.s.ui, a)
-	x.Chosen, x.First = row+1, h.u.First[touchui.FFT]
+	x.Chosen, x.First = hdPeakRow(a, row)+1, h.u.First[touchui.FFT]
 	others := 0
 	for i := range min(len(a.peaks), maxPeaks) {
 		p := &a.peaks[i]
 		n := harmName(*p, a.spec.RBWHz)
+		if n == belowRBW {
+			continue
+		}
 		if n == "" {
 			n = hdHarmonic(p.Freq, a)
 		}
@@ -177,7 +229,7 @@ func (h *hdFill) specMarks(a *anaState, ax touchui.FreqAxis, top float64) {
 			ID: touchui.GripMarker, Text: "M", Value: h.analysed("fft.marker", f, hdUnitHz, hdDigitsFreq, ""), Colour: "fft-cursor", Active: true,
 			From: [2]float64{ax.Part(f), div(db)},
 		}
-		if row >= 0 && row < len(v.FFT.Peaks) {
+		if row = hdPeakRow(a, row); row >= 0 && row < len(v.FFT.Peaks) {
 			m.Text = v.FFT.Peaks[row].Name
 		}
 		v.Marks = append(v.Marks, m)
@@ -267,7 +319,7 @@ func (h *hdFill) extraMarker(x *touchui.Extra) {
 	}
 	if why == "" {
 		x.Badge = "M"
-		if row >= 0 && row < len(h.v.FFT.Peaks) && h.v.FFT.Peaks[row].Name != belowRBW {
+		if row = hdPeakRow(a, row); row >= 0 && row < len(h.v.FFT.Peaks) {
 			x.Badge = h.v.FFT.Peaks[row].Name
 		}
 		if u.specRefSet {
@@ -350,6 +402,34 @@ func (h *HD) tapPeak(n int) {
 	h.c.ui.specF, h.c.ui.specFSet = h.scr.peaks[n-1], true // the peak that the finger saw
 	h.c.mu.Unlock()
 	h.sayMarker()
+}
+
+// hdTapPeak is how near a peak a tap on the plot takes the marker there.
+const hdTapPeak = 24
+
+// tapSpectrum takes the marker to the peak at a finger, or to its name; false:
+// none is there.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func (h *HD) tapSpectrum(at image.Point) bool {
+	v, r := h.look(), h.scr.frame.Plot
+	if v.State.Workspace != touchui.FFT || v.FFT.Empty != "" || !at.In(r) {
+		return false
+	}
+	ax := v.FreqAxis()
+	best, way := -1, float64(hdTapPeak)
+	for i := range v.FFT.Peaks {
+		if d := math.Abs(ax.Part(v.FFT.Peaks[i].Frequency.V)*float64(r.Dx()) - float64(at.X-r.Min.X)); d <= way {
+			best, way = i, d
+		}
+	}
+	if best < 0 {
+		return false
+	}
+	h.c.mu.Lock()
+	h.c.ui.specF, h.c.ui.specFSet = v.FFT.Peaks[best].Frequency.V, true
+	h.c.mu.Unlock()
+	h.sayMarker()
+	return true
 }
 
 // sayMarker says where the marker is.
@@ -470,7 +550,7 @@ func hdSpanChoices(h *hdFill, ct *touchui.Control) {
 }
 
 // hdSpanWords are those buttons.
-var hdSpanWords = []string{"Whole span", "H1 to H10"}
+var hdSpanWords = []string{"Whole span", "Harmonics"}
 
 // spanKey runs button k of the span's.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-407

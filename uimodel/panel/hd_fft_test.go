@@ -337,3 +337,68 @@ func FuzzHDFreqAxis(f *testing.F) {
 		}
 	})
 }
+
+// A record that holds too little of a signal has no tone in its spectrum: the
+// plot says which time/div does, no peak is made up, and at that time/div the
+// tone is there.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-417
+func TestHDSpectrumSaysWhatHelps(t *testing.T) {
+	r := hdFFTHand(t)
+	if r.v.FFT.Hint != "" {
+		t.Errorf("a good spectrum says %q", r.v.FFT.Hint)
+	}
+	set(t, r.c, hdRowTdiv, "200us")
+	short := toneFrame("")
+	for i := range short.Traces { // two periods of the square
+		tr := &short.Traces[i]
+		for k := range tr.Codes8 {
+			tr.Codes8[k] = []uint8{60, 196}[k*4/len(tr.Codes8)%2]
+		}
+	}
+	short.SampleS, short.Snapshot.TdivS = 2e-3/toneSamples, 200e-6
+	r.h.setRow(rowByID[hdRowWindow], int(framecalc.FlatTop))
+	r.show(short)
+	r.open(hdDrawFFT, 1)
+	x := &r.v.FFT
+	if !strings.HasPrefix(x.Hint, "Time/div too short: use ") || !strings.HasSuffix(x.Hint, " or longer") {
+		t.Errorf("the plot says %q, period %g, RBW %g, top %+v", x.Hint, r.h.u.cache.chans[0].period, r.c.ana.spec.RBWHz, r.c.ana.peaks)
+	}
+	for _, p := range x.Peaks {
+		if p.Name == belowRBW || p.Frequency.V < r.c.ana.spec.RBWHz {
+			t.Errorf("a peak %+v", p)
+		}
+	}
+	if m := r.mark(touchui.GripMarker); m != nil && strings.HasPrefix(m.Text, "H") {
+		t.Errorf("the marker says %q", m.Text)
+	}
+}
+
+// A tap on a peak of the plot takes the marker to it; beside all of them it is
+// a tap on the plot.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func TestHDATapOnAPeakTakesTheMarker(t *testing.T) {
+	r := hdFFTHand(t)
+	fr := touchui.LayoutOf(r.v.State)
+	p := r.v.FFT.Peaks[2]
+	x := fr.Plot.Min.X + int(r.v.FreqAxis().Part(p.Frequency.V)*float64(fr.Plot.Dx()))
+	r.later(3 * time.Second)
+	r.finger(0, image.Pt(x+3, 330), true, true)
+	r.finger(0, image.Pt(x+3, 330), false, false)
+	if m := r.mark(touchui.GripMarker); m == nil || m.Text != p.Name || r.done() != 0 {
+		t.Errorf("a tap on %s: the marker is %+v, %d steps, %q", p.Name, m, r.done(), r.says())
+	}
+}
+
+// A pinch that cannot go on says that the range ends, and why.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-417
+func TestHDAPinchAtTheEndSaysSo(t *testing.T) {
+	r := hdFFTHand(t)
+	a, b := image.Pt(400, 350), image.Pt(500, 350)
+	for range 6 {
+		r.two(a, b, image.Pt(-300, 0), image.Pt(300, 0))
+		r.later(time.Second)
+	}
+	if s := r.says(); !strings.Contains(s, "The range ends") {
+		t.Errorf("at the smallest span a pinch says %q", s)
+	}
+}

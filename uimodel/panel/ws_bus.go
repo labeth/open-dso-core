@@ -1848,6 +1848,21 @@ func (c *Controller) readTimebase(res decode.Result, sampleS, stepped float64, a
 	return ", " + si(stepped, "s") + "/div to read it"
 }
 
+// backToEntry puts the timebase back to the one the search began at when a
+// shorter record named the bus, on a touch layout; readTimebase then steps on
+// from there where the bus needs it. Which look names a bus is chance: a record
+// that is not triggered on it opens anywhere in a message, and a UART of few
+// bytes sends the search to a shorter one. So the same bus ended on one time/div
+// or another. AUTO in BUS frames the bus itself.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-401
+func (c *Controller) backToEntry(entry, stepped float64, frame int) bool {
+	if !c.touchLayout() || frame == busFrameAuto || !(stepped > 0) || stepped >= entry*0.999 {
+		return false
+	}
+	c.setTdivNearest(entry)
+	return true
+}
+
 // fullRateS is the record's finest sample interval, the fastest timebase's
 // (0 without a ladder).
 // TRLC-LINKS: REQ-DSO-214
@@ -1940,6 +1955,7 @@ func (c *Controller) runDetect() {
 		defer c.mu.Unlock()
 		return c.decGen == gen
 	}
+	entry := c.snap().st.TdivSet()
 	res, sampleS, found, stepped := c.findBus(c.detectOnScreen, mine)
 	if !mine() {
 		auto := c.takeBusFrame() == busFrameAuto
@@ -1958,6 +1974,9 @@ func (c *Controller) runDetect() {
 	tdivNote, none := "", ""
 	frame := c.takeBusFrame()
 	if locked {
+		if c.backToEntry(entry, stepped, frame) {
+			stepped = 0
+		}
 		tdivNote = c.foundBusNote(res, sampleS, stepped, frame)
 	} else if small := c.smallSwing(frame == busFrameAuto); small != "" {
 		none = c.noBusNote(small)

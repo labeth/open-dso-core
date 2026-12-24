@@ -365,6 +365,7 @@ type Spectrum struct {
 	Chosen       int    // the peak the marker is on, from 1
 	First        int    // as BusList has it
 	Empty        string // why there is no spectrum
+	Hint         string // what helps when the spectrum shows no tone, "" nothing
 }
 
 // MaskPhase is what the mask test does.

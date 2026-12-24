@@ -517,3 +517,28 @@ func TestMessageLeadBeforeTheTrigger(t *testing.T) {
 		t.Fatalf("a UART's idle trigger fires at its message's start: lead %g", u.lead)
 	}
 }
+
+// On a touch layout the same bus ends in the same picture whichever look named
+// it: the time/div is the one the search began at where a shorter record named
+// it, and a trigger that watched another channel watches the bus.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223, REQ-DSO-401
+func TestHDDetectionEndsTheSame(t *testing.T) {
+	r := newHDHand(t)
+	for _, c := range []struct {
+		stepped float64
+		frame   int
+		back    bool
+	}{{0, busFrameEntry, false}, {50e-6, busFrameEntry, true}, {5e-3, busFrameEntry, false}, {50e-6, busFrameAuto, false}} {
+		if got := r.c.backToEntry(1e-3, c.stepped, c.frame); got != c.back {
+			t.Errorf("found at %g s/div (frame %d): back %t", c.stepped, c.frame, got)
+		}
+	}
+	set(t, r.c, "ch3.on", "on")
+	set(t, r.c, "bus.protocol", "UART")
+	set(t, r.c, "bus.source", "CH3")
+	r.c.eng.SetTrigSource(0)
+	r.c.edgeOnBus(r.c.snap())
+	if st := r.c.eng.Snapshot(); st.TrigSource != 2 || st.TrigType != 0 {
+		t.Errorf("the trigger is on CH%d, type %d", st.TrigSource+1, st.TrigType)
+	}
+}

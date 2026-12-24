@@ -604,10 +604,12 @@ func (c *Controller) frameTriggerAt(m busMsgs) (note string, lead float64, own b
 			return fmt.Sprintf("TRIG: UART first byte (idle > %s)", si(w, "s")), 0, true
 		}
 		if refused == "" {
+			c.edgeOnBus(s)
 			return "TRIG: edge (no idle between UART messages to start on)", 0, false
 		}
 	}
 	if refused == "" {
+		c.edgeOnBus(s)
 		return "TRIG: edge (no frame-start trigger for " + protoName(s.decProto) + ")", 0, false
 	}
 	// a screen of one message shows no pulse that starts the next: a
@@ -695,6 +697,17 @@ func (c *Controller) edgeTrigger(ch int) {
 	c.setTrigTypeIndex(c.eng.Snapshot(), 0)
 	c.eng.SetTrigSource(c.chOf(ch))
 	c.eng.SetTrigSlope(true)
+}
+
+// edgeOnBus moves a trigger that watches another channel to the bus's line, on a
+// touch layout: triggered on something else, the bus runs through the screen.
+// TRLC-LINKS: REQ-DSO-223, REQ-DSO-401
+func (c *Controller) edgeOnBus(s *sv) {
+	src := c.chOf(s.st.TrigSource)
+	if !c.touchLayout() || src == c.chOf(s.decChA) || (s.decProto == framecalc.ProtoI2C || s.decProto == framecalc.ProtoSPI) && src == c.chOf(s.decChB) {
+		return
+	}
+	c.edgeTrigger(s.decChA)
 }
 
 // serialFrameTrigger is frameTrigger's serial trigger, from the match p set:

@@ -46,6 +46,9 @@ func (d *HD) spectrum() {
 	d.levelScale(&on, r)
 	d.freqRuler(&on, ax, ticks)
 	d.peakNames(&on, ax, r)
+	if x.Hint != "" {
+		on.mid((r.Min.X+r.Max.X)/2, r.Min.Y+r.Dy()*3/4, r.Dx()-40, hdSans14B, d.c(hdFg), x.Hint)
+	}
 	for i := len(d.grips) - 1; i >= 0; i-- {
 		if m := d.specMarkOf(&d.grips[i]); m != nil {
 			d.specFlag(&on, m, &d.grips[i])
@@ -562,7 +565,7 @@ func (d *HD) peakTable() {
 	left, right := r.Min.X+6, r.Max.X-10
 	y := r.Min.Y + 17
 	if len(x.Peaks) == 0 {
-		word := "No peaks"
+		word := "No tone found"
 		if x.Empty != "" {
 			word = "No spectrum"
 		}
@@ -584,6 +587,12 @@ func (d *HD) peakTable() {
 		base := d.middle(hdNum12, mid)
 		d.valueRight(left+name+hz-4, base, hz, &l, d.reading(&p.Frequency, hz, &l))
 		d.right(right, base, right-left-name-hz, hdNum12, l.ink, bstr(appendTenth(d.buf[:0], p.Level.V)))
+	}
+	if all, body := len(x.Peaks), touchui.PeakRows*touchui.PeakRowH; all > touchui.PeakRows { // there are more
+		long := body * touchui.PeakRows / all
+		at := r.Min.Y + touchui.PeakHeadH + (body-long)*first/(all-touchui.PeakRows)
+		fillRect(d.sf, r.Max.X-hdListBar, at, hdListBar, long, d.c(hdDim))
+		hdSeen("scroll", r.Max.X-hdListBar, at, hdListBar, long)
 	}
 	if m := d.v.SpecMark(touchui.SpecDistortion); m != nil {
 		y := r.Min.Y + touchui.PeakHeadH + touchui.PeakRows*touchui.PeakRowH + 17

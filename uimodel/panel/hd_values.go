@@ -446,7 +446,7 @@ func (h *hdFill) pulseShare() (share float64, why string) {
 	}
 	share = math.Round(100 * (h.s.trigV - lo) / (hi - lo))
 	if !(hi > lo) || !(share >= 0 && share <= 100) {
-		return math.NaN(), "Level is off the signal"
+		return math.NaN(), "Off the signal"
 	}
 	return share, ""
 }

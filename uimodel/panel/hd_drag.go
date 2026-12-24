@@ -130,8 +130,16 @@ func (h *HD) dragSet() {
 		return
 	}
 	from, to := d.words.beside(h.words(&hdChange{row: d.row}))
+	if from == to && (d.two == gesture.SpreadX || d.two == gesture.SpreadY) && math.Abs(math.Log(d.by())) > hdPinchStep {
+		h.ends(&hdChange{name: d.name, row: d.row}, to)
+		return
+	}
 	h.say(HDChange, d.name, hdFromTo(from, to))
 }
+
+// hdPinchStep is a pinch, as the logarithm of its factor, that is more than half
+// of any step of 1, 2, 5: one that changes nothing is at the range's end.
+const hdPinchStep = .55
 
 // dragEnd sets the last place, whatever the scope's pace, and makes the step.
 // TRLC-LINKS: REQ-DSO-405, REQ-DSO-407

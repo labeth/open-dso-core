@@ -105,7 +105,7 @@ func (h *HD) tapLane(at image.Point) {
 // tapPlot is a tap on the plot beside every grip and trace.
 // TRLC-LINKS: REQ-DSO-405, REQ-DSO-413
 func (h *HD) tapPlot(at image.Point) {
-	if !h.packetAt(at) {
+	if !h.tapSpectrum(at) && !h.packetAt(at) {
 		h.say(HDChange, choose(h.u.Focus, hdFocusHint[1], hdFocusHint[0]), choose(h.u.Focus, "or tap Leave", "or hold it for Tools here"))
 	}
 }

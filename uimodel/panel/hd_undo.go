@@ -459,8 +459,8 @@ func (h *HD) change(x hdChange) bool {
 		if !strings.HasPrefix(went, x.name) || rest == "" {
 			name, rest = x.name, went
 		}
-		if where, more, ok := strings.Cut(rest, ", "); ok && strings.HasPrefix(where, "trigger on ") && utf8.RuneCountInString(rest) > hdNoticeChars {
-			rest = more // the trigger's cell says that one
+		if utf8.RuneCountInString(rest) > hdNoticeChars {
+			rest = strings.ReplaceAll(rest, "bus decode", "decode")
 		}
 		h.say(HDChange, name, hdReason(rest))
 	case changed:

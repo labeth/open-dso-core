@@ -119,7 +119,7 @@ func (r *hdHand) try(b *hdBench, what string, input func()) {
 	if n.ID != "" && n.Line1 == "" {
 		r.t.Errorf("%s: a notice without a first line: %q", name, n.Line2)
 	}
-	changed := hdDiff(before, after)
+	changed := hdChanges(before, after)
 	switch steps := r.done(); {
 	case len(changed) > 0 && steps != 1:
 		r.t.Errorf("%s: changed %v in %d steps", name, changed, steps)
@@ -130,17 +130,24 @@ func (r *hdHand) try(b *hdBench, what string, input func()) {
 			r.t.Errorf("%s: a step without a name: %q", name, s)
 		}
 		r.h.undo()
-		if d := hdDiff(before, r.h.settings()); len(d) > 0 {
+		if d := hdChanges(before, r.h.settings()); len(d) > 0 {
 			r.t.Errorf("%s: Undo of %q left %v", name, r.step(), d)
 		}
 		r.h.redo(1)
-		if d := hdDiff(after, r.h.settings()); len(d) > 0 {
+		if d := hdChanges(after, r.h.settings()); len(d) > 0 {
 			r.t.Errorf("%s: Redo left %v", name, d)
 		}
 	}
 	r.h.publish()
 	r.draw()
 	r.wayOut(name)
+}
+
+// hdChanges is hdDiff without the cursors' channel, which follows the selected
+// one: that is no setting.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
+func hdChanges(a, b *hdSettings) []string {
+	return slices.DeleteFunc(hdDiff(a, b), func(d string) bool { return strings.HasPrefix(d, ".Panel.CursorOf") })
 }
 
 // wayOut checks that a few presses of Menu, and a few taps, lead back to the

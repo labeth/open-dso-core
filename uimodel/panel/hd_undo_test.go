@@ -414,3 +414,30 @@ func TestHDAgainIsNoUndo(t *testing.T) {
 		}
 	}
 }
+
+// A channel switched off takes its readers and the trigger with it: the notice
+// tells all of that, however much it is.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-401, REQ-DSO-417
+func TestHDANoticeTellsAllThatWent(t *testing.T) {
+	r := newHDHand(t)
+	set(t, r.c, "ch3.on", "on")
+	set(t, r.c, "trig.type", "Pulse")
+	r.c.eng.SetTrigSource(2)
+	set(t, r.c, "bus.protocol", "UART")
+	set(t, r.c, "bus.source", "CH3")
+	r.show(toneFrame(""))
+	r.h.Tick()
+	r.h.setRow(rowByID["ch3.on"], 0)
+	r.h.publish()
+	r.draw()
+	n := r.v.Notice
+	all := strings.Join(append([]string{n.Line1, n.Line2}, n.More[:]...), " ")
+	for _, want := range []string{"CH3 off", "rigger on CH1", "decode off"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the notice %q does not say %q", all, want)
+		}
+	}
+	if n.More[0] != "" {
+		t.Errorf("the notice does not fit its two lines: %q", all)
+	}
+}
