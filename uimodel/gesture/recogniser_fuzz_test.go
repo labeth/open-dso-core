@@ -199,6 +199,10 @@ func (j *judge) events(out []Event, now time.Time) {
 				bad(e, "cancel of nothing")
 			}
 			j.button = ""
+		case Swipe: // it changes nothing, and is no part of what does
+			if j.open != Cancel || j.button != "" {
+				bad(e, "swipe during a gesture")
+			}
 		}
 		if e.Kind == DragEnd || e.Kind == PinchEnd || e.Kind == Cancel {
 			j.open = Cancel

@@ -89,9 +89,9 @@ type hdPalette struct {
 	// design has it for the dock and the drawer.
 	errCtrl Color
 	wait    [2]Color // the run cell while it waits, and the ink on it
-	halo  uint32  // how much of a trace's colour its halo has, of 15
-	oldly float64 // the least contrast of an old trace to the plot
-	olds  [hdOlds][2]Color
+	halo    uint32   // how much of a trace's colour its halo has, of 15
+	oldly   float64  // the least contrast of an old trace to the plot
+	olds    [hdOlds][2]Color
 }
 
 // What of a skin's colours the picture holds to, whatever the skin has: a line

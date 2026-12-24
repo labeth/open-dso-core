@@ -441,3 +441,18 @@ func TestHDANoticeTellsAllThatWent(t *testing.T) {
 		t.Errorf("the notice does not fit its two lines: %q", all)
 	}
 }
+
+// The delay ends at five divisions; the notice there says what shows the rest
+// of the record, and Zoom, which looks into the screen, is not that.
+// TRLC-LINKS: REQ-DSO-404, REQ-DSO-417
+func TestHDTheEndOfTheDelaySaysMore(t *testing.T) {
+	r := newHDHand(t)
+	said := false
+	for range 400 {
+		r.turn("horizpos", 5)
+		said = said || strings.Contains(r.says(), "A longer time/div has more")
+	}
+	if !said {
+		t.Errorf("at the end it says %q", r.says())
+	}
+}
