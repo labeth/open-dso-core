@@ -308,3 +308,29 @@ func TestHDStripHasNoHoles(t *testing.T) {
 		t.Errorf("%d holes in %d columns of the strip", holes, full)
 	}
 }
+
+// A test that passes shows that nothing failed also when captures were
+// skipped: the count that leaves for want of room is that of the skipped.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-410
+func TestHDMaskKeepsItsFailures(t *testing.T) {
+	for _, skipped := range []float64{0, 4812} {
+		v, f := bus()
+		v.State.On = [4]bool{true, true}
+		v.State.Extra = true
+		v.Extra = touchui.Extra{ID: "mask", Badge: "1", Title: "Mask test", Colour: "c1", Word: "Passing", Values: [4]touchui.Labelled{
+			{Label: "Failures", Value: hdValue("mask.failed", 0, "", 9)}, {Label: "Passes", Value: hdValue("mask.passed", 179, "", 9)},
+		}}
+		if skipped > 0 {
+			v.Extra.Values[2] = touchui.Labelled{Label: "Skipped", Value: hdValue("mask.skipped", skipped, "", 9)}
+		}
+		seen := ""
+		for _, m := range hdSee(v, f, hal.XRGB8888).runs {
+			seen += m.S + "|"
+		}
+		for _, want := range []string{"Failures", "Passes"} {
+			if !strings.Contains(seen, want) {
+				t.Errorf("%g skipped: the cell has no %s", skipped, want)
+			}
+		}
+	}
+}

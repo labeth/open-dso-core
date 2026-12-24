@@ -453,6 +453,9 @@ func (d *HD) verdict(r image.Rectangle, at int) {
 		}
 	}
 	free := right - x - word
+	if n > 2 && n*hdColumn > free && e.Values[0].Value.V+e.Values[1].Value.V > 0 {
+		n = 2 // what was skipped leaves first: both counts stay when captures were tested
+	}
 	end := right
 	switch {
 	case n > 0 && n*hdColumn <= free:

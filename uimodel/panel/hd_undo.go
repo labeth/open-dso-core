@@ -718,6 +718,8 @@ func (h *HD) workEnds() {
 				h.refuse(w.name, why)
 			} else if w.name == hdBusWork {
 				h.say(HDRefusal, "No bus found", h.c.hdNoBus())
+			} else if w.narrow { // stopped, or the new one is equal
+				h.say(HDChange, w.name, "The mask is as it was")
 			} else {
 				h.say(HDChange, w.name, "Ended, nothing changed")
 			}
