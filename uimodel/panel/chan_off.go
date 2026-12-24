@@ -172,7 +172,9 @@ func (c *Controller) sayReaders() {
 		}
 	}
 	if len(said) > 0 {
-		c.toast(strings.Join(said, ", "), readersFor)
+		t := strings.Join(said, ", ")
+		c.toast(t, readersFor)
+		c.sayWent(t)
 	}
 }
 
@@ -282,6 +284,15 @@ func (c *Controller) stopReaders(ch int, r chanReader, on [maxChans]bool) string
 		said += fmt.Sprintf("FFT on CH%d", first+1)
 	}
 	return said
+}
+
+// sayWent keeps what went with a change of the channels, for a layout that
+// says a change in words of its own (hdWent).
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-417
+func (c *Controller) sayWent(t string) {
+	c.mu.Lock()
+	c.ui.went = t
+	c.mu.Unlock()
 }
 
 // showChan puts a channel on or off, without a word.

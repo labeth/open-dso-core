@@ -435,8 +435,10 @@ func (h *HD) change(x hdChange) bool {
 	building := h.building()
 	before, from := h.settings(), h.words(&x)
 	till := h.c.hdNoticeTill()
+	_ = h.c.hdWent()
 	err := x.run()
 	h.c.sayReaders()
+	went := h.c.hdWent()
 	after := h.settings()
 	if building && !h.building() { // the mask was ready just now: a step of its own
 		i := &before.Inst
@@ -449,6 +451,15 @@ func (h *HD) change(x hdChange) bool {
 	switch said := h.c.hdSaid(till); {
 	case err != nil:
 		h.refuse(x.name, err.Error())
+	case changed && went != "": // more than what was asked for
+		name, rest, _ := strings.Cut(went, ", ")
+		if !strings.HasPrefix(went, x.name) || rest == "" {
+			name, rest = x.name, went
+		}
+		if where, more, ok := strings.Cut(rest, ", "); ok && strings.HasPrefix(where, "trigger on ") && utf8.RuneCountInString(rest) > hdNoticeChars {
+			rest = more // the trigger's cell says that one
+		}
+		h.say(HDChange, name, hdReason(rest))
 	case changed:
 	case x.quiet:
 	case x.same != "" && !strings.Contains(said, "no signal"):
@@ -834,6 +845,16 @@ func (c *Controller) hdSaid(since time.Time) string {
 	t := c.ui.notice
 	c.ui.notice, c.ui.noticeUnt = "", time.Time{}
 	return t
+}
+
+// hdWent takes what went with the last change of the channels, "" nothing.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-417
+func (c *Controller) hdWent() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := c.ui.went
+	c.ui.went = ""
+	return strings.ReplaceAll(strings.ReplaceAll(t, " on CH", " on C"), " on C", " on CH") // the small screens' C2
 }
 
 // ---- names and values ----

@@ -145,6 +145,7 @@ type uiState struct {
 	busy      string  // long work under way (SetBusy): shown until cleared, over any notice
 	busyDone  float64 // its share done, 0 to 1; -1: no bar
 	noticeUnt time.Time
+	went      string // what went with the last change of the channels (sayWent)
 	remote    string // the last remote change ("REMOTE  TRIG level 1.25 V")
 	remoteRow string
 	remoteUnt time.Time

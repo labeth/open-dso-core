@@ -159,7 +159,11 @@ func (c *Controller) chanKey(ch int) {
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-300
 func (c *Controller) sayChan(ch int, on bool, notes []string) {
 	note := fmt.Sprintf("CH%d %s", ch+1, choose(on, "on", "off"))
-	c.toast(strings.Join(append([]string{note}, notes...), ", "), choose(len(notes) == 0, noticeFor, readersFor))
+	t := strings.Join(append([]string{note}, notes...), ", ")
+	c.toast(t, choose(len(notes) == 0, noticeFor, readersFor))
+	if len(notes) > 0 {
+		c.sayWent(t)
+	}
 }
 
 // chanMenu is the V/DIV push: the channel's tab (coupling, probe, offset,

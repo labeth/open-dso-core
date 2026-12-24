@@ -151,6 +151,28 @@ func TestHDChannelKeys(t *testing.T) {
 	}
 }
 
+// A channel switched off takes along what read it, and the notice says that,
+// not only that it is off.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-417
+func TestHDChannelOffSaysWhatStopped(t *testing.T) {
+	r := newHDHand(t)
+	set(t, r.c, "bus.protocol", "UART")
+	r.c.sayReaders()
+	r.later(time.Minute)
+	r.h.change(hdChange{name: "CH1", row: rowByID["ch1.on"], run: func() error { return r.c.setChanShown(0, false) }})
+	r.later(0)
+	n := &r.v.Notice
+	if n.Line1 != "CH1 off" || n.Line2 != "Bus decode off" {
+		t.Errorf("notice %q, %q, %q", n.Line1, n.Line2, n.More)
+	}
+	r.c.mu.Lock()
+	p := r.c.decProto
+	r.c.mu.Unlock()
+	if p != 0 {
+		t.Errorf("it still decodes %d", p)
+	}
+}
+
 // The view of the F-key interface says that the touch layout is on, and a scope
 // that never enabled it has none of it.
 // TRLC-LINKS: REQ-DSO-401
