@@ -81,8 +81,8 @@ func acqInfoRows(s *sv, g geom) []wsview.Row {
 	}
 	rate := "—"
 	at := g.sampleS
-	if g.peak && g.captureS > 0 {
-		at = g.captureS
+	if g.peak && g.storedS > 0 {
+		at = g.storedS
 	}
 	if at > 0 {
 		rate = qty(1/at, "S/s", 4)

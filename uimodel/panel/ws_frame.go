@@ -24,13 +24,13 @@ import (
 
 // geom is where a frame's samples sit on the screen.
 type geom struct {
-	valid    int
-	winCols  int
-	edgeX    float64
-	sampleS  float64
-	tdivS    float64
-	peak     bool    // a peak-detect readout: sampleS is a min/max point's span
-	captureS float64 // the converters' sample interval behind it
+	valid   int
+	winCols int
+	edgeX   float64
+	sampleS float64
+	tdivS   float64
+	peak    bool    // a peak-detect readout: sampleS is a min/max point's span
+	storedS float64 // the interval of the record's samples behind it
 }
 
 // anaState is the analysis the panes show (guarded by Controller.amu).
@@ -284,7 +284,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	a.key, a.need, a.at = k, need, s.now
 	a.g = geom{
 		valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS,
-		peak: f.Content == sample.PeakPairs, captureS: f.CaptureS,
+		peak: f.Content == sample.PeakPairs, storedS: f.StoredS(),
 	}
 	if g := a.g.valid; g > 0 { // the cursors' zoomed screen: its pan is a fraction of the record
 		c.curRecords.Store(math.Float64bits(float64(g) / float64(max(min(f.WinPoints, g), 1))))

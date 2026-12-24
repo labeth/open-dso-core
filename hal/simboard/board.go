@@ -55,6 +55,9 @@ type Config struct {
 	// knob detent's codes follow the V/div as on the scope); 0: the
 	// LevelStepsPerDiv grid.
 	LevelStepV float64
+	// Roll makes the board roll at the profile's roll timebases; nil: it
+	// takes records there.
+	Roll *Roll
 	// Ladder is the V/div ladder at 1x; nil: 1-2-5 from 2 mV to 10 V.
 	Ladder []float64
 	// Depth is the record depth the planner chooses when the request leaves
@@ -110,6 +113,7 @@ type Board struct {
 	applied  setup
 	stopped  bool
 	state    hal.AcqState
+	roll     rollState   // the roll stream
 	acq      acquisition // the acquisition in flight
 	rec      record      // the stored record
 	recSeq   uint32
@@ -217,7 +221,9 @@ func New(cfg Config) (*Board, error) {
 		p.Absent = map[string]string{}
 	}
 	for part, why := range absent {
-		if p.Absent[part] == "" {
+		if part == "streamer" && cfg.Roll != nil {
+			delete(p.Absent, part)
+		} else if p.Absent[part] == "" {
 			p.Absent[part] = why
 		}
 	}
@@ -346,7 +352,12 @@ func (b *Board) Census() hal.Census { return census{} }
 
 // Streamer implements hal.Board: absent.
 // TRLC-LINKS: REQ-DSO-1001
-func (b *Board) Streamer() (hal.Streamer, bool) { return nil, false }
+func (b *Board) Streamer() (hal.Streamer, bool) {
+	if b.cfg.Roll == nil {
+		return nil, false
+	}
+	return roller{b}, true
+}
 
 // Images implements hal.Board: absent.
 // TRLC-LINKS: REQ-DSO-1001

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
@@ -408,13 +409,14 @@ func trimTo[T any](s []T, n int) []T {
 func (c *HALCycle) rollPublish() {
 	r := &c.roll
 	f := &sample.Frame{
-		Content: sample.RawDecimated, Flags: sample.Roll, SampleS: r.plan.SampleS, CaptureS: r.plan.SampleS,
+		Content: sample.RawDecimated, Flags: sample.Roll, SampleS: r.plan.SampleS, CaptureS: r.plan.SampleS / float64(max(r.plan.AcqDecim, 1)),
 		AcqDecim: max(r.plan.AcqDecim, 1), Depth: r.screen, WinPoints: r.screen, TriggerAt: -1,
 		TrigKind: sample.Untriggered, Status: sample.Status{Coherent: true, Done: true},
 		Snapshot: sample.Settings{TdivS: c.cur.TimeDivS, DisplayedS: c.cur.TimeDivS},
 	}
 	if r.peak {
 		f.Content = sample.PeakPairs
+		f.CaptureS *= 2 // two samples a bucket of AcqDecim
 	}
 	held := slices.Clone(r.held[len(r.held)-r.screen:])
 	on := c.cur.Request().Channels
@@ -440,7 +442,19 @@ func (c *HALCycle) rollPublish() {
 			w := (float64(v)+sc.OffsetV)/sc.PerCode + sc.Zero
 			return min(max(math.Round(w), lo), hi) // builtin min/max: NaN-free, inline
 		}
-		if fm.Storage == sample.U16 {
+		if codes := c.b.Profile().Format; codes.Storage == sample.U8 && fm.Storage == sample.U16 && fm.Frac == 8 && codes.Frac == 0 {
+			// finer words of 8-bit codes: the codes with the words beside them,
+			// as a capture has them, which every reader takes
+			t.Precision, t.PrecisionFrac = make([]uint16, r.screen), fm.Frac
+			for k, v := range volts {
+				t.Precision[k] = uint16(word(v))
+			}
+			t.Codes8 = make([]uint8, r.screen)
+			dsp.RoundQ8(t.Codes8, t.Precision)
+			f.Flags.Set(sample.Precision, true)
+			t.Format, t.CodesPerDiv = codes, cpd/256
+			t.Scale.Zero, t.Scale.PerCode = sc.Zero/256, sc.PerCode*256
+		} else if fm.Storage == sample.U16 {
 			t.Codes16 = make([]uint16, r.screen)
 			for k, v := range volts {
 				t.Codes16[k] = uint16(word(v))
@@ -454,6 +468,11 @@ func (c *HALCycle) rollPublish() {
 		f.Traces = append(f.Traces, t)
 	}
 	placeChannels(f, len(c.cur.Channels))
+	for i := range f.Traces {
+		if t := &f.Traces[i]; t.Unread && t.PrecisionFrac == 8 {
+			t.Precision = slices.Repeat([]uint16{uint16(t.Format.Code8(t.Format.Mid)) << 8}, r.screen)
+		}
+	}
 	r.fresh, r.pubAt, r.shown = false, time.Now(), true
 	c.Publish(f, Verdict{}, true)
 }

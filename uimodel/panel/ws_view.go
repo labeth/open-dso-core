@@ -547,10 +547,10 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 		g := c.ana.g
 		c.amu.Unlock()
 		switch {
-		case g.peak && g.captureS > 0 && g.captureS < g.sampleS:
-			// a peak-detect readout: the converters' interval, not the span
+		case g.peak && g.storedS > 0 && g.storedS < g.sampleS:
+			// a peak-detect readout: the record's interval, not the span
 			// of a min/max point (500ns for 2ns sampling)
-			line += "   sampled every " + si(g.captureS, "s") + ", shown peak-detected"
+			line += "   sampled every " + si(g.storedS, "s") + ", shown peak-detected"
 		case g.sampleS > 0:
 			line += "   sample interval " + si(g.sampleS, "s")
 		}

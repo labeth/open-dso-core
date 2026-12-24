@@ -117,6 +117,12 @@ type Frame struct {
 	Lasting bool
 }
 
+// StoredS is the interval the record's samples were stored at: the
+// converters' over the decimation, whatever a readout reduced them to; 0
+// when the frame does not say.
+// TRLC-LINKS: REQ-DSO-1003
+func (f *Frame) StoredS() float64 { return f.CaptureS * float64(max(f.AcqDecim, 1)) }
+
 // TriggerName names how the frame's trigger was found, as the web page and
 // the logs show it: "hardware-edge", "forced", "untriggered", "roll".
 // TRLC-LINKS: REQ-DSO-1003

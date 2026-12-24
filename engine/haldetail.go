@@ -104,7 +104,7 @@ func (c *HALCycle) screenSamples(f *sample.Frame) float64 {
 		return float64(c.plan.WinSamples)
 	}
 	if f.CaptureS > 0 && f.SampleS > 0 {
-		return float64(f.WinPoints) * f.SampleS / f.CaptureS
+		return float64(f.WinPoints) * f.SampleS / f.StoredS()
 	}
 	return 0
 }
@@ -126,7 +126,7 @@ func (c *HALCycle) anchor(f *sample.Frame) float64 {
 func (c *HALCycle) indexOf(f *sample.Frame, o float64) float64 {
 	per := 1.0
 	if f.CaptureS > 0 && f.SampleS > 0 {
-		per = f.CaptureS / f.SampleS
+		per = f.StoredS() / f.SampleS
 	}
 	if f.TriggerAt >= 0 {
 		return f.TriggerAt + o*per
@@ -230,7 +230,7 @@ func (c *HALCycle) edgesOf(f *sample.Frame) (at, opp float64, hasOpp bool) {
 	}
 	per := 1.0 // acquired samples a frame value
 	if f.CaptureS > 0 && f.SampleS > 0 {
-		per = f.SampleS / f.CaptureS
+		per = f.SampleS / f.StoredS()
 	}
 	offset := func(b int) float64 { return (float64(2*b) + 1 - f.TriggerAt) * per } // bucket b's middle
 	trig, rising := int(f.TriggerAt)/2, st.Levels.Slope != hal.Falling

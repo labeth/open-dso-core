@@ -224,7 +224,7 @@ func (c *HALCycle) placeTrigger(f *sample.Frame, whole, forced bool) bool {
 	}
 	per := 1.0 // acquired samples a frame value
 	if f.CaptureS > 0 && f.SampleS > 0 {
-		per = f.SampleS / f.CaptureS
+		per = f.SampleS / f.StoredS()
 	}
 	hw, rec := f.TriggerAt, f.Status.Record
 	c.placeMatchStart(f)

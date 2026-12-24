@@ -707,7 +707,7 @@ func (h *hdFill) refPoints(slot, ch int, r *refWave) []float32 {
 func hdFrameGeom(f *sample.Frame) geom {
 	return geom{
 		valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS,
-		peak: f.Content == sample.PeakPairs, captureS: f.CaptureS,
+		peak: f.Content == sample.PeakPairs, storedS: f.StoredS(),
 	}
 }
 

@@ -720,8 +720,8 @@ func (h *hdFill) memory() {
 		if depth <= 0 {
 			depth = h.g.valid
 		}
-		if h.g.peak && h.g.captureS > 0 { // as acqInfoRows: the converters' rate, not the pairs'
-			at = h.g.captureS
+		if h.g.peak && h.g.storedS > 0 { // as acqInfoRows: the record's rate, not the pairs'
+			at = h.g.storedS
 		}
 	}
 	rate := math.NaN()

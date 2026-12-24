@@ -95,7 +95,7 @@ func (p planner) Plan(r hal.Request) (hal.Plan, error) {
 	case r.Mode == hal.Stream:
 		return hal.Plan{}, hal.Refuse("stream", prof.AbsentReason("streamer"))
 	case r.Mode == hal.RollMode:
-		return hal.Plan{}, hal.Refuse("roll", "the simulated board has no roll stream: slow timebases take the whole record")
+		return p.rollPlan(r)
 	case r.Mode == hal.Average || r.Mode == hal.HighRes:
 		return hal.Plan{}, hal.Refuse("acquisition mode", "the simulated board acquires normal and peak-detect records; averaging and ERES are math on frames")
 	case r.TimePerDivS <= 0 || math.IsNaN(r.TimePerDivS) || math.IsInf(r.TimePerDivS, 0):

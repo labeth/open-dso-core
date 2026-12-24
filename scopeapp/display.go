@@ -280,8 +280,8 @@ func (d *display) Render(dst render.Canvas) {
 // over the decimation, whatever the readout reduced it to for the screen.
 // TRLC-LINKS: REQ-DSO-168
 func recordHz(f *sample.Frame) float64 {
-	if f.CaptureS > 0 {
-		return 1 / (f.CaptureS * float64(max(f.AcqDecim, 1)))
+	if s := f.StoredS(); s > 0 {
+		return 1 / s
 	}
 	if f.SampleS > 0 {
 		return 1 / f.SampleS
