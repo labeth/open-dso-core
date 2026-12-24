@@ -26,15 +26,17 @@ import (
 
 // The ids of measurements (measParams) that are asked for by name.
 const (
-	measDuty = "duty"
-	measRise = "rise"
-	measFall = "fall"
-	measPwid = "pwid"
-	measNwid = "nwid"
-	measAmpl = "ampl"
-	measBase = "base"
-	measMean = "mean"
-	measPrsh = "prsh"
+	measFreq   = "freq"
+	measPeriod = "period"
+	measDuty   = "duty"
+	measRise   = "rise"
+	measFall   = "fall"
+	measPwid   = "pwid"
+	measNwid   = "nwid"
+	measAmpl   = "ampl"
+	measBase   = "base"
+	measMean   = "mean"
+	measPrsh   = "prsh"
 )
 
 // hdOfSamples are the measurements that need the record's samples.
@@ -270,7 +272,7 @@ func (h *hdFill) measureMarks() {
 		line("Base", vals(measBase))
 	case "max", "min", "top", measBase, measMean, "rms":
 		line(r.Name, r.Now.V)
-	case measRise, measFall, "period", "freq", measDuty, measPwid, measNwid:
+	case measRise, measFall, measPeriod, measFreq, measDuty, measPwid, measNwid:
 		e := h.edges(d, it.ch, id, vals(measBase), vals("top"))
 		if !e.ok {
 			return

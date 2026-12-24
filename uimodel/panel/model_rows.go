@@ -106,9 +106,9 @@ type measParam struct{ id, label, short, unit string }
 // Saved setups hold a choice by its index here: the order stays. The short
 // names are the web's (MEAS_ALL), as both surfaces' tables show them.
 var measParams = []measParam{
-	{"freq", "Frequency", "Freq", "Hz"},
+	{measFreq, "Frequency", "Freq", "Hz"},
 	{"pkpk", "Peak-peak", "Vpp", "V"},
-	{"period", "Period", "Period", "s"},
+	{measPeriod, "Period", "Period", "s"},
 	{measDuty, "Duty", "Duty", "%"},
 	{measRise, "Rise", "Rise", "s"},
 	{measFall, "Fall", "Fall", "s"},
@@ -129,7 +129,7 @@ var measParams = []measParam{
 // measAllOrder is the all-values view's order, the web's (MEAS_ALL: its
 // MEAS_CORE, then MEAS_MORE; measAllSplit rows in the first column).
 var measAllOrder = []string{
-	"pkpk", "max", "min", "mean", "rms", "freq", "period", "duty",
+	"pkpk", "max", "min", "mean", "rms", measFreq, measPeriod, "duty",
 	"acrms", "top", "base", "ampl", "rise", "fall", "pwid", "nwid", "ovsh", "prsh",
 }
 

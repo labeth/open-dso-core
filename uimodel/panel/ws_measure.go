@@ -222,7 +222,7 @@ func measVals(a *anaState, s *sv, f *sample.Frame, need [maxChans]bool) {
 // signal the envelope does not resolve, its mean and RMS.
 var windowParamGroups = [3][]int{
 	{measIndex(measRise), measIndex(measFall), measIndex("ovsh"), measIndex("prsh")},
-	{measIndex("freq"), measIndex("period"), measIndex(measDuty), measIndex(measPwid), measIndex(measNwid)},
+	{measIndex(measFreq), measIndex(measPeriod), measIndex(measDuty), measIndex(measPwid), measIndex(measNwid)},
 	{measIndex(measMean), measIndex("rms"), measIndex("acrms")},
 }
 

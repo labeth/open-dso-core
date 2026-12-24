@@ -538,11 +538,11 @@ func measValue(m *measure.Result, p int) float64 {
 		return math.NaN()
 	}
 	switch measParams[p].id {
-	case "freq":
+	case measFreq:
 		return timing(m.Freq)
 	case "pkpk":
 		return m.Vpp
-	case "period":
+	case measPeriod:
 		return timing(m.Period)
 	case measDuty:
 		return timing(m.Duty)
