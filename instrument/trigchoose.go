@@ -51,7 +51,8 @@ func (s *State) ChooseTrigType(t TrigType) {
 // the same when another type of trigger is chosen for it, and a level of 0 V
 // from a type never set up would lose it. A type without one of them keeps its
 // own; one with two levels never set gets them about the level. A level that
-// was never set stays unset.
+// was never set stays unset; one other than 0 V was, by the scope's defaults or
+// by who sets it on the board's grid.
 // TRLC-LINKS: REQ-DSO-011
 func CarryTrigger(s *State, from TrigType) {
 	before := s.Trigger
@@ -61,7 +62,7 @@ func CarryTrigger(s *State, from TrigType) {
 	_ = s.Trigger.SetSource(src, n)
 	_ = s.Trigger.SetSlope(slope, n)
 	c, def := s.Trigger.Running(), DefaultTrigConfig(s.Trigger.Type, n)
-	if !s.LevelSet || len(c.Stages) == 0 || len(def.Stages) == 0 {
+	if !s.LevelSet && level == 0 || len(c.Stages) == 0 || len(def.Stages) == 0 {
 		return
 	}
 	d := def.Stages[len(def.Stages)-1].Levels

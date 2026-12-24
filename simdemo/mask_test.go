@@ -91,3 +91,27 @@ func TestTheMaskFailsNothingNobodyCaused(t *testing.T) {
 		more(row.id+" back", pass)
 	}
 }
+
+// The trigger's level goes along when another type is chosen on the running
+// scope, and back.
+// TRLC-LINKS: REQ-DSO-011
+func TestATriggerTypeKeepsTheLevel(t *testing.T) {
+	s := startDemo(t)
+	waitFor(t, "frames", func() bool { return s.num(t, "seq") > 3 })
+	set := func(row string, v float64) {
+		t.Helper()
+		if r := s.env.UI.SheetSet(row, v, ""); !r.OK {
+			t.Fatalf("%s to %g: %s", row, v, r.Error)
+		}
+	}
+	level := func() float64 { st := s.env.Model.State(); return st.Trigger.LevelV() }
+	set("trig.level", 1.75)
+	for _, typ := range []float64{101, 100} { // pulse, edge
+		set("trig.type", typ)
+		time.Sleep(300 * time.Millisecond) // what the engine does with it
+		st := s.env.Model.State()
+		if got := level(); got < 1.7 || got > 1.8 {
+			t.Errorf("type %g: %g V, set %v, %+v", typ, got, st.LevelSet, st.Trigger.Active())
+		}
+	}
+}
