@@ -164,14 +164,22 @@ run(async (t) => {
   // never sent back, while the page follows the scope's decode (status round
   // trips can take over 5 s on a loaded runner)
   await po.setSelect("decProto", "spi");
+  // the page's requests from here on with no answer yet, and the last answers
+  const open = new Map(), answers = [];
+  page.on("request", (r) => { if (/\/api\/(serial|sheets|status)/.test(r.url())) open.set(r, Date.now()); });
+  // TRLC-LINKS: REQ-DSO-206
+  const ended = (how) => (r) => { if (open.has(r)) { answers.push([r.method(), r.url().replace(/.*\/api/, ""), how, Date.now() - open.get(r)]); open.delete(r); } };
+  page.on("requestfinished", ended("ok")); page.on("requestfailed", ended("failed"));
   const owned = posts.filter((p) => /\/api\/serial/.test(p.url)).length;
-  await fetch(process.argv[2] + "/api/sheets/set", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ row: "bus.spi_clock", value: 104e6 }) });
+  const set = await (await fetch(process.argv[2] + "/api/sheets/set", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ row: "bus.spi_clock", value: 104e6 }) })).text();
   await t.until(async () => (await po.value("dsClock")) === "104", "the page shows the scope's SPI clock rate (104 MHz)", 15000);
   if ((await po.value("dsClock")) !== "104")
     console.log("clock: " + JSON.stringify(await po.eval(() => ({ value: $("dsClock").value, placeholder: $("dsClock").placeholder,
       focus: document.activeElement && document.activeElement.id, hidden: document.hidden, superseded, adopting: stAdopting,
-      sheetsBusy, sheetsSeq: st && st.panel ? st.panel.SheetsSeq : null, sheetsSeqSeen, scopeHz: stScope ? stScope.spiClockHz : null }))));
+      sheetsBusy, sheetsSeq: st && st.panel ? st.panel.SheetsSeq : null, sheetsSeqSeen, scopeHz: stScope ? stScope.spiClockHz : null,
+      own: stOwn, gen: stSendGen, statusAge: Date.now() - statusAsked }))), "set: " + set.slice(0, 200),
+      "unanswered: " + JSON.stringify([...open].map(([r, at]) => [r.method(), r.url().replace(/.*\/api/, ""), Date.now() - at])), "last: " + JSON.stringify(answers.slice(-12)));
   await new Promise((r) => setTimeout(r, 6000));
   const back = posts.filter((p) => /\/api\/serial/.test(p.url)).slice(owned);
   t.ok(back.length === 0, "the page sends no serial settings back over the scope's: " + JSON.stringify(back.map((p) => p.body.spiClockHz)));
