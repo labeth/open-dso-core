@@ -172,7 +172,12 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 				return errors.New("vdiv not in ladder")
 			}
 			// the wire carries the range at the BNC, the state the volts at the probe tip
+			was := ch.VoltsDiv
 			ch.VoltsDiv, vd = got*probeFactor(ch.Probe), got
+			// as the touch screen's own knob: the trace stays where it stands
+			if s := ch.VoltsDiv / was; c.s.cfg.Drawers != nil && was > 0 && s != 1 {
+				ch.OffsetV = b.FrontEnd().OffsetGrid(req.Ch).Snap(ch.OffsetV * s)
+			}
 			return nil
 		})
 		return vd, false, err
@@ -220,6 +225,9 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		}
 		return v, false, edit(func(st *instrument.State) error { st.Channels[req.Ch].BWLimit = hz; return nil })
 	case "invert":
+		if c.s.cfg.Drawers != nil {
+			return nil, false, errors.New(noInvert)
+		}
 		return v, false, edit(func(st *instrument.State) error { st.Channels[req.Ch].Invert = v != 0; return nil })
 	case "on":
 		return v, false, edit(func(st *instrument.State) error { st.Channels[req.Ch].On = v != 0; return nil })

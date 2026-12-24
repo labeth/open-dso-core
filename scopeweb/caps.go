@@ -5,6 +5,7 @@ package scopeweb
 import (
 	"encoding/json"
 	"hash/fnv"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -110,6 +111,9 @@ func (s *Scope) capsDoc() wire.Caps {
 	}
 	c.Features = s.features(p)
 	c.Controls = sharedControls
+	if s.cfg.Drawers != nil { // the touch screen has no display invert (noInvert)
+		c.Controls = slices.DeleteFunc(slices.Clone(sharedControls), func(k wire.CapsControl) bool { return k.Name == "invert" })
+	}
 	if s.cfg.Controls != nil {
 		c.Controls = nil // the scope's own controls take its v1 names
 	}
@@ -164,6 +168,10 @@ func trigTypeCaps(tc hal.TrigCaps) (names []string, avail []wire.CapsTrigType, p
 	}
 	return names, avail, params
 }
+
+// noInvert is why a scope with the touch layout takes no "invert", from the page
+// as on its screen.
+const noInvert = "this scope has no display invert"
 
 // sharedControls are the settings v2 controls of the instrument model.
 var sharedControls = []wire.CapsControl{
@@ -240,6 +248,7 @@ func (s *Scope) features(p hal.Profile) map[string]wire.Feature {
 		"mask":          why(parts.Masks != nil, noEngine),
 		"zones":         why(parts.Zones != nil, s.zonesWhy(p, noEngine)),
 		"serial":        why(parts.Serial != nil, noEngine),
+		"invert":        why(s.cfg.Drawers == nil, noInvert),
 		"ets":           {Why: "equivalent-time sampling is not available on this acquisition"},
 	}
 	if _, ok := s.Refs(); ok {

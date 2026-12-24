@@ -192,7 +192,7 @@ func unlike(r *pageRow, ct *touchui.Control) string {
 	case r.Label != ct.Label:
 		return "the label"
 	case button || ct.Kind == touchui.Choice:
-		if want := slices.DeleteFunc(slices.Clone(ct.Options), func(o string) bool { return o == "" }); !slices.Equal(r.Buttons, want) {
+		if want := had(ct); !slices.Equal(r.Buttons, want) {
 			return "the choices"
 		}
 	case r.List: // the screen's opens a list; the one that is on stands in the row
@@ -214,4 +214,16 @@ func unlike(r *pageRow, ct *touchui.Control) string {
 		return "no value"
 	}
 	return ""
+}
+
+// had are the names of a control's buttons that can be used: the page leaves
+// out those that the screen has greyed.
+// TRLC-LINKS: REQ-DSO-418
+func had(ct *touchui.Control) (names []string) {
+	for k, o := range ct.Options {
+		if ct.Has(k) {
+			names = append(names, o)
+		}
+	}
+	return names
 }

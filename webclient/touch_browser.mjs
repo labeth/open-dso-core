@@ -27,6 +27,7 @@ run(async (t) => {
   await page.waitForFunction(() => caps.ui && caps.ui.drawers);
   // before the column was ever opened: the look controls beside the setups
   await t.until(() => page.evaluate(() => !document.getElementById("skinFace").closest(".r").hidden && !document.getElementById("skinSel").closest(".r").hidden), "the Setups editor offers colours and typefaces", 8000);
+  t.ok(await page.evaluate(() => chanNums().every((n) => { const e = document.getElementById("inv" + n); return !e || getComputedStyle(e.parentElement).display === "none"; })), "Invert, which the scope has not, is not offered");
   await page.click("#allBtn");
   await page.waitForSelector(at("ch1/1/1/ch1.vdiv"));
   const served = await (await page.request.get(new URL("/api/drawers", page.url()).href)).json();

@@ -3,6 +3,8 @@
 package scopeweb_test
 
 import (
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -154,4 +156,35 @@ func driveTouch(t *testing.T, part string) {
 		t.Fatalf("touch_browser.mjs %s: %v\n%s", part, err, out)
 	}
 	t.Logf("%s", out)
+}
+
+// The page works as the scope's screen does: a V/div set there leaves the trace
+// where it stands, and Invert, which the screen says this scope has not, is
+// neither offered nor taken.
+// TRLC-LINKS: REQ-DSO-418, REQ-DSO-313
+func TestTouchPageKeepsThePlaceAndOffersNoInvert(t *testing.T) {
+	r, _ := touchRig(t)
+	set := func(body string) map[string]any { return r.json(t, http.MethodPost, "/api/set", body) }
+	if out := set(`{"control":"offset","ch":0,"value":1.5}`); out["ok"] != true {
+		t.Fatalf("offset: %v", out)
+	}
+	was := r.m.State().Channels[0]
+	to := .2
+	if was.VoltsDiv == to {
+		to = .5
+	}
+	if out := set(fmt.Sprintf(`{"control":"vdiv","ch":0,"value":%g}`, to)); out["ok"] != true {
+		t.Fatalf("vdiv: %v", out)
+	}
+	now := r.m.State().Channels[0]
+	if a, b := was.OffsetV/was.VoltsDiv, now.OffsetV/now.VoltsDiv; now.VoltsDiv == was.VoltsDiv || math.Abs(a-b) > .05 {
+		t.Errorf("at %g V/div the trace stood %.2f div off the centre, at %g V/div %.2f", was.VoltsDiv, a, now.VoltsDiv, b)
+	}
+	if out := set(`{"control":"invert","ch":2,"value":1}`); out["ok"] == true || r.m.State().Channels[2].Invert {
+		t.Errorf("invert was taken: %v", out)
+	}
+	caps := r.json(t, http.MethodGet, "/api/caps", "")
+	if f, _ := caps["features"].(map[string]any)["invert"].(map[string]any); f["ok"] == true || f["why"] == "" {
+		t.Errorf("the caps offer invert: %v", f)
+	}
 }

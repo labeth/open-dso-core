@@ -118,6 +118,10 @@ function allChans() {
     if ($(id) && at < 0) disp.splice(disp.findIndex((e) => e[0] === "viewScope") + 1 + (id === "xyY"), 0, [id, label, "x-y xy lissajous channel"]);
     else if (!$(id) && at >= 0) disp.splice(at, 1);
   }
+  if (!feature("invert").ok) for (const [, list] of ALL_GROUPS) { // a scope that cannot invert a trace offers it nowhere
+    const at = list.findIndex(([id]) => /^inv\d+$/.test(id));
+    if (at >= 0) ALL_EXCLUDE.add(list.splice(at, 1)[0][0]);
+  }
   if (!allBuilt) return;
   // the rows are mirrors: the old ones go with their records
   const list = $("allList");

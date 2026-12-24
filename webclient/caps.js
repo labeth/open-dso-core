@@ -218,6 +218,7 @@ function capsApply() {
   for (const id of ["quickBody", "measBody"]) { const el = $(id); if (el) el.title = meas.ok ? "" : meas.why || ""; }
   if (typeof measDomSig !== "undefined") measDomSig = "";
   capsAcq();
+  capsInvert();
   capsSound();
   if (typeof applyStatus === "function" && st) applyStatus();
   if (typeof redraw === "function") redraw();
@@ -333,6 +334,18 @@ function capsAcq() {
     note.textContent = t;
     note.hidden = !t;
   }
+}
+
+// capsInvert leaves the Invert row out on a scope that cannot invert a trace.
+// TRLC-LINKS: REQ-DSO-313, REQ-DSO-418
+function capsInvert() {
+  const show = feature("invert").ok ? "" : "none";
+  for (const n of chanNums()) {
+    const cell = $("inv" + n) && $("inv" + n).parentElement;
+    if (cell) cell.style.display = show;
+  }
+  const first = $("inv1") && $("inv1").parentElement;
+  if (first && first.previousElementSibling) first.previousElementSibling.style.display = show; // the row's name
 }
 
 // capsSound gives SOUND its reason when the scope has no sound: the
