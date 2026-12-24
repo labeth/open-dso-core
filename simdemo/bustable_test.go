@@ -21,6 +21,7 @@ func TestAutoNamesEveryProtocol(t *testing.T) {
 		{"open-sds1000cml", 100 * time.Millisecond},
 		{"open-sds1000cml", 2 * time.Second},
 		{"open-sds800xhd", 100 * time.Millisecond},
+		{"open-sds800xhd", 2 * time.Second}, // as its app under the container's emulated ARM on a loaded computer
 	} {
 		if testing.Short() && x.pace > time.Second {
 			continue
