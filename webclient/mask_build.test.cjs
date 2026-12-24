@@ -38,7 +38,7 @@ async function run(reject,pos=.5){
 async function clipped(){
  let message,sent=false;
  const els={zmBuild:{},zmN:{value:4},zmTolT:{value:0},zmTolV:{value:0},zmCh:{value:0}};
- const c={st:{win_cols:4,trig_pos_frac:.5},zm:{},
+ const c={setTimeout,st:{win_cols:4,trig_pos_frac:.5},zm:{},
  // TRLC-LINKS: REQ-DSO-014
  $:id=>els[id],
  // TRLC-LINKS: REQ-DSO-014
@@ -46,7 +46,7 @@ async function clipped(){
  // TRLC-LINKS: REQ-DSO-014
  zmStatus:t=>message=t,
  // TRLC-LINKS: REQ-DSO-014
- setTimeout,decodeFrameReply:f=>f,
+ decodeFrameReply:f=>f,
  // TRLC-LINKS: REQ-DSO-014
  fetch:async(url)=>{sent=sent||url==='/api/mask';return {ok:true,arrayBuffer:async()=>({seq:1,edge_x:2,sample_s:1e-6,tdiv_s:1e-3,cols:4,win_cols:4,c1:[0,0,255,255],clip1:true})};}};
  vm.createContext(c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
