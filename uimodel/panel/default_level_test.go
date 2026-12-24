@@ -88,3 +88,100 @@ func TestUndoneDefaultSetupPlacesNoLevel(t *testing.T) {
 		t.Error("the level would still move")
 	}
 }
+
+// On the touch scope the level comes between two inputs and is a part of the
+// Default setup's step: Undo takes both back, Redo gives the middle, also when
+// the setup was undone before a capture had shown the signal, and another
+// step's Undo does not stop the level from coming.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-407
+func TestHDDefaultSetupStepHoldsTheMiddle(t *testing.T) {
+	r := newHDHand(t)
+	h, c := r.h, r.c
+	level := func() float64 { return h.settings().Inst.Trigger.LevelV() }
+	seq := uint64(100)
+	see := func() {
+		seq++
+		c.OnFrame(levelFrame(seq, 128, 203))
+		h.Tick()
+	}
+	is := func(when string, want float64) {
+		t.Helper()
+		if v := level(); math.Abs(v-want) > .05 {
+			t.Errorf("%s: the level is %g V, want %g", when, v, want)
+		}
+	}
+	for _, orig := range []float64{.7, 0} { // 0 V: the reset itself does not change it
+		c.lv.SetTrigLevel(orig, 0)
+		h.done()
+		was, n := h.settings(), r.done()
+		r.key(KeyDefaultSetup)
+		is("reset", 0)
+		h.undo()
+		r.same(was, "Undo before a capture")
+		see()
+		is("undone before a capture", orig)
+		h.redo(1)
+		r.turn("ch1pos", 1)
+		h.undo()
+		c.OnFrame(levelFrame(seq+1, 128, 203))
+		is("until the panel's own turn", 0)
+		see()
+		is("done again, with a capture", 1.5)
+		if r.done() != n+1 {
+			t.Errorf("%d steps", r.done()-n)
+		}
+		h.undo()
+		r.same(was, "Undo of Default setup and its level")
+		see()
+		is("undone", orig)
+		h.redo(1)
+		is("done again", 1.5)
+		h.undo()
+	}
+}
+
+// The same on the list of the web pages.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-407, REQ-DSO-418
+func TestPageDefaultSetupStepHoldsTheMiddle(t *testing.T) {
+	w := newWebRig(t)
+	seq := uint64(100)
+	see := func() {
+		seq++
+		w.c.OnFrame(levelFrame(seq, 128, 203))
+	}
+	level := func() float64 { return w.c.snap().trigV }
+	see()
+	for _, orig := range []float64{.7, 0} {
+		w.c.lv.SetTrigLevel(orig, 0)
+		w.c.eng.SetHoldoff(1e-3)
+		was := w.values()
+		w.use("setups", "sys.default", "", "press", 1, "")
+		if err := w.p.travel(true, 1); err != nil {
+			t.Fatal(err)
+		}
+		see()
+		if d := differ(was, w.values()); len(d) > 0 {
+			t.Errorf("undone before a capture: %v", d)
+		}
+		if err := w.p.travel(false, 1); err != nil {
+			t.Fatal(err)
+		}
+		see()
+		if v := level(); math.Abs(v-1.5) > .05 {
+			t.Errorf("done again, with a capture: %g V", v)
+		}
+		if err := w.p.travel(true, 1); err != nil {
+			t.Fatal(err)
+		}
+		see()
+		if d := differ(was, w.values()); len(d) > 0 {
+			t.Errorf("undone with its level: %v", d)
+		}
+		if err := w.p.travel(false, 1); err != nil {
+			t.Fatal(err)
+		}
+		if v := level(); math.Abs(v-1.5) > .05 {
+			t.Errorf("done again: %g V", v)
+		}
+	}
+}

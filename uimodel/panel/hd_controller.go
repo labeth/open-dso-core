@@ -477,6 +477,9 @@ func (h *HD) Tick() {
 	h.tellTime(now)
 	h.snapNow()
 	h.dragNow(now)
+	if h.drag.id == "" && len(h.work) == 0 && h.c.placeFoundLevel() {
+		h.changes.Add(1)
+	}
 	h.workEnds()
 	h.leaseMeasure(now)
 	h.offerEnds()

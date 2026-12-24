@@ -169,7 +169,7 @@ func (h *HD) dragStep() {
 		return
 	}
 	from, to := d.words.beside(h.words(&hdChange{row: d.row}))
-	h.add(d.name, from, to, false, &hdStep{d.before, d.after})
+	h.add(d.name, from, to, false, &hdStep{before: d.before, after: d.after})
 }
 
 // breakDrag makes the step of a drag under way before a key or a knob acts.

@@ -3,6 +3,8 @@
 package panel
 
 import (
+	"sync/atomic"
+
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 )
@@ -28,13 +30,36 @@ type midLevel struct {
 	level instrument.TrigLevelSaved // the level and trigger it left: changed since, they are the user's
 	src   int
 	kind  int
+	v     *float64 // the middle found: the touch scope's own goroutine sets it (HD.Tick)
+	to    *midPlaced
+}
+
+// midPlaced tells the step of a Default setup, on a list of undo steps, of the
+// level that came after it.
+type midPlaced struct{ move atomic.Pointer[midMove] }
+
+// midMove is the trigger before and after the level was placed.
+type midMove struct {
+	was, now       instrument.Trigger
+	rowWas, rowNow rowState // the level as a page's step keeps it
+}
+
+// moved is the level's move, nil while there is none.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-407
+func (p *midPlaced) moved() *midMove {
+	if p == nil {
+		return nil
+	}
+	return p.move.Load()
 }
 
 // midLevelDue has the next captures give the level its place.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) midLevelDue() {
 	st := c.eng.Snapshot()
-	c.mid.Store(&midLevel{seq: c.frameSeq(), left: midCaptures, level: c.lv.SaveTrigLevelIn(st), src: st.TrigSource, kind: st.TrigType})
+	to := &midPlaced{}
+	c.midTo.Store(to)
+	c.mid.Store(&midLevel{seq: c.frameSeq(), left: midCaptures, level: c.lv.SaveTrigLevelIn(st), src: st.TrigSource, kind: st.TrigType, to: to})
 }
 
 // placeMidLevel puts Default setup's level at the middle of frame f's signal on
@@ -42,11 +67,11 @@ func (c *Controller) midLevelDue() {
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) placeMidLevel(f *sample.Frame) {
 	p := c.mid.Load()
-	if p == nil || f.Seq == p.seq {
+	if p == nil || p.v != nil || f.Seq == p.seq {
 		return
 	}
 	st := c.eng.Snapshot()
-	if st.TrigSource != p.src || st.TrigType != p.kind || c.lv.SaveTrigLevelIn(st) != p.level {
+	if !c.midStands(p, &st) {
 		c.mid.CompareAndSwap(p, nil)
 		return
 	}
@@ -55,8 +80,12 @@ func (c *Controller) placeMidLevel(f *sample.Frame) {
 	}
 	src := c.chOf(p.src)
 	if m := c.measureFrame(f, &st)[src]; m != nil && m.Vpp >= midSwingDiv*defaultVdivV {
-		if c.mid.CompareAndSwap(p, nil) { // a screenshot reads the frame too
-			c.setMidLevel((m.Vmax+m.Vmin)/2, src)
+		v, found := (m.Vmax+m.Vmin)/2, *p
+		found.v = &v
+		if c.hd.Load() != nil {
+			c.mid.CompareAndSwap(p, &found) // not in the middle of an input: it would be a part of that step
+		} else if c.mid.CompareAndSwap(p, nil) { // a screenshot reads the frame too
+			c.setMidLevel(&found)
 		}
 		return
 	}
@@ -69,15 +98,51 @@ func (c *Controller) placeMidLevel(f *sample.Frame) {
 	c.mid.CompareAndSwap(p, &next)
 }
 
-// setMidLevel sets the trigger level to v volts on channel src as a part of what
-// Default setup did: its key still takes all of it back.
+// midStands reports that nobody changed the level or the trigger it is of since
+// Default setup.
 // TRLC-LINKS: REQ-DSO-136
-func (c *Controller) setMidLevel(v float64, src int) {
+func (c *Controller) midStands(p *midLevel, st *instrument.Stats) bool {
+	return st.TrigSource == p.src && st.TrigType == p.kind && c.lv.SaveTrigLevelIn(*st) == p.level
+}
+
+// placeFoundLevel sets the level that a capture has shown, between two inputs,
+// and reports whether it did.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-407
+func (c *Controller) placeFoundLevel() bool {
+	p := c.mid.Load()
+	if p == nil || p.v == nil || !c.mid.CompareAndSwap(p, nil) {
+		return false
+	}
+	st := c.eng.Snapshot()
+	if !c.midStands(p, &st) {
+		return false
+	}
+	c.setMidLevel(p)
+	return true
+}
+
+// triggerNow is the trigger as the two lists of undo steps keep it.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-407
+func (c *Controller) triggerNow() (t instrument.Trigger, level rowState) {
+	if e, ok := c.eng.(interface{ State() instrument.State }); ok {
+		t = e.State().Trigger
+	}
+	return t, stateOf(c.snap(), rowByID[hdRowLevel])
+}
+
+// setMidLevel sets the trigger level found as a part of what Default setup did:
+// its key, and its step on a list, still take all of it back.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-407
+func (c *Controller) setMidLevel(p *midLevel) {
+	var m midMove
+	m.was, m.rowWas = c.triggerNow()
 	c.mu.Lock()
 	u := c.undo
 	c.mu.Unlock()
 	offered := u.key == undoDefault && c.setupMarkNow() == u.after
-	c.lv.SetTrigLevel(v, src)
+	c.lv.SetTrigLevel(*p.v, c.chOf(p.src))
+	m.now, m.rowNow = c.triggerNow()
+	p.to.move.Store(&m)
 	if !offered {
 		return
 	}

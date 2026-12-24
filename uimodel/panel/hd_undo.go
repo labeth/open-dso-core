@@ -406,7 +406,10 @@ func hdMergeValue(now, was, will reflect.Value) {
 // ---- steps ----
 
 // hdStep is what a step of the list puts back and does again.
-type hdStep struct{ before, after *hdSettings }
+type hdStep struct {
+	before, after *hdSettings
+	mid           *midPlaced // of a Default setup: the trigger level comes after it
+}
 
 // hdChange is a change that is asked for.
 type hdChange struct {
@@ -414,10 +417,11 @@ type hdChange struct {
 	row      *row   // whose value the notice and the step state; nil: from and to
 	part     int    // which value of a row with several: hdSource, hdSlope, or a channel of a reading
 	from, to string
-	turn     bool   // a knob's: it joins the turn before it
-	step     bool   // one of many places: without a change it is at its end
-	quiet    bool   // nothing is said when nothing changes
-	same     string // what is said then instead of what the panel says
+	turn     bool       // a knob's: it joins the turn before it
+	step     bool       // one of many places: without a change it is at its end
+	quiet    bool       // nothing is said when nothing changes
+	same     string     // what is said then instead of what the panel says
+	mid      *midPlaced // change sets it: a Default setup was run
 	run      func() error
 }
 
@@ -438,9 +442,12 @@ func (h *HD) change(x hdChange) bool {
 	h.c.resync()
 	building := h.building()
 	before, from := h.settings(), h.words(&x)
-	till := h.c.hdNoticeTill()
+	till, mid := h.c.hdNoticeTill(), h.c.midTo.Load()
 	_ = h.c.hdWent()
 	err := x.run()
+	if to := h.c.midTo.Load(); to != mid {
+		x.mid = to
+	}
 	h.c.sayReaders()
 	went := h.c.hdWent()
 	after := h.settings()
@@ -489,7 +496,7 @@ func (h *HD) views() {
 	before := h.settings()
 	h.c.sayReaders()
 	if after := h.settings(); !hdSame(before, after) {
-		h.add("Channel for this view", "", "", false, &hdStep{before, after})
+		h.add("Channel for this view", "", "", false, &hdStep{before: before, after: after})
 	}
 }
 
@@ -514,7 +521,7 @@ func (h *HD) enterStep(x *hdChange, was hdWords, before, after *hdSettings) {
 	if x.row != nil {
 		from, to = was.beside(h.words(x))
 	}
-	h.add(x.name, from, to, x.turn, &hdStep{before, after})
+	h.add(x.name, from, to, x.turn, &hdStep{before: before, after: after, mid: x.mid})
 	h.say(HDChange, x.name, hdFromTo(from, to))
 }
 
@@ -554,12 +561,23 @@ func (h *HD) goTo(r *hdStep, was, will *hdSettings) {
 	if h.probing {
 		return
 	}
+	if m := r.mid.moved(); m != nil {
+		hdMerge(&r.after.Inst.Trigger, &m.was, &m.now)
+	}
+	coming := h.c.mid.Load()
 	want := h.settings()
 	hdMerge(want, was, will)
 	if a, b := &was.Panel, &will.Panel; !hdSame(&a.CursorV, &b.CursorV) || a.CursorOf != b.CursorOf {
 		want.Panel.CursorV, want.Panel.CursorOf = b.CursorV, b.CursorOf
 	}
 	h.restore(was, will)
+	switch {
+	case r.mid == nil && coming != nil: // of another step, which stands
+		h.c.mid.CompareAndSwap(nil, coming)
+	case r.mid != nil && will == r.after && r.mid.moved() == nil: // undone before a capture had shown it
+		h.c.midLevelDue()
+		r.mid = h.c.midTo.Load()
+	}
 	now := h.settings()
 	now.Super = want.Super // it needs records to start
 	if !hdSame(want, now) {
@@ -764,7 +782,7 @@ func (h *HD) workEnds() {
 			}
 			continue
 		}
-		h.add(w.name, "", "", false, &hdStep{w.before, now})
+		h.add(w.name, "", "", false, &hdStep{before: w.before, after: now})
 		switch {
 		case w.bus && h.c.hdProto() != framecalc.ProtoOff:
 			h.say(HDChange, h.c.hdBusFound(), hdAlso(w.before, now))

@@ -139,13 +139,14 @@ type kept struct {
 	refs   *[2]refWave
 	master bool
 	mask   *engine.Mask
+	mid    *midPlaced // of the Default setup before
 }
 
 // keep takes the settings as they are; r says what may be lost.
 // TRLC-LINKS: REQ-DSO-407, REQ-DSO-418
 func (p *TouchPage) keep(r *row) kept {
 	c, s := p.c, p.c.snap()
-	k := kept{rows: map[string]rowState{}}
+	k := kept{rows: map[string]rowState{}, mid: c.midTo.Load()}
 	eachRow(s, func(r *row) { k.rows[r.id] = stateOf(s, r) })
 	switch r.id {
 	case "cmp.clear_refs":
@@ -196,7 +197,8 @@ type pageStep struct {
 	before, after map[string]rowState
 	kept          kept // a cleared mask or references; rows unused
 	clears        bool
-	into          *pageStep // the step this one joined
+	into          *pageStep  // the step this one joined
+	mid           *midPlaced // of a Default setup: the trigger level comes after it
 }
 
 // pageSweep is an Auto setup that runs, or a search for the bus.
@@ -218,8 +220,12 @@ func (p *TouchPage) note(before kept, main, name, from, to string, turn bool) *u
 // TRLC-LINKS: REQ-DSO-407, REQ-DSO-418
 func (p *TouchPage) noteRows(before kept, only []string, main, name, from, to string, turn bool) *uimodel.DrawerStep {
 	p.c.sayReaders()
+	mid := p.c.midTo.Load()
+	if mid == before.mid || mid.moved() != nil {
+		mid = nil
+	}
 	s := p.c.snap()
-	st := &pageStep{main: main, before: map[string]rowState{}, after: map[string]rowState{}, kept: before}
+	st := &pageStep{main: main, before: map[string]rowState{}, after: map[string]rowState{}, kept: before, mid: mid}
 	eachRow(s, func(r *row) {
 		was, had := before.rows[r.id]
 		if now := stateOf(s, r); had && !now.is(was) && (only == nil || slices.Contains(only, r.id)) {
@@ -334,6 +340,7 @@ func (p *TouchPage) travel(undo bool, n int) error {
 // without one, Auto setup or Default setup, needs one of its settings.
 // TRLC-LINKS: REQ-DSO-407, REQ-DSO-418
 func (p *TouchPage) stands(st *pageStep, undo bool) bool {
+	st.takeLevel()
 	s := p.c.snap()
 	from := st.after
 	if !undo {
@@ -351,6 +358,20 @@ func (p *TouchPage) stands(st *pageStep, undo bool) bool {
 		}
 	}
 	return false
+}
+
+// takeLevel makes the trigger level that came after a Default setup a part of its
+// step.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-407, REQ-DSO-418
+func (st *pageStep) takeLevel() {
+	m := st.mid.moved()
+	if m == nil {
+		return
+	}
+	if _, ok := st.before[hdRowLevel]; !ok { // it was at 0 V before too
+		st.before[hdRowLevel] = m.rowWas
+	}
+	st.after[hdRowLevel] = m.rowNow
 }
 
 // forget drops the step beside the bar.
@@ -422,8 +443,15 @@ func (p *TouchPage) replay(st *pageStep, redo bool) {
 			p.fail(r.id)
 		}
 	})
+	if st.mid != nil { // undone, no level is to come any more
+		c.mid.Store(nil)
+	}
 	for id := range c.setAll(want) {
 		p.fail(id)
+	}
+	if redo && st.mid != nil && st.mid.moved() == nil { // undone before a capture had shown it
+		c.midLevelDue()
+		st.mid = c.midTo.Load()
 	}
 }
 
