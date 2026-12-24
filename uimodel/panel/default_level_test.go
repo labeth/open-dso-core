@@ -21,10 +21,13 @@ func levelFrame(seq uint64, lo, hi uint8) *sample.Frame {
 	return f
 }
 
-// Default setup leaves the level at 0 V until a capture shows the signal, then
-// at its middle: the first of four captures with one. With none it stays at
-// 0 V, noise of a few codes is none, a level the user set meanwhile is theirs, and
-// the key still takes the setup back once the level has moved.
+// Default setup leaves the level at 0 V until two captures of the settled inputs
+// agree on the signal's middle, or the last of four has shown one. What is
+// captured before that, while the relays switch and a clipped channel recovers,
+// counts for nothing, and so does a clipped capture beside a whole one. With no
+// signal it stays at 0 V, noise of a few codes is none, a level the user set
+// meanwhile is theirs, and the key still takes the setup back once the level has
+// moved.
 // TRLC-LINKS: REQ-DSO-136
 func TestDefaultSetupLevelIsTheSignalsMiddle(t *testing.T) {
 	level := func(m *instrument.Model) (v float64) {
@@ -36,19 +39,32 @@ func TestDefaultSetupLevelIsTheSignalsMiddle(t *testing.T) {
 		frames [][2]uint8
 		want   float64
 	}{
-		{"logic", [][2]uint8{{128, 203}}, 1.5},
-		{"below 0 V", [][2]uint8{{78, 128}}, -1},
+		{"logic", [][2]uint8{{128, 203}, {128, 203}}, 1.5},
+		{"below 0 V", [][2]uint8{{78, 128}, {78, 128}}, -1},
+		{"one capture is no proof", [][2]uint8{{128, 203}}, 0},
+		{"a capture off by itself", [][2]uint8{{90, 160}, {128, 203}, {128, 203}}, 1.5},
+		{"clipped at first", [][2]uint8{{0, 255}, {0, 255}, {128, 203}, {128, 203}}, 1.5},
+		{"clipped at last", [][2]uint8{{128, 128}, {128, 203}, {0, 255}, {0, 255}}, 1.5},
+		{"larger than the range", [][2]uint8{{128, 255}, {128, 255}, {128, 255}, {128, 255}}, 2.54},
 		{"idle at first", [][2]uint8{{128, 128}, {126, 130}, {128, 128}, {128, 203}}, 1.5},
 		{"noise", [][2]uint8{{126, 130}, {126, 130}, {126, 130}, {126, 130}}, 0},
 		{"a level of 2 V, no edges", [][2]uint8{{178, 178}, {178, 178}, {178, 178}, {178, 178}, {128, 203}}, 0},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			c, m, _ := halRig(t, 2)
+			clk := withClock(c)
 			c.lv.SetTrigLevel(.7, 0)
 			_ = c.defaultSetupKey("press again")
 			if v := level(m); v != 0 {
 				t.Fatalf("before a capture: %g V", v)
 			}
+			for i := range 6 {
+				c.OnFrame(levelFrame(uint64(100+i), 60, 180))
+			}
+			if v := level(m); v != 0 {
+				t.Fatalf("before the inputs have settled: %g V", v)
+			}
+			clk.advance(midSettle)
 			for i, f := range x.frames {
 				c.OnFrame(levelFrame(uint64(i+1), f[0], f[1]))
 			}
@@ -59,16 +75,22 @@ func TestDefaultSetupLevelIsTheSignalsMiddle(t *testing.T) {
 				t.Fatal("the key no longer takes the setup back")
 			}
 			_ = c.defaultSetupKey("press again")
-			c.OnFrame(levelFrame(99, 128, 203))
+			clk.advance(midSettle)
+			for i := range 4 {
+				c.OnFrame(levelFrame(uint64(99+i), 128, 203))
+			}
 			if v := level(m); math.Abs(v-.7) > .05 {
 				t.Errorf("undone: %g V", v)
 			}
 		})
 	}
 	c, m, _ := halRig(t, 2)
+	clk := withClock(c)
 	c.DefaultSetup()
 	c.lv.SetTrigLevel(.3, 0)
+	clk.advance(midSettle)
 	c.OnFrame(levelFrame(1, 128, 203))
+	c.OnFrame(levelFrame(2, 128, 203))
 	if v := level(m); math.Abs(v-.3) > .05 {
 		t.Errorf("the user's level went to %g V", v)
 	}
@@ -99,9 +121,15 @@ func TestHDDefaultSetupStepHoldsTheMiddle(t *testing.T) {
 	h, c := r.h, r.c
 	level := func() float64 { return h.settings().Inst.Trigger.LevelV() }
 	seq := uint64(100)
+	shown := func() {
+		r.clk.advance(midSettle)
+		for range 2 {
+			seq++
+			c.OnFrame(levelFrame(seq, 128, 203))
+		}
+	}
 	see := func() {
-		seq++
-		c.OnFrame(levelFrame(seq, 128, 203))
+		shown()
 		h.Tick()
 	}
 	is := func(when string, want float64) {
@@ -123,7 +151,7 @@ func TestHDDefaultSetupStepHoldsTheMiddle(t *testing.T) {
 		h.redo(1)
 		r.turn("ch1pos", 1)
 		h.undo()
-		c.OnFrame(levelFrame(seq+1, 128, 203))
+		shown()
 		is("until the panel's own turn", 0)
 		see()
 		is("done again, with a capture", 1.5)
@@ -144,10 +172,14 @@ func TestHDDefaultSetupStepHoldsTheMiddle(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-407, REQ-DSO-418
 func TestPageDefaultSetupStepHoldsTheMiddle(t *testing.T) {
 	w := newWebRig(t)
+	clk := withClock(w.c)
 	seq := uint64(100)
 	see := func() {
-		seq++
-		w.c.OnFrame(levelFrame(seq, 128, 203))
+		clk.advance(midSettle)
+		for range 2 {
+			seq++
+			w.c.OnFrame(levelFrame(seq, 128, 203))
+		}
 	}
 	level := func() float64 { return w.c.snap().trigV }
 	see()

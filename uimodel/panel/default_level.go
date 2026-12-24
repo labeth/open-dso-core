@@ -3,17 +3,21 @@
 package panel
 
 import (
+	"math"
 	"sync/atomic"
+	"time"
 
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
 
 // Default setup's trigger level is the middle of the signal on CH1. The signal
 // is known only once the settings have been captured with, so the level starts
 // at 0 V, where AUTO shows a picture at once, and goes to the middle of the
-// first capture that shows a signal: a logic line from 0 to 3 V is not left
-// with its level on the low side's noise. Nothing waits for it.
+// signal as two captures of the settled inputs agree on it: a logic line from 0
+// to 3 V is not left with its level on the low side's noise. Nothing waits for it.
 const (
 	// midSwingDiv is the swing in divisions that counts as a signal: at 1 V/div
 	// a code is 40 mV and noise a few of them.
@@ -21,12 +25,21 @@ const (
 	// midCaptures is how many captures are looked at; with a signal in none the
 	// level stays at 0 V.
 	midCaptures = patientCaptures
+	// midSettle is how long after the reset the inputs may still move: relays
+	// switch, and a channel that was driven past its range recovers. A capture
+	// that comes before is made with the new settings and shows neither signal.
+	midSettle = 250 * time.Millisecond
+	// midAgreeDiv is how near two captures' middles are, in divisions.
+	midAgreeDiv = 0.2
 )
 
 // midLevel is Default setup's level still to be placed.
 type midLevel struct {
 	seq   uint64                    // the last frame seen
+	from  time.Time                 // the inputs have settled
 	left  int                       // the captures still to look at
+	seen  *float64                  // the middle the last capture with a signal showed
+	clean bool                      // that capture was not clipped
 	level instrument.TrigLevelSaved // the level and trigger it left: changed since, they are the user's
 	src   int
 	kind  int
@@ -59,7 +72,7 @@ func (c *Controller) midLevelDue() {
 	st := c.eng.Snapshot()
 	to := &midPlaced{}
 	c.midTo.Store(to)
-	c.mid.Store(&midLevel{seq: c.frameSeq(), left: midCaptures, level: c.lv.SaveTrigLevelIn(st), src: st.TrigSource, kind: st.TrigType, to: to})
+	c.mid.Store(&midLevel{seq: c.frameSeq(), from: c.now().Add(midSettle), left: midCaptures, level: c.lv.SaveTrigLevelIn(st), src: st.TrigSource, kind: st.TrigType, to: to})
 }
 
 // placeMidLevel puts Default setup's level at the middle of frame f's signal on
@@ -75,13 +88,27 @@ func (c *Controller) placeMidLevel(f *sample.Frame) {
 		c.mid.CompareAndSwap(p, nil)
 		return
 	}
-	if otherCapture(&st, f) || f.Flags.Has(sample.Envelope) {
-		return // captured before the reset, or without its samples
+	if otherCapture(&st, f) || f.Flags.Has(sample.Envelope) || c.now().Before(p.from) {
+		return // captured before the reset, before the inputs settled, or without its samples
 	}
+	next := *p
+	next.seq, next.left = f.Seq, p.left-1
+	agreed := false
 	src := c.chOf(p.src)
 	if m := c.measureFrame(f, &st)[src]; m != nil && m.Vpp >= midSwingDiv*defaultVdivV {
-		v, found := (m.Vmax+m.Vmin)/2, *p
-		found.v = &v
+		v := (m.Vmax + m.Vmin) / 2
+		low, high := measure.TraceClips(&f.Traces[src], framecalc.Valid(f))
+		clean := !low && !high
+		agreed = clean && p.clean && p.seen != nil && math.Abs(v-*p.seen) <= midAgreeDiv*defaultVdivV
+		if clean || !p.clean {
+			next.seen, next.clean = &v, clean
+		}
+	}
+	// The last capture decides alone where no two agreed: a packet at times, or a
+	// signal larger than the range, whose middle as far as it shows is still on it.
+	if next.seen != nil && (agreed || next.left == 0) {
+		found := next
+		found.v = next.seen
 		if c.hd.Load() != nil {
 			c.mid.CompareAndSwap(p, &found) // not in the middle of an input: it would be a part of that step
 		} else if c.mid.CompareAndSwap(p, nil) { // a screenshot reads the frame too
@@ -89,8 +116,6 @@ func (c *Controller) placeMidLevel(f *sample.Frame) {
 		}
 		return
 	}
-	next := *p
-	next.seq, next.left = f.Seq, p.left-1
 	if next.left == 0 {
 		c.mid.CompareAndSwap(p, nil)
 		return
