@@ -69,6 +69,42 @@ jobs:
         working-directory: supervisor
         run: go vet ./... && go test ./...
 
+  # What is built on the core and starts no run when the core moves: the
+  # SDS800X HD's firmware and the SDS1000 board library, each repository's main
+  # against the core as pushed. A change the core and one of them make together
+  # is red here until the other is pushed: run the job again then.
+  dependents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: open-sds800xhd
+            gomod: app/go.mod
+            check: make vet && make test
+          - repo: open-sds1000-board
+            gomod: go.mod
+            check: go vet ./... && go test ./...
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: open-dso-core
+      - name: Check out ${{ matrix.repo }}
+        uses: actions/checkout@v4
+        with:
+          repository: labeth/${{ matrix.repo }}
+          ref: main
+          path: ${{ matrix.repo }}
+      # beside each other, where the go.mod replaces look
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.repo }}/${{ matrix.gomod }}
+          cache: false
+      - name: vet and test against this core
+        working-directory: ${{ matrix.repo }}
+        run: ${{ matrix.check }}
+
   # The browser demo: the WebAssembly engine and the static site build from
   # the core's test scope (simdemo/testdata). Each scope's own CI builds its
   # site with `make demo`; publishing is not this job's.
