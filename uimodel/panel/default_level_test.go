@@ -73,3 +73,18 @@ func TestDefaultSetupLevelIsTheSignalsMiddle(t *testing.T) {
 		t.Errorf("the user's level went to %g V", v)
 	}
 }
+
+// Undo on the touch scope takes Default setup's level still to come with it.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-407
+func TestUndoneDefaultSetupPlacesNoLevel(t *testing.T) {
+	h := newHDHand(t).h
+	was := h.settings()
+	h.c.DefaultSetup()
+	if h.c.mid.Load() == nil {
+		t.Fatal("no level is to come")
+	}
+	h.restore(h.settings(), was)
+	if h.c.mid.Load() != nil {
+		t.Error("the level would still move")
+	}
+}

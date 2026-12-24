@@ -217,6 +217,7 @@ func (c *Controller) hdSetPanelLocked(p *hdPanelSet) {
 func (h *HD) restore(was, will *hdSettings) {
 	c, now := h.c, h.settings()
 	defer c.HoldReaders()()
+	c.mid.Store(nil) // Default setup's level still to come: these settings have their own
 	if !hdSame(&was.Inst, &will.Inst) {
 		to := will.Inst.Clone()
 		if err := h.eng.Change(func(s *instrument.State) error { hdMerge(s, &was.Inst, &to); return nil }); err != nil {
