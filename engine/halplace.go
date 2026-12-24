@@ -25,6 +25,16 @@ import (
 // reads: beyond the span the check and the placement look at.
 const placeSpan = maxRefineSpan + 4
 
+// reachLevel is level (a code) as the board's comparator holds it: one beyond
+// the converters' range is held at its end, where a signal that leaves the
+// screen on that side still fires it. beyond: it was, and no record shows a
+// crossing of the level itself.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-016
+func reachLevel(level float64) (code float64, beyond bool) {
+	code = min(max(level, 0), 255)
+	return code, code != level
+}
+
 // placeEdge checks and places frame f's hardware edge trigger; false: the
 // record has no crossing at the index, and f is now untriggered. whole: a
 // stopped record read whole, whose capture was shown already: placed,
@@ -75,7 +85,7 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 		}
 	}
 	at := f.TriggerAt - float64(lo)
-	level := 128 + (t.Scale.Word(st.Levels.High)-float64(t.Format.Mid))/t.Format.Unit8()
+	level, beyond := reachLevel(128 + (t.Scale.Word(st.Levels.High)-float64(t.Format.Mid))/t.Format.Unit8())
 	rising := st.Levels.Slope != hal.Falling
 	envelope := f.Content == sample.PeakPairs || f.Flags.Has(sample.Envelope)
 	span := triggerRefineSpan
@@ -83,6 +93,10 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 		span = min(span*c.plan.IndexStep/idx, maxRefineSpan)
 	}
 	confirmed := confirmEdge(disc, q, hi-lo, at, level, rising, envelope, span)
+	if !confirmed && beyond {
+		c.inst.NoteTrigger(false)
+		return true // it stays where the board fired: at the rail the record need not show the crossing
+	}
 	if !confirmed && slowEdge(t, int(f.TriggerAt), n, level, rising) {
 		c.inst.NoteTrigger(false)
 		return true // it stays where the board fired: the level is passed near it, with no one crossing

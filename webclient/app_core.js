@@ -484,6 +484,11 @@ function updateStatusLine() {
   if (typeof shellFrame === "function") shellFrame();
 }
 
+// trigNoisy reports that the scope drops its edge triggers as noise: the level
+// only touches the signal.
+// TRLC-LINKS: REQ-DSO-204
+function trigNoisy() { return !!st && !st.trig_type && !st.serial_mode && st.noise_triggers > 0.25; }
+
 // updateQualRow shows the qualifier block of the chosen trigger type (Edge has none).
 // TRLC-LINKS: REQ-DSO-204
 function updateQualRow() {
@@ -496,7 +501,7 @@ function updateQualRow() {
   const b = (st && st.trigger_backend) || "";
   $("qualStat").textContent = b.startsWith("none: ") ? "No hardware trigger yet: " + b.slice(6) : b.startsWith("hardware-") ? "Decided in the FPGA" : "";
   // edge triggers the FPGA fired with no edge at the level, dropped: say so
-  const noise = t === 0 && st && st.noise_triggers > 0.25;
+  const noise = t === 0 && trigNoisy();
   $("trigNoise").hidden = !noise;
   if (noise) $("trigNoise").textContent = `${Math.round(100 * st.noise_triggers)}% of triggers dropped as noise: raise the gain or move the level`;
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -76,6 +77,8 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 		v.Notice = s.st.ADCFault // stays while converters do not convert
 	} else if n := c.snd.remoteNotice(c.wallNow(s)); n != "" {
 		v.Notice = n // the LCD's captures wait while a page streams SOUND
+	} else {
+		v.Notice = c.levelNotice(s)
 	}
 	if cf := c.confirmView(s); cf != nil { // a review before a write covers everything
 		v.Layout = wsview.Layout{Sheet: true, HideTraces: true, Skin: s.skin, Typeface: s.typeface}
@@ -390,6 +393,27 @@ func sheetHint(s *sv, t *tab) wsview.Span {
 // noiseTriggerWarn is the share of edge triggers dropped as noise from which
 // the TRIG tab warns.
 const noiseTriggerWarn = 0.25
+
+// levelNotice is why NORMAL shows nothing new though a signal may be there: the
+// board fires, on its converters' spread, at a level the signal only touches
+// and every capture is dropped, or the level is off the screen. "": neither,
+// or captures come.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-211
+func (c *Controller) levelNotice(s *sv) string {
+	if !s.st.Running || !s.st.Norm || s.st.ZoneMode != 0 || trigTypeIndex(&s.st) != 0 || !c.readingsStale(s) {
+		return ""
+	}
+	if s.st.NoiseTriggers > noiseTriggerWarn {
+		return "Trigger level at the signal's edge: move it into the signal"
+	}
+	src := s.chOf(s.st.TrigSource)
+	hud := render.HUD{NumChans: s.nch}
+	hud.Ch[src] = c.hudChannel(s, src)
+	if c.fillHUDLevel(&hud, &s.st); math.Abs(hud.TrigLvlDiv) > 128/s.cpdOf(src) {
+		return "Trigger level " + qty(hud.TrigLvlV, "V", 3) + " is off the screen"
+	}
+	return ""
+}
 
 // cursorDelta is the cursors' readout under the CURS tab: dt and 1/dt for
 // time cursors, each shown channel's dV for volts cursors.

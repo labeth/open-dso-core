@@ -4,6 +4,7 @@ package instrument
 
 import (
 	"slices"
+	"time"
 
 	"github.com/labeth/open-dso-core/hal/prototrig"
 )
@@ -81,6 +82,7 @@ func (m *Model) SetRateNote(s string) {
 type trigHealth struct {
 	falses uint64
 	share  float64
+	noted  time.Time      // the last one checked
 	kept   []FalseTrigger // the last falseTrigKeep
 }
 
@@ -96,7 +98,18 @@ func (m *Model) NoteTrigger(noise bool) {
 		m.trig.falses++
 	}
 	m.trig.share += (x - m.trig.share) / 20
+	m.trig.noted = time.Now()
 	m.mu.Unlock()
+}
+
+// recentShare is the share while triggers come: none checked for a while (the
+// signal is gone, the level moved off it) and it says nothing about now.
+// TRLC-LINKS: REQ-DSO-011
+func (h *trigHealth) recentShare(tdivS float64) float64 {
+	if time.Since(h.noted).Seconds() > max(3, 50*tdivS) {
+		return 0
+	}
+	return h.share
 }
 
 // ClearNoiseTriggers forgets the share (OWNER): the trigger, the timebase or

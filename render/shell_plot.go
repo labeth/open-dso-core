@@ -372,8 +372,8 @@ type plotMarks [2 + MaxChans]image.Rectangle
 const shFocusH = 20
 
 // trigMarks are the trigger's badges: its time at the plot's top, at column
-// tx (-1 none), its level at row ly on its source's side, under the time's
-// where both meet in a corner.
+// tx (-1 none), its level at row ly on its source's side, at the plot's edge
+// when it is off the screen, under the time's where both meet in a corner.
 // TRLC-LINKS: REQ-DSO-321
 func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
 	if tx >= 0 {
@@ -383,10 +383,7 @@ func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
 		}
 		m[0] = image.Rect(x, y, x+13, y+13)
 	}
-	if ly < 0 || ly > p.last() {
-		return m
-	}
-	y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13)
+	y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13) // one off the screen waits at its edge, without the line
 	left := hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0
 	x := g.gx + g.gw - 13
 	if left {

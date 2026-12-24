@@ -95,3 +95,31 @@ func TestHALKeepsTheTriggerOfAnOffChannel(t *testing.T) {
 type exactBoard struct{ coarseBoard }
 
 func (b exactBoard) Profile() hal.Profile { return b.Board.Profile() }
+
+// A level beyond the converters' range is held at its end by the board's
+// comparator, and the trigger that fires there stays a trigger: no record can
+// show the crossing of the level itself. NORMAL showed nothing at all, and
+// every capture of AUTO was counted false.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-016
+func TestHALKeepsTheTriggerOfALevelBeyondTheRange(t *testing.T) {
+	for _, level := range []float64{6, -6} { // five divisions up and down are the range
+		for _, slope := range []hal.Slope{hal.Rising, hal.Falling} {
+			for _, sweep := range []hal.Sweep{hal.NormalSweep, hal.Auto} {
+				s := edgeState(sweep, level)
+				s.Trigger.Configs[instrument.TrigEdge].Stages[0].Levels.Slope = slope
+				inst := instrument.New(s, nil)
+				c := startLoop(coarseBoard{halfake.New(halfake.Config{})}, inst)
+				fs := c.waitFor(t, 3)
+				c.stop()
+				for _, f := range fs {
+					if !f.Status.Triggered || f.TrigKind != sample.HardwareNode || f.TriggerAt < 0 {
+						t.Errorf("level %g V %v %v: triggered %v kind %v at %g", level, slope, sweep, f.Status.Triggered, f.TrigKind, f.TriggerAt)
+					}
+				}
+				if st := inst.Snapshot(); st.FalseTriggers != 0 {
+					t.Errorf("level %g V %v %v: %d counted false", level, slope, sweep, st.FalseTriggers)
+				}
+			}
+		}
+	}
+}

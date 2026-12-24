@@ -74,7 +74,7 @@ func (m *Model) Snapshot() Stats {
 	m.mu.Unlock()
 	st.Roll = run == Rolling
 	st.TriggerBackend, st.SerialBackend, st.ZoneBackend = be.Trigger, be.Serial, be.Zone
-	st.FalseTriggers, st.NoiseTriggers = trig.falses, trig.share
+	st.FalseTriggers, st.NoiseTriggers = trig.falses, trig.recentShare(st.TdivS)
 	if last != nil {
 		st.Seq, st.Published = last.Seq, last.Seq
 	}

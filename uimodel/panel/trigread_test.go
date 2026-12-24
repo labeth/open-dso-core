@@ -3,10 +3,16 @@
 package panel
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/hal/halfake"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -99,4 +105,105 @@ func TestPacketWithABadByteIsMarked(t *testing.T) {
 	if bl := busLineOf(&busLineMem{}, busListLine{}, q, -1, false, nil, "uart"); !bl.Bad || bl.Fault != "" {
 		t.Errorf("line %+v", bl)
 	}
+}
+
+// NORMAL with nothing new to show says why where it knows: the board's
+// triggers all dropped as noise, for the level only touches the signal, or a
+// level off the screen. Not in AUTO, not while captures come, and a tool's
+// notice shows first.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-011
+func TestNormalSaysWhyTheLevelShowsNothing(t *testing.T) {
+	r := newViewRig(t)
+	we := &waitEng{fakeEng: r.eng.fakeEng, since: 9 * time.Second}
+	c := r.c
+	c.eng = we
+	const edge = "Trigger level at the signal's edge: move it into the signal"
+	r.eng.set(func(st *instrument.Stats) { st.Running, st.Norm, st.NoiseTriggers = true, true, 1 })
+	if got := c.View().Notice; got != edge {
+		t.Errorf("every trigger dropped: %q", got)
+	}
+	r.eng.set(func(st *instrument.Stats) { st.Norm = false })
+	if got := c.View().Notice; got != "" {
+		t.Errorf("AUTO: %q", got)
+	}
+	r.eng.set(func(st *instrument.Stats) { st.Norm = true })
+	we.since = time.Millisecond
+	if got := c.View().Notice; got != "" {
+		t.Errorf("captures come: %q", got)
+	}
+	we.since = 9 * time.Second
+	r.eng.set(func(st *instrument.Stats) { st.NoiseTriggers = 0 })
+	if got := c.View().Notice; got != "" {
+		t.Errorf("a level inside the screen and no trigger: %q", got)
+	}
+	s := c.snapLent()
+	vdiv := s.vert[0].vdiv * s.probe[0]
+	s.release()
+	c.lv.SetTrigLevel(7*vdiv, 0)
+	if got := c.View().Notice; !strings.HasPrefix(got, "Trigger level ") || !strings.HasSuffix(got, " is off the screen") {
+		t.Errorf("a level seven divisions up: %q", got)
+	}
+	c.toast("Saved", time.Second)
+	if got := c.View().Notice; got != "Saved" {
+		t.Errorf("a tool's notice: %q", got)
+	}
+}
+
+// noisyBoard is a board whose edge trigger names its place to a record word
+// of two samples, its screen a raw window about the trigger, and that fires at
+// whatever level: a comparator on raw codes at a signal's rail.
+type noisyBoard struct{ *halfake.Board }
+
+type noisyReadout struct{ hal.Readout }
+
+// TRLC-LINKS: REQ-DSO-011
+func (noisyReadout) ScreenWindow(hal.ScreenRequest) (hal.Window, error) {
+	return hal.Window{Role: hal.Main, StartSample: -500, Span: 1000, Want: sample.RawFullRate}, nil
+}
+
+// TRLC-LINKS: REQ-DSO-011
+func (b noisyBoard) Readout() hal.Readout { return noisyReadout{b.Board.Readout()} }
+
+// TRLC-LINKS: REQ-DSO-011
+func (b noisyBoard) Profile() hal.Profile {
+	p := b.Board.Profile()
+	p.TriggerIndex = 2
+	return p
+}
+
+// The capture loop itself, on a steady signal with the level just over its
+// top: the board fires, every capture is dropped, NORMAL shows nothing new,
+// and the screen says why; the level moved into the signal, the captures come
+// and the notice goes.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-016, REQ-DSO-211
+func TestALevelAtTheSignalsEdgeIsSaidInNormal(t *testing.T) {
+	ch := hal.Channel{On: true, VoltsDiv: 1, Probe: 1, Impedance: 1e6}
+	s := instrument.State{Channels: []hal.Channel{ch, ch}, TimeDivS: 1e-6, Sweep: hal.Auto, Running: true}
+	s.Trigger.Configs[instrument.TrigEdge] = instrument.DefaultTrigConfig(instrument.TrigEdge, 2)
+	m := instrument.New(s, nil)
+	b := noisyBoard{halfake.New(halfake.Config{Channels: 2})}
+	loop, cycle := engine.NewHALLoop(engine.HALConfig{Board: b, Instrument: m, IdleWait: time.Millisecond, WaitSlice: time.Millisecond, Publish: func(*sample.Frame) {}})
+	scope := NewHALScope(m, b, "test").WithCycle(cycle)
+	c := New(scope.Engine(), scope.Analog(), scope.Levels(), scope.Hardware(), scope.Tdivs(), 1e-6, t.Logf)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { loop.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	const edge = "Trigger level at the signal's edge: move it into the signal"
+	says := func(want string) {
+		t.Helper()
+		var got string
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if got = c.View().Notice; got == want && m.Snapshot().Published > 0 {
+				return
+			}
+		}
+		t.Fatalf("notice %q, want %q; %+v", got, want, m.Snapshot())
+	}
+	says("")
+	m.SetTrigLevel(2.5) // the square's top is two divisions up
+	m.SetNorm(true)
+	says(edge)
+	m.SetTrigLevel(0)
+	says("")
 }
