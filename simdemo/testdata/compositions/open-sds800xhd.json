@@ -76,7 +76,6 @@
       "EresLen": 0,
       "Precision": false,
       "PrecisionRateHz": 0,
-      "ETS": false,
       "Trigger": {
         "type": "edge",
         "configs": {
