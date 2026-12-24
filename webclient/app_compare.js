@@ -116,7 +116,7 @@ async function masterStatus() { try { st = await readStatus(); applyStatus(); } 
 // TRLC-LINKS: REQ-DSO-218
 async function masterAct(action) {
   try {
-    return await (await fetch("/api/sheets/action", { method: "POST", headers: { "Content-Type": "application/json" },
+    return await (await fetch("/api/sheets/action", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ row: "cmp.stack_master", action }) })).json();
   } catch (e) { return { ok: false, error: "no answer from the scope" }; }
 }
@@ -126,7 +126,7 @@ async function masterAct(action) {
 // TRLC-LINKS: REQ-DSO-218
 async function masterRow() {
   try {
-    const m = await (await fetch("/api/sheets")).json();
+    const m = await (await fetch("/api/sheets", within(STATUS_WAIT_MS))).json();
     for (const t of m.Tabs) for (const x of t.Rows) if (x.ID === "cmp.stack_master") return x.Text || "";
   } catch (e) { /* the next look */ }
   return null;
@@ -234,7 +234,7 @@ async function stackMaster() {
   const refuse = (why) => { masterSay("Master refused: " + why, "warn"); toast("Master refused: " + why, "warn"); };
   master.busy = true; master.abort = false; masterUI();
   try {
-    await fetch("/api/sheets/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: "cmp.master_depth", value: N }) });
+    await fetch("/api/sheets/set", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: "cmp.master_depth", value: N }) });
     const r = await masterAct("stack");
     if (!r.ok) { refuse(r.error || r.notice || "the scope did not start it"); return; }
     const t0 = Date.now();
@@ -252,9 +252,9 @@ async function stackMaster() {
       refuse((s && s.panel && s.panel.Notice) || "the scope stopped the stack");
       return;
     }
-    const j = await (await fetch("/api/refs")).json().catch(() => null);
+    const j = await (await fetch("/api/refs", within(STATUS_WAIT_MS))).json().catch(() => null);
     const a = j && j.ok && j.refs && j.refs[0];
-    if (a && a.has) loadScopeRef("A", a, "master ×" + m[1]);
+    if (a && a.has) { refsTaken++; loadScopeRef("A", a, "master ×" + m[1]); } // newer than any read still on its way
     const mask = feature("mask");
     masterSay("Master ×" + m[1] + " of " + chanName(+m[2]) + " stored as REF A on the scope and here; " + (mask.ok ?
       "the scope builds the mask from the live captures after it and tests them." :

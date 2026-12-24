@@ -62,7 +62,9 @@ function page(more) {
     // TRLC-LINKS: REQ-DSO-204
     pressedIn: () => false,
     // TRLC-LINKS: REQ-DSO-204
-    scheduleRender() {}, view: { mode: "YT" }, statusAsked: 0, ...more };
+    scheduleRender() {},
+    // TRLC-LINKS: REQ-DSO-303
+    within: () => ({}), STATUS_WAIT_MS: 1, WRITE_WAIT_MS: 1, view: { mode: "YT" }, statusAsked: 0, ...more };
   p.c.window = p.c;
   vm.createContext(p.c);
   p.$ = p.c.$;

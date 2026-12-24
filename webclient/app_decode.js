@@ -515,7 +515,8 @@ async function decDetect() {
   // no longer is says it has ended.
   for (const t0 = performance.now(); performance.now() - t0 < 30000;) {
     let s = null;
-    try { s = await readStatus(); } catch (e) { break; }
+    try { s = await readStatus(); } catch (e) { /* one lost: the scope detects on, asked again */ }
+    if (!s) { await new Promise((res) => setTimeout(res, 250)); continue; }
     const d = (s && s.panel && s.panel.Display) || {};
     if (!d.DecDetecting) {
       st = s; applyStatus();

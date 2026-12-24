@@ -149,7 +149,7 @@ async function bodeRenderNow() {
   if (typeof bodeDraw !== "function") return 0;
   let pts = { freq: [], gain_db: [], phase_deg: [] };
   const asked = bode.asked = (bode.asked || 0) + 1;
-  try { const r = await (await fetch("/api/bode")).json(); if (r.ok) pts = r; } catch (e) { }
+  try { const r = await (await fetch("/api/bode", within(STATUS_WAIT_MS))).json(); if (r.ok) pts = r; } catch (e) { pts = bode.pts || pts; } // no answer: the points held stand
   if (asked !== bode.asked) return (bode.pts && bode.pts.n) || 0; // asked again since: that answer is the newer
   bode.pts = pts;
   if (view.mode === "BODE") scheduleRender();
