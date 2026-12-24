@@ -64,6 +64,7 @@ func (d *HD) plot(f *sample.Frame, since time.Duration) {
 		}
 	}
 	d.besidePacket(r)
+	d.leftEdge(r)
 	d.failure(r)
 	on := d.on(d.c(hdPlotBg))
 	d.levelRuler(&on, r)

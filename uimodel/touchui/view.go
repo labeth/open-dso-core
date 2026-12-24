@@ -65,7 +65,7 @@ func (v *View) Reset() {
 		Bus:     BusList{Rows: v.Bus.Rows[:0], Cells: v.Bus.Cells[:0], Actions: v.Bus.Actions[:0]},
 		Measure: MeasureTable{Rows: v.Measure.Rows[:0], Actions: v.Measure.Actions[:0]},
 		FFT:     Spectrum{Peaks: v.FFT.Peaks[:0], Levels: v.FFT.Levels[:0]},
-		Mask:    MaskTest{Low: v.Mask.Low[:0], High: v.Mask.High[:0]},
+		Mask:    MaskTest{Low: v.Mask.Low[:0], High: v.Mask.High[:0], Left: v.Mask.Left[:0]},
 	}
 }
 
@@ -380,6 +380,16 @@ const (
 	MaskFailed // stopped at a failure
 )
 
+// MaskSide is on which sides of the mask a column of the record lies.
+// TRLC-LINKS: REQ-DSO-403
+type MaskSide uint8
+
+// The sides; a column may lie on both.
+const (
+	MaskAbove MaskSide = 1 << iota
+	MaskBelow
+)
+
 // MaskTest is the Mask workspace. Its verdict is in Extra.
 // TRLC-LINKS: REQ-DSO-403
 type MaskTest struct {
@@ -388,6 +398,7 @@ type MaskTest struct {
 	Built, Of      int // captures, while it is built
 	Tested, Failed uint64
 	Low, High      []float32  // the mask over View.Window, in divisions
+	Left           []MaskSide // for each of these columns, where the record on the screen left it
 	FailedAt       [2]float64 // the part of the record that left the mask
 }
 

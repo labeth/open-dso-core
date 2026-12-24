@@ -24,7 +24,7 @@ import (
 // TRLC-LINKS: REQ-DSO-401
 func hdFace(v *touchui.View) string {
 	w := *v
-	w.Seq, w.Memory.Strip, w.Lines, w.FFT.Levels, w.Mask.Low, w.Mask.High = 0, [2]touchui.Strip{}, nil, nil, nil, nil
+	w.Seq, w.Memory.Strip, w.Lines, w.FFT.Levels, w.Mask.Low, w.Mask.High, w.Mask.Left = 0, [2]touchui.Strip{}, nil, nil, nil, nil, nil
 	for i := range w.Measure.Rows {
 		w.Measure.Rows[i].Bars = [touchui.HistoryBars]float32{}
 	}

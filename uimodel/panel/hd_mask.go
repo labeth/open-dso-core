@@ -25,6 +25,18 @@ type hdMaskBand struct {
 
 	failOf   hdFailKey
 	failedAt [2]float64
+
+	leftOf hdLeftKey
+	left   []touchui.MaskSide
+}
+
+// hdLeftKey is what the columns that left the mask depend on.
+type hdLeftKey struct {
+	key    frameKey
+	gen    uint64
+	window [2]float64
+	pos    float64
+	invert bool
 }
 
 // hdFailKey is what the place of a failure depends on.
@@ -110,9 +122,59 @@ func (h *hdFill) mask() {
 		return
 	}
 	h.maskBand(k)
+	compared := m.Phase == touchui.MaskTesting && s.st.MaskWhy == ""
 	if m.Phase == touchui.MaskFailed {
 		m.FailedAt = h.failedAt(k)
+		compared = m.FailedAt != [2]float64{}
 	}
+	if compared && len(m.Low) > 0 {
+		m.Left = append(m.Left, h.leftMask(k)...)
+	}
+}
+
+// leftMask is, for each column of the band, where the record that is shown lies
+// outside it. A column is compared with the band a sample wider than itself:
+// the engine places a record on the mask to a sample, and one that passed must
+// not be marked.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-404
+func (h *hdFill) leftMask(k *engine.Mask) []touchui.MaskSide {
+	b, m, w := &h.u.cache.mask, h.maskMap(k), h.v.Window
+	key := hdLeftKey{h.key, h.s.st.MaskGen, w, h.s.st.TrigPosFrac, m.invert}
+	if b.leftOf == key && len(b.left) > 0 {
+		return b.left
+	}
+	b.leftOf, b.left = key, append(b.left[:0], make([]touchui.MaskSide, hdMaskCols)...)
+	var tr *sample.Trace
+	for i := range h.f.Traces {
+		if h.f.Traces[i].Ch == k.Ch {
+			tr = &h.f.Traces[i]
+		}
+	}
+	if tr == nil || !m.ok {
+		return b.left
+	}
+	n := float64(max(h.g.valid, 1))
+	first, step := w[0]*n, (w[1]-w[0])*n/hdMaskCols
+	above, below := touchui.MaskAbove, touchui.MaskBelow
+	if m.invert {
+		above, below = below, above
+	}
+	for i := range b.left {
+		p, q := first+float64(i)*step, first+float64(i+1)*step
+		from, to := max(int(p), int(math.Ceil(m.from)), 0), min(max(int(math.Ceil(q)), int(p)+1), int(m.to), h.g.valid)
+		lo, hi, ok := m.codes(math.Floor(p)-1, math.Ceil(q)+1)
+		if !ok {
+			continue
+		}
+		for s := from; s < to; s++ {
+			if c := tr.Format.Code8(tr.Word(s)); c > hi {
+				b.left[i] |= above
+			} else if c < lo {
+				b.left[i] |= below
+			}
+		}
+	}
+	return b.left
 }
 
 // maskProgress is how many captures a build has, and of how many.

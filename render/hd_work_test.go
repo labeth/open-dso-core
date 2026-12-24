@@ -150,7 +150,11 @@ func TestHDMaskIsWhereItIs(t *testing.T) {
 		}
 		return false
 	}
+	at := with.fr.TimeX((m.FailedAt[0]+m.FailedAt[1])/2, v.Window)
 	for x := plot.Min.X + 2; x < plot.Max.X-2; x += 7 {
+		if max(x-at, at-x) < 12 {
+			continue // tinted, half a division beyond the band
+		}
 		i := (x - plot.Min.X) * len(m.Low) / plot.Dx()
 		lo, hi := m.Low[i], m.High[i]
 		in := [2]float32{lo, hi}
@@ -169,7 +173,6 @@ func TestHDMaskIsWhereItIs(t *testing.T) {
 			}
 		}
 	}
-	at := with.fr.TimeX((m.FailedAt[0]+m.FailedAt[1])/2, v.Window)
 	if b := with.mark("failed"); b.Empty() || at-b.Max.X > 40 || b.Overlaps(image.Rect(at-8, 0, at+8, 600)) || !with.text(b, "Failed here") {
 		t.Errorf("the failure at column %d is told at %v", at, b)
 	}

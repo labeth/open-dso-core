@@ -3,12 +3,15 @@
 package panel
 
 import (
+	"image"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -230,6 +233,59 @@ func TestHDMaskGoesOnAsItWas(t *testing.T) {
 			r.h.act(hdRowMask, 0)
 			if got := r.c.eng.Snapshot().MaskMode; got != want {
 				t.Errorf("of mode %d: %d, want %d", mode, got, want)
+			}
+		}
+	}
+}
+
+// marked is where the picture of now differs from one without the marks of a
+// failure, and how many pixels do.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func (r *hdHand) marked() (at image.Rectangle, n int) {
+	draw := func(v *touchui.View) *render.Image32 {
+		sf := render.NewImage32(&render.Metrics1024x600, hal.XRGB8888)
+		(&render.HD{}).RenderHD(sf, r.f, v, false)
+		return sf
+	}
+	none := r.v
+	none.Mask.FailedAt, none.Mask.Left = [2]float64{}, nil
+	with, without := draw(&r.v), draw(&none)
+	for y := range 600 {
+		for x := range 1024 {
+			if with.At(x, y) != without.At(x, y) {
+				at, n = at.Union(image.Rect(x, y, x+1, y+1)), n+1
+			}
+		}
+	}
+	return at, n
+}
+
+// Where a record leaves the mask its band says so, at the tested channel and
+// inside the plot: a record that fails from end to end paints neither the
+// other channels nor the drawer, and a test that goes on marks its failures
+// too. A record that passes has no mark.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-408
+func TestHDMaskMarksStayAtTheChannel(t *testing.T) {
+	for _, mode := range []int{engine.MaskTest, engine.MaskStopFail} {
+		for _, drawer := range []string{"", hdDrawMask} {
+			r := hdMaskHand(t)
+			if r.h.closeAll(); drawer != "" {
+				r.open(drawer, 1)
+			}
+			if at, n := r.marked(); n > 0 {
+				t.Fatalf("mode %d: a record that passes is marked in %v", mode, at)
+			}
+			r.engineMask().SetMaskMode(mode)
+			bad := hdMaskTone()
+			for i, c := range bad.Codes8(0) {
+				bad.Codes8(0)[i] = c + 40
+			}
+			r.test(bad, engine.MaskBasis{})
+			at, n := r.marked()
+			fr := touchui.LayoutOf(r.v.State)
+			top, bot := fr.LevelY(float64(slices.Max(r.v.Mask.High))+1), fr.LevelY(float64(slices.Min(r.v.Mask.Low))-1)
+			if n < 100 || !at.In(fr.Plot) || at.Min.Y < top || at.Max.Y > bot || n > fr.Plot.Dx()*fr.Plot.Dy()/8 {
+				t.Errorf("mode %d, drawer %q: %d pixels in %v, the plot is %v, the band's rows %d to %d", mode, drawer, n, at, fr.Plot, top, bot)
 			}
 		}
 	}
