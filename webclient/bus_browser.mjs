@@ -4,7 +4,7 @@
 // Entering BUS sends nothing to the scope (REQ-DSO-214): with decoding off the
 // packet panel offers the manual route and an explicit Auto-detect that warns
 // about the timebase; Auto-detect finds the UART and turns decoding on with a
-// notice; the packet table lists only the two complete messages in fixed
+// notice; the packet table lists the two complete messages and the cut one, marked, in fixed
 // columns (hex, then a left-aligned text) and holds still while they repeat;
 // a click (or Enter) holds the page's frame without Stop and zooms onto the
 // packet, Unfreeze clears the selection (REQ-DSO-316); the strip's
@@ -45,9 +45,10 @@ run(async (t) => {
   await t.until(async () => (await page.evaluate(() => fetch("/api/status").then((r) => r.json()))).panel.Display.DecChA === 0, "…and back", 4000);
 
   // ---- the packet table ------------------------------------------------------------
-  await t.until(async () => (await rows()).length === 2, "the table lists the two complete messages, not the one the record end cuts", 6000);
+  await t.until(async () => (await rows()).length === 3, "the table lists the two complete messages and the one the record end cuts", 6000);
   const r0 = await rows();
-  t.ok(r0.every((c) => c[3] === "48 69" && c[4] === "Hi" && c[5] === "OK"), "each row reads hex 48 69, text Hi, status OK: " + JSON.stringify(r0));
+  t.ok(r0.length === 3 && r0.slice(0, 2).every((c) => c[3] === "48 69" && c[4] === "Hi" && c[5] === "OK"), "each complete one reads hex 48 69, text Hi, status OK: " + JSON.stringify(r0));
+  t.ok(r0.length === 3 && r0[2][3] === "48" && r0[2][4] === "H" && r0[2][5] === "Cut", "the cut one reads what the record holds of it, status Cut");
   t.ok(r0.every((c) => /s$/.test(c[1])), "each row has its time from the trigger");
   const lay = await page.evaluate(() => {
     const tb = document.getElementById("pktable"), r = document.querySelector("#pkBody tr[data-i]");
@@ -66,7 +67,7 @@ run(async (t) => {
   const seq0 = await page.evaluate(() => frame.seq);
   await t.until(() => page.evaluate((q) => frame.seq > q + 5, seq0), "more captures of it come in", 5000);
   const held = await page.evaluate(() => ({ frames: frame.seq, kept: document.querySelectorAll('#pkBody tr[data-keep="1"]').length, rows: document.querySelectorAll("#pkBody tr[data-i]").length }));
-  t.ok(held.kept === 2 && held.rows === 2, `the rows hold still while the message repeats (${held.frames - seq0} frames; ${held.kept} rows kept)`);
+  t.ok(held.kept === 3 && held.rows === 3, `the rows hold still while the message repeats (${held.frames - seq0} frames; ${held.kept} rows kept)`);
   // a trigger pattern marks the matching rows; the columns keep their widths
   await po.eval(() => { const e = document.getElementById("stBytes"); e.value = "48 69"; e.dispatchEvent(new Event("change", { bubbles: true })); });
   await t.until(() => page.evaluate(() => document.querySelectorAll("#pkBody tr.hit").length === 2), "the rows holding the trigger-on-bytes pattern are marked ◆", 3000);
@@ -79,7 +80,7 @@ run(async (t) => {
   await po.seg("decFmt", "ascii");
   t.ok(await page.evaluate(() => dcfg.fmt) === "ascii", "Strip: String switches the strip to text");
   await po.wait(400);
-  t.ok((await rows()).every((c) => c[3] === "48 69" && c[4] === "Hi"), "the table keeps both hex and string whatever the strip shows");
+  t.ok((await rows()).slice(0, 2).every((c) => c[3] === "48 69" && c[4] === "Hi"), "the table keeps both hex and string whatever the strip shows");
   await po.seg("decFmt", "hex");
 
   // ---- a packet click zooms onto it -------------------------------------------------
