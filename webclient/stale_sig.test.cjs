@@ -44,7 +44,7 @@ function bus() {
     add() {} },
   // TRLC-LINKS: REQ-DSO-214
   addEventListener(ev, f) { this["on" + ev] = f; } });
-  const c = { console, performance, PacketList: pk.PacketList, decodePackets: pk.decodePackets, pkKey: pk.pkKey, pkHex: pk.pkHex, pkString: pk.pkString, pkMatch: pk.pkMatch, pkAddrText: pk.pkAddrText,
+  const c = { console, performance, PacketList: pk.PacketList, decodePackets: pk.decodePackets, pkKey: pk.pkKey, pkHex: pk.pkHex, pkString: pk.pkString, pkMatch: pk.pkMatch, pkAddrText: pk.pkAddrText, DEC_CLOCKED: [], DEC_PHYS_TWO: {},
     dcfg: { proto: "uart", line: 1, baud: 115200, layer: "", reviewIdx: -1, result: null }, st: { running: true, band: "fast" }, frame: null, frozen: false, press: false,
     document: { activeElement: null },
     // TRLC-LINKS: REQ-DSO-214
@@ -65,8 +65,10 @@ function bus() {
     // TRLC-LINKS: REQ-DSO-214
     capture(n, dt, edge, places, more) {
       const spans = [];
-      for (const at of places) for (let k = 0; k < 2; k++) spans.push({ kind: "start", i0: at + 100 * k, i1: at + 100 * k + 10 }, { kind: "data", i0: at + 100 * k + 10, i1: at + 100 * k + 90, val: 0x48 + k }, { kind: "stop", i0: at + 100 * k + 90, i1: at + 100 * k + 100 });
-      for (const at of places) spans.push({ kind: "gap", i0: at + 300, i1: at + 310 });
+      for (const at of places) {
+        spans.push({ kind: "start", i0: at, i1: at + 10 });
+        for (let k = 0; k < 2; k++) spans.push({ kind: "data", i0: at + 100 * k + 10, i1: at + 100 * k + 90, val: 0x48 + k }, { kind: "stop", i0: at + 100 * k + 90, i1: at + 100 * k + 100 });
+      }
       c.frame = { c1: { length: n }, dt_s: dt, edge_frac: edge / (n - 1), tdiv_s: 2e-6, ...more };
       c.dcfg.result = { ok: true, proto: "uart", spans, bytes: [], text: "", meta: {} };
       c.busOnDecode();
@@ -116,6 +118,18 @@ function bus() {
   assert.match(b.els.pkNote.textContent, /no Stop is sent/);
   b.c.frozen = true; b.els.freeze.onclick();
   eq(/^Select a packet to mark it on the plot\. Unfreeze clears/.test(b.els.pkNote.textContent), true, "Freeze changes the note though the list stands: " + b.els.pkNote.textContent);
+}
+{
+  // the line goes past the converter's end, the same messages read: marked, and again without
+  const b = bus();
+  // TRLC-LINKS: REQ-DSO-017, REQ-DSO-214
+  const read = () => [b.body.rows[0].cells[5].textContent, /^CH1 clipped/.test(b.els.pkNote.textContent)];
+  b.capture(10001, 1e-7, 1000, [1000]);
+  eq(read(), ["OK", false], "a trace in range");
+  b.capture(10001, 1e-7, 1000, [1000], { m1: { clip_high: true } });
+  eq(read(), ["Clipped", true], "the same messages on a clipped trace");
+  b.capture(10001, 1e-7, 1000, [1000]);
+  eq(read(), ["OK", false], "in range again");
 }
 {
   // running, the page has a part of the record: Stop has the rest
