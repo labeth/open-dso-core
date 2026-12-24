@@ -45,6 +45,18 @@ type Backends struct {
 	// Zone is the zone trigger's decider, as Trigger's, "" while no zones
 	// are armed.
 	Zone string
+	// PlacedV is the level in volts at which a pulse trigger that is a share
+	// of the swing was programmed; Placed says that there is one.
+	PlacedV float64
+	Placed  bool
+}
+
+// PlacedLevel is Backends.PlacedV, false without one.
+// TRLC-LINKS: REQ-DSO-011
+func (m *Model) PlacedLevel() (float64, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.backends.PlacedV, m.backends.Placed
 }
 
 // SetBackends records what decides the trigger (OWNER).

@@ -321,7 +321,9 @@ var _ Extension = ModelLevel{}
 // CollectTrigger writes the level's volts.
 // TRLC-LINKS: REQ-DSO-089
 func (x ModelLevel) CollectTrigger(t *Trigger) {
-	t.LevelV, t.LevelSet = x.Model.State().Trigger.LevelV(), true
+	tr := x.Model.State().Trigger
+	t.LevelV, t.LevelSet = tr.LevelV(), true
+	t.LevelOwn = tr.Type == instrument.TrigPulse && tr.Active().AtLevel
 }
 
 // ApplyTrigger stages a saved level; the board snaps it to its grid when
@@ -331,5 +333,11 @@ func (x ModelLevel) ApplyTrigger(t Trigger) {
 	if !t.LevelSet || !finite(t.LevelV) {
 		return
 	}
-	_ = x.Model.Change(func(st *instrument.State) error { return st.Trigger.SetLevel(t.LevelV, len(st.Channels)) })
+	_ = x.Model.Change(func(st *instrument.State) error {
+		if err := st.Trigger.SetLevel(t.LevelV, len(st.Channels)); err != nil {
+			return err
+		}
+		st.Trigger.Configs[instrument.TrigPulse].AtLevel = t.LevelOwn && st.Trigger.Type == instrument.TrigPulse
+		return nil
+	})
 }

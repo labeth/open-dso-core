@@ -139,7 +139,7 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 				return fmt.Errorf("triglevel: the trigger's source is not channel %d", req.Ch)
 			}
 			lv = b.Trigger().LevelGrid(src).Snap(v)
-			return st.Trigger.SetLevel(lv, len(st.Channels))
+			return st.Trigger.SetPanelLevel(lv, len(st.Channels))
 		})
 		return lv, false, err
 	case "trigtype":
@@ -200,7 +200,7 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 			// the level too, when the trigger watches this channel. Only a probe
 			// picked here moves it: a restored setup carries its own level.
 			if src := st.Trigger.Source(); k != 1 && src.Kind == hal.Analog && src.Index == req.Ch {
-				_ = st.Trigger.SetLevel(st.Trigger.LevelV()*k, len(st.Channels)) // refused: the level stays
+				_ = st.Trigger.ScaleLevel(k, len(st.Channels)) // refused: the level stays
 			}
 			return nil
 		})

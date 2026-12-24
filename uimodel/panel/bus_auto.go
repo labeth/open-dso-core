@@ -749,6 +749,7 @@ func (c *Controller) idleTrigger(ch int, w float64, high bool) {
 	c.setTrigTypeIndex(c.eng.Snapshot(), 1)
 	c.eng.SetTrigSource(c.chOf(ch))
 	c.eng.SetTrigSlope(high) // a high pulse: the idle of a line idling high
+	c.placePulse()
 	_ = c.editPulse(func() {
 		c.pulseLvl, c.pulseCond = 0.5, engine.CondGreater
 		c.pulseMin, c.pulseMax = w/2*1e9, w*1e9

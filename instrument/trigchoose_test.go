@@ -112,12 +112,20 @@ func TestATypeTakesTheTriggerOver(t *testing.T) {
 		return m.State().Trigger
 	}
 	for _, typ := range []TrigType{TrigPulse, TrigInterval, TrigDropout, TrigEdge} {
-		if got := choose(typ); got.LevelV() != 1.5 || got.Source().Index != 2 || got.Active().Placed {
+		if got := choose(typ); got.LevelV() != 1.5 || got.Source().Index != 2 || got.Active().Placed && !got.Active().AtLevel {
 			t.Errorf("%s: at %g V on C%d, placed %v", typ, got.LevelV(), got.Source().Index+1, got.Active().Placed)
 		}
 	}
 	if got := m.State().Trigger; got.Slope() != hal.Falling {
 		t.Errorf("back on edge its slope is %v", got.Slope())
+	}
+	if c := m.State().Trigger.Configs[TrigPulse]; !c.Placed || !c.AtLevel {
+		t.Errorf("the level taken over loses the pulse's width: %+v", c)
+	}
+	m.PlacePulse() // now a share of the swing, whose volts nobody knows here
+	choose(TrigPulse)
+	if got := choose(TrigEdge); got.LevelV() != 1.5 {
+		t.Errorf("a share of the swing is taken over as %g V", got.LevelV())
 	}
 	levels := func(tr Trigger) hal.Levels { return tr.Active().Stages[0].Levels }
 	if l := levels(choose(TrigRunt)); l.High != 1.6 || l.Low != 1.4 {

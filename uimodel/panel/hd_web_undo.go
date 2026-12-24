@@ -45,6 +45,9 @@ func stateOf(s *sv, r *row) rowState {
 	case hdRowZoomPos:
 		return rowState{f: s.zoomOff * 100}
 	case hdRowLevel: // typed again, it would be put on the board's grid
+		if s.trigSaved.Word == halShareWord { // its volts follow the signal, not the user
+			return rowState{word: s.trigSaved}
+		}
 		return rowState{f: s.trigV, word: s.trigSaved}
 	case "trig.pulse_level":
 		return rowState{f: s.pulse[0] * 100}

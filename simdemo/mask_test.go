@@ -3,6 +3,7 @@
 package simdemo_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -112,6 +113,34 @@ func TestATriggerTypeKeepsTheLevel(t *testing.T) {
 		st := s.env.Model.State()
 		if got := level(); got < 1.7 || got > 1.8 {
 			t.Errorf("type %g: %g V, set %v, %+v", typ, got, st.LevelSet, st.Trigger.Active())
+		}
+	}
+	// a pulse trigger has one level: volts, with the width's settings kept, or
+	// a share of the swing, shown in volts
+	if r := s.post(t, "/api/sim/signal", `{"ch":"C1","spec":"square,1e3,3,1.5"}`); r["ok"] != true {
+		t.Fatalf("signal: %v", r)
+	}
+	shown := func() float64 {
+		for _, sh := range s.env.UI.Sheets().Tabs {
+			for _, row := range sh.Rows {
+				if v, ok := row.Value.(float64); ok && row.ID == "trig.level" {
+					return v
+				}
+			}
+		}
+		return math.NaN()
+	}
+	set("trig.type", 101)
+	set("trig.pulse_when", 1)
+	set("trig.level", 2)
+	set("trig.pulse_min", 5e-6)
+	if st := s.env.Model.State(); st.Qual.PulseCond != 1 || !st.Trigger.Active().Placed || math.Abs(level()-2) > .05 || math.Abs(shown()-2) > .05 {
+		t.Errorf("at 2 V: %g V, shown %g V, %+v, placed %v", level(), shown(), st.Qual, st.Trigger.Active().Placed)
+	}
+	set("trig.pulse_level", 50) // of 0 to 3 V, or of what it learned before
+	for end := time.Now().Add(10 * time.Second); math.Abs(shown()-1.5) > .4; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("at half of the swing it learned the level shown is %g V", shown())
 		}
 	}
 }

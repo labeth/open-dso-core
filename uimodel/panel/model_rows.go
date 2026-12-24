@@ -461,7 +461,10 @@ func trigRows() []*row {
 	}
 	pulseLevel := numRow("trig.pulse_level", "Pulse level", "%", func(s *sv) float64 { return math.Round(s.pulse[0] * 100) },
 		constLim(5, 95), constStep(5),
-		func(c *Controller, v float64) error { return c.editPulse(func() { c.pulseLvl = v / 100 }, false) }, fmtPct)
+		func(c *Controller, v float64) error {
+			c.placePulse()
+			return c.editPulse(func() { c.pulseLvl = v / 100 }, false)
+		}, fmtPct)
 	pulseLevel.help, pulseLevel.rel, pulseLevel.why = "Where on the pulse its width is measured, % of the signal's swing. Level is a voltage and belongs to Type = Edge: a pulse trigger does not use it.", isPulse, "Type = Pulse"
 	pulseLevel.def = func(c *Controller) error { return pulseLevel.setN(c, 50) }
 	pulseMin := timeQualRow("trig.pulse_min", "Min width", func(s *sv) float64 { return s.pulse[1] },

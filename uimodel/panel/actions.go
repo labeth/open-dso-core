@@ -160,6 +160,15 @@ func (c *Controller) editPulse(fn func(), maxEdited bool) error {
 	return nil
 }
 
+// placePulse has the pulse trigger at its share of the swing, where a level in
+// volts was set before.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-011
+func (c *Controller) placePulse() {
+	if e, ok := c.eng.(interface{ PlacePulse() }); ok {
+		e.PlacePulse()
+	}
+}
+
 // trigPulse is the pulse trigger's number in the Type row.
 const trigPulse = 1
 

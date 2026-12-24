@@ -161,6 +161,11 @@ type TrigConfig struct {
 	// learns from the records) instead of the stage's own levels and
 	// limits; a host interface that sets a level or a limit clears it.
 	Placed bool
+	// AtLevel has a placed pulse trigger run at the stage's own level, one
+	// that a user interface set in volts (Trigger.SetPanelLevel), with the
+	// limits of the UI model's settings; without it the level is their share
+	// of the swing.
+	AtLevel bool
 }
 
 // Trigger is the trigger setting: every type's configuration and the type
@@ -257,6 +262,40 @@ func (t *Trigger) SetLevel(v float64, channels int) error {
 	return t.setParam(tt, levelParam(tt), ParamValue{Num: v, Ch: ch}, channels)
 }
 
+// SetPanelLevel is SetLevel by a user interface, whose settings place a pulse
+// trigger: the width and its condition stay as they are, only the level is no
+// longer a share of the swing.
+// TRLC-LINKS: REQ-DSO-011
+func (t *Trigger) SetPanelLevel(v float64, channels int) error {
+	c := &t.Configs[t.running()]
+	placed := c.Placed && t.running() == TrigPulse
+	if err := t.SetLevel(v, channels); err != nil {
+		return err
+	}
+	if placed {
+		c.Placed, c.AtLevel = true, true
+	}
+	return nil
+}
+
+// ScaleLevel is the level after its source's probe factor changed by k. One
+// that is a share of the swing follows by itself.
+// TRLC-LINKS: REQ-DSO-011
+func (t *Trigger) ScaleLevel(k float64, channels int) error {
+	if !t.levelKnown(t.running()) {
+		return nil
+	}
+	return t.SetPanelLevel(t.LevelV()*k, channels)
+}
+
+// levelKnown reports whether the running type's own level is the one it runs
+// at: a placed type's is a share of the swing until one is set in volts.
+// TRLC-LINKS: REQ-DSO-011
+func (t *Trigger) levelKnown(tt TrigType) bool {
+	c := &t.Configs[tt]
+	return !c.Placed || c.AtLevel
+}
+
 // SetSlope sets the running type's slope.
 // TRLC-LINKS: REQ-DSO-011
 func (t *Trigger) SetSlope(s hal.Slope, channels int) error {
@@ -343,7 +382,7 @@ func (t Trigger) Equal(o Trigger) bool {
 	}
 	for i := range t.Configs {
 		a, b := &t.Configs[i], &o.Configs[i]
-		if a.HoldoffS != b.HoldoffS || a.Coupling != b.Coupling || a.NoiseReject != b.NoiseReject || a.NoTime != b.NoTime || a.Placed != b.Placed ||
+		if a.HoldoffS != b.HoldoffS || a.Coupling != b.Coupling || a.NoiseReject != b.NoiseReject || a.NoTime != b.NoTime || a.Placed != b.Placed || a.AtLevel != b.AtLevel ||
 			len(a.Stages) != len(b.Stages) || !reflect.DeepEqual(a.Stages, b.Stages) {
 			return false
 		}

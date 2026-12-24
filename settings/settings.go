@@ -39,6 +39,9 @@ type Trigger struct {
 	// is a level).
 	LevelV   float64 `json:"level_v,omitempty"`
 	LevelSet bool    `json:"level_set,omitempty"`
+	// LevelOwn: a pulse trigger runs at LevelV, not at its share of the
+	// swing (instrument.TrigConfig.AtLevel).
+	LevelOwn bool    `json:"level_own,omitempty"`
 	Rising   bool    `json:"rising"`             // edge slope
 	Source   int     `json:"source"`             // 0=C1 1=C2
 	Type     int     `json:"type"`               // 0=edge 1=pulse 2=slope 3=video

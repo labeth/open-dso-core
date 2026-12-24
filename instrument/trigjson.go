@@ -17,6 +17,9 @@ type trigDoc struct {
 	// Placed names the types the owner places from the UI model's settings
 	// (TrigConfig.Placed).
 	Placed []string `json:"placed,omitempty"`
+	// AtLevel names those of them that run at their own level
+	// (TrigConfig.AtLevel).
+	AtLevel []string `json:"at_level,omitempty"`
 }
 
 // MarshalJSON is the trigger as a stored state carries it.
@@ -52,6 +55,9 @@ func (t Trigger) MarshalJSON() ([]byte, error) {
 		d.Configs[tt.String()] = vals
 		if c.Placed {
 			d.Placed = append(d.Placed, tt.String())
+		}
+		if c.AtLevel {
+			d.AtLevel = append(d.AtLevel, tt.String())
 		}
 	}
 	return json.Marshal(d)
@@ -124,6 +130,11 @@ func (t *Trigger) decode(b []byte, channels int) error {
 	for _, name := range d.Placed {
 		if tt, ok := TrigTypeNamed(name); ok {
 			t.Configs[tt].Placed = true
+		}
+	}
+	for _, name := range d.AtLevel {
+		if tt, ok := TrigTypeNamed(name); ok {
+			t.Configs[tt].AtLevel = true
 		}
 	}
 	if d.Type != "" {

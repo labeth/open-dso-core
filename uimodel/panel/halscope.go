@@ -137,6 +137,21 @@ func (s *HALScope) Hardware() Hardware { return halHardware{s} }
 // TRLC-LINKS: REQ-DSO-089
 func (s *HALScope) Settings() settings.Analog { return halAnalog{s} }
 
+// OffersETS reports whether the board's plan has equivalent time on any
+// timebase.
+// TRLC-LINKS: REQ-DSO-135
+func (e halEngine) OffersETS() bool {
+	r := e.State().Request()
+	r.ETS = true
+	for _, t := range e.b.Profile().Timebase.TdivS {
+		r.TimePerDivS = t
+		if p, err := e.b.Planner().Plan(r); err == nil && p.ETSFactor > 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // Tdivs is the profile's timebase ladder.
 // TRLC-LINKS: REQ-DSO-135
 func (s *HALScope) Tdivs() []float64 { return s.b.Profile().Timebase.TdivS }
@@ -310,11 +325,16 @@ func (s *HALScope) channel(ch int) (c hal.Channel, ok bool) {
 // TRLC-LINKS: REQ-DSO-098, REQ-DSO-416
 func (s *HALScope) level() (v float64) {
 	l := &s.levels
+	placed, is := s.m.PlacedLevel()
 	s.m.View(func(st *instrument.State) {
 		tt := st.Trigger.Type
 		c := st.Trigger.Running()
 		if len(c.Stages) == 0 {
 			v = st.Trigger.LevelV()
+			return
+		}
+		if is && tt == instrument.TrigPulse && c.Placed && !c.AtLevel {
+			v = placed // a share of the swing: where the board has it
 			return
 		}
 		l.Lock()
@@ -512,7 +532,7 @@ func (a halAnalog) setProbe(ch int, x float64, level bool) {
 		k := x / probeOf(*c)
 		c.Probe, c.VoltsDiv, c.OffsetV = x, c.VoltsDiv*k, c.OffsetV*k
 		if src := st.Trigger.Source(); level && src.Kind == hal.Analog && src.Index == ch {
-			_ = st.Trigger.SetLevel(st.Trigger.LevelV()*k, len(st.Channels)) // refused: the level stays
+			_ = st.Trigger.ScaleLevel(k, len(st.Channels)) // refused: the level stays
 		}
 		return nil
 	})
@@ -574,7 +594,7 @@ func (l halLevels) grid(src int) hal.Grid {
 // TRLC-LINKS: REQ-DSO-098
 func (l halLevels) SetTrigLevel(v float64, src int) float64 {
 	v = l.grid(src).Snap(v)
-	_ = l.s.m.Change(func(st *instrument.State) error { return st.Trigger.SetLevel(v, len(st.Channels)) })
+	_ = l.s.m.Change(func(st *instrument.State) error { return st.Trigger.SetPanelLevel(v, len(st.Channels)) })
 	return v
 }
 
@@ -604,9 +624,21 @@ func (l halLevels) TrigStepsV(n int) float64 {
 
 // SaveTrigLevel keeps the level's volts.
 // TRLC-LINKS: REQ-DSO-098
-func (l halLevels) SaveTrigLevel() instrument.TrigLevelSaved {
+func (l halLevels) SaveTrigLevel() (kept instrument.TrigLevelSaved) {
+	l.s.m.View(func(st *instrument.State) {
+		if c := st.Trigger.Running(); st.Trigger.Type == instrument.TrigPulse && c.Placed && !c.AtLevel {
+			kept.Word = halShareWord
+		}
+	})
+	if kept.Set() {
+		return kept
+	}
 	return instrument.TrigLevelSaved{Word: math.Float64bits(l.s.level()) + 1}
 }
+
+// halShareWord is the kept word of a pulse trigger's level that is a share of
+// the swing: no number's.
+const halShareWord = math.MaxUint64
 
 // SaveTrigLevelIn is SaveTrigLevel: the Model is the state.
 // TRLC-LINKS: REQ-DSO-098
@@ -617,9 +649,11 @@ func (l halLevels) SaveTrigLevelIn(instrument.Stats) instrument.TrigLevelSaved {
 // RestoreTrigLevel puts a kept level back.
 // TRLC-LINKS: REQ-DSO-098
 func (l halLevels) RestoreTrigLevel(s instrument.TrigLevelSaved) {
-	if s.Set() {
+	if s.Word == halShareWord {
+		l.s.m.PlacePulse()
+	} else if s.Set() {
 		v := math.Float64frombits(s.Word - 1)
-		_ = l.s.m.Change(func(st *instrument.State) error { return st.Trigger.SetLevel(v, len(st.Channels)) })
+		_ = l.s.m.Change(func(st *instrument.State) error { return st.Trigger.SetPanelLevel(v, len(st.Channels)) })
 	}
 }
 

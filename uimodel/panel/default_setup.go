@@ -142,6 +142,7 @@ func (c *Controller) resetQualifiers() {
 	c.videoStd, c.videoLine, c.videoNeg = 0, 0, true
 	c.mu.Unlock()
 	c.eng.SetPulseParams(0.5, powerOnLimitNs[0], powerOnLimitNs[1], 0)
+	c.placePulse()
 	c.eng.SetSlopeParams(0.2, 0.8, powerOnLimitNs[0], powerOnLimitNs[1], 0)
 	c.eng.SetVideoParams(0, 0, true)
 }

@@ -167,8 +167,9 @@ func qualifierOf(cond int, minNs, maxNs float64) hal.Qualifier {
 // TRLC-LINKS: REQ-DSO-011
 func (c *HALCycle) qualStage(s instrument.State, base hal.TrigStage) (hal.TrigStage, string) {
 	ch := base.Source.Index
+	own := s.Trigger.Type == instrument.TrigPulse && s.Trigger.Active().AtLevel
 	e, why := c.swing(ch)
-	if why != "" {
+	if why != "" && !own {
 		return base, why
 	}
 	q := s.Qual
@@ -177,7 +178,9 @@ func (c *HALCycle) qualStage(s instrument.State, base hal.TrigStage) (hal.TrigSt
 	switch TrigType(s.Trigger.Type) {
 	case TrigPulse:
 		st.Node = hal.NodePulse
-		st.Levels.High = at(q.PulseLvl)
+		if !own {
+			st.Levels.High = at(q.PulseLvl)
+		}
 		qual := qualifierOf(q.PulseCond, q.PulseMinNs, q.PulseMaxNs)
 		st.Qual = &qual
 	case TrigSlope:
@@ -362,6 +365,9 @@ func (c *HALCycle) programWanted(spec hal.TriggerSpec, want hal.TrigStage, zs []
 		c.gate = &c.gates[0]
 	}
 	setBackend(&be, what, "hardware")
+	if what == "trigger" && want.Node == hal.NodePulse {
+		be.PlacedV, be.Placed = want.Levels.High, true
+	}
 	if zs != nil {
 		be.Zone = "hardware"
 	}

@@ -335,7 +335,7 @@ type TypeAvail struct {
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (m *Model) SetTrigLevel(v float64) {
 	m.set(func(s *State) {
-		if s.Trigger.SetLevel(v, len(s.Channels)) == nil {
+		if s.Trigger.SetPanelLevel(v, len(s.Channels)) == nil {
 			s.LevelSet = true
 		}
 	})
@@ -358,6 +358,16 @@ func (m *Model) SetPulseParams(lvlFrac, wMinNs, wMaxNs float64, cond int) {
 		wMinNs, wMaxNs = OrderPair(wMinNs, wMaxNs)
 		s.Qual.PulseLvl, s.Qual.PulseMinNs, s.Qual.PulseMaxNs, s.Qual.PulseCond = ClampFrac(lvlFrac), wMinNs, wMaxNs, ClampCond(cond)
 		s.Trigger.Configs[TrigPulse].Placed = true
+	})
+}
+
+// PlacePulse has the pulse trigger's level at its share of the swing again,
+// after one was set in volts.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (m *Model) PlacePulse() {
+	m.set(func(s *State) {
+		c := &s.Trigger.Configs[TrigPulse]
+		c.Placed, c.AtLevel = true, false
 	})
 }
 
