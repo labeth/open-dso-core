@@ -559,7 +559,7 @@ func placeChannels(f *sample.Frame, n int) {
 		if got[ch] {
 			continue
 		}
-		t := sample.Trace{Ch: ch, Format: tmpl.Format, PrecisionFrac: tmpl.PrecisionFrac, Valid: tmpl.Valid, Scale: tmpl.Scale, CodesPerDiv: tmpl.CodesPerDiv, Unread: true}
+		t := sample.Trace{Ch: ch, Format: tmpl.Format, PrecisionFrac: tmpl.PrecisionFrac, Valid: tmpl.Valid, Scale: tmpl.Scale, CodesPerDiv: tmpl.CodesPerDiv, Held: tmpl.Held, Unread: true}
 		mid := tmpl.Format.Mid
 		if tmpl.Format.Storage == sample.U16 {
 			t.Codes16 = slices.Repeat([]uint16{uint16(mid)}, len(tmpl.Codes16)) //nolint:gosec // G115: a code of the format

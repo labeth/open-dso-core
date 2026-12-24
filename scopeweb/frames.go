@@ -506,8 +506,8 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 			v.M2 = v.M2.WithEnvelopeTiming(c2[:f.Len()], vpc[1], moff[1], f.SampleS).WithEdgeDetail(vpc[1], moff[1], measure.EdgeWindows(f, 1)...)
 		}
 		// the raw rail state, before the coupling
-		low1, high1 := measure.TraceClips(&f.Traces[0], f.Len())
-		low2, high2 := measure.TraceClips(&f.Traces[1], f.Len())
+		low1, high1 := traceClips(f, 0)
+		low2, high2 := traceClips(f, 1)
 		v.Clip1, v.Clip2 = low1 || high1, low2 || high2
 		v.M1, v.M2 = v.M1.WithClip(low1, high1), v.M2.WithClip(low2, high2)
 		if inv[0] {
@@ -572,6 +572,16 @@ func measuredCodes(f *sample.Frame, c [2][]uint8, lent [2]wire.LentSamples, off,
 		}
 	}
 	return c, off
+}
+
+// traceClips is measure.TraceClips of channel ch; none of a channel the
+// frame does not hold.
+// TRLC-LINKS: REQ-DSO-164
+func traceClips(f *sample.Frame, ch int) (low, high bool) {
+	if ch >= len(f.Traces) {
+		return false, false
+	}
+	return measure.TraceClips(&f.Traces[ch], f.Len())
 }
 
 // grounded is a stretch of a grounded input's display codes.

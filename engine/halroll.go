@@ -453,6 +453,7 @@ func (c *HALCycle) rollPublish() {
 		}
 		f.Traces = append(f.Traces, t)
 	}
+	placeChannels(f, len(c.cur.Channels))
 	r.fresh, r.pubAt, r.shown = false, time.Now(), true
 	c.Publish(f, Verdict{}, true)
 }
