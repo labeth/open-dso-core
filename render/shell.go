@@ -308,6 +308,14 @@ func ResetShellHold() {
 // TRLC-LINKS: REQ-DSO-211
 func ShellPlotColumns(m *Metrics) int { return m.W - shRailW - 2*shMarMin }
 
+// ShellPlot is where the graticule of frame f's picture lies on screen m:
+// what reads a trace back from a picture (a test) needs its divisions.
+// TRLC-LINKS: REQ-DSO-211
+func ShellPlot(m *Metrics, f *sample.Frame, hud HUD) (x, y, w, h int) {
+	g := shellLayout(m, f, hud)
+	return g.gx, g.gy, g.gw, g.gh
+}
+
 // shellLayout lays the frame out for one picture: shellGeoOf's bars and
 // panes, then what the frame and the settings decide — the focus view, a
 // Y-T plot's margins, Scope's readings inside the plot, the navigator only
