@@ -528,6 +528,7 @@ func (h *HD) settle() {
 			}
 		}
 	}
+	h.cursorsFollow(on[h.u.Selected])
 	if h.u.Drawer == "" {
 		h.u.Page, h.u.Panned, h.u.Adjust = 1, false, ""
 	}

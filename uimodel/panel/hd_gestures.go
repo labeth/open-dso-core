@@ -1057,7 +1057,7 @@ func (h *HD) act(row string, k int) {
 // defaultSetup is the setup of a new scope, with its readings; one step.
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-401, REQ-DSO-407
 func (h *HD) defaultSetup(run func() error) {
-	h.change(hdChange{name: "Default setup", run: func() error {
+	h.change(hdChange{name: "Default setup", same: "All is as when new", run: func() error {
 		h.u.Places = [maxChans][2]int{}
 		return run()
 	}})
@@ -1094,7 +1094,7 @@ func (h *HD) detect() {
 func (h *HD) setup(n int, what string) {
 	name := join("Setup ", itoa(n))
 	if what == "recall" {
-		h.change(hdChange{name: name, from: "", to: "Recalled", run: func() error { return h.c.recallSlot(n) }})
+		h.change(hdChange{name: name, from: "", to: "Recalled", same: "Recalled", run: func() error { return h.c.recallSlot(n) }})
 		return
 	}
 	h.c.mu.Lock()

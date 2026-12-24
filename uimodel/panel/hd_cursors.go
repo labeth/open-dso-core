@@ -195,6 +195,26 @@ func hdSnapFill(h *hdFill, ct *touchui.Control) {
 // TRLC-LINKS: REQ-DSO-412, REQ-DSO-418
 func hdScreens(row string) bool { return row == hdFocus || row == hdLock || row == hdSnap }
 
+// cursorsFollow puts the volts cursors on the selected channel, whose ruler is
+// beside the plot; shown: it is on. They keep their places on the screen and
+// read that channel's volts there. It is no step: Undo of one that moved them
+// brings back its channel with its volts, and they follow again.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-403, REQ-DSO-407
+func (h *HD) cursorsFollow(shown bool) {
+	c := h.c
+	c.mu.Lock()
+	of := c.curVCh
+	c.mu.Unlock()
+	if !shown || of == h.u.Selected || h.drag.id == hdCursorMarks[0] || h.drag.id == hdCursorMarks[1] {
+		return
+	}
+	s := c.snapLent()
+	defer s.release()
+	c.mu.Lock()
+	c.cursorVoltChLocked(s, h.u.Selected)
+	c.mu.Unlock()
+}
+
 // extraCursors is the cursors' cell: their difference, and where each stands.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) extraCursors(x *touchui.Extra) {
@@ -204,7 +224,8 @@ func (h *hdFill) extraCursors(x *touchui.Extra) {
 	a, b := cursorTimes(s)
 	if s.curType == 1 {
 		a, b = cursorVolts(s, s.curVCh)
-		unit, x.Title = hdUnitV, join("B − A, CH", hdBadges[s.chOf(s.curVCh)])
+		ch := s.chOf(s.curVCh)
+		unit, x.Title, x.Badge, x.Colour = hdUnitV, join("B − A, CH", hdBadges[ch]), hdBadges[ch], hdChanTokens[ch]
 	}
 	x.Values[0] = touchui.Labelled{Value: h.difference(choose(s.curType == 1, "cursors.level", "cursors.time"), b-a, unit, "")}
 	if s.curType != 1 {

@@ -145,3 +145,62 @@ func TestHDCursorsCellHasAAndB(t *testing.T) {
 		}
 	}
 }
+
+// Volts cursors read the volts of the selected channel, whose ruler is beside
+// them: chosen before or after they are switched on, and whose they are is said
+// in the cell and in the drawer. Another channel's choice moves none of them,
+// and is no step; Undo of a move brings back where it stood.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-403, REQ-DSO-407
+func TestHDVoltsCursorsAreTheSelectedChannels(t *testing.T) {
+	r := newHDHand(t)
+	set(t, r.c, hdVdivIDs[0], "2V")
+	set(t, r.c, hdVdivIDs[1], "500mV")
+	r.h.tapTrace(1)
+	r.later(1)
+	set(t, r.c, hdRowCursors, "Volts")
+	r.later(1)
+	line := func() float64 { // A's volts by the ruler beside the plot
+		ch := &r.v.Channels[r.v.Selected]
+		for _, m := range r.v.Marks {
+			if m.ID == hdCursorMarks[0] {
+				return (m.From[1] - ch.Ground) * ch.Scale.V
+			}
+		}
+		t.Fatal("no cursor A")
+		return 0
+	}
+	check := func(when string) {
+		t.Helper()
+		x := r.v.Extra
+		if got, want := x.Values[2].Value.V, line(); math.Abs(got-want) > .02*r.v.Channels[r.v.Selected].Scale.V {
+			t.Errorf("%s: A reads %g V, its line stands at %g V of CH%d", when, got, want, r.v.Selected+1)
+		}
+		if x.Badge != hdBadges[r.v.Selected] || x.Colour != hdChanTokens[r.v.Selected] {
+			t.Errorf("%s: the cell is CH%s's, selected is CH%d", when, x.Badge, r.v.Selected+1)
+		}
+	}
+	check("CH2 before the cursors")
+	r.drag(hdCursorMarks[0], image.Pt(0, 15), image.Pt(0, 60))
+	r.later(1)
+	check("dragged")
+	was, steps := line(), r.done()
+	r.h.tapTrace(0)
+	r.later(1)
+	check("CH1 selected")
+	if r.done() != steps {
+		t.Error("the choice of a channel is a step")
+	}
+	r.open(hdDrawCursors, 1)
+	if r.v.Drawer.Badge != "1" {
+		t.Errorf("the drawer is of channel %q", r.v.Drawer.Badge)
+	}
+	r.drag(hdCursorMarks[0], image.Pt(0, -15), image.Pt(0, -60))
+	r.h.tapTrace(1)
+	r.later(1)
+	r.h.undo()
+	r.later(1)
+	check("undone with CH2 selected")
+	if now := line(); math.Abs(now-was) > .02 {
+		t.Errorf("Undo puts A at %g V of CH2, it was at %g", now, was)
+	}
+}

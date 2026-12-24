@@ -301,7 +301,7 @@ func (c *Controller) applyDisplayLocked(ds settings.Display) {
 	// the cursors' signal times and levels; an older file's screen
 	// places are anchored at the scales restored
 	if ds.CurAt && finiteAll(ds.CurT[0], ds.CurT[1], ds.CurV[0], ds.CurV[1]) {
-		c.curT, c.curV, c.curVCh, c.curPend = ds.CurT, ds.CurV, ds.CurVCh&1, nil
+		c.curT, c.curV, c.curVCh, c.curPend = ds.CurT, ds.CurV, clampInt(ds.CurVCh, 0, max(c.nch-1, 0)), nil
 	} else {
 		p := [2][2]float64{}
 		for k := range 2 {

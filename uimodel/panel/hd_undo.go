@@ -262,6 +262,9 @@ func (h *HD) restorePanel(was, will *hdSettings) {
 		c.mu.Lock()
 		p := c.hdPanelLocked()
 		hdMerge(&p, &was.Panel, &will.Panel)
+		if a, b := &was.Panel, &will.Panel; !hdSame(&a.CursorV, &b.CursorV) || a.CursorOf != b.CursorOf {
+			p.CursorV, p.CursorOf = b.CursorV, b.CursorOf // volts are of a channel
+		}
 		c.hdSetPanelLocked(&p)
 		c.mu.Unlock()
 		c.pushShown()
@@ -552,6 +555,9 @@ func (h *HD) goTo(r *hdStep, was, will *hdSettings) {
 	}
 	want := h.settings()
 	hdMerge(want, was, will)
+	if a, b := &was.Panel, &will.Panel; !hdSame(&a.CursorV, &b.CursorV) || a.CursorOf != b.CursorOf {
+		want.Panel.CursorV, want.Panel.CursorOf = b.CursorV, b.CursorOf
+	}
 	h.restore(was, will)
 	now := h.settings()
 	now.Super = want.Super // it needs records to start

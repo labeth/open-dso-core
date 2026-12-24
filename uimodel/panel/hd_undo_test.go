@@ -378,3 +378,39 @@ func TestHDTheLevelAtANewSource(t *testing.T) {
 	r.h.undo()
 	r.same(was, "Undo of the source")
 }
+
+// The touch layout has Undo on the screen: a key pressed again does again what
+// it did, and never takes it back. Recall twice is the setup, Default setup
+// twice the new scope, Store twice what is on the screen.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-401, REQ-DSO-407
+func TestHDAgainIsNoUndo(t *testing.T) {
+	r := newHDHand(t)
+	acts := map[string]func(){
+		"Recall":            func() { r.h.setup(1, "recall") },
+		"Default setup":     func() { r.h.key(KeyDefaultSetup, true) },
+		"Factory reset":     func() { _ = r.c.factoryResetKey() },
+		"Store reference":   func() { _ = r.c.replaceRef(0) },
+		"Clear reference":   func() { _ = r.c.clearRefUndo(0) },
+		"Clear references":  func() { _ = r.c.clearRefsUndo() },
+		"Recall on the web": func() { _ = r.c.recallSlot(1) },
+	}
+	for name, do := range acts {
+		set(t, r.c, hdVdivIDs[0], "5V")
+		_ = r.c.storeRef(0)
+		r.later(1)
+		do()
+		r.later(1)
+		once, said := r.h.settings(), r.says()
+		do()
+		r.later(1)
+		if d := hdDiff(once, r.h.settings()); len(d) > 0 && name != "Store reference" {
+			t.Errorf("%s again changes %v", name, d)
+		}
+		if !r.c.snap().refHas[0] && name == "Store reference" {
+			t.Errorf("%s again takes it away", name)
+		}
+		if now := r.says(); name == "Recall" && now != said {
+			t.Errorf("%s says %q, then %q", name, said, now)
+		}
+	}
+}

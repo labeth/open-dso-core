@@ -876,6 +876,9 @@ func (h *hdFill) drawer() {
 	switch def.id {
 	case hdDrawCursors:
 		d.Title = rowByID[hdRowCursors].label
+		if h.s.curOn && h.s.curType == 1 { // whose volts they read
+			d.Badge = hdBadges[h.s.chOf(h.s.curVCh)]
+		}
 	case hdDrawMask:
 		d.Badge = hdBadges[h.s.chOf(h.s.st.TrigSource)]
 	case hdDrawTrigger:

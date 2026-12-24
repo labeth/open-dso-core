@@ -373,7 +373,12 @@ func hdDiff(a, b *hdSettings) (out []string) {
 // TRLC-LINKS: REQ-DSO-407
 func (r *hdHand) same(want *hdSettings, when string) {
 	r.t.Helper()
-	if d := hdDiff(want, r.h.settings()); len(d) > 0 {
+	now := r.h.settings()
+	if a, b := &want.Panel, &now.Panel; a.CursorOf != b.CursorOf { // they follow the selected channel, which is no setting
+		like := *want
+		like.Panel.CursorOf, like.Panel.CursorV, want = b.CursorOf, b.CursorV, &like
+	}
+	if d := hdDiff(want, now); len(d) > 0 {
 		r.t.Fatalf("%s: these settings differ: %v", when, d)
 	}
 }

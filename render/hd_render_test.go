@@ -157,7 +157,7 @@ func hdExtras() []touchui.Extra {
 	return []touchui.Extra{
 		{ID: "cursors", Badge: "B", Title: "B − A", Colour: "cursor", Values: [4]touchui.Labelled{lab("", val("cursors.time", -385.4e-6, "s", 4)), lab("1/Δ", val("cursors.rate", 277.8e3, "Hz", 4)), lab("A", val("cursors.a", -123.4e-6, "s", 4)), lab("B", val("cursors.b", -508.8e-6, "s", 4))}},
 		{ID: "cursors", Badge: "A", Title: "B − A", Colour: "cursor", Values: [4]touchui.Labelled{lab("", val("cursors.time", 0, "s", 4)), lab("1/Δ", hdNone("cursors.rate", "Hz", "A and B are together")), lab("A", val("cursors.a", 0, "s", 4)), lab("B", val("cursors.b", 0, "s", 4))}},
-		{ID: "cursors", Badge: "B", Title: "B − A, CH4", Colour: "cursor", Values: [4]touchui.Labelled{lab("", val("cursors.level", -385.4e-3, "V", 4)), {}, lab("A", val("cursors.a", 112.5e-3, "V", 4)), lab("B", val("cursors.b", -272.9e-3, "V", 4))}},
+		{ID: "cursors", Badge: "4", Title: "B − A, CH4", Colour: "c4", Values: [4]touchui.Labelled{lab("", val("cursors.level", -385.4e-3, "V", 4)), {}, lab("A", val("cursors.a", 112.5e-3, "V", 4)), lab("B", val("cursors.b", -272.9e-3, "V", 4))}},
 		{ID: "math", Badge: "M", Title: "CH1 × CH2", Colour: "math", Values: [4]touchui.Labelled{lab("Peak-peak", val("math.pkpk", 385.4e-3, "V²", 4)), lab("per div", val("math.scale", .2, "V²", 3))}},
 		{ID: "math", Badge: "M", Title: "CH1 − CH2", Colour: "math", Values: [4]touchui.Labelled{lab("Peak-peak", hdNone("math.pkpk", "V", "clipped")), lab("per div", val("math.scale", 100, "V", 3))}},
 		{ID: "ref2", Badge: "R2", Title: "Reference", Colour: "ref-b", Values: [4]touchui.Labelled{lab("per div", val("ref2.tdiv", 200e-6, "s", 4)), lab("CH4", val("ref2.vdiv", .2, "V", 4))}},
@@ -189,6 +189,25 @@ func TestHDResultsFit(t *testing.T) {
 				}
 				if e.Word == "" && !strings.Contains(p.in(p.fr.Cells[touchui.CellExtra]), e.Title) && e.Badge == "" {
 					t.Errorf("result %d beside %d channels has no name: %s", i, n, p.in(p.fr.Cells[touchui.CellExtra]))
+				}
+			}
+		}
+	}
+}
+
+// The cursors' cell gives every number three figures at the least, names 1/Δ,
+// and in volts says whose they are.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-410
+func TestHDCursorsCellIsPrecise(t *testing.T) {
+	l := hdExtras()
+	for i, want := range map[int][]string{0: {"−385", "1/Δ", "278|kHz", "−123", "−509"}, 2: {"−385", "11", "−273", "|4|"}} {
+		for n := 1; n <= 4; n++ {
+			v, f := buck(extra(l[i]), func(v *touchui.View) { v.State.On = [4]bool{true, n > 1, n > 2, n > 3} })
+			p := hdSee(v, f, hal.XRGB8888)
+			said := strings.NewReplacer("277.8", "278", "508.8", "509", "272.9", "273").Replace(p.in(p.fr.Cells[touchui.CellExtra]))
+			for _, w := range want {
+				if !strings.Contains(said, w) {
+					t.Errorf("result %d beside %d channels: no %q in %q", i, n, w, said)
 				}
 			}
 		}

@@ -308,34 +308,68 @@ func (d *HD) extraCell(r image.Rectangle) {
 }
 
 // cursorsCell draws the cursors' cell: where A and B stand, each with its letter,
-// and below them how far B is from A.
+// and below them how far B is from A: in volts with the channel whose volts they
+// are, in time with 1/Δ, which has a line of its own where the cell is narrow.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-410
 func (d *HD) cursorsCell(x, right, y int) {
 	v := d.v.Extra.Values
 	const letter = 13 // a letter's column
+	const rate = "1/Δ"
 	half := (right - x) / 2
+	rows := [3]int{y + hdDockNumber + 6, y + hdDockRow2, 0}
+	label := d.width(hdSans10, rate) + 6
+	beside := label + d.numberRoom(hdNum12)
+	if v[1].Value.ID != "" && right-x < beside+d.width(hdSans12B, "Δ")+4+d.numberRoom(hdNum14)+8 {
+		rows = [3]int{y + 20, y + 42, y + 63}
+	}
+	place := d.faceFor(half-letter-2, hdNum12)
 	for k := range 2 {
 		at := x + k*half
-		d.text(at, y+hdDockNumber+6, letter, hdSans12B, d.c(hdFg), v[2+k].Label)
-		l := d.look(hdNum12, d.inkOf(&v[2+k].Value))
-		room := half - letter - 4
-		d.value(at+letter+2, y+hdDockNumber+6, room, &l, d.reading(&v[2+k].Value, room, &l))
+		d.text(at, rows[0], letter, hdSans12B, d.c(hdFg), v[2+k].Label)
+		l := d.look(place, d.inkOf(&v[2+k].Value))
+		room := half - letter - 2
+		d.value(at+letter, rows[0], room, &l, d.setting(&v[2+k].Value, room, &l))
 	}
-	base := y + hdDockRow2
-	at := d.text(x, base, right-x, hdSans12B, d.c(hdFg), "Δ") + 4
-	const rate = 68 // what the frequency takes
+	at := d.text(x, rows[1], right-x, hdSans12B, d.c(hdFg), "Δ") + 4
 	end := right
+	if ch, ok := hdChannelToken(d.v.Extra.Colour); ok { // whose volts
+		end -= 26
+		d.chip(end+4, rows[1]-7, hdNumbers[ch], d.chc(hdCh, ch), d.chc(hdChInk, ch))
+	}
 	if v[1].Value.ID != "" {
 		l := d.look(hdNum12, d.inkOf(&v[1].Value))
-		d.valueRight(right, base, rate, &l, d.reading(&v[1].Value, rate, &l))
-		end -= rate + 4
+		if rows[2] != 0 {
+			d.text(x, rows[2], label, hdSans10, d.c(hdDim), rate)
+			d.value(x+label, rows[2], right-x-label, &l, d.setting(&v[1].Value, right-x-label, &l))
+		} else {
+			room := beside - label
+			d.valueRight(right, rows[1], room, &l, d.setting(&v[1].Value, room, &l))
+			d.right(right-room, rows[1], label, hdSans10, d.c(hdDim), rate)
+			end -= beside + 4
+		}
 	}
-	face := hdNum18 // or the largest that has room for any three figures: the size is the cell's, not the reading's
-	for face > hdNum12 && d.width(face, "−8.88")+d.width(hdSans10, "MHz")+4 > end-at {
-		face--
+	most := hdNum18
+	if rows[2] != 0 {
+		most = hdNum14
 	}
-	l := d.look(face, d.inkOf(&v[0].Value))
-	d.value(at, base, end-at, &l, d.reading(&v[0].Value, end-at, &l))
+	l := d.look(d.faceFor(end-at, most), d.inkOf(&v[0].Value))
+	d.value(at, rows[1], end-at, &l, d.setting(&v[0].Value, end-at, &l))
+}
+
+// numberRoom is what any value of three figures takes in face f.
+// TRLC-LINKS: REQ-DSO-410
+func (d *HD) numberRoom(f hdFace) int {
+	return d.width(f, "−88.8") + hdUnitGap + d.width(hdSans10, "MHz")
+}
+
+// faceFor is the largest face, most at the most, in which any three figures
+// have room: the size is the cell's, not the reading's.
+// TRLC-LINKS: REQ-DSO-410
+func (d *HD) faceFor(room int, most hdFace) hdFace {
+	for most > hdNum10 && d.numberRoom(most) > room {
+		most--
+	}
+	return most
 }
 
 // extraTitle draws the extra cell's title up to column right, and the mark of

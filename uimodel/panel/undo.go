@@ -172,6 +172,10 @@ func (c *Controller) dropUndo() {
 // did, for its notice, and again how it is undone.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) undoable(key, said, again string, do func() error) error {
+	if c.touchLayout() { // it has Undo on the screen: the action again is the action again
+		c.dropUndo()
+		return do()
+	}
 	if c.undoOn(key) {
 		c.mu.Lock()
 		u := c.undo
