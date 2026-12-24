@@ -76,8 +76,24 @@ func (c *Controller) setVpos(ch, pos int) error {
 	if pos < 0 || pos >= len(l) {
 		return fmt.Errorf("panel: no V/div step %d on C%d's ladder", pos, ch+1)
 	}
-	return c.fe.SetVdivV(ch, l[pos].vdiv)
+	if !c.touchLayout() {
+		return c.fe.SetVdivV(ch, l[pos].vdiv)
+	}
+	// The touch layout's trace stays where it stands: what is made larger does
+	// not leave the screen.
+	divs := c.fe.OffsetReqV(ch) / c.fe.VdivV(ch)
+	if err := c.fe.SetVdivV(ch, l[pos].vdiv); err != nil {
+		return err
+	}
+	if divs != 0 && !math.IsNaN(divs) && !math.IsInf(divs, 0) {
+		c.lv.SetOffset(ch, divs*c.fe.VdivV(ch))
+	}
+	return nil
 }
+
+// touchLayout reports whether the scope has the touch layout.
+// TRLC-LINKS: REQ-DSO-401
+func (c *Controller) touchLayout() bool { return c.hd.Load() != nil }
 
 // vposs is the channels' places on their ladders.
 // TRLC-LINKS: REQ-DSO-212

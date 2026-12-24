@@ -26,6 +26,7 @@ func hdFFTHand(t *testing.T) *hdHand {
 	if r.v.State.Workspace != touchui.FFT || r.v.FFT.Empty != "" || len(r.v.FFT.Peaks) < 3 {
 		t.Fatalf("no spectrum: %q, %d peaks", r.v.FFT.Empty, len(r.v.FFT.Peaks))
 	}
+	r.later(1) // the first view finds its span
 	return r
 }
 
@@ -193,7 +194,13 @@ func TestHDSpanKeys(t *testing.T) {
 			r.h.setRow(rowByID[hdRowLog], 1)
 			r.draw()
 		}
-		was := r.v.FFT.Span.V
+		wide := func() float64 { // on the logarithmic axis a higher place is more Hz
+			if ax := r.v.FreqAxis(); i >= 60 {
+				return math.Log(ax.High / ax.Low)
+			}
+			return r.v.FFT.Span.V
+		}
+		was := wide()
 		more := rnd.IntN(2) == 0
 		list := touchui.TargetsLess
 		if more {
@@ -209,7 +216,7 @@ func TestHDSpanKeys(t *testing.T) {
 		if rows[0].Value.V != r.v.FFT.Span.V || rows[1].Value.V != r.v.FFT.Centre.V {
 			t.Fatalf("the drawer has span %g, centre %g; the plot %g, %g", rows[0].Value.V, rows[1].Value.V, r.v.FFT.Span.V, r.v.FFT.Centre.V)
 		}
-		if now := r.v.FFT.Span.V; n == 0 && (more && now < was || !more && now > was) {
+		if now := wide(); n == 0 && (more && now < was*(1-1e-9) || !more && now > was*(1+1e-9)) {
 			t.Fatalf("span key more=%t: %g Hz became %g", more, was, now)
 		}
 		ax, sp := r.v.FreqAxis(), &r.c.ana.spec

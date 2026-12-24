@@ -5,6 +5,7 @@ package panel
 import (
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/labeth/open-dso-core/design"
@@ -40,16 +41,19 @@ type HDState struct {
 	Page     int                   // its page, from 1
 	Pad      *render.HDKeypad      // the keypad, while Drawer is the one it has; it does not change, a key makes another
 	Scrolled int                   // how far the Undo list was dragged, in rows
-	Adjust   string                // the row a tap gave to Adjust; "": the drawer's first
+	Adjust   string                // what a tap or a push gave to Adjust: a number's row, or hdAtRow and a place; "": the drawer's first
 	Split    [touchui.Mask + 1]int // where each workspace's divider was dragged; 0: default
+	First    [touchui.Mask + 1]int // the first row in sight of each workspace's list, from 1, where a finger moved it; 0: the chosen row decides
 	Focus    bool
 	Print    bool // the view of the picture that is saved
 	copied   bool // for a copy, which has no plane of the scope's hardware under it: software draws the traces
+	NoSnap   bool // a dragged cursor stands where the finger is, near an edge as well
 	Panned   bool // the cut mark was tapped: beside a drawer the end of the window is in sight, not its beginning
 	Locked   bool // "Lock touch"
 	Selected int  // the channel the vertical knobs turn
 
 	Result     string // the Extra cell's choice among several results; "": the workspace's
+	Slot       int    // the setup the keys of the drawer are for, from 1; 0: none
 	Reference  int    // the reference the drawer shows, 0 or 1
 	Measure    string // the chosen row of the Measure workspace, a reading's id
 	ErrorsOnly bool   // Bus lists the packets with an error only
@@ -64,6 +68,7 @@ type HDState struct {
 	notice  hdNotice
 	lit     string // the target under a finger
 	dragged hdDragged
+	want    hdWant // where a finger holds a time cursor
 	cache   hdCache
 	fill    hdFill
 	samples bool // a reading that the view shows needs the record's samples
@@ -86,6 +91,7 @@ type hdFill struct {
 	def     *hdDrawerDef
 	texts   int             // the texts in use of cache.texts
 	ct      touchui.Control // the control that is being made
+	page    bool            // for the page of a phone, which has room for all
 }
 
 // hdTexts is how many made texts a drawer page may show.
@@ -107,6 +113,13 @@ type hdCache struct {
 	matchHas  bool
 	match     engine.SerialParams
 	matchText string
+	pageAt    [2]int               // what pageText was made of
+	snap      hdEdgeAt             // the edge near a finger's cursor
+	setupsOf  [setupSlots + 1]bool // what setups was made of
+	setups    [setupSlots]string   // the setups' names
+	nextAt    hdNextPage           // what next was made of
+	next      [1]string            // what the page row says of the next page of a list
+	pageText  string
 	bus       hdBusRows
 	nearAt    [2]float64 // where the chosen packet was last, as parts of the record
 	nearStep  int        // the window about it, as it is shown: its width, and its place from the packet's middle
@@ -338,6 +351,7 @@ func (h *hdFill) analysis() {
 	}
 	h.workspace()
 	h.extra()
+	h.snapEdge()
 }
 
 // hdPersistFor is how long a trace stays with Persistence on; the row has no
@@ -901,26 +915,6 @@ func (h *hdFill) isOn(id string) bool {
 	return false
 }
 
-// extraCursors is the difference of the cursors.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) extraCursors(x *touchui.Extra) {
-	s := h.s
-	x.ID, x.Badge, x.Title, x.Colour = hdDrawCursors, hdCursorNames[s.curSel&1], "B − A", "cursor"
-	if s.curType == 1 {
-		va, vb := cursorVolts(s, s.curVCh)
-		x.Title = join("B − A, CH", hdBadges[s.chOf(s.curVCh)])
-		x.Values[0] = touchui.Labelled{Value: h.difference("cursors.level", vb-va, hdUnitV, "")}
-		return
-	}
-	ta, tb := cursorTimes(s)
-	x.Values[0] = touchui.Labelled{Value: h.difference("cursors.time", tb-ta, hdUnitS, "")}
-	why := ""
-	if tb == ta {
-		why = "A and B are together"
-	}
-	x.Values[1] = touchui.Labelled{Label: "1/Δ", Value: h.difference("cursors.rate", 1/math.Abs(tb-ta), hdUnitHz, why)}
-}
-
 // difference is a value between two settings: it is no record's, and never
 // old.
 // TRLC-LINKS: REQ-DSO-403
@@ -997,8 +991,15 @@ func (h *hdFill) knobs() {
 	if id != "" && k.Of(id) == touchui.NoKnob {
 		k.Set(id, touchui.Adjust)
 	}
+	at := -1
+	if h.def != nil && id == "" {
+		at = h.adjustsPlace()
+	}
 	for i := range v.Drawer.Rows {
 		ct := &v.Drawer.Rows[i]
+		if i == at {
+			ct.Knob = touchui.Adjust
+		}
 		if ct.Kind != touchui.Stepper || ct.Off != "" {
 			continue
 		}
@@ -1008,11 +1009,41 @@ func (h *hdFill) knobs() {
 	}
 }
 
+// adjustsPlace is the place of the control without a number that Adjust stands
+// on: the one it was given; else, where Adjust has nothing else to turn, the
+// drawer's first that can be used. -1 none.
+// TRLC-LINKS: REQ-DSO-408
+func (h *hdFill) adjustsPlace() int {
+	if h.def == &hdPadDef {
+		return -1
+	}
+	rows := h.v.Drawer.Rows
+	if t, ok := strings.CutPrefix(h.u.Adjust, hdAtRow); ok {
+		if i := hdInt(t) - 1; i >= 0 && i < len(rows) && hdTurns(&rows[i]) {
+			return i
+		}
+	}
+	switch h.v.State.Workspace {
+	case touchui.Bus, touchui.Measure, touchui.FFT:
+		return -1 // the list
+	case touchui.Scope, touchui.Mask:
+	}
+	for i := range rows {
+		if hdTurns(&rows[i]) {
+			return i
+		}
+	}
+	return -1
+}
+
 // adjusts is the value Adjust turns, "" none.
 // TRLC-LINKS: REQ-DSO-408
 func (h *hdFill) adjusts() string {
 	v, s := h.v, h.s
 	ws := v.State.Workspace
+	if strings.HasPrefix(h.u.Adjust, hdAtRow) && h.def != nil && h.adjustsPlace() >= 0 {
+		return ""
+	}
 	if h.def != nil {
 		if id := h.adjustsRow(); id != "" {
 			return id

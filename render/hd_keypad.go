@@ -326,15 +326,23 @@ func (k *HDKeypad) enter(exp int) HDTyped {
 func (k *HDKeypad) Fill(d *touchui.Drawer) {
 	rows := d.Rows[:0]
 	for i, row := range k.rows {
-		rows = append(rows, touchui.Control{Row: row, Kind: touchui.Action, Options: k.names[i]})
+		rows = append(rows, touchui.Control{Row: row, Kind: touchui.Action, Options: k.names[i], Px: hdPadRowH})
 	}
 	show := &rows[0]
 	show.Kind, show.Label, show.Value, show.Off = touchui.Text, k.typed, k.of.Was, k.refused
+	show.Px = hdPadShowH
 	show.Value.Why = k.of.Text // a value that no number says
 	*d = touchui.Drawer{
 		ID: HDKeypadDrawer, Title: k.of.Title, Badge: k.of.Badge, Colour: k.of.Colour, Sub: true, Page: 1, Pages: 1, Rows: rows,
 	}
 }
+
+// The keypad's rows give up two pixels each for what is typed: a drawer's seven
+// rows together.
+const (
+	hdPadRowH  = touchui.DrawerRowH - 2
+	hdPadShowH = touchui.DrawerRowH + 6*2
+)
 
 // hdPadRows are the keypad's rows from the top.
 var hdPadRows = [touchui.DrawerRows]string{hdPadShow, hdPad789, hdPad456, hdPad123, hdPad0, hdPadUnits, hdPadEdit}
@@ -354,11 +362,11 @@ func (d *HD) keypadRow(w *hdDrawerRow) {
 	n := min(len(w.ct.Options), touchui.MostPicks)
 	var l hdWordLook
 	if n > 0 {
-		l = d.wordLook(w.ct.Options[:n], (w.x1-w.x0)/n-10, 1)
+		box, _ := touchui.ButtonAt(w.b, w.ct, 0)
+		l = d.wordLook(w.ct.Options[:n], box.Dx()-6, 1)
 	}
 	for k := range n {
-		x0, x1 := w.column(k, n)
-		b := image.Rect(x0, w.y+2, x1, w.y+touchui.DrawerRowH-2)
+		b, _ := touchui.ButtonAt(w.b, w.ct, k)
 		s, ink := w.ct.Options[k], d.c(hdFg)
 		x, y := (b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2
 		hdSeen("button", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
@@ -385,6 +393,14 @@ func (d *HD) keypadRow(w *hdDrawerRow) {
 		case w.ct.Row == hdPadUnits, s == hdPadSet: // the keys that end it
 			d.boxed(b, d.c(hdChosen))
 			d.boxed(b.Inset(1), d.c(hdChosen))
+			if f := hdSans14B; d.width(f, s) <= b.Dx()-8 { // the last thing that is pressed: large
+				d.mid(x, d.middle(f, y), b.Dx()-6, f, ink, s)
+				continue
+			}
+			if f := hdSans12B; d.width(f, s) <= b.Dx()-8 {
+				d.mid(x, d.middle(f, y), b.Dx()-6, f, ink, s)
+				continue
+			}
 			l.write(x, y, b.Dx()-6, ink, s)
 		case w.ct.Row == hdPadEdit:
 			l.write(x, y, b.Dx()-6, ink, s)
@@ -399,7 +415,7 @@ func (d *HD) keypadRow(w *hdDrawerRow) {
 func (d *HD) keypadShow(w *hdDrawerRow) {
 	const in = 6
 	ct := w.ct
-	b := image.Rect(w.x0, w.y, w.x1, w.y+touchui.DrawerRowH-1)
+	b := image.Rect(w.x0, w.y, w.x1, w.b.Max.Y-1)
 	d.rect(b, d.c(hdPlotBg))
 	hdSeen("display", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
 	x, room := w.x0+in, w.x1-w.x0-2*in
@@ -427,11 +443,11 @@ func (d *HD) keypadShow(w *hdDrawerRow) {
 		if f == hdSans10 {
 			p.words = &hdWordFaces[hdCondensed]
 		}
-		end = p.text(x, p.middle(f, w.y+30), room-4, f, d.c(hdFg), ct.Label)
+		end = p.text(x, p.middle(f, w.y+36), room-4, f, d.c(hdFg), ct.Label)
 	}
-	fillRect(d.sf, end+2, w.y+21, 2, 18, d.c(hdFg))
-	hdSeen("cursor", end+2, w.y+21, 2, 18)
+	fillRect(d.sf, end+2, w.y+27, 2, 18, d.c(hdFg))
+	hdSeen("cursor", end+2, w.y+27, 2, 18)
 	if len(ct.Options) > 0 {
-		d.oneLine(x, w.y+49, room, hdSans10, limits, ct.Options[0])
+		d.oneLine(x, w.b.Max.Y-13, room, hdSans10, limits, ct.Options[0])
 	}
 }

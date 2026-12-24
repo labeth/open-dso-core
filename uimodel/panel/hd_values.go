@@ -410,6 +410,8 @@ func (h *hdFill) setting(r *row) touchui.Value {
 	switch {
 	case r.id == hdRowTrigPos: // the design's delay: from the trigger to the centre
 		x.V, x.Unit = hdDelay(h.s), hdUnitS
+	case r.id == hdRowZoomPos:
+		x.V, x.Unit = h.s.zoomOff*h.recordS(), hdUnitS
 	case r.kind == 0 && r.val == nil:
 		x.V = float64(r.get(h.s))
 	default:
@@ -430,6 +432,27 @@ func (h *hdFill) setting(r *row) touchui.Value {
 // settingOf is setting for the row named id.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) settingOf(id string) touchui.Value { return h.setting(rowByID[id]) }
+
+// recordS is how long the record on the screen is.
+// TRLC-LINKS: REQ-DSO-403
+func (h *hdFill) recordS() float64 {
+	if h.c == nil {
+		return recordSeconds(nil, h.s)
+	}
+	return recordSeconds(h.c.hd.Load(), h.s)
+}
+
+// recordSeconds is the length of the record that hd has on the screen, ten
+// divisions without one.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-418
+func recordSeconds(hd *HD, s *sv) float64 {
+	if hd != nil {
+		if t := math.Float64frombits(hd.seconds.Load()); t > 0 {
+			return t
+		}
+	}
+	return 10 * s.st.TdivSet()
+}
 
 // hdDelay is the time from the trigger to the screen's centre.
 // TRLC-LINKS: REQ-DSO-403

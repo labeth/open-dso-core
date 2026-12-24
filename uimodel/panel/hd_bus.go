@@ -64,6 +64,9 @@ type hdBusRows struct {
 	cells    []touchui.BusCell
 	chosen   int
 	picked   int // the chosen packet's place in the list of all, -1 none
+	first    int // where a finger moved the list (HDState.First)
+	off      int // the place among all that are listed of a row in sight, less its place in rows
+	listed   int // how many are listed
 	text     hdText
 	match    hdMatch // the condition the chosen packet offers
 	label    string  // its key's words
@@ -172,9 +175,9 @@ func (h *hdFill) bus(a *anaState) {
 	}
 	sel, drawn := busSelected(a, rows, partial), !h.late() && h.f != nil
 	if !l.rowsMade || l.sel != sel || l.only != b.ErrorsOnly || l.format != s.decFormat || l.edge != h.edge() ||
-		l.smplS != h.g.sampleS || l.valid != h.g.valid || l.drawn != drawn || l.of != a.busG {
+		l.first != h.u.First[touchui.Bus] || l.smplS != h.g.sampleS || l.valid != h.g.valid || l.drawn != drawn || l.of != a.busG {
 		l.sel, l.only, l.format, l.edge, l.smplS, l.valid, l.drawn, l.of = sel, b.ErrorsOnly, s.decFormat, h.edge(), h.g.sampleS, h.g.valid, drawn, a.busG
-		l.rowsMade = true
+		l.first, l.rowsMade = h.u.First[touchui.Bus], true
 		h.busRows(l, a, rows)
 	}
 	for i := range l.rows {
@@ -188,6 +191,9 @@ func (h *hdFill) bus(a *anaState) {
 	}
 	b.Cells = append(b.Cells, l.cells...)
 	b.Chosen, b.Total, b.Errors = l.chosen, len(rows), len(l.errs)
+	if l.first > 0 && len(b.Rows) > 0 {
+		b.First = clampInt(l.first-l.off, 1, len(b.Rows))
+	}
 	if partial {
 		b.Cut = "Cut by the record's ends"
 	}
@@ -263,9 +269,10 @@ func (l *hdBusRows) inRecord(a *anaState, rows []Packet, i int) *Packet {
 	return p
 }
 
-// busRows makes the listed packets: those about the chosen one, each with its
-// place in the record that is drawn. Among the errors only, the chosen one is
-// the last error up to it.
+// busRows makes the listed packets: those about the chosen one or, when a finger
+// moved the list, about those in sight, and the chosen one before or after them;
+// each with its place in the record that is drawn. Among the errors only, the
+// chosen one is the last error up to it.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-413, REQ-DSO-416
 func (h *hdFill) busRows(l *hdBusRows, a *anaState, rows []Packet) {
 	l.rows, l.starts, l.cells, l.chosen, l.picked = l.rows[:0], l.starts[:0], l.cells[:0], 0, -1
@@ -275,11 +282,25 @@ func (h *hdFill) busRows(l *hdBusRows, a *anaState, rows []Packet) {
 		listed = len(l.errs)
 		at = max(sort.Search(listed, func(k int) bool { return int(l.errs[k]) > l.sel })-1, 0)
 	}
+	l.off, l.listed = 0, listed
 	if listed == 0 {
 		return
 	}
-	from := clampInt(at-hdBusWindow/2, 0, max(0, listed-hdBusWindow))
-	for n := from; n < min(from+hdBusWindow, listed); n++ {
+	about := at
+	if l.first > 0 {
+		about = min(l.first, listed) - 1
+	}
+	from := clampInt(about-hdBusWindow/2, 0, max(0, listed-hdBusWindow))
+	to := min(from+hdBusWindow, listed)
+	l.off = from - b2ic(at < from)
+	for k := from - 1; k <= to; k++ {
+		n := k
+		switch {
+		case k == from-1 && at < from, k == to && at >= to: // the chosen one is far away
+			n = at
+		case k == from-1, k == to:
+			continue
+		}
 		i := n
 		if l.only {
 			i = int(l.errs[n])
@@ -302,7 +323,7 @@ func (h *hdFill) busRows(l *hdBusRows, a *anaState, rows []Packet) {
 	}
 	l.match = hdMatchOf(a.res.Proto, h.s.decProto, &rows[l.picked])
 	b := l.text.room[l.text.now]
-	l.label = l.text.from(l.match.append(append(b, "Trigger on "...)), len(b))
+	l.label = l.text.from(l.match.write(append(b, "Trigger on "...), h.s.decFormat == 1, len(rows[l.picked].Bytes) > l.match.n), len(b))
 }
 
 // busRow is packet p, number i of the list.
@@ -557,6 +578,27 @@ func (m *hdMatch) append(b []byte) []byte {
 			b = append(b, ' ')
 		}
 		b = append(b, hexTok[m.bytes[i]]...)
+	}
+	return b
+}
+
+// write is append in the list's own terms: as text where the list has the bytes
+// as text, and with dots where the packet has more bytes than are compared.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-413
+func (m *hdMatch) write(b []byte, text, more bool) []byte {
+	for _, x := range m.bytes[:m.n] {
+		text = text && x > ' ' && x < 0x7f
+	}
+	switch {
+	case m.n == 0:
+		return m.append(b)
+	case text && m.addr < 0 && !m.err:
+		b = append(append(append(b, '"'), m.bytes[:m.n]...), '"')
+	default:
+		b = m.append(b)
+	}
+	if more && !m.err {
+		b = append(b, "…"...)
 	}
 	return b
 }

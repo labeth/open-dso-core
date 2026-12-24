@@ -85,25 +85,22 @@ func hdSeen(kind string, x, y, w, h int) {
 // upside down for the falling one. It reports whether there is such an icon.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (p *hdPen) icon(name string, x, y int, c Color) bool {
-	lines, ok := hdIcons[name]
-	fall := false
+	icons := hdMasks().icons
+	of, ok := icons[name]
+	turned := 0
 	if !ok {
 		base, side, _ := strings.Cut(name, ".")
-		if lines, ok = hdIcons[base]; !ok {
+		if of, ok = icons[base]; !ok {
 			return false
 		}
-		fall = side == hdFall
-	}
-	hdSeen("icon."+name, x, y, hdIconW, hdIconH)
-	for _, l := range lines {
-		for i := 2; i+1 < len(l); i += 2 {
-			y0, y1 := int(l[i-1]), int(l[i+1])
-			if fall {
-				y0, y1 = hdIconH-2-y0, hdIconH-2-y1
-			}
-			p.stroke(x+int(l[i-2]), y+y0, x+int(l[i]), y+y1, c)
+		if side == hdFall {
+			turned = 1
 		}
 	}
+	if hdMarkSeen != nil {
+		hdSeen("icon."+name, x, y, hdIconW, hdIconH)
+	}
+	p.mark(x, y, &of[turned], c)
 	return true
 }
 
@@ -140,14 +137,26 @@ func (p *hdPen) triangle(x, y, r int, d hdDir, c Color) {
 		switch d {
 		case hdRight:
 			hline(p.sf, x-r/2, x-r/2+n, y+i, c)
+			p.soften(x-r/2+n+1, y+i, c)
 		case hdLeft:
 			hline(p.sf, x+r/2-n, x+r/2, y+i, c)
+			p.soften(x+r/2-n-1, y+i, c)
 		case hdUp:
 			vline(p.sf, x+i, y+r/2-n, y+r/2, c)
+			p.soften(x+i, y+r/2-n-1, c)
 		case hdDown:
 			vline(p.sf, x+i, y-r/2, y-r/2+n, c)
+			p.soften(x+i, y-r/2+n+1, c)
 		case hdNoWay:
 		}
+	}
+}
+
+// soften colours the pixel beside a slope by half: it is half covered.
+// TRLC-LINKS: REQ-DSO-401
+func (p *hdPen) soften(x, y int, c Color) {
+	if under := p.sf.At(x, y); under != Transparent {
+		p.sf.SetPixel(x, y, blend(under, c, 6))
 	}
 }
 
@@ -155,17 +164,7 @@ func (p *hdPen) triangle(x, y, r int, d hdDir, c Color) {
 // there.
 // TRLC-LINKS: REQ-DSO-401
 func (p *hdPen) chevron(x, y, r int, d hdDir, c Color) {
-	k := r / 2 // from the middle to the tip
-	if d == hdLeft || d == hdUp {
-		k = -k
-	}
-	if d == hdLeft || d == hdRight {
-		p.stroke(x-k, y-r, x+k, y, c)
-		p.stroke(x+k, y, x-k, y+r, c)
-		return
-	}
-	p.stroke(x-r, y-k, x, y+k, c)
-	p.stroke(x, y+k, x+r, y-k, c)
+	p.mark(x, y, &hdMasks().chevrons[min(r, hdChevrons-1)][d&3], c)
 }
 
 // cutBox is a filled box with its upper right corner cut by k pixels: what is
@@ -174,6 +173,7 @@ func (p *hdPen) chevron(x, y, r int, d hdDir, c Color) {
 func (p *hdPen) cutBox(x, y, w, h, k int, c Color) {
 	for i := range min(k, h) {
 		hline(p.sf, x, x+w-1-(k-i), y+i, c)
+		p.soften(x+w-(k-i), y+i, c)
 	}
 	if h > k {
 		fillRect(p.sf, x, y+k, w, h-k, c)
@@ -266,8 +266,8 @@ const (
 
 // How large a knob's mark is: the knob's radius, and to the tip of its arrows.
 const (
-	hdKnobR     = 8
-	hdKnobReach = 14
+	hdKnobR     = 6
+	hdKnobReach = 11
 )
 
 // knob marks a value that a knob turns now: a knob with its notch about
@@ -283,31 +283,21 @@ func (p *hdPen) knob(x, y int, t hdTurn, c, ground Color) {
 	case hdTurnA:
 	}
 	hdSeen("knob", x-rx, y-ry, 2*rx+1, 2*ry+1)
+	m := hdMasks()
 	if p.around != 0 {
-		p.disc(x, y, 90, p.around)
+		p.mark(x, y, &m.ring, p.around)
 	}
-	p.disc(x, y, 68, c)
-	p.stroke(x+1, y-2, x+4, y-6, ground)
+	p.mark(x, y, &m.disc, c)
+	flat := *p // the notch is cut into the disc
+	flat.around = 0
+	flat.mark(x, y, &m.notch, ground)
 	switch t {
 	case hdTurnV:
-		p.triangle(x, y-12, 3, hdUp, c)
-		p.triangle(x, y+13, 3, hdDown, c)
+		p.triangle(x, y-9, 2, hdUp, c)
+		p.triangle(x, y+9, 2, hdDown, c)
 	case hdTurnH:
-		p.triangle(x-12, y, 3, hdLeft, c)
-		p.triangle(x+13, y, 3, hdRight, c)
+		p.triangle(x-9, y, 2, hdLeft, c)
+		p.triangle(x+9, y, 2, hdRight, c)
 	case hdTurnA:
-	}
-}
-
-// disc is a filled circle whose radius squared is rr.
-// TRLC-LINKS: REQ-DSO-408
-func (p *hdPen) disc(x, y, rr int, c Color) {
-	for j := 0; j*j <= rr; j++ {
-		i := 0
-		for (i+1)*(i+1)+j*j <= rr {
-			i++
-		}
-		hline(p.sf, x-i, x+i, y+j, c)
-		hline(p.sf, x-i, x+i, y-j, c)
 	}
 }

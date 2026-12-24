@@ -121,6 +121,12 @@ func (h *hdFill) measure(a *anaState) {
 			t.Chosen = len(t.Rows)
 		}
 	}
+	if t.Chosen > 0 { // a row that came later has fewer than the others
+		if st := a.stats[h.s.meas[t.Chosen-1]]; st != nil {
+			t.Captures = min(t.Captures, uint64(max(st.N(), 0)))
+		}
+	}
+	t.First = min(h.u.First[touchui.Measure], len(t.Rows))
 	remove := touchui.Control{Row: hdRemoveMeas, Kind: touchui.Remove, Label: "Remove"}
 	reset := touchui.Control{Row: "meas.stats", Kind: touchui.Action, Label: "Reset statistics"}
 	if len(t.Rows) == 0 {
@@ -296,29 +302,12 @@ func (h *hdFill) edges(d *hdChan, ch int, id string, base, top float64) *hdEdges
 	if !(top > base) || hdReduced(h.f) {
 		return e
 	}
-	sig := h.f.Codes8(ch)[:h.g.valid]
-	if h.s.cpl[ch] == dsp.CoupleGND {
+	x, shift, ok := h.crossings(ch, base, top)
+	if !ok {
 		return e
 	}
-	// the levels in codes, from volts: the drawn line through the ground
-	shift := 0
-	if h.s.cpl[ch] == dsp.CoupleAC {
-		shift = dsp.DCShift(sig)
-	}
-	inverted := h.s.hasInv && h.s.inv[ch]
-	code := func(val float64) float64 {
-		y := h.level(ch, val)
-		if inverted {
-			y = -y
-		}
-		return y*frameCodesPerDiv(h.f, h.s, ch)/float64(max(h.s.vert[ch].zoom, 1)) + sample.Mid8 - float64(shift)
-	}
-	lo, hi := code(base), code(top)
-	at := func(part float64) float64 { return lo + part*(hi-lo) }
-	x := hdCrossings{sig: sig, up: hi > lo, low: at(hdLowPart), mid: at(hdMiddlePart), high: at(hdHighPart)}
-	near := int(clampF(h.edge(), 0, float64(len(sig)-1)))
+	near := int(clampF(h.edge(), 0, float64(len(x.sig)-1)))
 	var a, b hdPlace2
-	ok := false
 	switch id {
 	case measRise, measFall:
 		a, b, ok = x.edge(near, id == measRise)
@@ -332,6 +321,36 @@ func (h *hdFill) edges(d *hdChan, ch int, id string, base, top float64) *hdEdges
 	a.code, b.code = a.code+float64(shift), b.code+float64(shift)
 	e.a, e.b, e.ok = a, b, ok
 	return e
+}
+
+// crossings are channel ch's samples with the levels its edges are timed at,
+// for a base and a top in volts, and how far its codes are shifted by AC
+// coupling. ok false: it has no edges.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-414
+func (h *hdFill) crossings(ch int, base, top float64) (x hdCrossings, shift int, ok bool) {
+	if !(top > base) || len(h.f.Codes8(ch)) < h.g.valid {
+		return x, 0, false
+	}
+	sig := h.f.Codes8(ch)[:h.g.valid]
+	if h.s.cpl[ch] == dsp.CoupleGND {
+		return x, 0, false
+	}
+	// the levels in codes, from volts: the drawn line through the ground
+	if h.s.cpl[ch] == dsp.CoupleAC {
+		shift = dsp.DCShift(sig)
+	}
+	inverted := h.s.hasInv && h.s.inv[ch]
+	code := func(val float64) float64 {
+		y := h.level(ch, val)
+		if inverted {
+			y = -y
+		}
+		return y*frameCodesPerDiv(h.f, h.s, ch)/float64(max(h.s.vert[ch].zoom, 1)) + sample.Mid8 - float64(shift)
+	}
+	lo, hi := code(base), code(top)
+	at := func(part float64) float64 { return lo + part*(hi-lo) }
+	x = hdCrossings{sig: sig, up: hi > lo, low: at(hdLowPart), mid: at(hdMiddlePart), high: at(hdHighPart)}
+	return x, shift, true
 }
 
 // hdCrossings finds where a channel passes the three levels an edge is timed

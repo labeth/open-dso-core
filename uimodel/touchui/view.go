@@ -171,7 +171,7 @@ type Extra struct {
 	Colour string // a token's name
 	Word   string // a verdict: "Passing", "Failed"; "": none
 	Bad    bool   // the verdict is a failure
-	Values [3]Labelled
+	Values [4]Labelled
 	Note   [2]string // why the verdict is none, and what to do; it stands in the counts' place
 }
 
@@ -314,6 +314,7 @@ type BusList struct {
 	Rows       []BusRow
 	Cells      []BusCell // of all rows, row by row
 	Chosen     int       // the place in Rows, from 1
+	First      int       // the row that a finger moved to the top, from 1; 0: the list follows Chosen
 	Total      int       // packets in the record, shown or not
 	Errors     int       // of Total
 	ErrorsOnly bool
@@ -341,6 +342,7 @@ type MeasureRow struct {
 type MeasureTable struct {
 	Rows     []MeasureRow
 	Chosen   int // the place in Rows, from 1
+	First    int // as BusList has it
 	Captures uint64
 	Actions  []Control // Remove, Reset statistics
 }
@@ -361,6 +363,7 @@ type Spectrum struct {
 	Levels       []float32 // in divisions below the top, evenly over Span
 	Peaks        []Peak
 	Chosen       int    // the peak the marker is on, from 1
+	First        int    // as BusList has it
 	Empty        string // why there is no spectrum
 }
 

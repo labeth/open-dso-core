@@ -39,7 +39,7 @@ func (h *HD) packet(num int) {
 	case same && (num == 1 || num == total):
 		h.say(HDChange, join("Packet ", itoa(num)), choose(num == 1, "is the first", "is the last"))
 	default:
-		h.say(HDChange, join("Packet ", itoa(num)), join("of ", itoa(total)))
+		h.say(HDChange, join("Packet ", itoa(num), " of ", itoa(total)), "")
 	}
 }
 
@@ -113,7 +113,7 @@ func (h *HD) tapPlot(at image.Point) {
 // errorsOnly switches the list between all packets and those with an error.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
 func (h *HD) errorsOnly() {
-	h.u.ErrorsOnly = !h.u.ErrorsOnly
+	h.u.ErrorsOnly, h.u.First[touchui.Bus] = !h.u.ErrorsOnly, 0
 	b := &h.look().Bus
 	note := "All"
 	if h.u.ErrorsOnly {

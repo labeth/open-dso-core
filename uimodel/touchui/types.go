@@ -195,6 +195,8 @@ type Control struct {
 	Knob    Knob
 	Off     string // why it cannot be used now; "": it can
 	Half    bool
+	Typed   bool // a tap on the value opens the keypad
+	Px      int  // its height, 0: DrawerRowH a row
 }
 
 // longName is how many letters the longest of four names beside each other can
@@ -235,6 +237,9 @@ func ControlRects(r image.Rectangle, rows []Control, out []image.Rectangle) []im
 			y, right = y+DrawerRowH, false
 		}
 		h := ct.Height() * DrawerRowH
+		if ct.Px > 0 {
+			h = ct.Px
+		}
 		if ct.Kind == Heading {
 			h = DrawerHeadH
 		}

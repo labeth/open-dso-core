@@ -139,7 +139,7 @@ func TestTouchPageIsTheScreensDrawers(t *testing.T) {
 			}
 		}
 	}
-	if n < 10000 {
+	if n < 9500 {
 		t.Errorf("only %d controls compared", n)
 	}
 }
@@ -166,6 +166,9 @@ func comparePage(t *faults, name string, r *hdRig, page []uimodel.Drawer) (n int
 			t.Fatalf("%s: %s has %d pages of %d", name, d.ID, len(d.Pages), len(def.pages))
 		}
 		for i, pg := range d.Pages {
+			if d.ID == hdDrawSetups { // the screen has the keys of the chosen one, the page those of each
+				continue
+			}
 			want := *r.open(d.ID, i+1)
 			want.Rows = slices.Clone(want.Rows) // the lists open drawers of their own
 			for j := range want.Rows {
@@ -180,12 +183,18 @@ func comparePage(t *faults, name string, r *hdRig, page []uimodel.Drawer) (n int
 				if ct.Kind == touchui.More || ct.Kind == touchui.Heading || ct.Kind == touchui.Text && ct.Label == "" {
 					continue
 				}
+				for d.ID == hdDrawCursors && k < len(pg.Controls) && pg.Controls[k].Row != ct.Row && pg.Controls[k].Off != "" {
+					k++ // of cursors that are off the page has the rows, greyed; the screen leaves them
+				}
 				if k >= len(pg.Controls) {
 					t.Fatalf("%s: %s page %d lacks %s", name, d.ID, i+1, ct.Row)
 				}
 				compareControl(t, fmt.Sprintf("%s: %s %s", name, d.ID, ct.Row), r, ct, slot+1, &pg.Controls[k])
 				k++
 				n++
+			}
+			for d.ID == hdDrawCursors && k < len(pg.Controls) && pg.Controls[k].Off != "" {
+				k++
 			}
 			if k != len(pg.Controls) {
 				t.Errorf("%s: %s page %d has %d controls, the screen %d", name, d.ID, i+1, len(pg.Controls), k)
@@ -206,7 +215,7 @@ func comparePage(t *faults, name string, r *hdRig, page []uimodel.Drawer) (n int
 func compareControl(t *faults, name string, r *hdRig, ct *touchui.Control, slot int, x *uimodel.DrawerControl) {
 	t.Helper()
 	off := ct.Off
-	if ct.Row == hdFocus || ct.Row == hdLock {
+	if hdScreens(ct.Row) {
 		off = hdOnlyScope
 	}
 	if x.Row != ct.Row || x.Slot != slot || x.Off != off {
@@ -226,7 +235,11 @@ func compareControl(t *faults, name string, r *hdRig, ct *touchui.Control, slot 
 			}
 			all = append(all, d.Rows[0].Options...)
 		}
-		if !slices.Equal(all, x.Options) || on != x.On {
+		if ct.Off != "" { // in place of a list that cannot be used the screen says why
+			if len(all) != 0 || d.Rows[0].Label != ct.Off {
+				t.Errorf("%s: the list of a greyed row: %+v", name, d.Rows)
+			}
+		} else if !slices.Equal(all, x.Options) || on != x.On {
 			t.Errorf("%s: list %d of %q, the screen's %d of %q", name, x.On, x.Options, on, all)
 		}
 	case uimodel.DrawerAction, uimodel.DrawerRemove:
@@ -599,7 +612,7 @@ func TestTouchPageWrongCalls(t *testing.T) {
 	was := w.values()
 	rnd := rand.New(rand.NewPCG(2, 14))
 	drawers := append(slices.Sorted(maps.Keys(hdDrawerDefs)), "", "nonsense")
-	rows := append(slices.Sorted(maps.Keys(rowByID)), "", hdFocus, hdLock, hdWhichRef, hdReadChan, "hd.open.trigger", "x")
+	rows := append(slices.Sorted(maps.Keys(rowByID)), "", hdFocus, hdLock, hdSnap, hdWhichRef, hdReadChan, "hd.open.trigger", "x")
 	numbers := []int{0, -1, -1 << 62, 1 << 62, 99}
 	for range 1200 {
 		call := uimodel.DrawerCall{

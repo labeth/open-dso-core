@@ -33,6 +33,7 @@ type hdDrag struct {
 	spread float64 // of a pinch, and spread0 where from counts
 	first  float64
 	from   float64 // the value at start
+	edge   float64 // the edge a cursor was last put on
 	aside  float64 // a second one: a window's fixed edge
 	ch     int
 	moved  bool // at is newer than what was set
@@ -476,8 +477,7 @@ func (h *HD) cursorRule(d *hdDrag, k int) {
 			h.c.setCursorAt(k, h.divs(d, h.c.chOf(ch)))
 			return nil
 		}
-		win := choose(s.state.Zoom, s.zoomed, s.window)
-		h.c.setCursorAt(k, d.from+d.dx()/float64(max(s.frame.Plot.Dx(), 1))*(win[1]-win[0])*s.seconds)
+		h.c.setCursorAt(k, h.snapped(d.from+d.dx()*s.pixelS()))
 		return nil
 	}
 }
@@ -498,21 +498,25 @@ func (h *HD) dividerRule(d *hdDrag) {
 	}
 }
 
-// listRule drags a list: up for the rows below.
+// listRule drags a list: up for the rows below. The chosen row stays chosen,
+// in sight or not; a knob or an arrow brings it back.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
 func (h *HD) listRule(d *hdDrag) {
-	high := touchui.ListRowH(h.scr.state.Workspace, false)
-	if h.scr.state.Workspace == touchui.FFT {
-		high = touchui.PeakRowH
+	s := &h.scr
+	ws := s.state.Workspace
+	high, fits := touchui.PeakRowH, touchui.PeakRows
+	if ws != touchui.FFT {
+		high, fits = touchui.ListRowH(ws, false), touchui.ListFits(&s.frame, ws)
 	}
 	d.nav = true
-	d.begin = func(*hdDrag) {}
+	first := s.first
+	d.begin = func(d *hdDrag) { d.from = float64(first[0]) }
 	d.set = func(d *hdDrag) error {
-		n := int(d.dy()) / high
-		if n != d.n {
-			h.navigate(n - d.n)
-			d.n = n
+		if first[1] <= fits {
+			h.say(HDChange, "The whole list is in sight", "")
+			return nil
 		}
+		h.u.First[ws] = clampInt(int(d.from+math.Round(d.dy()/float64(high))), 1, max(1, first[1]-fits+1))
 		return nil
 	}
 }
@@ -527,7 +531,7 @@ func (h *HD) partRule(d *hdDrag) bool {
 	if !ok {
 		return false
 	}
-	if verb == "page" {
+	if verb == "page" || verb == "pick" { // the names of a list drawer turn its page as well
 		d.nav = true
 		d.begin = func(*hdDrag) {}
 		d.set = func(d *hdDrag) error { // a page a swipe, up for the next

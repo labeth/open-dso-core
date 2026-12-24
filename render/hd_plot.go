@@ -86,8 +86,9 @@ func (d *HD) grid(r image.Rectangle) {
 	dot, cross, axis := d.c(hdGrid), d.c(hdGridCross), d.c(hdAxis)
 	plot := d.fr.Plot
 	col := func(div float64) int { return plot.Min.X + int((div-d.fr.From)*d.fr.DivPx+.5) }
+	low := min(r.Max.Y, plot.Max.Y-hdRulerH) // the ruler's figures have their rows to themselves: a dot is a point there
 	set := func(x, y int, c Color) {
-		if x >= r.Min.X && x < r.Max.X && y >= r.Min.Y && y < r.Max.Y {
+		if x >= r.Min.X && x < r.Max.X && y >= r.Min.Y && y < low {
 			d.sf.SetPixel(x, y, c)
 		}
 	}
@@ -252,9 +253,9 @@ func (d *HD) takeTraces(f *sample.Frame) {
 			t.Cpl = dsp.CoupleDC
 		}
 		if d.v.Run.Stale { // old, and seen to be
-			t.Color = blend(bg, t.Color, 6)
+			t.Color = d.pal.older(t.Color)
 		} else {
-			t.Halo = blend(bg, t.Color, 4)
+			t.Halo = blend(bg, t.Color, d.pal.halo)
 		}
 		d.traces[d.drawn], d.order[d.drawn] = t, ch
 		d.drawn++
@@ -326,7 +327,7 @@ func (d *HD) line(l *touchui.Line, r image.Rectangle) {
 	}
 	ink := hdToken(d.v.Skin, l.Colour)
 	if d.v.Run.Stale || l.ID == touchui.GhostID {
-		ink = blend(d.c(hdPlotBg), ink, 6)
+		ink = d.pal.older(ink)
 	}
 	at := func(x int) float64 { // the place in l.Low of the plot's column x
 		return (w[0] + float64(x)*(w[1]-w[0])/float64(r.Dx()) - l.Window[0]) / span * float64(n)
@@ -394,7 +395,7 @@ type hdRung struct{ n, y int }
 // at the plot's left edge is left free.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (d *HD) rungs(r image.Rectangle, out []hdRung) []hdRung {
-	if d.fr.Ruler > 0 { // a low plot has no room for them: the tags say where 0 is
+	if ws := d.v.State.Workspace; ws == touchui.Bus || ws == touchui.Measure { // a low plot has no room for them: the tags say where 0 is
 		return out
 	}
 	ch := min(max(d.v.Selected, 0), 3)
@@ -429,20 +430,33 @@ const (
 	hdRungW = 65
 )
 
+// hdVolt is the unit of the channels.
+const hdVolt = "V"
+
 // levelRuler numbers the left edge for the selected channel, in whole steps of
-// its scale from its ground and in its scale's unit.
+// its scale from its ground. All have the unit that the largest needs; the
+// uppermost says which.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-411
 func (d *HD) levelRuler(on *hdPen, r image.Rectangle) {
 	var room [hdRungs]hdRung
 	ch := min(max(d.v.Selected, 0), 3)
 	k := &d.v.Channels[ch]
-	for _, g := range d.rungs(r, room[:0]) {
-		m := hdMake(k.Scale.V, 3)
-		v := float64(g.n) * k.Scale.V / pow10(3*floorDiv(m.exp, 3))
+	l, most := d.rungs(r, room[:0]), 0
+	for _, g := range l {
+		most = max(most, g.n, -g.n)
+	}
+	m := hdMake(float64(most)*k.Scale.V, 3)
+	exp := min(max(floorDiv(m.exp, 3), -hdOne), len(hdPrefixes)-1-hdOne)
+	for i, g := range l {
+		v := float64(g.n) * k.Scale.V / pow10(3*exp)
 		if k.Invert {
 			v = -v
 		}
-		on.text(r.Min.X+9, on.middle(hdRulerFace, g.y), hdRungW-9, hdRulerFace, d.chc(hdChAxis, ch), bstr(appendNum(d.buf[:0], v, 3)))
+		b := appendNum(d.buf[:0], v, 3)
+		if i == len(l)-1 {
+			b = append(append(append(b, ' '), hdPrefixes[exp+hdOne]...), hdVolt...)
+		}
+		on.text(r.Min.X+9, on.middle(hdRulerFace, g.y), hdRungW-9, hdRulerFace, d.chc(hdChAxis, ch), bstr(b))
 	}
 }
 
@@ -628,13 +642,6 @@ func (d *HD) marks(on *hdPen) {
 	}
 }
 
-// hdGroundGap is how far apart the grounds' tags stand, hdGroundShift how far
-// one may be moved for it: it stays on its grip.
-const (
-	hdGroundGap   = 28
-	hdGroundShift = 16
-)
-
 // hdGround is the mark of a zero, a channel's or that of maths or a reference:
 // the row it marks and the row it stands in.
 type hdGround struct {
@@ -649,30 +656,6 @@ const (
 	hdNoCh = -1
 	hdTags = 7
 )
-
-// apart orders the grounds from the top down and moves those that would lie on
-// each other gap rows apart, none by more than shift, all within rows from and
-// to.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
-func apart(l []hdGround, gap, shift, from, to int) {
-	for i := range l {
-		for k := i; k > 0 && l[k-1].at > l[k].at; k-- {
-			l[k-1], l[k] = l[k], l[k-1]
-		}
-	}
-	for range 8 {
-		for i := 1; i < len(l); i++ {
-			if o := gap - (l[i].y - l[i-1].y); o > 0 {
-				l[i-1].y -= o / 2
-				l[i].y += o - o/2
-			}
-		}
-		for i := range l {
-			g := &l[i]
-			g.y = min(max(g.y, g.at-shift, from), max(g.at-shift, min(g.at+shift, to)))
-		}
-	}
-}
 
 // zeros lists the marks of the zeros: the channels' that are on and the lines'
 // with a badge.
@@ -709,10 +692,18 @@ func (d *HD) printed() {
 	p := d.fr.Plot
 	l := d.zeros(room[:0])
 	for i := range l {
-		l[i].at = min(max(l[i].at, p.Min.Y+h/2), p.Max.Y-h/2)
-		l[i].y = l[i].at
+		for k := i; k > 0 && l[k-1].at > l[k].at; k-- {
+			l[k-1], l[k] = l[k], l[k-1]
+		}
 	}
-	apart(l, h+1, p.Dy(), p.Min.Y+h/2, p.Max.Y-h/2)
+	var rows [hdTags]int
+	for i := range l {
+		rows[i] = min(max(l[i].at, p.Min.Y+h/2), p.Max.Y-h/2)
+	}
+	touchui.Apart(rows[:len(l)], h+1, p.Min.Y+h/2, p.Max.Y-h/2)
+	for i := range l {
+		l[i].y = rows[i]
+	}
 	for i := range l {
 		word, fill, ink := d.badge(&l[i])
 		fillRect(d.sf, 0, l[i].y-h/2, 18, h, fill)
@@ -720,19 +711,29 @@ func (d *HD) printed() {
 	}
 }
 
+// tagRow is the row in which touchui.GripsOf has the tag of zero g.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func (d *HD) tagRow(g *hdGround) int {
+	for i := range d.grips {
+		o := &d.grips[i]
+		if g.ch == hdNoCh && o.ID == g.line.ID || g.ch != hdNoCh && o.ID == touchui.TargetsGround[g.ch] {
+			return o.Tag
+		}
+	}
+	return min(max(g.at, d.fr.Plot.Min.Y), d.fr.Plot.Max.Y)
+}
+
 // grounds draws the zeros' marks: tags in the gutter left of the plot, each
-// with a tick at its zero. Tags that would lie on each other stand apart, as far
-// as each stays on its grip.
+// with a tick at its zero (guides). Tags that would lie on each other stand
+// apart, where a finger finds them.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
 func (d *HD) grounds() {
 	var room [hdTags]hdGround
 	p, f := d.fr.Plot, d.field()
 	tags := d.zeros(room[:0])
-	for i := range tags { // where touchui.GripsOf has the grip
-		tags[i].at = min(max(tags[i].at, p.Min.Y), p.Max.Y)
-		tags[i].y = tags[i].at
+	for i := range tags {
+		tags[i].y = d.tagRow(&tags[i])
 	}
-	apart(tags, hdGroundGap, hdGroundShift, p.Min.Y+13, p.Max.Y-14)
 	draw := func(t *hdGround) {
 		word, c, ink := d.badge(t)
 		d.tag(p.Min.X-1, t.y, hdRight, 19, 27, c)
@@ -849,12 +850,64 @@ func (d *HD) dragged(on *hdPen) {
 			y = at.Y - up/2
 		}
 		s := d.setting(&g.Value, w, &l)
+		if g.ID == touchui.GripLevel || at.X <= p.Min.X {
+			x, y = d.clear(x, at.Y, d.valueWidth(&l, s), out)
+		}
 		if x+d.valueWidth(&l, s) > p.Max.X-4 {
 			x = at.X - out/2 - d.valueWidth(&l, s)
 		}
 		on.value(max(x, p.Min.X+4), y, w, &l, s)
 		return
 	}
+}
+
+// clear is where a value w pixels wide stands about row at beside the mark that a
+// finger moves: below the row, or above it, or farther from the plot's edge, the
+// first of these places that no trace runs through, else the emptiest.
+// TRLC-LINKS: REQ-DSO-405, REQ-DSO-411
+func (d *HD) clear(x, at, w, step int) (left, base int) {
+	const down, up, tall = 24, 12, 15
+	p := d.fr.Plot
+	if x > (p.Min.X+p.Max.X)/2 {
+		step = -step
+	}
+	least := math.MaxInt
+	for i := range 3 {
+		for _, y := range [2]int{at + down, at - up} {
+			if y > p.Max.Y-hdRulerH-6 || y-tall < p.Min.Y {
+				continue
+			}
+			if n := d.crossed(image.Rect(x+i*step-3, y-tall-1, x+i*step+w+3, y+4)); n < least {
+				least, left, base = n, x+i*step, y
+			}
+			if least == 0 {
+				return left, base
+			}
+		}
+	}
+	if least == math.MaxInt {
+		return x, min(max(at+down, p.Min.Y+tall), p.Max.Y-hdRulerH-6)
+	}
+	return left, base
+}
+
+// crossed is in how many columns of r a trace runs.
+// TRLC-LINKS: REQ-DSO-411
+func (d *HD) crossed(r image.Rectangle) (n int) {
+	f := d.field()
+	r = r.Intersect(f)
+	for i := range d.traces[:d.drawn] {
+		l := &d.tracer.lanes[i]
+		if !d.looked || l.y1 < l.y0 {
+			continue
+		}
+		for x := r.Min.X; x < min(r.Max.X, f.Min.X+len(l.top)); x++ {
+			if top, bot := f.Min.Y+int(l.top[x-f.Min.X]), f.Min.Y+int(l.bot[x-f.Min.X]); top < r.Max.Y && bot >= r.Min.Y {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // hdNoWay is no direction.

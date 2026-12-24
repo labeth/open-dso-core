@@ -335,7 +335,7 @@ func TestHDHowNoticesEnd(t *testing.T) {
 	if r.v.Notice.Line2 != "Not saved" {
 		t.Errorf("a failed save says %q", r.says())
 	}
-	r.tap(touchui.TargetNotice) // it offers nothing: read, it goes
+	r.tap(touchui.TargetNotice) // a failure that offers nothing: read, it goes
 	none("a failed save that was tapped", true)
 	if saves.saves != n+1 {
 		t.Error("the tap that took the notice away saved")

@@ -193,18 +193,18 @@ const hdNameRoom = 26
 func (d *HD) narrowCell(ch int, r image.Rectangle) {
 	k, x, y := &d.v.Channels[ch], r.Min.X, r.Min.Y
 	ground := d.channelHead(ch, image.Rect(x, y, r.Max.X-1, y+38))
-	if ch == d.v.Selected {
-		d.knobOf(k.Scale.ID, r.Max.X-38, y+21, ground)
+	if ch == d.v.Selected { // where it is in a wide cell
+		d.knobOf(k.Scale.ID, x+hdDockNumber, y+52, ground)
 	}
 	d.opens(ch, r.Max.X-9, y+9)
-	const right, word = 7, 10
+	const right, name = 7, 48
 	first := &k.Readings[0]
-	room := r.Dx() - right - word - 58
+	room := r.Dx() - right - hdDockScale - name
 	switch {
-	case k.Clipped:
-		d.oneLine(x+word, y+hdDockRow2-5, 56, hdSans10B, d.c(hdErrText), k.Alarm())
+	case k.Alarm() != "":
+		d.oneLine(x+hdDockScale, y+hdDockRow2-6, name, hdSans10B, d.c(hdErrText), k.Alarm())
 	case first.ID != "":
-		d.text(x+word, y+hdDockRow2-1, 54, hdSans10, d.c(hdDim), hdShortName(first.ID))
+		d.oneLine(x+hdDockScale, y+hdDockRow2-6, name, hdSans10, d.c(hdDim), hdShortName(first.ID))
 	}
 	if first.ID != "" {
 		l := d.look(hdNum18, d.inkOf(first))
@@ -267,8 +267,12 @@ const hdBusColumn = 96
 func (d *HD) extraCell(r image.Rectangle) {
 	e := &d.v.Extra
 	x, right := r.Min.X+12, r.Max.X-10
+	if e.ID == "cursors" {
+		d.cursorsCell(x, right, r.Min.Y)
+		return
+	}
 	at := x
-	if e.Badge != "" && e.ID != "cursors" { // the flags on the plot have the cursors' letters
+	if e.Badge != "" {
 		ink := d.c(hdBadgeInk)
 		if ch, ok := hdChannelToken(e.Colour); ok {
 			ink = d.chc(hdChInk, ch)
@@ -301,6 +305,37 @@ func (d *HD) extraCell(r image.Rectangle) {
 		d.extraTitle(at, r.Min.Y, top)
 	}
 	d.extraFirst(x, r.Min.Y+hdDockRow2, below)
+}
+
+// cursorsCell draws the cursors' cell: where A and B stand, each with its letter,
+// and below them how far B is from A.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-410
+func (d *HD) cursorsCell(x, right, y int) {
+	v := d.v.Extra.Values
+	const letter = 13 // a letter's column
+	half := (right - x) / 2
+	for k := range 2 {
+		at := x + k*half
+		d.text(at, y+hdDockNumber+6, letter, hdSans12B, d.c(hdFg), v[2+k].Label)
+		l := d.look(hdNum12, d.inkOf(&v[2+k].Value))
+		room := half - letter - 4
+		d.value(at+letter+2, y+hdDockNumber+6, room, &l, d.reading(&v[2+k].Value, room, &l))
+	}
+	base := y + hdDockRow2
+	at := d.text(x, base, right-x, hdSans12B, d.c(hdFg), "Δ") + 4
+	const rate = 68 // what the frequency takes
+	end := right
+	if v[1].Value.ID != "" {
+		l := d.look(hdNum12, d.inkOf(&v[1].Value))
+		d.valueRight(right, base, rate, &l, d.reading(&v[1].Value, rate, &l))
+		end -= rate + 4
+	}
+	face := hdNum18 // or the largest that has room for any three figures: the size is the cell's, not the reading's
+	for face > hdNum12 && d.width(face, "−8.88")+d.width(hdSans10, "MHz")+4 > end-at {
+		face--
+	}
+	l := d.look(face, d.inkOf(&v[0].Value))
+	d.value(at, base, end-at, &l, d.reading(&v[0].Value, end-at, &l))
 }
 
 // extraTitle draws the extra cell's title up to column right, and the mark of
@@ -402,7 +437,11 @@ func (d *HD) verdict(r image.Rectangle, at int) {
 	x, right := r.Min.X+12, r.Max.X-10
 	if e.Note[0] != "" { // no verdict: why stands where the counts would
 		d.text(at, r.Min.Y+hdDockNumber+6, right-at, hdSans12B, d.c(hdFg), e.Word)
-		d.text(x, r.Min.Y+45, right-x, hdSans10B, d.c(hdErrText), e.Note[0])
+		ink := d.c(hdErrText)
+		if e.Values[0].Value.ID == "" { // there is no test: that is no fault
+			ink = d.c(hdDim)
+		}
+		d.text(x, r.Min.Y+45, right-x, hdSans10B, ink, e.Note[0])
 		d.text(x, r.Min.Y+62, right-x, hdSans10, d.c(hdDim), e.Note[1])
 		return
 	}

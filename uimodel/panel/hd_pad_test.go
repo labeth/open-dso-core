@@ -220,7 +220,8 @@ func TestHDUndoListScrolls(t *testing.T) {
 	}
 }
 
-// A list opens on the page of the one that is chosen.
+// A list opens on the page of the one that is chosen, but that of the protocols
+// where the common ones are: they are never more than a tap away.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-410
 func TestHDAListOpensAtTheChosen(t *testing.T) {
 	r := newHDHand(t)
@@ -235,9 +236,24 @@ func TestHDAListOpensAtTheChosen(t *testing.T) {
 		r.open(hdDrawBus, 1)
 		r.tap(touchui.TargetsRow[r.row(hdRowProto)])
 		i := slices.Index(names, name)
-		if d := &r.draw().Drawer; i < 0 || d.ID != hdRowProto || d.Page != i/hdListLen+1 || d.Rows[0].On != i%hdListLen+1 {
+		on := 0
+		if i < hdListLen {
+			on = i + 1
+		}
+		if d := &r.draw().Drawer; i < 0 || d.ID != hdRowProto || d.Page != 1 || d.Rows[0].On != on {
 			t.Errorf("%s, place %d: %s page %d, %d of it chosen", name, i, d.ID, d.Page, d.Rows[0].On)
 		}
+	}
+	for _, want := range []string{"Off", "Auto", "UART", "I²C", "SPI", "CAN", "LIN"} {
+		if !slices.Contains(names[:hdListLen], want) {
+			t.Errorf("%s is not on the first page: %v", want, names[:hdListLen])
+		}
+	}
+	set(t, r.c, "trig.type", "Video")
+	r.open(hdDrawTrigger, 1)
+	r.tap(touchui.TargetsRow[r.row("trig.type")])
+	if d := &r.draw().Drawer; d.ID != "trig.type" || d.Rows[0].On == 0 || d.Rows[0].Options[d.Rows[0].On-1] != "Video" {
+		t.Errorf("the types open at page %d, choice %d", d.Page, d.Rows[0].On)
 	}
 }
 

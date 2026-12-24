@@ -14,7 +14,6 @@ import (
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/uimodel/gesture"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
-	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // hdPicks is how many buttons a control may have.
@@ -48,9 +47,11 @@ type hdScreen struct {
 	ground   [maxChans]float64
 	invert   [maxChans]bool
 	selected int
+	first    [2]int // the first row in sight of the list among all there are, from 1, and how many there are
 	act      string // what a tap on the notice runs
 	notice   bool   // one stands
 	rowAt    []hdListPlace
+	edge     hdEdgeAt
 	peaks    []float64 // the frequencies of the spectrum's peaks
 	steps    uint64    // which list of steps it shows
 
@@ -83,7 +84,7 @@ func (s *hdScreen) fill(h *HD, v *touchui.View) {
 		}
 	}
 	s.at, s.window, s.zoomed, s.selected, s.act = v.Trigger.At, v.Window, v.Zoomed, v.Selected, v.Notice.Act
-	s.notice = v.Notice.ID != ""
+	s.notice, s.edge = v.Notice.ID != "", h.draw.cache.snap
 	for ch := range v.Channels {
 		c := &v.Channels[ch]
 		s.scale[ch], s.ground[ch], s.invert[ch] = c.Scale.V, c.Ground, c.Invert
@@ -106,16 +107,21 @@ func (s *hdScreen) fill(h *HD, v *touchui.View) {
 	if v.State.Workspace == touchui.Bus && v.Time.Zoomed.ID != "" {
 		s.isNear, s.near, s.pan = true, h.draw.cache.nearStep, h.draw.cache.nearPan
 	}
-	s.list(v)
+	s.list(v, &h.draw.cache.bus)
 	s.peakRows(v)
 }
 
 // list notes which row of a list stands where.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
-func (s *hdScreen) list(v *touchui.View) {
+func (s *hdScreen) list(v *touchui.View, bus *hdBusRows) {
+	s.first = [2]int{}
 	l := s.frame.List
 	if l.Empty() {
 		return
+	}
+	s.first = [2]int{touchui.ListFirst(&s.frame, v), len(v.Measure.Rows)}
+	if v.State.Workspace == touchui.Bus && s.first[0] > 0 {
+		s.first = [2]int{s.first[0] + bus.off, bus.listed}
 	}
 	mid := (l.Min.X + l.Max.X) / 2
 	last := 0
@@ -239,7 +245,8 @@ func (h *HD) pressed(id string) (p hdPress, ok bool) {
 // TRLC-LINKS: REQ-DSO-406
 func (h *HD) Lit() string {
 	for i := range h.presses {
-		if id := h.presses[i].id; id != "" && h.scr.area(id) == gesture.Button {
+		id := h.presses[i].id
+		if verb, _, _, ok := hdPart(id); id != "" && (h.scr.area(id) == gesture.Button || ok && verb == "pick") {
 			return id
 		}
 	}
@@ -426,10 +433,14 @@ func (h *HD) tapNotice() {
 		h.offered(act)
 		return
 	}
+	report := h.u.notice.kind == HDChange || h.u.notice.kind == HDSource || h.u.notice.kind == HDSaved
 	h.u.notice = hdNotice{}
 	h.c.mu.Lock()
 	h.c.ui.notice = ""
 	h.c.mu.Unlock()
+	if report && !h.scr.state.Focus { // it asks nothing: the tap is for the cell that it covers
+		h.toggle(hdDrawAcquire)
+	}
 }
 
 // tapDock runs a cell of the dock.
@@ -572,7 +583,17 @@ func (h *HD) reading(ch, p int, on bool) {
 	mask := 0
 	h.with(func(f *hdFill) { mask = r.get(f.s) })
 	mask = choose(on, mask|1<<ch, mask&^(1<<ch))
-	h.change(hdChange{name: hdMeasStep(ch, p), row: r, part: ch, run: func() error { return r.set(h.c, mask) }})
+	was, now := [2]int{}, [2]int{}
+	h.with(func(f *hdFill) { was = f.places(ch) })
+	if !h.change(hdChange{name: hdMeasStep(ch, p), row: r, part: ch, run: func() error { return r.set(h.c, mask) }}) || !on {
+		return
+	}
+	h.with(func(f *hdFill) { now = f.places(ch) })
+	for _, q := range was { // the cell has two places: what this one takes is said
+		if q != now[0] && q != now[1] {
+			h.say(HDChange, hdMeasStep(ch, p), join("In place of ", hdMeasName(q)))
+		}
+	}
 }
 
 // hold runs what a long press is for; a button without a meaning for it takes
@@ -626,7 +647,7 @@ func (h *HD) place(ch, p int) {
 	was := [2]int{}
 	h.with(func(f *hdFill) { was = f.places(ch) })
 	h.change(hdChange{
-		name: join("CH", hdBadges[ch], " first reading"), from: hdMeasName(was[0]), to: hdMeasName(p),
+		name: join("CH", hdBadges[ch], " first reading"), from: hdMeasName(was[0]), to: hdMeasName(p), same: "Is the first already",
 		run: func() error {
 			if was[0] != p {
 				h.u.Places[ch] = [2]int{p + 1, was[0] + 1}
@@ -716,7 +737,7 @@ func (h *HD) tapRow(verb string, n, k int, p *hdPress) {
 	case touchui.Link:
 		h.follow(ct.Row)
 	case touchui.More:
-		h.turnPage(1)
+		h.turnPage(choose(verb == "less", -1, 1))
 	case touchui.Gauge, touchui.Text, touchui.Heading: // no target
 	}
 }
@@ -731,8 +752,8 @@ func (h *HD) tapStepper(verb string, ct *touchui.Control) {
 	case "more":
 		h.stepShown(rowByID[ct.Row], 1)
 	default:
-		if r := rowByID[ct.Row]; r.kind == wsview.Number && r.lim != nil {
-			h.openPad(r, ct)
+		if ct.Typed {
+			h.openPad(rowByID[ct.Row], ct)
 			return
 		}
 		h.give(ct.Row, ct.Label)
@@ -767,6 +788,9 @@ func (h *HD) choice(ct *touchui.Control, k int) {
 	case hdReadChan:
 		h.u.Drawer = hdReadDrawers[k]
 		return
+	case hdWhichSetup:
+		h.u.Slot = (h.look().Drawer.Page-1)*hdSetupsPage + k + 1
+		return
 	case hdRowEdge:
 		h.edge(k, ct.Label == "Source")
 		return
@@ -795,10 +819,17 @@ func (h *HD) switched(ct *touchui.Control) {
 	case hdLock:
 		h.lock(!h.u.Locked)
 		return
+	case hdSnap:
+		h.setSnap(h.u.NoSnap)
+		return
 	}
 	r := rowByID[ct.Row]
 	if r.meas > 0 {
 		h.reading(hdInt(h.u.Drawer[len(h.u.Drawer)-1:])-1, r.meas-1, ct.On == 0)
+		return
+	}
+	if r.id == hdRowZoom {
+		h.zoomPush()
 		return
 	}
 	h.setRow(r, 1-ct.On)
@@ -824,10 +855,15 @@ func (h *HD) follow(row string) {
 	}
 }
 
-// turnPage goes n pages on in the drawer, round its end.
+// turnPage goes n pages on in the drawer: with two pages round the end, with
+// more it stops there.
 // TRLC-LINKS: REQ-DSO-401
 func (h *HD) turnPage(n int) {
 	pages := max(h.look().Drawer.Pages, 1)
+	if to := h.v.Drawer.Page + n; pages > 2 && (to < 1 || to > pages) {
+		h.refuse(choose(n < 0, "This is the first page", "This is the last page"), "")
+		return
+	}
 	h.u.Page = (h.v.Drawer.Page-1+n+pages)%pages + 1
 	h.u.Adjust = ""
 }
@@ -838,6 +874,10 @@ func (h *HD) setRow(r *row, v int) {
 	c := h.c
 	if r.id == hdRowProto && v == framecalc.ProtoAuto {
 		h.detect()
+		return
+	}
+	if r.id == hdRowLog {
+		h.setLog(r, v)
 		return
 	}
 	h.change(hdChange{name: hdRowName(r.id), row: r, run: func() error { return r.set(c, v) }})
@@ -918,6 +958,12 @@ func (h *HD) stepRow(r *row, n int) {
 // stepOnce moves row r by n of its steps, up is a greater value.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-408
 func (h *HD) stepOnce(r *row, n int) error {
+	if r.id == hdRowZoomPos { // a part of what is seen, so that a turn skips nothing
+		return h.c.setZoomOff(h.zoomAt() + float64(n)*hdPanPart*h.shownPart())
+	}
+	if r.id == rowCursA || r.id == rowCursB {
+		return h.cursorBy(r, n)
+	}
 	if r.stepN != nil {
 		return r.stepN(h.c, n)
 	}
@@ -925,7 +971,8 @@ func (h *HD) stepOnce(r *row, n int) error {
 	h.with(func(f *hdFill) {
 		o := f.opts(r, false)
 		if len(o.vals) > 0 {
-			val, ok = o.vals[clampInt(slices.Index(o.vals, f.choiceOf(r))+n, 0, len(o.vals)-1)], true
+			i := clampInt(slices.Index(o.vals, f.choiceOf(r))+n, 0, len(o.vals)-1)
+			val, ok = o.vals[skipsAuto(r, o.vals, i, n)], true
 		}
 	})
 	if !ok {
@@ -934,11 +981,19 @@ func (h *HD) stepOnce(r *row, n int) error {
 	return r.set(h.c, val)
 }
 
+// hdPanPart is a detent of the horizontal position in a Zoom, as a part of the
+// window.
+const hdPanPart = .1
+
 // ---- actions ----
 
 // act runs button k of an Action or Remove row.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-407, REQ-DSO-412
 func (h *HD) act(row string, k int) {
+	if row == hdSpanKeys {
+		h.spanKey(k)
+		return
+	}
 	r := rowByID[row]
 	var a act
 	h.with(func(f *hdFill) {
@@ -968,8 +1023,10 @@ func (h *HD) act(row string, k int) {
 		h.zoomPush()
 	case "bus.auto_detect/detect":
 		h.detect()
+	case "sys.default/default":
+		h.defaultSetup(func() error { return a.run(c) })
 	case hdRowBuild + "/build":
-		h.begin("Build mask", "The run key counts captures", true, h.building, func() error {
+		h.begin("Build mask", "It learns from new captures", true, h.building, func() error {
 			mode := max(c.eng.Snapshot().MaskMode, 1)
 			c.mu.Lock()
 			c.maskAutoTest, c.maskAutoMode = true, mode // what is built is tested, as it was before
@@ -995,6 +1052,15 @@ func (h *HD) act(row string, k int) {
 	default:
 		h.change(h.actChange(r, a))
 	}
+}
+
+// defaultSetup is the setup of a new scope, with its readings; one step.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-401, REQ-DSO-407
+func (h *HD) defaultSetup(run func() error) {
+	h.change(hdChange{name: "Default setup", run: func() error {
+		h.u.Places = [maxChans][2]int{}
+		return run()
+	}})
 }
 
 // actChange is an action that sets something.
@@ -1028,7 +1094,7 @@ func (h *HD) detect() {
 func (h *HD) setup(n int, what string) {
 	name := join("Setup ", itoa(n))
 	if what == "recall" {
-		h.change(hdChange{name: name, from: "Settings before", to: "Recalled", run: func() error { return h.c.recallSlot(n) }})
+		h.change(hdChange{name: name, from: "", to: "Recalled", run: func() error { return h.c.recallSlot(n) }})
 		return
 	}
 	h.c.mu.Lock()
@@ -1065,8 +1131,8 @@ var hdNames = map[string]string{
 	hdRowLevel: "Trigger level", hdRowTrigPos: "Delay", hdRowZoomPos: "Zoom window", hdRowZoom: "Zoom",
 	hdRowMath: "Math", hdRowMask: "Mask test", hdRowTol: "Mask tolerance", hdRowBuild: "Build mask", hdRowView: "View",
 	"time.roll": "Roll", "trig.force": "Force trigger", "trig.pulse_level": "Pulse level", "trig.pulse_when": "Pulse condition",
-	"trig.pulse_min": "Shortest pulse", "trig.pulse_max": "Longest pulse", "trig.slope_when": "Slope condition",
-	"trig.slope_min": "Shortest slope", "trig.slope_max": "Longest slope", "trig.slope_low": "Slope from", "trig.slope_high": "Slope to",
+	"trig.pulse_min": "Pulse limit", "trig.pulse_max": "Upper pulse limit", "trig.slope_when": "Slope condition",
+	"trig.slope_min": "Slope limit", "trig.slope_max": "Upper slope limit", "trig.slope_low": "Slope from", "trig.slope_high": "Slope to",
 	"trig.video_std": "Video standard", "trig.video_line": "Video line", "trig.video_sync": "Video sync",
 	"acq.mode": "Acquire mode", "acq.sr_channel": "Super-res. channel", "acq.sr_grid": "Super-res. grid", "acq.sr_stop": "Super-res. stops on",
 	"acq.sr_target": "Super-res. target", "acq.sr_show": "Super-res. shows", "acq.sr_restart": "Super-resolution stack",

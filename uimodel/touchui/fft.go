@@ -122,8 +122,8 @@ const (
 	DrawerFFT   = "fft"
 	PeakSlots   = 4 // drawer rows
 	PeakHeadH   = 24
-	PeakRowH    = 32
-	PeakRows    = 6
+	PeakRowH    = 48
+	PeakRows    = 4
 	peakTableH  = PeakSlots * DrawerRowH
 	peakInsetPx = 4 // the drawer's edge
 )
@@ -138,11 +138,15 @@ func PeakTable(f *Frame, v *View) image.Rectangle {
 	return image.Rect(f.Drawer.Min.X+peakInsetPx, top, f.Drawer.Max.X, top+peakTableH)
 }
 
-// PeakFirst is the place in Spectrum.Peaks of the table's first row: the chosen
-// peak is always in sight.
+// PeakFirst is the place in Spectrum.Peaks of the table's first row: where a
+// finger moved it, else so that the chosen peak is in sight.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func PeakFirst(s *Spectrum) int {
-	return min(max(s.Chosen-1-PeakRows/2, 0), max(len(s.Peaks)-PeakRows, 0))
+	at := s.Chosen - 1 - PeakRows/2
+	if s.First > 0 {
+		at = s.First - 1
+	}
+	return min(max(at, 0), max(len(s.Peaks)-PeakRows, 0))
 }
 
 // PeakAt is the peak a finger is on in the table, from 1; 0 none.

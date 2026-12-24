@@ -30,8 +30,11 @@ const cutRows = 7
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
 type Grip struct {
 	ID string
-	At image.Point     // what it marks: the ground's row, the trigger's column
-	R  image.Rectangle // its target
+	At image.Point // what it marks: the ground's row, the trigger's column
+	// Tag is the row that a ground's tag stands in: beside At where another's
+	// would lie on it.
+	Tag int
+	R   image.Rectangle // its target
 }
 
 // Seen is the part of the ten time divisions that the plot shows, from and to:
@@ -110,6 +113,7 @@ func GripsOf(f *Frame, v *View, out []Grip) []Grip {
 	}
 	low := p.Max.Y - rulerH // flags stand above the ruler, wherever it is
 	if s.Workspace != FFT {
+		zeros := len(out)
 		for i := range v.Channels {
 			ch := i // the selected first, the others in order
 			switch sel := min(max(v.Selected, 0), len(v.Channels)-1); {
@@ -127,6 +131,7 @@ func GripsOf(f *Frame, v *View, out []Grip) []Grip {
 				out = append(out, gripAt(l.ID, image.Pt(0, f.LevelY(l.Ground)), image.Rect(0, p.Min.Y, gripPx, p.Max.Y)))
 			}
 		}
+		spreadTags(out[zeros:], p)
 		if y, ok := v.levelRow(f); ok {
 			out = append(out, gripAt(GripLevel, image.Pt(p.Max.X, y), image.Rect(p.Max.X-gripPx, p.Min.Y, p.Max.X, p.Max.Y)))
 		}
@@ -160,9 +165,83 @@ func GripsOf(f *Frame, v *View, out []Grip) []Grip {
 	}
 	if !f.List.Empty() { // the pill in the middle of the list's header
 		x := (f.List.Min.X + f.List.Max.X) / 2
-		out = append(out, Grip{GripDivider, image.Pt(x, f.List.Min.Y), image.Rect(x-100, f.List.Min.Y, x+100, f.List.Min.Y+48)})
+		out = append(out, Grip{ID: GripDivider, At: image.Pt(x, f.List.Min.Y), R: image.Rect(x-100, f.List.Min.Y, x+100, f.List.Min.Y+48)})
 	}
 	return out
+}
+
+// The tags of the grounds: how far apart they stand, and how near to the plot's
+// ends. Seven there may be: the channels', maths' and two references'.
+const (
+	tagGap  = 28
+	tagEnd  = 13
+	mostTag = 7
+)
+
+// spreadTags moves the tags of grounds that lie at one place, or nearly, apart:
+// each can be read, and hit. The first from the top stays the first.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func spreadTags(g []Grip, p image.Rectangle) {
+	g = g[:min(len(g), mostTag)]
+	var order, rows [mostTag]int
+	for i := range g {
+		k := i
+		for ; k > 0; k-- { // of two at one place the lower number is above
+			if o := &g[order[k-1]]; o.At.Y < g[i].At.Y || o.At.Y == g[i].At.Y && o.ID < g[i].ID {
+				break
+			}
+			order[k] = order[k-1]
+		}
+		order[k] = i
+	}
+	for i := range g {
+		rows[i] = g[order[i]].At.Y
+	}
+	Apart(rows[:len(g)], tagGap, p.Min.Y+tagEnd, p.Max.Y-tagEnd-1)
+	room := image.Rect(0, p.Min.Y, gripPx, p.Max.Y)
+	for i := range g {
+		o := &g[order[i]]
+		o.Tag = rows[i]
+		o.R = gripAt(o.ID, image.Pt(0, o.Tag), room).R
+	}
+}
+
+// Apart moves rows, which go down, so that each is gap below the one before and
+// all are within from and to, as little as that takes: what stands together moves
+// both ways alike. Where they have no room so they stand as far apart as they can.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func Apart(rows []int, gap, from, to int) {
+	n := len(rows)
+	if n == 0 {
+		return
+	}
+	if n > 1 {
+		gap = min(gap, max(to-from, 0)/(n-1))
+	}
+	// Without the gaps the rows must not go up: rows that would are one group, at
+	// their mean.
+	type group struct{ sum, n int }
+	var room [mostTag]group
+	l := room[:0]
+	for i, y := range rows {
+		l = append(l, group{y - i*gap, 1})
+		for k := len(l) - 1; k > 0 && l[k-1].sum*l[k].n > l[k].sum*l[k-1].n; k-- {
+			l[k-1].sum += l[k].sum
+			l[k-1].n += l[k].n
+			l = l[:k]
+		}
+	}
+	i := 0
+	for _, g := range l {
+		at := int(math.Floor(float64(g.sum)/float64(g.n) + .5))
+		for range g.n {
+			rows[i] = at + i*gap
+			i++
+		}
+	}
+	for i := range rows {
+		rows[i] = min(max(rows[i], from+i*gap), to-(n-1-i)*gap)
+	}
 }
 
 // levelRow is the row of the trigger's level; false when it has none.
@@ -190,7 +269,7 @@ func gripAt(id string, at image.Point, room image.Rectangle) Grip {
 	at.Y = min(max(at.Y, room.Min.Y), room.Max.Y)
 	x := max(min(at.X-gripPx/2, room.Max.X-gripPx), room.Min.X)
 	y := max(min(at.Y-gripPx/2, room.Max.Y-gripPx), room.Min.Y)
-	return Grip{id, at, image.Rect(x, y, x+gripPx, y+gripPx)}
+	return Grip{ID: id, At: at, R: image.Rect(x, y, x+gripPx, y+gripPx)}
 }
 
 // CutMark is where the mark "2 div hidden" stands among the grips of the

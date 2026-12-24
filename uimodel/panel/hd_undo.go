@@ -454,7 +454,7 @@ func (h *HD) change(x hdChange) bool {
 	case said != "":
 		h.say(HDRefusal, hdReason(said), "")
 	case x.step:
-		h.ends(x.name, from[0])
+		h.ends(&x, from[0])
 	case from[0] != "":
 		h.say(HDChange, x.name, join("stays ", from[0]))
 	default:
@@ -465,8 +465,12 @@ func (h *HD) change(x hdChange) bool {
 
 // ends says that a value cannot go farther.
 // TRLC-LINKS: REQ-DSO-417
-func (h *HD) ends(name, at string) {
+func (h *HD) ends(x *hdChange, at string) {
+	name := x.name
 	a, b := join(name, " stops at ", at), "The range ends there"
+	if x.row != nil && x.row.id == hdRowTrigPos { // five divisions, however long the record is
+		b = "Zoom or a longer time/div"
+	}
 	if utf8.RuneCountInString(a) > hdNoticeChars {
 		a, b = name, join("The range ends at ", at)
 	}

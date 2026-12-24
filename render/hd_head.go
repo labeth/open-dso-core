@@ -53,23 +53,51 @@ func (d *HD) tab(i int) {
 		d.cutBox(r.Min.X, r.Min.Y, r.Dx(), r.Dy()-1, 9, d.c(hdChosen))
 		ink = d.c(hdChosenInk)
 		if !d.v.State.Drawer {
-			d.triangle(r.Min.X+54, 17, 4, hdLeft, ink)
+			d.triangle(r.Max.X-10, 17, 4, hdLeft, ink)
 		}
 	}
-	d.icon(hdTabIcons[i], r.Min.X+21, 7, ink)
+	d.icon(hdTabIcons[i], r.Min.X+(r.Dx()-hdIconW)/2, 7, ink)
 	d.mid(r.Min.X+r.Dx()/2, hdLine2, r.Dx()-4, hdSans10, ink, hdTabWords[i])
 }
 
 // hdRunWords are the run states' words.
 var hdRunWords = [...]string{touchui.Stopped: "Stopped", touchui.Running: "Running", touchui.Waiting: "Waiting", touchui.Busy: "Busy"}
 
+// runLook is the run cell's ground and its inks, of the word and of what is less.
+// A scope that measures looks as everything else does. One that has stopped, and
+// one that waits, is seen from across the room: the cell is filled.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func (d *HD) runLook() (fill, ink, dim Color) {
+	switch d.runState() {
+	case touchui.Stopped:
+		return d.c(hdFg), d.c(hdHead), d.c(hdHead)
+	case touchui.Waiting:
+		return d.c(hdTrig), d.c(hdBadgeInk), d.c(hdBadgeInk)
+	case touchui.Running, touchui.Busy:
+	}
+	return d.c(hdHead), d.c(hdFg), d.c(hdDim)
+}
+
+// runGround fills the run cell r.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
+func (d *HD) runGround(r image.Rectangle) {
+	if s := d.runState(); s == touchui.Stopped || s == touchui.Waiting {
+		fill, _, _ := d.runLook()
+		r.Min.X, r.Max.Y = r.Min.X+1, r.Max.Y-1
+		d.rect(r, fill)
+		hdSeen("run.fill", r.Min.X, r.Min.Y, r.Dx(), r.Dy())
+	}
+}
+
 // runCell says in a mark and in words what the acquisition does.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (d *HD) runCell(r image.Rectangle) {
 	x, w := r.Min.X, r.Dx()
+	_, ink, dim := d.runLook()
+	d.runGround(r)
 	d.runMark(x+20, 16)
-	d.text(x+36, hdLine1, w-38, hdSans12B, d.c(hdFg), d.runWord())
-	d.text(x+10, hdLine2, w-12, hdSans10, d.c(hdDim), d.v.Run.Note)
+	d.text(x+36, hdLine1, w-38, hdSans12B, ink, d.runWord())
+	d.text(x+10, hdLine2, w-12, hdSans10, dim, d.v.Run.Note)
 	if m := &d.v.Mask; d.v.Run.State == touchui.Busy && m.Phase == touchui.MaskBuilding && m.Of > 0 { // how far it is
 		fillRect(d.sf, x+1, r.Max.Y-4, w-1, 3, d.c(hdCtrl))
 		fillRect(d.sf, x+1, r.Max.Y-4, (w-1)*min(max(m.Built, 0), m.Of)/m.Of, 3, d.c(hdFg))
@@ -89,17 +117,18 @@ func (d *HD) runWord() string {
 // TRLC-LINKS: REQ-DSO-403
 func (d *HD) runState() touchui.RunState { return min(d.v.Run.State, touchui.Busy) }
 
-// runMark is the run state's mark about (x, y), in a neutral colour.
+// runMark is the run state's mark about (x, y), in the colour of its word.
 // TRLC-LINKS: REQ-DSO-401
 func (d *HD) runMark(x, y int) {
+	_, ink, _ := d.runLook()
 	switch d.runState() {
 	case touchui.Running:
-		d.triangle(x+1, y, 9, hdRight, d.c(hdFg))
+		d.triangle(x+1, y, 9, hdRight, ink)
 	case touchui.Stopped:
-		fillRect(d.sf, x-7, y-7, 14, 14, d.c(hdDim))
+		fillRect(d.sf, x-7, y-7, 14, 14, ink)
 	case touchui.Waiting:
 		for i := range 3 {
-			fillRect(d.sf, x-8+7*i, y-2, 4, 4, d.c(hdDim))
+			fillRect(d.sf, x-8+7*i, y-2, 4, 4, ink)
 		}
 	case touchui.Busy:
 		for i, at := range [8][2]int{{8, 0}, {6, 6}, {0, 8}, {-6, 6}, {-8, 0}, {-6, -6}, {0, -8}, {6, -6}} {
@@ -160,6 +189,9 @@ func (d *HD) timeDiv() *touchui.Value {
 	return &d.v.Time.Div
 }
 
+// hdKnobFree is what is free between the arrows of a knob's mark and a text.
+const hdKnobFree = 5
+
 // timeCell draws time/div and, always with its word, the delay.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-408
 func (d *HD) timeCell(r image.Rectangle) {
@@ -172,8 +204,8 @@ func (d *HD) timeCell(r image.Rectangle) {
 	div := d.timeDiv()
 	d.perDiv(x, hdLine1, r.Max.X-2-x, hdNum14, div)
 	room := r.Max.X - 2 - x
-	if d.knobOf(div.ID, r.Max.X-19, 36, d.c(hdHead)) {
-		room = r.Max.X - 19 - hdKnobReach - 2 - x
+	if d.knobOf(div.ID, r.Max.X-hdKnobReach-4, 36, d.c(hdHead)) {
+		room = r.Max.X - 2*hdKnobReach - 4 - hdKnobFree - x
 	}
 	if t.Delay.ID == "" {
 		return
@@ -346,6 +378,7 @@ func (d *HD) miniature(r image.Rectangle, s *touchui.Strip) {
 	if s.Outline {
 		body, edge = blend(d.c(hdPlotBg), ink, 3), blend(d.c(hdPlotBg), ink, 10)
 	}
+	was := [2]int{h + r.Min.Y, r.Min.Y - 1} // the column before: none
 	for x := range w {
 		a, b := x*touchui.StripCols/w, max((x+1)*touchui.StripCols/w, x*touchui.StripCols/w+1)
 		lo, hi := s.Low[a], s.High[a]
@@ -353,6 +386,11 @@ func (d *HD) miniature(r image.Rectangle, s *touchui.Strip) {
 			lo, hi = min(lo, s.Low[i]), max(hi, s.High[i])
 		}
 		y0, y1 := row(hi), row(lo)
+		if x > 0 { // an edge between two columns is drawn from one to the other
+			y0, y1, was = min(y0, was[1]), max(y1, was[0]), [2]int{y0, y1}
+		} else {
+			was = [2]int{y0, y1}
+		}
 		vline(d.sf, r.Min.X+x, y0, y1, body)
 		if edge != 0 {
 			d.sf.SetPixel(r.Min.X+x, y0, edge)
@@ -407,14 +445,17 @@ func (d *HD) notice() {
 		d.chevron(r.Max.X-11, (r.Min.Y+r.Max.Y)/2-1, 5, hdRight, ink)
 		room -= 18
 	}
-	d.text(x, hdLine1, room, hdSans10B, ink, n.Line1)
-	d.text(x, hdLine2, room, hdSans10, ink, n.Line2)
+	if r.Min.Y >= d.fr.Plot.Min.Y { // Focus has it on the plot
+		hdSeen("notice", r.Min.X, r.Min.Y, r.Dx(), r.Dy())
+	}
+	d.text(x, r.Min.Y+hdLine1, room, hdSans10B, ink, n.Line1)
+	d.text(x, r.Min.Y+hdLine2, room, hdSans10, ink, n.Line2)
 	rest := touchui.NoticeRest(&d.fr, n)
 	if rest.Empty() {
 		return
 	}
 	d.rect(rest, fill)
-	hdSeen("tag", rest.Min.X, rest.Min.Y, rest.Dx(), rest.Dy())
+	hdSeen("notice", rest.Min.X, rest.Min.Y, rest.Dx(), rest.Dy())
 	fillRect(d.sf, rest.Min.X, rest.Min.Y, 4, rest.Dy(), ink)
 	for i := range rest.Dy() / touchui.NoticeLineH {
 		d.text(rest.Min.X+10, d.middle(hdSans10, rest.Min.Y+4+i*touchui.NoticeLineH+touchui.NoticeLineH/2), rest.Dx()-12, hdSans10, ink, n.More[i])
@@ -446,8 +487,10 @@ func (d *HD) focusHead() {
 	}
 	run := h[touchui.HeadRun]
 	d.hairline(run.Min.X, run)
+	_, ink, _ := d.runLook()
+	d.runGround(run)
 	d.runMark((run.Min.X+run.Max.X)/2, 15)
-	d.mid((run.Min.X+run.Max.X)/2+1, hdLine2, run.Dx()-3, hdSans10, d.c(hdFg), hdRunWords[d.runState()])
+	d.mid((run.Min.X+run.Max.X)/2+1, hdLine2, run.Dx()-3, hdSans10, ink, hdRunWords[d.runState()])
 	d.hairline(h[touchui.HeadLeave].Min.X, h[touchui.HeadLeave])
 	d.key(h[touchui.HeadLeave], "leave", "Leave", d.c(hdFg))
 	d.hairline(h[touchui.HeadPicture].Min.X, h[touchui.HeadPicture])
@@ -472,8 +515,8 @@ func (d *HD) focusTrigger(r image.Rectangle) {
 		d.right(r.Max.X-6, hdLine2+2, w, hdSans10, d.c(hdDim), d.v.Clock)
 		room -= w + 10
 	}
-	if !d.v.State.Print && d.knobOf(d.v.Time.Div.ID, r.Max.X-17, 38, d.c(hdHead)) {
-		room = r.Dx() - 17 - hdKnobReach - 10
+	if !d.v.State.Print && d.knobOf(d.v.Time.Div.ID, r.Max.X-hdKnobReach-4, 38, d.c(hdHead)) {
+		room = r.Dx() - 2*hdKnobReach - 4 - hdKnobFree - 8
 	}
 	d.perDiv(r.Min.X+8, hdLine2+3, room, hdNum12, &d.v.Time.Div)
 }

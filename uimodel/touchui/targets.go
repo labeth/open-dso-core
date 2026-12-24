@@ -203,38 +203,58 @@ func drawerTargets(r image.Rectangle, v *View, out []gesture.Target) []gesture.T
 	}
 	var room [MostControls]image.Rectangle
 	for i, b := range ControlRects(r, v.Drawer.Rows, room[:0]) {
-		out = controlTargets(b, &v.Drawer.Rows[i], i, out)
+		out = controlTargets(b, &v.Drawer, i, out)
 	}
 	return out
 }
 
-// controlTargets appends the buttons of control ct, row i of its drawer, whose
-// first place is b.
+// controlTargets appends the buttons of control i of drawer d, whose place is b.
+// The buttons of a list that has a drawer of its own are Grips: a finger that
+// goes up or down on them turns the page.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
-func controlTargets(b image.Rectangle, ct *Control, i int, out []gesture.Target) []gesture.Target {
+func controlTargets(b image.Rectangle, d *Drawer, i int, out []gesture.Target) []gesture.Target {
+	ct := &d.Rows[i]
+	if n := ct.Buttons(); n > 0 && ct.Off != "" { // buttons that cannot be used are one: it says why
+		all := image.Rectangle{}
+		for k := range n {
+			_, touch := ButtonAt(b, ct, k)
+			all = all.Union(touch)
+		}
+		return placed(out, TargetsRow[i], all, gesture.Button)
+	}
 	switch ct.Kind {
 	case Stepper:
 		out = placed(out, TargetsLess[i], image.Rect(b.Min.X, b.Min.Y, b.Min.X+DrawerRowH, b.Max.Y), gesture.Button)
 		out = placed(out, TargetsValue[i], image.Rect(b.Min.X+DrawerRowH, b.Min.Y, b.Max.X-DrawerRowH, b.Max.Y), gesture.Grip)
 		return placed(out, TargetsMore[i], image.Rect(b.Max.X-DrawerRowH, b.Min.Y, b.Max.X, b.Max.Y), gesture.Button)
 	case More:
-		return placed(out, TargetsPage[i], b, gesture.Grip)
+		back, on := PageKeys(b, d.Pages)
+		out = placed(out, TargetsLess[i], back, gesture.Button)
+		return placed(out, TargetsPage[i], on, gesture.Grip)
 	case Choice, Action, Remove:
-		n := min(len(ct.Options), MostPicks)
+		n := ct.Buttons()
 		if n == 0 {
-			return placed(out, TargetsRow[i], b, gesture.Button)
+			_, touch := KeyAt(b, ct)
+			return placed(out, TargetsRow[i], touch, gesture.Button)
 		}
-		cols := n
-		if ct.Height() > 1 {
-			cols = 2
+		area := gesture.Button
+		if ct.Kind == Choice && ct.Label == "" && d.Pages > 1 {
+			area = gesture.Grip
 		}
-		w := b.Dx() / cols
 		for k := range n {
-			x, y := b.Min.X+k%cols*w, b.Min.Y+k/cols*DrawerRowH
-			out = placed(out, TargetsPick[i][k], image.Rect(x, y, x+w, y+DrawerRowH), gesture.Button)
+			_, touch := ButtonAt(b, ct, k)
+			out = placed(out, TargetsPick[i][k], touch, area)
 		}
 		return out
-	case Switch, Link:
+	case Switch:
+		_, touch := KeyAt(b, ct)
+		return placed(out, TargetsRow[i], touch, gesture.Button)
+	case Link:
+		if ct.Half {
+			_, touch := KeyAt(b, ct)
+			return placed(out, TargetsRow[i], touch, gesture.Button)
+		}
+		// it has no box: the whole row is one
 		return placed(out, TargetsRow[i], b, gesture.Button)
 	case Gauge, Text, Heading: // nothing to touch
 	}

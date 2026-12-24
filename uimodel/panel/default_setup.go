@@ -85,6 +85,9 @@ func (c *Controller) DefaultSetup() {
 	c.eng.SetRunning(true)
 	c.mu.Lock()
 	c.chDisp = [maxChans]bool{true, true, true, true}
+	if c.ui.touch { // as such a scope starts
+		c.chDisp = [maxChans]bool{true}
+	}
 	c.showMeas, c.viewMode, c.mathMode, c.persist = false, 0, 0, false
 	c.mathCh, c.xyCh = [2]int{0, 1}, [2]int{0, 1}
 	c.curOn, c.curType, c.curSel = false, 0, 0

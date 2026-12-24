@@ -88,7 +88,7 @@ func (s *hdSeen) faults() (out []string) {
 	say := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
 	var tags []image.Rectangle
 	for _, m := range s.marks {
-		if m.Kind == "tag" {
+		if m.Kind == "tag" || m.Kind == "notice" {
 			tags = append(tags, m.R)
 		}
 	}
@@ -97,7 +97,7 @@ func (s *hdSeen) faults() (out []string) {
 	}
 	for i, t := range s.runs {
 		if t.Cut {
-			say("%q is cut", t.S)
+			say("%q is cut in %v", t.S, t.Room)
 		}
 		if t.Ink.Empty() {
 			continue
@@ -115,8 +115,8 @@ func (s *hdSeen) faults() (out []string) {
 		}
 		for _, m := range s.marks {
 			switch m.Kind {
-			case "tag", "chip", "cut", "strip.window", "zoom.window", "failed": // they hold texts, or are places
-				if m.Kind == "tag" && m.R.Overlaps(t.Ink) && !onTag(t.Ink) {
+			case "tag", "notice", "chip", "cut", "strip.window", "zoom.window", "failed", "run.fill", "focus", "on": // they hold texts, or are places
+				if (m.Kind == "tag" || m.Kind == "notice") && m.R.Overlaps(t.Ink) && !onTag(t.Ink) {
 					say("%q lies under a tag at %v", t.S, m.R)
 				}
 			case "button", "chosen", "display": // they hold their words whole
@@ -155,19 +155,19 @@ func hdExtras() []touchui.Extra {
 	lab := func(l string, v touchui.Value) touchui.Labelled { return touchui.Labelled{Label: l, Value: v} }
 	val := hdValue
 	return []touchui.Extra{
-		{ID: "cursors", Badge: "B", Title: "B − A", Colour: "cursor", Values: [3]touchui.Labelled{lab("", val("cursors.time", -385.4e-6, "s", 4)), lab("1/Δ", val("cursors.rate", 277.8e3, "Hz", 4))}},
-		{ID: "cursors", Badge: "A", Title: "B − A", Colour: "cursor", Values: [3]touchui.Labelled{lab("", val("cursors.time", 0, "s", 4)), lab("1/Δ", hdNone("cursors.rate", "Hz", "A and B are together"))}},
-		{ID: "cursors", Badge: "B", Title: "B − A, CH4", Colour: "cursor", Values: [3]touchui.Labelled{lab("", val("cursors.level", -385.4e-3, "V", 4))}},
-		{ID: "math", Badge: "M", Title: "CH1 × CH2", Colour: "math", Values: [3]touchui.Labelled{lab("Peak-peak", val("math.pkpk", 385.4e-3, "V²", 4)), lab("per div", val("math.scale", .2, "V²", 3))}},
-		{ID: "math", Badge: "M", Title: "CH1 − CH2", Colour: "math", Values: [3]touchui.Labelled{lab("Peak-peak", hdNone("math.pkpk", "V", "clipped")), lab("per div", val("math.scale", 100, "V", 3))}},
-		{ID: "ref2", Badge: "R2", Title: "Reference", Colour: "ref-b", Values: [3]touchui.Labelled{lab("per div", val("ref2.tdiv", 200e-6, "s", 4)), lab("CH4", val("ref2.vdiv", .2, "V", 4))}},
-		{ID: "bus", Title: "MIL-STD-1553", Colour: "bus", Bad: true, Values: [3]touchui.Labelled{lab("Packets", val("bus.packets", 1048, "", 5)), lab("Errors", val("bus.errors", 104, "", 5))}},
-		{ID: "bus", Title: "I²C", Colour: "bus", Values: [3]touchui.Labelled{lab("Packets", hdNone("bus.packets", "", "no packets")), lab("Errors", hdNone("bus.errors", "", "no packets"))}},
-		{ID: "marker", Badge: "H11", Title: "Marker", Colour: "fft-cursor", Values: [3]touchui.Labelled{lab("", val("fft.marker", 99.998e3, "Hz", 5)), lab("", val("fft.marker.level", -114.6, "dBV", 4)), lab("to H1", val("fft.marker.relative", -102.4, "dB", 4))}},
-		{ID: "marker", Title: "Marker", Colour: "fft-cursor", Values: [3]touchui.Labelled{lab("", hdNone("fft.marker", "Hz", "no peak")), lab("", hdNone("fft.marker.level", "dBV", "no peak")), lab("to largest", hdNone("fft.marker.relative", "dB", "no peak"))}},
-		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Passing", Values: [3]touchui.Labelled{lab("Failures", val("mask.failed", 0, "", 9)), lab("Passes", val("mask.passed", 1204812, "", 9)), lab("Skipped", val("mask.skipped", 204812, "", 9))}},
-		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Failed", Bad: true, Values: [3]touchui.Labelled{lab("Failures", val("mask.failed", 12048, "", 9)), lab("Passes", val("mask.passed", 1204812, "", 9))}},
-		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Skipping", Values: [3]touchui.Labelled{lab("Failures", val("mask.failed", 0, "", 9)), lab("Passes", val("mask.passed", 0, "", 9)), lab("Skipped", val("mask.skipped", 4812, "", 9))}},
+		{ID: "cursors", Badge: "B", Title: "B − A", Colour: "cursor", Values: [4]touchui.Labelled{lab("", val("cursors.time", -385.4e-6, "s", 4)), lab("1/Δ", val("cursors.rate", 277.8e3, "Hz", 4)), lab("A", val("cursors.a", -123.4e-6, "s", 4)), lab("B", val("cursors.b", -508.8e-6, "s", 4))}},
+		{ID: "cursors", Badge: "A", Title: "B − A", Colour: "cursor", Values: [4]touchui.Labelled{lab("", val("cursors.time", 0, "s", 4)), lab("1/Δ", hdNone("cursors.rate", "Hz", "A and B are together")), lab("A", val("cursors.a", 0, "s", 4)), lab("B", val("cursors.b", 0, "s", 4))}},
+		{ID: "cursors", Badge: "B", Title: "B − A, CH4", Colour: "cursor", Values: [4]touchui.Labelled{lab("", val("cursors.level", -385.4e-3, "V", 4)), {}, lab("A", val("cursors.a", 112.5e-3, "V", 4)), lab("B", val("cursors.b", -272.9e-3, "V", 4))}},
+		{ID: "math", Badge: "M", Title: "CH1 × CH2", Colour: "math", Values: [4]touchui.Labelled{lab("Peak-peak", val("math.pkpk", 385.4e-3, "V²", 4)), lab("per div", val("math.scale", .2, "V²", 3))}},
+		{ID: "math", Badge: "M", Title: "CH1 − CH2", Colour: "math", Values: [4]touchui.Labelled{lab("Peak-peak", hdNone("math.pkpk", "V", "clipped")), lab("per div", val("math.scale", 100, "V", 3))}},
+		{ID: "ref2", Badge: "R2", Title: "Reference", Colour: "ref-b", Values: [4]touchui.Labelled{lab("per div", val("ref2.tdiv", 200e-6, "s", 4)), lab("CH4", val("ref2.vdiv", .2, "V", 4))}},
+		{ID: "bus", Title: "MIL-STD-1553", Colour: "bus", Bad: true, Values: [4]touchui.Labelled{lab("Packets", val("bus.packets", 1048, "", 5)), lab("Errors", val("bus.errors", 104, "", 5))}},
+		{ID: "bus", Title: "I²C", Colour: "bus", Values: [4]touchui.Labelled{lab("Packets", hdNone("bus.packets", "", "no packets")), lab("Errors", hdNone("bus.errors", "", "no packets"))}},
+		{ID: "marker", Badge: "H11", Title: "Marker", Colour: "fft-cursor", Values: [4]touchui.Labelled{lab("", val("fft.marker", 99.998e3, "Hz", 5)), lab("", val("fft.marker.level", -114.6, "dBV", 4)), lab("to H1", val("fft.marker.relative", -102.4, "dB", 4))}},
+		{ID: "marker", Title: "Marker", Colour: "fft-cursor", Values: [4]touchui.Labelled{lab("", hdNone("fft.marker", "Hz", "no peak")), lab("", hdNone("fft.marker.level", "dBV", "no peak")), lab("to largest", hdNone("fft.marker.relative", "dB", "no peak"))}},
+		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Passing", Values: [4]touchui.Labelled{lab("Failures", val("mask.failed", 0, "", 9)), lab("Passes", val("mask.passed", 1204812, "", 9)), lab("Skipped", val("mask.skipped", 204812, "", 9))}},
+		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Failed", Bad: true, Values: [4]touchui.Labelled{lab("Failures", val("mask.failed", 12048, "", 9)), lab("Passes", val("mask.passed", 1204812, "", 9))}},
+		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Skipping", Values: [4]touchui.Labelled{lab("Failures", val("mask.failed", 0, "", 9)), lab("Passes", val("mask.passed", 0, "", 9)), lab("Skipped", val("mask.skipped", 4812, "", 9))}},
 		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "No captures yet"},
 		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Not testing", Note: [2]string{"CH2 coupling changed", "Build new"}},
 		{ID: "mask", Badge: "2", Title: "Mask test", Colour: "c2", Word: "Not testing", Note: [2]string{"CH2 is not captured", "Set it nearer to 0"}},
@@ -380,18 +380,23 @@ func hdAxisTruth(t *testing.T, name string, v *touchui.View, p *hdSeen) {
 	if !v.State.On[v.Selected] || k.Coupling == "GND" {
 		return
 	}
-	unit := 1.
-	for unit > k.Scale.V*1.0001 {
-		unit /= 1000
-	}
-	for k.Scale.V >= 1000*unit {
-		unit *= 1000
-	}
-	plot := p.fr.Plot
+	plot, unit, units := p.fr.Plot, 0., 0
+	var rungs []render.HDTextRun
 	for _, r := range p.runs {
 		if !r.OnPlot || r.Room.Min.X != plot.Min.X+9 || r.Ink.Min.Y > plot.Max.Y-20 {
 			continue
 		}
+		if n, u, ok := strings.Cut(r.S, " "); ok { // the uppermost has the unit of all
+			r.S, units = n, units+1
+			unit = map[string]float64{"µV": 1e-6, "mV": 1e-3, "V": 1, "kV": 1e3}[u]
+		}
+		rungs = append(rungs, r)
+	}
+	if len(rungs) > 0 && (units != 1 || unit == 0) {
+		t.Errorf("%s: %d of %d numbers of the axis have a unit", name, units, len(rungs))
+		return
+	}
+	for _, r := range rungs {
 		x, err := strconv.ParseFloat(strings.Replace(r.S, "−", "-", 1), 64)
 		if err != nil {
 			t.Errorf("%s: the axis says %q", name, r.S)

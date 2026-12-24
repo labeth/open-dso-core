@@ -11,10 +11,10 @@ import (
 // What the zoom has beside its bar and its overview (hd_plot.go): the head's
 // words, and the mark on an edge.
 
-// zoomWords appends what is zoomed: "Zoom 10× of 5.00 µs".
+// zoomWords appends what is zoomed: "10× of 5.00 µs".
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-404
 func (d *HD) zoomWords(b []byte) []byte {
-	b = appendHDValue(append(b, "Zoom "...), &d.v.Factor, d.v.Factor.Digits)
+	b = appendHDValue(b, &d.v.Factor, d.v.Factor.Digits)
 	return appendHDValue(append(b, " of "...), &d.v.Time.Div, d.v.Time.Div.Digits)
 }
 

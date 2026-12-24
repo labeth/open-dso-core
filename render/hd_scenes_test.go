@@ -273,8 +273,11 @@ func hdCursors(v *touchui.View) {
 			From: [2]float64{x, -4}, To: [2]float64{x, 4},
 		})
 	}
-	extra(touchui.Extra{ID: "cursors", Badge: "B", Title: "B − A", Colour: "cursor", Values: [3]touchui.Labelled{
-		{Value: hdValue("cursors.time", 3.6e-6, "s", 4)}, {Label: "1/Δ", Value: hdValue("cursors.rate", 1/3.6e-6, "Hz", 4)},
+	extra(touchui.Extra{ID: "cursors", Badge: "B", Title: "B − A", Colour: "cursor", Values: [4]touchui.Labelled{
+		{Value: hdValue("cursors.time", 3.6e-6, "s", 4)},
+		{Label: "1/Δ", Value: hdValue("cursors.rate", 1/3.6e-6, "Hz", 4)},
+		{Label: "A", Value: hdValue("cursors.a", 0, "s", 4)},
+		{Label: "B", Value: hdValue("cursors.b", 3.6e-6, "s", 4)},
 	}})(v)
 }
 
@@ -296,7 +299,7 @@ func hdMaths(v *touchui.View) {
 		least, most = min(least, lo), max(most, hi)
 	}
 	v.Lines = append(v.Lines, l)
-	extra(touchui.Extra{ID: "math", Badge: "M", Title: "CH1 − CH2", Colour: "math", Values: [3]touchui.Labelled{
+	extra(touchui.Extra{ID: "math", Badge: "M", Title: "CH1 − CH2", Colour: "math", Values: [4]touchui.Labelled{
 		{Label: "Peak-peak", Value: hdValue("math.pkpk", (most-least)*per, "V", 4)}, {Label: "per div", Value: hdValue("math.scale", per, "V", 3)},
 	}})(v)
 }
@@ -310,7 +313,7 @@ func hdReference(v *touchui.View) {
 		l.Low = append(l.Low, float32(w[0]*.8/5+1))
 	}
 	v.Lines = append(v.Lines, l)
-	extra(touchui.Extra{ID: "ref1", Badge: "R1", Title: "Reference", Colour: "ref", Values: [3]touchui.Labelled{
+	extra(touchui.Extra{ID: "ref1", Badge: "R1", Title: "Reference", Colour: "ref", Values: [4]touchui.Labelled{
 		{Label: "per div", Value: hdValue("ref1.tdiv", 5e-6, "s", 3)}, {Label: "CH1", Value: hdValue("ref1.vdiv", 5, "V", 3)},
 	}})(v)
 }
@@ -407,7 +410,7 @@ func hdMask(p touchui.MaskPhase, tested, failed float64) func(v *touchui.View) {
 	return func(v *touchui.View) {
 		v.State.Workspace = touchui.Mask
 		v.Mask = touchui.MaskTest{Phase: p, Tested: uint64(tested), Failed: uint64(failed)}
-		e := touchui.Extra{ID: "mask", Badge: "1", Title: "Mask test", Colour: "c1", Word: "Passing", Values: [3]touchui.Labelled{
+		e := touchui.Extra{ID: "mask", Badge: "1", Title: "Mask test", Colour: "c1", Word: "Passing", Values: [4]touchui.Labelled{
 			{Label: "Failures", Value: hdValue("mask.failed", failed, "", 9)}, {Label: "Passes", Value: hdValue("mask.passed", tested-failed, "", 9)},
 		}}
 		switch p {
@@ -512,7 +515,7 @@ func hdSpectrum(v *touchui.View, lo, hi float64, logs bool) {
 	if logs {
 		v.Marks = append(v.Marks, touchui.Mark{Text: "Log", Value: hdValue(touchui.SpecLog, 1, "", 1)})
 	}
-	extra(touchui.Extra{ID: "marker", Badge: "H1", Title: "Marker", Colour: "fft-cursor", Values: [3]touchui.Labelled{
+	extra(touchui.Extra{ID: "marker", Badge: "H1", Title: "Marker", Colour: "fft-cursor", Values: [4]touchui.Labelled{
 		{Value: hdValue("fft.marker", f0, "Hz", 5)},
 		{Value: hdValue("fft.marker.level", h1, "dBV", 4)},
 		{Label: "to H1", Value: hdValue("fft.marker.relative", 0, "dB", 3)},
@@ -640,7 +643,7 @@ func hdSceneList(tb testing.TB) (l []hdScene) {
 	add("35_error")(hdClipped())
 	add("36_channel2")(buck(ch1(2)))
 	add("37_measure_add")(buck(work(touchui.Measure), hdTable, open("readings.1", "Readings", "c1", 1, 4)))
-	add("38_setups")(buck(open("setups", "Setups", "chosen", 1, 4)))
+	add("38_setups")(buck(open("setups", "Setups", "chosen", 1, 3)))
 	add("39_saved")(buck(hdNotice(touchui.Notice{ID: "saved", Line1: "Picture saved", Line2: "USB stick, SDS00012.png"})))
 	add("40_mask_build")(hdMasked(touchui.MaskBuilding, 0, 0, open("mask", "Mask", "chosen", 2, 2)))
 	add("41_errors_only")(bus(hdList(6, 20e-6, true)))

@@ -21,7 +21,7 @@ func TestHDKeysOpenWhatTheyName(t *testing.T) {
 	r := newHDHand(t)
 	for k, d := range map[string]string{
 		"trigmenu": "trigger", "acquire": "acquire", "display": "display", "horizmenu": "time", "cursors": "cursors",
-		"math": "math", "ref": "reference", "saverecall": "setups", "help": "system", "quick": "tools", "menu": "tools",
+		"math": "math", "ref": "reference", "saverecall": "setups", "help": "system", "menu": "tools",
 	} {
 		if r.key(k); r.v.Drawer.ID != d {
 			t.Errorf("%s opens %q, want %q", k, r.v.Drawer.ID, d)

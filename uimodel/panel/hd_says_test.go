@@ -282,6 +282,13 @@ func hdRowSaid(verb string, n, k int, was, now *touchui.View) string {
 	}
 	switch {
 	case ct.Kind == touchui.More:
+		end := verb == "less" && was.Drawer.Page == 1 || verb == "more" && was.Drawer.Page == was.Drawer.Pages
+		if end && was.Drawer.Pages > 2 { // its arrow is grey
+			if !strings.HasPrefix(now.Notice.Line1, "This is the ") {
+				return "nothing says that it is the end"
+			}
+			return ""
+		}
 		if now.Drawer.Page == was.Drawer.Page && was.Drawer.Pages > 1 {
 			return "the same page"
 		}

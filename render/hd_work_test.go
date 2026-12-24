@@ -116,7 +116,7 @@ func TestHDZoomSaysWhatIsDrawn(t *testing.T) {
 	v, f := buck(hdZoom)
 	p := hdSee(v, f, hal.XRGB8888)
 	head := p.in(p.fr.HeadCells[touchui.HeadTime])
-	for _, want := range []string{"500", "ns", "/div", "Zoom 10× of 5.00 µs"} {
+	for _, want := range []string{"500", "ns", "/div", "10× of 5.00 µs"} {
 		if !strings.Contains(head, want) {
 			t.Errorf("the head says %q, without %q", head, want)
 		}

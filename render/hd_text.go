@@ -297,7 +297,12 @@ type hdSoft struct {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-411
 func (t *hdSoft) glyph(sf Canvas, x, y int, g *hdGlyph, c, around Color) {
 	w, h := int(g.w), int(g.h)
-	cov := hdFontData[g.off : int(g.off)+w*h]
+	t.cover(sf, x, y, w, h, hdFontData[g.off:int(g.off)+w*h], c, around)
+}
+
+// cover draws colour c with the coverages cov, w x h of them from (x, y) on.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-411
+func (t *hdSoft) cover(sf Canvas, x, y, w, h int, cov string, c, around Color) {
 	if im, ok := sf.(*Image32); ok && x >= 0 && y >= 0 && x+w <= im.w && y+h <= im.h {
 		if t.made&1 == 0 {
 			t.full, t.made = im.native(c), 1

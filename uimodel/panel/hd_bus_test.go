@@ -495,7 +495,8 @@ func TestHDWindowAboutThePacket(t *testing.T) {
 	}
 }
 
-// What the trigger key says is what is set, byte for byte; a condition that the
+// What the trigger key says is what is set, byte for byte, with dots where the
+// packet goes on; a condition that the
 // trigger does not have is a key that says why; Next like this is the last.
 // TRLC-LINKS: REQ-DSO-413
 func TestHDTriggerOnAPacket(t *testing.T) {
@@ -506,7 +507,7 @@ func TestHDTriggerOnAPacket(t *testing.T) {
 		says []string
 		cfg  engine.SerialParams
 	}{
-		{1, []string{"Trigger on W 50 00 20", "Next like this"}, engine.SerialParams{Addr: 0x50, RW: 0, Bytes: []int{0, 0x20}}},
+		{1, []string{"Trigger on W 50 00 20…", "Next like this"}, engine.SerialParams{Addr: 0x50, RW: 0, Bytes: []int{0, 0x20}}},
 		{4, []string{"Trigger on 0x51 write", "Trigger on no answer", "Next like this"}, engine.SerialParams{Addr: 0x51, RW: 0}},
 	} {
 		r.turn(KnobAdjust, want.num-r.chosen())

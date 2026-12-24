@@ -159,7 +159,7 @@ func hdList(chosen int, div float64, onlyErrors bool) func(v *touchui.View) {
 			}
 		}
 		v.Bus = b
-		extra(touchui.Extra{ID: "bus", Badge: "B", Title: "I²C", Colour: "bus", Bad: true, Values: [3]touchui.Labelled{
+		extra(touchui.Extra{ID: "bus", Badge: "B", Title: "I²C", Colour: "bus", Bad: true, Values: [4]touchui.Labelled{
 			{Value: hdValue("bus.rate", 100e3, "bit/s", 3)},
 			{Label: "Packets", Value: hdValue("bus.packets", float64(b.Total), "", 9)},
 			{Label: "Errors", Value: hdValue("bus.errors", float64(b.Errors), "", 9)},

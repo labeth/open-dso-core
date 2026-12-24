@@ -175,7 +175,7 @@ func TestHDMaskSkips(t *testing.T) {
 func TestHDMaskBuildFlow(t *testing.T) {
 	r := newHDHand(t)
 	r.key("f5")
-	if r.v.Mask.Phase != touchui.MaskNone || r.v.Extra.ID != "" {
+	if r.v.Mask.Phase != touchui.MaskNone || r.v.Extra.Word != "No mask" || r.v.Extra.Bad {
 		t.Fatalf("a mask before there is one: %+v", r.v.Extra)
 	}
 	busy := func() bool {

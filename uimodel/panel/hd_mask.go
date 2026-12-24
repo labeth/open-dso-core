@@ -310,6 +310,8 @@ func (h *hdFill) extraMask(x *touchui.Extra) {
 	m := &h.v.Mask
 	switch m.Phase {
 	case touchui.MaskNone:
+		x.ID, x.Badge, x.Title, x.Colour = "mask", hdBadges[m.Channel], "Mask test", hdChanTokens[m.Channel]
+		x.Word, x.Note = "No mask", [2]string{"Nothing is tested", "Tap: Build new"}
 		return
 	case touchui.MaskBuilding: // the run cell says how far it is
 		x.Word = "–"

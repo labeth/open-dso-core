@@ -63,7 +63,10 @@ type HD struct {
 	spot     hdSpot
 	work     []hdWork
 	mask     hdMaskSeen
-	probing  bool // a step is asked who it is (stepOf)
+	fitted   bool // the FFT's span was chosen once
+	spin     hdSpin
+	ranAt    time.Time // when Adjust did an action last
+	probing  bool      // a step is asked who it is (stepOf)
 	probed   *hdStep
 	partly   bool // the last step could not be taken back whole
 	fill     hdFill
@@ -83,9 +86,10 @@ type HD struct {
 	shownN   uint64
 
 	changes atomic.Uint64
-	samples atomic.Bool // the picture shows a reading that needs the record's samples (leaseMeasure)
-	leased  time.Time   // when they were asked for last, zero: not
-	panned  uint64      // the picture whose window nearPan moved
+	seconds atomic.Uint64 // how long the record on the screen is, a float64's bits
+	samples atomic.Bool   // the picture shows a reading that needs the record's samples (leaseMeasure)
+	leased  time.Time     // when they were asked for last, zero: not
+	panned  uint64        // the picture whose window nearPan moved
 
 	// the drawing goroutine's
 	draw      HDState
@@ -229,6 +233,7 @@ func (h *HD) Shown(targets []gesture.Target) {
 	h.shown, h.next = h.next, h.shown
 	h.shownN++
 	h.shown.n = h.shownN
+	h.seconds.Store(math.Float64bits(h.shown.seconds))
 	h.mu.Unlock()
 }
 
@@ -266,8 +271,11 @@ func (h *HD) copyView(v *touchui.View, f *sample.Frame, printed bool) {
 func hdCopyState(to, from *HDState) {
 	to.Board, to.Fit, to.Layout = from.Board, from.Fit, from.Layout
 	to.Drawer, to.Page, to.Adjust, to.Split = from.Drawer, from.Page, from.Adjust, from.Split
+	to.First = from.First
 	to.Focus, to.Print, to.Panned, to.Locked, to.Selected = from.Focus, from.Print, from.Panned, from.Locked, from.Selected
 	to.Result, to.Reference, to.Measure, to.ErrorsOnly, to.Places = from.Result, from.Reference, from.Measure, from.ErrorsOnly, from.Places
+	to.Slot = from.Slot
+	to.NoSnap, to.want = from.NoSnap, from.want
 	to.Near, to.Pad, to.Scrolled = from.Near, from.Pad, from.Scrolled
 	to.notice, to.lit, to.dragged = from.notice, from.lit, from.dragged
 }
@@ -465,6 +473,7 @@ func (h *HD) Tick() {
 	now := h.c.now()
 	h.sync()
 	h.tellTime(now)
+	h.snapNow()
 	h.dragNow(now)
 	h.workEnds()
 	h.leaseMeasure(now)
@@ -483,6 +492,7 @@ func (h *HD) Tick() {
 		h.changes.Add(1)
 	}
 	h.settle()
+	h.fitSpan()
 	h.publish()
 }
 
@@ -530,7 +540,7 @@ func (h *HD) settle() {
 func (h *HD) HDSwitch(row string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return row == hdFocus && h.pub.Focus || row == hdLock && h.pub.Locked
+	return row == hdFocus && h.pub.Focus || row == hdLock && h.pub.Locked || row == hdSnap && !h.pub.NoSnap
 }
 
 // SetHDSwitch sets the switch of that row.
@@ -541,6 +551,8 @@ func (h *HD) SetHDSwitch(row string, on bool) {
 		h.focus(on)
 	case row == hdLock && on != h.u.Locked:
 		h.lock(on)
+	case row == hdSnap && on == h.u.NoSnap:
+		h.setSnap(on)
 	}
 	h.settle()
 	h.publish()
@@ -613,7 +625,7 @@ var hdOwnKeys = map[string]func(h *HD){
 	hdKeyPrev:     func(h *HD) { h.navigate(-1) },
 	hdKeyStop:     func(h *HD) { h.navigate(0) },
 	hdKeyNext:     func(h *HD) { h.navigate(1) },
-	hdKeyQuick:    func(h *HD) { h.toggle(hdDrawTools) },
+	hdKeyQuick:    (*HD).undo, // Menu has Tools; the glass has no other way back that a key does not
 	hdKeyRoll:     (*HD).rollKey,
 	hdKeyClear:    (*HD).clearKey,
 	hdKeyTouch:    func(h *HD) { h.lock(!h.u.Locked) },
@@ -681,7 +693,7 @@ func (h *HD) otherKey(key string) {
 	case KeyAuto:
 		h.autoSetup()
 	case KeyDefaultSetup:
-		h.change(hdChange{name: "Default setup", run: func() error { c.defaultSetupUI(); return nil }})
+		h.defaultSetup(func() error { c.defaultSetupUI(); return nil })
 	case KeySet50, KeyTrigLvlPush:
 		h.levelMiddle()
 	case KeyTrigAuto, KeyTrigNormal:
@@ -790,7 +802,7 @@ func (h *HD) zoomPush() {
 	})
 	spot, at := h.spot, h.scr.at
 	fft := h.workspace() == touchui.FFT
-	h.change(hdChange{name: choose(fft, hdSpanName, "Zoom"), row: rowByID[hdRowZoom], run: func() error {
+	h.change(hdChange{name: choose(fft, "FFT zoom", "Zoom"), row: rowByID[hdRowZoom], run: func() error {
 		err := c.setZoom(z)
 		if z > 1 {
 			to := choose(spot.ok, spot.part-at, 0)
@@ -937,81 +949,13 @@ func (h *HD) zoomBy(n int) {
 		place := h.markerPlace()
 		w := 1 / float64(h.zoom())
 		seen := fft && math.Abs(place-h.zoomAt()) <= w/2
+		h.fitted = h.fitted || fft // from here on the span is the owner's
 		err := h.c.setZoom(zoomFactors[clampInt(at+n, b2ic(!fft), len(zoomFactors)-1)])
 		if seen && n > 0 { // the marker that is in sight stays there, in the middle if it can
 			_ = h.c.setZoomOff(place) // cannot fail
 		}
 		return err
 	}})
-}
-
-// adjust turns what Adjust's mark stands on.
-// TRLC-LINKS: REQ-DSO-408
-func (h *HD) adjust(n int) {
-	v := h.look()
-	for i := range v.Drawer.Rows {
-		if ct := &v.Drawer.Rows[i]; ct.Kind == touchui.Stepper && ct.Knob == touchui.Adjust {
-			h.stepShown(rowByID[ct.Row], n)
-			return
-		}
-	}
-	switch ws := v.State.Workspace; {
-	case ws == touchui.Bus, ws == touchui.Measure, ws == touchui.FFT:
-		h.navigate(n)
-	case v.State.Zoom:
-		h.refuse("Adjust turns nothing here", "Zoom has the other knobs")
-	case ws == touchui.Mask:
-		h.stepRow(rowByID[hdRowTol], n)
-	case h.cursorsOn():
-		h.stepRow(rowByID[h.cursorRow()], n)
-	default:
-		h.refuse("Adjust turns nothing here", "Open a drawer or Cursors")
-	}
-}
-
-// adjustPush gives Adjust the next value.
-// TRLC-LINKS: REQ-DSO-408
-func (h *HD) adjustPush() {
-	v := h.look()
-	first, next, at := -1, -1, -1
-	for i := range v.Drawer.Rows {
-		ct := &v.Drawer.Rows[i]
-		if ct.Kind != touchui.Stepper || ct.Off != "" {
-			continue
-		}
-		if first < 0 {
-			first = i
-		}
-		if at >= 0 && next < 0 {
-			next = i
-		}
-		if ct.Knob == touchui.Adjust {
-			at = i
-		}
-	}
-	if next < 0 {
-		next = first
-	}
-	switch ws := v.State.Workspace; {
-	case next >= 0:
-		h.give(v.Drawer.Rows[next].Row, v.Drawer.Rows[next].Label)
-	case ws == touchui.Bus, ws == touchui.Measure, ws == touchui.FFT:
-		h.navigate(1)
-	case ws == touchui.Scope && !v.State.Zoom && h.cursorsOn():
-		h.chooseCursor(1 - h.cursor())
-	default:
-		h.refuse("Adjust has one value here", "Open a drawer for others")
-	}
-}
-
-// give marks row id as the one Adjust turns.
-// TRLC-LINKS: REQ-DSO-408
-func (h *HD) give(id, label string) {
-	h.u.Adjust = id
-	if id == rowCursA || id == rowCursB {
-		h.chooseCursor(b2ic(id == rowCursB))
-	}
-	h.say(HDChange, "Adjust turns", label)
 }
 
 // chooseCursor makes a cursor the one that moves.
@@ -1029,6 +973,10 @@ func (h *HD) chooseCursor(k int) {
 func (h *HD) navigate(n int) {
 	v := h.look()
 	ws := v.State.Workspace
+	if n != 0 && h.u.First[ws] != 0 { // the chosen row comes back in sight
+		h.u.First[ws] = 0
+		v = h.look()
+	}
 	switch {
 	case ws == touchui.Bus && len(v.Bus.Rows) > 0:
 		if n == 0 {
@@ -1211,7 +1159,7 @@ func (h *HD) open(id string) {
 func (h *HD) into(id string) {
 	h.way = append(h.way, hdStop{h.u.Drawer, h.u.Page})
 	page := 1
-	if r := rowByID[id]; r != nil { // a list opens where its chosen one is
+	if r := rowByID[id]; r != nil && id != hdRowProto { // a list opens where its chosen one is, that of the protocols with the common ones
 		h.with(func(f *hdFill) {
 			page = max(slices.Index(f.opts(r, false).vals, f.choiceOf(r)), 0)/hdListLen + 1
 		})

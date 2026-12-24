@@ -409,6 +409,9 @@ func (d *HD) captionBox(r image.Rectangle) image.Rectangle {
 	}
 	w := d.width(hdSans10, bstr(d.appendCaption(d.buf[:0])))
 	b := image.Rect(r.Max.X-8-w, r.Min.Y+2, r.Max.X-8, r.Min.Y+20)
+	if d.v.Notice.ID != "" && b.Overlaps(d.fr.Notice) {
+		b = b.Add(image.Pt(0, d.fr.Notice.Max.Y+2-b.Min.Y))
+	}
 	for b.Max.Y < r.Min.Y+90 && d.specTaken(b) {
 		b = b.Add(image.Pt(0, 18))
 	}
@@ -500,9 +503,33 @@ func (d *HD) specStrip(f *sample.Frame) {
 			continue
 		}
 		d.traces[i].Halo = 0
+		d.centre(&d.traces[i], src)
 		p := HDPlot{R: at, Traces: d.traces[i : i+1], Seq: f.Seq, Flags: f.Flags, Ground: d.c(hdPlotBg)}
 		p.SetWindow(n, part)
 		d.top.Draw(d.sf, &p)
+	}
+}
+
+// centre places a trace of channel ch in the middle of the strip and as large as
+// it has room for: the strip shows what the record holds, and no level.
+// TRLC-LINKS: REQ-DSO-402, REQ-DSO-404
+func (d *HD) centre(t *HDTrace, ch int) {
+	const high, most = 6.5, 8 // divisions of the eight that it fills, and times at the most
+	for i := range d.v.Memory.Strip {
+		s := &d.v.Memory.Strip[i]
+		if !s.On || s.Ch != ch {
+			continue
+		}
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for k := range s.Low {
+			lo, hi = min(lo, float64(s.Low[k])), max(hi, float64(s.High[k]))
+		}
+		if !(hi >= lo) || math.IsInf(hi-lo, 0) {
+			return
+		}
+		z := min(high/max(hi-lo, high/most), most)
+		t.Zoom, t.Shift = t.Zoom*z, (t.Shift-(lo+hi)/2)*z
+		return
 	}
 }
 

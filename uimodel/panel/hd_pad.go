@@ -27,11 +27,15 @@ const hdMatchFigures = 16
 
 // typedIn is the unit and the range that row r is typed in, and what turns such
 // a number into the row's own: the delay is typed as it is shown, in seconds.
-// The range is empty while the scope has no time/div.
+// So is the place of the zoom's window. The range is empty while the scope has no time/div.
 // TRLC-LINKS: REQ-DSO-409, REQ-DSO-418
-func (r *row) typedIn(s *sv) (unit string, lo, hi float64, toRow func(float64) float64) {
+func (r *row) typedIn(s *sv, recordS float64) (unit string, lo, hi float64, toRow func(float64) float64) {
 	lo, hi = r.lim(s)
-	if r.id != hdRowTrigPos {
+	switch r.id {
+	case hdRowTrigPos:
+	case hdRowZoomPos:
+		return hdUnitS, lo / 100 * recordS, hi / 100 * recordS, func(v float64) float64 { return 100 * v / recordS }
+	default:
 		return r.unitFor(s), lo, hi, func(v float64) float64 { return v }
 	}
 	screen := 10 * s.st.TdivSet()
@@ -43,7 +47,7 @@ func (r *row) typedIn(s *sv) (unit string, lo, hi float64, toRow func(float64) f
 func (h *HD) openPad(r *row, ct *touchui.Control) {
 	of := render.HDKeypadOf{Was: ct.Value, Hex: hdHexFigures[r.id]}
 	unit := ""
-	h.with(func(f *hdFill) { unit, of.Min, of.Max, _ = r.typedIn(f.s) })
+	h.with(func(f *hdFill) { unit, of.Min, of.Max, _ = r.typedIn(f.s, f.recordS()) })
 	if ct.Value.Unit != unit || !(of.Max > of.Min) { // shown as another number than the row's
 		h.give(ct.Row, ct.Label)
 		return
@@ -89,6 +93,12 @@ func (h *HD) typeKey(row string, k int) {
 	if h.u.Pad == nil {
 		return
 	}
+	for i := range h.v.Drawer.Rows {
+		if ct := &h.v.Drawer.Rows[i]; ct.Row == row && k < len(ct.Options) && ct.Options[k] == "" {
+			h.refuse(hdRowName(h.padRow.id), choose(strings.HasSuffix(row, ".0"), "Has no sign", "This key is not for it"))
+			return
+		}
+	}
 	pad, typed := h.u.Pad.Press(row, k)
 	h.u.Pad = pad
 	r := h.padRow
@@ -100,7 +110,7 @@ func (h *HD) typeKey(row string, k int) {
 	var toRow func(float64) float64
 	h.with(func(f *hdFill) {
 		if why = f.whyOff(r); r.kind == wsview.Number {
-			_, _, _, toRow = r.typedIn(f.s)
+			_, _, _, toRow = r.typedIn(f.s, f.recordS())
 		}
 	})
 	if why != "" { // the scope changed while it was typed

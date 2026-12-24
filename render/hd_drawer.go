@@ -15,8 +15,9 @@ import (
 // it. A kind of control has one look: the chosen one of a choice has the chosen
 // colour and a cut corner; a switch has a slide and the word On or Off; an
 // action is filled and has a foot; one that takes something away is an outline
-// with words in the error colour. What cannot be used now keeps its place and
-// its shape, greyed, and the last line of its row says what it needs.
+// with words in the error colour. What cannot be used now keeps its place, its
+// size and its shape, greyed, and beside its name stands what it needs: once for
+// all rows that need the same.
 //
 // No name of a choice is cut. One that is too wide for its button is broken
 // between two words, never between a number and its unit, and if that is not
@@ -25,16 +26,11 @@ import (
 // The drawer's columns, from its left edge, and what stands in a row, from the
 // row's top.
 const (
-	hdDrawerIn  = 10 // the margins left and right
-	hdDrawerGap = 4  // between two buttons
-	hdLabelY    = 11 // the middle of a label
-	hdButtonY   = 21 // the buttons below it
-	hdButtonH   = 35
-	hdKeyY      = 5 // a button that is a whole row
-	hdKeyH      = 50
-	hdWhyY      = 49 // the middle of the line that says what a row needs
+	hdDrawerIn  = touchui.DrawerIn // the margins left and right
+	hdDrawerGap = touchui.ButtonGap
+	hdLabelY    = 7 // the middle of a label
 	hdCornerK   = 8
-	hdCloseIn   = 2 // from a close button's edges to its word, both together
+	hdFocusW    = 3 // the bar beside what Adjust stands on
 )
 
 // hdDrawerRow is one row as it is being drawn.
@@ -44,7 +40,8 @@ type hdDrawerRow struct {
 	x0, x1 int             // the margins
 	y      int             // b's top
 	off    bool
-	close  bool  // the buttons of a choice stand close to each other
+	inside bool  // and has no room for that beside its name: it stands where the value or the buttons would
+	say    bool  // it says what it needs: no row above it has said so
 	fg     Color // of what can be used, or not
 	dim    Color
 }
@@ -63,7 +60,11 @@ func (d *HD) drawer() {
 	}
 	var room [touchui.MostControls]image.Rectangle
 	for i, b := range touchui.ControlRects(r, w.Rows, room[:0]) {
-		d.control(&w.Rows[i], b)
+		say := true
+		for k := range i {
+			say = say && w.Rows[k].Off != w.Rows[i].Off
+		}
+		d.control(&w.Rows[i], b, say)
 	}
 }
 
@@ -112,10 +113,10 @@ func hdChannelDigit(s string) (ch int, ok bool) {
 
 // control draws one row.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-408, REQ-DSO-410
-func (d *HD) control(ct *touchui.Control, b image.Rectangle) {
+func (d *HD) control(ct *touchui.Control, b image.Rectangle, say bool) {
 	w := hdDrawerRow{
 		ct: ct, b: b, x0: b.Min.X + hdDrawerIn, x1: b.Max.X - hdDrawerIn, y: b.Min.Y,
-		off: ct.Off != "", fg: d.c(hdFg), dim: d.c(hdDim),
+		off: ct.Off != "", say: say && ct.Off != "", fg: d.c(hdFg), dim: d.c(hdDim),
 	}
 	if w.off {
 		w.fg = d.c(hdOffInk)
@@ -128,10 +129,11 @@ func (d *HD) control(ct *touchui.Control, b image.Rectangle) {
 			w.x0 = b.Min.X + hdDrawerGap/2
 		}
 	}
-	if strings.HasPrefix(ct.Row, HDKeypadRow) {
+	if strings.HasPrefix(ct.Row, HDKeypadRow) && ct.Kind != touchui.Heading {
 		d.keypadRow(&w)
 		return
 	}
+	d.focused(&w)
 	if ct.Half && (hdRowIcons[ct.Row] != "" || w.off && ct.Value.ID == "") {
 		d.tool(&w)
 		return
@@ -162,6 +164,23 @@ func (d *HD) control(ct *touchui.Control, b image.Rectangle) {
 	}
 }
 
+// focused marks a control that Adjust stands on and that has no number: a bar at
+// its left, and the knob's mark beside its name (label). A number has the mark
+// alone, as every number that a knob turns.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-408
+func (d *HD) focused(w *hdDrawerRow) {
+	if w.ct.Knob != touchui.Adjust || w.ct.Kind == touchui.Stepper {
+		return
+	}
+	b := w.b
+	if w.ct.Kind != touchui.More && w.ct.Kind != touchui.Link && w.ct.Buttons() == 0 {
+		b, _ = touchui.KeyAt(w.b, w.ct)
+	}
+	x := w.x0 - hdFocusW - 1
+	fillRect(d.sf, x, b.Min.Y+3, hdFocusW, b.Dy()-6, d.c(hdAccent))
+	hdSeen("focus", x, b.Min.Y+3, hdFocusW, b.Dy()-6)
+}
+
 // heading draws the name of the controls below it.
 // TRLC-LINKS: REQ-DSO-401
 func (d *HD) heading(w *hdDrawerRow) {
@@ -173,7 +192,7 @@ func (d *HD) heading(w *hdDrawerRow) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-410
 func (d *HD) tool(w *hdDrawerRow) {
 	ct := w.ct
-	b := image.Rect(w.x0, w.y+3, w.x1, w.y+touchui.DrawerRowH-3)
+	b, _ := touchui.KeyAt(w.b, ct)
 	ink, x, y := w.fg, (w.x0+w.x1)/2, b.Min.Y+17
 	if ct.Kind == touchui.Action {
 		ink = d.face(w, b, ink)
@@ -184,6 +203,10 @@ func (d *HD) tool(w *hdDrawerRow) {
 	switch { // else the picture alone
 	case w.off:
 	case ct.Kind == touchui.Link:
+		if ct.On > 0 { // what it opens is on
+			d.text(b.Min.X+6, b.Min.Y+15, 24, hdSans10B, d.c(hdAccent), "On")
+			hdSeen("on", b.Min.X+6, b.Min.Y+5, 18, 12)
+		}
 		d.chevron(b.Max.X-9, b.Min.Y+11, 4, hdRight, ink)
 		hdSeen("opens", b.Max.X-13, b.Min.Y+5, 9, 12)
 	case ct.Kind == touchui.Switch:
@@ -407,21 +430,67 @@ func (d *HD) oneLine(x, y, room int, f hdFace, c Color, s string) {
 	p.write(at, p.middle(f, y), x, room, f, c, s)
 }
 
-// why says in a greyed row's last line what the row needs.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
-func (d *HD) why(w *hdDrawerRow, x int) {
-	d.oneLine(x, w.y+hdWhyY, w.x1-x, hdSans10, w.dim, w.ct.Off)
+// label draws a row's name at its left, after the mark of Adjust when that knob
+// stands on the row. A greyed row has at the right what it needs; without the room
+// for that the row has it inside.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-408, REQ-DSO-412
+func (d *HD) label(w *hdDrawerRow) {
+	x, y := w.x0, w.y+hdLabelY
+	if w.ct.Knob == touchui.Adjust && !w.off {
+		d.knob(x+hdKnobR, y+1, hdTurnA, d.c(hdFg), d.c(hdDrawerBg))
+		x += 2*hdKnobR + 6
+	}
+	if !w.say {
+		d.oneLine(x, y, w.x1-x, hdSans10, w.dim, w.ct.Label)
+		return
+	}
+	const gap = 8
+	p, why, name := d.hdPen, hdShortNeed(w.ct.Off), w.ct.Label
+	fits := func() bool { return p.width(hdSans10, name)+gap+p.width(hdSans10, why) <= w.x1-x }
+	if !fits() {
+		p.words = &hdWordFaces[hdCondensed]
+	}
+	if !fits() {
+		w.inside = true
+		d.oneLine(x, y, w.x1-x, hdSans10, w.dim, name)
+		return
+	}
+	n := p.width(hdSans10, why)
+	p.text(x, p.middle(hdSans10, y), w.x1-x-n-gap, hdSans10, w.dim, name)
+	p.right(w.x1, p.middle(hdSans10, y), n, hdSans10, w.dim, why)
 }
 
-// label draws a row's name at its left; a greyed row, which has a third line,
-// has it higher.
-// TRLC-LINKS: REQ-DSO-401
-func (d *HD) label(w *hdDrawerRow) {
-	y := w.y + hdLabelY
-	if w.off {
-		y = w.y + 9
+// needBox draws one box in place of n buttons that cannot be used, and in it
+// what they need, which has no room beside the row's name.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410, REQ-DSO-412
+func (d *HD) needBox(w *hdDrawerRow, n int) {
+	b := image.Rectangle{}
+	for k := range n {
+		b = b.Union(w.option(k))
 	}
-	d.oneLine(w.x0, y, w.x1-w.x0, hdSans10, w.dim, w.ct.Label)
+	d.boxed(b, d.c(hdHair))
+	hdSeen("button", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
+	d.need(w, (b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2, b.Dx()-6)
+}
+
+// need writes what a row needs about (x, y), in two lines if it has to.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-410, REQ-DSO-412
+func (d *HD) need(w *hdDrawerRow, x, y, room int) {
+	why := hdShortNeed(w.ct.Off)
+	l := d.wordLook([]string{why}, room, 2)
+	l.face = hdSans10
+	l.write(x, y, room, w.dim, why)
+}
+
+// hdShortNeed is why a row cannot be used, in words that have room beside its
+// name; a tap on it says it whole.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func hdShortNeed(why string) string {
+	if t, ok := strings.CutSuffix(why, " or slower"); ok { // "Roll needs 50.0 ms/div or slower"
+		_, t, _ = strings.Cut(t, "needs ")
+		return "From " + t
+	}
+	return why
 }
 
 // ---- a stepper ----
@@ -435,9 +504,6 @@ const hdStepRoom = 108
 func (d *HD) stepper(w *hdDrawerRow) {
 	ct := w.ct
 	mid, signs, at := (w.x0+w.x1)/2, w.y+31, w.y+39
-	if w.off {
-		signs, at = w.y+28, w.y+29
-	}
 	names := len(ct.Options) > 1 && !hdIsQuantity(ct.Options[len(ct.Options)-1])
 	less, more := w.fg, w.fg
 	if len(ct.Options) > 1 && !w.off { // the ends of a list are known, a number's are not
@@ -449,15 +515,21 @@ func (d *HD) stepper(w *hdDrawerRow) {
 		}
 	}
 	d.stepKeys(w.x0+13, w.x1-13, signs, names, less, more)
-	d.stepLabel(w, mid)
+	if w.off {
+		d.label(w)
+	} else {
+		d.stepLabel(w, mid)
+	}
 	switch {
+	case w.inside:
+		d.need(w, mid, at, hdStepRoom)
 	case len(ct.Options) > 0:
 		s := hdNoValue
 		if ct.On > 0 && ct.On <= len(ct.Options) {
 			s = ct.Options[ct.On-1]
 		}
 		d.stepName(w, mid, at, s)
-	case ct.Value.Why != "" && w.off: // its last line says why
+	case ct.Value.Why != "" && w.off: // its name's line says why
 		d.stepName(w, mid, at, hdNoValue)
 	case ct.Value.Why != "":
 		l := d.wordLook([]string{ct.Value.Why}, hdStepRoom, 2)
@@ -465,13 +537,11 @@ func (d *HD) stepper(w *hdDrawerRow) {
 	default:
 		d.stepNumber(w, mid, at, d.stepText(&ct.Value))
 	}
-	switch {
-	case w.off:
-		d.why(w, w.x0)
-	case !names && ct.Value.Why == "":
+	if ct.Typed && !w.off { // a tap on it opens the keypad, and on no other
 		for x := mid - 38; x < mid+38; x += 4 {
 			fillRect(d.sf, x, w.y+52, 2, 2, w.dim)
 		}
+		hdSeen("typed", mid-38, w.y+52, 76, 2)
 	}
 }
 
@@ -492,7 +562,7 @@ func (d *HD) stepText(v *touchui.Value) string {
 func (d *HD) stepNumber(w *hdDrawerRow, x, y int, s string) {
 	l := d.look(hdNum16, w.fg)
 	if w.off {
-		l.num, l.dim = hdNum12, w.fg
+		l.dim = w.fg
 	}
 	n := min(d.valueWidth(&l, s), hdStepRoom)
 	d.value(x-n/2, d.middle(l.num, y), n, &l, s)
@@ -505,17 +575,11 @@ func (d *HD) stepName(w *hdDrawerRow, x, y int, s string) {
 		d.stepNumber(w, x, y, s)
 		return
 	}
-	if p := d.hdPen; !w.off {
-		if _, ok := p.lines(hdSans12B, s, hdStepRoom, 1); ok {
-			p.mid(x, p.middle(hdSans12B, y), hdStepRoom, hdSans12B, w.fg, s)
-			return
-		}
+	if _, ok := d.lines(hdSans12B, s, hdStepRoom, 1); ok {
+		d.mid(x, d.middle(hdSans12B, y), hdStepRoom, hdSans12B, w.fg, s)
+		return
 	}
-	most := 2
-	if w.off {
-		most = 1
-	}
-	l := d.wordLook([]string{s}, hdStepRoom, most)
+	l := d.wordLook([]string{s}, hdStepRoom, 2)
 	l.write(x, y, hdStepRoom, w.fg, s)
 }
 
@@ -550,9 +614,6 @@ func (d *HD) stepKeys(x0, x1, y int, names bool, less, more Color) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-408
 func (d *HD) stepLabel(w *hdDrawerRow, mid int) {
 	ct, y := w.ct, w.y+13
-	if w.off {
-		y = w.y + 10
-	}
 	turn, reach := hdTurnA, hdKnobR
 	switch ct.Knob {
 	case touchui.Vertical:
@@ -582,68 +643,40 @@ func (d *HD) stepLabel(w *hdDrawerRow, mid int) {
 
 // ---- a choice ----
 
-// column is where button k%cols of cols stands: at the drawer's margins, a gap
-// from the next, and within the part of the row where a finger finds it.
+// option is the box of button k, where a finger finds it.
 // TRLC-LINKS: REQ-DSO-401
-func (w *hdDrawerRow) column(k, cols int) (x0, x1 int) {
-	k %= cols
-	all, touch := w.x1-w.x0+hdDrawerGap, w.b.Dx()/cols
-	x0, x1 = w.x0+k*all/cols, w.x0+(k+1)*all/cols-hdDrawerGap
-	return max(x0, w.b.Min.X+k*touch+1), min(x1, w.b.Min.X+(k+1)*touch-1)
-}
-
-// option is the box of button k of n in a row, where a finger finds it.
-// TRLC-LINKS: REQ-DSO-401
-func (w *hdDrawerRow) option(k, n int) image.Rectangle {
-	cols := n
-	if w.ct.Height() > 1 {
-		cols = 2
-	}
-	x0, x1 := w.column(k, cols)
-	if w.close {
-		touch := w.b.Dx() / n
-		x0, x1 = w.b.Min.X+k*touch+1, w.b.Min.X+(k+1)*touch-1
-		x0 = max(x0, w.b.Min.X+hdDrawerEdge+1)
-	}
-	y, h := w.y+k/cols*touchui.DrawerRowH, hdButtonH
-	switch {
-	case w.ct.Label == "":
-		y, h = y+hdKeyY-2, hdKeyH+5
-		if w.off && k < cols { // the first line of the list says what it needs
-			y, h = y+17, h-17
-		}
-	case w.off:
-		y, h = y+19, 21
-	case k >= cols: // close under the first line of buttons
-		y += 3
-	default:
-		y += hdButtonY
-	}
-	return image.Rect(x0, y, x1, y+h)
+func (w *hdDrawerRow) option(k int) image.Rectangle {
+	box, _ := touchui.ButtonAt(w.b, w.ct, k)
+	return box
 }
 
 // choice draws every option, the chosen one filled with a cut corner.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-410
 func (d *HD) choice(w *hdDrawerRow) {
 	ct := w.ct
-	n := min(len(ct.Options), touchui.MostPicks)
+	n := ct.Buttons()
 	if n == 0 {
 		return
 	}
-	d.label(w)
-	first := w.option(0, n)
+	tall := ct.Label == ""
+	if tall {
+		w.inside = w.off // a list without a name has no other place for it
+	} else {
+		d.label(w)
+	}
+	if w.inside {
+		d.needBox(w, n)
+		return
+	}
+	first := w.option(0)
 	icons := 0
 	for k := range n {
 		if hdOptionIcon(ct, k) != "" {
 			icons++
 		}
 	}
-	tall := ct.Label == ""
 	most := 2
-	switch {
-	case w.off && !tall:
-		most = 1
-	case tall && icons == 0 && !w.off:
+	if tall && icons == 0 {
 		most = 3
 	}
 	room := first.Dx() - 4
@@ -651,18 +684,8 @@ func (d *HD) choice(w *hdDrawerRow) {
 		room -= hdIconW + 2
 	}
 	l := d.wordLook(ct.Options[:n], room, most)
-	if !l.ok && !tall && icons == 0 { // four long words: the buttons take all their targets' width
-		w.close = true
-		l = d.wordLook(ct.Options[:n], w.option(1, n).Dx()-hdCloseIn, most)
-	}
 	for k := range n {
-		d.oneOption(w, &l, k, w.option(k, n), tall)
-	}
-	switch {
-	case w.off && tall:
-		d.oneLine(w.x0, w.y+9, w.x1-w.x0, hdSans10, w.dim, ct.Off)
-	case w.off:
-		d.why(w, w.x0)
+		d.oneOption(w, &l, k, w.option(k), tall)
 	}
 }
 
@@ -694,20 +717,13 @@ func (d *HD) oneOption(w *hdDrawerRow, l *hdWordLook, k int, b image.Rectangle, 
 	x, y := (b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2
 	if isCh {
 		if chosen && !w.off { // the fill says chosen, the line under it whose
-			fillRect(d.sf, b.Min.X+3, b.Max.Y-6, b.Dx()-6, 4, d.chc(hdCh, ch))
+			fillRect(d.sf, b.Min.X+3, b.Max.Y-6, b.Dx()-6, 4, d.pal.under[ch])
 			y -= 2
 		}
-		f := hdSans12B
-		if w.off {
-			f = hdSans10B
-		}
-		d.mid(x, d.middle(f, y), b.Dx()-4, f, ink, hdNumbers[ch])
+		d.mid(x, d.middle(hdSans12B, y), b.Dx()-4, hdSans12B, ink, hdNumbers[ch])
 		return
 	}
 	room := b.Dx() - 4
-	if w.close {
-		room = b.Dx() - hdCloseIn
-	}
 	switch icon := hdOptionIcon(ct, k); {
 	case icon != "" && tall:
 		d.icon(icon, x-10, b.Min.Y+9, ink)
@@ -717,11 +733,7 @@ func (d *HD) oneOption(w *hdDrawerRow, l *hdWordLook, k int, b image.Rectangle, 
 		s := ct.Options[k]
 		n := min(l.pen.width(l.face, s), room)
 		from := x - (hdIconW+4+n)/2
-		if w.off { // the box is low: the word alone
-			from -= hdIconW/2 + 2
-		} else {
-			d.icon(icon, from, y-7, ink)
-		}
+		d.icon(icon, from, y-7, ink)
 		x = from + hdIconW + 4 + (n+1)/2
 	}
 	l.write(x, y, room, ink, ct.Options[k])
@@ -764,28 +776,20 @@ func hdOptionIcon(ct *touchui.Control, k int) string { return hdOptionIcons[ct.R
 func (d *HD) slide(w *hdDrawerRow) {
 	ct := w.ct
 	x, y := w.x0+8, w.y+39
-	if w.off {
-		x, y = w.x0, w.y+29
-		d.label(w)
-	} else {
-		b := image.Rect(w.x0, w.y+hdKeyY, w.x1, w.y+hdKeyY+hdKeyH)
-		d.boxed(b, d.c(hdHair))
-		hdSeen("button", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
-		if icon := hdRowIcons[ct.Row]; icon != "" {
-			d.icon(icon, x+2, w.y+23, w.fg)
-			x += hdIconW + 14
-		}
-		d.oneLine(x, w.y+19, w.x1-4-x, hdSans10, w.dim, ct.Label)
-	}
+	b, _ := touchui.KeyAt(w.b, ct)
+	d.boxed(b, d.c(hdHair))
+	hdSeen("button", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
+	d.oneLine(x, w.y+19, w.x1-4-x, hdSans10, w.dim, ct.Label)
 	word := "Off"
 	if ct.On != 0 {
 		word = "On"
 	}
 	d.toggle(w, x, y)
-	d.text(x+35, d.middle(hdSans10B, y), 40, hdSans10B, w.fg, word)
-	if w.off {
-		d.why(w, w.x0)
+	if w.say { // in the word's place: the slide shows the state
+		d.oneLine(x+35, y, w.x1-4-x-35, hdSans10, w.dim, hdShortNeed(ct.Off))
+		return
 	}
+	d.text(x+35, d.middle(hdSans10B, y), 40, hdSans10B, w.fg, word)
 }
 
 // readingSwitch draws a measurement that can be switched on, with its value
@@ -794,18 +798,18 @@ func (d *HD) slide(w *hdDrawerRow) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-410
 func (d *HD) readingSwitch(w *hdDrawerRow) {
 	ct := w.ct
-	b := image.Rect(w.x0, w.y+3, w.x1, w.y+58)
+	b, _ := touchui.KeyAt(w.b, ct)
 	place, end := "", w.x1-6
+	if ch, ok := hdChannelOf(ct.Value.ID); ok { // the cell shows two, chosen or not
+		for i := range d.v.Channels[ch].Readings {
+			if d.v.Channels[ch].Readings[i].ID == ct.Value.ID {
+				place = hdNumbers[i]
+			}
+		}
+	}
 	if ct.On != 0 {
 		d.cutBox(b.Min.X, b.Min.Y, b.Dx(), b.Dy(), hdCornerK, d.c(hdChosen))
 		d.cutBox(b.Min.X+2, b.Min.Y+2, b.Dx()-4, b.Dy()-4, hdCornerK-1, d.c(hdCtrl))
-		if ch, ok := hdChannelOf(ct.Value.ID); ok {
-			for i := range d.v.Channels[ch].Readings {
-				if d.v.Channels[ch].Readings[i].ID == ct.Value.ID {
-					place = hdNumbers[i]
-				}
-			}
-		}
 		hdSeen("chosen", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
 	} else {
 		d.boxed(b, d.c(hdHair))
@@ -856,29 +860,22 @@ var hdRowIcons = map[string]string{
 	"hd.lock": "lock", "hd.open.system": "system",
 }
 
-// hdRowIconX is where a tool's picture and its word stand in the row.
-const (
-	hdRowIconX = 12
-	hdRowWordX = hdRowIconX + hdIconW + 12
-)
-
 // action draws a row that does something: one button, or one for each option.
 // TRLC-LINKS: REQ-DSO-401
 func (d *HD) action(w *hdDrawerRow) {
 	ct := w.ct
-	n := min(len(ct.Options), touchui.MostPicks)
+	n := ct.Buttons()
 	if n == 0 {
 		d.oneAction(w)
 		return
 	}
-	d.label(w)
-	most := 2
-	if w.off {
-		most = 1
+	if d.label(w); w.inside {
+		d.needBox(w, n)
+		return
 	}
-	l := d.wordLook(ct.Options[:n], w.option(0, n).Dx()-4, most)
+	l := d.wordLook(ct.Options[:n], w.option(0).Dx()-4, 2)
 	for k := range n {
-		b := w.option(k, n)
+		b := w.option(k)
 		s, ink := ct.Options[k], w.fg
 		if s == "" { // one without a name is not to be had now
 			d.boxed(b, d.c(hdHair))
@@ -888,9 +885,6 @@ func (d *HD) action(w *hdDrawerRow) {
 			ink = d.face(w, b, ink)
 		}
 		l.write((b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2, b.Dx()-4, ink, s)
-	}
-	if w.off {
-		d.why(w, w.x0)
 	}
 }
 
@@ -917,57 +911,33 @@ func (d *HD) face(w *hdDrawerRow, b image.Rectangle, ink Color) Color {
 // TRLC-LINKS: REQ-DSO-401
 func (d *HD) oneAction(w *hdDrawerRow) {
 	ct := w.ct
-	b := image.Rect(w.x0, w.y+hdKeyY, w.x1, w.y+hdKeyY+hdKeyH)
+	b, _ := touchui.KeyAt(w.b, ct)
 	ink := d.face(w, b, w.fg)
 	y, x, room := (b.Min.Y+b.Max.Y)/2, (b.Min.X+b.Max.X)/2, b.Dx()-8
-	icon := hdRowIcons[ct.Row]
-	if w.off {
+	if w.say {
 		y = b.Min.Y + 15
 		need := ct.Off
 		p := d.wordLook([]string{need}, room, 1)
 		p.face = hdSans10
 		p.write(x, b.Min.Y+35, room, w.dim, need)
 	}
-	if icon != "" {
-		d.icon(icon, w.x0+hdRowIconX, y-7, ink)
-		d.oneLine(w.x0+hdRowWordX, y, w.x1-4-w.x0-hdRowWordX, hdSans10B, ink, ct.Label)
-		return
-	}
 	most := 2
-	if w.off {
+	if w.say {
 		most = 1
 	}
 	l := d.wordLook([]string{ct.Label}, room, most)
 	l.write(x, y, room, ink, ct.Label)
 }
 
-// link draws a row that opens another drawer: its name and what is set there,
-// or a tool's picture and name; the arrow says that it opens.
+// link draws a row that opens another drawer: its name and what is set there;
+// the arrow says that it opens.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func (d *HD) link(w *hdDrawerRow) {
 	ct := w.ct
 	mid := w.y + touchui.DrawerRowH/2
-	if w.off {
-		mid = w.y + 20
-	}
-	icon, end := hdRowIcons[ct.Row], w.x1
-	if icon != "" { // a tool has an outline
-		end -= 6
-	}
-	d.chevron(end-6, mid, 6, hdRight, w.fg)
-	hdSeen("opens", end-10, mid-6, 10, 14)
-	room := end - 16 - w.x0
-	if icon != "" {
-		b := image.Rect(w.x0, w.y+hdKeyY, w.x1, w.y+hdKeyY+hdKeyH)
-		d.boxed(b, d.c(hdHair))
-		hdSeen("button", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
-		d.icon(icon, w.x0+hdRowIconX, mid-7, w.fg)
-		d.oneLine(w.x0+hdRowWordX, mid, room-hdRowWordX, hdSans10B, w.fg, ct.Label)
-		if w.off {
-			d.oneLine(w.x0+4, w.y+43, w.x1-4-w.x0-4, hdSans10, w.dim, ct.Off)
-		}
-		return
-	}
+	d.chevron(w.x1-6, mid, 6, hdRight, w.fg)
+	hdSeen("opens", w.x1-10, mid-6, 10, 14)
+	room := w.x1 - 16 - w.x0
 	s := ""
 	if ct.On > 0 && ct.On <= len(ct.Options) {
 		s = ct.Options[ct.On-1]
@@ -975,8 +945,14 @@ func (d *HD) link(w *hdDrawerRow) {
 	switch {
 	case w.off:
 		d.label(w)
-		d.oneLine(w.x0, w.y+29, room, hdSans10B, w.fg, s)
-		d.why(w, w.x0)
+		if s == "" {
+			s = hdNoValue
+		}
+		if w.inside {
+			d.oneLine(w.x0, w.y+41, room, hdSans10, w.dim, hdShortNeed(ct.Off))
+			return
+		}
+		d.oneLine(w.x0, w.y+41, room, hdSans12B, w.fg, s)
 	case s == "":
 		d.oneLine(w.x0, mid, room, hdSans12B, w.fg, ct.Label)
 	default:
@@ -985,14 +961,23 @@ func (d *HD) link(w *hdDrawerRow) {
 	}
 }
 
-// more draws the page row: which way the pages go, and what is there.
-// TRLC-LINKS: REQ-DSO-401
+// more draws the page row: which way the pages go, and what is there. From the
+// third page on it leads back as well, and says which page this is.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-408
 func (d *HD) more(w *hdDrawerRow) {
 	ct := w.ct
 	d.rule(w.b, w.y)
+	names := ""
+	if len(ct.Options) > 0 {
+		names = ct.Options[0]
+	}
+	back, on := touchui.PageKeys(w.b, d.v.Drawer.Pages)
+	if !back.Empty() {
+		d.pages(w, back, on, names)
+		return
+	}
 	y := w.y + touchui.DrawerRowH/2
-	names := len(ct.Options) > 0 && ct.Options[0] != ""
-	if names {
+	if names != "" {
 		y = w.y + 20
 	}
 	x := w.x0
@@ -1003,8 +988,38 @@ func (d *HD) more(w *hdDrawerRow) {
 		d.chevron(w.x1-6, y, 6, hdRight, w.fg)
 	}
 	d.text(x, d.middle(hdSans10B, y), w.x1-16-x, hdSans10B, w.fg, ct.Label)
-	if names {
-		d.oneLine(w.x0, w.y+43, w.x1-w.x0, hdSans10, w.dim, ct.Options[0])
+	if names != "" {
+		d.oneLine(w.x0, w.y+43, w.x1-w.x0, hdSans10, w.dim, names)
+	}
+}
+
+// pages draws a page row that leads both ways: an arrow to the page before, this
+// one's number, and what the next one has.
+// TRLC-LINKS: REQ-DSO-401
+func (d *HD) pages(w *hdDrawerRow, back, on image.Rectangle, names string) {
+	p := &d.v.Drawer
+	y := w.y + touchui.DrawerRowH/2
+	less, more := w.fg, w.fg
+	if p.Page <= 1 {
+		less = d.c(hdOffInk)
+	}
+	if p.Page >= p.Pages {
+		more, names = d.c(hdOffInk), ""
+	}
+	d.chevron(w.x0+13, y, 7, hdLeft, less)
+	d.chevron(w.x1-13, y, 7, hdRight, more)
+	hdSeen("less", w.x0+6, y-7, 15, 15)
+	hdSeen("more", w.x1-20, y-7, 15, 15)
+	vline(d.sf, back.Max.X, w.y+12, w.y+touchui.DrawerRowH-13, d.c(hdHair))
+	s := strconv.AppendInt(append(d.buf[:0], "Page "...), int64(p.Page), 10)
+	s = strconv.AppendInt(append(s, " of "...), int64(p.Pages), 10)
+	if names != "" {
+		y = w.y + 20
+	}
+	x, room := on.Min.X+10, w.x1-26-on.Min.X-10
+	d.text(x, d.middle(hdSans10B, y), room, hdSans10B, w.fg, bstr(s))
+	if names != "" {
+		d.oneLine(x, w.y+43, room, hdSans10, w.dim, names)
 	}
 }
 

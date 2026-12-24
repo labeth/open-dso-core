@@ -92,7 +92,7 @@ func (p *TouchPage) use(call *uimodel.DrawerCall) (step *uimodel.DrawerStep, swe
 	if err != nil {
 		return nil, false, err
 	}
-	if ct.Row == hdFocus || ct.Row == hdLock { // the screen's: no setting, no step
+	if hdScreens(ct.Row) { // the screen's: no setting, no step
 		if p.sw == nil {
 			return nil, false, errors.New(hdOnlyScope) //nolint:staticcheck // ST1005: a reason of the screen, shown as it is
 		}
@@ -263,6 +263,8 @@ func (p *TouchPage) chosen(call *uimodel.DrawerCall, ct *touchui.Control, r *row
 	n := call.N
 	set := func(v int) func(*Controller) error { return func(c *Controller) error { return r.set(c, v) } }
 	switch {
+	case ct.Kind == touchui.Switch && r.id == hdRowZoom && (n == 0 || n == 1): // the tile of the tools: on is the last factor
+		return func(c *Controller) error { return c.setZoom(choose(n == 1, hdZoomFactor(c.snap()), 1)) }
 	case ct.Kind == touchui.Switch && (n == 0 || n == 1):
 		for ch, d := range hdReadDrawers {
 			if call.Drawer == d { // the row has a bit a channel
@@ -320,8 +322,8 @@ func (c *Controller) typeNumber(r *row, label, text string) error {
 	if r.id == hdRowHoldoff && strings.EqualFold(text, onOff[0].t) {
 		return r.setNumber(c, s, 0)
 	}
-	unit, lo, hi, toRow := r.typedIn(s)
-	if !(hi > lo) && r.id == hdRowTrigPos {
+	unit, lo, hi, toRow := r.typedIn(s, recordSeconds(c.hd.Load(), s))
+	if !(hi > lo) && (r.id == hdRowTrigPos || r.id == hdRowZoomPos) {
 		return errors.New("there is no time/div yet")
 	}
 	v, err := parseNumber(text, unit)

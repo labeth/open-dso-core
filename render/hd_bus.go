@@ -139,7 +139,7 @@ func (d *HD) packet(p *touchui.BusRow, chosen bool) {
 			line = d.c(hdErr)
 		}
 		d.cellBox(x0, x1, line)
-		d.cellText(x0, x1, p.Address, hdNum12, d.cellInk(chosen, p.Error != ""))
+		d.cellText(x0, x1, x1-x0, p.Address, hdNum12, d.cellInk(chosen, p.Error != ""))
 	} else {
 		for i := range cells {
 			d.cell(&cells[i], chosen)
@@ -177,10 +177,13 @@ func (d *HD) cellBox(x0, x1 int, line Color) {
 }
 
 // cellText writes s in the middle of a cell, in face f or a smaller one, or
-// not at all: a byte is never cut.
+// not at all: a byte is never cut. whole is the width that the cell has where the
+// plot's edge does not cut it: it decides the face, so that a byte at the edge is
+// as large as its neighbours or is not there.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
-func (d *HD) cellText(x0, x1 int, s string, f hdFace, ink Color) {
-	room := x1 - x0 - 5
+func (d *HD) cellText(x0, x1, whole int, s string, f hdFace, ink Color) {
+	const free = 5
+	room := max(whole, x1-x0) - free
 	for _, g := range [...]hdFace{f, hdNum12, hdNum10} {
 		if g > f {
 			continue
@@ -189,6 +192,9 @@ func (d *HD) cellText(x0, x1 int, s string, f hdFace, ink Color) {
 			g = hdSans12B
 		}
 		if d.width(g, s) <= room {
+			if room = x1 - x0 - free; d.width(g, s) > room {
+				return
+			}
 			d.mid((x0+x1)/2, d.middle(g, d.fr.Lane.Min.Y+(hdCellTop+hdCellFoot)/2-1), room, g, ink, s)
 			return
 		}
@@ -215,6 +221,8 @@ func (d *HD) cell(c *touchui.BusCell, chosen bool) {
 	if !ok {
 		return
 	}
+	w := d.window()
+	whole := d.fr.TimeX(c.Part[1], w) - d.fr.TimeX(c.Part[0], w) // the cell's own width, on the plot or not
 	line, ink, mid := d.c(hdDim), d.cellInk(chosen, false), (x0+x1)/2
 	switch c.Kind {
 	case touchui.CellData, touchui.CellAddress:
@@ -222,7 +230,7 @@ func (d *HD) cell(c *touchui.BusCell, chosen bool) {
 			line = d.c(hdFg)
 		}
 		d.cellBox(x0, x1, line)
-		d.cellText(x0, x1, c.Text, hdNum18, ink)
+		d.cellText(x0, x1, whole, c.Text, hdNum18, ink)
 	case touchui.CellDirection:
 		d.cellBox(x0, x1, line)
 		if y := d.fr.Lane.Min.Y + (hdCellTop+hdCellFoot)/2 - 1; d.width(hdSans10, c.Text) <= x1-x0-2 {
@@ -237,10 +245,10 @@ func (d *HD) cell(c *touchui.BusCell, chosen bool) {
 		}
 	case touchui.CellNoAnswer:
 		d.cellBox(x0, x1, d.c(hdErr))
-		d.cellText(x0, x1, "N", hdNum18, d.pal.errCtrl)
+		d.cellText(x0, x1, whole, "N", hdNum18, d.pal.errCtrl)
 	case touchui.CellBad:
 		d.cellBox(x0, x1, d.c(hdErr))
-		d.cellText(x0, x1, c.Text, hdNum18, d.pal.errCtrl)
+		d.cellText(x0, x1, whole, c.Text, hdNum18, d.pal.errCtrl)
 	}
 }
 

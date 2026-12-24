@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
@@ -43,6 +44,7 @@ const (
 	hdOpen         = hdOwn + "open."
 	hdFocus        = hdOwn + "focus"
 	hdLock         = hdOwn + "lock"
+	hdSpanKeys     = hdOwn + "span"
 	hdWhichRef     = hdOwn + "reference"
 	hdReadChan     = hdOwn + "channel"
 	hdRemoveMeas   = hdOwn + "measure.remove"
@@ -117,7 +119,7 @@ var hdDrawerDefs = map[string]*hdDrawerDef{
 	hdDrawSetups:  {title: "Setups", colour: hdChosen, sub: true, pages: []string{"1 to 5", "6 to 11", "12 to 17", "18 to 20"}},
 	hdDrawSystem:  {title: "System", colour: hdChosen, sub: true, pages: []string{""}},
 	hdDrawBus:     {title: "Bus", colour: "bus", pages: []string{"Protocol, lines", "Framing", "Layer, trigger", "Stream"}},
-	hdDrawFFT:     {title: "FFT", colour: hdChosen, pages: []string{"Peaks", "Window, axis, span", "Other views"}},
+	hdDrawFFT:     {title: "FFT", colour: hdChosen, pages: []string{"Peaks", "Window, span", "Other views"}},
 	hdDrawBode:    {title: "Bode", colour: hdChosen, sub: true, pages: []string{""}},
 	hdDrawSound:   {title: "Sound", colour: hdChosen, sub: true, pages: []string{"Tuner", "Trace, envelope", "V/oct, drift", "Take"}},
 	hdDrawMask:    {title: "Mask", colour: hdChosen, pages: []string{"Test", "Build"}},
@@ -230,12 +232,12 @@ var hdTriggerPlaces = []hdPlace{
 	auto("trig.mode", hdDrawTrigger, 1, 5, "Mode"),
 	auto("trig.force", hdDrawTrigger, 1, 6, "Trigger"),
 	typed("trig.pulse_when", hdDrawTrigger, 2, 1, "When the width is"),
-	typed("trig.pulse_min", hdDrawTrigger, 2, 2, "Shortest"),
-	typed("trig.pulse_max", hdDrawTrigger, 2, 3, "Longest"),
+	typed("trig.pulse_min", hdDrawTrigger, 2, 2, "At least").as(hdKindAuto, hdLimitName),
+	typed("trig.pulse_max", hdDrawTrigger, 2, 3, "At most").as(hdKindAuto, hdLimitName),
 	typed("trig.pulse_level", hdDrawTrigger, 2, 4, "Width measured at"),
 	typed("trig.slope_when", hdDrawTrigger, 2, 1, "When the edge takes"),
-	typed("trig.slope_min", hdDrawTrigger, 2, 2, "Shortest"),
-	typed("trig.slope_max", hdDrawTrigger, 2, 3, "Longest"),
+	typed("trig.slope_min", hdDrawTrigger, 2, 2, "At least").as(hdKindAuto, hdLimitName),
+	typed("trig.slope_max", hdDrawTrigger, 2, 3, "At most").as(hdKindAuto, hdLimitName),
 	typed("trig.slope_low", hdDrawTrigger, 2, 4, "Measured from"),
 	typed("trig.slope_high", hdDrawTrigger, 2, 5, "Measured to"),
 	typed("trig.video_std", hdDrawTrigger, 2, 1, "Standard"),
@@ -254,10 +256,11 @@ func hdChanPlaces() (out []hdPlace) {
 		out = append(
 			out,
 			auto(id("vdiv"), d, 1, 1, "Scale"),
-			also("", d, 1, 2, "Range used", touchui.Gauge, func(h *hdFill, ct *touchui.Control) { h.rangeUsed(ct, ch) }),
-			auto(id("offset"), d, 1, 3, "Position"),
-			auto(id("coupling"), d, 1, 4, "Coupling"),
-			auto(id("probe"), d, 1, 5, "Probe"),
+			auto(id("offset"), d, 1, 2, "Position"),
+			auto(id("coupling"), d, 1, 3, "Coupling"),
+			auto(id("probe"), d, 1, 4, "Probe"),
+			// nothing to touch stands between the probe and the key that switches off
+			also("", d, 1, 5, "Range used", touchui.Gauge, func(h *hdFill, ct *touchui.Control) { h.rangeUsed(ct, ch) }),
 			auto(id("on"), d, 1, 6, "Channel").as(touchui.Remove, func(h *hdFill, ct *touchui.Control) {
 				if !h.s.chDisp[ch] {
 					ct.Kind = touchui.Action
@@ -301,13 +304,17 @@ var hdAcquirePlaces = []hdPlace{
 
 var hdToolPlaces = []hdPlace{
 	heading(hdDrawTools, 1, 1, "View"),
-	also(hdRowZoom, hdDrawTools, 1, 2, "Zoom", touchui.Action, nil).tile(),
-	link(hdDrawCursors, hdDrawTools, 1, 3, "").as(touchui.Link, func(_ *hdFill, ct *touchui.Control) { ct.Label = rowByID[hdRowCursors].label }).tile(),
+	also(hdRowZoom, hdDrawTools, 1, 2, "Zoom", touchui.Switch, func(h *hdFill, ct *touchui.Control) { ct.On = b2ic(h.s.zoom > 1) }).tile(),
+	link(hdDrawCursors, hdDrawTools, 1, 3, "").as(touchui.Link, func(h *hdFill, ct *touchui.Control) {
+		ct.Label, ct.On = rowByID[hdRowCursors].label, b2ic(h.s.curOn)
+	}).tile(),
 	link(hdDrawDisplay, hdDrawTools, 1, 4, "Display").tile(),
 	also(hdFocus, hdDrawTools, 1, 5, "Focus", touchui.Switch, func(h *hdFill, ct *touchui.Control) { ct.On = b2ic(h.u.Focus) }).tile(),
 	heading(hdDrawTools, 1, 6, "Analyse"),
-	link(hdDrawMath, hdDrawTools, 1, 7, "Math").tile(),
-	link(hdDrawRef, hdDrawTools, 1, 8, "Reference").tile(),
+	link(hdDrawMath, hdDrawTools, 1, 7, "Math").as(touchui.Link, func(h *hdFill, ct *touchui.Control) { ct.On = b2ic(h.isOn(hdDrawMath)) }).tile(),
+	link(hdDrawRef, hdDrawTools, 1, 8, "Reference").as(touchui.Link, func(h *hdFill, ct *touchui.Control) {
+		ct.On = b2ic(h.isOn(hdRefIDs[0]) || h.isOn(hdRefIDs[1]))
+	}).tile(),
 	link(hdDrawXY, hdDrawTools, 1, 9, "X-Y").tile(),
 	auto("sys.autoset", hdDrawTools, 1, 10, "Auto setup").tile(),
 	heading(hdDrawTools, 1, 11, "Instrument"),
@@ -317,10 +324,15 @@ var hdToolPlaces = []hdPlace{
 	link(hdDrawSystem, hdDrawTools, 1, 15, "System").tile(),
 
 	auto(hdRowCursors, hdDrawCursors, 1, 1, "Measure").as(hdKindAuto, hdCursorKind),
-	auto(rowCursA, hdDrawCursors, 1, 2, "Cursor A"),
-	auto(rowCursB, hdDrawCursors, 1, 3, "Cursor B"),
-	auto("curs.active", hdDrawCursors, 1, 4, "Adjust moves"),
-	also(hdRowCursors, hdDrawCursors, 1, 5, "Cursors off", touchui.Remove, nil),
+	typed(rowCursA, hdDrawCursors, 1, 2, "Cursor A"),
+	typed(rowCursB, hdDrawCursors, 1, 3, "Cursor B"),
+	typed("curs.active", hdDrawCursors, 1, 4, "Adjust moves"),
+	also(hdSnap, hdDrawCursors, 1, 5, "Snap to edges", touchui.Switch, hdSnapFill),
+	also(hdRowCursors, hdDrawCursors, 1, 6, "Cursors off", touchui.Remove, func(h *hdFill, ct *touchui.Control) {
+		if !h.s.curOn {
+			*ct = touchui.Control{Kind: touchui.Text}
+		}
+	}),
 
 	auto("view.persist", hdDrawDisplay, 1, 1, "Persistence"),
 	auto("sys.skin", hdDrawDisplay, 1, 2, "Colours"),
@@ -419,10 +431,11 @@ var hdSpectrumPlaces = []hdPlace{
 	auto(hdRowWindow, hdDrawFFT, 2, 3, "Window"),
 	auto(hdRowLog, hdDrawFFT, 2, 4, "Frequency axis"),
 	auto(hdRowSecond, hdDrawFFT, 2, 5, "Second marker"),
-	auto("view.peaks", hdDrawFFT, 2, 6, "Peaks listed"),
+	also(hdSpanKeys, hdDrawFFT, 2, 6, "Show", touchui.Action, hdSpanChoices),
 	auto(hdRowView, hdDrawFFT, 3, 1, "View"),
 	link(hdDrawBode, hdDrawFFT, 3, 3, "Bode"),
 	link(hdDrawSound, hdDrawFFT, 3, 4, "Sound"),
+	auto("view.peaks", hdDrawFFT, 3, 5, "Peaks listed"),
 
 	auto("view.bode_ref", hdDrawBode, 1, 1, "Reference"),
 	auto("view.bode_dut", hdDrawBode, 1, 2, "Measured"),
@@ -504,13 +517,14 @@ func hdReadingPlaces() (out []hdPlace) {
 // by the sheets' word.
 var hdLabels = map[string]map[string]string{
 	"trig.pulse_when": hdCondWords, "trig.slope_when": hdCondWords,
-	hdRowMask:       {"Test": "Go on", "Stop on fail": "Stop"},
-	"acq.mode":      {"Peak": "Peak detect"},
-	hdRowType:       {"Pulse": "Pulse width", "I2C": "I²C", "Serial": "Bus bytes"},
-	hdRowProto:      {"I2C": "I²C", "Manch": "Manchester", "1553": "MIL-1553", "ARINC": "ARINC 429"},
-	"snd.page":      {"MODULATION": "Modulation", "ENVELOPE": "Envelope", "HARMONICS": "Harmonics", "V/OCT": "V/oct"},
-	"snd.trig_gate": {"TRIG": "Trigger"},
-	hdRowWindow:     {"Rectangular": "Rect."}, // the plot says it in full
+	hdRowMask:          {"Test": "Go on", "Stop on fail": "Stop"},
+	"acq.mode":         {"Peak": "Peak detect"},
+	hdRowType:          {"Pulse": "Pulse width", "I2C": "I²C", "Serial": "Bus bytes"},
+	hdRowProto:         {"I2C": "I²C", "Manch": "Manchester", "1553": "MIL-1553", "ARINC": "ARINC 429"},
+	"snd.page":         {"MODULATION": "Modulation", "ENVELOPE": "Envelope", "HARMONICS": "Harmonics", "V/OCT": "V/oct"},
+	"snd.trig_gate":    {"TRIG": "Trigger"},
+	"bus.strip_format": {"Hex+String": "Both"},
+	hdRowWindow:        {"Rectangular": "Rect."}, // the plot says it in full
 }
 
 // hdCondWords are the words of a time condition.
@@ -531,7 +545,7 @@ var hdActLabels = map[string]string{
 var hdDimWhy = map[string]string{
 	"sys.print": "No USB stick output here", "acq.sr_restart": "Needs Super-resolution on", "meas.clear": "None is chosen",
 	"cmp.clear_refs": "There is no reference", "cmp.clear_mask": "There is no mask", "bus.auto_detect": "It is looking for the bus", "bus.stream_mode": "The stream runs",
-	hdRowMath: "Math is off", hdRowCursors: "Cursors are off",
+	hdRowMath: "Math is off", hdRowCursors: hdCursorsOff,
 	hdRowMask: "There is no mask", "cmp.counters": "There is no mask",
 }
 
@@ -539,14 +553,13 @@ var hdDimWhy = map[string]string{
 // after "Needs", by the row.
 var hdWhy = map[string]string{
 	"acq.averages": "Needs Average mode", "acq.eres": "Needs ERes mode", "acq.ets": "Not with this memory", "acq.depth": "Time/div sets it here",
-	hdRowZoomPos: "Needs Zoom on", rowCursA: "Cursors are off", rowCursB: "Cursors are off", "curs.active": "Cursors are off",
+	hdRowZoomPos: "Needs Zoom on", rowCursA: hdCursorsOff, rowCursB: hdCursorsOff, "curs.active": hdCursorsOff,
 	"trig.edge": "The bus is the source", hdRowLevel: "The bus's bytes decide", "acq.sr_show": "Needs Super-resolution on",
 	"acq.sr_gate_start": "Needs Super-resolution on", "acq.sr_gate_end": "Needs Super-resolution on",
 	"bus.strip_format": "Needs a protocol", hdDrawBus + ".match": "Needs a protocol", "bus.trigger_on": "Needs a protocol",
 	rowI2CAddr: "Needs I²C", "bus.receiver": "Needs UART, I²C or SPI", "bus.stream_value": "Needs On value", hdRowLayer: "This protocol has no layers",
 	rowLayerAddr: "Needs the Address filter", "bus.layer_direction": "Needs the Address filter",
 	"cmp.show_a": "R1 is empty", "cmp.show_b": "R2 is empty", "view.marker": "Needs the FFT",
-	"sys.typeface": "This screen has one typeface",
 }
 
 // hdOptsKey is all that the choices, buttons and their words depend on. When
@@ -616,13 +629,37 @@ func hdChoices(s *sv, r *row) *hdOpts {
 		o.labels, o.vals = hdDepths(d.Deepest(), s.memDepth)
 		return o
 	}
-	for _, x := range r.options(s) {
+	list := r.options(s)
+	if r.id == hdRowProto {
+		list = hdCommonFirst(list)
+	}
+	for _, x := range list {
 		if x.v == 0 && (r.id == hdRowMath || r.id == hdRowMask || r.id == hdRowCursors) {
 			continue // off is a button of its own
 		}
 		o.labels, o.vals = append(o.labels, hdChoiceWord(s, r.id, x)), append(o.vals, x.v)
 	}
 	return o
+}
+
+// hdCommon are the protocols that most look for, which the list begins with.
+var hdCommon = []int{
+	framecalc.ProtoOff, framecalc.ProtoAuto, framecalc.ProtoUART, framecalc.ProtoI2C, framecalc.ProtoSPI, framecalc.ProtoCAN, framecalc.ProtoLIN,
+}
+
+// hdCommonFirst are the protocols with the common ones first and the others
+// after them in the sheets' order.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func hdCommonFirst(l []opt) []opt {
+	l = slices.Clone(l)
+	place := func(o opt) int {
+		if i := slices.Index(hdCommon, o.v); i >= 0 {
+			return i
+		}
+		return len(hdCommon)
+	}
+	slices.SortStableFunc(l, func(a, b opt) int { return place(a) - place(b) })
+	return l
 }
 
 // hdRowDepth is the row of the record's depth.
@@ -848,6 +885,10 @@ func (h *hdFill) drawer() {
 		h.list(d, rowByID[def.id])
 		return
 	}
+	if def.id == hdDrawSetups && !h.page {
+		h.setups(d)
+		return
+	}
 	d.Pages = len(def.pages)
 	d.Page = clampInt(h.u.Page, 1, d.Pages)
 	places := hdAt[def.id][d.Page-1]
@@ -888,13 +929,33 @@ func (h *hdFill) pageRow(d *touchui.Drawer, pages []string) {
 		d.Rows = append(d.Rows, touchui.Control{Kind: touchui.Text})
 	}
 	ct := touchui.Control{Kind: touchui.More, Label: "More", On: d.Page + 1}
-	if d.Page == d.Pages {
+	switch {
+	case d.Pages > 2: // it leads both ways, and ends at the ends
+		ct.Label = h.pageWord(d.Page, d.Pages)
+		ct.On %= d.Pages + 1
+	case d.Page == d.Pages:
 		ct.Label, ct.On = "Back", 1
 	}
-	if pages != nil {
+	if pages != nil && ct.On > 0 {
 		ct.Options = pages[ct.On-1 : ct.On]
 	}
 	d.Rows = append(d.Rows, ct)
+}
+
+// pageWord says which page of how many is open.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-416
+func (h *hdFill) pageWord(n, of int) string {
+	c := &h.u.cache
+	if at := [2]int{n, of}; c.pageAt != at {
+		c.pageAt, c.pageText = at, join("Page ", itoa(n), " of ", itoa(of))
+	}
+	return c.pageText
+}
+
+// hdNextPage is what the name of a list's next page was made of.
+type hdNextPage struct {
+	row     string
+	at, all int
 }
 
 // list fills a drawer that is the list of row r's choices.
@@ -909,12 +970,77 @@ func (h *hdFill) list(d *touchui.Drawer, r *row) {
 	if i := slices.Index(o.vals[from:to], h.choiceOf(r)); i >= 0 {
 		ct.On = i + 1
 	}
+	c := &h.u.cache
+	if at := (hdNextPage{r.id, to, len(o.labels)}); c.nextAt != at {
+		c.nextAt, c.next[0] = at, ""
+		if to < len(o.labels) {
+			c.next[0], _, _ = strings.Cut(o.labels[to], " (")
+			if utf8.RuneCountInString(c.next[0]) <= 8 {
+				c.next[0] = join("From ", c.next[0])
+			}
+		}
+	}
 	if r.id == hdRowLayer && !o.rel {
 		ct.Off = hdWhy[hdRowLayer]
 	}
+	if ct.Off != "" { // names that cannot be chosen are no list
+		d.Pages, d.Page = 1, 1
+		d.Rows = append(d.Rows, touchui.Control{Kind: touchui.Text, Label: ct.Off})
+		return
+	}
 	d.Rows = append(d.Rows, ct)
 	h.pageRow(d, nil)
+	if ct := &d.Rows[len(d.Rows)-1]; ct.Kind == touchui.More && c.next[0] != "" { // the next page's first name
+		ct.Options = c.next[:]
+	}
 }
+
+// hdWhichSetup is the choice of the setup that the drawer's keys are for.
+const hdWhichSetup = hdOwn + "setup"
+
+// hdSetupsPage is how many setups a page of their drawer has.
+const hdSetupsPage = 2 * (hdDrawerRows - 3)
+
+// setups fills the drawer of the setups: Default setup, the slots by name or as
+// empty, and what can be done with the chosen one. (A page of a phone has room
+// for the keys of each, hdSetupPlaces.)
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func (h *hdFill) setups(d *touchui.Drawer) {
+	d.Pages = (setupSlots + hdSetupsPage - 1) / hdSetupsPage
+	d.Page = clampInt(h.u.Page, 1, d.Pages)
+	from := (d.Page - 1) * hdSetupsPage
+	to := min(from+hdSetupsPage, setupSlots)
+	c := &h.u.cache
+	if c.setupsOf != h.s.slotUsed || c.setups[0] == "" {
+		c.setupsOf = h.s.slotUsed
+		for i := range c.setups {
+			c.setups[i] = join(choose(h.s.slotUsed[i+1], "Setup ", "Empty "), itoa(i+1))
+		}
+	}
+	names := touchui.Control{Row: hdWhichSetup, Kind: touchui.Choice, Options: c.setups[from:to]}
+	keys := touchui.Control{Kind: touchui.Text, Label: "Choose a setup"}
+	if n := h.u.Slot; n > from && n <= to {
+		names.On = n - from
+		keys = h.control(&hdPlace{row: hdSetupIDs[n], kind: hdKindAuto, label: hdSetupNames[n]})
+		if !h.s.slotUsed[n] { // there is nothing to recall
+			keys.Label, keys.Options = hdSetupSaves[n], nil
+		}
+	}
+	d.Rows = append(d.Rows, h.control(hdAt[hdDrawSetups][0][0]), names, keys)
+	h.pageRow(d, nil)
+	if ct := &d.Rows[len(d.Rows)-1]; to < setupSlots {
+		c.next[0], c.nextAt = c.setups[to], hdNextPage{}
+		ct.Options = c.next[:]
+	}
+}
+
+// The setups' rows, their names, and what the key of an empty one says.
+var hdSetupIDs, hdSetupNames, hdSetupSaves = func() (id, name, save [setupSlots + 1]string) {
+	for n := 1; n <= setupSlots; n++ {
+		id[n], name[n], save[n] = "file.setup"+itoa(n), "Setup "+itoa(n), "Save in "+itoa(n)
+	}
+	return id, name, save
+}()
 
 // choiceOf is the value of a choice row, the trigger's type as the head has
 // it: an armed bus trigger is none of a HAL scope's types.
@@ -938,7 +1064,8 @@ func (h *hdFill) control(p *hdPlace) touchui.Control {
 		}
 		return *ct
 	}
-	if !rowShown(r.id, h.shape) || p.when && !r.relevant(h.s) && p.drawer != hdDrawRef {
+	kept := p.drawer == hdDrawRef || p.drawer == hdDrawCursors && h.page // greyed, where others leave
+	if !rowShown(r.id, h.shape) || p.when && !r.relevant(h.s) && !kept {
 		return touchui.Control{Kind: touchui.Text}
 	}
 	h.look(ct, r)
@@ -980,12 +1107,18 @@ func (h *hdFill) look(ct *touchui.Control, r *row) {
 		if t := h.numberWord(r); t != "" {
 			ct.Options, ct.On = h.text(t), 1
 		}
+		ct.Typed = hdTyped(r)
 	case r.kind == wsview.Bytes:
 		ct.Kind, ct.Options, ct.On = touchui.Link, h.text(h.matchWord()), 1
 	default:
 		h.chooser(ct, r)
 	}
 }
+
+// hdTyped reports whether a tap on row r's number opens the keypad; its dotted
+// line says so.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-409
+func hdTyped(r *row) bool { return r.kind == wsview.Number && r.lim != nil }
 
 // chooser gives ct the choices of Enum row r.
 // TRLC-LINKS: REQ-DSO-412
@@ -1156,6 +1289,22 @@ func hdNoLimits(h *hdFill, ct *touchui.Control) {
 		ct.Label = "An edge has no limits"
 	default:
 		ct.Label = "This type's limits cannot be set here"
+	}
+}
+
+// hdLimitName says which way a width's limit goes: with one limit it is what the
+// condition says, with two the lower and the upper one.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func hdLimitName(h *hdFill, ct *touchui.Control) {
+	when := rowByID[choose(strings.HasPrefix(ct.Row, "trig.slope"), "trig.slope_when", "trig.pulse_when")]
+	o := h.opts(when, false)
+	if i := slices.Index(o.vals, when.get(h.s)); i >= 0 {
+		switch o.labels[i] {
+		case hdCondWords["< min"]:
+			ct.Label = "Shorter than"
+		case hdCondWords["> max"]:
+			ct.Label = "Longer than"
+		}
 	}
 }
 

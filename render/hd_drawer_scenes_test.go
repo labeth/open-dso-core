@@ -158,7 +158,7 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 	case "tools/1":
 		head := func(name string) hdCtl { return hdCtl{Kind: touchui.Heading, Label: name} }
 		return hdCtls{
-			head("View"), hdTile(hdDo("time.zoom", "Zoom")), hdTile(hdGo("hd.open.cursors", "Cursors")), hdTile(hdGo("hd.open.display", "Display")), hdTile(hdTurn("hd.focus", "Focus", 0)),
+			head("View"), hdTile(hdTurn("time.zoom", "Zoom", 0)), hdTile(hdGo("hd.open.cursors", "Cursors")), hdTile(hdGo("hd.open.display", "Display")), hdTile(hdTurn("hd.focus", "Focus", 0)),
 			head("Analyse"), hdTile(hdGo("hd.open.math", "Math")), hdTile(hdGo("hd.open.reference", "Reference")), hdTile(hdGo("hd.open.xy", "X-Y")), hdTile(hdDo("sys.autoset", "Auto setup")),
 			head("Instrument"), hdTile(hdDo("sys.print", "Picture")), hdTile(hdGo("hd.open.setups", "Setups")), hdTile(hdTurn("hd.lock", "Lock touch", 0)), hdTile(hdGo("hd.open.system", "System")),
 		}
@@ -205,8 +205,9 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 		return append(l, hdMore(2, "Levels, overshoot"))
 	case "setups/1":
 		return hdCtls{
-			hdDo("sys.default", "Default setup"), hdDo("file.setup1", "Setup 1", "Replace", "Recall"), hdDo("file.setup2", "Setup 2", "Save", ""),
-			hdDo("file.setup3", "Setup 3", "Save", ""), hdDo("file.setup4", "Setup 4", "Save", ""), hdDo("file.setup5", "Setup 5", "Save", ""), hdMore(2, "6 to 11"),
+			hdDo("sys.default", "Default setup"),
+			hdPick("hd.setup", "", 1, "Setup 1", "Empty 2", "Empty 3", "Empty 4", "Empty 5", "Empty 6", "Empty 7", "Empty 8"),
+			hdDo("file.setup1", "Setup 1", "Replace", "Recall"), hdMore(2, "From Empty 9"),
 		}
 	case "cursors/1":
 		on := 2
@@ -222,7 +223,7 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 		for i := range l {
 			l[i] = hdEmptyRow
 		}
-		return append(l, hdPick("view.fft_source", "Source", 1, hdChs...), hdDo("view.marker", "Marker to largest peak"), hdMore(2, "Window, axis, span"))
+		return append(l, hdPick("view.fft_source", "Source", 1, hdChs...), hdDo("view.marker", "Marker to largest peak"), hdMore(2, "Window, span"))
 	case "mask/1":
 		none := v.Mask.Phase == touchui.MaskNone
 		off := func(c hdCtl) hdCtl {

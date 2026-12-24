@@ -253,6 +253,15 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 	if s.curOn && s.curType == 0 {
 		a.curV, a.curOK = cursorTraceVolts(f, s)
 	}
+	if statKey(s) == a.statKey && c.hd.Load() != nil && !slices.Equal(a.statMeas, s.meas) { // another row: the others go on
+		for it := range a.stats {
+			if !slices.Contains(s.meas, it) {
+				delete(a.stats, it)
+				delete(a.statLast, it)
+			}
+		}
+		a.statMeas = s.meas
+	}
 	if k := statKey(s); k != a.statKey || !slices.Equal(a.statMeas, s.meas) {
 		pop := statPopOf(s)
 		a.statWhy = ""

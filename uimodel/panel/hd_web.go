@@ -106,12 +106,13 @@ func (p *TouchPage) drawers(reference int) (out uimodel.Drawers) {
 func (p *TouchPage) with(u *HDState, fn func(h *hdFill)) {
 	if p.sw != nil {
 		u.Focus, u.Locked = p.sw.HDSwitch(hdFocus), p.sw.HDSwitch(hdLock)
+		u.NoSnap = !p.sw.HDSwitch(hdSnap)
 	}
 	p.view.Reset()
 	s := p.c.snapLent()
 	defer s.release()
 	h := &u.fill
-	*h = hdFill{c: p.c, s: s, u: u, v: &p.view, shape: s.shape()}
+	*h = hdFill{c: p.c, s: s, u: u, v: &p.view, shape: s.shape(), page: true}
 	defer func() { *h = hdFill{} }()
 	h.optsKey = hdOptsKeyOf(s)
 	h.record()
@@ -204,7 +205,7 @@ func (p *TouchPage) control(h *hdFill, ct *touchui.Control, slot int) uimodel.Dr
 		if ct.Kind == touchui.Gauge && !x.None {
 			x.Part = clampF(ct.Value.V/100, 0, 1)
 		}
-		if p.sw == nil && (ct.Row == hdFocus || ct.Row == hdLock) {
+		if p.sw == nil && hdScreens(ct.Row) {
 			x.Off = hdOnlyScope
 		}
 	case touchui.Link:
@@ -264,7 +265,7 @@ func (h *hdFill) scaleOf(id, unit string) (scale, part float64) {
 	const noise, seen = 1e-6, 1e-3 // of a setting, of a reading
 	s := h.s
 	switch {
-	case unit == hdUnitS && (id == hdRowTrigPos || strings.HasPrefix(id, "curs.")):
+	case unit == hdUnitS && (id == hdRowTrigPos || id == hdRowZoomPos || strings.HasPrefix(id, "curs.")):
 		return s.st.TdivSet(), noise
 	case unit != hdUnitV:
 		return 0, 0

@@ -364,15 +364,15 @@ func TestHDDividerAndList(t *testing.T) {
 		t.Fatalf("%d rows", len(r.v.Measure.Rows))
 	}
 	r.drag(touchui.TargetList, image.Pt(0, -20), image.Pt(0, -touchui.ListRowH(touchui.Measure, false)-5))
-	if r.v.Measure.Chosen != 2 {
-		t.Errorf("a drag by a row chose row %d", r.v.Measure.Chosen)
+	if m := &r.v.Measure; m.Chosen != 1 || m.First != 2 { // looking ahead chooses nothing
+		t.Errorf("a drag by a row: row %d is chosen, row %d the first in sight", m.Chosen, m.First)
 	}
-	p := r.h.shown.rowAt[0]
+	p := r.h.shown.rowAt[1]
 	r.later(time.Second)
 	place := image.Pt(r.target(touchui.TargetList).X, (p.y0+p.y1)/2)
 	r.finger(0, place, true, true)
 	r.finger(0, place, false, false)
-	if r.v.Measure.Chosen != p.n {
+	if r.v.Measure.Chosen != p.n || p.n == 1 {
 		t.Errorf("a tap on row %d chose row %d", p.n, r.v.Measure.Chosen)
 	}
 	r.same(was, "the divider and the list")

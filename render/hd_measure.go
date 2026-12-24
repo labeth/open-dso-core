@@ -6,6 +6,7 @@ import (
 	"image"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -46,6 +47,7 @@ func (d *HD) measurements() {
 		d.text(l.Min.X+hdListEdge, y, l.Dx()-2*hdListEdge, hdSans12B, d.c(hdFg), "Nothing is measured")
 		d.text(l.Min.X+hdListEdge, y+26, l.Dx()-2*hdListEdge, hdSans12, d.c(hdDim), "Add chooses what to measure.")
 	}
+	named := false // the first range says what its ends are
 	for n := max(first, 1); n <= len(m.Rows); n++ {
 		chosen, mark := n == m.Chosen, Color(0)
 		if chosen {
@@ -55,7 +57,12 @@ func (d *HD) measurements() {
 			break
 		}
 		if r, ground := d.listRow(n, chosen, mark); !r.Empty() {
-			d.measureRow(&m.Rows[n-1], r, chosen, ground)
+			d.measureRow(&m.Rows[n-1], r, ground)
+			if y := (r.Min.Y + r.Max.Y) / 2; !chosen && r.Max.X > hdMeasRange+hdMeasRangeW && d.rangeLine(&m.Rows[n-1], y) && !named {
+				named = true
+				d.text(hdMeasRange, y+18, 60, hdSans10, d.c(hdDim), "Min")
+				d.right(hdMeasRange+hdMeasRangeW, y+18, 60, hdSans10, d.c(hdDim), "Max")
+			}
 		}
 	}
 	for i := range m.Actions {
@@ -106,7 +113,7 @@ func (d *HD) measureHead() {
 // measureRow writes a measurement in its row. Why it has no value stands under
 // its name.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-408, REQ-DSO-410, REQ-DSO-414
-func (d *HD) measureRow(m *touchui.MeasureRow, r image.Rectangle, chosen bool, ground Color) {
+func (d *HD) measureRow(m *touchui.MeasureRow, r image.Rectangle, ground Color) {
 	mid := (r.Min.Y + r.Max.Y) / 2
 	badge, ink := "M", d.c(hdBadgeInk)
 	if ch, ok := hdChannelToken(m.Colour); ok {
@@ -129,17 +136,67 @@ func (d *HD) measureRow(m *touchui.MeasureRow, r image.Rectangle, chosen bool, g
 	d.knobOf(m.ID, knobAt, y, ground)
 	l := d.look(hdNum16, d.inkOf(&m.Now))
 	const now = hdMeasNow - hdMeasKnobFar - hdKnobR - 6
-	d.valueRight(hdMeasNow, d.middle(hdNum16, mid), now, &l, d.figure(&m.Now, now, &l))
+	unit, whole := hdRowUnit(m)
+	d.valueRight(hdMeasNow, d.middle(hdNum16, mid), now, &l, d.figureAs(&m.Now, now, &l, unit, whole))
 	for i, v := range [4]*touchui.Value{&m.Mean, &m.Minimum, &m.Maximum, &m.Spread} {
 		if v.ID == "" {
 			continue
 		}
 		l := d.look(hdNum12, d.inkOf(v))
 		const room = 112
-		d.valueRight(hdMeasCols[i].x, d.middle(hdNum12, mid), room, &l, d.figure(v, room, &l))
+		s := ""
+		if v == &m.Spread { // often far less than the rest
+			s = d.figure(v, room, &l)
+		} else {
+			s = d.figureAs(v, room, &l, unit, whole)
+		}
+		d.valueRight(hdMeasCols[i].x, d.middle(hdNum12, mid), room, &l, s)
 	}
-	if !chosen && r.Max.X > hdMeasRange+hdMeasRangeW {
-		d.rangeLine(m, mid)
+}
+
+// hdRowUnit is the power of ten of the unit that all of a row are told in, by the
+// greatest of them, and how many figures that one has before the point, less one;
+// hdOwnUnit: each in its own.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-414
+func hdRowUnit(m *touchui.MeasureRow) (unit, whole int) {
+	most := 0.
+	for _, v := range [4]*touchui.Value{&m.Now, &m.Mean, &m.Minimum, &m.Maximum} {
+		if v.ID != "" && v.Why == "" && !math.IsNaN(v.V) && !math.IsInf(v.V, 0) {
+			most = max(most, math.Abs(v.V))
+		}
+	}
+	if most == 0 || hdPlain(m.Now.Unit) || strings.HasSuffix(m.Now.Unit, "²") {
+		return hdOwnUnit, 0
+	}
+	made := hdMake(most, hdListDigits)
+	unit = min(max(3*floorDiv(made.exp, 3), -3*hdOne), 3*(len(hdPrefixes)-1-hdOne))
+	return unit, max(made.exp-unit, 0)
+}
+
+// hdOwnUnit is no power of ten.
+const hdOwnUnit = math.MinInt
+
+// figureAs is figure in units of 10^unit, so that 999.97 Hz stands beside
+// 1.0000 kHz as 1.0000 kHz.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-410, REQ-DSO-414
+func (d *HD) figureAs(v *touchui.Value, room int, l *hdValueLook, unit, whole int) string {
+	if unit == hdOwnUnit || v.Why != "" || math.IsNaN(v.V) || math.IsInf(v.V, 0) {
+		return d.figure(v, room, l)
+	}
+	n := d.digitsOf(v, room, l, hdListDigits)
+	x := math.Abs(v.V) / pow10(unit)
+	for ; ; n-- {
+		b := d.buf[:0]
+		if v.V < 0 {
+			b = append(b, "−"...)
+		}
+		b = strconv.AppendFloat(b, x, 'f', max(n-1-whole, 0), 64)
+		if v.V < 0 && strings.Trim(bstr(b[len("−"):]), "0.") == "" { // nothing is left of it
+			b = strconv.AppendFloat(d.buf[:0], 0, 'f', max(n-1-whole, 0), 64)
+		}
+		if b = appendHDUnit(b, unit/3+hdOne, v.Unit); n <= 1 || d.valueWidth(l, bstr(b)) <= room {
+			return bstr(b)
+		}
 	}
 }
 
@@ -151,12 +208,12 @@ func (d *HD) figure(v *touchui.Value, room int, l *hdValueLook) string {
 
 // rangeLine draws a line from the least value to the greatest with a tick at
 // the mean and a square where the value is now. It is made of the row's own
-// figures. There is none before there are statistics.
+// figures. There is none, and false, before there are statistics.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-414
-func (d *HD) rangeLine(m *touchui.MeasureRow, y int) {
+func (d *HD) rangeLine(m *touchui.MeasureRow, y int) bool {
 	lo, wide := m.Minimum.V, m.Maximum.V-m.Minimum.V
 	if m.Minimum.ID == "" || m.Minimum.Why != "" || m.Maximum.Why != "" || !(wide >= 0) || math.IsInf(wide, 0) {
-		return
+		return false
 	}
 	at := func(v float64) int {
 		part := .5
@@ -174,6 +231,7 @@ func (d *HD) rangeLine(m *touchui.MeasureRow, y int) {
 		fillRect(d.sf, at(m.Now.V)-2, y-2, 6, 6, d.inkOf(&m.Now))
 		hdSeen("range.now", at(m.Now.V)-2, y-2, 6, 6)
 	}
+	return true
 }
 
 // ---- on the trace ----

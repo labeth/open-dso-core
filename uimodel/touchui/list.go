@@ -16,9 +16,9 @@ import (
 const (
 	ListHeadH = 48
 
-	packetH     = 42
+	packetH     = 48
 	packetTall  = 58
-	measureH    = 40
+	measureH    = 48
 	measureTall = 48
 )
 
@@ -52,40 +52,36 @@ func ListRowH(w Workspace, chosen bool) int {
 	return packetH
 }
 
-// listed is how many rows v's list has, and the chosen one's place, from 1.
+// listed is how many rows v's list has, the chosen one's place, and that of the
+// first row in sight when a finger has moved the list, from 1.
 // TRLC-LINKS: REQ-DSO-401
-func (v *View) listed() (n, chosen int) {
+func (v *View) listed() (n, chosen, first int) {
 	if v.State.Workspace == Measure {
-		return len(v.Measure.Rows), v.Measure.Chosen
+		return len(v.Measure.Rows), v.Measure.Chosen, v.Measure.First
 	}
-	return len(v.Bus.Rows), v.Bus.Chosen
+	return len(v.Bus.Rows), v.Bus.Chosen, v.Bus.First
 }
 
-// listAt is where the rows begin: the chosen row, 1 when none is chosen, and
-// its upper edge. A packet has one place, so that its keys never move from
-// under a finger: rows are missing above the first one and below the last. The
-// measurements stay together: their chosen row is as near the middle as the
-// list's ends let it. Either way the rows need no scrolling of their own.
+// ListFits is how many rows the list has room for, the chosen one among them.
+// TRLC-LINKS: REQ-DSO-401
+func ListFits(f *Frame, w Workspace) int {
+	return 1 + max(0, f.List.Dy()-ListHeadH-ListRowH(w, true))/ListRowH(w, false)
+}
+
+// ListFirst is the first row in sight, from 1, 0 none: the one that a finger
+// moved there, else the one that has the chosen row as near the middle as the
+// list's ends let it. A list that is long enough is always full.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-413
-func listAt(f *Frame, v *View) (row, y int) {
-	w := v.State.Workspace
-	n, chosen := v.listed()
-	fit := 1 + max(0, f.List.Dy()-ListHeadH-ListRowH(w, true))/ListRowH(w, false)
-	row, above := max(chosen, 1), fit/2
-	if w == Measure {
-		above = row - 1 - min(max(row-1-fit/2, 0), max(0, n-fit))
-	}
-	return row, f.List.Min.Y + ListHeadH + above*ListRowH(w, false)
-}
-
-// ListFirst is the first row in sight, from 1, 0 none.
-// TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func ListFirst(f *Frame, v *View) int {
-	if n, _ := v.listed(); n == 0 || f.List.Empty() {
+	n, chosen, first := v.listed()
+	if n == 0 || f.List.Empty() {
 		return 0
 	}
-	row, y := listAt(f, v)
-	return max(1, row-(y-f.List.Min.Y-ListHeadH)/ListRowH(v.State.Workspace, false))
+	fit := ListFits(f, v.State.Workspace)
+	if first == 0 {
+		first = max(chosen, 1) - fit/2
+	}
+	return min(max(first, 1), max(1, n-fit+1))
 }
 
 // ListRowBox is the place of row n, from 1, cut at the list's foot; empty: the
@@ -93,17 +89,14 @@ func ListFirst(f *Frame, v *View) int {
 // TRLC-LINKS: REQ-DSO-401
 func ListRowBox(f *Frame, v *View, n int) image.Rectangle {
 	w := v.State.Workspace
-	total, chosen := v.listed()
-	if f.List.Empty() || n < 1 || n > total {
+	total, chosen, _ := v.listed()
+	first := ListFirst(f, v)
+	if first == 0 || n < first || n > total {
 		return image.Rectangle{}
 	}
-	row, y := listAt(f, v)
-	y += (n - row) * ListRowH(w, false)
-	if chosen > 0 && n > row {
+	y := f.List.Min.Y + ListHeadH + (n-first)*ListRowH(w, false)
+	if chosen >= first && chosen < n {
 		y += ListRowH(w, true) - ListRowH(w, false)
-	}
-	if y < f.List.Min.Y+ListHeadH {
-		return image.Rectangle{}
 	}
 	return image.Rect(f.List.Min.X, y, f.List.Max.X, y+ListRowH(w, n == chosen)).Intersect(f.List)
 }
@@ -112,7 +105,7 @@ func ListRowBox(f *Frame, v *View, n int) image.Rectangle {
 // 0 none.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403
 func ListRow(f *Frame, v *View, at image.Point) int {
-	n, _ := v.listed()
+	n, _, _ := v.listed()
 	first := ListFirst(f, v)
 	if first == 0 || !at.In(f.List) {
 		return 0
@@ -169,7 +162,7 @@ func ListKey(f *Frame, v *View, i int) image.Rectangle {
 		return image.Rectangle{}
 	}
 	right := l.Max.X - listEdge
-	rows, chosen := v.listed()
+	rows, chosen, _ := v.listed()
 	row := ListRowBox(f, v, chosen)
 	if v.State.Workspace == Measure {
 		if l.Dx() < fullListW {

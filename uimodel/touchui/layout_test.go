@@ -264,7 +264,7 @@ func TestASkinMovesNothing(t *testing.T) {
 // saved picture, and fill the head without a gap.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-410
 func TestHeadCellsAreFixed(t *testing.T) {
-	edges := []int{0, 64, 128, 192, 256, 320, 444, 630, 772, 964, 1024}
+	edges := []int{0, 64, 124, 184, 256, 320, 444, 630, 772, 964, 1024}
 	everyState(func(s State) {
 		if s.Focus || s.Print {
 			return
@@ -304,7 +304,11 @@ func TestUndoHasItsPlaceAlone(t *testing.T) {
 				t.Fatalf("%+v: %s stands where Undo does", s, c.name)
 			}
 		}
-		if f.Notice.Dx() < 190 || !f.Notice.In(f.Head) {
+		room := f.Head
+		if s.Focus { // its row is full
+			room = f.Plot
+		}
+		if f.Notice.Dx() < 190 || !f.Notice.In(room) {
 			t.Fatalf("%+v: the notice is at %v", s, f.Notice)
 		}
 		for _, i := range []int{HeadRun, HeadUndo, HeadPicture, HeadLeave} {
@@ -373,8 +377,8 @@ func TestTheDividerHasLimits(t *testing.T) {
 		ws                              Workspace
 		least, def, most, lane, listMin int
 	}{
-		{Bus, 176, 258, 382, 48, 48 + 58 + 42},
-		{Measure, 128, 238, 394, 0, 48 + 48 + 40},
+		{Bus, 176, 258, 376, 48, 48 + 58 + 48},
+		{Measure, 128, 238, 386, 0, 48 + 48 + 48},
 	} {
 		for row := -10; row <= 700; row++ {
 			f := LayoutOf(State{Workspace: c.ws, SplitRow: row})
@@ -461,14 +465,14 @@ func TestFocusEndsEveryOtherWish(t *testing.T) {
 		Divisions: 10, DivPx: 100.5, Traces: BySoftware,
 	}
 	for i := range 4 {
-		want.Cells[i] = image.Rect(164*i, 0, 164*(i+1), 50)
+		want.Cells[i] = image.Rect(162*i, 0, 162*(i+1), 50)
 	}
-	want.HeadCells[HeadTrigger] = image.Rect(656, 0, 786, 50)
-	want.HeadCells[HeadRun] = image.Rect(786, 0, 844, 50)
+	want.HeadCells[HeadTrigger] = image.Rect(648, 0, 778, 50)
+	want.HeadCells[HeadRun] = image.Rect(778, 0, 844, 50)
 	want.HeadCells[HeadLeave] = image.Rect(844, 0, 904, 50)
 	want.HeadCells[HeadPicture] = image.Rect(904, 0, 964, 50)
 	want.HeadCells[HeadUndo] = image.Rect(964, 0, 1024, 50)
-	want.Notice = image.Rect(492, 0, 786, 50)
+	want.Notice = image.Rect(662, 58, 956, 108)
 	picture := Frame{Head: want.Head, Plot: want.Plot, Divisions: 10, DivPx: 100.5, Traces: BySoftware}
 	for i := range 4 {
 		picture.Cells[i] = image.Rect(188*i, 0, 188*(i+1), 50)
@@ -613,7 +617,7 @@ func shots() []shot {
 	},
 		"25_mask_none", "26_mask_run", "27_mask_fail", "40_mask_build")
 	add(shot{s: State{On: all, Zoom: true}, overview: r(19, 50, 1019, 154), plot: r(19, 202, 1019, 530), lastOnCh: ch4}, "28_zoom")
-	add(shot{s: State{On: all, Focus: true}, plot: r(19, 50, 1024, 600), lastOnCh: r(492, 0, 656, 50)}, "31_focus")
+	add(shot{s: State{On: all, Focus: true}, plot: r(19, 50, 1024, 600), lastOnCh: r(486, 0, 648, 50)}, "31_focus")
 	add(shot{s: State{On: all, Print: true}, plot: r(19, 50, 1024, 600), lastOnCh: r(564, 0, 752, 50)}, "32_print")
 	add(shot{s: State{On: one}, plot: full, lastOnCh: r(0, 530, 232, 600)}, "33_first")
 	add(shot{s: State{On: all, Drawer: true, Fit: Still}, plot: beside, lastOnCh: ch4}, "fallback_still")

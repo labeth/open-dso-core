@@ -88,6 +88,60 @@ type hdPalette struct {
 	// errCtrl is err-text where it stands on ctrl, the chosen row's ground: the
 	// design has it for the dock and the drawer.
 	errCtrl Color
+	// under is a channel's colour as the line below its chosen button.
+	under [4]Color
+	halo  uint32  // how much of a trace's colour its halo has, of 15
+	oldly float64 // the least contrast of an old trace to the plot
+	olds  [hdOlds][2]Color
+}
+
+// What of a skin's colours the picture holds to, whatever the skin has: a line
+// of a graph, and words.
+const (
+	hdLineReads = 3.0
+	hdWordReads = 4.5
+	hdOlds      = 7 // the colours of traces that are kept for older: four channels, maths, two references
+)
+
+// older is a trace's colour when what it shows is no longer measured: stepped
+// back towards the plot, and never so far that it cannot be studied.
+// TRLC-LINKS: REQ-DSO-402, REQ-DSO-409
+func (p *hdPalette) older(c Color) Color {
+	at := &p.olds[hdOlds-1]
+	for i := range p.olds {
+		if p.olds[i][0] == c {
+			return p.olds[i][1]
+		}
+		if p.olds[i][0] == 0 {
+			at = &p.olds[i]
+			break
+		}
+	}
+	made := c
+	for a := uint32(6); a < 15; a++ {
+		if made = blend(p.c[hdPlotBg], c, a); contrast(made, p.c[hdPlotBg]) >= p.oldly {
+			break
+		}
+		made = c
+	}
+	*at = [2]Color{c, made}
+	return made
+}
+
+// reads is colour c, taken towards ink until it has floor's contrast to every
+// ground.
+// TRLC-LINKS: REQ-DSO-409
+func reads(c, ink Color, floor float64, grounds ...Color) Color {
+	for a := range uint32(16) {
+		made, ok := blend(c, ink, a), true
+		for _, g := range grounds {
+			ok = ok && contrast(made, g) >= floor
+		}
+		if ok {
+			return made
+		}
+	}
+	return ink
 }
 
 // take fills the palette for a skin; the last one's is kept.
@@ -103,6 +157,16 @@ func (p *hdPalette) take(skin int) {
 	p.errCtrl = p.c[hdErrText]
 	for a := uint32(1); a < 15 && contrast(p.errCtrl, p.c[hdCtrl]) < 4.6; a++ {
 		p.errCtrl = blend(p.c[hdErrText], p.c[hdFg], a)
+	}
+	dock, drawer := p.c[hdDock], p.c[hdDrawerBg]
+	p.c[hdErrText] = reads(p.c[hdErrText], p.c[hdFg], hdWordReads, dock, drawer, p.c[hdHead])
+	for ch := range hdTok(4) {
+		p.c[hdChText+ch] = reads(p.c[hdChText+ch], p.c[hdFg], hdWordReads, dock, drawer, p.c[hdHead], p.c[hdCtrl])
+		p.under[ch] = reads(p.c[hdCh+ch], p.c[hdChosenInk], hdLineReads, p.c[hdChosen])
+	}
+	p.olds, p.oldly, p.halo = [hdOlds][2]Color{}, hdLineReads, 4
+	if design.Modes[design.Skins[min(max(skin, 0), len(design.Skins)-1)].Mode] == "High contrast" { // its traces are heavier
+		p.oldly, p.halo = hdWordReads, 9
 	}
 	weakest := math.Inf(1)
 	for ch := range hdTok(4) {
@@ -223,8 +287,34 @@ func (d *HD) RenderHD(sf Canvas, f *sample.Frame, v *touchui.View, live bool) {
 	d.lit()
 }
 
-// lit draws the target under the finger as pressed, a line around it: the same
-// for a key of any look, and for one that has a colour of its own.
+// box is the button that is drawn where a finger finds touch, one of the drawer's
+// targets; elsewhere the two are one.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-406
+func (d *HD) box(touch image.Rectangle) image.Rectangle {
+	if d.fr.Drawer.Empty() || !touch.In(d.fr.Drawer) {
+		return touch
+	}
+	var room [touchui.MostControls]image.Rectangle
+	rows := d.v.Drawer.Rows
+	for i, b := range touchui.ControlRects(d.fr.Drawer, rows, room[:0]) {
+		if !touch.Overlaps(b) {
+			continue
+		}
+		for k := range rows[i].Buttons() {
+			if box, at := touchui.ButtonAt(b, &rows[i], k); at == touch {
+				return box
+			}
+		}
+		if box, at := touchui.KeyAt(b, &rows[i]); at == touch {
+			return box
+		}
+	}
+	return touch.Intersect(d.fr.Drawer.Inset(touchui.DrawerIn - touchui.ButtonGap))
+}
+
+// lit draws the target under the finger as pressed, lighter and with a line
+// around it: the same for a key of any look, and for one that has a colour of its
+// own.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-406
 func (d *HD) lit() {
 	id := d.v.Lit
@@ -236,10 +326,12 @@ func (d *HD) lit() {
 		if t.ID != id || t.Area != gesture.Button {
 			continue
 		}
-		for i := range 3 {
-			d.boxed(t.R.Inset(i), d.c(hdAccent))
+		b := d.box(t.R)
+		d.tint(b, d.c(hdFg), 2)
+		for i := range 2 {
+			d.boxed(b.Inset(i), d.c(hdAccent))
 		}
-		hdSeen("lit", t.R.Min.X, t.R.Min.Y, t.R.Dx(), t.R.Dy())
+		hdSeen("lit", b.Min.X, b.Min.Y, b.Dx(), b.Dy())
 		return
 	}
 }
@@ -355,7 +447,7 @@ func hdSigned(v *touchui.Value) bool {
 	switch v.Unit {
 	case "V", "dB", "dBV", "V²":
 	case "s":
-		return v.ID == "cursors.time"
+		return strings.HasPrefix(v.ID, "cursors.")
 	case "Hz":
 		return v.ID == "fft.difference"
 	default:

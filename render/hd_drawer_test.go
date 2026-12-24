@@ -86,7 +86,19 @@ func hdDrawerSays(v *touchui.View, p *hdSeen) (faults []string) {
 				}
 			}
 			has(rects[i], "the name", ct.Label)
-			has(rects[i], "what it needs", ct.Off)
+			said := false // once for all rows that need the same
+			for k := range i {
+				said = said || v.Drawer.Rows[k].Off == ct.Off
+			}
+			if off, ok := strings.CutSuffix(ct.Off, " or slower"); ok {
+				_, off, _ = strings.Cut(off, "needs ")
+				has(rects[i], "what it needs", "From "+off)
+			} else if !said {
+				has(rects[i], "what it needs", ct.Off)
+			}
+			if ct.Off != "" {
+				continue // its value or its buttons may give their place to that
+			}
 			switch ct.Kind {
 			case touchui.Choice, touchui.Action:
 				for k, o := range ct.Options {
@@ -116,7 +128,11 @@ func hdDrawerSays(v *touchui.View, p *hdSeen) (faults []string) {
 					has(rects[i], "the unit", ct.Value.Unit)
 				}
 			case touchui.Link:
-				if ct.On > 0 {
+				switch {
+				case ct.On == 0:
+				case len(ct.Options) == 0: // a tool in use
+					has(rects[i], "that it is on", "On")
+				default:
 					has(rects[i], "what is set", ct.Options[ct.On-1])
 				}
 			case touchui.Switch:
@@ -145,6 +161,7 @@ func hdDrawerSays(v *touchui.View, p *hdSeen) (faults []string) {
 			}
 		}
 	}
+	faults = append(faults, hdTouches(targets, p)...)
 	for id, r := range targets {
 		seen := p.in(r) != "" || id == touchui.TargetClose
 		for _, m := range p.marks {
@@ -152,6 +169,33 @@ func hdDrawerSays(v *touchui.View, p *hdSeen) (faults []string) {
 		}
 		if !seen {
 			say("nothing is drawn at target %s", id)
+		}
+	}
+	return faults
+}
+
+// hdTouches checks where a finger finds the buttons of a drawer: no two areas
+// have a place in common, and none goes farther beyond the button that is drawn
+// than ButtonFree, so that a finger below "10×" does not switch the channel off.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func hdTouches(targets map[string]image.Rectangle, p *hdSeen) (faults []string) {
+	for id, r := range targets {
+		for other, q := range targets {
+			if id < other && r.Overlaps(q) {
+				faults = append(faults, fmt.Sprintf("the touch areas of %s %v and %s %v overlap", id, r, other, q))
+			}
+		}
+		if !strings.HasPrefix(id, "pick:") && !strings.HasPrefix(id, "row:") {
+			continue
+		}
+		box := image.Rectangle{}
+		for _, m := range p.marks {
+			if (m.Kind == "button" || m.Kind == "chosen") && m.R.In(r) {
+				box = box.Union(m.R)
+			}
+		}
+		if !box.Empty() && !r.In(box.Inset(-touchui.ButtonFree)) {
+			faults = append(faults, fmt.Sprintf("the touch area of %s %v goes too far beyond its button %v", id, r, box))
 		}
 	}
 	return faults
@@ -317,7 +361,7 @@ func hdKindSheets() []hdCtls {
 		{hdPick("trig.type", "", 1, "Setup/hold", "I²C", "SPI", "UART", "CAN", "LIN"), hdOff(hdPick("bus.layer", "", 1, "None", "SPI flash (MOSI)", "DS28EA00/DS18B20", "AD7910/20 ADC (MISO)", "1-Wire ROM"), "This protocol has no layers")},
 		{
 			hdTurn("f", "Super-resolution", 0), hdTurn("f", "Super-resolution", 1), hdOff(hdTurn("f", "Invert", 0), "This scope cannot invert"), hdOff(hdTurn("f", "Invert", 1), "This scope cannot invert"),
-			hdTurn("hd.focus", "Focus", 1), hdOff(hdTurn("hd.lock", "Lock touch", 0), "Needs a touch screen"), hdMore(3, "Pictures, setups, system"),
+			hdTurn("f", "Clicks", 1), hdOff(hdTurn("f", "Lock touch", 0), "Needs a touch screen"), hdMore(3, "Pictures, setups, system"),
 		},
 		{
 			reading("freq", 1, hdValue("", 99998, "Hz", 5)), reading("pkpk", 1, hdNone("", "V", "clipped")), reading("pwid", 0, hdValue("", -5e-10, "s", 4)),
@@ -325,11 +369,11 @@ func hdKindSheets() []hdCtls {
 		},
 		{
 			hdDo("g", "Default setup"), hdOff(hdDo("g", "Reset counts"), "There is no mask"), hdDo("g", "Setup 2", "Save", ""), hdDo("g", "V/oct table", "Take", "Undo", "Clear"),
-			hdOff(hdDo("g", "Setup 3", "Save", "Recall"), "Needs a USB stick"), hdDo("sys.autoset", "Auto setup"), hdOff(hdDo("sys.print", "Picture"), "No USB stick output here"),
+			hdOff(hdDo("g", "Setup 3", "Save", "Recall"), "Needs a USB stick"), hdOff(hdDo("g", "Picture"), "No USB stick output here"),
 		},
 		{
 			hdTake("h", "Channel off"), hdOff(hdTake("h", "Clear mask"), "There is no mask"), hdGo("i", "Type", "Pulse width"), hdGo("i", "Bode"),
-			hdOff(hdGo("i", "Layer", "None"), "This protocol has no layers"), hdGo("hd.open.cursors", "Cursors"), hdOff(hdGo("hd.open.xy", "X-Y"), "Needs two channels"),
+			hdOff(hdGo("i", "Layer", "None"), "This protocol has no layers"), hdOff(hdGo("i", "Bode"), "Needs two channels"),
 		},
 		{
 			gauge(0, ""), gauge(50, ""), gauge(100, ""), gauge(math.NaN(), "no record"),

@@ -53,3 +53,11 @@ func HDFirstSkin() {
 	setSkin(0)
 	setTypeface(0)
 }
+
+// HDOlder is the colour of channel ch's trace, from 0, when it is old.
+// TRLC-LINKS: REQ-DSO-402, REQ-DSO-409
+func HDOlder(skin, ch int) Color {
+	var p hdPalette
+	p.take(skin)
+	return p.older(p.c[hdCh+hdTok(ch)])
+}

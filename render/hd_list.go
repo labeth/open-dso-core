@@ -170,7 +170,12 @@ func (d *HD) words(x, y, room int, f hdFace, c Color, s string) int {
 // fade lets what is drawn in r step back towards colour to, by a sixteenths.
 // TRLC-LINKS: REQ-DSO-413, REQ-DSO-416
 func (d *HD) fade(r image.Rectangle, to Color, a uint32) {
-	r = r.Intersect(d.fr.Plot)
+	d.tint(r.Intersect(d.fr.Plot), to, a)
+}
+
+// tint takes what is drawn in r towards colour to, by a sixteenths.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-413
+func (d *HD) tint(r image.Rectangle, to Color, a uint32) {
 	if r.Empty() {
 		return
 	}

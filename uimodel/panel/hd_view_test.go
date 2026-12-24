@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -255,6 +256,10 @@ func TestHDDrawersInEveryContext(t *testing.T) {
 					}
 				}
 			}
+			for n := range setupSlots { // the keys of each, chosen
+				r.u.Slot = n + 1
+				checkDrawer(t, r.open(hdDrawSetups, n/hdSetupsPage+1), found)
+			}
 			s := r.c.snap()
 			for ti := range numTabs {
 				if !tabShown(ti, s.nch) {
@@ -284,11 +289,18 @@ func checkDrawer(t *testing.T, d *touchui.Drawer, found map[string]bool) {
 		at := fmt.Sprintf("%s page %d row %d %s %q", d.ID, d.Page, i, ct.Row, ct.Label)
 		found[ct.Row] = true
 		if ct.Kind == touchui.More {
-			if i != len(d.Rows)-1 || ct.On == d.Page || ct.On < 1 || ct.On > d.Pages {
-				t.Errorf("%s: goes to %d", at, ct.On)
+			last, want := d.Page == d.Pages, "More"
+			switch {
+			case d.Pages > 2: // it leads both ways and has a number
+				want = fmt.Sprintf("Page %d of %d", d.Page, d.Pages)
+			case last:
+				want = "Back"
 			}
-			if (ct.Label == "Back") != (d.Page == d.Pages) {
-				t.Errorf("%s: More and Back", at)
+			if on := ct.On; i != len(d.Rows)-1 || on != d.Page%d.Pages+1 && (on != 0 || !last || d.Pages <= 2) {
+				t.Errorf("%s: goes to %d", at, on)
+			}
+			if ct.Label != want {
+				t.Errorf("%s: it says %q, want %q", at, ct.Label, want)
 			}
 			continue
 		}
@@ -304,7 +316,7 @@ func checkDrawer(t *testing.T, d *touchui.Drawer, found map[string]bool) {
 		if ct.On < 0 || ct.On > max(len(ct.Options), 1) {
 			t.Errorf("%s: choice %d of %d", at, ct.On, len(ct.Options))
 		}
-		if ct.Label == "" && len(hdLists) > 0 && !slices.Contains(hdLists, d.ID) {
+		if ct.Label == "" && len(hdLists) > 0 && !slices.Contains(hdLists, d.ID) && ct.Row != hdWhichSetup {
 			t.Errorf("%s: no label", at)
 		}
 		if ct.Kind == touchui.Choice && ct.Off == "" && len(ct.Options) < 1 {
@@ -330,6 +342,9 @@ func checkDrawer(t *testing.T, d *touchui.Drawer, found map[string]bool) {
 	}
 }
 
+// hdPageWord is what the row of a drawer with more than two pages says.
+var hdPageWord = regexp.MustCompile(`^Page \d of \d$`)
+
 // The words of section 10 that are not to be used are in no drawer, in no
 // context.
 // TRLC-LINKS: REQ-DSO-412
@@ -339,7 +354,7 @@ func TestHDWords(t *testing.T) {
 		"Averages: Average only", "NACK", "Autoset", "Reset", "Default", "Zero",
 	}
 	bad := func(s string) bool {
-		return slices.Contains(not, s) || strings.Contains(s, "Page ") || strings.Contains(s, "-0")
+		return slices.Contains(not, s) || strings.Contains(s, "Page ") && !hdPageWord.MatchString(s) || strings.Contains(s, "-0")
 	}
 	for _, x := range reachContexts() {
 		r := &hdRig{viewRig: rigFor(t, x)}
@@ -516,12 +531,16 @@ func TestHDBusDrawerRows(t *testing.T) {
 		}
 		p := r.open("bus.protocol", 1)
 		n, on := 0, 0
+		held := map[int]bool{}
 		for page := 1; page <= p.Pages; page++ {
 			ct := r.open("bus.protocol", page).Rows[0]
 			for i := range ct.Options {
 				v, ok := (&hdFill{s: s, u: &r.u, optsKey: hdOptsKeyOf(s)}).option(rowByID["bus.protocol"], page, i+1)
-				if !ok || v != protos[n].v {
-					t.Fatalf("page %d choice %d is %d, want %d", page, i+1, v, protos[n].v)
+				if !ok || held[v] {
+					t.Fatalf("page %d choice %d is %d, which is there already", page, i+1, v)
+				}
+				if held[v] = true; n < len(hdCommon) && v != hdCommon[n] {
+					t.Errorf("place %d has %s, want protocol %d", n+1, ct.Options[i], hdCommon[n])
 				}
 				if ct.On == i+1 {
 					on++
@@ -710,7 +729,7 @@ func TestHDKnobMarksMove(t *testing.T) {
 	r.workspace(touchui.Scope)
 	r.u.Selected, r.u.Adjust = 0, "ch1.vdiv"
 	d := r.open("ch1", 1)
-	if v.Knobs.Of("ch1.vdiv") != touchui.Vertical || d.Rows[0].Knob != touchui.Adjust || d.Rows[2].Knob != touchui.Vertical {
+	if v.Knobs.Of("ch1.vdiv") != touchui.Vertical || d.Rows[0].Knob != touchui.Adjust || d.Rows[1].Knob != touchui.Vertical {
 		t.Errorf("Scale given to Adjust: %v, row %v", v.Knobs.All(), d.Rows[0].Knob)
 	}
 	n := 0
@@ -1056,7 +1075,7 @@ func TestHDMaskVerdict(t *testing.T) {
 	r := newHDRig(t)
 	r.workspace(touchui.Mask)
 	r.put(toneFrame(""))
-	if r.v.Mask.Phase != touchui.MaskNone || r.v.Extra.ID != "" {
+	if r.v.Mask.Phase != touchui.MaskNone || r.v.Extra.Word != "No mask" || r.v.Extra.Bad {
 		t.Errorf("no mask: %+v", r.v.Extra)
 	}
 	for _, x := range []struct {

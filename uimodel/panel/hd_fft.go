@@ -130,7 +130,7 @@ func (h *hdFill) spectrum(a *anaState) {
 func (h *hdFill) peaks(a *anaState) {
 	x := &h.v.FFT
 	_, _, row, _ := specMarker(&h.s.ui, a)
-	x.Chosen = row + 1
+	x.Chosen, x.First = row+1, h.u.First[touchui.FFT]
 	others := 0
 	for i := range min(len(a.peaks), maxPeaks) {
 		p := &a.peaks[i]
@@ -438,7 +438,7 @@ const hdNoSpectrumOff = "There is no spectrum"
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
 func hdSpanStepper(h *hdFill, ct *touchui.Control) {
 	ax, ok := h.axisNow()
-	ct.Options, ct.On = nil, 0
+	ct.Options, ct.On, ct.Typed = nil, 0, false
 	ct.Value = h.analysed(hdSpan, ax.High-ax.Low, hdUnitHz, hdDigits, choose(ok, "", "no spectrum"))
 	if !ok {
 		ct.Off = hdNoSpectrumOff
@@ -449,13 +449,102 @@ func hdSpanStepper(h *hdFill, ct *touchui.Control) {
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
 func hdCentreStepper(h *hdFill, ct *touchui.Control) {
 	ax, ok := h.axisNow()
-	ct.Options, ct.On = nil, 0
+	ct.Options, ct.On, ct.Typed = nil, 0, false
 	ct.Value = h.analysed(hdCentre, ax.Centre(), hdUnitHz, hdDigits, choose(ok, "", "no spectrum"))
 	switch {
 	case !ok:
 		ct.Off = hdNoSpectrumOff
 	case h.s.zoom <= 1:
 		ct.Off = "The whole span is shown"
+	}
+}
+
+// hdSpanChoices are the two spans that need no turning: all of it, and the
+// fundamental with its harmonics.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-412
+func hdSpanChoices(h *hdFill, ct *touchui.Control) {
+	ct.Options = hdSpanWords
+	if _, ok := h.axisNow(); !ok {
+		ct.Off = hdNoSpectrumOff
+	}
+}
+
+// hdSpanWords are those buttons.
+var hdSpanWords = []string{"Whole span", "H1 to H10"}
+
+// spanKey runs button k of the span's.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-407
+func (h *HD) spanKey(k int) {
+	z := 1
+	if k > 0 {
+		if z = h.harmonicsZoom(h.c.snap().fftLog); z == 0 {
+			h.refuse("No fundamental found", "The span stays")
+			return
+		}
+	}
+	h.fitted = true
+	h.change(hdChange{name: hdSpanName, row: rowByID[hdRowZoom], run: func() error { return h.zoomFromZero(z) }})
+}
+
+// harmonicsZoom is the greatest factor that shows ten harmonics of the
+// fundamental from 0 Hz on, 0 while there is none. On a logarithmic axis they
+// are at its right end, and the whole of it is best.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func (h *HD) harmonicsZoom(log bool) int {
+	h.c.amu.Lock()
+	defer h.c.amu.Unlock()
+	a := &h.c.ana
+	if !a.specOK || a.thd.Fund < 0 || a.thd.Fund >= len(a.peaks) || !(a.peaks[a.thd.Fund].Freq > 0) {
+		return 0
+	}
+	best := 1
+	for _, z := range zoomFactors {
+		if a.spec.SpanHz/float64(z) >= 10*a.peaks[a.thd.Fund].Freq && !log {
+			best = z
+		}
+	}
+	return best
+}
+
+// setLog makes the frequency axis logarithmic or not, and shows what that axis is
+// for: all of it, or the fundamental with its harmonics. A part of the one is
+// nowhere on the other.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-407
+func (h *HD) setLog(r *row, v int) {
+	z := max(h.harmonicsZoom(v != 0), 1)
+	h.fitted = true
+	h.change(hdChange{name: hdRowName(r.id), row: r, run: func() error {
+		if err := r.set(h.c, v); err != nil {
+			return err
+		}
+		return h.zoomFromZero(z)
+	}})
+}
+
+// zoomFromZero shows the first part of the span.
+// TRLC-LINKS: REQ-DSO-405
+func (h *HD) zoomFromZero(z int) error {
+	err := h.c.setZoom(z)
+	_ = h.c.setZoomOff(-.5) // cannot fail; keepSpanLocked ends it at 0 Hz
+	return err
+}
+
+// fitSpan gives the FFT a span that shows something the first time it has a
+// spectrum: a scope's whole span is some thousand times the signal. It is a way
+// of looking and no setting, and is done once.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-405
+func (h *HD) fitSpan() {
+	if h.fitted || h.workspace() != touchui.FFT || h.sweeps() {
+		return
+	}
+	if h.zoom() > 1 {
+		h.fitted = true
+		return
+	}
+	if z := h.harmonicsZoom(h.c.snap().fftLog); z > 0 {
+		h.fitted = true
+		_ = h.zoomFromZero(z) // an offered factor
+		h.changes.Add(1)
 	}
 }
 
@@ -489,6 +578,7 @@ func (s *hdScreen) peakRows(v *touchui.View) {
 		s.peaks = append(s.peaks, v.FFT.Peaks[i].Frequency.V)
 	}
 	first := touchui.PeakFirst(&v.FFT)
+	s.first = [2]int{first + 1, len(v.FFT.Peaks)}
 	for i := range min(touchui.PeakRows, len(v.FFT.Peaks)) {
 		y := r.Min.Y + touchui.PeakHeadH + i*touchui.PeakRowH
 		s.rowAt = append(s.rowAt, hdListPlace{y0: y, y1: y + touchui.PeakRowH, n: first + i + 1})

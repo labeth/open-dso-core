@@ -28,9 +28,11 @@ const (
 	cutW, cutH = 118, 48
 )
 
+// tabWs are the tabs' widths: "Measure" needs more room than "Bus".
+var tabWs = [...]int{64, 60, 60, 72, 64}
+
 // The head's cells, left to right; the memory cell has what is left, 192.
 const (
-	tabW     = 64
 	runW     = 124
 	triggerW = 186
 	timeW    = 142
@@ -40,9 +42,9 @@ const (
 // Focus has one row above the plot: four channels, trigger over time in one
 // cell, run, and three keys of keyW.
 const (
-	focusChannelW = 164
+	focusChannelW = 162
 	focusTriggerW = 130
-	focusRunW     = 58
+	focusRunW     = 66
 	keyW          = 60
 )
 
@@ -77,12 +79,12 @@ const (
 
 // How far the divider can be dragged. The plot keeps its ruler (18) and the
 // height of one division of the full plot (60), which is also a grip's. The
-// list keeps its header (48), the chosen row and one more: 58 and 42 for
-// packets, 48 and 40 for measurements.
+// list keeps its header (48), the chosen row and one more: 58 and 48 for
+// packets, 48 and 48 for measurements.
 const (
 	leastPlotH    = rulerH + 60
-	leastPackets  = 48 + 58 + 42
-	leastMeasures = 48 + 48 + 40
+	leastPackets  = 48 + 58 + 48
+	leastMeasures = 48 + 48 + 48
 )
 
 // LayoutOf is where everything stands in state s. It is the only place that
@@ -195,7 +197,10 @@ func (f *Frame) fpga(s State) {
 func (f *Frame) head() {
 	x := 0
 	for i := range HeadPicture {
-		w := tabW
+		w := 0
+		if i < len(tabWs) {
+			w = tabWs[i]
+		}
 		switch i {
 		case HeadRun:
 			w = runW
@@ -241,8 +246,8 @@ func (f *Frame) dock(extra bool, on [4]bool) {
 }
 
 // focus places Focus or the saved picture: the plot to the screen's right and
-// lower edge, and one row above it. Focus's notice stands over channel 4 and the
-// trigger, which a tap only selects: its keys and the run state stay free.
+// lower edge, and one row above it. That row is full: Focus's notice stands on
+// the plot, right of where the trigger's tag hangs and left of its level.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-410, REQ-DSO-416
 func (f *Frame) focus(picture bool) {
 	f.Plot = image.Rect(plotX, plotY, screenW, screenH)
@@ -268,5 +273,6 @@ func (f *Frame) focus(picture bool) {
 	f.HeadCells[HeadLeave] = next(keyW)
 	f.HeadCells[HeadPicture] = next(keyW)
 	f.HeadCells[HeadUndo] = next(keyW)
-	f.Notice = f.Cells[CellExtra-1].Union(f.HeadCells[HeadTrigger])
+	const noticeW, free = 294, gripPx + 8 // of the level's grip
+	f.Notice = image.Rect(screenW-free-noticeW, plotY+8, screenW-free, plotY+8+headH)
 }
