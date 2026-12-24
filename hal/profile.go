@@ -165,6 +165,11 @@ type Budget struct {
 	// and drain (a single core that shares its time with the acquisition).
 	QuietAcquire bool           `yaml:"quiet_acquire"`
 	DepthCaps    map[string]int `yaml:"depth_caps"` // per feature: the deepest record it may process
+	// RecordSlots is how many long records the core holds at one time, each in
+	// a slot of RecordSlot samples over all channels (sample.Slots). 0: no
+	// limit, every record in memory of its own.
+	RecordSlots int `yaml:"record_slots"`
+	RecordSlot  int `yaml:"record_slot"`
 }
 
 // TimebaseSpec is the horizontal ladder.

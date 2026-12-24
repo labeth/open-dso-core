@@ -207,8 +207,9 @@ type memory struct {
 	HandlerPanics uint64  `json:"handler_panics"`
 	LongServed    uint64  `json:"long_served"`
 	LongRefused   uint64  `json:"long_refused"`
-	Short         bool    `json:"short"`          // of memory: what can wait is refused
-	MemoryRefused uint64  `json:"memory_refused"` // requests refused for it
+	Short         bool    `json:"short"`             // of memory: what can wait is refused
+	MemoryRefused uint64  `json:"memory_refused"`    // requests refused for it
+	Records       any     `json:"records,omitempty"` // the long records' slots (sample.SlotStats)
 }
 
 // hMemory serves the process's memory figures.
@@ -217,14 +218,22 @@ func (s *Server) hMemory(w http.ResponseWriter, _ *http.Request) {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, memory{
+	m := memory{
 		HeapInUse: ms.HeapInuse, HeapAlloc: ms.HeapAlloc, HeapSys: ms.HeapSys, HeapReleased: ms.HeapReleased, Sys: ms.Sys,
 		NextGC: ms.NextGC, Limit: debug.SetMemoryLimit(-1), TotalAlloc: ms.TotalAlloc,
 		NumGC: ms.NumGC, GCPauseMS: float64(ms.PauseTotalNs) / 1e6, Goroutines: runtime.NumGoroutine(),
 		FrameRequests: s.frameRequests.Load(), HandlerPanics: s.panics.Load(), LongServed: s.longServed.Load(), LongRefused: s.longRefused.Load(),
 		Short: s.short(), MemoryRefused: s.memRefused.Load(),
-	})
+	}
+	if s.records != nil {
+		m.Records = s.records()
+	}
+	WriteJSON(w, m)
 }
+
+// WithRecordSlots has /debug/memory state the long records' slots.
+// TRLC-LINKS: REQ-DSO-161
+func WithRecordSlots(stats func() any) Option { return func(s *Server) { s.records = stats } }
 
 // WithMemoryShort tells the server when the scope is short of memory: it then
 // refuses what can wait (canWait) and frame requests beyond one page's.

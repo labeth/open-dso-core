@@ -181,6 +181,9 @@ type Env struct {
 	Model    *instrument.Model
 	Controls instrument.Controls
 	Frames   *fanout.Fanout[sample.Frame]
+	// Records is the long records' memory of the HAL owner loop, for its
+	// counts (nil beside a scope's own owner).
+	Records *sample.Slots
 	// HALScope is the UI model's view of the board (nil with an Owner).
 	HALScope *panel.HALScope
 	// Mask is the software mask test the owner loop runs (nil without
@@ -313,6 +316,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	loopDone := make(chan struct{}) // closed when the HAL owner loop has ended
 	if o.Owner == nil {
 		loop, env.cycle = engine.NewHALLoop(engine.HALConfig{Board: b, Instrument: env.Model, Logf: logf, Publish: o.Publish, Mask: env.Mask, Bode: env.Bode, Hold: restored, OnBeat: token.beaten})
+		env.Records = env.cycle.Slots()
 		// The heartbeat is the cycle's: its passes, its waits' polls and
 		// the steps of its LONG work, so a stream, an image load or a long
 		// NORMAL wait beats while it progresses, and a wedge does not.
@@ -380,6 +384,9 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		loops.Go(func() { mem.Run(stop) })
 		loops.Go(func() { keepProgram(stop, logf) })
 		webOpts = append(webOpts, webserver.WithMemoryShort(mem.Short))
+	}
+	if env.Records != nil && env.Records.Stats().Slots > 0 {
+		webOpts = append(webOpts, webserver.WithRecordSlots(func() any { return env.Records.Stats() }))
 	}
 	if o.Listen != "" || o.Serve != nil {
 		sc, err := buildWeb(env, o)

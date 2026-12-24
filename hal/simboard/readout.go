@@ -62,7 +62,7 @@ func (r readout) Read(ctx context.Context, req hal.ReadRequest, dst []*sample.Fr
 		if i > 0 && yield != nil {
 			yield()
 		}
-		if err := b.fill(w, rec, dst[i]); err != nil {
+		if err := b.fill(w, rec, dst[i], req.Store); err != nil {
 			return err
 		}
 	}
@@ -91,7 +91,7 @@ func (r readout) Export(ctx context.Context, rec hal.RecordID, ch int, dst *samp
 	if stored.set.plan.Content.Has(sample.PeakPairs) {
 		w.Want = sample.PeakPairs
 	}
-	if err := b.fill(w, stored, f); err != nil {
+	if err := b.fill(w, stored, f, nil); err != nil {
 		return err
 	}
 	*dst = f.Traces[0]
@@ -100,7 +100,7 @@ func (r readout) Export(ctx context.Context, rec hal.RecordID, ch int, dst *samp
 
 // fill samples window w of record rec into f.
 // TRLC-LINKS: REQ-DSO-1001
-func (b *Board) fill(w hal.Window, rec record, f *sample.Frame) error {
+func (b *Board) fill(w hal.Window, rec record, f *sample.Frame, store func(int) (sample.Hold, error)) error {
 	plan := rec.set.plan
 	g := geometryOf(plan)
 	want := w.Want
@@ -220,6 +220,28 @@ func (b *Board) fill(w hal.Window, rec record, f *sample.Frame) error {
 	if len(f.Traces) == 0 {
 		return errors.New("simboard: a window with no channel")
 	}
+	return intoStore(f, store)
+}
+
+// intoStore moves the samples of a frame of 8-bit codes into the memory the
+// request gives for them, as a board that sizes its frames reads them there.
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
+func intoStore(f *sample.Frame, store func(int) (sample.Hold, error)) error {
+	n := f.Len()
+	if store == nil || f.Content == sample.PeakPairs || f.Traces[0].Format.Storage == sample.U16 {
+		return nil
+	}
+	h, err := store(n * len(f.Traces))
+	if err != nil || !h.Held() {
+		return err
+	}
+	codes, _ := h.Memory()
+	for i := range f.Traces {
+		to := codes[i*n : (i+1)*n : (i+1)*n]
+		copy(to, f.Traces[i].Codes8)
+		f.Traces[i].Codes8 = to
+	}
+	f.Store = h
 	return nil
 }
 

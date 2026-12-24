@@ -104,6 +104,7 @@ type HALCycle struct {
 	img       halImages   // the FPGA image the trigger runs on (halimages.go)
 	ser       halSerial   // the serial request's measured rates (halserial.go)
 	scratch   []uint16    // the conditioning's working buffer
+	mem       recordMem   // the long records' memory (halslots.go)
 	running   bool
 
 	counter   hal.Counter
@@ -128,6 +129,7 @@ type HALCycle struct {
 
 	mu       sync.Mutex
 	latest   *sample.Frame // the newest published frame
+	consumed *sample.Frame // the one the consumer took last, held for it until it takes the next
 	latestAt time.Time     // when it was published (SincePublish)
 	fresh    bool          // published since the last Consume
 	news     chan struct{} // holds a notice while a published frame waits (Published)
@@ -153,6 +155,7 @@ func NewHALLoop(cfg HALConfig) (*Loop, *HALCycle) {
 		ext: make([]extent, n), placed: make([]bool, n), quietAcq: cfg.Board.Profile().Budget.QuietAcquire,
 		news: make(chan struct{}, 1), took: make(chan struct{}, 1),
 	}
+	c.mem.open(cfg.Board.Profile().Budget)
 	if ctr, ok := cfg.Board.Counter(); ok && ctr != nil {
 		c.counter = ctr
 		cfg.Instrument.SetHardwareCounter(-1, sample.Counters{})
@@ -173,13 +176,18 @@ func NewHALLoop(cfg HALConfig) (*Loop, *HALCycle) {
 
 // Consume hands the newest published frame to the cycle's one consumer
 // (an engine fan-out); fresh is false when nothing was published since the
-// last call. A published frame never changes.
+// last call. A published frame never changes until the consumer takes the
+// next.
 // TRLC-LINKS: REQ-DSO-007
 func (c *HALCycle) Consume() (*sample.Frame, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	fresh := c.fresh
 	c.fresh = false
+	if c.consumed != nil && c.consumed != c.latest {
+		c.consumed.Store.Drop()
+	}
+	c.consumed = c.latest
 	return c.latest, fresh
 }
 
@@ -201,6 +209,8 @@ func (c *HALCycle) Open() {
 // board session still running.
 // TRLC-LINKS: REQ-DSO-001, REQ-DSO-265
 func (c *HALCycle) Close() {
+	c.mem.live(nil)
+	c.livePlan()
 	if c.snd.running {
 		c.soundStop()
 	}
@@ -421,6 +431,16 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	release := c.quietRead()
 	reading := time.Now()
 	f, err := c.read(ctx, w)
+	if errors.Is(err, errNoSlot) && !envelope {
+		// every slot is held: this picture is the envelope, and the reader
+		// that wants samples waits for a later one
+		if sr, ok := c.recordReader(); ok {
+			if w, err = sr.ScreenWindow(hal.ScreenRequest{PosFrac: c.posFrac(), PreRoom: c.preRoom(), Envelope: true}); err == nil {
+				envelope = true
+				f, err = c.read(ctx, w)
+			}
+		}
+	}
 	if err != nil {
 		release()
 		c.captureFailed("readout", err)
@@ -435,6 +455,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	c.stopped.due = c.keepsRecords()
 	c.stopped.at = c.settings(f.Status.Record)
 	c.snd.last = f
+	c.mem.live(f)
 	// A FORCE press the wait had no time to take is this frame's: shown
 	// even in NORMAL. AUTO's own forced trigger is no user's: its frame
 	// passes AUTO's gate like any untriggered one.
@@ -565,7 +586,10 @@ func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error
 		fs[i] = &sample.Frame{}
 	}
 	c.inst.SetBusy("reading") // the loading indicator of a long read (a progress the board reports)
-	if err := c.b.Readout().Read(ctx, hal.ReadRequest{Record: c.from, Windows: ws}, fs, c.reading); err != nil {
+	if err := c.b.Readout().Read(ctx, hal.ReadRequest{Record: c.from, Windows: ws, Store: c.mem.store}, fs, c.reading); err != nil {
+		for _, f := range fs {
+			f.Store.Drop()
+		}
 		c.inst.SetBusy("")
 		return nil, err
 	}
@@ -576,6 +600,12 @@ func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error
 	}
 	stampProbes(f, c.cur)
 	placeChannels(f, len(c.cur.Channels))
+	if w.Points > 0 && f.Store.Held() { // reduced in the slot it was read into: a few points of it are left
+		g := &sample.Frame{}
+		g.CopyFrom(f)
+		f.Store.Drop()
+		f = g
+	}
 	return f, nil
 }
 
@@ -730,8 +760,17 @@ func (c *HALCycle) Publish(f *sample.Frame, v Verdict, publish bool) {
 	c.seq++
 	f.Seq, f.CaptureGen = c.seq, c.cur.CaptureGen
 	c.pubAt = time.Now()
+	l := f
+	if f.Store.Held() {
+		g := *f
+		g.Store = f.Store.Share(sample.HeldByCapture)
+		l = &g
+	}
 	c.mu.Lock()
-	c.latest, c.fresh, c.latestAt = f, true, c.pubAt
+	if c.latest != nil && c.latest != c.consumed {
+		c.latest.Store.Drop() // no consumer took it
+	}
+	c.latest, c.fresh, c.latestAt = l, true, c.pubAt
 	c.mu.Unlock()
 	select {
 	case c.news <- struct{}{}:
@@ -746,6 +785,7 @@ func (c *HALCycle) Publish(f *sample.Frame, v Verdict, publish bool) {
 // Done ends the pass's loading indicator and states its stage times.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-127, REQ-DSO-168
 func (c *HALCycle) Done(doneAt time.Time, prevPace time.Duration) {
+	c.mem.live(nil)
 	c.inst.SetBusy("")
 	c.inst.SetFrameStages(c.times.stages(doneAt, prevPace))
 }
