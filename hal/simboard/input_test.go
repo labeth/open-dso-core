@@ -98,13 +98,13 @@ func TestHandTouches(t *testing.T) {
 		{`{"touches":[{"x":1,"y":2,"gesture":"down"},{"gesture":"wave"}]}`, ""},
 	} {
 		b.hInput(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/sim/input", strings.NewReader(c.body)))
-		got := ""
+		var got strings.Builder
 		for len(b.events) > 0 {
 			ev := <-b.events
-			got += fmt.Sprintf("%d:%d,%d:%v ", ev.Contact, ev.TouchX, ev.TouchY, ev.Down)
+			fmt.Fprintf(&got, "%d:%d,%d:%v ", ev.Contact, ev.TouchX, ev.TouchY, ev.Down)
 		}
-		if got != c.want {
-			t.Errorf("%s: %s, want %s", c.body, got, c.want)
+		if got.String() != c.want {
+			t.Errorf("%s: %s, want %s", c.body, &got, c.want)
 		}
 	}
 }
