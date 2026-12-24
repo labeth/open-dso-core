@@ -47,12 +47,8 @@ export const tone1M = [
       const st = await op.status();
       return st.running === false;
     }, { why: "RUN/STOP button must halt acquisition" });
-    // the STOPPED banner in the GUI must be visible
-    const vis = await op.page.evaluate(() => {
-      const e = document.getElementById("stopped");
-      return e && getComputedStyle(e).display !== "none";
-    });
-    assert(vis, "STOPPED banner not shown after stopping");
+    // the plot's toolbar must say so
+    await op.readUntil(async () => /^Stopped/.test(await op.readText("trigChip") || "") || null, 3000, "the toolbar does not say Stopped after stopping");
     await op.clickExpect("run", async () => (await op.status()).running === true, { why: "RUN must resume" });
   }},
   // TRLC-LINKS: REQ-DSO-208
@@ -192,9 +188,8 @@ export const tone1Mb = [
   { id: "T21", name: "Maximize the scope pane and restore it with Esc", run: async (op) => {
     await op.ws("scope");
     const w0 = await op.page.evaluate(() => document.getElementById("scope").width);
-    // double-click the pane's title bar: the pane fills the workspace and the
-    // trace canvas follows its size
-    await op.page.dblclick("#p-scope > .ph .pt");
+    // the plot fills the workspace and the trace canvas follows its size
+    await op.click("maxBtn", { why: "maximize the plot" });
     await op._settle(async () => await op.page.evaluate((w) => document.getElementById("scope").width > w * 1.1, w0), 3000,
       "maximizing the scope pane did not widen the trace canvas");
     await op.page.keyboard.press("Escape");
@@ -236,11 +231,11 @@ export const tone1Mb = [
     // TRLC-LINKS: REQ-DSO-208
     const row = async () => await op.page.evaluate(() => {
       const r = document.querySelector('#statsBody tr[data-stat="1:Freq"]');
-      return r ? { unit: r.querySelector("th .unit").textContent, td: [...r.querySelectorAll("td")].map((c) => c.textContent.trim()) } : null;
+      return r ? { td: [...r.querySelectorAll("td")].map((c) => c.textContent.trim()) } : null;
     });
     // columns: Now, Mean, Min, Max, Sdev, N
     const a = await op.readUntil(async () => { const r = await row(); return r && +r.td[5] >= 5 ? r : null; }, 12000, "the Freq statistics never counted 5 captures");
-    const [mean, min, max] = [1, 2, 3].map((i) => parseEng(a.td[i] + " " + a.unit));
+    const [mean, min, max] = [1, 2, 3].map((i) => parseEng(a.td[i]));
     assert(near(mean, 1e6, 0.03) && min <= mean && mean <= max, `Freq mean ${mean} Hz (min ${min}, max ${max}) — expected ~1 MHz, ordered`);
     assert((max - min) / mean < 0.02, `the frequency spread ${min}…${max} Hz is wide for a crystal source`);
     const n0 = +a.td[5];
@@ -251,10 +246,11 @@ export const tone1Mb = [
     await op.autosetStable(1);
     await op.ws("compare");
     await op.selectExpect("masterN", "64", null, { why: "average 64 captures" });
-    await op.clickExpect("masterBtn", async () => /master ×64/.test(await op.readText("refInfoA") || ""),
+    await op.click("masterBtn", { why: "Stack master opens its review" });
+    await op.clickExpect("mrStart", async () => /master ×64/.test(await op.readText("refInfoA") || ""),
       { timeout: 90000, why: "Stack master must average 64 captures into REF A" });
     // the acquisition is back to what it was, the mask test counts raw captures
-    assert((await op.readText("acq")) === "Normal", `the acquisition should be restored to Normal, reads ${await op.readText("acq")}`);
+    assert((await op.readText("acq")) === "0", `the acquisition should be restored to Normal (0), reads ${await op.readText("acq")}`);
     // the scope builds the mask from live captures after the master, then counts
     await op.readUntil(async () => (await op.readText("zmMode")) === "Count", 10000,
       `the mask test should be counting once the scope built the mask, reads ${await op.readText("zmMode")}`);
