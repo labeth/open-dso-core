@@ -1224,7 +1224,11 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 		c.setTdivNearest(entry)
 		return dec.res, dec.sampleS, true, 0
 	}
-	if ok && dmxRateUART(r) && !c.waitingForTrigger(c.snap()) {
+	// A universe the first look named too coarsely to stand, which the shorter
+	// records held a part of, is looked for the same way (one AUTO in twelve
+	// ended with no bus).
+	named := !ok && dec.found && dec.res.Proto == "dmx512"
+	if (named || ok && dmxRateUART(r)) && !c.waitingForTrigger(c.snap()) {
 		if d, ds, found, stepped := c.findDMX(auto, wanted); found {
 			return d, ds, true, stepped
 		}
