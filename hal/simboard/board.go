@@ -114,6 +114,9 @@ type Board struct {
 	rec      record      // the stored record
 	recSeq   uint32
 	lastTrig float64 // signal time of the last trigger (holdoff)
+	onTouch  func(ev hal.InputEvent, at time.Time)
+	pageAt   float64       // the page's time of its last touch report, ms
+	pageLag  time.Duration // the least time a report took from the page
 	lastDone time.Time
 	pace     time.Duration
 	backl    float64
@@ -380,6 +383,38 @@ func (b *Board) Generator() (hal.Generator, bool) { return nil, false }
 // the front panel's keys and knobs, the screen).
 // TRLC-LINKS: REQ-DSO-1001
 func (b *Board) Extensions() []hal.Extension { return []hal.Extension{b.bench()} }
+
+// OnTouch has fn take the bench's touches, each with its time, in place of the
+// event queue, whose events have none.
+// TRLC-LINKS: REQ-DSO-1001
+func (b *Board) OnTouch(fn func(ev hal.InputEvent, at time.Time)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.onTouch = fn
+}
+
+// otherPageMs is how far a page's clock goes back at another page, in ms: more
+// than the reports of one request span.
+const otherPageMs = 10000
+
+// touchTime is when the page's clock stood at ms, on this one: the quickest
+// report says how the two clocks differ. A clock that went back is another
+// page's. 0: now.
+// TRLC-LINKS: REQ-DSO-1001
+func (b *Board) touchTime(ms float64) time.Time {
+	now := time.Now()
+	if ms <= 0 {
+		return now
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	lag := now.Sub(b.t0) - time.Duration(ms*float64(time.Millisecond))
+	if b.pageAt == 0 || ms < b.pageAt-otherPageMs || lag < b.pageLag {
+		b.pageLag = lag
+	}
+	b.pageAt = ms
+	return now.Add(b.pageLag - lag)
+}
 
 // turn gives the host its turn.
 // TRLC-LINKS: REQ-DSO-1001

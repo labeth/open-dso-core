@@ -80,3 +80,64 @@ func TestHandFollowsTheKeyTable(t *testing.T) {
 		t.Errorf("C2 selected: %s", reply)
 	}
 }
+
+// The reports of one request arrive in their order; one bad report and none
+// of them does.
+// TRLC-LINKS: REQ-DSO-1001
+func TestHandTouches(t *testing.T) {
+	b, err := New(Config{Profile: hal.Profile{
+		Channels: 1, Format: sample.CodeFormat{Bits: 8, Storage: sample.U8, Max: 255, Mid: 128},
+		Display: hal.DisplaySpec{W: 100, H: 50, Touch: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ body, want string }{
+		{`{"touch":{"x":1,"y":2}}`, "0:1,2:true 0:1,2:false "},
+		{`{"touches":[{"x":1,"y":2,"gesture":"down","id":0},{"x":9,"y":2,"gesture":"down","id":1},{"x":3,"y":2,"gesture":"move","id":0},{"x":3,"y":2,"gesture":"up","id":0}]}`, "0:1,2:true 1:9,2:true 0:3,2:true 0:3,2:false "},
+		{`{"touches":[{"x":1,"y":2,"gesture":"down"},{"gesture":"wave"}]}`, ""},
+	} {
+		b.hInput(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/sim/input", strings.NewReader(c.body)))
+		got := ""
+		for len(b.events) > 0 {
+			ev := <-b.events
+			got += fmt.Sprintf("%d:%d,%d:%v ", ev.Contact, ev.TouchX, ev.TouchY, ev.Down)
+		}
+		if got != c.want {
+			t.Errorf("%s: %s, want %s", c.body, got, c.want)
+		}
+	}
+}
+
+// Reports keep the times between them that they had on the page, though they
+// come in one request or late; another page's clock begins again.
+// TRLC-LINKS: REQ-DSO-1001
+func TestHandTouchTimes(t *testing.T) {
+	b, err := New(Config{Profile: hal.Profile{
+		Channels: 1, Format: sample.CodeFormat{Bits: 8, Storage: sample.U8, Max: 255, Mid: 128},
+		Display: hal.DisplaySpec{W: 100, H: 50, Touch: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var at []time.Time
+	b.OnTouch(func(_ hal.InputEvent, t time.Time) { at = append(at, t) })
+	post := func(body string) {
+		b.hInput(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/sim/input", strings.NewReader(body)))
+	}
+	post(`{"touches":[{"gesture":"down","t":60000},{"gesture":"up","t":60080}]}`)
+	time.Sleep(300 * time.Millisecond) // the next is late: 50 ms after on the page
+	post(`{"touches":[{"gesture":"down","t":60130}]}`)
+	post(`{"touches":[{"gesture":"down","t":500},{"gesture":"up","t":590}]}`)
+	if len(at) != 5 || len(b.events) > 0 {
+		t.Fatalf("%d reports, %d events", len(at), len(b.events))
+	}
+	for i, want := range map[int]time.Duration{1: 80 * time.Millisecond, 2: 50 * time.Millisecond, 4: 90 * time.Millisecond} {
+		if d := at[i].Sub(at[i-1]); (d - want).Abs() > time.Millisecond {
+			t.Errorf("report %d is %v after the last, want %v", i, d, want)
+		}
+	}
+	if ago := time.Since(at[4]); ago < 0 || ago > time.Second {
+		t.Errorf("the other page's last report is %v ago", ago)
+	}
+}

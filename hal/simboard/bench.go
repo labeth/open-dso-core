@@ -178,28 +178,39 @@ func (b *Board) hBus(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]any{"ok": true, "signals": b.sig.Specs()})
 }
 
+// touchReport is a report of a finger, or a tap.
+type touchReport struct {
+	X, Y    int
+	Gesture string
+	ID      int
+	T       float64
+}
+
 // hInput is a hand on the panel: it presses a key ({"panel":"run"}) or
 // turns a knob ({"panel":"tdiv","detents":-1}) by the panel's own names,
 // presses a key or turns a knob by the UI model's name the panel sends
 // ({"key":"run"}, {"knob":"tdiv","steps":-1}), or touches the screen
 // ({"touch":{"x":100,"y":200}}, a tap; with "gesture" down, move
-// or up and a contact "id", one report of a finger). The board's key table (Config.KeyTable)
+// or up and a contact "id", one report of a finger; "touches" is a list of
+// them, in their order; "t" is its time in ms on the page's clock). The board's key table (Config.KeyTable)
 // makes the events the real panel makes: a press alone or with its
 // release, a turn split into the steps one event of that knob carries, a
 // shared knob acting on the channel whose key was pressed last.
 // TRLC-LINKS: REQ-DSO-1001
 func (b *Board) hInput(w http.ResponseWriter, r *http.Request) {
+	type touch struct {
+		ev hal.InputEvent
+		at time.Time
+	}
+	var touches []touch
 	var req struct {
-		Panel   string `json:"panel"`
-		Detents int    `json:"detents"`
-		Key     string `json:"key"`
-		Knob    string `json:"knob"`
-		Steps   int    `json:"steps"`
-		Touch   *struct {
-			X, Y    int
-			Gesture string
-			ID      int `json:"id"`
-		} `json:"touch"`
+		Panel   string       `json:"panel"`
+		Detents int          `json:"detents"`
+		Key     string       `json:"key"`
+		Knob    string       `json:"knob"`
+		Steps   int          `json:"steps"`
+		Touch   *touchReport `json:"touch"`
+		Touches []touchReport
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, err)
@@ -210,19 +221,41 @@ func (b *Board) hInput(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(w, err)
 		return
-	case req.Touch != nil:
+	case req.Touch != nil || len(req.Touches) > 0:
 		if !b.profile.Display.Touch {
 			fail(w, errors.New("this scope has no touch screen"))
 			return
 		}
-		evs = touchEvents(req.Touch.X, req.Touch.Y, req.Touch.ID, req.Touch.Gesture)
-		if evs == nil {
-			fail(w, fmt.Errorf("touch gesture %q: want tap, down, move or up", req.Touch.Gesture))
-			return
+		if req.Touch != nil {
+			req.Touches = append(req.Touches, *req.Touch)
+		}
+		for _, t := range req.Touches { // the latest says how the clocks differ
+			b.touchTime(t.T)
+		}
+		for _, t := range req.Touches {
+			one := touchEvents(t.X, t.Y, t.ID, t.Gesture)
+			if one == nil {
+				fail(w, fmt.Errorf("touch gesture %q: want tap, down, move or up", t.Gesture))
+				return
+			}
+			at := b.touchTime(t.T)
+			for _, ev := range one {
+				touches = append(touches, touch{ev, at})
+			}
 		}
 	case evs == nil && req.Panel == "" && req.Key == "" && req.Knob == "":
 		fail(w, errors.New(`want {"panel":…} or {"panel":…,"detents":n}, {"key":…}, {"knob":…,"steps":n} or {"touch":{"x":…,"y":…}}`))
 		return
+	}
+	b.mu.Lock()
+	fn := b.onTouch
+	b.mu.Unlock()
+	for _, t := range touches {
+		if fn != nil {
+			fn(t.ev, t.at)
+		} else {
+			evs = append(evs, t.ev)
+		}
 	}
 	for _, ev := range evs {
 		if !b.Inject(ev) {
@@ -230,7 +263,7 @@ func (b *Board) hInput(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	reply(w, map[string]any{"ok": true, "events": len(evs)})
+	reply(w, map[string]any{"ok": true, "events": max(len(evs), len(touches))})
 }
 
 // touchEvents are the events of a finger on the screen as a touch screen

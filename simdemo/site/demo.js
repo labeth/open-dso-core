@@ -237,14 +237,23 @@ function wireScreen() {
   const c = $('#screen');
   if (!demo.touch) return;
   c.classList.add('touch');
-  let chain = Promise.resolve();
+  // What the fingers do within gatherMs goes in one request, and what they do
+  // while one is out in the next; each report has its time.
+  const gatherMs = 40;
+  let reports = [], sending = false;
   // TRLC-LINKS: REQ-DSO-401
-  const send = (x, y, gesture, id) => {
-    chain = chain.then(async () => {
-      const res = await api('/api/sim/input', { touch: { x, y, gesture, id } });
+  const send = async (x, y, gesture, id) => {
+    reports.push({ x, y, gesture, id, t: performance.now() });
+    if (sending) return;
+    sending = true;
+    await new Promise((r) => setTimeout(r, gatherMs));
+    while (reports.length) {
+      const touches = reports;
+      reports = [];
+      const res = await api('/api/sim/input', { touches }).catch((e) => ({ err: e }));
       if (!res.ok) flash(`touch: ${res.err}`, true);
-    });
-    return chain;
+    }
+    sending = false;
   };
   // TRLC-LINKS: REQ-DSO-401
   const at = (e) => {

@@ -243,7 +243,11 @@ func Compose(d Demo, o Options, b *simboard.Board) scopeapp.Options {
 		SoftwareMask: true,
 		Listen:       o.Listen, Serve: o.Serve,
 		// this machine draws the traces quickly enough
-		Touch: func(*scopeapp.Env) panel.HDOptions { return panel.HDOptions{Board: touchui.Board{FastTraces: true}} },
+		Touch: func(*scopeapp.Env) panel.HDOptions {
+			in := newFingers()
+			b.OnTouch(in.put)
+			return panel.HDOptions{Board: touchui.Board{FastTraces: true}, Contacts: in}
+		},
 		Started: func(env *scopeapp.Env) {
 			if len(o.Stored["settings"]) == 0 { // else as the visitor left it
 				if err := d.settle(env.UI.SheetSet); err != nil {
