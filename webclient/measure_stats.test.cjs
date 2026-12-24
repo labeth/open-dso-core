@@ -48,7 +48,8 @@ assert.equal(c.measBound("Vmin", { clip_low: true }).mark, "<");
 assert.equal(c.measBound("Vmean", { clip_low: true, clip_high: true }).mark, "");
 assert.equal(c.measBound("Freq", { clip_low: true, clip_high: true }), null);
 assert.equal(c.measBound("Rise", { rise_lim_s: 2e-9 }).mark, "<");
-c.measRender = () => {}; // TRLC-LINKS: REQ-DSO-217
+// TRLC-LINKS: REQ-DSO-217
+c.measRender = () => {};
 c.measReset("");
 for (let k = 0; k < 3; k++) { c.frame = { seq: 50 + k, meas_seq: 50 + k, m1: { vpp: 1.6, clip_high: true, freq: 1e3, has_timing: true } }; c.measAccumulate(); }
 assert.equal(c.count("1:Vpp"), 0, 'a bound is no value to average');
