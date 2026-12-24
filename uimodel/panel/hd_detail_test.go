@@ -221,3 +221,39 @@ func TestHDMatchInTheListsFormat(t *testing.T) {
 		}
 	}
 }
+
+// The pulse trigger has one level: one that is set in volts is told as its share
+// of the signal's swing where the width's level stands in percent, and a step
+// goes on from there. Off the signal there is no share, and it says why.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-401, REQ-DSO-403
+func TestHDPulseLevelIsTheLevel(t *testing.T) {
+	r := newHDHand(t)
+	set(t, r.c, hdRowType, "Pulse")
+	r.show(hdMaskTone())
+	r.open(hdDrawTrigger, 2)
+	d := r.v.Channels[0].Scale.V / 25
+	z := float64(hdZeroCode(r)) // the tone's codes are 60 and 196
+	lo, hi := (60-z)*d, (196-z)*d
+	for _, share := range []float64{.8, .25} {
+		r.c.lv.SetTrigLevel(lo+share*(hi-lo), 0)
+		r.draw()
+		if v := r.ctl(hdRowPulseAt).Value; math.Abs(v.V-100*share) > 3 || v.Why != "" {
+			t.Errorf("the level is at %.0f %% of the swing, the row says %+v", 100*share, v)
+		}
+	}
+	was := r.ctl(hdRowPulseAt).Value.V
+	r.h.stepRow(rowByID[hdRowPulseAt], 1)
+	r.draw()
+	if v := r.ctl(hdRowPulseAt).Value; v.V != was+5 {
+		t.Errorf("a step from %g %% gives %+v", was, v)
+	}
+	r.c.lv.SetTrigLevel(hi+(hi-lo)/3, 0)
+	r.draw()
+	if v := r.ctl(hdRowPulseAt).Value; v.Why == "" {
+		t.Errorf("a level above the signal is told as %+v", v)
+	}
+}
+
+// hdZeroCode is the code of channel 1's zero.
+// TRLC-LINKS: REQ-DSO-403
+func hdZeroCode(r *hdHand) float64 { return 128 + 25*r.v.Channels[0].Ground }

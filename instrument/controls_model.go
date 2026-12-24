@@ -371,6 +371,14 @@ func (m *Model) PlacePulse() {
 	})
 }
 
+// PulseAtLevel reports whether the pulse trigger measures at a level that was
+// set in volts, and not at its share of the swing.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (m *Model) PulseAtLevel() (at bool) {
+	m.View(func(s *State) { at = s.Trigger.Type == TrigPulse && s.Trigger.Configs[TrigPulse].AtLevel })
+	return at
+}
+
 // SetSlopeParams sets the slope trigger as the UI model gives it.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (m *Model) SetSlopeParams(loFrac, hiFrac, tMinNs, tMaxNs float64, cond int) {

@@ -28,6 +28,7 @@ const (
 	hdRowZoom    = "time.zoom"
 	hdRowZoomPos = "time.zoom_pos"
 	hdRowLevel   = "trig.level"
+	hdRowPulseAt = "trig.pulse_level"
 	hdRowTol     = "cmp.mask_tol"
 	hdRowType    = "trig.type"
 	hdRowProto   = "bus.protocol"
@@ -407,6 +408,8 @@ func (h *hdFill) setting(r *row) touchui.Value {
 		x.V = r.val(h.s)
 	}
 	switch {
+	case r.id == hdRowPulseAt && h.atLevel():
+		x.V, x.Why = h.pulseShare()
 	case r.id == hdRowZoom:
 		x.Unit = hdTimes
 	case r.id == hdRowLevel && h.s.st.SerialMode != 0:
@@ -416,6 +419,36 @@ func (h *hdFill) setting(r *row) touchui.Value {
 		x.V = 0 // no negative zero
 	}
 	return x
+}
+
+// atLevel reports whether the pulse trigger measures at a level in volts.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-403
+func (h *hdFill) atLevel() bool {
+	e, ok := h.c.eng.(interface{ PulseAtLevel() bool })
+	return ok && e.PulseAtLevel()
+}
+
+// pulseShare is at how many percent of the signal's swing the trigger's level
+// is, for a pulse trigger whose level was set in volts: both rows tell of one
+// line. NaN and why where the signal has no such share.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-403
+func (h *hdFill) pulseShare() (share float64, why string) {
+	src := h.s.chOf(h.s.st.TrigSource)
+	lo, hi := math.NaN(), math.NaN()
+	if h.f != nil {
+		d, top := h.channel(src), measIndex("max")
+		if why = h.whyNot(d, src, top); why != "" {
+			return math.NaN(), join("CH", hdBadges[src], ": ", why)
+		}
+		lo, hi = d.vals[measIndex("min")], d.vals[top]
+	} else if m, ok := h.c.measureChans(); ok && has(m[src]) { // for a step or a notice
+		lo, hi = m[src].Vmin, m[src].Vmax
+	}
+	share = math.Round(100 * (h.s.trigV - lo) / (hi - lo))
+	if !(hi > lo) || !(share >= 0 && share <= 100) {
+		return math.NaN(), "Level is off the signal"
+	}
+	return share, ""
 }
 
 // settingOf is setting for the row named id.

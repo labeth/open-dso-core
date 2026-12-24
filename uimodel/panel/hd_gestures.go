@@ -964,6 +964,17 @@ func (h *HD) stepOnce(r *row, n int) error {
 	if r.id == rowCursA || r.id == rowCursB {
 		return h.cursorBy(r, n)
 	}
+	if r.id == hdRowPulseAt { // from the share that is shown, also of a level in volts
+		at, lo, hi, by := 0.0, 0.0, 0.0, 0.0
+		h.with(func(f *hdFill) {
+			at, by = f.setting(r).V, r.step(f.s)
+			lo, hi = r.lim(f.s)
+		})
+		if math.IsNaN(at) {
+			at = 50 - float64(n)*by
+		}
+		return r.setN(h.c, clampF(at+float64(n)*by, lo, hi))
+	}
 	if r.stepN != nil {
 		return r.stepN(h.c, n)
 	}
@@ -1130,7 +1141,7 @@ func (h *HD) saveSetup(n int) {
 var hdNames = map[string]string{
 	hdRowLevel: "Trigger level", hdRowTrigPos: "Delay", hdRowZoomPos: "Zoom window", hdRowZoom: "Zoom",
 	hdRowMath: "Math", hdRowMask: "Mask test", hdRowTol: "Mask tolerance", hdRowBuild: "Build mask", hdRowView: "View",
-	"time.roll": "Roll", "trig.force": "Force trigger", "trig.pulse_level": "Pulse level", "trig.pulse_when": "Pulse condition",
+	"time.roll": "Roll", "trig.force": "Force trigger", hdRowPulseAt: "Pulse level", "trig.pulse_when": "Pulse condition",
 	"trig.pulse_min": "Pulse limit", "trig.pulse_max": "Upper pulse limit", "trig.slope_when": "Slope condition",
 	"trig.slope_min": "Slope limit", "trig.slope_max": "Upper slope limit", "trig.slope_low": "Slope from", "trig.slope_high": "Slope to",
 	"trig.video_std": "Video standard", "trig.video_line": "Video line", "trig.video_sync": "Video sync",

@@ -234,7 +234,7 @@ var hdTriggerPlaces = []hdPlace{
 	typed("trig.pulse_when", hdDrawTrigger, 2, 1, "When the width is"),
 	typed("trig.pulse_min", hdDrawTrigger, 2, 2, "At least").as(hdKindAuto, hdLimitName),
 	typed("trig.pulse_max", hdDrawTrigger, 2, 3, "At most").as(hdKindAuto, hdLimitName),
-	typed("trig.pulse_level", hdDrawTrigger, 2, 4, "Width measured at"),
+	typed(hdRowPulseAt, hdDrawTrigger, 2, 4, "Width measured at"),
 	typed("trig.slope_when", hdDrawTrigger, 2, 1, "When the edge takes"),
 	typed("trig.slope_min", hdDrawTrigger, 2, 2, "At least").as(hdKindAuto, hdLimitName),
 	typed("trig.slope_max", hdDrawTrigger, 2, 3, "At most").as(hdKindAuto, hdLimitName),
