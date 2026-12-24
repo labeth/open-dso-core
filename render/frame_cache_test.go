@@ -209,11 +209,47 @@ func TestUITextBig(t *testing.T) {
 	}
 }
 
+// A picture drawn again is the same picture, at every step of the count that
+// takes the readings back from their own row into the plot, and the count goes
+// on as if it had not been: the proof's fresh drawing was the sixtieth picture,
+// and 14001 pixels of a healthy page were wrong.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-321, REQ-DSO-332
+func TestDrawnAgainIsNoPictureMore(t *testing.T) {
+	ResetShellHold()
+	defer ResetShellHold()
+	f := measFrame(rand.New(rand.NewSource(5)), 820001)
+	hud := HUD{SampleS: 1e-6, Running: true, TdivS: 1e-4}
+	hud.UI.WS, hud.UI.Scope = wsview.Scope, &wsview.ScopePane{}
+	page := NewImage565(&Metrics800x480)
+	hud.Ch[0] = Channel{VdivV: 1, Probe: 1, Show: true}
+	tall := measFrame(rand.New(rand.NewSource(5)), 820000)
+	for i := range tall.Traces[0].Codes8 {
+		tall.Traces[0].Codes8[i] = []uint8{30, 226}[i/200%2] // through both rows
+	}
+	Render(page, tall, hud, true)
+	if readHold.at != readStrip {
+		t.Fatalf("the readings are at %d", readHold.at)
+	}
+	var with DrawnWith
+	for i := range 2 * holdFrames {
+		if want := i >= holdFrames; (readHold.at != readStrip) != want {
+			t.Fatalf("picture %d: the readings are at %d", i, readHold.at)
+		}
+		Render(page, f, hud, true)
+		with.Take()
+		fresh := NewImage565(&Metrics800x480)
+		with.Again(func() { Render(fresh, f, hud, true) })
+		if !bytes.Equal(page.Pix, fresh.Pix) {
+			t.Fatalf("picture %d drawn again is another", i)
+		}
+	}
+}
+
 // A picture drawn again with the measurements of the first shows the same
 // readouts, though their refresh came due between the two and the record
 // moved a code; the ones of now are measured afresh after it.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
-func TestMeasuredDrawsThePicturesOwnReadouts(t *testing.T) {
+func TestDrawnAgainKeepsThePicturesReadouts(t *testing.T) {
 	f := measFrame(rand.New(rand.NewSource(3)), 810001)
 	hud := HUD{SampleS: 1e-6, Running: true}
 	hud.Ch[0] = Channel{VdivV: 1, Probe: 1}
@@ -233,11 +269,11 @@ func TestMeasuredDrawsThePicturesOwnReadouts(t *testing.T) {
 	}
 	next.Seq, next.ContentID = f.Seq+1, f.ContentID+1
 	page := chanMeasure(&next, hud, 0) // within the refresh: the record's before
-	var m Measured
+	var m DrawnWith
 	m.Take()
 	due()
 	var again, now any
-	m.With(func() { again = chanMeasure(&next, hud, 0) })
+	m.Again(func() { again = chanMeasure(&next, hud, 0) })
 	if again != any(page) {
 		t.Error("drawn again, the readout was measured anew")
 	}

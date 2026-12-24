@@ -45,14 +45,16 @@ func readRows(hud HUD) int {
 var readHold readHolder
 
 type readHolder struct {
-	mu   sync.Mutex
-	at   readPlace
-	free int // pictures in a row that had a better place free
+	mu    sync.Mutex
+	at    readPlace
+	free  int  // pictures in a row that had a better place free
+	still bool // a picture is drawn again (DrawnWith): it does not count
 }
 
-// place is where the readings of the plot laid out as g go.
+// place is where the readings of the plot laid out as g go; count says this is
+// a new picture's first layout.
 // TRLC-LINKS: REQ-DSO-332
-func (h *readHolder) place(f *sample.Frame, hud HUD, g *shellGeo) readPlace {
+func (h *readHolder) place(f *sample.Frame, hud HUD, g *shellGeo, count bool) readPlace {
 	best := readStrip
 	var ok [3]bool
 	ok[readStrip] = true
@@ -77,6 +79,7 @@ func (h *readHolder) place(f *sample.Frame, hud HUD, g *shellGeo) readPlace {
 	switch {
 	case best >= h.at || !ok[h.at]:
 		h.at, h.free = best, 0
+	case h.still || !count:
 	default:
 		if h.free++; h.free >= holdFrames {
 			h.at, h.free = best, 0

@@ -22,9 +22,10 @@ import (
 // left over by any of that is on no screen.png. Asked for one, the display
 // loop reads the page the panel scans out at the end of its pass, whether the
 // pass drew or not, and draws the same frame and heads-up state afresh, with
-// the readouts' measurements the page was drawn with (render.Measured): a
-// readout is refreshed by the clock, and one refreshed between the two
-// drawings is no pixel left over. The two pages are compared and encoded by who
+// the readouts and the held places the page was drawn with (render.DrawnWith): a
+// readout is refreshed by the clock, and the readings go back into the plot at
+// the sixtieth picture that has room for them; what changed between the two
+// drawings is no pixel left over, and the second drawing is no picture more. The two pages are compared and encoded by who
 // asked: that takes seconds on a busy core, and the display would stand.
 
 // PageReader is a Screen whose page on show can be read back.
@@ -73,14 +74,14 @@ func (d *display) panelProof() (webserver.PanelProof, error) {
 }
 
 // freshPage is frame f under hud on a canvas that keeps nothing, with the
-// measurements m the page was drawn with.
+// readouts and places the page was drawn with.
 // TRLC-LINKS: REQ-DSO-168
-func freshPage(back render.Canvas, f *sample.Frame, hud render.HUD, live bool, m *render.Measured) *render.Image565 {
+func freshPage(back render.Canvas, f *sample.Frame, hud render.HUD, live bool, with *render.DrawnWith) *render.Image565 {
 	if _, ok := back.(*render.Image565); !ok {
 		return nil
 	}
 	c := render.NewImage565(back.Metrics())
-	m.With(func() { render.Render(c, f, hud, live) })
+	with.Again(func() { render.Render(c, f, hud, live) })
 	return c
 }
 
