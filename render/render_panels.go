@@ -46,34 +46,57 @@ var (
 	measMu     sync.Mutex
 	measSlots  [MaxChans]measSlot
 	measCouple []uint8 // room for a coupled record; a Result keeps none of it
-	measHeld   bool    // the refresh waits: Measured.With draws
+	measHeld   bool    // the refresh waits: DrawnWith.Again draws
 )
 
-// Measured are the measurements a picture's readouts were drawn with, for the
-// same picture to be drawn again.
-type Measured struct{ slots [MaxChans]measSlot }
-
-// Take keeps the measurements of the picture just drawn.
-// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
-func (m *Measured) Take() {
-	measMu.Lock()
-	m.slots = measSlots
-	measMu.Unlock()
+// DrawnWith is what a picture was drawn with besides its frame and HUD, for the
+// same picture to be drawn again: its readouts' measurements, which the clock
+// refreshes, and the places the panes and the readings hold, which a count of
+// pictures lets go (paneHold, readHold).
+type DrawnWith struct {
+	meas           [MaxChans]measSlot
+	kind, n, under int
+	at             readPlace
+	free           int
 }
 
-// With runs draw on the measurements taken, however long ago: its readouts
-// are that picture's, not refreshed since. Those of now are put back after.
+// Take keeps what the picture just drawn was drawn with.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
-func (m *Measured) With(draw func()) {
+func (d *DrawnWith) Take() {
 	measMu.Lock()
-	now := measSlots
-	measSlots, measHeld = m.slots, true
+	d.meas = measSlots
 	measMu.Unlock()
-	defer func() {
-		measMu.Lock()
-		measSlots, measHeld = now, false
-		measMu.Unlock()
-	}()
+	paneHold.mu.Lock()
+	d.kind, d.n, d.under = paneHold.kind, paneHold.n, paneHold.under
+	paneHold.mu.Unlock()
+	readHold.mu.Lock()
+	d.at, d.free = readHold.at, readHold.free
+	readHold.mu.Unlock()
+}
+
+// put makes d what the next picture is drawn with; again: that is the picture
+// drawn before, and counts for nothing.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
+func (d *DrawnWith) put(again bool) {
+	measMu.Lock()
+	measSlots, measHeld = d.meas, again
+	measMu.Unlock()
+	paneHold.mu.Lock()
+	paneHold.kind, paneHold.n, paneHold.under, paneHold.still = d.kind, d.n, d.under, again
+	paneHold.mu.Unlock()
+	readHold.mu.Lock()
+	readHold.at, readHold.free, readHold.still = d.at, d.free, again
+	readHold.mu.Unlock()
+}
+
+// Again runs draw on what was taken, however long ago; what the next picture is
+// drawn with is as before after it.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
+func (d *DrawnWith) Again(draw func()) {
+	var now DrawnWith
+	now.Take()
+	d.put(true)
+	defer now.put(false)
 	draw()
 }
 

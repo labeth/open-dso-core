@@ -163,7 +163,7 @@ func shellGeoOf(m *Metrics, v *wsview.View, strip int) shellGeo {
 	if shellBusBare(v) || shellSpecBare(v) { // the pane carries its caption: no sub-bar
 		g.paneT, g.noSub = shHeadH, true
 	}
-	g.paneB = g.paneT + shellPaneH(m, v)
+	g.paneB = g.paneT + shellPaneH(m, v, strip == 0)
 	g.cvT, g.cvB = g.paneB, g.toolT
 	if shellNav(v) {
 		g.navT = g.toolT - shNavH
@@ -198,11 +198,13 @@ func shellNav(v *wsview.View) bool {
 }
 
 // shellPaneH is the data pane's height a view takes (design-system.md
-// `.ldat`): a header row and the table's rows.
+// `.ldat`): a header row and the table's rows; count as in paneHolder.rows.
 // TRLC-LINKS: REQ-DSO-211
-func shellPaneH(m *Metrics, v *wsview.View) int {
+func shellPaneH(m *Metrics, v *wsview.View, count bool) int {
 	rows := func(n int) int { return 8 + shRowH*(n+1) }
-	fit := func(kind, need, least int) int { return rows(paneHold.rows(kind, min(max(need, least), 5))) }
+	fit := func(kind, need, least int) int {
+		return rows(paneHold.rows(kind, min(max(need, least), 5), count))
+	}
 	switch {
 	case v.Sheet != nil || v.Confirm != nil || v.WS == wsview.Scope:
 		return 0
@@ -264,19 +266,24 @@ const holdFrames = 60
 type paneHolder struct {
 	mu    sync.Mutex
 	kind  int
-	n     int // the rows held
-	under int // pictures in a row that needed fewer
+	n     int  // the rows held
+	under int  // pictures in a row that needed fewer
+	still bool // a picture is drawn again (DrawnWith): it does not count
 }
 
-// rows is the rows pane kind takes for a need of n.
+// rows is the rows pane kind takes for a need of n; count says this is a new
+// picture's first layout.
 // TRLC-LINKS: REQ-DSO-321
-func (h *paneHolder) rows(kind, n int) int {
+func (h *paneHolder) rows(kind, n int, count bool) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	switch {
 	case kind != h.kind || n >= h.n:
 		h.kind, h.n, h.under = kind, n, 0
 	default:
+		if h.still || !count {
+			break
+		}
 		if h.under++; h.under >= holdFrames {
 			h.n, h.under = n, 0
 		}
@@ -344,7 +351,7 @@ func shellLayoutOver(sm *Metrics, f *sample.Frame, hud HUD, strip int) shellGeo 
 		g.setMargins(l, r, 1, 1)
 		g.tight = true
 		if g.inPlot && (ui.WS == wsview.Scope || inPlotSays(hud)) {
-			if g.read = readHold.place(f, hud, &g); g.read == readStrip { // a trace runs through both rows: they get their own
+			if g.read = readHold.place(f, hud, &g, strip == 0); g.read == readStrip { // a trace runs through both rows: they get their own
 				g.cvB -= shStatusH * readRows(hud)
 				g.setMargins(l, r, 1, 1)
 			}

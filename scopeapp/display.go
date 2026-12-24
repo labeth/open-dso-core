@@ -577,8 +577,8 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			defer d.paged.Store(false)
 		}
 	}
-	var proof chan *proofPages   // a proof asked for; nil: none
-	var measured render.Measured // the readouts the page was drawn with
+	var proof chan *proofPages // a proof asked for; nil: none
+	var with render.DrawnWith  // the readouts and held places the page was drawn with
 	for {
 		select {
 		case <-stop:
@@ -719,7 +719,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			if proof != nil && mode == panel.ScreenOn {
 				defer func() {
 					if !held { // else the page shows another view than hud on purpose
-						fresh = freshPage(back, f, hud, &measured)
+						fresh = freshPage(back, f, hud, &with)
 					}
 				}()
 			}
@@ -774,7 +774,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			}
 			pictures++
 			draw(f, hud)
-			measured.Take()
+			with.Take()
 			present = true
 		})
 		if present {
