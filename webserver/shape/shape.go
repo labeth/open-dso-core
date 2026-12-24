@@ -178,6 +178,19 @@ func CoupleQ8Into(dst, src []uint16, cpl int) []uint16 {
 		}
 		return out
 	}
+	shift := Q8Shift(src)
+	for i, v := range src {
+		out[i] = uint16(min(max(int(v)+shift, 0), 65535))
+	}
+	return out
+}
+
+// Q8Shift is what moves src's mean to mid-scale; 0 for none.
+// TRLC-LINKS: REQ-DSO-163
+func Q8Shift(src []uint16) int {
+	if len(src) == 0 {
+		return 0
+	}
 	var sum uint64
 	for _, v := range src {
 		sum += uint64(v)
@@ -185,11 +198,7 @@ func CoupleQ8Into(dst, src []uint16, cpl int) []uint16 {
 	// round(v - mean + 32768) is v + floor(32768.5 - mean) for a whole v: a
 	// half rounds up, as math.Round does it above zero, and below zero both
 	// clamp to 0. 32-bit: |shift| <= 32768.
-	shift := int(math.Floor(32768.5 - float64(sum)/float64(len(src))))
-	for i, v := range src {
-		out[i] = uint16(min(max(int(v)+shift, 0), 65535))
-	}
-	return out
+	return int(math.Floor(32768.5 - float64(sum)/float64(len(src))))
 }
 
 // HeldRanges is the [a, b) runs of held samples among the first n; nil when

@@ -25,6 +25,14 @@ type FrameSource interface {
 	WaitNext(last uint64, timeout time.Duration) uint64
 }
 
+// FrameHolder is optional on a FrameSource: the fan-out's Hold. A scope with
+// long records gives it, so that a page's reply copies none.
+type FrameHolder interface {
+	// Hold is the newest frame to read outside the lock until release, when
+	// want says so of it; nil else.
+	Hold(want func(*sample.Frame) bool) (f *sample.Frame, release func())
+}
+
 // Config is what the web scope is built over. Board, Instrument and Frames
 // carry every shared part; the rest are optional parts a scope has, or
 // hooks that stand in for state its engine keeps outside the instrument

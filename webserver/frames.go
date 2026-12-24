@@ -132,7 +132,13 @@ func encodeFrameQuiet(dst []byte, fr Frames, p frameParams) []byte {
 		q.QuietRLock()
 		defer q.QuietRUnlock()
 	}
-	return appendFrame(dst, fr, FrameQuery{Since: p.since, Cols: p.cols, Full: p.full, Raw: p.raw})
+	return appendFrame(dst, fr, p.query())
+}
+
+// query is what the request asks of the scope's frames.
+// TRLC-LINKS: REQ-DSO-163
+func (p frameParams) query() FrameQuery {
+	return FrameQuery{Since: p.since, Cols: p.cols, Full: p.full, Raw: p.raw}
 }
 
 // hFrameBin is the long-poll binary frame endpoint: a small JSON header and
@@ -151,6 +157,8 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.frameAt.Store(time.Now().UnixNano())
+	s.frameRequests.Add(1)
+	defer s.frameRequests.Add(-1)
 	fr := s.sc.Frames()
 	// A consumer that needs true samples renews a lease before waiting (a
 	// closed analyzer lets it expire): lease=raw for full-rate samples (eye,
@@ -185,6 +193,10 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	// idle scope hot-loops instant unchanged replies at the client's tick.
 	if p.waitms > 0 {
 		fr.Wait(p.since, time.Duration(p.waitms)*time.Millisecond)
+	}
+	if lf, ok := fr.(LongFrames); ok && lf.Long(p.query()) {
+		s.serveLong(w, r, fr, lf, p)
+		return
 	}
 	bp, _ := frameWireBufs.Get().(*[]byte)
 	// Serialize under the quiet READ-lock so this CPU burst pauses during the

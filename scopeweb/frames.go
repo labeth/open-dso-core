@@ -49,17 +49,57 @@ func (fr frames) Wait(since uint64, timeout time.Duration) {
 // reply, any other scope's every channel as it was read.
 // TRLC-LINKS: REQ-DSO-163
 func (fr frames) Frame(q webserver.FrameQuery, dst *wire.Frame) {
+	fr.fill(q, dst, fr.s.cfg.Frames.WithFrame)
+}
+
+// longWords is the longest record, in words a channel, a reply copies: above
+// every live frame of the two-channel scopes, below their stopped records.
+const longWords = 1 << 16
+
+// long says that f is lent, not copied.
+// TRLC-LINKS: REQ-DSO-163
+func long(f *sample.Frame) bool { return f != nil && f.Len() > longWords }
+
+// Long says that the newest frame, one after q.Since, is lent.
+// TRLC-LINKS: REQ-DSO-163
+func (fr frames) Long(q webserver.FrameQuery) (is bool) {
+	if _, ok := fr.s.cfg.Frames.(FrameHolder); !ok || !q.Full && !q.Raw {
+		return false
+	}
+	fr.s.cfg.Frames.WithFrame(func(f *sample.Frame) { is = long(f) && f.Seq != q.Since })
+	return is
+}
+
+// Lend is Frame over the fan-out's own words, until release.
+// TRLC-LINKS: REQ-DSO-163
+func (fr frames) Lend(q webserver.FrameQuery, dst *wire.Frame) (release func(), ok bool) {
+	h, ok := fr.s.cfg.Frames.(FrameHolder)
+	if !ok {
+		return nil, false
+	}
+	f, release := h.Hold(long)
+	if f == nil {
+		return nil, false
+	}
+	q.Lend = true
+	fr.fill(q, dst, func(fn func(*sample.Frame)) { fn(f) })
+	return release, true
+}
+
+// fill is Frame over the frame that with gives.
+// TRLC-LINKS: REQ-DSO-163
+func (fr frames) fill(q webserver.FrameQuery, dst *wire.Frame, with func(func(*sample.Frame))) {
 	s := fr.s
 	switch {
 	case !s.twoChannel8():
-		fr.wide(q, dst)
+		fr.wide(q, dst, with)
 	case q.Raw:
 		j := s.newJob()
 		defer j.done()
-		j.q.Since, j.dst = q.Since, dst
-		s.cfg.Frames.WithFrame(j.raw)
+		j.q.Since, j.q.Lend, j.dst = q.Since, q.Lend, dst
+		with(j.raw)
 	default:
-		rep := fr.reply(q)
+		rep := fr.reply(q, with)
 		dst.FromReply(rep)
 		rep.Release()
 	}
@@ -70,7 +110,7 @@ func (fr frames) Frame(q webserver.FrameQuery, dst *wire.Frame) {
 // the previous frame's for 100 ms while running free (not on a single
 // capture or stopped).
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
-func (fr frames) reply(q webserver.FrameQuery) wire.FrameReply {
+func (fr frames) reply(q webserver.FrameQuery, with func(func(*sample.Frame))) wire.FrameReply {
 	s := fr.s
 	posFrac, running, single := s.scales().Position()
 	if !(posFrac >= 0 && posFrac <= 1) {
@@ -79,7 +119,8 @@ func (fr frames) reply(q webserver.FrameQuery) wire.FrameReply {
 	j := s.newJob()
 	defer j.done()
 	j.q.Cols, j.q.Full, j.q.Since, j.q.PosFrac, j.q.MeasThrottle = q.Cols, q.Full, q.Since, posFrac, running && !single
-	s.cfg.Frames.WithFrame(j.reply)
+	j.q.Lend = q.Lend
+	with(j.reply)
 	return j.rep
 }
 
@@ -149,7 +190,7 @@ func (j *job) buildRaw(f *sample.Frame) {
 	if j.ownScales {
 		j.q.Off, j.q.Vpc = frameScales(f)
 	}
-	rawFrame(j.dst, f, j.q.Off, j.q.Vpc)
+	rawFrame(j.dst, f, j.q.Off, j.q.Vpc, j.q.Lend)
 }
 
 // noNews is the unchanged reply when f is not a frame after since.
@@ -177,10 +218,10 @@ func (fr frames) Lease(n webserver.Need) bool {
 // wide fills dst with the newest frame's whole record, its traces as they
 // were read.
 // TRLC-LINKS: REQ-DSO-163
-func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame) {
+func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame, with func(func(*sample.Frame))) {
 	s := fr.s
 	st := s.state()
-	s.cfg.Frames.WithFrame(func(f *sample.Frame) {
+	with(func(f *sample.Frame) {
 		if f == nil || f.Seq == 0 || f.Seq == q.Since || f.Len() == 0 {
 			var seq uint64
 			if f != nil {
@@ -189,7 +230,11 @@ func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame) {
 			dst.Header = wire.FrameHeader{Seq: seq, Unchanged: true, EdgeX: -1, TriggerAt: -1}
 			return
 		}
-		dst.FromSample(f)
+		if q.Lend {
+			dst.LendSample(f)
+		} else {
+			dst.FromSample(f)
+		}
 		n := f.Len()
 		h := &dst.Header
 		h.Raw = q.Raw
@@ -263,6 +308,7 @@ type ReplyQuery struct {
 	Off, Vpc     [2]float64
 	PosFrac      float64
 	MeasThrottle bool
+	Lend         bool // the record's words are sent from where they lie
 }
 
 // BuildReply assembles the frame reply of a two-channel 8-bit frame. It must run inside the fan-out's
@@ -303,17 +349,24 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	// DC (mean → mid-scale), GND shows a flat ground trace; both drop that
 	// channel's offset so the baseline sits at centre. DC passes through.
 	// Envelope frames are left untouched.
+	deep := deeper(f)
+	q.Lend = q.Lend && q.Full && deep && !f.Flags.Has(sample.Envelope) // else no whole record is sent
 	sc := s.scales()
 	c1, c2 := f.Codes8(0), f.Codes8(1)
 	moff := off
 	var cpl [2]int
+	var lent [2]wire.LentSamples
 	if f.Len() > 0 && !f.Flags.Has(sample.Envelope) {
 		cpl[0], cpl[1] = sc.Coupling(0), sc.Coupling(1)
-		if cpl[0] != 0 {
-			c1, moff[0] = couple(b, 0, c1[:f.Len()], c1[:f.Len()], cpl[0]), 0
-		}
-		if cpl[1] != 0 {
-			c2, moff[1] = couple(b, 1, c2[:f.Len()], c2[:f.Len()], cpl[1]), 0
+		for ch, c := range [...]*[]uint8{&c1, &c2} {
+			if q.Lend {
+				lent[ch] = lendCodes((*c)[:f.Len()], cpl[ch])
+			} else if cpl[ch] != 0 {
+				*c = couple(b, ch, (*c)[:f.Len()], (*c)[:f.Len()], cpl[ch])
+			}
+			if cpl[ch] != 0 {
+				moff[ch] = 0
+			}
 		}
 	}
 	rep := wire.FrameReply{
@@ -348,7 +401,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		}
 		rep.E1Min, rep.E1Max, rep.E2Min, rep.E2Max = b.Codes[0], b.Codes[1], b.Codes[2], b.Codes[3]
 		rep.EdgeFrac, rep.WinFrac = -1, 1
-	case q.Full && (f.Depth > 0 || (!f.Flags.Has(sample.Interp) && f.Len() > f.WinPoints)):
+	case q.Full && deep:
 		// A deep record: serve the whole record verbatim (not re-centred) and
 		// report the trigger's real position (edge_frac = EdgeX/n). The page
 		// centres and windows it, so the display, the super-res gate and the
@@ -357,14 +410,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		// once per acquisition instead of chasing the edge; col_span_s is the
 		// whole record's time so the page's Nyquist, Δt, decode and CSV agree.
 		n := f.Len()
-		b.Codes[0], b.Codes[1] = shape.RawInt16Into(b.Codes[0], c1[:n]), shape.RawInt16Into(b.Codes[1], c2[:n])
-		rep.C1, rep.C2 = b.Codes[0], b.Codes[1]
-		if len(f.Precision(0)) == n && len(f.Precision(1)) == n {
-			b.Words[0] = shape.CoupleQ8Into(b.Words[0], f.Precision(0), cpl[0])
-			b.Words[1] = shape.CoupleQ8Into(b.Words[1], f.Precision(1), cpl[1])
-			rep.Q1, rep.Q2 = b.Words[0], b.Words[1]
-			rep.FractionBits = 8
-		}
+		wholeRecord(&rep, f, b, [2][]uint8{c1, c2}, lent, cpl)
 		if f.TriggerAt >= 0 {
 			rep.EdgeFrac = f.TriggerAt / float64(n)
 		} else {
@@ -420,6 +466,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	key := shape.MeasKey{Seq: f.Seq, Cpl1: cpl[0], Cpl2: cpl[1], Vpc: vpc, Off: moff, SampleS: f.SampleS, Inv: inv}
 	mv := s.meas.Get(key, q.MeasThrottle, func() shape.MeasVal {
 		a, b := measure.Range(f) // a roll view's captured stretch
+		codes, moff := measuredCodes(f, [2][]uint8{c1[a:b], c2[a:b]}, lent, moff, vpc)
 		qa := func(q []uint16) []uint16 {
 			if len(q) < b {
 				return nil
@@ -427,8 +474,8 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 			return q[a:b]
 		}
 		v := shape.MeasVal{
-			M1:  measure.ComputeAcquisition(c1[a:b], qa(f.Precision(0)), vpc[0], moff[0], f.SampleS, cpl[0], f.Cond.Guard),
-			M2:  measure.ComputeAcquisition(c2[a:b], qa(f.Precision(1)), vpc[1], moff[1], f.SampleS, cpl[1], f.Cond.Guard),
+			M1:  measure.ComputeAcquisition(codes[0], qa(f.Precision(0)), vpc[0], moff[0], f.SampleS, cpl[0], f.Cond.Guard),
+			M2:  measure.ComputeAcquisition(codes[1], qa(f.Precision(1)), vpc[1], moff[1], f.SampleS, cpl[1], f.Cond.Guard),
 			Seq: f.Seq, EdgeRead: engine.EdgeRead(f),
 		}
 		if f.Content == sample.PeakPairs {
@@ -451,6 +498,80 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	rep.M1, rep.M2, rep.Clip1, rep.Clip2 = mv.M1, mv.M2, mv.Clip1, mv.Clip2
 	rep.MeasSeq, rep.EdgeRead = mv.Seq, mv.EdgeRead
 	return rep
+}
+
+// deeper says that f's record is deeper than the screen.
+// TRLC-LINKS: REQ-DSO-163
+func deeper(f *sample.Frame) bool {
+	return f.Depth > 0 || (!f.Flags.Has(sample.Interp) && f.Len() > f.WinPoints)
+}
+
+// wholeRecord gives rep f's whole record: codes c, or its lent words, and the
+// Q8.8 precision words of a record that has them.
+// TRLC-LINKS: REQ-DSO-163
+func wholeRecord(rep *wire.FrameReply, f *sample.Frame, b *wire.ReplyBuf, c [2][]uint8, lent [2]wire.LentSamples, cpl [2]int) {
+	n := f.Len()
+	precision := len(f.Precision(0)) == n && len(f.Precision(1)) == n
+	if precision {
+		rep.FractionBits = 8
+	}
+	if lent[0].Len() > 0 {
+		rep.Lent = lent
+		if precision {
+			rep.Lent = [2]wire.LentSamples{lendWords(f.Precision(0), cpl[0]), lendWords(f.Precision(1), cpl[1])}
+		}
+		return
+	}
+	for ch := range c {
+		b.Codes[ch] = shape.RawInt16Into(b.Codes[ch], c[ch][:n])
+		if precision {
+			b.Words[ch] = shape.CoupleQ8Into(b.Words[ch], f.Precision(ch), cpl[ch])
+		}
+	}
+	rep.C1, rep.C2 = b.Codes[0], b.Codes[1]
+	if precision {
+		rep.Q1, rep.Q2 = b.Words[0], b.Words[1]
+	}
+}
+
+// measuredCodes are f's codes c and offsets off as they are measured. Lent
+// codes are as read: their transform goes into the offset. A precision record
+// is measured on its words, which know the coupling.
+// TRLC-LINKS: REQ-DSO-164
+func measuredCodes(f *sample.Frame, c [2][]uint8, lent [2]wire.LentSamples, off, vpc [2]float64) (codes [2][]uint8, moff [2]float64) {
+	for ch := range lent {
+		switch {
+		case len(f.Precision(ch)) == f.Len():
+		case lent[ch].Flat:
+			c[ch] = grounded[:min(len(c[ch]), len(grounded))]
+		default:
+			off[ch] -= float64(lent[ch].Shift) * vpc[ch]
+		}
+	}
+	return c, off
+}
+
+// grounded is a stretch of a grounded input's display codes.
+var grounded = slices.Repeat([]uint8{128}, 1024)
+
+// lendCodes are codes where they lie, under a coupling's display transform.
+// TRLC-LINKS: REQ-DSO-163
+func lendCodes(codes []uint8, mode int) wire.LentSamples {
+	l := wire.LentSamples{Samples: wire.Samples{U8: codes}, Flat: mode == dsp.CoupleGND}
+	if mode == dsp.CoupleAC {
+		l.Shift = dsp.DCShift(codes)
+	}
+	return l
+}
+
+// lendWords is lendCodes of Q8.8 precision words.
+// TRLC-LINKS: REQ-DSO-163
+func lendWords(words []uint16, mode int) wire.LentSamples {
+	l := wire.LentSamples{Samples: wire.Samples{U16: words}, Flat: mode == dsp.CoupleGND}
+	if mode == dsp.CoupleAC {
+		l.Shift = shape.Q8Shift(words)
+	}
+	return l
 }
 
 // couple is part under a coupling's display transform, moved as sig is
@@ -481,7 +602,7 @@ func captureSampleS(f *sample.Frame) float64 {
 // edge_x. No measurements: the stacker computes its own statistics, and
 // skipping the measurement keeps the raw feed cheap next to the display path.
 // TRLC-LINKS: REQ-DSO-163
-func rawFrame(dst *wire.Frame, f *sample.Frame, off, vpc [2]float64) {
+func rawFrame(dst *wire.Frame, f *sample.Frame, off, vpc [2]float64, lend bool) {
 	// clamp to the sample slices: Valid > len is an engine-invariant
 	// violation, but a serve-path slice panic on one bad frame must never
 	// crash the UI (frame-serve fuzz). C2 may be shorter than C1.
@@ -504,5 +625,11 @@ func rawFrame(dst *wire.Frame, f *sample.Frame, off, vpc [2]float64) {
 	hdr.NoiseGainIdeal, hdr.PassbandHz = f.Cond.NoiseGain, f.Cond.PassbandHz
 	hdr.Decimation, hdr.CaptureDepth, hdr.TriggerKind = uint32(f.AcqDecim), f.Depth, f.TriggerName() //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
 	hdr.FullRate = f.Content == sample.RawFullRate
+	if lend {
+		hdr.Lent = [2]wire.LentSamples{lendCodes(f.Codes8(0)[:n], 0), lendCodes(f.Codes8(1)[:n], 0)}
+		if len(f.Precision(0)) == n && len(f.Precision(1)) == n {
+			hdr.Lent = [2]wire.LentSamples{lendWords(f.Precision(0), 0), lendWords(f.Precision(1), 0)}
+		}
+	}
 	dst.FromRecord(hdr, [2][]uint8{f.Codes8(0)[:n], f.Codes8(1)[:n]}, [2][]uint16{f.Precision(0), f.Precision(1)})
 }

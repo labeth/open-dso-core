@@ -88,6 +88,7 @@ func (c *HALCycle) reconditioned(r *stoppedRecord) *sample.Frame {
 	c.condition(g)
 	g.ContentID = r.newContent()
 	h.length = c.eresLen
+	g.Lasting = true
 	r.held = g
 	return g
 }

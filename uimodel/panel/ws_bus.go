@@ -650,7 +650,7 @@ func searchable(f *sample.Frame) bool {
 	return f != nil && !f.Flags.Has(sample.Envelope) && (f.Content != sample.PeakPairs || f.Flags.Has(sample.Ordered)) && f.Codes8Len() >= 32
 }
 
-// frameCopy is a copy of the frame on screen when ok accepts it (nil
+// frameCopy is the frame on screen, kept (sample.Frame.Keep), when ok accepts it (nil
 // otherwise), for long work: a bus search or a decode of the record run on
 // the snapshot itself would hold the fan-out's read lock meanwhile, and with
 // it the next snapshot and every reader after it (the LCD, the web page's
@@ -662,7 +662,7 @@ func (c *Controller) frameCopy(ok func(*sample.Frame) bool) *sample.Frame {
 	c.frameFn(func(f *sample.Frame) {
 		if ok(f) {
 			cp = new(sample.Frame)
-			cp.CopyFrom(f)
+			cp.Keep(f)
 		}
 	})
 	return cp

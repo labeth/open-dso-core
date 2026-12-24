@@ -113,6 +113,11 @@ type FrameReply struct {
 	SampleS float64
 	WinCols int
 
+	// Lent, when its channels hold words, are a long record's codes where
+	// they lie (or its Q8.8 words, FractionBits 8), in place of C1, C2, Q1
+	// and Q2.
+	Lent [2]LentSamples
+
 	// Buf, when set, is the borrowed storage of the reply's arrays: whoever
 	// reads the reply hands it back with Release.
 	Buf *ReplyBuf
@@ -130,7 +135,8 @@ func (f *Frame) FromReply(rep FrameReply) {
 	if rep.Unchanged {
 		return
 	}
-	precision := rep.FractionBits == 8 && len(rep.Q1) > 0 && len(rep.Q1) == len(rep.C1) && len(rep.Q2) == len(rep.C2)
+	lent := rep.Lent[0].Len() > 0
+	precision := rep.FractionBits == 8 && lent || rep.FractionBits == 8 && len(rep.Q1) > 0 && len(rep.Q1) == len(rep.C1) && len(rep.Q2) == len(rep.C2)
 	view := !rep.IsEnv && rep.ViewN > 0 && len(rep.VC1) == rep.ViewN && len(rep.VC2) == rep.ViewN
 	if view {
 		f.Header.ViewA, f.Header.ViewB, f.Header.ViewN = rep.ViewA, rep.ViewB, rep.ViewN
@@ -142,7 +148,7 @@ func (f *Frame) FromReply(rep FrameReply) {
 		{rep.C1, rep.E1Min, rep.E1Max, rep.VC1, rep.Q1},
 		{rep.C2, rep.E2Min, rep.E2Max, rep.VC2, rep.Q2},
 	} {
-		if len(c.c) == 0 && len(c.emin) == 0 {
+		if len(c.c) == 0 && len(c.emin) == 0 && !lent {
 			continue
 		}
 		t := f.replyTrace(&rep, ch, precision)
@@ -151,9 +157,12 @@ func (f *Frame) FromReply(rep FrameReply) {
 			continue
 		}
 		t.Head, t.Tail = margins(c.c)
-		if precision {
+		switch {
+		case lent:
+			t.Lent = rep.Lent[ch]
+		case precision:
 			t.Codes.U16 = append(t.Codes.U16, c.q[t.Head:len(c.q)-t.Tail]...)
-		} else {
+		default:
 			t.Codes.U8 = codes8Into(t.Codes.U8, c.c[t.Head:len(c.c)-t.Tail])
 		}
 		switch {
@@ -179,11 +188,15 @@ func (f *Frame) FromRecord(rep FrameReply, codes [2][]uint8, words [2][]uint16) 
 		return
 	}
 	precision := len(words[0]) > 0 && len(words[0]) == len(codes[0]) && len(words[1]) == len(codes[1])
+	lent := rep.Lent[0].Len() > 0
 	for ch := range codes {
-		t := f.replyTrace(&rep, ch, precision)
-		if precision {
+		t := f.replyTrace(&rep, ch, precision || lent && len(rep.Lent[0].U16) > 0)
+		switch {
+		case lent:
+			t.Lent = rep.Lent[ch]
+		case precision:
 			t.Codes.U16 = append(t.Codes.U16, words[ch]...)
-		} else {
+		default:
 			t.Codes.U8 = append(t.Codes.U8, codes[ch]...)
 		}
 	}
@@ -244,6 +257,7 @@ func (f *Frame) replyTrace(rep *FrameReply, ch int, precision bool) *FrameTrace 
 	for _, s := range [...]*Samples{&t.Codes, &t.Min, &t.Max, &t.View} {
 		s.U8, s.U16 = s.U8[:0], s.U16[:0]
 	}
+	t.Lent = LentSamples{}
 	vpc, off, clip, meas := rep.Vpc1, rep.Off1V, rep.Clip1, rep.M1
 	if ch == 1 {
 		vpc, off, clip, meas = rep.Vpc2, rep.Off2V, rep.Clip2, rep.M2

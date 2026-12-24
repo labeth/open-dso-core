@@ -245,3 +245,76 @@ func TestNotifiedSnapshotsRest(t *testing.T) {
 		}
 	})
 }
+
+// A held snapshot stays as it was while others are published beside it, and
+// costs one more copy at most however many those are.
+// TRLC-LINKS: REQ-DSO-020
+func TestAHeldSnapshotStays(t *testing.T) {
+	const n = 1 << 16
+	fo := NewFrames()
+	frame := func(seq uint64) *sample.Frame {
+		f := &sample.Frame{Seq: seq, Traces: []sample.Trace{{Codes8: make([]uint8, n), Valid: n}}}
+		for i := range f.Traces[0].Codes8 {
+			f.Traces[0].Codes8[i] = uint8(seq)
+		}
+		return f
+	}
+	if f, _ := fo.Hold(func(*sample.Frame) bool { return true }); f != nil {
+		t.Fatal("a snapshot before the first")
+	}
+	fo.publish(frame(1))
+	if f, _ := fo.Hold(func(*sample.Frame) bool { return false }); f != nil {
+		t.Fatal("a snapshot nobody wants")
+	}
+	held, release := fo.Hold(func(f *sample.Frame) bool { return f.Seq == 1 })
+	arrays := map[*uint8]bool{}
+	for seq := uint64(2); seq < 12; seq++ {
+		fo.publish(frame(seq))
+		fo.WithFrame(func(f *sample.Frame) {
+			if f.Seq != seq || f.Codes8(0)[n-1] != uint8(seq) {
+				t.Errorf("snapshot %d after %d", f.Seq, seq)
+			}
+			arrays[&f.Codes8(0)[0]] = true
+		})
+	}
+	if held.Seq != 1 || held.Len() != n || held.Codes8(0)[0] != 1 || held.Codes8(0)[n-1] != 1 {
+		t.Errorf("the held snapshot became %d", held.Seq)
+	}
+	release()
+	if len(arrays) != 2 {
+		t.Errorf("%d arrays took the snapshots beside the held one, not the fan-out's 2", len(arrays))
+	}
+}
+
+// A stopped record is shared with the engine, however often it is shown
+// again; the live frame after it is a copy and leaves the record's storage
+// alone.
+// TRLC-LINKS: REQ-DSO-020, REQ-DSO-008
+func TestAStoppedRecordIsShared(t *testing.T) {
+	fo := NewFrames()
+	live := &sample.Frame{Seq: 1, Traces: []sample.Trace{{Codes8: []uint8{7, 7}, Valid: 2}}}
+	held := &sample.Frame{Seq: 2, Lasting: true, Traces: []sample.Trace{{Codes8: []uint8{1, 2, 3, 4}, Valid: 4}}}
+	fo.publish(live)
+	for seq := uint64(2); seq < 6; seq++ {
+		again := *held
+		again.Seq = seq
+		fo.publish(&again)
+		fo.WithFrame(func(f *sample.Frame) {
+			if f.Seq != seq || &f.Codes8(0)[0] != &held.Codes8(0)[0] {
+				t.Errorf("show %d of the record is a copy", seq)
+			}
+		})
+	}
+	for seq := uint64(6); seq < 9; seq++ {
+		live.Seq = seq
+		fo.publish(live)
+		fo.WithFrame(func(f *sample.Frame) {
+			if f.Seq != seq || f.Lasting || f.Codes8(0)[0] != 7 || &f.Codes8(0)[0] == &live.Codes8(0)[0] {
+				t.Errorf("live frame %d: %+v", seq, f)
+			}
+		})
+	}
+	if c := held.Codes8(0); c[0] != 1 || c[3] != 4 {
+		t.Errorf("the record became %v", c)
+	}
+}

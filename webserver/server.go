@@ -31,6 +31,13 @@ type Server struct {
 	// ns): a page showing the scope keeps that long-poll open (FrameClient).
 	frameAt atomic.Int64
 
+	// frameRequests are the frame requests open now, about one a page.
+	frameRequests atomic.Int32
+	// long is held by the one reply that sends a long record (serveLong);
+	// longServed and longRefused count them.
+	long                    chan struct{}
+	longServed, longRefused atomic.Uint64
+
 	pprof bool
 	proof func() (PanelProof, error) // the panel's page read back (WithPanelProof)
 
@@ -48,7 +55,7 @@ func WithPprof() Option { return func(s *Server) { s.pprof = true } }
 // New is the web server over sc.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
 func New(sc Scope, opts ...Option) *Server {
-	s := &Server{sc: sc, claims: NewEpoch()}
+	s := &Server{sc: sc, claims: NewEpoch(), long: make(chan struct{}, 1)}
 	for _, o := range opts {
 		o(s)
 	}
@@ -109,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/screen.png", s.hScreen)
 	mux.HandleFunc("/api/claim", s.claims.ServeClaim)
 	mux.HandleFunc("/api/setup", s.hSetup)
+	mux.HandleFunc("GET /debug/memory", s.hMemory)
 	if s.pprof {
 		mux.HandleFunc("/debug/pprof/", pprof.Index)
 		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)

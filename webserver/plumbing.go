@@ -60,14 +60,17 @@ func unwrapWriteDeadliner(w http.ResponseWriter) (interface{ SetWriteDeadline(ti
 // armed would fail them later). A writer without deadlines (a test
 // recorder) writes unbounded, and a failed write has no one to report to.
 // TRLC-LINKS: REQ-DSO-163
-func WriteWithin(w http.ResponseWriter, b []byte, d time.Duration) {
+func WriteWithin(w http.ResponseWriter, b []byte, d time.Duration) { writeWithin(w, b, d) }
+
+// writeWithin is WriteWithin; false: the write failed.
+// TRLC-LINKS: REQ-DSO-163
+func writeWithin(w http.ResponseWriter, b []byte, d time.Duration) bool {
 	if wd, ok := unwrapWriteDeadliner(w); ok {
 		_ = wd.SetWriteDeadline(time.Now().Add(d))
-		_, _ = w.Write(b) //nolint:gosec // G705: a frame, sent as application/octet-stream, never as a page
-		_ = wd.SetWriteDeadline(time.Time{})
-		return
+		defer func() { _ = wd.SetWriteDeadline(time.Time{}) }()
 	}
-	_, _ = w.Write(b) //nolint:gosec // G705: a frame, sent as application/octet-stream, never as a page
+	_, err := w.Write(b) //nolint:gosec // G705: a frame, sent as application/octet-stream, never as a page
+	return err == nil
 }
 
 // DecodeSmall decodes the first JSON value of a body of at most 4 KB, as

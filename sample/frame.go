@@ -111,6 +111,10 @@ type Frame struct {
 	// watches: whether there is a signal to trigger on.
 	SourcePtp int
 	Details   []Detail
+
+	// Lasting says that nothing writes the frame's words again (a stopped
+	// record): who keeps it shares them (Keep) and copies none.
+	Lasting bool
 }
 
 // TriggerName names how the frame's trigger was found, as the web page and
@@ -297,6 +301,9 @@ func (t *Trace) Volts(i int) float64 { return t.Scale.Volts(float64(t.Word(i))) 
 // which are read-only.
 // TRLC-LINKS: REQ-DSO-020
 func (f *Frame) CopyFrom(src *Frame) {
+	if f.Lasting { // its storage is others' too: never written again
+		*f = Frame{}
+	}
 	traces, details := f.Traces, f.Details
 	match := f.Match
 	*f = *src
@@ -311,6 +318,18 @@ func (f *Frame) CopyFrom(src *Frame) {
 	}
 	f.Match = copyPtr(match, src.Match)
 	f.Details = reuse(details, src.Details)
+	f.Lasting = false
+}
+
+// Keep makes f hold src for reading: a lasting frame's own storage, a copy of
+// any other's in f's.
+// TRLC-LINKS: REQ-DSO-1003
+func (f *Frame) Keep(src *Frame) {
+	if src.Lasting {
+		*f = *src
+		return
+	}
+	f.CopyFrom(src)
 }
 
 // copyFrom copies src's valid prefix into t's storage.

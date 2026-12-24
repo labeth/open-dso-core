@@ -1,0 +1,129 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-WEBSERVER
+
+package webserver
+
+import (
+	"net/http"
+	"runtime"
+	"runtime/debug"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/labeth/open-dso-core/webserver/wire"
+)
+
+const (
+	// longPiece is what a long record is sent in: one piece of it is all a
+	// reply holds.
+	longPiece = 64 << 10
+	// longWait is how long a request waits for another's long record to be
+	// sent before it is told of no news; the page asks again.
+	longWait = 4 * time.Second
+	// longPieceTime bounds one piece's write to a slow page.
+	longPieceTime = 5 * time.Second
+)
+
+// longPieces lends the pieces' buffers.
+var longPieces = sync.Pool{New: func() any { b := make([]byte, 0, longPiece); return &b }}
+
+// serveLong answers a frame request with a record too long to copy: its words
+// are read a piece at a time from the scope's own frame, and the bytes are
+// AppendFrame's. One is sent at a time, as each may keep a record alive.
+// TRLC-LINKS: REQ-DSO-163
+func (s *Server) serveLong(w http.ResponseWriter, r *http.Request, fr Frames, lf LongFrames, p frameParams) {
+	hdr := w.Header()
+	hdr["Content-Type"], hdr["Cache-Control"] = hdrOctetStream, hdrNoStore
+	wait := time.NewTimer(longWait)
+	defer wait.Stop()
+	select {
+	case s.long <- struct{}{}:
+		defer func() { <-s.long }()
+	case <-r.Context().Done():
+		return
+	case <-wait.C:
+		s.longRefused.Add(1)
+		f := wire.Frame{Header: wire.FrameHeader{Seq: p.since, Unchanged: true, EdgeX: -1, TriggerAt: -1}}
+		buf, _ := wire.AppendFrame(nil, &f) // a header alone: no words to disagree
+		WriteWithin(w, buf, longPieceTime)
+		return
+	}
+	quiet := func(fn func()) {
+		if q, ok := fr.(Quiet); ok {
+			q.QuietRLock()
+			defer q.QuietRUnlock()
+		}
+		fn()
+	}
+	bp, _ := longPieces.Get().(*[]byte)
+	defer longPieces.Put(bp)
+	f, _ := frameStore.Get().(*wire.Frame)
+	defer func() {
+		f.Reset() // the lent words are not the store's to keep
+		frameStore.Put(f)
+	}()
+	var (
+		head    []byte
+		payload int
+		err     error
+		release func()
+		lent    bool
+	)
+	quiet(func() {
+		f.Reset()
+		if release, lent = lf.Lend(p.query(), f); lent {
+			head, payload, err = wire.AppendHead(nil, f)
+		}
+	})
+	if lent {
+		defer release()
+	}
+	if !lent || err != nil {
+		head, payload = encodeFrameQuiet(nil, fr, p), 0
+	}
+	s.longServed.Add(1)
+	hdr.Set("Content-Length", strconv.Itoa(len(head)+payload))
+	if !writeWithin(w, head, longPieceTime) {
+		return
+	}
+	for at := 0; at < payload; at += longPiece {
+		var b []byte
+		quiet(func() { b = f.AppendPayload((*bp)[:0], at, longPiece) })
+		if !writeWithin(w, b, longPieceTime) {
+			return // net/http ends the connection of a reply cut short
+		}
+	}
+}
+
+// memory is /debug/memory's document: what the scope's process holds, for a
+// bench that watches it during a replay. Sizes are in bytes.
+type memory struct {
+	HeapInUse     uint64  `json:"heap_in_use"`
+	HeapAlloc     uint64  `json:"heap_alloc"`
+	HeapSys       uint64  `json:"heap_sys"`
+	HeapReleased  uint64  `json:"heap_released"`
+	Sys           uint64  `json:"sys"`
+	NextGC        uint64  `json:"next_gc"`
+	Limit         int64   `json:"limit"` // the soft memory limit
+	TotalAlloc    uint64  `json:"total_alloc"`
+	NumGC         uint32  `json:"num_gc"`
+	GCPauseMS     float64 `json:"gc_pause_total_ms"`
+	Goroutines    int     `json:"goroutines"`
+	FrameRequests int32   `json:"frame_requests"` // open now: about one a page
+	LongServed    uint64  `json:"long_served"`
+	LongRefused   uint64  `json:"long_refused"`
+}
+
+// hMemory serves the process's memory figures.
+// TRLC-LINKS: REQ-DSO-161
+func (s *Server) hMemory(w http.ResponseWriter, _ *http.Request) {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	w.Header().Set("Cache-Control", "no-store")
+	WriteJSON(w, memory{
+		HeapInUse: ms.HeapInuse, HeapAlloc: ms.HeapAlloc, HeapSys: ms.HeapSys, HeapReleased: ms.HeapReleased, Sys: ms.Sys,
+		NextGC: ms.NextGC, Limit: debug.SetMemoryLimit(-1), TotalAlloc: ms.TotalAlloc,
+		NumGC: ms.NumGC, GCPauseMS: float64(ms.PauseTotalNs) / 1e6, Goroutines: runtime.NumGoroutine(),
+		FrameRequests: s.frameRequests.Load(), LongServed: s.longServed.Load(), LongRefused: s.longRefused.Load(),
+	})
+}

@@ -233,6 +233,7 @@ func (c *HALCycle) hold(f *sample.Frame) {
 	if f.ContentID == 0 {
 		f.ContentID = r.newContent()
 	}
+	f.Lasting = true // read into storage of its own, shown again as it is
 	r.held = f
 }
 

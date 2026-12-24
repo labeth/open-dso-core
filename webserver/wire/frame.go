@@ -185,6 +185,17 @@ func (s Samples) storage() string {
 type FrameTrace struct {
 	TraceHeader
 	Codes, Min, Max, View Samples
+	// Lent, when it holds words, is sent in Codes' place. It is a long
+	// record's own memory, not the frame's: good only while its lender says.
+	Lent LentSamples
+}
+
+// LentSamples are a record's words where they lie, and the coupling display
+// transform they are sent under.
+type LentSamples struct {
+	Samples
+	Shift int  // added to each word, within its storage's range
+	Flat  bool // each word is sent as mid-scale (a grounded input)
 }
 
 // Frame is a published frame as /api/frame.bin serves it. A scope fills it (FromSample
@@ -207,6 +218,9 @@ type Frame struct {
 // Reset empties f for reuse, keeping its own storage.
 // TRLC-LINKS: REQ-DSO-163
 func (f *Frame) Reset() {
+	for i := range f.Traces {
+		f.Traces[i].Lent = LentSamples{}
+	}
 	*f = Frame{Traces: f.Traces[:0], flagsBuf: f.flagsBuf, tracesBuf: f.tracesBuf, segsBuf: f.segsBuf, heldBuf: f.heldBuf}
 }
 
@@ -224,7 +238,15 @@ var trigKindNames = [...]string{"", "hardware-node", "software-refined", "forced
 // The page's shaping fields (cols, col_span_s, edge_frac, win_frac, view)
 // are the scope's to set after it.
 // TRLC-LINKS: REQ-DSO-163
-func (f *Frame) FromSample(src *sample.Frame) {
+func (f *Frame) FromSample(src *sample.Frame) { f.fromSample(src, false) }
+
+// LendSample is FromSample with the traces' codes lent, not copied.
+// TRLC-LINKS: REQ-DSO-163
+func (f *Frame) LendSample(src *sample.Frame) { f.fromSample(src, true) }
+
+// fromSample is FromSample, its codes copied or lent.
+// TRLC-LINKS: REQ-DSO-163
+func (f *Frame) fromSample(src *sample.Frame, lend bool) {
 	h := &f.Header
 	h.Seq = src.Seq
 	h.Content = ""
@@ -296,15 +318,68 @@ func (f *Frame) FromSample(src *sample.Frame) {
 					OffV: t.Scale.OffsetV, CodesPerDiv: t.CodesPerDiv * k,
 				},
 			}
-			out.Codes = Samples{U8: out.Codes.U8[:0], U16: reuse(out.Codes.U16, t.Precision, n)}
+			out.codes(Samples{U16: t.Precision}, n, lend)
 		} else {
 			out.TraceHeader = TraceHeader{
 				Ch: t.Ch, Fmt: FormatOf(t.Format),
 				Scale: TraceScale{Zero: t.Scale.Zero, PerCodeV: t.Scale.PerCode, OffV: t.Scale.OffsetV, CodesPerDiv: t.CodesPerDiv},
 			}
-			out.Codes = Samples{U8: reuse(out.Codes.U8, t.Codes8, n), U16: reuse(out.Codes.U16, t.Codes16, n)}
+			out.codes(Samples{U8: t.Codes8, U16: t.Codes16}, n, lend)
 		}
 	}
+}
+
+// codes gives t the first n words of s: copied, or lent.
+// TRLC-LINKS: REQ-DSO-163
+func (t *FrameTrace) codes(s Samples, n int, lend bool) {
+	t.Lent = LentSamples{}
+	if lend {
+		t.Codes = Samples{U8: t.Codes.U8[:0], U16: t.Codes.U16[:0]}
+		t.Lent.Samples = Samples{U8: s.U8[:min(n, len(s.U8))], U16: s.U16[:min(n, len(s.U16))]}
+		return
+	}
+	t.Codes = Samples{U8: reuse(t.Codes.U8, s.U8, n), U16: reuse(t.Codes.U16, s.U16, n)}
+}
+
+// segments are t's segments in the payload's order, those without words too.
+// TRLC-LINKS: REQ-DSO-163
+func (t *FrameTrace) segments() [4]LentSamples {
+	codes := t.Lent
+	if codes.Len() == 0 {
+		codes = LentSamples{Samples: t.Codes}
+	}
+	return [4]LentSamples{codes, {Samples: t.Min}, {Samples: t.Max}, {Samples: t.View}}
+}
+
+// appendWords appends words [a, b) of s as they are sent.
+// TRLC-LINKS: REQ-DSO-163
+func (s LentSamples) appendWords(dst []byte, a, b int) []byte {
+	at := len(dst)
+	if len(s.U16) > 0 {
+		if s.Flat {
+			for range b - a {
+				dst = append(dst, 0, 0x80)
+			}
+			return dst
+		}
+		dst = append(dst, LEBytes(s.U16[a:b])...)
+		if s.Shift != 0 {
+			for i := at; i < len(dst); i += 2 {
+				v := min(max(int(binary.LittleEndian.Uint16(dst[i:]))+s.Shift, 0), 0xffff)
+				binary.LittleEndian.PutUint16(dst[i:], uint16(v))
+			}
+		}
+		return dst
+	}
+	dst = append(dst, s.U8[a:b]...)
+	for i := at; i < len(dst) && (s.Flat || s.Shift != 0); i++ {
+		if s.Flat {
+			dst[i] = 0x80
+		} else {
+			dst[i] = uint8(min(max(int(dst[i])+s.Shift, 0), 0xff))
+		}
+	}
+	return dst
 }
 
 // reuse copies src's first n words into buf's storage.
@@ -326,6 +401,48 @@ func EncodeFrame(f *Frame) ([]byte, error) {
 // f.Header.Traces and Segs.
 // TRLC-LINKS: REQ-DSO-163
 func AppendFrame(dst []byte, f *Frame) ([]byte, error) {
+	return appendHead(dst, f, true)
+}
+
+// AppendHead is AppendFrame up to the payload, for a reply sent in pieces
+// (AppendPayload); payload is the bytes that follow.
+// TRLC-LINKS: REQ-DSO-163
+func AppendHead(dst []byte, f *Frame) (head []byte, payload int, err error) {
+	head, err = appendHead(dst, f, false)
+	if n := len(f.Header.Segs); err == nil && n > 0 {
+		s := f.Header.Segs[n-1]
+		payload = align8(s.At + s.N*storageBytes(s.Storage))
+	}
+	return head, payload, err
+}
+
+// AppendPayload appends the payload's bytes [at, at+n), cut to its end: at
+// and n are multiples of 8, f as AppendHead left it.
+// TRLC-LINKS: REQ-DSO-163
+func (f *Frame) AppendPayload(dst []byte, at, n int) []byte {
+	var zeros [8]byte
+	start, end := 0, at+n // where the segment begins
+	for i := range f.Traces {
+		for _, s := range f.Traces[i].segments() {
+			size := 1
+			if len(s.U16) > 0 {
+				size = 2
+			}
+			long := s.Len() * size
+			a, b := max(at, start)-start, min(end, start+align8(long))-start
+			if a < b {
+				dst = s.appendWords(dst, a/size, min(b, long)/size)
+				dst = append(dst, zeros[:max(b-long, 0)]...)
+			}
+			start += align8(long)
+		}
+	}
+	return dst
+}
+
+// appendHead is AppendFrame, the payload with it or not.
+// TRLC-LINKS: REQ-DSO-163
+func appendHead(dst []byte, f *Frame, words bool) ([]byte, error) {
 	h := &f.Header
 	traces, segs := f.tracesBuf[:0], f.segsBuf[:0]
 	payload := 0
@@ -337,20 +454,18 @@ func AppendFrame(dst []byte, f *Frame) ([]byte, error) {
 			if h.Raw {
 				codes = RoleRaw
 			}
-			for _, s := range [...]struct {
-				role string
-				w    Samples
-			}{{codes, t.Codes}, {RoleMin, t.Min}, {RoleMax, t.Max}, {RoleView, t.View}} {
-				st := s.w.storage()
+			roles := [...]string{codes, RoleMin, RoleMax, RoleView}
+			for k, w := range t.segments() {
+				st, role := w.storage(), roles[k]
 				if st == "" {
 					continue
 				}
 				if st != t.Fmt.Storage {
 					f.tracesBuf, f.segsBuf = traces, segs
-					return nil, fmt.Errorf("wire: channel %d %s words are %s, its format says %q", t.Ch, s.role, st, t.Fmt.Storage)
+					return nil, fmt.Errorf("wire: channel %d %s words are %s, its format says %q", t.Ch, role, st, t.Fmt.Storage)
 				}
-				n := s.w.Len()
-				segs = append(segs, Seg{Ch: t.Ch, Role: s.role, Storage: st, N: n, At: payload})
+				n := w.Len()
+				segs = append(segs, Seg{Ch: t.Ch, Role: role, Storage: st, N: n, At: payload})
 				payload = align8(payload + n*storageBytes(st))
 			}
 		}
@@ -370,7 +485,10 @@ func AppendFrame(dst []byte, f *Frame) ([]byte, error) {
 	if !h.Unchanged {
 		hdrEst = 384 + 384*len(traces) + 64*len(segs)
 	}
-	dst = slices.Grow(dst, 8+hdrEst+8+payload)
+	if words {
+		hdrEst += payload
+	}
+	dst = slices.Grow(dst, 8+hdrEst+8)
 	base := len(dst)
 	dst = append(dst, FrameMagic2[0], FrameMagic2[1], FrameMagic2[2], FrameMagic2[3], 0, 0, 0, 0)
 	var err error
@@ -384,26 +502,10 @@ func AppendFrame(dst []byte, f *Frame) ([]byte, error) {
 	if rem := (8 + hlen) & 7; rem != 0 {
 		dst = append(dst, zeros[:8-rem]...)
 	}
-	if h.Unchanged {
+	if h.Unchanged || !words {
 		return dst, nil
 	}
-	dst = slices.Grow(dst, payload)
-	for i := range f.Traces {
-		t := &f.Traces[i]
-		for _, w := range [...]Samples{t.Codes, t.Min, t.Max, t.View} {
-			if w.storage() == "" {
-				continue
-			}
-			if len(w.U16) > 0 {
-				dst = append(dst, LEBytes(w.U16)...)
-			} else {
-				dst = append(dst, w.U8...)
-			}
-			if rem := (len(dst) - base) & 7; rem != 0 {
-				dst = append(dst, zeros[:8-rem]...)
-			}
-		}
-	}
+	dst = f.AppendPayload(slices.Grow(dst, payload), 0, payload)
 	return dst, nil
 }
 

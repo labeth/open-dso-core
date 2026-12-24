@@ -61,6 +61,17 @@ type Frames interface {
 	Lease(n Need) bool
 }
 
+// LongFrames is optional on Frames: a record longer than a reply may copy is
+// lent, and sent in pieces from where it lies. The page's cost in the scope's
+// memory is then the same whatever the record.
+type LongFrames interface {
+	// Long says that the newest frame, one after q.Since, is such a record.
+	Long(q FrameQuery) bool
+	// Lend is Frame with the words lent until release, which is called once
+	// they are sent; false: the scope cannot, dst is as it was.
+	Lend(q FrameQuery, dst *wire.Frame) (release func(), ok bool)
+}
+
 // Quiet is optional on Frames: a scope whose acquisition is disturbed by
 // CPU bursts (a single core during settle and drain) brackets the
 // building and encoding of a reply with it.
@@ -75,6 +86,7 @@ type FrameQuery struct {
 	Cols  int    // screen columns, 64..4096
 	Full  bool   // the whole record where it is deeper than the screen; the page windows it
 	Raw   bool   // the raw shape: the un-windowed, pre-coupling record
+	Lend  bool   // the words are lent (LongFrames), not copied
 }
 
 // The needs a page leases with lease= (frame.bin), each kept alive by its

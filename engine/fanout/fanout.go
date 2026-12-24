@@ -43,8 +43,11 @@ type Fanout[F any] struct {
 	has     bool
 	wake    chan struct{} // closed+replaced under mu on every fresh snapshot with waiters
 	waiters atomic.Int32
-	copyFn  func(dst, src *F)
-	seqFn   func(*F) uint64
+	// holds and backHolds count the readers that hold latest's and back's
+	// storage (Hold); they are swapped with it.
+	holds, backHolds *atomic.Int32
+	copyFn           func(dst, src *F)
+	seqFn            func(*F) uint64
 }
 
 // New returns an empty fan-out. copyFrame deep-copies a frame into another
@@ -52,22 +55,28 @@ type Fanout[F any] struct {
 // (0: nothing published).
 // TRLC-LINKS: REQ-DSO-020
 func New[F any](copyFrame func(dst, src *F), seq func(*F) uint64) *Fanout[F] {
-	return &Fanout[F]{wake: make(chan struct{}), copyFn: copyFrame, seqFn: seq}
+	return &Fanout[F]{wake: make(chan struct{}), holds: new(atomic.Int32), backHolds: new(atomic.Int32), copyFn: copyFrame, seqFn: seq}
 }
 
-// NewFrames returns an empty fan-out of sample.Frame.
+// NewFrames returns an empty fan-out of sample.Frame. A lasting frame (a
+// stopped record) is shared with the engine, not copied.
 // TRLC-LINKS: REQ-DSO-020
 func NewFrames() *Fanout[sample.Frame] {
-	return New((*sample.Frame).CopyFrom, func(f *sample.Frame) uint64 { return f.Seq })
+	return New((*sample.Frame).Keep, func(f *sample.Frame) uint64 { return f.Seq })
 }
 
 // publish deep-copies f into Run's private back buffer outside the lock and
 // swaps it with latest under mu, so readers never stall behind the copy.
 // TRLC-LINKS: REQ-DSO-020
 func (fo *Fanout[F]) publish(f *F) {
+	if fo.backHolds.Load() > 0 { // a reader still has that storage: it is the reader's
+		var fresh F
+		fo.back, fo.backHolds = fresh, new(atomic.Int32)
+	}
 	fo.copyFn(&fo.back, f)
 	fo.mu.Lock()
 	fo.latest, fo.back = fo.back, fo.latest
+	fo.holds, fo.backHolds = fo.backHolds, fo.holds
 	fo.has = true
 	if fo.waiters.Load() > 0 {
 		close(fo.wake)                // wake WaitNext parkers; close never blocks,
@@ -202,4 +211,22 @@ func (fo *Fanout[F]) WithFrame(fn func(*F)) {
 		return
 	}
 	fn(&fo.latest)
+}
+
+// Hold is the latest snapshot to read outside the lock, without a copy, when
+// want says so of it; nil else, and before the first. Its storage is the
+// reader's until release, which is called once: snapshots go on beside it, in
+// new storage once both of the fan-out's are taken. So one that is held costs
+// at most one more of its size, and one that is not replaced meanwhile (a
+// stopped record) costs nothing.
+// TRLC-LINKS: REQ-DSO-020
+func (fo *Fanout[F]) Hold(want func(*F) bool) (f *F, release func()) {
+	fo.mu.RLock()
+	defer fo.mu.RUnlock()
+	if !fo.has || !want(&fo.latest) {
+		return nil, nil
+	}
+	held, holds := fo.latest, fo.holds
+	holds.Add(1)
+	return &held, func() { holds.Add(-1) }
 }
