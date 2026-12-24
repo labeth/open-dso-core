@@ -803,7 +803,11 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	// word parity, PID complement, strict framing), so their scoring gates make
 	// false claims on foreign signals cosmically unlikely — try every channel.
 	for _, k := range active {
-		consider(sentOnLine(SENT(chans[k], colTimeS, SENTCfg{}), &clk[k].s), chName(k), line(k))
+		// one SENT frame on a line the other clocks is a chance CRC-4, one in
+		// sixteen (an SPI bus's data, at one place of its message)
+		if r := sentOnLine(SENT(chans[k], colTimeS, SENTCfg{}), &clk[k].s); !locked || sentDistinctFrames(r.Spans) >= 2 {
+			consider(r, chName(k), line(k))
+		}
 		consider(CANFD(chans[k], colTimeS, CANFDCfg{}), chName(k), line(k))
 		consider(MIL1553(chans[k], colTimeS, MIL1553Cfg{}), chName(k), line(k))
 		consider(ARINC429(chans[k], colTimeS, ARINC429Cfg{}), chName(k), line(k))

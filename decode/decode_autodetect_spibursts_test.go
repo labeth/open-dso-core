@@ -5,6 +5,8 @@ package decode
 import (
 	"math/rand"
 	"testing"
+
+	"github.com/labeth/open-dso-core/decode/synth"
 )
 
 // SPI sent as short transfers - a few bytes, idle between - is named SPI in
@@ -57,5 +59,20 @@ func TestAutodetectI2CBurstsOfWholeBytes(t *testing.T) {
 	}
 	if r, _ := AutodetectFast(scl, sda, 1e-7, "hex"); r.Proto != "i2c" {
 		t.Fatalf("seven-byte I2C transfers named %q (%s)", r.Proto, r.Src)
+	}
+}
+
+// SPI's data line holds one SENT frame at a place or two of a message, its CRC-4
+// right by chance: no window of the bus, wherever it begins, is named SENT.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-238
+func TestAutodetectSPIDataIsNoSENTFrame(t *testing.T) {
+	b, sr := synthBus(t, synth.Spec{Proto: protoSPI}, 200e6/3)
+	clk, dat := repeated(b, 12)
+	const window = 6667 // the DL+'s record at 10 us/div
+	period := len(clk) / 12
+	for from := 0; from < period; from += 40 {
+		if r, _ := AutodetectFast(clk[from:from+window], dat[from:from+window], 1/sr, "hex"); r.Proto == protoSENT {
+			t.Fatalf("from sample %d of %d: %s on %s: %s", from, period, r.Proto, r.Src, r.Text)
+		}
 	}
 }
