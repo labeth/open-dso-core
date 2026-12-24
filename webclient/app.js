@@ -281,7 +281,7 @@ const PRESSED = ["tPersist", "tCursors", "tC1", "tC2", "freeze", "single", "decA
   "ejArm", "srArm", "srShow", "srGate", "srFpga", "spgArm", "bodeArm", "zmDraw", "zmTrig", "stArm", "refShowA", "refShowB"];
 
 
-let lastLineHTML = "", lastAria = "", lastLineSt = null, lastLineView = 0; // the status line as last written, and for what
+let lastLineHTML = "", lastAria = "", lastLineSt = null, lastLineView = 0, lastLineFrame = ""; // the status line as last written, and for what
 
 
 // AUTOSET — one click fits the whole scope to the live signal. It delegates to

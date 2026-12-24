@@ -19,7 +19,9 @@ const uart = (bytes) => {
   spans.push({ kind: 'gap', i0: t + 200, i1: t + 210 });
   return { ok: true, proto: 'uart', spans, bytes, text: '' };
 };
-const c = { dcfg: { proto: 'uart', line: 1, baud: 115200, result: null }, frame: { c1: new Array(2000) }, frozen: false, busSel: null,
+const c = { dcfg: { proto: 'uart', line: 1, baud: 115200, result: null }, frame: { c1: new Array(2000) }, frozen: false, busSel: null, st: { running: true },
+  // TRLC-LINKS: REQ-DSO-214
+  frameDtS: () => 1e-6,
   PacketList: pk.PacketList, decodePackets: pk.decodePackets,
   // TRLC-LINKS: REQ-DSO-214
   busRenderTable() {} };

@@ -705,27 +705,29 @@ func (c *Controller) Sheets() SheetsModel {
 	return m
 }
 
-// liveSig hashes the MEAS rows' live values as /api/sheets shows them; 0
-// while none is in.
+// liveSig hashes what /api/sheets shows that is no setting: the TRIG tab's
+// status lines (whether the FPGA decides the trigger) and the MEAS rows' live
+// values.
 // TRLC-LINKS: REQ-DSO-217
 func (c *Controller) liveSig(s *sv) uint64 {
 	c.amu.Lock()
 	live := c.ana.liveVals
 	c.amu.Unlock()
-	h, seen := newSig(), false
-	for ti := range sheetTabs {
+	h := newSig()
+	for ti, t := range sheetTabs {
 		if !tabShown(ti, s.nch) {
 			continue
+		}
+		if t.id == tabIDTrig {
+			for _, l := range tabStatus(c, s, t) {
+				h.str(l.Text)
+			}
 		}
 		for _, r := range tabRows(ti, s.shape()) {
 			for _, v := range liveMeas(s, r, &live) {
 				h.str(v)
-				seen = true
 			}
 		}
-	}
-	if !seen {
-		return 0
 	}
 	return uint64(h)
 }

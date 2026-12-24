@@ -924,6 +924,43 @@ run(async (t) => {
     await P.ctx.close();
   }
 
+  // ---- an open page follows the scope: the TRIG tab's status line, and what a row or a tile
+  // offers once another setting changed it ------------------------------------------------------
+  {
+    await ctrl("/reset");
+    const P = await phone("Pixel 7", { label: "open page" }), page = P.page;
+    await P.tap('[data-tabbar="menus"]');
+    await P.tap('[data-tab="trig"]');
+    // TRLC-LINKS: REQ-DSO-220
+    const said = async () => (/Status: [A-Za-z ]+/.exec(await page.evaluate(() => [...document.querySelectorAll("#view-menus .tnote")].map((e) => e.textContent).join("; "))) || [""])[0];
+    const first = await said();
+    P.ok(first !== "", "TRIG shows its status line: " + first);
+    await ctrl("/button?name=run");
+    await P.until(async () => (await said()) !== first && (await said()) !== "", "Run/Stop at the scope: the open TRIG page's status line follows (was " + first + ")");
+    await ctrl("/button?name=run");
+    await P.until(async () => (await said()) === first, "and back");
+    await P.tap('[data-tabbar="menus"]');
+    await P.tap('[data-tab="bus"]');
+    // TRLC-LINKS: REQ-DSO-220
+    const offers = (view) => page.evaluate((v) => [...document.querySelectorAll(v)].map((b) => b.textContent), view);
+    for (const v of ["MDIO", "1-Wire"]) {
+      const o = (await rows())["bus.protocol"].Options.find((x) => x.Text === v);
+      await P.tap('[data-row="bus.protocol"]');
+      await P.tap(`.sheet [data-value="${o.Value}"]`);
+      await P.until(async () => (await rows())["bus.protocol"].Text === v, "Protocol " + v);
+      const want = JSON.stringify((await rows())["bus.layer"].Options.map((x) => x.Text)), wide = '#view-menus [data-row="bus.layer"][data-open]';
+      // a row of choices, or where they are too wide the sheet they open in
+      await P.until(async () => await P.visible(wide) || JSON.stringify(await offers('#view-menus [data-row="bus.layer"] .seg button')) === want, v + ": the open BUS page offers the layers of that bus: " + want);
+      if (await P.visible(wide)) {
+        await P.tap(wide);
+        await P.until(async () => JSON.stringify(await offers(".sheet .opt")) === want, v + ": and so does the sheet");
+        await P.tap(".sheet-close");
+      }
+    }
+    t.ok(P.errors.length === 0, "open page: no console errors" + (P.errors.length ? " - " + P.errors.slice(0, 3).join(" | ") : ""));
+    await P.ctx.close();
+  }
+
   // ---- a 360 px phone at 150 % page zoom (240 CSS px): Home still fits ------------------------
   {
     await ctrl("/reset");

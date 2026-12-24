@@ -216,9 +216,16 @@ function mirrorSync(r) {
       if (sb && b.disabled !== sb.disabled) b.disabled = sb.disabled;
     }
   } else if (kind === "select") {
-    if (m.options.length !== src.options.length || (src.options.length && m.options[0].value !== src.options[0].value)) {
+    if (m.options.length !== src.options.length) {
       m.innerHTML = "";
-      for (const o of src.options) { const c = document.createElement("option"); c.value = o.value; c.textContent = o.textContent; m.appendChild(c); }
+      for (const o of src.options) { const c = document.createElement("option"); c.value = o.value; m.appendChild(c); }
+    }
+    // a probe factor renames the V/div list, a mode or depth can go: option by option
+    for (let i = 0; i < src.options.length; i++) {
+      const o = src.options[i], c = m.options[i];
+      if (c.value !== o.value) c.value = o.value;
+      if (c.textContent !== o.textContent) c.textContent = o.textContent;
+      if (c.disabled !== o.disabled) c.disabled = o.disabled;
     }
     if (!held(m) && m.value !== src.value) m.value = src.value;
     if (m.disabled !== src.disabled) m.disabled = src.disabled;

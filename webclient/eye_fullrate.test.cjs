@@ -103,6 +103,11 @@ const look = () => JSON.stringify({ records: ej.st.records, rejected: ej.st.reje
   reply = raw(8); now += 300;
   await context.ejLoop(1);
   assert.equal(ej.st.records, 7, "a raw record after the hold folds");
+  // the offset moved: the codes are other volts, and the eye starts over, as the LCD's
+  reply = { ...raw(9), off1_v: 1 }; now += 300;
+  await context.ejLoop(1);
+  assert.equal(ej.st.records, 1, "records of two offsets are folded into one eye");
+  assert.ok(ej.armed, "and folding goes on");
   assert.ok(renders > 0);
   console.log("ALL PASS");
 })().catch((e) => { console.error(e); process.exit(1); });

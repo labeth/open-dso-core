@@ -36,6 +36,10 @@ function ejIngest(f) {
     if (ejOptBusy) { ejFreshState(); ej.vpc0 = vpc; return; } // optimize changes V/div on purpose — re-learn, don't stop
     ejStop("vertical scale changed — data kept, re-ARM to continue"); return;
   }
+  // codes at another offset are other volts: the eye starts over, as the LCD's
+  const off = f["off" + ch + "_v"] || 0;
+  if (ej.vpc0 && Math.abs(off - ej.off0) > vpc / 2) ej.st = ejNew({ eyeW: EJ_EYE_W, eyeH: EJ_EYE_H });
+  ej.off0 = off;
   ej.vpc0 = vpc;
   ej.vpc = vpc;
   const disp = ejFeed(ej.st, sig, f.cols, f.sample_s);

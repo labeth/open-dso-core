@@ -679,12 +679,13 @@ function markEl(key, cls, label, aria) {
 }
 
 // markPlace puts a badge at (x, y) px of #plotwrap, or hides it; title makes
-// its tip, asked for only when the badge moved.
+// its tip, asked for only when the badge moved or its value is another (at
+// the plot's edge, or with another probe factor, it stands still).
 // TRLC-LINKS: REQ-DSO-308
-function markPlace(el, show, x, y, title) {
+function markPlace(el, show, x, y, title, value) {
   const px = show ? Math.round(x) : -1e6, py = show ? Math.round(y) : 0;
-  if (el._x === px && el._y === py) return;
-  el._x = px; el._y = py;
+  if (el._x === px && el._y === py && el._value === value) return;
+  el._x = px; el._y = py; el._value = value;
   if (el.hidden === show) el.hidden = !show;
   if (show) { el.style.transform = `translate(${px}px,${py}px)`; if (title) el.title = title(); }
 }
@@ -735,13 +736,13 @@ function shellMarks() {
     const cy = ys[n], on = cy === cy, side = chanSide(n);
     markClass(el, "is-edge", on && (cy === 0 || cy === ph));
     markClass(el, "is-half", on && badgeAt(side, cy, 17, n) > 0);
-    markPlace(el, on, slot(side, cy, n), PAD.t + cy - 8, () => chanName(n) + " offset " + eng((frame && frame["off" + n + "_v"]) || 0, "V") + " (drag, or arrow keys)");
+    markPlace(el, on, slot(side, cy, n), PAD.t + cy - 8, () => chanName(n) + " offset " + eng((frame && frame["off" + n + "_v"]) || 0, "V") + " (drag, or arrow keys)", frame ? frame["off" + n + "_v"] : 0);
   }
   // trigger level, in the margin of its source's channel
   const lv = markEl("lvl", "lvl", "T", "Trigger level: arrow keys move it");
   markClass(lv, "is-edge", cly !== ly);
   markClass(lv, "is-half", showL && badgeAt(shell.lvlSide, cly, 17, 0) > 0);
-  markPlace(lv, showL, shell.lvlSide ? PAD.l + W + 5 : 2, PAD.t + cly - 8, () => "Trigger level " + (st ? eng(st.trig_volts, "V") : "") + " (drag, or arrow keys)");
+  markPlace(lv, showL, shell.lvlSide ? PAD.l + W + 5 : 2, PAD.t + cly - 8, () => "Trigger level " + (st ? eng(st.trig_volts, "V") : "") + " (drag, or arrow keys)", st ? st.trig_volts : 0);
   // trigger position, top margin
   const tp = markEl("tpos", "tpos", "T", "Trigger position: arrow keys move it");
   let showT = false, tx = 0;

@@ -21,12 +21,40 @@ let busRenderedV = -1, busDetecting = false;
 // row keeps a place from another timebase (rows from a 500us/div record read
 // times 0.4 of the true ones at 200us/div).
 let busListKey = "";
+let busGeom = null;         // {n, dt} of the record listed last
+let busLater = false;       // a press held the list: it is written after it
+
+// busSettings names what the decoder reads the bus with: other settings read
+// another bus from the same record.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-278
+function busSettings() { return [decKey(), dcfg.baud, dcfg.bits, dcfg.cpol, dcfg.cpha, dcfg.msb, dcfg.layer, dcfg.layerAddr, dcfg.layerDir, dcfg.parity].join("|"); }
+
+// busPackets are the packets of the decode r of the frame, each with its time
+// (t, seconds from the trigger; NaN where the record has no time scale): a
+// place is of one record only, its time stays true beside other records.
+// TRLC-LINKS: REQ-DSO-214
+function busPackets(r) {
+  const n = frame.c1.length, dt = frameDtS(frame, n), edge = frame.edge_frac >= 0 ? frame.edge_frac * (n - 1) : 0;
+  const ps = decodePackets(r, n);
+  for (const p of ps) p.t = dt > 0 ? (p.i0 - edge) * dt : NaN;
+  return ps;
+}
+
+// busOtherRecord reports that the frame is a record of another length or
+// sample spacing than the one listed last (a Stop reads the whole memory):
+// its packets are not the repeats of those listed.
+// TRLC-LINKS: REQ-DSO-214
+function busOtherRecord() {
+  const was = busGeom, n = frame.c1.length, dt = frameDtS(frame, n);
+  busGeom = { n, dt };
+  return !!was && (Math.abs(n - was.n) > was.n / 100 || Math.abs(dt - was.dt) > was.dt / 100);
+}
 
 // busOnDecode runs after every decode (updateDecodeResults): group the result
 // into packets and refresh the table when its content changed.
 // TRLC-LINKS: REQ-DSO-214
 function busOnDecode() {
-  const key = [decKey(), dcfg.baud, dcfg.cpol, dcfg.cpha, dcfg.msb, frame && frame.tdiv_s, dcfg.layer, dcfg.layerAddr, dcfg.layerDir, dcfg.parity].join("|");
+  const key = busSettings() + "|" + (frame && frame.tdiv_s);
   if (key !== busListKey) {
     busListKey = key;
     if (busPk.rows.length) busPk.clear();
@@ -40,9 +68,12 @@ function busOnDecode() {
   const r = dcfg.result;
   if (!r || !r.ok || !frame || !frame.c1) { busRenderTable(); return; }
   if (frozen && dcfg.reviewIdx < 0 && busSel) return; // a zoomed packet holds the list
-  busLive = decodePackets(r, frame.c1.length);
+  busLive = busPackets(r);
   if (dcfg.layer && typeof layerApply === "function") busLive = layerApply(dcfg.layer, r.proto, busLive, { addr: dcfg.layerAddr, dir: dcfg.layerDir });
-  if (frozen && !busSel) busPk.relist(busLive); else busPk.update(busLive);
+  // the rows hold still while traffic repeats; a held record, and one of
+  // another kind, is listed as it is
+  const other = busOtherRecord(), still = frozen ? !busSel : !!st && !st.running;
+  if (still || other) busPk.relist(busLive); else busPk.update(busLive);
   busRenderTable();
   if (typeof visOnDecode === "function") visOnDecode();
 }
@@ -62,8 +93,30 @@ function busShownRows(kept, live) {
 // TRLC-LINKS: REQ-DSO-214
 function busTokens() { return ($("stBytes").value || "").trim().split(/[\s,]+/).filter(Boolean).map((t) => t.replace(/^0x/i, "")); }
 
+// busStartText is a packet's start from the trigger.
+// TRLC-LINKS: REQ-DSO-214
+function busStartText(p) { return Number.isFinite(p.t) ? eng(p.t, "s", 3) : "—"; }
+
+// busPreview reports that the frames shown are a part of the record: the
+// scope sends the whole memory only when it is stopped.
+// TRLC-LINKS: REQ-DSO-214
+function busPreview() { return !frozen && !!st && !!st.running && st.band === "sram"; }
+
+// busNote is the line over the table: what the rows are, and what selecting
+// one does.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
+function busNote(shown, toks) {
+  const mark = toks.length ? " ◆ marks packets holding the trigger pattern." : "";
+  if (dcfg.result && !dcfg.result.ok) return "";
+  if (shown.partial) return !shown.rows.length ? "" :
+    "Cut by the record edges: no whole message in this capture. " + (busPreview() ? "Stop lists the packets of the whole record." : "A slower timebase shows them whole.") + mark;
+  if (busSel && busSel.stale) return "The selected packet has no complete match in the held frame: it is marked stale. Unfreeze clears the selection.";
+  return (frozen ? "Select a packet to mark it on the plot. Unfreeze clears the selection." : "Select a packet to mark it on the plot: the page holds its frame (no Stop is sent).") + mark;
+}
+
 // busRenderTable rebuilds the rows only when the list changed (new content or
-// the match pattern): while traffic repeats nothing in the table moves.
+// the match pattern): while traffic repeats no row moves, and only the times
+// that changed are written.
 // TRLC-LINKS: REQ-DSO-214
 function busRenderTable() {
   const off = dcfg.proto === "off";
@@ -82,23 +135,30 @@ function busRenderTable() {
   // TRLC-LINKS: REQ-DSO-214, REQ-DSO-241
   const cell = (p, str) => (layer ? `<td class="str${p.noteErr ? " bad" : ""}" title="${escHTML(p.note || "")}">${escHTML(p.note || "")}</td>` : `<td class="str" title="${escHTML(str)}">${escHTML(str)}</td>`);
   const sig = busPk.version + "|" + toks.join(" ") + "|" + layer + "|" + (r && !r.ok ? r.error : "") +
-    (shown.partial ? "|" + shown.rows.map((p) => pkHex(p)).join("/") : "");
-  if (sig === busRenderedV || pressedIn($("pkBody"))) return;
+    (shown.partial ? "|" + busPreview() + "|" + shown.rows.map((p) => pkHex(p)).join("/") : "") + (layer ? "|" + shown.rows.map((p) => p.note + (p.noteErr ? "!" : "")).join("/") : "");
+  const tb = $("pkBody"), note = busNote(shown, toks);
+  if ($("pkNote").textContent !== note) $("pkNote").textContent = note;
+  if (sig === busRenderedV) {
+    if (r && r.ok) shown.rows.forEach((p, i) => {
+      const cell = tb.rows[i] && tb.rows[i].cells[1], t = busStartText(p);
+      if (cell && cell.textContent !== t) cell.textContent = t;
+    });
+    return;
+  }
+  if (pressedIn(tb)) { // after the press: a stopped scope sends no other capture to write it with
+    if (!busLater) { busLater = true; setTimeout(() => { busLater = false; busRenderTable(); }, 300); }
+    return;
+  }
   busRenderedV = sig;
-  const tb = $("pkBody");
   const focusId = document.activeElement && document.activeElement.parentElement === tb ? document.activeElement.dataset.id : null;
   if (r && !r.ok) {
     tb.innerHTML = `<tr><td class="e" colspan="6">${escHTML(r.error || "no decode")} — adjust the decoder or the timebase.</td></tr>`;
-    $("pkNote").textContent = "";
     return;
   }
-  const n = frame && frame.c1 ? frame.c1.length : 0;
-  const dt = frame && n ? frameDtS(frame, n) : 0;
-  const edge = frame && frame.edge_frac >= 0 ? frame.edge_frac * (n - 1) : 0;
   let html = "", anyAddr = false;
   if (shown.partial) {
     shown.rows.forEach((p, i) => {
-      const t = dt > 0 ? eng((p.i0 - edge) * dt, "s", 3) : "—";
+      const t = busStartText(p);
       const addr = pkAddrText(r && r.proto, p);
       const hex = pkHex(p), hit = toks.length && pkMatch(p, toks);
       if (addr) anyAddr = true;
@@ -107,7 +167,7 @@ function busRenderTable() {
     });
   }
   busPk.rows.forEach((p, i) => {
-    const t = dt > 0 ? eng((p.i0 - edge) * dt, "s", 3) : "—";
+    const t = busStartText(p);
     const addr = pkAddrText(r && r.proto, p);
     const hex = pkHex(p), str = pkString(p), hit = toks.length && pkMatch(p, toks);
     if (addr) anyAddr = true;
@@ -117,15 +177,11 @@ function busRenderTable() {
       `<td class="hex${p.err ? " bad" : ""}" title="${escHTML(hex)}">${escHTML(hex) || "(no data bytes)"}</td>` +
       `${cell(p, str)}<td class="stat${p.err ? " bad" : ""}">${stale ? "Stale" : p.err ? "Error" : "OK"}</td></tr>`;
   });
-  if (!shown.rows.length) html = `<tr><td class="e" colspan="6">No packet in this capture yet. A slower timebase shows more of the bus.</td></tr>`;
+  if (!shown.rows.length) html = `<tr><td class="e" colspan="6">${busPreview() ? "No packet in the part of the record shown while running. Stop lists the packets of the whole record." : "No packet in this capture. A slower timebase shows more of the bus."}</td></tr>`;
   tb.innerHTML = html;
   busPacketPanel();
   table.classList.toggle("no-addr", !anyAddr);
   if (focusId) { const row = tb.querySelector(`tr[data-id="${focusId}"]`); if (row) row.focus({ preventScroll: true }); }
-  $("pkNote").textContent = shown.partial && shown.rows.length ? "Cut by the record edges: no whole message in this capture. A slower timebase shows them whole." + (toks.length ? " ◆ marks packets holding the trigger pattern." : "") :
-    busSel && busSel.stale ? "The selected packet has no complete match in the held frame: it is marked stale. Unfreeze clears the selection." :
-    busPk.rows.length ? (frozen ? "Select a packet to mark it on the plot. Unfreeze clears the selection." : "Select a packet to mark it on the plot: the page holds its frame (no Stop is sent).") +
-    (toks.length ? " ◆ marks packets holding the trigger pattern." : "") : "";
 }
 
 // pkNum is a packet's number as the table shows it: two digits at least.
@@ -149,9 +205,10 @@ function busZoom(i) {
     frozen = true; $("freeze").classList.add("on"); refreshAria();
     toast("The page holds this frame so the packet stays put (the scope keeps running). Unfreeze (Z) clears the selection.");
   }
+  const at = row.t; // the list is made again from the held frame
   computeDecode();
   const n = frame.c1.length;
-  const cands = decodePackets(dcfg.result, n).filter((p) => p.complete && pkKey(p) === row.key);
+  const cands = busPackets(dcfg.result).filter((p) => p.complete && pkKey(p) === row.key);
   if (!cands.length) {
     busSel = { stale: true, n };
     busRenderedV = -1; busRenderTable();
@@ -160,7 +217,7 @@ function busZoom(i) {
     return;
   }
   let p = cands[0];
-  for (const c of cands) if (Math.abs(c.i0 - row.i0) < Math.abs(p.i0 - row.i0)) p = c;
+  for (const c of cands) if (Math.abs(c.t - at) < Math.abs(p.t - at)) p = c;
   const a = p.i0 / (n - 1), b = p.i1 / (n - 1), pad = Math.max((b - a) * 0.15, 8 / n);
   view.win.a = a - pad; view.win.b = b + pad; view.vwin.a = 0; view.vwin.b = 1;
   userZoomed = true;
@@ -223,7 +280,7 @@ $("pkBody").addEventListener("keydown", (ev) => {
   }
 });
 // Unfreezing clears the packet selection; the decoder settings stay.
-$("freeze").addEventListener("click", () => { if (!frozen) busUnselect(); });
+$("freeze").addEventListener("click", () => { if (!frozen) busUnselect(); busRenderTable(); });
 // TRLC-LINKS: REQ-DSO-316
 function busUnselect() {
   if (!busSel && busPk.selKey === null) return;

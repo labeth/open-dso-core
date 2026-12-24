@@ -236,7 +236,9 @@ function pkMatchAt(p, tokens, i) {
 // sequences, in any number, possibly shifted), the rows are NOT replaced, so
 // the table holds still while traffic repeats; their positions follow the new
 // capture. New content replaces the rows. Rows keep an id while their content
-// stays listed, and the selection follows a packet by content.
+// stays listed, and the selection follows a packet by content. A row carries
+// its packet's time (t, seconds from the trigger) with its place: a row the
+// capture has not keeps both from the one it was seen in.
 // TRLC-LINKS: REQ-DSO-214
 class PacketList {
   // TRLC-LINKS: REQ-DSO-214
@@ -257,7 +259,7 @@ class PacketList {
         const pool = pools.get(r.key);
         const p = pool && pool.shift();
         r.present = !!p;
-        if (p) { r.i0 = p.i0; r.i1 = p.i1; }
+        if (p) { r.i0 = p.i0; r.i1 = p.i1; r.t = p.t; r.note = p.note; r.noteErr = p.noteErr; }
       }
       return false;
     }
@@ -289,7 +291,7 @@ class PacketList {
   relist(ps) {
     const done = (ps || []).filter((p) => p.complete).slice(0, this.max);
     if (!done.length) return false;
-    if (done.length === this.rows.length && done.every((p, i) => pkKey(p) === this.rows[i].key && p.i0 === this.rows[i].i0)) return false;
+    if (done.length === this.rows.length && done.every((p, i) => pkKey(p) === this.rows[i].key && p.i0 === this.rows[i].i0 && p.t === this.rows[i].t)) return false;
     this.replace(done, done.map(pkKey));
     return true;
   }

@@ -105,8 +105,35 @@
     fn();
     return f;
   }
+  // rowShape names what a row's cell and tile are built of, its value and
+  // label aside: another setting can change what a row offers (the bus's
+  // layers with the protocol, the depth with the timebase).
+  // TRLC-LINKS: REQ-DSO-220
+  function rowShape(id) {
+    const r = row(id);
+    return r ? [id, r.Kind, r.sectionHead ? r.section + "/" + r.sectionNote : "", (r.Options || []).map((o) => o.Value + "=" + o.Text), (r.Actions || []).map((a) => a.ID + "=" + a.Text)] : [id];
+  }
+  // menuShape is that of the page or the search results shown in Menus.
+  // TRLC-LINKS: REQ-DSO-220
+  function menuShape() {
+    const t = S.page ? tabInfo(S.page) : null;
+    return JSON.stringify((t ? t.rows : [...mBody.querySelectorAll("[data-row]")].map((e) => e.dataset.row)).map(rowShape));
+  }
+  // shapeLater looks again after a press on what would be made anew.
+  let shapeTimer = 0;
+  // TRLC-LINKS: REQ-DSO-220
+  function shapeLater(el) {
+    if (!el.querySelector(".down, :active")) return false;
+    if (!shapeTimer) shapeTimer = setTimeout(() => { shapeTimer = 0; refreshAll(); }, 300);
+    return true;
+  }
   // TRLC-LINKS: REQ-DSO-220
   function refreshAll() {
+    if (S.tab === "menus" && (S.page || S.query.trim()) && S.menuShape !== undefined && menuShape() !== S.menuShape && !shapeLater(mBody)) {
+      const top = V.menus.scrollTop;
+      renderMenus();
+      V.menus.scrollTop = top;
+    }
     for (const f of Array.from(binds)) f();
     renderHome(false);
     renderBar();
@@ -400,8 +427,8 @@
   // TRLC-LINKS: REQ-DSO-220
   function renderHome(force) {
     if (!RN.S.model.rows.size) return;
-    const ws = wsNow(), ids = tilesOf(ws), sig = ws + "|" + ids.join(",") + "|" + (S.edit ? 1 : 0);
-    if (!force && sig === homeSig) return;
+    const ws = wsNow(), ids = tilesOf(ws), sig = ws + "|" + JSON.stringify(ids.map(rowShape)) + "|" + (S.edit ? 1 : 0);
+    if (!force && (sig === homeSig || (homeSig && shapeLater(V.home)))) return;
     homeSig = sig;
     V.home.textContent = "";
     const grid = h("div", { class: "grid" + (S.edit ? " editing" : ""), role: "list", "aria-label": WS_BY[ws].name + " tiles" });
@@ -1289,6 +1316,7 @@
     if (S.page) renderPage(S.page);
     else if (S.query.trim()) renderResults(S.query);
     else renderRoot();
+    S.menuShape = menuShape();
   }
   // TRLC-LINKS: REQ-DSO-220
   function renderRoot() {
@@ -1337,7 +1365,15 @@
     }
     mBody.appendChild(list);
     // the tab's status lines (TRIG: whether the FPGA decides the trigger)
-    for (const n of t.notes || []) mBody.appendChild(h("p", { class: "tnote" + (n.Warn ? " warn" : ""), text: n.Text }));
+    const notes = h("div");
+    let was = "";
+    bind(notes, () => {
+      const now = (tabInfo(tid) || {}).notes || [], sig = JSON.stringify(now);
+      if (sig === was) return;
+      was = sig;
+      notes.replaceChildren(...now.map((n) => h("p", { class: "tnote" + (n.Warn ? " warn" : ""), text: n.Text })));
+    });
+    mBody.appendChild(notes);
   }
 
   // ---- search: settings (with everyday words), then places --------------------------------------

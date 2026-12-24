@@ -327,7 +327,7 @@ $("zmBuild").onclick = async () => {
   const build = zm.build = (zm.build || 0) + 1; // a newer build or Clear mask ends this one
   let win = 0;
   const posFrac = Number.isFinite(st.trig_pos_frac) && st.trig_pos_frac >= 0 && st.trig_pos_frac <= 1 ? st.trig_pos_frac : 0.5;
-  let lo, hi, geometry, frameGeometry;
+  let lo, hi, geometry, frameGeometry, vpc = 0, off = 0;
   let got = 0, lastSeq = 0, tries = 0, lastErr = "";
   zmStatus("building mask 0/" + N + "…");
   while (got < N && tries < N * 6) {
@@ -344,8 +344,10 @@ $("zmBuild").onclick = async () => {
       if (f["clip" + (ch + 1)]) { zmStatus("mask build failed — C" + (ch + 1) + " is clipped: raise its V/div"); return; }
       const fw = Math.min(f.win_cols || st.win_cols, f.cols);
       const key = [fw, f.tdiv_s, f.sample_s, !!f.peak_detect].join(":");
-      if (!win || key !== geometry) {
-        win = fw; geometry = key; got = 0;
+      // codes of two scales are no one mask: another V/div, offset or probe starts it over
+      const v0 = f["vpc" + (ch + 1)] || 0, o0 = f["off" + (ch + 1) + "_v"] || 0;
+      if (!win || key !== geometry || Math.abs(v0 - vpc) > vpc / 200 || Math.abs(o0 - off) > vpc / 2) {
+        win = fw; geometry = key; got = 0; vpc = v0; off = o0;
         frameGeometry = {tdiv_s: f.tdiv_s, sample_s: f.sample_s, peak_detect: !!f.peak_detect, pos_frac: posFrac};
         if (!(win > 0) || win > 1048576) { zmStatus("mask build failed — window exceeds SRAM record depth"); return; }
         lo = new Array(win).fill(255); hi = new Array(win).fill(0);
@@ -387,7 +389,8 @@ $("zmBuild").onclick = async () => {
   const c = zmVctx(ch);
   if (c) { // frozen source for exact re-mapping on later V/div / offset changes
     zm.mask.srcLo = dLo.slice(); zm.mask.srcHi = dHi.slice();
-    zm.mask.svpc = c.vpc; zm.mask.soff = c.off; zm.mask.avpc = c.vpc; zm.mask.aoff = c.off;
+    // the scale it was built at: one changed since is followed at the next status
+    zm.mask.svpc = zm.mask.avpc = vpc || c.vpc; zm.mask.soff = zm.mask.aoff = vpc ? off : c.off;
   }
   zmStatus("mask built from " + got + " frames (±" + tolT + " samp, ±" + tolV + " codes) — set test mode");
   redraw();

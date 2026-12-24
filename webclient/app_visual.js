@@ -26,7 +26,7 @@ function visShown() { return typeof ws !== "undefined" && ws.cur === "bus" && ws
 // and the LED order stay).
 // TRLC-LINKS: REQ-DSO-278
 function visReset() {
-  vis.proto = dcfg.proto;
+  vis.proto = dcfg.proto; vis.set = busSettings();
   vis.s = visNew(dcfg.proto === "usb" ? "usbls" : dcfg.proto);
   if (vis.s.proto === "can" && vis.dbcText) vis.s.dbc = dbcParse(vis.dbcText);
   if (vis.s.proto === "ps2" && vis.ps2Kind) { vis.s.kind = vis.ps2Kind; vis.s.forced = true; }
@@ -42,7 +42,8 @@ function visReset() {
 // the values table, the MIDI events into the synth.
 // TRLC-LINKS: REQ-DSO-278
 function visOnDecode() {
-  if (dcfg.proto !== vis.proto || !vis.s) visReset();
+  // other decoder settings start the view over, on the frame held too
+  if (dcfg.proto !== vis.proto || !vis.s || vis.set !== busSettings()) visReset();
   if (!frame || frame.seq === vis.seq) return;
   vis.seq = frame.seq;
   const r = dcfg.result;

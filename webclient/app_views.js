@@ -259,7 +259,7 @@ $("spgArm").onclick = () => {
 // TRLC-LINKS: REQ-DSO-068
 $("spgClear").onclick = () => { if (spg.sg) sgClear(spg.sg); spgRender(); spgStatus(spg.armed ? "cleared — building" : "cleared"); };
 // TRLC-LINKS: REQ-DSO-068
-$("spgCh").onchange = () => { const n = +$("spgCh").value | 0; spg.ch = chanNums().includes(n) ? n : 1; };
+$("spgCh").onchange = () => { const n = +$("spgCh").value | 0; spg.ch = chanNums().includes(n) ? n : 1; spg.lastSeq = -1; if (spg.sg) sgClear(spg.sg); spgRender(); };
 // TRLC-LINKS: REQ-DSO-068
 $("spgFloor").onchange = () => { if (spg.sg) spg.sg.floorDb = +$("spgFloor").value || -60; };
 // push + render on a fast tick so the waterfall scrolls at ~frame rate

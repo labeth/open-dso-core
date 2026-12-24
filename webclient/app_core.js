@@ -437,9 +437,11 @@ function applyStatus() {
 function updateStatusLine() {
   if (!st) return;
   // the line's text once a status read or a change of the view, not a frame
+  // (but one of another time/div, span or state: a Stop's record)
   const vk = (view.win.b - view.win.a) * 1e3 + (view.vwin.b - view.vwin.a) + (view.mode === "YT" ? 0 : 7);
-  if (lastLineSt === st && Math.abs(vk - lastLineView) < 1e-4 && lastLineHTML) { if (typeof shellFrame === "function") shellFrame(); return; }
-  lastLineSt = st; lastLineView = vk;
+  const fk = frame ? (frame.tdiv_s || frame.displayed_sdiv_s) + "|" + (frame.col_span_s > 0 ? homeSpan(frame).toPrecision(5) : 0) + "|" + !!frame.degraded : "";
+  if (lastLineSt === st && lastLineFrame === fk && Math.abs(vk - lastLineView) < 1e-4 && lastLineHTML) { if (typeof shellFrame === "function") shellFrame(); return; }
+  lastLineSt = st; lastLineView = vk; lastLineFrame = fk;
   // Time/div is ALWAYS the HARDWARE timebase — zoom NEVER changes it. Zoom instead
   // spreads/compresses the on-screen grid dividers (drawGrid), and a "zoom ×N" tag
   // reports the factor.

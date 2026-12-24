@@ -7,6 +7,7 @@ import (
 
 	"github.com/labeth/open-dso-core/decode/synth"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/settings"
 	"github.com/labeth/open-dso-core/superres"
@@ -194,5 +195,23 @@ func TestBusPairFindsASparseBus(t *testing.T) {
 	}
 	if p := c.busPair(f); p != [2]int{2, 3} {
 		t.Fatalf("pair %v, want C3 and C4", p)
+	}
+}
+
+// The TRIG tab's status lines in /api/sheets (whether the FPGA decides the
+// trigger) move SheetsSeq too: no setting changes with them, and a phone's
+// open TRIG page would keep "no hardware trigger yet".
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-220
+func TestTrigNotesMoveSheetsSeq(t *testing.T) {
+	c, eng, _ := newC(t)
+	now := time.Unix(1000, 0)
+	c.SetClock(func() time.Time { return now })
+	eng.set(func(st *instrument.Stats) { st.TrigType, st.TriggerBackend = 1, "none: levels being learned" })
+	s0 := c.Sheets().SheetsSeq
+	now = now.Add(time.Second)
+	eng.set(func(st *instrument.Stats) { st.TriggerBackend = "hardware" })
+	c.publish()
+	if s1 := c.PanelStatus().SheetsSeq; s1 == s0 {
+		t.Fatalf("SheetsSeq stayed %d while the FPGA took the trigger over", s0)
 	}
 }
