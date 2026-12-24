@@ -40,7 +40,7 @@ const (
 	decModeStream = 1
 )
 
-var decTrigKinds = [...]engine.StreamTrigger{engine.StreamOnError, engine.StreamOnValue, engine.StreamManual}
+var decTrigKinds = [...]engine.StreamTrigger{engine.StreamManual, engine.StreamOnValue, engine.StreamOnError}
 
 // SetDecodeStream wires the decoded stream.
 // TRLC-LINKS: REQ-DSO-018
@@ -602,8 +602,8 @@ func (c *Controller) showBusView(stream bool) {
 	c.syncStreamView()
 }
 
-// streamStopsTurn is Adjust in BUS Stream: what stops the stream (a decode
-// error, the Stream value, Run/Stop by hand); a stream under way starts
+// streamStopsTurn is Adjust in BUS Stream: what stops the stream (Run/Stop by
+// hand, the Stream value, a decode error); a stream under way starts
 // again with it.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) streamStopsTurn(dir int) {
@@ -624,9 +624,9 @@ func streamStopText(trig, value int) string {
 	case 1:
 		return "on the value " + hexText(float64(value))
 	case 2:
-		return "by hand (Run/Stop)"
+		return "on a decode error"
 	}
-	return "on a decode error"
+	return "by hand"
 }
 
 // streamAdjustPush is the Adjust push in BUS Stream: with no bus, detect it

@@ -472,7 +472,7 @@ function drawRefs(g) {
 // page shows the scope's references, so the LCD, the phone and this page
 // hold the same REF A and B.
 // TRLC-LINKS: REQ-DSO-203, REQ-DSO-227
-function saveRef(slot) { return refAct(slot, "store"); }
+function saveRef(slot) { return refAct(slot, refs[slot] ? "replace" : "store"); }
 
 // refAct stores, shows, hides or clears a reference on the scope and takes
 // both of the scope's slots from its answer.

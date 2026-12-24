@@ -300,11 +300,12 @@ table.pkt td.hex, table.pkt td.str { color: var(--fg); }
 table.pkt td.n { text-align: left; color: var(--th-row); }
 table.pkt td.addr { text-align: left; font-family: var(--mono); color: var(--math); }
 table.pkt td.bad { color: var(--err); }
+table.pkt td.doubt { color: var(--warn); }
 table.pkt td.e { text-align: left; white-space: normal; color: var(--tdim); }
 table.pkt tbody tr { cursor: pointer; }
 table.pkt tbody tr:hover td { background: var(--row-hover); }
 table.pkt tbody tr.is-sel td { color: var(--pick-fg); background: var(--pick-bg); box-shadow: inset 0 1px var(--pick-edge), inset 0 -1px var(--pick-edge); }
-table.pkt tbody tr.cut { cursor: default; } table.pkt tbody tr.cut td { opacity: .75; }
+table.pkt tbody tr.cut:not([data-i]) { cursor: default; } table.pkt tbody tr.cut td { opacity: .75; }
 table.pkt tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #fftSel .pk-lost { opacity: .5; font-style: italic; }
 table.pkt2 { table-layout: fixed; } table.pkt2 col.c-n { width: 34px; }

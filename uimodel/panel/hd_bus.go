@@ -46,7 +46,8 @@ type hdBusRows struct {
 	made   bool
 	key    hdBusKey
 	errs   []int32 // the packets with an error, by their place in the list
-	whole  []int32 // the record's whole packets, by their place among all of it
+	live   []int32 // the packet of the record that each of the list is, -1 none
+	cuts   int     // how many of the list the record cuts
 	sorted bool    // the decode's spans are in the record's order
 	rate   float64 // the bus's, in bits a sample; 0: not measured
 
@@ -196,6 +197,9 @@ func (h *hdFill) bus(a *anaState) {
 	}
 	if partial {
 		b.Cut = "Cut by the record's ends"
+	} else {
+		b.Cut = join(choose(l.cuts > 0, join(itoa(l.cuts), " cut"), ""), choose(l.cuts > 0 && a.busClip != "", ", ", ""),
+			choose(a.busClip != "", a.busClip+" clipped", ""))
 	}
 	if len(b.Rows) == 0 && b.Total == 0 {
 		b.Actions = append(b.Actions, touchui.Control{Row: hdRowDetect, Kind: touchui.Action, Label: "Auto-detect", Off: h.whyNoDetect()})
@@ -237,15 +241,17 @@ func (h *hdFill) busWhy(a *anaState) string {
 // facts makes what stands on all of the list.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-416
 func (l *hdBusRows) facts(a *anaState, rows []Packet) {
-	l.errs, l.whole = l.errs[:0], l.whole[:0]
+	l.errs, l.live, l.cuts = l.errs[:0], l.live[:0], 0
 	for i := range rows {
 		if hdPacketError(&rows[i]) != "" {
 			l.errs = append(l.errs, int32(i))
 		}
+		l.live = append(l.live, -1)
+		l.cuts += b2ic(!rows[i].Complete)
 	}
-	for i := range a.live {
-		if a.live[i].Complete {
-			l.whole = append(l.whole, int32(i))
+	for i, at := range listedAt(a.list.Rows(), a.live) {
+		if at >= 0 && at < len(l.live) {
+			l.live[at] = int32(i)
 		}
 	}
 	l.rate = busRate(&a.res)
@@ -259,10 +265,10 @@ func (l *hdBusRows) inRecord(a *anaState, rows []Packet, i int) *Packet {
 	if l.key.part {
 		return &rows[i]
 	}
-	if i >= len(l.whole) {
+	if l.live[i] < 0 {
 		return nil
 	}
-	p, q := &a.live[l.whole[i]], &rows[i]
+	p, q := &a.live[l.live[i]], &rows[i]
 	if !slices.Equal(p.Bytes, q.Bytes) || !slices.Equal(p.ByteErr, q.ByteErr) || p.Addr != q.Addr || p.Read != q.Read || p.Err != q.Err {
 		return nil
 	}
@@ -355,6 +361,9 @@ func (h *hdFill) busRow(t *hdText, a *anaState, p *Packet, i int) touchui.BusRow
 		if l, ok := analysis.LayerByID(h.s.decLayer); ok {
 			r.Meaning = [2]string{l.Name, p.Note}
 		}
+	}
+	if !p.Complete && r.Meaning[1] == "" {
+		r.Meaning[1] = "cut by the record's end"
 	}
 	if a.res.Proto == hdI2C && p.Err == analysis.FaultNAK && p.HasAddr {
 		n = len(b)

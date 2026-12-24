@@ -359,3 +359,28 @@ func TestParamsFromDecodePWM(t *testing.T) {
 		}
 	}
 }
+
+// modeSource is a source that says how it streams.
+type modeSource struct{ *fakeSource }
+
+// TRLC-LINKS: REQ-DSO-018
+func (modeSource) DecodedStreamMode() string { return "gap-free, the FPGA's decoded events" }
+
+// A stream that lost units says so where it said gap-free, and goes on.
+// TRLC-LINKS: REQ-DSO-018
+func TestStreamThatLostUnitsIsNotGapFree(t *testing.T) {
+	c := New(modeSource{&fakeSource{}}, func(string, ...any) {})
+	defer c.End()
+	if err := c.Start(engine.SerialParams{Proto: engine.SerUART}, engine.StreamManual, 0, "UART"); err != nil {
+		t.Fatal(err)
+	}
+	if v := c.Snapshot(); v.State != Streaming || !strings.HasPrefix(v.Mode, "gap-free") {
+		t.Fatalf("a stream that lost nothing: %v %q", v.State, v.Mode)
+	}
+	c.mu.Lock()
+	c.t.Lost = 3
+	c.mu.Unlock()
+	if v := c.Snapshot(); v.State != Streaming || v.Lost != 3 || v.Mode != "with gaps, the FPGA's decoded events" {
+		t.Fatalf("a stream that lost 3: %v lost %d %q", v.State, v.Lost, v.Mode)
+	}
+}

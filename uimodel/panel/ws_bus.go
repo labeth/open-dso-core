@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -113,6 +115,7 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 	}
 	before := a.busKey
 	a.resOK, a.busKey, a.busG = a.res.OK, a.key, a.g
+	a.busClip = clippedLines(s, f)
 	c.noteSPIEye(s, f)
 	touch := c.hd.Load() != nil
 	stale := staleFrame(s, f) // its rows stay as its picture does, until one of the settings now is shown
@@ -216,12 +219,11 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsv
 		return m.marks, m.gen
 	}
 	var marks []wsview.PacketMark
-	num, whole := 0, slices.ContainsFunc(live, func(q Packet) bool { return q.Complete })
+	at := listedAt(a.list.Rows(), live)
 	for i, q := range live {
-		n := 0
-		if q.Complete || !whole { // the list has the whole ones, or with none the pieces
-			num++
-			n = num
+		n := i + 1 // with no whole one the list has the pieces
+		if at != nil {
+			n = at[i] + 1
 		}
 		marks = append(marks, wsview.PacketMark{
 			Num: n, Bad: slices.Contains(q.ByteErr, true),
@@ -231,6 +233,43 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsv
 	}
 	a.marks = busMarks{live: first, n: len(live), sel: liveSel, toks: key, marks: marks, gen: marksGen.Add(1), have: true}
 	return marks, a.marks.gen
+}
+
+// listedAt is the row each of a capture's packets is listed at (-1: none), nil
+// for an empty list. The rows hold still while captures move on: the capture's
+// first complete packet is the first one listed, and so on, those past the last
+// numbered on; a cut one is listed only of the capture the rows are of.
+// TRLC-LINKS: REQ-DSO-214
+func listedAt(rows, live []Packet) []int {
+	if len(rows) == 0 {
+		return nil
+	}
+	at := make([]int, len(live))
+	next := 0
+	for i := range live {
+		if !live[i].Complete {
+			at[i] = sameCut(rows, &live[i])
+			continue
+		}
+		for next < len(rows) && !rows[next].Complete {
+			next++
+		}
+		at[i] = next
+		next++
+	}
+	return at
+}
+
+// sameCut is the packet of ps, which are in time order, that is the cut packet
+// p, -1 none.
+// TRLC-LINKS: REQ-DSO-214
+func sameCut(ps []Packet, p *Packet) int {
+	for i := sort.Search(len(ps), func(i int) bool { return ps[i].I0 >= p.I0 }); i < len(ps) && ps[i].I0 == p.I0; i++ {
+		if !ps[i].Complete && slices.Equal(ps[i].Bytes, p.Bytes) {
+			return i
+		}
+	}
+	return -1
 }
 
 // selectedLive is the selected packet's index among the frame's packets
@@ -320,8 +359,35 @@ func tokByte(t string, b byte, bad bool) bool {
 	return len(t) == 2 && (t[0] == '?' || t[0] == d[b>>4]) && (t[1] == '?' || t[1] == d[b&15])
 }
 
-// busRows are the listed packets: the complete ones, or the fragments when
-// nothing on the record is complete (a packet longer than the screen).
+// clippedLines are the lines the bus is read on that stand at the converter's
+// end in f ("CH1", "CH1 and CH2", "" none): what is read there may be wrong.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-214
+func clippedLines(s *sv, f *sample.Frame) string {
+	lines := []int{s.decChA, s.decChB}
+	if !busTwoLines(s.decProto) {
+		lines = lines[:1]
+	}
+	said := ""
+	for _, ch := range lines {
+		if ch < 0 || ch >= len(f.Traces) {
+			continue
+		}
+		if low, high := measure.TraceClips(&f.Traces[ch], framecalc.Valid(f)); low || high {
+			said = join(said, choose(said == "", "", " and "), "CH", itoa(ch+1))
+		}
+	}
+	return said
+}
+
+// busTwoLines reports a protocol that is read on two lines.
+// TRLC-LINKS: REQ-DSO-214
+func busTwoLines(proto int) bool {
+	return framecalc.TwoLine(proto) || proto == framecalc.ProtoI2C || proto == framecalc.ProtoSPI
+}
+
+// busRows are the listed packets, those the record cuts among them, or only
+// the fragments (partial) when nothing on the record is complete (a packet
+// longer than the screen).
 // TRLC-LINKS: REQ-DSO-214
 func busRows(a *anaState) (rows []Packet, partial bool) {
 	if r := a.list.Rows(); len(r) > 0 {
@@ -452,7 +518,7 @@ func (c *Controller) busToTrigger(s *sv) {
 		_ = c.setZoomOff(0) // cannot fail
 	}
 	c.amu.Lock()
-	c.ana.list.Select(0)
+	c.ana.list.SelectFirst()
 	c.amu.Unlock()
 }
 

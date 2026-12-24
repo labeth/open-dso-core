@@ -2747,10 +2747,10 @@ requirements:
   text: The instrument shall issue no bus detection when the BUS workspace is entered, whether decoding is on or
     off, offer in BUS an explicit Auto-detect action that warns before it runs that it may change the timebase,
     beside a manual route to the protocol, channel roles, rate and framing, restore the timebase and name the manual
-    route when a detection finds no bus, keep BUS's dedicated AUTO (REQ-DSO-223), list complete packets with their
+    route when a detection finds no bus, keep BUS's dedicated AUTO (REQ-DSO-223), list the packets with their
     bytes as hex and as a separate left-aligned string column in fixed columns that hold still while the same
-    messages repeat, default the decode strip to hex, let the user select packets and pick bytes to trigger on, mark
-    every packet that holds an error of the decode (a check, a framing or parity error, a missing acknowledge or
+    messages repeat, mark in that list a packet that the record cuts and every packet read on a clipped trace,
+    default the decode strip to hex, let the user select packets and pick bytes to trigger on, mark every packet that holds an error of the decode (a check, a framing or parity error, a missing acknowledge or
     answer), and offer the packets, an eye diagram, a decoded stream and the picture of the bus when F2 is pressed
     again.
   status: approved
@@ -2765,8 +2765,8 @@ requirements:
   - FU-DSO-WEBCLIENT
   verificationMethods:
   - test
-  verificationCriteria: Unit tests of packet grouping and list stability; panel and browser tests enter BUS with
-    decoding off and on and see no detection request and the timebase unchanged, see the Auto-detect warning before
+  verificationCriteria: Unit tests of packet grouping and list stability, with packets cut at the record's ends; panel
+    and browser tests enter BUS with decoding off and on and see no detection request and the timebase unchanged, see the Auto-detect warning before
     its search, and see a failed search restore the timebase and name the manual route; on the device, the FPGA UART,
     SPI and I2C sources decoded after Auto-detect and after manual setup.
   notes: Design in ADR-GUI-CML-DL-DESIGN. The search reads a decimated record first and keeps a bus whose
@@ -3160,8 +3160,8 @@ requirements:
     another workspace, and that with no bus the view says so and the Adjust push detects one; an LCD golden of the
     view. On the device, the view cycle on the FPGA UART source with its timings, and every bench bus streamed with
     each stop.
-  notes: Adjust picks the stop (a decode error, the Stream value, Run/Stop by hand) and a running stream starts
-    again with it; Run/Stop stops and restarts the stream; the Adjust push turns Adjust to scrolling the transcript;
+  notes: Adjust picks the stop (Run/Stop by hand, the default, the Stream value, a decode error) and a running
+    stream starts again with it; Run/Stop stops and restarts the stream; the Adjust push turns Adjust to scrolling the transcript;
     Zoom shows a stopped stream's list or its record's waveform. A detection or AUTO ends the stream for its sweep
     and the view streams the bus it leaves. The web page's BUS view follows the scope's view.
   sourceRefs:
@@ -5273,8 +5273,9 @@ requirements:
   text: The instrument shall, before replacing an occupied setup slot or reference or starting a master operation,
     show a review naming the slot or reference affected and the consequence, with the focus on Cancel (F1 on the
     LCD) and the labelled Replace or Start (F5 on the LCD) taking effect only on a separate activation after the
-    opening one is released, ignore held and auto-repeated activations, send no write on Cancel, and read a slot's
-    occupancy again before writing when it is unknown.
+    opening one is released, ignore held and auto-repeated activations, send no write on Cancel, read a slot's
+    occupancy again before writing when it is unknown, and take a remote store only for an empty reference, a
+    replacement being an action of its own.
   status: approved
   realizes:
   - CAP-DSO-SETTINGS

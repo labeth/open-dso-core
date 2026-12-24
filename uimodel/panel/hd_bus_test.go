@@ -127,28 +127,27 @@ func (r *hdRig) agrees(name string) {
 }
 
 // counts holds list and summaries against the packets of the decode itself:
-// the whole ones, and the cut ones only when none is whole.
+// the whole ones and those the record cuts, which it counts.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
 func (r *hdRig) counts(name string) {
 	t := r.t
 	t.Helper()
 	s := r.c.snap()
 	res := framecalc.Decode(r.f, decodeParamsOf(s))
-	var whole, cut []Packet
+	var all []Packet
+	whole, cuts := 0, 0
 	if !res.OK { // the decoder does not vouch for what it saw
 		res.Spans = nil
 	}
 	for _, p := range analysis.Packets(res, framecalc.Valid(r.f)) {
-		if p.Complete {
-			whole = append(whole, p)
-		} else {
-			cut = append(cut, p)
-		}
+		whole += b2ic(p.Complete)
+		all = append(all, p)
 	}
-	want, isCut := whole, false
-	if len(whole) == 0 {
-		want, isCut = cut, len(cut) > 0
+	want, isCut := all, whole == 0 && len(all) > 0
+	if whole > 0 { // of a cut one there is something to show
+		want = slices.DeleteFunc(all, func(p Packet) bool { return !p.Complete && len(p.Bytes) == 0 && !p.HasAddr })
 	}
+	cuts = len(want) - whole
 	r.u.ErrorsOnly = false
 	v := r.fill()
 	r.agrees(name)
@@ -167,8 +166,8 @@ func (r *hdRig) counts(name string) {
 		}
 		return
 	}
-	if v.Bus.Total != len(want) || (v.Bus.Cut != "") != isCut {
-		t.Fatalf("%s: %d packets listed (cut %q), the decode has %d whole and %d cut", name, v.Bus.Total, v.Bus.Cut, len(whole), len(cut))
+	if v.Bus.Total != len(want) || (v.Bus.Cut != "") != (cuts > 0) || !isCut && cuts > 0 && v.Bus.Cut != itoa(cuts)+" cut" {
+		t.Fatalf("%s: %d packets listed (cut %q), the decode has %d whole and %d cut", name, v.Bus.Total, v.Bus.Cut, whole, cuts)
 	}
 	if isCut { // the pieces are listed, and none can be chosen
 		return

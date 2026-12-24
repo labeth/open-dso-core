@@ -5,6 +5,7 @@ package render_test
 import (
 	"image"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -355,6 +356,23 @@ func TestTheFootTellsEveryPush(t *testing.T) {
 		}
 		if pushes < 2 || !again {
 			t.Errorf("%s: %d pushes in the foot, the key's next view %v", s.Name, pushes, again)
+		}
+	}
+}
+
+// A packet that the record cuts, or that is read on a clipped trace, says so
+// where the others say OK, in the warning's colour and whole.
+// TRLC-LINKS: REQ-DSO-214
+func TestADoubtfulPacketSaysSo(t *testing.T) {
+	for _, word := range []string{"Cut", "Clipped"} {
+		s := busScene(t)
+		b := *s.HUD.UI.Bus
+		b.Lines = slices.Clone(b.Lines)
+		b.Lines[1].Doubt, b.Lines[1].Sel = word, false
+		s.HUD.UI.Bus = &b
+		runs, _ := shellTexts(s, design.DefaultLook(800))
+		if !slices.ContainsFunc(runs, func(r render.TextRun) bool { return r.S == word && r.C == render.PlainToken("warn") }) {
+			t.Errorf("no %q in the list", word)
 		}
 	}
 }

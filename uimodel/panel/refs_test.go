@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -185,7 +186,13 @@ func TestWebRefActionsAreTheScopes(t *testing.T) {
 	if r := c.RefAction(1, "hide"); !r.OK || c.RefsExport()[1].Show || c.PanelStatus().Refs[1].Show {
 		t.Fatalf("hide B: %+v, export show %v", r, c.RefsExport()[1].Show)
 	}
-	if r := c.RefAction(1, "store"); !r.OK || c.PanelStatus().Refs[1].Gen == tags[1].Gen {
+	if r := c.RefAction(1, "store"); r.OK || !strings.Contains(r.Error, "replace") || c.PanelStatus().Refs[1].Gen != tags[1].Gen {
+		t.Fatalf("a store wrote over a stored reference: %+v, %+v", r, c.PanelStatus().Refs[1])
+	}
+	if r := c.SheetAction("cmp.store_b", ""); r.OK || c.PanelStatus().Refs[1].Gen != tags[1].Gen {
+		t.Fatalf("an action with no name wrote over a stored reference: %+v", r)
+	}
+	if r := c.RefAction(1, "replace"); !r.OK || c.PanelStatus().Refs[1].Gen == tags[1].Gen {
 		t.Fatalf("a second store keeps the first one's name: %+v", c.PanelStatus().Refs[1])
 	}
 	if r := c.RefAction(0, "clear"); r.OK {

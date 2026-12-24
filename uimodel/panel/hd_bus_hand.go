@@ -59,7 +59,7 @@ func (h *HD) packetAt(at image.Point) bool {
 	c.amu.Lock()
 	a := &c.ana
 	rows, partial := busRows(a)
-	n, valid := 0, float64(a.g.valid)
+	valid := float64(a.g.valid)
 	if partial || len(rows) == 0 || valid <= 0 {
 		c.amu.Unlock()
 		return false
@@ -71,13 +71,10 @@ func (h *HD) packetAt(at image.Point) bool {
 		x, px = a.busG.edge()+(x-a.g.edge())*k, px*k
 	}
 	best, num := hdReachPx*px, 0
-	for i := range a.live {
-		p := &a.live[i]
-		if !p.Complete {
+	for i, at := range listedAt(rows, a.live) {
+		p, n := &a.live[i], at+1
+		if n == 0 || n > len(rows) {
 			continue
-		}
-		if n++; n > len(rows) {
-			break
 		}
 		if s.errorsOnly && hdPacketError(p) == "" {
 			continue

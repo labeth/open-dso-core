@@ -29,17 +29,17 @@ vm.createContext(c);
 vm.runInContext(key + code + '\nvar busPk = new PacketList(200); var busLive = [];', c);
 c.dcfg.result = uart([0x48, 0x69]);
 c.busOnDecode();
-assert.equal(c.busPk.rows.length, 1, 'the UART message is listed');
+assert.equal(c.busPk.rows.filter((p) => p.complete).length, 1, 'the UART message is listed');
 c.dcfg.baud = 9600; // another rate: what 115200 Bd read is not this bus's
 c.dcfg.result = { ok: true, proto: 'uart', spans: [{ kind: 'data', i0: 5, i1: 50, val: 0x33 }], bytes: [0x33], text: '' }; // cut by the record's edge
 c.busOnDecode();
 assert.equal(c.busPk.rows.length, 0, 'packets the old settings decoded are listed as the new bus\'s: ' + JSON.stringify(c.busPk.rows.map((r) => r.bytes)));
 c.dcfg.result = uart([0x4f, 0x4b]);
 c.busOnDecode();
-assert.equal(c.busPk.rows.length, 1, 'the new bus lists its own');
+assert.equal(c.busPk.rows.filter((p) => p.complete).length, 1, 'the new bus lists its own');
 c.dcfg.result = { ok: true, proto: 'uart', spans: [], bytes: [], text: '' };
 c.busOnDecode();
-assert.equal(c.busPk.rows.length, 1, 'a capture with no whole message keeps the list (same settings)');
+assert.equal(c.busPk.rows.filter((p) => p.complete).length, 1, 'a capture with no whole message keeps the list (same settings)');
 // another timebase: the rows' sample places are another record's
 c.frame.tdiv_s = 200e-6;
 c.dcfg.result = { ok: true, proto: 'uart', spans: [], bytes: [], text: '' };

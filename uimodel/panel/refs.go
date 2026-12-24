@@ -248,7 +248,7 @@ func (c *Controller) RefTags() [2]RefTag {
 	return out
 }
 
-// RefAction stores ("store"), shows ("show"), hides ("hide") or deletes
+// RefAction stores ("store" an empty one, "replace" a stored one), shows ("show"), hides ("hide") or deletes
 // ("clear") reference slot 0 (A) or 1 (B) for a web page, as the phone's
 // COMPARE rows do: the LCD, the page and the phone show the same REF A/B.
 // TRLC-LINKS: REQ-DSO-227
@@ -258,12 +258,12 @@ func (c *Controller) RefAction(slot int, op string) SetResult {
 	}
 	n := string(rune('a' + slot))
 	switch op {
-	case "store", actClear:
+	case actStore, actReplace, actClear:
 		return c.SheetAction("cmp.store_"+n, op)
 	case "show", "hide":
 		return c.SheetSet("cmp.show_"+n, b2ic(op == "show"), "")
 	}
-	return SetResult{Error: fmt.Sprintf("no reference action %q: store, show, hide or clear", op)}
+	return SetResult{Error: fmt.Sprintf("no reference action %q: store, replace, show, hide or clear", op)}
 }
 
 // RefView returns a copy-free snapshot of both reference slots for the renderer

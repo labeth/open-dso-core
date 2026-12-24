@@ -231,8 +231,20 @@ function pkMatchAt(p, tokens, i) {
   return true;
 }
 
-// PacketList keeps the rows of the packet table. Only complete packets are
-// listed. When a new capture brings only messages already listed (the same byte
+// pkListed: the table takes a packet that is complete, or cut by the record
+// with something of it to show.
+// TRLC-LINKS: REQ-DSO-214
+function pkListed(p) { return p.complete || p.bytes.length > 0 || p.hasAddr; }
+
+// pkRowKey is a packet's key as a row: what is left of a message that the
+// record cuts is not that message.
+// TRLC-LINKS: REQ-DSO-214
+function pkRowKey(p) { return (p.complete ? "" : "cut ") + pkKey(p); }
+
+// PacketList keeps the rows of the packet table: the packets of a capture,
+// those the record cuts among them (not complete). A cut one is another piece
+// at every capture, so none replaces the rows, and a capture with no complete
+// packet leaves them alone. When a new capture brings only messages already listed (the same byte
 // sequences, in any number, possibly shifted), the rows are NOT replaced, so
 // the table holds still while traffic repeats; their positions follow the new
 // capture. New content replaces the rows. Rows keep an id while their content
@@ -250,7 +262,7 @@ class PacketList {
     const done = (ps || []).filter((p) => p.complete);
     const have = new Map();
     for (const r of this.rows) if (!have.has(r.key)) have.set(r.key, r);
-    const keys = done.map(pkKey);
+    const keys = done.map(pkRowKey);
     if (this.rows.length && done.length && keys.every((k) => have.has(k))) {
       // same messages: hold still, refresh the positions of those seen now
       const pools = new Map();
@@ -267,15 +279,15 @@ class PacketList {
       for (const r of this.rows) r.present = false;
       return false;
     }
-    this.replace(done, keys);
+    this.replace(ps);
     return true;
   }
 
   // replace makes the rows these packets, in their order. A row keeps the id
   // of a listed row with its content; no two rows share one.
   // TRLC-LINKS: REQ-DSO-214
-  replace(done, keys) {
-    const ids = new Map();
+  replace(ps) {
+    const done = ps.filter(pkListed), keys = done.map(pkRowKey), ids = new Map();
     for (const r of this.rows) { if (!ids.has(r.key)) ids.set(r.key, []); ids.get(r.key).push(r.id); }
     this.rows = done.slice(0, this.max).map((p, i) => {
       const old = ids.get(keys[i]);
@@ -284,15 +296,15 @@ class PacketList {
     this.version++;
   }
 
-  // relist makes the rows the complete packets of one held capture in time
+  // relist makes the rows the packets of one held capture in time
   // order: rows that held still while traffic repeated carry places of several
   // captures. It returns true when the rows changed.
   // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
   relist(ps) {
-    const done = (ps || []).filter((p) => p.complete).slice(0, this.max);
-    if (!done.length) return false;
-    if (done.length === this.rows.length && done.every((p, i) => pkKey(p) === this.rows[i].key && p.i0 === this.rows[i].i0 && p.t === this.rows[i].t)) return false;
-    this.replace(done, done.map(pkKey));
+    const done = (ps || []).filter(pkListed).slice(0, this.max);
+    if (!done.some((p) => p.complete)) return false;
+    if (done.length === this.rows.length && done.every((p, i) => pkRowKey(p) === this.rows[i].key && p.i0 === this.rows[i].i0 && p.t === this.rows[i].t)) return false;
+    this.replace(done);
     return true;
   }
 
@@ -319,5 +331,5 @@ class PacketList {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { pkAddrText, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkMatch };
+  module.exports = { pkAddrText, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkRowKey, pkMatch };
 }

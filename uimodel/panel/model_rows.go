@@ -65,6 +65,8 @@ const (
 	labelPackets   = "Packets"
 	labelStream    = "Stream"
 	actClear       = "clear"
+	actStore       = "store"
+	actReplace     = "replace"
 )
 
 // Modbus RTU's framings (decParity; "" the bus's default).
@@ -1407,7 +1409,8 @@ func cmpRows() []*row {
 			help: "Store the screen as reference " + n + " and show it (COMPARE: the REF " + n + " row push), or delete it.",
 			acts: func(s *sv) []act {
 				return []act{
-					{id: "store", t: "Store now", undo: undoStore + n, run: func(c *Controller) error { return c.storeRefAct(i) }},
+					// a stored one is replaced by its own action, never by a store that knew nothing of it
+					{id: choose(s.refHas[i], actReplace, actStore), t: choose(s.refHas[i], "Replace", "Store now"), undo: undoStore + n, run: func(c *Controller) error { return c.storeRefAct(i) }},
 					{id: actClear, t: labelClear, dim: !s.refHas[i], undo: undoClear + n, run: func(c *Controller) error { return c.clearRefUndo(i) }},
 				}
 			},
@@ -1976,8 +1979,8 @@ func streamRows() []*row {
 	}
 	streamTrig := &row{
 		id: "bus.stream_trigger", label: "Stream stops", kind: wsview.Enum,
-		help: "What ends a stream: a decode error, a value, or Run/Stop by hand.", rel: isAuto, why: whyDecodeOn,
-		opts: staticOpts([]opt{{0, "On error"}, {1, "On value"}, {2, "By hand"}}),
+		help: "What ends a stream: Run/Stop by hand (errors are counted and the stream goes on), a value, or a decode error.", rel: isAuto, why: whyDecodeOn,
+		opts: staticOpts([]opt{{0, "By hand"}, {1, "On value"}, {2, "On error"}}),
 		get:  func(s *sv) int { return s.decTrig },
 		set: func(c *Controller, v int) error {
 			c.mu.Lock()

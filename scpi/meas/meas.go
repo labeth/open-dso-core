@@ -45,6 +45,13 @@ var Params = []Param{
 	{"NDUTY", "%", true, false, func(r *measure.Result) float64 { return 100 - r.Duty }},
 }
 
+// boundID names the parameters as measure.Result.BoundOf does, those a clipped
+// record may not tell.
+var boundID = map[string]string{
+	"MEAN": "mean", "RMS": "rms", "OVSP": "ovsh", "RPRE": "prsh", "PWID": "pwid", "NWID": "nwid",
+	"RISE": "rise", "FALL": "fall", "DUTY": "duty", "NDUTY": "duty",
+}
+
 var byName = func() map[string]*Param {
 	m := map[string]*Param{}
 	for i := range Params {
@@ -61,7 +68,7 @@ func Lookup(name string) (*Param, bool) {
 }
 
 // Reading is the parameter's value in r, false when the record cannot
-// support it (no measurement, no resolved period, no edge, not finite).
+// support it (no measurement, no resolved period, no edge, clipped, not finite).
 // TRLC-LINKS: REQ-DSO-024
 func (p *Param) Reading(r *measure.Result) (float64, bool) {
 	show := r != nil
@@ -82,6 +89,9 @@ func (p *Param) Reading(r *measure.Result) (float64, bool) {
 	}
 	if !show {
 		return 0, false
+	}
+	if b, _ := r.BoundOf(boundID[p.Name]); b == measure.NoValue {
+		return 0, false // a clipped record does not tell it
 	}
 	v := p.Get(r)
 	if math.IsNaN(v) || math.IsInf(v, 0) {

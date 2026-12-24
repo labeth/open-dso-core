@@ -1077,7 +1077,7 @@ func (h *HD) act(row string, k int) {
 		h.zoomPush()
 	case "bus.auto_detect/detect":
 		h.detect()
-	case "cmp.store_a/store", "cmp.store_b/store":
+	case "cmp.store_a/store", "cmp.store_b/store", "cmp.store_a/replace", "cmp.store_b/replace":
 		i := b2ic(row == "cmp.store_b")
 		c.mu.Lock()
 		used := c.refs[i].has

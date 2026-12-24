@@ -223,8 +223,10 @@ type BusLine struct {
 	Str   string // the same bytes as text ('.' for non-printables)
 	More  bool   // the packet is cut after this line (".." and ">")
 	Bytes int    // byte count (first line only)
-	Match string // the match bytes (amber), or Cut (dim)
-	Cut   string
+	Match string // the match bytes (amber)
+	// Doubt is the packet's status in place of OK: "Cut" by the record's end, or
+	// "Clipped", read on a trace that stands at the converter's end.
+	Doubt string
 	Addr  string // the packet's address or ID ("24 W"; first line only)
 	// Bad: the packet holds an error of any kind, one byte's framing or parity
 	// (Err, with Fault empty) as much as a fault of the whole: its status is

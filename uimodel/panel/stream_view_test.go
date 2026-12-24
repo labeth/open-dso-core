@@ -157,7 +157,7 @@ func testBusStreamViewStartsAndEndsTheStream(t *testing.T) {
 	}
 	// Adjust: what stops it; a stream under way starts again with it
 	turn(c, "adjust", 1)
-	if n, _ := rs.counts(); n != 2 || rs.last().trig != engine.StreamManual || rowText(c, "bus.stream_trigger") != "By hand" {
+	if n, _ := rs.counts(); n != 2 || rs.last().trig != engine.StreamOnError || rowText(c, "bus.stream_trigger") != "On error" {
 		t.Fatalf("Adjust: %d starts, last %+v", n, rs.last())
 	}
 	// Run/Stop stops it (the record to the display), again streams again

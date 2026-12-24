@@ -187,7 +187,11 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 	if g.noSub && b.Caption != "" && len(b.Lines) > 0 { // the count (with none the caption names the bus, as the facts do), in the header row's free middle
 		x0 := cols[2].x + UIWidth(head[2], fSans) + 16
 		ty := textY(fSans, g.paneT+4, shRowH)
-		UITextRight(sf, cols[3].x-12, ty, fitText(shText(b.Caption), cols[3].x-12-x0, fSans), cDim, fSans)
+		col := cDim
+		if b.CapCol == wsview.Warn {
+			col = cWarnText
+		}
+		UITextRight(sf, cols[3].x-12, ty, fitText(shText(b.Caption), cols[3].x-12-x0, fSans), col, fSans)
 	}
 	if b.Empty != "" && len(b.Lines) == 0 {
 		UIText(sf, 12, textY(fSans, y, shRowH), fitText(shText(b.Empty), xr-14, fSans), cDim, fSans)
@@ -204,6 +208,9 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 		if ln.Num > 0 {
 			n = bstr(appendNum2(num[:0], ln.Num))
 			status = "OK"
+			if ln.Doubt != "" {
+				status, stCol = ln.Doubt, cWarnText
+			}
 		}
 		if ln.Num > 0 && (ln.Bad || slices.Contains(ln.Err, true)) { // whatever the rest of it reads
 			status, stCol = "Error", cDangerFg

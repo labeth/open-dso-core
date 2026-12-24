@@ -57,7 +57,7 @@ func fuzzView(rng *rand.Rand) wsview.View {
 		for i := rng.Intn(20); i > 0; i-- {
 			ln := wsview.BusLine{
 				Num: rng.Intn(5) - 1, Sel: pick(2), Hex: make([]string, rng.Intn(40)), Err: make([]bool, rng.Intn(40)),
-				Str: strings.Repeat("A", rng.Intn(40)), More: pick(2), Bytes: rng.Intn(99), Match: str(), Cut: str(),
+				Str: strings.Repeat("A", rng.Intn(40)), More: pick(2), Bytes: rng.Intn(99), Match: str(), Doubt: str(),
 			}
 			b.Lines = append(b.Lines, ln)
 		}

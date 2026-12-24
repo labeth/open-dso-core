@@ -50,6 +50,12 @@ func TestReadings(t *testing.T) {
 	if fr.Legacy(r) != "1.000000E+06Hz" || pk.Legacy(nil) != NoReading {
 		t.Fatal(fr.Legacy(r))
 	}
+	r.Duty, r.PosWidthS = 48, 1e-6
+	du, _ := Lookup("DUTY")
+	wd, _ := Lookup("PWID")
+	if c := r.WithClip(true, false); du.Legacy(r) == NoReading || du.Legacy(c) != NoReading || wd.Legacy(c) != NoReading || fr.Legacy(c) == NoReading {
+		t.Fatal(du.Legacy(c), wd.Legacy(c), fr.Legacy(c))
+	}
 	if len(Params) != 18 {
 		t.Fatal(len(Params))
 	}

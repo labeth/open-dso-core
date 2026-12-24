@@ -26,7 +26,7 @@ func adjustJobs(s *sv) (first, second string) {
 		case s.ui.busEye:
 			return "threshold", "sample point"
 		case s.ui.busStream && streamOn(s):
-			return "stops " + [3]string{"on error", "on value", "by hand"}[mod3(s.decTrig)], "transcript"
+			return "stops " + [3]string{"by hand", "on value", "on error"}[mod3(s.decTrig)], "transcript"
 		}
 	case wsview.Spectrum:
 		if s.viewMode == viewFFT || s.viewMode == viewSpectrogram {

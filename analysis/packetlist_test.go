@@ -289,3 +289,44 @@ func TestPacketListGrowsBelow(t *testing.T) {
 		}
 	}
 }
+
+// The packets the record cuts stand in the list at its ends, not complete.
+// Another piece at the next capture replaces nothing, the selection opens on a
+// complete packet, and a stopped capture is listed as it is.
+// TRLC-LINKS: REQ-DSO-214
+func TestPacketListShowsCutPackets(t *testing.T) {
+	pk := func(i0 int, whole bool, b ...byte) Packet {
+		return Packet{I0: i0, I1: i0 + 9, Bytes: b, ByteErr: make([]bool, len(b)), Complete: whole}
+	}
+	said := func(l *PacketList) string {
+		s := ""
+		for _, p := range l.Rows() {
+			s += fmt.Sprintf("%v%X ", p.Complete, p.Bytes)
+		}
+		return s
+	}
+	var l PacketList
+	const first = "false0908 true0102 true0102 false01 "
+	l.Update([]Packet{pk(0, false, 9, 8), pk(20, true, 1, 2), pk(40, true, 1, 2), pk(60, false, 1)})
+	if said(&l) != first || l.Selected() != 1 {
+		t.Fatalf("listed %q, selected %d", said(&l), l.Selected())
+	}
+	next := []Packet{pk(3, false, 7), pk(25, true, 1, 2), pk(45, true, 1, 2)}
+	if l.Update(next) || said(&l) != first {
+		t.Fatalf("a piece replaced the rows: %q", said(&l))
+	}
+	l.Select(2)
+	if at := l.SelectedIn(next); at != 2 {
+		t.Fatalf("the second message is found at %d", at)
+	}
+	l.Select(3)
+	if at := l.SelectedIn(next); at != -1 {
+		t.Fatalf("a piece the capture does not hold is found at %d", at)
+	}
+	if l.Update([]Packet{pk(3, false, 7)}) || said(&l) != first {
+		t.Fatalf("a capture of pieces changed the list: %q", said(&l))
+	}
+	if !l.Replace(next) || said(&l) != "false07 true0102 true0102 " || l.Replace(next) {
+		t.Fatalf("stopped: %q", said(&l))
+	}
+}

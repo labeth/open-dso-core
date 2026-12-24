@@ -14,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel"
@@ -651,7 +652,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	toks := matchTokens(s)
 	hits := a.matchHits(rows, toks)
 	marks, marksGen := a.packetMarks(live, liveSel, toks)
-	g, reads := a.g, a.busReads
+	g, reads, clip := a.g, a.busReads, a.busClip
 	c.amu.Unlock()
 	if !dec {
 		busOffPane(s, p)
@@ -670,7 +671,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		p.Caption, p.CapCol, p.Error = res.Error, wsview.Stop, res.Error
 		p.Hint = decodeRateHint(s.tdivs, res.Error, s.st.TdivS, s.st.SerialMode != 0, s.st.SerialMatches)
 	default:
-		p.Caption, p.CapCol = packetCaption(name, rows, live, partial), wsview.Text
+		p.Caption, p.CapCol = join(name, "  -  ", packetCount(rows)), wsview.Text
 	}
 	if u.busDetecting { // Auto again, on the bus decoded meanwhile
 		p.Caption, p.CapCol = "AUTO: detecting the bus on CH1 and CH2...", wsview.Amber
@@ -765,6 +766,9 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		bl := busLineOf(&mem, lines[r], rows[lines[r].pi], sel, layered, toks, res.Proto)
 		if bl.Num > 0 {
 			bl.Start = packetStart(rowStart(rows, live, lines[r].pi, partial), g)
+			if clip != "" && bl.Doubt == "" {
+				bl.Doubt = measure.WhyClipped
+			}
 		}
 		p.Lines = append(p.Lines, bl)
 	}
@@ -772,7 +776,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	if len(rows) > 0 && sel >= 0 {
 		start = packetStart(rowStart(rows, live, sel, partial), g)
 	}
-	c.busWords(s, p, busSaid{rows: rows, sel: sel, partial: partial, proto: res.Proto, start: start, reads: reads})
+	c.busWords(s, p, busSaid{rows: rows, sel: sel, partial: partial, proto: res.Proto, start: start, reads: reads, clip: clip})
 	p.Up, p.Dn = top > 0, top+8 < nLines
 	// the strip: the selected packet boxed (found by its message), matches ticked
 	p.Marks, p.MarksGen = marks, marksGen
@@ -809,8 +813,8 @@ func busMatchText(s *sv, toks []string, hits int) string {
 
 // listedPackets counts the packets the list shows and gives their text, as
 // the decoder formats them in the capture on screen: the sheet and the list
-// say the same. The list takes the whole packets, or the cut ones where there
-// are no others: a record that begins inside a byte decodes the rest of it as
+// say the same. The bytes and the text are the whole packets', or the cut ones'
+// where there are no others: a record that begins inside a byte decodes the rest of it as
 // a byte of its own ("E0" before "48 69 20..."), which is none of the bus's.
 // deep: the record is longer than the screen.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
@@ -842,6 +846,9 @@ func listedPackets(res decode.Result, rows, live []Packet, deep bool) (count, te
 			words = append(words, hex2(v))
 		}
 	}
+	if whole && n < len(rows) {
+		return join(packetCount(rows), ", ", itoa(bytes), " ", plural(bytes, "byte"), " in the whole ", choose(n == 1, "one", "ones")), strings.Join(words, " ")
+	}
 	return join(itoa(n), " ", plural(n, "packet"), choose(whole || n == 0, "", " cut by the record's edges"), ", ", itoa(bytes), " ", plural(bytes, "byte"), choose(deep, " in the record", " on screen")),
 		strings.Join(words, " ")
 }
@@ -854,18 +861,27 @@ func rowStart(rows, live []Packet, i int, partial bool) int {
 	if partial {
 		return rows[i].I0
 	}
+	if !rows[i].Complete {
+		if k := sameCut(live, &rows[i]); k >= 0 {
+			return live[k].I0
+		}
+		return -1
+	}
 	n := 0
+	for k := range i {
+		n += b2ic(rows[k].Complete)
+	}
 	for k := range live {
 		if !live[k].Complete {
 			continue
 		}
-		if n == i {
+		if n == 0 {
 			if slices.Equal(live[k].Bytes, rows[i].Bytes) {
 				return live[k].I0
 			}
 			return -1
 		}
-		n++
+		n--
 	}
 	return -1
 }
@@ -890,6 +906,7 @@ type busSaid struct {
 	sel          int
 	partial      bool // the rows are cut by the record's edges
 	proto, start string
+	clip         string // the lines that are clipped ("CH1"), "" none
 	reads        string // the records its pictures are read from, "" the live view
 }
 
@@ -903,8 +920,11 @@ func (c *Controller) busWords(s *sv, p *wsview.BusPane, b busSaid) {
 	if b.start != "" {
 		p.Facts = append(p.Facts, wsview.Fact{Name: "Start", Value: b.start, Col: wsview.Amber})
 	}
-	if n := len(b.rows); n > 0 && plain && p.Error == "" { // the bus is named in the facts
-		p.Caption = join(itoa(n), " ", plural(n, "packet"), choose(b.partial, ", cut", ""))
+	if len(b.rows) > 0 && plain && p.Error == "" { // the bus is named in the facts
+		p.Caption = packetCount(b.rows)
+		if b.clip != "" {
+			p.Caption, p.CapCol = join(p.Caption, ", ", b.clip, " clipped"), wsview.Warn
+		}
 	}
 	switch {
 	case b.reads == "" || !plain:
@@ -924,7 +944,7 @@ func busFacts(s *sv, rows []Packet, sel int, proto string) []wsview.Fact {
 		name = join(name, " · ", l.Name)
 	}
 	line := join("CH", itoa(s.decChA+1))
-	if framecalc.TwoLine(s.decProto) || s.decProto == framecalc.ProtoI2C || s.decProto == framecalc.ProtoSPI {
+	if busTwoLines(s.decProto) {
 		line = join(line, " · CH", itoa(s.decChB+1))
 	}
 	out := append(make([]wsview.Fact, 0, 5), wsview.Fact{Name: name, Value: line}) // and the start (busPane)
@@ -976,23 +996,22 @@ func busOffPane(s *sv, p *wsview.BusPane) {
 	p.Tool = append(toolLine(s, wsview.Seg{Key: ctlAdjustPush, Job: choose(failed, "try again", "detect the bus")}), wsview.Seg{Key: "S/DIV push", Job: jobZoom})
 }
 
-// packetCaption is the BUS caption over the packet list: the bus's name,
-// the packets and those the record's edges cut.
+// packetCount is how many packets are listed, and how many of them the record
+// cuts.
 // TRLC-LINKS: REQ-DSO-214
-func packetCaption(name string, rows, live []Packet, partial bool) string {
+func packetCount(rows []Packet) string {
 	cutN := 0
-	for i := range live {
-		if !live[i].Complete {
-			cutN++
-		}
+	for i := range rows {
+		cutN += b2ic(!rows[i].Complete)
 	}
-	caption := join(name, "  -  ", itoa(len(rows)), " ", plural(len(rows), "packet"))
-	if partial {
-		caption = join(caption, " cut by the record edges")
-	} else if cutN > 0 {
-		caption = join(caption, ", ", itoa(cutN), " cut at the edges")
+	n := join(itoa(len(rows)), " ", plural(len(rows), "packet"))
+	switch cutN {
+	case 0:
+		return n
+	case len(rows):
+		return join(n, ", cut")
 	}
-	return caption
+	return join(n, ", ", itoa(cutN), " cut")
 }
 
 // busListLine is one line of the BUS packet list: packet pi's bytes from..to
@@ -1027,8 +1046,9 @@ func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool,
 		}
 		if len(toks) > 0 && tokMatch(toks, q) {
 			bl.Match = cut(matchWords(toks), 24)
-		} else if !q.Complete {
-			bl.Cut = "cut at the record edge"
+		}
+		if !q.Complete {
+			bl.Doubt = "Cut"
 		}
 	}
 	if ln.note {
@@ -1075,7 +1095,7 @@ func (c *Controller) streamPane(s *sv) *wsview.BusPane {
 // The controls named under a stream's state.
 const (
 	streamStopLine   = "Run/Stop: stop - the record goes on screen"
-	streamAdjustLine = "Adjust: what stops it (an error, the Stream value, by hand); pushed: scroll the transcript"
+	streamAdjustLine = "Adjust: what stops it (by hand, the Stream value, an error); pushed: scroll the transcript"
 )
 
 // streamPaneText is the Stream view's texts.

@@ -231,11 +231,11 @@ func TestSheetSummaryCountsTheListsBytes(t *testing.T) {
 		t.Fatalf("%d bytes decoded: the record holds no cut byte", n)
 	}
 	rows, _ := busRows(&c.ana)
-	if len(rows) != 2 || len(rows[0].Bytes) != 8 || len(rows[1].Bytes) != 8 {
+	if len(rows) != 3 || rows[0].Complete || len(rows[1].Bytes) != 8 || len(rows[2].Bytes) != 8 {
 		t.Fatalf("list %+v", rows)
 	}
 	count, text := listedPackets(c.ana.res, rows, c.ana.live, false)
-	if count != "2 packets, 16 bytes on screen" || text != "48 69 20 55 AA 0F F0 0A 48 69 20 55 AA 0F F0 0A" {
+	if count != "3 packets, 1 cut, 16 bytes in the whole ones" || text != "48 69 20 55 AA 0F F0 0A 48 69 20 55 AA 0F F0 0A" {
 		t.Errorf("summary %q, %q", count, text)
 	}
 }

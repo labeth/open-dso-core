@@ -49,9 +49,13 @@ func TestPacketListLeavesWhatIsNoLongerCaptured(t *testing.T) {
 		eng.stats.CaptureGen, eng.stats.TdivS = gen, tdiv
 		eng.statMu.Unlock()
 	}
-	check := func(step string, want int) {
+	check := func(step string, want, cuts int) {
 		t.Helper()
-		if n, sheet := listCounts(c); n != want || sheet != join(itoa(want), " ", plural(want, "packet"), ", ", itoa(8*want), " bytes on screen") {
+		said := join(itoa(want), " ", plural(want, "packet"), ", ", itoa(8*want), " bytes on screen")
+		if cuts > 0 {
+			said = join(itoa(want), " packets, ", itoa(cuts), " cut, ", itoa(8*(want-cuts)), " bytes in the whole ones")
+		}
+		if n, sheet := listCounts(c); n != want || sheet != said {
 			t.Errorf("%s: %d rows, sheet %q, want %d packets", step, n, sheet, want)
 		}
 	}
@@ -70,25 +74,25 @@ func TestPacketListLeavesWhatIsNoLongerCaptured(t *testing.T) {
 	for seq := uint64(2); seq < 5; seq++ {
 		c.OnFrame(deep(seq, 1)) // captured before the change
 	}
-	check("the plot acquiring", 0) // its picture is gone, and the rows with it
+	check("the plot acquiring", 0, 0) // its picture is gone, and the rows with it
 	if p := c.busPane(c.snap()); len(p.Lines) != 0 || len(p.Marks) != 0 || p.Empty != busAcquiring || strings.Contains(p.Caption, "packet") {
 		t.Errorf("the plot acquiring: %d lines, %d marks, %q, caption %q", len(p.Lines), len(p.Marks), p.Empty, p.Caption)
 	}
 	c.OnFrame(genFrame(5, 2, 50e-6))
-	check("50 us/div", 1)
+	check("50 us/div", 1, 0)
 
 	eng.SetRunning(false)
 	c.OnFrame(deep(6, 2)) // the stopped record, read whole
-	check("stopped", many)
+	check("stopped", many, 2)
 	eng.SetRunning(true)
 	set(3, 50e-6)
 	c.OnFrame(deep(7, 2)) // still shown as the run starts
 	c.OnFrame(genFrame(8, 3, 50e-6))
-	check("running again", 1)
+	check("running again", 1, 0)
 
 	c.OnFrame(deep(9, 3)) // a lease's record at the same settings
 	c.OnFrame(genFrame(10, 3, 50e-6))
-	check("a lease ended", 1)
+	check("a lease ended", 1, 0)
 }
 
 // Nothing that starts over with the settings takes a capture of the ones

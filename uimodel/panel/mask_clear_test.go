@@ -399,7 +399,7 @@ func TestDefaultSetupRestoresPowerOnSettings(t *testing.T) {
 	c.DefaultSetup()
 	for id, want := range map[string]string{
 		"acq.averages": "16", "acq.eres": "1", "cmp.master_depth": "64", "meas.freq": "Off",
-		"meas.pkpk": "Off", "view.fft_source": "CH1", "bus.stream_trigger": "On error", "bus.stream_value": "0x00", "time.roll": "Chunked",
+		"meas.pkpk": "Off", "view.fft_source": "CH1", "bus.stream_trigger": "By hand", "bus.stream_value": "0x00", "time.roll": "Chunked",
 	} {
 		if got := rowText(c, id); got != want {
 			t.Errorf("%s after default setup: %q, want %q", id, got, want)

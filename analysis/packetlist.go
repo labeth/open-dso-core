@@ -11,8 +11,8 @@ import (
 // timestamps makes a new message every capture).
 const maxKnown = 4096
 
-// PacketList is the BUS workspace's packet list: the complete packets of a
-// capture, held still while the same messages repeat (REQ-DSO-214). A running
+// PacketList is the BUS workspace's packet list: the packets of a capture,
+// held still while the same messages repeat (REQ-DSO-214). A running
 // scope captures 20 times a second, and each capture holds the messages at
 // other times, one more or one fewer of them, or another part of a repeating
 // cycle; replacing the rows every time would make them jump.
@@ -24,11 +24,17 @@ const maxKnown = 4096
 // more of them only adds rows below, so none jumps: a message sent over and
 // over is listed as often as a capture holds it. The selection follows the message the user selected, by
 // content, through replacements, and returns to it when a later capture lists
-// it again. The zero value is an empty list.
+// it again.
+//
+// The packets the record cuts stand among the rows in their places, as they
+// are not Complete. They are another piece of a message at every capture, so
+// they never replace the rows, and a capture with no complete packet leaves
+// the list alone. The zero value is an empty list.
 // TRLC-LINKS: REQ-DSO-214
 type PacketList struct {
 	rows    []Packet
 	keys    []string            // content key per row
+	whole   []string            // those of the complete packets
 	shown   int                 // distinct messages in the rows
 	known   map[string]struct{} // every message seen since Reset
 	sel     int
@@ -37,8 +43,7 @@ type PacketList struct {
 	selMemo selMemo
 }
 
-// Update offers the packets of a new capture (Packets' result; incomplete
-// packets are left out) and reports whether it replaced the rows: for a
+// Update offers the packets of a new capture (Packets' result) and reports whether it replaced the rows: for a
 // message never seen, or a fuller view of the known ones. A capture without a
 // complete packet leaves the list alone.
 // TRLC-LINKS: REQ-DSO-214
@@ -47,7 +52,7 @@ func (l *PacketList) Update(ps []Packet) (changed bool) {
 	if len(keys) == 0 {
 		return false
 	}
-	grows := len(keys) > len(l.keys) && slices.Equal(keys[:len(l.keys)], l.keys)
+	grows := len(keys) > len(l.whole) && slices.Equal(keys[:len(l.whole)], l.whole)
 	if len(l.rows) > 0 && distinct <= l.shown && !grows {
 		fresh := false
 		for _, k := range keys {
@@ -64,13 +69,13 @@ func (l *PacketList) Update(ps []Packet) (changed bool) {
 	return true
 }
 
-// Replace takes the complete packets of ps as the rows unconditionally, as
+// Replace takes the packets of ps as the rows, none when no packet is complete, unconditionally, as
 // when the scope stops and the list must show the capture on screen; the
 // selection follows its message. It reports whether the rows changed.
 // TRLC-LINKS: REQ-DSO-214
 func (l *PacketList) Replace(ps []Packet) (changed bool) {
 	keys, distinct := completeKeys(ps)
-	if samePackets(l.rows, ps, keys) {
+	if len(keys) == 0 && len(l.rows) == 0 || len(keys) > 0 && samePackets(l.rows, l.keys, ps) {
 		return false
 	}
 	l.set(ps, keys, distinct)
@@ -93,6 +98,16 @@ func (l *PacketList) Renew() { *l = PacketList{sel: l.sel, selKey: l.selKey, has
 // TRLC-LINKS: REQ-DSO-214
 func (l *PacketList) Rows() []Packet { return l.rows }
 
+// SelectFirst selects the first complete packet.
+// TRLC-LINKS: REQ-DSO-214
+func (l *PacketList) SelectFirst() { l.Select(l.firstWhole()) }
+
+// firstWhole is the first complete packet's row, 0 when there is none.
+// TRLC-LINKS: REQ-DSO-214
+func (l *PacketList) firstWhole() int {
+	return max(0, slices.IndexFunc(l.rows, func(p Packet) bool { return p.Complete }))
+}
+
 // Select selects row i, clamped to the rows; the selection then follows that
 // row's message.
 // TRLC-LINKS: REQ-DSO-214
@@ -105,7 +120,7 @@ func (l *PacketList) Select(i int) {
 }
 
 // Selected is the selected row, -1 when the list is empty. A new list
-// selects its first row.
+// selects its first complete packet.
 // TRLC-LINKS: REQ-DSO-214
 func (l *PacketList) Selected() int {
 	if len(l.rows) == 0 {
@@ -115,9 +130,9 @@ func (l *PacketList) Selected() int {
 }
 
 // SelectedIn finds the selected row's message in the packets of a live
-// capture: the complete packet with the same content whose place among the
-// capture's complete packets is nearest the selected row (the list holds
-// still while the capture moves on). It returns its index in ps, -1 when the
+// capture: the packet with the same content, complete or cut as it is, whose
+// place among such packets is nearest the selected row's (the list holds still
+// while the capture moves on). It returns its index in ps, -1 when the
 // capture does not hold the message.
 // TRLC-LINKS: REQ-DSO-214
 func (l *PacketList) SelectedIn(ps []Packet) int {
@@ -136,7 +151,13 @@ func (l *PacketList) SelectedIn(ps []Packet) int {
 	if m := l.selMemo; m.ok && m.ps == first && m.n == len(ps) && m.sel == s && m.want == want {
 		return m.res
 	}
-	best := nearestMessage(ps, want, s)
+	place := 0
+	for i := range s {
+		if l.rows[i].Complete == l.rows[s].Complete {
+			place++
+		}
+	}
+	best := nearestMessage(ps, want, l.rows[s].Complete, place)
 	l.selMemo = selMemo{ps: first, n: len(ps), sel: s, want: want, res: best, ok: true}
 	return best
 }
@@ -150,18 +171,18 @@ type selMemo struct {
 	ok     bool
 }
 
-// nearestMessage is the complete packet of ps with content key want whose
-// place among the complete packets is nearest s, -1 none.
+// nearestMessage is the packet of ps, whole or cut, with row key want whose
+// place among the whole or the cut ones is nearest s, -1 none.
 // TRLC-LINKS: REQ-DSO-214
-func nearestMessage(ps []Packet, want string, s int) int {
+func nearestMessage(ps []Packet, want string, whole bool, s int) int {
 	best, bestD, c := -1, 0, 0
 	var buf [256]byte
 	for i := range ps {
 		p := &ps[i]
-		if !p.Complete {
+		if p.Complete != whole {
 			continue
 		}
-		if string(appendContentKey(buf[:0], p)) == want {
+		if string(appendRowKey(buf[:0], p)) == want {
 			if d := abs(c - s); best < 0 || d < bestD {
 				best, bestD = i, d
 			}
@@ -171,22 +192,29 @@ func nearestMessage(ps []Packet, want string, s int) int {
 	return best
 }
 
-// set installs the complete packets of ps (whose keys are given) as the rows,
+// set installs the packets of ps as the rows (keys: the complete ones'),
 // remembers their messages, and moves the selection onto the followed
 // message (the copy nearest the old place), or keeps its place when the
 // message is not listed.
 // TRLC-LINKS: REQ-DSO-214
 func (l *PacketList) set(ps []Packet, keys []string, distinct int) {
-	rows := make([]Packet, 0, len(keys))
+	cuts := 0
+	rows, rowKeys := make([]Packet, 0, len(keys)+2), make([]string, 0, len(keys)+2)
 	for _, p := range ps {
-		if p.Complete {
+		if len(keys) > 0 && listed(&p) {
+			if p.Complete {
+				rowKeys = append(rowKeys, keys[len(rowKeys)-cuts])
+			} else {
+				rowKeys = append(rowKeys, string(appendRowKey(nil, &p)))
+				cuts++
+			}
 			p.Bytes = append([]byte(nil), p.Bytes...)
 			p.ByteErr = append([]bool(nil), p.ByteErr...)
 			rows = append(rows, p)
 		}
 	}
 	old := l.sel
-	l.rows, l.keys, l.shown = rows, keys, distinct
+	l.rows, l.keys, l.whole, l.shown = rows, rowKeys, keys, distinct
 	if l.known == nil || len(l.known)+len(keys) > maxKnown {
 		l.known = make(map[string]struct{}, len(keys))
 	}
@@ -197,11 +225,12 @@ func (l *PacketList) set(ps []Packet, keys []string, distinct int) {
 		return
 	}
 	if !l.hasSel {
-		l.sel, l.selKey, l.hasSel = 0, keys[0], true
+		l.sel = l.firstWhole()
+		l.selKey, l.hasSel = rowKeys[l.sel], true
 		return
 	}
 	best := -1
-	for i, k := range keys {
+	for i, k := range rowKeys {
 		if k == l.selKey && (best < 0 || abs(i-old) < abs(best-old)) {
 			best = i
 		}
@@ -230,30 +259,45 @@ func completeKeys(ps []Packet) ([]string, int) {
 	return keys, len(seen)
 }
 
-// samePackets reports whether rows equal the complete packets of ps (whose
-// keys are given), positions included.
+// listed reports whether the list takes p: a complete packet, or one the
+// record cuts of which it holds something to show.
 // TRLC-LINKS: REQ-DSO-214
-func samePackets(rows, ps []Packet, keys []string) bool {
-	if len(rows) != len(keys) {
-		return false
-	}
+func listed(p *Packet) bool { return p.Complete || len(p.Bytes) > 0 || p.HasAddr }
+
+// samePackets reports whether rows, with their keys, equal the listed packets
+// of ps, positions included.
+// TRLC-LINKS: REQ-DSO-214
+func samePackets(rows []Packet, keys []string, ps []Packet) bool {
 	i := 0
 	var buf []byte
 	for k := range ps {
 		p := &ps[k]
-		if !p.Complete {
+		if !listed(p) {
 			continue
 		}
-		if rows[i].I0 != p.I0 || rows[i].I1 != p.I1 {
+		if i >= len(rows) || rows[i].I0 != p.I0 || rows[i].I1 != p.I1 {
 			return false
 		}
 		// compared as bytes: no string a row
-		if buf = appendContentKey(buf[:0], &rows[i]); string(buf) != keys[i] {
+		if buf = appendRowKey(buf[:0], p); string(buf) != keys[i] {
 			return false
 		}
 		i++
 	}
-	return true
+	return i == len(rows)
+}
+
+// cutKey opens the row key of a packet the record cuts: what is left of a
+// message is not that message. No content key begins with it.
+const cutKey = 0xFF
+
+// appendRowKey appends p's key as a row: its content, told apart when cut.
+// TRLC-LINKS: REQ-DSO-214
+func appendRowKey(b []byte, p *Packet) []byte {
+	if !p.Complete {
+		b = append(b, cutKey)
+	}
+	return appendContentKey(b, p)
 }
 
 // appendContentKey appends p's contentKey to b: a caller that only compares

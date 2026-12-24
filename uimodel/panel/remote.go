@@ -1155,6 +1155,9 @@ func (c *Controller) runAction(id, action string, remote bool) SetResult {
 	}
 	s := c.snap()
 	acts := r.acts(s)
+	if remote && action == "" && len(acts) > 0 && acts[0].id == actReplace {
+		return SetResult{Row: id, Error: r.label + ` holds a waveform: name the action "replace"`}
+	}
 	var a *act
 	for i := range acts {
 		if action == "" || strings.EqualFold(acts[i].id, action) || strings.EqualFold(acts[i].t, action) {

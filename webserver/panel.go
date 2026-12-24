@@ -130,7 +130,7 @@ func (s *Server) hPanelWorkspace(w http.ResponseWriter, ui UIModel, name string,
 
 // hRefs serves the scope's REF A and REF B (the master is REF A): the web
 // app shows the scope's references, not its own. POST {"slot":"A",
-// "op":"store"} (store, show, hide, clear) changes one on the scope, as the
+// "op":"store"} (store an empty one, replace, show, hide, clear) changes one on the scope, as the
 // phone's COMPARE rows do, and answers with both slots after it.
 // TRLC-LINKS: REQ-DSO-138, REQ-DSO-218, REQ-DSO-227
 func (s *Server) hRefs(w http.ResponseWriter, r *http.Request) {

@@ -2,7 +2,8 @@
 // app_bus.js — the BUS workspace: entering it sends nothing to the scope (with
 // decoding off the packet panel offers the Decoder and an explicit
 // Auto-detect that warns it can change the timebase); the packet table lists
-// complete packets as hex plus a separate string column and holds still while
+// the packets as hex plus a separate string column, marks those that the
+// record cuts or that are read on a clipped trace, and holds still while
 // the same messages repeat; a click zooms onto a packet; BUS again (or the
 // pane's view switch) shows the eye diagram of the decoded line, then the
 // scope's hardware stream of the bus. Classic script; shares app.js globals.
@@ -78,8 +79,8 @@ function busOnDecode() {
   if (typeof visOnDecode === "function") visOnDecode();
 }
 
-// busShownRows is what the packet table lists: the complete packets kept, or,
-// when there are none, the capture's packets cut by the record edges (partial),
+// busShownRows is what the packet table lists: the packets kept, or, when none
+// is complete, the capture's packets cut by the record edges (partial),
 // as the scope's list does - a serial trigger at a fast timebase holds no
 // whole message, and an empty list hid the bytes the strip shows.
 // TRLC-LINKS: REQ-DSO-214
@@ -102,15 +103,16 @@ function busStartText(p) { return Number.isFinite(p.t) ? eng(p.t, "s", 3) : "—
 // TRLC-LINKS: REQ-DSO-214
 function busPreview() { return !frozen && !!st && !!st.running && st.band === "sram"; }
 
-// busNote is the line over the table: what the rows are, and what selecting
-// one does.
-// TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
-function busNote(shown, toks) {
+// busNote is the line over the table: the lines that are clipped (clip), or what
+// the rows are and what selecting one does.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-214, REQ-DSO-316
+function busNote(shown, toks, clip) {
   const mark = toks.length ? " ◆ marks packets holding the trigger pattern." : "";
   if (dcfg.result && !dcfg.result.ok) return "";
+  if (clip) return clip + " clipped: the bytes may be wrong. More V/div or another offset brings the trace into range.";
   if (shown.partial) return !shown.rows.length ? "" :
     "Cut by the record edges: no whole message in this capture. " + (busPreview() ? "Stop lists the packets of the whole record." : "A slower timebase shows them whole.") + mark;
-  if (busSel && busSel.stale) return "The selected packet has no complete match in the held frame: it is marked stale. Unfreeze clears the selection.";
+  if (busSel && busSel.stale) return "The selected packet is not in the held frame: it is marked stale. Unfreeze clears the selection.";
   return (frozen ? "Select a packet to mark it on the plot. Unfreeze clears the selection." : "Select a packet to mark it on the plot: the page holds its frame (no Stop is sent).") + mark;
 }
 
@@ -134,9 +136,10 @@ function busRenderTable() {
   if (strHead.textContent !== (layer || "Text")) strHead.textContent = layer || "Text";
   // TRLC-LINKS: REQ-DSO-214, REQ-DSO-241
   const cell = (p, str) => (layer ? `<td class="str${p.noteErr ? " bad" : ""}" title="${escHTML(p.note || "")}">${escHTML(p.note || "")}</td>` : `<td class="str" title="${escHTML(str)}">${escHTML(str)}</td>`);
-  const sig = busPk.version + "|" + toks.join(" ") + "|" + layer + "|" + (r && !r.ok ? r.error : "") +
+  const clip = busClipped();
+  const sig = busPk.version + "|" + clip + "|" + toks.join(" ") + "|" + layer + "|" + (r && !r.ok ? r.error : "") +
     (shown.partial ? "|" + busPreview() + "|" + shown.rows.map((p) => pkHex(p)).join("/") : "") + (layer ? "|" + shown.rows.map((p) => p.note + (p.noteErr ? "!" : "")).join("/") : "");
-  const tb = $("pkBody"), note = busNote(shown, toks);
+  const tb = $("pkBody"), note = busNote(shown, toks, clip);
   if ($("pkNote").textContent !== note) $("pkNote").textContent = note;
   if (sig === busRenderedV) {
     if (r && r.ok) shown.rows.forEach((p, i) => {
@@ -171,17 +174,27 @@ function busRenderTable() {
     const addr = pkAddrText(r && r.proto, p);
     const hex = pkHex(p), str = pkString(p), hit = toks.length && pkMatch(p, toks);
     if (addr) anyAddr = true;
+    const cut = p.complete === false;
     const sel = busSelId === p.id, stale = sel && busSel && busSel.stale;
-    html += `<tr data-i="${i}" data-id="${p.id}" tabindex="0" aria-selected="${sel}" class="${sel ? "is-sel" : ""}${stale ? " is-stale" : ""}${hit ? " hit" : ""}" title="Select: the page holds this frame and marks the packet on the plot (Enter)">` +
+    html += `<tr data-i="${i}" data-id="${p.id}" tabindex="0" aria-selected="${sel}" class="${sel ? "is-sel" : ""}${cut ? " cut" : ""}${stale ? " is-stale" : ""}${hit ? " hit" : ""}" title="Select: the page holds this frame and marks the packet on the plot (Enter)">` +
       `<td class="n">${pkNum(i)}${hit ? " ◆" : ""}</td><td>${t}</td><td class="addr">${addr}</td>` +
       `<td class="hex${p.err ? " bad" : ""}" title="${escHTML(hex)}">${escHTML(hex) || "(no data bytes)"}</td>` +
-      `${cell(p, str)}<td class="stat${p.err ? " bad" : ""}">${stale ? "Stale" : p.err ? "Error" : "OK"}</td></tr>`;
+      `${cell(p, str)}<td class="stat${p.err ? " bad" : cut || clip ? " doubt" : ""}">${stale ? "Stale" : p.err ? "Error" : cut ? "Cut" : clip ? "Clipped" : "OK"}</td></tr>`;
   });
   if (!shown.rows.length) html = `<tr><td class="e" colspan="6">${busPreview() ? "No packet in the part of the record shown while running. Stop lists the packets of the whole record." : "No packet in this capture. A slower timebase shows more of the bus."}</td></tr>`;
   tb.innerHTML = html;
   busPacketPanel();
   table.classList.toggle("no-addr", !anyAddr);
   if (focusId) { const row = tb.querySelector(`tr[data-id="${focusId}"]`); if (row) row.focus({ preventScroll: true }); }
+}
+
+// busClipped names the lines the bus is read on that stand at the converter's
+// end in this frame ("CH1", "" none), as the scope's list does.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-214
+function busClipped() {
+  const p = dcfg.proto;
+  const lines = p === "i2c" ? [dcfg.scl, dcfg.sda] : p === "spi" || DEC_CLOCKED.includes(p) || DEC_PHYS_TWO[p] ? [dcfg.clk, dcfg.data] : [dcfg.line];
+  return lines.filter((ch) => { const m = frame && frame["m" + ch]; return !!m && (m.clip_low || m.clip_high); }).map((ch) => "CH" + ch).join(" and ");
 }
 
 // pkNum is a packet's number as the table shows it: two digits at least.
@@ -194,7 +207,7 @@ function escHTML(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt
 // busZoom selects a packet: the page holds its frame (Freeze: this page
 // only, no Stop is sent to the scope), the held capture is decoded again and
 // the packet with the same content nearest the row is framed and marked on
-// the plot. A row whose packet has no complete match in the held frame is
+// the plot. A row whose packet is not in the held frame is
 // flagged stale and nothing else is selected in its place.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
 function busZoom(i) {
@@ -208,11 +221,11 @@ function busZoom(i) {
   const at = row.t; // the list is made again from the held frame
   computeDecode();
   const n = frame.c1.length;
-  const cands = busPackets(dcfg.result).filter((p) => p.complete && pkKey(p) === row.key);
+  const cands = busPackets(dcfg.result).filter((p) => pkRowKey(p) === row.key);
   if (!cands.length) {
     busSel = { stale: true, n };
     busRenderedV = -1; busRenderTable();
-    toast("That packet has no complete match in the held frame: the selection is marked stale.", "warn");
+    toast("That packet is not in the held frame: the selection is marked stale.", "warn");
     redraw();
     return;
   }

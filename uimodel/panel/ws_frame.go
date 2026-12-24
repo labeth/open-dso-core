@@ -63,6 +63,7 @@ type anaState struct {
 	rawPointS float64       // the live view's points then, seconds apart
 	rawAt     time.Time     // when the lease began
 	rawWait   time.Duration // how long it stands unproved
+	busClip   string        // the bus's lines that are clipped, "" none (clippedLines)
 	busReads  string        // what BUS reads instead of the live view, "" for the live view
 	featKey   string        // what featS was measured for (busFeatureKey)
 	featS     float64       // the bus's shortest feature in seconds, as its last decode measured it

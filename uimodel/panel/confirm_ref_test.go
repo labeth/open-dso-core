@@ -27,7 +27,7 @@ func TestStoringOverAReferenceIsReviewed(t *testing.T) {
 	open := func() {
 		t.Helper()
 		goRow(t, c, "cmp.store_b")
-		pickKey(t, c, "Store now")
+		pickKey(t, c, "Replace")
 		cf := c.View().Confirm
 		if cf == nil || cf.Title != "REF B" || !strings.Contains(cf.Help, "REF B") || !cf.Keys[0].Sel || cf.Keys[4].Label != "Replace" {
 			t.Fatalf("review %+v", cf)

@@ -248,10 +248,10 @@ func TestRecallAndReferenceUndo(t *testing.T) {
 	}
 	v.eng.set(func(st *instrument.Stats) { st.TrigPosFrac = 0.2 })
 	v.show(toneFrame("other"))
-	for _, step := range []struct{ row, key string }{{"cmp.store_a", "Store now"}, {"cmp.store_a", labelClear}, {"cmp.clear_refs", "Clear A + B"}} {
+	for _, step := range []struct{ row, key string }{{"cmp.store_a", "Replace"}, {"cmp.store_a", labelClear}, {"cmp.clear_refs", "Clear A + B"}} {
 		goRow(t, c, step.row)
 		pickKey(t, c, step.key)
-		if step.key == "Store now" { // reviewed first
+		if step.key == "Replace" { // reviewed first
 			tapKey(c, KeyF5)
 		}
 		if n := c.View().Notice; !strings.Contains(n, "press again to undo") {

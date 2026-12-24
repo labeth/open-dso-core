@@ -192,4 +192,17 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   assert.equal(P.listedUnits({ ok: true, proto: "arinc429", bytes: [1], spans: [{ i0: 100, i1: 108, kind: "addr", text: "310", val: 200 }, { i0: 110, i1: 128, kind: "data", text: "ABCD", val: 0xABCD }] }, 400), 1, "a word is one unit");
   assert.deepEqual([P.unitWord("uart", 1), P.unitWord("uart", 2), P.unitWord("sent", 3), P.unitWord("arinc429", 1)], ["byte", "bytes", "nibbles", "word"]);
 }
+// ---- packets the record cuts stand in the list, told apart, and never replace it ----
+{
+  // TRLC-LINKS: REQ-DSO-214
+  const p = (i0, bytes, complete) => ({ i0, i1: i0 + 9, bytes, byteErr: bytes.map(() => false), addr: -1, hasAddr: false, read: false, complete, err: "" });
+  const L = new P.PacketList();
+  const rows = () => L.rows.map((r) => (r.complete ? "" : "cut ") + P.pkHex(r)).join(", ");
+  L.update([p(0, [9, 8], false), p(20, [1, 2], true), p(40, [1, 2], true), p(60, [1], false)]);
+  assert.equal(rows(), "cut 09 08, 01 02, 01 02, cut 01", "the cut ones are listed at the record's ends");
+  assert.ok(!L.update([p(3, [7], false), p(25, [1, 2], true), p(45, [1, 2], true)]) && rows() === "cut 09 08, 01 02, 01 02, cut 01", "another piece replaces nothing");
+  assert.ok(!L.update([p(3, [7], false)]) && L.rows.length === 4, "a capture of pieces only leaves the list");
+  assert.ok(L.relist([p(3, [7], false), p(25, [1, 2], true)]) && rows() === "cut 07, 01 02", "a held capture is listed as it is");
+}
+
 console.log("ALL PASS");
