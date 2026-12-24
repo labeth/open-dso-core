@@ -231,6 +231,18 @@ func TestHDDetectionSaysWhatItDid(t *testing.T) {
 	if !n.Refusal || n.Line1 != "No bus found" || !strings.HasPrefix(n.Line2, "CH2 is off") {
 		t.Errorf("nothing found: %+v", n)
 	}
+	// Auto setup looks for the bus in this workspace: the same words, with
+	// other settings changed too.
+	r = newHDHand(t)
+	r.key("f2")
+	set(t, r.c, "ch2.on", "Off")
+	busy := true
+	r.h.begin(hdAutoWork, "", false, func() bool { return busy }, func() error { return r.c.setTdivIdx(1) })
+	busy = false
+	r.later(10_000_000)
+	if n = r.v.Notice; !n.Refusal || n.Line1 != "No bus found" || r.done() == 0 {
+		t.Errorf("Auto setup without a bus: %+v, %d steps", n, r.done())
+	}
 }
 
 // Words that said the wrong thing: the middle asked for where the level is

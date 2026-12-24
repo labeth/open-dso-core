@@ -88,6 +88,8 @@ const busOn = async (b) => {
   await signals({});
   const r = await api("/api/sim/bus", b);
   if (!r.ok) throw new Error(`generator bus: ${r.err}`);
+  // Default setup leaves one channel on where a bus has its lines on two
+  for (const c of Object.values(b.lines)) await api("/api/set", { control: "on", ch: Number(c.slice(1)) - 1, value: 1 });
 };
 // waitFor polls fn until it returns a truthy value or ms pass (then the last value)
 // TRLC-LINKS: REQ-DSO-298
@@ -331,7 +333,8 @@ add("compare-master-mask", async () => {
   const p = await auto();
   await webClick("#tab-compare");
   await reveal("masterBtn");
-  const master = await waitFor(async () => { const t = await webText("#masterStat"); return t.trim() && !/averaging/.test(t) ? t : ""; }, 40000);
+  await reveal("mrStart"); // the review of what it replaces
+  const master = await waitFor(async () => { const t = await webText("#masterStat"); return /^Master/.test(t.trim()) ? t : ""; }, 40000);
   if (!master || !/master/i.test(master)) throw new Error(`the master never settled: ${await webText("#masterStat")}`);
   await reveal("zmBuild");
   const mask = await waitFor(async () => { const t = await webText("#zmStats"); return /built|not available|failed/.test(t) ? t : ""; }, 30000);

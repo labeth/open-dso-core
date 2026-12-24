@@ -127,6 +127,7 @@ type hdWork struct {
 	before *hdSettings
 	busy   func() bool
 	narrow bool      // only the mask is its own
+	bus    bool      // it looks for the bus
 	idle   time.Time // when it was first seen to be over
 }
 

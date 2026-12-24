@@ -697,7 +697,8 @@ func (h *HD) begin(name, note string, narrow bool, busy func() bool, run func() 
 			return
 		}
 	}
-	h.work = append(h.work, hdWork{name: name, before: before, busy: busy, narrow: narrow})
+	bus := name == hdBusWork || name == hdAutoWork && h.workspace() == touchui.Bus // Auto setup looks for the bus there
+	h.work = append(h.work, hdWork{name: name, before: before, busy: busy, narrow: narrow, bus: bus})
 	if err == nil {
 		h.say(HDChange, name, note)
 	}
@@ -712,6 +713,9 @@ const (
 	hdMaskRest = 200 * time.Millisecond
 	hdMaskLate = 5 * time.Second
 )
+
+// hdAutoWork is the name of an Auto setup.
+const hdAutoWork = "Auto setup"
 
 // workEnds makes the steps of the work that has ended.
 // TRLC-LINKS: REQ-DSO-407, REQ-DSO-417
@@ -744,7 +748,7 @@ func (h *HD) workEnds() {
 			switch {
 			case w.narrow && failed:
 				h.refuse(w.name, why)
-			case w.name == hdBusWork:
+			case w.bus:
 				h.say(HDRefusal, "No bus found", h.c.hdNoBus())
 			case w.narrow: // stopped, or the new one is equal
 				h.say(HDChange, w.name, "The mask is as it was")
@@ -754,8 +758,12 @@ func (h *HD) workEnds() {
 			continue
 		}
 		h.add(w.name, "", "", false, &hdStep{w.before, now})
-		if w.name == hdBusWork && h.c.hdProto() != framecalc.ProtoOff {
+		switch {
+		case w.bus && h.c.hdProto() != framecalc.ProtoOff:
 			h.say(HDChange, h.c.hdBusFound(), hdAlso(w.before, now))
+			continue
+		case w.bus:
+			h.say(HDRefusal, "No bus found", h.c.hdNoBus())
 			continue
 		}
 		h.say(HDChange, w.name, "Ready, Undo takes it back")
@@ -819,10 +827,10 @@ func (c *Controller) hdNoBus() string {
 func (h *HD) autoSetup() {
 	if auto, _ := h.c.hdSweep(); auto {
 		h.c.runAuto()
-		h.say(HDChange, "Auto setup", "Being stopped")
+		h.say(HDChange, hdAutoWork, "Being stopped")
 		return
 	}
-	h.begin("Auto setup", "Press Run to stop it", false, h.sweeps, func() error { h.c.runAuto(); return nil })
+	h.begin(hdAutoWork, "Press Run to stop it", false, h.sweeps, func() error { h.c.runAuto(); return nil })
 }
 
 // hdNoticeTill and hdSaid tell whether a setter had something to say: the time
