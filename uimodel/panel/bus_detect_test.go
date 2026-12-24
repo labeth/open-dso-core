@@ -14,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/siggen"
 )
 
 // searchLeaseEng records the sample and decode leases a bus search takes.
@@ -132,6 +133,59 @@ func TestBusSearchReadsAShortFullRateRecord(t *testing.T) {
 	}
 	if eng.sampled.Load() || eng.raw.Load() {
 		t.Errorf("a lease outlived the search (sample %v, full rate %v)", eng.sampled.Load(), eng.raw.Load())
+	}
+}
+
+// The short full-rate record can hold a part of a frame that reads as a clean
+// UART of a few bytes (a 500 kbit/s CAN line on 100 us, one record in two):
+// the whole record is read too, and names the bus.
+// TRLC-LINKS: REQ-DSO-214
+func TestBusSearchReadsOnFromAFewUARTBytes(t *testing.T) {
+	line, err := siggen.Parse("can,5e5,3.3,1.65,data=deadbeef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(from, dt float64, n int) *sample.Frame {
+		f := uartFrame([]string{"U"}, 115200, 30e-6, dt, n)
+		c := f.Codes8(0)
+		for i := range c {
+			c[i] = uint8(60 + line.V(from+float64(i)*dt)*36)
+		}
+		return f
+	}
+	cut := record(0, 10e-9, 10000)
+	for from := 0.0; framecalc.Detect(cut, "hex").Proto != protoUART; from += 7e-6 {
+		if from > 1e-3 {
+			t.Fatal("no part of the line reads as a UART: the test shows nothing")
+		}
+		cut = record(from, 10e-9, 10000)
+	}
+	_, base, fe := newC(t)
+	eng := &searchLeaseEng{fakeEng: base}
+	ctl := newCtl(eng, fe, testTdivs, 500e-6, t.Logf)
+	ctl.detectSync = true
+	ctl.SetFrameSource(func(fn func(*sample.Frame)) {
+		tdiv := eng.Snapshot().TdivS
+		var f sample.Frame
+		switch {
+		case eng.raw.Load() && tdiv <= 50e-6:
+			f = *cut
+		case eng.raw.Load():
+			f = *record(0, 10e-9, int(10*tdiv/10e-9))
+		case eng.sampled.Load():
+			f = *record(0, 1e-6, 8192) // 2 samples a bit: no bus
+		default:
+			f = *envelope2(record(0, 10e-9, 100000), 50)
+		}
+		f.Snapshot.TdivS = tdiv
+		fn(&f)
+	})
+	ctl.runDetect()
+	ctl.mu.Lock()
+	proto, notice := ctl.decProto, ctl.ui.notice
+	ctl.mu.Unlock()
+	if proto != framecalc.ProtoCAN {
+		t.Errorf("found %d, notice %q, want CAN", proto, notice)
 	}
 }
 

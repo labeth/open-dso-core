@@ -1555,11 +1555,12 @@ func (c *Controller) findAtFullRate(full, t float64, first *look, auto AutoSourc
 	}
 	// A bus too fast for it is examined at the full rate on a short record
 	// first: its frames are short, and the whole record takes seconds to
-	// read.
+	// read. A UART of a few bytes there may be a part of a longer frame (a
+	// 500 kbit/s CAN line on 100 us, one record in two).
 	var cut *look // a find the short record may have cut a frame of: kept, should the whole record show nothing else
 	if w := c.windowTdiv(); w > 0 && w < t {
 		c.setTdivNearest(w)
-		if l := c.detectWith(false, true, at(w), auto, detectWait); l.found && !usbPDRateManchester(l.res) {
+		if l := c.detectWith(false, true, at(w), auto, detectWait); l.found && !usbPDRateManchester(l.res) && !fewUART(l.res) {
 			return keep(l.res, l.sampleS, w)
 		} else if l.found {
 			cut = &l
