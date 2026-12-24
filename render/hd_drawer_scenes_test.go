@@ -107,7 +107,7 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 			hdStep("Scale", k.Scale, touchui.Vertical),
 			{Kind: touchui.Gauge, Label: "Range used", Value: used},
 			hdStep("Position", k.Position, touchui.Vertical), hdPick("ch1.coupling", "Coupling", 1, "DC", "AC", "GND"),
-			hdPick("ch1.probe", "Probe", 2, "1×", "10×", "100×"), hdTake("ch1.on", "Channel off"), hdMore(2, "Bandwidth, invert"),
+			hdPick("ch1.probe", "Probe", 2, "1×", "10×", "100×"), hdTake("ch1.on", "Channel off"), hdMore(2, "Bandwidth"),
 		}
 	case "ch1/2":
 		return hdCtls{
@@ -202,7 +202,7 @@ func hdRowsOf(v *touchui.View, id string, page int) hdCtls {
 			}
 			l = append(l, hdTile(c))
 		}
-		return append(l, hdMore(2, "Levels, overshoot"))
+		return append(l, hdMore(2, "Levels"))
 	case "setups/1":
 		return hdCtls{
 			hdDo("sys.default", "Default setup"),

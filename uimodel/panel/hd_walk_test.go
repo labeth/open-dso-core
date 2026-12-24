@@ -157,7 +157,7 @@ func hdChanges(a, b *hdSettings) []string {
 	if slices.ContainsFunc(d, is("CursorOf")) {
 		d = slices.DeleteFunc(d, is("CursorOf", "CursorV."))
 	}
-	if slices.ContainsFunc(d, is("Meas: [], ")) {
+	if slices.ContainsFunc(d, is("Meas: [], [{0 1} {0 0}")) { // two at once: no finger does that
 		d = slices.DeleteFunc(d, is("Meas: ", "ShowMeas: false, true"))
 	}
 	return d

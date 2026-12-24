@@ -6,7 +6,6 @@ import (
 	"image"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -1022,14 +1021,6 @@ func (d *HD) pages(w *hdDrawerRow, back, on image.Rectangle, names string) {
 		y = w.y + 20
 	}
 	x, room := on.Min.X+10, w.x1-24-on.Min.X-10
-	for { // the first of what is there tells enough, if all of it has no room
-		n := d.width(hdSans10, names)
-		at := strings.LastIndex(names, ", ")
-		if n-closer(utf8.RuneCountInString(names), n) <= room || at < 0 {
-			break
-		}
-		names = names[:at]
-	}
 	d.text(x, d.middle(hdSans10B, y), room, hdSans10B, w.fg, bstr(s))
 	if names != "" {
 		d.oneLine(x, w.y+43, room, hdSans10, w.dim, names)

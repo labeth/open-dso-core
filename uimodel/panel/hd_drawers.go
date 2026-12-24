@@ -149,11 +149,11 @@ func init() {
 	for ch := range maxChans {
 		n := hdBadges[ch]
 		hdDrawerDefs[hdChanDrawers[ch]] = &hdDrawerDef{
-			title: "Channel " + n, badge: n, colour: hdChanTokens[ch], pages: []string{"Scale, coupling", "Bandwidth, invert"},
+			title: "Channel " + n, badge: n, colour: hdChanTokens[ch], pages: []string{"Scale, coupling", "Bandwidth"},
 		}
 		hdDrawerDefs[hdReadDrawers[ch]] = &hdDrawerDef{
 			title: "Readings", badge: n, colour: hdChanTokens[ch],
-			pages: []string{"Time, amplitude", "Levels, overshoot"},
+			pages: []string{"Time, amplitude", "Levels"},
 		}
 	}
 	for id, d := range hdDrawerDefs {
