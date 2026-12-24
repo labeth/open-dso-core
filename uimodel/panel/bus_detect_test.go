@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"math"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -186,6 +187,49 @@ func TestBusSearchReadsOnFromAFewUARTBytes(t *testing.T) {
 	ctl.mu.Unlock()
 	if proto != framecalc.ProtoCAN {
 		t.Errorf("found %d, notice %q, want CAN", proto, notice)
+	}
+}
+
+// shortRecordHW is a scope whose record holds 200 k samples, at the full rate
+// (2 GSa/s) down to 10us/div only.
+type shortRecordHW struct{ testHW }
+
+// TRLC-LINKS: REQ-DSO-214
+func (shortRecordHW) Record(tdivS float64) (float64, int) {
+	s := max(0.5e-9, 10*tdivS/200e3)
+	return s, int(math.Log2(s / 0.5e-9))
+}
+
+// A decimated record that names CAN by its frames' CRCs, at too few samples a
+// bit to stand, outweighs the few UART bytes a shorter record reads out of a
+// part of a frame: the bus is looked for where a record resolves it.
+// TRLC-LINKS: REQ-DSO-214
+func TestBusSearchKeepsACheckedBusOverAFewUARTBytes(t *testing.T) {
+	_, base, fe := newC(t)
+	eng := &searchLeaseEng{fakeEng: base}
+	ctl := newCtl(eng, fe, testTdivs, 500e-6, t.Logf)
+	ctl.hw = shortRecordHW{}
+	ctl.detectSync = true
+	ctl.SetFrameSource(func(fn func(*sample.Frame)) {
+		f := *uartFrame([]string{"U"}, 115200, 30e-6, 1e-6, 8192)
+		f.Snapshot.TdivS = eng.Snapshot().TdivS
+		fn(&f)
+	})
+	auto := func() (decode.Result, float64, bool) {
+		tdiv := eng.Snapshot().TdivS
+		switch {
+		case tdiv > 1e-3:
+			return decode.Result{}, 0, false
+		case tdiv > 200e-6: // 5 samples a bit
+			return decode.Result{OK: true, Proto: "canfd", SPB: 5, Baud: 500000}, 400e-9, true
+		case tdiv > 50e-6:
+			return decode.Result{OK: true, Proto: "canfd", SPB: 12, Baud: 500000}, 160e-9, true
+		}
+		return decode.Result{OK: true, Proto: protoUART, SPB: 200, Baud: 500000, Bytes: make([]int, 6)}, 10e-9, true
+	}
+	res, _, found, at := ctl.findBus(auto, func() bool { return true })
+	if !found || res.Proto != "canfd" {
+		t.Errorf("found %v %q at %g s/div, want CAN", found, res.Proto, at)
 	}
 }
 

@@ -1202,6 +1202,15 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 	if !found && dec.resolved && !dec.envSeen {
 		dec.envRun, dec.envBusy, dec.envSeen = c.envelopeRuns(true, func(*sample.Frame, bool) bool { return true }, c.now().Add(envWait))
 	}
+	// A bus the record named by its frames' checks, at too few samples a bit to
+	// stand (a 500 kbit/s CAN line at 500us/div), is looked for where a record
+	// resolves it before anything else: a shorter record holds a part of a
+	// frame, which reads as a few bytes of a UART.
+	if !found && dec.found && checkedFind(dec.res) && !c.waitingForTrigger(c.snap()) {
+		if r, s, ok, stepped := c.findResolved(dec, auto, wanted); ok {
+			return r, s, true, stepped
+		}
+	}
 	// A record of the timebase on screen with no edges on either line (an IR
 	// remote's 67 ms frame among its idle, at 500us/div), or one resolving
 	// every edge it holds (a CEC bit of 2.4 ms), is looked for slower first:
