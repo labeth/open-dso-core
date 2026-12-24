@@ -739,8 +739,8 @@ async function readStatus() {
 }
 
 let pollTimer = 0, pollBusy = false, pollKick = false;
-let statusAt = 0; // when a status was last taken
 let statusAsked = 0; // when the status shown was asked for (Date.now)
+let statusPassed = 0; // since when statuses were passed over (pollStatus), 0: none
 let stServed = null; // that status as it came: st takes a control's new value at once
 // TRLC-LINKS: REQ-DSO-023
 async function pollStatus() {
@@ -751,10 +751,12 @@ async function pollStatus() {
   try {
     const got = await readStatus();
     // It may have left the scope before a setting sent meanwhile and would put
-    // the old value back until the next read: read again (at least every 5 s
-    // one is taken, whatever is being dragged).
-    if (seq !== setWrites.seq && st && performance.now() - statusAt < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
-    statusAt = performance.now(); statusAsked = asked;
+    // the old value back until the next read: read again (5 s after the first
+    // one passed over one is taken, whatever is being dragged).
+    const stale = seq !== setWrites.seq && !!st;
+    if (stale && !statusPassed) statusPassed = performance.now();
+    if (stale && performance.now() - statusPassed < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
+    statusAsked = asked; statusPassed = 0;
     stServed = { ...got };
     st = got; capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
   }

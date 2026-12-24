@@ -31,6 +31,8 @@ function sgNew(w, h) {
 function sgPushRow(sg, mags, half, peak, nyq) {
   const { w, h, data } = sg;
   if (!(half > 0) || !(peak > 0)) return;
+  // rows of another span would stand at the wrong frequencies under this one's axis
+  if (nyq && sg.rows && Math.abs(nyq - sg.nyq) > 1e-3 * nyq) sgClear(sg);
   data.copyWithin(w * 4, 0, w * 4 * (h - 1)); // scroll down 1 row
   const floor = sg.floorDb < 0 ? sg.floorDb : -60; // NaN/>=0 → Inf/NaN paint
   const invFloor = 1 / (-floor);
