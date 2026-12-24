@@ -20,9 +20,10 @@ const (
 	fitLooks     = 4   // the captures the swing is read off
 	alikeSwing   = 0.7 // a line of this share of the largest swing is as large
 	evenSpread   = 0.1 // the cycles of a line that repeats are this alike,
-	evenShare    = 0.5 // this share of them or more
-	enoughCycles = 24  // fewer cycles in all the captures tell nothing of that,
-	moreLooks    = 24  // and up to so many captures more look for them
+	evenShare    = 0.7 // this share of them or more
+	enoughCycles = 24  // so many cycles of the line shown are looked for,
+	moreLooks    = 24  // in up to so many captures more
+	fewCycles    = 6   // fewer in all the captures do not tell whether it repeats
 	shortest     = 0.1 // the shortest pulse: this share of the pulses is no longer
 	edgeBand     = 0.2 // an edge goes this share of the swing past the middle
 	retime       = 2.2 // a time this many times off the one read at is read again
@@ -41,13 +42,13 @@ type autoLook struct {
 	cycles, pulses [maxChans][]float64
 }
 
-// looks reads n captures, each a new one, and up to more after them until a line
-// has shown enoughCycles: a capture between two bursts holds none. ok is false
-// when cancelled.
+// looks reads n captures, each a new one, and up to more after them until line
+// show has shown enoughCycles: a capture between two bursts holds none, and the
+// clock beside a data line has them long before it. ok is false when cancelled.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
-func (c *Controller) looks(stop chan struct{}, n, more int, swing *[maxChans]*measure.Result) (ls []autoLook, ok bool) {
-	var cycles [maxChans]int
-	for i, end := 0, time.Now().Add(lookTime); i < n || i < n+more && slices.Max(cycles[:]) < enoughCycles; i++ {
+func (c *Controller) looks(stop chan struct{}, n, more, show int, swing *[maxChans]*measure.Result) (ls []autoLook, ok bool) {
+	cycles := 0
+	for i, end := 0, time.Now().Add(lookTime); i < n || i < n+more && cycles < enoughCycles; i++ {
 		if i >= 2 && time.Now().After(end) {
 			break
 		}
@@ -68,10 +69,14 @@ func (c *Controller) looks(stop chan struct{}, n, more int, swing *[maxChans]*me
 					continue
 				}
 				l.two[ch] = twoLevel(l.m[ch], sig, vpc, offV)
-				if r := swing[ch]; has(r) {
+				if r := swing[ch]; has(r) && l.m[ch].Vpp < restShare*r.Vpp {
+					l.m[ch] = nil // the rest between two bursts: its noise has a frequency
+				} else if has(r) {
 					mid := ((r.Vmax+r.Vmin)/2+offV)/vpc + sample.Mid8
 					l.cycles[ch], l.pulses[ch] = pulsesOf(sig, mid, max(1, edgeBand*r.Vpp/vpc), f.SampleS)
-					cycles[ch] += len(l.cycles[ch])
+					if ch == show {
+						cycles += len(l.cycles[ch])
+					}
 				}
 			}
 			ls = append(ls, l)
@@ -136,9 +141,10 @@ func pulsesOf(sig []uint8, mid, band, sampleS float64) (cycles, pulses []float64
 // periodOf is the period channel ch is shown by, read off ls: the cycles' own
 // where most are alike, and twice the shortest pulse of a line that does not
 // repeat - a data line's bit, whichever bits the captures held; a burst clock
-// gives the same either way. 0 without a cycle.
+// gives the same either way. 0 without a cycle; steady is false for a line that
+// does not repeat.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
-func periodOf(ls []autoLook, ch int) float64 {
+func periodOf(ls []autoLook, ch int) (period float64, steady bool) {
 	var cycles, pulses, read []float64
 	for i := range ls {
 		cycles, pulses = append(cycles, ls[i].cycles[ch]...), append(pulses, ls[i].pulses[ch]...)
@@ -150,8 +156,8 @@ func periodOf(ls []autoLook, ch int) float64 {
 	if len(read) > 0 {
 		own = median(read)
 	}
-	if len(cycles) < enoughCycles {
-		return own
+	if len(cycles) < fewCycles {
+		return own, true
 	}
 	p, alike := median(cycles), 0
 	for _, x := range cycles {
@@ -161,32 +167,37 @@ func periodOf(ls []autoLook, ch int) float64 {
 	}
 	if float64(alike) >= evenShare*float64(len(cycles)) {
 		if own > 0 && math.Abs(own-p) <= evenSpread*p {
-			return own
+			return own, true
 		}
-		return p
+		return p, true
 	}
 	slices.Sort(pulses)
-	return 2 * pulses[int(shortest*float64(len(pulses)))]
+	return 2 * pulses[int(shortest*float64(len(pulses)))], false
 }
 
 // autoTime reads the period of every line in m off several captures at the
 // timebase of the fit, and again where the one AUTO shows calls for another, and
-// puts it in m, with the widest swing seen. ok is false when cancelled.
+// puts it in m, with the widest swing seen; steady are the lines that repeat. ok is
+// false when cancelled.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
-func (c *Controller) autoTime(stop chan struct{}, m, swing *[maxChans]*measure.Result) (ok bool) {
+func (c *Controller) autoTime(stop chan struct{}, m, swing *[maxChans]*measure.Result) (steady [maxChans]bool, ok bool) {
 	for ch := range m {
 		m[ch] = widestSwing(m[ch], swing[ch])
 	}
 	for again := range 3 {
-		ls, ok := c.looks(stop, timeLooks, moreLooks, swing)
+		ls, ok := c.looks(stop, timeLooks, moreLooks, autosetTrigSource(*m), swing)
 		if !ok {
-			return false
+			return steady, false
 		}
 		for ch := range m {
 			if !has(m[ch]) {
 				continue
 			}
-			if p := periodOf(ls, ch); p > 0 {
+			for i := range ls { // the sweep's captures can have been cut off, the fitted ones are whole
+				m[ch] = widestSwing(m[ch], ls[i].m[ch])
+			}
+			var p float64
+			if p, steady[ch] = periodOf(ls, ch); p > 0 {
 				w := *m[ch]
 				w.Freq, w.Period, w.HasTiming = 1/p, p, true
 				m[ch] = &w
@@ -205,10 +216,10 @@ func (c *Controller) autoTime(stop chan struct{}, m, swing *[maxChans]*measure.R
 			break // the ladder ends here
 		}
 		if !c.waitBandFrame(stop, ss) {
-			return false
+			return steady, false
 		}
 	}
-	return true
+	return steady, true
 }
 
 // fitSpan is the swing of channel ch the V/div is chosen by, the middle one of

@@ -578,7 +578,8 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 	// 4. Trigger: re-measure the now-centred trace and put an EDGE trigger at its
 	//    midpoint (this is why it must be measured AFTER the vertical settles —
 	//    else the level lands off-screen).
-	if !c.autoTime(stop, &m, &swing) {
+	steady, ok := c.autoTime(stop, &m, &swing)
+	if !ok {
 		return res, false
 	}
 	src, ok := c.autoTrigger(stop, m, g)
@@ -594,7 +595,7 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 	//    measured) signal. The trigger level is in volts, so this timebase
 	//    change does not disturb it. A searched goal's caller sets the
 	//    timebase next: the clipping check below reads the fit's.
-	if f := m[src].Freq; f > 0 && !g.searched && !c.autoDisplayTimebase(stop, src, f, m, swing, g, &res) {
+	if f := m[src].Freq; f > 0 && !g.searched && !c.autoDisplayTimebase(stop, src, f, steady[src], m, swing, g, &res) {
 		return res, false
 	}
 
@@ -738,6 +739,9 @@ var autoSweepTdivs = []float64{1e-6, 1e-5, 1e-4, 1e-3, 1e-2}
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) autoSweepFind(stop chan struct{}) (autoSweep, bool) {
 	var sw autoSweep
+	if !c.firstCapture(stop) {
+		return sw, false
+	}
 	for pass, tip := range []float64{2.0, 0.2} {
 		if pass > 0 {
 			if c.fe == nil || (sw.found != nil && sw.found.Freq > 0) {
@@ -784,6 +788,29 @@ func (c *Controller) autoSweepFind(stop chan struct{}) (autoSweep, bool) {
 		}
 	}
 	return sw, true
+}
+
+// firstCapture waits for a scope that has captured nothing yet, no longer than
+// freshWait: a sweep without a capture went on to 200 mV/div, where a 3.3 V line
+// is cut off. It returns false when cancelled.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) firstCapture(stop chan struct{}) bool {
+	if c.frameFn == nil {
+		return true
+	}
+	for end := time.Now().Add(freshWait); time.Now().Before(end); {
+		there := false
+		c.frameFn(func(f *sample.Frame) { there = f != nil })
+		if there {
+			return true
+		}
+		select {
+		case <-stop:
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return true
 }
 
 // autoSweepLook is one step of the sweep: the timebase td set and its
@@ -888,11 +915,31 @@ func (c *Controller) autoCoarsenOffScreen(stop chan struct{}, m [maxChans]*measu
 	return true
 }
 
+// nearCycles is the share of g's cycles that counts as all of them: two cycles of
+// 10.02 us are no reason to leave 2 us/div on ten divisions.
+const nearCycles = 0.95
+
+// showsFreq reports whether channel src reads a frequency in one of a few
+// captures: one between two bursts of a clock reads none. ok is false when
+// cancelled.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
+func (c *Controller) showsFreq(stop chan struct{}, src int) (timed, ok bool) {
+	for i := range timeLooks {
+		if i > 0 && !c.nextFrame(stop) {
+			return false, false
+		}
+		if now, _ := c.measureChans(); has(now[src]) && now[src].Freq > 0 {
+			return true, true
+		}
+	}
+	return false, true
+}
+
 // autoDisplayTimebase is autoset's step 5: the display timebase set to g's
-// cycles of frequency f, then the vertical refined on that screen. It
-// returns false when cancelled.
+// cycles of frequency f, then the vertical refined on that screen; steady says
+// that src's signal repeats. It returns false when cancelled.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-225
-func (c *Controller) autoDisplayTimebase(stop chan struct{}, src int, f float64, m, swing [maxChans]*measure.Result, g autoGoal, res *autoResult) bool {
+func (c *Controller) autoDisplayTimebase(stop chan struct{}, src int, f float64, steady bool, m, swing [maxChans]*measure.Result, g autoGoal, res *autoResult) bool {
 	ss := c.setTdivNearest(c.displayTdiv(g, f))
 	if !c.waitBandFrame(stop, ss) {
 		return false
@@ -901,12 +948,15 @@ func (c *Controller) autoDisplayTimebase(stop chan struct{}, src int, f float64,
 	// cycles may hold too few samples for it (a 150 MHz tone at 1 ns/div is
 	// ten samples at 1 GSa/s, and reads no frequency), so step slower, a
 	// detent at a time, until it reads.
-	for range autoTimeSteps {
-		if c.eng.Snapshot().TdivSet() >= g.cycles/f/divX*0.999 {
+	for range choose(steady, autoTimeSteps, 0) { // a data line has no frequency to read
+		if c.eng.Snapshot().TdivSet() >= g.cycles/f/divX*nearCycles {
 			break
 		}
-		now, _ := c.measureChans()
-		if !has(now[src]) || now[src].Freq > 0 {
+		timed, ok := c.showsFreq(stop, src)
+		if !ok {
+			return false
+		}
+		if timed {
 			break
 		}
 		next, ok := c.slowerTdiv(c.eng.Snapshot().TdivSet())
@@ -1070,7 +1120,7 @@ const (
 // false when cancelled.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
 func (c *Controller) refineVertical(stop chan struct{}, m, swing [maxChans]*measure.Result, g autoGoal) (moved, ok bool) {
-	ls, ok := c.looks(stop, fitLooks, 0, &swing)
+	ls, ok := c.looks(stop, fitLooks, 0, 0, &swing)
 	if !ok {
 		return false, false
 	}
@@ -1706,6 +1756,10 @@ func (c *Controller) clipped(ch int) bool {
 		valid := f.Len()
 		if valid < 1 || valid > len(sig) {
 			valid = len(sig)
+		}
+		if low, high := measure.TraceClips(&f.Traces[ch], valid); low || high {
+			clip = true // at the converter's end, wherever on the screen that is
+			return
 		}
 		w := clipWindowAt(traceCodesPerDiv(f, ch))
 		if f.Cond.BandwidthHz > 0 {
