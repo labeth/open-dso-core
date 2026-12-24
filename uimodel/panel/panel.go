@@ -131,6 +131,7 @@ type Controller struct {
 	fe    Analog
 	lv    Levels
 	hw    Hardware
+	noETS bool // the board has no equivalent time
 	input Input // the board's front panel (Run's), guarded by mu
 	// screenHeight is the display's rows (SetScreen; 0: 480)
 	screenHeight atomic.Int64
@@ -440,6 +441,9 @@ func New(eng Engine, fe Analog, lv Levels, hw Hardware, tdivs []float64, startTd
 		remoteNotices: true,
 		saverMin:      defSaverMin,
 		offMin:        defOffMin,
+	}
+	if e, ok := eng.(interface{ OffersETS() bool }); ok {
+		c.noETS = !e.OffersETS()
 	}
 	c.ui.nch = c.nch
 	c.setDefaultLook(design.DefaultLook(0))

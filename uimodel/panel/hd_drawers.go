@@ -1242,6 +1242,9 @@ func (h *hdFill) whyOff(r *row) string {
 		}
 		return join("Roll needs ", qty(from, hdUnitS, hdDigitsSet), "/div or slower")
 	}
+	if r.id == "acq.ets" && s.ctl.noETS {
+		return "This scope has none"
+	}
 	if r.whyOf != nil {
 		if w := r.whyOf(s); w != "" {
 			w, _, _ = strings.Cut(w, " (") // what a sheet has the room to add

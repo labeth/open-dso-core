@@ -774,10 +774,18 @@ func acqRows() []*row {
 	ets := &row{
 		id: "acq.ets", label: "ETS", kind: wsview.Enum,
 		help: "Equivalent-time sampling of repetitive signals on the fastest timebases.",
-		rel:  func(s *sv) bool { return !isSRAM(s) }, why: "the direct-capture image (not SRAM)",
+		rel:  func(s *sv) bool { return !isSRAM(s) && !s.ctl.noETS }, why: "the direct-capture image (not SRAM)",
+		whyOf: func(s *sv) string {
+			return choose(s.ctl.noETS, "a scope with equivalent time (this one samples in real time)", "")
+		},
 		opts: staticOpts(onOff),
 		get:  func(s *sv) int { return b2ic(s.st.ETS) },
-		set:  func(c *Controller, v int) error { return directOnly(c, func() { c.eng.SetETS(v == 1) }) },
+		set: func(c *Controller, v int) error {
+			if v == 1 && c.noETS {
+				return errors.New("this scope samples in real time only")
+			}
+			return directOnly(c, func() { c.eng.SetETS(v == 1) })
+		},
 		def:  func(c *Controller) error { return directOnly(c, func() { c.eng.SetETS(false) }) },
 	}
 	depth := &row{
