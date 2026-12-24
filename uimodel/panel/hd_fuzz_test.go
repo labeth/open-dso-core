@@ -57,7 +57,8 @@ type hdFinger struct {
 
 // random sends n random inputs: fingers that land, tremble, slide, lift and
 // lose their end, knobs, keys and waiting. After each it checks that nothing
-// changed but by a step or by a drag that is under way, that the picture shows
+// changed but by a step, by a drag that is under way or by the level a Default
+// setup finds, that the picture shows
 // the scope's values, and, when the hands are off, that Undo and Redo are exact.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-405, REQ-DSO-406, REQ-DSO-407, REQ-DSO-408, REQ-DSO-417
 func (r *hdHand) random(seed uint64, n int) {
@@ -75,6 +76,7 @@ func (r *hdHand) random(seed uint64, n int) {
 	r.h.c.resync()
 	last, count := r.h.settings(), r.h.steps
 	names := map[string]int{} // what the steps were called
+	placed := r.c.midTo.Load().moved()
 	defer func() {
 		r.t.Logf("seed %d: %v", seed, names)
 		if len(names) < 8 && !r.t.Failed() {
@@ -134,6 +136,10 @@ func (r *hdHand) random(seed uint64, n int) {
 			r.work()
 		}
 		r.draw()
+		if m := r.c.midTo.Load().moved(); m != nil && m != placed { // the level of a Default setup, a part of its step
+			placed = m
+			hdMerge(&last.Inst.Trigger, &m.was, &m.now)
+		}
 		now := r.h.settings()
 		if d := hdChanges(last, now); len(d) > 0 && r.h.steps == count && r.h.drag.id == "" && (began == nil || !hdSame(began, now)) {
 			fail("changed without a step: %v", d)
