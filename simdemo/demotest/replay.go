@@ -3,10 +3,12 @@ package demotest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,11 +66,36 @@ func Captures(t *testing.T, profileYAML, demoJSON []byte, dir string, recipes []
 			for _, m := range bad {
 				t.Error(m)
 			}
+			if slices.Contains(f.Redefined, "packets") {
+				for _, why := range strayPackets(asList(got["packets"].V)) {
+					t.Error(why)
+				}
+			}
 			windows := f.FromEdgeWindows(got)
 			t.Logf("%s: %d reported fields replayed exactly (%d packets); %d measured on the scope's edge windows, not the record %v",
 				f.About, len(f.Reported)-len(windows), len(asList(got["packets"].V)), len(windows), windows)
 		})
 	}
+}
+
+// strayPackets says which packets of a record of one message sent over and
+// over hold bytes the longest does not: a packet cut at the record's edge is
+// a piece of the message, or it was read wrong.
+// TRLC-LINKS: REQ-DSO-298, REQ-DSO-018
+func strayPackets(list []any) (out []string) {
+	hex := func(v any) string { p, _, _ := strings.Cut(fmt.Sprint(v), " "); return p }
+	whole := ""
+	for _, p := range list {
+		if h := hex(p); len(h) > len(whole) {
+			whole = h
+		}
+	}
+	for _, p := range list {
+		if !strings.Contains(whole, hex(p)) {
+			out = append(out, fmt.Sprintf("packet %v is no part of the message %s", p, whole))
+		}
+	}
+	return out
 }
 
 // asList is a packets field's list.

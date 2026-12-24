@@ -207,7 +207,7 @@ function srGateFeed(st, sig1, sig2, opts) {
   const sigs = [sig1, sig2];
   const alignSig = sigs[st.align];
   if (!alignSig || alignSig.length < st.n) return "rejected:short";
-  if (srClipped(alignSig)) { st.clipped++; st.rejected++; return "rejected:clip"; }
+  if (srClipped(alignSig, st.rail)) { st.clipped++; st.rejected++; return "rejected:clip"; }
   let hits;
   if (opts.hitCenters) {
     // DECODE-DRIVEN: a software trigger (e.g. a decoded protocol byte) supplied
@@ -249,7 +249,7 @@ function srGateFeed(st, sig1, sig2, opts) {
     for (let ch = 0; ch < 2; ch++) {
       let s = sigs[ch];
       if (!s || !(s.length >= st.n) || !st.c[ch].ref) continue;
-      if (ch !== st.align && srClipped(s)) { st.c[ch].clipSkips++; continue; }
+      if (ch !== st.align && srClipped(s, st.rail)) { st.c[ch].clipSkips++; continue; }
       if (opts.normalize !== false) {
         const { g, b } = srGainOffset(st.c[ch].ref, s, lag, st.gateLo, st.gateHi);
         if (g !== 1 || b !== 0) {

@@ -341,7 +341,7 @@ func (c *HALCycle) soundKeeps() bool {
 // (streamPlan).
 // TRLC-LINKS: REQ-DSO-265
 func (c *HALCycle) soundPlan() (hal.Request, hal.Plan, error) {
-	r := StateRequest(c.cur)
+	r := c.cur.Request()
 	sr := r
 	sr.Mode, sr.Need = hal.Stream, append(slices.Clip(r.Need), hal.Feature{Name: SoundFeature})
 	if plan, err := c.b.Planner().Plan(sr); err == nil {
@@ -359,7 +359,7 @@ const SoundFeature = "sound"
 // timebase, else the first of its ladder the planner takes), and its plan.
 // TRLC-LINKS: REQ-DSO-265
 func (c *HALCycle) streamPlan() (hal.Request, hal.Plan, error) {
-	return c.streamPlanOf(StateRequest(c.cur))
+	return c.streamPlanOf(c.cur.Request())
 }
 
 // streamPlanOf is streamPlan of request r. ANY: the planner is pure.

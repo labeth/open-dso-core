@@ -183,7 +183,7 @@ type display struct {
 	capturing atomic.Bool
 	// proofs are the panel's pages asked of the loop (panelProof); paged says
 	// the loop serves them: its screen has a page to read.
-	proofs chan chan *webserver.PanelProof
+	proofs chan chan *proofPages
 	paged  atomic.Bool
 	// lease is the engine the display's zoom leases its view window from,
 	// on the core's own UI over a HAL scope (zoomlease.go); nil where the
@@ -197,7 +197,7 @@ type display struct {
 func newDisplay(env *Env, cfg Display) *display {
 	d := &display{
 		env: env, cfg: cfg, eng: cfg.Engine, spect: render.NewSpectrogram(), chans: env.Board.Profile().Channels,
-		hw: newHWView(env), shots: make(chan chan []byte), proofs: make(chan chan *webserver.PanelProof),
+		hw: newHWView(env), shots: make(chan chan []byte), proofs: make(chan chan *proofPages),
 	}
 	if cfg.OnFrame == nil && env.HALScope != nil {
 		if l, ok := env.HALScope.Engine().(viewLeaser); ok {
@@ -577,7 +577,8 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			defer d.paged.Store(false)
 		}
 	}
-	var proof chan *webserver.PanelProof // a proof asked for; nil: none
+	var proof chan *proofPages   // a proof asked for; nil: none
+	var measured render.Measured // the readouts the page was drawn with
 	for {
 		select {
 		case <-stop:
@@ -716,7 +717,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			if proof != nil && mode == panel.ScreenOn {
 				defer func() {
 					if !held { // else the page shows another view than hud on purpose
-						fresh = freshPage(back, f, hud, live)
+						fresh = freshPage(back, f, hud, live, &measured)
 					}
 				}()
 			}
@@ -771,6 +772,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			}
 			pictures++
 			draw(f, hud, live)
+			measured.Take()
 			present = true
 		})
 		if present {

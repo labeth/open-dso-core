@@ -198,7 +198,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	rows := tabRows(u.tab, s.shape())
 	focus := clampInt(u.rowAt[u.tab], 0, len(rows)-1)
 	c.amu.Lock()
-	allVals, allOK, g := c.ana.allVals, c.ana.allOK, c.ana.g
+	live, g := c.ana.liveVals, c.ana.g
 	c.amu.Unlock()
 	nrows := len(rows)
 	for _, r := range rows {
@@ -214,7 +214,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 		if r.hdr != "" {
 			sh.Rows = append(sh.Rows, wsview.Row{Kind: wsview.Header, Header: r.hdr})
 		}
-		sh.Rows = append(sh.Rows, c.rowView(s, r, i == focus, i == focus && u.edit, allVals, allOK))
+		sh.Rows = append(sh.Rows, c.rowView(s, r, i == focus, i == focus && u.edit, &live))
 		if r.id == "acq.depth" { // the rate beside the depth, and what the scope lacks
 			sh.Rows = append(sh.Rows, acqInfoRows(s, g)...)
 		}
@@ -237,7 +237,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 
 // rowView is one row as drawn.
 // TRLC-LINKS: REQ-DSO-212
-func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans][]float64, allOK [maxChans]bool) wsview.Row {
+func (c *Controller) rowView(s *sv, r *row, focus, edit bool, live *liveVals) wsview.Row {
 	rel := r.relevant(s)
 	rv := wsview.Row{Kind: r.kind, Label: r.label, Rel: rel, Focus: focus, Edit: edit}
 	switch r.kind {
@@ -251,8 +251,8 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, allVals [maxChans]
 		}
 		if r.meas > 0 {
 			for ch := range s.nch {
-				if s.chDisp[ch] && allOK[ch] && len(allVals[ch]) > r.meas-1 {
-					rv.Meas[ch] = fmtMeas(r.meas-1, allVals[ch][r.meas-1], readGridOf(s, ch))
+				if s.chDisp[ch] && live.has(ch, r.meas-1) {
+					rv.Meas[ch] = live.text(s, fmtMeas, ch, r.meas-1)
 				} else if s.chDisp[ch] {
 					rv.Meas[ch] = "---"
 				}
@@ -491,13 +491,16 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 		}
 	case "bus":
 		c.amu.Lock()
-		res, ok, live := c.ana.res, c.ana.resOK, c.ana.live
-		rows, _ := busRows(&c.ana)
+		res, ok := c.ana.res, c.ana.resOK
+		rows, live, _ := busShown(s, &c.ana)
+		waits := busWaits(s, &c.ana)
 		deep := c.ana.g.winCols > 0 && float64(c.ana.g.valid) > 1.5*float64(c.ana.g.winCols)
 		c.amu.Unlock()
 		switch {
 		case s.decProto == framecalc.ProtoOff:
 			out = append(out, dim("Decode off. Pick a protocol here, or Auto-detect to find the bus."))
+		case waits:
+			out = append(out, dim(join(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), ": ", busAcquiring)))
 		case ok:
 			count, text := listedPackets(res, rows, live, deep)
 			out = append(out, dim(join(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), ": ", count)))
@@ -639,10 +642,13 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	res := a.res
 	// No copies: the list's rows and a frame's packets are replaced whole,
 	// never changed in place, so these stay as they are after the unlock.
-	rows, partial := busRows(a)
+	rows, live, partial := busShown(s, a)
+	waits := busWaits(s, a)
 	sel := busSelected(a, rows, partial)
-	live := a.live
-	liveSel := selectedLive(a, partial, sel)
+	liveSel := -1
+	if !waits {
+		liveSel = selectedLive(a, partial, sel)
+	}
 	toks := matchTokens(s)
 	hits := a.matchHits(rows, toks)
 	marks, marksGen := a.packetMarks(live, liveSel, toks)
@@ -658,10 +664,13 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	if l, ok := analysis.LayerByID(s.decLayer); ok && s.decLayer != "" {
 		name = join(name, " / ", l.Name)
 	}
-	if !res.OK {
+	switch {
+	case waits:
+		p.Caption, p.CapCol = join(name, "  -  ", busAcquiring), wsview.Text
+	case !res.OK:
 		p.Caption, p.CapCol, p.Error = res.Error, wsview.Stop, res.Error
 		p.Hint = decodeRateHint(s.tdivs, res.Error, s.st.TdivS, s.st.SerialMode != 0, s.st.SerialMatches)
-	} else {
+	default:
 		p.Caption, p.CapCol = packetCaption(name, rows, live, partial), wsview.Text
 	}
 	if u.busDetecting { // Auto again, on the bus decoded meanwhile
@@ -673,7 +682,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		p.Caption, p.CapCol = "No hardware trigger yet: "+why, wsview.Warn
 	}
 	if len(rows) == 0 {
-		p.Empty = "No packets on screen"
+		p.Empty = busEmpty(res, waits)
 	}
 	// the lines: 16 bytes each, at most 3 per packet; with a layer, its note
 	// on one line a packet and the selected packet's bytes on at most two
@@ -771,6 +780,20 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	p.SelNum = sel + 1
 	p.Tool = append(toolLine(s, wsview.Seg{Key: ctlAdjust, Job: choose(u.adj2, "next match", "packet")}, wsview.Seg{Key: ctlPush, Job: "pick bytes"}), wsview.Seg{Key: labelZoom, Job: zoomJob})
 	return p
+}
+
+// busEmpty is why the packet list is empty: the plot waits for a capture, the
+// record holds only the middle of a packet (decode.CutEdges), or there is
+// none.
+// TRLC-LINKS: REQ-DSO-214
+func busEmpty(res decode.Result, waits bool) string {
+	switch {
+	case waits:
+		return busAcquiring
+	case res.OK && len(res.Spans) > 0:
+		return "Packet cut at the edges: slower time/div"
+	}
+	return "No packets on screen"
 }
 
 // busMatchText is the match bytes and how many of the listed packets hold them.

@@ -83,3 +83,46 @@ func TestCursorsStayOnTheSignal(t *testing.T) {
 		t.Fatalf("dV %g", dv)
 	}
 }
+
+// flips is a display invert.
+type flips [2]bool
+
+// TRLC-LINKS: REQ-DSO-217
+func (f *flips) IsInverted(ch int) bool { return f[ch] }
+
+// TRLC-LINKS: REQ-DSO-217
+func (f *flips) SetInverted(ch int, on bool) { f[ch] = on }
+
+// An inverted channel is drawn mirrored about the screen's centre, and its
+// voltage cursors with it: a cursor is on the trace at its volts, placed on
+// the screen it takes the volts the trace has there, and the other channel's
+// read as ever.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-021
+func TestVoltCursorsFollowTheInvert(t *testing.T) {
+	c, _, _ := newC(t)
+	f := &flips{}
+	c.inverter = f
+	if res := c.SheetSet("curs.mode", nil, "Volts"); !res.OK {
+		t.Fatalf("volt cursors: %+v", res)
+	}
+	c.mu.Lock()
+	c.curVCh, c.curPend, c.curV = 0, nil, [2]float64{1, -0.5}
+	c.mu.Unlock()
+	up := c.snap()
+	f[0] = true
+	s := c.snap()
+	for k := range 2 {
+		if math.Abs(s.curY[k]-(1-up.curY[k])) > 1e-9 || s.curV[k] != up.curV[k] {
+			t.Errorf("cursor %d at %g V shows at %g of the screen, upright at %g: want it mirrored", k, s.curV[k], s.curY[k], up.curY[k])
+		}
+		if v := cursorVoltAt(s, s.curY[k], 0); math.Abs(v-s.curV[k]) > 1e-9 {
+			t.Errorf("the screen at cursor %d reads %g V, the cursor %g", k, v, s.curV[k])
+		}
+	}
+	if a, b := cursorVoltAt(s, 0.25, 1), cursorVoltAt(up, 0.25, 1); a != b {
+		t.Errorf("CH2, not inverted, reads %g V where it read %g", a, b)
+	}
+	if lo, hi := cursorRange(s); lo >= hi {
+		t.Errorf("the cursor's range is %g to %g V", lo, hi)
+	}
+}

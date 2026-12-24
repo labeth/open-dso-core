@@ -214,14 +214,14 @@ func TestHALSerialLiveness(t *testing.T) {
 // The serial trigger's bus has a line on a channel switched off: the engine
 // plans and reads it all the same, learns the bus on it and arms the
 // trigger, and says what holds the hidden channel. Without a serial trigger,
-// or on a one-line bus on the shown channel, only the shown one is asked for.
+// or on a one-line bus, only the shown one is asked for.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-013
 func TestHALSerialTriggerReadsAHiddenLine(t *testing.T) {
 	st := loopState(hal.Auto)
 	st.Trigger.Configs[instrument.TrigEdge] = instrument.DefaultTrigConfig(instrument.TrigEdge, 2)
 	st.Channels[1].On = false
 	st.Serial.Proto, st.Serial.ChA, st.Serial.ChB = SerSPI, 1, 0
-	chans := func(s instrument.State) []int { return StateRequest(s).Channels }
+	chans := func(s instrument.State) []int { return s.Request().Channels }
 	if got := chans(st); !slices.Equal(got, []int{0}) {
 		t.Fatalf("no serial trigger armed: channels %v", got)
 	}
@@ -234,18 +234,13 @@ func TestHALSerialTriggerReadsAHiddenLine(t *testing.T) {
 		{SerI2C, 0, 1, []int{0, 1}},
 		{SerQuad, 0, 1, []int{0, 1}},
 		{SerUART, 0, 1, []int{0}},
-		{SerUART, 1, 0, []int{0, 1}},
+		{SerUART, 1, 0, []int{0}},
 	} {
 		s := st.Clone()
 		s.Serial.Proto, s.Serial.ChA, s.Serial.ChB = c.proto, c.a, c.b
 		if got := chans(s); !slices.Equal(got, c.want) {
 			t.Errorf("proto %d on C%d/C%d, C2 off: channels %v, want %v", c.proto, c.a+1, c.b+1, got, c.want)
 		}
-	}
-	off := st.Clone()
-	off.Channels[0].On = false
-	if got := chans(off); len(got) != 0 {
-		t.Errorf("every channel off: channels %v", got)
 	}
 
 	var mu sync.Mutex

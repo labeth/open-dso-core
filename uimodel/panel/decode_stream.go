@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -121,6 +122,7 @@ func (c *Controller) runStream(again bool) {
 			}
 			stopWait(s)
 		}
+		front := streamFront(c.snap())
 		res, sampleS, ok := c.streamDecode(fresh, read, current)
 		sv := c.snap()
 		name := busName(sv.decProto, sv.decBaud, sv.decChA, sv.decChB, sv.decCPOL, sv.decCPHA)
@@ -134,6 +136,7 @@ func (c *Controller) runStream(again bool) {
 			p, err = c.streamP, nil
 		}
 		c.streamP, c.streamQuiet.unseen = p, again && !ok
+		c.streamQuiet.front, c.streamQuiet.moved, c.streamQuiet.health = front, "", streamHealth{}
 		c.mu.Unlock()
 		if !ok && !again {
 			s.Refuse(c.noBusNote("no " + name + " decoded on screen"))
@@ -257,6 +260,64 @@ func (c *Controller) settledDecode(res decode.Result, sampleS float64, read Auto
 type quietStream struct {
 	tries  int  // how often its levels were read again
 	unseen bool // the captures of the last time held nothing of the bus
+
+	front   string    // the lines' settings its levels were read at
+	moved   string    // others seen since, and
+	movedAt time.Time // when: a knob still turning is waited for
+	health  streamHealth
+	why     string // why its levels were read again while it read
+}
+
+// streamHealthEvery is how often a stream's counts are looked at, and
+// streamMoveRest how long its lines' settings rest before its levels are
+// read again.
+const (
+	streamHealthEvery = 3 * time.Second
+	streamMoveRest    = 700 * time.Millisecond
+)
+
+// streamHealth follows a stream's counts.
+type streamHealth struct {
+	at          time.Duration // the stream's time at the last look
+	units, errs uint64        // its counts then
+	good        bool          // it read well before
+}
+
+// lost reports, every streamHealthEvery, a stream that read well and no
+// longer does: most of its units are errors, or none come though the line has
+// edges. A bus at rest is no fault, and one that never read well is wrong in
+// its settings, not its levels.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (h *streamHealth) lost(units, errs uint64, edges bool, at time.Duration) bool {
+	if at-h.at < streamHealthEvery {
+		return false
+	}
+	n, bad := units-h.units, errs-h.errs
+	h.at, h.units, h.errs = at, units, errs
+	switch {
+	case n == 0:
+		return h.good && edges
+	case n >= 8 && 2*bad > n:
+		return h.good
+	}
+	h.good = h.good || 4*bad < n
+	return false
+}
+
+// streamFront is what a stream's levels stand on: the front end of its lines.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func streamFront(s *sv) string {
+	chs := []int{s.decChA}
+	if framecalc.TwoLine(s.decProto) {
+		chs = append(chs, s.decChB)
+	}
+	var out strings.Builder
+	for _, ch := range chs {
+		if ch >= 0 && ch < maxChans {
+			fmt.Fprintf(&out, "%d:%g:%g:%d:%v ", ch, s.vert[ch].vdiv, s.offV[ch], s.cpl[ch], s.inv[ch])
+		}
+	}
+	return out.String()
 }
 
 // streamQuietAfter is how long a stream reads nothing before its levels are
@@ -265,9 +326,9 @@ type quietStream struct {
 var streamQuietAfter = [...]time.Duration{3 * time.Second, 10 * time.Second, 30 * time.Second}
 
 // checkStream reads the levels of a stream again that runs and has read not
-// one unit: the levels moved since it started, or were read too early. A
-// line the hardware counter finds still is waited for instead. The panel
-// goroutine calls it every tick.
+// one unit - the levels moved since it started, or were read too early - or
+// that read and lost them (streamMoved). A line the hardware counter finds
+// still is waited for instead. The panel goroutine calls it every tick.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) checkStream() {
 	if !c.streaming() {
@@ -278,10 +339,17 @@ func (c *Controller) checkStream() {
 	two := framecalc.TwoLine(c.decProto)
 	c.mu.Unlock()
 	v := s.Snapshot()
-	if v.State != streamwire.Streaming || v.Units > 0 || q.tries >= len(streamQuietAfter) || v.Elapsed < streamQuietAfter[q.tries] {
+	if v.State != streamwire.Streaming || q.front == "" {
 		return
 	}
-	if k := c.eng.Snapshot().Counter; k != nil && k.Valid && !(k.FreqHz > 0) && (k.Source == chs[0] || two && k.Source == chs[1]) {
+	k := c.eng.Snapshot().Counter
+	counted := k != nil && k.Valid && (k.Source == chs[0] || two && k.Source == chs[1])
+	if why := c.streamMoved(&v, counted && k.FreqHz > 0); why != "" {
+		c.logf("panel: stream: %s: its levels are read again", why)
+		c.runStream(true)
+		return
+	}
+	if v.Units > 0 || q.tries >= len(streamQuietAfter) || v.Elapsed < streamQuietAfter[q.tries] || counted && !(k.FreqHz > 0) {
 		return
 	}
 	c.mu.Lock()
@@ -291,17 +359,53 @@ func (c *Controller) checkStream() {
 	c.runStream(true)
 }
 
+// streamMoved is why the stream v shows no longer stands on its levels, ""
+// while it does: its lines' settings changed and rest, or it read well and
+// lost the bus (edges: the counter still finds the line moving).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) streamMoved(v *streamwire.View, edges bool) string {
+	front, now := streamFront(c.snap()), time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	q := &c.streamQuiet
+	why := ""
+	switch {
+	case front == q.front:
+		q.moved = ""
+		if q.health.lost(v.Units, v.Errors, edges, v.Elapsed) {
+			why = "The bus was lost"
+		}
+	case front != q.moved:
+		q.moved, q.movedAt = front, now
+	case now.Sub(q.movedAt) >= streamMoveRest:
+		why = "A line's V/div or offset changed"
+	}
+	if why != "" {
+		q.front, q.moved, q.tries, q.why = front, "", 0, why
+	}
+	return why
+}
+
+// streamWhyShown is how long a stream started again says why.
+const streamWhyShown = 10 * time.Second
+
 // noteQuiet says in v why a stream under way shows nothing, once it has had
 // the time to.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) noteQuiet(v *streamwire.View) {
-	if v.State != streamwire.Streaming || v.Units > 0 || v.Note != "" {
+	if v.State != streamwire.Streaming || v.Note != "" {
 		return
 	}
 	c.mu.Lock()
 	q := c.streamQuiet
 	name := protoName(c.decProto)
 	c.mu.Unlock()
+	if v.Units > 0 {
+		if q.why != "" && v.Elapsed < streamWhyShown {
+			v.Note = q.why + ": levels read again"
+		}
+		return
+	}
 	switch {
 	case q.unseen:
 		v.Note = "The captures show no " + name + " either: the stream waits for the bus"
@@ -572,7 +676,12 @@ func (c *Controller) streamScrollJob(on bool) {
 // protocol starts at its usual rate; clock and data stay on different
 // channels; an armed serial trigger follows the bus.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214, REQ-DSO-222
-func (c *Controller) setDecProto(p int) error {
+func (c *Controller) setDecProto(p int) error { return c.setDecoder(p, false) }
+
+// setDecoder is setDecProto; keepTrig leaves an armed serial trigger as it
+// is, one on another bus than the decoder's that ends.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-300
+func (c *Controller) setDecoder(p int, keepTrig bool) error {
 	if p < framecalc.ProtoOff || p >= framecalc.NumProtos {
 		return fmt.Errorf("no protocol %d", p)
 	}
@@ -591,7 +700,7 @@ func (c *Controller) setDecProto(p int) error {
 	if (rateProto(p) || p > framecalc.ProtoFlexRay) && p != prev {
 		c.decBaud = defaultRate(p)
 	}
-	if p == framecalc.ProtoUART && (rateProto(prev) || prev > framecalc.ProtoFlexRay && !baudProto(prev)) { // another bus's rate
+	if seeds := func(p int) bool { return rateProto(p) || p > framecalc.ProtoFlexRay }; seeds(prev) && !baudProto(prev) && !seeds(p) { // another bus's rate, no UART's
 		c.decBaud = 115200
 	}
 	if p != prev {
@@ -609,11 +718,13 @@ func (c *Controller) setDecProto(p int) error {
 	}
 	c.mu.Unlock()
 	c.syncDecodeView(p != framecalc.ProtoOff)
-	if p == framecalc.ProtoOff && c.eng.Snapshot().SerialMode != 0 {
+	if p == framecalc.ProtoOff && !keepTrig && c.eng.Snapshot().SerialMode != 0 {
 		c.setTrigTypeIndex(c.eng.Snapshot(), 0)
 		c.toast("Serial trigger off (no decode): Edge", 1800*time.Millisecond)
 	}
-	c.syncSerialBus()
+	if !keepTrig {
+		c.syncSerialBus()
+	}
 	if stop {
 		c.leaveStream()
 	}

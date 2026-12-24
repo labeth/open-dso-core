@@ -32,7 +32,6 @@ type HALScope struct {
 		sync.Mutex
 		at [maxChans]rangeZoom
 	}
-	uses   usesMemo
 	levels struct { // the trigger level as last looked up (level)
 		sync.Mutex
 		of *hal.TrigStage // the stages it was read from, kept so that no other take their place
@@ -96,7 +95,7 @@ func (s *HALScope) WithMask(x *engine.FrameMask) *HALScope {
 // Engine is the Model's controls with the owner's mask test.
 // TRLC-LINKS: REQ-DSO-135
 func (s *HALScope) Engine() Engine {
-	e := halEngine{Model: s.m, mask: s.mask, bode: s.bode, b: s.b, cycle: s.cycle, uses: &s.uses}
+	e := halEngine{Model: s.m, mask: s.mask, bode: s.bode, b: s.b, cycle: s.cycle}
 	if s.sound != nil {
 		if t, ok := s.sound.(soundTaker); ok {
 			return halTakeEngine{halSoundEngine{e, s.sound}, t}
@@ -164,7 +163,6 @@ type halEngine struct {
 	bode  *engine.Bode
 	b     hal.Board
 	cycle CycleSource
-	uses  *usesMemo // nil: worked out for each question
 }
 
 // TRLC-LINKS: REQ-DSO-014
@@ -696,12 +694,12 @@ func (h halHardware) Record(tdivS float64) (float64, int) {
 	if d := deepestRecord(h.s.b.Profile()); d > st.Depth {
 		st.Depth = d
 	}
-	p, err := h.s.b.Planner().Plan(engine.StateRequest(st))
+	p, err := h.s.b.Planner().Plan(st.Request())
 	if err != nil || !(p.SampleS > 0) {
 		return 0, 0
 	}
 	full := p.SampleS
-	if fast, err := h.s.b.Planner().Plan(engine.StateRequest(withTdiv(st, 1e-9))); err == nil && fast.SampleS > 0 {
+	if fast, err := h.s.b.Planner().Plan(withTdiv(st, 1e-9).Request()); err == nil && fast.SampleS > 0 {
 		full = fast.SampleS
 	}
 	return p.SampleS, max(0, int(math.Round(math.Log2(p.SampleS/full))))

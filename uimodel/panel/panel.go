@@ -36,15 +36,6 @@ type Engine interface {
 	SetMask(m *engine.Mask)
 	SetMaskMode(m int)
 	ClearMaskFails()
-	// SetChannelUses says, a channel, what of the UI model's reads it
-	// besides the screen ("" nothing): it is captured while it is off
-	// (instrument.State.Uses). It is no optional capability of a board's
-	// front end: one that lacked it left a decoder on a flat line while the
-	// screen said the channel was still sampled.
-	SetChannelUses(uses []string)
-	// ChannelUse is all that reads channel ch, the trigger too, and whether
-	// the board captures ch as the scope is set.
-	ChannelUse(ch int) (readers string, sampled bool)
 }
 
 // Analog is the V/div front end, in volts at the BNC (the HAL's Ladder is
@@ -131,7 +122,7 @@ type Controller struct {
 	fe    Analog
 	lv    Levels
 	hw    Hardware
-	noETS bool // the board has no equivalent time
+	noETS bool  // the board has no equivalent time
 	input Input // the board's front panel (Run's), guarded by mu
 	// screenHeight is the display's rows (SetScreen; 0: 480)
 	screenHeight atomic.Int64
@@ -381,16 +372,18 @@ type Controller struct {
 	maskTol      int                         // index into maskTols presets
 	maskBuilding bool                        // a build goroutine is running
 	maskGrown    atomic.Pointer[maskGrowing] // the touch layout's: what it has so far
-	usesMu       sync.Mutex                  // guards usesSent
-	usesSent     [maxChans]string            // what the engine was last told reads each channel (syncUses)
-	maskGen      uint64                      // counts mask clears: a build running when the mask is cleared installs nothing
-	maskMsg      string                      // build/status line for the LCD HUD
-	srFrames     int                         // stacked frame count (guarded by mu — srStack.Frames races)
-	srRejected   int                         // rejected (non-matching) frame count (guarded by mu)
-	srResetReq   bool                        // Reset softkey → srLoop clears the accumulation next tick
-	srWinLo      int                         // the selected span (frozen on-screen window / manual gate):
-	srWinHi      int                         // the review renders exactly this span, so the view is unchanged
-	srPeriod     int                         // detected period within the span (samples); >0 → the stack is
+	maskBuildCh  int                         // the channel it builds from
+	watchMu      sync.Mutex                  // guards watch; taken without mu
+	watch        chanWatch
+	settling     sync.Mutex // one settle at a time; taken without mu and watchMu
+	maskGen      uint64     // counts mask clears: a build running when the mask is cleared installs nothing
+	maskMsg      string     // build/status line for the LCD HUD
+	srFrames     int        // stacked frame count (guarded by mu — srStack.Frames races)
+	srRejected   int        // rejected (non-matching) frame count (guarded by mu)
+	srResetReq   bool       // Reset softkey → srLoop clears the accumulation next tick
+	srWinLo      int        // the selected span (frozen on-screen window / manual gate):
+	srWinHi      int        // the review renders exactly this span, so the view is unchanged
+	srPeriod     int        // detected period within the span (samples); >0 → the stack is
 	// ONE period and the review TILES it across the span (fast multi-wave cheat)
 
 	// Trigger-qualifier shadows (an engine without getters for these), edited

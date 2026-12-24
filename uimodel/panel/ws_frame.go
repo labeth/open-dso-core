@@ -44,18 +44,20 @@ type anaState struct {
 	at        time.Time // when it was analysed
 
 	// BUS
-	res      decode.Result // the frame's decode
-	busKey   frameKey      // the frame res is of: the one analysed last, or one before it (keepsBus)
-	busAt    time.Time     // when that was
-	busG     geom          // the record the places in res and live are of
-	resOK    bool
-	live     []Packet // this frame's packets (complete and cut)
-	list     PacketList
-	listKey  string
-	listSpan float64 // the longest running capture the list took since it began, seconds (+Inf: the stopped record)
-	rawKey   string  // the bus settings whose live view was too coarse: sampled frames leased (busRawFrames)
-	rawNo    string  // the bus settings whose full-rate records were too coarse as well
-	rawFull  string  // the bus settings whose decimated records were too coarse: the full rate
+	res       decode.Result // the frame's decode
+	busKey    frameKey      // the frame res is of: the one analysed last, or one before it (keepsBus)
+	busAt     time.Time     // when that was
+	busG      geom          // the record the places in res and live are of
+	resOK     bool
+	live      []Packet // this frame's packets (complete and cut)
+	list      PacketList
+	listKey   string
+	listProto int     // the protocol the rows and res are of
+	recTdivS  float64 // the time per division the last decoded capture was made at
+	listSpan  float64 // the longest running capture the list took since it began, seconds (+Inf: the stopped record)
+	rawKey    string  // the bus settings whose live view was too coarse: sampled frames leased (busRawFrames)
+	rawNo     string  // the bus settings whose full-rate records were too coarse as well
+	rawFull   string  // the bus settings whose decimated records were too coarse: the full rate
 	// the lease's reason, proved again as time goes by (leaseRetry)
 	rawJudged string        // the settings rawWait is of
 	rawPointS float64       // the live view's points then, seconds apart
@@ -104,22 +106,21 @@ type anaState struct {
 
 	// MEASURE
 	stats    map[measItem]*Stats
-	statLast map[measItem]float64
+	statLast map[measItem]string // the last reading, as it is shown
+	statOff  map[measItem]boundStat
 	statKey  statK
 	statMeas []measItem // the readouts chosen then
 	statPop  statPopKey // what the population was taken at, to name a change
 	statWhy  string     // what started this population ("" the first)
 	statN    int
-	statAt   time.Time           // the last reading counted
-	statFed  frameKey            // the frame counted last
-	statSkip bool                // the next capture may be from before a change of settings
-	statEdge uint64              // the edge-window read counted last (engine.EdgeRead)
-	allVals  [maxChans][]float64 // MEASURE all values: per channel, per parameter
-	allOK    [maxChans]bool
-	allNot   [maxChans]hdNot        // what of allVals the touch layout does not take for a measurement
-	allWin   [maxChans]map[int]bool // the parameters taken from edge windows (carried between reads)
-	curV     [maxChans][2]float64   // each channel's volts at the time cursors A and B
-	curOK    [maxChans]bool
+	statAt   time.Time // the last reading counted
+	statFed  frameKey  // the frame counted last
+	statSkip bool      // the next capture may be from before a change of settings
+	statEdge uint64    // the edge-window read counted last (engine.EdgeRead)
+	liveVals
+	allWin [maxChans]map[int]bool // the parameters taken from edge windows (carried between reads)
+	curV   [maxChans][2]float64   // each channel's volts at the time cursors A and B
+	curOK  [maxChans]bool
 
 	trig trigFreq // the trigger channel's frequency, on every screen
 
@@ -169,6 +170,44 @@ func seen(last *frameKey, k frameKey) bool {
 	return false
 }
 
+// liveVals are MEASURE's values of the frame on screen: per channel, per
+// parameter, and how each stands to the signal's own.
+type liveVals struct {
+	allVals  [maxChans][]float64
+	allOK    [maxChans]bool
+	allBound [maxChans][]measure.Bound
+	clipped  [maxChans]bool // the channel's record stands at the converter's end
+}
+
+// has reports a value of parameter p of channel ch.
+// TRLC-LINKS: REQ-DSO-217
+func (l *liveVals) has(ch, p int) bool { return l.allOK[ch] && len(l.allVals[ch]) > p }
+
+// text is parameter p of channel ch as ft writes it, with the mark of a
+// value that is only a bound of the signal's own.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func (l *liveVals) text(s *sv, ft func(int, float64, readGrid) string, ch, p int) string {
+	v, b := l.allVals[ch][p], measure.Exact
+	if p < len(l.allBound[ch]) {
+		b = l.allBound[ch][p]
+	}
+	if b == measure.NoValue {
+		v = math.NaN()
+	}
+	t := ft(p, v, readGridOf(s, ch))
+	if math.IsNaN(v) || b.Mark() == "" {
+		return t
+	}
+	return join(b.Mark(), t)
+}
+
+// boundStat counts the readings of a population that were bounds, not
+// values: with one of them it has no mean, extremes or deviation.
+type boundStat struct {
+	n   int
+	why string // the last one's reason
+}
+
 // needKey is what the panes analyse: when it changes, the frame on screen
 // is analysed again (a stopped scope has no next frame).
 type needKey struct {
@@ -177,6 +216,15 @@ type needKey struct {
 	refs           [2]RefTag // a reference stored, shown or cleared while stopped is compared at once
 	peaks          int       // SPECTRUM's peak count: a stopped spectrum lists the new count at once
 	fftSrc, fftWin int       // the touch layout's: a stopped spectrum is of the new channel and window at once
+	bus            busNeed   // BUS's decoder settings: a stopped record is decoded anew at once
+}
+
+// busNeed are the settings BUS's packets are decoded with.
+type busNeed struct {
+	proto, baud, chA, chB, layerAddr, layerDir int
+	cpol, cpha, lsb, inv, delayAuto            bool
+	delayNs                                    float64
+	layer, parity                              string
 }
 
 // need reads the needKey (c.mu).
@@ -187,6 +235,15 @@ func (c *Controller) need() needKey {
 	k := needKey{ws: c.ui.ws, measTab: c.ui.open && sheetTabs[c.ui.tab].id == tabIDMeas, eye: c.ui.busEye, peaks: c.peakN}
 	if c.ui.touch {
 		k.fftSrc, k.fftWin = c.fftSrc, int(c.fftWin)
+	}
+	if k.ws == wsview.Bus {
+		k.bus = busNeed{
+			proto: c.decProto, baud: c.decBaud, chA: c.decChA, chB: c.decChB, layerAddr: c.decLayerAddr, layerDir: c.decLayerDir,
+			cpol: c.decCPOL, cpha: c.decCPHA, lsb: c.decLSB, inv: c.decInv, delayAuto: c.decDelayAuto, layer: c.decLayer, parity: c.decParity,
+		}
+		if !c.decDelayAuto { // Auto's own is measured again on every record (busListKey)
+			k.bus.delayNs = c.decDelayNs
+		}
 	}
 	for i, r := range c.refs {
 		k.refs[i] = RefTag{Has: r.has, Show: r.has && r.show, Gen: r.gen}
@@ -452,6 +509,7 @@ func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
 	if f.Content == sample.PeakPairs && m != nil {
 		m = m.WithEnvelopeTiming(sig, vpc, off*s.probe[ch], f.SampleS).WithEdgeDetail(vpc, off*s.probe[ch], measure.EdgeWindows(f, ch)...)
 	}
+	m = m.WithClip(measure.ClipEnds(f.Codes8(ch)[:valid], f.Traces[ch].Format))
 	// After the timing: the invert swaps rise and fall and complements the
 	// duty, which the envelope's timing would otherwise put back.
 	if s.hasInv && s.inv[ch] {
@@ -578,13 +636,19 @@ func readGridOf(s *sv, ch int) readGrid {
 // settle is parameter p's v, 0 where it is less than the grid resolves.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 func (g readGrid) settle(p int, v float64) float64 {
+	return uimodel.Resolved(v, g.least(p))
+}
+
+// least is the least the grid resolves of parameter p; 0 when not known.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func (g readGrid) least(p int) float64 {
 	switch measParams[p].unit {
 	case "V":
-		return uimodel.Resolved(v, g.stepV)
+		return g.stepV
 	case "s":
-		return uimodel.Resolved(v, g.stepS)
+		return g.stepS
 	}
-	return uimodel.Resolved(v, 1e-3) // Hz, %
+	return 1e-3 // Hz, %
 }
 
 // prefix is the SI prefix of parameter p's scale ("m" at 200 mV/div), which a

@@ -774,7 +774,7 @@ func headRate(hud HUD) float64 {
 }
 
 // headSampled is how many channels are sampled at that rate: those shown,
-// and the hidden one something still reads (RateNote; the foot says what).
+// and the one that is off and still sampled (RateNote; the foot says why).
 // TRLC-LINKS: REQ-DSO-211
 func headSampled(hud HUD) int {
 	n := 0
@@ -911,8 +911,9 @@ var chanShort = [MaxChans]string{"1:", "2:", "3:", "4:"}
 
 // footChans writes each channel's scale, coupling and probe from x and
 // returns the first free column; with no canvas it only measures. short
-// writes less: 1 the volts a division without "/div", 2 no plain coupling and
-// no reason a hidden channel is sampled, 3 the channel's number alone.
+// writes less: 1 the volts a division without "/div", 2 no plain coupling,
+// 3 the channel's number alone. The reason a channel that is off is sampled
+// stays: in every workspace it is why the rate is halved.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-315, REQ-DSO-333
 func footChans(sf Canvas, hud HUD, x, y, cy, short int) int {
 	put := func(s string, c Color, f Face) {
@@ -939,7 +940,7 @@ func footChans(sf Canvas, hud HUD, x, y, cy, short int) int {
 		c := hud.Ch[ch]
 		if !hud.shown(ch) {
 			put("Off", col, fSansB)
-			if hud.RateNote != "" && hud.numChans() == 2 && short < 2 { // off the screen, and sampled still
+			if hud.RateNote != "" && hud.numChans() == 2 { // off the screen, and sampled still
 				put(" · ", cDim, fSans)
 				put(hud.RateNote, cDim, fSans)
 			}

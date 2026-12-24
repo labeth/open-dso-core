@@ -92,7 +92,7 @@ func (c *Controller) HUD(chans int) render.HUD {
 		hud.Busy, hud.BusyPct, hud.BusyPhase = st.Busy, st.BusyPct, int(st.BusyMs/250)
 	}
 	hud.MaskMode, hud.MaskPass, hud.MaskFail, hud.MaskSkip = st.MaskMode, st.MaskPass, st.MaskFail, st.MaskSkip
-	hud.MaskStopped = st.MaskStopped
+	hud.MaskStopped, hud.MaskWhy = st.MaskStopped, maskWhy(s)
 	c.fillHUDWait(&hud, st)
 	c.FillStreamHUD(&hud)
 	c.fillHUD(&hud, s)

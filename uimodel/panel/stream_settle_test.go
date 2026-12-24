@@ -4,6 +4,7 @@ package panel
 
 import (
 	"context"
+	"math"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -260,5 +261,94 @@ func TestSettledDecodeWantsALaterCapture(t *testing.T) {
 	r, dt, _ := read()
 	if r, _ = c.settledDecode(r, dt, read, func() bool { return true }); r.Thr != 128 {
 		t.Fatalf("threshold %.0f, of the captures before the lines settled", r.Thr)
+	}
+}
+
+// runningStream is settleRig with its Stream view reading the bus.
+// TRLC-LINKS: REQ-DSO-018
+func runningStream(t *testing.T) (*Controller, *levelStream, func(func() bool) bool) {
+	t.Helper()
+	c, s, _ := settleRig(t, 0)
+	lo, hi := settledCodes(t, c)
+	s.lo.Store(lo)
+	s.hi.Store(hi)
+	c.mu.Lock()
+	c.ui.ws, c.ui.busStream = wsview.Bus, true
+	c.mu.Unlock()
+	c.syncStreamView()
+	tick := func(ok func() bool) bool {
+		return waitFor(20*time.Second, func() bool { c.checkStream(); return ok() })
+	}
+	if !tick(func() bool { return s.Snapshot().Units > 0 }) {
+		t.Fatal("the stream reads nothing")
+	}
+	for range 5 {
+		c.checkStream()
+	}
+	return c, s, tick
+}
+
+// A stream that reads and then has a line's offset or volts per division
+// changed has a threshold of codes that mean other volts: it reads its levels again on the
+// settings there are now, once, and says so. It did so only while it had read nothing at
+// all.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func TestStreamReadsItsLevelsAgainAfterItsLineMoved(t *testing.T) {
+	c, s, tick := runningStream(t)
+	thr, n := s.threshold()
+	c.fe.SetProbe(1, 1) // no change
+	for range 20 {
+		c.checkStream()
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, now := s.threshold(); now != n {
+		t.Fatal("started again with nothing changed")
+	}
+	c.lv.SetOffset(1, -.5) // the line a division higher
+	if !tick(func() bool { now, k := s.threshold(); return k == n+1 && math.Abs(now-thr) > 5 }) {
+		now, k := s.threshold()
+		t.Fatalf("%d starts (were %d), threshold %.0f, was %.0f", k, n, now, thr)
+	}
+	if v, _ := c.StreamStatus(); !strings.Contains(v.Note, "levels read again") {
+		t.Errorf("the pane says %q", v.Note)
+	}
+	for range 50 {
+		c.checkStream()
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, k := s.threshold(); k != n+1 {
+		t.Errorf("%d starts, want %d", k, n+1)
+	}
+}
+
+// What a stream's counts say of its levels: units that came and turn to
+// errors, or stop while the counter still finds edges on the line, lost
+// them; a bus that rests, one with some errors, and one that never read well
+// did not.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func TestStreamHealth(t *testing.T) {
+	type obs struct{ units, errs uint64 }
+	for name, c := range map[string]struct {
+		obs   []obs
+		edges bool
+		want  int // the observation that says lost, -1 none
+	}{
+		"turns to errors":       {[]obs{{100, 0}, {200, 1}, {300, 90}}, false, 2},
+		"stops, the line lives": {[]obs{{100, 0}, {100, 0}}, true, 1},
+		"rests":                 {[]obs{{100, 0}, {100, 0}, {100, 0}}, false, -1},
+		"some errors":           {[]obs{{100, 0}, {200, 20}, {300, 45}}, true, -1},
+		"wrong from the start":  {[]obs{{100, 90}, {200, 180}, {300, 270}}, true, -1},
+		"a few units":           {[]obs{{100, 0}, {103, 3}}, true, -1},
+	} {
+		var h streamHealth
+		got := -1
+		for i, o := range c.obs {
+			if h.lost(o.units, o.errs, c.edges, time.Duration(i+1)*streamHealthEvery) && got < 0 {
+				got = i
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: lost at %d, want %d", name, got, c.want)
+		}
 	}
 }

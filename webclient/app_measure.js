@@ -41,12 +41,34 @@ function measValue(key, m) {
     case "ACrms": return m.env_aliased ? NaN : m.vrms_ac;
     case "Vtop": return m.vtop; case "Vbase": return m.vbase; case "Vampl": return m.vampl;
     case "Freq": return t ? m.freq : NaN; case "Period": return t ? m.period : NaN; case "Duty": return t ? m.duty : NaN;
-    case "Rise": return m.rise_s > 0 ? m.rise_s : NaN; case "Fall": return m.fall_s > 0 ? m.fall_s : NaN;
+    case "Rise": return m.rise_lim_s || (m.rise_s > 0 ? m.rise_s : NaN); case "Fall": return m.fall_lim_s || (m.fall_s > 0 ? m.fall_s : NaN);
     case "+Width": return m.pos_width_s > 0 ? m.pos_width_s : NaN; case "-Width": return m.neg_width_s > 0 ? m.neg_width_s : NaN;
     case "Overshoot": return m.edge_shape || t && !m.env_timing ? m.overshoot : NaN;
     case "Preshoot": return m.edge_shape || t && !m.env_timing ? m.preshoot : NaN;
   }
   return NaN;
+}
+
+// MEAS_CLIPPED is how a clipped record's figures stand to the signal's own,
+// by the end it stands at (low, high, both): ">" at least, "<" at most, "" the
+// record does not tell; the others are exact. The scope's Result.BoundOf.
+const MEAS_CLIPPED = (() => {
+  const both = { Vpp: ">", Vampl: ">", ACrms: ">", Vrms: "", Rise: "", Fall: "", Overshoot: "", Preshoot: "" };
+  const low = { Vmin: "<", Vbase: "<" }, high = { Vmax: ">", Vtop: ">" };
+  return { low: { ...both, ...low, Vmean: "<" }, high: { ...both, ...high, Vmean: ">" }, both: { ...both, ...low, ...high, Vmean: "" } };
+})();
+
+// measBound is how a parameter stands to the signal's own: null when it is
+// exact, else its mark (above) and why.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+function measBound(key, m) {
+  if (!m) return null;
+  if (m.clip_low || m.clip_high) {
+    const mark = MEAS_CLIPPED[m.clip_low && m.clip_high ? "both" : m.clip_low ? "low" : "high"][key];
+    if (mark !== undefined) return { mark, why: "Clipped" };
+  }
+  if (key === "Rise" && m.rise_lim_s > 0 || key === "Fall" && m.fall_lim_s > 0) return { mark: "<", why: "Too fast" };
+  return null;
 }
 
 // measReset starts a new population: every count from zero, the spread
@@ -97,7 +119,8 @@ function measAccumulate() {
       const id = ids[j];
       let s = measStats.get(id);
       if (!s) { s = new RunStats(); measStats.set(id, s); }
-      s.add(measValue(k, m));
+      const b = measBound(k, m);
+      if (b) s.addBound(b.mark ? measValue(k, m) : NaN, b); else s.add(measValue(k, m));
     }
   }
 }
@@ -172,12 +195,14 @@ function measRender(force) {
   const rows = measRows.length;
   for (const r of measRows) {
     const s = measStats.get(r.id), n = s ? s.n : 0, u = r.unit;
-    measPut(r, 0, s ? measFmt(s.last, u) : "—");
-    measPut(r, 1, n ? measFmt(s.mean, u) : "—");
-    measPut(r, 2, n ? measFmt(s.min, u) : "—");
-    measPut(r, 3, n ? measFmt(s.max, u) : "—");
-    measPut(r, 4, n > 1 ? measFmt(s.sdev(), u, 2) : "—");
-    measPut(r, 5, String(n));
+    // a bound among the readings: their mean, extremes and spread are not known
+    const off = s && s.bounds ? s.boundWhy : "";
+    measPut(r, 0, s ? (Number.isFinite(s.last) ? s.lastMark : "") + measFmt(s.last, u) : "—");
+    measPut(r, 1, off || (n ? measFmt(s.mean, u) : "—"));
+    measPut(r, 2, n && !off ? measFmt(s.min, u) : "—");
+    measPut(r, 3, n && !off ? measFmt(s.max, u) : "—");
+    measPut(r, 4, n > 1 && !off ? measFmt(s.sdev(), u, 2) : "—");
+    measPut(r, 5, String(n + (s ? s.bounds : 0)));
   }
   const who = sel ? chanName(sel) : "Both channels";
   let sub = who + " · " + rows + " readings · " + (measCaptures ? measCaptures + (measCaptures === 1 ? " capture" : " captures") : "waiting for captures");

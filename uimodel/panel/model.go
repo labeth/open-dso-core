@@ -377,7 +377,7 @@ type sv struct {
 	serial    engine.SerialParams
 
 	chDisp            [maxChans]bool
-	captured          [maxChans]bool // shown, or hidden and still captured for what reads it (syncUses)
+	captured          [maxChans]bool // on, or off and still sampled for a two-line bus trigger
 	showMeas, persist bool
 	viewMode          int
 	mathMode          int

@@ -133,7 +133,9 @@ func TestMasterReviewCancelWritesNothing(t *testing.T) {
 	for range 8 {
 		r.show(toneFrame(""))
 	}
-	c.captureRef(0) // REF A occupied
+	if err := c.captureRef(0); err != nil { // REF A occupied
+		t.Fatal(err)
+	}
 	ref0, st0 := c.RefView(), r.eng.Snapshot()
 	calls0 := len(r.eng.calls)
 	for _, cancel := range []string{"f1", "menu"} {

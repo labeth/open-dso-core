@@ -14,10 +14,11 @@ class RunStats {
   // TRLC-LINKS: REQ-DSO-217
   constructor() { this.reset(); }
   // TRLC-LINKS: REQ-DSO-217
-  reset() { this.n = 0; this.mean = 0; this.m2 = 0; this.min = Infinity; this.max = -Infinity; this.last = NaN; }
+  reset() { this.n = 0; this.mean = 0; this.m2 = 0; this.min = Infinity; this.max = -Infinity; this.last = NaN; this.lastMark = ""; this.bounds = 0; this.boundWhy = ""; }
   // TRLC-LINKS: REQ-DSO-217
   add(v) {
     this.last = typeof v === "number" ? v : NaN;
+    this.lastMark = "";
     if (!Number.isFinite(this.last)) return;
     this.n++;
     const d = v - this.mean;
@@ -26,6 +27,10 @@ class RunStats {
     if (v < this.min) this.min = v;
     if (v > this.max) this.max = v;
   }
+  // addBound counts a reading that is only a bound of the signal's own value
+  // ({mark, why}): it is no value to average.
+  // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+  addBound(v, b) { this.last = v; this.lastMark = b.mark; this.bounds++; this.boundWhy = b.why; }
   // TRLC-LINKS: REQ-DSO-217
   sdev() { return this.n > 1 ? Math.sqrt(this.m2 / (this.n - 1)) : NaN; }
 }

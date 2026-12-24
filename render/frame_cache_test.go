@@ -208,3 +208,41 @@ func TestUITextBig(t *testing.T) {
 		}
 	}
 }
+
+// A picture drawn again with the measurements of the first shows the same
+// readouts, though their refresh came due between the two and the record
+// moved a code; the ones of now are measured afresh after it.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
+func TestMeasuredDrawsThePicturesOwnReadouts(t *testing.T) {
+	f := measFrame(rand.New(rand.NewSource(3)), 810001)
+	hud := HUD{SampleS: 1e-6, Running: true}
+	hud.Ch[0] = Channel{VdivV: 1, Probe: 1}
+	due := func() {
+		for c := range measSlots {
+			measSlots[c].at = measSlots[c].at.Add(-measRefresh)
+		}
+	}
+	chanMeasure(f, hud, 0)
+	next := *f
+	next.Traces = append(next.Traces[:0:0], f.Traces...)
+	next.Traces[0].Codes8 = bytes.Clone(f.Codes8(0))
+	for i, v := range next.Traces[0].Codes8 {
+		if v > 0 {
+			next.Traces[0].Codes8[i] = v - 1
+		}
+	}
+	next.Seq, next.ContentID = f.Seq+1, f.ContentID+1
+	page := chanMeasure(&next, hud, 0) // within the refresh: the record's before
+	var m Measured
+	m.Take()
+	due()
+	var again, now any
+	m.With(func() { again = chanMeasure(&next, hud, 0) })
+	if again != any(page) {
+		t.Error("drawn again, the readout was measured anew")
+	}
+	due()
+	if now = chanMeasure(&next, hud, 0); now == any(page) {
+		t.Error("the readouts stay the first picture's")
+	}
+}

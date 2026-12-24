@@ -25,7 +25,9 @@ func TestRefSavesTheScreenWindow(t *testing.T) {
 		}
 	}
 	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
-	c.captureRef(0)
+	if err := c.captureRef(0); err != nil {
+		t.Fatal(err)
+	}
 	r := c.RefView()[0]
 	if len(r.Ch[0]) != RefCols || !r.Show {
 		t.Fatalf("ref %d columns, show %v", len(r.Ch[0]), r.Show)
@@ -116,7 +118,9 @@ func TestRefsExportForTheWeb(t *testing.T) {
 		f.Codes8(0)[i], f.Codes8(1)[i] = 128, 60
 	}
 	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
-	c.captureRef(0)
+	if err := c.captureRef(0); err != nil {
+		t.Fatal(err)
+	}
 	e := c.RefsExport()
 	a := e[0]
 	if !a.Has || e[1].Has || a.Cols != RefCols || len(a.C1) != RefCols || a.C1[0] != 128 || a.C2[0] != 60 {
@@ -142,7 +146,9 @@ func TestRefsExportAtTheWebsCodesPerDiv(t *testing.T) {
 		f.Codes8(0)[i], f.Codes8(1)[i] = 128+90, 128-30 // 3 and -1 divisions
 	}
 	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
-	c.captureRef(0)
+	if err := c.captureRef(0); err != nil {
+		t.Fatal(err)
+	}
 	a := c.RefsExport()[0]
 	if !a.Has || a.C1[0] != 128+75 || a.C2[0] != 128-25 {
 		t.Fatalf("codes %v, %v at 25 a division: want 203, 103", a.C1[0], a.C2[0])

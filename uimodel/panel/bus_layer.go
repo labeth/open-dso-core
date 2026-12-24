@@ -200,9 +200,10 @@ func uartLineRow() *row {
 // selectedPacket is the BUS list's selected packet (false: none).
 // TRLC-LINKS: REQ-DSO-248
 func (c *Controller) selectedPacket() (Packet, bool) {
+	s := c.snap()
 	c.amu.Lock()
 	defer c.amu.Unlock()
-	rows, partial := busRows(&c.ana)
+	rows, _, partial := busShown(s, &c.ana)
 	sel := busSelected(&c.ana, rows, partial)
 	if sel < 0 || sel >= len(rows) {
 		return Packet{}, false

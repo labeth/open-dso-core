@@ -54,9 +54,9 @@ type HUD struct {
 	Trigd         bool
 	SampleS       float64 // per-sample seconds (frequency readout)
 	// RecordHz is the record's sample rate a channel, whatever share of its
-	// samples the display was given (0: 1/SampleS); RateNote is what still
-	// reads the hidden channel and so holds the one shown at the rate of two
-	// ("bus trigger"; "" nothing).
+	// samples the display was given (0: 1/SampleS); RateNote is what
+	// samples the channel that is off and so holds the one shown at the rate
+	// of two ("bus trigger"; "" nothing).
 	RecordHz    float64
 	RateNote    string
 	TrigPosFrac float64 // horizontal trigger position, 0.5 = centre
@@ -151,6 +151,7 @@ type HUD struct {
 	MaskPass       int64
 	MaskFail       int64
 	MaskSkip       int64
+	MaskWhy        string // what keeps the mask test from comparing now ("" nothing)
 	MaskStopped    bool
 	MaskMsg        string // panel build/status line ("" when idle)
 	ZoneSkip       int64  // zone-armed publishes that were untestable (env/roll)

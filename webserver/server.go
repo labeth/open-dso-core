@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/labeth/open-dso-core/instrument"
 )
 
 // Server serves the page, its assets and the API over a Scope. A reply is
@@ -31,6 +33,8 @@ type Server struct {
 
 	pprof bool
 	proof func() (PanelProof, error) // the panel's page read back (WithPanelProof)
+
+	falseTrigs func() []instrument.FalseTrigger // WithFalseTriggers
 }
 
 // Option configures a Server.
@@ -111,6 +115,9 @@ func (s *Server) Handler() http.Handler {
 	}
 	if s.proof != nil {
 		mux.HandleFunc("GET /debug/panel.png", s.hPanelProof)
+	}
+	if s.falseTrigs != nil {
+		mux.HandleFunc("GET /debug/triggers", s.hFalseTriggers)
 	}
 	// "/" catches the page plus every embedded .js/.css (served in hRoot).
 	return mux

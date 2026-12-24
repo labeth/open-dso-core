@@ -786,7 +786,7 @@ func acqRows() []*row {
 			}
 			return directOnly(c, func() { c.eng.SetETS(v == 1) })
 		},
-		def:  func(c *Controller) error { return directOnly(c, func() { c.eng.SetETS(false) }) },
+		def: func(c *Controller) error { return directOnly(c, func() { c.eng.SetETS(false) }) },
 	}
 	depth := &row{
 		id: "acq.depth", label: "Memory depth", kind: wsview.Enum,
@@ -801,7 +801,7 @@ func acqRows() []*row {
 				}
 				return []opt{{s.st.MemDepth, depthText(s.st.MemDepth) + " (auto)"}}
 			}
-			o := []opt{{2048, "2k"}, {6144, "6k"}, {14336, "14k"}, {20480, "20k"}}
+			o := []opt{{0, "Auto"}, {2048, "2k"}, {6144, "6k"}, {14336, "14k"}, {20480, "20k"}}
 			if !slices.ContainsFunc(o, func(x opt) bool { return x.v == s.memDepth }) && s.memDepth > 0 {
 				// a depth the scope started with (or SCPI set) is shown and can
 				// be picked back
@@ -816,7 +816,7 @@ func acqRows() []*row {
 			return s.memDepth
 		},
 		set: func(c *Controller, v int) error { return directOnly(c, func() { c.eng.SetMemDepth(v) }) },
-		def: func(c *Controller) error { return directOnly(c, func() { c.eng.SetMemDepth(20480) }) },
+		def: func(c *Controller) error { return directOnly(c, func() { c.eng.SetMemDepth(0) }) },
 	}
 	run := &row{
 		id: "acq.run", label: "Acquisition", kind: wsview.Enum, hdr: "RUN CONTROL",
@@ -1370,7 +1370,8 @@ func cursorText(s *sv, k int) string {
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-217
 func cursorRange(s *sv) (lo, hi float64) {
 	if s.curType == 1 {
-		return cursorVoltAt(s, 1, s.curVCh), cursorVoltAt(s, 0, s.curVCh)
+		a, b := cursorVoltAt(s, 1, s.curVCh), cursorVoltAt(s, 0, s.curVCh)
+		return min(a, b), max(a, b)
 	}
 	return cursorTimeAt(s, 0), cursorTimeAt(s, 1)
 }
@@ -1424,7 +1425,7 @@ func cmpRows() []*row {
 			help: "Store the screen as reference " + n + " and show it (COMPARE: the REF " + n + " row push), or delete it.",
 			acts: func(s *sv) []act {
 				return []act{
-					{id: "store", t: "Store now", undo: undoStore + n, run: func(c *Controller) error { return c.replaceRef(i) }},
+					{id: "store", t: "Store now", undo: undoStore + n, run: func(c *Controller) error { return c.storeRefAct(i) }},
 					{id: actClear, t: labelClear, dim: !s.refHas[i], undo: undoClear + n, run: func(c *Controller) error { return c.clearRefUndo(i) }},
 				}
 			},
@@ -1527,7 +1528,7 @@ func cmpRows() []*row {
 		id: "cmp.counters", label: "Counters", kind: wsview.Action, help: "Zero the pass/fail counts.",
 		acts: func(*sv) []act { return []act{{id: "reset", t: "Reset", run: (*Controller).resetMaskCounters}} },
 		status: func(s *sv) string {
-			return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) + maskSkipText(s)
+			return fmt.Sprintf("pass %d  fail %d", s.st.MaskPass, s.st.MaskFail) + maskSkipText(s) + notTesting(s)
 		},
 	}
 	depthOpts := func(*sv) []opt {

@@ -323,19 +323,16 @@ func (c *Controller) setInvert(ch int, on bool) error {
 	return nil
 }
 
-// setChanShown shows or hides a channel's trace. The instrument state is
-// given this channel's state itself: a snapshot taken meanwhile (a page
-// reading the sheets) adopts the instrument's older states into chDisp,
-// after which pushing chDisp would find nothing to change.
-// TRLC-LINKS: REQ-DSO-212
+// setChanShown shows or hides a channel's trace; what goes with it is said.
+// The instrument state is given this channel's state itself: a snapshot
+// taken meanwhile (a page reading the sheets) adopts the instrument's older
+// states into chDisp, after which pushing chDisp would find nothing to
+// change.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-300
 func (c *Controller) setChanShown(ch int, on bool) error {
 	ch = c.chOf(ch)
-	c.syncUses() // before it is hidden: what still reads it is captured on
-	c.mu.Lock()
-	c.chDisp[ch] = on
-	c.mu.Unlock()
-	if cs, ok := c.fe.(channelShower); ok && cs.ChannelOn(ch) != on {
-		cs.SetChannelOn(ch, on)
+	if notes := c.switchChan(ch, on); len(notes) > 0 {
+		c.sayChan(ch, on, notes)
 	}
 	return nil
 }
@@ -607,14 +604,7 @@ func (c *Controller) showRef(i int, on bool) error {
 // storeRef snapshots the screen into a reference slot.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-138
 func (c *Controller) storeRef(i int) error {
-	c.captureRef(i & 1)
-	c.mu.Lock()
-	ok := c.refs[i&1].has
-	c.mu.Unlock()
-	if !ok {
-		return errors.New("no frame to store")
-	}
-	return nil
+	return c.captureRef(i & 1)
 }
 
 // ---- mask ----

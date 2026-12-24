@@ -153,6 +153,8 @@ function frame(n, period, shift, noise, amp, harmonics) {
   const railed = new Float64Array(1024);
   for (let i = 0; i < 1024; i++) railed[i] = i % 128 < 64 ? 5 : 253;
   check("railed frame clipped", srClipped(railed));
+  for (let i = 0; i < 1024; i++) railed[i] = i % 128 < 64 ? 40 : 248; // a 12-bit converter's 0xF7F
+  check("a converter that ends inside the 8-bit range clips there", srClipped(railed, [8, 247.94]) && !srClipped(railed));
 }
 
 // One-cycle gates have no resolved spectral fundamental. Never fit their noise.

@@ -300,17 +300,6 @@ func hdCoarse(coarse [2]bool, p int) bool {
 	return coarse[0] && p == mRise || coarse[1] && p == mFall
 }
 
-// hdNot is what is wrong with a channel's record for some measurements.
-type hdNot struct {
-	clipped bool
-	coarse  [2]bool
-}
-
-// of reports whether measurement p is none then: no reading, and nothing for
-// the statistics.
-// TRLC-LINKS: REQ-DSO-403
-func (n hdNot) of(p int) bool { return n.clipped && !hdOnCrossings(p) || hdCoarse(n.coarse, p) }
-
 // whyNot is why channel ch has no measurement p now, "" when it has one.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) whyNot(d *hdChan, ch, p int) string {

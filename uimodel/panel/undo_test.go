@@ -251,6 +251,9 @@ func TestRecallAndReferenceUndo(t *testing.T) {
 	for _, step := range []struct{ row, key string }{{"cmp.store_a", "Store now"}, {"cmp.store_a", labelClear}, {"cmp.clear_refs", "Clear A + B"}} {
 		goRow(t, c, step.row)
 		pickKey(t, c, step.key)
+		if step.key == "Store now" { // reviewed first
+			tapKey(c, KeyF5)
+		}
 		if n := c.View().Notice; !strings.Contains(n, "press again to undo") {
 			t.Errorf("%s: notice %q", step.key, n)
 		}

@@ -5152,11 +5152,13 @@ requirements:
     produce; replayed captures give exactly the reported fields; native and browser sessions agree field for field.
 - id: REQ-DSO-300
   title: A channel switched off
-  text: The instrument shall move a one-channel analog trigger off a channel being switched off to the first channel
-    still on, keep capturing a channel that is off while the trigger, a decoder, a chosen measurement, math, X-Y,
-    the FFT, Bode, SOUND, the mask test, a master, a reference comparison or super-resolution reads it, name that
-    reader beside the channel and in the notice of the key that switched it off, and capture a lone channel in a
-    faster one-channel mode only while nothing reads another.
+  text: The instrument shall stop sampling a channel that is switched off, so that a channel left on alone has the
+    scope's faster one-channel rate at once, except while a bus trigger that decodes two lines reads the channel,
+    turn off the bus decoder, math, X-Y, Bode, SOUND, mask test, master and super-resolution that read
+    it, move the FFT and a one-channel trigger from it to the first channel still on, and turn off a one-line bus
+    trigger and the zones on it, say what stopped, moved or keeps the channel sampled in the notice, and show
+    a bus trigger that keeps it beside the channel in every workspace, and switch a channel on when a trigger
+    or a reader is put on it.
   status: implemented
   realizes:
   - CAP-DSO-TRIGGER
@@ -5167,12 +5169,16 @@ requirements:
   - FU-DSO-PANEL
   verificationMethods:
   - test
-  verificationCriteria: An edge, pulse or runt trigger on C1 moves to C2 with its level when C1 is switched off and
-    stays on C2 when C1 comes back; a trigger set on a channel already off, the last channel switched off and a UART
-    trigger keep their source; the 2 key on the trigger's channel moves the trigger to C1 and its notice says so.
-  notes: The trigger on a channel nobody looks at fires on a signal off the screen, and a board's one-channel mode
-    (the SDS1000CML+'s 1 GS/s) runs only with the trigger on the one channel shown. Protocol, pattern and two-input
-    triggers and the serial trigger keep their sources.
+  verificationCriteria: With the edge trigger, the SPI decoder and math on both channels, CH2 off by its key, its
+    settings row or the state plans half the sample interval on the scope's own board, turns the decoder and math
+    off and says so, and CH2 on again leaves them off; an edge, pulse or runt trigger on C1 moves to C2 with its level
+    when C1 goes off and stays there when C1 comes back; an SPI trigger with CH2 off keeps both channels sampled at
+    the two-channel rate with "bus trigger" beside CH2 in every workspace, and Edge picked then ends that; a UART
+    trigger on C1 keeps running at the one-channel rate with CH2 off and turns off with C1; a decoder put on a
+    channel that is off switches it on; undo brings the channel and its decoder back.
+  notes: A chosen measurement of a channel that is off stays in the list without a value, and a reference stays
+    stored. A pattern, two-input or protocol trigger type of a scope with more inputs keeps its sources; with every
+    channel off so does each trigger.
 - id: REQ-DSO-301
   title: One pending action per control
   text: The instrument shall allow its web page one pending request per control, send one request per activation

@@ -15,16 +15,18 @@ function srMeanStd(arr) {
 }
 
 // srClipped mirrors the device's rail calibration: piled samples within 2
-// codes of a rail (low ~6, high ~252) mean the frame is clipping.
+// codes of a rail (low ~6, high ~252) mean the frame is clipping. rail is the
+// converter's own range [low, high] in the same units (a frame's rail), for
+// one that ends inside the 8-bit range.
 // TRLC-LINKS: REQ-DSO-019
-function srClipped(sig) {
-  const n = sig.length;
+function srClipped(sig, rail) {
+  const n = sig.length, rl = rail ? Math.max(6, rail[0] + 0.5) : 6, rh = rail ? Math.min(253, rail[1] - 0.5) : 253;
   let lo = 255, hi = 0;
   for (let i = 0; i < n; i++) { const v = sig[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
-  if (lo > 6 && hi < 253) return false;
+  if (lo > rl && hi < rh) return false;
   let nlo = 0, nhi = 0;
   for (let i = 0; i < n; i++) { const v = sig[i]; if (v <= lo + 2) nlo++; if (v >= hi - 2) nhi++; }
-  return (lo <= 6 && nlo * 200 > n) || (hi >= 253 && nhi * 200 > n);
+  return (lo <= rl && nlo * 200 > n) || (hi >= rh && nhi * 200 > n);
 }
 
 // srCrossings returns interpolated sample indices where sig crosses `level`
@@ -196,6 +198,7 @@ function srNew(n, K) {
   });
   return {
     n, K, nbins,
+    rail: null, // the converter's range in the samples' units (srClipped)
     kernel: "interp", // "interp" = resample every frame at every fine bin
     // (each bin averages ALL frames); "drizzle" = linear deposit (each bin
     // averages ~frames/K).

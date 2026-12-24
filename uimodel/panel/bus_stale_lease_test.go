@@ -159,7 +159,7 @@ func TestFrameOfTheTimebaseBeforeLeasesNothing(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-214
 func TestBusLeaseIsProvedAgain(t *testing.T) {
 	c, _, now := spiCtl(t, wsview.Bus)
-	coarse := spiFrame(1, 50e-6, 0, true)
+	coarse := spiFrame(1001, 50e-6, 0, true) // no other test's frame: a decode is kept by the number
 	coarse.Traces[0].Codes8, coarse.Traces[1].Codes8 = spiFrame(1, 500e-6, 0, true).Codes8(0), spiFrame(1, 500e-6, 0, true).Codes8(1)
 	c.OnFrame(coarse) // the view was too coarse, whatever made it so
 	if !leased(c) {

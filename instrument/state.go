@@ -61,13 +61,6 @@ type State struct {
 	// installed, untested.
 	ZoneMode int
 	Zones    []Zone
-	// Uses is, a channel, what reads it besides the screen, in the words the
-	// screen says it with ("bus decode", "measured", "math"), "" for nothing:
-	// a channel something reads is captured while it is off (Channel.On says
-	// only whether it is shown). The user interface keeps it; it is no
-	// setting and is saved nowhere. The trigger's own lines are not in it
-	// (engine.StateRequest adds them).
-	Uses []string `json:"-"`
 	// CaptureGen moves whenever something changes that a capture is made
 	// with, a run or a shot started among it, and not when a run is stopped. The model gives it (whatever a writer puts
 	// there), every frame carries its capture's (sample.Frame.CaptureGen),
@@ -84,7 +77,6 @@ func (s State) Clone() State {
 	s.Serial.Bytes = slices.Clone(s.Serial.Bytes)
 	s.Serial.Pattern = slices.Clone(s.Serial.Pattern)
 	s.Zones = slices.Clone(s.Zones)
-	s.Uses = slices.Clone(s.Uses)
 	return s
 }
 
@@ -103,46 +95,89 @@ func (s State) Equal(o State) bool {
 		s.Averages == o.Averages && s.EresLen == o.EresLen && s.Precision == o.Precision &&
 		s.PrecisionRateHz == o.PrecisionRateHz && s.ETS == o.ETS &&
 		s.Trigger.Equal(o.Trigger) && s.LevelSet == o.LevelSet && s.Qual == o.Qual && s.Sweep == o.Sweep && s.Single == o.Single && s.Running == o.Running &&
-		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones) && slices.Equal(s.Uses, o.Uses)
+		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones)
 }
 
 // sameCapture reports that a capture made in state o is one of state s: they
-// differ in no more than a run stopped or what a read channel is read for.
+// differ in no more than a run stopped.
 // TRLC-LINKS: REQ-DSO-008
 func (s State) sameCapture(o State) bool {
 	if o.Running && !s.Running || o.Single && !s.Single {
 		return false // a run or a shot started: what is shown is of the one before
 	}
-	for ch := range s.Channels {
-		if s.reads(ch) != o.reads(ch) {
-			return false
-		}
-	}
-	o.Running, o.Single, o.Uses = s.Running, s.Single, s.Uses
+	o.Running, o.Single = s.Running, s.Single
 	return s.Equal(o)
 }
 
-// reads reports a channel something besides the screen reads.
-// TRLC-LINKS: REQ-DSO-008
-func (s State) reads(ch int) bool { return ch < len(s.Uses) && s.Uses[ch] != "" }
-
-// Request is what the planner is asked for in state s: the channels that
-// are on, the timebase, the depth and the mode.
-// TRLC-LINKS: REQ-DSO-008
+// Request is what the planner is asked for in state s: the channels it
+// samples (Sampled), the timebase, the depth and the mode.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-300
 func (s State) Request() hal.Request {
 	var on []int
-	for c, ch := range s.Channels {
-		if ch.On {
+	for c := range s.Channels {
+		if s.Sampled(c) {
 			on = append(on, c)
 		}
 	}
 	return hal.Request{Channels: on, TimePerDivS: s.TimeDivS, DelayS: s.DelayS, Depth: s.Depth, Mode: s.Mode, ETS: s.ETS}
 }
 
+// Sampled reports whether channel ch is sampled in state s: it is on, or a
+// bus trigger that decodes two lines reads it. Nothing else samples a
+// channel that is off, so the one left on has the board's faster
+// one-channel mode.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-013, REQ-DSO-300
+func (s State) Sampled(ch int) bool {
+	return ch >= 0 && ch < len(s.Channels) && (s.Channels[ch].On || s.busReads(ch))
+}
+
+// busReads reports a bus trigger of two lines, one of them on channel ch:
+// the armed serial trigger, or the running I2C or SPI trigger type.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-300
+func (s State) busReads(ch int) bool {
+	if s.SerialMode != 0 {
+		return prototrig.TwoLine(s.Serial.Proto) && (ch == s.Serial.ChA || ch == s.Serial.ChB)
+	}
+	reads := func(lines ...prototrig.Line) bool {
+		return slices.ContainsFunc(lines, func(l prototrig.Line) bool {
+			return l.Source.Kind == hal.Analog && l.Source.Index == ch
+		})
+	}
+	for _, g := range s.Trigger.Configs[s.Trigger.running()].Stages {
+		switch p := g.Proto.(type) {
+		case prototrig.I2C:
+			return reads(p.SCL, p.SDA)
+		case prototrig.SPI:
+			return reads(p.Clock, p.Data) || p.SelectMode != prototrig.SelectTimeout && reads(p.Select)
+		}
+	}
+	return false
+}
+
 // TriggerSpec is the running trigger type of state s in the HAL's terms,
 // at the sweep the board runs.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (s State) TriggerSpec() hal.TriggerSpec { return s.Trigger.Spec(s.BoardSweep()) }
+
+// WantedSpec is the trigger state s asks for with the armed serial trigger
+// or zones in it, whose levels the engine still has to place: a board that
+// plans a capture before the trigger is programmed reads from it which
+// channels the trigger will watch.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-013, REQ-DSO-014
+func (s State) WantedSpec() hal.TriggerSpec {
+	spec := s.TriggerSpec()
+	switch {
+	case s.SerialMode != 0 && s.Serial.Proto > 0:
+		spec.Stages = []hal.TrigStage{{
+			Node: hal.NodeProtocol, Source: hal.Source{Kind: hal.Analog, Index: s.Serial.ChA},
+			Proto: &prototrig.Bus{Request: s.Serial},
+		}}
+	case s.ZonesArmed() && len(spec.Stages) > 0:
+		spec.Stages = slices.Clone(spec.Stages)
+		spec.Stages[0].Zones = s.HALZones()
+	}
+	return spec
+}
 
 // BoardSweep is the sweep the board runs: a single shot armed in NORMAL is
 // the board's single sweep; one armed in AUTO free-runs until a triggered

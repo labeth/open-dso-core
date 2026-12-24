@@ -4,11 +4,16 @@ package panel
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/settings"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -24,10 +29,11 @@ func genFrame(seq, gen uint64, tdiv float64) *sample.Frame {
 // summary count.
 // TRLC-LINKS: REQ-DSO-214
 func listCounts(c *Controller) (rows int, sheet string) {
+	s := c.snap()
 	c.amu.Lock()
 	defer c.amu.Unlock()
-	r, _ := busRows(&c.ana)
-	sheet, _ = listedPackets(c.ana.res, r, c.ana.live, false)
+	r, live, _ := busShown(s, &c.ana)
+	sheet, _ = listedPackets(c.ana.res, r, live, false)
 	return len(r), sheet
 }
 
@@ -64,7 +70,10 @@ func TestPacketListLeavesWhatIsNoLongerCaptured(t *testing.T) {
 	for seq := uint64(2); seq < 5; seq++ {
 		c.OnFrame(deep(seq, 1)) // captured before the change
 	}
-	check("the picture before the change", many) // the list is its picture's
+	check("the plot acquiring", 0) // its picture is gone, and the rows with it
+	if p := c.busPane(c.snap()); len(p.Lines) != 0 || len(p.Marks) != 0 || p.Empty != busAcquiring || strings.Contains(p.Caption, "packet") {
+		t.Errorf("the plot acquiring: %d lines, %d marks, %q, caption %q", len(p.Lines), len(p.Marks), p.Empty, p.Caption)
+	}
 	c.OnFrame(genFrame(5, 2, 50e-6))
 	check("50 us/div", 1)
 
@@ -178,5 +187,95 @@ func testMaskBuildTakesNoStaleFrame(t *testing.T) {
 		if v > 230 {
 			t.Fatalf("the mask reaches %d: a stale capture is in it", v)
 		}
+	}
+}
+
+// A record all inside one packet lists none and says why.
+// TRLC-LINKS: REQ-DSO-214
+func TestBusSaysThePacketIsCut(t *testing.T) {
+	cut := decode.Result{OK: true, Proto: "spi", Spans: []decode.Span{{I0: 0, I1: 9, Kind: "gap"}}}
+	for want, got := range map[string]string{
+		"No packets on screen": busEmpty(decode.Result{OK: true, Proto: "spi"}, false),
+		busAcquiring:           busEmpty(cut, true),
+		"Packet cut at the edges: slower time/div": busEmpty(cut, false),
+	} {
+		if got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// A reference is stored of a capture made with the settings it is stored
+// with: right after a V/div or time/div change the picture is still the one
+// before, whose codes at the new scale are another signal. And one that
+// could not be stored is not said to be, whatever the slot held.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-218
+func TestReferenceIsOfTheSettingsItIsStoredWith(t *testing.T) {
+	c, eng, _ := spiCtl(t, wsview.Compare)
+	f := genFrame(1, 1, 50e-6)
+	f.Content, f.Flags = sample.RawFullRate, 0
+	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+	set := func(gen uint64) {
+		eng.statMu.Lock()
+		eng.stats.CaptureGen = gen
+		eng.statMu.Unlock()
+	}
+	set(1)
+	if err := c.storeRef(0); err != nil {
+		t.Fatal(err)
+	}
+	was := c.refs[0].gen
+	set(2) // V/div turned: the next capture is on its way
+	if err := c.storeRef(0); err == nil || c.refs[0].gen != was {
+		t.Errorf("the capture before the change was stored (%v)", err)
+	}
+	f.CaptureGen = 2
+	if err := c.storeRef(0); err != nil || c.refs[0].gen == was {
+		t.Errorf("the capture after it was not (%v)", err)
+	}
+	was = c.refs[0].gen
+	f.Flags = sample.Envelope
+	if err := c.storeRef(0); err == nil || c.refs[0].gen != was {
+		t.Errorf("a picture that cannot be stored was said to be (%v)", err)
+	}
+}
+
+// Records inside one long burst say nothing against the bus AUTO found: the
+// clock runs, no byte can be placed.
+// TRLC-LINKS: REQ-DSO-222
+func TestCutPacketIsStillTheBus(t *testing.T) {
+	cut := decode.Result{OK: true, Proto: "spi", Spans: []decode.Span{{I0: 0, I1: 90, Kind: "gap"}}}
+	if !decodesBus(cut) || !readsBus(cut) {
+		t.Error("a packet longer than the record reads as no bus")
+	}
+	if none := (decode.Result{OK: true, Proto: "spi"}); decodesBus(none) || readsBus(none) {
+		t.Error("nothing reads as a bus")
+	}
+}
+
+// Default Setup and a recalled setup put the record depth back too: the
+// scope's own choice at power-on. A depth left standing is refused, and the
+// setup with it, at a time/div whose record is shorter.
+// TRLC-LINKS: REQ-DSO-136
+func TestMemoryDepthIsPartOfTheSetup(t *testing.T) {
+	c, eng, _ := newC(t)
+	auto := instrument.New(instrument.State{Channels: make([]hal.Channel, 2), TimeDivS: 1e-3}, nil)
+	saved := settings.Collect(auto, nil, nil, nil)
+	auto.SetMemDepth(20480)
+	settings.Apply(saved, auto, nil, nil, nil, t.Logf)
+	if d := auto.State().Depth; d != 0 {
+		t.Errorf("a recalled setup left a depth of %d", d)
+	}
+	eng.SetMemDepth(14336)
+	c.DefaultSetup()
+	if d := eng.Snapshot().MemDepth; d != 0 {
+		t.Errorf("Default Setup left a depth of %d", d)
+	}
+	eng.SetMemDepth(14336)
+	if err := rowByID["acq.depth"].def(c); err != nil || eng.Snapshot().MemDepth != 0 {
+		t.Errorf("the row's default is %d (%v)", eng.Snapshot().MemDepth, err)
+	}
+	if got := rowText(c, "acq.depth"); got != "Auto" {
+		t.Errorf("the row reads %q", got)
 	}
 }

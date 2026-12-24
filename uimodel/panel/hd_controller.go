@@ -357,6 +357,7 @@ func (h *HD) Input(ev hal.InputEvent) {
 func (h *HD) done() {
 	h.changes.Add(1)
 	h.settle()
+	h.views()
 	h.c.afterInput()
 	h.publish()
 }

@@ -80,9 +80,12 @@ func TestHDOverdrivenTwelveBits(t *testing.T) {
 		}
 		checkView(t, x.name, &r.v)
 	}
-	for _, m := range r.v.Measure.Rows {
-		if strings.HasSuffix(m.ID, ".pkpk") && (m.Mean.V != whole || m.Minimum.V != whole || m.Maximum.V != whole) {
-			t.Errorf("the statistics took a clipped record: %+v, the whole one had %g", m, whole)
+	if whole == 0 {
+		t.Error("no peak-peak of the whole record")
+	}
+	for _, m := range r.v.Measure.Rows { // one of the captures counted was a bound: the rest do not stand for all of them
+		if strings.HasSuffix(m.ID, ".pkpk") && (m.Mean.Why != hdClippedWhy || m.Minimum.Why != hdClippedWhy || m.Maximum.Why != hdClippedWhy) {
+			t.Errorf("the statistics pass over a clipped record: %+v", m)
 		}
 	}
 	r.inv.on[0] = true

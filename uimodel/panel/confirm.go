@@ -11,8 +11,8 @@ import (
 )
 
 // The review before a write (REQ-DSO-306, implementation.md "Compatibility
-// decisions"): a master that replaces REF A and the mask, or a setup slot
-// overwritten. It names the resource and the consequence over the sheet;
+// decisions"): a master that replaces REF A and the mask, a reference stored
+// over another, or a setup slot overwritten. It names the resource and the consequence over the sheet;
 // F1 (or Menu) cancels and writes nothing, F5 does the write. F5 counts
 // only once the key that opened the review has been released: a held key
 // and its auto-repeat (key-downs with no key-up between) do nothing. A
@@ -26,6 +26,7 @@ const (
 	confirmNone   confirmKind = iota
 	confirmMaster             // COMPARE again: stack a master into REF A and build the mask
 	confirmSlot               // the FILE tab: save over an occupied (or unknown) setup slot
+	confirmRef                // the COMPARE tab: store over an occupied reference
 	numConfirms               // how many there are
 )
 
@@ -33,7 +34,7 @@ const (
 // and whether that key has been released since (the action is armed).
 type confirmState struct {
 	kind  confirmKind
-	slot  int
+	slot  int // the setup slot, or the reference
 	key   string
 	armed bool
 	// a setup slot's contents as read when the review opened
@@ -176,8 +177,12 @@ func (c *Controller) reviewHolds(name string) bool {
 // confirmCancelText is the notice a cancelled review leaves.
 // TRLC-LINKS: REQ-DSO-306
 func confirmCancelText(cs confirmState) string {
-	if cs.kind == confirmSlot {
+	switch cs.kind {
+	case confirmRef:
+		return fmt.Sprintf("Cancelled - REF %c kept", 'A'+cs.slot)
+	case confirmSlot:
 		return fmt.Sprintf("Cancelled - setup %02d kept", cs.slot)
+	case confirmNone, confirmMaster, numConfirms:
 	}
 	return "Cancelled - REF A and the mask kept"
 }
@@ -192,6 +197,10 @@ func (c *Controller) confirmRun(cs confirmState) {
 		if err := c.saveSlot(cs.slot); err != nil {
 			c.toast(err.Error(), 2000*time.Millisecond)
 		}
+	case confirmRef:
+		if err := c.replaceRef(cs.slot); err != nil {
+			c.toast(err.Error(), 2000*time.Millisecond)
+		}
 	case confirmNone, numConfirms:
 	}
 }
@@ -203,6 +212,22 @@ func (c *Controller) openMasterReview() {
 	c.mu.Lock()
 	c.openConfirmLocked(confirmState{kind: confirmMaster})
 	c.mu.Unlock()
+}
+
+// storeRefAct is a reference's Store: an empty one stores at once, an
+// occupied one opens the review on the LCD; pressed again while a replaced
+// one can be put back, it does that. A remote's and the touch-first layout's
+// store at once (reviewsHere).
+// TRLC-LINKS: REQ-DSO-306, REQ-DSO-138, REQ-DSO-136
+func (c *Controller) storeRefAct(i int) error {
+	i &= 1
+	if !c.reviewsHere() || !c.snap().refHas[i] || c.undoOn(undoStore+"AB"[i:i+1]) {
+		return c.replaceRef(i)
+	}
+	c.mu.Lock()
+	c.openConfirmLocked(confirmState{kind: confirmRef, slot: i})
+	c.mu.Unlock()
+	return nil
 }
 
 // slotOccupied reads slot n again and reports whether saving there
@@ -321,6 +346,17 @@ func (c *Controller) confirmView(s *sv) *wsview.Confirm {
 		if !cs.known {
 			v.Help = fmt.Sprintf("Setup %02d could not be read and may hold settings. Replace it with current settings? This discards anything it held.", cs.slot)
 		}
+		v.Keys[4] = wsview.Key{Label: "Replace", Dim: !cs.armed}
+	case confirmRef:
+		name := fmt.Sprintf("REF %c", 'A'+cs.slot)
+		v.WSName = wsview.Names[wsview.Compare]
+		v.Rows = []wsview.ConfirmRow{
+			{Label: name, Value: "Occupied", Col: wsview.Warn},
+			{Label: "Stored", Value: si(s.refTdiv[cs.slot], "s") + "/div"},
+			{Label: "Current", Value: si(s.st.TdivSet(), "s") + "/div"},
+		}
+		v.Title = name
+		v.Help = "Replace " + name + " with the screen now?"
 		v.Keys[4] = wsview.Key{Label: "Replace", Dim: !cs.armed}
 	case confirmNone, numConfirms:
 	}

@@ -98,3 +98,38 @@ func TestHALCycleRunsTheBoardsSession(t *testing.T) {
 		t.Fatal("the cycle's close did not end the session")
 	}
 }
+
+// Work posted while a session runs leaves the acquisition with the session:
+// its pass goes on, a setting made with it is committed at once, and the
+// record held from before is not shown again in the middle of the stream.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-018
+func TestPostedWorkLeavesTheSessionItsPass(t *testing.T) {
+	fs := &fakeSession{}
+	m := instrument.New(loopState(hal.Auto), nil)
+	_, c := NewHALLoop(HALConfig{Board: sessionBoard{halfake.New(halfake.Config{}), fs}, Instrument: m})
+	c.Open()
+	ctx := context.Background()
+	if _, ok := c.Plan(ctx); !ok {
+		t.Fatal("no capture planned")
+	}
+	fs.active = true
+	fs.host.SetRunning(false)
+	c.Claim(ctx)
+	ran, steps := false, fs.steps
+	m.Post(func(context.Context) { ran = true })
+	if err := m.Change(func(s *instrument.State) error { s.TimeDivS *= 2; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Claim(ctx) || !ran || fs.steps != steps+1 {
+		t.Fatalf("work run %v, session steps %d (were %d): the pass left the session", ran, fs.steps, steps)
+	}
+	if c.cur.TimeDivS != m.State().TimeDivS {
+		t.Fatalf("the setting made with the work waits (tdiv %g)", c.cur.TimeDivS)
+	}
+	if err := m.Change(func(s *instrument.State) error { s.TimeDivS *= 2; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if c.Claim(ctx); c.cur.TimeDivS != m.State().TimeDivS {
+		t.Fatalf("the setting after it waits (tdiv %g)", c.cur.TimeDivS)
+	}
+}

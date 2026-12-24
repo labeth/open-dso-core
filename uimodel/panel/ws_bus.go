@@ -93,14 +93,19 @@ func (c *Controller) busFrame(a *anaState, s *sv, f *sample.Frame) {
 // decodeBus is busFrame's decode.
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
+	other := a.listProto != s.decProto
+	if other { // another protocol: none of these are its packets
+		a.list.Reset()
+		a.live, a.listKey, a.listProto = nil, "", s.decProto
+	}
 	if s.decProto == framecalc.ProtoOff {
 		a.res, a.resOK, a.live, a.rawKey = decode.Result{}, false, nil, ""
 		a.busKey = a.key
 		c.endBusRaw()
 		return
 	}
-	keep, was := c.keepsBus(a, s, f), a.res
-	a.res = framecalc.Decode(f, decodeParamsOf(s))
+	keep, was := !other && c.keepsBus(a, s, f), a.res
+	a.res, a.recTdivS = framecalc.Decode(f, decodeParamsOf(s)), f.Snapshot.TdivS
 	c.busRawFrames(a, s, f)
 	if keep && !a.res.OK {
 		a.res = was
@@ -110,6 +115,11 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 	a.resOK, a.busKey, a.busG = a.res.OK, a.key, a.g
 	c.noteSPIEye(s, f)
 	touch := c.hd.Load() != nil
+	stale := staleFrame(s, f) // its rows stay as its picture does, until one of the settings now is shown
+	if k := busListKey(s); !stale && k != a.listKey {
+		a.list.Reset()
+		a.listKey = k
+	}
 	if !a.resOK {
 		a.live = nil
 		if touch {
@@ -118,15 +128,11 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	a.live = layerPackets(s, a.res.Proto, anaPackets(a.res, a.g.valid))
-	if staleFrame(s, f) {
+	if stale {
 		if touch && len(a.list.Rows()) > 0 {
 			a.busKey = before
 		}
-		return // the rows stay as its picture does, until one of the settings now is shown
-	}
-	if k := busListKey(s); k != a.listKey {
-		a.list.Reset()
-		a.listKey = k
+		return
 	}
 	span := float64(f.Len()) * f.SampleS
 	if !s.st.Running {
@@ -324,6 +330,34 @@ func busRows(a *anaState) (rows []Packet, partial bool) {
 	return a.live, len(a.live) > 0
 }
 
+// busAcquiring is the list's word while it waits with the plot.
+const busAcquiring = "Acquiring"
+
+// busWaits reports a running scope whose last capture is of another time per
+// division than the one set: the plot shows no picture of it any more and
+// says it is acquiring, for as long as the first capture takes, so what was
+// read in that capture is not on screen either. After any other change the
+// old picture stays until the next, and its packets with it.
+// TRLC-LINKS: REQ-DSO-214
+func busWaits(s *sv, a *anaState) bool {
+	if a.recTdivS > 0 && a.listProto != s.decProto && s.decProto != framecalc.ProtoOff {
+		return true // what was read of it was read as another protocol
+	}
+	return s.st.Running && a.recTdivS > 0 && s.st.TdivS > 0 && math.Abs(a.recTdivS-s.st.TdivS) > 1e-3*s.st.TdivS
+}
+
+// busShown are the listed packets and the capture's own (live) as they are
+// on screen: none while the plot waits for a capture (busWaits), and none of
+// a protocol set before.
+// TRLC-LINKS: REQ-DSO-214
+func busShown(s *sv, a *anaState) (rows, live []Packet, partial bool) {
+	if busWaits(s, a) || a.listProto != s.decProto { // or not decoded yet as the protocol now set
+		return nil, nil, false
+	}
+	rows, partial = busRows(a)
+	return rows, a.live, partial
+}
+
 // busSelected is the selected row (-1 none).
 // TRLC-LINKS: REQ-DSO-214
 func busSelected(a *anaState, rows []Packet, partial bool) int {
@@ -346,7 +380,7 @@ func (c *Controller) busAdjust(dir int) {
 		c.toast("No bus decoded: push Adjust to try again", 1500*time.Millisecond)
 		return
 	}
-	rows, partial := busRows(&c.ana)
+	rows, _, partial := busShown(s, &c.ana)
 	if len(rows) == 0 {
 		c.amu.Unlock()
 		c.toast("No packets on screen", 1500*time.Millisecond)
@@ -381,7 +415,7 @@ func (c *Controller) busNextMatch(dir, steps int) {
 		c.toast("No match bytes yet: push Adjust to pick them from a packet", 1800*time.Millisecond)
 		return
 	}
-	rows, partial := busRows(&c.ana)
+	rows, _, partial := busShown(s, &c.ana)
 	sel := busSelected(&c.ana, rows, partial)
 	hit := -1
 	for j := sel + dir; j >= 0 && j < len(rows) && steps > 0; j += dir {
@@ -446,7 +480,7 @@ func (c *Controller) busZoom() {
 		return
 	}
 	c.amu.Lock()
-	rows, partial := busRows(&c.ana)
+	rows, _, partial := busShown(s, &c.ana)
 	sel := busSelected(&c.ana, rows, partial)
 	g := c.ana.g
 	var p Packet
@@ -653,7 +687,7 @@ func (c *Controller) decodeOnScreenIf(ok func(*sample.Frame) bool) (decode.Resul
 		return decode.Result{}, 0, false
 	}
 	res := framecalc.Decode(f, p)
-	return res, f.SampleS, res.OK && len(res.Bytes) > 0
+	return res, f.SampleS, readsBus(res)
 }
 
 // readableFeature is the points per bus feature the timebase step aims for:
@@ -1958,7 +1992,7 @@ func packetToks(p Packet) []string {
 func (c *Controller) openPickWS() {
 	s := c.snap()
 	c.amu.Lock()
-	rows, partial := busRows(&c.ana)
+	rows, _, partial := busShown(s, &c.ana)
 	sel := busSelected(&c.ana, rows, partial)
 	var toks [][]string
 	var starts []bool

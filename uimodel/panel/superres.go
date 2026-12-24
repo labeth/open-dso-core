@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/superres"
 )
@@ -194,6 +195,13 @@ const srPeriodSpanMax = 16384
 // srSoftBinsMax bounds the software stack: 10 float64 per bin, ~21 MB.
 const srSoftBinsMax = 1 << 18
 
+// srSampled reports a frame a stack can start from: samples, no envelope,
+// and on a running scope captured with the settings of now (st).
+// TRLC-LINKS: REQ-DSO-140
+func srSampled(st *instrument.Stats, f *sample.Frame) bool {
+	return f != nil && !f.Flags.Has(sample.Envelope) && f.Content != sample.PeakPairs && (!st.Running || !otherCapture(st, f))
+}
+
 // srSeedAndStartGen is srSeedAndStart for request gen: a newer request or Off
 // meanwhile discards it (its status, and the stack it built).
 // TRLC-LINKS: REQ-DSO-140
@@ -217,10 +225,12 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	var edgeX, sampleS, seedTdiv float64
 	var cols, winCols int
 	var seq uint64
+	var format sample.CodeFormat
 	grab := func() {
 		c1, c2 = nil, nil
+		st := c.eng.Snapshot()
 		c.frameFn(func(f *sample.Frame) {
-			if f == nil || f.Flags.Has(sample.Envelope) || f.Content == sample.PeakPairs {
+			if !srSampled(&st, f) {
 				return
 			}
 			v := f.Len()
@@ -235,6 +245,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 			}
 			cols, edgeX, sampleS, winCols, seedTdiv, seq = v, f.TriggerAt, f.SampleS, f.WinPoints, f.Snapshot.TdivS, f.Seq
 			c1, c2 = srFrameCopy(f, v, lanes, nil, nil)
+			format = f.Traces[lanes[align]].Format
 		})
 	}
 	grab()
@@ -308,7 +319,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 		}
 	}
 	st := superres.New(cols, k)
-	st.Align = align
+	st.Align, st.Format = align, format
 	st.SampleS = sampleS
 	if !st.SeedRefGate(c1, c2, edgeX, stackLo, stackHi) { // lo<0 → auto gate; else manual
 		return fail("ref unusable (flat/clipped) - freeze a cleaner frame")
@@ -682,9 +693,9 @@ func (c *Controller) srLeaseRaw() {
 func (c *Controller) srWaitRaw() {
 	c.srLeaseRaw()
 	for n := 0; n < 60 && !c.ending(); n++ {
-		raw := false
-		c.frameFn(func(f *sample.Frame) {
-			raw = f != nil && !f.Flags.Has(sample.Envelope) && f.Content != sample.PeakPairs
+		raw, st := false, c.eng.Snapshot()
+		c.frameFn(func(f *sample.Frame) { // of the settings now: a seed of the ones before is another signal
+			raw = srSampled(&st, f)
 		})
 		if raw {
 			return

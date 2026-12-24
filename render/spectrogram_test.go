@@ -300,3 +300,35 @@ func TestSpectrogramBlitMatchesPixels(t *testing.T) {
 		}
 	}
 }
+
+// A waterfall has one frequency axis: rows of another span are gone at the
+// first capture with a new one, and stay while the span does.
+// TRLC-LINKS: REQ-DSO-068
+func TestSpectrogramStartsAnewWithTheSpan(t *testing.T) {
+	c := make([]uint8, 4000)
+	for i := range c {
+		c[i] = uint8(128 + 50*math.Sin(2*math.Pi*float64(i)/20))
+	}
+	at := func(sampleS float64) *sample.Frame {
+		return &sample.Frame{WinPoints: len(c), SampleS: sampleS, Traces: []sample.Trace{{Codes8: c, Valid: len(c)}}}
+	}
+	sg := NewSpectrogram()
+	sg.Push(at(1e-6), 0, 0)
+	per := sg.rows
+	sg.Push(at(1e-6), 0, 0)
+	if per == 0 || sg.rows != 2*per {
+		t.Fatalf("the same span: %d rows, then %d", per, sg.rows)
+	}
+	sg.Push(at(2e-6), 0, 0)
+	if sg.rows != per {
+		t.Errorf("another span: %d rows, want the capture's %d alone", sg.rows, per)
+	}
+	for r := per; r < sgRows; r++ {
+		k := sg.imgRow(r) * sgCols
+		for _, px := range sg.img[k : k+sgCols] {
+			if px != NewSpectrogram().img[0] {
+				t.Fatalf("row %d still shows the old span", r)
+			}
+		}
+	}
+}

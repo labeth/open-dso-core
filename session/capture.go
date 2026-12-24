@@ -44,8 +44,9 @@ type CaptureFile struct {
 	// (ReplayFields): every measurement of its frame's header
 	// (fmeas.chN.name) and the packets of its record.
 	Reported Snapshot `json:"reported"`
-	// Redefined names the measurements (as measure.Result's fields) this
-	// software takes otherwise than the scope's did: what the scope reported
+	// Redefined names the measurements (as measure.Result's fields) and
+	// the other fields (whole: "packets") this software takes otherwise
+	// than the scope's did, or did not have: what the scope reported
 	// of them stands above, and is not compared. A new capture has none.
 	Redefined []string `json:"redefined,omitempty"`
 }
@@ -358,7 +359,11 @@ func (f *CaptureFile) Mismatches(got Snapshot) []string {
 	var out []string
 	skip := f.FromEdgeWindows(got)
 	for _, k := range slices.Sorted(maps.Keys(f.Reported)) {
-		if _, found := slices.BinarySearch(skip, k); found || strings.HasPrefix(k, "fmeas.") && slices.Contains(f.Redefined, k[strings.LastIndexByte(k, '.')+1:]) {
+		name := k
+		if strings.HasPrefix(k, "fmeas.") {
+			name = k[strings.LastIndexByte(k, '.')+1:]
+		}
+		if _, found := slices.BinarySearch(skip, k); found || slices.Contains(f.Redefined, name) {
 			continue
 		}
 		w, g := f.Reported[k], got[k]
@@ -372,7 +377,7 @@ func (f *CaptureFile) Mismatches(got Snapshot) []string {
 		}
 	}
 	for k := range got {
-		if _, ok := f.Reported[k]; !ok && strings.HasPrefix(k, "fmeas.") {
+		if _, ok := f.Reported[k]; !ok && strings.HasPrefix(k, "fmeas.") && !slices.Contains(f.Redefined, k[strings.LastIndexByte(k, '.')+1:]) {
 			out = append(out, fmt.Sprintf("%s: not reported, replayed %s", k, got[k].text()))
 		}
 	}

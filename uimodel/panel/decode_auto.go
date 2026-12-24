@@ -4,6 +4,7 @@ package panel
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,13 +40,21 @@ type autoWatch struct {
 	seen   frameKey  // the capture judged last
 }
 
+// readsBus reports a decode that found the bus on the lines: units, or a
+// packet longer than the record, whose bytes nothing places
+// (decode.CutEdges) while its lines and levels are the bus's.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
+func readsBus(res decode.Result) bool {
+	return res.OK && (len(res.Bytes) > 0 || slices.ContainsFunc(res.Spans, func(s decode.Span) bool { return s.Kind == "gap" }))
+}
+
 // decodesBus reports a decode that read the bus: units, nearly all sound. A
 // bus read with another's settings still yields units, with errors among
 // them (a 115200 Bd line read at 460800 Bd: one unit in five a framing
 // error); one error is a unit cut by the record's edge.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
 func decodesBus(res decode.Result) bool {
-	if !res.OK || len(res.Bytes) == 0 {
+	if !readsBus(res) {
 		return false
 	}
 	bad := 0

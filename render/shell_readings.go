@@ -361,9 +361,12 @@ func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, over *o
 				m = chanMeasure(f, hud, ch)
 			}
 		}
-		vpp, hz := "— Vpp", "— Hz"
+		vpp, hz, clipped := "— Vpp", "— Hz", false
 		b := buf[:0]
 		if m != nil {
+			if bound, _ := m.BoundOf("pkpk"); bound != measure.Exact {
+				b, clipped = append(b, bound.Mark()...), true
+			}
 			b = appendQ(b, m.Vpp, "Vpp", 3, false)
 			n := len(b)
 			vpp = bstr(b[:n])
@@ -376,6 +379,9 @@ func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, over *o
 		x += vw + 8
 		readingText(sf, over, x, y, hz, col, fSansB)
 		x += fw + 8
+		if clipped { // the trace went past the converter's range: its Vpp is at least this
+			x = readingText(sf, over, x, y, measure.WhyClipped, cWarnText, fSansB) + 8
+		}
 	}
 	return x
 }

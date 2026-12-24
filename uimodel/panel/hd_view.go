@@ -943,7 +943,9 @@ func (h *hdFill) extraMath(x *touchui.Extra) {
 	x.Values[1] = touchui.Labelled{Label: "per div", Value: h.difference("math.scale", hdMathScale(s), unit, "")}
 }
 
-// extraRef is reference i's time/div, and the scale it was stored at.
+// extraRef is reference i's time/div, and the scale it is drawn at: the
+// channel's now, for it is drawn at its volts. Another scale that it was stored
+// at is said in the title, else which channels it holds when they are several.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) extraRef(x *touchui.Extra, i int) {
 	h.c.mu.Lock()
@@ -951,14 +953,32 @@ func (h *hdFill) extraRef(x *touchui.Extra, i int) {
 	r := &h.c.refs[i]
 	x.ID, x.Badge, x.Title, x.Colour = hdRefIDs[i], hdRefNames[i], "Reference", hdRefColours[i]
 	x.Values[0] = touchui.Labelled{Label: "per div", Value: h.difference(join(hdRefIDs[i], ".tdiv"), r.tdiv, hdUnitS, "")}
+	first, holds := -1, ""
 	for ch := range h.s.nch {
-		if len(r.cs[ch]) > 0 {
-			x.Values[1] = touchui.Labelled{
-				Label: join("CH", hdBadges[ch]), Value: h.difference(join(hdRefIDs[i], ".vdiv"), r.vdiv[ch]*max(r.probe[ch], 1), hdUnitV, ""),
-			}
-			return
+		if len(r.cs[ch]) == 0 {
+			continue
 		}
+		if first >= 0 {
+			holds = join(holds, ", ", hdBadges[ch])
+			continue
+		}
+		first, holds = ch, join("CH", hdBadges[ch])
 	}
+	if first < 0 {
+		return
+	}
+	if len(holds) > len("CH1") {
+		x.Title = holds
+	}
+	stored := r.vdiv[first] * max(r.probe[first], 1)
+	drawn := stored
+	if h.s.chDisp[first] {
+		drawn = h.s.vdivTip(first)
+	}
+	if math.Abs(drawn-stored) > 1e-6*stored {
+		x.Title = join("Stored at ", qty(stored, hdUnitV, hdDigitsSet))
+	}
+	x.Values[1] = touchui.Labelled{Label: join("CH", hdBadges[first]), Value: h.difference(join(hdRefIDs[i], ".vdiv"), drawn, hdUnitV, "")}
 }
 
 // ---- knobs ----

@@ -81,6 +81,7 @@ func (m *Model) SetRateNote(s string) {
 type trigHealth struct {
 	falses uint64
 	share  float64
+	kept   []FalseTrigger // the last falseTrigKeep
 }
 
 // NoteTrigger counts a hardware edge trigger checked on its record (OWNER):

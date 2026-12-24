@@ -49,6 +49,17 @@ function fitLabel(g, text, maxW) {
 // ---- measurements ----
 // TRLC-LINKS: REQ-DSO-125
 function fmtMeas(key, m) {
+  const b = measBound(key, m);
+  if (!b) return fmtExact(key, m);
+  if (!b.mark) return "—";
+  if (b.why === "Too fast") return b.mark + eng(key === "Rise" ? m.rise_lim_s : m.fall_lim_s, "s");
+  const t = fmtExact(key, m);
+  return t === "—" ? t : b.mark + t;
+}
+
+// fmtExact is fmtMeas of a figure as measured, whatever its bound.
+// TRLC-LINKS: REQ-DSO-125
+function fmtExact(key, m) {
   if (!m) return "—";
   switch (key) {
     case "Vpp": return eng(m.vpp, "V");

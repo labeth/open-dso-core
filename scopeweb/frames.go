@@ -244,8 +244,9 @@ func (fr frames) FrameV2(q webserver.FrameQueryV2, dst *wire.Frame) {
 			if q.Raw || f.Content == sample.PeakPairs {
 				continue
 			}
-			tr.Clip = measure.ClippedIn(t.View8(), t.Format)
-			tr.Meas = traceMeas(f, t, cpl)
+			low, high := measure.ClipEnds(t.View8(), t.Format)
+			tr.Clip = low || high
+			tr.Meas = traceMeas(f, t, cpl).WithClip(low, high)
 		}
 	})
 }
@@ -453,16 +454,19 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 			return q[a:b]
 		}
 		v := shape.MeasVal{
-			M1:    measure.ComputeAcquisition(c1[a:b], qa(f.Precision(0)), vpc[0], moff[0], f.SampleS, cpl[0], f.Cond.Guard),
-			M2:    measure.ComputeAcquisition(c2[a:b], qa(f.Precision(1)), vpc[1], moff[1], f.SampleS, cpl[1], f.Cond.Guard),
-			Clip1: measure.ClippedIn(f.Codes8(0)[:f.Len()], f.Traces[0].Format), // raw rail state (pre-coupling)
-			Clip2: measure.ClippedIn(f.Codes8(1)[:f.Len()], f.Traces[1].Format),
-			Seq:   f.Seq, EdgeRead: engine.EdgeRead(f),
+			M1:  measure.ComputeAcquisition(c1[a:b], qa(f.Precision(0)), vpc[0], moff[0], f.SampleS, cpl[0], f.Cond.Guard),
+			M2:  measure.ComputeAcquisition(c2[a:b], qa(f.Precision(1)), vpc[1], moff[1], f.SampleS, cpl[1], f.Cond.Guard),
+			Seq: f.Seq, EdgeRead: engine.EdgeRead(f),
 		}
 		if f.Content == sample.PeakPairs {
 			v.M1 = v.M1.WithEnvelopeTiming(c1[:f.Len()], vpc[0], moff[0], f.SampleS).WithEdgeDetail(vpc[0], moff[0], measure.EdgeWindows(f, 0)...)
 			v.M2 = v.M2.WithEnvelopeTiming(c2[:f.Len()], vpc[1], moff[1], f.SampleS).WithEdgeDetail(vpc[1], moff[1], measure.EdgeWindows(f, 1)...)
 		}
+		// the raw rail state, before the coupling
+		low1, high1 := measure.ClipEnds(f.Codes8(0)[:f.Len()], f.Traces[0].Format)
+		low2, high2 := measure.ClipEnds(f.Codes8(1)[:f.Len()], f.Traces[1].Format)
+		v.Clip1, v.Clip2 = low1 || high1, low2 || high2
+		v.M1, v.M2 = v.M1.WithClip(low1, high1), v.M2.WithClip(low2, high2)
 		if inv[0] {
 			v.M1 = v.M1.Inverted()
 		}

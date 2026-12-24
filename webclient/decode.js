@@ -611,7 +611,8 @@ function decodeSPI(clk, data, colTimeS, cfg) {
   // ~1.5 typical periods means a new transaction, so restart the byte.
   const gapReset = 1.5 * period;
   const spans = [], bytes = [], toks = [];
-  let ck = -1, bitCount = 0, val = 0, bitStart = 0, lastSample = -1;
+  const bits = [];
+  let ck = -1;
   // sampleMargin = how far the sampled data sits from the threshold, averaged over
   // all bits (1 = dead on a rail, 0 = on the threshold). The CORRECT clock phase
   // samples mid-bit where data is stable (high margin); the wrong phase samples on
@@ -635,20 +636,39 @@ function decodeSPI(clk, data, colTimeS, cfg) {
       if (bit < 0) continue;
       const cd = DA.codes[Math.round(at)];
       if (cd >= 0) { mSum += Math.min(1, Math.abs(cd - DA.threshold) / halfAmp); mN++; }
-      if (lastSample >= 0 && i - lastSample > gapReset && bitCount > 0) { bitCount = 0; val = 0; } // idle gap → new frame
-      lastSample = i;
-      if (bitCount === 0) { bitStart = i; val = 0; }
-      if (msb) val = (val << 1) | bit; else val |= (bit << bitCount);
-      bitCount++;
-      if (bitCount === 8) {
-        spans.push({ i0: bitStart, i1: i, text: fmtByte(val, fmt), kind: "data", val: val & 0xff });
-        toks.push(fmtByte(val, fmt)); bytes.push(val & 0xff);
-        bitCount = 0; val = 0;
-      }
+      bits.push({ at: i, v: bit });
+    }
+  }
+  const from = cfg.record ? spiFirstByte(bits, n, gapReset) : 0; // a scope's record starts anywhere
+  if (from > 0) spans.push({ i0: bits[0].at, i1: bits[from - 1].at, text: "", kind: "gap" });
+  let bitCount = 0, val = 0, bitStart = 0, lastSample = -1;
+  for (const b of bits.slice(from)) {
+    if (lastSample >= 0 && b.at - lastSample > gapReset && bitCount > 0) { bitCount = 0; val = 0; } // idle gap → new frame
+    lastSample = b.at;
+    if (bitCount === 0) { bitStart = b.at; val = 0; }
+    if (msb) val = (val << 1) | b.v; else val |= (b.v << bitCount);
+    bitCount++;
+    if (bitCount === 8) {
+      spans.push({ i0: bitStart, i1: b.at, text: fmtByte(val, fmt), kind: "data", val: val & 0xff });
+      toks.push(fmtByte(val, fmt)); bytes.push(val & 0xff);
+      bitCount = 0; val = 0;
     }
   }
   return { ok: true, error: null, proto: "spi", spans, text: toks.join(" "), bytes,
     meta: { cpol, cpha, sampleOnRising: sampleRising, bitOrder: msb ? "msb" : "lsb", noCS: true, colsPerClock: period, threshold: CK.threshold, sampleMargin: mN ? mSum / mN : 0 } };
+}
+
+// spiFirstByte: the first bit a byte can be read from. A burst the record's
+// start may have cut (its first clock less than a gap after it) is aligned
+// back from the idle gap after it; one cut at both ends gives no byte
+// (decode_i2c_spi.go spiFirstByte).
+// TRLC-LINKS: REQ-DSO-018
+function spiFirstByte(bits, n, gap) {
+  if (!bits.length || bits[0].at > gap) return 0;
+  let run = 1;
+  while (run < bits.length && bits[run].at - bits[run - 1].at <= gap) run++;
+  if (run === bits.length && n - 1 - bits[run - 1].at <= gap) return run;
+  return run % 8;
 }
 
 // armedCrossings: a sliced line's crossings as the FPGA's receiver on the
@@ -682,6 +702,52 @@ function crossingAt(s, i, rising) {
   return j - 1 + (s.threshold - a) / (b - a);
 }
 
+// CUT_RULES: how the protocols whose frames open with no certain mark are
+// read at a record's edges (decode/cut.go cutRules): head and tail are the
+// idle before a frame and after its last unit that make them certain, in
+// middle data spans or, with bits, in bits.
+const CUT_RULES = {
+  midi: { head: 1 }, modbus: { head: 1.5 }, miller: { head: 0.65, tail: 0.5 },
+  morse: { head: 4.5, tail: 4.5, bits: true }, onewire: { mark: true, tail: 0.3 }, sdq: { mark: true },
+  pjdl: { head: 1, tail: 0.5 }, pdi: { head: 1 }, sdcard: { head: 1.5 }, swim: { head: 1.5 },
+  t55xx: { head: 0.5, tail: 0.3 }, wiegand: { head: 3, tail: 3, bits: true, whole: true },
+  usbls: { head: 1 }, lin: { tail: 1 }, dmx512: { tail: 0.15 },
+};
+
+// cutEdges: what a record's edges make uncertain (n its samples) becomes a
+// "gap", so a cut frame claims no bytes (decode/cut.go CutEdges).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+function cutEdges(r, n) {
+  const c = r && CUT_RULES[r.proto];
+  if (!c || !r.ok || !r.spans.length) return r;
+  let unit = r.meta && r.meta.spb || 0;
+  if (!c.bits) {
+    const w = r.spans.filter(s => s.kind === "data").map(s => s.i1 - s.i0).sort((a, b) => a - b);
+    unit = w.length ? w[w.length >> 1] : 0;
+  }
+  if (!(unit > 0)) return r;
+  let sure = false, end = 0, last = 0;
+  const drop = r.spans.map((s, i) => {
+    if (i === 0 || s.kind === "sof" || s.kind === "start" || (s.kind === "rw" && r.proto === "swim")) {
+      last = i;
+      sure = sure || (c.mark ? s.kind === "sof" : s.i0 - end >= (c.head || 0) * unit);
+    }
+    end = Math.max(end, s.i1);
+    return !sure;
+  });
+  if (c.tail && n - 1 - end < c.tail * unit) for (let i = c.whole ? last : drop.length - 1; i < drop.length; i++) drop[i] = true;
+  if (!drop.includes(true)) return r;
+  const spans = [];
+  r.spans.forEach((s, i) => {
+    const g = spans[spans.length - 1];
+    if (!drop[i]) spans.push(s);
+    else if (i > 0 && drop[i - 1]) { g.i0 = Math.min(g.i0, s.i0); g.i1 = Math.max(g.i1, s.i1); }
+    else spans.push({ i0: s.i0, i1: s.i1, text: "", kind: "gap" });
+  });
+  const left = spans.filter(s => s.kind !== "gap");
+  return Object.assign({}, r, { spans, text: left.map(s => s.text).filter(Boolean).join(" "), bytes: left.filter(s => s.kind === "data").map(s => s.val) });
+}
+
 // decode: dispatcher used by node tests. frame = { c1, c2, col_span_s }.
 // cfg.protocol in {uart,i2c,spi}; role fields are 1|2 (=> c1|c2).
 // TRLC-LINKS: REQ-DSO-018
@@ -698,5 +764,5 @@ function decode(frame, cfg) {
 }
 
 if (typeof module !== "undefined" && module.exports)
-  module.exports = { KINDS, fmtByte, fmtWord, frameDtS, frameSpanS, sliceChannel, logicAt, decodeUART, decodeI2C, decodeSPI, decode,
+  module.exports = { KINDS, fmtByte, fmtWord, frameDtS, frameSpanS, sliceChannel, logicAt, decodeUART, decodeI2C, decodeSPI, decode, cutEdges,
     snapRate };

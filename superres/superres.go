@@ -17,6 +17,9 @@ package superres
 
 import (
 	"math"
+
+	"github.com/labeth/open-dso-core/measure"
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // jsRound mirrors JS Math.round (round half UP, toward +Inf): base/shift are
@@ -48,6 +51,7 @@ type Stack struct {
 	Frames      int
 	Rejected    int
 	Clipped     int
+	Format      sample.CodeFormat // the samples', for the converter's ends (zero: an 8-bit one's)
 	Scores      []float64
 	Shifts      []float64
 	RefEdgeX    float64
@@ -94,34 +98,10 @@ func New(n, k int) *Stack {
 	}
 }
 
-// Clipped reports whether a channel is railed (≥0.5% of samples pinned at a rail).
+// railed reports a channel's codes standing at the end of the converter's
+// range (Format): what is past it is not in them.
 // TRLC-LINKS: REQ-DSO-141
-func Clipped(sig []uint8) bool {
-	lo, hi := 255, 0
-	for _, v := range sig {
-		x := int(v)
-		if x < lo {
-			lo = x
-		}
-		if x > hi {
-			hi = x
-		}
-	}
-	if lo > 6 && hi < 253 {
-		return false
-	}
-	nlo, nhi, n := 0, 0, len(sig)
-	for _, v := range sig {
-		x := int(v)
-		if x <= lo+2 {
-			nlo++
-		}
-		if x >= hi-2 {
-			nhi++
-		}
-	}
-	return (lo <= 6 && nlo*200 > n) || (hi >= 253 && nhi*200 > n)
-}
+func (st *Stack) railed(sig []uint8) bool { return measure.ClippedIn(sig, st.Format) }
 
 // median = upper-middle element after sort (matches JS med: s[len>>1]).
 // TRLC-LINKS: REQ-DSO-141

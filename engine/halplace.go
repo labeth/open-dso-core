@@ -23,7 +23,7 @@ import (
 
 // placeSpan is the samples either side of the hardware index placeEdge
 // reads: beyond the span the check and the placement look at.
-const placeSpan = triggerRefineSpan + 4
+const placeSpan = maxRefineSpan + 4
 
 // placeEdge checks and places frame f's hardware edge trigger; false: the
 // record has no crossing at the index, and f is now untriggered. whole: a
@@ -40,7 +40,7 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 		return true
 	}
 	st := spec.Stages[0]
-	if !slices.Contains(StateRequest(c.cur).Channels, st.Source.Index) {
+	if !slices.Contains(c.cur.Request().Channels, st.Source.Index) {
 		// the source is off: the board read none of its samples, and its
 		// trace is placeChannels' flat stand-in, so there is nothing to
 		// check the board's trigger on
@@ -78,16 +78,31 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 	level := 128 + (t.Scale.Word(st.Levels.High)-float64(t.Format.Mid))/t.Format.Unit8()
 	rising := st.Levels.Slope != hal.Falling
 	envelope := f.Content == sample.PeakPairs || f.Flags.Has(sample.Envelope)
-	confirmed := ConfirmTriggerEdge(disc, q, hi-lo, at, level, rising, envelope)
+	span := triggerRefineSpan
+	if idx := c.b.Profile().TriggerIndex; c.plan.IndexStep > idx { // the same steps of the index, of more samples each
+		span = min(span*c.plan.IndexStep/idx, maxRefineSpan)
+	}
+	confirmed := confirmEdge(disc, q, hi-lo, at, level, rising, envelope, span)
+	if !confirmed && slowEdge(t, int(f.TriggerAt), n, level, rising) {
+		c.inst.NoteTrigger(false)
+		return true // it stays where the board fired: the level is passed near it, with no one crossing
+	}
+	if !confirmed && c.inst.Generation() != c.gen {
+		return true // the settings moved under the capture: the next one tells
+	}
 	if !confirmed && f.AcqDecim > 1 {
 		c.inst.NoteTrigger(false)
 		return true
 	}
-	if !whole {
-		c.inst.NoteTrigger(!confirmed)
+	switch {
+	case whole:
+	case confirmed:
+		c.inst.NoteTrigger(false)
+	default:
+		c.inst.NoteFalseTrigger(c.falseTrigger(f, t, n, span, level, st))
 	}
 	if confirmed && !envelope {
-		f.TriggerAt = float64(lo) + RefineTriggerEdge(disc, q, hi-lo, at, level, rising)
+		f.TriggerAt = float64(lo) + refineEdge(disc, q, hi-lo, at, level, rising, span)
 	}
 	if confirmed || whole {
 		return true

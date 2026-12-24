@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -64,20 +65,33 @@ type RefWave struct {
 // the same window the LCD draws (trigger at the trigger position, one point
 // per column), not the frame's record from its start. Saving a stopped full
 // record kept its first samples, which the overlay then drew as a flat line.
+// Nothing is stored of a capture made before the last change of a running
+// scope's settings: its codes are no volts at the scale of now.
 // TRLC-LINKS: REQ-DSO-138
-func (c *Controller) captureRef(slot int) {
+func (c *Controller) captureRef(slot int) error {
+	err := errors.New("no frame to store")
 	if c.frameFn == nil || slot < 0 || slot > 1 {
-		return
+		return err
 	}
-	c.frameFn(func(f *sample.Frame) { c.captureRefFrom(f, slot) })
+	st := c.eng.Snapshot()
+	c.frameFn(func(f *sample.Frame) {
+		switch {
+		case f != nil && st.Running && otherCapture(&st, f):
+			err = errors.New("still acquiring at these settings: store again")
+		case c.captureRefFrom(f, slot):
+			err = nil
+		}
+	})
+	return err
 }
 
 // captureRefFrom stores frame f's screen into reference slot (0=A, 1=B); the
-// master stores the averaged frame it is handed, inside the frame lock.
+// master stores the averaged frame it is handed, inside the frame lock. It
+// reports whether the frame could be stored.
 // TRLC-LINKS: REQ-DSO-138, REQ-DSO-218
-func (c *Controller) captureRefFrom(f *sample.Frame, slot int) {
+func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 	if slot < 0 || slot > 1 {
-		return
+		return false
 	}
 	st := c.eng.Snapshot()
 	r := refWave{has: true, show: true, tdiv: st.TdivS}
@@ -100,7 +114,7 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) {
 		posFrac = .5
 	}
 	if f == nil || f.Codes8Len() == 0 || f.Flags.Has(sample.Envelope) {
-		return
+		return false
 	}
 	valid := min(max(f.Len(), 1), f.Codes8Len())
 	win := f.WinPoints
@@ -128,6 +142,7 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) {
 	r.gen = c.refGen
 	c.refs[slot] = r
 	c.mu.Unlock()
+	return true
 }
 
 // codesPerDiv is channel ch's codes a division at the store.

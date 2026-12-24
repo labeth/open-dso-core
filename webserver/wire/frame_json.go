@@ -221,6 +221,24 @@ func appendMeasureResultJSON(dst []byte, m *measure.Result) ([]byte, error) {
 	if dst, err = appendJSONFloat(dst, m.NegWidthS); err != nil {
 		return nil, err
 	}
+	if m.RiseLimS != 0 {
+		dst = append(dst, `,"rise_lim_s":`...)
+		if dst, err = appendJSONFloat(dst, m.RiseLimS); err != nil {
+			return nil, err
+		}
+	}
+	if m.FallLimS != 0 {
+		dst = append(dst, `,"fall_lim_s":`...)
+		if dst, err = appendJSONFloat(dst, m.FallLimS); err != nil {
+			return nil, err
+		}
+	}
+	if m.ClipLow {
+		dst = append(dst, `,"clip_low":true`...)
+	}
+	if m.ClipHigh {
+		dst = append(dst, `,"clip_high":true`...)
+	}
 	dst = append(dst, `,"has_timing":`...)
 	dst = appendJSONBool(dst, m.HasTiming)
 	dst = append(dst, `,"env_timing":`...)

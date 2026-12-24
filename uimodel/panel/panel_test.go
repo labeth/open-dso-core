@@ -41,14 +41,6 @@ type fakeEng struct {
 // trigger, no Bode, no publish clock).
 type plainEng struct{ Engine }
 
-// SetChannelUses keeps nothing: the fake captures every channel always.
-// TRLC-LINKS: REQ-DSO-135
-func (f *fakeEng) SetChannelUses([]string) {}
-
-// ChannelUse has every channel captured, for no named reader.
-// TRLC-LINKS: REQ-DSO-135
-func (f *fakeEng) ChannelUse(int) (string, bool) { return "", true }
-
 // TRLC-LINKS: REQ-DSO-135
 func (f *fakeEng) record(what string, a, b int) {
 	f.statMu.Lock()
@@ -251,7 +243,7 @@ func (f *fakeEng) SetMemDepth(n int) int {
 	f.record("memdepth", n, 0)
 	f.statMu.Lock()
 	defer f.statMu.Unlock()
-	if !inInts(n, 2048, 6144, 14336, 20480) {
+	if !inInts(n, 0, 2048, 6144, 14336, 20480) { // 0: the scope chooses
 		f.bad("SetMemDepth %d", n)
 		return f.stats.MemDepth
 	}

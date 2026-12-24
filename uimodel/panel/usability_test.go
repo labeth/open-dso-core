@@ -114,6 +114,20 @@ func modalStates() []modalState {
 			}
 			return nil
 		}},
+		{"reference overwrite", func(t *testing.T, r *viewRig) {
+			t.Helper()
+			r.show(toneFrame(""))
+			if err := r.c.storeRef(0); err != nil {
+				t.Fatal(err)
+			}
+			goRow(t, r.c, "cmp.store_a")
+			tapKey(r.c, KeyF1) // Store now
+		}, func(u *uiState) bool { return u.confirm.kind == confirmRef }, func(r *viewRig) error {
+			if n := r.c.View().Notice; !strings.HasPrefix(n, "Ref A replaced") {
+				return fmt.Errorf("notice %q", n)
+			}
+			return nil
+		}},
 		{"master", func(_ *testing.T, r *viewRig) {
 			for range 6 {
 				r.show(toneFrame(""))

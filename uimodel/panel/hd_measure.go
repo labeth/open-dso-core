@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -103,6 +104,9 @@ func (h *hdFill) measure(a *anaState) {
 		vals, why := [4]float64{}, "no captures yet"
 		if st := a.stats[it]; st != nil && st.N() > 0 {
 			vals, why = [4]float64{st.Mean(), st.Min(), st.Max(), st.Sdev()}, ""
+		}
+		if off := a.statOff[it]; off.n > 0 { // one of them was a bound: the rest say nothing of the signal
+			vals, why = [4]float64{}, choose(off.why == measure.WhyClipped, hdClippedWhy, hdCoarseWhy)
 		}
 		for k, grid := 0, readGridOf(h.s, it.ch); k < len(vals); k++ {
 			vals[k] = grid.settle(it.param, vals[k])

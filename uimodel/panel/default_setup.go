@@ -23,6 +23,7 @@ import (
 // (defaultSetupUI), which shows SCOPE.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) DefaultSetup() {
+	defer c.HoldReaders()()
 	c.endWebCapture()
 	c.srCancel("")
 	c.eng.SetNorm(false)
@@ -39,6 +40,7 @@ func (c *Controller) DefaultSetup() {
 	if e, ok := c.eng.(rollStreamer); ok {
 		e.SetRollStream(false)
 	}
+	c.eng.SetMemDepth(0) // the scope chooses, as at power-on
 	c.eng.SetHoldoff(0)
 	c.eng.SetETS(false)
 	c.clearMask()

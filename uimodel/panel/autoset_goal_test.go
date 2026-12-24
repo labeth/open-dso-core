@@ -316,7 +316,9 @@ func testAutoCompareTakesTheReference(t *testing.T) {
 	b.eng.SetTrigLevelCode(30000)
 	b.eng.SetTrigSlope(false)
 	_ = b.c.setTrigPos(0.3)
-	b.c.captureRef(0)
+	if err := b.c.captureRef(0); err != nil {
+		t.Fatal(err)
+	}
 	want := b.c.takeSetup()
 	// moved off it, then AUTO
 	b.c.setTdivNearest(20e-6)

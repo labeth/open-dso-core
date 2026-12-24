@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/hal/prototrig"
 )
 
 // SerialDecoder receives chronological samples with their acquisition interval.
@@ -278,15 +279,9 @@ func lineCfg(p SerialParams, rate bool) decode.LineCfg {
 	return c
 }
 
-// ClockedTwoLine reports the clocked two-line protocols beyond SPI and
-// I2C: PS/2, SWD and MDIO (clock and data), Wiegand (D0 and D1), a
-// quadrature encoder (A and B), a stepper (STEP and DIR), an SD card's CLK
-// and CMD, PDI, cJTAG, Maple (SDCKA and SDCKB) and calipers.
+// ClockedTwoLine reports the two-line protocols beyond SPI and I2C
+// (prototrig.TwoLine).
 // TRLC-LINKS: REQ-DSO-013
 func ClockedTwoLine(proto int) bool {
-	switch proto {
-	case SerPS2, SerSWD, SerMDIO, SerWiegand, SerQuad, SerStepper, SerSDCard, SerPDI, SerCJTAG, SerMaple, SerCaliper:
-		return true
-	}
-	return false
+	return proto != SerI2C && proto != SerSPI && prototrig.TwoLine(proto)
 }

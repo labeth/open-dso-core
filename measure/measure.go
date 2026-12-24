@@ -46,9 +46,18 @@ type Result struct {
 
 	// RiseCoarse and FallCoarse mark a time of an edge that too few samples lie
 	// on (EdgeResolved): the figure is about the sample interval, whatever the
-	// edge's own time is below that.
-	RiseCoarse bool `json:"-"`
-	FallCoarse bool `json:"-"`
+	// edge's own time is below that. RiseLimS and FallLimS are then what the
+	// edge took less than, the sample intervals it lies in.
+	RiseCoarse bool    `json:"-"`
+	FallCoarse bool    `json:"-"`
+	RiseLimS   float64 `json:"rise_lim_s,omitempty"`
+	FallLimS   float64 `json:"fall_lim_s,omitempty"`
+
+	// ClipLow and ClipHigh say that the record stands at the converter's low
+	// or high end (WithClip): the signal went on past it, by how much is not
+	// in the record (BoundOf).
+	ClipLow  bool `json:"clip_low,omitempty"`
+	ClipHigh bool `json:"clip_high,omitempty"`
 
 	HasTiming bool `json:"has_timing"`
 	// EnvTiming marks timing measured on a peak-detect envelope: period,
@@ -118,10 +127,10 @@ func (r *Result) WithEdgeDetail(voltsPerCode, offV float64, windows ...EdgeWindo
 			continue
 		}
 		if c.RiseS == 0 && t.RiseS > 0 {
-			c.RiseS, c.RiseCoarse = t.RiseS, t.RiseCoarse
+			c.RiseS, c.RiseCoarse, c.RiseLimS = t.RiseS, t.RiseCoarse, t.RiseLimS
 		}
 		if c.FallS == 0 && t.FallS > 0 {
-			c.FallS, c.FallCoarse = t.FallS, t.FallCoarse
+			c.FallS, c.FallCoarse, c.FallLimS = t.FallS, t.FallCoarse, t.FallLimS
 		}
 		c.Overshoot, c.Preshoot = max(c.Overshoot, t.Overshoot), max(c.Preshoot, t.Preshoot)
 		c.EdgeShape = true
@@ -182,7 +191,8 @@ func (r *Result) Inverted() *Result {
 	c.Vtop, c.Vbase = -r.Vbase, -r.Vtop
 	c.Overshoot, c.Preshoot = r.Preshoot, r.Overshoot
 	c.RiseS, c.FallS = r.FallS, r.RiseS
-	c.RiseCoarse, c.FallCoarse = r.FallCoarse, r.RiseCoarse
+	c.RiseCoarse, c.FallCoarse, c.RiseLimS, c.FallLimS = r.FallCoarse, r.RiseCoarse, r.FallLimS, r.RiseLimS
+	c.ClipLow, c.ClipHigh = r.ClipHigh, r.ClipLow
 	c.PosWidthS, c.NegWidthS = r.NegWidthS, r.PosWidthS
 	if r.HasTiming && r.Duty != 0 {
 		c.Duty = 100 - r.Duty
@@ -201,7 +211,7 @@ func (r *Result) DropTiming() {
 	r.Freq, r.Period, r.Duty, r.RiseS, r.FallS, r.PosWidthS, r.NegWidthS = 0, 0, 0, 0, 0, 0, 0
 	r.Overshoot, r.Preshoot = 0, 0
 	r.HasTiming, r.EnvTiming, r.EdgeShape, r.WindowTiming = false, false, false, false
-	r.RiseCoarse, r.FallCoarse = false, false
+	r.RiseCoarse, r.FallCoarse, r.RiseLimS, r.FallLimS = false, false, 0, 0
 }
 
 // WithoutTiming returns a copy with the timing results removed (see
@@ -346,7 +356,10 @@ const minAmplCodes = 8
 // on overdrive, so low-rail pileup catches it; the high side only flags at the
 // hard clamp (>=253). >0.5 % of samples piled within 2 codes of the rail ⇒ clipped.
 // TRLC-LINKS: REQ-DSO-017
-func Clipped(sig []uint8) bool { return pinned(sig, railLo, railHi) }
+func Clipped(sig []uint8) bool {
+	low, high := pinned(sig, railLo, railHi)
+	return low || high
+}
 
 // railLo and railHi are where an 8-bit converter's rails are taken to be.
 const (
@@ -360,6 +373,13 @@ const (
 // A zero format has Clipped's rails.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-1003
 func ClippedIn(sig []uint8, fm sample.CodeFormat) bool {
+	low, high := ClipEnds(sig, fm)
+	return low || high
+}
+
+// ClipEnds is ClippedIn for each end of the converter's range.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-1003
+func ClipEnds(sig []uint8, fm sample.CodeFormat) (low, high bool) {
 	lo, hi := railLo, railHi
 	if fm.Bits != 0 && fm.Max > fm.Min {
 		lo, hi = max(lo, int(fm.Code8(fm.Min))), min(hi, int(fm.Code8(fm.Max)))
@@ -368,17 +388,17 @@ func ClippedIn(sig []uint8, fm sample.CodeFormat) bool {
 }
 
 // pinned reports whether more than one sample in 200 lies within 2 codes of
-// the record's extreme, that extreme being at or past rail lo or hi.
+// the record's extreme, that extreme being at or past the low or the high rail.
 // TRLC-LINKS: REQ-DSO-017
-func pinned(sig []uint8, railLo, railHi int) bool {
+func pinned(sig []uint8, railLo, railHi int) (low, high bool) {
 	n := len(sig)
 	if n == 0 {
-		return false
+		return false, false
 	}
 	lo8, hi8 := minMax8(sig)
 	mn, mx := int(lo8), int(hi8)
 	if mn > railLo && mx < railHi { // neither extreme is against a rail
-		return false
+		return false, false
 	}
 	hi, lo := 0, 0
 	for _, v := range sig {
@@ -390,7 +410,7 @@ func pinned(sig []uint8, railLo, railHi int) bool {
 			lo++
 		}
 	}
-	return (mn <= railLo && lo*200 > n) || (mx >= railHi && hi*200 > n)
+	return mn <= railLo && lo*200 > n, mx >= railHi && hi*200 > n
 }
 
 // Compute returns the measurement set for a record. voltsPerCode maps an ADC
@@ -616,9 +636,15 @@ func computeMin[T ~uint8 | ~uint16](sig []T, voltsPerCode, offV, sampleS, scale,
 	// Rise/fall over the first clean 10→90 % edge.
 	if t10, t90, ok := firstEdge(sig, lo10, hi90, true); ok {
 		r.RiseS, r.RiseCoarse = (t90-t10)*sampleS, !EdgeResolved(t10, t90)
+		if r.RiseCoarse {
+			r.RiseLimS = edgeSpan(t10, t90) * sampleS
+		}
 	}
 	if t90, t10, ok := firstEdge(sig, hi90, lo10, false); ok {
 		r.FallS, r.FallCoarse = (t10-t90)*sampleS, !EdgeResolved(t90, t10)
+		if r.FallCoarse {
+			r.FallLimS = edgeSpan(t90, t10) * sampleS
+		}
 	}
 	return r
 }
@@ -629,6 +655,11 @@ func computeMin[T ~uint8 | ~uint16](sig []T, voltsPerCode, offV, sampleS, scale,
 // before the edge and one after it puts them, which times the sampling.
 // TRLC-LINKS: REQ-DSO-017
 func EdgeResolved(from, to float64) bool { return math.Floor(to)-math.Ceil(from) >= 1 }
+
+// edgeSpan is the sample intervals the crossings from and to lie in: the edge
+// took less than these between its 10 and 90 % levels.
+// TRLC-LINKS: REQ-DSO-017
+func edgeSpan(from, to float64) float64 { return max(math.Ceil(to)-math.Floor(from), 1) }
 
 // settledCodes are the settled top and base levels of a Q8.8 record (shift
 // 8): the mean of the samples in the top and base modes' whole codes (topC,

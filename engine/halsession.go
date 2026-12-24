@@ -82,6 +82,7 @@ func (c *HALCycle) sessionStep(ctx context.Context) bool {
 		}
 		return false
 	}
+	went := c.sessOn // it had the pass before
 	c.sessOn = true
 	if c.roll.running {
 		c.rollStop()
@@ -93,8 +94,8 @@ func (c *HALCycle) sessionStep(ctx context.Context) bool {
 	// SDS1000CML+'s owner applies its settings while its streams run: staged
 	// on the board, the front end's relays written at the commit point with
 	// nothing armed (ADR-HAL-FRONTEND-IDLE-COMMIT), no capture armed.
-	if s, gen := c.wanted(); c.gen != 0 && gen != c.gen {
-		c.commitState(s, gen) // a state committed before: the first commit is the pass's
+	if s, gen := c.wanted(); (c.gen != 0 || went) && gen != c.gen {
+		c.commitState(s, gen) // the first commit is the pass's; posted work asks for one again
 	}
 	return c.sess.Step(ctx)
 }

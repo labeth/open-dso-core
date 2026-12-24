@@ -1067,6 +1067,11 @@ func TestHDReferenceKeepsItsVolts(t *testing.T) {
 	if was == r.v.Channels[0].Scale.V || math.Abs(a-b) > a/1000 {
 		t.Errorf("%g V at %g V/div, %g V at %g V/div", a, was, b, r.v.Channels[0].Scale.V)
 	}
+	// The cell names the scale it is drawn at, and says the other one.
+	x := r.v.Extra
+	if x.ID != "ref1" || math.Abs(x.Values[1].Value.V-2*was) > was/100 || !strings.HasPrefix(x.Title, "Stored at ") {
+		t.Errorf("drawn at %g V/div, stored at %g: the cell says %q, %v", 2*was, was, x.Title, x.Values[1])
+	}
 }
 
 // T9: the mask's word comes from the counts beside it.
