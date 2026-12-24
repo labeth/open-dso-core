@@ -197,6 +197,7 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   // TRLC-LINKS: REQ-DSO-214
   const p = (i0, bytes, complete) => ({ i0, i1: i0 + 9, bytes, byteErr: bytes.map(() => false), addr: -1, hasAddr: false, read: false, complete, err: "" });
   const L = new P.PacketList();
+  // TRLC-LINKS: REQ-DSO-214
   const rows = () => L.rows.map((r) => (r.complete ? "" : "cut ") + P.pkHex(r)).join(", ");
   L.update([p(0, [9, 8], false), p(20, [1, 2], true), p(40, [1, 2], true), p(60, [1], false)]);
   assert.equal(rows(), "cut 09 08, 01 02, 01 02, cut 01", "the cut ones are listed at the record's ends");

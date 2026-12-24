@@ -299,14 +299,14 @@ func TestPacketListShowsCutPackets(t *testing.T) {
 		return Packet{I0: i0, I1: i0 + 9, Bytes: b, ByteErr: make([]bool, len(b)), Complete: whole}
 	}
 	said := func(l *PacketList) string {
-		s := ""
+		var s strings.Builder
 		for _, p := range l.Rows() {
-			s += fmt.Sprintf("%v%X ", p.Complete, p.Bytes)
+			fmt.Fprintf(&s, "%d:%v%X ", p.I0, p.Complete, p.Bytes)
 		}
-		return s
+		return s.String()
 	}
 	var l PacketList
-	const first = "false0908 true0102 true0102 false01 "
+	const first = "0:false0908 20:true0102 40:true0102 60:false01 "
 	l.Update([]Packet{pk(0, false, 9, 8), pk(20, true, 1, 2), pk(40, true, 1, 2), pk(60, false, 1)})
 	if said(&l) != first || l.Selected() != 1 {
 		t.Fatalf("listed %q, selected %d", said(&l), l.Selected())
@@ -326,7 +326,7 @@ func TestPacketListShowsCutPackets(t *testing.T) {
 	if l.Update([]Packet{pk(3, false, 7)}) || said(&l) != first {
 		t.Fatalf("a capture of pieces changed the list: %q", said(&l))
 	}
-	if !l.Replace(next) || said(&l) != "false07 true0102 true0102 " || l.Replace(next) {
+	if !l.Replace(next) || said(&l) != "3:false07 25:true0102 45:true0102 " || l.Replace(next) {
 		t.Fatalf("stopped: %q", said(&l))
 	}
 }

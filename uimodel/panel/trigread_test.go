@@ -223,15 +223,15 @@ func TestBusListMarksCutAndClipped(t *testing.T) {
 	said := func(f *sample.Frame) (string, string) {
 		r.show(f)
 		b := c.View().Bus
-		s := ""
+		var s strings.Builder
 		for _, ln := range b.Lines {
-			s += fmt.Sprintf("%d %s %s; ", ln.Num, strings.Join(ln.Hex, " "), ln.Doubt)
+			fmt.Fprintf(&s, "%d %s %s; ", ln.Num, strings.Join(ln.Hex, " "), ln.Doubt)
 		}
-		return s, b.Caption
+		return s.String(), b.Caption
 	}
 	const listed = "1 48 69 21 ; 2 48 69 21 ; 3 48 Cut; "
-	if s, cap := said(uartFrame([]string{"Hi!"}, 115200, 150e-6, 100e-9, 11500)); s != listed || cap != "3 packets, 1 cut" {
-		t.Errorf("listed %q, caption %q", s, cap)
+	if s, over := said(uartFrame([]string{"Hi!"}, 115200, 150e-6, 100e-9, 11500)); s != listed || over != "3 packets, 1 cut" {
+		t.Errorf("listed %q, caption %q", s, over)
 	}
 	f := uartFrame([]string{"Hi!"}, 115200, 150e-6, 100e-9, 11500)
 	for i, x := range f.Traces[0].Codes8 {
@@ -239,7 +239,7 @@ func TestBusListMarksCutAndClipped(t *testing.T) {
 			f.Traces[0].Codes8[i] = 255
 		}
 	}
-	if s, cap := said(f); !strings.HasPrefix(s, "1 48 69 21 Clipped; ") || cap != "3 packets, 1 cut, CH1 clipped" {
-		t.Errorf("clipped: listed %q, caption %q", s, cap)
+	if s, over := said(f); !strings.HasPrefix(s, "1 48 69 21 Clipped; ") || over != "3 packets, 1 cut, CH1 clipped" {
+		t.Errorf("clipped: listed %q, caption %q", s, over)
 	}
 }

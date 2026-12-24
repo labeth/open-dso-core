@@ -204,19 +204,9 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 		}
 		var num [8]byte
 		n := "+"
-		status, stCol := "", cRun
+		status, stCol := packetStatus(ln)
 		if ln.Num > 0 {
 			n = bstr(appendNum2(num[:0], ln.Num))
-			status = "OK"
-			if ln.Doubt != "" {
-				status, stCol = ln.Doubt, cWarnText
-			}
-		}
-		if ln.Num > 0 && (ln.Bad || slices.Contains(ln.Err, true)) { // whatever the rest of it reads
-			status, stCol = "Error", cDangerFg
-		}
-		if ln.Fault != "" && ln.Num > 0 {
-			status, stCol = ln.Fault, cDangerFg
 		}
 		var hb [96]byte
 		hex, text := "", ln.Str
@@ -278,6 +268,23 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 	case b.Snapshot:
 		UIText(sf, fx, textY(fSans, fy, shRowH), "Kept for the zoom", cDim, fSans)
 	}
+}
+
+// packetStatus is what stands under Status in line ln and its colour: "" for
+// one that goes on with a packet.
+// TRLC-LINKS: REQ-DSO-214
+func packetStatus(ln *wsview.BusLine) (string, Color) {
+	switch {
+	case ln.Num <= 0:
+		return "", cRun
+	case ln.Fault != "":
+		return ln.Fault, cDangerFg
+	case ln.Bad || slices.Contains(ln.Err, true): // whatever the rest of it reads
+		return "Error", cDangerFg
+	case ln.Doubt != "":
+		return ln.Doubt, cWarnText
+	}
+	return "OK", cRun
 }
 
 // drawBytes writes line ln's bytes in colour c one by one from x to xr, those
