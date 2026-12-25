@@ -242,8 +242,13 @@ func TestDetectionSweep(t *testing.T) {
 	wg.Wait()
 	record := os.Getenv("DETECT_RECORD") != ""
 	recorded, err := os.ReadFile(sweepTable)
-	if err != nil && places == sweepPlaces && !record {
+	if err != nil && !record {
 		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(recorded)) {
+		if proto, _, _ := strings.Cut(line, " "); proto != "#" && !record && !slices.ContainsFunc(synth.Protocols(), func(p synth.Protocol) bool { return p.Proto == proto }) {
+			t.Errorf("%s has a row of %s, which is no bus of the catalog", sweepTable, proto)
+		}
 	}
 	var table strings.Builder
 	table.WriteString("# bus scope named held plain, of the looks from 200 places (TestDetectionSweep)\n")

@@ -35,6 +35,10 @@ const (
 // twenty: AUTO decided from two there, and now and then otherwise.
 const lookTime = 1500 * time.Millisecond
 
+// moreFor is how long the captures past a decision's first are waited for: at one
+// a second a decision would take half a minute.
+const moreFor = 10 * time.Second
+
 // autoLook is one capture as AUTO reads it.
 type autoLook struct {
 	m   [maxChans]*measure.Result
@@ -47,12 +51,18 @@ type autoLook struct {
 // looks reads n captures, each a new one, and up to more after them until line
 // show has shown enoughCycles: a capture between two bursts holds none, and the
 // clock beside a data line has them long before it. It ends early past lookTime,
-// and when no more captures come. ok is false when cancelled.
+// the captures past the n past moreFor, and when no more captures come. ok is false when cancelled.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
 func (c *Controller) looks(stop chan struct{}, n, more, show int, swing *[maxChans]*measure.Result) (ls []autoLook, ok bool) {
 	cycles, read := 0, 0.0 // read: seconds of the signal
+	var first time.Time    // when the n were read
 	for i := 0; i < n || i < n+more && cycles < enoughCycles; i++ {
 		if i >= 2 && read > lookTime.Seconds() {
+			break
+		}
+		if i == n {
+			first = time.Now()
+		} else if i > n && time.Since(first) > moreFor {
 			break
 		}
 		if i > 0 {

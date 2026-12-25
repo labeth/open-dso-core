@@ -197,3 +197,41 @@ func TestAutoEndsWhenNoCapturesCome(t *testing.T) {
 		})
 	}
 }
+
+// A decision that looks for a quiet line's cycles waits for them for so long
+// only: at a capture a second it took half a minute.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
+func TestAutosMoreLooksEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, _, _ := newC(t)
+		flat := make([]uint8, 1000)
+		t0 := time.Now()
+		c.SetFrameSource(func(fn func(*sample.Frame)) {
+			fn(&sample.Frame{Seq: 1 + uint64(time.Since(t0)/time.Second), SampleS: 1e-9, Traces: []sample.Trace{{Codes8: flat, Valid: len(flat)}, {Ch: 1, Codes8: flat, Valid: len(flat)}}})
+		})
+		ls, ok := c.looks(make(chan struct{}), timeLooks, moreLooks, 0, &[maxChans]*measure.Result{})
+		if took := time.Since(t0); !ok || len(ls) < timeLooks || took > (timeLooks+2)*time.Second+moreFor {
+			t.Errorf("%d captures in %v, not cancelled %v", len(ls), took, ok)
+		}
+	})
+}
+
+// The captures ending after AUTO in SPECTRUM fitted the signal leave the fit
+// and its notice.
+// TRLC-LINKS: REQ-DSO-224
+func TestAutoSpectrumFitStandsWithoutCaptures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, e, _ := newC(t)
+		e.stats.Running, e.stats.CaptureGen = true, 7
+		f := smallFrame()
+		f.Seq, f.CaptureGen = 1, 6
+		c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+		t0 := time.Now()
+		c.spectrumAuto(make(chan struct{}), &autoResult{})
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.autoDry || time.Since(t0) > captureGap+time.Second {
+			t.Errorf("no captures after the fit: AUTO ended dry %v, after %v", c.autoDry, time.Since(t0))
+		}
+	})
+}

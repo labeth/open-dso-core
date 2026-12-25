@@ -470,7 +470,12 @@ func (c *Controller) spectrumAuto(stop chan struct{}, r *autoResult) {
 	if e, ok := c.eng.(spectrumViewLeaser); ok {
 		e.LeaseSpectrumView(3 * time.Second)
 	}
-	if !c.waitFrames(stop, 2) || c.frameFn == nil {
+	for range 2 { // the fit stands whether they come or not
+		if came, _ := c.frameAfter(stop); !came {
+			return
+		}
+	}
+	if c.frameFn == nil {
 		return
 	}
 	c.frameFn(func(f *sample.Frame) {
@@ -503,8 +508,7 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 		c.autosetMsg = "AUTOSET: no signal"
 		c.mu.Unlock()
 		c.pushLEDs()
-		c.waitFrame(stop) // hold the note briefly (cancelable)
-		c.waitFrame(stop)
+		c.waitFrames(stop, 2) // hold the note briefly (cancelable)
 	}
 	c.eng.SetNorm(false)
 	c.eng.SetRunning(true)
@@ -1458,6 +1462,17 @@ func (c *Controller) waitFrames(stop chan struct{}, n int) bool {
 // for captureGap: then it ends, and says so.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) waitFrame(stop chan struct{}) bool {
+	came, dry := c.frameAfter(stop)
+	if dry {
+		return c.endDry()
+	}
+	return came
+}
+
+// frameAfter is waitFrame's wait: whether a frame came, and without one whether
+// for want of captures (dry) and not for a cancel.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) frameAfter(stop chan struct{}) (came, dry bool) {
 	// Autoset measures chronological samples. Renew its own lease (evenly
 	// sampled frames; a decimated live capture keeps the sweep fast).
 	defer c.fitWaited(c.eng.Snapshot().TdivSet(), time.Now())
@@ -1468,7 +1483,7 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 	seq0 := c.frameSeq()
 	select {
 	case <-stop:
-		return false
+		return false, false
 	case <-time.After(settleMs * time.Millisecond):
 	}
 	// A frame published after the change can have been captured before it:
@@ -1490,19 +1505,19 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 		}
 		select {
 		case <-stop:
-			return false
+			return false, false
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
 	// None came since the change: the last one shows other settings, and AUTO
 	// fitted the signal by it.
 	if seq0 == 0 || !waits.dry() {
-		return true
+		return true, false
 	}
 	if _, other := c.frameNow(); !other {
-		return true
+		return true, false
 	}
-	return c.endDry()
+	return false, true
 }
 
 // endDry ends an AUTO that no captures come to: false, as for one cancelled.

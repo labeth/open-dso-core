@@ -10,6 +10,10 @@ on:
     branches: [main]
     paths:
       - "decode/**"
+      - "sample/**"
+      - "siggen/**"
+      - "go.mod"
+      - "uimodel/panel/model.go"
       - "uimodel/panel/ws_bus.go"
       - "uimodel/panel/detect_sweep_test.go"
       - "uimodel/panel/testdata/detect_sweep.txt"
@@ -17,6 +21,10 @@ on:
   pull_request:
     paths:
       - "decode/**"
+      - "sample/**"
+      - "siggen/**"
+      - "go.mod"
+      - "uimodel/panel/model.go"
       - "uimodel/panel/ws_bus.go"
       - "uimodel/panel/detect_sweep_test.go"
       - "uimodel/panel/testdata/detect_sweep.txt"
