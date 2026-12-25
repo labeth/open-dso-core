@@ -183,7 +183,7 @@ function decodeWS281x(codes, colTimeS, cfg) {
       toks.push("?");
     }
     if (!latch.open || latch.x1 > latch.x0) { spans.push(pspan(latch.x0, latch.x1, n, "RST", "rw", 0)); toks.push("RST"); }
-    if (steady && nb >= 3 && nb % 3 === 0 && frame.length % 8 === 0 && latched(latch)) { good = true; periods.push(med); }
+    if (steady && nb >= 3 && (nb % 3 === 0 || nb % 4 === 0) && frame.length % 8 === 0 && latched(latch)) { good = true; periods.push(med); }
     frame = [];
   };
   let started = false;

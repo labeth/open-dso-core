@@ -444,7 +444,7 @@ func decodeWS281x(codes lineIn, colTimeS float64, cfg WS281xCfg) Result { //noli
 		if !latch.open || latch.x1 > latch.x0 {
 			o.add(latch.x0, latch.x1, "RST", kindRW, 0, false)
 		}
-		if steady && nb >= 3 && nb%3 == 0 && len(frame)%8 == 0 && latched(lk) {
+		if steady && nb >= 3 && (nb%3 == 0 || nb%4 == 0) && len(frame)%8 == 0 && latched(lk) {
 			good = true
 			periods = append(periods, med)
 		}
