@@ -550,7 +550,7 @@ $("ejReset").onclick = () => { ej.st = ejNew({ eyeW: EJ_EYE_W, eyeH: EJ_EYE_H })
 async function ejLoop(gen) {
   if (!ej.armed || gen !== ej.gen) return;
   try {
-    const f = await rawFrame("since=" + ej.lastSeq + "&waitms=1000&raw=1&lease=raw");
+    const f = await rawFrame("since=" + ej.lastSeq + "&waitms=2000&raw=1&lease=raw");
     if (f === null) throw new Error("decode");
     if (!ej.armed || gen !== ej.gen) return; // stop clicked mid-flight
     ej.fails = 0;

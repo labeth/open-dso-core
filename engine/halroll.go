@@ -94,7 +94,7 @@ func (c *HALCycle) rollWanted() bool {
 		return false
 	case c.cfg.Bode != nil && c.cfg.Bode.Armed():
 		return false
-	case c.need != (instrument.RecordNeed{}) || c.soundWanted() || c.dec.active || c.sessionActive():
+	case c.need != (instrument.RecordNeed{}) || c.turns.live || c.soundWanted() || c.dec.active || c.sessionActive():
 		return false
 	case c.roll.refused != 0 && c.roll.refused == c.gen:
 		return false
@@ -112,7 +112,7 @@ func (c *HALCycle) rollWanted() bool {
 func (c *HALCycle) rollStep(ctx context.Context) bool {
 	r := &c.roll
 	s, gen := c.wanted()
-	need := c.inst.RecordNeed()
+	need := c.recordNeed()
 	if r.running && (gen != c.gen || need != c.need) && (!takesCommits(r.st) || !c.rollCommit(s, gen, need)) {
 		c.rollStop() // the pass commits first; a roll it still wants starts again
 		return false

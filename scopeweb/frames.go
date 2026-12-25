@@ -131,6 +131,30 @@ func (fr frames) reply(q webserver.FrameQuery, with func(func(*sample.Frame))) w
 	return j.rep
 }
 
+// LendsSamples reports a frame source that holds frames for their readers.
+// TRLC-LINKS: REQ-DSO-163
+func (fr frames) LendsSamples() bool {
+	_, ok := fr.s.cfg.Frames.(FrameHolder)
+	return ok
+}
+
+// LendSamples is Lend of the first frame after q.Since that is not one between
+// a tool's turns (sample.Frame.Between), once it comes.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-010
+func (fr frames) LendSamples(q webserver.FrameQuery, most time.Duration, dst *wire.Frame) (release func(), ok bool) {
+	h, ok := fr.s.cfg.Frames.(FrameHolder)
+	if !ok {
+		return nil, false
+	}
+	f, release := h.HoldNext(func(f *sample.Frame) bool { return f.Seq != 0 && f.Seq != q.Since && !f.Between }, most)
+	if f == nil {
+		return nil, false
+	}
+	q.Lend, q.Short = true, false
+	fr.fill(q, dst, func(fn func(*sample.Frame)) { fn(f) })
+	return release, true
+}
+
 // job is one request's work under the fan-out's lock. reply, raw and ask are its
 // methods bound once: a closure a request, with all it captures, would be
 // the frame path's garbage (WithFrame is called through an interface).

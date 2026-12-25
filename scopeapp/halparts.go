@@ -35,8 +35,8 @@ func (l halLeases) Lease(n webserver.Need) bool {
 	lease := func(fn func(time.Duration)) bool { fn(n.Hold); return true }
 	switch e := l.eng; n.Kind {
 	case webserver.NeedRaw:
-		if x, ok := e.(interface{ LeaseRawFor(string, time.Duration) }); ok {
-			return lease(func(d time.Duration) { x.LeaseRawFor("web", d) })
+		if x, ok := e.(interface{ LeaseRawTurn(string, time.Duration) }); ok {
+			return lease(func(d time.Duration) { x.LeaseRawTurn("web", d) })
 		}
 	case webserver.NeedSpectrum:
 		if x, ok := e.(interface{ LeaseSpectrumView(time.Duration) }); ok {

@@ -25,6 +25,10 @@ type RecordNeed struct {
 	// it as well as a deeper one, read sooner. Merged, it holds while every
 	// lease says it.
 	Enough bool
+	// Turns says that the reader takes one record at a time, any at its need,
+	// and leases again before each: the owner may give it records in turns
+	// (RecordNeeds) and the scope's own between.
+	Turns bool
 }
 
 // merge is the need that serves both n and o.
@@ -33,7 +37,7 @@ func (n RecordNeed) merge(o RecordNeed) RecordNeed {
 	if n == (RecordNeed{}) {
 		return o
 	}
-	n.Enough = n.Enough && o.Enough
+	n.Enough, n.Turns = n.Enough && o.Enough, n.Turns && o.Turns
 	n.Samples = max(n.Samples, o.Samples)
 	if o.SampleS > 0 && (n.SampleS <= 0 || o.SampleS < n.SampleS) {
 		n.SampleS = o.SampleS
@@ -45,6 +49,7 @@ func (n RecordNeed) merge(o RecordNeed) RecordNeed {
 // lease is one holder's need and when it ends.
 type lease struct {
 	need RecordNeed
+	at   time.Time // when it was asked for
 	end  time.Time
 }
 
@@ -66,25 +71,42 @@ func (m *Model) Lease(holder string, n RecordNeed, d time.Duration) {
 	if m.leases == nil {
 		m.leases = map[string]lease{}
 	}
-	m.leases[holder] = lease{need: n, end: time.Now().Add(min(d, maxLease))}
+	now := time.Now()
+	m.leases[holder] = lease{need: n, at: now, end: now.Add(min(d, maxLease))}
 }
 
-// RecordNeed is the need of every lease current now (OWNER): the owner
-// commits again when it changes.
+// RecordNeed is the need of every lease current now.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
 func (m *Model) RecordNeed() RecordNeed {
+	_, all, _ := m.RecordNeeds()
+	return all
+}
+
+// RecordNeeds is the need of every lease current now (all), that of those which
+// take no turns (others), and when a reader in turns last asked for a record
+// (OWNER); asked is zero when none does.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
+func (m *Model) RecordNeeds() (others, all RecordNeed, asked time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()
-	var n RecordNeed
 	for h, l := range m.leases {
 		if !now.Before(l.end) {
 			delete(m.leases, h)
 			continue
 		}
-		n = n.merge(l.need)
+		n := l.need
+		if n.Turns {
+			n.Turns = false
+			if l.at.After(asked) {
+				asked = l.at
+			}
+		} else {
+			others = others.merge(n)
+		}
+		all = all.merge(n)
 	}
-	return n
+	return others, all, asked
 }
 
 // ViewSurfaces is how many surfaces lease view windows (engine.ViewSurfaces:

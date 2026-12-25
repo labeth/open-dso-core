@@ -72,6 +72,17 @@ type LongFrames interface {
 	Lend(q FrameQuery, dst *wire.Frame) (release func(), ok bool)
 }
 
+// SampleFrames is optional on Frames: a scope that gives a raw lease its records
+// in turns, with pictures of its own between.
+type SampleFrames interface {
+	// LendsSamples reports that it can.
+	LendsSamples() bool
+	// LendSamples parks until a frame after q.Since that is the lease's, most
+	// at most, and fills dst with it, its words lent until release. false: none
+	// came.
+	LendSamples(q FrameQuery, most time.Duration, dst *wire.Frame) (release func(), ok bool)
+}
+
 // Quiet is optional on Frames: a scope whose acquisition is disturbed by
 // CPU bursts (a single core during settle and drain) brackets the
 // building and encoding of a reply with it.
@@ -93,7 +104,7 @@ type FrameQuery struct {
 // The needs a page leases with lease= (frame.bin), each kept alive by its
 // polls and given back by lease=…&end=1.
 const (
-	NeedRaw      = "raw"      // full-rate samples (eye, super-res, a bus search's record)
+	NeedRaw      = "raw"      // full-rate samples (the eye, super-resolution, a precision fit: one record at a time, LendSamples)
 	NeedSpectrum = "spectrum" // the frames a spectrum is taken of (FFT, spectrogram)
 	NeedSamples  = "samples"  // evenly sampled frames (a bus search)
 	NeedSearch   = "search"   // the whole records a bus search reads at slow timebases

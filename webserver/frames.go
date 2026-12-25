@@ -177,6 +177,8 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	// evenly sampled ones, lease=search for the whole records BUS's search
 	// reads at slow timebases (no roll). Live frames are otherwise time-ordered envelopes,
 	// fast whatever is enabled.
+	sf, turns := fr.(SampleFrames)
+	turns = turns && sf.LendsSamples() && p.raw && p.lease == NeedRaw && p.waitms > 0 && !p.end
 	switch p.lease {
 	case NeedRaw, NeedSpectrum, NeedSamples, NeedSearch:
 		if p.end { // a consumer done with it: the live view back at once
@@ -184,7 +186,7 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
-		} else {
+		} else if !turns { // serveSamples leases when the request's turn is due
 			fr.Lease(Need{Kind: p.lease, Hold: 3 * time.Second})
 		}
 	}
@@ -208,6 +210,10 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	// Park even for since=0: the wait returns immediately once ANY frame has
 	// published, and blocks when none has — otherwise a fresh page against an
 	// idle scope hot-loops instant unchanged replies at the client's tick.
+	if turns {
+		s.serveSamples(w, r, fr, sf, p)
+		return
+	}
 	if p.waitms > 0 {
 		most := time.Duration(p.waitms) * time.Millisecond
 		fr.Wait(p.since, s.pace.wait(r.Context(), feed, most))

@@ -361,7 +361,7 @@ function srExitView() {
 async function srLoop(gen) {
   if (!sr.armed || gen !== sr.gen) return;
   try {
-    const f = await rawFrame("since=" + sr.lastSeq + "&waitms=1000&raw=1&lease=raw");
+    const f = await rawFrame("since=" + sr.lastSeq + "&waitms=2000&raw=1&lease=raw");
     if (f === null) throw new Error("decode");
     // Re-check AFTER the await: the fetch parks server-side for up to 1 s
     // and a reset/stop click mid-flight must not resurrect the stack.

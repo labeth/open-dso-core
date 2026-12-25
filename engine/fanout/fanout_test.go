@@ -318,3 +318,52 @@ func TestAStoppedRecordIsShared(t *testing.T) {
 		t.Errorf("the record became %v", c)
 	}
 }
+
+// A reader that waits for a frame of its own gets that one, though others
+// follow it before the reader runs; who wants none that comes is told so, and
+// is not asked again.
+// TRLC-LINKS: REQ-DSO-020
+func TestAWaitedForSnapshotIsHeldAsItComes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fo := NewFrames()
+		frame := func(seq uint64, between bool) *sample.Frame {
+			return &sample.Frame{Seq: seq, Between: between, Traces: []sample.Trace{{Codes8: []uint8{uint8(seq)}, Valid: 1}}}
+		}
+		own := func(f *sample.Frame) bool { return !f.Between }
+		type answer struct {
+			f       *sample.Frame
+			release func()
+		}
+		got := make(chan answer, 1)
+		fo.publish(frame(1, true))
+		go func() {
+			f, release := fo.HoldNext(own, time.Second)
+			got <- answer{f, release}
+		}()
+		synctest.Wait()
+		fo.publish(frame(2, true))
+		fo.publish(frame(3, false))
+		for seq := uint64(4); seq < 9; seq++ {
+			fo.publish(frame(seq, true))
+		}
+		a := <-got
+		if a.f == nil || a.f.Seq != 3 || a.f.Codes8(0)[0] != 3 {
+			t.Fatalf("held %+v, want frame 3", a.f)
+		}
+		a.release()
+
+		t0 := time.Now()
+		if f, _ := fo.HoldNext(own, time.Second); f != nil || time.Since(t0) != time.Second {
+			t.Errorf("frame %v after %v, want none after 1 s", f, time.Since(t0))
+		}
+		fo.publish(frame(9, false))
+		if len(fo.asked) != 0 || fo.holds.Load() != 0 {
+			t.Errorf("%d readers still ask and %d hold", len(fo.asked), fo.holds.Load())
+		}
+		f, release := fo.HoldNext(own, 0)
+		if f == nil || f.Seq != 9 {
+			t.Fatalf("the latest is %v, want frame 9 at once", f)
+		}
+		release()
+	})
+}

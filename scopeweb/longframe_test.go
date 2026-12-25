@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/halfake"
@@ -36,6 +37,10 @@ func (h heldFrame) Hold(want func(*sample.Frame) bool) (*sample.Frame, func()) {
 	}
 	*h.out++
 	return h.f, func() { *h.out-- }
+}
+
+func (h heldFrame) HoldNext(want func(*sample.Frame) bool, _ time.Duration) (*sample.Frame, func()) {
+	return h.Hold(want)
 }
 
 // longScope is a scope that shows f, its records lent or copied.
@@ -206,6 +211,10 @@ func (a *arriving) Hold(want func(*sample.Frame) bool) (*sample.Frame, func()) {
 	}
 	a.held++
 	return a.f, func() {}
+}
+
+func (a *arriving) HoldNext(want func(*sample.Frame) bool, _ time.Duration) (*sample.Frame, func()) {
+	return a.Hold(want)
 }
 
 // A long record that comes while a request waits to be answered is lent as

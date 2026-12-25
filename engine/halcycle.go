@@ -77,6 +77,7 @@ type HALCycle struct {
 	replace bool                  // a placing extent moved: the trigger is placed again
 	avg     average               // the average of a board that runs none (halaverage.go)
 	stopped stoppedRecord         // the stopped record shown whole (halstopped.go)
+	turns   turns                 // a tool's turns at whole records (halturns.go)
 	plan    hal.Plan              // the plan committed last
 	edges   edgeCarry             // the edge windows read last, carried to the frames between reads (haldetail.go)
 	from    hal.RecordID          // the record every read must be of (halstopped.go); zero: the newest
@@ -257,7 +258,10 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	}
 	s, gen := c.wanted()
 	committed, wasRunning := false, c.running
-	if need := c.inst.RecordNeed(); gen != c.gen || need != c.need || c.replace || c.img.again.Swap(false) {
+	need, again := c.recordNeed(), c.img.again.Swap(false)
+	if gen == c.gen && need != c.need && !c.replace && !again && c.turnPlanned(s, need) {
+		c.stopArmed()
+	} else if gen != c.gen || need != c.need || c.replace || again {
 		c.stopArmed()
 		c.need, c.replace = need, false
 		c.commitState(s, gen)
@@ -304,7 +308,7 @@ func (c *HALCycle) Watch(bool) Interrupt {
 	if c.decodedWanted() {
 		return Abort // a decoded stream starts or stops
 	}
-	if gen := c.inst.Generation(); gen != c.gen || c.inst.HasWork() || c.inst.RecordNeed() != c.need || c.replace {
+	if gen := c.inst.Generation(); gen != c.gen || c.inst.HasWork() || c.recordNeed() != c.need || c.replace {
 		if gen != c.gen && c.watchStop() {
 			return Continue
 		}
@@ -373,6 +377,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		}
 	}
 	release := c.quietRead()
+	reading := time.Now()
 	f, err := c.read(ctx, w)
 	if err != nil {
 		release()
@@ -419,6 +424,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		b.Frame(sample.View8Frame(f), c.voltsDiv)
 	}
 	c.times.proc = time.Now()
+	c.turnTaken(f, c.times.proc.Sub(reading))
 	return f, v, true
 }
 

@@ -279,6 +279,14 @@ func (e halEngine) LeaseRawFor(holder string, d time.Duration) {
 	e.Lease("raw "+holder, instrument.RecordNeed{FullRate: true}, d)
 }
 
+// LeaseRawTurn asks for a full-rate record for holder, which reads one at a
+// time and asks before each (the web page's eye and super-resolution), for d at
+// most; d <= 0 ends it.
+// TRLC-LINKS: REQ-DSO-215, REQ-DSO-010
+func (e halEngine) LeaseRawTurn(holder string, d time.Duration) {
+	e.Lease("raw "+holder, instrument.RecordNeed{FullRate: true, Turns: true}, d)
+}
+
 // LeaseViewWindow asks, for surface sf, for the stretch a..b (screen
 // widths from the trigger) of the live frames at full detail, drawn over
 // cols columns, for d; d <= 0 ends it.

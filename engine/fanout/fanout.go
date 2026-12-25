@@ -11,6 +11,7 @@
 package fanout
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -46,8 +47,21 @@ type Fanout[F any] struct {
 	// holds and backHolds count the readers that hold latest's and back's
 	// storage (Hold); they are swapped with it.
 	holds, backHolds *atomic.Int32
+	asked            []*asker[F] // those that wait for a frame of their own (HoldNext)
 	copyFn           func(dst, src *F)
 	seqFn            func(*F) uint64
+}
+
+// asker waits for a frame that want takes: publish holds it for it.
+type asker[F any] struct {
+	want func(*F) bool
+	got  chan heldFrame[F] // of one
+}
+
+// heldFrame is a snapshot held for a reader (Hold).
+type heldFrame[F any] struct {
+	f       *F
+	release func()
 }
 
 // New returns an empty fan-out. copyFrame deep-copies a frame into another
@@ -78,6 +92,13 @@ func (fo *Fanout[F]) publish(f *F) {
 	fo.latest, fo.back = fo.back, fo.latest
 	fo.holds, fo.backHolds = fo.backHolds, fo.holds
 	fo.has = true
+	fo.asked = slices.DeleteFunc(fo.asked, func(a *asker[F]) bool {
+		if !a.want(&fo.latest) {
+			return false
+		}
+		a.got <- fo.held()
+		return true
+	})
 	if fo.waiters.Load() > 0 {
 		close(fo.wake)                // wake WaitNext parkers; close never blocks,
 		fo.wake = make(chan struct{}) // so a stuck waiter can't stall this tick
@@ -226,7 +247,46 @@ func (fo *Fanout[F]) Hold(want func(*F) bool) (f *F, release func()) {
 	if !fo.has || !want(&fo.latest) {
 		return nil, nil
 	}
-	held, holds := fo.latest, fo.holds
+	h := fo.held()
+	return h.f, h.release
+}
+
+// held is the latest snapshot held for a reader. The lock is held.
+// TRLC-LINKS: REQ-DSO-020
+func (fo *Fanout[F]) held() heldFrame[F] {
+	f, holds := fo.latest, fo.holds
 	holds.Add(1)
-	return &held, func() { holds.Add(-1) }
+	return heldFrame[F]{&f, func() { holds.Add(-1) }}
+}
+
+// HoldNext is Hold of the first snapshot that want takes, the latest or one to
+// come within timeout; nil when none does. It is held as it is snapshotted, so
+// the one after it cannot take its place before the reader runs again.
+// TRLC-LINKS: REQ-DSO-020
+func (fo *Fanout[F]) HoldNext(want func(*F) bool, timeout time.Duration) (f *F, release func()) {
+	fo.mu.Lock()
+	if fo.has && want(&fo.latest) {
+		defer fo.mu.Unlock()
+		h := fo.held()
+		return h.f, h.release
+	}
+	a := &asker[F]{want: want, got: make(chan heldFrame[F], 1)}
+	fo.asked = append(fo.asked, a)
+	fo.mu.Unlock()
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	select {
+	case h := <-a.got:
+		return h.f, h.release
+	case <-t.C:
+	}
+	fo.mu.Lock()
+	fo.asked = slices.DeleteFunc(fo.asked, func(b *asker[F]) bool { return a == b })
+	fo.mu.Unlock()
+	select {
+	case h := <-a.got: // it came as the time ended
+		return h.f, h.release
+	default:
+		return nil, nil
+	}
 }

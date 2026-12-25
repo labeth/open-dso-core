@@ -44,8 +44,9 @@ var loads = []load{
 }
 
 const (
-	rawCost   = 8 * time.Millisecond // a tool's raw frame
-	rawSeen   = rawCost / 2          // what of it the replying thread's clock counts
+	rawCost   = 8 * time.Millisecond  // a tool's raw frame
+	rawSeen   = rawCost / 2           // what of it the replying thread's clock counts
+	eyeRecord = 95 * time.Millisecond // a whole record at 10 us/div read as samples: the eye's
 	coreSlice = time.Millisecond
 )
 
@@ -120,6 +121,8 @@ type ownerPaced struct {
 	core *oneCore
 	cost time.Duration // a record read's
 	read *atomic.Int64 // the records read
+	dear *atomic.Bool  // a record's samples cost eyeRecord
+	raw  *atomic.Bool  // the screen was last asked for as samples, not as an envelope
 }
 
 // SetDisplayPace hides the simulated board's own (it takes no time, so the
@@ -130,7 +133,12 @@ func (ownerPaced) SetDisplayPace() {}
 // Readout is the simulated board's at the slow core's cost.
 // TRLC-LINKS: REQ-DSO-168
 func (b ownerPaced) Readout() hal.Readout {
-	return slowReadout{b.Board.Readout(), b.core, b.cost, b.read}
+	r := b.Board.Readout()
+	slow := slowReadout{r, b.core, b.cost, b.read, b.dear, b.raw}
+	if sr, ok := r.(hal.ScreenReader); ok {
+		return screenReadout{slow, sr}
+	}
+	return slow
 }
 
 type slowReadout struct {
@@ -138,12 +146,33 @@ type slowReadout struct {
 	core *oneCore
 	cost time.Duration
 	read *atomic.Int64
+	dear *atomic.Bool
+	raw  *atomic.Bool
+}
+
+// screenReadout is a slowReadout whose board places the screen's window: the
+// live picture is an envelope.
+type screenReadout struct {
+	slowReadout
+	hal.ScreenReader
+}
+
+// ScreenWindow is the board's; the record is short enough here to be read as
+// samples either way, on the scope it is not.
+// TRLC-LINKS: REQ-DSO-168
+func (r screenReadout) ScreenWindow(q hal.ScreenRequest) (hal.Window, error) {
+	r.raw.Store(!q.Envelope)
+	return r.ScreenReader.ScreenWindow(q)
 }
 
 // Read reads the record in the time a slow core takes.
 // TRLC-LINKS: REQ-DSO-168
 func (r slowReadout) Read(ctx context.Context, req hal.ReadRequest, dst []*sample.Frame, yield func()) error {
-	r.core.work(r.cost)
+	cost := r.cost
+	if w := req.Windows; r.dear.Load() && r.raw.Load() && len(w) > 0 && w[0].Role == hal.Main {
+		cost = eyeRecord
+	}
+	r.core.work(cost)
 	r.read.Add(1)
 	return r.Readout.Read(ctx, req, dst, yield)
 }
@@ -153,7 +182,8 @@ func (r slowReadout) Read(ctx context.Context, req hal.ReadRequest, dst []*sampl
 // pictures its display puts up at 50 us/div with no page open and with one: the
 // page takes a tenth of them at most, and sees 11 frames a second or more. A
 // tool the user starts on it, which collects raw frames, takes a fifth with it,
-// and gets 5 a second or more.
+// and gets 5 a second or more; one whose records are dear to read (the eye) takes
+// no more, and gets one a second.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-163
 func PageShare(t *testing.T, cfg simboard.Config, o func(*testing.T) scopeapp.Options) {
 	t.Helper()
@@ -170,6 +200,9 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options, l load) {
 	t.Helper()
 	core := newOneCore()
 	cfg.FrameInterval = time.Millisecond
+	// the live picture is an envelope, as the scopes' own boards read it; only a
+	// tool reads samples
+	cfg.Profile.RawAccess.WholeMost = cfg.Profile.RawAccess.MaxDepth
 	sim, err := simboard.New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -186,12 +219,15 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options, l load) {
 	o.Display.Open = func() (scopeapp.Screen, error) { return scr, nil } // the scope's own engine stays: its pace and quiet lock
 	o.Display.Busy = core.busy
 	var records atomic.Int64
+	var dear atomic.Bool
 	var rawUsed atomic.Int64 // ns of core the raw replies took
 	o.WebOptions = append(slices.Clip(o.WebOptions), webserver.WithReplyClock(func() time.Duration { return time.Duration(rawUsed.Load()) }))
 	o.Started = func(env *scopeapp.Env) { started <- env }
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- scopeapp.Run(ctx, ownerPaced{sim, core, l.record, &records}, o) }()
+	go func() {
+		done <- scopeapp.Run(ctx, ownerPaced{sim, core, l.record, &records, &dear, new(atomic.Bool)}, o)
+	}()
 	var env *scopeapp.Env
 	select {
 	case env = <-started:
@@ -238,17 +274,22 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options, l load) {
 		})
 	}()
 	tooled, _, picture, raw := measure()
+	dear.Store(true)
+	eyed, _, _, eyes := measure()
 	closePage()
 	if err := errors.Join(<-closed, <-closed); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("display %.1f pictures/s without a page; %.1f with one of %.1f records, the page %.1f frames/s; %.1f while it collects %.1f raw frames/s, the page %.1f",
-		alone, beside, read, page, tooled, raw, picture)
+	t.Logf("display %.1f pictures/s without a page; %.1f with one of %.1f records, the page %.1f frames/s; %.1f while it collects %.1f raw frames/s, the page %.1f; %.1f while it collects %.1f dear records/s",
+		alone, beside, read, page, tooled, raw, picture, eyed, eyes)
 	if alone < 35 {
 		t.Errorf("the display alone makes %.1f pictures/s: this is no longer the scope's load", alone)
 	}
 	if beside < 0.9*alone || tooled < 0.8*alone {
 		t.Errorf("a page takes the display from %.1f to %.1f pictures/s, and to %.1f while it collects", alone, beside, tooled)
+	}
+	if eyed < 0.8*alone || eyes < 0.9 {
+		t.Errorf("an eye on the page takes the display from %.1f to %.1f pictures/s for %.1f records/s, want a fifth at most for 0.9", alone, eyed, eyes)
 	}
 	if page < 11 || raw < 5 || picture < 4 {
 		t.Errorf("the page sees %.1f frames/s, want 11 or more; %.1f while it collects %.1f raw, want 4 and 5", page, picture, raw)

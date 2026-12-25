@@ -46,18 +46,10 @@ func (s *Server) serveLong(w http.ResponseWriter, r *http.Request, fr Frames, lf
 		return
 	case <-wait.C:
 		s.longRefused.Add(1)
-		f := wire.Frame{Header: wire.FrameHeader{Seq: p.since, Unchanged: true, EdgeX: -1, TriggerAt: -1}}
-		buf, _ := wire.AppendFrame(nil, &f) // a header alone: no words to disagree
-		WriteWithin(w, buf, longPieceTime)
+		WriteWithin(w, noNews(p.since), longPieceTime)
 		return
 	}
-	quiet := func(fn func()) {
-		if q, ok := fr.(Quiet); ok {
-			q.QuietRLock()
-			defer q.QuietRUnlock()
-		}
-		fn()
-	}
+	quiet := quietly(fr)
 	bp, _ := longPieces.Get().(*[]byte)
 	defer longPieces.Put(bp)
 	f, _ := frameStore.Get().(*wire.Frame)
@@ -87,16 +79,102 @@ func (s *Server) serveLong(w http.ResponseWriter, r *http.Request, fr Frames, lf
 	}
 	s.longServed.Add(1)
 	hdr.Set("Content-Length", strconv.Itoa(len(head)+payload))
+	sendPieces(w, f, head, payload, *bp, quiet)
+}
+
+// noNews is the reply that no frame came after since.
+// TRLC-LINKS: REQ-DSO-163
+func noNews(since uint64) []byte {
+	f := wire.Frame{Header: wire.FrameHeader{Seq: since, Unchanged: true, EdgeX: -1, TriggerAt: -1}}
+	buf, _ := wire.AppendFrame(nil, &f) // a header alone: no words to disagree
+	return buf
+}
+
+// quietly runs a function under fr's quiet lock, when it has one.
+// TRLC-LINKS: REQ-DSO-163
+func quietly(fr Frames) func(fn func()) {
+	return func(fn func()) {
+		if q, ok := fr.(Quiet); ok {
+			q.QuietRLock()
+			defer q.QuietRUnlock()
+		}
+		fn()
+	}
+}
+
+// sendPieces writes head and f's payload, a piece at a time in buf's storage.
+// TRLC-LINKS: REQ-DSO-163
+func sendPieces(w http.ResponseWriter, f *wire.Frame, head []byte, payload int, buf []byte, quiet func(func())) {
+	if payload <= longPiece { // one write, not two
+		quiet(func() { head = f.AppendPayload(head, 0, payload) })
+		writeWithin(w, head, longPieceTime)
+		return
+	}
 	if !writeWithin(w, head, longPieceTime) {
 		return
 	}
 	for at := 0; at < payload; at += longPiece {
 		var b []byte
-		quiet(func() { b = f.AppendPayload((*bp)[:0], at, longPiece) })
+		quiet(func() { b = f.AppendPayload(buf[:0], at, longPiece) })
 		if !writeWithin(w, b, longPieceTime) {
 			return // net/http ends the connection of a reply cut short
 		}
 	}
+}
+
+// serveSamples answers a tool's request for a full-rate record (raw=1 and
+// lease=raw): at the raw feed's pace it asks the scope for one, which may give
+// it a turn of its own (SampleFrames), and sends it from where it lies. Pictures
+// between turns are no answer; none in p.waitms is no news.
+// TRLC-LINKS: REQ-DSO-163
+func (s *Server) serveSamples(w http.ResponseWriter, r *http.Request, fr Frames, sf SampleFrames, p frameParams) {
+	hdr := w.Header()
+	hdr["Content-Type"], hdr["Cache-Control"] = hdrOctetStream, hdrNoStore
+	left := s.pace.wait(r.Context(), rawFeed, time.Duration(p.waitms)*time.Millisecond)
+	if r.Context().Err() != nil { // no turn for a page that is gone
+		WriteWithin(w, noNews(p.since), longPieceTime)
+		return
+	}
+	fr.Lease(Need{Kind: NeedRaw, Hold: 3 * time.Second}) // now: the turn is this request's
+	f, _ := frameStore.Get().(*wire.Frame)
+	defer func() {
+		f.Reset() // the lent words are not the store's to keep
+		frameStore.Put(f)
+	}()
+	f.Reset()
+	release, ok := sf.LendSamples(p.query(), left, f)
+	if !ok {
+		WriteWithin(w, noNews(p.since), longPieceTime)
+		return
+	}
+	defer release()
+	defer s.pace.charge(s.clock)()
+	quiet := quietly(fr)
+	var (
+		head    []byte
+		payload int
+		err     error
+	)
+	quiet(func() { head, payload, err = wire.AppendHead(nil, f) })
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if payload > longPiece { // one long record is sent at a time (serveLong)
+		select {
+		case s.long <- struct{}{}:
+			defer func() { <-s.long }()
+			s.longServed.Add(1)
+		default:
+			s.longRefused.Add(1)
+			WriteWithin(w, noNews(p.since), longPieceTime)
+			return
+		}
+	}
+	hdr.Set("Content-Length", strconv.Itoa(len(head)+payload))
+	bp, _ := longPieces.Get().(*[]byte)
+	defer longPieces.Put(bp)
+	sendPieces(w, f, head, payload, *bp, quiet)
 }
 
 // memory is /debug/memory's document: what the scope's process holds, for a

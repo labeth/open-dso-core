@@ -31,6 +31,8 @@ type FrameHolder interface {
 	// Hold is the newest frame to read outside the lock until release, when
 	// want says so of it; nil else.
 	Hold(want func(*sample.Frame) bool) (f *sample.Frame, release func())
+	// HoldNext is Hold of the first frame want takes, now or within timeout.
+	HoldNext(want func(*sample.Frame) bool, timeout time.Duration) (f *sample.Frame, release func())
 }
 
 // Config is what the web scope is built over. Board, Instrument and Frames

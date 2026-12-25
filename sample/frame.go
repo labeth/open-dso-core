@@ -114,6 +114,10 @@ type Frame struct {
 	SourcePtp int
 	Details   []Detail
 
+	// Between says that a tool collects records in turns and this is none of
+	// them: a picture between, read as the scope reads it without the tool.
+	Between bool
+
 	// Lasting says that nothing writes the frame's words again (a stopped
 	// record): who keeps it shares them (Keep) and copies none.
 	Lasting bool

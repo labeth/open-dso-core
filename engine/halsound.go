@@ -193,7 +193,7 @@ func (c *HALCycle) soundStep(ctx context.Context) bool {
 		}
 		return false // the pass runs it first
 	}
-	if need := c.inst.RecordNeed(); gen != c.gen || need != c.need {
+	if need := c.recordNeed(); gen != c.gen || need != c.need {
 		c.soundCommit(want, gen, need)
 		want, _ = c.wanted()
 		if !want.Running {
