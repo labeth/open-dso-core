@@ -104,6 +104,7 @@ type HALCycle struct {
 	img       halImages   // the FPGA image the trigger runs on (halimages.go)
 	ser       halSerial   // the serial request's measured rates (halserial.go)
 	scratch   []uint16    // the conditioning's working buffer
+	fault     commitFault // the commits that failed in a row (commitState)
 	running   bool
 
 	counter   hal.Counter
@@ -274,6 +275,11 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 		c.commitState(s, gen)
 		committed = true
 	}
+	if c.fault.n > 0 {
+		c.stopArmed()
+		c.idle(ctx) // the board has not taken the state: nothing is captured in part of it
+		return Capture{}, false
+	}
 	if !c.running {
 		c.stopArmed()
 		if cp, ok := c.stoppedPlan(committed, stopAlone); ok {
@@ -290,7 +296,9 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 		return Capture{}, false // the next pass rolls (halroll.go)
 	}
 	if c.checkConverters(ctx) { // a recovery loaded the image again
-		c.commitState(s, gen)
+		if c.commitState(s, gen); c.fault.n > 0 {
+			return Capture{}, false // the next pass tries again
+		}
 	}
 	c.livePlan()
 	c.armSymbols()
@@ -783,19 +791,70 @@ func (c *HALCycle) stopRun(spent bool) {
 	c.running = false
 }
 
+// commitTries is how many commits of a state may fail before the board is
+// taken to refuse it, commitPause the longest pause between two.
+const (
+	commitTries = 5
+	commitPause = time.Second
+)
+
+// commitFault is a state the board has not taken for another reason than a
+// refusal (a bus error): it is committed again after a pause that grows.
+type commitFault struct {
+	n    int       // the commits that failed in a row; 0: none
+	gen  uint64    // the state's generation
+	at   time.Time // not again before
+	told bool      // the state was given up and the user told: the last good one is committed until the board takes it
+}
+
+// commitFailed notes a commit of generation gen that failed: the board and the
+// state do not agree, so the next pass that is due commits again.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-1001
+func (c *HALCycle) commitFailed(gen uint64, err error) {
+	f := &c.fault
+	f.n, f.gen, c.gen = f.n+1, gen, 0
+	f.at = time.Now().Add(min(c.cfg.IdleWait<<min(f.n, 10), commitPause))
+	if f.told {
+		c.ArmFailed(err) // nothing can be captured until the board takes a state
+		return
+	}
+	c.cfg.Logf("settings: %v (trying again)", err)
+}
+
 // commitState commits s, or on a refusal the last state the board took,
-// and reports what was applied to the instrument.
+// and reports what was applied to the instrument. Any other error is the
+// board's and not the setting's: s stays wanted and is committed again
+// (commitFault), and is given up as if refused only after commitTries. A
+// state the board did not take is never noted as applied.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-1001
 func (c *HALCycle) commitState(s instrument.State, gen uint64) {
+	f := &c.fault
+	if f.n > 0 && f.gen == gen && time.Now().Before(f.at) {
+		return
+	}
+	if f.gen != gen {
+		*f = commitFault{} // another state: its own tries
+	}
 	applied, err := c.commit(s)
 	if err != nil {
+		if _, refused := hal.AsRefusal(err); !refused && f.n < commitTries-1 {
+			c.commitFailed(gen, err)
+			return
+		}
 		// The board refused: go back to the last state it took.
-		c.cfg.Logf("settings refused: %v", err)
-		c.inst.Refused(err)
+		if !f.told {
+			c.cfg.Logf("settings refused: %v", err)
+			c.inst.Refused(err)
+		}
 		if applied, err = c.commit(c.good); err != nil {
-			c.cfg.Logf("settings: restoring the last state: %v", err)
+			c.inst.Applied(c.good, gen)
+			c.want.ok = false
+			f.told = true
+			c.commitFailed(gen, err)
+			return
 		}
 	}
+	*f = commitFault{}
 	if c.cfg.Mask != nil && applied.Running && !c.cur.Running && !applied.Single {
 		c.cfg.Mask.ResumeRun() // RUN releases a stop-on-fail latch; a SINGLE leaves it shown
 	}
