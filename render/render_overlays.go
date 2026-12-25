@@ -568,8 +568,8 @@ func drawZoneMask(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, 
 			}
 			x0, x1 = max(x0, 0), min(x1, p.w-1)
 			ch := &hud.Ch[min(max(z.Ch, 0), MaxChans-1)]
-			y0 := p.sy(ch.shown(p.cpd, float64(z.CodeHi))) // on its channel's trace
-			y1 := p.sy(ch.shown(p.cpd, float64(z.CodeLo)))
+			y0 := p.sy(ch.shown(p.cpd, ch.code(p.cpd, z.VHi))) // on its channel's trace
+			y1 := p.sy(ch.shown(p.cpd, ch.code(p.cpd, z.VLo)))
 			col := colOK // intersect: the frame must enter -> green
 			if z.Avoid {
 				col = colStale // avoid: the frame must miss -> red/orange
@@ -592,14 +592,10 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 	if hud.MaskMode <= 0 || mw <= 0 || len(hud.MaskLo) != mw || len(hud.MaskHi) != mw || p.w <= 0 {
 		return
 	}
-	ch := &hud.Ch[min(max(hud.MaskCh, 0), MaxChans-1)]
-	rows, flip := p.codeRows(ch.lens(p.cpd)), uint8(0)
-	if ch.Inv {
-		flip = 255 // 255 - code
-	}
+	rows := hud.maskRows(p)
 	mark := func(x, j int) {
-		sf.SetPixel(x, int(rows[hud.MaskLo[j]^flip]), colMask)
-		sf.SetPixel(x, int(rows[hud.MaskHi[j]^flip]), colMask)
+		sf.SetPixel(x, rows[hud.MaskLo[j]], colMask)
+		sf.SetPixel(x, rows[hud.MaskHi[j]], colMask)
 	}
 	switch {
 	case mw == win && hud.MaskShift == 0:
@@ -639,6 +635,9 @@ func maskLine(hud HUD) (string, Color) {
 			line += "not testing: " + hud.MaskWhy + "  "
 		}
 		line += fmt.Sprintf("pass %d  FAIL %d", hud.MaskPass, hud.MaskFail)
+		if hud.MaskCut {
+			line += "  part off range"
+		}
 		if hud.MaskSkip > 0 {
 			line += fmt.Sprintf("  skip %d", hud.MaskSkip)
 		}
@@ -651,6 +650,9 @@ func maskLine(hud HUD) (string, Color) {
 			line += "   "
 		}
 		line += fmt.Sprintf("ZONE x%d", len(hud.Zones))
+		if hud.zonesCut() {
+			line += " part off range"
+		}
 		if hud.ZoneSkip > 0 {
 			line += fmt.Sprintf(" (skip %d)", hud.ZoneSkip)
 		}

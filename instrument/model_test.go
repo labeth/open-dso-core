@@ -31,7 +31,7 @@ func TestEqualSeesEveryField(t *testing.T) {
 		change, ok := map[reflect.Kind]func(){
 			reflect.Slice: func() {
 				if f.Type() == reflect.TypeFor[[]Zone]() {
-					s.Zones = append(s.Zones, Zone{CodeLo: 1})
+					s.Zones = append(s.Zones, Zone{VLo: 1})
 					return
 				}
 				s.Channels[1].Invert = true

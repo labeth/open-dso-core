@@ -240,8 +240,8 @@ func TestRenderZoneMaskOverlay(t *testing.T) {
 	hud.MaskPass, hud.MaskFail = 12, 3
 	hud.ZoneMode = 1
 	hud.Zones = []Zone{
-		{DtLoS: -200e-6, DtHiS: 200e-6, CodeLo: 60, CodeHi: 90},               // intersect (green)
-		{DtLoS: 250e-6, DtHiS: 500e-6, CodeLo: 180, CodeHi: 220, Avoid: true}, // avoid (red)
+		{DtLoS: -200e-6, DtHiS: 200e-6, VLo: -2.72, VHi: -1.52},           // intersect (green)
+		{DtLoS: 250e-6, DtHiS: 500e-6, VLo: 2.08, VHi: 3.68, Avoid: true}, // avoid (red)
 	}
 	m := NewImage565(m800)
 	Render(m, f, hud)

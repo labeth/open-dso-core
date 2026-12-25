@@ -101,10 +101,11 @@ func overlays(s *rendertest.Scene, sr bool, at func(ch int, code float64) float6
 	f := s.Frame
 	span := float64(f.WinPoints) * f.SampleS
 	for ch := range 2 {
-		h.Zones = append(h.Zones, render.Zone{Ch: ch, DtLoS: -span / 4, DtHiS: span / 8 * float64(1+ch), CodeLo: int(at(ch, 106)), CodeHi: int(at(ch, 142))})
+		h.Zones = append(h.Zones, render.Zone{Ch: ch, DtLoS: -span / 4, DtHiS: span / 8 * float64(1+ch), VLo: -.3, VHi: .6})
 	}
 	const n = 400
-	h.MaskMode, h.MaskCh, h.MaskWin, h.MaskSampleS, h.MaskTdivS = 1, 1, n, span/n, f.Snapshot.TdivS
+	h.MaskTaken = f.Traces[1]
+	h.MaskMode, h.MaskWin, h.MaskSampleS, h.MaskTdivS = 1, n, span/n, f.Snapshot.TdivS
 	for j := range n {
 		h.MaskLo = append(h.MaskLo, uint8(at(1, float64(100+j%8*2))))
 		h.MaskHi = append(h.MaskHi, uint8(at(1, float64(140+j%8*2))))

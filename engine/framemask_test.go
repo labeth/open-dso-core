@@ -36,7 +36,7 @@ func maskFrame(n, ch int, v, spike uint8, at int) *sample.Frame {
 
 // The software mask passes a frame inside it, fails one that leaves it
 // (keeping the failure, and stopping the run with stop-on-fail), and skips
-// frames it cannot compare: another timebase, another vertical scale, an
+// frames it cannot compare: another timebase, an
 // average, no trace of its channel.
 // TRLC-LINKS: REQ-DSO-014
 func TestFrameMask(t *testing.T) {
@@ -63,12 +63,9 @@ func TestFrameMask(t *testing.T) {
 	other := maskFrame(n, 2, 120, 200, 600)
 	other.Snapshot.TdivS = 2e-7
 	x.Test(other, .5, false, MaskBasis{})
-	scaled := maskFrame(n, 2, 120, 200, 600)
-	scaled.Traces[0].Scale.PerCode = 2
-	x.Test(scaled, .5, false, MaskBasis{})
 	x.Test(maskFrame(n, 2, 120, 200, 600), .5, true, MaskBasis{})
 	x.Test(maskFrame(n, 0, 120, 200, 600), .5, false, MaskBasis{})
-	if k := x.Counts(); k.Pass != 1 || k.Fail != 1 || k.Skip != 4 || !k.Set || k.Ring != 1 {
+	if k := x.Counts(); k.Pass != 1 || k.Fail != 1 || k.Skip != 3 || !k.Set || k.Ring != 1 {
 		t.Fatalf("counts %+v", k)
 	}
 	x.SetMaskMode(MaskStopFail)
@@ -100,8 +97,6 @@ func TestFrameMaskSaysWhyItDoesNotTest(t *testing.T) {
 		basis    MaskBasis
 		change   func(f *sample.Frame)
 	}{
-		{why: MaskSkipScale, change: func(f *sample.Frame) { f.Traces[0].Scale.PerCode = 2 }},
-		{why: MaskSkipPosition, change: func(f *sample.Frame) { f.Traces[0].Scale.OffsetV = .2 }},
 		{why: MaskSkipTimebase, change: func(f *sample.Frame) { f.Snapshot.TdivS = 2e-7 }},
 		{why: MaskSkipNoTrig, change: func(f *sample.Frame) { f.TriggerAt = -1 }},
 		{why: MaskSkipRoll, change: func(f *sample.Frame) { f.Flags.Set(sample.Roll, true) }},
@@ -272,5 +267,87 @@ func TestTheMaskGoesWithTheTrigger(t *testing.T) {
 		if k := x.Counts(); k.Pass != 6 || k.Fail != 0 || k.Skip != 2 {
 			t.Errorf("counts %+v, want 6 passes and 2 skips", k)
 		}
+	}
+}
+
+// A mask is a shape in volts: a signal captured at another V/div, position,
+// probe factor or word width is tested as the same signal, and stays inside or
+// leaves it as before. What the new range does not reach is not tested, and
+// the test says so.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
+func TestAMaskStaysAtItsVolts(t *testing.T) {
+	const n = 1000
+	// at sets the frame's words to v volts, spike at one sample, at 1/k of the
+	// first V/div, off up and behind probe
+	at := func(v, spike, perCode, off, probe float64) *sample.Frame {
+		f := maskFrame(n, 0, 128, 128, 0)
+		tr := &f.Traces[0]
+		tr.CodesPerDiv, tr.Probe = 25*256, probe
+		tr.Scale = sample.Scale{Zero: 0x8000, PerCode: perCode / 256, OffsetV: off}
+		for i := range tr.Codes16 {
+			x := v
+			if i == 600 {
+				x = spike
+			}
+			tr.Codes16[i] = uint16(min(max(math.Round((x+off)/perCode), -128), 127)*256 + 0x8000)
+		}
+		return f
+	}
+	mask := func() *FrameMask {
+		x := NewFrameMask()
+		x.SetMask(MaskFromFrame(at(1, 1, .04, 0, 1), 0, .5, 0, .4, 10)) // 1 V, 0.4 V either way
+		x.SetMaskMode(MaskTest)
+		return x
+	}
+	for name, c := range map[string]struct {
+		in, out             float64
+		perCode, off, probe float64
+		cut                 bool
+	}{
+		"as built":             {1.2, 1.6, .04, 0, 1, false},
+		"twice the V/div":      {1.2, 1.6, .08, 0, 1, false},
+		"half the V/div":       {1.2, 1.6, .02, 0, 1, false},
+		"moved":                {1.2, 1.6, .04, -1.5, 1, false},
+		"behind 10x":           {12, 16, .4, 0, 10, false},
+		"moved, top off range": {1.2, .2, .02, 1.2, 1, true},
+		"finer, top off range": {1.1, .3, .01, 0, 1, true},
+	} {
+		x := mask()
+		for _, s := range []struct {
+			spike float64
+			fail  bool
+		}{{c.in, false}, {c.out, true}} {
+			fail, _ := x.Test(at(c.in, s.spike, c.perCode, c.off, c.probe), .5, false, MaskBasis{})
+			if k := x.Counts(); fail != s.fail || k.Skip != 0 || k.Why != "" || k.Cut != c.cut {
+				t.Errorf("%s: %g V fails %v, %+v", name, s.spike, fail, k)
+			}
+		}
+	}
+}
+
+// A step that is a display zoom runs a coarser range, and states the step's
+// own V/div: the front end's ladder tells, and the mask keeps its volts.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
+func TestAMaskOnAZoomedStep(t *testing.T) {
+	ladder := []hal.Step{{VoltsDiv: .002, Zoom: 5}, {VoltsDiv: .01, Zoom: 1}}
+	m := &Mask{Lo: []uint8{100, 0}, Hi: []uint8{150, 255}, WinCols: 2, Taken: sample.Trace{Format: sample.Format8, CodesPerDiv: 25, Scale: sample.Scale{Zero: 128, PerCode: .01 / 25}}}
+	at := &sample.Trace{Format: sample.Format8, CodesPerDiv: 25, Scale: sample.Scale{Zero: 128, PerCode: .002 / 25}}
+	if on, cut := m.On(at, ladder, 1); cut || on.Lo[0] != 100 || on.Hi[0] != 150 {
+		t.Errorf("the same range: %v %v, cut %v", on.Lo, on.Hi, cut)
+	}
+	if on, _ := m.On(at, nil, 1); on.Lo[0] != 0 || on.Hi[0] != 238 || on.Lo[1] != 0 || on.Hi[1] != 255 {
+		t.Errorf("five times finer: %v %v", on.Lo, on.Hi)
+	}
+}
+
+// A failure is kept with the scale it was taken with.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
+func TestAFailureKeepsItsScale(t *testing.T) {
+	x := NewFrameMask()
+	x.SetMask(MaskFromFrame(maskFrame(100, 0, 120, 120, 0), 0, .5, 0, 0, 10))
+	x.SetMaskMode(MaskTest)
+	x.Test(maskFrame(100, 0, 120, 200, 60), .5, false, MaskBasis{})
+	if f := x.MaskFails(); len(f) != 1 || f[0].Taken[0].Scale.PerCode != 256 || f[0].Taken[0].Format != sample.Format8 {
+		t.Fatalf("%+v", f)
 	}
 }

@@ -150,8 +150,9 @@ type HUD struct {
 	// as its envelope boundary lines when the window geometry matches.
 	ZoneMode       int
 	Zones          []Zone
-	MaskMode       int // 0 off, 1 test, 2 stop-on-fail
-	MaskCh         int // the channel the mask is of
+	MaskMode       int          // 0 off, 1 test, 2 stop-on-fail
+	MaskTaken      sample.Trace // the mask's channel and how its codes were taken (engine.Mask.Taken)
+	MaskCut        bool         // part of the mask lies past the range of the captures
 	MaskLo, MaskHi []uint8
 	MaskWin        int
 	MaskPass       int64
@@ -232,12 +233,12 @@ type TrigQual struct {
 }
 
 // Zone is one qualification rectangle the zone overlay draws. Times are
-// seconds relative to the trigger edge; codes are display codes (0..255).
+// seconds relative to the trigger edge; levels are volts.
 type Zone struct {
-	DtLoS, DtHiS   float64
-	CodeLo, CodeHi int
-	Avoid          bool // true: the frame must not enter the zone
-	Ch             int  // 0 = C1, 1 = C2
+	DtLoS, DtHiS float64
+	VLo, VHi     float64 // volts at the probe tip
+	Avoid        bool    // true: the frame must not enter the zone
+	Ch           int     // 0 = C1, 1 = C2
 }
 
 // hline draws row y from x0 to x1 inclusive.

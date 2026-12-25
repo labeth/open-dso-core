@@ -244,8 +244,6 @@ function bus() {
     // TRLC-LINKS: REQ-DSO-014
     feature: () => ({ ok: true }),
     // TRLC-LINKS: REQ-DSO-014
-    zmVctx: () => ({ vpc: 0.04, off: 0 }),
-    // TRLC-LINKS: REQ-DSO-014
     btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
     // V/div goes from 0.5 V to 1 V after two frames: the same signal reads half the codes from the middle
     // TRLC-LINKS: REQ-DSO-014
@@ -262,6 +260,7 @@ function bus() {
   await els.zmBuild.onclick();
   eq([...Buffer.from(sent.lo_b64, 'base64')], [78, 78, 178, 178], "a V/div changed while the mask is built starts it over: its low side");
   eq([...Buffer.from(sent.hi_b64, 'base64')], [78, 78, 178, 178], "and its high side");
+  eq([sent.vpc, sent.off_v, sent.probe], [0.04, 0, 1], "the mask says the volts of its codes");
   assert.deepEqual(bad, [], bad.join("\n"));
   console.log('stale_sig: ok');
 })().catch((e) => { console.error(e.message); process.exit(1); });

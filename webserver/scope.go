@@ -255,7 +255,8 @@ type Records interface {
 
 // Triggers is the scope's zone and protocol triggers.
 type Triggers interface {
-	SetZones(z []wire.Zone)
+	// SetZones installs the zones and answers how many, or why it refused them.
+	SetZones(z []wire.Zone) (int, error)
 	// SerialConfig is the protocol trigger as armed and its mode; ok false
 	// when it cannot be read back.
 	SerialConfig() (cfg any, mode int, ok bool)
@@ -266,13 +267,6 @@ type Triggers interface {
 	SerialProtocols() any
 }
 
-// ZonesVolts is optional on Triggers: zones in volts at the probe tip on any
-// channel. It answers how many it installed, or
-// why it refused them.
-type ZonesVolts interface {
-	SetZonesV(z []wire.ZoneV) (int, error)
-}
-
 // Masks is the envelope mask test.
 type Masks interface {
 	SetMask(m wire.Mask)
@@ -281,8 +275,6 @@ type Masks interface {
 	// MaskGen names the mask installed: each install or clear counts one.
 	MaskGen() uint64
 	MaskFails() []wire.MaskFail
-	// VertScales are each channel's offset volts and volts per code now.
-	VertScales() (off, vpc [2]float64)
 }
 
 // Bode is the frequency-response curve.

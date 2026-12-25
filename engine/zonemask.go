@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // Zone is one qualification rectangle: the instrument state's
@@ -22,7 +23,7 @@ type Mask struct {
 	WinCols int
 	Ch      int
 	// identity captured at install time: the mask is only comparable while the
-	// band (time geometry) and the channel's vertical mapping are unchanged.
+	// band (time geometry) is unchanged.
 	// WinCols alone is NOT an identity — every ≥200 µs/div band clamps to the
 	// same 2048 columns while seconds/column differ 10× (review finding).
 	TdivS   float64
@@ -37,8 +38,9 @@ type Mask struct {
 	// screen it stands now.
 	PosFrac float64
 	PosOK   bool
-	VdivKey uint64 // channel V/div bits at install (0 = unknown/don't guard)
-	OffKey  uint16 // channel offset DAC shadow at install
+	// Taken is how the codes were taken (MaskTaken); without a scale they are
+	// those of the first capture compared.
+	Taken sample.Trace
 }
 
 // zone/mask modes
@@ -67,10 +69,11 @@ type MaskFail struct {
 	EdgeX      float64
 	SampleS    float64
 	WinCols    int
-	AtNs       int64 // monotonic capture time (engine clock)
-	FailCol    int   // first violating display column
-	FailCode   int   // the violating sample value
-	FailSample int   // raw sample index of the violation
+	AtNs       int64           // monotonic capture time (engine clock)
+	FailCol    int             // first violating display column
+	FailCode   int             // the violating sample value
+	FailSample int             // raw sample index of the violation
+	Taken      [2]sample.Trace // how C1's and C2's codes were taken (MaskTaken)
 }
 
 // ZoneMaskState is the zone and mask tests' configuration and failure ring

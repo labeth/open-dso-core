@@ -148,8 +148,6 @@ func TestHDMaskNotTesting(t *testing.T) {
 		frame func(f *sample.Frame)
 		basis engine.MaskBasis
 	}{
-		{"CH1 position changed", func(f *sample.Frame) { f.Traces[0].Scale.Zero += 25 }, engine.MaskBasis{}},
-		{"CH1 scale changed", func(f *sample.Frame) { f.Traces[0].Scale.PerCode += .08 }, engine.MaskBasis{}},
 		{"Time/div changed", func(f *sample.Frame) { f.Snapshot.TdivS *= 2 }, engine.MaskBasis{}},
 		{"No trigger", func(f *sample.Frame) { f.TriggerAt = -1 }, engine.MaskBasis{}},
 		{"Trigger changed", func(*sample.Frame) {}, engine.MaskBasis{Type: 1}},
@@ -318,5 +316,54 @@ func TestHDMarkerNames(t *testing.T) {
 	}
 	if a.thd.Fund = -1; hdHarmonic(11000, a) != "" {
 		t.Error("a harmonic of nothing")
+	}
+}
+
+// The mask is a shape in volts: a record of another scale or position is tested
+// on, passes as the same signal and fails as another one, the band lies on its
+// trace, and the cell says when its range ends before part of the mask.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-403
+func TestHDMaskKeepsItsVolts(t *testing.T) {
+	r := hdMaskHand(t)
+	// at is the tone, times gain, taken at k times the volts a code, moved by
+	// off codes
+	at := func(k, off, gain float64) *sample.Frame {
+		f := hdMaskTone()
+		tr := &f.Traces[0]
+		z, c := float64(sample.Mid8), tr.Codes8
+		for i := range c {
+			c[i] = uint8(min(max(math.Round((float64(c[i])-z)*gain/k+z+off), 0), 255))
+		}
+		tr.Scale = sample.Scale{Zero: z + off, PerCode: .04 * k}
+		return f
+	}
+	r.engineMask().SetMask(engine.MaskFromFrame(at(1, 0, 1), 0, r.pos(), .02, .3, 10))
+	for _, x := range []struct {
+		name    string
+		k, off  float64
+		gain    float64
+		word    string
+		partOff bool
+	}{
+		{"as built", 1, 0, 1, "Passing", false},
+		{"twice the V/div", 2, 0, 1, "Passing", false},
+		{"moved", 1, 20, 1, "Passing", false},
+		{"moved off the range", 1, 100, 1, "Passing", true},
+		{"twice the V/div and twice the signal", 2, 0, 2, "Failed", false},
+	} {
+		r.test(at(x.k, x.off, x.gain), engine.MaskBasis{})
+		e := r.v.Extra
+		if e.Word != x.word || (e.Note[0] == "Part of it is off range") != x.partOff {
+			t.Errorf("%s: %q %q, %+v", x.name, e.Word, e.Note, r.engineMask().Counts())
+		}
+		left := 0
+		for _, side := range r.v.Mask.Left {
+			if side != 0 {
+				left++
+			}
+		}
+		if (left > 0) != (x.gain != 1) {
+			t.Errorf("%s: %d columns of the band drawn as left", x.name, left)
+		}
 	}
 }

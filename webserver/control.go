@@ -54,8 +54,7 @@ func (s *Server) hSet(w http.ResponseWriter, r *http.Request) {
 }
 
 // hZones installs the zone-trigger rectangles (POST JSON array of zones in
-// edge-anchored seconds x display codes, or x volts at the probe tip: v_lo,
-// v_hi). Empty array clears.
+// edge-anchored seconds x volts at the probe tip). An empty array clears.
 // TRLC-LINKS: REQ-DSO-162
 func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -68,14 +67,12 @@ func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var zs []struct {
-		DtLoS  float64  `json:"dt_lo_s"`
-		DtHiS  float64  `json:"dt_hi_s"`
-		CodeLo int      `json:"code_lo"`
-		CodeHi int      `json:"code_hi"`
-		VLo    *float64 `json:"v_lo"` // volts at the probe tip
-		VHi    *float64 `json:"v_hi"`
-		Avoid  bool     `json:"avoid"`
-		Ch     int      `json:"ch"`
+		DtLoS float64  `json:"dt_lo_s"`
+		DtHiS float64  `json:"dt_hi_s"`
+		VLo   *float64 `json:"v_lo"` // volts at the probe tip
+		VHi   *float64 `json:"v_hi"`
+		Avoid bool     `json:"avoid"`
+		Ch    int      `json:"ch"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&zs); err != nil {
 		WriteBadJSON(w)
@@ -84,41 +81,20 @@ func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 	if len(zs) > 4 {
 		zs = zs[:4]
 	}
-	if len(zs) > 0 && zs[0].VLo != nil {
-		zv, ok := tr.(ZonesVolts)
-		if !ok {
-			WriteJSON(w, map[string]any{"ok": false, "err": "this scope's zone trigger takes display codes (code_lo, code_hi)"})
-			return
-		}
-		out := make([]wire.ZoneV, 0, len(zs))
-		for _, z := range zs {
-			if z.VLo == nil || z.VHi == nil || !finite(z.DtLoS, z.DtHiS, *z.VLo, *z.VHi) {
-				WriteJSON(w, map[string]any{"ok": false, "err": "a zone needs dt_lo_s, dt_hi_s, v_lo and v_hi, all numbers"})
-				return
-			}
-			out = append(out, wire.ZoneV{DtLoS: z.DtLoS, DtHiS: z.DtHiS, VLo: *z.VLo, VHi: *z.VHi, Avoid: z.Avoid, Ch: z.Ch})
-		}
-		n, err := zv.SetZonesV(out)
-		if err != nil {
-			WriteJSON(w, map[string]any{"ok": false, "err": err.Error()})
-			return
-		}
-		WriteJSON(w, map[string]any{"ok": true, "zones": n})
-		return
-	}
 	out := make([]wire.Zone, 0, len(zs))
 	for _, z := range zs {
-		if math.IsNaN(z.DtLoS) || math.IsNaN(z.DtHiS) || math.IsInf(z.DtLoS, 0) || math.IsInf(z.DtHiS, 0) {
-			continue
+		if z.VLo == nil || z.VHi == nil || !finite(z.DtLoS, z.DtHiS, *z.VLo, *z.VHi) {
+			WriteJSON(w, map[string]any{"ok": false, "err": "a zone needs dt_lo_s, dt_hi_s, v_lo and v_hi, all numbers"})
+			return
 		}
-		out = append(out, wire.Zone{
-			DtLoS: z.DtLoS, DtHiS: z.DtHiS,
-			CodeLo: clampI(z.CodeLo, 0, 255), CodeHi: clampI(z.CodeHi, 0, 255),
-			Avoid: z.Avoid, Ch: z.Ch & 1,
-		})
+		out = append(out, wire.Zone{DtLoS: z.DtLoS, DtHiS: z.DtHiS, VLo: min(*z.VLo, *z.VHi), VHi: max(*z.VLo, *z.VHi), Avoid: z.Avoid, Ch: z.Ch})
 	}
-	tr.SetZones(out)
-	WriteJSON(w, map[string]any{"ok": true, "zones": len(out)})
+	n, err := tr.SetZones(out)
+	if err != nil {
+		WriteJSON(w, map[string]any{"ok": false, "err": err.Error()})
+		return
+	}
+	WriteJSON(w, map[string]any{"ok": true, "zones": n})
 }
 
 // hSerial installs the serial/protocol-trigger configuration (POST, the
@@ -179,17 +155,6 @@ func finite(vs ...float64) bool {
 	return true
 }
 
-// TRLC-LINKS: REQ-DSO-162
-func clampI(v, lo, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
 // hMask uploads the envelope mask (POST JSON {lo_b64,hi_b64,win,ch}, a byte
 // a column in base64; win 0 clears).
 // The envelopes are display-window columns (win = the scope's window
@@ -214,7 +179,9 @@ func (s *Server) hMask(w http.ResponseWriter, r *http.Request) {
 		SampleS    float64  `json:"sample_s"`
 		PeakDetect bool     `json:"peak_detect"`
 		PosFrac    *float64 `json:"pos_frac"` // the trigger's place across the window at build time
-		IfGen      *uint64  `json:"if_gen"`   // a re-install: the install it replaces (the status's mask_gen)
+		Vpc        float64  `json:"vpc"`      // volts a code at the probe tip it was built at
+		OffV       float64  `json:"off_v"`    // and the offset
+		Probe      float64  `json:"probe"`    // and the probe factor
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&m); err != nil {
 		WriteBadJSON(w)
@@ -229,18 +196,13 @@ func (s *Server) hMask(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, map[string]any{"ok": false, "err": "length mismatch"})
 		return
 	}
-	// a page re-scaling its mask to a new V/div names the install it replaces:
-	// refused once the scope's mask changed since (cleared or replaced on the
-	// display, by a phone or another page), so a cleared mask does not come back
-	if m.IfGen != nil {
-		if cur := mk.MaskGen(); cur != *m.IfGen {
-			WriteJSON(w, map[string]any{"ok": false, "stale": true, "gen": cur, "err": "the scope's mask changed since this page installed it"})
-			return
-		}
+	if !finite(m.Vpc, m.OffV, m.Probe) || m.Vpc < 0 {
+		WriteJSON(w, map[string]any{"ok": false, "err": "vpc, off_v and probe are the scale the mask was built at"})
+		return
 	}
-	mk.SetMask(wire.Mask{Lo: m.Lo, Hi: m.Hi, WinCols: m.Win, Ch: m.Ch & 1, TdivS: m.TdivS, SampleS: m.SampleS, PeakDetect: m.PeakDetect, PosFrac: m.PosFrac})
-	// gen names this install: the page keeps re-scaling its mask only while
-	// the scope still holds it (the status's mask_gen)
+	mk.SetMask(wire.Mask{Lo: m.Lo, Hi: m.Hi, WinCols: m.Win, Ch: m.Ch & 1, TdivS: m.TdivS, SampleS: m.SampleS, PeakDetect: m.PeakDetect, PosFrac: m.PosFrac, Vpc: m.Vpc, Off: m.OffV, Probe: m.Probe})
+	// gen names this install: the page shows its mask only while the scope
+	// still holds it (the status's mask_gen)
 	WriteJSON(w, map[string]any{"ok": true, "win": m.Win, "gen": mk.MaskGen()})
 }
 
@@ -281,18 +243,12 @@ func (s *Server) hMaskFail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := ring[i]
-	// Current calibrated vertical scales, so the replay view reads real volts.
-	// The ring stores raw codes only, so these are the scales NOW — exact
-	// unless V/div, offset, or probe changed since the failure was captured,
-	// and far better than a hard-coded 1 V/div ×1 (CSV/sigrok exports were
-	// wrong off that scale).
-	off, vpc := mk.VertScales()
 	WriteJSON(w, map[string]any{
 		"ok": true, "i": i, "count": len(ring),
 		"seq": f.Seq, "at_ms": f.AtNs / 1e6,
 		"fail_col": f.FailCol, "fail_code": f.FailCode, "fail_sample": f.FailSample,
 		"edge_x": f.EdgeX, "sample_s": f.SampleS, "valid": f.Valid, "win_cols": f.WinCols,
-		"vpc1": vpc[0], "vpc2": vpc[1], "off1_v": off[0], "off2_v": off[1],
+		"vpc1": f.Vpc[0], "vpc2": f.Vpc[1], "off1_v": f.Off[0], "off2_v": f.Off[1],
 		"c1": shape.RawInt16(f.C1), "c2": shape.RawInt16(f.C2),
 	})
 }

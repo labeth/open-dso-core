@@ -42,6 +42,10 @@ func TestMaskBasisIsTheRunningTrigger(t *testing.T) {
 	match := func(s *instrument.State) {
 		s.Serial.Pattern[1] = PatternElem{Kind: PatternData, Value: 0x48, Mask: 0xff}
 	}
+	// TRLC-LINKS: REQ-DSO-014
+	zone := func(s *instrument.State) {
+		s.ZoneMode, s.Zones = instrument.ZoneTrigger, []instrument.Zone{{VLo: -.3, VHi: 1.7}}
+	}
 	for _, x := range []struct {
 		name string
 		a, b instrument.State
@@ -68,6 +72,11 @@ func TestMaskBasisIsTheRunningTrigger(t *testing.T) {
 		{"coupling of the other", as(), as(func(s *instrument.State) { s.Channels[1].Coupling = hal.AC }), true},
 		{"zones not armed", as(), as(func(s *instrument.State) { s.Zones = []instrument.Zone{{Ch: 0}} }), true},
 		{"zones armed", as(), as(func(s *instrument.State) { s.ZoneMode, s.Zones = instrument.ZoneTrigger, []instrument.Zone{{Ch: 0}} }), false},
+		{"zones armed, another probe factor", as(zone), as(zone, func(s *instrument.State) {
+			s.Channels[0].Probe = 10
+			s.ScaleZones(0, 10)
+		}), true},
+		{"a zone moved", as(zone), as(zone, func(s *instrument.State) { s.ScaleZones(0, 2) }), false},
 		{"a run stopped", as(), as(func(s *instrument.State) { s.Running = false }), true},
 	} {
 		if got := maskBasisOf(x.a, 0).Equal(maskBasisOf(x.b, 0)); got != x.same {

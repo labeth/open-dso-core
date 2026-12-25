@@ -104,7 +104,7 @@ func TestRenderFuzzNoPanic(t *testing.T) {
 			ZoneMode: rng.Intn(2), MaskMode: rng.Intn(3),
 			Zones: []Zone{{
 				DtLoS: rng.Float64()*2e-4 - 1e-4, DtHiS: rng.Float64()*2e-4 - 1e-4,
-				CodeLo: rng.Intn(400) - 100, CodeHi: rng.Intn(400) - 100, Ch: rng.Intn(2),
+				VLo: rng.Float64()*16 - 8, VHi: rng.Float64()*16 - 8, Ch: rng.Intn(2),
 			}},
 			MaskLo: mlo, MaskHi: mhi, MaskWin: maskWin,
 			MaskPass: int64(rng.Intn(1000)), MaskFail: int64(rng.Intn(10)), MaskSkip: int64(rng.Intn(10)),

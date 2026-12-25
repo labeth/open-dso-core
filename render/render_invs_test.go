@@ -142,7 +142,7 @@ func TestRenderINVSFlipsEnvelope(t *testing.T) {
 func TestLeftEdgeTraceDecodeAndZoneAlignment(t *testing.T) {
 	const n = 1024
 	f := &sample.Frame{WinPoints: n, TriggerAt: 0, SampleS: 1e-6, Traces: []sample.Trace{{Codes8: uartWave([]int{0x4f, 0x4b, 0x21}, 16, n), Valid: n}, {Ch: 1, Valid: n}}}
-	hud := HUD{DecProto: 2, DecBaud: 62500, Zones: []Zone{{DtLoS: 0, DtHiS: 100e-6, CodeLo: 100, CodeHi: 160}}}
+	hud := HUD{DecProto: 2, DecBaud: 62500, Zones: []Zone{{DtLoS: 0, DtHiS: 100e-6, VLo: -1.12, VHi: 1.28}}}
 	for _, tc := range []struct {
 		name string
 		draw func(Canvas, float64, float64)
@@ -233,7 +233,8 @@ func TestOverlaysLieOnTheTrace(t *testing.T) {
 			want := rows(colC1, func(sf Canvas, h HUD) { drawTraces(sf, fullPlot, f, h, nil) })
 			for name, got := range map[string][2]int{
 				"zone": rows(colOK, func(sf Canvas, h HUD) {
-					h.Zones = []Zone{{DtLoS: -1e-7, DtHiS: 1e-7, CodeLo: code, CodeHi: code}}
+					volts := (code - 128) * float64(zoom) / 25
+					h.Zones = []Zone{{DtLoS: -1e-7, DtHiS: 1e-7, VLo: volts, VHi: volts}}
 					drawZoneMask(sf, fullPlot, f, h, n, n/2, .5)
 				}),
 				"mask": rows(colMask, func(sf Canvas, h HUD) {

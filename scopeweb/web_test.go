@@ -268,10 +268,14 @@ func TestTwoChannelScope(t *testing.T) {
 func TestProbeFactorOnTheWire(t *testing.T) {
 	r := newRig(t, halfake.Config{Channels: 4, Format: format12})
 	r.set(t, `{"control":"vdiv","ch":1,"value":1}`)
+	r.m.SetZones([]engine.Zone{{VLo: -.5, VHi: 1}, {Ch: 1, VLo: -.5, VHi: 1}})
 	r.set(t, `{"control":"probe","ch":1,"value":10}`)
 	st := r.json(t, http.MethodGet, "/api/status", "")
 	if st["vdiv2"] != 1.0 || st["probe2"] != 10.0 || r.m.State().Channels[1].VoltsDiv != 10 {
 		t.Fatalf("10x: status %v V/div at %vx, instrument %g V/div", st["vdiv2"], st["probe2"], r.m.State().Channels[1].VoltsDiv)
+	}
+	if z := r.m.Zones(); z[0].VLo != -.5 || z[0].VHi != 1 || z[1].VLo != -5 || z[1].VHi != 10 {
+		t.Fatalf("a zone of 1 V behind 10x is one of 10 V, on its channel only: %+v", z)
 	}
 	if out := r.set(t, `{"control":"vdiv","ch":1,"value":0.5}`); out["applied"] != 0.5 || r.m.State().Channels[1].VoltsDiv != 5 {
 		t.Fatalf("0.5 V range at 10x: %v, instrument %g V/div", out, r.m.State().Channels[1].VoltsDiv)
@@ -396,23 +400,22 @@ type zoneRecorder struct{ got []engine.Zone }
 
 func (z *zoneRecorder) SetZones(zs []engine.Zone) { z.got = zs }
 
-// Zones in volts become display codes at the channel's scale; a zone on a
-// channel the zone qualifier does not compare is refused with why;
-// zones in display codes are taken as they are.
+// Zones are volts; a zone on a channel the zone qualifier does not compare is
+// refused with why, and so is one without its levels.
 // TRLC-LINKS: REQ-DSO-162
 func TestZonesVolts(t *testing.T) {
 	r := newRig(t, halfake.Config{})
 	zr := &zoneRecorder{}
 	r.web = scopeweb.New(scopeweb.Config{Frames: r.fo, Scales: fixedScales{}, Parts: scopeweb.Parts{Zones: zr}})
 	out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":-1e-6,"dt_hi_s":1e-6,"v_lo":-0.5,"v_hi":1,"ch":1}]`)
-	if out["ok"] != true || len(zr.got) != 1 || zr.got[0].CodeLo != 120 || zr.got[0].CodeHi != 150 || zr.got[0].Ch != 1 {
+	if out["ok"] != true || len(zr.got) != 1 || zr.got[0].VLo != -.5 || zr.got[0].VHi != 1 || zr.got[0].Ch != 1 {
 		t.Fatalf("%v %+v", out, zr.got)
 	}
 	if out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"v_lo":0,"v_hi":1,"ch":2}]`); out["ok"] != false || out["err"] == "" {
 		t.Fatalf("a zone on C3: %v", out)
 	}
-	if out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"code_lo":10,"code_hi":20,"ch":3}]`); out["ok"] != true || zr.got[0].Ch != 1 {
-		t.Fatalf("a zone in codes: %v %+v", out, zr.got)
+	if out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"v_lo":10}]`); out["ok"] != false || len(zr.got) != 1 {
+		t.Fatalf("a zone without its levels: %v %+v", out, zr.got)
 	}
 }
 

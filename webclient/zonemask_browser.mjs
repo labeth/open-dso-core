@@ -50,7 +50,7 @@ try {
   await page.mouse.up();
   const z = await page.evaluate(() => zm.zones);
   ok(z.length === 1, "drag created one zone");
-  ok(z.length && z[0].dt_hi_s > z[0].dt_lo_s && z[0].code_hi > z[0].code_lo, "zone has a positive dt x code extent");
+  ok(z.length && z[0].dt_hi_s > z[0].dt_lo_s && z[0].v_hi > z[0].v_lo, "zone has a positive dt x volts extent");
   ok(z.length && z[0].dt_lo_s > 0, "zone right of the centred edge has dt > 0 (edge-anchored transform)");
   ok((await page.evaluate(() => document.querySelectorAll("#zmZoneList .zmz").length
        + document.querySelectorAll("#zmZoneList button").length)) > 0, "zone list rendered controls");
@@ -77,35 +77,28 @@ try {
   ok(m.win === m.n, "mask envelope length matches the window");
   ok(m.hi0 > m.lo0, "mask bounds ordered");
 
-  // (5) vertical re-anchor: masks/zones are physically VOLTS — halving the
-  // volts-per-code must re-map their codes (2x further from centre) and
-  // re-install. Everything inside ONE evaluate: the live transport would
-  // overwrite frame.vpc1 between round-trips.
+  // (5) masks and zones are VOLTS: at half the volts a code both are drawn twice
+  // as far from the centre, and nothing is installed again. Everything inside
+  // ONE evaluate: the live transport would overwrite frame.vpc1 between
+  // round-trips.
   const rr = await page.evaluate(() => {
-    const before = { lo0: zm.mask.lo[0], zlo: zm.zones[0].code_lo, zhi: zm.zones[0].code_hi };
+    // TRLC-LINKS: REQ-DSO-180
+    const now = () => ({ mask: zmMaskRows(zm.mask, 1)[150], hi: zmZoneToRect(zm.zones[0]).y0, lo: zmZoneToRect(zm.zones[0]).y1 });
+    const before = now(), v = JSON.stringify([zm.zones[0], zm.mask.gen]);
     frame.vpc1 = frame.vpc1 / 2;
-    window.zmRescale();
-    return { before, after: { lo0: zm.mask.lo[0], zlo: zm.zones[0].code_lo, zhi: zm.zones[0].code_hi } };
+    const after = now();
+    return { before, after, mid: yFor(128, 1), same: v === JSON.stringify([zm.zones[0], zm.mask.gen]) };
   });
   // TRLC-LINKS: REQ-DSO-180
-  const stretch = (c) => Math.round(128 + 2 * (c - 128));
-  ok(Math.abs(rr.after.zlo - stretch(rr.before.zlo)) <= 2 && Math.abs(rr.after.zhi - stretch(rr.before.zhi)) <= 2,
-    "zone re-anchored to the new V/div (codes stretched 2x about centre)");
-  ok(Math.abs(rr.after.lo0 - stretch(rr.before.lo0)) <= 2, "mask envelope re-anchored to the new V/div");
+  const twice = (k) => Math.abs((rr.after[k] - rr.mid) - 2 * (rr.before[k] - rr.mid)) < 1;
+  ok(twice("hi") && twice("lo"), "the zone stays at its volts at the new V/div");
+  ok(twice("mask"), "the mask stays at its volts at the new V/div");
+  ok(rr.same, "neither is made anew");
 
-  // (5b) a mask cleared elsewhere (the LCD, a phone, another page) stays
-  // cleared: the page lets its copy go instead of installing it again at
-  // the next V/div change
-  await page.waitForFunction(() => zm.mask && typeof zm.mask.gen === "number" && !zm.mask.inflight, null, { timeout: 5000 });
-  await page.evaluate(async () => {
-    await fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ win: 0 }) });
-    frame.vpc1 = frame.vpc1 / 2; // a V/div change before this page's next status poll
-    window.zmRescale();
-  });
+  // (5b) a mask cleared elsewhere (the LCD, a phone, another page) goes here too
+  await page.evaluate(() => fetch("/api/mask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ win: 0 }) }));
   await page.waitForFunction(() => !zm.mask, null, { timeout: 5000 });
-  ok(true, "a mask cleared elsewhere, then a V/div change: the scope refuses the stale re-install and the page lets its copy go");
-  await page.waitForTimeout(1500);
-  ok(!(await page.evaluate(async () => !!(await (await fetch("/api/status")).json()).mask_set)), "the mask stays cleared");
+  ok(true, "a mask cleared elsewhere: the page lets its copy go");
 
   // (5d) a mask and its test set elsewhere (the LCD, a phone): the pane shows
   // the scope's test mode and says the scope has a mask, rather than "Off" and

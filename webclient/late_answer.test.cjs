@@ -89,8 +89,6 @@ const ended = (f) => Promise.race([f.then((v) => v, () => "an error"), new Promi
   vm.runInContext(read('app_zonemask.js'), p.c);
   // TRLC-LINKS: REQ-DSO-014
   p.c.zmCplOK = () => true;
-  // TRLC-LINKS: REQ-DSO-014
-  p.c.zmVctx = () => null;
   let seq = 0;
   // TRLC-LINKS: REQ-DSO-014
   p.c.rawFrame = async () => ({ seq: ++seq, edge_x: 2, sample_s: 1e-6, win_cols: 4, cols: 4, tdiv_s: 1e-3, c1: [1, 2, 3, 4] });
@@ -192,13 +190,6 @@ const ended = (f) => Promise.race([f.then((v) => v, () => "an error"), new Promi
   vm.runInContext("var st = {};" + cut('app_core.js', 'async function autoset(', '\n}\n') + "\n}", p.c);
   await p.c.autoset("scope");
   eq(said, [], "one status lost while the scope sweeps");
-
-  // ---- a re-scaled mask whose answer is lost does not hold the next
-  p = page({ st: {}, document: {} });
-  vm.runInContext(read('app_zonemask.js'), p.c);
-  const m = p.c.zm.mask = { lo: [0], hi: [1], win: 1, geometry: {} };
-  p.c.zmReinstall(m); await new Promise((r) => setTimeout(r, 100));
-  eq(m.inflight, false, "the mask's install lost");
 
   // ---- the retained capture's status lost: asked again
   p = page({ ds: { id: 1, statusBusy: false },

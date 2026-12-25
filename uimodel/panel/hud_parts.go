@@ -112,7 +112,8 @@ func (c *Controller) fillHUDOverlays(hud *render.HUD, s *sv) {
 	if me, ok := c.eng.(hudMaskEnvelope); ok && st.MaskMode > 0 && st.MaskSet {
 		if m := me.MaskEnvelope(); m != nil {
 			hud.MaskLo, hud.MaskHi, hud.MaskWin = m.Lo, m.Hi, m.WinCols
-			hud.MaskCh = m.Ch
+			hud.MaskTaken = m.Taken
+			hud.MaskTaken.Ch = m.Ch
 			hud.MaskTdivS, hud.MaskSampleS = m.TdivS, m.SampleS
 			if d := m.PosFrac - hud.TrigPosFrac; m.PosOK && math.Abs(d) > 1e-9 {
 				hud.MaskShift = d
