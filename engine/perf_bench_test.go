@@ -256,7 +256,17 @@ func fundamentalHzRef(sig []uint8, sampleS float64) float64 {
 		sum += float64(v)
 	}
 	mean := sum / float64(n)
-	const hyst = 2.0
+	below, lower := 0.0, 0
+	for _, v := range sig {
+		if float64(v) < mean {
+			below += float64(v)
+			lower++
+		}
+	}
+	hyst := 2.0
+	if lower > 0 {
+		hyst = max(hyst, (mean-below/float64(lower))/2)
+	}
 	firstX, lastX, crossings, armed := -1.0, -1.0, 0, false
 	for i := 1; i < n; i++ {
 		a, b := float64(sig[i-1]), float64(sig[i])
