@@ -30,7 +30,11 @@ type StreamFrame struct {
 // for Close samples after it - and moves the window's start into the
 // silence after the last frame handed out. Every frame is decoded whole
 // from a window that holds all of it and starts where the line is idle, so
-// a chunk boundary neither cuts a frame nor hands it out twice.
+// a chunk boundary neither cuts a frame nor hands it out twice. Where the
+// next frame follows without that silence (MIDI messages back to back, an
+// LED strip's reset that ends in the next frame's first bit), the window
+// starts before the last frame handed out instead: a decoder meets the next
+// frame having read the one before it whole, as in one record.
 //
 // Close must exceed the longest stretch of a frame without a decoded span
 // (a frame whose decoder reads it whole - Wiegand's value at its last bit -
@@ -46,6 +50,9 @@ type StreamDecoder struct {
 	maxN       int
 	a, b       []uint8
 	base, done uint64
+	// The last frame handed out: the stream index a window that reads it
+	// whole starts at, and its end.
+	heldFrom, heldEnd uint64
 	// Sorted span and frame group scratch, reused.
 	spans  []Span
 	groups []streamGroup
@@ -311,7 +318,7 @@ func (d *StreamDecoder) Flush() []StreamFrame {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 func (d *StreamDecoder) Skip(n int) {
 	d.base += uint64(d.Held() + n) //nolint:gosec // sample indices are never negative; n counts samples skipped
-	d.done = max(d.done, d.base)
+	d.done, d.heldEnd = max(d.done, d.base), 0
 	d.a, d.b = d.a[:0], d.b[:0]
 	d.ea.Reset()
 	d.eb.Reset()
@@ -372,8 +379,18 @@ func (d *StreamDecoder) run() []StreamFrame {
 	var out []StreamFrame
 	// The frames' spans share one array, each frame's capped at its own end.
 	var all []StreamSpan
-	cut, last := 0, -1 // last: the end of the last frame handed out
+	cut, last := 0, -1    // last: the end of the last frame handed out
+	lastAt, from0 := 0, 0 // where its last span starts, and where a window that reads it begins
 	take := func(g streamGroup) {
+		lastAt = sp[g.to-1].I0
+		from := g
+		if g.i1-g.i0 > d.maxN { // a bus that never pauses: from a span Close back
+			for from.from < g.to-1 && sp[from.from].I0 < g.i1-d.closeN {
+				from.from++
+			}
+			from.i0 = sp[from.from].I0
+		}
+		from0 = from.i0
 		if !d.keepFirst(g.i0, sp[g.from]) {
 			last = g.i1 // handed out as dropped: the window moves past it
 			return
@@ -418,6 +435,9 @@ func (d *StreamDecoder) run() []StreamFrame {
 			}
 		}
 	}
+	if last >= 0 {
+		d.heldFrom, d.heldEnd = d.base+uint64(d.quietBefore(from0)), d.base+uint64(last) //nolint:gosec // sample indices are never negative
+	}
 	switch {
 	case last >= 0:
 		// Start the next window in the silence after the last frame handed
@@ -433,12 +453,19 @@ func (d *StreamDecoder) run() []StreamFrame {
 		// last frame's spans that come again lie before done and are dropped.
 		cut = max(0, min(cut, next-d.leadN))
 		d.done = d.base + uint64(last) + 1
+		if next == last || next < last && d.isFrameStart(sp[groups[k].from]) { // the next frame starts in the sample this one ends at
+			d.done = d.base + uint64(max(next, lastAt+1)) //nolint:gosec // sample indices are never negative
+		}
 	case k == len(groups) || groups[k].from >= groups[k].to:
 		// Nothing decoded: keep only the Close samples a frame can open in.
 		cut = max(0, n-d.closeN-d.leadN)
 	default:
 		// A frame under way: what lies Close before it decoded to nothing.
 		cut = max(0, groups[k].i0-d.closeN-d.leadN)
+	}
+	if k < len(groups) && groups[k].from < groups[k].to && d.heldEnd > 0 && d.base+uint64(groups[k].i0) <= d.heldEnd+uint64(d.closeN) { //nolint:gosec // sample indices are never negative
+		// no silence before the frame under way: from the one before it
+		cut = min(cut, int(max(d.heldFrom, d.base)-d.base)) //nolint:gosec // within the window
 	}
 	// Past twice Max (and the lead) no frame is under way, whatever a
 	// decoder makes of the line: a span it reports up to the window's end
@@ -453,6 +480,44 @@ func (d *StreamDecoder) run() []StreamFrame {
 		d.drop(min(cut, n), n)
 	}
 	return out
+}
+
+// quietBefore is a sample at which a window may start for its decoder to
+// find the frame starting at sample i0: half way back to the lines' last
+// change before it (a UART's stop bit, the low before a pulse), at most Close.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func (d *StreamDecoder) quietBefore(i0 int) int {
+	at := 0
+	if d.edges {
+		for _, l := range []*EdgeLine{&d.ea, &d.eb} {
+			if k := sort.SearchInts(l.At, i0-2); k > 0 {
+				at = max(at, l.At[k-1])
+			}
+		}
+	} else {
+		at = max(lastChange(d.a, i0-2), lastChange(d.b, i0-2))
+	}
+	return max(0, (at+i0)/2, i0-d.closeN)
+}
+
+// lastChange is the last sample before end at which a line of codes crosses
+// the middle of its range, 0 for none (a line that rests).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func lastChange(codes []uint8, end int) int {
+	if len(codes) == 0 {
+		return 0
+	}
+	lo, hi := slices.Min(codes), slices.Max(codes)
+	if hi-lo < 16 {
+		return 0
+	}
+	mid := lo + (hi-lo)/2
+	for i := min(end, len(codes)) - 1; i > 0; i-- {
+		if (codes[i] > mid) != (codes[i-1] > mid) {
+			return i
+		}
+	}
+	return 0
 }
 
 // drop lets go of the first cut of the n samples held (both lines' when
