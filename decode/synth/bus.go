@@ -105,7 +105,7 @@ type Protocol struct {
 	Roles    []string          // the lines, in the order Bus.Lines holds them
 	Defaults map[string]string // every setting and its default
 	Payload  string            // what the payload is: "bytes", "words16", ...
-	// Variants are the settings the AUTO sweep runs (up to three): rates,
+	// Variants are the settings the AUTO sweep runs (a few): rates,
 	// modes and framings the bus is met at.
 	Variants []map[string]string
 	make     func(c *ctx) error

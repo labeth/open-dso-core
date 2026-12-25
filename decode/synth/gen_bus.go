@@ -189,6 +189,76 @@ func CANFDTrailer(stuffed []int, nStuff, nBytes int) []int {
 	return wire
 }
 
+// CANFDSwitched is a CAN FD frame whose BRS bit switches the bit rate, as a
+// real controller times it: BRS runs at the nominal rate up to its sample
+// point and at the data rate after it, and the CRC delimiter the other way
+// round (ISO 11898-1).
+type CANFDSwitched struct {
+	ID            int
+	Ext           bool // a 29-bit identifier
+	Data          []int
+	Nominal, Rate float64 // the bit rates outside the data phase and in it
+	SP, DataSP    float64 // their sample points, shares of a bit
+	Passive       bool    // an error-passive sender: ESI recessive
+	NACK          bool    // nobody acknowledges
+	AckLate       float64 // seconds the acknowledging node's ACK comes late
+	Trail         float64 // nominal bits of idle after the intermission
+}
+
+// CANFDSwitch writes f on w (recessive high).
+// TRLC-LINKS: REQ-DSO-018
+func CANFDSwitch(w *Line, f CANFDSwitched) {
+	bits := []int{0}
+	if f.Ext { // SRR, IDE, 18 bits, RRS
+		bits = append(bits, BitsMSB(f.ID>>18, 11)...)
+		bits = append(bits, 1, 1)
+		bits = append(bits, BitsMSB(f.ID&0x3ffff, 18)...)
+		bits = append(bits, 0)
+	} else { // RRS, IDE
+		bits = append(bits, BitsMSB(f.ID, 11)...)
+		bits = append(bits, 0, 0)
+	}
+	bits = append(bits, 1, 0) // FDF, res
+	head, _, _ := CANStuff(bits)
+	brs := len(head) // no stuff bit falls between res and BRS: res ends every run
+	esi := 0
+	if f.Passive {
+		esi = 1
+	}
+	bits = append(bits, 1, esi)
+	dlc := len(f.Data)
+	for k, n := range []int{12, 16, 20, 24, 32, 48, 64} {
+		if len(f.Data) == n {
+			dlc = 9 + k
+		}
+	}
+	bits = append(bits, BitsMSB(dlc, 4)...)
+	for _, d := range f.Data {
+		bits = append(bits, BitsMSB(d, 8)...)
+	}
+	stuffed, _, _ := CANStuff(bits)
+	wire := append(append([]int{}, stuffed...), CANFDTrailer(stuffed, len(stuffed)-len(bits), len(f.Data))...)
+	delim := len(wire) - 13 // then ACK, its delimiter, the end of frame and intermission
+	nom, dat := 1/f.Nominal, 1/f.Rate
+	for i, b := range wire[:delim] {
+		switch {
+		case i < brs:
+			w.Add(lvl(b), nom)
+		case i == brs:
+			w.Add(lvl(b), f.SP*nom+(1-f.SP)*dat)
+		default:
+			w.Add(lvl(b), dat)
+		}
+	}
+	w.Add(1, f.DataSP*dat+(1-f.DataSP)*nom+f.AckLate)
+	ack := byte(0)
+	if f.NACK {
+		ack = 1
+	}
+	w.Add(ack, nom)
+	w.Add(1, (11+f.Trail)*nom)
+}
+
 // WireBits writes wire bits at baud on w (a CAN RX line: recessive 1
 // high), lead bit times of idle before and trail after.
 // TRLC-LINKS: REQ-DSO-018

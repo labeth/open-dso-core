@@ -58,8 +58,8 @@ func init() {
 		},
 		Protocol{
 			Proto: "canfd", Title: "CAN", Roles: []string{"rx"}, Payload: payBytes,
-			Defaults: map[string]string{setBaud: "500k", "id": "0x123", "ext": "0", "fd": "0"},
-			Variants: []map[string]string{{setBaud: "500k"}, {setBaud: "125k", "ext": "1", "id": "0x18DAF110"}, {setBaud: "1M", "fd": "1"}},
+			Defaults: map[string]string{setBaud: "500k", "id": "0x123", "ext": "0", "fd": "0", "databaud": "0"}, // databaud: the rate an FD frame switches to (0: none)
+			Variants: []map[string]string{{setBaud: "500k"}, {setBaud: "125k", "ext": "1", "id": "0x18DAF110"}, {setBaud: "1M", "fd": "1"}, {setBaud: "500k", "fd": "1", "ext": "1", "id": "0x18DAF110", "databaud": "2M"}},
 			make:     makeCAN,
 		},
 		Protocol{
@@ -250,6 +250,20 @@ func makeCAN(c *ctx) error {
 		return errors.New("a classic frame carries 8 bytes at most")
 	}
 	w := c.line()
+	if rate := c.num("databaud"); fd && rate > 0 {
+		if !ext {
+			id &= 0x7ff
+		}
+		w.Idle(12 / baud)
+		for range 2 {
+			CANFDSwitch(w, CANFDSwitched{ID: id, Ext: ext, Data: d, Nominal: baud, Rate: rate, SP: 0.8, DataSP: 0.75, Trail: 8})
+		}
+		c.done(fmt.Sprintf("CAN FD %g/%g id %#x", baud, rate, id), max(40*baud, 10*rate), Truth{
+			Bytes:    append(append([]int{}, d...), d...),
+			Contains: []string{fmt.Sprintf("ID:%X FD BRS", id), "ACK"},
+		}, w)
+		return nil
+	}
 	var wire []int
 	name := fmt.Sprintf("CAN %g id %#x", baud, id)
 	if fd {

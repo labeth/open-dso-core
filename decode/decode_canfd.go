@@ -5,7 +5,9 @@ package decode
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -18,11 +20,13 @@ import (
 // transceiver's inverted output).
 // TRLC-LINKS: REQ-DSO-018
 type CANFDCfg struct {
-	NominalBaud int     // arbitration-phase bit rate; 0 => auto-infer from the shortest bit run
-	DataBaud    int     // FD data-phase bit rate (used after a recessive BRS); 0 => same as nominal
-	Inverted    bool    // the line rests low: dominant is the high level
-	Threshold   float64 // slice threshold override
-	HaveThr     bool    // honour Threshold instead of the auto midpoint
+	NominalBaud int // arbitration-phase bit rate; 0 => auto-infer from the shortest bit run
+	// DataBaud is the bit rate a CAN FD frame with its BRS bit set switches
+	// to; 0 finds it among the usual rates by the frame's CRC (canDataBauds).
+	DataBaud  int
+	Inverted  bool    // the line rests low: dominant is the high level
+	Threshold float64 // slice threshold override
+	HaveThr   bool    // honour Threshold instead of the auto midpoint
 }
 
 // canCRC15 is the classic-CAN CRC-15 (generator polynomial 0x4599, i.e.
@@ -190,12 +194,45 @@ type canFrame struct {
 	bytes []int
 	endI  int
 	ok    bool
-	crcOK bool // a classic frame whose CRC checks, without a stuffing violation
+	crcOK bool // the frame's CRC checks, without a stuffing violation
+	// dataSpb is the samples a bit its data phase was read at where its BRS
+	// bit switched the rate, 0 where none was found (noRate) or it did not.
+	dataSpb float64
+	noRate  bool // the rate switched, to none the frame's CRC checks at
 }
 
-// CANFD decodes classic CAN and CAN-FD base frames (ID, control, DLC, data
-// with dynamic destuffing, the stuff count and CRC-17/21: canFDTrailer) on
-// one sliced logic line.
+// canDataBauds are the data-phase rates a CAN FD bus may switch to, the
+// usual ones first: where none is given, a frame is read at each until its
+// stuff count, fixed stuff bits and CRC all check.
+var canDataBauds = []int{2e6, 5e6, 4e6, 8e6, 1e6, 500e3, 2.5e6, 3e6, 1.5e6, 800e3, 6666667, 10e6}
+
+// canNoRateText is what stands for the data phase of a CAN FD frame whose
+// bit rate switched to one that is not known.
+const canNoRateText = "DATA RATE?"
+
+// canNoRateFrames is how many frames in a row may find no data rate before
+// the decode stops trying the usual ones on every frame.
+const canNoRateFrames = 8
+
+// canRateText is a bit rate as the decode writes it: 2M, 500k, 6.67M.
+// TRLC-LINKS: REQ-DSO-018
+func canRateText(baud float64) string {
+	unit, v := "", baud
+	switch {
+	case baud >= 999.5e3:
+		unit, v = "M", baud/1e6
+	case baud >= 1e3:
+		unit, v = "k", baud/1e3
+	}
+	return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64) + unit
+}
+
+// CANFD decodes classic CAN and CAN-FD frames, 11- and 29-bit identifiers (ID,
+// control, DLC, data with dynamic destuffing, the stuff count and CRC-17/21:
+// canFDTrailer) on one sliced logic line. A frame whose BRS bit switches the
+// bit rate is read at cfg.DataBaud, or at the usual rate its CRC checks at,
+// which Result.DataBaud and the text ("BRS 2M") tell; where none does, the
+// frame ends in a "DATA RATE?" mark and no bytes are made up for it.
 // TRLC-LINKS: REQ-DSO-018
 func CANFD(codes []uint8, colTimeS float64, cfg CANFDCfg) Result {
 	S := sliceChannel(codes, cfg.Threshold, cfg.HaveThr)
@@ -203,76 +240,167 @@ func CANFD(codes []uint8, colTimeS float64, cfg CANFDCfg) Result {
 		return Result{Proto: protoCANFD, Error: S.reason}
 	}
 
-	var spb float64
-	if cfg.NominalBaud > 0 {
-		if colTimeS <= 0 {
-			return Result{Proto: protoCANFD, Error: "invalid colTimeS for explicit baud"}
-		}
-		spb = (1.0 / float64(cfg.NominalBaud)) / colTimeS
-	} else {
-		s, reason := inferCANspb(S)
-		if reason != "" {
-			return Result{Proto: protoCANFD, Error: reason}
-		}
-		spb = snapCANBaud(s, colTimeS)
+	if cfg.NominalBaud <= 0 {
+		return canAutoRate(S, colTimeS, cfg)
 	}
-	if !(spb >= 3) {
-		return Result{Proto: protoCANFD, Error: fmt.Sprintf("%.1f samples/bit; need >= 3", spb)}
+	if colTimeS <= 0 {
+		return Result{Proto: protoCANFD, Error: "invalid colTimeS for explicit baud"}
 	}
-	dataSpb := spb
-	if cfg.DataBaud > 0 && colTimeS > 0 {
-		if ds := (1.0 / float64(cfg.DataBaud)) / colTimeS; ds >= 3 {
-			dataSpb = ds
-		}
-	}
+	r, _ := canDecodeAt(S, colTimeS, cfg, (1.0/float64(cfg.NominalBaud))/colTimeS)
+	return r
+}
 
-	// A SOF is the first dominant bit after idle (recessive): a falling edge when
-	// dominant is low, a rising edge when dominant is high.
-	sofDir := -1
-	if cfg.Inverted {
-		sofDir = 1
+// canAutoRate decodes at the nominal rate the edges tell. In a frame whose
+// BRS bit switches the rate most bits are the data phase's, and the edges tell
+// that rate instead: when no frame checks at it, the standard nominal rates
+// below it are read, and one stands where such a frame's CRC checks.
+// TRLC-LINKS: REQ-DSO-018
+func canAutoRate(sl sliced, colTimeS float64, cfg CANFDCfg) Result {
+	s, reason := inferCANspb(sl)
+	res := Result{Proto: protoCANFD, Error: reason}
+	good := false
+	if reason == "" {
+		res, good = canDecodeAt(sl, colTimeS, cfg, snapCANBaud(s, colTimeS))
 	}
+	if good || !(colTimeS > 0) {
+		return res
+	}
+	for i := len(canStandardBauds) - 1; i >= 0; i-- {
+		spb := 1 / (canStandardBauds[i] * colTimeS)
+		if !(spb >= 3) || reason == "" && spb < 1.02*s || !canSwitchedFrame(sl, cfg, spb) {
+			continue
+		}
+		if r, ok := canDecodeAt(sl, colTimeS, cfg, spb); ok && r.DataBaud > 0 {
+			return r
+		}
+	}
+	return res
+}
+
+// canSwitchedFrame reports whether one of the record's first frames, read at
+// spb samples a bit, is a CAN FD one whose BRS bit is set.
+// TRLC-LINKS: REQ-DSO-018
+func canSwitchedFrame(sl sliced, cfg CANFDCfg, spb float64) bool {
+	seen := 0
+	for k, e := range sl.edges {
+		if e.dir != cfg.sofDir() || !canIdleBefore(sl, k, spb) {
+			continue
+		}
+		if h := readCANHeader(sl, cfg, e.x, spb); h.ok && h.fd && h.brs {
+			return true
+		}
+		if seen++; seen >= 16 {
+			break
+		}
+	}
+	return false
+}
+
+// sofDir is the direction of the edge that opens a frame: the first dominant
+// bit after the idle, falling unless the line rests low.
+// TRLC-LINKS: REQ-DSO-018
+func (c CANFDCfg) sofDir() int {
+	if c.Inverted {
+		return 1
+	}
+	return -1
+}
+
+// canDecodeAt decodes the record's frames at spb samples a nominal bit, and
+// reports whether one's CRC checked.
+// TRLC-LINKS: REQ-DSO-018
+func canDecodeAt(sl sliced, colTimeS float64, cfg CANFDCfg, spb float64) (Result, bool) {
+	if !(spb >= 3) {
+		return Result{Proto: protoCANFD, Error: fmt.Sprintf("%.1f samples/bit; need >= 3", spb)}, false
+	}
+	// the data-phase rates to read a switched frame at: the one given, or the
+	// usual ones, as samples a bit
+	var rates []float64
+	if colTimeS > 0 {
+		if cfg.DataBaud > 0 {
+			rates = canSpbs(rates, spb, colTimeS, cfg.DataBaud)
+		} else {
+			rates = canSpbs(rates, spb, colTimeS, canDataBauds...)
+		}
+	}
+	given := cfg.DataBaud > 0
 
 	var spans []Span
 	var toks []string
 	var allBytes []int
-	frames := 0
+	frames, unread, good := 0, 0, false
+	found := 0.0 // the data phase's samples a bit, once a frame checked at it
 	nextAllowed := 0
-	for k, e := range S.edges {
-		if e.dir != sofDir || e.i < nextAllowed {
+	for k := 0; k < len(sl.edges); k++ {
+		e := sl.edges[k]
+		if e.dir != cfg.sofDir() || e.i < nextAllowed {
 			continue
 		}
-		idle := canIdleBefore(S, k, spb)
+		idle := canIdleBefore(sl, k, spb)
 		if !idle && k > 0 {
 			continue
 		}
 		if frames >= 4096 { // bounded: never spin on a hostile capture
 			break
 		}
-		fr := decodeCANOneFrame(S, cfg, e.x, spb, dataSpb)
+		try := rates
+		if !given && found == 0 && unread >= canNoRateFrames {
+			try = nil
+		}
+		fr := decodeCANOneFrame(sl, cfg, e.x, spb, try, given || found > 0)
 		if !fr.ok || !idle && !fr.crcOK {
 			continue
 		}
+		if fr.crcOK && fr.dataSpb > 0 && found == 0 {
+			found = fr.dataSpb
+			if rates = []float64{found}; unread > 0 { // the frames before it, read again at its rate
+				spans, toks, allBytes = nil, nil, nil
+				frames, unread, good, nextAllowed, k = 0, 0, false, 0, -1
+				continue
+			}
+		}
+		if fr.noRate {
+			unread++
+		}
+		good = good || fr.crcOK
 		frames++
 		spans = append(spans, fr.spans...)
+		if fr.dataSpb > 0 { // "FD" is told before what follows the switch
+			fr.toks = slices.Insert(fr.toks, slices.Index(fr.toks, "FD")+1, "BRS "+canRateText(1/(fr.dataSpb*colTimeS)))
+		}
 		toks = append(toks, fr.toks...)
 		allBytes = append(allBytes, fr.bytes...)
 		nextAllowed = fr.endI + 1
 	}
 	if frames == 0 {
-		return Result{Proto: protoCANFD, Error: "no CAN frame found"}
+		return Result{Proto: protoCANFD, Error: "no CAN frame found"}, false
 	}
 	// The nominal rate it decoded at: BUS's lock keeps it, so the bus is
 	// decoded at it afterwards (without it the panel keeps its 115200 default
 	// and decodes a 500 kbit/s bus at that).
-	baud := cfg.NominalBaud
+	baud, dataBaud := cfg.NominalBaud, 0
 	if baud <= 0 && colTimeS > 0 {
 		baud = int(math.Round(1 / (spb * colTimeS)))
 	}
+	if found > 0 {
+		dataBaud = int(math.Round(1 / (found * colTimeS)))
+	}
 	return Result{
 		OK: true, Proto: protoCANFD, Spans: spans, Text: strings.Join(toks, " "),
-		Bytes: allBytes, Baud: baud, SPB: spb, Thr: S.threshold, Inverted: cfg.Inverted,
+		Bytes: allBytes, Baud: baud, DataBaud: dataBaud, SPB: spb, Thr: sl.threshold, Inverted: cfg.Inverted,
+	}, good
+}
+
+// canSpbs appends the samples a bit of the rates a record can show (three
+// samples a bit or more) that are no slower than the nominal one, spb.
+// TRLC-LINKS: REQ-DSO-018
+func canSpbs(to []float64, spb, colTimeS float64, bauds ...int) []float64 {
+	for _, b := range bauds {
+		if s := 1 / (float64(b) * colTimeS); s >= 3 && s <= 1.01*spb {
+			to = append(to, s)
+		}
 	}
+	return to
 }
 
 // inferCANspb estimates the samples-per-bit from the edge-gap distribution.
@@ -384,126 +512,205 @@ func canIdleBefore(sl sliced, k int, spb float64) bool {
 	return sl.edges[k].x-from >= canSOFIdleBits*spb
 }
 
-// decodeCANOneFrame decodes a single frame starting at sofStart (the SOF bit
-// cell start, in fractional samples). Returns ok=false on any truncation/form
-// problem so the caller can skip a false SOF candidate.
+// canHeader is a frame's start, its SOF through the bits that tell its kind:
+// the reader stands at the DLC, or, in a CAN FD frame, at its ESI bit.
 // TRLC-LINKS: REQ-DSO-018
-func decodeCANOneFrame(sl sliced, cfg CANFDCfg, sofStart, spb, dataSpb float64) canFrame {
+type canHeader struct {
+	ok                        bool
+	r                         *canReader
+	sofI0, sofI1, idI0, idEnd int
+	id                        int
+	extended, remote, fd, brs bool
+	brsX                      float64 // where the BRS bit starts
+}
+
+// readCANHeader reads a frame's start from sofStart.
+// TRLC-LINKS: REQ-DSO-018
+func readCANHeader(sl sliced, cfg CANFDCfg, sofStart, spb float64) (h canHeader) {
 	r := &canReader{
 		S: sl, inverted: cfg.Inverted, pos: sofStart, spb: spb,
 		runVal: -1, runLen: 0, stuffOn: true, record: true,
 	}
+	h.r = r
 	// The resync walks the edges from the first one at a sample a bit before
 	// the start of frame: an edge lies at or before its sample, so none
 	// before that one is near enough to snap to. From the record's first
 	// edge, each of a busy record's frames walked all the frames before it.
 	r.ei = sort.Search(len(sl.edges), func(k int) bool { return float64(sl.edges[k].i) >= sofStart-spb })
-	var fr canFrame
-	var spans []Span
-	var toks []string
 
 	// SOF — exactly one dominant bit.
 	sof, s0, s1, ok := r.readField(1)
 	if !ok || sof != 0 {
-		return fr
+		return h
 	}
-	spans = append(spans, Span{s0, s1, "SOF", kindSOF, 0})
+	h.sofI0, h.sofI1 = s0, s1
 
 	// 11-bit base identifier (MSB first).
-	baseID, idI0, baseI1, ok := r.readField(11)
-	if !ok {
-		return fr
+	if h.id, h.idI0, h.idEnd, ok = r.readField(11); !ok {
+		return h
 	}
 
 	// The bit after the base ID is RTR (standard) or SRR (extended); the next is
 	// IDE which disambiguates.
-	b1, _, _, ok := r.readField(1)
+	rtr, _, _, ok := r.readField(1)
 	if !ok {
-		return fr
+		return h
 	}
 	ide, _, _, ok := r.readField(1)
 	if !ok {
-		return fr
+		return h
 	}
-
-	extended := ide == 1
-	remote := false
-	fd := false
-	id := baseID
-	idEnd := baseI1
-
-	if !extended { //nolint:nestif // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
-		// Standard frame. b1 was RTR. Next bit is r0 (classic) or FDF/EDL (FD).
-		rtr := b1
-		fdf, _, _, ok2 := r.readField(1)
+	if h.extended = ide == 1; h.extended {
+		ext, _, extI1, ok2 := r.readField(18)
 		if !ok2 {
-			return fr
+			return h
 		}
-		if fdf == 1 {
-			// CAN-FD base: res, BRS, ESI, then DLC. FD frames have no RTR.
-			fd = true
-			if _, _, _, ok3 := r.readField(1); !ok3 { // res (r0)
-				return fr
-			}
-			brs, _, _, ok3 := r.readField(1)
-			if !ok3 {
-				return fr
-			}
-			if brs == 1 && dataSpb != spb {
-				r.spb = dataSpb // data phase runs at the (faster) data rate
-			}
-			if _, _, _, ok4 := r.readField(1); !ok4 { // ESI
-				return fr
-			}
-		} else {
-			remote = rtr == 1 // r0 read and discarded
+		h.id, h.idEnd = h.id<<18|ext, extI1
+		if rtr, _, _, ok = r.readField(1); !ok {
+			return h
 		}
-	} else {
-		// Extended (29-bit) classic frame. b1 was SRR (recessive).
-		extID, _, extI1, ok2 := r.readField(18)
-		if !ok2 {
-			return fr
-		}
-		id = (baseID << 18) | extID
-		idEnd = extI1
-		rtr, _, _, ok3 := r.readField(1)
-		if !ok3 {
-			return fr
-		}
-		if _, _, _, ok4 := r.readField(1); !ok4 { // r1
-			return fr
-		}
-		if _, _, _, ok5 := r.readField(1); !ok5 { // r0
-			return fr
-		}
-		remote = rtr == 1
 	}
+	// FDF: dominant (r0 of a base frame, r1 of an extended one) in classic
+	// CAN, recessive in CAN FD, whatever the identifier's length.
+	fdf, _, _, ok := r.readField(1)
+	if !ok {
+		return h
+	}
+	if h.fd = fdf == 1; !h.fd {
+		h.remote = rtr == 1
+		if h.extended {
+			if _, _, _, ok = r.readField(1); !ok { // r0
+				return h
+			}
+		}
+		h.ok = true
+		return h
+	}
+	if _, _, _, ok = r.readField(1); !ok { // res
+		return h
+	}
+	brs, _, _, ok := r.readField(1)
+	if !ok {
+		return h
+	}
+	h.brs, h.brsX = brs == 1, r.pos-r.spb
+	h.ok = true
+	return h
+}
 
-	// ID + flag spans.
-	idText := fmt.Sprintf("%X", id)
-	spans = append(spans, Span{idI0, idEnd, idText, "id", id})
-	extVal := 0
-	if extended {
-		extVal = 1
+// decodeCANOneFrame decodes a single frame starting at sofStart (the SOF bit
+// cell start, in fractional samples). Returns ok=false on any truncation/form
+// problem so the caller can skip a false SOF candidate. rates are the data
+// phase's samples a bit to try on a frame whose BRS bit is set; with known,
+// the frame is read at the first though its CRC fails.
+// TRLC-LINKS: REQ-DSO-018
+func decodeCANOneFrame(sl sliced, cfg CANFDCfg, sofStart, spb float64, rates []float64, known bool) canFrame {
+	h := readCANHeader(sl, cfg, sofStart, spb)
+	if !h.ok {
+		return canFrame{}
 	}
-	spans = append(spans, Span{idI0, idEnd, map[bool]string{true: "EXT", false: "STD"}[extended], "ide", extVal})
-	remVal := 0
-	remTxt := "DATA"
-	if remote {
-		remVal, remTxt = 1, "RTR"
+	if !h.brs {
+		return readCANRest(h, h.r, spb, 0)
 	}
-	spans = append(spans, Span{idI0, idEnd, remTxt, "rtr", remVal})
-	if extended {
+	// The rate switches at the BRS bit's sample point, which no bit of the
+	// frame tells, but an edge does: the recessive run BRS opens ends at the
+	// latest with the stuff bit after five, so the first dominant edge lies
+	// none to four data bits after BRS's end (none: an error-active node's
+	// ESI). Each count that leaves BRS half a bit to one is read.
+	run := math.Inf(1)
+	for j := h.r.ei; j < len(sl.edges); j++ {
+		if x := sl.edges[j].x - h.brsX; x > 0.4*spb && sl.edges[j].dir == cfg.sofDir() {
+			run = x
+			break
+		}
+	}
+	var first canFrame
+	for _, ds := range rates {
+		for esi := range 5 {
+			brs := run - float64(esi)*ds
+			if brs > 1.02*spb+1 {
+				continue
+			}
+			if brs < 0.5*spb {
+				break
+			}
+			r := *h.r
+			r.bits, r.wire = slices.Clone(r.bits), slices.Clone(r.wire)
+			r.pos, r.spb = h.brsX+brs, ds
+			fr := readCANRest(h, &r, spb, ds)
+			if fr.crcOK {
+				return fr
+			}
+			if known && fr.ok && !first.ok {
+				first = fr
+			}
+		}
+	}
+	if known && len(rates) > 0 {
+		return first
+	}
+	// No rate is known for it: what was read at the nominal one stands, and a
+	// mark in place of the rest, to where the bus rests again.
+	fr := canFrame{ok: true, noRate: true}
+	fr.spans, fr.toks = h.idSpans()
+	end := sl.n - 1
+	for j := h.r.ei; j < len(sl.edges); j++ {
+		if sl.edges[j].x <= h.brsX || sl.edges[j].dir == cfg.sofDir() {
+			continue
+		}
+		next := float64(sl.n)
+		if j+1 < len(sl.edges) {
+			next = sl.edges[j+1].x
+		}
+		if next-sl.edges[j].x >= canSOFIdleBits*spb {
+			end = sl.edges[j].i
+			break
+		}
+	}
+	fr.spans = append(fr.spans, Span{h.r.li0, max(end, h.r.li1), canNoRateText, kindFrameError, 0})
+	fr.toks = append(fr.toks, "BRS", canNoRateText)
+	fr.endI = h.r.li1
+	return fr
+}
+
+// idSpans are the spans and tokens of a frame's start.
+// TRLC-LINKS: REQ-DSO-018
+func (h *canHeader) idSpans() (spans []Span, toks []string) {
+	idI0, idEnd := h.idI0, h.idEnd
+	idText := fmt.Sprintf("%X", h.id)
+	spans = append(spans, Span{h.sofI0, h.sofI1, "SOF", kindSOF, 0}, Span{idI0, idEnd, idText, "id", h.id})
+	if h.extended {
+		spans = append(spans, Span{idI0, idEnd, "EXT", "ide", 1})
 		toks = append(toks, "XID:"+idText)
 	} else {
+		spans = append(spans, Span{idI0, idEnd, "STD", "ide", 0})
 		toks = append(toks, "ID:"+idText)
 	}
-	if remote {
+	if h.remote {
+		spans = append(spans, Span{idI0, idEnd, "RTR", "rtr", 1})
 		toks = append(toks, "RTR")
+	} else {
+		spans = append(spans, Span{idI0, idEnd, "DATA", "rtr", 0})
 	}
-	if fd {
+	if h.fd {
 		spans = append(spans, Span{idI0, idEnd, "FD", "fd", 1})
 		toks = append(toks, "FD")
+	}
+	return spans, toks
+}
+
+// readCANRest reads a frame's rest from r: an FD frame's ESI, the DLC, the
+// data and the CRC and ACK. dataSpb is the samples a bit r reads at where the
+// rate switched at BRS, 0 where it did not; spb the nominal bit's.
+// TRLC-LINKS: REQ-DSO-018
+func readCANRest(h canHeader, r *canReader, spb, dataSpb float64) (fr canFrame) {
+	spans, toks := h.idSpans()
+	fr.dataSpb = dataSpb
+	fd, remote := h.fd, h.remote
+	if fd {
+		if _, _, _, ok := r.readField(1); !ok { // ESI
+			return fr
+		}
 	}
 
 	// DLC (4 bits).
@@ -536,11 +743,10 @@ func decodeCANOneFrame(sl sliced, cfg CANFDCfg, sofStart, spb, dataSpb float64) 
 	}
 
 	if fd {
-		spans, toks = canFDTrailer(r, spb, nBytes, spans, toks)
-		fr.spans, fr.toks, fr.bytes = spans, toks, bytes
+		fr.spans, fr.toks, fr.crcOK = canFDTrailer(r, spb, dataSpb > 0, nBytes, spans, toks)
+		fr.bytes = bytes
 		fr.endI = int(math.Round(r.pos))
 		fr.ok = true
-		fr.crcOK = len(spans) > 0 && spans[len(spans)-1].Kind == "crc"
 		return fr
 	}
 
@@ -596,10 +802,11 @@ func decodeCANOneFrame(sl sliced, cfg CANFDCfg, sofStart, spb, dataSpb float64) 
 // CRC-21 past that, over the bits as sent from SOF through the stuff count
 // (canFDCRC). The CRC span is "crc" when the stuff count, the fixed stuff
 // bits and the CRC all check, a frame error otherwise; a record that ends
-// inside the field adds nothing. The bit rate returns to the nominal one
-// at the CRC delimiter.
+// inside the field adds nothing. crcOK says the CRC span checked. The bit rate
+// returns to the nominal one, where the frame switched it, at the CRC
+// delimiter's sample point.
 // TRLC-LINKS: REQ-DSO-018
-func canFDTrailer(r *canReader, spb float64, nBytes int, spans []Span, toks []string) ([]Span, []string) {
+func canFDTrailer(r *canReader, spb float64, switched bool, nBytes int, spans []Span, toks []string) (outSpans []Span, outToks []string, crcOK bool) {
 	width := 17
 	if nBytes > 16 {
 		width = 21
@@ -617,13 +824,13 @@ func canFDTrailer(r *canReader, spb float64, nBytes int, spans []Span, toks []st
 		if k%4 == 0 {
 			fsb, ok := r.readRaw()
 			if !ok {
-				return spans, toks
+				return spans, toks, false
 			}
 			fixedOK = fixedOK && fsb == 1-prev
 		}
 		b, ok := r.readRaw()
 		if !ok {
-			return spans, toks
+			return spans, toks, false
 		}
 		if k == 4 {
 			c0 = r.li0
@@ -649,9 +856,11 @@ func canFDTrailer(r *canReader, spb float64, nBytes int, spans []Span, toks []st
 	}
 	spans = append(spans, Span{c0, c1, "CRC:" + text, kind, crc})
 	toks = append(toks, "CRC:"+text)
-	r.spb = spb
-	if _, ok := r.readRaw(); !ok { // CRC delimiter
-		return spans, toks
+	crcOK = kind == "crc"
+	if switched {
+		r.toACK(spb)
+	} else if _, ok := r.readRaw(); !ok { // CRC delimiter
+		return spans, toks, crcOK
 	}
 	if ack, a0, a1, ok := r.readField(1); ok {
 		if ack == 0 {
@@ -662,7 +871,29 @@ func canFDTrailer(r *canReader, spb float64, nBytes int, spans []Span, toks []st
 			toks = append(toks, "NAK")
 		}
 	}
-	return spans, toks
+	return spans, toks, crcOK
+}
+
+// toACK moves r from the CRC delimiter of a frame that switched its rate to
+// the ACK bit, at the nominal rate from here. The delimiter is sent at the
+// data rate up to its sample point and at the nominal one after it, and may
+// last a bit longer until the receivers' ACK arrives (ISO 11898-1): the ACK
+// is the dominant level within two nominal bits, the delimiter being
+// recessive.
+// TRLC-LINKS: REQ-DSO-018
+func (r *canReader) toACK(spb float64) {
+	r.resync()
+	start, dom := r.pos, -1
+	if r.inverted {
+		dom = 1
+	}
+	r.pos, r.spb = start+0.8*r.spb+0.2*spb, spb
+	for j := r.ei; j < len(r.S.edges) && r.S.edges[j].x <= start+2*spb; j++ {
+		if r.S.edges[j].dir == dom && r.S.edges[j].x > start {
+			r.pos = r.S.edges[j].x
+			return
+		}
+	}
 }
 
 // canFDCRC is CAN FD's CRC-17 or CRC-21 (by width) from a register of a one
