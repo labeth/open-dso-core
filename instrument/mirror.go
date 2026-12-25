@@ -65,8 +65,8 @@ func (m *Model) SetMirrored(ch int, on, byHand bool) {
 }
 
 // turnTrigger turns what every trigger type has on the channels of m upside
-// down; twice is as it was. A bus's bits, and zones, which are display codes of
-// the record, stay.
+// down; twice is as it was. A bus's bits, and zones, which are volts of the
+// record, stay.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-013
 func (s *State) turnTrigger(m Mirror) {
 	first := func(t TrigType) bool {
