@@ -12,6 +12,7 @@ type Request struct {
 	DelayS      float64 // horizontal position: the screen centre's time after the trigger
 	Depth       int     // samples per channel; 0: auto
 	Mode        AcqMode
+	PrecisionHz float64 // with HighRes: samples of the board's own precision words at this rate, whatever the timebase; 0: a filter over the record
 	PretrigFrac float64 // fraction of the record before the trigger
 	// PretrigRoom is acquired samples the record holds before the trigger
 	// beyond PretrigFrac's share (bounded by the record): room for a

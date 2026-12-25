@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 )
@@ -14,89 +15,150 @@ import (
 // The average of a board that averages no records itself is math on the
 // frames it reads (the board refuses the mode and says so): the owner asks
 // the board for normal records and averages each channel's samples over the
-// last N records of one geometry, as a scope's average does. A change of
-// geometry (the timebase, the record, a channel's scale) starts it again.
+// records of one geometry, as a scope's average does: the mean of the records
+// so far until N are in, then a running average in which each new record weighs
+// 1/N. It holds one sum a sample, whatever N is. A change of geometry (the
+// timebase, a channel's scale, a record of another length) starts it again.
 
 // average is the running average of the frames read.
 type average struct {
-	on    bool
-	n     int         // the captures it averages
-	k     int         // the captures it holds
-	key   string      // the geometry it holds them at
-	sum   [][]float64 // per trace, the sum of the captures' words
-	queue [][][]float64
+	on     bool
+	n      int        // the captures it averages
+	k      int        // the captures it holds
+	key    string     // the geometry it holds them at
+	anchor float64    // the first capture's trigger, which the others are laid on
+	sum    [][]uint32 // per trace, k times the average
 }
 
-// geometry is a frame's geometry for the average: its records add sample
+// averageSlack is how far a record's length may stray from the first one's: a
+// decimated record's moves a sample or two with the trigger's phase.
+const averageSlack = 8
+
+// geometryKey is a frame's geometry for the average: its records add sample
 // for sample only at one.
 // TRLC-LINKS: REQ-DSO-012
 func geometryKey(f *sample.Frame) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d|%g|%g|%d", f.Len(), f.SampleS, f.Snapshot.TdivS, len(f.Traces))
+	fmt.Fprintf(&b, "%d|%g|%g|%d", f.Content, f.SampleS, f.Snapshot.TdivS, len(f.Traces))
 	for i := range f.Traces {
 		t := &f.Traces[i]
-		fmt.Fprintf(&b, "|%d:%g:%g:%g", t.Ch, t.Scale.PerCode, t.Scale.OffsetV, t.Scale.Zero)
+		fmt.Fprintf(&b, "|%d:%g:%g:%g:%v", t.Ch, t.Scale.PerCode, t.Scale.OffsetV, t.Scale.Zero, t.Absent())
 	}
 	return b.String()
 }
 
-// reset empties the average.
+// reset empties the average; its memory stays for the next one.
 // TRLC-LINKS: REQ-DSO-012
-func (a *average) reset() {
-	a.k, a.key, a.sum, a.queue = 0, "", nil, nil
+func (a *average) reset() { a.k, a.key = 0, "" }
+
+// drop empties the average and lets its memory go.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-295
+func (a *average) drop() {
+	a.reset()
+	a.sum = nil
 }
 
-// add takes frame f into the average and writes the average into f's words
-// (rounded to the words a trace stores), naming it in f's conditioning.
+// averageWords is where trace t's samples are averaged: its words of more than
+// 8 bits, else Q8.8 samples made from its codes, so that the average keeps the
+// fractions of a code it finds.
+// TRLC-LINKS: REQ-DSO-012
+func averageWords(t *sample.Trace, n int) []uint16 {
+	if t.Format.Storage == sample.U16 {
+		return t.Codes16[:min(n, len(t.Codes16))]
+	}
+	if len(t.Precision) < n {
+		q := QBuffer(t.Precision, n)
+		for i, c := range t.Codes8[:n] {
+			q[i] = uint16(c) << 8
+		}
+		t.Precision = q
+	}
+	return t.Precision[:n]
+}
+
+// shift is how far frame f lies behind the first capture, in whole samples and
+// the fraction of one more: laid on whole samples, each record would be up to
+// half a sample off, and a sharp edge come out blurred. An envelope's pairs, and
+// records without a trigger, are laid as they come.
+// TRLC-LINKS: REQ-DSO-012
+func (a *average) shift(f *sample.Frame) (whole int, frac float64) {
+	if f.TriggerAt < 0 || a.anchor < 0 || f.Content == sample.PeakPairs || f.Flags.Has(sample.Envelope) {
+		return 0, 0
+	}
+	at := math.Floor(f.TriggerAt - a.anchor)
+	if frac = f.TriggerAt - a.anchor - at; frac < 1e-6 {
+		frac = 0
+	}
+	return int(at), frac
+}
+
+// add takes frame f into the average and writes the average into f, naming it
+// in f's conditioning.
 // TRLC-LINKS: REQ-DSO-012
 func (a *average) add(f *sample.Frame) {
 	n := f.Len()
 	if n == 0 {
 		return
 	}
-	if key := geometryKey(f); key != a.key {
+	held := 0
+	for i := range a.sum {
+		held = max(held, len(a.sum[i]))
+	}
+	key := geometryKey(f)
+	whole, frac := a.shift(f)
+	if d := n - held; key != a.key || d < -averageSlack || d > averageSlack || max(whole, -whole) > max(averageSlack, n/8) {
 		a.reset()
-		a.key = key
-		a.sum = make([][]float64, len(f.Traces))
-		for i := range a.sum {
-			a.sum[i] = make([]float64, n)
+		a.key, a.anchor, held = key, f.TriggerAt, n
+		whole, frac = 0, 0
+		if len(a.sum) != len(f.Traces) {
+			a.sum = make([][]uint32, len(f.Traces))
 		}
 	}
-	words := make([][]float64, len(f.Traces))
+	first, full := a.k == 0, a.k >= a.n
+	a.k = min(a.k+1, a.n)
+	byN, byK := NewRecip(uint32(a.n)), NewRecip(uint32(a.k)) //nolint:gosec // G115: at most MaxAverages
+	n = min(n, held)
 	for i := range f.Traces {
 		t := &f.Traces[i]
-		w := make([]float64, n)
-		for j := range min(n, t.Valid) {
-			w[j] = float64(t.Word(j))
+		if t.Absent() {
+			a.sum[i] = a.sum[i][:0]
+			continue
 		}
-		words[i] = w
-		for j := range n {
-			a.sum[i][j] += w[j]
+		w := averageWords(t, f.Len())
+		if first {
+			if cap(a.sum[i]) < n {
+				a.sum[i] = make([]uint32, n)
+			}
+			a.sum[i] = a.sum[i][:n]
+			clear(a.sum[i])
+		}
+		m := min(n, len(w), len(a.sum[i]))
+		sum, last := a.sum[i][:m], len(w)-1
+		for j := range sum { // all of them before any is written: the shift reads ahead or behind
+			at := min(max(j+whole, 0), last)
+			x := uint32(w[at])
+			if frac > 0 {
+				x = uint32(float64(x)*(1-frac) + float64(w[min(at+1, last)])*frac + .5)
+			}
+			if full {
+				x -= byN.Div(sum[j])
+			}
+			sum[j] += x
+		}
+		half := uint32(a.k) / 2 //nolint:gosec // G115: at most MaxAverages
+		for j, v := range sum {
+			w[j] = uint16(byK.Div(v + half)) //nolint:gosec // G115: a mean of 16-bit words
+		}
+		if t.Format.Storage == sample.U16 {
+			t.Precision = nil // the words now hold the average
+		} else {
+			dsp.RoundQ8(t.Codes8[:m], w[:m])
+			t.Precision = w[:m]
 		}
 	}
-	a.queue = append(a.queue, words)
-	a.k++
-	for a.k > a.n {
-		old := a.queue[0]
-		a.queue = a.queue[1:]
-		for i := range old {
-			for j := range old[i] {
-				a.sum[i][j] -= old[i][j]
-			}
-		}
-		a.k--
-	}
-	for i := range f.Traces {
-		t := &f.Traces[i]
-		for j := range min(n, t.Valid) {
-			v := math.Round(a.sum[i][j] / float64(a.k))
-			if t.Format.Storage == sample.U16 {
-				t.Codes16[j] = uint16(min(max(v, 0), math.MaxUint16))
-			} else {
-				t.Codes8[j] = uint8(min(max(v, 0), math.MaxUint8))
-			}
-		}
-		t.Precision = nil // the words now hold the average
+	f.SetLen(n)
+	if f.TriggerAt >= 0 && f.Content != sample.PeakPairs && !f.Flags.Has(sample.Envelope) {
+		f.TriggerAt = a.anchor
 	}
 	f.Cond.Filter = fmt.Sprintf("average %d/%d", a.k, a.n)
 }

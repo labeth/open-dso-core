@@ -139,6 +139,9 @@ func (c *HALCycle) stoppedPlan(committed, stopAlone bool) (Capture, bool) {
 		return Capture{Replay: true, Normal: true, Norm: true}, true
 	}
 	if committed && !stopAlone && r.held != nil {
+		if r.held.Store.Held() && r.cond.length != filterLen(c.eresLen) {
+			return Capture{Replay: true, Normal: true, Norm: true}, true // read again (stoppedFrame), to be filtered in its own memory
+		}
 		r.replay = true
 		return Capture{Replay: true, Normal: true, Norm: true}, true
 	}
@@ -230,7 +233,12 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 			return nil, Verdict{}, false
 		}
 		r.tries = 0
-		c.inst.Refused(hal.Refuse("the stopped record", "the acquisition memory did not give it"))
+		if r.held != nil {
+			r.cond.length = filterLen(c.eresLen) // not asked for again
+			c.inst.Refused(hal.Refuse("enhanced resolution", "the stopped record is no longer in the acquisition memory: it stays as it is shown"))
+		} else {
+			c.inst.Refused(hal.Refuse("the stopped record", "the acquisition memory did not give it"))
+		}
 		return nil, Verdict{}, false
 	}
 	r.tries = 0
@@ -250,7 +258,10 @@ func (c *HALCycle) hold(f *sample.Frame) {
 	c.atRecord(func() { c.placeTrigger(f, true, !f.Status.Triggered || f.Status.Forced) })
 	stampProbes(f, r.at.cur) // read after the settings of now were committed
 	r.cond = heldCond{raw: f}
-	if c.eresLen > 1 {
+	if c.eresLen > 1 && f.Store.Held() { // no copy of a long record: the board has it as it was
+		c.condition(f)
+		r.cond = heldCond{length: filterLen(c.eresLen)}
+	} else if c.eresLen > 1 {
 		raw := &sample.Frame{}
 		raw.CopyFrom(f)
 		r.cond = heldCond{raw: raw, length: c.eresLen}

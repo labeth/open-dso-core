@@ -118,7 +118,11 @@ func (s State) Request() hal.Request {
 			on = append(on, c)
 		}
 	}
-	return hal.Request{Channels: on, TimePerDivS: s.TimeDivS, DelayS: s.DelayS, Depth: s.Depth, Mode: s.Mode}
+	r := hal.Request{Channels: on, TimePerDivS: s.TimeDivS, DelayS: s.DelayS, Depth: s.Depth, Mode: s.Mode}
+	if s.Mode == hal.HighRes && s.Precision {
+		r.PrecisionHz = s.PrecisionRateHz
+	}
+	return r
 }
 
 // Sampled reports whether channel ch is sampled in state s: it is on, or a
