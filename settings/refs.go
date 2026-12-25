@@ -100,6 +100,7 @@ func LoadRefs(kv hal.KV, logf func(string, ...any)) (Refs, bool) {
 	r, err := ParseRefs(raw)
 	if err != nil {
 		logf("settings: %s: %v — no references", nameOf(kv, RefsKey), err)
+		keepBad(kv, RefsKey, raw, logf)
 		return Refs{}, false
 	}
 	return r, true
