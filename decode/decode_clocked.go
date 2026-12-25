@@ -325,7 +325,12 @@ func decodeSWD(clk, dio lineIn, colTimeS float64, cfg ClockedCfg) Result { //nol
 	dj := 0                   // swdRequestRaces' place in D's edges
 	_, _, byI := C.roundUps() // both lines sliced from their edges: each edge within a sample of its own
 	byI = byI && D.codes == nil
-	next := -1                  // where the transfer just read lets the next request start
+	// Where the transfer just read lets the next request start: next, and,
+	// after the target drove the line last (a read, a WAIT, a FAULT), the
+	// cycle past the turnaround, turned, whose level is nobody's and high
+	// under SWDIO's pull-up. The two cannot be mistaken: a request read a
+	// cycle early has its stop bit, a 0, where the park bit's 1 must be.
+	next, turned := -1, -1
 	firstC, lastC := len(cy), 0 // the first transfer's or reset's cycle, and the cycle after the last
 	for _, rs := range resets {
 		firstC, lastC = min(firstC, rs[0]), max(lastC, rs[1])
@@ -335,7 +340,7 @@ func decodeSWD(clk, dio lineIn, colTimeS float64, cfg ClockedCfg) Result { //nol
 		r := func(k int) int { return cy[c+k].dr }
 		// a request: start 1, stop 0, park 1, after an idle (low) bit or
 		// right after the last transfer
-		if r(0) != 1 || r(6) != 0 || r(7) != 1 || (c > 0 && cy[c-1].dr != 0 && c != next) {
+		if r(0) != 1 || r(6) != 0 || r(7) != 1 || (c > 0 && cy[c-1].dr != 0 && c != next && c != turned) {
 			continue
 		}
 		apdp, rnw, a2, a3, par := r(1), r(2), r(3), r(4), r(5)
@@ -355,7 +360,7 @@ func decodeSWD(clk, dio lineIn, colTimeS float64, cfg ClockedCfg) Result { //nol
 		if ack != 1 {
 			explained += swdUnexplained(cy[c : c+12])
 			c += 11 // the turnaround after the acknowledge ends with the next rise
-			next = c + 1
+			next, turned = c+1, c+2
 			lastC = max(lastC, next)
 			continue
 		}
@@ -388,7 +393,9 @@ func decodeSWD(clk, dio lineIn, colTimeS float64, cfg ClockedCfg) Result { //nol
 		o.add(cy[first].xf, cy[first+31].xr+per/2, dtxt, kind, v, true)
 		explained += swdUnexplained(cy[c : first+33])
 		c = first + 32 // a read's turnaround ends with its parity cycle's rise
-		next = c + 1
+		if next, turned = c+1, -1; rnw == 1 {
+			turned = c + 2
+		}
 		lastC = max(lastC, next)
 	}
 	flushResets(len(cy))
