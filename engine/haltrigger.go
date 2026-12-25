@@ -285,7 +285,7 @@ func (c *HALCycle) programTrigger(s instrument.State) error {
 	var be instrument.Backends
 	clear(c.placed)
 	c.gate = nil
-	c.img.due = nil
+	c.img.due, c.img.onRun = nil, c.recordHoldsImage(s.Running)
 	zones := s.SerialMode == 0 && s.ZonesArmed() && len(spec.Stages) > 0
 	if hasZones(spec) || zones {
 		c.gate = &c.gates[1]
@@ -397,7 +397,7 @@ func (c *HALCycle) programPlain(s instrument.State, spec hal.TriggerSpec, zones 
 			// the type runs on another image, loaded before the next pass
 			// commits this state again: the edge paces captures until then,
 			// where programming the type now would be refused and undo it
-			setBackend(be, "trigger", "none: "+imageLoading+name+" FPGA image")
+			setBackend(be, "trigger", "none: "+c.imageWait(name))
 			c.inst.SetBackends(*be)
 			return c.programEdgeMeanwhile(s, spec)
 		}
@@ -430,6 +430,10 @@ func (c *HALCycle) programEdgeMeanwhile(s instrument.State, spec hal.TriggerSpec
 // load ("loading the qualifier FPGA image").
 const imageLoading = "loading the "
 
+// imageOnRun is the same for a load a stopped record puts off
+// (recordHoldsImage).
+const imageOnRun = "the next RUN loads the "
+
 // Waiting reports whether why, a trigger's backend reason without its
 // "none: ", is a wait and not the board's refusal: the levels still being
 // learned, the trigger's FPGA image loading, or a rate the request leaves
@@ -438,7 +442,7 @@ const imageLoading = "loading the "
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-013
 func Waiting(why string) bool {
 	return strings.HasPrefix(why, "learning the signal levels") ||
-		strings.HasPrefix(why, imageLoading) && strings.HasSuffix(why, " FPGA image") ||
+		(strings.HasPrefix(why, imageLoading) || strings.HasPrefix(why, imageOnRun)) && strings.HasSuffix(why, " FPGA image") ||
 		why == SPIMeasuring || why == uartMeasuring || why == sentMeasuring
 }
 
@@ -448,7 +452,7 @@ func Waiting(why string) bool {
 // TRLC-LINKS: REQ-DSO-011
 func (c *HALCycle) tryProgram(ws hal.TriggerSpec) string {
 	if name, due := c.imageDue(ws, false); due {
-		return imageLoading + name + " FPGA image"
+		return c.imageWait(name)
 	}
 	err := c.b.Trigger().Program(ws)
 	if err == nil {

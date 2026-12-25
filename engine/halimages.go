@@ -16,7 +16,9 @@ import (
 // qualifier FPGA image"), runs the trigger it has free, and loads the image
 // at the next pass, between acquisitions; then it commits the whole state
 // again on the new image. A load that fails goes back to the base image and
-// is not tried again until the choice changes.
+// is not tried again until the choice changes. A load loses the record in the
+// board, so while a stopped record is shown the load waits for the next RUN
+// or SINGLE (recordHoldsImage).
 
 // halImages is the cycle's image switching.
 type halImages struct {
@@ -25,6 +27,7 @@ type halImages struct {
 	due    []string    // the features of the image to load at the next pass; nil: none
 	failed []string    // the image whose load failed, not tried again until the choice changes
 	chosen []string    // the image the last commit chose
+	onRun  bool        // the committed trigger's load waits for a RUN (recordHoldsImage)
 }
 
 // HoldImage asks the board to stay on the current image while it serves
@@ -89,6 +92,22 @@ func choose(ch hal.ImageChooser, t hal.TriggerSpec, measuring, held bool) []stri
 		return hc.ChooseHeld(t, measuring, held)
 	}
 	return ch.Choose(t, measuring || held)
+}
+
+// recordHoldsImage reports that a scope running or not keeps its image for the
+// stopped record it shows, or is about to read: a load would lose it.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (c *HALCycle) recordHoldsImage(running bool) bool {
+	return !running && (c.stopped.due || c.stopped.held != nil)
+}
+
+// imageWait is why the committed trigger waits for the image called name.
+// TRLC-LINKS: REQ-DSO-011
+func (c *HALCycle) imageWait(name string) string {
+	if c.img.onRun {
+		return imageOnRun + name + " FPGA image"
+	}
+	return imageLoading + name + " FPGA image"
 }
 
 // loadDueImage loads the image a commit found due; false when none was

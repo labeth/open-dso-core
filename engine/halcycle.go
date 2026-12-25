@@ -270,8 +270,8 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 		committed = true
 	}
 	// the trigger's image, between acquisitions, unless a session or the
-	// roll view keeps its own
-	if !c.sessionHoldsImage() && !c.rollHoldsImage() && c.loadDueImage(ctx) {
+	// roll view keeps its own, or the stopped record is in the board
+	if !c.sessionHoldsImage() && !c.rollHoldsImage() && !c.recordHoldsImage(c.running) && c.loadDueImage(ctx) {
 		c.commitState(s, gen)
 		committed = true
 	}

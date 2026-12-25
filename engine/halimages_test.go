@@ -284,3 +284,45 @@ func TestHALConverterCheck(t *testing.T) {
 	n := len(c.waitFor(t, 1))
 	c.waitFor(t, n+2) // the captures go on after the recovery
 }
+
+// wholeImageBoard is imageBoard whose readout places its whole stored record,
+// which a load loses.
+type wholeImageBoard struct{ imageBoard }
+
+func (b wholeImageBoard) Readout() hal.Readout { return wholeReadout{b.Board.Readout()} }
+
+// A trigger type chosen while a SINGLE's record is shown loads its image with
+// the next RUN: the record stays, and is shown again at a new setting.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func TestHALImageLoadKeepsTheStoppedRecord(t *testing.T) {
+	b := wholeImageBoard{newImageBoard()}
+	inst := instrument.New(loopState(hal.Single), nil)
+	c := startLoop(b, inst)
+	defer c.stop()
+	if got := c.waitFor(t, 2); got[1].Len() != recordSpan {
+		t.Fatalf("the stopped record has %d samples", got[1].Len())
+	}
+	if err := inst.SetTrigTypeOf(instrument.TrigPulse); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the trigger says what it waits for", func() bool {
+		return strings.Contains(inst.Snapshot().TriggerBackend, "next RUN loads the qualifier FPGA image")
+	})
+	n := len(c.waitFor(t, 3))
+	setVdiv(t, inst, 2)
+	if got := c.waitFor(t, n+1); got[n].Len() != recordSpan {
+		t.Fatalf("after the trigger type: %d samples shown, want the record's %d", got[n].Len(), recordSpan)
+	}
+	if got := b.im.loaded(); len(got) != 0 {
+		t.Fatalf("loads %v while the record is shown", got)
+	}
+	inst.SetRunning(true)
+	waitUntil(t, "the pulse trigger on its image", func() bool {
+		b.im.mu.Lock()
+		defer b.im.mu.Unlock()
+		return b.im.pulses > 0
+	})
+	if got := b.im.loaded(); !slices.Equal(got, []string{"qualify"}) {
+		t.Fatalf("loads %v", got)
+	}
+}
