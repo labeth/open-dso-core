@@ -158,8 +158,6 @@ tokens:
 		case n == 136:
 			name = "R2"
 			ckOK = crc7(bits[8:128]) == bitsInt(bits[128:135])
-		case acmd && lastCmd == 41:
-			name = "R3" // the OCR: no CRC
 		default:
 			noCRC := sdNoCRC(lastCmd, acmd, idx)
 			name = sdResponse(lastCmd, acmd, noCRC)
@@ -468,6 +466,49 @@ func CJTAGEdges(a, b *EdgeLine, colTimeS float64, cfg ClockedCfg) Result {
 	return decodeCJTAG(edgesIn(a), edgesIn(b), colTimeS, cfg)
 }
 
+// scanBits are a scan's first bits, least significant first, four to an
+// element.
+type scanBits []byte
+
+// scanBitsMost is how many bits of a scan its text tells.
+const scanBitsMost = 256
+
+// put notes bit nb of a scan, 0 opening one.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+func (s *scanBits) put(nb, v int) {
+	if nb == 0 {
+		*s = (*s)[:0]
+	}
+	if nb >= scanBitsMost {
+		return
+	}
+	if nb%4 == 0 {
+		*s = append(*s, 0)
+	}
+	(*s)[nb/4] |= byte(v&1) << (nb % 4)
+}
+
+// text is pre and the scan's nb bits as hex, ".." between them where the scan
+// is longer than what is told of it, its lowest bits.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+func (s *scanBits) text(pre string, nb int) string {
+	d := (min(nb, scanBitsMost) + 3) / 4
+	for d > 0 && (*s)[d-1] == 0 {
+		d--
+	}
+	if d == 0 {
+		return pre + "0"
+	}
+	out := append(make([]byte, 0, len(pre)+2+d), pre...)
+	if nb > scanBitsMost {
+		out = append(out, ".."...)
+	}
+	for ; d > 0; d-- {
+		out = append(out, "0123456789ABCDEF"[(*s)[d-1]&15])
+	}
+	return string(out)
+}
+
 // decodeCJTAG is CJTAG over samples or edges.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
 func decodeCJTAG(a, b lineIn, colTimeS float64, cfg ClockedCfg) Result { //nolint:gocyclo // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
@@ -517,7 +558,8 @@ func decodeCJTAG(a, b lineIn, colTimeS float64, cfg ClockedCfg) Result { //nolin
 	oacp, oaclen, cyc := 0, 12, 0
 	state := 1 // run-test/idle
 	tdi := 0
-	var ti, to, nb int
+	var ti, to, nb int // a scan's low 31 bits (int's on the scope), its length
+	var tdiBits, tdoBits scanBits
 	var x0 float64
 	good := false
 	per := scratchSlice[float64](K.sc, len(rises))
@@ -574,6 +616,8 @@ func decodeCJTAG(a, b lineIn, colTimeS float64, cfg ClockedCfg) Result { //nolin
 				ti |= tdi << nb
 				to |= tdo << nb
 			}
+			tdiBits.put(nb, tdi)
+			tdoBits.put(nb, tdo)
 			nb++
 		}
 		state = jtagNext(state, tms)
@@ -582,9 +626,8 @@ func decodeCJTAG(a, b lineIn, colTimeS float64, cfg ClockedCfg) Result { //nolin
 			if state == 15 {
 				reg = "IR"
 			}
-			txt := hexText(reg, uint64(ti), 0) // fmt's "%s%X"
-			o.add(x0, r, txt, kindData, ti, true)
-			o.add(x0, r, hexText("TDO", uint64(to), 0), kindRW, to, false)
+			o.add(x0, r, tdiBits.text(reg, nb), kindData, ti, true)
+			o.add(x0, r, tdoBits.text("TDO", nb), kindRW, to, false)
 			good = good || nb > 0
 			ti, to, nb = 0, 0, 0
 		}
