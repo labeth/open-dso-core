@@ -86,6 +86,10 @@ func TestCodesAreReadThroughCodeScale(t *testing.T) {
 		"voltsPerCode(":     {"ws_frame.go", "ws_view.go"}, // the eye's threshold, on displayCodes
 		"frameCodesPerDiv(": {"taken.go", "ws_frame.go", "hd_values.go"},
 		".Scale.PerCode":    {"superres.go"}, // compares two frames' scales
+		// coupled and all: a reader of volts goes through tipVolts or measureCh
+		"codeScale(": {"taken.go", "ws_frame.go", "hd_values.go", "ws_spectrum.go"},
+		// and a place on the screen through drawnOffset
+		"s.offV[ch]*s.probe[ch]": {"taken.go", "ws_view.go"},
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) < 50 {
@@ -101,7 +105,7 @@ func TestCodesAreReadThroughCodeScale(t *testing.T) {
 		}
 		for call, ok := range may {
 			if bytes.Contains(src, []byte(call)) && !slices.Contains(ok, name) {
-				t.Errorf("%s uses %s: read codes with codeScale or placed", name, call)
+				t.Errorf("%s uses %s: read codes with tipVolts, codeScale or placed, and places with drawnOffset", name, call)
 			}
 		}
 	}

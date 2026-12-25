@@ -573,21 +573,9 @@ func (h *hdFill) maths(win [2]float64) *hdMath {
 // the measurements read it.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) voltTable(t *[256]float64, ch int) {
-	s := h.s
-	vpc, off := codeScale(h.f, s, ch)
-	shift := 0
-	if s.cpl[ch] == dsp.CoupleAC {
-		shift = dsp.DCShift(h.f.Codes8(ch)[:h.g.valid])
-	}
-	if s.cpl[ch] != dsp.CoupleDC || !s.fe {
-		off = 0
-	}
+	volts := tipVolts(h.f.Codes8(ch)[:h.g.valid], h.f, h.s, ch)
 	for c := range t {
-		code := float64(min(max(c+shift, 0), 255))
-		if s.cpl[ch] == dsp.CoupleGND {
-			code = sample.Mid8
-		}
-		t[c] = (code-sample.Mid8)*vpc - off
+		t[c] = volts(uint8(c)) //nolint:gosec // G115: c is one of 256 codes
 	}
 }
 

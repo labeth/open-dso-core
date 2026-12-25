@@ -10,7 +10,8 @@ import (
 
 // A record's codes read in volts at the scale, the offset and the probe factor
 // it was taken with, whatever was set since: every reader of codes goes through
-// codeScale, and every place on the screen through placed.
+// codeScale (tipVolts as the channel is coupled), and every place on the screen
+// through placed and drawnOffset.
 
 // codeScale is how frame f's codes of channel ch read at the probe tip: volts =
 // (code - 128)*vpc - off. A frame that states no scale reads at the settings of
@@ -56,4 +57,36 @@ func placed(f *sample.Frame, s *sv, ch int) (z, shift float64) {
 		shift = (now - off) * z / live
 	}
 	return z * vpc / live, shift
+}
+
+// tipVolts is what the codes of sig, channel ch's record in frame f, read in
+// volts at the probe tip as the channel is coupled: AC about the record's mean
+// and GND 0 V, both whatever the position. The invert is the caller's.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-217, REQ-DSO-403
+func tipVolts(sig []uint8, f *sample.Frame, s *sv, ch int) func(code uint8) float64 {
+	vpc, off := codeScale(f, s, ch)
+	shift := 0
+	switch cpl := s.cpl[ch]; {
+	case cpl == dsp.CoupleGND:
+		return func(uint8) float64 { return 0 }
+	case cpl == dsp.CoupleAC:
+		shift, off = dsp.DCShift(sig), 0
+	case !s.fe:
+		off = 0
+	}
+	return func(code uint8) float64 {
+		return (float64(min(max(int(code)+shift, 0), 255))-sample.Mid8)*vpc - off
+	}
+}
+
+// drawnOffset is how far above the centre channel ch's zero is drawn, in volts
+// at the tip, before the invert: a coupled trace lies about the centre whatever
+// the position.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-217
+func drawnOffset(s *sv, ch int) float64 {
+	ch = s.chOf(ch)
+	if s.cpl[ch] != dsp.CoupleDC {
+		return 0
+	}
+	return s.offV[ch] * s.probe[ch]
 }

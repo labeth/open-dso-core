@@ -428,7 +428,7 @@ func cursorYOf(s *sv, v float64, ch int) float64 {
 		return 0.5
 	}
 	ch = s.chOf(ch)
-	y := (4 - (v+s.offV[ch]*s.probe[ch])/vd) / 8
+	y := (4 - (v+drawnOffset(s, ch))/vd) / 8
 	if s.hasInv && s.inv[ch] {
 		return 1 - y
 	}
@@ -443,7 +443,7 @@ func cursorVoltAt(s *sv, y float64, ch int) float64 {
 	if s.hasInv && s.inv[ch] {
 		y = 1 - y
 	}
-	return (4-y*8)*s.vdivTip(ch) - s.offV[ch]*s.probe[ch]
+	return (4-y*8)*s.vdivTip(ch) - drawnOffset(s, ch)
 }
 
 // cursorVoltChLocked is the channel the voltage cursors are placed on: ch,
@@ -674,7 +674,8 @@ func timeCursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) [
 	return out
 }
 
-// cursorTraceVolts reads each channel's trace at the time cursors.
+// cursorTraceVolts reads each channel's trace at the time cursors, in the volts
+// the measurement table beside them has: coupled and inverted (measureCh).
 // TRLC-LINKS: REQ-DSO-217
 func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxChans]bool) {
 	if f == nil || f.Flags.Has(sample.Envelope) || f.Codes8Len() == 0 {
@@ -687,15 +688,18 @@ func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxCh
 			continue
 		}
 		sig := framecalc.Channel(f, ch, g.valid)
-		vpc, off := codeScale(f, s, ch)
+		volts := tipVolts(sig, f, s, ch)
 		for k := range 2 {
 			i := int(math.Floor(left + s.curX[k]*float64(win)))
 			if held := f.Held(ch); i < 0 || i >= g.valid || i < len(held) && held[i] { // beyond the record or in a roll view's gap: no trace there
 				v[ch][k] = math.NaN()
 				continue
 			}
-			v[ch][k] = (float64(sig[i])-sample.Mid8)*vpc - off
-			v[ch][k] = uimodel.Resolved(v[ch][k], readGridOf(s, ch).stepV)
+			tip := volts(sig[i])
+			if s.hasInv && s.inv[ch] {
+				tip = -tip
+			}
+			v[ch][k] = uimodel.Resolved(tip, readGridOf(s, ch).stepV)
 		}
 		ok[ch] = true
 	}

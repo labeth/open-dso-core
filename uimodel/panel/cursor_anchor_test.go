@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // The cursors stay on the signal, not on the screen: a time cursor keeps its
@@ -124,5 +126,75 @@ func TestVoltCursorsFollowTheInvert(t *testing.T) {
 	}
 	if lo, hi := cursorRange(s); lo >= hi {
 		t.Errorf("the cursor's range is %g to %g V", lo, hi)
+	}
+}
+
+// The time cursors read the volts the measurement table beside them has, and a
+// voltage cursor at 0 V lies on the trace's zero, however the channel is
+// coupled, placed or inverted.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-015
+func TestCursorsReadWhatTheTableReads(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cpl  int
+		off  float64
+		inv  bool
+	}{
+		{"DC", dsp.CoupleDC, 0.5, false},
+		{"DC inverted", dsp.CoupleDC, 0.5, true},
+		{"AC", dsp.CoupleAC, 0.5, false},
+		{"AC at the centre", dsp.CoupleAC, 0, false},
+		{"AC inverted", dsp.CoupleAC, 0.5, true},
+		{"GND", dsp.CoupleGND, 0.5, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, eng, fe := newC(t)
+			eng.set(func(st *instrument.Stats) { st.TdivS, st.TrigPosFrac = 500e-6, 0.5 })
+			fe.SetOffset(0, tc.off)
+			if err := fe.SetCoupling(0, tc.cpl); err != nil {
+				t.Fatal(err)
+			}
+			c.inverter = &flips{tc.inv}
+			const n = 20000
+			codes := make([]uint8, n)
+			for i := range codes {
+				codes[i] = 100
+				if i >= n/2 {
+					codes[i] = 150
+				}
+			}
+			f := &sample.Frame{
+				WinPoints: n, TriggerAt: n / 2, SampleS: 5e-3 / n, Snapshot: sample.Settings{TdivS: 500e-6},
+				Traces: []sample.Trace{{Codes8: codes, Valid: n}, {Ch: 1, Codes8: codes, Valid: n}},
+			}
+			c.mu.Lock()
+			c.curOn, c.curType, c.curT, c.curPend = true, 0, [2]float64{-1e-3, 1e-3}, nil
+			c.mu.Unlock()
+			s := c.snap()
+			var buf []uint8
+			m := measureCh(&buf, f, s, 0)
+			low, high := m.Vmin, m.Vmax
+			if tc.inv {
+				low, high = high, low
+			}
+			v, ok := cursorTraceVolts(f, s)
+			step := readGridOf(s, 0).stepV
+			if !ok[0] || math.Abs(v[0][0]-low) > step || math.Abs(v[0][1]-high) > step {
+				t.Errorf("the cursors read %.4g and %.4g V, the table %.4g and %.4g", v[0][0], v[0][1], low, high)
+			}
+			zero := 0.5
+			if tc.cpl == dsp.CoupleDC {
+				zero -= tc.off * s.probe[0] / s.vdivTip(0) / 8
+				if tc.inv {
+					zero = 1 - zero
+				}
+			}
+			if y := cursorYOf(s, 0, 0); math.Abs(y-zero) > 1e-9 {
+				t.Errorf("a cursor at 0 V is drawn %.4g of the screen down, the trace's zero is at %.4g", y, zero)
+			}
+			if at := cursorVoltAt(s, zero, 0); math.Abs(at) > 1e-9 {
+				t.Errorf("a cursor laid on the trace's zero reads %.4g V", at)
+			}
+		})
 	}
 }
