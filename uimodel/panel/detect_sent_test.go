@@ -57,3 +57,19 @@ func TestALongSENTRecordWithBadFramesIsNamed(t *testing.T) {
 		}
 	}
 }
+
+// A USB packet that reads whole keeps its name beside two short SENT frames, unlike
+// one another, that check by chance.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func TestTwoShortFramesAreNoSENT(t *testing.T) {
+	bus, err := synth.Make(synth.Variants("usbls")[0], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waves := busWaves(bus)
+	for place, want := range map[int]string{98: "usbls", 132: "usbls"} {
+		if l, _ := sweepLookOn(waves, "usbls", sweepScopes[1], 10e-6, place); l.res.Proto != want {
+			t.Errorf("place %d: named %q (%s), want %q", place, l.res.Proto, l.res.Text, want)
+		}
+	}
+}

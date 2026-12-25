@@ -88,7 +88,7 @@ func sentDistinctFrames(spans []Span) int {
 	return len(seen)
 }
 
-// sentShortFrames is how often one short frame must be read to name a line.
+// sentShortFrames is how many short frames must be read to name a line.
 const sentShortFrames = 3
 
 // sentShort reports that the valid frames among a SENT decode's spans are
@@ -120,14 +120,19 @@ func sentShort(spans []Span) bool {
 // are all alike but for a step: pulses of one width (SDQ's bits, "7 6 7 7 6 7 7
 // 6"). A frame of another length than the usual one had more chances yet, one
 // for every length tried (sentNibbles): it is refused beside a frame that does
-// not check, or seen fewer than sentShortFrames times (an SWD clock's gaps).
+// not check, or seen fewer than sentShortFrames times (an SWD clock's gaps), and
+// so are two that differ (a USB packet's bits, each alike to the next).
 // TRLC-LINKS: REQ-DSO-018
 func sentOnLine(r Result, s *sliced) Result {
-	if !r.OK || sentDistinctFrames(r.Spans) >= 2 || len(s.edges) < 2 {
+	if !r.OK || len(s.edges) < 2 {
 		return r
 	}
-	if c := r.count("crc", kindFrameError, kindData); sentShort(r.Spans) && (c[1] > 0 || c[0] < sentShortFrames) {
-		r.OK, r.Error = false, "one short SENT frame"
+	distinct := sentDistinctFrames(r.Spans)
+	if c := r.count("crc", kindFrameError, kindData); sentShort(r.Spans) && (c[0] < sentShortFrames || distinct < 2 && c[1] > 0) {
+		r.OK, r.Error = false, "too few short SENT frames"
+		return r
+	}
+	if distinct >= 2 {
 		return r
 	}
 	// every frame the decode read counts, its CRC checking or not (a bus
