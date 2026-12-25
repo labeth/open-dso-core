@@ -4,8 +4,10 @@ package render
 
 import (
 	"bytes"
+	"math"
 	"testing"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -250,6 +252,27 @@ func TestOverlaysLieOnTheTrace(t *testing.T) {
 					t.Errorf("zoom %d, inverted %v: the %s on rows %v, the trace on %v", zoom, inv, name, got, want)
 				}
 			}
+		}
+	}
+}
+
+// An AC-coupled record's volts are about its mean: a zone and a mask on it are
+// drawn from there, as the trace is, whatever its mean code is.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-021
+func TestOverlaysOnAnACTrace(t *testing.T) {
+	p := plotArea{w: 100, h: 400, bot: 400, cpd: 25, span: 200}
+	for _, mean := range []float64{128, 168} {
+		hud := HUD{NumChans: 2, MaskTaken: sample.Trace{
+			Format: sample.Format8, CodesPerDiv: 25, Probe: 1, Scale: sample.Scale{Zero: mean, PerCode: .04},
+		}}
+		c := &hud.Ch[0]
+		c.VdivV, c.Cpl, c.Probe = 1, dsp.CoupleAC, 1
+		rows := hud.maskRows(p)
+		if got, want := rows[int(mean)+20], p.sy(148); got != want {
+			t.Errorf("mean %g: the mask 0.8 V above it at row %d, the trace at %d", mean, got, want)
+		}
+		if got := c.code(25, .8); math.Abs(got-148) > 1e-9 {
+			t.Errorf("a zone's edge at 0.8 V on code %g", got)
 		}
 	}
 }

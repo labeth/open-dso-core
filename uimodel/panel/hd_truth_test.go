@@ -4,6 +4,7 @@ package panel
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -364,6 +365,46 @@ func TestHDMaskKeepsItsVolts(t *testing.T) {
 		}
 		if (left > 0) != (x.gain != 1) {
 			t.Errorf("%s: %d columns of the band drawn as left", x.name, left)
+		}
+	}
+}
+
+// An AC-coupled record is drawn about its mean, and its mask with it: the band
+// stands on the trace however far the mean is from the converter's centre.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-403
+func TestHDMaskOnAnACChannel(t *testing.T) {
+	r := hdMaskHand(t)
+	set(t, r.c, "ch1.coupling", "AC")
+	// TRLC-LINKS: REQ-DSO-014
+	at := func(dc float64) *sample.Frame {
+		f := hdMaskTone()
+		tr := &f.Traces[0]
+		sum := 0.
+		for _, c := range tr.Codes8 {
+			sum += float64(c)
+		}
+		mean := sum / float64(len(tr.Codes8))
+		for i, c := range tr.Codes8 {
+			tr.Codes8[i] = uint8(math.Round((float64(c)-mean)/2 + sample.Mid8 + dc))
+		}
+		tr.Scale = sample.Scale{Zero: sample.Mid8 + dc, PerCode: .04}
+		return f
+	}
+	r.engineMask().SetMask(engine.MaskFromFrame(at(0), 0, r.pos(), .02, .3, 10))
+	r.test(at(0), engine.MaskBasis{})
+	want := slices.Clone(r.v.Mask.High)
+	for _, dc := range []float64{40, -30} { // the signal's DC changed: what AC takes away
+		r.test(at(dc), engine.MaskBasis{})
+		if k := r.engineMask().Counts(); k.Fail != 0 || k.Skip != 0 {
+			t.Errorf("%g codes of DC: %+v", dc, k)
+		}
+		if len(want) == 0 || len(r.v.Mask.High) != len(want) {
+			t.Fatalf("%d and %d columns", len(want), len(r.v.Mask.High))
+		}
+		for i, v := range r.v.Mask.High {
+			if math.Abs(float64(v-want[i])) > 1.01/25 {
+				t.Fatalf("%g codes of DC: column %d of the band at %g divisions, %g without", dc, i, v, want[i])
+			}
 		}
 	}
 }

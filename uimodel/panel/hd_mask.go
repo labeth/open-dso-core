@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
@@ -244,7 +245,10 @@ func (h *hdFill) maskMap(k *engine.Mask) (m hdMaskMap) {
 	}
 	ch := s.chOf(k.Ch)
 	m = hdMaskMap{k: k, ratio: 1, edge: h.g.edgeX, invert: s.hasInv && s.inv[ch], ok: true}
-	m.z, m.shift = placed(f, s, ch) // on the trace of the record it is laid on
+	m.z, m.shift = placed(f, s, ch)                        // on the trace of the record it is laid on
+	if s.cpl[ch] == dsp.CoupleAC && k.Ch < len(f.Traces) { // drawn about its mean, where its scale has its zero
+		m.shift -= (engine.MaskTaken(&f.Traces[k.Ch]).Scale.Zero - sample.Mid8) * m.z
+	}
 	pos := s.st.TrigPosFrac
 	if math.IsNaN(pos) || pos < 0 || pos > 1 {
 		pos = .5
