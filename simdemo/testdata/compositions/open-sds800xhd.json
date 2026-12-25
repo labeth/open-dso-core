@@ -73,7 +73,7 @@
       "Depth": 10000000,
       "Mode": 0,
       "Averages": 0,
-      "EresLen": 0,
+      "EresLen": 15,
       "Precision": false,
       "PrecisionRateHz": 0,
       "Trigger": {
@@ -366,7 +366,13 @@
         "bytes": null
       },
       "ZoneMode": 0,
-      "Zones": null
+      "Zones": null,
+      "Mirrored": [
+        false,
+        false,
+        false,
+        false
+      ]
     },
     "ui": {
       "tdivs": [
