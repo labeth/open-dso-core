@@ -4,7 +4,7 @@ package webserver_test
 
 import (
 	"net/http"
-	"strings"
+	"regexp"
 	"testing"
 
 	"github.com/labeth/open-dso-core/webserver"
@@ -30,7 +30,7 @@ func TestConformanceTwin(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-164
 func TestStatusCapsGen(t *testing.T) {
 	wide := serve(t, webserver.New(webtest.NewWide()).Handler(), http.MethodGet, "/api/status", "").Body.String()
-	if !strings.HasPrefix(wide, `{"api":2,"caps_gen":1,"band":"sim",`) {
+	if !regexp.MustCompile(`^\{"api":2,"run_id":[1-9]\d*,"frame_ms":40,"caps_gen":1,"band":"sim",`).MatchString(wide) {
 		t.Fatalf("status with caps: %s", wide)
 	}
 	plain := serve(t, webserver.New(webtest.NewFake(false)).Handler(), http.MethodGet, "/api/status", "").Body.String()

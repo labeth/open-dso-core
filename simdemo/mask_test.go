@@ -12,9 +12,12 @@ import (
 
 // A mask built from a signal passes that signal whatever the user looks at:
 // every view of every workspace (SPECTRUM asks for another record), another
-// skin, a moved trigger position. Changes that leave nothing to compare count
-// as skipped. The signal's edges stand at the screen's very ends, where a
-// finer record sees an edge the mask's columns did not.
+// skin, a moved trigger position, another V/div or position (the mask is a
+// shape in volts; the probe factor is not walked, for the simulated generator
+// stands at the probe tip and another factor is another signal at the input).
+// Changes that leave nothing to compare count as skipped. The signal's edges
+// stand at the screen's very ends, where a finer record sees an edge the mask's
+// columns did not.
 // TRLC-LINKS: REQ-DSO-014, REQ-DSO-139
 func TestTheMaskFailsNothingNobodyCaused(t *testing.T) {
 	s := startDemo(t)
@@ -76,16 +79,28 @@ func TestTheMaskFailsNothingNobodyCaused(t *testing.T) {
 	for _, row := range []struct {
 		id       string
 		to, back float64
-	}{{"sys.skin", 1, 0}, {"time.trig_pos", 40, 50}, {"time.trig_pos", 70, 50}, {"trig.level", 1, 1.5}, {"time.zoom", 5, 1}} {
+	}{
+		{"sys.skin", 1, 0},
+		{"time.trig_pos", 40, 50},
+		{"time.trig_pos", 70, 50},
+		{"trig.level", 1, 1.5},
+		{"time.zoom", 5, 1},
+		{"ch1.vdiv", 2, 1},
+		{"ch1.offset", 1, 0},
+		{"ch1.vdiv", .5, 1},
+	} {
 		set(row.id, row.to)
 		more(row.id, pass)
+		if cut := row.id == "ch1.vdiv" && row.to < 1; mask.Counts().Cut != cut { // 0 to 3 V at 0.5 V/div
+			t.Errorf("%s %g: part of the mask off range %v", row.id, row.to, !cut)
+		}
 		set(row.id, row.back)
 		more(row.id+" back", pass)
 	}
 	for _, row := range []struct {
 		id       string
 		to, back float64
-	}{{"trig.edge", 1, 0}, {"ch1.vdiv", 2, 1}, {"ch1.coupling", 1, 0}, {"time.tdiv", 1e-3, 500e-6}} {
+	}{{"trig.edge", 1, 0}, {"ch1.coupling", 1, 0}, {"time.tdiv", 1e-3, 500e-6}} {
 		set(row.id, row.to)
 		more(row.id, skip)
 		set(row.id, row.back)

@@ -399,7 +399,7 @@ function busEyeOn() {
   setTimeout(() => ejRender(true), 60);
 }
 // TRLC-LINKS: REQ-DSO-215
-function busEyeOff() { if (ej.armed) ejStop("eye view closed"); }
+function busEyeOff() { ej.optStop = true; if (ej.armed) ejStop("eye view closed"); }
 
 // ---- detection -------------------------------------------------------------------
 // BUS decodes the bus the scope decodes (the page follows the scope's decoder
@@ -531,7 +531,7 @@ function busSummary() {
     "IR RC-6", "DALI", "USB PD", "S/PDIF", "PS/2", "SWD", "MDIO", "Wiegand", "Quadrature", "Stepper", "PWM", "RC encode", "OOK",
     "Miller", "Morse", "DCF77", "EM4100", "EM4305", "T55xx", "SWIM", "SDQ", "PJON", "DSI", "Qi", "SD card", "PDI", "cJTAG", "Maple",
     "Caliper", "IR multi"][stScopeProto] || "";
-  if (!armed) txt = "Not armed — the trigger is " + ["Edge", "Pulse", "Slope", "Video"][(st && st.trig_type) || 0] + " on " + chanName(((st && st.trig_source) || 0) + 1) + ".";
+  if (!armed) txt = "Not armed — the trigger is " + trigTypeLabel((st && st.trig && st.trig.type) || ["edge", "pulse", "slope", "video"][(st && st.trig_type) || 0] || "edge") + " on " + chanName(((st && st.trig_source) || 0) + 1) + ".";
   else if (dcfg.proto === "off" && !stOwn && scopeProto) { cls += " is-on"; txt = "Armed on the scope: triggering on " + pat + " in its " + scopeProto + " decode (decode here to list the packets)."; }
   else if (dcfg.proto === "off") { cls += " is-warn"; txt = "Armed, but decoding is off — choose a protocol."; }
   else if (stBandInactive()) { cls += " is-warn"; txt = "Armed, but inactive on this band (envelope, roll or stream)."; }

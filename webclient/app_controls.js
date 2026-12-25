@@ -37,15 +37,18 @@ $("single").onclick = async () => {
 $("tpos").oninput = () => { $("tposv").textContent = Math.round(+$("tpos").value * 100) + " %"; send("trigpos", +$("tpos").value); };
 // TRLC-LINKS: REQ-DSO-204
 $("tposCentre").onclick = () => { $("tpos").value = 0.5; $("tpos").dispatchEvent(new Event("input")); };
+// stTake shows a setting the scope took before the next status read brings it.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-301
+function stTake(r, key, v) { if (r && r.ok && st) { st[key] = v; applyStatus(); } }
 // The strip's trigger controls are segmented choices (they fire "change").
 // TRLC-LINKS: REQ-DSO-204
-$("mode").onchange = () => { const on = $("mode").value === "1"; send("norm", on ? 1 : 0); if (st) { st.norm = on; applyStatus(); } };
+$("mode").onchange = () => { const on = $("mode").value === "1"; send("norm", on ? 1 : 0).then((r) => stTake(r, "norm", on)); };
 // TRLC-LINKS: REQ-DSO-204
-$("slope").onchange = () => { const r = $("slope").value === "1"; send("trigslope", r ? 1 : 0); if (st) { st.trig_rising = r; applyStatus(); } };
+$("slope").onchange = () => { const up = $("slope").value === "1"; send("trigslope", up ? 1 : 0).then((r) => stTake(r, "trig_rising", up)); };
 // TRLC-LINKS: REQ-DSO-204
-$("source").onchange = () => { const c = +$("source").value || 0; send("trigsource", c); if (st) { st.trig_source = c; applyStatus(); } };
+$("source").onchange = () => { const c = +$("source").value || 0; send("trigsource", c).then((r) => stTake(r, "trig_source", c)); };
 // TRLC-LINKS: REQ-DSO-204
-$("rollStream").onchange = () => { const on = $("rollStream").value === "1"; send("rollstream", on ? 1 : 0); if (st) { st.roll_stream = on; applyStatus(); } };
+$("rollStream").onchange = () => { const on = $("rollStream").value === "1"; send("rollstream", on ? 1 : 0).then((r) => stTake(r, "roll_stream", on)); };
 // TRLC-LINKS: REQ-DSO-204
 // TRLC-LINKS: REQ-DSO-204
 $("tdiv").onchange = () => { $("tdiv")._userAt = performance.now(); send("tdiv", +$("tdiv").value); };
@@ -252,7 +255,7 @@ $("lvl").oninput = () => { lvlDragging = true; $("lvlv").textContent = eng(+$("l
 $("lvl").onchange = () => { lvlDragging = false; sendTrigLevel(+$("lvl").value); };
 
 // TRLC-LINKS: REQ-DSO-204
-$("ttype").onchange = () => { send("trigtype", +$("ttype").value); if (st) st.trig_type = +$("ttype").value; updateQualRow(); };
+$("ttype").onchange = () => { send("trigtype", +$("ttype").value); if (st) { st.trig_type = +$("ttype").value; st.serial_mode = 0; } updateQualRow(); };
 let qualifierQueue = Promise.resolve(), qualifierPending = 0;
 // TRLC-LINKS: REQ-DSO-023
 function sendParams(control, extra) {
@@ -293,7 +296,11 @@ $("curTime").onclick = () => curSet("t");
 // TRLC-LINKS: REQ-DSO-204, REQ-DSO-319
 $("curVolt").onclick = () => curSet("v");
 // TRLC-LINKS: REQ-DSO-204
-$("freeze").onclick = () => { frozen = !frozen; $("freeze").classList.toggle("on", frozen); pollWake(); };
+$("freeze").onclick = () => {
+  if (frozen && dcfg.reviewIdx >= 0) reviewLive(); // a captured window was held: Watch goes on
+  else { frozen = !frozen; $("freeze").classList.toggle("on", frozen); }
+  pollWake();
+};
 
 // plotPicture is the plot as shown: the traces, and the axes' numbers and the
 // badges in its margins, which are page elements over and beside the canvas.
@@ -445,12 +452,17 @@ const expo = { froze: false, t: 0 };
 // TRLC-LINKS: REQ-DSO-314
 function expCsvPlan(f) {
   if (!f) return { why: "There is no frame yet." };
-  if (!frameLen(f)) return { why: "This frame carries no sampled data." };
+  const N = frameLen(f);
+  if (!N) return { why: "This frame carries no sampled data." };
   if (f.is_env) return { why: "This frame is a min/max envelope, not samples. Use a faster timebase or Stop, then export." };
-  const N = frameLen(f), CAP = 131072, step = N > CAP ? Math.ceil(N / CAP) : 1;
+  const CAP = 131072, step = N > CAP ? Math.ceil(N / CAP) : 1;
   const dt = f.dt_s > 0 ? f.dt_s : (f.col_span_s || 0) / N;
   return { N, step, rows: Math.ceil(N / step), dt, span: N * dt, trig: f.edge_frac >= 0 };
 }
+
+// nth is n as an ordinal: 2nd, 3rd, 11th, 21st.
+// TRLC-LINKS: REQ-DSO-314
+function nth(n) { return n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); }
 
 // expFact is one label/value line of the editor.
 // TRLC-LINKS: REQ-DSO-314
@@ -475,9 +487,9 @@ function expShow() {
     if (p.why) { ok = false; warn = true; info = "CSV is unavailable: " + p.why; facts = expFact("Source", "Frame arrays"); }
     else {
       facts = expFact("Source", "Frame arrays") + expFact("Time span", eng(p.span, "s")) + expFact("Rows", p.rows.toLocaleString("en").replace(/,/g, " ")) +
-        expFact("Stride", p.step > 1 ? p.step + " · every " + p.step + "th sample" : "1 · every sample") +
+        expFact("Stride", p.step > 1 ? p.step + " · every " + nth(p.step) + " sample" : "1 · every sample") +
         expFact("Interval", eng(p.dt * p.step, "s")) + expFact("Time origin", p.trig ? "Trigger at 0 s" : "First sample");
-      if (p.step > 1) { warn = true; info = "Large record: " + p.N.toLocaleString("en") + " points. Every " + p.step + "th sample is written; the file header says so."; }
+      if (p.step > 1) { warn = true; info = "Large record: " + p.N.toLocaleString("en") + " points. Every " + nth(p.step) + " sample is written; the file header says so."; }
       else if (zoomed) info = "The " + eng((view.win.b - view.win.a) * f.col_span_s, "s") + " view is part of this frame. CSV includes samples outside the view.";
       else info = "Calibrated volts at the probe tip, one column per channel, at the frame's actual sample interval.";
     }
@@ -503,7 +515,7 @@ function expDownload() {
     const p = expCsvPlan(f);
     if (p.why) { toast("CSV is unavailable: " + p.why, "warn"); return; }
     $("eCSV").click();
-    toast("CSV of " + (frozen ? "held " : "") + "frame " + f.seq + ": " + p.rows + " rows over " + eng(p.span, "s") + (p.step > 1 ? ", every " + p.step + "th sample" : ""));
+    toast("CSV of " + (frozen ? "held " : "") + "frame " + f.seq + ": " + p.rows + " rows over " + eng(p.span, "s") + (p.step > 1 ? ", every " + nth(p.step) + " sample" : ""));
   } else {
     $("ePNG").click();
     toast("PNG of " + (frozen ? "held " : "") + "frame " + f.seq + " as shown");

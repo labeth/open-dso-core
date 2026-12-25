@@ -289,7 +289,8 @@ func (m *Model) SetTrigType(t int) {
 	_ = m.SetTrigTypeOf(TrigType(t))
 }
 
-// SetTrigTypeOf picks trigger type t, or returns why it cannot run.
+// SetTrigTypeOf picks trigger type t, or returns why it cannot run. An armed
+// serial trigger decides in place of the type, so the pick turns it off.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (m *Model) SetTrigTypeOf(t TrigType) error {
 	if t < 0 || t >= NumTrigTypes {
@@ -298,6 +299,7 @@ func (m *Model) SetTrigTypeOf(t TrigType) error {
 	return m.Change(func(s *State) error {
 		from := s.Trigger.Type
 		s.ChooseTrigType(t)
+		s.SerialMode = 0
 		if from != t {
 			for _, fn := range m.typed {
 				fn(s, from)

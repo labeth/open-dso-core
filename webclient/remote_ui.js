@@ -124,6 +124,7 @@
   // lands: the long press may have re-drawn what was under the finger.
   let swallow = 0;
   doc.addEventListener("pointerup", () => { if (swallow === Infinity) swallow = performance.now() + 500; }, true);
+  doc.addEventListener("pointercancel", () => { if (swallow === Infinity) swallow = 0; }, true); // taken for a scroll: no click comes
   doc.addEventListener("click", (e) => {
     if (performance.now() < swallow) { e.preventDefault(); e.stopPropagation(); swallow = 0; }
   }, true);
@@ -183,12 +184,17 @@
 
   // repeat makes a button step once on a tap and keep stepping while held:
   // the first repeat after 450 ms, then every 110 ms, each with a detent tick.
-  // fn(held) runs per step.
+  // fn(held) runs per step, done when a hold ends.
   // TRLC-LINKS: REQ-DSO-220
-  function repeat(b, fn) {
+  function repeat(b, fn, done) {
     let timer = 0, reps = 0;
     // TRLC-LINKS: REQ-DSO-220
-    const stop = () => { if (timer) { clearTimeout(timer); timer = 0; } b.classList.remove("down"); };
+    const stop = () => {
+      const held = timer && reps;
+      if (timer) { clearTimeout(timer); timer = 0; }
+      b.classList.remove("down");
+      if (held && done) done();
+    };
     b.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       reps = 0;

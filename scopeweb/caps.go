@@ -121,6 +121,9 @@ func (s *Scope) capsDoc() wire.Caps {
 	}
 	c.UI.Drawers = s.cfg.Drawers != nil
 	c.Limits = wire.CapsLimits{FrameCols: [2]int{64, 4096}, LiveClients: p.Limits.WebClients, RecordMax: p.Limits.RecordMax}
+	if p.Limits.RecordMax == 0 {
+		c.Timebase.Depths = recordDepths(p.MaxDepth)
+	}
 	if c.Limits.LiveClients == 0 {
 		c.Limits.LiveClients = 1
 	}
@@ -359,4 +362,15 @@ func fastestRate(rs []hal.Rate) float64 {
 // TRLC-LINKS: REQ-DSO-164
 func pixelFormat(f hal.PixelFormat) string {
 	return [...]string{"", "RGB565", "XRGB8888", "ARGB8888"}[min(max(int(f), 0), 3)]
+}
+
+// recordDepths are the depths to choose on a scope that plans its records:
+// the decades up to its deepest, and that.
+// TRLC-LINKS: REQ-DSO-164
+func recordDepths(deepest int) []int {
+	var out []int
+	for n := 10_000; n < deepest; n *= 10 {
+		out = append(out, n)
+	}
+	return append(out, deepest)
 }

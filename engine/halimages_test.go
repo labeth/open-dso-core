@@ -159,7 +159,7 @@ func TestHALZonesLoadTheirImage(t *testing.T) {
 	c := startLoop(b, inst)
 	defer c.stop()
 	c.waitFor(t, 1)
-	inst.SetZones([]instrument.Zone{{DtLoS: -1e-6, DtHiS: 1e-6, CodeLo: 103, CodeHi: 153}})
+	inst.SetZones([]instrument.Zone{{DtLoS: -1e-6, DtHiS: 1e-6, VLo: -1, VHi: 1}})
 	inst.SetZoneMode(instrument.ZoneTrigger)
 	waitUntil(t, "the zones on the qualifier image", func() bool { return inst.Snapshot().ZoneBackend == "hardware" })
 	if got := b.im.loaded(); !slices.Equal(got, []string{"qualify"}) {
@@ -248,7 +248,7 @@ func TestHALImageLoadFailsOnce(t *testing.T) {
 	b.im.fail = "qualify"
 	inst := instrument.New(instrument.State{
 		Channels: []hal.Channel{{On: true, VoltsDiv: 1}, {VoltsDiv: 1}}, TimeDivS: 1e-6, Running: true, Sweep: hal.Auto,
-		ZoneMode: instrument.ZoneTrigger, Zones: []instrument.Zone{{DtHiS: 1e-6, CodeLo: 100, CodeHi: 150}},
+		ZoneMode: instrument.ZoneTrigger, Zones: []instrument.Zone{{DtHiS: 1e-6, VLo: -1, VHi: 1}},
 	}, nil)
 	c := startLoop(b, inst)
 	defer c.stop()

@@ -5,12 +5,12 @@ package scopeweb
 import (
 	"errors"
 	"fmt"
-	"math"
 	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/webserver"
 	"github.com/labeth/open-dso-core/webserver/wire"
@@ -38,6 +38,7 @@ type Parts struct {
 // Zones is the engine's zone trigger.
 type Zones interface {
 	SetZones(z []engine.Zone)
+	Zones() []engine.Zone
 }
 
 // SerialTrigger is the engine's protocol trigger.
@@ -125,52 +126,53 @@ func (s *Scope) Triggers() (webserver.Triggers, bool) {
 // triggers is the engine's triggers as the web takes them.
 type triggers struct{ s *Scope }
 
-// SetZones installs the zone rectangles.
+// shownZone is zone levels lo and hi of channel ch as the screen shows them, for
+// those of the record, and back: an inverted channel's are turned over.
 // TRLC-LINKS: REQ-DSO-162
-func (t triggers) SetZones(zs []wire.Zone) {
+func (t triggers) shownZone(ch int, lo, hi float64) (float64, float64) {
+	inv := t.s.scales().Inverted()
+	shown := instrument.Mirror{inv[0], inv[1]}
+	lo, hi = shown.Shown(ch, lo), shown.Shown(ch, hi)
+	return min(lo, hi), max(lo, hi)
+}
+
+// SetZones installs the zone rectangles, in the volts the screen shows. The zone qualifier compares C1 and
+// C2, so a zone on another channel is refused.
+// TRLC-LINKS: REQ-DSO-162
+func (t triggers) SetZones(zs []wire.Zone) (int, error) {
 	z := t.s.cfg.Parts.Zones
 	if z == nil {
-		return
+		return 0, errors.New("no zone trigger")
 	}
 	out := make([]engine.Zone, 0, len(zs))
 	for _, v := range zs {
-		out = append(out, engine.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, CodeLo: v.CodeLo, CodeHi: v.CodeHi, Avoid: v.Avoid, Ch: v.Ch})
+		if v.Ch < 0 || v.Ch > 1 {
+			return 0, fmt.Errorf("channel C%d: the zone trigger takes C1 and C2", v.Ch+1)
+		}
+		k := 1.0 // drawn behind another probe factor: the volts of now
+		if v.Probe > 0 {
+			k = probeFactor(t.s.scales().Probe(v.Ch)) / v.Probe
+		}
+		lo, hi := t.shownZone(v.Ch, v.VLo*k, v.VHi*k)
+		out = append(out, engine.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: lo, VHi: hi, Avoid: v.Avoid, Ch: v.Ch})
 	}
 	z.SetZones(out)
-}
-
-// SetZonesV installs zones given in volts at the probe tip, as the screen shows
-// them: each becomes
-// display codes at the channel's scale now. The zone qualifier compares
-// display codes of C1 and C2, so a zone on another channel is refused.
-// TRLC-LINKS: REQ-DSO-162
-func (t triggers) SetZonesV(zs []wire.ZoneV) (int, error) {
-	if t.s.cfg.Parts.Zones == nil {
-		return 0, errors.New("no zone trigger")
-	}
-	sc := t.s.scales()
-	off, vpc := sc.Scales()
-	inv := sc.Inverted()
-	shown := instrument.Mirror{inv[0], inv[1]}
-	out := make([]wire.Zone, 0, len(zs))
-	for _, z := range zs {
-		if z.Ch < 0 || z.Ch > 1 {
-			return 0, fmt.Errorf("channel C%d: the zone trigger takes C1 and C2", z.Ch+1)
-		}
-		lo, hi := zoneCode(shown.Shown(z.Ch, z.VLo), off[z.Ch], vpc[z.Ch]), zoneCode(shown.Shown(z.Ch, z.VHi), off[z.Ch], vpc[z.Ch])
-		out = append(out, wire.Zone{DtLoS: z.DtLoS, DtHiS: z.DtHiS, CodeLo: min(lo, hi), CodeHi: max(lo, hi), Avoid: z.Avoid, Ch: z.Ch})
-	}
-	t.SetZones(out)
 	return len(out), nil
 }
 
-// zoneCode is volts v at the tip as a display code about 128, clamped.
+// Zones is the zones installed, by this page or another.
 // TRLC-LINKS: REQ-DSO-162
-func zoneCode(v, off, vpc float64) int {
-	if !(vpc > 0) {
-		return 128
+func (t triggers) Zones() []wire.Zone {
+	z := t.s.cfg.Parts.Zones
+	if z == nil {
+		return nil
 	}
-	return clampI(int(math.Round(128+(v+off)/vpc)), 0, 255)
+	var out []wire.Zone
+	for _, v := range z.Zones() {
+		lo, hi := t.shownZone(v.Ch, v.VLo, v.VHi)
+		out = append(out, wire.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: lo, VHi: hi, Avoid: v.Avoid, Ch: v.Ch, Probe: probeFactor(t.s.scales().Probe(v.Ch))})
+	}
+	return out
 }
 
 // SerialConfig is the protocol trigger as armed (on the display, a phone
@@ -310,6 +312,12 @@ func (m masks) SetMask(mk wire.Mask) {
 	if p := mk.PosFrac; p != nil && *p >= 0 && *p <= 1 {
 		em.PosFrac, em.PosOK = *p, true
 	}
+	if mk.Vpc > 0 {
+		em.Taken = sample.Trace{
+			Ch: mk.Ch, Format: sample.Format8, CodesPerDiv: codesPerDiv2, Probe: mk.Probe,
+			Scale: sample.Scale{Zero: sample.Mid8, PerCode: mk.Vpc, OffsetV: mk.Off},
+		}
+	}
 	m.s.cfg.Parts.Masks.SetMask(em)
 }
 
@@ -329,15 +337,13 @@ func (m masks) MaskFails() []wire.MaskFail {
 	for i, f := range ring {
 		out[i] = wire.MaskFail{
 			C1: f.C1, C2: f.C2, Valid: f.Valid, Seq: f.Seq, EdgeX: f.EdgeX, SampleS: f.SampleS, WinCols: f.WinCols,
-			AtNs: f.AtNs, FailCol: f.FailCol, FailCode: f.FailCode, FailSample: f.FailSample,
+			AtNs: f.AtNs, FailCol: f.FailCol, FailCode: f.FailCode, FailSample: f.FailSample, Zoom: f.Zoom, Ch: f.Ch,
 		}
+		off, vpc := m.s.scales().Scales()
+		out[i].Off, out[i].Vpc = m.s.taken(&sample.Frame{Traces: f.Taken[:]}, off, vpc)
 	}
 	return out
 }
-
-// VertScales are the channels' offset volts and volts a code now.
-// TRLC-LINKS: REQ-DSO-164
-func (m masks) VertScales() (off, vpc [2]float64) { return m.s.scales().Scales() }
 
 // Bode is the engine's frequency-response curve.
 // TRLC-LINKS: REQ-DSO-162

@@ -268,10 +268,14 @@ func TestTwoChannelScope(t *testing.T) {
 func TestProbeFactorOnTheWire(t *testing.T) {
 	r := newRig(t, halfake.Config{Channels: 4, Format: format12})
 	r.set(t, `{"control":"vdiv","ch":1,"value":1}`)
+	r.m.SetZones([]engine.Zone{{VLo: -.5, VHi: 1}, {Ch: 1, VLo: -.5, VHi: 1}})
 	r.set(t, `{"control":"probe","ch":1,"value":10}`)
 	st := r.json(t, http.MethodGet, "/api/status", "")
 	if st["vdiv2"] != 1.0 || st["probe2"] != 10.0 || r.m.State().Channels[1].VoltsDiv != 10 {
 		t.Fatalf("10x: status %v V/div at %vx, instrument %g V/div", st["vdiv2"], st["probe2"], r.m.State().Channels[1].VoltsDiv)
+	}
+	if z := r.m.Zones(); z[0].VLo != -.5 || z[0].VHi != 1 || z[1].VLo != -5 || z[1].VHi != 10 {
+		t.Fatalf("a zone of 1 V behind 10x is one of 10 V, on its channel only: %+v", z)
 	}
 	if out := r.set(t, `{"control":"vdiv","ch":1,"value":0.5}`); out["applied"] != 0.5 || r.m.State().Channels[1].VoltsDiv != 5 {
 		t.Fatalf("0.5 V range at 10x: %v, instrument %g V/div", out, r.m.State().Channels[1].VoltsDiv)
@@ -341,7 +345,7 @@ func TestSetups(t *testing.T) {
 	out := r.json(t, http.MethodGet, "/api/setup", "")
 	slots, _ := out["slots"].([]any)
 	s3, _ := slots[2].(map[string]any)
-	if s3["used"] != true || !strings.Contains(jsonNum(s3["summary"]), "C3 0.2V") {
+	if s3["used"] != true || !strings.Contains(jsonNum(s3["summary"]), "C3 200 mV") {
 		t.Fatalf("slots: %v", out)
 	}
 	if out := r.json(t, http.MethodPost, "/api/setup", `{"op":"recall","slot":4}`); out["ok"] != false {
@@ -396,25 +400,54 @@ type zoneRecorder struct{ got []engine.Zone }
 
 func (z *zoneRecorder) SetZones(zs []engine.Zone) { z.got = zs }
 
-// Zones in volts become display codes at the channel's scale; a zone on a
-// channel the zone qualifier does not compare is refused with why;
-// zones in display codes are taken as they are.
+// TRLC-LINKS: REQ-DSO-162
+func (z *zoneRecorder) Zones() []engine.Zone { return z.got }
+
+// Zones are volts; a zone on a channel the zone qualifier does not compare is
+// refused with why, and so is one without its levels.
 // TRLC-LINKS: REQ-DSO-162
 func TestZonesVolts(t *testing.T) {
 	r := newRig(t, halfake.Config{})
 	zr := &zoneRecorder{}
 	r.web = scopeweb.New(scopeweb.Config{Frames: r.fo, Scales: fixedScales{}, Parts: scopeweb.Parts{Zones: zr}})
 	out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":-1e-6,"dt_hi_s":1e-6,"v_lo":-0.5,"v_hi":1,"ch":1}]`)
-	if out["ok"] != true || len(zr.got) != 1 || zr.got[0].CodeLo != 120 || zr.got[0].CodeHi != 150 || zr.got[0].Ch != 1 {
+	if out["ok"] != true || len(zr.got) != 1 || zr.got[0].VLo != -.5 || zr.got[0].VHi != 1 || zr.got[0].Ch != 1 {
 		t.Fatalf("%v %+v", out, zr.got)
+	}
+	// drawn behind a 10x probe that is off again: the volts of now
+	r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":-1e-6,"dt_hi_s":1e-6,"v_lo":-5,"v_hi":10,"ch":1,"probe":10}]`)
+	if len(zr.got) != 1 || zr.got[0].VLo != -.5 || zr.got[0].VHi != 1 {
+		t.Fatalf("behind another probe factor: %+v", zr.got)
 	}
 	if out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"v_lo":0,"v_hi":1,"ch":2}]`); out["ok"] != false || out["err"] == "" {
 		t.Fatalf("a zone on C3: %v", out)
 	}
-	if out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"code_lo":10,"code_hi":20,"ch":3}]`); out["ok"] != true || zr.got[0].Ch != 1 {
-		t.Fatalf("a zone in codes: %v %+v", out, zr.got)
+	if out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"v_lo":10}]`); out["ok"] != false || len(zr.got) != 1 {
+		t.Fatalf("a zone without its levels: %v %+v", out, zr.got)
 	}
 }
+
+// A zone on a channel drawn upside down is in the volts the screen shows, to
+// and from the page; the test gets the record's.
+// TRLC-LINKS: REQ-DSO-162
+func TestZonesOfAnInvertedChannel(t *testing.T) {
+	r := newRig(t, halfake.Config{})
+	zr := &zoneRecorder{}
+	r.web = scopeweb.New(scopeweb.Config{Frames: r.fo, Scales: turnedScales{}, Parts: scopeweb.Parts{Zones: zr}})
+	r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":-1e-6,"dt_hi_s":1e-6,"v_lo":-0.5,"v_hi":1,"ch":1},{"dt_lo_s":-1e-6,"dt_hi_s":1e-6,"v_lo":-0.5,"v_hi":1}]`)
+	if len(zr.got) != 2 || zr.got[0].VLo != -1 || zr.got[0].VHi != .5 || zr.got[1].VLo != -.5 || zr.got[1].VHi != 1 {
+		t.Fatalf("installed %+v", zr.got)
+	}
+	out := r.json(t, http.MethodGet, "/api/zones", "")
+	if zs, _ := out["zones"].([]any); len(zs) != 2 || zs[0].(map[string]any)["v_lo"] != -.5 || zs[0].(map[string]any)["v_hi"] != 1.0 {
+		t.Fatalf("read back %v", out)
+	}
+}
+
+// turnedScales are fixedScales with C2 drawn upside down.
+type turnedScales struct{ fixedScales }
+
+func (turnedScales) Inverted() [2]bool { return [2]bool{false, true} }
 
 // fixedScales are 0.05 V a code with a 0.1 V offset on both channels.
 type fixedScales struct{}

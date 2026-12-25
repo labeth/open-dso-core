@@ -54,7 +54,7 @@
 * { box-sizing: border-box; }
 html { height: 100%; overflow: auto; background: var(--bg); }
 body {
-  margin: 0; height: 100%; min-height: 600px; min-width: 1320px; background: var(--bg); color: var(--fg);
+  margin: 0; height: 100%; min-height: 600px; min-width: 1180px; background: var(--bg); color: var(--fg);
   font: 13px/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums;
   display: flex; flex-direction: column; overflow: hidden; white-space: nowrap;
 }
@@ -605,6 +605,20 @@ table.ejt td.bnd { color: var(--pend); }
   #strip .btn, #strip .seg > button { padding: 0 5px; }
   #strip button.stb { width: 22px; }
   #run { min-width: 52px; }
+}
+/* a laptop's 1280: tabs without their keys, and a plot
+   toolbar that takes a second row before a tool falls off its end */
+@media (max-width: 1319px) {
+  button.wstab kbd { display: none; }
+  .bar { flex: 0 0 auto; flex-wrap: wrap; height: auto; min-height: var(--bar-h); gap: 4px 5px; padding-block: 3px; }
+}
+@media (max-width: 1239px) { :root { --insp-w: 296px; } }
+/* a phone or a small tablet: the phone remote is offered over the page */
+#narrowNote { display: none; }
+@media (max-width: 1000px) {
+  #narrowNote { display: flex; position: fixed; z-index: 60; left: 0; right: 0; top: 0; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 14px; white-space: normal; font-size: 15px; background: var(--head); border-bottom: 2px solid var(--accent); }
+  #narrowNote > .btn { flex: 0 0 auto; height: 44px; padding: 0 16px; font-size: 15px; }
 }
 @media (max-height: 900px) {
   :root { --ph-h: 27px; --mast-h: 48px; }

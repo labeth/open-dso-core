@@ -26,7 +26,7 @@ if (typeof ResizeObserver === "function") {
 }
 // Claim single-active-client control, THEN start polling (opening a second
 // browser supersedes us — we show a "refresh to reclaim" overlay and stop).
-fetch("/api/claim").then(r => r.json()).then(j => { myEpoch = j.epoch || 0; }).catch(() => {})
+fetch("/api/claim", { method: "POST" }).then(r => r.json()).then(j => { myEpoch = j.epoch || 0; }).catch(() => {})
   .finally(() => {
     pollFrameBin();   // the only frame transport (binframe.js is an embedded asset)
     pollStatus();

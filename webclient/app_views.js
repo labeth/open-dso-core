@@ -13,7 +13,10 @@ function fmtTdiv(s) {
 }
 
 // TRLC-LINKS: REQ-DSO-125
-function fmtVdiv(v) { return v >= 1 ? v + " V" : Math.round(v * 1e3) + " mV"; }
+function fmtVdiv(v) {
+  const [k, u] = [[1e3, "kV"], [1, "V"], [1e-3, "mV"], [0, "µV"]].find(([x]) => v >= x * 0.9995);
+  return +(v / (k || 1e-6)).toPrecision(3) + " " + u;
+}
 
 // TRLC-LINKS: REQ-DSO-125
 function hexA(hex, a) {

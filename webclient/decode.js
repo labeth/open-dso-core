@@ -18,7 +18,7 @@ const KINDS = ["start", "stop", "addr", "rw", "ack", "nak", "data", "frame-error
 // TRLC-LINKS: REQ-DSO-023
 function frameLen(f) {
   if (!f) return 0;
-  for (const k of ["c1", "c2", "c3", "c4"]) if (f[k]) return f[k].length;
+  for (const k of ["c1", "c2", "c3", "c4"]) if (f[k] && f[k].length) return f[k].length;
   return 0;
 }
 

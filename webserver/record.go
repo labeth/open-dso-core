@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/webserver/wire"
@@ -14,6 +15,10 @@ import (
 
 // recordWaitMax bounds /api/record.bin's wait for a record.
 const recordWaitMax = 10 * time.Second
+
+// recordKeep is the largest record sent while the next is taken: longer ones
+// are held in memory one at a time.
+const recordKeep = 2 << 20
 
 // RecordNever is the refusal no retry changes: this acquisition serves no
 // sampled records (the page's Live audio stops on it).
@@ -39,7 +44,9 @@ func (s *Server) hRecord(w http.ResponseWriter, r *http.Request) {
 		recordRefused(w, "another record is being taken: one at a time")
 		return
 	}
-	defer s.recordBusy.Store(false)
+	var free sync.Once
+	release := func() { free.Do(func() { s.recordBusy.Store(false) }) }
+	defer release()
 	wait := 4 * time.Second
 	if ms, err := strconv.Atoi(r.URL.Query().Get("wait_ms")); err == nil && ms > 0 {
 		wait = min(time.Duration(ms)*time.Millisecond, recordWaitMax)
@@ -70,6 +77,9 @@ func (s *Server) hRecord(w http.ResponseWriter, r *http.Request) {
 	head := wire.RecordHead(hdr)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
+	if rec.Release == nil && len(codes)*hdr.N <= recordKeep {
+		release() // on its way it holds up no other; one in the scope's own memory does
+	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(head)+len(codes)*hdr.N))
 	// a piece at a time from the scope's own memory: a program that stops
 	// reading holds it no longer than one piece's time

@@ -28,22 +28,17 @@ type RecordChan struct {
 	Vpc, Off float64
 }
 
-// Zone is one zone-trigger rectangle: seconds from the trigger edge by
-// display codes (0..255) on a channel.
+// Zone is one zone-trigger rectangle: seconds from the trigger edge by volts
+// at the probe tip on a channel, as the screen shows them.
 type Zone struct {
-	DtLoS, DtHiS   float64
-	CodeLo, CodeHi int
-	Avoid          bool // the frame must not enter the zone
-	Ch             int
-}
-
-// ZoneV is a zone in volts: seconds from the trigger edge by volts
-// at the probe tip on a channel.
-type ZoneV struct {
-	DtLoS, DtHiS float64
-	VLo, VHi     float64
-	Avoid        bool
-	Ch           int
+	DtLoS float64 `json:"dt_lo_s"`
+	DtHiS float64 `json:"dt_hi_s"`
+	VLo   float64 `json:"v_lo"`
+	VHi   float64 `json:"v_hi"`
+	Avoid bool    `json:"avoid"`
+	Ch    int     `json:"ch"`
+	// Probe is the probe factor the volts are behind; 0: the one of now.
+	Probe float64 `json:"probe"`
 }
 
 // Mask is an envelope mask: a frame fails where a sample of display column
@@ -57,6 +52,9 @@ type Mask struct {
 	SampleS    float64
 	PeakDetect bool
 	PosFrac    *float64 // the trigger's place across the window at build time; nil: where it is now
+	// Vpc, Off and Probe are how the codes were taken: volts at the probe tip =
+	// (code - 128)*Vpc - Off behind Probe. Vpc 0: as the first capture compared.
+	Vpc, Off, Probe float64
 }
 
 // MaskFail is one captured failing frame: its codes, the first violation
@@ -72,6 +70,9 @@ type MaskFail struct {
 	FailCol    int
 	FailCode   int
 	FailSample int
+	Ch         int        // the channel tested, 0-based
+	Vpc, Off   [2]float64 // the scale it was taken with
+	Zoom       [2]float64 // and the display zoom of its V/div step; 0: not known
 }
 
 // BodePoint is one point of the frequency-response curve.

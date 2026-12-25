@@ -334,9 +334,28 @@ function knobWheel(el, step) {
     const d = ev.deltaY || ev.deltaX;
     if (!d) return;
     ev.preventDefault();
-    step(d < 0 ? -1 : 1);
+    stepWheel(el, ev, step);
   }, { passive: false });
 }
+
+// wheelSteps is how many steps a wheel event turns el, negative up: one for a
+// wheel's notch; a trackpad's or a pinch's many small moves add up to one a
+// WHEEL_PX, begun again after a rest or the other way.
+const WHEEL_PX = 80;
+// TRLC-LINKS: REQ-DSO-219
+function wheelSteps(el, ev) {
+  const d = (ev.deltaY || ev.deltaX) * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1), w = el._wheel || (el._wheel = { at: 0, sum: 0 });
+  if (ev.timeStamp - w.at > 300 || d * w.sum < 0) w.sum = 0;
+  w.at = ev.timeStamp;
+  if (Math.abs(d) >= WHEEL_PX) { w.sum = 0; return Math.sign(d); }
+  w.sum += d;
+  const n = Math.trunc(w.sum / WHEEL_PX);
+  w.sum -= n * WHEEL_PX;
+  return n;
+}
+// stepWheel turns el by a wheel event with step, a detent at a time.
+// TRLC-LINKS: REQ-DSO-219
+function stepWheel(el, ev, step) { const n = wheelSteps(el, ev); for (let i = 0; i < Math.abs(n); i++) step(Math.sign(n)); }
 
 // stepAfterAutoset ends an Autoset of this page for a step turned while it
 // runs, as a knob of the scope does: the step goes from the value that is back,

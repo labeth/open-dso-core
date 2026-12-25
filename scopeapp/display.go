@@ -601,6 +601,21 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 		case proof = <-d.proofs: // at this pass's end, or the next one's that is no busy screen's
 		default:
 		}
+		// the governor looks whatever the screen does: a pace set before AUTO or
+		// a still picture comes off with its cause
+		if now := time.Now(); now.Sub(govAt) >= govEvery {
+			dt := now.Sub(govAt)
+			rate := float64(pictures-govPictures) / dt.Seconds()
+			if govAt.IsZero() {
+				rate = 0
+			}
+			govAt, govPictures = now, pictures
+			gov.step(env.Controls.Snapshot(), rate, busy(), mode == panel.ScreenOn && !wasBusy)
+			e.SetDisplayPace(gov.pace)
+			if ws := d.web.Load(); ws != nil {
+				ws.SetFramePace(gov.page, gov.busy)
+			}
+		}
 		switch {
 		case wasBusy:
 			time.Sleep(displayIdleWait) // busy mode: only its own few draws a second
@@ -615,18 +630,6 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			// never faster than the panel refreshes (polled: one long sleep
 			// overshoots on a slow kernel's timer)
 			now := time.Now()
-			if dt := now.Sub(govAt); dt >= govEvery {
-				rate := float64(pictures-govPictures) / dt.Seconds()
-				if govAt.IsZero() {
-					rate = 0
-				}
-				govAt, govPictures = now, pictures
-				gov.step(env.Controls.Snapshot(), rate, busy(), mode == panel.ScreenOn && !wasBusy)
-				e.SetDisplayPace(gov.pace)
-				if ws := d.web.Load(); ws != nil {
-					ws.SetFramePace(gov.page, gov.busy)
-				}
-			}
 			if mode == panel.ScreenOn && now.Before(renderDue) {
 				continue
 			}

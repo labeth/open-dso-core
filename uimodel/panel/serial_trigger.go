@@ -65,7 +65,8 @@ type typeLister interface {
 var fixedTypeOpts = []opt{{0, "Edge"}, {1, "Pulse"}, {2, "Slope"}, {3, "Video"}, {4, "Serial"}}
 
 // trigTypeOpts are the Type row's options: the types the board runs on a
-// scope that lists them, else the fixed five.
+// scope that lists them (and Serial while a bus trigger is armed there), else
+// the fixed five.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-011
 func trigTypeOpts(s *sv) []opt {
 	tl, ok := s.hw.(typeLister)
@@ -77,6 +78,9 @@ func trigTypeOpts(s *sv) []opt {
 		if a.OK {
 			out = append(out, opt{halTypeBase + int(a.Type), typeLabel(a.Type)})
 		}
+	}
+	if s.st.SerialMode != 0 {
+		out = append(out, opt{trigSerial, "Serial"})
 	}
 	return out
 }
@@ -99,7 +103,7 @@ func typeLabel(t instrument.TrigType) string {
 // trigTypeRow is the Type row's value.
 // TRLC-LINKS: REQ-DSO-212
 func trigTypeRow(s *sv) int {
-	if _, ok := s.hw.(typeLister); ok {
+	if _, ok := s.hw.(typeLister); ok && s.st.SerialMode == 0 {
 		return halTypeBase + s.st.TrigType
 	}
 	return trigTypeIndex(&s.st)

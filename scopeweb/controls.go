@@ -200,6 +200,7 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 			ch.VoltsDiv *= k
 			ch.OffsetV *= k
 			ch.Probe = v
+			st.ScaleZones(req.Ch, k)
 			// the level too, when the trigger watches this channel. Only a probe
 			// picked here moves it: a restored setup carries its own level.
 			if src := st.Trigger.Source(); k != 1 && src.Kind == hal.Analog && src.Index == req.Ch {

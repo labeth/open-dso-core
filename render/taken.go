@@ -3,6 +3,8 @@
 package render
 
 import (
+	"math"
+
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
@@ -123,3 +125,53 @@ func (c *Channel) small(cpd float64) lens {
 // of is where code v lies.
 // TRLC-LINKS: REQ-DSO-021
 func (l lens) of(v float64) float64 { return sample.Mid8 + (v-sample.Mid8)*l.z + l.up }
+
+// code is the converter's code that reads v volts at the probe tip in the
+// record shown.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
+func (c *Channel) code(cpd, v float64) float64 {
+	vpc, off := c.scale(cpd)
+	if !(vpc > 0) {
+		return sample.Mid8
+	}
+	return sample.Mid8 + (v+off)/vpc
+}
+
+// zonesCut reports a zone that reaches past the range of its channel now.
+// TRLC-LINKS: REQ-DSO-014
+func (hud *HUD) zonesCut() bool {
+	for _, z := range hud.Zones {
+		if z.Ch < 0 || z.Ch >= MaxChans {
+			continue
+		}
+		c := &hud.Ch[z.Ch]
+		if a, b := c.code(defaultCodesPerDiv, z.VLo), c.code(defaultCodesPerDiv, z.VHi); min(a, b) < -.5 || max(a, b) > 255.5 {
+			return true
+		}
+	}
+	return false
+}
+
+// maskRows is the row of each code of the mask's: at its volts on the record
+// shown, on its channel's trace.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
+func (hud *HUD) maskRows(p plotArea) (rows [256]int) {
+	ch := min(max(hud.MaskTaken.Ch, 0), MaxChans-1)
+	c := &hud.Ch[ch]
+	var ladder []hal.Step
+	if hud.Ladder != nil {
+		ladder = hud.Ladder(ch)
+	}
+	off, vpc, ok := hal.TakenScale(&hud.MaskTaken, p.cpd, ladder, max(c.Probe, 1))
+	if now, nowOff := c.scale(p.cpd); ok && math.Abs(vpc-now) <= .005*now && math.Abs(off-nowOff) <= .5*now {
+		ok = false // alike: code for code
+	}
+	for i := range rows {
+		v := float64(i)
+		if ok && i > 0 && i < 255 { // the ends test nothing
+			v = c.code(p.cpd, (v-sample.Mid8)*vpc-off)
+		}
+		rows[i] = p.sy(c.shown(p.cpd, v))
+	}
+	return rows
+}

@@ -138,6 +138,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	win, got := 0, 0
 	var sampleS, tdivS, cpd float64
 	var peak, clipped bool
+	var taken sample.Trace
 	var lastSeq, set uint64 // set: the settings the frames are captured with
 	c.mu.Lock()
 	shown := c.ui.touch
@@ -176,7 +177,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 				// Start a new envelope when acquisition geometry changes.
 				got, set = 0, f.CaptureGen
 				sampleS, tdivS, peak = f.SampleS, f.Snapshot.TdivS, f.Content == sample.PeakPairs
-				cpd = traceCodesPerDiv(f, ch)
+				cpd, taken = traceCodesPerDiv(f, ch), engine.MaskTaken(&f.Traces[ch])
 				win = w
 				lo = make([]uint8, win)
 				hi = make([]uint8, win)
@@ -191,7 +192,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 			got++
 			if shown {
 				c.maskGrown.Store(&maskGrowing{got: got, of: n, mask: &engine.Mask{
-					Lo: slices.Clone(lo), Hi: slices.Clone(hi), WinCols: win, Ch: ch, TdivS: tdivS, SampleS: sampleS, PosFrac: posFrac, PosOK: true,
+					Lo: slices.Clone(lo), Hi: slices.Clone(hi), WinCols: win, Ch: ch, TdivS: tdivS, SampleS: sampleS, PosFrac: posFrac, PosOK: true, Taken: taken,
 				}})
 			}
 			if got%8 == 0 {
@@ -230,7 +231,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 		return
 	}
 	m.FrameIdent, m.TdivS, m.SampleS, m.PeakDetect = true, tdivS, sampleS, peak
-	m.PosFrac, m.PosOK = posFrac, true
+	m.PosFrac, m.PosOK, m.Taken = posFrac, true, taken
 	c.eng.SetMask(m)
 	c.noteMaskSetup()
 	c.mu.Lock()
@@ -335,7 +336,7 @@ func (c *Controller) clearMaskAction() error {
 }
 
 // maskSkipText is the count of captures the mask cannot be compared with (a
-// V/div, offset, timebase or trigger other than it was built with), after the
+// timebase, coupling or trigger other than it was built with), after the
 // passes and fails wherever they show: without it a test that stopped testing
 // would read as passing. "" with none.
 // TRLC-LINKS: REQ-DSO-139
@@ -353,8 +354,6 @@ var maskWhys = map[engine.MaskSkip]string{
 	engine.MaskSkipAverage:  "Average is on",
 	engine.MaskSkipRoll:     "roll view",
 	engine.MaskSkipNoTrig:   "no trigger",
-	engine.MaskSkipScale:    "V/div or probe changed",
-	engine.MaskSkipPosition: "position changed",
 	engine.MaskSkipCoupling: "coupling changed",
 	engine.MaskSkipTrigger:  "trigger changed",
 	engine.MaskSkipTimebase: "time/div changed",
@@ -380,6 +379,9 @@ func notTesting(s *sv) string {
 	if why := maskWhy(s); why != "" {
 		return "  not testing: " + why
 	}
+	if s.st.MaskCut {
+		return "  part off range"
+	}
 	return ""
 }
 
@@ -388,7 +390,7 @@ func notTesting(s *sv) string {
 // TRLC-LINKS: REQ-DSO-014
 func maskMoved(s *sv) bool {
 	switch engine.MaskSkip(s.st.MaskWhy) {
-	case engine.MaskSkipScale, engine.MaskSkipPosition, engine.MaskSkipCoupling, engine.MaskSkipTrigger, engine.MaskSkipTimebase:
+	case engine.MaskSkipCoupling, engine.MaskSkipTrigger, engine.MaskSkipTimebase:
 		return maskWhy(s) != ""
 	case engine.MaskSkipChannel, engine.MaskSkipAverage, engine.MaskSkipRoll, engine.MaskSkipNoTrig, engine.MaskSkipWindow:
 	}

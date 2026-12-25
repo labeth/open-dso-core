@@ -57,7 +57,10 @@ function msg(header, segs) {
 {
   const src = fs.readFileSync('app_core.js', 'utf8');
   const code = src.slice(src.indexOf('let viewLeased'), src.indexOf('// TRLC-LINKS: REQ-DSO-023\nasync function pollFrameBin'));
-  const c = { view: { mode: "YT", win: { a: 0.45, b: 0.55 } }, userZoomed: true, st: { running: true }, CW: 1200,
+  const c = {
+    // TRLC-LINKS: REQ-DSO-023
+    frameLen: (f) => f.c1.length,
+    view: { mode: "YT", win: { a: 0.45, b: 0.55 } }, userZoomed: true, st: { running: true }, CW: 1200,
     frame: { peak_detect: true, win_frac: 4065 / 4096, edge_frac: 0.5, c1: { length: 4096 } } };
   c.frameLen = require('./decode.js').frameLen; vm.createContext(c); vm.runInContext(code + '\nthis.viewParam = viewParam;', c);
   const q = c.viewParam();

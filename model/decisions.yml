@@ -1529,9 +1529,9 @@ decisions:
   context: 'The zone trigger''s rectangles and mode lived in the SDS1000CML+ engine only: zones in display codes and
     times from the trigger, staying where they were drawn when a V/div changes; the HAL path had no zone state, so
     the UI model''s SetZoneMode and the web''s zones did nothing on it.'
-  decision: 'instrument.State gains ZoneMode (off, trigger) and Zones (instrument.Zone, the codes and times the
-    engine kept; engine.Zone is it). The HAL cycle arms the running trigger with the zones in volts at each
-    channel''s V/div and offset (State.HALZones) when no serial trigger runs; zones the board cannot serve leave the
+  decision: 'instrument.State gains ZoneMode (off, trigger) and Zones (instrument.Zone, volts at the probe tip
+    and times from the trigger; engine.Zone is it), so a zone stays on its signal when a V/div changes. The HAL cycle
+    arms the running trigger with them (State.HALZones) when no serial trigger runs; zones the board cannot serve leave the
     trigger without them and Stats.ZoneBackend says why. The web''s zones reach the state on a scope whose
     profile has the zone node.'
   consequences:

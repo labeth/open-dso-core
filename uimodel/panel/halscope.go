@@ -207,6 +207,7 @@ func (e halEngine) Snapshot() instrument.Stats {
 		k := e.mask.Counts()
 		st.MaskMode, st.MaskPass, st.MaskFail, st.MaskSkip = k.Mode, int64(k.Pass), int64(k.Fail), int64(k.Skip) //nolint:gosec // G115: frame counts
 		st.MaskRing, st.MaskStopped, st.MaskSet, st.MaskGen, st.MaskWhy = k.Ring, k.Stopped, k.Set, k.Gen, string(k.Why)
+		st.MaskCut = k.Cut
 	}
 	return st
 }
@@ -522,6 +523,7 @@ func (a halAnalog) setProbe(ch int, x float64, level bool) {
 		c := &st.Channels[ch]
 		k := x / probeOf(*c)
 		c.Probe, c.VoltsDiv, c.OffsetV = x, c.VoltsDiv*k, c.OffsetV*k
+		st.ScaleZones(ch, k)
 		if src := st.Trigger.Source(); level && src.Kind == hal.Analog && src.Index == ch {
 			_ = st.Trigger.ScaleLevel(k, len(st.Channels)) // refused: the level stays
 		}

@@ -58,6 +58,14 @@ func (s *Server) SetFramePace(d time.Duration, busy bool) {
 	s.pace.every, s.pace.busy = max(d, FramePace), busy
 }
 
+// now is the page feed's pace.
+// TRLC-LINKS: REQ-DSO-163
+func (p *framePace) now() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return max(p.every, FramePace)
+}
+
 // interval is the time from a feed's turn to its next.
 // TRLC-LINKS: REQ-DSO-163
 func (p *framePace) interval(feed int, now time.Time) time.Duration {

@@ -85,6 +85,18 @@ function sndLanesOf(c, h) {
   if (Array.isArray(lanes) && lanes.length === 2) c.lanes = lanes.slice();
 }
 
+// sndClientReset forgets the stream held: the scope's app restarted, so its
+// samples and its takes are counted from the start again. Listen plays on
+// from the new one.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-275
+function sndClientReset(c) {
+  c.cursor = null; c.next = 0; c.validFrom = 0;
+  c.marks = []; c.hdr = null;
+  c.take = null; c.takeOn = false; c.tview = { from: 0, span: 0 }; c.focus = -1;
+  c.play.on = false; c.play.pos = 0;
+  if (c.audio.node) c.audio.node.port.postMessage({ reset: true, srcRate: c.rate });
+}
+
 // sndIngest puts a reply's samples into the ring, its marks into the list,
 // and the listen source into the player.
 // TRLC-LINKS: REQ-DSO-265
@@ -92,13 +104,14 @@ function sndIngest(c, buf) {
   const p = sndParse(buf);
   if (!p) return;
   const h = p.hdr, n = h.n | 0;
+  if (h.next < c.next) sndClientReset(c); // fewer samples than were read: another run's stream
   c.hdr = h;
   c.markV = h.mark_v;
   c.paused = !!h.paused;
   if (c.paused) { c.cursor = null; return; } // the stream resumes from near now
   sndLanesOf(c, h);
   if (!n) { if (c.cursor === null || c.cursor > h.next) c.cursor = h.next; return; }
-  const gap = c.cursor === null || h.first !== c.cursor || (h.gaps && h.gaps.length > 0);
+  const gap = c.cursor === null || h.first !== c.next || (h.gaps && h.gaps.length > 0);
   const v1 = sndVoltsOf(c, h, p.q1, 0), v2 = sndVoltsOf(c, h, p.q2, 1);
   for (let i = 0; i < n; i++) { const k = (h.first + i) & SND_MASK; c.c1[k] = v1[i]; c.c2[k] = v2[i]; }
   if (gap) c.validFrom = h.gaps && h.gaps.length ? h.gaps[h.gaps.length - 1] : h.first;
@@ -200,6 +213,7 @@ function sndTakeScroll(c, d) {
 // TRLC-LINKS: REQ-DSO-275, REQ-DSO-265
 function sndTakeFeed(c) {
   const a = c.audio, t = c.take, p = c.play;
+  if (!a.on) p.on = false; // the next Listen starts at the window again
   if (!a.on || !a.node || !c.takeOn || !t) return;
   if (!p.on) {
     p.on = true;
@@ -235,7 +249,7 @@ async function sndPump(c, gen) {
     if (c.wantMarks()) url += "&marks=1";
     if (c.who) url += "&who=" + c.who;
     try {
-      const r = await fetch(url, { cache: "no-store" });
+      const r = await fetch(url, { method: "POST", cache: "no-store" });
       if (!r.ok) throw new Error("HTTP " + r.status);
       sndIngest(c, await r.arrayBuffer());
       c.err = "";

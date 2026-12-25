@@ -9,29 +9,21 @@ import (
 )
 
 // Zone is one qualification rectangle of the zone trigger. Times are
-// seconds relative to the trigger (portable across timebases); codes are
-// the 8-bit display view's (0..255, ZoneCodeMid at the centre,
-// ZoneCodesPerDiv a division), so a zone stays where it was drawn on the
-// screen when the channel's V/div or offset changes.
+// seconds relative to the trigger (portable across timebases), levels are
+// volts at the probe tip: a zone stays on the signal it was drawn on when the
+// channel's V/div, offset or probe factor changes (ScaleZones).
 // TRLC-LINKS: REQ-DSO-014
 type Zone struct {
-	DtLoS, DtHiS   float64
-	CodeLo, CodeHi int
-	Avoid          bool // true: the frame must NOT enter the zone
-	Ch             int  // 0 = C1, 1 = C2
+	DtLoS, DtHiS float64
+	VLo, VHi     float64
+	Avoid        bool // true: the frame must NOT enter the zone
+	Ch           int  // 0 = C1, 1 = C2
 }
 
 // The zone trigger's modes (State.ZoneMode).
 const (
 	ZoneOff     = 0
 	ZoneTrigger = 1
-)
-
-// The display view the zones' codes are on: the screen's centre and 25
-// codes a division.
-const (
-	ZoneCodeMid     = 128
-	ZoneCodesPerDiv = 25
 )
 
 // SetZones installs the zone rectangles (none: nothing to test; the mode
@@ -60,9 +52,20 @@ func (m *Model) Zones() []Zone { return m.State().Zones }
 // TRLC-LINKS: REQ-DSO-014
 func (s State) ZonesArmed() bool { return s.ZoneMode == ZoneTrigger && len(s.Zones) > 0 }
 
-// HALZones is state s's zones in the HAL's terms: each zone's codes in
-// volts at its channel's tip at the channel's V/div and offset, its times
-// as they are. A zone on a channel the state has not is left out.
+// ScaleZones multiplies the levels of channel ch's zones by k, for a probe
+// factor changed by k: the signal under them reads k times the volts.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
+func (s *State) ScaleZones(ch int, k float64) {
+	s.Zones = slices.Clone(s.Zones)
+	for i := range s.Zones {
+		if z := &s.Zones[i]; z.Ch == ch {
+			z.VLo, z.VHi = z.VLo*k, z.VHi*k
+		}
+	}
+}
+
+// HALZones is state s's zones in the HAL's terms. A zone on a channel the
+// state has not is left out.
 // TRLC-LINKS: REQ-DSO-014
 func (s State) HALZones() []hal.Zone {
 	out := make([]hal.Zone, 0, len(s.Zones))
@@ -70,13 +73,9 @@ func (s State) HALZones() []hal.Zone {
 		if z.Ch < 0 || z.Ch >= len(s.Channels) {
 			continue
 		}
-		c := s.Channels[z.Ch]
-		volts := func(code int) float64 {
-			return float64(code-ZoneCodeMid)*(c.VoltsDiv/ZoneCodesPerDiv) - c.OffsetV
-		}
 		out = append(out, hal.Zone{
 			Source: hal.Source{Kind: hal.Analog, Index: z.Ch}, FromS: z.DtLoS, ToS: z.DtHiS,
-			Low: volts(z.CodeLo), High: volts(z.CodeHi), Avoid: z.Avoid,
+			Low: z.VLo, High: z.VHi, Avoid: z.Avoid,
 		})
 	}
 	return out

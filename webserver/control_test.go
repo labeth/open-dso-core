@@ -67,16 +67,20 @@ func TestSetControls(t *testing.T) {
 	}
 }
 
-// A failing frame of the mask test comes with its codes and their volts, and
-// zones in volts are refused by a scope that takes display codes.
+// A failing frame of the mask test comes with its codes and the scale it was
+// taken with, and zones are volts.
 // TRLC-LINKS: REQ-DSO-162
 func TestMaskFailAndZones(t *testing.T) {
 	h := webserver.New(webtest.NewFake(false)).Handler()
 	if out := serve(t, h, http.MethodGet, "/api/maskfail?i=0", "").Body.String(); !strings.Contains(out, `"vpc1":0.04`) || !strings.Contains(out, `"c1":[`) {
 		t.Fatalf("maskfail: %s", out)
 	}
-	if out := serve(t, h, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"v_lo":0,"v_hi":1}]`).Body.String(); !strings.Contains(out, "display codes") {
-		t.Fatalf("zones in volts on a scope that takes codes: %s", out)
+	if out := serve(t, h, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"v_lo":0,"v_hi":1}]`).Body.String(); !strings.Contains(out, `"zones":1`) {
+		t.Fatalf("zones in volts: %s", out)
+	}
+	// and read back as they were given: a page loaded later shows them
+	if out := serve(t, h, http.MethodGet, "/api/zones", "").Body.String(); !strings.Contains(out, `"dt_hi_s":1,"v_lo":0,"v_hi":1,"avoid":false,"ch":0`) {
+		t.Fatalf("the zones installed: %s", out)
 	}
 }
 
@@ -86,11 +90,13 @@ func TestMaskFailAndZones(t *testing.T) {
 func TestMaskUpload(t *testing.T) {
 	h := webserver.New(webtest.NewFake(false)).Handler()
 	for body, want := range map[string]string{
-		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2}`: `"ok":true`,
-		`{"lo_b64":"Cgo=","hi_b64":"yA==","win":2}`: "length mismatch",
-		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":0}`: "length mismatch",
-		`{"lo_b64":"","hi_b64":"","win":2}`:         "length mismatch",
-		`{"win":0}`:                                 `"cleared":true`,
+		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2}`:                                 `"ok":true`,
+		`{"lo_b64":"Cgo=","hi_b64":"yA==","win":2}`:                                 "length mismatch",
+		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":0}`:                                 "length mismatch",
+		`{"lo_b64":"","hi_b64":"","win":2}`:                                         "length mismatch",
+		`{"win":0}`:                                                                 `"cleared":true`,
+		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"vpc":0.04,"off_v":1,"probe":10}`: `"ok":true`,
+		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"vpc":-1}`:                        "scale the mask was built at",
 	} {
 		if out := serve(t, h, http.MethodPost, "/api/mask", body).Body.String(); !strings.Contains(out, want) {
 			t.Errorf("%s: %s, want %s", body, out, want)

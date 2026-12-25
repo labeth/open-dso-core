@@ -115,7 +115,7 @@ func writeSoundBin(w http.ResponseWriter, h any, b wire.SoundBlock, deadline tim
 // trigger's) in /api/sound.bin's format with the take's header; 404 with
 // none. A page fetches it once per take (its id in /api/sound's info).
 // TRLC-LINKS: REQ-DSO-275
-func (s *Server) hSoundTakeBin(w http.ResponseWriter, r *http.Request) {
+func (s *Server) hSoundTakeBin(w http.ResponseWriter, _ *http.Request) {
 	src, ok := s.sc.Sound()
 	var tk SoundTakes
 	if ok {
@@ -125,7 +125,6 @@ func (s *Server) hSoundTakeBin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no audio stream", http.StatusNotFound)
 		return
 	}
-	leaseSound(src, r) // paused, the take shown (if any) still comes
 	t := tk.Take()
 	if t == nil {
 		http.Error(w, "no take", http.StatusNotFound)
@@ -172,11 +171,13 @@ func (s *Server) hSound(w http.ResponseWriter, r *http.Request) {
 			req.Action = ""
 		}
 	}
-	if src, ok := s.sc.Sound(); ok && r.URL.Query().Get("lease") != "0" {
-		leaseSound(src, r)
+	if src, ok := s.sc.Sound(); ok && r.Method == http.MethodPost {
+		leaseSound(src, r) // a GET only reads: any site's page can send one
 	}
 	if r.Method == http.MethodPost { //nolint:nestif // a POST's settings and action, applied in order
 		if len(req.Settings) > 0 {
+			s.soundSet.Lock() // read, changed and set: two pages' changes both stay
+			defer s.soundSet.Unlock()
 			cur := sp.SoundSettings()
 			if err := json.Unmarshal(req.Settings, &cur); err != nil {
 				WriteJSON(w, map[string]any{"ok": false, "err": "bad settings"})

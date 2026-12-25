@@ -83,7 +83,7 @@ function sgBlit(g, cw, ch, sg, textColor) {
   for (let i = 0; i <= 4; i++) {
     const x = i * cw / 4;
     const f = sg.nyq * i / 4;
-    g.fillText(f >= 1e6 ? (f / 1e6).toPrecision(3).replace(/\.?0+$/, "") + "M" : (f / 1e3).toFixed(0) + "k", Math.min(cw - 14, Math.max(14, x)), plotH + 3);
+    g.fillText(f >= 1e6 ? (f / 1e6).toPrecision(3).replace(/\.?0+$/, "") + "M" : f >= 1e3 ? +(f / 1e3).toPrecision(3) + "k" : +f.toPrecision(3) + "", Math.min(cw - 14, Math.max(14, x)), plotH + 3);
   }
 }
 

@@ -6,7 +6,10 @@ for(const flag of ['peak_detect','is_env']) {
  const c={dcfg:{proto:'can',result:{text:'stale bytes'}},frame:{c1:[0,255,0,255],[flag]:true},
   // TRLC-LINKS: REQ-DSO-207
   updateDecodeResults(){updates++;}};
- vm.createContext(c);vm.runInContext(compute,c);c.computeDecode();
+ vm.createContext(c);
+ // TRLC-LINKS: REQ-DSO-202
+ c.frameLen = (f) => ((f && (f.c1 || f.c2)) || []).length;
+ vm.runInContext(compute,c);c.computeDecode();
  assert.equal(c.dcfg.result,null,'envelope must not retain a stale decode');
  assert.equal(updates,1);
 }
@@ -47,6 +50,8 @@ for(const flag of ['peak_detect','is_env']) {
       // TRLC-LINKS: REQ-DSO-207
       frameDtS: () => 1e-6 * bucket / 2 };
     vm.createContext(c);
+    // TRLC-LINKS: REQ-DSO-202
+    c.frameLen = (f) => ((f && (f.c1 || f.c2)) || []).length;
     vm.runInContext(fs.readFileSync('decode.js', 'utf8'), c);
     vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
     vm.runInContext(guarded, c); c.computeDecode();

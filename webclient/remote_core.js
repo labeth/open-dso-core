@@ -105,7 +105,8 @@
 
   // The knobs whose clockwise turn lowers the value (toward ns and mV, as
   // their printed arcs show): on the phone "right is clockwise" everywhere.
-  const CW_DOWN = { "time.tdiv": 1, "ch1.vdiv": 1, "ch2.vdiv": 1 };
+  const CW_DOWN = { "time.tdiv": 1 };
+  for (let n = 1; n <= 8; n++) CW_DOWN["ch" + n + ".vdiv"] = 1;
 
   // TRLC-LINKS: REQ-DSO-220
   function near(a, b) { return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b), 1e-12); }
@@ -221,7 +222,7 @@
   }
 
   // The rows whose typed value the device moves to the nearest step.
-  const SNAPS = { "time.tdiv": 1, "ch1.vdiv": 1, "ch2.vdiv": 1 };
+  const SNAPS = CW_DOWN;
 
   // numberHint checks typed text for a number row the way the device will:
   // {ok, value, text, note} or {ok: false, error}. Empty text: {empty: true}.

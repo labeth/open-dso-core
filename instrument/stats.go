@@ -117,6 +117,7 @@ type Stats struct {
 	MaskFail    int64  `json:"mask_fail,omitempty"`
 	MaskSkip    int64  `json:"mask_skip,omitempty"`    // frames not comparable (scale/mode changed)
 	MaskWhy     string `json:"mask_why,omitempty"`     // why the last capture was not compared: engine.MaskSkip
+	MaskCut     bool   `json:"mask_cut,omitempty"`     // it was, but its range ends before part of the mask
 	MaskRing    int    `json:"mask_ring,omitempty"`    // captured failures available
 	MaskStopped bool   `json:"mask_stopped,omitempty"` // stop-on-fail latched
 	MaskSet     bool   `json:"mask_set,omitempty"`     // an envelope mask is installed

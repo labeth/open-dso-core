@@ -4,8 +4,10 @@ package render
 
 import (
 	"bytes"
+	"math"
 	"testing"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -142,7 +144,7 @@ func TestRenderINVSFlipsEnvelope(t *testing.T) {
 func TestLeftEdgeTraceDecodeAndZoneAlignment(t *testing.T) {
 	const n = 1024
 	f := &sample.Frame{WinPoints: n, TriggerAt: 0, SampleS: 1e-6, Traces: []sample.Trace{{Codes8: uartWave([]int{0x4f, 0x4b, 0x21}, 16, n), Valid: n}, {Ch: 1, Valid: n}}}
-	hud := HUD{DecProto: 2, DecBaud: 62500, Zones: []Zone{{DtLoS: 0, DtHiS: 100e-6, CodeLo: 100, CodeHi: 160}}}
+	hud := HUD{DecProto: 2, DecBaud: 62500, Zones: []Zone{{DtLoS: 0, DtHiS: 100e-6, VLo: -1.12, VHi: 1.28}}}
 	for _, tc := range []struct {
 		name string
 		draw func(Canvas, float64, float64)
@@ -233,7 +235,8 @@ func TestOverlaysLieOnTheTrace(t *testing.T) {
 			want := rows(colC1, func(sf Canvas, h HUD) { drawTraces(sf, fullPlot, f, h, nil) })
 			for name, got := range map[string][2]int{
 				"zone": rows(colOK, func(sf Canvas, h HUD) {
-					h.Zones = []Zone{{DtLoS: -1e-7, DtHiS: 1e-7, CodeLo: code, CodeHi: code}}
+					volts := (code - 128) * float64(zoom) / 25
+					h.Zones = []Zone{{DtLoS: -1e-7, DtHiS: 1e-7, VLo: volts, VHi: volts}}
 					drawZoneMask(sf, fullPlot, f, h, n, n/2, .5)
 				}),
 				"mask": rows(colMask, func(sf Canvas, h HUD) {
@@ -249,6 +252,27 @@ func TestOverlaysLieOnTheTrace(t *testing.T) {
 					t.Errorf("zoom %d, inverted %v: the %s on rows %v, the trace on %v", zoom, inv, name, got, want)
 				}
 			}
+		}
+	}
+}
+
+// An AC-coupled record's volts are about its mean: a zone and a mask on it are
+// drawn from there, as the trace is, whatever its mean code is.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-021
+func TestOverlaysOnAnACTrace(t *testing.T) {
+	p := plotArea{w: 100, h: 400, bot: 400, cpd: 25, span: 200}
+	for _, mean := range []float64{128, 168} {
+		hud := HUD{NumChans: 2, MaskTaken: sample.Trace{
+			Format: sample.Format8, CodesPerDiv: 25, Probe: 1, Scale: sample.Scale{Zero: mean, PerCode: .04},
+		}}
+		c := &hud.Ch[0]
+		c.VdivV, c.Cpl, c.Probe = 1, dsp.CoupleAC, 1
+		rows := hud.maskRows(p)
+		if got, want := rows[int(mean)+20], p.sy(148); got != want {
+			t.Errorf("mean %g: the mask 0.8 V above it at row %d, the trace at %d", mean, got, want)
+		}
+		if got := c.code(25, .8); math.Abs(got-148) > 1e-9 {
+			t.Errorf("a zone's edge at 0.8 V on code %g", got)
 		}
 	}
 }

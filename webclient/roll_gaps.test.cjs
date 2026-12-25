@@ -13,6 +13,8 @@ assert.deepEqual(Array.from(f.c1), [100, 101, -1, -1, 180, 181, 182, 183, 184, -
 
 const c = { frame: f };
 vm.createContext(c);
+// TRLC-LINKS: REQ-DSO-202
+c.frameLen = (f) => ((f && (f.c1 || f.c2)) || []).length;
 vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
 assert.deepEqual(Array.from(c.capturedRange(f, 10)), [4, 9]);
 assert.deepEqual(Array.from(c.capturedRange({}, 10)), [0, 10], 'any other frame: the whole record');
@@ -37,6 +39,7 @@ c.yFor = (v) => v;
 // TRLC-LINKS: REQ-DSO-071
 c.plotH = () => 480;
 vm.runInContext(src.slice(at, src.indexOf('\n}\n', at) + 3), c);
+vm.runInContext(src.slice(src.indexOf('function plotLine('), src.indexOf('\n}\n', src.indexOf('function plotLine(')) + 3), c);
 c.drawTrace({ beginPath: nop, stroke: nop, moveTo: op('M'), lineTo: op('L') }, f.c1, '#ff0', 1, false);
 assert.deepEqual(ops, ['M0', 'L1', 'M4', 'L5', 'L6', 'L7', 'L8']);
 

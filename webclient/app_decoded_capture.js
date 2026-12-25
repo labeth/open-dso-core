@@ -230,12 +230,12 @@ async function dsDownload() {
   finally { if (ds.id === id && ds.words) $("dsRaw").disabled = false; }
 }
 // dsGone resets the page when its session was ended elsewhere: Run, the
-// scope's keys, or no client for two minutes.
+// scope's keys, or no client for two minutes; or by the scope's restart (why).
 // TRLC-LINKS: REQ-DSO-206
-function dsGone() {
+function dsGone(why) {
   if (ds.abort) ds.abort.abort();
   ds.id = null; ds.reading = false; $("dsEnd").disabled = true; $("dsRaw").disabled = true; $("dsStart").disabled = false;
-  dsMessage("The session ended: Run, the scope's keys or two minutes without this page took the acquisition back.");
+  dsMessage(why || "The session ended: Run, the scope's keys or two minutes without this page took the acquisition back.");
 }
 // TRLC-LINKS: REQ-DSO-206
 async function dsPoll() {

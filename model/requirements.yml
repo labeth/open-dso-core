@@ -186,16 +186,18 @@ requirements:
   - FU-DSO-WEBCLIENT
   - FU-DSO-WEBSERVER
   notes: Source-derived contract; source presence is not evidence of a passing hardware qualification. Browser configuration
-    draws edge-relative zones, builds dilated masks from distinct raw frames and reanchors code bounds to stored
-    voltage context. Zone coordinates and overlay transforms use C1 even for selected C2. Upload errors are not
-    acknowledged in the local success state; mask frame eligibility and calibration identity are weaker than panel-side
-    checks. The zone trigger is evaluated by the qualifier FPGA image (ADR-HARDWARE-QUALIFIERS; four zones, bucketed
+    draws edge-relative zones and builds dilated masks from distinct raw frames. Zones and masks are shapes in
+    volts and time. A zone's levels are volts at the probe tip (instrument.Zone), a mask keeps the scale its codes were
+    taken with (engine.Mask.Taken) and is read on each capture's own codes (Mask.On), so both stay on the signal and
+    keep testing at another V/div, position or probe factor. Where a capture's range ends before part of them, what is on
+    range is tested and the status, the LCD and the page say so (mask_cut). A failed capture keeps the scale it was
+    taken with. The zone trigger is evaluated by the qualifier FPGA image (ADR-HARDWARE-QUALIFIERS; four zones, bucketed
     windows around the edge); masks are still tested in software on triggered frames, which is a pass/fail test
     of a capture, not a trigger. A mask tests every triggered frame of its timebase - a frame sampled otherwise
     than the frames it was built from (a full-rate record while a view holds a lease, the live envelope after one)
     is read through trigger-relative time, on the LCD overlay as in the test, and the mask goes with the trigger
     when its position moves; time the mask's frames did not show (the ends of the screen) is not tested. A frame of
-    another timebase, window span, vertical scale, coupling or trigger event is skipped and counted as skipped.
+    another timebase, window span, coupling or trigger event is skipped and counted as skipped.
   verificationMethods:
   - inspection
   - test

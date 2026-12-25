@@ -329,6 +329,7 @@ function srIngest(f) {
 function srStop(why) {
   sr.armed = false;
   srEvtRestore();
+  if (sr.etsNorm) { sr.etsNorm = false; if (st && !st.norm) send("norm", 1); }
   if (sr.dither.on && sr.dither.idx !== 0) {
     const dch = sr.lanes[sr.alignCh || 0];
     sendChan("offset", dch, sr.dither.base / probeOf(dch)); // restore the pre-dither offset
@@ -453,7 +454,7 @@ $("srArm").onclick = async () => {
   sr.etsF = (parseFloat($("srEtsFreq").value) || 0) * 1e6;
   sr.evt = $("srEvt").checked && !sr.ets; // decode-triggered byte-event stack (ETS wins if both)
   sr.evtByte = srEvtParseByte($("srEvtByte").value);
-  if (sr.ets && st && st.norm) send("norm", 0); // free-run so every cycle is captured
+  if (sr.ets && st && st.norm) { sr.etsNorm = true; send("norm", 0); } // free-run so every cycle is captured; srStop puts Normal back
   if (sr.evt) { // the FPGA triggers on the byte
     if (sr.arming) return; // a press while it is being set
     sr.arming = true;
@@ -629,6 +630,17 @@ function srMakeEtsViewFrame() {
   srRelabel(frame);
 }
 
+// srChainF3 is where this scope's input chain was measured 3 dB down (its
+// caps), 0 when it was not: superres_comp.js's curve is of that scope's, so
+// without one there is nothing to compensate and the row goes.
+// TRLC-LINKS: REQ-DSO-019
+function srChainF3() { return (caps && caps.vertical && caps.vertical.chain_f3_hz) || 0; }
+CAPS_HOOKS.push(() => {
+  const has = srChainF3() > 0;
+  $("srComp").closest(".r").hidden = !has;
+  if (!has && sr.comp) { sr.comp = false; $("srComp").checked = false; srUpdateCompInfo(); }
+});
+
 // srUpdateCompInfo writes the compensation readout (measured → recovered −3 dB
 // and the peak boost) into the panel.
 // TRLC-LINKS: REQ-DSO-019
@@ -663,7 +675,7 @@ function srApplyPreset(name) {
   if ($("srStopMode").onchange) $("srStopMode").onchange();
   $("srStopVal").value = p.stopVal;
   $("srDither").checked = p.dither;
-  $("srComp").checked = p.comp; sr.comp = p.comp;
+  $("srComp").checked = sr.comp = p.comp && srChainF3() > 0;
   $("srCompBw").value = p.fbw; sr.compFbw = p.fbw; sr.compSpend = p.spend;
   if (sr.showing) { srMakeViewFrame(); computeDecode(); redraw(); updateMeas(); updateCursors(); }
   else srUpdateCompInfo();
@@ -739,11 +751,10 @@ const FPGA_WINDOW = 32;
 // TRLC-LINKS: REQ-DSO-141
 function srFpgaLevel(sig) {
   if (!sig || sig.length < 8) return null;
-  let lo = sig[0], hi = sig[0];
-  // indexed, and from the first sample a new low is never a new high: the
-  // whole live record is scanned
-  for (let i = 1; i < sig.length; i++) { const v = sig[i]; if (v < lo) lo = v; else if (v > hi) hi = v; }
-  if (hi - lo < 16) return null;
+  let lo = Infinity, hi = -Infinity;
+  // indexed: the whole live record is scanned; below 0 is no sample
+  for (let i = 0; i < sig.length; i++) { const v = sig[i]; if (v < 0) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (!(hi - lo >= 16)) return null;
   return { level: (lo + hi) >> 1, hysteresis: Math.max(2, (hi - lo) >> 3) };
 }
 // TRLC-LINKS: REQ-DSO-141

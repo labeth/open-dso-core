@@ -156,6 +156,9 @@ func NewHALLoop(cfg HALConfig) (*Loop, *HALCycle) {
 		news: make(chan struct{}, 1), took: make(chan struct{}, 1),
 	}
 	c.mem.open(cfg.Board.Profile().Budget, cfg.Logf)
+	if cfg.Mask != nil {
+		cfg.Mask.SetFrontEnd(cfg.Board.FrontEnd())
+	}
 	if ctr, ok := cfg.Board.Counter(); ok && ctr != nil {
 		c.counter = ctr
 		cfg.Instrument.SetHardwareCounter(-1, sample.Counters{})

@@ -332,10 +332,19 @@ func (r fakeRecords) Take(_ context.Context, sampleS float64, _ time.Duration) (
 type fakeTriggers struct{ f *Fake }
 
 // TRLC-LINKS: REQ-DSO-162
-func (t fakeTriggers) SetZones(z []wire.Zone) {
+func (t fakeTriggers) SetZones(z []wire.Zone) (int, error) {
 	t.f.mu.Lock()
+	defer t.f.mu.Unlock()
 	t.f.zones = z
-	t.f.mu.Unlock()
+	return len(z), nil
+}
+
+// Zones answers the zones installed.
+// TRLC-LINKS: REQ-DSO-162
+func (t fakeTriggers) Zones() []wire.Zone {
+	t.f.mu.Lock()
+	defer t.f.mu.Unlock()
+	return t.f.zones
 }
 
 // TRLC-LINKS: REQ-DSO-162
@@ -390,11 +399,8 @@ func (m fakeMasks) MaskGen() uint64 {
 
 // TRLC-LINKS: REQ-DSO-162
 func (m fakeMasks) MaskFails() []wire.MaskFail {
-	return []wire.MaskFail{{C1: []uint8{1, 2}, C2: []uint8{3, 4}, Valid: 2, Seq: 1, WinCols: 2, FailCol: 1, FailCode: 2}}
+	return []wire.MaskFail{{C1: []uint8{1, 2}, C2: []uint8{3, 4}, Valid: 2, Seq: 1, WinCols: 2, FailCol: 1, FailCode: 2, Vpc: [2]float64{0.04, 0.04}}}
 }
-
-// TRLC-LINKS: REQ-DSO-164
-func (m fakeMasks) VertScales() (off, vpc [2]float64) { return off, [2]float64{0.04, 0.04} }
 
 // fakeBode is a two-point curve.
 type fakeBode struct{}

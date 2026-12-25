@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -28,6 +29,8 @@ type Server struct {
 	// recordBusy is a /api/record.bin under way: one at a time, as each holds
 	// a whole record (two channels of up to half a million samples).
 	recordBusy atomic.Bool
+	// soundSet is held while a page changes SOUND's settings.
+	soundSet sync.Mutex
 
 	pace  framePace            // of /api/frame.bin
 	clock func() time.Duration // what a raw reply costs is read off it (WithReplyClock)
@@ -78,6 +81,14 @@ func New(sc Scope, opts ...Option) *Server {
 // TRLC-LINKS: REQ-DSO-161
 func (s *Server) Epoch() *Epoch { return s.claims }
 
+// sameOrigin refuses a change (any method but GET, HEAD and OPTIONS) that a
+// page of another site asks of the scope through the browser of someone on its
+// network. SCPI tools, curl and scripts name no origin and are served.
+// TRLC-LINKS: REQ-DSO-161
+func sameOrigin(h http.Handler) http.Handler {
+	return http.NewCrossOriginProtection().Handler(h)
+}
+
 // Handler routes the page, its assets, the API and the scope's own routes.
 // TRLC-LINKS: REQ-DSO-161
 func (s *Server) Handler() http.Handler {
@@ -113,11 +124,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/mask", s.setting(s.hMask))
 	mux.HandleFunc("/api/maskfail", s.hMaskFail)
 	mux.HandleFunc("/api/bode", s.hBode)
-	mux.HandleFunc("GET /api/sound.bin", s.hSoundBin)
+	mux.HandleFunc("POST /api/sound.bin", s.hSoundBin)
 	mux.HandleFunc("GET /api/sound/take.bin", s.hSoundTakeBin)
 	mux.HandleFunc("/api/sound", s.hSound)
 	mux.HandleFunc("/api/screen.png", s.canWait(s.hScreen))
-	mux.HandleFunc("/api/claim", s.claims.ServeClaim)
+	mux.HandleFunc("POST /api/claim", s.claims.ServeClaim)
 	mux.HandleFunc("/api/setup", s.setting(s.hSetup))
 	mux.HandleFunc("GET /debug/memory", s.hMemory)
 	mux.HandleFunc("GET /debug/log", hLog)
@@ -132,7 +143,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /debug/triggers", s.hFalseTriggers)
 	}
 	// "/" catches the page plus every embedded .js/.css (served in hRoot).
-	return s.counted(s.pace.noteChanges(mux))
+	return s.counted(sameOrigin(s.pace.noteChanges(mux)))
 }
 
 // setting is h for a route whose POST changes settings past the panel: the UI

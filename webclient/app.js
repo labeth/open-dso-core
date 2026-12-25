@@ -254,6 +254,7 @@ let measDomSig = "", measCells = null;
 // in the direction you drag. Far better than a horizontal slider for an up/down
 // value. (The footer sliders remain for fine keyboard/number entry.)
 let mk = null;
+let tposDrag = null; // the trigger position (of the screen) its badge is dragged to
 
 // Rubber-band box zoom: drag a rectangle → zoom into it. In Y-T each axis
 // applies only if the box has real extent there (a flat drag zooms time

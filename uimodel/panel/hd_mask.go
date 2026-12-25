@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
@@ -27,6 +28,8 @@ type hdMaskBand struct {
 	failedAt [2]float64
 
 	leftOf hdLeftKey
+	onOf   hdMaskOnKey
+	on     *engine.Mask // the mask on the codes of the record shown
 	left   []touchui.MaskSide
 }
 
@@ -82,6 +85,27 @@ func (h *hdFill) theMask() *engine.Mask {
 	return b.mask
 }
 
+// maskOn is mask k on the codes of the record shown (engine.Mask.On).
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-015
+func (h *hdFill) maskOn(k *engine.Mask) *engine.Mask {
+	if k.Ch < 0 || k.Ch >= len(h.f.Traces) {
+		return k
+	}
+	t, probe, b := &h.f.Traces[k.Ch], h.s.probe[h.s.chOf(k.Ch)], &h.u.cache.mask
+	if key := (hdMaskOnKey{k, t.Scale, t.Probe, probe}); b.on == nil || b.onOf != key {
+		b.onOf = key
+		b.on, _ = k.On(t, h.c.fe.Ladder(k.Ch), probe)
+	}
+	return b.on
+}
+
+// hdMaskOnKey is what maskOn depends on.
+type hdMaskOnKey struct {
+	of         *engine.Mask
+	taken      sample.Scale
+	own, probe float64
+}
+
 // maskChannel is the channel that is tested: the mask's own, and before there
 // is one the trigger's source, around which it is built.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-408
@@ -104,7 +128,7 @@ func (h *hdFill) mask() {
 		m.Phase = touchui.MaskBuilding
 		m.Built, m.Of = h.maskProgress()
 		if g := h.c.maskGrown.Load(); g != nil && h.f != nil {
-			h.maskBand(g.mask)
+			h.maskBand(h.maskOn(g.mask))
 		}
 		return
 	case !s.st.MaskSet:
@@ -121,6 +145,7 @@ func (h *hdFill) mask() {
 	if k == nil || h.f == nil {
 		return
 	}
+	k = h.maskOn(k)
 	h.maskBand(k)
 	compared := m.Phase == touchui.MaskTesting && s.st.MaskWhy == ""
 	if m.Phase == touchui.MaskFailed {
@@ -220,7 +245,10 @@ func (h *hdFill) maskMap(k *engine.Mask) (m hdMaskMap) {
 	}
 	ch := s.chOf(k.Ch)
 	m = hdMaskMap{k: k, ratio: 1, edge: h.g.edgeX, invert: s.hasInv && s.inv[ch], ok: true}
-	m.z, m.shift = placed(f, s, ch) // on the trace of the record it is laid on
+	m.z, m.shift = placed(f, s, ch)                        // on the trace of the record it is laid on
+	if s.cpl[ch] == dsp.CoupleAC && k.Ch < len(f.Traces) { // drawn about its mean, where its scale has its zero
+		m.shift -= (engine.MaskTaken(&f.Traces[k.Ch]).Scale.Zero - sample.Mid8) * m.z
+	}
 	pos := s.st.TrigPosFrac
 	if math.IsNaN(pos) || pos < 0 || pos > 1 {
 		pos = .5
@@ -351,10 +379,6 @@ func (h *hdFill) maskNote() (note [2]string) {
 		return [2]string{"The trace rolls", "Time/div too long"}
 	case engine.MaskSkipNoTrig:
 		return [2]string{"No trigger", "Waits for one"}
-	case engine.MaskSkipScale:
-		return [2]string{join(ch, " scale changed"), again}
-	case engine.MaskSkipPosition:
-		return [2]string{join(ch, " position changed"), again}
 	case engine.MaskSkipCoupling:
 		return [2]string{join(ch, " coupling changed"), again}
 	case engine.MaskSkipTrigger:
@@ -386,7 +410,7 @@ func (h *hdFill) extraMask(x *touchui.Extra) {
 			x.Word, x.Bad = "Failed", true
 		case m.Tested > 0:
 			x.Word = "Passing"
-		case h.s.st.MaskSkip > 0: // none can be compared: another trigger, scale or time/div
+		case h.s.st.MaskSkip > 0: // none can be compared: another trigger or time/div
 			x.Word = "Skipping"
 		default:
 			x.Word = "No captures yet"
@@ -400,6 +424,8 @@ func (h *hdFill) extraMask(x *touchui.Extra) {
 	if m.Phase == touchui.MaskTesting && h.s.st.Running {
 		if note := h.maskNote(); note[0] != "" {
 			x.Word, x.Note, x.Bad = "Not testing", note, false
+		} else if h.s.st.MaskCut {
+			x.Note = [2]string{"Part of it is off range", "The rest is tested"}
 		}
 	}
 	count := func(id string, n uint64) touchui.Value {
