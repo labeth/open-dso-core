@@ -221,9 +221,11 @@ var decodeRoom = make(chan struct{}, 2)
 // or of a cached result, does not wait for it. The cache's lock guards it.
 type flights[K comparable, V any] map[K]*flight[V]
 
-// flight is one result being worked out: v once done is closed, if ok.
+// flight is one result being worked out: v once busy is free, if ok. A lock and
+// no channel: tests run several scopes in synctest bubbles of one process, and a
+// channel made in one of them cannot be waited for in another.
 type flight[V any] struct {
-	done chan struct{}
+	busy sync.Mutex
 	v    V
 	ok   bool
 }
@@ -235,16 +237,19 @@ type flight[V any] struct {
 func (m *flights[K, V]) do(mu *sync.Mutex, key K, work func() V, keep func(V)) V {
 	if f := (*m)[key]; f != nil {
 		mu.Unlock()
-		<-f.done
-		if f.ok {
-			return f.v
+		f.busy.Lock() // until it is worked out
+		v, ok := f.v, f.ok
+		f.busy.Unlock()
+		if ok {
+			return v
 		}
 		return work() // the other reader panicked: this one's own
 	}
 	if *m == nil {
 		*m = flights[K, V]{}
 	}
-	f := &flight[V]{done: make(chan struct{})}
+	f := &flight[V]{}
+	f.busy.Lock()
 	(*m)[key] = f
 	mu.Unlock()
 	defer func() {
@@ -254,7 +259,7 @@ func (m *flights[K, V]) do(mu *sync.Mutex, key K, work func() V, keep func(V)) V
 			keep(f.v)
 		}
 		mu.Unlock()
-		close(f.done)
+		f.busy.Unlock()
 	}()
 	f.v = work()
 	f.ok = true
