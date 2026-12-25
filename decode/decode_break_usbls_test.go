@@ -147,6 +147,11 @@ func TestBreakUsbls(t *testing.T) {
 			for range npk {
 				pid := brkValidPIDs[rng.Intn(len(brkValidPIDs))]
 				nd := rng.Intn(7)
+				if usbIsToken(pid) {
+					nd = 2 // the address, endpoint and CRC-5: another length is a fault
+				} else if usbIsData(pid) {
+					nd = max(nd, 2) // the CRC-16 at the least
+				}
 				var data []int
 				for range nd {
 					data = append(data, rng.Intn(256))
