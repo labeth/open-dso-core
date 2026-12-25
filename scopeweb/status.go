@@ -159,7 +159,7 @@ func (s *Scope) status() any {
 		out["serial_mode"], out["serial_set"] = snap.SerialMode, snap.SerialSet
 	}
 	// the UI model's panel snapshot: what the display shows, and whether an
-	// Autoset sweep runs, which the page waits out before its next command
+	// Autoset sweep runs, whose end the page follows
 	if ps, ok := s.cfg.UI.(webserver.UIStatus); ok {
 		v := ps.PanelStatus()
 		out["panel"] = &v

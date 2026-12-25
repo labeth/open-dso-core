@@ -83,6 +83,7 @@ type Engine struct {
 	hdr    HeaderMode
 	digits int
 	pushes int
+	before func() error // BeforeSetting
 
 	cmds   []*command
 	byRoot map[string][]*command // IEEE: first node (long and short) → commands
@@ -95,7 +96,8 @@ type Engine struct {
 
 type command struct {
 	Command
-	pat Pattern
+	pat  Pattern
+	sets bool // it changes a setting
 }
 
 // New is an engine speaking d to inst (which may be nil for a dialect whose
@@ -121,7 +123,7 @@ func (e *Engine) Register(cs ...Command) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, c := range cs {
-		nc := &command{Command: c, pat: CompilePattern(c.Pattern)}
+		nc := &command{Command: c, pat: CompilePattern(c.Pattern), sets: changesSetting(c.Pattern)}
 		replaced := false
 		for i, old := range e.cmds {
 			if strings.EqualFold(old.Pattern, c.Pattern) {
@@ -232,6 +234,36 @@ func (e *Engine) pushError(code int, info string) {
 	e.st.setESR(e.st.esr | esrBit(code))
 }
 
+// BeforeSetting makes every command that changes a setting call fn first,
+// without the engine's lock; an error from fn refuses the command. The UI
+// model's Auto or bus search ends there, so that the setting stands.
+// TRLC-LINKS: REQ-DSO-024, REQ-DSO-223
+func (e *Engine) BeforeSetting(fn func() error) { e.Do(func() { e.before = fn }) }
+
+// noSetting are the commands, beside the queries, that change nothing of the
+// instrument: the status model's, the replies' form and the screen's picture.
+var noSetting = []string{"*CLS", "*ESE", "*SRE", "*OPC", "*WAI", "STATUS:", "CHDR", "WFSU", "SCDP", ":WAVEFORM:", ":FORMAT:"}
+
+// run runs a command's handler, and BeforeSetting's call before a setting's.
+// TRLC-LINKS: REQ-DSO-024, REQ-DSO-223
+func (e *Engine) run(cmd *command, c *Call) error {
+	if e.before != nil && cmd.sets {
+		var err error
+		c.Unlocked(func() { err = e.before() })
+		if err != nil {
+			return err
+		}
+	}
+	return cmd.Handler(c)
+}
+
+// changesSetting reports a pattern whose command changes a setting.
+// TRLC-LINKS: REQ-DSO-024
+func changesSetting(pattern string) bool {
+	up := strings.ToUpper(pattern)
+	return !strings.HasSuffix(up, "?") && !slices.ContainsFunc(noSetting, func(p string) bool { return strings.HasPrefix(up, p) })
+}
+
 // Report queues an error raised outside a program message: a setting a
 // command staged that the board refused when the owner committed it. A
 // *hal.Refusal is a settings conflict with the refusal as its text; any
@@ -306,7 +338,7 @@ func (e *Engine) execIEEE(msg []byte) []byte {
 			pendingSemi: lastOut && strings.HasSuffix(hdr, "?"),
 		}
 		before := e.pushes
-		err := cmd.Handler(c)
+		err := e.run(cmd, c)
 		pushed := e.pushes != before
 		if err != nil && !pushed {
 			e.pushError(ErrExecution, "")
@@ -396,7 +428,7 @@ func (e *Engine) lineUnit(c *Call, unit string) {
 	}
 	c.Header, c.Suffix, c.arg, c.outputs = cmd.Pattern, c.sufBuf[:nsuf], arg, 0
 	before := e.pushes
-	if err := cmd.Handler(c); err != nil && e.pushes == before {
+	if err := e.run(cmd, c); err != nil && e.pushes == before {
 		e.lineFail(c.out, ErrExecution)
 	}
 }

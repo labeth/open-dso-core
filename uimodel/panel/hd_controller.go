@@ -340,7 +340,7 @@ func (h *HD) Input(ev hal.InputEvent) {
 		}
 		h.breakDrag()
 		h.u.Input()
-		if h.sweeps() { // it ends Auto setup or the search, as on the other scopes
+		if ev.Knob != KnobAdjust && h.sweeps() { // it ends Auto setup or the search, as on the other scopes
 			c.leaveKnob(ev.Knob)
 			h.workEnds()
 		}

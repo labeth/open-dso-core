@@ -237,10 +237,10 @@ function zones(st) {
     p.$("capClear").onclick();
     eq(lives, live, idx < 0 ? "a picture frozen by hand stays" : "the review ends");
   }
-  // ---- a step turned during Autoset goes from what Autoset set
+  // ---- a step turned during Autoset ends it, and goes from the value that is back
   for (const what of ["tdiv", "wheel", "vdiv3"]) {
     let done;
-    p = page({ autosetBusy: true, autosetDone: new Promise((r) => { done = r; }),
+    p = page({ autosetBusy: true, autosetDone: new Promise((r) => { done = r; }), autosetAsked: Promise.resolve(),
       // TRLC-LINKS: REQ-DSO-219
       kickMirrors() {} });
     const src = read('app_ui.js') + read('app_core.js') + read('app_geom.js') + read('app_controls.js');
@@ -256,12 +256,14 @@ function zones(st) {
     // TRLC-LINKS: REQ-DSO-219
     const step = () => what === "wheel" ? p.c.stepTdiv(1) : p.c.stepSelect(sel, 1);
     step(); step(); await settle();
-    eq(p.sent, [], what + ": nothing is sent while Autoset sets it");
-    sel.selectedIndex = 3; p.c.autosetBusy = false; done(true); await settle(); // Autoset's: 4
-    eq(p.sent.map((x) => x[1]), [5, 6], what + ": two steps from Autoset's value");
+    eq(p.sent, [], what + ": no step goes from a value of the sweep");
+    eq(p.asked.map((x) => [x.url, x.body]), [["/api/panel", '{"end":true}'], ["/api/panel", '{"end":true}']], what + ": the sweep is asked to end");
+    for (const x of p.asked) x.answer({ ok: true });
+    sel.selectedIndex = 3; p.c.autosetBusy = false; done(true); await settle(); // back at 4
+    eq(p.sent.map((x) => x[1]), [5, 6], what + ": two steps from the value that is back");
     p.c.autosetBusy = true; p.c.autosetDone = Promise.resolve(false); p.sent.length = 0;
-    sel.selectedIndex = 1; step(); await settle();
-    eq(p.sent, [], what + ": none after an Autoset that failed");
+    sel.selectedIndex = 1; p.asked.length = 0; step(); await settle(); p.asked[0].answer({ ok: true }); await settle();
+    eq(p.sent, [], what + ": none after an Autoset that did not answer");
   }
   // ---- SOUND opened before the scope said it has no audio stream: it says why
   // once told, and stops asking; and another view starts with nothing of the last

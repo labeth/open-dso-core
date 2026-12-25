@@ -200,6 +200,12 @@ type UIKeys interface {
 	RemoteKnob(name string, dir, steps int, nomenu bool) uimodel.SetResult
 }
 
+// UISettings makes way for a setting made past the panel: it ends an Auto or
+// a search for a bus and returns once its settings are back.
+type UISettings interface {
+	SettingComes() error
+}
+
 // UIPageStream starts or ends the scope's decoded stream for a page.
 type UIPageStream interface {
 	PageStream(on bool) uimodel.SetResult

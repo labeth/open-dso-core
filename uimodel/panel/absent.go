@@ -107,6 +107,7 @@ func acqInfoRows(s *sv, g geom) []wsview.Row {
 const (
 	labelUnavailable = "Unavailable"
 	labelUndo        = "Undo"
+	labelDone        = "Done"
 	labelCancel      = "Cancel"
 	jobNone          = "no job here"
 	ctlAdjustPush    = "Adjust push"

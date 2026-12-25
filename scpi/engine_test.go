@@ -280,3 +280,39 @@ func TestReportCommitRefusal(t *testing.T) {
 		{"SYST:ERR?", `0,"No error"` + "\n"},
 	})
 }
+
+// BeforeSetting is called before a command that changes a setting, and before
+// no query nor a command of the status model; an error from it refuses the
+// command.
+// TRLC-LINKS: REQ-DSO-024, REQ-DSO-223
+func TestBeforeSetting(t *testing.T) {
+	made, before, busy := 0, 0, error(nil)
+	d := Dialect{Name: "test", Grammar: IEEE}
+	d.Commands = append(d.Commands,
+		Command{"TDIV", func(*Call) error { made++; return nil }},
+		Command{"TDIV?", func(c *Call) error { c.Legacy("TDIV", "TIME_DIV", "1", "S"); return nil }},
+		Command{"SCDP", func(*Call) error { return nil }},
+		Command{":TIMebase:SCALe", func(*Call) error { made++; return nil }},
+	)
+	e := New(d, nil)
+	e.BeforeSetting(func() error {
+		before++
+		e.Do(func() {}) // the UI model may ask the engine meanwhile
+		return busy
+	})
+	for _, x := range []struct {
+		line         string
+		made, before int
+	}{
+		{"TDIV 1MS\n", 1, 1}, {":TIM:SCAL 1E-3\n", 1, 1}, {"TDIV?\n", 0, 0}, {"SCDP\n", 0, 0}, {"*CLS\n", 0, 0},
+	} {
+		made, before = 0, 0
+		if e.Exec([]byte(x.line)); made != x.made || before != x.before {
+			t.Errorf("%q: made %d, asked %d; want %d, %d", x.line, made, before, x.made, x.before)
+		}
+	}
+	made, busy = 0, errors.New("busy")
+	if e.Exec([]byte("TDIV 1MS\n")); made != 0 {
+		t.Error("a refused command ran")
+	}
+}

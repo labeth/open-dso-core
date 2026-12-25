@@ -119,8 +119,8 @@ func (h *HD) dragSet() {
 		return
 	}
 	if auto, search := h.c.hdSweep(); auto || search {
-		h.dragStop() // the settings are not ours now
-		_ = h.sweeping()
+		h.dragStop() // begun meanwhile: the settings are not this finger's now
+		h.refuse(choose(auto, "Auto setup is running", "Looking for the bus"), "Lift the finger and drag again")
 		return
 	}
 	err := d.set(d)

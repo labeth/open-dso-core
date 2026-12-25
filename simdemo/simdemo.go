@@ -122,6 +122,9 @@ type Options struct {
 	// the handler to a host that serves it itself (the browser's worker).
 	Listen string
 	Serve  func(h http.Handler)
+	// Own puts a scope's own parts into the composition: its test runs its
+	// device main's UI, web and SCPI on the simulated board.
+	Own func(o *scopeapp.Options)
 	// Stored, Persist, OnPresent, OnLamps and Turn are the board's (simboard.Config).
 	Stored    map[string]map[string][]byte
 	Persist   func(store, key string, val []byte)
@@ -218,7 +221,11 @@ func Run(ctx context.Context, profileYAML []byte, d Demo, o Options) error {
 	if err != nil {
 		return err
 	}
-	return scopeapp.Run(ctx, b, Compose(d, o, b))
+	so := Compose(d, o, b)
+	if o.Own != nil {
+		o.Own(&so)
+	}
+	return scopeapp.Run(ctx, b, so)
 }
 
 // Compose is the demo's composition: a device main's (scopeapp.Run over

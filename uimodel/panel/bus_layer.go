@@ -230,7 +230,7 @@ func (c *Controller) matchFromLayer() error {
 	if !ok {
 		return errors.New("this layer offers no match for the packet")
 	}
-	if err := c.setMatchTokens(toks); err != nil {
+	if err := c.chooseMatch(toks); err != nil {
 		return err
 	}
 	if s.decProto == framecalc.ProtoI2C {

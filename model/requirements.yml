@@ -3006,9 +3006,10 @@ requirements:
     that workspace is active), which leave an open LCD sheet as it is. The phone's keys and knobs ({"button"|"knob",
     "remote":true}) are answered once they have run and never work the LCD's menus. The menu keys and F-keys are
     refused. The S/DIV, Adjust and Position turns and the Adjust and Position pushes wait while a menu is open there.
-    The Adjust push is refused where it would open one. While Autoset sweeps, every remote change (sheet sets, actions,
-    presets, typed text, workspace keys, from any client) is refused with the reason; Autoset itself cancels the
-    sweep, and a key or a knob of the panel ends it and then does its own job. Each answer lists the rows that call changed, measured on the panel goroutine.
+    The Adjust push is refused where it would open one. While Autoset sweeps or a search for a bus runs, a change
+    (a sheet set, an action, a preset, typed text, a workspace key, a control of the scope page, SCPI) ends it, and is
+    made on the settings from before; one it does not make way for within 2 s is refused with the reason. Adjust moves
+    a selection, in an open menu beside the sweep too, and with nothing open does nothing then. Each answer lists the rows that call changed, measured on the panel goroutine.
     An Autoset the phone starts reports its sweep's rows when it ends. The history lives in the phone's browser.
     It books only those rows as the phone's, and every other change as the scope's or another remote's. Live texts
     (a mask test's counts, COMPARE's trigger stability) stay out of the remote's Seq, and SheetsSeq moves only with
@@ -4838,8 +4839,8 @@ requirements:
   text: The instrument shall, when AUTO is pressed in the BUS workspace, forget the bus decoded, fit the vertical with
     the threshold midway, detect the bus again and fill in the decoder settings, and put the hardware trigger on the
     start of the bus's frames with a timebase that shows whole messages with every bit resolved, end the search
-    at once at any key but Print and Help and at any knob, which then does its own job on the settings from before, and
-    put every setting back as it was when it finds no signal or no bus or is ended.
+    at once at any key but Print and Help and at any setting made from the panel, a page or SCPI, which is then done on
+    the settings from before, and put every setting back as it was when it finds no signal or no bus or is ended.
   status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
@@ -4973,8 +4974,8 @@ requirements:
   text: The instrument shall offer a cancellable autoset sweep using live-frame measurements to select timebase,
     vertical scale, centering and trigger level, with a no-signal scale restoration path, choose the same at every
     press for the same signal, reading a line that does not repeat, as a bus's data, by twice its shortest pulse,
-    end at any key but Print and Help and at any knob, which then does its own job on the settings from before, and put
-    every setting back as it was when it finds no signal.
+    end at any key but Print and Help and at any setting made from the panel, a page or SCPI, which is then done on
+    the settings from before, and put every setting back as it was when it finds no signal.
   status: implemented
   realizes:
   - CAP-DSO-AUTOSET

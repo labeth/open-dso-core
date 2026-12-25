@@ -331,7 +331,14 @@ function stStatus(msg) {
 // TRLC-LINKS: REQ-DSO-206
 function stOnDecodeChange() {
   if (!$("stArm")) return;
-  if (stProtoNum() === 0) { ++stArmGeneration; if (stOwn && (stArmed() || stModePending === 1)) stSetArmed(false); stStatus(""); }
+  if (stProtoNum() === 0) { ++stArmGeneration; if (stOwn && (stArmed() || stModePending === 1)) stDisarmLater(); stStatus(""); }
+}
+// stDisarmLater disarms once no Auto runs: Auto turns the decoding off while
+// it looks for the bus, and a setting this page sent of itself would end it.
+// TRLC-LINKS: REQ-DSO-206
+function stDisarmLater() {
+  if (scopeSweeps()) { setTimeout(stDisarmLater, 250); return; }
+  if (stProtoNum() === 0 && stOwn && (stArmed() || stModePending === 1)) stSetArmed(false);
 }
 // stOnPageEdit sends a decoder setting edited on this page that the scope has
 // no row for (UART word and parity, inverted inputs, the threshold, SENT's
@@ -422,6 +429,6 @@ setInterval(() => {
     if (!late) stOwn = false;
   }
   if (!st.serial_mode && stArmed()) { $("stArm").classList.remove("on"); stOwn = false; } // engine disarmed elsewhere
-  if (stProtoNum() === 0) { if (stOwn && stArmed()) stSetArmed(false); stStatus(); return; }
+  if (stProtoNum() === 0) { if (stOwn && stArmed() && !scopeSweeps()) stSetArmed(false); stStatus(); return; }
   stStatus();
 }, 1000);

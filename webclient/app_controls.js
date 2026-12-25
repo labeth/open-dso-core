@@ -12,7 +12,6 @@ $("run").onclick = async () => {
   if (runAsked) return;
   runAsked = true;
   try {
-    if (autosetBusy && !await autosetDone) return;
     const r = await send("runtoggle", 0);
     if (r.ok && st) { st.running = !!r.applied; st.single = false; applyStatus(); }
   } finally { runAsked = false; }
@@ -127,7 +126,7 @@ async function sendChan(control, n, value) { return sendBody({ control, ch: n - 
 // sendBody posts one /api/set body as it is.
 // TRLC-LINKS: REQ-DSO-204
 async function sendBody(body) {
-  if (autosetBusy && !await autosetDone) return { ok: false, err: AUTOSET_FAILED };
+  await autosetAsked;
   return postSet(body);
 }
 

@@ -156,6 +156,9 @@ type SCPI struct {
 	Exec func(msg []byte) []byte
 	// Report hears the instrument's refusals (a HAL scope's error queue).
 	Report func(error)
+	// BeforeSetting makes a command that changes a setting call fn first
+	// (scpi.Engine.BeforeSetting); nil: none does.
+	BeforeSetting func(fn func() error)
 	// Setups wires *SAV/*RCL to the setup memory once it exists.
 	Setups func(*panel.SharedSetups)
 }
@@ -523,6 +526,9 @@ func startSCPI(ctx context.Context, env *Env, o Options) error {
 	env.SCPI = s
 	if s.Report != nil && env.Model != nil {
 		env.Model.OnRefused(s.Report)
+	}
+	if s.BeforeSetting != nil {
+		s.BeforeSetting(env.UI.SettingComes)
 	}
 	if s.Exec == nil {
 		return nil

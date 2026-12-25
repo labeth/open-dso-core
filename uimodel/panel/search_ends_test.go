@@ -301,3 +301,59 @@ func TestAKnobEndsTheBusSearch(t *testing.T) {
 		})
 	}
 }
+
+// Adjust moves a selection: beside AUTO it moves the rows of an open menu, and
+// with nothing open it does nothing, a remote's answered so. A value it has
+// open in the menu is a setting: it ends AUTO first.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-213
+func TestAdjustBesideAuto(t *testing.T) {
+	t.Parallel()
+	for _, x := range []struct {
+		name         string
+		inSearch     bool
+		menu, edited bool
+	}{
+		{"nothing open, in the sweep", false, false, false},
+		{"nothing open, in the search", true, false, false},
+		{"a menu, in the sweep", false, true, false},
+		{"a menu, in the search", true, true, false},
+		{"a value, in the search", true, true, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, _, before := searchBench(t, wsview.Bus, tone)
+				pressAuto(t, b.c, x.inSearch)
+				row := ""
+				if x.menu {
+					b.c.mu.Lock() // as it stands open; opening it by its key ends AUTO
+					b.c.ui.open, b.c.ui.edit = true, x.edited
+					b.c.mu.Unlock()
+					b.c.resync()
+					row = b.c.PanelStatus().Sheet.Row.ID
+				}
+				b.c.lcdKnob(KnobAdjust, 1, 1)
+				if got := !b.c.AutosetBusy(); got != x.edited {
+					t.Errorf("AUTO ended: %v", got)
+				}
+				if moved := x.menu && b.c.PanelStatus().Sheet.Row.ID != row; moved != (x.menu && !x.edited) {
+					t.Errorf("the selection moved: %v, from %q", moved, row)
+				}
+				if !x.menu {
+					if r := b.c.RemoteKnob(KnobAdjust, 1, 1, false); r.OK || r.Error != autosetRefusal {
+						t.Errorf("a remote's: %+v", r)
+					}
+				}
+				if x.edited {
+					return
+				}
+				b.c.lcdKnob(KnobTdiv, 1, 1) // ends it: the settings from before are back
+				autoEnds(t, b.c)
+				for _, id := range settingsDiffer(before, allSettings(b.c)) {
+					if !strings.HasPrefix(id, "time.") {
+						t.Errorf("changed: %s", id)
+					}
+				}
+			})
+		})
+	}
+}

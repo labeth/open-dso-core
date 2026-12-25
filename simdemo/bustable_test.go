@@ -37,3 +37,21 @@ func TestAutoNamesEveryProtocol(t *testing.T) {
 		t.Run(x.scope, func(t *testing.T) { demotest.AutoNames(t, []byte(fx.Profile), []byte(fx.Demo), x.pace) })
 	}
 }
+
+// A setting made during AUTO or a search for a bus ends it and stands, from
+// the panel, a remote and the page alike. Each scope's app holds its own SCPI
+// to it too.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-162, REQ-DSO-212, REQ-DSO-223
+func TestASettingEndsAuto(t *testing.T) {
+	for _, scope := range []string{"open-sds1000cml", "open-sds800xhd"} {
+		raw, err := os.ReadFile(filepath.Join("testdata", "compositions", scope+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fx struct{ Profile, Demo string }
+		if err := json.Unmarshal(raw, &fx); err != nil {
+			t.Fatal(err)
+		}
+		t.Run(scope, func(t *testing.T) { demotest.SettingsEndAuto(t, []byte(fx.Profile), []byte(fx.Demo), nil) })
+	}
+}

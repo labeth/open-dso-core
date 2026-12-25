@@ -5,9 +5,9 @@ const vm = require('node:vm');
 const source = fs.readFileSync('app_core.js', 'utf8');
 const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/.exec(source)[0] + source.slice(source.indexOf('async function send(control, value)'));
 (async () => {
-  let busy = true, polls = 0, writes = [], now = 0;
+  let asked = false, busy = true, polls = 0, writes = [], now = 0;
   const sandbox = {
-    autosetBusy: false, autosetDone: Promise.resolve(true), st: {}, stServed: null,
+    autosetBusy: false, autosetDone: Promise.resolve(true), autosetAsked: Promise.resolve(), st: {}, stServed: null,
     // Existing valid measurements must not end autoset before the device ends it.
     frame: {m1: {vpp: 3.3, freq: 1e6}},
     // TRLC-LINKS: REQ-DSO-204
@@ -33,7 +33,8 @@ const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/
         // TRLC-LINKS: REQ-DSO-204
         return {ok: true, json: async () => ({panel: {AutosetBusy: busy}})};
       }
-      if (url === '/api/set') writes.push({busy, command: JSON.parse(options.body)});
+      if (url === '/api/panel') asked = true;
+      if (url === '/api/set') writes.push({asked, polls, command: JSON.parse(options.body)});
       // TRLC-LINKS: REQ-DSO-204
       return {ok: true, json: async () => ({ok: true})};
     }
@@ -43,19 +44,22 @@ const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/
   const single = sandbox.send('single', 1);
   await Promise.all([setting, single]);
   assert.equal(writes.length, 1);
-  assert.equal(writes[0].busy, false, 'SINGLE was sent while device autoset could overwrite it');
+  assert.ok(writes[0].asked, 'SINGLE overtook the press of Auto it was made after');
+  assert.ok(writes[0].polls < 20, 'SINGLE waited for the end of the Auto it ends');
   assert.ok(polls >= 40, 'queued panel event was mistaken for completed autoset');
   assert.equal(sandbox.autosetBusy, false);
-  // A device that never finishes must not release a queued acquisition command.
+  // A device that never finishes: the command is sent, and the scope answers it.
   polls = 0; writes = []; now = 0;
   // TRLC-LINKS: REQ-DSO-204
-  sandbox.fetch = async url => ({ok: true,
+  sandbox.fetch = async url => {
+    if (url === '/api/set') writes.push(url);
     // TRLC-LINKS: REQ-DSO-204
-    json: async () => url === '/api/status' ? {panel:{AutosetBusy:true}} : {ok:true}});
+    return {ok: true, json: async () => url === '/api/status' ? {panel:{AutosetBusy:true}} : {ok:true}};
+  };
   const stuck = sandbox.autoset();
-  const blocked = sandbox.send('single', 1);
-  await stuck;
-  assert.equal((await blocked).ok, false);
+  const sent = sandbox.send('single', 1);
+  await Promise.all([stuck, sent]);
+  assert.equal(writes.length, 1, 'a command sent during an Auto that never ends was dropped');
   // AUTO pressed while a sweep started on the scope runs cancels it: the sweep
   // can end before the first status read shows it busy. Its end (AutosetDone)
   // releases the page's controls, not the page's wait bound.
@@ -88,14 +92,10 @@ const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/
       // TRLC-LINKS: REQ-DSO-204
       return {ok: true, json: async () => ({panel: {AutosetBusy: polls < 180, AutosetDone: polls < 180 ? 7 : 8}})};
     }
-    if (url === '/api/set') writes.push({polls, command: JSON.parse(options.body)});
     // TRLC-LINKS: REQ-DSO-204
     return {ok: true, json: async () => ({ok: true})};
   };
-  const long = sandbox.autoset();
-  const after = sandbox.send('single', 1);
-  await Promise.all([long, after]);
-  assert.equal(writes.length, 1, 'the control sent during an 18 s AUTO was dropped');
-  assert.ok(writes[0].polls >= 180, 'the page released its controls before the 18 s AUTO ended');
+  await sandbox.autoset();
+  assert.ok(polls >= 180, 'the page took the 18 s AUTO for ended before its end');
   console.log('ALL PASS');
 })().catch(e => { console.error(e); process.exit(1); });

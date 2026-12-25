@@ -65,7 +65,7 @@ func (c *Controller) busAuto() {
 		return
 	}
 	stop := make(chan struct{})
-	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTO: framing the bus - any key or knob stops"
+	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTO: framing the bus - a key or setting ends it"
 	c.autosetRun++
 	c.autosetFrom = from
 	c.searchAnew()
@@ -148,7 +148,7 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 	// screen, was found one AUTO in six)
 	_ = c.setTrigPos(busTrigPos)
 	c.mu.Lock()
-	c.autosetMsg = "AUTO: finding the bus - any key or knob stops"
+	c.autosetMsg = "AUTO: finding the bus - a key or setting ends it"
 	c.ui.busDetecting = true
 	c.busFrameNext = busFrameAuto
 	c.mu.Unlock()

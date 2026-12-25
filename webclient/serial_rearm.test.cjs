@@ -28,7 +28,7 @@ function page() {
       toggle: (k, v) => { if (v) on.add(k); else on.delete(k); } } };
   }
   els.stRW.value = '2';
-  const c = { dcfg: { proto: 'uart', bits: 8, baud: 115200, auto: true }, st: { serial_mode: 0 }, statusAsked: Date.now(), STATUS_WAIT_MS: 1, document: {},
+  const c = { scopeSweeps: () => false, dcfg: { proto: 'uart', bits: 8, baud: 115200, auto: true }, st: { serial_mode: 0 }, statusAsked: Date.now(), STATUS_WAIT_MS: 1, document: {},
     // TRLC-LINKS: REQ-DSO-206
     $: (id) => els[id],
     // TRLC-LINKS: REQ-DSO-206

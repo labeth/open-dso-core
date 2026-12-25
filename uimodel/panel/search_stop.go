@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"errors"
 	"runtime"
 	"sync/atomic"
 	"time"
@@ -33,47 +34,88 @@ func (c *Controller) dropSearch() { c.searchDrop.Store(true) }
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) searchAnew() { c.searchDrop.Store(false) }
 
-// stopsAuto reports a key or knob that ends AUTO, and leavesSearch one that
-// ends a search for a bus without it (a menu works beside that one, and a
-// protocol picked there ends it; the Adjust knob moves in menus and lists).
+// A setting changed while AUTO or a search for a bus runs ends it, whichever
+// way the change comes in - a key, a knob, a finger, a remote's row, the page's
+// controls, SCPI: the settings go back to what they were, and then the change
+// is made on them (makeWay). It is never dropped without a word. What only
+// moves a selection, or shows another view, changes no setting.
+
+// stopsAuto reports a key that ends AUTO, and leavesSearch one that ends a
+// search for a bus without it (a menu works beside that one, and a setting
+// changed there ends it).
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-223
 func stopsAuto(key string) bool { return key != KeyPrint && key != KeyHelp }
 
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-214
 func leavesSearch(key string) bool {
-	return key == KeyRunStop || key == KeySingle || key == KeyDefaultSetup || knobNames[key] && key != KnobAdjust
+	return key == KeyRunStop || key == KeySingle || key == KeyDefaultSetup || knobNames[key]
+}
+
+// knobMoves reports a knob that only moves through what is open, a menu's rows
+// or tabs or an editor's bytes, and changes no setting.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-213
+func (c *Controller) knobMoves(name string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u := &c.ui
+	switch name {
+	case KnobTdiv:
+		return u.open || u.wpick
+	case KnobAdjust:
+		return u.wpick || u.open && (u.sub != subNone || !u.edit)
+	case KnobHorizPos:
+		return u.wpick || u.open && (u.sub != subNone || u.edit && u.digits.on)
+	}
+	return false
 }
 
 // leaveKnob is leave for a knob: the step it takes next is from the settings
-// as they are back. A menu open keeps the knobs that move in it to itself.
+// as they are back. What a knob moves in a menu goes on beside a search, and
+// Adjust's beside AUTO too; Adjust with nothing open has nothing to act on
+// then, and does nothing. busy reports a knob that does not turn.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-214, REQ-DSO-223
 func (c *Controller) leaveKnob(name string) (busy bool) {
 	c.mu.Lock()
-	auto, search := c.autosetBusy, c.ui.busDetecting
-	menu := c.ui.menuUp(c.now())
+	auto, search, open := c.autosetBusy, c.ui.busDetecting, c.ui.open
 	c.mu.Unlock()
-	if !auto && (!search || menu && (name == KnobTdiv || name == KnobHorizPos)) {
+	moves := c.knobMoves(name)
+	switch {
+	case !auto && !search, moves && (!auto || name == KnobAdjust):
 		return false
+	case name == KnobAdjust && !open:
+		return true
 	}
-	busy = c.leave(name)
+	busy = c.endWork()
 	c.resync()
 	return busy
 }
 
-// leave ends AUTO or the search for a bus that key (or a knob) ends, the settings
-// going back to what they were, before the key does its own job. busy reports that AUTO
-// still runs (the key does not end it, or it did not end in time).
+// leave ends AUTO or the search for a bus that key ends, before the key does
+// its own job. busy reports that AUTO still runs (the key does not end it, or
+// it did not end in time).
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-214, REQ-DSO-223
 func (c *Controller) leave(key string) (busy bool) {
 	c.mu.Lock()
 	auto, search := c.autosetBusy, c.ui.busDetecting
+	c.mu.Unlock()
 	if !auto && !search {
-		c.mu.Unlock()
 		return false
 	}
 	if auto && !stopsAuto(key) || !auto && !leavesSearch(key) {
-		c.mu.Unlock()
 		return auto
+	}
+	c.endWork()
+	return c.AutosetBusy()
+}
+
+// endWork ends AUTO and the search for a bus, and waits until the settings are
+// back as they were; busy reports one that did not end in time.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-214, REQ-DSO-223
+func (c *Controller) endWork() (busy bool) {
+	c.mu.Lock()
+	if !c.autosetBusy && !c.ui.busDetecting {
+		c.mu.Unlock()
+		return false
 	}
 	if c.autosetStop != nil {
 		close(c.autosetStop)
@@ -83,13 +125,73 @@ func (c *Controller) leave(key string) (busy bool) {
 	c.dropSearch()
 	for end := time.Now().Add(leaveWait); time.Now().Before(end); time.Sleep(leaveLook) {
 		c.mu.Lock()
-		auto, search = c.autosetBusy, c.ui.busDetecting
+		busy = c.autosetBusy || c.ui.busDetecting
 		c.mu.Unlock()
-		if !auto && !search {
-			break
+		if !busy {
+			return false
 		}
 	}
-	return auto
+	return true
+}
+
+// errStillBusy is the answer to a change that AUTO or a search did not make
+// way for in time.
+var errStillBusy = errors.New("Auto did not end in time: nothing was changed") //nolint:staticcheck // ST1005: a notice of the screen, shown as it is
+
+// makeWay ends AUTO or the search for a bus before a setting is changed. Call
+// it on the panel goroutine, before the settings the change starts from are
+// read.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-212, REQ-DSO-214, REQ-DSO-223
+func (c *Controller) makeWay() error {
+	c.mu.Lock()
+	work := c.autosetBusy || c.ui.busDetecting
+	c.mu.Unlock()
+	if !work {
+		return nil
+	}
+	if c.endWork() {
+		return errStillBusy
+	}
+	c.resync()
+	return nil
+}
+
+// makeWayFor is makeWay for a key or an action of row r: AUTO's own key ends
+// AUTO itself, Print and Help change nothing, and Auto-detect's again leaves the
+// search it began.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-214, REQ-DSO-223
+func (c *Controller) makeWayFor(r *row) error {
+	switch r.id {
+	case "sys.autoset", "sys.print", "sys.help":
+		return nil
+	case "bus.auto_detect":
+		if !c.AutosetBusy() {
+			return nil
+		}
+	}
+	return c.makeWay()
+}
+
+// chooseMatch is setMatchTokens for a match the user gives.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
+func (c *Controller) chooseMatch(toks []string) error {
+	if err := c.makeWay(); err != nil {
+		return err
+	}
+	return c.setMatchTokens(toks)
+}
+
+// SettingComes is makeWay for a setting that reaches the instrument past the
+// panel (the page's controls, SCPI): once it returns nil the setting may be
+// made. It takes its turn after the keys pressed before it, so an AUTO just
+// asked for is ended too.
+// TRLC-LINKS: REQ-DSO-024, REQ-DSO-162, REQ-DSO-212, REQ-DSO-223
+func (c *Controller) SettingComes() error {
+	var err error
+	if !c.onPanel(func() { err = c.makeWay() }) {
+		return errors.New("the panel is busy")
+	}
+	return err
 }
 
 // detectIn is the detection on frame f's pair of lines, within the look's time

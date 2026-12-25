@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/uimodel"
@@ -32,7 +33,7 @@ func (w *webRig) press(id, row, button string) uimodel.DrawerResult {
 }
 
 // An Auto setup that a page began is one step, made when the sweep has ended:
-// nothing else is set meanwhile, what somebody then changes at the scope is
+// what somebody then changes at the scope is
 // not in it, and undoing it gives back the settings before.
 // TRLC-LINKS: REQ-DSO-418
 func TestTouchPageAutoSetupIsOneStep(t *testing.T) {
@@ -56,10 +57,8 @@ func TestTouchPageAutoSetupIsOneStep(t *testing.T) {
 	c.mu.Unlock()
 	w.p.steps.sweep = &pageSweep{number: run, before: before, main: "sys.autoset", name: "Auto setup"}
 
-	call, _ := w.find("ch1", "ch1.coupling", "")
-	call.Op, call.N = uimodel.DrawerOpChoose, 2
-	if r := w.p.Use(call); r.OK || !strings.Contains(r.Error, "Auto setup is running") || r.Busy == "" {
-		t.Errorf("during the sweep: %v %q, busy %q", r.OK, r.Error, r.Busy)
+	if d := w.p.Drawers(0); d.Busy != "Auto setup is running" {
+		t.Errorf("during the sweep: busy %q", d.Busy)
 	}
 	if err := rowByID["ch1.offset"].setN(c, 1); err != nil { // the sweep's own changes
 		t.Fatal(err)
@@ -218,4 +217,38 @@ func TestTouchRollReason(t *testing.T) {
 	if _, ct := w.find("time", "time.roll", ""); ct.Off != "No roll here" {
 		t.Errorf("%q", ct.Off)
 	}
+}
+
+// A setting a page makes in a drawer ends the Auto setup that runs, and is
+// made on the settings from before.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-418
+func TestATouchPagesSettingEndsAuto(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWebRig(t)
+		c, stop := w.c, make(chan struct{})
+		offset, was := rowText(c, "ch1.offset"), rowText(c, "ch1.coupling")
+		from := c.markChanges()
+		c.mu.Lock()
+		c.autosetBusy, c.autosetStop, c.autosetFrom = true, stop, from
+		c.autosetRun++
+		c.mu.Unlock()
+		if err := rowByID["ch1.offset"].setN(c, 1); err != nil { // the sweep's own change
+			t.Fatal(err)
+		}
+		go func() {
+			<-stop
+			if err := rowByID["ch1.offset"].setN(c, 0); err != nil { // and its restore
+				t.Error(err)
+			}
+			c.endAutoset(stop)
+		}()
+		call, _ := w.find("ch1", "ch1.coupling", "")
+		call.Op, call.N = uimodel.DrawerOpChoose, 2
+		if r := w.p.Use(call); !r.OK || c.AutosetBusy() {
+			t.Fatalf("%v %q, Auto runs %v", r.OK, r.Error, c.AutosetBusy())
+		}
+		if now := rowText(c, "ch1.coupling"); now == was || rowText(c, "ch1.offset") != offset {
+			t.Errorf("coupling %s, was %s; offset %s, was %s", now, was, rowText(c, "ch1.offset"), offset)
+		}
+	})
 }

@@ -357,7 +357,7 @@
   // TRLC-LINKS: REQ-DSO-220
   const singleB = button({ label: "Single", sub: "one shot", cls: "dk", aria: "Single", onTap: () => { singleSeen = false; pressKey("single"); } });
   singleB.id = "single";
-  // while Autoset sweeps the scope takes no other change; a second press cancels it, as on the panel
+  // a second press cancels an Autoset that sweeps, as on the panel; another change ends it too
   // TRLC-LINKS: REQ-DSO-220
   const autoB = button({ label: "Auto", sub: "autoset", cls: "dk primary", aria: "Auto (autoset)", onTap: () => actRow("sys.autoset", "autoset", panel().AutosetBusy ? "Autoset cancelled" : "Autoset") });
   autoB.id = "auto";

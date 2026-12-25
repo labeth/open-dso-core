@@ -364,7 +364,7 @@ func (c *Controller) matchOK() error {
 	c.mu.Lock()
 	toks := append([]string(nil), c.kb.toks...)
 	c.mu.Unlock()
-	if err := c.setMatchTokens(toks); err != nil {
+	if err := c.chooseMatch(toks); err != nil {
 		c.mu.Lock()
 		c.kb.msg = err.Error() // the editor stays open with the reason
 		c.mu.Unlock()
@@ -607,7 +607,7 @@ func (c *Controller) pickUse(n int) error {
 	for _, t := range p.toks[p.start : p.start+n] {
 		toks = append(toks, t.Text)
 	}
-	if err := c.setMatchTokens(toks); err != nil {
+	if err := c.chooseMatch(toks); err != nil {
 		return err
 	}
 	c.pickCancel()

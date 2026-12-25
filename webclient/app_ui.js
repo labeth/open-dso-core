@@ -338,13 +338,16 @@ function knobWheel(el, step) {
   }, { passive: false });
 }
 
-// stepAfterAutoset holds a step turned while Autoset runs until it ended: it
-// goes from the value Autoset set, not over it from the one before. True when
-// it waits.
+// stepAfterAutoset ends an Autoset of this page for a step turned while it
+// runs, as a knob of the scope does: the step goes from the value that is back,
+// not from one of the sweep's. True when it waits.
 // TRLC-LINKS: REQ-DSO-219, REQ-DSO-315
 function stepAfterAutoset(step) {
   if (!autosetBusy) return false;
-  autosetDone.then((ok) => { if (ok) step(); });
+  autosetAsked
+    .then(() => fetch("/api/panel", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ end: true }) }))
+    .catch(() => {}) // no answer: the sweep's end tells
+    .then(() => autosetDone).then((ok) => { if (ok) step(); });
   return true;
 }
 // TRLC-LINKS: REQ-DSO-219

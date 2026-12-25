@@ -42,6 +42,7 @@ func (s *Server) hPanel(w http.ResponseWriter, r *http.Request) {
 		Workspace string `json:"workspace"`
 		Again     bool   `json:"again"`
 		For       string `json:"for"` // AUTO: the workspace it frames for
+		End       bool   `json:"end"` // end an Auto or a search for a bus, as a setting does
 		Type      *struct {
 			Text string `json:"text"`
 		} `json:"type"`
@@ -57,6 +58,15 @@ func (s *Server) hPanel(w http.ResponseWriter, r *http.Request) {
 	ui, ok := s.sc.UI()
 	if !ok {
 		WriteJSON(w, map[string]any{"ok": false, "err": "no panel"})
+		return
+	}
+	if us, ok := ui.(UISettings); ok && req.End {
+		err := us.SettingComes()
+		out := map[string]any{"ok": err == nil}
+		if err != nil {
+			out["err"] = err.Error()
+		}
+		WriteJSON(w, out)
 		return
 	}
 	if req.Workspace != "" || req.Again {

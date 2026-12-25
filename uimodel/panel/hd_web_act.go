@@ -58,8 +58,11 @@ func (p *TouchPage) Use(call uimodel.DrawerCall) uimodel.DrawerResult {
 func (p *TouchPage) use(call *uimodel.DrawerCall) (step *uimodel.DrawerStep, sweep bool, err error) {
 	c := p.c
 	p.settle()
-	if c.AutosetBusy() && (call.Op != uimodel.DrawerOpPress || call.Row != "sys.autoset") {
-		return nil, false, errors.New("Auto setup is running: changes wait until it is done") //nolint:staticcheck // ST1005: a name of the screen, shown as it is
+	if row := call.Row; !hdScreens(row) && call.Drawer != hdDrawScreen && row != "sys.autoset" && row != "sys.print" {
+		if err := c.makeWay(); err != nil {
+			return nil, false, err
+		}
+		p.settle()
 	}
 	switch call.Op {
 	case uimodel.DrawerOpUndo, uimodel.DrawerOpRedo:

@@ -831,16 +831,15 @@ func wsIndex(name string) int {
 	return -1
 }
 
-// autosetRefusal: while Autoset sweeps, a remote's changes wait, as the
-// panel's keys do (its scale changes and acquisitions are not to be raced);
-// only Autoset itself runs, as a second press cancels it.
-const autosetRefusal = "Autoset is running: changes wait until it is done (Autoset again cancels it)"
+// autosetRefusal: what a remote's Adjust, Print and Help, which do not end
+// AUTO, answer while it runs.
+const autosetRefusal = "Auto or a search for the bus is running: this does nothing until it is done"
 
 // remoteWorkspace is RemoteWorkspace on the panel goroutine.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-220
 func (c *Controller) remoteWorkspace(ws wsview.WS) SetResult {
-	if c.AutosetBusy() {
-		return SetResult{Row: rowWorkspace, Error: autosetRefusal}
+	if c.leave(softkeys[ws]) { // as that key does
+		return SetResult{Row: rowWorkspace, Error: errStillBusy.Error()}
 	}
 	defer c.afterInput()
 	c.mu.Lock()
@@ -897,8 +896,7 @@ var remoteKeys = map[string]bool{
 
 // RemoteKey presses a key of the panel for a remote and answers once it has
 // run, with the rows it changed and the notice it raised (remoteCall). It
-// is refused while Autoset sweeps (but AUTO, which cancels the sweep), as
-// the panel's own keys are ignored then, and where it would open, move or
+// ends AUTO first, as on the panel, and is refused where it would open, move or
 // close a menu on the LCD: the menu keys and F-keys, the Adjust and Position
 // pushes while a menu is open there (any key with nomenu), and the Adjust
 // push where it opens one (SCOPE's row sheet, BUS's byte picker). Like a
@@ -946,8 +944,13 @@ func (c *Controller) RemoteKnob(name string, dir, steps int, nomenu bool) SetRes
 	dir = choose(dir >= 0, 1, -1)
 	menuKnob := name == "tdiv" || name == "adjust" || name == "horizpos"
 	return c.remoteCall(name, func() SetResult {
-		c.leaveKnob(name) // as on the panel
-		if why := c.remoteWaits(true, nomenu || menuKnob); why != "" {
+		if why := c.remoteWaits(false, nomenu || menuKnob); why != "" {
+			return SetResult{Row: name, Error: why}
+		}
+		if c.leaveKnob(name) { // as on the panel
+			return SetResult{Row: name, Error: autosetRefusal}
+		}
+		if why := c.remoteWaits(true, false); why != "" {
 			return SetResult{Row: name, Error: why}
 		}
 		c.resync()
@@ -989,12 +992,15 @@ func (c *Controller) remoteWaits(autoset, nomenu bool) string {
 // remoteAgain is RemoteAgain on the panel goroutine.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-218, REQ-DSO-220
 func (c *Controller) remoteAgain() SetResult {
-	if c.AutosetBusy() {
-		return SetResult{Row: rowAgain, Error: autosetRefusal}
+	c.mu.Lock()
+	ws := c.ui.ws
+	c.mu.Unlock()
+	if c.leave(softkeys[ws]) { // as that key does
+		return SetResult{Row: rowAgain, Error: errStillBusy.Error()}
 	}
 	defer c.afterInput()
 	c.mu.Lock()
-	ws, stacking := c.ui.ws, c.stack != nil
+	stacking := c.stack != nil
 	c.mu.Unlock()
 	switch {
 	case ws == wsview.Compare && stacking:
@@ -1052,8 +1058,8 @@ func (c *Controller) setRow(id string, value any, text string, remote bool) SetR
 	if r == nil || !rowShown(id, c.shape()) {
 		return SetResult{Row: id, Error: fmt.Sprintf("no row %q", id)}
 	}
-	if remote && c.AutosetBusy() {
-		return SetResult{Row: id, Error: autosetRefusal}
+	if err := c.makeWay(); err != nil {
+		return SetResult{Row: id, Error: err.Error()}
 	}
 	s := c.snap()
 	err := c.applyRow(r, s, value, text)
@@ -1148,8 +1154,8 @@ func (c *Controller) runAction(id, action string, remote bool) SetResult {
 	if r == nil || !rowShown(id, c.shape()) {
 		return SetResult{Row: id, Error: fmt.Sprintf("no row %q", id)}
 	}
-	if remote && id != "sys.autoset" && c.AutosetBusy() {
-		return SetResult{Row: id, Error: autosetRefusal}
+	if err := c.makeWayFor(r); err != nil {
+		return SetResult{Row: id, Error: err.Error()}
 	}
 	if r.kind == wsview.Number && r.presets != nil {
 		return c.runPreset(r, action, remote)
@@ -1254,8 +1260,8 @@ func (c *Controller) remoteLine(key, line string) {
 // typeText applies text to the LCD's current context (panel goroutine).
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
 func (c *Controller) typeText(text string) SetResult {
-	if c.AutosetBusy() {
-		return SetResult{Error: autosetRefusal}
+	if err := c.makeWay(); err != nil {
+		return SetResult{Error: err.Error()}
 	}
 	s := c.snap()
 	u := &s.ui

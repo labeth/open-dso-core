@@ -61,6 +61,8 @@ func (h *HD) adjust(n int) {
 		return
 	}
 	switch ws := v.State.Workspace; {
+	case v.Drawer.ID == "" && h.sweeps(): // it ends nothing that runs
+		h.nothing(v)
 	case v.Drawer.ID == hdDrawUndo && n < 0:
 		h.undo()
 	case v.Drawer.ID == hdDrawUndo:

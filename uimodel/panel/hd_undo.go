@@ -490,7 +490,7 @@ func (h *HD) change(x hdChange) bool {
 // views makes a step of the channel that a view just opened switched on.
 // TRLC-LINKS: REQ-DSO-300, REQ-DSO-407
 func (h *HD) views() {
-	if h.sweeping() {
+	if h.sweeps() {
 		return
 	}
 	before := h.settings()
@@ -666,18 +666,19 @@ func (h *HD) travel(done, none string, move func() (history.Step, bool)) {
 
 // ---- work in the background ----
 
-// sweeping reports whether Auto setup or a search for a bus has the settings,
-// and says so: nothing else may change them meanwhile.
+// sweeping ends Auto setup or a search for a bus before a setting is changed,
+// as on the other scopes (makeWay), and reports one that did not end in time.
 // TRLC-LINKS: REQ-DSO-407, REQ-DSO-417
 func (h *HD) sweeping() bool {
-	auto, search := h.c.hdSweep()
-	switch {
-	case auto:
-		h.refuse("Auto setup is running", "Press Auto to stop it")
-	case search:
-		h.refuse("Looking for the bus", "Press Run to stop it")
+	if !h.sweeps() {
+		return false
 	}
-	return auto || search
+	if err := h.c.makeWay(); err != nil {
+		h.refuse("Auto setup is running", "Nothing was changed")
+		return true
+	}
+	h.workEnds()
+	return false
 }
 
 // hdSweep reports Auto setup, and a search for a bus.

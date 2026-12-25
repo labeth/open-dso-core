@@ -259,7 +259,7 @@ func (c *Controller) editKeys(s *sv, r *row) []fkey {
 		{},
 		{},
 		{},
-		{label: "Done", value: r.valueText(s), run: func() error { c.endEdit(); c.setAdjTarget(r); return nil }},
+		{label: labelDone, value: r.valueText(s), run: func() error { c.endEdit(); c.setAdjTarget(r); return nil }},
 	}
 	if d := digitsNow(s, r); d.on {
 		move := func(n int) func() error { return func() error { c.digitMove(n, false); return nil } }
@@ -331,7 +331,7 @@ func (c *Controller) rowKeys(s *sv, r *row) []fkey {
 		out = append(out,
 			fkey{label: "Edit bytes", value: "keyboard", run: func() error { c.openMatchSub(); return nil }},
 			fkey{label: "From screen", value: "pick decoded", run: func() error { return c.openPickSub() }},
-			fkey{label: "Any byte", value: "clear match", run: func() error { return c.setMatchTokens(nil) }})
+			fkey{label: "Any byte", value: "clear match", run: func() error { return c.chooseMatch(nil) }})
 		if s.decLayer != "" { // the selected packet's transaction, as its layer names it
 			out = append(out, fkey{label: "From layer", value: "selected packet", run: c.matchFromLayer})
 		}
@@ -359,6 +359,12 @@ func (c *Controller) sheetPressF(i int) {
 		c.ui.flashRow, c.ui.flashI, c.ui.flashUntil = r.id, i, c.now().Add(350*time.Millisecond)
 	}
 	c.mu.Unlock()
+	if s.ui.sub == subNone && r.kind != wsview.Bytes && k.label != labelDone { // these open an editor, or end one
+		if err := c.makeWayFor(r); err != nil {
+			c.toast(err.Error(), 2000*time.Millisecond)
+			return
+		}
+	}
 	if err := k.run(); err != nil {
 		c.toast(err.Error(), 2000*time.Millisecond)
 		return

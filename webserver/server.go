@@ -91,7 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/status", s.hStatus)
 	mux.HandleFunc("/api/caps", s.hCaps)
 	mux.HandleFunc("/api/frame.bin", s.hFrameBin)
-	mux.HandleFunc("/api/set", s.hSet)
+	mux.HandleFunc("/api/set", s.setting(s.hSet))
 	mux.HandleFunc("/api/panel", s.hPanel)
 	mux.HandleFunc("/api/refs", s.hRefs)
 	mux.HandleFunc("GET /api/panel/wait", s.hPanelWait)
@@ -106,10 +106,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/stream/frames.bin", s.hStreamFrames)
 	mux.HandleFunc("GET /api/record.bin", s.canWait(s.hRecord))
 	mux.HandleFunc("/api/drawers", s.hDrawers)
-	mux.HandleFunc("/api/zones", s.hZones)
-	mux.HandleFunc("/api/serial", s.hSerial)
+	mux.HandleFunc("/api/zones", s.setting(s.hZones))
+	mux.HandleFunc("/api/serial", s.setting(s.hSerial))
 	mux.HandleFunc("GET /api/serial/protocols", s.hSerialProtocols)
-	mux.HandleFunc("/api/mask", s.hMask)
+	mux.HandleFunc("/api/mask", s.setting(s.hMask))
 	mux.HandleFunc("/api/maskfail", s.hMaskFail)
 	mux.HandleFunc("/api/bode", s.hBode)
 	mux.HandleFunc("GET /api/sound.bin", s.hSoundBin)
@@ -117,7 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/sound", s.hSound)
 	mux.HandleFunc("/api/screen.png", s.canWait(s.hScreen))
 	mux.HandleFunc("/api/claim", s.claims.ServeClaim)
-	mux.HandleFunc("/api/setup", s.hSetup)
+	mux.HandleFunc("/api/setup", s.setting(s.hSetup))
 	mux.HandleFunc("GET /debug/memory", s.hMemory)
 	if s.pprof {
 		mux.HandleFunc("/debug/pprof/", pprof.Index)
@@ -131,6 +131,25 @@ func (s *Server) Handler() http.Handler {
 	}
 	// "/" catches the page plus every embedded .js/.css (served in hRoot).
 	return s.counted(mux)
+}
+
+// setting is h for a route whose POST changes settings past the panel: the UI
+// model's Auto or search for a bus ends first and its settings go back
+// (UISettings), so that the change stands. One that did not end in time
+// refuses the change and says so.
+// TRLC-LINKS: REQ-DSO-162, REQ-DSO-212, REQ-DSO-223
+func (s *Server) setting(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ui, ok := s.sc.UI(); ok && r.Method == http.MethodPost {
+			if us, ok := ui.(UISettings); ok {
+				if err := us.SettingComes(); err != nil {
+					WriteJSON(w, map[string]any{"ok": false, "err": err.Error()})
+					return
+				}
+			}
+		}
+		h(w, r)
+	}
 }
 
 // counted is h with its panics counted and named in the status document

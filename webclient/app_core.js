@@ -751,7 +751,7 @@ async function pollStatus() {
 // sheetSet sets one of the scope's sheet rows, as the phone does, and polls
 // the status soon after.
 // TRLC-LINKS: REQ-DSO-211
-async function sheetSet(row, value) { return postOrdered("/api/sheets/set", "row " + row, { row, value }); }
+async function sheetSet(row, value) { await autosetAsked; return postOrdered("/api/sheets/set", "row " + row, { row, value }); }
 
 // pageStream asks the scope for its stream for this page, which then reads
 // it (on), or ends it: the scope ends a stream its page stopped reading.
@@ -851,7 +851,7 @@ function kickStatus() {
 // ---- controls ----
 // TRLC-LINKS: REQ-DSO-023
 async function send(control, value) {
-  if (autosetBusy && !await autosetDone) return { ok: false, err: AUTOSET_FAILED };
+  await autosetAsked; // the scope ends an Auto for a setting made after it
   return postSet({ control, value });
 }
 // postSet posts one /api/set body, in order with the control's others.
@@ -938,11 +938,13 @@ function postNow(url, key, body) {
   })();
   return w.now;
 }
-const AUTOSET_FAILED = "Not sent: the Autoset before it did not finish.";
 // AUTOSET_WAIT_MS bounds the page's wait for the scope's AUTO, as the phone's
 // (AUTOSET_MS): AUTO in BUS on a packet-image bus loads two FPGA images and
 // runs 11 to 14 s (ARINC 429), close to the 15 s the page waited.
 const AUTOSET_WAIT_MS = 30000;
+// scopeSweeps reports an Auto running, this page's or one begun elsewhere.
+// TRLC-LINKS: REQ-DSO-204
+function scopeSweeps() { return autosetBusy || !!(st && st.panel && st.panel.AutosetBusy); }
 // autoset runs the scope's AUTO for the workspace this page shows, or for
 // workspace forWs ("scope": the eye's fit wants SCOPE's edge-triggered
 // framing, not BUS's frame-start trigger).
@@ -952,6 +954,8 @@ async function autoset(forWs) {
   autosetBusy = true;
   let finishAutoset, completed = false, why = "no answer from the scope";
   autosetDone = new Promise(resolve => { finishAutoset = resolve; });
+  let asked;
+  autosetAsked = new Promise(resolve => { asked = resolve; });
   const btn = $("autoset"); btn.classList.add("on");
   try {
     // The last sweep that ended before the press: a press that cancels a sweep
@@ -972,6 +976,7 @@ async function autoset(forWs) {
       if (!got.ok) { why = got.err || got.error || "the scope did not take it"; return; }
     }
     catch (e) { return; }
+    asked();
     // Stable frequency can be a stale frame while the device is still
     // sweeping. Wait for the actual panel operation before releasing controls.
     const t0 = Date.now();
@@ -996,10 +1001,10 @@ async function autoset(forWs) {
     const p = st.panel || {};
     if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(p.Notice);
   } catch (e) {
-    // A failed status request must not release queued acquisition commands.
     completed = false;
   } finally {
     autosetBusy = false;
+    asked();
     finishAutoset(completed);
     $("autoset").classList.remove("on");
     if (!completed && typeof toast === "function") toast("Autoset did not finish: " + why, "warn");

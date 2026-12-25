@@ -148,48 +148,53 @@ func TestRemoteWorkspaceClosesTheBusPicker(t *testing.T) {
 	}
 }
 
-// While Autoset sweeps, a remote's changes wait (as the panel's keys do): a
-// set, a preset, an action, typed text and the workspace keys answer the
-// refusal and change nothing (COMPARE's again would start averaging under the
-// sweep); Autoset itself still runs, as its second press cancels.
-// TRLC-LINKS: REQ-DSO-137, REQ-DSO-220
-func TestRemoteWaitsForAutoset(t *testing.T) {
-	c, eng, _ := newC(t)
-	c.RemoteWorkspace("compare")
-	busy := func(b bool) { c.mu.Lock(); c.autosetBusy = b; c.mu.Unlock() }
-	refused := func(what string, res SetResult) {
-		t.Helper()
-		if res.OK || !strings.Contains(res.Error, "Autoset is running") {
-			t.Fatalf("%s during autoset: %+v", what, res)
+// A remote's change ends an Auto that runs, and is made: a set, a preset, an
+// action, typed text and the workspace keys. One that Auto does not make way
+// for in time is refused, says so and changes nothing.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-212, REQ-DSO-220
+func TestARemoteChangeEndsAuto(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, eng, _ := newC(t)
+		c.RemoteWorkspace("scope")
+		sweep := func(ends bool) { // an Auto that runs until it is stopped, or longer
+			stop := make(chan struct{})
+			c.mu.Lock()
+			c.autosetBusy, c.autosetStop = true, stop
+			c.mu.Unlock()
+			go func() {
+				<-stop
+				if ends {
+					c.endAutoset(stop)
+				}
+			}()
 		}
-	}
-	busy(true)
-	refused("again", c.RemoteAgain(""))
-	if eng.Snapshot().AcqMode != 0 {
-		t.Fatalf("again started averaging under the sweep (acq %d)", eng.Snapshot().AcqMode)
-	}
-	refused("a switch", c.RemoteWorkspace("bus"))
-	if ws := c.PanelStatus().Workspace; ws != "COMPARE" {
-		t.Fatalf("switched to %s during autoset", ws)
-	}
-	tdiv := rowText(c, "time.tdiv")
-	refused("a set", c.SheetSet("time.tdiv", nil, "1ms"))
-	refused("a preset", c.SheetAction("trig.holdoff", "1 ms"))
-	refused("an action", c.SheetAction("file.setup1", "save"))
-	refused("typed text", c.TypeText("2ms"))
-	if rowText(c, "time.tdiv") != tdiv || eng.Snapshot().HoldoffS != 0 || rowText(c, "file.setup1") != "empty" {
-		t.Fatalf("a refused change landed: tdiv %s, holdoff %g, setup 1 %q", rowText(c, "time.tdiv"), eng.Snapshot().HoldoffS, rowText(c, "file.setup1"))
-	}
-	if res := c.SheetAction("sys.autoset", ""); strings.Contains(res.Error, "Autoset is running") {
-		t.Fatalf("Autoset (its cancel) was refused: %+v", res)
-	}
-	busy(false)
-	if res := c.RemoteWorkspace("bus"); !res.OK {
-		t.Fatalf("a switch after autoset: %+v", res)
-	}
-	if res := c.SheetSet("time.tdiv", nil, "1ms"); !res.OK {
-		t.Fatalf("a set after autoset: %+v", res)
-	}
+		for _, x := range []struct {
+			what string
+			do   func() SetResult
+			made func() bool
+		}{
+			{"a set", func() SetResult { return c.SheetSet("time.tdiv", nil, "1ms") }, func() bool { return rowText(c, "time.tdiv") == "1ms" }},
+			{"a preset", func() SetResult { return c.SheetAction("trig.holdoff", "1 ms") }, func() bool { return eng.Snapshot().HoldoffS > 0 }},
+			{"a switch", func() SetResult { return c.RemoteWorkspace("compare") }, func() bool { return c.PanelStatus().Workspace == "COMPARE" }},
+			{"typed text", func() SetResult { return c.TypeText("1.25V") }, func() bool { return rowText(c, "trig.level") == "1.25V" }},
+		} {
+			if x.made() {
+				t.Fatalf("%s: as it was already", x.what)
+			}
+			if x.what == "typed text" {
+				press(t, c, "trigmenu")
+				goRow(t, c, "trig.level")
+			}
+			sweep(false)
+			if res := x.do(); res.OK || res.Error != errStillBusy.Error() || x.made() {
+				t.Errorf("%s, Auto does not end: %+v, made %v", x.what, res, x.made())
+			}
+			sweep(true)
+			if res := x.do(); !res.OK || !x.made() || c.AutosetBusy() {
+				t.Errorf("%s: %+v, made %v, Auto runs %v", x.what, res, x.made(), c.AutosetBusy())
+			}
+		}
+	})
 }
 
 // The remote's workspace keys run on the panel loop like its other changes.

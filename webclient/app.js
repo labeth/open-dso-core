@@ -291,6 +291,7 @@ let lastLineHTML = "", lastAria = "", lastLineSt = null, lastLineView = 0, lastL
 // each channel's vertical, and sets an edge trigger.
 let autosetBusy = false;
 let autosetDone = Promise.resolve(true);
+let autosetAsked = Promise.resolve(); // the scope has this page's press of Auto
 // TRLC-LINKS: REQ-DSO-023
 const sendPulse = () => sendParams("pulseparams", { lvl: +$("p-lvl").value / 100, min: +$("p-min").value * 1000, max: +$("p-max").value * 1000, cond: +$("p-cond").value });
 // TRLC-LINKS: REQ-DSO-023

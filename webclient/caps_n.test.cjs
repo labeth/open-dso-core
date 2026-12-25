@@ -129,7 +129,7 @@ function ctx(extra) {
         json: async () => ({ ok: true }),
       };
     },
-    autosetBusy: false,
+    autosetBusy: false, autosetAsked: Promise.resolve(),
     // TRLC-LINKS: REQ-DSO-1004
     kickStatus() {},
     // TRLC-LINKS: REQ-DSO-1004
