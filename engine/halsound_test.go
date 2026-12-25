@@ -209,3 +209,32 @@ func TestHALSoundMarksAndTakes(t *testing.T) {
 	waitFor("a single take", func() bool { tk := c.SoundTake(); return tk != nil && tk.Why == "single" })
 	waitFor("the single's stop", func() bool { s, _ := inst.Wanted(); return !s.Running })
 }
+
+// A block the board loses without counting it is a gap in the sound, and the
+// marks after it stay on their samples.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-272
+func TestHALSoundMarksStayPastALostBlock(t *testing.T) {
+	st := &markingStream{}
+	inst := instrument.New(loopState(hal.Auto), nil)
+	l, c := NewHALLoop(HALConfig{Board: markBoard{halfake.New(halfake.Config{}), st}, Instrument: inst, IdleWait: time.Millisecond, WaitSlice: time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { l.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	c.SetSoundMarks(SoundMarkConfig{Ch: 1, Level: 90, Rising: true})
+	c.LeaseSound(10 * time.Second)
+	waitUntil(t, "marks", func() bool { return len(c.SoundMarksSince(0)) > 1 })
+	st.mu.Lock()
+	st.first += 300
+	st.mu.Unlock()
+	n := len(c.SoundMarksSince(0))
+	waitUntil(t, "marks past the loss", func() bool { return len(c.SoundMarksSince(0)) > n+2 })
+	for i, m := range c.SoundMarksSince(0) {
+		if (m.At-500)%1000 != 0 {
+			t.Fatalf("mark %d is at %d, off the sample it marks", i, m.At)
+		}
+	}
+	if in := c.SoundInfo(); in.Losses != 1 {
+		t.Errorf("%d losses told, want 1", in.Losses)
+	}
+}
