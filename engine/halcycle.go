@@ -987,7 +987,7 @@ func (c *HALCycle) unpeaked(r hal.Request) hal.Request {
 // TRLC-LINKS: REQ-DSO-012
 func (c *HALCycle) sayPeak() {
 	r := c.cur.Request()
-	r.Mode = hal.PeakDetect
+	r.Mode, r.Trigger = hal.PeakDetect, new(c.cur.WantedSpec())
 	if c.rolls() {
 		r.Mode, r.Peaks = hal.RollMode, true
 	}
@@ -1065,7 +1065,9 @@ func (c *HALCycle) request(s instrument.State) hal.Request {
 	}
 	c.avg.on = avg
 	r, c.eresLen = c.eresed(r, s)
+	r.Trigger = new(s.WantedSpec())
 	r = c.unpeaked(r)
+	r.Trigger = nil
 	r.PretrigFrac = min(1, max(0, posFracOf(s, divsH(c.b.Profile())))) // the record's share before the trigger is the screen's
 	n := c.need
 	if avg || c.eresLen > 1 && s.Running && !s.Single {
