@@ -190,6 +190,7 @@ func (h *sig64) display(d *Display) {
 	h.str(d.FFTWindow)
 	h.num(d.DecProto)
 	h.num(d.DecBaud)
+	h.num(d.DecDataBaud)
 	h.num(d.DecChA)
 	h.num(d.DecChB)
 	h.flag(d.DecCPOL)

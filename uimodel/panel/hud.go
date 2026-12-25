@@ -38,7 +38,7 @@ func (c *Controller) fillHUD(hud *render.HUD, s *sv) {
 	hud.Match = render.MatchView(c.MatchEditor())
 	hud.Zoom, hud.ZoomOff = d.Zoom, d.ZoomOff
 	hud.Persist = d.Persist
-	hud.DecProto, hud.DecBaud = d.DecProto, d.DecBaud
+	hud.DecProto, hud.DecBaud, hud.DecDataBaud = d.DecProto, d.DecBaud, d.DecDataBaud
 	hud.DecChA, hud.DecChB = d.DecChA, d.DecChB
 	hud.DecCPOL, hud.DecCPHA, hud.DecLSB = d.DecCPOL, d.DecCPHA, d.DecLSB
 	hud.DecParity, hud.DecInverted = d.DecParity, d.DecInverted

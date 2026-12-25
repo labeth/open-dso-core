@@ -212,6 +212,7 @@ func TestAnalysisKeysMoveWithEveryInput(t *testing.T) {
 			{"layer direction", func(s *sv, _ *sample.Frame) { s.decLayerDir++ }},
 			{"parity", func(s *sv, _ *sample.Frame) { s.decParity += "x" }},
 			{"polarity", func(s *sv, _ *sample.Frame) { s.decInv = !s.decInv }},
+			{"data rate", func(s *sv, _ *sample.Frame) { s.decDataBaud += 1e6 }},
 		})},
 		{"bus features", func(s *sv, _ *sample.Frame) any { return busFeatureKey(s) }, bus},
 		{"repeat test", func(s *sv, _ *sample.Frame) any { return stabKey(s) }, slices.Concat(vert[:1], vert[2:])},

@@ -65,14 +65,16 @@ type Acq struct {
 // reset to Off on every app restart).
 // TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
 type Decode struct {
-	Proto  int  `json:"proto"` // 0=off 2=uart 3=i2c 4=spi 5..53 the other decoders (framecalc's numbers); 1, Auto, loads as a detection
-	Baud   int  `json:"baud"`
-	ChA    int  `json:"cha"` // UART source; I2C SCL; SPI CLK (0=C1 1=C2)
-	ChB    int  `json:"chb"` // I2C SDA; SPI DATA
-	CPOL   bool `json:"cpol"`
-	CPHA   bool `json:"cpha"`
-	LSB    bool `json:"lsb,omitempty"` // SPI least significant bit first
-	Format int  `json:"format"`        // 0=hex 1=ascii 2=both
+	Proto int `json:"proto"` // 0=off 2=uart 3=i2c 4=spi 5..53 the other decoders (framecalc's numbers); 1, Auto, loads as a detection
+	Baud  int `json:"baud"`
+	// DataBaud is the bit rate a CAN FD bus's data runs at, 0 found by the decoder.
+	DataBaud int  `json:"data_baud,omitempty"`
+	ChA      int  `json:"cha"` // UART source; I2C SCL; SPI CLK (0=C1 1=C2)
+	ChB      int  `json:"chb"` // I2C SDA; SPI DATA
+	CPOL     bool `json:"cpol"`
+	CPHA     bool `json:"cpha"`
+	LSB      bool `json:"lsb,omitempty"` // SPI least significant bit first
+	Format   int  `json:"format"`        // 0=hex 1=ascii 2=both
 	// SPI's data delay after the sampling edge (ns), or Auto (the data's eye
 	// measured); Fine: the FPGA's receivers on the samples at any rate.
 	DelayNs   float64 `json:"delay_ns,omitempty"`

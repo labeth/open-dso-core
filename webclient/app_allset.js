@@ -37,7 +37,7 @@ const ALL_GROUPS = [
     ["bodeDut", "Bode DUT channel", "fra"], ["bodeClear", "Clear Bode points", "fra"]]],
   ["Decode (BUS)", [["decProto", "Protocol", "decode uart i2c spi can sent manchester"], ["decDetect", "Auto-detect the bus", "find protocol"], ["busView", "BUS view", "packets log eye stream visual midi dmx keyboard led audio i2s spdif pdm"], ["streamStops", "What stops the scope's stream", "stream trigger error value hand"], ["streamWebDec", "Decode the stream in this browser", "stream decode browser client worker gap-free"],
     ["decScl", "I²C SCL channel", "i2c clock"], ["decSda", "I²C SDA channel", "i2c data"], ["decClk", "Clock channel (SPI, PS/2, SWD, MDIO, SD, PDI, cJTAG, Maple, caliper; Wiegand D0; encoder A; STEP)", ""], ["decData", "Data channel (SPI, PS/2, SWD, MDIO, SD, PDI, cJTAG, Maple, caliper; Wiegand D1; encoder B; DIR)", ""],
-    ["decLine", "Decode line", "uart channel"], ["decBaud", "Baud / bit rate", "uart speed"], ["decBits", "Data bits", "uart word"], ["decParity", "UART parity", "none even odd"], ["decLayer", "Bus layer", "layer chip flash eeprom rtc itm sbus edid"],
+    ["decLine", "Decode line", "uart channel"], ["decBaud", "Baud / bit rate", "uart speed"], ["decDataBaud", "CAN FD data rate", "can fd brs speed"], ["decBits", "Data bits", "uart word"], ["decParity", "UART parity", "none even odd"], ["decLayer", "Bus layer", "layer chip flash eeprom rtc itm sbus edid"],
     ["decSentTick", "SENT tick", "ns"], ["decSentNibbles", "SENT nibbles", ""], ["decCpol", "SPI CPOL", "mode"], ["decCpha", "SPI CPHA", "mode"], ["decMsb", "SPI bit order", "msb lsb"],
     ["dsClock", "SPI clock rate", "hz mhz frequency auto"], ["decInverted", "Inverted inputs", "polarity"], ["decAuto", "Auto threshold", "level"], ["decThr", "Decode threshold", "level"],
     ["decFmt", "Decode strip format", "hex ascii string"], ["decStream", "Stream log", "history stitch"], ["decHistClear", "Clear decode log", ""],
@@ -141,7 +141,7 @@ function allEntries() { const out = []; for (const [g, list] of ALL_GROUPS) for 
 // the class or id of the element that hides it.
 const ALL_WHEN = [
   [".dec-i2c", "with I²C decoding"], [".dec-spi", "with SPI decoding"], [".dec-clkdata", "with SPI or a clocked two-line bus (PS/2, SWD, MDIO, Wiegand, encoder, stepper, SD, PDI, cJTAG, Maple, caliper)"], [".dec-uart", "with UART decoding"],
-  [".dec-sent", "with SENT decoding"], [".dec-word", "with UART or Manchester decoding"],
+  [".dec-can", "with CAN decoding"], [".dec-sent", "with SENT decoding"], [".dec-word", "with UART or Manchester decoding"],
   [".dec-rate", "with a one-line protocol whose rate is a setting (UART, Manchester, CAN, MIL-1553, ARINC, USB, FlexRay, LIN, Modbus)"],
   [".dec-single", "with a one-line protocol"], [".dec-polarity", "with UART, I²C, SPI, SENT or MIL-1553 decoding"],
   ["#decRoles", "once a decode protocol is chosen"], ["#acqnRow", "in Average, ERes or Precision acquisition"],

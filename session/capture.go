@@ -64,6 +64,7 @@ type CaptureScope struct {
 type CaptureDecode struct {
 	Proto    int     `json:"proto"`
 	Baud     int     `json:"baud,omitempty"`
+	DataBaud int     `json:"data_baud,omitempty"` // CAN FD
 	ChA      int     `json:"ch_a"`
 	ChB      int     `json:"ch_b,omitempty"`
 	CPOL     bool    `json:"cpol,omitempty"`
@@ -82,7 +83,7 @@ func (d *CaptureDecode) display() uimodel.Display {
 		return uimodel.Display{DecProto: framecalc.ProtoOff}
 	}
 	return uimodel.Display{
-		DecProto: d.Proto, DecBaud: d.Baud, DecChA: d.ChA, DecChB: d.ChB, DecCPOL: d.CPOL, DecCPHA: d.CPHA,
+		DecProto: d.Proto, DecBaud: d.Baud, DecDataBaud: d.DataBaud, DecChA: d.ChA, DecChB: d.ChB, DecCPOL: d.CPOL, DecCPHA: d.CPHA,
 		DecLSB: d.LSB, DecFormat: d.Format, DecDelayNs: d.DelayNs, DecParity: d.Parity, DecInverted: d.Inverted,
 	}
 }
@@ -94,7 +95,7 @@ func decodeOf(d uimodel.Display) *CaptureDecode {
 		return nil
 	}
 	return &CaptureDecode{
-		Proto: d.DecProto, Baud: d.DecBaud, ChA: d.DecChA, ChB: d.DecChB, CPOL: d.DecCPOL, CPHA: d.DecCPHA,
+		Proto: d.DecProto, Baud: d.DecBaud, DataBaud: d.DecDataBaud, ChA: d.DecChA, ChB: d.DecChB, CPOL: d.DecCPOL, CPHA: d.DecCPHA,
 		LSB: d.DecLSB, Format: d.DecFormat, DelayNs: d.DecDelayNs, Parity: d.DecParity, Inverted: d.DecInverted,
 	}
 }

@@ -28,7 +28,7 @@ let busLater = false;       // a press held the list: it is written after it
 // busSettings names what the decoder reads the bus with: other settings read
 // another bus from the same record.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-278
-function busSettings() { return [decKey(), dcfg.baud, dcfg.bits, dcfg.cpol, dcfg.cpha, dcfg.msb, dcfg.layer, dcfg.layerAddr, dcfg.layerDir, dcfg.parity].join("|"); }
+function busSettings() { return [decKey(), dcfg.baud, dcfg.dataBaud, dcfg.bits, dcfg.cpol, dcfg.cpha, dcfg.msb, dcfg.layer, dcfg.layerAddr, dcfg.layerDir, dcfg.parity].join("|"); }
 
 // busPackets are the packets of the decode r of the frame, each with its time
 // (t, seconds from the trigger; NaN where the record has no time scale): a

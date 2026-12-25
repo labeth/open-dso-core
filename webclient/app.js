@@ -65,7 +65,7 @@ const navDrag = { active: false, grab: 0, a0: 0, b0: 0 };
 // ---- protocol decode ----
 const dcfg = {
   proto: "off", scl: 1, sda: 2, clk: 1, data: 2, line: 1,
-  threshold: null, auto: true, baud: 115200, bits: 8, parity: "none",
+  threshold: null, auto: true, baud: 115200, dataBaud: 0, bits: 8, parity: "none",
   cpol: 0, cpha: 0, msb: true, fmt: "hex", result: null,
   layer: "", layerAddr: -1, layerDir: 0, // the bus's layer (layers.js) and the I2C filter's address and direction
   good: null, // {key, r, dt}: the last decode that read this bus (Stream + trigger takes its figures)

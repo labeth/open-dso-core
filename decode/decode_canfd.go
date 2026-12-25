@@ -206,6 +206,10 @@ type canFrame struct {
 // stuff count, fixed stuff bits and CRC all check.
 var canDataBauds = []int{2e6, 5e6, 4e6, 8e6, 1e6, 500e3, 2.5e6, 3e6, 1.5e6, 800e3, 6666667, 10e6}
 
+// CANDataBauds are the data-phase rates a CAN FD bus may be set to, rising.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func CANDataBauds() []int { return slices.Sorted(slices.Values(canDataBauds)) }
+
 // canNoRateText is what stands for the data phase of a CAN FD frame whose
 // bit rate switched to one that is not known.
 const canNoRateText = "DATA RATE?"

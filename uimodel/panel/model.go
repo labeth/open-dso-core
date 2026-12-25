@@ -384,6 +384,8 @@ type sv struct {
 	memDepth          int // the depth asked for: on the SRAM images the one in use (Stats.MemDepth) follows the timebase
 
 	decProto, decBaud, decChA, decChB int
+	decDataBaud                       int // CAN FD's, 0: found
+	busFound                          busFound
 	decCPOL, decCPHA, decLSB          bool
 	decParity                         string
 	decInv                            bool

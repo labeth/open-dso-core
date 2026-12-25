@@ -4,9 +4,11 @@ package panel
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/labeth/open-dso-core/analysis"
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/settings"
@@ -76,7 +78,7 @@ func (c *Controller) SettingsView() settings.ViewState {
 		// and zoom: part of a setup, so a restart and a recall keep them.
 		Display: disp,
 		Decode: settings.Decode{
-			Proto: c.decProto, Baud: c.decBaud,
+			Proto: c.decProto, Baud: c.decBaud, DataBaud: c.decDataBaud,
 			ChA: c.decChA, ChB: c.decChB,
 			CPOL: c.decCPOL, CPHA: c.decCPHA, LSB: c.decLSB,
 			DelayNs: c.decDelayNs, DelayAuto: c.decDelayAuto, Fine: c.decFine,
@@ -220,7 +222,10 @@ func (c *Controller) ApplySettingsView(v settings.ViewState) {
 		inv = append(append(inv, ds.Invert[:]...), ds.InvertMore[:]...)
 	}
 	inverter := c.inverter
-	c.decProto, c.decBaud = d.Proto, d.Baud
+	c.decProto, c.decBaud, c.decDataBaud = d.Proto, d.Baud, 0
+	if slices.Contains(decode.CANDataBauds(), d.DataBaud) {
+		c.decDataBaud = d.DataBaud
+	}
 	c.decGen++
 	c.decChA, c.decChB = d.ChA, d.ChB
 	c.decCPOL, c.decCPHA, c.decLSB = d.CPOL, d.CPHA, d.LSB

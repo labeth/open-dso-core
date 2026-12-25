@@ -159,6 +159,10 @@ type Controller struct {
 	// reader's carrier).
 	decParity string
 	decInv    bool
+	// decDataBaud is the bit rate a CAN FD bus's data runs at, 0 where the
+	// decoder finds it; busFound is what the decoder found of the bus.
+	decDataBaud int
+	busFound    busFound
 	// decBits is SIRC's, Wiegand's or a T55xx command's frame length (0:
 	// not known), the widths of their units for the hardware matcher, or the
 	// variant a detection found (Result.FrameBits).

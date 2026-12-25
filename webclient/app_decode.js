@@ -150,7 +150,7 @@ function computeDecode() {
   else if (dcfg.proto === "sent") // single line, tick auto-derived from the 56-tick sync
     r = decodeSENT(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { tickNs: +$("decSentTick").value, nibbles: +$("decSentNibbles").value, pausePulse: false, haveThr: !dcfg.auto }));
   else if (dcfg.proto === "can") // single line (dominant = low), nominal baud auto or from decBaud
-    r = decodeCANFD(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { nominalBaud: dcfg.baud > 0 ? dcfg.baud : 0, dataBaud: 0, haveThr: !dcfg.auto }));
+    r = decodeCANFD(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { nominalBaud: dcfg.baud > 0 ? dcfg.baud : 0, dataBaud: dcfg.dataBaud || 0, haveThr: !dcfg.auto }));
   else if (dcfg.proto === "mil1553") // single line, 1Mbit Manchester + 3-bit sync
     r = decodeMIL1553(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { bitrate: dcfg.baud > 0 ? dcfg.baud : 0, haveThr: !dcfg.auto }));
   else if (dcfg.proto === "arinc429") // single line, bipolar tri-level RZ
@@ -357,6 +357,7 @@ function updateDecodePanel() {
   const p = dcfg.proto;
   $("decRoles").style.display = p === "off" ? "none" : "";
   for (const c of document.querySelectorAll(".dec-uart")) c.style.display = p === "uart" ? "flex" : "none";
+  for (const c of document.querySelectorAll(".dec-can")) c.style.display = p === "can" ? "flex" : "none";
   for (const c of document.querySelectorAll(".dec-i2c")) c.style.display = p === "i2c" ? "flex" : "none";
   for (const c of document.querySelectorAll(".dec-spi")) c.style.display = p === "spi" ? "flex" : "none";
   for (const c of document.querySelectorAll(".dec-clkdata")) c.style.display = p === "spi" || DEC_CLOCKED.includes(p) ? "flex" : "none";
@@ -397,7 +398,7 @@ function syncDecodeControls() {
   $("decClk").value = String(dcfg.clk); $("decData").value = String(dcfg.data);
   $("decLine").value = String(dcfg.line);
   $("decBaud").value = dcfg.baud; $("decBits").value = dcfg.bits; $("decParity").value = dcfg.parity;
-  $("decInverted").checked = !!dcfg.inverted;
+  $("decInverted").checked = !!dcfg.inverted; $("decDataBaud").value = String(dcfg.dataBaud || 0);
   $("decCpol").value = String(dcfg.cpol); $("decCpha").value = String(dcfg.cpha);
   $("decMsb").value = dcfg.msb ? "1" : "0"; $("decFmt").value = dcfg.fmt;
   $("decAuto").classList.toggle("on", dcfg.auto);
@@ -446,16 +447,23 @@ function decScopeSettings(d) {
   else if (DEC_CLOCKED.includes(proto)) { s.clk = a; s.data = b; }
   else if (proto !== "off") s.line = a;
   if (proto !== "off" && proto !== "i2c" && proto !== "spi" && proto !== "sent") s.baud = d.DecBaud > 0 ? d.DecBaud : 0;
+  if (proto === "can") s.dataBaud = d.DecDataBaud > 0 ? d.DecDataBaud : 0; // CAN FD's, 0: the decoder finds it
   if (proto === "modbus") s.modbusParity = d.DecParity || "";
   if (proto === "uart") s.parity = d.DecParity || "none"; // the framing Auto or the S.BUS layer set
-  // the line polarity and the word length of the bus before are not this one's:
-  // the scope reads the other protocols as they stand, Manchester in bytes
-  if (proto !== "off") s.inverted = DEC_POLARITY.includes(proto) && !!d.DecInverted;
-  if (proto === "manchester") s.bits = 8;
+  if (DEC_POLARITY.includes(proto)) s.inverted = !!d.DecInverted;
   if (proto !== "off") s.layer = d.DecLayer || ""; // the bus's layer (BUS sheet)
   if (proto === "i2c") { s.layerAddr = d.DecLayerAddr === undefined ? -1 : d.DecLayerAddr; s.layerDir = d.DecLayerDir || 0; }
   if (DEC_FRAME_BITS.includes(proto)) s.frameBits = +d.DecBits || 0;
   return s;
+}
+
+// decNewBus forgets, in the page's settings cfg, what this page alone set for
+// another protocol than proto: its line polarity and word length are not this
+// bus's (the scope reads the others as they stand, in bytes).
+// TRLC-LINKS: REQ-DSO-207, REQ-DSO-214, REQ-DSO-222
+function decNewBus(cfg, proto) {
+  if (cfg.proto === proto) return;
+  cfg.inverted = false; cfg.bits = 8;
 }
 // End of decScopeSettings.
 
@@ -480,6 +488,7 @@ function decFollowScope() {
   // the scope has what was set here: no change (following it would end an arm
   // under way with decoding off)
   if (pushed) return;
+  decNewBus(dcfg, s.proto);
   Object.assign(dcfg, s);
   if (d.DecAuto) dcfg.auto = true; // Auto's settings: the threshold tracks the signal, as on the scope
   if (s.proto === "sent") $("decSentTick").value = 0; // the tick from the SYNC, as the scope decodes it
@@ -556,7 +565,7 @@ async function decDetect() {
   $("decSentTick").onchange = $("decSentNibbles").onchange = () => { recompute(); decPageEdit(); };
   $("decDetect").onclick = decDetect;
   // TRLC-LINKS: REQ-DSO-207
-  $("decProto").onchange = () => { dcfg.proto = $("decProto").value; setDetectMsg(""); updateDecodePanel(); recompute(); decPush("bus.protocol", DEC_SCOPE_PROTOS.indexOf(dcfg.proto)); };
+  $("decProto").onchange = () => { decNewBus(dcfg, $("decProto").value); dcfg.proto = $("decProto").value; setDetectMsg(""); syncDecodeControls(); updateDecodePanel(); recompute(); decPush("bus.protocol", DEC_SCOPE_PROTOS.indexOf(dcfg.proto)); };
   // TRLC-LINKS: REQ-DSO-207
   $("decScl").onchange = () => { dcfg.scl = +$("decScl").value; recompute(); decPush("bus.scl", dcfg.scl - 1); };
   // TRLC-LINKS: REQ-DSO-207
@@ -578,6 +587,9 @@ async function decDetect() {
     if (!(v >= 50)) { $("decBaud").value = dcfg.baud; return; } // a rate the scope takes: Auto-detect finds one
     dcfg.baud = v; recompute(); decPushRate();
   };
+  $("decDataBaud").innerHTML = '<option value="0">Auto</option>' + CAN_DATA_BAUDS.slice().sort((a, b) => a - b).map((b) => `<option value="${b}">${+(b / 1e6).toFixed(3)} Mbit/s</option>`).join("");
+  // TRLC-LINKS: REQ-DSO-207
+  $("decDataBaud").onchange = () => { dcfg.dataBaud = +$("decDataBaud").value; recompute(); decPush("bus.data_rate", dcfg.dataBaud); };
   // TRLC-LINKS: REQ-DSO-207
   // UART frames carry 5..9 data bits; Manchester words 1..16.
   $("decBits").onchange = () => {

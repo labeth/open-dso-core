@@ -143,6 +143,9 @@ type DecodeParams struct {
 	// rests low (HasPolarity).
 	Parity   string
 	Inverted bool
+	// DataBaud is the bit rate a CAN FD bus switches to for its data (0: the
+	// decoder finds it).
+	DataBaud int
 }
 
 // Formats are the span text formats by the decode setting's format index.
@@ -155,7 +158,7 @@ var Formats = [3]string{"hex", "ascii", "both"}
 // bytes the list does (the strip without SPI's data delay read a late
 // 104 MHz device one bit behind the list).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-func Params(proto, baud, chA, chB int, cpol, cpha, lsb bool, format int, spiDelayNs float64, parity string, inverted bool) DecodeParams {
+func Params(proto, baud, dataBaud, chA, chB int, cpol, cpha, lsb bool, format int, spiDelayNs float64, parity string, inverted bool) DecodeParams {
 	p := DecodeParams{
 		Proto: proto, Baud: baud, ChA: chA, ChB: chB, CPOL: cpol, CPHA: cpha, LSB: lsb,
 		Format: Formats[((format%3)+3)%3],
@@ -165,6 +168,9 @@ func Params(proto, baud, chA, chB int, cpol, cpha, lsb bool, format int, spiDela
 	}
 	if proto == ProtoModbus || proto == ProtoUART { // the framing the detection or the S.BUS layer set (a UART's 8N1 by default)
 		p.Parity = parity
+	}
+	if proto == ProtoCAN {
+		p.DataBaud = dataBaud
 	}
 	p.Inverted = inverted && HasPolarity(proto)
 	return p
@@ -316,7 +322,7 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 	case ProtoSENT:
 		res = decode.SENT(ch(p.ChA), f.SampleS, decode.SENTCfg{})
 	case ProtoCAN:
-		res = decode.CANFD(ch(p.ChA), f.SampleS, decode.CANFDCfg{NominalBaud: p.Baud, Inverted: p.Inverted})
+		res = decode.CANFD(ch(p.ChA), f.SampleS, decode.CANFDCfg{NominalBaud: p.Baud, DataBaud: p.DataBaud, Inverted: p.Inverted})
 	case ProtoMIL1553:
 		res = decode.MIL1553(ch(p.ChA), f.SampleS, decode.MIL1553Cfg{Bitrate: p.Baud})
 	case ProtoARINC429:

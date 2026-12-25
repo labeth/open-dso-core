@@ -223,10 +223,10 @@ type needKey struct {
 
 // busNeed are the settings BUS's packets are decoded with.
 type busNeed struct {
-	proto, baud, chA, chB, layerAddr, layerDir int
-	cpol, cpha, lsb, inv, delayAuto            bool
-	delayNs                                    float64
-	layer, parity                              string
+	proto, baud, dataBaud, chA, chB, layerAddr, layerDir int
+	cpol, cpha, lsb, inv, delayAuto                      bool
+	delayNs                                              float64
+	layer, parity                                        string
 }
 
 // need reads the needKey (c.mu).
@@ -240,7 +240,7 @@ func (c *Controller) need() needKey {
 	}
 	if k.ws == wsview.Bus {
 		k.bus = busNeed{
-			proto: c.decProto, baud: c.decBaud, chA: c.decChA, chB: c.decChB, layerAddr: c.decLayerAddr, layerDir: c.decLayerDir,
+			proto: c.decProto, baud: c.decBaud, dataBaud: c.decDataBaud, chA: c.decChA, chB: c.decChB, layerAddr: c.decLayerAddr, layerDir: c.decLayerDir,
 			cpol: c.decCPOL, cpha: c.decCPHA, lsb: c.decLSB, inv: c.decInv, delayAuto: c.decDelayAuto, layer: c.decLayer, parity: c.decParity,
 		}
 		if !c.decDelayAuto { // Auto's own is measured again on every record (busListKey)
@@ -369,7 +369,7 @@ func (c *Controller) noteTdivCap(s *sv) {
 // them from the Display (framecalc.Params).
 // TRLC-LINKS: REQ-DSO-214
 func decodeParamsOf(s *sv) framecalc.DecodeParams {
-	return framecalc.Params(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA, s.decLSB, s.decFormat, s.spiDelayNs(), s.decParity, s.decInv)
+	return framecalc.Params(s.decProto, s.decBaud, s.decDataBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA, s.decLSB, s.decFormat, s.spiDelayNs(), s.decParity, s.decInv)
 }
 
 // window is the sample span the screen shows: [left, left+win) of the frame

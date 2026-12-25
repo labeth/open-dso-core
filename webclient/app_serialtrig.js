@@ -69,6 +69,16 @@ let stScope = null;
 // second.
 let stParsed = null;
 
+// stFound is what the decoder found of the bus this page last read (dcfg.good:
+// its figures, meta), where it is the bus the settings name; {} else. A trigger
+// on a bus with its framing or data rate on Auto is told what was found, as the
+// scope's own is (Go noteBusFound).
+// TRLC-LINKS: REQ-DSO-206
+function stFound(proto) {
+  const g = dcfg.good;
+  return g && g.key === decKey() && g.r.proto === proto && g.r.meta || {};
+}
+
 // build the SerialParams: the scope's (base), with the live decode config and
 // the match inputs; returns null if the match pattern has invalid hex.
 // TRLC-LINKS: REQ-DSO-206
@@ -97,10 +107,11 @@ function stParams(base = stScope) {
     baud: dcfg.baud > 0 ? dcfg.baud : 0,
     spiClockHz: P === 3 && base ? Math.max(0, base.spiClockHz || 0) : 0, // the scope's Clock rate row (0: Auto)
     bits: [21, 30, 34, 35, 41, 44, 52].includes(P) ? dcfg.frameBits || 0 : dcfg.bits || 8, // a frame length or detected variant
-    parity: P === 14 ? (dcfg.modbusParity || "even") : dcfg.parity || "none",
+    parity: P === 14 ? (dcfg.modbusParity || stFound("modbus").parity || "even") : dcfg.parity || "none",
     inverted: scopePolarity && base ? !!base.inverted : !!dcfg.inverted,
     cpol: !!dcfg.cpol, cpha: !!dcfg.cpha, msb: P !== 3 || !!dcfg.msb, // the bit order is SPI's; the others MSB first, as the scope decodes them
-    ieee: true, tickNs: P === 5 ? +$("decSentTick").value : 0, nibbles: P === 5 ? +$("decSentNibbles").value : 0, dataBaud: 0,
+    ieee: true, tickNs: P === 5 ? +$("decSentTick").value : 0, nibbles: P === 5 ? +$("decSentNibbles").value : 0,
+    dataBaud: P === 6 ? dcfg.dataBaud || stFound("canfd").dataBaud || 0 : 0,
     threshold: dcfg.auto ? 0 : (+$("decThr").value || 0),
     haveThr: !dcfg.auto,
     addr, rw: +$("stRW").value, bytes, pattern: parsed.pattern,

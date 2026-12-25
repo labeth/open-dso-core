@@ -72,7 +72,7 @@ func sampleFormat(w wire.CodeFormat) sample.CodeFormat {
 // packet list does, and returns each packet as text.
 // TRLC-LINKS: REQ-DSO-295
 func decodePackets(f *sample.Frame, d uimodel.Display) []string {
-	p := framecalc.Params(d.DecProto, d.DecBaud, d.DecChA, d.DecChB, d.DecCPOL, d.DecCPHA, d.DecLSB, d.DecFormat, d.DecDelayNs, d.DecParity, d.DecInverted)
+	p := framecalc.Params(d.DecProto, d.DecBaud, d.DecDataBaud, d.DecChA, d.DecChB, d.DecCPOL, d.DecCPHA, d.DecLSB, d.DecFormat, d.DecDelayNs, d.DecParity, d.DecInverted)
 	valid := framecalc.Valid(f)
 	res := framecalc.Decode(f, p)
 	var out []string
@@ -122,7 +122,7 @@ func printable(b []byte) bool {
 // unprintable bytes as \xNN, so an expectation can look for a message.
 // TRLC-LINKS: REQ-DSO-295
 func packetBytesText(f *sample.Frame, d uimodel.Display) string {
-	p := framecalc.Params(d.DecProto, d.DecBaud, d.DecChA, d.DecChB, d.DecCPOL, d.DecCPHA, d.DecLSB, d.DecFormat, d.DecDelayNs, d.DecParity, d.DecInverted)
+	p := framecalc.Params(d.DecProto, d.DecBaud, d.DecDataBaud, d.DecChA, d.DecChB, d.DecCPOL, d.DecCPHA, d.DecLSB, d.DecFormat, d.DecDelayNs, d.DecParity, d.DecInverted)
 	var b strings.Builder
 	for _, pk := range analysis.Packets(framecalc.Decode(f, p), framecalc.Valid(f)) {
 		for _, c := range pk.Bytes {

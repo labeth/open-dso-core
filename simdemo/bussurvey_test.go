@@ -212,7 +212,7 @@ func (u *rig) runCase(set func(int, string) error, nch int, id string, s synth.S
 	took := time.Since(t0).Round(100 * time.Millisecond)
 	p, named, settings := u.busSettings()
 	if d := u.panel().Display; d.DecProto == p.Proto { // the decode the app runs
-		p = framecalc.Params(d.DecProto, d.DecBaud, d.DecChA, d.DecChB, d.DecCPOL, d.DecCPHA, d.DecLSB, 0, d.DecDelayNs, d.DecParity, d.DecInverted)
+		p = framecalc.Params(d.DecProto, d.DecBaud, d.DecDataBaud, d.DecChA, d.DecChB, d.DecCPOL, d.DecCPHA, d.DecLSB, 0, d.DecDelayNs, d.DecParity, d.DecInverted)
 	}
 	st := u.status()
 	trig := fmt.Sprintf("trig=%v ser=%v tb=%v sb=%v tdiv=%v", st["trig"], st["serial_mode"], st["trigger_backend"], st["serial_backend"], st["tdiv_set_s"])
