@@ -380,11 +380,19 @@ func ClippedIn(sig []uint8, fm sample.CodeFormat) bool {
 // ClipEnds is ClippedIn for each end of the converter's range.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-1003
 func ClipEnds(sig []uint8, fm sample.CodeFormat) (low, high bool) {
-	lo, hi := railLo, railHi
+	lo, hi := RailsOf(fm)
+	return pinned(sig, lo, hi)
+}
+
+// RailsOf is where samples of code format fm stop on the 8-bit view: a trace
+// past the converter's range stands within two codes of them.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-1003
+func RailsOf(fm sample.CodeFormat) (lo, hi int) {
+	lo, hi = railLo, railHi
 	if fm.Bits != 0 && fm.Max > fm.Min {
 		lo, hi = max(lo, int(fm.Code8(fm.Min))), min(hi, int(fm.Code8(fm.Max)))
 	}
-	return pinned(sig, lo, hi)
+	return lo, hi
 }
 
 // TraceClips is ClipEnds of trace t's first n samples: whether they stand at the

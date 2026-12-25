@@ -73,6 +73,7 @@ func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 		VHi   *float64 `json:"v_hi"`
 		Avoid bool     `json:"avoid"`
 		Ch    int      `json:"ch"`
+		Probe float64  `json:"probe"` // the factor the volts are behind; none: the one of now
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&zs); err != nil {
 		WriteBadJSON(w)
@@ -83,11 +84,11 @@ func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]wire.Zone, 0, len(zs))
 	for _, z := range zs {
-		if z.VLo == nil || z.VHi == nil || !finite(z.DtLoS, z.DtHiS, *z.VLo, *z.VHi) {
+		if z.VLo == nil || z.VHi == nil || !finite(z.DtLoS, z.DtHiS, *z.VLo, *z.VHi, z.Probe) {
 			WriteJSON(w, map[string]any{"ok": false, "err": "a zone needs dt_lo_s, dt_hi_s, v_lo and v_hi, all numbers"})
 			return
 		}
-		out = append(out, wire.Zone{DtLoS: z.DtLoS, DtHiS: z.DtHiS, VLo: min(*z.VLo, *z.VHi), VHi: max(*z.VLo, *z.VHi), Avoid: z.Avoid, Ch: z.Ch})
+		out = append(out, wire.Zone{DtLoS: z.DtLoS, DtHiS: z.DtHiS, VLo: min(*z.VLo, *z.VHi), VHi: max(*z.VLo, *z.VHi), Avoid: z.Avoid, Ch: z.Ch, Probe: z.Probe})
 	}
 	n, err := tr.SetZones(out)
 	if err != nil {
@@ -200,7 +201,11 @@ func (s *Server) hMask(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, map[string]any{"ok": false, "err": "vpc, off_v and probe are the scale the mask was built at"})
 		return
 	}
-	mk.SetMask(wire.Mask{Lo: m.Lo, Hi: m.Hi, WinCols: m.Win, Ch: m.Ch & 1, TdivS: m.TdivS, SampleS: m.SampleS, PeakDetect: m.PeakDetect, PosFrac: m.PosFrac, Vpc: m.Vpc, Off: m.OffV, Probe: m.Probe})
+	if m.Ch < 0 || m.Ch > 1 {
+		WriteJSON(w, map[string]any{"ok": false, "err": fmt.Sprintf("channel C%d: a mask set here tests C1 or C2", m.Ch+1)})
+		return
+	}
+	mk.SetMask(wire.Mask{Lo: m.Lo, Hi: m.Hi, WinCols: m.Win, Ch: m.Ch, TdivS: m.TdivS, SampleS: m.SampleS, PeakDetect: m.PeakDetect, PosFrac: m.PosFrac, Vpc: m.Vpc, Off: m.OffV, Probe: m.Probe})
 	// gen names this install: the page shows its mask only while the scope
 	// still holds it (the status's mask_gen)
 	WriteJSON(w, map[string]any{"ok": true, "win": m.Win, "gen": mk.MaskGen()})
@@ -249,6 +254,7 @@ func (s *Server) hMaskFail(w http.ResponseWriter, r *http.Request) {
 		"fail_col": f.FailCol, "fail_code": f.FailCode, "fail_sample": f.FailSample,
 		"edge_x": f.EdgeX, "sample_s": f.SampleS, "valid": f.Valid, "win_cols": f.WinCols,
 		"vpc1": f.Vpc[0], "vpc2": f.Vpc[1], "off1_v": f.Off[0], "off2_v": f.Off[1],
+		"zoom1": f.Zoom[0], "zoom2": f.Zoom[1],
 		"c1": shape.RawInt16(f.C1), "c2": shape.RawInt16(f.C2),
 	})
 }

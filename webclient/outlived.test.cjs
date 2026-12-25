@@ -95,6 +95,21 @@ function zones(st) {
   p.c.st.zone_mode = 0; for (const f of p.ticks) f();
   eq(p.$("zmTrig").classList.contains("on"), false, "Default setup on the scope turns it off here");
 
+  // ---- a probe factor changed while a picture is held
+  p = zones({ zone_mode: 1, win_cols: 4, probe1: 1 });
+  let posted = null;
+  // TRLC-LINKS: REQ-DSO-014
+  p.c.postOrdered = async (url, key, body) => { posted = JSON.parse(JSON.stringify(body)); return { ok: true, json: async () => ({ ok: true, zones: 1 }) }; };
+  // TRLC-LINKS: REQ-DSO-014
+  p.c.chanDisp = () => 1; // the held picture's
+  // TRLC-LINKS: REQ-DSO-014
+  p.c.eng = (v, u) => v + u;
+  p.c.zm.zones.push({ dt_lo_s: 0, dt_hi_s: 1, v_lo: 1, v_hi: 2, avoid: false, ch: 0, probe: 1 });
+  p.c.st.probe1 = 10; for (const f of p.ticks) f();
+  eq(/10V\.\.20V/.test(p.$("zmZoneList").innerHTML), true, "the zone list reads the volts of now");
+  p.c.zmPushZones(); await settle();
+  eq([posted[0].v_lo, posted[0].v_hi, posted[0].probe], [1, 2, 1], "a zone is posted with the factor its volts are behind");
+
   // ---- a mask cleared while it is built stays cleared
   p = zones({ win_cols: 4, trig_pos_frac: 0.5 });
   let seq = 0;

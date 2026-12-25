@@ -165,19 +165,25 @@ function zmPointerUp() {
 
 // TRLC-LINKS: REQ-DSO-014
 function zmPushZones() {
-  for (const z of zm.zones) { // volts behind the probe factor of now
-    const n = (z.ch || 0) + 1, k = zmProbe(n, z);
-    z.v_lo *= k; z.v_hi *= k; z.probe *= k;
-  }
+  // each with the probe factor its volts are behind: the scope reads them at
+  // its own, whichever this page has heard of
   postOrdered("/api/zones", "zones", zm.zones); // whole lists, the newest last
   zmZoneList();
 }
 
+// zmProbesNow is the scope's probe factors: another one writes the list again.
+// TRLC-LINKS: REQ-DSO-014
+function zmProbesNow() { return st ? [st.probe1, st.probe2].join() : ""; }
+
 // TRLC-LINKS: REQ-DSO-014
 function zmZoneList() {
+  // the volts of now, whatever probe factor the picture held has
+  // TRLC-LINKS: REQ-DSO-014
+  const now = (z) => (z.probe > 0 && st && st["probe" + ((z.ch || 0) + 1)] || 1) / (z.probe || 1);
+  zm.listProbes = zmProbesNow();
   const rows = zm.zones.map((z, i) =>
     `<div>z${i + 1} <button class="btn-mini zmm" data-i="${i}">${z.avoid ? "avoid" : "hit"}</button> ` +
-    `${eng(z.dt_lo_s, "s", 2)}..${eng(z.dt_hi_s, "s", 2)} · ${eng(z.v_lo, "V", 2)}..${eng(z.v_hi, "V", 2)} ` +
+    `${eng(z.dt_lo_s, "s", 2)}..${eng(z.dt_hi_s, "s", 2)} · ${eng(z.v_lo * now(z), "V", 2)}..${eng(z.v_hi * now(z), "V", 2)} ` +
     `<button class="btn-mini zmx" data-i="${i}">✕</button></div>`).join("");
   $("zmZoneList").innerHTML = rows;
   for (const b of document.querySelectorAll("#zmZoneList .zmm")) {
@@ -378,6 +384,7 @@ setInterval(() => {
   // (not for 3 s after a pick here: the status poll may still show the mode before it)
   const mode = String(st.mask_mode || 0), z = $("zmMode"), picked = typeof performance !== "undefined" && z._userAt && performance.now() - z._userAt < 3000;
   if (z.value !== mode && !picked) z.value = mode;
+  if (zm.zones.length && zm.listProbes !== zmProbesNow()) zmZoneList(); // their volts follow the probe factor
   const idle = /^(no mask|mask cleared|the scope's mask was cleared|the scope has a mask)/.test($("zmStats").textContent);
   if (!zm.mask && idle && st.mask_set && !/^the scope has a mask/.test($("zmStats").textContent)) zmStatus("the scope has a mask, built on the LCD, a phone or another page");
   else if (!zm.mask && idle && !st.mask_set && /^the scope has a mask/.test($("zmStats").textContent)) zmStatus("no mask — build one from a clean signal first");
@@ -421,12 +428,12 @@ setInterval(() => {
             c1: Int16Array.from(r.c1), c2: r.c2 ? Int16Array.from(r.c2) : null,
             is_env: false, cols: r.valid, col_span_s: r.valid * r.sample_s, dt_s: r.sample_s,
             tdiv_s: st.tdiv_s, displayed_sdiv_s: st.displayed_sdiv_s,
-            // Server-supplied CURRENT calibration (exact unless V/div/offset/
-            // probe changed since the failure).
+            // the volts it was taken at, and its V/div step's magnification
             vpc1: r.vpc1 || 1 / 25, vpc2: r.vpc2 || 1 / 25, off1_v: r.off1_v || 0, off2_v: r.off2_v || 0,
             edge_frac: r.edge_x >= 0 ? r.edge_x / r.valid : -1,
             win_frac: Math.min(1, r.win_cols / r.valid), depth: r.valid,
             trigd: true, interp: false, coherent: true, ptp: 0,
+            disp: { zoom1: r.zoom1 || st.zoom1, zoom2: r.zoom2 || st.zoom2, inv1: st.inv1, inv2: st.inv2, probe1: st.probe1, probe2: st.probe2 },
           };
           zm.failMark = { frac: r.fail_sample / (r.valid - 1), code: r.fail_code, ch: zm.mask && zm.mask.ch || 0 };
           frozen = true; $("freeze").classList.add("on");

@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -24,10 +25,14 @@ func MaskTaken(t *sample.Trace) sample.Trace {
 	}
 }
 
+// railReach is how far from its rail a trace past the range may stand.
+const railReach = 2
+
 // On is mask m on the codes of trace t: m itself where both are scaled alike or
-// one states no scale. A bound at the end of the codes tests nothing and stays;
-// cut says that t's range ends before some of the others, which test up to
-// there. ladder is the channel's V/div steps behind probe (nil: none known).
+// one states no scale. A bound at the end of the codes tests nothing and stays.
+// A trace past its range stands at the converter's rails, which lie inside the
+// codes (measure.RailsOf): a bound out there allows what stands at them, and
+// cut says that some bounds test only up to there. ladder is the channel's V/div steps behind probe (nil: none known).
 // TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
 func (m *Mask) On(t *sample.Trace, ladder []hal.Step, probe float64) (on *Mask, cut bool) {
 	own := MaskTaken(t)
@@ -36,14 +41,16 @@ func (m *Mask) On(t *sample.Trace, ladder []hal.Step, probe float64) (on *Mask, 
 	if !ok || !mok || !(v > 0) || math.Abs(mv-v) <= .005*v && math.Abs(mo-o) <= .5*v {
 		return m, false
 	}
+	bot, top := measure.RailsOf(t.Format)
+	low, high := float64(bot+railReach), float64(top-railReach)
 	var lo, hi [256]uint8 // rounded outwards: the volts allowed are not made fewer
 	var past [2][256]bool
 	at := func(code int) float64 { return sample.Mid8 + ((float64(code)-sample.Mid8)*mv-mo+o)/v }
 	const eps = 1e-6
 	for c := range 256 {
 		l, h := math.Floor(at(c)+eps), math.Ceil(at(c)-eps)
-		lo[c], hi[c] = uint8(min(max(l, 0), 255)), uint8(min(max(h, 0), 255))
-		past[0][c], past[1][c] = l < 0 || l > 255, h < 0 || h > 255
+		lo[c], hi[c] = uint8(min(max(l, 0), high)), uint8(min(max(h, low), 255))
+		past[0][c], past[1][c] = l < low || l > high, h < low || h > high
 	}
 	lo[0], hi[255], past[0][0], past[1][255] = 0, 255, false, false
 	k := *m
@@ -99,4 +106,21 @@ func (x *FrameMask) onTrace(m *Mask, t *sample.Trace) *Mask {
 	}
 	x.cut = x.on.cut
 	return x.on.on
+}
+
+// zoomNow is channel ch's display zoom: that of the step it is set to; 0 where
+// no front end tells. x.mu is held.
+// TRLC-LINKS: REQ-DSO-014
+func (x *FrameMask) zoomNow(ch int) float64 {
+	if x.fe == nil {
+		return 0
+	}
+	c := x.fe.Get(ch)
+	v := c.VoltsDiv / max(c.Probe, 1)
+	for _, s := range x.fe.Ladder(ch) {
+		if v > 0 && math.Abs(s.VoltsDiv/v-1) < 1e-3 {
+			return max(s.Zoom, 1)
+		}
+	}
+	return 1
 }

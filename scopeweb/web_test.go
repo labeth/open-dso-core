@@ -411,6 +411,11 @@ func TestZonesVolts(t *testing.T) {
 	if out["ok"] != true || len(zr.got) != 1 || zr.got[0].VLo != -.5 || zr.got[0].VHi != 1 || zr.got[0].Ch != 1 {
 		t.Fatalf("%v %+v", out, zr.got)
 	}
+	// drawn behind a 10x probe that is off again: the volts of now
+	r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":-1e-6,"dt_hi_s":1e-6,"v_lo":-5,"v_hi":10,"ch":1,"probe":10}]`)
+	if len(zr.got) != 1 || zr.got[0].VLo != -.5 || zr.got[0].VHi != 1 {
+		t.Fatalf("behind another probe factor: %+v", zr.got)
+	}
 	if out := r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"v_lo":0,"v_hi":1,"ch":2}]`); out["ok"] != false || out["err"] == "" {
 		t.Fatalf("a zone on C3: %v", out)
 	}

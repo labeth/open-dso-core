@@ -271,7 +271,7 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 	}
 	for i := range f.Traces {
 		if ch := f.Traces[i].Ch; ch == 0 || ch == 1 {
-			mf.Taken[ch] = MaskTaken(&f.Traces[i])
+			mf.Taken[ch], mf.Zoom[ch] = MaskTaken(&f.Traces[i]), x.zoomNow(ch)
 		}
 		switch f.Traces[i].Ch {
 		case 0:

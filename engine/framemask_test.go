@@ -325,6 +325,77 @@ func TestAMaskStaysAtItsVolts(t *testing.T) {
 	}
 }
 
+// A trace past its range stands at the converter's rails, which lie inside the
+// codes: 6 and 252 to 255 on 8 bits, 8 and 248 on the view of 12. A signal
+// whose mask reaches out there passes on them, and one on the wrong side of a
+// bound in range still fails.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-015, REQ-DSO-017
+func TestAMaskOffRangeAllowsTheRails(t *testing.T) {
+	const n = 1000
+	twelve := sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000}
+	for name, c := range map[string]struct {
+		fm             sample.CodeFormat
+		cpd            float64
+		railLo, railHi int
+	}{
+		"8 bits":            {sample.Format8, 25, 6, 253},
+		"8 bits, at 252":    {sample.Format8, 25, 6, 252},
+		"8 bits, simulated": {sample.Format8, 25, 0, 255},
+		"12 bits":           {twelve, 30, 8, 248},
+	} {
+		// sq is a square of lo and hi volts at vdiv, moved by off, at the rails
+		// where it is past them; the scale is the 8-bit view's
+		sq := func(lo, hi, vdiv, off float64) *sample.Frame {
+			f := maskFrame(n, 0, 128, 128, 0)
+			tr := &f.Traces[0]
+			per := vdiv / c.cpd
+			tr.Format, tr.CodesPerDiv = c.fm, c.cpd*float64(c.fm.Mid)/128
+			tr.Scale = sample.Scale{Zero: float64(c.fm.Mid), PerCode: per / c.fm.Unit8(), OffsetV: off}
+			tr.Codes8, tr.Codes16 = nil, nil
+			code := func(v float64) int {
+				return min(max(int(math.Round(sample.Mid8+(v+off)/per)), c.railLo), c.railHi)
+			}
+			if c.fm.Storage == sample.U16 {
+				tr.Codes16 = make([]uint16, n)
+			} else {
+				tr.Codes8 = make([]uint8, n)
+			}
+			for i := range n {
+				v := lo
+				if i/50%2 == 0 {
+					v = hi
+				}
+				if tr.Codes16 != nil {
+					tr.Codes16[i] = uint16(code(v)) << 8
+				} else {
+					tr.Codes8[i] = uint8(code(v))
+				}
+			}
+			return f
+		}
+		for _, s := range []struct {
+			what              string
+			lo, hi, vdiv, off float64
+			fail              bool
+		}{
+			{"as built", 0, 3, 1, 0, false},
+			{"the top off range", 0, 3, .5, 0, false},
+			{"the bottom off range", 0, 3, .5, -3, false},
+			{"the bottom moved off, the top in range and wrong", 0, 2, .5, -3, true},
+			{"the top off range, the bottom wrong", 1, 3, .5, 0, true},
+		} {
+			x := NewFrameMask()
+			x.SetMask(MaskFromFrame(sq(0, 3, 1, 0), 0, .5, 0, .1, 2))
+			x.SetMaskMode(MaskTest)
+			x.Test(sq(0, 3, 1, 0), .5, false, MaskBasis{})
+			fail, _ := x.Test(sq(s.lo, s.hi, s.vdiv, s.off), .5, false, MaskBasis{})
+			if k := x.Counts(); fail != s.fail || k.Skip != 0 || k.Cut != (s.vdiv != 1) {
+				t.Errorf("%s, %s: fails %v, %+v", name, s.what, fail, k)
+			}
+		}
+	}
+}
+
 // A step that is a display zoom runs a coarser range, and states the step's
 // own V/div: the front end's ladder tells, and the mask keeps its volts.
 // TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
@@ -340,14 +411,26 @@ func TestAMaskOnAZoomedStep(t *testing.T) {
 	}
 }
 
-// A failure is kept with the scale it was taken with.
+// zoomedStep is a front end at 2 mV/div behind 10x: a zoom of its 10 mV range.
+type zoomedStep struct{}
+
+// TRLC-LINKS: REQ-DSO-014
+func (zoomedStep) Ladder(int) []hal.Step {
+	return []hal.Step{{VoltsDiv: .002, Zoom: 5}, {VoltsDiv: .01, Zoom: 1}}
+}
+
+// TRLC-LINKS: REQ-DSO-014
+func (zoomedStep) Get(int) hal.Channel { return hal.Channel{VoltsDiv: .02, Probe: 10} }
+
+// A failure is kept with the scale it was taken with, and its step's zoom.
 // TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
 func TestAFailureKeepsItsScale(t *testing.T) {
 	x := NewFrameMask()
+	x.SetFrontEnd(zoomedStep{})
 	x.SetMask(MaskFromFrame(maskFrame(100, 0, 120, 120, 0), 0, .5, 0, 0, 10))
 	x.SetMaskMode(MaskTest)
 	x.Test(maskFrame(100, 0, 120, 200, 60), .5, false, MaskBasis{})
-	if f := x.MaskFails(); len(f) != 1 || f[0].Taken[0].Scale.PerCode != 256 || f[0].Taken[0].Format != sample.Format8 {
+	if f := x.MaskFails(); len(f) != 1 || f[0].Taken[0].Scale.PerCode != 256 || f[0].Taken[0].Format != sample.Format8 || f[0].Zoom != [2]float64{5, 0} {
 		t.Fatalf("%+v", f)
 	}
 }

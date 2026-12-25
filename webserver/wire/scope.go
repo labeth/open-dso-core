@@ -32,6 +32,7 @@ type Zone struct {
 	VLo, VHi     float64
 	Avoid        bool
 	Ch           int
+	Probe        float64 // the probe factor the volts are behind; 0: the one of now
 }
 
 // Mask is an envelope mask: a frame fails where a sample of display column
@@ -64,6 +65,7 @@ type MaskFail struct {
 	FailCode   int
 	FailSample int
 	Vpc, Off   [2]float64 // the scale it was taken with
+	Zoom       [2]float64 // and the display zoom of its V/div step; 0: not known
 }
 
 // BodePoint is one point of the frequency-response curve.

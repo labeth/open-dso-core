@@ -137,7 +137,11 @@ func (t triggers) SetZones(zs []wire.Zone) (int, error) {
 		if v.Ch < 0 || v.Ch > 1 {
 			return 0, fmt.Errorf("channel C%d: the zone trigger takes C1 and C2", v.Ch+1)
 		}
-		out = append(out, engine.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: v.VLo, VHi: v.VHi, Avoid: v.Avoid, Ch: v.Ch})
+		k := 1.0 // drawn behind another probe factor: the volts of now
+		if v.Probe > 0 {
+			k = probeFactor(t.s.scales().Probe(v.Ch)) / v.Probe
+		}
+		out = append(out, engine.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: v.VLo * k, VHi: v.VHi * k, Avoid: v.Avoid, Ch: v.Ch})
 	}
 	z.SetZones(out)
 	return len(out), nil
@@ -305,7 +309,7 @@ func (m masks) MaskFails() []wire.MaskFail {
 	for i, f := range ring {
 		out[i] = wire.MaskFail{
 			C1: f.C1, C2: f.C2, Valid: f.Valid, Seq: f.Seq, EdgeX: f.EdgeX, SampleS: f.SampleS, WinCols: f.WinCols,
-			AtNs: f.AtNs, FailCol: f.FailCol, FailCode: f.FailCode, FailSample: f.FailSample,
+			AtNs: f.AtNs, FailCol: f.FailCol, FailCode: f.FailCode, FailSample: f.FailSample, Zoom: f.Zoom,
 		}
 		off, vpc := m.s.scales().Scales()
 		out[i].Off, out[i].Vpc = m.s.taken(&sample.Frame{Traces: f.Taken[:]}, off, vpc)
