@@ -150,7 +150,7 @@ func (h *hdFill) leftMask(k *engine.Mask) []touchui.MaskSide {
 			tr = &h.f.Traces[i]
 		}
 	}
-	if tr == nil || !m.ok {
+	if tr == nil || tr.Unread || !m.ok {
 		return b.left
 	}
 	n := float64(max(h.g.valid, 1))

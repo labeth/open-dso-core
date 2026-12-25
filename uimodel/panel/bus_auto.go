@@ -315,7 +315,8 @@ func (c *Controller) measureMsgs() busMsgs {
 	current := func(f *sample.Frame) bool {
 		return searchable(f) && (f.Snapshot.TdivS == 0 || set <= 0 || math.Abs(f.Snapshot.TdivS-set) <= 1e-3*set)
 	}
-	var kept *sample.Frame // the record decoded, for its trigger line's idle (startPulse)
+	kept := new(sample.Frame) // the record decoded, for its trigger line's idle (startPulse)
+	defer func() { kept.Release() }()
 	decodeIf := func(ok func(*sample.Frame) bool) (decode.Result, float64, bool) {
 		if c.frameFn == nil {
 			return decode.Result{}, 0, false
@@ -325,6 +326,7 @@ func (c *Controller) measureMsgs() busMsgs {
 			return decode.Result{}, 0, false
 		}
 		res := framecalc.Decode(f, decodeParamsOf(c.snap()))
+		kept.Release() // the look before it
 		kept = f
 		return res, f.SampleS, res.OK && len(res.Bytes) > 0
 	}
@@ -337,7 +339,7 @@ func (c *Controller) measureMsgs() busMsgs {
 	if !ok {
 		res, sampleS, ok = decodeIf(searchable)
 	}
-	if !ok || !(sampleS > 0) || kept == nil {
+	if !ok || !(sampleS > 0) || len(kept.Traces) == 0 {
 		return busMsgs{}
 	}
 	valid := framecalc.Valid(kept)
@@ -921,7 +923,9 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 	tds := slices.Clone(c.tdivs)
 	slices.Sort(tds)
 	looks := 0
-	var first busMsgs // a slower record's message, without the idle asked for
+	var first busMsgs           // a slower record's message, without the idle asked for
+	looked := new(sample.Frame) // the record decoded last, held while it is read
+	defer func() { looked.Release() }()
 	for _, t := range tds {
 		if t <= prev*1.001 {
 			continue
@@ -951,13 +955,17 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 			}
 			valid := 0       // the decoded record's own, which its last message's cut is judged by
 			var line []uint8 // its trigger line (startPulse)
-			var rec *sample.Frame
 			decodeAt := func() (decode.Result, float64, bool) {
 				f := c.frameCopy(searchable)
-				if f == nil || !accept(f, true) {
+				if f == nil {
 					return decode.Result{}, 0, false
 				}
-				seen, rec = max(seen, f.Seq), f
+				if !accept(f, true) {
+					f.Release()
+					return decode.Result{}, 0, false
+				}
+				looked.Release() // the look before it
+				seen, looked = max(seen, f.Seq), f
 				res := framecalc.Decode(f, decodeParamsOf(c.snap()))
 				valid = framecalc.Valid(f)
 				line = framecalc.Channel(f, c.snap().decChA, valid)
@@ -981,7 +989,10 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 			}
 			if got.longest > 0 {
 				got.startPulse(line, anaPackets(l.res, valid), l.sampleS)
-				got.middles(c, rec)
+				got.middles(c, looked)
+			}
+			looked.Release()
+			if got.longest > 0 {
 				if want == nil || want(got) {
 					return got
 				}

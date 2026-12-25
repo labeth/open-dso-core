@@ -193,7 +193,7 @@ func Board(profileYAML []byte, d Demo, o Options) (*simboard.Board, error) {
 func (d Demo) Defaults(n int) instrument.State {
 	st := instrument.State{
 		TimeDivS: d.Start.TimeDivS, Running: true, Sweep: hal.Auto,
-		Averages: 16, EresLen: 1, // DEFAULT SETUP's, so their rows read a choice
+		Averages: 16, EresLen: instrument.DefaultEresLen, // DEFAULT SETUP's, so their rows read a choice
 	}
 	if st.TimeDivS <= 0 {
 		st.TimeDivS = 1e-3

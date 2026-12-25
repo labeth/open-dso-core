@@ -62,9 +62,10 @@ func drawFineTraceRef(sf Canvas, p plotArea, q []uint16, held []bool, win int, x
 		for x := range p.w {
 			a := int(math.Floor(left + float64(x)*float64(win)/float64(p.w)))
 			b := int(math.Floor(left+float64(x+1)*float64(win)/float64(p.w))) - 1
+			off := a >= n || max(b, a) < 0 // off the record
 			a = min(max(a, 0), n-1)
 			b = min(max(b, a), n-1)
-			if gap(a, b) {
+			if off || gap(a, b) {
 				prevY = -1
 				continue
 			}
@@ -86,7 +87,7 @@ func drawFineTraceRef(sf Canvas, p plotArea, q []uint16, held []bool, win int, x
 		pos := left + float64(x)*float64(win)/float64(p.w)
 		posC := min(max(pos, 0), float64(n-1))
 		i := int(posC)
-		if gap(i, i) {
+		if pos <= -1 || pos >= float64(n) || gap(i, i) {
 			prevX = -1
 			continue
 		}

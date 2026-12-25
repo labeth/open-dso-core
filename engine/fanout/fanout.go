@@ -50,6 +50,9 @@ type Fanout[F any] struct {
 	asked            []*asker[F] // those that wait for a frame of their own (HoldNext)
 	copyFn           func(dst, src *F)
 	seqFn            func(*F) uint64
+	// share gives a reader's copy of the snapshot a claim of its own on
+	// storage the snapshot only shares, drop ends a claim; nil: none shared.
+	share, drop func(*F)
 }
 
 // asker waits for a frame that want takes: publish holds it for it.
@@ -73,10 +76,21 @@ func New[F any](copyFrame func(dst, src *F), seq func(*F) uint64) *Fanout[F] {
 }
 
 // NewFrames returns an empty fan-out of sample.Frame. A lasting frame (a
-// stopped record) is shared with the engine, not copied.
+// stopped record) and one in a slot are shared with the engine, not copied.
 // TRLC-LINKS: REQ-DSO-020
 func NewFrames() *Fanout[sample.Frame] {
-	return New((*sample.Frame).Keep, func(f *sample.Frame) uint64 { return f.Seq })
+	fo := New((*sample.Frame).Keep, func(f *sample.Frame) uint64 { return f.Seq })
+	fo.share = func(f *sample.Frame) { f.Store = f.Store.Share(sample.HeldByPage) }
+	fo.drop = (*sample.Frame).Release
+	return fo
+}
+
+// letGo ends f's claim on storage it shares.
+// TRLC-LINKS: REQ-DSO-020
+func (fo *Fanout[F]) letGo(f *F) {
+	if fo.drop != nil {
+		fo.drop(f)
+	}
 }
 
 // publish deep-copies f into Run's private back buffer outside the lock and
@@ -84,6 +98,7 @@ func NewFrames() *Fanout[sample.Frame] {
 // TRLC-LINKS: REQ-DSO-020
 func (fo *Fanout[F]) publish(f *F) {
 	if fo.backHolds.Load() > 0 { // a reader still has that storage: it is the reader's
+		fo.letGo(&fo.back) // the reader's claim is its own
 		var fresh F
 		fo.back, fo.backHolds = fresh, new(atomic.Int32)
 	}
@@ -104,6 +119,7 @@ func (fo *Fanout[F]) publish(f *F) {
 		fo.wake = make(chan struct{}) // so a stuck waiter can't stall this tick
 	}
 	fo.mu.Unlock()
+	fo.letGo(&fo.back) // no reader is in the old snapshot any more: a long record's memory goes back now
 }
 
 // snapshotEvery is the least time between two snapshots: a source faster
@@ -256,7 +272,13 @@ func (fo *Fanout[F]) Hold(want func(*F) bool) (f *F, release func()) {
 func (fo *Fanout[F]) held() heldFrame[F] {
 	f, holds := fo.latest, fo.holds
 	holds.Add(1)
-	return heldFrame[F]{&f, func() { holds.Add(-1) }}
+	if fo.share != nil {
+		fo.share(&f)
+	}
+	return heldFrame[F]{&f, func() {
+		fo.letGo(&f)
+		holds.Add(-1)
+	}}
 }
 
 // HoldNext is Hold of the first snapshot that want takes, the latest or one to

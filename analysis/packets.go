@@ -79,9 +79,31 @@ func (p *Packet) Bad() bool { return p.Err != "" || p.NoteErr || slices.Contains
 
 // Packets groups the spans of r into packets in record order. recordLen is
 // the number of samples the decode ran on; with 0 the record is taken to end
-// at the last span, so its last packet counts as cut.
+// at the last span, so its last packet counts as cut. Of a record decoded in
+// parts (Result.Parts) each part is a record of its own: a packet its ends cut
+// is cut.
 // TRLC-LINKS: REQ-DSO-214
 func Packets(r decode.Result, recordLen int) []Packet {
+	if len(r.Parts) == 0 {
+		return packets(r, 0, recordLen)
+	}
+	var out []Packet
+	spans, at := r.Spans, 0
+	for _, p := range r.Parts {
+		r.Spans, at = spans[at:p.Spans], p.Spans
+		ps := packets(r, p.From, p.Upto)
+		if out == nil {
+			out = ps
+		} else {
+			out = append(out, ps...)
+		}
+	}
+	return out
+}
+
+// packets is Packets of the samples from to recordLen.
+// TRLC-LINKS: REQ-DSO-214
+func packets(r decode.Result, from, recordLen int) []Packet {
 	if len(r.Spans) == 0 {
 		return nil
 	}
@@ -91,7 +113,7 @@ func Packets(r decode.Result, recordLen int) []Packet {
 		}
 	}
 	recordLen = max(recordLen, 1)
-	g := grouper{n: recordLen, bit: r.SPB, width: wordWidth(r)}
+	g := grouper{from: from, n: recordLen, bit: r.SPB, width: wordWidth(r)}
 	if !(g.bit > 0) || !finite(g.bit) {
 		g.bit = 0
 	}
@@ -192,7 +214,8 @@ func isWord(kind string) bool {
 // grouper builds the packets of one decode.
 // TRLC-LINKS: REQ-DSO-214
 type grouper struct {
-	n     int     // record length (samples)
+	from  int     // the first sample decoded
+	n     int     // and the one after the last: the record length
 	bit   float64 // samples per bit (0 when unknown)
 	width int     // bytes per word
 	out   []Packet
@@ -222,7 +245,7 @@ func (g *grouper) close(endOK bool) {
 		return
 	}
 	p := g.cur
-	p.I0, p.I1 = clampInt(p.I0, 0, g.n-1), clampInt(p.I1, 0, g.n-1)
+	p.I0, p.I1 = clampInt(p.I0, g.from, g.n-1), clampInt(p.I1, g.from, g.n-1)
 	p.Complete = g.start && endOK
 	if g.bytes != nil { // the next packet's bytes follow: an append to these must not reach them
 		n := len(p.Bytes)
@@ -313,7 +336,7 @@ func (g *grouper) gaps(uart bool, spans []decode.Span) {
 				startOK := false
 				switch prev {
 				case evNone:
-					startOK = float64(sp.I0) >= idle
+					startOK = float64(sp.I0-g.from) >= idle
 				case evWord, evBreak:
 					startOK = true
 				case evCut:
@@ -467,7 +490,7 @@ func (g *grouper) framed(proto string, spans []decode.Span) {
 		if begins {
 			end(true)
 			// a data word with no command word before it: the message was cut
-			g.open(sp.I0, float64(sp.I0) >= head && (proto != protoMIL1553 || sp.Text != "dsync"))
+			g.open(sp.I0, float64(sp.I0-g.from) >= head && (proto != protoMIL1553 || sp.Text != "dsync"))
 		}
 		if g.cur == nil {
 			g.open(sp.I0, false)
@@ -541,7 +564,7 @@ func openedWidth(proto string, sp decode.Span) int {
 // address, CEC's header, an IR remote's address, an MDIO frame's PHY).
 // TRLC-LINKS: REQ-DSO-214
 func (g *grouper) opened(proto string, spans []decode.Span) {
-	tail := float64(g.n) / 10
+	tail := float64(g.n-g.from) / 10
 	end := func(next bool) {
 		if g.cur != nil {
 			g.close(next || g.room(g.cur.I1, tail))

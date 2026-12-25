@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"sync"
@@ -83,6 +84,8 @@ type HALCycle struct {
 	from    hal.RecordID          // the record every read must be of (halstopped.go); zero: the newest
 	lastRaw time.Time             // when a live picture was last read as samples (liveEnvelope)
 	eresLen int                   // the boxcar a board that filters nothing gets in software (haleres.go)
+	noPeak  string                // why the peak detect chosen is not in effect (sayPeak), said once
+	thinned string                // the mode said to work on a thinned record (sayThinned)
 	basis   basisMemo
 	match   matchMove   // where the last serial trigger's point was moved to (placeTrigger)
 	gate    *Liveness   // AUTO's rule for a protocol or zone trigger the board runs; nil: none (Liveness)
@@ -103,7 +106,7 @@ type HALCycle struct {
 	sessShown bool        // the stopped record shown is the one a session ended on
 	img       halImages   // the FPGA image the trigger runs on (halimages.go)
 	ser       halSerial   // the serial request's measured rates (halserial.go)
-	scratch   []uint16    // the conditioning's working buffer
+	mem       recordMem   // the long records' memory (halslots.go)
 	running   bool
 
 	counter   hal.Counter
@@ -126,6 +129,7 @@ type HALCycle struct {
 
 	mu       sync.Mutex
 	latest   *sample.Frame // the newest published frame
+	consumed *sample.Frame // the one the consumer took last, held for it until it takes the next
 	latestAt time.Time     // when it was published (SincePublish)
 	fresh    bool          // published since the last Consume
 	news     chan struct{} // holds a notice while a published frame waits (Published)
@@ -151,6 +155,7 @@ func NewHALLoop(cfg HALConfig) (*Loop, *HALCycle) {
 		ext: make([]extent, n), placed: make([]bool, n), quietAcq: cfg.Board.Profile().Budget.QuietAcquire,
 		news: make(chan struct{}, 1), took: make(chan struct{}, 1),
 	}
+	c.mem.open(cfg.Board.Profile().Budget, cfg.Logf)
 	if ctr, ok := cfg.Board.Counter(); ok && ctr != nil {
 		c.counter = ctr
 		cfg.Instrument.SetHardwareCounter(-1, sample.Counters{})
@@ -171,13 +176,18 @@ func NewHALLoop(cfg HALConfig) (*Loop, *HALCycle) {
 
 // Consume hands the newest published frame to the cycle's one consumer
 // (an engine fan-out); fresh is false when nothing was published since the
-// last call. A published frame never changes.
+// last call. A published frame never changes until the consumer takes the
+// next.
 // TRLC-LINKS: REQ-DSO-007
 func (c *HALCycle) Consume() (*sample.Frame, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	fresh := c.fresh
 	c.fresh = false
+	if c.consumed != nil && c.consumed != c.latest {
+		c.consumed.Store.Drop()
+	}
+	c.consumed = c.latest
 	return c.latest, fresh
 }
 
@@ -199,6 +209,8 @@ func (c *HALCycle) Open() {
 // board session still running.
 // TRLC-LINKS: REQ-DSO-001, REQ-DSO-265
 func (c *HALCycle) Close() {
+	c.mem.live(nil)
+	c.livePlan()
 	if c.snd.running {
 		c.soundStop()
 	}
@@ -408,7 +420,18 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	release := c.quietRead()
 	reading := time.Now()
 	f, err := c.read(ctx, w)
-	for try := 1; err != nil && try < stoppedTries && ctx.Err() == nil; try++ {
+	unread := errors.Is(err, errNoSlot) && !envelope
+	if unread {
+		// every slot is held: this picture is the envelope, and the reader
+		// that wants samples waits for a later one
+		if sr, ok := c.recordReader(); ok {
+			if w, err = sr.ScreenWindow(hal.ScreenRequest{PosFrac: c.posFrac(), PreRoom: c.preRoom(), Envelope: true}); err == nil {
+				envelope = true
+				f, err = c.read(ctx, w)
+			}
+		}
+	}
+	for try := 1; err != nil && !errors.Is(err, errNoSlot) && try < stoppedTries && ctx.Err() == nil; try++ {
 		if _, no := hal.AsRefusal(err); no {
 			break
 		}
@@ -430,6 +453,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	c.stopped.due = c.keepsRecords()
 	c.stopped.at = c.settings(f.Status.Record)
 	c.snd.last = f
+	c.mem.live(f)
 	// A FORCE press the wait had no time to take is this frame's: shown
 	// even in NORMAL. AUTO's own forced trigger is no user's: its frame
 	// passes AUTO's gate like any untriggered one.
@@ -445,13 +469,12 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	c.learnSerial(f, st.Triggered && !forced)
 	c.Beat()
 	placed := c.placeTrigger(f, false, forced)
-	if c.avg.on {
-		if c.reduces() {
-			sortPairs(f)
-		}
-		c.avg.add(f)
-	}
 	v := Verdict{Qualified: st.Triggered && !forced && placed, Complete: true, UserForced: user}
+	if c.avg.on && !f.Store.Held() && !user { // a lease's long record on a scope with little memory, and FORCE's capture, are shown as they are
+		sortPairs(f)
+		c.avg.take(f, c.cur.CaptureGen, v.Qualified, c.cur.Single || cp.Norm, c.turns.live && c.turns.in, c.times.read)
+		v.Complete = c.avg.k >= c.avg.n
+	}
 	if v.Qualified && c.gate != nil {
 		c.gate.Reset()
 	}
@@ -462,7 +485,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		b.Frame(sample.View8Frame(f), c.voltsDiv)
 	}
 	c.times.proc = time.Now()
-	c.turnTaken(f, c.times.proc.Sub(reading))
+	c.turnTaken(f, c.times.proc.Sub(reading), unread)
 	return f, v, true
 }
 
@@ -490,18 +513,20 @@ func (c *HALCycle) reduces() bool {
 // channels, as a peak envelope: unless a lease or the filter needs the
 // samples. A lease gets samples in every pass, however long the window: its
 // holders (a bus search, the spectrum, the bus list) read the newest frame,
-// more than once, and take an envelope between for the record's own. On a
-// board that reads its picture reduced (reduces) the frequency response and
-// the software average need samples too; a window of more than samplesAlways
-// comes as samples to the response once in samplesEvery, and its average is
-// that of its envelopes, whose memory the record does not set.
+// more than once, and take an envelope between for the record's own. The
+// software average and the precision mode need samples too, as does the
+// frequency response on a board that reads its picture reduced (reduces); a window of more than
+// samplesAlways (on a board with little memory slotMin) comes as samples to the
+// response once in samplesEvery, and its average is that of its envelopes,
+// whose memory the record does not set.
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-012, REQ-DSO-1003
 func (c *HALCycle) liveEnvelope(sr hal.ScreenReader, q hal.ScreenRequest, n int) bool {
 	if c.need != (instrument.RecordNeed{}) || c.eresLen > 1 {
 		return false
 	}
 	bode := c.cfg.Bode != nil && c.cfg.Bode.Armed()
-	if !c.reduces() || !bode && !c.avg.on {
+	fine := c.avg.on || c.cur.Mode == hal.HighRes // the average, or the precision words
+	if !fine && (!bode || !c.reduces()) {
 		return true
 	}
 	q.Envelope = false
@@ -513,10 +538,14 @@ func (c *HALCycle) liveEnvelope(sr hal.ScreenReader, q hal.ScreenRequest, n int)
 	if span <= 0 {
 		span = int64(c.plan.WinSamples)
 	}
-	if span*int64(n) <= samplesAlways {
+	most := int64(samplesAlways)
+	if c.mem.store != nil {
+		most = slotMin
+	}
+	if span*int64(n) <= most {
 		return false
 	}
-	return c.avg.on || time.Since(c.lastRaw) < samplesEvery
+	return fine || time.Since(c.lastRaw) < samplesEvery
 }
 
 // sortPairs puts an envelope's pairs as (min, max): the average of a value
@@ -560,7 +589,10 @@ func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error
 		fs[i] = &sample.Frame{}
 	}
 	c.inst.SetBusy("reading") // the loading indicator of a long read (a progress the board reports)
-	if err := c.b.Readout().Read(ctx, hal.ReadRequest{Record: c.from, Windows: ws}, fs, c.reading); err != nil {
+	if err := c.b.Readout().Read(ctx, hal.ReadRequest{Record: c.from, Windows: ws, Store: c.mem.store}, fs, c.reading); err != nil {
+		for _, f := range fs {
+			f.Store.Drop()
+		}
 		c.inst.SetBusy("")
 		return nil, err
 	}
@@ -571,6 +603,12 @@ func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error
 	}
 	stampProbes(f, c.cur)
 	placeChannels(f, len(c.cur.Channels))
+	if w.Points > 0 && f.Store.Held() { // reduced in the slot it was read into: a few points of it are left
+		g := &sample.Frame{}
+		g.CopyFrom(f)
+		f.Store.Drop()
+		f = g
+	}
 	return f, nil
 }
 
@@ -596,7 +634,8 @@ func (c *HALCycle) reading() {
 // placeChannels puts frame f's traces in channel order, one a channel of
 // the n the scope has: the frame's readers take trace i as channel i. A
 // channel off, which the board did not read, gets a flat trace at the
-// format's centre, as long as the others, that nothing shows.
+// format's centre, as long as the others, that nothing shows; beside a record
+// of a slot's length, a trace without samples (sample.Trace.Absent).
 // TRLC-LINKS: REQ-DSO-001, REQ-DSO-1003
 func placeChannels(f *sample.Frame, n int) {
 	if len(f.Traces) == 0 || len(f.Traces) >= n {
@@ -617,6 +656,10 @@ func placeChannels(f *sample.Frame, n int) {
 		}
 		t := sample.Trace{Ch: ch, Format: tmpl.Format, PrecisionFrac: tmpl.PrecisionFrac, Valid: tmpl.Valid, Scale: tmpl.Scale, CodesPerDiv: tmpl.CodesPerDiv, Held: tmpl.Held, Unread: true}
 		mid := tmpl.Format.Mid
+		if tmpl.Valid > slotMin/2 && len(tmpl.Min8) == 0 {
+			placed[ch] = t
+			continue
+		}
 		if tmpl.Format.Storage == sample.U16 {
 			t.Codes16 = slices.Repeat([]uint16{uint16(mid)}, len(tmpl.Codes16)) //nolint:gosec // G115: a code of the format
 		}
@@ -700,9 +743,13 @@ const videoSyncS = 8e-6
 // board runs did not qualify (the board's AUTO forced them): held, but one
 // goes through every fallback holds or once AutoLiveMax has passed since
 // the last publish, so an AUTO display never freezes on a bus that does
-// not match. Every other trigger, and one running free, shows each frame.
+// not match. Every other trigger, and one running free, shows each frame, but
+// for a short while after one that is averaged (average.holds).
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-013, REQ-DSO-014
 func (c *HALCycle) Liveness() bool {
+	if c.avg.holds(time.Now()) {
+		return false
+	}
 	if c.gate == nil {
 		return true
 	}
@@ -725,8 +772,17 @@ func (c *HALCycle) Publish(f *sample.Frame, v Verdict, publish bool) {
 	c.seq++
 	f.Seq, f.CaptureGen = c.seq, c.cur.CaptureGen
 	c.pubAt = time.Now()
+	l := f
+	if f.Store.Held() {
+		g := *f
+		g.Store = f.Store.Share(sample.HeldByCapture)
+		l = &g
+	}
 	c.mu.Lock()
-	c.latest, c.fresh, c.latestAt = f, true, c.pubAt
+	if c.latest != nil && c.latest != c.consumed {
+		c.latest.Store.Drop() // no consumer took it
+	}
+	c.latest, c.fresh, c.latestAt = l, true, c.pubAt
 	c.mu.Unlock()
 	select {
 	case c.news <- struct{}{}:
@@ -741,6 +797,7 @@ func (c *HALCycle) Publish(f *sample.Frame, v Verdict, publish bool) {
 // Done ends the pass's loading indicator and states its stage times.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-127, REQ-DSO-168
 func (c *HALCycle) Done(doneAt time.Time, prevPace time.Duration) {
+	c.mem.live(nil)
 	c.inst.SetBusy("")
 	c.inst.SetFrameStages(c.times.stages(doneAt, prevPace))
 }
@@ -845,6 +902,7 @@ func (c *HALCycle) commitState(s instrument.State, gen uint64) {
 	}
 	c.cur, c.good, c.gen = applied, applied, gen
 	c.running = applied.Running
+	c.sayPeak()
 	c.inst.Applied(applied, gen)
 	c.want.ok = false // Applied wrote the wanted state without a new generation
 	c.inst.SetRun(instrument.Armed)
@@ -880,6 +938,7 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 		return s, err
 	}
 	c.plan = plan
+	c.sayThinned(s, req)
 	err = c.programTrigger(s)
 	note := hiddenUse(s)
 	if rn, ok := c.b.Acquirer().(hal.RateNoter); ok && note == "" {
@@ -887,6 +946,88 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 	}
 	c.inst.SetRateNote(note)
 	return s, err
+}
+
+// peakWhy is why the board's record of request r, asked for in peak detect,
+// would hold picked samples and no extremes: the board's own reason, or a
+// plain one where its plan only shows it. "" where peak detect is true, which
+// it is as well where every sample is recorded.
+// TRLC-LINKS: REQ-DSO-012
+func (c *HALCycle) peakWhy(r hal.Request) string {
+	const picks = "not available at this time/div: one sample of many is kept"
+	p, err := c.b.Planner().Plan(r)
+	var no *hal.Refusal
+	switch {
+	case errors.As(err, &no) && no.Feature == hal.ModeRefusal:
+		return no.Reason
+	case err == nil && p.AcqDecim > 1 && p.Content.Has(sample.RawDecimated):
+		return picks
+	}
+	return ""
+}
+
+// unpeaked is the request r with a normal record in place of a peak detect the
+// board does not do at this timebase (sayPeak says it).
+// TRLC-LINKS: REQ-DSO-012
+func (c *HALCycle) unpeaked(r hal.Request) hal.Request {
+	if r.Mode == hal.PeakDetect && c.peakWhy(r) != "" {
+		r.Mode = hal.Normal
+	}
+	return r
+}
+
+// sayPeak keeps the instrument told why peak detect is not to be had at the
+// committed state, chosen or not: the choice shows it, and no readout calls
+// picked samples extremes. A chosen one that comes to be so is said once.
+// TRLC-LINKS: REQ-DSO-012
+func (c *HALCycle) sayPeak() {
+	r := c.cur.Request()
+	r.Mode, r.Trigger = hal.PeakDetect, new(c.cur.WantedSpec())
+	if c.rolls() {
+		r.Mode, r.Peaks = hal.RollMode, true
+	}
+	why := c.peakWhy(r)
+	c.inst.SetPeakWhy(why, c.cur.TimeDivS)
+	if c.cur.Mode != hal.PeakDetect {
+		why = ""
+	}
+	if why != "" && c.noPeak == "" {
+		c.inst.Refused(hal.Refuse("peak detect", why))
+	}
+	c.noPeak = why
+}
+
+// sayThinned says it, once each time the average or the enhanced resolution is
+// switched on, when the board takes a coarser record for it than the timebase's
+// own, and of the precision, when the live picture is an envelope (liveEnvelope).
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-295, REQ-DSO-1001
+func (c *HALCycle) sayThinned(s instrument.State, req hal.Request) {
+	name := ""
+	switch {
+	case c.mem.store != nil && s.Mode == hal.HighRes && s.Precision && s.Running && c.plan.WinSamples*len(req.Channels) > slotMin:
+		if c.thinned != "precision" {
+			c.thinned = "precision"
+			c.inst.Refused(hal.Refuse("precision of the running picture", "the screen's samples do not fit the memory: it is drawn of their extremes; a faster time/div or a lower rate has the filter"))
+		}
+		return
+	case c.mem.store == nil || req.ScreenSamples == 0:
+	case c.avg.on:
+		name = "average"
+	case c.eresLen > 1 && s.Running && !s.Single:
+		name = "enhanced resolution"
+	}
+	if name == "" {
+		if !c.avg.on && c.eresLen <= 1 {
+			c.thinned = ""
+		}
+		return
+	}
+	req.ScreenSamples, req.Trigger = 0, nil
+	if own, err := c.b.Planner().Plan(req); err != nil || own.AcqDecim >= c.plan.AcqDecim || c.thinned == name {
+		return
+	}
+	c.thinned = name
+	c.inst.Refused(hal.Refuse(name+" of the whole record", fmt.Sprintf("it does not fit the memory: works on %d samples a screen", c.plan.WinSamples)))
 }
 
 // busRateNote is what a channel that is off is sampled for, in
@@ -915,12 +1056,18 @@ func hiddenUse(s instrument.State) string {
 func (c *HALCycle) request(s instrument.State) hal.Request {
 	r, avg := c.averaged(s.Request(), s.Averages)
 	if !avg {
-		c.avg.reset()
+		c.avg.drop()
 	}
 	c.avg.on = avg
 	r, c.eresLen = c.eresed(r, s)
+	r.Trigger = new(s.WantedSpec())
+	r = c.unpeaked(r)
+	r.Trigger = nil
 	r.PretrigFrac = min(1, max(0, posFracOf(s, divsH(c.b.Profile())))) // the record's share before the trigger is the screen's
 	n := c.need
+	if avg || c.eresLen > 1 && s.Running && !s.Single {
+		r.ScreenSamples = c.modeSamples()
+	}
 	p := c.b.Profile()
 	deepest := p.MaxDepth
 	if p.RawAccess.MaxDepth > 0 && (deepest <= 0 || p.RawAccess.MaxDepth < deepest) {
@@ -965,14 +1112,31 @@ func (c *HALCycle) request(s instrument.State) hal.Request {
 	// a single shot keeps the board's record, however little a lease reads
 	// of it: SINGLE is what is looked at later
 	if c.need.Enough && !c.need.FullRate && !s.Single && s.Running {
-		r.ScreenSamples = want
+		r.ScreenSamples = max(want, r.ScreenSamples)
 		if n.SampleS > 0 && s.TimeDivS > 0 {
 			// a board decimates by powers of two until a screen fits the
 			// count: twice it, so that none is sampled coarser than SampleS
-			r.ScreenSamples = max(n.Samples, 2*want)
+			r.ScreenSamples = max(n.Samples, 2*want, r.ScreenSamples)
 		}
 	}
 	return r
+}
+
+// modeScreen is the samples a screen that a running average or
+// enhanced-resolution filter works on, on a board with little memory: a
+// screen's detail many times over, and a sum or a filtering of them takes a
+// small part of a picture's time.
+const modeScreen = 16 << 10
+
+// modeSamples is the ScreenSamples of a record that is averaged or filtered
+// live: modeScreen on a board with little memory (Budget.RecordSlots), whose
+// whole record would take too long and too much, else 0, the board's record.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-012, REQ-DSO-295
+func (c *HALCycle) modeSamples() int {
+	if c.mem.store == nil {
+		return 0
+	}
+	return modeScreen
 }
 
 // divsH is the screen's horizontal divisions (10 when the profile leaves

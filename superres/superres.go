@@ -29,10 +29,14 @@ func jsRound(x float64) int { return int(math.Floor(x + 0.5)) }
 
 // TRLC-LINKS: REQ-DSO-141
 type chanState struct {
-	sum, sum2, cnt, sumA, cntA []float64
-	ref                        []float32 // reference for the drift fit
-	vpc, offV                  float64
-	clipSkips                  int
+	sum []float64 // a value a fine bin
+	cnt []uint32
+	// of the bins the noise is read at alone, every statStep-th
+	sum2, sumA []float64
+	cntA       []uint32
+	ref        []float32 // reference for the drift fit
+	vpc        float64
+	clipSkips  int
 }
 
 // TRLC-LINKS: REQ-DSO-141
@@ -77,24 +81,45 @@ type Stack struct {
 	// reference's own ambient lookalikes, so junk that merely resembles a
 	// low-information gate can't stack. 0 = uncalibrated (use MinMatch).
 	gtpl *gateTpl
+	fed  []float32 // a hit's samples, levelled (Feed)
+
+	// MaxBins is the most fine bins there is memory for (0: any): SeedRefGate
+	// refuses a gate that needs more, and TooLong says that it did.
+	MaxBins int
+	TooLong bool
 }
 
-// New allocates a stack: n input samples → n*k fine bins per channel.
+// New is a stack of n input samples, n*k fine bins per channel. Its
+// accumulators are made with its gate (gateInstall), for the
+// bins of that alone.
 // TRLC-LINKS: REQ-DSO-141
 func New(n, k int) *Stack {
-	nb := n * k
-	mk := func() chanState {
-		return chanState{
-			sum: make([]float64, nb), sum2: make([]float64, nb), cnt: make([]float64, nb),
-			sumA: make([]float64, nb), cntA: make([]float64, nb),
-			vpc: 1.0 / 25, offV: 0,
-		}
-	}
+	c := chanState{vpc: 1.0 / 25}
 	return &Stack{
-		N: n, K: k, Nbins: nb,
-		C:        [2]chanState{mk(), mk()},
+		N: n, K: k, Nbins: n * k,
+		C:        [2]chanState{c, c},
 		RefEdgeX: -1, StatLo: 0, StatHi: n,
 		MaxShift: 64, MinMatch: 0.8,
+	}
+}
+
+// statBins is the most bins the noise figures are read at.
+const statBins = 4096
+
+// statStep is which of nb bins those are, one in so many.
+// TRLC-LINKS: REQ-DSO-141
+func statStep(nb int) int { return max((nb+statBins-1)/statBins, 1) }
+
+// room makes the accumulators of nb bins, empty: 24 bytes a bin, and 40 for
+// each of the statBins.
+// TRLC-LINKS: REQ-DSO-141
+func (st *Stack) room(nb int) {
+	st.Nbins = nb
+	ns := (nb + statStep(nb) - 1) / statStep(nb)
+	for ch := range st.C {
+		C := &st.C[ch]
+		C.sum, C.cnt = make([]float64, nb), make([]uint32, nb)
+		C.sum2, C.sumA, C.cntA = make([]float64, ns), make([]float64, ns), make([]uint32, ns)
 	}
 }
 

@@ -79,17 +79,22 @@ func (c *HALCycle) rollPayload() (hal.Streamer, hal.Payload, bool) {
 	return nil, 0, false
 }
 
-// rollWanted reports a committed state the cycle rolls: running AUTO at a
-// timebase from the profile's roll_from_s on a plain edge trigger, with
-// nothing that needs triggered records.
+// rollWanted reports a committed state the cycle rolls: a running one that
+// rolls.
 // TRLC-LINKS: REQ-DSO-010
-func (c *HALCycle) rollWanted() bool {
+func (c *HALCycle) rollWanted() bool { return c.running && c.rolls() }
+
+// rolls reports a committed state that rolls while it runs: AUTO at a timebase
+// from the profile's roll_from_s on a plain edge trigger, with nothing that
+// needs triggered records.
+// TRLC-LINKS: REQ-DSO-010
+func (c *HALCycle) rolls() bool {
 	from := c.b.Profile().Timebase.RollFromS
 	s := &c.cur
 	switch {
-	case !(from > 0) || !c.running || s.Single || s.Sweep != hal.Auto || s.TimeDivS < from*0.999:
+	case !(from > 0) || s.Single || s.Sweep != hal.Auto || s.TimeDivS < from*0.999:
 		return false
-	case s.Mode == hal.Average || s.Trigger.Type != instrument.TrigEdge || s.SerialMode != 0 || c.gate != nil:
+	case s.Mode == hal.Average || s.Mode == hal.HighRes && s.Precision || s.Trigger.Type != instrument.TrigEdge || s.SerialMode != 0 || c.gate != nil:
 		return false
 	case c.cfg.Mask != nil && c.cfg.Mask.MaskMode() != MaskOff:
 		return false
@@ -198,7 +203,7 @@ func takesCommits(st hal.Streamer) bool {
 // TRLC-LINKS: REQ-DSO-010
 func (c *HALCycle) rollPlan() (hal.Plan, error) {
 	req := c.request(c.cur)
-	req.Mode = hal.RollMode
+	req.Mode, req.Peaks = hal.RollMode, c.cur.Mode == hal.PeakDetect
 	return c.b.Planner().Plan(req)
 }
 
@@ -234,8 +239,8 @@ func (c *HALCycle) rollStart() error {
 		return err
 	}
 	// a STOP leaves the view shown: the record captured or stopped on before it is
-	// gone from the board
-	c.stopped = stoppedRecord{content: c.stopped.content}
+	// gone from the board, and its memory is free
+	c.forgetStopped()
 	if im, ok := c.b.Images(); ok {
 		c.inst.SetImage(im.Current().Name) // the board loads the image its stream runs on
 	}
@@ -356,6 +361,9 @@ func (r *halRoll) add(b hal.StreamBlock, scaleOf func(ch int, fm sample.CodeForm
 		if !r.lastAt.IsZero() && r.plan.SampleS > 0 {
 			missing := now.Sub(r.lastAt).Seconds() - float64(n)*r.plan.SampleS
 			gap = min(max(0, int(math.Round(missing/r.plan.SampleS))), r.screen+1)
+			if r.peak {
+				gap += gap & 1 // whole pairs: those kept stay pairs
+			}
 		}
 		r.again = false
 	}
@@ -497,6 +505,7 @@ func (c *HALCycle) rollPublish() {
 			t.Precision = slices.Repeat([]uint16{uint16(t.Format.Code8(t.Format.Mid)) << 8}, r.screen)
 		}
 	}
+	c.condition(f)
 	r.fresh, r.pubAt, r.shown = false, time.Now(), true
 	c.Publish(f, Verdict{}, true)
 }

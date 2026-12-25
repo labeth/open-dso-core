@@ -83,6 +83,16 @@ func Window(sig []uint8, valid, winCols int, edgeX float64, interp bool, n int, 
 	return WindowInto(nil, sig, valid, winCols, edgeX, interp, n, posFrac)
 }
 
+// FlatInto is WindowInto of a flat line at the centre code, into dst's storage.
+// TRLC-LINKS: REQ-DSO-163
+func FlatInto(dst []int16, n int) []int16 {
+	out := grow(dst, n)
+	for x := range out {
+		out[x] = 128
+	}
+	return out
+}
+
 // WindowInto is Window into dst's storage.
 // TRLC-LINKS: REQ-DSO-163
 func WindowInto(dst []int16, sig []uint8, valid, winCols int, edgeX float64, interp bool, n int, posFrac float64) []int16 {

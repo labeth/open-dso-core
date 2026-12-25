@@ -127,7 +127,7 @@ function spgPushCurrent() {
   const g = gapFill(f.peak_detect ? pairMids(src) : src);
   // a row per stretch of the record, as the scope's waterfall (oldest first,
   // so the newest lands on top)
-  const rows = g ? fftRows(g, peakNyq(), f.bandwidth_hz || 0, FFT_MAX, fftWin) : [];
+  const rows = g ? fftRows(g, peakNyq(), f.bandwidth_hz || 0, FFT_MAX, fftWin, f.droop_hz || 0) : [];
   if (!rows.length) return;
   const sg = spgEnsure();
   for (const s of rows) sgPushRow(sg, s.mags, s.half, s.peak, s.nyq);

@@ -13,6 +13,15 @@
 // Frozen annotation-kind vocabulary — the UI colours spans by exactly these.
 const KINDS = ["start", "stop", "addr", "rw", "ack", "nak", "data", "frame-error", "parity-error", "gap", "idle"];
 
+// frameLen is how many values a channel frame f carries, of whichever channel
+// it has: a channel that is off is not in it.
+// TRLC-LINKS: REQ-DSO-023
+function frameLen(f) {
+  if (!f) return 0;
+  for (const k of ["c1", "c2", "c3", "c4"]) if (f[k]) return f[k].length;
+  return 0;
+}
+
 // frameDtS / frameSpanS — the TRUE per-point time / record span of a frame
 // object. The server's dt_s is authoritative: on the 1-200 ns/div bands
 // col_span_s is a display nominal (2 ns capture shown at 1 ns, spec 04 §6),
@@ -753,7 +762,7 @@ function cutEdges(r, n) {
 // TRLC-LINKS: REQ-DSO-018
 function decode(frame, cfg) {
   cfg = cfg || {};
-  const n = frame.c1.length, colTimeS = frameDtS(frame, n);
+  const n = frameLen(frame), colTimeS = frameDtS(frame, n);
   // TRLC-LINKS: REQ-DSO-018
   const pick = r => frame["c" + (r > 1 ? r : r === "c2" ? 2 : 1)];
   const p = cfg.protocol || cfg.proto;
@@ -764,5 +773,5 @@ function decode(frame, cfg) {
 }
 
 if (typeof module !== "undefined" && module.exports)
-  module.exports = { KINDS, fmtByte, fmtWord, frameDtS, frameSpanS, sliceChannel, logicAt, decodeUART, decodeI2C, decodeSPI, decode, cutEdges,
+  module.exports = { KINDS, fmtByte, fmtWord, frameDtS, frameLen, frameSpanS, sliceChannel, logicAt, decodeUART, decodeI2C, decodeSPI, decode, cutEdges,
     snapRate };

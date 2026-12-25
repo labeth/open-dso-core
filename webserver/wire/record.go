@@ -5,6 +5,7 @@ package wire
 import (
 	"encoding/binary"
 	"encoding/json"
+	"slices"
 )
 
 // RecordReply is /api/record.bin's header: the record's samples a channel,
@@ -36,16 +37,15 @@ func EncodeRecord(h RecordReply, c1, c2 []byte) []byte { return EncodeRecordN(h,
 // JSON header, then each channel's codes in turn (the header's chans order).
 // TRLC-LINKS: REQ-DSO-280
 func EncodeRecordN(h RecordReply, codes ...[]byte) []byte {
+	return append(RecordHead(h), slices.Concat(codes...)...)
+}
+
+// RecordHead is what stands before a record's codes: the header length and the
+// JSON header.
+// TRLC-LINKS: REQ-DSO-280
+func RecordHead(h RecordReply) []byte {
 	js, _ := json.Marshal(h)
-	n := 4 + len(js)
-	for _, c := range codes {
-		n += len(c)
-	}
-	out := make([]byte, 4, n)
+	out := make([]byte, 4, 4+len(js))
 	binary.LittleEndian.PutUint32(out, uint32(len(js))) //nolint:gosec // G115: a JSON header of a few KB
-	out = append(out, js...)
-	for _, c := range codes {
-		out = append(out, c...)
-	}
-	return out
+	return append(out, js...)
 }

@@ -861,7 +861,9 @@ requirements:
     not qualify boot rollback, actual agent respawn, image validity, concurrent source mutation or physical operation.
 - id: REQ-DSO-037
   title: Precision compensation
-  text: The instrument shall preserve Q8.8 fractions and record boundaries during FIR conditioning.
+  text: The instrument shall show a decimated record by its CIC3 alone, 3 dB down at 0.262 of its output rate and
+    0.24 dB down at 0.075, so that no step leaves its levels, divide that droop out of its spectra up to 0.1346 of
+    the output rate, and preserve Q8.8 fractions and record boundaries where a FIR flattens a passband.
   status: implemented
   realizes:
   - CAP-DSO-ENHANCED-RESOLUTION
@@ -876,7 +878,8 @@ requirements:
   - CODE-DSP-ROUND-GO
   appliesTo:
   - FU-DSO-DSP
-  notes: The 63-tap symmetric Q22 FIR retains the first and last 31 samples unchanged, rounds and saturates the
+  notes: The FIR overshoots each edge by 7.5 percent, so no record that is drawn goes through it; the bus search's
+    thinned copy of a record alone does. The 63-tap symmetric Q22 FIR retains the first and last 31 samples unchanged, rounds and saturates the
     interior to uint16, and leaves short records unchanged. Scratch must have sufficient length and must not alias
     input; these are caller preconditions, not validated guards. The generic Go and ARM assembly paths are distinct
     execution targets. Generated coefficients remain unmodified.
@@ -1361,15 +1364,15 @@ requirements:
   appliesTo:
   - FU-DSO-DSP
   - FU-DSO-WEBCLIENT
-  notes: PrecisionLimits models CIC3 followed by the committed FIR. It excludes ADC nonlinearity, correlated noise,
-    clock error and Q8 rounding. Reduction is not input-validated. The bandwidth search uses 45 bisection steps
-    between 0.075 and 0.5 output sample rate. Browser precision limits display uses supplied frame metadata and
+  notes: CIC3NoiseGain and CIC3Bandwidth model the CIC3 alone. They exclude ADC nonlinearity, correlated noise,
+    clock error and Q8 rounding. Reduction is not input-validated. The bandwidth is that of a large reduction; at 16
+    it differs by less than 0.05 dB. Browser precision limits display uses supplied frame metadata and
     labels ideal gain as independent-noise-only, not measured ENOB; it does not independently qualify bandwidth.
   verificationMethods:
   - inspection
   - test
-  verificationCriteria: Compare ideal gain to explicit CIC/FIR impulse-response power at reductions 16, 32, 64 and
-    256; check the reported bandwidth lies within the search bracket. This does not establish analog bandwidth or
+  verificationCriteria: Compare ideal gain, bandwidth and droop to the explicit CIC impulse response at reductions 16,
+    32, 64 and 256. This does not establish analog bandwidth or
     noise performance.
 - id: REQ-DSO-100
   title: Factory instrument command transport

@@ -49,23 +49,20 @@ func (c *HALCycle) condition(f *sample.Frame) {
 		return
 	}
 	if len(f.Traces) > 0 && f.Traces[0].Codes16 == nil {
-		Eres(f, length, &c.scratch) // 8-bit codes: through Q8.8, the codes rounded from it
+		Eres(f, length) // 8-bit codes: through Q8.8, the codes rounded from it
 		return
 	}
-	c.scratch = QBuffer(c.scratch, n)
 	for i := range f.Traces {
 		t := &f.Traces[i]
 		if m := min(t.Valid, len(t.Codes16)); m > 0 {
-			EresQ8(t.Codes16[:m], c.scratch, length) // a centred mean of the words, rounded
+			EresQ8(t.Codes16[:m], length) // a centred mean of the words, rounded
 		}
 		t.Precision = nil
 	}
 	f.Cond.Filter += fmt.Sprintf("; ERES %d-point boxcar", length)
 	f.Cond.Guard += length / 2
 	f.Cond.NoiseGain = math.Sqrt(float64(length))
-	if bw := .443 / (float64(length) * f.SampleS); f.Cond.BandwidthHz == 0 || bw < f.Cond.BandwidthHz {
-		f.Cond.BandwidthHz = bw
-	}
+	f.Cond.BandwidthHz = boxcarBand(f, length)
 }
 
 // heldCond is the stopped record's filtered copy and what filtered it.
@@ -74,13 +71,23 @@ type heldCond struct {
 	length int           // the boxcar the shown copy has (0: none)
 }
 
+// filterLen is a boxcar's length as heldCond has it: 0 for one that filters
+// nothing.
+// TRLC-LINKS: REQ-DSO-012
+func filterLen(eres int) int {
+	if eres <= 1 {
+		return 0
+	}
+	return eres
+}
+
 // reconditioned is the held record r as the committed filter shows it:
 // the copy held while the length stays, else the record read filtered
 // again (a new content).
 // TRLC-LINKS: REQ-DSO-012
 func (c *HALCycle) reconditioned(r *stoppedRecord) *sample.Frame {
 	h := &r.cond
-	if h.raw == nil || h.length == c.eresLen {
+	if h.raw == nil || h.length == filterLen(c.eresLen) {
 		return r.held
 	}
 	g := &sample.Frame{}

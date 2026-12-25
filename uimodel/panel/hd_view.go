@@ -736,6 +736,7 @@ func (h *hdFill) memory() {
 	}
 	m.Rate = h.measured("memory.rate", rate, "S/s", hdDigits, why)
 	m.Depth = h.measured("memory.depth", float64(depth), "S", hdDigits, why)
+	m.Mode = AcqName(h.f, &h.s.st)
 	if h.v.State.Workspace != touchui.Bus || !busDecoding(h.s) {
 		m.Strip[0] = h.channel(h.v.Selected).strip
 		return

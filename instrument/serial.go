@@ -68,6 +68,17 @@ func (m *Model) SetBackends(b Backends) {
 	m.mu.Unlock()
 }
 
+// SetPeakWhy records why peak detect is not to be had at the settings
+// committed, of the timebase tdivS, "" when it is (OWNER). Of a timebase set
+// since nothing is said until it is committed: a choice made right after it is
+// not refused for the one before.
+// TRLC-LINKS: REQ-DSO-012
+func (m *Model) SetPeakWhy(s string, tdivS float64) {
+	m.mu.Lock()
+	m.peakWhy, m.peakTdivS = s, tdivS
+	m.mu.Unlock()
+}
+
 // SetRateNote records what holds a channel shown alone at the rate of more
 // (hal.RateNoter), "" for nothing (OWNER).
 // TRLC-LINKS: REQ-DSO-010
@@ -83,6 +94,7 @@ type trigHealth struct {
 	falses uint64
 	share  float64
 	noted  time.Time      // the last one checked
+	bad    time.Time      // since when they are dropped, all or most; zero: they are not
 	kept   []FalseTrigger // the last falseTrigKeep
 }
 
@@ -96,8 +108,14 @@ func (m *Model) NoteTrigger(noise bool) {
 	if noise {
 		x = 1
 		m.trig.falses++
+		if m.trig.bad.IsZero() {
+			m.trig.bad = time.Now()
+		}
 	}
 	m.trig.share += (x - m.trig.share) / 20
+	if !noise && m.trig.share < .5 { // one good one among many dropped changes nothing
+		m.trig.bad = time.Time{}
+	}
 	m.trig.noted = time.Now()
 	m.mu.Unlock()
 }
@@ -112,11 +130,27 @@ func (h *trigHealth) recentShare(tdivS float64) float64 {
 	return h.share
 }
 
+// rejectedAfter is how long the triggers have to be dropped, all or most, before
+// it is said; rejectedHold how long after the last of a few it still holds.
+const (
+	rejectedAfter = time.Second
+	rejectedHold  = 10 * time.Second
+)
+
+// rejected reports a board that triggers while next to no trigger is good: for
+// more than a second every one was dropped, however few they are, or most of
+// the last twenty or so. None coming at all is a scope that waits.
+// TRLC-LINKS: REQ-DSO-011
+func (h *trigHealth) rejected(tdivS float64) bool {
+	hold := max(rejectedHold, time.Duration(50*tdivS*float64(time.Second)))
+	return !h.bad.IsZero() && time.Since(h.bad) > rejectedAfter && time.Since(h.noted) < hold
+}
+
 // ClearNoiseTriggers forgets the share (OWNER): the trigger, the timebase or
 // the mode changed, and the next triggers say anew.
 // TRLC-LINKS: REQ-DSO-011
 func (m *Model) ClearNoiseTriggers() {
 	m.mu.Lock()
-	m.trig.share = 0
+	m.trig.share, m.trig.bad = 0, time.Time{}
 	m.mu.Unlock()
 }

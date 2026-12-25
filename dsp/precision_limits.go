@@ -4,44 +4,36 @@ package dsp
 
 import "math"
 
-// PrecisionLimits returns the ideal white-noise gain and -3dB frequency
-// (normalized to OUTPUT sample rate) of CIC3 /R followed by our FIR. This
-// excludes ADC nonlinearity, correlated noise, timing error and Q8 rounding.
+// The CIC3 a board decimates with, alone: its step never leaves the levels it
+// goes between. The FIR that flattens its passband (ConditionQ8) overshoots
+// them by 7.5 %, which on a screen reads as ringing in the circuit, so no
+// record shown goes through it; a spectrum divides the droop out (CIC3Droop).
+const (
+	// CIC3Bandwidth is its -3 dB frequency, of the output rate.
+	CIC3Bandwidth = .262
+	// CIC3Passband is where it has lost .24 dB.
+	CIC3Passband = .075
+	// CIC3Clean is up to where a spectrum of it holds: what folds back on it
+	// from past the output rate's half lies 49 dB down there, and less below.
+	CIC3Clean = .1346
+)
+
+// CIC3Droop is the CIC3's amplitude at frequency f of output rate rate.
+// TRLC-LINKS: REQ-DSO-037, REQ-DSO-099
+func CIC3Droop(f, rate float64) float64 {
+	x := math.Pi * f / rate
+	if !(math.Abs(x) > 1e-9) {
+		return 1
+	}
+	s := math.Sin(x) / x
+	return s * s * s
+}
+
+// CIC3NoiseGain is how much a CIC3 /reduction lowers white noise. It leaves out
+// ADC nonlinearity, correlated noise, timing error and Q8 rounding.
 // TRLC-LINKS: REQ-DSO-099
-func PrecisionLimits(reduction int) (gain, bandwidth float64) {
+func CIC3NoiseGain(reduction int) float64 {
 	r := float64(reduction)
-	r2 := r * r
-	r3 := r2 * r
-	r5 := r3 * r2
-	// Autocorrelation of three normalized R-point boxcars, at lags 0,R,2R.
-	h0 := 11/(20*r) + 1/(4*r3) + 1/(5*r5)
-	h1 := 13/(60*r) - 1/(12*r3) - 2/(15*r5)
-	h2 := 1/(120*r) - 1/(24*r3) + 1/(30*r5)
-	var cc [3]float64
-	for lag := range 3 {
-		for i := lag; i < len(precisionTaps); i++ {
-			cc[lag] += float64(precisionTaps[i]) * float64(precisionTaps[i-lag]) / (1 << 44)
-		}
-	}
-	gain = 1 / math.Sqrt(h0*cc[0]+2*h1*cc[1]+2*h2*cc[2])
-	amplitude := func(f float64) float64 {
-		cic := math.Pow(math.Sin(math.Pi*f)/(r*math.Sin(math.Pi*f/r)), 3)
-		// The taps are symmetric about the centre: one cosine a pair.
-		fir := float64(precisionTaps[PrecisionGuard]) / (1 << 22)
-		for i := range PrecisionGuard {
-			fir += 2 * float64(precisionTaps[i]) / (1 << 22) * math.Cos(2*math.Pi*f*float64(i-PrecisionGuard))
-		}
-		return math.Abs(cic * fir)
-	}
-	lo, hi := 0.075, .5
-	target := math.Pow(10, -3.0/20)
-	for range 45 {
-		f := (lo + hi) / 2
-		if amplitude(f) > target {
-			lo = f
-		} else {
-			hi = f
-		}
-	}
-	return gain, (lo + hi) / 2
+	r3 := r * r * r
+	return 1 / math.Sqrt(11/(20*r)+1/(4*r3)+1/(5*r3*r*r))
 }

@@ -2,7 +2,10 @@
 
 package decode
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // AutodetectFast is Autodetect on a strided copy of long records: the
 // decoders need only a few samples per bit, and on the scope's ARM a full
@@ -61,7 +64,7 @@ func quietFlat(c []uint8) []uint8 {
 		return nil
 	}
 	lo, hi, why := rails(c)
-	if why == "" {
+	if why == "" || lo == hi && !slices.ContainsFunc(c, func(v uint8) bool { return v != c[0] }) {
 		return c
 	}
 	out := make([]uint8, len(c))

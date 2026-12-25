@@ -305,6 +305,25 @@ document.addEventListener("DOMContentLoaded", () => WS_HOOKS.push({
   enter() { shellHoldNone(); },
 }));
 
+// acqName is what the shown record went through, with the bandwidth that
+// leaves, as the scope's head says it: "Avg 16 · 150 kHz" ("" a plain record).
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-308
+function acqName(f, s) {
+  const avg = /average \d+\/(\d+)/.exec(f.filter || ""), eres = /ERES (\d+)-point/.exec(f.filter || "");
+  const name = avg ? "Avg " + avg[1] : eres ? "ERes " + eres[1] :
+    s.acq_mode === 1 && s.running ? "Avg " + s.avg_count : s.acq_mode === 2 && s.running ? "ERes " + s.eres_len :
+    s.acq_mode === 3 && !s.peak_why ? "Peak" : s.acq_mode === 4 ? "Precision" : "";
+  return name && f.bandwidth_hz > 0 ? name + " · " + engTrim(+f.bandwidth_hz.toPrecision(2), "Hz") : name;
+}
+
+// shellRate is the shown record's mode, sample rate and depth.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-308
+function shellRate() {
+  if (view.mode === "BODE" || !frame || !(frame.sample_s > 0)) return "";
+  const name = acqName(frame, st);
+  return (name ? name + " · " : "") + engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + "/ch" + (frame.capture_depth > 0 ? " · " + engTrim(frame.capture_depth, "S") : "");
+}
+
 // shellZoom is the view's zoom against the whole screen record (1: none).
 // TRLC-LINKS: REQ-DSO-310
 function shellZoom() {
@@ -343,14 +362,15 @@ function engTrim(x, unit) {
   return s.replace(/(\.\d*?)0+(?= )/, "$1").replace(/\.(?= )/, "");
 }
 // shellTicker is the line under the overview: the view, its zoom, a note,
-// the sample rate and the frame's identity (fresh, previous, held or stale).
+// the sample rate and length of the record shown and the frame's identity
+// (fresh, previous, held or stale).
 // TRLC-LINKS: REQ-DSO-304, REQ-DSO-305, REQ-DSO-310, REQ-DSO-313
 function shellTicker(s) {
   shellText($("tkName"), VIEW_NAMES[view.mode] || view.mode);
   shellHold($("tkView"), shellSpan());
   const z = shellZoom();
   shellHold($("tkZoom"), view.mode === "FFT" ? fftRangeText() : view.mode === "YT" ? "Zoom " + (Math.abs(z - 1) < 0.02 ? "1×" : z >= 1 ? (z < 10 ? +z.toFixed(1) : Math.round(z)) + "×" : "÷" + (1 / z).toFixed(1)) : "");
-  shellHold($("tkRate"), view.mode !== "BODE" && frame && frame.sample_s > 0 ? engTrim(1 / (frame.capture_sample_s || frame.sample_s), "S/s") + "/ch" : "");
+  shellHold($("tkRate"), shellRate());
   shellFrameNo(s);
   // the note: a warning first, then what the picture is
   let note = "", cls = "";
@@ -358,7 +378,8 @@ function shellTicker(s) {
   if (warn) { note = warn; cls = "is-bad"; }
   else if (shell.stale) { note = "Connection lost · settings suspended"; cls = "is-bad"; }
   else if (frozen) { note = "Frozen · acquisition continues on the scope"; cls = "is-pend"; }
-  else if (s.prev) { note = st.single ? "Armed · previous frame" : trigNoisy() ? "Trigger level at the signal's edge: move it" : "Waiting · previous frame"; cls = "is-pend"; }
+  else if (st.trig_rejected && st.running) { note = "Trigger level at the signal's edge: move it"; cls = "is-pend"; }
+  else if (s.prev) { note = st.single ? "Armed · previous frame" : "Waiting · previous frame"; cls = "is-pend"; }
   else if (autosetBusy) { note = "Autoset · searching"; cls = "is-pend"; }
   else if (shell.say && performance.now() - shell.sayAt < 6000) { note = shell.say; cls = "is-say"; }
   else if (shell.oneShot && frame) { note = "Single captured · frame " + frame.seq; cls = "is-say"; }

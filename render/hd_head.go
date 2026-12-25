@@ -272,7 +272,9 @@ func (d *HD) memoryCell(r image.Rectangle) {
 		l := d.look(hdNum10, d.inkOf(&m.Rate))
 		d.value(in.Min.X, hdLine1-5, half+10, &l, bstr(appendHDTrimmed(d.buf[:0], &m.Rate, min(m.Rate.Digits, 4))))
 	}
-	if m.Depth.ID != "" {
+	if m.Mode != "" {
+		d.right(in.Max.X, hdLine1-5, half, hdSans10, d.c(hdChosen), m.Mode)
+	} else if m.Depth.ID != "" {
 		l := d.look(hdNum10, d.inkOf(&m.Depth))
 		d.valueRight(in.Max.X, hdLine1-5, half-14, &l, bstr(appendHDTrimmed(d.buf[:0], &m.Depth, min(m.Depth.Digits, 4))))
 	}

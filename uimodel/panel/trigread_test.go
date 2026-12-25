@@ -94,6 +94,13 @@ func TestReadingsStaleWhileWaiting(t *testing.T) {
 			t.Errorf("%s: stale %v", x.name, got)
 		}
 	}
+	// nearly every trigger dropped: the notice stands and the scope waits, also
+	// just after a good one
+	r.eng.set(func(st *instrument.Stats) { st.Running, st.Norm, st.TrigRejected = true, true, true })
+	we.since = time.Millisecond
+	if v := c.View(); !v.Stale || v.Notice == "" {
+		t.Errorf("triggers dropped: stale %v, notice %q", v.Stale, v.Notice)
+	}
 }
 
 // A byte with a framing error marks its packet, in the strip and the list.
@@ -111,7 +118,7 @@ func TestPacketWithABadByteIsMarked(t *testing.T) {
 
 // NORMAL with nothing new to show says why where it knows: the board's
 // triggers all dropped as noise, for the level only touches the signal, or a
-// level off the screen. Not in AUTO, not while captures come, and a tool's
+// level off the screen. Not in AUTO, and a tool's
 // notice shows first.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-011
 func TestNormalSaysWhyTheLevelShowsNothing(t *testing.T) {
@@ -120,7 +127,7 @@ func TestNormalSaysWhyTheLevelShowsNothing(t *testing.T) {
 	c := r.c
 	c.eng = we
 	const edge = "Trigger level at the signal's edge: move it into the signal"
-	r.eng.set(func(st *instrument.Stats) { st.Running, st.Norm, st.NoiseTriggers = true, true, 1 })
+	r.eng.set(func(st *instrument.Stats) { st.Running, st.Norm, st.TrigRejected = true, true, true })
 	if got := c.View().Notice; got != edge {
 		t.Errorf("every trigger dropped: %q", got)
 	}
@@ -130,11 +137,11 @@ func TestNormalSaysWhyTheLevelShowsNothing(t *testing.T) {
 	}
 	r.eng.set(func(st *instrument.Stats) { st.Norm = true })
 	we.since = time.Millisecond
-	if got := c.View().Notice; got != "" {
-		t.Errorf("captures come: %q", got)
+	if got := c.View().Notice; got != edge {
+		t.Errorf("a good capture between the dropped ones: %q", got)
 	}
 	we.since = 9 * time.Second
-	r.eng.set(func(st *instrument.Stats) { st.NoiseTriggers = 0 })
+	r.eng.set(func(st *instrument.Stats) { st.TrigRejected = false })
 	if got := c.View().Notice; got != "" {
 		t.Errorf("a level inside the screen and no trigger: %q", got)
 	}

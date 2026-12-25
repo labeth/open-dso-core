@@ -5,6 +5,7 @@ package webserver
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -54,20 +55,34 @@ func (s *Server) hRecord(w http.ResponseWriter, r *http.Request) {
 		recordRefused(w, err.Error())
 		return
 	}
-	var out []byte
-	if len(rec.Chans) > 0 {
-		out = encodeChans(rec)
-	} else {
+	if rec.Release != nil {
+		defer rec.Release()
+	}
+	hdr, codes := recordChans(rec)
+	if len(rec.Chans) == 0 {
 		n := min(len(rec.C1), len(rec.C2))
-		hdr := wire.RecordReply{
+		hdr = wire.RecordReply{
 			Seq: rec.Seq, N: n, SampleS: rec.SampleS, TdivS: rec.TdivS,
 			Vpc1: rec.Vpc[0], Vpc2: rec.Vpc[1], Off1V: rec.Off[0], Off2V: rec.Off[1],
 		}
-		out = wire.EncodeRecord(hdr, rec.C1[:n], rec.C2[:n])
+		codes = [][]byte{rec.C1[:n], rec.C2[:n]}
 	}
+	head := wire.RecordHead(hdr)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(out)
+	w.Header().Set("Content-Length", strconv.Itoa(len(head)+len(codes)*hdr.N))
+	// a piece at a time from the scope's own memory: a program that stops
+	// reading holds it no longer than one piece's time
+	if !writeWithin(w, head, longPieceTime) {
+		return
+	}
+	for _, c := range codes {
+		for p := range slices.Chunk(c, longPiece) {
+			if !writeWithin(w, p, longPieceTime) {
+				return // net/http ends the connection of a reply cut short
+			}
+		}
+	}
 }
 
 // recordRefused answers a record refused for the scope's state: 409 and why.
@@ -78,11 +93,15 @@ func recordRefused(w http.ResponseWriter, why string) {
 	_ = json.NewEncoder(w).Encode(wire.RecordReply{Err: why})
 }
 
-// encodeChans lays out a record of any channels: the header names them
+// recordChans are the header and the codes of a record of any channels, none
+// without Chans: the header names them
 // (chans) with their scales, vpc1/off1_v and vpc2/off2_v those of C1 and C2
 // where the record has them.
 // TRLC-LINKS: REQ-DSO-280
-func encodeChans(rec wire.Record) []byte {
+func recordChans(rec wire.Record) (wire.RecordReply, [][]byte) {
+	if len(rec.Chans) == 0 {
+		return wire.RecordReply{}, nil
+	}
 	n := len(rec.Chans[0].Codes)
 	for _, c := range rec.Chans {
 		n = min(n, len(c.Codes))
@@ -101,5 +120,5 @@ func encodeChans(rec wire.Record) []byte {
 		}
 		codes = append(codes, c.Codes[:n])
 	}
-	return wire.EncodeRecordN(hdr, codes...)
+	return hdr, codes
 }

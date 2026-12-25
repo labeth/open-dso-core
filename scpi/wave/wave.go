@@ -7,6 +7,7 @@ package wave
 import (
 	"encoding/binary"
 	"math"
+	"slices"
 	"strconv"
 )
 
@@ -111,15 +112,19 @@ func (d *Desc) Encode() []byte {
 // length: "#9<len>"+payload.
 // TRLC-LINKS: REQ-DSO-024
 func Block9(prefix string, payload []byte) []byte {
-	n := strconv.Itoa(len(payload))
-	out := make([]byte, 0, len(prefix)+11+len(payload))
+	return append(AppendBlock9(make([]byte, 0, len(prefix)+11+len(payload)), prefix, len(payload)), payload...)
+}
+
+// AppendBlock9 is what stands before a payload of size bytes in Block9, onto out.
+// TRLC-LINKS: REQ-DSO-024
+func AppendBlock9(out []byte, prefix string, size int) []byte {
+	n := strconv.Itoa(size)
 	out = append(out, prefix...)
 	out = append(out, '#', '9')
 	for range 9 - len(n) {
 		out = append(out, '0')
 	}
-	out = append(out, n...)
-	return append(out, payload...)
+	return append(out, n...)
 }
 
 // Block is payload as a definite block with the shortest length field:
@@ -164,11 +169,18 @@ func (w Window) Span(n int) (first, step, count int, ok bool) {
 // bytes about the 8-bit centre 128 (the code XOR 0x80).
 // TRLC-LINKS: REQ-DSO-024
 func Signed8(src []uint8, first, step, count int) []byte {
-	out := make([]byte, count)
-	for i := range out {
-		out[i] = src[first+i*step] ^ 0x80
+	return AppendSigned8(make([]byte, 0, count), src, first, step, count)
+}
+
+// AppendSigned8 is Signed8 onto dst.
+// TRLC-LINKS: REQ-DSO-024
+func AppendSigned8(dst []byte, src []uint8, first, step, count int) []byte {
+	at := len(dst)
+	dst = slices.Grow(dst, count)[:at+count]
+	for i := range dst[at:] {
+		dst[at+i] = src[first+i*step] ^ 0x80
 	}
-	return out
+	return dst
 }
 
 // Signed16 writes count words of src from first, every step-th, as signed

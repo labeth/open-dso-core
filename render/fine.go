@@ -108,7 +108,7 @@ func drawFineTraceID(sf Canvas, p plotArea, id traceID, q []uint16, held []bool,
 			v := qCode(view.of(q[i]))
 			ys[x] = row(v + (qCode(view.of(q[i+1]))-v)*(pos-float64(i)))
 		}
-		drawSteps(sf, ys, heldColumns(sc, held, left, fWin, fW, w), col, false)
+		drawSteps(sf, ys, heldColumns(sc, held, n, left, fWin, fW, w), col, false)
 		return
 	}
 	cols := getDenseCols16()
@@ -120,10 +120,10 @@ func drawFineTraceID(sf Canvas, p plotArea, id traceID, q []uint16, held []bool,
 	}
 	top, bot := sc.top[:w], sc.bot[:w]
 	prevY := rowOf(mx[0]) // the first column joins nothing: a row of its own
-	gap := false
+	gap, gaps := false, held != nil || offRecord(left, fWin, n)
 	for x := range w {
-		if held != nil {
-			if columnHeld(held, left, win, p.w, x) {
+		if gaps {
+			if columnHeld(held, n, left, win, p.w, x) {
 				gap = true
 				top[x], bot[x] = 1, 0 // empty
 				continue

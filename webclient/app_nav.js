@@ -124,10 +124,10 @@ function drawNav() {
 // byte text drawn wherever a token is wide enough.
 // TRLC-LINKS: REQ-DSO-071
 function drawNavDecode() {
-  if (dcfg.proto === "off" || !frame || frame.is_env || !frame.c1) return;
+  if (dcfg.proto === "off" || !frame || frame.is_env || !frameLen(frame)) return;
   const r = dcfg.result;
   if (!r || !r.ok || !r.spans.length) return;
-  const n = frame.c1.length, laneH = 13 * dpr, laneY = NH - laneH;
+  const n = frameLen(frame), laneH = 13 * dpr, laneY = NH - laneH;
   navCtx.fillStyle = hexA(ink("card"), 0.66); navCtx.fillRect(0, laneY, NW, laneH);
   navCtx.textBaseline = "middle"; navCtx.textAlign = "center"; navCtx.font = "bold " + (9 * dpr) + "px system-ui";
   // TRLC-LINKS: REQ-DSO-071

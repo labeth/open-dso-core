@@ -303,6 +303,15 @@ func (c *Call) Raw(b []byte) {
 	c.outputs++
 }
 
+// RawInto is Raw of the bytes fn appends, at most size of them, straight into
+// the reply: a waveform of megabytes is there once, not made and then copied.
+// TRLC-LINKS: REQ-DSO-024
+func (c *Call) RawInto(size int, fn func(dst []byte) []byte) {
+	c.out.Grow(size + 1) // and the separator
+	c.Raw(nil)
+	c.out.Write(fn(c.out.AvailableBuffer()))
+}
+
 // NR3 writes v in %E form with the engine's significant digits.
 // TRLC-LINKS: REQ-DSO-024
 func (c *Call) NR3(v float64) { c.Text(FormatNR3(v, c.e.digits)) }

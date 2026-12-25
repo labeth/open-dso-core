@@ -129,8 +129,10 @@ type Controller struct {
 	// screenHeight is the display's rows (SetScreen; 0: 480)
 	screenHeight atomic.Int64
 	// hd is the touch layout's controller (EnableHD; nil: the F-key layout).
-	hd   atomic.Pointer[HD]
-	logf func(string, ...any)
+	hd atomic.Pointer[HD]
+	// the part of the record the touch layout's plot shows, two float64 bits
+	hdWindow [2]atomic.Uint64
+	logf     func(string, ...any)
 
 	tdivs      []float64
 	tdivIdx    int
@@ -382,6 +384,8 @@ type Controller struct {
 	srFrames     int        // stacked frame count (guarded by mu — srStack.Frames races)
 	srRejected   int        // rejected (non-matching) frame count (guarded by mu)
 	srResetReq   bool       // Reset softkey → srLoop clears the accumulation next tick
+	srSpan       srSpan     // what of the record the stack takes
+	srCols       int        // that record's samples
 	srWinLo      int        // the selected span (frozen on-screen window / manual gate):
 	srWinHi      int        // the review renders exactly this span, so the view is unchanged
 	srPeriod     int        // detected period within the span (samples); >0 → the stack is

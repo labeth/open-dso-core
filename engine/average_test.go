@@ -4,8 +4,10 @@ package engine
 
 import (
 	"math"
+	"math/rand/v2"
 	"testing"
 
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -29,7 +31,7 @@ func TestERESQ8(t *testing.T) {
 				}
 				want[i] = uint16((sum + count/2) / count)
 			}
-			EresQ8(in, make([]uint16, n), l)
+			EresQ8(in, l)
 			for i := range in {
 				if in[i] != want[i] {
 					t.Fatalf("n=%d l=%d i=%d got=%d want=%d", n, l, i, in[i], want[i])
@@ -39,111 +41,123 @@ func TestERESQ8(t *testing.T) {
 	}
 }
 
-// The average is the mean of the records until target are in, then a running
-// average in which each record weighs 1/target: a fourth record moves a full
+// averageFrame is a frame of two channels' Q8.8 samples.
+func averageFrame(at float64, q1, q2 []uint16) *sample.Frame {
+	f := &sample.Frame{TriggerAt: at, WinPoints: len(q1), Traces: []sample.Trace{{Precision: q1}, {Ch: 1, Precision: q2}}}
+	for i := range f.Traces {
+		t := &f.Traces[i]
+		t.Valid, t.Codes8 = len(q1), make([]uint8, len(q1))
+	}
+	return f
+}
+
+// The average is the mean of the records until all are in, then a running
+// average in which each record weighs 1/n: a fourth record moves a full
 // average of three by a third of its difference, not a restart that shows it
-// alone (every target-th frame was one raw capture).
+// alone (every n-th frame was one raw capture).
 // TRLC-LINKS: REQ-DSO-012
-func TestSRAMAverageFractionsRunningAndReset(t *testing.T) {
-	var a SramAverage
+func TestAverageFractionsRunningAndReset(t *testing.T) {
+	a := average{n: 3}
 	for i, want := range []uint16{25600, 25728, 25856, 26027} {
-		q := uint16(25600 + i*256)
-		f := sample.Frame{Traces: []sample.Trace{{Valid: 1, Codes8: make([]byte, 1), Precision: []uint16{q}}, {Ch: 1, Valid: 1, Codes8: make([]byte, 1), Precision: []uint16{65535}}}}
-		if got := a.Push(&f, 3); got != min(i+1, 3) || f.Precision(0)[0] != want || f.Precision(1)[0] != 65535 {
-			t.Fatalf("step %d: holds %d, %v %v", i, got, f.Precision(0), f.Precision(1))
+		f := averageFrame(-1, []uint16{uint16(25600 + i*256)}, []uint16{65535})
+		if a.add(f); a.k != min(i+1, 3) || f.Precision(0)[0] != want || f.Precision(1)[0] != 65535 {
+			t.Fatalf("step %d: holds %d, %v %v", i, a.k, f.Precision(0), f.Precision(1))
 		}
 	}
-	a.Reset()
-	f := sample.Frame{Traces: []sample.Trace{{Valid: 1, Codes8: make([]byte, 1), Precision: []uint16{1}}, {Ch: 1, Valid: 1, Codes8: make([]byte, 1), Precision: []uint16{2}}}}
-	if a.Push(&f, 256) != 1 || f.Precision(0)[0] != 1 {
-		t.Fatal("reset retained prior capture")
+	a = average{n: instrument.MaxAverages}
+	f := averageFrame(-1, []uint16{1}, []uint16{2})
+	if a.add(f); a.k != 1 || f.Precision(0)[0] != 1 {
+		t.Fatal("a new average holds what was before")
 	}
-	for i := 1; i < 256; i++ {
-		f.Precision(0)[0] = 65535
-		f.Precision(1)[0] = 65535
-		a.Push(&f, 256)
+	for range 3 * instrument.MaxAverages {
+		f = averageFrame(-1, []uint16{65535}, []uint16{65535})
+		a.add(f)
 	}
-	if f.Precision(0)[0] != 65279 {
-		t.Fatalf("256-frame sum: %d", f.Precision(0)[0])
+	if got := f.Precision(1)[0]; got < 65535-13000 {
+		t.Fatalf("the longest average of the highest word: %d", got)
 	}
 }
 
+// Records are laid on the first one's trigger, to a fraction of a sample.
 // TRLC-LINKS: REQ-DSO-012
-func TestSRAMAverageAlignsShiftedRecordWithoutWrapping(t *testing.T) {
-	var a SramAverage
-	for k, shift := range []int{0, 3, -2} {
-		f := sample.Frame{TriggerAt: float64(50 + shift), Traces: []sample.Trace{{Valid: 100, Codes8: make([]byte, 100), Precision: make([]uint16, 100)}, {Ch: 1, Valid: 100, Codes8: make([]byte, 100), Precision: make([]uint16, 100)}}}
-		for i := range f.Precision(0) {
-			f.Precision(0)[i] = uint16(10000 + (i-shift)*128)
-			f.Precision(1)[i] = uint16(20000 - (i-shift)*64)
+func TestAverageAlignsRecords(t *testing.T) {
+	const n = 100
+	a := average{n: 4}
+	for k, at := range []float64{50, 53, 48, 50.5} {
+		q1, q2 := make([]uint16, n), make([]uint16, n)
+		for i := range q1 {
+			q1[i] = uint16(20000 + (float64(i)-at)*128)
+			q2[i] = uint16(30000 - (float64(i)-at)*64)
 		}
-		a.Push(&f, 3)
-		for i := range f.Len() {
-			if f.Precision(0)[i] != uint16(10000+(i+a.lo)*128) || f.Precision(1)[i] != uint16(20000-(i+a.lo)*64) {
-				t.Fatalf("frame %d sample %d alignment failed", k, i)
+		f := averageFrame(at, q1, q2)
+		a.add(f)
+		if a.k != k+1 || f.TriggerAt != 50 || f.Len() != n {
+			t.Fatalf("record %d: %d held, %d samples, trigger at %g", k, a.k, f.Len(), f.TriggerAt)
+		}
+		for i := 4; i < n-4; i++ {
+			if d := int(f.Precision(0)[i]) - (20000 + (i-50)*128); d < -1 || d > 1 {
+				t.Fatalf("record %d, sample %d: off by %d", k, i, d)
 			}
 		}
-		if k == 2 && (f.Len() != 95 || f.TriggerAt != 48) {
-			t.Fatalf("invalid common region: %d %g", f.Len(), f.TriggerAt)
-		}
 	}
 }
 
-// TRLC-LINKS: REQ-DSO-012
-func TestAverageAlignsToFractionOfSample(t *testing.T) {
-	ramp := func(edge float64) sample.Frame {
-		n := 64
-		f := sample.Frame{TriggerAt: edge, Traces: []sample.Trace{{Valid: n, Codes8: make([]byte, n), Precision: make([]uint16, n)}, {Ch: 1, Valid: n, Codes8: make([]byte, n), Precision: make([]uint16, n)}}}
-		for i := range n {
-			v := 128 + 4*(float64(i)-edge)
-			f.Precision(0)[i] = uint16(math.Round(v * 256))
-			f.Precision(1)[i] = f.Precision(0)[i]
-			f.Codes8(0)[i], f.Codes8(1)[i] = RoundQ8(f.Precision(0)[i]), RoundQ8(f.Precision(1)[i])
-		}
-		return f
-	}
-	var a SramAverage
-	first := ramp(30)
-	a.Push(&first, 2)
-	second := ramp(30.5)
-	if a.Push(&second, 2) != 2 {
-		t.Fatal("second record not accumulated")
-	}
-	// Both records were the same ramp, so the average is that ramp anchored at
-	// the first edge: code 128 exactly at EdgeX.
-	i := int(second.TriggerAt)
-	if second.TriggerAt != 30 || math.Abs(float64(second.Precision(0)[i])/256-128) > 0.05 {
-		t.Fatalf("edge %.2f, value there %.3f, want 30 and 128", second.TriggerAt, float64(second.Precision(0)[i])/256)
-	}
-}
-
-// A decimated record a sample or two longer or shorter than the block's (its
+// A decimated record a sample or two longer or shorter than the first (its
 // length moves with the trigger's phase: 14515 to 14517 samples at 20us/div)
-// joins the block over the samples both hold, or the average restarts on each
-// change, never reaches 64, and a master never finishes. A record of another
-// plan still starts a new block.
+// joins over the samples both hold, or the average restarts on each change and
+// never reaches its count. A record of another plan starts a new one.
 // TRLC-LINKS: REQ-DSO-012
-func TestSRAMAverageKeepsItsBlockOverALengthWobble(t *testing.T) {
-	var a SramAverage
+func TestAverageGoesOnOverALengthWobble(t *testing.T) {
+	a := average{n: 64}
 	frame := func(n int) *sample.Frame {
-		f := &sample.Frame{TriggerAt: 500, Traces: []sample.Trace{{Valid: n, Codes8: make([]byte, n), Precision: make([]uint16, n)}, {Ch: 1, Valid: n, Codes8: make([]byte, n), Precision: make([]uint16, n)}}}
-		for i := range f.Precision(0) {
-			f.Precision(0)[i], f.Precision(1)[i] = uint16(i%200)<<8, 128<<8
+		q1, q2 := make([]uint16, n), make([]uint16, n)
+		for i := range q1 {
+			q1[i], q2[i] = uint16(i%200)<<8, 128<<8
 		}
-		return f
+		return averageFrame(500, q1, q2)
 	}
-	var count int
-	for k, n := range []int{14517, 14516, 14515, 14517, 14516, 14517, 14515, 14516} {
+	for k, n := range []int{14516, 14517, 14515, 14517, 14516, 14517, 14515, 14516} {
 		f := frame(n)
-		count = a.Push(f, 64)
-		if count != k+1 {
-			t.Fatalf("capture %d (%d samples): the block counts %d", k, n, count)
+		if a.add(f); a.k != k+1 {
+			t.Fatalf("capture %d (%d samples): %d held", k, n, a.k)
 		}
-		if f.Len() > n || f.Len() < 14515 || f.Precision(0)[300] != 100<<8 {
+		if f.Len() > 14516 || f.Len() < 14515 || f.Precision(0)[300] != 100<<8 {
 			t.Fatalf("capture %d: %d samples, Q1[300] %d", k, f.Len(), f.Precision(0)[300])
 		}
 	}
-	if count = a.Push(frame(7258), 64); count != 1 {
-		t.Fatalf("another plan's record joined the block: %d", count)
+	if a.add(frame(7258)); a.k != 1 {
+		t.Fatalf("another plan's record joined: %d held", a.k)
+	}
+}
+
+// The noise of n averaged records falls by the root of n at least, and no
+// record after the first takes memory in its proportion.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-295
+func TestAverageNoise(t *testing.T) {
+	const n = 4096
+	rng := rand.New(rand.NewPCG(3, 1))
+	for _, records := range []int{4, 16, 64, 256} {
+		a := average{n: records}
+		var f *sample.Frame
+		for range 2 * records {
+			q1, q2 := make([]uint16, n), make([]uint16, n)
+			for i := range q1 {
+				q1[i] = uint16(128*256 + 512*rng.NormFloat64())
+			}
+			f = averageFrame(n/2, q1, q2)
+			a.add(f)
+		}
+		dev := 0.0
+		for _, q := range f.Precision(0) {
+			d := float64(q) - 128*256
+			dev += d * d
+		}
+		if got, most := math.Sqrt(dev/n), 1.05*512/math.Sqrt(float64(records)); got > most {
+			t.Errorf("%d records: %.1f of noise is left, want %.1f at most", records, got, most)
+		}
+		g := averageFrame(n/2, make([]uint16, n), make([]uint16, n))
+		if got := testing.AllocsPerRun(5, func() { a.add(g) }); got > 20 {
+			t.Errorf("%d records: %.0f allocations a record", records, got)
+		}
 	}
 }

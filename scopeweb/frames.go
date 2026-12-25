@@ -376,6 +376,22 @@ func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
 	return s.buildReply(f, q, new(wire.ReplyBuf))
 }
 
+// shownCodes are channel ch's codes c as its coupling cpl shows them, or the
+// samples lent for a whole record (lend). A channel the record does not hold is
+// a line that takes no memory.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
+func shownCodes(f *sample.Frame, ch int, c []uint8, cpl int, lend bool, b *wire.ReplyBuf) ([]uint8, wire.LentSamples) {
+	switch {
+	case f.Traces[ch].Absent():
+		return grounded[:min(f.Len(), len(grounded))], wire.LentSamples{Line: f.Len()}
+	case lend:
+		return c, lendCodes(c[:f.Len()], cpl)
+	case cpl != 0:
+		return couple(b, ch, c[:f.Len()], c[:f.Len()], cpl), wire.LentSamples{}
+	}
+	return c, wire.LentSamples{}
+}
+
 // buildReply is BuildReply for a frame with news, its arrays in b.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire.FrameReply {
@@ -387,15 +403,11 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	// fuzz). Clamp ONCE here so every path below is safe. Work on a shallow
 	// copy with traces of its own: the fan-out snapshot is shared read-only
 	// across clients.
-	if f.Len() > len(f.Codes8(0)) || f.Len() > len(f.Codes8(1)) {
+	f = withIdle(f, q.Lend || !q.Full)
+	if f.Len() > lineLen(f, 0) || f.Len() > lineLen(f, 1) {
 		fc := *f
 		fc.Traces = append([]sample.Trace(nil), f.Traces...)
-		if fc.Len() > len(fc.Codes8(0)) {
-			fc.SetLen(len(fc.Codes8(0)))
-		}
-		if fc.Len() > len(fc.Codes8(1)) {
-			fc.SetLen(len(fc.Codes8(1)))
-		}
+		fc.SetLen(min(lineLen(&fc, 0), lineLen(&fc, 1)))
 		f = &fc
 	}
 	// Coupling display transform (software, on this copy): AC removes the
@@ -412,21 +424,18 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	if f.Len() > 0 && !f.Flags.Has(sample.Envelope) {
 		cpl[0], cpl[1] = sc.Coupling(0), sc.Coupling(1)
 		for ch, c := range [...]*[]uint8{&c1, &c2} {
-			if q.Lend {
-				lent[ch] = lendCodes((*c)[:f.Len()], cpl[ch])
-			} else if cpl[ch] != 0 {
-				*c = couple(b, ch, (*c)[:f.Len()], (*c)[:f.Len()], cpl[ch])
-			}
+			*c, lent[ch] = shownCodes(f, ch, *c, cpl[ch], q.Lend, b)
 			if cpl[ch] != 0 {
 				moff[ch] = 0
 			}
 		}
 	}
 	rep := wire.FrameReply{
+		Absent:         unread(f),
 		Seq:            f.Seq,
 		WinCols:        min(f.WinPoints, f.Len()),
 		SampleS:        f.SampleS,
-		NoiseGainIdeal: f.Cond.NoiseGain, PassbandHz: f.Cond.PassbandHz, BandwidthHz: f.Cond.BandwidthHz, FilterGuard: f.Cond.Guard, Filter: f.Cond.Filter, Decimation: uint32(f.AcqDecim), FullRate: f.Content == sample.RawFullRate, CaptureDepth: f.Depth, TriggerKind: f.TriggerName(), //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
+		NoiseGainIdeal: f.Cond.NoiseGain, PassbandHz: f.Cond.PassbandHz, DroopHz: f.Cond.DroopHz, BandwidthHz: f.Cond.BandwidthHz, FilterGuard: f.Cond.Guard, Filter: f.Cond.Filter, Decimation: uint32(f.AcqDecim), FullRate: f.Content == sample.RawFullRate, CaptureDepth: f.Depth, TriggerKind: f.TriggerName(), //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
 		EdgeX:          f.TriggerAt,
 		Ptp:            f.SourcePtp,
 		TdivS:          f.Snapshot.TdivS,
@@ -488,6 +497,10 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	default:
 		// A record no deeper than the screen: the windowed screen slice.
 		for ch, c := range [...][]uint8{c1, c2} {
+			if f.Traces[ch].Absent() {
+				b.Codes[ch] = shape.FlatInto(b.Codes[ch], cols)
+				continue
+			}
 			b.Codes[ch] = shape.WindowInto(b.Codes[ch], c, f.Len(), f.WinPoints, f.TriggerAt, f.Flags.Has(sample.Interp), cols, posFrac)
 		}
 		rep.C1, rep.C2 = b.Codes[0], b.Codes[1]
@@ -520,7 +533,13 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	key := shape.MeasKey{Seq: f.Seq, Cpl1: cpl[0], Cpl2: cpl[1], Vpc: vpc, Off: moff, SampleS: f.SampleS, Inv: inv}
 	mv := s.meas.Get(key, q.MeasThrottle, func() shape.MeasVal {
 		a, b := measure.Range(f) // a roll view's captured stretch
-		codes, moff := measuredCodes(f, [2][]uint8{c1[a:b], c2[a:b]}, lent, moff, vpc)
+		part := func(ch int, c []uint8) []uint8 {
+			if f.Traces[ch].Absent() { // the flat line as it is
+				return c
+			}
+			return c[a:b]
+		}
+		codes, moff := measuredCodes(f, [2][]uint8{part(0, c1), part(1, c2)}, lent, moff, vpc)
 		qa := func(q []uint16) []uint16 {
 			if len(q) < b {
 				return nil
@@ -601,14 +620,14 @@ func deeper(f *sample.Frame) bool {
 // TRLC-LINKS: REQ-DSO-163
 func wholeRecord(rep *wire.FrameReply, f *sample.Frame, b *wire.ReplyBuf, c [2][]uint8, lent [2]wire.LentSamples, cpl [2]int) {
 	n := f.Len()
-	precision := len(f.Precision(0)) == n && len(f.Precision(1)) == n
+	precision := hasWords(f, n)
 	if precision {
 		rep.FractionBits = 8
 	}
 	if lent[0].Len() > 0 {
 		rep.Lent = lent
 		if precision {
-			rep.Lent = [2]wire.LentSamples{lendWords(f.Precision(0), cpl[0]), lendWords(f.Precision(1), cpl[1])}
+			rep.Lent = [2]wire.LentSamples{lendTrace(f, 0, n, cpl[0]), lendTrace(f, 1, n, cpl[1])}
 		}
 		return
 	}
@@ -631,7 +650,7 @@ func wholeRecord(rep *wire.FrameReply, f *sample.Frame, b *wire.ReplyBuf, c [2][
 func measuredCodes(f *sample.Frame, c [2][]uint8, lent [2]wire.LentSamples, off, vpc [2]float64) (codes [2][]uint8, moff [2]float64) {
 	for ch := range lent {
 		switch {
-		case len(f.Precision(ch)) == f.Len():
+		case len(f.Precision(ch)) == f.Len(), lent[ch].Line > 0:
 		case lent[ch].Flat:
 			c[ch] = grounded[:min(len(c[ch]), len(grounded))]
 		default:
@@ -653,6 +672,77 @@ func traceClips(f *sample.Frame, ch int) (low, high bool) {
 
 // grounded is a stretch of a grounded input's display codes.
 var grounded = slices.Repeat([]uint8{128}, 1024)
+
+// longLine is the most samples a channel that is not there is given codes
+// for: the frames of a screen, not a whole record.
+const longLine = 1 << 16
+
+// withIdle is f with a flat line's codes and words for a channel it has
+// nothing of (sample.Trace.Absent), as every reader here takes two channels.
+// In a long record of which no copy is made the channel stays absent: the
+// record is lent (wire.LentSamples.Line), or a screen of it is sent.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-295
+func withIdle(f *sample.Frame, uncopied bool) *sample.Frame {
+	n := f.Len()
+	if n == 0 || uncopied && n > longLine || !slices.ContainsFunc(f.Traces, func(t sample.Trace) bool { return t.Absent() }) {
+		return f
+	}
+	words := hasWords(f, n)
+	fc := *f
+	fc.Traces = slices.Clone(f.Traces)
+	for i := range fc.Traces {
+		if t := &fc.Traces[i]; t.Absent() {
+			if t.Codes8 = sample.FlatLine(n); words {
+				t.Precision = slices.Repeat([]uint16{128 << 8}, n)
+			}
+		}
+	}
+	return &fc
+}
+
+// unread marks the channels f has no samples of, whatever stands in for them.
+// TRLC-LINKS: REQ-DSO-163
+func unread(f *sample.Frame) (none [2]bool) {
+	for ch := range min(len(f.Traces), len(none)) {
+		none[ch] = f.Traces[ch].Unread
+	}
+	return none
+}
+
+// hasWords reports a record of n samples with precision words for every
+// channel it holds.
+// TRLC-LINKS: REQ-DSO-163
+func hasWords(f *sample.Frame, n int) bool {
+	held := false
+	for ch := range 2 {
+		if ch < len(f.Traces) && f.Traces[ch].Absent() {
+			continue
+		}
+		if held = true; len(f.Precision(ch)) != n {
+			return false
+		}
+	}
+	return held
+}
+
+// lineLen is how many samples channel ch has to give: all of them when it is
+// not there.
+// TRLC-LINKS: REQ-DSO-163
+func lineLen(f *sample.Frame, ch int) int {
+	if ch < len(f.Traces) && f.Traces[ch].Absent() {
+		return f.Len()
+	}
+	return len(f.Codes8(ch))
+}
+
+// lendTrace lends the n precision words of channel ch.
+// TRLC-LINKS: REQ-DSO-163
+func lendTrace(f *sample.Frame, ch, n, mode int) wire.LentSamples {
+	if f.Traces[ch].Absent() {
+		return wire.LentSamples{Line: n, Wide: true}
+	}
+	return lendWords(f.Precision(ch), mode)
+}
 
 // lendCodes are codes where they lie, under a coupling's display transform.
 // TRLC-LINKS: REQ-DSO-163
@@ -706,13 +796,15 @@ func rawFrame(dst *wire.Frame, f *sample.Frame, off, vpc [2]float64, lend bool) 
 	// clamp to the sample slices: Valid > len is an engine-invariant
 	// violation, but a serve-path slice panic on one bad frame must never
 	// crash the UI (frame-serve fuzz). C2 may be shorter than C1.
-	n := min(f.Len(), len(f.Codes8(0)), len(f.Codes8(1)))
+	f = withIdle(f, lend)
+	n := min(f.Len(), lineLen(f, 0), lineLen(f, 1))
 	if n <= 0 {
 		dst.FromRecord(wire.FrameReply{Seq: f.Seq, Unchanged: true, EdgeX: -1}, [2][]uint8{}, [2][]uint16{})
 		return
 	}
 	hdr := wire.FrameReply{
-		Seq: f.Seq, EdgeX: f.TriggerAt, Ptp: f.SourcePtp, TdivS: f.Snapshot.TdivS, WinCols: min(f.WinPoints, n),
+		Absent: unread(f),
+		Seq:    f.Seq, EdgeX: f.TriggerAt, Ptp: f.SourcePtp, TdivS: f.Snapshot.TdivS, WinCols: min(f.WinPoints, n),
 		DisplayedS: f.Snapshot.DisplayedS, Interp: f.Flags.Has(sample.Interp), Norm: f.Snapshot.Norm,
 		Trigd: f.Status.Triggered, Coherent: f.Status.Coherent, IsEnv: f.Flags.Has(sample.Envelope), PeakDetect: f.Content == sample.PeakPairs, Ordered: f.Flags.Has(sample.Ordered), CaptureSampleS: captureSampleS(f),
 		Degraded: f.Status.Degraded, // a half capture's flag travels with the raw record it describes
@@ -722,14 +814,23 @@ func rawFrame(dst *wire.Frame, f *sample.Frame, off, vpc [2]float64, lend bool) 
 	}
 	hdr.StreamSeq, hdr.WindowNs, hdr.GapNs = f.Stream.Seq, int64(math.Round(f.Stream.WindowS*1e9)), int64(math.Round(f.Stream.GapS*1e9))
 	hdr.BandwidthHz, hdr.FilterGuard, hdr.Filter = f.Cond.BandwidthHz, f.Cond.Guard, f.Cond.Filter
-	hdr.NoiseGainIdeal, hdr.PassbandHz = f.Cond.NoiseGain, f.Cond.PassbandHz
+	hdr.NoiseGainIdeal, hdr.PassbandHz, hdr.DroopHz = f.Cond.NoiseGain, f.Cond.PassbandHz, f.Cond.DroopHz
 	hdr.Decimation, hdr.CaptureDepth, hdr.TriggerKind = uint32(f.AcqDecim), f.Depth, f.TriggerName() //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
 	hdr.FullRate = f.Content == sample.RawFullRate
 	if lend {
-		hdr.Lent = [2]wire.LentSamples{lendCodes(f.Codes8(0)[:n], 0), lendCodes(f.Codes8(1)[:n], 0)}
-		if len(f.Precision(0)) == n && len(f.Precision(1)) == n {
-			hdr.Lent = [2]wire.LentSamples{lendWords(f.Precision(0), 0), lendWords(f.Precision(1), 0)}
+		words := hasWords(f, n)
+		for ch := range hdr.Lent {
+			switch {
+			case words:
+				hdr.Lent[ch] = lendTrace(f, ch, n, 0)
+			case f.Traces[ch].Absent():
+				hdr.Lent[ch] = wire.LentSamples{Line: n}
+			default:
+				hdr.Lent[ch] = lendCodes(f.Codes8(ch)[:n], 0)
+			}
 		}
+		dst.FromRecord(hdr, [2][]uint8{}, [2][]uint16{})
+		return
 	}
 	dst.FromRecord(hdr, [2][]uint8{f.Codes8(0)[:n], f.Codes8(1)[:n]}, [2][]uint16{f.Precision(0), f.Precision(1)})
 }

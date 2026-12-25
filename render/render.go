@@ -63,6 +63,7 @@ type HUD struct {
 	// samples the channel that is off and so holds the one shown at the rate
 	// of two ("bus trigger"; "" nothing).
 	RecordHz    float64
+	AcqName     string // what the record went through, beside its rate: "Avg 16 · 150 kHz" ("" nothing)
 	RateNote    string
 	TrigPosFrac float64 // horizontal trigger position, 0.5 = centre
 	// ChanExplicit marks the channels' Show as the user's choice (the panel
@@ -496,9 +497,9 @@ func drawTraceXform(sf Canvas, p plotArea, id traceID, raw, dcSrc []uint8, held 
 		}
 		view.shift = dcShifts.of(id, dcSrc, dsp.DCShift)
 	}
-	// Anchor at posFrac; do NOT clamp `left` — extend the nearest rail off the
-	// record (repeat-nearest), identical to web window() so LCD == web. Keeps the
-	// anchor exactly at posFrac even when the record has no mid crossing.
+	// Anchor at posFrac; do NOT clamp `left`: the anchor stays exactly there even
+	// when the record has no mid crossing, and off the record nothing is drawn,
+	// as on the page.
 	left := xc - float64(win)*posFrac
 	if !interp && float64(win) > 1.5*float64(p.w) {
 		drawDenseView(sf, p, id, raw, held, left, win, col, z, view)
@@ -529,25 +530,31 @@ func drawTraceXform(sf Canvas, p plotArea, id traceID, raw, dcSrc []uint8, held 
 			ys[x] = rows[raw[i]]
 		}
 	}
-	drawSteps(sf, ys, heldColumns(sc, held, left, fWin, fW, w), col, p.thick)
+	drawSteps(sf, ys, heldColumns(sc, held, n, left, fWin, fW, w), col, p.thick)
 }
 
-// heldColumns marks in sc.bot the columns whose sample is held (1), nil when
-// held is.
+// heldColumns marks in sc.bot the columns (1) whose sample is held, or that lie
+// off the record's n samples; nil for none.
 // TRLC-LINKS: REQ-DSO-021
-func heldColumns(sc *spanScratch, held []bool, left, fWin, fW float64, w int) []int16 {
-	if held == nil {
+func heldColumns(sc *spanScratch, held []bool, n int, left, fWin, fW float64, w int) []int16 {
+	if held == nil && !offRecord(left, fWin, n) {
 		return nil
 	}
 	at := sc.bot[:w]
 	for x := range at {
+		pos := left + float64(x)*fWin/fW
 		at[x] = 0
-		if held[min(max(int(left+float64(x)*fWin/fW), 0), len(held)-1)] {
+		if pos <= -1 || pos >= float64(n) || held != nil && held[max(int(pos), 0)] {
 			at[x] = 1
 		}
 	}
 	return at
 }
+
+// offRecord reports a window of win samples from left on that shows more than
+// a sample past an end of a record of n.
+// TRLC-LINKS: REQ-DSO-021
+func offRecord(left, win float64, n int) bool { return left <= -1 || left+win >= float64(n+1) }
 
 // drawSteps joins the columns' rows ys, one segment a column; a column marked
 // in held (nil: none) stays empty, and no segment leads to or from it. thick
@@ -658,22 +665,22 @@ const waitHintS = 5
 // samples than columns as each column's min..max, joined to its neighbour.
 // One point per column drops everything between: a stopped 1 M-sample record
 // at 100 us/div would show one sample in 1250, so a captured glitch would not
-// be drawn. Columns beyond the record repeat its nearest end, as drawTrace does.
+// be drawn. Columns beyond the record are left empty, as drawTrace does.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
 func drawDenseView(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, left float64, win int, col Color, z lens, v codeView) {
 	cols := getDenseCols()
 	defer denseColsPool.Put(cols)
 	denseColumns(cols, id, sig, left, win, p.w)
 	var buf [256]int16
-	drawDenseCols(sf, p, cols, p.viewRows(z, v, &buf), v.inv, held, left, win, col)
+	drawDenseCols(sf, p, cols, p.viewRows(z, v, &buf), v.inv, held, len(sig), left, win, col)
 }
 
 // drawDenseCols draws columns' extremes at their codes' rows, each column
-// joined to the last value of the one before; one of held samples alone is
-// left empty. inv: rows descend with the
+// joined to the last value of the one before; one of held samples alone, or off
+// the record's n samples, is left empty. inv: rows descend with the
 // code, not ascend, so a column's largest code is its lowest row.
 // TRLC-LINKS: REQ-DSO-021
-func drawDenseCols(sf Canvas, p plotArea, cols *denseCols[uint8], rows *[256]int16, inv bool, held []bool, left float64, win int, col Color) {
+func drawDenseCols(sf Canvas, p plotArea, cols *denseCols[uint8], rows *[256]int16, inv bool, held []bool, n int, left float64, win int, col Color) {
 	sc := getSpanScratch()
 	defer spanScratchPool.Put(sc)
 	w := min(p.w, MaxW)
@@ -684,10 +691,10 @@ func drawDenseCols(sf Canvas, p plotArea, cols *denseCols[uint8], rows *[256]int
 		mn, mx = mx, mn
 	}
 	prevY := rows[mx[0]] // the first column joins nothing: a row of its own
-	gap := false
+	gap, gaps := false, held != nil || offRecord(left, float64(win), n)
 	for x := range w {
-		if held != nil {
-			if columnHeld(held, left, win, p.w, x) {
+		if gaps {
+			if columnHeld(held, n, left, win, p.w, x) {
 				gap = true
 				top[x], bot[x] = 1, 0 // empty
 				continue
@@ -882,17 +889,20 @@ func floorInt(v float64) int {
 	return i
 }
 
-// columnHeld reports whether every sample of plot column x is held (or off
-// the record past a held end).
+// columnHeld reports whether every sample of plot column x is held (held nil:
+// none is), or the column lies off the record's n samples.
 // TRLC-LINKS: REQ-DSO-021
-func columnHeld(held []bool, left float64, win, w, x int) bool {
-	n := len(held)
+func columnHeld(held []bool, n int, left float64, win, w, x int) bool {
 	a := floorInt(left + float64(x)*float64(win)/float64(w))
-	b := floorInt(left + float64(x+1)*float64(win)/float64(w))
-	a = min(max(a, 0), n-1)
-	b = min(max(b, a+1), n)
-	for i := a; i < b; i++ {
-		if !held[i] {
+	b := max(floorInt(left+float64(x+1)*float64(win)/float64(w)), a+1)
+	if a >= n || b <= 0 {
+		return true
+	}
+	if held == nil {
+		return false
+	}
+	for _, h := range held[max(a, 0):min(b, n)] {
+		if !h {
 			return false
 		}
 	}

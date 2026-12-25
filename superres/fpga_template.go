@@ -27,6 +27,23 @@ type FPGATemplate struct {
 	Threshold int // largest accepted sum of absolute differences
 }
 
+// templateReach is the samples either side of the trigger a template is looked
+// for in: a hundred times the longest one.
+const templateReach = 1 << 16
+
+// TemplateStretch is the part [a, b) of a record of n samples triggered at edge
+// that BuildFPGATemplate needs, and the edge in it (the middle for a record
+// without a trigger): a long record is not copied for a template of a few
+// hundred points.
+// TRLC-LINKS: REQ-DSO-141, REQ-DSO-295
+func TemplateStretch(n int, edge float64) (a, b int, at float64) {
+	if !(edge >= 0 && edge < float64(n)) {
+		edge = float64(n / 2)
+	}
+	a, b = max(int(edge)-templateReach, 0), min(int(edge)+templateReach, n)
+	return a, b, edge - float64(a)
+}
+
 // BuildFPGATemplate takes count points of sig (codes, one per sampleS) around
 // the level crossing nearest edgeX, starting a quarter window before it. A
 // decimated frame maps to a stride of sampleS/FPGARawSampleS raw samples.

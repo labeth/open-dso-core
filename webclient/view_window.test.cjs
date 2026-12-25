@@ -42,7 +42,7 @@ function msg(header, segs) {
   const c = { view: { win: { a: 0.49, b: 0.51 } } };
   // TRLC-LINKS: REQ-DSO-202
   c.drawTrace = (g, vals, color) => calls.push({ n: vals.length, a: c.view.win.a, b: c.view.win.b, color });
-  vm.createContext(c); vm.runInContext(code, c);
+  c.frameLen = require('./decode.js').frameLen; vm.createContext(c); vm.runInContext(code, c);
   const f = { vc1: new Int16Array(770), vc2: new Int16Array(770), view_a: 0.488, view_b: 0.512 };
   assert.equal(c.viewCovers(f), true);
   assert.equal(c.viewCovers(Object.assign({}, f, { view_a: 0.495 })), false, 'starts after the window');
@@ -59,7 +59,7 @@ function msg(header, segs) {
   const code = src.slice(src.indexOf('let viewLeased'), src.indexOf('// TRLC-LINKS: REQ-DSO-023\nasync function pollFrameBin'));
   const c = { view: { mode: "YT", win: { a: 0.45, b: 0.55 } }, userZoomed: true, st: { running: true }, CW: 1200,
     frame: { peak_detect: true, win_frac: 4065 / 4096, edge_frac: 0.5, c1: { length: 4096 } } };
-  vm.createContext(c); vm.runInContext(code + '\nthis.viewParam = viewParam;', c);
+  c.frameLen = require('./decode.js').frameLen; vm.createContext(c); vm.runInContext(code + '\nthis.viewParam = viewParam;', c);
   const q = c.viewParam();
   const m = /^&view=(-?[\d.]+),(-?[\d.]+),(\d+)$/.exec(q);
   assert.ok(m, q);

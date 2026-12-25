@@ -281,8 +281,8 @@ func TestStackResampleRTL(t *testing.T) {
 			bad := f.b == 0 || f.k == 0 || f.d > 1<<23 || f.d < -(1<<23) || f.fault != 0 && f.abort != 4
 			st := Stack{N: f.n, K: f.k, Nbins: f.b}
 			if !bad {
+				st.room(f.b)
 				for ch := range 2 {
-					st.C[ch] = chanState{sum: make([]float64, f.b), sum2: make([]float64, f.b), cnt: make([]float64, f.b), sumA: make([]float64, f.b), cntA: make([]float64, f.b)}
 					if f.mask&(1<<ch) != 0 {
 						st.drizzleHit(ch, sig[ch], float64(f.p)+float64(f.d)/(1<<24), f.odd != 0)
 					}

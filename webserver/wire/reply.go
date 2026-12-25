@@ -12,6 +12,7 @@ import "github.com/labeth/open-dso-core/measure"
 type FrameReply struct {
 	NoiseGainIdeal float64
 	PassbandHz     float64
+	DroopHz        float64
 	Q1, Q2         []uint16
 	FractionBits   uint8
 	Decimation     uint32
@@ -114,6 +115,10 @@ type FrameReply struct {
 	SampleS float64
 	WinCols int
 
+	// Absent marks the channels the record holds no samples of (off when it was
+	// taken): of such a channel the scale is sent, no samples and no readings.
+	Absent [2]bool
+
 	// Lent, when its channels hold words, are a long record's codes where
 	// they lie (or its Q8.8 words, FractionBits 8), in place of C1, C2, Q1
 	// and Q2.
@@ -149,6 +154,10 @@ func (f *Frame) FromReply(rep FrameReply) {
 		{rep.C1, rep.E1Min, rep.E1Max, rep.VC1, rep.Q1},
 		{rep.C2, rep.E2Min, rep.E2Max, rep.VC2, rep.Q2},
 	} {
+		if rep.Absent[ch] {
+			f.absentTrace(&rep, ch, precision)
+			continue
+		}
 		if len(c.c) == 0 && len(c.emin) == 0 && !lent {
 			continue
 		}
@@ -190,8 +199,13 @@ func (f *Frame) FromRecord(rep FrameReply, codes [2][]uint8, words [2][]uint16) 
 	}
 	precision := len(words[0]) > 0 && len(words[0]) == len(codes[0]) && len(words[1]) == len(codes[1])
 	lent := rep.Lent[0].Len() > 0
+	wide := precision || lent && rep.Lent[0].storage() == "u16"
 	for ch := range codes {
-		t := f.replyTrace(&rep, ch, precision || lent && len(rep.Lent[0].U16) > 0)
+		if rep.Absent[ch] {
+			f.absentTrace(&rep, ch, wide)
+			continue
+		}
+		t := f.replyTrace(&rep, ch, wide)
 		switch {
 		case lent:
 			t.Lent = rep.Lent[ch]
@@ -215,7 +229,7 @@ func (f *Frame) replyHeader(rep *FrameReply) {
 		EdgeFrac: rep.EdgeFrac, WinFrac: rep.WinFrac, StreamSeq: rep.StreamSeq,
 		WindowNs: rep.WindowNs, GapNs: rep.GapNs, Ptp: rep.Ptp, Interp: rep.Interp,
 		Norm: rep.Norm, Trigd: rep.Trigd, Coherent: rep.Coherent, Degraded: rep.Degraded,
-		Filter: rep.Filter, FilterGuard: rep.FilterGuard, BandwidthHz: rep.BandwidthHz, PassbandHz: rep.PassbandHz,
+		Filter: rep.Filter, FilterGuard: rep.FilterGuard, BandwidthHz: rep.BandwidthHz, PassbandHz: rep.PassbandHz, DroopHz: rep.DroopHz,
 		NoiseGainIdeal: rep.NoiseGainIdeal, MeasSeq: rep.MeasSeq, EdgeRead: rep.EdgeRead,
 	}
 	switch {
@@ -293,6 +307,14 @@ func (d Divisions) place(vpc, off float64) (zero, codesPerDiv, offV float64) {
 		return 128, 25, off
 	}
 	return 128 + (off-d.OffV)/vpc, 25 * d.Vpc / vpc, d.OffV
+}
+
+// absentTrace is replyTrace for a channel without samples: its scale alone. A
+// flat line in their place would be read as a signal at 0 V.
+// TRLC-LINKS: REQ-DSO-163
+func (f *Frame) absentTrace(rep *FrameReply, ch int, precision bool) {
+	t := f.replyTrace(rep, ch, precision)
+	t.Meas, t.Clip = nil, false
 }
 
 // margins counts c's contiguous -1 head and tail runs.

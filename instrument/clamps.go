@@ -14,6 +14,10 @@ const (
 	MaxEresLen  = 64
 )
 
+// DefaultEresLen is the enhanced resolution's length until one is chosen: a
+// mode that is picked filters (a length of 1 does nothing).
+const DefaultEresLen = 15
+
 // OrderPair reads a qualifier's two limits as a range whichever way round
 // they came: an inverted pair (W max under W min, slope High under Low, from
 // the web or SCPI) would never trigger. A zero limit is "unset"
@@ -38,20 +42,15 @@ func ClampFrac(f float64) float64 {
 	return f
 }
 
-// ClampEresLen clamps a boxcar length to [1, MaxEresLen] and makes it odd
-// (an even length steps down by one).
+// ClampEresLen clamps a boxcar length to [3, MaxEresLen] and makes it odd
+// (an even length above 3 steps down by one); one that filters nothing (1 or
+// less: none chosen, or an old setup's) is DefaultEresLen.
 // TRLC-LINKS: REQ-DSO-012
 func ClampEresLen(l int) int {
-	if l < 1 {
-		l = 1
+	if l <= 1 {
+		return DefaultEresLen
 	}
-	if l > MaxEresLen {
-		l = MaxEresLen
-	}
-	if l > 1 && l%2 == 0 {
-		l--
-	}
-	return l
+	return max(3, (min(l, MaxEresLen)-1)|1)
 }
 
 // ClampHoldoff clamps a holdoff to [0, MaxHoldoffS] seconds; one that is

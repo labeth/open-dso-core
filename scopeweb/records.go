@@ -3,6 +3,7 @@
 package scopeweb
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"time"
@@ -80,23 +81,58 @@ func (rs records) Take(ctx context.Context, want float64, wait time.Duration) (w
 	return rec, nil
 }
 
-// recordOf copies frame f's record: a two-channel 8-bit scope's two
+// recordOf is frame f's record: a two-channel 8-bit scope's two
 // channels in C1 and C2, any other scope's every channel on the
-// 8-bit view with its own scale. False when it holds too few samples.
+// 8-bit view with its own scale. A record in the scope's record memory is held
+// there, not copied (wire.Record.Release). False when it holds too few samples.
 // TRLC-LINKS: REQ-DSO-280
 func (s *Scope) recordOf(f *sample.Frame) (wire.Record, bool) {
 	rec := wire.Record{Seq: f.Seq, SampleS: f.SampleS, TdivS: f.Snapshot.TdivS}
-	if s.twoChannel8() {
-		n := min(f.Len(), len(f.Codes8(0)), len(f.Codes8(1)))
-		if n < recordMin {
-			return rec, false
-		}
-		rec.C1 = append([]byte(nil), f.Codes8(0)[:n]...)
-		rec.C2 = append([]byte(nil), f.Codes8(1)[:n]...)
-		return rec, true
+	codes := bytes.Clone
+	if f.Lasting || f.Store.Held() {
+		codes = func(c []byte) []byte { return c }
 	}
-	if len(f.Traces) == 0 || f.Len() < recordMin {
+	fill := manyInto
+	if s.twoChannel8() {
+		fill = twoInto
+	}
+	if !fill(&rec, f, codes) {
 		return rec, false
+	}
+	if f.Lasting || f.Store.Held() {
+		held := &sample.Frame{}
+		held.KeepFor(f, sample.HeldByPage)
+		rec.Release = held.Release
+	}
+	return rec, true
+}
+
+// twoInto puts a two-channel 8-bit scope's record in rec, its samples through
+// codes. False when it holds too few.
+// TRLC-LINKS: REQ-DSO-280
+func twoInto(rec *wire.Record, f *sample.Frame, codes func([]byte) []byte) bool {
+	n := f.Len()
+	var c [2][]byte
+	for ch := range c {
+		if ch < len(f.Traces) && f.Traces[ch].Absent() {
+			c[ch] = sample.FlatLine(n)
+			continue
+		}
+		c[ch] = f.Codes8(ch)
+		n = min(n, len(c[ch]))
+	}
+	if n < recordMin {
+		return false
+	}
+	rec.C1, rec.C2 = codes(c[0][:n]), codes(c[1][:n])
+	return true
+}
+
+// manyInto is twoInto for any other scope: every channel with its own scale.
+// TRLC-LINKS: REQ-DSO-280
+func manyInto(rec *wire.Record, f *sample.Frame, codes func([]byte) []byte) bool {
+	if len(f.Traces) == 0 || f.Len() < recordMin {
+		return false
 	}
 	for i := range f.Traces {
 		t := &f.Traces[i]
@@ -105,14 +141,13 @@ func (s *Scope) recordOf(f *sample.Frame) (wire.Record, bool) {
 		}
 		v := t.View8()
 		if len(v) < recordMin {
-			return rec, false
+			return false
 		}
 		vpc, off := view8Scale(t)
-		codes := v
-		if t.Format.Storage != sample.U16 {
-			codes = append([]byte(nil), v...) // View8 of 8-bit codes is the frame's own memory
+		if t.Format.Storage != sample.U16 { // View8 of a wider converter's is its own
+			v = codes(v)
 		}
-		rec.Chans = append(rec.Chans, wire.RecordChan{Ch: t.Ch, Codes: codes, Vpc: vpc, Off: off})
+		rec.Chans = append(rec.Chans, wire.RecordChan{Ch: t.Ch, Codes: v, Vpc: vpc, Off: off})
 	}
-	return rec, true
+	return true
 }

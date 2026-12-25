@@ -18,7 +18,7 @@ func EnsurePrecision(f *sample.Frame, bufs ...[]uint16) {
 	n := f.Len()
 	for i := range f.Traces {
 		t := &f.Traces[i]
-		if len(t.Precision) == n {
+		if len(t.Precision) == n || t.Absent() {
 			continue
 		}
 		var q []uint16
@@ -36,25 +36,30 @@ func EnsurePrecision(f *sample.Frame, bufs ...[]uint16) {
 // Eres filters frame f in place with the enhanced-resolution mode's
 // length-point boxcar on its Q8.8 samples (made from its codes when it has
 // none, in bufs' storage), rounds its codes from them and notes the filter,
-// its guard, noise gain and bandwidth in the frame's conditioning. scratch
-// is the caller's working buffer, kept between frames (a deep record's is
-// megabytes, so the caller shares it with its other conditioning).
+// its guard, noise gain and bandwidth in the frame's conditioning.
 // TRLC-LINKS: REQ-DSO-012
-func Eres(f *sample.Frame, length int, scratch *[]uint16, bufs ...[]uint16) {
+func Eres(f *sample.Frame, length int, bufs ...[]uint16) {
 	EnsurePrecision(f, bufs...)
 	n := f.Len()
-	*scratch = QBuffer(*scratch, n)
 	for i := range f.Traces {
-		EresQ8(f.Traces[i].Precision, *scratch, length)
-	}
-	for i := range f.Traces {
-		dsp.RoundQ8(f.Traces[i].Codes8[:n], f.Traces[i].Precision[:n])
+		if t := &f.Traces[i]; !t.Absent() {
+			EresQ8(t.Precision, length)
+			dsp.RoundQ8(t.Codes8[:n], t.Precision[:n])
+		}
 	}
 	f.Cond.Filter += fmt.Sprintf("; ERES %d-point boxcar", length)
 	f.Cond.Guard += length / 2
-	bw := .443 / (float64(length) * f.SampleS)
 	f.Cond.NoiseGain = math.Sqrt(float64(length))
-	if f.Cond.BandwidthHz == 0 || bw < f.Cond.BandwidthHz {
-		f.Cond.BandwidthHz = bw
+	f.Cond.BandwidthHz = boxcarBand(f, length)
+}
+
+// boxcarBand is the bandwidth left of frame f behind a boxcar of length points,
+// one filter after the other.
+// TRLC-LINKS: REQ-DSO-012
+func boxcarBand(f *sample.Frame, length int) float64 {
+	bw := .443 / (float64(length) * f.SampleS)
+	if was := f.Cond.BandwidthHz; was > 0 {
+		bw = 1 / math.Hypot(1/bw, 1/was)
 	}
+	return bw
 }

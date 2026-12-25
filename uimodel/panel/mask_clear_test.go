@@ -409,7 +409,7 @@ func TestDefaultSetupRestoresPowerOnSettings(t *testing.T) {
 	eng.SetPrecisionRate(3906250)
 	c.DefaultSetup()
 	for id, want := range map[string]string{
-		"acq.averages": "16", "acq.eres": "1", "cmp.master_depth": "64", "meas.freq": "Off",
+		"acq.averages": "16", "acq.eres": "15", "cmp.master_depth": "64", "meas.freq": "Off",
 		"meas.pkpk": "Off", "view.fft_source": "CH1", "bus.stream_trigger": "By hand", "bus.stream_value": "0x00", "time.roll": "Chunked",
 	} {
 		if got := rowText(c, id); got != want {

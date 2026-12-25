@@ -98,13 +98,6 @@ func TestPrecisionFilterCenteredPassband(t *testing.T) {
 	}
 }
 
-// TRLC-LINKS: REQ-DSO-099
-func BenchmarkPrecisionLimits(b *testing.B) {
-	for b.Loop() {
-		PrecisionLimits(16)
-	}
-}
-
 // conditionRef is ConditionQ8's first loop: the oracle and the baseline.
 // TRLC-LINKS: REQ-DSO-037
 func conditionRef(samples, scratch []uint16) {

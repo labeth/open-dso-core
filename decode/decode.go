@@ -107,6 +107,11 @@ type Span struct {
 	Val    int
 }
 
+// Part is a stretch of a record that was decoded: its samples [From,Upto),
+// and the end of its spans in Result.Spans, which begin where the part's
+// before it end.
+type Part struct{ From, Upto, Spans int }
+
 // Result is a decode outcome.
 // TRLC-LINKS: REQ-DSO-018
 type Result struct {
@@ -118,6 +123,7 @@ type Result struct {
 	Bytes  []int
 	Baud   int
 	SPB    float64 // samples per bit / cols per clock
+	Parts  []Part  // the stretches decoded, of a record with more than a decode takes; none: all of it
 	Thr    float64 // threshold code
 	Margin float64 // SPI: mean |sample−threshold|/halfAmp (autodetect CPHA tiebreak)
 	Src    string  // Autodetect: the roles and settings it chose, e.g. "C2" or "CLK C2 DATA C1 mode 0 MSB"
@@ -806,6 +812,91 @@ func sliceChannel(codes []uint8, thr float64, haveThr bool) sliced {
 		ok: true, n: n, codes: codes, threshold: threshold, lowRail: lowRail,
 		highRail: highRail, amp: amp, thHi: thHi, thLo: thLo, first: first, edges: edges,
 	}
+}
+
+// Line finds the edges of one line about a place in a record, sliced as a
+// decoder does at its own midpoint: at up and above it is high, at down and
+// below low, first at mid.
+type Line struct {
+	codes         []uint8
+	up, down, mid int
+	flat          bool // no edges to speak of
+}
+
+// LineOf is the line of these samples: its levels are read here, once.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func LineOf(codes []uint8) *Line {
+	low, high, reason := rails(codes)
+	band := .1 * (high - low)
+	return &Line{codes: codes, up: codeCeil((low+high)/2 + band), down: codeFloor((low+high)/2 - band), mid: codeCeil((low + high) / 2), flat: reason != ""}
+}
+
+// Around is the stretch [from,upto) of the samples start to end that holds most
+// edges: those of lo to hi first, then as many to either side as are left. With
+// more than that from lo to hi it is about their middle. All of start to end
+// when it has no more edges. A decode keeps every edge of its lines: a caller
+// with little memory gives it no more samples than these.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func (w *Line) Around(start, end, lo, hi, most int) (from, upto int) {
+	if w.flat || end-start <= most { // an edge takes a sample
+		return start, end
+	}
+	lo = min(max(lo, start), end-1)
+	hi = min(max(hi, lo), end)
+	left := most
+	if at, used := w.on(lo, hi, most); at == hi {
+		left -= used
+	} else {
+		start, end = lo, hi
+		lo += (hi - lo) / 2
+		hi = lo
+	}
+	from, before := w.back(lo, start, left/2)
+	upto, after := w.on(hi, end, left-before)
+	if from > start && before+after < left { // the line's end came first: the rest to the other side
+		from, _ = w.back(lo, start, left-after)
+	}
+	return from, upto
+}
+
+// on walks from sample i to end over most edges: where it stops, before the
+// next edge or at end, and the edges it went over.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func (w *Line) on(i, end, most int) (at, edges int) {
+	if i >= end {
+		return end, 0
+	}
+	codes := w.codes[:end]
+	for high := int(codes[i]) >= w.mid; ; high = !high {
+		if high {
+			i = scanAtMost(codes, i, w.down)
+		} else {
+			i = scanAtLeast(codes, i, w.up)
+		}
+		if i >= end || edges >= most {
+			return i, edges
+		}
+		edges++
+	}
+}
+
+// back is on towards the line's start: at is the first sample it went over.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func (w *Line) back(i, start, most int) (at, edges int) {
+	if i <= start {
+		return i, 0
+	}
+	high := int(w.codes[i-1]) >= w.mid
+	for i--; i >= start; i-- {
+		if c := int(w.codes[i]); high && c <= w.down || !high && c >= w.up {
+			if edges >= most {
+				return i + 1, edges
+			}
+			high = !high
+			edges++
+		}
+	}
+	return start, edges
 }
 
 // codeCeil is the least code at or above t (256: none, as for NaN).

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
@@ -199,6 +200,7 @@ var decodeCache struct {
 // decodeEntry is one cached decode.
 type decodeEntry struct {
 	key decodeKey
+	at  Focus // what it was decoded for
 	res decode.Result
 	ok  bool
 }
@@ -218,11 +220,15 @@ func codes8(f *sample.Frame, ch int) []uint8 {
 }
 
 // Channel is trace ch's first valid codes on the 8-bit view; the first
-// trace's that has codes when ch's is short of them.
+// trace's that has codes when ch's is short of them. A channel the record
+// does not hold (sample.Trace.Absent) is a flat line, not another's signal.
 // TRLC-LINKS: REQ-DSO-018
 func Channel(f *sample.Frame, ch, valid int) []uint8 {
 	if c := codes8(f, ch); len(c) > 0 && len(c) >= valid {
 		return c[:valid]
+	}
+	if ch >= 0 && ch < len(f.Traces) && f.Traces[ch].Absent() {
+		return sample.FlatLine(valid)
 	}
 	return codes8(f, first(f))[:valid]
 }
@@ -246,12 +252,12 @@ func Valid(f *sample.Frame) int {
 	return min(max(f.Len(), 1), len(codes8(f, first(f))))
 }
 
-// captured is the stretch [a, b) of f's valid samples a decode or a spectrum
+// Captured is the stretch [a, b) of f's valid samples a decode or a spectrum
 // reads: a roll view's longest run of captured ones (measure.Range), for what
 // lies on the two sides of a gap no capture covered is no one signal; the
 // whole record of any other frame.
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-018
-func captured(f *sample.Frame) (int, int) {
+func Captured(f *sample.Frame) (int, int) {
 	valid := Valid(f)
 	a, b := measure.Range(f)
 	if b == 0 && len(f.Held(0)) != f.Len() {
@@ -264,9 +270,17 @@ func captured(f *sample.Frame) (int, int) {
 // with p, reusing the last result for the
 // same frame content and settings: a deep record's decode takes most of a
 // second on the ARM, and the strip, the packet list and the eye all need it.
-// A zero Seq and Content (a hand-built frame) is never cached.
+// A zero Seq and Content (a hand-built frame) is never cached. Of a record
+// with more than a decode takes it is the part decoded last, or the one about
+// the trigger (DecodeAt).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-func Decode(f *sample.Frame, p DecodeParams) decode.Result {
+func Decode(f *sample.Frame, p DecodeParams) decode.Result { return DecodeAt(f, p, Focus{}) }
+
+// DecodeAt is Decode for a view of the record: one with more edges or packets
+// than a decode takes is decoded where at says, and about it as far as they
+// go (decode.Result.Parts).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func DecodeAt(f *sample.Frame, p DecodeParams, at Focus) decode.Result {
 	if f == nil || len(codes8(f, first(f))) == 0 || p.Proto == ProtoOff || p.Proto == ProtoAuto {
 		return decode.Result{}
 	}
@@ -279,26 +293,47 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 		key.seq, key.ident = true, f.Seq
 	}
 	cacheable := key.id || key.seq
-	from, to := captured(f)
-	if to == from {
-		return decode.Result{} // a roll view with nothing captured yet
-	}
-	ch := func(c int) []uint8 { return Channel(f, c, valid)[from:to] }
 	decodeCache.Lock()
 	defer decodeCache.Unlock()
+	slot := decodeCache.next
 	if cacheable {
 		for i := range decodeCache.e {
-			if c := &decodeCache.e[i]; c.ok && c.key == key {
+			c := &decodeCache.e[i]
+			if !c.ok || c.key != key {
+				continue
+			}
+			if c.serves(at) {
 				return c.res
 			}
+			slot = i // one part of a record is held at a time
 		}
 	}
+	res := decodeParts(f, p, at)
+	if f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !EnvelopeResolves(res) {
+		res = decode.Result{Proto: res.Proto, Error: decode.Names[res.Proto] + unresolvedNote}
+	}
+	if cacheable {
+		decodeCache.e[slot] = decodeEntry{key: key, at: at, res: res, ok: true}
+		if slot == decodeCache.next {
+			decodeCache.next = (decodeCache.next + 1) % len(decodeCache.e)
+		}
+	}
+	return res
+}
+
+// decodeSamples decodes f's samples [from,upto) with p; the result's places
+// are the record's.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func decodeSamples(f *sample.Frame, p DecodeParams, from, upto int) decode.Result {
+	valid := Valid(f)
+	ch := func(c int) []uint8 { return Channel(f, c, valid)[from:upto] }
 	var res decode.Result
 	switch p.Proto {
 	case ProtoUART:
 		cfg := decode.UARTCfg{Baud: p.Baud, Format: p.Format, Parity: p.Parity, Inverted: p.Inverted}
 		if f.Match != nil && f.TriggerAt >= 0 && f.SampleS > 0 { // the hardware matcher's character fixes the framing
-			cfg.Anchor, cfg.HasAnchor = f.TriggerAt+f.Match.EndS/f.SampleS-float64(from), true
+			at := f.TriggerAt + f.Match.EndS/f.SampleS
+			cfg.Anchor, cfg.HasAnchor = at-float64(from), at >= float64(from) && at <= float64(upto)
 		}
 		res = decode.UART(ch(p.ChA), f.SampleS, cfg)
 	case ProtoI2C:
@@ -328,15 +363,7 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 	default:
 		res = decodeMore(p, ch, f.SampleS)
 	}
-	res = spansFrom(decode.CutEdges(res, to-from), from)
-	if f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !EnvelopeResolves(res) {
-		res = decode.Result{Proto: res.Proto, Error: decode.Names[res.Proto] + unresolvedNote}
-	}
-	if cacheable {
-		decodeCache.e[decodeCache.next] = decodeEntry{key: key, res: res, ok: true}
-		decodeCache.next = (decodeCache.next + 1) % len(decodeCache.e)
-	}
-	return res
+	return spansFrom(decode.CutEdges(res, upto-from), from)
 }
 
 // spansFrom is res of a record's samples from at on, its spans in the record's
@@ -466,7 +493,7 @@ func DetectPairStep(f *sample.Frame, format string, pair [2]int, step func()) de
 		return decode.Result{}
 	}
 	valid := Valid(f)
-	from, to := captured(f)
+	from, to := Captured(f)
 	if to == from {
 		return decode.Result{}
 	}
@@ -957,7 +984,7 @@ func Spectrum(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 		blockMeans(samples, src, p.stride)
 	}
 	// the magnitudes in memory of their own: readers keep them past the lock
-	sp := specOf(make([]float64, p.n/2), samples, sc, key.win, p.stride, step, sampleS, f.Cond.BandwidthHz)
+	sp := specOf(make([]float64, p.n/2), samples, sc, key.win, p.stride, step, sampleS, &f.Cond)
 	fftScratches.Put(sc)
 	s.key, s.spec, s.ok = key, sp, cacheable
 	return sp, true
@@ -992,7 +1019,7 @@ func planSpectrum(f *sample.Frame, ch int) (specPlan, bool) {
 	if len(codes8(f, ch)) < Valid(f) {
 		return specPlan{}, false
 	}
-	from, to := captured(f)
+	from, to := Captured(f)
 	valid := to - from
 	n := 1
 	for n*2 <= valid/EnvPair(f) && n < MaxFFT {
@@ -1009,10 +1036,10 @@ func planSpectrum(f *sample.Frame, ch int) (specPlan, bool) {
 
 // specOf is the spectrum of samples through window w, step record samples apart (a resampled
 // record's step is not a whole number) at sampleS a record sample, cut at a
-// decimated capture's filter bandwidth bw (0: none). Its magnitudes are
+// decimated capture's filter bandwidth and freed of its droop (cond). Its magnitudes are
 // written into mags, half as long as samples; stride is the Spec's.
 // TRLC-LINKS: REQ-DSO-070
-func specOf(mags, samples []float64, sc *fftScratch, w Window, stride int, step, sampleS, bw float64) Spec {
+func specOf(mags, samples []float64, sc *fftScratch, w Window, stride int, step, sampleS float64, cond *sample.Conditioning) Spec {
 	n := len(samples)
 	tab := magsTables(n, w)
 	peak, peakK := magsInto(mags, samples, sc.zr[:n/2], sc.zi[:n/2], tab)
@@ -1021,11 +1048,34 @@ func specOf(mags, samples []float64, sc *fftScratch, w Window, stride int, step,
 		sp.EffNyq = 0.5 / sampleS / step
 		sp.BinHz = sp.EffNyq / float64(n/2)
 		sp.SpanHz, sp.RBWHz = sp.EffNyq, tab.enbw*sp.BinHz
+		bw := cond.BandwidthHz
+		if rate := cond.DroopHz; rate > 0 {
+			if clean := dsp.CIC3Clean * rate; !(bw > 0 && bw < clean) {
+				bw = clean
+			}
+			sp.flatten(rate, bw)
+		}
 		if bw > 0 && bw < sp.EffNyq {
 			sp.cutAt(bw)
 		}
 	}
 	return sp
+}
+
+// flatten divides the droop of a CIC3 decimation to rate samples a second out of the bins
+// up to frequency bw: a trace is drawn with it, for the filter that flattens it
+// overshoots, but a tone's level is read off a spectrum.
+// TRLC-LINKS: REQ-DSO-037, REQ-DSO-070
+func (sp *Spec) flatten(rate, bw float64) {
+	sp.Peak, sp.PeakK = 1e-9, 1
+	for k := range sp.Mags {
+		if f := float64(k) * sp.BinHz; f <= bw+sp.BinHz {
+			sp.Mags[k] /= dsp.CIC3Droop(f, rate)
+		}
+		if k > 0 && sp.Mags[k] > sp.Peak {
+			sp.Peak, sp.PeakK = sp.Mags[k], k
+		}
+	}
 }
 
 // cutAt ends the spectrum at a decimated capture's filter bandwidth bw: past
@@ -1087,7 +1137,7 @@ func SpectrumRows(f *sample.Frame, ch int, sampleS float64, buf *RowBuf) []Spec 
 	samples := sc.samples[:RowFFT]
 	for i := range k {
 		blockMeans(samples, src[i*seg:(i+1)*seg], p.stride)
-		out = append(out, specOf(buf.mags[i*bins:(i+1)*bins], samples, sc, win, p.stride, float64(p.stride), sampleS, f.Cond.BandwidthHz))
+		out = append(out, specOf(buf.mags[i*bins:(i+1)*bins], samples, sc, win, p.stride, float64(p.stride), sampleS, &f.Cond))
 	}
 	fftScratches.Put(sc)
 	buf.specs = out

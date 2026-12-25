@@ -288,7 +288,7 @@ function mathParse(fn) {
 // TRLC-LINKS: REQ-DSO-203
 function computeMath() {
   const p = mathParse(mathFn);
-  if (!p || !frame || frame.is_env || !frame.c1) return null;
+  if (!p || !frame || frame.is_env || !frameLen(frame)) return null;
   const a = chanArr(frame, p.a), b = p.op === "res" ? null : chanArr(frame, p.b);
   const selSig = p.op === "res" && fftCh[p.a] ? fftCh[p.a].sel.join(",") : "";
   if (mathMemo.a === a && mathMemo.b === b &&
@@ -302,7 +302,7 @@ function computeMath() {
 // display domain at mathScale() a division.
 // TRLC-LINKS: REQ-DSO-203
 function computeMathRaw(p) {
-  const n = frame.c1.length, out = new Array(n);
+  const n = frameLen(frame), out = new Array(n);
   // TRLC-LINKS: REQ-DSO-203
   const clip = v => v < 0 ? 0 : v > 255 ? 255 : v;
   if (p.op === "res") {

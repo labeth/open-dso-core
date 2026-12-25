@@ -73,7 +73,8 @@ func (c *Controller) saysAbsent(name string) bool {
 }
 
 // acqInfoRows are the facts the instrument frame shows under the Memory
-// depth row: the rate the scope samples at now and what it cannot offer.
+// depth row: the rate the scope samples at now and what its filters
+// leave of the signal, and what it cannot offer.
 // TRLC-LINKS: REQ-DSO-313
 func acqInfoRows(s *sv, g geom) []wsview.Row {
 	info := func(label, value string, rel bool) wsview.Row {
@@ -88,6 +89,9 @@ func acqInfoRows(s *sv, g geom) []wsview.Row {
 		rate = qty(1/at, "S/s", 4)
 	}
 	out := []wsview.Row{info("Sample rate", rate, true)}
+	if g.bandHz > 0 { // a zoom shows no more than that
+		out = append(out, info("Bandwidth left", bandText(g.bandHz), true))
+	}
 	if s.absentWhy(featDeep) != "" {
 		out = append(out, info("Deep SRAM", labelUnavailable, false))
 	}

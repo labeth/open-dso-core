@@ -44,7 +44,7 @@ func drawShellDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, x
 	if !(posFrac >= 0 && posFrac <= 1) {
 		posFrac = 0.5
 	}
-	res := decodeFrame(f, hud)
+	res := decodeWindow(f, hud, xc-float64(win)*posFrac, win)
 	top := p.m.decodeStripTop() + 8
 	if !res.OK {
 		name := protoNames[hud.DecProto%len(protoNames)]

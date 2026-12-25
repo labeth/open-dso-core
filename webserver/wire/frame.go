@@ -150,6 +150,7 @@ type FrameHeader struct {
 	BandwidthHz    float64 `json:"bandwidth_hz,omitempty"`
 	PassbandHz     float64 `json:"passband_hz,omitempty"`
 	NoiseGainIdeal float64 `json:"noise_gain_ideal,omitempty"`
+	DroopHz        float64 `json:"droop_hz,omitempty"`
 	MeasSeq        uint64  `json:"meas_seq,omitempty"`
 	EdgeRead       uint64  `json:"edge_read,omitempty"`
 
@@ -196,6 +197,26 @@ type LentSamples struct {
 	Samples
 	Shift int  // added to each word, within its storage's range
 	Flat  bool // each word is sent as mid-scale (a grounded input)
+	// Line, when over 0, is a flat line of so many words that lie nowhere (a
+	// channel the record does not hold), Wide ones of 16 bits.
+	Line int
+	Wide bool
+}
+
+// Len is the segment's word count.
+// TRLC-LINKS: REQ-DSO-163
+func (s LentSamples) Len() int { return max(s.Samples.Len(), s.Line) }
+
+// storage names the segment's word type; "" when it holds none.
+// TRLC-LINKS: REQ-DSO-163
+func (s LentSamples) storage() string {
+	switch {
+	case s.Line > 0 && s.Wide:
+		return "u16"
+	case s.Line > 0:
+		return "u8"
+	}
+	return s.Samples.storage()
 }
 
 // Frame is a published frame as /api/frame.bin serves it. A scope fills it (FromSample
@@ -276,7 +297,7 @@ func (f *Frame) fromSample(src *sample.Frame, lend bool) {
 	h.Trigd, h.Coherent, h.Degraded = src.Status.Triggered, src.Status.Coherent, src.Status.Degraded
 	h.Interp = src.Flags&sample.Interp != 0
 	h.Filter, h.FilterGuard = src.Cond.Filter, src.Cond.Guard
-	h.BandwidthHz, h.PassbandHz, h.NoiseGainIdeal = src.Cond.BandwidthHz, src.Cond.PassbandHz, src.Cond.NoiseGain
+	h.BandwidthHz, h.PassbandHz, h.NoiseGainIdeal, h.DroopHz = src.Cond.BandwidthHz, src.Cond.PassbandHz, src.Cond.NoiseGain, src.Cond.DroopHz
 	// A frame outside a decoded stream carries the zero StreamPos.
 	h.StreamSeq = src.Stream.Seq
 	h.WindowNs = int64(src.Stream.WindowS * 1e9)
@@ -355,8 +376,14 @@ func (t *FrameTrace) segments() [4]LentSamples {
 // TRLC-LINKS: REQ-DSO-163
 func (s LentSamples) appendWords(dst []byte, a, b int) []byte {
 	at := len(dst)
-	if len(s.U16) > 0 {
-		if s.Flat {
+	if s.Line > 0 && !s.Wide {
+		for range b - a {
+			dst = append(dst, 0x80)
+		}
+		return dst
+	}
+	if s.storage() == "u16" {
+		if s.Flat || s.Line > 0 {
 			for range b - a {
 				dst = append(dst, 0, 0x80)
 			}
@@ -425,7 +452,7 @@ func (f *Frame) AppendPayload(dst []byte, at, n int) []byte {
 	for i := range f.Traces {
 		for _, s := range f.Traces[i].segments() {
 			size := 1
-			if len(s.U16) > 0 {
+			if s.storage() == "u16" {
 				size = 2
 			}
 			long := s.Len() * size

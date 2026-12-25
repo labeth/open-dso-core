@@ -77,17 +77,22 @@ func TestLiveEnvelopeChoice(t *testing.T) {
 			}
 		}
 	}
-	// a scope that states no limit keeps its rule: a lease or the filter
+	// a scope that states no limit keeps its rule: a lease, the filter or the
+	// average
 	b := envBoard{newWholeBoard(false).Board}
 	x := &HALCycle{b: b, eresLen: 1}
-	x.avg.on = true
 	sr, ok := b.Readout().(hal.ScreenReader)
 	if !ok {
 		t.Fatal("the fake places no screen window")
 	}
 	if !x.liveEnvelope(sr, hal.ScreenRequest{}, 4) {
-		t.Error("an average changed a small scope's envelope")
+		t.Error("a small scope's plain picture is not an envelope")
 	} else if x.need.Samples = 1; x.liveEnvelope(sr, hal.ScreenRequest{}, 4) {
 		t.Error("a small scope's lease got an envelope")
+	}
+	// the average is of samples there too, not of an envelope's extremes
+	x.need.Samples, x.avg.on = 0, true
+	if x.liveEnvelope(sr, hal.ScreenRequest{}, 4) {
+		t.Error("a small scope averages an envelope")
 	}
 }

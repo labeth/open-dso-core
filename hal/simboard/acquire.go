@@ -97,7 +97,7 @@ func (p planner) Plan(r hal.Request) (hal.Plan, error) {
 	case r.Mode == hal.RollMode:
 		return p.rollPlan(r)
 	case r.Mode == hal.Average || r.Mode == hal.HighRes:
-		return hal.Plan{}, hal.Refuse("acquisition mode", "the simulated board acquires normal and peak-detect records; averaging and ERES are math on frames")
+		return hal.Plan{}, hal.Refuse(hal.ModeRefusal, "the simulated board acquires normal and peak-detect records; averaging and ERES are math on frames")
 	case r.TimePerDivS <= 0 || math.IsNaN(r.TimePerDivS) || math.IsInf(r.TimePerDivS, 0):
 		return hal.Plan{}, hal.Refuse("timebase", "time/div must be positive")
 	}
