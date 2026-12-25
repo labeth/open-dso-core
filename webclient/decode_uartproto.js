@@ -175,6 +175,7 @@ function decodeLIN(codes, colTimeS, cfg) {
 }
 
 const DMX_BREAK_BITS = 22;
+const DMX_MARK_S = 1; // the longest mark after the break and between slots (Go dmxMarkS)
 
 // decodeDMX512 mirrors decode_uartproto.go DecodeDMX512.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-232
@@ -200,7 +201,7 @@ function decodeDMX512(codes, colTimeS, cfg) {
       toks.push("MAB");
     }
     let slot = 0, clean = true, last = b.x1;
-    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && chars[k + 1].x0 - last <= 44 * spb && slot <= 512) {
+    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && (chars[k + 1].x0 - last) * colTimeS <= DMX_MARK_S && slot <= 512) {
       k++;
       const c = chars[k];
       let txt = slot === 0 ? "SC" + hex2(c.val) : fmtByte(c.val, cfg.format);

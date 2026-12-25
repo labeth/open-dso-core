@@ -349,10 +349,15 @@ type DMXCfg struct {
 // dmxBreakBits is DMX512's shortest break, 88 us at 250 kbit/s.
 const dmxBreakBits = 22.0
 
+// dmxMarkS is the longest mark DMX512-A allows after the break and between two
+// slots, one second: a longer one ends the packet.
+const dmxMarkS = 1.0
+
 // DMX512 decodes DMX512 packets: a break of 88 us or more, the mark
 // after break, the start code (slot 0, "SC00") and the slots, 8N2 at
 // 250 kbit/s. Spans: "sof" BRK, "rw" MAB, then a unit per slot. OK needs a
-// packet with a start code and a slot after it, all framed.
+// packet with a start code and a slot after it, all framed. The marks after the
+// break and between slots may each last a second (dmxMarkS).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-232
 func DMX512(codes []uint8, colTimeS float64, cfg DMXCfg) Result {
 	return decodeDMX512(samplesIn(codes), colTimeS, cfg)
@@ -405,7 +410,7 @@ func decodeDMX512(codes lineIn, colTimeS float64, cfg DMXCfg) Result {
 		}
 		slot, clean := 0, true
 		last := b.x1
-		for k+1 < len(chars) && chars[k+1].kind != kindBreak && chars[k+1].x0-last <= 44*spb && slot <= 512 {
+		for k+1 < len(chars) && chars[k+1].kind != kindBreak && (chars[k+1].x0-last)*colTimeS <= dmxMarkS && slot <= 512 {
 			k++
 			c := chars[k]
 			var txt string
