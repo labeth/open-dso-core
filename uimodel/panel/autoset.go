@@ -82,7 +82,7 @@ func (c *Controller) autoset() {
 	if e, ok := c.eng.(spectrumViewLeaser); ok {
 		e.LeaseSpectrumView(0) // the sweep's frames come faster without (spectrumAuto takes it back)
 	}
-	c.job(func() { c.runAutosetFor(stop, ws, view) })
+	c.work(func() { c.runAutosetFor(stop, ws, view) })
 }
 
 // runAutosetFor is the sweep for workspace ws showing view.

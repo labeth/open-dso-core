@@ -76,7 +76,7 @@ func (c *Controller) busAuto() {
 		c.runBusAuto(stop)
 		return
 	}
-	c.job(func() { c.runBusAuto(stop) })
+	c.work(func() { c.runBusAuto(stop) })
 }
 
 // runBusAuto forgets the bus, fits the vertical, detects the bus and frames

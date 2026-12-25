@@ -2179,7 +2179,7 @@ func (c *Controller) autoDecode() {
 		c.runDetect()
 		return
 	}
-	c.job(c.runDetect)
+	c.work(c.runDetect)
 }
 
 // detectWait bounds how long BUS's auto-detect waits for a sampled frame.

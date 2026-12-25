@@ -13,14 +13,30 @@ type jobs struct {
 	ended bool
 }
 
-// job runs fn off the panel goroutine; after End it runs nothing.
+// job runs fn off the panel goroutine; after End it runs nothing and returns
+// false.
 // TRLC-LINKS: REQ-DSO-135
-func (c *Controller) job(fn func()) {
+func (c *Controller) job(fn func()) bool {
 	c.jobs.mu.Lock()
 	defer c.jobs.mu.Unlock()
-	if !c.jobs.ended {
-		c.jobs.run.Go(fn)
+	if c.jobs.ended {
+		return false
 	}
+	c.jobs.run.Go(fn)
+	return true
+}
+
+// work is job for an AUTO or a search for a bus, noted as running before: one
+// that does not start is none, or every setting after it would wait for its end
+// (makeWay).
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-212
+func (c *Controller) work(fn func()) {
+	if c.job(fn) {
+		return
+	}
+	c.mu.Lock()
+	c.autosetBusy, c.autosetStop, c.ui.busDetecting = false, nil, false
+	c.mu.Unlock()
 }
 
 // ending reports that the scope stops: a job's waits give up.

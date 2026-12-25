@@ -357,3 +357,25 @@ func TestAdjustBesideAuto(t *testing.T) {
 		})
 	}
 }
+
+// A scope that has ended begins no Auto and no search, and says so: a setting
+// made after it is taken at once, not refused after a wait for work that never
+// started.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-212
+func TestNoWorkOnAScopeThatEnded(t *testing.T) {
+	for name, begin := range map[string]func(*Controller){
+		"Auto": (*Controller).autoset, "Auto in Bus": (*Controller).busAuto, "a search": (*Controller).autoDecode,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, _, _ := searchBench(t, wsview.Bus, tone)
+				<-b.c.End()
+				begin(b.c)
+				at := time.Now()
+				if r := b.c.SheetSet("time.tdiv", "1ms", ""); !r.OK || time.Since(at) > 0 {
+					t.Errorf("a setting after it took %v: %+v", time.Since(at), r)
+				}
+			})
+		})
+	}
+}
