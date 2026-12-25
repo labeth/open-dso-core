@@ -104,8 +104,11 @@ func (c *Controller) srKick() bool {
 		c.mu.Unlock()
 		return ok
 	}
-	if start {
-		c.job(c.srSeeder)
+	if start && !c.job(c.srSeeder) {
+		c.mu.Lock()
+		c.srSeeding, c.srSeederOn = false, false
+		c.mu.Unlock()
+		return false
 	}
 	return true
 }
@@ -349,7 +352,12 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	if resume {
 		c.eng.SetRunning(true)
 	}
-	c.job(func() { c.srLoop(stop, st, seedTdiv, lanes) }) // pass the Stack in — the loop is its sole owner, no shared read
+	if !c.job(func() { c.srLoop(stop, st, seedTdiv, lanes) }) { // pass the Stack in — the loop is its sole owner, no shared read
+		c.mu.Lock()
+		c.srActive, c.srStop = false, nil
+		c.mu.Unlock()
+		return fail("the scope has stopped")
+	}
 	return true
 }
 

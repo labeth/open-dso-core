@@ -82,7 +82,12 @@ func (c *Controller) maskBuildStart() {
 	}
 	c.eng.SetRunning(true) // the build needs live frames
 	c.maskSetMsg(fmt.Sprintf("MASK: building 0/%d", n))
-	c.job(func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) })
+	if !c.job(func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) }) {
+		c.maskSetMsg("MASK: build failed - the scope has stopped")
+		c.mu.Lock()
+		c.maskBuilding = false
+		c.mu.Unlock()
+	}
 }
 
 // maskClipped is why no mask is built of a clipped trace.
