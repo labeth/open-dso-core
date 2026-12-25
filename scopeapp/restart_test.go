@@ -5,6 +5,7 @@ package scopeapp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -121,7 +122,7 @@ func TestFailingCapturesAreToldAndEndTheToken(t *testing.T) {
 		st := env.Model.Snapshot()
 		return st.CaptureFault && st.Notice == noticeFailing
 	})
-	old := func() bool { _, ts := token(b.path); return time.Since(time.Unix(0, int64(ts))) > 2*time.Second } //nolint:gosec // G115: a time of this test
+	old := func() bool { _, ts := token(b.path); return time.Since(time.Unix(0, int64(ts))) > 2*time.Second }
 	for end := time.Now().Add(time.Minute); !old(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the scope attests its health with no captures")
@@ -148,7 +149,7 @@ func TestALoopThatStandsIsTold(t *testing.T) {
 	b := tokenBoard{quietBoard{halfake.New(halfake.Config{})}, filepath.Join(t.TempDir(), "app.health")}
 	var stacks atomic.Int32
 	env, stop, ended := startScope(t, b, nil, func(f string, a ...any) {
-		if strings.Contains(f, "stands still in") && strings.Contains(a[0].(string), "standsInHere") {
+		if strings.Contains(f, "stands still in") && strings.Contains(fmt.Sprint(a...), "standsInHere") {
 			stacks.Add(1)
 		}
 	})

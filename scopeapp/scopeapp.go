@@ -414,7 +414,6 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		o.Started(env)
 	}
 	<-stop
-	logf("stop: %v", context.Cause(ctx))
 	fault := token.ended(ctx)
 	if saver != nil {
 		saver.Flush() // a change still inside the debounce window survives the restart
