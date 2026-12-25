@@ -328,3 +328,73 @@ func TestSkinParity(t *testing.T) {
 		t.Error("a colour for a token there is not")
 	}
 }
+
+// How far the lines a screen can hold at once stand apart, in apartOK's units,
+// and what they need on the grid.
+const (
+	lineApart  = 10.0 // a reference or the mask from every channel, the maths and each other
+	traceApart = 7.5  // channel from channel, and the maths from them
+	gridIsDim  = 1.55 // a grid no brighter than this on the plot gets out of the way by itself
+)
+
+// lineTokens are the colours of the lines on the plot that stay on it with the
+// traces; the channels come first.
+var lineTokens = []string{"c1", "c2", "c3", "c4", "math", "ref", "ref-b", "mask"}
+
+// The lines on the plot are told from each other by colour in every skin, on
+// the small scopes and on the touch layout, and read on the ground and across
+// the grid: the two references, the maths, the mask, the trigger's level and
+// zero lines.
+// TRLC-LINKS: REQ-DSO-322, REQ-DSO-409
+func TestLinesStandApartAndCanBeSeen(t *testing.T) {
+	layouts := map[string]func(i int, name string) (RGB, bool){
+		"small": func(i int, name string) (RGB, bool) { return Skins[i].Colour(name) },
+		"touch": TouchColour,
+	}
+	for layout, colour := range layouts {
+		for i := range Skins {
+			t.Run(layout+"/"+Skins[i].Name, func(t *testing.T) {
+				tok := func(name string) RGB {
+					c, ok := colour(i, name)
+					if !ok {
+						t.Fatalf("no token %q", name)
+					}
+					return c
+				}
+				for n, a := range lineTokens {
+					for _, b := range lineTokens[:n] {
+						floor := lineApart
+						switch {
+						case a[0] == 'c', a == "math":
+							floor = traceApart
+						case layout == "touch" && a == "ref" && b[0] == 'c':
+							floor = 8 // its design's grey, as TestTouchColoursMeanOneThing has it
+						}
+						if d := apartOK(tok(a), tok(b), "full"); d < floor {
+							t.Errorf("%s and %s are %.1f apart, want %.1f", a, b, d, floor)
+						}
+					}
+				}
+				atLeast := func(ink, ground string, floor float64) {
+					if c := contrast(tok(ink), tok(ground)); c < floor {
+						t.Errorf("%s on the %s: %.2f:1, want %.1f:1", ink, ground, c, floor)
+					}
+				}
+				atLeast("mask", "plot", largeFloor)
+				atLeast("mask", "grid", largeFloor)
+				if layout == "small" { // the touch layout's level line is the fill of a badge too, dim by its design
+					atLeast("trig-level", "plot", largeFloor)
+					atLeast("trig-zero", "plot", largeFloor)
+				}
+				for _, g := range []string{"grid", "fft-grid"} {
+					if contrast(tok(g), tok("plot")) <= gridIsDim {
+						continue
+					}
+					for _, ink := range lineTokens[:7] {
+						atLeast(ink, g, largeFloor)
+					}
+				}
+			})
+		}
+	}
+}
