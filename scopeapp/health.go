@@ -5,6 +5,8 @@ package scopeapp
 import (
 	"fmt"
 	"os"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +20,10 @@ type health struct {
 	snap   func() instrument.Stats
 	beats  func() uint64
 	wedged func() bool // the owner loop panicked and parked; nil: not told
+	// failing is how many captures failed one after the other, and for how long;
+	// notice shows what the scope has to say of itself. nil: neither.
+	failing func() (n int, long time.Duration)
+	notice  func(text string, fault bool)
 }
 
 // stepMost is the longest the owner may go without a beat and still count as
@@ -69,10 +75,19 @@ type tokenWriter struct {
 
 	wrote atomic.Int64 // when the last token was written, Unix ns; 0: none
 
-	mu   sync.Mutex
-	p    pulse
-	mode string
-	seen time.Time // when the writer last ran
+	mu        sync.Mutex
+	p         pulse
+	mode      string
+	seen      time.Time     // when the writer last ran
+	from      uint64        // diskFaults at the last beat seen
+	cpu       time.Duration // cpuTime then
+	told      bool          // this stand's stack is in the log
+	said      string        // the notice shown
+	restarted time.Time     // when a scope that ended for a fault came back; zero: it did not
+	faults    int           // the times it did so one after the other (resume)
+	fine      time.Time     // since when captures come without a failure; zero: they do not
+	fineAt    uint64        // the pictures there were then
+	read      uint64        // and when the writer last ran
 }
 
 // run writes the token until stop.
@@ -89,9 +104,9 @@ func (w *tokenWriter) run(stop <-chan struct{}) {
 		w.mu.Lock()
 		now := time.Now()
 		if late := now.Sub(w.seen); !w.seen.IsZero() && late >= stallNoted {
-			w.logf("health: the token's writer waited %v for the core", late.Round(time.Millisecond))
+			w.logf("health: the token's writer waited %v for the core; meanwhile the program read %d pages from the disk", late.Round(time.Millisecond), diskFaults()-w.read)
 		}
-		w.seen = now
+		w.seen, w.read = now, diskFaults()
 		w.write(now)
 		w.mu.Unlock()
 	}
@@ -119,6 +134,10 @@ func (w *tokenWriter) beaten() {
 // TRLC-LINKS: REQ-DSO-294
 func (w *tokenWriter) write(now time.Time) {
 	s := w.h.snap()
+	beats := w.h.beats()
+	failing, dead := w.failing()
+	w.tell(s, beats, failing, now)
+	w.forgive(s, now)
 	if s.Wedged || w.h.wedged != nil && w.h.wedged() {
 		return
 	}
@@ -135,11 +154,23 @@ func (w *tokenWriter) write(now time.Time) {
 			w.logf("health: DIAG HEARTBEAT — fabric verified and engine alive, no coherent frames yet; token tagged mode=diag")
 		}
 	}
-	beats := w.h.beats()
-	if still := now.Sub(w.p.at); beats != w.p.last && w.p.last != 0 && still >= stallNoted {
-		w.logf("health: the capture loop's heartbeat stood still for %v", still.Round(time.Millisecond))
+	if beats != w.p.last {
+		faults := diskFaults()
+		if still := now.Sub(w.p.at); w.p.last != 0 && still >= stallNoted {
+			free, _ := kernelFree()
+			w.logf("health: the capture loop's heartbeat stood still for %v; meanwhile the program read %d pages from the disk; %.1f MB of memory are free; it ran for %v of them",
+				still.Round(time.Millisecond), faults-w.from, float64(free)/(1<<20), (cpuTime() - w.cpu).Round(time.Millisecond))
+		}
+		w.from, w.cpu, w.told = faults, cpuTime(), false
+	} else if w.p.last != 0 && now.Sub(w.p.at) >= stallNoted && !w.told {
+		w.told = true
+		w.logf("health: the capture loop stands still in:\n%s", loopStack())
 	}
-	if d := now.UnixNano() - w.wrote.Load(); !w.p.alive(beats, now) || d >= 0 && d < int64(tokenEvery) {
+	alive := w.p.alive(beats, now)
+	if dead {
+		return // the supervisor starts the scope again
+	}
+	if d := now.UnixNano() - w.wrote.Load(); !alive || d >= 0 && d < int64(tokenEvery) {
 		return
 	}
 	tok := fmt.Sprintf("mode=%s frames=%d beats=%d coherent=%d published=%d ts=%d\n",
@@ -150,4 +181,89 @@ func (w *tokenWriter) write(now time.Time) {
 			w.wrote.Store(now.UnixNano())
 		}
 	}
+}
+
+// failing is how long captures have failed one after the other, zero for a single
+// failure, and whether only a new process can help.
+// TRLC-LINKS: REQ-DSO-294
+func (w *tokenWriter) failing() (long time.Duration, dead bool) {
+	if w.h.failing == nil {
+		return 0, false
+	}
+	n, long := w.h.failing()
+	if n < 2 {
+		return 0, false
+	}
+	return long, n >= failCount && long >= failMost
+}
+
+// forgive forgets the restarts for faults once captures have come for fineFor.
+// Called with mu held.
+// TRLC-LINKS: REQ-DSO-294
+func (w *tokenWriter) forgive(s instrument.Stats, now time.Time) {
+	if w.faults == 0 {
+		return
+	}
+	bad := !s.Running
+	if w.h.failing != nil {
+		n, _ := w.h.failing()
+		bad = bad || n > 0
+	}
+	switch {
+	case bad:
+		w.fine = time.Time{}
+	case w.fine.IsZero():
+		w.fine, w.fineAt = now, s.Published
+	case now.Sub(w.fine) >= fineFor && s.Published > w.fineAt:
+		w.faults = 0
+	}
+}
+
+// tell shows what the scope has to say of itself: captures that should come and
+// do not, or that it has just started again. Called with mu held.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-304
+func (w *tokenWriter) tell(s instrument.Stats, beats uint64, failing time.Duration, now time.Time) {
+	if w.h.notice == nil {
+		return
+	}
+	most := standsAfter
+	if s.Busy != "" && s.Busy != "reading" {
+		most = worksAfter
+	}
+	stands := w.p.last != 0 && beats == w.p.last && now.Sub(w.p.at) >= most
+	wedged := w.h.wedged != nil && w.h.wedged()
+	say, fault := "", false
+	switch {
+	case s.Running && (failing >= noticeAfter || wedged):
+		say, fault = noticeFailing, true
+	case s.Running && stands:
+		say, fault = noticeStands, true
+	case w.faults >= faultsMost && !s.Running:
+		say = noticeGaveUp // until the user runs it
+	case !w.restarted.IsZero() && now.Sub(w.restarted) < noticeRestartFor:
+		say = noticeRestart
+	}
+	if say != w.said {
+		w.said = say
+		w.h.notice(say, fault)
+	}
+}
+
+// loopStack is where the capture loop's goroutine is: its state and the
+// functions it is in, the innermost first.
+// TRLC-LINKS: REQ-DSO-294
+func loopStack() string {
+	buf := make([]byte, 256<<10)
+	for g := range strings.SplitSeq(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+		if strings.Contains(g, "engine.(*Loop).Run") {
+			var b strings.Builder
+			for n, l := range strings.Split(g, "\n") {
+				if n < 40 && !strings.HasPrefix(l, "\t") { // the files' lines are left out
+					b.WriteString("  " + l + "\n")
+				}
+			}
+			return strings.TrimRight(b.String(), "\n")
+		}
+	}
+	return "(not found)"
 }

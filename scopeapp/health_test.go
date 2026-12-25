@@ -4,6 +4,7 @@ package scopeapp
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -160,5 +161,29 @@ func TestTheOwnerWritesALateToken(t *testing.T) {
 	w.beaten()
 	if n, _ := token(w.path); n != 9 {
 		t.Errorf("the token says %d beats after the owner's ninth", n)
+	}
+}
+
+// A stand of the owner's beat is logged with what the kernel was short of.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func TestAStandOfTheLoopSaysWhatItWaitedFor(t *testing.T) {
+	beats, said := uint64(1), ""
+	w := &tokenWriter{
+		path: filepath.Join(t.TempDir(), "app.health"), mark: func(string) {},
+		logf: func(f string, a ...any) { said = fmt.Sprintf(f, a...) },
+		h:    health{snap: func() instrument.Stats { return instrument.Stats{} }, beats: func() uint64 { return beats }},
+	}
+	t0 := time.Now()
+	w.write(t0)
+	beats, said = 2, ""
+	if w.write(t0.Add(time.Second)); said != "" {
+		t.Errorf("a short step is logged: %q", said)
+	}
+	beats = 3
+	w.write(t0.Add(4 * time.Second))
+	var pages int
+	var free float64
+	if n, _ := fmt.Sscanf(said, "health: the capture loop's heartbeat stood still for 3s; meanwhile the program read %d pages from the disk; %f MB of memory are free", &pages, &free); n != 2 || pages > 1_000_000 {
+		t.Errorf("logged %q", said)
 	}
 }

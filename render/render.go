@@ -48,6 +48,7 @@ type HUD struct {
 	ZoneTrig      bool
 	Waiting       bool            // a trigger the FPGA decides armed, running, nothing published lately
 	WaitS         float64         // seconds since the last frame came (running)
+	CaptureFault  bool            // it runs, but no captures come: the picture is not live
 	StreamOn      bool            // DECODE Auto in Stream mode
 	Stream        streamwire.View // its state and counters
 	StreamList    bool            // the transcript fills the screen

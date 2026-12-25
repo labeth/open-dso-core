@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -222,3 +223,63 @@ func TestHALStopAbortsWithoutRecord(t *testing.T) {
 type plainBoard struct{ wholeBoard }
 
 func (b plainBoard) Readout() hal.Readout { return b.Board.Readout() }
+
+// shortBoard's reads of the whole record fail fails times.
+type shortBoard struct {
+	wholeBoard
+	fails *atomic.Int32
+}
+
+type shortReadout struct {
+	wholeReadout
+	fails *atomic.Int32
+}
+
+// TRLC-LINKS: REQ-DSO-008
+func (b shortBoard) Readout() hal.Readout {
+	return shortReadout{wholeReadout{b.Board.Readout()}, b.fails}
+}
+
+// TRLC-LINKS: REQ-DSO-008
+func (r shortReadout) Read(ctx context.Context, q hal.ReadRequest, dst []*sample.Frame, yield func()) error {
+	if q.Windows[0].Span == recordSpan && r.fails.Add(-1) >= 0 {
+		return errors.New("no answer in time")
+	}
+	return r.wholeReadout.Read(ctx, q, dst, yield)
+}
+
+// A read of the stopped record that fails is made again, for the board has the
+// record still; one the board never gives is given up, and the user hears it.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-295
+func TestAStoppedRecordIsReadAgain(t *testing.T) {
+	for _, fails := range []int32{2, 1000} {
+		b := shortBoard{newWholeBoard(false), new(atomic.Int32)}
+		b.fails.Store(fails)
+		inst := instrument.New(loopState(hal.Single), nil)
+		told := make(chan error, 10)
+		inst.OnRefused(func(err error) { told <- err })
+		c := startLoop(b, inst)
+		if fails == 2 {
+			if got := c.waitFor(t, 2); got[1].Len() != recordSpan {
+				t.Errorf("after %d failures: %d samples", fails, got[1].Len())
+			}
+			c.stop()
+			if len(told) != 0 {
+				t.Errorf("a record that came is refused: %v", <-told)
+			}
+			continue
+		}
+		select {
+		case err := <-told:
+			if err == nil {
+				t.Error("told of nothing")
+			}
+		case <-time.After(time.Minute):
+			t.Error("nobody is told of a record that does not come")
+		}
+		c.stop()
+		if n := fails - b.fails.Load(); n != stoppedTries {
+			t.Errorf("read %d times, want %d", n, stoppedTries)
+		}
+	}
+}

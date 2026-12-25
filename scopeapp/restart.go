@@ -1,0 +1,165 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-SCOPEAPP
+
+package scopeapp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/labeth/open-dso-core/instrument"
+)
+
+// The scope's words on itself (instrument.Stats.Notice).
+const (
+	noticeFailing = "No new captures: the capture hardware does not answer"
+	noticeStands  = "No new captures: the scope is held up"
+	noticeRestart = "The scope restarted: its captures had stopped"
+	noticeGaveUp  = "Stopped: captures failed again after a restart. Change the setting, then Run"
+	// noticeRestartFor is how long the restart is told after the start.
+	noticeRestartFor = 20 * time.Second
+)
+
+// The times of a capture that does not come. The notice comes after
+// noticeAfter of failures, or a stand of the loop for standsAfter; its long work
+// but a read, which beats with every piece, has worksAfter and its own
+// indicator till then. After failMost of failures, failCount or more of them, the
+// scope is not healthy: only a new process brings the board up again. fineFor is
+// how long captures must come for the restarts before to be forgotten.
+const (
+	noticeAfter = 1500 * time.Millisecond
+	standsAfter = 2 * time.Second
+	worksAfter  = 4 * time.Second
+	failMost    = 5 * time.Second
+	fineFor     = time.Minute
+
+	failCount = 3
+	// faultsMost restarts for a fault in a row, and the scope comes back stopped: a
+	// setting it cannot capture at, or a dead board, would restart it for ever,
+	// and the supervisor would take a good program for a bad one.
+	faultsMost = 2
+)
+
+// errCapturesStopped ends a scope the supervisor stops while captures fail.
+var errCapturesStopped = errors.New("captures failed")
+
+// restartNote is the run state a scope that ends for a fault leaves to the
+// next one, beside the health token: where that is in memory it needs no disk,
+// and a power cycle forgets it.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func restartNote(token string) string { return token + ".restart" }
+
+// The run states a note tells.
+const (
+	noteRunning = "running"
+	noteStopped = "stopped"
+	noteSingle  = "single"
+)
+
+// leaveNote writes the note of a scope that ends with st for cause, after faults
+// restarts for a fault in a row.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func leaveNote(token string, st instrument.Stats, faults int, cause error) error {
+	run := noteStopped
+	switch {
+	case st.Running && st.Single:
+		run = noteSingle
+	case st.Running:
+		run = noteRunning
+	}
+	return os.WriteFile(restartNote(token), fmt.Appendf(nil, "%s %d\n%v\n", run, faults, cause), 0o600)
+}
+
+// takeNote is the note the last scope left, once: its run state, the faults in a
+// row it knew of, and why it ended. "" without one.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func takeNote(token string) (run string, faults int, why string) {
+	if token == "" {
+		return "", 0, ""
+	}
+	b, err := os.ReadFile(restartNote(token))
+	if err != nil {
+		return "", 0, ""
+	}
+	_ = os.Remove(restartNote(token))
+	run, why, _ = strings.Cut(strings.TrimSpace(string(b)), "\n")
+	run, count, _ := strings.Cut(run, " ")
+	faults, _ = strconv.Atoi(count)
+	return run, faults, why
+}
+
+// resume gives the scope the run state of the one that ended for a fault, or
+// leaves it stopped after faultsMost of them in a row, and has it say so. Called with the setup restored, before the first capture.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func resume(env *Env, w *tokenWriter) {
+	run, faults, why := takeNote(w.path)
+	if run == "" || env.Model == nil {
+		return
+	}
+	faults++
+	env.Logf("start: again after a fault (%s), %d in a row; the scope was %s", why, faults, run)
+	if faults >= faultsMost {
+		run = noteStopped
+	}
+	switch run {
+	case noteStopped:
+		env.Model.SetRunning(false)
+	case noteSingle:
+		env.Model.SetSingle()
+	}
+	w.mu.Lock()
+	w.restarted, w.faults = time.Now(), faults
+	w.mu.Unlock()
+}
+
+// untilFailed is ctx, ended with the board's error once failed gives one.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func untilFailed(ctx context.Context, failed <-chan error) (context.Context, func()) {
+	run, cancel := context.WithCancelCause(ctx)
+	if failed != nil {
+		go func() {
+			select {
+			case err := <-failed:
+				cancel(fmt.Errorf("%w: %w", errCapturesStopped, err))
+			case <-run.Done():
+			}
+		}()
+	}
+	return run, func() { cancel(nil) }
+}
+
+// ended says why the scope ends, leaves the note when the scope ends for a fault of its captures, and
+// is the error it ends with: the board's; nil when it was asked to end.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func (w *tokenWriter) ended(ctx context.Context) error {
+	err := context.Cause(ctx)
+	w.logf("stop: %v", err)
+	failed := errors.Is(err, errCapturesStopped)
+	if w.path == "" || w.h.snap == nil {
+		if failed {
+			return err
+		}
+		return nil
+	}
+	st := w.h.snap()
+	if !failed {
+		if !st.CaptureFault && (w.h.wedged == nil || !w.h.wedged()) {
+			return nil
+		}
+		err = errCapturesStopped
+	}
+	w.mu.Lock()
+	faults := w.faults
+	w.mu.Unlock()
+	if e := leaveNote(w.path, st, faults, err); e != nil {
+		w.logf("health: the restart's note: %v", e)
+	}
+	if failed {
+		return err
+	}
+	return nil
+}

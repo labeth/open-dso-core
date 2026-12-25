@@ -115,6 +115,10 @@ type Options struct {
 	// model, display and web) in the composition's description
 	// (Describe); nil: they are named only.
 	Describe func(c *Composition)
+	// Failed gives the board's error once it can capture no more in this
+	// process (its worker is lost): the scope saves its setup, stops and Run
+	// returns the error, for the supervisor to start it again. nil: none.
+	Failed <-chan error
 	// OnStop runs after the owner has stopped (a worker to close).
 	OnStop func()
 }
@@ -268,6 +272,8 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	}
 	logf, silence := logUntil(logf)
 	defer silence()
+	ctx, over := untilFailed(ctx, o.Failed)
+	defer over()
 	var loops sync.WaitGroup // what ends by itself once stop closes
 	mark := o.Mark
 	if mark == nil {
@@ -311,6 +317,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		// the steps of its LONG work, so a stream, an image load or a long
 		// NORMAL wait beats while it progresses, and a wedge does not.
 		h.beats, h.wedged = env.cycle.Beats, loop.Wedged
+		h.failing, h.notice = env.cycle.Failing, env.Model.SetNotice
 	}
 	if tok := b.Platform().Handover().HealthTok; tok != "" && h.beats != nil {
 		token.path, token.h = tok, h
@@ -358,6 +365,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	// The setup: restored now that every owner it reaches is up, then
 	// saved on change and kept in the setup memory.
 	saver := restoreSettings(env, o.Settings)
+	resume(env, token)
 	close(restored)
 	if saver != nil {
 		loops.Go(func() { saver.Run(stop) })
@@ -406,7 +414,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		o.Started(env)
 	}
 	<-stop
-	logf("stop: %v", context.Cause(ctx))
+	fault := token.ended(ctx)
 	if saver != nil {
 		saver.Flush() // a change still inside the debounce window survives the restart
 	}
@@ -439,7 +447,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	if o.OnStop != nil {
 		o.OnStop()
 	}
-	return nil
+	return fault
 }
 
 // stopWait bounds the wait for all the scope's work when it stops, under the

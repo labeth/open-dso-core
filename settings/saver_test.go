@@ -89,3 +89,31 @@ func TestSaverPrimedSeesAnEarlyChange(t *testing.T) {
 		t.Fatalf("%d saves of a change made before the first poll, want 1", saves)
 	}
 }
+
+// A setup that goes on changing is written every saveRest at the most, the last
+// change too, and the end of the run writes what is still owed at once.
+// TRLC-LINKS: REQ-DSO-293
+func TestSaverLeavesTheDiskAlone(t *testing.T) {
+	cur := Settings{Version: Version, TdivS: 1}
+	now := time.Unix(0, 0)
+	saves, disk := 0, Settings{}
+	s := NewSaver(FileKV{}, FileKey, func() Settings { return cur }, nil)
+	s.save = func(x Settings) error { saves++; disk = x; return nil }
+	s.now = func() time.Time { return now }
+	s.step()
+	for i := range 600 { // ten minutes, a change every four seconds
+		if i%4 == 0 {
+			cur.TdivS++
+		}
+		now = now.Add(time.Second)
+		s.step()
+	}
+	if saves > 61 || saves < 40 {
+		t.Errorf("%d writes in ten minutes", saves)
+	}
+	cur.TdivS++
+	s.Flush()
+	if disk != cur {
+		t.Error("the end did not write the last change")
+	}
+}

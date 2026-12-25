@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/render"
 )
 
 // Converters that stay stuck after the engine's recoveries show a notice
@@ -54,5 +55,33 @@ func TestBusyNotice(t *testing.T) {
 	c.SetBusy("", 0)
 	if v := c.View(); v.HasProgress || v.Notice != "AUTO: done" {
 		t.Errorf("after clearing: %q %v", v.Notice, v.HasProgress)
+	}
+}
+
+// Captures that should come and do not are said over every other notice, and
+// the picture's state is no longer running; a restart is said below a tool's
+// notice.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-304
+func TestCaptureFaultNotice(t *testing.T) {
+	c, eng, _ := newC(t)
+	c.SetBusy("Zero calibration: 1 V/div", .4)
+	eng.set(func(st *instrument.Stats) {
+		st.Running, st.Notice, st.CaptureFault = true, "No new captures", true
+	})
+	if n := c.View().Notice; n != "No new captures" {
+		t.Errorf("notice %q", n)
+	}
+	st := eng.Snapshot()
+	var hud render.HUD
+	if c.fillHUDWait(&hud, &st); !hud.CaptureFault {
+		t.Error("the head shows live captures")
+	}
+	eng.set(func(st *instrument.Stats) { st.Notice, st.CaptureFault = "The scope restarted", false })
+	if n := c.View().Notice; n != "Zero calibration: 1 V/div" {
+		t.Errorf("long work's notice: %q", n)
+	}
+	c.SetBusy("", 0)
+	if n := c.View().Notice; n != "The scope restarted" {
+		t.Errorf("notice %q", n)
 	}
 }

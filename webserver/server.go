@@ -119,6 +119,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/claim", s.claims.ServeClaim)
 	mux.HandleFunc("/api/setup", s.setting(s.hSetup))
 	mux.HandleFunc("GET /debug/memory", s.hMemory)
+	mux.HandleFunc("GET /debug/log", hLog)
 	if s.pprof {
 		mux.HandleFunc("/debug/pprof/", pprof.Index)
 		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)

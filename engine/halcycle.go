@@ -109,6 +109,7 @@ type HALCycle struct {
 	counter   hal.Counter
 	counterAt time.Time
 	beats     atomic.Uint64 // the heartbeat (Beats)
+	out       outage        // the captures that fail one after the other (haloutage.go)
 	times     passTimes     // this pass's stage times (Done)
 	// the instrument's wanted state of generation gen, cloned once a
 	// generation (wanted): the owner looks at it several times a pass
@@ -230,8 +231,13 @@ func (c *HALCycle) Claim(ctx context.Context) bool {
 	c.inst.SetBusy("") // set again around a read and its processing
 	work := c.inst.TakeWork()
 	if len(work) == 0 {
-		return c.sessionStep(ctx) || c.decodedStep(ctx) || c.soundStep(ctx) || c.rollStep(ctx)
+		if c.sessionStep(ctx) || c.decodedStep(ctx) || c.soundStep(ctx) {
+			c.out.good() // no capture is due
+			return true
+		}
+		return c.rollStep(ctx) // its blocks are the captures (rollDrain)
 	}
+	defer c.out.leaveOut(time.Now())
 	if c.snd.running {
 		c.soundStop()
 	}
@@ -270,11 +276,14 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	}
 	// the trigger's image, between acquisitions, unless a session or the
 	// roll view keeps its own
+	from := time.Now()
 	if !c.sessionHoldsImage() && !c.rollHoldsImage() && c.loadDueImage(ctx) {
+		c.out.leaveOut(from)
 		c.commitState(s, gen)
 		committed = true
 	}
 	if !c.running {
+		c.out.good()
 		c.stopArmed()
 		if cp, ok := c.stoppedPlan(committed, stopAlone); ok {
 			return cp, true
@@ -297,15 +306,21 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	cp := Capture{Normal: true, Norm: c.cur.Sweep != hal.Auto}
 	if aw, ok := c.b.Acquirer().(hal.AutoWaiter); ok {
 		cp.AutoWait = aw.AutoWait() // the board does not sweep AUTO: the loop forces
+		// the whole record, though its part before the trigger is there, with room for a busy core
+		cp.ForcedMost = forcedRoom + time.Duration(2*float64(c.plan.Depth)*c.plan.SampleS*float64(time.Second))
 	}
 	return cp, true
 }
+
+// forcedRoom is the time a forced capture has beside its record's.
+const forcedRoom = 10 * time.Second
 
 // Watch aborts a waiting capture when the state or the leased record need
 // changed or LONG work was posted; a STOP alone lets the capture finish on
 // a board that shows its stopped record whole (halstopped.go).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) Watch(bool) Interrupt {
+	c.out.waiting(time.Now())
 	if c.sessionActive() {
 		return Leave // a board session took the acquisition
 	}
@@ -321,18 +336,28 @@ func (c *HALCycle) Watch(bool) Interrupt {
 	return Continue
 }
 
+// captureFailed logs a capture that failed at step what: the first ones of a
+// stretch and then one in a hundred, for a dead board fails twenty a second.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-294
+func (c *HALCycle) captureFailed(step failStep, what string, err error) {
+	if n := c.out.fail(step, time.Now()); n <= 5 || n%100 == 0 {
+		c.cfg.Logf("%s: %v", what, err)
+	}
+}
+
 // ArmFailed logs the failure and pauses before the next pass.
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) ArmFailed(err error) {
-	c.cfg.Logf("arm: %v", err)
+	c.captureFailed(failArm, "arm", err)
 	time.Sleep(c.cfg.IdleWait)
 }
 
-// Fault logs a failed wait or halt; the loop's end is no fault.
+// Fault logs a failed wait or halt. The loop's end is no fault; a deadline is one,
+// a board's own: the loop's context has none.
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) Fault(err, haltErr error) {
-	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-		c.cfg.Logf("wait: %v", err)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		c.captureFailed(failWait, "wait", err)
 	}
 	if haltErr != nil {
 		c.cfg.Logf("stop: %v", haltErr)
@@ -375,7 +400,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		envelope = c.liveEnvelope(sr, q, len(on))
 		q.Envelope = envelope
 		if w, err = sr.ScreenWindow(q); err != nil {
-			c.cfg.Logf("readout: %v", err)
+			c.captureFailed(failRead, "readout", err)
 			_ = c.b.Acquirer().Stop()
 			return nil, Verdict{}, false
 		}
@@ -383,12 +408,21 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	release := c.quietRead()
 	reading := time.Now()
 	f, err := c.read(ctx, w)
+	for try := 1; err != nil && try < stoppedTries && ctx.Err() == nil; try++ {
+		if _, no := hal.AsRefusal(err); no {
+			break
+		}
+		c.captureFailed(failRead, "readout", err) // the record is still in the board: a SINGLE's event may not come again
+		c.Beat()
+		f, err = c.read(ctx, w)
+	}
 	if err != nil {
 		release()
-		c.cfg.Logf("readout: %v", err)
+		c.captureFailed(failRead, "readout", err)
 		_ = c.b.Acquirer().Stop()
 		return nil, Verdict{}, false
 	}
+	c.out.good()
 	c.times.read = time.Now()
 	if !envelope {
 		c.lastRaw = c.times.read
