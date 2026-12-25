@@ -49,7 +49,7 @@ func (c *HALCycle) recordNeed() instrument.RecordNeed {
 	case t.in && t.live:
 	default:
 		t.live = true
-		t.in = !c.running || others == all || asked.After(t.took) && !time.Now().Before(t.next)
+		t.in = !c.running || others == all || !asked.Before(t.took) && !time.Now().Before(t.next)
 	}
 	if t.in {
 		return all

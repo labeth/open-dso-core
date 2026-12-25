@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -10,7 +11,8 @@ import (
 	"github.com/labeth/open-dso-core/sample"
 )
 
-// dearBoard is a reducedBoard whose read of samples takes long.
+// dearBoard is a reducedBoard whose read of samples takes takes, and of an
+// envelope 50 ms.
 type dearBoard struct {
 	reducedBoard
 	takes time.Duration
@@ -31,7 +33,11 @@ type dearReadout struct {
 
 func (r dearReadout) Read(ctx context.Context, q hal.ReadRequest, dst []*sample.Frame, yield func()) error {
 	for _, w := range q.Windows {
-		if w.Role == hal.Main && w.Want != sample.PeakPairs {
+		switch {
+		case w.Role != hal.Main:
+		case w.Want == sample.PeakPairs:
+			time.Sleep(50 * time.Millisecond)
+		default:
 			time.Sleep(r.takes)
 		}
 	}
@@ -41,11 +47,15 @@ func (r dearReadout) Read(ctx context.Context, q hal.ReadRequest, dst []*sample.
 // A tool that asks for one full-rate record at a time gets a dear one in turns:
 // one for each time it asks, an eighth of the time, the scope's own pictures
 // between and marked so; another reader's
-// need holds between the turns; stopped, the record is the tool's at once.
+// need holds between the turns; stopped, the record is the tool's at once. In a
+// synctest bubble a read takes what dearBoard says, whatever the host.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
 func TestAToolsRecordsComeInTurns(t *testing.T) {
-	const screen = 100_000
+	const screen = 100_000 // a record of it is at the full rate
 	tool := instrument.RecordNeed{FullRate: true, Turns: true}
+	run := func(name string, test func(t *testing.T)) {
+		t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
+	}
 	start := func(t *testing.T, takes time.Duration) (*instrument.Model, *frameLog) {
 		t.Helper()
 		inst := instrument.New(reducedState(2, screen), nil)
@@ -66,28 +76,30 @@ func TestAToolsRecordsComeInTurns(t *testing.T) {
 		return turns, between
 	}
 
-	t.Run("dear", func(t *testing.T) {
+	run("dear", func(t *testing.T) {
+		t.Helper()
 		inst, c := start(t, 60*time.Millisecond)
 		from := len(c.now())
 		inst.Lease("web", tool, 10*time.Second)
-		time.Sleep(1500 * time.Millisecond)
-		if turns, between := count(c.now()[from:]); turns != 1 || between < 5 {
-			t.Errorf("asked once: %d records and %d pictures between, want 1 and more than 5", turns, between)
+		time.Sleep(time.Second)
+		if turns, between := count(c.now()[from:]); turns != 1 || between < 15 {
+			t.Errorf("asked once: %d records and %d pictures between, want 1 and 15 or more", turns, between)
 		}
 		from = len(c.now())
 		t0 := time.Now()
-		for time.Since(t0) < 3*time.Second {
+		for time.Since(t0) < 2*time.Second {
 			inst.Lease("web", tool, 10*time.Second)
 			time.Sleep(5 * time.Millisecond)
 		}
-		// a turn each 8 x 60 ms at the soonest
-		if turns, between := count(c.now()[from:]); turns < 2 || turns > 7 || between < 3*turns {
-			t.Errorf("asked again and again for 3 s: %d records and %d pictures between", turns, between)
+		// a turn each 8 x 60 ms and the picture under way
+		if turns, between := count(c.now()[from:]); turns < 3 || turns > 4 || between < 7*turns {
+			t.Errorf("asked again and again for 2 s: %d records and %d pictures between", turns, between)
 		}
 		inst.Lease("web", instrument.RecordNeed{}, 0)
 		c.last(t, "the scope's own picture once the tool is gone", func(f *sample.Frame) bool { return isEnvelope(f) && !f.Between })
 	})
-	t.Run("beside another reader", func(t *testing.T) {
+	run("beside another reader", func(t *testing.T) {
+		t.Helper()
 		inst, c := start(t, 60*time.Millisecond)
 		inst.Lease("eye", instrument.RecordNeed{FullRate: true}, 10*time.Second)
 		inst.Lease("web", tool, 10*time.Second)
@@ -100,7 +112,8 @@ func TestAToolsRecordsComeInTurns(t *testing.T) {
 			}
 		}
 	})
-	t.Run("stopped", func(t *testing.T) {
+	run("stopped", func(t *testing.T) {
+		t.Helper()
 		inst, c := start(t, 60*time.Millisecond)
 		inst.Lease("web", tool, 10*time.Second)
 		c.last(t, "a record", isSamples)
