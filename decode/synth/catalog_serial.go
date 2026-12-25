@@ -70,8 +70,8 @@ func init() {
 		},
 		Protocol{
 			Proto: "flexray", Title: "FlexRay", Roles: []string{"bus"}, Payload: payBytes,
-			Defaults: map[string]string{setRate: "10M", "id": "17", "cycle": "5"},
-			Variants: []map[string]string{{setRate: "10M"}, {setRate: "5M"}, {setRate: "2.5M"}},
+			Defaults: map[string]string{setRate: "10M", "id": "17", "cycle": "5", "channel": "A"},
+			Variants: []map[string]string{{setRate: "10M"}, {setRate: "5M"}, {setRate: "2.5M", "channel": "B"}},
 			make:     makeFlexRay,
 		},
 		Protocol{
@@ -303,6 +303,13 @@ func makeFlexRay(c *ctx) error {
 		c.payload = d
 	}
 	fb := FlexRayFrame(c.integer("id"), c.integer("cycle"), d)
+	switch c.str("channel") {
+	case "A":
+	case "B":
+		fb = FlexRayOnB(fb)
+	default:
+		return fmt.Errorf("channel=%q: want A or B", c.str("channel"))
+	}
 	w := c.line()
 	FlexRayLine(w, rate, [][]int{fb, fb}, 5, 20)
 	c.done(fmt.Sprintf("FlexRay %g", rate), 10*rate, Truth{Bytes: append(append([]int{}, fb...), fb...)}, w)

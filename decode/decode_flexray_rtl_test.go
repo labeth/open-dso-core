@@ -35,7 +35,7 @@ func flexFrameBytes(id, cycle int, sync, startup bool, payload []int) []int {
 		b = append(b, int(hdr>>(8*i)&0xff))
 	}
 	b = append(b, payload...)
-	crc := flexFrameCRC24(b)
+	crc := flexFrameCRC24(flexSeedA, b)
 	return append(b, crc>>16&0xff, crc>>8&0xff, crc&0xff)
 }
 

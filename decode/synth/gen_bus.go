@@ -401,11 +401,30 @@ func FlexRayHeader(sync, startup, frameID, payloadLen, crc, cycle int) []int {
 	}
 }
 
-// FlexRayCRC24 is the frame CRC (0x5D6DCB from 0xFEDCBA, channel A) over the
-// header and payload.
+// The frame CRC's start values on FlexRay's two channels.
+const (
+	FlexRaySeedA = 0xFEDCBA
+	FlexRaySeedB = 0xABCDEF
+)
+
+// FlexRayCRC24 is channel A's frame CRC over the header and payload.
 // TRLC-LINKS: REQ-DSO-018
-func FlexRayCRC24(bytes []int) int {
-	crc := 0xFEDCBA
+func FlexRayCRC24(bytes []int) int { return FlexRayCRC24From(FlexRaySeedA, bytes) }
+
+// FlexRayOnB is a channel A frame as channel B sends it: the same bytes, the
+// frame CRC from channel B's start value.
+// TRLC-LINKS: REQ-DSO-018
+func FlexRayOnB(frame []int) []int {
+	body := slices.Clone(frame[:len(frame)-3])
+	c := FlexRayCRC24From(FlexRaySeedB, body)
+	return append(body, (c>>16)&0xFF, (c>>8)&0xFF, c&0xFF)
+}
+
+// FlexRayCRC24From is the frame CRC (0x5D6DCB from seed) over the header and
+// payload.
+// TRLC-LINKS: REQ-DSO-018
+func FlexRayCRC24From(seed int, bytes []int) int {
+	crc := seed
 	for _, b := range bytes {
 		for d := 7; d >= 0; d-- {
 			bit := ((crc >> 23) & 1) ^ ((b >> d) & 1)
