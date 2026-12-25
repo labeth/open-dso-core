@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // The memory watch. Go's soft limit bounds what the collector lets the heap
@@ -25,20 +27,29 @@ const (
 	// memRest is the least time between two collections of the watch: one
 	// takes a good part of a second of the scope's core.
 	memRest = 3 * time.Second
+	// leanRest is how long after the last collection the scope keeps less
+	// memory: what it gave up would be asked for again at once.
+	leanRest = 30 * time.Second
 )
 
 // memWatch is the watch's state.
 type memWatch struct {
 	free   func() (uint64, bool) // the kernel's free memory; false: not known
 	giveUp func()                // hands the garbage back to the kernel
+	lean   func(on bool)         // has the scope keep less memory; nil: nothing to give
 	low    atomic.Bool
 	last   time.Time // of the newest giveUp
 }
 
-// newMemWatch is a watch of this computer's memory.
+// newMemWatch is a watch of this computer's memory; records, the long records'
+// memory (nil: none), gives some up when it runs low.
 // TRLC-LINKS: REQ-DSO-295
-func newMemWatch() *memWatch {
-	return &memWatch{free: kernelFree, giveUp: debug.FreeOSMemory}
+func newMemWatch(records *sample.Slots) *memWatch {
+	m := &memWatch{free: kernelFree, giveUp: debug.FreeOSMemory}
+	if records != nil {
+		m.lean = records.Lean
+	}
+	return m
 }
 
 // Short reports the scope short of memory. ANY.
@@ -50,6 +61,9 @@ func (m *memWatch) Short() bool { return m.low.Load() }
 func (m *memWatch) look(now time.Time) {
 	free, ok := m.free()
 	if ok && now.Sub(m.last) >= memRest && (free < memLow || m.low.Load() && free < memEnough) {
+		if m.lean != nil {
+			m.lean(true)
+		}
 		m.giveUp() // first: garbage is no reason to refuse anything
 		m.last = now
 		free, ok = m.free()
@@ -57,6 +71,9 @@ func (m *memWatch) look(now time.Time) {
 	switch {
 	case !ok || free >= memEnough:
 		m.low.Store(false)
+		if m.lean != nil && now.Sub(m.last) >= leanRest {
+			m.lean(false)
+		}
 	case free < memLow:
 		m.low.Store(true)
 	}

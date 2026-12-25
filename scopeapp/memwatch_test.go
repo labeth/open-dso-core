@@ -46,6 +46,31 @@ func TestTheMemoryWatchBacksOff(t *testing.T) {
 	}
 }
 
+// Short of memory the scope keeps less, before the garbage is collected, and has
+// it back only once there was enough for a while.
+// TRLC-LINKS: REQ-DSO-295
+func TestTheMemoryWatchHasTheScopeKeepLess(t *testing.T) {
+	free, lean, at := uint64(7<<20), false, time.Now()
+	m := &memWatch{
+		free: func() (uint64, bool) { return free, true },
+		lean: func(on bool) { lean = on },
+		giveUp: func() {
+			if free += 10 << 20; !lean {
+				t.Error("collected before anything was given up")
+			}
+		},
+	}
+	for i, c := range []struct {
+		after time.Duration
+		lean  bool
+	}{{0, true}, {time.Second, true}, {leanRest, false}} {
+		at = at.Add(c.after)
+		if m.look(at); lean != c.lean {
+			t.Errorf("look %d: lean %v", i, lean)
+		}
+	}
+}
+
 // TRLC-LINKS: REQ-DSO-295
 func TestMemFreeOfAMeminfo(t *testing.T) {
 	for _, c := range []struct {

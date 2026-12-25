@@ -387,7 +387,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	var srv *http.Server
 	webOpts := slices.Clip(o.WebOptions)
 	if o.MemoryLimit > 0 { // a scope with little memory
-		mem := newMemWatch()
+		mem := newMemWatch(env.Records)
 		loops.Go(func() { mem.Run(stop) })
 		loops.Go(func() { keepProgram(stop, logf) })
 		webOpts = append(webOpts, webserver.WithMemoryShort(mem.Short))

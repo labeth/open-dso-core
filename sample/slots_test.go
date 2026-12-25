@@ -114,3 +114,54 @@ func TestForgottenHoldsAreCounted(t *testing.T) {
 		t.Error("a free slot has a holder")
 	}
 }
+
+// A computer short of memory keeps two slots: an unused third is given up at
+// once, one in use when it comes back, and none is made until there is memory
+// again. No record in use is touched.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func TestShortOfMemoryTheThirdSlotGoes(t *testing.T) {
+	s := NewSlots(3, 8)
+	take := func() Hold {
+		h, ok := s.Take()
+		if !ok {
+			t.Fatal("no slot")
+		}
+		return h
+	}
+	made := func(want int) {
+		t.Helper()
+		if st := s.Stats(); st.Made != want {
+			t.Fatalf("%d slots are made, want %d", st.Made, want)
+		}
+	}
+	a, b, c := take(), take(), take()
+	codes, _ := c.Memory()
+	codes[0] = 7
+	s.Lean(true)
+	made(3)
+	a.Drop()
+	made(2)
+	if s.Free() {
+		t.Error("a third slot is offered while memory is short")
+	}
+	if _, ok := s.Take(); ok {
+		t.Error("a third slot is made while memory is short")
+	}
+	if got, _ := c.Memory(); got[0] != 7 {
+		t.Error("a record in use changed")
+	}
+	b.Drop()
+	made(2)
+	b = take()
+	s.Lean(false)
+	d := take()
+	made(3)
+	for _, h := range []*Hold{&b, &c, &d} {
+		h.Drop()
+	}
+	s.Lean(true)
+	made(2)
+	if st := s.Stats(); st.Lost != 0 || st.Twice != 0 || st.InUse != 0 {
+		t.Errorf("%+v", st)
+	}
+}

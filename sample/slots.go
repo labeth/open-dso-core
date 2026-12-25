@@ -35,6 +35,7 @@ type Slots struct {
 
 	mu     sync.Mutex
 	unmade int
+	lean   bool // no more than leanSlots are kept (Lean)
 	idle   []*slab
 	out    []*lent
 	freed  chan struct{}
@@ -150,7 +151,7 @@ func (s *Slots) Take() (Hold, bool) {
 	switch k := len(s.idle); {
 	case k > 0:
 		m, s.idle = s.idle[k-1], s.idle[:k-1]
-	case s.unmade > 0:
+	case s.mayMake():
 		s.unmade--
 		s.stats.Made++
 		m = &slab{codes: make([]uint8, s.size), words: make([]uint16, s.size)}
@@ -171,7 +172,36 @@ func (s *Slots) Take() (Hold, bool) {
 func (s *Slots) Free() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.idle) > 0 || s.unmade > 0
+	return len(s.idle) > 0 || s.mayMake()
+}
+
+// leanSlots is how many slots a computer short of memory keeps: the picture's
+// and the next capture's.
+const leanSlots = 2
+
+// mayMake reports a slot not made yet that may be. The lock is held.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func (s *Slots) mayMake() bool { return s.unmade > 0 && (!s.lean || s.stats.Made < leanSlots) }
+
+// Lean has the slots beyond leanSlots give up their memory, one in use once it
+// comes back, and makes none until it is called with on false.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func (s *Slots) Lean(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lean = on
+	s.trim()
+}
+
+// trim drops the unused slots a lean scope does not keep. The lock is held.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func (s *Slots) trim() {
+	for k := len(s.idle); s.lean && k > 0 && s.stats.Made > leanSlots; k-- {
+		s.idle[k-1] = nil
+		s.idle = s.idle[:k-1]
+		s.unmade++
+		s.stats.Made--
+	}
 }
 
 // Freed receives after a slot was given back.
@@ -219,6 +249,7 @@ func (t *lent) giveBack() {
 		}
 	}
 	s.idle = append(s.idle, m)
+	s.trim()
 	s.out = slices.DeleteFunc(s.out, func(o *lent) bool { return o == t })
 	select {
 	case s.freed <- struct{}{}:
