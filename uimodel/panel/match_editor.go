@@ -656,17 +656,20 @@ func (c *Controller) pickBack() {
 	c.toast(pickCancelled, noticeFor)
 }
 
-// pickMove moves the first byte.
+// pickMove moves the first byte by n units, back for n below 0.
 // TRLC-LINKS: REQ-DSO-214
-func (c *Controller) pickMove(dir int) {
+func (c *Controller) pickMove(n int) {
 	c.mu.Lock()
 	p := &c.ui.pick
-	from, to := p.unitAt(p.start)
-	at := to
-	if dir < 0 {
-		at = max(from-1, 0)
-	}
-	if at < len(p.toks) {
+	for range max(n, -n) {
+		from, to := p.unitAt(p.start)
+		at := to
+		if n < 0 {
+			at = max(from-1, 0)
+		}
+		if at >= len(p.toks) {
+			break
+		}
 		p.start, _ = p.unitAt(at)
 	}
 	c.mu.Unlock()
