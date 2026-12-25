@@ -378,6 +378,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	if o.MemoryLimit > 0 { // a scope with little memory
 		mem := newMemWatch()
 		loops.Go(func() { mem.Run(stop) })
+		loops.Go(func() { keepProgram(stop, logf) })
 		webOpts = append(webOpts, webserver.WithMemoryShort(mem.Short))
 	}
 	if o.Listen != "" || o.Serve != nil {
