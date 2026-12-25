@@ -619,7 +619,7 @@ func TestTouchPageWrongCalls(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(2, 14))
 	drawers := append(slices.Sorted(maps.Keys(hdDrawerDefs)), "", "nonsense")
 	rows := append(slices.Sorted(maps.Keys(rowByID)), "", hdFocus, hdLock, hdSnap, hdWhichRef, hdReadChan, "hd.open.trigger", "x")
-	numbers := []int{0, -1, -1 << 62, 1 << 62, 99}
+	numbers := []int{0, -1, math.MinInt / 2, math.MaxInt/2 + 1, 99}
 	for range 1200 {
 		call := uimodel.DrawerCall{
 			Op: []string{"", "choose", "step", "press", "text", "jump"}[rnd.IntN(6)], Drawer: drawers[rnd.IntN(len(drawers))],

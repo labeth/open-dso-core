@@ -470,7 +470,8 @@ func makeEM4305(c *ctx) error {
 
 // TRLC-LINKS: REQ-DSO-018
 func makeT55xx(c *ctx) error {
-	d := c.data([]int{0x00148040, 0xDEADBEEF}, 32)
+	word := uint32(0xDEADBEEF) // over an int of 32 bits, where it is stored wrapped
+	d := c.data([]int{0x00148040, int(word)}, 32)
 	f, sr := rfidLine(c)
 	var want []int
 	for i, v := range d {

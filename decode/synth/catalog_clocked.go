@@ -90,7 +90,7 @@ func makeSWD(c *ctx) error {
 	s.Transfer(false, true, 0, 1, uint32(d[0]), false, 2) //nolint:gosec // G115: a 32-bit word
 	s.Transfer(false, false, 8, 1, 0x000000F0, false, 2)
 	s.Transfer(true, true, 0xC, 1, 0x12345678, false, 2)
-	want := []string{"LINERESET", fmt.Sprintf("RDP0 OK %08X", d[0]&0xffffffff), "WDP8 OK 000000F0", "RAPC OK 12345678"}
+	want := []string{"LINERESET", fmt.Sprintf("RDP0 OK %08X", uint32(d[0])), "WDP8 OK 000000F0", "RAPC OK 12345678"} //nolint:gosec // G115: a 32-bit word
 	c.done("SWD", 20/per, Truth{Contains: want, Messages: want[1:]}, s.P.A, s.P.B)
 	return nil
 }
@@ -230,8 +230,8 @@ func makeCJTAG(c *ctx) error {
 	}
 	j.TCK(0, 0, 0, true)
 	j.Scan(true, 4, 0x5, 0x1)
-	j.Scan(false, 32, 0x12345678, uint32(d[0])) //nolint:gosec // G115: a 32-bit IDCODE
-	c.done("cJTAG", 8/per, Truth{Contains: []string{fmt.Sprintf("DR12345678 TDO%X", d[0]&0xffffffff)}}, j.P.A, j.P.B)
+	j.Scan(false, 32, 0x12345678, uint32(d[0]))                                                                    //nolint:gosec // G115: a 32-bit IDCODE
+	c.done("cJTAG", 8/per, Truth{Contains: []string{fmt.Sprintf("DR12345678 TDO%X", uint32(d[0]))}}, j.P.A, j.P.B) //nolint:gosec // G115: a 32-bit IDCODE
 	return nil
 }
 
