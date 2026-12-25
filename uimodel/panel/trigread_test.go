@@ -111,7 +111,7 @@ func TestPacketWithABadByteIsMarked(t *testing.T) {
 
 // NORMAL with nothing new to show says why where it knows: the board's
 // triggers all dropped as noise, for the level only touches the signal, or a
-// level off the screen. Not in AUTO, not while captures come, and a tool's
+// level off the screen. Not in AUTO, and a tool's
 // notice shows first.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-011
 func TestNormalSaysWhyTheLevelShowsNothing(t *testing.T) {
@@ -130,8 +130,8 @@ func TestNormalSaysWhyTheLevelShowsNothing(t *testing.T) {
 	}
 	r.eng.set(func(st *instrument.Stats) { st.Norm = true })
 	we.since = time.Millisecond
-	if got := c.View().Notice; got != "" {
-		t.Errorf("captures come: %q", got)
+	if got := c.View().Notice; got != edge {
+		t.Errorf("a good capture between the dropped ones: %q", got)
 	}
 	we.since = 9 * time.Second
 	r.eng.set(func(st *instrument.Stats) { st.TrigRejected = false })

@@ -318,7 +318,7 @@ func (t *HDTracer) record(l *hdLane, tr *HDTrace, p *HDPlot) bool {
 	if fresh {
 		l.key = key
 		l.mean = math.NaN() // worked out when AC asks for it
-		l.markHeld(tr.Rec, n, p.From, float64(span), t.w)
+		l.markHeld(tr.Rec, n, p.From, float64(span), t.w, interp)
 	}
 	if tr.Cpl == dsp.CoupleAC && math.IsNaN(l.mean) {
 		l.mean = hdMean(tr.Rec, q)
@@ -436,7 +436,7 @@ func (l *hdLane) gap(x int) bool { return l.anyHeld && l.held[x>>6]>>(x&63)&1 !=
 // markHeld notes the columns whose samples no capture covered, and those that lie
 // off the record's n samples.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
-func (l *hdLane) markHeld(tr *sample.Trace, n int, left, span float64, w int) {
+func (l *hdLane) markHeld(tr *sample.Trace, n int, left, span float64, w int, interp bool) {
 	l.anyHeld = false
 	var held []bool
 	if len(tr.Held) >= n {
@@ -446,7 +446,7 @@ func (l *hdLane) markHeld(tr *sample.Trace, n int, left, span float64, w int) {
 		return
 	}
 	clear(l.held)
-	dense := span > 1.5*float64(w)
+	dense := !interp && span > 1.5*float64(w)
 	for x := range w {
 		pos := left + float64(x)*span/float64(w)
 		at := pos <= -1 || pos >= float64(n) || held != nil && held[max(int(pos), 0)]
