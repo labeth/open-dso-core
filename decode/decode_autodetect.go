@@ -874,6 +874,9 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 				if st := runStats(clk[a].s); st.highs >= 4 && st.highUniform < 0.7 {
 					return
 				}
+				if stepRateJumps(clk[a].s) { // a UART's one-bit highs beside a slow sine
+					return
+				}
 			}
 			// D0 and D1 idle and pulse briefly (some 50 us a bit of a
 			// millisecond or two): lines whose runs are alike either way
@@ -919,6 +922,13 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 			// line that never moved while SCL clocked it
 			if r.OK && !i2cAddressesMove(r) {
 				continue
+			}
+			// addresses nobody acknowledged stand on SCL alone, whose highs
+			// within a transfer are one width: a UART's are one bit and more
+			if r.OK && !i2cAnswered(r) {
+				if st := runStats(clk[ord[0]].s); st.highs >= 4 && st.highUniform < 0.75 {
+					continue
+				}
 			}
 			i2cAcked = max(i2cAcked, i2cAckedTransfers(r))
 			i2cBytes = max(i2cBytes, i2cAckedBytes(r))
@@ -1068,6 +1078,41 @@ func runStats(sl sliced) lineRuns {
 		st.highUniform = float64(in) / float64(len(hi))
 	}
 	return st
+}
+
+// stepRateJumps reports a line whose rising edges come at a rate no motor
+// follows: a driver ramps its steps, each about as long as the one before it,
+// and a serial line's bits put a rise two bits after one and five after the
+// next. A pause of two periods and more parts two motions and is no jump. It
+// needs five steps' periods, and one jump in three of them.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-250
+func stepRateJumps(sl sliced) bool {
+	per := stepPeriod(sl)
+	last, before := -1.0, 0.0
+	jumps, all := 0, 0
+	for _, e := range sl.edges {
+		if e.dir <= 0 {
+			continue
+		}
+		p := e.x - last
+		if last < 0 || p >= 2*per {
+			p = 0
+		}
+		if p > 0 && before > 0 {
+			all++
+			if max(p, before) > 1.3*min(p, before) {
+				jumps++
+			}
+		}
+		last, before = e.x, p
+	}
+	return all >= 4 && 3*jumps > all
+}
+
+// i2cAnswered reports a read in which a device acknowledged or a byte moved.
+// TRLC-LINKS: REQ-DSO-018
+func i2cAnswered(r Result) bool {
+	return slices.ContainsFunc(r.Spans, func(s Span) bool { return s.Kind == "ack" || s.Kind == kindData })
 }
 
 // swdWholeReads counts an SWD reading's whole transfers: a data word whose
