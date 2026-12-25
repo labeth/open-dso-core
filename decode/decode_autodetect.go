@@ -91,6 +91,27 @@ func sentDistinctFrames(spans []Span) int {
 // sentShortFrames is how often one short frame must be read to name a line.
 const sentShortFrames = 3
 
+// sentShort reports that the valid frames among a SENT decode's spans are
+// shorter than the usual one. Each is counted by itself: in a long record a few
+// nibbles do not read, and all the nibbles over all the frames come out short.
+// TRLC-LINKS: REQ-DSO-018
+func sentShort(spans []Span) bool {
+	n := 0
+	for _, s := range spans {
+		switch s.Kind {
+		case "sync":
+			n = 0
+		case kindData, kindFrameError:
+			n++
+		case "crc":
+			if n+1 >= sentMaxNibbles {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // sentOnLine is r refused where its one frame (of distinct valid ones) is a
 // chance among the line's other edges: a sensor sends its frames back to
 // back, and they span the line from its first edge to its last; frames
@@ -105,7 +126,7 @@ func sentOnLine(r Result, s *sliced) Result {
 	if !r.OK || sentDistinctFrames(r.Spans) >= 2 || len(s.edges) < 2 {
 		return r
 	}
-	if c := r.count("crc", kindFrameError, kindData); c[0]+c[2] < sentMaxNibbles*c[0] && (c[1] > 0 || c[0] < sentShortFrames) {
+	if c := r.count("crc", kindFrameError, kindData); sentShort(r.Spans) && (c[1] > 0 || c[0] < sentShortFrames) {
 		r.OK, r.Error = false, "one short SENT frame"
 		return r
 	}

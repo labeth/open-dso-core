@@ -40,3 +40,20 @@ func TestAStatusNibbleMakesNoSecondFrame(t *testing.T) {
 		}
 	}
 }
+
+// A long record of a SENT sensor is named though a few of its many frames do not
+// read: its valid ones are of the usual length. (Counted over all the frames, 637
+// nibbles of 640 made it a line of short ones, which one bad frame refuses.)
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func TestALongSENTRecordWithBadFramesIsNamed(t *testing.T) {
+	bus, err := synth.Make(synth.Variants("sent")[0], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waves := busWaves(bus)
+	for _, place := range []int{0, 1, 4, 5, 8, 9, 13} {
+		if l, _ := sweepLookOn(waves, "sent", sweepScopes[0], 5e-3, place); !l.found || l.res.Proto != "sent" {
+			t.Errorf("place %d: named %q: %s", place, l.res.Proto, l.res.Error)
+		}
+	}
+}
