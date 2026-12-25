@@ -198,3 +198,34 @@ func TestCursorsReadWhatTheTableReads(t *testing.T) {
 		})
 	}
 }
+
+// The time cursors' volts go with the record they are of: an envelope has none.
+// TRLC-LINKS: REQ-DSO-217
+func TestTimeCursorsHaveNoVoltsOnAnEnvelope(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f4")
+	if res := c.SheetSet("curs.mode", nil, "Time"); !res.OK {
+		t.Fatalf("time cursors: %+v", res)
+	}
+	volts := func() bool {
+		c.amu.Lock()
+		defer c.amu.Unlock()
+		return c.ana.curOK[0]
+	}
+	r.show(toneFrame(""))
+	if !volts() {
+		t.Fatal("no volts on a sampled record")
+	}
+	env := toneFrame("")
+	env.Flags |= sample.Envelope
+	r.show(env)
+	if volts() {
+		t.Error("the volts of the record before stay beside an envelope")
+	}
+	for _, f := range c.View().Meas.Facts {
+		if f.Name == "ΔV" && !strings.Contains(f.Value, "—") {
+			t.Errorf("ΔV is %q", f.Value)
+		}
+	}
+}

@@ -249,6 +249,7 @@ func windowParams(m *measure.Result) map[int]bool {
 // TRLC-LINKS: REQ-DSO-217
 func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 	if f.Flags.Has(sample.Envelope) {
+		a.curOK = [maxChans]bool{} // the volts there were are of a record no longer shown
 		return
 	}
 	if s.curOn && s.curType == 0 {
