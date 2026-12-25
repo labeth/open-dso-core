@@ -151,7 +151,7 @@ function decodeLIN(codes, colTimeS, cfg) {
     unit(p, p.val, "ID" + hex2(p.val & 0x3f), pidKind);
     const resp = [];
     let last = p.x1;
-    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && (chars[k + 1].x0 - last <= 20 * spb || chars[k + 1].x0 - p.x1 <= LIN_RESPONSE_BITS * spb)) {
+    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && (chars[k + 1].x0 - last <= 20 * spb || chars[k + 1].kind === "data" && chars[k + 1].x0 - p.x1 <= LIN_RESPONSE_BITS * spb)) {
       k++; resp.push(chars[k]); last = chars[k].x1;
     }
     if (!resp.length) { good = good || pidKind === "data"; continue; }

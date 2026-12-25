@@ -294,10 +294,11 @@ func decodeLIN(codes lineIn, colTimeS float64, cfg LINCfg) Result {
 		unit(p, p.val, fmt.Sprintf("ID%02X", p.val&0x3f), pidKind)
 		// the response: characters each within two characters of the last, or
 		// within the time the standard gives a whole response, 1.4 times that of
-		// eight data bytes and the checksum sent without a pause
+		// eight data bytes and the checksum sent without a pause (a later one
+		// the record's end cuts can be the next frame's break)
 		var resp []uchar
 		last := p.x1
-		for k+1 < len(chars) && chars[k+1].kind != kindBreak && (chars[k+1].x0-last <= 20*spb || chars[k+1].x0-p.x1 <= linResponseBits*spb) {
+		for k+1 < len(chars) && chars[k+1].kind != kindBreak && (chars[k+1].x0-last <= 20*spb || chars[k+1].kind == kindData && chars[k+1].x0-p.x1 <= linResponseBits*spb) {
 			k++
 			resp = append(resp, chars[k])
 			last = chars[k].x1
