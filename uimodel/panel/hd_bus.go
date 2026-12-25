@@ -123,6 +123,10 @@ func hdPacketError(p *Packet) string {
 		return "Wrong coding"
 	case analysis.FaultParity:
 		return "Wrong parity"
+	case analysis.FaultRate:
+		return "Unknown data rate"
+	case analysis.FaultLength:
+		return "Wrong length"
 	default:
 		return p.Err
 	}

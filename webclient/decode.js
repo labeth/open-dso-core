@@ -745,7 +745,7 @@ function cutEdges(r, n) {
     else spans.push({ i0: s.i0, i1: s.i1, text: "", kind: "gap" });
   });
   const left = spans.filter(s => s.kind !== "gap");
-  return Object.assign({}, r, { spans, text: left.map(s => s.text).filter(Boolean).join(" "), bytes: left.filter(s => s.kind === "data").map(s => s.val) });
+  return Object.assign({}, r, { spans, text: spans.map(s => s.text).filter(Boolean).join(" "), bytes: left.filter(s => s.kind === "data").map(s => s.val) });
 }
 
 // decode: dispatcher used by node tests. frame = { c1, c2, col_span_s }.

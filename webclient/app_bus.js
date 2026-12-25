@@ -166,7 +166,7 @@ function busRenderTable() {
       const hex = pkHex(p), hit = toks.length && pkMatch(p, toks);
       if (addr) anyAddr = true;
       html += `<tr class="cut${hit ? " hit" : ""}" title="Cut by the record edges"><td class="n">${pkNum(i)}${hit ? " ◆" : ""}</td><td>${t}</td><td class="addr">${addr}</td>` +
-        `<td class="hex${p.err ? " bad" : ""}">${escHTML(hex)}</td>${cell(p, pkString(p))}<td class="stat">Cut</td></tr>`;
+        `<td class="hex${pkBad(p) ? " bad" : ""}">${escHTML(hex)}</td>${cell(p, pkString(p))}<td class="stat">Cut</td></tr>`;
     });
   }
   busPk.rows.forEach((p, i) => {
@@ -178,8 +178,8 @@ function busRenderTable() {
     const sel = busSelId === p.id, stale = sel && busSel && busSel.stale;
     html += `<tr data-i="${i}" data-id="${p.id}" tabindex="0" aria-selected="${sel}" class="${sel ? "is-sel" : ""}${cut ? " cut" : ""}${stale ? " is-stale" : ""}${hit ? " hit" : ""}" title="Select: the page holds this frame and marks the packet on the plot (Enter)">` +
       `<td class="n">${pkNum(i)}${hit ? " ◆" : ""}</td><td>${t}</td><td class="addr">${addr}</td>` +
-      `<td class="hex${p.err ? " bad" : ""}" title="${escHTML(hex)}">${escHTML(hex) || "(no data bytes)"}</td>` +
-      `${cell(p, str)}<td class="stat${p.err ? " bad" : cut || clip ? " doubt" : ""}">${stale ? "Stale" : p.err ? "Error" : cut ? "Cut" : clip ? "Clipped" : "OK"}</td></tr>`;
+      `<td class="hex${pkBad(p) ? " bad" : ""}" title="${escHTML(hex)}">${escHTML(hex) || "(no data bytes)"}</td>` +
+      `${cell(p, str)}<td class="stat${pkBad(p) ? " bad" : cut || clip ? " doubt" : ""}">${stale ? "Stale" : pkBad(p) ? "Error" : cut ? "Cut" : clip ? "Clipped" : "OK"}</td></tr>`;
   });
   if (!shown.rows.length) html = `<tr><td class="e" colspan="6">${busPreview() ? "No packet in the part of the record shown while running. Stop lists the packets of the whole record." : "No packet in this capture. A slower timebase shows more of the bus."}</td></tr>`;
   tb.innerHTML = html;

@@ -5,7 +5,9 @@
 // shared script scope (the same way the browser concatenates them), then replays
 // a battery of {proto, codes, colT, cfg, ok, bytes} vectors produced by the Go
 // decoders (the ground truth) and asserts each JS twin returns the SAME ok + the
-// SAME bytes. Prints "ALL PARITY OK" and exits 0 on full agreement, else exits 1.
+// SAME bytes, and, for a vector that carries `packets` (analysis.Packets of the
+// decode, its record's edges cut as the page cuts them), that packets.js groups
+// the SAME packets. Prints "ALL PARITY OK" and exits 0 on full agreement, else exits 1.
 //
 // Invoked by internal/decode/decode_jsparity_test.go, which passes the vectors
 // JSON path as argv[2] and self-skips when node is absent.
@@ -45,10 +47,11 @@ const files = [
   "decode_wire1.js",
   "decode_wire2.js",
   "decode_irmp.js",
+  "packets.js",
 ];
 let src = files.map((f) => fs.readFileSync(path.join(here, f), "utf8")).join("\n;\n");
 src +=
-  "\n;this.__D = { decodeManchester, decodeMIL1553, decodeFlexRay, decodeSENT, decodeCANFD, decodeARINC429, decodeUSBLS, decodeUART, decodeI2C, decodeSPI, decodeLIN, decodeDMX512, decodeMIDI, decodeModbus, decodeOneWire, decodeWS281x, decodeDHT, decodeCEC, decodeJ1850, decodeIRNEC, decodeIRSIRC, decodeIRRC5, decodeIRRC6, decodeDALI, decodeUSBPD, decodeSPDIF, decodePS2, decodeSWD, decodeMDIO, decodeWiegand, decodeQuadrature, decodeStepper, decodePWM, decodeRCEncode, decodeOOK, decodeMiller, decodeMorse, decodeDCF77, decodeEM4100, decodeEM4305, decodeT55xx, decodeSWIM, decodeSDQ, decodePJDL, decodeDSI, decodeQi, decodeSDCard, decodePDI, decodeCJTAG, decodeMaple, decodeCaliper, decodeIRMP };\n";
+  "\n;this.__D = { decodeManchester, decodeMIL1553, decodeFlexRay, decodeSENT, decodeCANFD, decodeARINC429, decodeUSBLS, decodeUART, decodeI2C, decodeSPI, decodeLIN, decodeDMX512, decodeMIDI, decodeModbus, decodeOneWire, decodeWS281x, decodeDHT, decodeCEC, decodeJ1850, decodeIRNEC, decodeIRSIRC, decodeIRRC5, decodeIRRC6, decodeDALI, decodeUSBPD, decodeSPDIF, decodePS2, decodeSWD, decodeMDIO, decodeWiegand, decodeQuadrature, decodeStepper, decodePWM, decodeRCEncode, decodeOOK, decodeMiller, decodeMorse, decodeDCF77, decodeEM4100, decodeEM4305, decodeT55xx, decodeSWIM, decodeSDQ, decodePJDL, decodeDSI, decodeQi, decodeSDCard, decodePDI, decodeCJTAG, decodeMaple, decodeCaliper, decodeIRMP, cutEdges, decodePackets };\n";
 
 const ctx = { console, module: { exports: {} } };
 vm.createContext(ctx);
@@ -187,6 +190,7 @@ vecs.forEach((v, idx) => {
   let r;
   try {
     r = fn(v);
+    if (v.packets) r = D.cutEdges(r, v.codes.length);
   } catch (e) {
     fails.push(`#${idx} ${v.proto}: JS threw ${e && e.message}`);
     return;
@@ -200,6 +204,16 @@ vecs.forEach((v, idx) => {
         `js{ok=${jsOK},bytes=${JSON.stringify(jsBytes)},text=${JSON.stringify(jsText)}}`
     );
     return;
+  }
+  if (v.packets) {
+    // TRLC-LINKS: REQ-DSO-181, REQ-DSO-214
+    const line = (p) => JSON.stringify([p.i0, p.i1, p.bytes, p.byteErr, p.hasAddr ? p.addr : 0, p.hasAddr, p.read, p.complete, p.err]);
+    const js = D.decodePackets(r, v.codes.length).map(line), go = v.packets.map(line);
+    const k = go.findIndex((l, i) => l !== js[i]);
+    if (js.length !== go.length || k >= 0) {
+      fails.push(`#${idx} ${v.name}: ${go.length} packets in Go, ${js.length} in JS; packet ${k}\n    go ${go[k]}\n    js ${js[k]}`);
+      return;
+    }
   }
   pass++;
 });
