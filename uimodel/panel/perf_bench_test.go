@@ -214,13 +214,13 @@ func stateC(t *testing.T) (*Controller, *stateFE) {
 func TestSnapChannelStateMatches(t *testing.T) {
 	c, fe := stateC(t)
 	fe.SetProbe(0, 10)
-	fe.SetProbe(1, 0.5) // below 1: reads 1
+	fe.SetProbe(1, 0.5) // a probe that multiplies
 	if err := fe.SetCoupling(1, dsp.CoupleAC); err != nil {
 		t.Fatal(err)
 	}
 	fe.offReqV = [2]float64{0.25, -1.5}
 	s := c.snap()
-	if s.probe != [maxChans]float64{10, 1} || s.cpl != [maxChans]int{dsp.CoupleDC, dsp.CoupleAC} || [2]float64(s.offV[:2]) != fe.offReqV || !s.hasBWL || [2]bool(s.bwl[:2]) != fe.bwl {
+	if s.probe != [maxChans]float64{10, .5} || s.cpl != [maxChans]int{dsp.CoupleDC, dsp.CoupleAC} || [2]float64(s.offV[:2]) != fe.offReqV || !s.hasBWL || [2]bool(s.bwl[:2]) != fe.bwl {
 		t.Fatalf("snap read probe %v cpl %v offV %v bwl %v %v", s.probe, s.cpl, s.offV, s.hasBWL, s.bwl)
 	}
 }

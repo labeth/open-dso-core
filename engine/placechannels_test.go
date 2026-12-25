@@ -21,7 +21,7 @@ func TestPlaceChannels(t *testing.T) {
 	if got := f.Codes8(1); len(got) != 3 || got[1] != 200 {
 		t.Fatalf("C2 moved: %v", got)
 	}
-	if got := f.Codes8(0); len(got) != 3 || got[0] != 128 || got[2] != 128 || f.Traces[0].Valid != 3 || f.Traces[0].CodesPerDiv != 25 {
+	if got := f.Traces[0].Codes8; len(got) != 3 || f.Codes8(0) != nil || got[0] != 128 || got[2] != 128 || f.Traces[0].Valid != 3 || f.Traces[0].CodesPerDiv != 25 {
 		t.Fatalf("C1 off: %+v", f.Traces[0])
 	}
 	if !f.Traces[0].Unread || f.Traces[1].Unread {
@@ -34,7 +34,7 @@ func TestPlaceChannels(t *testing.T) {
 	}
 	c1 := &sample.Frame{Traces: []sample.Trace{{Ch: 0, Format: format, Codes8: []uint8{5, 6}, Valid: 2}}}
 	placeChannels(c1, 2)
-	if c1.Codes8(0)[1] != 6 || len(c1.Codes8(1)) != 2 || c1.Codes8(1)[0] != 128 {
+	if c1.Codes8(0)[1] != 6 || len(c1.Traces[1].Codes8) != 2 || c1.Traces[1].Codes8[0] != 128 {
 		t.Fatalf("C2 off: %+v", c1.Traces)
 	}
 }
