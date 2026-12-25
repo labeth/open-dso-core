@@ -129,7 +129,7 @@ type Controller struct {
 	// screenHeight is the display's rows (SetScreen; 0: 480)
 	screenHeight atomic.Int64
 	// hd is the touch layout's controller (EnableHD; nil: the F-key layout).
-	hd      atomic.Pointer[HD]
+	hd atomic.Pointer[HD]
 	// the part of the record the touch layout's plot shows, two float64 bits
 	hdWindow [2]atomic.Uint64
 	logf     func(string, ...any)
