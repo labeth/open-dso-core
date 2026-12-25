@@ -59,24 +59,37 @@ func placed(f *sample.Frame, s *sv, ch int) (z, shift float64) {
 	return z * vpc / live, shift
 }
 
-// tipVolts is what the codes of sig, channel ch's record in frame f, read in
+// tipScale is how a channel's codes read in volts at the probe tip as it is
+// coupled: a value, not a function, for the drawing path allocates nothing.
+type tipScale struct {
+	vpc, off float64
+	shift    int
+}
+
+// volts is what code reads.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-217, REQ-DSO-403
+func (t tipScale) volts(code uint8) float64 {
+	if t.vpc == 0 { // grounded: 0, never a -0
+		return 0
+	}
+	return (float64(min(max(int(code)+t.shift, 0), 255))-sample.Mid8)*t.vpc - t.off
+}
+
+// tipVolts is how the codes of sig, channel ch's record in frame f, read in
 // volts at the probe tip as the channel is coupled: AC about the record's mean
 // and GND 0 V, both whatever the position. The invert is the caller's.
 // TRLC-LINKS: REQ-DSO-015, REQ-DSO-217, REQ-DSO-403
-func tipVolts(sig []uint8, f *sample.Frame, s *sv, ch int) func(code uint8) float64 {
+func tipVolts(sig []uint8, f *sample.Frame, s *sv, ch int) tipScale {
 	vpc, off := codeScale(f, s, ch)
-	shift := 0
 	switch cpl := s.cpl[ch]; {
 	case cpl == dsp.CoupleGND:
-		return func(uint8) float64 { return 0 }
+		return tipScale{}
 	case cpl == dsp.CoupleAC:
-		shift, off = dsp.DCShift(sig), 0
+		return tipScale{vpc: vpc, shift: dsp.DCShift(sig)}
 	case !s.fe:
 		off = 0
 	}
-	return func(code uint8) float64 {
-		return (float64(min(max(int(code)+shift, 0), 255))-sample.Mid8)*vpc - off
-	}
+	return tipScale{vpc: vpc, off: off}
 }
 
 // drawnOffset is how far above the centre channel ch's zero is drawn, in volts

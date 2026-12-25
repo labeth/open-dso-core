@@ -689,14 +689,14 @@ func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxCh
 			continue
 		}
 		sig := framecalc.Channel(f, ch, g.valid)
-		volts := tipVolts(sig, f, s, ch)
+		scale := tipVolts(sig, f, s, ch)
 		for k := range 2 {
 			i := int(math.Floor(left + s.curX[k]*float64(win)))
 			if held := f.Held(ch); i < 0 || i >= g.valid || i < len(held) && held[i] { // beyond the record or in a roll view's gap: no trace there
 				v[ch][k] = math.NaN()
 				continue
 			}
-			tip := volts(sig[i])
+			tip := scale.volts(sig[i])
 			if s.hasInv && s.inv[ch] {
 				tip = -tip
 			}
