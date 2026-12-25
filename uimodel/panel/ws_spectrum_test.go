@@ -461,6 +461,37 @@ func TestFFTWindowRow(t *testing.T) {
 	}
 }
 
+// The delta reference is a place on the spectrum: its level is the one there
+// now, so a generator turned down moves both ends of the difference.
+// TRLC-LINKS: REQ-DSO-216
+func TestDeltaReadsTheReferenceNow(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f3")
+	r.show(toneFrame(""))
+	tapKey(c, KeyF3)
+	pickKey(t, c, "Delta")
+	same := func(when string) {
+		t.Helper()
+		if v := c.View().Spec; !v.HasRef || !strings.HasSuffix(v.Marker, "  0.00 dB") {
+			t.Errorf("%s: the marker on its reference reads %q", when, v.Marker)
+		}
+	}
+	same("as set")
+	low := toneFrame("")
+	for i, v := range low.Traces[0].Codes8 {
+		low.Traces[0].Codes8[i] = uint8(128 + (int(v)-128)/4)
+	}
+	r.show(low)
+	same("a quarter of the signal")
+	c.mu.Lock()
+	c.ui.specRef = 1e12
+	c.mu.Unlock()
+	if v := c.View().Spec; !strings.HasSuffix(v.Marker, "  —") {
+		t.Errorf("a reference above the span: %q", v.Marker)
+	}
+}
+
 // With the source channel off the pane says so, not that the record is wrong.
 // TRLC-LINKS: REQ-DSO-216
 func TestSpectrumOfAChannelOff(t *testing.T) {

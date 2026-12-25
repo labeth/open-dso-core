@@ -158,8 +158,7 @@ type uiState struct {
 	eyeThSet     bool
 	specF        float64 // SPECTRUM: the marker (Hz); unset follows the largest peak
 	specFSet     bool
-	specRef      float64 // the delta reference (Hz) and its level
-	specRefDB    float64
+	specRef      float64 // the delta reference (Hz)
 	specRefSet   bool
 	bodeIdx      int // Bode: the marked point; -1 follows the sweep
 	bodeRef      int // the delta reference point; -1 none

@@ -454,7 +454,7 @@ func (h *HD) sayMarker() {
 func (c *Controller) setSecond(on bool) error {
 	s := c.snap()
 	c.amu.Lock()
-	f, db, _, ok := specMarker(&s.ui, &c.ana)
+	f, _, _, ok := specMarker(&s.ui, &c.ana)
 	c.amu.Unlock()
 	if on && !ok {
 		return errNoSpectrum
@@ -462,7 +462,7 @@ func (c *Controller) setSecond(on bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if on && !c.ui.specRefSet {
-		c.ui.specRef, c.ui.specRefDB = f, db
+		c.ui.specRef = f
 	}
 	c.ui.specRefSet = on
 	return nil
