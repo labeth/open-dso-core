@@ -74,6 +74,7 @@ type tokenWriter struct {
 	mode string
 	seen time.Time // when the writer last ran
 	from uint64    // diskFaults at the last beat seen
+	read uint64    // and when the writer last ran
 }
 
 // run writes the token until stop.
@@ -90,9 +91,9 @@ func (w *tokenWriter) run(stop <-chan struct{}) {
 		w.mu.Lock()
 		now := time.Now()
 		if late := now.Sub(w.seen); !w.seen.IsZero() && late >= stallNoted {
-			w.logf("health: the token's writer waited %v for the core", late.Round(time.Millisecond))
+			w.logf("health: the token's writer waited %v for the core; meanwhile the program read %d pages from the disk", late.Round(time.Millisecond), diskFaults()-w.read)
 		}
-		w.seen = now
+		w.seen, w.read = now, diskFaults()
 		w.write(now)
 		w.mu.Unlock()
 	}
