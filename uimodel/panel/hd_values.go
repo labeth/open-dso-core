@@ -575,7 +575,7 @@ func (h *hdFill) maths(win [2]float64) *hdMath {
 func (h *hdFill) voltTable(t *[256]float64, ch int) {
 	tip := tipVolts(h.f.Codes8(ch)[:h.g.valid], h.f, h.s, ch)
 	for c := range t {
-		t[c] = tip.volts(uint8(c)) //nolint:gosec // G115: c is one of 256 codes
+		t[c] = tip.volts(uint8(c))
 	}
 }
 
