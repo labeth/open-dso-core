@@ -292,7 +292,9 @@ func decodeLIN(codes lineIn, colTimeS float64, cfg LINCfg) Result {
 			pidKind = kindParityError
 		}
 		unit(p, p.val, fmt.Sprintf("ID%02X", p.val&0x3f), pidKind)
-		// the response: characters each within two characters of the last
+		// the response: characters each within two characters of the last, or
+		// within the time the standard gives a whole response, 1.4 times that of
+		// eight data bytes and the checksum sent without a pause
 		var resp []uchar
 		last := p.x1
 		for k+1 < len(chars) && chars[k+1].kind != kindBreak && (chars[k+1].x0-last <= 20*spb || chars[k+1].x0-p.x1 <= linResponseBits*spb) {
@@ -700,7 +702,7 @@ func decodeModbus(codes lineIn, colTimeS float64, cfg ModbusCfg) Result {
 	case parityEven, parityOdd:
 		tries = []framing{{cfg.Parity, 1}}
 	case parityNone:
-		tries = []framing{{parityNone, 2}}
+		tries = []framing{{parityNone, 2}, {parityNone, 1}} // the standard's two stop bits, or 8N1
 	}
 	var frames [][]uchar
 	parity, bestGood, bestBad := "", -1, 0

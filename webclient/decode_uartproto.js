@@ -364,7 +364,7 @@ function decodeModbus(codes, colTimeS, cfg) {
   if (!(spb >= 3)) return fail("modbus", spb.toFixed(1) + " samples/bit; need >= 3");
   let tries = [["even", 1], ["none", 2], ["odd", 1], ["none", 1]];
   if (cfg.parity === "even" || cfg.parity === "odd") tries = [[cfg.parity, 1]];
-  else if (cfg.parity === "none") tries = [["none", 2]];
+  else if (cfg.parity === "none") tries = [["none", 2], ["none", 1]]; // the standard's two stop bits, or 8N1
   let frames = [], parity = "", bestGood = -1, bestBad = 0;
   for (const [par, stops] of tries) {
     const f = modbusFrames(uartChars(S, spb, par, stops, 0), spb);
