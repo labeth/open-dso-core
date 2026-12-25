@@ -1645,9 +1645,10 @@ func rippleFree(r *measure.Result, sig []uint8, vpc, offV, sampleS float64) *mea
 	if len(small) < 2 {
 		// No cycle reaches a twentieth of the swing: what the measurement timed is
 		// noise, unless the signal goes between its top and base and the extremes
-		// are a rare spike's.
-		own := (r.Vtop - r.Vbase) / vpc
-		if !r.HasTiming || len(risesThrough(sig, ((r.Vtop+r.Vbase)/2+offV)/vpc+sample.Mid8, max(1, rippleBand*own))) > 1 {
+		// are a rare spike's: a slope near a sine's peak has its top and base a
+		// code or two apart, noise between them, and most of itself outside.
+		own, at := (r.Vtop-r.Vbase)/vpc, ((r.Vtop+r.Vbase)/2+offV)/vpc+sample.Mid8
+		if !r.HasTiming || shareBeyond(sig, at, max(rippleNoise, own)) < spikeShare && len(risesThrough(sig, at, max(1, rippleBand*own))) > 1 {
 			return r
 		}
 	}
@@ -1681,6 +1682,26 @@ const (
 	rippleRatio  = 4
 	rippleSpread = 0.1
 )
+
+// A spike's samples, those further from the middle of the signal's top and
+// base than the two are apart (rippleNoise codes at the least), are under
+// spikeShare of a capture.
+const (
+	spikeShare  = 0.05
+	rippleNoise = 4
+)
+
+// shareBeyond is the share of sig further than band from mid.
+// TRLC-LINKS: REQ-DSO-137
+func shareBeyond(sig []uint8, mid, band float64) float64 {
+	n := 0
+	for _, v := range sig {
+		if math.Abs(float64(v)-mid) > band {
+			n++
+		}
+	}
+	return float64(n) / float64(max(len(sig), 1))
+}
 
 // risesThrough is where sig rises from under mid-band to over mid+band.
 // TRLC-LINKS: REQ-DSO-137

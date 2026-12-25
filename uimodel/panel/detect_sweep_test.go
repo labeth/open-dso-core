@@ -18,6 +18,7 @@ import (
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/decode/synth"
+	"github.com/labeth/open-dso-core/siggen"
 )
 
 // sweepScope is a scope as a bus search meets it: the samples of a decimated
@@ -276,4 +277,33 @@ func busLook(sc sweepScope, div float64, waves []*edgeWave, beside string, r *ra
 		l.envRun[ch], l.envBusy[ch] = decode.EnvelopeRun(env[ch], span/(2*buckets))
 	}
 	return l
+}
+
+// An SPI bus read at four samples a clock is not an SD card's: bits misread
+// there pass two CRC-7s in a row now and then, and AUTO in Bus named the bus
+// after them.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestCoarseSPIIsNoSDCard(t *testing.T) {
+	const samples, span, volt = 4000, 5e-3, 125 / 3.3
+	b := siggen.NewBank(2)
+	const bus = ",200000,3.3,1.65,data=48656c6c6f20776f,idle=97e-6,noise=0.03"
+	if err := b.SetMany(map[int]string{0: "spi.mosi" + bus, 1: "spi.clk" + bus}); err != nil {
+		t.Fatal(err)
+	}
+	v := make([]float64, samples)
+	for _, place := range []int{1522, 1792, 0, 1, 2, 3} { // the first two read so, the only ones of 3000
+		r := rand.New(rand.NewPCG(uint64(place), 5))
+		t0 := r.Float64() * 0.01
+		var c [2][]uint8
+		for ch := range c {
+			b.Signal(ch).Sample(v, t0, span/samples)
+			c[ch] = make([]uint8, samples)
+			for i, x := range v {
+				c[ch][i] = uint8(min(max(65+volt*x+r.NormFloat64(), 0), 255))
+			}
+		}
+		if res, _ := decode.AutodetectFast(c[0], c[1], span/samples, "hex"); res.Proto == "sdcard" {
+			t.Errorf("place %d: an SD card, %q", place, res.Text)
+		}
+	}
 }

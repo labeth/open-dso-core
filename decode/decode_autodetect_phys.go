@@ -280,8 +280,12 @@ func scorePhys(r Result) float64 { //nolint:gocyclo,funlen // one self-contained
 		}
 		return float64(60 * min(data, 10))
 	case protoSDCard:
+		// the decode finds its place after a token that fails where two in a
+		// row check, wherever they start: by chance now and then in another
+		// bus's bits (an SPI bus's at four samples a clock), so beside a
+		// failed token two are no sign
 		good := frames - c[1]
-		if good < 2 || c[1]*2 > frames || !sdCardAnswers(r) {
+		if good < 2 || (good == 2 && c[1] > 0) || c[1]*2 > frames || !sdCardAnswers(r) {
 			return -1e9
 		}
 		return float64(good*400 + n*3)
@@ -542,10 +546,12 @@ func pdiClockPauses(r Result) bool {
 // commands on it (every one but CMD0 has a response). A card in SPI mode
 // answers on MISO, so its MOSI holds the same command tokens bit for bit
 // and no response: two commands that want an answer and none on the line
-// are an SPI bus's data.
+// are an SPI bus's data. Nor does a card speak unasked: a response follows a
+// command, but for the one the record opens on.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
 func sdCardAnswers(r Result) bool {
-	asks, answers := 0, 0
+	asks, answers, unasked := 0, 0, 0
+	asked := false
 	for _, s := range r.Spans {
 		t := strings.TrimPrefix(s.Text, "!")
 		switch {
@@ -553,9 +559,14 @@ func sdCardAnswers(r Result) bool {
 			if t != "CMD0" {
 				asks++
 			}
+			asked = true
 		case len(t) == 2 && t[0] == 'R' && t[1] >= '1' && t[1] <= '7':
 			answers++
+			if !asked {
+				unasked++
+			}
+			asked = false
 		}
 	}
-	return answers > 0 || asks < 2
+	return unasked < 2 && (answers > 0 || asks < 2)
 }
