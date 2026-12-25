@@ -491,7 +491,7 @@ function decFollowScope() {
   decNewBus(dcfg, s.proto);
   Object.assign(dcfg, s);
   if (d.DecAuto) dcfg.auto = true; // Auto's settings: the threshold tracks the signal, as on the scope
-  if (s.proto === "sent") $("decSentTick").value = 0; // the tick from the SYNC, as the scope decodes it
+  if (s.proto === "sent") $("decSentTick").value = $("decSentNibbles").value = 0; // the tick from the SYNC, as the scope decodes it
   syncDecodeControls();
   updateDecodePanel();
   recompute();

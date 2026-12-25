@@ -17,7 +17,7 @@ import (
 type SENTCfg struct {
 	Inverted   bool    // reverse electrical polarity before finding falling edges
 	TickNs     float64 // tick period override in ns (0 => derive tick from the 56-tick SYNC)
-	Nibbles    int     // nibble pulses per frame after SYNC (status+data+CRC); 0 => 8
+	Nibbles    int     // nibble pulses per frame after SYNC (status+data+CRC); 0 => measured, 8 where nothing tells
 	PausePulse bool    // a variable pause pulse follows the CRC nibble
 	Threshold  float64
 	HaveThr    bool
@@ -64,6 +64,73 @@ func sentClampNib(v int) int {
 	return v
 }
 
+// sentMaxNibbles are the nibbles of the longest frame: status, six of data and
+// the CRC. sentMinNibbles is the shortest: one of data.
+const (
+	sentMaxNibbles = 8
+	sentMinNibbles = 3
+)
+
+// sentPauseFirst reports that pulse k, taken for a SYNC with valid nibbles
+// among the nib pulses after it, is the pause pulse before one: the next pulse
+// is longer than any nibble and has as many valid nibbles after it at least.
+// TRLC-LINKS: REQ-DSO-018
+func sentPauseFirst(period []float64, k, nib, valid int) bool {
+	if k+1 >= len(period) || period[k+1] > 2*period[k] || period[k+1]/period[k]*sentSyncTicks <= sentNibMax*(1+sentTol) {
+		return false
+	}
+	after, tick := 0, period[k+1]/sentSyncTicks
+	for j := k + 2; j <= k+1+nib && j < len(period); j++ {
+		if r := period[j] / tick; r >= sentNibMin*(1-sentTol) && r <= sentNibMax*(1+sentTol) {
+			after++
+		}
+	}
+	return after >= valid
+}
+
+// sentNibbles is how many nibbles a frame of the line has (status, one to six
+// of data, the CRC): the count at which most of the frames' CRCs check, and
+// half of them at least; eight, the usual one, where no count does better.
+// TRLC-LINKS: REQ-DSO-018
+func sentNibbles(period []float64, first int, tick float64, haveTick bool, isSync func(k int, tick float64) bool) int {
+	var good, whole [sentMaxNibbles + 1]int
+	for k := first; k < len(period); {
+		if !isSync(k, tick) {
+			k++
+			continue
+		}
+		if !haveTick {
+			tick = period[k] / sentSyncTicks
+		}
+		k++
+		// the CRC over the data nibbles so far: the status nibble is none
+		crc := 5
+		for n := 1; n <= sentMaxNibbles && k < len(period); n++ {
+			v := int(math.Round(period[k]/tick)) - 12
+			if v < 0 || v > 15 {
+				break
+			}
+			if n >= sentMinNibbles {
+				whole[n]++
+				if sentCRC4Table[crc]&0xf == v {
+					good[n]++
+				}
+			}
+			if n > 1 {
+				crc = sentCRC4Table[crc] ^ v
+			}
+			k++
+		}
+	}
+	best := sentMaxNibbles
+	for n := sentMaxNibbles - 1; n >= sentMinNibbles; n-- {
+		if good[n] > good[best] && 2*good[n] >= whole[n] {
+			best = n
+		}
+	}
+	return best
+}
+
 // SENT decodes a SENT (SAE J2716) signal from one channel's sampled codes.
 // It slices to logic, treats every falling edge as a pulse-period boundary, finds
 // the 56-tick SYNC (or uses cfg.TickNs), then reads each following pulse as a
@@ -74,7 +141,7 @@ func sentClampNib(v int) int {
 func SENT(codes []uint8, colTimeS float64, cfg SENTCfg) Result { //nolint:gocyclo // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
 	nib := cfg.Nibbles
 	if nib <= 0 {
-		nib = 8 // status + 6 data + CRC (the typical fast-channel frame)
+		nib = sentMaxNibbles // status + 6 data + CRC (the typical fast-channel frame)
 	}
 	if nib > 64 { // bound the per-frame inner loop against a hostile config
 		nib = 64
@@ -121,7 +188,7 @@ func SENT(codes []uint8, colTimeS float64, cfg SENTCfg) Result { //nolint:gocycl
 	firstSync := -1
 	if haveTick { //nolint:nestif // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
 		for k := range np {
-			if math.Abs(period[k]/seedTick-sentSyncTicks) <= sentTol*sentSyncTicks {
+			if sync := func(k int) bool { return math.Abs(period[k]/seedTick-sentSyncTicks) <= sentTol*sentSyncTicks }; sync(k) && (k+1 >= np || !sync(k+1)) {
 				firstSync = k
 				break
 			}
@@ -142,6 +209,9 @@ func SENT(codes []uint8, colTimeS float64, cfg SENTCfg) Result { //nolint:gocycl
 				if r >= sentNibMin*(1-sentTol) && r <= sentNibMax*(1+sentTol) {
 					valid++
 				}
+			}
+			if sentPauseFirst(period, k, nib, valid) {
+				continue // the pause pulse before the SYNC
 			}
 			if checked > 0 && float64(valid) >= math.Ceil(0.6*float64(checked)) {
 				firstSync = k
@@ -172,6 +242,14 @@ func SENT(codes []uint8, colTimeS float64, cfg SENTCfg) Result { //nolint:gocycl
 	looksSync := func(P, tick float64) bool {
 		return tick > 0 && math.Abs(P/tick-sentSyncTicks) <= sentTol*sentSyncTicks
 	}
+	// a pause pulse may last as long as a SYNC (12 to 768 ticks): of two in a
+	// row the second is the SYNC, as no nibble is near one
+	isSync := func(k int, tick float64) bool {
+		return looksSync(period[k], tick) && (k+1 >= np || !looksSync(period[k+1], tick))
+	}
+	if cfg.Nibbles <= 0 {
+		nib = sentNibbles(period, firstSync, seedTick, haveTick, isSync)
+	}
 
 	var spans []Span
 	var bytes []int
@@ -185,7 +263,7 @@ func SENT(codes []uint8, colTimeS float64, cfg SENTCfg) Result { //nolint:gocycl
 			break
 		}
 		// Expect a SYNC here; if this pulse isn't one, hunt forward for the next.
-		if !looksSync(period[k], curTick) {
+		if !isSync(k, curTick) {
 			k++
 			continue
 		}
