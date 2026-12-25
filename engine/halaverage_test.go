@@ -107,16 +107,104 @@ func TestASettingStartsTheAverageAgain(t *testing.T) {
 	now := time.Now()
 	frame := func(v uint16) *sample.Frame { return averageFrame(-1, []uint16{v}, []uint16{v}) }
 	for range 3 {
-		a.take(frame(1000), 1, true, false, now)
+		a.take(frame(1000), 1, true, false, false, now)
 	}
 	f := frame(3000)
-	if a.take(f, 2, true, false, now); a.k != 1 || f.Precision(0)[0] != 3000 {
+	if a.take(f, 2, true, false, false, now); a.k != 1 || f.Precision(0)[0] != 3000 {
 		t.Errorf("%d captures of the settings before are in it", a.k-1)
 	}
-	if a.take(frame(1), 2, false, false, now.Add(averageAlone/2)); a.k != 1 {
+	if a.take(frame(1), 2, false, false, false, now.Add(averageAlone/2)); a.k != 1 {
 		t.Error("an untriggered capture joined")
 	}
-	if a.take(frame(1), 2, false, true, now.Add(2*averageAlone)); a.k != 1 || a.trigAt.IsZero() {
+	if a.take(frame(1), 2, false, true, false, now.Add(2*averageAlone)); a.k != 1 || a.trigAt.IsZero() {
 		t.Error("NORMAL averages captures without a trigger")
+	}
+}
+
+// Fewer captures asked for than the average holds: it is right from the next one on.
+// TRLC-LINKS: REQ-DSO-012
+func TestAnAverageOfFewerCaptures(t *testing.T) {
+	a := average{n: 128, on: true}
+	flat := func() *sample.Frame {
+		return averageFrame(-1, []uint16{100 << 8, 100 << 8}, []uint16{50 << 8, 50 << 8})
+	}
+	for range 128 {
+		a.take(flat(), 1, true, false, false, time.Now())
+	}
+	a.n = 16
+	for i := range 40 {
+		f := flat()
+		if a.take(f, 1, true, false, false, time.Now()); f.Precision(0)[0] != 100<<8 || f.Precision(1)[1] != 50<<8 {
+			t.Fatalf("capture %d after the change: %#x, %#x", i, f.Precision(0)[0], f.Precision(1)[1])
+		}
+	}
+}
+
+// An average that began with a capture whose trigger has no place starts again at
+// the first that has one: the others are laid on it.
+// TRLC-LINKS: REQ-DSO-012
+func TestAnAverageIsLaidOnTheFirstTrigger(t *testing.T) {
+	a := average{n: 16, on: true}
+	a.take(averageFrame(-1, make([]uint16, 100), make([]uint16, 100)), 1, true, false, false, time.Now())
+	for i := range 20 {
+		at := 50 + float64(i%7)
+		q := make([]uint16, 100)
+		for j := range q {
+			if q[j] = 50 << 8; float64(j) >= at {
+				q[j] = 200 << 8
+			}
+		}
+		f := averageFrame(at, q, make([]uint16, 100))
+		a.take(f, 1, true, false, false, time.Now())
+		if w := f.Precision(0); f.TriggerAt != 50 || w[49] != 50<<8 || w[50] != 200<<8 {
+			t.Fatalf("capture %d: trigger at %g, %d then %d", i, f.TriggerAt, w[49]>>8, w[50]>>8)
+		}
+	}
+}
+
+// A tool's record of its own rate is no part of the average and does not end it; a
+// channel that was not read ends it when it is.
+// TRLC-LINKS: REQ-DSO-012
+func TestTheAverageAndAToolsRecord(t *testing.T) {
+	a := average{n: 16, on: true}
+	frame := func(sampleS float64, unread bool) *sample.Frame {
+		f := averageFrame(-1, []uint16{200 << 8}, []uint16{200 << 8})
+		f.SampleS, f.Traces[1].Unread = sampleS, unread
+		return f
+	}
+	for i := range 40 {
+		a.take(frame(1e-9, true), 1, true, false, false, time.Now())
+		f := frame(16e-9, true)
+		if a.take(f, 1, true, false, true, time.Now()); a.k != min(i+1, 16) || f.Cond.Filter != "" {
+			t.Fatalf("after %d pictures and as many records it holds %d; the record says %q", i+1, a.k, f.Cond.Filter)
+		}
+	}
+	if a.take(frame(1e-9, false), 1, true, false, false, time.Now()); a.k != 1 {
+		t.Error("a channel that is switched on fades in")
+	}
+}
+
+// Whatever a capture is made with starts the average again; what is only shown
+// otherwise, and a stop, does not.
+// TRLC-LINKS: REQ-DSO-012
+func TestWhatStartsTheAverageAgain(t *testing.T) {
+	for name, set := range map[string]func(*instrument.State){
+		"slope":     func(s *instrument.State) { s.Trigger.Running().Stages[0].Levels.Slope = hal.Falling },
+		"level":     func(s *instrument.State) { s.Trigger.Running().Stages[0].Levels.High += .5 },
+		"source":    func(s *instrument.State) { s.Trigger.Running().Stages[0].Source.Index = 1 },
+		"type":      func(s *instrument.State) { s.Trigger.Type = instrument.TrigPulse },
+		"coupling":  func(s *instrument.State) { s.Channels[0].Coupling = hal.AC },
+		"bandwidth": func(s *instrument.State) { s.Channels[0].BWLimit = 20e6 },
+		"position":  func(s *instrument.State) { s.DelayS += s.TimeDivS / 2 },
+		"averages":  func(s *instrument.State) { s.Averages = 4 },
+	} {
+		inst := instrument.New(averageState(hal.Auto, 8), nil)
+		was := inst.State().CaptureGen
+		if err := inst.Change(func(s *instrument.State) error { set(s); return nil }); err != nil {
+			t.Fatal(name, err)
+		}
+		if inst.State().CaptureGen == was {
+			t.Errorf("%s: the captures before and after are averaged together", name)
+		}
 	}
 }

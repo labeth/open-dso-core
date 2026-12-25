@@ -88,12 +88,12 @@ func decodeParts(f *sample.Frame, p DecodeParams, at Focus) decode.Result {
 			lines = linesOf(f, p, valid)
 		}
 		parts := partsOf(lines, valid, at, marks, most)
-		if was != nil && slices.Equal(parts, was) {
+		if was != nil && slices.Equal(parts, was) && most > 0 {
 			continue // no fewer than before
 		}
 		was = parts
 		res := decodeEach(f, p, parts, (at.I0+at.I1)/2)
-		if packetsIn(res) > maxDecodePackets {
+		if packetsIn(res) > maxDecodePackets && most > 0 {
 			continue
 		}
 		if len(parts) == 1 && parts[0].From == 0 && parts[0].Upto == valid {

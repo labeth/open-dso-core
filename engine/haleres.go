@@ -62,9 +62,7 @@ func (c *HALCycle) condition(f *sample.Frame) {
 	f.Cond.Filter += fmt.Sprintf("; ERES %d-point boxcar", length)
 	f.Cond.Guard += length / 2
 	f.Cond.NoiseGain = math.Sqrt(float64(length))
-	if bw := .443 / (float64(length) * f.SampleS); f.Cond.BandwidthHz == 0 || bw < f.Cond.BandwidthHz {
-		f.Cond.BandwidthHz = bw
-	}
+	f.Cond.BandwidthHz = boxcarBand(f, length)
 }
 
 // heldCond is the stopped record's filtered copy and what filtered it.

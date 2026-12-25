@@ -21,6 +21,9 @@ func AcqName(f *sample.Frame, st *instrument.Stats) string {
 	name := frameAcqName(f)
 	if name == "" {
 		name = setAcqName(st)
+		if name == "Precision" && f != nil && f.Content == sample.PeakPairs {
+			return "" // the picture is an envelope of the plain samples
+		}
 	}
 	if name == "" || f == nil || f.Cond.BandwidthHz <= 0 {
 		return name

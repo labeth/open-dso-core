@@ -47,11 +47,16 @@ const averageAlone = time.Second
 
 // take adds frame f, captured at now with the settings gen, triggered or not (norm:
 // the sweep shows no capture without a trigger), unless it would spoil the average.
+// A tool's record (tool) of another geometry than the average's is left as it is:
+// the average goes on with the pictures between.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-012
-func (a *average) take(f *sample.Frame, gen uint64, triggered, norm bool, now time.Time) {
-	if gen != a.gen {
+func (a *average) take(f *sample.Frame, gen uint64, triggered, norm, tool bool, now time.Time) {
+	if gen != a.gen || a.k > a.n { // k: fewer captures are asked for than the sums hold
 		a.reset()
 		a.gen = gen
+	}
+	if tool && a.k > 0 && geometryKey(f) != a.key {
+		return
 	}
 	switch {
 	case triggered:
@@ -82,7 +87,7 @@ func geometryKey(f *sample.Frame) string {
 	fmt.Fprintf(&b, "%d|%g|%g|%d", f.Content, f.SampleS, f.Snapshot.TdivS, len(f.Traces))
 	for i := range f.Traces {
 		t := &f.Traces[i]
-		fmt.Fprintf(&b, "|%d:%g:%g:%g:%v", t.Ch, t.Scale.PerCode, t.Scale.OffsetV, t.Scale.Zero, t.Absent())
+		fmt.Fprintf(&b, "|%d:%g:%g:%g:%v:%v", t.Ch, t.Scale.PerCode, t.Scale.OffsetV, t.Scale.Zero, t.Absent(), t.Unread)
 	}
 	return b.String()
 }
@@ -146,7 +151,7 @@ func (a *average) add(f *sample.Frame) {
 	}
 	key := geometryKey(f)
 	whole, frac := a.shift(f)
-	if d := n - held; key != a.key || d < -averageSlack || d > averageSlack || max(whole, -whole) > max(averageSlack, n/8) {
+	if d := n - held; key != a.key || d < -averageSlack || d > averageSlack || max(whole, -whole) > max(averageSlack, n/8) || a.anchor < 0 && f.TriggerAt >= 0 {
 		a.k, a.key, a.anchor, held = 0, key, f.TriggerAt, n
 		whole, frac = 0, 0
 		if len(a.sum) != len(f.Traces) {

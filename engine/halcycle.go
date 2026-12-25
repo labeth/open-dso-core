@@ -477,7 +477,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	v := Verdict{Qualified: st.Triggered && !forced && placed, Complete: true, UserForced: user}
 	if c.avg.on && !f.Store.Held() && !user { // a lease's long record on a scope with little memory, and FORCE's capture, are shown as they are
 		sortPairs(f)
-		c.avg.take(f, c.cur.CaptureGen, v.Qualified, c.cur.Single || cp.Norm, c.times.read)
+		c.avg.take(f, c.cur.CaptureGen, v.Qualified, c.cur.Single || cp.Norm, c.turns.live && c.turns.in, c.times.read)
 		v.Complete = c.avg.k >= c.avg.n
 	}
 	if v.Qualified && c.gate != nil {
@@ -1004,11 +1004,17 @@ func (c *HALCycle) sayPeak() {
 
 // sayThinned says it, once each time the average or the enhanced resolution is
 // switched on, when the board takes a coarser record for it than the timebase's
-// own.
+// own, and of the precision, when the live picture is an envelope (liveEnvelope).
 // TRLC-LINKS: REQ-DSO-012, REQ-DSO-295, REQ-DSO-1001
 func (c *HALCycle) sayThinned(s instrument.State, req hal.Request) {
 	name := ""
 	switch {
+	case c.mem.store != nil && s.Mode == hal.HighRes && s.Precision && s.Running && c.plan.WinSamples*len(req.Channels) > slotMin:
+		if c.thinned != "precision" {
+			c.thinned = "precision"
+			c.inst.Refused(hal.Refuse("precision of the running picture", "the screen's samples do not fit the memory: it is drawn of their extremes; a faster time/div or a lower rate has the filter"))
+		}
+		return
 	case c.mem.store == nil || req.ScreenSamples == 0:
 	case c.avg.on:
 		name = "average"

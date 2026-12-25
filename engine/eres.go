@@ -49,9 +49,17 @@ func Eres(f *sample.Frame, length int, bufs ...[]uint16) {
 	}
 	f.Cond.Filter += fmt.Sprintf("; ERES %d-point boxcar", length)
 	f.Cond.Guard += length / 2
-	bw := .443 / (float64(length) * f.SampleS)
 	f.Cond.NoiseGain = math.Sqrt(float64(length))
-	if f.Cond.BandwidthHz == 0 || bw < f.Cond.BandwidthHz {
-		f.Cond.BandwidthHz = bw
+	f.Cond.BandwidthHz = boxcarBand(f, length)
+}
+
+// boxcarBand is the bandwidth left of frame f behind a boxcar of length points,
+// one filter after the other.
+// TRLC-LINKS: REQ-DSO-012
+func boxcarBand(f *sample.Frame, length int) float64 {
+	bw := .443 / (float64(length) * f.SampleS)
+	if was := f.Cond.BandwidthHz; was > 0 {
+		bw = 1 / math.Hypot(1/bw, 1/was)
 	}
+	return bw
 }
