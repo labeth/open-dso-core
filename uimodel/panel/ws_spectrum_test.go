@@ -459,3 +459,40 @@ func TestFFTWindowRow(t *testing.T) {
 		t.Errorf("window 99 restored as %s", got)
 	}
 }
+
+// The Bode pane names the points 3 dB under the peak on each side it has one,
+// and the phase between two points the short way round.
+// TRLC-LINKS: REQ-DSO-216
+func TestBodeBandAndPhase(t *testing.T) {
+	sweep := func(gains ...float64) (pts []engine.BodePoint) {
+		for i, g := range gains {
+			pts = append(pts, engine.BodePoint{FreqHz: math.Pow(10, float64(i+1)), GainDB: g})
+		}
+		return pts
+	}
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f3", "f3", "f3")
+	for name, x := range map[string]struct {
+		pts  []engine.BodePoint
+		want string
+	}{
+		"low-pass":  {sweep(0, -1, -10, -20), "-3dB high 1 kHz"},
+		"high-pass": {sweep(-20, -10, -1, 0), "-3dB low 100 Hz"},
+		"band-pass": {sweep(-20, -1, 0, -10), "-3dB low 10 Hz high 10 kHz"},
+		"flat":      {sweep(0, -1, 0, -2), "-3dB ---"},
+	} {
+		r.eng.pts = x.pts
+		v := c.View().Spec
+		if got := v.Readout[len(v.Readout)-1].Text; strings.ReplaceAll(got, " ", "") != strings.ReplaceAll(x.want, " ", "") {
+			t.Errorf("%s: %q, want %q", name, got, x.want)
+		}
+	}
+	r.eng.pts = []engine.BodePoint{{FreqHz: 100, PhaseDeg: 179}, {FreqHz: 200, PhaseDeg: -179}}
+	c.mu.Lock()
+	c.ui.bodeRef, c.ui.bodeIdx = 0, 1
+	c.mu.Unlock()
+	if v := c.View().Spec; !strings.HasSuffix(v.Marker, " 2°") {
+		t.Errorf("from 179° to -179°: %q", v.Marker)
+	}
+}

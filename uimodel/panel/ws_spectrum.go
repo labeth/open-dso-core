@@ -633,18 +633,7 @@ func bodeSweep(s *sv, p *wsview.SpecPane, pts []engine.BodePoint) {
 			Level: levelText(q.GainDB, "dB"), Rel: phaseText(q.PhaseDeg), Sel: i0+r == mi,
 		})
 	}
-	pk, f3 := 0, -1
-	for i := range pts {
-		if pts[i].GainDB > pts[pk].GainDB {
-			pk = i
-		}
-	}
-	for i := 1; i < len(pts); i++ {
-		if pts[i].GainDB < pts[0].GainDB-3 {
-			f3 = i
-			break
-		}
-	}
+	pk, lower, upper := bodeBand(pts)
 	p.Readout = append(p.Readout,
 		wsview.Span{Text: fmt.Sprintf("start %.1fdB", uimodel.ZeroAt(pts[0].GainDB, 1)), Col: wsview.Text},
 		wsview.Span{Text: fmt.Sprintf("peak %.1fdB %s", uimodel.ZeroAt(pts[pk].GainDB, 1), si(pts[pk].FreqHz, "Hz")), Col: wsview.Text})
@@ -657,13 +646,41 @@ func bodeSweep(s *sv, p *wsview.SpecPane, pts []engine.BodePoint) {
 	line := qty(m.FreqHz, "Hz", 3) + "  " + levelText(m.GainDB, "dB") + "  " + phaseText(m.PhaseDeg)
 	if p.BodeRef >= 0 {
 		r := pts[p.BodeRef]
-		d := sgnQty(m.FreqHz-r.FreqHz, "Hz", 3) + "  " + levelText(m.GainDB-r.GainDB, "dB") + "  " + phaseText(m.PhaseDeg-r.PhaseDeg)
+		d := sgnQty(m.FreqHz-r.FreqHz, "Hz", 3) + "  " + levelText(m.GainDB-r.GainDB, "dB") + "  " + phaseText(wrapDeg(m.PhaseDeg-r.PhaseDeg))
 		line = "Δ " + d
 	}
 	p.Marker = line
 	p.HasMark, p.MarkHz = true, m.FreqHz
 	p.MarkText = qty(m.FreqHz, "Hz", 3)
 }
+
+// bodeBand is the peak of a sweep and the first points beside it, below and
+// above in frequency, that lie more than 3 dB under it; -1 for a side the sweep
+// does not reach. The points stand in the order of frequency.
+// TRLC-LINKS: REQ-DSO-216
+func bodeBand(pts []engine.BodePoint) (peak, lower, upper int) {
+	for i := range pts {
+		if pts[i].GainDB > pts[peak].GainDB {
+			peak = i
+		}
+	}
+	lower, upper = peak, peak
+	under := func(i int) bool { return pts[i].GainDB < pts[peak].GainDB-3 }
+	for lower >= 0 && !under(lower) {
+		lower--
+	}
+	for upper < len(pts) && !under(upper) {
+		upper++
+	}
+	if upper == len(pts) {
+		upper = -1
+	}
+	return peak, lower, upper
+}
+
+// wrapDeg is a difference of two phases the short way round: -180 to 180.
+// TRLC-LINKS: REQ-DSO-216
+func wrapDeg(d float64) float64 { return math.Remainder(d, 360) }
 
 // nextSpecView is SPECTRUM again: FFT, spectrogram, Bode, SOUND, FFT.
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-273
