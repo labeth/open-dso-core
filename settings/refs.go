@@ -131,8 +131,8 @@ type RefsSource interface {
 }
 
 // WatchRefs stores the references whenever they change (checked every
-// poll), until stop; a write that fails is logged and retried at the next
-// change. Nothing is written for references never touched since start.
+// poll), until stop, and once more then; a write that fails is logged and
+// tried again at the next poll. Nothing is written for references never touched since start.
 // TRLC-LINKS: REQ-DSO-138
 func WatchRefs(kv hal.KV, src RefsSource, poll time.Duration, stop <-chan struct{}, logf func(string, ...any)) {
 	if logf == nil {
@@ -141,10 +141,10 @@ func WatchRefs(kv hal.KV, src RefsSource, poll time.Duration, stop <-chan struct
 	last := src.RefsGen()
 	t := time.NewTicker(poll)
 	defer t.Stop()
-	for {
+	for stopped := false; !stopped; {
 		select {
 		case <-stop:
-			return
+			stopped = true // one stored since the last poll is kept as well
 		case <-t.C:
 		}
 		if g := src.RefsGen(); g != last {
