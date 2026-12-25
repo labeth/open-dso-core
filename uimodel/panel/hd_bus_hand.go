@@ -28,7 +28,7 @@ func (h *HD) packet(num int) {
 	if ok && !same {
 		c.ana.list.Select(num - 1)
 	}
-	total := len(rows)
+	total, part := len(rows), c.ana.partly() != ""
 	c.amu.Unlock()
 	if !ok {
 		h.refuse("The list is not whole yet", "Wait for a full record")
@@ -37,7 +37,7 @@ func (h *HD) packet(num int) {
 	h.u.Near = hdNear{On: true, Step: h.u.Near.Step}
 	switch {
 	case same && (num == 1 || num == total):
-		h.say(HDChange, join("Packet ", itoa(num)), choose(num == 1, "is the first", "is the last"))
+		h.say(HDChange, join("Packet ", itoa(num)), join(choose(num == 1, "is the first", "is the last"), choose(part, " decoded: move the view", "")))
 	default:
 		h.say(HDChange, join("Packet ", itoa(num), " of ", itoa(total)), "")
 	}
@@ -241,9 +241,10 @@ func (h *HD) nextLike() {
 			}
 		}
 	}
+	part := a.partly() != ""
 	c.amu.Unlock()
 	if hit < 0 {
-		h.refuse("No other packet like this", choose(bad == "", "in this record", bad))
+		h.refuse("No other packet like this", choose(bad != "", bad, choose(part, "in the part decoded", "in this record")))
 		return
 	}
 	h.packet(hit + 1)

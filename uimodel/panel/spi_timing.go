@@ -128,6 +128,10 @@ func (c *Controller) setDecFine(on bool) error {
 	return nil
 }
 
+// spiEyeEdges is the most edges of a line the eye is measured on: a record of
+// more would take several times its own memory, and these are plenty.
+const spiEyeEdges = 1 << 15
+
 // noteSPIEye measures the data's eye on a full-rate SPI record (the
 // converters' own 2 ns samples) and keeps it for the delay row; with the
 // delay on Auto, a middle moved by more than a quarter nanosecond re-sends
@@ -138,7 +142,15 @@ func (c *Controller) noteSPIEye(s *sv, f *sample.Frame) {
 		return
 	}
 	valid := framecalc.Valid(f)
-	eye, ok := decode.MeasureSPIEye(framecalc.Channel(f, s.decChA, valid), framecalc.Channel(f, s.decChB, valid), f.SampleS,
+	clk, data := framecalc.Channel(f, s.decChA, valid), framecalc.Channel(f, s.decChB, valid)
+	mid := valid / 2
+	if t := int(f.TriggerAt); t > 0 && t < valid {
+		mid = t
+	}
+	i, j := decode.Around(clk, mid, mid, spiEyeEdges)
+	clk, data = clk[i:j], data[i:j]
+	i, j = decode.Around(data, mid-i, mid-i, spiEyeEdges)
+	eye, ok := decode.MeasureSPIEye(clk[i:j], data[i:j], f.SampleS,
 		decode.SPICfg{CPOL: s.decCPOL, CPHA: s.decCPHA, MSB: !s.decLSB, DataLag: decode.SPIDataLag(s.decChA, f.SampleS)})
 	if !ok {
 		return

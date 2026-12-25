@@ -123,11 +123,9 @@ func I2C(scl, sda []uint8, _ float64, cfg I2CCfg) Result { //nolint:gocyclo // a
 	if risings < 2 {
 		return Result{Proto: protoI2C, Error: "no SCL clock edges"}
 	}
-	clEdges := make([]edge, 0, len(CL.edges))
-	for _, e := range CL.edges {
-		if e.i < n {
-			clEdges = append(clEdges, e)
-		}
+	clEdges := CL.edges
+	for len(clEdges) > 0 && clEdges[len(clEdges)-1].i >= n {
+		clEdges = clEdges[:len(clEdges)-1]
 	}
 	colsPerClock := minEdgeGap(clEdges, func(d int) bool { return d > 0 })
 	if colsPerClock < 3 {
@@ -262,11 +260,9 @@ func SPI(clk, data []uint8, colTimeS float64, cfg SPICfg) Result { //nolint:gocy
 		return Result{Proto: protoSPI, Error: "DATA " + DA.reason}
 	}
 	n := min(DA.n, CK.n)
-	eIn := make([]edge, 0, len(CK.edges))
-	for _, e := range CK.edges {
-		if e.i < n {
-			eIn = append(eIn, e)
-		}
+	eIn := CK.edges
+	for len(eIn) > 0 && eIn[len(eIn)-1].i >= n {
+		eIn = eIn[:len(eIn)-1]
 	}
 	if len(eIn) < 2 {
 		return Result{Proto: protoSPI, Error: "no CLK edges"}

@@ -343,7 +343,7 @@ func drawDecode(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, po
 	if !(posFrac >= 0 && posFrac <= 1) { // same normalization as drawTrace/drawZoneMask:
 		posFrac = 0.5 // an invalid fraction must not shift the strip off the trace
 	}
-	res := decodeFrame(f, hud)
+	res := decodeWindow(f, hud, xc-float64(win)*posFrac, win)
 	name := protoNames[hud.DecProto%len(protoNames)]
 	// Decode lane: a dark band that sits ABOVE the bottom Vpp/freq readout row
 	// (drawn later by drawHUD at H-9), so the two never overwrite each other.
@@ -712,6 +712,15 @@ func fillEnclosingSpans(sp []decode.Span, out []bool) {
 // TRLC-LINKS: REQ-DSO-018
 func decodeFrame(f *sample.Frame, hud HUD) decode.Result {
 	return framecalc.Decode(f, decodeParams(hud))
+}
+
+// decodeWindow is decodeFrame for the win samples from left on the screen: of a
+// record too long for one decode it has these.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-021
+func decodeWindow(f *sample.Frame, hud HUD, left float64, win int) decode.Result {
+	n := framecalc.Valid(f)
+	at := framecalc.Focus{I0: min(max(int(left), 0), n), I1: min(max(int(left)+win, 0), n)}
+	return framecalc.DecodeAt(f, decodeParams(hud), at)
 }
 
 // decodeParams are the HUD's decode settings: the panel's (framecalc.Params),

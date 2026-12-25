@@ -107,7 +107,8 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	keep, was := !other && c.keepsBus(a, s, f), a.res
-	a.res, a.recTdivS = framecalc.Decode(f, decodeParamsOf(s)), f.Snapshot.TdivS
+	a.busFor = c.busFocus(a, s, keyOf(f))
+	a.res, a.recTdivS = framecalc.DecodeAt(f, decodeParamsOf(s), a.busFor), f.Snapshot.TdivS
 	c.busRawFrames(a, s, f)
 	if keep && !a.res.OK {
 		a.res = was
@@ -152,6 +153,51 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 	if touch && len(a.live) == 0 {
 		a.oldBus(before, s)
 	}
+}
+
+// busFocus is what a decode of the record on screen (k) has to hold when it
+// cannot take all of it: the window, the cursors, and on a stopped scope the
+// packet selected (c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) busFocus(a *anaState, s *sv, k frameKey) framecalc.Focus {
+	left, n := windowOf(a.g, s)
+	win := float64(n)
+	if c.hd.Load() != nil { // the touch layout has a window of its own
+		from, to := math.Float64frombits(c.hdWindow[0].Load()), math.Float64frombits(c.hdWindow[1].Load())
+		if to > from {
+			left, win = from*float64(a.g.valid), (to-from)*float64(a.g.valid)
+		}
+	}
+	at := framecalc.Focus{I0: clampInt(int(left), 0, a.g.valid), I1: clampInt(int(left+win), 0, a.g.valid)}
+	if s.curOn {
+		at.Marks[0], at.Marks[1] = max(0, int(left+s.curX[0]*win)), max(0, int(left+s.curX[1]*win))
+	}
+	if rows := a.list.Rows(); !s.st.Running && a.busKey == k && len(rows) > 0 {
+		at.Marks[2] = rows[a.list.Selected()].I0
+	}
+	return at
+}
+
+// partly says which stretch of the record the packets are of, "" all of it
+// (c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) partly() string {
+	parts := a.res.Parts
+	if len(parts) == 0 {
+		return ""
+	}
+	mid := (a.busFor.I0 + a.busFor.I1) / 2
+	main, trig := parts[0], false
+	for _, p := range parts {
+		if mid >= p.From && mid < p.Upto {
+			main = p
+		}
+	}
+	if t := int(a.busG.edgeX); a.busG.edgeX >= 0 {
+		trig = t < main.From || t >= main.Upto
+	}
+	return join(si(float64(main.Upto-main.From)*a.busG.sampleS, "s"), " around the view", choose(trig, " and the trigger", ""),
+		"; the record is ", si(float64(a.busG.valid)*a.busG.sampleS, "s"))
 }
 
 // listShrunk is how much shorter than the listed record a capture is that
@@ -501,12 +547,13 @@ func (c *Controller) busNextMatch(dir, steps int) {
 		}
 		return
 	}
+	part := c.ana.partly() != ""
 	c.amu.Unlock()
 	where := "below"
 	if dir < 0 {
 		where = "above"
 	}
-	c.toast("No more packets with "+matchWords(toks)+" "+where, 1500*time.Millisecond)
+	c.toast("No more packets with "+matchWords(toks)+" "+where+choose(part, " in the part decoded: move the view for more", ""), 1500*time.Millisecond)
 }
 
 // busToTrigger is Position leaving BUS's next match: the packet list back

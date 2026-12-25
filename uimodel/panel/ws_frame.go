@@ -44,10 +44,11 @@ type anaState struct {
 	at        time.Time // when it was analysed
 
 	// BUS
-	res       decode.Result // the frame's decode
-	busKey    frameKey      // the frame res is of: the one analysed last, or one before it (keepsBus)
-	busAt     time.Time     // when that was
-	busG      geom          // the record the places in res and live are of
+	res       decode.Result   // the frame's decode
+	busKey    frameKey        // the frame res is of: the one analysed last, or one before it (keepsBus)
+	busAt     time.Time       // when that was
+	busG      geom            // the record the places in res and live are of
+	busFor    framecalc.Focus // the view res was decoded for
 	resOK     bool
 	live      []Packet // this frame's packets (complete and cut)
 	list      PacketList
@@ -272,7 +273,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	c.placeMidLevel(f)
 	k, need := keyOf(f), c.need()
 	c.amu.Lock()
-	if k != (frameKey{}) && k == c.ana.key && need == c.ana.need {
+	if k != (frameKey{}) && k == c.ana.key && need == c.ana.need && (need.ws != wsview.Bus || len(c.ana.res.Parts) == 0) {
 		c.amu.Unlock()
 		c.trigFreqOwed(f)
 		return
@@ -283,8 +284,9 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	var finish bool
 	c.amu.Lock()
 	a := &c.ana
-	if k != (frameKey{}) && k == a.key && need == a.need {
+	if k != (frameKey{}) && k == a.key && need == a.need && (need.ws != wsview.Bus || framecalc.Covers(a.res, a.g.valid, a.busFor, c.busFocus(a, s, k))) {
 		c.amu.Unlock() // another render path (a screenshot) analysed it meanwhile
+		c.trigFreqOwed(f)
 		return
 	}
 	a.key, a.need, a.at = k, need, s.now

@@ -199,6 +199,7 @@ var decodeCache struct {
 // decodeEntry is one cached decode.
 type decodeEntry struct {
 	key decodeKey
+	at  Focus // what it was decoded for
 	res decode.Result
 	ok  bool
 }
@@ -268,9 +269,17 @@ func captured(f *sample.Frame) (int, int) {
 // with p, reusing the last result for the
 // same frame content and settings: a deep record's decode takes most of a
 // second on the ARM, and the strip, the packet list and the eye all need it.
-// A zero Seq and Content (a hand-built frame) is never cached.
+// A zero Seq and Content (a hand-built frame) is never cached. Of a record
+// with more than a decode takes it is the part decoded last, or the one about
+// the trigger (DecodeAt).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-func Decode(f *sample.Frame, p DecodeParams) decode.Result {
+func Decode(f *sample.Frame, p DecodeParams) decode.Result { return DecodeAt(f, p, Focus{}) }
+
+// DecodeAt is Decode for a view of the record: one with more edges or packets
+// than a decode takes is decoded where at says, and about it as far as they
+// go (decode.Result.Parts).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func DecodeAt(f *sample.Frame, p DecodeParams, at Focus) decode.Result {
 	if f == nil || len(codes8(f, first(f))) == 0 || p.Proto == ProtoOff || p.Proto == ProtoAuto {
 		return decode.Result{}
 	}
@@ -283,26 +292,47 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 		key.seq, key.ident = true, f.Seq
 	}
 	cacheable := key.id || key.seq
-	from, to := captured(f)
-	if to == from {
-		return decode.Result{} // a roll view with nothing captured yet
-	}
-	ch := func(c int) []uint8 { return Channel(f, c, valid)[from:to] }
 	decodeCache.Lock()
 	defer decodeCache.Unlock()
+	slot := decodeCache.next
 	if cacheable {
 		for i := range decodeCache.e {
-			if c := &decodeCache.e[i]; c.ok && c.key == key {
+			c := &decodeCache.e[i]
+			if !c.ok || c.key != key {
+				continue
+			}
+			if c.serves(at) {
 				return c.res
 			}
+			slot = i // one part of a record is held at a time
 		}
 	}
+	res := decodeParts(f, p, at)
+	if f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !EnvelopeResolves(res) {
+		res = decode.Result{Proto: res.Proto, Error: decode.Names[res.Proto] + unresolvedNote}
+	}
+	if cacheable {
+		decodeCache.e[slot] = decodeEntry{key: key, at: at, res: res, ok: true}
+		if slot == decodeCache.next {
+			decodeCache.next = (decodeCache.next + 1) % len(decodeCache.e)
+		}
+	}
+	return res
+}
+
+// decodeSamples decodes f's samples [from,upto) with p; the result's places
+// are the record's.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func decodeSamples(f *sample.Frame, p DecodeParams, from, upto int) decode.Result {
+	valid := Valid(f)
+	ch := func(c int) []uint8 { return Channel(f, c, valid)[from:upto] }
 	var res decode.Result
 	switch p.Proto {
 	case ProtoUART:
 		cfg := decode.UARTCfg{Baud: p.Baud, Format: p.Format, Parity: p.Parity, Inverted: p.Inverted}
 		if f.Match != nil && f.TriggerAt >= 0 && f.SampleS > 0 { // the hardware matcher's character fixes the framing
-			cfg.Anchor, cfg.HasAnchor = f.TriggerAt+f.Match.EndS/f.SampleS-float64(from), true
+			at := f.TriggerAt + f.Match.EndS/f.SampleS
+			cfg.Anchor, cfg.HasAnchor = at-float64(from), at >= float64(from) && at <= float64(upto)
 		}
 		res = decode.UART(ch(p.ChA), f.SampleS, cfg)
 	case ProtoI2C:
@@ -332,15 +362,7 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 	default:
 		res = decodeMore(p, ch, f.SampleS)
 	}
-	res = spansFrom(decode.CutEdges(res, to-from), from)
-	if f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !EnvelopeResolves(res) {
-		res = decode.Result{Proto: res.Proto, Error: decode.Names[res.Proto] + unresolvedNote}
-	}
-	if cacheable {
-		decodeCache.e[decodeCache.next] = decodeEntry{key: key, res: res, ok: true}
-		decodeCache.next = (decodeCache.next + 1) % len(decodeCache.e)
-	}
-	return res
+	return spansFrom(decode.CutEdges(res, upto-from), from)
 }
 
 // spansFrom is res of a record's samples from at on, its spans in the record's

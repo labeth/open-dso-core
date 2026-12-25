@@ -84,6 +84,9 @@ func (s *hdScreen) fill(h *HD, v *touchui.View) {
 		}
 	}
 	s.at, s.window, s.zoomed, s.selected, s.act = v.Trigger.At, v.Window, v.Zoomed, v.Selected, v.Notice.Act
+	for i, x := range v.Window {
+		h.c.hdWindow[i].Store(math.Float64bits(x))
+	}
 	s.notice, s.edge = v.Notice.ID != "", h.draw.cache.snap
 	for ch := range v.Channels {
 		c := &v.Channels[ch]

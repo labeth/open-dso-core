@@ -78,7 +78,16 @@ func (l *PacketList) Replace(ps []Packet) (changed bool) {
 	if len(keys) == 0 && len(l.rows) == 0 || len(keys) > 0 && samePackets(l.rows, l.keys, ps) {
 		return false
 	}
+	at, had := Packet{}, l.hasSel && l.sel < len(l.rows)
+	if had {
+		at = l.rows[l.sel]
+	}
 	l.set(ps, keys, distinct)
+	if had { // another part of the same record: the packet itself, not one like it
+		if i := slices.IndexFunc(l.rows, func(p Packet) bool { return p.I0 == at.I0 && p.I1 == at.I1 }); i >= 0 && l.keys[i] == l.selKey {
+			l.sel = i
+		}
+	}
 	return true
 }
 

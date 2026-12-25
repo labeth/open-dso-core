@@ -665,7 +665,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	toks := matchTokens(s)
 	hits := a.matchHits(rows, toks)
 	marks, marksGen := a.packetMarks(live, liveSel, toks)
-	g, reads, clip := a.g, a.busReads, a.busClip
+	g, reads, clip, part := a.g, a.busReads, a.busClip, a.partly()
 	c.amu.Unlock()
 	if !dec {
 		busOffPane(s, p)
@@ -789,7 +789,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	if len(rows) > 0 && sel >= 0 {
 		start = packetStart(rowStart(rows, live, sel, partial), g)
 	}
-	c.busWords(s, p, busSaid{rows: rows, sel: sel, partial: partial, proto: res.Proto, start: start, reads: reads, clip: clip})
+	c.busWords(s, p, busSaid{rows: rows, sel: sel, partial: partial, proto: res.Proto, start: start, reads: reads, clip: clip, part: part})
 	p.Up, p.Dn = top > 0, top+8 < nLines
 	// the strip: the selected packet boxed (found by its message), matches ticked
 	p.Marks, p.MarksGen = marks, marksGen
@@ -920,6 +920,7 @@ type busSaid struct {
 	partial      bool // the rows are cut by the record's edges
 	proto, start string
 	clip         string // the lines that are clipped ("CH1"), "" none
+	part         string // the stretch of the record they are of, "" all of it
 	reads        string // the records its pictures are read from, "" the live view
 }
 
@@ -935,6 +936,9 @@ func (c *Controller) busWords(s *sv, p *wsview.BusPane, b busSaid) {
 	}
 	if len(b.rows) > 0 && plain && p.Error == "" { // the bus is named in the facts
 		p.Caption = packetCount(b.rows)
+		if b.part != "" {
+			p.Caption = join(p.Caption, ", ", b.part)
+		}
 		if b.clip != "" {
 			p.Caption, p.CapCol = join(p.Caption, ", ", b.clip, " clipped"), wsview.Warn
 		}
