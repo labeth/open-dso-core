@@ -32,10 +32,17 @@ var frameStore = sync.Pool{New: func() any { return new(wire.Frame) }}
 // appendFrame builds and appends one frame to dst.
 // TRLC-LINKS: REQ-DSO-163
 func appendFrame(dst []byte, fr Frames, q FrameQuery) []byte {
+	return appendEdited(dst, fr, q, func(*wire.Frame) {})
+}
+
+// appendEdited is appendFrame, the frame passed through edit before it is encoded.
+// TRLC-LINKS: REQ-DSO-163
+func appendEdited(dst []byte, fr Frames, q FrameQuery, edit func(*wire.Frame)) []byte {
 	f, _ := frameStore.Get().(*wire.Frame)
 	defer frameStore.Put(f)
 	f.Reset()
 	fr.Frame(q, f)
+	edit(f)
 	origLen := len(dst)
 	buf, err := wire.AppendFrame(dst, f)
 	if err != nil { // a scope's inconsistent frame: served as no news, never as misread words

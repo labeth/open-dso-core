@@ -886,11 +886,11 @@ const (
 	paceStep    = time.Millisecond
 	govEvery    = 250 * time.Millisecond
 	// pagePictures is how many pictures the display puts up for each frame a
-	// page gets on a busy core, and slowestPage the least a page gets. A page's
-	// frame costs an SDS1000CML+'s core 9 ms in Scope and 13 in Bus, half of it
-	// the kernel's network: at 17 a second the panel lost a sixth of its
-	// pictures in one and a fifth in the other.
-	pagePictures = 5
+	// page gets on a busy core, and slowestPage the least a page gets. Asked for
+	// one by one, a page's frames cost an SDS1000CML+'s core 9 ms each in Scope
+	// and 13 in Bus: at one for every second picture the panel lost a sixth of
+	// its pictures in one and a fifth in the other.
+	pagePictures = 3
 	slowestPage  = time.Second / 8
 )
 

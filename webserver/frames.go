@@ -29,6 +29,7 @@ var frameWireBufs = sync.Pool{New: func() any { return new([]byte) }}
 var (
 	hdrOctetStream = []string{"application/octet-stream"}
 	hdrNoStore     = []string{"no-store"}
+	hdrFrames      = []string{"application/x-dso-frames"} // several, each after its length
 )
 
 // frameParams holds the query parameters parsed once per /api/frame.bin request.
@@ -39,6 +40,7 @@ type frameParams struct {
 	since  uint64
 	cols   int
 	waitms int
+	stream time.Duration // how long one reply may bring frame after frame; 0: it brings one
 	end    bool
 	full   bool
 	raw    bool
@@ -46,7 +48,7 @@ type frameParams struct {
 }
 
 // frameKeys are the query's keys.
-var frameKeys = [...]string{"since", "cols", "full", "waitms", "epoch", "view", "raw", "lease", "end"}
+var frameKeys = [...]string{"since", "cols", "full", "waitms", "epoch", "view", "raw", "lease", "end", "stream"}
 
 // parseFrameParams reads the /api/frame.bin query in one pass, by net/url's
 // rules (the first of a repeated key counts, a pair with a bad escape or a
@@ -97,6 +99,10 @@ func parseFrameParams(rawQuery string) frameParams {
 			}
 		case "raw":
 			p.raw = v == "1"
+		case "stream":
+			if n, err := strconv.Atoi(v); err == nil {
+				p.stream = min(max(time.Duration(n)*time.Millisecond, 0), streamMost)
+			}
 		}
 	}
 	p.cols = min(max(p.cols, 64), 4096)
@@ -215,6 +221,10 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 		defer s.pace.charge(s.clock)()
 	}
 	p.short = lends
+	if p.stream > 0 && !p.raw && p.waitms > 0 {
+		s.serveFrames(w, r, fr, p)
+		return
+	}
 	bp, _ := frameWireBufs.Get().(*[]byte)
 	// Serialize under the quiet READ-lock so this CPU burst pauses during the
 	// scope's load-sensitive windows (an arm-settle and drain it would

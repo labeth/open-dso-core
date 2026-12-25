@@ -64,13 +64,17 @@ function probe() {
     if (P.on && live(u) && at) { P.gap.push(performance.now() - at); at = 0; }
     const p = realFetch.apply(this, arguments);
     if (!live(u) && !spec(u)) return p;
+    if (live(u)) return p; // timed frame by frame (readFrames)
     return p.then((r) => {
       const ab = r.arrayBuffer.bind(r);
       // TRLC-LINKS: REQ-DSO-180
-      r.arrayBuffer = async () => { const b = await ab(), now = performance.now(); if (live(u)) at = now; else P.specAt = now; return b; };
+      r.arrayBuffer = async () => { const b = await ab(); P.specAt = performance.now(); return b; };
       return r;
     });
   };
+  const read = readFrames;
+  // TRLC-LINKS: REQ-DSO-180
+  readFrames = (r, got) => read(r, (b) => { at = performance.now(); got(b); });
   const apply = applyFrame, draw = redraw;
   // TRLC-LINKS: REQ-DSO-180
   applyFrame = function (f) { if (P.on && !P.reply && view.mode !== "FFT") { P.reply = at || performance.now(); } P.frames += P.on ? 1 : 0; return apply.apply(this, arguments); };

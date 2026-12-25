@@ -618,6 +618,13 @@ document.addEventListener("visibilitychange", pollWake);
 
 let viewLeased = false; // the last poll asked for a view window
 
+// viewZoomed: the page shows a stretch of a running live envelope.
+// TRLC-LINKS: REQ-DSO-202
+function viewZoomed() {
+  const f = frame;
+  return userZoomed && view.mode === "YT" && !!f && !!f.peak_detect && f.win_frac > 0 && !!f.c1 && f.c1.length > 1 && !!st && st.running;
+}
+
 // viewParam is the poll's view-window lease: zoomed into a running live
 // envelope (whose buckets spread over the whole screen) in Y-T, the scope
 // reads the shown stretch again at full detail (view=a,b,cols: screen widths
@@ -627,7 +634,7 @@ let viewLeased = false; // the last poll asked for a view window
 // TRLC-LINKS: REQ-DSO-202
 function viewParam() {
   const f = frame, w = view.win, n = f && f.c1 ? f.c1.length : 0;
-  if (userZoomed && view.mode === "YT" && f && f.peak_detect && f.win_frac > 0 && n > 1 && st && st.running) {
+  if (viewZoomed()) {
     // value indices: the page draws value i at i/(n-1); edge_frac and
     // win_frac are fractions of n
     const anchor = f.edge_frac >= 0 ? f.edge_frac * n : n / 2, screen = f.win_frac * n;
@@ -641,6 +648,40 @@ function viewParam() {
   return "&view=off";
 }
 
+// readFrames hands each frame of a reply to got: the one of a plain reply, or
+// each of a stream's (stream=ms), which come after their length (u32, then four
+// zeros). It leaves a stream the page can no longer use: frozen, hidden, or
+// zoomed in, whose stretch is leased by a request of its own (viewParam).
+// TRLC-LINKS: REQ-DSO-023
+async function readFrames(r, got) {
+  if (!r.body || !(r.headers.get("Content-Type") || "").includes("x-dso-frames")) { got(await r.arrayBuffer()); return; }
+  const rd = r.body.getReader();
+  let held = new Uint8Array(0);
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    if (held.length) { const all = new Uint8Array(held.length + value.length); all.set(held); all.set(value, held.length); held = all; } else held = value;
+    for (;;) {
+      if (held.length < 8) break;
+      const n = new DataView(held.buffer, held.byteOffset, 4).getUint32(0, true);
+      if (held.length < 8 + n) break;
+      got(held.slice(8, 8 + n).buffer);
+      held = held.subarray(8 + n);
+      if (frozen || document.hidden || viewZoomed()) { rd.cancel().catch(() => {}); return; }
+    }
+  }
+  if (held.length) throw new Error("a frame cut short");
+}
+
+// keepMeas gives frame f the measurements of was, the reply's frame before it,
+// where the scope left them out as the same (one meas_seq, one edge_read).
+// TRLC-LINKS: REQ-DSO-023
+function keepMeas(f, was) {
+  if (!was || f.unchanged || !f.meas_seq || f.meas_seq !== was.meas_seq || f.edge_read !== was.edge_read) return f;
+  for (const t of f.traces) if (!t.meas && was["m" + (t.ch + 1)]) f["m" + (t.ch + 1)] = was["m" + (t.ch + 1)];
+  return f;
+}
+
 // TRLC-LINKS: REQ-DSO-023
 async function pollFrameBin() {
   if (superseded) return; // another browser took control; wait for a manual refresh
@@ -648,17 +689,26 @@ async function pollFrameBin() {
   if (frozen || document.hidden) { pollIdleT = setTimeout(pollFrameBin, 90); return; } // idle tick; hidden tabs stop hitting the device
   const asked = performance.now();
   try {
-    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + viewParam(), within(FRAME_WAIT_MS));
+    const zoom = viewParam();
+    // a zoom's stretch is leased by each request: one frame a reply; else the
+    // reply brings the frames of a second (readFrames)
+    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + (zoom || "&stream=1000"), within(FRAME_WAIT_MS));
     if (r.status === 409) { showSuperseded(); return; } // a newer browser claimed the device — stop loading it
     if (!r.ok) throw new Error("http " + r.status);
-    const f = decodeFrameReply(await r.arrayBuffer());
-    if (f === null) throw new Error("bad frame"); // never render a reply that failed validation
-    binFailures = 0;
-    // Re-check frozen AFTER the await: the request parks server-side for up
-    // to 1 s, and a freeze/capture-review click mid-flight must not have its
-    // snapshot clobbered by the late reply. lastSeq stays put, so unfreezing
-    // immediately long-polls the newest frame.
-    if (!f.unchanged && !frozen) applyFrame(f);
+    let f = null;
+    // TRLC-LINKS: REQ-DSO-023
+    await readFrames(r, (buf) => {
+      const got = decodeFrameReply(buf);
+      if (got === null) throw new Error("bad frame"); // never render a reply that failed validation
+      f = keepMeas(got, f);
+      binFailures = 0;
+      // Re-check frozen AFTER the await: the request parks server-side for up
+      // to 1 s, and a freeze/capture-review click mid-flight must not have its
+      // snapshot clobbered by the late reply. lastSeq stays put, so unfreezing
+      // immediately long-polls the newest frame.
+      if (!f.unchanged && !frozen) applyFrame(f);
+    });
+    if (!f) throw new Error("no frame");
     // In FFT and spectrogram mode, keep a fresh spectrum frame for the source
     // (the display frame is the live envelope's extremes). Throttled;
     // fire-and-forget so it never paces the display loop.

@@ -270,8 +270,10 @@ const navWin = () => view.mode === "FFT" ? view.fwin : view.win; // which window
 // ---- frame transport: /api/frame.bin long-poll (the ONE transport) ----
 // The server PARKS the request (waitms) until a new frame publishes, then
 // replies with a small JSON header + the stored code words, which binframe.js
-// views in place — decode is ~0, and there's no client-side poll gap (request-when-ready is the
-// pacing). Any failure (bad reply, OTA app restart) retries with jittered
+// views in place — decode is ~0, and goes on with the frames of the next second
+// in the same reply (stream=ms, readFrames), at the pace the scope sets: a
+// request a frame costs a one-core scope a third of the frame. A zoomed page
+// asks for one frame at a time. Any failure (bad reply, OTA app restart) retries with jittered
 // backoff — the endpoint comes back at full speed; there is no second transport.
 let binFailures = 0;
 

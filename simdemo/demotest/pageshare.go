@@ -32,14 +32,15 @@ type load struct {
 
 // The loads of an SDS1000CML+ at 50 us/div, fitted to its measured rates: with
 // no page open 43.5 pictures a second in Scope and 40.2 in Bus; with a page
-// that got 17 and 15.5 frames a second, 36.7 and 31.8. A page's frame is dear:
-// a third of its cost is its encoding and sending in this program, the rest
-// the requests' handling, the page's other reads and the kernel's network. In
-// Bus 2 ms more a frame went into records read and decoded for no picture,
-// which the display's hold on the engine now prevents.
+// that got 17 and 15.5 frames a second, 36.7 and 31.8. That page asked for each
+// frame, which came to 9 and 13 ms of the core. 2 ms of the 13 were records read
+// and decoded for no picture, which the display's hold on the engine now
+// prevents; a third of the rest was the request (measured on a PC), which a
+// streamed reply saves. The costs here are what is then left: not yet measured
+// on the scope.
 var loads = []load{
-	{"scope", 9 * time.Millisecond, 14 * time.Millisecond, 9 * time.Millisecond},
-	{"bus", 11 * time.Millisecond, 14 * time.Millisecond, 11 * time.Millisecond},
+	{"scope", 9 * time.Millisecond, 14 * time.Millisecond, 6 * time.Millisecond},
+	{"bus", 11 * time.Millisecond, 14 * time.Millisecond, 8 * time.Millisecond},
 }
 
 const (
@@ -150,7 +151,7 @@ func (r slowReadout) Read(ctx context.Context, req hal.ReadRequest, dst []*sampl
 // PageShare runs a scope's application, the options of o over a simulated board
 // of cfg, in virtual time on one core under each of loads, and counts the
 // pictures its display puts up at 50 us/div with no page open and with one: the
-// page takes a tenth of them at most, and sees 7 frames a second or more. A
+// page takes a tenth of them at most, and sees 11 frames a second or more. A
 // tool the user starts on it, which collects raw frames, takes a fifth with it,
 // and gets 5 a second or more.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-163
@@ -227,7 +228,7 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options, l load) {
 	pageCtx, closePage := context.WithCancel(t.Context())
 	closed := make(chan error, 2)
 	go func() {
-		closed <- watch(pageCtx, web, "full=1", &frames, 0, func() { core.work(l.reply) })
+		closed <- watch(pageCtx, web, "full=1&stream=1000", &frames, 0, func() { core.work(l.reply) })
 	}()
 	beside, read, page, _ := measure()
 	go func() { // as super-resolution asks (srLoop)
@@ -249,21 +250,27 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options, l load) {
 	if beside < 0.9*alone || tooled < 0.8*alone {
 		t.Errorf("a page takes the display from %.1f to %.1f pictures/s, and to %.1f while it collects", alone, beside, tooled)
 	}
-	if page < 7 || raw < 5 || picture < 4 {
-		t.Errorf("the page sees %.1f frames/s, want 7 or more; %.1f while it collects %.1f raw, want 4 and 5", page, picture, raw)
+	if page < 11 || raw < 5 || picture < 4 {
+		t.Errorf("the page sees %.1f frames/s, want 11 or more; %.1f while it collects %.1f raw, want 4 and 5", page, picture, raw)
 	}
 }
 
-// costly is a reply whose sending costs the core.
+// costly is a reply of one or more frames whose sending costs the core, a
+// frame a write.
 type costly struct {
 	*httptest.ResponseRecorder
-	send func()
+	send   func()
+	frames *atomic.Int64 // those that bring news
 }
 
 // Write sends b.
 // TRLC-LINKS: REQ-DSO-163
 func (c costly) Write(b []byte) (int, error) {
 	c.send()
+	if !strings.Contains(string(b), `"unchanged":true`) {
+		c.frames.Add(1)
+	}
+	c.Body.Reset() // the last frame is what is asked on from
 	return c.ResponseRecorder.Write(b)
 }
 
@@ -274,13 +281,10 @@ func watch(ctx context.Context, web http.Handler, query string, frames *atomic.I
 	since := "0"
 	for ctx.Err() == nil {
 		rec := httptest.NewRecorder()
-		web.ServeHTTP(costly{rec, send}, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/frame.bin?"+query+"&waitms=1000&since="+since, nil))
+		web.ServeHTTP(costly{rec, send, frames}, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/frame.bin?"+query+"&waitms=1000&since="+since, nil))
 		seq, err := frameSeq(rec.Body.String())
 		if err != nil {
 			return err
-		}
-		if seq != since {
-			frames.Add(1)
 		}
 		since = seq
 		time.Sleep(rest)

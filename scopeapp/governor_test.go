@@ -47,7 +47,7 @@ func TestDisplayGovPace(t *testing.T) {
 	}
 }
 
-// On a busy core a page gets a frame for every fifth picture, 8 a second at
+// On a busy core a page gets a frame for every third picture, 8 a second at
 // least; a core with time to spare, or no pictures to draw, gives it 25.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-163
 func TestDisplayGovPage(t *testing.T) {
@@ -57,8 +57,8 @@ func TestDisplayGovPage(t *testing.T) {
 		drawing   bool
 		want      time.Duration
 	}{
-		{50, 0.99, true, 100 * time.Millisecond},
-		{40, 0.99, true, slowestPage},
+		{50, 0.99, true, 60 * time.Millisecond},
+		{30, 0.99, true, 100 * time.Millisecond},
 		{8, 0.99, true, slowestPage},
 		{0, 0.99, true, slowestPage},
 		{8, 0.50, true, webserver.FramePace},
