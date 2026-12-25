@@ -225,7 +225,7 @@
 :root[data-skin="contrast"], :root[data-skin="contrast-cvd"] {
   --accent: #00ffd0;
   --accent-ink: #000000;
-  --axis: #6c8092;
+  --axis: #3f5162;
   --axis-c1: #fff27a;
   --axis-c2: #ffb0f2;
   --badge-ink: #000000;
@@ -239,7 +239,7 @@
   --card: #000000;
   --card-fg: #dbe5ee;
   --card-grid: #53677a;
-  --centre: #6c8092;
+  --centre: #3f5162;
   --ctrl: #1a1a1a;
   --cursor: #ffffff;
   --cursor-badge: #ffffff;
@@ -264,11 +264,11 @@
   --edge2: #a9bccd;
   --err: #ffa39a;
   --fft-cursor: #00ffd0;
-  --fft-grid: #53677a;
+  --fft-grid: #304254;
   --fft-mark-bg: #004a3e;
   --fg: #ffffff;
   --focus: #00ffd0;
-  --grid: #53677a;
+  --grid: #304254;
   --grid-minor: #788c9e;
   --head: #141414;
   --info-bg: #002b3d;
@@ -663,7 +663,7 @@
 :root[data-skin="flint-contrast"], :root[data-skin="flint-contrast-cvd"] {
   --accent: #b8d4ff;
   --accent-ink: #000000;
-  --axis: #7c7a75;
+  --axis: #514f4a;
   --axis-c1: #f3e856;
   --axis-c2: #f396e0;
   --badge-ink: #000000;
@@ -677,7 +677,7 @@
   --card: #000000;
   --card-fg: #e2ded8;
   --card-grid: #5a5854;
-  --centre: #83807c;
+  --centre: #524f4b;
   --ctrl: #212021;
   --cursor: #ffffff;
   --cursor-badge: #ffffff;
@@ -702,11 +702,11 @@
   --edge2: #bdb9b3;
   --err: #ff9a9a;
   --fft-cursor: #b8d4ff;
-  --fft-grid: #5a5854;
+  --fft-grid: #42403d;
   --fft-mark-bg: #26345c;
   --fg: #ffffff;
   --focus: #b8d4ff;
-  --grid: #5a5854;
+  --grid: #42403d;
   --grid-minor: #807e79;
   --head: #101010;
   --info-bg: #212021;
@@ -1101,7 +1101,7 @@
 :root[data-skin="birch-contrast"], :root[data-skin="birch-contrast-cvd"] {
   --accent: #fff4dc;
   --accent-ink: #000000;
-  --axis: #80786b;
+  --axis: #564e42;
   --axis-c1: #f6e853;
   --axis-c2: #f696dd;
   --badge-ink: #000000;
@@ -1115,7 +1115,7 @@
   --card: #000000;
   --card-fg: #e8dfcf;
   --card-grid: #5e564a;
-  --centre: #877f72;
+  --centre: #554e42;
   --ctrl: #2a241c;
   --cursor: #fffaf0;
   --cursor-badge: #fffaf0;
@@ -1140,11 +1140,11 @@
   --edge2: #c9bda8;
   --err: #ffa090;
   --fft-cursor: #fff4dc;
-  --fft-grid: #5e564a;
+  --fft-grid: #474034;
   --fft-mark-bg: #4a3a22;
   --fg: #fffaf0;
   --focus: #fff4dc;
-  --grid: #5e564a;
+  --grid: #474034;
   --grid-minor: #857c6f;
   --head: #000000;
   --info-bg: #2a241c;
@@ -1539,7 +1539,7 @@
 :root[data-skin="copper-contrast"], :root[data-skin="copper-contrast-cvd"] {
   --accent: #ff9a4d;
   --accent-ink: #000000;
-  --axis: #787c84;
+  --axis: #4c4f57;
   --axis-c1: #f3ea5d;
   --axis-c2: #f398e7;
   --badge-ink: #000000;
@@ -1553,7 +1553,7 @@
   --card: #000000;
   --card-fg: #e0e3e8;
   --card-grid: #565a62;
-  --centre: #7f838a;
+  --centre: #4b4f55;
   --ctrl: #26282d;
   --cursor: #ffffff;
   --cursor-badge: #ffffff;
@@ -1578,11 +1578,11 @@
   --edge2: #b9bdc6;
   --err: #ffa0a0;
   --fft-cursor: #ff9a4d;
-  --fft-grid: #565a62;
+  --fft-grid: #3d4148;
   --fft-mark-bg: #391c00;
   --fg: #ffffff;
   --focus: #ff9a4d;
-  --grid: #565a62;
+  --grid: #3d4148;
   --grid-minor: #7d8088;
   --head: #080808;
   --info-bg: #26282d;
@@ -1977,7 +1977,7 @@
 :root[data-skin="fjord-contrast"], :root[data-skin="fjord-contrast-cvd"] {
   --accent: #b8f0f5;
   --accent-ink: #000000;
-  --axis: #718090;
+  --axis: #435160;
   --axis-c1: #f2ec61;
   --axis-c2: #f29aeb;
   --badge-ink: #000000;
@@ -1991,7 +1991,7 @@
   --card: #02060a;
   --card-fg: #dfe8f2;
   --card-grid: #4c5e70;
-  --centre: #788797;
+  --centre: #435160;
   --ctrl: #1a2834;
   --cursor: #ffffff;
   --cursor-badge: #ffffff;
@@ -2016,11 +2016,11 @@
   --edge2: #a9bccf;
   --err: #ffb0b0;
   --fft-cursor: #b8f0f5;
-  --fft-grid: #4c5e70;
+  --fft-grid: #314253;
   --fft-mark-bg: #1f4660;
   --fg: #ffffff;
   --focus: #b8f0f5;
-  --grid: #4c5e70;
+  --grid: #314253;
   --grid-minor: #758594;
   --head: #0a1218;
   --info-bg: #1a2834;
