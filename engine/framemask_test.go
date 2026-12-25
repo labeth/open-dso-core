@@ -274,3 +274,43 @@ func TestTheMaskGoesWithTheTrigger(t *testing.T) {
 		}
 	}
 }
+
+// A failure keeps the screen it is on and a margin, not the whole capture,
+// however deep; the ring lets go of the failures it drops.
+// TRLC-LINKS: REQ-DSO-014
+func TestAMaskFailureKeepsItsScreen(t *testing.T) {
+	const n, w = 400000, 1000
+	x := NewFrameMask()
+	lo, hi := make([]uint8, w), make([]uint8, w)
+	for i := range lo {
+		lo[i], hi[i] = 100, 140
+	}
+	x.SetMask(&Mask{Lo: lo, Hi: hi, WinCols: w, TdivS: 1e-7, SampleS: 1e-9})
+	x.SetMaskMode(MaskTest)
+	const at = n/2 + 100
+	for range 3 * MaskRingCap {
+		f := maskFrame(n, 0, 120, 200, at)
+		f.WinPoints = w
+		if fail, _ := x.Test(f, .5, false, MaskBasis{}); !fail {
+			t.Fatalf("the spike passed: %+v", x.Counts())
+		}
+	}
+	fails := x.MaskFails()
+	if len(fails) != MaskRingCap || cap(x.ring) > 2*MaskRingCap {
+		t.Fatalf("%d failures kept in room for %d", len(fails), cap(x.ring))
+	}
+	for i, m := range fails {
+		if m.Seq != uint64(2*MaskRingCap+i+1) {
+			t.Errorf("failure %d is capture %d", i, m.Seq)
+		}
+		if len(m.C1) != 2*w || m.Valid != 2*w || m.First+m.FailSample != at || m.C1[m.FailSample] != 200 || float64(m.First)+m.EdgeX != n/2 {
+			t.Fatalf("kept %d samples (valid %d) from %d on, the failure at %d, the trigger at %v", len(m.C1), m.Valid, m.First, m.FailSample, m.EdgeX)
+		}
+	}
+	for _, c := range [][4]int{{0, 300000, 300000, 299999}, {0, 300000, 300000, 0}, {-50, 100, 60, 10}, {1000, 200000, 400000, 150000}} {
+		from, to := failStretch(c[0], c[1], c[2], c[3])
+		if from < 0 || to > c[2] || to-from > maskFailMost || c[3] < from || c[3] >= to {
+			t.Errorf("%v: keeps [%d, %d)", c, from, to)
+		}
+	}
+}

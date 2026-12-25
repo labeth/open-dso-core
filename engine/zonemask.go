@@ -71,6 +71,9 @@ type MaskFail struct {
 	FailCol    int   // first violating display column
 	FailCode   int   // the violating sample value
 	FailSample int   // raw sample index of the violation
+	// First is the captured frame's sample C1[0] is: the ring keeps a stretch
+	// of it, and EdgeX and FailSample count from there.
+	First int
 }
 
 // ZoneMaskState is the zone and mask tests' configuration and failure ring

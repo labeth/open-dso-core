@@ -296,8 +296,8 @@ func (h *hdFill) failedAt(k *engine.Mask) [2]float64 {
 	}
 	last := &fails[len(fails)-1]
 	m, codes := h.maskMap(k), h.f.Codes8(k.Ch)
-	at := last.FailSample
-	if !m.ok || at < 0 || at >= len(codes) || math.Abs(last.EdgeX-h.g.edgeX) > 1e-6 || int(codes[at]) != last.FailCode {
+	at := last.First + last.FailSample
+	if !m.ok || at < 0 || at >= len(codes) || math.Abs(float64(last.First)+last.EdgeX-h.g.edgeX) > 1e-6 || int(codes[at]) != last.FailCode {
 		return b.failedAt // another record is on the screen
 	}
 	end, gap := at, max(h.g.winCols/200, 2) // noise takes a sample back in between
