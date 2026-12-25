@@ -391,6 +391,7 @@ func TestNoBuildOnAScopeThatEnded(t *testing.T) {
 		sig[i] = uint8(60 + 130*(i/64%2))
 	}
 	rig := func(t *testing.T) *Controller {
+		t.Helper()
 		_, base, fe := newC(t)
 		c := newCtl(&fpgaFakeEng{fakeEng: base, requests: make(chan superres.StackRequest, 1)}, fe, testTdivs, 500e-6, t.Logf)
 		c.SetFrameSource(func(fn func(*sample.Frame)) {
@@ -406,8 +407,11 @@ func TestNoBuildOnAScopeThatEnded(t *testing.T) {
 	}{
 		{"a mask", (*Controller).maskBuildStart, func(c *Controller) bool { return c.maskBuilding }},
 		{"a stack", func(c *Controller) { c.srKick() }, func(c *Controller) bool { return c.srActive || c.srSeeding || c.srSeederOn }},
-		{"a stack's seed", func(c *Controller) { c.looping.Store(true); c.srKick(); c.looping.Store(false) },
-			func(c *Controller) bool { return c.srActive || c.srSeeding || c.srSeederOn }},
+		{"a stack's seed", func(c *Controller) {
+			c.looping.Store(true)
+			c.srKick()
+			c.looping.Store(false)
+		}, func(c *Controller) bool { return c.srActive || c.srSeeding || c.srSeederOn }},
 		{"the FPGA's stack", (*Controller).srFPGARun, func(c *Controller) bool { return c.srActive || c.srFPGABusy || c.srFPGACancel != nil }},
 	} {
 		t.Run(x.name, func(t *testing.T) {
