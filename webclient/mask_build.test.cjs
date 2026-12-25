@@ -165,6 +165,11 @@ async function droppedTransfer() {
  const c={view:{mode:'YT',win:{a:0,b:1}},frame:{cols:8,col_span_s:8,edge_frac:.5,tdiv_s:1,win_frac:.5,win_cols:4},st:{},CW:14,
  // TRLC-LINKS: REQ-DSO-014
  zm:{zones:[],mask:{lo:[60,70,80,90],hi:[160,170,180,190],win:4,posFrac:.5,geometry:{tdiv_s:1,sample_s:1}}},yFor:v=>v,
+ // a channel not inverted, on a step that is no zoom (app_draw.js; zone_zoom.test.cjs has the others)
+ // TRLC-LINKS: REQ-DSO-014
+ chanCode:(n,code)=>code,
+ // TRLC-LINKS: REQ-DSO-014
+ chanZoom:()=>1,
  // the page's colours (app_skin.js, app_views.js)
  // TRLC-LINKS: REQ-DSO-323
  ink:(t,night)=>night||'#000000',
