@@ -197,7 +197,11 @@ func (w *tokenWriter) tell(s instrument.Stats, beats uint64, failing time.Durati
 	if w.h.notice == nil {
 		return
 	}
-	stands := w.p.last != 0 && beats == w.p.last && now.Sub(w.p.at) >= standsAfter && s.Busy == ""
+	most := standsAfter
+	if s.Busy != "" && s.Busy != "reading" {
+		most = worksAfter
+	}
+	stands := w.p.last != 0 && beats == w.p.last && now.Sub(w.p.at) >= most
 	wedged := w.h.wedged != nil && w.h.wedged()
 	say, fault := "", false
 	switch {

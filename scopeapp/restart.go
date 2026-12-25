@@ -23,12 +23,14 @@ const (
 )
 
 // The times of a capture that does not come. The notice comes after
-// noticeAfter of failures, or a stand of the loop for standsAfter that is no
-// long read (which has its own indicator). After failMost of failures the
+// noticeAfter of failures, or a stand of the loop for standsAfter; its long work
+// but a read, which beats with every piece, has worksAfter and its own
+// indicator till then. After failMost of failures the
 // scope is not healthy: only a new process brings the board up again.
 const (
 	noticeAfter = 1500 * time.Millisecond
 	standsAfter = 2 * time.Second
+	worksAfter  = 4 * time.Second
 	failMost    = 5 * time.Second
 )
 
