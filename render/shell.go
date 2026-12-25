@@ -414,7 +414,7 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 	acquiring := hud.Running && f != nil && f.Snapshot.TdivS > 0 && hud.TdivS > 0 &&
 		math.Abs(f.Snapshot.TdivS-hud.TdivS) > 1e-9*hud.TdivS
 	said := false // the notice is in the frame: no box
-	pf := f       // the record the plot draws: none of this timebase yet while acquiring
+	pf := f       // the record drawn and read: none of this timebase yet while acquiring
 	if acquiring {
 		pf = nil
 	}
@@ -435,10 +435,10 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 		drawShellFocus(sf, pf, hud, g)
 	default:
 		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring, &over)
-		drawPaneStrip(sf, f, hud, g)
-		said = drawShellSub(sf, f, hud, g, &over)
+		drawPaneStrip(sf, pf, hud, g)
+		said = drawShellSub(sf, pf, hud, g, &over)
 		cursorLines(sf, hud, g, &over)
-		drawStrip(sf, stFoot, foot, func(sf Canvas) { drawShellFoot(sf, f, hud, g, true) })
+		drawStrip(sf, stFoot, foot, func(sf Canvas) { drawShellFoot(sf, pf, hud, g, true) })
 		if ui.Keys != nil {
 			drawKeysStrip(sf, ui.Keys, g)
 		} else {

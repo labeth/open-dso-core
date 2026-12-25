@@ -10,6 +10,7 @@ import (
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // A channel switched on over a record it is not in has no trace, no reading
@@ -137,6 +138,29 @@ func TestAReferenceTurnsOverWithItsChannel(t *testing.T) {
 				t.Errorf("inverted %v, zoom %d, moved 1 V: the reference at code %g, the trace at %g", inv, zoom, got, want)
 			}
 		}
+	}
+}
+
+// While no record of the time/div set has come, nothing round the plot reads the
+// old one: the picture is that of a scope without a record.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-304
+func TestNoReadingsOfTheOldTimebase(t *testing.T) {
+	f := flatFrame(168, 88)
+	f.Depth = 123456
+	for i := range f.Traces[0].Codes8 {
+		f.Traces[0].Codes8[i] = uint8(100 + 60*(i/128%2))
+	}
+	hud := defaultHUD()
+	hud.UI.WS, hud.ShowMeas = wsview.Scope, true
+	hud.TdivS = 100e-3
+	draw := func(f *sample.Frame) []byte {
+		sf := NewImage565(m800)
+		Render(sf, f, hud)
+		foot := H - shFootH
+		return slices.Concat(pixRows(sf, shHeadH, shHeadH+shSubH-1), pixRows(sf, foot, H))
+	}
+	if !bytes.Equal(draw(f), draw(nil)) {
+		t.Error("the sub-bar or the foot reads the record of the old time/div")
 	}
 }
 
