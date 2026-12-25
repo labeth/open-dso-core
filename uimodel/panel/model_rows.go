@@ -652,12 +652,8 @@ func timeRows() []*row {
 	tdiv.setN = func(c *Controller, v float64) error { return c.setTdivIdx(nearestLadder(c.tdivs, v)) }
 	tdiv.def = func(c *Controller) error { return tdiv.setN(c, 500e-6) }
 	pos := numRow("time.trig_pos", "Trigger pos", "%", func(s *sv) float64 {
-		f := s.st.TrigPosFrac
-		if !(f > 0 && f <= 1) {
-			f = 0.5
-		}
-		return math.Round(f * 100)
-	}, constLim(2, 100), constStep(1), func(c *Controller, v float64) error { return c.setTrigPos(v / 100) }, fmtPct)
+		return math.Round(finiteOr(s.st.TrigPosFrac) * 100)
+	}, constLim(0, 100), constStep(1), func(c *Controller, v float64) error { return c.setTrigPos(v / 100) }, fmtPct)
 	pos.help = "Where the trigger sits across the screen (50 % = centre)."
 	pos.knob = "The Position knob in every workspace; its push = centre, always."
 	pos.presets = func(*sv) []preset {
@@ -773,6 +769,7 @@ func acqRows() []*row {
 		},
 		def: func(c *Controller) error { c.eng.SetEresLen(1); return nil },
 	}
+	avg.early, eres.early = true, true // picking one sets its mode
 	depth := &row{
 		id: "acq.depth", label: "Memory depth", kind: wsview.Enum,
 		help: "Decimated record depth: frame rate against detail.",
@@ -960,7 +957,7 @@ func superResRows() []*row {
 		help: "Start the stack over (FPGA modes: run a session).",
 		acts: func(s *sv) []act {
 			if s.srStopMode >= srStopFPGA {
-				return []act{{id: "run", t: "Run FPGA", run: func(c *Controller) error { c.srFPGARun(); return nil }}}
+				return []act{{id: "run", t: "Run FPGA", run: (*Controller).srFPGARun}}
 			}
 			return []act{{id: "restart", t: "Restart stack", dim: !s.srActive, run: func(c *Controller) error { c.srReqReset(); return nil }}}
 		},

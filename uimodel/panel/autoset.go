@@ -110,6 +110,7 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 		c.endedAuto(stop, entry)
 		return
 	}
+	c.offAsBefore(entry)
 	if g.spectrum {
 		c.spectrumAuto(stop, &res)
 	}
@@ -127,7 +128,8 @@ type autoEntry struct {
 	tdiv          float64
 	vdiv          [maxChans]float64 // at the BNC
 	off           [maxChans]float64
-	trig          int // the TRIG sheet's type: Serial for an armed serial trigger
+	trig          int  // instrument.TrigType
+	serial        bool // a serial trigger is armed in its place
 	src           int
 	rising        bool
 	level         instrument.TrigLevelSaved
@@ -168,9 +170,7 @@ func (c *Controller) autoEntryNow() autoEntry {
 		tdiv: st.TdivSet(), trig: st.TrigType, src: st.TrigSource, rising: st.TrigRising, level: c.lv.SaveTrigLevelIn(st),
 		norm: st.Norm, running: st.Running,
 	}
-	if st.SerialMode != 0 {
-		e.trig = trigSerial
-	}
+	e.serial = st.SerialMode != 0
 	if c.fe != nil {
 		for ch := range c.nch {
 			e.vdiv[ch], e.off[ch] = c.fe.VdivV(ch), c.fe.OffsetReqV(ch)
@@ -262,8 +262,8 @@ func (c *Controller) restoreAuto(e autoEntry, watch bool) {
 	c.eng.SetTrigSource(e.src)
 	c.eng.SetTrigSlope(e.rising)
 	c.lv.RestoreTrigLevel(e.level)
-	if st := c.eng.Snapshot(); e.trig != st.TrigType || (e.trig == trigSerial) != (st.SerialMode != 0) {
-		c.setTrigTypeIndex(st, e.trig)
+	if st := c.eng.Snapshot(); e.trig != st.TrigType || e.serial != (st.SerialMode != 0) {
+		c.setTrigTypeIndex(st, choose(e.serial, trigSerial, halTypeBase+e.trig))
 	}
 	for id := range c.setAll(e.rows) {
 		c.logf("panel: AUTO: %s is not back as before", id)
@@ -273,6 +273,26 @@ func (c *Controller) restoreAuto(e autoEntry, watch bool) {
 	c.mu.Lock()
 	c.norm, c.running = e.norm, e.running
 	c.mu.Unlock()
+}
+
+// offAsBefore gives the channels that are off their V/div and offset of before
+// AUTO, whose sweep took them all to one scale: nothing of them is shown to have
+// been framed. The trigger's channel and the bus's lines keep what AUTO read
+// them at.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) offAsBefore(e autoEntry) {
+	if c.fe == nil {
+		return
+	}
+	s := c.snap()
+	defer s.release()
+	for ch := range c.nch {
+		if s.chDisp[ch] || ch == s.chOf(s.st.TrigSource) || s.decProto != framecalc.ProtoOff && (ch == s.decChA || framecalc.TwoLine(s.decProto) && ch == s.decChB) {
+			continue
+		}
+		c.setVdivV(ch, e.vdiv[ch])
+		c.lv.SetOffset(ch, e.off[ch])
+	}
 }
 
 // autoGoal is what AUTO frames the signal for in a workspace: the cycles of
@@ -329,7 +349,7 @@ func (c *Controller) measureCursors() {
 	}
 	r := m[src]
 	pos := s.st.TrigPosFrac
-	if !(pos > 0 && pos <= 1) {
+	if !(pos >= 0 && pos <= 1) {
 		pos = 0.5
 	}
 	screen := 10 * s.st.TdivS
@@ -1054,7 +1074,7 @@ func (c *Controller) autoDisplayTimebase(stop chan struct{}, src int, f float64,
 	if !ok {
 		return false
 	}
-	for ch := 0; ch < 2 && moved; ch++ {
+	for ch := 0; ch < c.nch && moved; ch++ {
 		if has(m[ch]) && c.nudgeCentre(ch, swing[ch], g) && !c.waitFrame(stop) {
 			return false
 		}

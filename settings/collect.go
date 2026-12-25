@@ -50,6 +50,9 @@ type Extension interface {
 // Panel is the UI model's slice of the setup (*panel.Controller).
 // ApplySettingsView keeps the domains its tabs keep. It may be nil.
 type Panel interface {
+	// LentAcq is the acquisition mode and averages count the user set, while
+	// a master of averaged captures has lent its own to the scope (ok).
+	LentAcq() (mode, avg int, ok bool)
 	SettingsView() ViewState
 	ApplySettingsView(v ViewState)
 }
@@ -103,6 +106,13 @@ func Collect(eng Engine, fe Analog, pc Panel, ext Extension) Settings {
 			Norm:       st.Norm,
 			HoldoffS:   st.HoldoffS,
 			PosFrac:    st.TrigPosFrac,
+			PosSet:     finite(st.TrigPosFrac),
+		}
+		// an armed or spent single shot is no setting: the mode it replaced is
+		if r, ok := eng.(interface{ SingleReplaced() (hal.Sweep, bool) }); ok {
+			if sweep, set := r.SingleReplaced(); set {
+				s.Trigger.Norm = sweep == hal.NormalSweep
+			}
 		}
 		if ext != nil {
 			ext.CollectTrigger(&s.Trigger)
@@ -126,6 +136,9 @@ func Collect(eng Engine, fe Analog, pc Panel, ext Extension) Settings {
 		collectChannels(&s, fe)
 	}
 	if pc != nil {
+		if mode, avg, ok := pc.LentAcq(); ok {
+			s.Acq.Mode, s.Acq.AvgCount = mode, avg
+		}
 		v := pc.SettingsView()
 		s.ViewMode = v.ViewMode
 		s.Decode = v.Decode
@@ -216,7 +229,7 @@ func applyEngine(s Settings, eng Engine, ext Extension, logf func(string, ...any
 	if ext != nil {
 		ext.ApplyTrigger(s.Trigger)
 	}
-	if p := s.Trigger.PosFrac; finite(p) && p > 0 && p <= 1 {
+	if p := s.Trigger.PosFrac; s.Trigger.PosSet && finite(p) {
 		eng.SetTrigPosFrac(p)
 	}
 	eng.SetMemDepth(s.Acq.MemDepth) // 0: the scope chooses; clamps to the backend's range
@@ -240,10 +253,10 @@ func applyEngine(s Settings, eng Engine, ext Extension, logf func(string, ...any
 }
 
 // applyQualifiers restores the pulse, slope and video trigger qualifiers.
-// A file without the qualifier block has PulseLvl 0.
+// A file without the qualifier block has none of them.
 // TRLC-LINKS: REQ-DSO-072
 func applyQualifiers(q instrument.TrigQual, eng Engine) {
-	if q.PulseLvl <= 0 {
+	if q == (instrument.TrigQual{}) {
 		return
 	}
 	if finite(q.PulseLvl) && finite(q.PulseMinNs) && finite(q.PulseMaxNs) && q.PulseMinNs >= 0 && q.PulseMaxNs >= 0 {

@@ -43,7 +43,10 @@ func trigTypeIndex(st *instrument.Stats) int {
 	if st.SerialMode != 0 {
 		return trigSerial
 	}
-	return st.TrigType & 3
+	if st.TrigType > int(instrument.TrigVideo) {
+		return halTypeBase + st.TrigType
+	}
+	return st.TrigType
 }
 
 // halTypeBase numbers the Type row's options on a scope whose instrument
@@ -104,7 +107,7 @@ func trigTypeRow(s *sv) int {
 
 // setTrigTypeIndex sets the Type, arming the serial trigger on Serial (the
 // caller has checked the bus: armSerial) and disarming it on the hardware
-// types.
+// types. A type past the panel's own four is halTypeBase + the type.
 // TRLC-LINKS: REQ-DSO-013
 func (c *Controller) setTrigTypeIndex(st instrument.Stats, next int) {
 	se := c.serialTrig()
@@ -124,6 +127,9 @@ func (c *Controller) setTrigTypeIndex(st instrument.Stats, next int) {
 	}
 	if st.SerialMode != 0 && se != nil {
 		se.SetSerialMode(engine.SerialOff)
+	}
+	if next >= halTypeBase {
+		next -= halTypeBase
 	}
 	c.eng.SetTrigType(next)
 }

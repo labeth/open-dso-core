@@ -47,7 +47,8 @@ type Trigger struct {
 	Type     int     `json:"type"`               // 0=edge 1=pulse 2=slope 3=video
 	Norm     bool    `json:"norm"`               // trigger mode: true=NORM false=AUTO
 	HoldoffS float64 `json:"holdoff_s"`          // 0 = off
-	PosFrac  float64 `json:"pos_frac,omitempty"` // trigger position on screen; 0 = not saved
+	PosFrac  float64 `json:"pos_frac,omitempty"` // trigger position on screen, 0 its left edge
+	PosSet   bool    `json:"pos_set,omitempty"`  // PosFrac is saved
 }
 
 // Acq is the persisted acquisition mode.

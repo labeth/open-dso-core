@@ -129,19 +129,18 @@ func (c *Controller) setHoldoff(v float64) error {
 	return nil
 }
 
-// force triggers once now.
+// force triggers once now, or returns why the scope cannot.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) force() error {
 	f, ok := c.eng.(interface{ ForceTrigger() })
 	switch {
 	case !ok:
-		c.toast("Force: this scope has no forced trigger", noticeFor)
+		return errors.New("this scope has no forced trigger")
 	case !c.eng.Snapshot().Running:
-		c.toast("Force: stopped - press Run or Single first", noticeFor)
-	default:
-		f.ForceTrigger()
-		c.toast("Forced: one capture without waiting for the trigger", noticeFor)
+		return errors.New("stopped - press Run or Single first")
 	}
+	f.ForceTrigger()
+	c.toast("Forced: one capture without waiting for the trigger", noticeFor)
 	return nil
 }
 
@@ -371,7 +370,7 @@ func (c *Controller) stepTdiv(n int) error {
 // setTrigPos puts the trigger at a fraction of the screen.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) setTrigPos(frac float64) error {
-	c.eng.SetTrigPosFrac(clampF(frac, 0.02, 1))
+	c.eng.SetTrigPosFrac(clampF(frac, 0, 1))
 	return nil
 }
 
@@ -450,9 +449,21 @@ func (c *Controller) setAcqMode(m int) error {
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) setRun(v int) error {
 	c.endWebCapture()
+	if v != 2 && c.streaming() { // the scope's own stream is what runs and stops
+		c.mu.Lock()
+		s := c.stream
+		c.mu.Unlock()
+		switch on := s.Active(); {
+		case v == 0 && !on:
+			c.startStream()
+		case v != 0 && on:
+			c.stopStream()
+		}
+		return nil
+	}
 	switch v {
 	case 2:
-		c.single1()
+		return c.single1()
 	default:
 		r := v == 0
 		c.runReq.Add(1)
@@ -495,9 +506,16 @@ func (c *Controller) endWebCapture() {
 	}
 }
 
-// single1 is SINGLE: Normal mode, one triggered capture, then stop.
-// TRLC-LINKS: REQ-DSO-212
-func (c *Controller) single1() {
+// single1 is SINGLE: Normal mode, one triggered capture, then stop. A bus
+// stream under way has the captures: it refuses, and leaves the stream.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-018
+func (c *Controller) single1() error {
+	c.mu.Lock()
+	s := c.stream
+	c.mu.Unlock()
+	if c.streaming() && s.Active() {
+		return errors.New("the bus stream is running - Run/Stop stops it")
+	}
 	c.endWebCapture()
 	c.runReq.Add(1)
 	c.mu.Lock()
@@ -505,6 +523,7 @@ func (c *Controller) single1() {
 	c.norm, c.running, c.single = true, true, true
 	c.mu.Unlock()
 	c.eng.SetSingle()
+	return nil
 }
 
 // ---- display ----

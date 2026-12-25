@@ -88,7 +88,7 @@ func (c *Controller) ApplyRefs(in settings.Refs) {
 		if s := o.Setup; s != nil {
 			r.setup = cmpSetup{
 				has: true, tdiv: s.TdivS, posFrac: s.PosFrac, trigLevel: instrument.TrigLevelSaved{Word: s.TrigLevel},
-				trigSrc: c.chOf(s.TrigSrc), rising: s.Rising, trigType: s.TrigType & 3,
+				trigSrc: c.chOf(s.TrigSrc), rising: s.Rising, trigType: clampInt(s.TrigType, 0, int(instrument.NumTrigTypes)-1),
 			}
 			for ch := range c.nch {
 				r.setup.vert[ch] = vstep{vdiv: at(s.VdivV, ch), rng: at(s.RangeV, ch)}

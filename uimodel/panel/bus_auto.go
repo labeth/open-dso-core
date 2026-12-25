@@ -164,6 +164,9 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 	case detectTaken:
 		c.takenAuto(entry)
 	case detectFound, detectDropped:
+		if end == detectFound {
+			c.offAsBefore(entry)
+		}
 		c.cancelledAuto(stop, entry) // a press during the search or the framing after it
 	}
 }
@@ -221,7 +224,7 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 	default:
 	}
 	c.mu.Lock()
-	proto, why := c.decProto, "no signal on CH1 or CH2"
+	proto, why := c.decProto, "no signal on "+c.channelsLooked()
 	if c.autoDry {
 		why = "no captures come"
 	}

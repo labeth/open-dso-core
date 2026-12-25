@@ -32,8 +32,7 @@ func (c *Controller) srArm() error {
 	fpga := c.srStopMode >= srStopFPGA
 	c.mu.Unlock()
 	if fpga { // Stop on an FPGA mode: the FPGA stacks, not the software stack with its depth limit
-		c.srFPGARun()
-		return nil
+		return c.srFPGARun()
 	}
 	// The live record on screen too deep for the software stack: refused at
 	// once (stopped, the seed resumes RUN and stacks the live frames).
@@ -295,7 +294,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 		// Anchor exactly like the display window(): the edge sits at the trigger-
 		// position fraction of the screen (not always centred) — the review then
 		// reproduces the frozen view phase-for-phase.
-		mlo = int(edgeX - float64(winCols)*c.trigPos())
+		mlo = int(edgeX - float64(winCols)*finiteOr(c.eng.Snapshot().TrigPosFrac))
 		mhi = mlo + winCols
 		if mlo < 0 {
 			mlo = 0

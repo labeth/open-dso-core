@@ -890,7 +890,8 @@ const menuRefusal = "A menu is open on the scope: Adjust and Position move it th
 // opens its own.
 var remoteKeys = map[string]bool{
 	KeyRunStop: true, KeySingle: true, KeyAuto: true, KeyDefaultSetup: true, KeySet50: true, KeyForce: true,
-	KeyPrint: true, KeyCh1: true, KeyCh2: true, KeyCh3: true, KeyCh4: true, KeyCh1PosPush: true, KeyCh2PosPush: true, KeyTrigLvlPush: true,
+	KeyPrint: true, KeyCh1: true, KeyCh2: true, KeyCh3: true, KeyCh4: true, KeyCh1PosPush: true, KeyCh2PosPush: true, KeyCh3PosPush: true, KeyCh4PosPush: true,
+	KeyTrigLvlPush: true, KeyTrigAuto: true, KeyTrigNormal: true,
 	KeyTdivPush: true, KeyHorizPosPush: true, KeyAdjustPush: true,
 }
 
@@ -909,6 +910,9 @@ func (c *Controller) RemoteKey(name string, nomenu bool) SetResult {
 	}
 	if !remoteKeys[code] {
 		return SetResult{Row: name, Error: fmt.Sprintf("the %s key works the scope's menus: a remote opens its own", name)}
+	}
+	if !c.hasKey(code) {
+		return SetResult{Row: name, Error: fmt.Sprintf("this scope has %d channels", c.nch)}
 	}
 	return c.remoteCall(name, func() SetResult {
 		if code != KeyAuto {

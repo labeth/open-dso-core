@@ -701,8 +701,8 @@ func (c *Controller) setDecoder(p int, keepTrig bool) error {
 	prev := c.decProto
 	c.decProto = p
 	c.decGen++
-	if framecalc.TwoLine(p) {
-		c.decChB = 1 - c.decChA
+	if framecalc.TwoLine(p) && (c.decChB == c.decChA || c.decChB != c.chOf(c.decChB)) { // the data line chosen stays
+		c.decChB = c.chOf(c.decChA + 1)
 	}
 	if (rateProto(p) || p > framecalc.ProtoFlexRay) && p != prev {
 		c.decBaud = defaultRate(p)

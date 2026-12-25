@@ -46,8 +46,13 @@ func maskTolCodes(tol int, cpd float64) int {
 // TRLC-LINKS: REQ-DSO-139
 func (c *Controller) maskBuildStart() {
 	c.mu.Lock()
-	if c.maskBuilding || c.frameFn == nil {
+	if c.maskBuilding {
 		c.mu.Unlock()
+		return
+	}
+	if c.frameFn == nil {
+		c.mu.Unlock()
+		c.maskNone("")
 		return
 	}
 	n, tol := c.maskN, maskTols[c.maskTol%len(maskTols)]
@@ -60,10 +65,7 @@ func (c *Controller) maskBuildStart() {
 	c.maskBuildCh = ch
 	c.mu.Unlock()
 	if c.fe != nil && c.fe.Coupling(ch) != dsp.CoupleDC {
-		c.maskSetMsg(fmt.Sprintf("MASK: set C%d coupling to DC first", ch+1))
-		c.mu.Lock()
-		c.maskBuilding = false
-		c.mu.Unlock()
+		c.maskNone(fmt.Sprintf("MASK: set C%d coupling to DC first", ch+1))
 		return
 	}
 	clipped := false // on the screen now: said at once, not after the first capture
@@ -74,19 +76,30 @@ func (c *Controller) maskBuildStart() {
 		}
 	})
 	if clipped {
-		c.maskSetMsg(maskClipped(ch))
-		c.mu.Lock()
-		c.maskBuilding = false
-		c.mu.Unlock()
+		c.maskNone(maskClipped(ch))
 		return
 	}
 	c.eng.SetRunning(true) // the build needs live frames
 	c.maskSetMsg(fmt.Sprintf("MASK: building 0/%d", n))
 	if !c.job(func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) }) {
-		c.maskSetMsg("MASK: build failed - the scope has stopped")
-		c.mu.Lock()
-		c.maskBuilding = false
-		c.mu.Unlock()
+		c.maskNone("MASK: build failed - the scope has stopped")
+	}
+}
+
+// maskNone ends a build that made no mask, msg why: no later build tests by
+// itself for it, and the test a master had switched off while it averaged goes
+// on with the mask still there.
+// TRLC-LINKS: REQ-DSO-139, REQ-DSO-218
+func (c *Controller) maskNone(msg string) {
+	c.mu.Lock()
+	back := c.maskBack
+	c.maskBuilding, c.maskAutoTest, c.maskAutoMode, c.maskBack = false, false, 0, 0
+	c.mu.Unlock()
+	if st := c.eng.Snapshot(); back != 0 && st.MaskSet && st.MaskMode == 0 {
+		c.eng.SetMaskMode(back)
+	}
+	if msg != "" {
+		c.maskSetMsg(msg)
 	}
 }
 
@@ -113,8 +126,9 @@ func (c *Controller) maskTakes(f *sample.Frame) bool {
 // maskBuildRun accumulates the per-column envelope over n distinct locked
 // frames (window()-consistent mapping, same as the engine test point) and
 // installs the dilated mask, unless the mask was cleared since the build
-// started (gen). Runs off the panel goroutine; only touches the engine
-// through thread-safe entry points.
+// started (gen). It ends without one when the scope is stopped, when captures
+// keep coming with none of them locked, or when none come. Runs off the panel
+// goroutine; only touches the engine through thread-safe entry points.
 // TRLC-LINKS: REQ-DSO-139
 func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac float64) {
 	if math.IsNaN(posFrac) || posFrac < 0 || posFrac > 1 {
@@ -129,20 +143,20 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	shown := c.ui.touch
 	c.mu.Unlock()
 	defer c.maskGrown.Store(nil)
-	start := time.Now()
-	for tries := 0; got < n && !clipped && tries < n*20 && !c.maskCleared(gen); tries++ {
-		// no locked frame at all: the trigger is off the signal; say so now,
-		// not after n*20 tries (2.5 min at 128 frames)
-		if got == 0 && time.Since(start) > maskNoLockWait {
-			break
-		}
+	why := ""
+	unlocked, newest := 0, time.Now() // the captures not taken, and when the last capture came
+	for got < n && !clipped && why == "" && !c.maskCleared(gen) {
 		time.Sleep(60 * time.Millisecond)
-		ok := false
+		running := c.eng.Snapshot().Running // before the look: a stopped scope's last capture is seen
+		ok, fresh := false, false
 		c.frameFn(func(f *sample.Frame) {
-			if f == nil || f.Seq == lastSeq || !c.maskTakes(f) {
+			if f == nil || f.Seq == lastSeq {
 				return
 			}
-			lastSeq = f.Seq
+			fresh, lastSeq = true, f.Seq
+			if !c.maskTakes(f) {
+				return
+			}
 			sig := f.Codes8(ch)
 			valid := min(f.Len(), len(sig))
 			if valid == 0 {
@@ -184,25 +198,35 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 				c.maskSetMsg(fmt.Sprintf("MASK: building %d/%d", got, n))
 			}
 		}
+		if fresh {
+			newest = time.Now()
+			if !ok {
+				unlocked++
+			}
+		}
+		switch {
+		case !running:
+			why = "MASK: build failed - the scope was stopped"
+		case unlocked >= maskUnlocked && got == 0, unlocked >= maskUnlocked*n:
+			why = "MASK: build failed - no locked frames: put the trigger level on the signal"
+		case time.Since(newest) >= captureGap:
+			why = "MASK: build failed - no captures come"
+		}
 	}
-	c.mu.Lock()
-	c.maskBuilding = false
-	cleared := c.maskGen != gen || c.ending()
-	c.mu.Unlock()
-	if cleared { // the mask was cleared while this one was built
+	switch {
+	case c.maskCleared(gen): // the mask was cleared while this one was built
+		c.maskNone("")
 		return
-	}
-	if clipped {
-		c.maskSetMsg(maskClipped(ch))
+	case clipped:
+		c.maskNone(maskClipped(ch))
 		return
-	}
-	if got < 8 || win == 0 {
-		c.maskSetMsg("MASK: build failed - no locked frames: put the trigger level on the signal")
+	case got < n:
+		c.maskNone(why)
 		return
 	}
 	m := engine.BuildMaskFromEnvelope(lo, hi, win, tolT, maskTolCodes(tolV, cpd), ch)
 	if m == nil {
-		c.maskSetMsg("MASK: build failed")
+		c.maskNone("MASK: build failed")
 		return
 	}
 	m.FrameIdent, m.TdivS, m.SampleS, m.PeakDetect = true, tdivS, sampleS, peak
@@ -211,7 +235,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	c.noteMaskSetup()
 	c.mu.Lock()
 	auto, mode := c.maskAutoTest, max(c.maskAutoMode, 1)
-	c.maskAutoTest, c.maskAutoMode = false, 0
+	c.maskBuilding, c.maskAutoTest, c.maskAutoMode, c.maskBack = false, false, 0, 0
 	c.mu.Unlock()
 	if auto { // the COMPARE MASK row, or a master, builds and starts the test in one push
 		c.eng.SetMaskMode(mode)
@@ -249,8 +273,10 @@ func foldEnvelope(lo, hi, sig []uint8, left int) {
 	}
 }
 
-// maskNoLockWait is how long a build waits for its first locked frame.
-var maskNoLockWait = 5 * time.Second
+// maskUnlocked is how many captures, none of them locked, tell a build that the
+// trigger is off the signal; so many a capture asked for end one that locks now
+// and then.
+const maskUnlocked = 64
 
 // maskCleared reports whether the mask was cleared since gen.
 // TRLC-LINKS: REQ-DSO-139
@@ -270,7 +296,7 @@ func (c *Controller) maskCleared(gen uint64) bool {
 func (c *Controller) clearMask() {
 	c.mu.Lock()
 	c.maskGen++
-	c.maskAutoTest = false
+	c.maskAutoTest, c.maskAutoMode, c.maskBack = false, 0, 0
 	stacking := c.stack != nil
 	c.mu.Unlock()
 	if stacking {

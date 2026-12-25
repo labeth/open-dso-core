@@ -324,7 +324,7 @@ func (f *fakeEng) SetTrigPosFrac(fr float64) {
 	f.record("trigpos", int(fr*100), 0)
 	f.statMu.Lock()
 	defer f.statMu.Unlock()
-	if fr < 0.02-1e-9 || fr > 1+1e-9 {
+	if fr < 0 || fr > 1+1e-9 {
 		f.bad("SetTrigPosFrac %g outside [0.02,1]", fr)
 		return
 	}

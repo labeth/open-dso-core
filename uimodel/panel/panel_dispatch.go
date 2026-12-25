@@ -148,18 +148,16 @@ func (c *Controller) button(key string) {
 			c.mu.Lock()
 			s := c.stream
 			c.mu.Unlock()
-			if s.Active() {
-				c.stopStream()
-			} else {
-				c.startStream()
-			}
+			_ = c.setRun(b2ic(s.Active())) // cannot fail
 			return
 		}
 		// Toggle RUN/STOP from the engine's state, not the shadow: a single that
 		// self-stopped moments ago may not be synced into the shadow yet.
 		_ = c.setRun(b2ic(c.eng.Snapshot().Running)) // cannot fail
 	case KeySingle:
-		c.single1() // Normal + one triggered capture, then stop
+		if err := c.single1(); err != nil { // Normal + one triggered capture, then stop
+			c.toast("Single: "+err.Error(), noticeFor)
+		}
 	case KeyAuto:
 		c.runAuto()
 	case KeyDefaultSetup:
@@ -169,7 +167,9 @@ func (c *Controller) button(key string) {
 	case KeyTrigAuto, KeyTrigNormal:
 		_ = c.setNorm(key == KeyTrigNormal) // cannot fail
 	case KeyForce:
-		_ = c.force() // cannot fail
+		if err := c.force(); err != nil {
+			c.toast("Force: "+err.Error(), noticeFor)
+		}
 	case KeyPrint:
 		c.printScreen()
 	case KeyCh1VdivPush, KeyCh2VdivPush, KeyCh3VdivPush, KeyCh4VdivPush:

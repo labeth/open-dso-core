@@ -269,6 +269,7 @@ type Controller struct {
 	stack          *stackState            // a master being stacked
 	maskAutoTest   bool                   // the COMPARE MASK row or a master: test once built
 	maskAutoMode   int                    // and in which mode: count, or stop on fail (0: count)
+	maskBack       int                    // the mask test a master switched off, back on when its build makes no mask
 	detectSync     bool                   // tests: run the bus detection inline
 	searchMu       sync.Mutex             // one bus search at a time (findBus steps the timebase)
 	searchDrop     atomic.Bool            // the bus search under way is to end (dropSearch)

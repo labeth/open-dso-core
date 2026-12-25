@@ -4,6 +4,7 @@ package panel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -69,26 +70,25 @@ func fpgaLevel(sig []uint8) (level, hysteresis uint8, ok bool) {
 }
 
 // srFPGARun starts an FPGA stacking session from the current settings and
-// shows the result in the super-res review when it completes.
+// shows the result in the super-res review when it completes, or returns why it
+// does not start.
 // TRLC-LINKS: REQ-DSO-141
-func (c *Controller) srFPGARun() {
+func (c *Controller) srFPGARun() error {
 	fs, ok := c.eng.(fpgaStacker)
 	if h, has := c.eng.(interface{ FPGAStacks() bool }); has && !h.FPGAStacks() {
 		ok = false // a HAL scope over a board that stacks nothing
 	}
 	if !ok || c.frameFn == nil {
-		c.srSetStatus("FPGA stacking unavailable")
-		return
+		return c.srRefuse("FPGA stacking unavailable")
 	}
 	c.mu.Lock()
 	k, ch, records, busy, match := c.srK, c.srCh, int(c.srStopVal+0.5), c.srFPGABusy, c.srStopMode == srStopFPGAMatch
 	c.mu.Unlock()
 	if busy {
-		return
+		return nil
 	}
 	if ch > 1 { // the stacking image's request names one of two channels (ChannelMask 3)
-		c.srSetStatus("FPGA stacking takes C1 or C2")
-		return
+		return c.srRefuse("FPGA stacking takes C1 or C2")
 	}
 	var sig []uint8
 	var fine []float64
@@ -116,13 +116,11 @@ func (c *Controller) srFPGARun() {
 		taken = srTaken(f, [2]int{ch, superres.Other(ch)})
 	})
 	if stale { // the crossing level would be read at the scale before
-		c.srSetStatus("FPGA: still acquiring at these settings - run it again")
-		return
+		return c.srRefuse("FPGA: still acquiring at these settings - run it again")
 	}
 	level, hysteresis, ok := fpgaLevel(sig)
 	if !ok {
-		c.srSetStatus("FPGA: no signal swing on the channel")
-		return
+		return c.srRefuse("FPGA: no signal swing on the channel")
 	}
 	req := superres.StackRequest{Records: records, RecordWords: fpgaRecordWords, Stack: superres.StackConfig{
 		Channel: uint8(ch), Level: level, Hysteresis: hysteresis, //nolint:gosec // G115: ch is 0 or 1
@@ -132,8 +130,7 @@ func (c *Controller) srFPGARun() {
 	if match {
 		tpl, err := superres.BuildFPGATemplate(fine, sampleS, edgeX, float64(level), false, fpgaMatchPoints, 0)
 		if err != nil {
-			c.srSetStatus("FPGA match: " + err.Error())
-			return
+			return c.srRefuse("FPGA match: " + err.Error())
 		}
 		req.Stack.Template = make([]int, len(tpl.Values))
 		for i, v := range tpl.Values {
@@ -176,7 +173,7 @@ func (c *Controller) srFPGARun() {
 			return
 		}
 		if err != nil {
-			c.srStatus = "FPGA: " + err.Error()
+			c.srActive, c.srStatus = false, "FPGA: "+err.Error() // nothing is stacked, nothing to review
 			return
 		}
 		mean, mean2 := res.Result.Mean, res.Result.Mean2
@@ -198,7 +195,16 @@ func (c *Controller) srFPGARun() {
 		c.mu.Lock()
 		c.srActive, c.srFPGABusy, c.srFPGACancel, c.srStatus = false, false, nil, "FPGA: the scope has stopped"
 		c.mu.Unlock()
+		return errors.New("super-res: the scope has stopped")
 	}
+	return nil
+}
+
+// srRefuse shows why super-res does not start and returns it.
+// TRLC-LINKS: REQ-DSO-141
+func (c *Controller) srRefuse(why string) error {
+	c.srSetStatus(why)
+	return fmt.Errorf("super-res: %s", why)
 }
 
 // srRecordText is a running FPGA session's status: the record it is on

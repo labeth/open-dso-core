@@ -2303,7 +2303,7 @@ func (c *Controller) detect(prev int) detectEnd {
 	} else if small := c.smallSwing(frame == busFrameAuto); small != "" {
 		none = c.noBusNote(small)
 	} else { // the settings in use stay: a bus found again decodes with them
-		none = c.noBusNote("no bus found on CH1 or CH2 - decode stays " + decodeStays(prev))
+		none = c.noBusNote("no bus found on " + c.channelsLooked() + " - decode stays " + decodeStays(prev))
 	}
 	// AUTO in BUS says what it did for longer than BUS entry's detection: its
 	// frame-start trigger may load an image after the search

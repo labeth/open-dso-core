@@ -412,7 +412,7 @@ func TestNoBuildOnAScopeThatEnded(t *testing.T) {
 			c.srKick()
 			c.looping.Store(false)
 		}, func(c *Controller) bool { return c.srActive || c.srSeeding || c.srSeederOn }},
-		{"the FPGA's stack", (*Controller).srFPGARun, func(c *Controller) bool { return c.srActive || c.srFPGABusy || c.srFPGACancel != nil }},
+		{"the FPGA's stack", func(c *Controller) { _ = c.srFPGARun() }, func(c *Controller) bool { return c.srActive || c.srFPGABusy || c.srFPGACancel != nil }},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
