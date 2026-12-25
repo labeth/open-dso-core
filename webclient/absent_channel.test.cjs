@@ -24,7 +24,13 @@ for (const off of [0, 1]) {
 
   // the readings' cells say that there is none
   const core = fs.readFileSync("app_core.js", "utf8"), i = core.indexOf("function measWhy(");
-  const c = { frame: f, view: { c1: true, c2: true }, chanName: (n) => "C" + n, measBound: () => null };
+  const c = {
+    frame: f, view: { c1: true, c2: true },
+    // TRLC-LINKS: REQ-DSO-023
+    chanName: (n) => "C" + n,
+    // TRLC-LINKS: REQ-DSO-023
+    measBound: () => null,
+  };
   vm.createContext(c);
   vm.runInContext(core.slice(i, core.indexOf("\n}\n", i) + 3), c);
   assert.equal(c.measWhy("Vpp", f["m" + gone], gone), "No reading for C" + gone + " in this capture");
