@@ -218,6 +218,11 @@ func (c *Controller) toast(msg string, d time.Duration) {
 	c.mu.Unlock()
 }
 
+// Notice shows a notice of the application's over the plot, long enough to be
+// read after a start.
+// TRLC-LINKS: REQ-DSO-211
+func (c *Controller) Notice(msg string) { c.toast(msg, 4*noticeFor) }
+
 // SetBusy shows text over the plot with a progress bar at done (0 to 1)
 // until it is cleared with text "": long work the application runs, such
 // as a calibration, which the user should not disturb. A done below 0
