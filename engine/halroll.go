@@ -360,6 +360,9 @@ func (r *halRoll) add(b hal.StreamBlock, scaleOf func(ch int, fm sample.CodeForm
 		if !r.lastAt.IsZero() && r.plan.SampleS > 0 {
 			missing := now.Sub(r.lastAt).Seconds() - float64(n)*r.plan.SampleS
 			gap = min(max(0, int(math.Round(missing/r.plan.SampleS))), r.screen+1)
+			if r.peak {
+				gap += gap & 1 // whole pairs: those kept stay pairs
+			}
 		}
 		r.again = false
 	}
