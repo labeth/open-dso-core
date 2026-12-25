@@ -20,6 +20,9 @@ const (
 	// longWait is how long a request waits for another's long record to be
 	// sent before it is told of no news; the page asks again.
 	longWait = 4 * time.Second
+	// samplesAgain is how long a tool's request waits for a record before it
+	// asks the scope once more.
+	samplesAgain = 500 * time.Millisecond
 	// longPieceTime bounds one piece's write to a slow page.
 	longPieceTime = 5 * time.Second
 	// pageFrames is the frame requests one page keeps open: its picture and
@@ -135,14 +138,23 @@ func (s *Server) serveSamples(w http.ResponseWriter, r *http.Request, fr Frames,
 		WriteWithin(w, noNews(p.since), longPieceTime)
 		return
 	}
-	fr.Lease(Need{Kind: NeedRaw, Hold: 3 * time.Second}) // now: the turn is this request's
 	f, _ := frameStore.Get().(*wire.Frame)
 	defer func() {
 		f.Reset() // the lent words are not the store's to keep
 		frameStore.Put(f)
 	}()
 	f.Reset()
-	release, ok := sf.LendSamples(p.query(), left, f)
+	var (
+		release func()
+		ok      bool
+	)
+	// asked for now, as the record is this request's, and again when none came:
+	// one read may have missed it. A request still waiting its turn asks for no
+	// second.
+	for end := time.Now().Add(left); !ok && left > 0; left = time.Until(end) {
+		fr.Lease(Need{Kind: NeedRaw, Hold: 3 * time.Second})
+		release, ok = sf.LendSamples(p.query(), min(left, samplesAgain), f)
+	}
 	if !ok {
 		WriteWithin(w, noNews(p.since), longPieceTime)
 		return

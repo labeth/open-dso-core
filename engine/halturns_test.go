@@ -98,6 +98,18 @@ func TestAToolsRecordsComeInTurns(t *testing.T) {
 		inst.Lease("web", instrument.RecordNeed{}, 0)
 		c.last(t, "the scope's own picture once the tool is gone", func(f *sample.Frame) bool { return isEnvelope(f) && !f.Between })
 	})
+	run("cheap", func(t *testing.T) {
+		t.Helper()
+		inst, c := start(t, 10*time.Millisecond)
+		from := len(c.now())
+		for range 10 {
+			inst.Lease("web", tool, 10*time.Second)
+			time.Sleep(200 * time.Millisecond) // long enough for a pass under way and the record's
+		}
+		if turns, _ := count(c.now()[from:]); turns < 9 || turns > 10 {
+			t.Errorf("asked ten times: %d records", turns)
+		}
+	})
 	run("beside another reader", func(t *testing.T) {
 		t.Helper()
 		inst, c := start(t, 60*time.Millisecond)

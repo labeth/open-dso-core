@@ -11,16 +11,16 @@ import (
 )
 
 // A tool that collects whole full-rate records and asks before each (a web
-// page's eye, RecordNeed.Turns) gets them in turns. A record of 10 us/div and
-// slower takes the SDS1000CML+'s one core about 100 ms to read and condition;
-// read so in every pass, the display fell from 38 pictures a second to 8. So a
-// dear record is the tool's alone: the passes between are those of the scope
-// without the tool, their frames marked (sample.Frame.Between), and the turns
-// take turnShare of the time.
+// page's eye, RecordNeed.Turns) gets one for each time it asks. The passes
+// between are those of the scope without the tool, their frames marked
+// (sample.Frame.Between): on the SDS1000CML+'s one core a record of 10 us/div
+// takes several pictures' time to read, copy and draw, and read so in every pass,
+// whoever wanted it, the display fell from 38 pictures a second to 8. After a dear
+// record the next turn waits, too: the turns take turnShare of the time.
 const (
-	// turnFree is a record's cost up to which every pass reads one: super-
-	// resolution's at 1 us/div, beside which the display keeps its pace.
-	turnFree = 40 * time.Millisecond
+	// turnFree is a record's cost up to which the next turn is due at once:
+	// super-resolution's at 1 us/div.
+	turnFree = 20 * time.Millisecond
 	// turnShare is the turns' share of the time, one in so many parts, and
 	// turnMost the longest from one to the next.
 	turnShare = 8
@@ -58,17 +58,20 @@ func (c *HALCycle) recordNeed() instrument.RecordNeed {
 }
 
 // turnTaken marks f, read and conditioned in cost, as the tool's or as one
-// between, and ends the turn when the tool's was dear, at whatever rate the
-// timebase has it: a tool that lacks the full rate says so.
+// between, and ends the tool's turn, at whatever rate the timebase has its record:
+// a tool that lacks the full rate says so.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
 func (c *HALCycle) turnTaken(f *sample.Frame, cost time.Duration) {
 	t := &c.turns
 	f.Between = t.live && c.need != t.need // the need it was read for
-	if !t.live || f.Between || cost <= turnFree || !c.running {
+	if !t.live || f.Between || !c.running {
 		return
 	}
 	now := time.Now()
-	t.in, t.took, t.next = false, now, now.Add(min(cost*(turnShare-1), turnMost))
+	t.in, t.took, t.next = false, now, now
+	if cost > turnFree {
+		t.next = now.Add(min(cost*(turnShare-1), turnMost))
+	}
 }
 
 // turnPlanned takes need without a commit when a turn's begin or end is all
