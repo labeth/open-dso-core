@@ -164,3 +164,17 @@ func TestSpectraOfTwoChannelsShareAScale(t *testing.T) {
 		t.Errorf("1 V peaks at row %d, 10 mV at row %d: want it %.0f lower", a, b, want)
 	}
 }
+
+// The phase at +179° and the next at -179° are neighbours: no line crosses the
+// picture between them.
+// TRLC-LINKS: REQ-DSO-216
+func TestPhaseLineDoesNotCrossTheTurn(t *testing.T) {
+	for _, x := range []struct {
+		a, b float64
+		want bool
+	}{{179, -179, false}, {-170, 175, false}, {100, -60, true}, {-90, 90, true}} {
+		if phaseJoins(x.a, x.b) != x.want {
+			t.Errorf("from %g to %g degrees: a line %v", x.a, x.b, !x.want)
+		}
+	}
+}

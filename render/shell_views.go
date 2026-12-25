@@ -665,7 +665,9 @@ func drawShellBode(sf, pw Canvas, hud HUD, g shellGeo) {
 		x, y, q := xOf(hud.BodeFreq[i]), gy(hud.BodeGain[i]), py2(hud.BodePhase[i])
 		if i > 0 {
 			drawLine(pw, ax, ay, x, y, chanColor(0))
-			drawLine(pw, ax, ap, x, q, chanColor(1))
+			if phaseJoins(hud.BodePhase[i-1], hud.BodePhase[i]) {
+				drawLine(pw, ax, ap, x, q, chanColor(1))
+			}
 		}
 		fillRect(pw, x-1, y-1, 3, 3, chanColor(0))
 		fillRect(pw, x-1, q-1, 3, 3, chanColor(1))
@@ -1022,6 +1024,12 @@ func drawShellMini(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
 		}
 	}
 }
+
+// phaseJoins: a line between the phases a and b of neighbouring points is of the
+// curve. Over half a turn apart they stand on both sides of the scale's ends,
+// ±180° being one place, and the line would cross the whole picture.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-216
+func phaseJoins(a, b float64) bool { return !(math.Abs(b-a) > 180) }
 
 // drawShellFFT draws the shown channels' spectra, the FFT source on top: dB
 // under the source's peak, so that a channel stands as far below the other as
