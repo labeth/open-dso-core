@@ -448,7 +448,10 @@ function decScopeSettings(d) {
   if (proto !== "off" && proto !== "i2c" && proto !== "spi" && proto !== "sent") s.baud = d.DecBaud > 0 ? d.DecBaud : 0;
   if (proto === "modbus") s.modbusParity = d.DecParity || "";
   if (proto === "uart") s.parity = d.DecParity || "none"; // the framing Auto or the S.BUS layer set
-  if (DEC_POLARITY.includes(proto)) s.inverted = !!d.DecInverted;
+  // the line polarity and the word length of the bus before are not this one's:
+  // the scope reads the other protocols as they stand, Manchester in bytes
+  if (proto !== "off") s.inverted = DEC_POLARITY.includes(proto) && !!d.DecInverted;
+  if (proto === "manchester") s.bits = 8;
   if (proto !== "off") s.layer = d.DecLayer || ""; // the bus's layer (BUS sheet)
   if (proto === "i2c") { s.layerAddr = d.DecLayerAddr === undefined ? -1 : d.DecLayerAddr; s.layerDir = d.DecLayerDir || 0; }
   if (DEC_FRAME_BITS.includes(proto)) s.frameBits = +d.DecBits || 0;
