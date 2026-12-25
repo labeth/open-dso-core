@@ -357,7 +357,9 @@ func (cn *conn) dispatch(proc uint32, x *xdr) []byte {
 
 	case procDeviceRead:
 		lid := x.u32()
-		reqSize := int(x.u32())
+		// Bounded before the conversion: a client may ask for 0xFFFFFFFF, which
+		// is negative as the 32-bit int of the ARM scopes.
+		reqSize := int(min(x.u32(), maxRecvSize))
 		ioMs := min(x.u32(),
 			// clamp a client-supplied timeout so a huge value
 			10000) //              can't pin the conn goroutine indefinitely
