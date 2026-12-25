@@ -80,6 +80,19 @@ func (c *Channel) scale(cpd float64) (vpc, off float64) {
 	return c.VdivV * float64(max(c.Zoom, 1)) / cpd * max(c.Probe, 1), c.OffV * max(c.Probe, 1)
 }
 
+// VoltsPerCode is how many volts at the probe tip a code of channel ch is on the
+// 8-bit view of f; 0 when the channel has no V/div.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-021
+func (hud *HUD) VoltsPerCode(f *sample.Frame, ch int) float64 {
+	if f == nil || ch < 0 || ch >= min(hud.numChans(), len(f.Traces)) {
+		return 0
+	}
+	cpd := codesPerDiv(f)
+	c := hud.takenAs(ch, &f.Traces[ch], cpd)
+	vpc, _ := c.scale(cpd)
+	return max(vpc, 0)
+}
+
 // lens is where the channel's codes, coupled and inverted as shown, are drawn.
 // TRLC-LINKS: REQ-DSO-015, REQ-DSO-021
 func (c *Channel) lens(cpd float64) lens {

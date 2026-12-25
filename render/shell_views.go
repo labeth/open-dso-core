@@ -436,19 +436,29 @@ func drawShellMarker(sf Canvas, w, h, x, xr int, text string) {
 	UITextMid(sf, px+pw/2, textY(fMonoB, 18, 19), text, cFFTCursor, fMonoB)
 }
 
+// sgKeyW is the width of the bar that shows the waterfall's colours.
+const sgKeyW = 5
+
 // drawShellSpectrogram draws the heatmap over the graticule (newest row on
-// top), its frequency ruler and age in the margins, and the marker.
+// top), its frequency ruler, its levels' colours and its age in the margins,
+// and the marker.
 // TRLC-LINKS: REQ-DSO-068, REQ-DSO-216
 func drawShellSpectrogram(sf, pw Canvas, sg *Spectrogram, sp *wsview.SpecPane, g shellGeo) {
-	effNyq, ok := blitSpectrogram(pw, sg, g.gw, g.gh)
+	l, ok := blitSpectrogram(pw, sg, g.gw, g.gh)
 	if !ok {
 		strokeRect(sf, g.gx, g.gy, g.gw, g.gh, cGridMaj)
 		drawPlotNote(pw, metricsOf(pw), g.gh/2, "Waiting for a sampled frame")
 		return
 	}
 	strokeRect(sf, g.gx-1, g.gy-1, g.gw+2, g.gh+2, cGridMaj)
+	var buf [24]byte
 	UITextRight(sf, g.gx-5, g.gy-1, "new", cRuler, fAxis)
-	UITextRight(sf, g.gx-5, g.gy+g.gh-13, "old", cRuler, fAxis)
+	UITextRight(sf, g.gx-5, g.gy+15, l.unit(), cRuler, fAxis)
+	l.key(sf, 2, sgKeyW, g.gy+40, g.gy+g.gh-28, 17, func(y int, db float64) {
+		UITextRight(sf, g.gx-5, y-8, bstr(appendNum(buf[:0], db, 0)), cRuler, fAxis)
+	})
+	UITextRight(sf, g.gx-5, g.gy+g.gh-13, bstr(appendLong(buf[:0], l.age)), cRuler, fAxis)
+	effNyq := l.effNyq
 	if effNyq <= 0 {
 		return
 	}
@@ -464,19 +474,20 @@ func drawShellSpectrogram(sf, pw Canvas, sg *Spectrogram, sp *wsview.SpecPane, g
 }
 
 // blitSpectrogram draws the heatmap's image scaled to w×h at sf's origin,
-// nearest neighbour. It gives the frequency at the image's right edge, taken
-// with it: the caller holds no lock, and draws the rest without one. A
+// nearest neighbour. It gives what the margins say of it, taken with it: the
+// caller holds no lock, and draws the rest without one. A
 // waterfall without rows draws nothing, ok false.
 // TRLC-LINKS: REQ-DSO-068
-func blitSpectrogram(sf Canvas, sg *Spectrogram, w, h int) (effNyq float64, ok bool) {
+func blitSpectrogram(sf Canvas, sg *Spectrogram, w, h int) (l sgLegend, ok bool) {
 	if sg == nil {
-		return 0, false
+		return l, false
 	}
 	sg.mu565.Lock()
 	defer sg.mu565.Unlock()
 	if sg.rows == 0 {
-		return 0, false
+		return l, false
 	}
+	defer sg.gaps(sf, 0, 0, w, h)
 	if m, ok := sf.(*Image565); ok && w <= m.w && h <= m.h && w <= MaxW {
 		sc := getSpanScratch()
 		defer spanScratchPool.Put(sc)
@@ -492,7 +503,7 @@ func blitSpectrogram(sf Canvas, sg *Spectrogram, w, h int) (effNyq float64, ok b
 			}
 			copy(m.pix[y*m.s:y*m.s+w], line)
 		}
-		return sg.effNyq, true
+		return sg.legend(), true
 	}
 	for y := range h {
 		r := sg.imgRow(y*sgRows/h) * sgCols
@@ -500,7 +511,7 @@ func blitSpectrogram(sf Canvas, sg *Spectrogram, w, h int) (effNyq float64, ok b
 			sf.SetPixel(x, y, sg.img[r+x*sgCols/w])
 		}
 	}
-	return sg.effNyq, true
+	return sg.legend(), true
 }
 
 // freqStep is a round frequency step (1, 2 or 5 times a power of ten) that

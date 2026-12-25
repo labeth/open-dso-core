@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
@@ -270,6 +271,8 @@ func sceneSpectrogram() Scene {
 	const n = 4096
 	const dt = 2e-9 // Nyquist 250 MHz: 4096 samples are under MaxFFT, so the FFT view's spectrum and the waterfall span it all
 	sg := render.NewSpectrogram()
+	at := time.Unix(0, 0)
+	sg.Now = func() time.Time { at = at.Add(50 * time.Millisecond); return at }
 	for s := range 8 {
 		f := 10e6 + 15e6*float64(s) // 10..115 MHz staircase
 		// two rows a 4096-sample record: 24 a step
