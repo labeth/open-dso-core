@@ -188,7 +188,7 @@ func (c *Controller) startPulse(st instrument.Stats) {
 	}
 	src, w := c.chOf(st.TrigSource), 0.0
 	if m, ok := c.measureChans(); ok && has(m[src]) && m[src].HasTiming {
-		w = choose(st.TrigRising, m[src].PosWidthS, m[src].NegWidthS)
+		w = choose(st.TrigRising != c.upsideDown(src), m[src].PosWidthS, m[src].NegWidthS)
 	}
 	note := "Pulse: triggers on widths under "
 	_ = c.editPulse(func() {
@@ -318,8 +318,26 @@ func (c *Controller) setInvert(ch int, on bool) error {
 	if c.inverter == nil {
 		return errors.New(noInvert)
 	}
-	c.inverter.SetInverted(ch, on)
+	if t, ok := c.inverter.(turner); ok {
+		t.TurnOver(ch, on)
+	} else {
+		c.inverter.SetInverted(ch, on)
+	}
 	return nil
+}
+
+// upsideDown reports whether channel ch is drawn upside down.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) upsideDown(ch int) bool { return c.inverter != nil && c.inverter.IsInverted(ch) }
+
+// shownV is volts v of channel ch's record as the screen shows them, and back:
+// the trigger level is the screen's.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-011
+func (c *Controller) shownV(ch int, v float64) float64 {
+	if c.upsideDown(ch) {
+		return 0 - v // no negative zero
+	}
+	return v
 }
 
 // setChanShown shows or hides a channel's trace; what goes with it is said.

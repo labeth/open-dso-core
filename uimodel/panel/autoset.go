@@ -1344,7 +1344,7 @@ func (c *Controller) autoTrigger(stop chan struct{}, m [maxChans]*measure.Result
 	}
 	// The board maps tip volts to its DAC with the source's calibration at
 	// this V/div (the global fit without a front end).
-	mid := c.offIdle(src, m[src])
+	mid := c.shownV(src, c.offIdle(src, m[src]))
 	c.lv.SetTrigLevel(mid, src)
 	c.eng.SetTrigSource(src)
 	c.eng.SetTrigType(0) // EDGE
@@ -1453,7 +1453,7 @@ func (c *Controller) verifyTrigLevel(stop chan struct{}, computed float64, of *m
 		if !c.waitFrame(stop) {
 			return false
 		}
-		if c.trigFiring() && v > of.Vmin+idleBand*of.Vpp && v < of.Vmax-idleBand*of.Vpp {
+		if at := c.shownV(src, v); c.trigFiring() && at > of.Vmin+idleBand*of.Vpp && at < of.Vmax-idleBand*of.Vpp {
 			fires = append(fires, v)
 		}
 	}

@@ -306,7 +306,7 @@ func (m *busMsgs) middles(c *Controller, f *sample.Frame) {
 // TRLC-LINKS: REQ-DSO-223
 func (c *Controller) levelOnBus(m busMsgs) {
 	if src := c.chOf(c.eng.Snapshot().TrigSource); m.has[src] {
-		c.lv.SetTrigLevel(m.mid[src], src)
+		c.lv.SetTrigLevel(c.shownV(src, m.mid[src]), src)
 	}
 }
 
@@ -821,7 +821,7 @@ func (c *Controller) idleTrigger(ch int, w float64, high bool) {
 	// were the edge's and the pulse qualifier watched the line it had before
 	c.setTrigTypeIndex(c.eng.Snapshot(), 1)
 	c.eng.SetTrigSource(c.chOf(ch))
-	c.eng.SetTrigSlope(high) // a high pulse: the idle of a line idling high
+	c.eng.SetTrigSlope(high != c.upsideDown(c.chOf(ch))) // a high pulse: the idle of a line idling high
 	c.placePulse()
 	_ = c.editPulse(func() {
 		c.pulseLvl, c.pulseCond = 0.5, engine.CondGreater

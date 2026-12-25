@@ -60,6 +60,9 @@ type State struct {
 	// installed, untested.
 	ZoneMode int
 	Zones    []Zone
+	// Mirrored are the channels drawn upside down, over which the trigger is
+	// in what the screen shows.
+	Mirrored Mirror
 	// CaptureGen moves whenever something changes that a capture is made
 	// with, a run or a shot started among it, and not when a run is stopped. The model gives it (whatever a writer puts
 	// there), every frame carries its capture's (sample.Frame.CaptureGen),
@@ -94,18 +97,18 @@ func (s State) Equal(o State) bool {
 		s.Averages == o.Averages && s.EresLen == o.EresLen && s.Precision == o.Precision &&
 		s.PrecisionRateHz == o.PrecisionRateHz &&
 		s.Trigger.Equal(o.Trigger) && s.LevelSet == o.LevelSet && s.Qual == o.Qual && s.Sweep == o.Sweep && s.Single == o.Single && s.Running == o.Running &&
-		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones)
+		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones) && s.Mirrored == o.Mirrored
 }
 
 // sameCapture reports that a capture made in state o is one of state s: they
-// differ in no more than a run stopped.
+// differ in no more than a run stopped, or in how the same trigger is shown.
 // TRLC-LINKS: REQ-DSO-008
 func (s State) sameCapture(o State) bool {
 	if o.Running && !s.Running || o.Single && !s.Single {
 		return false // a run or a shot started: what is shown is of the one before
 	}
 	o.Running, o.Single = s.Running, s.Single
-	return s.Equal(o)
+	return s.Unmirrored().Equal(o.Unmirrored())
 }
 
 // Request is what the planner is asked for in state s: the channels it
@@ -156,7 +159,7 @@ func (s State) busReads(ch int) bool {
 // TriggerSpec is the running trigger type of state s in the HAL's terms,
 // at the sweep the board runs.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
-func (s State) TriggerSpec() hal.TriggerSpec { return s.Trigger.Spec(s.BoardSweep()) }
+func (s State) TriggerSpec() hal.TriggerSpec { return s.Unmirrored().Trigger.Spec(s.BoardSweep()) }
 
 // WantedSpec is the trigger state s asks for with the armed serial trigger
 // or zones in it, whose levels the engine still has to place: a board that

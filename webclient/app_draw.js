@@ -128,20 +128,24 @@ function chanInv(n) { return !!chanDisp("inv" + n); }
 // with it.
 // TRLC-LINKS: REQ-DSO-071
 function chanCode(n, code) { return chanInv(n) ? 255 - code : code; }
+// shownVolts is volts v of channel n's record as the screen shows them, and back.
+// TRLC-LINKS: REQ-DSO-071
+function shownVolts(n, v) { return chanInv(n) ? 0 - v : v; }
 
 // levelY is the screen y of a trigger level of volts at the probe tip, on the
 // source channel's trace as drawn: with its offset and its detent's zoom (2
 // and 5 mV/div are zooms of the 10 mV range); levelAt inverts it for the
-// pointer (cy the canvas fraction).
+// pointer (cy the canvas fraction). The level of a channel drawn upside down is
+// in the volts shown.
 // TRLC-LINKS: REQ-DSO-204
 function levelY(volts) {
   const n = trigChan(), vpc = (frame && frame["vpc" + n]) || 1 / 25, off = (frame && frame["off" + n + "_v"]) || 0;
-  return yFor(chanCode(n, 128 + (volts + off) / vpc), chanZoom(n));
+  return yFor(chanCode(n, 128 + (shownVolts(n, volts) + off) / vpc), chanZoom(n));
 }
 // TRLC-LINKS: REQ-DSO-204
 function levelAt(cy) {
   const n = trigChan(), vpc = (frame && frame["vpc" + n]) || 1 / 25, off = (frame && frame["off" + n + "_v"]) || 0;
-  return (chanCode(n, codeAtY(cy, chanZoom(n))) - 128) * vpc - off;
+  return shownVolts(n, (chanCode(n, codeAtY(cy, chanZoom(n))) - 128) * vpc - off);
 }
 
 // inv (optional): display-level trace invert (SCPI Cn:INVS, st.inv1/st.inv2 —

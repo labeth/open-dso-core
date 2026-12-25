@@ -81,13 +81,13 @@ func (c *Controller) fillHUDLevel(hud *render.HUD, st *instrument.Stats) {
 		v, set := lm.TrigLevelBNCIn(*st, src)
 		if set {
 			hud.TrigLvlDiv = (v + k.OffV) / k.VdivV
-			hud.TrigLvlV = v * probe
+			hud.TrigLvlV = c.shownV(src, v*probe)
 		}
 		return
 	}
 	v := c.lv.TrigLevelOrIn(*st, 0, src)
 	hud.TrigLvlV = v
-	hud.TrigLvlDiv = (v/probe + k.OffV) / k.VdivV
+	hud.TrigLvlDiv = (c.shownV(src, v)/probe + k.OffV) / k.VdivV // the marker is drawn turned over with the trace
 }
 
 // fillHUDOverlays are the zones and the mask the test draws, the serial

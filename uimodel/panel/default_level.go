@@ -182,7 +182,7 @@ func (c *Controller) setMidLevel(p *midLevel) {
 	u := c.undo
 	c.mu.Unlock()
 	offered := u.key == undoDefault && c.setupMarkNow() == u.after
-	c.lv.SetTrigLevel(*p.v, c.chOf(p.src))
+	c.lv.SetTrigLevel(c.shownV(c.chOf(p.src), *p.v), c.chOf(p.src))
 	m.now, m.rowNow = c.triggerNow()
 	p.to.move.Store(&m)
 	if !offered {

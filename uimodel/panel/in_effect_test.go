@@ -5,6 +5,7 @@ package panel
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/settings"
 	"github.com/labeth/open-dso-core/superres"
@@ -392,5 +394,51 @@ func TestARemoteZeroesEveryChannel(t *testing.T) {
 	two, _, _ := halRig(t, 2)
 	if r := two.RemoteKey("ch3pospush", false); r.OK {
 		t.Errorf("CH3's push on two channels: %+v", r)
+	}
+}
+
+// The trigger level of a channel drawn upside down is the screen's: Set to 50 %
+// and the bus's level put it at the middle as shown, the header says it, and the
+// marker, turned over with the trace, stands on it.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-212, REQ-DSO-168
+func TestTheLevelOfAnInvertedChannel(t *testing.T) {
+	c, m, _ := halRig(t, 2)
+	var inv flips
+	c.SetInverter(&inv)
+	if r := c.SheetSet("ch1.invert", nil, "On"); !r.OK {
+		t.Fatalf("invert: %+v", r)
+	}
+	f := smallFrame()
+	f.Traces[0].Codes8 = make([]uint8, 256)
+	for i := range 256 {
+		f.Traces[0].Codes8[i] = uint8(128 + 75*(i/32%2))
+	}
+	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+	r, ok := c.measureChans()
+	if !ok || r[0] == nil || r[0].Vpp <= 0 {
+		t.Fatal("no measurement")
+	}
+	mid := (r[0].Vmax + r[0].Vmin) / 2
+	at := func(what string) {
+		t.Helper()
+		if v := m.State().Trigger.LevelV(); math.Abs(v+mid) > 0.02 || mid <= 0 {
+			t.Errorf("%s: the level is %g V, the record's middle %g", what, v, mid)
+		}
+	}
+	c.setTrigMid()
+	at("Set to 50 %")
+	_ = c.setTrigLevelV(0)
+	c.levelOnBus(busMsgs{has: [maxChans]bool{true}, mid: [maxChans]float64{mid}})
+	at("a bus's trigger")
+	st := c.eng.Snapshot()
+	hud := render.HUD{NumChans: 1}
+	hud.Ch[0] = render.Channel{VdivV: 1, Probe: 1, Inv: true}
+	c.fillHUDLevel(&hud, &st)
+	if math.Abs(hud.TrigLvlV+mid) > 0.02 || math.Abs(hud.TrigLvlDiv-mid) > 0.02 {
+		t.Errorf("the header says %g V, the marker stands at %g divisions before it is turned over", hud.TrigLvlV, hud.TrigLvlDiv)
+	}
+	c.idleTrigger(0, 1e-3, true)
+	if m.State().Trigger.Slope() != hal.Falling {
+		t.Error("the idle high of the record is a low one on the screen")
 	}
 }

@@ -321,6 +321,6 @@ func (c *Controller) setTrigMid() {
 		c.toast(fmt.Sprintf("Set to 50 %%: no signal on C%d", src+1), 1500*time.Millisecond)
 		return
 	}
-	v := c.lv.SetTrigLevel((m[src].Vmax+m[src].Vmin)/2, src)
+	v := c.lv.SetTrigLevel(c.shownV(src, (m[src].Vmax+m[src].Vmin)/2), src)
 	c.toast("Trigger level 50 %"+sepDot+qty(v, "V", 3), 1500*time.Millisecond)
 }

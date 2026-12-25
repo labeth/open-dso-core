@@ -149,6 +149,9 @@ func setupSummary(st settings.Settings, lv Levels) string {
 	level := st.Trigger.LevelV
 	if !st.Trigger.LevelSet { // a board's own word
 		level = lv.LevelWordV(st.Trigger.LevelCode)
+		if src := st.Trigger.Source; src >= 0 && src < 2 && st.Display.Invert[src] || src >= 2 && src < 4 && st.Display.InvertMore[src-2] {
+			level = 0 - level
+		}
 	}
 	parts = append(parts, kind+"C"+strconv.Itoa(st.Trigger.Source+1)+edge+" "+si(level, "V"))
 	var chs []string

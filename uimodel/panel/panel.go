@@ -527,6 +527,10 @@ type Inverter interface {
 	SetInverted(ch int, on bool)
 }
 
+// turner is an Inverter that turns a channel over by hand: its trigger goes
+// with the trace. SetInverted alone brings a setup's invert back.
+type turner interface{ TurnOver(ch int, on bool) }
+
 // PairInverter is a two-channel display invert: C1 and C2's states as a
 // pair.
 type PairInverter interface {
@@ -543,6 +547,18 @@ type inverter2 struct{ i PairInverter }
 
 // TRLC-LINKS: REQ-DSO-212
 func (v inverter2) IsInverted(ch int) bool { return ch >= 0 && ch < 2 && v.i.Inverted()[ch] }
+
+// TRLC-LINKS: REQ-DSO-212
+func (v inverter2) TurnOver(ch int, on bool) {
+	t, ok := v.i.(turner)
+	switch {
+	case ch < 0 || ch > 1:
+	case ok:
+		t.TurnOver(ch, on)
+	default:
+		v.i.SetInverted(ch, on)
+	}
+}
 
 // TRLC-LINKS: REQ-DSO-212
 func (v inverter2) SetInverted(ch int, on bool) {
