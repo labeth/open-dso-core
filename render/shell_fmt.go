@@ -154,3 +154,13 @@ func appendDepth(b []byte, n int) []byte {
 // keeps unchanged while it is drawn.
 // TRLC-LINKS: REQ-DSO-021
 func bstr(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) } //nolint:gosec // G103: the caller keeps b unchanged (above)
+
+// appendProbe appends probe factor p in up to three significant figures: "10",
+// "2.5", "0.01".
+// TRLC-LINKS: REQ-DSO-021
+func appendProbe(b []byte, p float64) []byte {
+	if p >= 100 {
+		return appendNum(b, p, 0)
+	}
+	return appendNum(b, p, 2-floorLog10(p))
+}

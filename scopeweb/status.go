@@ -182,7 +182,7 @@ func (s *Scope) status() any {
 	chans := make([]ChannelStatus, len(st.Channels))
 	for i, ch := range st.Channels {
 		k := strconv.Itoa(i + 1)
-		probe := probeFactor(ch.Probe)
+		probe := hal.ProbeFactor(ch.Probe)
 		out["vdiv"+k], out["probe"+k], out["cpl"+k], out["off"+k+"_v"] = ch.VoltsDiv/probe, probe, int(ch.Coupling), ch.OffsetV
 		out["zoom"+k], out["bwl"+k], out["inv"+k], out["on"+k] = 1, boolInt(ch.BWLimit > 0), ch.Invert, ch.On
 		chans[i] = ChannelStatus{

@@ -206,12 +206,17 @@ func (f *Frame) Min8Len() int {
 	return 0
 }
 
-// Codes8 is trace ch's 8-bit codes, nil when the frame has no such trace.
+// Sampled reports whether the frame holds samples of channel ch: not of one
+// that was off when it was taken, whose place an Unread trace keeps.
+// TRLC-LINKS: REQ-DSO-1003
+func (f *Frame) Sampled(ch int) bool { return ch >= 0 && ch < len(f.Traces) && !f.Traces[ch].Unread }
+
+// Codes8 is trace ch's 8-bit codes, nil when the frame has no samples of it.
 // The slices returned by these accessors are the trace's own, with its full
 // length; the samples are their first Len().
 // TRLC-LINKS: REQ-DSO-1003
 func (f *Frame) Codes8(ch int) []uint8 {
-	if ch >= len(f.Traces) {
+	if !f.Sampled(ch) {
 		return nil
 	}
 	return f.Traces[ch].Codes8
@@ -220,7 +225,7 @@ func (f *Frame) Codes8(ch int) []uint8 {
 // Precision is trace ch's precision words, nil when absent.
 // TRLC-LINKS: REQ-DSO-1003
 func (f *Frame) Precision(ch int) []uint16 {
-	if ch >= len(f.Traces) {
+	if !f.Sampled(ch) {
 		return nil
 	}
 	return f.Traces[ch].Precision
@@ -229,7 +234,7 @@ func (f *Frame) Precision(ch int) []uint16 {
 // Min8 is trace ch's 8-bit display envelope minima, nil when absent.
 // TRLC-LINKS: REQ-DSO-1003
 func (f *Frame) Min8(ch int) []uint8 {
-	if ch >= len(f.Traces) {
+	if !f.Sampled(ch) {
 		return nil
 	}
 	return f.Traces[ch].Min8
@@ -238,7 +243,7 @@ func (f *Frame) Min8(ch int) []uint8 {
 // Max8 is trace ch's 8-bit display envelope maxima, nil when absent.
 // TRLC-LINKS: REQ-DSO-1003
 func (f *Frame) Max8(ch int) []uint8 {
-	if ch >= len(f.Traces) {
+	if !f.Sampled(ch) {
 		return nil
 	}
 	return f.Traces[ch].Max8

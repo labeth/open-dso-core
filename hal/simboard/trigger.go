@@ -295,7 +295,7 @@ func (t trigger) LevelGrid(src hal.Source) hal.Grid {
 	half := float64(b.profile.Display.DivsV) / 2 * c.VoltsDiv
 	lo, hi := -half-c.OffsetV, half-c.OffsetV
 	if s := b.cfg.LevelStepV; s > 0 {
-		step := s * max(c.Probe, 1)
+		step := s * hal.ProbeFactor(c.Probe)
 		return hal.Grid{Step: step, Min: math.Ceil(lo/step-1e-9) * step, Max: math.Floor(hi/step+1e-9) * step}
 	}
 	return hal.Grid{Step: c.VoltsDiv / b.levelSteps(), Min: lo, Max: hi}

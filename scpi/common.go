@@ -14,7 +14,7 @@ type Commons struct {
 	Test   func() int                 // *TST? result, 0 = pass; nil answers 0
 	Save   func(c *Call, n int) error // *SAV <n>
 	Recall func(c *Call, n int) error // *RCL <n>
-	Wait   func(c *Call)              // *WAI and *OPC?: until pending operations are done
+	Wait   func(c *Call)              // *WAI and *OPC?: until pending operations are done (WaitCapture)
 }
 
 // Commands are the common commands named (all when none is named): *IDN?,

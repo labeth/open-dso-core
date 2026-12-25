@@ -6,6 +6,16 @@ import (
 	"github.com/labeth/open-dso-core/sample"
 )
 
+// ProbeFactor is a probe attenuation as the volts at the tip are scaled by it:
+// p, below 1 too (a current probe's or an amplifier's), and 1 when none is set.
+// TRLC-LINKS: REQ-DSO-015
+func ProbeFactor(p float64) float64 {
+	if p > 0 {
+		return p
+	}
+	return 1
+}
+
 // TakenScale is how trace t's codes on the 8-bit view read in volts at the
 // probe tip: volts = (code - 128)*vpc - off, at the scale and the offset the
 // record was taken with, behind the probe factor of now. A setting changed

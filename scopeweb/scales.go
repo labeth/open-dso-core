@@ -157,7 +157,7 @@ func (v stateScales) Coupling(ch int) int {
 func (v stateScales) Probe(ch int) float64 {
 	st := v.s.state()
 	if ch < len(st.Channels) {
-		return probeFactor(st.Channels[ch].Probe)
+		return hal.ProbeFactor(st.Channels[ch].Probe)
 	}
 	return 1
 }
@@ -201,13 +201,4 @@ func posFrac(st *instrument.State, divs float64) float64 {
 		return 0.5
 	}
 	return 0.5 - st.DelayS/(divs*st.TimeDivS)
-}
-
-// probeFactor is a channel's probe attenuation: 1 when none is set.
-// TRLC-LINKS: REQ-DSO-163
-func probeFactor(p float64) float64 {
-	if p > 0 {
-		return p
-	}
-	return 1
 }

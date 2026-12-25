@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -174,7 +175,7 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 	}
 	sig := f.Codes8(ch)[:valid]
 	c := hud.Ch[ch]
-	probe, cpl := max(c.Probe, 1), c.Cpl
+	probe, cpl := hal.ProbeFactor(c.Probe), c.Cpl
 	vpc, off := c.scale(codesPerDiv(f))
 	if cpl != dsp.CoupleDC { // match the displayed (coupled) trace
 		off = 0
@@ -226,6 +227,19 @@ func trigX(p plotArea, f *sample.Frame, hud HUD) int {
 		return -1
 	}
 	return min(int(frac*float64(p.w)), p.w-1)
+}
+
+// trigAway is the side of the screen the trigger is off: -1 left, 1 right, 0 on
+// it or no record to say.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
+func trigAway(f *sample.Frame, hud HUD) int {
+	switch frac, _ := trigFrac(f, hud); {
+	case frac < 0:
+		return -1
+	case frac > 1:
+		return 1
+	}
+	return 0
 }
 
 // trigFrac is where across the screen the trigger shows: the trigger
@@ -380,6 +394,8 @@ func trigTag(hud HUD) string {
 		return "PULSE " + cond(q.PulseCond, q.PulseMinNs, q.PulseMaxNs) + src
 	case hud.TrigType == 2:
 		return "SLOPE " + cond(q.SlopeCond, q.SlopeMinNs, q.SlopeMaxNs) + src
+	case hud.TrigType == 3 && q.VideoLine <= 0:
+		return "VIDEO any line" + src
 	case hud.TrigType == 3:
 		return fmt.Sprintf("VIDEO L%d%s", q.VideoLine, src)
 	}

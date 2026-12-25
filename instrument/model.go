@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
@@ -35,6 +36,7 @@ type Model struct {
 	frames    FrameSource
 	last      *sample.Frame
 	published uint64    // the newest published frame's number, whoever keeps the frame
+	lastAt    time.Time // when it was published (SincePublish)
 	runMem    runMemory // the trigger mode an armed single shot replaced
 	tdivs     []float64 // the timebase ladder SetTdiv snaps to
 	leases    map[string]lease
@@ -355,7 +357,7 @@ func (m *Model) SetRun(r RunState) {
 func (m *Model) Published(f *sample.Frame) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.published = f.Seq
+	m.published, m.lastAt = f.Seq, time.Now()
 	if m.frames != nil {
 		return // its readers get the fan-out's
 	}
@@ -369,4 +371,16 @@ func (m *Model) Published(f *sample.Frame) {
 		g = &own
 	}
 	m.last = g
+}
+
+// SincePublish is how long ago the owner published its newest frame, 0
+// before the first.
+// TRLC-LINKS: REQ-DSO-008
+func (m *Model) SincePublish() time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lastAt.IsZero() {
+		return 0
+	}
+	return time.Since(m.lastAt)
 }

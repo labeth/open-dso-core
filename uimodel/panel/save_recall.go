@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/settings"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -157,7 +158,7 @@ func setupSummary(st settings.Settings, lv Levels) string {
 	var chs []string
 	add := func(n int, hidden bool, c settings.Channel) {
 		if !hidden && c.VdivV > 0 {
-			chs = append(chs, "C"+strconv.Itoa(n)+" "+si(c.VdivV*max(c.Probe, 1), "V"))
+			chs = append(chs, "C"+strconv.Itoa(n)+" "+si(c.VdivV*hal.ProbeFactor(c.Probe), "V"))
 		}
 	}
 	for i, c := range st.Ch {

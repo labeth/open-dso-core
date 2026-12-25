@@ -5,6 +5,7 @@ package panel
 import (
 	"time"
 
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/settings"
 )
@@ -83,7 +84,7 @@ func (c *Controller) ApplyRefs(in settings.Refs) {
 			if ch < len(o.Cols) && len(o.Cols[ch]) == RefCols {
 				r.cs[ch] = append([]uint8(nil), o.Cols[ch]...)
 			}
-			r.vdiv[ch], r.off[ch], r.probe[ch], r.cpd[ch] = at(o.VdivV, ch), at(o.OffV, ch), max(at(o.Probe, ch), 1), at(o.CPD, ch)
+			r.vdiv[ch], r.off[ch], r.probe[ch], r.cpd[ch] = at(o.VdivV, ch), at(o.OffV, ch), hal.ProbeFactor(at(o.Probe, ch)), at(o.CPD, ch)
 		}
 		if s := o.Setup; s != nil {
 			r.setup = cmpSetup{

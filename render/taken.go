@@ -48,7 +48,7 @@ func (hud *HUD) takenAs(ch int, t *sample.Trace, cpd float64) Channel {
 		return c
 	}
 	vpc, off := c.scale(cpd)
-	o, v := hal.ScaleOf(t, cpd, nil, max(c.Probe, 1), off, vpc)
+	o, v := hal.ScaleOf(t, cpd, nil, hal.ProbeFactor(c.Probe), off, vpc)
 	if o != off || v != vpc {
 		c.own = ownScale{vpc: v, off: o, set: true}
 	}
@@ -73,7 +73,7 @@ func (c *Channel) scale(cpd float64) (vpc, off float64) {
 	if c.own.set {
 		return c.own.vpc, c.own.off
 	}
-	return c.VdivV * float64(max(c.Zoom, 1)) / cpd * max(c.Probe, 1), c.OffV * max(c.Probe, 1)
+	return c.VdivV * float64(max(c.Zoom, 1)) / cpd * hal.ProbeFactor(c.Probe), c.OffV * hal.ProbeFactor(c.Probe)
 }
 
 // VoltsPerCode is how many volts at the probe tip a code of channel ch is on the
@@ -92,13 +92,13 @@ func (hud *HUD) VoltsPerCode(f *sample.Frame, ch int) float64 {
 // lens is where the channel's codes, coupled and inverted as shown, are drawn.
 // TRLC-LINKS: REQ-DSO-015, REQ-DSO-021
 func (c *Channel) lens(cpd float64) lens {
-	div := c.VdivV * max(c.Probe, 1)
+	div := c.VdivV * hal.ProbeFactor(c.Probe)
 	if !c.own.set || !(div > 0) {
 		return lens{z: float64(max(c.Zoom, 1))}
 	}
 	l := lens{z: c.own.vpc * cpd / div}
 	if c.Cpl == dsp.CoupleDC {
-		l.up = (c.OffV*max(c.Probe, 1) - c.own.off) * cpd / div
+		l.up = (c.OffV*hal.ProbeFactor(c.Probe) - c.own.off) * cpd / div
 	}
 	if c.Inv { // inverted codes are mirrored about 127.5 (255 - code), not the centre
 		l.up = l.z - float64(max(c.Zoom, 1)) - l.up
@@ -156,7 +156,7 @@ func (hud *HUD) maskRows(p plotArea) (rows [256]int) {
 	if hud.Ladder != nil {
 		ladder = hud.Ladder(ch)
 	}
-	off, vpc, ok := hal.TakenScale(&hud.MaskTaken, p.cpd, ladder, max(c.Probe, 1))
+	off, vpc, ok := hal.TakenScale(&hud.MaskTaken, p.cpd, ladder, hal.ProbeFactor(c.Probe))
 	if now, nowOff := c.scale(p.cpd); ok && math.Abs(vpc-now) <= .005*now && math.Abs(off-nowOff) <= .5*now {
 		ok = false // alike: code for code
 	}

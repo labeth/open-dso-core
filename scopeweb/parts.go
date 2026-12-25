@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
@@ -151,7 +152,7 @@ func (t triggers) SetZones(zs []wire.Zone) (int, error) {
 		}
 		k := 1.0 // drawn behind another probe factor: the volts of now
 		if v.Probe > 0 {
-			k = probeFactor(t.s.scales().Probe(v.Ch)) / v.Probe
+			k = hal.ProbeFactor(t.s.scales().Probe(v.Ch)) / v.Probe
 		}
 		lo, hi := t.shownZone(v.Ch, v.VLo*k, v.VHi*k)
 		out = append(out, engine.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: lo, VHi: hi, Avoid: v.Avoid, Ch: v.Ch})
@@ -170,7 +171,7 @@ func (t triggers) Zones() []wire.Zone {
 	var out []wire.Zone
 	for _, v := range z.Zones() {
 		lo, hi := t.shownZone(v.Ch, v.VLo, v.VHi)
-		out = append(out, wire.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: lo, VHi: hi, Avoid: v.Avoid, Ch: v.Ch, Probe: probeFactor(t.s.scales().Probe(v.Ch))})
+		out = append(out, wire.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: lo, VHi: hi, Avoid: v.Avoid, Ch: v.Ch, Probe: hal.ProbeFactor(t.s.scales().Probe(v.Ch))})
 	}
 	return out
 }

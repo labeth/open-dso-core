@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel"
@@ -60,8 +61,9 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine bo
 	} else {
 		drawShellGrid(pw, p, yt) // the traces' scale: the decode strip is under it, a lane of its own
 	}
-	tx := -1
+	tx, away := -1, 0
 	if yt {
+		away = trigAway(f, hud)
 		tx = trigX(p, f, hud)
 		if tx >= 0 {
 			vline(pw, tx, 0, p.last()-shRulerIn, cTrigZero)
@@ -83,12 +85,12 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine bo
 	}
 	if yt {
 		over.w, over.last = p.w, p.last()
-		drawShellCursors(sf, pw, p, hud, g, tx, over)
+		drawShellCursors(sf, pw, p, hud, g, tx, away, over)
 		if hud.SRActive {
 			drawSRGate(pw, p, hud)
 		}
 		drawPlotStatus(sf, hud, g, over)
-		drawShellMargins(sf, p, f, asDrawn(hud), g, tx, bus, over)
+		drawShellMargins(sf, p, f, asDrawn(hud), g, tx, away, bus, over)
 	}
 	if traces && hud.ViewMode == 1 {
 		xa, ya := hud.chanPair(hud.XYCh)
@@ -157,7 +159,7 @@ func drawShellTraces(pw Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo
 	}
 	hud.UI.Spec, hud.RefShow = spec, refs
 	if hud.ViewMode == 0 && hud.UI.WS != wsview.Bus && f != nil && (!f.Flags.Has(sample.Envelope) || f.Min8Len() <= 0) {
-		drawShellRefs(pw, p, hud)
+		drawShellRefs(pw, p, f, hud)
 	}
 }
 
@@ -280,7 +282,7 @@ func shellTight(hud HUD) bool {
 // the offset, so turning it does not widen the margins.
 // TRLC-LINKS: REQ-DSO-021
 func axisScale(c Channel, mid int) (unit string, scale float64, dec int) {
-	step := c.VdivV * max(c.Probe, 1)
+	step := c.VdivV * hal.ProbeFactor(c.Probe)
 	unit, scale = "V", 1.0
 	if math.Abs(step)*float64(mid) < 0.9995 {
 		unit, scale = "mV", 1000
@@ -298,7 +300,7 @@ func axisScale(c Channel, mid int) (unit string, scale float64, dec int) {
 // axisNumber appends channel c's volts at division line r.
 // TRLC-LINKS: REQ-DSO-021
 func axisNumber(b []byte, c Channel, r, mid int, scale float64, dec int) []byte {
-	return appendNum(b, (float64(mid-r)*c.VdivV-c.OffV)*max(c.Probe, 1)*scale, dec)
+	return appendNum(b, (float64(mid-r)*c.VdivV-c.OffV)*hal.ProbeFactor(c.Probe)*scale, dec)
 }
 
 // asDrawn is hud with each channel's offset, and the trigger's level, where
@@ -348,7 +350,7 @@ func axisMargins(hud HUD, m *Metrics) (l, r int) {
 		mid := m.DivsV / 2
 		unit, scale, dec := axisScale(c, mid)
 		for r := range m.DivsV + 1 {
-			v := (float64(mid-r)*c.VdivV - c.OffV) * max(c.Probe, 1) * scale // with its trailing zeros: the margin holds at a whole offset
+			v := (float64(mid-r)*c.VdivV - c.OffV) * hal.ProbeFactor(c.Probe) * scale // with its trailing zeros: the margin holds at a whole offset
 			b := strconv.AppendFloat(buf[:0], uimodel.ZeroAt(v, dec), 'f', dec, 64)
 			if r <= 2 { // the top number has the unit, or, zero badges in its place, one under it
 				b = append(append(b, ' '), unit...)
@@ -372,18 +374,29 @@ type plotMarks [2 + MaxChans]image.Rectangle
 const shFocusH = 20
 
 // trigMarks are the trigger's badges: its time at the plot's top, at column
-// tx (-1 none), its level at row ly on its source's side, at the plot's edge
-// when it is off the screen, under the time's where both meet in a corner.
+// tx (-1: off the screen, on the side away says, or none), its level at row ly
+// on its source's side; one off the screen waits at the plot's edge, longer by
+// the arrow that says where it is (offArrow). The level's is under the time's
+// where both meet in a corner.
 // TRLC-LINKS: REQ-DSO-321
-func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
-	if tx >= 0 {
-		x, y := min(max(g.gx+tx-6, g.gx), g.gx+g.gw-13), g.gy
+func trigMarks(p plotArea, hud HUD, g shellGeo, tx, away, ly int) (m plotMarks) {
+	if tx >= 0 || away != 0 {
+		x, y, w := min(max(g.gx+tx-6, g.gx), g.gx+g.gw-13), g.gy, 13
+		if tx < 0 {
+			if x, w = g.gx, 13+offArrowD; away > 0 {
+				x = g.gx + g.gw - w
+			}
+		}
 		if g.focus {
 			y = shFocusH
 		}
-		m[0] = image.Rect(x, y, x+13, y+13)
+		m[0] = image.Rect(x, y, x+w, y+13)
 	}
-	y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13) // one off the screen waits at its edge, without the line
+	h := 14
+	if ly < 0 || ly > p.last() {
+		h += offArrowD
+	}
+	y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()+1-h) // one off the screen waits at its edge, without the line
 	left := hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0
 	x := g.gx + g.gw - 13
 	if left {
@@ -396,7 +409,7 @@ func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
 			x -= shBadgeW + 1
 		}
 	}
-	m[1] = image.Rect(x, y, x+13, y+14)
+	m[1] = image.Rect(x, y, x+13, y+h)
 	if m[1].Overlaps(m[0]) {
 		m[1] = m[1].Add(image.Pt(0, m[0].Max.Y-y))
 	}
@@ -425,7 +438,7 @@ func (m *plotMarks) clearX(x, y, w, dir int) int {
 // plot's bottom, and inside it the trigger's T at its time and at its level
 // (on the side of the channel it watches).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
-func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, tx int, bus bool, over *overText) {
+func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, tx, away int, bus bool, over *overText) {
 	mid := float64(p.m.DivsV) / 2
 	divOf := func(y int) float64 { return mid - float64(y)*float64(p.m.DivsV)/float64(p.last()) } // divisions above centre
 	// an inverted trace is drawn at 255-code: its centre is one code lower
@@ -438,15 +451,21 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 	ly := p.sy(sample.Mid8 + hud.TrigLvlDiv*p.cpd + invBias(hud.TrigSrc))
 	var zero [MaxChans]int
 	var zeroOK [MaxChans]bool
+	var zeroTo [MaxChans]image.Point // where a zero off the screen is
 	for ch := range min(hud.numChans(), MaxChans) {
 		c := hud.Ch[ch]
 		if !hud.shown(ch) || c.VdivV <= 0 {
 			continue
 		}
-		zero[ch] = min(max(p.sy(sample.Mid8+c.OffV*p.cpd/c.VdivV+invBias(ch)), 0), p.last())
+		at := p.sy(sample.Mid8 + c.OffV*p.cpd/c.VdivV + invBias(ch))
+		if zero[ch] = min(max(at, 0), p.last()); at < zero[ch] {
+			zeroTo[ch].Y = -1
+		} else if at > zero[ch] {
+			zeroTo[ch].Y = 1
+		}
 		zeroOK[ch] = true
 	}
-	marks := trigMarks(p, hud, g, tx, ly)
+	marks := trigMarks(p, hud, g, tx, away, ly)
 	sides := openMargins(sf, g)
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
 		if !zeroOK[ch] {
@@ -476,6 +495,7 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		}
 		marks[2+ch] = image.Rect(bx, y-8, bx+bw, y+8)
 		fillRect(sides[axisSide(ch)], bx, y-8, bw, 16, chanColor(ch))
+		offArrow(sides[axisSide(ch)], marks[2+ch], zeroTo[ch], cBadgeInk)
 		UITextMid(sides[axisSide(ch)], bx+bw/2, textY(fSansB, y-8, 16), chanDigits[ch], cBadgeInk, fSansB)
 	}
 	drawRuler(sf, p, f, hud, g, &marks, over)
@@ -494,10 +514,53 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 	for _, b := range marks {
 		over.add(b)
 	}
-	for _, b := range marks[:2] {
-		if !b.Empty() {
-			fillRect(sf, b.Min.X, b.Min.Y, b.Dx(), b.Dy(), cTrig)
-			UITextMid(sf, b.Min.X+6, textY(fSansB, b.Min.Y, b.Dy()), "T", cBadgeInk, fSansB)
+	for i, b := range marks[:2] {
+		if b.Empty() {
+			continue
+		}
+		fillRect(sf, b.Min.X, b.Min.Y, b.Dx(), b.Dy(), cTrig)
+		var to image.Point // where it is, when that is off the screen
+		switch {
+		case i == 0 && tx < 0:
+			to.X = away
+		case i == 1 && ly < 0:
+			to.Y = -1
+		case i == 1 && ly > p.last():
+			to.Y = 1
+		}
+		offArrow(sf, b, to, cBadgeInk)
+		if to.X < 0 { // the letter beside the arrow
+			b.Min.X += offArrowD
+		} else if to.Y < 0 {
+			b.Min.Y += offArrowD
+		} else if to.Y > 0 {
+			b.Max.Y -= offArrowD
+		}
+		UITextMid(sf, b.Min.X+6, textY(fSansB, b.Min.Y, b.Dy()), "T", cBadgeInk, fSansB)
+	}
+}
+
+// offArrowD is how deep the arrow of a badge off the screen is.
+const offArrowD = 4
+
+// offArrow draws in badge b, at its edge that way, the arrow that says its
+// place is off the screen towards to; none for the zero to.
+// TRLC-LINKS: REQ-DSO-321
+func offArrow(sf Canvas, b image.Rectangle, to image.Point, c Color) {
+	if to == (image.Point{}) {
+		return
+	}
+	mx, my := (b.Min.X+b.Max.X-1)/2, (b.Min.Y+b.Max.Y-1)/2
+	for d := range offArrowD - 1 {
+		switch {
+		case to.X < 0:
+			vline(sf, b.Min.X+1+d, my-d, my+d, c)
+		case to.X > 0:
+			vline(sf, b.Max.X-2-d, my-d, my+d, c)
+		case to.Y < 0:
+			hline(sf, mx-d, mx+d, b.Min.Y+1+d, c)
+		default:
+			hline(sf, mx-d, mx+d, b.Max.Y-2-d, c)
 		}
 	}
 }
@@ -735,7 +798,7 @@ func rulerStep(div float64) float64 {
 // the ruler and the other cursor's. A cursor beyond the plot shows as an
 // arrow at its edge.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
-func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int, over *overText) {
+func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx, away int, over *overText) {
 	if !hud.CurOn {
 		return
 	}
@@ -751,7 +814,7 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int, ov
 	if g.inPlot && g.read == readBottom {
 		bottom -= shStatusH // and over Scope's readings
 	}
-	taken := trigMarks(p, asDrawn(hud), g, tx, p.sy(sample.Mid8+asDrawn(hud).TrigLvlDiv*p.cpd))
+	taken := trigMarks(p, asDrawn(hud), g, tx, away, p.sy(sample.Mid8+asDrawn(hud).TrigLvlDiv*p.cpd))
 	switch {
 	case g.focus: // the zero badges are inside the plot: beside the ends
 		taken[2], taken[3] = image.Rect(0, top, shBadgeW+1, bottom), image.Rect(end-shBadgeW-1, top, end, bottom)
@@ -951,7 +1014,7 @@ func cursorReadout(b []byte, f *sample.Frame, hud HUD, m *Metrics) []byte {
 		b = append(b, "ΔV "...)
 		b = append(b, chanLongName(ch)...)
 		b = append(b, ' ')
-		b = appendQ(b, frac*hud.Ch[ch].VdivV*max(hud.Ch[ch].Probe, 1)*float64(m.DivsV), "V", 3, false)
+		b = appendQ(b, frac*hud.Ch[ch].VdivV*hal.ProbeFactor(hud.Ch[ch].Probe)*float64(m.DivsV), "V", 3, false)
 	}
 	return b
 }
@@ -1216,30 +1279,38 @@ var shRefCols [2]Color
 const shRefOn, shRefOff = 6, 4
 
 // drawShellRefs draws the saved references dashed over the traces, at the
-// live V/div and offset, so each keeps the volts it was saved at (drawRefs'
-// arithmetic); an edge is a whole line, the dashes are along the time.
+// live V/div, offset and time/div, so each keeps the volts and the times it was
+// saved at (refSpan, refLine); an edge is a whole line, the dashes are along the
+// time.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-138
-func drawShellRefs(sf Canvas, p plotArea, hud HUD) {
+func drawShellRefs(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	for i, on := range hud.RefShow {
 		if !on {
 			continue
 		}
+		at, per := refSpan(f, hud, i)
 		for ch, r := range hud.Ref[i] {
 			if len(r) == 0 || ch >= max(hud.numChans(), 1) {
 				continue
 			}
-			lc := &hud.Ch[ch]
-			k, b := 1.0, 0.0
-			if v, live := hud.RefVdiv[i][ch], lc.VdivV*float64(max(lc.Zoom, 1)); v > 0 && live > 0 {
-				pr := max(hud.RefProbe[i][ch], 1) / max(lc.Probe, 1)
-				k, b = v*pr/live, (lc.OffV-hud.RefOff[i][ch]*pr)*p.cpd/live
-			}
-			k, b = k*float64(max(lc.Zoom, 1)), b*float64(max(lc.Zoom, 1))
+			line := refLine(hud, i, ch, p.cpd)
 			py := -1
 			for x := range p.w {
-				y := p.sy(sample.Mid8 + (float64(r[x*len(r)/p.w])-sample.Mid8)*k + b)
-				if d := y - py; py >= 0 && (d > 3 || d < -3) {
-					vline(sf, x, min(y, py), max(y, py), shRefCols[i])
+				lo, hi, ok := refCodes(r, at, per, x, p.w)
+				if !ok {
+					py = -1
+					continue
+				}
+				y, last := p.sy(line.of(hi)), p.sy(line.of(lo))
+				if y > last {
+					y, last = last, y
+				}
+				if d := max(y-py, py-y); py >= 0 && d > 3 || last-y > 1 {
+					from, to := y, last
+					if py >= 0 {
+						from, to = min(y, py), max(last, py)
+					}
+					vline(sf, x, from, to, shRefCols[i])
 				} else if x%(shRefOn+shRefOff) < shRefOn {
 					vline(sf, x, y, min(y+1, p.last()), shRefCols[i])
 				}

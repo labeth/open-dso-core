@@ -428,7 +428,8 @@ func (x *FrameMask) window(m *Mask, f *sample.Frame, valid int, posFrac float64)
 // posFrac across a screen of divsH divisions: each screen column's sample
 // on the 8-bit view, widened by xDivs divisions either way in time and
 // yDivs divisions either way in level (a pass/fail mask made from the
-// current waveform). Nil when f has no such trace or no trigger.
+// current waveform). Nil when f has no samples of the channel (one that was
+// off stands in the frame as a flat line) or no trigger.
 // TRLC-LINKS: REQ-DSO-014
 func MaskFromFrame(f *sample.Frame, ch int, posFrac, xDivs, yDivs float64, divsH int) *Mask {
 	if f == nil || f.TriggerAt < 0 || divsH <= 0 {
@@ -436,7 +437,7 @@ func MaskFromFrame(f *sample.Frame, ch int, posFrac, xDivs, yDivs float64, divsH
 	}
 	var tr *sample.Trace
 	for i := range f.Traces {
-		if f.Traces[i].Ch == ch {
+		if f.Traces[i].Ch == ch && !f.Traces[i].Unread {
 			tr = &f.Traces[i]
 		}
 	}

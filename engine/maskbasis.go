@@ -51,7 +51,7 @@ func maskBasisOf(s instrument.State, ch int) MaskBasis {
 		b.Zones = append([]instrument.Zone{}, s.Zones...)
 		for i := range b.Zones { // volts at the input: another probe factor leaves the same zone
 			if z := &b.Zones[i]; z.Ch >= 0 && z.Ch < len(s.Channels) {
-				p := max(s.Channels[z.Ch].Probe, 1)
+				p := hal.ProbeFactor(s.Channels[z.Ch].Probe)
 				z.VLo, z.VHi = float64(float32(z.VLo/p)), float64(float32(z.VHi/p))
 			}
 		}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
@@ -573,7 +574,8 @@ func (h *hdFill) maths(win [2]float64) *hdMath {
 // the measurements read it.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) voltTable(t *[256]float64, ch int) {
-	tip := tipVolts(h.f.Codes8(ch)[:h.g.valid], h.f, h.s, ch)
+	codes := h.f.Codes8(ch) // none of a channel the record has not
+	tip := tipVolts(codes[:min(len(codes), h.g.valid)], h.f, h.s, ch)
 	for c := range t {
 		t[c] = tip.volts(uint8(c))
 	}
@@ -675,7 +677,7 @@ func (h *hdFill) refPoints(slot, ch int, r *refWave) []float32 {
 	if !(live > 0) {
 		live = 1
 	}
-	p := max(k.refP, 1) / max(k.probe, 1)
+	p := hal.ProbeFactor(k.refP) / hal.ProbeFactor(k.probe)
 	for _, c := range r.cs[ch] {
 		// its volts at the tip then, on the live channel's scale and offset
 		v := (float64(c)-sample.Mid8)*k.refVdiv/cpd - k.refOff
@@ -784,7 +786,8 @@ func (h *hdFill) ghost(g *hdGhost, d *hdDragged) {
 	k := h.v.Channels[ch]
 	k.Ground = d.from
 	zoom, shift := render.HDPlaced(&h.u.Frame.Traces[ch], &k)
-	codes := h.f.Codes8(ch)[:h.g.valid]
+	codes := h.f.Codes8(ch)
+	codes = codes[:min(max(h.g.valid, 0), len(codes))]
 	cpd := h.f.Traces[ch].CodesPerDiv8()
 	if len(codes) == 0 || !(cpd > 0) || k.Coupling != "DC" {
 		return

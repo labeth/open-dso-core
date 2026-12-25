@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
 )
@@ -79,7 +80,7 @@ func (c *Controller) fillHUDLevel(hud *render.HUD, st *instrument.Stats) {
 		return
 	}
 	k := hud.Ch[src]
-	probe := max(k.Probe, 1)
+	probe := hal.ProbeFactor(k.Probe)
 	if lm, ok := c.lv.(hudLevelMarker); ok {
 		v, set := lm.TrigLevelBNCIn(*st, src)
 		if set {

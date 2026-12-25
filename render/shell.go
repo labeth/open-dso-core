@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
@@ -413,7 +414,7 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 	acquiring := hud.Running && f != nil && f.Snapshot.TdivS > 0 && hud.TdivS > 0 &&
 		math.Abs(f.Snapshot.TdivS-hud.TdivS) > 1e-9*hud.TdivS
 	said := false // the notice is in the frame: no box
-	pf := f       // the record the plot draws: none of this timebase yet while acquiring
+	pf := f       // the record drawn and read: none of this timebase yet while acquiring
 	if acquiring {
 		pf = nil
 	}
@@ -434,10 +435,10 @@ func renderShell(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 		drawShellFocus(sf, pf, hud, g)
 	default:
 		drawShellPlot(sf, pf, f, hud, g, fine, persist, acquiring, &over)
-		drawPaneStrip(sf, f, hud, g)
-		said = drawShellSub(sf, f, hud, g, &over)
+		drawPaneStrip(sf, pf, hud, g)
+		said = drawShellSub(sf, pf, hud, g, &over)
 		cursorLines(sf, hud, g, &over)
-		drawStrip(sf, stFoot, foot, func(sf Canvas) { drawShellFoot(sf, f, hud, g, true) })
+		drawStrip(sf, stFoot, foot, func(sf Canvas) { drawShellFoot(sf, pf, hud, g, true) })
 		if ui.Keys != nil {
 			drawKeysStrip(sf, ui.Keys, g)
 		} else {
@@ -486,7 +487,7 @@ func drawShellFocus(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 			}
 			x += 12
 			b := append(append(buf[:0], chanLongName(ch)...), ' ')
-			b = appendQ(b, ch0.VdivV*max(ch0.Probe, 1), "V/div", 3, true)
+			b = appendQ(b, ch0.VdivV*hal.ProbeFactor(ch0.Probe), "V/div", 3, true)
 			if freq {
 				b = appendFreq(append(b, "  "...), f, hud, ch)
 			}
@@ -766,7 +767,10 @@ func appendTrigTag(b []byte, hud HUD) []byte {
 	case hud.TrigType == 2:
 		kind, cond, lo, hi = " slope", q.SlopeCond, q.SlopeMinNs, q.SlopeMaxNs
 	case hud.TrigType == 3:
-		return appendInt(append(append(b, chanLongName(hud.TrigSrc)...), " video line "...), q.VideoLine)
+		if b = append(b, chanLongName(hud.TrigSrc)...); q.VideoLine <= 0 { // 0 is any of them
+			return append(b, " video · every line"...)
+		}
+		return appendInt(append(b, " video line "...), q.VideoLine)
 	default:
 		return b
 	}
@@ -943,7 +947,7 @@ var chanShort = [MaxChans]string{"1:", "2:", "3:", "4:"}
 // footChans writes each channel's scale, coupling and probe from x and
 // returns the first free column; with no canvas it only measures. short
 // writes less: 1 the volts a division without "/div", 2 no plain coupling,
-// 3 the channel's number alone. The reason a channel that is off is sampled
+// 3 the channel's number alone, no bandwidth limit and no invert. The reason a channel that is off is sampled
 // stays: in every workspace it is why the rate is halved.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-315, REQ-DSO-333
 func footChans(sf Canvas, hud HUD, x, y, cy, short int) int {
@@ -982,15 +986,21 @@ func footChans(sf Canvas, hud HUD, x, y, cy, short int) int {
 		if short > 0 {
 			unit, dot = "V", " "
 		}
-		probe := max(c.Probe, 1)
+		probe := hal.ProbeFactor(c.Probe)
 		b := appendQ(buf[:0], c.VdivV*probe, unit, 3, true)
 		if cpl := cplName(c.Cpl); short < 2 || cpl != "DC" {
 			b = append(append(b, dot...), cpl...)
 		}
 		if probe != 1 { // 1× is the plain case: unsaid
 			b = append(b, dot...)
-			b = appendNum(b, probe, 0)
+			b = appendProbe(b, probe)
 			b = append(b, "×"...)
+		}
+		if short < 3 && c.BW {
+			b = append(append(b, dot...), "BW"...)
+		}
+		if short < 3 && c.Inv {
+			b = append(append(b, dot...), "Inv"...)
 		}
 		put(bstr(b), col, fSansB)
 		x += 9

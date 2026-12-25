@@ -570,6 +570,7 @@ type hdOptsKey struct {
 	band, layer, adsr                                                 string
 	mathCh                                                            [2]int
 	tolCpd                                                            float64
+	probe                                                             [maxChans]float64
 	srActive, noMeas, maskBusy, maskSet, stacking, streams, detecting bool
 	hardcopy, zoomed, mathOn, curOn, serial, noPeak                   bool
 	refHas                                                            [2]bool
@@ -586,7 +587,7 @@ func hdOptsKeyOf(s *sv) hdOptsKey {
 		tolCpd: s.cpdOf(s.st.TrigSource), srActive: s.srActive, noMeas: len(s.meas) == 0, maskBusy: s.maskBusy,
 		maskSet: s.st.MaskSet, stacking: s.stacking, streams: s.decMode == decModeStream, detecting: s.ui.busDetecting,
 		hardcopy: s.hasHardcopy, zoomed: s.zoom > 1, mathOn: s.mathMode != 0, curOn: s.curOn, serial: s.hasSerial, noPeak: s.st.PeakWhy != "",
-		refHas: s.refHas, slots: s.slotUsed, on: s.chDisp,
+		refHas: s.refHas, slots: s.slotUsed, on: s.chDisp, probe: s.probe,
 	}
 }
 

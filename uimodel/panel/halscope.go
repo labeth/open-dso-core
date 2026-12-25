@@ -352,7 +352,7 @@ func (s *HALScope) setChannel(ch int, fn func(*hal.Channel)) error {
 
 // probeOf is a channel's probe factor (at least 1).
 // TRLC-LINKS: REQ-DSO-135
-func probeOf(c hal.Channel) float64 { return max(c.Probe, 1) }
+func probeOf(c hal.Channel) float64 { return hal.ProbeFactor(c.Probe) }
 
 // halAnalog is the front end at the BNC.
 type halAnalog struct{ s *HALScope }
@@ -503,32 +503,15 @@ func (a halAnalog) Coupling(ch int) int {
 // stay. The trigger level is left alone: a restored setup sets it itself, in
 // volts at the tip.
 // TRLC-LINKS: REQ-DSO-015
-func (a halAnalog) SetProbe(ch int, x float64) { a.setProbe(ch, x, false) }
+func (a halAnalog) SetProbe(ch int, x float64) {
+	_ = a.s.m.Change(func(st *instrument.State) error { st.SetProbe(ch, hal.ProbeFactor(x)); return nil })
+}
 
 // PickProbe is SetProbe for a probe picked at the scope: the trigger level
 // stays at the BNC too, when the trigger watches ch.
 // TRLC-LINKS: REQ-DSO-015, REQ-DSO-318
-func (a halAnalog) PickProbe(ch int, x float64) { a.setProbe(ch, x, true) }
-
-// setProbe applies a probe factor in one change of the Model: each of the
-// V/div, the offset and (with level) the trigger level is multiplied by the
-// factor's ratio, so at the BNC it does not move.
-// TRLC-LINKS: REQ-DSO-015, REQ-DSO-318
-func (a halAnalog) setProbe(ch int, x float64, level bool) {
-	x = max(x, 1)
-	_ = a.s.m.Change(func(st *instrument.State) error {
-		if ch < 0 || ch >= len(st.Channels) {
-			return nil
-		}
-		c := &st.Channels[ch]
-		k := x / probeOf(*c)
-		c.Probe, c.VoltsDiv, c.OffsetV = x, c.VoltsDiv*k, c.OffsetV*k
-		st.ScaleZones(ch, k)
-		if src := st.Trigger.Source(); level && src.Kind == hal.Analog && src.Index == ch {
-			_ = st.Trigger.ScaleLevel(k, len(st.Channels)) // refused: the level stays
-		}
-		return nil
-	})
+func (a halAnalog) PickProbe(ch int, x float64) {
+	_ = a.s.m.Change(func(st *instrument.State) error { st.PickProbe(ch, hal.ProbeFactor(x)); return nil })
 }
 
 // ProbeFactor is channel ch's probe factor.
@@ -569,10 +552,10 @@ func (halAnalog) OffsetSet(int) bool { return true }
 // TRLC-LINKS: REQ-DSO-095
 func (a halAnalog) SetOffsetV(ch int, v float64) { halLevels(a).SetOffset(ch, v) }
 
-// ProbeOK takes any factor of at least 1: the Model's check refuses what
+// ProbeOK takes any factor above 0: the Model's check refuses what
 // the board does not offer.
 // TRLC-LINKS: REQ-DSO-089
-func (halAnalog) ProbeOK(x float64) bool { return x >= 1 }
+func (halAnalog) ProbeOK(x float64) bool { return x > 0 }
 
 // halLevels are the trigger level (at the tip) and the offsets (at the
 // BNC) in the Model.

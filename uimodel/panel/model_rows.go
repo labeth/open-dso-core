@@ -571,10 +571,21 @@ func chanRows(ch int) []*row {
 		id: p + "probe", label: "Probe", kind: wsview.Enum,
 		help: "Probe attenuation; scales every reading.", knob: "Readouts, V/div and offset scale with the probe.",
 		rel: hasFE, why: "an analog front end",
-		opts: staticOpts([]opt{{1, "1x"}, {10, "10x"}, {100, "100x"}}),
-		get:  func(s *sv) int { return int(s.probe[ch] + 0.5) },
-		set:  func(c *Controller, v int) error { return c.setProbe(ch, v) },
-		def:  func(c *Controller) error { return c.setProbe(ch, 1) },
+		opts: func(s *sv) []opt {
+			if probeChoice(s.probe[ch]) != otherProbe {
+				return probeOpts
+			}
+			// a factor picked on the page or set by a host, among them while it is in use
+			return append(slices.Clip(probeOpts), opt{otherProbe, join(probeText(s.probe[ch]), "x")})
+		},
+		get: func(s *sv) int { return probeChoice(s.probe[ch]) },
+		set: func(c *Controller, v int) error {
+			if v == otherProbe {
+				return nil // the one it has
+			}
+			return c.setProbe(ch, v)
+		},
+		def: func(c *Controller) error { return c.setProbe(ch, 1) },
 	}
 	vdiv := &row{
 		id: p + "vdiv", label: "V/div", kind: wsview.Number, unit: "V", whole: true,

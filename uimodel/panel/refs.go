@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel"
@@ -20,16 +21,16 @@ import (
 const RefCols = 800
 
 // refWave is a saved snapshot of the channels as they were drawn, overlaid
-// dim for comparison (parity with the web REF A/B). Screen-space: it holds
-// the RefCols points of the screen at the save, so it lines up while the timebase is
-// unchanged — the bench "save a good trace, tweak, compare". It keeps the
-// volts it was saved at: Vdiv/Off are each channel's analog V/div and offset
-// then, so a later V/div or position change redraws it at the same volts.
+// dim for comparison (parity with the web REF A/B): the RefCols points of the
+// screen at the save — the bench "save a good trace, tweak, compare". It keeps
+// the volts and the times it was saved at: Vdiv/Off are each channel's analog
+// V/div and offset then, tdiv and posFrac the timebase and the trigger's place,
+// so a later change of either redraws it at the same volts and times.
 // TRLC-LINKS: REQ-DSO-138
 type refWave struct {
 	cs        [maxChans][]uint8 // each channel's columns, nil for one it did not hold
 	vdiv, off [maxChans]float64
-	tdiv      float64           // the timebase it was stored at (it lines up only there)
+	tdiv      float64           // the timebase it was stored at
 	posFrac   float64           // where the trigger sat across the screen then
 	probe     [maxChans]float64 // each channel's probe factor then (1 without a front end)
 	cpd       [maxChans]float64 // each channel's codes a division then (0: defaultCodesPerDiv)
@@ -59,6 +60,8 @@ type RefWave struct {
 	Ch        [maxChans][]uint8 // per channel: RefCols display codes, nil if the channel was absent
 	Vdiv, Off [maxChans]float64 // per channel: analog V/div and offset volts at the save
 	Probe     [maxChans]float64 // per channel: the probe factor at the save
+	TdivS     float64           // the time/div at the save
+	PosFrac   float64           // where the trigger sat across the screen then
 	Show      bool
 }
 
@@ -103,7 +106,7 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 	if c.fe != nil {
 		for ch := range c.nch {
 			r.vdiv[ch] = c.fe.RangeV(ch)
-			r.probe[ch] = max(c.fe.ProbeFactor(ch), 1)
+			r.probe[ch] = hal.ProbeFactor(c.fe.ProbeFactor(ch))
 			cpl[ch] = c.fe.Coupling(ch)
 			if cpl[ch] != dsp.CoupleAC { // as the HUD's offset
 				r.off[ch] = c.lv.OffsetIn(ch, st)
@@ -240,7 +243,7 @@ func (c *Controller) RefsExport() [2]RefExport {
 			n := max(c.nch, 2)
 			e.Vdiv, e.Off, e.Probe = make(ChanValues, n), make(ChanValues, n), make(ChanValues, n)
 			for ch := range n {
-				p := max(r.probe[ch], 1)
+				p := hal.ProbeFactor(r.probe[ch])
 				e.Vdiv[ch], e.Off[ch], e.Probe[ch] = r.vdiv[ch]*p, r.off[ch]*p, p
 			}
 			if s := r.setup; s.has {
@@ -294,7 +297,7 @@ func (c *Controller) RefView() [2]RefWave {
 	var out [2]RefWave
 	for i, r := range c.refs {
 		if r.has {
-			out[i] = RefWave{Ch: r.cs, Vdiv: r.vdiv, Off: r.off, Probe: r.probe, Show: r.show}
+			out[i] = RefWave{Ch: r.cs, Vdiv: r.vdiv, Off: r.off, Probe: r.probe, TdivS: r.tdiv, PosFrac: r.posFrac, Show: r.show}
 		}
 	}
 	return out

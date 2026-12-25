@@ -10,6 +10,7 @@ import (
 
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
@@ -703,7 +704,7 @@ func (h *hdFill) dockChannel(ch int) {
 	s, d := h.s, h.channel(ch)
 	k := &h.v.Channels[ch]
 	k.Scale, k.Position, k.Ground = h.settingOf(hdVdivIDs[ch]), h.settingOf(hdOffsetIDs[ch]), h.ground(ch)
-	k.Coupling, k.Probe = h.coupling(ch), join(itoa(int(s.probe[ch]+.5)), hdTimes)
+	k.Coupling, k.Probe = h.coupling(ch), join(probeText(s.probe[ch]), hdTimes)
 	k.Invert, k.Probed = s.hasInv && s.inv[ch], h.probed(ch)
 	if s.hasBWL && s.bwl[ch] {
 		k.Limit = "20M"
@@ -986,7 +987,7 @@ func (h *hdFill) extraRef(x *touchui.Extra, i int) {
 	if len(holds) > len("CH1") {
 		x.Title = holds
 	}
-	stored := r.vdiv[first] * max(r.probe[first], 1)
+	stored := r.vdiv[first] * hal.ProbeFactor(r.probe[first])
 	drawn := stored
 	if h.s.chDisp[first] && !r.own {
 		drawn = h.s.vdivTip(first)

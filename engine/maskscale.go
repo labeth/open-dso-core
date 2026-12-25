@@ -36,8 +36,8 @@ const railReach = 2
 // TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
 func (m *Mask) On(t *sample.Trace, ladder []hal.Step, probe float64) (on *Mask, cut bool) {
 	own := MaskTaken(t)
-	o, v, ok := hal.TakenScale(&own, own.CodesPerDiv, ladder, max(probe, 1))
-	mo, mv, mok := hal.TakenScale(&m.Taken, m.Taken.CodesPerDiv, ladder, max(probe, 1))
+	o, v, ok := hal.TakenScale(&own, own.CodesPerDiv, ladder, hal.ProbeFactor(probe))
+	mo, mv, mok := hal.TakenScale(&m.Taken, m.Taken.CodesPerDiv, ladder, hal.ProbeFactor(probe))
 	if !ok || !mok || !(v > 0) || math.Abs(mv-v) <= .005*v && math.Abs(mo-o) <= .5*v {
 		return m, false
 	}
@@ -116,7 +116,7 @@ func (x *FrameMask) zoomNow(ch int) float64 {
 		return 0
 	}
 	c := x.fe.Get(ch)
-	v := c.VoltsDiv / max(c.Probe, 1)
+	v := c.VoltsDiv / hal.ProbeFactor(c.Probe)
 	for _, s := range x.fe.Ladder(ch) {
 		if v > 0 && math.Abs(s.VoltsDiv/v-1) < 1e-3 {
 			return max(s.Zoom, 1)

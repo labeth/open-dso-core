@@ -101,7 +101,7 @@ func (c *Controller) readingsStale(s *sv) bool {
 // drawing.
 // TRLC-LINKS: REQ-DSO-168
 func (c *Controller) hudChannel(s *sv, ch int) render.Channel {
-	k := render.Channel{Show: true, VdivV: s.vert[ch].vdiv, Probe: s.probe[ch], Cpl: s.cpl[ch]}
+	k := render.Channel{Show: true, VdivV: s.vert[ch].vdiv, Probe: s.probe[ch], Cpl: s.cpl[ch], BW: s.bwl[ch]}
 	if z, ok := c.fe.(hudZoom); ok {
 		k.Zoom = z.Zoom(ch)
 	} else if k.VdivV > 0 {
