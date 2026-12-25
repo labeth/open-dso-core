@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -237,31 +238,33 @@ func TestStreamThatReadsNothingReadsItsLevelsAgain(t *testing.T) {
 // for the one before it: both are of the moment the scope started.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-222
 func TestSettledDecodeWantsALaterCapture(t *testing.T) {
-	eng := newEng()
-	c := newCtl(eng, &fakeFE{idx: [2]int{8, 8}}, testTdivs, 50e-6, t.Logf)
-	eng.SetRunning(true)
-	t0 := time.Now()
-	seq := func() uint64 { // the second capture comes just before the wait ends, the settled ones after it
-		switch d := time.Since(t0); {
-		case d < streamSettle-10*time.Millisecond:
-			return 1
-		case d < streamSettle+60*time.Millisecond:
-			return 2
-		default:
-			return 3 + uint64((d-streamSettle)/(20*time.Millisecond))
+	synctest.Test(t, func(t *testing.T) {
+		eng := newEng()
+		c := newCtl(eng, &fakeFE{idx: [2]int{8, 8}}, testTdivs, 50e-6, t.Logf)
+		eng.SetRunning(true)
+		t0 := time.Now()
+		seq := func() uint64 { // the second capture comes just before the wait ends, the settled ones after it
+			switch d := time.Since(t0); {
+			case d < streamSettle-10*time.Millisecond:
+				return 1
+			case d < streamSettle+60*time.Millisecond:
+				return 2
+			default:
+				return 3 + uint64((d-streamSettle)/(20*time.Millisecond))
+			}
 		}
-	}
-	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(&sample.Frame{Seq: seq()}) })
-	read := func() (decode.Result, float64, bool) {
-		if seq() <= 2 {
-			return decode.Result{OK: true, Thr: 202}, 1e-6, true
+		c.SetFrameSource(func(fn func(*sample.Frame)) { fn(&sample.Frame{Seq: seq()}) })
+		read := func() (decode.Result, float64, bool) {
+			if seq() <= 2 {
+				return decode.Result{OK: true, Thr: 202}, 1e-6, true
+			}
+			return decode.Result{OK: true, Thr: 128}, 1e-6, true
 		}
-		return decode.Result{OK: true, Thr: 128}, 1e-6, true
-	}
-	r, dt, _ := read()
-	if r, _ = c.settledDecode(r, dt, read, func() bool { return true }); r.Thr != 128 {
-		t.Fatalf("threshold %.0f, of the captures before the lines settled", r.Thr)
-	}
+		r, dt, _ := read()
+		if r, _ = c.settledDecode(r, dt, read, func() bool { return true }); r.Thr != 128 {
+			t.Fatalf("threshold %.0f, of the captures before the lines settled", r.Thr)
+		}
+	})
 }
 
 // runningStream is settleRig with its Stream view reading the bus.

@@ -156,11 +156,14 @@ func TestBusSearchReadsOnFromAFewUARTBytes(t *testing.T) {
 		return f
 	}
 	cut := record(0, 10e-9, 10000)
-	for from := 0.0; framecalc.Detect(cut, "hex").Proto != protoUART; from += 7e-6 {
-		if from > 1e-3 {
-			t.Fatal("no part of the line reads as a UART: the test shows nothing")
+	for from := 0.0; from < 1e-3; from += 7e-6 {
+		part := record(from, 10e-9, 10000)
+		switch res := framecalc.Detect(part, "hex"); {
+		case res.Proto == protoUART && !scantUART(res):
+			t.Errorf("100 us of CAN from %.0f us on read as a UART the search takes: %v", from*1e6, res.Bytes)
+		case res.Proto == protoUART:
+			cut = part
 		}
-		cut = record(from, 10e-9, 10000)
 	}
 	_, base, fe := newC(t)
 	eng := &searchLeaseEng{fakeEng: base}

@@ -1,0 +1,165 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-DECODE
+
+package decode
+
+import "math"
+
+// chanceReading reports a reading its bus never gives, or gives no more
+// surely than another line does by chance: a piece of a line too short to
+// tell, which a slower look tells. s is the slicing of the line read (the
+// clock's, of a pair).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func chanceReading(r Result, s *sliced) bool {
+	switch r.Proto {
+	case protoUART:
+		return uartOffCells(r, s) || (len(r.Bytes) < 8 && r.SPB > 0 && uartFragment(r, s))
+	case protoManchester:
+		// every bit alike is a square wave (a stepper's STEP pulses)
+		return len(r.Bytes) > 0 && sameBits(r.Bytes)
+	case protoIRRC5:
+		return rc5AllOnes(r)
+	case protoI2C:
+		return i2cEmpties(r) >= 2
+	}
+	return false
+}
+
+// sameBits reports bytes that are all 0x00 or all 0xFF.
+// TRLC-LINKS: REQ-DSO-018
+func sameBits(b []int) bool {
+	for _, v := range b {
+		if v != b[0] {
+			return false
+		}
+	}
+	return b[0] == 0 || b[0] == 0xff
+}
+
+// uartRuns calls f with each run of the line at the level UART's start bit
+// has (start) or its idle has, but for the first and the last, which the
+// record cuts, in bits.
+// TRLC-LINKS: REQ-DSO-018
+func uartRuns(r Result, s *sliced, f func(bits float64, start bool)) {
+	if !(r.SPB > 0) {
+		return
+	}
+	for i := 1; i < len(s.edges); i++ {
+		low := s.edges[i-1].dir < 0
+		f((s.edges[i].x-s.edges[i-1].x)/r.SPB, low != r.Inverted)
+	}
+}
+
+// uartOffCells reports a UART reading whose line leaves its idle level for
+// times that are no whole bits: such a run lies inside one character, whose
+// edges all fall on its bit cells. One in five may be off (noise).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func uartOffCells(r Result, s *sliced) bool {
+	if r.SPB < 8 { // a sample is an eighth of a bit and more
+		return false
+	}
+	runs, off := 0, 0
+	uartRuns(r, s, func(bits float64, start bool) {
+		if start && bits < 9.5 {
+			runs++
+			if math.Abs(bits-math.Round(bits)) > 0.25 || bits < 0.5 {
+				off++
+			}
+		}
+	})
+	return off >= 2 && off*5 > runs
+}
+
+// uartFragment reports a UART reading of a few characters that is as likely a
+// piece of another line: a character misframed after the first, characters at
+// no one pitch in a message (CAN's stuffed bits; a UART's follow each other
+// evenly), a line of runs of one and two bits only, which is Manchester's, and
+// fewer than four characters that are not framed whole: no idle before,
+// after or between them, characters dropped, or a one-bit pulse taken for an 0xFF (CAN's
+// acknowledge).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func uartFragment(r Result, s *sliced) bool {
+	n, told, first, last, end, dropped := 0, 0, 0, 0, 0, false
+	least, most := math.Inf(1), 0.0
+	between := false // an idle of a character and more between two
+	for _, sp := range r.Spans {
+		switch sp.Kind {
+		case kindFrameError:
+			if n > 0 {
+				return true
+			}
+		case "gap":
+			dropped = true
+		case kindData:
+			if pitch := float64(sp.I0-last) / r.SPB; n > 0 {
+				if pitch < 20 {
+					least, most = min(least, pitch), max(most, pitch)
+				} else {
+					between = true
+				}
+			}
+			if n == 0 {
+				first = sp.I0
+			}
+			n++
+			last, end = sp.I0, sp.I1
+			if sp.Val&0xff != 0xff {
+				told++
+			}
+		}
+	}
+	if most-least > 0.5 {
+		return true
+	}
+	runs, long := 0, 0
+	uartRuns(r, s, func(bits float64, _ bool) {
+		if bits <= 10.5 {
+			runs++
+			if bits > 2.5 {
+				long++
+			}
+		}
+	})
+	if runs >= 8 && long == 0 {
+		return true
+	}
+	// the line's rest before the first character and after the last
+	before, after := first, s.n-end
+	for _, e := range s.edges {
+		if float64(e.i) < float64(first)-0.5*r.SPB {
+			before = first - e.i
+		}
+		if float64(e.i) > float64(end)+0.5*r.SPB {
+			after = e.i - end
+			break
+		}
+	}
+	idle := between || float64(max(before, after)) > 9.5*r.SPB
+	return n < 4 && (!idle || dropped || told < 2)
+}
+
+// rc5AllOnes reports an RC-5 reading of nothing but ones, address 31 and
+// command 63: a square wave, such as the preamble of a sensor's burst.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func rc5AllOnes(r Result) bool {
+	for i, v := range r.Bytes {
+		if v != []int{0x1f, 0x3f}[i%2] {
+			return false
+		}
+	}
+	return len(r.Bytes) > 0
+}
+
+// i2cEmpties counts an I2C reading's STOPs without a transfer: right after a
+// START, or after another STOP. No master sends one; a data line moving while
+// a clock rests high does.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func i2cEmpties(r Result) int {
+	n, last := 0, ""
+	for _, sp := range r.Spans {
+		if sp.Kind == kindStop && (last == kindStart || last == kindStop) {
+			n++
+		}
+		last = sp.Kind
+	}
+	return n
+}

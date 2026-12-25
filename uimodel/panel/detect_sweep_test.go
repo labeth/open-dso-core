@@ -1,0 +1,279 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-PANEL
+
+package panel
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"math"
+	"math/rand/v2"
+	"os"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/decode/synth"
+)
+
+// sweepScope is a scope as a bus search meets it: the samples of a decimated
+// look's screen at the most, and the converters' rate.
+type sweepScope struct {
+	name    string
+	samples int
+	rate    float64
+}
+
+var sweepScopes = []sweepScope{{"cml", 8192, 500e6}, {"dl", 16384, 500e6}, {"800", 20480, 1e9}}
+
+// sweepTdivs are the timebases AUTO in Bus looks at.
+var sweepTdivs = []float64{1e-6, 5e-6, 10e-6, 20e-6, 50e-6, 100e-6, 200e-6, 500e-6, 1e-3, 5e-3, 20e-3, 50e-3}
+
+// sweepBeside is what the channel beside a one-line bus holds.
+var sweepBeside = []string{"idle", "sine", "triangle", "noise"}
+
+// edgeWave is a periodic wave of level steps with its integral at each step,
+// so that a decimated sample, the mean of what the converter saw in it, costs
+// no more than a sample.
+type edgeWave struct {
+	synth.Wave
+	sum []float64 // the integral from 0 to T[i]
+	all float64   // over a period
+}
+
+// TRLC-LINKS: REQ-DSO-214
+func newEdgeWave(w synth.Wave) *edgeWave {
+	e := &edgeWave{Wave: w, sum: make([]float64, len(w.T))}
+	for i := range w.T {
+		end := w.Period
+		if i+1 < len(w.T) {
+			end = w.T[i+1]
+		}
+		e.sum[i] = e.all
+		e.all += w.L[i] * (end - w.T[i])
+	}
+	return e
+}
+
+// integral is the wave's from 0 to t, and the step t is in.
+// TRLC-LINKS: REQ-DSO-214
+func (e *edgeWave) integral(t float64) float64 {
+	k := math.Floor(t / e.Period)
+	t -= k * e.Period
+	i, ok := slices.BinarySearch(e.T, t)
+	if !ok {
+		i--
+	}
+	i = max(i, 0)
+	return k*e.all + e.sum[i] + e.L[i]*(t-e.T[i])
+}
+
+// mean is n samples dt apart from t0 on, each the wave's mean over its own dt
+// and rise at the least.
+// TRLC-LINKS: REQ-DSO-214
+func (e *edgeWave) mean(t0, dt, rise float64, n int) []float64 {
+	out := make([]float64, n)
+	w := max(dt, rise)
+	for i := range out {
+		t := t0 + float64(i)*dt
+		out[i] = (e.integral(t+w) - e.integral(t)) / w
+	}
+	return out
+}
+
+// extremes is the wave's peak-detect envelope: n ordered pairs of dt each.
+// TRLC-LINKS: REQ-DSO-214
+func (e *edgeWave) extremes(t0, dt float64, n int) []float64 {
+	out := make([]float64, 0, 2*n)
+	for i := range n {
+		t := t0 + float64(i)*dt
+		first := e.At(t)
+		lo, hi := first, first
+		at := t - math.Floor(t/e.Period)*e.Period
+		j, _ := slices.BinarySearch(e.T, at)
+		for k := range len(e.T) + 1 { // the steps within dt of at
+			idx := (j + k) % len(e.T)
+			when := e.T[idx] - at + e.Period*float64((j+k)/len(e.T))
+			if when >= dt {
+				break
+			}
+			lo, hi = min(lo, e.L[idx]), max(hi, e.L[idx])
+		}
+		if first-lo <= hi-first {
+			out = append(out, lo, hi)
+		} else {
+			out = append(out, hi, lo)
+		}
+	}
+	return out
+}
+
+// analogue is a channel that carries no bus: n samples dt apart about 0.5.
+// TRLC-LINKS: REQ-DSO-214
+func analogue(kind string, freq, t0, dt float64, n int, r *rand.Rand) []float64 {
+	out := make([]float64, n)
+	for i := range out {
+		_, ph := math.Modf((t0 + float64(i)*dt) * freq)
+		switch kind {
+		case "sine":
+			out[i] = 0.5 + 0.5*math.Sin(2*math.Pi*ph)
+		case "triangle":
+			out[i] = math.Abs(2*ph - 1)
+		case "noise":
+			out[i] = 0.5 + r.NormFloat64()/6
+		default:
+			out[i] = 0.5
+		}
+	}
+	return out
+}
+
+// codes are values as 8-bit codes of a trace AUTO fitted, five divisions high,
+// with a converter's noise.
+// TRLC-LINKS: REQ-DSO-214
+func codes(v []float64, r *rand.Rand) []uint8 {
+	out := make([]uint8, len(v))
+	for i, x := range v {
+		out[i] = uint8(max(0, min(255, math.Round(65+125*x+r.NormFloat64()))))
+	}
+	return out
+}
+
+// sweepPlain are the plainer buses a piece of one reads as, on the same line:
+// a clock and its data are SPI until a frame shows whose they are, a biphase
+// line's bits are Manchester. Counted apart from the wrong names.
+var sweepPlain = map[string]string{
+	"caliper": "spi", "cjtag": "spi", "maple": "spi", "mdio": "spi", "pdi": "spi", "ps2": "spi", "sdcard": "spi", "swd": "spi",
+	"dali": "manchester", "em4305": "manchester", "irrc5": "manchester", "irrc6": "manchester", "qi": "manchester", "spdif": "manchester", "usbpd": "manchester",
+}
+
+// sweepCount is what the looks at one bus named.
+type sweepCount struct {
+	looks, named, none, weak, held, plain, wrong int
+	names                                        map[string]int // the wrong names a search takes, with where
+}
+
+// TestDetectionSweep looks at every bus of the catalog from random places of
+// its message, at every timebase AUTO in Bus looks at, on each scope's records,
+// a one-line bus with an idle line, a sine, a triangle and noise beside it. A
+// look may name nothing (too short, too coarse) and the search goes on; the
+// name of another bus that the search takes (stands) is a fault. DETECT_SWEEP
+// is the places looked from, 200 for the full sweep.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func TestDetectionSweep(t *testing.T) {
+	places := 4
+	if s := os.Getenv("DETECT_SWEEP"); s != "" {
+		places, _ = strconv.Atoi(s)
+	}
+	only := os.Getenv("DETECT_ONLY")
+	type key struct{ proto, scope string }
+	counts := map[key]*sweepCount{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	gate := make(chan struct{}, runtime.GOMAXPROCS(0))
+	for _, p := range synth.Protocols() {
+		if only != "" && !slices.Contains(strings.Split(only, ","), p.Proto) {
+			continue
+		}
+		bus, err := synth.Make(synth.Variants(p.Proto)[0], 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var waves []*edgeWave
+		for _, l := range bus.Lines {
+			waves = append(waves, newEdgeWave(l.Wave(bus.Period)))
+		}
+		for _, sc := range sweepScopes {
+			n := &sweepCount{names: map[string]int{}}
+			counts[key{p.Proto, sc.name}] = n
+			for _, div := range sweepTdivs {
+				for place := range places {
+					wg.Add(1)
+					gate <- struct{}{}
+					go func() {
+						defer func() { <-gate; wg.Done() }()
+						beside := ""
+						if len(waves) == 1 {
+							beside = sweepBeside[place%len(sweepBeside)]
+						}
+						r := rand.New(rand.NewPCG(uint64(place), math.Float64bits(div)+uint64(len(p.Proto)*sc.samples)))
+						l := busLook(sc, div, waves, beside, r)
+						name, ok := l.res.Proto, l.found
+						mu.Lock()
+						defer mu.Unlock()
+						n.looks++
+						switch {
+						case !ok:
+							n.none++
+						case name == bus.Proto || slices.Contains(bus.Truth.Alike, name):
+							n.named++
+						case !stands(l):
+							n.weak++
+						case weakFind(l.res): // the search looks on, and takes it only when nothing else is found
+							n.held++
+						case name == sweepPlain[bus.Proto]:
+							n.plain++
+						default:
+							n.wrong++
+							n.names[fmt.Sprintf("%s at %s/div%s", name, si(div, "s"), strings.TrimSuffix(" beside "+beside, " beside "))]++
+						}
+					}()
+				}
+			}
+		}
+	}
+	wg.Wait()
+	for _, p := range synth.Protocols() {
+		for _, sc := range sweepScopes {
+			n := counts[key{p.Proto, sc.name}]
+			if n == nil {
+				continue
+			}
+			var worst []string
+			for _, k := range slices.SortedFunc(maps.Keys(n.names), func(a, b string) int { return cmp.Or(n.names[b]-n.names[a], strings.Compare(a, b)) }) {
+				worst = append(worst, fmt.Sprintf("%d %s", n.names[k], k))
+			}
+			t.Logf("%-9s %-3s looks %5d named %5d none %5d weak %4d held %4d plain %4d wrong %4d  %s", p.Proto, sc.name, n.looks, n.named, n.none, n.weak, n.held, n.plain, n.wrong, strings.Join(worst[:min(len(worst), 6)], "; "))
+			if n.wrong > 0 {
+				t.Errorf("%s on the %s: %d of %d looks name another bus", p.Proto, sc.name, n.wrong, n.looks)
+			}
+		}
+	}
+}
+
+// busLook is a search's look at waves on scope sc at div, from a random
+// place: the record's samples and the live envelope of the same screen.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func busLook(sc sweepScope, div float64, waves []*edgeWave, beside string, r *rand.Rand) look {
+	const rise = 5e-9
+	span := 10 * div
+	n := min(sc.samples, int(span*sc.rate))
+	dt := span / float64(n)
+	t0 := r.Float64() * waves[0].Period
+	const buckets = 1024
+	var c, env [2][]uint8
+	for ch := range 2 {
+		if ch < len(waves) {
+			c[ch] = codes(waves[ch].mean(t0, dt, rise, n), r)
+			env[ch] = codes(waves[ch].extremes(t0, span/buckets, buckets), r)
+			continue
+		}
+		f := math.Exp(r.Float64()*math.Log(300)) / span // one to 300 cycles a screen
+		c[ch] = codes(analogue(beside, f, t0, dt, n, r), r)
+		env[ch] = codes(analogue(beside, f, t0, span/(2*buckets), 2*buckets, r), r)
+	}
+	if r.IntN(2) == 1 {
+		c[0], c[1], env[0], env[1] = c[1], c[0], env[1], env[0]
+	}
+	res, sampleS := decode.AutodetectFast(c[0], c[1], dt, "hex")
+	l := look{res: res, sampleS: sampleS, found: res.OK && res.Proto != "" && res.Proto != "off", envSeen: true}
+	for ch := range 2 {
+		l.runs[ch] = decode.ShortestRun(c[ch])
+		l.envRun[ch], l.envBusy[ch] = decode.EnvelopeRun(env[ch], span/(2*buckets))
+	}
+	return l
+}

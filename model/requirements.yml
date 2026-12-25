@@ -2772,6 +2772,10 @@ requirements:
     shortest feature spans 8 of its samples, else a full-rate record; each lease ends with its phase. A reading
     of one byte, a UART with a fifth of its bytes misframed or an I2C clock faster than 5 MHz is no bus, and a
     SENT reading of one distinct CRC-valid frame weighs less than a clean UART at a standard rate.
+    A line that spends its time between levels and not on them (a sine, a triangle, noise) is no line of any bus
+    and is tried as none. TestDetectionSweep looks at every bus of the catalog from random places, at every
+    timebase searched, on the three scopes' records, a one-line bus beside an idle line, a sine, a triangle and
+    noise, and allows no name of another bus that the search takes (DETECT_SWEEP sets the places).
     A look ends by the captures it has seen (four past its least time), not by a clock, so a scope whose captures
     or decodes are slow names the same buses; a bus named by its frames' checks stands over the UART, SPI or
     Manchester reading a shorter record gives of a part of its frame. TestAutoNamesEveryProtocol holds the names

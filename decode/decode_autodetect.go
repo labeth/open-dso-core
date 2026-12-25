@@ -364,6 +364,11 @@ func scoreResult(r Result) float64 { //nolint:gocyclo // one self-contained rule
 		if c[0] == 0 {
 			return -1e9
 		}
+		// USB runs at 1.5 or 12 Mbit/s: a PDI bus's data at 250 kbit/s read
+		// as a SYNC and a NAK
+		if mbit := float64(r.Baud) / 1e6; math.Abs(mbit-1.5) > 0.15 && math.Abs(mbit-12) > 1.2 {
+			return -1e9
+		}
 		return float64(c[0]*120 + len(r.Bytes)*4 - c[1]*30 - c[2]*30)
 	case protoFlexRay:
 		// The header note span is "addr" only when the header CRC-11 verified.
@@ -671,6 +676,9 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	clk := [2]clockInfo{clockScore(c1), clockScore(c2)}
 	var active []int
 	for k := range 2 {
+		if clk[k].s.analogue(colTimeS) { // a sine, a triangle, noise: no line of any bus
+			chans[k], clk[k] = nil, clockInfo{}
+		}
 		if chans[k] == nil {
 			continue
 		}
@@ -716,6 +724,14 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 		if best.Proto == protoSWD && i2cBytes >= 3 && i2cScore > 0 && swdWholeReads(best) < 2 && !strings.Contains(best.Text, "LINERESET") {
 			return i2cBest
 		}
+		if best.Proto == protoSWD && swdWholeReads(best) < 2 && !strings.Contains(best.Text, "LINERESET") {
+			return Result{Proto: "off", Error: "one SWD transfer: show more of the signal"}
+		}
+		// a lone MDIO frame is any clocked line with sixteen ones and a 01
+		// after them (PDI's, an SD card's command line)
+		if best.Proto == protoMDIO && best.count(kindSOF)[0] < 2 {
+			return Result{Proto: "off", Error: "one MDIO frame: show more of the signal"}
+		}
 		return best
 	}
 	consider := func(r Result, src string, roles Roles) {
@@ -723,7 +739,7 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 		if r.Proto == protoSPI && r.OK {
 			spiBytes = max(spiBytes, len(r.Bytes))
 		}
-		if sc := scoreResult(r); sc > bestScore {
+		if sc := scoreResult(r); sc > bestScore && !chanceReading(r, &clk[roles.ChA&1].s) {
 			bestScore, best = sc, r
 			best.Src, best.Roles = src, roles
 		}
@@ -840,6 +856,9 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 		}
 		considerPairs(c1, c2, [2]*sliced{&clk[0].s, &clk[1].s}, colTimeS, format, clockLine, func(r Result, a int) {
 			step()
+			if r.Proto != protoQuad && clk[a].sineBeside(&clk[1-a].s) {
+				return
+			}
 			// MDIO moves at MDC's rise, the station's bits and the PHY's
 			// alike: a line that keeps that place no better than now and
 			// then (an IR code beside a square) carries no MDIO frame
@@ -914,7 +933,7 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 			}
 			// and SDA moves at one delay into SCL low: a line that keeps no
 			// place in its cycle (DCF77's pulses beside a square) is no SDA
-			if share, n := phaseLock(&clk[ord[0]], &clk[ord[1]].s); n >= 12 && share < 0.6 {
+			if share, n := phaseLock(&clk[ord[0]], &clk[ord[1]].s); (n >= 12 && share < 0.6) || clk[ord[0]].sineBeside(&clk[ord[1]].s) {
 				continue
 			}
 			// a master addresses a device: SDA held through every address
@@ -944,6 +963,9 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 				ci = 1
 			}
 			di := 1 - ci
+			if clk[ci].sineBeside(&clk[di].s) {
+				return settle()
+			}
 			// data moving between the clock's edges is I2C-like, never SPI -
 			// but for a clock of short pulses: bit-banged SPI sets its data
 			// well before each one (a PCD8544 display at 1 MHz), and I2C's SCL

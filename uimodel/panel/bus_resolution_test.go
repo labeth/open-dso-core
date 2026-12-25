@@ -256,35 +256,37 @@ func testBusDetectRetriesAtTheFullRate(t *testing.T) {
 // effect).
 // TRLC-LINKS: REQ-DSO-214
 func TestBusDetectReadsAFreshFrame(t *testing.T) {
-	c, eng, _ := newC(t)
-	eng.set(func(st *instrument.Stats) { st.Running = true })
-	idle := make([]uint8, 20000)
-	for i := range idle {
-		idle[i] = 210
-	}
-	uart := uartFrame([]string{"Hi U\x55\xaa"}, 115200, 300e-6, 20e-9, 200000)
-	looks := 0
-	c.SetFrameSource(func(fn func(*sample.Frame)) {
-		looks++
-		seq := uint64(10 + looks/3) // a new capture every third look: 10 on screen, 11 in flight
-		if seq < 12 {
-			fn(&sample.Frame{WinPoints: len(idle), SampleS: 20e-9, Seq: seq, Snapshot: sample.Settings{TdivS: 500e-6}, Traces: []sample.Trace{{Codes8: idle, Valid: len(idle)}, {Ch: 1, Codes8: idle, Valid: len(idle)}}})
-			return
+	synctest.Test(t, func(t *testing.T) {
+		c, eng, _ := newC(t)
+		eng.set(func(st *instrument.Stats) { st.Running = true })
+		idle := make([]uint8, 20000)
+		for i := range idle {
+			idle[i] = 210
 		}
-		u := *uart
-		u.Seq = seq
-		fn(&u)
+		uart := uartFrame([]string{"Hi U\x55\xaa"}, 115200, 300e-6, 20e-9, 200000)
+		looks := 0
+		c.SetFrameSource(func(fn func(*sample.Frame)) {
+			looks++
+			seq := uint64(10 + looks/3) // a new capture every third look: 10 on screen, 11 in flight
+			if seq < 12 {
+				fn(&sample.Frame{WinPoints: len(idle), SampleS: 20e-9, Seq: seq, Snapshot: sample.Settings{TdivS: 500e-6}, Traces: []sample.Trace{{Codes8: idle, Valid: len(idle)}, {Ch: 1, Codes8: idle, Valid: len(idle)}}})
+				return
+			}
+			u := *uart
+			u.Seq = seq
+			fn(&u)
+		})
+		c.setTdivNearest(500e-6)
+		start := time.Now()
+		c.runDetect()
+		c.mu.Lock()
+		proto, notice := c.decProto, c.ui.notice
+		c.mu.Unlock()
+		// found in the fresh frame, then stepped to the timebase that reads it
+		if tdiv := eng.Snapshot().TdivS; proto != framecalc.ProtoUART || tdiv != 200e-6 || time.Since(start) > 3*time.Second {
+			t.Fatalf("detected %d at %g s/div in %v, notice %q: the frames from before the search were read", proto, tdiv, time.Since(start), notice)
+		}
 	})
-	c.setTdivNearest(500e-6)
-	start := time.Now()
-	c.runDetect()
-	c.mu.Lock()
-	proto, notice := c.decProto, c.ui.notice
-	c.mu.Unlock()
-	// found in the fresh frame, then stepped to the timebase that reads it
-	if tdiv := eng.Snapshot().TdivS; proto != framecalc.ProtoUART || tdiv != 200e-6 || time.Since(start) > 3*time.Second {
-		t.Fatalf("detected %d at %g s/div in %v, notice %q: the frames from before the search were read", proto, tdiv, time.Since(start), notice)
-	}
 }
 
 // envEng is the scope at a slow timebase: the live frames are the

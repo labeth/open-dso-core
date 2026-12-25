@@ -157,9 +157,10 @@ func scorePhys(r Result) float64 { //nolint:gocyclo,funlen // one self-contained
 		for _, v := range r.Bytes {
 			lo, hi = min(lo, v), max(hi, v)
 		}
-		// and more than two duty cycles: two are a pulse-width code's bits
-		// (WS281x's 1/3 and 2/3 of 1.25 us, DCF77's 100 and 200 ms)
-		if n < 6 || float64(hi-lo) < 13+512/r.SPB || !pwmSteady(r) || pwmTwoLevel(r.Bytes, 6+256/r.SPB) {
+		// and more than three duty cycles: two are a pulse-width code's bits
+		// (WS281x's 1/3 and 2/3 of 1.25 us, DCF77's 100 and 200 ms), three a
+		// biphase line's (S/PDIF's 1/4, 1/2 and 3/4)
+		if n < 6 || float64(hi-lo) < 13+512/r.SPB || !pwmSteady(r) || pwmFewLevels(r.Bytes, 6+256/r.SPB) {
 			return -1e9
 		}
 		return float64(60 + min(n, 20))
@@ -477,31 +478,25 @@ func innerErrs(r Result) int {
 	return n
 }
 
-// pwmTwoLevel reports duty cycles (of 256) that lie within tol of one of
-// two values far apart: the bits of a pulse-width code, not a PWM output.
+// pwmFewLevels reports duty cycles (of 256) that lie within tol of one of two
+// or three values far apart: the bits of a code, not a PWM output.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-256
-func pwmTwoLevel(duty []int, tol float64) bool {
+func pwmFewLevels(duty []int, tol float64) bool {
 	if len(duty) == 0 {
 		return false
 	}
 	v := append([]int(nil), duty...)
 	slices.Sort(v)
-	// the widest gap between neighbours splits the two classes
-	cut, gap := 0, 0
+	levels, from := 1, v[0]
 	for i := 1; i < len(v); i++ {
-		if g := v[i] - v[i-1]; g > gap {
-			cut, gap = i, g
+		if float64(v[i]-v[i-1]) >= 2*tol {
+			levels, from = levels+1, v[i]
 		}
-	}
-	if float64(gap) < 3*tol {
-		return false
-	}
-	for _, part := range [][]int{v[:cut], v[cut:]} {
-		if float64(part[len(part)-1]-part[0]) > 2*tol {
+		if float64(v[i]-from) > 2*tol {
 			return false
 		}
 	}
-	return true
+	return levels == 2 || levels == 3 && len(duty) >= 9
 }
 
 // pdiErrorsFromFirstGood counts the flagged characters from the first
