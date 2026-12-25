@@ -63,7 +63,9 @@ func (c *Controller) fillHUDWait(hud *render.HUD, st *instrument.Stats) {
 	since := pa.SincePublish()
 	hud.WaitS = since.Seconds()
 	decided := st.Norm || hud.SerialArmed || hud.ZoneTrig || hud.TrigType != 0
-	hud.Waiting = decided && since > hudWaitAfter(st.TdivS)
+	// a board whose triggers are nearly all dropped waits for a good one, also
+	// just after one
+	hud.Waiting = decided && (since > hudWaitAfter(st.TdivS) || st.Norm && st.TrigRejected)
 }
 
 // fillHUDLevel is the trigger level's marker (divisions on the source's

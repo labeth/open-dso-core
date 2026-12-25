@@ -94,6 +94,13 @@ func TestReadingsStaleWhileWaiting(t *testing.T) {
 			t.Errorf("%s: stale %v", x.name, got)
 		}
 	}
+	// nearly every trigger dropped: the notice stands and the scope waits, also
+	// just after a good one
+	r.eng.set(func(st *instrument.Stats) { st.Running, st.Norm, st.TrigRejected = true, true, true })
+	we.since = time.Millisecond
+	if v := c.View(); !v.Stale || v.Notice == "" {
+		t.Errorf("triggers dropped: stale %v, notice %q", v.Stale, v.Notice)
+	}
 }
 
 // A byte with a framing error marks its packet, in the strip and the list.
