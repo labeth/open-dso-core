@@ -221,7 +221,7 @@ func TestCapsBrowser(t *testing.T) {
 	if w.MeasCh[0] != "Both=0" || len(w.MeasCh) != 5 {
 		t.Fatalf("measure channels %v", w.MeasCh)
 	}
-	if !reflect.DeepEqual(w.TtypeDisabled, []bool{false, true, true, true}) {
+	if !reflect.DeepEqual(w.TtypeDisabled, []bool{false, true, true, true, true}) {
 		t.Fatalf("trigger types disabled %v", w.TtypeDisabled)
 	}
 	if !reflect.DeepEqual(w.Toggles, []string{"tC1", "tC2", "tC3", "tC4"}) || !reflect.DeepEqual(w.Shown, []bool{true, true, true, false}) {
