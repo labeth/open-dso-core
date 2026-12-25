@@ -53,6 +53,10 @@ type Options struct {
 	// MemoryLimit is the Go runtime's soft memory limit (0: none); a
 	// GOMEMLIMIT in the environment wins.
 	MemoryLimit int64
+	// GCPercent is how much garbage the heap may gather, in percent of what
+	// is live, before a collection (0: the runtime's 100); a GOGC in the
+	// environment wins.
+	GCPercent int
 
 	// Defaults is the instrument's power-on state for the board's
 	// channels; Check refuses a state without hardware (nil: none).
@@ -284,6 +288,9 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	}
 	if o.MemoryLimit > 0 && os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(o.MemoryLimit)
+	}
+	if o.GCPercent > 0 && os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(o.GCPercent)
 	}
 
 	id, err := b.Platform().BringUp(ctx)
