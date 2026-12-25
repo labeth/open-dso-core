@@ -83,6 +83,21 @@ jobs:
         working-directory: supervisor
         run: go vet ./... && go test ./...
 
+  # What runs beside each other - the engine, the served page, the application
+  # that puts them together - under the race detector. The browser runs are
+  # browser-test's.
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: test under the race detector
+        run: go test -race -timeout 30m -skip Browser ./webserver/... ./scopeapp ./engine ./scopeweb
+
   # The FPGA images' top levels driven by the core's decoders, as the CML's
   # rtl-sim job runs them: minutes of simulation each.
   rtl-top:
