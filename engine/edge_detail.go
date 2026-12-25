@@ -78,16 +78,24 @@ func NearestEdgeBucket(pairs []uint8, trig int) (int, bool) {
 		}
 		return 2 // between the levels: no decision
 	}
+	// the level a bucket is reached from and left to, 0 for none: one pass
+	// each way, for a search from every bucket is quadratic on an envelope
+	// that spans both levels all along
+	from, to := make([]int8, n), make([]int8, n)
+	for i := 1; i < n; i++ {
+		if from[i] = from[i-1]; level(i-1) == 1 || level(i-1) == -1 {
+			from[i] = int8(level(i - 1)) //nolint:gosec // G115: 1 or -1
+		}
+	}
+	for i := n - 2; i >= 0; i-- {
+		if to[i] = to[i+1]; level(i+1) == 1 || level(i+1) == -1 {
+			to[i] = int8(level(i + 1)) //nolint:gosec // G115: 1 or -1
+		}
+	}
 	edgeAt := func(i int) (bool, bool) {
 		l := level(i)
 		if l == 0 {
-			before, after := 2, 2
-			for j := i - 1; j >= 0 && before != 1 && before != -1; j-- {
-				before = level(j)
-			}
-			for j := i + 1; j < n && after != 1 && after != -1; j++ {
-				after = level(j)
-			}
+			before, after := from[i], to[i]
 			return before != after && (before == 1 || before == -1) && (after == 1 || after == -1), after == 1
 		}
 		if i > 0 && (l == 1 || l == -1) && level(i-1) == -l {
