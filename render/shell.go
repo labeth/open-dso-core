@@ -594,6 +594,7 @@ func shellWSName(ui *wsview.View) string {
 // widest text, so no figure moves a divider or its neighbour.
 type headSlots struct {
 	rateDiv, tdivDiv int // the dividers left of the rate and of the time/div
+	modeX            int // where the acquisition mode's name starts
 	tdivR            int // the time/div's right edge
 	trigR            int // the trigger's right edge
 	trigL            int // where an edge trigger's source starts
@@ -601,11 +602,16 @@ type headSlots struct {
 	freqL            int
 }
 
-// headSlotsOf are the head's slots on screen m.
+// headSlotsOf are the head's slots on screen m, with room beside the rate for
+// the acquisition mode's name.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-333
-func headSlotsOf(m *Metrics) (h headSlots) {
+func headSlotsOf(m *Metrics, mode string) (h headSlots) {
 	const pad = 9
 	h.rateDiv = m.W - pad - UIWidth("888.8 MS/s/ch", fSansB) - pad
+	if mode != "" {
+		h.rateDiv -= UIWidth(mode, fSansB) + pad
+		h.modeX = h.rateDiv + pad
+	}
 	h.tdivR = h.rateDiv - pad
 	h.tdivDiv = h.tdivR - UIWidth("88.8 ms/div", fSansB) - pad
 	h.trigR = h.tdivDiv - pad
@@ -638,7 +644,7 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	UIText(sf, x+12, y, text, c, fSansB)
 
 	var buf [96]byte
-	h := headSlotsOf(g.m)
+	h := headSlotsOf(g.m, hud.AcqName)
 	vline(sf, h.rateDiv, shHeadH/2-7, shHeadH/2+6, cDivider)
 	vline(sf, h.tdivDiv, shHeadH/2-7, shHeadH/2+6, cDivider)
 	if hz := headRate(hud); hz > 0 {
@@ -647,6 +653,9 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 			b = append(b, "/ch"...) // what each of them has
 		}
 		UITextRight(sf, W-9, y, bstr(b), cFg, fSansB)
+	}
+	if hud.AcqName != "" {
+		UIText(sf, h.modeX, y, hud.AcqName, cWait, fSansB)
 	}
 	if hud.TdivS > 0 {
 		UITextRight(sf, h.tdivR, y, bstr(appendQ(buf[:0], shownTdiv(f, hud, g.m), "s/div", 3, true)), cFg, fSansB)
@@ -1448,7 +1457,9 @@ func drawShellSlot(sf Canvas, hud HUD, r int) {
 		if UIWidth(u, fSans) > r-shSlotMid-2 { // the address whole rather than its scheme
 			u = strings.TrimPrefix(u, "http://")
 		}
-		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(u, r-shSlotMid-2, fSans), cDim, fSans)
+		if hud.AcqName == "" || UIWidth(u, fSans) <= r-shSlotMid-2 { // beside a mode's name whole or not at all
+			UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(u, r-shSlotMid-2, fSans), cDim, fSans)
+		}
 	}
 	if hud.Busy == "" {
 		return

@@ -251,12 +251,12 @@ func Valid(f *sample.Frame) int {
 	return min(max(f.Len(), 1), len(codes8(f, first(f))))
 }
 
-// captured is the stretch [a, b) of f's valid samples a decode or a spectrum
+// Captured is the stretch [a, b) of f's valid samples a decode or a spectrum
 // reads: a roll view's longest run of captured ones (measure.Range), for what
 // lies on the two sides of a gap no capture covered is no one signal; the
 // whole record of any other frame.
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-018
-func captured(f *sample.Frame) (int, int) {
+func Captured(f *sample.Frame) (int, int) {
 	valid := Valid(f)
 	a, b := measure.Range(f)
 	if b == 0 && len(f.Held(0)) != f.Len() {
@@ -492,7 +492,7 @@ func DetectPairStep(f *sample.Frame, format string, pair [2]int, step func()) de
 		return decode.Result{}
 	}
 	valid := Valid(f)
-	from, to := captured(f)
+	from, to := Captured(f)
 	if to == from {
 		return decode.Result{}
 	}
@@ -1018,7 +1018,7 @@ func planSpectrum(f *sample.Frame, ch int) (specPlan, bool) {
 	if len(codes8(f, ch)) < Valid(f) {
 		return specPlan{}, false
 	}
-	from, to := captured(f)
+	from, to := Captured(f)
 	valid := to - from
 	n := 1
 	for n*2 <= valid/EnvPair(f) && n < MaxFFT {

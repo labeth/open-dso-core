@@ -539,7 +539,9 @@ function updateAcqN() {
   const sub = red ? red.charAt(0).toUpperCase() + red.slice(1).trim() : dl ? "DL+" : perCh;
   const rowOff = !dl; // the DL+ names its rate here
   if ($("rateRow").hidden !== rowOff) $("rateRow").hidden = rowOff;
-  let an = m === 1 ? "Use a repeatable, stable trigger for averaging. Return to Normal to inspect individual captures." : "";
+  let an = m === 1 ? "Use a repeatable, stable trigger for averaging: the captures' mean, then a running mean. Return to Normal to inspect individual captures." : "";
+  const left = (m === 1 || m === 2) && frame && /average|ERES/.test(frame.filter || "") ? frame.bandwidth_hz : 0;
+  if (left > 0) an += (an ? " " : "") + "At this time/div it keeps the signal up to " + engTrim(+left.toPrecision(2), "Hz") + ".";
   if (!an && st && st.acq_mode === 3 && st.peak_why) an = "Normal records: peak detect is " + st.peak_why;
   if ($("avgNote").textContent !== an) { $("avgNote").textContent = an; $("avgNote").hidden = !an; }
   if ($("acqSub").textContent !== sub) $("acqSub").textContent = sub;

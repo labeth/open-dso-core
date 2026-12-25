@@ -108,6 +108,7 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 	}
 	keep, was := !other && c.keepsBus(a, s, f), a.res
 	a.busFor = c.busFocus(a, s, keyOf(f))
+	a.busOf[0], a.busOf[1] = framecalc.Captured(f)
 	a.res, a.recTdivS = framecalc.DecodeAt(f, decodeParamsOf(s), a.busFor), f.Snapshot.TdivS
 	c.busRawFrames(a, s, f)
 	if keep && !a.res.OK {
@@ -198,6 +199,24 @@ func (a *anaState) partly() string {
 	}
 	return join(si(float64(main.Upto-main.From)*a.busG.sampleS, "s"), " around the view", choose(trig, " and the trigger", ""),
 		"; the record is ", si(float64(a.busG.valid)*a.busG.sampleS, "s"))
+}
+
+// covers is partly for the lists: they say what they are of also when that is
+// all of a record of which the screen shows less ("" the screen shows it all;
+// c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) covers() string {
+	n, of := a.busG.valid, a.busOf[1]-a.busOf[0]
+	dur := func(samples int) string { return si(float64(samples)*a.busG.sampleS, "s") }
+	switch part := a.partly(); {
+	case part != "":
+		return part
+	case of > 0 && of < n:
+		return join("the longest stretch without a gap, ", dur(of), "; the record is ", dur(n))
+	case n > 0 && a.busFor.I1-a.busFor.I0 < n*9/10:
+		return join("all ", dur(n), " of the record")
+	}
+	return ""
 }
 
 // listShrunk is how much shorter than the listed record a capture is that

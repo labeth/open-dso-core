@@ -56,7 +56,7 @@ func Covers(res decode.Result, valid int, was, at Focus) bool {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func decodeParts(f *sample.Frame, p DecodeParams, at Focus) decode.Result {
 	valid := Valid(f)
-	if from, to := captured(f); to-from < valid { // a roll view with a gap: short, and its two sides are no one signal
+	if from, to := Captured(f); to-from < valid { // a roll view with a gap: short, and its two sides are no one signal
 		if to == from {
 			return decode.Result{} // nothing captured yet
 		}

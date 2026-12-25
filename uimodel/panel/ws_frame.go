@@ -31,6 +31,7 @@ type geom struct {
 	tdivS   float64
 	peak    bool    // a peak-detect readout: sampleS is a min/max point's span
 	storedS float64 // the interval of the record's samples behind it
+	bandHz  float64 // what its digital filters leave of the signal, 0: all
 }
 
 // anaState is the analysis the panes show (guarded by Controller.amu).
@@ -49,6 +50,7 @@ type anaState struct {
 	busAt     time.Time       // when that was
 	busG      geom            // the record the places in res and live are of
 	busFor    framecalc.Focus // the view res was decoded for
+	busOf     [2]int          // the samples res could be of: a roll's stretch without a gap
 	resOK     bool
 	live      []Packet // this frame's packets (complete and cut)
 	list      PacketList
@@ -292,7 +294,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	a.key, a.need, a.at = k, need, s.now
 	a.g = geom{
 		valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS,
-		peak: f.Content == sample.PeakPairs, storedS: f.StoredS(),
+		peak: f.Content == sample.PeakPairs, storedS: f.StoredS(), bandHz: f.Cond.BandwidthHz,
 	}
 	if g := a.g.valid; g > 0 { // the cursors' zoomed screen: its pan is a fraction of the record
 		c.curRecords.Store(math.Float64bits(float64(g) / float64(max(min(f.WinPoints, g), 1))))

@@ -103,6 +103,17 @@ function busStartText(p) { return Number.isFinite(p.t) ? eng(p.t, "s", 3) : "—
 // TRLC-LINKS: REQ-DSO-214
 function busPreview() { return !frozen && !!st && !!st.running && st.band === "sram"; }
 
+// busCovers is the stretch of the bus the rows are of: the whole record, the
+// part of it shown while running, or a roll's longest stretch without a gap.
+// TRLC-LINKS: REQ-DSO-214
+function busCovers() {
+  const n = frame ? frameLen(frame) : 0, all = n > 0 ? n * frameDtS(frame, n) : 0;
+  if (!(all > 0)) return "";
+  const [from, to] = capturedRange(frame, n);
+  if (to - from < n) return " Rows are of the longest stretch without a gap, " + eng(all * (to - from) / n, "s", 3) + " of " + eng(all, "s", 3) + ".";
+  return (busPreview() ? " Rows are of the " + eng(all, "s", 3) + " shown while running." : " Rows are of the whole record, " + eng(all, "s", 3) + ".");
+}
+
 // busNote is the line over the table: the lines that are clipped (clip), or what
 // the rows are and what selecting one does.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-214, REQ-DSO-316
@@ -113,7 +124,7 @@ function busNote(shown, toks, clip) {
   if (shown.partial) return !shown.rows.length ? "" :
     "Cut by the record edges: no whole message in this capture. " + (busPreview() ? "Stop lists the packets of the whole record." : "A slower timebase shows them whole.") + mark;
   if (busSel && busSel.stale) return "The selected packet is not in the held frame: it is marked stale. Unfreeze clears the selection.";
-  return (frozen ? "Select a packet to mark it on the plot. Unfreeze clears the selection." : "Select a packet to mark it on the plot: the page holds its frame (no Stop is sent).") + mark;
+  return (frozen ? "Select a packet to mark it on the plot. Unfreeze clears the selection." : "Select a packet to mark it on the plot: the page holds its frame (no Stop is sent).") + mark + busCovers();
 }
 
 // busRenderTable rebuilds the rows only when the list changed (new content or

@@ -754,7 +754,7 @@ func acqRows() []*row {
 	}
 	avg := &row{
 		id: "acq.averages", label: "Averages", kind: wsview.Enum,
-		help: "Waveforms averaged; picking a count also selects Average.",
+		help: "Captures laid on each other at the trigger: their mean, then a running mean once that many are in. The head and Bandwidth left say how much of the signal's bandwidth remains. Picking a count also selects Average.",
 		knob: "Picking a count sets Mode = Average. 256: Position < >.",
 		rel:  func(s *sv) bool { return s.st.AcqMode == engine.AcqAverage }, why: "Mode = Average (picking a count sets it)",
 		opts:  staticOpts([]opt{{4, "4"}, {16, "16"}, {32, "32"}, {64, "64"}, {128, "128"}, {256, "256"}}),
@@ -771,7 +771,7 @@ func acqRows() []*row {
 	}
 	eres := &row{
 		id: "acq.eres", label: "ERes length", kind: wsview.Enum,
-		help: "Enhanced-resolution filter length; picking a length also selects ERes.",
+		help: "Samples meant into one: less noise, and less bandwidth the longer the length and the slower the time/div. The head and Bandwidth left say how much remains. Picking a length also selects ERes.",
 		knob: "Picking a length sets Mode = ERes. 63: Position < >.",
 		rel:  func(s *sv) bool { return s.st.AcqMode == 2 }, why: "Mode = ERes (picking a length sets it)",
 		opts:  staticOpts([]opt{{1, "1"}, {3, "3"}, {7, "7"}, {15, "15"}, {31, "31"}, {63, "63"}}),

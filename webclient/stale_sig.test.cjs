@@ -57,7 +57,7 @@ function bus() {
     eng: (v) => (v * 1e6).toFixed(0) + " us" };
   c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
   const src = read('app_bus.js'), dec = read('app_decode.js');
-  vm.runInContext(cut('decode.js', 'function frameDtS', '// TRLC-LINKS') + dec.slice(dec.indexOf('// decKey names the bus'), dec.indexOf('// TRLC-LINKS: REQ-DSO-207\nfunction computeDecode')) +
+  vm.runInContext(cut('caps.js', 'function capturedRange', '// capturedPart is') + cut('decode.js', 'function frameDtS', '// TRLC-LINKS') + dec.slice(dec.indexOf('// decKey names the bus'), dec.indexOf('// TRLC-LINKS: REQ-DSO-207\nfunction computeDecode')) +
     src.slice(src.indexOf('const busPk'), src.indexOf('// busZoom selects a packet')) + src.slice(src.indexOf('// Unfreezing clears'), src.indexOf('// busStreamOk reports')) +
     '\nfunction busPacketPanel() {}\nfunction redraw() {}', c);
   return { c, els, body, timers,

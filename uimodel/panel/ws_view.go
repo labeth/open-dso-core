@@ -668,7 +668,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	toks := matchTokens(s)
 	hits := a.matchHits(rows, toks)
 	marks, marksGen := a.packetMarks(live, liveSel, toks)
-	g, reads, clip, part := a.g, a.busReads, a.busClip, a.partly()
+	g, reads, clip, part := a.g, a.busReads, a.busClip, a.covers()
 	c.amu.Unlock()
 	if !dec {
 		busOffPane(s, p)

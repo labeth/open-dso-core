@@ -228,7 +228,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 		}
 		mathCache.mu.Unlock()
 		if hit {
-			drawDenseCols(sf, p, cols, p.codeRows(lens{z: 1}), false, heldOf(f, n), left, win, colMath)
+			drawDenseCols(sf, p, cols, p.codeRows(lens{z: 1}), false, heldOf(f, n), n, left, win, colMath)
 			return
 		}
 	}
@@ -241,8 +241,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 		*buf = make([]uint8, n)
 	}
 	// Only the samples the window shows are worked out, each at its own
-	// place in the record: the columns map as over the whole of it. Off the
-	// record's ends its first or last sample is what shows.
+	// place in the record: the columns map as over the whole of it.
 	m := (*buf)[:n]
 	i0 := min(max(floorInt(left)-1, 0), n-1)
 	i1 := max(min(floorInt(left+float64(win))+2, n), i0+1)
@@ -258,7 +257,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 		mathCache.cols.copyFrom(cols, min(p.w, MaxW))
 		mathCache.mu.Unlock()
 	}
-	drawDenseCols(sf, p, cols, p.codeRows(lens{z: 1}), false, heldOf(f, n), left, win, colMath)
+	drawDenseCols(sf, p, cols, p.codeRows(lens{z: 1}), false, heldOf(f, n), n, left, win, colMath)
 }
 
 // drawRefs overlays the saved reference waveforms (REF A/B) as dim traces for

@@ -108,6 +108,7 @@ const StripCols = 192
 type Memory struct {
 	Rate  Value    // samples a second
 	Depth Value    // samples in the record
+	Mode  string   // in the depth's place, what the record went through: "Avg 16 · 150 kHz"
 	Strip [2]Strip // the selected channel; in Bus two lines
 }
 

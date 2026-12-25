@@ -277,7 +277,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 		at -= float64(span.from)
 	}
 	st := superres.New(span.n, k)
-	st.Align, st.Format, st.SampleS, st.MaxBins = align, format, sampleS, rec.bins
+	st.Align, st.Format, st.SampleS, st.MaxBins = align, taken[align].Format, sampleS, rec.bins
 	gLo, gHi := span.lo, span.hi
 	if gLo >= 0 {
 		gLo -= span.from

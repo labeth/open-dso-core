@@ -201,7 +201,7 @@ func (h *hdFill) bus(a *anaState) {
 		b.Cut = join(choose(l.cuts > 0, join(itoa(l.cuts), " cut"), ""), choose(l.cuts > 0 && a.busClip != "", ", ", ""),
 			choose(a.busClip != "", a.busClip+" clipped", ""))
 	}
-	if part := a.partly(); part != "" {
+	if part := a.covers(); part != "" {
 		b.Cut = join(choose(b.Cut == "", "", b.Cut+", "), part)
 	}
 	if len(b.Rows) == 0 && b.Total == 0 {
