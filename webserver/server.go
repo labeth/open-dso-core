@@ -135,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 	if s.pprof {
 		mux.HandleFunc("/debug/pprof/", pprof.Index)
 		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 	}
 	if s.proof != nil {
 		mux.HandleFunc("GET /debug/panel.png", s.canWait(s.hPanelProof))
