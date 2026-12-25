@@ -78,7 +78,7 @@ func TestTheHoldoffStaysWithTheTrigger(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-089, REQ-DSO-011
 func TestASingleShotIsNotSaved(t *testing.T) {
 	c, m, _ := halRig(t, 2)
-	saved := func() bool { return settings.Collect(c.eng.(settings.Engine), nil, c, nil).Trigger.Norm }
+	saved := func() bool { return settings.Collect(as[settings.Engine](c.eng), nil, c, nil).Trigger.Norm }
 	if err := c.single1(); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestAMastersAveragesAreNotSaved(t *testing.T) {
 func TestASetupTakenKeepsItsTriggerType(t *testing.T) {
 	c, m, _ := halRig(t, 2) // the board refuses no type
 	n := 0
-	for _, a := range c.eng.(typeLister).TrigTypes() {
+	for _, a := range as[typeLister](c.eng).TrigTypes() {
 		if !a.OK {
 			continue
 		}
@@ -199,17 +199,17 @@ func TestTheTriggerAtTheLeftEdge(t *testing.T) {
 	if v := at(); v != 0 {
 		t.Errorf("at the left edge the row reads %g %%", v)
 	}
-	saved := settings.Collect(c.eng.(settings.Engine), nil, nil, nil)
+	saved := settings.Collect(as[settings.Engine](c.eng), nil, nil, nil)
 	c.trigPosTurn(1)
 	if v := at(); v != 1 {
 		t.Errorf("one step from the left edge: %g %%", v)
 	}
-	settings.Apply(saved, c.eng.(settings.Engine), nil, nil, nil, nil)
+	settings.Apply(saved, as[settings.Engine](c.eng), nil, nil, nil, nil)
 	if v := at(); v != 0 {
 		t.Errorf("restored: %g %%", v)
 	}
 	m.SetTrigPosFrac(.3)
-	settings.Apply(settings.Settings{TdivS: 1e-3}, c.eng.(settings.Engine), nil, nil, nil, nil)
+	settings.Apply(settings.Settings{TdivS: 1e-3}, as[settings.Engine](c.eng), nil, nil, nil, nil)
 	if v := at(); v != 30 {
 		t.Errorf("a file without a position moved it to %g %%", v)
 	}
@@ -234,7 +234,7 @@ func TestAutoLeavesAChannelThatIsOff(t *testing.T) {
 	}
 	c.decChA = 3
 	for ch := 1; ch < 4; ch++ {
-		c.fe.(channelShower).SetChannelOn(ch, false)
+		as[channelShower](c.fe).SetChannelOn(ch, false)
 	}
 	c.offAsBefore(e)
 	for ch, want := range []float64{2, .05, .05, 2} {
@@ -448,4 +448,14 @@ func TestTheLevelOfAnInvertedChannel(t *testing.T) {
 	if m.State().Trigger.Slope() != hal.Falling {
 		t.Error("the idle high of the record is a low one on the screen")
 	}
+}
+
+// as is v as the interface T, which the test's rig has.
+// TRLC-LINKS: REQ-DSO-212
+func as[T any](v any) T {
+	t, ok := v.(T)
+	if !ok {
+		panic("the rig is no such thing")
+	}
+	return t
 }

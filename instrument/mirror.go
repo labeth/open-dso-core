@@ -123,6 +123,7 @@ func (m Mirror) turnStage(g *hal.TrigStage) {
 					t.State = hal.Low
 				case hal.Low:
 					t.State = hal.High
+				case hal.DontCare:
 				}
 			}
 		}

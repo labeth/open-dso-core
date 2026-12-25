@@ -354,13 +354,13 @@ func TestAFailedMaskBuildLeavesNothing(t *testing.T) {
 				t.Errorf("%s: building %v, tests by itself %v, mode %d, back to %d", when, c.maskBuilding, c.maskAutoTest, c.maskAutoMode, c.maskBack)
 			}
 		}
-		fe.SetCoupling(0, dsp.CoupleAC)
+		_ = fe.SetCoupling(0, dsp.CoupleAC)
 		c.mu.Lock()
 		c.maskAutoTest = true
 		c.mu.Unlock()
 		c.maskBuildStart()
 		flags("AC coupling")
-		fe.SetCoupling(0, dsp.CoupleDC)
+		_ = fe.SetCoupling(0, dsp.CoupleDC)
 
 		installTestMask(c, 0) // its test was at 2 before the master
 		c.mu.Lock()

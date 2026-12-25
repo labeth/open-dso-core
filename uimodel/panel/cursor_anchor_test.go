@@ -252,7 +252,7 @@ func TestMeasureCursorsOnTheDrawnTrace(t *testing.T) {
 			const n = 20000
 			codes := make([]uint8, n)
 			for i := range codes {
-				codes[i] = uint8(110 + 50*(i/1000%2)) //nolint:gosec // G115: 110 or 160
+				codes[i] = uint8(110 + 50*(i/1000%2))
 			}
 			f := &sample.Frame{
 				WinPoints: n, TriggerAt: n / 2, SampleS: 5e-3 / n, Snapshot: sample.Settings{TdivS: 500e-6},

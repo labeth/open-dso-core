@@ -174,7 +174,7 @@ func TestSuperresFPGACancel(t *testing.T) {
 		c.SetFrameSource(func(fn func(*sample.Frame)) {
 			fn(&sample.Frame{TriggerAt: 4, SampleS: 2e-9, Traces: []sample.Trace{{Codes8: []uint8{40, 200, 40, 200, 40, 200, 40, 200}, Valid: 8}, {Ch: 1, Valid: 8}}})
 		})
-		c.srFPGARun()
+		_ = c.srFPGARun()
 		ctx := <-eng.started
 		if _, ok := ctx.Deadline(); ok {
 			t.Fatal("progressing stacks must not have a fixed session deadline")

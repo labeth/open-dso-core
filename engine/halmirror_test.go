@@ -44,7 +44,7 @@ func TestSharesOfAnInvertedSwing(t *testing.T) {
 		if typ != instrument.TrigVideo && g.Levels.Slope != hal.Falling {
 			t.Errorf("%v: rising on the screen is %v in the record", typ, g.Levels.Slope)
 		}
-		switch typ {
+		switch typ { //nolint:exhaustive // the three set in shares of the swing
 		case instrument.TrigPulse:
 			near("pulse", g.Levels.High, 3)
 			if v, ok := inst.PlacedLevel(); ok {

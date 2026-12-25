@@ -88,6 +88,16 @@ func (s *Settings) channel(ch int) *Channel {
 	return &s.ChMore[ch-2]
 }
 
+// singleReplaced is the sweep mode eng's single shot replaced; not set without
+// one.
+// TRLC-LINKS: REQ-DSO-089
+func singleReplaced(eng Engine) (sweep hal.Sweep, set bool) {
+	if r, ok := eng.(interface{ SingleReplaced() (hal.Sweep, bool) }); ok {
+		return r.SingleReplaced()
+	}
+	return 0, false
+}
+
 // Collect assembles the current setup from its owners: the controls'
 // snapshot, the front end and the UI model. Cheap (copies under locks, no
 // hardware access): safe on the saver's goroutine.
@@ -109,10 +119,8 @@ func Collect(eng Engine, fe Analog, pc Panel, ext Extension) Settings {
 			PosSet:     finite(st.TrigPosFrac),
 		}
 		// an armed or spent single shot is no setting: the mode it replaced is
-		if r, ok := eng.(interface{ SingleReplaced() (hal.Sweep, bool) }); ok {
-			if sweep, set := r.SingleReplaced(); set {
-				s.Trigger.Norm = sweep == hal.NormalSweep
-			}
+		if sweep, set := singleReplaced(eng); set {
+			s.Trigger.Norm = sweep == hal.NormalSweep
 		}
 		if ext != nil {
 			ext.CollectTrigger(&s.Trigger)
