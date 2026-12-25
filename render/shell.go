@@ -683,8 +683,13 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		drawHeadFreq(sf, f, hud, h.freqL, y)
 		slotR = min(slotR, h.freqL-8)
 	}
+	slotL := shSlotMid
+	if hud.AcqName != "" { // the state's words leave room left of the slot
+		slotL = min(slotL, stateR+10)
+	}
+	shellSlotL.Store(int32(slotL))
 	shellSlotR.Store(int32(slotR))
-	drawShellSlot(sf, hud, slotR)
+	drawShellSlot(sf, hud, slotL, slotR)
 }
 
 // headFreq: the head tells the signal's frequency, which SCOPE's readings and
@@ -1444,6 +1449,10 @@ const shSlotL, shSlotR = 240, 440
 // takes its end in most workspaces.
 var shellSlotR atomic.Int32
 
+// shellSlotL is the left end of the address's room in the last head drawn: the
+// acquisition mode's name takes room at the right, and gets it back there.
+var shellSlotL atomic.Int32
+
 // shellFocusShown records that it was the focus view's, which has no head.
 var shellFocusShown atomic.Bool
 
@@ -1453,14 +1462,20 @@ const shSlotMid = 280
 
 // drawShellSlot draws the head's status slot: the page's address, and
 // while a frame is read a progress bar under it with the percentage beside
-// it (a bar that travels when the progress is not known).
+// it (a bar that travels when the progress is not known). The address stands
+// whole, without its scheme where that is too long, or not at all: a part of
+// it opens no page.
 // TRLC-LINKS: REQ-DSO-168
-func drawShellSlot(sf Canvas, hud HUD, r int) {
-	if u := hud.URL; u != "" && r > shSlotMid+40 {
-		if UIWidth(u, fSans) > r-shSlotMid-2 { // the address whole rather than its scheme
-			u = strings.TrimPrefix(u, "http://")
-		}
-		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(u, r-shSlotMid-2, fSans), cDim, fSans)
+func drawShellSlot(sf Canvas, hud HUD, l, r int) {
+	u := hud.URL
+	if hud.Busy != "" {
+		l = shSlotMid // the percentage stands left of it
+	}
+	if UIWidth(u, fSans) > r-shSlotMid-2 {
+		u = strings.TrimPrefix(u, "http://")
+	}
+	if u != "" && UIWidth(u, fSans) <= r-l-2 {
+		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), u, cDim, fSans)
 	}
 	if hud.Busy == "" {
 		return
@@ -1491,7 +1506,8 @@ func redrawShellSlot(sf Canvas, hud HUD) {
 		drawFocusBusy(sf, hud)
 		return
 	}
-	r := int(shellSlotR.Load())
-	fillRect(sf, shSlotL, 0, max(r, shSlotMid)-shSlotL+1, shHeadH-1, cHead)
-	drawShellSlot(sf, hud, r)
+	l, r := int(shellSlotL.Load()), int(shellSlotR.Load())
+	x0 := min(l, shSlotL)
+	fillRect(sf, x0, 0, max(r, shSlotMid)-x0+1, shHeadH-1, cHead)
+	drawShellSlot(sf, hud, l, r)
 }

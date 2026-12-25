@@ -191,7 +191,7 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 		if b.CapCol == wsview.Warn {
 			col = cWarnText
 		}
-		UITextRight(sf, cols[3].x-12, ty, fitText(shText(b.Caption), cols[3].x-12-x0, fSans), col, fSans)
+		UITextRight(sf, cols[3].x-12, ty, fitParts(shText(b.Caption), cols[3].x-12-x0, fSans), col, fSans)
 	}
 	if b.Empty != "" && len(b.Lines) == 0 {
 		UIText(sf, 12, textY(fSans, y, shRowH), fitText(shText(b.Empty), xr-14, fSans), cDim, fSans)

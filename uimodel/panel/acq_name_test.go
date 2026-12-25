@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
@@ -77,5 +78,12 @@ func TestThePacketListSaysWhatItCovers(t *testing.T) {
 	a := &anaState{busG: geom{valid: n, sampleS: 2e-9}, busFor: framecalc.Focus{I0: 100, I1: 5000}, busOf: [2]int{0, n}}
 	if got := a.covers(); got != "all 40.0 us of the record" && got != "all 40us of the record" {
 		t.Errorf("a window on it: %q", got)
+	}
+	if got := a.coversShort(); got != "whole record" {
+		t.Errorf("a window on it, short: %q", got)
+	}
+	a.res.Parts = []decode.Part{{From: 0, Upto: 5000}}
+	if got := a.coversShort(); !strings.HasPrefix(got, "10") || !strings.Contains(got, " of 40") {
+		t.Errorf("a stretch of it, short: %q", got)
 	}
 }

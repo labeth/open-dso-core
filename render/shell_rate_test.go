@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -78,6 +79,67 @@ func TestHeadNamesTheModeInItsOwnPlace(t *testing.T) {
 						}
 					}
 				}
+			}
+		}
+	}
+}
+
+// The page's address can be read off SCOPE's head whole, whatever mode is named
+// there, and nowhere a part of it, which opens no page.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-168
+func TestTheAddressIsWholeOrNotThere(t *testing.T) {
+	const addr = "192.168.100.150:8080"
+	for _, name := range []string{"", "Peak", "ERes 63 · 14 kHz", "Avg 256 · 400 kHz"} {
+		for ws := range wsview.Count {
+			for _, trig := range []int{0, 1} {
+				h := rendertest.DesignHUD()
+				h.AcqName, h.URL, h.TrigType, h.TdivS = name, "http://"+addr, trig, 500e-6
+				h.Running, h.Trigd, h.Waiting = true, true, false
+				if h.UI.WS = wsview.WS(ws); h.UI.WS != wsview.Scope {
+					h.UI.Scope = nil
+				}
+				runs, _, _ := drawnTexts(h)
+				whole, part := false, ""
+				for _, r := range runs {
+					switch {
+					case r.Ink.Max.Y >= 24:
+					case strings.HasSuffix(r.S, addr):
+						whole = true
+					case strings.Contains(r.S, "192") || strings.Contains(r.S, "http"):
+						part = r.S
+					}
+				}
+				if part != "" || h.UI.WS == wsview.Scope && !whole {
+					t.Errorf("%q, workspace %d, trigger %d: whole %v, part %q", name, ws, trig, whole, part)
+				}
+			}
+		}
+	}
+}
+
+// The packet list's heading is whole in every typeface; what does not fit is a
+// part left out, not a word cut off.
+// TRLC-LINKS: REQ-DSO-214
+func TestThePacketListsHeadingIsWhole(t *testing.T) {
+	for face := range len(design.Typefaces) {
+		for _, c := range []struct{ caption, least string }{
+			{"18 packets, 1 cut, whole record", "18 packets, 1 cut, whole record"},
+			{"118 packets, 1 cut, 40.0 us of 4.19 ms", "118 packets, 1 cut"},
+			{"1118 packets, 11 cut, CH1 and CH2 clipped, 40.0 us of 4.19 ms", "1118 packets, 11 cut"},
+		} {
+			got := sceneTexts(t, "shell_ws_bus_packets", face, func(h *render.HUD) {
+				b := *h.UI.Bus
+				b.Caption = c.caption
+				h.UI.Bus = &b
+			})
+			found := ""
+			for _, s := range got {
+				if strings.Contains(s, " packets") {
+					found = s
+				}
+			}
+			if !strings.HasPrefix(found, c.least) || strings.Contains(found, "…") {
+				t.Errorf("face %d: %q is said as %q", face, c.caption, found)
 			}
 		}
 	}

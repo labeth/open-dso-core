@@ -668,7 +668,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	toks := matchTokens(s)
 	hits := a.matchHits(rows, toks)
 	marks, marksGen := a.packetMarks(live, liveSel, toks)
-	g, reads, clip, part := a.g, a.busReads, a.busClip, a.covers()
+	g, reads, clip, part := a.g, a.busReads, a.busClip, a.coversShort()
 	c.amu.Unlock()
 	if !dec {
 		busOffPane(s, p)
@@ -939,11 +939,11 @@ func (c *Controller) busWords(s *sv, p *wsview.BusPane, b busSaid) {
 	}
 	if len(b.rows) > 0 && plain && p.Error == "" { // the bus is named in the facts
 		p.Caption = packetCount(b.rows)
-		if b.part != "" {
-			p.Caption = join(p.Caption, ", ", b.part)
-		}
 		if b.clip != "" {
 			p.Caption, p.CapCol = join(p.Caption, ", ", b.clip, " clipped"), wsview.Warn
+		}
+		if b.part != "" { // last: a list without the room leaves it out
+			p.Caption = join(p.Caption, ", ", b.part)
 		}
 	}
 	switch {

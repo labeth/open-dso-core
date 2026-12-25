@@ -183,12 +183,25 @@ func (c *Controller) busFocus(a *anaState, s *sv, k frameKey) framecalc.Focus {
 // (c.amu held).
 // TRLC-LINKS: REQ-DSO-214
 func (a *anaState) partly() string {
-	parts := a.res.Parts
-	if len(parts) == 0 {
+	main, trig := a.mainPart()
+	if main.Upto <= main.From {
 		return ""
 	}
+	return join(si(float64(main.Upto-main.From)*a.busG.sampleS, "s"), " around the view", choose(trig, " and the trigger", ""),
+		"; the record is ", si(float64(a.busG.valid)*a.busG.sampleS, "s"))
+}
+
+// mainPart is the stretch about the view, of the ones the packets are of, and
+// whether the trigger lies in another; empty when they are of all the record
+// (c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) mainPart() (main decode.Part, trig bool) {
+	parts := a.res.Parts
+	if len(parts) == 0 {
+		return main, false
+	}
 	mid := (a.busFor.I0 + a.busFor.I1) / 2
-	main, trig := parts[0], false
+	main = parts[0]
 	for _, p := range parts {
 		if mid >= p.From && mid < p.Upto {
 			main = p
@@ -197,8 +210,25 @@ func (a *anaState) partly() string {
 	if t := int(a.busG.edgeX); a.busG.edgeX >= 0 {
 		trig = t < main.From || t >= main.Upto
 	}
-	return join(si(float64(main.Upto-main.From)*a.busG.sampleS, "s"), " around the view", choose(trig, " and the trigger", ""),
-		"; the record is ", si(float64(a.busG.valid)*a.busG.sampleS, "s"))
+	return main, trig
+}
+
+// coversShort is covers for a list with little room: "40 us of 4.19 ms", or
+// "whole record" (c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) coversShort() string {
+	n, of := a.busG.valid, a.busOf[1]-a.busOf[0]
+	if main, _ := a.mainPart(); main.Upto > main.From {
+		of = main.Upto - main.From
+	}
+	dur := func(samples int) string { return si(float64(samples)*a.busG.sampleS, "s") }
+	switch {
+	case of > 0 && of < n:
+		return join(dur(of), " of ", dur(n))
+	case a.covers() != "":
+		return "whole record"
+	}
+	return ""
 }
 
 // covers is partly for the lists: they say what they are of also when that is
