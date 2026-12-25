@@ -312,6 +312,7 @@ type Controller struct {
 	// autoset runs as a background sweep; autosetStop cancels it (second AUTO).
 	autosetBusy bool
 	autosetStop chan struct{}
+	fitWaits    []fitWait   // the sweep's waits, for its log line
 	autosetMsg  string      // banner text while busy ("AUTOSET…" / a result note)
 	autoFor     int         // while a page's AUTO press runs: the workspace it frames for + 1 (0: the LCD's)
 	qualHeld    atomic.Bool // AUTO in BUS holds a loaded qualifier image (edgeOnGeneralImage)

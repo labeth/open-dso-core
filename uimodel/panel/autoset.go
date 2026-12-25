@@ -492,6 +492,7 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 	if !c.awaitDetection(stop) {
 		return res, false
 	}
+	defer c.logFit(time.Now())
 	entry := c.eng.Snapshot()
 	restore := c.entryScale(entry)
 	// No-signal exit: restore the scale and show a brief "no signal" banner.
@@ -1455,6 +1456,7 @@ func (c *Controller) waitFrames(stop chan struct{}, n int) bool {
 func (c *Controller) waitFrame(stop chan struct{}) bool {
 	// Autoset measures chronological samples. Renew its own lease (evenly
 	// sampled frames; a decimated live capture keeps the sweep fast).
+	defer c.fitWaited(c.eng.Snapshot().TdivSet(), time.Now())
 	e, leased := c.eng.(sampleViewLeaser)
 	if leased {
 		e.LeaseSampleView(sweepLease)
@@ -1488,6 +1490,42 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 		}
 	}
 	return true
+}
+
+// fitWait is what the sweep waited at one of its timebases: n waits, for d.
+type fitWait struct {
+	tdiv float64
+	n    int
+	d    time.Duration
+}
+
+// fitWaited notes a wait begun at t0 with the timebase at tdiv, for the log.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) fitWaited(tdiv float64, t0 time.Time) {
+	d := time.Since(t0)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n := len(c.fitWaits); n > 0 && c.fitWaits[n-1].tdiv == tdiv {
+		c.fitWaits[n-1].n++
+		c.fitWaits[n-1].d += d
+		return
+	}
+	c.fitWaits = append(c.fitWaits, fitWait{tdiv, 1, d})
+}
+
+// logFit logs how long a sweep begun at t0 took, and where: its timebases in
+// their order, how often it waited for a capture there and how long.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) logFit(t0 time.Time) {
+	c.mu.Lock()
+	waits := c.fitWaits
+	c.fitWaits = nil
+	c.mu.Unlock()
+	var b strings.Builder
+	for _, w := range waits {
+		fmt.Fprintf(&b, " %s/div %dx %dms", si(w.tdiv, "s"), w.n, w.d.Milliseconds())
+	}
+	c.logf("panel: autoset: the fit took %dms:%s", time.Since(t0).Milliseconds(), b.String())
 }
 
 // freshWait is how long waitFrame waits for two frames published after a
