@@ -719,7 +719,19 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	// read as one transfer again and again
 	var i2cBest Result
 	i2cScore, i2cAcked, i2cBytes := 0.0, 0, 0
+	var mdio Result // the best MDIO reading of the pair
+	mdioScore := 0.0
 	settle := func() Result {
+		// an MDIO bus's frames read as SWD: the preamble's ones as line resets,
+		// the bits after them as requests and words that check by chance
+		if best.Proto == protoSWD && mdioScore > 0 && mdio.Roles == best.Roles && mdio.Cover >= 0.95 {
+			switch whole := mdioWholeFrames(mdio); {
+			case whole >= 2:
+				return mdio
+			case whole == 1 && !swdResetRead(best):
+				return Result{Proto: "off", Error: "one MDIO frame or SWD transfers: show more of the signal"}
+			}
+		}
 		if best.Proto == protoSWD && spiBytes >= 8 && swdWholeReads(best) < 2 && !swdResetRead(best) {
 			return Result{Proto: "off", Error: "one SWD transfer or SPI bytes: show more of the signal"}
 		}
@@ -757,6 +769,12 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 		if sc := scoreResult(r); sc > bestScore && !chanceReading(r, &clk[roles.ChA&1].s) {
 			bestScore, best = sc, r
 			best.Src, best.Roles = src, roles
+		}
+		if r.Proto == protoMDIO && r.OK {
+			if sc := scoreResult(r); sc > mdioScore {
+				mdioScore, mdio = sc, r
+				mdio.Src, mdio.Roles = src, roles
+			}
 		}
 	}
 	line := func(k int) Roles { return Roles{ChA: k, ChB: 1 - k} }
@@ -1164,6 +1182,27 @@ func swdWholeReads(r Result) int {
 		}
 	}
 	return n - swdIntoRest(r)
+}
+
+// mdioWholeFrames counts an MDIO reading's frames that nothing but MDIO sends:
+// those with the fixed 64 clocks, a preamble of 32 ones among them, since the
+// frame before, and the first one when it is of clause 22 (a line reset and the
+// idle after it read as a clause 45 start). A preamble and a start fix 34 bits,
+// where a transfer SWD reads by chance fixes some ten.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-236
+func mdioWholeFrames(r Result) int {
+	n, at := 0, -1.0
+	for i, s := range r.Spans {
+		if s.Kind != kindSOF || i+1 >= len(r.Spans) {
+			continue
+		}
+		clause22, x := r.Spans[i+1].Val>>12&3 == 1, float64(s.I0)
+		if at < 0 && clause22 || at >= 0 && x-at >= 63.5*r.SPB {
+			n++
+		}
+		at = x
+	}
+	return n
 }
 
 // swdDistinctReads counts the different whole transfers of an SWD reading, by
