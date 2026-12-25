@@ -29,10 +29,10 @@
   ];
   const WS_BY = Object.fromEntries(WS.map((w) => [w.id, w]));
   // each workspace's own sheet tabs (the device's wsDefs), shown first in Menus
-  const OWN_TABS = { scope: ["trig", "ch1", "ch2", "time", "acq"], bus: ["bus", "trig", "time"], spectrum: ["view", "snd", "acq", "time"],
-    measure: ["meas", "curs", "acq"], compare: ["cmp", "ch1", "ch2"] };
-  // Home: the four big knobs first in every workspace (fixed places), then the workspace's own tiles
-  const COMMON = ["time.tdiv", "trig.level", "ch1.vdiv", "ch2.vdiv"];
+  const OWN_TABS = { scope: ["trig", "ch1", "ch2", "ch3", "ch4", "time", "acq"], bus: ["bus", "trig", "time"], spectrum: ["view", "snd", "acq", "time"],
+    measure: ["meas", "curs", "acq"], compare: ["cmp", "ch1", "ch2", "ch3", "ch4"] };
+  // Home: the big knobs first in every workspace (fixed places), then the workspace's own tiles
+  const COMMON = ["time.tdiv", "trig.level", "ch1.vdiv", "ch2.vdiv", "ch3.vdiv", "ch4.vdiv"]; // those the scope has (tilesOf)
   const OWN = {
     scope: ["trig.edge", "time.trig_pos", "ch1.offset", "ch2.offset"],
     bus: ["tool", "bus.match", "bus.trigger_on", "bus.protocol"],
@@ -52,12 +52,13 @@
   const jobName = (j) => JOB[j] || cap(j || "");
   // the menu keys printed on the panel: each opens its tab here, never on the scope
   const MENU_KEYS = [["menu", "Menu On/Off", "", ""], ["trigmenu", "Trig Menu", "trig", ""], ["horizmenu", "Hori Menu", "time", ""],
-    ["ch1", "CH1", "ch1", ""], ["ch2", "CH2", "ch2", ""], ["math", "Math", "cmp", "cmp.math"], ["ref", "Ref", "cmp", "cmp.store_a"],
+    ["ch1", "CH1", "ch1", ""], ["ch2", "CH2", "ch2", ""], ["ch3", "CH3", "ch3", ""], ["ch4", "CH4", "ch4", ""], ["math", "Math", "cmp", "cmp.math"], ["ref", "Ref", "cmp", "cmp.store_a"],
     ["acquire", "Acquire", "acq", ""], ["display", "Display", "view", ""], ["measure", "Measure", "meas", ""], ["cursors", "Cursors", "curs", ""],
     ["utility", "Utility", "bus", ""], ["saverecall", "Save/Recall", "file", ""], ["help", "Help", "sys", "sys.help"]];
   // TRLC-LINKS: REQ-DSO-220
   function accent(id) {
-    return /^ch1\./.test(id) ? "c1" : /^ch2\./.test(id) ? "c2" : /^(trig\.|bus\.match|bus\.trigger_on|bus\.i2c)/.test(id) ? "trigger"
+    const ch = /^ch(\d)\./.exec(id);
+    return ch ? "c" + ch[1] : /^(trig\.|bus\.match|bus\.trigger_on|bus\.i2c)/.test(id) ? "trigger"
       : /^time\./.test(id) ? "focus" : /^cmp\./.test(id) ? "math" : "on-fg";
   }
 
@@ -195,7 +196,10 @@
     });
   }
   // TRLC-LINKS: REQ-DSO-220
-  function turnKnob(name, dir) { return RN.knob(name, dir).then((r) => answer(r)); }
+  function turnKnob(name, dir, held) { return RN.knob(name, dir, held).then((r) => answer(r)); }
+  // knobButton turns knob name by dir on a tap and while held, no longer.
+  // TRLC-LINKS: REQ-DSO-220
+  function knobButton(b, name, dir) { return repeat(b, (held) => turnKnob(name, dir, held), () => RN.knobStop(name)); }
 
   // ---- the skeleton: bar, banner, views, run dock, tab bar, one sheet --------------------------
 
@@ -607,8 +611,8 @@
   function toolQuick() {
     const q = h("div", { class: "q" });
     const a = h("button", { type: "button", class: "qb sans", data: { q: "ccw" } }), b = h("button", { type: "button", class: "qb sans", data: { q: "cw" } });
-    repeat(a, () => turnKnob("adjust", -1));
-    repeat(b, () => turnKnob("adjust", 1));
+    knobButton(a, "adjust", -1);
+    knobButton(b, "adjust", 1);
     q.append(a, b);
     bind(q, () => {
       const t = tools(), w = RC.turnWords(t.adjust.job), off = scopeMenu() || !t.adjust.job;
@@ -1200,8 +1204,8 @@
     for (const [knob, name, pushBtn] of [["adjust", "Adjust", "adjustpush"], ["horizpos", "Position", "horizpospush"]]) {
       const head = h("h3", { text: name });
       const a = h("button", { type: "button", class: "btn", data: { knob, q: "ccw" } }), b = h("button", { type: "button", class: "btn", data: { knob, q: "cw" } });
-      repeat(a, () => turnKnob(knob, -1));
-      repeat(b, () => turnKnob(knob, 1));
+      knobButton(a, knob, -1);
+      knobButton(b, knob, 1);
       // TRLC-LINKS: REQ-DSO-220
       const p = button({ label: "push", sub: "", onTap: () => (knob === "adjust" ? adjustPush() : pressKey(pushBtn, "", true)) });
       p.dataset.knob = knob;
@@ -1668,12 +1672,14 @@
     const key = (k, label, sub, fn) => { const b = button({ label, sub, onTap: fn }); b.dataset.k = k; return b; };
     const v1 = key("ch1", "1", "CH1 on / off", () => pressKey("ch1"));
     const v2 = key("ch2", "2", "CH2 on / off", () => pressKey("ch2"));
+    const v3 = key("ch3", "3", "CH3 on / off", () => pressKey("ch3"));
+    const v4 = key("ch4", "4", "CH4 on / off", () => pressKey("ch4"));
     const zoomB = key("tdivpush", "S/DIV push", "Zoom", () => pressKey("tdivpush"));
     const hposB = key("horizpospush", "Position push", "centre", () => pressKey("horizpospush", "", true));
     group("Trigger", "k3", [key("force", "Force", "trigger now", () => pressKey("force")),
       key("set50", "Set to 50 %", "level", () => pressKey("set50", "Set to 50 %")),
       key("triglvlpush", "Level push", "50 %", () => pressKey("triglvlpush"))]);
-    group("Vertical", "k2", [v1, v2, key("ch1pospush", "CH1 Position", "Zero: 0 V", () => pressKey("ch1pospush", "CH1 Position push: 0 V")),
+    group("Vertical", "k2", [v1, v2, v3, v4, key("ch1pospush", "CH1 Position", "Zero: 0 V", () => pressKey("ch1pospush", "CH1 Position push: 0 V")),
       key("ch2pospush", "CH2 Position", "Zero: 0 V", () => pressKey("ch2pospush", "CH2 Position push: 0 V"))]);
     group("Horizontal", "k2", [zoomB, hposB]);
     // TRLC-LINKS: REQ-DSO-220
@@ -1685,7 +1691,7 @@
     defB.id = "default-setup";
     wrap.appendChild(h("div", { class: "k1" }, defB));
     wrap.append(h("div", { class: "sec", text: "Workspace knobs" }), knobRows());
-    const TABNAME = { trig: "TRIG", time: "TIME", ch1: "CH1", ch2: "CH2", cmp: "MATH/REF", acq: "ACQ", view: "VIEW", meas: "MEAS", curs: "CURS", bus: "BUS", file: "FILE", sys: "SYS" };
+    const TABNAME = { trig: "TRIG", time: "TIME", ch1: "CH1", ch2: "CH2", ch3: "CH3", ch4: "CH4", cmp: "MATH/REF", acq: "ACQ", view: "VIEW", meas: "MEAS", curs: "CURS", bus: "BUS", file: "FILE", sys: "SYS" };
     const mk = MENU_KEYS.map(([k, label, tab, focus]) => key("menu:" + k, label, tab ? TABNAME[tab] || tab.toUpperCase() : "all menus",
       () => { if (tab) openPage(tab, focus); else { S.page = null; goTab("menus"); renderMenus(); renderBar(); } }));
     group("Menu keys (they open the menu here, not on the scope)", "k3", mk);
@@ -1710,6 +1716,7 @@
       hposB.setSub(scopeMenu() ? "waits: scope menu open" : cap(t.position.push || "centre"));
       hposB.disabled = scopeMenu();
       const z = row("time.zoom");
+      for (const [ch, k] of [[3, v3], [4, v4], [3, mk.find((b) => b.dataset.k === "menu:ch3")], [4, mk.find((b) => b.dataset.k === "menu:ch4")]]) k.hidden = !row("ch" + ch + ".vdiv");
       zoomB.setSub("Zoom: " + (!z || z.Value === 1 ? "off" : z.Text));
       const wk = Wake.state(), fs = Full.state(), st = Wake.strong();
       awk.setAttribute("aria-checked", wk.on ? "true" : "false");

@@ -7,7 +7,7 @@
 // height, and it moves), and both give the same sample rate.
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { openScope, run } from "./scope_po.mjs";
+import { openScope, run, SLOW } from "./scope_po.mjs";
 
 const BINS = 40; // places across the screen a trace is measured at
 
@@ -131,8 +131,8 @@ run(async (t) => {
       }
       return true;
     };
-    let good = false;
-    for (const end = Date.now() + 8000; !good && Date.now() < end;) { good = await same(); if (!good) await page.waitForTimeout(100); }
+    let good = false; // a slow roll's screen takes seconds to fill, on a busy host more than it is long
+    for (const end = Date.now() + 8000 * SLOW; !good && Date.now() < end;) { good = await same(); if (!good) await page.waitForTimeout(100); }
     t.ok(good, `${name}: ${why}`);
     if (process.env.SHOT_DIR) {
       const at = path.join(process.env.SHOT_DIR, name.replace(/\W+/g, "_"));

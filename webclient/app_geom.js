@@ -63,7 +63,10 @@ function navFrac(ev) { const r = nav.getBoundingClientRect(); return Math.max(0,
 function navY(code, zoom) { zoom = zoom || 1; return NH * (1 - (128 + (code - 128) * zoom) / 255); }
 
 // TRLC-LINKS: REQ-DSO-202
-function setWin(a, b) { view.win.a = a; view.win.b = b; scheduleRender(); }
+function setWin(a, b) {
+  if (a !== view.win.a || b !== view.win.b) clearPersist(); // the traces kept are of the window before
+  view.win.a = a; view.win.b = b; scheduleRender();
+}
 
 // homeSpan: one acquisition screen = DIVX divisions of the HARDWARE time/div, as
 // a fraction of the served record — so the home view (zoom 1) shows exactly the
@@ -115,12 +118,20 @@ function gridStepS(f) {
   return td * dec * (m < 1.15 ? 1 : m < 2.3 ? 2 : m < 5.75 ? 5 : 10);
 }
 
+// frameLen is how many values each trace of frame f holds: of the first
+// channel it carries, C1 off or not; 0 for none.
+// TRLC-LINKS: REQ-DSO-202
+function frameLen(f) {
+  if (f) for (const n of chanNums()) { const a = f["c" + n]; if (a && a.length) return a.length; }
+  return 0;
+}
+
 // TRLC-LINKS: REQ-DSO-202
 function goHome() { if (frame) { const h = homeWindow(frame); view.win.a = h.a; view.win.b = h.b; } view.vwin.a = 0; view.vwin.b = 1; userZoomed = false; clearPersist(); redraw(); }
 
 // Acquisition signature: a change (band/env/depth/run-state) re-homes the window.
 // TRLC-LINKS: REQ-DSO-202
-function acqSig(f) { return (f.is_env ? "E" : "") + ":" + (f.c1 ? f.c1.length : 0) + ":" + ((st && st.running) ? "R" : "S"); }
+function acqSig(f) { return (f.is_env ? "E" : "") + ":" + frameLen(f) + ":" + ((st && st.running) ? "R" : "S"); }
 
 // winRange returns the column index range [iLo,iHi] visible in view.win (a small
 // margin so segments enter/exit cleanly). Iterating only these is also faster
@@ -167,19 +178,27 @@ function markerHit(p) {
 function moveMarker(ev) {
   const cy = Math.max(0, Math.min(1, ptToNorm(ev).y));
   if (mk.kind === "level") {
-    const volts = levelAt(cy); // top of screen = higher level = up
-    st.trig_volts = volts; $("lvl").value = volts; $("lvlv").textContent = eng(volts, "V");
-  } else {
-    const ch = +mk.kind.slice(3), offV = (chanCode(ch, codeAtY(cy, mk.zoom)) - 128) * mk.vpc;
-    st["off" + ch + "_v"] = offV; $("off" + ch).value = offV; $("off" + ch + "v").textContent = eng(offV, "V");
-  }
+    mk.v = levelAt(cy); // top of screen = higher level = up
+  } else mk.v = (chanCode(+mk.kind.slice(3), codeAtY(cy, mk.zoom)) - 128) * mk.vpc;
+  markShow();
   scheduleRender();
+}
+
+// markShow puts the value a marker is dragged to into the status and its
+// control: while the drag lasts, a status read has the scope's old one.
+// TRLC-LINKS: REQ-DSO-202
+function markShow() {
+  if (!mk || mk.v === undefined) return;
+  const ctl = mk.kind === "level" ? "lvl" : mk.kind;
+  st[mk.kind === "level" ? "trig_volts" : mk.kind + "_v"] = mk.v;
+  $(ctl).value = mk.v; $(ctl + "v").textContent = eng(mk.v, "V");
 }
 
 // TRLC-LINKS: REQ-DSO-202
 function commitMarker() {
-  if (mk.kind === "level") sendTrigLevel(st.trig_volts);
-  else { const ch = +mk.kind.slice(3); sendChan("offset", ch, st["off" + ch + "_v"] / probeOf(ch)); }
+  if (mk.v === undefined) return; // taken hold of, not moved
+  if (mk.kind === "level") sendTrigLevel(mk.v);
+  else { const ch = +mk.kind.slice(3); sendChan("offset", ch, mk.v / probeOf(ch)); }
 }
 
 // TRLC-LINKS: REQ-DSO-202

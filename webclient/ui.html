@@ -16,6 +16,7 @@
      fixed acquisition strip at the bottom. The panes live in #panelib until
      app_ws.js places each workspace's panes; the plot (#display) and the
      shared panes move into whichever workspace is shown. -->
+<aside id="narrowNote" aria-label="Phone remote"><span>This page is made for a wider window. On this screen the remote works the whole scope.</span><a class="btn" href="remote">Open the remote</a></aside>
 <header id="top">
   <div class="brand" title="open-dso">
     <svg class="mark" width="27" height="23" viewBox="0 0 27 23" aria-hidden="true"><path d="M1.5 15.5h5v-9h6v11h5v-7h3.5v4h4.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/></svg>
@@ -199,7 +200,7 @@
   <div class="ph"><span class="pt">Trigger</span><span class="pa"><span class="ps o" id="trigSub"></span></span></div>
   <div class="pb">
     <div id="trigTypeBox"></div>
-    <div class="r"><span class="l">Type</span><span class="seg" id="ttype" aria-label="trigger type" data-value="0"><button data-value="0">Edge</button><button data-value="1">Pulse</button><button data-value="2">Slope</button><button data-value="3">Video</button></span></div>
+    <div class="r"><span class="l">Type</span><span class="seg" id="ttype" aria-label="trigger type" data-value="0"><button data-value="0">Edge</button><button data-value="1">Pulse</button><button data-value="2">Slope</button><button data-value="3">Video</button><button data-value="4" disabled title="Armed in BUS, Trigger on bytes">Serial</button></span></div>
     <div class="r"><span class="l">Level</span><input type="range" id="lvl" class="grow lvl" aria-label="trigger level slider" min="-3.8" max="4.7" step="0.05" value="0" title="Trigger level (or drag the T marker beside the plot, on its source's side)"><input type="text" id="lvlIn2" class="vfield num w-val" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Trigger level value"><span class="mirror" data-src="set50"></span><span id="lvlv" class="visually-hidden">0.00 V</span></div>
     <div class="r"><span class="l">Mode</span><span class="mirror" data-src="mode"></span><span class="grow"></span><span class="mirror" data-src="force"></span></div>
     <div class="r" id="holdRow"><span class="l">Holdoff</span><input type="number" id="holdoff" min="0" max="10" step="0.0001" value="0" class="grow" aria-label="trigger holdoff seconds" title="Minimum time after a trigger before re-arming; 0 = off"><span class="hint" id="holdHint">s · 0 off</span></div>

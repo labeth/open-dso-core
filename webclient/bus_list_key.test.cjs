@@ -26,6 +26,8 @@ const c = { dcfg: { proto: 'uart', line: 1, baud: 115200, result: null }, frame:
   // TRLC-LINKS: REQ-DSO-214
   busRenderTable() {} };
 vm.createContext(c);
+// TRLC-LINKS: REQ-DSO-202
+c.frameLen = (f) => ((f && (f.c1 || f.c2)) || []).length;
 vm.runInContext(key + code + '\nvar busPk = new PacketList(200); var busLive = [];', c);
 c.dcfg.result = uart([0x48, 0x69]);
 c.busOnDecode();

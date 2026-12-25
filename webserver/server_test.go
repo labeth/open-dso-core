@@ -100,3 +100,88 @@ func TestRecord(t *testing.T) {
 		t.Fatalf("stopped: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// A page of another site cannot set the scope through a visitor's browser;
+// the scope's own page, and tools that name no origin, can.
+// TRLC-LINKS: REQ-DSO-161
+func TestAnotherSitesPageSetsNothing(t *testing.T) {
+	h := webserver.New(webtest.NewFake(false)).Handler()
+	for _, tc := range []struct {
+		name, method, origin, site string
+		refused                    bool
+	}{
+		{"the scope's page", http.MethodPost, "http://example.com", "", false},
+		{"curl", http.MethodPost, "", "", false},
+		{"another site", http.MethodPost, "http://evil.test", "", true},
+		{"a sandboxed page", http.MethodPost, "null", "", true},
+		{"another site, said by the browser", http.MethodPost, "", "cross-site", true},
+		{"another site reads", http.MethodGet, "http://evil.test", "", false},
+	} {
+		path, body := "/api/set", `{"control":"tdiv","value":0.001}`
+		if tc.method == http.MethodGet {
+			path, body = "/api/status", ""
+		}
+		r := httptest.NewRequestWithContext(t.Context(), tc.method, "http://example.com"+path, strings.NewReader(body))
+		if tc.origin != "" {
+			r.Header.Set("Origin", tc.origin)
+		}
+		if tc.site != "" {
+			r.Header.Set("Sec-Fetch-Site", tc.site)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if got := w.Code == http.StatusForbidden; got != tc.refused {
+			t.Errorf("%s: %d %s, want refused %v", tc.name, w.Code, w.Body, tc.refused)
+		}
+	}
+}
+
+// A GET only reads: what claims the scope for a page, or holds SOUND's
+// stream, is a POST, which another site's page cannot send (sameOrigin).
+// TRLC-LINKS: REQ-DSO-162
+func TestWhatChangesTheScopeIsAPost(t *testing.T) {
+	h := webserver.New(webtest.NewFake(false)).Handler()
+	for _, path := range []string{"/api/claim", "/api/sound.bin?max=4"} {
+		if rec := serve(t, h, http.MethodGet, path, ""); rec.Code == http.StatusOK {
+			t.Errorf("GET %s: %d", path, rec.Code)
+		}
+		if rec := serve(t, h, http.MethodPost, path, ""); rec.Code != http.StatusOK {
+			t.Errorf("POST %s: %d", path, rec.Code)
+		}
+	}
+}
+
+// slowWriter is a reply to a client that takes nothing until let go.
+type slowWriter struct {
+	*httptest.ResponseRecorder
+	at, let chan struct{}
+}
+
+// TRLC-LINKS: REQ-DSO-280
+func (w slowWriter) Write(b []byte) (int, error) {
+	select {
+	case w.at <- struct{}{}:
+	default:
+	}
+	<-w.let
+	return w.ResponseRecorder.Write(b)
+}
+
+// A client slow to take its record holds up no other's.
+// TRLC-LINKS: REQ-DSO-280
+func TestASlowClientHoldsUpNoOthersRecord(t *testing.T) {
+	h := webserver.New(webtest.NewFake(false)).Handler()
+	w := slowWriter{httptest.NewRecorder(), make(chan struct{}, 1), make(chan struct{})}
+	done := make(chan struct{})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/record.bin?sample_s=1e-6", nil)
+	go func() { h.ServeHTTP(w, req); close(done) }()
+	<-w.at
+	if rec := serve(t, h, http.MethodGet, "/api/record.bin?sample_s=1e-6", ""); rec.Code != http.StatusOK {
+		t.Errorf("a second record while the first is on its way: %d %s", rec.Code, rec.Body.String())
+	}
+	close(w.let)
+	<-done
+	if w.Body.Len() < 4+2*2000 {
+		t.Errorf("the slow client's own: %d bytes", w.Body.Len())
+	}
+}

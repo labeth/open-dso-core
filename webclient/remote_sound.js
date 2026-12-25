@@ -13,7 +13,7 @@
 (function () {
   const { h, button, toast } = window.RU;
   const c = sndClient(() => false, "phone");
-  const S = { el: null, tuner: sndTuner(false), hz: 0, timer: 0, settings: { a4: 440, ch: 0, ref: "dbu" }, built: false, pollAt: 0, running: true, single: false,
+  const S = { el: null, tuner: sndTuner(false), hz: 0, timer: 0, settings: { a4: 440, ch: 0, ref: "dbu" }, built: false, pollAt: 0, running: true, single: false, setSeq: 0, run: 0,
     held: { pitchKey: "", pitch: null, meterKey: ["", ""], meter: [null, null] } };
   const E = {};
 
@@ -72,12 +72,26 @@
     for (const b of E.src.children) b.setAttribute("aria-checked", String(b.dataset.v === c.audio.src));
   }
 
+  // takeSettings takes SOUND's settings as the scope has them, whoever set
+  // them; another tuned channel starts the tuner over.
+  // TRLC-LINKS: REQ-DSO-274
+  function takeSettings(s) {
+    if (!s) return;
+    if (s.ch !== undefined && s.ch !== S.settings.ch) S.tuner = sndTuner(false);
+    Object.assign(S.settings, s);
+    paintSeg();
+  }
+
   // TRLC-LINKS: REQ-DSO-274
   async function setCh(v) {
-    S.settings.ch = v;
-    S.tuner = sndTuner(false);
-    paintSeg();
-    try { await fetch("/api/sound?who=phone", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: { ch: v } }) }); } catch (e) { /* shown by the stream's status */ }
+    const was = S.settings.ch;
+    S.setSeq++;
+    takeSettings({ ch: v });
+    try {
+      const j = await (await fetch("/api/sound?who=phone", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: { ch: v } }) })).json();
+      if (!j.ok) throw new Error(j.err || "the scope did not take it");
+    } catch (e) { takeSettings({ ch: was }); toast("SOUND: " + e.message, "err"); }
+    S.setSeq++;
   }
 
   // TRLC-LINKS: REQ-DSO-265
@@ -103,9 +117,12 @@
   // poll follows the scope: its run state, the stream's mode and the take.
   // TRLC-LINKS: REQ-DSO-275
   async function poll() {
+    const seq = S.setSeq; // a poll asked before a setting made here has the old value
     try {
       const [snd, stj] = await Promise.all([fetch("/api/sound?who=phone", { cache: "no-store" }).then((r) => r.json()), fetch("/api/status", { cache: "no-store" }).then((r) => r.json())]);
-      if (snd.report) { sndClientSync(c, snd.report.info); c.paused = !!snd.report.paused; }
+      if (stj.run_id && S.run && stj.run_id !== S.run) sndClientReset(c); // the scope restarted: its takes are numbered from the start
+      S.run = stj.run_id;
+      if (snd.report) { sndClientSync(c, snd.report.info); c.paused = !!snd.report.paused; if (seq === S.setSeq) takeSettings(snd.report.settings); }
       S.running = !!stj.running; S.single = !!stj.single;
     } catch (e) { /* the stream's status line says why */ }
   }
@@ -193,8 +210,8 @@
     clearInterval(S.timer);
     S.timer = setInterval(tick, 120);
     try {
-      const j = await (await fetch("/api/sound?lease=1&who=phone", { cache: "no-store" })).json();
-      if (j.report && j.report.settings) { Object.assign(S.settings, j.report.settings); paintSeg(); }
+      const j = await (await fetch("/api/sound?who=phone", { cache: "no-store" })).json();
+      if (j.report) takeSettings(j.report.settings);
     } catch (e) { /* the status line says why the stream is not there */ }
   }
 

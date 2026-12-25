@@ -189,11 +189,28 @@ function drawTrace(g, cols, color, zoom, inv) {
     let v = cols[i];
     if (v < 0) { pen = false; continue; }
     if (inv) v = 255 - v;
-    const x = xForCol(i, n), y = yFor(v, zoom);
-    if (y < -4 || y > plotH() + 4) { pen = false; continue; }
-    if (pen) g.lineTo(x, y); else { g.moveTo(x, y); pen = true; }
+    pen = plotLine(g, pen, xForCol(i, n), yFor(v, zoom));
   }
   g.stroke();
+}
+
+// plotLine goes on to (x, y) from pen, the point before ([x, y], or false
+// after a gap), and answers the new one. What lies above or below the plot is
+// cut at its edge: a steep edge between two points off a magnified plot runs
+// across it.
+// TRLC-LINKS: REQ-DSO-071
+function plotLine(g, pen, x, y) {
+  const lo = -4, hi = plotH() + 4;
+  // TRLC-LINKS: REQ-DSO-071
+  const inside = (v) => v >= lo && v <= hi;
+  if (!pen) { if (inside(y)) g.moveTo(x, y); return [x, y]; }
+  const [x0, y0] = pen;
+  if ((y0 < lo && y < lo) || (y0 > hi && y > hi)) return [x, y];
+  // TRLC-LINKS: REQ-DSO-071
+  const at = (v) => { const e = Math.max(lo, Math.min(hi, v)); return [y === y0 ? x : x0 + (x - x0) * (e - y0) / (y - y0), e]; };
+  if (!inside(y0)) g.moveTo(...at(y0));
+  if (inside(y)) g.lineTo(x, y); else g.lineTo(...at(y));
+  return [x, y];
 }
 
 // viewCovers is whether frame f's view window (vc1/vc2: the zoom's stretch
@@ -288,7 +305,7 @@ function mathParse(fn) {
 // TRLC-LINKS: REQ-DSO-203
 function computeMath() {
   const p = mathParse(mathFn);
-  if (!p || !frame || frame.is_env || !frame.c1) return null;
+  if (!p || !frame || frame.is_env || !frameLen(frame)) return null;
   const a = chanArr(frame, p.a), b = p.op === "res" ? null : chanArr(frame, p.b);
   const selSig = p.op === "res" && fftCh[p.a] ? fftCh[p.a].sel.join(",") : "";
   if (mathMemo.a === a && mathMemo.b === b &&
@@ -302,7 +319,7 @@ function computeMath() {
 // display domain at mathScale() a division.
 // TRLC-LINKS: REQ-DSO-203
 function computeMathRaw(p) {
-  const n = frame.c1.length, out = new Array(n);
+  const n = frameLen(frame), out = new Array(n);
   // TRLC-LINKS: REQ-DSO-203
   const clip = v => v < 0 ? 0 : v > 255 ? 255 : v;
   if (p.op === "res") {
@@ -384,8 +401,9 @@ CAPS_HOOKS.push(mathOptions);
 // taken from a record of another length (an averaged master) lines up; without
 // it, index-proportionally over the record.
 // TRLC-LINKS: REQ-DSO-203
-function drawRefTrace(g, cols, refVpc, refOff, curVpc, curOff, color, zoom, tm) {
+function drawRefTrace(g, cols, refVpc, refOff, curVpc, curOff, color, ch, tm) {
   if (!cols || !cols.length || !curVpc) return;
+  const zoom = chanZoom(ch);
   g.strokeStyle = color; g.lineWidth = 1.2 * dpr; g.lineJoin = "round";
   g.globalAlpha = 0.7; g.setLineDash([4 * dpr, 3 * dpr]);
   g.beginPath(); let pen = false;
@@ -411,9 +429,7 @@ function drawRefTrace(g, cols, refVpc, refOff, curVpc, curOff, color, zoom, tm) 
     const rc = cols[i];
     if (rc < 0) { pen = false; continue; }
     const code = 128 + ((rc - 128) * refVpc - refOff + curOff) / curVpc;
-    const x = xOf(i), y = yFor(code, zoom);
-    if (y < -4 || y > plotH() + 4) { pen = false; continue; }
-    if (pen) g.lineTo(x, y); else { g.moveTo(x, y); pen = true; }
+    pen = plotLine(g, pen, xOf(i), yFor(chanCode(ch, code), zoom)); // mirrored with its channel
   }
   g.stroke(); g.globalAlpha = 1; g.setLineDash([]);
 }
@@ -437,7 +453,7 @@ function drawRefs(g) {
     // each channel the reference holds, on that channel's live scale
     for (const k of refChans(r)) {
       const v = r["vpc" + k];
-      drawRefTrace(g, r["c" + k], v, r["off" + k], frame ? frame["vpc" + k] : v, frame ? frame["off" + k + "_v"] || 0 : 0, REFCOL[slot], chanZoom(k), tm && Object.assign({}, tm));
+      drawRefTrace(g, r["c" + k], v, r["off" + k], frame ? frame["vpc" + k] : v, frame ? frame["off" + k + "_v"] || 0 : 0, REFCOL[slot], k, tm && Object.assign({}, tm));
     }
   }
 }
@@ -537,12 +553,14 @@ function drawXY() {
   if (!frame || !X || !Y) return;
   ctx.strokeStyle = MATHCOL; ctx.lineWidth = 1.2 * dpr; ctx.lineJoin = "round";
   ctx.beginPath(); let pen = false;
-  const n = Math.min(X.length, Y.length);
+  const n = Math.min(X.length, Y.length), zx = chanZoom(cx), zy = chanZoom(cy);
   const step = Math.max(1, Math.floor(n / 20000)); // dense stacks: stride the Lissajous
   for (let i = 0; i < n; i += step) {
     const a = X[i], b = Y[i];
     if (a < 0 || b < 0) { pen = false; continue; }
-    const x = a / 255 * CW, y = CH * (1 - b / 255);
+    // on the grid both ways, as Y-T shows each: 25 codes a division, its zoom,
+    // its mirroring, and up it the voltage window
+    const x = (0.5 + (chanCode(cx, a) - 128) * zx / (25 * DIVX)) * CW, y = yFor(chanCode(cy, b), zy);
     if (pen) ctx.lineTo(x, y); else { ctx.moveTo(x, y); pen = true; }
   }
   ctx.stroke();

@@ -37,6 +37,7 @@ type Parts struct {
 // Zones is the engine's zone trigger.
 type Zones interface {
 	SetZones(z []engine.Zone)
+	Zones() []engine.Zone
 }
 
 // SerialTrigger is the engine's protocol trigger.
@@ -145,6 +146,20 @@ func (t triggers) SetZones(zs []wire.Zone) (int, error) {
 	}
 	z.SetZones(out)
 	return len(out), nil
+}
+
+// Zones is the zones installed, by this page or another.
+// TRLC-LINKS: REQ-DSO-162
+func (t triggers) Zones() []wire.Zone {
+	z := t.s.cfg.Parts.Zones
+	if z == nil {
+		return nil
+	}
+	var out []wire.Zone
+	for _, v := range z.Zones() {
+		out = append(out, wire.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: v.VLo, VHi: v.VHi, Avoid: v.Avoid, Ch: v.Ch, Probe: probeFactor(t.s.scales().Probe(v.Ch))})
+	}
+	return out
 }
 
 // SerialConfig is the protocol trigger as armed (on the display, a phone
@@ -309,7 +324,7 @@ func (m masks) MaskFails() []wire.MaskFail {
 	for i, f := range ring {
 		out[i] = wire.MaskFail{
 			C1: f.C1, C2: f.C2, Valid: f.Valid, Seq: f.Seq, EdgeX: f.EdgeX, SampleS: f.SampleS, WinCols: f.WinCols,
-			AtNs: f.AtNs, FailCol: f.FailCol, FailCode: f.FailCode, FailSample: f.FailSample, Zoom: f.Zoom,
+			AtNs: f.AtNs, FailCol: f.FailCol, FailCode: f.FailCode, FailSample: f.FailSample, Zoom: f.Zoom, Ch: f.Ch,
 		}
 		off, vpc := m.s.scales().Scales()
 		out[i].Off, out[i].Vpc = m.s.taken(&sample.Frame{Traces: f.Taken[:]}, off, vpc)

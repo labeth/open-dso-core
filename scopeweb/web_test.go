@@ -345,7 +345,7 @@ func TestSetups(t *testing.T) {
 	out := r.json(t, http.MethodGet, "/api/setup", "")
 	slots, _ := out["slots"].([]any)
 	s3, _ := slots[2].(map[string]any)
-	if s3["used"] != true || !strings.Contains(jsonNum(s3["summary"]), "C3 0.2V") {
+	if s3["used"] != true || !strings.Contains(jsonNum(s3["summary"]), "C3 200 mV") {
 		t.Fatalf("slots: %v", out)
 	}
 	if out := r.json(t, http.MethodPost, "/api/setup", `{"op":"recall","slot":4}`); out["ok"] != false {
@@ -399,6 +399,9 @@ func TestMeasCacheReuse(t *testing.T) {
 type zoneRecorder struct{ got []engine.Zone }
 
 func (z *zoneRecorder) SetZones(zs []engine.Zone) { z.got = zs }
+
+// TRLC-LINKS: REQ-DSO-162
+func (z *zoneRecorder) Zones() []engine.Zone { return z.got }
 
 // Zones are volts; a zone on a channel the zone qualifier does not compare is
 // refused with why, and so is one without its levels.

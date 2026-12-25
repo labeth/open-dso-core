@@ -167,8 +167,35 @@ function zmPointerUp() {
 function zmPushZones() {
   // each with the probe factor its volts are behind: the scope reads them at
   // its own, whichever this page has heard of
-  postOrdered("/api/zones", "zones", zm.zones); // whole lists, the newest last
+  const push = zm.zonesPush = (zm.zonesPush || 0) + 1;
+  zm.zonesAt = Infinity; // a status asked for before the answer may still count the zones before
+  postOrdered("/api/zones", "zones", zm.zones).then((r) => { // whole lists, the newest last
+    if (push !== zm.zonesPush) return;
+    zm.zonesAt = Date.now();
+    if (!r || !r.ok) { zm.zones = zm.zonesHeld; zmStatus("zones not changed — " + ((r && r.err) || "no answer from the scope")); }
+    else if (r.zones < zm.zones.length) { zm.zones.length = r.zones; zmStatus("the scope tests " + r.zones + " zones: the last one was not added"); }
+    zm.zonesHeld = zm.zones.map((z) => ({ ...z }));
+    zmZoneList(); redraw();
+  });
   zmZoneList();
+}
+
+// zmReadZones takes the zones the scope has: drawn before this page was
+// loaded or on another, or cleared elsewhere.
+// TRLC-LINKS: REQ-DSO-014
+async function zmReadZones() {
+  if (zm.zonesBusy) return;
+  zm.zonesBusy = true;
+  const push = zm.zonesPush;
+  try {
+    const j = await (await fetch("/api/zones", within(STATUS_WAIT_MS))).json();
+    if (!j || !j.ok || push !== zm.zonesPush) return; // changed here meanwhile
+    if (zm.zones.length) zmStatus("the scope's zones were changed elsewhere: shown as it has them");
+    zm.zones = j.zones.map((z) => ({ ...z }));
+    zm.zonesHeld = zm.zones.map((z) => ({ ...z }));
+    zm.zonesAt = Date.now();
+    zmZoneList(); redraw();
+  } catch (e) { /* the next status asks again */ } finally { zm.zonesBusy = false; }
 }
 
 // zmProbesNow is the scope's probe factors: another one writes the list again.
@@ -225,6 +252,8 @@ const MASK_WHY = {
 // this glue executes — a lexical binding would be a TDZ landmine there.
 window.zm = {
   zones: [],      // client copy for rendering + editing: engine-format objects
+  zonesHeld: [],  // as the scope took them last: a refused change goes back to them
+  zonesAt: 0,     // when it answered (Infinity: not yet)
   mask: null,     // {lo, hi, win} client copy for rendering
   drawArmed: false, drawA: null, drawB: null,
   failMark: null, // {frac, code, ch} violation marker on a gallery frame
@@ -380,6 +409,8 @@ setInterval(() => {
   // ours in a status asked for since: a slow one may be older than the mask). Let it go.
   const zmm = zm.mask, g = st.mask_gen || 0;
   if (zmm && typeof zmm.gen === "number" && (g > zmm.gen || (g < zmm.gen && statusAsked > zmm.genAt))) zmLetGo();
+  // so with the zones: another page, Default setup or a restart left another number
+  if ((st.zone_count || 0) !== zm.zones.length && statusAsked > zm.zonesAt) zmReadZones();
   // the test mode and the mask as the scope has them, set on the LCD, a phone or another page
   // (not for 3 s after a pick here: the status poll may still show the mode before it)
   const mode = String(st.mask_mode || 0), z = $("zmMode"), picked = typeof performance !== "undefined" && z._userAt && performance.now() - z._userAt < 3000;
@@ -435,7 +466,7 @@ setInterval(() => {
             trigd: true, interp: false, coherent: true, ptp: 0,
             disp: { zoom1: r.zoom1 || st.zoom1, zoom2: r.zoom2 || st.zoom2, inv1: st.inv1, inv2: st.inv2, probe1: st.probe1, probe2: st.probe2 },
           };
-          zm.failMark = { frac: r.fail_sample / (r.valid - 1), code: r.fail_code, ch: zm.mask && zm.mask.ch || 0 };
+          zm.failMark = { frac: r.fail_sample / (r.valid - 1), code: r.fail_code, ch: r.ch || 0 };
           frozen = true; $("freeze").classList.add("on");
           userZoomed = false; lastSig = "maskfail";
           const h = homeWindow(frame); view.win.a = h.a; view.win.b = h.b;

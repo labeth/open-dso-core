@@ -257,6 +257,7 @@ type Records interface {
 type Triggers interface {
 	// SetZones installs the zones and answers how many, or why it refused them.
 	SetZones(z []wire.Zone) (int, error)
+	Zones() []wire.Zone // the zones installed
 	// SerialConfig is the protocol trigger as armed and its mode; ok false
 	// when it cannot be read back.
 	SerialConfig() (cfg any, mode int, ok bool)

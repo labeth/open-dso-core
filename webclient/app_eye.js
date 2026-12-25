@@ -321,7 +321,7 @@ function ejDrawBig() {
   $("ejBigInfo").textContent =
     (res.bitRate ? eng(res.bitRate, "bit/s", 5) + " · UI " + eng(res.uiSeconds, "s", 3) : "") +
     (res.tieRms !== undefined ? " · TIE " + eng(res.tieRms, "s", 3) + " rms · RJ " + (res.rj !== undefined ? eng(res.rj, "s", 3) : "—") + " · DJ " + (res.dj ? eng(res.dj, "s", 3) : "—") : "") +
-    (em && em.eyeHeightCodes > 0 ? " · eye " + (em.eyeHeightCodes * ej.vpc * 1000).toFixed(0) + " mV / " + em.eyeWidthUI.toFixed(2) + " UI" : "") +
+    (em && em.eyeHeightCodes > 0 ? " · eye " + eng(em.eyeHeightCodes * ej.vpc, "V", 3) + " / " + em.eyeWidthUI.toFixed(2) + " UI" : "") +
     " · " + res.records + " records — click to close";
 }
 
@@ -451,7 +451,7 @@ function ejSettleBand(prevTdiv) {
 // TRLC-LINKS: REQ-DSO-201
 async function ejOptimize() {
   if (ejOptBusy) return;
-  ejOptBusy = true;
+  ejOptBusy = true; ej.optStop = false;
   const btn = $("ejOpt"); if (btn) btn.classList.add("on");
   try {
     // 1. fit the vertical + find the signal via the device autoset. Then anchor
@@ -465,6 +465,7 @@ async function ejOptimize() {
     const sampledSRAM = st && st.band === "sram";
     await ejStepToNearest(sampledSRAM ? (knownRate > 0 ? 128 / (10 * knownRate) : 2e-6) : 5e-8);
     await ejSleep(500);
+    if (ej.optStop) return;
     // 2. arm the eye if it isn't already.
     if (!ej.armed) { $("ejArm").click(); await ejSleep(300); }
     if (!ej.armed) { ejStatus("optimize needs sampled waveform data with a signal"); return; }
@@ -474,6 +475,7 @@ async function ejOptimize() {
     for (let step = 0; step < (sampledSRAM ? 12 : 8); step++) {
       ejFreshState();
       const spu = await ejWaitLock(4500);
+      if (ej.optStop) return;
       if (spu == null) { // short SRAM windows may contain too few transitions
         if (sampledSRAM) {
           const prev = st.tdiv_s;
@@ -526,7 +528,7 @@ async function ejOptimize() {
 $("ejOpt").onclick = ejOptimize;
 // TRLC-LINKS: REQ-DSO-201
 $("ejArm").onclick = () => {
-  if (ej.armed) { ejStop("stopped"); return; }
+  if (ej.armed) { ej.optStop = true; ejStop("stopped"); return; } // Optimize ends too, at the timebase it is on
   if (!st || !["native-fast", "decimated", "sram"].includes(st.band)) {
     ejStatus("unsupported band (" + (st ? st.band : "?") + ") — select a sampled waveform timebase");
     return;

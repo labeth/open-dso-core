@@ -128,7 +128,7 @@ func checkPages(t *testing.T, c client, _ webserver.Scope) {
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
 func checkClaim(t *testing.T, c client, _ webserver.Scope) {
 	t.Helper()
-	out := c.json(http.MethodGet, "/api/claim", "", http.StatusOK)
+	out := c.json(http.MethodPost, "/api/claim", "", http.StatusOK)
 	epoch, _ := out["epoch"].(float64)
 	if rec := c.do(http.MethodGet, fmt.Sprintf("/api/frame.bin?epoch=%d&cols=64", uint64(epoch)-1), ""); rec.Code != http.StatusConflict {
 		t.Fatalf("a superseded page: %d", rec.Code)
@@ -295,6 +295,10 @@ func checkParts(t *testing.T, c client, sc webserver.Scope) {
 		if out := c.json(http.MethodPost, "/api/zones", `[]`, http.StatusOK); out["ok"] != true {
 			t.Fatalf("zones: %v", out)
 		}
+		out := c.json(http.MethodGet, "/api/zones", "", http.StatusOK)
+		if zs, listed := out["zones"].([]any); out["ok"] != true || !listed || len(zs) != 0 {
+			t.Fatalf("zones read back: %v", out)
+		}
 	}
 	if _, ok := sc.Masks(); ok {
 		if out := c.json(http.MethodPost, "/api/mask", `{"win":0}`, http.StatusOK); out["ok"] != true || out["cleared"] != true {
@@ -312,13 +316,13 @@ func checkParts(t *testing.T, c client, sc webserver.Scope) {
 			t.Fatalf("sound without SOUND: %d", rec.Code)
 		}
 	} else {
-		c.json(http.MethodGet, "/api/sound?lease=0", "", http.StatusOK)
+		c.json(http.MethodGet, "/api/sound", "", http.StatusOK)
 	}
 	if _, ok := sc.Sound(); !ok {
-		if rec := c.do(http.MethodGet, "/api/sound.bin", ""); rec.Code != http.StatusNotFound {
+		if rec := c.do(http.MethodPost, "/api/sound.bin", ""); rec.Code != http.StatusNotFound {
 			t.Fatalf("sound.bin without a stream: %d", rec.Code)
 		}
-	} else if rec := c.do(http.MethodGet, "/api/sound.bin?max=4", ""); rec.Code != http.StatusOK || !bytes.HasPrefix(rec.Body.Bytes(), wire.SoundBinMagic[:]) {
+	} else if rec := c.do(http.MethodPost, "/api/sound.bin?max=4", ""); rec.Code != http.StatusOK || !bytes.HasPrefix(rec.Body.Bytes(), wire.SoundBinMagic[:]) {
 		t.Fatalf("sound.bin: %d", rec.Code)
 	}
 	if _, ok := sc.ClientDecode(); !ok {

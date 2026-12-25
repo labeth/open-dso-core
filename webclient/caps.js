@@ -22,6 +22,7 @@ const CAPS_START = Object.freeze({
 
 // TRIG_TYPES are the page's trigger types in the order of its #ttype values.
 const TRIG_TYPES = ["edge", "pulse", "slope", "video"];
+const TRIG_SERIAL = "4"; // and its value while the serial trigger is armed
 
 let caps = CAPS_START;     // the scope's capabilities
 let capsServed = false;    // they are read
@@ -299,7 +300,12 @@ function capsAcq() {
     o.title = ok ? "" : "Not offered by the " + model;
     o.textContent = o.textContent.replace(/ \(not here\)$/, "") + (ok ? "" : " (not here)");
   }
-  const md = $("memdepth"), max = recordMax();
+  const md = $("memdepth"), max = recordMax(), own = (caps.timebase && caps.timebase.depths) || [];
+  if (md && !max && own.length) { // a scope that plans its records: its own choice, and its depths
+    md.replaceChildren();
+    for (const d of [0, ...own]) memDepthShow(md, d);
+    memDepthShow(md, (st && st.mem_depth) || 0);
+  }
   if (md && max > 0) {
     const was = md.value;
     md.replaceChildren();
@@ -445,6 +451,7 @@ function trigLists() {
   const tt = $("ttype");
   if (tt) {
     for (const b of tt.querySelectorAll(":scope > button[data-value]")) {
+      if (b.dataset.value === TRIG_SERIAL) continue; // shown while armed in BUS, not picked here
       const name = TRIG_TYPES[+b.dataset.value], ok = caps.trigger.types.includes(name);
       b.disabled = !ok;
       b.title = ok ? "" : "This scope has no " + name + " trigger";

@@ -93,11 +93,13 @@ function trigInput(p, ch) {
       e.onchange = () => send(e.value);
       break;
     default:
-      e = trigEl("input", "w-md"); e.type = "number"; e.step = p.kind === "int" ? "1" : "any";
+      e = trigEl("input", "w-md");
+      if (trigSI(p)) { e.type = "text"; e.inputMode = "text"; e.title = "A value with its prefix: 150n, 1.5 µs"; } else { e.type = "number"; e.step = p.kind === "int" ? "1" : "any"; }
       // TRLC-LINKS: REQ-DSO-011
-      e.onchange = () => { const v = parseFloat(e.value); if (Number.isFinite(v)) send(v); };
+      e.onchange = () => { const v = trigSI(p) ? parseSI(e.value) : parseFloat(e.value); if (Number.isFinite(v)) { e.removeAttribute("aria-invalid"); send(v); } else e.setAttribute("aria-invalid", "true"); };
   }
   e.dataset.trig = p.id;
+  if (trigSI(p)) e.dataset.si = p.unit;
   if (p.per_channel) e.dataset.ch = String(ch);
   e.setAttribute("aria-label", "trigger " + (TRIG_LABELS[p.id] || p.id) + (p.per_channel ? " " + chanName(ch + 1) : ""));
   return e;
@@ -110,6 +112,11 @@ function trigChoiceLabel(o) {
   const t = String(o).replace(/_/g, " ").replace(/\b(ac|dc|hf|lf)\b/gi, (m) => m.toUpperCase()).replace(/^c(\d)$/i, "CH$1");
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
+
+// trigSI reports a setting shown and typed with an SI prefix (150 ns, not
+// 1.5e-7).
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-308
+function trigSI(p) { return p.kind === "number" && (p.unit === "s" || p.unit === "V"); }
 
 // trigBoolShow marks an Off/On choice's value.
 // TRLC-LINKS: REQ-DSO-011
@@ -124,7 +131,9 @@ function trigBuild(box, tc, type) {
   const hold = document.getElementById("holdRow"); // kept, below the coupling
   if (hold && box.contains(hold)) box.before(hold);
   box.replaceChildren();
-  const row = trigEl("div", "r"), sel = trigEl("select");
+  // one select for good: All settings shows a copy of it
+  const row = trigEl("div", "r"), sel = document.getElementById("trigType") || trigEl("select");
+  sel.replaceChildren();
   sel.id = "trigType"; sel.setAttribute("aria-label", "trigger type");
   for (const a of tc.type_avail) {
     const op = trigEl("option", "", trigTypeLabel(a.id) + (a.ok ? "" : " (not here)"));
@@ -150,7 +159,7 @@ function trigBuild(box, tc, type) {
     if (p.per_channel) {
       for (let ch = 0; ch < caps.channels.length; ch++) { r.appendChild(trigEl("span", "hint", chanName(ch + 1))); r.appendChild(trigInput(p, ch)); }
     } else r.appendChild(trigInput(p, 0));
-    if (p.unit) r.appendChild(trigEl("span", "hint", p.unit));
+    if (p.unit && !trigSI(p)) r.appendChild(trigEl("span", "hint", p.unit));
     box.appendChild(r);
   }
   if (hold) {
@@ -170,8 +179,10 @@ function trigFill(box, tr) {
     let v = vals[e.dataset.trig];
     if (Array.isArray(v)) v = v[+e.dataset.ch];
     if (v === undefined) continue;
-    if (e.dataset.kind === "bool") trigBoolShow(e, v); else if (e.type === "checkbox") e.checked = !!v; else e.value = String(v);
+    if (e.dataset.kind === "bool") trigBoolShow(e, v); else if (e.type === "checkbox") e.checked = !!v; else if (e.dataset.si) { e.value = fmtField(v, e.dataset.si); e.removeAttribute("aria-invalid"); } else e.value = String(v);
   }
+  const type = document.getElementById("trigType"); // a pick the scope refused goes back
+  if (type && !held(type) && type.value !== tr.type) type.value = tr.type;
   const why = box.querySelector("#trigRefused");
   if (why && tr.refused && (tr.refused_seq || 0) !== trigRefusedSeen) {
     trigRefusedSeen = tr.refused_seq || 0;

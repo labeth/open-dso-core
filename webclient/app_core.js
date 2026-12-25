@@ -256,6 +256,11 @@ function updateCursors() {
 function curSet(kind) {
   view.cursors = !!kind;
   if (kind) cur.mode = kind;
+  if (kind && curAnchored()) { // a cursor a zoom left off the plot comes back onto it
+    curSync();
+    const axis = kind === "t" ? ["t1", "t2"] : ["v1", "v2"];
+    axis.forEach((k, i) => { if (!(cur[k] >= 0 && cur[k] <= 1)) { cur[k] = (i + 1) / 3; curAnchor(k); } });
+  }
   $("tCursors").classList.toggle("on", view.cursors);
   updateCursors(); redraw();
   if (ws.cur === "measure" && typeof measCurSub === "function") measCurSub();
@@ -269,6 +274,7 @@ function applyFrame(f) {
     $("srShow").classList.remove("on");
   }
   frame = f; lastSeq = f.seq;
+  zm.failMark = null; // the ring marks the failed capture reviewed, not this one
   dispKeep();
  if (typeof updatePrecisionLimits === "function") updatePrecisionLimits(f);
   const sig = acqSig(f);
@@ -330,6 +336,7 @@ function applyStatus() {
     $("top")?.classList.toggle("has-counter", !!st.counter);
     if (st.counter) upd(counter, "textContent", st.counter_text || "Counter --");
   }
+  markShow(); // a marker being dragged stays where the hand is
   // The button shows the ACTION you can take: running → press to STOP, stopped →
   // press to RUN (green run / red stop). Redundant glyph + word.
   upd($("run"), "textContent", st.running ? "Stop" : "Run");
@@ -342,7 +349,7 @@ function applyStatus() {
   upd($("decStream"), "title", st.band === "sram" ? "Use Stream + trigger (Trigger on bytes pane) for continuous FPGA decoding and a retained capture" : "Stitch back-to-back captures into a continuous history");
   $("single").classList.toggle("on", !!st.single);
   setFromStatus($("rollStream"), st.roll_stream ? 1 : 0);
-  if (!held($("tpos")) && Number.isFinite(st.trig_pos_frac) && st.trig_pos_frac >= 0 && st.trig_pos_frac <= 1) {
+  if (tposDrag === null && !held($("tpos")) && Number.isFinite(st.trig_pos_frac) && st.trig_pos_frac >= 0 && st.trig_pos_frac <= 1) {
     $("tpos").value = st.trig_pos_frac;
     $("tposv").textContent = Math.round(st.trig_pos_frac * 100) + " %";
   }
@@ -351,7 +358,7 @@ function applyStatus() {
   const loading = !!st.busy && st.busy_ms >= 150;
   upd($("loading"), "hidden", !loading);
   if (loading) $("loading").textContent = "LOADING" + (st.busy_pct >= 0 ? " " + Math.round(st.busy_pct) + "%" : "…");
-  setFromStatus($("ttype"), st.trig_type || 0);
+  setFromStatus($("ttype"), st.serial_mode ? TRIG_SERIAL : st.trig_type || 0);
   updateTriggerQualifiers(st.trig_qual);
   updateQualRow();
   setFromStatus($("acq"), st.acq_mode || 0);
@@ -493,7 +500,7 @@ function trigNoisy() { return !!st && !st.trig_type && !st.serial_mode && st.noi
 // TRLC-LINKS: REQ-DSO-204
 function updateQualRow() {
   const t = +$("ttype").value;
-  $("qualrow").style.display = t === 0 ? "none" : "block";
+  $("qualrow").style.display = t >= 1 && t <= 3 ? "block" : "none";
   $("qp-pulse").style.display = t === 1 ? "block" : "none";
   $("qp-slope").style.display = t === 2 ? "block" : "none";
   $("qp-video").style.display = t === 3 ? "block" : "none";
@@ -622,7 +629,7 @@ let viewLeased = false; // the last poll asked for a view window
 // TRLC-LINKS: REQ-DSO-202
 function viewZoomed() {
   const f = frame;
-  return userZoomed && view.mode === "YT" && !!f && !!f.peak_detect && f.win_frac > 0 && !!f.c1 && f.c1.length > 1 && !!st && st.running;
+  return userZoomed && view.mode === "YT" && !!f && !!f.peak_detect && f.win_frac > 0 && frameLen(f) > 1 && !!st && st.running;
 }
 
 // viewParam is the poll's view-window lease: zoomed into a running live
@@ -633,7 +640,7 @@ function viewZoomed() {
 // cost frames, stop at once.
 // TRLC-LINKS: REQ-DSO-202
 function viewParam() {
-  const f = frame, w = view.win, n = f && f.c1 ? f.c1.length : 0;
+  const f = frame, w = view.win, n = frameLen(f);
   if (viewZoomed()) {
     // value indices: the page draws value i at i/(n-1); edge_frac and
     // win_frac are fractions of n
@@ -750,7 +757,7 @@ async function fetchFftRaw() {
     fftLeased = true;
     const since = fftRaw && st && st.running ? "&since=" + fftRaw.seq : "";
     const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since, within(FRAME_WAIT_MS));
-    if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && f.c1 && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
+    if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && frameLen(f) && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
   } catch (e) { /* transient — the next tick retries */ } finally { fftRawBusy = false; }
 }
 
@@ -789,13 +796,43 @@ async function pollStatus() {
     if (stale && performance.now() - statusPassed < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
     statusAsked = asked; statusPassed = 0;
     stServed = { ...got };
-    st = got; capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
+    st = got; runFollow(); capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
   }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
   pollBusy = false;
   // While a SINGLE is armed or the device is loading, poll fast so the self-stop
   // and the loading indicator reach the UI promptly. Steady state stays 1 s.
   pollTimer = setTimeout(pollStatus, pollKick ? 150 : st && (st.single || st.busy) ? 250 : 1000);
+}
+
+// runSeen is the run of the scope's app the page talked to last (status
+// run_id): it starts again after a fault, an update or a power cycle.
+let runSeen;
+// TRLC-LINKS: REQ-DSO-303
+function runFollow() {
+  const was = runSeen;
+  if (!st.run_id || st.run_id === was) return;
+  runSeen = st.run_id;
+  if (was) scopeRestarted();
+}
+// scopeRestarted: the scope's app is another one than the page knew. Its
+// counts begin again, so a count held here that happens to be equal says
+// nothing; the mask, the zones, a stream and a decoded capture the page
+// started there are gone. What the page measured itself stays.
+// TRLC-LINKS: REQ-DSO-303
+function scopeRestarted() {
+  const gone = [];
+  lastSeq = 0; sheetsSeqSeen = -1; measSeq = -1; capsGenSeen = undefined;
+  dcfg.lastStreamSeq = 0;
+  pageStreamHeld = false; busResume = "";
+  refsTag = null; // the slots are read again, and taken whatever their number
+  for (const slot of Object.keys(refs)) if (refs[slot]) refs[slot].gen = 0;
+  if (zm.mask) { zmLetGo(); gone.push("its mask"); }
+  if (zm.zones.length) { zm.zones = []; zm.zonesHeld = []; zm.zonesPush = (zm.zonesPush || 0) + 1; zm.zonesAt = 0; zmZoneList(); gone.push("its zones"); }
+  if (ds.id) { dsGone("The scope restarted: the session and its record are gone."); gone.push("the decoded capture"); }
+  sndClientReset(snd);
+  const why = "The scope restarted: its settings were read again" + (gone.length ? "; gone with it: " + gone.join(", ") + "." : ".");
+  if (shell.stale) shellReconnected(why); else toast(why, "warn");
 }
 
 // sheetSet sets one of the scope's sheet rows, as the phone does, and polls
@@ -1011,9 +1048,10 @@ async function autoset(forWs) {
     // The last sweep that ended before the press: a press that cancels a sweep
     // started elsewhere ends it before a status read may see it busy, and the
     // sweep's end is named by AutosetDone moving on.
-    let doneBefore = 0, noticeBefore = "";
+    let doneBefore = 0, noticeBefore = "", run;
     try {
-      const p = (await readStatus()).panel || {};
+      const s = await readStatus(), p = s.panel || {};
+      run = s.run_id;
       doneBefore = p.AutosetDone || 0;
       noticeBefore = p.Notice || "";
     } catch (e) { return; }
@@ -1036,6 +1074,7 @@ async function autoset(forWs) {
       let status;
       // one status lost is no end of the sweep; none for as long as one may take is
       try { status = await readStatus(); heard = Date.now(); } catch (e) { if (Date.now() - heard > STATUS_WAIT_MS) throw e; continue; }
+      if (status.run_id !== run) { why = "the scope restarted"; return; } // its counts begin again: no end of this sweep
       if (status.panel && status.panel.AutosetBusy) sawBusy = true;
       else if (sawBusy || (status.panel && (status.panel.AutosetDone || 0) !== doneBefore)) {
         st = status;

@@ -144,7 +144,7 @@
     started = true;
     let backoff = 0, last = -Infinity;
     for (;;) {
-      if (await shown()) S.seq = 0;   // back from hidden: read everything again
+      if (await shown()) { S.seq = 0; S.sheetsSeq = -1; }   // back from hidden: read everything again (a restarted app may count as far as the last)
       const gap = GAP_MS - (now() - last);
       if (gap > 0) await new Promise((r) => setTimeout(r, gap));
       last = now();
@@ -462,14 +462,35 @@
   }
 
   // press is a key of the panel (nomenu: a push that waits while a menu is
-  // open on the scope); knob a detent of the Adjust or Position knob, which
-  // waits so too.
+  // open on the scope).
   // TRLC-LINKS: REQ-DSO-220
   function press(button, history, nomenu) {
     return call({ history: history || {} }, () => api.press(button, nomenu));
   }
+  // knob turns the Adjust or Position knob a detent, which waits while a menu
+  // is open too. Detents while a call is out go in one call after it, as a
+  // step's do; those of a held button (held) not sent when it is let go are
+  // dropped (knobStop): the scope stops with the finger.
+  const turns = new Map(); // the turn waiting for its call, a knob: {n, held, p}
   // TRLC-LINKS: REQ-DSO-220
-  function knob(name, dir) { return call({ history: {} }, () => api.knob(name, dir, 1, true)); }
+  function knob(name, dir, held) {
+    let t = turns.get(name);
+    if (!t) {
+      t = { n: 0, held: 0, p: null };
+      turns.set(name, t);
+      const own = t;
+      own.p = call({ history: {} }, async () => {
+        if (turns.get(name) === own) turns.delete(name);
+        const n = own.n + own.held;
+        return n ? api.knob(name, Math.sign(n), Math.abs(n), true) : { ok: true, skipped: true };
+      });
+      own.p.then(() => { if (turns.get(name) === own) turns.delete(name); }); // a call that never ran: no link
+    }
+    if (held) t.held += dir; else t.n += dir;
+    return t.p;
+  }
+  // TRLC-LINKS: REQ-DSO-220
+  function knobStop(name) { const t = turns.get(name); if (t) t.held = 0; }
 
   // workspace switches the scope's workspace (an open sheet on the LCD stays
   // as it is); again runs the active workspace's again. BUS may then search
@@ -479,11 +500,17 @@
     return call({ history: {} }, async () => {
       const prev = S.panel;
       if (prev) { S.panel = Object.assign({}, prev, { WorkspaceID: id, Workspace: id.toUpperCase(), AgainNext: "" }); emit("panel"); }
-      const res = await api.workspace(id);
-      if (!res.ok && prev) {
+      // TRLC-LINKS: REQ-DSO-220
+      const back = () => {
+        if (!prev) return;
         S.panel = Object.assign({}, S.panel, { WorkspaceID: prev.WorkspaceID, Workspace: prev.Workspace, AgainNext: prev.AgainNext });
         emit("panel");
-      }
+      };
+      let res;
+      // no answer: it may have switched all the same, and the next long-poll,
+      // asked for from the start, says where the scope is
+      try { res = await api.workspace(id); } catch (e) { back(); S.seq = 0; throw e; }
+      if (!res.ok) back();
       return res;
     });
   }
@@ -560,5 +587,5 @@
   // TRLC-LINKS: REQ-DSO-220
   function on(fn) { S.fns.push(fn); }
 
-  window.RN = { api, S, HIST_KEY, start, refresh, row, set, step, action, preset, press, knob, workspace, again, undo, on, saveHistory };
+  window.RN = { api, S, HIST_KEY, start, refresh, row, set, step, action, preset, press, knob, knobStop, workspace, again, undo, on, saveHistory };
 })();

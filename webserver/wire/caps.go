@@ -88,6 +88,9 @@ type CapsVertical struct {
 	BWLimits     []string     `json:"bw_limits,omitempty"`
 	Impedances   []string     `json:"impedances,omitempty"`
 	OffsetRangeV [][3]float64 `json:"offset_range_v,omitempty"`
+	// ChainF3Hz is where the input chain was MEASURED 3 dB down, on this kind
+	// of scope: 0 when it was not, and then no page compensates for it.
+	ChainF3Hz float64 `json:"chain_f3_hz,omitempty"`
 }
 
 // CapsTrigger is what the trigger can be set to.

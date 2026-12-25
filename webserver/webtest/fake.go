@@ -339,6 +339,14 @@ func (t fakeTriggers) SetZones(z []wire.Zone) (int, error) {
 	return len(z), nil
 }
 
+// Zones answers the zones installed.
+// TRLC-LINKS: REQ-DSO-162
+func (t fakeTriggers) Zones() []wire.Zone {
+	t.f.mu.Lock()
+	defer t.f.mu.Unlock()
+	return t.f.zones
+}
+
 // TRLC-LINKS: REQ-DSO-162
 func (t fakeTriggers) SerialConfig() (any, int, bool) {
 	t.f.mu.Lock()

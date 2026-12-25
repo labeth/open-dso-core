@@ -74,6 +74,7 @@ type MaskFail struct {
 	FailCode   int             // the violating sample value
 	FailSample int             // raw sample index of the violation
 	Zoom       [2]float64      // C1's and C2's display zoom then (hal.Step); 0: not known
+	Ch         int             // the channel tested, 0-based
 	Taken      [2]sample.Trace // how C1's and C2's codes were taken (MaskTaken)
 }
 

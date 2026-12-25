@@ -110,6 +110,80 @@ function zones(st) {
   p.c.zmPushZones(); await settle();
   eq([posted[0].v_lo, posted[0].v_hi, posted[0].probe], [1, 2, 1], "a zone is posted with the factor its volts are behind");
 
+  // ---- the zones are the scope's: refused, cut short, cleared elsewhere
+  // TRLC-LINKS: REQ-DSO-014
+  const zone = (v) => ({ dt_lo_s: 0, dt_hi_s: 1e-3, v_lo: v, v_hi: v + 1, avoid: false, ch: 0, probe: 1 });
+  p = zones({ zone_count: 0 }); p.c.eng = String;
+  // TRLC-LINKS: REQ-DSO-014
+  p.c.probeOf = () => 1;
+  // TRLC-LINKS: REQ-DSO-014
+  p.c.chanDisp = () => 1;
+  let reply = { ok: true, zones: 1 };
+  // TRLC-LINKS: REQ-DSO-014
+  p.c.postOrdered = async () => reply;
+  p.c.zm.zones.push(zone(0)); p.c.zmPushZones(); await settle();
+  for (const f of p.ticks) f();
+  eq(p.c.zm.zones.length, 1, "a status asked for before the zone was drawn does not take it away");
+  reply = { ok: false, err: "no zones on C3" };
+  p.c.zm.zones.push(zone(1)); p.c.zmPushZones(); await settle();
+  eq([p.c.zm.zones.length, /no zones on C3/.test(p.$("zmStats").textContent)], [1, true], "a zone the scope refused is not shown, and says why");
+  reply = { ok: true, zones: 4 };
+  for (let i = 0; i < 4; i++) p.c.zm.zones.push(zone(i));
+  p.c.zmPushZones(); await settle();
+  eq(p.c.zm.zones.length, 4, "a fifth zone is not tested, so not shown");
+  p.c.st.zone_count = 4; p.c.statusAsked = Date.now() + 1000; for (const f of p.ticks) f();
+  eq(p.c.zm.zones.length, 4, "the zones the scope has stay");
+  p.c.st.zone_count = 0; for (const f of p.ticks) f();
+  p.asked.pop().answer({ ok: true, zones: [] }); await settle();
+  eq(p.c.zm.zones.length, 0, "zones the scope no longer has are let go");
+  p.c.st.zone_count = 2; p.c.statusAsked = Date.now() + 2000; for (const f of p.ticks) f();
+  p.asked.pop().answer({ ok: true, zones: [zone(3), zone(4)] }); await settle();
+  eq(p.c.zm.zones.map((z) => z.v_lo), [3, 4], "zones drawn on another page, or before a reload, are shown");
+
+  // ---- the scope's app restarted: what it held is gone, its counts begin again
+  let said = "", dropped = 0;
+  p = page({ st: { run_id: 7 }, lastSeq: 400, sheetsSeqSeen: 12, measSeq: 400, capsGenSeen: 1, pageStreamHeld: true, busResume: "stream", refsTag: "[]",
+    refs: { A: { gen: 1 }, B: null }, dcfg: { lastStreamSeq: 9 }, ds: { id: { epoch: 1, record: 1 } }, snd: { was: 1 }, shell: { stale: false },
+    zm: { mask: { gen: 1 }, zones: [zone(0)] },
+    // TRLC-LINKS: REQ-DSO-303
+    zmLetGo: () => { p.c.zm.mask = null; },
+    // TRLC-LINKS: REQ-DSO-303
+    zmZoneList() {},
+    // TRLC-LINKS: REQ-DSO-303
+    dsGone: () => { p.c.ds.id = null; },
+    // TRLC-LINKS: REQ-DSO-303
+    sndClientReset: () => { dropped++; },
+    // TRLC-LINKS: REQ-DSO-303
+    toast: (m) => { said = m; } });
+  const core = read('app_core.js');
+  vm.runInContext(core.slice(core.indexOf('let runSeen;'), core.indexOf('// sheetSet sets one of')), p.c);
+  p.c.runFollow(); p.c.runFollow();
+  eq([said, p.c.sheetsSeqSeen], ["", 12], "the page's first status is no restart");
+  p.c.st = { run_id: 8 }; p.c.runFollow();
+  eq([p.c.lastSeq, p.c.sheetsSeqSeen, p.c.measSeq, p.c.capsGenSeen === undefined, p.c.pageStreamHeld, p.c.refsTag, p.c.refs.A.gen, p.c.zm.mask, p.c.zm.zones.length, p.c.ds.id, dropped],
+    [0, -1, -1, true, false, null, 0, null, 0, null, 1], "everything is read again, and what the scope lost let go");
+  eq(/restarted.*its mask, its zones, the decoded capture/.test(said), true, "the page says what is gone");
+
+  // ---- the sound stream of a scope restarted: counted from the start again
+  const sound = page({ SND_LOG2: 0,
+    // TRLC-LINKS: REQ-DSO-265
+    sndClipCodes: () => false,
+    // TRLC-LINKS: REQ-DSO-265
+    sndRate: () => 1000, Float32Array, Uint8Array, Uint16Array, DataView, TextDecoder });
+  vm.runInContext(read('sound_client.js') + ';this.SND = { sndClient, sndIngest };', sound.c);
+  const { sndClient, sndIngest } = sound.c.SND, cl = sndClient();
+  // TRLC-LINKS: REQ-DSO-265
+  const block = (first, n, next, marks) => {
+    const h = new TextEncoder().encode(JSON.stringify({ first, n, next, rate: 1000, marks, scales: [{ from: 0, vpc: [1, 1], off: [0, 0] }] }).padEnd(300));
+    const b = new Uint8Array(8 + h.length + 4 * n); b.set([83, 66]); new DataView(b.buffer).setUint32(4, h.length, true); b.set(h, 8);
+    return b.buffer;
+  };
+  sndIngest(cl, block(900000, 100, 900100, [{ at: 900050 }]));
+  cl.take = { id: 1 }; cl.takeOn = true;
+  sndIngest(cl, block(500, 0, 500, []));
+  sndIngest(cl, block(500, 100, 600, [{ at: 550 }]));
+  eq([cl.next - cl.validFrom, cl.next, cl.marks, cl.take, cl.takeOn], [100, 600, [{ at: 550 }], null, false], "the new stream is measured from its first samples, with its own marks and takes");
+
   // ---- a mask cleared while it is built stays cleared
   p = zones({ win_cols: 4, trig_pos_frac: 0.5 });
   let seq = 0;

@@ -11,8 +11,8 @@
 function visAudioControls() {
   const a = vis.audio;
   return '<div class="r"><label class="hl"><span class="lbl">source</span><select id="visAKind" aria-label="audio source">' +
-    [["auto", "decoded S/PDIF, else I2S"], ["spdif", "S/PDIF (the decoded line)"], ["i2s", "I2S: WS on C1, SD on C2"], ["i2s21", "I2S: WS on C2, SD on C1"], ["lj", "Left-justified: WS C1, SD C2"],
-      ["pdm", "PDM: clock C1, data C2"], ["pdm21", "PDM: clock C2, data C1"]].map(([v, t]) => `<option value="${v}"${a.kind === v ? " selected" : ""}>${t}</option>`).join("") +
+    [["auto", "decoded S/PDIF, else I2S"], ["spdif", "S/PDIF (the decoded line)"], ["i2s", "I2S: WS on CH1, SD on CH2"], ["i2s21", "I2S: WS on CH2, SD on CH1"], ["lj", "Left-justified: WS CH1, SD CH2"],
+      ["pdm", "PDM: clock CH1, data CH2"], ["pdm21", "PDM: clock CH2, data CH1"]].map(([v, t]) => `<option value="${v}"${a.kind === v ? " selected" : ""}>${t}</option>`).join("") +
     '</select></label></div><div class="r"><button type="button" id="visACap" class="xs">Capture</button><button type="button" id="visALive" class="xs tog' + (a.live ? " on" : "") + '">Live</button>' +
     '<button type="button" id="visAPlay" class="xs tog' + (a.play ? " on" : "") + '">Play (loop)</button><label class="row-tight"><span class="lbl">vol</span><input type="range" id="visAGain" min="0" max="1" step="0.05" value="' + a.gain + '" aria-label="audio volume"></label>' +
     '<button type="button" id="visAOff" class="xs">Back to the bus</button></div>' +
@@ -33,7 +33,8 @@ function visAudioWire(on) {
 }
 
 // VIS_RECORD_WORDS is about the words a channel's record holds; a capture
-// picks the timebase whose 1.5 screens fit it at the sample interval wanted.
+// picks the timebase whose 1.5 screens fit it (or the scope's longest record)
+// at the sample interval wanted.
 const VIS_RECORD_WORDS = 500000;
 
 // visAudioPlan is the sample interval a source wants: S/PDIF four samples a
@@ -65,6 +66,11 @@ function visAudioKind() {
 async function visAudioCapture() {
   const a = vis.audio;
   if (a.busy) return;
+  if (a.live && !visShown()) { // Live waits while another workspace has the scope, whose timebase is its own
+    clearTimeout(a.liveT);
+    a.liveT = setTimeout(() => { if (a.live && a.on) visAudioCapture(); }, VIS_AUDIO_RETRY_MS);
+    return;
+  }
   a.busy = true;
   let wait = 50; // Live's next capture: at once, or later after a refusal
   const kind = visAudioKind();
@@ -74,7 +80,8 @@ async function visAudioCapture() {
     let td = 0;
     // the engine takes two words a sample interval wanted over the screen (the decimation steps by
     // two): a screen it cannot hold so is sampled finer, over less time
-    for (const t of tds) if (2 * 15 * t / want <= VIS_RECORD_WORDS && t > td) td = t;
+    const words = Math.min(VIS_RECORD_WORDS, recordMax() || VIS_RECORD_WORDS);
+    for (const t of tds) if (2 * 15 * t / want <= words && t > td) td = t;
     if (td > 0 && st && Math.abs(st.tdiv_s - td) > 1e-3 * td) {
       if (!a.prevTdiv) a.prevTdiv = st.tdiv_s;
       a.setTdiv = td;
@@ -84,6 +91,7 @@ async function visAudioCapture() {
     const rec = await visFetchRecord(want);
     if (!rec.ok) {
       visAudioMsg(rec.error);
+      if (!a.live || rec.never) visAudioTdivBack();
       if (rec.never && a.live) { a.live = false; if ($("visALive")) $("visALive").classList.remove("on"); }
       wait = VIS_AUDIO_RETRY_MS;
       return;
@@ -141,8 +149,11 @@ function visAudioDecode(kind, rec) {
   if (kind === "spdif") {
     // the decoded S/PDIF line when the record carries it, else C1
     const line = (dcfg.proto === "spdif" && rec["c" + dcfg.line]) || rec.c1;
+    if (!line) return { ok: false, error: "the record holds no CH1: turn it on" };
     return audioFromSPDIF(decodeSPDIF(line, rec.sampleS, {}));
   }
+  const off = [1, 2].find((n) => !rec["c" + n]); // a channel that is off is not in the record
+  if (off) return { ok: false, error: "the record holds no CH" + off + ": turn it on" };
   if (kind === "pdm") return audioFromPDM(rec.c1, rec.c2, rec.sampleS);
   if (kind === "pdm21") return audioFromPDM(rec.c2, rec.c1, rec.sampleS);
   if (kind === "i2s21") return audioFromI2S(rec.c2, rec.c1, rec.sampleS, {});
@@ -181,11 +192,18 @@ function visAudioOff() {
   const a = vis.audio;
   a.on = false; a.live = false;
   visAudioPlay(false);
-  // put back unless it was turned since: the timebase is then the user's
+  visAudioTdivBack();
+  visSide(true); visDraw(true);
+}
+
+// visAudioTdivBack puts the timebase back that a capture changed, unless it
+// was turned since: it is then the user's.
+// TRLC-LINKS: REQ-DSO-280
+function visAudioTdivBack() {
+  const a = vis.audio;
   const own = a.prevTdiv && st && [a.setTdiv, a.prevTdiv].some((t) => Math.abs(st.tdiv_s - t) <= 1e-3 * t); // or a status from before the view's
   if (own) send("tdiv", a.prevTdiv);
   a.prevTdiv = 0;
-  visSide(true); visDraw(true);
 }
 
 // visAudioFigures are the capture's figures a channel.

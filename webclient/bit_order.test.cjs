@@ -31,6 +31,8 @@ for (const proto of ['manchester', 'spi']) {
     // TRLC-LINKS: REQ-DSO-206
     stParsePattern: () => ({ bytes: [0x55], pattern: [] }) };
   vm.createContext(c);
+  // TRLC-LINKS: REQ-DSO-202
+  c.frameLen = (f) => ((f && (f.c1 || f.c2)) || []).length;
   vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
   vm.runInContext(compute + params, c);
   c.computeDecode();

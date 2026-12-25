@@ -27,3 +27,13 @@ func TestAWindowNamesItsGaps(t *testing.T) {
 		t.Errorf("a record of no gap: %v", got)
 	}
 }
+
+// A scope that plans its records offers the decades up to its deepest.
+// TRLC-LINKS: REQ-DSO-164
+func TestRecordDepths(t *testing.T) {
+	for deepest, want := range map[int][]int{100_000_000: {10_000, 100_000, 1_000_000, 10_000_000, 100_000_000}, 14_000: {10_000, 14_000}, 2000: {2000}} {
+		if got := recordDepths(deepest); !slices.Equal(got, want) {
+			t.Errorf("%d: %v, want %v", deepest, got, want)
+		}
+	}
+}

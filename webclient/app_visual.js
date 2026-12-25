@@ -26,6 +26,8 @@ function visShown() { return typeof ws !== "undefined" && ws.cur === "bus" && ws
 // and the LED order stay).
 // TRLC-LINKS: REQ-DSO-278
 function visReset() {
+  const was = vis.s; // a MIDI recording under way ends, kept to save
+  if (was && was.rec && was.rec.t.length) vis.recDone = { rec: was.rec, gaps: was.recGaps, full: was.recFull };
   vis.proto = dcfg.proto; vis.set = busSettings();
   vis.s = visNew(dcfg.proto === "usb" ? "usbls" : dcfg.proto);
   if (vis.s.proto === "can" && vis.dbcText) vis.s.dbc = dbcParse(vis.dbcText);

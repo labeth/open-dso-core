@@ -226,31 +226,54 @@ function sndTakeWire() {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) sndTakeScroll(snd, Math.sign(e.deltaX || e.deltaY) * v.span / 10);
     else sndTakeZoom(snd, e.deltaY > 0 ? 1.3 : 1 / 1.3, at);
   }, { passive: false });
+  // The mouse or a finger: a drag moves the window, two fingers spread and
+  // move it, a tap or click places cursor A; held down first, or with Shift
+  // or the right button, cursor B.
+  const down = new Map(); // where each pointer down is
   // TRLC-LINKS: REQ-DSO-275
-  cv.addEventListener("mousedown", (e) => {
+  const grab = (x, y, e, moved) => { sndTk.drag = { x0: x, from0: snd.tview.from, moved, y, at: e.timeStamp, touch: e.pointerType === "touch", other: e.shiftKey || e.button === 2 }; };
+  // TRLC-LINKS: REQ-DSO-275
+  cv.addEventListener("pointerdown", (e) => {
     if (!active()) return;
     const [x, y] = sndTakeEventXY(cv, e);
-    sndTk.drag = { x0: x, from0: snd.tview.from, moved: false, y, shift: e.shiftKey || e.button === 2 };
+    down.set(e.pointerId, x);
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* it is up already */ }
+    grab(x, y, e, down.size > 1);
   });
   // TRLC-LINKS: REQ-DSO-275
-  window.addEventListener("mousemove", (e) => {
+  cv.addEventListener("pointermove", (e) => {
     const dr = sndTk.drag;
-    if (!dr || !active()) return;
-    const [x] = sndTakeEventXY(cv, e);
-    if (Math.abs(x - dr.x0) > 4) dr.moved = true;
-    if (dr.moved) { snd.tview.from = dr.from0; sndTakeScroll(snd, -(x - dr.x0) / cv.width * snd.tview.span); }
+    if (!dr || !down.has(e.pointerId) || !active()) return;
+    const [x] = sndTakeEventXY(cv, e), v = snd.tview;
+    if (down.size === 2) {
+      const [a0, b0] = [...down.values()];
+      down.set(e.pointerId, x);
+      const [a, b] = [...down.values()];
+      sndTakeScroll(snd, ((a0 + b0) - (a + b)) / 2 / cv.width * v.span);
+      const was = Math.abs(a0 - b0), is = Math.abs(a - b);
+      if (was > 8 && is > 8) sndTakeZoom(snd, was / is, v.from + (a + b) / 2 / cv.width * v.span);
+      return;
+    }
+    down.set(e.pointerId, x);
+    if (Math.abs(x - dr.x0) > (dr.touch ? 10 : 4)) dr.moved = true;
+    if (dr.moved) { v.from = dr.from0; sndTakeScroll(snd, -(x - dr.x0) / cv.width * v.span); }
   });
   // TRLC-LINKS: REQ-DSO-275
-  window.addEventListener("mouseup", (e) => {
+  const up = (e) => {
+    if (!down.delete(e.pointerId)) return;
     const dr = sndTk.drag;
     sndTk.drag = null;
-    if (!dr || dr.moved || !active()) return;
-    const [x] = sndTakeEventXY(cv, e), v = snd.tview, L = sndTk.lanes;
+    if (!dr || !active()) return;
+    if (down.size) { grab([...down.values()][0], 0, e, true); return; } // the finger left goes on from where it is
+    if (dr.moved || e.type === "pointercancel") return;
+    const [x] = sndTakeEventXY(cv, e), v = snd.tview, L = sndTk.lanes, other = dr.other || (dr.touch && e.timeStamp - dr.at > 450);
     const cu = { i: v.from + x / cv.width * v.span, f: 0 };
     if (L && dr.y >= L.specY && dr.y <= L.specY + L.specH) cu.f = sndTakeYf(dr.y, L.specY, L.specH);
-    sndTk.cur[dr.shift ? 1 : 0] = cu;
-    if (!dr.shift) snd.focus = cu.i;
-  });
+    sndTk.cur[other ? 1 : 0] = cu;
+    if (!other) snd.focus = cu.i;
+  };
+  cv.addEventListener("pointerup", up);
+  cv.addEventListener("pointercancel", up);
   // TRLC-LINKS: REQ-DSO-275
   cv.addEventListener("contextmenu", (e) => { if (active()) e.preventDefault(); });
   // TRLC-LINKS: REQ-DSO-275

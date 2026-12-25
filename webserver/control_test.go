@@ -78,6 +78,10 @@ func TestMaskFailAndZones(t *testing.T) {
 	if out := serve(t, h, http.MethodPost, "/api/zones", `[{"dt_lo_s":0,"dt_hi_s":1,"v_lo":0,"v_hi":1}]`).Body.String(); !strings.Contains(out, `"zones":1`) {
 		t.Fatalf("zones in volts: %s", out)
 	}
+	// and read back as they were given: a page loaded later shows them
+	if out := serve(t, h, http.MethodGet, "/api/zones", "").Body.String(); !strings.Contains(out, `"dt_hi_s":1,"v_lo":0,"v_hi":1,"avoid":false,"ch":0`) {
+		t.Fatalf("the zones installed: %s", out)
+	}
 }
 
 // A mask is a byte a column, as many low as high and as the window says; one

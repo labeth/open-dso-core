@@ -267,7 +267,7 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 	x.fail.Add(1)
 	mf := MaskFail{
 		Valid: valid, Seq: seq, EdgeX: f.TriggerAt, SampleS: f.SampleS, WinCols: w,
-		AtNs: int64(time.Since(x.t0)), FailCol: failCol, FailCode: failCode, FailSample: failSample,
+		AtNs: int64(time.Since(x.t0)), FailCol: failCol, FailCode: failCode, FailSample: failSample, Ch: tr.Ch,
 	}
 	for i := range f.Traces {
 		if ch := f.Traces[i].Ch; ch == 0 || ch == 1 {

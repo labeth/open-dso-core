@@ -131,7 +131,7 @@ async function precisionSampledFrame() {
     let f;
     // a reply refused is no capture; a failed transfer says why
     try { f = await rawFrame("since=" + (frame ? frame.seq : 0) + "&waitms=1500&raw=1&lease=raw"); } catch (e) { if (/^http \d+$/.test(e.message)) return null; throw e; }
-    if (f && !f.unchanged && f.c1 && f.c1.length >= 64 && !f.peak_detect && !f.is_env && f.sample_s > 0) return f;
+    if (f && !f.unchanged && frameLen(f) >= 64 && !f.peak_detect && !f.is_env && f.sample_s > 0) return f;
     if (!(st && st.running)) return null;
   }
   return null;

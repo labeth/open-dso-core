@@ -229,3 +229,17 @@ func TestSnapshotFollowsEveryWrite(t *testing.T) {
 		t.Fatalf("the next pass's stages: %q", st.FrameStages)
 	}
 }
+
+// Picking a trigger type ends the serial trigger, the type it has too: the
+// scope then triggers on what was picked.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-013
+func TestPickingATypeEndsTheSerialTrigger(t *testing.T) {
+	m := New(twoChannels(), nil)
+	for _, tt := range []TrigType{TrigPulse, TrigPulse, TrigEdge} {
+		m.SetSerialMode(1)
+		m.SetTrigType(int(tt))
+		if st := m.Snapshot(); st.SerialMode != 0 || st.TrigType != int(tt) {
+			t.Fatalf("%v picked: serial %d, type %v", tt, st.SerialMode, st.TrigType)
+		}
+	}
+}

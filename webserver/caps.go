@@ -79,7 +79,10 @@ func (s *Server) hCaps(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, c)
 }
 
-// writeStatus writes the status document, with "api" and "caps_gen" first
+// writeStatus writes the status document, with "api", "run_id" (another one
+// names an app started since: what a page held of the last one is gone),
+// "frame_ms" (the time between two pictures, which all pages share) and
+// "caps_gen" first
 // (and handler_panics, last_panic once a request ended in a panic) when the
 // scope serves caps (its own document must not carry those keys):
 // the page re-reads /api/caps when caps_gen moves. A scope without caps gets
@@ -97,9 +100,13 @@ func (s *Server) writeStatus(w http.ResponseWriter, st any) {
 		return
 	}
 	var out bytes.Buffer
-	out.Grow(len(b) + 40)
+	out.Grow(len(b) + 90)
 	out.WriteString(`{"api":`)
 	out.WriteString(strconv.Itoa(APIVersion))
+	out.WriteString(`,"run_id":`)
+	out.WriteString(strconv.FormatUint(s.claims.start, 10))
+	out.WriteString(`,"frame_ms":`) // between the pictures all pages share
+	out.WriteString(strconv.FormatInt(s.pace.now().Milliseconds(), 10))
 	out.WriteString(`,"caps_gen":`)
 	out.WriteString(strconv.FormatUint(cs.CapsGen(), 10))
 	if n := s.panics.Load(); n > 0 {

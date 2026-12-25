@@ -56,6 +56,8 @@ function bus() {
     // TRLC-LINKS: REQ-DSO-214
     eng: (v) => (v * 1e6).toFixed(0) + " us" };
   vm.createContext(c);
+  // TRLC-LINKS: REQ-DSO-202
+  c.frameLen = (f) => ((f && (f.c1 || f.c2)) || []).length;
   const src = read('app_bus.js'), dec = read('app_decode.js');
   vm.runInContext(cut('decode.js', 'function frameDtS', '// TRLC-LINKS') + dec.slice(dec.indexOf('// decKey names the bus'), dec.indexOf('// TRLC-LINKS: REQ-DSO-207\nfunction computeDecode')) +
     src.slice(src.indexOf('const busPk'), src.indexOf('// busZoom selects a packet')) + src.slice(src.indexOf('// Unfreezing clears'), src.indexOf('// busStreamOk reports')) +

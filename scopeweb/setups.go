@@ -34,6 +34,20 @@ func (s *Scope) Setups() (webserver.Setups, bool) {
 	return stateSetups{m: s.cfg.Instrument, kv: kv}, true
 }
 
+// siText is a setting with its prefix: 1e-06 reads "1 µ".
+// TRLC-LINKS: REQ-DSO-219
+func siText(v float64) string {
+	for _, p := range []struct {
+		k    float64
+		name string
+	}{{1, ""}, {1e-3, "m"}, {1e-6, "µ"}, {1e-9, "n"}} {
+		if v >= p.k*0.9995 {
+			return fmt.Sprintf("%.3g %s", v/p.k, p.name)
+		}
+	}
+	return fmt.Sprintf("%g ", v)
+}
+
 // stateSetups keeps whole instrument states in the board's setup slots.
 type stateSetups struct {
 	m  *instrument.Model
@@ -86,10 +100,10 @@ func (st stateSetups) SetupSlots() []wire.SetupSlot {
 			var saved instrument.State
 			if json.Unmarshal(b, &saved) == nil {
 				slot.Used = true
-				parts := []string{fmt.Sprintf("%gs/div", saved.TimeDivS)}
+				parts := []string{siText(saved.TimeDivS) + "s/div"}
 				for i, ch := range saved.Channels {
 					if ch.On {
-						parts = append(parts, fmt.Sprintf("C%d %gV", i+1, ch.VoltsDiv))
+						parts = append(parts, fmt.Sprintf("C%d %sV", i+1, siText(ch.VoltsDiv)))
 					}
 				}
 				slot.Summary = strings.Join(parts, " ")

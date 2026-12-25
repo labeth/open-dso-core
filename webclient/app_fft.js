@@ -264,7 +264,7 @@ function fftRangeText() {
   const nyq = displayNyq(), a = view.fwin.a * nyq, b = view.fwin.b * nyq;
   if (!(b > 0)) return "";
   const u = ruUnit(b);
-  return ruNum(a, u[0]) + "–" + ruNum(b, u[0]) + " " + u[1] + "Hz";
+  return ruNum(a, u[0], (b - a) / 10) + "–" + ruNum(b, u[0], (b - a) / 10) + " " + u[1] + "Hz";
 }
 
 // fftHeld reports that a redraw would show the spectrum already drawn: every
@@ -353,10 +353,10 @@ function drawFFT() {
   // trustworthy amplitude. With BW compensation on, the recovered −3 dB is
   // marked too, so the extended axis + boost can't mislead.
   if (sr.showing && sr.st && sr.st.sampleS > 0) {
-    const measF3 = typeof SRCOMP_MEAS_F3_HZ !== "undefined" ? SRCOMP_MEAS_F3_HZ : 16.4e6;
+    const measF3 = srChainF3(); // 0: not measured on this scope
     const marks = [
       { f: 1 / (2 * sr.st.sampleS), label: "raw Nyquist — no real content beyond", col: hexA(ink("dec-bad"), .8) },
-      { f: measF3, label: "chain −3 dB (measured analog rolloff)", col: hexA(ink("dec-warn"), .7) },
+      ...(measF3 ? [{ f: measF3, label: "chain −3 dB (measured analog rolloff)", col: hexA(ink("dec-warn"), .7) }] : []),
     ];
     if (sr.comp && sr.compInfo && sr.compInfo.recoveredF3 > 0) {
       marks.push({ f: sr.compInfo.recoveredF3, label: "BW-comp −3 dB (recovered)", col: hexA(ink("dec-good", "#78dc8c"), .85) });

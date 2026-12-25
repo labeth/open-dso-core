@@ -6,7 +6,8 @@
 "use strict";
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const src = fs.readFileSync('app_controls.js', 'utf8');
-const csv = src.slice(src.indexOf('$("eCSV").onclick'), src.indexOf('// ---- sigrok exports'));
+const geo = fs.readFileSync('app_geom.js', 'utf8'), len = geo.slice(geo.indexOf('function frameLen('), geo.indexOf('\n}\n', geo.indexOf('function frameLen(')) + 3);
+const csv = len + src.slice(src.indexOf('$("eCSV").onclick'), src.indexOf('// ---- sigrok exports'));
 const inv = src.slice(src.indexOf('// exportInvert is'), src.indexOf('// TRLC-LINKS: REQ-DSO-069\nfunction exportName('));
 // the CSV the held frame gives (the Export editor's plan, REQ-DSO-314)
 const disp = /function chanDisp[^]*?function chanInv[^\n]*\n/.exec(fs.readFileSync('app_draw.js','utf8'))[0];

@@ -57,13 +57,13 @@ func (s *Server) hSet(w http.ResponseWriter, r *http.Request) {
 // edge-anchored seconds x volts at the probe tip). An empty array clears.
 // TRLC-LINKS: REQ-DSO-162
 func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "POST only", http.StatusMethodNotAllowed)
-		return
-	}
 	tr, ok := s.sc.Triggers()
 	if !ok {
 		http.Error(w, "no zone trigger", http.StatusNotFound)
+		return
+	}
+	if r.Method != http.MethodPost {
+		WriteJSON(w, map[string]any{"ok": true, "zones": append([]wire.Zone{}, tr.Zones()...)})
 		return
 	}
 	var zs []struct {
@@ -250,7 +250,7 @@ func (s *Server) hMaskFail(w http.ResponseWriter, r *http.Request) {
 	f := ring[i]
 	WriteJSON(w, map[string]any{
 		"ok": true, "i": i, "count": len(ring),
-		"seq": f.Seq, "at_ms": f.AtNs / 1e6,
+		"seq": f.Seq, "at_ms": f.AtNs / 1e6, "ch": f.Ch,
 		"fail_col": f.FailCol, "fail_code": f.FailCode, "fail_sample": f.FailSample,
 		"edge_x": f.EdgeX, "sample_s": f.SampleS, "valid": f.Valid, "win_cols": f.WinCols,
 		"vpc1": f.Vpc[0], "vpc2": f.Vpc[1], "off1_v": f.Off[0], "off2_v": f.Off[1],

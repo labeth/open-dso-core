@@ -28,11 +28,14 @@ type RecordChan struct {
 // Zone is one zone-trigger rectangle: seconds from the trigger edge by volts
 // at the probe tip on a channel.
 type Zone struct {
-	DtLoS, DtHiS float64
-	VLo, VHi     float64
-	Avoid        bool
-	Ch           int
-	Probe        float64 // the probe factor the volts are behind; 0: the one of now
+	DtLoS float64 `json:"dt_lo_s"`
+	DtHiS float64 `json:"dt_hi_s"`
+	VLo   float64 `json:"v_lo"`
+	VHi   float64 `json:"v_hi"`
+	Avoid bool    `json:"avoid"`
+	Ch    int     `json:"ch"`
+	// Probe is the probe factor the volts are behind; 0: the one of now.
+	Probe float64 `json:"probe"`
 }
 
 // Mask is an envelope mask: a frame fails where a sample of display column
@@ -64,6 +67,7 @@ type MaskFail struct {
 	FailCol    int
 	FailCode   int
 	FailSample int
+	Ch         int        // the channel tested, 0-based
 	Vpc, Off   [2]float64 // the scale it was taken with
 	Zoom       [2]float64 // and the display zoom of its V/div step; 0: not known
 }

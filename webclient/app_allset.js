@@ -195,7 +195,7 @@ function allBuild() {
     head.onclick = () => { box.hidden = !box.hidden; head.setAttribute("aria-expanded", String(!box.hidden)); head.firstChild.textContent = box.hidden ? "▸" : "▾"; };
     sec.append(head, box);
     for (const [id, label, kw, also] of entries) {
-      const src = $(id);
+      const src = (id === "ttype" && $("trigType")) || $(id); // the scope's own type list, where it has one
       if (!src) continue;
       const row = document.createElement("div");
       row.className = "ar"; row.dataset.entry = id;

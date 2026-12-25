@@ -116,6 +116,12 @@ scope.addEventListener("pointerup", ev => {
   cur.drag = null;
   srGate.drag = null;
 });
+// a touch the browser takes away ends the drag, and sets nothing
+scope.addEventListener("pointercancel", () => {
+  lvlDragging = offDragging = false; mk = null; cur.drag = null; srGate.drag = null;
+  boxZoom.active = boxZoom.moved = false; zm.drawA = zm.drawB = null;
+  scheduleRender();
+});
 nav.addEventListener("pointerdown", ev => {
   if (view.mode !== "YT" && view.mode !== "FFT") return;
   if (view.mode === "YT") userZoomed = true;
@@ -188,12 +194,12 @@ scope.addEventListener("wheel", ev => {
   // Chromium remaps Shift+vertical-wheel onto the horizontal axis (deltaX, deltaY=0),
   // so read whichever axis carries the notch.
   const d = ev.deltaY || ev.deltaX;
-  if (ev.ctrlKey || ev.metaKey) { stepTdiv(d < 0 ? -1 : 1); return; } // Ctrl+wheel = time/div (up = faster)
+  if (ev.ctrlKey || ev.metaKey) { stepWheel(scope, ev, stepTdiv); return; } // Ctrl+wheel = time/div (up = faster)
   if (ev.shiftKey) { panWin(d < 0 ? -1 : 1); return; }                 // Shift+wheel = pan left/right
   userZoomed = true;
   const w = view.win, span = w.b - w.a, sx = Math.max(0, Math.min(1, ptToNorm(ev).x));
   const fx = w.a + sx * span;
-  const ns = Math.max(MINSPAN, Math.min(1, span * Math.exp(ev.deltaY * 0.001)));
+  const ns = Math.max(Math.min(MINSPAN, homeSpan(frame) / 50), Math.min(1, span * Math.exp(ev.deltaY * 0.001)));
   let na = fx - sx * ns, nb = na + ns;
   if (na < 0) { na = 0; nb = ns; }
   if (nb > 1) { nb = 1; na = 1 - ns; }
