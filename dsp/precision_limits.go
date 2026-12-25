@@ -4,6 +4,16 @@ package dsp
 
 import "math"
 
+// CIC3Limits is PrecisionLimits of the CIC3 /R alone. Its step never leaves the
+// levels it goes between, as the FIR's does by 7.5 %, but its passband droops
+// and it keeps more of the noise.
+// TRLC-LINKS: REQ-DSO-099
+func CIC3Limits(reduction int) (gain, bandwidth float64) {
+	r := float64(reduction)
+	r3 := r * r * r
+	return 1 / math.Sqrt(11/(20*r)+1/(4*r3)+1/(5*r3*r*r)), .262
+}
+
 // PrecisionLimits returns the ideal white-noise gain and -3dB frequency
 // (normalized to OUTPUT sample rate) of CIC3 /R followed by our FIR. This
 // excludes ADC nonlinearity, correlated noise, timing error and Q8 rounding.

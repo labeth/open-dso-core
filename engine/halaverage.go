@@ -164,6 +164,12 @@ func (a *average) add(f *sample.Frame) {
 		f.TriggerAt = a.anchor
 	}
 	f.Cond.Filter = fmt.Sprintf("average %d/%d", a.k, a.n)
+	if bw := f.Cond.BandwidthHz; bw > 0 && f.SampleS > 0 && f.Content != sample.PeakPairs {
+		// laying the captures between samples is a filter too, -3 dB at .319 of
+		// the rate: nothing at the converters' own, but beside a decimated
+		// record's it counts
+		f.Cond.BandwidthHz = 1 / math.Hypot(1/bw, f.SampleS/.319)
+	}
 }
 
 // averaged is the request r with the average the board refused taken over:

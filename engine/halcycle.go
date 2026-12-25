@@ -1057,7 +1057,7 @@ func (c *HALCycle) request(s instrument.State) hal.Request {
 	r.PretrigFrac = min(1, max(0, posFracOf(s, divsH(c.b.Profile())))) // the record's share before the trigger is the screen's
 	n := c.need
 	if avg || c.eresLen > 1 && s.Running && !s.Single {
-		r.ScreenSamples = c.modeSamples()
+		r.ScreenSamples, r.NoOvershoot = c.modeSamples(), true
 	}
 	p := c.b.Profile()
 	deepest := p.MaxDepth
