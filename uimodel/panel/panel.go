@@ -120,6 +120,7 @@ const (
 type Controller struct {
 	eng   Engine
 	fe    Analog
+	steps func(ch int) []hal.Step // fe's ladder, one value for every picture
 	lv    Levels
 	hw    Hardware
 	mid   atomic.Pointer[midLevel]  // Default setup's level still to be placed; nil: none
@@ -128,9 +129,8 @@ type Controller struct {
 	// screenHeight is the display's rows (SetScreen; 0: 480)
 	screenHeight atomic.Int64
 	// hd is the touch layout's controller (EnableHD; nil: the F-key layout).
-	hdTaken hdTaken // the probes the record on the touch layout was taken with
-	hd      atomic.Pointer[HD]
-	logf    func(string, ...any)
+	hd   atomic.Pointer[HD]
+	logf func(string, ...any)
 
 	tdivs      []float64
 	tdivIdx    int
@@ -434,6 +434,9 @@ func New(eng Engine, fe Analog, lv Levels, hw Hardware, tdivs []float64, startTd
 		remoteNotices: true,
 		saverMin:      defSaverMin,
 		offMin:        defOffMin,
+	}
+	if fe != nil {
+		c.steps = fe.Ladder
 	}
 	c.ui.nch = c.nch
 	c.setDefaultLook(design.DefaultLook(0))

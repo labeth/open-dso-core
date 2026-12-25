@@ -118,7 +118,7 @@ func (p plotArea) sy(v float64) int {
 // The last few tables are kept: every trace of every frame asks for one, and
 // the plot and zoom rarely change. An entry is never written after it is
 // made, so callers share it: they must not write to it.
-func (p plotArea) codeRows(z float64) *[256]int16 {
+func (p plotArea) codeRows(z lens) *[256]int16 {
 	codeRowCache.Lock()
 	defer codeRowCache.Unlock()
 	for _, e := range codeRowCache.e {
@@ -128,7 +128,7 @@ func (p plotArea) codeRows(z float64) *[256]int16 {
 	}
 	e := &codeRowEntry{p: p, z: z}
 	for v := range e.rows {
-		e.rows[v] = int16(min(max(p.sy(128+(float64(v)-128)*z), math.MinInt16), math.MaxInt16))
+		e.rows[v] = int16(min(max(p.sy(z.of(float64(v))), math.MinInt16), math.MaxInt16))
 	}
 	codeRowCache.e[codeRowCache.next] = e
 	codeRowCache.next = (codeRowCache.next + 1) % len(codeRowCache.e)
@@ -138,7 +138,7 @@ func (p plotArea) codeRows(z float64) *[256]int16 {
 // codeRowEntry is one codeRows table and what it was made for.
 type codeRowEntry struct {
 	p    plotArea
-	z    float64
+	z    lens
 	rows [256]int16
 }
 

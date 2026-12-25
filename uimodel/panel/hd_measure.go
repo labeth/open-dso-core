@@ -288,7 +288,8 @@ func (h *hdFill) measureMarks() {
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) codeLevel(ch int, c float64) float64 {
 	s := h.s
-	y := (c - sample.Mid8) * float64(max(s.vert[ch].zoom, 1)) / frameCodesPerDiv(h.f, s, ch)
+	z, up := placed(h.f, s, ch)
+	y := (c-sample.Mid8)*z + up
 	if s.hasInv && s.inv[ch] {
 		return -y
 	}
@@ -346,12 +347,13 @@ func (h *hdFill) crossings(ch int, base, top float64) (x hdCrossings, shift int,
 		shift = dsp.DCShift(sig)
 	}
 	inverted := h.s.hasInv && h.s.inv[ch]
+	z, up := placed(h.f, h.s, ch)
 	code := func(val float64) float64 {
 		y := h.level(ch, val)
 		if inverted {
 			y = -y
 		}
-		return y*frameCodesPerDiv(h.f, h.s, ch)/float64(max(h.s.vert[ch].zoom, 1)) + sample.Mid8 - float64(shift)
+		return (y-up)/z + sample.Mid8 - float64(shift)
 	}
 	lo, hi := code(base), code(top)
 	at := func(part float64) float64 { return lo + part*(hi-lo) }

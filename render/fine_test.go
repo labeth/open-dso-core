@@ -141,10 +141,10 @@ func TestFineTraceMatchesRef(t *testing.T) {
 				} {
 					seq++
 					got, want := NewImage565(m800), NewImage565(m800)
-					drawFineTraceID(got, p, traceID{seq: seq, ch: 1}, q, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, tc.zoom, cpl, inv)
+					drawFineTraceID(got, p, traceID{seq: seq, ch: 1}, q, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, lens{z: float64(max(tc.zoom, 1))}, cpl, inv)
 					// Second call exercises denseCache16 + meanQ16Cache hit.
 					got2 := NewImage565(m800)
-					drawFineTraceID(got2, p, traceID{seq: seq, ch: 1}, q, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, tc.zoom, cpl, inv)
+					drawFineTraceID(got2, p, traceID{seq: seq, ch: 1}, q, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, lens{z: float64(max(tc.zoom, 1))}, cpl, inv)
 					drawFineTraceRef(want, p, q, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, tc.zoom, cpl, inv)
 					if !bytes.Equal(got.Pix, want.Pix) {
 						t.Fatalf("plot %d cpl=%d inv=%v %s: first draw differs from ref", pi, cpl, inv, tc.name)
@@ -161,5 +161,5 @@ func TestFineTraceMatchesRef(t *testing.T) {
 // drawFineTrace is drawFineTraceID for words shown as they are, nothing kept.
 // TRLC-LINKS: REQ-DSO-021
 func drawFineTrace(sf Canvas, p plotArea, q []uint16, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, zoom int) {
-	drawFineTraceID(sf, p, traceID{}, q, held, win, xc, interp, col, posFrac, zoom, dsp.CoupleDC, false)
+	drawFineTraceID(sf, p, traceID{}, q, held, win, xc, interp, col, posFrac, lens{z: float64(max(zoom, 1))}, dsp.CoupleDC, false)
 }

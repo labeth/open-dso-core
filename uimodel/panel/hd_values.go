@@ -4,7 +4,6 @@ package panel
 
 import (
 	"math"
-	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
@@ -205,7 +204,6 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 		d.partial = true
 		return
 	}
-	defer h.asTaken(ch)()
 	m := measureCh(&h.u.cache.couple, f, s, ch)
 	if m == nil {
 		return
@@ -215,7 +213,8 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 	}
 	d.pairs, d.coarse = hdReduced(f), [2]bool{m.RiseCoarse, m.FallCoarse}
 	d.aliased, d.env = m.EnvAliased, m.EnvTiming && !m.EdgeShape
-	d.flat = m.Vpp < hdFlatCodes*voltsPerCodeIn(f, s, ch)
+	vpc, _ := codeScale(f, s, ch)
+	d.flat = m.Vpp < hdFlatCodes*vpc
 	if m.HasTiming && m.Freq > 0 {
 		d.period = 1 / m.Freq
 	}
@@ -268,12 +267,12 @@ func (h *hdFill) miniature(d *hdChan, ch int, sig []uint8) {
 	if s.cpl[ch] == dsp.CoupleAC {
 		shift = dsp.DCShift(sig)
 	}
-	z := float64(max(s.vert[ch].zoom, 1)) / frameCodesPerDiv(f, s, ch)
+	z, up := placed(f, s, ch)
 	div := func(c uint8) float64 {
 		if gnd {
 			return 0
 		}
-		return (float64(min(max(int(c)+shift, 0), 255)) - sample.Mid8) * z
+		return (float64(min(max(int(c)+shift, 0), 255))-sample.Mid8)*z + up
 	}
 	n := len(lows)
 	for x := range touchui.StripCols {
@@ -575,9 +574,8 @@ func (h *hdFill) maths(win [2]float64) *hdMath {
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) voltTable(t *[256]float64, ch int) {
 	s := h.s
-	defer h.asTaken(ch)()
-	vpc := voltsPerCodeIn(h.f, s, ch)
-	shift, off := 0, s.offV[ch]*s.probe[ch]
+	vpc, off := codeScale(h.f, s, ch)
+	shift := 0
 	if s.cpl[ch] == dsp.CoupleAC {
 		shift = dsp.DCShift(h.f.Codes8(ch)[:h.g.valid])
 	}
@@ -711,56 +709,16 @@ func hdFrameGeom(f *sample.Frame) geom {
 	}
 }
 
-// hdTaken remembers the probe factors at the time a record was first seen.
-type hdTaken struct {
-	mu    sync.Mutex
-	id    uint64
-	probe [maxChans]float64
-}
-
-// of gives the probe factors record f was taken with; now are the settings'.
-// TRLC-LINKS: REQ-DSO-403
-func (t *hdTaken) of(f *sample.Frame, now *[maxChans]float64) [maxChans]float64 {
-	id := f.ContentID
-	if id == 0 {
-		id = f.Seq
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if id != t.id || t.probe[0] == 0 {
-		t.id, t.probe = id, *now
-	}
-	return t.probe
-}
-
 // probed is how many times more volts the probe factor of now makes of the
 // record than the one it was taken with.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) probed(ch int) float64 {
-	if was, now := h.probe[ch], h.s.probe[ch]; was > 0 && now > 0 {
-		return now / was
+	if h.u.Frame != nil && ch < len(h.u.Frame.Traces) {
+		if was, now := h.u.Frame.Traces[ch].Probe, h.s.probe[ch]; was > 0 && now > 0 {
+			return now / was
+		}
 	}
 	return 1
-}
-
-// asTaken puts the scale and the offset the record states for channel ch in
-// place of the settings', until the function it gives is called: a held record
-// keeps its volts when a knob turns. A trace that states none was taken with
-// the settings of now.
-// TRLC-LINKS: REQ-DSO-403
-func (h *hdFill) asTaken(ch int) func() {
-	s := h.s
-	if h.u.Frame == nil || ch >= len(h.u.Frame.Traces) || !(h.probe[ch] > 0) {
-		return func() {}
-	}
-	t := &h.u.Frame.Traces[ch]
-	taken := math.Abs(t.Scale.PerCode) * t.CodesPerDiv
-	if !(taken > 0) {
-		return func() {}
-	}
-	vert, off := s.vert[ch], s.offV[ch]
-	s.vert[ch].vdiv, s.vert[ch].zoom, s.offV[ch] = taken/h.probe[ch], 1, t.Scale.OffsetV/h.probe[ch]
-	return func() { s.vert[ch], s.offV[ch] = vert, off }
 }
 
 // hdCursorInk is the cursors' colour.

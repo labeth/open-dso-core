@@ -34,10 +34,8 @@ func heldKeepsItsVolts(t *testing.T, flag sample.ContentFlag) {
 	for i := range f.Traces {
 		tr := &f.Traces[i]
 		st := r.m.State().Channels[i]
-		if tr.CodesPerDiv == 0 {
-			tr.CodesPerDiv = 25 * 256
-		}
-		tr.Scale = sample.Scale{Zero: 0x8000, PerCode: st.VoltsDiv / tr.CodesPerDiv, OffsetV: st.OffsetV}
+		tr.Format, tr.CodesPerDiv, tr.Probe = sample.Format8, 25, st.Probe
+		tr.Scale = sample.Scale{Zero: 128, PerCode: st.VoltsDiv / tr.CodesPerDiv, OffsetV: st.OffsetV}
 	}
 	f.Snapshot.TdivS = r.c.snap().st.TdivSet()
 	r.show(f)

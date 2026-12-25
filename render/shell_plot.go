@@ -1009,9 +1009,7 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	pending := shellPending(hud)
 	top, bot := t+4, b-5
 	var yOf [256]int16 // a code's row
-	for v := range yOf {
-		yOf[v] = int16(bot - v*(bot-top)/255) //nolint:gosec // a screen's row
-	}
+	cpd := codesPerDiv(f)
 	sc := getSpanScratch()
 	defer spanScratchPool.Put(sc)
 	tops, bots := sc.top[:w], sc.bot[:w]
@@ -1022,6 +1020,12 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		in, out := chanColor(ch), navDim[ch%len(navDim)]
 		if pending { // the record is from before the trigger armed: dimmed with its traces
 			in, out = navPend[ch%len(navPend)], navPendOut[ch%len(navPendOut)]
+		}
+		c := hud.Ch[ch]
+		c.Inv = false // the record as it is
+		z := c.small(cpd)
+		for v := range yOf {
+			yOf[v] = int16(bot - int(min(max(z.of(float64(v)), 0), 255))*(bot-top)/255) //nolint:gosec // a screen's row
 		}
 		lo, hi := cols.lo[ch][:w], cols.hi[ch][:w]
 		pt, pl := hi[0], lo[0]

@@ -207,7 +207,7 @@ func TestHDMeasuresAsTheDefinitionsSay(t *testing.T) {
 			}
 			f := hdRecord(codes, 1e-3)
 			v := r.put(f)
-			vpc := voltsPerCodeIn(r.f, r.c.snap(), 0)
+			vpc, _ := codeScale(r.f, r.c.snap(), 0)
 			per := int(float64(n) / periods)
 			got := map[string]touchui.Value{}
 			for _, x := range v.Measure.Rows {

@@ -174,14 +174,11 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 	}
 	sig := f.Codes8(ch)[:valid]
 	c := hud.Ch[ch]
-	vdiv, probe, off, cpl := c.VdivV, c.Probe, c.OffV, c.Cpl
-	if probe < 1 {
-		probe = 1
-	}
+	probe, cpl := max(c.Probe, 1), c.Cpl
+	vpc, off := c.scale(codesPerDiv(f))
 	if cpl != dsp.CoupleDC { // match the displayed (coupled) trace
 		off = 0
 	}
-	vpc := vdiv * float64(zoomOf(hud, ch)) / codesPerDiv(f) * probe
 	q := frameQ(f, ch)
 	a, b := 0, valid
 	if ra, rb := measure.Range(f); rb-ra < valid { // a roll view's captured stretch
@@ -192,10 +189,10 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 			q = nil
 		}
 	}
-	m := measFor(ch, sig, a, b, q, f.Cond.Guard, f.Seq, f.ContentID, vpc, off*probe, hud.SampleS, probe, cpl, hud.Running)
+	m := measFor(ch, sig, a, b, q, f.Cond.Guard, f.Seq, f.ContentID, vpc, off, hud.SampleS, probe, cpl, hud.Running)
 	if f.Content == sample.PeakPairs {
-		m = timedFor(ch, m, f.Seq != 0, vpc, off*probe, hud.SampleS, func(m *measure.Result) *measure.Result {
-			return m.WithEnvelopeTiming(dsp.CoupleDisplay(sig, cpl)[a:b], vpc, off*probe, hud.SampleS).WithEdgeDetail(vpc, off*probe, measure.EdgeWindows(f, ch)...)
+		m = timedFor(ch, m, f.Seq != 0, vpc, off, hud.SampleS, func(m *measure.Result) *measure.Result {
+			return m.WithEnvelopeTiming(dsp.CoupleDisplay(sig, cpl)[a:b], vpc, off, hud.SampleS).WithEdgeDetail(vpc, off, measure.EdgeWindows(f, ch)...)
 		})
 	}
 	if clip := frameClipped(f)[ch]; clip.any() {
@@ -254,11 +251,6 @@ func trigFrac(f *sample.Frame, hud HUD) (float64, bool) {
 
 // TRLC-LINKS: REQ-DSO-021
 func frameQ(f *sample.Frame, ch int) []uint16 { return f.Precision(ch) }
-
-// zoomOf is a channel's display zoom: codes sit on the analog range, a
-// zoomed detent's volts per code is VdivV·zoom over its codes a division.
-// TRLC-LINKS: REQ-DSO-021
-func zoomOf(hud HUD, ch int) int { return max(hud.Ch[ch].Zoom, 1) }
 
 // clipCache holds the last published frame's rail state: scanning a stopped
 // 1 M-sample record on every repaint takes as long as drawing it. A published

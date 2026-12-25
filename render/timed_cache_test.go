@@ -40,7 +40,7 @@ func TestTimedForTakesTheTimingOnce(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-021
 func TestXYTablesMatchTheArithmetic(t *testing.T) {
 	p := plotArea{top: 20, bot: 400, y0: 14, h: 400, w: 700, m: m800, cpd: defaultCodesPerDiv, span: 8 * defaultCodesPerDiv}
-	rows := p.codeRows(1)
+	rows := p.codeRows(lens{z: 1})
 	for c := range 256 {
 		if int(rows[c]) != p.sy(float64(c)) {
 			t.Fatalf("code %d: row %d, sy %d", c, rows[c], p.sy(float64(c)))

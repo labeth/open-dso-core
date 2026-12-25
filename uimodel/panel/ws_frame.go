@@ -214,10 +214,11 @@ type boundStat struct {
 type needKey struct {
 	ws             wsview.WS
 	measTab, eye   bool
-	refs           [2]RefTag // a reference stored, shown or cleared while stopped is compared at once
-	peaks          int       // SPECTRUM's peak count: a stopped spectrum lists the new count at once
-	fftSrc, fftWin int       // the touch layout's: a stopped spectrum is of the new channel and window at once
-	bus            busNeed   // BUS's decoder settings: a stopped record is decoded anew at once
+	refs           [2]RefTag         // a reference stored, shown or cleared while stopped is compared at once
+	peaks          int               // SPECTRUM's peak count: a stopped spectrum lists the new count at once
+	fftSrc, fftWin int               // the touch layout's: a stopped spectrum is of the new channel and window at once
+	probe          [maxChans]float64 // a stopped record reads behind the new probe factor at once
+	bus            busNeed           // BUS's decoder settings: a stopped record is decoded anew at once
 }
 
 // busNeed are the settings BUS's packets are decoded with.
@@ -244,6 +245,11 @@ func (c *Controller) need() needKey {
 		}
 		if !c.decDelayAuto { // Auto's own is measured again on every record (busListKey)
 			k.bus.delayNs = c.decDelayNs
+		}
+	}
+	if c.fe != nil {
+		for ch := range c.nch {
+			k.probe[ch] = c.fe.ProbeFactor(ch)
 		}
 	}
 	for i, r := range c.refs {
@@ -397,13 +403,6 @@ func voltsPerCode(s *sv, ch int) float64 {
 	return voltsPerCodeAt(s, ch, s.cpdOf(ch))
 }
 
-// voltsPerCodeIn is voltsPerCode for frame f's trace of channel ch, at the
-// codes a division it states.
-// TRLC-LINKS: REQ-DSO-216, REQ-DSO-217
-func voltsPerCodeIn(f *sample.Frame, s *sv, ch int) float64 {
-	return voltsPerCodeAt(s, ch, frameCodesPerDiv(f, s, s.chOf(ch)))
-}
-
 // voltsPerCodeAt is a channel's volts per code at the probe tip at cpd
 // codes a division.
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-217
@@ -479,9 +478,9 @@ func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
 		return nil
 	}
 	sig := framecalc.Channel(f, ch, valid)
-	off := 0.0
-	if s.fe {
-		off = s.offV[ch]
+	vpc, off := codeScale(f, s, ch)
+	if !s.fe {
+		off = 0
 	}
 	cpl := s.cpl[ch]
 	if cpl != dsp.CoupleDC {
@@ -494,7 +493,6 @@ func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
 	} else {
 		q = q[:valid]
 	}
-	vpc := voltsPerCodeIn(f, s, ch)
 	if a, b := measure.Range(f); b-a < len(sig) { // a roll view's captured stretch
 		sig = sig[a:b]
 		if len(q) >= b {
@@ -503,9 +501,9 @@ func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
 			q = nil
 		}
 	}
-	m := measure.ComputeAcquisition(sig, q, vpc, off*s.probe[ch], f.SampleS, cpl, f.Cond.Guard)
+	m := measure.ComputeAcquisition(sig, q, vpc, off, f.SampleS, cpl, f.Cond.Guard)
 	if f.Content == sample.PeakPairs && m != nil {
-		m = m.WithEnvelopeTiming(sig, vpc, off*s.probe[ch], f.SampleS).WithEdgeDetail(vpc, off*s.probe[ch], measure.EdgeWindows(f, ch)...)
+		m = m.WithEnvelopeTiming(sig, vpc, off, f.SampleS).WithEdgeDetail(vpc, off, measure.EdgeWindows(f, ch)...)
 	}
 	m = m.WithClip(measure.TraceClips(&f.Traces[ch], valid))
 	// After the timing: the invert swaps rise and fall and complements the

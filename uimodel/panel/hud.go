@@ -83,6 +83,7 @@ func (c *Controller) HUD(chans int) render.HUD {
 		hud.Ch[ch] = render.Channel{VdivV: 1, Show: true}
 	}
 	if c.fe != nil {
+		hud.Ladder = c.steps
 		for ch := range min(hud.NumChans, c.nch) {
 			hud.Ch[ch] = c.hudChannel(s, ch)
 		}

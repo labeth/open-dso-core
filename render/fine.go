@@ -73,7 +73,7 @@ func (v wordView) of(w uint16) uint16 {
 // as drawDenseView draws codes. Coupling cpl and invert inv are applied to
 // the samples and column extremes drawn, not to a copy of the record.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
-func drawFineTraceID(sf Canvas, p plotArea, id traceID, q []uint16, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, zoom, cpl int, inv bool) {
+func drawFineTraceID(sf Canvas, p plotArea, id traceID, q []uint16, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, z lens, cpl int, inv bool) {
 	n := len(q)
 	if n == 0 {
 		return
@@ -81,7 +81,6 @@ func drawFineTraceID(sf Canvas, p plotArea, id traceID, q []uint16, held []bool,
 	if len(held) != n {
 		held = nil
 	}
-	z := float64(max(zoom, 1))
 	win = min(win, n)
 	if !(posFrac >= 0 && posFrac <= 1) {
 		posFrac = 0.5
@@ -91,7 +90,7 @@ func drawFineTraceID(sf Canvas, p plotArea, id traceID, q []uint16, held []bool,
 	if cpl == dsp.CoupleAC {
 		view.mean = qMeans.of(id, q, meanQ16)
 	}
-	row := func(code float64) int16 { return int16(p.sy(sample.Mid8 + (code-sample.Mid8)*z)) } //nolint:gosec // a plot row
+	row := func(code float64) int16 { return int16(p.sy(z.of(code))) } //nolint:gosec // a plot row
 	rowOf := func(w uint16) int16 { return row(qCode(view.of(w))) }
 	sc := getSpanScratch()
 	defer spanScratchPool.Put(sc)

@@ -13,7 +13,7 @@ import (
 // TRLC-LINKS: REQ-DSO-021
 func DrawFine(sf Canvas, r image.Rectangle, seq uint64, ch int, q []uint16, held []bool, from float64, span int, interp bool, col Color) {
 	wm := winMetrics(metricsOf(sf), r.Dx(), r.Dy())
-	drawFineTraceID(windowOf(sf, r.Min.X, r.Min.Y, wm), hdRefPlot(wm, 30), traceID{seq: seq, ch: 1 + ch}, q, held, span, from, interp, col, 0, 1, dsp.CoupleDC, false)
+	drawFineTraceID(windowOf(sf, r.Min.X, r.Min.Y, wm), hdRefPlot(wm, 30), traceID{seq: seq, ch: 1 + ch}, q, held, span, from, interp, col, 0, lens{z: 1}, dsp.CoupleDC, false)
 }
 
 // hdRefPlot is the plot fine.go draws a window of table wm on, cpd codes a

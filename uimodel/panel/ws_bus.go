@@ -2905,7 +2905,7 @@ func (c *Controller) eyeRawFix(s *sv) string {
 }
 
 // displayCodes is n samples of a channel from lo, every stride-th, as the
-// LCD draws them: the display coupling, the invert and the 2 and 5 mV
+// LCD draws them at the scale of now (placed): the display coupling, the invert and the 2 and 5 mV
 // detents' magnification (Q8.8 where the frame carries it). They are in a's
 // room, good until the next capture.
 // TRLC-LINKS: REQ-DSO-215
@@ -2921,7 +2921,12 @@ func displayCodes(a *anaState, f *sample.Frame, s *sv, ch, lo, n, stride int) []
 	}
 	q := f.Precision(ch)
 	fine := cpl == dsp.CoupleDC && len(q) >= valid
-	z := float64(max(s.vert[ch].zoom, 1))
+	z, up := placed(f, s, ch)
+	cpd := s.cpdOf(ch) // as dispVoltsPerCode reads them
+	z, up = z*cpd, up*cpd
+	if s.inv[ch] {
+		up = -up
+	}
 	out := slices.Grow(a.eyeIn[:0], n)
 	for k := range n {
 		i := lo + k*stride
@@ -2935,7 +2940,7 @@ func displayCodes(a *anaState, f *sample.Frame, s *sv, ch, lo, n, stride int) []
 		if s.inv[ch] {
 			v = 255 - v
 		}
-		out = append(out, 128+(v-128)*z)
+		out = append(out, 128+(v-128)*z+up)
 	}
 	a.eyeIn = out
 	return out

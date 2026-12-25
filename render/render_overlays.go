@@ -33,9 +33,10 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	// a code's column and row from a table, coupled in it: two
 	// floating-point steps a point were most of an X-Y picture on this ARM
 	var buf, cols [256]int16
-	rows := p.viewRows(1, coupledView(hud, f.Seq, ya, c2), &buf)
+	rows := p.viewRows(hud.Ch[ya].small(p.cpd), coupledView(hud, f.Seq, ya, c2), &buf)
+	zx := hud.Ch[xa].small(p.cpd)
 	for i, c := range coupledView(hud, f.Seq, xa, c1).table() {
-		cols[i] = int16(float64(c) * float64(p.w-1) / 255.0)
+		cols[i] = int16(min(max(zx.of(float64(c)), 0), 255) * float64(p.w-1) / 255.0)
 	}
 	px, py := -1, -1
 	held := heldOf(f, valid)
@@ -94,15 +95,14 @@ func mathCodesInto(m, c1, c2 []uint8, hud HUD, cpd float64, viewA, viewB codeVie
 	scale := mathScale(hud) / cpd
 	ca, cb := hud.chanPair(hud.MathCh)
 	ka, kb := &hud.Ch[ca], &hud.Ch[cb]
-	v1 := ka.VdivV * float64(max(ka.Zoom, 1)) / cpd * math.Max(ka.Probe, 1)
-	v2 := kb.VdivV * float64(max(kb.Zoom, 1)) / cpd * math.Max(kb.Probe, 1)
+	v1, off1 := ka.scale(cpd)
+	v2, off2 := kb.scale(cpd)
 	if v1 <= 0 {
 		v1 = 1 / cpd
 	}
 	if v2 <= 0 {
 		v2 = 1 / cpd
 	}
-	off1, off2 := ka.OffV*math.Max(ka.Probe, 1), kb.OffV*math.Max(kb.Probe, 1)
 	if ka.Cpl != 0 {
 		off1 = 0
 	}
@@ -162,6 +162,7 @@ func roundCode(v float64) uint8 {
 type mathChan struct {
 	vdiv, probe, off float64
 	zoom, cpl        int
+	own              ownScale
 }
 
 type mathKey struct {
@@ -215,7 +216,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 	cols := getDenseCols()
 	defer denseColsPool.Put(cols)
 	if keep {
-		of := func(k *Channel) mathChan { return mathChan{k.VdivV, k.Probe, k.OffV, k.Zoom, k.Cpl} }
+		of := func(k *Channel) mathChan { return mathChan{k.VdivV, k.Probe, k.OffV, k.Zoom, k.Cpl, k.own} }
 		key = mathKey{
 			recA: recordKeyOf(traceID{f.Seq, 1 + ca}, c1), recB: recordKeyOf(traceID{f.Seq, 1 + cb}, c2), a: of(&hud.Ch[ca]), b: of(&hud.Ch[cb]),
 			mode: hud.MathMode, cpd: p.cpd, left: left, win: win, cols: p.w,
@@ -227,7 +228,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 		}
 		mathCache.mu.Unlock()
 		if hit {
-			drawDenseCols(sf, p, cols, p.codeRows(1), false, heldOf(f, n), left, win, colMath)
+			drawDenseCols(sf, p, cols, p.codeRows(lens{z: 1}), false, heldOf(f, n), left, win, colMath)
 			return
 		}
 	}
@@ -257,7 +258,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 		mathCache.cols.copyFrom(cols, min(p.w, MaxW))
 		mathCache.mu.Unlock()
 	}
-	drawDenseCols(sf, p, cols, p.codeRows(1), false, heldOf(f, n), left, win, colMath)
+	drawDenseCols(sf, p, cols, p.codeRows(lens{z: 1}), false, heldOf(f, n), left, win, colMath)
 }
 
 // drawRefs overlays the saved reference waveforms (REF A/B) as dim traces for
@@ -590,7 +591,7 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 	if hud.MaskMode <= 0 || mw <= 0 || len(hud.MaskLo) != mw || len(hud.MaskHi) != mw || p.w <= 0 {
 		return
 	}
-	rows := p.codeRows(1)
+	rows := p.codeRows(lens{z: 1})
 	mark := func(x, j int) {
 		sf.SetPixel(x, int(rows[hud.MaskLo[j]]), colMask)
 		sf.SetPixel(x, int(rows[hud.MaskHi[j]]), colMask)

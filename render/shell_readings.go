@@ -349,8 +349,11 @@ func offScreen(sf Canvas, f *sample.Frame, hud HUD, ch int) bool {
 	case dsp.CoupleAC:
 		shift = dsp.DCShift(sig)
 	}
-	edge := float64(metricsOf(sf).DivsV) / 2 * codesPerDiv(f) / float64(zoomOf(hud, ch))
-	return float64(int(hi)+shift-sample.Mid8) > edge || float64(sample.Mid8-int(lo)-shift) > edge
+	cpd := codesPerDiv(f)
+	c := hud.Ch[ch]
+	c.Inv = false // either end
+	z, edge := c.lens(cpd), float64(metricsOf(sf).DivsV)/2*cpd
+	return z.of(float64(int(hi)+shift))-sample.Mid8 > edge || sample.Mid8-z.of(float64(int(lo)+shift)) > edge
 }
 
 // drawSubReadings draws Scope's readings: each channel's Vpp and frequency,

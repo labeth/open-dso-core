@@ -687,13 +687,14 @@ func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxCh
 			continue
 		}
 		sig := framecalc.Channel(f, ch, g.valid)
+		vpc, off := codeScale(f, s, ch)
 		for k := range 2 {
 			i := int(math.Floor(left + s.curX[k]*float64(win)))
 			if held := f.Held(ch); i < 0 || i >= g.valid || i < len(held) && held[i] { // beyond the record or in a roll view's gap: no trace there
 				v[ch][k] = math.NaN()
 				continue
 			}
-			v[ch][k] = (float64(sig[i])-sample.Mid8)*voltsPerCodeIn(f, s, ch) - s.offV[ch]*s.probe[ch]
+			v[ch][k] = (float64(sig[i])-sample.Mid8)*vpc - off
 			v[ch][k] = uimodel.Resolved(v[ch][k], readGridOf(s, ch).stepV)
 		}
 		ok[ch] = true

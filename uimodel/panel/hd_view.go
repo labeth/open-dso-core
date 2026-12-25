@@ -76,7 +76,6 @@ type HDState struct {
 
 // hdFill is one filling of the view: what it reads and what it fills.
 type hdFill struct {
-	probe   [maxChans]float64 // what the record was taken with
 	c       *Controller
 	s       *sv
 	u       *HDState
@@ -367,7 +366,6 @@ func (h *hdFill) record() {
 	}
 	h.f, h.g, h.key = f, hdFrameGeom(f), keyOf(f)
 	h.v.Seq = f.Seq
-	h.probe = h.c.hdTaken.of(f, &h.s.probe)
 }
 
 // state fills what the layout depends on, Extra aside; State.On is set here

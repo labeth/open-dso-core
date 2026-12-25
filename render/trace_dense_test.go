@@ -133,8 +133,8 @@ func TestEnvelopeBlockFillMatchesColumns(t *testing.T) {
 	}
 	for _, cols := range []int{700, 800} { // 800: the last columns have no data
 		rows, each := NewImage565(m800), NewImage565(m800)
-		drawEnvelope(rows, fullPlot, mn, mx, cols, colC2, 1)
-		drawEnvelope(pixelSurface{each}, fullPlot, mn, mx, cols, colC2, 1)
+		drawEnvelope(rows, fullPlot, mn, mx, cols, colC2, lens{z: 1})
+		drawEnvelope(pixelSurface{each}, fullPlot, mn, mx, cols, colC2, lens{z: 1})
 		drawn := 0
 		for y := range H {
 			for x := range W {
@@ -154,5 +154,5 @@ func TestEnvelopeBlockFillMatchesColumns(t *testing.T) {
 // drawDenseTrace is drawDenseView for codes shown as they are.
 // TRLC-LINKS: REQ-DSO-021
 func drawDenseTrace(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, left float64, win int, col Color, z float64) {
-	drawDenseView(sf, p, id, sig, held, left, win, col, z, codeView{})
+	drawDenseView(sf, p, id, sig, held, left, win, col, lens{z: z}, codeView{})
 }

@@ -122,6 +122,10 @@ func (t *Trace) trace8() Trace {
 		o.Ends = [2]uint16{t.Format.Q88(t.Format.Min), t.Format.Q88(t.Format.Max)}
 	}
 	o.CodesPerDiv, o.Format = t.CodesPerDiv8(), t.Format.on8()
+	if u := t.Format.Unit8(); t.Scale.PerCode != 0 { // the same volts, of the view's codes
+		o.Scale.Zero = float64(o.Format.Mid) + (t.Scale.Zero-float64(t.Format.Mid))/u
+		o.Scale.PerCode = t.Scale.PerCode * u
+	}
 	return o
 }
 

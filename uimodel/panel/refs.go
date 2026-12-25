@@ -131,6 +131,7 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 	for ch := range c.nch {
 		if ch < len(f.Traces) {
 			r.cpd[ch] = codesPerDiv8(&f.Traces[ch])
+			c.refTaken(f, &r, ch, cpl[ch])
 		}
 		if ch < len(f.Traces) && f.Traces[ch].Unread { // no samples: its line is nobody's signal
 			continue
@@ -148,6 +149,24 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 	c.refs[slot] = r
 	c.mu.Unlock()
 	return true
+}
+
+// refTaken gives reference r of frame f the scale and offset channel ch was
+// taken with: its volts, whatever was set since.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-138
+func (c *Controller) refTaken(f *sample.Frame, r *refWave, ch, cpl int) {
+	if !(r.cpd[ch] > 0) {
+		return
+	}
+	vpc, off := r.vdiv[ch]/r.cpd[ch]*r.probe[ch], r.off[ch]*r.probe[ch]
+	v, o := c.takenScale(f, ch, r.probe[ch], vpc, off)
+	if v == vpc && o == off {
+		return
+	}
+	r.vdiv[ch] = v * r.cpd[ch] / r.probe[ch]
+	if cpl == dsp.CoupleDC {
+		r.off[ch] = o / r.probe[ch]
+	}
 }
 
 // codesPerDiv is channel ch's codes a division at the store.

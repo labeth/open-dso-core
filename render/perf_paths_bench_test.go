@@ -47,7 +47,7 @@ func BenchmarkDrawEnvelopeOnly(b *testing.B) {
 		mn[i], mx[i] = uint8(60+i%9), uint8(180+i%7)
 	}
 	for b.Loop() {
-		drawEnvelope(sf, fullPlot, mn, mx, len(mn), colC1, 1)
+		drawEnvelope(sf, fullPlot, mn, mx, len(mn), colC1, lens{z: 1})
 	}
 }
 

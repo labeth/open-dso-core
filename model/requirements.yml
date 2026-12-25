@@ -76,8 +76,10 @@ requirements:
     per screen (liveSRAMPlan); Bode and a raw lease read raw windows. STOP and SINGLE recall the full record; a
     stopped record is held in memory, recalled and conditioned, so V/div, offset and timebase changes replay it
     without an SRAM read (ADR-STOPPED-RECORD-IN-MEMORY). A record keeps the scale, offset and probe factor it was
-    taken with (Trace.Scale, Trace.Probe); the page's reply and SCPI take its volts from them (hal.ScaleOf) as the LCD does, and the settings of
-    now place it on the screen, and another probe factor multiplies its volts. The view of a stopped roll is shown
+    taken with (Trace.Scale, Trace.Probe). Every reader of its codes takes the volts from them by one rule
+    (hal.ScaleOf) - the drawing and the readings of the F-key layout (render, HUD.taken), the panel's analysis and the
+    touch layout (panel, codeScale and placed), the page's reply and SCPI. The settings of now place it on the
+    screen, and another probe factor multiplies its volts. The view of a stopped roll is shown
     again at a setting made since. Status reports live_readout and frame_stages. A live envelope
     covers at least the screen - its words per bucket round up and the window widens about its centre. A live envelope
     of a full-rate record also carries two full-rate edge windows (1024 words around the trigger edge and around

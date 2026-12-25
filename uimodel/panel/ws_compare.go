@@ -76,7 +76,7 @@ func screenExtremes(f *sample.Frame, s *sv, ch int, lows, highs []float64) bool 
 	if s.cpl[ch] == dsp.CoupleAC {
 		shift = dsp.DCShift(sig)
 	}
-	z := float64(max(s.vert[ch].zoom, 1)) / frameCodesPerDiv(f, s, ch)
+	z, up := placed(f, s, ch)
 	// Column x ends where x+1 starts: one floor a column, and from a
 	// non-negative left the floor is the conversion's truncation (no float
 	// compare, which stalls this core's pipeline).
@@ -99,7 +99,7 @@ func screenExtremes(f *sample.Frame, s *sv, ch int, lows, highs []float64) bool 
 		case shift != 0:
 			mn, mx = uint8(min(max(int(mn)+shift, 0), 255)), uint8(min(max(int(mx)+shift, 0), 255))
 		}
-		lows[x], highs[x] = (float64(mn)-sample.Mid8)*z, (float64(mx)-sample.Mid8)*z
+		lows[x], highs[x] = (float64(mn)-sample.Mid8)*z+up, (float64(mx)-sample.Mid8)*z+up
 	}
 	return true
 }
@@ -137,7 +137,7 @@ func screenPoints(f *sample.Frame, s *sv, ch int) []float64 {
 	if s.cpl[ch] != dsp.CoupleDC {
 		sig = dsp.CoupleDisplay(sig, s.cpl[ch])
 	}
-	z, cpd := float64(max(s.vert[ch].zoom, 1)), frameCodesPerDiv(f, s, ch)
+	z, up := placed(f, s, ch)
 	out := make([]float64, RefCols)
 	for x := range out {
 		pos := min(max(left+float64(x)*float64(win)/RefCols, 0), float64(valid-1))
@@ -146,7 +146,7 @@ func screenPoints(f *sample.Frame, s *sv, ch int) []float64 {
 		if f.Flags.Has(sample.Interp) && i+1 < valid {
 			v += (float64(sig[i+1]) - v) * (pos - float64(i))
 		}
-		out[x] = (v - sample.Mid8) * z / cpd
+		out[x] = (v-sample.Mid8)*z + up
 	}
 	return out
 }

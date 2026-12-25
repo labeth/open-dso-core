@@ -147,8 +147,8 @@ func BenchmarkDrawEnvelope(b *testing.B) {
 	}
 	sf := NewImage565(m800)
 	for b.Loop() {
-		drawEnvelope(sf, fullPlot, mn, mx, cols, colC1, 1)
-		drawEnvelope(sf, fullPlot, mn, mx, cols, colC2, 1)
+		drawEnvelope(sf, fullPlot, mn, mx, cols, colC1, lens{z: 1})
+		drawEnvelope(sf, fullPlot, mn, mx, cols, colC2, lens{z: 1})
 	}
 }
 

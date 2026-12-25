@@ -199,6 +199,10 @@ func drawMiniScope(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func miniScopeChan(sf Canvas, f *sample.Frame, hud HUD, ch, x0, w int, yOf func(uint8) int) {
 	col := chanColor(ch)
+	raw := hud.Ch[ch]
+	raw.Inv = false // the miniature shows the record as it is
+	z, plain := raw.small(codesPerDiv(f)), yOf
+	yOf = func(v uint8) int { return plain(uint8(min(max(math.Round(z.of(float64(v))), 0), 255))) }
 	if f.Flags.Has(sample.Envelope) {
 		mn, mx := f.Min8(ch), f.Max8(ch)
 		for x := range w {
@@ -244,9 +248,12 @@ func drawThumbXY(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
 	step := max(1, valid/600)
 	px, py := -1, -1
 	c1, c2 := f.Codes8(xa), f.Codes8(ya)
+	cpd := codesPerDiv(f)
+	zx, zy := hud.Ch[xa].small(cpd), hud.Ch[ya].small(cpd)
+	at := func(z lens, c uint8) float64 { return min(max(z.of(float64(c)), 0), 255) }
 	for i := 0; i < valid; i += step {
-		x := x0 + 1 + int(float64(c1[i])*float64(w-3)/255)
-		y := y0 + h - 2 - int(float64(c2[i])*float64(h-3)/255)
+		x := x0 + 1 + int(at(zx, c1[i])*float64(w-3)/255)
+		y := y0 + h - 2 - int(at(zy, c2[i])*float64(h-3)/255)
 		if px >= 0 {
 			drawLine(sf, px, py, x, y, colMath)
 		}

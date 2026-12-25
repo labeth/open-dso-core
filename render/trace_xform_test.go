@@ -55,9 +55,9 @@ func TestTraceXformMatchesCoupledInvert(t *testing.T) {
 				} {
 					seq++
 					got, gotCached, want := NewImage565(m800), NewImage565(m800), NewImage565(m800)
-					drawTraceXform(got, p, traceID{seq: seq, ch: 1}, raw, raw, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, tc.zoom, cpl, inv)
+					drawTraceXform(got, p, traceID{seq: seq, ch: 1}, raw, raw, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, lens{z: float64(max(tc.zoom, 1))}, cpl, inv)
 					// Second draw with same seq hits denseCache + dcShiftCache.
-					drawTraceXform(gotCached, p, traceID{seq: seq, ch: 1}, raw, raw, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, tc.zoom, cpl, inv)
+					drawTraceXform(gotCached, p, traceID{seq: seq, ch: 1}, raw, raw, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, lens{z: float64(max(tc.zoom, 1))}, cpl, inv)
 					drawTraceHeld(want, p, traceID{}, refCodes, tc.held, tc.win, tc.xc, tc.interp, colC1, 0.5, tc.zoom)
 					if !bytes.Equal(got.Pix, want.Pix) {
 						t.Fatalf("plot %d cpl=%d inv=%v %s: first draw differs from ref", pi, cpl, inv, tc.name)

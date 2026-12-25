@@ -52,7 +52,7 @@ func checkTraces(t *testing.T, tr *HDTracer, p *HDPlot, what string) {
 	wm := winMetrics(&Metrics1024x600, p.R.Dx(), p.R.Dy())
 	for i := range p.Traces {
 		x := &p.Traces[i]
-		drawFineTraceID(windowOf(want, p.R.Min.X, p.R.Min.Y, wm), hdRefPlot(wm, 30), traceID{}, x.Rec.Codes16[:x.Rec.Valid], x.Rec.Held, p.Span, p.From, p.Flags.Has(sample.Interp), x.Color, 0, int(x.Zoom), x.Cpl, x.Inv)
+		drawFineTraceID(windowOf(want, p.R.Min.X, p.R.Min.Y, wm), hdRefPlot(wm, 30), traceID{}, x.Rec.Codes16[:x.Rec.Valid], x.Rec.Held, p.Span, p.From, p.Flags.Has(sample.Interp), x.Color, 0, lens{z: math.Trunc(x.Zoom)}, x.Cpl, x.Inv)
 	}
 	tr.Draw(got, p)
 	if n := hdPixelsApart(got, want); n != 0 {

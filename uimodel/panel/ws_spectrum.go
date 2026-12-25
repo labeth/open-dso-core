@@ -51,7 +51,7 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 	framecalc.SetSpectrumWindow(s.fftWin) // the drawing's too: it asks for the same spectrum
 	sp, ok := framecalc.Spectrum(f, ch, f.SampleS)
 	// the display holding the spectrum it analysed: its levels and peaks stand
-	vpc := voltsPerCodeIn(f, s, ch)
+	vpc, _ := codeScale(f, s, ch)
 	if ok && a.specOK && a.specCh == ch && len(sp.Mags) > 0 && len(a.spec.Mags) == len(sp.Mags) &&
 		&a.spec.Mags[0] == &sp.Mags[0] && a.specVPC == vpc && a.peaksN == s.peakN {
 		return

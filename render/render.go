@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -26,8 +27,12 @@ import (
 type HUD struct {
 	// Ch are the channels' settings, C1 first; NumChans of them exist (0 or
 	// 1: C1 alone).
-	Ch         [MaxChans]Channel
-	NumChans   int
+	Ch       [MaxChans]Channel
+	NumChans int
+	// Ladder is a channel's V/div steps behind its probe (nil: none known): a
+	// record states the step it was taken at, and some are zooms of another
+	// (HUD.taken).
+	Ladder     func(ch int) []hal.Step
 	TdivS      float64
 	TrigSrc    int
 	TrigRising bool
@@ -202,6 +207,8 @@ type Channel struct {
 	Inv   bool    // display-level trace invert (SCPI Cn:INVS)
 	OffV  float64 // applied vertical offset volts (ground markers)
 	Show  bool    // display enable
+
+	own ownScale // the drawn record's, where it is not this one (HUD.taken)
 }
 
 // TrigQual is the pulse and slope qualifiers the trigger readout names
@@ -439,7 +446,7 @@ func (v codeView) table() (lut [256]uint8) {
 // viewRows is codeRows for raw codes shown as v, worked out in buf unless
 // they are shown as they are.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
-func (p plotArea) viewRows(z float64, v codeView, buf *[256]int16) *[256]int16 {
+func (p plotArea) viewRows(z lens, v codeView, buf *[256]int16) *[256]int16 {
 	base := p.codeRows(z)
 	if v.cpl == dsp.CoupleDC && !v.inv {
 		return base
@@ -459,17 +466,16 @@ func drawTraceHeld(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, 
 	if len(zoom) > 0 && zoom[0] > 1 {
 		z = zoom[0]
 	}
-	drawTraceXform(sf, p, id, sig, nil, held, win, xc, interp, col, posFrac, z, dsp.CoupleDC, false)
+	drawTraceXform(sf, p, id, sig, nil, held, win, xc, interp, col, posFrac, lens{z: float64(z)}, dsp.CoupleDC, false)
 }
 
 // drawTraceXform is drawTraceHeld for raw codes shown under coupling cpl and
 // inverted when inv; AC removes the mean of dcSrc (nil: raw's own).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
-func drawTraceXform(sf Canvas, p plotArea, id traceID, raw, dcSrc []uint8, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, zoom, cpl int, inv bool) {
+func drawTraceXform(sf Canvas, p plotArea, id traceID, raw, dcSrc []uint8, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, z lens, cpl int, inv bool) {
 	if len(held) != len(raw) {
 		held = nil
 	}
-	z := float64(max(zoom, 1))
 	n := len(raw)
 	if n == 0 {
 		return
@@ -504,7 +510,7 @@ func drawTraceXform(sf Canvas, p plotArea, id traceID, raw, dcSrc []uint8, held 
 		lut := view.table()
 		for x := range ys {
 			pos := left + float64(x)*fWin/fW
-			ys[x] = int16(p.sy(128 + (codeAt(raw, &lut, pos)-128)*z)) //nolint:gosec // a plot row
+			ys[x] = int16(p.sy(z.of(codeAt(raw, &lut, pos)))) //nolint:gosec // a plot row
 		}
 	} else {
 		var buf [256]int16
@@ -651,7 +657,7 @@ const waitHintS = 5
 // at 100 us/div would show one sample in 1250, so a captured glitch would not
 // be drawn. Columns beyond the record repeat its nearest end, as drawTrace does.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
-func drawDenseView(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, left float64, win int, col Color, z float64, v codeView) {
+func drawDenseView(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, left float64, win int, col Color, z lens, v codeView) {
 	cols := getDenseCols()
 	defer denseColsPool.Put(cols)
 	denseColumns(cols, id, sig, left, win, p.w)
@@ -894,11 +900,10 @@ func columnHeld(held []bool, left float64, win, w, x int) bool {
 // between a real captured min and max, magnified about mid-scale by the
 // channel's display zoom like drawTrace.
 // TRLC-LINKS: REQ-DSO-021
-func drawEnvelope(sf Canvas, p plotArea, mn, mx []uint8, cols int, col Color, zoom int) {
+func drawEnvelope(sf Canvas, p plotArea, mn, mx []uint8, cols int, col Color, z lens) {
 	if p.w <= 0 {
 		return
 	}
-	z := float64(max(zoom, 1))
 	sc := getSpanScratch()
 	defer spanScratchPool.Put(sc)
 	top, bot := &sc.top, &sc.bot
@@ -1039,7 +1044,7 @@ func drawTraces(sf Canvas, p plotArea, f *sample.Frame, hud HUD, pb Layer) {
 func Render(sf Canvas, f *sample.Frame, hud HUD, persist ...Layer) {
 	useSkin(&hud.UI.Layout)
 	defer skin.RUnlock()
-	renderShell(sf, f, hud, persist)
+	renderShell(sf, f, hud.taken(view8(f)), persist)
 }
 
 // drawViews draws the plot's content for the view: the transcript, the
@@ -1126,7 +1131,7 @@ func drawEnvelopes(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		if hud.Ch[ch].Inv { // INVS mirrors the band: min'=inv(max), max'=inv(min)
 			mn, mx = invertCodes(mx), invertCodes(mn)
 		}
-		drawEnvelope(sf, p, mn, mx, f.Min8Len(), p.chanCol(ch), hud.Ch[ch].Zoom)
+		drawEnvelope(sf, p, mn, mx, f.Min8Len(), p.chanCol(ch), hud.Ch[ch].lens(p.cpd))
 	}
 }
 
@@ -1138,17 +1143,17 @@ func drawChan(traceTarget Canvas, p plotArea, f *sample.Frame, hud HUD, ch, vali
 	c := hud.Ch[ch]
 	if !zoomed && p.fine {
 		if q := f.Precision(ch); len(q) >= valid && valid > 0 {
-			drawFineTraceID(traceTarget, p, traceID{seq: f.Seq, ch: 1 + ch}, q[:valid], heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.Zoom, c.Cpl, c.Inv)
+			drawFineTraceID(traceTarget, p, traceID{seq: f.Seq, ch: 1 + ch}, q[:valid], heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.lens(p.cpd), c.Cpl, c.Inv)
 			return
 		}
 	}
 	raw := f.Codes8(ch)[:valid]
 	if zoomed {
 		vraw := view.Codes8(ch)[:view.Len()]
-		drawTraceXform(traceTarget, p, traceID{seq: f.Seq, ch: zoomTraceID + ch}, vraw, raw, nil, zw.win, zw.xc, false, p.chanCol(ch), zw.posFrac, c.Zoom, c.Cpl, c.Inv)
+		drawTraceXform(traceTarget, p, traceID{seq: f.Seq, ch: zoomTraceID + ch}, vraw, raw, nil, zw.win, zw.xc, false, p.chanCol(ch), zw.posFrac, c.lens(p.cpd), c.Cpl, c.Inv)
 		return
 	}
-	drawTraceXform(traceTarget, p, traceID{seq: f.Seq, ch: 1 + ch}, raw, raw, heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.Zoom, c.Cpl, c.Inv)
+	drawTraceXform(traceTarget, p, traceID{seq: f.Seq, ch: 1 + ch}, raw, raw, heldOf(f, valid), rec.win, rec.xc, f.Flags.Has(sample.Interp), p.chanCol(ch), rec.posFrac, c.lens(p.cpd), c.Cpl, c.Inv)
 }
 
 // zoomTraceID is the first trace ID of the channels' zoomed views (1 + ch

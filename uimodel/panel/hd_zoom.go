@@ -4,7 +4,6 @@ package panel
 
 import (
 	"github.com/labeth/open-dso-core/dsp"
-	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
 
@@ -86,12 +85,8 @@ func (h *hdFill) edgeMark() {
 	if h.s.cpl[ch] == dsp.CoupleAC {
 		shift = float64(dsp.DCShift(h.f.Codes8(ch)[:h.g.valid]))
 	}
-	z := float64(max(h.s.vert[ch].zoom, 1)) / frameCodesPerDiv(h.f, h.s, ch)
-	if h.s.hasInv && h.s.inv[ch] {
-		z = -z
-	}
 	place := func(i int) [2]float64 {
-		return [2]float64{h.part(e.at[i] + .5), (e.code[i] + shift - sample.Mid8) * z}
+		return [2]float64{h.part(e.at[i] + .5), h.codeLevel(ch, e.code[i]+shift)}
 	}
 	v.Marks = append(v.Marks, touchui.Mark{
 		Text: choose(e.rising, "This rise", "This fall"), Value: *val, Colour: hdChanTokens[ch], From: place(0), To: place(1),
