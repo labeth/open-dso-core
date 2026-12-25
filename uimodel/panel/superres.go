@@ -37,7 +37,7 @@ func (c *Controller) srArm() error {
 	}
 	// the seed takes seconds off the panel goroutine: say so, not the last
 	// session's "cancelled"
-	c.srSetStatus("finding the reference...")
+	c.srSetStatus(srFinding)
 	if !c.srKick() {
 		c.mu.Lock()
 		why := c.srStatus
@@ -161,6 +161,9 @@ func (c *Controller) srRearm() {
 	}
 }
 
+// srFinding is the status while the record is searched for what to stack.
+const srFinding = "finding the reference..."
+
 // srPeriodSpanMax bounds the span searched for a period when arming.
 const srPeriodSpanMax = 16384
 
@@ -181,18 +184,22 @@ func srSampled(st *instrument.Stats, f *sample.Frame) bool {
 // meanwhile discards it (its status, and the stack it built).
 // TRLC-LINKS: REQ-DSO-140
 func (c *Controller) srSeedAndStartGen(gen uint64) bool {
-	fail := func(why string) bool {
+	say := func(what string) {
 		c.mu.Lock()
 		if c.srSeedGen == gen {
-			c.srStatus = why
+			c.srStatus = what
 		}
 		c.mu.Unlock()
+	}
+	fail := func(why string) bool {
+		say(why)
 		return false
 	}
 	if c.frameFn == nil {
 		return fail("no frame source")
 	}
-	c.srWaitRaw()
+	c.srWaitRaw(say)
+	say(srFinding)
 	c.mu.Lock()
 	lanes, align := superres.Lanes(c.srCh)
 	c.mu.Unlock()
@@ -696,9 +703,9 @@ func (c *Controller) srLeaseRaw() {
 }
 
 // srWaitRaw leases raw frames and waits (bounded) until a raw one is
-// published, so the stack seeds from samples rather than an envelope.
+// published (say has it told when that takes a while), so the stack seeds from samples rather than an envelope.
 // TRLC-LINKS: REQ-DSO-140
-func (c *Controller) srWaitRaw() {
+func (c *Controller) srWaitRaw(say func(string)) {
 	c.srLeaseRaw()
 	for n := 0; n < 60 && !c.ending(); n++ {
 		raw, st := false, c.eng.Snapshot()
@@ -707,6 +714,9 @@ func (c *Controller) srWaitRaw() {
 		})
 		if raw {
 			return
+		}
+		if n == 4 { // a slow time/div: seconds a record
+			say("waiting for a record's samples...")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

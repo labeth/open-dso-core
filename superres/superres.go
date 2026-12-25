@@ -81,6 +81,7 @@ type Stack struct {
 	// reference's own ambient lookalikes, so junk that merely resembles a
 	// low-information gate can't stack. 0 = uncalibrated (use MinMatch).
 	gtpl *gateTpl
+	fed  []float32 // a hit's samples, levelled (Feed)
 
 	// MaxBins is the most fine bins there is memory for (0: any): SeedRefGate
 	// refuses a gate that needs more, and TooLong says that it did.

@@ -13,6 +13,7 @@ type gateTpl struct {
 	norm float64
 	rms  float64
 	segs []gateSeg
+	room searchRoom
 }
 
 // gateSeg is one template segment: re-zero-meaned shape data + its own norm,
@@ -163,39 +164,20 @@ func (t *gateTpl) segMatch(sig []uint8, loc int) bool {
 // TRLC-LINKS: REQ-DSO-141
 func (st *Stack) ambientMax(ref []float32) float64 {
 	t := st.gtpl
-	L, n := t.L, st.N
-	best, prev, prev2 := 0.0, -2.0, -2.0
-	for loc := 0; loc <= n-L; loc++ {
-		mean := 0.0
-		for i := range L {
-			mean += float64(ref[loc+i])
+	n := st.N - t.L // the last place, never a maximum
+	if n < 1 {
+		return 0
+	}
+	sc := scoresIn(t, ref[:st.N], 0, n)
+	best := 0.0
+	for loc := range n {
+		if d := loc - st.GateLo; max(d, -d) < t.L>>1 || !sc.above(loc, best) || !sc.below(loc, 0.93) {
+			continue
 		}
-		mean /= float64(L)
-		dot, ss := 0.0, 0.0
-		for i := range L {
-			s := float64(ref[loc+i]) - mean
-			p := t.data[i] * s // materialize
-			dot += p
-			q := s * s
-			ss += q
+		if loc > 0 && !sc.less(loc-1, loc) || sc.less(loc, loc+1) {
+			continue
 		}
-		den := t.norm * math.Sqrt(ss)
-		sc := 0.0
-		if den > 0 {
-			sc = dot / den
-		}
-		if prev > prev2 && prev >= sc {
-			ploc := loc - 1
-			d := ploc - st.GateLo
-			if d < 0 {
-				d = -d
-			}
-			if d >= L>>1 && prev < 0.93 && prev > best {
-				best = prev
-			}
-		}
-		prev2 = prev
-		prev = sc
+		best = sc.at(loc)
 	}
 	return best
 }
@@ -219,36 +201,25 @@ func detectPeriod(ref []float32, lo, hi int) int {
 		x[i] = float64(ref[lo+i]) - mean
 	}
 	minLag, maxLag := 8, W>>1
-	prev, rising, dipped := -2.0, false, false
+	return firstPeriod(lagScores(x, maxLag), minLag, maxLag)
+}
+
+// firstPeriod is detectPeriod's choice among the lags minLag to maxLag.
+// TRLC-LINKS: REQ-DSO-141
+func firstPeriod(sc *scores, minLag, maxLag int) int {
+	dipped := false
 	for lag := minLag; lag <= maxLag; lag++ {
-		dot, ea, eb := 0.0, 0.0, 0.0
-		m := W - lag
-		for i := range m {
-			a, b := x[i], x[i+lag]
-			p := a * b
-			dot += p
-			qa := a * a
-			ea += qa
-			qb := b * b
-			eb += qb
-		}
-		den := math.Sqrt(ea * eb)
-		r := 0.0
-		if den > 0 {
-			r = dot / den
-		}
 		// A SQUARE stays highly self-correlated across its flat tops, so the raw
 		// "first peak > 0.5" fires at lag ~8 (the main lobe) → a bogus tiny period.
 		// Require the autocorrelation to DIP below 0.3 first (proof we crossed a
 		// half-period); the first strong peak AFTER that is the true fundamental.
-		if r < 0.3 {
-			dipped = true
+		dipped = dipped || sc.below(lag, 0.3)
+		if !dipped || lag == minLag || !sc.above(lag-1, 0.5) || !sc.less(lag, lag-1) {
+			continue
 		}
-		if dipped && rising && r < prev && prev > 0.5 {
+		if lag-1 == minLag || sc.less(lag-2, lag-1) { // it rose to there
 			return lag - 1
 		}
-		rising = r > prev
-		prev = r
 	}
 	return 0
 }
@@ -327,7 +298,7 @@ func (st *Stack) gateFind(sig []uint8, base, radius int) []hit {
 	if t == nil {
 		return nil
 	}
-	L, data, tnorm, n := t.L, t.data, t.norm, st.N
+	L, n := t.L, st.N
 	lo, hi := 0, n-L
 	if radius > 0 {
 		c := st.GateLo + base
@@ -338,34 +309,7 @@ func (st *Stack) gateFind(sig []uint8, base, radius int) []hit {
 		return nil
 	}
 	M := hi - lo + 1
-	ncc := make([]float64, M)
-	// The window's sum runs along with it: whole codes, so the integer sum
-	// is exactly the float sum the mean took sample by sample.
-	run := 0
-	for i := range L {
-		run += int(sig[lo+i])
-	}
-	for loc := lo; loc <= hi; loc++ {
-		if loc > lo {
-			run += int(sig[loc+L-1]) - int(sig[loc-1])
-		}
-		mean := float64(run)
-		mean /= float64(L)
-		dot, ss := 0.0, 0.0
-		for i := range L {
-			s := float64(sig[loc+i]) - mean
-			p := data[i] * s // materialize
-			dot += p
-			q := s * s
-			ss += q
-		}
-		den := tnorm * math.Sqrt(ss)
-		sc := 0.0
-		if den > 0 {
-			sc = dot / den
-		}
-		ncc[loc-lo] = sc
-	}
+	ncc := scoresIn(t, sig, lo, hi)
 	floor := st.AdaptFloor
 	if floor == 0 {
 		floor = st.MinMatch
@@ -377,14 +321,7 @@ func (st *Stack) gateFind(sig []uint8, base, radius int) []hit {
 	var hits []hit
 	lastLoc := -(1 << 30)
 	for k := range M {
-		sc := ncc[k]
-		if sc < floor {
-			continue
-		}
-		if k > 0 && ncc[k-1] >= sc {
-			continue
-		}
-		if k+1 < M && ncc[k+1] > sc {
+		if ncc.below(k, floor) || k > 0 && !ncc.less(k-1, k) || k+1 < M && ncc.less(k, k+1) {
 			continue
 		}
 		loc := lo + k
@@ -394,9 +331,9 @@ func (st *Stack) gateFind(sig []uint8, base, radius int) []hit {
 		if !t.segMatch(sig, loc) { // partial/mixed match → not a hit
 			continue
 		}
-		delta := 0.0
+		sc, delta := ncc.at(k), 0.0
 		if k > 0 && k+1 < M {
-			yl, y0, yr := ncc[k-1], sc, ncc[k+1]
+			yl, y0, yr := ncc.at(k-1), sc, ncc.at(k+1)
 			t2 := 2 * y0 // materialize (no FMA fuse of yl - 2*y0)
 			den2 := yl - t2 + yr
 			if den2 < 0 {

@@ -3,6 +3,7 @@
 package superres
 
 import (
+	"math"
 	"strconv"
 )
 
@@ -235,10 +236,15 @@ func (st *Stack) Feed(sig1, sig2 []uint8, edgeX float64) string {
 				st.C[ch].clipSkips++
 				continue
 			}
-			f := make([]float32, st.N)
+			// what drizzleHit reads: the gate from p on
+			from, to := max(int(math.Floor(p)), 0), min(int(math.Floor(p))+st.GridL+2, st.N)
+			if len(st.fed) < st.N {
+				st.fed = make([]float32, st.N)
+			}
+			f := st.fed
 			g, b := gainOffset(st.C[ch].ref, s, lag, st.GateLo, st.GateHi)
 			if g != 1 || b != 0 {
-				for i := range st.N {
+				for i := from; i < to; i++ {
 					v := (float64(s[i]) - b) / g
 					if v < 0 {
 						v = 0
@@ -246,7 +252,7 @@ func (st *Stack) Feed(sig1, sig2 []uint8, edgeX float64) string {
 					f[i] = float32(v)
 				}
 			} else {
-				for i := range st.N {
+				for i := from; i < to; i++ {
 					f[i] = float32(s[i])
 				}
 			}

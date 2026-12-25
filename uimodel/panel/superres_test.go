@@ -406,3 +406,43 @@ func TestSuperresSpanLiesInTheRecord(t *testing.T) {
 		}
 	}
 }
+
+// At a slow time/div a record takes a while to come: the status says that the
+// seed waits for it, then what it does with it, and nothing after Off.
+// TRLC-LINKS: REQ-DSO-140
+func TestSuperresSaysItWaitsForARecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, eng, _ := newC(t)
+		eng.SetRunning(true)
+		envelope, fr := smallFrame(), smallFrame()
+		envelope.Flags |= sample.Envelope
+		fr.SampleS = 1e-9
+		var there atomic.Bool
+		c.SetFrameSource(func(fn func(*sample.Frame)) {
+			if there.Load() {
+				fn(fr)
+			} else {
+				fn(envelope)
+			}
+		})
+		c.looping.Store(true)
+		defer c.looping.Store(false)
+		if err := c.srArm(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if s := c.SuperresView().Status; !strings.Contains(s, "waiting for a record") {
+			t.Errorf("status after a second without samples: %q", s)
+		}
+		there.Store(true)
+		time.Sleep(time.Second)
+		if v := c.SuperresView(); !v.Active || strings.Contains(v.Status, "waiting") {
+			t.Errorf("with a record there: active %v, %q", v.Active, v.Status)
+		}
+		c.srCancel("cancelled")
+		time.Sleep(time.Second)
+		if s := c.SuperresView().Status; s != "cancelled" {
+			t.Errorf("after Off: %q", s)
+		}
+	})
+}
