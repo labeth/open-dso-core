@@ -73,9 +73,9 @@ func uartOffCells(r Result, s *sliced) bool {
 // piece of another line: a character misframed after the first, characters at
 // no one pitch in a message (CAN's stuffed bits; a UART's follow each other
 // evenly), a line of runs of one and two bits only, which is Manchester's, and
-// fewer than four characters that are not framed whole: no idle before,
-// after or between them, characters dropped, or a one-bit pulse taken for an 0xFF (CAN's
-// acknowledge).
+// fewer than four characters that are not framed whole: no idle before, after
+// or between them, characters dropped, or a one-bit pulse taken for an 0xFF
+// (CAN's acknowledge).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func uartFragment(r Result, s *sliced) bool {
 	n, told, first, last, end, dropped := 0, 0, 0, 0, 0, false
