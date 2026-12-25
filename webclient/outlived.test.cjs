@@ -99,7 +99,7 @@ function zones(st) {
   p = zones({ zone_mode: 1, win_cols: 4, probe1: 1 });
   let posted = null;
   // TRLC-LINKS: REQ-DSO-014
-  p.c.postOrdered = async (url, key, body) => { posted = JSON.parse(JSON.stringify(body)); return { ok: true, json: async () => ({ ok: true, zones: 1 }) }; };
+  p.c.postOrdered = async (url, key, body) => { posted = JSON.parse(JSON.stringify(body)); return { ok: true, zones: 1 }; };
   // TRLC-LINKS: REQ-DSO-014
   p.c.chanDisp = () => 1; // the held picture's
   // TRLC-LINKS: REQ-DSO-014
