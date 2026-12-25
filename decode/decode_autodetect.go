@@ -81,16 +81,25 @@ func sentDistinctFrames(spans []Span) int {
 	return len(seen)
 }
 
+// sentShortFrames is how often one short frame must be read to name a line.
+const sentShortFrames = 3
+
 // sentOnLine is r refused where its one frame (of distinct valid ones) is a
 // chance among the line's other edges: a sensor sends its frames back to
 // back, and they span the line from its first edge to its last; frames
 // spanning under half of it, one of them valid, are CRC-4's one in sixteen
 // (a Maple bus's line, cut at both ends, read as SENT). So is one whose nibbles
 // are all alike but for a step: pulses of one width (SDQ's bits, "7 6 7 7 6 7 7
-// 6").
+// 6"). A frame of another length than the usual one had more chances yet, one
+// for every length tried (sentNibbles): it is refused beside a frame that does
+// not check, or seen fewer than sentShortFrames times (an SWD clock's gaps).
 // TRLC-LINKS: REQ-DSO-018
 func sentOnLine(r Result, s *sliced) Result {
 	if !r.OK || sentDistinctFrames(r.Spans) >= 2 || len(s.edges) < 2 {
+		return r
+	}
+	if c := r.count("crc", kindFrameError, kindData); c[0]+c[2] < sentMaxNibbles*c[0] && (c[1] > 0 || c[0] < sentShortFrames) {
+		r.OK, r.Error = false, "one short SENT frame"
 		return r
 	}
 	// every frame the decode read counts, its CRC checking or not (a bus
