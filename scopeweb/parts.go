@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/webserver"
 	"github.com/labeth/open-dso-core/webserver/wire"
@@ -138,7 +139,8 @@ func (t triggers) SetZones(zs []wire.Zone) {
 	z.SetZones(out)
 }
 
-// SetZonesV installs zones given in volts at the probe tip: each becomes
+// SetZonesV installs zones given in volts at the probe tip, as the screen shows
+// them: each becomes
 // display codes at the channel's scale now. The zone qualifier compares
 // display codes of C1 and C2, so a zone on another channel is refused.
 // TRLC-LINKS: REQ-DSO-162
@@ -146,13 +148,16 @@ func (t triggers) SetZonesV(zs []wire.ZoneV) (int, error) {
 	if t.s.cfg.Parts.Zones == nil {
 		return 0, errors.New("no zone trigger")
 	}
-	off, vpc := t.s.scales().Scales()
+	sc := t.s.scales()
+	off, vpc := sc.Scales()
+	inv := sc.Inverted()
+	shown := instrument.Mirror{inv[0], inv[1]}
 	out := make([]wire.Zone, 0, len(zs))
 	for _, z := range zs {
 		if z.Ch < 0 || z.Ch > 1 {
 			return 0, fmt.Errorf("channel C%d: the zone trigger takes C1 and C2", z.Ch+1)
 		}
-		lo, hi := zoneCode(z.VLo, off[z.Ch], vpc[z.Ch]), zoneCode(z.VHi, off[z.Ch], vpc[z.Ch])
+		lo, hi := zoneCode(shown.Shown(z.Ch, z.VLo), off[z.Ch], vpc[z.Ch]), zoneCode(shown.Shown(z.Ch, z.VHi), off[z.Ch], vpc[z.Ch])
 		out = append(out, wire.Zone{DtLoS: z.DtLoS, DtHiS: z.DtHiS, CodeLo: min(lo, hi), CodeHi: max(lo, hi), Avoid: z.Avoid, Ch: z.Ch})
 	}
 	t.SetZones(out)

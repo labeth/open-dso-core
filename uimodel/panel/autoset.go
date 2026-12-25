@@ -74,6 +74,7 @@ func (c *Controller) autoset() {
 	stop := make(chan struct{})
 	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTOSET..."
 	c.autosetRun++
+	c.autoDry = false
 	c.autosetFrom = from
 	c.searchAnew()
 	ws, view := c.autoTargetLocked()
@@ -109,6 +110,7 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 		c.endedAuto(stop, entry)
 		return
 	}
+	c.offAsBefore(entry)
 	if g.spectrum {
 		c.spectrumAuto(stop, &res)
 	}
@@ -126,7 +128,8 @@ type autoEntry struct {
 	tdiv          float64
 	vdiv          [maxChans]float64 // at the BNC
 	off           [maxChans]float64
-	trig          int // the TRIG sheet's type: Serial for an armed serial trigger
+	trig          int  // instrument.TrigType
+	serial        bool // a serial trigger is armed in its place
 	src           int
 	rising        bool
 	level         instrument.TrigLevelSaved
@@ -167,9 +170,7 @@ func (c *Controller) autoEntryNow() autoEntry {
 		tdiv: st.TdivSet(), trig: st.TrigType, src: st.TrigSource, rising: st.TrigRising, level: c.lv.SaveTrigLevelIn(st),
 		norm: st.Norm, running: st.Running, acq: st.AcqMode,
 	}
-	if st.SerialMode != 0 {
-		e.trig = trigSerial
-	}
+	e.serial = st.SerialMode != 0
 	if c.fe != nil {
 		for ch := range c.nch {
 			e.vdiv[ch], e.off[ch] = c.fe.VdivV(ch), c.fe.OffsetReqV(ch)
@@ -261,8 +262,8 @@ func (c *Controller) restoreAuto(e autoEntry, watch bool) {
 	c.eng.SetTrigSource(e.src)
 	c.eng.SetTrigSlope(e.rising)
 	c.lv.RestoreTrigLevel(e.level)
-	if st := c.eng.Snapshot(); e.trig != st.TrigType || (e.trig == trigSerial) != (st.SerialMode != 0) {
-		c.setTrigTypeIndex(st, e.trig)
+	if st := c.eng.Snapshot(); e.trig != st.TrigType || e.serial != (st.SerialMode != 0) {
+		c.setTrigTypeIndex(st, choose(e.serial, trigSerial, halTypeBase+e.trig))
 	}
 	if c.eng.Snapshot().AcqMode != e.acq {
 		c.eng.SetAcqMode(e.acq)
@@ -275,6 +276,26 @@ func (c *Controller) restoreAuto(e autoEntry, watch bool) {
 	c.mu.Lock()
 	c.norm, c.running = e.norm, e.running
 	c.mu.Unlock()
+}
+
+// offAsBefore gives the channels that are off their V/div and offset of before
+// AUTO, whose sweep took them all to one scale: nothing of them is shown to have
+// been framed. The trigger's channel and the bus's lines keep what AUTO read
+// them at.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) offAsBefore(e autoEntry) {
+	if c.fe == nil {
+		return
+	}
+	s := c.snap()
+	defer s.release()
+	for ch := range c.nch {
+		if s.chDisp[ch] || ch == s.chOf(s.st.TrigSource) || s.decProto != framecalc.ProtoOff && (ch == s.decChA || framecalc.TwoLine(s.decProto) && ch == s.decChB) {
+			continue
+		}
+		c.setVdivV(ch, e.vdiv[ch])
+		c.lv.SetOffset(ch, e.off[ch])
+	}
 }
 
 // autoGoal is what AUTO frames the signal for in a workspace: the cycles of
@@ -318,7 +339,7 @@ var (
 // measureCursors sets MEASURE's cursors up on the signal AUTO framed, so a
 // measurement by hand starts from them: the time cursors on one period from
 // the trigger's rising edge (one period before it when the next is off the
-// screen), the voltage cursors on the trigger source's top and base. A
+// screen), the voltage cursors on the trigger source's top and base as drawn. A
 // cursor stays where it was when the signal gives no period or level, or
 // the screen is zoomed.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-224
@@ -330,12 +351,18 @@ func (c *Controller) measureCursors() {
 		return
 	}
 	r := m[src]
+	var drawn *measure.Result // in the volts the measurement table has
+	c.frameFn(func(f *sample.Frame) {
+		if f != nil && f.Codes8Len() > 0 && !f.Flags.Has(sample.Envelope) {
+			var buf []uint8
+			drawn = measureCh(&buf, f, s, src)
+		}
+	})
 	pos := s.st.TrigPosFrac
-	if !(pos > 0 && pos <= 1) {
+	if !(pos >= 0 && pos <= 1) {
 		pos = 0.5
 	}
 	screen := 10 * s.st.TdivS
-	vd, off := s.vdivTip(src), s.offV[src]*s.probe[src]
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r.HasTiming && r.Period > 0 && screen > 0 && s.zoom <= 1 {
@@ -348,11 +375,9 @@ func (c *Controller) measureCursors() {
 			c.curT = [2]float64{(a - pos) * screen, (b - pos) * screen}
 		}
 	}
-	if vd > 0 && r.Vtop > r.Vbase {
-		y := func(v float64) float64 { return (4 - (v+off)/vd) / 8 } // cursorVoltAt's inverse
-		if ya, yb := y(r.Vtop), y(r.Vbase); ya >= 0 && yb <= 1 {
-			c.curV, c.curVCh = [2]float64{r.Vtop, r.Vbase}, src
-		}
+	if s.vdivTip(src) > 0 && drawn != nil && drawn.Vtop > drawn.Vbase &&
+		cursorYOf(s, drawn.Vtop, src) >= 0 && cursorYOf(s, drawn.Vbase, src) <= 1 {
+		c.curV, c.curVCh = [2]float64{s.shown(src, drawn.Vtop), s.shown(src, drawn.Vbase)}, src
 	}
 }
 
@@ -472,7 +497,12 @@ func (c *Controller) spectrumAuto(stop chan struct{}, r *autoResult) {
 	if e, ok := c.eng.(spectrumViewLeaser); ok {
 		e.LeaseSpectrumView(3 * time.Second)
 	}
-	if !c.waitFrames(stop, 2) || c.frameFn == nil {
+	for range 2 { // the fit stands whether they come or not
+		if came, _ := c.frameAfter(stop); !came {
+			return
+		}
+	}
+	if c.frameFn == nil {
 		return
 	}
 	c.frameFn(func(f *sample.Frame) {
@@ -505,8 +535,7 @@ func (c *Controller) autosetSweep(stop chan struct{}, g autoGoal) (autoResult, b
 		c.autosetMsg = "AUTOSET: no signal"
 		c.mu.Unlock()
 		c.pushLEDs()
-		c.waitFrame(stop) // hold the note briefly (cancelable)
-		c.waitFrame(stop)
+		c.waitFrames(stop, 2) // hold the note briefly (cancelable)
 	}
 	c.eng.SetNorm(false)
 	c.eng.SetRunning(true)
@@ -862,14 +891,16 @@ func (c *Controller) autoSweepFind(stop chan struct{}) (autoSweep, bool) {
 }
 
 // firstCapture waits for a scope that has captured nothing yet, no longer than
-// freshWait: a sweep without a capture went on to 200 mV/div, where a 3.3 V line
-// is cut off. It returns false when cancelled.
+// captureGap: it runs, and a busy processor's first capture can take seconds. A
+// sweep without one judged nothing at every step, found no signal, or went on to
+// 200 mV/div, where a 3.3 V line is cut off: AUTO ends then. It returns false
+// when cancelled or ended.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) firstCapture(stop chan struct{}) bool {
 	if c.frameFn == nil {
 		return true
 	}
-	for end := time.Now().Add(freshWait); time.Now().Before(end); {
+	for end := time.Now().Add(captureGap); time.Now().Before(end); {
 		there := false
 		c.frameFn(func(f *sample.Frame) { there = f != nil })
 		if there {
@@ -881,7 +912,7 @@ func (c *Controller) firstCapture(stop chan struct{}) bool {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	return true
+	return c.endDry()
 }
 
 // autoSweepLook is one step of the sweep: the timebase td set and its
@@ -1050,7 +1081,7 @@ func (c *Controller) autoDisplayTimebase(stop chan struct{}, src int, f float64,
 	if !ok {
 		return false
 	}
-	for ch := 0; ch < 2 && moved; ch++ {
+	for ch := 0; ch < c.nch && moved; ch++ {
 		if has(m[ch]) && c.nudgeCentre(ch, swing[ch], g) && !c.waitFrame(stop) {
 			return false
 		}
@@ -1320,7 +1351,7 @@ func (c *Controller) autoTrigger(stop chan struct{}, m [maxChans]*measure.Result
 	}
 	// The board maps tip volts to its DAC with the source's calibration at
 	// this V/div (the global fit without a front end).
-	mid := c.offIdle(src, m[src])
+	mid := c.shownV(src, c.offIdle(src, m[src]))
 	c.lv.SetTrigLevel(mid, src)
 	c.eng.SetTrigSource(src)
 	c.eng.SetTrigType(0) // EDGE
@@ -1429,7 +1460,7 @@ func (c *Controller) verifyTrigLevel(stop chan struct{}, computed float64, of *m
 		if !c.waitFrame(stop) {
 			return false
 		}
-		if c.trigFiring() && v > of.Vmin+idleBand*of.Vpp && v < of.Vmax-idleBand*of.Vpp {
+		if at := c.shownV(src, v); c.trigFiring() && at > of.Vmin+idleBand*of.Vpp && at < of.Vmax-idleBand*of.Vpp {
 			fires = append(fires, v)
 		}
 	}
@@ -1454,9 +1485,21 @@ func (c *Controller) waitFrames(stop chan struct{}, n int) bool {
 }
 
 // waitFrame sleeps ~one publish interval so a frame at the new scale exists,
-// returning false if autoset was cancelled during the wait.
+// returning false if autoset was cancelled during the wait, or no capture came
+// for captureGap: then it ends, and says so.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) waitFrame(stop chan struct{}) bool {
+	came, dry := c.frameAfter(stop)
+	if dry {
+		return c.endDry()
+	}
+	return came
+}
+
+// frameAfter is waitFrame's wait: whether a frame came, and without one whether
+// for want of captures (dry) and not for a cancel.
+// TRLC-LINKS: REQ-DSO-137
+func (c *Controller) frameAfter(stop chan struct{}) (came, dry bool) {
 	// Autoset measures chronological samples. Renew its own lease (evenly
 	// sampled frames; a decimated live capture keeps the sweep fast).
 	defer c.fitWaited(c.eng.Snapshot().TdivSet(), time.Now())
@@ -1467,7 +1510,7 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 	seq0 := c.frameSeq()
 	select {
 	case <-stop:
-		return false
+		return false, false
 	case <-time.After(settleMs * time.Millisecond):
 	}
 	// A frame published after the change can have been captured before it:
@@ -1478,7 +1521,8 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 	// it was made with the settings of now will do; a frame of other settings
 	// is never one (a 2.5 kHz pulse captured every 1.5 s was fitted 2 V/div
 	// from the V/div before).
-	for waits := c.patientFor(freshWait); seq0 != 0; {
+	waits := c.patientFor(freshWait)
+	for seq0 != 0 {
 		seq, other := c.frameNow()
 		if !other && seq >= seq0+2 || waits.out() || !other && seq > seq0 && !time.Now().Before(waits.end) {
 			break
@@ -1488,11 +1532,29 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 		}
 		select {
 		case <-stop:
-			return false
+			return false, false
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	return true
+	// None came since the change: the last one shows other settings, and AUTO
+	// fitted the signal by it.
+	if seq0 == 0 || !waits.dry() {
+		return true, false
+	}
+	if _, other := c.frameNow(); !other {
+		return true, false
+	}
+	return false, true
+}
+
+// endDry ends an AUTO that no captures come to: false, as for one cancelled.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
+func (c *Controller) endDry() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.autoDry = true
+	c.toastLocked("AUTO: no captures come - the settings are as before", autoNoticeFor)
+	return false
 }
 
 // fitWait is what the sweep waited at one of its timebases: n waits, for d.

@@ -595,7 +595,7 @@ func TestTouchPageRefusesBadText(t *testing.T) {
 		{"ch1", "ch1.offset", "", "Position: "},
 		{"ch1", "ch1.offset", "3 s", "Position: "},
 		{"ch1", "ch1.offset", "1e9 V", "Position goes from −"},
-		{"time", "time.trig_pos", "1 s", "Delay goes from −5.00 ms to 4.80 ms"},
+		{"time", "time.trig_pos", "1 s", "Delay goes from −5.00 ms to 5.00 ms"},
 		{"time", "time.trig_pos", "50.0 %", "Delay: "},
 		{"trigger", "trig.holdoff", "11 s", "Holdoff goes from 0 s to 10.0 s"},
 		{"time", "time.tdiv", "-1 ms", "Time/div goes from "},

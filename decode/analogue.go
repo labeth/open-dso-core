@@ -61,15 +61,44 @@ func (s *sliced) rounded() bool {
 }
 
 // sineBeside reports a clock that may be a sine beside line d: rounded, and d
-// not seen, a dozen times, to move at one place in its cycle as clocked data
-// does.
+// not seen, sineEdges times, to move at one place in its cycle as clocked data
+// does. A sine near a bus's bit rate keeps step with it for a dozen edges (a
+// CAN FD line's arbitration read as SPI), and one near a multiple of it for five
+// in six of any number (a Manchester line). A clock that stops, as SPI's does
+// around a message, is no sine: it keeps its data's place for the dozen edges of
+// a few bytes.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func (c *clockInfo) sineBeside(d *sliced) bool {
 	if !c.s.rounded() {
 		return false
 	}
 	share, n := phaseLock(c, d)
-	return n < 12 || share < 0.8
+	if c.pauses() {
+		return n < burstEdges || share < 0.8
+	}
+	return n < sineEdges || share < 0.9
+}
+
+// The edges of a line that tell its clock from a sine beside it, and those that
+// tell the clock of a burst.
+const (
+	sineEdges  = 32
+	burstEdges = 12
+)
+
+// pauses reports a line of one half period that rests for pauseHalves of them
+// or longer, before, after or between its edges.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func (c *clockInfo) pauses() bool {
+	const pauseHalves, steady = 4, 0.8
+	if !c.ok || c.uniFrac < steady || len(c.s.edges) == 0 {
+		return false
+	}
+	last, rest := 0, 0
+	for _, e := range c.s.edges {
+		rest, last = max(rest, e.i-last), e.i
+	}
+	return float64(max(rest, c.s.n-last)) >= pauseHalves*c.hp
 }
 
 // offLevels is the share of the line's samples in the middle third of its

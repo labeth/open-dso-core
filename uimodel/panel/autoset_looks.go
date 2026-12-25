@@ -29,9 +29,15 @@ const (
 	retime       = 2.2 // a time this many times off the one read at is read again
 )
 
-// lookTime is how long AUTO reads captures for one decision, once it has two:
-// slow ones are few.
+// lookTime is the time of the signal AUTO reads for one decision, once it has two
+// captures: those of a slow timebase are few. It is the captures' own length and
+// not the clock's time, in which a busy processor takes two where another takes
+// twenty: AUTO decided from two there, and now and then otherwise.
 const lookTime = 1500 * time.Millisecond
+
+// moreFor is how long the captures past a decision's first are waited for: at one
+// a second a decision would take half a minute.
+const moreFor = 10 * time.Second
 
 // autoLook is one capture as AUTO reads it.
 type autoLook struct {
@@ -44,22 +50,36 @@ type autoLook struct {
 
 // looks reads n captures, each a new one, and up to more after them until line
 // show has shown enoughCycles: a capture between two bursts holds none, and the
-// clock beside a data line has them long before it. ok is false when cancelled.
+// clock beside a data line has them long before it. It ends early past lookTime,
+// the captures past the n past moreFor, and when no more captures come. ok is false when cancelled.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
 func (c *Controller) looks(stop chan struct{}, n, more, show int, swing *[maxChans]*measure.Result) (ls []autoLook, ok bool) {
-	cycles := 0
-	for i, end := 0, time.Now().Add(lookTime); i < n || i < n+more && cycles < enoughCycles; i++ {
-		if i >= 2 && time.Now().After(end) {
+	cycles, read := 0, 0.0 // read: seconds of the signal
+	var first time.Time    // when the n were read
+	for i := 0; i < n || i < n+more && cycles < enoughCycles; i++ {
+		if i >= 2 && read > lookTime.Seconds() {
 			break
 		}
-		if i > 0 && !c.nextFrame(stop) {
-			return ls, false
+		if i == n {
+			first = time.Now()
+		} else if i > n && time.Since(first) > moreFor {
+			break
+		}
+		if i > 0 {
+			seq0 := c.frameSeq()
+			if !c.nextFrame(stop) {
+				return ls, false
+			}
+			if seq0 != 0 && c.frameSeq() == seq0 {
+				break // no more come
+			}
 		}
 		st := c.eng.Snapshot()
 		c.frameFn(func(f *sample.Frame) {
 			if f == nil || f.Codes8Len() == 0 || f.Flags.Has(sample.Envelope) {
 				return
 			}
+			read += float64(f.Len()) * f.SampleS
 			l := autoLook{m: c.measureFrame(f, &st)}
 			for ch := range c.nch {
 				sig := f.Codes8(ch)

@@ -720,6 +720,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 					if f.SampleS > 0 {
 						effNyq = 0.5 / f.SampleS
 					}
+					d.spect.PerCode = hud.VoltsPerCode(f, sgSrc)
 					d.spect.Push(f, sgSrc, effNyq)
 				}
 			}

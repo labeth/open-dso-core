@@ -436,19 +436,29 @@ func drawShellMarker(sf Canvas, w, h, x, xr int, text string) {
 	UITextMid(sf, px+pw/2, textY(fMonoB, 18, 19), text, cFFTCursor, fMonoB)
 }
 
+// sgKeyW is the width of the bar that shows the waterfall's colours.
+const sgKeyW = 5
+
 // drawShellSpectrogram draws the heatmap over the graticule (newest row on
-// top), its frequency ruler and age in the margins, and the marker.
+// top), its frequency ruler, its levels' colours and its age in the margins,
+// and the marker.
 // TRLC-LINKS: REQ-DSO-068, REQ-DSO-216
 func drawShellSpectrogram(sf, pw Canvas, sg *Spectrogram, sp *wsview.SpecPane, g shellGeo) {
-	effNyq, ok := blitSpectrogram(pw, sg, g.gw, g.gh)
+	l, ok := blitSpectrogram(pw, sg, g.gw, g.gh)
 	if !ok {
 		strokeRect(sf, g.gx, g.gy, g.gw, g.gh, cGridMaj)
 		drawPlotNote(pw, metricsOf(pw), g.gh/2, "Waiting for a sampled frame")
 		return
 	}
 	strokeRect(sf, g.gx-1, g.gy-1, g.gw+2, g.gh+2, cGridMaj)
+	var buf [24]byte
 	UITextRight(sf, g.gx-5, g.gy-1, "new", cRuler, fAxis)
-	UITextRight(sf, g.gx-5, g.gy+g.gh-13, "old", cRuler, fAxis)
+	UITextRight(sf, g.gx-5, g.gy+15, l.unit(), cRuler, fAxis)
+	l.key(sf, 2, sgKeyW, g.gy+40, g.gy+g.gh-28, 17, func(y int, db float64) {
+		UITextRight(sf, g.gx-5, y-8, bstr(appendNum(buf[:0], db, 0)), cRuler, fAxis)
+	})
+	UITextRight(sf, g.gx-5, g.gy+g.gh-13, bstr(appendLong(buf[:0], l.age)), cRuler, fAxis)
+	effNyq := l.effNyq
 	if effNyq <= 0 {
 		return
 	}
@@ -464,19 +474,20 @@ func drawShellSpectrogram(sf, pw Canvas, sg *Spectrogram, sp *wsview.SpecPane, g
 }
 
 // blitSpectrogram draws the heatmap's image scaled to w×h at sf's origin,
-// nearest neighbour. It gives the frequency at the image's right edge, taken
-// with it: the caller holds no lock, and draws the rest without one. A
+// nearest neighbour. It gives what the margins say of it, taken with it: the
+// caller holds no lock, and draws the rest without one. A
 // waterfall without rows draws nothing, ok false.
 // TRLC-LINKS: REQ-DSO-068
-func blitSpectrogram(sf Canvas, sg *Spectrogram, w, h int) (effNyq float64, ok bool) {
+func blitSpectrogram(sf Canvas, sg *Spectrogram, w, h int) (l sgLegend, ok bool) {
 	if sg == nil {
-		return 0, false
+		return l, false
 	}
 	sg.mu565.Lock()
 	defer sg.mu565.Unlock()
 	if sg.rows == 0 {
-		return 0, false
+		return l, false
 	}
+	defer sg.gaps(sf, 0, 0, w, h)
 	if m, ok := sf.(*Image565); ok && w <= m.w && h <= m.h && w <= MaxW {
 		sc := getSpanScratch()
 		defer spanScratchPool.Put(sc)
@@ -492,7 +503,7 @@ func blitSpectrogram(sf Canvas, sg *Spectrogram, w, h int) (effNyq float64, ok b
 			}
 			copy(m.pix[y*m.s:y*m.s+w], line)
 		}
-		return sg.effNyq, true
+		return sg.legend(), true
 	}
 	for y := range h {
 		r := sg.imgRow(y*sgRows/h) * sgCols
@@ -500,7 +511,7 @@ func blitSpectrogram(sf Canvas, sg *Spectrogram, w, h int) (effNyq float64, ok b
 			sf.SetPixel(x, y, sg.img[r+x*sgCols/w])
 		}
 	}
-	return sg.effNyq, true
+	return sg.legend(), true
 }
 
 // freqStep is a round frequency step (1, 2 or 5 times a power of ten) that
@@ -654,7 +665,9 @@ func drawShellBode(sf, pw Canvas, hud HUD, g shellGeo) {
 		x, y, q := xOf(hud.BodeFreq[i]), gy(hud.BodeGain[i]), py2(hud.BodePhase[i])
 		if i > 0 {
 			drawLine(pw, ax, ay, x, y, chanColor(0))
-			drawLine(pw, ax, ap, x, q, chanColor(1))
+			if phaseJoins(hud.BodePhase[i-1], hud.BodePhase[i]) {
+				drawLine(pw, ax, ap, x, q, chanColor(1))
+			}
 		}
 		fillRect(pw, x-1, y-1, 3, 3, chanColor(0))
 		fillRect(pw, x-1, q-1, 3, 3, chanColor(1))
@@ -1012,39 +1025,67 @@ func drawShellMini(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
 	}
 }
 
+// phaseJoins: a line between the phases a and b of neighbouring points is of the
+// curve. Over half a turn apart they stand on both sides of the scale's ends,
+// ±180° being one place, and the line would cross the whole picture.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-216
+func phaseJoins(a, b float64) bool { return !(math.Abs(b-a) > 180) }
+
 // drawShellFFT draws the shown channels' spectra, the FFT source on top: dB
-// under each one's peak. A column with several bins shows their largest, as
-// drawFFT; zoomed until a bin is wider than a column, the line runs straight
-// between the bins instead of in steps.
+// under the source's peak, so that a channel stands as far below the other as
+// its signal is smaller; without a source, under the largest there is. A column
+// with several bins shows their largest, as drawFFT; zoomed until a bin is wider
+// than a column, the line runs straight between the bins instead of in steps.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-070, REQ-DSO-216
 func drawShellFFT(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	n := hud.numChans()
 	src := (hud.FFTSrc%n + n) % n
+	var specs [MaxChans]framecalc.Spec
+	var vpc [MaxChans]float64 // volts at the tip of a magnitude of one, but for a factor they share
+	ref := 0.0
+	cpd := codesPerDiv(f)
 	for i := range n { // the source last
 		ch := (src + 1 + i) % n
 		if !hud.shown(ch) {
 			continue
 		}
 		sp, ok := framecalc.Spectrum(f, ch, hud.SampleS)
-		half := len(sp.Mags)
-		if !ok || half < 4 {
+		if !ok || len(sp.Mags) < 4 {
+			continue
+		}
+		if vpc[ch], _ = hud.Ch[ch].scale(cpd); !(vpc[ch] > 0) {
+			vpc[ch] = 1
+		}
+		vpc[ch] /= float64(max(sp.N, 1))
+		specs[ch] = sp
+		if top := sp.Peak * vpc[ch]; ch == src && top > 0 {
+			ref = top
+		} else {
+			ref = max(ref, top)
+		}
+	}
+	for i := range n {
+		ch := (src + 1 + i) % n
+		half := len(specs[ch].Mags)
+		if half == 0 {
 			continue
 		}
 		lo, hi := fftBand(half, hud.Zoom, hud.ZoomOff)
-		drawShellSpectrum(sf, p, sp.Mags, max(sp.Peak, 1e-9), chanColor(ch), max(lo, 1), min(hi, half-1))
+		drawShellSpectrum(sf, p, specs[ch].Mags, max(ref/vpc[ch], 1e-9), chanColor(ch), max(lo, 1), min(hi, half-1))
 	}
 }
 
-// drawShellSpectrum draws the bins [lo, hi] of a half spectrum across plot p.
+// drawShellSpectrum draws the bins [lo, hi] of a half spectrum across plot p,
+// against the magnitude ref at 0 dB.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-070
-func drawShellSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col Color, lo, hi int) {
+func drawShellSpectrum(sf Canvas, p plotArea, mags []float64, ref float64, col Color, lo, hi int) {
 	if hi <= lo {
 		return
 	}
 	const floorDB = fftTopDB - 10*fftDivs
-	level := func(m float64) float64 { // dB under the peak
-		if r := m/peak + 1e-12; r >= 1e-4 {
-			return min(max(20*framecalc.Log10(r), floorDB), 0)
+	level := func(m float64) float64 { // dB over the reference, cut at the plot's edges
+		if r := m/ref + 1e-12; r >= 1e-4 {
+			return min(max(20*framecalc.Log10(r), floorDB), fftTopDB)
 		}
 		return floorDB
 	}

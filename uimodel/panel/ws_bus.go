@@ -1287,17 +1287,24 @@ func runsResolved(run int) bool {
 }
 
 // hidesFaster reports a UART found on a decimated record whose line holds
-// runs well under its bit: a faster bus the record reads in part (a 500
+// runs well under its bit (or a cJTAG bus whose clock does): a faster bus the record reads in part (a 500
 // kbit/s CAN frame at 500us/div filled in as "UART 113413 8N1": its 2 us
 // bits ran 3 samples, the UART's 14). A UART's line never changes within a
-// bit.
+// bit. Nor does a cJTAG probe's clock within half its period: USB's two lines
+// at 5ms/div, a sample every five bits, read as one of 19 samples a period that
+// changed from one sample to the next.
 // TRLC-LINKS: REQ-DSO-214
 func hidesFaster(l look) bool {
-	if l.res.Proto != protoUART || !(l.res.SPB > 0) {
+	share := 0.4 // of a bit
+	switch l.res.Proto {
+	case protoUART:
+	case "cjtag":
+		share = 0.25 // of a period
+	default:
 		return false
 	}
 	run := l.runs[chMod(l.res.Roles.ChA, maxChans)]
-	return run > 0 && float64(run) < 0.4*l.res.SPB
+	return l.res.SPB > 0 && run > 0 && float64(run) < share*l.res.SPB
 }
 
 // findBus searches for a bus as BUS's auto-detect does: auto on a sampled
@@ -1639,10 +1646,35 @@ func (c *Controller) searchDropped() bool {
 }
 
 // weakFind reports a find the search looks on from, slower too: a UART of a
-// few bytes (fewUART) or a scant find (scantFind).
+// few bytes (fewUART), a few bytes of SPI that may be I2C's (ackedSPI) or a
+// scant find (scantFind).
 // TRLC-LINKS: REQ-DSO-214
 func weakFind(res decode.Result) bool {
-	return fewUART(res) || scantFind(res) || twoDutyPWM(res) || dmxRateUART(res)
+	return fewUART(res) || ackedSPI(res) || scantFind(res) || twoDutyPWM(res) || dmxRateUART(res)
+}
+
+// ackedSPI reports an SPI find of under denseSPIBytes bytes with a 0 every ninth
+// bit: the middle of an I2C transfer, its START and STOP off the record, reads
+// as SPI, and those are its acknowledges. A longer record shows a START.
+// TRLC-LINKS: REQ-DSO-214
+func ackedSPI(res decode.Result) bool {
+	const clocks, least = 9, 3 // a byte's and its acknowledge's; how many of them
+	if res.Proto != "spi" || len(res.Bytes) >= denseSPIBytes {
+		return false
+	}
+	var ones [clocks]int
+	n := 0
+	for _, b := range res.Bytes {
+		for i := range 8 {
+			at := i
+			if res.Roles.MSB {
+				at = 7 - i
+			}
+			ones[n%clocks] += b >> at & 1
+			n++
+		}
+	}
+	return n >= least*clocks && slices.Contains(ones[:], 0)
 }
 
 // dmxRateUART reports a UART find at DMX512's 250 kBd: a universe's slots
@@ -2369,7 +2401,7 @@ func (c *Controller) detect(prev int) detectEnd {
 	} else if small := c.smallSwing(frame == busFrameAuto); small != "" {
 		none = c.noBusNote(small)
 	} else { // the settings in use stay: a bus found again decodes with them
-		none = c.noBusNote("no bus found on CH1 or CH2 - decode stays " + decodeStays(prev))
+		none = c.noBusNote("no bus found on " + c.channelsLooked() + " - decode stays " + decodeStays(prev))
 	}
 	// AUTO in BUS says what it did for longer than BUS entry's detection: its
 	// frame-start trigger may load an image after the search

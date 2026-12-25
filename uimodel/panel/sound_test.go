@@ -303,3 +303,48 @@ func testSoundAutoFitNoStream(t *testing.T) {
 		t.Fatalf("AUTO's notice %q", msg)
 	}
 }
+
+// Changing the channel in the cycle view shows the new channel's cycle and its
+// figures alone, also where both signals stand about the same level; and a
+// signal grown much smaller about its level still gets its edges marked.
+// TRLC-LINKS: REQ-DSO-272, REQ-DSO-273
+func TestSoundCycleFollowsTheChannel(t *testing.T) {
+	e := newSoundEng([2]func(float64) float64{
+		func(t float64) float64 { return 2 * math.Sin(2*math.Pi*440*t) },
+		func(t float64) float64 { // small, then smaller still from the fourth second on
+			return choose(t < 4, 1.5, 0.3) * math.Sin(2*math.Pi*1000*t)
+		},
+	}, 8)
+	c := newCtl(e, &fakeFE{idx: [2]int{8, 8}}, testTdivs, 500e-6, t.Logf)
+	press(t, c, "f3", "f3", "f3", "f3")
+	c.View()
+	now := time.Now()
+	e.run(c, 2*time.Second, &now)
+	shown := func() (cy sound.Cycle, n int, why string) {
+		c.snd.mu.Lock()
+		defer c.snd.mu.Unlock()
+		return c.snd.cycleShown, len(c.snd.cycles), c.snd.cycleWhy
+	}
+	if cy, n, why := shown(); n == 0 || math.Abs(cy.PeriodS*440-1) > .02 {
+		t.Fatalf("CH1: %d cycles of %g s, %q", n, cy.PeriodS, why)
+	}
+	c.soundChannel()
+	if cy, n, _ := shown(); n != 0 || cy.OK {
+		t.Errorf("CH2 chosen: %d cycles and a period of %g s, those of CH1", n, cy.PeriodS)
+	}
+	e.run(c, time.Second, &now)
+	if cy, n, why := shown(); n == 0 || math.Abs(cy.PeriodS*1000-1) > .02 {
+		t.Errorf("CH2: %d cycles of %g s, %q", n, cy.PeriodS, why)
+	}
+	if e.mark.Ch != 1 {
+		t.Errorf("the marks are of CH%d", e.mark.Ch+1)
+	}
+	big := e.mark.Hyst
+	e.run(c, 3*time.Second, &now)
+	if swing := .3 / .04; float64(e.mark.Hyst) >= swing {
+		t.Errorf("the small signal swings %g codes, its marks want %d (before: %d)", swing, e.mark.Hyst, big)
+	}
+	if _, _, why := shown(); why != "" {
+		t.Errorf("the small signal: %q", why)
+	}
+}

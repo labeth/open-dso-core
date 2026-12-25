@@ -10,7 +10,8 @@ import (
 
 // A record's codes read in volts at the scale, the offset and the probe factor
 // it was taken with, whatever was set since: every reader of codes goes through
-// codeScale, and every place on the screen through placed.
+// codeScale (tipVolts as the channel is coupled), and every place on the screen
+// through placed and drawnOffset.
 
 // codeScale is how frame f's codes of channel ch read at the probe tip: volts =
 // (code - 128)*vpc - off. A frame that states no scale reads at the settings of
@@ -56,4 +57,49 @@ func placed(f *sample.Frame, s *sv, ch int) (z, shift float64) {
 		shift = (now - off) * z / live
 	}
 	return z * vpc / live, shift
+}
+
+// tipScale is how a channel's codes read in volts at the probe tip as it is
+// coupled: a value, not a function, for the drawing path allocates nothing.
+type tipScale struct {
+	vpc, off float64
+	shift    int
+}
+
+// volts is what code reads.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-217, REQ-DSO-403
+func (t tipScale) volts(code uint8) float64 {
+	if t.vpc == 0 { // grounded: 0, never a -0
+		return 0
+	}
+	return (float64(min(max(int(code)+t.shift, 0), 255))-sample.Mid8)*t.vpc - t.off
+}
+
+// tipVolts is how the codes of sig, channel ch's record in frame f, read in
+// volts at the probe tip as the channel is coupled: AC about the record's mean
+// and GND 0 V, both whatever the position. The invert is the caller's.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-217, REQ-DSO-403
+func tipVolts(sig []uint8, f *sample.Frame, s *sv, ch int) tipScale {
+	vpc, off := codeScale(f, s, ch)
+	switch cpl := s.cpl[ch]; {
+	case cpl == dsp.CoupleGND:
+		return tipScale{}
+	case cpl == dsp.CoupleAC:
+		return tipScale{vpc: vpc, shift: dsp.DCShift(sig)}
+	case !s.fe:
+		off = 0
+	}
+	return tipScale{vpc: vpc, off: off}
+}
+
+// drawnOffset is how far above the centre channel ch's zero is drawn, in volts
+// at the tip, before the invert: a coupled trace lies about the centre whatever
+// the position.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-217
+func drawnOffset(s *sv, ch int) float64 {
+	ch = s.chOf(ch)
+	if s.cpl[ch] != dsp.CoupleDC {
+		return 0
+	}
+	return s.offV[ch] * s.probe[ch]
 }

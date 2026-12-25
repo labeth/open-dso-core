@@ -15,6 +15,7 @@ import (
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/superres"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -374,6 +375,53 @@ func TestNoWorkOnAScopeThatEnded(t *testing.T) {
 				at := time.Now()
 				if r := b.c.SheetSet("time.tdiv", "1ms", ""); !r.OK || time.Since(at) > 0 {
 					t.Errorf("a setting after it took %v: %+v", time.Since(at), r)
+				}
+			})
+		})
+	}
+}
+
+// Nor does it begin a mask or a stack: nothing says that it builds one for
+// ever, and another can be asked for.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-139, REQ-DSO-140, REQ-DSO-141
+func TestNoBuildOnAScopeThatEnded(t *testing.T) {
+	const n = 256
+	sig := make([]uint8, n)
+	for i := range sig {
+		sig[i] = uint8(60 + 130*(i/64%2))
+	}
+	rig := func(t *testing.T) *Controller {
+		t.Helper()
+		_, base, fe := newC(t)
+		c := newCtl(&fpgaFakeEng{fakeEng: base, requests: make(chan superres.StackRequest, 1)}, fe, testTdivs, 500e-6, t.Logf)
+		c.SetFrameSource(func(fn func(*sample.Frame)) {
+			fn(&sample.Frame{Seq: 1, TriggerAt: 64, SampleS: 2e-9, Traces: []sample.Trace{{Codes8: sig, Valid: n}, {Ch: 1, Codes8: sig, Valid: n}}})
+		})
+		<-c.End()
+		return c
+	}
+	for _, x := range []struct {
+		name    string
+		begin   func(*Controller)
+		running func(*Controller) bool
+	}{
+		{"a mask", (*Controller).maskBuildStart, func(c *Controller) bool { return c.maskBuilding }},
+		{"a stack", func(c *Controller) { c.srKick() }, func(c *Controller) bool { return c.srActive || c.srSeeding || c.srSeederOn }},
+		{"a stack's seed", func(c *Controller) {
+			c.looping.Store(true)
+			c.srKick()
+			c.looping.Store(false)
+		}, func(c *Controller) bool { return c.srActive || c.srSeeding || c.srSeederOn }},
+		{"the FPGA's stack", func(c *Controller) { _ = c.srFPGARun() }, func(c *Controller) bool { return c.srActive || c.srFPGABusy || c.srFPGACancel != nil }},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := rig(t)
+				x.begin(c)
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				if x.running(c) {
+					t.Errorf("it runs: mask %q, stack %q", c.maskMsg, c.srStatus)
 				}
 			})
 		})

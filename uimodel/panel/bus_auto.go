@@ -67,6 +67,7 @@ func (c *Controller) busAuto() {
 	stop := make(chan struct{})
 	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTO: framing the bus - a key or setting ends it"
 	c.autosetRun++
+	c.autoDry = false
 	c.autosetFrom = from
 	c.searchAnew()
 	sync := c.detectSync
@@ -163,6 +164,9 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 	case detectTaken:
 		c.takenAuto(entry)
 	case detectFound, detectDropped:
+		if end == detectFound {
+			c.offAsBefore(entry)
+		}
 		c.cancelledAuto(stop, entry) // a press during the search or the framing after it
 	}
 }
@@ -220,9 +224,12 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 	default:
 	}
 	c.mu.Lock()
-	proto := c.decProto
+	proto, why := c.decProto, "no signal on "+c.channelsLooked()
+	if c.autoDry {
+		why = "no captures come"
+	}
 	c.mu.Unlock()
-	note := c.noBusNote("no signal on CH1 or CH2 - no bus to find, decode stays " + decodeStays(proto))
+	note := c.noBusNote(why + " - no bus to find, decode stays " + decodeStays(proto))
 	c.mu.Lock()
 	c.ui.busFailed = c.decProto == framecalc.ProtoOff
 	c.ui.busNote = note
@@ -299,7 +306,7 @@ func (m *busMsgs) middles(c *Controller, f *sample.Frame) {
 // TRLC-LINKS: REQ-DSO-223
 func (c *Controller) levelOnBus(m busMsgs) {
 	if src := c.chOf(c.eng.Snapshot().TrigSource); m.has[src] {
-		c.lv.SetTrigLevel(m.mid[src], src)
+		c.lv.SetTrigLevel(c.shownV(src, m.mid[src]), src)
 	}
 }
 
@@ -816,7 +823,7 @@ func (c *Controller) idleTrigger(ch int, w float64, high bool) {
 	// were the edge's and the pulse qualifier watched the line it had before
 	c.setTrigTypeIndex(c.eng.Snapshot(), 1)
 	c.eng.SetTrigSource(c.chOf(ch))
-	c.eng.SetTrigSlope(high) // a high pulse: the idle of a line idling high
+	c.eng.SetTrigSlope(high != c.upsideDown(c.chOf(ch))) // a high pulse: the idle of a line idling high
 	c.placePulse()
 	_ = c.editPulse(func() {
 		c.pulseLvl, c.pulseCond = 0.5, engine.CondGreater

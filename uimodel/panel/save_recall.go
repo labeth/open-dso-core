@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/settings"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -140,18 +141,32 @@ func setupSummary(st settings.Settings, lv Levels) string {
 	if !st.Trigger.Rising {
 		edge = "v"
 	}
-	tr := []string{"", "PLS ", "SLP ", "VID "}[clampInt(st.Trigger.Type, 0, 3)]
-	parts = append(parts, tr+"C"+strconv.Itoa(st.Trigger.Source+1)+edge+" "+si(lv.LevelWordV(st.Trigger.LevelCode), "V"))
-	ch := ""
-	for i := range 2 {
-		if !st.Display.Hidden[i] && st.Ch[i].VdivV > 0 {
-			if ch != "" {
-				ch += " "
-			}
-			ch += [2]string{"C1 ", "C2 "}[i] + si(st.Ch[i].VdivV*max(st.Ch[i].Probe, 1), "V")
+	tr := map[instrument.TrigType]string{instrument.TrigEdge: "", instrument.TrigPulse: "PLS ", instrument.TrigSlope: "SLP ", instrument.TrigVideo: "VID "}
+	kind, short := tr[instrument.TrigType(st.Trigger.Type)]
+	if !short {
+		kind = strings.ToUpper(typeLabel(instrument.TrigType(st.Trigger.Type))) + " "
+	}
+	level := st.Trigger.LevelV
+	if !st.Trigger.LevelSet { // a board's own word
+		level = lv.LevelWordV(st.Trigger.LevelCode)
+		if src := st.Trigger.Source; src >= 0 && src < 2 && st.Display.Invert[src] || src >= 2 && src < 4 && st.Display.InvertMore[src-2] {
+			level = 0 - level
 		}
 	}
-	parts = append(parts, ch)
+	parts = append(parts, kind+"C"+strconv.Itoa(st.Trigger.Source+1)+edge+" "+si(level, "V"))
+	var chs []string
+	add := func(n int, hidden bool, c settings.Channel) {
+		if !hidden && c.VdivV > 0 {
+			chs = append(chs, "C"+strconv.Itoa(n)+" "+si(c.VdivV*max(c.Probe, 1), "V"))
+		}
+	}
+	for i, c := range st.Ch {
+		add(i+1, st.Display.Hidden[i], c)
+	}
+	for i, c := range st.ChMore {
+		add(i+3, st.Display.HiddenMore[i], c)
+	}
+	parts = append(parts, strings.Join(chs, " "))
 	if st.Decode.Proto != framecalc.ProtoOff {
 		parts = append(parts, strings.ToUpper(protoName(st.Decode.Proto)))
 	}

@@ -279,7 +279,7 @@ func (c *Controller) specDelta() {
 		return
 	}
 	c.amu.Lock()
-	f, db, _, ok := specMarker(&s.ui, &c.ana)
+	f, _, _, ok := specMarker(&s.ui, &c.ana)
 	c.amu.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -291,7 +291,7 @@ func (c *Controller) specDelta() {
 	if !ok {
 		return
 	}
-	c.ui.specRef, c.ui.specRefDB, c.ui.specRefSet = f, db, true
+	c.ui.specRef, c.ui.specRefSet = f, true
 	c.toastLocked("Delta reference at "+si(f, "Hz")+" ("+c.viewActHow(s)+": off)", 1500*time.Millisecond)
 }
 
@@ -434,11 +434,19 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	f, db, row, mk := specMarker(u, a)
 	peaks := a.peaks // a frame's list: replaced whole by the next, never changed in place
 	sp, thd, floor := a.spec, a.thd, a.floorDBV
+	refDB := math.NaN() // the reference's level now, as the marker's
+	if ok && u.specRefSet && u.specRef <= sp.SpanHz*(1+1e-9) {
+		_, refDB = specLevel(a, u.specRef)
+	}
 	c.amu.Unlock()
 	p.Heat = s.viewMode == viewSpectrogram
 	if !ok {
 		p.Caption = fmt.Sprintf("CH%d · waiting for a sampled frame", s.fftSrc+1)
 		p.Empty = "No spectrum: the frame on screen has no samples (roll or envelope)"
+		if !s.chDisp[s.chOf(s.fftSrc)] {
+			p.Caption = fmt.Sprintf("CH%d · off", s.fftSrc+1)
+			p.Empty = fmt.Sprintf("CH%d is off: turn it on or choose another source", s.fftSrc+1)
+		}
 	} else {
 		p.Caption = specCaption(s, sp, floor)
 	}
@@ -482,7 +490,7 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 		if row >= 0 {
 			harm = harmName(peaks[row], sp.RBWHz)
 		}
-		specMarkText(u, p, f, db, harm)
+		specMarkText(u, p, f, db, refDB, harm)
 	}
 	p.Tool = toolLine(s, adjustSegs(s)...)
 	// the range at the right end, the knob that sets it among the knobs
@@ -492,9 +500,9 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 
 // specMarkText writes the marker at f (db; harm its harmonic's name, "" none)
 // on the plot and in the pane's marker line, against the reference where one
-// is set.
+// is set: refDB is what stands there now, NaN beyond the span.
 // TRLC-LINKS: REQ-DSO-216
-func specMarkText(u *uiState, p *wsview.SpecPane, f, db float64, harm string) {
+func specMarkText(u *uiState, p *wsview.SpecPane, f, db, refDB float64, harm string) {
 	// the table names the peak: the line reads the marker
 	m := join(qty(f, "Hz", 3), "  ", levelText(db, "dBV"))
 	p.MarkText = qty(f, "Hz", 3)
@@ -503,7 +511,10 @@ func specMarkText(u *uiState, p *wsview.SpecPane, f, db float64, harm string) {
 	}
 	if u.specRefSet {
 		p.HasRef, p.RefHz = true, u.specRef
-		df, dl := sgnQty(f-u.specRef, "Hz", 3), levelText(db-u.specRefDB, "dB")
+		df, dl := sgnQty(f-u.specRef, "Hz", 3), "—"
+		if !math.IsNaN(refDB) {
+			dl = levelText(db-refDB, "dB")
+		}
 		m = join("Δ ", df, "  ", dl)
 	}
 	p.Marker = m
@@ -633,37 +644,59 @@ func bodeSweep(s *sv, p *wsview.SpecPane, pts []engine.BodePoint) {
 			Level: levelText(q.GainDB, "dB"), Rel: phaseText(q.PhaseDeg), Sel: i0+r == mi,
 		})
 	}
-	pk, f3 := 0, -1
-	for i := range pts {
-		if pts[i].GainDB > pts[pk].GainDB {
-			pk = i
-		}
-	}
-	for i := 1; i < len(pts); i++ {
-		if pts[i].GainDB < pts[0].GainDB-3 {
-			f3 = i
-			break
-		}
-	}
+	pk, lower, upper := bodeBand(pts)
 	p.Readout = append(p.Readout,
 		wsview.Span{Text: fmt.Sprintf("start %.1fdB", uimodel.ZeroAt(pts[0].GainDB, 1)), Col: wsview.Text},
 		wsview.Span{Text: fmt.Sprintf("peak %.1fdB %s", uimodel.ZeroAt(pts[pk].GainDB, 1), si(pts[pk].FreqHz, "Hz")), Col: wsview.Text})
-	if f3 >= 0 {
-		p.Readout = append(p.Readout, wsview.Span{Text: "-3dB near " + si(pts[f3].FreqHz, "Hz"), Col: wsview.Text})
-	} else {
-		p.Readout = append(p.Readout, wsview.Span{Text: "-3dB ---", Col: wsview.Text})
+	edges := "-3dB ---"
+	switch {
+	case lower >= 0 && upper >= 0:
+		edges = "-3dB low " + si(pts[lower].FreqHz, "Hz") + " high " + si(pts[upper].FreqHz, "Hz")
+	case lower >= 0:
+		edges = "-3dB low " + si(pts[lower].FreqHz, "Hz")
+	case upper >= 0:
+		edges = "-3dB high " + si(pts[upper].FreqHz, "Hz")
 	}
+	p.Readout = append(p.Readout, wsview.Span{Text: edges, Col: wsview.Text})
 	m := pts[mi]
 	line := qty(m.FreqHz, "Hz", 3) + "  " + levelText(m.GainDB, "dB") + "  " + phaseText(m.PhaseDeg)
 	if p.BodeRef >= 0 {
 		r := pts[p.BodeRef]
-		d := sgnQty(m.FreqHz-r.FreqHz, "Hz", 3) + "  " + levelText(m.GainDB-r.GainDB, "dB") + "  " + phaseText(m.PhaseDeg-r.PhaseDeg)
+		d := sgnQty(m.FreqHz-r.FreqHz, "Hz", 3) + "  " + levelText(m.GainDB-r.GainDB, "dB") + "  " + phaseText(wrapDeg(m.PhaseDeg-r.PhaseDeg))
 		line = "Δ " + d
 	}
 	p.Marker = line
 	p.HasMark, p.MarkHz = true, m.FreqHz
 	p.MarkText = qty(m.FreqHz, "Hz", 3)
 }
+
+// bodeBand is the peak of a sweep and the first points beside it, below and
+// above in frequency, that lie more than 3 dB under it; -1 for a side the sweep
+// does not reach. The points stand in the order of frequency.
+// TRLC-LINKS: REQ-DSO-216
+func bodeBand(pts []engine.BodePoint) (peak, lower, upper int) {
+	for i := range pts {
+		if pts[i].GainDB > pts[peak].GainDB {
+			peak = i
+		}
+	}
+	lower, upper = peak, peak
+	under := func(i int) bool { return pts[i].GainDB < pts[peak].GainDB-3 }
+	for lower >= 0 && !under(lower) {
+		lower--
+	}
+	for upper < len(pts) && !under(upper) {
+		upper++
+	}
+	if upper == len(pts) {
+		upper = -1
+	}
+	return peak, lower, upper
+}
+
+// wrapDeg is a difference of two phases the short way round: -180 to 180.
+// TRLC-LINKS: REQ-DSO-216
+func wrapDeg(d float64) float64 { return math.Remainder(d, 360) }
 
 // nextSpecView is SPECTRUM again: FFT, spectrogram, Bode, SOUND, FFT.
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-273

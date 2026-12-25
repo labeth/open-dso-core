@@ -28,12 +28,13 @@ let frozen = false;
 const probeOf = (ch) => (st && st["probe" + (ch > 1 ? ch : 1)]) || 1;
 // TRLC-LINKS: REQ-DSO-204
 const trigProbe = () => probeOf(trigChan());
-// Per-detent trigger cal pushed by the server (code = zero − cpv·V, BNC volts).
+// Per-detent trigger cal pushed by the server (code = zero − cpv·V, BNC volts of
+// the input: a level shown on a channel drawn upside down has the other sign).
 // Before the first status: the nominal fit.
 // TRLC-LINKS: REQ-DSO-204
 const trigCodeFor = (tipVolts) => {
   const zero = (st && st.trig_zero) || 31437, cpv = (st && st.trig_cpv) || 911;
-  return Math.round(zero - cpv * tipVolts / trigProbe());
+  return Math.round(zero - cpv * ((st && st["inv" + trigChan()]) ? -tipVolts : tipVolts) / trigProbe());
 };
 const view = { mode: "YT", persist: false, cursors: false, c1: true, c2: true,
                win: { a: 0, b: 1 },     // visible column range as fractions of 0..cols-1

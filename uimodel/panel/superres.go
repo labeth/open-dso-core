@@ -32,8 +32,7 @@ func (c *Controller) srArm() error {
 	fpga := c.srStopMode >= srStopFPGA
 	c.mu.Unlock()
 	if fpga { // Stop on an FPGA mode: the FPGA stacks, not the software stack with its depth limit
-		c.srFPGARun()
-		return nil
+		return c.srFPGARun()
 	}
 	// the seed takes seconds off the panel goroutine: say so, not the last
 	// session's "cancelled"
@@ -76,8 +75,11 @@ func (c *Controller) srKick() bool {
 		c.mu.Unlock()
 		return ok
 	}
-	if start {
-		c.job(c.srSeeder)
+	if start && !c.job(c.srSeeder) {
+		c.mu.Lock()
+		c.srSeeding, c.srSeederOn = false, false
+		c.mu.Unlock()
+		return false
 	}
 	return true
 }
@@ -267,7 +269,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	// wave, CHEAT for speed: stack ONE period (small grid, every cycle is a hit
 	// → converges fast) and let the renderer TILE the stacked period back
 	// across the span.
-	rec := srRecord{sig: c1, screen: winCols, edge: edgeX, pos: c.trigPos(), lo: mlo, hi: mhi, k: k, bins: srSoftBinsMax}
+	rec := srRecord{sig: c1, screen: winCols, edge: edgeX, pos: finiteOr(c.eng.Snapshot().TrigPosFrac), lo: mlo, hi: mhi, k: k, bins: srSoftBinsMax}
 	if align == 1 {
 		rec.sig = c2
 	}
@@ -326,7 +328,12 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	if resume {
 		c.eng.SetRunning(true)
 	}
-	c.job(func() { c.srLoop(stop, st, span, seedTdiv, lanes) }) // pass the Stack in — the loop is its sole owner, no shared read
+	if !c.job(func() { c.srLoop(stop, st, span, seedTdiv, lanes) }) { // pass the Stack in — the loop is its sole owner, no shared read
+		c.mu.Lock()
+		c.srActive, c.srStop = false, nil
+		c.mu.Unlock()
+		return fail("the scope has stopped")
+	}
 	return true
 }
 

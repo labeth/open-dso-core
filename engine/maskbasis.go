@@ -33,6 +33,7 @@ func (b MaskBasis) Equal(o MaskBasis) bool { return reflect.DeepEqual(b, o) }
 // TRLC-LINKS: REQ-DSO-014
 func maskBasisOf(s instrument.State, ch int) MaskBasis {
 	b := MaskBasis{}
+	s = s.Unmirrored()
 	if ch >= 0 && ch < len(s.Channels) {
 		b.Coupling = s.Channels[ch].Coupling
 	}

@@ -384,8 +384,8 @@ func viewMargins(hud HUD) (l, r, t, b int, ok bool) {
 		return shMarMin, shMarMin, 2, 2, true
 	case 2: // the spectrum: its dB numbers left, its frequencies under it
 		return UIWidth("10 dB", fAxis) + 8, shMarMin, 9, shRulerH, true
-	case 4: // the waterfall: new and old left, its frequencies under it
-		return UIWidth("new", fAxis) + 8, shMarMin, 3, shRulerH, true
+	case 4: // the waterfall: its levels' colours and its age left, its frequencies under it
+		return max(UIWidth("−100", fAxis)+sgKeyW+3, UIWidth("99 min", fAxis)) + 8, shMarMin, 3, shRulerH, true
 	case 5: // sound: its plot's texts are inside it
 		return shMarMin, shMarMin, 2, 2, true
 	}

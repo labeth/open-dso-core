@@ -13,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/measure"
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // SPECTRUM: the peak table finds the square wave's odd harmonics with THD,
@@ -457,5 +458,109 @@ func TestFFTWindowRow(t *testing.T) {
 	c.ApplySettingsView(v)
 	if got := rowText(c, "view.fft_window"); got != "Hann" {
 		t.Errorf("window 99 restored as %s", got)
+	}
+}
+
+// The delta reference is a place on the spectrum: its level is the one there
+// now, so a generator turned down moves both ends of the difference.
+// TRLC-LINKS: REQ-DSO-216
+func TestDeltaReadsTheReferenceNow(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f3")
+	r.show(toneFrame(""))
+	tapKey(c, KeyF3)
+	pickKey(t, c, "Delta")
+	same := func(when string) {
+		t.Helper()
+		if v := c.View().Spec; !v.HasRef || !strings.HasSuffix(v.Marker, "  0.00 dB") {
+			t.Errorf("%s: the marker on its reference reads %q", when, v.Marker)
+		}
+	}
+	same("as set")
+	low := toneFrame("")
+	for i, v := range low.Traces[0].Codes8 {
+		low.Traces[0].Codes8[i] = uint8(128 + (int(v)-128)/4)
+	}
+	r.show(low)
+	same("a quarter of the signal")
+	c.mu.Lock()
+	c.ui.specRef = 1e12
+	c.mu.Unlock()
+	if v := c.View().Spec; !strings.HasSuffix(v.Marker, "  —") {
+		t.Errorf("a reference above the span: %q", v.Marker)
+	}
+}
+
+// With the source channel off the pane says so, not that the record is wrong.
+// TRLC-LINKS: REQ-DSO-216
+func TestSpectrumOfAChannelOff(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f3")
+	f := toneFrame("")
+	f.Flags |= sample.Envelope
+	r.show(f)
+	s := c.snap()
+	if v := c.specPane(s); !strings.Contains(v.Empty, "roll or envelope") {
+		t.Fatalf("an envelope: %q", v.Empty)
+	}
+	s.chDisp[s.fftSrc] = false
+	if v := c.specPane(s); v.Empty != "CH1 is off: turn it on or choose another source" {
+		t.Errorf("CH1 off: %q", v.Empty)
+	}
+}
+
+// The Bode pane names the points 3 dB under the peak on each side it has one,
+// and the phase between two points the short way round.
+// TRLC-LINKS: REQ-DSO-216
+func TestBodeBandAndPhase(t *testing.T) {
+	sweep := func(gains ...float64) (pts []engine.BodePoint) {
+		for i, g := range gains {
+			pts = append(pts, engine.BodePoint{FreqHz: math.Pow(10, float64(i+1)), GainDB: g})
+		}
+		return pts
+	}
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f3", "f3", "f3")
+	for name, x := range map[string]struct {
+		pts  []engine.BodePoint
+		want string
+	}{
+		"low-pass":  {sweep(0, -1, -10, -20), "-3dB high 1 kHz"},
+		"high-pass": {sweep(-20, -10, -1, 0), "-3dB low 100 Hz"},
+		"band-pass": {sweep(-20, -1, 0, -10), "-3dB low 10 Hz high 10 kHz"},
+		"flat":      {sweep(0, -1, 0, -2), "-3dB ---"},
+	} {
+		r.eng.pts = x.pts
+		v := c.View().Spec
+		if got := v.Readout[len(v.Readout)-1].Text; strings.ReplaceAll(got, " ", "") != strings.ReplaceAll(x.want, " ", "") {
+			t.Errorf("%s: %q, want %q", name, got, x.want)
+		}
+	}
+	r.eng.pts = []engine.BodePoint{{FreqHz: 100, PhaseDeg: 179}, {FreqHz: 200, PhaseDeg: -179}}
+	c.mu.Lock()
+	c.ui.bodeRef, c.ui.bodeIdx = 0, 1
+	c.mu.Unlock()
+	if v := c.View().Spec; !strings.HasSuffix(v.Marker, " 2°") {
+		t.Errorf("from 179° to -179°: %q", v.Marker)
+	}
+}
+
+// What the scope writes can be typed back: its minus sign, and the micro sign
+// in either of its letters.
+// TRLC-LINKS: REQ-DSO-212
+func TestTypedAsTheScopeWrites(t *testing.T) {
+	for _, x := range []struct {
+		text, unit string
+		want       float64
+	}{{"−20 mV", "V", -.02}, {"5 μs", "s", 5e-6}, {"5 µs", "s", 5e-6}, {"−0x10", "", -16}} {
+		if v, err := parseNumber(x.text, x.unit); err != nil || math.Abs(v-x.want) > 1e-12 {
+			t.Errorf("%q: %g, %v", x.text, v, err)
+		}
+	}
+	if _, err := parseNumber("−57,600", "V"); err == nil {
+		t.Error("a comma that reads two ways is taken after the scope's minus")
 	}
 }

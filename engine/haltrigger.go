@@ -276,6 +276,8 @@ func (c *HALCycle) busStage(s instrument.State, base hal.TrigStage) (hal.TrigSta
 // it with the reason, which the commit reports.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-013, REQ-DSO-014
 func (c *HALCycle) programTrigger(s instrument.State) error {
+	shown := s.Mirrored
+	s = s.Unmirrored() // from here on in the record's volts
 	spec := s.TriggerSpec()
 	edge := s.Trigger.Configs[instrument.TrigEdge]
 	var fallback hal.TrigStage
@@ -325,7 +327,7 @@ func (c *HALCycle) programTrigger(s instrument.State) error {
 		if zones {
 			zs = s.HALZones()
 		}
-		if why = c.programWanted(spec, want, zs, what, be); why == "" {
+		if why = c.programWanted(spec, want, zs, what, be, shown); why == "" {
 			return nil
 		}
 	}
@@ -349,9 +351,9 @@ func (c *HALCycle) programTrigger(s instrument.State) error {
 }
 
 // programWanted programs want (with zones zs) in place of spec's stages
-// and records its backends; it says why it does not run ("" when it does).
+// and records its backends, a pulse's level as the screen shows it; it says why it does not run ("" when it does).
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-013, REQ-DSO-014
-func (c *HALCycle) programWanted(spec hal.TriggerSpec, want hal.TrigStage, zs []hal.Zone, what string, be instrument.Backends) string {
+func (c *HALCycle) programWanted(spec hal.TriggerSpec, want hal.TrigStage, zs []hal.Zone, what string, be instrument.Backends, shown instrument.Mirror) string {
 	ws := spec
 	ws.Stages = []hal.TrigStage{want}
 	if zs != nil {
@@ -366,7 +368,7 @@ func (c *HALCycle) programWanted(spec hal.TriggerSpec, want hal.TrigStage, zs []
 	}
 	setBackend(&be, what, "hardware")
 	if what == "trigger" && want.Node == hal.NodePulse {
-		be.PlacedV, be.Placed = want.Levels.High, true
+		be.PlacedV, be.Placed = shown.Shown(want.Source.Index, want.Levels.High), true
 	}
 	if zs != nil {
 		be.Zone = "hardware"

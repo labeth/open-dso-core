@@ -54,7 +54,7 @@ for (const inv of [0, 1]) {
   c.st.inv1 = inv;
   const what = inv ? "inverted" : "upright";
   for (const volts of [0, 0.5, -1.2]) {
-    const code = 128 + (volts + 0.8) / 0.04, y = c.yFor(inv ? 255 - code : code, 1); // where drawTrace puts a sample of these volts
+    const code = 128 + ((inv ? -volts : volts) + 0.8) / 0.04, y = c.yFor(inv ? 255 - code : code, 1); // where drawTrace puts a sample shown at these volts
     near(c.levelY(volts), y, what + ": the level's line is on the trace");
     near(c.levelAt(y / 1000), volts, what + ": the level under the pointer");
   }

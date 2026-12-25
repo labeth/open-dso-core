@@ -312,7 +312,7 @@ type cmpSetup struct {
 	trigLevel instrument.TrigLevelSaved
 	trigSrc   int
 	rising    bool
-	trigType  int // a hardware type (edge, pulse, slope, video); a serial trigger is kept as an edge
+	trigType  int // instrument.TrigType; a serial trigger is kept as an edge
 }
 
 // takeSetup reads the setup in use.
@@ -321,7 +321,7 @@ func (c *Controller) takeSetup() cmpSetup {
 	st := c.eng.Snapshot()
 	s := cmpSetup{
 		has: true, tdiv: st.TdivSet(), posFrac: st.TrigPosFrac, trigLevel: c.lv.SaveTrigLevelIn(st),
-		trigSrc: c.chOf(st.TrigSource), rising: st.TrigRising, trigType: st.TrigType & 3,
+		trigSrc: c.chOf(st.TrigSource), rising: st.TrigRising, trigType: st.TrigType,
 	}
 	if st.SerialMode != 0 {
 		s.trigType = 0
@@ -344,12 +344,10 @@ func (c *Controller) applySetup(s cmpSetup) {
 	c.norm, c.running = false, true
 	c.mu.Unlock()
 	if st := c.eng.Snapshot(); st.SerialMode != 0 || st.TrigType != s.trigType {
-		c.setTrigTypeIndex(st, s.trigType)
+		c.setTrigTypeIndex(st, halTypeBase+s.trigType)
 	}
 	c.setTdivNearest(s.tdiv)
-	if s.posFrac > 0 {
-		_ = c.setTrigPos(s.posFrac)
-	}
+	_ = c.setTrigPos(finiteOr(s.posFrac))
 	if c.fe != nil {
 		for ch := range c.nch {
 			c.setVdivV(ch, s.vert[ch].vdiv)

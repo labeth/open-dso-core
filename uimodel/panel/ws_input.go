@@ -338,17 +338,7 @@ func (c *Controller) trigPosTurn(n int) {
 		return
 	}
 	c.mu.Unlock()
-	c.eng.SetTrigPosFrac(clampF(c.trigPos()+float64(n)*0.01, 0.02, 1))
-}
-
-// trigPos is the engine's trigger position (0.5 when unset).
-// TRLC-LINKS: REQ-DSO-213
-func (c *Controller) trigPos() float64 {
-	f := c.eng.Snapshot().TrigPosFrac
-	if f <= 0 {
-		f = 0.5
-	}
-	return f
+	c.eng.SetTrigPosFrac(clampF(c.eng.Snapshot().TrigPosFrac+float64(n)*0.01, 0, 1))
 }
 
 // adjustPush is the Adjust push (the byte picker: trigger on the

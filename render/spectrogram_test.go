@@ -268,7 +268,7 @@ func TestSpectrumColumnsShowNarrowTones(t *testing.T) {
 	lum := func(c Color) int {
 		return int((pack565(c)>>11)&0x1f)*2 + int((pack565(c)>>5)&0x3f) + int(pack565(c)&0x1f)
 	}
-	white := lum(heat(1))
+	white := lum(heat(1)) // the largest is at 0 dB, a ten: the top of the scale
 	for _, k := range tones {
 		x := 0
 		for x+1 < sgCols && (x+1)*half/sgCols <= k { // the pixel whose bins hold k
@@ -322,10 +322,11 @@ func TestSpectrogramStartsAnewWithTheSpan(t *testing.T) {
 	if sg.rows != per {
 		t.Errorf("another span: %d rows, want the capture's %d alone", sg.rows, per)
 	}
+	blank := NewSpectrogram().img[0]
 	for r := per; r < sgRows; r++ {
 		k := sg.imgRow(r) * sgCols
 		for _, px := range sg.img[k : k+sgCols] {
-			if px != NewSpectrogram().img[0] {
+			if px != blank {
 				t.Fatalf("row %d still shows the old span", r)
 			}
 		}

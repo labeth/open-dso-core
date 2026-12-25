@@ -158,8 +158,7 @@ type uiState struct {
 	eyeThSet     bool
 	specF        float64 // SPECTRUM: the marker (Hz); unset follows the largest peak
 	specFSet     bool
-	specRef      float64 // the delta reference (Hz) and its level
-	specRefDB    float64
+	specRef      float64 // the delta reference (Hz)
 	specRefSet   bool
 	bodeIdx      int // Bode: the marked point; -1 follows the sweep
 	bodeRef      int // the delta reference point; -1 none
@@ -346,7 +345,7 @@ func (c *Controller) snapInto(s *sv) {
 	s.decCPOL, s.decCPHA, s.decLSB, s.decFormat = c.decCPOL, c.decCPHA, c.decLSB, c.decFormat
 	s.decParity, s.decInv, s.decBits = c.decParity, c.decInv, c.decBits
 	s.decLayer, s.decLayerAddr, s.decLayerDir = c.decLayer, c.decLayerAddr, c.decLayerDir
-	s.decDelayNs, s.decDelayAuto, s.decFine, s.spiEye = c.decDelayNs, c.decDelayAuto, c.decFine, c.spiEye
+	s.decDelayNs, s.decDelayAuto, s.decFine, s.spiEye = c.decDelayNs, c.decDelayAuto, c.decFine, c.spiEyeLocked()
 	s.decAuto = c.auto.filled
 	s.decMode, s.decTrig, s.decValue, s.streamList = c.decMode, c.decTrig, c.decValue, c.streamList
 	s.hasStream = c.stream != nil
@@ -354,12 +353,13 @@ func (c *Controller) snapInto(s *sv) {
 	s.records = math.Float64frombits(c.curRecords.Load())
 	if c.curPend != nil { // anchor fractions to the signal on the scales now
 		for k := range 2 {
-			c.curT[k], c.curV[k] = cursorTimeAt(s, c.curPend[0][k]), cursorVoltAt(s, c.curPend[1][k], c.curVCh)
+			c.curT[k], c.curV[k] = cursorTimeAt(s, c.curPend[0][k]), s.shown(c.curVCh, cursorVoltAt(s, c.curPend[1][k], c.curVCh))
 		}
 		c.curPend = nil
 	}
 	s.curOn, s.curType, s.curSel, s.curT, s.curV, s.curVCh = c.curOn, c.curType, c.curSel, c.curT, c.curV, c.curVCh
 	for k := range 2 {
+		s.curV[k] = s.shown(s.curVCh, s.curV[k])
 		s.curX[k], s.curY[k] = cursorXOf(s, s.curT[k]), cursorYOf(s, s.curV[k], s.curVCh)
 	}
 	for i, r := range c.refs {

@@ -172,7 +172,7 @@ func TestTheSpectrumSaysAPeakOnce(t *testing.T) {
 	if once != 1 || !chan1 || !top || tag.Empty() {
 		t.Fatalf("1.00 MHz %d times, the table's channel %v, the axis to 10 dB %v, the marker's name at %v", once, chan1, top, tag)
 	}
-	c2, highest := lookPix(t, look, "c2"), 480 // CH2's peak is at 0 dB: its tip is a line under the top
+	c2, highest := lookPix(t, look, "c2"), 480 // CH2 has 25/70 of the source's volts: its peak is 8.9 dB under 0, not on it
 	for y := 130; y < 400; y++ {
 		for x := 40; x < 760; x++ {
 			if on565Pixel(sf, x, y) == c2 {
@@ -180,8 +180,8 @@ func TestTheSpectrumSaysAPeakOnce(t *testing.T) {
 			}
 		}
 	}
-	if highest < 130 || highest > 160 {
-		t.Errorf("the highest peak's tip is at row %d", highest)
+	if highest < 174 || highest > 182 {
+		t.Errorf("CH2's highest peak's tip is at row %d", highest)
 	}
 }
 

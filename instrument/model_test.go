@@ -48,6 +48,7 @@ func TestEqualSeesEveryField(t *testing.T) {
 					}
 				}
 			},
+			reflect.Array:   func() { f.Index(0).SetBool(true) },
 			reflect.Bool:    func() { f.SetBool(!f.Bool()) },
 			reflect.Float64: func() { f.SetFloat(f.Float() + 1) },
 			reflect.Int:     func() { f.SetInt(f.Int() + 1) },

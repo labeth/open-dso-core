@@ -692,12 +692,18 @@ func (h *HD) otherKey(key string) {
 		h.runKey()
 	case KeySingle:
 		if !h.sweeping() {
-			c.single1()
+			if err := c.single1(); err != nil {
+				h.refuse("No single capture", err.Error())
+				return
+			}
 			h.say(HDChange, "Single", "Waits for one trigger")
 		}
 	case KeyForce:
 		if !h.sweeping() {
-			_ = c.force() // cannot fail
+			if err := c.force(); err != nil {
+				h.refuse("Trigger not forced", err.Error())
+				return
+			}
 			h.say(HDChange, "Trigger forced", "")
 		}
 	case KeyAuto:

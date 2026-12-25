@@ -178,7 +178,7 @@ type Controller struct {
 	decDelayNs   float64
 	decDelayAuto bool
 	decFine      bool
-	spiEye       decode.SPIEye // the last full-rate SPI record's eye (PeriodS 0: none)
+	spiEye       decode.SPIEye // the last full-rate SPI record's eye (PeriodS 0: none); read through spiEyeLocked
 	// the bursts' ends and starts weighed on the records since the SPI bus
 	// or its clock rate changed (spiEyeKey): the middle after the edge or
 	// before it
@@ -271,6 +271,7 @@ type Controller struct {
 	stack          *stackState            // a master being stacked
 	maskAutoTest   bool                   // the COMPARE MASK row or a master: test once built
 	maskAutoMode   int                    // and in which mode: count, or stop on fail (0: count)
+	maskBack       int                    // the mask test a master switched off, back on when its build makes no mask
 	detectSync     bool                   // tests: run the bus detection inline
 	searchMu       sync.Mutex             // one bus search at a time (findBus steps the timebase)
 	searchDrop     atomic.Bool            // the bus search under way is to end (dropSearch)
@@ -321,6 +322,7 @@ type Controller struct {
 	// each sweep is numbered; when one ends, the rows it changed are kept for
 	// the remote that started it (Status.AutosetDone, AutosetChanged)
 	autosetRun     uint64
+	autoDry        bool // the last AUTO ended because no captures came
 	autosetFrom    changeMark
 	autosetDone    uint64
 	autosetChanged []string
@@ -529,6 +531,10 @@ type Inverter interface {
 	SetInverted(ch int, on bool)
 }
 
+// turner is an Inverter that turns a channel over by hand: its trigger goes
+// with the trace. SetInverted alone brings a setup's invert back.
+type turner interface{ TurnOver(ch int, on bool) }
+
 // PairInverter is a two-channel display invert: C1 and C2's states as a
 // pair.
 type PairInverter interface {
@@ -545,6 +551,18 @@ type inverter2 struct{ i PairInverter }
 
 // TRLC-LINKS: REQ-DSO-212
 func (v inverter2) IsInverted(ch int) bool { return ch >= 0 && ch < 2 && v.i.Inverted()[ch] }
+
+// TRLC-LINKS: REQ-DSO-212
+func (v inverter2) TurnOver(ch int, on bool) {
+	t, ok := v.i.(turner)
+	switch {
+	case ch < 0 || ch > 1:
+	case ok:
+		t.TurnOver(ch, on)
+	default:
+		v.i.SetInverted(ch, on)
+	}
+}
 
 // TRLC-LINKS: REQ-DSO-212
 func (v inverter2) SetInverted(ch int, on bool) {

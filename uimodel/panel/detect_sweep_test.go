@@ -152,6 +152,13 @@ var sweepPlain = map[string]string{
 	"dali": "manchester", "em4305": "manchester", "irrc5": "manchester", "irrc6": "manchester", "qi": "manchester", "spdif": "manchester", "usbpd": "manchester",
 }
 
+// sweepPlaces is how many places of a bus's message the full sweep looks from,
+// and sweepTable its recorded counts.
+const (
+	sweepPlaces = 200
+	sweepTable  = "testdata/detect_sweep.txt"
+)
+
 // sweepCount is what the looks at one bus named.
 type sweepCount struct {
 	looks, named, none, weak, held, plain, wrong int
@@ -163,20 +170,33 @@ type sweepCount struct {
 // a one-line bus with an idle line, a sine, a triangle and noise beside it. A
 // look may name nothing (too short, too coarse) and the search goes on; the
 // name of another bus that the search takes (stands) is a fault. DETECT_SWEEP
-// is the places looked from, 200 for the full sweep.
+// is the places looked from. sweepPlaces is the full sweep, whose counts are
+// held against the recorded ones (sweepTable): no bus is named less often than
+// it was, none held or taken for a plainer one more often. DETECT_RECORD writes
+// them anew. DETECT_ONLY looks at the buses it names, and DETECT_SHARD k/n at
+// every nth from the kth.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func TestDetectionSweep(t *testing.T) {
 	places := 4
 	if s := os.Getenv("DETECT_SWEEP"); s != "" {
 		places, _ = strconv.Atoi(s)
 	}
-	only := os.Getenv("DETECT_ONLY")
+	only, shard := os.Getenv("DETECT_ONLY"), os.Getenv("DETECT_SHARD")
+	at, of := 0, 1
+	if shard != "" {
+		if _, err := fmt.Sscanf(shard, "%d/%d", &at, &of); err != nil || at < 0 || at >= of {
+			t.Fatalf("DETECT_SHARD is %q, not such as 0/6", shard)
+		}
+	}
 	type key struct{ proto, scope string }
 	counts := map[key]*sweepCount{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	gate := make(chan struct{}, runtime.GOMAXPROCS(0))
-	for _, p := range synth.Protocols() {
+	for i, p := range synth.Protocols() {
+		if i%of != at {
+			continue
+		}
 		if only != "" && !slices.Contains(strings.Split(only, ","), p.Proto) {
 			continue
 		}
@@ -184,10 +204,7 @@ func TestDetectionSweep(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var waves []*edgeWave
-		for _, l := range bus.Lines {
-			waves = append(waves, newEdgeWave(l.Wave(bus.Period)))
-		}
+		waves := busWaves(bus)
 		for _, sc := range sweepScopes {
 			n := &sweepCount{names: map[string]int{}}
 			counts[key{p.Proto, sc.name}] = n
@@ -197,12 +214,7 @@ func TestDetectionSweep(t *testing.T) {
 					gate <- struct{}{}
 					go func() {
 						defer func() { <-gate; wg.Done() }()
-						beside := ""
-						if len(waves) == 1 {
-							beside = sweepBeside[place%len(sweepBeside)]
-						}
-						r := rand.New(rand.NewPCG(uint64(place), math.Float64bits(div)+uint64(len(p.Proto)*sc.samples)))
-						l := busLook(sc, div, waves, beside, r)
+						l, beside := sweepLookOn(waves, p.Proto, sc, div, place)
 						name, ok := l.res.Proto, l.found
 						mu.Lock()
 						defer mu.Unlock()
@@ -228,6 +240,18 @@ func TestDetectionSweep(t *testing.T) {
 		}
 	}
 	wg.Wait()
+	record := os.Getenv("DETECT_RECORD") != ""
+	recorded, err := os.ReadFile(sweepTable)
+	if err != nil && !record {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(recorded)) {
+		if proto, _, _ := strings.Cut(line, " "); proto != "#" && !record && !slices.ContainsFunc(synth.Protocols(), func(p synth.Protocol) bool { return p.Proto == proto }) {
+			t.Errorf("%s has a row of %s, which is no bus of the catalog", sweepTable, proto)
+		}
+	}
+	var table strings.Builder
+	table.WriteString("# bus scope named held plain, of the looks from 200 places (TestDetectionSweep)\n")
 	for _, p := range synth.Protocols() {
 		for _, sc := range sweepScopes {
 			n := counts[key{p.Proto, sc.name}]
@@ -242,8 +266,50 @@ func TestDetectionSweep(t *testing.T) {
 			if n.wrong > 0 {
 				t.Errorf("%s on the %s: %d of %d looks name another bus", p.Proto, sc.name, n.wrong, n.looks)
 			}
+			row := fmt.Sprintf("%-10s %-3s", p.Proto, sc.name)
+			now := [3]int{n.named, n.held, n.plain}
+			fmt.Fprintf(&table, "%s %5d %4d %4d\n", row, now[0], now[1], now[2])
+			if places != sweepPlaces || record {
+				continue
+			}
+			var was [3]int
+			_, line, ok := strings.Cut(string(recorded), "\n"+row+" ")
+			if _, err := fmt.Sscan(line, &was[0], &was[1], &was[2]); !ok || err != nil {
+				t.Errorf("%s on the %s is not in %s", p.Proto, sc.name, sweepTable)
+			} else if now[0] < was[0] || now[1] > was[1] || now[2] > was[2] {
+				t.Errorf("%s on the %s: named, held and plain %v, recorded %v", p.Proto, sc.name, now, was)
+			}
 		}
 	}
+	if record {
+		if places != sweepPlaces || only != "" || shard != "" {
+			t.Fatalf("the table is of every bus from %d places", sweepPlaces)
+		}
+		if err := os.WriteFile(sweepTable, []byte(table.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// busWaves are a bus's lines.
+// TRLC-LINKS: REQ-DSO-214
+func busWaves(bus synth.Bus) (waves []*edgeWave) {
+	for _, l := range bus.Lines {
+		waves = append(waves, newEdgeWave(l.Wave(bus.Period)))
+	}
+	return waves
+}
+
+// sweepLookOn is the sweep's look at the waves of bus proto from one of its
+// places, and what the channel beside a one-line bus holds.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func sweepLookOn(waves []*edgeWave, proto string, sc sweepScope, div float64, place int) (look, string) {
+	beside := ""
+	if len(waves) == 1 {
+		beside = sweepBeside[place%len(sweepBeside)]
+	}
+	r := rand.New(rand.NewPCG(uint64(place), math.Float64bits(div)+uint64(len(proto)*sc.samples)))
+	return busLook(sc, div, waves, beside, r), beside
 }
 
 // busLook is a search's look at waves on scope sc at div, from a random

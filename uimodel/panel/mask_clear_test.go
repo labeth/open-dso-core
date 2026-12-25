@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/instrument"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -285,31 +286,95 @@ func TestDefaultSetupResetsTheQualifiers(t *testing.T) {
 	}
 }
 
-// A mask build that gets no locked frame (the trigger off the signal) gives
-// up within seconds and its row says why, on the sheet and the phone too, not
-// "building" for minutes (2.5 at 128 frames) and then "none".
+// A mask build ends, and its row says why, on the captures it sees and not on
+// a clock: captures that keep coming with none locked, none coming, the scope
+// stopped. A trigger every eight seconds builds its mask.
 // TRLC-LINKS: REQ-DSO-139
-func TestMaskBuildSaysWhyItFailed(t *testing.T) {
-	c, _, _ := newC(t)
-	defer func(w time.Duration) { maskNoLockWait = w }(maskNoLockWait)
-	maskNoLockWait = 300 * time.Millisecond
-	var seq uint64
-	c.SetFrameSource(func(fn func(*sample.Frame)) {
-		seq++
-		f := smallFrame()
-		f.Seq, f.TriggerAt, f.Status.Triggered = seq, -1, false // free-running: no trigger located
-		fn(f)
-	})
-	c.mu.Lock()
-	c.maskBuilding = true
-	gen := c.maskGen
-	c.mu.Unlock()
-	start := time.Now()
-	c.maskBuildRun(gen, 8, 1, 2, 0, .5)
-	got := rowModel(c.snap(), rowByID["cmp.build_mask"]).Text
-	if d := time.Since(start); d > 2*time.Second || got != "build failed - no locked frames: put the trigger level on the signal" {
-		t.Fatalf("after %v the row says %q", d.Round(time.Millisecond), got)
+func TestMaskBuildEndsOnItsCaptures(t *testing.T) {
+	for _, x := range []struct {
+		name   string
+		every  time.Duration // a capture comes so often (0: never)
+		locked bool
+		stopAt uint64 // the scope is stopped after so many captures
+		want   string
+	}{
+		{"free-running", 25 * time.Millisecond, false, 0, "build failed - no locked frames: put the trigger level on the signal"},
+		{"free-running, slowly", 3 * time.Second, false, 0, "build failed - no locked frames: put the trigger level on the signal"},
+		{"no captures", 0, true, 0, "build failed - no captures come"},
+		{"stopped", 100 * time.Millisecond, true, 10, "build failed - the scope was stopped"},
+		{"a trigger every 8 s", 8 * time.Second, true, 0, "ready"},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c, eng, _ := newC(t)
+				eng.SetRunning(true)
+				t0 := time.Now()
+				c.SetFrameSource(func(fn func(*sample.Frame)) {
+					f := smallFrame()
+					f.Seq = 1
+					if x.every > 0 {
+						f.Seq += uint64(time.Since(t0) / x.every)
+					}
+					if x.stopAt > 0 && f.Seq >= x.stopAt {
+						f.Seq = x.stopAt
+						eng.SetRunning(false)
+					}
+					if !x.locked {
+						f.TriggerAt, f.Status.Triggered = -1, false
+					}
+					fn(f)
+				})
+				c.mu.Lock()
+				c.maskBuilding, c.maskAutoTest = true, false
+				gen := c.maskGen
+				c.mu.Unlock()
+				c.maskBuildRun(gen, 32, 1, 2, 0, .5)
+				if got := rowModel(c.snap(), rowByID["cmp.build_mask"]).Text; got != x.want {
+					t.Fatalf("after %v the row says %q, want %q", time.Since(t0), got, x.want)
+				}
+			})
+		})
 	}
+}
+
+// A build that makes no mask leaves nothing behind: a later build does not
+// test by itself, and the mask test a master switched off while it averaged
+// goes on with the mask still there.
+// TRLC-LINKS: REQ-DSO-139, REQ-DSO-218
+func TestAFailedMaskBuildLeavesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, eng, fe := newC(t)
+		eng.SetRunning(true)
+		c.SetFrameSource(func(fn func(*sample.Frame)) { fn(smallFrame()) }) // one capture, no more
+		flags := func(when string) {
+			t.Helper()
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.maskBuilding || c.maskAutoTest || c.maskAutoMode != 0 || c.maskBack != 0 {
+				t.Errorf("%s: building %v, tests by itself %v, mode %d, back to %d", when, c.maskBuilding, c.maskAutoTest, c.maskAutoMode, c.maskBack)
+			}
+		}
+		_ = fe.SetCoupling(0, dsp.CoupleAC)
+		c.mu.Lock()
+		c.maskAutoTest = true
+		c.mu.Unlock()
+		c.maskBuildStart()
+		flags("AC coupling")
+		_ = fe.SetCoupling(0, dsp.CoupleDC)
+
+		installTestMask(c, 0) // its test was at 2 before the master
+		c.mu.Lock()
+		c.stack = &stackState{n: 64, src: 0, prevAvg: 16, prevMask: 2}
+		c.mu.Unlock()
+		c.stackFinish(smallFrame())
+		synctest.Wait()
+		time.Sleep(captureGap + time.Minute)
+		synctest.Wait()
+		flags("no captures after the master")
+		if st := eng.Snapshot(); !st.MaskSet || st.MaskMode != 2 {
+			t.Errorf("the mask from before: set %v, test %d, want its test on again (2)", st.MaskSet, st.MaskMode)
+		}
+	})
 }
 
 // A mask is not built on a clipped trace: the converter's end hides what the

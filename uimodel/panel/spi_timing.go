@@ -159,18 +159,31 @@ func (c *Controller) noteSPIEye(s *sv, f *sample.Frame) {
 	// after the edge or before it (a record shows a few, or none)
 	key := spiEyeKeyOf(s)
 	c.mu.Lock()
+	was := c.spiEyeLocked()
 	if key != c.spiEyeKey {
 		c.spiEyeKey, c.spiEyeVotes = key, decode.SPIEyeVotes{}
 	}
 	c.spiEyeVotes.Add(eye)
 	eye = eye.Resolve(c.spiEyeVotes)
-	moved := math.Abs(eye.DelayS-c.spiEye.DelayS) > 0.25e-9 || c.spiEye.PeriodS <= 0
+	moved := math.Abs(eye.DelayS-was.DelayS) > 0.25e-9 || was.PeriodS <= 0
 	c.spiEye = eye
 	auto := c.decDelayAuto
 	c.mu.Unlock()
 	if auto && moved {
 		c.job(c.syncSerialBus)
 	}
+}
+
+// spiEyeLocked is the eye measured on the bus set now: none while the one kept
+// is of other lines or another clock mode (c.mu held). A clock rate set is no
+// other bus: it only frames the bytes.
+// TRLC-LINKS: REQ-DSO-230
+func (c *Controller) spiEyeLocked() decode.SPIEye {
+	k := c.spiEyeKey
+	if k.set && (k.chA != c.decChA || k.chB != c.decChB || k.cpol != c.decCPOL || k.cpha != c.decCPHA) {
+		return decode.SPIEye{}
+	}
+	return c.spiEye
 }
 
 // spiTimingRows are BUS's SPI timing rows: the clock rate the FPGA frames

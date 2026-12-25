@@ -46,7 +46,7 @@ func (s *State) ChooseTrigType(t TrigType) {
 	}
 }
 
-// CarryTrigger takes the trigger's source, slope and level over from type from
+// CarryTrigger takes the trigger's source, slope, level and holdoff over from type from
 // into the running one (Model.OnTrigType): the signal the user triggers on is
 // the same when another type of trigger is chosen for it, and a level of 0 V
 // from a type never set up would lose it. A type without one of them keeps its
@@ -64,6 +64,7 @@ func CarryTrigger(s *State, from TrigType) {
 	_ = s.Trigger.SetSource(src, n)
 	_ = s.Trigger.SetSlope(slope, n)
 	c, def := s.Trigger.Running(), DefaultTrigConfig(s.Trigger.Type, n)
+	c.HoldoffS = before.Running().HoldoffS
 	if !s.LevelSet && level == 0 || !before.levelKnown(from) || len(c.Stages) == 0 || len(def.Stages) == 0 {
 		return
 	}

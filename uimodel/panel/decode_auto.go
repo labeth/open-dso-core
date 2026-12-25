@@ -93,7 +93,7 @@ func (c *Controller) watchBus(s *sv, f *sample.Frame) {
 	good := decodesBus(res)
 	// says nothing of the bus: an envelope too coarse for it, or lines with no
 	// edges (a probe off, a gap in the traffic)
-	neutral := !good && (f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !res.OK && strings.Contains(res.Error, "not resolved") || idleLines(f) ||
+	neutral := !good && (f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !res.OK && strings.Contains(res.Error, "not resolved") || idleLines(f, decodedLines(s)) ||
 		w.armed && f.Snapshot.TdivS > 0 && w.tdiv > 0 && math.Abs(f.Snapshot.TdivS-w.tdiv) > 1e-3*w.tdiv)
 	now := c.now()
 	c.mu.Lock()
@@ -119,9 +119,24 @@ func (c *Controller) watchBus(s *sv, f *sample.Frame) {
 	}
 }
 
-// idleLines reports a capture with no edges on either channel.
+// decodedLines are the channels the bus decoded is on.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
-func idleLines(f *sample.Frame) bool {
+func decodedLines(s *sv) []int {
+	if framecalc.TwoLine(s.decProto) {
+		return []int{s.decChA, s.decChB}
+	}
+	return []int{s.decChA}
+}
+
+// idleLines reports a capture with no edges on any of the lines.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
+func idleLines(f *sample.Frame, lines []int) bool {
 	valid := framecalc.Valid(f)
-	return decode.ShortestRun(framecalc.Channel(f, 0, valid)) == 0 && decode.ShortestRun(framecalc.Channel(f, 1, valid)) == 0
+	return !slices.ContainsFunc(lines, func(ch int) bool { return decode.ShortestRun(framecalc.Channel(f, ch, valid)) != 0 })
+}
+
+// channelsLooked names the channels a search takes.
+// TRLC-LINKS: REQ-DSO-223
+func (c *Controller) channelsLooked() string {
+	return choose(c.nch > 2, "the channels that are on", "CH1 or CH2")
 }

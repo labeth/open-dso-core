@@ -5,6 +5,7 @@ package render
 import (
 	"math"
 	"sync"
+	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
@@ -34,14 +35,27 @@ const (
 // writer.
 // TRLC-LINKS: REQ-DSO-068
 type Spectrogram struct {
+	// PerCode is volts at the probe tip a code of the frames pushed (0: not
+	// known), Now the clock their rows are timed by (nil: time.Now). The pushing
+	// side alone reads and sets them.
+	PerCode float64
+	Now     func() time.Time
+
 	img     []Color    // sgRows rows of sgCols, a ring (imgRow)
-	mu565   sync.Mutex // all but rowBuf: a screen grab blits beside the display, which pushes rows
-	img565  []uint16   // img in RGB565, a row converted when an RGB565 canvas first shows it
-	ok565   []bool     // the rows of img565 that hold their img row
-	top     int        // the image row the newest row is on (imgRow)
-	effNyq  float64    // Hz at the right edge of the heatmap
-	rows    int        // rows painted so far (for the "warming up" hint)
-	floorDB float64    // colour-map floor (dB below the row peak)
+	mu565   sync.Mutex // all but the above and rowBuf: a screen grab blits beside the display, which pushes rows
+	lvl     []uint8    // each pixel's level (sgLevel), for a scale that changes
+	peak    []float32  // each image row's largest level, dB
+	at      []time.Time
+	gap     []bool        // an image row whose next older one was captured long before it
+	pace    time.Duration // the usual time between captures
+	topDB   float64       // the level at the top of the colours, a multiple of ten
+	volts   bool          // the levels are dBV, else dB under the converter's full scale
+	img565  []uint16      // img in RGB565, a row converted when an RGB565 canvas first shows it
+	ok565   []bool        // the rows of img565 that hold their img row
+	top     int           // the image row the newest row is on (imgRow)
+	effNyq  float64       // Hz at the right edge of the heatmap
+	rows    int           // rows painted so far (for the "warming up" hint)
+	floorDB float64       // colour-map floor (dB below topDB)
 
 	rowBuf framecalc.RowBuf // room for a push's spectra
 }
@@ -49,8 +63,14 @@ type Spectrogram struct {
 // NewSpectrogram allocates the waterfall image.
 // TRLC-LINKS: REQ-DSO-068
 func NewSpectrogram() *Spectrogram {
-	return &Spectrogram{img: make([]Color, sgCols*sgRows), img565: make([]uint16, sgCols*sgRows), ok565: make([]bool, sgRows), floorDB: -60}
+	return &Spectrogram{
+		img: make([]Color, sgCols*sgRows), img565: make([]uint16, sgCols*sgRows), ok565: make([]bool, sgRows), lvl: make([]uint8, sgCols*sgRows),
+		peak: make([]float32, sgRows), at: make([]time.Time, sgRows), gap: make([]bool, sgRows), topDB: math.Inf(-1), floorDB: sgFloorDB,
+	}
 }
+
+// sgFloorDB is how far under their top the colours reach.
+const sgFloorDB = -70
 
 // inferno-like ramp segments: monotone in brightness so higher dB reads hotter.
 var (
@@ -93,8 +113,9 @@ func heat(t float64) Color {
 // record of several 2048-point stretches gives a row each
 // (framecalc.SpectrumRows), so the waterfall fills that many times faster
 // than a row a capture. Rows of another span would sit at the wrong
-// frequencies of the one axis: the waterfall starts anew. effNyq is the frame's Nyquist, for a frame without a
-// sample interval.
+// frequencies of the one axis: the waterfall starts anew. A colour is one level
+// in the whole picture: a tone switched off leaves the rows after it dark.
+// effNyq is the frame's Nyquist, for a frame without a sample interval.
 // TRLC-LINKS: REQ-DSO-068
 func (sg *Spectrogram) Push(f *sample.Frame, ch int, effNyq float64) {
 	f = view8(f)
@@ -118,16 +139,31 @@ func (sg *Spectrogram) Push(f *sample.Frame, ch int, effNyq float64) {
 	}
 	sg.mu565.Lock() // a screen grab gets the waterfall before the push or after it
 	defer sg.mu565.Unlock()
-	span := rows[n-1].SpanHz
-	if sg.rows > 0 && math.Abs(span-sg.effNyq) > 1e-6*sg.effNyq { // the rows there are on another axis
+	span, volts := rows[n-1].SpanHz, sg.PerCode > 0
+	if sg.rows > 0 && (math.Abs(span-sg.effNyq) > 1e-6*sg.effNyq || volts != sg.volts) { // the rows there are on other axes
 		sg.clear()
 	}
-	sg.effNyq = span
-	sg.scroll(n)
-	for i := range n { // the newest (last) stretch on the top row
-		sg.paintRow(sgY0+n-1-i, rows[i].Mags, rows[i].Peak)
+	sg.effNyq, sg.volts = span, volts
+	gain := 1.0 / 128 // a sine as large as the converter's range is 0 dB
+	if volts {
+		gain = sg.PerCode / math.Sqrt2
 	}
+	now := time.Now
+	if sg.Now != nil {
+		now = sg.Now
+	}
+	n = min(n, sgRows)
+	sg.scroll(n)
 	sg.rows = min(sg.rows+n, sgRows)
+	for i := range n { // the newest (last) stretch on the top row
+		sp := &rows[i]
+		sg.keepRow(n-1-i, sp.Mags, sp.Peak, gain*4/float64(max(sp.N, 1))) // a sine of amplitude A codes reads A*N/4
+	}
+	sg.stamp(n, now())
+	if sg.rescale() {
+		n = sg.rows
+	}
+	sg.paint(n)
 }
 
 // scroll moves the heatmap down n rows, the oldest dropping off the bottom:
@@ -151,35 +187,109 @@ func (sg *Spectrogram) imgRow(r int) int {
 	return r
 }
 
-// paintRow paints the half spectrum mags (peak its largest) on heatmap row
-// y (sgY0 the newest): column x is a frequency bin, dB a colour. The caller
-// holds mu565.
+// The levels kept: one byte a pixel, in steps of sgStepDB from sgLeastDB, 0 for
+// what the colours never show. They span more than an 8-bit record on any
+// volts scale.
+const (
+	sgLeastDB = -120.0
+	sgStepDB  = 0.75
+)
+
+// sgLevel is level db as a pixel keeps it.
 // TRLC-LINKS: REQ-DSO-068
-func (sg *Spectrogram) paintRow(y int, mags []float64, peak float64) {
-	r := sg.imgRow(y - sgY0)
-	row := sg.img[r*sgCols : (r+1)*sgCols]
-	sg.ok565[r] = false
-	half := len(mags)
-	floor := sg.floorDB
-	if !(floor < 0) { // NaN or >=0 would make invFloor Inf/NaN → poison the paint
-		floor = -60
+func sgLevel(db float64) uint8 {
+	return uint8(min(max((db-sgLeastDB)/sgStepDB+1.5, 1), 255))
+}
+
+// floor is the colour map's lowest level under its top.
+// TRLC-LINKS: REQ-DSO-068
+func (sg *Spectrogram) floor() float64 {
+	if f := sg.floorDB; f < 0 && !math.IsInf(f, 0) { // NaN or >=0 would make the slope Inf/NaN
+		return f
 	}
-	invFloor := 1.0 / (-floor)
-	// Most bins lie under the floor, drawn black: those well under it (5 %)
-	// skip the logarithm and the colour map.
-	black, cut := rgb(0, 0, 0), 0.95*math.Pow(10, floor/20)
+	return sgFloorDB
+}
+
+// keepRow keeps the half spectrum mags (peak its largest) as the levels of
+// waterfall row r (0 the newest): column x is a frequency bin. gain is what a
+// magnitude is times to be a level's amplitude. The caller holds mu565.
+// TRLC-LINKS: REQ-DSO-068
+func (sg *Spectrogram) keepRow(r int, mags []float64, peak, gain float64) {
+	r = sg.imgRow(r)
+	row := sg.lvl[r*sgCols : (r+1)*sgCols]
+	half := len(mags)
+	sg.peak[r] = float32(20 * framecalc.Log10(peak*gain+1e-30))
+	// Most bins lie under the floor, drawn black whatever the scale: its top is
+	// never under a row's own peak. Those skip the logarithm.
+	cut := 0.95 * peak * math.Pow(10, sg.floor()/20)
 	at := steps(half, sgCols)
 	for x := range sgCols {
 		k0 := at.v
 		at.next()
-		r := binMax(mags, k0, min(at.v-1, half-1))/peak + 1e-12 // a pixel shows the largest of its bins
-		if r < cut {
-			row[x] = black
+		m := binMax(mags, k0, min(at.v-1, half-1)) // a pixel shows the largest of its bins
+		if !(m >= cut) {
+			row[x] = 0
 			continue
 		}
-		db := 20 * framecalc.Log10(r)
-		t := 1 + db*invFloor // db=0 → 1, db=floorDB → 0
-		row[x] = heat(t)
+		row[x] = sgLevel(20 * framecalc.Log10(m*gain+1e-30))
+	}
+}
+
+// rescale moves the colours' top to the ten above the strongest row there is,
+// and reports whether it did. It stays while that is less than twelve below
+// it, so that a level about a ten does not repaint the picture up and down.
+// The caller holds mu565.
+// TRLC-LINKS: REQ-DSO-068
+func (sg *Spectrogram) rescale() bool {
+	most := math.Inf(-1)
+	for r := range sg.rows {
+		most = max(most, float64(sg.peak[sg.imgRow(r)]))
+	}
+	if math.IsInf(most, 0) || math.IsNaN(most) || most <= sg.topDB && most > sg.topDB-12 {
+		return false
+	}
+	top := 10 * math.Ceil(most/10-1e-6)
+	moved := top != sg.topDB
+	sg.topDB = top
+	return moved
+}
+
+// paint colours the newest n rows from their levels. The caller holds mu565.
+// TRLC-LINKS: REQ-DSO-068
+func (sg *Spectrogram) paint(n int) {
+	var inks [256]Color
+	floor := sg.floor()
+	for v := range inks {
+		if inks[v] = rgb(0, 0, 0); v > 0 {
+			inks[v] = heat(1 - (sgLeastDB+sgStepDB*float64(v-1)-sg.topDB)/floor)
+		}
+	}
+	for r := range n {
+		r = sg.imgRow(r)
+		sg.ok565[r] = false
+		row := sg.img[r*sgCols : (r+1)*sgCols]
+		for x, v := range sg.lvl[r*sgCols : (r+1)*sgCols] {
+			row[x] = inks[v]
+		}
+	}
+}
+
+// stamp times the newest n rows, of one capture, and marks where the capture
+// before it was long ago: over a second, and eight times the usual. The caller
+// holds mu565.
+// TRLC-LINKS: REQ-DSO-068
+func (sg *Spectrogram) stamp(n int, now time.Time) {
+	since, gap := time.Duration(0), false
+	if sg.rows > n {
+		since = now.Sub(sg.at[sg.imgRow(n)])
+		gap = since > time.Second && since > 8*sg.pace
+		if sg.pace += (since - sg.pace) / 4; sg.rows == 2*n {
+			sg.pace = since
+		}
+	}
+	for r := range n {
+		k := sg.imgRow(r)
+		sg.at[k], sg.gap[k] = now, gap && r == n-1
 	}
 }
 
@@ -196,7 +306,83 @@ func (sg *Spectrogram) Clear() {
 func (sg *Spectrogram) clear() {
 	clear(sg.img)
 	clear(sg.ok565)
-	sg.rows, sg.top = 0, 0
+	clear(sg.lvl)
+	clear(sg.gap)
+	sg.rows, sg.top, sg.pace, sg.topDB = 0, 0, 0, math.Inf(-1)
+}
+
+// sgLegend is what the margins say of a waterfall drawn.
+type sgLegend struct {
+	effNyq        float64 // Hz at its right edge
+	topDB, spanDB float64 // the level of the hottest colour, and down to black
+	volts         bool    // dBV, else dB under the converter's full scale
+	age           time.Duration
+}
+
+// legend is the waterfall's; its age is how long before the newest row the
+// oldest one was captured. The caller holds mu565.
+// TRLC-LINKS: REQ-DSO-068
+func (sg *Spectrogram) legend() sgLegend {
+	l := sgLegend{effNyq: sg.effNyq, topDB: sg.topDB, spanDB: -sg.floor(), volts: sg.volts}
+	if sg.rows > 0 {
+		l.age = sg.at[sg.imgRow(0)].Sub(sg.at[sg.imgRow(sg.rows-1)])
+	}
+	return l
+}
+
+// unit names the levels.
+// TRLC-LINKS: REQ-DSO-068
+func (l *sgLegend) unit() string {
+	if l.volts {
+		return "dBV"
+	}
+	return "dB"
+}
+
+// appendLong appends how long d is in one unit: "40 ms", "12 s", "3 min".
+// TRLC-LINKS: REQ-DSO-068
+func appendLong(b []byte, d time.Duration) []byte {
+	if d < time.Second {
+		return appendQ(b, max(d.Seconds(), 0), "s", 2, true)
+	}
+	return appendAge(b, d.Seconds())
+}
+
+// key draws the colours' scale: a bar w wide at x from row y0 to y1, the
+// hottest colour at its top, and calls label with each level numbered and its
+// row, room apart at the least.
+// TRLC-LINKS: REQ-DSO-068
+func (l *sgLegend) key(sf Canvas, x, w, y0, y1, room int, label func(y int, db float64)) {
+	h := y1 - y0
+	if h < 2*room || !(l.spanDB > 0) || math.IsInf(l.topDB, 0) {
+		return
+	}
+	for y := range h + 1 {
+		hline(sf, x, x+w-1, y0+y, heat(1-float64(y)/float64(h)))
+	}
+	step := 10.0
+	for step*float64(h)/l.spanDB < float64(room) {
+		step *= 2
+	}
+	for down := 0.0; down <= l.spanDB+1e-6; down += step {
+		label(y0+int(down/l.spanDB*float64(h)+.5), l.topDB-down)
+	}
+}
+
+// gaps draws a dotted line across the w columns from x0 where the waterfall's
+// next older row was captured long before the one above it, the picture h rows
+// high from y0. The caller holds mu565.
+// TRLC-LINKS: REQ-DSO-068
+func (sg *Spectrogram) gaps(sf Canvas, x0, y0, w, h int) {
+	for r := range sg.rows {
+		y := ((r+1)*h + sgRows - 1) / sgRows // the first row of the older
+		if !sg.gap[sg.imgRow(r)] || y >= h {
+			continue
+		}
+		for x := 0; x < w; x += 6 {
+			hline(sf, x0+x, x0+min(x+2, w-1), y0+y, cRuler)
+		}
+	}
 }
 
 // drawSpectrogramMark blits the waterfall into plot p (scaled from its
@@ -283,9 +469,16 @@ func drawSpectrogramMark(sf Canvas, p plotArea, sg *Spectrogram, m *wsview.SpecP
 			sf.SetPixel(x, y1, colAxis)
 		}
 	}
-	// time arrow (newest at top)
+	sg.gaps(sf, x0, y0, cols, rows)
+	// what a colour is, and the age of the oldest row
+	var buf [24]byte
+	l := sg.legend()
 	DrawText(sf, 6, y0, "new", colDim, 1)
-	DrawText(sf, 6, y1-10, "old", colDim, 1)
+	DrawText(sf, 6, y0+14, l.unit(), colDim, 1)
+	l.key(sf, 6, 6, y0+30, y1-20, 12, func(y int, db float64) {
+		DrawText(sf, 15, y-4, string(appendInt(buf[:0], int(db))), colDim, 1)
+	})
+	DrawText(sf, 6, y1-10, string(appendLong(buf[:0], l.age)), colDim, 1)
 	if m != nil && m.HasMark && sg.effNyq > 0 {
 		xOf := func(hz float64) int { return x0 + int(math.Min(math.Max(hz/sg.effNyq, 0), 1)*float64(cols)) }
 		if m.HasRef {

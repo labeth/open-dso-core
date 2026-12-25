@@ -108,7 +108,9 @@ func drawBode(sf Canvas, p plotArea, hud HUD) {
 	for i := 1; i < n; i++ {
 		a, b := pts[i-1], pts[i]
 		drawLine(sf, a[0], a[1], b[0], b[1], colC1)
-		drawLine(sf, a[0], a[2], b[0], b[2], colC2)
+		if phaseJoins(hud.BodePhase[i-1], hud.BodePhase[i]) {
+			drawLine(sf, a[0], a[2], b[0], b[2], colC2)
+		}
 	}
 	// point dots
 	for _, q := range pts {

@@ -431,6 +431,7 @@ func (c *Controller) stackFinish(f *sample.Frame) {
 	c.ui.hasMaster, c.ui.masterN, c.ui.masterSrc, c.ui.masterT = true, st.n, st.src, c.now()
 	c.ui.cmpRow = cmpMask
 	msg := fmt.Sprintf("Master in REF A (%d captures) - building its mask from live captures", st.n)
+	c.maskBack = st.prevMask
 	if same {
 		c.maskAutoTest, c.maskAutoMode = true, choose(st.prevMask == 2, 2, 1)
 	} else {
@@ -441,8 +442,22 @@ func (c *Controller) stackFinish(f *sample.Frame) {
 	c.maskSetMsg("")
 	if same {
 		c.maskBuildStart()
+	} else {
+		c.maskNone("")
 	}
 	c.publish()
+}
+
+// LentAcq is the acquisition the user set while a master's stack averages in
+// its own (settings.Panel).
+// TRLC-LINKS: REQ-DSO-218, REQ-DSO-089
+func (c *Controller) LentAcq() (mode, avg int, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stack == nil {
+		return 0, 0, false
+	}
+	return c.stack.prevMode, c.stack.prevAvg, true
 }
 
 // stackCancel stops a stack: the acquisition is restored unless the user
