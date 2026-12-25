@@ -12,7 +12,7 @@ this core; today that is [open-sds1000cml](https://github.com/labeth/open-sds100
 | `profile/` | reads a scope's `profile.yaml` into a `hal.Profile`, variant by unit identity |
 | `engine/fanout/` | hands the engine's newest frame to every reader (display, web) |
 | `decode/` | the protocol decoders and their autodetect |
-| `dsp/` | sample kernels: min/max, the precision FIR that conditions decimated records, rounding (ARM assembly with Go fallbacks) |
+| `dsp/` | sample kernels: min/max, a decimation's droop and the FIR that flattens it, rounding (ARM assembly with Go fallbacks) |
 | `measure/` | the automatic measurements |
 | `analysis/` | eye and jitter, bus layers, compare and masks |
 | `superres/` | super-resolution stacking |

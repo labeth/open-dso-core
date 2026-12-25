@@ -9,6 +9,7 @@ import (
 
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // The head tells the record's rate, not the display's share of it, with how
@@ -42,6 +43,42 @@ func TestHeadRateCountsTheSampledChannels(t *testing.T) {
 		}
 		if c.foot != "" && !has(c.foot, true) {
 			t.Errorf("%s: no %q in the foot", c.name, c.foot)
+		}
+	}
+}
+
+// The acquisition mode stands beside the rate, and no text of the head runs
+// into another, whatever the trigger and the workspace.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-211
+func TestHeadNamesTheModeInItsOwnPlace(t *testing.T) {
+	for _, name := range []string{"Peak", "ERes 63 · 14 kHz", "Avg 256 · 400 kHz"} {
+		for _, trig := range []int{0, 1} {
+			for _, spectrum := range []bool{false, true} {
+				h := rendertest.DesignHUD()
+				h.AcqName, h.URL, h.TrigType, h.RecordHz, h.TdivS = name, "http://192.168.100.150:8080", trig, 1.953125e6, 500e-6
+				if spectrum {
+					h.UI.WS, h.UI.Scope = wsview.Spectrum, nil
+				}
+				runs, _, _ := drawnTexts(h)
+				var head []render.TextRun
+				named := false
+				for _, r := range runs {
+					if r.Ink.Max.Y < 24 && r.Ink.Max.X < 762 || strings.HasSuffix(r.S, "S/s/ch") {
+						head = append(head, r)
+						named = named || strings.TrimSpace(r.S) == name
+					}
+				}
+				if !named {
+					t.Errorf("%q, trigger %d: not in the head", name, trig)
+				}
+				for i, a := range head {
+					for _, b := range head[i+1:] {
+						if a.Ink.Overlaps(b.Ink) {
+							t.Errorf("%q, trigger %d, spectrum %v: %q runs into %q", name, trig, spectrum, a.S, b.S)
+						}
+					}
+				}
+			}
 		}
 	}
 }

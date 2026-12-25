@@ -435,7 +435,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		Seq:            f.Seq,
 		WinCols:        min(f.WinPoints, f.Len()),
 		SampleS:        f.SampleS,
-		NoiseGainIdeal: f.Cond.NoiseGain, PassbandHz: f.Cond.PassbandHz, BandwidthHz: f.Cond.BandwidthHz, FilterGuard: f.Cond.Guard, Filter: f.Cond.Filter, Decimation: uint32(f.AcqDecim), FullRate: f.Content == sample.RawFullRate, CaptureDepth: f.Depth, TriggerKind: f.TriggerName(), //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
+		NoiseGainIdeal: f.Cond.NoiseGain, PassbandHz: f.Cond.PassbandHz, DroopHz: f.Cond.DroopHz, BandwidthHz: f.Cond.BandwidthHz, FilterGuard: f.Cond.Guard, Filter: f.Cond.Filter, Decimation: uint32(f.AcqDecim), FullRate: f.Content == sample.RawFullRate, CaptureDepth: f.Depth, TriggerKind: f.TriggerName(), //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
 		EdgeX:          f.TriggerAt,
 		Ptp:            f.SourcePtp,
 		TdivS:          f.Snapshot.TdivS,
@@ -814,7 +814,7 @@ func rawFrame(dst *wire.Frame, f *sample.Frame, off, vpc [2]float64, lend bool) 
 	}
 	hdr.StreamSeq, hdr.WindowNs, hdr.GapNs = f.Stream.Seq, int64(math.Round(f.Stream.WindowS*1e9)), int64(math.Round(f.Stream.GapS*1e9))
 	hdr.BandwidthHz, hdr.FilterGuard, hdr.Filter = f.Cond.BandwidthHz, f.Cond.Guard, f.Cond.Filter
-	hdr.NoiseGainIdeal, hdr.PassbandHz = f.Cond.NoiseGain, f.Cond.PassbandHz
+	hdr.NoiseGainIdeal, hdr.PassbandHz, hdr.DroopHz = f.Cond.NoiseGain, f.Cond.PassbandHz, f.Cond.DroopHz
 	hdr.Decimation, hdr.CaptureDepth, hdr.TriggerKind = uint32(f.AcqDecim), f.Depth, f.TriggerName() //nolint:gosec // G115: AcqDecim holds a fabric's 32-bit decimation word
 	hdr.FullRate = f.Content == sample.RawFullRate
 	if lend {

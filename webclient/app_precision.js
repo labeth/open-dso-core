@@ -96,7 +96,7 @@ function updatePrecisionLimits(f) {
   const gain=f.noise_gain_ideal||1;
   const bits=Math.log2(gain);
   const bw=f.bandwidth_hz, pass=f.passband_hz;
-  shellText(el,(bw?"−3 dB: "+eng(bw,"Hz")+"; ":"")+(pass?"Qualified passband: "+eng(pass,"Hz")+"; ":"")+
+  shellText(el,(bw?"−3 dB: "+eng(bw,"Hz")+"; ":"")+(f.droop_hz>0?"0.24 dB down at "+eng(pass,"Hz")+", no overshoot; ":pass?"Qualified passband: "+eng(pass,"Hz")+"; ":"")+
     (gain>1?"ideal noise ÷"+gain.toFixed(2)+", +"+bits.toFixed(2)+" bits (independent noise only; not measured ENOB). ":"")+
     "Output Nyquist: "+eng(.5/capS,"Hz")+"; FPGA reduction ×"+(f.decimation||1)+"; " + ((f.decimation||1)>1?"transport ÷"+((f.decimation||1)/2)+" for equal duration. ":"")+(f.filter||"Unfiltered"));
 }

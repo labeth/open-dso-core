@@ -641,7 +641,7 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	} else {
 		fillDot7(sf, x, cy-3, c)
 	}
-	UIText(sf, x+12, y, text, c, fSansB)
+	stateR := UIText(sf, x+12, y, text, c, fSansB)
 
 	var buf [96]byte
 	h := headSlotsOf(g.m, hud.AcqName)
@@ -662,6 +662,9 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 
 	slotR := g.m.W - (800 - shSlotR) // the address's right edge
+	if hud.AcqName != "" { // the trigger's place moved left by the name
+		slotR -= UIWidth(hud.AcqName, fSansB) + 9
+	}
 	freq := headFreq(hud)
 	if tag := appendTrigTag(buf[:0], hud); len(tag) > 0 { // a trigger that is no plain edge
 		room := h.trigR - slotR - 8
@@ -676,7 +679,7 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		drawSlope(sf, h.trigL+30, cy-4, hud.TrigRising, cTrig)
 		UIText(sf, h.trigL+trigValueX, y, bstr(appendQ(buf[:0], hud.TrigLvlV, "V", 3, false)), cTrig, fSansB)
 	}
-	if freq {
+	if freq && (hud.AcqName == "" || h.freqL > stateR+8) {
 		drawHeadFreq(sf, f, hud, h.freqL, y)
 		slotR = min(slotR, h.freqL-8)
 	}
@@ -1457,9 +1460,7 @@ func drawShellSlot(sf Canvas, hud HUD, r int) {
 		if UIWidth(u, fSans) > r-shSlotMid-2 { // the address whole rather than its scheme
 			u = strings.TrimPrefix(u, "http://")
 		}
-		if hud.AcqName == "" || UIWidth(u, fSans) <= r-shSlotMid-2 { // beside a mode's name whole or not at all
-			UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(u, r-shSlotMid-2, fSans), cDim, fSans)
-		}
+		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), fitText(u, r-shSlotMid-2, fSans), cDim, fSans)
 	}
 	if hud.Busy == "" {
 		return

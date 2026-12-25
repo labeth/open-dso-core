@@ -121,7 +121,7 @@ const FFT_WINDOW_TABLES = new Map();
 // result's nyq is the span shown, fs the transform's rate, points its length
 // and peak its largest bin past DC, as the LCD's.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
-function fftReduce(g, nyq0, bandHz, maxN, win = 0) {
+function fftReduce(g, nyq0, bandHz, maxN, win = 0, droopHz = 0) {
   let n = 1;
   while (n * 2 <= g.length && n < (maxN || 8192)) n <<= 1;
   if (n < 16) return null;
@@ -133,7 +133,7 @@ function fftReduce(g, nyq0, bandHz, maxN, win = 0) {
       const t = i * k, j = Math.min(Math.floor(t), g.length - 2), fr = t - j;
       x[i] = g[j] * (1 - fr) + g[j + 1] * fr;
     }
-    return fftFinish(x, nyq0 * (m - 1) / (g.length - 1), bandHz, win);
+    return fftFinish(x, nyq0 * (m - 1) / (g.length - 1), bandHz, win, droopHz);
   }
   const stride = Math.max(1, Math.floor(g.length / n));
   let x = g;
@@ -145,17 +145,32 @@ function fftReduce(g, nyq0, bandHz, maxN, win = 0) {
       x[i] = s / stride;
     }
   }
-  return fftFinish(x, nyq0 / stride, bandHz, win);
+  return fftFinish(x, nyq0 / stride, bandHz, win, droopHz);
 }
 
-// fftFinish is fftReduce's transform of x at Nyquist nyq, cut at bandHz. rbwHz
+// CIC3_CLEAN is up to where, of its output rate, a spectrum of a CIC3
+// decimation holds (dsp.CIC3Clean).
+const CIC3_CLEAN = 0.1346;
+
+// cic3Droop is a CIC3 decimation's amplitude at frequency f of output rate
+// rate (dsp.CIC3Droop).
+// TRLC-LINKS: REQ-DSO-037, REQ-DSO-070
+function cic3Droop(f, rate) { const x = Math.PI * f / rate, s = Math.abs(x) > 1e-9 ? Math.sin(x) / x : 1; return s * s * s; }
+
+// fftFinish is fftReduce's transform of x at Nyquist nyq, cut at bandHz and
+// freed of a decimation's droop at output rate droopHz (0: none). rbwHz
 // is the resolution bandwidth, as the LCD's caption gives it: the window's
 // noise bandwidth, 1.5 bins for Hann.
 // TRLC-LINKS: REQ-DSO-070
-function fftFinish(x, nyq, bandHz, win) {
+function fftFinish(x, nyq, bandHz, win, droopHz) {
   const s = spectrum(x, nyq, win);
   if (!s) return null;
   s.x = x; s.points = 2 * s.half; s.fs = 2 * nyq; s.binHz = nyq / s.half; s.rbwHz = s.enbw * s.binHz;
+  if (droopHz > 0) {
+    const clean = CIC3_CLEAN * droopHz;
+    if (!(bandHz > 0 && bandHz < clean)) bandHz = clean;
+    for (let k = 1; k < s.half && k * s.binHz <= bandHz + s.binHz; k++) s.mags[k] /= cic3Droop(k * s.binHz, droopHz);
+  }
   if (bandHz > 0 && bandHz < nyq) {
     const kb = Math.min(s.half, Math.max(4, Math.ceil(bandHz / s.binHz)));
     s.mags = s.mags.subarray(0, kb); s.half = kb; s.nyq = kb * s.binHz;
@@ -177,8 +192,8 @@ const SPG_ROW_POINTS = 2048;
 // for each stretch of the time it spans. A record whose spectrum is shorter
 // than two rows' gives that spectrum alone.
 // TRLC-LINKS: REQ-DSO-068, REQ-DSO-070
-function fftRows(g, nyq0, bandHz, maxN, win = 0) {
-  const full = fftReduce(g, nyq0, bandHz, maxN, win);
+function fftRows(g, nyq0, bandHz, maxN, win = 0, droopHz = 0) {
+  const full = fftReduce(g, nyq0, bandHz, maxN, win, droopHz);
   if (!full) return [];
   // a record resampled onto the power above: the rows take the one below
   const pts = full.points > g.length ? full.points / 2 : full.points;
@@ -188,7 +203,7 @@ function fftRows(g, nyq0, bandHz, maxN, win = 0) {
   const rows = [];
   for (let i = 0; i < k; i++) {
     const part = g.subarray ? g.subarray(i * seg, (i + 1) * seg) : g.slice(i * seg, (i + 1) * seg);
-    const s = fftReduce(part, nyq0, bandHz, SPG_ROW_POINTS, win);
+    const s = fftReduce(part, nyq0, bandHz, SPG_ROW_POINTS, win, droopHz);
     if (s) rows.push(s);
   }
   return rows;

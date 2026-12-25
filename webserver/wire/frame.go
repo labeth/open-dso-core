@@ -150,6 +150,7 @@ type FrameHeader struct {
 	BandwidthHz    float64 `json:"bandwidth_hz,omitempty"`
 	PassbandHz     float64 `json:"passband_hz,omitempty"`
 	NoiseGainIdeal float64 `json:"noise_gain_ideal,omitempty"`
+	DroopHz        float64 `json:"droop_hz,omitempty"`
 	MeasSeq        uint64  `json:"meas_seq,omitempty"`
 	EdgeRead       uint64  `json:"edge_read,omitempty"`
 
@@ -296,7 +297,7 @@ func (f *Frame) fromSample(src *sample.Frame, lend bool) {
 	h.Trigd, h.Coherent, h.Degraded = src.Status.Triggered, src.Status.Coherent, src.Status.Degraded
 	h.Interp = src.Flags&sample.Interp != 0
 	h.Filter, h.FilterGuard = src.Cond.Filter, src.Cond.Guard
-	h.BandwidthHz, h.PassbandHz, h.NoiseGainIdeal = src.Cond.BandwidthHz, src.Cond.PassbandHz, src.Cond.NoiseGain
+	h.BandwidthHz, h.PassbandHz, h.NoiseGainIdeal, h.DroopHz = src.Cond.BandwidthHz, src.Cond.PassbandHz, src.Cond.NoiseGain, src.Cond.DroopHz
 	// A frame outside a decoded stream carries the zero StreamPos.
 	h.StreamSeq = src.Stream.Seq
 	h.WindowNs = int64(src.Stream.WindowS * 1e9)

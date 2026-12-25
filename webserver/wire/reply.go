@@ -12,6 +12,7 @@ import "github.com/labeth/open-dso-core/measure"
 type FrameReply struct {
 	NoiseGainIdeal float64
 	PassbandHz     float64
+	DroopHz        float64
 	Q1, Q2         []uint16
 	FractionBits   uint8
 	Decimation     uint32
@@ -228,7 +229,7 @@ func (f *Frame) replyHeader(rep *FrameReply) {
 		EdgeFrac: rep.EdgeFrac, WinFrac: rep.WinFrac, StreamSeq: rep.StreamSeq,
 		WindowNs: rep.WindowNs, GapNs: rep.GapNs, Ptp: rep.Ptp, Interp: rep.Interp,
 		Norm: rep.Norm, Trigd: rep.Trigd, Coherent: rep.Coherent, Degraded: rep.Degraded,
-		Filter: rep.Filter, FilterGuard: rep.FilterGuard, BandwidthHz: rep.BandwidthHz, PassbandHz: rep.PassbandHz,
+		Filter: rep.Filter, FilterGuard: rep.FilterGuard, BandwidthHz: rep.BandwidthHz, PassbandHz: rep.PassbandHz, DroopHz: rep.DroopHz,
 		NoiseGainIdeal: rep.NoiseGainIdeal, MeasSeq: rep.MeasSeq, EdgeRead: rep.EdgeRead,
 	}
 	switch {

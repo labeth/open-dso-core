@@ -30,6 +30,7 @@ func TestSpectrumJSParity(t *testing.T) {
 		Samples []float64 `json:"samples"`
 		Nyq     float64   `json:"nyq"`
 		Band    float64   `json:"band"`
+		Droop   float64   `json:"droop"`
 		MaxN    int       `json:"maxN"`
 		Win     Window    `json:"win"`
 		f       *sample.Frame
@@ -46,20 +47,22 @@ func TestSpectrumJSParity(t *testing.T) {
 		return s
 	}
 	var vs []vec
-	add := func(name string, c []uint8, sampleS, band float64) {
-		f := &sample.Frame{SampleS: sampleS, Seq: uint64(len(vs) + 1), Cond: sample.Conditioning{BandwidthHz: band}, Traces: []sample.Trace{{Codes8: c, Valid: len(c)}, {Ch: 1, Codes8: make([]uint8, len(c)), Valid: len(c)}}}
+	add := func(name string, c []uint8, sampleS, band, droop float64) {
+		f := &sample.Frame{SampleS: sampleS, Seq: uint64(len(vs) + 1), Cond: sample.Conditioning{BandwidthHz: band, DroopHz: droop}, Traces: []sample.Trace{{Codes8: c, Valid: len(c)}, {Ch: 1, Codes8: make([]uint8, len(c)), Valid: len(c)}}}
 		g := make([]float64, len(c))
 		for i, v := range c {
 			g[i] = float64(v)
 		}
-		vs = append(vs, vec{Name: name, Samples: g, Nyq: 0.5 / sampleS, Band: band, MaxN: MaxFFT, f: f})
+		vs = append(vs, vec{Name: name, Samples: g, Nyq: 0.5 / sampleS, Band: band, Droop: droop, MaxN: MaxFFT, f: f})
 	}
-	add("5us/div full rate (25000)", square(25000, 500, 3.3), 2e-9, 0)
-	add("1us/div full rate (5000)", square(5000, 500, 7.1), 2e-9, 0)
-	add("decimated 32 ns, filtered", square(1691, 31.25, 1.7), 32e-9, 0.1346/32e-9)
-	add("long record (100000)", square(100000, 2000, 11), 2e-9, 0)
-	add("band above Nyquist", square(4096, 64, 0), 32e-9, 1e9)
-	add("too short", square(10, 4, 0), 2e-9, 0)
+	add("5us/div full rate (25000)", square(25000, 500, 3.3), 2e-9, 0, 0)
+	add("1us/div full rate (5000)", square(5000, 500, 7.1), 2e-9, 0, 0)
+	add("decimated 32 ns, filtered", square(1691, 31.25, 1.7), 32e-9, 0.1346/32e-9, 0)
+	add("long record (100000)", square(100000, 2000, 11), 2e-9, 0, 0)
+	add("band above Nyquist", square(4096, 64, 0), 32e-9, 1e9, 0)
+	add("decimated by the CIC3 alone", square(6000, 31.25, 1.7), 32e-9, .262/32e-9, 1/32e-9)
+	add("and averaged", square(1691, 31.25, 1.7), 32e-9, .1/32e-9, 1/32e-9)
+	add("too short", square(10, 4, 0), 2e-9, 0, 0)
 	for _, v := range vs[:3] { // and through the scope's other windows
 		for _, w := range []Window{FlatTop, Rectangular} {
 			v.Win = w

@@ -39,7 +39,7 @@ func TestNothingIsDrawnOffTheRecord(t *testing.T) {
 		codes := make([]uint8, n)
 		env := &sample.Trace{Format: hdFormat12, CodesPerDiv: 30 * 256, Valid: 2 * n, Codes16: make([]uint16, 2*n), Min16: rec.Codes16, Max16: rec.Codes16}
 		for i, q := range rec.Codes16 {
-			codes[i] = uint8(q >> 8) //nolint:gosec // the word's whole codes
+			codes[i] = uint8(q >> 8)
 		}
 		for _, interp := range []bool{false, true} {
 			for _, from := range []float64{-.3, .4, -1.5} { // the share of the record left of the screen

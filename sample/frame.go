@@ -50,6 +50,10 @@ type Conditioning struct {
 	BandwidthHz float64 // qualified flat passband; 0: no digital bandwidth limit
 	PassbandHz  float64
 	NoiseGain   float64 // ideal noise gain of the filter
+	// DroopHz is a CIC3 decimation's output rate: the samples hold frequency f
+	// at dsp.CIC3Droop(f, DroopHz) of its level, which a spectrum divides out.
+	// 0: none.
+	DroopHz float64
 }
 
 // StreamPos places a capture window on one time axis with its neighbours.

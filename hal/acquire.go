@@ -31,11 +31,6 @@ type Request struct {
 	// the record is captured and read sooner; one that does not keeps its
 	// record. 0: the board's record.
 	ScreenSamples int
-	// NoOvershoot asks a decimated record for a filter whose step stays between
-	// its levels, at the cost of a flat passband: the owner averages or filters
-	// the record to be looked at, and what rings in the filter would be taken
-	// for the signal's.
-	NoOvershoot bool
 	// Trigger is the trigger committed with this plan: the owner plans
 	// before it programs it, and a board whose plan depends on what the
 	// trigger reads must not ask another's. nil: the plan is not (yet)

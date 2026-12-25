@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
@@ -983,7 +984,7 @@ func Spectrum(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 		blockMeans(samples, src, p.stride)
 	}
 	// the magnitudes in memory of their own: readers keep them past the lock
-	sp := specOf(make([]float64, p.n/2), samples, sc, key.win, p.stride, step, sampleS, f.Cond.BandwidthHz)
+	sp := specOf(make([]float64, p.n/2), samples, sc, key.win, p.stride, step, sampleS, &f.Cond)
 	fftScratches.Put(sc)
 	s.key, s.spec, s.ok = key, sp, cacheable
 	return sp, true
@@ -1035,10 +1036,10 @@ func planSpectrum(f *sample.Frame, ch int) (specPlan, bool) {
 
 // specOf is the spectrum of samples through window w, step record samples apart (a resampled
 // record's step is not a whole number) at sampleS a record sample, cut at a
-// decimated capture's filter bandwidth bw (0: none). Its magnitudes are
+// decimated capture's filter bandwidth and freed of its droop (cond). Its magnitudes are
 // written into mags, half as long as samples; stride is the Spec's.
 // TRLC-LINKS: REQ-DSO-070
-func specOf(mags, samples []float64, sc *fftScratch, w Window, stride int, step, sampleS, bw float64) Spec {
+func specOf(mags, samples []float64, sc *fftScratch, w Window, stride int, step, sampleS float64, cond *sample.Conditioning) Spec {
 	n := len(samples)
 	tab := magsTables(n, w)
 	peak, peakK := magsInto(mags, samples, sc.zr[:n/2], sc.zi[:n/2], tab)
@@ -1047,11 +1048,34 @@ func specOf(mags, samples []float64, sc *fftScratch, w Window, stride int, step,
 		sp.EffNyq = 0.5 / sampleS / step
 		sp.BinHz = sp.EffNyq / float64(n/2)
 		sp.SpanHz, sp.RBWHz = sp.EffNyq, tab.enbw*sp.BinHz
+		bw := cond.BandwidthHz
+		if rate := cond.DroopHz; rate > 0 {
+			if clean := dsp.CIC3Clean * rate; !(bw > 0 && bw < clean) {
+				bw = clean
+			}
+			sp.flatten(rate, bw)
+		}
 		if bw > 0 && bw < sp.EffNyq {
 			sp.cutAt(bw)
 		}
 	}
 	return sp
+}
+
+// flatten divides the droop of a CIC3 decimation to rate samples a second out of the bins
+// up to frequency bw: a trace is drawn with it, for the filter that flattens it
+// overshoots, but a tone's level is read off a spectrum.
+// TRLC-LINKS: REQ-DSO-037, REQ-DSO-070
+func (sp *Spec) flatten(rate, bw float64) {
+	sp.Peak, sp.PeakK = 1e-9, 1
+	for k := range sp.Mags {
+		if f := float64(k) * sp.BinHz; f <= bw+sp.BinHz {
+			sp.Mags[k] /= dsp.CIC3Droop(f, rate)
+		}
+		if k > 0 && sp.Mags[k] > sp.Peak {
+			sp.Peak, sp.PeakK = sp.Mags[k], k
+		}
+	}
 }
 
 // cutAt ends the spectrum at a decimated capture's filter bandwidth bw: past
@@ -1113,7 +1137,7 @@ func SpectrumRows(f *sample.Frame, ch int, sampleS float64, buf *RowBuf) []Spec 
 	samples := sc.samples[:RowFFT]
 	for i := range k {
 		blockMeans(samples, src[i*seg:(i+1)*seg], p.stride)
-		out = append(out, specOf(buf.mags[i*bins:(i+1)*bins], samples, sc, win, p.stride, float64(p.stride), sampleS, f.Cond.BandwidthHz))
+		out = append(out, specOf(buf.mags[i*bins:(i+1)*bins], samples, sc, win, p.stride, float64(p.stride), sampleS, &f.Cond))
 	}
 	fftScratches.Put(sc)
 	buf.specs = out

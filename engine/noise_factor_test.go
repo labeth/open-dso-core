@@ -17,7 +17,7 @@ import (
 // TRLC-LINKS: REQ-DSO-012
 func TestTheModesTakeWhiteNoiseByTheirFactor(t *testing.T) {
 	const n, edge = 20000, 10000
-	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: noise, no secret
+	rng := rand.New(rand.NewPCG(1, 2))
 	frame := func(frac, step, noise float64) *sample.Frame {
 		q, codes := make([]uint16, n), make([]uint8, n)
 		for i := range q {

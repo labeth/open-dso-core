@@ -90,7 +90,7 @@ architecture:
   - id: FU-DSO-DSP
     name: Sample kernels
     group: FG-DSO-ANALYSIS
-    prose: 'Sample kernels: min/max, the precision FIR that conditions decimated records, rounding (ARM assembly
+    prose: 'Sample kernels: min/max, a decimation''s droop and the FIR that flattens it, rounding (ARM assembly
       with Go fallbacks).'
     tags:
     - package:dsp

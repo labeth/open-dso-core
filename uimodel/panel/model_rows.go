@@ -731,7 +731,7 @@ func acqRows() []*row {
 	isSRAM := func(s *sv) bool { return s.st.BandKind == "sram" }
 	mode := &row{
 		id: "acq.mode", label: "Mode", kind: wsview.Enum,
-		help: "Normal, averaging, enhanced resolution, peak detect or precision.",
+		help: "Normal, averaging, enhanced resolution, peak detect or precision. Precision keeps 16-bit samples of the chosen rate: 3 dB down at 0.26 of it, and no edge overshoots.",
 		opts: func(s *sv) []opt {
 			o := []opt{{0, "Normal"}, {1, "Average"}, {2, "ERes"}, {engine.AcqPeak, "Peak"}}
 			if s.st.PeakWhy != "" {

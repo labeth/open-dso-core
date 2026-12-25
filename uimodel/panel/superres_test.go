@@ -311,7 +311,7 @@ func superresScene(t *testing.T, n, screen int, tdivS float64, at func(i int) ui
 // aperiodic is a signal that does not repeat.
 // TRLC-LINKS: REQ-DSO-140
 func aperiodic(i int) uint8 {
-	h := uint32((i+1<<24)/64) * 2654435761 //nolint:gosec // G115: a hash
+	h := uint32((i+1<<24)/64) * 2654435761
 	h = (h ^ h>>15) * 2246822519
 	h = (h ^ h>>13) * 3266489917
 	return uint8(60 + 130*((h^h>>16)>>31))
@@ -323,7 +323,7 @@ func aperiodic(i int) uint8 {
 func superresOn(t *testing.T, c *Controller, k int) (on bool, status string) {
 	t.Helper()
 	c.srK = k
-	_ = c.srArm() //nolint:errcheck // the status says it
+	_ = c.srArm()
 	for end := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
 		c.mu.Lock()
 		seeding, active, hits, s := c.srSeeding, c.srActive, c.srFrames, c.srStatus
