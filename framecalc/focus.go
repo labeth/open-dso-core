@@ -78,14 +78,16 @@ func decodeParts(f *sample.Frame, p DecodeParams, at Focus) decode.Result {
 			marks = append(marks, m)
 		}
 	}
-	lineA := Channel(f, p.ChA, valid)
-	lineB := lineA
-	if TwoLine(p.Proto) {
-		lineB = Channel(f, p.ChB, valid)
+	var lines []*decode.Line
+	if valid > maxDecodeEdges { // else it is short, and few are of too many packets
+		lines = linesOf(f, p, valid)
 	}
 	var was []decode.Part
 	for most := maxDecodeEdges; ; most /= 2 {
-		parts := partsOf(lineA, lineB, at, marks, most)
+		if most < maxDecodeEdges && lines == nil {
+			lines = linesOf(f, p, valid)
+		}
+		parts := partsOf(lines, valid, at, marks, most)
 		if was != nil && slices.Equal(parts, was) {
 			continue // no fewer than before
 		}
@@ -101,20 +103,29 @@ func decodeParts(f *sample.Frame, p DecodeParams, at Focus) decode.Result {
 	}
 }
 
-// partsOf are the stretches of the lines with most edges in all that at and
+// linesOf are the lines p decodes.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func linesOf(f *sample.Frame, p DecodeParams, valid int) []*decode.Line {
+	lines := []*decode.Line{decode.LineOf(Channel(f, p.ChA, valid))}
+	if TwoLine(p.Proto) && p.ChB != p.ChA {
+		lines = append(lines, decode.LineOf(Channel(f, p.ChB, valid)))
+	}
+	return lines
+}
+
+// partsOf are the stretches of the lines' n samples with most edges in all that at and
 // the marks ask for, in the record's order: an eighth of the edges about each
 // mark, the others from the window outward. Parts that touch are one.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-func partsOf(a, b []uint8, at Focus, marks []int, most int) []decode.Part {
+func partsOf(lines []*decode.Line, n int, at Focus, marks []int, most int) []decode.Part {
 	stretch := func(lo, hi, most int) decode.Part { // the lines end together
-		from, upto := decode.Around(a, lo, hi, most)
-		if &a[0] != &b[0] {
-			i, j := decode.Around(b[from:upto], lo-from, hi-from, most)
-			from, upto = from+i, from+j
+		from, upto := 0, n
+		for _, l := range lines {
+			from, upto = l.Around(from, upto, lo, hi, most)
 		}
 		return decode.Part{From: from, Upto: upto}
 	}
-	if all := stretch(at.I0, at.I1, most); all.From == 0 && all.Upto == len(a) {
+	if all := stretch(at.I0, at.I1, most); all.From == 0 && all.Upto == n {
 		return []decode.Part{all}
 	}
 	each := most / 8

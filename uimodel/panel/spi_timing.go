@@ -147,9 +147,8 @@ func (c *Controller) noteSPIEye(s *sv, f *sample.Frame) {
 	if t := int(f.TriggerAt); t > 0 && t < valid {
 		mid = t
 	}
-	i, j := decode.Around(clk, mid, mid, spiEyeEdges)
-	clk, data = clk[i:j], data[i:j]
-	i, j = decode.Around(data, mid-i, mid-i, spiEyeEdges)
+	i, j := decode.LineOf(clk).Around(0, valid, mid, mid, spiEyeEdges)
+	i, j = decode.LineOf(data).Around(i, j, mid, mid, spiEyeEdges)
 	eye, ok := decode.MeasureSPIEye(clk[i:j], data[i:j], f.SampleS,
 		decode.SPICfg{CPOL: s.decCPOL, CPHA: s.decCPHA, MSB: !s.decLSB, DataLag: decode.SPIDataLag(s.decChA, f.SampleS)})
 	if !ok {

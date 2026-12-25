@@ -814,53 +814,55 @@ func sliceChannel(codes []uint8, thr float64, haveThr bool) sliced {
 	}
 }
 
-// Around is the stretch [from,upto) of a line's samples that holds most edges,
-// sliced as a decoder does at its own midpoint: those of lo to hi first, then
-// as many to either side as are left. With more than that from lo to hi it is
-// about their middle. All samples when the line has no more edges. A decode
-// keeps every edge of its lines: a caller with little memory gives it no more
-// samples than these.
+// Line finds the edges of one line about a place in a record, sliced as a
+// decoder does at its own midpoint: at up and above it is high, at down and
+// below low, first at mid.
+type Line struct {
+	codes         []uint8
+	up, down, mid int
+	flat          bool // no edges to speak of
+}
+
+// LineOf is the line of these samples: its levels are read here, once.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-func Around(codes []uint8, lo, hi, most int) (from, upto int) {
-	n := len(codes)
-	if n <= most {
-		return 0, n // an edge takes a sample
-	}
+func LineOf(codes []uint8) *Line {
 	low, high, reason := rails(codes)
-	if reason != "" {
-		return 0, n
-	}
 	band := .1 * (high - low)
-	w := edgeWalk{codes: codes, up: codeCeil((low+high)/2 + band), down: codeFloor((low+high)/2 - band), mid: codeCeil((low + high) / 2)}
-	lo = min(max(lo, 0), n-1)
-	hi = min(max(hi, lo), n)
-	floor, ceil, left := 0, n, most
+	return &Line{codes: codes, up: codeCeil((low+high)/2 + band), down: codeFloor((low+high)/2 - band), mid: codeCeil((low + high) / 2), flat: reason != ""}
+}
+
+// Around is the stretch [from,upto) of the samples start to end that holds most
+// edges: those of lo to hi first, then as many to either side as are left. With
+// more than that from lo to hi it is about their middle. All of start to end
+// when it has no more edges. A decode keeps every edge of its lines: a caller
+// with little memory gives it no more samples than these.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func (w *Line) Around(start, end, lo, hi, most int) (from, upto int) {
+	if w.flat || end-start <= most { // an edge takes a sample
+		return start, end
+	}
+	lo = min(max(lo, start), end-1)
+	hi = min(max(hi, lo), end)
+	left := most
 	if at, used := w.on(lo, hi, most); at == hi {
 		left -= used
 	} else {
-		floor, ceil = lo, hi
+		start, end = lo, hi
 		lo += (hi - lo) / 2
 		hi = lo
 	}
-	from, before := w.back(lo, floor, left/2)
-	upto, after := w.on(hi, ceil, left-before)
-	if from > floor && before+after < left { // the line's end came first: the rest to the other side
-		from, _ = w.back(lo, floor, left-after)
+	from, before := w.back(lo, start, left/2)
+	upto, after := w.on(hi, end, left-before)
+	if from > start && before+after < left { // the line's end came first: the rest to the other side
+		from, _ = w.back(lo, start, left-after)
 	}
 	return from, upto
-}
-
-// edgeWalk finds a line's edges either way from a sample: at up and above it
-// is high, at down and below low, first at mid.
-type edgeWalk struct {
-	codes         []uint8
-	up, down, mid int
 }
 
 // on walks from sample i to end over most edges: where it stops, before the
 // next edge or at end, and the edges it went over.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-func (w *edgeWalk) on(i, end, most int) (at, edges int) {
+func (w *Line) on(i, end, most int) (at, edges int) {
 	if i >= end {
 		return end, 0
 	}
@@ -880,7 +882,7 @@ func (w *edgeWalk) on(i, end, most int) (at, edges int) {
 
 // back is on towards the line's start: at is the first sample it went over.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-func (w *edgeWalk) back(i, start, most int) (at, edges int) {
+func (w *Line) back(i, start, most int) (at, edges int) {
 	if i <= start {
 		return i, 0
 	}
