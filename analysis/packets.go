@@ -287,7 +287,7 @@ func (g *grouper) scan(sp decode.Span) {
 	hex := strings.TrimPrefix(sp.Text[min(2, len(sp.Text)):], "..")
 	hex = strings.Repeat("0", max(8-len(hex), len(hex)%2)) + hex
 	for k := 0; k+2 <= len(hex); k += 2 {
-		v, _ := strconv.ParseUint(hex[k:k+2], 16, 8) //nolint:errcheck // the decoder's own hex
+		v, _ := strconv.ParseUint(hex[k:k+2], 16, 8) // the decoder's own hex
 		g.cur.Bytes, g.cur.ByteErr = append(g.cur.Bytes, byte(v)), append(g.cur.ByteErr, false)
 	}
 }

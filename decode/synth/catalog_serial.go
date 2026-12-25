@@ -93,7 +93,7 @@ func init() {
 			make:     makeARINC,
 		},
 		Protocol{
-			Proto: "manchester", Title: "Manchester", Roles: []string{"tx"}, Payload: payBytes,
+			Proto: manchester, Title: "Manchester", Roles: []string{"tx"}, Payload: payBytes,
 			Defaults: map[string]string{setRate: "1M", "ieee": "1"},
 			Variants: []map[string]string{{setRate: "1M"}, {setRate: "2M"}, {setRate: rate100k}},
 			make:     makeManchester,
@@ -364,13 +364,13 @@ func makeMIL1553(c *ctx) error {
 		all := append(append(msg(0), MIL1553Word{Value: status, Null: 8}), msg(20)...)
 		MIL1553Bipolar(w, 1e-6, all, 20, 20)
 		b := append(append(append([]int{}, words...), status), words...)
-		c.done("MIL-STD-1553 bipolar", 40e6, Truth{Bytes: b, Alike: []string{"manchester"}}, w)
+		c.done("MIL-STD-1553 bipolar", 40e6, Truth{Bytes: b, Alike: []string{manchester}}, w)
 		return nil
 	}
 	cmd := make([]bool, len(words))
 	cmd[0] = true
 	MIL1553Words(w, 1e-6, words, cmd)
-	c.done("MIL-STD-1553", 40e6, Truth{Bytes: append([]int{}, words...), Alike: []string{"manchester"}}, w)
+	c.done("MIL-STD-1553", 40e6, Truth{Bytes: append([]int{}, words...), Alike: []string{manchester}}, w)
 	return nil
 }
 

@@ -68,7 +68,7 @@ func ringing(p float64) float64 {
 func TestShapesMeasureAsTheyAre(t *testing.T) {
 	const n, amp = 20000, shapeHigh - shapeLow
 	for _, s := range shapes {
-		r := rand.New(rand.NewPCG(5, 6)) //nolint:gosec // a test's noise
+		r := rand.New(rand.NewPCG(5, 6))
 		s8, s16 := make([]uint8, n), make([]uint16, n)
 		for i := range n {
 			c := shapeLow + amp*s.at(math.Mod(float64(i), shapePer)/shapePer) + s.noise*r.NormFloat64()
@@ -110,7 +110,7 @@ func TestShapesMeasureAsTheyAre(t *testing.T) {
 // no timing.
 // TRLC-LINKS: REQ-DSO-017
 func TestNoiseAboutOneLevelHasNoTiming(t *testing.T) {
-	r := rand.New(rand.NewPCG(7, 8)) //nolint:gosec // a test's noise
+	r := rand.New(rand.NewPCG(7, 8))
 	s := make([]uint8, 20000)
 	for i := range s {
 		s[i] = uint8(math.Round(128.4 + 1.5*r.NormFloat64()))
@@ -136,8 +136,11 @@ func TestAnEnvelopesTriangle(t *testing.T) {
 		what            string
 		got, want, near float64
 	}{
-		{"amplitude", m.Vampl / shapeV, 160, 1}, {"duty", m.Duty, 50, 1}, {"period", m.Period, per * 1e-9, 2e-6},
-		{"rise", m.RiseS, .4 * per * 1e-9, 2e-6}, {"fall", m.FallS, .4 * per * 1e-9, 2e-6},
+		{"amplitude", m.Vampl / shapeV, 160, 1},
+		{"duty", m.Duty, 50, 1},
+		{"period", m.Period, per * 1e-9, 2e-6},
+		{"rise", m.RiseS, .4 * per * 1e-9, 2e-6},
+		{"fall", m.FallS, .4 * per * 1e-9, 2e-6},
 	} {
 		if math.Abs(x.got-x.want) > x.near {
 			t.Errorf("%s %.5g, want %.5g", x.what, x.got, x.want)

@@ -135,7 +135,7 @@ func IRMP(codes []uint8, colTimeS float64, cfg LineCfg) Result {
 // irmpRead reads the frames of a line in its likely polarity, or with flip in
 // the other.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-255
-func irmpRead(S sliced, colTimeS float64, flip bool) Result { //nolint:gocyclo // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
+func irmpRead(S sliced, colTimeS float64, flip bool) Result { //nolint:gocritic,gocyclo // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
 	m, high := irMarks(S, colTimeS, flip)
 	us := func(d float64) float64 { return d * colTimeS * 1e6 }
 	o := newWireOut(S.n, S.sc)

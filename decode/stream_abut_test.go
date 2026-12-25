@@ -5,6 +5,7 @@ package decode
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -108,8 +109,8 @@ func TestStreamFramesAcrossPushes(t *testing.T) {
 				b = nil
 			}
 			closeN, maxN := int(quiet/c.ss), int((longest+quiet)/c.ss)
-			run := func(max int, ends []int) []string {
-				d := NewStreamDecoder(func(x, y []uint8) Result { return sc.dec(x, y, c.ss) }, closeN, max)
+			run := func(most int, ends []int) []string {
+				d := NewStreamDecoder(func(x, y []uint8) Result { return sc.dec(x, y, c.ss) }, closeN, most)
 				d.SetLead(int(StreamLead(c.proto, sc.baud) / c.ss))
 				d.SetSubframes(c.subframes)
 				var got []StreamFrame
@@ -127,14 +128,15 @@ func TestStreamFramesAcrossPushes(t *testing.T) {
 				}
 				var out []string
 				for _, f := range append(got, d.Flush()...) {
-					s := fmt.Sprintf("%d:", f.I0)
+					var s strings.Builder
+					fmt.Fprintf(&s, "%d:", f.I0)
 					for _, sp := range f.Spans {
 						if sp.Text == "RST" { // told only where the next frame came in time
 							continue
 						}
-						s += fmt.Sprintf(" %s:%s@%d", sp.Kind, sp.Text, sp.I0)
+						fmt.Fprintf(&s, " %s:%s@%d", sp.Kind, sp.Text, sp.I0)
 					}
-					out = append(out, s)
+					out = append(out, s.String())
 				}
 				return out
 			}

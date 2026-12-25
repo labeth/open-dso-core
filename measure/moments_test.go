@@ -47,7 +47,7 @@ func duty(i, period int) float64 {
 // momentTrace is a record of at, in 8-bit codes or a 12-bit converter's words.
 // TRLC-LINKS: REQ-DSO-017
 func momentTrace(at func(int, *rand.Rand) float64, wide bool) *sample.Trace {
-	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a test's noise
+	r := rand.New(rand.NewPCG(1, 2))
 	t := &sample.Trace{Format: sample.Format8, Valid: momentRecord}
 	if wide {
 		t.Format = sample.CodeFormat{Bits: 12, Storage: sample.U16, Max: 4095, Mid: 2048}
@@ -120,7 +120,7 @@ func TestAnEnvelopeReadsTheMeanAndRMSOfItsSamples(t *testing.T) {
 				if !e.Begin(&f.Traces[0], momentPer) {
 					t.Fatal("no envelope")
 				}
-				r := rand.New(rand.NewPCG(3, seed)) //nolint:gosec // a test's places
+				r := rand.New(rand.NewPCG(3, seed))
 				for k := range 4 {
 					const long = 8128
 					a := (momentRecord - long) * k / 4

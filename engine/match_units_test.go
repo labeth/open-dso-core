@@ -63,41 +63,58 @@ func TestMatchBytesOfWideUnits(t *testing.T) {
 		no    [][]int
 	}{
 		{
-			"SWD", SerSWD, []decode.Span{word("sof", 0), word("data", 0xA5), word("data", 1), word("data", 0x2BA01477)},
+			"SWD", SerSWD,
+			[]decode.Span{word("sof", 0), word("data", 0xA5), word("data", 1), word("data", 0x2BA01477)},
 			[][]int{{0xA5}, {0xA5, 1}, {0x2B, 0xA0, 0x14, 0x77}, {1, 0x2B, 0xA0, 0x14, 0x77}, {0xA5, 1, 0x2B, 0xA0, 0x14, 0x77}, {0xAB, 0xA0, 0x14, 0x77}, {0x2B, -1, 0x14, 0x77}, {0xA5, -1, 0x2B, 0xA0, -1, -1}},
 			[][]int{{0x2B, 0xA0, 0x14, 0x78}, {0x2B, 0xA1, -1, 0x77}, {1, 0xA5}},
 		},
 		{
-			"cJTAG", SerCJTAG, []decode.Span{word("sof", 0), word("data", 0x12345678)},
+			"cJTAG", SerCJTAG,
+			[]decode.Span{word("sof", 0), word("data", 0x12345678)},
 			[][]int{{0x12, 0x34, 0x56, 0x78}, {0x12, -1, -1, 0x78}},
 			[][]int{{0x12, 0x34, 0x56, 0x79}, {0x13, -1, -1, 0x78}},
 		},
 		{
-			"S/PDIF", SerSPDIF, []decode.Span{word("sof", 0), word("data", 0x123456), word("rw", 0), word("data", 0x789ABC)},
+			"S/PDIF", SerSPDIF,
+			[]decode.Span{word("sof", 0), word("data", 0x123456), word("rw", 0), word("data", 0x789ABC)},
 			[][]int{{0x12, 0x34, 0x56}, {0x78, 0x9A, -1}, {0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC}},
 			[][]int{{0x12, 0x34, 0x57}, {0x78, 0x9B, -1}},
 		},
 		{
-			"MDIO", SerMDIO, []decode.Span{word("sof", 0), word("data", 0x6082), word("data", 0x796D)},
+			"MDIO", SerMDIO,
+			[]decode.Span{word("sof", 0), word("data", 0x6082), word("data", 0x796D)},
 			[][]int{{0x79, 0x6D}, {0x79, -1}, {-1, 0x6D}, {0x60, 0x82, 0x79, -1}},
 			[][]int{{0x78, -1}, {-1, 0x6E}},
 		},
 		{
-			"Wiegand", SerWiegand, []decode.Span{word("sof", 0), word("data", 0x0012), word("data", 0x3456)},
-			[][]int{{0, 0x12, -1, 0x56}, {0x34, -1}}, [][]int{{0x35, -1}},
+			"Wiegand", SerWiegand,
+			[]decode.Span{word("sof", 0), word("data", 0x0012), word("data", 0x3456)},
+			[][]int{{0, 0x12, -1, 0x56}, {0x34, -1}},
+			[][]int{{0x35, -1}},
 		},
 		{
-			"IR multi", SerIRMP, []decode.Span{word("sof", 0), word("data", 0x0707), word("data", 0x02FD)},
-			[][]int{{7, 7, 2, 0xFD}, {2, -1}}, [][]int{{3, -1}},
+			"IR multi", SerIRMP,
+			[]decode.Span{word("sof", 0), word("data", 0x0707), word("data", 0x02FD)},
+			[][]int{{7, 7, 2, 0xFD}, {2, -1}},
+			[][]int{{3, -1}},
 		},
 		{
-			"ARINC 429", SerARINC, []decode.Span{word("sof", 0), word("data", 0x0ABCD)},
-			[][]int{{0xAB, 0xCD}, {0, 0xAB, 0xCD}, {0xAB, -1}, {0, 0xAB, -1}}, [][]int{{0xAC, -1}},
+			"ARINC 429", SerARINC,
+			[]decode.Span{word("sof", 0), word("data", 0x0ABCD)},
+			[][]int{{0xAB, 0xCD}, {0, 0xAB, 0xCD}, {0xAB, -1}, {0, 0xAB, -1}},
+			[][]int{{0xAC, -1}},
 		},
 		{
-			"MIL-1553", SerMIL1553, []decode.Span{
-				{Kind: "start", Text: "csync"}, word("data", 0x0821), {Kind: "start", Text: "dsync"}, word("data", 0x1234), {Kind: "start", Text: "dsync"}, word("data", 0x5678),
-				{Kind: "start", Text: "csync"}, word("data", 0x0800),
+			"MIL-1553", SerMIL1553,
+			[]decode.Span{
+				{Kind: "start", Text: "csync"},
+				word("data", 0x0821),
+				{Kind: "start", Text: "dsync"},
+				word("data", 0x1234),
+				{Kind: "start", Text: "dsync"},
+				word("data", 0x5678),
+				{Kind: "start", Text: "csync"},
+				word("data", 0x0800),
 			},
 			[][]int{{8, 0x21}, {8, 0x21, 0x12, 0x34}, {0x12, 0x34, 0x56, 0x78}, {8, 0x21, 0x12, 0x34, 0x56, 0x78}, {8, 0x21, -1, -1, 0x56, -1}},
 			[][]int{{8, 0x21, 0x56, 0x78}, {0x56, 0x78, 8, 0}}, // not beside each other; another message

@@ -77,8 +77,8 @@ func TestReadersShareTheWork(t *testing.T) {
 	<-entered
 	mu.Lock()
 	go func() { got <- fly.do(&mu, 1, work, func(v int) { kept = v }) }()
-	mu.Lock() // the second reader waits, without the lock
-	mu.Unlock()
+	mu.Lock()   // the second reader waits, without the lock
+	mu.Unlock() //nolint:staticcheck // the lock itself is what is waited for
 	close(enter)
 	if a, b := <-got, <-got; a != 7 || b != 7 || runs != 1 {
 		t.Fatalf("%d and %d after %d runs, want 7 twice of one", a, b, runs)

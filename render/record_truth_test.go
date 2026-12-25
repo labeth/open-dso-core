@@ -94,8 +94,11 @@ func TestAReferenceKeepsItsTimes(t *testing.T) {
 		zoom      int
 		from, to  int
 	}{
-		{100e-6, .5, 1, 0, w}, {1e-3, .5, 1, w * 45 / 100, w * 55 / 100}, {10e-6, .5, 1, 0, w},
-		{100e-6, .25, 1, 0, w * 3 / 4}, {1e-3, .1, 1, w * 5 / 100, w * 15 / 100},
+		{100e-6, .5, 1, 0, w},
+		{1e-3, .5, 1, w * 45 / 100, w * 55 / 100},
+		{10e-6, .5, 1, 0, w},
+		{100e-6, .25, 1, 0, w * 3 / 4},
+		{1e-3, .1, 1, w * 5 / 100, w * 15 / 100},
 	} {
 		hud.TdivS, hud.TrigPosFrac, hud.Zoom = c.tdiv, c.pos, c.zoom
 		for i, at := range refExtent(hud, 178) {

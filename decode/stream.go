@@ -326,7 +326,7 @@ func (d *StreamDecoder) Skip(n int) {
 
 // run decodes the window and hands out its whole frames.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
-func (d *StreamDecoder) run() []StreamFrame {
+func (d *StreamDecoder) run() []StreamFrame { //nolint:gocyclo // one window's cut, a case for each way a frame can end
 	n := d.Held()
 	if n == 0 {
 		return nil
@@ -454,7 +454,7 @@ func (d *StreamDecoder) run() []StreamFrame {
 		cut = max(0, min(cut, next-d.leadN))
 		d.done = d.base + uint64(last) + 1
 		if next == last || next < last && d.isFrameStart(sp[groups[k].from]) { // the next frame starts in the sample this one ends at
-			d.done = d.base + uint64(max(next, lastAt+1)) //nolint:gosec // sample indices are never negative
+			d.done = d.base + uint64(max(next, lastAt+1))
 		}
 	case k == len(groups) || groups[k].from >= groups[k].to:
 		// Nothing decoded: keep only the Close samples a frame can open in.

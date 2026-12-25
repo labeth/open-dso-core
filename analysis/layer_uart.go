@@ -121,7 +121,7 @@ func itmText(v byte) bool { return (v >= 0x20 && v < 0x7f) || (v >= 9 && v <= 13
 // hardware (DWT) packets: event counters, exception trace, PC samples, data
 // trace. The items are what the bytes hold, in order.
 // TRLC-LINKS: REQ-DSO-244
-func itmParse(b []byte) (items []string, bad bool) {
+func itmParse(b []byte) (items []string, bad bool) { //nolint:gocyclo // a packet parser, one case a packet type
 	items = make([]string, 0, len(b)/2+1) // room for an item every two bytes: grown once at most
 	textCh, text := -1, []byte{}
 	flush := func() {

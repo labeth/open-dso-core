@@ -152,7 +152,7 @@ func (c *HALCycle) rollStep(ctx context.Context) bool {
 			return false
 		}
 	}
-	if !r.running {
+	if !r.running { //nolint:nestif // one start, with what its failure leads to
 		if time.Now().Before(r.retryAt) {
 			c.idle(ctx)
 			return true

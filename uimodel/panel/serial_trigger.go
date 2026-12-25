@@ -228,7 +228,7 @@ func (c *Controller) foundLocked() busFound {
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
 func (c *Controller) noteBusFound(s *sv, res *decode.Result) {
 	modbus, can := s.decProto == framecalc.ProtoModbus && s.decParity == "", s.decProto == framecalc.ProtoCAN && s.decDataBaud == 0
-	if !res.OK || !(modbus && res.Parity != "" || can && res.DataBaud > 0) {
+	if !res.OK || (!modbus || res.Parity == "") && (!can || res.DataBaud <= 0) {
 		return
 	}
 	now := busFoundIn(s.decProto, s.decBaud, s.decChA, s.decInv, res)

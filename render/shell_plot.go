@@ -529,11 +529,12 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 			to.Y = 1
 		}
 		offArrow(sf, b, to, cBadgeInk)
-		if to.X < 0 { // the letter beside the arrow
+		switch { // the letter beside the arrow
+		case to.X < 0:
 			b.Min.X += offArrowD
-		} else if to.Y < 0 {
+		case to.Y < 0:
 			b.Min.Y += offArrowD
-		} else if to.Y > 0 {
+		case to.Y > 0:
 			b.Max.Y -= offArrowD
 		}
 		UITextMid(sf, b.Min.X+6, textY(fSansB, b.Min.Y, b.Dy()), "T", cBadgeInk, fSansB)

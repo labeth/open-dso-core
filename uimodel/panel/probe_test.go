@@ -24,7 +24,10 @@ func TestProbeFactorBelowOne(t *testing.T) {
 	if v := r.draw(); v.Channels[0].Probed != 1 || v.Channels[0].Probe != "0.1×" {
 		t.Errorf("a record behind the 0.1x of now is drawn %g times as tall, the dock says %q", v.Channels[0].Probed, v.Channels[0].Probe)
 	}
-	fe := r.c.fe.(halAnalog)
+	fe, ok := r.c.fe.(halAnalog)
+	if !ok {
+		t.Fatalf("a front end of %T", r.c.fe)
+	}
 	if got := fe.ProbeFactor(0); got != .1 {
 		t.Errorf("ProbeFactor = %g, want 0.1", got)
 	}

@@ -75,7 +75,7 @@ func TestALostImageIsToldAsNoCaptures(t *testing.T) {
 	b := lostImageBoard{tokenBoard{quietBoard{halfake.New(halfake.Config{})}, filepath.Join(t.TempDir(), "app.health")}, im}
 	var mu sync.Mutex
 	var log []string
-	env, stop, ended := startScope(t, b, nil, func(f string, a ...any) {
+	env, stop, ended := startScope(t, b, nil, func(f string, _ ...any) {
 		mu.Lock()
 		defer mu.Unlock()
 		log = append(log, f)

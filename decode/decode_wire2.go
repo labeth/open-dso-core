@@ -144,7 +144,7 @@ tokens:
 			idx = idx<<1 | bits[k]
 		}
 		name := ""
-		ckOK := true
+		var ckOK bool
 		switch {
 		case host:
 			acmd, nextACMD = nextACMD, idx == 55 && !nextACMD

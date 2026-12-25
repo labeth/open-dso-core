@@ -269,8 +269,8 @@ func canAutoRate(sl sliced, colTimeS float64, cfg CANFDCfg) Result {
 	if good || !(colTimeS > 0) {
 		return res
 	}
-	for i := len(canStandardBauds) - 1; i >= 0; i-- {
-		spb := 1 / (canStandardBauds[i] * colTimeS)
+	for _, baud := range slices.Backward(canStandardBauds) {
+		spb := 1 / (baud * colTimeS)
 		if !(spb >= 3) || reason == "" && spb < 1.02*s || !canSwitchedFrame(sl, cfg, spb) {
 			continue
 		}

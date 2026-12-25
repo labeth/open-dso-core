@@ -12,6 +12,7 @@ import (
 
 // Setting, role and protocol names the generators share.
 const (
+	manchester  = "manchester" // the decoder an encoding may look alike to
 	setBaud     = "baud"
 	setParity   = "parity"
 	parityEven  = "even"

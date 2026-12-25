@@ -107,7 +107,7 @@ func (c *HALCycle) stretches(w hal.Window, per float64, raw sample.Content) (ws 
 	room := float64(w.Span - long)
 	for k := range n {
 		// the golden ratio's multiples fill a part evenly, in step with no signal
-		_, at := math.Modf(float64(c.moments.turn*stretchWindows+uint64(k)) * (math.Phi - 1)) //nolint:gosec // k counts from 0
+		_, at := math.Modf(float64(c.moments.turn*stretchWindows+uint64(k)) * (math.Phi - 1))
 		from := int64(math.Round(math.Floor((float64(k)+at)/float64(n)*room/per)*per)) - stretchLead
 		ws = append(ws, hal.Window{Role: hal.Stretch, StartSample: w.StartSample + max(from, 0), Span: long, Want: raw})
 	}

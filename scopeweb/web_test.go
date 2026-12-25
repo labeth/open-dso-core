@@ -440,7 +440,12 @@ func TestZonesOfAnInvertedChannel(t *testing.T) {
 		t.Fatalf("installed %+v", zr.got)
 	}
 	out := r.json(t, http.MethodGet, "/api/zones", "")
-	if zs, _ := out["zones"].([]any); len(zs) != 2 || zs[0].(map[string]any)["v_lo"] != -.5 || zs[0].(map[string]any)["v_hi"] != 1.0 {
+	var back map[string]any
+	zs, _ := out["zones"].([]any)
+	if len(zs) == 2 {
+		back, _ = zs[0].(map[string]any)
+	}
+	if back["v_lo"] != -.5 || back["v_hi"] != 1.0 {
 		t.Fatalf("read back %v", out)
 	}
 }

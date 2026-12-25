@@ -465,7 +465,7 @@ func pickFrom(rows [][]string, starts []bool, startPkt int, proto string) pickSt
 		}
 		for j, t := range toks {
 			if len(p.toks) < 256 {
-				p.toks = append(p.toks, wsview.PickTok{Text: t, Start: j == 0 && (starts[i] || i > 0)})
+				p.toks = append(p.toks, wsview.PickTok{Text: t, Start: j == 0 && (i > 0 || starts[0])})
 			}
 		}
 	}
@@ -498,9 +498,12 @@ const pickMax = 4
 // packetOf is the extent of the packet that holds byte i.
 // TRLC-LINKS: REQ-DSO-214
 func (p *pickState) packetOf(i int) (from, to int) {
-	for from = i; from > 0 && !p.toks[from].Start; from-- {
+	from, to = i, i+1
+	for from > 0 && !p.toks[from].Start {
+		from--
 	}
-	for to = i + 1; to < len(p.toks) && !p.toks[to].Start; to++ {
+	for to < len(p.toks) && !p.toks[to].Start {
+		to++
 	}
 	return from, to
 }

@@ -41,7 +41,9 @@ func rcCodes(stretch float64, codes ...int) []uint8 {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-251, REQ-DSO-073
 func TestRemoteCodesOfLongPulses(t *testing.T) {
 	var js jsVecs
-	for code, want := range map[int]string{0xFFFFFF: "FF FF FF SYNC", 0xFFFFFE: "FF FF 7F SYNC", 0x000001: "00 00 80 SYNC", 0: "00 00 00 SYNC", 0xA55A3C: "A5 5A 3C SYNC"} {
+	for code, want := range map[int]string{
+		0xFFFFFF: "FF FF FF SYNC", 0xFFFFFE: "FF FF 7F SYNC", 0x000001: "00 00 80 SYNC", 0: "00 00 00 SYNC", 0xA55A3C: "A5 5A 3C SYNC", //nolint:dupword // the codes' bytes
+	} {
 		for _, stretch := range []float64{-60e-6, 0, 40e-6, 100e-6} {
 			c := rcCodes(stretch, code)
 			r := js.add(c, nil, 1e-5, map[string]any{"variant": 24}, RCEncode(c, 1e-5, LineCfg{Variant: 24}))

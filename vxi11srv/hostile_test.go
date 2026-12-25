@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -94,7 +95,11 @@ func TestMalformedMessagesCostOneConnection(t *testing.T) {
 		if _, err := bad.c.Write(msg); err != nil {
 			t.Fatalf("%q: %v", name, err)
 		}
-		if err := bad.c.(*net.TCPConn).CloseWrite(); err != nil && !errors.Is(err, net.ErrClosed) {
+		tcp, ok := bad.c.(*net.TCPConn)
+		if !ok {
+			t.Fatalf("%q: a connection of %T", name, bad.c)
+		}
+		if err := tcp.CloseWrite(); err != nil && !errors.Is(err, net.ErrClosed) {
 			t.Logf("%q: %v", name, err) // the server may have closed it
 		}
 		_ = bad.c.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -269,7 +274,7 @@ func TestUnreadAnswersAreDropped(t *testing.T) {
 		t.Errorf("a line end sent apart: %q", data)
 	}
 	tc.write(t, lid, "*IDN?\n*IDN?\n")
-	if _, _, data := tc.read(t, lid, 4096); string(data) != "Siglent,TEST,0,0\nSiglent,TEST,0,0\n" {
+	if _, _, data := tc.read(t, lid, 4096); string(data) != strings.Repeat("Siglent,TEST,0,0\n", 2) {
 		t.Errorf("two lines of one message: %q", data)
 	}
 }

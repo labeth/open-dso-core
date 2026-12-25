@@ -184,7 +184,7 @@ type usbPacket struct {
 // usbSegment decodes the packet whose edges are sg (last: the record's last
 // segment, which needs idle after it), or reports none there.
 // TRLC-LINKS: REQ-DSO-018
-func usbSegment(sl *sliced, T float64, sg [2]int, last bool) (usbPacket, bool) { //nolint:gocritic,gocyclo // T the bit period in samples; a protocol state machine kept step for step with its decode_*.js twin (parity tests)
+func usbSegment(sl *sliced, T float64, sg [2]int, last bool) (usbPacket, bool) { //nolint:gocritic,gocyclo,funlen // T the bit period in samples; a protocol state machine kept step for step with its decode_*.js twin (parity tests)
 	const eopCells = 2 // EOP ~ 2 bit-times of SE0 trailing every packet
 	n := sl.n
 	clampI := func(i int) int {

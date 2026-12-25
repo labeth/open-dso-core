@@ -360,7 +360,7 @@ func makeOOK(c *ctx) error {
 		sum += x
 	}
 	one := append(append([]int{}, n...), sum&15, sum>>4&15)
-	c.done("Oregon OOK", 100e3, Truth{Bytes: append(append([]int{}, one...), one...), Alike: []string{"manchester"}}, w)
+	c.done("Oregon OOK", 100e3, Truth{Bytes: append(append([]int{}, one...), one...), Alike: []string{manchester}}, w)
 	return nil
 }
 
@@ -437,7 +437,7 @@ func makeEM4100(c *ctx) error {
 	for range 3 {
 		EM4100Frame(w, b, 256e-6, false)
 	}
-	c.done("EM4100", 500e3, Truth{Bytes: append(append(append([]int{}, b[:]...), b[:]...), b[:]...), Alike: []string{"manchester"}}, w)
+	c.done("EM4100", 500e3, Truth{Bytes: append(append(append([]int{}, b[:]...), b[:]...), b[:]...), Alike: []string{manchester}}, w)
 	return nil
 }
 

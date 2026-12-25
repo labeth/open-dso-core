@@ -3,7 +3,6 @@
 package decode
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -57,15 +56,15 @@ func TestSENTFramesOfAnyLength(t *testing.T) {
 				var want []string
 				for _, d := range data {
 					frames = append(frames, d[:n])
-					s := "SYNC 0"
+					s := []string{"SYNC", "0"}
 					for _, v := range d[:n] {
-						s += " " + sentHex1(v)
+						s = append(s, sentHex1(v))
 					}
-					want = append(want, s+" "+sentHex1(sentCRC4(d[:n])))
+					want = append(want, strings.Join(append(s, sentHex1(sentCRC4(d[:n]))), " "))
 				}
 				c, dt := sentLine(perTick, pause, frames...)
 				r := js.add(c, nil, dt, nil, SENT(c, dt, SENTCfg{}))
-				if got := fmt.Sprint(r.Text); !r.OK || !strings.HasPrefix(got, strings.Join(want, " ")) || strings.Contains(got, "!") {
+				if got := r.Text; !r.OK || !strings.HasPrefix(got, strings.Join(want, " ")) || strings.Contains(got, "!") {
 					t.Errorf("%d data nibbles, pause %d, %g samples a tick: ok %v %q, want %q", n, pause, perTick, r.OK, r.Text, strings.Join(want, " "))
 				}
 			}
