@@ -57,3 +57,73 @@ func TestIRWithLittleIdle(t *testing.T) {
 	sirc.check(t)
 	multi.check(t)
 }
+
+// TestACutRemoteFrameIsNoOther: a NEC frame the record ends after sixteen bits is
+// no JVC frame, wherever in the next bit it ends, and AUTO takes no Samsung frame
+// for RC-5, also upside down with little idle around it; RC-5 itself it takes, of
+// a receiver that stretches the marks too.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-255, REQ-DSO-214, REQ-DSO-073
+func TestACutRemoteFrameIsNoOther(t *testing.T) {
+	const dt = 1e-5
+	var multi jsVecs
+	for _, high := range []bool{false, true} {
+		rest := byte(1)
+		if high {
+			rest = 0
+		}
+		w := synth.NewLine(1 / dt)
+		w.Add(rest, 3e-3)
+		synth.NECFrame(synth.IRLine{W: w, ActiveHigh: high}, 4, -1, 8)
+		c := w.Codes()
+		// the leader, then the sixteen bits of 4 and its inverse: eight 0, eight 1
+		at := 3e-3 + 13.5e-3 + 16*560e-6 + 8*560e-6 + 8*1690e-6
+		for _, more := range []float64{.1e-3, .3e-3, .5e-3, .7e-3, 1.2e-3, 1.8e-3, 2.2e-3, 2.6e-3} {
+			n := int((at + more) / dt)
+			r := multi.add(c[:n], nil, dt, nil, IRMP(c[:n], dt, LineCfg{}))
+			if r.OK {
+				t.Errorf("NEC cut %g ms after its sixteenth bit, active high %v: %s", more*1e3, high, r.Text)
+			}
+		}
+	}
+	multi.check(t)
+
+	for _, stretch := range []float64{-150e-6, 0, 150e-6} {
+		w := synth.NewLine(1 / dt)
+		w.Add(1, 30e-3+889e-6)
+		var lv []int // the half bits: a 1 is a space and a mark, a 0 a mark and a space
+		for _, b := range []int{1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1} {
+			lv = append(lv, 1-b, b)
+		}
+		for k := 1; k < len(lv); {
+			n := 1
+			for k+n < len(lv) && lv[k+n] == lv[k] {
+				n++
+			}
+			if d := float64(n) * 889e-6; lv[k] == 1 {
+				w.Add(0, d+stretch)
+			} else {
+				w.Add(1, d-stretch)
+			}
+			k += n
+		}
+		w.Add(1, 30e-3)
+		c := w.Codes()
+		r := IRRC5(c, dt, IRCfg{})
+		s := sliceChannel(c, 0, false)
+		if !r.OK || chanceReading(r, &s) {
+			t.Errorf("RC-5, marks %g us longer: ok %v (%s), by chance %v", stretch*1e6, r.OK, r.Text, chanceReading(r, &s))
+		}
+	}
+	w := synth.NewLine(1 / dt)
+	w.Add(1, 5e-3)
+	for range 20 { // another remote's bits, its pulses as long as its short spaces
+		w.Add(0, 550e-6)
+		w.Add(1, 550e-6)
+	}
+	w.Add(1, 5e-3)
+	c := w.Codes()
+	r := IRRC5(c, dt, IRCfg{})
+	if s := sliceChannel(c, 0, false); !r.OK || !chanceReading(r, &s) {
+		t.Errorf("pulses of 550 us: read %v (%s), by chance %v", r.OK, r.Text, chanceReading(r, &s))
+	}
+}

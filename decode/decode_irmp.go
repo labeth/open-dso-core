@@ -132,6 +132,19 @@ func IRMP(codes []uint8, colTimeS float64, cfg LineCfg) Result {
 	return r
 }
 
+// irRest is where the line's rest after mark j ends: at the next mark, one the
+// record cuts too, or at the record's end. high: the marks are the high level.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-255
+func irRest(sl sliced, m []irMark, j int, high bool) float64 {
+	if j+1 < len(m) {
+		return m[j+1].x0
+	}
+	if k := len(sl.edges); k > 0 && (sl.edges[k-1].dir > 0) == high {
+		return max(sl.edges[k-1].x, m[j].x1)
+	}
+	return float64(sl.n)
+}
+
 // irmpRead reads the frames of a line in its likely polarity, or with flip in
 // the other.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-255
@@ -175,7 +188,10 @@ func irmpRead(S sliced, colTimeS float64, flip bool) Result { //nolint:gocritic,
 			}
 			b, j = irmpBits(m, i+1, tm, 42, us)
 			switch len(b) {
-			case 16:
+			case 16: // whole when the line then rests past any bit: NEC's 32 bits cut by the record's end are none
+				if us(irRest(S, m, j, high)-m[j].x1) < 1.1*tm.one {
+					continue
+				}
 				frame(IRJVC, x0, m[j].x1, lsbOf(b, 0, 4), lsbOf(b, 4, 12), true, IRMPNames[IRJVC])
 				lastJVC = m[j].x1
 			case 42:

@@ -48,6 +48,14 @@ function decodeIRMP(codes, colTimeS, cfg) {
   return o.ok ? o : r;
 }
 
+// irRest mirrors decode_irmp.go irRest.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-255
+function irRest(S, m, j, high) {
+  if (j + 1 < m.length) return m[j + 1].x0;
+  const last = S.edges[S.edges.length - 1];
+  return last && (last.dir > 0) === high ? Math.max(last.x, m[j].x1) : S.n;
+}
+
 // irmpRead reads the frames of a line in its likely polarity, or with flip in
 // the other (Go irmpRead).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-255
@@ -84,7 +92,8 @@ function irmpRead(S, colTimeS, flip) {
       }
       r = irmpBits(m, i + 1, tm, 42, us);
       const b = r.bits;
-      if (b.length === 16) {
+      if (b.length === 16) { // whole when the line then rests past any bit
+        if (us(irRest(S, m, r.j, high) - m[r.j].x1) < 1.1 * tm[2]) continue;
         frame(20, x0, m[r.j].x1, lsbOf(b, 0, 4), lsbOf(b, 4, 12), true, IRMP_NAMES[20]);
         lastJVC = m[r.j].x1;
       } else if (b.length === 42) {

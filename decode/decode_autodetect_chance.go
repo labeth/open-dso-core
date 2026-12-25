@@ -17,7 +17,7 @@ func chanceReading(r Result, s *sliced) bool {
 		// every bit alike is a square wave (a stepper's STEP pulses)
 		return len(r.Bytes) > 0 && sameBits(r.Bytes)
 	case protoIRRC5:
-		return rc5AllOnes(r)
+		return rc5AllOnes(r) || rc5OffHalves(r, s)
 	case protoI2C:
 		return i2cEmpties(r) >= 2
 	}
@@ -147,6 +147,42 @@ func rc5AllOnes(r Result) bool {
 		}
 	}
 	return len(r.Bytes) > 0
+}
+
+// rc5OffHalves reports an RC-5 reading whose marks and spaces are not its half
+// bits, one or two of 889 us: another remote's pulses, which round to them (550
+// and 1650 us). A receiver makes marks longer by what it takes from the spaces,
+// up to some 200 us. One run in five may be off (noise).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func rc5OffHalves(r Result, s *sliced) bool {
+	if !(r.SPB > 0) || len(r.Spans) == 0 {
+		return false
+	}
+	half := r.SPB / 2
+	m, high := irMarks(*s, 889e-6/half, false)
+	if high != r.Inverted {
+		m, _ = irMarks(*s, 889e-6/half, true)
+	}
+	from, to := float64(r.Spans[0].I0)-1, float64(r.Spans[len(r.Spans)-1].I1)+1
+	runs, off := 0, 0
+	count := func(d float64) {
+		if d < 2.5*half {
+			runs++
+			if min(math.Abs(d-half), math.Abs(d-2*half)) > .3*half {
+				off++
+			}
+		}
+	}
+	for i := range m {
+		if m[i].x0 < from || m[i].x1 > to {
+			continue
+		}
+		count(m[i].x1 - m[i].x0)
+		if i+1 < len(m) && m[i+1].x1 <= to {
+			count(m[i+1].x0 - m[i].x1)
+		}
+	}
+	return off*5 > runs
 }
 
 // i2cEmpties counts an I2C reading's STOPs without a transfer: right after a
