@@ -279,6 +279,7 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	if c.held(ctx) {
 		return Capture{}, false
 	}
+	c.boardFault()
 	s, gen := c.wanted()
 	// a stop alone: a setting committed with it shows the record again
 	committed, stopAlone := false, c.running && c.stopOnly(s)
@@ -334,6 +335,32 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 		cp.ForcedMost = forcedRoom + time.Duration(2*float64(c.plan.Depth)*c.plan.SampleS*float64(time.Second))
 	}
 	return cp, true
+}
+
+// boardFault tells the user of a part of the scope the board goes on without
+// (hal.FaultNoter), and takes the front end's settings as they are for those
+// asked for, which it did not get.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-1001
+func (c *HALCycle) boardFault() {
+	fn, ok := c.b.Acquirer().(hal.FaultNoter)
+	if !ok {
+		return
+	}
+	err := fn.TakeFault()
+	if err == nil {
+		return
+	}
+	c.cfg.Logf("engine: %v", err)
+	c.inst.Refused(err)
+	s := c.cur.Clone()
+	for ch := range s.Channels {
+		had := c.b.FrontEnd().Get(ch)
+		s.Channels[ch].VoltsDiv, s.Channels[ch].OffsetV, s.Channels[ch].BWLimit = had.VoltsDiv, had.OffsetV, had.BWLimit
+	}
+	c.cur, c.good = s, s
+	c.inst.Applied(s, c.gen) // unless something was set meanwhile: that is tried
+	c.want.ok = false
+	c.gen = 0
 }
 
 // forcedRoom is the time a forced capture has beside its record's.

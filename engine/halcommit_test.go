@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,6 +150,63 @@ func TestASettingThatNeverCommitsIsGivenUp(t *testing.T) {
 	waitUntil(t, "the last state wanted", func() bool { return inst.State().Channels[0].VoltsDiv == 1 })
 	if n, v := b.fe.state(); n != commitTries+1 || v != 1 {
 		t.Fatalf("%d commits, %g V/div; want %d tries and the last state's 1 V/div", n, v, commitTries)
+	}
+}
+
+// lostFrontEnd is an acquirer that goes on without the front end once lost is set.
+type lostFrontEnd struct {
+	hal.Acquirer
+	lost *atomic.Pointer[hal.Refusal]
+}
+
+// TRLC-LINKS: REQ-DSO-008
+func (a lostFrontEnd) TakeFault() error {
+	if r := a.lost.Swap(nil); r != nil {
+		return r
+	}
+	return nil
+}
+
+type lostFrontEndBoard struct {
+	commitBoard
+	lost *atomic.Pointer[hal.Refusal]
+}
+
+// TRLC-LINKS: REQ-DSO-008
+func (b lostFrontEndBoard) Acquirer() hal.Acquirer {
+	return lostFrontEnd{b.commitBoard.Acquirer(), b.lost}
+}
+
+// A board that goes on without its front end is told of once, and the V/div is
+// the one the hardware has, not the one asked for; captures go on.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-1001
+func TestAFrontEndThatIsLostIsToldAndTheScaleIsItsOwn(t *testing.T) {
+	cb := commitBoard{Board: halfake.New(halfake.Config{})}
+	cb.fe = &answeringFrontEnd{FrontEnd: cb.Board.FrontEnd()}
+	b := lostFrontEndBoard{cb, &atomic.Pointer[hal.Refusal]{}}
+	inst := instrument.New(loopState(hal.Auto), nil)
+	var mu sync.Mutex
+	var told []error
+	inst.OnRefused(func(err error) { mu.Lock(); told = append(told, err); mu.Unlock() })
+	c := startLoop(b, inst)
+	defer c.stop()
+	setVdiv(t, inst, 5)
+	waitUntil(t, "5 V/div on the board", func() bool { _, v := b.fe.state(); return v == 5 })
+	ch := b.commitBoard.FrontEnd().Get(0)
+	ch.VoltsDiv = 2 // the hardware's own
+	if _, err := cb.Board.FrontEnd().Set(0, ch); err != nil {
+		t.Fatal(err)
+	}
+	b.lost.Store(&hal.Refusal{Feature: "the front end", Reason: "it does not answer"})
+	waitUntil(t, "the hardware's V/div wanted", func() bool { return inst.State().Channels[0].VoltsDiv == 2 })
+	c.mu.Lock()
+	n := len(c.frames)
+	c.mu.Unlock()
+	c.waitFor(t, n+3)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(told) != 1 || inst.State().Channels[0].VoltsDiv != 2 {
+		t.Errorf("told %v, %g V/div wanted", told, inst.State().Channels[0].VoltsDiv)
 	}
 }
 

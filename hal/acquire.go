@@ -125,6 +125,15 @@ type Acquirer interface {
 	State() AcqState // ANY
 }
 
+// FaultNoter is an Acquirer that captures on without a part of the scope that
+// does not answer, on what it has.
+type FaultNoter interface {
+	// TakeFault is what the user is to be told of such a part, once; nil when
+	// there is nothing new. The front end's settings are then those it has
+	// (FrontEnd.Get), whatever was asked for. OWNER.
+	TakeFault() error
+}
+
 // RateNoter is an Acquirer that says what holds a record of one channel at
 // the rate of more: the board combines its converters on a channel shown
 // alone, unless something else needs them.

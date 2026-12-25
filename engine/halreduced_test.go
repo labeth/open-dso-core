@@ -209,7 +209,7 @@ func TestReducedLivePicture(t *testing.T) {
 	c := startLoop(b, inst)
 	c.waitFor(t, 3)
 	for _, r := range b.log.all() {
-		if r.w.Role == hal.Stretch && r.w.Span <= stretchSamples {
+		if r.w.Role == hal.Stretch && r.w.Span <= 8128 {
 			continue // a few samples for the mean and RMS
 		}
 		if r.w.Role == hal.Main && (r.w.Want != sample.PeakPairs || r.w.Points <= 0 || r.w.Points > 4000) || r.w.Role != hal.Main && r.w.Span > 2048 {
