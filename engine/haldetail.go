@@ -188,7 +188,15 @@ func (c *HALCycle) viewWindow(ctx context.Context, f *sample.Frame, role sample.
 	if span <= 2*float64(buckets) {
 		w.Points, w.Want = 0, c.wordContent()
 	}
-	g, err := c.read(ctx, w)
+	g, err := (*sample.Frame)(nil), error(nil)
+	if fast, ok := viewFabric(w); ok {
+		if g, err = c.read(ctx, fast); err == nil {
+			w, from, span = fast, float64(fast.StartSample), float64(fast.Span)
+		}
+	}
+	if g == nil || err != nil { // or past the record's end by a bucket
+		g, err = c.read(ctx, w)
+	}
 	if err != nil || g.Len() < 2 {
 		return
 	}
@@ -197,6 +205,32 @@ func (c *HALCycle) viewWindow(ctx context.Context, f *sample.Frame, role sample.
 		shown -= by
 	}
 	f.Details = append(f.Details, sample.Detail{Role: role, From: c.indexOf(f, shown), To: c.indexOf(f, shown+span), Frame: g})
+}
+
+// viewWhole is the acquired samples a view's bucket is a multiple of, for a
+// fabric to reduce it: an even number of words of one or two samples.
+const viewWhole = 4
+
+// viewFabric is view window w with buckets of whole words, a little finer and
+// up to two buckets longer, which a board whose fabric reduces a record reads
+// from it reduced. (With any other bucket the SDS1000 read every sample of the
+// stretch, ten times as much, and reduced it on its processor.) ok is false for
+// raw samples and for buckets so short that all are soon read.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func viewFabric(w hal.Window) (fast hal.Window, ok bool) {
+	if w.Points <= 0 {
+		return w, false
+	}
+	per := w.Span / int64(w.Points)
+	if per < 2*viewWhole {
+		return w, false
+	}
+	per -= per % viewWhole
+	start := w.StartSample - ((w.StartSample%viewWhole)+viewWhole)%viewWhole
+	n := (w.StartSample + w.Span - start + per - 1) / per
+	n += n & 1 // the reducer takes buckets in pairs
+	w.StartSample, w.Span, w.Points = start, n*per, int(n)
+	return w, true
 }
 
 // rawWindow is an edge window of the capture, raw, centred o acquired

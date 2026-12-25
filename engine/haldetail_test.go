@@ -190,3 +190,32 @@ func TestHALReadsNoDetailNobodyTakes(t *testing.T) {
 		t.Error("a mean of no samples")
 	}
 }
+
+// A zoomed stretch is asked for in buckets a fabric reduces: whole words, two
+// buckets of them, no coarser than wanted and over all of the stretch. Else
+// every sample of it goes to the processor.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func TestAViewIsReadInTheFabricsBuckets(t *testing.T) {
+	for _, w := range []hal.Window{
+		{StartSample: -25001, Span: 55003, Points: 1000},
+		{StartSample: 7, Span: 8192, Points: 1024},
+		{StartSample: -3, Span: 1<<20 - 5, Points: 402},
+	} {
+		got, ok := viewFabric(w)
+		per := got.Span / int64(got.Points)
+		if !ok || per*int64(got.Points) != got.Span || per%4 != 0 || got.StartSample%4 != 0 || got.Points%2 != 0 {
+			t.Errorf("%+v is read as %+v (%v)", w, got, ok)
+		}
+		if per > w.Span/int64(w.Points) || got.StartSample > w.StartSample || got.StartSample+got.Span < w.StartSample+w.Span || got.Span > w.Span+2*per+4 {
+			t.Errorf("%+v is read as %+v: coarser, short of it or far past it", w, got)
+		}
+		if got.Points > 2*viewMaxBuckets {
+			t.Errorf("%+v is read in %d buckets", w, got.Points)
+		}
+	}
+	for _, w := range []hal.Window{{Span: 3000}, {Span: 3000, Points: 1000}} {
+		if _, ok := viewFabric(w); ok {
+			t.Errorf("%+v is not read sample by sample", w)
+		}
+	}
+}
