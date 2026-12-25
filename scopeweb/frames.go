@@ -376,6 +376,22 @@ func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
 	return s.buildReply(f, q, new(wire.ReplyBuf))
 }
 
+// shownCodes are channel ch's codes c as its coupling cpl shows them, or the
+// samples lent for a whole record (lend). A channel the record does not hold is
+// a line that takes no memory.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
+func shownCodes(f *sample.Frame, ch int, c []uint8, cpl int, lend bool, b *wire.ReplyBuf) ([]uint8, wire.LentSamples) {
+	switch {
+	case f.Traces[ch].Absent():
+		return grounded[:min(f.Len(), len(grounded))], wire.LentSamples{Line: f.Len()}
+	case lend:
+		return c, lendCodes(c[:f.Len()], cpl)
+	case cpl != 0:
+		return couple(b, ch, c[:f.Len()], c[:f.Len()], cpl), wire.LentSamples{}
+	}
+	return c, wire.LentSamples{}
+}
+
 // buildReply is BuildReply for a frame with news, its arrays in b.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire.FrameReply {
@@ -408,14 +424,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	if f.Len() > 0 && !f.Flags.Has(sample.Envelope) {
 		cpl[0], cpl[1] = sc.Coupling(0), sc.Coupling(1)
 		for ch, c := range [...]*[]uint8{&c1, &c2} {
-			if f.Traces[ch].Absent() {
-				lent[ch] = wire.LentSamples{Line: f.Len()}
-				*c = grounded[:min(f.Len(), len(grounded))]
-			} else if q.Lend {
-				lent[ch] = lendCodes((*c)[:f.Len()], cpl[ch])
-			} else if cpl[ch] != 0 {
-				*c = couple(b, ch, (*c)[:f.Len()], (*c)[:f.Len()], cpl[ch])
-			}
+			*c, lent[ch] = shownCodes(f, ch, *c, cpl[ch], q.Lend, b)
 			if cpl[ch] != 0 {
 				moff[ch] = 0
 			}

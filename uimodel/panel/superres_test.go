@@ -256,7 +256,7 @@ func TestSuperresWithinTheScopesMemory(t *testing.T) {
 		eng.SetRunning(true)
 		w := make([]uint8, 2048)
 		for i := range w { // one slow step: no period to stack instead
-			w[i] = uint8(min(60+max(0, i-900), 190)) //nolint:gosec // G115: at most 190
+			w[i] = uint8(min(60+max(0, i-900), 190))
 		}
 		f := &sample.Frame{TriggerAt: 1000, SampleS: 2e-9, Seq: 1, Traces: []sample.Trace{{Codes8: w, Valid: len(w)}, {Ch: 1, Codes8: w, Valid: len(w)}}}
 		c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })

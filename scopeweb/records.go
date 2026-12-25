@@ -92,40 +92,12 @@ func (s *Scope) recordOf(f *sample.Frame) (wire.Record, bool) {
 	if f.Lasting || f.Store.Held() {
 		codes = func(c []byte) []byte { return c }
 	}
+	fill := manyInto
 	if s.twoChannel8() {
-		n := f.Len()
-		var c [2][]byte
-		for ch := range c {
-			if ch < len(f.Traces) && f.Traces[ch].Absent() {
-				c[ch] = sample.FlatLine(n)
-				continue
-			}
-			c[ch] = f.Codes8(ch)
-			n = min(n, len(c[ch]))
-		}
-		if n < recordMin {
-			return rec, false
-		}
-		rec.C1, rec.C2 = codes(c[0][:n]), codes(c[1][:n])
-	} else {
-		if len(f.Traces) == 0 || f.Len() < recordMin {
-			return rec, false
-		}
-		for i := range f.Traces {
-			t := &f.Traces[i]
-			if t.Unread {
-				continue
-			}
-			v := t.View8()
-			if len(v) < recordMin {
-				return rec, false
-			}
-			vpc, off := view8Scale(t)
-			if t.Format.Storage != sample.U16 { // View8 of a wider converter's is its own
-				v = codes(v)
-			}
-			rec.Chans = append(rec.Chans, wire.RecordChan{Ch: t.Ch, Codes: v, Vpc: vpc, Off: off})
-		}
+		fill = twoInto
+	}
+	if !fill(&rec, f, codes) {
+		return rec, false
 	}
 	if f.Lasting || f.Store.Held() {
 		held := &sample.Frame{}
@@ -133,4 +105,49 @@ func (s *Scope) recordOf(f *sample.Frame) (wire.Record, bool) {
 		rec.Release = held.Release
 	}
 	return rec, true
+}
+
+// twoInto puts a two-channel 8-bit scope's record in rec, its samples through
+// codes. False when it holds too few.
+// TRLC-LINKS: REQ-DSO-280
+func twoInto(rec *wire.Record, f *sample.Frame, codes func([]byte) []byte) bool {
+	n := f.Len()
+	var c [2][]byte
+	for ch := range c {
+		if ch < len(f.Traces) && f.Traces[ch].Absent() {
+			c[ch] = sample.FlatLine(n)
+			continue
+		}
+		c[ch] = f.Codes8(ch)
+		n = min(n, len(c[ch]))
+	}
+	if n < recordMin {
+		return false
+	}
+	rec.C1, rec.C2 = codes(c[0][:n]), codes(c[1][:n])
+	return true
+}
+
+// manyInto is twoInto for any other scope: every channel with its own scale.
+// TRLC-LINKS: REQ-DSO-280
+func manyInto(rec *wire.Record, f *sample.Frame, codes func([]byte) []byte) bool {
+	if len(f.Traces) == 0 || f.Len() < recordMin {
+		return false
+	}
+	for i := range f.Traces {
+		t := &f.Traces[i]
+		if t.Unread {
+			continue
+		}
+		v := t.View8()
+		if len(v) < recordMin {
+			return false
+		}
+		vpc, off := view8Scale(t)
+		if t.Format.Storage != sample.U16 { // View8 of a wider converter's is its own
+			v = codes(v)
+		}
+		rec.Chans = append(rec.Chans, wire.RecordChan{Ch: t.Ch, Codes: v, Vpc: vpc, Off: off})
+	}
+	return true
 }

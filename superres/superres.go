@@ -31,7 +31,7 @@ func jsRound(x float64) int { return int(math.Floor(x + 0.5)) }
 type chanState struct {
 	sum, sum2, cnt, sumA, cntA []float64
 	ref                        []float32 // reference for the drift fit
-	vpc, offV                  float64
+	vpc                        float64
 	clipSkips                  int
 }
 
