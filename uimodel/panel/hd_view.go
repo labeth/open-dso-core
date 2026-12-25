@@ -814,7 +814,7 @@ func (h *hdFill) cursors() {
 			ID: hdCursorMarks[k], Text: hdCursorNames[k], Value: h.settingOf(cursorRowID(k)), Colour: hdCursorInk, Active: s.curSel == k,
 		}
 		if s.curType == 1 {
-			y := h.level(s.curVCh, s.curV[k])
+			y := h.level(s.curVCh, s.shown(s.curVCh, s.curV[k]))
 			m.Axis, m.From, m.To = touchui.LevelAxis, [2]float64{v.Window[0], y}, [2]float64{v.Window[1], y}
 		} else {
 			x := h.timePart(s.curT[k])

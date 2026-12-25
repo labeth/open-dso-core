@@ -96,9 +96,9 @@ func (f *flips) IsInverted(ch int) bool { return f[ch] }
 func (f *flips) SetInverted(ch int, on bool) { f[ch] = on }
 
 // An inverted channel is drawn mirrored about the screen's centre, and its
-// voltage cursors with it: a cursor is on the trace at its volts, placed on
-// the screen it takes the volts the trace has there, and the other channel's
-// read as ever.
+// voltage cursors with it: a cursor stays on the trace and reads the volts
+// shown, as the measurements beside it do, typed and placed alike, and the other
+// channel's read as ever.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-021
 func TestVoltCursorsFollowTheInvert(t *testing.T) {
 	c, _, _ := newC(t)
@@ -114,7 +114,7 @@ func TestVoltCursorsFollowTheInvert(t *testing.T) {
 	f[0] = true
 	s := c.snap()
 	for k := range 2 {
-		if math.Abs(s.curY[k]-(1-up.curY[k])) > 1e-9 || s.curV[k] != up.curV[k] {
+		if math.Abs(s.curY[k]-(1-up.curY[k])) > 1e-9 || s.curV[k] != -up.curV[k] {
 			t.Errorf("cursor %d at %g V shows at %g of the screen, upright at %g: want it mirrored", k, s.curV[k], s.curY[k], up.curY[k])
 		}
 		if v := cursorVoltAt(s, s.curY[k], 0); math.Abs(v-s.curV[k]) > 1e-9 {
@@ -123,6 +123,12 @@ func TestVoltCursorsFollowTheInvert(t *testing.T) {
 	}
 	if a, b := cursorVoltAt(s, 0.25, 1), cursorVoltAt(up, 0.25, 1); a != b {
 		t.Errorf("CH2, not inverted, reads %g V where it read %g", a, b)
+	}
+	if r := c.SheetSet("curs.a", 0.25, ""); !r.OK {
+		t.Fatalf("0.25 V typed: %+v", r)
+	}
+	if s := c.snap(); math.Abs(s.curV[0]-0.25) > 1e-9 || s.curY[0] >= 0.5 && s.offV[0] == 0 {
+		t.Errorf("0.25 V typed reads %g V, %g of the screen down", s.curV[0], s.curY[0])
 	}
 	if lo, hi := cursorRange(s); lo >= hi {
 		t.Errorf("the cursor's range is %g to %g V", lo, hi)
@@ -226,6 +232,45 @@ func TestTimeCursorsHaveNoVoltsOnAnEnvelope(t *testing.T) {
 	for _, f := range c.View().Meas.Facts {
 		if f.Name == "ΔV" && !strings.Contains(f.Value, "—") {
 			t.Errorf("ΔV is %q", f.Value)
+		}
+	}
+}
+
+// MEASURE's voltage cursors stand on the trace's top and base as drawn, and read
+// what the table beside them does, however the channel is coupled or inverted.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-224
+func TestMeasureCursorsOnTheDrawnTrace(t *testing.T) {
+	for _, cpl := range []int{dsp.CoupleDC, dsp.CoupleAC} {
+		for _, inv := range []bool{false, true} {
+			c, eng, fe := newC(t)
+			eng.set(func(st *instrument.Stats) { st.TdivS, st.TrigPosFrac = 500e-6, 0.5 })
+			fe.SetOffset(0, 0.5)
+			if err := fe.SetCoupling(0, cpl); err != nil {
+				t.Fatal(err)
+			}
+			c.inverter = &flips{inv}
+			const n = 20000
+			codes := make([]uint8, n)
+			for i := range codes {
+				codes[i] = uint8(110 + 50*(i/1000%2)) //nolint:gosec // G115: 110 or 160
+			}
+			f := &sample.Frame{
+				WinPoints: n, TriggerAt: n / 2, SampleS: 5e-3 / n, Snapshot: sample.Settings{TdivS: 500e-6},
+				Traces: []sample.Trace{{Codes8: codes, Valid: n}, {Ch: 1, Codes8: codes, Valid: n}},
+			}
+			c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+			c.mu.Lock()
+			c.curOn, c.curType, c.curPend = true, 1, nil
+			c.mu.Unlock()
+			c.measureCursors()
+			s := c.snap()
+			var buf []uint8
+			m := measureCh(&buf, f, s, 0)
+			step := readGridOf(s, 0).stepV
+			a, b := cursorVolts(s, 0)
+			if math.Abs(a-m.Vtop) > step || math.Abs(b-m.Vbase) > step || s.curY[0] >= s.curY[1] {
+				t.Errorf("coupling %d, inverted %v: the cursors read %.4g and %.4g V at %.3g and %.3g, the table %.4g and %.4g V", cpl, inv, a, b, s.curY[0], s.curY[1], m.Vtop, m.Vbase)
+			}
 		}
 	}
 }

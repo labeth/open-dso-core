@@ -336,7 +336,7 @@ var (
 // measureCursors sets MEASURE's cursors up on the signal AUTO framed, so a
 // measurement by hand starts from them: the time cursors on one period from
 // the trigger's rising edge (one period before it when the next is off the
-// screen), the voltage cursors on the trigger source's top and base. A
+// screen), the voltage cursors on the trigger source's top and base as drawn. A
 // cursor stays where it was when the signal gives no period or level, or
 // the screen is zoomed.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-224
@@ -348,12 +348,18 @@ func (c *Controller) measureCursors() {
 		return
 	}
 	r := m[src]
+	var drawn *measure.Result // in the volts the measurement table has
+	c.frameFn(func(f *sample.Frame) {
+		if f != nil && f.Codes8Len() > 0 && !f.Flags.Has(sample.Envelope) {
+			var buf []uint8
+			drawn = measureCh(&buf, f, s, src)
+		}
+	})
 	pos := s.st.TrigPosFrac
 	if !(pos >= 0 && pos <= 1) {
 		pos = 0.5
 	}
 	screen := 10 * s.st.TdivS
-	vd, off := s.vdivTip(src), s.offV[src]*s.probe[src]
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r.HasTiming && r.Period > 0 && screen > 0 && s.zoom <= 1 {
@@ -366,11 +372,9 @@ func (c *Controller) measureCursors() {
 			c.curT = [2]float64{(a - pos) * screen, (b - pos) * screen}
 		}
 	}
-	if vd > 0 && r.Vtop > r.Vbase {
-		y := func(v float64) float64 { return (4 - (v+off)/vd) / 8 } // cursorVoltAt's inverse
-		if ya, yb := y(r.Vtop), y(r.Vbase); ya >= 0 && yb <= 1 {
-			c.curV, c.curVCh = [2]float64{r.Vtop, r.Vbase}, src
-		}
+	if s.vdivTip(src) > 0 && drawn != nil && drawn.Vtop > drawn.Vbase &&
+		cursorYOf(s, drawn.Vtop, src) >= 0 && cursorYOf(s, drawn.Vbase, src) <= 1 {
+		c.curV, c.curVCh = [2]float64{s.shown(src, drawn.Vtop), s.shown(src, drawn.Vbase)}, src
 	}
 }
 

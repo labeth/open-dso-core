@@ -162,13 +162,18 @@ function curScale(ch) {
   return { vpc: frame["vpc" + n] || 1 / 25, z: chanZoom(n), off: frame["off" + n + "_v"] || 0 };
 }
 
-// curVoltAt is channel ch's volts at canvas fraction y, on its trace as drawn
-// (inverted, that is mirrored about the centre).
+// curTip is channel ch's volts at its tip at canvas fraction y, on its trace as
+// drawn: what a cursor is kept at, so it stays on a trace that is inverted.
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
-function curVoltAt(y, ch) {
+function curTip(y, ch) {
   const k = curScale(ch);
   return (chanCode(ch > 1 ? ch : 1, codeAtY(y, k.z)) - 128) * k.vpc - k.off;
 }
+
+// curVolts is volts v at channel ch's tip as the screen shows them: of the other
+// sign when it is inverted, as the measurements'.
+// TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
+function curVolts(v, ch) { return chanInv(ch > 1 ? ch : 1) ? 0 - v : v; }
 
 // curYAt is the canvas fraction of channel ch's volts v.
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
@@ -191,7 +196,7 @@ function curSync() {
   if (!curAnchored()) return;
   if (!cur.at) {
     const ch = chanNums().find((n) => view["c" + n]) || 1;
-    cur.at = { t1: curTimeAt(cur.t1), t2: curTimeAt(cur.t2), v1: curVoltAt(cur.v1, ch), v2: curVoltAt(cur.v2, ch), ch };
+    cur.at = { t1: curTimeAt(cur.t1), t2: curTimeAt(cur.t2), v1: curTip(cur.v1, ch), v2: curTip(cur.v2, ch), ch };
     return;
   }
   cur.t1 = curXAt(cur.at.t1); cur.t2 = curXAt(cur.at.t2);
@@ -203,7 +208,7 @@ function curSync() {
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-217
 function curAnchor(k) {
   if (!curAnchored() || !cur.at) return;
-  cur.at[k] = k[0] === "t" ? curTimeAt(cur[k]) : curVoltAt(cur[k], cur.at.ch);
+  cur.at[k] = k[0] === "t" ? curTimeAt(cur[k]) : curTip(cur[k], cur.at.ch);
 }
 
 // curShows reports whether the cursors of kind "t" (time) or "v" (voltage)
@@ -239,7 +244,7 @@ function updateCursors() {
       html = fact("A", eng34(ta, "s")) + fact("B", eng34(tb, "s")) + fact("Δt", eng34(dt, "s"), "acc") + fact("1/Δt", dt > 0 ? eng34(1 / dt, "Hz") : "—", "acc");
     } else {
       // TRLC-LINKS: REQ-DSO-217
-      const v = (y, ch) => cur.at && ch === cur.at.ch && curAnchored() ? cur.at[y] : curVoltAt(cur[y], ch);
+      const v = (y, ch) => curVolts(cur.at && ch === cur.at.ch && curAnchored() ? cur.at[y] : curTip(cur[y], ch), ch);
       const nums = chanNums().filter((n) => view["c" + n]);
       // TRLC-LINKS: REQ-DSO-319
       const row = (k, f) => `<tr><th>${k}</th>` + nums.map((n) => `<td class="cc${n}">${eng34(f(n), "V")}</td>`).join("") + "</tr>";

@@ -406,7 +406,7 @@ type sv struct {
 	curType        int
 	curSel         int
 	curX, curY     [2]float64 // the cursors' screen fractions now (beyond 0..1 off the screen)
-	curT, curV     [2]float64 // their times from the trigger (s) and volts at curVCh's tip
+	curT, curV     [2]float64 // their times from the trigger (s) and volts as curVCh shows them
 	curVCh         int
 	records        float64 // the record's length in screens (0: no frame yet)
 	refHas         [2]bool

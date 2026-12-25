@@ -353,12 +353,13 @@ func (c *Controller) snapInto(s *sv) {
 	s.records = math.Float64frombits(c.curRecords.Load())
 	if c.curPend != nil { // anchor fractions to the signal on the scales now
 		for k := range 2 {
-			c.curT[k], c.curV[k] = cursorTimeAt(s, c.curPend[0][k]), cursorVoltAt(s, c.curPend[1][k], c.curVCh)
+			c.curT[k], c.curV[k] = cursorTimeAt(s, c.curPend[0][k]), s.shown(c.curVCh, cursorVoltAt(s, c.curPend[1][k], c.curVCh))
 		}
 		c.curPend = nil
 	}
 	s.curOn, s.curType, s.curSel, s.curT, s.curV, s.curVCh = c.curOn, c.curType, c.curSel, c.curT, c.curV, c.curVCh
 	for k := range 2 {
+		s.curV[k] = s.shown(s.curVCh, s.curV[k])
 		s.curX[k], s.curY[k] = cursorXOf(s, s.curT[k]), cursorYOf(s, s.curV[k], s.curVCh)
 	}
 	for i, r := range c.refs {
