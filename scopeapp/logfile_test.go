@@ -11,6 +11,24 @@ import (
 	"time"
 )
 
+// The line that says why the program ends is kept though the disk took none for
+// long, and those before it were dropped.
+// TRLC-LINKS: REQ-DSO-295
+func TestTheLastLineIsKept(t *testing.T) {
+	var out bytes.Buffer
+	l := newLog(&out, 0)
+	for range 2 * logRoom / 100 {
+		l.Printf("%0100d", 7)
+	}
+	l.Printf("dropped")
+	l.Must("FATAL: why")
+	for l.write() {
+	}
+	if s := out.String(); strings.Contains(s, "\ndropped") || !strings.Contains(s, "\nFATAL: why\n") {
+		t.Errorf("%d bytes, ending %q", len(s), s[max(0, len(s)-200):])
+	}
+}
+
 // A log that is appended to starts anew at its limit, the one before beside it
 // and none before that: whatever is logged, and however long it was, the disk
 // holds two of them. A file written at an offset is left alone.

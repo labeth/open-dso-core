@@ -20,9 +20,9 @@ type health struct {
 	snap   func() instrument.Stats
 	beats  func() uint64
 	wedged func() bool // the owner loop panicked and parked; nil: not told
-	// failing is when captures began to fail one after the other (zero: they do
-	// not); notice shows what the scope has to say of itself. nil: neither.
-	failing func() time.Time
+	// failing is how many captures failed one after the other, and for how long;
+	// notice shows what the scope has to say of itself. nil: neither.
+	failing func() (n int, long time.Duration)
 	notice  func(text string, fault bool)
 }
 
@@ -84,6 +84,9 @@ type tokenWriter struct {
 	told      bool          // this stand's stack is in the log
 	said      string        // the notice shown
 	restarted time.Time     // when a scope that ended for a fault came back; zero: it did not
+	faults    int           // the times it did so one after the other (resume)
+	fine      time.Time     // since when captures come without a failure; zero: they do not
+	fineAt    uint64        // the pictures there were then
 	read      uint64        // and when the writer last ran
 }
 
@@ -132,8 +135,9 @@ func (w *tokenWriter) beaten() {
 func (w *tokenWriter) write(now time.Time) {
 	s := w.h.snap()
 	beats := w.h.beats()
-	failing := w.failingFor(now)
+	failing, dead := w.failing()
 	w.tell(s, beats, failing, now)
+	w.forgive(s, now)
 	if s.Wedged || w.h.wedged != nil && w.h.wedged() {
 		return
 	}
@@ -162,10 +166,11 @@ func (w *tokenWriter) write(now time.Time) {
 		w.told = true
 		w.logf("health: the capture loop stands still in:\n%s", loopStack())
 	}
-	if failing >= failMost {
+	alive := w.p.alive(beats, now)
+	if dead {
 		return // the supervisor starts the scope again
 	}
-	if d := now.UnixNano() - w.wrote.Load(); !w.p.alive(beats, now) || d >= 0 && d < int64(tokenEvery) {
+	if d := now.UnixNano() - w.wrote.Load(); !alive || d >= 0 && d < int64(tokenEvery) {
 		return
 	}
 	tok := fmt.Sprintf("mode=%s frames=%d beats=%d coherent=%d published=%d ts=%d\n",
@@ -178,16 +183,40 @@ func (w *tokenWriter) write(now time.Time) {
 	}
 }
 
-// failingFor is how long captures have failed one after the other.
+// failing is how long captures have failed one after the other, zero for a single
+// failure, and whether only a new process can help.
 // TRLC-LINKS: REQ-DSO-294
-func (w *tokenWriter) failingFor(now time.Time) time.Duration {
+func (w *tokenWriter) failing() (long time.Duration, dead bool) {
 	if w.h.failing == nil {
-		return 0
+		return 0, false
 	}
-	if at := w.h.failing(); !at.IsZero() {
-		return now.Sub(at)
+	n, long := w.h.failing()
+	if n < 2 {
+		return 0, false
 	}
-	return 0
+	return long, n >= failCount && long >= failMost
+}
+
+// forgive forgets the restarts for faults once captures have come for fineFor.
+// Called with mu held.
+// TRLC-LINKS: REQ-DSO-294
+func (w *tokenWriter) forgive(s instrument.Stats, now time.Time) {
+	if w.faults == 0 {
+		return
+	}
+	bad := !s.Running
+	if w.h.failing != nil {
+		n, _ := w.h.failing()
+		bad = bad || n > 0
+	}
+	switch {
+	case bad:
+		w.fine = time.Time{}
+	case w.fine.IsZero():
+		w.fine, w.fineAt = now, s.Published
+	case now.Sub(w.fine) >= fineFor && s.Published > w.fineAt:
+		w.faults = 0
+	}
 }
 
 // tell shows what the scope has to say of itself: captures that should come and
@@ -209,6 +238,8 @@ func (w *tokenWriter) tell(s instrument.Stats, beats uint64, failing time.Durati
 		say, fault = noticeFailing, true
 	case s.Running && stands:
 		say, fault = noticeStands, true
+	case w.faults >= faultsMost && !s.Running:
+		say = noticeGaveUp // until the user runs it
 	case !w.restarted.IsZero() && now.Sub(w.restarted) < noticeRestartFor:
 		say = noticeRestart
 	}

@@ -107,6 +107,9 @@ type Capture struct {
 	// AutoWait is how long AUTO waits for a trigger before the loop
 	// forces one; 0 when the board sweeps AUTO itself.
 	AutoWait time.Duration
+	// ForcedMost is the longest a forced capture takes to its record; 0: not
+	// known.
+	ForcedMost time.Duration
 }
 
 // Armed is how a capture was armed and served.
@@ -232,6 +235,10 @@ func (l *Loop) pass(ctx context.Context) {
 	l.lastPace = l.cfg.Clock.Now().Sub(doneAt)
 }
 
+// errForcedStands is a capture that took the force and gave no record: a wait
+// for a trigger has no end, one after a trigger has.
+var errForcedStands = errors.New("a forced capture gave no record")
+
 // armAndWait arms the staged capture and serves it until its record is
 // ready: the commit points between polls, a settings change (a fresh
 // capture with them), AUTO forced after its wait, FORCE once. ok is false
@@ -252,6 +259,7 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 	// capture.
 	a.SingleGen = c.SingleGen()
 	aborted := false
+	var forcedAt time.Time
 	var settingsAt time.Time
 	for !l.Stopping() {
 		c.Serve()
@@ -296,10 +304,14 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 		}
 		if cp.Normal && !a.Forced && autoDue {
 			err = l.a.Force()
-			a.Forced = true
+			a.Forced, forcedAt = true, clk.Now()
 			if err != nil {
 				break
 			}
+		}
+		if a.Forced && cp.ForcedMost > 0 && clk.Now().Sub(forcedAt) > cp.ForcedMost {
+			err = errForcedStands
+			break
 		}
 		if l.cfg.WaitSlice <= 0 {
 			clk.Sleep(StatusPollWait(clk.Now().Sub(a.ArmedAt)))

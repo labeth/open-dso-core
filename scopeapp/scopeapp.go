@@ -317,7 +317,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		// the steps of its LONG work, so a stream, an image load or a long
 		// NORMAL wait beats while it progresses, and a wedge does not.
 		h.beats, h.wedged = env.cycle.Beats, loop.Wedged
-		h.failing, h.notice = env.cycle.FailingSince, env.Model.SetNotice
+		h.failing, h.notice = env.cycle.Failing, env.Model.SetNotice
 	}
 	if tok := b.Platform().Handover().HealthTok; tok != "" && h.beats != nil {
 		token.path, token.h = tok, h

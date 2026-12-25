@@ -306,11 +306,13 @@ func (c *HALCycle) rollDrain(ctx context.Context) {
 		cancel()
 		if err != nil {
 			if ctx.Err() == nil && ended == nil {
+				c.captureFailed(failRead, "roll", err)
 				c.rollStop() // the stream ended under us: started again, the view kept
 				r.retryAt = time.Now().Add(100 * time.Millisecond)
 			}
 			return
 		}
+		c.out.good()
 		r.add(b, c.rollScale, time.Now())
 		for i, ch := range r.chans {
 			if ch < len(c.cur.Channels) {

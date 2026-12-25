@@ -16,6 +16,7 @@ import (
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/halfake"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // deafBoard is a board whose acquisition fails while deaf is set.
@@ -87,7 +88,7 @@ func TestAFailedBoardEndsTheScopeAndTheNextGoesOn(t *testing.T) {
 		if err := ended(); err != nil {
 			t.Errorf("asked to end: %v", err)
 		}
-		if run, _ := takeNote(b.path); run != "" {
+		if run, _, _ := takeNote(b.path); run != "" {
 			t.Errorf("a scope asked to end leaves the note %q", run)
 		}
 	}
@@ -101,14 +102,16 @@ func TestFailingCapturesAreToldAndEndTheToken(t *testing.T) {
 	var deaf atomic.Bool
 	b := deafBoard{tokenBoard{quietBoard{halfake.New(halfake.Config{})}, filepath.Join(t.TempDir(), "app.health")}, &deaf}
 	var mu sync.Mutex
-	arms := 0
+	arms, stood := 0, ""
 	env, stop, ended := startScope(t, b, nil, func(f string, a ...any) {
 		mu.Lock()
 		defer mu.Unlock()
 		if strings.HasPrefix(f, "%s: ") {
 			arms++
 		}
-		_ = a
+		if strings.Contains(f, "stood still") && stood == "" {
+			stood = fmt.Sprintf(f, a...)
+		}
 	})
 	defer func() {
 		stop()
@@ -129,9 +132,13 @@ func TestFailingCapturesAreToldAndEndTheToken(t *testing.T) {
 			t.Fatal("the scope attests its health with no captures")
 		}
 	}
+	time.Sleep(stallNoted) // the dead board's log for a while
 	mu.Lock()
 	if arms > 20 {
 		t.Errorf("%d lines in the log for one dead board", arms)
+	}
+	if stood != "" {
+		t.Errorf("the loop beats, and the log has %q", stood)
 	}
 	mu.Unlock()
 	env.Model.SetRunning(false)
@@ -195,5 +202,146 @@ func TestAReadThatStandsIsTold(t *testing.T) {
 		if told != c.told {
 			t.Errorf("%q for %v: told %v", c.busy, c.after, told)
 		}
+	}
+}
+
+// slowDeafBoard is a board whose captures take 1.3 s and whose records cannot be
+// read while deaf is set.
+type slowDeafBoard struct {
+	tokenBoard
+	deaf *atomic.Bool
+}
+
+type slowAcquirer struct {
+	hal.Acquirer
+	armed *atomic.Int64
+}
+
+type deafReadout struct {
+	hal.Readout
+	deaf *atomic.Bool
+}
+
+var slowArmed atomic.Int64
+
+// TRLC-LINKS: REQ-DSO-294
+func (b slowDeafBoard) Acquirer() hal.Acquirer {
+	return slowAcquirer{b.tokenBoard.Acquirer(), &slowArmed}
+}
+
+// TRLC-LINKS: REQ-DSO-294
+func (b slowDeafBoard) Readout() hal.Readout { return deafReadout{b.tokenBoard.Readout(), b.deaf} }
+
+// TRLC-LINKS: REQ-DSO-294
+func (a slowAcquirer) Arm() error {
+	a.armed.Store(time.Now().UnixNano())
+	return a.Acquirer.Arm()
+}
+
+// TRLC-LINKS: REQ-DSO-294
+func (a slowAcquirer) Wait(ctx context.Context, most time.Duration) (hal.Status, error) {
+	if time.Since(time.Unix(0, a.armed.Load())) < 1300*time.Millisecond {
+		time.Sleep(min(most, 10*time.Millisecond))
+		return hal.Status{}, hal.ErrTimeout
+	}
+	return a.Acquirer.Wait(ctx, most)
+}
+
+// TRLC-LINKS: REQ-DSO-294
+func (r deafReadout) Read(ctx context.Context, q hal.ReadRequest, dst []*sample.Frame, yield func()) error {
+	if r.deaf.Load() {
+		return errors.New("the bus does not answer")
+	}
+	return r.Readout.Read(ctx, q, dst, yield)
+}
+
+// Records that cannot be read are told however slowly they come: the wait for the
+// next one is no sign that it can be read.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-304
+func TestSlowCapturesThatCannotBeReadAreTold(t *testing.T) {
+	var deaf atomic.Bool
+	b := slowDeafBoard{tokenBoard{quietBoard{halfake.New(halfake.Config{})}, filepath.Join(t.TempDir(), "app.health")}, &deaf}
+	env, stop, ended := startScope(t, b, nil, t.Logf)
+	waitFor(t, "a capture", func() bool { return env.Model.Snapshot().Published > 0 })
+	deaf.Store(true)
+	for end := time.Now().Add(time.Minute); !env.Model.Snapshot().CaptureFault; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no record can be read, and the scope does not say so")
+		}
+	}
+	deaf.Store(false)
+	for end := time.Now().Add(time.Minute); env.Model.Snapshot().CaptureFault; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("captures come, and the scope says they do not")
+		}
+	}
+	stop()
+	if err := ended(); err != nil {
+		t.Error(err)
+	}
+}
+
+// One failed capture and then long work that goes on is a healthy scope.
+// TRLC-LINKS: REQ-DSO-294
+func TestLongWorkAfterAFailedCaptureIsNoFault(t *testing.T) {
+	var deaf atomic.Bool
+	b := deafBoard{tokenBoard{quietBoard{halfake.New(halfake.Config{})}, filepath.Join(t.TempDir(), "app.health")}, &deaf}
+	env, stop, ended := startScope(t, b, nil, t.Logf)
+	waitFor(t, "captures", func() bool { return env.Model.Snapshot().Published > 3 })
+	done := make(chan bool, 1)
+	env.Model.Post(func(context.Context) { deaf.Store(true) })
+	waitFor(t, "a failure", func() bool { n, _ := env.cycle.Failing(); return n > 0 })
+	env.Model.Post(func(context.Context) {
+		deaf.Store(false)
+		told := false
+		for from := time.Now(); time.Since(from) < noticeAfter+time.Second; time.Sleep(20 * time.Millisecond) {
+			env.cycle.Beat()
+			told = told || env.Model.Snapshot().CaptureFault
+		}
+		done <- told
+	})
+	if <-done {
+		t.Error("work that goes on is told as captures that fail")
+	}
+	stop()
+	if err := ended(); err != nil {
+		t.Error(err)
+	}
+}
+
+// A second fault in a row leaves the scope stopped with the reason on the screen,
+// healthy, so that a setting it cannot capture at does not restart it for ever;
+// captures that come again end the row.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295, REQ-DSO-304
+func TestFaultsInARowEndInAStoppedScope(t *testing.T) {
+	b := tokenBoard{quietBoard{halfake.New(halfake.Config{})}, filepath.Join(t.TempDir(), "app.health")}
+	for n := range 4 {
+		failed := make(chan error, 1)
+		env, _, ended := startScope(t, b, failed, t.Logf)
+		stopped := n >= faultsMost
+		waitFor(t, "the run state", func() bool { return env.Model.Snapshot().Running != stopped })
+		if stopped {
+			waitFor(t, "the reason", func() bool { st := env.Model.Snapshot(); return st.Notice == noticeGaveUp && !st.CaptureFault })
+			waitFor(t, "health token", func() bool { n, _ := token(b.path); return n > 0 })
+			env.Model.SetRunning(true) // the user tries again, and it fails again
+			waitFor(t, "the end of the notice", func() bool { return env.Model.Snapshot().Notice != noticeGaveUp })
+		}
+		failed <- errors.New("the worker is lost")
+		if ended() == nil {
+			t.Fatal("a lost worker did not end the scope")
+		}
+	}
+	w := &tokenWriter{faults: 3, h: health{failing: func() (int, time.Duration) { return 0, 0 }}}
+	t0 := time.Now()
+	st := instrument.Stats{Running: true, Published: 5}
+	w.forgive(st, t0)
+	w.forgive(st, t0.Add(2*fineFor))
+	if w.faults != 3 {
+		t.Error("a scope without a picture since forgets its faults")
+	}
+	st.Published++
+	w.forgive(st, t0.Add(2*fineFor))
+	if w.faults != 0 {
+		t.Error("captures came for two minutes and the faults still count")
 	}
 }

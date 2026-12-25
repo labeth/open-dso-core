@@ -5,6 +5,7 @@ package scopeapp
 import (
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -36,11 +37,14 @@ type Log struct {
 }
 
 // NewLog is a log on out, one of this process's open files, shortened at most
-// bytes when it is a file that is appended to.
+// bytes when it is a file that is appended to; most 0: never, for a process that
+// writes to another's log.
 // TRLC-LINKS: REQ-DSO-295
 func NewLog(out *os.File, most int64) *Log {
 	l := newLog(out, most)
-	l.path = appended(out)
+	if most > 0 {
+		l.path = appended(out)
+	}
 	go l.run()
 	return l
 }
@@ -73,11 +77,19 @@ func appended(out *os.File) string {
 	return path
 }
 
-// Printf adds a line.
+// Printf adds a line, or drops it when the disk has been slow for long.
 // TRLC-LINKS: REQ-DSO-295
-func (l *Log) Printf(format string, a ...any) {
+func (l *Log) Printf(format string, a ...any) { l.add(logRoom, format, a...) }
+
+// Must adds a line however many wait: why the program ends, its last.
+// TRLC-LINKS: REQ-DSO-295
+func (l *Log) Must(format string, a ...any) { l.add(math.MaxInt, format, a...) }
+
+// add adds a line while less than room waits.
+// TRLC-LINKS: REQ-DSO-295
+func (l *Log) add(room int, format string, a ...any) {
 	l.mu.Lock()
-	if len(l.wait) < logRoom {
+	if len(l.wait) < room {
 		l.wait = append(fmt.Appendf(l.wait, format, a...), '\n')
 	} else {
 		l.lost++
