@@ -417,7 +417,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	deep := deeper(f)
 	q.Lend = q.Lend && q.Full && deep && !f.Flags.Has(sample.Envelope) // else no whole record is sent
 	sc := s.scales()
-	c1, c2 := f.Codes8(0), f.Codes8(1)
+	c1, c2 := lineCodes(f, 0), lineCodes(f, 1)
 	moff := off
 	var cpl [2]int
 	var lent [2]wire.LentSamples
@@ -458,8 +458,13 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	switch {
 	case f.Flags.Has(sample.Envelope):
 		rep.IsEnv = true
-		for i, v := range [...][]uint8{f.Min8(0), f.Max8(0), f.Min8(1), f.Max8(1)} {
-			b.Codes[i] = shape.ResampleEnvInto(b.Codes[i], v, len(f.Min8(0)), cols)
+		for ch := range 2 {
+			var lo, hi []uint8 // of a line that holds a channel's place too (lineCodes)
+			if ch < len(f.Traces) {
+				lo, hi = f.Traces[ch].Min8, f.Traces[ch].Max8
+			}
+			b.Codes[2*ch] = shape.ResampleEnvInto(b.Codes[2*ch], lo, len(lo), cols)
+			b.Codes[2*ch+1] = shape.ResampleEnvInto(b.Codes[2*ch+1], hi, len(hi), cols)
 		}
 		rep.E1Min, rep.E1Max, rep.E2Min, rep.E2Max = b.Codes[0], b.Codes[1], b.Codes[2], b.Codes[3]
 		rep.EdgeFrac, rep.WinFrac = -1, 1
@@ -485,11 +490,11 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		rep.Held = b.Held
 		if d := engine.ViewDetail(f, engine.ViewWeb); d != nil && f.Content == sample.PeakPairs && n > 1 {
 			v, vn := d.Frame, d.Frame.Len()
-			if vn > 1 && vn <= len(v.Codes8(0)) && vn <= len(v.Codes8(1)) && d.To > d.From {
+			if vn > 1 && vn <= len(lineCodes(v, 0)) && vn <= len(lineCodes(v, 1)) && d.To > d.From {
 				last := d.To - (d.To-d.From)/float64(vn) // where its last value lies
 				rep.ViewA, rep.ViewB, rep.ViewN = d.From/float64(n-1), last/float64(n-1), vn
 				for ch := range 2 {
-					b.Codes[2+ch] = shape.RawInt16Into(b.Codes[2+ch], couple(b, 2+ch, v.Codes8(ch)[:vn], f.Codes8(ch)[:n], cpl[ch]))
+					b.Codes[2+ch] = shape.RawInt16Into(b.Codes[2+ch], couple(b, 2+ch, lineCodes(v, ch)[:vn], lineCodes(f, ch)[:n], cpl[ch]))
 				}
 				rep.VC1, rep.VC2 = b.Codes[2], b.Codes[3]
 			}
@@ -547,8 +552,8 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 			return q[a:b]
 		}
 		v := shape.MeasVal{
-			M1:  measure.ComputeAcquisition(codes[0], qa(f.Precision(0)), vpc[0], moff[0], f.SampleS, cpl[0], f.Cond.Guard),
-			M2:  measure.ComputeAcquisition(codes[1], qa(f.Precision(1)), vpc[1], moff[1], f.SampleS, cpl[1], f.Cond.Guard),
+			M1:  measure.ComputeAcquisition(codes[0], qa(lineWords(f, 0)), vpc[0], moff[0], f.SampleS, cpl[0], f.Cond.Guard),
+			M2:  measure.ComputeAcquisition(codes[1], qa(lineWords(f, 1)), vpc[1], moff[1], f.SampleS, cpl[1], f.Cond.Guard),
 			Seq: f.Seq, EdgeRead: engine.EdgeRead(f),
 		}
 		if f.Content == sample.PeakPairs {
@@ -634,7 +639,7 @@ func wholeRecord(rep *wire.FrameReply, f *sample.Frame, b *wire.ReplyBuf, c [2][
 	for ch := range c {
 		b.Codes[ch] = shape.RawInt16Into(b.Codes[ch], c[ch][:n])
 		if precision {
-			b.Words[ch] = shape.CoupleQ8Into(b.Words[ch], f.Precision(ch), cpl[ch])
+			b.Words[ch] = shape.CoupleQ8Into(b.Words[ch], lineWords(f, ch), cpl[ch])
 		}
 	}
 	rep.C1, rep.C2 = b.Codes[0], b.Codes[1]
@@ -650,7 +655,7 @@ func wholeRecord(rep *wire.FrameReply, f *sample.Frame, b *wire.ReplyBuf, c [2][
 func measuredCodes(f *sample.Frame, c [2][]uint8, lent [2]wire.LentSamples, off, vpc [2]float64) (codes [2][]uint8, moff [2]float64) {
 	for ch := range lent {
 		switch {
-		case len(f.Precision(ch)) == f.Len(), lent[ch].Line > 0:
+		case len(lineWords(f, ch)) == f.Len(), lent[ch].Line > 0:
 		case lent[ch].Flat:
 			c[ch] = grounded[:min(len(c[ch]), len(grounded))]
 		default:
@@ -718,7 +723,7 @@ func hasWords(f *sample.Frame, n int) bool {
 		if ch < len(f.Traces) && f.Traces[ch].Absent() {
 			continue
 		}
-		if held = true; len(f.Precision(ch)) != n {
+		if held = true; len(lineWords(f, ch)) != n {
 			return false
 		}
 	}
@@ -732,7 +737,27 @@ func lineLen(f *sample.Frame, ch int) int {
 	if ch < len(f.Traces) && f.Traces[ch].Absent() {
 		return f.Len()
 	}
-	return len(f.Codes8(ch))
+	return len(lineCodes(f, ch))
+}
+
+// lineCodes are channel ch's codes, or those of the flat line that holds the
+// place of one f has no samples of (sample.Frame.Codes8 has none of it): a reply
+// carries two channels and marks that one (unread).
+// TRLC-LINKS: REQ-DSO-163
+func lineCodes(f *sample.Frame, ch int) []uint8 {
+	if ch >= len(f.Traces) {
+		return nil
+	}
+	return f.Traces[ch].Codes8
+}
+
+// lineWords is lineCodes of the precision words.
+// TRLC-LINKS: REQ-DSO-163
+func lineWords(f *sample.Frame, ch int) []uint16 {
+	if ch >= len(f.Traces) {
+		return nil
+	}
+	return f.Traces[ch].Precision
 }
 
 // lendTrace lends the n precision words of channel ch.
@@ -741,7 +766,7 @@ func lendTrace(f *sample.Frame, ch, n, mode int) wire.LentSamples {
 	if f.Traces[ch].Absent() {
 		return wire.LentSamples{Line: n, Wide: true}
 	}
-	return lendWords(f.Precision(ch), mode)
+	return lendWords(lineWords(f, ch), mode)
 }
 
 // lendCodes are codes where they lie, under a coupling's display transform.
@@ -826,11 +851,11 @@ func rawFrame(dst *wire.Frame, f *sample.Frame, off, vpc [2]float64, lend bool) 
 			case f.Traces[ch].Absent():
 				hdr.Lent[ch] = wire.LentSamples{Line: n}
 			default:
-				hdr.Lent[ch] = lendCodes(f.Codes8(ch)[:n], 0)
+				hdr.Lent[ch] = lendCodes(lineCodes(f, ch)[:n], 0)
 			}
 		}
 		dst.FromRecord(hdr, [2][]uint8{}, [2][]uint16{})
 		return
 	}
-	dst.FromRecord(hdr, [2][]uint8{f.Codes8(0)[:n], f.Codes8(1)[:n]}, [2][]uint16{f.Precision(0), f.Precision(1)})
+	dst.FromRecord(hdr, [2][]uint8{lineCodes(f, 0)[:n], lineCodes(f, 1)[:n]}, [2][]uint16{lineWords(f, 0), lineWords(f, 1)})
 }

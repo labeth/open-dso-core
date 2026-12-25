@@ -118,7 +118,7 @@ func twoInto(rec *wire.Record, f *sample.Frame, codes func([]byte) []byte) bool 
 			c[ch] = sample.FlatLine(n)
 			continue
 		}
-		c[ch] = f.Codes8(ch)
+		c[ch] = lineCodes(f, ch)
 		n = min(n, len(c[ch]))
 	}
 	if n < recordMin {

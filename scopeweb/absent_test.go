@@ -9,8 +9,13 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/labeth/open-dso-core/hal/halfake"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/scopeweb"
+	"github.com/labeth/open-dso-core/webserver"
 	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
@@ -85,6 +90,35 @@ func TestAnAbsentChannelIsNotSentAsALine(t *testing.T) {
 						}
 					}
 				}
+			}
+		}
+	}
+}
+
+// nextFrames shows frame f as a newer capture at every look.
+type nextFrames struct{ f *sample.Frame }
+
+func (n nextFrames) WithFrame(fn func(*sample.Frame))      { n.f.Seq++; fn(n.f) }
+func (n nextFrames) WaitNext(uint64, time.Duration) uint64 { return n.f.Seq }
+
+// The whole record of a scope with a channel off is served, long or short: a
+// line holds the place of the channel off, or nothing does.
+// TRLC-LINKS: REQ-DSO-280, REQ-DSO-295
+func TestTheRecordWithAChannelOffIsServed(t *testing.T) {
+	for idle := range 2 {
+		for _, line := range []bool{false, true} {
+			f := *pinFrame(5000, func(*sample.Frame) {})
+			want := f.Traces[1-idle].Codes8
+			f.Traces = slices.Clone(f.Traces)
+			tr := &f.Traces[idle]
+			tr.Unread, tr.Codes8, tr.Precision = true, nil, nil
+			if line {
+				tr.Codes8 = sample.FlatLine(5000)
+			}
+			rec := httptest.NewRecorder()
+			webserver.New(scopeweb.New(scopeweb.Config{Board: halfake.New(halfake.Config{}), Instrument: instrument.New(instrument.State{}, nil), Frames: nextFrames{&f}, Scales: pinScales{}})).Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/record.bin?sample_s=1&wait_ms=2000", nil))
+			if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), want) {
+				t.Errorf("C%d off, a line %v: %d, %d bytes: %.200s", idle+1, line, rec.Code, rec.Body.Len(), rec.Body.String())
 			}
 		}
 	}
