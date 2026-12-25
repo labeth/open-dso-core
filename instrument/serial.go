@@ -68,6 +68,15 @@ func (m *Model) SetBackends(b Backends) {
 	m.mu.Unlock()
 }
 
+// SetPeakWhy records why peak detect is not to be had at the settings
+// committed, "" when it is (OWNER).
+// TRLC-LINKS: REQ-DSO-012
+func (m *Model) SetPeakWhy(s string) {
+	m.mu.Lock()
+	m.peakWhy = s
+	m.mu.Unlock()
+}
+
 // SetRateNote records what holds a channel shown alone at the rate of more
 // (hal.RateNoter), "" for nothing (OWNER).
 // TRLC-LINKS: REQ-DSO-010

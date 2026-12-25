@@ -352,6 +352,8 @@ func (p planner) Plan(r hal.Request) (hal.Plan, error) {
 		return hal.Plan{}, hal.Refuse("segments", "this board has no segmented memory")
 	case r.Mode == hal.Stream:
 		return hal.Plan{}, hal.Refuse("stream", "this board has no streamer")
+	case r.Mode == hal.Average || r.Mode == hal.HighRes:
+		return hal.Plan{}, hal.Refuse(hal.ModeRefusal, "this board stores samples only; averaging and ERES are math on frames")
 	case r.TimePerDivS <= 0:
 		return hal.Plan{}, hal.Refuse("timebase", "time/div must be positive")
 	}

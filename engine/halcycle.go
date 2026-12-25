@@ -84,6 +84,7 @@ type HALCycle struct {
 	from    hal.RecordID          // the record every read must be of (halstopped.go); zero: the newest
 	lastRaw time.Time             // when a live picture was last read as samples (liveEnvelope)
 	eresLen int                   // the boxcar a board that filters nothing gets in software (haleres.go)
+	noPeak  string                // why the peak detect chosen is not in effect (sayPeak), said once
 	thinned string                // the mode said to work on a thinned record (sayThinned)
 	basis   basisMemo
 	match   matchMove   // where the last serial trigger's point was moved to (placeTrigger)
@@ -900,6 +901,7 @@ func (c *HALCycle) commitState(s instrument.State, gen uint64) {
 	}
 	c.cur, c.good, c.gen = applied, applied, gen
 	c.running = applied.Running
+	c.sayPeak()
 	c.inst.Applied(applied, gen)
 	c.want.ok = false // Applied wrote the wanted state without a new generation
 	c.inst.SetRun(instrument.Armed)
@@ -943,6 +945,55 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 	}
 	c.inst.SetRateNote(note)
 	return s, err
+}
+
+// peakWhy is why the board's record of request r, asked for in peak detect,
+// would hold picked samples and no extremes: the board's own reason, or a
+// plain one where its plan only shows it. "" where peak detect is true, which
+// it is as well where every sample is recorded.
+// TRLC-LINKS: REQ-DSO-012
+func (c *HALCycle) peakWhy(r hal.Request) string {
+	const picks = "not available at this time/div: one sample of many is kept"
+	p, err := c.b.Planner().Plan(r)
+	var no *hal.Refusal
+	switch {
+	case errors.As(err, &no) && no.Feature == hal.ModeRefusal:
+		return no.Reason
+	case err == nil && p.AcqDecim > 1 && p.Content.Has(sample.RawDecimated):
+		return picks
+	}
+	return ""
+}
+
+// unpeaked is the request r with a normal record in place of a peak detect the
+// board does not do at this timebase (sayPeak says it).
+// TRLC-LINKS: REQ-DSO-012
+func (c *HALCycle) unpeaked(r hal.Request) hal.Request {
+	if r.Mode == hal.PeakDetect && c.peakWhy(r) != "" {
+		r.Mode = hal.Normal
+	}
+	return r
+}
+
+// sayPeak keeps the instrument told why peak detect is not to be had at the
+// committed state, chosen or not: the choice shows it, and no readout calls
+// picked samples extremes. A chosen one that comes to be so is said once.
+// TRLC-LINKS: REQ-DSO-012
+func (c *HALCycle) sayPeak() {
+	r := c.cur.Request()
+	r.Mode = hal.PeakDetect
+	if c.rolls() {
+		r.Mode, r.Peaks = hal.RollMode, true
+	}
+	why := c.peakWhy(r)
+	c.inst.SetPeakWhy(why)
+	if c.cur.Mode != hal.PeakDetect {
+		why = ""
+	}
+	if why != "" && c.noPeak == "" {
+		c.inst.Refused(hal.Refuse("peak detect", why))
+	}
+	c.noPeak = why
 }
 
 // sayThinned says it, once each time the average or the enhanced resolution is
@@ -1002,6 +1053,7 @@ func (c *HALCycle) request(s instrument.State) hal.Request {
 	}
 	c.avg.on = avg
 	r, c.eresLen = c.eresed(r, s)
+	r = c.unpeaked(r)
 	r.PretrigFrac = min(1, max(0, posFracOf(s, divsH(c.b.Profile())))) // the record's share before the trigger is the screen's
 	n := c.need
 	if avg || c.eresLen > 1 && s.Running && !s.Single {

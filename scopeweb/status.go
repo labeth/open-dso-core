@@ -209,6 +209,14 @@ func (s *Scope) status() any {
 	trig.Refused, trig.RefusedSeq = s.refusals.last()
 	out["trig"] = trig
 	out["acq"] = AcqStatus{Mode: acqModeName(st.Mode), Content: f0.content}
+	if s.cfg.Instrument != nil {
+		if why := s.cfg.Instrument.Snapshot().PeakWhy; why != "" {
+			out["peak_why"] = why
+			if st.Mode == hal.PeakDetect {
+				out["acq"] = AcqStatus{Mode: acqModeName(hal.Normal), Content: f0.content} // what is recorded
+			}
+		}
+	}
 	out["channels"] = chans
 	if mr, ok := s.cfg.Parts.Masks.(MaskRunner); ok {
 		k := mr.Counts()

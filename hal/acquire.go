@@ -13,6 +13,10 @@ type Request struct {
 	Depth       int     // samples per channel; 0: auto
 	Mode        AcqMode
 	PrecisionHz float64 // with HighRes: samples of the board's own precision words at this rate, whatever the timebase; 0: a filter over the record
+	// Peaks, with RollMode: the roll view is wanted as each interval's extremes
+	// (peak detect); a board that has only samples to roll plans those, and its
+	// plan's Content says so.
+	Peaks       bool
 	PretrigFrac float64 // fraction of the record before the trigger
 	// PretrigRoom is acquired samples the record holds before the trigger
 	// beyond PretrigFrac's share (bounded by the record): room for a

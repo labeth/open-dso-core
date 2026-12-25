@@ -247,6 +247,93 @@ func (s *suite) planner(t *testing.T) {
 	}
 }
 
+// modes: an acquisition mode the board accepts does something, over the whole
+// timebase ladder: its plan differs from the normal one's in what is stored and
+// its frames hold it. A board without the mode refuses it, and the engine works
+// it out from the frames; one that took it and stored normal records would leave
+// a setting without effect. Peak detect at the full rate, with nothing to
+// reduce, is the normal record.
+// TRLC-LINKS: REQ-DSO-1001, REQ-DSO-012
+func (s *suite) modes(t *testing.T) {
+	t.Helper()
+	keep := s.req
+	defer func() { s.req = keep }()
+	for _, m := range []struct {
+		name string
+		mode hal.AcqMode
+		hz   float64
+		held func(*sample.Frame) bool // the mode's own data
+	}{
+		{"peak detect", hal.PeakDetect, 0, func(f *sample.Frame) bool { return f.Content == sample.PeakPairs }},
+		{"average", hal.Average, 0, conditioned},
+		{"enhanced resolution", hal.HighRes, 0, conditioned},
+		{"precision", hal.HighRes, 7.8125e6, conditioned},
+	} {
+		accepted, read := 0, false
+		for _, tdiv := range s.p.Timebase.TdivS {
+			if r := s.p.Timebase.RollFromS; r > 0 && tdiv >= r {
+				continue
+			}
+			s.req = keep
+			s.req.TimePerDivS = tdiv
+			normal, err := s.b.Planner().Plan(s.req)
+			if err != nil {
+				continue // not a timebase of this request
+			}
+			s.req.Mode, s.req.PrecisionHz = m.mode, m.hz
+			plan, err := s.b.Planner().Plan(s.req)
+			if err != nil {
+				isRefusal(t, err, m.name)
+				continue
+			}
+			accepted++
+			same := plan.Content == normal.Content && plan.SampleS == normal.SampleS && plan.AcqDecim == normal.AcqDecim &&
+				plan.Pick == normal.Pick && plan.Precision == normal.Precision
+			if same {
+				// the normal record has the precision words at this rate or a lower one already
+				words := m.hz > 0 && normal.Precision.RateHz > 0 && normal.Precision.RateHz <= m.hz*1.001
+				if !words && (m.mode != hal.PeakDetect || normal.AcqDecim > 1) {
+					t.Errorf("%s at %g s/div is accepted and stores what the normal mode does: %+v", m.name, tdiv, plan)
+				}
+				continue
+			}
+			if read {
+				continue
+			}
+			read = true
+			spec, err := s.edge(hal.Auto)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, st, err := s.acquire(t.Context(), spec)
+			if err != nil {
+				t.Fatalf("%s at %g s/div: %v", m.name, tdiv, err)
+			}
+			fs, err := s.mainRead(t.Context(), st.Record)
+			if err != nil {
+				t.Fatalf("%s at %g s/div: Read: %v", m.name, tdiv, err)
+			}
+			for _, f := range fs {
+				if !m.held(f) {
+					t.Errorf("%s at %g s/div: the frame is %v without the mode's data", m.name, tdiv, f.Content)
+				}
+			}
+		}
+		t.Logf("%s: accepted at %d timebases, read: %v", m.name, accepted, read)
+	}
+}
+
+// conditioned says that f has finer words than its codes for a channel.
+// TRLC-LINKS: REQ-DSO-1001
+func conditioned(f *sample.Frame) bool {
+	for i := range f.Traces {
+		if len(f.Traces[i].Precision) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // needRefusal: a feature the plan cannot serve is a *Refusal.
 // TRLC-LINKS: REQ-DSO-1001
 func (s *suite) needRefusal(t *testing.T) {

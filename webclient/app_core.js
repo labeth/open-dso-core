@@ -354,7 +354,8 @@ function applyStatus() {
   setFromStatus($("ttype"), st.trig_type || 0);
   updateTriggerQualifiers(st.trig_qual);
   updateQualRow();
-  setFromStatus($("acq"), st.acq_mode || 0);
+  acqPeak(st.peak_why || "");
+  setFromStatus($("acq"), st.acq_mode === 3 && st.peak_why ? 0 : st.acq_mode || 0);
   updateAcqN();
   if (!held($("memdepth")) && st.mem_depth !== undefined) memDepthShow($("memdepth"), st.mem_depth);
   upd($("memdepth"), "disabled", st.band === "sram");
@@ -538,7 +539,8 @@ function updateAcqN() {
   const sub = red ? red.charAt(0).toUpperCase() + red.slice(1).trim() : dl ? "DL+" : perCh;
   const rowOff = !dl; // the DL+ names its rate here
   if ($("rateRow").hidden !== rowOff) $("rateRow").hidden = rowOff;
-  const an = m === 1 ? "Use a repeatable, stable trigger for averaging. Return to Normal to inspect individual captures." : "";
+  let an = m === 1 ? "Use a repeatable, stable trigger for averaging. Return to Normal to inspect individual captures." : "";
+  if (!an && st && st.acq_mode === 3 && st.peak_why) an = "Normal records: peak detect is " + st.peak_why;
   if ($("avgNote").textContent !== an) { $("avgNote").textContent = an; $("avgNote").hidden = !an; }
   if ($("acqSub").textContent !== sub) $("acqSub").textContent = sub;
 }

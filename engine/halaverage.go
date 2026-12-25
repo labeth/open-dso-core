@@ -157,6 +157,9 @@ func (a *average) add(f *sample.Frame) {
 		}
 	}
 	f.SetLen(n)
+	if f.Depth > 0 {
+		f.Depth = n // the average is of the samples read, not of the board's record behind them
+	}
 	if f.TriggerAt >= 0 && f.Content != sample.PeakPairs && !f.Flags.Has(sample.Envelope) {
 		f.TriggerAt = a.anchor
 	}

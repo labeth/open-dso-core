@@ -107,6 +107,7 @@ function frameDisplay(h) {
   // whatever the readout reduced it to (the scope's header gives the same rate)
   const stored = h.capture_s * Math.max(h.acq_decim || 1, 1);
   if (stored > 0 && Math.abs(stored / h.sample_s - 1) > 1e-6) f.capture_sample_s = stored;
+  if (h.capture_depth > 0) f.capture_depth = h.capture_depth;
   if (h.trig_kind) f.trigger_kind = h.trig_kind;
   if (h.acq_decim > 1) f.decimation = h.acq_decim;
   let cols = h.cols | 0;

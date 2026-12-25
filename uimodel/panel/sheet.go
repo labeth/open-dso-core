@@ -519,6 +519,9 @@ func (c *Controller) sheetValueTurn(dir, steps int) {
 		if i < 0 && dir < 0 {
 			j = 0
 		}
+		if len(o) > 0 {
+			j = pastUnfit(j, dir, len(o), func(k int) bool { return o[k].t == noPeakHere })
+		}
 		if j != i {
 			err = r.setEnum(c, s, o[j].v)
 		}

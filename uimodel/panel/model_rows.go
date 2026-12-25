@@ -720,6 +720,10 @@ func chanSwitchRow(id, label, help string, rel func(*sv) bool, why string, on fu
 	}
 }
 
+// noPeakHere is peak detect among the modes where it is not to be had
+// (Stats.PeakWhy); choosing it says why.
+const noPeakHere = "Peak (not here)"
+
 // acqRows are the ACQ tab's rows: the acquisition, super-res and run
 // control.
 // TRLC-LINKS: REQ-DSO-212
@@ -729,13 +733,21 @@ func acqRows() []*row {
 		id: "acq.mode", label: "Mode", kind: wsview.Enum,
 		help: "Normal, averaging, enhanced resolution, peak detect or precision.",
 		opts: func(s *sv) []opt {
-			o := []opt{{0, "Normal"}, {1, "Average"}, {2, "ERes"}, {3, "Peak"}}
+			o := []opt{{0, "Normal"}, {1, "Average"}, {2, "ERes"}, {engine.AcqPeak, "Peak"}}
+			if s.st.PeakWhy != "" {
+				o[3].t = noPeakHere
+			}
 			if isSRAM(s) {
 				o = append(o, opt{4, "Precision"})
 			}
 			return o
 		},
-		get: func(s *sv) int { return s.st.AcqMode },
+		get: func(s *sv) int {
+			if s.st.AcqMode == engine.AcqPeak && s.st.PeakWhy != "" {
+				return engine.AcqNormal // what is recorded; the choice stays for a setting that has it
+			}
+			return s.st.AcqMode
+		},
 		set: func(c *Controller, v int) error { return c.setAcqMode(v) },
 		def: func(c *Controller) error { return c.setAcqMode(0) },
 	}

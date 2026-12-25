@@ -77,19 +77,22 @@ type Stats struct {
 	TrigType        int      `json:"trig_type"`  // 0=edge 1=pulse 2=slope 3=video
 	TrigQual        TrigQual `json:"trig_qual"`  // the pulse/slope qualifier parameters in effect
 	AcqMode         int      `json:"acq_mode"`   // 0=normal 1=average 2=eres 3=peak
-	AvgCount        int      `json:"avg_count"`
-	PrecisionRateHz float64  `json:"precision_rate_hz"`
-	EresLen         int      `json:"eres_len"`
-	WinColStd       float64  `json:"wincol_std"`       // centred cross-frame uniformity
-	WinColRaw       float64  `json:"wincol_std_raw"`   // fixed-position variant
-	WinColMax       float64  `json:"wincol_max"`       // worst centred column
-	ValidDepth      int      `json:"valid_depth"`      // real-signal samples in the drain
-	WinCols         int      `json:"win_cols"`         // display-window width in raw samples
-	MemDepth        int      `json:"mem_depth"`        // configured decimated drain depth
-	Stream          bool     `json:"stream"`           // stitched streaming decode mode on
-	GapMs           float64  `json:"gap_ms"`           // stream: blackout between windows
-	ShortDrains     uint64   `json:"short_drains"`     // drains where BURST_REMAIN held fewer words than the frame asked for
-	StreamOverflows uint64   `json:"stream_overflows"` // roll: STATUS_A.OVERFLOW seen (the drain fell behind the ring)
+	// PeakWhy is why peak detect is not to be had at the settings committed ("":
+	// it is); with AcqMode 3 the records are normal ones then.
+	PeakWhy         string  `json:"peak_why,omitempty"`
+	AvgCount        int     `json:"avg_count"`
+	PrecisionRateHz float64 `json:"precision_rate_hz"`
+	EresLen         int     `json:"eres_len"`
+	WinColStd       float64 `json:"wincol_std"`       // centred cross-frame uniformity
+	WinColRaw       float64 `json:"wincol_std_raw"`   // fixed-position variant
+	WinColMax       float64 `json:"wincol_max"`       // worst centred column
+	ValidDepth      int     `json:"valid_depth"`      // real-signal samples in the drain
+	WinCols         int     `json:"win_cols"`         // display-window width in raw samples
+	MemDepth        int     `json:"mem_depth"`        // configured decimated drain depth
+	Stream          bool    `json:"stream"`           // stitched streaming decode mode on
+	GapMs           float64 `json:"gap_ms"`           // stream: blackout between windows
+	ShortDrains     uint64  `json:"short_drains"`     // drains where BURST_REMAIN held fewer words than the frame asked for
+	StreamOverflows uint64  `json:"stream_overflows"` // roll: STATUS_A.OVERFLOW seen (the drain fell behind the ring)
 
 	// A web page's decoded capture holds the acquisition (decoded_capture.go).
 	DecodedWeb bool `json:"decoded_web,omitempty"`
