@@ -123,7 +123,7 @@ func IRMP(codes []uint8, colTimeS float64, cfg LineCfg) Result { //nolint:gocycl
 	if !(colTimeS > 0) {
 		return Result{Proto: protoIRMP, Error: msgNoSampleTime}
 	}
-	m, high := irMarks(S, colTimeS)
+	m, high := irMarks(S, colTimeS, false)
 	us := func(d float64) float64 { return d * colTimeS * 1e6 }
 	o := newWireOut(S.n, S.sc)
 	good, first, unit := false, 0, 0.0

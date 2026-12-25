@@ -714,7 +714,7 @@ func decodeDSI(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 	if !(colTimeS > 0) {
 		return Result{Proto: protoDSI, Error: msgNoSampleTime}
 	}
-	marks, high := irMarks(S, colTimeS)
+	marks, high := irMarks(S, colTimeS, false)
 	n := S.n
 	us := func(d float64) float64 { return d * colTimeS * 1e6 }
 	const half = 833.33

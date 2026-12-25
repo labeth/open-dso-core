@@ -11,7 +11,9 @@ import (
 // The infrared remote protocols (NEC, Sony SIRC, RC-5, RC-6) read a line as
 // marks (the carrier on) and spaces. The idle level is the level of the
 // line's longest run, so a demodulating receiver's active-low output and an
-// emitter's active-high drive read alike; a mark still carrying its carrier
+// emitter's active-high drive read alike; where it reads no whole frame the
+// other polarity is tried, as a record with little idle around a frame has the
+// leader for its longest run. A mark still carrying its carrier
 // (bursts at 36-40 kHz) is one mark, its gaps under irMergeUs merged.
 // Mirrored step for step by decode_ir.js.
 
@@ -30,15 +32,19 @@ type IRCfg struct {
 	Format    string
 }
 
-// irMarks finds the line's marks and whether they are its high level.
+// irMarks finds the line's marks and whether they are its high level: the
+// level its longest run is not at, or with flip the other.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-234
-func irMarks(sl sliced, colTimeS float64) ([]irMark, bool) {
+func irMarks(sl sliced, colTimeS float64, flip bool) ([]irMark, bool) {
 	runs := levelRuns(sl)
 	longest, idle := -1.0, 1
 	for _, r := range runs {
 		if d := r.x1 - r.x0; d > longest {
 			longest, idle = d, r.lvl
 		}
+	}
+	if flip {
+		idle = 1 - idle
 	}
 	active := 1 - idle
 	marks := make([]irMark, 0, len(runs)/2+1)
@@ -68,10 +74,19 @@ func irDecode(proto string, codes []uint8, colTimeS float64, cfg IRCfg,
 	if !(colTimeS > 0) {
 		return Result{Proto: proto, Error: msgNoSampleTime}
 	}
-	marks, high := irMarks(S, colTimeS)
-	// about a span a mark (a bit, or a frame's leader)
-	out := &irOut{format: cfg.Format, spans: make([]Span, 0, len(marks)+2)}
-	read(marks, func(d float64) float64 { return d * colTimeS * 1e6 }, S.n, out)
+	try := func(flip bool) (*irOut, bool) {
+		marks, high := irMarks(S, colTimeS, flip)
+		// about a span a mark (a bit, or a frame's leader)
+		out := &irOut{format: cfg.Format, spans: make([]Span, 0, len(marks)+2)}
+		read(marks, func(d float64) float64 { return d * colTimeS * 1e6 }, S.n, out)
+		return out, high
+	}
+	out, high := try(false)
+	if !out.good {
+		if o, h := try(true); o.good {
+			out, high = o, h
+		}
+	}
 	if len(out.spans) == 0 {
 		return Result{Proto: proto, Error: "no " + irNames[proto] + " frame"}
 	}
