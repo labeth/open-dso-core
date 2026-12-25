@@ -107,6 +107,10 @@ function snapSPB(spb, colTimeS, rates, tol) {
   return spb;
 }
 
+// LIN_RESPONSE_BITS is the longest a LIN response may take from the end of the
+// identifier (Go linResponseBits).
+const LIN_RESPONSE_BITS = 1.4 * 90;
+
 // decodeLIN mirrors decode_uartproto.go DecodeLIN.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-232
 function decodeLIN(codes, colTimeS, cfg) {
@@ -147,7 +151,7 @@ function decodeLIN(codes, colTimeS, cfg) {
     unit(p, p.val, "ID" + hex2(p.val & 0x3f), pidKind);
     const resp = [];
     let last = p.x1;
-    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && chars[k + 1].x0 - last <= 20 * spb) {
+    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && (chars[k + 1].x0 - last <= 20 * spb || chars[k + 1].x0 - p.x1 <= LIN_RESPONSE_BITS * spb)) {
       k++; resp.push(chars[k]); last = chars[k].x1;
     }
     if (!resp.length) { good = good || pidKind === "data"; continue; }
