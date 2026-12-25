@@ -15,6 +15,7 @@ import (
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/halfake"
+	"github.com/labeth/open-dso-core/instrument"
 )
 
 // deafBoard is a board whose acquisition fails while deaf is set.
@@ -141,8 +142,8 @@ func TestFailingCapturesAreToldAndEndTheToken(t *testing.T) {
 	waitFor(t, "captures again", func() bool { st := env.Model.Snapshot(); return st.Published > n && !st.CaptureFault })
 }
 
-// A loop that stands still is not shown as live, unless it reads a record, and
-// the log has where it stands, once.
+// A loop that stands still is not shown as live, and the log has where it
+// stands, once.
 // TRLC-LINKS: REQ-DSO-294, REQ-DSO-304
 func TestALoopThatStandsIsTold(t *testing.T) {
 	hold := make(chan struct{})
@@ -169,3 +170,30 @@ func TestALoopThatStandsIsTold(t *testing.T) {
 
 // TRLC-LINKS: REQ-DSO-294
 func standsInHere(hold <-chan struct{}) { <-hold }
+
+// A read beats with every piece, so one that stands is no better than a loop that
+// does nothing; other long work has more time before it is told.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-304
+func TestAReadThatStandsIsTold(t *testing.T) {
+	for _, c := range []struct {
+		busy  string
+		after time.Duration
+		told  bool
+	}{
+		{"", time.Second, false},
+		{"", 3 * time.Second, true},
+		{"reading", time.Second, false},
+		{"reading", 3 * time.Second, true},
+		{"processing", 3 * time.Second, false},
+		{"processing", 5 * time.Second, true},
+	} {
+		told := false
+		w := &tokenWriter{h: health{notice: func(_ string, fault bool) { told = fault }}}
+		t0 := time.Now()
+		w.p.alive(7, t0)
+		w.tell(instrument.Stats{Running: true, Busy: c.busy}, 7, 0, t0.Add(c.after))
+		if told != c.told {
+			t.Errorf("%q for %v: told %v", c.busy, c.after, told)
+		}
+	}
+}
