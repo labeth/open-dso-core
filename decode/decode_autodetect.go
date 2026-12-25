@@ -63,16 +63,23 @@ func i2cConditionsOnEdges(r Result, scl *sliced, colTimeS float64) bool {
 const uartMaxBaud = 64e6
 
 // sentDistinctFrames counts the different CRC-valid frames among a SENT
-// decode's spans: each frame's nibbles from its SYNC to its CRC.
+// decode's spans: each frame's nibbles from its SYNC to its CRC, but the first,
+// the status nibble, which the CRC does not cover: one frame by chance reads with
+// another there where a sample more or less makes it.
 // TRLC-LINKS: REQ-DSO-018
 func sentDistinctFrames(spans []Span) int {
 	seen := map[string]bool{}
 	var frame []byte
+	status := false
 	for _, s := range spans {
 		switch s.Kind {
 		case "sync":
-			frame = frame[:0]
+			frame, status = frame[:0], true
 		case kindData, kindFrameError:
+			if status {
+				status = false
+				continue
+			}
 			frame = append(frame, byte(s.Val)) //nolint:gosec // a SENT nibble is 0..15
 		case "crc":
 			seen[string(append(frame, byte(s.Val)))] = true //nolint:gosec // a SENT CRC is 0..15

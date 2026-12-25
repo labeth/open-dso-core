@@ -22,3 +22,21 @@ func TestOneShortFrameIsNoSENT(t *testing.T) {
 		}
 	}
 }
+
+// Nor do an SPI clock's bursts, read as one frame with the status nibble, which
+// no CRC covers, 7 or 6 by a sample's place, beside others that do not check.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func TestAStatusNibbleMakesNoSecondFrame(t *testing.T) {
+	bus, err := synth.Make(synth.Variants("spi")[0], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waves := busWaves(bus)
+	for _, sc := range sweepScopes {
+		for _, place := range []int{6, 29, 48, 105, 138, 144, 154, 162} {
+			if l, _ := sweepLookOn(waves, "spi", sc, 50e-6, place); l.found && l.res.Proto == "sent" {
+				t.Errorf("on the %s, place %d, an SPI bus is named SENT: %s", sc.name, place, l.res.Text)
+			}
+		}
+	}
+}
