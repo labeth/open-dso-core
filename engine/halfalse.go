@@ -74,6 +74,51 @@ func slowEdge(t *sample.Trace, at, n int, level float64, rising bool) bool {
 			return true
 		}
 	}
+	return slowSide(t, at, n, m, level, rising)
+}
+
+// slowSide is slowEdge for an index so near one end of the n values read (a
+// trigger position at the screen's edge) that blocks long enough fit on one
+// side alone: that side climbs evenly, by half slowEdge's least rise, on a line
+// through the level near m, the mean at the index. An edge elsewhere is a step,
+// not an even climb.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-016
+func slowSide(t *sample.Trace, at, n int, m, level float64, rising bool) bool {
+	const shortest = 32
+	for b := shortest; b <= slowEdgeMost; b *= 2 {
+		before, after := at-2*b >= 0, at+2*b <= n
+		if before && after {
+			continue // slowEdge looked
+		}
+		if !before && !after {
+			return false
+		}
+		// the climb from the index to the middle of a block b long, b off
+		climb := func(b int) float64 {
+			lo, hi := at+b, at+2*b
+			if before {
+				lo, hi = at-2*b, at-b
+			}
+			sum := 0.0
+			for i := lo; i < hi; i++ {
+				sum += code8(t, i)
+			}
+			c := sum/float64(b) - m
+			if before != !rising { // back in time, or a fall: a climb is down
+				c = -c
+			}
+			return c
+		}
+		off := level - m
+		if !rising {
+			off = -off
+		}
+		c, half, quarter := climb(b), climb(b/2), climb(b/4)
+		if c >= slowEdgeRise/2.0 && off > -c && off <= c &&
+			half >= c/4 && half <= c*3/4 && quarter >= c/10 && quarter <= c/2 {
+			return true
+		}
+	}
 	return false
 }
 

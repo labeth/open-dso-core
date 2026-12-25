@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"math"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -191,4 +192,44 @@ func TestPlanNamesTheTriggerCommittedWithIt(t *testing.T) {
 	if len(planned) < 2 || planned[0] != 0 || planned[len(planned)-1] != 1 {
 		t.Errorf("plans named the triggers on %v, want C1's then C2's", planned)
 	}
+}
+
+// An index near an end of the samples read is judged on the side that is
+// there: an even climb through the level is a slow edge, a flat line or a step
+// further on is not.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-016
+func TestASlowEdgeAtTheEndOfTheSamples(t *testing.T) {
+	const n, level = 10000, 128.0
+	for _, at := range []int{300, n - 300} {
+		for _, c := range []struct {
+			name string
+			v    func(d float64) float64 // the code d samples from the index
+			want bool
+		}{
+			{"a slow climb", func(d float64) float64 { return level + d/1000 }, true},
+			{"a slow climb the board fired early on", func(d float64) float64 { return level - 1 + d/1000 }, true},
+			{"a slow fall", func(d float64) float64 { return level - d/1000 }, false},
+			{"flat, a drop before it", func(d float64) float64 { return level - 1 - 60*bool01(math.Abs(d) > 1000) }, false},
+			{"flat", func(float64) float64 { return level - 1 }, false},
+			{"flat, a step 200 samples off", func(d float64) float64 { return level - 1 + 60*bool01(math.Abs(d) > 200) }, false},
+			{"flat, a step 1000 samples off", func(d float64) float64 { return level - 1 + 60*bool01(math.Abs(d) > 1000) }, false},
+			{"flat, a step 3000 samples off", func(d float64) float64 { return level - 1 + 60*bool01(math.Abs(d) > 3000) }, false},
+		} {
+			noise := rand.New(rand.NewPCG(1, uint64(at)))
+			tr := sample.Trace{Valid: n, Precision: make([]uint16, n), PrecisionFrac: 8, Format: sample.CodeFormat{Bits: 8, Storage: sample.U8, Max: 255, Mid: 128}}
+			for i := range tr.Precision {
+				tr.Precision[i] = uint16((c.v(float64(i-at)) + noise.Float64() - .5) * 256)
+			}
+			if got := slowEdge(&tr, at, n, level, true); got != c.want {
+				t.Errorf("index %d of %d, %s: %v", at, n, c.name, got)
+			}
+		}
+	}
+}
+
+func bool01(v bool) float64 {
+	if v {
+		return 1
+	}
+	return 0
 }

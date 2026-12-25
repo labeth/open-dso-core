@@ -18,7 +18,9 @@ import (
 // on raw codes firing on converter noise at a small signal's rail) is no
 // trigger, shown untriggered in AUTO and waited past in NORMAL, and
 // counted. A decimated record whose averages hide the crossing keeps the
-// board's index, as does a trigger on a channel that is off. An envelope is checked, not placed: its buckets hold
+// board's index, as does a trigger on a channel that is off, and one at the
+// end of the samples read or beyond it (a trigger position off the screen):
+// they cannot speak against it, and a SINGLE would wait without end. An envelope is checked, not placed: its buckets hold
 // extremes, not samples in time order.
 
 // placeSpan is the samples either side of the hardware index placeEdge
@@ -68,8 +70,13 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 	// the samples about the index, the only ones the check and the
 	// placement look at (triggerRefineSpan)
 	n := t.Valid
-	if !(f.TriggerAt < float64(n)) {
-		n = 0 // an index past the record: no crossing
+	span := triggerRefineSpan
+	if idx := c.b.Profile().TriggerIndex; c.plan.IndexStep > idx { // the same steps of the index, of more samples each
+		span = min(span*c.plan.IndexStep/idx, maxRefineSpan)
+	}
+	if at := int(f.TriggerAt); at < span || at >= n-span {
+		c.inst.NoteTrigger(false)
+		return true // it stays where the board fired: beyond what was read
 	}
 	lo := max(0, min(int(f.TriggerAt)-placeSpan, n))
 	hi := min(n, int(f.TriggerAt)+placeSpan+1)
@@ -88,10 +95,6 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 	level, beyond := reachLevel(128 + (t.Scale.Word(st.Levels.High)-float64(t.Format.Mid))/t.Format.Unit8())
 	rising := st.Levels.Slope != hal.Falling
 	envelope := f.Content == sample.PeakPairs || f.Flags.Has(sample.Envelope)
-	span := triggerRefineSpan
-	if idx := c.b.Profile().TriggerIndex; c.plan.IndexStep > idx { // the same steps of the index, of more samples each
-		span = min(span*c.plan.IndexStep/idx, maxRefineSpan)
-	}
 	confirmed := confirmEdge(disc, q, hi-lo, at, level, rising, envelope, span)
 	if !confirmed && beyond {
 		c.inst.NoteTrigger(false)
