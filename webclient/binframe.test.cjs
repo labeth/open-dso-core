@@ -129,6 +129,19 @@ const sc12 = (vdiv, off) => ({ zero: 0x8000, per_code_v: vdiv / 7680, off_v: off
   check("precision", f && f.c1 instanceof Float32Array && f.c1[0] === 128 && f.c1[1] === 129.25 && f.fraction_bits === 8 && Math.abs(f.vpc1 - 0.04) < 1e-15);
 }
 
+// A record taken at 1 V/div and shown at 2 V/div, then at 0.5 V/div: its
+// volts stay, and what runs off the screen clips there and is no gap.
+{
+  // TRLC-LINKS: REQ-DSO-015, REQ-DSO-163
+  const at = (cpd) => decodeFrameReply(msg({ seq: 9, cols: 4, traces: [{ ch: 0, fmt: fmt8, scale: { zero: 128, per_code_v: 0.04, off_v: 0, codes_per_div: cpd } }] },
+    [{ ch: 0, role: "codes", storage: "u8", words: [128, 178, 0, 255] }]));
+  // TRLC-LINKS: REQ-DSO-015, REQ-DSO-163
+  const volts = (f, i) => (f.c1[i] - 128) * f.vpc1 - f.off1_v;
+  const wide = at(50), fine = at(12.5);
+  check("shown at a coarser V/div", wide && wide.c1[1] === 153 && Math.abs(wide.vpc1 - 0.08) < 1e-12 && Math.abs(volts(wide, 1) - 2) < 1e-9 && Math.abs(volts(wide, 2) + 5.12) < 1e-9);
+  check("shown at a finer V/div", fine && fine.c1[1] === 228 && Math.abs(volts(fine, 1) - 2) < 1e-9 && fine.c1[2] === 0 && fine.c1[3] === 256);
+}
+
 // Unchanged and protocol failures.
 {
   const u = decodeFrameReply(msg({ seq: 10, unchanged: true }, []));

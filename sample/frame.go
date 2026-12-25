@@ -271,6 +271,7 @@ type Trace struct {
 	Valid         int    // the valid prefix of the codes, precision words and held marks
 	Scale         Scale
 	CodesPerDiv   float64
+	Probe         float64   // the probe factor Scale's volts were taken behind (0: not stated)
 	Ends          [2]uint16 // the converter's lowest and highest sample as precision words, on the 8-bit view of wider words (zero: Format's)
 	Unread        bool      // no samples: the channel was not read, and a flat line holds its place
 }

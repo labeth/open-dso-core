@@ -279,6 +279,9 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 		if cp, ok := c.stoppedPlan(committed, stopAlone); ok {
 			return cp, true
 		}
+		if committed && !stopAlone && c.roll.shown {
+			c.rollPublish() // the view again, at the setting made since
+		}
 		c.idle(ctx)
 		return Capture{}, false
 	}
@@ -532,8 +535,20 @@ func (c *HALCycle) read(ctx context.Context, w hal.Window) (*sample.Frame, error
 	for _, g := range fs[1:] {
 		f.Traces = append(f.Traces, g.Traces...)
 	}
+	stampProbes(f, c.cur)
 	placeChannels(f, len(c.cur.Channels))
 	return f, nil
+}
+
+// stampProbes states in f's traces the probe factors of the settings s they
+// were captured with.
+// TRLC-LINKS: REQ-DSO-015
+func stampProbes(f *sample.Frame, s instrument.State) {
+	for i := range f.Traces {
+		if t := &f.Traces[i]; t.Ch >= 0 && t.Ch < len(s.Channels) {
+			t.Probe = s.Channels[t.Ch].Probe
+		}
+	}
 }
 
 // reading is a long read's service between its pieces: the board's

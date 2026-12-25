@@ -3,9 +3,12 @@
 package scopeweb
 
 import (
+	"math"
+
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
 // scales is how the codes read: the scope's own, or the
@@ -76,6 +79,56 @@ func view8Scale(t *sample.Trace) (vpc, off float64) {
 	vpc = t.Scale.PerCode * t.Format.Unit8()
 	off = (t.Scale.Zero-float64(t.Format.Mid))*t.Scale.PerCode + t.Scale.OffsetV
 	return vpc, off
+}
+
+// ladderScales is a Scales that knows its front end's V/div steps, behind the
+// probe factor of now: with them a record reads at the settings it was taken
+// with. A Scales without it reads every record at the settings of now.
+type ladderScales interface {
+	Ladder(ch int) []hal.Step
+}
+
+// codesPerDiv2 is the codes a division of a two-channel 8-bit scope.
+const codesPerDiv2 = 25
+
+// taken gives each channel's offset and volts a code of frame f: those the
+// record was taken with where they are not off and vpc, the settings' of now
+// (hal.ScaleOf). A setting changed since moves the picture, not the volts.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-163
+func (s *Scope) taken(f *sample.Frame, off, vpc [2]float64) (ownOff, ownVpc [2]float64) {
+	ls, ok := s.cfg.Scales.(ladderScales)
+	if !ok || f == nil {
+		return off, vpc
+	}
+	ownOff, ownVpc = off, vpc
+	for ch := range min(len(f.Traces), len(off)) {
+		ownOff[ch], ownVpc[ch] = hal.ScaleOf(&f.Traces[ch], codesPerDiv2, ls.Ladder(ch), s.cfg.Scales.Probe(ch), off[ch], vpc[ch])
+	}
+	return ownOff, ownVpc
+}
+
+// placed is trace t's scale behind the probe factor of now, and that scale as
+// the page draws it on the divisions of channel setting c: a record taken
+// with another V/div or offset lies where its volts are now.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-163
+func placed(t *sample.Trace, on wire.TraceScale, c hal.Channel) (own sample.Scale, drawn wire.TraceScale) {
+	own, drawn = t.Scale, on
+	if t.Probe > 0 && c.Probe > 0 && t.Probe != c.Probe {
+		k := c.Probe / t.Probe
+		own.PerCode, own.OffsetV = own.PerCode*k, own.OffsetV*k
+		drawn.PerCodeV, drawn.OffV = on.PerCodeV*k, on.OffV*k
+	}
+	if !(c.VoltsDiv > 0) || drawn.PerCodeV == 0 || !(drawn.CodesPerDiv > 0) {
+		return own, drawn
+	}
+	now := c.VoltsDiv / drawn.CodesPerDiv
+	if math.Abs(math.Abs(drawn.PerCodeV)-now) <= .005*now && math.Abs(drawn.OffV-c.OffsetV) <= .005*c.VoltsDiv {
+		return own, drawn
+	}
+	drawn.Zero += (drawn.OffV - c.OffsetV) / drawn.PerCodeV
+	drawn.CodesPerDiv = c.VoltsDiv / math.Abs(drawn.PerCodeV)
+	drawn.OffV = c.OffsetV
+	return own, drawn
 }
 
 // Coupling is a software coupling of channel ch; a coupling the front end

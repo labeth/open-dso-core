@@ -224,6 +224,7 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 func (c *HALCycle) hold(f *sample.Frame) {
 	r := &c.stopped
 	c.atRecord(func() { c.placeTrigger(f, true, !f.Status.Triggered || f.Status.Forced) })
+	stampProbes(f, r.at.cur) // read after the settings of now were committed
 	r.cond = heldCond{raw: f}
 	if c.eresLen > 1 {
 		raw := &sample.Frame{}

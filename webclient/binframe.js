@@ -78,7 +78,9 @@ function toDisplay(t, words, len, head) {
   if (len > words.length) out.fill(-1);
   if (exact) { out.set(words, head); return out; }
   const k = DISPLAY_CPD / t.scale.codes_per_div, z = t.scale.zero;
-  for (let i = 0; i < words.length; i++) out[head + i] = DISPLAY_MID + (words[i] - z) * k;
+  // a stopped record drawn on finer divisions than it was taken on runs off
+  // the screen: it clips there, and is no gap (below 0)
+  for (let i = 0; i < words.length; i++) out[head + i] = Math.min(Math.max(DISPLAY_MID + (words[i] - z) * k, 0), 2 * DISPLAY_MID);
   return out;
 }
 

@@ -49,6 +49,7 @@ type halRoll struct {
 	peak    bool                // the view's samples are (min, max) pairs
 	formats []sample.CodeFormat // each streamed channel's codes, as the newest block gave them
 	scales  []sample.Scale      // each streamed channel's volts of its codes, as the newest block gave them; zero PerCode: the committed state's
+	probes  []float64           // the probe factor each of scales was given behind
 	volts   [][]float32         // each streamed channel's newest samples in volts, oldest first (at most 2·screen)
 	held    []bool              // the samples no capture covered
 	filled  int                 // samples received since the view started
@@ -259,10 +260,10 @@ func (c *HALCycle) rollStart() error {
 // TRLC-LINKS: REQ-DSO-010
 func (r *halRoll) reset(chans []int, fm sample.CodeFormat) {
 	r.chans = slices.Clone(chans)
-	r.formats, r.scales, r.volts = r.formats[:0], r.scales[:0], r.volts[:0]
+	r.formats, r.scales, r.probes, r.volts = r.formats[:0], r.scales[:0], r.probes[:0], r.volts[:0]
 	for range r.chans {
 		r.formats = append(r.formats, fm)
-		r.scales = append(r.scales, sample.Scale{})
+		r.scales, r.probes = append(r.scales, sample.Scale{}), append(r.probes, 0)
 		r.volts = append(r.volts, make([]float32, r.screen))
 	}
 	r.held = slices.Repeat([]bool{true}, r.screen)
@@ -278,9 +279,10 @@ func (r *halRoll) keepChannels(chans []int) {
 	}
 	n := len(r.held)
 	formats, scales, volts := make([]sample.CodeFormat, len(chans)), make([]sample.Scale, len(chans)), make([][]float32, len(chans))
+	probes := make([]float64, len(chans))
 	for i, ch := range chans {
 		if k := slices.Index(r.chans, ch); k >= 0 {
-			formats[i], scales[i], volts[i] = r.formats[k], r.scales[k], r.volts[k]
+			formats[i], scales[i], probes[i], volts[i] = r.formats[k], r.scales[k], r.probes[k], r.volts[k]
 			continue
 		}
 		volts[i] = make([]float32, n)
@@ -288,7 +290,7 @@ func (r *halRoll) keepChannels(chans []int) {
 			formats[i] = r.formats[0]
 		}
 	}
-	r.chans, r.formats, r.scales, r.volts = slices.Clone(chans), formats, scales, volts
+	r.chans, r.formats, r.scales, r.probes, r.volts = slices.Clone(chans), formats, scales, probes, volts
 }
 
 // rollDrain moves the stream's blocks into the view for up to
@@ -310,6 +312,11 @@ func (c *HALCycle) rollDrain(ctx context.Context) {
 			return
 		}
 		r.add(b, c.rollScale, time.Now())
+		for i, ch := range r.chans {
+			if ch < len(c.cur.Channels) {
+				r.probes[i] = c.cur.Channels[ch].Probe
+			}
+		}
 		r.st.Release(b)
 		if r.fresh && time.Since(r.pubAt) >= rollPublishEvery {
 			return
@@ -410,12 +417,15 @@ func trimTo[T any](s []T, n int) []T {
 // off the codes' range clip, as on the screen, but stay in the view.
 // TRLC-LINKS: REQ-DSO-010
 func (c *HALCycle) rollPublish() {
-	r := &c.roll
+	r, tdiv := &c.roll, c.cur.TimeDivS
+	if t := r.plan.Request.TimePerDivS; !c.running && t > 0 {
+		tdiv = t // stopped, the view keeps the time it was taken at
+	}
 	f := &sample.Frame{
 		Content: sample.RawDecimated, Flags: sample.Roll, SampleS: r.plan.SampleS, CaptureS: r.plan.SampleS / float64(max(r.plan.AcqDecim, 1)),
 		AcqDecim: max(r.plan.AcqDecim, 1), Depth: r.screen, WinPoints: r.screen, TriggerAt: -1,
 		TrigKind: sample.Untriggered, Status: sample.Status{Coherent: true, Done: true},
-		Snapshot: sample.Settings{TdivS: c.cur.TimeDivS, DisplayedS: c.cur.TimeDivS},
+		Snapshot: sample.Settings{TdivS: tdiv, DisplayedS: tdiv},
 	}
 	if r.peak {
 		f.Content = sample.PeakPairs
@@ -442,8 +452,12 @@ func (c *HALCycle) rollPublish() {
 		} else {
 			sc, cpd = c.rollScale(ch, fm)
 		}
+		k := 1.0 // what the probe factor of now makes of the block's volts
+		if ch < len(c.cur.Channels) && r.probes[i] > 0 && c.cur.Channels[ch].Probe > 0 {
+			k = c.cur.Channels[ch].Probe / r.probes[i]
+		}
 		volts := sample.FillHeld(r.volts[i][len(r.volts[i])-r.screen:], held, step)
-		t := sample.Trace{Ch: ch, Format: fm, Valid: r.screen, Held: held, Scale: sc, CodesPerDiv: cpd}
+		t := sample.Trace{Ch: ch, Format: fm, Valid: r.screen, Held: held, Scale: sample.Scale{Zero: sc.Zero, PerCode: sc.PerCode * k, OffsetV: sc.OffsetV * k}, CodesPerDiv: cpd / k}
 		lo, hi := float64(fm.Min), float64(fm.Max)
 		word := func(v float32) float64 {
 			w := (float64(v)+sc.OffsetV)/sc.PerCode + sc.Zero
@@ -459,8 +473,8 @@ func (c *HALCycle) rollPublish() {
 			t.Codes8 = make([]uint8, r.screen)
 			dsp.RoundQ8(t.Codes8, t.Precision)
 			f.Flags.Set(sample.Precision, true)
-			t.Format, t.CodesPerDiv = codes, cpd/256
-			t.Scale.Zero, t.Scale.PerCode = sc.Zero/256, sc.PerCode*256
+			t.Format, t.CodesPerDiv = codes, cpd/k/256
+			t.Scale.Zero, t.Scale.PerCode = sc.Zero/256, sc.PerCode*256*k
 		} else if fm.Storage == sample.U16 {
 			t.Codes16 = make([]uint16, r.screen)
 			for k, v := range volts {
@@ -474,6 +488,7 @@ func (c *HALCycle) rollPublish() {
 		}
 		f.Traces = append(f.Traces, t)
 	}
+	stampProbes(f, c.cur)
 	placeChannels(f, len(c.cur.Channels))
 	for i := range f.Traces {
 		if t := &f.Traces[i]; t.Unread && t.PrecisionFrac == 8 {

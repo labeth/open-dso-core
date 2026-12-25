@@ -19,8 +19,18 @@ import (
 // the demo: 3 V pp became 6 V pp with the next V/div.)
 // TRLC-LINKS: REQ-DSO-402, REQ-DSO-403
 func TestHDAHeldRecordKeepsItsVolts(t *testing.T) {
+	for name, flag := range map[string]sample.ContentFlag{"a capture": 0, "a roll": sample.Roll} {
+		t.Run(name, func(t *testing.T) { heldKeepsItsVolts(t, flag) })
+	}
+}
+
+// heldKeepsItsVolts is the test above on a record with flag.
+// TRLC-LINKS: REQ-DSO-402, REQ-DSO-403
+func heldKeepsItsVolts(t *testing.T, flag sample.ContentFlag) {
+	t.Helper()
 	r := newHDHand(t)
 	f := toneFrame("")
+	f.Flags |= flag
 	for i := range f.Traces {
 		tr := &f.Traces[i]
 		st := r.m.State().Channels[i]

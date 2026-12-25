@@ -33,7 +33,7 @@ func Thin(f *sample.Frame, samples int) *sample.Frame {
 	v.Traces = make([]sample.Trace, len(f.Traces))
 	for i := range f.Traces {
 		t := &f.Traces[i]
-		o := sample.Trace{Ch: t.Ch, Format: sample.Format8, Valid: n, Scale: t.Scale, CodesPerDiv: t.CodesPerDiv8()}
+		o := sample.Trace{Ch: t.Ch, Format: sample.Format8, Valid: n, Scale: t.Scale, CodesPerDiv: t.CodesPerDiv8(), Probe: t.Probe}
 		if c := codes8(f, i); len(c) >= n*k {
 			o.Codes8 = means8(c[:n*k], k)
 		}
@@ -60,7 +60,7 @@ func Head(f *sample.Frame, n int) *sample.Frame {
 	v.Traces = make([]sample.Trace, len(f.Traces))
 	for i := range f.Traces {
 		t := &f.Traces[i]
-		v.Traces[i] = sample.Trace{Ch: t.Ch, Format: sample.Format8, Valid: n, Scale: t.Scale, CodesPerDiv: t.CodesPerDiv8()}
+		v.Traces[i] = sample.Trace{Ch: t.Ch, Format: sample.Format8, Valid: n, Scale: t.Scale, CodesPerDiv: t.CodesPerDiv8(), Probe: t.Probe}
 		if c := codes8(f, i); len(c) >= n {
 			v.Traces[i].Codes8 = c[:n]
 		}

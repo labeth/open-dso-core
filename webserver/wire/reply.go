@@ -88,12 +88,13 @@ type FrameReply struct {
 	VC2   []int16
 
 	// Stream/stitch mode: continuity so the client stitches windows on one axis.
-	StreamSeq uint64  // monotonic window counter (0 = not a stream frame)
-	WindowNs  int64   // this window's captured duration
-	GapNs     int64   // blackout (drain+re-arm) before this window
-	Vpc1      float64 // volts per ADC code, CH1 (Vdiv/32)
-	Vpc2      float64 // volts per ADC code, CH2
-	Off1V     float64 // applied offset volts (input-referred)
+	StreamSeq uint64    // monotonic window counter (0 = not a stream frame)
+	WindowNs  int64     // this window's captured duration
+	GapNs     int64     // blackout (drain+re-arm) before this window
+	Vpc1      float64   // volts per ADC code, CH1 (Vdiv/32)
+	Vpc2      float64   // volts per ADC code, CH2
+	On1, On2  Divisions // the divisions the page shows each channel on; zero: the record's own
+	Off1V     float64   // applied offset volts (input-referred)
 	Off2V     float64
 
 	M1 *measure.Result // CH1 auto-measurements
@@ -262,15 +263,36 @@ func (f *Frame) replyTrace(rep *FrameReply, ch int, precision bool) *FrameTrace 
 	if ch == 1 {
 		vpc, off, clip, meas = rep.Vpc2, rep.Off2V, rep.Clip2, rep.M2
 	}
+	on := rep.On1
+	if ch == 1 {
+		on = rep.On2
+	}
+	zero, cpd, off := on.place(vpc, off)
 	t.TraceHeader = TraceHeader{
 		Ch: ch, Fmt: CodeFormat{Bits: 8, Storage: "u8", Mid: 128, Max: 255},
-		Scale: TraceScale{Zero: 128, PerCodeV: vpc, OffV: off, CodesPerDiv: 25}, Clip: clip, Meas: meas,
+		Scale: TraceScale{Zero: zero, PerCodeV: vpc, OffV: off, CodesPerDiv: cpd}, Clip: clip, Meas: meas,
 	}
 	if precision {
 		t.Fmt = CodeFormat{Bits: 8, Storage: "u16", Frac: 8, Mid: 128 << 8, Max: 255 << 8}
-		t.Scale = TraceScale{Zero: 128 << 8, PerCodeV: vpc / 256, OffV: off, CodesPerDiv: 25 << 8}
+		t.Scale = TraceScale{Zero: zero * 256, PerCodeV: vpc / 256, OffV: off, CodesPerDiv: cpd * 256}
 	}
 	return t
+}
+
+// Divisions are the volts a code of 25 a division, and the offset, of the
+// settings a channel is shown at.
+type Divisions struct{ OffV, Vpc float64 }
+
+// place is the scale of 8-bit codes that read (code - 128)*vpc - off and are
+// drawn on divisions d: the code at its centre line, the codes a division and
+// the offset. The volts stay the record's; a record taken at d is drawn at 25
+// codes a division about 128.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-163
+func (d Divisions) place(vpc, off float64) (zero, codesPerDiv, offV float64) {
+	if !(d.Vpc > 0) || vpc == 0 || d.Vpc == vpc && d.OffV == off {
+		return 128, 25, off
+	}
+	return 128 + (off-d.OffV)/vpc, 25 * d.Vpc / vpc, d.OffV
 }
 
 // margins counts c's contiguous -1 head and tail runs.

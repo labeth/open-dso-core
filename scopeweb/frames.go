@@ -234,7 +234,8 @@ func (j *job) buildRaw(f *sample.Frame) {
 	if j.ownScales {
 		j.q.Off, j.q.Vpc = frameScales(f)
 	}
-	rawFrame(j.dst, f, j.q.Off, j.q.Vpc, j.q.Lend)
+	off, vpc := j.s.taken(f, j.q.Off, j.q.Vpc)
+	rawFrame(j.dst, f, off, vpc, j.q.Lend)
 }
 
 // noNews is the unchanged reply when f is not a frame after since.
@@ -305,6 +306,10 @@ func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame, with func(func(*s
 				cpl = int(st.Channels[t.Ch].Coupling)
 			}
 			tr.Coupling = couplingName(cpl)
+			own := *t
+			if !q.Raw && t.Ch >= 0 && t.Ch < len(st.Channels) {
+				own.Scale, tr.Scale = placed(t, tr.Scale, st.Channels[t.Ch])
+			}
 			if f.Content == sample.PeakPairs {
 				continue
 			}
@@ -313,7 +318,7 @@ func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame, with func(func(*s
 			if q.Raw {
 				continue
 			}
-			tr.Meas = traceMeas(f, t, cpl).WithClip(low, high)
+			tr.Meas = traceMeas(f, &own, cpl).WithClip(low, high)
 		}
 	})
 }
@@ -374,7 +379,8 @@ func (s *Scope) BuildReply(f *sample.Frame, q ReplyQuery) wire.FrameReply {
 // buildReply is BuildReply for a frame with news, its arrays in b.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire.FrameReply {
-	cols, off, vpc, posFrac := q.Cols, q.Off, q.Vpc, q.PosFrac
+	cols, posFrac := q.Cols, q.PosFrac
+	off, vpc := s.taken(f, q.Off, q.Vpc)
 	// Clamp Valid to what the sample slices actually hold. Valid > len is an
 	// engine-invariant violation, but every downstream f.C1[:f.Valid] would
 	// panic the serve goroutine and crash the UI on one bad frame (frame-serve
@@ -543,9 +549,23 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		}
 		return v
 	})
+	rep.On1, rep.On2 = divisions(q.Off, q.Vpc, cpl)
 	rep.M1, rep.M2, rep.Clip1, rep.Clip2 = mv.M1, mv.M2, mv.Clip1, mv.Clip2
 	rep.MeasSeq, rep.EdgeRead = mv.Seq, mv.EdgeRead
 	return rep
+}
+
+// divisions are what the page draws the two channels on, a record taken with
+// other settings too: volts a code vpc and offsets off, the settings' of now,
+// without the offset under a coupling's display transform.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-163
+func divisions(off, vpc [2]float64, cpl [2]int) (on1, on2 wire.Divisions) {
+	for ch := range cpl {
+		if cpl[ch] != 0 {
+			off[ch] = 0
+		}
+	}
+	return wire.Divisions{OffV: off[0], Vpc: vpc[0]}, wire.Divisions{OffV: off[1], Vpc: vpc[1]}
 }
 
 // heldColumns is the ranges of a windowed reply's columns whose sample no

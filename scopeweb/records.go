@@ -44,6 +44,7 @@ func (rs records) Take(ctx context.Context, want float64, wait time.Duration) (w
 	})
 	deadline := time.Now().Add(wait)
 	var rec wire.Record
+	var scaleOff, scaleVpc [2]float64
 	got := false
 	renewed := time.Time{}
 	for !got && time.Now().Before(deadline) && ctx.Err() == nil {
@@ -51,11 +52,17 @@ func (rs records) Take(ctx context.Context, want float64, wait time.Duration) (w
 			lease(want, 3*time.Second)
 			renewed = time.Now()
 		}
+		var liveOff, liveVpc [2]float64
+		if s.twoChannel8() {
+			liveOff, liveVpc = s.scales().Scales() // not under the fan-out's lock
+		}
 		s.cfg.Frames.WithFrame(func(f *sample.Frame) {
 			if f == nil || f.Seq <= start+1 || f.Flags.Has(sample.Envelope) || f.Content == sample.PeakPairs || !(f.SampleS > 0) || f.SampleS > want*1.01 {
 				return
 			}
-			rec, got = s.recordOf(f)
+			if rec, got = s.recordOf(f); got && s.twoChannel8() {
+				scaleOff, scaleVpc = s.taken(f, liveOff, liveVpc)
+			}
 		})
 		if !got {
 			time.Sleep(20 * time.Millisecond)
@@ -68,7 +75,7 @@ func (rs records) Take(ctx context.Context, want float64, wait time.Duration) (w
 		return wire.Record{}, errors.New("no record sampled that finely came in time: a waiting or streaming scope captures none, and the memory bounds the record (a slower timebase at this rate does not fit)")
 	}
 	if s.twoChannel8() {
-		rec.Off, rec.Vpc = s.scales().Scales()
+		rec.Off, rec.Vpc = scaleOff, scaleVpc
 	}
 	return rec, nil
 }
