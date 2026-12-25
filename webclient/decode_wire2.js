@@ -40,6 +40,22 @@ function bitsInt(b) {
   return v;
 }
 
+// sdNoCRC mirrors decode_wire2.go sdNoCRC: a 48-bit response without a CRC-7.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+function sdNoCRC(lastCmd, acmd, idx) {
+  if (acmd) return lastCmd === 41;
+  return idx === 0x3f && (lastCmd === 5 || lastCmd === 1);
+}
+
+// sdResponse mirrors decode_wire2.go sdResponse: a 48-bit response's name by the
+// command before it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+function sdResponse(lastCmd, acmd, noCRC) {
+  if (noCRC) return lastCmd === 5 ? "R4" : "R3";
+  if (acmd) return "R1";
+  return { 3: "R6", 7: "R1b", 12: "R1b", 28: "R1b", 29: "R1b", 38: "R1b", 8: "R7", 52: "R5", 53: "R5" }[lastCmd] || "R1";
+}
+
 // sdResyncs mirrors decode_wire2.go sdResyncs.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
 function sdResyncs(B, j, lastCmd, acmd) {
@@ -71,7 +87,7 @@ function sdCheck(B, i, lastCmd, acmd) {
   let ok = true;
   let crc = true;
   if (!host && n === 136) ok = crc7(bits.slice(8, 128)) === bitsInt(bits.slice(128, 135));
-  else if (!host && acmd && lastCmd === 41) crc = false;
+  else if (!host && sdNoCRC(lastCmd, acmd, bitsInt(bits.slice(2, 8)))) crc = false; // R3, R4: the OCR carries no CRC
   else ok = crc7(bits.slice(0, 40)) === bitsInt(bits.slice(40, 47));
   return { n, ok: ok && bits[n - 1] === 1, crc };
 }
@@ -119,10 +135,9 @@ function decodeSDCard(a, b, colTimeS, cfg) {
     } else if (acmd && lastCmd === 41) {
       name = "R3";
     } else {
-      name = "R1";
-      if (!acmd && (lastCmd === 3 || lastCmd === 7)) name = "R6";
-      else if (!acmd && lastCmd === 8) name = "R7";
-      ckOK = crc7(bits.slice(0, 40)) === bitsInt(bits.slice(40, 47));
+      const noCRC = sdNoCRC(lastCmd, acmd, idx);
+      name = sdResponse(lastCmd, acmd, noCRC);
+      ckOK = noCRC || crc7(bits.slice(0, 40)) === bitsInt(bits.slice(40, 47));
     }
     ckOK = ckOK && bits[n - 1] === 1;
     for (let k = 0; k < n / 8; k++) {
