@@ -341,7 +341,12 @@ func readingText(sf Canvas, over *overText, x, y int, s string, c Color, f Face)
 // what lies past the screen is still measured.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-311
 func offScreen(sf Canvas, f *sample.Frame, hud HUD, ch int) bool {
-	sig := f.Codes8(ch)[:frameValid(f)]
+	sig := f.Codes8(ch)
+	if valid := frameValid(f); len(sig) < valid || valid < 1 {
+		return false
+	} else {
+		sig = sig[:valid]
+	}
 	lo, hi := dsp.MinMax8(sig)
 	shift := 0
 	switch hud.Ch[ch].Cpl {

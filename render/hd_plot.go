@@ -252,7 +252,7 @@ func (d *HD) takeTraces(f *sample.Frame) {
 		} else if ch == sel {
 			continue
 		}
-		if !d.v.State.On[ch] || ch >= len(f.Traces) {
+		if !d.v.State.On[ch] || !f.Sampled(ch) { // a channel switched on over a held record has nothing in it
 			continue
 		}
 		k, bg := &d.v.Channels[ch], d.c(hdPlotBg)

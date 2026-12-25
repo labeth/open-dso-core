@@ -1126,10 +1126,10 @@ func drawYT(sf, traceTarget Canvas, p plotArea, f *sample.Frame, hud HUD) {
 // TRLC-LINKS: REQ-DSO-021
 func drawEnvelopes(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
-		if !hud.shown(ch) {
+		mn, mx := f.Min8(ch), f.Max8(ch)
+		if !hud.shown(ch) || len(mn) == 0 {
 			continue
 		}
-		mn, mx := f.Min8(ch), f.Max8(ch)
 		if hud.Ch[ch].Inv { // INVS mirrors the band: min'=inv(max), max'=inv(min)
 			mn, mx = invertCodes(mx), invertCodes(mn)
 		}

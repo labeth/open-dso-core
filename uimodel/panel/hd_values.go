@@ -577,8 +577,8 @@ func (h *hdFill) voltTable(t *[256]float64, ch int) {
 	s := h.s
 	vpc, off := codeScale(h.f, s, ch)
 	shift := 0
-	if s.cpl[ch] == dsp.CoupleAC {
-		shift = dsp.DCShift(h.f.Codes8(ch)[:h.g.valid])
+	if codes := h.f.Codes8(ch); s.cpl[ch] == dsp.CoupleAC && len(codes) >= h.g.valid {
+		shift = dsp.DCShift(codes[:h.g.valid])
 	}
 	if s.cpl[ch] != dsp.CoupleDC || !s.fe {
 		off = 0
@@ -797,7 +797,8 @@ func (h *hdFill) ghost(g *hdGhost, d *hdDragged) {
 	k := h.v.Channels[ch]
 	k.Ground = d.from
 	zoom, shift := render.HDPlaced(&h.u.Frame.Traces[ch], &k)
-	codes := h.f.Codes8(ch)[:h.g.valid]
+	codes := h.f.Codes8(ch)
+	codes = codes[:min(max(h.g.valid, 0), len(codes))]
 	cpd := h.f.Traces[ch].CodesPerDiv8()
 	if len(codes) == 0 || !(cpd > 0) || k.Coupling != "DC" {
 		return
