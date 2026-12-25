@@ -328,7 +328,8 @@ func (c *HALCycle) readWhole(ctx context.Context) (f *sample.Frame, ok bool) {
 			r.views[s], _ = c.inst.ViewLease(s)
 		}
 		c.edges = edgeCarry{read: c.edges.read} // this record's own
-		c.details(ctx, f, f.Status.Triggered && !f.Status.Forced)
+		c.moments.next = time.Time{}
+		c.details(ctx, f, w, f.Status.Triggered && !f.Status.Forced)
 	})
 	return f, ok
 }

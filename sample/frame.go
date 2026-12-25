@@ -286,6 +286,22 @@ type Trace struct {
 	Probe         float64   // the probe factor Scale's volts were taken behind (0: not stated)
 	Ends          [2]uint16 // the converter's lowest and highest sample as precision words, on the 8-bit view of wider words (zero: Format's)
 	Unread        bool      // no samples: the channel was not read; a flat line holds its place, or nothing (FlatLine)
+	Moments       Moments   // an envelope's mean and variance, taken of its record's samples
+}
+
+// Moments are the mean and the variance of the samples of the record a
+// trace's peak pairs reduce, which the pairs do not hold: noise of 0.49 codes
+// read 1.05 as the deviation of its extremes. In codes of the 8-bit view (its
+// centre line 128.0) and their squares. Errors are one standard error, 0 where
+// every sample was read.
+type Moments struct {
+	Mean, Var       float64
+	MeanErr, VarErr float64
+	// Read numbers the read they were taken in, as Detail.Read; 0: none.
+	Read uint64
+	// Averaged: the trace shows an average of captures, and these are of one
+	// of them. The mean is the average's too, the variance is not.
+	Averaged bool
 }
 
 // Absent reports a channel that was not read and has not even a flat line's

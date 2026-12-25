@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -50,6 +51,16 @@ func TestHALDetailWindows(t *testing.T) {
 			t.Fatal("no window on the opposite edge")
 		}
 		reads = append(reads, e.Read)
+		for i := range f.Traces {
+			if tr := &f.Traces[i]; tr.Unread && tr.Moments != (sample.Moments{}) {
+				t.Fatalf("a channel that is off has moments %+v", tr.Moments)
+			}
+		}
+		// the square's moments, of its samples: half high, two divisions either
+		// way of the middle, which its extremes alone do not say
+		if m := f.Traces[0].Moments; m.Read != e.Read || math.Abs(m.Mean-128) > 1 || math.Abs(math.Sqrt(m.Var)-2*f.Traces[0].CodesPerDiv8()) > 1 {
+			t.Fatalf("moments %+v beside edge read %d", m, e.Read)
+		}
 	}
 	if reads[0] != reads[2] {
 		t.Fatalf("edge reads %v within %v, want one read carried", reads, EdgeDetailEvery)

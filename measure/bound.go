@@ -17,6 +17,11 @@ const (
 const (
 	WhyClipped = "Clipped"
 	WhyTooFast = "Too fast"
+	// WhyEnvelope: the record's extremes do not tell a mean or an RMS, and
+	// too few of its samples were read, or none.
+	WhyEnvelope = "Envelope"
+	// WhyNoLevels: the signal settles at no top and base (ShootUnknown).
+	WhyNoLevels = "No levels"
 )
 
 // Mark is what stands before a figure of bound b.
@@ -58,14 +63,35 @@ func (r *Result) BoundOf(id string) (b Bound, why string) {
 		return Exact, ""
 	}
 	if r.ClipLow || r.ClipHigh {
-		if b = r.clipBound(id); b != Exact {
-			return b, WhyClipped
-		}
+		b = r.clipBound(id)
+	}
+	switch {
+	case b != NoValue && r.ShootUnknown && (id == "ovsh" || id == "prsh"):
+		return NoValue, WhyNoLevels
+	case b != NoValue && r.Unknown(id):
+		return NoValue, WhyEnvelope
+	case b != Exact:
+		return b, WhyClipped
 	}
 	if r.LimitS(id) > 0 {
 		return AtMost, WhyTooFast
 	}
 	return Exact, ""
+}
+
+// Unknown reports a mean or an RMS (id "mean", "rms", "acrms") that neither the
+// envelope nor the samples read of its record tell: it is shown as no reading.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
+func (r *Result) Unknown(id string) bool {
+	switch id {
+	case "mean":
+		return r.EnvAliased || r.MeanUnknown
+	case "rms":
+		return r.EnvAliased || r.RMSUnknown
+	case "acrms":
+		return r.EnvAliased || r.ACUnknown
+	}
+	return false
 }
 
 // LimitS is what an edge too few samples lie on (id "rise" or "fall") took

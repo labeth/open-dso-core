@@ -127,7 +127,8 @@ function measWhy(key, m, ch) {
   if (!m) return "No reading for " + chanName(ch) + " in this capture";
   const b = measBound(key, m);
   if (b && b.why === "Clipped") return "The signal goes past the converter's range: increase V/div or move it back";
-  if (m.env_aliased && /mean|rms/i.test(key)) return "The record is decimated to an envelope: a mean or RMS would be wrong";
+  if (measUnknown(key, m)) return "The live picture holds the record's extremes, which do not tell a mean or RMS: stop to measure every sample";
+  if (m.shoot_unknown && /shoot/.test(key)) return "The signal settles at no top and base, or its edge is too slow to see one";
   if (/Freq|Period|Duty|Width|Rise|Fall/.test(key)) return "No complete period or edge in the record";
   return "Unavailable for this capture";
 }

@@ -192,7 +192,7 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 	m := measFor(ch, sig, a, b, q, f.Cond.Guard, f.Seq, f.ContentID, vpc, off, hud.SampleS, probe, cpl, hud.Running)
 	if f.Content == sample.PeakPairs {
 		m = timedFor(ch, m, f.Seq != 0, vpc, off, hud.SampleS, func(m *measure.Result) *measure.Result {
-			return m.WithEnvelopeTiming(dsp.CoupleDisplay(sig, cpl)[a:b], vpc, off, hud.SampleS).WithEdgeDetail(vpc, off, measure.EdgeWindows(f, ch)...)
+			return m.OfEnvelope(f, ch, dsp.CoupleDisplay(sig, cpl)[a:b], vpc, off, hud.SampleS, cpl)
 		})
 	}
 	if clip := frameClipped(f)[ch]; clip.any() {

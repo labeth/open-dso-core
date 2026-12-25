@@ -74,11 +74,25 @@ type Result struct {
 	// which then hold several periods, gave them.
 	EnvAliased bool `json:"env_aliased"`
 	// WindowTiming and WindowMean mark the timing (frequency, period, duty,
-	// widths) and the mean and RMS taken from the edge windows: a signal the
-	// envelope does not resolve (WithEdgeDetail). Like the edge shape, they
-	// are carried to the frames between window reads.
+	// widths) taken from the edge windows, of a signal the envelope does not
+	// resolve (WithEdgeDetail), and the mean and RMS taken from samples of
+	// the record (OfEnvelope). Like the edge shape, they are carried to the
+	// frames between window reads.
 	WindowTiming bool `json:"window_timing,omitempty"`
 	WindowMean   bool `json:"window_mean,omitempty"`
+
+	// MeanUnknown, RMSUnknown and ACUnknown mark a mean, an RMS and an AC RMS
+	// that an envelope frame does not tell (OfEnvelope): Unknown.
+	MeanUnknown bool `json:"mean_unknown,omitempty"`
+	RMSUnknown  bool `json:"rms_unknown,omitempty"`
+	ACUnknown   bool `json:"ac_unknown,omitempty"`
+	// ShootUnknown: the signal has no settled top or base (a triangle, a
+	// ramp, a sine; top and base are its extremes), or its edge was seen in
+	// the envelope alone: an overshoot or preshoot is not defined.
+	ShootUnknown bool `json:"shoot_unknown,omitempty"`
+	// Dense: the envelope's buckets mostly span the swing, whatever the
+	// samples told of its mean since (EnvAliased).
+	Dense bool `json:"-"`
 }
 
 // EdgeWindow is one channel's samples around an edge of an envelope frame's
@@ -96,7 +110,8 @@ type EdgeWindow struct {
 // WithEdgeDetail takes rise, fall, overshoot and preshoot from full-rate
 // windows around an envelope frame's edges - the envelope's (min, max)
 // buckets hold no edge shape - and keeps every other figure. A window without
-// a clean edge of the channel adds nothing. A signal faster than the
+// a clean edge of the channel, or with a part of one longer than itself, adds
+// nothing. A signal faster than the
 // envelope's buckets resolve has no timing there, and an aliased mean; a
 // window holding whole periods gives both.
 // TRLC-LINKS: REQ-DSO-021
@@ -108,6 +123,7 @@ func (r *Result) WithEdgeDetail(voltsPerCode, offV float64, windows ...EdgeWindo
 	var sum, sq float64 // an aliased envelope's mean and RMS from the windows
 	var count int
 	var period, pos, neg avg // timing the envelope does not resolve
+	settles := false
 	for _, w := range windows {
 		if len(w.Sig) == 0 || !(w.SampleS > 0) {
 			continue
@@ -123,7 +139,7 @@ func (r *Result) WithEdgeDetail(voltsPerCode, offV float64, windows ...EdgeWindo
 			pos.add(t.PosWidthS)
 			neg.add(t.NegWidthS)
 		}
-		if t == nil || !w.Shape || !(t.RiseS > 0 || t.FallS > 0) {
+		if t == nil || !w.Shape || !(t.RiseS > 0 || t.FallS > 0) || !r.wholeEdge(t) {
 			continue
 		}
 		if c.RiseS == 0 && t.RiseS > 0 {
@@ -132,9 +148,12 @@ func (r *Result) WithEdgeDetail(voltsPerCode, offV float64, windows ...EdgeWindo
 		if c.FallS == 0 && t.FallS > 0 {
 			c.FallS, c.FallCoarse, c.FallLimS = t.FallS, t.FallCoarse, t.FallLimS
 		}
-		c.Overshoot, c.Preshoot = max(c.Overshoot, t.Overshoot), max(c.Preshoot, t.Preshoot)
 		c.EdgeShape = true
+		if !t.ShootUnknown {
+			c.Overshoot, c.Preshoot, settles = max(c.Overshoot, t.Overshoot), max(c.Preshoot, t.Preshoot), true
+		}
 	}
+	c.ShootUnknown = c.EdgeShape && !settles
 	if count > 0 {
 		// Faster than a bucket, the windows hold several periods each.
 		c.Vmean = sum / float64(count)
@@ -150,6 +169,17 @@ func (r *Result) WithEdgeDetail(voltsPerCode, offV float64, windows ...EdgeWindo
 		c.HasTiming, c.EnvTiming, c.WindowTiming = true, false, true
 	}
 	return &c
+}
+
+// wholeEdge reports that a window measured as t holds an edge of the signal
+// measured as r from end to end: a triangle's side of a millisecond lasted 80 %
+// of whatever window was read of it.
+// TRLC-LINKS: REQ-DSO-021
+func (r *Result) wholeEdge(t *Result) bool {
+	if t.ShootUnknown { // its levels are where the window ends
+		return t.Vpp >= .95*r.Vampl
+	}
+	return t.Vpp >= .75*r.Vampl
 }
 
 // avg is a running mean of the positive values added.
@@ -209,7 +239,7 @@ func (r *Result) DropTiming() {
 		return
 	}
 	r.Freq, r.Period, r.Duty, r.RiseS, r.FallS, r.PosWidthS, r.NegWidthS = 0, 0, 0, 0, 0, 0, 0
-	r.Overshoot, r.Preshoot = 0, 0
+	r.Overshoot, r.Preshoot, r.ShootUnknown = 0, 0, false
 	r.HasTiming, r.EnvTiming, r.EdgeShape, r.WindowTiming = false, false, false, false
 	r.RiseCoarse, r.FallCoarse, r.RiseLimS, r.FallLimS = false, false, 0, 0
 }
@@ -235,8 +265,9 @@ const envMinBuckets = 8
 // pairs are not samples in time order, but each bucket's midpoint is: a level
 // bucket sits at the level, an edge bucket between. Period, frequency, duty
 // and pulse widths come from those midpoints, to within a bucket, when a
-// period spans at least envMinBuckets buckets; rise/fall and over/preshoot,
-// which happen inside a bucket, stay dropped. Without it every running frame
+// period spans at least envMinBuckets buckets; so do rise and fall of edges as
+// long (a triangle's). Shorter ones and over/preshoot, which happen inside a
+// bucket, stay dropped. Without it every running frame
 // at 10 us/div and slower has no frequency.
 // TRLC-LINKS: REQ-DSO-021
 func (r *Result) WithEnvelopeTiming(env []uint8, voltsPerCode, offV, sampleS float64) *Result {
@@ -293,6 +324,13 @@ func (r *Result) WithEnvelopeTiming(env []uint8, voltsPerCode, offV, sampleS flo
 	}
 	c.Freq, c.Period, c.Duty, c.PosWidthS, c.NegWidthS = t.Freq, t.Period, t.Duty, t.PosWidthS, t.NegWidthS
 	c.HasTiming, c.EnvTiming = true, true
+	if t.RiseS >= envMinBuckets*bucket {
+		c.RiseS, c.EdgeShape = t.RiseS, true
+	}
+	if t.FallS >= envMinBuckets*bucket {
+		c.FallS, c.EdgeShape = t.FallS, true
+	}
+	c.ShootUnknown = c.EdgeShape
 	return c
 }
 
@@ -594,15 +632,16 @@ func computeMin[T ~uint8 | ~uint16](sig []T, voltsPerCode, offV, sampleS, scale,
 	toV := func(code float64) float64 { return (code-128*scale)*voltsPerCode - offV }
 
 	// Top/base via histogram modes either side of the midpoint — robust against
-	// overshoot ringing (which max/min would capture). Falls back to max/min for
-	// a signal with no clear two-level structure (e.g. a sine).
+	// overshoot ringing (which max/min would capture) — or the extremes on a side
+	// where the signal settles at no level (settledMode).
 	// The modes are found on whole ADC codes: a Q8.8 histogram has 256 bins per
 	// code, far too sparse for a mode. The settled level is then the mean of the
 	// samples in the winning code.
 	mid := (cmin + cmax) / 2
 	topCode, baseCode := cmax, cmin
-	topC := modeInRange(coarse, mid>>shift+1, cmax>>shift)
-	baseC := modeInRange(coarse, cmin>>shift, mid>>shift)
+	lowC, midC, highC := cmin>>shift, mid>>shift, cmax>>shift
+	topC := settledMode(coarse, midC+1, highC, highC-lowC, false)
+	baseC := settledMode(coarse, lowC, midC, highC-lowC, true)
 	if shift == 0 {
 		if topC >= 0 {
 			topCode = topC
@@ -623,6 +662,8 @@ func computeMin[T ~uint8 | ~uint16](sig []T, voltsPerCode, offV, sampleS, scale,
 		Vtop:   toV(float64(topCode)),
 		Vbase:  toV(float64(baseCode)),
 		Vampl:  float64(topCode-baseCode) * voltsPerCode,
+
+		ShootUnknown: topC < 0 || baseC < 0,
 	}
 	// True RMS of the displayed volts: the AC RMS and the mean in quadrature.
 	// Reporting the standard deviation as Vrms reads 1.6 V for a 0-3.3 V square
@@ -631,7 +672,7 @@ func computeMin[T ~uint8 | ~uint16](sig []T, voltsPerCode, offV, sampleS, scale,
 	r.settle(voltsPerCode * scale / codeParts)
 	// Over/preshoot are the excursions beyond the settled levels, as a percent
 	// of amplitude (0 when amplitude is degenerate).
-	if amp := topCode - baseCode; amp > 0 {
+	if amp := topCode - baseCode; amp > 0 && !r.ShootUnknown {
 		r.Overshoot = float64(cmax-topCode) / float64(amp) * 100
 		r.Preshoot = float64(baseCode-cmin) / float64(amp) * 100
 	}
@@ -905,6 +946,44 @@ func modeInRange(hist []int, lo, hi int) int {
 		}
 	}
 	return best
+}
+
+// settledMode is the most-populated code of a record's half [lo, hi], the lower
+// one if low, when the signal settles there; -1 when it does not, whose level is
+// then its extreme. swing is the record's, in codes. It settles where an eighth of
+// the swing holds most of the half's samples: a flat top, whatever its noise. Of a
+// triangle's half it holds a quarter, of a sine's under a half; the first code of
+// a triangle's flat histogram made its amplitude half of what it is, its duty
+// 73 %. A half whose samples thin out toward the extreme (noise about one level,
+// a long ringing) has no better level than its mode, as an extreme is none.
+// TRLC-LINKS: REQ-DSO-017
+func settledMode(hist []int, lo, hi, swing int, low bool) int {
+	mode := modeInRange(hist, lo, hi)
+	if mode < 0 {
+		return -1
+	}
+	lo, hi = max(lo, 0), min(hi, 255)
+	all, outer, half := 0, 0, (hi-lo)/2
+	for c := lo; c <= hi; c++ {
+		all += hist[c]
+		if low && c <= lo+half || !low && c >= hi-half {
+			outer += hist[c]
+		}
+	}
+	width := max(swing/8, 1)
+	for from := max(mode-width+1, lo); from <= mode; from++ {
+		in := 0
+		for c := from; c < from+width && c <= hi; c++ {
+			in += hist[c]
+		}
+		if 2*in > all {
+			return mode
+		}
+	}
+	if 4*outer < all {
+		return mode
+	}
+	return -1
 }
 
 // cycles are the period, the high and the low time (in samples) of the

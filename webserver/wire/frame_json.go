@@ -240,6 +240,18 @@ func appendMeasureResultJSON(dst []byte, m *measure.Result) ([]byte, error) {
 	if m.WindowMean {
 		dst = append(dst, `,"window_mean":true`...)
 	}
+	if m.MeanUnknown {
+		dst = append(dst, `,"mean_unknown":true`...)
+	}
+	if m.RMSUnknown {
+		dst = append(dst, `,"rms_unknown":true`...)
+	}
+	if m.ACUnknown {
+		dst = append(dst, `,"ac_unknown":true`...)
+	}
+	if m.ShootUnknown {
+		dst = append(dst, `,"shoot_unknown":true`...)
+	}
 	return append(dst, '}'), nil
 }
 

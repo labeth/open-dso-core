@@ -23,7 +23,8 @@ import (
 //     the other way after it, raw, for rise, fall and over/preshoot, which
 //     an envelope cannot hold; read every EdgeDetailEvery under one
 //     committed state and carried to the frames between reads (Detail.Read
-//     numbers the reads, so statistics count each once).
+//     numbers the reads, so statistics count each once). The mean and RMS
+//     of the record's samples are read with them (halmoments.go).
 // A stopped record held as an envelope has the same windows, read from the
 // stored record (halstopped.go).
 // A window's Detail.From, To are where it lies among the frame's samples.
@@ -40,15 +41,16 @@ type edgeCarry struct {
 	gen       uint64 // the committed generation they were read under
 	need      instrument.RecordNeed
 	at        time.Time
+	has       bool // the edge windows were read (they may have failed)
 	edge, opp *sample.Frame
 	read      uint64
 }
 
-// details reads frame f's detail windows (a live envelope's), or drops the
-// edge windows carried on a frame of another kind. triggered: the frame's
-// trigger is the board's, not a forced one.
+// details reads the detail windows and the moments of frame f (a live
+// envelope, read as window w), or drops those carried on a frame of another
+// kind. triggered: the frame's trigger is the board's, not a forced one.
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
-func (c *HALCycle) details(ctx context.Context, f *sample.Frame, triggered bool) {
+func (c *HALCycle) details(ctx context.Context, f *sample.Frame, w hal.Window, triggered bool) {
 	if f.Content != sample.PeakPairs && !f.Flags.Has(sample.Envelope) {
 		c.edges = edgeCarry{read: c.edges.read}
 		return
@@ -58,23 +60,41 @@ func (c *HALCycle) details(ctx context.Context, f *sample.Frame, triggered bool)
 			c.viewWindow(ctx, f, sample.RoleView(s), v, c.moveOf(f), false)
 		}
 	}
-	if !triggered || f.TriggerAt < 0 {
-		c.edges = edgeCarry{read: c.edges.read}
-		return
-	}
 	e := &c.edges
 	if e.gen != c.gen || e.need != c.need {
 		*e = edgeCarry{gen: c.gen, need: c.need, read: e.read}
 	}
-	if now := time.Now(); e.at.IsZero() || now.Sub(e.at) >= EdgeDetailEvery {
+	now := time.Now()
+	due := e.at.IsZero() || now.Sub(e.at) >= EdgeDetailEvery
+	if e.at.IsZero() {
+		c.moments.of = c.moments.of[:0] // another setting's or record's
+	}
+	if triggered = triggered && f.TriggerAt >= 0; !triggered {
+		e.has, e.edge, e.opp = false, nil, nil
+	}
+	if due || triggered && !e.has {
+		e.at = now
+		e.read++
+		if !now.Before(c.moments.next) {
+			c.readMoments(ctx, f, w, e.read)
+		}
+	}
+	for i := range f.Traces {
+		if t := &f.Traces[i]; !t.Unread && t.Ch < len(c.moments.of) {
+			t.Moments = c.moments.of[t.Ch]
+		}
+	}
+	if !triggered {
+		return
+	}
+	if due || !e.has {
 		at, opp, hasOpp := c.edgesOf(f)
 		e.edge = c.rawWindow(ctx, sample.Edge, at)
 		e.opp = nil
 		if hasOpp {
 			e.opp = c.rawWindow(ctx, sample.EdgeOpp, opp)
 		}
-		e.at = now
-		e.read++
+		e.has = true
 	}
 	for _, d := range [...]struct {
 		r sample.Role

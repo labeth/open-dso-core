@@ -552,8 +552,8 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 			Seq: f.Seq, EdgeRead: engine.EdgeRead(f),
 		}
 		if f.Content == sample.PeakPairs {
-			v.M1 = v.M1.WithEnvelopeTiming(c1[:f.Len()], vpc[0], moff[0], f.SampleS).WithEdgeDetail(vpc[0], moff[0], measure.EdgeWindows(f, 0)...)
-			v.M2 = v.M2.WithEnvelopeTiming(c2[:f.Len()], vpc[1], moff[1], f.SampleS).WithEdgeDetail(vpc[1], moff[1], measure.EdgeWindows(f, 1)...)
+			v.M1 = v.M1.OfEnvelope(f, 0, codes[0], vpc[0], moff[0], f.SampleS, cpl[0])
+			v.M2 = v.M2.OfEnvelope(f, 1, codes[1], vpc[1], moff[1], f.SampleS, cpl[1])
 		}
 		// the raw rail state, before the coupling
 		low1, high1 := traceClips(f, 0)

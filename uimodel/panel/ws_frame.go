@@ -507,7 +507,7 @@ func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
 	}
 	m := measure.ComputeAcquisition(sig, q, vpc, off, f.SampleS, cpl, f.Cond.Guard)
 	if f.Content == sample.PeakPairs && m != nil {
-		m = m.WithEnvelopeTiming(sig, vpc, off, f.SampleS).WithEdgeDetail(vpc, off, measure.EdgeWindows(f, ch)...)
+		m = m.OfEnvelope(f, ch, sig, vpc, off, f.SampleS, cpl)
 	}
 	m = m.WithClip(measure.TraceClips(&f.Traces[ch], valid))
 	// After the timing: the invert swaps rise and fall and complements the
@@ -564,7 +564,7 @@ func measValue(m *measure.Result, p int) float64 {
 	case measBase:
 		return m.Vbase
 	case measMean, "rms", "acrms":
-		if m.EnvAliased { // an envelope of a signal faster than its buckets: unknown
+		if m.Unknown(measParams[p].id) { // an envelope that does not tell it
 			return math.NaN()
 		}
 		switch measParams[p].id {
@@ -575,7 +575,7 @@ func measValue(m *measure.Result, p int) float64 {
 		}
 		return m.VrmsAC
 	case "ovsh", measPrsh:
-		if m.EnvTiming && !m.EdgeShape { // an envelope alone holds no edge shape: unknown, not 0 % (the web shows it so)
+		if m.EnvTiming && !m.EdgeShape || m.ShootUnknown { // an envelope alone holds no edge shape, and a triangle has no levels: unknown, not 0 % (the web shows it so)
 			return math.NaN()
 		}
 		if measParams[p].id == measPrsh {

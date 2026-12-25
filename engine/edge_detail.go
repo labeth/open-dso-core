@@ -115,8 +115,9 @@ func NearestEdgeBucket(pairs []uint8, trig int) (int, bool) {
 	return -1, false
 }
 
-// EdgeRead numbers the read frame f's edge windows come from (0: none):
-// they are carried to the frames between reads.
+// EdgeRead numbers the read frame f's edge windows, or with none the moments
+// of its samples, come from (0: neither): they are carried to the frames
+// between reads.
 // TRLC-LINKS: REQ-DSO-021
 func EdgeRead(f *sample.Frame) uint64 {
 	for _, r := range [2]sample.Role{sample.Edge, sample.EdgeOpp} {
@@ -124,10 +125,15 @@ func EdgeRead(f *sample.Frame) uint64 {
 			return d.Read
 		}
 	}
+	for i := range f.Traces {
+		if n := f.Traces[i].Moments.Read; n != 0 {
+			return n
+		}
+	}
 	return 0
 }
 
 // EdgeDetailEvery is how often the edge windows are read: the two reads cost a
-// live frame about 25 ms, which on every frame took the rate from 28 to 16 a
+// live frame about 25 ms (and the moments' stretches as much), which on every frame took the rate from 28 to 16 a
 // second; the measurements they serve repaint four times a second.
 const EdgeDetailEvery = 500 * time.Millisecond

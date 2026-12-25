@@ -81,6 +81,7 @@ type HALCycle struct {
 	turns   turns                 // a tool's turns at whole records (halturns.go)
 	plan    hal.Plan              // the plan committed last
 	edges   edgeCarry             // the edge windows read last, carried to the frames between reads (haldetail.go)
+	moments momentCarry           // the means and RMS read last, as those (halmoments.go)
 	from    hal.RecordID          // the record every read must be of (halstopped.go); zero: the newest
 	lastRaw time.Time             // when a live picture was last read as samples (liveEnvelope)
 	eresLen int                   // the boxcar a board that filters nothing gets in software (haleres.go)
@@ -476,7 +477,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	// passes AUTO's gate like any untriggered one.
 	user := a.UserForced || c.inst.TakeForce()
 	forced := st.Forced || user
-	c.details(ctx, f, st.Triggered && !forced)
+	c.details(ctx, f, w, st.Triggered && !forced)
 	c.times.detail = time.Now()
 	release()
 	c.Beat() // the record is read; its processing is a step of its own
