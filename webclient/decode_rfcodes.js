@@ -61,10 +61,15 @@ function decodeRCEncode(codes, colTimeS, cfg) {
   if (!S.ok) return fail("rcencode", S.reason);
   const { marks: m, high } = activeMarks(S);
   if (m.length < 25) return fail("rcencode", "too few pulses");
-  const short = quantile(m.map((k) => k.x1 - k.x0), 0.25);
+  // every pulse and the low after it take four short ones
+  const short = quantile(m.filter((k) => k.gap !== Infinity).map((k) => k.x1 - k.x0 + k.gap), 0.5) / 4;
   const n = S.n, spans = [], toks = [], units = [];
   const variant = cfg.variant | 0;
   let good = false, frameBits = 0;
+  // the frames first: a remote has one format, so one frame that is whole as
+  // bits and is no trits says bits for all
+  const frames = [];
+  let asTrits = false, asBits = false;
   for (let i = 0; i + 25 <= m.length; i++) {
     if (markLead(m, i) < 10 * short) continue;
     const f = m.slice(i, i + 25);
@@ -72,16 +77,20 @@ function decodeRCEncode(codes, colTimeS, cfg) {
     let inner = true;
     for (let k = 0; k < 24; k++) if (f[k].gap >= 10 * short) inner = false;
     if (!inner) continue;
-    spans.push(pspan(f[0].x0, f[0].x0, n, "", "sof", 0));
     const trits = [];
-    let allTrits = true;
     for (let t = 0; t < 12; t++) {
       const a = f[2 * t], b = f[2 * t + 1];
       trits.push(rcTrit([a.x1 - a.x0, a.gap, b.x1 - b.x0, b.gap]));
-      allTrits = allTrits && trits[t] >= 0;
     }
+    if (trits.every((v) => v >= 0)) asTrits = true;
+    else if (f.slice(0, 24).every((k) => rcBit(k.x1 - k.x0, k.gap) >= 0)) asBits = true;
+    frames.push({ f, trits });
+    i += 24;
+  }
+  for (const { f, trits } of frames) {
+    spans.push(pspan(f[0].x0, f[0].x0, n, "", "sof", 0));
     let bad = false;
-    if (variant === 12 || (variant !== 24 && allTrits)) {
+    if (variant === 12 || (variant !== 24 && asTrits && !asBits)) {
       for (let t = 0; t < 12; t++) {
         let txt = "", kind = "data";
         if (trits[t] === 0 || trits[t] === 1) txt = String(trits[t]);
@@ -112,7 +121,6 @@ function decodeRCEncode(codes, colTimeS, cfg) {
     spans.push(pspan(f[24].x0, f[24].x1, n, "SYNC", "stop", 0));
     toks.push("SYNC");
     good = good || !bad;
-    i += 24;
   }
   if (!spans.length) return fail("rcencode", "no encoder frame");
   const res = { ok: good, proto: "rcencode", spans, text: toks.join(" "), bytes: units,
