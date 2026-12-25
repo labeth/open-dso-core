@@ -173,9 +173,9 @@ func TestFrameStartOnABoardWithoutTheReceiver(t *testing.T) {
 	}
 }
 
-// A PWM find of a slow period whose pulses take two widths is a weak find
-// the search looks on from (a sped-up DCF77's seconds read as "PWM 10%
-// 20%"); a PWM output's sweep of widths, or a fast one, is not.
+// A part of a DCF77 minute, seconds of two pulse widths, is no PWM output:
+// the search looks on from it. So it does from a PWM find of a slow period
+// whose pulses take two widths; a PWM output's sweep of widths is a find.
 // TRLC-LINKS: REQ-DSO-214
 func TestTwoDutyPWMIsWeak(t *testing.T) {
 	// a 5ms/div screen of a bus search (32768 samples) of the minute's
@@ -192,8 +192,15 @@ func TestTwoDutyPWMIsWeak(t *testing.T) {
 		c1[i], c2[i] = uint8(math.Round(56+144*w.At(b.Period*1.1/8+float64(i)*dt))), 56
 	}
 	res, _ := decode.AutodetectFast(c1, c2, dt, "hex")
-	if res.Proto != "pwm" || !weakFind(res) {
-		t.Fatalf("a part of a DCF77 minute: %s %q, weak %v", res.Proto, res.Text, weakFind(res))
+	if res.OK && res.Proto != "off" && !weakFind(res) {
+		t.Fatalf("a part of a DCF77 minute: %s %q, a find to stop at", res.Proto, res.Text)
+	}
+	slow := decode.Result{OK: true, Proto: "pwm", Baud: 333, Text: "PWM 10% 20% 10% 20%"}
+	if !weakFind(slow) {
+		t.Fatalf("%q at %d Hz is a find to stop at", slow.Text, slow.Baud)
+	}
+	if slow.Text = "PWM 10% 20% 30% 40%"; weakFind(slow) {
+		t.Fatalf("%q at %d Hz is weak", slow.Text, slow.Baud)
 	}
 	for _, s := range synth.Variants("pwm") {
 		a, b, ss, _ := synthRecord(t, s, 2)
