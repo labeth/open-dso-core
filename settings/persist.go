@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/labeth/open-dso-core/hal"
 )
@@ -168,12 +169,18 @@ func (kv FileKV) Get(key string) ([]byte, bool) {
 	return b, err == nil
 }
 
-// Put writes the key's file atomically.
+// putting is held through a Put: two savers of one key would write one
+// temporary file, and the file renamed could hold parts of both.
+var putting sync.Mutex
+
+// Put writes the key's file atomically. ANY.
 // TRLC-LINKS: REQ-DSO-089
 func (kv FileKV) Put(key string, val []byte) error {
 	if key == "" || key != filepath.Base(key) {
 		return hal.Refuse("settings file "+key, "a key is a plain file name")
 	}
+	putting.Lock()
+	defer putting.Unlock()
 	path := kv.Name(key)
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) //nolint:gosec // G302: the setup file is the owner's to copy off the scope
