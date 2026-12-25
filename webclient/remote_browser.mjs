@@ -351,7 +351,7 @@ run(async (t) => {
     P.ok((await ctrl("/engine")).serialMode === 0, "and leaves the serial trigger off");
     await P.tap('[data-row="bus.match"]');
     await P.tap('.sheet [data-key="5"]');
-    P.ok(/^bad byte "5"/.test(await P.text("#match-msg")), "a lone hex digit is refused before Set");
+    await P.until(async () => /^bad byte "5"/.test(await P.text("#match-msg")), "a lone hex digit is refused before Set");
     await P.tap(".sheet-close");
     P.ok(await lcdClosed(), "nothing opened on the LCD");
 
@@ -949,13 +949,21 @@ run(async (t) => {
       await P.tap(`.sheet [data-value="${o.Value}"]`);
       await P.until(async () => (await rows())["bus.protocol"].Text === v, "Protocol " + v);
       const want = JSON.stringify((await rows())["bus.layer"].Options.map((x) => x.Text)), wide = '#view-menus [data-row="bus.layer"][data-open]';
-      // a row of choices, or where they are too wide the sheet they open in
-      await P.until(async () => await P.visible(wide) || JSON.stringify(await offers('#view-menus [data-row="bus.layer"] .seg button')) === want, v + ": the open BUS page offers the layers of that bus: " + want);
-      if (await P.visible(wide)) {
-        await P.tap(wide);
-        await P.until(async () => JSON.stringify(await offers(".sheet .opt")) === want, v + ": and so does the sheet");
+      // a row of choices, or where they are too wide the sheet they open in; until the page has the
+      // new protocol the row may still be the one before it, in its form
+      let sheet = false;
+      await P.until(async () => {
+        if (JSON.stringify(await offers('#view-menus [data-row="bus.layer"] .seg button')) === want) return true;
+        if (!await P.visible(wide)) return false;
+        sheet = await page.locator(wide).first().tap({ timeout: 500 }).then(() => true, () => false);
+        if (!sheet) return false;
+        await page.waitForTimeout(60);
+        if (JSON.stringify(await offers(".sheet .opt")) === want) return true;
         await P.tap(".sheet-close");
-      }
+        sheet = false;
+        return false;
+      }, v + ": the open BUS page offers the layers of that bus: " + want);
+      if (sheet) await P.tap(".sheet-close");
     }
     t.ok(P.errors.length === 0, "open page: no console errors" + (P.errors.length ? " - " + P.errors.slice(0, 3).join(" | ") : ""));
     await P.ctx.close();
