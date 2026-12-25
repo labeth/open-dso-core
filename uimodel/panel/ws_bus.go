@@ -1189,17 +1189,24 @@ func runsResolved(run int) bool {
 }
 
 // hidesFaster reports a UART found on a decimated record whose line holds
-// runs well under its bit: a faster bus the record reads in part (a 500
+// runs well under its bit (or a cJTAG bus whose clock does): a faster bus the record reads in part (a 500
 // kbit/s CAN frame at 500us/div filled in as "UART 113413 8N1": its 2 us
 // bits ran 3 samples, the UART's 14). A UART's line never changes within a
-// bit.
+// bit. Nor does a cJTAG probe's clock within half its period: USB's two lines
+// at 5ms/div, a sample every five bits, read as one of 19 samples a period that
+// changed from one sample to the next.
 // TRLC-LINKS: REQ-DSO-214
 func hidesFaster(l look) bool {
-	if l.res.Proto != protoUART || !(l.res.SPB > 0) {
+	share := 0.4 // of a bit
+	switch l.res.Proto {
+	case protoUART:
+	case "cjtag":
+		share = 0.25 // of a period
+	default:
 		return false
 	}
 	run := l.runs[chMod(l.res.Roles.ChA, maxChans)]
-	return run > 0 && float64(run) < 0.4*l.res.SPB
+	return l.res.SPB > 0 && run > 0 && float64(run) < share*l.res.SPB
 }
 
 // findBus searches for a bus as BUS's auto-detect does: auto on a sampled

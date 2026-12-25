@@ -85,7 +85,9 @@ func sentDistinctFrames(spans []Span) int {
 // chance among the line's other edges: a sensor sends its frames back to
 // back, and they span the line from its first edge to its last; frames
 // spanning under half of it, one of them valid, are CRC-4's one in sixteen
-// (a Maple bus's line, cut at both ends, read as SENT).
+// (a Maple bus's line, cut at both ends, read as SENT). So is one whose nibbles
+// are all alike but for a step: pulses of one width (SDQ's bits, "7 6 7 7 6 7 7
+// 6").
 // TRLC-LINKS: REQ-DSO-018
 func sentOnLine(r Result, s *sliced) Result {
 	if !r.OK || sentDistinctFrames(r.Spans) >= 2 || len(s.edges) < 2 {
@@ -107,7 +109,13 @@ func sentOnLine(r Result, s *sliced) Result {
 	if start >= 0 {
 		covered += end - start
 	}
-	if active > 0 && covered*2 < active {
+	lo, hi := 15, 0
+	for _, sp := range r.Spans {
+		if sp.Kind == kindData || sp.Kind == "crc" {
+			lo, hi = min(lo, sp.Val), max(hi, sp.Val)
+		}
+	}
+	if active > 0 && covered*2 < active || hi-lo <= 1 {
 		r.OK, r.Error = false, "one SENT frame among the line's other edges"
 	}
 	return r

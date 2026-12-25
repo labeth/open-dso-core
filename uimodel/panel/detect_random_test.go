@@ -147,6 +147,8 @@ func TestDetectionLooksOnceNamedWrong(t *testing.T) {
 		{"canfd", "cml", 57, 5e-6}, {"canfd", "dl", 102, 5e-6}, // spi
 		{"manchester", "dl", 13, 20e-6}, {"em4100", "cml", 75, 1e-3}, // spi, mil1553
 		{"ook", "cml", 110, 5e-3}, {"ook", "dl", 123, 5e-3}, // dali
+		{"usbls", "dl", 102, 5e-3}, {"usbls", "dl", 171, 5e-3}, // cjtag
+		{"usbpd", "800", 141, 5e-3}, {"sdq", "dl", 70, 20e-6}, // onewire, sent
 	} {
 		t.Run(fmt.Sprintf("%s/%s/%d", x.proto, x.scope, x.place), func(t *testing.T) {
 			bus, err := synth.Make(synth.Variants(x.proto)[0], 0)

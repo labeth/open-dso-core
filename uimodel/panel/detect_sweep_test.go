@@ -173,20 +173,30 @@ type sweepCount struct {
 // is the places looked from. sweepPlaces is the full sweep, whose counts are
 // held against the recorded ones (sweepTable): no bus is named less often than
 // it was, none held or taken for a plainer one more often. DETECT_RECORD writes
-// them anew.
+// them anew. DETECT_ONLY looks at the buses it names, and DETECT_SHARD k/n at
+// every nth from the kth.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func TestDetectionSweep(t *testing.T) {
 	places := 4
 	if s := os.Getenv("DETECT_SWEEP"); s != "" {
 		places, _ = strconv.Atoi(s)
 	}
-	only := os.Getenv("DETECT_ONLY")
+	only, shard := os.Getenv("DETECT_ONLY"), os.Getenv("DETECT_SHARD")
+	at, of := 0, 1
+	if shard != "" {
+		if _, err := fmt.Sscanf(shard, "%d/%d", &at, &of); err != nil || at < 0 || at >= of {
+			t.Fatalf("DETECT_SHARD is %q, not such as 0/6", shard)
+		}
+	}
 	type key struct{ proto, scope string }
 	counts := map[key]*sweepCount{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	gate := make(chan struct{}, runtime.GOMAXPROCS(0))
-	for _, p := range synth.Protocols() {
+	for i, p := range synth.Protocols() {
+		if i%of != at {
+			continue
+		}
 		if only != "" && !slices.Contains(strings.Split(only, ","), p.Proto) {
 			continue
 		}
@@ -267,7 +277,7 @@ func TestDetectionSweep(t *testing.T) {
 		}
 	}
 	if record {
-		if places != sweepPlaces || only != "" {
+		if places != sweepPlaces || only != "" || shard != "" {
 			t.Fatalf("the table is of every bus from %d places", sweepPlaces)
 		}
 		if err := os.WriteFile(sweepTable, []byte(table.String()), 0o600); err != nil {

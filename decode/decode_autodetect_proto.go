@@ -81,8 +81,10 @@ func considerLines(codes []uint8, sl *sliced, colTimeS float64, format string, u
 	}
 	// an overdrive bus resets with a low of 48 to 80 us and keeps slots of
 	// 10 us, SDQ's bit time: its resets, presence pulses and ROM commands
-	// tell it from SDQ, read from the first slot at overdrive speed
-	if t.maxLow >= 40 && t.maxLow < 440 && t.minRun <= 3 {
+	// tell it from SDQ, read from the first slot at overdrive speed. A 1 is a
+	// low of 1 to 2 us, which a slower record does not hold (USB PD sampled
+	// every 2.4 us read as resets and bytes)
+	if t.maxLow >= 40 && t.maxLow < 440 && t.minRun <= 3 && colTimeS <= 1e-6 {
 		r := OneWire(codes, colTimeS, OneWireCfg{Overdrive: true, Format: format})
 		r.Baud = oneWireOverdriveBaud // the settings a decode reads overdrive by
 		consider(r)

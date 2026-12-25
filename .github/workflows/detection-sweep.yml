@@ -1,0 +1,49 @@
+name: Detection sweep
+
+# Every bus of the catalog looked at from 200 places of its message, on each
+# scope's records at each timebase AUTO in Bus looks at: none named another bus,
+# and none named less often than recorded (testdata/detect_sweep.txt). The
+# panel's own run in CI looks from four places. An hour of one core's time: run
+# when a decoder or what judges a find changes, each night, and by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "decode/**"
+      - "uimodel/panel/ws_bus.go"
+      - "uimodel/panel/detect_sweep_test.go"
+      - "uimodel/panel/testdata/detect_sweep.txt"
+      - ".github/workflows/detection-sweep.yml"
+  pull_request:
+    paths:
+      - "decode/**"
+      - "uimodel/panel/ws_bus.go"
+      - "uimodel/panel/detect_sweep_test.go"
+      - "uimodel/panel/testdata/detect_sweep.txt"
+      - ".github/workflows/detection-sweep.yml"
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: look at the shard's buses
+        env:
+          DETECT_SWEEP: "200"
+          DETECT_SHARD: ${{ matrix.shard }}
+        run: go test -timeout 35m -run '^TestDetectionSweep$' ./uimodel/panel

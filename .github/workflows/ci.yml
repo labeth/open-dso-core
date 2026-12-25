@@ -45,24 +45,6 @@ jobs:
       - name: test the panel
         run: go vet ./uimodel/... && go test -timeout 15m ./uimodel/...
 
-  # Every bus of the catalog looked at from 200 places of its message, on each
-  # scope's records at each timebase AUTO in Bus looks at: none named another
-  # bus, and none named less often than recorded (testdata/detect_sweep.txt). The
-  # panel's own run looks from four places.
-  detection-sweep:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: look at every bus
-        env:
-          DETECT_SWEEP: "200"
-        run: go test -timeout 80m -run '^TestDetectionSweep$' ./uimodel/panel
-
   # Everything else in the core, on every push here: a push to the core starts
   # no scope repository's CI, so a fault in the renderer, the engine, a decoder
   # or SCPI showed only when a scope was next pushed. The page's browser runs
