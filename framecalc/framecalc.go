@@ -10,6 +10,7 @@ package framecalc
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -188,13 +189,70 @@ type decodeKey struct {
 	p       DecodeParams
 }
 
+// decodeWork is a decode under way: of a record that is decoded in parts, for
+// the view at.
+type decodeWork struct {
+	key decodeKey
+	at  Focus
+}
+
 // decodeCache holds the last few decodes: the LCD, the packet list and the
 // remote can ask with different settings or frames in turn, and one entry
 // would decode the held record again on every display tick.
 var decodeCache struct {
 	sync.Mutex
+	fly  flights[decodeWork, decode.Result]
 	e    [4]decodeEntry
 	next int
+}
+
+// decodeRoom is a place for each decode under way: a few at a time, for a
+// dense record's takes megabytes. A cached one takes none.
+var decodeRoom = make(chan struct{}, 2)
+
+// flights are the results being worked out outside a cache's lock, by key, so
+// that two readers of the same frame share the work and one of another frame,
+// or of a cached result, does not wait for it. The cache's lock guards it.
+type flights[K comparable, V any] map[K]*flight[V]
+
+// flight is one result being worked out: v once done is closed, if ok.
+type flight[V any] struct {
+	done chan struct{}
+	v    V
+	ok   bool
+}
+
+// do is key's result: that of the reader working it out already, or work's,
+// which runs without mu. keep stores work's under mu, held at the call and
+// not at the return.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func (m *flights[K, V]) do(mu *sync.Mutex, key K, work func() V, keep func(V)) V {
+	if f := (*m)[key]; f != nil {
+		mu.Unlock()
+		<-f.done
+		if f.ok {
+			return f.v
+		}
+		return work() // the other reader panicked: this one's own
+	}
+	if *m == nil {
+		*m = flights[K, V]{}
+	}
+	f := &flight[V]{done: make(chan struct{})}
+	(*m)[key] = f
+	mu.Unlock()
+	defer func() {
+		mu.Lock()
+		delete(*m, key)
+		if f.ok {
+			keep(f.v)
+		}
+		mu.Unlock()
+		close(f.done)
+	}()
+	f.v = work()
+	f.ok = true
+	return f.v
 }
 
 // decodeEntry is one cached decode.
@@ -293,32 +351,33 @@ func DecodeAt(f *sample.Frame, p DecodeParams, at Focus) decode.Result {
 		key.seq, key.ident = true, f.Seq
 	}
 	cacheable := key.id || key.seq
+	work := func() decode.Result {
+		decodeRoom <- struct{}{}
+		defer func() { <-decodeRoom }()
+		res := decodeParts(f, p, at)
+		if f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !EnvelopeResolves(res) {
+			res = decode.Result{Proto: res.Proto, Error: decode.Names[res.Proto] + unresolvedNote}
+		}
+		return res
+	}
+	if !cacheable {
+		return work()
+	}
 	decodeCache.Lock()
-	defer decodeCache.Unlock()
-	slot := decodeCache.next
-	if cacheable {
-		for i := range decodeCache.e {
-			c := &decodeCache.e[i]
-			if !c.ok || c.key != key {
-				continue
-			}
-			if c.serves(at) {
-				return c.res
-			}
-			slot = i // one part of a record is held at a time
+	for i := range decodeCache.e {
+		if c := &decodeCache.e[i]; c.ok && c.key == key && c.serves(at) {
+			defer decodeCache.Unlock()
+			return c.res
 		}
 	}
-	res := decodeParts(f, p, at)
-	if f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !EnvelopeResolves(res) {
-		res = decode.Result{Proto: res.Proto, Error: decode.Names[res.Proto] + unresolvedNote}
-	}
-	if cacheable {
-		decodeCache.e[slot] = decodeEntry{key: key, at: at, res: res, ok: true}
-		if slot == decodeCache.next {
+	return decodeCache.fly.do(&decodeCache.Mutex, decodeWork{key, at}, work, func(res decode.Result) {
+		slot := slices.IndexFunc(decodeCache.e[:], func(c decodeEntry) bool { return c.ok && c.key == key })
+		if slot < 0 {
+			slot = decodeCache.next
 			decodeCache.next = (decodeCache.next + 1) % len(decodeCache.e)
-		}
-	}
-	return res
+		} // else one part of a record is held at a time
+		decodeCache.e[slot] = decodeEntry{key: key, at: at, res: res, ok: true}
+	})
 }
 
 // decodeSamples decodes f's samples [from,upto) with p; the result's places
@@ -937,6 +996,7 @@ type specKey struct {
 var specCache struct {
 	sync.Mutex
 	slot []specSlot // by channel
+	fly  flights[specKey, Spec]
 }
 
 // specSlot is one channel's cached spectrum.
@@ -964,17 +1024,27 @@ func Spectrum(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 	case f.Seq != 0:
 		key.seq, key.ident = true, f.Seq
 	}
-	cacheable := key.id || key.seq
+	work := func() Spec { return p.spectrum(f, key, sampleS) }
+	if !key.id && !key.seq {
+		return work(), true
+	}
 	specCache.Lock()
-	defer specCache.Unlock()
 	if ch >= len(specCache.slot) {
 		specCache.slot = append(specCache.slot, make([]specSlot, ch+1-len(specCache.slot))...)
 	}
-	s := &specCache.slot[ch]
-	if cacheable && s.ok && s.key == key {
+	if s := &specCache.slot[ch]; s.ok && s.key == key {
+		defer specCache.Unlock()
 		return s.spec, true
 	}
-	src, step := p.samples(f, ch), float64(p.stride)
+	return specCache.fly.do(&specCache.Mutex, key, work, func(sp Spec) {
+		specCache.slot[ch] = specSlot{key: key, spec: sp, ok: true}
+	}), true
+}
+
+// spectrum is the plan's spectrum of f, for the channel and window of key.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+func (p specPlan) spectrum(f *sample.Frame, key specKey, sampleS float64) Spec {
+	src, step := p.samples(f, key.ch), float64(p.stride)
 	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert,errcheck // the pool holds nothing else
 	samples := sc.samples[:p.n]
 	if p.between {
@@ -983,11 +1053,10 @@ func Spectrum(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 	} else {
 		blockMeans(samples, src, p.stride)
 	}
-	// the magnitudes in memory of their own: readers keep them past the lock
+	// the magnitudes in memory of their own: readers keep them
 	sp := specOf(make([]float64, p.n/2), samples, sc, key.win, p.stride, step, sampleS, &f.Cond)
 	fftScratches.Put(sc)
-	s.key, s.spec, s.ok = key, sp, cacheable
-	return sp, true
+	return sp
 }
 
 // specPlan is how a channel's record becomes its spectrum's samples.

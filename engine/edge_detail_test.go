@@ -4,6 +4,7 @@ package engine
 
 import (
 	"testing"
+	"time"
 )
 
 // The edge after the trigger edge, the other way: past the trigger edge's
@@ -75,5 +76,28 @@ func TestNearestEdgeBucket(t *testing.T) {
 	flat := make([]uint8, 200)
 	if b, _ := NearestEdgeBucket(flat, 10); b != -1 {
 		t.Fatalf("a flat record has an edge at %d", b)
+	}
+}
+
+// The nearest edge is found in one pass however long the envelope: one that
+// spans both levels all along has none, and took the square of its length.
+// TRLC-LINKS: REQ-DSO-021
+func TestNearestEdgeOfALongAliasedEnvelope(t *testing.T) {
+	const n = 1 << 16
+	pairs := make([]uint8, 2*n)
+	for i := range n {
+		pairs[2*i], pairs[2*i+1] = 20, 220
+	}
+	at := time.Now()
+	if i, _ := NearestEdgeBucket(pairs, n/2); i != -1 {
+		t.Fatalf("an edge at %d of an envelope without one", i)
+	}
+	if d := time.Since(at); d > 2*time.Second { // about a millisecond; a search from every bucket took over ten seconds
+		t.Fatalf("took %v for %d buckets", d, n)
+	}
+	pairs[0], pairs[1] = 20, 20 // low before it all, high after it: every bucket between is an edge
+	pairs[2*n-2], pairs[2*n-1] = 220, 220
+	if i, rising := NearestEdgeBucket(pairs, n/2); i != n/2 || !rising {
+		t.Fatalf("the edge at %d, rising %v; want %d, rising", i, rising, n/2)
 	}
 }

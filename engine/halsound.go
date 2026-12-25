@@ -45,6 +45,7 @@ type halSound struct {
 	st      hal.Streamer
 	running bool
 	gap     bool          // the next block follows a gap
+	next    uint64        // the stream's sample the next block should open with, 0 before the first
 	plan    hal.Plan      // the stream's plan
 	chans   []int         // the scope channels the lanes carry
 	scale   SoundScale    // the lanes' scale: the committed state's, else a block's own (blockScale)
@@ -262,7 +263,7 @@ func (c *HALCycle) soundStart() error {
 	if err := s.st.Start(hal.StreamSpec{Payload: hal.PayloadCodes, Channels: s.chans, SampleS: plan.SampleS}); err != nil {
 		return err
 	}
-	s.running, s.gap = true, true
+	s.running, s.gap, s.next = true, true, 0
 	ring := c.soundRing()
 	ring.Mu.Lock()
 	s.tk.base, s.tk.cfgFrom = ring.Next, ring.Next
@@ -408,8 +409,13 @@ func (c *HALCycle) soundDrain(ctx context.Context) {
 			s.rate = 1 / b.SampleS // the rate the board delivers at
 			s.set(func(in *SoundInfo) { in.RateHz = s.rate })
 		}
+		if s.next != 0 && b.First != s.next { // a block went missing, though the board may not count it
+			s.gap = true
+			s.set(func(in *SoundInfo) { in.Losses++ })
+		}
 		c.soundMarksTake(ring, b)
 		s.push(ring, b, c.blockScale(b))
+		s.next = b.First + uint64(len(s.q[0]))
 		s.st.Release(b)
 	}
 	if f := s.st.Faults(); f.LostBlocks+f.SeqJumps > 0 {

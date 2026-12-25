@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -65,8 +66,11 @@ func FundamentalHz(sig []uint8, sampleS float64) float64 {
 		sum += int(v)
 	}
 	mean := float64(sum) / float64(n)
-	// rising crossings of the mean with a small hysteresis to reject noise
-	const hyst = 2.0
+	// Rising crossings of the mean, each armed by a sample well below it: half
+	// as far as the samples below the mean lie on average, so that noise on a
+	// slow tone's edge is no crossing, and a pulse whose mean is near its base
+	// still arms.
+	hyst := max(bodeMinHyst, meanBelow(sig, mean)/2)
 	// codes are integers: v < m is v < ⌈m⌉, v >= m is v >= ⌈m⌉
 	armBelow, at := int(math.Ceil(mean-hyst)), int(math.Ceil(mean))
 	var firstX, lastX float64
@@ -98,6 +102,27 @@ func FundamentalHz(sig []uint8, sampleS float64) float64 {
 		return 0
 	}
 	return 1.0 / (periodSamples * sampleS)
+}
+
+// bodeMinHyst is the least hysteresis of FundamentalHz, codes.
+const bodeMinHyst = 2.0
+
+// meanBelow is how far the samples of sig below mean lie from it on average,
+// codes; 0 when none does.
+// TRLC-LINKS: REQ-DSO-066
+func meanBelow(sig []uint8, mean float64) float64 {
+	at := int(math.Ceil(mean)) // codes are integers: v < mean is v < at
+	sum, n := 0, 0
+	for _, v := range sig {
+		if int(v) < at {
+			sum += int(v)
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return mean - float64(sum)/float64(n)
 }
 
 // SingleBinDFT returns the real/imag parts of the DFT coefficient at frequency
@@ -171,7 +196,8 @@ func (b *BodeState) Invalidate(why string) {
 // log-frequency bin. vdiv is each channel's input-referred volts a division
 // when Scale is unset; a channel's codes a division are its trace's. One
 // point a locked frame: the fundamental from the reference, the magnitude
-// ratio in dB and the phase difference in degrees from a single-bin DFT.
+// ratio in dB and the phase difference in degrees from a single-bin DFT. A
+// clipped channel gives none.
 // TRLC-LINKS: REQ-DSO-066
 func (b *BodeState) Eval(f *sample.Frame, valid int, sampleS float64, vdiv func(int) float64) {
 	if sampleS <= 0 || valid < 8 {
@@ -186,6 +212,13 @@ func (b *BodeState) Eval(f *sample.Frame, valid int, sampleS float64, vdiv func(
 		return
 	}
 	ref, dut = ref[:valid], dut[:valid]
+	for _, ch := range [2]int{refCh, dutCh} {
+		if low, high := measure.TraceClips(&f.Traces[ch], valid); low || high {
+			// a tone cut at the converter's end reads smaller than it is
+			b.Invalidate(fmt.Sprintf("C%d is off the screen: V/DIV larger", ch+1))
+			return
+		}
+	}
 
 	noTone := fmt.Sprintf("no tone on the reference C%d", refCh+1)
 	f0 := FundamentalHz(ref, sampleS)

@@ -17,7 +17,8 @@ import (
 // the UI model build it), anchored at the frame's trigger like the
 // display window. Every frame read is tested and counted whether or not
 // it is shown; a frame the mask cannot be compared with (another
-// timebase or window, another trigger event or coupling, an average) counts as skipped, never as passed or failed. A failure is copied
+// timebase or window, another trigger event or coupling, an average) counts as
+// skipped, never as passed or failed. The screen of a failure is copied
 // into a ring, and stop-on-fail stops the run on it. Every method is safe for
 // concurrent use; Test runs on the owner.
 type FrameMask struct {
@@ -265,9 +266,10 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 		return false, false
 	}
 	x.fail.Add(1)
+	from, to := failStretch(left, w, valid, failSample)
 	mf := MaskFail{
-		Valid: valid, Seq: seq, EdgeX: f.TriggerAt, SampleS: f.SampleS, WinCols: w,
-		AtNs: int64(time.Since(x.t0)), FailCol: failCol, FailCode: failCode, FailSample: failSample, Ch: tr.Ch,
+		Valid: to - from, Seq: seq, EdgeX: f.TriggerAt - float64(from), SampleS: f.SampleS, WinCols: w,
+		AtNs: int64(time.Since(x.t0)), FailCol: failCol, FailCode: failCode, FailSample: failSample - from, First: from, Ch: tr.Ch,
 	}
 	for i := range f.Traces {
 		if ch := f.Traces[i].Ch; ch == 0 || ch == 1 {
@@ -275,26 +277,51 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 		}
 		switch f.Traces[i].Ch {
 		case 0:
-			mf.C1 = f.Traces[i].View8()
-			if f.Traces[i].Format.Storage != sample.U16 {
-				mf.C1 = append([]uint8(nil), mf.C1...)
-			}
+			mf.C1 = view8Copy(&f.Traces[i], from, to)
 		case 1:
-			mf.C2 = f.Traces[i].View8()
-			if f.Traces[i].Format.Storage != sample.U16 {
-				mf.C2 = append([]uint8(nil), mf.C2...)
-			}
+			mf.C2 = view8Copy(&f.Traces[i], from, to)
 		}
 	}
-	x.ring = append(x.ring, mf)
-	if len(x.ring) > MaskRingCap {
-		x.ring = x.ring[len(x.ring)-MaskRingCap:]
+	if len(x.ring) == MaskRingCap { // the oldest goes, and its codes with it
+		copy(x.ring, x.ring[1:])
+		x.ring[MaskRingCap-1] = mf
+	} else {
+		x.ring = append(x.ring, mf)
 	}
 	if mode == MaskStopFail {
 		x.stopped.Store(true)
 		return true, true
 	}
 	return true, false
+}
+
+// maskFailMost is the most samples of a channel a failure keeps: the ring of
+// two channels' then stays within a megabyte.
+const maskFailMost = 1 << 16
+
+// failStretch is the part [from, to) of a frame of valid samples a failure at
+// sample at keeps: the screen, w samples from left on, with half of one on
+// either side, and of a longer one the part about the failure.
+// TRLC-LINKS: REQ-DSO-014
+func failStretch(left, w, valid, at int) (from, to int) {
+	from, to = max(left-w/2, 0), min(left+w+w/2, valid)
+	if to-from > maskFailMost {
+		from = min(max(at-maskFailMost/2, from), to-maskFailMost)
+		to = from + maskFailMost
+	}
+	return from, to
+}
+
+// view8Copy is a copy of samples [from, to) of tr on the 8-bit view, as many
+// as it has.
+// TRLC-LINKS: REQ-DSO-014
+func view8Copy(tr *sample.Trace, from, to int) []uint8 {
+	to = min(to, tr.Valid, max(len(tr.Codes8), len(tr.Codes16)))
+	out := make([]uint8, max(to-from, 0))
+	for i := range out {
+		out[i] = tr.Format.Code8(tr.Word(from + i))
+	}
+	return out
 }
 
 // skipped counts a capture that was not compared, and keeps why. x.mu is held.

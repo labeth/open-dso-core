@@ -76,6 +76,9 @@ type MaskFail struct {
 	Zoom       [2]float64      // C1's and C2's display zoom then (hal.Step); 0: not known
 	Ch         int             // the channel tested, 0-based
 	Taken      [2]sample.Trace // how C1's and C2's codes were taken (MaskTaken)
+	// First is the captured frame's sample C1[0] is: the ring keeps a stretch
+	// of it, and EdgeX and FailSample count from there.
+	First int
 }
 
 // ZoneMaskState is the zone and mask tests' configuration and failure ring

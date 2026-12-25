@@ -191,6 +191,9 @@ func (c *HALCycle) soundMarksTake(ring *SoundRing, b hal.StreamBlock) {
 	if len(b.Marks) == 0 {
 		return
 	}
+	ring.Mu.Lock()
+	t.base = ring.Next - b.First // the block's samples follow those in the ring, whatever went missing between
+	ring.Mu.Unlock()
 	t.marks = t.marks[:0]
 	for _, mk := range b.Marks {
 		if mk.Kind != hal.MarkRise && mk.Kind != hal.MarkFall {

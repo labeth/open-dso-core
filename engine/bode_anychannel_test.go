@@ -2,6 +2,7 @@ package engine
 
 import (
 	"math"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/labeth/open-dso-core/instrument"
@@ -56,4 +57,65 @@ func TestBodeOnAnyChannels(t *testing.T) {
 	if st.BodeValid || st.BodeWhy == "" {
 		t.Fatalf("C1 off gave a point: %+v", st)
 	}
+}
+
+// A clipped reference or DUT gives no point: its gain would be wrong, and the
+// curve would hold it. The user is told which channel, and a tone back on the
+// screen gives its point again.
+// TRLC-LINKS: REQ-DSO-066
+func TestBodeRefusesAClippedChannel(t *testing.T) {
+	clip := func(f *sample.Frame, ch int) *sample.Frame {
+		for i := range f.Traces[ch].Codes8 { // twice the V/div too small
+			f.Traces[ch].Codes8[i] = uint8(max(0, min(255, 128+2*(int(f.Traces[ch].Codes8[i])-128))))
+		}
+		return f
+	}
+	for ch, why := range map[int]string{2: "C3 is off the screen: V/DIV larger", 3: "C4 is off the screen: V/DIV larger"} {
+		b := NewBode()
+		b.SetBodeMode(true, 2, 3)
+		b.Frame(clip(sineFrame(4000, 100, 100, 100, 25), ch), nil)
+		var st instrument.Stats
+		b.FillStats(&st)
+		if len(b.BodePoints()) != 0 || st.BodeValid || st.BodeWhy != why {
+			t.Errorf("C%d clipped: %d points, %q, want none and %q", ch+1, len(b.BodePoints()), st.BodeWhy, why)
+		}
+		b.Frame(sineFrame(4000, 100, 100, 100, 25), nil)
+		if len(b.BodePoints()) != 1 {
+			t.Errorf("C%d back on the screen gives no point", ch+1)
+		}
+	}
+}
+
+// The tone's frequency is found through noise of several codes on a slow
+// tone, and of a pulse whose mean lies near its base or its top.
+// TRLC-LINKS: REQ-DSO-066
+func TestBodeFrequencyThroughNoise(t *testing.T) {
+	rng := rand.New(rand.NewPCG(8, 1225))
+	const n, period = 20000, 4000.0
+	for name, level := range map[string]func(ph float64) float64{
+		"sine":           func(ph float64) float64 { return 128 + 80*math.Sin(2*math.Pi*ph) },
+		"small sine":     func(ph float64) float64 { return 128 + 25*math.Sin(2*math.Pi*ph) },
+		"5 % pulse":      func(ph float64) float64 { return 60 + 120*bode01(ph < .05) },
+		"95 % pulse":     func(ph float64) float64 { return 60 + 120*bode01(ph < .95) },
+		"sine, a glitch": func(ph float64) float64 { return 128 + 40*math.Sin(2*math.Pi*ph) },
+	} {
+		sig := make([]uint8, n)
+		for i := range sig {
+			_, ph := math.Modf(float64(i)/period + .3)
+			sig[i] = uint8(max(0, min(255, math.Round(level(ph)+1.5*rng.NormFloat64()))))
+		}
+		if name == "sine, a glitch" {
+			sig[n/2] = 0
+		}
+		if got := FundamentalHz(sig, 1e-6); math.Abs(got-250) > 2.5 {
+			t.Errorf("%s: %.4g Hz, want 250", name, got)
+		}
+	}
+}
+
+func bode01(on bool) float64 {
+	if on {
+		return 1
+	}
+	return 0
 }

@@ -31,6 +31,13 @@ import (
 // come faster than the displays draw.
 const rollPublishEvery = 40 * time.Millisecond
 
+// rollTries is how many starts of the board's stream may fail in a row before
+// the state captures instead, rollRetry the pause after one, which doubles.
+const (
+	rollTries = 5
+	rollRetry = 50 * time.Millisecond
+)
+
 // halRoll is the cycle's roll view. The view keeps its samples in volts:
 // a setting committed while it rolls (a V/div, an offset, the trigger) is
 // committed as it comes, the stream goes on, and the view is drawn again
@@ -59,6 +66,7 @@ type halRoll struct {
 	fresh   bool   // samples since the last frame
 	shown   bool   // the newest frame published is the view's (a STOP keeps the image it ran on)
 	refused uint64 // the generation whose roll the board refused: it captures
+	fails   int    // the starts that failed in a row for another reason
 }
 
 // rollPayload is the board's roll stream payload: captured chunks, else a
@@ -150,15 +158,21 @@ func (c *HALCycle) rollStep(ctx context.Context) bool {
 			return true
 		}
 		if err := c.rollStart(); err != nil {
-			// the board does not roll this state: it captures until the next commit
 			c.cfg.Logf("roll: %v", err)
-			r.refused = c.gen
+			if _, refused := hal.AsRefusal(err); !refused && r.fails+1 < rollTries {
+				r.fails++ // the board's error, not its answer: started again
+				r.retryAt = time.Now().Add(rollRetry << r.fails)
+				return true
+			}
+			// the board does not roll this state: it captures until the next commit
+			r.refused, r.fails = c.gen, 0
 			if err := c.b.Acquirer().Configure(c.plan); err != nil {
 				c.cfg.Logf("roll: the capture plan again: %v", err)
 			}
 			return false
 		}
 	}
+	r.fails = 0
 	c.rollDrain(ctx)
 	if r.fresh && time.Since(r.pubAt) >= rollPublishEvery {
 		c.rollPublish()
