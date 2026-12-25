@@ -143,9 +143,9 @@ t55xx      800   590    0    0
 uart       cml   578    0    0
 uart       dl    574    0    0
 uart       800   763    0    0
-usbls      cml   778    7    0
+usbls      cml   776    7    0
 usbls      dl    959    8    0
-usbls      800   989    8    0
+usbls      800   988    8    0
 usbpd      cml   651  318    0
 usbpd      dl    852  347    0
 usbpd      800   854  354    0
