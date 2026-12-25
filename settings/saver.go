@@ -18,7 +18,9 @@ import (
 // Policy: poll once a second (cheap snapshot copies, never on the acquisition
 // hot path), and write only after the setup has been STABLE for the settle
 // window (default 2 s) and actually differs from what is on disk. A knob
-// sweep therefore costs one write, ~2–3 s after the last detent.
+// sweep therefore costs one write, ~2–3 s after the last detent. Two writes lie
+// saveRest apart at least: each keeps a slow USB disk busy, and the program's
+// own file is on it. Run's end writes what is still owed.
 // TRLC-LINKS: REQ-DSO-293
 type Saver struct {
 	name   string // where the setup goes, for the log
@@ -37,7 +39,11 @@ type Saver struct {
 	saved      Settings  // what we believe is on disk
 	unsaved    bool      // last != saved: kept so a still poll compares once
 	fails      int       // consecutive save failures (log throttle)
+	wrote      time.Time // the last write that succeeded; zero: none
 }
+
+// saveRest is the least time between two writes while the scope runs.
+const saveRest = 10 * time.Second
 
 // NewSaver builds a saver of the setup under key in kv; snap assembles the
 // current setup (typically a Collect closure). Call Run on a goroutine
@@ -103,7 +109,7 @@ func (s *Saver) step() {
 		s.unsaved = cur != s.saved
 		return
 	}
-	if !s.unsaved || now.Sub(s.lastChange) < s.settle {
+	if !s.unsaved || now.Sub(s.lastChange) < s.settle || !s.wrote.IsZero() && now.Sub(s.wrote) < saveRest {
 		return
 	}
 	s.persistLocked(cur)
@@ -140,7 +146,7 @@ func (s *Saver) persistLocked(cur Settings) {
 	if s.fails > 0 {
 		s.logf("settings: save recovered after %d failures", s.fails)
 	}
-	s.fails = 0
+	s.fails, s.wrote = 0, s.now()
 	s.saved = cur
 	s.unsaved = s.last != cur
 	s.logf("settings: saved %s", s.name)
