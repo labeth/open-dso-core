@@ -18,6 +18,7 @@ import (
 // siPrefix is the multiplier of an SI prefix letter.
 var siPrefix = map[rune]float64{
 	'p': 1e-12, 'n': 1e-9, 'u': 1e-6, 'µ': 1e-6, 'm': 1e-3,
+	'μ': 1e-6, // the Greek letter, as phone keyboards have it
 	'k': 1e3, 'K': 1e3, 'M': 1e6, 'G': 1e9,
 }
 
@@ -33,6 +34,9 @@ func parseNumber(text, unit string) (float64, error) {
 	s := strings.TrimSpace(text)
 	if s == "" {
 		return 0, errors.New("empty value")
+	}
+	if after, ok := strings.CutPrefix(s, "−"); ok { // U+2212, as the scope writes it
+		s = "-" + after
 	}
 	if err := ambiguousComma(text); err != nil {
 		return 0, err
@@ -117,7 +121,7 @@ func ambiguousComma(text string) error {
 // thousands separator.
 // TRLC-LINKS: REQ-DSO-212
 func twoWays(s string, i int) bool {
-	whole := strings.TrimLeft(s[:i], "+-")
+	whole := strings.TrimLeft(s[:i], "+-−")
 	if whole == "" || strings.Trim(whole, "0") == "" || strings.TrimLeft(whole, "0123456789") != "" {
 		return false
 	}

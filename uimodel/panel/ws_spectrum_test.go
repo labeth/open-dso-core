@@ -547,3 +547,20 @@ func TestBodeBandAndPhase(t *testing.T) {
 		t.Errorf("from 179° to -179°: %q", v.Marker)
 	}
 }
+
+// What the scope writes can be typed back: its minus sign, and the micro sign
+// in either of its letters.
+// TRLC-LINKS: REQ-DSO-212
+func TestTypedAsTheScopeWrites(t *testing.T) {
+	for _, x := range []struct {
+		text, unit string
+		want       float64
+	}{{"−20 mV", "V", -.02}, {"5 μs", "s", 5e-6}, {"5 µs", "s", 5e-6}, {"−0x10", "", -16}} {
+		if v, err := parseNumber(x.text, x.unit); err != nil || math.Abs(v-x.want) > 1e-12 {
+			t.Errorf("%q: %g, %v", x.text, v, err)
+		}
+	}
+	if _, err := parseNumber("−57,600", "V"); err == nil {
+		t.Error("a comma that reads two ways is taken after the scope's minus")
+	}
+}
