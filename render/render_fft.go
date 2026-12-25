@@ -60,7 +60,7 @@ func drawFFT(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		if !hud.shown(ch) {
 			continue
 		}
-		sp, ok := framecalc.SpectrumHeld(f, ch, hud.SampleS)
+		sp, ok := framecalc.Spectrum(f, ch, hud.SampleS)
 		if !ok {
 			continue
 		}
@@ -266,7 +266,7 @@ func fftRange(f *sample.Frame, hud HUD) (fLo, fHi float64, ok bool) {
 		if !hud.shown(ch) {
 			continue
 		}
-		sp, good := framecalc.SpectrumHeld(f, ch, hud.SampleS)
+		sp, good := framecalc.Spectrum(f, ch, hud.SampleS)
 		if !good || len(sp.Mags) == 0 {
 			continue
 		}

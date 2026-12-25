@@ -9,7 +9,6 @@ import (
 	"net/http/pprof"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
 )
@@ -29,9 +28,7 @@ type Server struct {
 	// a whole record (two channels of up to half a million samples).
 	recordBusy atomic.Bool
 
-	// frameAt is when a page last asked for a frame (/api/frame.bin, unix
-	// ns): a page showing the scope keeps that long-poll open (FrameClient).
-	frameAt atomic.Int64
+	pace framePace // of /api/frame.bin
 
 	// frameRequests are the frame requests open now, about one a page.
 	frameRequests atomic.Int32
@@ -77,15 +74,6 @@ func New(sc Scope, opts ...Option) *Server {
 // Epoch is the server's single-client epoch.
 // TRLC-LINKS: REQ-DSO-161
 func (s *Server) Epoch() *Epoch { return s.claims }
-
-// FrameClient reports whether a page asked for a frame within the last d:
-// a page showing the scope keeps /api/frame.bin's long-poll open (it waits
-// up to 1.5 s a poll), and one that closed, or hid, stops asking.
-// TRLC-LINKS: REQ-DSO-163, REQ-DSO-168
-func (s *Server) FrameClient(d time.Duration) bool {
-	at := s.frameAt.Load()
-	return at != 0 && time.Since(time.Unix(0, at)) < d
-}
 
 // Handler routes the page, its assets, the API and the scope's own routes.
 // TRLC-LINKS: REQ-DSO-161

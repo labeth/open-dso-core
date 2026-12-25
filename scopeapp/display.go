@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
@@ -47,6 +46,9 @@ type Display struct {
 	// headless (the web's screen.png, SCPI's screen dump); nil: one at the
 	// profile's display.
 	Canvas func() render.Canvas
+	// Busy is the busy fraction of the cores the display shares since its
+	// last call; nil: the system's (/proc/stat).
+	Busy func() float64
 }
 
 // Screen is a display the loop draws on: a back buffer, an afterglow layer
@@ -170,8 +172,7 @@ type display struct {
 	eng   DisplayEngine
 	spect *render.Spectrogram // the one waterfall every picture of it blits
 	chans int                 // the board's channels (a profile is built per call on some boards)
-	// web is the web server once it is built: whether a page shows the
-	// scope steers the governor.
+	// web is the web server once it is built: the governor paces its frames.
 	web atomic.Pointer[webserver.Server]
 	// hw feeds the board's hardware waveform renderer the UI's view; nil
 	// without one.
@@ -565,7 +566,10 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 	var govAt time.Time     // when gov last looked
 	gov := newDisplayGov()
 	var pictures, govPictures uint64 // full pictures drawn, and as gov last counted
-	var cpu cpuMeter
+	busy := d.cfg.Busy
+	if busy == nil {
+		busy = new(cpuMeter).busy
+	}
 	wasBusy := false
 	if d.hw != nil && d.env.Board.Display() != nil {
 		d.capturing.Store(true)
@@ -599,22 +603,20 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			d.waitIdle(lastSeq, inputs, max(e.RenderPeriod(), displayIdleWait))
 		default:
 			time.Sleep(e.RenderPeriod()) // the display's cadence
-			// never faster than the panel refreshes, nor than the engine's
-			// frame rate allows (displayGov): a picture costs the engine
-			// frames (polled: one long sleep overshoots on a slow kernel's
-			// timer)
+			// never faster than the panel refreshes (polled: one long sleep
+			// overshoots on a slow kernel's timer)
 			now := time.Now()
 			if dt := now.Sub(govAt); dt >= govEvery {
-				ws := d.web.Load()
-				page := ws != nil && ws.FrameClient(pageGone)
 				rate := float64(pictures-govPictures) / dt.Seconds()
 				if govAt.IsZero() {
 					rate = 0
 				}
 				govAt, govPictures = now, pictures
-				gov.step(env.Controls.Snapshot(), rate, cpu.busy(), page, mode == panel.ScreenOn && !wasBusy)
-				framecalc.SetSpectrumHold(gov.hold)
+				gov.step(env.Controls.Snapshot(), rate, busy(), mode == panel.ScreenOn && !wasBusy)
 				e.SetDisplayPace(gov.pace)
+				if ws := d.web.Load(); ws != nil {
+					ws.SetFramePace(gov.page)
+				}
 			}
 			if mode == panel.ScreenOn && now.Before(renderDue) {
 				continue
@@ -765,9 +767,9 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			// late by the poll or the engine's quiet window is not added to
 			// the next, and a long pause does not bring a burst
 			now := time.Now()
-			renderDue = renderDue.Add(gov.period)
+			renderDue = renderDue.Add(panelPeriod)
 			if renderDue.Before(now) {
-				renderDue = now.Add(gov.period / 2)
+				renderDue = now.Add(panelPeriod / 2)
 			}
 			if hud.StreamOn && hud.StreamList && renderDue.Before(now.Add(streamPeriod)) {
 				renderDue = now.Add(streamPeriod) // the transcript's text: a few pictures a second read it
@@ -875,102 +877,70 @@ const displayIdleWait = 20 * time.Millisecond
 // 52 Hz): the loop puts up at most one picture a refresh.
 const panelPeriod = time.Second / 52
 
-// The display shares the core with the engine on a one-core board: a
-// picture (render and copy, ~6 ms on the SDS1000CML+; in SPECTRUM two
-// 8192-point spectra more, ~25) costs it frames, measured 53 fps with the
-// panel at 51 and 64 with it at 32. Who gets the core depends on who is
-// looking (displayGov.step).
+// The display shares the core with the engine and the web page on a one-core
+// board; the instrument's own screen comes first (displayGov.step).
 const (
-	engineFPS     = 61
-	engineRoom    = 64
-	slowestPeriod = time.Second / 20 // the panel looks live down to 20 pictures a second
-	longestHold   = slowestPeriod
-	longestPace   = time.Second / 20 // the engine runs at 20 frames a second or more
-	coreBusy      = 0.90
-	coreWaiting   = 0.85
-	govStep       = 2 * time.Millisecond
-	holdStep      = 10 * time.Millisecond
-	paceStep      = time.Millisecond
-	govEvery      = 250 * time.Millisecond
-	// pageGone is how long after its last frame request a page counts as
-	// gone (it polls at least every 1.5 s while it shows the scope).
-	pageGone = 3 * time.Second
+	longestPace = time.Second / 20 // the engine runs at 20 frames a second or more
+	coreBusy    = 0.90
+	coreWaiting = 0.85
+	paceStep    = time.Millisecond
+	govEvery    = 250 * time.Millisecond
+	// pagePictures is how many pictures the display puts up for each frame a
+	// page gets on a busy core, and slowestPage the least a page gets.
+	pagePictures = 2
+	slowestPage  = time.Second / 10
 )
 
-// displayGov is the display's share of the core: its period, how long it
-// keeps a spectrum (framecalc.SetSpectrumHold) and the longest an engine
-// capture waits for it (DisplayEngine.SetDisplayPace).
+// displayGov is the display's share of the core: the longest an engine
+// capture waits for it (DisplayEngine.SetDisplayPace), and how often a web
+// page gets a frame (webserver.Server.SetFramePace).
 type displayGov struct {
-	period, hold, pace time.Duration
-	lcd                float64 // pictures a second, smoothed
+	pace, page time.Duration
+	lcd        float64 // pictures a second, smoothed
 }
 
-// newDisplayGov is the governor at the panel's rate, the engine unpaced.
+// newDisplayGov is the governor with the engine unpaced.
 // TRLC-LINKS: REQ-DSO-168
-func newDisplayGov() *displayGov { return &displayGov{period: panelPeriod} }
+func newDisplayGov() *displayGov { return &displayGov{page: webserver.FramePace} }
 
 // step looks once at the engine, the pictures drawn a second since the
-// last look (lcd), the core's busy fraction, whether a web page shows the
-// scope and whether the display draws the engine's frames at all (the
-// screen on, not in its busy mode): asleep or busy it draws few or none on
-// purpose, and that is no reason to pace the engine.
+// last look (lcd), the core's busy fraction and whether the display draws the
+// engine's frames at all (the screen on, not in its busy mode): asleep or busy
+// it draws few or none on purpose, and that is no reason to pace the engine or
+// a page.
 //
-// With no page the panel is the only view and gets the core: pictures at
-// the panel's rate, a new spectrum each. A picture needs a new frame, so
-// while the display falls behind the engine's frames on a busy core each
-// capture waits until the display takes the last one's frame (never under 20
-// frames a second), until it keeps up.
-//
-// With a page the engine's rate is what the page sees: while the engine is
-// under engineFPS on a busy core the display's period grows, then it keeps
-// each spectrum for later pictures; with room above engineRoom, or the
-// core waiting (a record that takes longer than a 60th of a second to
-// come), they come back. Never below 20 pictures a second, though: under
-// that the panel stops looking live, worth more than the engine's frames,
-// and a display still under it paces the engine.
+// The panel gets the core whether a page is open or not: pictures at the
+// panel's rate, a new spectrum each. A picture needs a new frame, so while the
+// display falls behind the engine's frames on a busy core each capture waits
+// until the display takes the last one's frame (never under 20 frames a
+// second), until it keeps up. A page gets webserver.FramePace at most, and on
+// a busy core one frame for every pagePictures pictures: when the display gets
+// slower, so does the page.
 // TRLC-LINKS: REQ-DSO-168
-func (g *displayGov) step(st instrument.Stats, lcd, busy float64, page, drawing bool) {
+func (g *displayGov) step(st instrument.Stats, lcd, busy float64, drawing bool) {
 	g.lcd = (g.lcd + lcd) / 2
 	if !st.Running {
-		*g = displayGov{period: panelPeriod}
+		*g = *newDisplayGov()
 		return
 	}
 	if !drawing {
-		g.pace = 0
-		return
-	}
-	busyCore := busy >= coreBusy
-	if !page {
-		g.period, g.hold = panelPeriod, 0
-		switch {
-		case busyCore && g.lcd < min(st.FPS, 52)-2:
-			g.pace = longestPace // the display ends the hold (take): no step could be too long
-		case g.lcd >= st.FPS-1 || busy < coreWaiting:
-			g.pace = max(g.pace-paceStep, 0)
-		}
+		g.pace, g.page = 0, webserver.FramePace
 		return
 	}
 	switch {
-	case st.FPS < engineFPS && busyCore:
-		if g.period < slowestPeriod {
-			g.period = min(g.period+govStep, slowestPeriod)
-		} else {
-			g.hold = min(g.hold+holdStep, longestHold)
-		}
-	case st.FPS >= engineRoom || busy < coreWaiting:
-		if g.hold > 0 {
-			g.hold = max(g.hold-holdStep, 0)
-		} else {
-			g.period = max(g.period-govStep, panelPeriod)
-		}
-	}
-	// paced only while the display falls behind the frames it is given: a
-	// paced engine's frames bound the display too
-	switch {
-	case g.lcd < 19.5 && g.lcd < st.FPS-2 && g.period >= slowestPeriod && busyCore:
-		g.pace = min(g.pace+paceStep, longestPace)
-	case g.lcd > 21 || g.lcd >= st.FPS-1:
+	case busy >= coreBusy && g.lcd < min(st.FPS, 52)-2:
+		g.pace = longestPace // the display ends the hold (take): no step could be too long
+	case g.lcd >= st.FPS-1 || busy < coreWaiting:
 		g.pace = max(g.pace-paceStep, 0)
+	}
+	switch {
+	case busy >= coreBusy:
+		g.page = slowestPage
+		if g.lcd > 0 {
+			g.page = min(max(time.Duration(pagePictures/g.lcd*float64(time.Second)), webserver.FramePace), slowestPage)
+		}
+	case busy < coreWaiting:
+		g.page = webserver.FramePace
 	}
 }
 

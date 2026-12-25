@@ -128,16 +128,16 @@ func FuzzSpectrum(f *testing.F) {
 		}
 		for ch := -1; ch <= len(fr.Traces); ch++ {
 			sp, ok := Spectrum(fr, ch, sampleS)
-			held, heldOK := SpectrumHeld(fr, ch, sampleS)
+			again, againOK := Spectrum(fr, ch, sampleS)
 			rows := SpectrumRows(fr, ch, sampleS, &buf)
-			if heldOK != ok || (len(rows) > 0) != ok {
-				t.Fatalf("ch %d: spectrum %v, held %v, %d rows", ch, ok, heldOK, len(rows))
+			if againOK != ok || (len(rows) > 0) != ok {
+				t.Fatalf("ch %d: spectrum %v, again %v, %d rows", ch, ok, againOK, len(rows))
 			}
 			if !ok {
 				continue
 			}
 			checkSpec(t, sp, Valid(fr))
-			if !sameSpec(sp, held) {
+			if !sameSpec(sp, again) {
 				t.Fatalf("ch %d: another spectrum the second time", ch)
 			}
 			for _, row := range rows {

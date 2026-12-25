@@ -1025,7 +1025,7 @@ func drawShellFFT(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		if !hud.shown(ch) {
 			continue
 		}
-		sp, ok := framecalc.SpectrumHeld(f, ch, hud.SampleS)
+		sp, ok := framecalc.Spectrum(f, ch, hud.SampleS)
 		half := len(sp.Mags)
 		if !ok || half < 4 {
 			continue

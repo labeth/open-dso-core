@@ -51,18 +51,13 @@ func TestSetReply(t *testing.T) {
 }
 
 // A page's lease is renewed by its polls and given back with end=1 (204),
-// the view window by view=a,b,cols and ended by view=off; a page asking
-// for frames is a frame client for a while.
-// TRLC-LINKS: REQ-DSO-163, REQ-DSO-168
+// the view window by view=a,b,cols and ended by view=off.
+// TRLC-LINKS: REQ-DSO-163
 func TestFrameLeases(t *testing.T) {
 	f := webtest.NewFake(false)
-	s := webserver.New(f)
-	h := s.Handler()
-	if s.FrameClient(time.Minute) {
-		t.Fatal("a frame client before any request")
-	}
+	h := webserver.New(f).Handler()
 	serve(t, h, http.MethodGet, "/api/frame.bin?lease=spectrum&cols=64", "")
-	if f.Lease(webserver.NeedSpectrum) != 3*time.Second || !s.FrameClient(time.Minute) {
+	if f.Lease(webserver.NeedSpectrum) != 3*time.Second {
 		t.Fatalf("spectrum lease %v", f.Lease(webserver.NeedSpectrum))
 	}
 	if rec := serve(t, h, http.MethodGet, "/api/frame.bin?lease=spectrum&end=1", ""); rec.Code != http.StatusNoContent || f.Lease(webserver.NeedSpectrum) != 0 {

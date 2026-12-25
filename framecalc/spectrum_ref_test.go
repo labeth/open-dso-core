@@ -269,7 +269,7 @@ func TestSpectraAtOnce(t *testing.T) {
 			var kept, keptWant Spec
 			for i := range 60 {
 				j, ch := jobs[(i*(g+1)+g)%len(jobs)], i%2
-				if sp, ok := SpectrumHeld(j.f, ch, j.f.SampleS); !ok || !sameSpec(sp, j.want[ch]) {
+				if sp, ok := Spectrum(j.f, ch, j.f.SampleS); !ok || !sameSpec(sp, j.want[ch]) {
 					t.Errorf("%d samples: not the frame's spectrum", Valid(j.f))
 				} else if i%7 == 0 {
 					kept, keptWant = sp, j.want[ch]

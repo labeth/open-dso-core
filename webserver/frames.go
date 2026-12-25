@@ -147,9 +147,9 @@ func (p frameParams) query() FrameQuery {
 // where reflective JSON over the samples takes 50-150 ms and would cap the
 // browser at a few fps. With since= and waitms= the request
 // parks (no locks held) until the scope publishes a newer frame, so delivery
-// latency is one response write and the client needs no poll timer:
-// request-when-ready IS the backpressure, and a slow client simply skips to
-// the newest frame.
+// latency is one response write and the client needs no poll timer: the frame
+// pace (SetFramePace) and request-when-ready are the backpressure, and a slow
+// client simply skips to the newest frame.
 // TRLC-LINKS: REQ-DSO-163
 func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	p := parseFrameParams(r.URL.RawQuery)
@@ -157,7 +157,6 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict) // 409 — a newer browser claimed the device
 		return
 	}
-	s.frameAt.Store(time.Now().UnixNano())
 	open := s.frameRequests.Add(1)
 	defer s.frameRequests.Add(-1)
 	if open > pageFrames && s.short() {
@@ -197,7 +196,8 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	// published, and blocks when none has — otherwise a fresh page against an
 	// idle scope hot-loops instant unchanged replies at the client's tick.
 	if p.waitms > 0 {
-		fr.Wait(p.since, time.Duration(p.waitms)*time.Millisecond)
+		most := time.Duration(p.waitms) * time.Millisecond
+		fr.Wait(p.since, s.pace.wait(r.Context(), p.raw, most))
 	}
 	lf, lends := fr.(LongFrames)
 	if lends && lf.Long(p.query()) {

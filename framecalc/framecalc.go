@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/sample"
@@ -880,7 +879,6 @@ type specSlot struct {
 	key  specKey
 	spec Spec
 	ok   bool
-	at   time.Time // when it was taken (a held spectrum's age; zero unheld)
 }
 
 // Spectrum returns channel ch's spectrum of frame f at sampleS seconds per
@@ -890,25 +888,41 @@ type specSlot struct {
 // samples.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
 func Spectrum(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
-	return spectrum(f, ch, sampleS, 0)
-}
-
-// specHold is how long SpectrumHeld keeps a spectrum (ns); 0: none.
-var specHold atomic.Int64
-
-// SetSpectrumHold sets how long SpectrumHeld keeps a channel's spectrum
-// for the next frames of the same acquisition (0: a new one each frame).
-// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
-func SetSpectrumHold(d time.Duration) { specHold.Store(int64(max(d, 0))) }
-
-// SpectrumHeld is Spectrum for the display: while the spectrum hold lasts
-// it answers a later frame of the same acquisition (length, channel, rate)
-// with the spectrum it took, not a new one. Two 8192-point spectra a
-// picture cost the one core more than the capture loop's whole frame; the
-// display holds them when it is what keeps the loop under its rate.
-// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
-func SpectrumHeld(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
-	return spectrum(f, ch, sampleS, time.Duration(specHold.Load()))
+	p, ok := planSpectrum(f, ch)
+	if !ok {
+		return Spec{}, false
+	}
+	key := specKey{valid: p.valid, ch: ch, sampleS: sampleS, pd: f.Content == sample.PeakPairs, win: spectrumWindow()}
+	switch {
+	case f.ContentID != 0:
+		key.id, key.ident = true, f.ContentID
+	case f.Seq != 0:
+		key.seq, key.ident = true, f.Seq
+	}
+	cacheable := key.id || key.seq
+	specCache.Lock()
+	defer specCache.Unlock()
+	if ch >= len(specCache.slot) {
+		specCache.slot = append(specCache.slot, make([]specSlot, ch+1-len(specCache.slot))...)
+	}
+	s := &specCache.slot[ch]
+	if cacheable && s.ok && s.key == key {
+		return s.spec, true
+	}
+	src, step := Channel(f, ch, p.valid), float64(p.stride)
+	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert,errcheck // the pool holds nothing else
+	samples := sc.samples[:p.n]
+	if p.between {
+		resample(samples, src)
+		step = float64(p.valid-1) / float64(p.n-1)
+	} else {
+		blockMeans(samples, src, p.stride)
+	}
+	// the magnitudes in memory of their own: readers keep them past the lock
+	sp := specOf(make([]float64, p.n/2), samples, sc, key.win, p.stride, step, sampleS, f.Cond.BandwidthHz)
+	fftScratches.Put(sc)
+	s.key, s.spec, s.ok = key, sp, cacheable
+	return sp, true
 }
 
 // specPlan is how a channel's record becomes its spectrum's samples.
@@ -945,56 +959,6 @@ func planSpectrum(f *sample.Frame, ch int) (specPlan, bool) {
 		return specPlan{valid: valid, n: 2 * n, stride: 1, between: true}, true
 	}
 	return specPlan{valid: valid, n: n, stride: PairStride(f, valid/n)}, true
-}
-
-// spectrum is Spectrum, a cached one of the same acquisition answering for
-// hold after it was taken.
-// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
-func spectrum(f *sample.Frame, ch int, sampleS float64, hold time.Duration) (Spec, bool) {
-	p, ok := planSpectrum(f, ch)
-	if !ok {
-		return Spec{}, false
-	}
-	key := specKey{valid: p.valid, ch: ch, sampleS: sampleS, pd: f.Content == sample.PeakPairs, win: spectrumWindow()}
-	switch {
-	case f.ContentID != 0:
-		key.id, key.ident = true, f.ContentID
-	case f.Seq != 0:
-		key.seq, key.ident = true, f.Seq
-	}
-	cacheable := key.id || key.seq
-	specCache.Lock()
-	defer specCache.Unlock()
-	if ch >= len(specCache.slot) {
-		specCache.slot = append(specCache.slot, make([]specSlot, ch+1-len(specCache.slot))...)
-	}
-	s := &specCache.slot[ch]
-	if cacheable && s.ok && s.key == key {
-		return s.spec, true
-	}
-	var now time.Time
-	if hold > 0 {
-		now = time.Now()
-		k := s.key
-		k.id, k.seq, k.ident = key.id, key.seq, key.ident
-		if cacheable && s.ok && k == key && now.Sub(s.at) < hold {
-			return s.spec, true
-		}
-	}
-	src, step := Channel(f, ch, p.valid), float64(p.stride)
-	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert,errcheck // the pool holds nothing else
-	samples := sc.samples[:p.n]
-	if p.between {
-		resample(samples, src)
-		step = float64(p.valid-1) / float64(p.n-1)
-	} else {
-		blockMeans(samples, src, p.stride)
-	}
-	// the magnitudes in memory of their own: readers keep them past the lock
-	sp := specOf(make([]float64, p.n/2), samples, sc, key.win, p.stride, step, sampleS, f.Cond.BandwidthHz)
-	fftScratches.Put(sc)
-	s.key, s.spec, s.ok, s.at = key, sp, cacheable, now
-	return sp, true
 }
 
 // specOf is the spectrum of samples through window w, step record samples apart (a resampled

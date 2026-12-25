@@ -7,94 +7,71 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/webserver"
 )
 
-// With a web page showing the scope the engine comes first: under its rate
-// on a busy core the display's period grows, to 20 Hz, then the spectrum
-// hold, to a 20th of a second; with room or the core waiting the hold goes
-// first, then the period comes back to the panel's 52 Hz. A display still
-// under 20 pictures a second paces the engine (to 20 frames a second at
-// most) while it falls behind the frames it is given, and stops pacing it
-// once over 21 or keeping up.
+// The panel comes first, a page open or not: while it falls behind the
+// engine's frames on a busy core the engine is paced (to 20 frames a second at
+// most), and the pace comes off once the display keeps up.
 // TRLC-LINKS: REQ-DSO-168
-func TestDisplayGovPage(t *testing.T) {
+func TestDisplayGovPace(t *testing.T) {
 	run := func(fps float64) instrument.Stats { return instrument.Stats{Running: true, FPS: fps} }
 	g := newDisplayGov()
-	for range 200 {
-		g.step(run(55), 25, 0.99, true, true)
+	for _, c := range []struct {
+		what           string
+		fps, lcd, busy float64
+		drawing        bool
+		want           time.Duration
+	}{
+		{"behind a busy engine", 40, 20, 0.99, true, longestPace},
+		{"keeping up", 45, 45, 0.99, true, 0},
+		{"behind a busy engine", 55, 15, 0.99, true, longestPace},
+		{"the core waiting", 31, 20, 0.70, true, 0},
+		{"behind a busy engine", 55, 15, 0.99, true, longestPace},
+		{"screen off or saver: it draws nothing on purpose", 60, 0, 0.99, false, 0},
+	} {
+		for range 200 {
+			g.step(run(c.fps), c.lcd, c.busy, c.drawing)
+		}
+		if g.pace != c.want {
+			t.Fatalf("%s: pace %v, want %v", c.what, g.pace, c.want)
+		}
 	}
-	if g.period != slowestPeriod || g.hold != longestHold || g.pace != 0 {
-		t.Fatalf("slow engine, busy core, display at 25: %+v", *g)
-	}
-	for range 200 {
-		g.step(run(55), 15, 0.99, true, true)
-	}
-	if g.pace != longestPace {
-		t.Fatalf("display under 20: pace %v, want %v", g.pace, longestPace)
-	}
-	for range 200 {
-		g.step(run(20), 19, 0.99, true, true)
-	}
-	if g.pace != 0 {
-		t.Fatalf("display keeping up with a paced engine: pace %v, want 0", g.pace)
-	}
-	for range 200 {
-		g.step(run(70), 40, 0.95, true, true)
-	}
-	if g.period != panelPeriod || g.hold != 0 || g.pace != 0 {
-		t.Fatalf("engine with room: %+v", *g)
-	}
-	for range 200 {
-		g.step(run(31), 31, 0.70, true, true)
-	}
-	if g.period != panelPeriod || g.hold != 0 {
-		t.Fatalf("engine waiting on its records: %+v", *g)
-	}
-	for range 200 {
-		g.step(run(55), 0, 0.99, true, true)
-	}
-	g.step(run(55), 0, 0.99, true, false)
-	if g.pace != 0 {
-		t.Fatalf("the screen asleep: pace %v, want 0", g.pace)
-	}
-	g.step(instrument.Stats{}, 0, 1, true, true)
-	if *g != (displayGov{period: panelPeriod}) {
+	g.step(run(55), 15, 0.99, true)
+	g.step(instrument.Stats{}, 0, 1, true)
+	if *g != *newDisplayGov() {
 		t.Fatalf("stopped: %+v", *g)
 	}
-	if slowestPeriod > time.Second/20 || longestHold > time.Second/20 || longestPace > time.Second/20 {
-		t.Fatalf("governed below 20 Hz: %v %v %v", slowestPeriod, longestHold, longestPace)
+	if longestPace > time.Second/20 {
+		t.Fatalf("paced below 20 Hz: %v", longestPace)
 	}
 }
 
-// With no page the display runs at the panel's rate, a new spectrum each
-// picture; while it falls behind the engine's frames on a busy core the
-// engine is paced (to 20 frames a second at most), and the pace comes off
-// once the display keeps up.
-// TRLC-LINKS: REQ-DSO-168
-func TestDisplayGovNoPage(t *testing.T) {
-	run := func(fps float64) instrument.Stats { return instrument.Stats{Running: true, FPS: fps} }
-	g := &displayGov{period: slowestPeriod, hold: longestHold}
-	g.step(run(50), 48, 0.99, false, true)
-	if g.period != panelPeriod || g.hold != 0 {
-		t.Fatalf("no page: %+v", *g)
-	}
-	for range 200 {
-		g.step(run(40), 20, 0.99, false, true)
-	}
-	if g.pace != longestPace {
-		t.Fatalf("display behind a busy engine: pace %v, want %v", g.pace, longestPace)
-	}
-	for range 200 {
-		g.step(run(45), 45, 0.99, false, true)
-	}
-	if g.pace != 0 {
-		t.Fatalf("display keeping up: pace %v, want 0", g.pace)
-	}
-	for range 200 {
-		g.step(run(60), 0, 0.99, false, false)
-	}
-	if g.pace != 0 {
-		t.Fatalf("screen off or saver: pace %v, want 0 (it draws nothing on purpose)", g.pace)
+// On a busy core a page gets a frame for every second picture, between 10 and
+// 25 a second; a core with time to spare, or no pictures to draw, gives it 25.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-163
+func TestDisplayGovPage(t *testing.T) {
+	st := instrument.Stats{Running: true, FPS: 45}
+	for _, c := range []struct {
+		lcd, busy float64
+		drawing   bool
+		want      time.Duration
+	}{
+		{40, 0.99, true, 50 * time.Millisecond},
+		{25, 0.99, true, 80 * time.Millisecond},
+		{52, 0.99, true, webserver.FramePace},
+		{8, 0.99, true, slowestPage},
+		{0, 0.99, true, slowestPage},
+		{8, 0.50, true, webserver.FramePace},
+		{0, 0.99, false, webserver.FramePace},
+	} {
+		g := newDisplayGov()
+		for range 100 {
+			g.step(st, c.lcd, c.busy, c.drawing)
+		}
+		if d := g.page - c.want; d < -time.Millisecond || d > time.Millisecond {
+			t.Errorf("%v pictures/s, core %v, drawing %v: a page's frame every %v, want %v", c.lcd, c.busy, c.drawing, g.page, c.want)
+		}
 	}
 }
 
