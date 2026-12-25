@@ -196,6 +196,8 @@ type soundSvc struct {
 	cycleWhy     string
 	pane         soundPaneTraces // the cycles as the pane draws them
 	markLvl      int             // the level (code) asked for the cycle marks, -1 none
+	markCh       int             // their channel and hysteresis (codes)
+	markHyst     int
 
 	adsr     string
 	adsrWhy  string
@@ -254,7 +256,8 @@ func (s *soundSvc) update(fn func(*SoundSettings)) SoundSettings {
 	s.set = cleanSoundSettings(s.set, s.c.nch)
 	if s.set.Ch != old.Ch || s.set.Range != old.Range || s.set.Slow != old.Slow {
 		s.tuner = sound.Tuner{Slow: s.set.Slow}
-		s.strip, s.cycles, s.hz = nil, nil, 0
+		s.strip, s.hz = nil, 0
+		s.cycles, s.cycleHist, s.cycleShown = nil, nil, sound.Cycle{} // their figures are of the old signal
 	}
 	if s.set.Drift && !old.Drift {
 		s.drift = sound.Drift{}
@@ -787,15 +790,17 @@ func (s *soundSvc) manageMarks(e soundEngine, set SoundSettings, now time.Time) 
 		m := sound.Measure(x)
 		code := int(s.codeOf(b, set.Ch, (m.Min+m.Max)/2))
 		lo, hi := int(s.codeOf(b, set.Ch, m.Min)), int(s.codeOf(b, set.Ch, m.Max))
-		hyst := uint8(max(1, min(20, (hi-lo)/8)))
+		hyst := max(1, min(20, (hi-lo)/8))
 		s.mu.Lock()
-		moved := s.markLvl < 0 || absI(code-s.markLvl) > 2
+		// a signal grown smaller would never cross the hysteresis of the larger
+		// one: a quarter of it apart is another
+		moved := s.markLvl < 0 || set.Ch != s.markCh || absI(code-s.markLvl) > 2 || absI(hyst-s.markHyst) > max(1, s.markHyst/4)
 		if moved {
-			s.markLvl = code
+			s.markLvl, s.markCh, s.markHyst = code, set.Ch, hyst
 		}
 		s.mu.Unlock()
 		if moved {
-			e.SetSoundMarks(engine.SoundMarkConfig{Ch: set.Ch, Level: uint8(code), Hyst: hyst, Rising: true}) //nolint:gosec // G115: code is a codeOf, 2..253
+			e.SetSoundMarks(engine.SoundMarkConfig{Ch: set.Ch, Level: uint8(code), Hyst: uint8(hyst), Rising: true}) //nolint:gosec // G115: code is a codeOf, 2..253, hyst 1..20
 		}
 	}
 }
