@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -105,4 +106,16 @@ func memFree(b []byte) (uint64, bool) {
 		free += cache - held
 	}
 	return free << 10, ok
+}
+
+// diskFaults is how many pages of its memory the program has waited for the
+// disk for so far: a kernel short of memory drops the program's own code, which
+// lies in its file, and reads it back when it runs next.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func diskFaults() uint64 {
+	var u syscall.Rusage
+	if syscall.Getrusage(syscall.RUSAGE_SELF, &u) != nil {
+		return 0
+	}
+	return uint64(max(u.Majflt, 0)) //nolint:gosec // G115: not negative
 }

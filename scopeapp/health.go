@@ -73,6 +73,7 @@ type tokenWriter struct {
 	p    pulse
 	mode string
 	seen time.Time // when the writer last ran
+	from uint64    // diskFaults at the last beat seen
 }
 
 // run writes the token until stop.
@@ -136,8 +137,14 @@ func (w *tokenWriter) write(now time.Time) {
 		}
 	}
 	beats := w.h.beats()
-	if still := now.Sub(w.p.at); beats != w.p.last && w.p.last != 0 && still >= stallNoted {
-		w.logf("health: the capture loop's heartbeat stood still for %v", still.Round(time.Millisecond))
+	if beats != w.p.last {
+		faults := diskFaults()
+		if still := now.Sub(w.p.at); w.p.last != 0 && still >= stallNoted {
+			free, _ := kernelFree()
+			w.logf("health: the capture loop's heartbeat stood still for %v; meanwhile the program read %d pages from the disk; %.1f MB of memory are free",
+				still.Round(time.Millisecond), faults-w.from, float64(free)/(1<<20))
+		}
+		w.from = faults
 	}
 	if d := now.UnixNano() - w.wrote.Load(); !w.p.alive(beats, now) || d >= 0 && d < int64(tokenEvery) {
 		return
