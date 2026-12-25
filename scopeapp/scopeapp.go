@@ -727,9 +727,18 @@ func restoreSettings(env *Env, o Settings) *settings.Saver {
 	if o.Controls != nil {
 		ctl = o.Controls(env)
 	}
-	collect := func() settings.Settings { return settings.Collect(ctl, fe, env.UI, ext) }
+	collect := func() settings.Settings {
+		s := settings.Collect(ctl, fe, env.UI, ext)
+		s.Scope = env.Name
+		return s
+	}
 	apply := func(s settings.Settings) {
 		defer env.UI.HoldReaders()()
+		s, from := s.Foreign(env.Name)
+		if from != "" { // a file carried over
+			env.Logf("settings: a setup of %s: its trigger level and memory depth are not taken", from)
+			env.UI.Notice("Setup of another scope: check the trigger level")
+		}
 		settings.Apply(s, ctl, fe, env.UI, ext, env.Logf)
 	}
 	kv := st.Settings()

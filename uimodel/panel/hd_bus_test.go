@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/decode"
@@ -750,5 +751,53 @@ func TestHDBusKeepsItsResultOnAnEnvelope(t *testing.T) {
 	}
 	if st := r.c.eng.Snapshot(); st.SerialMode != int(instrument.TrigEdge) {
 		t.Error("the trigger has changed")
+	}
+}
+
+// A bus trigger the board refuses is not shown as set: the head, the packet's
+// key and the drawer say that nothing triggers, and a notice says why, once.
+// A wait (the levels being learned) is no refusal.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-403, REQ-DSO-413
+func TestHDBusTriggerRefused(t *testing.T) {
+	const why = "it compares one byte"
+	r := newBusHand(t)
+	set(t, r.c, "bus.trigger_on", "On")
+	key := func() touchui.Control {
+		r.open(hdDrawBus, 3)
+		for _, ct := range r.v.Drawer.Rows {
+			if ct.Row == "bus.trigger_on" {
+				return ct
+			}
+		}
+		t.Fatalf("no key in %+v", r.v.Drawer.Rows)
+		return touchui.Control{}
+	}
+	says := func(backend string) string {
+		r.m.SetBackends(instrument.Backends{Trigger: "hardware", Serial: backend})
+		r.later(100 * time.Millisecond)
+		return r.says()
+	}
+
+	for _, b := range []string{"hardware", "none: learning the signal levels on C1"} {
+		if n := says(b); strings.Contains(n, "No bus trigger") || r.v.Trigger.Type != "I²C bytes" {
+			t.Errorf("%s: notice %q, head %q", b, n, r.v.Trigger.Type)
+		}
+		if ct := key(); ct.Off != "" || ct.On != 1 {
+			t.Errorf("%s: key %+v, want On", b, ct)
+		}
+	}
+	if n := says("none: " + why); n != "No bus trigger | "+why {
+		t.Errorf("notice %q", n)
+	}
+	if r.v.Trigger.Type != "No trigger" {
+		t.Errorf("the head says %q for a trigger that does not run", r.v.Trigger.Type)
+	}
+	if ct := key(); ct.Off != why || ct.On != 0 {
+		t.Errorf("key %+v, want Off with the reason", ct)
+	}
+	r.h.u.notice = hdNotice{}
+	says("none: learning the signal levels on C1")
+	if n := says("none: " + why); strings.Contains(n, "No bus trigger") {
+		t.Errorf("said again: %q", n)
 	}
 }

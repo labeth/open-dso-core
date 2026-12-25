@@ -85,11 +85,12 @@ type HD struct {
 	shown    hdScreen
 	shownN   uint64
 
-	changes atomic.Uint64
-	seconds atomic.Uint64 // how long the record on the screen is, a float64's bits
-	samples atomic.Bool   // the picture shows a reading that needs the record's samples (leaseMeasure)
-	leased  time.Time     // when they were asked for last, zero: not
-	panned  uint64        // the picture whose window nearPan moved
+	changes    atomic.Uint64
+	seconds    atomic.Uint64 // how long the record on the screen is, a float64's bits
+	samples    atomic.Bool   // the picture shows a reading that needs the record's samples (leaseMeasure)
+	busRefused string        // the refusal of the bus trigger that was said (busRefusal)
+	leased     time.Time     // when they were asked for last, zero: not
+	panned     uint64        // the picture whose window nearPan moved
 
 	// the drawing goroutine's
 	draw      HDState
@@ -487,6 +488,7 @@ func (h *HD) Tick() {
 	h.workEnds()
 	h.leaseMeasure(now)
 	h.offerEnds()
+	h.busRefusal()
 	select {
 	case s := <-h.saved:
 		h.savedNow = false

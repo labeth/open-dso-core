@@ -4,6 +4,7 @@ package webserver
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -128,6 +129,10 @@ func (s *Server) hSerial(w http.ResponseWriter, r *http.Request) {
 	}
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
 	if err := tr.SetSerial(dec.Decode); err != nil {
+		if r, refused := errors.AsType[RefusedError](err); refused {
+			WriteJSON(w, map[string]any{"ok": false, "err": r.Error()})
+			return
+		}
 		WriteBadJSON(w)
 		return
 	}
@@ -155,6 +160,10 @@ func finite(vs ...float64) bool {
 	}
 	return true
 }
+
+// errMaskChannel refuses a mask beyond the two channels a scope has that does not
+// say how many it has.
+var errMaskChannel = errors.New("mask test: this scope has C1 and C2")
 
 // hMask uploads the envelope mask (POST JSON {lo_b64,hi_b64,win,ch}, a byte
 // a column in base64; win 0 clears).
@@ -197,12 +206,18 @@ func (s *Server) hMask(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, map[string]any{"ok": false, "err": "length mismatch"})
 		return
 	}
-	if !finite(m.Vpc, m.OffV, m.Probe) || m.Vpc < 0 {
-		WriteJSON(w, map[string]any{"ok": false, "err": "vpc, off_v and probe are the scale the mask was built at"})
+	err := errMaskChannel // of two
+	if mc, ok := mk.(MaskChannels); ok {
+		err = mc.MaskChannel(m.Ch)
+	} else if m.Ch == 0 || m.Ch == 1 {
+		err = nil
+	}
+	if err != nil { // never another channel in its place
+		WriteJSON(w, map[string]any{"ok": false, "err": err.Error()})
 		return
 	}
-	if m.Ch < 0 || m.Ch > 1 {
-		WriteJSON(w, map[string]any{"ok": false, "err": fmt.Sprintf("channel C%d: a mask set here tests C1 or C2", m.Ch+1)})
+	if !finite(m.Vpc, m.OffV, m.Probe) || m.Vpc < 0 {
+		WriteJSON(w, map[string]any{"ok": false, "err": "vpc, off_v and probe are the scale the mask was built at"})
 		return
 	}
 	mk.SetMask(wire.Mask{Lo: m.Lo, Hi: m.Hi, WinCols: m.Win, Ch: m.Ch, TdivS: m.TdivS, SampleS: m.SampleS, PeakDetect: m.PeakDetect, PosFrac: m.PosFrac, Vpc: m.Vpc, Off: m.OffV, Probe: m.Probe})

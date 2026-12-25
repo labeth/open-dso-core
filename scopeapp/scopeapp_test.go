@@ -38,7 +38,7 @@ func run(t *testing.T, b hal.Board) (*Env, func()) {
 	done := make(chan error, 1)
 	go func() {
 		done <- Run(ctx, b, Options{
-			Logf: t.Logf, Product: "test", Defaults: defaults,
+			Logf: t.Logf, Name: "open-test", Product: "test 1.0", Defaults: defaults,
 			Started: func(env *Env) { envc <- env },
 		})
 	}()
@@ -136,7 +136,7 @@ func TestNoCaptureBeforeTheSetupIsRestored(t *testing.T) {
 	envc, webc, done := make(chan *Env, 1), make(chan http.Handler, 1), make(chan error, 1)
 	go func() {
 		done <- Run(ctx, b, Options{
-			Logf: t.Logf, Product: "test", Defaults: defaults,
+			Logf: t.Logf, Name: "open-test", Product: "test 1.0", Defaults: defaults,
 			Publish: func(f *sample.Frame) {
 				mu.Lock()
 				seen = append(seen, f.SampleS*float64(f.WinPoints))
@@ -192,5 +192,52 @@ func TestCopyRows(t *testing.T) {
 	copyRows(dst, 4, src, 2, 1, 2)
 	if string(dst) != string([]byte{0, 0, 0, 0, 3, 4, 0, 0, 0, 0, 0, 0}) {
 		t.Fatalf("row 1 alone: %v", dst)
+	}
+}
+
+// A setup file carried over from another scope keeps what both understand;
+// its comparator word and its record depth are that scope's own and are not
+// taken, and the screen says so. A file of this scope, or an old one that
+// names none, is taken whole.
+// TRLC-LINKS: REQ-DSO-089, REQ-DSO-072
+func TestASetupOfAnotherScope(t *testing.T) {
+	for _, c := range []struct {
+		scope   string
+		foreign bool
+	}{{"another-scope", true}, {"", false}, {"own", false}} {
+		b := halfake.New(halfake.Config{})
+		env, stop := run(t, b)
+		if err := env.Model.Change(func(st *instrument.State) error { return st.Trigger.SetLevel(0.25, len(st.Channels)) }); err != nil {
+			t.Fatal(err)
+		}
+		tdiv := env.Model.State().TimeDivS
+		for _, v := range b.Profile().Timebase.TdivS { // any but the default
+			if v != tdiv {
+				tdiv = v
+				break
+			}
+		}
+		stop() // saves the change
+		s, ok := settings.Load(b.Storage().Settings(), settings.FileKey, t.Logf)
+		if !ok || s.Scope != "open-test" {
+			t.Fatalf("the setup saved names %q", s.Scope)
+		}
+		if s.Scope = c.scope; c.scope == "own" {
+			s.Scope = env.Name
+		}
+		s.Trigger.LevelCode, s.Acq.MemDepth, s.TdivS = 30500, 4096, tdiv
+		own, from := s.Foreign(env.Name)
+		if (from != "") != c.foreign || (own.Trigger.LevelCode == 0) != c.foreign || (own.Acq.MemDepth == 0) != c.foreign || own.Scope != env.Name || own.TdivS != tdiv {
+			t.Errorf("a setup of %q: from %q, %+v", c.scope, from, own)
+		}
+		if err := settings.Save(b.Storage().Settings(), settings.FileKey, s); err != nil {
+			t.Fatal(err)
+		}
+		env, stop = run(t, b)
+		waitFor(t, "restored time/div", func() bool { return env.Model.State().TimeDivS == tdiv }) // after the notice
+		if n := env.UI.PanelStatus().Notice; strings.Contains(n, "another scope") != c.foreign {
+			t.Errorf("a setup of %q: notice %q", c.scope, n)
+		}
+		stop()
 	}
 }

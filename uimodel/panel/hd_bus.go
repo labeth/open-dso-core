@@ -683,7 +683,9 @@ func (h *hdFill) busArmed(ct *touchui.Control, m *hdMatch) {
 		return
 	}
 	if s.st.SerialMode != 0 && m.is(s) {
-		ct.On = 1
+		if ct.Off = hdSerialRefused(&s.st); ct.Off == "" {
+			ct.On = 1
+		}
 	}
 }
 

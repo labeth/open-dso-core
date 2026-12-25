@@ -103,9 +103,13 @@ type Decode struct {
 // saver detects change with plain ==.
 // TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
 type Settings struct {
-	Version int        `json:"version"`
-	TdivS   float64    `json:"tdiv_s"`
-	Ch      [2]Channel `json:"ch"`
+	Version int `json:"version"`
+	// Scope is the product that saved the setup ("open-sds1000cml"; "" in
+	// a file from before it was kept): a part of it is that scope's own
+	// (Foreign).
+	Scope string     `json:"scope,omitempty"`
+	TdivS float64    `json:"tdiv_s"`
+	Ch    [2]Channel `json:"ch"`
 	// ChMore are the channels past C2 (C3, C4) of a scope that has them;
 	// a channel never saved has VdivV 0.
 	ChMore   [MaxChannels - 2]Channel `json:"ch_more,omitzero"`
@@ -264,4 +268,19 @@ type ViewState struct {
 	Serial   Serial
 	Screen   Screen
 	Sound    Sound
+}
+
+// Foreign takes the setup's Scope for scope's: one that another scope saved
+// loses what only that one can read, the trigger level as a word of its
+// comparator and its record depth, and from names it for a notice. A setup of
+// this scope, or one that names none, is as it was (from ""), and so is any on a
+// scope without a name.
+// TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
+func (s Settings) Foreign(scope string) (own Settings, from string) {
+	if s.Scope != "" && scope != "" && s.Scope != scope {
+		from = s.Scope
+		s.Trigger.LevelCode, s.Acq.MemDepth = 0, 0
+	}
+	s.Scope = scope
+	return s, from
 }

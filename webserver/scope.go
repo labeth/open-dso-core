@@ -262,7 +262,8 @@ type Triggers interface {
 	// when it cannot be read back.
 	SerialConfig() (cfg any, mode int, ok bool)
 	// SetSerial reads the configuration with decode (into the scope's own
-	// type), bounds it and installs it; an error is decode's.
+	// type), bounds it and installs it; an error is decode's, or a
+	// RefusedError of what the scope does not have.
 	SetSerial(decode func(v any) error) error
 	// SerialProtocols lists the protocols the trigger takes.
 	SerialProtocols() any
@@ -276,6 +277,19 @@ type Masks interface {
 	// MaskGen names the mask installed: each install or clear counts one.
 	MaskGen() uint64
 	MaskFails() []wire.MaskFail
+}
+
+// RefusedError is why a scope does not take a well-formed configuration.
+type RefusedError string
+
+// Error is the reason.
+// TRLC-LINKS: REQ-DSO-162
+func (e RefusedError) Error() string { return string(e) }
+
+// MaskChannels is optional on Masks: it refuses, with the reason, a mask of a
+// channel (from 0) the scope does not have. Without it there are two.
+type MaskChannels interface {
+	MaskChannel(ch int) error
 }
 
 // Bode is the frequency-response curve.

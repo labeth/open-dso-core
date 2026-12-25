@@ -540,6 +540,9 @@ func (h *hdFill) trigger() {
 	t.Level = h.settingOf(hdRowLevel)
 	if s.st.SerialMode != 0 {
 		t.Type, t.Icon, t.Source = join(hdProtoWord(s.decProto), " bytes"), "bus", s.chOf(s.decChA)
+		if hdSerialRefused(&s.st) != "" {
+			t.Type = "No trigger"
+		}
 	} else {
 		k := clampInt(s.st.TrigType, 0, len(hdTypeWords)-1)
 		t.Type, t.Icon = hdTypeWords[k].word, hdTypeWords[k].icon
@@ -548,6 +551,18 @@ func (h *hdFill) trigger() {
 		}
 	}
 	t.At = h.at()
+}
+
+// hdSerialRefused is why the board does not run the bus trigger that is armed;
+// "" while it runs, while none is armed, and while the board still waits (for
+// its levels, a rate or an image).
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-403
+func hdSerialRefused(st *instrument.Stats) string {
+	why, ok := strings.CutPrefix(st.SerialBackend, "none: ")
+	if !ok || st.SerialMode == 0 || engine.Waiting(why) {
+		return ""
+	}
+	return why
 }
 
 // at is the trigger's place in the record; before one, in the window.

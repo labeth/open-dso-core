@@ -5,6 +5,7 @@ package scopeweb_test
 import (
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -551,5 +552,55 @@ func TestCapsCodesPerDivBeforeAFrame(t *testing.T) {
 	p := hal.Profile{Format: sample.CodeFormat{Bits: 12, Shift: 4, Min: 0x0800, Max: 0xF7F0}, Display: hal.DisplaySpec{DivsV: 8}}
 	if got := scopeweb.ProfileCodesPerDiv(p); got != 7680 {
 		t.Errorf("%g codes a division, want 7680", got)
+	}
+}
+
+// serialRecorder and maskRecorder keep what the page installed.
+type serialRecorder struct{ got []engine.SerialParams }
+
+func (r *serialRecorder) SerialConfig() (engine.SerialParams, bool) {
+	return engine.SerialParams{}, false
+}
+func (r *serialRecorder) SetSerialParams(p engine.SerialParams) { r.got = append(r.got, p) }
+func (r *serialRecorder) SerialMode() int                       { return 0 }
+
+type maskRecorder struct{ got []*engine.Mask }
+
+func (r *maskRecorder) SetMask(m *engine.Mask)       { r.got = append(r.got, m) }
+func (r *maskRecorder) ClearMask()                   {}
+func (r *maskRecorder) MaskGen() uint64              { return uint64(len(r.got)) }
+func (r *maskRecorder) MaskFails() []engine.MaskFail { return nil }
+
+// A bus trigger and a mask stay on the channel the page asked for: C3 and C4
+// on a scope of four, and a channel the scope lacks is refused with the
+// reason, never put on C1 or C2.
+// TRLC-LINKS: REQ-DSO-162
+func TestBusTriggerAndMaskKeepTheirChannel(t *testing.T) {
+	for _, n := range []int{2, 4} {
+		r := newRig(t, halfake.Config{Channels: n, Format: format12})
+		sr, mr := &serialRecorder{}, &maskRecorder{}
+		r.web = scopeweb.New(scopeweb.Config{Board: r.b, Frames: r.fo, Scales: fixedScales{}, Parts: scopeweb.Parts{Serial: sr, Masks: mr}})
+		for ch := range 5 {
+			serials, masks := len(sr.got), len(mr.got)
+			i2c := r.json(t, http.MethodPost, "/api/serial", fmt.Sprintf(`{"proto":2,"chA":%d,"chB":0,"addr":-1,"rw":2}`, ch))
+			mask := r.json(t, http.MethodPost, "/api/mask", fmt.Sprintf(`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"ch":%d}`, ch))
+			if ch >= n {
+				for what, out := range map[string]map[string]any{"bus trigger": i2c, "mask": mask} {
+					if why, _ := out["err"].(string); out["ok"] != false || !strings.Contains(why, fmt.Sprintf("C%d", ch+1)) {
+						t.Errorf("%d channels: a %s on C%d: %v, want a refusal", n, what, ch+1, out)
+					}
+				}
+				if len(sr.got) != serials || len(mr.got) != masks {
+					t.Errorf("%d channels: C%d refused and installed", n, ch+1)
+				}
+				continue
+			}
+			if len(sr.got) != serials+1 || sr.got[serials].ChA != ch {
+				t.Errorf("%d channels: an I2C clock on C%d installed as %+v (%v)", n, ch+1, sr.got[serials:], i2c)
+			}
+			if len(mr.got) != masks+1 || mr.got[masks].Ch != ch {
+				t.Errorf("%d channels: a mask of C%d installed as %+v (%v)", n, ch+1, mr.got[masks:], mask)
+			}
+		}
 	}
 }
