@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal/prototrig"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/webserver"
 	"github.com/labeth/open-dso-core/webserver/wire"
@@ -199,7 +200,9 @@ func (t triggers) SetSerial(decode func(v any) error) error {
 	if st == nil {
 		return errors.New("no protocol trigger")
 	}
-	BoundSerial(&p)
+	if err := BoundSerial(&p, t.s.channels()); err != nil {
+		return err
+	}
 	if cur, ok := st.SerialConfig(); ok {
 		p.SPIClockHz, p.SPIDelayNs, p.Fine = cur.SPIClockHz, cur.SPIDelayNs, cur.Fine
 	}
@@ -207,14 +210,43 @@ func (t triggers) SetSerial(decode func(v any) error) error {
 	return nil
 }
 
-// BoundSerial clamps a page's protocol-trigger configuration to what the
-// receivers take: a protocol id in range, two channels, an address in 7
-// bits or any, a rate the fastest receiver takes, a word length and a
-// match no longer than a record, each match value in its protocol's width.
+// channels is how many analog channels the scope has: its board's, two
+// without one.
 // TRLC-LINKS: REQ-DSO-162
-func BoundSerial(p *engine.SerialParams) {
+func (s *Scope) channels() int {
+	if b := s.cfg.Board; b != nil {
+		if n := b.Profile().Channels; n > 0 {
+			return n
+		}
+	}
+	return 2
+}
+
+// hasChannel refuses channel ch (from 0) on a scope of so many channels.
+// TRLC-LINKS: REQ-DSO-162
+func hasChannel(what string, ch, channels int) error {
+	if ch < 0 || ch >= channels {
+		return webserver.RefusedError(fmt.Sprintf("%s: no channel C%d: this scope has C1 to C%d", what, ch+1, channels))
+	}
+	return nil
+}
+
+// BoundSerial clamps a page's protocol-trigger configuration to what the
+// receivers take: a protocol id in range, an address in 7 bits or any, a rate the fastest receiver takes, a word length and a
+// match no longer than a record, each match value in its protocol's width.
+// A line on a channel the scope (of so many channels) does not have is
+// refused: another channel in its place would be another bus.
+// TRLC-LINKS: REQ-DSO-162
+func BoundSerial(p *engine.SerialParams, channels int) error {
 	p.Proto = clampI(p.Proto, 0, engine.SerialProtocols-1) // 0 off … 10 flexray, 11 lin … 30 wiegand … 52 IR multi
-	p.ChA, p.ChB = p.ChA&1, p.ChB&1
+	if !prototrig.TwoLine(p.Proto) {
+		p.ChB = 0 // it has no second line
+	}
+	for _, ch := range [...]int{p.ChA, p.ChB} {
+		if err := hasChannel("bus trigger", ch, channels); err != nil {
+			return err
+		}
+	}
 	p.RW = clampI(p.RW, 0, 2)
 	if p.Addr > 127 || p.Addr < -1 {
 		p.Addr = -1 // out of 7-bit range → "any" (never a silent never-match)
@@ -267,6 +299,7 @@ func BoundSerial(p *engine.SerialParams) {
 	for i := range p.Bytes {
 		p.Bytes[i] = clampI(p.Bytes[i], 0, maxValue)
 	}
+	return nil
 }
 
 // SerialProtocols lists the protocols the trigger takes.
@@ -307,6 +340,10 @@ func (m masks) SetMask(mk wire.Mask) {
 	}
 	m.s.cfg.Parts.Masks.SetMask(em)
 }
+
+// MaskChannel refuses a mask of a channel the scope does not have.
+// TRLC-LINKS: REQ-DSO-162
+func (m masks) MaskChannel(ch int) error { return hasChannel("mask test", ch, m.s.channels()) }
 
 // ClearMask removes the mask with its test and counts.
 // TRLC-LINKS: REQ-DSO-162
