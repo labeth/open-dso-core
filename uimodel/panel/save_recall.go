@@ -143,12 +143,16 @@ func setupSummary(st settings.Settings, lv Levels) string {
 	tr := []string{"", "PLS ", "SLP ", "VID "}[clampInt(st.Trigger.Type, 0, 3)]
 	parts = append(parts, tr+"C"+strconv.Itoa(st.Trigger.Source+1)+edge+" "+si(lv.LevelWordV(st.Trigger.LevelCode), "V"))
 	ch := ""
-	for i := range 2 {
-		if !st.Display.Hidden[i] && st.Ch[i].VdivV > 0 {
+	for i := range settings.MaxChannels { // one the scope lacks was saved with no V/div
+		c, hidden := st.Ch[min(i, 1)], st.Display.Hidden[min(i, 1)]
+		if i > 1 {
+			c, hidden = st.ChMore[i-2], st.Display.HiddenMore[i-2]
+		}
+		if !hidden && c.VdivV > 0 {
 			if ch != "" {
 				ch += " "
 			}
-			ch += [2]string{"C1 ", "C2 "}[i] + si(st.Ch[i].VdivV*max(st.Ch[i].Probe, 1), "V")
+			ch += "C" + strconv.Itoa(i+1) + " " + si(c.VdivV*max(c.Probe, 1), "V")
 		}
 	}
 	parts = append(parts, ch)

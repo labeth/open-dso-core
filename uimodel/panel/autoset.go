@@ -1047,7 +1047,7 @@ func (c *Controller) autoDisplayTimebase(stop chan struct{}, src int, f float64,
 	if !ok {
 		return false
 	}
-	for ch := 0; ch < 2 && moved; ch++ {
+	for ch := 0; ch < c.nch && moved; ch++ {
 		if has(m[ch]) && c.nudgeCentre(ch, swing[ch], g) && !c.waitFrame(stop) {
 			return false
 		}
