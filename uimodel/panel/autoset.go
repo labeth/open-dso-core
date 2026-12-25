@@ -1825,7 +1825,8 @@ func (c *Controller) centreErrOver(ch int, swing *measure.Result) (errDiv float6
 }
 
 // railing reports whether a channel's trace is clipped against a rail: more than
-// ~5% of its valid samples pinned at an extreme code (≤1 or ≥254). A DC-heavy
+// ~5% of its valid samples pinned at an extreme code (≤1 or ≥254, or the ends of
+// a converter whose range is less than the view: railCodes). A DC-heavy
 // signal parked on a sensitive ×1 range (V/div ≤ 200 mV, where the offset DAC is
 // dead) stays railed even after centring; the 3c guard uses this to coarsen onto
 // an attenuated range where the offset works. Model-independent — reads raw ADC
@@ -1846,14 +1847,30 @@ func (c *Controller) railing(ch int) bool {
 			return
 		}
 		n := 0
+		lo, hi := railCodes(f, ch)
 		for _, v := range sig[:valid] {
-			if v <= 1 || v >= 254 {
+			if v <= lo || v >= hi {
 				n++
 			}
 		}
 		railed = n*20 > valid // >5% pinned at a rail
 	})
 	return railed
+}
+
+// railCodes are the codes of the 8-bit view at and past which channel ch of f
+// stands at the converter's rail: 1 and 254, and for a converter of more bits
+// its own ends, which lie inside the view (8 and 247 for 0x080 and 0xF7F of
+// 12 bits).
+// TRLC-LINKS: REQ-DSO-225, REQ-DSO-1003
+func railCodes(f *sample.Frame, ch int) (lo, hi uint8) {
+	lo, hi = 1, 254
+	if ch < len(f.Traces) {
+		if fm := f.Traces[ch].Format; fm.Max > fm.Min {
+			lo, hi = max(lo, fm.Code8(fm.Min)), min(hi, fm.Code8(fm.Max))
+		}
+	}
+	return lo, hi
 }
 
 // Clipping (autoset steps 3c and 6): a stretch of at least clipRun samples
@@ -1889,6 +1906,7 @@ func (c *Controller) clipped(ch int) bool {
 		}
 		w := clipWindowAt(traceCodesPerDiv(f, ch))
 		if f.Cond.BandwidthHz > 0 {
+			w.railLo, w.railHi = railCodes(f, ch)
 			clip = w.filtered(sig[:valid])
 			return
 		}
@@ -1898,15 +1916,18 @@ func (c *Controller) clipped(ch int) bool {
 }
 
 // clipWindow is the screen's codes on the 8-bit view, clipMargin past its
-// eight divisions.
-type clipWindow struct{ lo, hi int }
+// eight divisions, and the converter's rails on it.
+type clipWindow struct {
+	lo, hi         int
+	railLo, railHi uint8
+}
 
 // clipWindowAt is the clip window of a trace of cpd codes a division
 // (128 -/+ 102 at 25).
 // TRLC-LINKS: REQ-DSO-225
 func clipWindowAt(cpd float64) clipWindow {
 	m := int(math.Round((4 + clipMargin) * cpd))
-	return clipWindow{sample.Mid8 - m, sample.Mid8 + m}
+	return clipWindow{lo: sample.Mid8 - m, hi: sample.Mid8 + m, railLo: 1, railHi: 254}
 }
 
 // clip25 is the clip window of an 8-bit converter's 25 codes a division.
@@ -1935,7 +1956,7 @@ func (w clipWindow) stretch(codes []uint8) bool {
 // stretch.
 // TRLC-LINKS: REQ-DSO-225
 func (w clipWindow) filtered(codes []uint8) bool {
-	if runOf(codes, func(v uint8) bool { return v <= 1 || v >= 254 }) {
+	if runOf(codes, func(v uint8) bool { return v <= w.railLo || v >= w.railHi }) {
 		return true
 	}
 	r := measure.Compute(codes, 1, -128, 1) // in codes

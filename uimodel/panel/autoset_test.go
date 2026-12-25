@@ -439,3 +439,27 @@ func TestSmallActiveLine(t *testing.T) {
 		}
 	}
 }
+
+// A 12-bit converter's rails are its own ends, 8 and 247 on the 8-bit view:
+// a trace pinned there is railed and clipped, one near them is not.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-225, REQ-DSO-1003
+func TestRailingOfA12BitConverter(t *testing.T) {
+	c, _, _ := newC(t)
+	fm := sample.CodeFormat{Bits: 12, Storage: sample.U16, Shift: 4, Min: 0x0800, Max: 0xF7F0, Mid: 0x8000}
+	for _, k := range []struct {
+		code   uint16
+		railed bool
+	}{{0x0800, true}, {0xF7F0, true}, {0x0900, false}, {0xF6F0, false}} {
+		w := make([]uint16, 1000)
+		for i := range w {
+			if w[i] = 0x8000; i%10 == 0 {
+				w[i] = k.code
+			}
+		}
+		f := sample.View8Frame(&sample.Frame{Traces: []sample.Trace{{Ch: 0, Format: fm, Codes16: w, Valid: len(w)}}})
+		c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+		if got := c.railing(0); got != k.railed {
+			t.Errorf("a tenth of the samples at %#x: railed %v, want %v", k.code, got, k.railed)
+		}
+	}
+}
