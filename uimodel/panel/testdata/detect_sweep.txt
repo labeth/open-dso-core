@@ -47,8 +47,8 @@ irmp       800   400    0    0
 irnec      cml   319    0    0
 irnec      dl    319    0    0
 irnec      800   313    0    0
-irrc5      cml   395    0    0
-irrc5      dl    405    0    0
+irrc5      cml   394    0    0
+irrc5      dl    404    0    0
 irrc5      800   401    0    0
 irrc6      cml   393    2    0
 irrc6      dl    407    0    0
