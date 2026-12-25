@@ -3,6 +3,7 @@
 package render
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -43,6 +44,98 @@ func TestAChannelNotInTheRecordIsNotDrawn(t *testing.T) {
 	d.takeTraces(f)
 	if d.drawn != 1 || d.order[0] != 0 {
 		t.Errorf("the touch layout draws %d traces, the first of channel %d", d.drawn, d.order[0]+1)
+	}
+}
+
+// refHUD is a HUD with reference A of channel 1, stored at 1 V/div, 100 us/div
+// and the trigger in the middle.
+// TRLC-LINKS: REQ-DSO-138
+func refHUD(codes []uint8) HUD {
+	hud := HUD{Ch: [MaxChans]Channel{{VdivV: 1, Show: true}, {VdivV: 1}}, TdivS: 100e-6, TrigPosFrac: .5, NumChans: 2, ChanExplicit: true}
+	hud.Ref[0][0], hud.RefShow[0], hud.RefVdiv[0][0], hud.RefProbe[0][0] = codes, true, 1, 1
+	hud.RefTdivS[0], hud.RefPosFrac[0] = 100e-6, .5
+	return hud
+}
+
+// refExtent is the first and the last column reference A is drawn in on the row
+// of code, -1 for none, by each of the two ways it is drawn.
+// TRLC-LINKS: REQ-DSO-138
+func refExtent(hud HUD, code float64) (at [2][2]int) {
+	for i, draw := range []func(Canvas){
+		func(c Canvas) { drawRefs(c, fullPlot, nil, hud) },
+		func(c Canvas) { drawShellRefs(c, fullPlot, nil, hud) },
+	} {
+		sf := NewImage565(m800)
+		draw(sf)
+		at[i] = [2]int{-1, -1}
+		for x := range fullPlot.w {
+			if at565(sf, x, fullPlot.sy(code)) != 0 {
+				if at[i][0] < 0 {
+					at[i][0] = x
+				}
+				at[i][1] = x
+			}
+		}
+	}
+	return at
+}
+
+// A stored reference keeps its times: at ten times the time/div it is a tenth as
+// wide about the trigger and nothing is drawn beside it; at a tenth it runs past
+// the screen; a moved trigger position takes it along.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-138
+func TestAReferenceKeepsItsTimes(t *testing.T) {
+	hud := refHUD(slices.Repeat([]uint8{178}, 800))
+	w := fullPlot.w
+	for _, c := range []struct {
+		tdiv, pos float64
+		zoom      int
+		from, to  int
+	}{
+		{100e-6, .5, 1, 0, w}, {1e-3, .5, 1, w * 45 / 100, w * 55 / 100}, {10e-6, .5, 1, 0, w},
+		{100e-6, .25, 1, 0, w * 3 / 4}, {1e-3, .1, 1, w * 5 / 100, w * 15 / 100},
+	} {
+		hud.TdivS, hud.TrigPosFrac, hud.Zoom = c.tdiv, c.pos, c.zoom
+		for i, at := range refExtent(hud, 178) {
+			if d0, d1 := at[0]-c.from, at[1]+1-c.to; d0 < -6 || d0 > 6 || d1 < -6 || d1 > 6 {
+				t.Errorf("way %d at %g s/div, trigger at %g: columns %v, want %d to %d", i, c.tdiv, c.pos, at, c.from, c.to)
+			}
+		}
+	}
+	// a pulse between the columns of a squeezed reference is still there
+	codes := slices.Repeat([]uint8{128}, 800)
+	codes[403] = 228
+	hud = refHUD(codes)
+	hud.TdivS = 1e-3
+	for i, at := range refExtent(hud, 200) {
+		if at[0] < 0 {
+			t.Errorf("way %d: a one-column pulse is lost at ten times the time/div", i)
+		}
+	}
+}
+
+// A reference of an inverted channel lies on the trace it was stored from, with
+// the offset and a zoomed step of the channel too.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-138
+func TestAReferenceTurnsOverWithItsChannel(t *testing.T) {
+	for _, zoom := range []int{1, 2} {
+		for _, inv := range []bool{false, true} {
+			hud := refHUD(slices.Repeat([]uint8{140}, 800))
+			hud.Ch[0].Inv, hud.Ch[0].Zoom = inv, zoom
+			hud.Ch[0].VdivV = 1 / float64(zoom) // the range stays 1 V/div
+			c := hud.Ch[0]
+			line := refLine(hud, 0, 0, 25)
+			if got, want := line.of(140), c.shown(25, 140); got != want {
+				t.Errorf("inverted %v, zoom %d: the reference at code %g, its trace at %g", inv, zoom, got, want)
+			}
+			// 1 V up on the grid: the record of now has the same signal a division (25 codes) higher
+			hud.Ch[0].OffV = 1
+			c = hud.Ch[0]
+			line = refLine(hud, 0, 0, 25)
+			if got, want := line.of(140), c.shown(25, 165); got != want {
+				t.Errorf("inverted %v, zoom %d, moved 1 V: the reference at code %g, the trace at %g", inv, zoom, got, want)
+			}
+		}
 	}
 }
 

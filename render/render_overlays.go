@@ -264,45 +264,104 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 
 // drawRefs overlays the saved reference waveforms (REF A/B) as dim traces for
 // comparison against the live trace (parity with the web REF A/B). A reference
-// is the screen as saved, one point per column, so it is drawn across the
-// plot and aligns while the timebase is unchanged. Its codes are re-read at
-// the live V/div and offset, so it keeps the volts it was saved at. A is the
-// info tint and B dim, distinct from the live channels and the purple math.
+// keeps the volts and the times it was saved at (refLine, refSpan): one of
+// another time/div is drawn as wide as it lasted, about the trigger, and what
+// lies outside it stays empty. A is the info tint and B dim, distinct from the
+// live channels and the purple math.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-138
-func drawRefs(sf Canvas, p plotArea, hud HUD) {
+func drawRefs(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	cols := [2]Color{colInfo, colDim}
 	for i := range 2 {
 		if !hud.RefShow[i] {
 			continue
 		}
+		at, per := refSpan(f, hud, i)
 		for ch, r := range hud.Ref[i] {
 			if len(r) == 0 || ch > 0 && ch >= hud.NumChans {
 				continue
 			}
-			lc := &hud.Ch[ch]
-			liveV, liveOff, liveProbe := lc.VdivV*float64(max(lc.Zoom, 1)), lc.OffV, max(lc.Probe, 1)
-			codes := r
-			if v := hud.RefVdiv[i][ch]; v > 0 && liveV > 0 {
-				// its volts at the tip, through the probe it was stored with,
-				// as the live input's through the probe on it now
-				k := max(hud.RefProbe[i][ch], 1) / liveProbe
-				codes = rescaleRef(r, v*k, hud.RefOff[i][ch]*k, liveV, liveOff, p.cpd)
+			line := refLine(hud, i, ch, p.cpd)
+			py := -1
+			for x := range p.w {
+				lo, hi, ok := refCodes(r, at, per, x, p.w)
+				if !ok {
+					py = -1
+					continue
+				}
+				y, last := p.sy(line.of(hi)), p.sy(line.of(lo))
+				if y > last {
+					y, last = last, y
+				}
+				if y, last = max(y, 0), min(last, p.last()); py >= 0 {
+					vline(sf, x, min(y, py), max(last, py), cols[i])
+				} else {
+					vline(sf, x, y, last, cols[i])
+				}
+				py = y
 			}
-			drawTraceID(sf, p, traceID{}, codes, len(codes), float64(len(codes))/2, false, cols[i], .5, lc.Zoom)
 		}
 	}
 }
 
-// rescaleRef re-expresses codes saved at one analog V/div and offset at
-// another: a code reads (code-Mid8)*vdiv/cpd - off volts. Off-range clips.
-// TRLC-LINKS: REQ-DSO-021
-func rescaleRef(r []uint8, vdiv, off, toVdiv, toOff, cpd float64) []uint8 {
-	k, b := vdiv/toVdiv, (toOff-off)*cpd/toVdiv
-	out := make([]uint8, len(r))
-	for x, v := range r {
-		out[x] = uint8(math.Round(math.Max(0, math.Min(255, sample.Mid8+(float64(v)-sample.Mid8)*k+b))))
+// refNear is what floating point leaves of a whole column.
+const refNear = 1e-6
+
+// refSpan is where the screen lies on reference slot i, whose columns are the
+// screen at its save: its left edge and its width, as parts of the reference. Of
+// the same time/div and trigger position, unzoomed, that is 0 and 1.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-138
+func refSpan(f *sample.Frame, hud HUD, i int) (at, per float64) {
+	was, pos := hud.RefTdivS[i], hud.RefPosFrac[i]
+	if !(was > 0) || !(hud.TdivS > 0) {
+		return 0, 1
 	}
-	return out
+	const divs = 10 // of a screen, whose span the zoom shares out
+	per = shownSpan(f, hud, divs) / (was * divs)
+	frac, _ := trigFrac(f, hud)
+	if at = pos - frac*per; math.Abs(at) < refNear && math.Abs(per-1) < refNear {
+		return 0, 1
+	}
+	return at, per
+}
+
+// refCodes are the least and the greatest code of reference r in column x of w
+// (refSpan's at and per): one code, unless the screen squeezes several into a
+// column. ok is false outside what was stored.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-138
+func refCodes(r []uint8, at, per float64, x, w int) (lo, hi float64, ok bool) {
+	n := float64(len(r))
+	from := (at+per*float64(x)/float64(w))*n + refNear
+	if !(from >= 0 && from < n) {
+		return 0, 0, false
+	}
+	a := int(from)
+	b := a + 1
+	if per > 1 {
+		b = min(max(int(from+per*n/float64(w)), b), len(r))
+	}
+	l, h := r[a], r[a]
+	for _, v := range r[a:b] {
+		l, h = min(l, v), max(h, v)
+	}
+	return float64(l), float64(h), true
+}
+
+// refLine is where the codes reference slot i has of channel ch lie on the
+// plot: at the volts at the tip they were stored with, through the scale, the
+// offset and the probe factor of now, and turned over with the channel.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-138
+func refLine(hud HUD, i, ch int, cpd float64) lens {
+	c := &hud.Ch[ch]
+	z := float64(max(c.Zoom, 1))
+	l := lens{z: z}
+	if v, live := hud.RefVdiv[i][ch], c.VdivV; v > 0 && live > 0 {
+		pr := hal.ProbeFactor(hud.RefProbe[i][ch]) / hal.ProbeFactor(c.Probe)
+		l = lens{z: v * pr / live, up: (c.OffV - hud.RefOff[i][ch]*pr) * cpd / live}
+	}
+	if c.Inv { // as the trace: mirrored about 127.5 (255 - code), its zoomed step about the centre
+		l = lens{z: -l.z, up: -z - l.up}
+	}
+	return l
 }
 
 // decodeColor maps a decode span kind to a display colour.

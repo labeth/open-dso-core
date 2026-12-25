@@ -103,6 +103,8 @@ type HUD struct {
 	Ref              [2][MaxChans][]uint8 // saved reference waveforms (REF A/B) per channel, one code per column; nil if unset
 	RefVdiv, RefOff  [2][MaxChans]float64 // [slot][channel] analog V/div and offset volts at the save
 	RefProbe         [2][MaxChans]float64 // [slot][channel] the probe factor at the save (0: 1)
+	RefTdivS         [2]float64           // [slot] the time/div at the save (0: as now)
+	RefPosFrac       [2]float64           // [slot] where the trigger sat across the screen then
 	RefShow          [2]bool
 
 	// On-screen cursors: two X (time) and two Y (volts), positions as screen
@@ -1114,7 +1116,7 @@ func drawYT(sf, traceTarget Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	if hud.MathMode != 0 {
 		drawMath(traceTarget, p, f, hud, win, xc, posFrac)
 	}
-	drawRefs(traceTarget, p, hud)
+	drawRefs(traceTarget, p, f, hud)
 	if hud.DecProto != 0 && p.m.window {
 		drawShellDecode(sf, p, f, hud, win, xc, posFrac)
 	} else if hud.DecProto != 0 {

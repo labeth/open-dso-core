@@ -47,6 +47,7 @@ func (c *Controller) fillHUD(hud *render.HUD, s *sv) {
 	for i := range 2 {
 		hud.Ref[i], hud.RefShow[i] = rv[i].Ch, rv[i].Show
 		hud.RefVdiv[i], hud.RefOff[i], hud.RefProbe[i] = rv[i].Vdiv, rv[i].Off, rv[i].Probe
+		hud.RefTdivS[i], hud.RefPosFrac[i] = rv[i].TdivS, rv[i].PosFrac
 	}
 	hud.CurOn, hud.CurType, hud.CurSel = d.CurOn, d.CurType, d.CurSel
 	hud.CurX, hud.CurY = d.CurX, d.CurY

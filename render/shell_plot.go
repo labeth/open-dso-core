@@ -158,7 +158,7 @@ func drawShellTraces(pw Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo
 	}
 	hud.UI.Spec, hud.RefShow = spec, refs
 	if hud.ViewMode == 0 && hud.UI.WS != wsview.Bus && f != nil && (!f.Flags.Has(sample.Envelope) || f.Min8Len() <= 0) {
-		drawShellRefs(pw, p, hud)
+		drawShellRefs(pw, p, f, hud)
 	}
 }
 
@@ -1217,30 +1217,38 @@ var shRefCols [2]Color
 const shRefOn, shRefOff = 6, 4
 
 // drawShellRefs draws the saved references dashed over the traces, at the
-// live V/div and offset, so each keeps the volts it was saved at (drawRefs'
-// arithmetic); an edge is a whole line, the dashes are along the time.
+// live V/div, offset and time/div, so each keeps the volts and the times it was
+// saved at (refSpan, refLine); an edge is a whole line, the dashes are along the
+// time.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-138
-func drawShellRefs(sf Canvas, p plotArea, hud HUD) {
+func drawShellRefs(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	for i, on := range hud.RefShow {
 		if !on {
 			continue
 		}
+		at, per := refSpan(f, hud, i)
 		for ch, r := range hud.Ref[i] {
 			if len(r) == 0 || ch >= max(hud.numChans(), 1) {
 				continue
 			}
-			lc := &hud.Ch[ch]
-			k, b := 1.0, 0.0
-			if v, live := hud.RefVdiv[i][ch], lc.VdivV*float64(max(lc.Zoom, 1)); v > 0 && live > 0 {
-				pr := max(hud.RefProbe[i][ch], 1) / max(lc.Probe, 1)
-				k, b = v*pr/live, (lc.OffV-hud.RefOff[i][ch]*pr)*p.cpd/live
-			}
-			k, b = k*float64(max(lc.Zoom, 1)), b*float64(max(lc.Zoom, 1))
+			line := refLine(hud, i, ch, p.cpd)
 			py := -1
 			for x := range p.w {
-				y := p.sy(sample.Mid8 + (float64(r[x*len(r)/p.w])-sample.Mid8)*k + b)
-				if d := y - py; py >= 0 && (d > 3 || d < -3) {
-					vline(sf, x, min(y, py), max(y, py), shRefCols[i])
+				lo, hi, ok := refCodes(r, at, per, x, p.w)
+				if !ok {
+					py = -1
+					continue
+				}
+				y, last := p.sy(line.of(hi)), p.sy(line.of(lo))
+				if y > last {
+					y, last = last, y
+				}
+				if d := max(y-py, py-y); py >= 0 && d > 3 || last-y > 1 {
+					from, to := y, last
+					if py >= 0 {
+						from, to = min(y, py), max(last, py)
+					}
+					vline(sf, x, from, to, shRefCols[i])
 				} else if x%(shRefOn+shRefOff) < shRefOn {
 					vline(sf, x, y, min(y+1, p.last()), shRefCols[i])
 				}

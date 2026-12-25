@@ -389,7 +389,7 @@ func TestRefDrawnThroughItsProbe(t *testing.T) {
 	}
 	hud.Ref[0][0], hud.RefShow[0], hud.RefVdiv[0][0], hud.RefProbe[0][0] = ref, true, 1, 1
 	m := NewImage565(m800)
-	drawRefs(m, fullPlot, hud)
+	drawRefs(m, fullPlot, nil, hud)
 	row := func(code float64) int {
 		n := 0
 		for x := range W {
