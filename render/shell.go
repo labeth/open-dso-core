@@ -662,7 +662,7 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 
 	slotR := g.m.W - (800 - shSlotR) // the address's right edge
-	if hud.AcqName != "" { // the trigger's place moved left by the name
+	if hud.AcqName != "" {           // the trigger's place moved left by the name
 		slotR -= UIWidth(hud.AcqName, fSansB) + 9
 	}
 	freq := headFreq(hud)

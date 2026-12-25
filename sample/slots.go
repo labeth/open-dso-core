@@ -97,16 +97,17 @@ func (c claim) String() string {
 	if n < 0 {
 		n = len(c.at)
 	}
-	out := holderNames[c.who] + ", taken at"
+	var out strings.Builder
+	out.WriteString(holderNames[c.who] + ", taken at")
 	for fs := runtime.CallersFrames(c.at[:n]); n > 0; {
 		f, more := fs.Next()
 		name := f.Function[strings.LastIndexByte(f.Function, '/')+1:]
-		out += fmt.Sprintf(" %s:%d", name, f.Line)
+		fmt.Fprintf(&out, " %s:%d", name, f.Line)
 		if !more {
 			break
 		}
 	}
-	return out
+	return out.String()
 }
 
 // lease is what every hold on a slot points at: once the collector finds none
