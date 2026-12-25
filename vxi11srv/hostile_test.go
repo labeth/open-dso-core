@@ -3,6 +3,7 @@
 package vxi11srv
 
 import (
+	"bytes"
 	"testing"
 )
 
@@ -19,6 +20,18 @@ func TestReadRequestSizeAnyValue(t *testing.T) {
 		errc, reason, data := tc.read(t, lid, size)
 		if errc != errOK || reason != reasonEND || string(data) != "Siglent,TEST,0,0\n" {
 			t.Errorf("requestSize %#x: err=%d reason=%d data=%q", size, errc, reason, data)
+		}
+	}
+}
+
+// A fragment length that would overflow the total on a 32-bit scope is
+// refused as too large, whatever came before it.
+// TRLC-LINKS: REQ-DSO-024
+func TestReadRecordRefusesHugeSecondFragment(t *testing.T) {
+	for _, n := range []byte{0x7F, 0x00} {
+		in := []byte{0, 0, 0, 4, 1, 2, 3, 4, n, 0xFF, 0xFF, 0xFF}
+		if msg, err := readRecord(bytes.NewReader(in)); err == nil {
+			t.Errorf("fragment length %#x...: took %d bytes, want an error", n, len(msg))
 		}
 	}
 }

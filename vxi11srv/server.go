@@ -133,8 +133,9 @@ func readRecord(r io.Reader) ([]byte, error) {
 		}
 		mark := binary.BigEndian.Uint32(hdr[:])
 		n := int(mark & 0x7fffffff)
-		if len(msg)+n > maxRecord {
-			return nil, fmt.Errorf("vxi11: record too large (%d bytes)", len(msg)+n)
+		// Against the room left: the sum overflows the ARM scopes' 32-bit int.
+		if n > maxRecord-len(msg) {
+			return nil, fmt.Errorf("vxi11: record too large (%d more bytes after %d)", n, len(msg))
 		}
 		// Read straight onto the message's end: no fragment copied twice.
 		at := len(msg)
