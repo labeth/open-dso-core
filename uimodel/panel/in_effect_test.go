@@ -437,6 +437,13 @@ func TestTheLevelOfAnInvertedChannel(t *testing.T) {
 	if math.Abs(hud.TrigLvlV+mid) > 0.02 || math.Abs(hud.TrigLvlDiv-mid) > 0.02 {
 		t.Errorf("the header says %g V, the marker stands at %g divisions before it is turned over", hud.TrigLvlV, hud.TrigLvlDiv)
 	}
+	if r := c.SheetSet("curs.mode", nil, "Volts"); !r.OK {
+		t.Fatalf("volt cursors: %+v", r)
+	}
+	c.cursorAtTrigger(0)
+	if s := c.snap(); math.Abs(s.curV[0]-hud.TrigLvlV) > 1e-6 {
+		t.Errorf("a cursor put at the trigger's %g V reads %g V", hud.TrigLvlV, s.curV[0])
+	}
 	c.idleTrigger(0, 1e-3, true)
 	if m.State().Trigger.Slope() != hal.Falling {
 		t.Error("the idle high of the record is a low one on the screen")
