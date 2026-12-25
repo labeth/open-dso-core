@@ -9,6 +9,7 @@ import (
 	"net/http/pprof"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/labeth/open-dso-core/instrument"
 )
@@ -28,7 +29,8 @@ type Server struct {
 	// a whole record (two channels of up to half a million samples).
 	recordBusy atomic.Bool
 
-	pace framePace // of /api/frame.bin
+	pace  framePace            // of /api/frame.bin
+	clock func() time.Duration // what a raw reply costs is read off it (WithReplyClock)
 
 	// frameRequests are the frame requests open now, about one a page.
 	frameRequests atomic.Int32
@@ -64,7 +66,7 @@ func WithPprof() Option { return func(s *Server) { s.pprof = true } }
 // New is the web server over sc.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
 func New(sc Scope, opts ...Option) *Server {
-	s := &Server{sc: sc, claims: NewEpoch(), long: make(chan struct{}, 1)}
+	s := &Server{sc: sc, claims: NewEpoch(), clock: threadTime, long: make(chan struct{}, 1)}
 	for _, o := range opts {
 		o(s)
 	}

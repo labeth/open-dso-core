@@ -192,17 +192,27 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 			fr.Lease(Need{Kind: NeedView})
 		}
 	}
+	feed := pictureFeed
+	if p.raw {
+		feed = rawFeed
+		if p.lease != NeedSpectrum { // the page's own spectrum is no tool
+			s.pace.collecting()
+		}
+	}
 	// Park even for since=0: the wait returns immediately once ANY frame has
 	// published, and blocks when none has — otherwise a fresh page against an
 	// idle scope hot-loops instant unchanged replies at the client's tick.
 	if p.waitms > 0 {
 		most := time.Duration(p.waitms) * time.Millisecond
-		fr.Wait(p.since, s.pace.wait(r.Context(), p.raw, most))
+		fr.Wait(p.since, s.pace.wait(r.Context(), feed, most))
 	}
 	lf, lends := fr.(LongFrames)
 	if lends && lf.Long(p.query()) {
 		s.serveLong(w, r, fr, lf, p)
 		return
+	}
+	if p.raw {
+		defer s.pace.charge(s.clock)()
 	}
 	p.short = lends
 	bp, _ := frameWireBufs.Get().(*[]byte)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -19,6 +20,7 @@ import (
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/scopeapp"
 	scpihost "github.com/labeth/open-dso-core/scpi/host"
+	"github.com/labeth/open-dso-core/webserver"
 )
 
 // What a record's read, a picture and a page's frame take of the one core of
@@ -27,6 +29,7 @@ const (
 	recordCost = 9 * time.Millisecond
 	drawCost   = 13 * time.Millisecond
 	replyCost  = 3 * time.Millisecond
+	rawCost    = 4 * time.Millisecond // a tool's raw frame: more words
 	coreSlice  = time.Millisecond
 )
 
@@ -125,7 +128,8 @@ func (r slowReadout) Read(ctx context.Context, req hal.ReadRequest, dst []*sampl
 // cfg, in virtual time on one core with the costs of the scope's own, and
 // counts the pictures its display puts up at 50 us/div with no page open and
 // with one: the page takes a tenth of them at most, and sees 15 frames a second
-// or more.
+// or more; nor does it take more while a tool on it collects raw frames, 15 a
+// second or more too.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-163
 func PageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options) {
 	t.Helper()
@@ -152,6 +156,8 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options) {
 	o.Serve = func(h http.Handler) { web = h }
 	o.Display.Open = func() (scopeapp.Screen, error) { return scr, nil } // the scope's own engine stays: its pace and quiet lock
 	o.Display.Busy = core.busy
+	var rawUsed atomic.Int64 // ns of core the raw replies took
+	o.WebOptions = append(slices.Clip(o.WebOptions), webserver.WithReplyClock(func() time.Duration { return time.Duration(rawUsed.Load()) }))
 	o.Started = func(env *scopeapp.Env) { started <- env }
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -181,43 +187,65 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options) {
 
 	// the shares settle, then a measurement
 	const settle, span = 5 * time.Second, 5 * time.Second
-	var frames atomic.Int64
-	measure := func() (lcd, page float64) {
+	var frames, raws atomic.Int64
+	measure := func() (lcd, page, raw float64) {
 		time.Sleep(settle)
-		p0, f0 := scr.pictures.Load(), frames.Load()
+		p0, f0, r0 := scr.pictures.Load(), frames.Load(), raws.Load()
 		time.Sleep(span)
-		return float64(scr.pictures.Load()-p0) / span.Seconds(), float64(frames.Load()-f0) / span.Seconds()
+		return float64(scr.pictures.Load()-p0) / span.Seconds(), float64(frames.Load()-f0) / span.Seconds(), float64(raws.Load()-r0) / span.Seconds()
 	}
-	alone, _ := measure()
+	alone, _, _ := measure()
 	pageCtx, closePage := context.WithCancel(t.Context())
-	closed := make(chan error, 1)
-	go func() { closed <- watch(pageCtx, web, core, &frames) }()
-	beside, page := measure()
+	closed := make(chan error, 2)
+	go func() {
+		closed <- watch(pageCtx, web, "full=1", &frames, 0, func() { core.work(replyCost) })
+	}()
+	beside, page, _ := measure()
+	go func() { // as super-resolution asks (srLoop)
+		closed <- watch(pageCtx, web, "raw=1&lease=raw", &raws, 10*time.Millisecond, func() {
+			core.work(rawCost)
+			rawUsed.Add(int64(rawCost))
+		})
+	}()
+	tooled, picture, raw := measure()
 	closePage()
-	if err := <-closed; err != nil {
+	if err := errors.Join(<-closed, <-closed); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("display %.1f pictures/s without a page, %.1f with one; the page %.1f frames/s", alone, beside, page)
+	t.Logf("display %.1f pictures/s without a page; %.1f with one, the page %.1f frames/s; %.1f while it collects %.1f raw frames/s, the page %.1f",
+		alone, beside, page, tooled, raw, picture)
 	if alone < 35 {
 		t.Errorf("the display alone makes %.1f pictures/s: this is no longer the scope's load", alone)
 	}
-	if beside < 0.9*alone {
-		t.Errorf("a page takes the display from %.1f to %.1f pictures/s", alone, beside)
+	if least := min(beside, tooled); least < 0.9*alone {
+		t.Errorf("a page takes the display from %.1f to %.1f pictures/s", alone, least)
 	}
-	if page < 15 {
-		t.Errorf("the page sees %.1f frames/s, want 15 or more", page)
+	if page < 15 || raw < 15 || picture < 4 {
+		t.Errorf("the page sees %.1f frames/s, want 15 or more; %.1f while it collects %.1f raw, want 4 and 15", page, picture, raw)
 	}
 }
 
-// watch asks for frames as the page does, the next once one is in, until ctx
-// ends, and counts them.
+// costly is a reply whose sending costs the core.
+type costly struct {
+	*httptest.ResponseRecorder
+	send func()
+}
+
+// Write sends b.
 // TRLC-LINKS: REQ-DSO-163
-func watch(ctx context.Context, web http.Handler, core *oneCore, frames *atomic.Int64) error {
+func (c costly) Write(b []byte) (int, error) {
+	c.send()
+	return c.ResponseRecorder.Write(b)
+}
+
+// watch asks for the frames of query as the page does, the next a rest after
+// one is in, until ctx ends, and counts them; each costs the core a send.
+// TRLC-LINKS: REQ-DSO-163
+func watch(ctx context.Context, web http.Handler, query string, frames *atomic.Int64, rest time.Duration, send func()) error {
 	since := "0"
 	for ctx.Err() == nil {
 		rec := httptest.NewRecorder()
-		web.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/frame.bin?full=1&waitms=1000&since="+since, nil))
-		core.work(replyCost)
+		web.ServeHTTP(costly{rec, send}, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/frame.bin?"+query+"&waitms=1000&since="+since, nil))
 		seq, err := frameSeq(rec.Body.String())
 		if err != nil {
 			return err
@@ -226,6 +254,7 @@ func watch(ctx context.Context, web http.Handler, core *oneCore, frames *atomic.
 			frames.Add(1)
 		}
 		since = seq
+		time.Sleep(rest)
 	}
 	return nil
 }

@@ -615,7 +615,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 				gov.step(env.Controls.Snapshot(), rate, busy(), mode == panel.ScreenOn && !wasBusy)
 				e.SetDisplayPace(gov.pace)
 				if ws := d.web.Load(); ws != nil {
-					ws.SetFramePace(gov.page)
+					ws.SetFramePace(gov.page, gov.busy)
 				}
 			}
 			if mode == panel.ScreenOn && now.Before(renderDue) {
@@ -897,6 +897,7 @@ const (
 type displayGov struct {
 	pace, page time.Duration
 	lcd        float64 // pictures a second, smoothed
+	busy       bool    // the display needs all of the core
 }
 
 // newDisplayGov is the governor with the engine unpaced.
@@ -915,7 +916,8 @@ func newDisplayGov() *displayGov { return &displayGov{page: webserver.FramePace}
 // until the display takes the last one's frame (never under 20 frames a
 // second), until it keeps up. A page gets webserver.FramePace at most, and on
 // a busy core one frame for every pagePictures pictures: when the display gets
-// slower, so does the page.
+// slower, so does the page. A tool that collects raw frames has its own share
+// (SetFramePace).
 // TRLC-LINKS: REQ-DSO-168
 func (g *displayGov) step(st instrument.Stats, lcd, busy float64, drawing bool) {
 	g.lcd = (g.lcd + lcd) / 2
@@ -924,7 +926,7 @@ func (g *displayGov) step(st instrument.Stats, lcd, busy float64, drawing bool) 
 		return
 	}
 	if !drawing {
-		g.pace, g.page = 0, webserver.FramePace
+		g.pace, g.page, g.busy = 0, webserver.FramePace, false
 		return
 	}
 	switch {
@@ -935,12 +937,12 @@ func (g *displayGov) step(st instrument.Stats, lcd, busy float64, drawing bool) 
 	}
 	switch {
 	case busy >= coreBusy:
-		g.page = slowestPage
+		g.page, g.busy = slowestPage, true
 		if g.lcd > 0 {
 			g.page = min(max(time.Duration(pagePictures/g.lcd*float64(time.Second)), webserver.FramePace), slowestPage)
 		}
 	case busy < coreWaiting:
-		g.page = webserver.FramePace
+		g.page, g.busy = webserver.FramePace, false
 	}
 }
 
