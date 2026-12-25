@@ -35,6 +35,10 @@ func (c *Controller) patientFor(d time.Duration) *patience {
 	return &patience{c: c, end: now.Add(d), first: seq, newest: seq, at: now}
 }
 
+// dry reports that the look ended for want of any capture.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-137
+func (p *patience) dry() bool { return time.Since(p.at) >= captureGap }
+
 // out reports that the look has waited long enough.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-137
 func (p *patience) out() bool {

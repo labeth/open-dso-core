@@ -74,6 +74,7 @@ func (c *Controller) autoset() {
 	stop := make(chan struct{})
 	c.autosetBusy, c.autosetStop, c.autosetMsg = true, stop, "AUTOSET..."
 	c.autosetRun++
+	c.autoDry = false
 	c.autosetFrom = from
 	c.searchAnew()
 	ws, view := c.autoTargetLocked()
@@ -859,14 +860,16 @@ func (c *Controller) autoSweepFind(stop chan struct{}) (autoSweep, bool) {
 }
 
 // firstCapture waits for a scope that has captured nothing yet, no longer than
-// freshWait: a sweep without a capture went on to 200 mV/div, where a 3.3 V line
-// is cut off. It returns false when cancelled.
+// captureGap: it runs, and a busy processor's first capture can take seconds. A
+// sweep without one judged nothing at every step, found no signal, or went on to
+// 200 mV/div, where a 3.3 V line is cut off: AUTO ends then. It returns false
+// when cancelled or ended.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) firstCapture(stop chan struct{}) bool {
 	if c.frameFn == nil {
 		return true
 	}
-	for end := time.Now().Add(freshWait); time.Now().Before(end); {
+	for end := time.Now().Add(captureGap); time.Now().Before(end); {
 		there := false
 		c.frameFn(func(f *sample.Frame) { there = f != nil })
 		if there {
@@ -878,7 +881,7 @@ func (c *Controller) firstCapture(stop chan struct{}) bool {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	return true
+	return c.endDry()
 }
 
 // autoSweepLook is one step of the sweep: the timebase td set and its
@@ -1451,7 +1454,8 @@ func (c *Controller) waitFrames(stop chan struct{}, n int) bool {
 }
 
 // waitFrame sleeps ~one publish interval so a frame at the new scale exists,
-// returning false if autoset was cancelled during the wait.
+// returning false if autoset was cancelled during the wait, or no capture came
+// for captureGap: then it ends, and says so.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) waitFrame(stop chan struct{}) bool {
 	// Autoset measures chronological samples. Renew its own lease (evenly
@@ -1475,7 +1479,8 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 	// it was made with the settings of now will do; a frame of other settings
 	// is never one (a 2.5 kHz pulse captured every 1.5 s was fitted 2 V/div
 	// from the V/div before).
-	for waits := c.patientFor(freshWait); seq0 != 0; {
+	waits := c.patientFor(freshWait)
+	for seq0 != 0 {
 		seq, other := c.frameNow()
 		if !other && seq >= seq0+2 || waits.out() || !other && seq > seq0 && !time.Now().Before(waits.end) {
 			break
@@ -1489,7 +1494,25 @@ func (c *Controller) waitFrame(stop chan struct{}) bool {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	return true
+	// None came since the change: the last one shows other settings, and AUTO
+	// fitted the signal by it.
+	if seq0 == 0 || !waits.dry() {
+		return true
+	}
+	if _, other := c.frameNow(); !other {
+		return true
+	}
+	return c.endDry()
+}
+
+// endDry ends an AUTO that no captures come to: false, as for one cancelled.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
+func (c *Controller) endDry() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.autoDry = true
+	c.toastLocked("AUTO: no captures come - the settings are as before", autoNoticeFor)
+	return false
 }
 
 // fitWait is what the sweep waited at one of its timebases: n waits, for d.

@@ -6,7 +6,10 @@ import (
 	"math"
 	"math/rand/v2"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -86,5 +89,111 @@ func TestNoiseOnASlopeIsNoFrequency(t *testing.T) {
 		return 70 + float64(i/50%2)*88
 	}); math.Abs(f-500e3) > 5e3 {
 		t.Errorf("a 500 kHz square under a rare spike reads %g Hz", f)
+	}
+}
+
+// slowCaptures is a scope of a square of 100 kHz whose first capture comes after
+// first and each next one after every, as on a busy processor.
+// TRLC-LINKS: REQ-DSO-137
+func slowCaptures(t *testing.T, first, every time.Duration, tdiv float64) *Controller {
+	t.Helper()
+	c, e, _ := newC(t)
+	e.stats.TdivS = tdiv
+	e.stats.Running = true
+	start := time.Now()
+	c.SetFrameSource(func(fn func(*sample.Frame)) {
+		since := time.Since(start) - first
+		if since < 0 {
+			fn(nil)
+			return
+		}
+		const n = 1000
+		dt := 10 * e.stats.TdivS / n
+		sig := make([]uint8, n)
+		for i := range sig {
+			sig[i] = uint8(68 + 120*(int(float64(i)*dt*200e3)%2))
+		}
+		fn(&sample.Frame{Seq: 1 + uint64(since/every), SampleS: dt, Traces: []sample.Trace{{Codes8: sig, Valid: n}, {Ch: 1, Codes8: sig, Valid: n}}})
+	})
+	return c
+}
+
+// Auto decides from the captures it wants however long they take to come, two
+// of a timebase whose captures are long themselves, and gives up when none come.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
+func TestAutoCountsCapturesNotTime(t *testing.T) {
+	for _, x := range []struct {
+		name  string
+		every time.Duration
+		tdiv  float64
+		want  int
+	}{
+		{"fast", 20 * time.Millisecond, 10e-6, timeLooks},
+		{"a busy processor", 2 * time.Second, 10e-6, timeLooks},
+		{"a slow timebase", 5 * time.Second, .5, 2},
+		{"no more captures", time.Hour, 10e-6, 1},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := slowCaptures(t, 0, x.every, x.tdiv)
+				var swing [maxChans]*measure.Result
+				ls, ok := c.looks(make(chan struct{}), timeLooks, 0, 0, &swing)
+				if !ok || len(ls) != x.want {
+					t.Errorf("%d captures, want %d", len(ls), x.want)
+				}
+			})
+		})
+	}
+}
+
+// Auto pressed on a scope that has captured nothing yet waits for the first
+// capture: it judged nothing and found no signal.
+// TRLC-LINKS: REQ-DSO-137
+func TestAutoWaitsForTheFirstCapture(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := slowCaptures(t, 8*time.Second, 300*time.Millisecond, 1e-3)
+		if !c.firstCapture(make(chan struct{})) || c.frameSeq() == 0 {
+			t.Error("the sweep began without a capture")
+		}
+	})
+}
+
+// AUTO on a scope that captures nothing, or no more, puts the settings back and
+// says so: it fitted the signal by the last capture, made with the settings
+// before, or found none.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
+func TestAutoEndsWhenNoCapturesCome(t *testing.T) {
+	sig := make([]uint8, 1000)
+	for i := range sig {
+		sig[i] = uint8(68 + 120*(i/50%2))
+	}
+	for name, f := range map[string]*sample.Frame{
+		"never one": nil,
+		"no more":   {Seq: 1, CaptureGen: 6, SampleS: 1e-5, Traces: []sample.Trace{{Codes8: sig, Valid: len(sig)}, {Ch: 1, Codes8: sig, Valid: len(sig)}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c, e, _ := newC(t)
+				e.stats.TdivS, e.stats.Running, e.stats.CaptureGen = 1e-3, true, 7
+				c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+				before := c.eng.Snapshot().TdivS
+				start := time.Now()
+				c.autoset()
+				for c.AutosetBusy() {
+					time.Sleep(50 * time.Millisecond)
+				}
+				if took := time.Since(start); took > 2*captureGap {
+					t.Errorf("AUTO took %v to end", took)
+				}
+				if got := c.eng.Snapshot().TdivS; got != before {
+					t.Errorf("the timebase is %g, want %g as before", got, before)
+				}
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				if !c.autoDry {
+					t.Error("AUTO does not say that no captures come")
+				}
+			})
+		})
 	}
 }

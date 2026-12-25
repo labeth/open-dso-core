@@ -319,6 +319,7 @@ type Controller struct {
 	// each sweep is numbered; when one ends, the rows it changed are kept for
 	// the remote that started it (Status.AutosetDone, AutosetChanged)
 	autosetRun     uint64
+	autoDry        bool // the last AUTO ended because no captures came
 	autosetFrom    changeMark
 	autosetDone    uint64
 	autosetChanged []string
