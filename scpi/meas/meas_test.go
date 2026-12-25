@@ -56,6 +56,21 @@ func TestReadings(t *testing.T) {
 	if c := r.WithClip(true, false); du.Legacy(r) == NoReading || du.Legacy(c) != NoReading || wd.Legacy(c) != NoReading || fr.Legacy(c) == NoReading {
 		t.Fatal(du.Legacy(c), wd.Legacy(c), fr.Legacy(c))
 	}
+	// Clipped, only what the cut leaves whole is answered.
+	r = &measure.Result{HasTiming: true, Freq: 1e6, Period: 1e-6, Vpp: 2, RiseS: 1e-9, FallS: 1e-9}
+	for i := range Params {
+		p := &Params[i]
+		_, whole := p.Reading(r)
+		_, cut := p.Reading(r.WithClip(true, true))
+		if low := p.Name == "PER" || p.Name == "FREQ"; !whole || cut != low {
+			t.Errorf("%s: read %v, clipped at both ends %v", p.Name, whole, cut)
+		}
+	}
+	mn, _ := Lookup("MIN")
+	me, _ := Lookup("MEAN")
+	if c := r.WithClip(false, true); mn.Legacy(c) == NoReading || me.Legacy(c) != NoReading {
+		t.Errorf("clipped at the top: min %s, mean %s", mn.Legacy(c), me.Legacy(c))
+	}
 	if len(Params) != 18 {
 		t.Fatal(len(Params))
 	}

@@ -45,9 +45,10 @@ var Params = []Param{
 	{"NDUTY", "%", true, false, func(r *measure.Result) float64 { return 100 - r.Duty }},
 }
 
-// boundID names the parameters as measure.Result.BoundOf does, those a clipped
-// record may not tell.
+// boundID names the parameters as measure.Result.BoundOf does, those a record may
+// tell only a bound of (the period and the frequency it tells or has not).
 var boundID = map[string]string{
+	"PKPK": "pkpk", "MAX": "max", "MIN": "min", "AMPL": "ampl", "TOP": "top", "BASE": "base",
 	"MEAN": "mean", "RMS": "rms", "OVSP": "ovsh", "RPRE": "prsh", "PWID": "pwid", "NWID": "nwid",
 	"RISE": "rise", "FALL": "fall", "DUTY": "duty", "NDUTY": "duty",
 }
@@ -68,7 +69,10 @@ func Lookup(name string) (*Param, bool) {
 }
 
 // Reading is the parameter's value in r, false when the record cannot
-// support it (no measurement, no resolved period, no edge, clipped, not finite).
+// support it (no measurement, no resolved period, no edge, not finite) or, clipped,
+// tells only that it is more or less than a figure: the screen marks such a figure
+// ">" or "<", which a reply cannot. An edge too fast for its samples is answered
+// with the time they give it.
 // TRLC-LINKS: REQ-DSO-024
 func (p *Param) Reading(r *measure.Result) (float64, bool) {
 	show := r != nil
@@ -90,8 +94,8 @@ func (p *Param) Reading(r *measure.Result) (float64, bool) {
 	if !show {
 		return 0, false
 	}
-	if b, _ := r.BoundOf(boundID[p.Name]); b == measure.NoValue {
-		return 0, false // a clipped record does not tell it
+	if b, _ := r.BoundOf(boundID[p.Name]); b == measure.NoValue || b != measure.Exact && (r.ClipLow || r.ClipHigh) {
+		return 0, false
 	}
 	v := p.Get(r)
 	if math.IsNaN(v) || math.IsInf(v, 0) {
