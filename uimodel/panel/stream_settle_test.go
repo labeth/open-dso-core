@@ -312,7 +312,9 @@ func TestStreamReadsItsLevelsAgainAfterItsLineMoved(t *testing.T) {
 		now, k := s.threshold()
 		t.Fatalf("%d starts (were %d), threshold %.0f, was %.0f", k, n, now, thr)
 	}
-	if v, _ := c.StreamStatus(); !strings.Contains(v.Note, "levels read again") {
+	said := func() bool { v, _ := c.StreamStatus(); return strings.Contains(v.Note, "levels read again") }
+	if !tick(said) { // the panel's note follows the instrument's start
+		v, _ := c.StreamStatus()
 		t.Errorf("the pane says %q", v.Note)
 	}
 	for range 50 {
