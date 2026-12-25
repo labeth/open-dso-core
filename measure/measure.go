@@ -701,6 +701,12 @@ func computeMin[T ~uint8 | ~uint16](sig []T, voltsPerCode, offV, sampleS, scale,
 	// lowCode < midCode <= highCode, so a rise starts below midCode and a
 	// fall at or above it.
 	riseIdx, fallIdx = schmittCrossings(sig, lowCode, midCode, highCode, mid50, riseIdx, fallIdx)
+	for k, at := range riseIdx {
+		riseIdx[k] = fitCrossing(sig, at, lowCode, highCode, mid50)
+	}
+	for k, at := range fallIdx {
+		fallIdx[k] = fitCrossing(sig, at, lowCode, highCode, mid50)
+	}
 
 	// Positive width: a rising 50% crossing to the next falling one; negative:
 	// the reverse. Of the period's own cycles, so that the two make the period
@@ -859,6 +865,46 @@ walk:
 	}
 
 	return rise, fall
+}
+
+// fitMin is the samples an edge has in the Schmitt band for a line to be fitted
+// to them; a faster edge is timed between the two samples about the crossing.
+const fitMin = 16
+
+// fitCrossing is where the edge that crosses mid at about at does so by the
+// straight line through its samples in the Schmitt band (lowCode, highCode).
+// Two samples alone put a sine's crossing off by the noise of one sample over
+// the little the sine moves in it: 0.05 % of a frequency over four periods. An
+// edge of under fitMin samples keeps at.
+// TRLC-LINKS: REQ-DSO-017
+func fitCrossing[T ~uint8 | ~uint16](sig []T, at float64, lowCode, highCode int, mid float64) float64 {
+	in := func(i int) bool { return i >= 0 && i < len(sig) && int(sig[i]) > lowCode && int(sig[i]) < highCode }
+	a, b := int(at), int(at)+1 // the band's samples are [a+1, b)
+	for in(a) {
+		a--
+	}
+	for in(b) {
+		b++
+	}
+	n := b - a - 1
+	if n < fitMin || a < 0 || b >= len(sig) {
+		return at
+	}
+	var sum, dot int64 // of the samples, and of them by twice their distance from the middle
+	for i, v := range sig[a+1 : b] {
+		sum += int64(v)
+		dot += int64(v) * int64(2*i-(n-1))
+	}
+	m := float64(n)
+	slope := float64(dot) * 6 / (m * (m*m - 1)) // codes a sample
+	if slope == 0 {
+		return at
+	}
+	fit := float64(a+b)/2 + (mid-float64(sum)/m)/slope
+	if fit <= float64(a) || fit >= float64(b) {
+		return at
+	}
+	return fit
 }
 
 // moments16 is compute's pass over a Q8.8 record: the extremes, the sum and
