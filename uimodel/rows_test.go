@@ -13,7 +13,8 @@ import (
 var rowIDText = regexp.MustCompile("[\"'`]((?:trig|ch[1-4]|time|acq|view|curs|cmp|bus|sys|meas|snd|file)\\.[a-z0-9_]+)[\"'`]")
 
 // Every row id the shared page and the phone remote write in their code is
-// in PageRows, and PageRows lists nothing they do not use.
+// in PageRows, and PageRows lists nothing they do not use. C3 and C4, which a
+// two-channel scope has no rows for, have those of C1.
 // TRLC-LINKS: REQ-DSO-219, REQ-DSO-220
 func TestPageRowsAreThePagesRows(t *testing.T) {
 	files, err := filepath.Glob("../webclient/*.js")
@@ -30,7 +31,11 @@ func TestPageRowsAreThePagesRows(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, m := range rowIDText.FindAllStringSubmatch(string(b), -1) {
-			used[m[1]] = true
+			id := m[1]
+			if strings.HasPrefix(id, "ch3.") || strings.HasPrefix(id, "ch4.") { // a four-channel scope's: as C1's, and not every scope's
+				id = "ch1." + id[len("ch3."):]
+			}
+			used[id] = true
 		}
 	}
 	for _, chn := range []string{"ch1", "ch2"} { // app_controls.js builds these from the channel number
