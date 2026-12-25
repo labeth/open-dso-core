@@ -228,71 +228,150 @@ func ResolvesClock(hz float64, f *sample.Frame) bool {
 // measures it.
 const minClockSamples = 4
 
+// unitWidths is how n match bytes in a row stand for the units of a protocol
+// whose decoded unit is wider than a byte, in bytes each: a MIL-1553 word, an
+// MDIO header or data word, a Wiegand field and an IR address or command take
+// two, an ARINC 429 data field and an S/PDIF sample three (an ARINC field of
+// two is one short of its top bits), a cJTAG scan four, an SWD data word four
+// behind its request and acknowledge. wide is false for a protocol of single
+// bytes; ws is nil where the bytes make no whole units.
+// TRLC-LINKS: REQ-DSO-013
+func unitWidths(proto, n int) (ws []int, wide bool) {
+	w := 0
+	switch proto {
+	case SerMIL1553, SerMDIO, SerWiegand, SerIRMP:
+		w = 2
+	case SerSPDIF:
+		w = 3
+	case SerARINC:
+		if w = 3; n == 2 {
+			w = 2
+		}
+	case SerCJTAG:
+		w = 4
+	case SerSWD:
+		switch n {
+		case 1:
+			return []int{1}, true
+		case 2:
+			return []int{1, 1}, true
+		case 4:
+			return []int{4}, true
+		case 5:
+			return []int{1, 4}, true
+		case 6:
+			return []int{1, 1, 4}, true
+		}
+		return nil, true
+	default:
+		return nil, false
+	}
+	if n%w != 0 {
+		return nil, true
+	}
+	for range n / w {
+		ws = append(ws, w)
+	}
+	return ws, true
+}
+
 // JoinUnits is p's match bytes as the matcher's units where the scope's
-// match editor holds a unit as several bytes.
+// match editor holds a unit as several bytes: a word typed as its bytes, most
+// significant first, as the BUS table shows them. A pattern's masks join as
+// its values do ("79 ??" is the MDIO words 7900 to 79FF), and errors for each
+// byte of a word are one error. Bytes that make no whole units, and units
+// typed as such, stay as they are.
 // TRLC-LINKS: REQ-DSO-013
 func JoinUnits(p SerialParams) SerialParams {
-	// A MIL-1553 word typed as two bytes, an ARINC 429 data field as up to
-	// three (the scope's match editor holds bytes, as its BUS table shows them);
-	// a sequence of words as their bytes in turn (two each, three each).
-	switch {
-	case p.Proto == SerMIL1553 && len(p.Bytes) == 2:
-		p.Bytes = joinBytes(p.Bytes, 0xffff)
-	case p.Proto == SerMIL1553 && len(p.Bytes) > 2 && len(p.Bytes)%2 == 0:
-		p.Bytes = joinGroups(p.Bytes, 2, 0xffff)
-	case p.Proto == SerARINC && len(p.Bytes) >= 2 && len(p.Bytes) <= 3:
-		p.Bytes = joinBytes(p.Bytes, 0x7ffff)
-	case p.Proto == SerARINC && len(p.Bytes) > 3 && len(p.Bytes)%3 == 0:
-		p.Bytes = joinGroups(p.Bytes, 3, 0x7ffff)
-	case (p.Proto == SerMDIO || p.Proto == SerWiegand || p.Proto == SerIRMP) && len(p.Bytes) >= 2 && len(p.Bytes)%2 == 0:
-		p.Bytes = joinGroups(p.Bytes, 2, 0xffff) // MDIO's header and data, Wiegand's fields, IR addresses and commands: 16 bits each
-	case p.Proto == SerSPDIF && len(p.Bytes) >= 3 && len(p.Bytes)%3 == 0:
-		p.Bytes = joinGroups(p.Bytes, 3, 0xffffff) // an S/PDIF sample: 24 bits
-	case p.Proto == SerMIL1553 && len(p.Pattern) >= 2:
-		p.Pattern = groupPattern(p.Pattern, 2, 0xffff)
-	case p.Proto == SerARINC && len(p.Pattern) >= 3:
-		p.Pattern = groupPattern(p.Pattern, 3, 0x7ffff)
+	if _, wide := unitWidths(p.Proto, 0); !wide {
+		return p
+	}
+	if len(p.Pattern) != 0 {
+		if pat, ok := joinPattern(p, p.Pattern); ok {
+			p.Pattern = pat
+		}
+		return p
+	}
+	if pat, ok := joinPattern(p, PatternOf(SerialParams{Bytes: p.Bytes})); ok {
+		bytes := make([]int, len(pat))
+		for i, e := range pat {
+			bytes[i] = e.Value
+		}
+		p.Bytes = bytes
 	}
 	return p
 }
 
-// ArincOneWord refuses an ARINC 429 match of more than one word: the
-// matcher is not armed for it.
-const ArincOneWord = "an ARINC 429 match is one word (00 AB CD: its data field)"
-
-// groupPattern is a byte pattern as units of n bytes each (the words of
-// MIL-1553 and ARINC 429 the matcher takes): a unit of n data bytes one
-// data element, values and masks big-endian within limit; n errors one error
-// (the BUS table writes a bad word as ERR for each of its bytes). The
-// pattern unchanged when a unit mixes them or does not fit.
+// WholeUnits reports whether match bytes as the scope's editor and pickers
+// hold them make whole units of p's protocol: half an MDIO word matches none.
 // TRLC-LINKS: REQ-DSO-013
-func groupPattern(pat []PatternElem, n, limit int) []PatternElem {
-	if len(pat)%n != 0 {
-		return pat
+func WholeUnits(p SerialParams) bool {
+	if _, wide := unitWidths(p.Proto, 0); !wide {
+		return true
 	}
-	var out []PatternElem
-	for i := 0; i < len(pat); i += n {
-		g := pat[i : i+n]
-		switch {
-		case allKind(g, PatternError):
-			out = append(out, PatternElem{Kind: PatternError})
-		case allKind(g, PatternData):
-			v, m := 0, 0
-			for _, e := range g {
-				if e.Value < 0 || e.Value > 0xff || e.Mask < 0 || e.Mask > 0xff {
-					return pat
-				}
-				v, m = v<<8|e.Value, m<<8|e.Mask
+	_, ok := joinPattern(p, PatternOf(SerialParams{Bytes: p.Bytes, Pattern: p.Pattern}))
+	return ok
+}
+
+// joinPattern is a byte pattern as units of p's protocol: each run of data
+// (or error) bytes between the starts of frames in the widths of its units.
+// ok is false when a run makes no whole units, mixes data and errors in one,
+// or holds a value that is no byte or more than a unit does.
+// TRLC-LINKS: REQ-DSO-013
+func joinPattern(p SerialParams, pat []PatternElem) (out []PatternElem, ok bool) {
+	limit := UnitMask(p)
+	for i := 0; i < len(pat); {
+		if pat[i].Kind == PatternStart || pat[i].Kind == PatternData && pat[i].Mask == MILCommand {
+			out = append(out, pat[i])
+			i++
+			continue
+		}
+		n := 0
+		for i+n < len(pat) && pat[i+n].Kind != PatternStart && pat[i+n].Mask != MILCommand {
+			n++
+		}
+		ws, _ := unitWidths(p.Proto, n)
+		if ws == nil {
+			return nil, false
+		}
+		for _, w := range ws {
+			e, ok := joinUnit(pat[i:i+w], limit)
+			if !ok {
+				return nil, false
 			}
-			if v&^limit != 0 {
-				return pat
-			}
-			out = append(out, PatternElem{Kind: PatternData, Value: v, Mask: m & limit})
-		default:
-			return pat
+			out = append(out, e)
+			i += w
 		}
 	}
-	return out
+	return out, true
+}
+
+// joinUnit is bytes g as one unit within limit, values and masks big-endian;
+// an error for each of them is one error (the BUS table writes a bad word so).
+// A full 32-bit word keeps the low 31 bits a decoded unit compares.
+// TRLC-LINKS: REQ-DSO-013
+func joinUnit(g []PatternElem, limit int) (PatternElem, bool) {
+	if allKind(g, PatternError) {
+		return PatternElem{Kind: PatternError}, true
+	}
+	if !allKind(g, PatternData) {
+		return PatternElem{}, false
+	}
+	var v, m uint32
+	for _, e := range g {
+		if e.Value < 0 || e.Value > 0xff || e.Mask < 0 || e.Mask > 0xff {
+			return PatternElem{}, false
+		}
+		v, m = v<<8|uint32(e.Value), m<<8|uint32(e.Mask)
+	}
+	top := uint32(limit) //nolint:gosec // a unit's mask, 31 bits at most
+	if len(g) == 4 {
+		v &= top
+	}
+	if v&^top != 0 {
+		return PatternElem{}, false
+	}
+	return PatternElem{Kind: PatternData, Value: int(v), Mask: int(m & top)}, true
 }
 
 // allKind reports whether every element of g is of kind k.
@@ -306,37 +385,9 @@ func allKind(g []PatternElem, k int) bool {
 	return true
 }
 
-// joinGroups is bytes as big-endian values of n bytes each (joinBytes of
-// each group); bytes unchanged when a group does not join.
-// TRLC-LINKS: REQ-DSO-013
-func joinGroups(bytes []int, n, limit int) []int {
-	var out []int
-	for i := 0; i+n <= len(bytes); i += n {
-		v := joinBytes(bytes[i:i+n], limit)
-		if len(v) != 1 {
-			return bytes
-		}
-		out = append(out, v[0])
-	}
-	return out
-}
-
-// joinBytes is bytes as one big-endian value when every one is a byte and the
-// value fits limit; bytes unchanged otherwise.
-// TRLC-LINKS: REQ-DSO-013
-func joinBytes(bytes []int, limit int) []int {
-	v := 0
-	for _, b := range bytes {
-		if b < 0 || b > 0xff {
-			return bytes
-		}
-		v = v<<8 | b
-	}
-	if v > limit {
-		return bytes
-	}
-	return []int{v}
-}
+// ArincOneWord refuses an ARINC 429 match of more than one word: the
+// matcher is not armed for it.
+const ArincOneWord = "an ARINC 429 match is one word (00 AB CD: its data field)"
 
 // FrameStartLeadUnits is the record a frame-start match keeps before the
 // FPGA's trigger until one has been placed (and how far it moved is known):

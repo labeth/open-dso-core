@@ -123,6 +123,25 @@ func i2cSelected(sp []decode.Span, i int, p SerialParams) bool {
 	return (p.Addr < 0 || sp[i].Val == p.Addr) && (p.RW == 2 || i+1 < len(sp) && sp[i+1].Kind == "rw" && sp[i+1].Text == rw)
 }
 
+// milDataSync is the text of the sync before a MIL-1553 data word.
+const milDataSync = "dsync"
+
+// startWithin takes a start that breaks no sequence: a start element matches
+// it, every other partial match waits on for its next unit.
+// TRLC-LINKS: REQ-DSO-013
+func startWithin(elems []PatternElem, state []int, at int) {
+	for k := len(elems) - 1; k >= 0; k-- {
+		if elems[k].Kind != PatternStart {
+			continue
+		}
+		if k == 0 {
+			state[k] = at
+		} else if state[k-1] >= 0 {
+			state[k] = state[k-1]
+		}
+	}
+}
+
 // MatchSequence is the software form of the sequence trigger over decoded
 // spans, in the decoder's units: data spans are units, error spans are
 // errors, and packet boundaries break contiguity. On framed protocols a data
@@ -169,6 +188,13 @@ func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
 		case SpanFrameError, SpanParityError:
 			kind, bad = PatternError, true
 		case SpanGap, spanStart, spanStop, SpanSOF, spanSync:
+			if p.Proto == SerMIL1553 && s.Text == milDataSync {
+				// the next data word of the message: a frame's start for a
+				// pattern that asks for one, no break for the words before it
+				command = 0
+				startWithin(elems, state, i)
+				continue
+			}
 			reset()
 			if qualify {
 				if ok, at := finish(); ok {

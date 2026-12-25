@@ -2342,7 +2342,7 @@ func (c *Controller) openPickWS() {
 	}
 	_ = s
 	c.mu.Lock()
-	c.ui.pick = pickFrom(toks, starts, sel, pickUnitOf(c.ana.res.Proto))
+	c.ui.pick = pickFrom(toks, starts, sel, c.ana.res.Proto)
 	c.ui.wpick, c.ui.adj2 = true, false
 	c.mu.Unlock()
 }
@@ -2379,7 +2379,7 @@ func (c *Controller) openPickSub() error {
 	}
 	c.mu.Lock()
 	c.ui.edit = false
-	c.ui.pick = pickFrom(toks, starts, max(first, 0), pickUnitOf(res.Proto))
+	c.ui.pick = pickFrom(toks, starts, max(first, 0), res.Proto)
 	c.ui.sub = subPick
 	c.mu.Unlock()
 	return nil

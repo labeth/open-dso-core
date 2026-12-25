@@ -225,7 +225,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	sh.Side = c.sideView(s, cur)
 	if u.sub == subPick {
 		sh.Sub = &wsview.Sub{
-			Title: fmt.Sprintf("PICK FROM SCREEN  (%d bytes decoded)", len(u.pick.toks)), Toks: u.pick.toks, Cur: u.pick.start, Count: u.pick.count() * max(u.pick.unit, 1),
+			Title: fmt.Sprintf("PICK FROM SCREEN  (%d bytes decoded)", len(u.pick.toks)), Toks: u.pick.toks, Cur: u.pick.start, Count: u.pick.endOf(u.pick.count()) - u.pick.start,
 			Lines: sheetPickLines(matchText(s)),
 		}
 	}
@@ -593,7 +593,7 @@ func pickLines() []wsview.Span {
 func pickerView(s *sv) *wsview.Picker {
 	p := s.ui.pick
 	return &wsview.Picker{
-		Caption: fmt.Sprintf("to trigger on  (%d decoded on screen)", len(p.toks)), Toks: p.toks, Cur: p.start, Count: p.count() * max(p.unit, 1),
+		Caption: fmt.Sprintf("to trigger on  (%d decoded on screen)", len(p.toks)), Toks: p.toks, Cur: p.start, Count: p.endOf(p.count()) - p.start,
 		Lines: pickLines(),
 		Now:   "Now: " + matchText(s) + choose(s.st.SerialMode != 0, "  (serial trigger on)", ""),
 	}

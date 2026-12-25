@@ -570,6 +570,7 @@ func hdMatchOf(proto string, id int, p *Packet) hdMatch {
 		m.bytes[m.n] = x
 		m.n++
 	}
+	m.n = wholeUnits(proto, m.n, len(p.Bytes)) // no condition the trigger cannot meet
 	return m
 }
 

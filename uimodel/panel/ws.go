@@ -78,10 +78,11 @@ const (
 // pickState is the byte picker: the bytes of the listed packets.
 type pickState struct {
 	toks  []wsview.PickTok
-	start int // the first byte F5 triggers on
-	n     int // units picked from it (0: 1)
-	first int // where it opened
-	unit  int // bytes a decoded unit takes (a MIL-1553 word 2, an ARINC 429 field 3; else 1)
+	start int    // the first byte F5 triggers on
+	n     int    // units picked from it (0: 1)
+	first int    // where it opened
+	unit  int    // bytes a decoded unit takes (a MIL-1553 word 2, an ARINC 429 field 3; else 1)
+	proto string // the bus's name (a decode.Result's)
 }
 
 // uiState is the workspace UI (guarded by Controller.mu).
