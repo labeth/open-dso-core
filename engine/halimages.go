@@ -114,7 +114,7 @@ func (c *HALCycle) loadDueImage(ctx context.Context) bool {
 		}
 	}
 	c.inst.SetImage(im.Current().Name)
-	c.stopped = stoppedRecord{content: c.stopped.content} // the load lost the stored record
+	c.forgetStopped() // the load lost the stored record
 	c.gen = 0
 	return true
 }
@@ -176,7 +176,7 @@ func (c *HALCycle) checkConverters(ctx context.Context) bool {
 	if !cc.CheckConverters(ctx) {
 		return false
 	}
-	c.stopped = stoppedRecord{content: c.stopped.content}
+	c.forgetStopped()
 	c.gen = 0
 	return true
 }

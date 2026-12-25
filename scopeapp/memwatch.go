@@ -16,8 +16,8 @@ import (
 // The memory watch. Go's soft limit bounds what the collector lets the heap
 // grow to; it knows nothing of what the kernel has left, and an allocation the
 // kernel refuses ends the process. So the free memory is read twice a second:
-// under memLow the garbage goes back to the kernel at once, and until it is
-// over memEnough again the web server refuses what can wait.
+// under memLow the garbage goes back to the kernel at once, and where that does
+// not help, the web server refuses what can wait until it is over memEnough.
 const (
 	memEvery  = 500 * time.Millisecond
 	memLow    = 8 << 20
@@ -49,15 +49,16 @@ func (m *memWatch) Short() bool { return m.low.Load() }
 // TRLC-LINKS: REQ-DSO-295
 func (m *memWatch) look(now time.Time) {
 	free, ok := m.free()
+	if ok && now.Sub(m.last) >= memRest && (free < memLow || m.low.Load() && free < memEnough) {
+		m.giveUp() // first: garbage is no reason to refuse anything
+		m.last = now
+		free, ok = m.free()
+	}
 	switch {
 	case !ok || free >= memEnough:
 		m.low.Store(false)
 	case free < memLow:
 		m.low.Store(true)
-	}
-	if m.low.Load() && now.Sub(m.last) >= memRest {
-		m.giveUp()
-		m.last = now
 	}
 }
 

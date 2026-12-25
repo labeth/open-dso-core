@@ -3,6 +3,7 @@
 package webserver
 
 import (
+	"context"
 	"net/http"
 	"runtime"
 	"runtime/debug"
@@ -252,12 +253,38 @@ func (s *Server) refuseShort(w http.ResponseWriter) {
 	http.Error(w, "the scope is short of memory: ask again in a moment", http.StatusServiceUnavailable)
 }
 
-// canWait is h, refused while the scope is short of memory: a picture or a
-// record of megabytes, made for the request.
+// The wait of a request that can wait: longer than two collections of the
+// scope's memory watch are apart, so that a request is refused only for memory
+// in use, never for garbage not collected yet.
+const (
+	shortWait = 4 * time.Second
+	shortLook = 100 * time.Millisecond
+)
+
+// enoughSoon waits, shortWait at most, until the scope is not short of memory;
+// false when it still is or the asker has gone.
+// TRLC-LINKS: REQ-DSO-161
+func (s *Server) enoughSoon(ctx context.Context) bool {
+	for end := time.Now().Add(shortWait); s.short(); {
+		if time.Now().After(end) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(shortLook):
+		}
+	}
+	return true
+}
+
+// canWait is h for a picture or a record of megabytes, made for the request:
+// while the scope is short of memory it waits (enoughSoon), and is refused
+// when that does not end.
 // TRLC-LINKS: REQ-DSO-161
 func (s *Server) canWait(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.short() {
+		if !s.enoughSoon(r.Context()) {
 			s.refuseShort(w)
 			return
 		}

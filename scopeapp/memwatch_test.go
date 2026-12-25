@@ -11,9 +11,9 @@ import (
 // and stays short until there is enough again.
 // TRLC-LINKS: REQ-DSO-295
 func TestTheMemoryWatchBacksOff(t *testing.T) {
-	var free uint64
+	var free, garbage uint64
 	known, given := true, 0
-	m := &memWatch{free: func() (uint64, bool) { return free, known }, giveUp: func() { given++ }}
+	m := &memWatch{free: func() (uint64, bool) { return free, known }, giveUp: func() { given++; free += garbage }}
 	at := time.Now()
 	for i, c := range []struct {
 		free  uint64
@@ -33,6 +33,11 @@ func TestTheMemoryWatchBacksOff(t *testing.T) {
 		if m.Short() != c.short || given != c.given {
 			t.Errorf("look %d at %d MB: short %v, %d collections; want %v, %d", i, c.free>>20, m.Short(), given, c.short, c.given)
 		}
+	}
+	// garbage alone is no shortage: it is collected before anyone is refused
+	at, free, garbage = at.Add(time.Hour), 7<<20, 20<<20
+	if m.look(at); m.Short() || given != 3 {
+		t.Errorf("short %v after %d collections with garbage to collect", m.Short(), given)
 	}
 	free, known = 0, false
 	m.look(at.Add(time.Hour))

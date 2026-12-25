@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"runtime"
 	"time"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -25,6 +26,9 @@ const (
 	// slotWait is how long a stop waits for a slot: a bus search's look at a
 	// record or a page's transfer ends within it on most records.
 	slotWait = 2 * time.Second
+	// slotCollect is the wait after which the garbage is collected once: a
+	// slot someone forgot to give back is free again then (sample.Slots).
+	slotCollect = 300 * time.Millisecond
 	// slotLook is the wait between two looks.
 	slotLook = 10 * time.Millisecond
 )
@@ -41,8 +45,9 @@ type recordMem struct {
 
 // open makes the slots budget b names.
 // TRLC-LINKS: REQ-DSO-295, REQ-DSO-1003
-func (m *recordMem) open(b hal.Budget) {
+func (m *recordMem) open(b hal.Budget, logf func(string, ...any)) {
 	m.slots = sample.NewSlots(b.RecordSlots, b.RecordSlot)
+	m.slots.OnLost(func(who string) { logf("engine: a long record's memory was not given back by %s", who) })
 	if b.RecordSlots > 0 {
 		m.store = m.take
 	}
@@ -87,7 +92,12 @@ func (c *HALCycle) awaitSlot(ctx context.Context) {
 	if w, err := sr.ScreenWindow(hal.ScreenRequest{Record: true}); err != nil || w.Span <= slotMin/2 {
 		return
 	}
-	for end := time.Now().Add(slotWait); !c.mem.slots.Free() && time.Now().Before(end) && ctx.Err() == nil; {
+	from, collected := time.Now(), false
+	for end := from.Add(slotWait); !c.mem.slots.Free() && time.Now().Before(end) && ctx.Err() == nil; {
+		if !collected && time.Since(from) >= slotCollect {
+			collected = true
+			go runtime.GC() // beside the wait, which keeps the heartbeat
+		}
 		select {
 		case <-c.mem.slots.Freed():
 		case <-time.After(slotLook):

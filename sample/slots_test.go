@@ -5,6 +5,7 @@ package sample
 import (
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -88,8 +89,10 @@ func TestCopyLeavesTheSlot(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
 func TestForgottenHoldsAreCounted(t *testing.T) {
 	s := NewSlots(1, 8)
+	var said atomic.Pointer[string]
+	s.OnLost(func(who string) { said.Store(&who) })
 	func() { _ = inSlot(t, s, 8, 3) }()
-	for end := time.Now().Add(20 * time.Second); s.Stats().Lost == 0; time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(20 * time.Second); said.Load() == nil; time.Sleep(time.Millisecond) {
 		if runtime.GC(); time.Now().After(end) {
 			t.Fatal("the forgotten slot never came back")
 		}
@@ -98,6 +101,12 @@ func TestForgottenHoldsAreCounted(t *testing.T) {
 	twin := *f // a copy of the value is no second hold
 	f.Store.Drop()
 	twin.Store.Drop()
+	if st := s.Stats(); !strings.HasPrefix(st.LostBy, "the capture, taken at sample.inSlot:") || !strings.Contains(st.LostBy, "TestForgottenHoldsAreCounted") {
+		t.Errorf("lost by %q", st.LostBy)
+	}
+	if n := said.Load(); n == nil || *n != s.Stats().LostBy {
+		t.Error("the log was not told")
+	}
 	if st := s.Stats(); st.Lost != 1 || st.Twice != 1 || st.InUse != 0 || !s.Free() {
 		t.Errorf("%+v", st)
 	}

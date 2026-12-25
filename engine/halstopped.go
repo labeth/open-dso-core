@@ -169,8 +169,7 @@ func (c *HALCycle) viewsMoved() bool {
 // is armed over them.
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) livePlan() {
-	c.letHeldGo()
-	c.stopped = stoppedRecord{content: c.stopped.content}
+	c.forgetStopped()
 	c.roll.shown = false
 }
 
@@ -272,6 +271,14 @@ func (c *HALCycle) hold(f *sample.Frame) {
 	}
 	f.Lasting = true // read into storage of its own, shown again as it is
 	r.held = f
+}
+
+// forgetStopped forgets the stopped record and gives its memory back. Nothing
+// else writes over c.stopped: the record's only hold would go with it.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-295
+func (c *HALCycle) forgetStopped() {
+	c.letHeldGo()
+	c.stopped = stoppedRecord{content: c.stopped.content}
 }
 
 // letHeldGo ends the cycle's hold on the stopped record's memory: the frame

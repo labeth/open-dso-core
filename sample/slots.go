@@ -3,6 +3,7 @@
 package sample
 
 import (
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -39,6 +40,7 @@ type Slots struct {
 	freed  chan struct{}
 	stats  SlotStats
 	poison bool
+	onLost func(string)
 }
 
 // SlotStats counts what the slots did.
@@ -49,6 +51,7 @@ type SlotStats struct {
 	Refuse uint64 `json:"refused"` // asked for with none free
 	Lost   uint64 `json:"lost"`    // holds forgotten: the collector gave the slot back
 	Twice  uint64 `json:"twice"`   // holds dropped twice
+	LostBy string `json:"lost_by"` // who forgot the last one lost, and where it was taken
 }
 
 // slab is a slot's memory: a code and a precision word a sample.
@@ -59,21 +62,63 @@ type slab struct {
 
 // lent is a slot in use; guarded by its Slots' lock.
 type lent struct {
-	of    *Slots
-	mem   *slab // nil once given back
-	holds [holderCount]int
+	of     *Slots
+	mem    *slab // nil once given back
+	claims []claim
+	last   uint32 // the newest claim's number
+}
+
+// claim is one hold not dropped yet: whose, and the calls that took it.
+type claim struct {
+	id  uint32
+	who Holder
+	at  [claimDepth]uintptr
+}
+
+// claimDepth is the calls a claim keeps: from the slot up to what the user or
+// the page did.
+const claimDepth = 14
+
+// claim adds a hold for who, taken by the caller's caller, and returns its
+// number. The Slots' lock is held.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func (t *lent) claim(who Holder) uint32 {
+	t.last++
+	c := claim{id: t.last, who: who}
+	runtime.Callers(3, c.at[:])
+	t.claims = append(t.claims, c)
+	return c.id
+}
+
+// String is the claim for the log: the holder, then the calls, newest first.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func (c claim) String() string {
+	n := slices.Index(c.at[:], 0)
+	if n < 0 {
+		n = len(c.at)
+	}
+	out := holderNames[c.who] + ", taken at"
+	for fs := runtime.CallersFrames(c.at[:n]); n > 0; {
+		f, more := fs.Next()
+		name := f.Function[strings.LastIndexByte(f.Function, '/')+1:]
+		out += fmt.Sprintf(" %s:%d", name, f.Line)
+		if !more {
+			break
+		}
+	}
+	return out
 }
 
 // lease is what every hold on a slot points at: once the collector finds none
-// left, one that still counts was forgotten (lent.lost).
+// left, one with a claim still open was forgotten (lent.lost).
 type lease struct{ *lent }
 
 // Hold is one holder's claim on a slot, kept in the frame whose words lie
 // there; the zero Hold is none. Copying the value makes no second claim:
 // Share does.
 type Hold struct {
-	l   *lease
-	who Holder
+	l  *lease
+	id uint32
 }
 
 // NewSlots is n slots of size samples each; none is made yet.
@@ -113,11 +158,11 @@ func (s *Slots) Take() (Hold, bool) {
 		return Hold{}, false
 	}
 	t := &lent{of: s, mem: m}
-	t.holds[HeldByCapture] = 1
+	id := t.claim(HeldByCapture)
 	s.out = append(s.out, t)
 	l := &lease{t}
 	runtime.AddCleanup(l, (*lent).lost, t)
-	return Hold{l: l, who: HeldByCapture}, true
+	return Hold{l: l, id: id}, true
 }
 
 // Free reports whether Take would give a slot now.
@@ -149,7 +194,7 @@ func (s *Slots) Holders() string {
 	defer s.mu.Unlock()
 	var names []string
 	for who := range holderCount {
-		if slices.ContainsFunc(s.out, func(t *lent) bool { return t.holds[who] > 0 }) {
+		if slices.ContainsFunc(s.out, func(t *lent) bool { return slices.ContainsFunc(t.claims, func(c claim) bool { return c.who == who }) }) {
 			names = append(names, holderNames[who])
 		}
 	}
@@ -180,14 +225,36 @@ func (t *lent) giveBack() {
 	}
 }
 
-// lost takes back a slot whose last hold was forgotten, and counts it.
+// OnLost has say told, off any lock, who forgot a slot the collector gave back
+// and where it was taken.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func (s *Slots) OnLost(say func(string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onLost = say
+}
+
+// lost takes back a slot whose last hold was forgotten, counts it and names
+// who forgot it.
 // TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
 func (t *lent) lost() {
-	t.of.mu.Lock()
-	defer t.of.mu.Unlock()
-	if t.mem != nil {
-		t.of.stats.Lost++
-		t.giveBack()
+	s := t.of
+	s.mu.Lock()
+	if t.mem == nil {
+		s.mu.Unlock()
+		return
+	}
+	var by []string
+	for _, c := range t.claims {
+		by = append(by, c.String())
+	}
+	s.stats.Lost++
+	s.stats.LostBy = strings.Join(by, "; ")
+	say, who := s.onLost, s.stats.LostBy
+	t.giveBack()
+	s.mu.Unlock()
+	if say != nil {
+		say(who)
 	}
 }
 
@@ -208,15 +275,14 @@ func (h Hold) Share(who Holder) Hold {
 		s.stats.Twice++
 		return Hold{}
 	}
-	h.l.holds[who]++
-	return Hold{l: h.l, who: who}
+	return Hold{l: h.l, id: h.l.claim(who)}
 }
 
 // Drop ends the hold; the last one gives the slot back. The words must not be
 // read after it. Dropping none does nothing.
 // TRLC-LINKS: REQ-DSO-1003
 func (h *Hold) Drop() {
-	l, who := h.l, h.who
+	l, id := h.l, h.id
 	h.l = nil
 	if l == nil {
 		return
@@ -224,12 +290,12 @@ func (h *Hold) Drop() {
 	s := l.of
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if l.holds[who] == 0 {
+	k := slices.IndexFunc(l.claims, func(c claim) bool { return c.id == id })
+	if k < 0 {
 		s.stats.Twice++
 		return
 	}
-	l.holds[who]--
-	if l.holds == [holderCount]int{} {
+	if l.claims = slices.Delete(l.claims, k, k+1); len(l.claims) == 0 {
 		l.giveBack()
 	}
 }
