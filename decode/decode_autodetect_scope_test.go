@@ -198,3 +198,26 @@ func TestAutodetectCutMDIOIsNoI2C(t *testing.T) {
 		t.Fatalf("a cut MDIO record named I2C: %s %q", r.Src, r.Text)
 	}
 }
+
+// The bench's MDIO bus, a counter written to a PHY's registers at 2.5 MHz
+// without a pause: AUTO called it SWD in seven of 48 presses. A window of 50 to
+// 200 us of these records held two to five SWD transfers by chance, read off the
+// preambles' ones and the words, while every clock was an MDIO frame's. No
+// window is SWD, and one of 200 us, which holds seven frames, is MDIO.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-236
+func TestAutodetectMDIOIsNoSWD(t *testing.T) {
+	for _, rec := range []string{"a", "b", "c", "d", "e", "f"} {
+		c1, c2, s := loadGzJSON(t, "testdata/scope_mdio_bench_"+rec+".json.gz")
+		for _, us := range []float64{50, 100, 200} {
+			n := int(us * 1e-6 / s)
+			const places = 60
+			for k := range places {
+				at := (len(c1) - n) * k / (places - 1)
+				r, _ := AutodetectFast(c1[at:at+n], c2[at:at+n], s, "hex")
+				if r.Proto == "swd" || us == 200 && r.Proto != "mdio" {
+					t.Errorf("record %s, %g us from sample %d: named %q (%.60s)", rec, us, at, r.Proto, r.Text)
+				}
+			}
+		}
+	}
+}
