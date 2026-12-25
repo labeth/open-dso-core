@@ -474,11 +474,12 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	c.learnSerial(f, st.Triggered && !forced)
 	c.Beat()
 	placed := c.placeTrigger(f, false, forced)
-	if c.avg.on && !f.Store.Held() { // a lease's long record on a scope with little memory is shown as it is
-		sortPairs(f)
-		c.avg.add(f)
-	}
 	v := Verdict{Qualified: st.Triggered && !forced && placed, Complete: true, UserForced: user}
+	if c.avg.on && !f.Store.Held() && !user { // a lease's long record on a scope with little memory, and FORCE's capture, are shown as they are
+		sortPairs(f)
+		c.avg.take(f, c.cur.CaptureGen, v.Qualified, c.cur.Single || cp.Norm, c.times.read)
+		v.Complete = c.avg.k >= c.avg.n
+	}
 	if v.Qualified && c.gate != nil {
 		c.gate.Reset()
 	}
@@ -747,9 +748,13 @@ const videoSyncS = 8e-6
 // board runs did not qualify (the board's AUTO forced them): held, but one
 // goes through every fallback holds or once AutoLiveMax has passed since
 // the last publish, so an AUTO display never freezes on a bus that does
-// not match. Every other trigger, and one running free, shows each frame.
+// not match. Every other trigger, and one running free, shows each frame, but
+// for a short while after one that is averaged (average.holds).
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-013, REQ-DSO-014
 func (c *HALCycle) Liveness() bool {
+	if c.avg.holds(time.Now()) {
+		return false
+	}
 	if c.gate == nil {
 		return true
 	}

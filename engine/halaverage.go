@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/hal"
@@ -18,7 +19,10 @@ import (
 // records of one geometry, as a scope's average does: the mean of the records
 // so far until N are in, then a running average in which each new record weighs
 // 1/N. It holds one sum a sample, whatever N is. A change of geometry (the
-// timebase, a channel's scale, a record of another length) starts it again.
+// timebase, a channel's scale, a record of another length) starts it again, and so
+// does every setting a capture is made with: the edge of the other slope is
+// another signal. Captures without a trigger are kept out of an average of
+// triggered ones, and make one of their own once no trigger has come for a while.
 
 // average is the running average of the frames read.
 type average struct {
@@ -28,11 +32,47 @@ type average struct {
 	key    string     // the geometry it holds them at
 	anchor float64    // the first capture's trigger, which the others are laid on
 	sum    [][]uint32 // per trace, k times the average
+	gen    uint64     // the settings the captures were made with (State.CaptureGen)
+	trigAt time.Time  // the last triggered capture it holds; zero: it holds none
 }
 
 // averageSlack is how far a record's length may stray from the first one's: a
 // decimated record's moves a sample or two with the trigger's phase.
 const averageSlack = 8
+
+// averageAlone is how long after a triggered capture those without a trigger make
+// an average of their own: AUTO forces one after a fraction of it, and a signal
+// that triggers now and then would never be averaged.
+const averageAlone = time.Second
+
+// take adds frame f, captured at now with the settings gen, triggered or not (norm:
+// the sweep shows no capture without a trigger), unless it would spoil the average.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-012
+func (a *average) take(f *sample.Frame, gen uint64, triggered, norm bool, now time.Time) {
+	if gen != a.gen {
+		a.reset()
+		a.gen = gen
+	}
+	switch {
+	case triggered:
+		if a.trigAt.IsZero() {
+			a.reset()
+		}
+		a.trigAt = now
+	case norm || a.holds(now):
+		return
+	case !a.trigAt.IsZero():
+		a.reset()
+	}
+	a.add(f)
+}
+
+// holds reports whether the average is of triggered captures, the last of them so
+// lately that one without a trigger is not shown in its place.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-012
+func (a *average) holds(now time.Time) bool {
+	return a.on && !a.trigAt.IsZero() && now.Sub(a.trigAt) < averageAlone
+}
 
 // geometryKey is a frame's geometry for the average: its records add sample
 // for sample only at one.
@@ -49,7 +89,7 @@ func geometryKey(f *sample.Frame) string {
 
 // reset empties the average; its memory stays for the next one.
 // TRLC-LINKS: REQ-DSO-012
-func (a *average) reset() { a.k, a.key = 0, "" }
+func (a *average) reset() { a.k, a.key, a.trigAt = 0, "", time.Time{} }
 
 // drop empties the average and lets its memory go.
 // TRLC-LINKS: REQ-DSO-012, REQ-DSO-295
@@ -107,8 +147,7 @@ func (a *average) add(f *sample.Frame) {
 	key := geometryKey(f)
 	whole, frac := a.shift(f)
 	if d := n - held; key != a.key || d < -averageSlack || d > averageSlack || max(whole, -whole) > max(averageSlack, n/8) {
-		a.reset()
-		a.key, a.anchor, held = key, f.TriggerAt, n
+		a.k, a.key, a.anchor, held = 0, key, f.TriggerAt, n
 		whole, frac = 0, 0
 		if len(a.sum) != len(f.Traces) {
 			a.sum = make([][]uint32, len(f.Traces))
