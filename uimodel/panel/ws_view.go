@@ -414,11 +414,14 @@ func (c *Controller) noticeView(s *sv, v *wsview.View) {
 // or captures come.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-211
 func (c *Controller) levelNotice(s *sv) string {
-	if !s.st.Running || !s.st.Norm || s.st.ZoneMode != 0 || trigTypeIndex(&s.st) != 0 || !c.readingsStale(s) {
+	if !s.st.Running || !s.st.Norm || s.st.ZoneMode != 0 || trigTypeIndex(&s.st) != 0 {
 		return ""
 	}
-	if s.st.TrigRejected {
+	if s.st.TrigRejected { // a good one may come in between: the level is no better for it
 		return "Trigger level at the signal's edge: move it into the signal"
+	}
+	if !c.readingsStale(s) {
+		return ""
 	}
 	src := s.chOf(s.st.TrigSource)
 	hud := render.HUD{NumChans: s.nch}

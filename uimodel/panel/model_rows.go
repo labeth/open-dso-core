@@ -748,8 +748,9 @@ func acqRows() []*row {
 			}
 			return s.st.AcqMode
 		},
-		set: func(c *Controller, v int) error { return c.setAcqMode(v) },
-		def: func(c *Controller) error { return c.setAcqMode(0) },
+		parse: func(_ *sv, t string) (int, bool) { return engine.AcqPeak, strings.EqualFold(t, "Peak") }, // not here: setAcqMode says why
+		set:   func(c *Controller, v int) error { return c.setAcqMode(v) },
+		def:   func(c *Controller) error { return c.setAcqMode(0) },
 	}
 	avg := &row{
 		id: "acq.averages", label: "Averages", kind: wsview.Enum,

@@ -986,7 +986,7 @@ func (c *HALCycle) sayPeak() {
 		r.Mode, r.Peaks = hal.RollMode, true
 	}
 	why := c.peakWhy(r)
-	c.inst.SetPeakWhy(why)
+	c.inst.SetPeakWhy(why, c.cur.TimeDivS)
 	if c.cur.Mode != hal.PeakDetect {
 		why = ""
 	}

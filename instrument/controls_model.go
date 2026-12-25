@@ -63,7 +63,10 @@ func (m *Model) Snapshot() Stats {
 	}
 	st, run, published, be := m.wantStats, m.run, m.published, m.backends
 	trig, bz, count := m.trig, m.busy, m.count
-	st.RateNote, st.PeakWhy = m.rateNote, m.peakWhy
+	st.RateNote = m.rateNote
+	if m.peakTdivS == m.want.TimeDivS {
+		st.PeakWhy = m.peakWhy
+	}
 	if m.haveCounter {
 		if m.counterOut == nil || *m.counterOut != m.hardwareCounter { // a copy once a reading, not once a snapshot
 			counter := m.hardwareCounter

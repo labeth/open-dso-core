@@ -38,8 +38,8 @@ type Stats struct {
 	// for no calibrated edge at the index (0..1): the level sits in a small
 	// signal's noise.
 	NoiseTriggers float64 `json:"noise_triggers"`
-	// TrigRejected: the board triggers, and for more than a second every
-	// trigger was dropped: the level only touches the signal, at either end.
+	// TrigRejected: the board triggers, and for more than a second all or most
+	// triggers were dropped: the level only touches the signal, at either end.
 	TrigRejected bool    `json:"trig_rejected,omitempty"`
 	TdivS        float64 `json:"tdiv_s"`
 	TdivSetS     float64 `json:"tdiv_set_s"` // the timebase asked for: a new one waits for the next capture (TdivS until then)
