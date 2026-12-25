@@ -141,6 +141,31 @@ func TestAReferenceTurnsOverWithItsChannel(t *testing.T) {
 	}
 }
 
+// The badge of a trigger off the screen waits at the end it went off, longer
+// than one at its place, whose size says nothing of an edge.
+// TRLC-LINKS: REQ-DSO-321
+func TestTheTimeBadgeStaysAtTheEdge(t *testing.T) {
+	p := plotArea{w: 700, h: 360}
+	g := shellGeo{gx: 40, gy: 30, gw: 700, gh: 360}
+	hud := HUD{NumChans: 2}
+	for _, x := range []struct{ tx, away, x0, x1 int }{{350, 0, 384, 397}, {-1, -1, 40, 57}, {-1, 1, 723, 740}, {0, 0, 40, 53}} {
+		b := trigMarks(p, hud, g, x.tx, x.away, 180)[0]
+		if b.Min.X != x.x0 || b.Max.X != x.x1 {
+			t.Errorf("column %d, away %d: badge %v, want columns %d to %d", x.tx, x.away, b, x.x0, x.x1)
+		}
+	}
+	if b := trigMarks(p, hud, g, -1, 0, 180)[0]; !b.Empty() {
+		t.Errorf("no trigger to show: badge %v", b)
+	}
+	const n = 40000
+	f := &sample.Frame{WinPoints: n / 4, TriggerAt: 12000, Traces: []sample.Trace{{Codes8: make([]uint8, n), Valid: n}}}
+	for off, want := range map[float64]int{0: 0, .05: -1, -.05: 1} { // the window panned right: the trigger is left of it
+		if got := trigAway(f, HUD{Zoom: 10, ZoomOff: off, TrigPosFrac: .5}); got != want {
+			t.Errorf("panned by %g: the trigger is away to %d, want %d", off, got, want)
+		}
+	}
+}
+
 // While no record of the time/div set has come, nothing round the plot reads the
 // old one: the picture is that of a scope without a record.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-304

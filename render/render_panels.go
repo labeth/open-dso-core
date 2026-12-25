@@ -229,6 +229,19 @@ func trigX(p plotArea, f *sample.Frame, hud HUD) int {
 	return min(int(frac*float64(p.w)), p.w-1)
 }
 
+// trigAway is the side of the screen the trigger is off: -1 left, 1 right, 0 on
+// it or no record to say.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
+func trigAway(f *sample.Frame, hud HUD) int {
+	switch frac, _ := trigFrac(f, hud); {
+	case frac < 0:
+		return -1
+	case frac > 1:
+		return 1
+	}
+	return 0
+}
+
 // trigFrac is where across the screen the trigger shows: the trigger
 // position, or zoomed, where the trace's window (traceWindow, centred on the
 // trigger plus the pan) puts it; false when that is off the screen.

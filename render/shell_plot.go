@@ -61,8 +61,9 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine bo
 	} else {
 		drawShellGrid(pw, p, yt) // the traces' scale: the decode strip is under it, a lane of its own
 	}
-	tx := -1
+	tx, away := -1, 0
 	if yt {
+		away = trigAway(f, hud)
 		tx = trigX(p, f, hud)
 		if tx >= 0 {
 			vline(pw, tx, 0, p.last()-shRulerIn, cTrigZero)
@@ -84,12 +85,12 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine bo
 	}
 	if yt {
 		over.w, over.last = p.w, p.last()
-		drawShellCursors(sf, pw, p, hud, g, tx, over)
+		drawShellCursors(sf, pw, p, hud, g, tx, away, over)
 		if hud.SRActive {
 			drawSRGate(pw, p, hud)
 		}
 		drawPlotStatus(sf, hud, g, over)
-		drawShellMargins(sf, p, f, asDrawn(hud), g, tx, bus, over)
+		drawShellMargins(sf, p, f, asDrawn(hud), g, tx, away, bus, over)
 	}
 	if traces && hud.ViewMode == 1 {
 		xa, ya := hud.chanPair(hud.XYCh)
@@ -373,18 +374,29 @@ type plotMarks [2 + MaxChans]image.Rectangle
 const shFocusH = 20
 
 // trigMarks are the trigger's badges: its time at the plot's top, at column
-// tx (-1 none), its level at row ly on its source's side, at the plot's edge
-// when it is off the screen, under the time's where both meet in a corner.
+// tx (-1: off the screen, on the side away says, or none), its level at row ly
+// on its source's side; one off the screen waits at the plot's edge, longer by
+// the arrow that says where it is (offArrow). The level's is under the time's
+// where both meet in a corner.
 // TRLC-LINKS: REQ-DSO-321
-func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
-	if tx >= 0 {
-		x, y := min(max(g.gx+tx-6, g.gx), g.gx+g.gw-13), g.gy
+func trigMarks(p plotArea, hud HUD, g shellGeo, tx, away, ly int) (m plotMarks) {
+	if tx >= 0 || away != 0 {
+		x, y, w := min(max(g.gx+tx-6, g.gx), g.gx+g.gw-13), g.gy, 13
+		if tx < 0 {
+			if x, w = g.gx, 13+offArrowD; away > 0 {
+				x = g.gx + g.gw - w
+			}
+		}
 		if g.focus {
 			y = shFocusH
 		}
-		m[0] = image.Rect(x, y, x+13, y+13)
+		m[0] = image.Rect(x, y, x+w, y+13)
 	}
-	y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()-13) // one off the screen waits at its edge, without the line
+	h := 14
+	if ly < 0 || ly > p.last() {
+		h += offArrowD
+	}
+	y := min(max(g.gy+ly-7, g.gy), g.gy+p.last()+1-h) // one off the screen waits at its edge, without the line
 	left := hud.TrigSrc >= 0 && hud.TrigSrc < hud.numChans() && axisSide(hud.TrigSrc) == 0
 	x := g.gx + g.gw - 13
 	if left {
@@ -397,7 +409,7 @@ func trigMarks(p plotArea, hud HUD, g shellGeo, tx, ly int) (m plotMarks) {
 			x -= shBadgeW + 1
 		}
 	}
-	m[1] = image.Rect(x, y, x+13, y+14)
+	m[1] = image.Rect(x, y, x+13, y+h)
 	if m[1].Overlaps(m[0]) {
 		m[1] = m[1].Add(image.Pt(0, m[0].Max.Y-y))
 	}
@@ -426,7 +438,7 @@ func (m *plotMarks) clearX(x, y, w, dir int) int {
 // plot's bottom, and inside it the trigger's T at its time and at its level
 // (on the side of the channel it watches).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211
-func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, tx int, bus bool, over *overText) {
+func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, tx, away int, bus bool, over *overText) {
 	mid := float64(p.m.DivsV) / 2
 	divOf := func(y int) float64 { return mid - float64(y)*float64(p.m.DivsV)/float64(p.last()) } // divisions above centre
 	// an inverted trace is drawn at 255-code: its centre is one code lower
@@ -439,15 +451,21 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 	ly := p.sy(sample.Mid8 + hud.TrigLvlDiv*p.cpd + invBias(hud.TrigSrc))
 	var zero [MaxChans]int
 	var zeroOK [MaxChans]bool
+	var zeroTo [MaxChans]image.Point // where a zero off the screen is
 	for ch := range min(hud.numChans(), MaxChans) {
 		c := hud.Ch[ch]
 		if !hud.shown(ch) || c.VdivV <= 0 {
 			continue
 		}
-		zero[ch] = min(max(p.sy(sample.Mid8+c.OffV*p.cpd/c.VdivV+invBias(ch)), 0), p.last())
+		at := p.sy(sample.Mid8 + c.OffV*p.cpd/c.VdivV + invBias(ch))
+		if zero[ch] = min(max(at, 0), p.last()); at < zero[ch] {
+			zeroTo[ch].Y = -1
+		} else if at > zero[ch] {
+			zeroTo[ch].Y = 1
+		}
 		zeroOK[ch] = true
 	}
-	marks := trigMarks(p, hud, g, tx, ly)
+	marks := trigMarks(p, hud, g, tx, away, ly)
 	sides := openMargins(sf, g)
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
 		if !zeroOK[ch] {
@@ -477,6 +495,7 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		}
 		marks[2+ch] = image.Rect(bx, y-8, bx+bw, y+8)
 		fillRect(sides[axisSide(ch)], bx, y-8, bw, 16, chanColor(ch))
+		offArrow(sides[axisSide(ch)], marks[2+ch], zeroTo[ch], cBadgeInk)
 		UITextMid(sides[axisSide(ch)], bx+bw/2, textY(fSansB, y-8, 16), chanDigits[ch], cBadgeInk, fSansB)
 	}
 	drawRuler(sf, p, f, hud, g, &marks, over)
@@ -495,10 +514,53 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 	for _, b := range marks {
 		over.add(b)
 	}
-	for _, b := range marks[:2] {
-		if !b.Empty() {
-			fillRect(sf, b.Min.X, b.Min.Y, b.Dx(), b.Dy(), cTrig)
-			UITextMid(sf, b.Min.X+6, textY(fSansB, b.Min.Y, b.Dy()), "T", cBadgeInk, fSansB)
+	for i, b := range marks[:2] {
+		if b.Empty() {
+			continue
+		}
+		fillRect(sf, b.Min.X, b.Min.Y, b.Dx(), b.Dy(), cTrig)
+		var to image.Point // where it is, when that is off the screen
+		switch {
+		case i == 0 && tx < 0:
+			to.X = away
+		case i == 1 && ly < 0:
+			to.Y = -1
+		case i == 1 && ly > p.last():
+			to.Y = 1
+		}
+		offArrow(sf, b, to, cBadgeInk)
+		if to.X < 0 { // the letter beside the arrow
+			b.Min.X += offArrowD
+		} else if to.Y < 0 {
+			b.Min.Y += offArrowD
+		} else if to.Y > 0 {
+			b.Max.Y -= offArrowD
+		}
+		UITextMid(sf, b.Min.X+6, textY(fSansB, b.Min.Y, b.Dy()), "T", cBadgeInk, fSansB)
+	}
+}
+
+// offArrowD is how deep the arrow of a badge off the screen is.
+const offArrowD = 4
+
+// offArrow draws in badge b, at its edge that way, the arrow that says its
+// place is off the screen towards to; none for the zero to.
+// TRLC-LINKS: REQ-DSO-321
+func offArrow(sf Canvas, b image.Rectangle, to image.Point, c Color) {
+	if to == (image.Point{}) {
+		return
+	}
+	mx, my := (b.Min.X+b.Max.X-1)/2, (b.Min.Y+b.Max.Y-1)/2
+	for d := range offArrowD - 1 {
+		switch {
+		case to.X < 0:
+			vline(sf, b.Min.X+1+d, my-d, my+d, c)
+		case to.X > 0:
+			vline(sf, b.Max.X-2-d, my-d, my+d, c)
+		case to.Y < 0:
+			hline(sf, mx-d, mx+d, b.Min.Y+1+d, c)
+		default:
+			hline(sf, mx-d, mx+d, b.Max.Y-2-d, c)
 		}
 	}
 }
@@ -736,7 +798,7 @@ func rulerStep(div float64) float64 {
 // the ruler and the other cursor's. A cursor beyond the plot shows as an
 // arrow at its edge.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
-func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int, over *overText) {
+func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx, away int, over *overText) {
 	if !hud.CurOn {
 		return
 	}
@@ -752,7 +814,7 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx int, ov
 	if g.inPlot && g.read == readBottom {
 		bottom -= shStatusH // and over Scope's readings
 	}
-	taken := trigMarks(p, asDrawn(hud), g, tx, p.sy(sample.Mid8+asDrawn(hud).TrigLvlDiv*p.cpd))
+	taken := trigMarks(p, asDrawn(hud), g, tx, away, p.sy(sample.Mid8+asDrawn(hud).TrigLvlDiv*p.cpd))
 	switch {
 	case g.focus: // the zero badges are inside the plot: beside the ends
 		taken[2], taken[3] = image.Rect(0, top, shBadgeW+1, bottom), image.Rect(end-shBadgeW-1, top, end, bottom)
