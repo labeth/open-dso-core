@@ -4,6 +4,8 @@ package decode
 
 import (
 	"math"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -158,6 +160,57 @@ func considerPairs(c1, c2 []uint8, sl [2]*sliced, colTimeS float64, format strin
 	}
 }
 
+// swdResetRead reports an SWD reading with a line reset and the read of DPIDR
+// after it, the one request a target answers then, its word an identity. Fifty
+// ones alone are any line that rests high while its clock runs on: an MDIO bus
+// between two frames read as a line reset, and one chance transfer beside it as
+// SWD.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-236
+func swdResetRead(r Result) bool {
+	const none, reset, read, ok = 0, 1, 2, 3
+	at := none
+	for _, s := range r.Spans {
+		switch {
+		case s.Kind == kindRW && s.Text == "LINERESET":
+			at = reset
+		case s.Kind != kindData:
+		case at == reset && s.Text == "RDP0":
+			at = read
+		case at == read && s.Text == "OK":
+			at = ok
+		case at == ok && isDPIDR(s.Text):
+			return true
+		default:
+			at = none
+		}
+	}
+	return false
+}
+
+// swdIntoRest counts the transfers of an SWD reading whose word ends in ones
+// that run on into a line reset: the line's rest read as data (an MDIO frame's
+// last bits and the preamble after them), and no transfer.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-236
+func swdIntoRest(r Result) int {
+	n := 0
+	for k, s := range r.Spans {
+		if s.Kind == kindData && len(s.Text) == 8 && strings.HasPrefix(s.Text, "FF") && k+1 < len(r.Spans) && r.Spans[k+1].Text == "LINERESET" {
+			n++
+		}
+	}
+	return n
+}
+
+// isDPIDR reports a data word that can be a debug port's identity: bit 0 reads
+// one, and the designer's JEP106 code above it is neither 0 nor the 0x7F that
+// only says that another follows.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-236
+func isDPIDR(word string) bool {
+	v, err := strconv.ParseUint(word, 16, 32)
+	designer := v >> 1 & 0x7f
+	return err == nil && len(word) == 8 && v&1 == 1 && designer != 0 && designer != 0x7f
+}
+
 // swdStands reports an SWD reading that holds: one with four transfers or
 // a line reset does; fewer must read the same requests and acknowledges
 // with SWDIO (d, its slicing) cut at 40% and at 60% of its swing.
@@ -170,16 +223,7 @@ func swdStands(r Result, clk, dio []uint8, colTimeS float64, cfg ClockedCfg, d *
 	if !r.OK || !d.ok {
 		return r.OK
 	}
-	frames, resets := 0, 0
-	for _, s := range r.Spans {
-		switch {
-		case s.Kind == kindSOF:
-			frames++
-		case s.Kind == kindRW && s.Text == "LINERESET":
-			resets++
-		}
-	}
-	if frames >= 4 || resets > 0 {
+	if r.count(kindSOF)[0]-swdIntoRest(r) >= 4 || swdResetRead(r) {
 		return true
 	}
 	head := func(x Result) string { // the requests and their acknowledges
@@ -304,7 +348,9 @@ func scoreProto(r Result) float64 { //nolint:gocyclo // one self-contained rule 
 		}
 		return float64(good*150 + n*10 - errs*60)
 	case protoDALI:
-		if frames-errs <= 0 {
+		// a backward frame of FF is a gear's "yes", after the question: alone
+		// it is nine cycles of a square (an OOK burst's preamble)
+		if frames-errs <= 0 || !slices.ContainsFunc(r.Bytes, func(b int) bool { return b != 0xff }) {
 			return -1e9
 		}
 		return float64((frames-errs)*150 + n*10 - errs*60)
@@ -337,13 +383,7 @@ func scoreProto(r Result) float64 { //nolint:gocyclo // one self-contained rule 
 		// one transfer and no line reset is evidence random bits give: an SPI
 		// stream of bytes back to back holds a request, an OK and a data
 		// parity now and then, and outscored the SPI reading of every byte
-		resets := 0
-		for _, s := range r.Spans {
-			if s.Kind == kindRW && s.Text == "LINERESET" {
-				resets++
-			}
-		}
-		if frames < 2 && resets == 0 {
+		if frames -= swdIntoRest(r); frames < 2 && !swdResetRead(r) {
 			return float64(frames*40 + n*2 - errs*80)
 		}
 		return float64(frames*300 + n*4 - errs*80)

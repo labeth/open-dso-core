@@ -199,7 +199,9 @@ func scorePhys(r Result) float64 { //nolint:gocyclo,funlen // one self-contained
 	case protoMiller:
 		// modified Miller's pauses, or a classic line's bit-and-a-half
 		// spacings (Manchester and NRZ have none)
-		if frames < 2 || inner > 0 || (!r.Inverted && r.Cover < 0.15) || periodicBits(r.Bytes) {
+		// - nor nearly all of them: a line of one width and a few strays is
+		// clocked by that width (an ARINC 429 word's bits)
+		if frames < 2 || inner > 0 || (!r.Inverted && r.Cover < 0.15) || r.Cover > 0.75 || periodicBits(r.Bytes) {
 			return -1e9
 		}
 		return float64(frames*100 + n*4)

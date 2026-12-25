@@ -61,16 +61,21 @@ func (s *sliced) rounded() bool {
 }
 
 // sineBeside reports a clock that may be a sine beside line d: rounded, and d
-// not seen, a dozen times, to move at one place in its cycle as clocked data
-// does.
+// not seen, sineEdges times, to move at one place in its cycle as clocked data
+// does. A sine near a bus's bit rate keeps step with it for a dozen edges (a
+// CAN FD line's arbitration read as SPI), and one near a multiple of it for five
+// in six of any number (a Manchester line).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func (c *clockInfo) sineBeside(d *sliced) bool {
 	if !c.s.rounded() {
 		return false
 	}
 	share, n := phaseLock(c, d)
-	return n < 12 || share < 0.8
+	return n < sineEdges || share < 0.9
 }
+
+// sineEdges is how many of a line's edges tell its clock from a sine beside it.
+const sineEdges = 32
 
 // offLevels is the share of the line's samples in the middle third of its
 // swing, and the share on none of its levels; 0 and 0 of a line too short or

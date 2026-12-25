@@ -201,8 +201,8 @@ func TestTwelveBitFramesReadAsTheirEightBitView(t *testing.T) {
 	}
 }
 
-// Nothing is read across time no capture covered: a roll view's decode and
-// spectrum are those of its longest captured stretch alone, the spans at the
+// Nothing is read across time no capture covered: a roll view's decode, detection
+// and spectrum are those of its longest captured stretch alone, the spans at the
 // record's own indices.
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-018, REQ-DSO-070
 func TestAGapIsNotReadAcross(t *testing.T) {
@@ -234,6 +234,10 @@ func TestAGapIsNotReadAcross(t *testing.T) {
 		if s.I0 != want.Spans[i].I0+at || s.I1 != want.Spans[i].I1+at {
 			t.Fatalf("span %d at %d..%d, want %d..%d", i, s.I0, s.I1, want.Spans[i].I0+at, want.Spans[i].I1+at)
 		}
+	}
+	found, sole := Detect(whole, "hex"), Detect(alone, "hex")
+	if !sole.OK || found.Proto != sole.Proto || found.Text != sole.Text || len(found.Spans) == 0 || found.Spans[0].I0 != sole.Spans[0].I0+at {
+		t.Errorf("detection across a gap: %s %q, alone %s %q", found.Proto, found.Text, sole.Proto, sole.Text)
 	}
 	a, ok := Spectrum(whole, 0, whole.SampleS)
 	b, ok2 := Spectrum(alone, 0, alone.SampleS)

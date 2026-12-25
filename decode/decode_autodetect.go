@@ -334,7 +334,9 @@ func scoreResult(r Result) float64 { //nolint:gocyclo // one self-contained rule
 		// One "data" span per word; a parity-failed word adds one frame-error.
 		c := kinds(kindData, kindFrameError)
 		good := c[0] - c[1]
-		if good <= 0 {
+		// MIL-STD-1553 runs at 1 Mbit/s: a word at another rate is another
+		// line code's bits (an EM4100 tag's 3.9 kbit/s, one word of AAAA)
+		if good <= 0 || !near(float64(r.Baud), 1e6, 0.1) {
 			return -1e9
 		}
 		return float64(good*150 + c[0]*10 - c[1]*40)
@@ -710,10 +712,10 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	var i2cBest Result
 	i2cScore, i2cAcked, i2cBytes := 0.0, 0, 0
 	settle := func() Result {
-		if best.Proto == protoSWD && spiBytes >= 8 && swdWholeReads(best) < 2 && !strings.Contains(best.Text, "LINERESET") {
+		if best.Proto == protoSWD && spiBytes >= 8 && swdWholeReads(best) < 2 && !swdResetRead(best) {
 			return Result{Proto: "off", Error: "one SWD transfer or SPI bytes: show more of the signal"}
 		}
-		if best.Proto == protoSWD && i2cAcked >= 2 && !strings.Contains(best.Text, "LINERESET") {
+		if best.Proto == protoSWD && i2cAcked >= 2 && !swdResetRead(best) {
 			if i2cScore > 0 {
 				return i2cBest
 			}
@@ -721,10 +723,15 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 		}
 		// a lone SWD transfer against an address and bytes a device acknowledged
 		// one after another, on a record that holds one I2C message
-		if best.Proto == protoSWD && i2cBytes >= 3 && i2cScore > 0 && swdWholeReads(best) < 2 && !strings.Contains(best.Text, "LINERESET") {
+		if best.Proto == protoSWD && i2cBytes >= 3 && i2cScore > 0 && swdWholeReads(best) < 2 && !swdResetRead(best) {
 			return i2cBest
 		}
-		if best.Proto == protoSWD && swdWholeReads(best) < 2 && !strings.Contains(best.Text, "LINERESET") {
+		// and so against one transfer read again and again: a record of two of
+		// a bus's messages, alike, reads twice what one reads by chance
+		if best.Proto == protoSWD && i2cBytes >= 3 && i2cAcked >= 1 && i2cScore > 0 && swdDistinctReads(best) < 2 && !swdResetRead(best) {
+			return i2cBest
+		}
+		if best.Proto == protoSWD && swdWholeReads(best) < 2 && !swdResetRead(best) {
 			return Result{Proto: "off", Error: "one SWD transfer: show more of the signal"}
 		}
 		// a lone MDIO frame is any clocked line with sixteen ones and a 01
@@ -1139,7 +1146,7 @@ func i2cAnswered(r Result) bool {
 
 // swdWholeReads counts an SWD reading's whole transfers: a data word whose
 // parity checks (a transfer the record cuts, or one a WAIT or FAULT ends,
-// carries none).
+// carries none), but for those that are the line's rest (swdIntoRest).
 // TRLC-LINKS: REQ-DSO-018
 func swdWholeReads(r Result) int {
 	n := 0
@@ -1148,7 +1155,26 @@ func swdWholeReads(r Result) int {
 			n++
 		}
 	}
-	return n
+	return n - swdIntoRest(r)
+}
+
+// swdDistinctReads counts the different whole transfers of an SWD reading, by
+// request and data word.
+// TRLC-LINKS: REQ-DSO-018
+func swdDistinctReads(r Result) int {
+	seen := map[[2]string]bool{}
+	req := ""
+	for _, s := range r.Spans {
+		if s.Kind != kindData {
+			continue
+		}
+		if len(s.Text) == 8 {
+			seen[[2]string{req, s.Text}] = true
+		} else if strings.HasPrefix(s.Text, "R") || strings.HasPrefix(s.Text, "W") && s.Text != "WAIT" {
+			req = s.Text
+		}
+	}
+	return len(seen)
 }
 
 // i2cAddressesMove reports a read whose addresses are not all SDA held

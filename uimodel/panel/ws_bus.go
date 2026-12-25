@@ -1541,10 +1541,35 @@ func (c *Controller) searchDropped() bool {
 }
 
 // weakFind reports a find the search looks on from, slower too: a UART of a
-// few bytes (fewUART) or a scant find (scantFind).
+// few bytes (fewUART), a few bytes of SPI that may be I2C's (ackedSPI) or a
+// scant find (scantFind).
 // TRLC-LINKS: REQ-DSO-214
 func weakFind(res decode.Result) bool {
-	return fewUART(res) || scantFind(res) || twoDutyPWM(res) || dmxRateUART(res)
+	return fewUART(res) || ackedSPI(res) || scantFind(res) || twoDutyPWM(res) || dmxRateUART(res)
+}
+
+// ackedSPI reports an SPI find of under denseSPIBytes bytes with a 0 every ninth
+// bit: the middle of an I2C transfer, its START and STOP off the record, reads
+// as SPI, and those are its acknowledges. A longer record shows a START.
+// TRLC-LINKS: REQ-DSO-214
+func ackedSPI(res decode.Result) bool {
+	const clocks, least = 9, 3 // a byte's and its acknowledge's; how many of them
+	if res.Proto != "spi" || len(res.Bytes) >= denseSPIBytes {
+		return false
+	}
+	var ones [clocks]int
+	n := 0
+	for _, b := range res.Bytes {
+		for i := range 8 {
+			at := i
+			if res.Roles.MSB {
+				at = 7 - i
+			}
+			ones[n%clocks] += b >> at & 1
+			n++
+		}
+	}
+	return n >= least*clocks && slices.Contains(ones[:], 0)
 }
 
 // dmxRateUART reports a UART find at DMX512's 250 kBd: a universe's slots
