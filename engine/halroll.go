@@ -232,6 +232,9 @@ func (c *HALCycle) rollStart() error {
 	if err := st.Start(hal.StreamSpec{Payload: payload, Channels: chans, SampleS: plan.SampleS}); err != nil {
 		return err
 	}
+	// a STOP leaves the view shown: the record captured or stopped on before it is
+	// gone from the board
+	c.stopped = stoppedRecord{content: c.stopped.content}
 	if im, ok := c.b.Images(); ok {
 		c.inst.SetImage(im.Current().Name) // the board loads the image its stream runs on
 	}
