@@ -415,7 +415,7 @@ var hdBusPlaces = []hdPlace{
 	auto("bus.layer_direction", hdDrawBus, 3, 3, "Only"),
 	auto(hdDrawBus+".match", hdDrawBus, 3, 4, "Bytes to match"),
 	auto(rowI2CAddr, hdDrawBus, 3, 5, "Address to match"),
-	auto("bus.trigger_on", hdDrawBus, 3, 6, "Trigger on the match"),
+	auto("bus.trigger_on", hdDrawBus, 3, 6, "Trigger on the match").as(hdKindAuto, hdBusTrigger),
 	auto("bus.stream", hdDrawBus, 4, 1, "Stream"),
 	auto("bus.stream_trigger", hdDrawBus, 4, 2, "Stream stops"),
 	auto("bus.stream_value", hdDrawBus, 4, 3, "Stop value"),
@@ -1289,12 +1289,23 @@ func hdTrigSlope(h *hdFill, ct *touchui.Control) {
 // TRLC-LINKS: REQ-DSO-412
 func hdNoLimits(h *hdFill, ct *touchui.Control) {
 	switch {
+	case hdSerialRefused(&h.s.st) != "":
+		ct.Label = "It cannot run: see the Bus drawer"
 	case h.s.st.SerialMode != 0:
 		ct.Label = "Its bytes are in the Bus drawer"
 	case h.s.st.TrigType == int(instrument.TrigEdge):
 		ct.Label = "An edge has no limits"
 	default:
 		ct.Label = "This type's limits cannot be set here"
+	}
+}
+
+// hdBusTrigger shows the bus trigger off, and says why, where the board refuses
+// the one that is armed: nothing triggers then.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-412
+func hdBusTrigger(h *hdFill, ct *touchui.Control) {
+	if why := hdSerialRefused(&h.s.st); why != "" {
+		ct.On, ct.Off = 0, why
 	}
 }
 

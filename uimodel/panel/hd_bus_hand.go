@@ -197,6 +197,21 @@ func (h *HD) runAndWait() {
 	h.say(HDChange, hdRunning, "Waits for the trigger")
 }
 
+// busRefusal says once why the board does not run the bus trigger just armed: the
+// commit that programs it tells, a moment after the key.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-417
+func (h *HD) busRefusal() {
+	st := h.c.eng.Snapshot()
+	why := hdSerialRefused(&st)
+	switch {
+	case why != "" && why != h.busRefused:
+		h.refuse("No bus trigger", why)
+		h.busRefused = why
+	case st.SerialMode == 0 || st.SerialBackend == "hardware": // not while it waits: the same refusal may follow
+		h.busRefused = ""
+	}
+}
+
 // offerEnds takes the offer to run away when it has nothing left to do: the
 // scope runs, or the trigger is another. The word of a run that has ended goes
 // too.
