@@ -13,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/measure"
+	"github.com/labeth/open-dso-core/sample"
 )
 
 // SPECTRUM: the peak table finds the square wave's odd harmonics with THD,
@@ -457,6 +458,25 @@ func TestFFTWindowRow(t *testing.T) {
 	c.ApplySettingsView(v)
 	if got := rowText(c, "view.fft_window"); got != "Hann" {
 		t.Errorf("window 99 restored as %s", got)
+	}
+}
+
+// With the source channel off the pane says so, not that the record is wrong.
+// TRLC-LINKS: REQ-DSO-216
+func TestSpectrumOfAChannelOff(t *testing.T) {
+	r := newViewRig(t)
+	c := r.c
+	press(t, c, "f3")
+	f := toneFrame("")
+	f.Flags |= sample.Envelope
+	r.show(f)
+	s := c.snap()
+	if v := c.specPane(s); !strings.Contains(v.Empty, "roll or envelope") {
+		t.Fatalf("an envelope: %q", v.Empty)
+	}
+	s.chDisp[s.fftSrc] = false
+	if v := c.specPane(s); v.Empty != "CH1 is off: turn it on or choose another source" {
+		t.Errorf("CH1 off: %q", v.Empty)
 	}
 }
 

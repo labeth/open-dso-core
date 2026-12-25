@@ -439,6 +439,10 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	if !ok {
 		p.Caption = fmt.Sprintf("CH%d · waiting for a sampled frame", s.fftSrc+1)
 		p.Empty = "No spectrum: the frame on screen has no samples (roll or envelope)"
+		if !s.chDisp[s.chOf(s.fftSrc)] {
+			p.Caption = fmt.Sprintf("CH%d · off", s.fftSrc+1)
+			p.Empty = fmt.Sprintf("CH%d is off: turn it on or choose another source", s.fftSrc+1)
+		}
 	} else {
 		p.Caption = specCaption(s, sp, floor)
 	}
