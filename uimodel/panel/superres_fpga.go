@@ -186,6 +186,7 @@ func (c *Controller) srFPGARun() {
 		c.srStack, c.srMean, c.srMean2, c.srTaken = res.Stack, mean, mean2, taken
 		gate, screen := fpgaReviewSpan(res.Stack.N, int(req.Stack.PreSamples), tdiv, res.SampleS, posFrac)
 		res.Stack.GateLo, res.Stack.GateHi = gate, gate+res.Stack.N
+		c.srSpan, c.srCols = srSpan{}, res.Stack.N
 		c.srWinLo, c.srWinHi, c.srPeriod = 0, screen, 0
 		c.srBits, c.srFrames, c.srRejected, c.srFocus = res.Result.BitsGained, int(res.Hits), 0, 3
 		reduction := 0.0

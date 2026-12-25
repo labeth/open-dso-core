@@ -35,18 +35,6 @@ func (c *Controller) srArm() error {
 		c.srFPGARun()
 		return nil
 	}
-	// The live record on screen too deep for the software stack: refused at
-	// once (stopped, the seed resumes RUN and stacks the live frames).
-	if cols := c.srSampledCols(); cols > 0 && c.eng.Snapshot().Running {
-		c.mu.Lock()
-		k := c.srK
-		c.mu.Unlock()
-		if cols*k > srSoftBinsMax {
-			why := fmt.Sprintf("too deep to stack (%dk): Stop on: FPGA rec, or a faster S/DIV", (cols+500)/1000)
-			c.srSetStatus(why)
-			return fmt.Errorf("super-res: %s", why)
-		}
-	}
 	// the seed takes seconds off the panel goroutine: say so, not the last
 	// session's "cancelled"
 	c.srSetStatus("finding the reference...")
@@ -58,22 +46,6 @@ func (c *Controller) srArm() error {
 	}
 	c.pushLEDs()
 	return nil
-}
-
-// srSampledCols is the samples of the sampled frame on screen, 0 for none
-// (an envelope, or no frame).
-// TRLC-LINKS: REQ-DSO-140
-func (c *Controller) srSampledCols() int {
-	cols := 0
-	if c.frameFn == nil { // no frame source (as every other reader allows)
-		return 0
-	}
-	c.frameFn(func(f *sample.Frame) {
-		if f != nil && !f.Flags.Has(sample.Envelope) && f.Content != sample.PeakPairs {
-			cols = min(max(f.Len(), 0), f.Codes8Len())
-		}
-	})
-	return cols
 }
 
 // srKick asks for a fresh stack from the current frame with the current
@@ -160,9 +132,9 @@ func (c *Controller) srSetGate(end bool, v int) error {
 		return errors.New("super-res is off")
 	}
 	if c.srManLo < 0 { // first edit: seed the manual gate from the auto gate
-		c.srManLo, c.srManHi = c.srStack.GateLo, c.srStack.GateHi
+		c.srManLo, c.srManHi, _ = c.srGate()
 	}
-	n := c.srStack.N
+	_, _, n := c.srGate()
 	const minW = 8
 	if end {
 		c.srManHi = clampInt(v, minW, n)
@@ -192,9 +164,10 @@ func (c *Controller) srRearm() {
 // srPeriodSpanMax bounds the span searched for a period when arming.
 const srPeriodSpanMax = 16384
 
-// srSoftBinsMax bounds the record a software stack is made of: past it the
-// search for each frame's place takes too long. The memory of the stack
-// itself is the profile's to bound (StackBins).
+// srSoftBinsMax bounds the record a software stack is made of as it is: past it
+// the search for each frame's place takes too long, and the record is cut
+// (srRecord.place). The memory of the stack itself is the profile's to bound
+// (StackBins), this where it does not.
 const srSoftBinsMax = 1 << 18
 
 // srSampled reports a frame a stack can start from: samples, no envelope,
@@ -255,9 +228,8 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	k, mlo, mhi := c.srK, c.srManLo, c.srManHi
 	c.mu.Unlock()
 	// A stopped scope shows its full record (a million samples on the SRAM
-	// band), which is never shallow enough to stack in software, so SINGLE
-	// then UTILITY would always fail. The stack is fed live raw frames anyway:
-	// resume and seed from the first one, as a running arm does.
+	// band), which the live ones it would be fed are not like: resume and
+	// seed from the first of those, as a running arm does.
 	if c1 != nil && cols*k > srSoftBinsMax && !c.eng.Snapshot().Running && c.srRunUntouched() {
 		stale := seq
 		c.eng.SetRunning(true)
@@ -273,62 +245,51 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 			}
 		}
 		grab()
-		if c1 == nil || cols*k > srSoftBinsMax {
+		if c1 == nil {
 			c.eng.SetRunning(false) // leave it stopped, as the user had it
 		}
 	}
 	if c1 == nil {
-		return fail("sampled frame required - Stop on: FPGA rec, or a faster timebase")
+		return fail("this record has no samples to stack: use a faster time/div")
 	}
-	// The software stack holds ten float64 accumulators per fine bin; a deep
-	// window (156k samples at 0.5 ms/div x32 = ~400 MB) cannot fit the device.
-	if cols*k > srSoftBinsMax {
-		// short enough for the ACQ tab's status line with its remedy (77 characters)
-		return fail(fmt.Sprintf("too deep to stack (%dk): Stop on: FPGA rec, or a faster S/DIV", (cols+500)/1000))
+	// Default gate = the ON-SCREEN window (super-res exactly what's displayed),
+	// so you never stack a random feature elsewhere in the deep record. A
+	// manual gate-edit (ADJUST markers, srManLo≥0) overrides this with the
+	// user's exact span. The REVIEW must show exactly the selected span (the
+	// view is not changed). When the span holds multiple periods of the same
+	// wave, CHEAT for speed: stack ONE period (small grid, every cycle is a hit
+	// → converges fast) and let the renderer TILE the stacked period back
+	// across the span.
+	rec := srRecord{sig: c1, screen: winCols, edge: edgeX, pos: c.trigPos(), lo: mlo, hi: mhi, k: k, bins: srSoftBinsMax}
+	if align == 1 {
+		rec.sig = c2
 	}
-	// Default gate = the ON-SCREEN window (super-res exactly what's displayed —
-	// winCols samples centred on the trigger edge), so you never stack a random
-	// feature elsewhere in the deep record. A manual gate-edit (ADJUST markers,
-	// srManLo≥0) overrides this with the user's exact span.
-	if mlo < 0 && winCols > 0 && winCols < cols && edgeX >= 0 {
-		// Anchor exactly like the display window(): the edge sits at the trigger-
-		// position fraction of the screen (not always centred) — the review then
-		// reproduces the frozen view phase-for-phase.
-		mlo = int(edgeX - float64(winCols)*c.trigPos())
-		mhi = mlo + winCols
-		if mlo < 0 {
-			mlo = 0
-		}
-		if mhi > cols {
-			mhi = cols
-		}
+	if h, ok := c.eng.(interface{ StackBins() int }); ok && h.StackBins() > 0 {
+		rec.bins = h.StackBins()
 	}
-	// The REVIEW must show exactly the selected span (the view is not changed).
-	// When the span holds multiple periods of the same wave, CHEAT for speed:
-	// stack ONE period (small grid, every cycle is a hit → converges fast) and
-	// let the renderer TILE the stacked period back across the span.
-	stackLo, stackHi, period := mlo, mhi, 0
-	// Period search is roughly quadratic in the span and runs on the panel
-	// goroutine; on deep windows (e.g. 156k samples at 0.5 ms/div) it froze
-	// every key for minutes. Tiling is only a speed-up, so skip it there.
-	if mlo >= 0 && mhi-mlo <= srPeriodSpanMax {
-		alignSig := c1
-		if align == 1 {
-			alignSig = c2
-		}
-		if p := superres.DetectPeriodU8(alignSig, mlo, mhi); p >= 16 && p < mhi-mlo {
-			period, stackHi = p, mlo+p
+	tdivS := choose(seedTdiv > 0, seedTdiv, c.eng.Snapshot().TdivS)
+	span, ok := rec.place()
+	if !ok {
+		return fail(rec.tooLong(span.hi-span.lo, tdivS, c.tdivs))
+	}
+	at := edgeX
+	if edgeX >= 0 {
+		at -= float64(span.from)
+	}
+	st := superres.New(span.n, k)
+	st.Align, st.Format, st.SampleS, st.MaxBins = align, format, sampleS, rec.bins
+	gLo, gHi := span.lo, span.hi
+	if gLo >= 0 {
+		gLo -= span.from
+		gHi -= span.from
+		if span.period > 0 {
+			gHi = gLo + span.period
 		}
 	}
-	st := superres.New(cols, k)
-	st.Align, st.Format = align, taken[align].Format
-	st.SampleS = sampleS
-	if h, ok := c.eng.(interface{ StackBins() int }); ok {
-		st.MaxBins = h.StackBins()
-	}
-	if !st.SeedRefGate(c1, c2, edgeX, stackLo, stackHi) { // lo<0 → auto gate; else manual
+	upto := span.from + span.n
+	if !st.SeedRefGate(c1[span.from:upto], c2[span.from:upto], at, gLo, gHi) { // lo<0 → auto gate; else manual
 		if st.TooLong {
-			return fail(fmt.Sprintf("too long to stack at x%d: a lower factor, or a faster S/DIV", k))
+			return fail(rec.tooLong(choose(rec.screen > 0, rec.screen, cols), tdivS, c.tdivs))
 		}
 		return fail("ref unusable (flat/clipped) - freeze a cleaner frame")
 	}
@@ -344,8 +305,9 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	c.srStack, c.srActive, c.srStop = st, true, stop // srFocus preserved (gate-edit)
 	c.srT0, c.srStatus, c.srMean, c.srMean2, c.srBits, c.srResetReq = time.Now(), "stacking...", nil, nil, 0, false
 	c.srTaken = [2]sample.Trace{taken[align], taken[1-align]}
-	c.srFrames, c.srRejected = st.Hits, 0               // fresh counts (not stale from a prior arm)
-	c.srWinLo, c.srWinHi, c.srPeriod = mlo, mhi, period // review span + tile period
+	c.srFrames, c.srRejected = st.Hits, 0 // fresh counts (not stale from a prior arm)
+	c.srSpan, c.srCols = span, cols
+	c.srWinLo, c.srWinHi, c.srPeriod = span.lo, span.hi, span.period // review span + tile period
 	// resume so matching frames flow in; a Run/Stop/Single pressed while the
 	// seed ran off the panel goroutine stands (the seed's end must not put a
 	// Stop pressed meanwhile back to Run)
@@ -357,7 +319,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	if resume {
 		c.eng.SetRunning(true)
 	}
-	c.job(func() { c.srLoop(stop, st, seedTdiv, lanes) }) // pass the Stack in — the loop is its sole owner, no shared read
+	c.job(func() { c.srLoop(stop, st, span, seedTdiv, lanes) }) // pass the Stack in — the loop is its sole owner, no shared read
 	return true
 }
 
@@ -451,7 +413,7 @@ func (c *Controller) SuperresStatus() (active, review bool, bits float64, frames
 // touches srStack, so there is no data race with the renderer (which reads the
 // guarded srMean/srStatus/srBits snapshot).
 // TRLC-LINKS: REQ-DSO-140
-func (c *Controller) srLoop(stop chan struct{}, st *superres.Stack, seedTdiv float64, lanes [2]int) {
+func (c *Controller) srLoop(stop chan struct{}, st *superres.Stack, span srSpan, seedTdiv float64, lanes [2]int) {
 	var lastSeq uint64
 	var lastMean time.Time
 	reached := false // stop target hit (or geometry changed): stack is final, idle
@@ -509,7 +471,14 @@ func (c *Controller) srLoop(stop chan struct{}, st *superres.Stack, seedTdiv flo
 		if fr.cols < st.N {
 			continue // short frame: can't fill the n·K grid this time, skip it
 		}
-		st.Feed(fr.c1, fr.c2, fr.edgeX)
+		from, ok := span.of(st, fr)
+		if !ok {
+			continue // the trigger lies too near the record's end for the stretch
+		}
+		if fr.edgeX >= 0 {
+			fr.edgeX -= float64(from)
+		}
+		st.Feed(fr.c1[from:], fr.c2[from:], fr.edgeX)
 		res := st.Result(true, 0) // stats-only: cheap, for status + stop
 		c.mu.Lock()
 		if !c.srActive || c.srFPGABusy || c.srStack != st {
@@ -705,7 +674,7 @@ func (c *Controller) SuperresView() SuperresView {
 	defer c.mu.Unlock()
 	v := SuperresView{Active: c.srActive, Focus: c.srFocus, Status: c.srStatus, Bits: c.srBits, K: c.srK}
 	if c.srStack != nil {
-		v.GateLo, v.GateHi, v.N = c.srStack.GateLo, c.srStack.GateHi, c.srStack.N
+		v.GateLo, v.GateHi, v.N = c.srGate()
 		lanes, _ := superres.Lanes(c.srCh)
 		v.SampleS, v.K, v.Align = c.srStack.SampleS, c.srStack.K, lanes[c.srStack.Align&1]
 		v.WinLo, v.WinHi, v.Period = c.srWinLo, c.srWinHi, c.srPeriod

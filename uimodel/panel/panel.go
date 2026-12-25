@@ -384,6 +384,8 @@ type Controller struct {
 	srFrames     int        // stacked frame count (guarded by mu — srStack.Frames races)
 	srRejected   int        // rejected (non-matching) frame count (guarded by mu)
 	srResetReq   bool       // Reset softkey → srLoop clears the accumulation next tick
+	srSpan       srSpan     // what of the record the stack takes
+	srCols       int        // that record's samples
 	srWinLo      int        // the selected span (frozen on-screen window / manual gate):
 	srWinHi      int        // the review renders exactly this span, so the view is unchanged
 	srPeriod     int        // detected period within the span (samples); >0 → the stack is
