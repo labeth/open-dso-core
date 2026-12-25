@@ -422,6 +422,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		}
 	}
 	rep := wire.FrameReply{
+		Absent:         unread(f),
 		Seq:            f.Seq,
 		WinCols:        min(f.WinPoints, f.Len()),
 		SampleS:        f.SampleS,
@@ -690,6 +691,15 @@ func withIdle(f *sample.Frame, uncopied bool) *sample.Frame {
 	return &fc
 }
 
+// unread marks the channels f has no samples of, whatever stands in for them.
+// TRLC-LINKS: REQ-DSO-163
+func unread(f *sample.Frame) (none [2]bool) {
+	for ch := range min(len(f.Traces), len(none)) {
+		none[ch] = f.Traces[ch].Unread
+	}
+	return none
+}
+
 // hasWords reports a record of n samples with precision words for every
 // channel it holds.
 // TRLC-LINKS: REQ-DSO-163
@@ -784,7 +794,8 @@ func rawFrame(dst *wire.Frame, f *sample.Frame, off, vpc [2]float64, lend bool) 
 		return
 	}
 	hdr := wire.FrameReply{
-		Seq: f.Seq, EdgeX: f.TriggerAt, Ptp: f.SourcePtp, TdivS: f.Snapshot.TdivS, WinCols: min(f.WinPoints, n),
+		Absent: unread(f),
+		Seq:    f.Seq, EdgeX: f.TriggerAt, Ptp: f.SourcePtp, TdivS: f.Snapshot.TdivS, WinCols: min(f.WinPoints, n),
 		DisplayedS: f.Snapshot.DisplayedS, Interp: f.Flags.Has(sample.Interp), Norm: f.Snapshot.Norm,
 		Trigd: f.Status.Triggered, Coherent: f.Status.Coherent, IsEnv: f.Flags.Has(sample.Envelope), PeakDetect: f.Content == sample.PeakPairs, Ordered: f.Flags.Has(sample.Ordered), CaptureSampleS: captureSampleS(f),
 		Degraded: f.Status.Degraded, // a half capture's flag travels with the raw record it describes

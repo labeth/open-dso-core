@@ -622,7 +622,7 @@ let viewLeased = false; // the last poll asked for a view window
 // TRLC-LINKS: REQ-DSO-202
 function viewZoomed() {
   const f = frame;
-  return userZoomed && view.mode === "YT" && !!f && !!f.peak_detect && f.win_frac > 0 && !!f.c1 && f.c1.length > 1 && !!st && st.running;
+  return userZoomed && view.mode === "YT" && !!f && !!f.peak_detect && f.win_frac > 0 && frameLen(f) > 1 && !!st && st.running;
 }
 
 // viewParam is the poll's view-window lease: zoomed into a running live
@@ -633,7 +633,7 @@ function viewZoomed() {
 // cost frames, stop at once.
 // TRLC-LINKS: REQ-DSO-202
 function viewParam() {
-  const f = frame, w = view.win, n = f && f.c1 ? f.c1.length : 0;
+  const f = frame, w = view.win, n = frameLen(f);
   if (viewZoomed()) {
     // value indices: the page draws value i at i/(n-1); edge_frac and
     // win_frac are fractions of n
@@ -750,7 +750,7 @@ async function fetchFftRaw() {
     fftLeased = true;
     const since = fftRaw && st && st.running ? "&since=" + fftRaw.seq : "";
     const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since, within(FRAME_WAIT_MS));
-    if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && f.c1 && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
+    if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && frameLen(f) && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
   } catch (e) { /* transient — the next tick retries */ } finally { fftRawBusy = false; }
 }
 

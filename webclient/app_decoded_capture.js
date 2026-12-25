@@ -42,7 +42,7 @@ function dsAutoFill(p) {
   const r = dcfg.result && dcfg.result.ok ? dcfg.result : g && g.r, m = r && r.ok && r.meta;
   if (!m) return p;
   const q = { ...p };
-  const dt = r === dcfg.result ? (frame && frame.c1 ? frameDtS(frame, frame.c1.length) : 0) : g.dt;
+  const dt = r === dcfg.result ? (frameLen(frame) ? frameDtS(frame, frameLen(frame)) : 0) : g.dt;
   if (!q.haveThr && Number.isFinite(m.threshold)) { q.threshold = Math.round(m.threshold); q.haveThr = true; }
   if (!(q.baud > 0)) { // a UART's baud, a line code's bit rate (CAN's from its samples per bit)
     const rate = m.baud || m.bitrate || (m.samplesPerBit > 0 && dt > 0 ? 1 / (m.samplesPerBit * dt) : 0);

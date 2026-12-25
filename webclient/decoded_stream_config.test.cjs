@@ -18,7 +18,7 @@ const c = {
   dcfg: {result: null}, frame: null,
   // TRLC-LINKS: REQ-DSO-206
   frameDtS: () => 2e-9};
-vm.createContext(c);
+c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
 vm.runInContext(source, c);
 
 assert.throws(() => c.dsConfig(), /Set a manual decode threshold/, 'no decode: a threshold is still needed');

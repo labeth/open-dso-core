@@ -35,7 +35,7 @@ function busSettings() { return [decKey(), dcfg.baud, dcfg.bits, dcfg.cpol, dcfg
 // place is of one record only, its time stays true beside other records.
 // TRLC-LINKS: REQ-DSO-214
 function busPackets(r) {
-  const n = frame.c1.length, dt = frameDtS(frame, n), edge = frame.edge_frac >= 0 ? frame.edge_frac * (n - 1) : 0;
+  const n = frameLen(frame), dt = frameDtS(frame, n), edge = frame.edge_frac >= 0 ? frame.edge_frac * (n - 1) : 0;
   const ps = decodePackets(r, n);
   for (const p of ps) p.t = dt > 0 ? (p.i0 - edge) * dt : NaN;
   return ps;
@@ -46,7 +46,7 @@ function busPackets(r) {
 // its packets are not the repeats of those listed.
 // TRLC-LINKS: REQ-DSO-214
 function busOtherRecord() {
-  const was = busGeom, n = frame.c1.length, dt = frameDtS(frame, n);
+  const was = busGeom, n = frameLen(frame), dt = frameDtS(frame, n);
   busGeom = { n, dt };
   return !!was && (Math.abs(n - was.n) > was.n / 100 || Math.abs(dt - was.dt) > was.dt / 100);
 }
@@ -67,7 +67,7 @@ function busOnDecode() {
     return;
   }
   const r = dcfg.result;
-  if (!r || !r.ok || !frame || !frame.c1) { busRenderTable(); return; }
+  if (!r || !r.ok || !frameLen(frame)) { busRenderTable(); return; }
   if (frozen && dcfg.reviewIdx < 0 && busSel) return; // a zoomed packet holds the list
   busLive = busPackets(r);
   if (dcfg.layer && typeof layerApply === "function") busLive = layerApply(dcfg.layer, r.proto, busLive, { addr: dcfg.layerAddr, dir: dcfg.layerDir });
@@ -212,7 +212,7 @@ function escHTML(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
 function busZoom(i) {
   const row = busPk.select(i);
-  if (!row || !frame || !frame.c1) return;
+  if (!row || !frameLen(frame)) return;
   busSelId = row.id;
   if (!frozen) {
     frozen = true; $("freeze").classList.add("on"); refreshAria();
@@ -220,7 +220,7 @@ function busZoom(i) {
   }
   const at = row.t; // the list is made again from the held frame
   computeDecode();
-  const n = frame.c1.length;
+  const n = frameLen(frame);
   const cands = busPackets(dcfg.result).filter((p) => pkRowKey(p) === row.key);
   if (!cands.length) {
     busSel = { stale: true, n };
@@ -270,7 +270,7 @@ function busPacketPanel() {
 // time on the plot (called by drawDecode).
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
 function busDrawSel(g, bandY, bandH) {
-  if (!busSel || busSel.stale || !frame || !frame.c1 || frame.c1.length !== busSel.n) return;
+  if (!busSel || busSel.stale || !frameLen(frame) || frameLen(frame) !== busSel.n) return;
   const x0 = xForCol(busSel.i0, busSel.n), x1 = xForCol(busSel.i1, busSel.n);
   if (x1 < 0 || x0 > CW) return;
   g.fillStyle = hexA(ink("accent"), .14); g.fillRect(x0, 0, Math.max(dpr, x1 - x0), bandY - 4 * dpr);

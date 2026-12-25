@@ -55,7 +55,7 @@ function bus() {
     setTimeout: (f) => timers.push(f),
     // TRLC-LINKS: REQ-DSO-214
     eng: (v) => (v * 1e6).toFixed(0) + " us" };
-  vm.createContext(c);
+  c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
   const src = read('app_bus.js'), dec = read('app_decode.js');
   vm.runInContext(cut('decode.js', 'function frameDtS', '// TRLC-LINKS') + dec.slice(dec.indexOf('// decKey names the bus'), dec.indexOf('// TRLC-LINKS: REQ-DSO-207\nfunction computeDecode')) +
     src.slice(src.indexOf('const busPk'), src.indexOf('// busZoom selects a packet')) + src.slice(src.indexOf('// Unfreezing clears'), src.indexOf('// busStreamOk reports')) +
@@ -163,7 +163,7 @@ function bus() {
     visStreamed: () => false,
     // TRLC-LINKS: REQ-DSO-278
     visIngest: (s) => { s.n++; got.push(c.dcfg.baud); } };
-  vm.createContext(c);
+  c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
   const dec = read('app_decode.js'), src = read('app_bus.js'), i = src.indexOf('// busSettings');
   vm.runInContext(dec.slice(dec.indexOf('// decKey names the bus'), dec.indexOf('// TRLC-LINKS: REQ-DSO-207\nfunction computeDecode')) + (i < 0 ? '' : src.slice(i, src.indexOf('\n\n', i))) +
     cut('app_visual.js', '// visReset starts', '// visSound plays'), c);
@@ -186,7 +186,7 @@ function bus() {
     sgClear: (s) => { s.rows = 0; },
     // TRLC-LINKS: REQ-DSO-068
     spgRender() {} };
-  vm.createContext(c);
+  c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
   vm.runInContext(cut('app_views.js', '$("spgCh").onchange', '// TRLC-LINKS'), c);
   els.spgCh.onchange();
   eq([c.spg.ch, c.spg.sg.rows, c.spg.lastSeq], [2, 0, -1], "another channel starts the waterfall over, on the frame held too");
@@ -195,7 +195,7 @@ function bus() {
 // ---- a badge's tip where the badge stands still ----
 {
   const c = {};
-  vm.createContext(c);
+  c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
   vm.runInContext(cut('app_shell.js', '// markPlace puts', 'const PAD'), c);
   const el = { hidden: true, style: {} };
   // TRLC-LINKS: REQ-DSO-308
@@ -218,7 +218,7 @@ function bus() {
     createElement: () => ({ disabled: false }) },
   // TRLC-LINKS: REQ-DSO-219
   held: () => false };
-  vm.createContext(c);
+  c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
   vm.runInContext(cut('app_ui.js', 'function mirrorSync', '// TRLC-LINKS: REQ-DSO-219\nfunction syncMirrors'), c);
   const src = list(["1", "1 V"], ["2", "2 V"]), m = list(["1", "1 V"], ["2", "2 V"]);
   src.options[0].textContent = "10 V"; src.options[1].textContent = "20 V"; src.options[1].disabled = true;
@@ -257,7 +257,7 @@ function bus() {
         // TRLC-LINKS: REQ-DSO-014
         json: async () => ({ ok: true, gen: 1 }) };
     } };
-  vm.createContext(c);
+  c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
   vm.runInContext(cut('app_zonemask.js', 'function zmPackMask', '// --- mask build from') + '\nfunction zmStatus() {}\nfunction zmCplOK() { return true; }\n' + js.slice(at, js.indexOf('\n};', at) + 3), c);
   await els.zmBuild.onclick();
   eq([...Buffer.from(sent.lo_b64, 'base64')], [78, 78, 178, 178], "a V/div changed while the mask is built starts it over: its low side");
