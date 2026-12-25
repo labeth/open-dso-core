@@ -74,6 +74,8 @@ func (c *HALCycle) details(ctx context.Context, f *sample.Frame, w hal.Window, t
 	now := time.Now()
 	wanted := !c.running || c.inst.MomentsLeased()
 	due := e.at.IsZero() || now.Sub(e.at) >= EdgeDetailEvery || wanted && !c.moments.on
+	// not with every edge read: a trigger that comes and goes has one a capture
+	means := wanted && (e.at.IsZero() || !c.moments.on || !now.Before(c.moments.again))
 	if c.moments.on = wanted; e.at.IsZero() || !wanted {
 		c.moments.of = c.moments.of[:0] // another setting's or record's
 	}
@@ -83,7 +85,7 @@ func (c *HALCycle) details(ctx context.Context, f *sample.Frame, w hal.Window, t
 	if due || triggered && !e.has {
 		e.at = now
 		e.read++
-		if wanted && !now.Before(c.moments.next) {
+		if means && !now.Before(c.moments.next) {
 			c.readMoments(ctx, f, w, e.read)
 		}
 	}

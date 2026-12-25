@@ -14,7 +14,7 @@ import (
 
 // An envelope's extremes do not tell its record's mean and RMS. So while
 // somebody shows one (instrument.LeaseMoments), and of a stopped record, with the
-// edge windows, twice a second, a few raw stretches of the same capture are
+// edge windows but at most twice a second, a few raw stretches of the same capture are
 // read, reduced at once to each channel's moments (measure.EnvelopeMoments) and
 // let go: the frames carry four numbers a channel (sample.Trace.Moments), never
 // samples. A window as short as the stretches together is read whole.
@@ -23,24 +23,30 @@ const (
 	// stretchWindows stretches are read, one in each quarter of the screen's
 	// window: the reads one round trip to the SDS1000's SRAM holds.
 	stretchWindows = 4
-	// stretchSamples is a stretch's acquired samples: one burst of that SRAM
-	// at two samples a word. A decimated word holds one: half as many.
-	stretchSamples = 8128
+	// stretchSamples is a stretch's acquired samples: half a burst of that SRAM
+	// at two samples a word. A decimated word holds one: half as many. (With a
+	// quarter of a burst a square wave's mean was off by a code.)
+	stretchSamples = 4064
 	// stretchLead is read before a stretch's first whole bucket, for the
 	// samples its conditioning takes from the ends (dsp.PrecisionGuard).
 	stretchLead = 32
 	// stretchShare is the least time from one read to the next, in times its
-	// own: they never take more than a sixteenth of a pass's.
-	stretchShare = 15
+	// own: an open page, which shows a mean at once, costs the scope at most a
+	// hundredth of its captures.
+	stretchShare = 99
+	// stretchHaste is that for the first read at another setting, whose values
+	// somebody waits for.
+	stretchHaste = 15
 )
 
 // momentCarry is the moments read last, carried to the frames until the next
 // read, and when that may be.
 type momentCarry struct {
-	of   []sample.Moments // by channel
-	next time.Time
-	on   bool   // somebody asks for them (instrument.LeaseMoments)
-	turn uint64 // the reads so far: each goes elsewhere in its quarter
+	of    []sample.Moments // by channel
+	next  time.Time        // of another setting
+	again time.Time        // of the same one
+	on    bool             // somebody asks for them (instrument.LeaseMoments)
+	turn  uint64           // the reads so far: each goes elsewhere in its quarter
 }
 
 // readMoments reads the moments of envelope f, which window w read, as read
@@ -52,7 +58,8 @@ func (c *HALCycle) readMoments(ctx context.Context, f *sample.Frame, w hal.Windo
 	start := time.Now()
 	defer func() {
 		now := time.Now()
-		m.next = now.Add(stretchShare * now.Sub(start))
+		took := now.Sub(start)
+		m.next, m.again = now.Add(stretchHaste*took), start.Add(max(stretchShare*took, EdgeDetailEvery))
 	}()
 	raw, buckets := c.rawContent(), f.Len()/2
 	if w.Span <= 0 || buckets == 0 || c.plan.Content != 0 && !c.plan.Content.Has(raw) {

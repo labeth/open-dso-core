@@ -133,7 +133,8 @@ func EdgeRead(f *sample.Frame) uint64 {
 	return 0
 }
 
-// EdgeDetailEvery is how often the edge windows are read: the two reads cost a
-// live frame about 25 ms (and the moments' stretches as much), which on every frame took the rate from 28 to 16 a
-// second; the measurements they serve repaint four times a second.
+// EdgeDetailEvery is how often the edge windows are read, and the moments'
+// stretches at the most: the edge windows' two reads cost a live frame about
+// 25 ms, which on every frame took the rate from 28 to 16 a second; the
+// measurements they serve repaint four times a second.
 const EdgeDetailEvery = 500 * time.Millisecond
