@@ -631,7 +631,8 @@ func (c *HALCycle) reading() {
 // placeChannels puts frame f's traces in channel order, one a channel of
 // the n the scope has: the frame's readers take trace i as channel i. A
 // channel off, which the board did not read, gets a flat trace at the
-// format's centre, as long as the others, that nothing shows.
+// format's centre, as long as the others, that nothing shows; beside a record
+// of a slot's length, a trace without samples (sample.Trace.Absent).
 // TRLC-LINKS: REQ-DSO-001, REQ-DSO-1003
 func placeChannels(f *sample.Frame, n int) {
 	if len(f.Traces) == 0 || len(f.Traces) >= n {
@@ -652,6 +653,10 @@ func placeChannels(f *sample.Frame, n int) {
 		}
 		t := sample.Trace{Ch: ch, Format: tmpl.Format, PrecisionFrac: tmpl.PrecisionFrac, Valid: tmpl.Valid, Scale: tmpl.Scale, CodesPerDiv: tmpl.CodesPerDiv, Held: tmpl.Held, Unread: true}
 		mid := tmpl.Format.Mid
+		if tmpl.Valid > slotMin/2 && len(tmpl.Min8) == 0 {
+			placed[ch] = t
+			continue
+		}
 		if tmpl.Format.Storage == sample.U16 {
 			t.Codes16 = slices.Repeat([]uint16{uint16(mid)}, len(tmpl.Codes16)) //nolint:gosec // G115: a code of the format
 		}

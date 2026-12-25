@@ -1,6 +1,9 @@
 package sample
 
-import "slices"
+import (
+	"slices"
+	"sync/atomic"
+)
 
 // RecordID names one stored acquisition record, so a re-read while stopped
 // and an event joined to a record find the same one.
@@ -277,8 +280,33 @@ type Trace struct {
 	CodesPerDiv   float64
 	Probe         float64   // the probe factor Scale's volts were taken behind (0: not stated)
 	Ends          [2]uint16 // the converter's lowest and highest sample as precision words, on the 8-bit view of wider words (zero: Format's)
-	Unread        bool      // no samples: the channel was not read, and a flat line holds its place
+	Unread        bool      // no samples: the channel was not read; a flat line holds its place, or nothing (FlatLine)
 }
+
+// Absent reports a channel that was not read and has not even a flat line's
+// codes: a long record's memory is not spent on it.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func (t *Trace) Absent() bool { return t.Unread && len(t.Codes8) == 0 && len(t.Codes16) == 0 }
+
+// FlatLine is n codes of the 8-bit view at its centre, for a reader that needs
+// a line for a channel that is not there. Every caller has the same memory, as
+// long as the longest one asked for: it is not to be written. ANY.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func FlatLine(n int) []uint8 {
+	n = max(n, 0)
+	if p := flatLine.Load(); p != nil && len(*p) >= n {
+		return (*p)[:n:n]
+	}
+	c := slices.Repeat([]uint8{flatCode}, n)
+	flatLine.Store(&c)
+	return c
+}
+
+// flatLine is the longest flat line so far.
+var flatLine atomic.Pointer[[]uint8]
+
+// flatCode is the 8-bit view's centre.
+const flatCode = 128
 
 // Word returns sample i as a stored word, from Codes8 or Codes16.
 // TRLC-LINKS: REQ-DSO-1003

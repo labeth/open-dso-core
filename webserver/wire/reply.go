@@ -191,7 +191,7 @@ func (f *Frame) FromRecord(rep FrameReply, codes [2][]uint8, words [2][]uint16) 
 	precision := len(words[0]) > 0 && len(words[0]) == len(codes[0]) && len(words[1]) == len(codes[1])
 	lent := rep.Lent[0].Len() > 0
 	for ch := range codes {
-		t := f.replyTrace(&rep, ch, precision || lent && len(rep.Lent[0].U16) > 0)
+		t := f.replyTrace(&rep, ch, precision || lent && rep.Lent[0].storage() == "u16")
 		switch {
 		case lent:
 			t.Lent = rep.Lent[ch]

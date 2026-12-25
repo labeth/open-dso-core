@@ -218,11 +218,15 @@ func codes8(f *sample.Frame, ch int) []uint8 {
 }
 
 // Channel is trace ch's first valid codes on the 8-bit view; the first
-// trace's that has codes when ch's is short of them.
+// trace's that has codes when ch's is short of them. A channel the record
+// does not hold (sample.Trace.Absent) is a flat line, not another's signal.
 // TRLC-LINKS: REQ-DSO-018
 func Channel(f *sample.Frame, ch, valid int) []uint8 {
 	if c := codes8(f, ch); len(c) > 0 && len(c) >= valid {
 		return c[:valid]
+	}
+	if ch >= 0 && ch < len(f.Traces) && f.Traces[ch].Absent() {
+		return sample.FlatLine(valid)
 	}
 	return codes8(f, first(f))[:valid]
 }

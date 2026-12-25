@@ -87,6 +87,7 @@ func (rs records) Take(ctx context.Context, want float64, wait time.Duration) (w
 func (s *Scope) recordOf(f *sample.Frame) (wire.Record, bool) {
 	rec := wire.Record{Seq: f.Seq, SampleS: f.SampleS, TdivS: f.Snapshot.TdivS}
 	if s.twoChannel8() {
+		f = withIdle(f, false)
 		n := min(f.Len(), len(f.Codes8(0)), len(f.Codes8(1)))
 		if n < recordMin {
 			return rec, false

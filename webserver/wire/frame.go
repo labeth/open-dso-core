@@ -196,6 +196,26 @@ type LentSamples struct {
 	Samples
 	Shift int  // added to each word, within its storage's range
 	Flat  bool // each word is sent as mid-scale (a grounded input)
+	// Line, when over 0, is a flat line of so many words that lie nowhere (a
+	// channel the record does not hold), Wide ones of 16 bits.
+	Line int
+	Wide bool
+}
+
+// Len is the segment's word count.
+// TRLC-LINKS: REQ-DSO-163
+func (s LentSamples) Len() int { return max(s.Samples.Len(), s.Line) }
+
+// storage names the segment's word type; "" when it holds none.
+// TRLC-LINKS: REQ-DSO-163
+func (s LentSamples) storage() string {
+	switch {
+	case s.Line > 0 && s.Wide:
+		return "u16"
+	case s.Line > 0:
+		return "u8"
+	}
+	return s.Samples.storage()
 }
 
 // Frame is a published frame as /api/frame.bin serves it. A scope fills it (FromSample
@@ -355,8 +375,14 @@ func (t *FrameTrace) segments() [4]LentSamples {
 // TRLC-LINKS: REQ-DSO-163
 func (s LentSamples) appendWords(dst []byte, a, b int) []byte {
 	at := len(dst)
-	if len(s.U16) > 0 {
-		if s.Flat {
+	if s.Line > 0 && !s.Wide {
+		for range b - a {
+			dst = append(dst, 0x80)
+		}
+		return dst
+	}
+	if s.storage() == "u16" {
+		if s.Flat || s.Line > 0 {
 			for range b - a {
 				dst = append(dst, 0, 0x80)
 			}
@@ -425,7 +451,7 @@ func (f *Frame) AppendPayload(dst []byte, at, n int) []byte {
 	for i := range f.Traces {
 		for _, s := range f.Traces[i].segments() {
 			size := 1
-			if len(s.U16) > 0 {
+			if s.storage() == "u16" {
 				size = 2
 			}
 			long := s.Len() * size
