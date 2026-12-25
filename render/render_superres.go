@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/superres"
 )
 
@@ -74,6 +75,8 @@ func drawSuperresTrace(sf Canvas, p plotArea, hud HUD) {
 	if nb == 0 {
 		return
 	}
+	ch := hud.takenAs(min(max(hud.SRAlign, 0), MaxChans-1), &hud.SRTaken[0], p.cpd)
+	at := func(v float32) int { return p.sy(ch.shown(p.cpd, float64(v))) }
 	K := max(hud.SRk, 1)
 	winLo, winHi := float64(hud.SRWinLo), float64(hud.SRWinHi)
 	if winHi <= winLo { // no recorded span: render the whole grid across the screen
@@ -127,8 +130,10 @@ func drawSuperresTrace(sf Canvas, p plotArea, hud HUD) {
 			havePrev = false
 			continue
 		}
-		yHi := p.sy(float64(hi)) // higher code → higher on screen (smaller y)
-		yLo := p.sy(float64(lo))
+		yHi, yLo := at(hi), at(lo) // higher code → higher on screen (smaller y)
+		if yHi > yLo {             // inverted
+			yHi, yLo = yLo, yHi
+		}
 		// Connect from the previous column so single-sample columns still form a line.
 		if havePrev {
 			if prevY < yHi {
@@ -139,7 +144,7 @@ func drawSuperresTrace(sf Canvas, p plotArea, hud HUD) {
 			}
 		}
 		vline(sf, x, yHi, yLo, colSR)
-		prevY, havePrev = p.sy(float64((lo+hi)/2)), true
+		prevY, havePrev = at((lo+hi)/2), true
 	}
 }
 
@@ -310,14 +315,16 @@ func drawSuperresXY(sf Canvas, p plotArea, hud HUD) {
 	if x == nil || y == nil {
 		return
 	}
+	cx, cy := hud.takenAs(xl.ch, xl.taken, p.cpd), hud.takenAs(yl.ch, yl.taken, p.cpd)
+	zx, zy := cx.small(p.cpd), cy.small(p.cpd)
 	px, py := -1, -1
 	for i := range nOut {
 		if !vx[i] || !vy[i] { // gap in either channel → lift the pen
 			px = -1
 			continue
 		}
-		sx := int(x[i] * float64(p.w-1) / 255.0)
-		sy := p.sy(y[i])
+		sx := int(min(max(zx.of(x[i]), 0), 255) * float64(p.w-1) / 255.0)
+		sy := p.sy(zy.of(y[i]))
 		if px >= 0 {
 			drawLine(sf, px, py, sx, sy, colMath)
 		}
@@ -328,16 +335,17 @@ func drawSuperresXY(sf Canvas, p plotArea, hud HUD) {
 
 // srLane is one super-res lane's review mean on its scope channel.
 type srLane struct {
-	ch   int
-	mean []float32
+	ch    int
+	mean  []float32
+	taken *sample.Trace // its scale
 }
 
 // srChans is the stack's two lanes on their scope channels, the lower
 // channel first (C1 and C2 on a two-channel scope, whichever was aligned).
 // TRLC-LINKS: REQ-DSO-021
 func srChans(hud HUD) (lo, hi srLane) {
-	a := srLane{hud.SRAlign, hud.SRMean}
-	b := srLane{superres.Other(hud.SRAlign), hud.SRMean2}
+	a := srLane{hud.SRAlign, hud.SRMean, &hud.SRTaken[0]}
+	b := srLane{superres.Other(hud.SRAlign), hud.SRMean2, &hud.SRTaken[1]}
 	if a.ch > b.ch {
 		return b, a
 	}

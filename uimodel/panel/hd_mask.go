@@ -202,7 +202,7 @@ type hdMaskMap struct {
 	ratio, at  float64 // mask columns a sample; the trigger's column
 	edge       float64 // the trigger's sample
 	from, to   float64 // the samples that are tested
-	z          float64 // divisions a code
+	z, shift   float64 // divisions a code, and above the centre
 	invert, ok bool
 }
 
@@ -219,7 +219,8 @@ func (h *hdFill) maskMap(k *engine.Mask) (m hdMaskMap) {
 		return m
 	}
 	ch := s.chOf(k.Ch)
-	m = hdMaskMap{k: k, ratio: 1, edge: h.g.edgeX, z: float64(max(s.vert[ch].zoom, 1)) / s.cpdOf(ch), invert: s.hasInv && s.inv[ch], ok: true}
+	m = hdMaskMap{k: k, ratio: 1, edge: h.g.edgeX, invert: s.hasInv && s.inv[ch], ok: true}
+	m.z, m.shift = placed(f, s, ch) // on the trace of the record it is laid on
 	pos := s.st.TrigPosFrac
 	if math.IsNaN(pos) || pos < 0 || pos > 1 {
 		pos = .5
@@ -270,7 +271,7 @@ func (h *hdFill) maskBand(k *engine.Mask) {
 			out.Low, out.High = append(out.Low, 1), append(out.High, 0)
 			continue
 		}
-		a, b := (float64(lo)-sample.Mid8)*m.z, (float64(hi)-sample.Mid8)*m.z
+		a, b := (float64(lo)-sample.Mid8)*m.z+m.shift, (float64(hi)-sample.Mid8)*m.z+m.shift
 		if m.invert {
 			a, b = -b, -a
 		}

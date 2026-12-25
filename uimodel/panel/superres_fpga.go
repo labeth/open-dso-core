@@ -93,6 +93,7 @@ func (c *Controller) srFPGARun() {
 	var sig []uint8
 	var fine []float64
 	var sampleS, edgeX float64
+	var taken [2]sample.Trace
 	stale, st := false, c.eng.Snapshot()
 	c.frameFn(func(f *sample.Frame) {
 		if stale = f != nil && st.Running && otherCapture(&st, f); stale {
@@ -112,6 +113,7 @@ func (c *Controller) srFPGARun() {
 			}
 		}
 		sampleS, edgeX = f.SampleS, f.TriggerAt
+		taken = srTaken(f, [2]int{ch, superres.Other(ch)})
 	})
 	if stale { // the crossing level would be read at the scale before
 		c.srSetStatus("FPGA: still acquiring at these settings - run it again")
@@ -178,7 +180,7 @@ func (c *Controller) srFPGARun() {
 			return
 		}
 		mean, mean2 := res.Result.Mean, res.Result.Mean2
-		c.srStack, c.srMean, c.srMean2 = res.Stack, mean, mean2
+		c.srStack, c.srMean, c.srMean2, c.srTaken = res.Stack, mean, mean2, taken
 		gate, screen := fpgaReviewSpan(res.Stack.N, int(req.Stack.PreSamples), tdiv, res.SampleS, posFrac)
 		res.Stack.GateLo, res.Stack.GateHi = gate, gate+res.Stack.N
 		c.srWinLo, c.srWinHi, c.srPeriod = 0, screen, 0

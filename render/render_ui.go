@@ -199,9 +199,7 @@ func drawMiniScope(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func miniScopeChan(sf Canvas, f *sample.Frame, hud HUD, ch, x0, w int, yOf func(uint8) int) {
 	col := chanColor(ch)
-	raw := hud.Ch[ch]
-	raw.Inv = false // the miniature shows the record as it is
-	z, plain := raw.small(codesPerDiv(f)), yOf
+	z, plain := hud.Ch[ch].small(codesPerDiv(f)), yOf
 	yOf = func(v uint8) int { return plain(uint8(min(max(math.Round(z.of(float64(v))), 0), 255))) }
 	if f.Flags.Has(sample.Envelope) {
 		mn, mx := f.Min8(ch), f.Max8(ch)

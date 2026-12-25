@@ -359,9 +359,10 @@ type Controller struct {
 	srFPGABusy bool          // an FPGA stacking session is running (superres_fpga.go)
 	srCh       int           // stacked/aligned channel (0=C1,1=C2)
 	srT0       time.Time
-	srMean     []float32 // latest crunched trace for the review render (guarded by mu)
-	srMean2    []float32 // the OTHER channel's crunched trace (stacked X-Y / dual FFT)
-	srBits     float64   // latest measured bits gained (guarded by mu)
+	srMean     []float32       // latest crunched trace for the review render (guarded by mu)
+	srMean2    []float32       // the OTHER channel's crunched trace (stacked X-Y / dual FFT)
+	srTaken    [2]sample.Trace // how the codes of srMean and srMean2 were taken (no words)
+	srBits     float64         // latest measured bits gained (guarded by mu)
 
 	// Mask testing (device flow, docs/zonemask-plan.md §3): build a golden
 	// envelope from N live frames on the trigger-source channel, dilate by the

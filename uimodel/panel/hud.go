@@ -53,6 +53,7 @@ func (c *Controller) fillHUD(hud *render.HUD, s *sv) {
 	sv := c.SuperresView()
 	hud.SRActive, hud.SRFocus, hud.SRStatus = sv.Active, sv.Focus, sv.Status
 	hud.SRBits, hud.SRMean, hud.SRk = sv.Bits, sv.Mean, sv.K
+	hud.SRTaken = sv.Taken
 	hud.SRMean2, hud.SRAlign, hud.SRSampleS = sv.Mean2, sv.Align, sv.SampleS
 	hud.SRGateLo, hud.SRGateHi, hud.SRN = sv.GateLo, sv.GateHi, sv.N
 	hud.SRWinLo, hud.SRWinHi, hud.SRPeriod = sv.WinLo, sv.WinHi, sv.Period

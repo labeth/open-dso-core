@@ -29,24 +29,46 @@ type lens struct{ z, up float64 }
 // TRLC-LINKS: REQ-DSO-015, REQ-DSO-021
 func (hud HUD) taken(f *sample.Frame) HUD {
 	for ch := range min(hud.numChans(), MaxChans) {
-		c := &hud.Ch[ch]
-		if c.own = (ownScale{}); f == nil || ch >= len(f.Traces) || !(c.VdivV > 0) {
-			continue
-		}
-		cpd := codesPerDiv(f)
-		vpc, off := c.scale(cpd)
-		o, v := hal.ScaleOf(&f.Traces[ch], cpd, nil, max(c.Probe, 1), off, vpc)
-		if o == off && v == vpc {
-			continue
-		}
-		if hud.Ladder != nil { // a step drawn zoomed may state its own V/div
-			o, v = hal.ScaleOf(&f.Traces[ch], cpd, hud.Ladder(ch), max(c.Probe, 1), off, vpc)
-		}
-		if o != off || v != vpc {
-			c.own = ownScale{vpc: v, off: o, set: true}
+		hud.Ch[ch].own = ownScale{}
+		if f != nil && ch < len(f.Traces) {
+			hud.Ch[ch] = hud.takenAs(ch, &f.Traces[ch], codesPerDiv(f))
 		}
 	}
 	return hud
+}
+
+// takenAs is channel ch with the scale trace t was taken with, where it is not
+// the one of now.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-021
+func (hud *HUD) takenAs(ch int, t *sample.Trace, cpd float64) Channel {
+	c := hud.Ch[ch]
+	if c.own = (ownScale{}); !(c.VdivV > 0) {
+		return c
+	}
+	vpc, off := c.scale(cpd)
+	o, v := hal.ScaleOf(t, cpd, nil, max(c.Probe, 1), off, vpc)
+	if o == off && v == vpc {
+		return c
+	}
+	if hud.Ladder != nil { // a step drawn zoomed may state its own V/div
+		o, v = hal.ScaleOf(t, cpd, hud.Ladder(ch), max(c.Probe, 1), off, vpc)
+	}
+	if o != off || v != vpc {
+		c.own = ownScale{vpc: v, off: o, set: true}
+	}
+	return c
+}
+
+// shown is where the converter's code v is drawn: on the channel's trace, with
+// its zoomed step, its invert and the scale its record was taken with. What is
+// drawn over a trace in its codes (a zone, a mask, the super-res review) goes
+// through it.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-021
+func (c *Channel) shown(cpd, v float64) float64 {
+	if c.Inv {
+		v = 255 - v
+	}
+	return c.lens(cpd).of(v)
 }
 
 // scale is how the channel's codes read at the probe tip.
@@ -69,17 +91,19 @@ func (c *Channel) lens(cpd float64) lens {
 	if c.Cpl == dsp.CoupleDC {
 		l.up = (c.OffV*max(c.Probe, 1) - c.own.off) * cpd / div
 	}
-	if c.Inv {
-		l.up = -l.up
+	if c.Inv { // inverted codes are mirrored about 127.5 (255 - code), not the centre
+		l.up = l.z - float64(max(c.Zoom, 1)) - l.up
 	}
 	return l
 }
 
 // small is lens for the pictures that show the converter's codes as they are,
-// a step drawn zoomed too (X-Y and the miniatures).
+// not inverted, a step drawn zoomed too (X-Y and the miniatures).
 // TRLC-LINKS: REQ-DSO-015, REQ-DSO-021
 func (c *Channel) small(cpd float64) lens {
-	l, z := c.lens(cpd), float64(max(c.Zoom, 1))
+	raw := *c
+	raw.Inv = false
+	l, z := raw.lens(cpd), float64(max(c.Zoom, 1))
 	return lens{z: l.z / z, up: l.up / z}
 }
 

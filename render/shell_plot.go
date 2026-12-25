@@ -1021,9 +1021,7 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		if pending { // the record is from before the trigger armed: dimmed with its traces
 			in, out = navPend[ch%len(navPend)], navPendOut[ch%len(navPendOut)]
 		}
-		c := hud.Ch[ch]
-		c.Inv = false // the record as it is
-		z := c.small(cpd)
+		z := hud.Ch[ch].small(cpd)
 		for v := range yOf {
 			yOf[v] = int16(bot - int(min(max(z.of(float64(v)), 0), 255))*(bot-top)/255) //nolint:gosec // a screen's row
 		}

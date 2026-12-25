@@ -79,7 +79,9 @@ requirements:
     taken with (Trace.Scale, Trace.Probe). Every reader of its codes takes the volts from them by one rule
     (hal.ScaleOf) - the drawing and the readings of the F-key layout (render, HUD.taken), the panel's analysis and the
     touch layout (panel, codeScale and placed), the page's reply and SCPI. The settings of now place it on the
-    screen, and another probe factor multiplies its volts. The view of a stopped roll is shown
+    screen, and another probe factor multiplies its volts. What is drawn over a trace in its codes (a zone, a mask,
+    the super-res review) lies on it so too, on a step that is a display zoom and inverted, on the page alike. A
+    super-res stack ends at a capture of another V/div or position. The view of a stopped roll is shown
     again at a setting made since. Status reports live_readout and frame_stages. A live envelope
     covers at least the screen - its words per bucket round up and the window widens about its centre. A live envelope
     of a full-rate record also carries two full-rate edge windows (1024 words around the trigger edge and around

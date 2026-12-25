@@ -79,3 +79,89 @@ func TestAHeldRecordIsThePictureReadAgain(t *testing.T) {
 		})
 	}
 }
+
+// overlays gives s what is drawn over a trace in the converter's codes, as at
+// has them in the record's: two zones and a mask, or with sr the super-res
+// review.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-014
+func overlays(s *rendertest.Scene, sr bool, at func(ch int, code float64) float64) {
+	h := &s.HUD
+	if sr {
+		for i, mean := range [2]*[]float32{&h.SRMean, &h.SRMean2} {
+			*mean = slices.Clone(*mean)
+			for j, v := range *mean {
+				if v >= 0 {
+					(*mean)[j] = float32(at(i, float64(v)))
+				}
+			}
+		}
+		h.SRTaken = [2]sample.Trace{s.Frame.Traces[0], s.Frame.Traces[1]}
+		return
+	}
+	f := s.Frame
+	span := float64(f.WinPoints) * f.SampleS
+	for ch := range 2 {
+		h.Zones = append(h.Zones, render.Zone{Ch: ch, DtLoS: -span / 4, DtHiS: span / 8 * float64(1+ch), CodeLo: int(at(ch, 106)), CodeHi: int(at(ch, 142))})
+	}
+	const n = 400
+	h.MaskMode, h.MaskCh, h.MaskWin, h.MaskSampleS, h.MaskTdivS = 1, 1, n, span/n, f.Snapshot.TdivS
+	for j := range n {
+		h.MaskLo = append(h.MaskLo, uint8(at(1, float64(100+j%8*2))))
+		h.MaskHi = append(h.MaskHi, uint8(at(1, float64(140+j%8*2))))
+	}
+}
+
+// What is drawn over a trace in its codes stays on it: the zones, the mask and
+// the super-res review of a held record are, pixel for pixel, those of the
+// record read again with the settings of now, on a step that is a zoom and
+// inverted too. (They stood still while the trace moved with the V/div.)
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-021, REQ-DSO-014
+func TestOverlaysStayOnAHeldRecordsTrace(t *testing.T) {
+	seq := uint64(1 << 41)
+	views := map[string]render.HUD{}
+	for _, s := range rendertest.Views() {
+		if len(s.HUD.SRMean) > 0 && s.HUD.ViewMode == 0 {
+			views["review"] = s.HUD
+			s.HUD.ViewMode = 1
+			views["review X-Y"] = s.HUD
+		}
+	}
+	if len(views) != 2 {
+		t.Fatal("no super-res review scene")
+	}
+	views["outlines"] = rendertest.Views()[0].HUD
+	for name, hud := range views {
+		for _, zoom := range []int{1, 2} {
+			for _, inv := range []bool{false, true} {
+				draw := func(k, up int, probe float64, with bool) []byte {
+					seq++
+					s := rendertest.Views()[0]
+					s.HUD = hud
+					s.HUD.Running = false
+					for ch := range 2 {
+						s.HUD.Ch[ch].Zoom, s.HUD.Ch[ch].Inv = zoom, inv
+					}
+					s.Frame = takenAt(s.Frame, &s.HUD, seq, k, up, probe)
+					if with {
+						overlays(&s, name != "outlines", func(_ int, c float64) float64 { return 128 + (c-128)/2*float64(k) + float64(up) })
+					}
+					sf := render.NewImage565(&render.Metrics800x480)
+					s.Draw(sf)
+					return render.EncodePNG(sf)
+				}
+				want := draw(1, 0, 1, true)
+				if bytes.Equal(want, draw(1, 0, 1, false)) {
+					t.Fatalf("%s: nothing drawn over the trace", name)
+				}
+				for _, tc := range []struct {
+					k, up int
+					probe float64
+				}{{2, 0, 1}, {1, 9, 1}, {1, 0, 10}, {2, -7, 10}} {
+					if got := draw(tc.k, tc.up, tc.probe, true); !bytes.Equal(got, want) {
+						t.Errorf("%s, zoom %d, inverted %v, taken at 1/%d of the V/div, %d codes up, 1/%g of the probe: another picture", name, zoom, inv, tc.k, tc.up, tc.probe)
+					}
+				}
+			}
+		}
+	}
+}

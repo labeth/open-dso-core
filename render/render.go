@@ -132,10 +132,11 @@ type HUD struct {
 	SRFocus   int // 0=watch, 1=gate-start, 2=gate-end, 3=review
 	SRStatus  string
 	SRBits    float64
-	SRMean    []float32 // align-channel review trace on the L·K fine grid; -1 = gap (nil unless review)
-	SRMean2   []float32 // the OTHER channel's review trace (stacked X-Y / dual FFT); -1 = gap
-	SRAlign   int       // which scope channel SRMean is; SRMean2 is superres.Other(SRAlign)'s
-	SRSampleS float64   // the stack's raw per-sample seconds (fine dt = SRSampleS/SRk)
+	SRMean    []float32       // align-channel review trace on the L·K fine grid; -1 = gap (nil unless review)
+	SRMean2   []float32       // the OTHER channel's review trace (stacked X-Y / dual FFT); -1 = gap
+	SRTaken   [2]sample.Trace // the scales SRMean and SRMean2 were taken with (no words)
+	SRAlign   int             // which scope channel SRMean is; SRMean2 is superres.Other(SRAlign)'s
+	SRSampleS float64         // the stack's raw per-sample seconds (fine dt = SRSampleS/SRk)
 	SRk       int
 	SRGateLo  int
 	SRGateHi  int
@@ -150,6 +151,7 @@ type HUD struct {
 	ZoneMode       int
 	Zones          []Zone
 	MaskMode       int // 0 off, 1 test, 2 stop-on-fail
+	MaskCh         int // the channel the mask is of
 	MaskLo, MaskHi []uint8
 	MaskWin        int
 	MaskPass       int64

@@ -206,3 +206,49 @@ func TestMaskOverlayThroughTime(t *testing.T) {
 		}
 	}
 }
+
+// A zone, a mask and the super-res review at the code of a flat trace lie on
+// that trace, whatever its step's zoom and its invert.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-014
+func TestOverlaysLieOnTheTrace(t *testing.T) {
+	const n, code = 1000, 136
+	flat, bound, mean := make([]uint8, n), make([]uint8, n), make([]float32, n)
+	for i := range flat {
+		flat[i], bound[i], mean[i] = code, code, code
+	}
+	for _, zoom := range []int{1, 5} {
+		for _, inv := range []bool{false, true} {
+			f := &sample.Frame{WinPoints: n, TriggerAt: n / 2, SampleS: 1e-9, Snapshot: sample.Settings{TdivS: 1e-7}, Traces: []sample.Trace{{Codes8: flat, Valid: n}}}
+			hud := HUD{NumChans: 1, TrigPosFrac: .5}
+			hud.Ch[0] = Channel{Show: true, Zoom: zoom, Inv: inv, VdivV: 1, Probe: 1}
+			rows := func(col Color, draw func(Canvas, HUD)) [2]int {
+				sf := NewImage565(m800)
+				draw(sf, hud)
+				lo, hi, ok := traceRows(sf, col)
+				if !ok {
+					t.Fatal("nothing drawn")
+				}
+				return [2]int{lo, hi}
+			}
+			want := rows(colC1, func(sf Canvas, h HUD) { drawTraces(sf, fullPlot, f, h, nil) })
+			for name, got := range map[string][2]int{
+				"zone": rows(colOK, func(sf Canvas, h HUD) {
+					h.Zones = []Zone{{DtLoS: -1e-7, DtHiS: 1e-7, CodeLo: code, CodeHi: code}}
+					drawZoneMask(sf, fullPlot, f, h, n, n/2, .5)
+				}),
+				"mask": rows(colMask, func(sf Canvas, h HUD) {
+					h.MaskMode, h.MaskLo, h.MaskHi, h.MaskWin = 1, bound, bound, n
+					drawZoneMask(sf, fullPlot, f, h, n, n/2, .5)
+				}),
+				"review": rows(colSR, func(sf Canvas, h HUD) {
+					h.SRFocus, h.SRMean, h.SRk, h.SRWinHi, h.SRN, h.SRTaken[0] = 3, mean, 1, n, n, f.Traces[0]
+					drawSuperresTrace(sf, fullPlot, h)
+				}),
+			} {
+				if got != want {
+					t.Errorf("zoom %d, inverted %v: the %s on rows %v, the trace on %v", zoom, inv, name, got, want)
+				}
+			}
+		}
+	}
+}

@@ -225,7 +225,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	var edgeX, sampleS, seedTdiv float64
 	var cols, winCols int
 	var seq uint64
-	var format sample.CodeFormat
+	var taken [2]sample.Trace
 	grab := func() {
 		c1, c2 = nil, nil
 		st := c.eng.Snapshot()
@@ -245,7 +245,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 			}
 			cols, edgeX, sampleS, winCols, seedTdiv, seq = v, f.TriggerAt, f.SampleS, f.WinPoints, f.Snapshot.TdivS, f.Seq
 			c1, c2 = srFrameCopy(f, v, lanes, nil, nil)
-			format = f.Traces[lanes[align]].Format
+			taken = srTaken(f, lanes)
 		})
 	}
 	grab()
@@ -319,7 +319,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 		}
 	}
 	st := superres.New(cols, k)
-	st.Align, st.Format = align, format
+	st.Align, st.Format = align, taken[align].Format
 	st.SampleS = sampleS
 	if !st.SeedRefGate(c1, c2, edgeX, stackLo, stackHi) { // lo<0 → auto gate; else manual
 		return fail("ref unusable (flat/clipped) - freeze a cleaner frame")
@@ -335,6 +335,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	}
 	c.srStack, c.srActive, c.srStop = st, true, stop // srFocus preserved (gate-edit)
 	c.srT0, c.srStatus, c.srMean, c.srMean2, c.srBits, c.srResetReq = time.Now(), "stacking...", nil, nil, 0, false
+	c.srTaken = [2]sample.Trace{taken[align], taken[1-align]}
 	c.srFrames, c.srRejected = st.Hits, 0               // fresh counts (not stale from a prior arm)
 	c.srWinLo, c.srWinHi, c.srPeriod = mlo, mhi, period // review span + tile period
 	// resume so matching frames flow in; a Run/Stop/Single pressed while the
@@ -492,7 +493,7 @@ func (c *Controller) srLoop(stop chan struct{}, st *superres.Stack, seedTdiv flo
 			continue // no new frame yet
 		}
 		lastSeq = fr.seq
-		if why := srFrameChange(st, fr, seedTdiv); why != "" {
+		if why := srFrameChange(st, fr, seedTdiv, c.srSeedScales(st)); why != "" {
 			c.srReachReview(st, why)
 			reached = true
 			continue
@@ -555,9 +556,10 @@ type SuperresView struct {
 	Focus          int // 0=watch, 1=gate-start, 2=gate-end, 3=review
 	Status         string
 	Bits           float64
-	Mean           []float32 // align-channel crunched trace (review only, Focus==3); nil otherwise
-	Mean2          []float32 // the OTHER channel's crunched trace (stacked X-Y / dual FFT)
-	Align          int       // which scope channel Mean is; Mean2 is superres.Other's
+	Mean           []float32       // align-channel crunched trace (review only, Focus==3); nil otherwise
+	Mean2          []float32       // the OTHER channel's crunched trace (stacked X-Y / dual FFT)
+	Taken          [2]sample.Trace // how Mean's and Mean2's codes were taken (no words)
+	Align          int             // which scope channel Mean is; Mean2 is superres.Other's
 	K              int
 	SampleS        float64
 	GateLo, GateHi int // stack gate on the frame (samples) — the live-view overlay
@@ -575,6 +577,7 @@ type srFrame struct {
 	seq           uint64
 	cols          int
 	sampleS, tdiv float64
+	taken         [2]sample.Trace // the lanes' scales
 	envelope      bool
 }
 
@@ -604,6 +607,7 @@ func (c *Controller) srTakeFrame(lastSeq uint64, lanes [2]int, buf1, buf2 *[]uin
 			return
 		}
 		fr.seq, fr.cols, fr.edgeX, fr.sampleS, fr.tdiv = f.Seq, v, f.TriggerAt, f.SampleS, f.Snapshot.TdivS
+		fr.taken = srTaken(f, lanes)
 		fr.c1, fr.c2 = srFrameCopy(f, v, lanes, *buf1, *buf2)
 		if fr.c1 == nil {
 			fr.seq = 0 // neither lane has a trace (switched off): no frame
@@ -626,14 +630,41 @@ func (c *Controller) srTakeFrame(lastSeq uint64, lanes [2]int, buf1, buf2 *[]uin
 // timebase change shows only as TdivS (else the stack keeps feeding 500 k
 // sample frames at 200 us/div).
 // TRLC-LINKS: REQ-DSO-140
-func srFrameChange(st *superres.Stack, fr srFrame, seedTdiv float64) string {
+func srFrameChange(st *superres.Stack, fr srFrame, seedTdiv float64, seed [2]sample.Trace) string {
 	if st.SampleS != 0 && fr.sampleS != 0 && fr.sampleS != st.SampleS {
 		return "scale changed - stack kept"
 	}
 	if seedTdiv > 0 && fr.tdiv > 0 && math.Abs(fr.tdiv-seedTdiv) > seedTdiv*1e-6 {
 		return "timebase changed - stack kept"
 	}
+	for i := range seed { // its codes are other volts: they do not average
+		if a, b := &seed[i], &fr.taken[i]; !a.Unread && !b.Unread && (a.Scale.PerCode != b.Scale.PerCode || a.Scale.OffsetV != b.Scale.OffsetV || a.Probe != b.Probe) {
+			return "V/div or position changed - stack kept"
+		}
+	}
 	return ""
+}
+
+// srTaken is how the traces of lanes were taken, without their words; a lane
+// that is switched off is Unread.
+// TRLC-LINKS: REQ-DSO-140, REQ-DSO-015
+func srTaken(f *sample.Frame, lanes [2]int) (out [2]sample.Trace) {
+	for i, ch := range lanes {
+		if out[i].Unread = true; ch < len(f.Traces) {
+			t := &f.Traces[ch]
+			out[i] = sample.Trace{Ch: t.Ch, Format: t.Format, Scale: t.Scale, Probe: t.Probe, Unread: t.Unread || len(f.Codes8(ch)) == 0}
+		}
+	}
+	return out
+}
+
+// srSeedScales is how the lanes of the stack st were taken when it was seeded.
+// TRLC-LINKS: REQ-DSO-140
+func (c *Controller) srSeedScales(st *superres.Stack) [2]sample.Trace {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := st.Align & 1
+	return [2]sample.Trace{c.srTaken[a], c.srTaken[1-a]}
 }
 
 // srFrameCopy copies a frame's first v samples of the stack's two lanes
@@ -675,7 +706,7 @@ func (c *Controller) SuperresView() SuperresView {
 		}
 	}
 	if c.srFocus == 3 {
-		v.Mean, v.Mean2 = c.srMean, c.srMean2
+		v.Mean, v.Mean2, v.Taken = c.srMean, c.srMean2, c.srTaken
 	}
 	return v
 }

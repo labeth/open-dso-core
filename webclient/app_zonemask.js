@@ -4,13 +4,13 @@
 // --- coordinate transforms (display point <-> edge-anchored zone coords) ---
 "use strict";
 // TRLC-LINKS: REQ-DSO-014
-function zmPointToZone(p) { // p = ptToNorm point -> {dtS, code}
+function zmPointToZone(p, n) { // p = ptToNorm point -> {dtS, code} on channel n's trace as drawn
   if (!frame || !frame.cols || !(frame.col_span_s > 0)) return null;
   const cols = frame.cols;
   const frac = view.win.a + p.x * (view.win.b - view.win.a);
   const c = frac * (cols - 1);
   const edgeCol = frame.edge_frac >= 0 ? frame.edge_frac * cols : cols / 2;
-  return { dtS: (c - edgeCol) * (frame.col_span_s / cols), code: codeAtY(p.y, 1) };
+  return { dtS: (c - edgeCol) * (frame.col_span_s / cols), code: chanCode(n, codeAtY(p.y, chanZoom(n))) };
 }
 
 // TRLC-LINKS: REQ-DSO-014
@@ -20,11 +20,12 @@ function zmZoneToRect(z) { // zone -> on-screen rect {x0,x1,y0,y1} in px, or nul
   const edgeCol = frame.edge_frac >= 0 ? frame.edge_frac * cols : cols / 2;
   const spc = frame.col_span_s / cols;
   const span = view.win.b - view.win.a || 1;
+  const n = (z.ch || 0) + 1, ya = yFor(chanCode(n, z.code_hi), chanZoom(n)), yb = yFor(chanCode(n, z.code_lo), chanZoom(n));
   // TRLC-LINKS: REQ-DSO-014
   const xOf = dt => ((edgeCol + dt / spc) / (cols - 1) - view.win.a) / span * CW;
   return {
     x0: xOf(Math.min(z.dt_lo_s, z.dt_hi_s)), x1: xOf(Math.max(z.dt_lo_s, z.dt_hi_s)),
-    y0: yFor(z.code_hi, 1), y1: yFor(z.code_lo, 1),
+    y0: Math.min(ya, yb), y1: Math.max(ya, yb),
   };
 }
 
@@ -55,7 +56,7 @@ function drawZones(g) {
     ? mg.tdiv_s === frame.tdiv_s && mg.sample_s > 0 && frame.col_span_s > 0 && frame.edge_frac >= 0
     : frame.win_frac === 1 && st && (frame.win_cols || st.win_cols) === zm.mask.win);
   if (maskVisible) {
-    const win = zm.mask.win, span = view.win.b - view.win.a || 1;
+    const mc = (zm.mask.ch || 0) + 1, win = zm.mask.win, span = view.win.b - view.win.a || 1;
     // the mask sample under each drawn column, once for both envelopes
     const js = new Float64Array((CW + 1) >> 1);
     for (let x = 0, k = 0; x < CW; x += 2, k++) {
@@ -70,7 +71,7 @@ function drawZones(g) {
       for (let x = 0, k = 0; x < CW; x += 2, k++) {
         const j = js[k];
         if (j < 0 || j >= win) { started = false; continue; }
-        const y = yFor(env[j], 1);
+        const y = yFor(chanCode(mc, env[j]), chanZoom(mc));
         if (!started) { g.moveTo(x, y); started = true; } else g.lineTo(x, y);
       }
       g.stroke();
@@ -79,7 +80,7 @@ function drawZones(g) {
   if (zm.failMark && frame) { // violation marker on a gallery frame
     const span = view.win.b - view.win.a || 1;
     const x = (zm.failMark.frac - view.win.a) / span * CW;
-    const y = yFor(zm.failMark.code, 1);
+    const n = zm.failMark.ch + 1, y = yFor(chanCode(n, zm.failMark.code), chanZoom(n));
     g.strokeStyle = ink("dec-bad", "#f05050");
     g.lineWidth = 2 * dpr;
     g.beginPath(); g.arc(x, y, 9 * dpr, 0, 2 * Math.PI); g.stroke();
@@ -118,12 +119,11 @@ function zmPointerMove(p) {
 // TRLC-LINKS: REQ-DSO-014
 function zmPointerUp() {
   if (!zm.drawArmed || !zm.drawA || !zm.drawB) return false;
-  const a = zmPointToZone(zm.drawA), b = zmPointToZone(zm.drawB);
+  const ch = +$("zmCh").value || 0, a = zmPointToZone(zm.drawA, ch + 1), b = zmPointToZone(zm.drawB, ch + 1);
   zm.drawArmed = false;
   $("zmDraw").classList.remove("on");
   zm.drawA = zm.drawB = null;
   if (a && b && Math.abs(a.dtS - b.dtS) > 0) {
-    const ch = +$("zmCh").value || 0;
     const z = {
       dt_lo_s: Math.min(a.dtS, b.dtS), dt_hi_s: Math.max(a.dtS, b.dtS),
       code_lo: Math.round(Math.min(a.code, b.code)), code_hi: Math.round(Math.max(a.code, b.code)),
@@ -267,7 +267,7 @@ window.zm = {
   zones: [],      // client copy for rendering + editing: engine-format objects
   mask: null,     // {lo, hi, win} client copy for rendering
   drawArmed: false, drawA: null, drawB: null,
-  failMark: null, // {frac, code} violation marker on a gallery frame
+  failMark: null, // {frac, code, ch} violation marker on a gallery frame
   lastRing: -1,
   lastZoneSkip: -1, // skip-delta tracker (stale-test warnings)
 };
@@ -482,7 +482,7 @@ setInterval(() => {
             win_frac: Math.min(1, r.win_cols / r.valid), depth: r.valid,
             trigd: true, interp: false, coherent: true, ptp: 0,
           };
-          zm.failMark = { frac: r.fail_sample / (r.valid - 1), code: r.fail_code };
+          zm.failMark = { frac: r.fail_sample / (r.valid - 1), code: r.fail_code, ch: zm.mask && zm.mask.ch || 0 };
           frozen = true; $("freeze").classList.add("on");
           userZoomed = false; lastSig = "maskfail";
           const h = homeWindow(frame); view.win.a = h.a; view.win.b = h.b;
