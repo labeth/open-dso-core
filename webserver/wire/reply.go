@@ -75,7 +75,7 @@ type FrameReply struct {
 	EdgeFrac float64 // trigger anchor as a fraction of the served array (-1 = free-run)
 	WinFrac  float64 // one 10-div screen as a fraction of the served array (1 = whole)
 	// Held is a roll view's served sample ranges [a, b) no capture covered:
-	// the last value held between chunks, drawn dimmed, no signal.
+	// time between chunks, a gap in the trace, no signal.
 	Held [][2]int
 	// The page's zoom into a live envelope at full detail (its view window,
 	// leased with view=): ViewN values a channel, coupled as the trace is,

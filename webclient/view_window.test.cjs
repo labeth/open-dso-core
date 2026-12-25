@@ -37,7 +37,7 @@ function msg(header, segs) {
 // draw: the view is used while it covers the window, drawn in its own fractions
 {
   const src = fs.readFileSync('app_draw.js', 'utf8');
-  const code = src.slice(src.indexOf('// viewCovers is whether'), src.indexOf('// drawTraceHeld draws a trace'));
+  const code = src.slice(src.indexOf('// viewCovers is whether'), src.indexOf('// TRLC-LINKS: REQ-DSO-071\nfunction drawEnv('));
   const calls = [];
   const c = { view: { win: { a: 0.49, b: 0.51 } } };
   // TRLC-LINKS: REQ-DSO-202

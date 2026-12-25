@@ -422,6 +422,10 @@ func (c *HALCycle) rollPublish() {
 		f.CaptureS *= 2 // two samples a bucket of AcqDecim
 	}
 	held := slices.Clone(r.held[len(r.held)-r.screen:])
+	step := 1
+	if r.peak {
+		step = 2
+	}
 	on := c.cur.Request().Channels
 	for i, ch := range r.chans {
 		if !slices.Contains(on, ch) {
@@ -438,7 +442,7 @@ func (c *HALCycle) rollPublish() {
 		} else {
 			sc, cpd = c.rollScale(ch, fm)
 		}
-		volts := r.volts[i][len(r.volts[i])-r.screen:]
+		volts := sample.FillHeld(r.volts[i][len(r.volts[i])-r.screen:], held, step)
 		t := sample.Trace{Ch: ch, Format: fm, Valid: r.screen, Held: held, Scale: sc, CodesPerDiv: cpd}
 		lo, hi := float64(fm.Min), float64(fm.Max)
 		word := func(v float32) float64 {

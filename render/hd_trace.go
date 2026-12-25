@@ -39,7 +39,6 @@ const HDForever = time.Duration(math.MaxInt64)
 type HDTrace struct {
 	Rec   *sample.Trace // its samples; nil draws nothing
 	Color Color
-	Held  Color   // where no capture covered the record (Trace.Held); 0: Color toward the ground
 	Halo  Color   // a pixel around the line; 0: none
 	Zoom  float64 // vertical magnification about the centre line; 0: 1
 	Shift float64 // divisions up from where the record has it, after Zoom and Inv
@@ -107,7 +106,7 @@ type hdLane struct {
 	prev, cur, ahead []uint64
 	held             []uint64
 	anyHeld          bool
-	pix, heldPix     Color
+	pix              Color
 	halo             Color
 }
 
@@ -184,10 +183,7 @@ func (t *HDTracer) prepare(l *hdLane, tr *HDTrace, p *HDPlot) {
 		return
 	}
 	l.room(t.w, t.h, t.words)
-	l.pix, l.heldPix, l.halo = tr.Color, tr.Held, tr.Halo
-	if l.heldPix == 0 {
-		l.heldPix = blend(p.Ground, tr.Color, 6)
-	}
+	l.pix, l.halo = tr.Color, tr.Halo
 	cpd := float64(defaultCodesPerDiv)
 	if tr.Rec.CodesPerDiv > 0 {
 		cpd = tr.Rec.CodesPerDiv8()
@@ -380,7 +376,16 @@ func (l *hdLane) dense(rows *hdRows) {
 		mn, mx = mx, mn
 	}
 	prev := rows.of(mx[0]) // the first column joins nothing
+	gap := false
 	for x := range l.top {
+		if l.gap(x) {
+			gap = true
+			l.top[x], l.bot[x] = 1, 0 // empty
+			continue
+		}
+		if gap { // nor does the first after a gap
+			prev, gap = rows.of(mx[x]), false
+		}
 		l.top[x], l.bot[x] = min(rows.of(mx[x]), prev), max(rows.of(mn[x]), prev)
 		prev = rows.of(l.last[x])
 	}
@@ -394,6 +399,10 @@ func (l *hdLane) line(q []uint16, rows *hdRows, left, span float64, interp bool)
 	n, w := len(q), float64(len(l.top))
 	prev := int16(0)
 	for x := range l.top {
+		if l.gap(x) {
+			l.top[x], l.bot[x] = 1, 0 // empty
+			continue
+		}
 		pos := min(max(left+float64(x)*span/w, 0), float64(n-1))
 		i := int(pos)
 		v := rows.code(q[i])
@@ -402,11 +411,15 @@ func (l *hdLane) line(q []uint16, rows *hdRows, left, span float64, interp bool)
 		}
 		y := rows.at(v)
 		l.top[x], l.bot[x] = y, y
-		if x > 0 && y > prev {
+		if x == 0 || l.gap(x-1) { // joins nothing
+			prev = y
+			continue
+		}
+		if y > prev {
 			mid := prev + (y-prev)>>1
 			l.bot[x-1] = max(l.bot[x-1], mid)
 			l.top[x] = min(mid+1, y)
-		} else if x > 0 && y < prev {
+		} else if y < prev {
 			mid := prev - (prev-y)>>1
 			l.top[x-1] = min(l.top[x-1], mid)
 			l.bot[x] = max(mid-1, y)
@@ -415,7 +428,12 @@ func (l *hdLane) line(q []uint16, rows *hdRows, left, span float64, interp bool)
 	}
 }
 
-// markHeld notes the columns whose sample no capture covered.
+// gap says that no capture covered column x: it stays empty, and no line leads
+// across it.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
+func (l *hdLane) gap(x int) bool { return l.anyHeld && l.held[x>>6]>>(x&63)&1 != 0 }
+
+// markHeld notes the columns whose samples no capture covered.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
 func (l *hdLane) markHeld(tr *sample.Trace, n int, left, span float64, w int) {
 	l.anyHeld = false
@@ -423,8 +441,13 @@ func (l *hdLane) markHeld(tr *sample.Trace, n int, left, span float64, w int) {
 		return
 	}
 	clear(l.held)
+	dense := span > 1.5*float64(w)
 	for x := range w {
-		if tr.Held[min(max(floorInt(left+float64(x)*span/float64(w)), 0), n-1)] {
+		at := tr.Held[min(max(floorInt(left+float64(x)*span/float64(w)), 0), n-1)]
+		if dense {
+			at = columnHeld(tr.Held[:n], left, int(span), w, x)
+		}
+		if at {
 			l.held[x>>6] |= 1 << (x & 63)
 			l.anyHeld = true
 		}
@@ -486,10 +509,13 @@ func (t *HDTracer) envelope(l *hdLane, tr *HDTrace, p *HDPlot) {
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
 func (l *hdLane) mark() {
 	clear(l.head)
-	y0, y1 := l.top[0], l.bot[0]
+	y0, y1 := int16(math.MaxInt16), int16(-1)
 	head, next, bot := l.head, l.next, l.bot[:len(l.top)]
 	for x, a := range l.top {
 		b := bot[x]
+		if b < a {
+			continue // a gap
+		}
 		y0, y1 = min(y0, a), max(y1, b)
 		next[2*x], head[a] = head[a], int16(2*x+1)
 		next[2*x+1], head[b+1] = head[b+1], int16(2*x+2)
@@ -570,12 +596,6 @@ func (t *HDTracer) paintLine(page *hdPage, l *hdLane, y, i int) {
 		if t.glow.on {
 			t.fresh[k] |= m
 			t.glow.put(y, k, m, i)
-		}
-		if l.anyHeld {
-			if hm := m & l.held[k]; hm != 0 {
-				page.paint(k, hm, l.heldPix)
-				m &^= hm
-			}
 		}
 		page.paint(k, m, l.pix)
 	}

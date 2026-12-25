@@ -82,6 +82,13 @@ function toDisplay(t, words, len, head) {
   return out;
 }
 
+// gapHeld makes the ranges [a, b) no capture covered (a roll view's, between
+// its captures) no samples (-1): nothing is drawn, measured or decoded there.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-023
+function gapHeld(cols, held) {
+  if (cols) for (const [a, b] of held) cols.fill(-1, a, b);
+}
+
 // frameDisplay is the page's frame object of a decoded frame (see the
 // file comment); null when its margins disagree with its columns.
 // TRLC-LINKS: REQ-DSO-023
@@ -129,6 +136,9 @@ function frameDisplay(h) {
     if (t.clip) f["clip" + n] = true;
   }
   f.cols = cols;
+  if (h.held && h.held.length) {
+    for (const t of h.traces) gapHeld(f["c" + (t.ch + 1)], h.held);
+  }
   return f;
 }
 

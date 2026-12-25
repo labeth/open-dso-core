@@ -38,7 +38,12 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		cols[i] = int16(float64(c) * float64(p.w-1) / 255.0)
 	}
 	px, py := -1, -1
+	held := heldOf(f, valid)
 	for i := 0; i < valid; i += step {
+		if held != nil && held[i] {
+			px = -1
+			continue
+		}
 		x, y := int(cols[c1[i]]), int(rows[c2[i]])
 		if px >= 0 {
 			drawLine(sf, px, py, x, y, colMath)
@@ -222,7 +227,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 		}
 		mathCache.mu.Unlock()
 		if hit {
-			drawDenseCols(sf, p, cols, p.codeRows(1), false, nil, left, win, colMath)
+			drawDenseCols(sf, p, cols, p.codeRows(1), false, heldOf(f, n), left, win, colMath)
 			return
 		}
 	}
@@ -242,7 +247,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 	i1 := max(min(floorInt(left+float64(win))+2, n), i0+1)
 	mathCodesInto(m[i0:i1], c1[i0:i1], c2[i0:i1], hud, p.cpd, coupledView(hud, f.Seq, ca, c1), coupledView(hud, f.Seq, cb, c2))
 	if !dense {
-		drawTraceID(sf, p, traceID{}, m, win, xc, interp, colMath, posFrac)
+		drawTraceHeld(sf, p, traceID{}, m, heldOf(f, n), win, xc, interp, colMath, posFrac)
 		return
 	}
 	denseColumns(cols, traceID{}, m, left, win, p.w)
@@ -252,7 +257,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 		mathCache.cols.copyFrom(cols, min(p.w, MaxW))
 		mathCache.mu.Unlock()
 	}
-	drawDenseCols(sf, p, cols, p.codeRows(1), false, nil, left, win, colMath)
+	drawDenseCols(sf, p, cols, p.codeRows(1), false, heldOf(f, n), left, win, colMath)
 }
 
 // drawRefs overlays the saved reference waveforms (REF A/B) as dim traces for

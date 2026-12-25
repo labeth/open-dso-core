@@ -216,32 +216,6 @@ function drawViewTrace(g, vals, a, b, color, zoom, inv) {
   try { drawTrace(g, vals, color, zoom, inv); } finally { w.a = wa; w.b = wb; }
 }
 
-// drawTraceHeld draws a trace whose held ranges ([a, b) samples a roll view's
-// capture did not cover: the last value held between chunks) are no signal:
-// the captured samples in color, the held ones dimmed.
-// TRLC-LINKS: REQ-DSO-071
-function drawTraceHeld(g, cols, held, color, zoom, inv) {
-  if (!cols || !held || !held.length) { drawTrace(g, cols, color, zoom, inv); return; }
-  const split = heldSplit(cols, held);
-  g.globalAlpha = 0.35;
-  drawTrace(g, split.held, color, zoom, inv);
-  g.globalAlpha = 1;
-  drawTrace(g, split.real, color, zoom, inv);
-}
-
-// heldSplit is cols as two traces, the captured samples and the held ones,
-// each with the other's samples as gaps (-1); kept on the array per ranges.
-// TRLC-LINKS: REQ-DSO-071
-function heldSplit(cols, held) {
-  const c = cols._heldSplit;
-  if (c && c.ranges === held) return c;
-  const real = new cols.constructor(cols), only = new cols.constructor(cols.length).fill(-1);
-  for (const [a, b] of held) {
-    for (let i = Math.max(0, a); i < Math.min(b, cols.length); i++) { only[i] = cols[i]; real[i] = -1; }
-  }
-  return (cols._heldSplit = { ranges: held, real, held: only });
-}
-
 // TRLC-LINKS: REQ-DSO-071
 function drawEnv(g, mn, mx, color, zoom, inv) {
   if (!mn || !mx) return;
@@ -544,7 +518,7 @@ function drawYT(g) {
       for (const n of shown) drawViewTrace(g, frame["vc" + n], frame.view_a, frame.view_b, chanColor(n), chanZoom(n), chanInv(n));
       drawMath(g);
     } else {
-      for (const n of shown) drawTraceHeld(g, frame["c" + n], frame.held, chanColor(n), chanZoom(n), chanInv(n));
+      for (const n of shown) drawTrace(g, frame["c" + n], chanColor(n), chanZoom(n), chanInv(n));
       drawMath(g);
     }
   }

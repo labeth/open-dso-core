@@ -1,5 +1,7 @@
 package sample
 
+import "slices"
+
 // RecordID names one stored acquisition record, so a re-read while stopped
 // and an event joined to a record find the same one.
 type RecordID struct{ Epoch, Seq uint32 }
@@ -375,4 +377,38 @@ func copyPtr[T any](dst, src *T) *T {
 	}
 	*dst = *src
 	return dst
+}
+
+// FillHeld is a record's values v with each one held marks (no capture covered
+// it) that of the nearest captured one, step apart (2: the minima and the
+// maxima of peak pairs each from their own). So what a picture's column shows
+// beside the captured samples it holds is their value, never one from across
+// the gap. v itself where nothing is held.
+// TRLC-LINKS: REQ-DSO-010
+func FillHeld[T any](v []T, held []bool, step int) []T {
+	if len(held) != len(v) || !slices.Contains(held, true) {
+		return v
+	}
+	out := slices.Clone(v)
+	n := len(v)
+	for s := range min(step, n) {
+		for i := s; i < n; i += step {
+			if !held[i] {
+				continue
+			}
+			prev, next := i-step, i // the captured ones around the run
+			for next < n && held[next] {
+				next += step
+			}
+			for ; i < next; i += step {
+				switch {
+				case next < n && (prev < 0 || next-i < i-prev):
+					out[i] = v[next]
+				case prev >= 0:
+					out[i] = v[prev]
+				}
+			}
+		}
+	}
+	return out
 }

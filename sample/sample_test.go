@@ -1,6 +1,7 @@
 package sample
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -229,5 +230,27 @@ func TestTraceView8(t *testing.T) {
 	t12 := &Trace{Format: CodeFormat{Bits: 12, Storage: U16, Shift: 4, Max: 0xFFF0, Mid: 0x8000}, Codes16: []uint16{0x0100, 0x8000, 0xFFF0}, Valid: 3, CodesPerDiv: 7680}
 	if v := t12.View8(); v[0] != 1 || v[1] != 128 || v[2] != 255 || t12.CodesPerDiv8() != 30 {
 		t.Errorf("12-bit view %v, %v codes a division", v, t12.CodesPerDiv8())
+	}
+}
+
+// A held sample has the value of the nearest captured one, of its own half of
+// a (min, max) pair; a run at an end that of the one captured sample beside it.
+// TRLC-LINKS: REQ-DSO-010
+func TestFillHeld(t *testing.T) {
+	const h, c = true, false
+	for _, tc := range []struct {
+		v    []int
+		held []bool
+		step int
+		want []int
+	}{
+		{[]int{1, 2, 3}, []bool{c, c, c}, 1, []int{1, 2, 3}},
+		{[]int{9, 1, 0, 0, 0, 5, 9}, []bool{h, c, h, h, h, c, h}, 1, []int{1, 1, 1, 1, 5, 5, 5}},
+		{[]int{1, 8, 0, 0, 0, 0, 3, 6}, []bool{c, c, h, h, h, h, c, c}, 2, []int{1, 8, 1, 8, 3, 6, 3, 6}},
+		{[]int{4, 4}, []bool{h, h}, 1, []int{4, 4}},
+	} {
+		if got := FillHeld(tc.v, tc.held, tc.step); !slices.Equal(got, tc.want) {
+			t.Errorf("%v held %v: %v, want %v", tc.v, tc.held, got, tc.want)
+		}
 	}
 }

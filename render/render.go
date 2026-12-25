@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"github.com/labeth/open-dso-core/dsp"
-	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -389,20 +388,6 @@ func drawTraceID(sf Canvas, p plotArea, id traceID, sig []uint8, win int, xc flo
 	drawTraceHeld(sf, p, id, sig, nil, win, xc, interp, col, posFrac, zoom...)
 }
 
-// heldColor is a trace colour dimmed to about 40 %: the stretches of a roll
-// view no capture covered, drawn at the last value held.
-// TRLC-LINKS: REQ-DSO-021
-func heldColor(f hal.PixelFormat, col Color) Color {
-	if skin.light { // toward the ground, which is not black
-		return blend(cPlot, col, 6)
-	}
-	r, g, b := atPrecision(f, col).channels()
-	if f == hal.RGB565 { // RGB565's own steps
-		return RGB(r>>3*2/5<<3, g>>2*2/5<<2, b>>3*2/5<<3)
-	}
-	return RGB(r*2/5, g*2/5, b*2/5)
-}
-
 // codeAt is sig's code at record position pos (len(sig) > 0) through the
 // display's code table lut, linearly interpolated between the neighbours,
 // with pos held to the record.
@@ -467,8 +452,7 @@ func (p plotArea) viewRows(z float64, v codeView, buf *[256]int16) *[256]int16 {
 }
 
 // drawTraceHeld is drawTraceID with held marking samples (len(sig), or nil)
-// that no capture covered: those are drawn in heldColor, so a roll view's
-// held stretches do not read as signal.
+// that no capture covered: nothing is drawn there, and no line leads across.
 // TRLC-LINKS: REQ-DSO-021
 func drawTraceHeld(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, win int, xc float64, interp bool, col Color, posFrac float64, zoom ...int) {
 	z := 1
@@ -556,29 +540,25 @@ func heldColumns(sc *spanScratch, held []bool, left, fWin, fW float64, w int) []
 	return at
 }
 
-// drawSteps joins the columns' rows ys, one segment a column, the segments
-// ending at a column marked in held (nil: none) in col's held shade. thick
+// drawSteps joins the columns' rows ys, one segment a column; a column marked
+// in held (nil: none) stays empty, and no segment leads to or from it. thick
 // adds a second stroke a row lower, a column right when steep.
 // TRLC-LINKS: REQ-DSO-021
 func drawSteps(sf Canvas, ys, held []int16, col Color, thick bool) {
-	hCol := col
-	if held != nil {
-		hCol = heldColor(sf.Format(), col)
-	}
 	switch m := sf.(type) {
 	case *Image565:
-		stepsPx(m.pix, m.s, m.w, m.h, ys, held, pack565(col), pack565(hCol), thick)
+		stepsPx(m.pix, m.s, m.w, m.h, ys, held, pack565(col), thick)
 		return
 	case *Image32:
-		stepsPx(m.pix, m.s, m.w, m.h, ys, held, m.native(col), m.native(hCol), thick)
+		stepsPx(m.pix, m.s, m.w, m.h, ys, held, m.native(col), thick)
 		return
 	}
 	for x, v := range ys {
 		y, c := int(v), col
 		if held != nil && held[x] != 0 {
-			c = hCol
+			continue
 		}
-		if x == 0 {
+		if x == 0 || held != nil && held[x-1] != 0 {
 			sf.SetPixel(x, y, c)
 			continue
 		}
@@ -596,17 +576,17 @@ func drawSteps(sf Canvas, ys, held []int16, col Color, thick bool) {
 
 // stepsPx is drawSteps on a w×h page of pixels px whose rows lie s apart.
 // TRLC-LINKS: REQ-DSO-021
-func stepsPx[P pixel](px []P, s, w, h int, ys, held []int16, col, hCol P, thick bool) {
+func stepsPx[P pixel](px []P, s, w, h int, ys, held []int16, c P, thick bool) {
 	prevY := 0
 	for x, v := range ys {
-		y, c := int(v), col
+		y := int(v)
 		if held != nil && held[x] != 0 {
-			c = hCol
+			continue
 		}
 		switch dy := y - prevY; {
-		case x == 0:
-			if w > 0 && y >= 0 && y < h {
-				px[y*s] = c
+		case x == 0 || held != nil && held[x-1] != 0:
+			if x < w && y >= 0 && y < h {
+				px[y*s+x] = c
 			}
 		case !thick:
 			stepLinePx(px, s, w, h, x, prevY, y, c)
@@ -680,7 +660,8 @@ func drawDenseView(sf Canvas, p plotArea, id traceID, sig []uint8, held []bool, 
 }
 
 // drawDenseCols draws columns' extremes at their codes' rows, each column
-// joined to the last value of the one before. inv: rows descend with the
+// joined to the last value of the one before; one of held samples alone is
+// left empty. inv: rows descend with the
 // code, not ascend, so a column's largest code is its lowest row.
 // TRLC-LINKS: REQ-DSO-021
 func drawDenseCols(sf Canvas, p plotArea, cols *denseCols[uint8], rows *[256]int16, inv bool, held []bool, left float64, win int, col Color) {
@@ -694,7 +675,18 @@ func drawDenseCols(sf Canvas, p plotArea, cols *denseCols[uint8], rows *[256]int
 		mn, mx = mx, mn
 	}
 	prevY := rows[mx[0]] // the first column joins nothing: a row of its own
+	gap := false
 	for x := range w {
+		if held != nil {
+			if columnHeld(held, left, win, p.w, x) {
+				gap = true
+				top[x], bot[x] = 1, 0 // empty
+				continue
+			}
+			if gap { // nor does the first after a gap
+				prevY, gap = rows[mx[x]], false
+			}
+		}
 		yTop, yBot := min(rows[mx[x]], prevY), max(rows[mn[x]], prevY)
 		top[x], bot[x] = max(yTop, 0), min(yBot, last)
 		prevY = rows[end[x]]
@@ -704,22 +696,12 @@ func drawDenseCols(sf Canvas, p plotArea, cols *denseCols[uint8], rows *[256]int
 	}
 	if p.thick { // a row lower: flat runs read two pixels; edges stay one column, so dense bursts keep their gaps
 		for x := range w {
-			bot[x] = min(bot[x]+1, last)
+			if top[x] <= bot[x] {
+				bot[x] = min(bot[x]+1, last)
+			}
 		}
 	}
-	if held == nil {
-		fillSpansSolid(sf, top, bot, col)
-		return
-	}
-	hCol := heldColor(sf.Format(), col)
-	cc := sc.cc[:w]
-	for x := range cc {
-		cc[x] = col
-		if columnHeld(held, left, win, p.w, x) {
-			cc[x] = hCol
-		}
-	}
-	fillSpans(sf, top, bot, cc)
+	fillSpans(sf, top, bot, col)
 }
 
 // widenEdges makes a lone steep edge two columns wide, as wide as the flat
@@ -729,6 +711,9 @@ func drawDenseCols(sf Canvas, p plotArea, cols *denseCols[uint8], rows *[256]int
 func widenEdges(top, bot []int16) {
 	const steep, flat = 6, 1
 	for x := 0; x+2 < len(top) && x+2 < len(bot); x++ {
+		if bot[x+1] < top[x+1] {
+			continue // a gap: it stays empty
+		}
 		if bot[x]-top[x] >= steep && bot[x+1]-top[x+1] <= flat && bot[x+2]-top[x+2] <= flat {
 			x++
 			top[x], bot[x] = min(top[x], top[x-1]), max(bot[x], bot[x-1])
@@ -736,14 +721,12 @@ func widenEdges(top, bot []int16) {
 	}
 }
 
-// spanScratch is a plot's per-column spans and colours: MaxW columns each,
+// spanScratch is a plot's per-column spans, and a row of RGB565: MaxW columns each,
 // too big to clear on the stack for every trace a frame. Every column a
 // caller uses it writes first.
 type spanScratch struct {
 	top, bot [MaxW]int16
-	cc       [MaxW]Color
 	n16      [MaxW]uint16
-	n32      [MaxW]uint32
 }
 
 var spanScratchPool = sync.Pool{New: func() any { return new(spanScratch) }}
@@ -761,147 +744,26 @@ func getSpanScratch() *spanScratch {
 // spanBlock is how many columns fillSpans fills as one block.
 const spanBlock = 128
 
-// fillSpans draws column x from row top[x] to bot[x] in colour cc[x]. A fast
-// signal's columns all span most of the trace: written down each column a
-// pixel lies a row (1600 bytes) from the last, and the cache misses cost an
-// LCD frame 14 ms on the scope. The rows all of a block's columns cover in one
-// colour are copied a row at a time instead (3 ms), the ragged ends drawn a
-// column at a time.
+// fillSpans draws column x from row top[x] to bot[x] in colour col, nothing
+// where bot[x] is above top[x]. A fast signal's columns all span most of the
+// trace: written down each column a pixel lies a row (1600 bytes) from the
+// last, and the cache misses cost an LCD frame 14 ms on the scope. The rows all
+// of a block's columns cover are copied a row at a time instead (3 ms), the
+// ragged ends drawn a column at a time.
 // TRLC-LINKS: REQ-DSO-021
-func fillSpans(sf Canvas, top, bot []int16, cc []Color) {
-	switch m := sf.(type) {
-	case *Image565:
-		sc := getSpanScratch()
-		defer spanScratchPool.Put(sc)
-		nc := &sc.n16
-		for i, c := range cc[:min(len(cc), MaxW)] {
-			nc[i] = pack565(c)
-		}
-		fillSpansPx(m.pix, m.s, m.w, m.h, top, bot, nc[:len(cc)])
-	case *Image32:
-		sc := getSpanScratch()
-		defer spanScratchPool.Put(sc)
-		nc := &sc.n32
-		for i, c := range cc[:min(len(cc), MaxW)] {
-			nc[i] = m.native(c)
-		}
-		fillSpansPx(m.pix, m.s, m.w, m.h, top, bot, nc[:len(cc)])
-	default:
-		for x := range top {
-			vline(sf, x, int(top[x]), int(bot[x]), cc[x])
-		}
-	}
-}
+func fillSpans(sf Canvas, top, bot []int16, col Color) { fillSpansFrom(sf, 0, top, bot, col) }
 
-// fillSpansPx is fillSpans on a w×h page of pixels px, the colours in its
-// format.
-// TRLC-LINKS: REQ-DSO-021
-func fillSpansPx[P pixel](px []P, s, w, h int, top, bot []int16, cc []P) {
-	// Spans arrive clipped to [0,h) by drawDenseView; clip again for any
-	// other caller so vlinePx may assume it.
-	vl := func(x, y0, y1 int, c P) {
-		if x < w {
-			vlinePx(px, s, x, max(y0, 0), min(y1, h-1), c)
-		}
-	}
-	var line [spanBlock]P // a row of the block's colour
-	var lineC P
-	lined := false
-	for x0 := 0; x0 < len(top); x0 += spanBlock {
-		x1 := min(x0+spanBlock, len(top))
-		cTop, cBot, c := int16(0), int16(h-1), cc[x0] //nolint:gosec // a screen height fits int16
-		for x := x0; x < x1; x++ {
-			cTop, cBot = max(cTop, top[x]), min(cBot, bot[x])
-			if cc[x] != c {
-				cBot = -1
-			}
-		}
-		if cBot-cTop < 8 { // little in common
-			if denseBlock(px, s, w, h, top[x0:x1], bot[x0:x1], cc[x0:x1], x0) {
-				continue
-			}
-			for x := x0; x < x1; x++ { // a column at a time
-				vl(x, int(top[x]), int(bot[x]), cc[x])
-			}
-			continue
-		}
-		if !lined || lineC != c {
-			for i := range line {
-				line[i] = c
-			}
-			lineC, lined = c, true
-		}
-		for r := int(cTop); r <= int(cBot); r++ {
-			copy(px[r*s+x0:r*s+x1], line[:x1-x0])
-		}
-		for x := x0; x < x1; x++ {
-			vl(x, int(top[x]), int(cTop)-1, c)
-			vl(x, int(cBot)+1, int(bot[x]), c)
-		}
-	}
-}
-
-// denseBlock fills a block of columns starting at x0 a row at a time when
-// they cover most of the rows between their extremes (a fast signal's ragged
-// columns), and reports whether it did: a row costs a compare a column but
-// its stores are sequential, where a column's each wait on a cache line.
-// TRLC-LINKS: REQ-DSO-021
-func denseBlock[P pixel](px []P, s, w, h int, top, bot []int16, cc []P, x0 int) bool {
-	nb := len(top)
-	if nb > spanBlock || x0+nb > w {
-		return false
-	}
-	var t0, ht [spanBlock]int32
-	rTop, rBot, cover := int32(h), int32(-1), 0 //nolint:gosec // a screen height fits int32
-	for i := range nb {
-		a, b := max(int32(top[i]), 0), min(int32(bot[i]), int32(h-1)) //nolint:gosec // a screen height fits int32
-		if a > b {                                                    // empty: a first row no row reaches
-			t0[i], ht[i] = 1<<20, 0
-			continue
-		}
-		t0[i], ht[i] = a, b-a
-		rTop, rBot = min(rTop, a), max(rBot, b)
-		cover += int(b - a + 1)
-	}
-	if rBot < rTop || 2*cover < int(rBot-rTop+1)*nb {
-		return false
-	}
-	for r := rTop; r <= rBot; r++ {
-		spanRow(px[int(r)*s+x0:int(r)*s+x0+nb], t0[:nb], ht[:nb], cc[:nb], r)
-	}
-	return true
-}
-
-// spanRow writes row r's pixels of the columns covering it. Out of line so
-// the tables are registers, not reloaded from the caller's frame.
-// TRLC-LINKS: REQ-DSO-021
-//
-//go:noinline
-func spanRow[P pixel](row []P, t0, ht []int32, cc []P, r int32) {
-	t0, ht, cc = t0[:len(row)], ht[:len(row)], cc[:len(row)]
-	for i := range row {
-		if uint32(r-t0[i]) <= uint32(ht[i]) { //nolint:gosec // unsigned: 0 <= r-t0 <= ht in one compare
-			row[i] = cc[i]
-		}
-	}
-}
-
-// fillSpansSolid is fillSpans when every column has the same colour col: no
-// per-column colour slice, no second pool borrow, and c stays in a register.
-// TRLC-LINKS: REQ-DSO-021
-func fillSpansSolid(sf Canvas, top, bot []int16, col Color) { fillSpansFrom(sf, 0, top, bot, col) }
-
-// fillSpansFrom is fillSpansSolid for the columns from x0 (not negative) on.
+// fillSpansFrom is fillSpans for the columns from x0 (not negative) on.
 // TRLC-LINKS: REQ-DSO-021
 func fillSpansFrom(sf Canvas, x0 int, top, bot []int16, col Color) {
 	switch m := sf.(type) {
 	case *Image565:
 		if x0 < m.w {
-			fillSpansSolidPx(m.pix[x0:], m.s, m.w-x0, m.h, top, bot, pack565(col))
+			fillSpansPx(m.pix[x0:], m.s, m.w-x0, m.h, top, bot, pack565(col))
 		}
 	case *Image32:
 		if x0 < m.w {
-			fillSpansSolidPx(m.pix[x0:], m.s, m.w-x0, m.h, top, bot, m.native(col))
+			fillSpansPx(m.pix[x0:], m.s, m.w-x0, m.h, top, bot, m.native(col))
 		}
 	default:
 		for x := range top {
@@ -910,9 +772,9 @@ func fillSpansFrom(sf Canvas, x0 int, top, bot []int16, col Color) {
 	}
 }
 
-// fillSpansSolidPx is fillSpansSolid on a w×h page of pixels px.
+// fillSpansPx is fillSpans on a w×h page of pixels px.
 // TRLC-LINKS: REQ-DSO-021
-func fillSpansSolidPx[P pixel](px []P, s, w, h int, top, bot []int16, c P) {
+func fillSpansPx[P pixel](px []P, s, w, h int, top, bot []int16, c P) {
 	vl := func(x, y0, y1 int) {
 		if x < w {
 			vlinePx(px, s, x, max(y0, 0), min(y1, h-1), c)
@@ -927,7 +789,7 @@ func fillSpansSolidPx[P pixel](px []P, s, w, h int, top, bot []int16, c P) {
 			cTop, cBot = max(cTop, top[x]), min(cBot, bot[x])
 		}
 		if cBot-cTop < 8 {
-			if denseBlockSolid(px, s, w, h, top[x0:x1], bot[x0:x1], c, x0) {
+			if denseBlock(px, s, w, h, top[x0:x1], bot[x0:x1], c, x0) {
 				continue
 			}
 			for x := x0; x < x1; x++ {
@@ -951,9 +813,12 @@ func fillSpansSolidPx[P pixel](px []P, s, w, h int, top, bot []int16, c P) {
 	}
 }
 
-// denseBlockSolid is denseBlock for a single colour c.
+// denseBlock fills a block of columns starting at x0 a row at a time when
+// they cover most of the rows between their extremes (a fast signal's ragged
+// columns), and reports whether it did: a row costs a compare a column but
+// its stores are sequential, where a column's each wait on a cache line.
 // TRLC-LINKS: REQ-DSO-021
-func denseBlockSolid[P pixel](px []P, s, w, h int, top, bot []int16, c P, x0 int) bool {
+func denseBlock[P pixel](px []P, s, w, h int, top, bot []int16, c P, x0 int) bool {
 	nb := len(top)
 	if nb > spanBlock || x0+nb > w {
 		return false
@@ -962,7 +827,7 @@ func denseBlockSolid[P pixel](px []P, s, w, h int, top, bot []int16, c P, x0 int
 	rTop, rBot, cover := int32(h), int32(-1), 0 //nolint:gosec // a screen height fits int32
 	for i := range nb {
 		a, b := max(int32(top[i]), 0), min(int32(bot[i]), int32(h-1)) //nolint:gosec // a screen height fits int32
-		if a > b {
+		if a > b {                                                    // empty: a first row no row reaches
 			t0[i], ht[i] = 1<<20, 0
 			continue
 		}
@@ -974,16 +839,17 @@ func denseBlockSolid[P pixel](px []P, s, w, h int, top, bot []int16, c P, x0 int
 		return false
 	}
 	for r := rTop; r <= rBot; r++ {
-		spanRowSolid(px[int(r)*s+x0:int(r)*s+x0+nb], t0[:nb], ht[:nb], c, r)
+		spanRow(px[int(r)*s+x0:int(r)*s+x0+nb], t0[:nb], ht[:nb], c, r)
 	}
 	return true
 }
 
-// spanRowSolid is spanRow for a single colour c held in a register.
+// spanRow writes row r's pixels of the columns covering it. Out of line so
+// the tables are registers, not reloaded from the caller's frame.
 // TRLC-LINKS: REQ-DSO-021
 //
 //go:noinline
-func spanRowSolid[P pixel](row []P, t0, ht []int32, c P, r int32) {
+func spanRow[P pixel](row []P, t0, ht []int32, c P, r int32) {
 	t0, ht = t0[:len(row)], ht[:len(row)]
 	for i := range row {
 		if uint32(r-t0[i]) <= uint32(ht[i]) { //nolint:gosec // unsigned: 0 <= r-t0 <= ht in one compare
@@ -1014,7 +880,8 @@ func columnHeld(held []bool, left float64, win, w, x int) bool {
 	n := len(held)
 	a := floorInt(left + float64(x)*float64(win)/float64(w))
 	b := floorInt(left + float64(x+1)*float64(win)/float64(w))
-	a, b = min(max(a, 0), n-1), min(max(b, a+1), n)
+	a = min(max(a, 0), n-1)
+	b = min(max(b, a+1), n)
 	for i := a; i < b; i++ {
 		if !held[i] {
 			return false
@@ -1051,7 +918,7 @@ func drawEnvelope(sf Canvas, p plotArea, mn, mx []uint8, cols int, col Color, zo
 		}
 		at.next()
 	}
-	fillSpansSolid(sf, top[:w], bot[:w], col)
+	fillSpans(sf, top[:w], bot[:w], col)
 }
 
 // codesPerDiv is frame f's codes a division on the 8-bit view: the first

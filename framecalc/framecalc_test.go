@@ -200,3 +200,54 @@ func TestTwelveBitFramesReadAsTheirEightBitView(t *testing.T) {
 		t.Fatal("a spectrum of a channel the frame has not")
 	}
 }
+
+// Nothing is read across time no capture covered: a roll view's decode and
+// spectrum are those of its longest captured stretch alone, the spans at the
+// record's own indices.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-018, REQ-DSO-070
+func TestAGapIsNotReadAcross(t *testing.T) {
+	const at, n = 3000, 4096
+	whole := sineFrame(at+n, 0, 0, 91)
+	alone := sineFrame(n, 0, 0, 92)
+	bits := "1111110101010101111100110011011111"
+	for i := range n { // characters at 20 samples a bit
+		v := uint8(60)
+		if bits[i/20%len(bits)] == '1' {
+			v = 200
+		}
+		whole.Codes8(0)[at+i], alone.Codes8(0)[i] = v, v
+	}
+	held := make([]bool, at+n)
+	for i := 1500; i < at; i++ { // the line held low: no start bit
+		held[i], whole.Codes8(0)[i] = true, 60
+	}
+	for i := range whole.Traces {
+		whole.Traces[i].Held = held
+	}
+	whole.Flags.Set(sample.Roll, true)
+	p := DecodeParams{Proto: ProtoUART, Baud: 50000, Format: "hex"}
+	got, want := Decode(whole, p), Decode(alone, p)
+	if !want.OK || len(got.Spans) != len(want.Spans) || got.Text != want.Text {
+		t.Fatalf("decode across a gap: %q of %d spans, alone %q of %d", got.Text, len(got.Spans), want.Text, len(want.Spans))
+	}
+	for i, s := range got.Spans {
+		if s.I0 != want.Spans[i].I0+at || s.I1 != want.Spans[i].I1+at {
+			t.Fatalf("span %d at %d..%d, want %d..%d", i, s.I0, s.I1, want.Spans[i].I0+at, want.Spans[i].I1+at)
+		}
+	}
+	a, ok := Spectrum(whole, 0, whole.SampleS)
+	b, ok2 := Spectrum(alone, 0, alone.SampleS)
+	if !ok || !ok2 || a.N != b.N || a.PeakK != b.PeakK || a.Peak != b.Peak {
+		t.Errorf("spectrum across a gap: %d points, peak %g at %d; alone %d, %g at %d", a.N, a.Peak, a.PeakK, b.N, b.Peak, b.PeakK)
+	}
+	for i := range held {
+		held[i] = true
+	}
+	whole.Seq++
+	if r := Decode(whole, p); r.OK || len(r.Spans) > 0 {
+		t.Error("a decode of nothing captured")
+	}
+	if _, ok := Spectrum(whole, 0, whole.SampleS); ok {
+		t.Error("a spectrum of nothing captured")
+	}
+}

@@ -5,7 +5,7 @@
 "use strict";
 // TRLC-LINKS: REQ-DSO-207
 function decCodes(role) {
-  return frame ? frame["c" + (role > 1 ? role : 1)] : frame;
+  return frame ? capturedPart(frame, role > 1 ? role : 1) : frame;
 }
 
 // decodeFeatureSamples is the shortest feature of a decode's bus in samples
@@ -130,11 +130,12 @@ function computeDecode() {
   dcfg.result = null;
   if (dcfg.proto === "off" || !frame || frame.is_env || (frame.peak_detect && !frame.ordered) || !frame.c1) { updateDecodeResults(); return; }
   const colTimeS = frameDtS(frame, frame.c1.length); // dt_s-aware: true baud on the 1-200 ns/div nominal bands
+  const [from, to] = capturedRange(frame, frame.c1.length); // what decCodes gives
   const cfg = { inverted: !!dcfg.inverted, threshold: dcfg.auto ? null : +$("decThr").value, guard: 4, fmt: dcfg.fmt };
   let r = null;
   if (dcfg.proto === "uart") {
     // the hardware matcher's character fixes the framing (frame.match_end_s)
-    const n = frame.c1.length, anchor = frame.match_end_s != null && frame.edge_frac >= 0 && colTimeS > 0 ? frame.edge_frac * n + frame.match_end_s / colTimeS : null;
+    const n = frame.c1.length, anchor = frame.match_end_s != null && frame.edge_frac >= 0 && colTimeS > 0 ? frame.edge_frac * n + frame.match_end_s / colTimeS - from : null;
     r = decodeUART(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { inverted: !!dcfg.inverted, baud: dcfg.baud > 0 ? dcfg.baud : null, bits: dcfg.bits, parity: dcfg.parity, anchor }));
   }
   else if (dcfg.proto === "i2c")
@@ -159,7 +160,8 @@ function computeDecode() {
   else if (dcfg.proto === "flexray") // single line, BSS-framed bytes
     r = decodeFlexRay(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { bitrate: dcfg.baud > 0 ? dcfg.baud : 0, haveThr: !dcfg.auto }));
   else r = decodeMore(dcfg.proto, colTimeS, cfg);
-  r = cutEdges(r, frame.c1.length - (frame.tail | 0)); // a frame cut by the record's end or start claims no bytes, as on the scope
+  r = cutEdges(r, to - from - (frame.tail | 0)); // a frame cut by the record's end or start claims no bytes, as on the scope
+  if (from > 0 && r && r.spans) for (const sp of r.spans) { sp.i0 += from; sp.i1 += from; } // the record's own indices
   if (r && r.ok && frame.peak_detect && frame.ordered) {
     const fs = decodeEnvelopeFeatureSamples(r);
     if (fs > 0 && fs < DECODE_MIN_ENVELOPE_FEATURE)

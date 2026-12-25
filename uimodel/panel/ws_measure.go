@@ -689,7 +689,7 @@ func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxCh
 		sig := framecalc.Channel(f, ch, g.valid)
 		for k := range 2 {
 			i := int(math.Floor(left + s.curX[k]*float64(win)))
-			if i < 0 || i >= g.valid { // a cursor beyond the record: no trace there
+			if held := f.Held(ch); i < 0 || i >= g.valid || i < len(held) && held[i] { // beyond the record or in a roll view's gap: no trace there
 				v[ch][k] = math.NaN()
 				continue
 			}

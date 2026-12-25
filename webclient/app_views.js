@@ -121,7 +121,7 @@ function spgPushCurrent() {
   const f = fftUseRaw() ? fftRaw : frame;
   if (!spg.armed || !f || typeof spectrum !== "function") return;
   if (f.seq === spg.lastSeq || f.is_env) return;
-  const src = chanArr(f, spg.ch);
+  const src = capturedPart(f, spg.ch);
   if (!src || src.length < 32) return;
   spg.lastSeq = f.seq;
   const g = gapFill(f.peak_detect ? pairMids(src) : src);

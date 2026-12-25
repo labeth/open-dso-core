@@ -19,7 +19,7 @@ run(async (t) => {
   // envelopeOf reads a trace of colour hex back from RGBA pixels: its top and
   // bottom in divisions over the centre at BINS places, null where none lies.
   // A pixel is the trace's when it lies on the line from the ground to its
-  // colour (a held sample's is dim); the edges and the outer divisions hold
+  // colour; the edges and the outer divisions hold
   // markers and texts, the right edge (right) a slow roll's only samples.
   // TRLC-LINKS: REQ-DSO-298
   const envelopeOf = (px, W, up, plot, hex, bg, BINS, right) => {
@@ -55,6 +55,23 @@ run(async (t) => {
     const c = ink("plot"), bg = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
     return envelopeOf(px, cv.width, true, [0, 0, CW, plotH()], chanColor(ch), bg, bins, right);
   }, [n, BINS, right]);
+  // gapsOf is how the page draws a roll view's time no capture covered: the
+  // plot's columns that lie in it whole, and how many of them show channel
+  // n's colour anywhere.
+  // TRLC-LINKS: REQ-DSO-010, REQ-DSO-071
+  const gapsOf = (n) => page.evaluate((ch) => {
+    redraw();
+    const gl = GLR.gl, cv = document.getElementById("scope"), px = new Uint8Array(cv.width * cv.height * 4);
+    gl.readPixels(0, 0, cv.width, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const c = ink("plot"), bg = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)), len = frame.c1.length;
+    let columns = 0, drawn = 0;
+    // a stroke is wider than its line: two pixels each side of a gap are not counted
+    for (const [a, b] of frame.held || []) for (let x = Math.max(CW * 0.05, Math.ceil(xForCol(a, len)) + 2); x < Math.min(CW * 0.95, xForCol(b - 1, len) - 2); x++) {
+      columns++;
+      if (envelopeOf(px, cv.width, true, [Math.floor(x), 0, 1, plotH()], chanColor(ch), bg, 1, 9)[0]) drawn++;
+    }
+    return { columns, drawn };
+  }, n);
   // lcdPlot is the same of the scope's display.
   // TRLC-LINKS: REQ-DSO-298
   const lcdPlot = (n, plot, right) => page.evaluate(async ([ch, bins, at, right]) => {
@@ -77,6 +94,7 @@ run(async (t) => {
   // TRLC-LINKS: REQ-DSO-298
   const say = (s) => `${s.lo.toFixed(2)} … ${s.hi.toFixed(2)} div at ${s.n} places`;
 
+  let inGaps = 0;
   for (const chans of [1, 2]) for (const tdiv of tdivs) {
     const rolls = tdiv >= rollFrom * 0.999, name = `${tdiv} s/div, ${chans} channel${chans > 1 ? "s" : ""}`;
     if (process.env.WALK_ONLY && !new RegExp(process.env.WALK_ONLY).test(name)) continue; // while a fault is looked for
@@ -95,12 +113,16 @@ run(async (t) => {
         const a = await lcdPlot(n, l.plot, right && n), b = await pagePlot(n, right && n), sa = spanOf(a), sb = spanOf(b);
         why = `CH${n}: LCD ${say(sa)}, page ${say(sb)}, ${apart(a, b).toFixed(2)} div apart`;
         const high = (n === 1 ? 2 : 1.2) * (freq < 3 / (10 * tdiv) * 0.99 ? 0.3 : 0.8);
-        // a slower roll's screen does not fill while the walk waits: its held stretch is a dim line,
-        // fainter still between two pixel rows, and its places are not counted
+        // a slower roll's screen does not fill while the walk waits: its places are not counted
         // samples more than a division apart: the display holds each, the page joins them by lines
         const off = 1 / p.hz > tdiv ? 0.6 : 0.3;
         if (sb.hi - sb.lo < high || Math.abs(sa.hi - sb.hi) > off || Math.abs(sa.lo - sb.lo) > off || (tdiv <= 0.5 && Math.abs(sa.n - sb.n) > 3)) return false;
         if (!rolls && apart(a, b) > off) return false;
+        if (rolls) {
+          const g = await gapsOf(n);
+          inGaps += g.columns;
+          if (g.drawn) { why += `; the page draws ${g.drawn} of ${g.columns} columns no capture covered`; return false; }
+        }
         if (rolls && freq < 3.01 / (10 * tdiv)) { // a few periods a screen: it is seen to move
           let moved = 0;
           for (const ms of [50, 70, 110, 170]) if (moved < 0.1) { await page.waitForTimeout(ms); moved = apart(b, await pagePlot(n, right && n)); }
@@ -118,6 +140,7 @@ run(async (t) => {
       writeFileSync(at + "-lcd.png", Buffer.from(await (await fetch(url + "/api/screen.png")).arrayBuffer()));
     }
   }
+  if (tdivs.some((s) => s >= rollFrom * 0.999) && !process.env.WALK_ONLY) t.ok(inGaps > 0, `the rolls had time no capture covered: ${inGaps} columns of it looked at`);
   // the page's own switch turns the scope's channel, and the scope's keys the page's
   // TRLC-LINKS: REQ-DSO-204
   const chans = async () => (await lcd()).chans;

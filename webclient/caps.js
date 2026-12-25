@@ -82,6 +82,32 @@ function chanColor(n) {
 // TRLC-LINKS: REQ-DSO-204
 function chanArr(f, n) { return f ? f["c" + n] : undefined; }
 
+// capturedRange is the stretch [a, b) of frame f's n samples that a decode, a
+// spectrum or a detection reads (framecalc's captured): a roll view's longest
+// run of captured ones, for what lies on the two sides of a gap is no one
+// signal; all n of any other frame.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-018
+function capturedRange(f, n) {
+  if (!f || !f.held || !f.held.length) return [0, n];
+  let best = [0, 0], at = 0;
+  for (const [a, b] of [...f.held, [n, n]]) {
+    if (a - at > best[1] - best[0]) best = [at, a];
+    at = b;
+  }
+  return best;
+}
+
+// capturedPart is channel n's samples of frame f in its capturedRange, the
+// same array each time.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-018
+function capturedPart(f, n) {
+  const src = chanArr(f, n);
+  if (!src || !f.held || !f.held.length) return src;
+  const parts = f._captured || (f._captured = {});
+  if (!parts[n]) { const [a, b] = capturedRange(f, src.length); parts[n] = src.subarray(a, b); }
+  return parts[n];
+}
+
 // chanVpc and chanOff are frame f's volts per display unit and offset of
 // channel n, so (unit − 128)·vpc − off reads the tip's volts.
 // TRLC-LINKS: REQ-DSO-204

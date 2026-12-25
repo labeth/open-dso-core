@@ -5,6 +5,7 @@ package render
 import (
 	"bytes"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/labeth/open-dso-core/dsp"
@@ -53,11 +54,8 @@ func drawFineTraceRef(sf Canvas, p plotArea, q []uint16, held []bool, win int, x
 	}
 	left := xc - float64(win)*posFrac
 	row := func(v float64) int { return p.sy(sample.Mid8 + (v-sample.Mid8)*z) }
-	colour := func(i int) Color {
-		if held != nil && held[min(max(i, 0), n-1)] {
-			return heldColor(sf.Format(), col)
-		}
-		return col
+	gap := func(a, b int) bool { // no capture covered samples a to b
+		return held != nil && !slices.Contains(held[a:b+1], false)
 	}
 	if !interp && float64(win) > 1.5*float64(p.w) {
 		prevY := -1
@@ -66,6 +64,10 @@ func drawFineTraceRef(sf Canvas, p plotArea, q []uint16, held []bool, win int, x
 			b := int(math.Floor(left+float64(x+1)*float64(win)/float64(p.w))) - 1
 			a = min(max(a, 0), n-1)
 			b = min(max(b, a), n-1)
+			if gap(a, b) {
+				prevY = -1
+				continue
+			}
 			lo, hi := out[a], out[a]
 			for _, v := range out[a+1 : b+1] {
 				lo, hi = min(lo, v), max(hi, v)
@@ -74,7 +76,7 @@ func drawFineTraceRef(sf Canvas, p plotArea, q []uint16, held []bool, win int, x
 			if prevY >= 0 {
 				yTop, yBot = min(yTop, prevY), max(yBot, prevY)
 			}
-			vline(sf, x, yTop, yBot, colour(a))
+			vline(sf, x, yTop, yBot, col)
 			prevY = row(qCode(out[b]))
 		}
 		return
@@ -84,16 +86,19 @@ func drawFineTraceRef(sf Canvas, p plotArea, q []uint16, held []bool, win int, x
 		pos := left + float64(x)*float64(win)/float64(p.w)
 		posC := min(max(pos, 0), float64(n-1))
 		i := int(posC)
+		if gap(i, i) {
+			prevX = -1
+			continue
+		}
 		v := qCode(out[i])
 		if interp && i+1 < n {
 			v += (qCode(out[i+1]) - v) * (posC - float64(i))
 		}
 		y := row(v)
-		c := colour(int(pos))
 		if prevX >= 0 {
-			drawLine(sf, prevX, prevY, x, y, c)
+			drawLine(sf, prevX, prevY, x, y, col)
 		} else {
-			sf.SetPixel(x, y, c)
+			sf.SetPixel(x, y, col)
 		}
 		prevX, prevY = x, y
 	}

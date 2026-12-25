@@ -21,8 +21,8 @@ function chHas(ch) { return !!chanArr(frame, ch); }
 function fftUseRaw() { return (view.mode === "FFT" || view.mode === "SPG") && fftRaw && chanNums().some((n) => fftRaw["c" + n]) && !frozen && !(typeof sr !== "undefined" && sr.showing); }
 // TRLC-LINKS: REQ-DSO-070
 function peakSrcCh(ch) {
-  if (fftUseRaw()) { const s = chanArr(fftRaw, ch); if (s) return s; }
-  return frame ? chanArr(frame, ch) || null : null;
+  if (fftUseRaw()) { const s = capturedPart(fftRaw, ch); if (s) return s; }
+  return frame ? capturedPart(frame, ch) || null : null;
 }
 
 // TRLC-LINKS: REQ-DSO-070

@@ -121,21 +121,20 @@ func drawFineTraceID(sf Canvas, p plotArea, id traceID, q []uint16, held []bool,
 	}
 	top, bot := sc.top[:w], sc.bot[:w]
 	prevY := rowOf(mx[0]) // the first column joins nothing: a row of its own
+	gap := false
 	for x := range w {
+		if held != nil {
+			if columnHeld(held, left, win, p.w, x) {
+				gap = true
+				top[x], bot[x] = 1, 0 // empty
+				continue
+			}
+			if gap { // nor does the first after a gap
+				prevY, gap = rowOf(mx[x]), false
+			}
+		}
 		top[x], bot[x] = min(rowOf(mx[x]), prevY), max(rowOf(mn[x]), prevY)
 		prevY = rowOf(end[x])
 	}
-	if held == nil {
-		fillSpansSolid(sf, top, bot, col)
-		return
-	}
-	hCol := heldColor(sf.Format(), col)
-	cc := sc.cc[:w]
-	for x := range cc {
-		cc[x] = col
-		if held[min(max(floorInt(left+float64(x)*fWin/fW), 0), n-1)] {
-			cc[x] = hCol
-		}
-	}
-	fillSpans(sf, top, bot, cc)
+	fillSpans(sf, top, bot, col)
 }

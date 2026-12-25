@@ -48,6 +48,7 @@ for(const flag of ['peak_detect','is_env']) {
       frameDtS: () => 1e-6 * bucket / 2 };
     vm.createContext(c);
     vm.runInContext(fs.readFileSync('decode.js', 'utf8'), c);
+    vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
     vm.runInContext(guarded, c); c.computeDecode();
     return c.dcfg.result;
   };

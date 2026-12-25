@@ -461,6 +461,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 			b.Codes[ch] = shape.WindowInto(b.Codes[ch], c, f.Len(), f.WinPoints, f.TriggerAt, f.Flags.Has(sample.Interp), cols, posFrac)
 		}
 		rep.C1, rep.C2 = b.Codes[0], b.Codes[1]
+		rep.Held = heldColumns(b, f, cols, posFrac)
 		// True per-column time: the window really spans min(WinCols, Valid)
 		// samples (mirrors Window's clamp) at SampleS each — not
 		// col_span_s/cols, which is nominal on interpolated timebases.
@@ -521,6 +522,28 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	rep.M1, rep.M2, rep.Clip1, rep.Clip2 = mv.M1, mv.M2, mv.Clip1, mv.Clip2
 	rep.MeasSeq, rep.EdgeRead = mv.Seq, mv.EdgeRead
 	return rep
+}
+
+// heldColumns is the ranges of a windowed reply's columns whose sample no
+// capture covered; nil when f has none.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-163
+func heldColumns(b *wire.ReplyBuf, f *sample.Frame, cols int, posFrac float64) [][2]int {
+	held := f.Held(0)
+	if len(held) < f.Len() || !slices.Contains(held[:f.Len()], true) {
+		return nil
+	}
+	marks := make([]uint8, f.Len())
+	for i := range marks {
+		if held[i] {
+			marks[i] = 1
+		}
+	}
+	at := make([]bool, cols)
+	for x, v := range shape.Window(marks, f.Len(), f.WinPoints, f.TriggerAt, false, cols, posFrac) {
+		at[x] = v > 0
+	}
+	b.Held = shape.HeldRangesInto(b.Held, at, cols)
+	return b.Held
 }
 
 // deeper says that f's record is deeper than the screen.

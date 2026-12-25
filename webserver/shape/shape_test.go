@@ -152,7 +152,7 @@ func TestWindowWithoutAnEdge(t *testing.T) {
 	}
 }
 
-// A roll view's held samples reach the page as ranges, which it draws dimmed.
+// A roll view's held samples reach the page as ranges, which it leaves empty.
 // TRLC-LINKS: REQ-DSO-071
 func TestHeldRanges(t *testing.T) {
 	held := []bool{false, true, true, false, false, true, true, true}
@@ -166,7 +166,7 @@ func TestHeldRanges(t *testing.T) {
 		t.Fatalf("no mask: %v", got)
 	}
 	testenv.NeedNode(t)
-	if out, err := nodeRun(t, "held_split.test.cjs"); err != nil {
-		t.Fatalf("held split: %v\n%s", err, out)
+	if out, err := nodeRun(t, "roll_gaps.test.cjs"); err != nil {
+		t.Fatalf("roll gaps: %v\n%s", err, out)
 	}
 }

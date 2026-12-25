@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -245,7 +246,22 @@ func Valid(f *sample.Frame) int {
 	return min(max(f.Len(), 1), len(codes8(f, first(f))))
 }
 
-// Decode decodes f's valid samples with p, reusing the last result for the
+// captured is the stretch [a, b) of f's valid samples a decode or a spectrum
+// reads: a roll view's longest run of captured ones (measure.Range), for what
+// lies on the two sides of a gap no capture covered is no one signal; the
+// whole record of any other frame.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-018
+func captured(f *sample.Frame) (int, int) {
+	valid := Valid(f)
+	a, b := measure.Range(f)
+	if b == 0 && len(f.Held(0)) != f.Len() {
+		return 0, valid // a hand-built frame that states no length
+	}
+	return min(a, valid), min(b, valid)
+}
+
+// Decode decodes f's valid samples (a roll view's longest captured stretch)
+// with p, reusing the last result for the
 // same frame content and settings: a deep record's decode takes most of a
 // second on the ARM, and the strip, the packet list and the eye all need it.
 // A zero Seq and Content (a hand-built frame) is never cached.
@@ -263,7 +279,11 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 		key.seq, key.ident = true, f.Seq
 	}
 	cacheable := key.id || key.seq
-	ch := func(c int) []uint8 { return Channel(f, c, valid) }
+	from, to := captured(f)
+	if to == from {
+		return decode.Result{} // a roll view with nothing captured yet
+	}
+	ch := func(c int) []uint8 { return Channel(f, c, valid)[from:to] }
 	decodeCache.Lock()
 	defer decodeCache.Unlock()
 	if cacheable {
@@ -278,7 +298,7 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 	case ProtoUART:
 		cfg := decode.UARTCfg{Baud: p.Baud, Format: p.Format, Parity: p.Parity, Inverted: p.Inverted}
 		if f.Match != nil && f.TriggerAt >= 0 && f.SampleS > 0 { // the hardware matcher's character fixes the framing
-			cfg.Anchor, cfg.HasAnchor = f.TriggerAt+f.Match.EndS/f.SampleS, true
+			cfg.Anchor, cfg.HasAnchor = f.TriggerAt+f.Match.EndS/f.SampleS-float64(from), true
 		}
 		res = decode.UART(ch(p.ChA), f.SampleS, cfg)
 	case ProtoI2C:
@@ -308,13 +328,26 @@ func Decode(f *sample.Frame, p DecodeParams) decode.Result {
 	default:
 		res = decodeMore(p, ch, f.SampleS)
 	}
-	res = decode.CutEdges(res, valid)
+	res = spansFrom(decode.CutEdges(res, to-from), from)
 	if f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && !EnvelopeResolves(res) {
 		res = decode.Result{Proto: res.Proto, Error: decode.Names[res.Proto] + unresolvedNote}
 	}
 	if cacheable {
 		decodeCache.e[decodeCache.next] = decodeEntry{key: key, res: res, ok: true}
 		decodeCache.next = (decodeCache.next + 1) % len(decodeCache.e)
+	}
+	return res
+}
+
+// spansFrom is res of a record's samples from at on, its spans in the record's
+// own indices.
+// TRLC-LINKS: REQ-DSO-018
+func spansFrom(res decode.Result, at int) decode.Result {
+	if at > 0 {
+		for i := range res.Spans {
+			res.Spans[i].I0 += at
+			res.Spans[i].I1 += at
+		}
 	}
 	return res
 }
@@ -433,9 +466,13 @@ func DetectPairStep(f *sample.Frame, format string, pair [2]int, step func()) de
 		return decode.Result{}
 	}
 	valid := Valid(f)
+	from, to := captured(f)
+	if to == from {
+		return decode.Result{}
+	}
 	// Strided: a full Autodetect of a 500 k-sample screen took 14 s on the
 	// scope's ARM.
-	res, st := decode.AutodetectStep(Channel(f, pair[0], valid), Channel(f, pair[1], valid), f.SampleS, format, step)
+	res, st := decode.AutodetectStep(Channel(f, pair[0], valid)[from:to], Channel(f, pair[1], valid)[from:to], f.SampleS, format, step)
 	if pair != [2]int{0, 1} {
 		res = onPair(res, pair)
 	}
@@ -447,6 +484,7 @@ func DetectPairStep(f *sample.Frame, format string, pair [2]int, step func()) de
 		res.SPB *= float64(k)
 		res.Feature *= float64(k) // a stepper's STEP pulse, a PWM line's narrowest run: samples too
 	}
+	res = spansFrom(res, from)
 	if f.Content == sample.PeakPairs && f.Flags.Has(sample.Ordered) && res.Proto == "off" && res.Error == "no protocol matched" {
 		// a bus the envelope cannot resolve is not found either (a 115200 Bd
 		// UART at 500us/div matches no protocol there)
@@ -909,7 +947,7 @@ func Spectrum(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 	if cacheable && s.ok && s.key == key {
 		return s.spec, true
 	}
-	src, step := Channel(f, ch, p.valid), float64(p.stride)
+	src, step := p.samples(f, ch), float64(p.stride)
 	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert,errcheck // the pool holds nothing else
 	samples := sc.samples[:p.n]
 	if p.between {
@@ -927,6 +965,7 @@ func Spectrum(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 
 // specPlan is how a channel's record becomes its spectrum's samples.
 type specPlan struct {
+	from   int // the first record sample read: a roll view's captured stretch starts there
 	valid  int // record samples
 	n      int // spectrum samples
 	stride int // record samples in each
@@ -937,6 +976,12 @@ type specPlan struct {
 	between bool
 }
 
+// samples is channel ch's samples of f the plan reads.
+// TRLC-LINKS: REQ-DSO-070
+func (p specPlan) samples(f *sample.Frame, ch int) []uint8 {
+	return Channel(f, ch, p.from+p.valid)[p.from:]
+}
+
 // planSpectrum is the plan for channel ch of f, false where it has no
 // spectrum.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
@@ -944,10 +989,11 @@ func planSpectrum(f *sample.Frame, ch int) (specPlan, bool) {
 	if f == nil || f.Flags.Has(sample.Envelope) || ch < 0 || ch >= len(f.Traces) || len(codes8(f, ch)) == 0 {
 		return specPlan{}, false
 	}
-	valid := Valid(f)
-	if len(codes8(f, ch)) < valid {
+	if len(codes8(f, ch)) < Valid(f) {
 		return specPlan{}, false
 	}
+	from, to := captured(f)
+	valid := to - from
 	n := 1
 	for n*2 <= valid/EnvPair(f) && n < MaxFFT {
 		n <<= 1
@@ -956,9 +1002,9 @@ func planSpectrum(f *sample.Frame, ch int) (specPlan, bool) {
 		return specPlan{}, false
 	}
 	if EnvPair(f) == 1 && valid > n && 2*n <= MaxFFT {
-		return specPlan{valid: valid, n: 2 * n, stride: 1, between: true}, true
+		return specPlan{from: from, valid: valid, n: 2 * n, stride: 1, between: true}, true
 	}
-	return specPlan{valid: valid, n: n, stride: PairStride(f, valid/n)}, true
+	return specPlan{from: from, valid: valid, n: n, stride: PairStride(f, valid/n)}, true
 }
 
 // specOf is the spectrum of samples through window w, step record samples apart (a resampled
@@ -1035,7 +1081,7 @@ func SpectrumRows(f *sample.Frame, ch int, sampleS float64, buf *RowBuf) []Spec 
 	if len(buf.mags) < k*bins {
 		buf.mags = make([]float64, k*bins)
 	}
-	src := Channel(f, ch, p.valid)
+	src := p.samples(f, ch)
 	seg, win := RowFFT*p.stride, spectrumWindow()
 	sc := fftScratches.Get().(*fftScratch) //nolint:forcetypeassert,errcheck // the pool holds nothing else
 	samples := sc.samples[:RowFFT]
