@@ -114,7 +114,7 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 		}
 	}
 	posFrac := st.TrigPosFrac
-	if !(posFrac > 0 && posFrac <= 1) {
+	if !(posFrac >= 0 && posFrac <= 1) {
 		posFrac = .5
 	}
 	if f == nil || f.Codes8Len() == 0 || f.Flags.Has(sample.Envelope) {
