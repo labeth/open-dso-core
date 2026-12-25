@@ -519,11 +519,13 @@ function decodeI2C(scl, sda, colTimeS, cfg) {
     if (l < 0 || d < 0) { cl = -1; da = -1; continue; }
     const pcl = cl, pda = da; cl = l; da = d;
     if (pcl < 0 || pda < 0) continue;
-    if (cl === 1 && pda === 1 && da === 0) { // START (SDA falls while SCL high)
+    // SCL not low before: a data line that moves in the sample the clock rises in
+    // moved while it was low, and is a bit
+    if (cl === 1 && pcl !== 0 && pda === 1 && da === 0) { // START (SDA falls while SCL high)
       spans.push({ i0: i, i1: i, text: "S", kind: "start" }); toks.push("START");
       inTxn = true; expectAddr = true; bitCount = 0; val = 0; continue;
     }
-    if (cl === 1 && pda === 0 && da === 1) { // STOP (SDA rises while SCL high)
+    if (cl === 1 && pcl !== 0 && pda === 0 && da === 1) { // STOP (SDA rises while SCL high)
       spans.push({ i0: i, i1: i, text: "P", kind: "stop" }); toks.push("STOP");
       inTxn = false; bitCount = 0; continue;
     }
