@@ -212,7 +212,7 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 		d.vals[p] = measValue(m, p)
 	}
 	d.pairs, d.coarse = hdReduced(f), [2]bool{m.RiseCoarse, m.FallCoarse}
-	d.aliased, d.env = m.EnvAliased, m.EnvTiming && !m.EdgeShape
+	d.aliased, d.env = m.EnvAliased || m.Dense, m.EnvTiming && !m.EdgeShape
 	vpc, _ := codeScale(f, s, ch)
 	d.flat = m.Vpp < hdFlatCodes*vpc
 	if m.HasTiming && m.Freq > 0 {

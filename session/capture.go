@@ -288,7 +288,7 @@ func (f *CaptureFile) ReplayReport(ctx context.Context, c *Client) (Snapshot, *s
 // record does not hold those windows.
 var edgeWindowFields = map[string][]string{
 	"edge_shape":    {"rise_s", "fall_s", "overshoot", "preshoot"},
-	"window_mean":   {"vmean", "vrms", "vrms_ac", "env_aliased"},
+	"window_mean":   {"vmean", "vrms", "vrms_ac", "env_aliased", "mean_unknown", "rms_unknown", "ac_unknown"},
 	"window_timing": {"period", "freq", "duty", "pos_width_s", "neg_width_s", "has_timing", "env_timing"},
 }
 

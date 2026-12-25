@@ -10,7 +10,11 @@ const (
 	Zoom                // a zoom window beside the main one
 	Edge                // full-rate window around the trigger edge
 	EdgeOpp             // full-rate window around the first opposite edge after it
-	view0               // first View role
+	// Stretch is one of the raw stretches of an envelope's record its mean and
+	// RMS are taken of (Trace.Moments). Its frame's words are the board's to
+	// use again: they stand until the next read of this role.
+	Stretch
+	view0 // first View role
 )
 
 // RoleView is the n-th magnified view's detail window. (It is not called

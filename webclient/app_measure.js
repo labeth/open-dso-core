@@ -23,11 +23,23 @@ const MEAS_NEW_MS = 4000;
 // TRLC-LINKS: REQ-DSO-312
 function measNote() { return measCaptures < 2 || performance.now() - measNewT < MEAS_NEW_MS ? measNewWhy : ""; }
 // the parameters a live envelope frame takes from its edge windows, as its
-// result marks them: the edge shape, the timing and the mean of a signal the
-// envelope does not resolve
+// result marks them: the edge shape, the timing of a signal the envelope does
+// not resolve; and the mean and RMS, from the samples read with them
 const MEAS_WINDOW = [["edge_shape", new Set(["Rise", "Fall", "Overshoot", "Preshoot"])],
   ["window_timing", new Set(["Freq", "Period", "Duty", "+Width", "-Width"])],
   ["window_mean", new Set(["Vmean", "Vrms", "ACrms"])]];
+
+// measUnknown says that key is a mean or an RMS which neither the live envelope
+// nor the samples read of its record tell. The scope's Result.Unknown.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+function measUnknown(key, m) {
+  switch (key) {
+    case "Vmean": return !!(m.env_aliased || m.mean_unknown);
+    case "Vrms": return !!(m.env_aliased || m.rms_unknown);
+    case "ACrms": return !!(m.env_aliased || m.ac_unknown);
+  }
+  return false;
+}
 
 // measValue returns a parameter's raw value from a frame's measurement block
 // (NaN when the capture cannot give it), the numbers fmtMeas formats.
@@ -37,8 +49,8 @@ function measValue(key, m) {
   const t = !!m.has_timing;
   switch (key) {
     case "Vpp": return m.vpp; case "Vmax": return m.vmax; case "Vmin": return m.vmin;
-    case "Vmean": return m.env_aliased ? NaN : m.vmean; case "Vrms": return m.env_aliased ? NaN : m.vrms;
-    case "ACrms": return m.env_aliased ? NaN : m.vrms_ac;
+    case "Vmean": return measUnknown(key, m) ? NaN : m.vmean; case "Vrms": return measUnknown(key, m) ? NaN : m.vrms;
+    case "ACrms": return measUnknown(key, m) ? NaN : m.vrms_ac;
     case "Vtop": return m.vtop; case "Vbase": return m.vbase; case "Vampl": return m.vampl;
     case "Freq": return t ? m.freq : NaN; case "Period": return t ? m.period : NaN; case "Duty": return t ? m.duty : NaN;
     case "Rise": return m.rise_lim_s || (m.rise_s > 0 ? m.rise_s : NaN); case "Fall": return m.fall_lim_s || (m.fall_s > 0 ? m.fall_s : NaN);

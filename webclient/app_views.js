@@ -65,9 +65,9 @@ function fmtExact(key, m) {
     case "Vpp": return eng(m.vpp, "V");
     case "Vmax": return eng(m.vmax, "V");
     case "Vmin": return eng(m.vmin, "V");
-    case "Vmean": return m.env_aliased ? "—" : eng(m.vmean, "V");
-    case "Vrms": return m.env_aliased ? "—" : eng(m.vrms, "V");
-    case "ACrms": return m.env_aliased ? "—" : eng(m.vrms_ac, "V");
+    case "Vmean": return measUnknown(key, m) ? "—" : eng(m.vmean, "V");
+    case "Vrms": return measUnknown(key, m) ? "—" : eng(m.vrms, "V");
+    case "ACrms": return measUnknown(key, m) ? "—" : eng(m.vrms_ac, "V");
     case "Vtop": return eng(m.vtop, "V");
     case "Vbase": return eng(m.vbase, "V");
     case "Vampl": return eng(m.vampl, "V");

@@ -32,6 +32,7 @@ const (
 	Zoom    = sample.Zoom
 	Edge    = sample.Edge
 	EdgeOpp = sample.EdgeOpp
+	Stretch = sample.Stretch
 )
 
 // RoleView is the n-th magnified view's detail window.

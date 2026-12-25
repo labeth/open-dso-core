@@ -74,11 +74,21 @@ type Result struct {
 	// which then hold several periods, gave them.
 	EnvAliased bool `json:"env_aliased"`
 	// WindowTiming and WindowMean mark the timing (frequency, period, duty,
-	// widths) and the mean and RMS taken from the edge windows: a signal the
-	// envelope does not resolve (WithEdgeDetail). Like the edge shape, they
-	// are carried to the frames between window reads.
+	// widths) taken from the edge windows, of a signal the envelope does not
+	// resolve (WithEdgeDetail), and the mean and RMS taken from samples of
+	// the record (OfEnvelope). Like the edge shape, they are carried to the
+	// frames between window reads.
 	WindowTiming bool `json:"window_timing,omitempty"`
 	WindowMean   bool `json:"window_mean,omitempty"`
+
+	// MeanUnknown, RMSUnknown and ACUnknown mark a mean, an RMS and an AC RMS
+	// that an envelope frame does not tell (OfEnvelope): Unknown.
+	MeanUnknown bool `json:"mean_unknown,omitempty"`
+	RMSUnknown  bool `json:"rms_unknown,omitempty"`
+	ACUnknown   bool `json:"ac_unknown,omitempty"`
+	// Dense: the envelope's buckets mostly span the swing, whatever the
+	// samples told of its mean since (EnvAliased).
+	Dense bool `json:"-"`
 }
 
 // EdgeWindow is one channel's samples around an edge of an envelope frame's
