@@ -217,3 +217,58 @@ func TestHALDecodedStreamTooSlow(t *testing.T) {
 		t.Fatalf("the check ahead refuses MIDI on a 1 MSa/s stream: %v", err)
 	}
 }
+
+// slowStream is midiStream whose start waits for the test.
+type slowStream struct {
+	*midiStream
+	entered, enter chan struct{}
+}
+
+func (s slowStream) Start(spec hal.StreamSpec) error {
+	s.entered <- struct{}{}
+	<-s.enter
+	return s.midiStream.Start(spec)
+}
+
+type slowBoard struct {
+	midiBoard
+	st slowStream
+}
+
+func (b slowBoard) Streamer() (hal.Streamer, bool) { return b.st, true }
+
+// A caller that gives up while its stream starts leaves none running: it has
+// no epoch to stop it with, and the captures would not come back.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func TestHALDecodedStreamNobodyWaitsFor(t *testing.T) {
+	_, midi, _ := midiRig(t) // for its bus
+	st := slowStream{&midiStream{bits: midi.bits}, make(chan struct{}), make(chan struct{})}
+	ch := hal.Channel{On: true, VoltsDiv: 1, Probe: 1, Impedance: 1e6}
+	inst := instrument.New(instrument.State{Channels: []hal.Channel{ch, ch}, TimeDivS: 10e-6, Sweep: hal.Auto, Running: true}, nil)
+	b := slowBoard{midiBoard{halfake.New(halfake.Config{}), st.midiStream}, st}
+	l, c := engine.NewHALLoop(engine.HALConfig{Board: b, Instrument: inst, IdleWait: time.Millisecond, WaitSlice: time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { l.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	caller, giveUp := context.WithCancel(context.Background())
+	answer := make(chan error, 1)
+	go func() {
+		_, err := c.StartDecoded(caller, midiParams(), engine.StreamManual, 0)
+		answer <- err
+	}()
+	<-st.entered
+	giveUp()
+	if err := <-answer; err == nil {
+		t.Fatal("a caller that gave up got a stream")
+	}
+	armed := len(b.ArmKinds())
+	close(st.enter)
+	for end := time.Now().Add(10 * time.Second); st.stops.Load() == 0 || len(b.ArmKinds()) <= armed; {
+		if time.Now().After(end) {
+			t.Fatalf("the stream nobody waits for: %d starts, %d stops, %d captures since", st.starts.Load(), st.stops.Load(), len(b.ArmKinds())-armed)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}

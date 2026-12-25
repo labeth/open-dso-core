@@ -146,6 +146,19 @@ type decodedStart struct {
 	value int
 	epoch uint32
 	done  chan error
+	gone  bool // the controller gave up: a stream started for it ends at once
+}
+
+// answer gives start st's controller its answer; false when it gave up before.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func (s *halDecoded) answer(st *decodedStart, err error) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st.gone {
+		return false
+	}
+	st.done <- err
+	return true
 }
 
 // decodedStreamer is the board's stream of codes, or why there is none.
@@ -258,10 +271,16 @@ func (c *HALCycle) StartDecoded(ctx context.Context, p SerialParams, trig Stream
 		return st.epoch, err
 	case <-wait.Done():
 		s.mu.Lock()
+		defer s.mu.Unlock()
+		select {
+		case err := <-st.done: // answered as the wait ended
+			return st.epoch, err
+		default:
+		}
+		st.gone = true
 		if s.pending == st {
 			s.pending = nil
 		}
-		s.mu.Unlock()
 		return 0, errors.New("the stream did not start in time")
 	}
 }
@@ -389,8 +408,12 @@ func (c *HALCycle) decodedStep(ctx context.Context) bool {
 		if s.active {
 			c.decodedEnd(nil)
 		}
+		running := c.running
 		err := c.decodedBegin(st)
-		st.done <- err
+		if !s.answer(st, err) && err == nil {
+			c.decodedDrop(st, running)
+			return false
+		}
 		if err != nil {
 			return false
 		}
@@ -482,6 +505,24 @@ func (c *HALCycle) decodedBegin(st *decodedStart) error {
 	}
 	c.cfg.Logf("decoded stream: %s: %s", d.Name, s.mode)
 	return nil
+}
+
+// decodedDrop ends the stream started for st, whose controller gave up while it
+// started: nobody has its epoch to stop it with, and it would keep the
+// acquisition. The captures it took over from run again, if they did (running).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func (c *HALCycle) decodedDrop(st *decodedStart, running bool) {
+	s := &c.dec
+	c.cfg.Logf("decoded stream: nobody waits for it any more")
+	c.decodedEnd(nil)
+	s.mu.Lock()
+	if s.epoch == st.epoch {
+		s.epoch, s.events, s.evHead = 0, nil, 0
+	}
+	s.mu.Unlock()
+	if running {
+		c.inst.SetRunning(true)
+	}
 }
 
 // decodedFirstWait bounds the wait for a started stream's first block.
