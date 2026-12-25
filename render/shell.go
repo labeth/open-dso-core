@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
@@ -486,7 +487,7 @@ func drawShellFocus(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 			}
 			x += 12
 			b := append(append(buf[:0], chanLongName(ch)...), ' ')
-			b = appendQ(b, ch0.VdivV*max(ch0.Probe, 1), "V/div", 3, true)
+			b = appendQ(b, ch0.VdivV*hal.ProbeFactor(ch0.Probe), "V/div", 3, true)
 			if freq {
 				b = appendFreq(append(b, "  "...), f, hud, ch)
 			}
@@ -963,14 +964,14 @@ func footChans(sf Canvas, hud HUD, x, y, cy, short int) int {
 		if short > 0 {
 			unit, dot = "V", " "
 		}
-		probe := max(c.Probe, 1)
+		probe := hal.ProbeFactor(c.Probe)
 		b := appendQ(buf[:0], c.VdivV*probe, unit, 3, true)
 		if cpl := cplName(c.Cpl); short < 2 || cpl != "DC" {
 			b = append(append(b, dot...), cpl...)
 		}
 		if probe != 1 { // 1× is the plain case: unsaid
 			b = append(b, dot...)
-			b = appendNum(b, probe, 0)
+			b = appendProbe(b, probe)
 			b = append(b, "×"...)
 		}
 		put(bstr(b), col, fSansB)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel"
@@ -103,7 +104,7 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 	if c.fe != nil {
 		for ch := range c.nch {
 			r.vdiv[ch] = c.fe.RangeV(ch)
-			r.probe[ch] = max(c.fe.ProbeFactor(ch), 1)
+			r.probe[ch] = hal.ProbeFactor(c.fe.ProbeFactor(ch))
 			cpl[ch] = c.fe.Coupling(ch)
 			if cpl[ch] != dsp.CoupleAC { // as the HUD's offset
 				r.off[ch] = c.lv.OffsetIn(ch, st)
@@ -240,7 +241,7 @@ func (c *Controller) RefsExport() [2]RefExport {
 			n := max(c.nch, 2)
 			e.Vdiv, e.Off, e.Probe = make(ChanValues, n), make(ChanValues, n), make(ChanValues, n)
 			for ch := range n {
-				p := max(r.probe[ch], 1)
+				p := hal.ProbeFactor(r.probe[ch])
 				e.Vdiv[ch], e.Off[ch], e.Probe[ch] = r.vdiv[ch]*p, r.off[ch]*p, p
 			}
 			if s := r.setup; s.has {

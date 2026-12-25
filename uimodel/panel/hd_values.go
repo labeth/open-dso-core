@@ -8,6 +8,7 @@ import (
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
@@ -687,7 +688,7 @@ func (h *hdFill) refPoints(slot, ch int, r *refWave) []float32 {
 	if !(live > 0) {
 		live = 1
 	}
-	p := max(k.refP, 1) / max(k.probe, 1)
+	p := hal.ProbeFactor(k.refP) / hal.ProbeFactor(k.probe)
 	for _, c := range r.cs[ch] {
 		// its volts at the tip then, on the live channel's scale and offset
 		v := (float64(c)-sample.Mid8)*k.refVdiv/cpd - k.refOff

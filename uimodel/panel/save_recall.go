@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/settings"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -148,7 +149,7 @@ func setupSummary(st settings.Settings, lv Levels) string {
 			if ch != "" {
 				ch += " "
 			}
-			ch += [2]string{"C1 ", "C2 "}[i] + si(st.Ch[i].VdivV*max(st.Ch[i].Probe, 1), "V")
+			ch += [2]string{"C1 ", "C2 "}[i] + si(st.Ch[i].VdivV*hal.ProbeFactor(st.Ch[i].Probe), "V")
 		}
 	}
 	parts = append(parts, ch)

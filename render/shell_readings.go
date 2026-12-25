@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -123,7 +124,7 @@ func traceReach(m *measure.Result, hud HUD, ch, last int) (hi, lo int, ok bool) 
 		return 0, 0, false
 	}
 	row := func(v float64) int {
-		div := (v/max(c.Probe, 1) + c.OffV) / c.VdivV
+		div := (v/hal.ProbeFactor(c.Probe) + c.OffV) / c.VdivV
 		if math.IsNaN(div) {
 			div = 0
 		}

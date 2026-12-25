@@ -10,6 +10,7 @@ import (
 
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
@@ -977,7 +978,7 @@ func (h *hdFill) extraRef(x *touchui.Extra, i int) {
 	if len(holds) > len("CH1") {
 		x.Title = holds
 	}
-	stored := r.vdiv[first] * max(r.probe[first], 1)
+	stored := r.vdiv[first] * hal.ProbeFactor(r.probe[first])
 	drawn := stored
 	if h.s.chDisp[first] && !r.own {
 		drawn = h.s.vdivTip(first)

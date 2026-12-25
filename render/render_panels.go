@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -174,7 +175,7 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 	}
 	sig := f.Codes8(ch)[:valid]
 	c := hud.Ch[ch]
-	probe, cpl := max(c.Probe, 1), c.Cpl
+	probe, cpl := hal.ProbeFactor(c.Probe), c.Cpl
 	vpc, off := c.scale(codesPerDiv(f))
 	if cpl != dsp.CoupleDC { // match the displayed (coupled) trace
 		off = 0

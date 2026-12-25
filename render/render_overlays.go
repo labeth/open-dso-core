@@ -11,6 +11,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -69,8 +70,8 @@ func coupledView(hud HUD, seq uint64, ch int, codes []uint8) codeView {
 // TRLC-LINKS: REQ-DSO-021
 func mathScale(hud HUD) float64 {
 	ca, cb := hud.chanPair(hud.MathCh)
-	a := hud.Ch[ca].VdivV * math.Max(hud.Ch[ca].Probe, 1)
-	b := hud.Ch[cb].VdivV * math.Max(hud.Ch[cb].Probe, 1)
+	a := hud.Ch[ca].VdivV * hal.ProbeFactor(hud.Ch[ca].Probe)
+	b := hud.Ch[cb].VdivV * hal.ProbeFactor(hud.Ch[cb].Probe)
 	if a <= 0 {
 		a = 1
 	}

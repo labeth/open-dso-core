@@ -14,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -267,7 +268,7 @@ func (c *Controller) refDiffFrame(a *anaState, s *sv, f *sample.Frame) {
 			offLive := s.offV[src]
 			// compared at the probe tip, each through its own probe (as the
 			// web's difference): the reference's tip volts at the live probe
-			probes := max(r.probe[src], 1) / max(s.probe[src], 1)
+			probes := hal.ProbeFactor(r.probe[src]) / hal.ProbeFactor(s.probe[src])
 			ref := make([]float64, RefCols)
 			for x, v := range codes {
 				volts := ((float64(v)-sample.Mid8)*r.vdiv[src]/r.codesPerDiv(src) - r.off[src]) * probes
@@ -740,7 +741,7 @@ func (c *Controller) cmpPane(s *sv) *wsview.CmpPane {
 // trace's: it is drawn at its volts. Another one it was stored at is said.
 // TRLC-LINKS: REQ-DSO-138, REQ-DSO-218
 func refScale(s *sv, ref *refWave, ch int) string {
-	stored := si(ref.vdiv[ch]*max(ref.probe[ch], 1), "V") + "/div"
+	stored := si(ref.vdiv[ch]*hal.ProbeFactor(ref.probe[ch]), "V") + "/div"
 	if live := si(s.vdivTip(ch), "V") + "/div"; live != stored && s.chDisp[ch] {
 		return live + " (stored at " + stored + ")"
 	}

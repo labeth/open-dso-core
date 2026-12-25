@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel"
@@ -280,7 +281,7 @@ func shellTight(hud HUD) bool {
 // the offset, so turning it does not widen the margins.
 // TRLC-LINKS: REQ-DSO-021
 func axisScale(c Channel, mid int) (unit string, scale float64, dec int) {
-	step := c.VdivV * max(c.Probe, 1)
+	step := c.VdivV * hal.ProbeFactor(c.Probe)
 	unit, scale = "V", 1.0
 	if math.Abs(step)*float64(mid) < 0.9995 {
 		unit, scale = "mV", 1000
@@ -298,7 +299,7 @@ func axisScale(c Channel, mid int) (unit string, scale float64, dec int) {
 // axisNumber appends channel c's volts at division line r.
 // TRLC-LINKS: REQ-DSO-021
 func axisNumber(b []byte, c Channel, r, mid int, scale float64, dec int) []byte {
-	return appendNum(b, (float64(mid-r)*c.VdivV-c.OffV)*max(c.Probe, 1)*scale, dec)
+	return appendNum(b, (float64(mid-r)*c.VdivV-c.OffV)*hal.ProbeFactor(c.Probe)*scale, dec)
 }
 
 // asDrawn is hud with each channel's offset, and the trigger's level, where
@@ -348,7 +349,7 @@ func axisMargins(hud HUD, m *Metrics) (l, r int) {
 		mid := m.DivsV / 2
 		unit, scale, dec := axisScale(c, mid)
 		for r := range m.DivsV + 1 {
-			v := (float64(mid-r)*c.VdivV - c.OffV) * max(c.Probe, 1) * scale // with its trailing zeros: the margin holds at a whole offset
+			v := (float64(mid-r)*c.VdivV - c.OffV) * hal.ProbeFactor(c.Probe) * scale // with its trailing zeros: the margin holds at a whole offset
 			b := strconv.AppendFloat(buf[:0], uimodel.ZeroAt(v, dec), 'f', dec, 64)
 			if r <= 2 { // the top number has the unit, or, zero badges in its place, one under it
 				b = append(append(b, ' '), unit...)
@@ -951,7 +952,7 @@ func cursorReadout(b []byte, f *sample.Frame, hud HUD, m *Metrics) []byte {
 		b = append(b, "ΔV "...)
 		b = append(b, chanLongName(ch)...)
 		b = append(b, ' ')
-		b = appendQ(b, frac*hud.Ch[ch].VdivV*max(hud.Ch[ch].Probe, 1)*float64(m.DivsV), "V", 3, false)
+		b = appendQ(b, frac*hud.Ch[ch].VdivV*hal.ProbeFactor(hud.Ch[ch].Probe)*float64(m.DivsV), "V", 3, false)
 	}
 	return b
 }

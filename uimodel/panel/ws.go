@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/prototrig"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -404,10 +405,7 @@ func (c *Controller) snapChannels(s *sv) {
 		// a channel's settings under one lock, not one a value
 		for ch := range s.nch {
 			off, cpl, p, bwl := cs.ChannelState(ch)
-			if !(p >= 1) { // as ProbeFactor
-				p = 1
-			}
-			s.probe[ch], s.cpl[ch], s.offV[ch] = p, cpl, off
+			s.probe[ch], s.cpl[ch], s.offV[ch] = hal.ProbeFactor(p), cpl, off
 			if hasBWL {
 				s.hasBWL, s.bwl[ch] = true, bwl
 			}

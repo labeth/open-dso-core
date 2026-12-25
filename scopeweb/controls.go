@@ -171,7 +171,7 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 			}
 			// the wire carries the range at the BNC, the state the volts at the probe tip
 			was := ch.VoltsDiv
-			ch.VoltsDiv, vd = got*probeFactor(ch.Probe), got
+			ch.VoltsDiv, vd = got*hal.ProbeFactor(ch.Probe), got
 			// as the touch screen's own knob: the trace stays where it stands
 			if s := ch.VoltsDiv / was; c.s.cfg.Drawers != nil && was > 0 && s != 1 {
 				ch.OffsetV = b.FrontEnd().OffsetGrid(req.Ch).Snap(ch.OffsetV * s)
@@ -183,7 +183,7 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		var off float64
 		err := edit(func(st *instrument.State) error {
 			ch := &st.Channels[req.Ch]
-			p := probeFactor(ch.Probe)
+			p := hal.ProbeFactor(ch.Probe)
 			ch.OffsetV = b.FrontEnd().OffsetGrid(req.Ch).Snap(v * p) // at the BNC on the wire, at the tip in the state
 			off = ch.OffsetV / p
 			return nil
@@ -193,20 +193,9 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		if !(v > 0) || !containsF(c.s.cfg.Probes, v) {
 			return nil, false, fmt.Errorf("probe must be one of %s", listF(c.s.cfg.Probes))
 		}
-		return v, false, edit(func(st *instrument.State) error {
-			ch := &st.Channels[req.Ch]
-			old := probeFactor(ch.Probe)
-			k := v / old // the same analog range: the volts at the tip follow the probe
-			ch.VoltsDiv *= k
-			ch.OffsetV *= k
-			ch.Probe = v
-			// the level too, when the trigger watches this channel. Only a probe
-			// picked here moves it: a restored setup carries its own level.
-			if src := st.Trigger.Source(); k != 1 && src.Kind == hal.Analog && src.Index == req.Ch {
-				_ = st.Trigger.ScaleLevel(k, len(st.Channels)) // refused: the level stays
-			}
-			return nil
-		})
+		// the level too, when the trigger watches this channel. Only a probe
+		// picked here moves it: a restored setup carries its own level.
+		return v, false, edit(func(st *instrument.State) error { st.PickProbe(req.Ch, v); return nil })
 	case "coupling":
 		cp, ok := couplingOf(req)
 		if !ok {
