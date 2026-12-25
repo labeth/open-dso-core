@@ -158,8 +158,8 @@ func (m *Model) AskView(s int) {
 	}
 }
 
-// ViewAsked reports that surface s waits for such a frame, ViewGiven that one
-// was published (OWNER).
+// ViewAsked reports that surface s waits for such a frame, ViewGiven that
+// the fan-out has one (OWNER; the frame's consumer).
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
 func (m *Model) ViewAsked(s int) bool { return s >= 0 && s < ViewSurfaces && m.viewDue[s].Load() }
 

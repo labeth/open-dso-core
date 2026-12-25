@@ -193,6 +193,9 @@ func (c *HALCycle) Consume() (*sample.Frame, bool) {
 		c.consumed.Store.Drop()
 	}
 	c.consumed = c.latest
+	if fresh && !c.latest.NoView {
+		c.inst.ViewGiven(int(ViewWeb)) // one a newer frame replaced gave the page nothing
+	}
 	return c.latest, fresh
 }
 
@@ -817,9 +820,6 @@ func (c *HALCycle) Publish(f *sample.Frame, v Verdict, publish bool) {
 	c.seq++
 	f.Seq, f.CaptureGen = c.seq, c.cur.CaptureGen
 	c.pubAt = time.Now()
-	if !f.NoView {
-		c.inst.ViewGiven(int(ViewWeb))
-	}
 	l := f
 	if f.Store.Held() {
 		g := *f

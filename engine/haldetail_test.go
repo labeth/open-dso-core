@@ -138,7 +138,7 @@ func TestHALReadsNoDetailNobodyTakes(t *testing.T) {
 	inst := instrument.New(s, nil)
 	web := int(ViewWeb)
 	inst.LeaseView(web, instrument.ViewWindow{A: -.05, B: .05, Cols: 400}, time.Minute)
-	c := startLoop(b, inst)
+	c := startLoopTaken(b, inst, true)
 	defer c.stop()
 	seen := 0
 	more := func(k int) []*sample.Frame {

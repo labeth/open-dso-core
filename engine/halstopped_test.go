@@ -76,14 +76,24 @@ type collector struct {
 	done   chan struct{}
 }
 
-func startLoop(b hal.Board, inst *instrument.Model) *collector {
+func startLoop(b hal.Board, inst *instrument.Model) *collector { return startLoopTaken(b, inst, false) }
+
+// startLoopTaken is startLoop; taken: a consumer takes each frame as it is
+// published, as the fan-out does.
+// TRLC-LINKS: REQ-DSO-007
+func startLoopTaken(b hal.Board, inst *instrument.Model, taken bool) *collector {
 	c := &collector{done: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
-	l, _ := NewHALLoop(HALConfig{Board: b, Instrument: inst, IdleWait: time.Millisecond, WaitSlice: time.Millisecond, Publish: func(f *sample.Frame) {
+	var l *Loop
+	var cycle *HALCycle
+	l, cycle = NewHALLoop(HALConfig{Board: b, Instrument: inst, IdleWait: time.Millisecond, WaitSlice: time.Millisecond, Publish: func(f *sample.Frame) {
 		c.mu.Lock()
 		c.frames = append(c.frames, f)
 		c.mu.Unlock()
+		if taken {
+			cycle.Consume()
+		}
 	}})
 	go func() { l.Run(ctx); close(c.done) }()
 	return c
