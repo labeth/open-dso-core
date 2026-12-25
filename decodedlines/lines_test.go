@@ -3,8 +3,10 @@
 package decodedlines
 
 import (
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TRLC-LINKS: REQ-DSO-018
@@ -172,5 +174,64 @@ func TestCANLinesNoteTheIdentity(t *testing.T) {
 	}
 	if l := tr.At(2); l.Note != "7FF FD" || l.N != 3 {
 		t.Fatalf("FD frame: note %q", l.Note)
+	}
+}
+
+// Losses close together are one burst, a later one the next, timed from the
+// stream's first event; the newest are kept, and they and the reader's looks
+// cross the worker's wire.
+// TRLC-LINKS: REQ-DSO-018
+func TestLossBurstsCrossTheWire(t *testing.T) {
+	const second = 500_000_000 // samples
+	w := New(9, 64)
+	w.Add([]Event{{Kind: EventData, Sample: 7 * second}})
+	w.Add([]Event{{Kind: EventLoss, Sample: 67 * second, Count: 5}, {Kind: EventLoss, Sample: 67*second + 1000, Count: 7}})
+	for i := range uint64(LossBursts) {
+		w.Add([]Event{{Kind: EventLoss, Sample: (100 + 10*i) * second, Count: 1}})
+	}
+	if w.Bursts != LossBursts+1 || w.Lost != 12+LossBursts || w.Last[0].At != 93*time.Second || w.Last[LossBursts-1].At != 163*time.Second {
+		t.Fatalf("bursts %d, lost %d, kept %v", w.Bursts, w.Lost, w.Last)
+	}
+	x := New(9, 64)
+	x.Add([]Event{{Kind: EventData, Sample: 7 * second}, {Kind: EventLoss, Sample: 67 * second, Count: 5}, {Kind: EventLoss, Sample: 67*second + 1000, Count: 7}})
+	if x.Bursts != 1 || x.Last[0] != (LossBurst{60 * time.Second, 12}) {
+		t.Fatalf("two losses 2 us apart: %d bursts, %v", x.Bursts, x.Last[0])
+	}
+	w.Look(700, 3*time.Millisecond)
+	w.Look(20, time.Millisecond)
+	w.Ends = 9
+	buf := make([]byte, 4096)
+	b, err := DecodeLines(buf[:w.EncodeLines(0, buf)])
+	if err != nil || !reflect.DeepEqual(b.Counters, w.Counters) || b.Counters.FifoHigh != 700 || b.Counters.Gap != 3*time.Millisecond {
+		t.Fatalf("over the wire: %+v, want %+v (%v)", b.Counters, w.Counters, err)
+	}
+}
+
+// Errors are told among what was seen: a MIL-1553 source with one bad word in
+// three read as half its words bad, the bad one not being a unit; a frame's
+// failed check is one frame's, not a byte's.
+// TRLC-LINKS: REQ-DSO-018
+func TestErrorsAreAmongWhatWasSeen(t *testing.T) {
+	word := New(8, 16)
+	word.Units, word.Errors = 200, 100
+	if n, as := word.Checked(); n != 300 || as != "words" {
+		t.Errorf("one bad word in three: among %d %s", n, as)
+	}
+	can := New(6, 16)
+	var ev []Event
+	for range 9 {
+		ev = append(ev, Event{Kind: EventData}, Event{Kind: EventData}, Event{Kind: EventEnd})
+	}
+	can.Add(append(ev, Event{Kind: EventError, Sample: 2 * HistorySamples}))
+	if n, as := can.Checked(); can.Errors != 1 || n != 10 || as != "frames" {
+		t.Errorf("one bad frame in ten: %d errors among %d %s", can.Errors, n, as)
+	}
+}
+
+// TRLC-LINKS: REQ-DSO-018
+func TestStreamModeSaysTheGaps(t *testing.T) {
+	const mode = "gap-free, the FPGA's decoded events"
+	if StreamMode(mode, 0) != mode || StreamMode(mode, 1) != "with gaps, the FPGA's decoded events" || StreamMode("captures, 3 % read", 1) != "captures, 3 % read" {
+		t.Error("the mode after a loss")
 	}
 }

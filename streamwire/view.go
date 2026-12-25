@@ -2,7 +2,12 @@
 
 package streamwire
 
-import "time"
+import (
+	"strconv"
+	"time"
+
+	"github.com/labeth/open-dso-core/decodedlines"
+)
 
 // State is where a decoded stream stands.
 type State int
@@ -32,6 +37,9 @@ type View struct {
 	Events, Units   uint64
 	Lost            uint64
 	Errors          uint64
+	Checked         uint64 // what the errors were found among: CheckedAs
+	CheckedAs       string // "frames", "words" or "units"
+	Health          decodedlines.Health
 	UnitsPerSecond  float64
 	Elapsed         time.Duration
 	Err             string
@@ -42,4 +50,14 @@ type View struct {
 	// or from software decode of the continuous stream, or captures with the
 	// share of signal time read (the source's DecodedStreamMode).
 	Mode string
+}
+
+// ErrorsText is the errors against what was seen: "3 of 10 frames", "0"
+// without any.
+// TRLC-LINKS: REQ-DSO-018
+func (v View) ErrorsText() string {
+	if v.Errors == 0 || v.Checked == 0 {
+		return strconv.FormatUint(v.Errors, 10)
+	}
+	return strconv.FormatUint(v.Errors, 10) + " of " + strconv.FormatUint(v.Checked, 10) + " " + v.CheckedAs
 }

@@ -33,7 +33,7 @@ func streamStatus(v streamwire.View) string {
 	b = append(b, " units  "...)
 	b = appendSI(b, v.UnitsPerSecond, rateUnits)
 	b = append(b, "/s  err "...)
-	b = strconv.AppendUint(b, v.Errors, 10)
+	b = append(b, v.ErrorsText()...)
 	b = append(b, "  lost "...)
 	b = strconv.AppendUint(b, v.Lost, 10)
 	if v.Mode != "" {

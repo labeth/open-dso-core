@@ -1168,7 +1168,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	}
 	p.Msg = []wsview.Span{
 		{Text: head, Col: wsview.Text},
-		{Text: fmt.Sprintf("%d units  %s/s  errors %d  lost %d", v.Units, si(math.Round(v.UnitsPerSecond), ""), v.Errors, v.Lost), Col: col},
+		{Text: fmt.Sprintf("%d units  %s/s  errors %s  lost %d", v.Units, si(math.Round(v.UnitsPerSecond), ""), v.ErrorsText(), v.Lost), Col: col},
 		{Text: "Mode: " + streamModeText(s), Col: wsview.Dim},
 	}
 	switch {

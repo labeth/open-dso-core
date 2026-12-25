@@ -13,6 +13,7 @@ import (
 	"math/bits"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -29,6 +30,77 @@ type Line struct {
 // Counters are the transcript's running totals.
 type Counters struct {
 	Events, Units, Lost, Errors uint64
+	Ends                        uint64 // frames that ended well
+	Health
+}
+
+// Health is how a reader kept up with the source's queue.
+type Health struct {
+	FifoHigh uint32        // the most events one look found waiting
+	Gap      time.Duration // the longest time between two looks
+	Bursts   uint32        // the losses, those within lossBurst of each other as one
+	Last     [LossBursts]LossBurst
+}
+
+// LossBurst is events lost close together: when the first was, from the
+// stream's first event on, and how many.
+type LossBurst struct {
+	At   time.Duration
+	Lost uint64
+}
+
+// LossBursts is how many of the newest bursts Health keeps, the oldest first.
+const LossBursts = 8
+
+// lossBurst is how near a loss follows another to be of its burst.
+const lossBurst = time.Second
+
+// lose counts n events lost at, from the stream's first event on.
+// TRLC-LINKS: REQ-DSO-018
+func (h *Health) lose(at time.Duration, n uint64) {
+	held := min(h.Bursts, LossBursts)
+	if held > 0 && at-h.Last[held-1].At < lossBurst {
+		h.Last[held-1].Lost += n
+		return
+	}
+	h.Bursts++
+	if held == LossBursts {
+		copy(h.Last[:], h.Last[1:])
+		held--
+	}
+	h.Last[held] = LossBurst{At: at, Lost: n}
+}
+
+// Look notes a look at the source's queue that found n events, gap after the
+// look before it.
+// TRLC-LINKS: REQ-DSO-018
+func (h *Health) Look(n int, gap time.Duration) {
+	h.FifoHigh = max(h.FifoHigh, uint32(max(n, 0))) //nolint:gosec // a queue's length, a few thousand
+	h.Gap = max(h.Gap, gap)
+}
+
+// Checked is what the errors were found among, and its name: the frames seen
+// of a bus whose check closes a frame (SENT, CAN, USB, FlexRay), else the
+// units seen, good and bad.
+// TRLC-LINKS: REQ-DSO-018
+func (t *Transcript) Checked() (uint64, string) {
+	switch t.proto {
+	case 5, 6, 9, 10:
+		return t.Ends + t.Errors, "frames"
+	case 7, 8:
+		return t.Units + t.Errors, "words"
+	}
+	return t.Units + t.Errors, "units"
+}
+
+// StreamMode is how a stream runs as its source says it (mode), once lost
+// events are missing from it: no longer gap-free.
+// TRLC-LINKS: REQ-DSO-018
+func StreamMode(mode string, lost uint64) string {
+	if rest, ok := strings.CutPrefix(mode, "gap-free"); ok && lost > 0 {
+		return "with gaps" + rest
+	}
+	return mode
 }
 
 // Transcript is the line history, oldest dropped first, with absolute line
@@ -218,6 +290,7 @@ func (t *Transcript) Add(events []Event) {
 					t.cur.Sample = e.Sample
 				}
 			}
+			t.Ends++
 			t.Flush()
 		case EventError:
 			if t.proto <= 10 || t.proto == 13 {
@@ -247,6 +320,7 @@ func (t *Transcript) Add(events []Event) {
 			t.triggerHint = true
 		case EventLoss:
 			t.Lost += uint64(e.Count)
+			t.lose(time.Duration(max(e.Sample, t.first)-t.first)*2, uint64(e.Count)) //nolint:gosec // 2 ns samples of a stream of hours
 			t.Flush()
 			t.cur.Sample, t.cur.Note = e.Sample, fmt.Sprintf("LOST %d", e.Count)
 			t.Flush()
@@ -469,13 +543,42 @@ var usbPIDs = map[uint32]string{
 // Wire format of a line batch (worker to GUI process), little-endian:
 //
 //	header: base u32, next u32, events u64, units u64, lost u64, errors u64,
-//	        flags u8 (bit 0 trigger hint), count u16
+//	        flags u8 (bit 0 trigger hint), count u16, ends u64, queue high u32,
+//	        longest gap u64 (ns), bursts u32, LossBursts of at u64 (ns), lost u64
 //	line:   index u32, sample u64, n u8 (bit 7: values are one byte each),
 //	        errs u16, naks u16, note-len u8, note bytes, n values (u8 or u32)
 //
 // One-byte values make a 16-byte UART line 34 bytes instead of 82, so one
 // worker packet carries about 1900 lines.
-const batchHeader = 4 + 4 + 8*4 + 1 + 2
+const batchHeader = batchHealth + 8 + 4 + 8 + 4 + LossBursts*16
+
+// batchHealth is where the header's part after the line count starts.
+const batchHealth = 4 + 4 + 8*4 + 1 + 2
+
+// put writes the frames' ends and the health to b (get's layout).
+// TRLC-LINKS: REQ-DSO-018
+func (c *Counters) put(b []byte) {
+	binary.LittleEndian.PutUint64(b[0:], c.Ends)
+	binary.LittleEndian.PutUint32(b[8:], c.FifoHigh)
+	binary.LittleEndian.PutUint64(b[12:], uint64(c.Gap)) //nolint:gosec // a time between looks, never negative
+	binary.LittleEndian.PutUint32(b[20:], c.Bursts)
+	for i, l := range c.Last {
+		binary.LittleEndian.PutUint64(b[24+16*i:], uint64(l.At)) //nolint:gosec // from the stream's start on
+		binary.LittleEndian.PutUint64(b[32+16*i:], l.Lost)
+	}
+}
+
+// get reads what put wrote.
+// TRLC-LINKS: REQ-DSO-018
+func (c *Counters) get(b []byte) {
+	c.Ends = binary.LittleEndian.Uint64(b[0:])
+	c.FifoHigh = binary.LittleEndian.Uint32(b[8:])
+	c.Gap = time.Duration(binary.LittleEndian.Uint64(b[12:])) //nolint:gosec // put's
+	c.Bursts = binary.LittleEndian.Uint32(b[20:])
+	for i := range c.Last {
+		c.Last[i] = LossBurst{time.Duration(binary.LittleEndian.Uint64(b[24+16*i:])), binary.LittleEndian.Uint64(b[32+16*i:])} //nolint:gosec // put's
+	}
+}
 
 // MaxLineBytes bounds one encoded line.
 const MaxLineBytes = 4 + 8 + 1 + 2 + 2 + 1 + 255 + 16*4
@@ -548,6 +651,7 @@ func (t *Transcript) EncodeLines(from int, dst []byte) int {
 		dst[40] = 0
 	}
 	binary.LittleEndian.PutUint16(dst[41:], uint16(count))
+	t.put(dst[batchHealth:])
 	return off
 }
 
@@ -561,9 +665,10 @@ func DecodeLines(b []byte) (Batch, error) {
 	bt.Base = int(binary.LittleEndian.Uint32(b[0:]))
 	bt.Next = int(binary.LittleEndian.Uint32(b[4:]))
 	bt.Counters = Counters{
-		binary.LittleEndian.Uint64(b[8:]), binary.LittleEndian.Uint64(b[16:]),
-		binary.LittleEndian.Uint64(b[24:]), binary.LittleEndian.Uint64(b[32:]),
+		Events: binary.LittleEndian.Uint64(b[8:]), Units: binary.LittleEndian.Uint64(b[16:]),
+		Lost: binary.LittleEndian.Uint64(b[24:]), Errors: binary.LittleEndian.Uint64(b[32:]),
 	}
+	bt.Counters.get(b[batchHealth:])
 	bt.TriggerHint = b[40]&1 != 0
 	count := int(binary.LittleEndian.Uint16(b[41:]))
 	bt.Indices, bt.Lines = make([]int, 0, count), make([]Line, 0, count)

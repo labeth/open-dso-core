@@ -8,7 +8,6 @@ package streamview
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
@@ -370,12 +369,14 @@ func (c *Controller) finish(id ID, state State, cause error, lineMode bool) {
 func (c *Controller) refreshLocked() {
 	v, t := &c.view, c.t
 	v.Lines, v.Events, v.Units, v.Lost, v.Errors = t.Count(), t.Events, t.Units, t.Lost, t.Errors
+	v.Checked, v.CheckedAs = t.Checked()
+	v.Health = t.Health
 	v.TriggerLine = t.TriggerLine()
+	if n, ok := c.src.(interface{ NoteStreamLost(lost uint64) }); ok {
+		n.NoteStreamLost(v.Lost)
+	}
 	if m, ok := c.src.(interface{ DecodedStreamMode() string }); ok && v.State == Streaming {
-		v.Mode = m.DecodedStreamMode()                                           // kept as it was at the end once stopped
-		if rest, ok := strings.CutPrefix(v.Mode, "gap-free"); ok && v.Lost > 0 { // it did not keep up, and says so
-			v.Mode = "with gaps" + rest
-		}
+		v.Mode = decodedlines.StreamMode(m.DecodedStreamMode(), v.Lost) // kept as it was at the end once stopped
 	}
 	if v.State == Streaming {
 		v.Elapsed = time.Since(c.start)
