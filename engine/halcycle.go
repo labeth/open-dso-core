@@ -257,7 +257,8 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 		return Capture{}, false
 	}
 	s, gen := c.wanted()
-	committed, wasRunning := false, c.running
+	// a stop alone: a setting committed with it shows the record again
+	committed, stopAlone := false, c.running && c.stopOnly(s)
 	need, again := c.recordNeed(), c.img.again.Swap(false)
 	if gen == c.gen && need != c.need && !c.replace && !again && c.turnPlanned(s, need) {
 		c.stopArmed()
@@ -275,7 +276,7 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	}
 	if !c.running {
 		c.stopArmed()
-		if cp, ok := c.stoppedPlan(committed, wasRunning); ok {
+		if cp, ok := c.stoppedPlan(committed, stopAlone); ok {
 			return cp, true
 		}
 		c.idle(ctx)

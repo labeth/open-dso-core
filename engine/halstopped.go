@@ -119,16 +119,17 @@ func (c *HALCycle) stopOnly(s instrument.State) bool {
 
 // stoppedPlan is Plan's capture while stopped: the stored record read
 // whole when its read is due, the held record again after a setting
-// committed while stopped (wasRunning: the commit was the stop itself),
+// committed while stopped, or with the stop (stopAlone: the commit was the
+// stop itself, whose record is shown),
 // else none.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
-func (c *HALCycle) stoppedPlan(committed, wasRunning bool) (Capture, bool) {
+func (c *HALCycle) stoppedPlan(committed, stopAlone bool) (Capture, bool) {
 	r := &c.stopped
 	r.replay = false
 	if r.due {
 		return Capture{Replay: true, Normal: true, Norm: true}, true
 	}
-	if committed && !wasRunning && r.held != nil {
+	if committed && !stopAlone && r.held != nil {
 		r.replay = true
 		return Capture{Replay: true, Normal: true, Norm: true}, true
 	}
