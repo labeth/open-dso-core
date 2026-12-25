@@ -275,9 +275,9 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 		c.commitState(s, gen)
 		committed = true
 	}
-	if c.fault.n > 0 {
+	if c.fault.n > 0 || c.running && c.img.lost {
 		c.stopArmed()
-		c.idle(ctx) // the board has not taken the state: nothing is captured in part of it
+		c.idle(ctx) // no image to capture on yet, or the board has not taken the state: nothing is captured in part of it
 		return Capture{}, false
 	}
 	if !c.running {

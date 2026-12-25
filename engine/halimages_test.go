@@ -29,7 +29,9 @@ type fakeImages struct {
 	current  string
 	loads    []string
 	fail     string // a feature whose load fails
+	dead     bool   // every load fails, and leaves the FPGA without an image
 	zones    [][]hal.Zone
+	deadArms int // the captures armed since a load found it dead
 	due      bool
 	checks   int
 	reloaded bool
@@ -41,8 +43,28 @@ func newImageBoard() imageBoard {
 }
 
 func (b imageBoard) Images() (hal.Images, bool) { return b.im, true }
+func (b imageBoard) Acquirer() hal.Acquirer     { return imageAcquirer{b.Board.Acquirer(), b.im} }
 func (b imageBoard) Trigger() hal.Trigger       { return zoneTrigger{b.Board.Trigger(), b.im} }
 func (b imageBoard) Platform() hal.Platform     { return checkedPlatform{b.Board.Platform(), b.im} }
+
+// imageAcquirer arms nothing on an FPGA without an image.
+type imageAcquirer struct {
+	hal.Acquirer
+	im *fakeImages
+}
+
+func (a imageAcquirer) Arm() error {
+	a.im.mu.Lock()
+	dead := a.im.dead
+	if dead && len(a.im.loads) > 0 {
+		a.im.deadArms++
+	}
+	a.im.mu.Unlock()
+	if dead {
+		return errors.New("no answer")
+	}
+	return a.Acquirer.Arm()
+}
 
 func (im *fakeImages) Provides() []hal.ImageSet {
 	return []hal.ImageSet{{Name: "general", Features: []string{"general"}}, {Name: "qualifier", Features: []string{"qualify"}}}
@@ -62,7 +84,7 @@ func (im *fakeImages) Load(_ context.Context, f []string) error {
 		want = f[0]
 	}
 	im.loads = append(im.loads, want)
-	if want == im.fail {
+	if im.dead || want == im.fail {
 		return errors.New("the load failed")
 	}
 	im.current = want
@@ -324,5 +346,48 @@ func TestHALImageLoadKeepsTheStoppedRecord(t *testing.T) {
 	})
 	if got := b.im.loaded(); !slices.Equal(got, []string{"qualify"}) {
 		t.Fatalf("loads %v", got)
+	}
+}
+
+// An FPGA that takes neither the image wanted nor the base one is loaded again
+// until it does, less and less often; the user is told once, and nothing is
+// armed on it meanwhile.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-231
+func TestHALLostImageIsLoadedAgain(t *testing.T) {
+	b := newImageBoard()
+	inst := instrument.New(instrument.State{
+		Channels: []hal.Channel{{On: true, VoltsDiv: 1}, {VoltsDiv: 1}}, TimeDivS: 1e-6, Running: true, Sweep: hal.Auto,
+	}, nil)
+	var mu sync.Mutex
+	var told []string
+	inst.OnRefused(func(err error) { mu.Lock(); told = append(told, err.Error()); mu.Unlock() })
+	c := startLoop(b, inst)
+	defer c.stop()
+	c.waitFor(t, 1)
+	b.im.mu.Lock()
+	b.im.dead = true
+	b.im.mu.Unlock()
+	inst.SetZones([]instrument.Zone{{DtLoS: -1e-6, DtHiS: 1e-6, CodeLo: 103, CodeHi: 153}})
+	inst.SetZoneMode(instrument.ZoneTrigger)
+	waitUntil(t, "a third round of loads", func() bool { return len(b.im.loaded()) >= 6 })
+	b.im.mu.Lock()
+	b.im.dead = false
+	arms := b.im.deadArms
+	b.im.mu.Unlock()
+	waitUntil(t, "the zones on the qualifier image", func() bool { return inst.Snapshot().ZoneBackend == "hardware" })
+	c.mu.Lock()
+	n := len(c.frames)
+	c.mu.Unlock()
+	c.waitFor(t, n+2)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(told) != 1 || !strings.Contains(told[0], "FPGA image") {
+		t.Errorf("the user was told %q, want the FPGA image once", told)
+	}
+	if arms != 0 {
+		t.Errorf("%d captures armed without an image", arms)
+	}
+	if got := inst.Snapshot().Image; got != "qualify" {
+		t.Errorf("on image %q", got)
 	}
 }

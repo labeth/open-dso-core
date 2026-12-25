@@ -4,8 +4,10 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/labeth/open-dso-core/hal"
 )
@@ -27,7 +29,10 @@ type halImages struct {
 	due    []string    // the features of the image to load at the next pass; nil: none
 	failed []string    // the image whose load failed, not tried again until the choice changes
 	chosen []string    // the image the last commit chose
-	onRun  bool        // the committed trigger's load waits for a RUN (recordHoldsImage)
+	lost   bool        // neither the image wanted nor the base one loaded: the FPGA runs none
+	retry  time.Time   // when a lost image is loaded again
+	pause  time.Duration
+	onRun  bool // the committed trigger's load waits for a RUN (recordHoldsImage)
 }
 
 // HoldImage asks the board to stay on the current image while it serves
@@ -110,14 +115,18 @@ func (c *HALCycle) imageWait(name string) string {
 	return imageLoading + name + " FPGA image"
 }
 
-// loadDueImage loads the image a commit found due; false when none was
-// due. A failed load goes back to the base image. OWNER, LONG.
+// loadDueImage loads the image a commit found due, or one that was lost
+// (imageLost) once its pause is over; false when none was due. A failed load
+// goes back to the base image. OWNER, LONG.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-231
 func (c *HALCycle) loadDueImage(ctx context.Context) bool {
 	want := c.img.due
 	c.img.due = nil
 	im, _, ok := c.images()
-	if want == nil || !ok || sameFeatures(want, im.Current().Features) {
+	if c.img.lost && want == nil && !time.Now().Before(c.img.retry) {
+		want = c.img.chosen
+	}
+	if want == nil || !ok || !c.img.lost && sameFeatures(want, im.Current().Features) {
 		return false // none due, or the board is on it already (a stream loaded it)
 	}
 	name := imageName(im, want)
@@ -125,17 +134,45 @@ func (c *HALCycle) loadDueImage(ctx context.Context) bool {
 	c.inst.SetBusy("loading " + name + " image")
 	defer c.inst.SetBusy("")
 	c.cfg.Logf("engine: loading the %s image", name)
-	if err := im.Load(ctx, want); err != nil {
+	err := im.Load(ctx, want)
+	if err != nil {
 		c.cfg.Logf("engine: %s image: %v", name, err)
 		c.img.failed = want
-		if err := im.Load(ctx, nil); err != nil {
-			c.cfg.Logf("engine: base image: %v", err)
-		}
+		err = im.Load(ctx, nil)
+	} else {
+		c.img.failed = nil
+	}
+	if err != nil {
+		c.imageLost(err)
+	} else {
+		c.img.lost, c.img.pause = false, 0
 	}
 	c.inst.SetImage(im.Current().Name)
 	c.stopped = stoppedRecord{content: c.stopped.content} // the load lost the stored record
 	c.gen = 0
 	return true
+}
+
+// A lost image is loaded again after imagePauseMin idle waits (a second),
+// then after twice as long each time, up to imagePauseMax of them.
+const (
+	imagePauseMin = 20
+	imagePauseMax = 600
+)
+
+// imageLost notes that the FPGA took neither the image wanted nor the base
+// one (err): nothing can be captured, the user is told, and the image is
+// loaded again after a pause that grows.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-231
+func (c *HALCycle) imageLost(err error) {
+	i := &c.img
+	if !i.lost {
+		c.inst.Refused(hal.Refuse("the FPGA image", "it did not load, so nothing is captured; the scope keeps trying"))
+	}
+	i.lost = true
+	i.pause = min(max(2*i.pause, imagePauseMin*c.cfg.IdleWait), imagePauseMax*c.cfg.IdleWait)
+	c.ArmFailed(fmt.Errorf("base image: %w (again in %v)", err, i.pause))
+	i.retry = time.Now().Add(i.pause)
 }
 
 // imageName is the image with features f as the board names it, else its
