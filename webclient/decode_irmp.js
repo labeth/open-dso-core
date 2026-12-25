@@ -42,7 +42,17 @@ function decodeIRMP(codes, colTimeS, cfg) {
   const S = sliceChannel(codes, cfg);
   if (!S.ok) return fail("irmp", S.reason);
   if (!(colTimeS > 0)) return fail("irmp", "no sample time");
-  const { marks: m, high } = irMarks(S, colTimeS);
+  const r = irmpRead(S, colTimeS, false);
+  if (r.ok) return r;
+  const o = irmpRead(S, colTimeS, true); // little idle around the frame: its leader is the longest run
+  return o.ok ? o : r;
+}
+
+// irmpRead reads the frames of a line in its likely polarity, or with flip in
+// the other (Go irmpRead).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-255
+function irmpRead(S, colTimeS, flip) {
+  const { marks: m, high } = irMarks(S, colTimeS, flip);
   // TRLC-LINKS: REQ-DSO-018, REQ-DSO-255
   const us = (d) => d * colTimeS * 1e6;
   const o = wireOut(S.n);

@@ -115,7 +115,7 @@ func lsbOf(b []int, at, n int) int {
 // (FrameBits) is the first frame's protocol, IRMP's number. OK needs a
 // frame whose checks hold.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-255
-func IRMP(codes []uint8, colTimeS float64, cfg LineCfg) Result { //nolint:gocyclo // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
+func IRMP(codes []uint8, colTimeS float64, cfg LineCfg) Result {
 	S := sliceChannel(codes, cfg.Threshold, cfg.HaveThr)
 	if !S.ok {
 		return Result{Proto: protoIRMP, Error: S.reason}
@@ -123,7 +123,20 @@ func IRMP(codes []uint8, colTimeS float64, cfg LineCfg) Result { //nolint:gocycl
 	if !(colTimeS > 0) {
 		return Result{Proto: protoIRMP, Error: msgNoSampleTime}
 	}
-	m, high := irMarks(S, colTimeS, false)
+	r := irmpRead(S, colTimeS, false)
+	if !r.OK { // little idle around the frame: its leader is the longest run (irDecode)
+		if o := irmpRead(S, colTimeS, true); o.OK {
+			return o
+		}
+	}
+	return r
+}
+
+// irmpRead reads the frames of a line in its likely polarity, or with flip in
+// the other.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-255
+func irmpRead(S sliced, colTimeS float64, flip bool) Result { //nolint:gocyclo // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
+	m, high := irMarks(S, colTimeS, flip)
 	us := func(d float64) float64 { return d * colTimeS * 1e6 }
 	o := newWireOut(S.n, S.sc)
 	good, first, unit := false, 0, 0.0

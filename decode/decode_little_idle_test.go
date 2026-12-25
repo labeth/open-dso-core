@@ -14,10 +14,10 @@ import (
 // upside down. Here and in the browser.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-234, REQ-DSO-073
 func TestIRWithLittleIdle(t *testing.T) {
-	var nec, sirc jsVecs
+	var nec, sirc, multi jsVecs
 	for _, idle := range []float64{2e-3, 5e-3, 8.9e-3, 9.1e-3, 20e-3} {
 		for _, high := range []bool{false, true} {
-			for _, p := range []string{"NEC", "SIRC"} {
+			for _, p := range []string{"NEC", "SIRC", "Samsung", "JVC"} {
 				w := synth.NewLine(100e3)
 				l := synth.IRLine{W: w, ActiveHigh: high}
 				rest := byte(1)
@@ -27,12 +27,21 @@ func TestIRWithLittleIdle(t *testing.T) {
 				w.Add(rest, idle)
 				var r Result
 				want := ""
-				if p == "NEC" {
+				switch p {
+				case "Samsung": // the leader of 4.5 ms
+					synth.IRPulseDistance(l, 4.5e-3, 4.5e-3, append(synth.LSBBits(0x0707, 16), synth.LSBBits(0xFD02, 16)...), 550e-6, 550e-6, 1650e-6, idle)
+					c := w.Codes()
+					r, want = multi.add(c, nil, 1e-5, nil, IRMP(c, 1e-5, LineCfg{})), "SAMSG32 A707 CFD02"
+				case "JVC":
+					synth.IRPulseDistance(l, 9e-3, 4.5e-3, append(synth.LSBBits(3, 4), synth.LSBBits(0x17, 12)...), 560e-6, 560e-6, 1690e-6, idle)
+					c := w.Codes()
+					r, want = multi.add(c, nil, 1e-5, nil, IRMP(c, 1e-5, LineCfg{})), "JVC A3 C17"
+				case "NEC":
 					synth.NECFrame(l, 4, -1, 8)
 					w.Add(rest, idle)
 					c := w.Codes()
 					r, want = nec.add(c, nil, 1e-5, nil, IRNEC(c, 1e-5, IRCfg{})), "LDR A04 FB C08 F7"
-				} else {
+				case "SIRC":
 					synth.SIRCFrame(l, 12, 0x15, 1, 0)
 					w.Add(rest, idle)
 					c := w.Codes()
@@ -46,4 +55,5 @@ func TestIRWithLittleIdle(t *testing.T) {
 	}
 	nec.check(t)
 	sirc.check(t)
+	multi.check(t)
 }
