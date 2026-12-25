@@ -39,11 +39,12 @@ run(async (t) => {
   try { clip = await page.evaluate(() => navigator.clipboard.readText()); } catch {}
   t.ok(clip === EXPECT || clip === "", `Copy button ${clip ? "put the transcript on the clipboard" : "ran (clipboard unreadable in this env)"}`);
 
-  // The packet table: the one transaction, address and data apart.
+  // The packet table: the one transaction, address and data apart, the write
+  // byte the device refused marked, as on the scope's own screen.
   await po.seg("busView", "packets");
   await po.waitFor(() => document.querySelectorAll("#pkBody tr[data-i]").length === 1, null, 8000);
   const row = await po.eval(() => [...document.querySelectorAll("#pkBody tr[data-i] td")].map((c) => c.textContent));
-  t.ok(row[2] === "50 W" && row[3] === "00 FF" && row[4] === ".." && row[5] === "OK", "packet row: addr 50 W, hex 00 FF, string .., status OK: " + row.join(" | "));
+  t.ok(row[2] === "50 W" && row[3] === "00 !FF" && row[4] === ".." && row[5] === "Error", "packet row: addr 50 W, hex 00 and the refused FF, string .., status Error: " + row.join(" | "));
 
   // Navigator: wheel-zoom narrows the window; the decode result stays valid and
   // its spans still map through xForCol; double-click the nav resets to full.
