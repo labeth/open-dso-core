@@ -49,6 +49,9 @@ const (
 	flagEND   = 0x8 // device_write: the data ends the message
 
 	maxRecvSize = 0x800000
+	// maxPending is the answers a link may hold unread when another line of
+	// the same message is run; a single answer may be longer.
+	maxPending = 16 << 20
 )
 
 // Handler executes one complete SCPI line and returns the reply bytes.
@@ -366,11 +369,24 @@ func (cn *conn) dispatch(proc uint32, x *xdr) []byte {
 			r := putU32(nil, errIO)
 			return putU32(r, 0)
 		}
+		// A new message drops the answers to the ones before it that nobody
+		// read (IEEE 488.2 6.3.2.3), so that the next read is its own. A bare
+		// line end is the tail of the message before.
+		if len(cn.lineBuf) == 0 && len(bytes.TrimSpace(data)) > 0 {
+			cn.pending = nil
+		}
 		cn.lineBuf = append(cn.lineBuf, data...)
 		for {
 			i := bytes.IndexByte(cn.lineBuf, '\n')
 			if i < 0 {
 				break
+			}
+			// Many queries in one write, none of them read: the message is
+			// given up before its answers fill the scope's memory.
+			if len(cn.pending) > maxPending {
+				cn.pending, cn.lineBuf = nil, nil
+				r := putU32(nil, errIO)
+				return putU32(r, 0)
 			}
 			line := cn.lineBuf[:i+1]
 			cn.pending = append(cn.pending, s.h(line)...)

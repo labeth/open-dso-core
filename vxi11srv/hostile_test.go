@@ -250,3 +250,40 @@ func TestReadDeadlines(t *testing.T) {
 		}
 	}
 }
+
+// An answer nobody read is dropped when the next message comes, so the next
+// read is that message's own; the lines of one message keep all theirs.
+// TRLC-LINKS: REQ-DSO-024
+func TestUnreadAnswersAreDropped(t *testing.T) {
+	_, port := startTest(t)
+	tc := dial(t, port)
+	_, lid := tc.createLink(t)
+	tc.write(t, lid, "BIG?\n")
+	tc.write(t, lid, "*IDN?\n")
+	if _, reason, data := tc.read(t, lid, 4096); string(data) != "Siglent,TEST,0,0\n" || reason != reasonEND {
+		t.Errorf("after an unread answer: reason=%d data=%.40q", reason, data)
+	}
+	tc.write(t, lid, "*IDN?")
+	tc.write(t, lid, "\n") // the line end on its own is no new message
+	if _, _, data := tc.read(t, lid, 4096); string(data) != "Siglent,TEST,0,0\n" {
+		t.Errorf("a line end sent apart: %q", data)
+	}
+	tc.write(t, lid, "*IDN?\n*IDN?\n")
+	if _, _, data := tc.read(t, lid, 4096); string(data) != "Siglent,TEST,0,0\nSiglent,TEST,0,0\n" {
+		t.Errorf("two lines of one message: %q", data)
+	}
+}
+
+// One write full of queries does not collect answers without end.
+// TRLC-LINKS: REQ-DSO-024
+func TestAnswersOfOneMessageAreBounded(t *testing.T) {
+	calls := 0
+	s := &Server{nextLID: 1, h: func([]byte) []byte { calls++; return make([]byte, 1<<20) }}
+	cn := &conn{srv: s, lid: 7}
+	s.linkOwner = cn
+	args := putOpaque(putU32(putU32(putU32(putU32(nil, 7), 0), 0), flagEND), bytes.Repeat([]byte("Q?\n"), 1000))
+	r := cn.dispatch(procDeviceWrite, &xdr{b: args})
+	if binary.BigEndian.Uint32(r) != errIO || len(cn.pending) != 0 || calls > 20 {
+		t.Errorf("err=%d, %d queries run, %d bytes kept", binary.BigEndian.Uint32(r), calls, len(cn.pending))
+	}
+}
