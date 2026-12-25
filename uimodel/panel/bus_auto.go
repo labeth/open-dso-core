@@ -939,9 +939,15 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 			// envelope or a screen's sampled record shown first (a DCF77
 			// pulse read off them is nothing, and the look gave up in 50 ms,
 			// one search in five)
+			coarse := false // a sampled record of the timebase came and does not resolve the bus
 			accept := func(f *sample.Frame, _ bool) bool {
-				return (f.Snapshot.TdivS == 0 || math.Abs(f.Snapshot.TdivS-at) <= 1e-3*at) && (after == 0 || f.Seq > after) &&
-					!f.Flags.Has(sample.Envelope) && f.SampleS > 0 && featureS/f.SampleS >= readableFeature
+				if f.Snapshot.TdivS != 0 && math.Abs(f.Snapshot.TdivS-at) > 1e-3*at || after != 0 && f.Seq <= after ||
+					f.Flags.Has(sample.Envelope) || !(f.SampleS > 0) {
+					return false
+				}
+				reads := featureS/f.SampleS >= readableFeature
+				coarse = coarse || !reads
+				return reads
 			}
 			valid := 0       // the decoded record's own, which its last message's cut is judged by
 			var line []uint8 // its trigger line (startPulse)
@@ -959,13 +965,16 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 			}
 			// a screen of slow frames takes its own time to capture
 			wait := decimatedWait + time.Duration(20*at*float64(time.Second))
-			if want != nil {
+			l := c.detectWith(true, true, accept, decodeAt, wait)
+			if want != nil && seen == after && !coarse && wait < idleLookWait {
 				// the bus is known to run (a message was measured): its next
 				// record comes, however slowly the board serves them, and a
-				// look given up on left the trigger to chance
-				wait = max(wait, idleLookWait)
+				// look given up on left the trigger to chance. Not where the
+				// timebase's records came and are too coarse: they stay so
+				// (a 921600 Bd UART without an idle waited four seconds more
+				// at 500us/div in every AUTO).
+				l = c.detectWith(true, true, accept, decodeAt, idleLookWait-wait)
 			}
-			l := c.detectWith(true, true, accept, decodeAt, wait)
 			var got busMsgs
 			if l.found && l.sampleS > 0 {
 				got = msgsOf(l.res, l.sampleS, valid)
@@ -981,6 +990,9 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 				}
 			}
 			if seen == after {
+				if coarse {
+					looks = messageLooks // slower records are coarser still
+				}
 				break // no new record came
 			}
 		}

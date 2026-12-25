@@ -297,6 +297,53 @@ func TestStreamImageNote(t *testing.T) {
 	}
 }
 
+// A UART that sends without a pause has no idle to trigger on, and the hunt
+// for one ends where the records come too coarse to read it: every AUTO at
+// 921600 Bd waited four seconds at 500us/div for a record that resolved the
+// bus, and none was to come. A board that serves no record yet is still
+// waited for.
+// TRLC-LINKS: REQ-DSO-223
+func TestAutoHuntsNoIdleOnCoarseRecords(t *testing.T) {
+	synctest.Test(t, testAutoHuntsNoIdleOnCoarseRecords)
+}
+
+// testAutoHuntsNoIdleOnCoarseRecords is TestAutoHuntsNoIdleOnCoarseRecords in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-223
+func testAutoHuntsNoIdleOnCoarseRecords(t *testing.T) {
+	const bit = 1.0 / 921600
+	for _, served := range []bool{true, false} {
+		c, eng, _ := newC(t)
+		set(t, c, "bus.protocol", "UART")
+		set(t, c, "bus.baud", "921600")
+		seq := uint64(0)
+		c.SetFrameSource(func(fn func(*sample.Frame)) {
+			td := eng.Snapshot().TdivS
+			if td > 60e-6 && !served {
+				fn(nil)
+				return
+			}
+			dt := 10e-9
+			if td > 60e-6 {
+				dt = 1e-6 // the records are sampled, and too coarse
+			}
+			f := uartFrame([]string{strings.Repeat("U0a", 40)}, 921600, 0, dt, 8192)
+			seq++
+			f.Seq, f.Snapshot.TdivS = seq, td
+			fn(f)
+		})
+		c.setTdivNearest(20e-6)
+		t0 := time.Now()
+		c.measureSlower(busMsgs{}, bit, func(busMsgs) bool { return false })
+		took := time.Since(t0)
+		if served && took > 3*time.Second {
+			t.Errorf("records too coarse to read: the hunt took %v", took)
+		}
+		if !served && took < idleLookWait {
+			t.Errorf("no record served yet: given up on after %v", took)
+		}
+	}
+}
+
 // AUTO starts from a clean setup: a match stored before (a recalled setup's
 // AA) goes, and BUS's AUTO arms the frame start, not the old bytes.
 // TRLC-LINKS: REQ-DSO-223
