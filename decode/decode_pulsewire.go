@@ -302,7 +302,7 @@ const wsEdgeLatchUs = 20
 // either end of the record (a live window shorter than a frame and both its
 // latches: 10us/div held 44 us of each); each frame opens with a zero-width
 // "sof".
-// OK needs a frame of whole LEDs at a steady bit rate.
+// OK needs a frame of whole LEDs at a bit rate steady within each byte.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-233
 func WS281x(codes []uint8, colTimeS float64, cfg WS281xCfg) Result {
 	return decodeWS281x(samplesIn(codes), colTimeS, cfg)
@@ -335,6 +335,8 @@ func decodeWS281x(codes lineIn, colTimeS float64, cfg WS281xCfg) Result { //noli
 	frame := make([]wbit, 0, 8*24) // a frame's bits, reused (24 LEDs' worth to start)
 	var pers []float64             // a frame's periods, reused
 	var iper []int                 // and their samples (nthNear)
+	var ends []float64             // the periods of the bytes' last bits, the same way
+	var iend []int
 	// Edges sliced from a digital line: run k lies between edges k-1 and k
 	// (levelRuns), each within a sample of its own, so a run's length lies
 	// within a sample of its samples and a period (rise to rise) within a
@@ -377,7 +379,7 @@ func decodeWS281x(codes lineIn, colTimeS float64, cfg WS281xCfg) Result { //noli
 		// the long highs from the short: midway when the frame holds both
 		// (a high is a positive length: math.Min and Max are the compares)
 		lo, hi := math.Inf(1), 0.0
-		pers, iper = pers[:0], iper[:0]
+		pers, iper, ends, iend = pers[:0], iper[:0], ends[:0], iend[:0]
 		for i := range frame {
 			b := &frame[i]
 			if b.hi < lo {
@@ -386,9 +388,12 @@ func decodeWS281x(codes lineIn, colTimeS float64, cfg WS281xCfg) Result { //noli
 			if b.hi > hi {
 				hi = b.hi
 			}
-			if b.per > 0 {
-				pers = append(pers, b.per)
-				iper = append(iper, b.ip)
+			switch {
+			case b.per <= 0:
+			case i%8 == 7: // a driver may pause after a byte
+				ends, iend = append(ends, b.per), append(iend, b.ip)
+			default:
+				pers, iper = append(pers, b.per), append(iper, b.ip)
 			}
 		}
 		med := 0.0
@@ -401,23 +406,30 @@ func decodeWS281x(codes lineIn, colTimeS float64, cfg WS281xCfg) Result { //noli
 		steady := len(pers) > 0
 		pLo, pHi := 0.75*med, 1.25*med
 		loB, hiB := nearBoundOf(pLo), nearBoundOf(pHi)
-		for j, p := range pers {
+		both, mid := hi > 1.5*lo, (lo+hi)/2
+		// A pause after a byte, but not after the eights of a clock: its
+		// pulses are alike and half a period wide, as no LED's bits are.
+		pauses := both || hi < 0.4*med || lo > 0.6*med
+		// fits reports whether a period of p (ip whole samples) is the frame's,
+		// or longer where it may be.
+		fits := func(p float64, ip int, longer bool) bool {
 			if near {
-				if ip := iper[j]; ip >= loB.hi && ip <= hiB.lo {
-					continue // within
-				} else if ip <= loB.lo || ip >= hiB.hi {
-					steady = false // outside
-					break
+				if ip >= loB.hi && (longer || ip <= hiB.lo) {
+					return true // within
+				} else if ip <= loB.lo || !longer && ip >= hiB.hi {
+					return false // outside
 				}
 			}
-			if !(p >= pLo && p <= pHi) {
-				steady = false
-				break
-			}
+			return p >= pLo && (longer || p <= pHi)
+		}
+		for j := 0; j < len(pers) && steady; j++ {
+			steady = fits(pers[j], iper[j], false)
+		}
+		for j := 0; j < len(ends) && steady; j++ {
+			steady = fits(ends[j], iend[j], pauses)
 		}
 		o.add(frame[0].x0, frame[0].x0, "", kindSOF, 0, false)
 		nb := len(frame) / 8
-		both, mid := hi > 1.5*lo, (lo+hi)/2
 		for b := range nb {
 			v := 0
 			for i := range 8 {
@@ -427,7 +439,7 @@ func decodeWS281x(codes lineIn, colTimeS float64, cfg WS281xCfg) Result { //noli
 					one = f.hi > mid
 				} else {
 					per := f.per
-					if per == 0 {
+					if per == 0 || i == 7 {
 						per = med
 					}
 					one = f.hi > 0.5*per

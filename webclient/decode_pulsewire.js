@@ -153,22 +153,27 @@ function decodeWS281x(codes, colTimeS, cfg) {
   const flush = (latch) => {
     if (!frame.length) return;
     let lo = Infinity, hi = 0;
-    const pers = [];
-    for (const b of frame) {
+    const pers = [], ends = [];
+    for (let i = 0; i < frame.length; i++) {
+      const b = frame[i];
       lo = Math.min(lo, b.hi); hi = Math.max(hi, b.hi);
-      if (b.per > 0) pers.push(b.per);
+      if (b.per > 0) (i % 8 === 7 ? ends : pers).push(b.per); // a driver may pause after a byte
     }
     const ps = Float64Array.from(pers).sort(); // numeric without a comparator call
     const med = ps.length ? ps[ps.length >> 1] : 0;
     let steady = ps.length > 0;
     for (const p of ps) steady = steady && p >= 0.75 * med && p <= 1.25 * med;
+    // A pause after a byte, but not after the eights of a clock: its pulses
+    // are alike and half a period wide, as no LED's bits are.
+    const pauses = hi > 1.5 * lo || hi < 0.4 * med || lo > 0.6 * med;
+    for (const p of ends) steady = steady && p >= 0.75 * med && (pauses || p <= 1.25 * med);
     spans.push(pspan(frame[0].x0, frame[0].x0, n, "", "sof", 0));
     const nb = Math.floor(frame.length / 8);
     for (let b = 0; b < nb; b++) {
       let v = 0;
       for (let i = 0; i < 8; i++) {
         const f = frame[8 * b + i];
-        const per = f.per === 0 ? med : f.per;
+        const per = f.per === 0 || i === 7 ? med : f.per;
         let one = f.hi > 0.5 * per;
         if (hi > 1.5 * lo) one = f.hi > (lo + hi) / 2;
         if (one) v |= 1 << (7 - i);

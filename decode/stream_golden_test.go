@@ -179,8 +179,8 @@ var streamGolden = map[string]string{
 	"usbpd/bursty":          "132:c4dc045efde5dd13d72f8a08",
 	"wiegand/dense":         "256:0d7854bba78c93673b27aae9",
 	"wiegand/bursty":        "40:a6727608a8fad9024cdfc80f",
-	"ws281x/dense":          "923:cda94ae3f62e379926104351",
-	"ws281x/bursty":         "155:94873d6537c15d2548a179fd",
+	"ws281x/dense":          "923:a7902e47c7b9f290f7841d58",
+	"ws281x/bursty":         "155:34ff92b0cf3ed13dc5d85549",
 }
 
 // TestStreamDecodeGolden decodes a long random stream of every protocol,
