@@ -77,24 +77,35 @@ type Stack struct {
 	// reference's own ambient lookalikes, so junk that merely resembles a
 	// low-information gate can't stack. 0 = uncalibrated (use MinMatch).
 	gtpl *gateTpl
+
+	// MaxBins is the most fine bins there is memory for (0: any): SeedRefGate
+	// refuses a gate that needs more, and TooLong says that it did.
+	MaxBins int
+	TooLong bool
 }
 
-// New allocates a stack: n input samples → n*k fine bins per channel.
+// New is a stack of n input samples, n*k fine bins per channel. Its
+// accumulators, 80 bytes a bin, are made with its gate (gateInstall), for the
+// bins of that alone.
 // TRLC-LINKS: REQ-DSO-141
 func New(n, k int) *Stack {
-	nb := n * k
-	mk := func() chanState {
-		return chanState{
-			sum: make([]float64, nb), sum2: make([]float64, nb), cnt: make([]float64, nb),
-			sumA: make([]float64, nb), cntA: make([]float64, nb),
-			vpc: 1.0 / 25, offV: 0,
-		}
-	}
+	c := chanState{vpc: 1.0 / 25}
 	return &Stack{
-		N: n, K: k, Nbins: nb,
-		C:        [2]chanState{mk(), mk()},
+		N: n, K: k, Nbins: n * k,
+		C:        [2]chanState{c, c},
 		RefEdgeX: -1, StatLo: 0, StatHi: n,
 		MaxShift: 64, MinMatch: 0.8,
+	}
+}
+
+// room makes the accumulators of nb bins, empty.
+// TRLC-LINKS: REQ-DSO-141
+func (st *Stack) room(nb int) {
+	st.Nbins = nb
+	for ch := range st.C {
+		C := &st.C[ch]
+		C.sum, C.sum2, C.cnt = make([]float64, nb), make([]float64, nb), make([]float64, nb)
+		C.sumA, C.cntA = make([]float64, nb), make([]float64, nb)
 	}
 }
 

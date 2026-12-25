@@ -192,7 +192,9 @@ func (c *Controller) srRearm() {
 // srPeriodSpanMax bounds the span searched for a period when arming.
 const srPeriodSpanMax = 16384
 
-// srSoftBinsMax bounds the software stack: 10 float64 per bin, ~21 MB.
+// srSoftBinsMax bounds the record a software stack is made of: past it the
+// search for each frame's place takes too long. The memory of the stack
+// itself is the profile's to bound (StackBins).
 const srSoftBinsMax = 1 << 18
 
 // srSampled reports a frame a stack can start from: samples, no envelope,
@@ -321,7 +323,13 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	st := superres.New(cols, k)
 	st.Align, st.Format = align, taken[align].Format
 	st.SampleS = sampleS
+	if h, ok := c.eng.(interface{ StackBins() int }); ok {
+		st.MaxBins = h.StackBins()
+	}
 	if !st.SeedRefGate(c1, c2, edgeX, stackLo, stackHi) { // lo<0 → auto gate; else manual
+		if st.TooLong {
+			return fail(fmt.Sprintf("too long to stack at x%d: a lower factor, or a faster S/DIV", k))
+		}
 		return fail("ref unusable (flat/clipped) - freeze a cleaner frame")
 	}
 	stop := make(chan struct{})

@@ -278,20 +278,15 @@ func DetectPeriodU8(sig []uint8, lo, hi int) int {
 // TRLC-LINKS: REQ-DSO-141
 func (st *Stack) gateInstall(gLo, gHi int) bool {
 	L := gHi - gLo
+	if st.TooLong = st.MaxBins > 0 && L*st.K > st.MaxBins; st.TooLong {
+		return false
+	}
 	st.Gated = true
 	st.UserRef = true
 	st.GateLo, st.GateHi, st.GridL = gLo, gHi, L
-	st.Nbins = L * st.K
 	st.StatLo, st.StatHi = 0, L
 	st.Hits = 0
-	for ch := range 2 {
-		C := &st.C[ch]
-		C.sum = make([]float64, st.Nbins)
-		C.sum2 = make([]float64, st.Nbins)
-		C.cnt = make([]float64, st.Nbins)
-		C.sumA = make([]float64, st.Nbins)
-		C.cntA = make([]float64, st.Nbins)
-	}
+	st.room(L * st.K)
 	st.gtpl = gateTemplate(st.C[st.Align].ref, gLo, gHi)
 	// Self-calibrated floor: sit above the reference's own ambient lookalikes
 	// (see ambientMax). Mirrors srGateInstall.

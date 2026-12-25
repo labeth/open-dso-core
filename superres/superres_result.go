@@ -22,6 +22,9 @@ type Result struct {
 // (odd/even half-stack) → bitsGained. stride subsamples the O(nbins) stats.
 // TRLC-LINKS: REQ-DSO-141
 func (st *Stack) Result(statsOnly bool, stride int) Result {
+	if st.C[0].sum == nil { // no reference yet: nothing stacked
+		st.room(st.Nbins)
+	}
 	nb := st.Nbins
 	if stride < 1 {
 		stride = 1

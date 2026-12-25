@@ -236,3 +236,49 @@ func TestSuperresSeedKeepsAStopPressedMeanwhile(t *testing.T) {
 		}
 	})
 }
+
+// stackBinsEng is a scope whose profile bounds a stack's memory.
+type stackBinsEng struct {
+	*fakeEng
+	bins int
+}
+
+// StackBins is the bound.
+// TRLC-LINKS: REQ-DSO-140
+func (e stackBinsEng) StackBins() int { return e.bins }
+
+// A gate of more fine bins than the scope has memory for is refused, in words
+// that say what fits; one that fits is stacked, with memory for the gate alone.
+// TRLC-LINKS: REQ-DSO-140
+func TestSuperresWithinTheScopesMemory(t *testing.T) {
+	for _, fits := range []bool{false, true} {
+		c, eng, _ := newC(t)
+		eng.SetRunning(true)
+		w := make([]uint8, 2048)
+		for i := range w { // one slow step: no period to stack instead
+			w[i] = uint8(min(60+max(0, i-900), 190)) //nolint:gosec // G115: at most 190
+		}
+		f := &sample.Frame{TriggerAt: 1000, SampleS: 2e-9, Seq: 1, Traces: []sample.Trace{{Codes8: w, Valid: len(w)}, {Ch: 1, Codes8: w, Valid: len(w)}}}
+		c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+		c.eng = stackBinsEng{fakeEng: eng, bins: 500 * c.srK}
+		c.srManLo, c.srManHi = 700, 1400
+		if fits {
+			c.srManHi = 1150
+		}
+		lo, hi := c.srManLo, c.srManHi
+		c.mu.Lock()
+		c.srSeedGen++
+		gen := c.srSeedGen
+		c.mu.Unlock()
+		if ok := c.srSeedAndStartGen(gen); ok != fits {
+			t.Errorf("a gate of %d samples, 500 fit: stacked %v, %q", hi-lo, ok, c.srStatus)
+		}
+		if !fits && !strings.Contains(c.srStatus, "too long to stack at x") {
+			t.Errorf("refused with %q", c.srStatus)
+		}
+		if fits && c.srStack.Nbins != (hi-lo)*c.srK {
+			t.Errorf("%d bins for a gate of %d samples at x%d", c.srStack.Nbins, hi-lo, c.srK)
+		}
+		c.srCancel("")
+	}
+}

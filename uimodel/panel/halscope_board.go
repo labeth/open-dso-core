@@ -58,6 +58,11 @@ func (e halEngine) RollStreams() bool {
 	return ok
 }
 
+// StackBins is the most fine bins a software stack may have on this scope
+// (budget.depth_caps.superres_bins of the profile), 0: no bound.
+// TRLC-LINKS: REQ-DSO-140
+func (e halEngine) StackBins() int { return e.b.Profile().Budget.DepthCaps["superres_bins"] }
+
 // FPGAStacks reports a board that stacks records in its FPGA.
 // TRLC-LINKS: REQ-DSO-141
 func (e halEngine) FPGAStacks() bool {
