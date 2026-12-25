@@ -423,6 +423,7 @@ func TestTriggerReadoutNamesTheType(t *testing.T) {
 			h.TrigType, h.TrigQual.SlopeCond, h.TrigQual.SlopeMinNs, h.TrigQual.SlopeMaxNs = 2, 3, 10, 60
 		}, "SLOPE 10ns-60ns C1"},
 		{func(h *HUD) { h.TrigType, h.TrigQual.VideoLine, h.TrigSrc = 3, 20, 1 }, "VIDEO L20 C2"},
+		{func(h *HUD) { h.TrigType = 3 }, "VIDEO any line C1"},
 		{func(h *HUD) { h.ZoneTrig = true }, "ZONE C1"},
 	} {
 		h := defaultHUD()

@@ -748,7 +748,10 @@ func appendTrigTag(b []byte, hud HUD) []byte {
 	case hud.TrigType == 2:
 		kind, cond, lo, hi = " slope", q.SlopeCond, q.SlopeMinNs, q.SlopeMaxNs
 	case hud.TrigType == 3:
-		return appendInt(append(append(b, chanLongName(hud.TrigSrc)...), " video line "...), q.VideoLine)
+		if b = append(b, chanLongName(hud.TrigSrc)...); q.VideoLine <= 0 { // 0 is any of them
+			return append(b, " video · every line"...)
+		}
+		return appendInt(append(b, " video line "...), q.VideoLine)
 	default:
 		return b
 	}

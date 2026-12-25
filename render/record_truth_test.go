@@ -176,6 +176,19 @@ func pixRows(m *Image565, from, to int) (b []byte) {
 	return b
 }
 
+// A video trigger on any line names no line 0.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-333
+func TestVideoTriggerOnEveryLine(t *testing.T) {
+	hud := HUD{TrigType: 3}
+	if got := string(appendTrigTag(nil, hud)); got != "CH1 video · every line" {
+		t.Errorf("any line: %q", got)
+	}
+	hud.TrigQual.VideoLine = 20
+	if got := string(appendTrigTag(nil, hud)); got != "CH1 video line 20" {
+		t.Errorf("line 20: %q", got)
+	}
+}
+
 // The foot tells what changes the picture without a word elsewhere: the
 // acquisition mode, a channel's bandwidth limit and its invert.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-333

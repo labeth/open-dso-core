@@ -381,6 +381,8 @@ func trigTag(hud HUD) string {
 		return "PULSE " + cond(q.PulseCond, q.PulseMinNs, q.PulseMaxNs) + src
 	case hud.TrigType == 2:
 		return "SLOPE " + cond(q.SlopeCond, q.SlopeMinNs, q.SlopeMaxNs) + src
+	case hud.TrigType == 3 && q.VideoLine <= 0:
+		return "VIDEO any line" + src
 	case hud.TrigType == 3:
 		return fmt.Sprintf("VIDEO L%d%s", q.VideoLine, src)
 	}
