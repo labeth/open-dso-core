@@ -145,6 +145,9 @@ type Result struct {
 	// bit time does not tell it (a PWM line's narrowest high or low, a
 	// stepper's STEP pulse); 0 otherwise.
 	Feature float64
+	// DataBaud is the bit rate a CAN FD bus switches to for its data, found
+	// or given (0: no frame switched, or none checked).
+	DataBaud int
 }
 
 // FeatureSamples is the shortest feature a decode's bus holds, in samples: a

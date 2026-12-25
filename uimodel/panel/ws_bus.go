@@ -62,7 +62,7 @@ func busDecoding(s *sv) bool { return s.decProto != framecalc.ProtoOff }
 func busListKey(s *sv) string {
 	var buf [internMax]byte
 	b := appendInts(buf[:0], s.decProto, s.decBaud, s.decChA, s.decChB, b2ic(s.decCPOL), b2ic(s.decCPHA), b2ic(s.decLSB),
-		s.decLayerAddr, s.decLayerDir, b2ic(s.decInv))
+		s.decLayerAddr, s.decLayerDir, b2ic(s.decInv), s.decDataBaud)
 	b = append(strconv.AppendFloat(b, s.st.TdivS, 'g', -1, 64), ' ')
 	if s.decDelayAuto {
 		b = append(b, "auto"...)
@@ -119,6 +119,7 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 	a.resOK, a.busKey, a.busG = a.res.OK, a.key, a.g
 	a.busClip = clippedLines(s, f)
 	c.noteSPIEye(s, f)
+	c.noteBusFound(s, &a.res)
 	touch := c.hd.Load() != nil
 	stale := staleFrame(s, f) // its rows stay as its picture does, until one of the settings now is shown
 	if k := busListKey(s); !stale && k != a.listKey {
@@ -748,6 +749,8 @@ func (c *Controller) fillIn(res decode.Result) bool {
 		c.decCPOL, c.decCPHA, c.decLSB = res.Roles.CPOL, res.Roles.CPHA, !res.Roles.MSB
 	}
 	c.decParity, c.decInv, c.decBits = res.Parity, res.Inverted, res.FrameBits
+	c.decDataBaud = 0 // the decoder finds it
+	c.busFound = busFoundIn(p, c.decBaud, c.decChA, c.decInv, &res)
 	if res.Baud <= 0 && !rateProto(p) && p != framecalc.ProtoUART {
 		c.decBaud = defaultRate(p) // the hardware matcher's rate
 	}
@@ -2469,7 +2472,7 @@ func (c *Controller) openPickWS() {
 	}
 	_ = s
 	c.mu.Lock()
-	c.ui.pick = pickFrom(toks, starts, sel, pickUnitOf(c.ana.res.Proto))
+	c.ui.pick = pickFrom(toks, starts, sel, c.ana.res.Proto)
 	c.ui.wpick, c.ui.adj2 = true, false
 	c.mu.Unlock()
 }
@@ -2507,7 +2510,7 @@ func (c *Controller) openPickSub() error {
 	}
 	c.mu.Lock()
 	c.ui.edit = false
-	c.ui.pick = pickFrom(toks, starts, max(first, 0), pickUnitOf(res.Proto))
+	c.ui.pick = pickFrom(toks, starts, max(first, 0), res.Proto)
 	c.ui.sub = subPick
 	c.mu.Unlock()
 	return nil

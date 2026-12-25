@@ -48,6 +48,14 @@ func cutDecode(lines [2][]uint8, a, b int, sr float64, p framecalc.DecodeParams)
 	return r, analysis.Packets(r, b-a)
 }
 
+// sameClaim reports a cut record's text that says what the whole's does: a
+// FlexRay header whose frame CRC the cut loses does not name its channel.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func sameClaim(cut, full string) bool {
+	head, _, _ := strings.Cut(full, " CH ")
+	return cut == full || cut == head
+}
+
 // wrongClaims are the units a decode of a cut record gives as good that the
 // whole record does not hold at that place (at is where the cut one starts).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
@@ -55,7 +63,7 @@ func wrongClaims(cut, full decode.Result, cutPs []analysis.Packet, at int) (wron
 	tol := int(math.Max(3, math.Max(cut.SPB, full.SPB)))
 	near := func(s decode.Span) bool {
 		for _, q := range full.Spans {
-			if q.Kind == s.Kind && q.Text == s.Text && q.I1-tol <= s.I1+at && s.I1+at <= q.I1+tol {
+			if q.Kind == s.Kind && sameClaim(s.Text, q.Text) && q.I1-tol <= s.I1+at && s.I1+at <= q.I1+tol {
 				return true
 			}
 		}

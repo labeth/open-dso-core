@@ -212,7 +212,7 @@ func snapSPB(spb, colTimeS float64, rates []float64, tol float64) float64 {
 
 // LIN decodes LIN frames: a break, the 0x55 sync field, the protected
 // identifier (its two parity bits checked) and the response bytes up to the
-// next break or two characters of idle, the last of them the checksum,
+// next break or the longest a response may take, the last of them the checksum,
 // which checks as enhanced (identifier included; not for the diagnostic IDs
 // 0x3C and 0x3D) or classic. Spans: "sof" BREAK, "rw" SYNC, then the units:
 // the PID ("ID3C"), the data bytes and the checksum ("CK5A"); a bad parity
@@ -228,6 +228,10 @@ func LIN(codes []uint8, colTimeS float64, cfg LINCfg) Result {
 func LINEdges(codes *EdgeLine, colTimeS float64, cfg LINCfg) Result {
 	return decodeLIN(edgesIn(codes), colTimeS, cfg)
 }
+
+// linResponseBits is the longest a LIN response may take from the end of the
+// identifier: 1.4 times nine characters of ten bits (LIN 2.2A, 2.3.2).
+const linResponseBits = 1.4 * 90
 
 // decodeLIN is LIN over samples or edges.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-232
@@ -288,10 +292,13 @@ func decodeLIN(codes lineIn, colTimeS float64, cfg LINCfg) Result {
 			pidKind = kindParityError
 		}
 		unit(p, p.val, fmt.Sprintf("ID%02X", p.val&0x3f), pidKind)
-		// the response: characters each within two characters of the last
+		// the response: characters each within two characters of the last, or
+		// within the time the standard gives a whole response, 1.4 times that of
+		// eight data bytes and the checksum sent without a pause (a later one
+		// the record's end cuts can be the next frame's break)
 		var resp []uchar
 		last := p.x1
-		for k+1 < len(chars) && chars[k+1].kind != kindBreak && chars[k+1].x0-last <= 20*spb {
+		for k+1 < len(chars) && chars[k+1].kind != kindBreak && (chars[k+1].x0-last <= 20*spb || chars[k+1].kind == kindData && chars[k+1].x0-p.x1 <= linResponseBits*spb) {
 			k++
 			resp = append(resp, chars[k])
 			last = chars[k].x1
@@ -342,10 +349,15 @@ type DMXCfg struct {
 // dmxBreakBits is DMX512's shortest break, 88 us at 250 kbit/s.
 const dmxBreakBits = 22.0
 
+// dmxMarkS is the longest mark DMX512-A allows after the break and between two
+// slots, one second: a longer one ends the packet.
+const dmxMarkS = 1.0
+
 // DMX512 decodes DMX512 packets: a break of 88 us or more, the mark
 // after break, the start code (slot 0, "SC00") and the slots, 8N2 at
 // 250 kbit/s. Spans: "sof" BRK, "rw" MAB, then a unit per slot. OK needs a
-// packet with a start code and a slot after it, all framed.
+// packet with a start code and a slot after it, all framed. The marks after the
+// break and between slots may each last a second (dmxMarkS).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-232
 func DMX512(codes []uint8, colTimeS float64, cfg DMXCfg) Result {
 	return decodeDMX512(samplesIn(codes), colTimeS, cfg)
@@ -398,7 +410,7 @@ func decodeDMX512(codes lineIn, colTimeS float64, cfg DMXCfg) Result {
 		}
 		slot, clean := 0, true
 		last := b.x1
-		for k+1 < len(chars) && chars[k+1].kind != kindBreak && chars[k+1].x0-last <= 44*spb && slot <= 512 {
+		for k+1 < len(chars) && chars[k+1].kind != kindBreak && (chars[k+1].x0-last)*colTimeS <= dmxMarkS && slot <= 512 {
 			k++
 			c := chars[k]
 			var txt string
@@ -696,7 +708,7 @@ func decodeModbus(codes lineIn, colTimeS float64, cfg ModbusCfg) Result {
 	case parityEven, parityOdd:
 		tries = []framing{{cfg.Parity, 1}}
 	case parityNone:
-		tries = []framing{{parityNone, 2}}
+		tries = []framing{{parityNone, 2}, {parityNone, 1}} // the standard's two stop bits, or 8N1
 	}
 	var frames [][]uchar
 	parity, bestGood, bestBad := "", -1, 0

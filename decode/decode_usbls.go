@@ -8,7 +8,8 @@ import (
 	"strings"
 )
 
-// USBLSCfg configures the USB low/full-speed decode of the single D+ line.
+// USBLSCfg configures the USB low/full-speed decode of one of the bus's two
+// lines, D+ or D-, whichever it is: the level the line rests at tells.
 //
 //	Bitrate   0 => infer the bit period from the shortest level-run (= one bit);
 //	          else bits/s (LS = 1_500_000, FS = 12_000_000).
@@ -31,16 +32,19 @@ var usbPIDName = map[int]string{
 	0xC: "PRE", 0x8: "SPLIT", 0x4: "PING",
 }
 
-// USBLS decodes USB low/full-speed packets on one channel's codes — the
-// D+ single-ended line, where the J/K bus states appear as the two logic
+// USBLS decodes USB low/full-speed packets on one channel's codes: one of
+// D+ and D-, single-ended, where the J/K bus states appear as the two logic
 // levels. Mirrors decode_usbls.js step for step so LCD and web agree byte-for-
 // byte.
 //
 // Line coding is NRZI: a 0 bit is a level TRANSITION, a 1 bit is NO transition.
 // Bit stuffing inserts a 0 after six consecutive 1s (dropped on decode). A
 // packet is SYNC (00000001 = KJKJKJKK) + PID (4 bits + 4-bit complement) +
-// optional data/CRC + EOP (~2 bit-times of SE0, which on the single D+ line
-// reads as an extended idle that, with the inter-packet idle, bounds the packet).
+// optional data/CRC + EOP (~2 bit-times of SE0, both lines low, then J). The
+// line that rests high (D+ at full speed, D- at low speed) shows the SE0 as a
+// low before the idle; the one that rests low shows no edge at the EOP at
+// all, and the packet's last bits, held at that level, are told from the idle
+// by the packet being whole bytes.
 // TRLC-LINKS: REQ-DSO-018
 func USBLS(dp []uint8, colTimeS float64, cfg USBLSCfg) Result {
 	const minSPB = 4.0  // samples per bit floor
@@ -134,7 +138,8 @@ func USBLS(dp []uint8, colTimeS float64, cfg USBLSCfg) Result {
 // at their EOPs: on the line idling at J an EOP is a K-level run of two bit
 // times or more (the SE0) and a J run (the packet's closing J and the
 // inter-packet idle, two bit times or more), then the next packet's SYNC
-// (KJKJKJK, one bit time each, and its closing K). A stretch of data may
+// (KJKJKJK, one bit time each, and its closing K). On a line that rests low
+// the SE0 joins the J run, three bit times at the least. A stretch of data may
 // look so; the split stands only where the packet before it checks whole
 // (usbSegment's valid: PID, CRC, stuffing).
 // TRLC-LINKS: REQ-DSO-018
@@ -144,7 +149,10 @@ func usbSplits(sl *sliced, T float64, sg [2]int) [][2]int { //nolint:gocritic //
 	var out [][2]int
 	start := sg[0]
 	for k := start + 1; k+8 <= sg[1]; k++ {
-		if e[k].dir != jDir || e[k].x-e[k-1].x < 1.5*T || e[k+1].x-e[k].x < 1.5*T || e[k+8].x-e[k+7].x < 1.5*T {
+		if e[k].dir != jDir || e[k+8].x-e[k+7].x < 1.5*T {
+			continue
+		}
+		if jDir > 0 && (e[k].x-e[k-1].x < 1.5*T || e[k+1].x-e[k].x < 1.5*T) || jDir < 0 && e[k+1].x-e[k].x < 2.5*T {
 			continue
 		}
 		sync := true
@@ -198,7 +206,10 @@ func usbSegment(sl *sliced, T float64, sg [2]int, last bool) (usbPacket, bool) {
 	}
 	x0, x1 := sl.edges[sg[0]].x, sl.edges[sg[1]].x
 	nCells := int(math.Round((x1 - x0) / T))
-	if nCells < 8+8+eopCells { // SYNC + PID + EOP minimum
+	// a line that rests low: SE0 is the idle's level, so the last edge lies in
+	// the packet (usbTail: its bits after that, at the idle's level)
+	restsLow := sl.edges[sg[0]].dir > 0 && sl.edges[sg[1]].dir < 0
+	if nCells < 8+8+eopCells && !restsLow { // SYNC + PID + EOP minimum
 		return usbPacket{}, false
 	}
 	if nCells > n { // safety cap
@@ -254,12 +265,23 @@ func usbSegment(sl *sliced, T float64, sg [2]int, last bool) (usbPacket, bool) {
 		rawBits = append(rawBits, b)
 		rawCell = append(rawCell, k)
 	}
-	// Strip the trailing EOP cells (SE0 reads as an extended idle bound here).
-	if len(rawBits) < eopCells+16 {
-		return usbPacket{}, false
+	if restsLow {
+		tail := usbTail(rawBits)
+		if last && float64(n-1-sl.edges[sg[1]].i) < float64(tail+eopCells)*T {
+			return usbPacket{}, false // the record ends before its EOP
+		}
+		for k := range tail {
+			rawCell = append(rawCell, rawCell[len(rawCell)-1]+1)
+			rawBits = append(rawBits, min(k, 1)) // the edge's 0, then ones
+		}
+	} else {
+		// Strip the trailing EOP cells (SE0 reads as an extended idle bound here).
+		if len(rawBits) < eopCells+16 {
+			return usbPacket{}, false
+		}
+		rawBits = rawBits[:len(rawBits)-eopCells]
+		rawCell = rawCell[:len(rawCell)-eopCells]
 	}
-	rawBits = rawBits[:len(rawBits)-eopCells]
-	rawCell = rawCell[:len(rawCell)-eopCells]
 
 	// De-stuff: the 0 inserted after six consecutive 1s is dropped. Track each
 	// kept bit's raw cell so spans map back to sample indices.
@@ -349,7 +371,43 @@ func usbSegment(sl *sliced, T float64, sg [2]int, last bool) (usbPacket, bool) {
 		spans = append(spans, Span{cellStart(x0, stuffCell), cellEnd(x0, stuffCell), "STUFF!", kindFrameError, 0})
 		toks = append(toks, "STUFF!")
 	}
-	return usbPacket{spans, toks, bytesOut, !pidBad && !crcBad && stuffCell < 0}, true
+	// a token is two bytes after its PID, a data packet its CRC at the least
+	short := stuffCell < 0 && !pidBad && (usbIsToken(pid4) && nBytes != 2 || usbIsData(pid4) && nBytes < 2)
+	if short {
+		c := cellOf[len(cellOf)-1]
+		spans = append(spans, Span{cellStart(x0, c), cellEnd(x0, c), "LENGTH!", kindFrameError, 0})
+		toks = append(toks, "LENGTH!")
+	}
+	return usbPacket{spans, toks, bytesOut, !pidBad && !crcBad && !short && stuffCell < 0}, true
+}
+
+// usbTail is how many bits of a packet follow its last edge on the line that
+// rests low, raw the bits up to there. The edge falls to the level the SE0 and
+// the idle have too: either the packet's end made it, or a 0 did, and the ones
+// that held the level after it show no edge. The bytes are whole, so as many
+// bits follow as fill the last one, the first a 0 (the stuff bit where six
+// ones came before); a sixth one among them would have had an edge after it.
+// TRLC-LINKS: REQ-DSO-018
+func usbTail(raw []int) int {
+	kept, ones := 0, 0
+	for _, b := range raw {
+		if ones == 6 { // a stuff bit
+			ones = 0
+			continue
+		}
+		kept++
+		if ones++; b == 0 {
+			ones = 0
+		}
+	}
+	tail := (8 - kept%8) % 8
+	if ones == 6 {
+		tail++
+	}
+	if tail > 6 {
+		return 0
+	}
+	return tail
 }
 
 // usblsBitPeriod infers a USB low/full-speed line's bit period, in samples,

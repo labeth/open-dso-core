@@ -2,34 +2,44 @@
 // packets.js — groups a decoder Result (decode.js / decode_*.js) into packets
 // (messages) for BUS's packet table, and keeps the list still while the same
 // messages repeat. Pure: no DOM, no globals; loaded by ui.html and require()d
-// by packets.test.cjs. The Go twin for the LCD is analysis.Packets/PacketList.
+// by packets.test.cjs. The grouping is analysis.Packets' (analysis/packets.go),
+// kept step for step with it, so that the page lists a record's packets as the
+// scope's own screen does (analysis TestPagePacketsMatch).
 //
 // Grouping, per protocol family:
+//   * byte streams (UART, SPI without chip select): bytes that follow each other
+//     closely; an idle gap of 1.5 byte times ends a packet, and so does a break;
 //   * I²C: START .. STOP (a repeated START closes the packet and opens the next),
 //     with the address and R/W from the addr/rw spans;
-//   * framed protocols (CAN sof, SENT sync, USB/Manchester/MIL/FlexRay start):
-//     a delimiter span opens a packet; the next delimiter or an idle gap ends it;
-//   * everything else (UART, SPI without chip select, ARINC 429 words): bursts of
-//     data separated by an idle gap longer than 1.5 unit times.
+//   * framed protocols: each frame from its own start marker, with no idle rule:
+//     a frame's fields may be of any length.
 // A packet is COMPLETE when nothing of it can lie outside the record: it opens
-// on its delimiter (or after an idle gap inside the record), and closes on its
-// terminator (or is followed by an idle gap inside the record). Spans the
-// decoder marked "gap" (cut by the record edge) make their packet incomplete.
+// on its start marker (or after idle line in the record), and an end marker,
+// another packet or enough idle line follows it.
 "use strict";
 
-const PK_OPEN = new Set(["start", "sof", "sync"]);
-const PK_ERR = new Set(["frame-error", "parity-error", "crc-error", "nak", "error"]);
+// A packet's faults (p.err), as analysis's Fault constants.
+const PK_NAK = "NAK", PK_NO_DEVICE = "no device", PK_NO_STOP = "no STOP", PK_CRC = "CRC", PK_PID = "PID", PK_STUFF = "stuff",
+  PK_CODING = "coding", PK_PARITY = "parity", PK_RATE = "data rate", PK_LENGTH = "length";
 
-// pkUnit: a typical unit (byte/word) length in samples — the median data span.
+// pkOpenedFault names the fault an error span marks in the protocols that open
+// each frame with a "sof" span; its keys are those protocols (Go openedFault).
+const pkOpenedFault = { __proto__: null,
+  lin: PK_CRC, modbus: PK_CRC, j1850: PK_CRC, usbpd: PK_CRC, dht: PK_CRC, onewire: PK_CRC, ps2: PK_PARITY, swd: PK_PARITY,
+  wiegand: PK_PARITY, spdif: PK_PARITY, irnec: PK_PARITY, dmx512: PK_CODING, midi: PK_CODING, cec: PK_CODING, irsirc: PK_CODING,
+  irrc5: PK_CODING, irrc6: PK_CODING, dali: PK_CODING, mdio: PK_NAK, quad: PK_CODING, stepper: PK_CODING, pwm: PK_CODING,
+  rcencode: PK_CODING, ook: PK_CRC, miller: PK_CODING, morse: PK_CODING, dcf77: PK_PARITY, em4100: PK_PARITY, em4305: PK_PARITY,
+  t55xx: PK_CODING, swim: PK_PARITY, sdq: PK_CODING, pjdl: PK_CRC, dsi: PK_CODING, qi: PK_PARITY, sdcard: PK_CRC, pdi: PK_PARITY,
+  cjtag: PK_CODING, maple: PK_CRC, caliper: PK_CODING, irmp: PK_CODING, ws281x: "" };
+
+// pkFramed is the room, in bits, a frame of the self-framing protocols needs
+// before and after it (Go framed).
+const pkFramed = { __proto__: null, manchester: [2.5, 2.5], flexray: [0, 10], usbls: [0, 3], mil1553: [0, 20], arinc429: [0, 0], sent: [0, 28] };
+
 // TRLC-LINKS: REQ-DSO-214
-function pkUnit(spans) {
-  const d = [];
-  for (const s of spans) if (s.kind === "data" && s.i1 > s.i0) d.push(s.i1 - s.i0);
-  if (d.length) return pkMiddle(d);
-  const all = [];
-  for (const s of spans) if (s.i1 > s.i0) all.push(s.i1 - s.i0);
-  return all.length ? pkMiddle(all) : 1;
-}
+function pkVal(s) { return Number.isFinite(+s.val) ? +s.val : 0; }
+// TRLC-LINKS: REQ-DSO-214
+function pkIsWord(kind) { return kind === "data" || kind === "frame-error" || kind === "parity-error"; }
 
 // pkMiddle is the element sorting a would put at a.length >> 1, by
 // selection (Hoare) in place: no filtered copies and full sort a call.
@@ -50,11 +60,6 @@ function pkMiddle(a) {
   return a[k];
 }
 
-// TRLC-LINKS: REQ-DSO-214
-function pkNew(i0) {
-  return { i0, i1: i0, bytes: [], byteErr: [], addr: -1, hasAddr: false, read: false, complete: false, err: "", opened: false, closed: false };
-}
-
 // pkAddrText is a packet's address as the BUS lists write it in each bus's
 // own terms (Go analysis.AddrText): I2C "24 W", CAN "123" ("123 R" remote),
 // an ARINC 429 label in octal, a MIL-1553 "RT5 T", else hex.
@@ -70,104 +75,273 @@ function pkAddrText(proto, p) {
   return hx(p.addr, 2);
 }
 
-// decodePackets groups r.spans into packets. recordLen is the sample count of
-// the decoded record (the margins the completeness test checks against).
+// pkWordWidth is the bytes a decoded word takes in a packet (Go wordWidth).
+// TRLC-LINKS: REQ-DSO-214
+function pkWordWidth(r) {
+  if (r.proto === "mil1553") return 2;
+  if (r.proto === "arinc429") return 3;
+  if (r.proto !== "uart" && r.proto !== "manchester") return 1;
+  let top = 0; // UART and Manchester words take 1..16 bits
+  for (const s of r.spans) if (pkIsWord(s.kind)) top = Math.max(top, pkVal(s));
+  return top > 0xffff ? 3 : top > 0xff ? 2 : 1;
+}
+
+// pkOpenedWidth is the bytes a unit of the protocols with wide units takes
+// (Go openedWidth).
+// TRLC-LINKS: REQ-DSO-214
+function pkOpenedWidth(proto, s) {
+  if (proto === "mdio" || proto === "wiegand" || proto === "irmp") return 2;
+  if (proto === "spdif") return 3;
+  if (proto === "swd" && s.text.replace(/^!/, "").length === 8) return 4;
+  return 1;
+}
+
+// PkGrouper builds the packets of one decode (Go grouper).
+// TRLC-LINKS: REQ-DSO-214
+class PkGrouper {
+  // TRLC-LINKS: REQ-DSO-214
+  constructor(r, recordLen) {
+    const m = r.meta || {}, bit = m.spb || m.samplesPerBit || m.tickSamples || m.colsPerClock;
+    this.n = Math.max(recordLen, 1); this.bit = bit > 0 && Number.isFinite(bit) ? bit : 0;
+    this.width = pkWordWidth(r); this.out = []; this.cur = null; this.start = false;
+  }
+
+  // open starts a packet at sample i0; startOK says its start is not cut.
+  // TRLC-LINKS: REQ-DSO-214
+  open(i0, startOK) {
+    this.cur = { i0, i1: i0, bytes: [], byteErr: [], addr: -1, hasAddr: false, read: false, complete: false, err: "" };
+    this.out.push(this.cur); this.start = startOK;
+  }
+
+  // close ends the open packet; endOK says its end is not cut.
+  // TRLC-LINKS: REQ-DSO-214
+  close(endOK) {
+    const p = this.cur;
+    if (!p) return;
+    p.i0 = Math.min(Math.max(p.i0, 0), this.n - 1); p.i1 = Math.min(Math.max(p.i1, 0), this.n - 1);
+    p.complete = this.start && endOK;
+    this.cur = null;
+  }
+
+  // span widens the open packet to cover s.
+  // TRLC-LINKS: REQ-DSO-214
+  span(s) { this.cur.i0 = Math.min(this.cur.i0, s.i0, s.i1); this.cur.i1 = Math.max(this.cur.i1, s.i0, s.i1); }
+
+  // word appends a decoded word to the open packet, most significant byte first.
+  // TRLC-LINKS: REQ-DSO-214
+  word(s, bad) {
+    this.span(s);
+    const v = pkVal(s);
+    for (let k = this.width - 1; k >= 0; k--) { this.cur.bytes.push((v >> (8 * k)) & 0xff); this.cur.byteErr.push(bad); }
+  }
+
+  // scan appends a cJTAG scan's bits to the open packet, most significant byte
+  // first, four bytes at least, from its text: a span's value holds 31 of them.
+  // TRLC-LINKS: REQ-DSO-214
+  scan(s) {
+    this.span(s);
+    let hex = s.text.slice(2).replace(/^\.\./, "").padStart(8, "0");
+    if (hex.length % 2) hex = "0" + hex;
+    for (let k = 0; k < hex.length; k += 2) { this.cur.bytes.push(parseInt(hex.slice(k, k + 2), 16)); this.cur.byteErr.push(false); }
+  }
+
+  // markLast flags the bytes of the open packet's last word.
+  // TRLC-LINKS: REQ-DSO-214
+  markLast() {
+    const e = this.cur.byteErr;
+    for (let k = e.length - 1; k >= 0 && k >= e.length - this.width; k--) e[k] = true;
+  }
+
+  // addr gives the open packet its address.
+  // TRLC-LINKS: REQ-DSO-214
+  addr(a) { this.cur.addr = a; this.cur.hasAddr = true; }
+
+  // room reports whether the record runs at least d samples past sample i.
+  // TRLC-LINKS: REQ-DSO-214
+  room(i, d) { return this.n - 1 - i >= d; }
+
+  // gaps groups a byte stream (UART, SPI) by idle gaps, a UART break and the
+  // frames the decoder could not complete ("gap").
+  // TRLC-LINKS: REQ-DSO-214
+  gaps(uart, spans) {
+    const ws = [];
+    for (const s of spans) if (pkIsWord(s.kind)) ws.push(Math.abs(s.i1 - s.i0));
+    if (!ws.length) return;
+    const med = pkMiddle(ws), bit = this.bit || med / 9; // a start bit and 8 data bits
+    const idle = Math.max(1, 1.5 * (med + bit));
+    let prev = "", prevEnd = 0; // what came before, and where it ended
+    for (const s of spans) {
+      if (s.kind === "gap") {
+        if (this.cur) this.close(s.i0 - this.cur.i1 > idle);
+        prev = "cut"; prevEnd = Math.max(prevEnd, s.i1);
+      } else if (uart && s.kind === "frame-error" && pkVal(s) === 0) {
+        this.close(true);
+        prev = "break"; prevEnd = Math.max(prevEnd, s.i1);
+      } else if (pkIsWord(s.kind)) {
+        if (!this.cur || s.i0 - this.cur.i1 > idle) {
+          this.close(true);
+          this.open(s.i0, prev === "" ? s.i0 >= idle : prev === "cut" ? s.i0 - prevEnd > idle : true);
+        }
+        this.word(s, s.kind !== "data");
+        prev = "word"; prevEnd = Math.max(prevEnd, s.i1);
+      }
+    }
+    if (this.cur) this.close(this.room(this.cur.i1, idle));
+  }
+
+  // i2c groups START to STOP; a repeated START ends one packet and opens the
+  // next, each with its own address.
+  // TRLC-LINKS: REQ-DSO-214
+  i2c(spans) {
+    let addrPhase = false; // the last byte seen was the address
+    for (const s of spans) {
+      if (s.kind === "start") { this.close(true); this.open(s.i0, true); addrPhase = false; continue; }
+      if (s.kind === "stop") { if (this.cur) { this.span(s); this.close(true); } continue; }
+      if (s.kind === "frame-error") { // "(no STOP)": the record ended inside the transaction
+        if (this.cur) { this.cur.err = PK_NO_STOP; this.close(false); }
+        continue;
+      }
+      if (!this.cur) this.open(s.i0, false); // bytes without a START in the record
+      this.span(s);
+      if (s.kind === "addr") { this.addr((s.val !== undefined ? pkVal(s) : parseInt(s.text, 16)) & 0x7f); addrPhase = true; }
+      else if (s.kind === "rw") this.cur.read = s.text === "R";
+      else if (s.kind === "data") { this.word(s, false); addrPhase = false; }
+      else if (s.kind === "nak") {
+        if (addrPhase) this.cur.err = PK_NAK; // no device answered
+        else if (!this.cur.read && this.cur.bytes.length) this.markLast(); // a write byte refused (a read's last NAK is the master's)
+      }
+    }
+    this.close(false);
+  }
+
+  // can takes each frame from its SOF, complete with its ACK slot or, an FD
+  // frame, with room for its CRC and ACK after it.
+  // TRLC-LINKS: REQ-DSO-214
+  can(spans) {
+    let acked = false, fd = false;
+    // TRLC-LINKS: REQ-DSO-214
+    const end = () => { if (this.cur) this.close(acked || (fd && this.room(this.cur.i1, 32 * this.bit))); };
+    for (const s of spans) {
+      if (s.kind === "sof") { end(); this.open(s.i0, true); acked = fd = false; }
+      if (!this.cur) this.open(s.i0, false);
+      this.span(s);
+      if (s.kind === "id") this.addr(pkVal(s));
+      else if (s.kind === "rtr") this.cur.read = s.val === 1;
+      else if (s.kind === "fd") fd = true;
+      else if (s.kind === "data") this.word(s, false);
+      else if (s.kind === "frame-error") this.cur.err = s.text === "DATA RATE?" ? PK_RATE : PK_CRC; // the CRC field: a mismatch or a stuffing violation
+      else if (s.kind === "ack") acked = true;
+      else if (s.kind === "nak") { acked = true; if (!this.cur.err) this.cur.err = PK_NAK; }
+    }
+    end();
+  }
+
+  // framed takes the frames of the self-framing protocols, each from its start
+  // marker, the last one complete with room for more of it in the record.
+  // TRLC-LINKS: REQ-DSO-214
+  framed(proto, spans) {
+    const mil = proto === "mil1553", head = pkFramed[proto][0] * this.bit, tail = pkFramed[proto][1] * this.bit;
+    // TRLC-LINKS: REQ-DSO-214
+    const end = (next) => { if (this.cur) this.close(next || this.room(this.cur.i1, tail)); };
+    for (const s of spans) {
+      if (s.kind === "gap") { end(true); continue; }
+      const begins = proto === "arinc429" ? s.kind === "addr" // each word opens with its label
+        : mil ? s.kind === "start" && (s.text !== "dsync" || !this.cur) : s.kind === "start" || s.kind === "sync";
+      if (begins) {
+        end(true);
+        // a data word with no command word before it: the message was cut
+        this.open(s.i0, s.i0 >= head && (!mil || s.text !== "dsync"));
+      }
+      if (!this.cur) this.open(s.i0, false);
+      this.span(s);
+      if (s.kind === "data") {
+        if (mil && !this.cur.bytes.length && this.start) { // the command (or status) word: RT address and T/R bit
+          this.addr((pkVal(s) >> 11) & 0x1f); this.cur.read = ((pkVal(s) >> 10) & 1) === 1;
+        }
+        this.word(s, false);
+      } else if (s.kind === "crc") this.word(s, false); // SENT's CRC nibble
+      else if (s.kind === "crc-error") { this.word(s, true); this.cur.err = PK_CRC; } // USB data CRC mismatch
+      else if (s.kind === "addr") this.addr(pkVal(s));
+      else if (s.kind === "frame-error") this.frameError(proto, s);
+    }
+    end(false);
+  }
+
+  // frameError records a framed protocol's error span on the open packet.
+  // TRLC-LINKS: REQ-DSO-214
+  frameError(proto, s) {
+    const p = this.cur;
+    if (proto === "sent") this.word(s, true); // an out-of-range nibble, or a CRC nibble that does not check
+    else if (proto === "manchester") p.err = PK_CODING;
+    else if (proto === "flexray") { this.addr(pkVal(s)); p.err = PK_CRC; } // the header span, flagged for a header or frame CRC error
+    else if (proto === "usbls") {
+      if (s.text === "STUFF!") p.err = PK_STUFF;
+      else if (s.text === "LENGTH!") p.err = PK_LENGTH;
+      else { this.addr(pkVal(s)); p.err = PK_PID; }
+    } else if (proto === "mil1553") { this.markLast(); p.err = PK_PARITY; }
+    else p.err = PK_PARITY; // ARINC 429
+  }
+
+  // opened takes the frames that open on a "sof" span: units become the
+  // packet's bytes, a unit flagged bad marks them and the packet's fault. A
+  // frame is complete with the next one after it, or a tenth of the record.
+  // TRLC-LINKS: REQ-DSO-214
+  opened(proto, spans) {
+    const tail = this.n / 10, fault = pkOpenedFault[proto];
+    // TRLC-LINKS: REQ-DSO-214
+    const end = (next) => { if (this.cur) this.close(next || this.room(this.cur.i1, tail)); };
+    let units = 0;
+    for (const s of spans) {
+      if (s.kind === "sof") { end(true); this.open(s.i0, true); units = 0; continue; }
+      if (s.kind === "gap") { end(true); continue; }
+      if (!this.cur) { this.open(s.i0, false); units = 0; }
+      this.span(s);
+      if (s.kind === "nak") { // 1-Wire: a reset no device answered; CEC: a block no follower took
+        if (proto === "onewire") this.cur.err = PK_NO_DEVICE;
+        else { this.markLast(); this.cur.err = PK_NAK; }
+        continue;
+      }
+      const bad = s.kind === "frame-error" || s.kind === "parity-error";
+      if (s.kind !== "data" && !bad) continue;
+      if (bad && s.text === "!") { this.cur.err = fault; continue; } // a frame cut short: no unit
+      if (proto === "cjtag") this.scan(s);
+      else { this.width = pkOpenedWidth(proto, s); this.word(s, bad); }
+      if (bad) this.cur.err = fault;
+      if (units === 0) {
+        if (proto === "lin") this.addr(pkVal(s) & 0x3f);
+        else if (["modbus", "cec", "irnec", "irrc5", "irrc6", "dali"].includes(proto)) this.addr(pkVal(s));
+        else if (proto === "mdio") { this.addr((pkVal(s) >> 5) & 0x1f); this.cur.read = ((pkVal(s) >> 11) & 1) === 1; }
+      }
+      units++;
+    }
+    end(false);
+  }
+}
+
+// decodePackets groups r.spans into packets, in record order. recordLen is the
+// sample count of the decoded record; without one it is taken to end at the
+// last span, so its last packet counts as cut (Go Packets).
 // TRLC-LINKS: REQ-DSO-214
 function decodePackets(r, recordLen) {
   if (!r || !r.ok || !r.spans || !r.spans.length) return [];
-  const spans = r.spans.slice().sort((a, b) => a.i0 - b.i0);
-  const n = recordLen > 0 ? recordLen : spans[spans.length - 1].i1 + 1;
-  const unit = Math.max(1, pkUnit(spans));
-  const gapThr = 1.5 * unit;
-  const out = [];
-  let cur = null, lastEnd = -Infinity, lastWasGap = false;
-  // TRLC-LINKS: REQ-DSO-214
-  const close = (closedByDelim) => {
-    if (!cur) return;
-    cur.closed = cur.closed || closedByDelim;
-    out.push(cur);
-    cur = null;
-  };
-  const i2c = r.proto === "i2c", mil = r.proto === "mil1553", arinc = r.proto === "arinc429";
-  const framed = !i2c && (arinc || spans.some((s) => PK_OPEN.has(s.kind)));
-  // bytes a word takes, most significant first (Go analysis wordWidth)
-  const width = mil ? 2 : arinc ? 3 : 1;
-  for (const s of spans) {
-    if (s.kind === "gap") { // the decoder could not complete this unit
-      if (cur) cur.cut = true;
-      lastWasGap = true; lastEnd = s.i1;
-      continue;
-    }
-    if (s.kind === "idle") continue;
-    if (i2c) {
-      if (s.kind === "start") {
-        if (cur) { cur.closed = true; cur.i1 = s.i0; close(true); } // repeated START
-        cur = pkNew(s.i0); cur.opened = true;
-        continue;
-      }
-      if (s.kind === "stop") {
-        if (cur) { cur.i1 = s.i1; close(true); }
-        continue;
-      }
-      if (!cur) { cur = pkNew(s.i0); } // data without its START: cut by the record start
-      if (s.kind === "addr") { cur.addr = parseInt(s.text, 16); cur.hasAddr = Number.isFinite(cur.addr); }
-      else if (s.kind === "rw") cur.read = s.text === "R";
-      else if (s.kind === "data") { cur.bytes.push(s.val & 0xff); cur.byteErr.push(false); }
-      else if (s.kind === "nak" && cur.bytes.length === 0 && cur.hasAddr) cur.err = "address NAK";
-      else if (s.kind === "frame-error") cur.cut = true; // "(no STOP)" at the record end
-      cur.i1 = Math.max(cur.i1, s.i1);
-      continue;
-    }
-    const gapBefore = s.i0 - lastEnd;
-    // an ARINC 429 word opens with its label; a MIL-1553 data word continues
-    // the message its command word opened (Go analysis framed)
-    const dsync = mil && s.kind === "start" && s.text === "dsync";
-    const opens = !framed ? false : arinc ? s.kind === "addr" : PK_OPEN.has(s.kind) && !(dsync && cur);
-    if (cur && (opens || gapBefore > gapThr)) close(opens);
-    if (!cur) {
-      cur = pkNew(s.i0);
-      // complete at the start: it opens on a delimiter, or idle precedes it inside the record
-      cur.opened = framed ? opens && !dsync : (s.i0 >= gapThr && !lastWasGap && (lastEnd === -Infinity || gapBefore > gapThr));
-    }
-    lastWasGap = false;
-    if (s.kind === "data" || PK_ERR.has(s.kind)) {
-      if (r.proto === "mil1553" && s.kind === "data" && !cur.bytes.length && cur.opened && Number.isFinite(+s.val)) {
-        // the command (or status) word: RT address and T/R bit (Go analysis)
-        cur.addr = (+s.val >> 11) & 0x1f; cur.hasAddr = true; cur.read = ((+s.val >> 10) & 1) === 1;
-      }
-      if (s.val !== undefined && s.val !== null && Number.isFinite(+s.val)) {
-        const bad = s.kind !== "data" || String(s.text || "").startsWith("!");
-        for (let k = width - 1; k >= 0; k--) {
-          cur.bytes.push(width > 1 ? (+s.val >> (8 * k)) & 0xff : +s.val);
-          cur.byteErr.push(bad);
-        }
-        if (bad && !cur.err) cur.err = s.kind;
-      } else if (PK_ERR.has(s.kind)) {
-        if (mil) for (let k = Math.max(0, cur.byteErr.length - width); k < cur.byteErr.length; k++) cur.byteErr[k] = true; // the last word (Go markLast)
-        if (!cur.err) cur.err = s.kind;
-      }
-    } else if (s.kind === "addr" || s.kind === "id") { // an ARINC 429 label, a CAN identifier: by value
-      const a = s.val !== undefined && s.val !== null && Number.isFinite(+s.val) ? +s.val : parseInt(s.text, 16);
-      if (Number.isFinite(a)) { cur.addr = a; cur.hasAddr = true; }
-    } else if (s.kind === "rtr") cur.read = s.val === 1;
-    cur.i1 = Math.max(cur.i1, s.i1);
-    lastEnd = s.i1;
-  }
-  if (cur) close(false);
-  // closing edge: a terminator closed it, or idle follows it inside the record
-  for (let k = 0; k < out.length; k++) {
-    const p = out[k], next = out[k + 1];
-    // (a packet followed by another was closed by its delimiter or an idle gap;
-    // the last one needs idle before the record ends)
-    if (i2c) p.complete = p.opened && p.closed && !p.cut;
-    else p.complete = p.opened && !p.cut && (next ? true : n - 1 - p.i1 >= gapThr);
-    delete p.opened; delete p.closed; delete p.cut;
-  }
-  return out;
+  let n = recordLen > 0 ? recordLen : 0;
+  if (!n) for (const s of r.spans) n = Math.max(n, s.i0 + 1, s.i1 + 1);
+  const g = new PkGrouper(r, n), proto = r.proto;
+  if (proto === "i2c") g.i2c(r.spans);
+  else if (proto === "canfd") g.can(r.spans);
+  else if (proto in pkFramed) g.framed(proto, r.spans);
+  else if (proto in pkOpenedFault) g.opened(proto, r.spans);
+  else g.gaps(proto === "uart", r.spans); // UART, SPI, and any byte stream to come
+  return g.out;
 }
 
-// PK_WORD_BYTES is how many bytes a unit of a word bus takes in a packet.
-const PK_WORD_BYTES = { mil1553: 2, arinc429: 3 };
+// pkBad reports an error anywhere in a packet: a fault of the whole, or a byte
+// read wrong or refused (Go Packet.Bad; a layer's is p.noteErr).
+// TRLC-LINKS: REQ-DSO-214
+function pkBad(p) { return !!p.err || (p.byteErr || []).includes(true); }
+
+// PK_WORDS are the buses whose words, not bytes, are counted.
+const PK_WORDS = new Set(["mil1553", "arinc429", "manchester", "uart"]);
 
 // listedUnits counts the bytes (or a word bus's words) of the packets the
 // list takes from a capture: the whole ones, or the cut ones where there are
@@ -178,7 +352,7 @@ const PK_WORD_BYTES = { mil1553: 2, arinc429: 3 };
 function listedUnits(r, recordLen) {
   const ps = decodePackets(r, recordLen), whole = ps.filter((p) => p.complete);
   if (!ps.some((p) => p.bytes.length)) return r && r.bytes ? r.bytes.length : 0;
-  return (whole.length ? whole : ps).reduce((n, p) => n + p.bytes.length, 0) / (PK_WORD_BYTES[r.proto] || 1);
+  return (whole.length ? whole : ps).reduce((n, p) => n + p.bytes.length, 0) / (PK_WORDS.has(r.proto) ? pkWordWidth(r) : 1);
 }
 
 // unitWord names what n decoded units of a protocol are, as the LCD does.
@@ -331,5 +505,5 @@ class PacketList {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { pkAddrText, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkRowKey, pkMatch };
+  module.exports = { pkAddrText, pkBad, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkRowKey, pkMatch };
 }

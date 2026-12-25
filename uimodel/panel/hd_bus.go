@@ -123,6 +123,10 @@ func hdPacketError(p *Packet) string {
 		return "Wrong coding"
 	case analysis.FaultParity:
 		return "Wrong parity"
+	case analysis.FaultRate:
+		return "Unknown data rate"
+	case analysis.FaultLength:
+		return "Wrong length"
 	default:
 		return p.Err
 	}
@@ -483,7 +487,9 @@ func (h *hdFill) busCells(l *hdBusRows, a *anaState, p *Packet, fault string) (m
 }
 
 // hdBits gives the one-bit cells, which a clocked bus's decoder notes at a
-// point, their width: up to the next cell, or as wide as the one before.
+// point, their width: up to the next cell, or as wide as the one before. A byte
+// is none, however narrow: a CAN FD frame's data runs at several times the rate
+// of its identifier.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
 func hdBits(l []touchui.BusCell) {
 	bit := 0.0
@@ -494,7 +500,7 @@ func hdBits(l []touchui.BusCell) {
 	}
 	for i := range l {
 		c := &l[i]
-		if c.Part[1]-c.Part[0] >= bit/2 || i == 0 {
+		if w := c.Part[1] - c.Part[0]; w >= bit/2 || i == 0 || w > 0 && c.Kind == touchui.CellData && len(c.Text) > 1 {
 			continue
 		}
 		c.Part[0] = l[i-1].Part[1]
@@ -567,6 +573,7 @@ func hdMatchOf(proto string, id int, p *Packet) hdMatch {
 		m.bytes[m.n] = x
 		m.n++
 	}
+	m.n = wholeUnits(proto, m.n, len(p.Bytes)) // no condition the trigger cannot meet
 	return m
 }
 

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/design"
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
@@ -1946,11 +1947,47 @@ func busTabRows() []*row {
 	addr.def = func(c *Controller) error { return c.setI2CAddr(-1) }
 	parity := parityRow()
 	rows := append([]*row{proto, format}, streamRows()...)
-	rows = append(rows, baud, rate, parity, lineRow(), line, scl, sda, clk, data, spiMode, bitOrder)
+	rows = append(rows, baud, rate, dataRateRow(), parity, lineRow(), line, scl, sda, clk, data, spiMode, bitOrder)
 	rows = append(rows, spiTimingRows(isSPI)...)
 	rows = append(rows, busDetectRow())
 	rows = append(rows, layerRows()...)
 	return append(rows, match, arm, addr, receiverRow())
+}
+
+// dataRateRow is the BUS tab's data rate row: the bit rate a CAN FD bus
+// switches to for its data, on Auto the one the frames' CRCs check at.
+// TRLC-LINKS: REQ-DSO-214
+func dataRateRow() *row {
+	opts := []opt{{0, labelAuto}}
+	for _, b := range decode.CANDataBauds() {
+		opts = append(opts, opt{b, si(float64(b), "b/s")})
+	}
+	r := &row{
+		id: "bus.data_rate", label: "Data rate", kind: wsview.Enum,
+		help: "Bit rate a CAN FD bus switches to for a frame's data. Auto finds it among the usual rates by the frames' CRCs; frames at a rate it does not find read DATA RATE?",
+		rel:  func(s *sv) bool { return s.decProto == framecalc.ProtoCAN }, why: "Protocol = CAN",
+		opts: staticOpts(opts),
+		get:  func(s *sv) int { return s.decDataBaud },
+		long: func(s *sv) string {
+			switch f := s.busFound; {
+			case s.decDataBaud > 0:
+				return si(float64(s.decDataBaud), "b/s")
+			case f.proto == s.decProto && f.baud == s.decBaud && f.dataBaud > 0:
+				return labelAuto + ": " + si(float64(f.dataBaud), "b/s")
+			}
+			return labelAuto
+		},
+		set: func(c *Controller, v int) error {
+			c.mu.Lock()
+			c.decDataBaud = v
+			c.auto = autoWatch{} // set by hand
+			c.mu.Unlock()
+			c.syncSerialBus()
+			return nil
+		},
+	}
+	r.def = func(c *Controller) error { return r.set(c, 0) }
+	return r
 }
 
 // parityRow is the BUS tab's parity row (Modbus RTU's framing, a UART's

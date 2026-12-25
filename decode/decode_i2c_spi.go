@@ -139,13 +139,19 @@ func I2C(scl, sda []uint8, _ float64, cfg I2CCfg) Result { //nolint:gocyclo // a
 	bitCount, val, bitStart := 0, 0, 0
 	// step reads sample i, where the lines go from levels pcl, pda to cl, da.
 	step := func(i, pcl, pda int) {
-		if cl == 1 && pda == 1 && da == 0 { // START
+		// SCL not low before: a data line that moves in the sample the clock
+		// rises in moved while it was low, and is a bit. Autodetect alone
+		// (Deglitch) counts it as a condition: on SPI's lines most sit on the
+		// clock's edges, which is how it tells them from I2C's
+		// (i2cConditionsOnEdges).
+		held := cl == 1 && (pcl != 0 || cfg.Deglitch)
+		if held && pda == 1 && da == 0 { // START
 			spans = append(spans, Span{i, i, "S", kindStart, 0})
 			toks = append(toks, "START")
 			inTxn, expectAddr, bitCount, val = true, true, 0, 0
 			return
 		}
-		if cl == 1 && pda == 0 && da == 1 { // STOP
+		if held && pda == 0 && da == 1 { // STOP
 			spans = append(spans, Span{i, i, "P", kindStop, 0})
 			toks = append(toks, "STOP")
 			inTxn, bitCount = false, 0

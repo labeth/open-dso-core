@@ -512,7 +512,7 @@ func TestOracleFlexRay(t *testing.T) {
 				notes = append(notes, s.Text)
 			}
 		}
-		wantNotes := []string{"ID=291 LEN=1 CYC=17 SYNC", "ID=800 LEN=2 CYC=5 SYNC STARTUP"}
+		wantNotes := []string{"ID=291 LEN=1 CYC=17 SYNC CH A", "ID=800 LEN=2 CYC=5 SYNC STARTUP CH A"}
 		if len(notes) != len(wantNotes) {
 			t.Fatalf("repo header notes: got %d (%q), want %d", len(notes), notes, len(wantNotes))
 		}

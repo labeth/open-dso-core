@@ -14,7 +14,7 @@ const key = dec.slice(dec.indexOf('// decKey names the bus'), dec.indexOf('// TR
 // TRLC-LINKS: REQ-DSO-214
 const uart = (bytes) => {
   const spans = [];
-  let t = 0;
+  let t = 500; // idle line before it: the message is whole
   for (const b of bytes) { spans.push({ kind: 'start', i0: t, i1: t + 10 }); spans.push({ kind: 'data', i0: t + 10, i1: t + 90, val: b }); spans.push({ kind: 'stop', i0: t + 90, i1: t + 100 }); t += 100; }
   spans.push({ kind: 'gap', i0: t + 200, i1: t + 210 });
   return { ok: true, proto: 'uart', spans, bytes, text: '' };

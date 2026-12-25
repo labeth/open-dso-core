@@ -30,13 +30,25 @@ assert.deepEqual({ ...c.decScopeSettings({ DecProto: 4, DecChA: 0, DecChB: 1, De
 assert.equal(c.decScopeSettings({ DecProto: 4, DecChA: 1, DecChB: 0, DecDelayNs: 7.1875 }).delayNs, 7.1875, 'SPI read at the scope\'s data delay');
 assert.equal(c.decScopeSettings({ DecProto: 4, DecLSB: true }).msb, false, 'SPI LSB first');
 assert.deepEqual({ ...c.decScopeSettings({ DecProto: 7, DecChA: 1, DecChB: 0, DecBaud: 500000 }) },
-  { proto: 'can', line: 2, baud: 500000, inverted: false, layer: '' }, 'CAN on C2 at the scope\'s bit rate');
-assert.deepEqual({ ...c.decScopeSettings({ DecProto: 7, DecInverted: true, DecChA: 1, DecChB: 0, DecBaud: 500000 }) },
-  { proto: 'can', line: 2, baud: 500000, inverted: true, layer: '' }, 'CAN on a line that rests low');
+  { proto: 'can', line: 2, baud: 500000, dataBaud: 0, inverted: false, layer: '' }, 'CAN on C2 at the scope\'s bit rate');
+assert.deepEqual({ ...c.decScopeSettings({ DecProto: 7, DecInverted: true, DecDataBaud: 2000000, DecChA: 1, DecChB: 0, DecBaud: 500000 }) },
+  { proto: 'can', line: 2, baud: 500000, dataBaud: 2000000, inverted: true, layer: '' }, 'CAN on a line that rests low');
 assert.deepEqual({ ...c.decScopeSettings({ DecProto: 6, DecChA: 0, DecBaud: 115200 }) },
   { proto: 'sent', line: 1, layer: '' }, 'SENT keeps its own tick');
 assert.deepEqual({ ...c.decScopeSettings({ DecProto: 3, DecChA: 2, DecChB: 3 }) },
   { proto: 'i2c', scl: 3, sda: 4, layer: '', layerAddr: -1, layerDir: 0 }, 'a four-channel scope\'s I2C on C3 and C4');
+// an inverted UART's polarity, or a word length set for it, is none of the next
+// bus's: the scope reads the others as they stand
+{
+  const dcfg = { ...c.decScopeSettings({ DecProto: 2, DecBaud: 100000, DecInverted: true }), bits: 9 };
+  // TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
+  const follow = (d) => { const s = c.decScopeSettings(d); c.decNewBus(dcfg, s.proto); Object.assign(dcfg, s); return [dcfg.proto, dcfg.inverted, dcfg.bits].join(' '); };
+  assert.equal(follow({ DecProto: 2, DecBaud: 9600, DecInverted: true }), 'uart true 9', 'the same bus keeps what the page set');
+  assert.equal(follow({ DecProto: 3, DecChA: 0, DecChB: 1, DecInverted: true }), 'i2c false 8', 'I2C after an inverted UART: not inverted');
+  dcfg.inverted = true; // set on the page for this bus
+  assert.equal(follow({ DecProto: 3, DecChA: 1, DecChB: 0 }), 'i2c true 8', 'a page setting of the bus stands as its lines change');
+  assert.equal(follow({ DecProto: 5, DecChA: 0 }), 'manchester false 8', 'Manchester in bytes, as on the scope');
+}
 const src = fs.readFileSync('app_bus.js', 'utf8');
 
 // The table lists the complete packets kept, or else the capture's cut ones.

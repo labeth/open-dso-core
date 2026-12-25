@@ -93,7 +93,8 @@ type hdPanelSet struct {
 
 // hdBusSet are the decoder's settings.
 type hdBusSet struct {
-	Proto, Baud, A, B, Bits, Format     int
+	Proto, Baud, DataBaud, A, B         int
+	Bits, Format                        int
 	CPOL, CPHA, LSB, Inv                bool
 	Parity, Layer                       string
 	LayerAddr, LayerDir, StopOn, StopAt int
@@ -158,7 +159,7 @@ func (c *Controller) hdPanelLocked() hdPanelSet {
 		Zoom: max(c.zoom, 1), ZoomAt: c.zoomOff, Span: max(u.zoomAside, 1), SpanAt: u.zoomAsideOff, ZoomLast: u.zoomLast,
 		Cursors: c.curOn, CursorKind: c.curType, CursorT: c.curT, CursorV: c.curV, CursorOf: c.curVCh, CursorHome: c.curPend,
 		Bus: hdBusSet{
-			Proto: c.decProto, Baud: c.decBaud, A: c.decChA, B: c.decChB, Bits: c.decBits, Format: c.decFormat,
+			Proto: c.decProto, Baud: c.decBaud, DataBaud: c.decDataBaud, A: c.decChA, B: c.decChB, Bits: c.decBits, Format: c.decFormat,
 			CPOL: c.decCPOL, CPHA: c.decCPHA, LSB: c.decLSB, Inv: c.decInv, Parity: c.decParity, Layer: c.decLayer,
 			LayerAddr: c.decLayerAddr, LayerDir: c.decLayerDir, StopOn: c.decTrig, StopAt: c.decValue,
 			DelayNs: c.decDelayNs, DelayAuto: c.decDelayAuto, Fine: c.decFine,
@@ -193,6 +194,7 @@ func (c *Controller) hdSetPanelLocked(p *hdPanelSet) {
 	if d := &p.Bus; c.hdPanelLocked().Bus != *d {
 		c.decProto, c.decBaud, c.decChA, c.decChB, c.decBits, c.decFormat = d.Proto, d.Baud, d.A, d.B, d.Bits, d.Format
 		c.decCPOL, c.decCPHA, c.decLSB, c.decInv, c.decParity, c.decLayer = d.CPOL, d.CPHA, d.LSB, d.Inv, d.Parity, d.Layer
+		c.decDataBaud = d.DataBaud
 		c.decLayerAddr, c.decLayerDir, c.decTrig, c.decValue = d.LayerAddr, d.LayerDir, d.StopOn, d.StopAt
 		c.decDelayNs, c.decDelayAuto, c.decFine = d.DelayNs, d.DelayAuto, d.Fine
 		c.decGen++ // a search under way must not write over them

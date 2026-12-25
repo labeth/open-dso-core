@@ -49,14 +49,17 @@ function flexHeaderCRC11(sync, startup, frameID, payloadLen) {
   return crc & 0x7FF;
 }
 
-// flexFrameCRC24 — FlexRay frame CRC-24 (poly 0x5D6DCB, init 0xFEDCBA —
-// channel A) over the header + payload bytes, MSB-first; the 3-byte trailer
+// The frame CRC's start values on FlexRay's two channels (Go flexSeedA/B).
+const FLEX_SEED_A = 0xFEDCBA, FLEX_SEED_B = 0xABCDEF;
+
+// flexFrameCRC24 — FlexRay frame CRC-24 (poly 0x5D6DCB, from seed, the
+// channel's) over the header + payload bytes, MSB-first; the 3-byte trailer
 // every complete frame carries must equal this. Found by the sigrok oracle
 // cross-check (Go side): only the header CRC-11 was validated, so a corrupted
 // payload/trailer read back as a clean frame. Mirrors decode_flexray.go.
 // TRLC-LINKS: REQ-DSO-018
-function flexFrameCRC24(frameBytes) {
-  let crc = 0xFEDCBA;
+function flexFrameCRC24(seed, frameBytes) {
+  let crc = seed;
   for (const by of frameBytes) {
     for (let b = 7; b >= 0; b--) {
       const msb = (crc >> 23) & 1;
@@ -172,7 +175,7 @@ function decodeFlexRay(codes, colTimeS, cfg) {
     // Header bonus: the first 5 bytes are the FlexRay header —
     // flags(5) frameID(11) payloadLen(7) headerCRC(11) cycle(6) = 40 bits,
     // MSB-first. Emit a note span (kind "addr") right after the TSS.
-    let crcOK = false, fcrcOK = true;
+    let crcOK = false, fcrcOK = true, channel = ""; // the channel the frame CRC checks for
     if (frameBytes.length >= 5) {
       let hdr = 0;
       for (let hb = 0; hb < 5; hb++) hdr = hdr * 256 + (frameBytes[hb] & 0xff); // 40-bit value
@@ -190,11 +193,15 @@ function decodeFlexRay(codes, colTimeS, cfg) {
       const want = 5 + 2 * payloadLen + 3;
       if (frameBytes.length === want) {
         const got = frameBytes[want - 3] * 65536 + frameBytes[want - 2] * 256 + frameBytes[want - 1];
-        fcrcOK = flexFrameCRC24(frameBytes.slice(0, want - 3)) === got;
+        const body = frameBytes.slice(0, want - 3); // the seed that checks tells the channel
+        if (flexFrameCRC24(FLEX_SEED_A, body) === got) channel = " CH A";
+        else if (flexFrameCRC24(FLEX_SEED_B, body) === got) channel = " CH B";
+        else fcrcOK = false;
       }
       let note = "ID=" + frameID + " LEN=" + payloadLen + " CYC=" + cycle;
       if (sync === 1) note += " SYNC";
       if (startup === 1) note += " STARTUP";
+      note += channel;
       // A bad CRC marks the frame corrupt: flag the header span and note
       // so a consumer never treats the (still-extracted) bytes as trustworthy.
       let kind = "addr";

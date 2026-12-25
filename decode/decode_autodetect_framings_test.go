@@ -67,8 +67,8 @@ func TestAutodetectUARTParity(t *testing.T) {
 
 // USB packets two and three bit times apart (as a host sends a token and
 // its data) are read apart at their EOPs, each whole with its CRC, on the
-// line that idles at J; the other line hides the EOPs and is not the one
-// named.
+// line that rests high and on the one that rests low and hides the EOPs;
+// AUTO names the bus on either, whole.
 // TRLC-LINKS: REQ-DSO-018
 func TestUSBPacketsCloseTogether(t *testing.T) {
 	for _, speed := range []string{"low", "full"} {
@@ -76,19 +76,16 @@ func TestUSBPacketsCloseTogether(t *testing.T) {
 			b, sr := synthBus(t, synth.Spec{Proto: "usbls", Set: map[string]string{"speed": speed, "gap": gap}}, 0)
 			j, k := b.Lines[0].Codes(), b.Lines[1].Codes()
 			r := USBLS(j, 1/sr, USBLSCfg{})
-			for _, w := range b.Truth.Contains {
-				if !strings.Contains(r.Text, w) || strings.Contains(r.Text, "!") {
-					t.Errorf("%s gap %s: %q lacks %q", b.Name, gap, r.Text, w)
+			for _, r := range []Result{r, USBLS(k, 1/sr, USBLSCfg{})} {
+				for _, w := range b.Truth.Contains {
+					if !strings.Contains(r.Text, w) || strings.Contains(r.Text, "!") {
+						t.Errorf("%s gap %s: %q lacks %q", b.Name, gap, r.Text, w)
+					}
 				}
 			}
 			for _, order := range [][2][]uint8{{j, k}, {k, j}} {
-				a, _ := AutodetectFast(order[0], order[1], 1/sr, "hex")
-				want := 0
-				if &order[0][0] != &j[0] {
-					want = 1
-				}
-				if a.Proto != protoUSBLS || a.Roles.ChA != want || strings.Contains(a.Text, "!") {
-					t.Errorf("%s gap %s: AUTO %s on C%d %q, want the J line C%d", b.Name, gap, a.Proto, a.Roles.ChA+1, a.Text, want+1)
+				if a, _ := AutodetectFast(order[0], order[1], 1/sr, "hex"); a.Proto != protoUSBLS || a.Text != r.Text {
+					t.Errorf("%s gap %s: AUTO %s on C%d %q, want %q", b.Name, gap, a.Proto, a.Roles.ChA+1, a.Text, r.Text)
 				}
 			}
 		}

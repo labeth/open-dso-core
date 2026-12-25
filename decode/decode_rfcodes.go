@@ -5,6 +5,7 @@ package decode
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -80,6 +81,27 @@ func rcTrit(e [4]float64) int {
 	return -1
 }
 
+// rcTritAt is trit t of the frame of pulses f.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-251
+func rcTritAt(f []mark, t int) int {
+	a, b := f[2*t], f[2*t+1]
+	return rcTrit([4]float64{a.x1 - a.x0, a.gap, b.x1 - b.x0, b.gap})
+}
+
+// rcReads reports whether all of frame f's pulses are trits, and whether all
+// are bits.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-251
+func rcReads(f []mark) (trits, bits bool) {
+	trits, bits = true, true
+	for t := range 12 {
+		trits = trits && rcTritAt(f, t) >= 0
+	}
+	for _, k := range f[:24] {
+		bits = bits && rcBit(k.x1-k.x0, k.gap) >= 0
+	}
+	return trits, bits
+}
+
 // rcBit reads an EV1527 bit from one pulse: 0 short high and a long low, 1
 // a long high and a short low (one and a half to five times); -1 neither.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-251
@@ -96,7 +118,7 @@ func rcBit(h, l float64) int {
 // RCEncode decodes remote-control encoder frames (PT2262, SC5262,
 // HX2262 and EV1527 family): after a sync gap (a low ten short pulses long
 // or more, the record's start too) come 24 pulses, read as twelve
-// trits of two pulses (PT2262: "0", "1", "F" as 0, 1, 2) when all are
+// trits of two pulses (PT2262: "0", "1", "F" as 0, 1, 2) when the frames are
 // trits or Variant is 12, else as 24 bits of one pulse (EV1527, Variant
 // 24: three bytes, each least significant bit first), then the sync pulse.
 // A pulse that reads as neither is flagged. Baud is the short pulse's rate,
@@ -123,44 +145,49 @@ func decodeRCEncode(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 	if len(m) < 25 {
 		return Result{Proto: protoRCEncode, Error: "too few pulses"}
 	}
+	// Every pulse and the low after it take four short ones, whatever the code
+	// and however the receiver stretches its highs.
 	var w []float64
 	for _, k := range m {
-		w = append(w, k.x1-k.x0)
+		if !math.IsInf(k.gap, 0) {
+			w = append(w, k.x1-k.x0+k.gap)
+		}
 	}
-	short := quantile(w, 0.25)
+	short := quantile(w, 0.5) / 4
 	n := S.n
 	var spans []Span
 	var toks []string
 	var units []int
 	good, frameBits := false, 0
+	// the frames first: a remote has one format, so one frame that is whole as
+	// bits and is no trits (its other codes may read as either) says bits for all
+	var frames [][]mark
+	asTrits, asBits := false, false
 	for i := 0; i+25 <= len(m); i++ {
 		if lead(m, i) < 10*short {
 			continue
 		}
 		f := m[i : i+25]
 		// the 25th pulse is the sync: a long low after it, and none inside
-		if f[24].gap < 10*short {
+		if f[24].gap < 10*short || slices.ContainsFunc(f[:24], func(k mark) bool { return k.gap >= 10*short }) {
 			continue
 		}
-		inner := true
-		for _, k := range f[:24] {
-			if k.gap >= 10*short {
-				inner = false
-			}
+		frames = append(frames, f)
+		if trits, bits := rcReads(f); trits {
+			asTrits = true
+		} else if bits {
+			asBits = true
 		}
-		if !inner {
-			continue
-		}
+		i += 24
+	}
+	for _, f := range frames {
 		spans = append(spans, pspan(f[0].x0, f[0].x0, n, "", kindSOF, 0))
 		trits := make([]int, 12)
-		allTrits := true
 		for t := range 12 {
-			a, b := f[2*t], f[2*t+1]
-			trits[t] = rcTrit([4]float64{a.x1 - a.x0, a.gap, b.x1 - b.x0, b.gap})
-			allTrits = allTrits && trits[t] >= 0
+			trits[t] = rcTritAt(f, t)
 		}
 		bad := false
-		if cfg.Variant == 12 || (cfg.Variant != 24 && allTrits) { //nolint:nestif // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
+		if cfg.Variant == 12 || (cfg.Variant != 24 && asTrits && !asBits) { //nolint:nestif // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
 			for t := range 12 {
 				txt, kind := "", kindData
 				switch trits[t] {
@@ -206,7 +233,6 @@ func decodeRCEncode(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 		spans = append(spans, pspan(f[24].x0, f[24].x1, n, "SYNC", kindStop, 0))
 		toks = append(toks, "SYNC")
 		good = good || !bad
-		i += 24
 	}
 	if len(spans) == 0 {
 		return Result{Proto: protoRCEncode, Error: "no encoder frame"}

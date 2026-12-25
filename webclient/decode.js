@@ -251,10 +251,16 @@ function minEdgeGap(edges, dirOk) {
 // step. Returns { spb, reason }.
 // TRLC-LINKS: REQ-DSO-018
 function inferUARTspb(S) {
-  const gaps = [];
-  for (let k = 1; k < S.edges.length; k++) { const g = S.edges[k].x - S.edges[k - 1].x; if (g >= 1) gaps.push(g); }
-  if (gaps.length < 3) return { spb: 0, reason: "too few edges / cannot infer baud" };
-  gaps.sort((a, b) => a - b);
+  // Typed arrays throughout: a million samples of noise hold a third of a
+  // million edges, walked several times a candidate, and plain arrays held
+  // the page for seconds.
+  const nE = S.edges.length, xs = new Float64Array(nE);
+  for (let k = 0; k < nE; k++) xs[k] = S.edges[k].x;
+  const all = new Float64Array(nE);
+  let nGaps = 0;
+  for (let k = 1; k < nE; k++) { const g = xs[k] - xs[k - 1]; if (g >= 1) all[nGaps++] = g; }
+  if (nGaps < 3) return { spb: 0, reason: "too few edges / cannot infer baud" };
+  const gaps = all.subarray(0, nGaps).sort();
   // Deterministic greedy clusters: each starts at the smallest unassigned gap
   // and absorbs everything within 1.5x its seed (bit multiples sit a full
   // factor of 2 up, so clusters never bleed into the next multiple).
@@ -267,6 +273,8 @@ function inferUARTspb(S) {
     i = j;
   }
   let best = 0, bestFrac = -1;
+  const kept = new Float64Array(nE);
+  let kg = kept, kgWin = -1; // the gaps kept at a window: one walk for every candidate at the cap
   for (const cand of cands) {
     if (cand < 2.5) continue; // below the 3-samples/bit floor: a ring-spur cluster
     // De-glitch: collapse edges within the RING SCALE of the last KEPT edge —
@@ -276,11 +284,14 @@ function inferUARTspb(S) {
     // candidate would let a 2x-bit hypothesis swallow real 1-bit edges and
     // then validate on the merged gaps it manufactured itself.
     const win = Math.min(0.5 * cand, 5);
-    const kg = [];
-    let prevX = S.edges[0].x;
-    for (let k = 1; k < S.edges.length; k++) {
-      const g = S.edges[k].x - prevX;
-      if (g >= win) { kg.push(g); prevX = S.edges[k].x; }
+    if (win !== kgWin) {
+      let prevX = xs[0], m = 0;
+      for (let k = 1; k < nE; k++) {
+        const g = xs[k] - prevX;
+        if (g >= win) { kept[m++] = g; prevX = xs[k]; }
+      }
+      kg = kept.subarray(0, m);
+      kgWin = win;
     }
     if (kg.length < 3) continue;
     // Refine on the de-glitched 1-bit cluster by MEAN-SHIFT (two passes,
@@ -293,11 +304,11 @@ function inferUARTspb(S) {
     let ref = cand;
     for (let pass = 0; pass < 2; pass++) {
       let sum = 0, cnt = 0;
-      for (const g of kg) if (Math.abs(g - ref) <= 0.35 * ref) { sum += g; cnt++; }
+      for (let k = 0; k < kg.length; k++) { const g = kg[k]; if (Math.abs(g - ref) <= 0.35 * ref) { sum += g; cnt++; } }
       if (cnt) ref = sum / cnt;
     }
     let good = 0;
-    for (const g of kg) { const m = Math.round(g / ref); if (m >= 1 && Math.abs(g - m * ref) <= 0.35 * ref) good++; }
+    for (let k = 0; k < kg.length; k++) { const g = kg[k], m = Math.round(g / ref); if (m >= 1 && Math.abs(g - m * ref) <= 0.35 * ref) good++; }
     // >= keeps the LARGER candidate on an exact tie (candidates ascend).
     const frac = good / kg.length;
     if (frac >= 0.7 && frac >= bestFrac) {
@@ -306,7 +317,7 @@ function inferUARTspb(S) {
       // alone carries the edge quantization of each short gap; peak-detect
       // frames read 115200 Bd 1.2% fast that way.
       let sumG = 0, sumM = 0;
-      for (const g of kg) { const m = Math.round(g / ref); if (m >= 1 && Math.abs(g - m * ref) <= 0.35 * ref) { sumG += g; sumM += m; } }
+      for (let k = 0; k < kg.length; k++) { const g = kg[k], m = Math.round(g / ref); if (m >= 1 && Math.abs(g - m * ref) <= 0.35 * ref) { sumG += g; sumM += m; } }
       if (sumM > 0) ref = sumG / sumM;
       best = ref; bestFrac = frac;
     }
@@ -528,11 +539,13 @@ function decodeI2C(scl, sda, colTimeS, cfg) {
     if (l < 0 || d < 0) { cl = -1; da = -1; continue; }
     const pcl = cl, pda = da; cl = l; da = d;
     if (pcl < 0 || pda < 0) continue;
-    if (cl === 1 && pda === 1 && da === 0) { // START (SDA falls while SCL high)
+    // SCL not low before: a data line that moves in the sample the clock rises in
+    // moved while it was low, and is a bit
+    if (cl === 1 && pcl !== 0 && pda === 1 && da === 0) { // START (SDA falls while SCL high)
       spans.push({ i0: i, i1: i, text: "S", kind: "start" }); toks.push("START");
       inTxn = true; expectAddr = true; bitCount = 0; val = 0; continue;
     }
-    if (cl === 1 && pda === 0 && da === 1) { // STOP (SDA rises while SCL high)
+    if (cl === 1 && pcl !== 0 && pda === 0 && da === 1) { // STOP (SDA rises while SCL high)
       spans.push({ i0: i, i1: i, text: "P", kind: "stop" }); toks.push("STOP");
       inTxn = false; bitCount = 0; continue;
     }
@@ -754,7 +767,7 @@ function cutEdges(r, n) {
     else spans.push({ i0: s.i0, i1: s.i1, text: "", kind: "gap" });
   });
   const left = spans.filter(s => s.kind !== "gap");
-  return Object.assign({}, r, { spans, text: left.map(s => s.text).filter(Boolean).join(" "), bytes: left.filter(s => s.kind === "data").map(s => s.val) });
+  return Object.assign({}, r, { spans, text: spans.map(s => s.text).filter(Boolean).join(" "), bytes: left.filter(s => s.kind === "data").map(s => s.val) });
 }
 
 // decode: dispatcher used by node tests. frame = { c1, c2, col_span_s }.

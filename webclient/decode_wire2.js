@@ -40,6 +40,22 @@ function bitsInt(b) {
   return v;
 }
 
+// sdNoCRC mirrors decode_wire2.go sdNoCRC: a 48-bit response without a CRC-7.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+function sdNoCRC(lastCmd, acmd, idx) {
+  if (acmd) return lastCmd === 41;
+  return idx === 0x3f && (lastCmd === 5 || lastCmd === 1);
+}
+
+// sdResponse mirrors decode_wire2.go sdResponse: a 48-bit response's name by the
+// command before it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+function sdResponse(lastCmd, acmd, noCRC) {
+  if (noCRC) return lastCmd === 5 ? "R4" : "R3";
+  if (acmd) return "R1";
+  return { 3: "R6", 7: "R1b", 12: "R1b", 28: "R1b", 29: "R1b", 38: "R1b", 8: "R7", 52: "R5", 53: "R5" }[lastCmd] || "R1";
+}
+
 // sdResyncs mirrors decode_wire2.go sdResyncs.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
 function sdResyncs(B, j, lastCmd, acmd) {
@@ -71,7 +87,7 @@ function sdCheck(B, i, lastCmd, acmd) {
   let ok = true;
   let crc = true;
   if (!host && n === 136) ok = crc7(bits.slice(8, 128)) === bitsInt(bits.slice(128, 135));
-  else if (!host && acmd && lastCmd === 41) crc = false;
+  else if (!host && sdNoCRC(lastCmd, acmd, bitsInt(bits.slice(2, 8)))) crc = false; // R3, R4: the OCR carries no CRC
   else ok = crc7(bits.slice(0, 40)) === bitsInt(bits.slice(40, 47));
   return { n, ok: ok && bits[n - 1] === 1, crc };
 }
@@ -116,13 +132,10 @@ function decodeSDCard(a, b, colTimeS, cfg) {
     } else if (n === 136) {
       name = "R2";
       ckOK = crc7(bits.slice(8, 128)) === bitsInt(bits.slice(128, 135));
-    } else if (acmd && lastCmd === 41) {
-      name = "R3";
     } else {
-      name = "R1";
-      if (!acmd && (lastCmd === 3 || lastCmd === 7)) name = "R6";
-      else if (!acmd && lastCmd === 8) name = "R7";
-      ckOK = crc7(bits.slice(0, 40)) === bitsInt(bits.slice(40, 47));
+      const noCRC = sdNoCRC(lastCmd, acmd, idx);
+      name = sdResponse(lastCmd, acmd, noCRC);
+      ckOK = noCRC || crc7(bits.slice(0, 40)) === bitsInt(bits.slice(40, 47));
     }
     ckOK = ckOK && bits[n - 1] === 1;
     for (let k = 0; k < n / 8; k++) {
@@ -211,6 +224,27 @@ function decodePDI(a, b, colTimeS, cfg) {
 const JTAG_NEXT = [[1, 0], [1, 2], [3, 9], [4, 5], [4, 5], [6, 8], [6, 7], [4, 8], [1, 2],
   [10, 0], [11, 12], [11, 12], [13, 15], [13, 14], [11, 15], [1, 2]];
 
+// SCAN_BITS_MOST is how many bits of a cJTAG scan its text tells.
+const SCAN_BITS_MOST = 256;
+
+// scanPut notes bit nb of a scan, four bits to an element, 0 opening one (Go
+// scanBits.put).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+function scanPut(s, nb, v) {
+  if (nb === 0) s.length = 0;
+  if (nb >= SCAN_BITS_MOST) return;
+  if (nb % 4 === 0) s.push(0);
+  s[nb >> 2] |= (v & 1) << (nb % 4);
+}
+
+// scanText is pre and the scan's nb bits as hex, ".." between them where the scan
+// is longer than what is told of it, its lowest bits (Go scanBits.text).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+function scanText(s, pre, nb) {
+  const hex = s.slice(0, (Math.min(nb, SCAN_BITS_MOST) + 3) >> 2).reverse().map((d) => d.toString(16).toUpperCase()).join("").replace(/^0+/, "");
+  return hex ? pre + (nb > SCAN_BITS_MOST ? ".." : "") + hex : pre + "0";
+}
+
 // decodeCJTAG mirrors decode_wire2.go DecodeCJTAG.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
 function decodeCJTAG(a, b, colTimeS, cfg) {
@@ -237,7 +271,7 @@ function decodeCJTAG(a, b, colTimeS, cfg) {
   const lvM = (x) => { const i = Math.round(x); return i < 0 || i >= mn || mc[i] < 0 ? -1 : mc[i] >= mthr ? 1 : 0; };
   const FOUR = 0, OAC = 1, OSCAN = 2;
   let mode = FOUR, oacp = 0, oaclen = 12, cyc = 0, state = 1, tdi = 0, ti = 0, to = 0, nb = 0, x0 = 0, good = false;
-  const per = [];
+  const per = [], tdiBits = [], tdoBits = []; // (ti, to: a scan's low 31 bits)
   for (let i = 0; i < rises.length; i++) {
     const r = rises[i];
     if (i > 0) per.push(r - rises[i - 1]);
@@ -267,13 +301,14 @@ function decodeCJTAG(a, b, colTimeS, cfg) {
     if (state === 4 || state === 11) {
       if (nb === 0) x0 = rises[i - 2];
       if (nb < 31) { ti |= tdi << nb; to |= tdo << nb; }
+      scanPut(tdiBits, nb, tdi); scanPut(tdoBits, nb, tdo);
       nb++;
     }
     state = JTAG_NEXT[state][tms & 1];
     if (state === 8 || state === 15) {
       const reg = state === 15 ? "IR" : "DR";
-      o.add(x0, r, reg + ti.toString(16).toUpperCase(), "data", ti, true);
-      o.add(x0, r, "TDO" + to.toString(16).toUpperCase(), "rw", to, false);
+      o.add(x0, r, scanText(tdiBits, reg, nb), "data", ti, true);
+      o.add(x0, r, scanText(tdoBits, "TDO", nb), "rw", to, false);
       good = good || nb > 0;
       ti = 0; to = 0; nb = 0;
     }

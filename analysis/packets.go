@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -36,6 +37,10 @@ const (
 	FaultStuff    = "stuff"   // USB: a bit-stuffing violation
 	FaultCoding   = "coding"  // Manchester: a cell without its mid-cell transition
 	FaultParity   = "parity"  // ARINC 429 or MIL-STD-1553 word parity
+	// FaultRate is a CAN FD frame whose data field runs at a rate that no rate
+	// tried reads.
+	FaultRate   = "data rate"
+	FaultLength = "length" // USB: a token or data packet too short for its CRC
 )
 
 // Packet is one message of a decoded bus.
@@ -168,7 +173,7 @@ func ListedUnits(r decode.Result, recordLen int) int {
 		n += len(ps[i].Bytes)
 	}
 	switch r.Proto {
-	case protoMIL1553, protoARINC429, "manchester":
+	case protoMIL1553, protoARINC429, protoUART, "manchester":
 		n /= wordWidth(r)
 	}
 	return n
@@ -270,6 +275,20 @@ func (g *grouper) word(sp decode.Span, bad bool) {
 	for k := g.width - 1; k >= 0; k-- {
 		g.cur.Bytes = append(g.cur.Bytes, byte(sp.Val>>(8*k)&0xff))
 		g.cur.ByteErr = append(g.cur.ByteErr, bad)
+	}
+}
+
+// scan appends a cJTAG scan's bits to the open packet, most significant byte
+// first, four bytes at least: from its text ("DR4BA00477"), which holds them
+// all where a span's value, an int, does not.
+// TRLC-LINKS: REQ-DSO-214
+func (g *grouper) scan(sp decode.Span) {
+	g.span(sp)
+	hex := strings.TrimPrefix(sp.Text[min(2, len(sp.Text)):], "..")
+	hex = strings.Repeat("0", max(8-len(hex), len(hex)%2)) + hex
+	for k := 0; k+2 <= len(hex); k += 2 {
+		v, _ := strconv.ParseUint(hex[k:k+2], 16, 8) //nolint:errcheck // the decoder's own hex
+		g.cur.Bytes, g.cur.ByteErr = append(g.cur.Bytes, byte(v)), append(g.cur.ByteErr, false)
 	}
 }
 
@@ -436,7 +455,9 @@ func (g *grouper) can(spans []decode.Span) {
 		case kindData:
 			g.word(sp, false)
 		case kindFrameError: // the CRC field: a mismatch or a stuffing violation
-			g.cur.Err = FaultCRC
+			if g.cur.Err = FaultCRC; sp.Text == "DATA RATE?" {
+				g.cur.Err = FaultRate
+			}
 		case "ack":
 			acked = true
 		case "nak":
@@ -536,14 +557,12 @@ var openedFault = map[string]string{
 // Packet.Bytes: an MDIO header and data word and a Wiegand field are 16
 // bits, an S/PDIF sample 24, an SWD data word 32 (its request and
 // acknowledge one byte each), an IR multi address or command 16, a cJTAG
-// scan's low 31 bits 32.
+// scan at least 32 (scan).
 // TRLC-LINKS: REQ-DSO-214
 func openedWidth(proto string, sp decode.Span) int {
 	switch proto {
 	case protoMDIO, "wiegand", "irmp":
 		return 2
-	case "cjtag":
-		return 4
 	case "spdif":
 		return 3
 	case "swd":
@@ -604,8 +623,12 @@ func (g *grouper) opened(proto string, spans []decode.Span) {
 			g.cur.Err = openedFault[proto]
 			continue
 		}
-		g.width = openedWidth(proto, sp)
-		g.word(sp, bad)
+		if proto == "cjtag" {
+			g.scan(sp)
+		} else {
+			g.width = openedWidth(proto, sp)
+			g.word(sp, bad)
+		}
 		if bad {
 			g.cur.Err = openedFault[proto]
 		}
@@ -636,9 +659,12 @@ func (g *grouper) frameError(proto string, sp decode.Span) {
 	case "flexray": // the header span, flagged for a header or frame CRC error
 		g.cur.Addr, g.cur.HasAddr, g.cur.Err = sp.Val, true, FaultCRC
 	case protoUSBLS:
-		if sp.Text == "STUFF!" {
+		switch sp.Text {
+		case "STUFF!":
 			g.cur.Err = FaultStuff
-		} else {
+		case "LENGTH!":
+			g.cur.Err = FaultLength
+		default:
 			g.cur.Addr, g.cur.HasAddr, g.cur.Err = sp.Val, true, FaultPID
 		}
 	case protoMIL1553:

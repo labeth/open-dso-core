@@ -788,5 +788,5 @@ func decodeWindow(f *sample.Frame, hud HUD, left float64, win int) decode.Result
 // so the strip shares the packet list's decode of the record and its bytes.
 // TRLC-LINKS: REQ-DSO-018
 func decodeParams(hud HUD) framecalc.DecodeParams {
-	return framecalc.Params(hud.DecProto, hud.DecBaud, hud.DecChA, hud.DecChB, hud.DecCPOL, hud.DecCPHA, hud.DecLSB, hud.DecFormat, hud.DecDelayNs, hud.DecParity, hud.DecInverted)
+	return framecalc.Params(hud.DecProto, hud.DecBaud, hud.DecDataBaud, hud.DecChA, hud.DecChB, hud.DecCPOL, hud.DecCPHA, hud.DecLSB, hud.DecFormat, hud.DecDelayNs, hud.DecParity, hud.DecInverted)
 }

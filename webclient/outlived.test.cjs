@@ -394,7 +394,7 @@ function zones(st) {
   // ---- a bus picked here and put back at the scope before the page looked again
   p = page({ st: { panel: { Display: { p: "off" } } }, dcfg: { proto: "off" },
     // TRLC-LINKS: REQ-DSO-207
-    decScopeSettings: (d) => ({ proto: d.p }),
+    decNewBus: () => {}, decScopeSettings: (d) => ({ proto: d.p }),
     // TRLC-LINKS: REQ-DSO-207
     syncDecodeControls() {},
     // TRLC-LINKS: REQ-DSO-207

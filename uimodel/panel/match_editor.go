@@ -212,7 +212,10 @@ func (c *Controller) setMatchTokens(toks []string) error {
 	}
 	p := se.SerialConfig()
 	p.Bytes, p.Pattern = b, pat
-	se.SetSerialParams(c.serialBus(p))
+	if p = c.serialBus(p); !engine.WholeUnits(p) {
+		return errors.New("these bytes make no whole word of this bus: type every byte of it, ?? for any")
+	}
+	se.SetSerialParams(p)
 	return nil
 }
 
@@ -454,8 +457,8 @@ func (k *matchEditor) press(key string) {
 
 // pickFrom builds the picker's bytes from packets, starting at packet start.
 // TRLC-LINKS: REQ-DSO-214
-func pickFrom(rows [][]string, starts []bool, startPkt, unit int) pickState {
-	p := pickState{unit: max(unit, 1)}
+func pickFrom(rows [][]string, starts []bool, startPkt int, proto string) pickState {
+	p := pickState{unit: pickUnitOf(proto), proto: proto}
 	for i, toks := range rows {
 		if i == startPkt {
 			p.start = len(p.toks)
@@ -492,12 +495,91 @@ func pickUnitOf(proto string) int {
 // pickMax is the most units a pick takes.
 const pickMax = 4
 
-// pickFits reports whether n units from the highlighted one can be picked:
-// decoded, and for ARINC 429 one word (each is a frame of its own).
+// packetOf is the extent of the packet that holds byte i.
+// TRLC-LINKS: REQ-DSO-214
+func (p *pickState) packetOf(i int) (from, to int) {
+	for from = i; from > 0 && !p.toks[from].Start; from-- {
+	}
+	for to = i + 1; to < len(p.toks) && !p.toks[to].Start; to++ {
+	}
+	return from, to
+}
+
+// unitAt is the extent of the unit that holds byte i: an SWD transfer's data
+// word is its last four bytes, behind the request and the acknowledge.
+// TRLC-LINKS: REQ-DSO-214
+func (p *pickState) unitAt(i int) (from, to int) {
+	unit := max(p.unit, 1)
+	if i < 0 || i >= len(p.toks) {
+		return i, i + unit
+	}
+	a, b := p.packetOf(i)
+	if p.proto == protoSWDName {
+		if b-a == 6 && i >= a+2 {
+			return a + 2, b
+		}
+		return i, i + 1
+	}
+	from = a + (i-a)/unit*unit
+	return from, from + unit
+}
+
+// endOf is where n units from the highlighted one end.
+// TRLC-LINKS: REQ-DSO-214
+func (p *pickState) endOf(n int) int {
+	at := p.start
+	for range n {
+		_, at = p.unitAt(at)
+	}
+	return at
+}
+
+// fits reports whether n units from the highlighted one can be picked: they
+// are decoded, and the trigger can meet them. An ARINC 429 word, an S/PDIF
+// sample and a cJTAG scan are frames of their own, and a scope's MIL-1553
+// receiver takes one word: one of these. An SWD transfer is one frame, so its
+// units are picked within it; a cJTAG scan of more than 32 bits has no bytes
+// the trigger compares alone.
 // TRLC-LINKS: REQ-DSO-214
 func (p *pickState) fits(n int) bool {
-	unit := max(p.unit, 1)
-	return n >= 1 && n <= pickMax && p.start+n*unit <= len(p.toks) && (unit != 3 || n == 1)
+	to := p.endOf(max(n, 0))
+	if n < 1 || n > pickMax || to > len(p.toks) {
+		return false
+	}
+	switch p.proto {
+	case "arinc429", "spdif", "mil1553":
+		return n == 1
+	case protoCJTAGName:
+		a, b := p.packetOf(p.start)
+		return n == 1 && b-a == 4
+	case protoSWDName:
+		_, b := p.packetOf(p.start)
+		return to <= b
+	}
+	return true
+}
+
+// The names of the buses whose units the picker reads from the packet.
+const (
+	protoSWDName   = "swd"
+	protoCJTAGName = "cjtag"
+)
+
+// wholeUnits is how many of a packet's first n bytes, of all it has, make a
+// condition its trigger can meet: whole units, one of them where a packet of
+// several units is several frames to the trigger (fits).
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-413
+func wholeUnits(proto string, n, all int) int {
+	unit := pickUnitOf(proto)
+	switch proto {
+	case "arinc429", "spdif", "mil1553":
+		return choose(n >= unit, unit, 0)
+	case protoCJTAGName:
+		return choose(n == 4 && all == 4, 4, 0)
+	case protoSWDName:
+		return choose(all == 6 && n < 6, min(n, 2), n)
+	}
+	return n / unit * unit
 }
 
 // count is the units picked: 1 until More, as many as fit where it stands.
@@ -516,8 +598,8 @@ func (p *pickState) text(n int) string {
 	if !p.fits(n) {
 		return "-"
 	}
-	toks := make([]string, 0, n*max(p.unit, 1))
-	for _, t := range p.toks[p.start : p.start+n*max(p.unit, 1)] {
+	toks := make([]string, 0, p.endOf(n)-p.start)
+	for _, t := range p.toks[p.start:p.endOf(n)] {
 		toks = append(toks, t.Text)
 	}
 	return strings.Join(toks, " ")
@@ -575,7 +657,15 @@ func (c *Controller) pickBack() {
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) pickMove(dir int) {
 	c.mu.Lock()
-	c.ui.pick.start = clampInt(c.ui.pick.start+dir*max(c.ui.pick.unit, 1), 0, max(0, len(c.ui.pick.toks)-1))
+	p := &c.ui.pick
+	from, to := p.unitAt(p.start)
+	at := to
+	if dir < 0 {
+		at = max(from-1, 0)
+	}
+	if at < len(p.toks) {
+		p.start, _ = p.unitAt(at)
+	}
 	c.mu.Unlock()
 }
 
@@ -599,12 +689,14 @@ func (c *Controller) pickUse(n int) error {
 	c.mu.Lock()
 	p := c.ui.pick
 	c.mu.Unlock()
-	n *= max(p.unit, 1)
-	if p.start+n > len(p.toks) {
+	if p.endOf(n) > len(p.toks) {
 		return errors.New("not enough bytes after the highlighted one")
 	}
+	if !p.fits(n) {
+		return errors.New("the trigger cannot match these bytes")
+	}
 	var toks []string
-	for _, t := range p.toks[p.start : p.start+n] {
+	for _, t := range p.toks[p.start:p.endOf(n)] {
 		toks = append(toks, t.Text)
 	}
 	if err := c.chooseMatch(toks); err != nil {

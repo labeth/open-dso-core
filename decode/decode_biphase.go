@@ -50,7 +50,7 @@ func decodeDALI(codes lineIn, colTimeS float64, cfg DALICfg) Result {
 	if !(colTimeS > 0) {
 		return Result{Proto: protoDALI, Error: msgNoSampleTime}
 	}
-	marks, high := irMarks(S, colTimeS)
+	marks, high := irMarks(S, colTimeS, false)
 	n := S.n
 	us := func(d float64) float64 { return d * colTimeS * 1e6 }
 	const half = 416.67
@@ -161,12 +161,54 @@ var pdOrderedSets = []struct {
 	{[4]int{20, 20, 20, 21}, "HRST"},
 }
 
-// pdCtrlNames and pdDataNames name the message types.
+// pdCtrlNames, pdDataNames and pdExtNames name the control, data and extended
+// message types (USB PD 3.2, tables 6.5, 6.6 and 6.53). A PD 2.0 message has a
+// four-bit type and no extended ones (pdMessageName).
 var pdCtrlNames = map[int]string{
-	1: "GoodCRC", 2: "GotoMin", 3: "Accept", 4: "Reject", 5: "Ping", 6: "PS_RDY",
-	7: "GetSrcCap", 8: "GetSnkCap", 9: "DR_Swap", 10: "PR_Swap", 11: "VCONN_Swap", 12: "Wait", 13: "SoftReset",
+	1: "GoodCRC", 2: "GotoMin", 3: "Accept", 4: "Reject", 5: "Ping", 6: "PS_RDY", 7: "GetSrcCap",
+	8: "GetSnkCap", 9: "DR_Swap", 10: "PR_Swap", 11: "VCONN_Swap", 12: "Wait", 13: "SoftReset",
+	14: "DataReset", 15: "DataResetDone", 16: "NotSupported", 17: "GetSrcCapExt", 18: "GetStatus",
+	19: "FR_Swap", 20: "GetPPSStatus", 21: "GetCountryCodes", 22: "GetSnkCapExt", 23: "GetSrcInfo",
+	24: "GetRevision",
 }
-var pdDataNames = map[int]string{1: "SrcCap", 2: "Request", 3: "BIST", 4: "SnkCap", 15: "VDM"}
+
+var pdDataNames = map[int]string{
+	1: "SrcCap", 2: "Request", 3: "BIST", 4: "SnkCap", 5: "BattStatus", 6: "Alert",
+	7: "GetCountryInfo", 8: "EnterUSB", 9: "EPRRequest", 10: "EPRMode", 11: "SrcInfo",
+	12: "Revision", 15: "VDM",
+}
+
+var pdExtNames = map[int]string{
+	1: "SrcCapExt", 2: "Status", 3: "GetBattCap", 4: "GetBattStatus", 5: "BattCap",
+	6: "GetMfrInfo", 7: "MfrInfo", 8: "SecurityReq", 9: "SecurityResp", 10: "FWUpdateReq",
+	11: "FWUpdateResp", 12: "PPSStatus", 13: "CountryInfo", 14: "CountryCodes", 15: "SnkCapExt",
+	16: "ExtControl", 17: "EPRSrcCap", 18: "EPRSnkCap", 30: "VDMExt",
+}
+
+// pdMessageName names a message by its header, "" for a type with no name:
+// the type is five bits wide and bit 15 marks an extended message from
+// revision 3.0 on (bits 7..6 of the header, 2); both are reserved bits
+// before it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-235
+func pdMessageName(head int) string {
+	switch count := head >> 12 & 7; {
+	case pdExtended(head):
+		return pdExtNames[head&0x1f]
+	case head>>6&3 < 2:
+		head &= 0xf
+		if count > 0 {
+			return pdDataNames[head]
+		}
+		return pdCtrlNames[head]
+	case count > 0:
+		return pdDataNames[head&0x1f]
+	}
+	return pdCtrlNames[head&0x1f]
+}
+
+// pdExtended reports a header that marks an extended message.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-235
+func pdExtended(head int) bool { return head>>15&1 == 1 && head>>6&3 >= 2 }
 
 // crc32IEEE is the IEEE 802.3 CRC-32 (reflected 0xEDB88320, from all ones,
 // inverted), as USB PD sends it.
@@ -348,7 +390,15 @@ func decodeUSBPD(codes lineIn, colTimeS float64, cfg USBPDCfg) Result { //nolint
 		head := vals[0] | vals[1]<<8
 		count := head >> 12 & 7
 		ok := true
-		for k := 0; k < 4*count+4 && ok; k++ {
+		body := 4 * count
+		if pdExtended(head) && count == 0 {
+			// sent in one piece, not chunked: its own header, the low nine
+			// bits of it the bytes that follow
+			if ok = readByte() && readByte(); ok { //nolint:staticcheck // each call reads the next byte
+				body = vals[2] | vals[3]&1<<8
+			}
+		}
+		for k := 0; k < body+4 && ok; k++ {
 			ok = readByte()
 		}
 		crcOK := ok && !bad
@@ -359,11 +409,7 @@ func decodeUSBPD(codes lineIn, colTimeS float64, cfg USBPDCfg) Result { //nolint
 		for k, v := range vals {
 			txt, kind := hex2(v), kindData
 			if k == 0 {
-				names := pdCtrlNames
-				if count > 0 {
-					names = pdDataNames
-				}
-				if nm, has := names[head&0xf]; has {
+				if nm := pdMessageName(head); nm != "" {
 					txt = nm
 				}
 			}

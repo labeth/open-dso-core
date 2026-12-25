@@ -58,8 +58,8 @@ func init() {
 		},
 		Protocol{
 			Proto: "canfd", Title: "CAN", Roles: []string{"rx"}, Payload: payBytes,
-			Defaults: map[string]string{setBaud: "500k", "id": "0x123", "ext": "0", "fd": "0"},
-			Variants: []map[string]string{{setBaud: "500k"}, {setBaud: "125k", "ext": "1", "id": "0x18DAF110"}, {setBaud: "1M", "fd": "1"}},
+			Defaults: map[string]string{setBaud: "500k", "id": "0x123", "ext": "0", "fd": "0", "databaud": "0"}, // databaud: the rate an FD frame switches to (0: none)
+			Variants: []map[string]string{{setBaud: "500k"}, {setBaud: "125k", "ext": "1", "id": "0x18DAF110"}, {setBaud: "1M", "fd": "1"}, {setBaud: "500k", "fd": "1", "ext": "1", "id": "0x18DAF110", "databaud": "2M"}},
 			make:     makeCAN,
 		},
 		Protocol{
@@ -70,8 +70,8 @@ func init() {
 		},
 		Protocol{
 			Proto: "flexray", Title: "FlexRay", Roles: []string{"bus"}, Payload: payBytes,
-			Defaults: map[string]string{setRate: "10M", "id": "17", "cycle": "5"},
-			Variants: []map[string]string{{setRate: "10M"}, {setRate: "5M"}, {setRate: "2.5M"}},
+			Defaults: map[string]string{setRate: "10M", "id": "17", "cycle": "5", "channel": "A"},
+			Variants: []map[string]string{{setRate: "10M"}, {setRate: "5M"}, {setRate: "2.5M", "channel": "B"}},
 			make:     makeFlexRay,
 		},
 		Protocol{
@@ -82,7 +82,8 @@ func init() {
 		},
 		Protocol{
 			Proto: "mil1553", Title: "MIL-STD-1553", Roles: []string{"bus"}, Payload: "words16",
-			Defaults: map[string]string{},
+			Defaults: map[string]string{"bipolar": "0"},
+			Variants: []map[string]string{{"bipolar": "0"}, {"bipolar": "1"}},
 			make:     makeMIL1553,
 		},
 		Protocol{
@@ -249,6 +250,20 @@ func makeCAN(c *ctx) error {
 		return errors.New("a classic frame carries 8 bytes at most")
 	}
 	w := c.line()
+	if rate := c.num("databaud"); fd && rate > 0 {
+		if !ext {
+			id &= 0x7ff
+		}
+		w.Idle(12 / baud)
+		for range 2 {
+			CANFDSwitch(w, CANFDSwitched{ID: id, Ext: ext, Data: d, Nominal: baud, Rate: rate, SP: 0.8, DataSP: 0.75, Trail: 8})
+		}
+		c.done(fmt.Sprintf("CAN FD %g/%g id %#x", baud, rate, id), max(40*baud, 10*rate), Truth{
+			Bytes:    append(append([]int{}, d...), d...),
+			Contains: []string{fmt.Sprintf("ID:%X FD BRS", id), "ACK"},
+		}, w)
+		return nil
+	}
 	var wire []int
 	name := fmt.Sprintf("CAN %g id %#x", baud, id)
 	if fd {
@@ -302,6 +317,13 @@ func makeFlexRay(c *ctx) error {
 		c.payload = d
 	}
 	fb := FlexRayFrame(c.integer("id"), c.integer("cycle"), d)
+	switch c.str("channel") {
+	case "A":
+	case "B":
+		fb = FlexRayOnB(fb)
+	default:
+		return fmt.Errorf("channel=%q: want A or B", c.str("channel"))
+	}
 	w := c.line()
 	FlexRayLine(w, rate, [][]int{fb, fb}, 5, 20)
 	c.done(fmt.Sprintf("FlexRay %g", rate), 10*rate, Truth{Bytes: append(append([]int{}, fb...), fb...)}, w)
@@ -326,9 +348,27 @@ func makeSENT(c *ctx) error {
 // TRLC-LINKS: REQ-DSO-018
 func makeMIL1553(c *ctx) error {
 	words := c.data([]int{0x1234, 0xABCD, 0x0F0F}, 16)
+	w := c.line()
+	if c.flag("bipolar") {
+		// the message, the terminal's status word 8 us after it and, 20 us
+		// later, the message again: the bus at 0 V between
+		msg := func(null float64) []MIL1553Word {
+			out := make([]MIL1553Word, len(words))
+			for i, v := range words {
+				out[i] = MIL1553Word{Value: v, Data: i > 0}
+			}
+			out[0].Null = null
+			return out
+		}
+		status := words[0] & 0xF800
+		all := append(append(msg(0), MIL1553Word{Value: status, Null: 8}), msg(20)...)
+		MIL1553Bipolar(w, 1e-6, all, 20, 20)
+		b := append(append(append([]int{}, words...), status), words...)
+		c.done("MIL-STD-1553 bipolar", 40e6, Truth{Bytes: b, Alike: []string{"manchester"}}, w)
+		return nil
+	}
 	cmd := make([]bool, len(words))
 	cmd[0] = true
-	w := c.line()
 	MIL1553Words(w, 1e-6, words, cmd)
 	c.done("MIL-STD-1553", 40e6, Truth{Bytes: append([]int{}, words...), Alike: []string{"manchester"}}, w)
 	return nil

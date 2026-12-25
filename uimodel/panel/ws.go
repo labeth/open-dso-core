@@ -79,10 +79,11 @@ const (
 // pickState is the byte picker: the bytes of the listed packets.
 type pickState struct {
 	toks  []wsview.PickTok
-	start int // the first byte F5 triggers on
-	n     int // units picked from it (0: 1)
-	first int // where it opened
-	unit  int // bytes a decoded unit takes (a MIL-1553 word 2, an ARINC 429 field 3; else 1)
+	start int    // the first byte F5 triggers on
+	n     int    // units picked from it (0: 1)
+	first int    // where it opened
+	unit  int    // bytes a decoded unit takes (a MIL-1553 word 2, an ARINC 429 field 3; else 1)
+	proto string // the bus's name (a decode.Result's)
 }
 
 // uiState is the workspace UI (guarded by Controller.mu).
@@ -350,6 +351,7 @@ func (c *Controller) snapInto(s *sv) {
 	s.decProto, s.decBaud, s.decChA, s.decChB = c.decProto, c.decBaud, c.decChA, c.decChB
 	s.decCPOL, s.decCPHA, s.decLSB, s.decFormat = c.decCPOL, c.decCPHA, c.decLSB, c.decFormat
 	s.decParity, s.decInv, s.decBits = c.decParity, c.decInv, c.decBits
+	s.decDataBaud, s.busFound = c.decDataBaud, c.busFound
 	s.decLayer, s.decLayerAddr, s.decLayerDir = c.decLayer, c.decLayerAddr, c.decLayerDir
 	s.decDelayNs, s.decDelayAuto, s.decFine, s.spiEye = c.decDelayNs, c.decDelayAuto, c.decFine, c.spiEyeLocked()
 	s.decAuto = c.auto.filled

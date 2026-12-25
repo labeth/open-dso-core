@@ -25,18 +25,62 @@ function sentCRC4(data) {
   return crc & 0xf;
 }
 
+// A SYNC and a nibble in ticks, the tolerance on them, and the nibbles of the
+// longest and the shortest frame (Go sentMaxNibbles, sentMinNibbles).
+const SENT_SYNC = 56, SENT_NMIN = 12, SENT_NMAX = 27, SENT_TOL = 0.20, SENT_MAX_NIBBLES = 8, SENT_MIN_NIBBLES = 3;
+
+// sentPauseFirst reports that pulse k, taken for a SYNC, is the pause pulse
+// before one (Go sentPauseFirst).
+// TRLC-LINKS: REQ-DSO-018
+function sentPauseFirst(period, k, nib, valid) {
+  if (k + 1 >= period.length || period[k + 1] > 2 * period[k] || period[k + 1] / period[k] * SENT_SYNC <= SENT_NMAX * (1 + SENT_TOL)) return false;
+  let after = 0;
+  const tick = period[k + 1] / SENT_SYNC;
+  for (let j = k + 2; j <= k + 1 + nib && j < period.length; j++) {
+    const r = period[j] / tick;
+    if (r >= SENT_NMIN * (1 - SENT_TOL) && r <= SENT_NMAX * (1 + SENT_TOL)) after++;
+  }
+  return after >= valid;
+}
+
+// sentNibbles is how many nibbles a frame of the line has, by its CRCs
+// (Go sentNibbles).
+// TRLC-LINKS: REQ-DSO-018
+function sentNibbles(period, first, tick, haveTick, isSync) {
+  const good = new Array(SENT_MAX_NIBBLES + 1).fill(0), whole = good.slice();
+  for (let k = first; k < period.length;) {
+    if (!isSync(k, tick)) { k++; continue; }
+    if (!haveTick) tick = period[k] / SENT_SYNC;
+    k++;
+    let crc = 5; // over the data nibbles so far: the status nibble is none
+    for (let n = 1; n <= SENT_MAX_NIBBLES && k < period.length; n++) {
+      const v = Math.round(period[k] / tick) - 12;
+      if (v < 0 || v > 15) break;
+      if (n >= SENT_MIN_NIBBLES) {
+        whole[n]++;
+        if ((sentCRC4Table[crc] & 0xf) === v) good[n]++;
+      }
+      if (n > 1) crc = sentCRC4Table[crc] ^ v;
+      k++;
+    }
+  }
+  let best = SENT_MAX_NIBBLES;
+  for (let n = SENT_MAX_NIBBLES - 1; n >= SENT_MIN_NIBBLES; n--) if (good[n] > good[best] && 2 * good[n] >= whole[n]) best = n;
+  return best;
+}
+
 // TRLC-LINKS: REQ-DSO-018
 function decodeSENT(codes, colTimeS, cfg) {
   cfg = cfg || {};
   const slice = (typeof sliceChannel === "function")
     ? sliceChannel
     : (typeof require === "function" ? require("./decode.js").sliceChannel : null);
-  const SYNC = 56, NMIN = 12, NMAX = 27, TOL = 0.20;
+  const SYNC = SENT_SYNC, NMIN = SENT_NMIN, NMAX = SENT_NMAX, TOL = SENT_TOL;
   // TRLC-LINKS: REQ-DSO-018
   const fail = (error) => ({ ok: false, error, proto: "sent", spans: [], text: "", bytes: [], meta: {} });
 
   let nib = cfg.nibbles | 0;
-  if (nib <= 0) nib = 8;        // status + 6 data + CRC
+  if (nib <= 0) nib = SENT_MAX_NIBBLES; // status + 6 data + CRC, until measured
   if (nib > 64) nib = 64;       // bound the per-frame loop
 
   const S = slice(codes, cfg);
@@ -61,8 +105,9 @@ function decodeSENT(codes, colTimeS, cfg) {
   // SYNC yields a tiny tick that blows every follower out of the 12..27 range.
   let firstSync = -1;
   if (haveTick) {
-    for (let k = 0; k < np; k++)
-      if (Math.abs(period[k] / seedTick - SYNC) <= TOL * SYNC) { firstSync = k; break; }
+    // TRLC-LINKS: REQ-DSO-018
+    const sync = (k) => Math.abs(period[k] / seedTick - SYNC) <= TOL * SYNC;
+    for (let k = 0; k < np; k++) if (sync(k) && (k + 1 >= np || !sync(k + 1))) { firstSync = k; break; }
   } else {
     for (let k = 0; k < np; k++) {
       if (period[k] <= 0) continue;
@@ -74,6 +119,7 @@ function decodeSENT(codes, colTimeS, cfg) {
         const r = period[k + j] / tickHyp;
         if (r >= NMIN * (1 - TOL) && r <= NMAX * (1 + TOL)) valid++;
       }
+      if (sentPauseFirst(period, k, nib, valid)) continue; // the pause pulse before the SYNC
       if (checked > 0 && valid >= Math.ceil(0.6 * checked)) { firstSync = k; seedTick = tickHyp; break; }
     }
     // Fallback for a short capture: take the longest pulse as the SYNC.
@@ -87,6 +133,10 @@ function decodeSENT(codes, colTimeS, cfg) {
 
   // TRLC-LINKS: REQ-DSO-018
   const looksSync = (P, tick) => tick > 0 && Math.abs(P / tick - SYNC) <= TOL * SYNC;
+  // a pause pulse may last as long as a SYNC: of two in a row the second is the SYNC
+  // TRLC-LINKS: REQ-DSO-018
+  const isSync = (k, tick) => looksSync(period[k], tick) && (k + 1 >= np || !looksSync(period[k + 1], tick));
+  if ((cfg.nibbles | 0) <= 0) nib = sentNibbles(period, firstSync, seedTick, haveTick, isSync);
 
   const spans = [], bytes = [], toks = [];
   let goodCRC = false; // at least one frame whose CRC-4 checks out
@@ -94,7 +144,7 @@ function decodeSENT(codes, colTimeS, cfg) {
   const maxIter = np + 4; // paranoia: k strictly advances, so this never trips
   while (k < np) {
     if (++guard > maxIter) break;
-    if (!looksSync(period[k], curTick)) { k++; continue; }
+    if (!isSync(k, curTick)) { k++; continue; }
     spans.push({ i0: fallI[k], i1: fallI[k + 1], text: "SYNC", kind: "sync", val: 0 });
     toks.push("SYNC");
     if (!haveTick) curTick = period[k] / SYNC; // recalibrate the tick every frame

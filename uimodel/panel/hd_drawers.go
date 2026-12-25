@@ -404,6 +404,7 @@ var hdBusPlaces = []hdPlace{
 	typed("bus.spi_clock", hdDrawBus, 1, 5, "Speed"),
 	auto("bus.strip_format", hdDrawBus, 1, 6, "Numbers"),
 	typed("bus.parity", hdDrawBus, 2, 1, "Parity"),
+	typed("bus.data_rate", hdDrawBus, 2, 1, "Data speed"),
 	typed("bus.line", hdDrawBus, 2, 2, "Level at rest"),
 	typed("bus.spi_mode", hdDrawBus, 2, 1, "Clock mode"),
 	typed("bus.bit_order", hdDrawBus, 2, 2, "Bit order"),

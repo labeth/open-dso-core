@@ -341,6 +341,9 @@ function WebDecStream(edec, closeN, maxN) {
   this.subframes = false;
   this.base = 0;
   this.done = 0;
+  // the last frame handed out: where a window that reads it whole starts, its end
+  this.heldFrom = 0;
+  this.heldEnd = 0;
   this.atStart = false;
   this.startAt = 0;
   this.ea = new WebDecLine();
@@ -373,6 +376,7 @@ WebDecStream.prototype.flush = function () {
 WebDecStream.prototype.skip = function (n) {
   this.base += this.held() + n;
   this.done = Math.max(this.done, this.base);
+  this.heldEnd = 0;
   this.ea.reset();
   this.eb.reset();
 };
@@ -396,6 +400,18 @@ WebDecStream.prototype.keepFirst = function (i0, s) {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 WebDecStream.prototype.isFrameStart = function (s) {
   return s.kind === "sof" || s.kind === "break" || (this.subframes && s.kind === "rw");
+};
+
+// quietBefore is a sample at which a window may start for its decoder to find
+// the frame starting at sample i0 (StreamDecoder.quietBefore).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+WebDecStream.prototype.quietBefore = function (i0) {
+  let at = 0;
+  for (const l of [this.ea, this.eb]) {
+    const k = l.search(i0 - 2);
+    if (k > 0) at = Math.max(at, l.at[k - 1]);
+  }
+  return Math.max(0, Math.trunc((at + i0) / 2), i0 - this.closeN);
 };
 
 // run decodes the window and hands out its whole frames (StreamDecoder.run).
@@ -428,8 +444,16 @@ WebDecStream.prototype.run = function () {
   const out = [];
   const base = this.base;
   let last = -1;
+  let lastAt = 0; // where its last span starts
+  let from0 = 0; // where a window that reads it begins
   // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
   const take = (g) => {
+    lastAt = sp[g.to - 1].i0;
+    let from = g.from;
+    if (g.i1 - g.i0 > this.maxN) { // a bus that never pauses: from a span Close back
+      while (from < g.to - 1 && sp[from].i0 < g.i1 - this.closeN) from++;
+    }
+    from0 = from === g.from ? g.i0 : sp[from].i0;
     if (!this.keepFirst(g.i0, sp[g.from])) {
       last = g.i1;
       return;
@@ -459,16 +483,23 @@ WebDecStream.prototype.run = function () {
   }
   let cut = 0;
   if (last >= 0) {
+    this.heldFrom = base + this.quietBefore(from0);
+    this.heldEnd = base + last;
     let next = n;
     if (k < groups.length && groups[k].from < groups[k].to) next = groups[k].i0;
     cut = Math.max(last + 1, last + Math.trunc((next - last) / 2));
     cut = Math.min(cut, Math.max(last + 1, n - this.closeN), next);
     cut = Math.max(0, Math.min(cut, next - this.leadN));
     this.done = this.base + last + 1;
+    if (next === last || (next < last && this.isFrameStart(sp[groups[k].from]))) this.done = this.base + Math.max(next, lastAt + 1); // the next frame starts in the sample this one ends at
   } else if (k === groups.length || groups[k].from >= groups[k].to) {
     cut = Math.max(0, n - this.closeN - this.leadN);
   } else {
     cut = Math.max(0, groups[k].i0 - this.closeN - this.leadN);
+  }
+  if (k < groups.length && groups[k].from < groups[k].to && this.heldEnd > 0 && base + groups[k].i0 <= this.heldEnd + this.closeN) {
+    // no silence before the frame under way: from the one before it
+    cut = Math.min(cut, Math.max(this.heldFrom - base, 0));
   }
   const limit = 2 * this.maxN + this.leadN;
   if (n - cut > limit) {

@@ -4,13 +4,13 @@
 // script: no imports/exports; reuses sliceChannel / logicAt / hex2 / fail from
 // decode.js (same global script scope in the browser).
 //
-// Single channel = the D+ single-ended line, where the J/K bus states appear as
-// the two logic levels. Line coding is NRZI: a 0 bit is a level TRANSITION, a 1
+// Single channel = one of D+ and D-, single-ended, where the J/K bus states appear
+// as the two logic levels. Line coding is NRZI: a 0 bit is a level TRANSITION, a 1
 // bit is NO transition. Bit stuffing inserts a 0 after six consecutive 1s
 // (dropped on decode). A packet is SYNC (00000001 = KJKJKJKK) + PID (4 bits +
-// 4-bit complement) + optional data/CRC + EOP (~2 bit-times of SE0, which on the
-// single D+ line reads as an extended idle that, with the inter-packet idle,
-// bounds the packet). cfg.bitrate>0 pins the bit period; 0 auto-infers it.
+// 4-bit complement) + optional data/CRC + EOP (~2 bit-times of SE0, both lines
+// low, then J): a low before the idle on the line that rests high (D+ at full
+// speed, D- at low speed), no edge at all on the one that rests low. cfg.bitrate>0 pins the bit period; 0 auto-infers it.
 
 // usbPIDName maps a 4-bit PID value (PID3..PID0, the low nibble sent LSB-first)
 // to its packet name. The 8-bit PID byte is this nibble then its ones-complement.
@@ -139,7 +139,9 @@ function usbSplits(S, T, sg) {
   const e = S.edges, jDir = e[sg[1]].dir, out = [];
   let start = sg[0];
   for (let k = start + 1; k + 8 <= sg[1]; k++) {
-    if (e[k].dir !== jDir || e[k].x - e[k - 1].x < 1.5 * T || e[k + 1].x - e[k].x < 1.5 * T || e[k + 8].x - e[k + 7].x < 1.5 * T) continue;
+    if (e[k].dir !== jDir || e[k + 8].x - e[k + 7].x < 1.5 * T) continue;
+    // (a line that rests low: the SE0 joins the J run)
+    if (jDir > 0 ? e[k].x - e[k - 1].x < 1.5 * T || e[k + 1].x - e[k].x < 1.5 * T : e[k + 1].x - e[k].x < 2.5 * T) continue;
     let sync = true;
     for (let j = 1; j <= 6 && sync; j++) sync = Math.abs(e[k + 1 + j].x - e[k + j].x - T) <= 0.4 * T;
     if (!sync) continue;
@@ -167,7 +169,10 @@ function usbSegment(S, T, sg, last) {
   if (sg[1] <= sg[0]) return null;              // a lone edge carries no packet
   const x0 = S.edges[sg[0]].x, x1 = S.edges[sg[1]].x;
   let nCells = Math.round((x1 - x0) / T);
-  if (nCells < 8 + 8 + eopCells) return null;   // SYNC + PID + EOP minimum
+  // a line that rests low: SE0 is the idle's level, so the last edge lies in the
+  // packet (usbTail: its bits after that, at the idle's level)
+  const restsLow = S.edges[sg[0]].dir > 0 && S.edges[sg[1]].dir < 0;
+  if (nCells < 8 + 8 + eopCells && !restsLow) return null; // SYNC + PID + EOP minimum
   if (nCells > n) nCells = n;                // safety cap
   // A record that ends mid-transmission leaves the trailing packet with no
   // EOP/idle to close it — require trailing idle on the last segment.
@@ -198,10 +203,16 @@ function usbSegment(S, T, sg, last) {
     prev = lv;
     rawBits.push(b); rawCell.push(k);
   }
-  // Strip the trailing EOP cells (SE0 reads as an extended idle bound here).
-  if (rawBits.length < eopCells + 16) return null;
-  rawBits.length -= eopCells;
-  rawCell.length -= eopCells;
+  if (restsLow) {
+    const tail = usbTail(rawBits);
+    if (last && (n - 1 - S.edges[sg[1]].i) < (tail + eopCells) * T) return null; // the record ends before its EOP
+    for (let k = 0; k < tail; k++) { rawCell.push(rawCell[rawCell.length - 1] + 1); rawBits.push(Math.min(k, 1)); } // the edge's 0, then ones
+  } else {
+    // Strip the trailing EOP cells (SE0 reads as an extended idle bound here).
+    if (rawBits.length < eopCells + 16) return null;
+    rawBits.length -= eopCells;
+    rawCell.length -= eopCells;
+  }
 
   // De-stuff: the 0 inserted after six consecutive 1s is dropped. Track each
   // kept bit's raw cell so spans map back to sample indices.
@@ -255,7 +266,30 @@ function usbSegment(S, T, sg, last) {
     toks.push(text); bytes.push(val);
   }
   if (stuffCell >= 0) { spans.push({ i0: cellStart(x0, stuffCell), i1: cellEnd(x0, stuffCell), text: "STUFF!", kind: "frame-error", val: 0 }); toks.push("STUFF!"); }
-  return { spans, toks, bytes, valid: !pidBad && !crcBad && stuffCell < 0 };
+  // a token is two bytes after its PID, a data packet its CRC at the least
+  const token = (pid4 & 3) === 1 || pid4 === 0x4;
+  const short = stuffCell < 0 && !pidBad && ((token && nBytes !== 2) || ((pid4 & 3) === 3 && nBytes < 2));
+  if (short) {
+    const c = cellOf[cellOf.length - 1];
+    spans.push({ i0: cellStart(x0, c), i1: cellEnd(x0, c), text: "LENGTH!", kind: "frame-error", val: 0 }); toks.push("LENGTH!");
+  }
+  return { spans, toks, bytes, valid: !pidBad && !crcBad && !short && stuffCell < 0 };
+}
+
+// usbTail is how many bits of a packet follow its last edge on the line that rests
+// low, raw the bits up to there: as many as make its bytes whole, the first the 0
+// that made the edge (the stuff bit where six ones came before), the rest ones; 0
+// where the packet's end made the edge (Go usbTail).
+// TRLC-LINKS: REQ-DSO-018
+function usbTail(raw) {
+  let kept = 0, ones = 0;
+  for (const b of raw) {
+    if (ones === 6) { ones = 0; continue; } // a stuff bit
+    kept++;
+    ones = b === 0 ? 0 : ones + 1;
+  }
+  const tail = (8 - (kept % 8)) % 8 + (ones === 6 ? 1 : 0);
+  return tail > 6 ? 0 : tail;
 }
 
 // usbCRC5 is the USB token CRC (decode_usbls.go usbCRC5).

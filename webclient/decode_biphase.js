@@ -70,9 +70,33 @@ const PD_ORDERED_SETS = [
   [[17, 21, 21, 19], "SOP'D"], [[17, 21, 19, 18], "SOP\"D"],
   [[20, 17, 20, 19], "CRST"], [[20, 20, 20, 21], "HRST"],
 ];
-const PD_CTRL_NAMES = { 1: "GoodCRC", 2: "GotoMin", 3: "Accept", 4: "Reject", 5: "Ping", 6: "PS_RDY",
-  7: "GetSrcCap", 8: "GetSnkCap", 9: "DR_Swap", 10: "PR_Swap", 11: "VCONN_Swap", 12: "Wait", 13: "SoftReset" };
-const PD_DATA_NAMES = { 1: "SrcCap", 2: "Request", 3: "BIST", 4: "SnkCap", 15: "VDM" };
+const PD_CTRL_NAMES = {
+  1: "GoodCRC", 2: "GotoMin", 3: "Accept", 4: "Reject", 5: "Ping", 6: "PS_RDY", 7: "GetSrcCap",
+  8: "GetSnkCap", 9: "DR_Swap", 10: "PR_Swap", 11: "VCONN_Swap", 12: "Wait", 13: "SoftReset",
+  14: "DataReset", 15: "DataResetDone", 16: "NotSupported", 17: "GetSrcCapExt", 18: "GetStatus",
+  19: "FR_Swap", 20: "GetPPSStatus", 21: "GetCountryCodes", 22: "GetSnkCapExt", 23: "GetSrcInfo",
+  24: "GetRevision" };
+const PD_DATA_NAMES = {
+  1: "SrcCap", 2: "Request", 3: "BIST", 4: "SnkCap", 5: "BattStatus", 6: "Alert",
+  7: "GetCountryInfo", 8: "EnterUSB", 9: "EPRRequest", 10: "EPRMode", 11: "SrcInfo",
+  12: "Revision", 15: "VDM" };
+const PD_EXT_NAMES = {
+  1: "SrcCapExt", 2: "Status", 3: "GetBattCap", 4: "GetBattStatus", 5: "BattCap", 6: "GetMfrInfo",
+  7: "MfrInfo", 8: "SecurityReq", 9: "SecurityResp", 10: "FWUpdateReq", 11: "FWUpdateResp",
+  12: "PPSStatus", 13: "CountryInfo", 14: "CountryCodes", 15: "SnkCapExt", 16: "ExtControl",
+  17: "EPRSrcCap", 18: "EPRSnkCap", 30: "VDMExt" };
+
+// pdExtended reports a header that marks an extended message, pdMessageName names
+// a message by its header ("" none): five type bits and bit 15 from revision 3.0
+// on, four and none before it (Go pdExtended, pdMessageName).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-235
+function pdExtended(head) { return ((head >> 15) & 1) === 1 && ((head >> 6) & 3) >= 2; }
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-235
+function pdMessageName(head) {
+  const type = head & (((head >> 6) & 3) < 2 ? 0xf : 0x1f);
+  const names = pdExtended(head) ? PD_EXT_NAMES : ((head >> 12) & 7) > 0 ? PD_DATA_NAMES : PD_CTRL_NAMES;
+  return names[type] || "";
+}
 
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-235
 function crc32IEEE(b) {
@@ -163,8 +187,12 @@ function decodeUSBPD(codes, colTimeS, cfg) {
     }
     const head = vals[0] | (vals[1] << 8);
     const count = (head >> 12) & 7;
-    let ok = true;
-    for (let k = 0; k < 4 * count + 4 && ok; k++) ok = readByte();
+    let ok = true, body = 4 * count;
+    if (pdExtended(head) && count === 0) { // sent in one piece, not chunked: its own header, then as many bytes as its low nine bits tell
+      ok = readByte() && readByte();
+      if (ok) body = vals[2] | ((vals[3] & 1) << 8);
+    }
+    for (let k = 0; k < body + 4 && ok; k++) ok = readByte();
     let crcOK = ok && !bad;
     if (crcOK) {
       const L = vals.length;
@@ -174,8 +202,8 @@ function decodeUSBPD(codes, colTimeS, cfg) {
     vals.forEach((v, k) => {
       let txt = hex2(v), kind = "data";
       if (k === 0) {
-        const names = count > 0 ? PD_DATA_NAMES : PD_CTRL_NAMES;
-        if (names[head & 0xf] !== undefined) txt = names[head & 0xf];
+        const nm = pdMessageName(head);
+        if (nm) txt = nm;
       }
       if (ok && !bad && k >= vals.length - 4 && !crcOK) { txt = "!" + txt; kind = "frame-error"; }
       spans.push(pspan(xs[k], end(at + 20 + 10 * (k + 1)), n, txt, kind, v));

@@ -33,6 +33,27 @@
      WRSR, 1 byte: 02
 16   C7
      CE
+== flash 4-byte (spiflash on spi)
+ 0   B7
+     EN4B
+ 1   03 F0 12 34 56 00
+     READ 0xF0123456, 1 byte
+ 2   20 81 00 10 00
+     SE 4K 0x81001000
+ 3 ! 03 00 01 02
+     READ (cut)
+ 4   5A 00 00 00 00 01
+     RDSFDP 0x000000, 1 byte
+ 5   32 00 00 01 00 01 02
+     QPP 0x00000100, 8 bytes on four lines
+ 6   E9
+     EX4B
+ 7   13 00 12 34 56 00
+     READ4B 0x00123456, 1 byte
+ 8   12 00 01 02 03 04
+     PP4B 0x00010203, 1 byte: 04
+ 9   50
+     VSRWREN
 == sd card init (sdcard on spi)
  0   FF 40 00 00 00 00 95 FF FF
      CMD0 GO_IDLE_STATE
@@ -76,11 +97,23 @@
  9   40 00 05 AB
      LOAD PAGE L 0x05 = AB
 10   4C 01 02 00
-     WRITE PAGE 0x48
+     WRITE PAGE AT 0x102
 11 ! 01 02 03 04
      ? 01 02 03 04
 12 ! 01 02
      (cut)
+13   AC A0 00 62
+     WRITE FUSE = 62
+14   AC E0 00 FC
+     WRITE LOCK = FC
+15 ! AC B0 00 00
+     ? AC B0 00 00
+16   20 12 34 00
+     READ FLASH L 0x1234
+17   C0 01 02 03
+     WRITE EEPROM 0x102 = 03
+18   F0 00 00 00
+     POLL READY
 == nrf24 (nrf24l01 on spi)
  0   20 0E
      W_REGISTER CONFIG = 0E
@@ -659,14 +692,22 @@
      ITM ch1 'a' ch0 0x1234 enter SysTick PC 0x12345678 DWT events 0x21
  2 ! 70 10 C0 81 01 08 84 01 8D 22 47 01 02 03 04 4E 01 02 55 09 09
      ITM OVERFLOW TS +1 TS +129 EXT ? 0x84 ch0 0x8D ch4 0x0147 ch0 0x0403 WP0 addr 0x0201 HW10 0x09 (cut)
- 3 ! 94 00 00
-     ITM ? 0x94 (zeros)
+ 3   94 00 00
+     ITM GTS 0 (zeros)
  4 ! 03
      ITM (cut)
  5 ! C0 80
      ITM TS (cut)
  6 ! 00 00 01
      ITM (zeros) (cut)
+ 7   94 81 82 83 7F 01 41
+     ITM GTS 65061121 ch0 'A'
+ 8   B4 FF FF FF FF FF 7F 01 42
+     ITM GTS HIGH 274877906943 ch0 'B'
+ 9 ! 94 81 81 81 81 01
+     ITM GTS (cut)
+10 ! B4
+     ITM GTS HIGH (cut)
 == tpiu (arm_tpiu on uart)
  0   FF FF FF 7F 03 01 4E 01 4A 02 34 12 05 08 08 00 FF 00 FF 26
      TPIU ITM ch0 'OK' ch0 0x1234; id2 08 09 00

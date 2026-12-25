@@ -12,7 +12,7 @@ const IR_NAMES = { irnec: "NEC", irsirc: "SIRC", irrc5: "RC-5", irrc6: "RC-6" };
 // edge to the next, the first from 0, the last open to n), without making
 // an object a run.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-234
-function irMarks(S, colTimeS) {
+function irMarks(S, colTimeS, flip) {
   const E = S.edges, n = S.n;
   let longest = -1, idle = 1;
   if (!E.length) {
@@ -24,6 +24,7 @@ function irMarks(S, colTimeS) {
       if (d > longest) { longest = d; idle = E[k].dir > 0 ? 1 : 0; }
     }
   }
+  if (flip) idle = 1 - idle; // the other polarity (irDecode)
   const active = 1 - idle;
   const marks = [];
   const merge = IR_MERGE_US * 1e-6 / colTimeS;
@@ -44,17 +45,26 @@ function irDecode(proto, codes, colTimeS, cfg, read) {
   const S = sliceChannel(codes, cfg);
   if (!S.ok) return fail(proto, S.reason);
   if (!(colTimeS > 0)) return fail(proto, "no sample time");
-  const { marks, high } = irMarks(S, colTimeS);
-  const o = { spans: [], toks: [], units: [], good: false, format: cfg.format, unitUs: 0 };
-  // TRLC-LINKS: REQ-DSO-018, REQ-DSO-234
-  o.add = (x0, x1, n, text, kind, val, unit) => {
-    o.spans.push(pspan(x0, x1, n, text, kind, val));
-    if (text !== "") o.toks.push(text);
-    if (unit) o.units.push(val);
-  };
   // TRLC-LINKS: REQ-DSO-018, REQ-DSO-234
   const us = (d) => d * colTimeS * 1e6;
-  read(marks, us, S.n, o);
+  // TRLC-LINKS: REQ-DSO-018, REQ-DSO-234
+  const attempt = (flip) => {
+    const { marks, high } = irMarks(S, colTimeS, flip);
+    const o = { spans: [], toks: [], units: [], good: false, format: cfg.format, unitUs: 0 };
+    // TRLC-LINKS: REQ-DSO-018, REQ-DSO-234
+    o.add = (x0, x1, n, text, kind, val, unit) => {
+      o.spans.push(pspan(x0, x1, n, text, kind, val));
+      if (text !== "") o.toks.push(text);
+      if (unit) o.units.push(val);
+    };
+    read(marks, us, S.n, o);
+    return { o, high };
+  };
+  let { o, high } = attempt(false);
+  if (!o.good) { // little idle around the frame: its leader is the longest run
+    const other = attempt(true);
+    if (other.o.good) ({ o, high } = other);
+  }
   if (!o.spans.length) return fail(proto, "no " + IR_NAMES[proto] + " frame");
   const res = { ok: o.good, proto, spans: o.spans, text: o.toks.join(" "), bytes: o.units,
     meta: { threshold: S.threshold, inverted: high, spb: o.unitUs * 1e-6 / colTimeS } };

@@ -83,9 +83,10 @@ func crc7(bits []int) int {
 // the index, a 32-bit argument, CRC-7, end 1), or from the card a response,
 // 136 bits (R2: the CID or CSD register and its CRC-7) after CMD2, CMD9 and
 // CMD10 and else 48. A token's bytes are units, its first named ("CMD17",
-// "ACMD41" after CMD55; the response "R1", "R2", "R3" after ACMD41, "R6"
-// after CMD3 and CMD7, "R7" after CMD8); a CRC-7 or end bit that fails
-// flags its last byte (R3 carries no CRC). Baud is the clock rate. OK needs
+// "ACMD41" after CMD55; the response "R1", "R1b" after a command the card may
+// be busy with, "R2", "R3" after ACMD41 and an eMMC's CMD1, "R4" after SDIO's
+// CMD5, "R5" after CMD52 and CMD53, "R6" after CMD3, "R7" after CMD8); a
+// CRC-7 or end bit that fails flags its last byte (R3 and R4 carry no CRC). Baud is the clock rate. OK needs
 // a token whose CRC checks.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
 func SDCard(a, b []uint8, colTimeS float64, cfg ClockedCfg) Result {
@@ -157,17 +158,10 @@ tokens:
 		case n == 136:
 			name = "R2"
 			ckOK = crc7(bits[8:128]) == bitsInt(bits[128:135])
-		case acmd && lastCmd == 41:
-			name = "R3" // the OCR: no CRC
 		default:
-			name = "R1"
-			switch {
-			case !acmd && (lastCmd == 3 || lastCmd == 7):
-				name = "R6"
-			case !acmd && lastCmd == 8:
-				name = "R7"
-			}
-			ckOK = crc7(bits[:40]) == bitsInt(bits[40:47])
+			noCRC := sdNoCRC(lastCmd, acmd, idx)
+			name = sdResponse(lastCmd, acmd, noCRC)
+			ckOK = noCRC || crc7(bits[:40]) == bitsInt(bits[40:47])
 		}
 		ckOK = ckOK && bits[n-1] == 1
 		for k := range n / 8 {
@@ -247,12 +241,48 @@ func sdCheck(cb []cbit, i, lastCmd int, acmd bool, bits []int) (n int, ok, crc b
 	switch {
 	case !host && n == 136:
 		ok = crc7(bits[8:128]) == bitsInt(bits[128:135])
-	case !host && acmd && lastCmd == 41:
-		crc = false // R3: the OCR carries no CRC
+	case !host && sdNoCRC(lastCmd, acmd, bitsInt(bits[2:8])):
+		crc = false // R3, R4: the OCR carries no CRC
 	default:
 		ok = crc7(bits[:40]) == bitsInt(bits[40:47])
 	}
 	return n, ok && bits[n-1] == 1, crc
+}
+
+// sdNoCRC reports a 48-bit response without a CRC-7: the operating
+// conditions a card answers ACMD41 with (R3), an SDIO card CMD5 (R4) and an
+// eMMC CMD1 (R3). The latter two are told by the index field, all ones there
+// (an eMMC's own CMD5 has a response with a CRC).
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+func sdNoCRC(lastCmd int, acmd bool, idx int) bool {
+	if acmd {
+		return lastCmd == 41
+	}
+	return idx == 0x3f && (lastCmd == 5 || lastCmd == 1)
+}
+
+// sdResponse names a 48-bit response by the command before it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+func sdResponse(lastCmd int, acmd, noCRC bool) string {
+	switch {
+	case noCRC && lastCmd == 5:
+		return "R4"
+	case noCRC:
+		return "R3"
+	case acmd:
+		return "R1"
+	}
+	switch lastCmd {
+	case 3:
+		return "R6"
+	case 7, 12, 28, 29, 38: // the card holds DAT0 low while it is busy
+		return "R1b"
+	case 8:
+		return "R7"
+	case 52, 53:
+		return "R5"
+	}
+	return "R1"
 }
 
 // bitsInt is bits, most significant first, as a number.
@@ -436,6 +466,49 @@ func CJTAGEdges(a, b *EdgeLine, colTimeS float64, cfg ClockedCfg) Result {
 	return decodeCJTAG(edgesIn(a), edgesIn(b), colTimeS, cfg)
 }
 
+// scanBits are a scan's first bits, least significant first, four to an
+// element.
+type scanBits []byte
+
+// scanBitsMost is how many bits of a scan its text tells.
+const scanBitsMost = 256
+
+// put notes bit nb of a scan, 0 opening one.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+func (s *scanBits) put(nb, v int) {
+	if nb == 0 {
+		*s = (*s)[:0]
+	}
+	if nb >= scanBitsMost {
+		return
+	}
+	if nb%4 == 0 {
+		*s = append(*s, 0)
+	}
+	(*s)[nb/4] |= byte(v&1) << (nb % 4)
+}
+
+// text is pre and the scan's nb bits as hex, ".." between them where the scan
+// is longer than what is told of it, its lowest bits.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
+func (s *scanBits) text(pre string, nb int) string {
+	d := (min(nb, scanBitsMost) + 3) / 4
+	for d > 0 && (*s)[d-1] == 0 {
+		d--
+	}
+	if d == 0 {
+		return pre + "0"
+	}
+	out := append(make([]byte, 0, len(pre)+2+d), pre...)
+	if nb > scanBitsMost {
+		out = append(out, ".."...)
+	}
+	for ; d > 0; d-- {
+		out = append(out, "0123456789ABCDEF"[(*s)[d-1]&15])
+	}
+	return string(out)
+}
+
 // decodeCJTAG is CJTAG over samples or edges.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-254
 func decodeCJTAG(a, b lineIn, colTimeS float64, cfg ClockedCfg) Result { //nolint:gocyclo // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
@@ -485,7 +558,8 @@ func decodeCJTAG(a, b lineIn, colTimeS float64, cfg ClockedCfg) Result { //nolin
 	oacp, oaclen, cyc := 0, 12, 0
 	state := 1 // run-test/idle
 	tdi := 0
-	var ti, to, nb int
+	var ti, to, nb int // a scan's low 31 bits (int's on the scope), its length
+	var tdiBits, tdoBits scanBits
 	var x0 float64
 	good := false
 	per := scratchSlice[float64](K.sc, len(rises))
@@ -542,6 +616,8 @@ func decodeCJTAG(a, b lineIn, colTimeS float64, cfg ClockedCfg) Result { //nolin
 				ti |= tdi << nb
 				to |= tdo << nb
 			}
+			tdiBits.put(nb, tdi)
+			tdoBits.put(nb, tdo)
 			nb++
 		}
 		state = jtagNext(state, tms)
@@ -550,9 +626,8 @@ func decodeCJTAG(a, b lineIn, colTimeS float64, cfg ClockedCfg) Result { //nolin
 			if state == 15 {
 				reg = "IR"
 			}
-			txt := hexText(reg, uint64(ti), 0) // fmt's "%s%X"
-			o.add(x0, r, txt, kindData, ti, true)
-			o.add(x0, r, hexText("TDO", uint64(to), 0), kindRW, to, false)
+			o.add(x0, r, tdiBits.text(reg, nb), kindData, ti, true)
+			o.add(x0, r, tdoBits.text("TDO", nb), kindRW, to, false)
 			good = good || nb > 0
 			ti, to, nb = 0, 0, 0
 		}

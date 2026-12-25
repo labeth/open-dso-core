@@ -189,6 +189,76 @@ func CANFDTrailer(stuffed []int, nStuff, nBytes int) []int {
 	return wire
 }
 
+// CANFDSwitched is a CAN FD frame whose BRS bit switches the bit rate, as a
+// real controller times it: BRS runs at the nominal rate up to its sample
+// point and at the data rate after it, and the CRC delimiter the other way
+// round (ISO 11898-1).
+type CANFDSwitched struct {
+	ID            int
+	Ext           bool // a 29-bit identifier
+	Data          []int
+	Nominal, Rate float64 // the bit rates outside the data phase and in it
+	SP, DataSP    float64 // their sample points, shares of a bit
+	Passive       bool    // an error-passive sender: ESI recessive
+	NACK          bool    // nobody acknowledges
+	AckLate       float64 // seconds the acknowledging node's ACK comes late
+	Trail         float64 // nominal bits of idle after the intermission
+}
+
+// CANFDSwitch writes f on w (recessive high).
+// TRLC-LINKS: REQ-DSO-018
+func CANFDSwitch(w *Line, f CANFDSwitched) {
+	bits := []int{0}
+	if f.Ext { // SRR, IDE, 18 bits, RRS
+		bits = append(bits, BitsMSB(f.ID>>18, 11)...)
+		bits = append(bits, 1, 1)
+		bits = append(bits, BitsMSB(f.ID&0x3ffff, 18)...)
+		bits = append(bits, 0)
+	} else { // RRS, IDE
+		bits = append(bits, BitsMSB(f.ID, 11)...)
+		bits = append(bits, 0, 0)
+	}
+	bits = append(bits, 1, 0) // FDF, res
+	head, _, _ := CANStuff(bits)
+	brs := len(head) // no stuff bit falls between res and BRS: res ends every run
+	esi := 0
+	if f.Passive {
+		esi = 1
+	}
+	bits = append(bits, 1, esi)
+	dlc := len(f.Data)
+	for k, n := range []int{12, 16, 20, 24, 32, 48, 64} {
+		if len(f.Data) == n {
+			dlc = 9 + k
+		}
+	}
+	bits = append(bits, BitsMSB(dlc, 4)...)
+	for _, d := range f.Data {
+		bits = append(bits, BitsMSB(d, 8)...)
+	}
+	stuffed, _, _ := CANStuff(bits)
+	wire := append(append([]int{}, stuffed...), CANFDTrailer(stuffed, len(stuffed)-len(bits), len(f.Data))...)
+	delim := len(wire) - 13 // then ACK, its delimiter, the end of frame and intermission
+	nom, dat := 1/f.Nominal, 1/f.Rate
+	for i, b := range wire[:delim] {
+		switch {
+		case i < brs:
+			w.Add(lvl(b), nom)
+		case i == brs:
+			w.Add(lvl(b), f.SP*nom+(1-f.SP)*dat)
+		default:
+			w.Add(lvl(b), dat)
+		}
+	}
+	w.Add(1, f.DataSP*dat+(1-f.DataSP)*nom+f.AckLate)
+	ack := byte(0)
+	if f.NACK {
+		ack = 1
+	}
+	w.Add(ack, nom)
+	w.Add(1, (11+f.Trail)*nom)
+}
+
 // WireBits writes wire bits at baud on w (a CAN RX line: recessive 1
 // high), lead bit times of idle before and trail after.
 // TRLC-LINKS: REQ-DSO-018
@@ -401,11 +471,30 @@ func FlexRayHeader(sync, startup, frameID, payloadLen, crc, cycle int) []int {
 	}
 }
 
-// FlexRayCRC24 is the frame CRC (0x5D6DCB from 0xFEDCBA, channel A) over the
-// header and payload.
+// The frame CRC's start values on FlexRay's two channels.
+const (
+	FlexRaySeedA = 0xFEDCBA
+	FlexRaySeedB = 0xABCDEF
+)
+
+// FlexRayCRC24 is channel A's frame CRC over the header and payload.
 // TRLC-LINKS: REQ-DSO-018
-func FlexRayCRC24(bytes []int) int {
-	crc := 0xFEDCBA
+func FlexRayCRC24(bytes []int) int { return FlexRayCRC24From(FlexRaySeedA, bytes) }
+
+// FlexRayOnB is a channel A frame as channel B sends it: the same bytes, the
+// frame CRC from channel B's start value.
+// TRLC-LINKS: REQ-DSO-018
+func FlexRayOnB(frame []int) []int {
+	body := slices.Clone(frame[:len(frame)-3])
+	c := FlexRayCRC24From(FlexRaySeedB, body)
+	return append(body, (c>>16)&0xFF, (c>>8)&0xFF, c&0xFF)
+}
+
+// FlexRayCRC24From is the frame CRC (0x5D6DCB from seed) over the header and
+// payload.
+// TRLC-LINKS: REQ-DSO-018
+func FlexRayCRC24From(seed int, bytes []int) int {
+	crc := seed
 	for _, b := range bytes {
 		for d := 7; d >= 0; d-- {
 			bit := ((crc >> 23) & 1) ^ ((b >> d) & 1)
@@ -539,6 +628,50 @@ func MIL1553Words(w *Line, bit float64, words []int, cmd []bool) {
 		put(1 - ones&1)
 	}
 	w.Add(0, 6*bit)
+}
+
+// MIL1553's levels on a bipolar Line (Levels 3).
+const (
+	MIL1553Lo   = 0 // the negative half of the differential line
+	MIL1553Null = 1 // 0 V: no transmitter drives the bus
+	MIL1553Hi   = 2 // the positive half
+)
+
+// MIL1553Word is one word on a bipolar 1553 line.
+type MIL1553Word struct {
+	Value int
+	Data  bool    // a data sync (low first), else a command or status sync
+	Null  float64 // bits of 0 V before the word: 0 inside a message
+}
+
+// MIL1553Bipolar writes 1553 words as a probe across the stub sees them:
+// each word swings both ways about 0 V, and the bus rests at 0 V, half way
+// up the swing, whenever nobody transmits: lead bits before the first word,
+// each word's Null, and tail bits after the last. The line has three levels.
+// TRLC-LINKS: REQ-DSO-018
+func MIL1553Bipolar(w *Line, bit float64, words []MIL1553Word, lead, tail float64) {
+	w.Levels = 3
+	put := func(first bool, half float64) {
+		a, b := byte(MIL1553Lo), byte(MIL1553Hi)
+		if first {
+			a, b = b, a
+		}
+		w.Add(a, half)
+		w.Add(b, half)
+	}
+	w.Add(MIL1553Null, lead*bit)
+	for _, wd := range words {
+		w.Add(MIL1553Null, wd.Null*bit)
+		put(!wd.Data, 1.5*bit)
+		ones := 0
+		for b := 15; b >= 0; b-- {
+			v := wd.Value >> b & 1
+			ones += v
+			put(v == 1, bit/2)
+		}
+		put(ones&1 == 0, bit/2)
+	}
+	w.Add(MIL1553Null, tail*bit)
 }
 
 // ManchesterBits writes bits at bit seconds each, IEEE 802.3's convention

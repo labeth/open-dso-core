@@ -247,5 +247,17 @@ const SPB = 40, COLT = 1 / (SPB * 115200);
   ok(true, `decoder fuzz survived hostile input (${Math.round(cpuMs() - t0)} ms of CPU in ${Date.now() - w0} ms)`);
 }
 
+// A million samples of noise: a third of a million edges, walked for every
+// bit width tried. It held the page for a second.
+{
+  let s = 1;
+  const a = Uint8Array.from({ length: 1e6 }, () => Math.floor((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff * 256));
+  const t0 = process.cpuUsage().user;
+  const r = decodeUART(a, 1e-6, {});
+  const ms = (process.cpuUsage().user - t0) / 1000;
+  near(r.meta.samplesPerBit, 5.88693228458828, 1e-9, "UART on noise: the same bit width as ever");
+  ok(ms < 3000, `UART on a million samples of noise in ${Math.round(ms)} ms of CPU`);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASS");
 process.exit(failed ? 1 : 0);

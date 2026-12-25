@@ -47,15 +47,23 @@ func flexHeaderCRC11(sync, startup, frameID, payloadLen int) int { //nolint:dupl
 	return crc & 0x7FF
 }
 
-// flexFrameCRC24 computes the FlexRay frame CRC-24 (poly 0x5D6DCB, init
-// 0xFEDCBA — channel A) over the header + payload bytes, MSB-first. The
+// flexSeedA and flexSeedB are the frame CRC's start values on FlexRay's two
+// channels: the same frame sent on both carries two different CRCs, so that a
+// receiver wired to the wrong channel takes none.
+const (
+	flexSeedA = 0xFEDCBA
+	flexSeedB = 0xABCDEF
+)
+
+// flexFrameCRC24 computes the FlexRay frame CRC-24 (poly 0x5D6DCB, from seed,
+// the channel's) over the header + payload bytes, MSB-first. The
 // 3-byte trailer every complete frame carries must equal this. Found by the
 // sigrok oracle cross-check: this decoder validated only the header CRC-11,
 // so a corrupted payload/trailer read back as a clean frame while sigrok's
 // flexray decoder flagged it (oracle_flexray_test.go pins both now).
 // TRLC-LINKS: REQ-DSO-018
-func flexFrameCRC24(frameBytes []int) int {
-	crc := 0xFEDCBA
+func flexFrameCRC24(seed int, frameBytes []int) int {
+	crc := seed
 	for _, by := range frameBytes {
 		for b := 7; b >= 0; b-- {
 			msb := (crc >> 23) & 1
@@ -237,6 +245,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 		// MSB-first. Emit a note span (kind "addr") right after the TSS.
 		crcOK := false
 		fcrcOK := true
+		channel := ""             // the channel the frame CRC checks for
 		if len(frameBytes) >= 5 { //nolint:nestif // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
 			var hdr uint64
 			for hb := range 5 {
@@ -254,7 +263,14 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 			// byte count — a truncated tail already reads as untrustworthy.
 			if want := 5 + 2*payloadLen + 3; len(frameBytes) == want {
 				got := frameBytes[want-3]<<16 | frameBytes[want-2]<<8 | frameBytes[want-1]
-				fcrcOK = flexFrameCRC24(frameBytes[:want-3]) == got
+				switch got { // the seed that checks tells the channel
+				case flexFrameCRC24(flexSeedA, frameBytes[:want-3]):
+					channel = " CH A"
+				case flexFrameCRC24(flexSeedB, frameBytes[:want-3]):
+					channel = " CH B"
+				default:
+					fcrcOK = false
+				}
 			}
 			note := fmt.Sprintf("ID=%d LEN=%d CYC=%d", frameID, payloadLen, cycle)
 			if sync == 1 {
@@ -263,6 +279,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 			if startup == 1 {
 				note += " STARTUP"
 			}
+			note += channel
 			// A bad CRC marks the frame corrupt: flag the header span and note
 			// so a consumer never treats the (still-extracted) bytes as trustworthy.
 			kind := kindAddr

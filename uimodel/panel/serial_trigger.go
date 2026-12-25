@@ -3,9 +3,11 @@
 package panel
 
 import (
+	"cmp"
 	"errors"
 	"strings"
 
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
@@ -160,11 +162,10 @@ func (c *Controller) serialBus(p engine.SerialParams) engine.SerialParams {
 	p.Fine, p.SPIDelayNs = c.decFine, 0
 	p.Inverted, p.Overdrive = false, false
 	switch c.decProto {
-	case framecalc.ProtoModbus: // the framing the frames' CRCs showed, RTU's even parity before
-		p.Parity = c.decParity
-		if p.Parity == "" {
-			p.Parity = parityEven
-		}
+	case framecalc.ProtoModbus: // the framing set, else the one the frames' CRCs showed, RTU's even parity before
+		p.Parity = cmp.Or(c.decParity, c.foundLocked().parity, parityEven)
+	case framecalc.ProtoCAN: // the data rate set, else the one the frames' CRCs showed (0: the engine's decoder looks for it)
+		p.DataBaud = cmp.Or(c.decDataBaud, c.foundLocked().dataBaud)
 	case framecalc.ProtoIRNEC, framecalc.ProtoIRSIRC, framecalc.ProtoIRRC5, framecalc.ProtoIRRC6, framecalc.ProtoDALI,
 		framecalc.ProtoIRMP, framecalc.ProtoDSI:
 		p.Inverted = c.decInv // marks at the high level, as detected
@@ -192,6 +193,52 @@ func (c *Controller) serialBus(p engine.SerialParams) engine.SerialParams {
 		p.SPIDelayNs = spiDelayOf(c.decDelayAuto, c.decDelayNs, c.spiEyeLocked())
 	}
 	return p
+}
+
+// busFound is what the decoder found of the bus on screen beyond its
+// settings, and the settings it read it with: a trigger that waits for the bus
+// with one of them on Auto is told what was found.
+type busFound struct {
+	proto, baud, chA int
+	inv              bool
+	parity           string // Modbus RTU's framing
+	dataBaud         int    // CAN FD's data rate
+}
+
+// busFoundIn is what res, read with these settings, says of the bus.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func busFoundIn(proto, baud, chA int, inv bool, res *decode.Result) busFound {
+	return busFound{proto: proto, baud: baud, chA: chA, inv: inv, parity: res.Parity, dataBaud: res.DataBaud}
+}
+
+// foundLocked is what was found of the bus the settings name, zero when it was
+// found with others (c.mu).
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func (c *Controller) foundLocked() busFound {
+	if f := c.busFound; f.proto == c.decProto && f.baud == c.decBaud && f.chA == c.decChA && f.inv == c.decInv {
+		return f
+	}
+	return busFound{}
+}
+
+// noteBusFound keeps what a decode of the settings s found of the bus; a
+// framing or a data rate other than the one kept, with its row on Auto,
+// re-sends the bus to an armed trigger. A record that shows none (no frame, or
+// CAN frames at one rate) changes nothing.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func (c *Controller) noteBusFound(s *sv, res *decode.Result) {
+	modbus, can := s.decProto == framecalc.ProtoModbus && s.decParity == "", s.decProto == framecalc.ProtoCAN && s.decDataBaud == 0
+	if !res.OK || !(modbus && res.Parity != "" || can && res.DataBaud > 0) {
+		return
+	}
+	now := busFoundIn(s.decProto, s.decBaud, s.decChA, s.decInv, res)
+	c.mu.Lock()
+	moved := now != c.busFound
+	c.busFound = now
+	c.mu.Unlock()
+	if moved {
+		c.job(c.syncSerialBus)
+	}
 }
 
 // serialProto reports a decoder the serial trigger matches: every one, from

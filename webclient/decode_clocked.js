@@ -225,7 +225,10 @@ function decodeSWD(clk, dio, colTimeS, cfg) {
       toks.push("LINERESET");
     }
   };
-  let next = -1;
+  // where the transfer just read lets the next request start: next, and, after
+  // the target drove the line last (a read, a WAIT, a FAULT), the cycle past the
+  // turnaround, turned, whose level is nobody's (Go decodeSWD)
+  let next = -1, turned = -1;
   let firstC = cy.n;
   let lastC = 0;
   for (const rs of resets) { firstC = Math.min(firstC, rs[0]); lastC = Math.max(lastC, rs[1]); }
@@ -233,7 +236,7 @@ function decodeSWD(clk, dio, colTimeS, cfg) {
     flushResets(c);
     // TRLC-LINKS: REQ-DSO-018, REQ-DSO-236
     const r = (k) => cy.dr[c + k];
-    if (r(0) !== 1 || r(6) !== 0 || r(7) !== 1 || (c > 0 && cy.dr[c - 1] !== 0 && c !== next)) continue;
+    if (r(0) !== 1 || r(6) !== 0 || r(7) !== 1 || (c > 0 && cy.dr[c - 1] !== 0 && c !== next && c !== turned)) continue;
     const apdp = r(1), rnw = r(2), a2 = r(3), a3 = r(4), par = r(5);
     const req = 1 | (apdp << 1) | (rnw << 2) | (a2 << 3) | (a3 << 4) | (par << 5) | (1 << 7);
     const parOK = (apdp + rnw + a2 + a3) % 2 === par;
@@ -248,7 +251,7 @@ function decodeSWD(clk, dio, colTimeS, cfg) {
     spans.push(pspan(cy.xf[c + 9], cy.xr[c + 11] + per / 2, n, ackTxt, "data", ack));
     toks.push(ackTxt); units.push(ack);
     firstC = Math.min(firstC, c);
-    if (ack !== 1) { explained += unexplained(c, c + 12); c += 11; next = c + 1; lastC = Math.max(lastC, next); continue; }
+    if (ack !== 1) { explained += unexplained(c, c + 12); c += 11; next = c + 1; turned = c + 2; lastC = Math.max(lastC, next); continue; }
     const first = rnw === 0 ? c + 13 : c + 12;
     if (first + 33 > cy.n) break;
     let v = 0, cnt = 0;
@@ -265,6 +268,7 @@ function decodeSWD(clk, dio, colTimeS, cfg) {
     explained += unexplained(c, first + 33);
     c = first + 32;
     next = c + 1;
+    turned = rnw === 1 ? c + 2 : -1;
     lastC = Math.max(lastC, next);
   }
   flushResets(cy.n);

@@ -44,7 +44,7 @@ function bus() {
     add() {} },
   // TRLC-LINKS: REQ-DSO-214
   addEventListener(ev, f) { this["on" + ev] = f; } });
-  const c = { console, performance, PacketList: pk.PacketList, decodePackets: pk.decodePackets, pkKey: pk.pkKey, pkHex: pk.pkHex, pkString: pk.pkString, pkMatch: pk.pkMatch, pkAddrText: pk.pkAddrText, DEC_CLOCKED: [], DEC_PHYS_TWO: {},
+  const c = { console, performance, PacketList: pk.PacketList, decodePackets: pk.decodePackets, pkBad: pk.pkBad, pkKey: pk.pkKey, pkHex: pk.pkHex, pkString: pk.pkString, pkMatch: pk.pkMatch, pkAddrText: pk.pkAddrText, DEC_CLOCKED: [], DEC_PHYS_TWO: {},
     dcfg: { proto: "uart", line: 1, baud: 115200, layer: "", reviewIdx: -1, result: null }, st: { running: true, band: "fast" }, frame: null, frozen: false, press: false,
     document: { activeElement: null },
     // TRLC-LINKS: REQ-DSO-214
@@ -67,7 +67,7 @@ function bus() {
       const spans = [];
       for (const at of places) {
         spans.push({ kind: "start", i0: at, i1: at + 10 });
-        for (let k = 0; k < 2; k++) spans.push({ kind: "data", i0: at + 100 * k + 10, i1: at + 100 * k + 90, val: 0x48 + k }, { kind: "stop", i0: at + 100 * k + 90, i1: at + 100 * k + 100 });
+        for (let k = 0; k < 2; k++) spans.push({ kind: "data", i0: at + 100 * k, i1: at + 100 * k + 90, val: 0x48 + k }, { kind: "stop", i0: at + 100 * k + 90, i1: at + 100 * k + 100 });
       }
       c.frame = { c1: { length: n }, dt_s: dt, edge_frac: edge / (n - 1), tdiv_s: 2e-6, ...more };
       c.dcfg.result = { ok: true, proto: "uart", spans, bytes: [], text: "", meta: {} };

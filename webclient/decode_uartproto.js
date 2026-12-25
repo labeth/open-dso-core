@@ -107,6 +107,10 @@ function snapSPB(spb, colTimeS, rates, tol) {
   return spb;
 }
 
+// LIN_RESPONSE_BITS is the longest a LIN response may take from the end of the
+// identifier (Go linResponseBits).
+const LIN_RESPONSE_BITS = 1.4 * 90;
+
 // decodeLIN mirrors decode_uartproto.go DecodeLIN.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-232
 function decodeLIN(codes, colTimeS, cfg) {
@@ -147,7 +151,7 @@ function decodeLIN(codes, colTimeS, cfg) {
     unit(p, p.val, "ID" + hex2(p.val & 0x3f), pidKind);
     const resp = [];
     let last = p.x1;
-    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && chars[k + 1].x0 - last <= 20 * spb) {
+    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && (chars[k + 1].x0 - last <= 20 * spb || chars[k + 1].kind === "data" && chars[k + 1].x0 - p.x1 <= LIN_RESPONSE_BITS * spb)) {
       k++; resp.push(chars[k]); last = chars[k].x1;
     }
     if (!resp.length) { good = good || pidKind === "data"; continue; }
@@ -171,6 +175,7 @@ function decodeLIN(codes, colTimeS, cfg) {
 }
 
 const DMX_BREAK_BITS = 22;
+const DMX_MARK_S = 1; // the longest mark after the break and between slots (Go dmxMarkS)
 
 // decodeDMX512 mirrors decode_uartproto.go DecodeDMX512.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-232
@@ -196,7 +201,7 @@ function decodeDMX512(codes, colTimeS, cfg) {
       toks.push("MAB");
     }
     let slot = 0, clean = true, last = b.x1;
-    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && chars[k + 1].x0 - last <= 44 * spb && slot <= 512) {
+    while (k + 1 < chars.length && chars[k + 1].kind !== "break" && (chars[k + 1].x0 - last) * colTimeS <= DMX_MARK_S && slot <= 512) {
       k++;
       const c = chars[k];
       let txt = slot === 0 ? "SC" + hex2(c.val) : fmtByte(c.val, cfg.format);
@@ -360,7 +365,7 @@ function decodeModbus(codes, colTimeS, cfg) {
   if (!(spb >= 3)) return fail("modbus", spb.toFixed(1) + " samples/bit; need >= 3");
   let tries = [["even", 1], ["none", 2], ["odd", 1], ["none", 1]];
   if (cfg.parity === "even" || cfg.parity === "odd") tries = [[cfg.parity, 1]];
-  else if (cfg.parity === "none") tries = [["none", 2]];
+  else if (cfg.parity === "none") tries = [["none", 2], ["none", 1]]; // the standard's two stop bits, or 8N1
   let frames = [], parity = "", bestGood = -1, bestBad = 0;
   for (const [par, stops] of tries) {
     const f = modbusFrames(uartChars(S, spb, par, stops, 0), spb);
