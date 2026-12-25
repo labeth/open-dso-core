@@ -272,3 +272,35 @@ var hexBytes = func() string {
 func hex2(b byte) string {
 	return hexBytes[2*int(b) : 2*int(b)+2]
 }
+
+// probeOpts are the probe factors the Probe row offers.
+var probeOpts = []opt{{1, "1x"}, {10, "10x"}, {100, "100x"}}
+
+// otherProbe is the Probe row's value for a factor it does not offer.
+const otherProbe = 0
+
+// probeChoice is the Probe row's value for factor p.
+// TRLC-LINKS: REQ-DSO-212
+func probeChoice(p float64) int {
+	for _, o := range probeOpts {
+		if p == float64(o.v) {
+			return o.v
+		}
+	}
+	return otherProbe
+}
+
+// probeText is probe factor p in up to three significant figures: "0.5",
+// "2.5", "1000".
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-403
+func probeText(p float64) string {
+	if p == math.Trunc(p) && p < 1e6 {
+		return itoa(int(p))
+	}
+	var buf [32]byte
+	b := strconv.AppendFloat(buf[:0], p, 'g', 3, 64)
+	if v, err := strconv.ParseFloat(string(b), 64); err == nil {
+		b = strconv.AppendFloat(buf[:0], v, 'f', -1, 64)
+	}
+	return intern(b)
+}

@@ -696,7 +696,7 @@ func (h *hdFill) dockChannel(ch int) {
 	s, d := h.s, h.channel(ch)
 	k := &h.v.Channels[ch]
 	k.Scale, k.Position, k.Ground = h.settingOf(hdVdivIDs[ch]), h.settingOf(hdOffsetIDs[ch]), h.ground(ch)
-	k.Coupling, k.Probe = h.coupling(ch), join(itoa(int(s.probe[ch]+.5)), hdTimes)
+	k.Coupling, k.Probe = h.coupling(ch), join(probeText(s.probe[ch]), hdTimes)
 	k.Invert, k.Probed = s.hasInv && s.inv[ch], h.probed(ch)
 	if s.hasBWL && s.bwl[ch] {
 		k.Limit = "20M"

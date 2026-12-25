@@ -52,3 +52,32 @@ func TestPickProbeKeepsTheComparator(t *testing.T) {
 		t.Errorf("at 0.1x: level %g V, %g V/div, offset %g V, want 0.1, 0.1 and 0.05", st.Trigger.LevelV(), c.VoltsDiv, c.OffsetV)
 	}
 }
+
+// The Probe row names the factor in use, one it does not offer too, and has
+// it among its choices.
+// TRLC-LINKS: REQ-DSO-212
+func TestProbeRowNamesTheFactor(t *testing.T) {
+	for p, want := range map[float64]string{1: "1", .1: "0.1", .5: "0.5", 2.5: "2.5", 10: "10", 1000: "1000", 12.345: "12.3", 5000.5: "5000", .0025: "0.0025"} {
+		if got := probeText(p); got != want {
+			t.Errorf("probeText(%g) = %q, want %q", p, got, want)
+		}
+	}
+	c, m, _ := halRig(t, 2)
+	row := rowByID["ch1.probe"]
+	for _, p := range []float64{10, 2.5} {
+		_ = m.Change(func(s *instrument.State) error { s.PickProbe(0, p); return nil })
+		s := c.snap()
+		label := ""
+		for _, o := range row.opts(s) {
+			if o.v == row.get(s) {
+				label = o.t
+			}
+		}
+		if label != probeText(p)+"x" {
+			t.Errorf("at %gx the row reads %q", p, label)
+		}
+	}
+	if len(probeOpts) != 3 {
+		t.Errorf("the row's own choices grew to %v", probeOpts)
+	}
+}
