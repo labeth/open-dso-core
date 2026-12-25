@@ -113,7 +113,7 @@ type Scales interface {
 	Inverted() [2]bool
 	// Position is the trigger's place on the screen (0..1), whether the
 	// scope runs and whether a single shot is armed (running free, the
-	// measurements may lag a frame for 100 ms).
+	// measurements may lag a frame for 200 ms).
 	Position() (posFrac float64, running, single bool)
 }
 

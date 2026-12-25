@@ -23,14 +23,29 @@ import (
 	"github.com/labeth/open-dso-core/webserver"
 )
 
-// What a record's read, a picture and a page's frame take of the one core of
-// an SDS1000CML+, about: 43 pictures a second with no page open.
+// load is what a record's read, a picture and a page's frame take of a scope's
+// one core.
+type load struct {
+	name                string
+	record, draw, reply time.Duration
+}
+
+// The loads of an SDS1000CML+ at 50 us/div, fitted to its measured rates: with
+// no page open 43.5 pictures a second in Scope and 40.2 in Bus; with a page
+// that got 17 and 15.5 frames a second, 36.7 and 31.8. A page's frame is dear:
+// a third of its cost is its encoding and sending in this program, the rest
+// the requests' handling, the page's other reads and the kernel's network. In
+// Bus 2 ms more a frame went into records read and decoded for no picture,
+// which the display's hold on the engine now prevents.
+var loads = []load{
+	{"scope", 9 * time.Millisecond, 14 * time.Millisecond, 9 * time.Millisecond},
+	{"bus", 11 * time.Millisecond, 14 * time.Millisecond, 11 * time.Millisecond},
+}
+
 const (
-	recordCost = 9 * time.Millisecond
-	drawCost   = 13 * time.Millisecond
-	replyCost  = 3 * time.Millisecond
-	rawCost    = 4 * time.Millisecond // a tool's raw frame: more words
-	coreSlice  = time.Millisecond
+	rawCost   = 8 * time.Millisecond // a tool's raw frame
+	rawSeen   = rawCost / 2          // what of it the replying thread's clock counts
+	coreSlice = time.Millisecond
 )
 
 // oneCore is a core in virtual time: work takes it a slice at a time, in turn
@@ -74,6 +89,7 @@ func (c *oneCore) busy() float64 {
 type slowScreen struct {
 	back, layer *render.Image565
 	core        *oneCore
+	cost        time.Duration // a picture's
 	pictures    atomic.Int64
 }
 
@@ -85,7 +101,7 @@ func (s *slowScreen) Layer() render.Layer { return s.layer }
 
 // TRLC-LINKS: REQ-DSO-168
 func (s *slowScreen) Present() {
-	s.core.work(drawCost)
+	s.core.work(s.cost)
 	s.pictures.Add(1)
 }
 
@@ -101,6 +117,8 @@ func (s *slowScreen) SetLight(bool) error { return nil }
 type ownerPaced struct {
 	*simboard.Board
 	core *oneCore
+	cost time.Duration // a record read's
+	read *atomic.Int64 // the records read
 }
 
 // SetDisplayPace hides the simulated board's own (it takes no time, so the
@@ -110,34 +128,44 @@ func (ownerPaced) SetDisplayPace() {}
 
 // Readout is the simulated board's at the slow core's cost.
 // TRLC-LINKS: REQ-DSO-168
-func (b ownerPaced) Readout() hal.Readout { return slowReadout{b.Board.Readout(), b.core} }
+func (b ownerPaced) Readout() hal.Readout {
+	return slowReadout{b.Board.Readout(), b.core, b.cost, b.read}
+}
 
 type slowReadout struct {
 	hal.Readout
 	core *oneCore
+	cost time.Duration
+	read *atomic.Int64
 }
 
 // Read reads the record in the time a slow core takes.
 // TRLC-LINKS: REQ-DSO-168
 func (r slowReadout) Read(ctx context.Context, req hal.ReadRequest, dst []*sample.Frame, yield func()) error {
-	r.core.work(recordCost)
+	r.core.work(r.cost)
+	r.read.Add(1)
 	return r.Readout.Read(ctx, req, dst, yield)
 }
 
-// PageShare runs a scope's application, options o over a simulated board of
-// cfg, in virtual time on one core with the costs of the scope's own, and
-// counts the pictures its display puts up at 50 us/div with no page open and
-// with one: the page takes a tenth of them at most, and sees 15 frames a second
-// or more; nor does it take more while a tool on it collects raw frames, 15 a
-// second or more too.
+// PageShare runs a scope's application, the options of o over a simulated board
+// of cfg, in virtual time on one core under each of loads, and counts the
+// pictures its display puts up at 50 us/div with no page open and with one: the
+// page takes a tenth of them at most, and sees 7 frames a second or more. A
+// tool the user starts on it, which collects raw frames, takes a fifth with it,
+// and gets 5 a second or more.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-163
-func PageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options) {
+func PageShare(t *testing.T, cfg simboard.Config, o func(*testing.T) scopeapp.Options) {
 	t.Helper()
-	synctest.Test(t, func(t *testing.T) { pageShare(t, cfg, o) })
+	for _, l := range loads {
+		t.Run(l.name, func(t *testing.T) {
+			opts := o(t)
+			synctest.Test(t, func(t *testing.T) { pageShare(t, cfg, opts, l) })
+		})
+	}
 }
 
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-163
-func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options) {
+func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options, l load) {
 	t.Helper()
 	core := newOneCore()
 	cfg.FrameInterval = time.Millisecond
@@ -148,7 +176,7 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options) {
 	if !sim.Profile().Budget.QuietAcquire {
 		t.Fatal("the profile's display has a core of its own")
 	}
-	scr := &slowScreen{core: core, back: render.NewImage565(&render.Metrics800x480), layer: render.NewImage565(&render.Metrics800x480)}
+	scr := &slowScreen{core: core, cost: l.draw, back: render.NewImage565(&render.Metrics800x480), layer: render.NewImage565(&render.Metrics800x480)}
 	var web http.Handler
 	started := make(chan *scopeapp.Env, 1)
 	o.Logf, o.Mark, o.MemoryLimit = t.Logf, nil, 0
@@ -156,12 +184,13 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options) {
 	o.Serve = func(h http.Handler) { web = h }
 	o.Display.Open = func() (scopeapp.Screen, error) { return scr, nil } // the scope's own engine stays: its pace and quiet lock
 	o.Display.Busy = core.busy
+	var records atomic.Int64
 	var rawUsed atomic.Int64 // ns of core the raw replies took
 	o.WebOptions = append(slices.Clip(o.WebOptions), webserver.WithReplyClock(func() time.Duration { return time.Duration(rawUsed.Load()) }))
 	o.Started = func(env *scopeapp.Env) { started <- env }
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- scopeapp.Run(ctx, ownerPaced{sim, core}, o) }()
+	go func() { done <- scopeapp.Run(ctx, ownerPaced{sim, core, l.record, &records}, o) }()
 	var env *scopeapp.Env
 	select {
 	case env = <-started:
@@ -188,40 +217,40 @@ func pageShare(t *testing.T, cfg simboard.Config, o scopeapp.Options) {
 	// the shares settle, then a measurement
 	const settle, span = 5 * time.Second, 5 * time.Second
 	var frames, raws atomic.Int64
-	measure := func() (lcd, page, raw float64) {
+	measure := func() (lcd, read, page, raw float64) {
 		time.Sleep(settle)
-		p0, f0, r0 := scr.pictures.Load(), frames.Load(), raws.Load()
+		p0, c0, f0, r0 := scr.pictures.Load(), records.Load(), frames.Load(), raws.Load()
 		time.Sleep(span)
-		return float64(scr.pictures.Load()-p0) / span.Seconds(), float64(frames.Load()-f0) / span.Seconds(), float64(raws.Load()-r0) / span.Seconds()
+		return float64(scr.pictures.Load()-p0) / span.Seconds(), float64(records.Load()-c0) / span.Seconds(), float64(frames.Load()-f0) / span.Seconds(), float64(raws.Load()-r0) / span.Seconds()
 	}
-	alone, _, _ := measure()
+	alone, _, _, _ := measure()
 	pageCtx, closePage := context.WithCancel(t.Context())
 	closed := make(chan error, 2)
 	go func() {
-		closed <- watch(pageCtx, web, "full=1", &frames, 0, func() { core.work(replyCost) })
+		closed <- watch(pageCtx, web, "full=1", &frames, 0, func() { core.work(l.reply) })
 	}()
-	beside, page, _ := measure()
+	beside, read, page, _ := measure()
 	go func() { // as super-resolution asks (srLoop)
 		closed <- watch(pageCtx, web, "raw=1&lease=raw", &raws, 10*time.Millisecond, func() {
 			core.work(rawCost)
-			rawUsed.Add(int64(rawCost))
+			rawUsed.Add(int64(rawSeen))
 		})
 	}()
-	tooled, picture, raw := measure()
+	tooled, _, picture, raw := measure()
 	closePage()
 	if err := errors.Join(<-closed, <-closed); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("display %.1f pictures/s without a page; %.1f with one, the page %.1f frames/s; %.1f while it collects %.1f raw frames/s, the page %.1f",
-		alone, beside, page, tooled, raw, picture)
+	t.Logf("display %.1f pictures/s without a page; %.1f with one of %.1f records, the page %.1f frames/s; %.1f while it collects %.1f raw frames/s, the page %.1f",
+		alone, beside, read, page, tooled, raw, picture)
 	if alone < 35 {
 		t.Errorf("the display alone makes %.1f pictures/s: this is no longer the scope's load", alone)
 	}
-	if least := min(beside, tooled); least < 0.9*alone {
-		t.Errorf("a page takes the display from %.1f to %.1f pictures/s", alone, least)
+	if beside < 0.9*alone || tooled < 0.8*alone {
+		t.Errorf("a page takes the display from %.1f to %.1f pictures/s, and to %.1f while it collects", alone, beside, tooled)
 	}
-	if page < 15 || raw < 15 || picture < 4 {
-		t.Errorf("the page sees %.1f frames/s, want 15 or more; %.1f while it collects %.1f raw, want 4 and 15", page, picture, raw)
+	if page < 7 || raw < 5 || picture < 4 {
+		t.Errorf("the page sees %.1f frames/s, want 7 or more; %.1f while it collects %.1f raw, want 4 and 5", page, picture, raw)
 	}
 }
 

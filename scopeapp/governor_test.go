@@ -12,7 +12,7 @@ import (
 
 // The panel comes first, a page open or not: while it falls behind the
 // engine's frames on a busy core the engine is paced (to 20 frames a second at
-// most), and the pace comes off once the display keeps up.
+// most) and stays so while the core is busy; the pace comes off with the load.
 // TRLC-LINKS: REQ-DSO-168
 func TestDisplayGovPace(t *testing.T) {
 	run := func(fps float64) instrument.Stats { return instrument.Stats{Running: true, FPS: fps} }
@@ -24,7 +24,7 @@ func TestDisplayGovPace(t *testing.T) {
 		want           time.Duration
 	}{
 		{"behind a busy engine", 40, 20, 0.99, true, longestPace},
-		{"keeping up", 45, 45, 0.99, true, 0},
+		{"keeping up by the pace", 45, 45, 0.99, true, longestPace},
 		{"behind a busy engine", 55, 15, 0.99, true, longestPace},
 		{"the core waiting", 31, 20, 0.70, true, 0},
 		{"behind a busy engine", 55, 15, 0.99, true, longestPace},
@@ -47,8 +47,8 @@ func TestDisplayGovPace(t *testing.T) {
 	}
 }
 
-// On a busy core a page gets a frame for every second picture, between 10 and
-// 25 a second; a core with time to spare, or no pictures to draw, gives it 25.
+// On a busy core a page gets a frame for every fifth picture, 8 a second at
+// least; a core with time to spare, or no pictures to draw, gives it 25.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-163
 func TestDisplayGovPage(t *testing.T) {
 	st := instrument.Stats{Running: true, FPS: 45}
@@ -57,9 +57,8 @@ func TestDisplayGovPage(t *testing.T) {
 		drawing   bool
 		want      time.Duration
 	}{
-		{40, 0.99, true, 50 * time.Millisecond},
-		{25, 0.99, true, 80 * time.Millisecond},
-		{52, 0.99, true, webserver.FramePace},
+		{50, 0.99, true, 100 * time.Millisecond},
+		{40, 0.99, true, slowestPage},
 		{8, 0.99, true, slowestPage},
 		{0, 0.99, true, slowestPage},
 		{8, 0.50, true, webserver.FramePace},

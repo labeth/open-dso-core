@@ -4,6 +4,8 @@ package webserver
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -64,6 +66,35 @@ func TestFramePace(t *testing.T) {
 		cancel()
 		if left := s.pace.wait(gone, pictureFeed, time.Second); left != 0 || time.Since(t0) != 30*time.Millisecond {
 			t.Errorf("a request that has gone waited %v", time.Since(t0))
+		}
+	})
+}
+
+// A setting a page sends is seen soon: the picture it waits for comes at half
+// the pace, a request already parked included, for as long as the change shows.
+// TRLC-LINKS: REQ-DSO-163
+func TestAChangeIsShownSoon(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var s Server
+		s.SetFramePace(120*time.Millisecond, true)
+		send := func(method string) {
+			s.pace.noteChanges(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), method, "/api/set", nil))
+		}
+		for _, c := range []struct {
+			method string
+			want   time.Duration
+		}{{http.MethodPost, 60 * time.Millisecond}, {http.MethodGet, 120 * time.Millisecond}} {
+			time.Sleep(time.Second)
+			s.pace.wait(t.Context(), pictureFeed, time.Second)
+			t0 := time.Now()
+			go func() {
+				time.Sleep(20 * time.Millisecond)
+				send(c.method)
+			}()
+			s.pace.wait(t.Context(), pictureFeed, time.Second)
+			if d := time.Since(t0); d != c.want {
+				t.Errorf("a %s 20 ms after a picture: the next after %v, want %v", c.method, d, c.want)
+			}
 		}
 	})
 }

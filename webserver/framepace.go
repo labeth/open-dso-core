@@ -4,6 +4,7 @@ package webserver
 
 import (
 	"context"
+	"net/http"
 	"runtime"
 	"sync"
 	"time"
@@ -22,6 +23,10 @@ const (
 	rawSlowest  = 250 * time.Millisecond // however dear a reply was
 	toolPicture = 200 * time.Millisecond
 	toolGone    = time.Second // a tool that asked for nothing so long is done
+
+	// changeShown is how long after a setting sent by a page its picture
+	// comes twice as often: the change is seen soon, whatever the pace.
+	changeShown = 500 * time.Millisecond
 )
 
 // The two feeds of /api/frame.bin.
@@ -36,9 +41,11 @@ type framePace struct {
 	mu    sync.Mutex
 	every time.Duration // the picture's; 0: FramePace
 	busy  bool          // the display needs the core: the raw feed keeps to its share
-	cost  time.Duration // of the last raw reply, processor time
+	cost  time.Duration // of the raw replies, processor time, smoothed
 	tool  time.Time     // when a tool last asked
-	due   [2]time.Time  // when each feed's next turn is
+	set   time.Time     // when a page last sent a setting
+	last  [2]time.Time  // when each feed's last turn was
+	wake  chan struct{} // closed when a setting is sent; nil: nobody waits
 }
 
 // SetFramePace has the page's picture come every d at most, FramePace at the
@@ -59,22 +66,51 @@ func (p *framePace) interval(feed int, now time.Time) time.Duration {
 		return 0
 	case feed == rawFeed:
 		return min(time.Duration(float64(p.cost)/rawShare), rawSlowest)
+	case now.Sub(p.set) < changeShown:
+		return max(p.every/2, FramePace)
 	case p.busy && now.Sub(p.tool) < toolGone:
 		return max(p.every, toolPicture)
 	}
 	return max(p.every, FramePace)
 }
 
-// turn takes the feed's turn when it is due (0), or says how long until then.
+// turn takes the feed's turn when it is due (0), or says how long until then
+// and what is closed when that may have changed.
 // TRLC-LINKS: REQ-DSO-163
-func (p *framePace) turn(feed int, now time.Time) time.Duration {
+func (p *framePace) turn(feed int, now time.Time) (time.Duration, <-chan struct{}) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if left := p.due[feed].Sub(now); left > 0 {
-		return left
+	if left := p.last[feed].Add(p.interval(feed, now)).Sub(now); left > 0 {
+		if p.wake == nil {
+			p.wake = make(chan struct{})
+		}
+		return left, p.wake
 	}
-	p.due[feed] = now.Add(p.interval(feed, now))
-	return 0
+	p.last[feed] = now
+	return 0, nil
+}
+
+// changed notes that a page sent a setting, whose picture it waits for.
+// TRLC-LINKS: REQ-DSO-163
+func (p *framePace) changed() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.set = time.Now()
+	if p.wake != nil {
+		close(p.wake)
+		p.wake = nil
+	}
+}
+
+// noteChanges is h, each POST carried out noted as a page's setting.
+// TRLC-LINKS: REQ-DSO-163
+func (p *framePace) noteChanges(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		if r.Method == http.MethodPost {
+			p.changed() // carried out: the next frames show it
+		}
+	})
 }
 
 // collecting notes that a tool collects.
@@ -96,6 +132,9 @@ func (p *framePace) charge(clock func() time.Duration) func() {
 		runtime.UnlockOSThread()
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if p.cost > 0 { // one reply's varies twofold
+			cost = (p.cost + cost) / 2
+		}
 		p.cost = cost
 	}
 }
@@ -111,7 +150,7 @@ func (p *framePace) wait(ctx context.Context, feed int, most time.Duration) time
 	end := time.Now().Add(most)
 	for {
 		now := time.Now()
-		left := p.turn(feed, now)
+		left, wake := p.turn(feed, now)
 		if left == 0 {
 			return end.Sub(now)
 		}
@@ -121,6 +160,8 @@ func (p *framePace) wait(ctx context.Context, feed int, most time.Duration) time
 		t := time.NewTimer(min(left, most))
 		select {
 		case <-t.C:
+		case <-wake:
+			t.Stop()
 		case <-ctx.Done():
 			t.Stop()
 			return 0

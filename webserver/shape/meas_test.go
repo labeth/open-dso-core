@@ -8,7 +8,7 @@ import (
 	"github.com/labeth/open-dso-core/measure"
 )
 
-// The cache measures a frame once; running, the next frame within 100 ms
+// The cache measures a frame once; running, the next frame within 200 ms
 // reuses it, a configuration change or a stopped capture never does, and an
 // expired cache measures again.
 // TRLC-LINKS: REQ-DSO-164

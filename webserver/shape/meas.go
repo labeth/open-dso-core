@@ -30,6 +30,10 @@ type MeasVal struct {
 	EdgeRead     uint64 // its edge windows' read
 }
 
+// throttled is how old a running scope's measurements may be: five a second
+// read well, and one costs an SDS1000CML+'s core 1.5 ms.
+const throttled = 200 * time.Millisecond
+
 // MeasCache is the single-entry measurement cache. measure.Compute over a
 // deep record is the heaviest in-lock CPU besides serialization, and every
 // frame request needs the same numbers for a given published frame — so it
@@ -43,7 +47,7 @@ type MeasCache struct {
 
 // Get returns the measurements for key, computing them with compute when
 // the key changed. Fast-flow throttle: while frames stream at full rate
-// (throttle), it recomputes at most every 100 ms and reuses the previous
+// (throttle), it recomputes at most every 200 ms and reuses the previous
 // values in between — the numbers jitter per frame anyway, and at 20 fps ×
 // 2×20480 samples the computation was a large share of the device's
 // per-frame CPU. Only a seq advance may reuse: any configuration change
@@ -58,7 +62,7 @@ func (c *MeasCache) Get(key MeasKey, throttle bool, compute func() MeasVal) Meas
 	if c.key != key {
 		sameCfg := key.Cpl1 == c.key.Cpl1 && key.Cpl2 == c.key.Cpl2 &&
 			key.Vpc == c.key.Vpc && key.Off == c.key.Off && key.SampleS == c.key.SampleS && key.Inv == c.key.Inv
-		if !throttle || !sameCfg || c.val.M1 == nil || time.Since(c.at) >= 100*time.Millisecond {
+		if !throttle || !sameCfg || c.val.M1 == nil || time.Since(c.at) >= throttled {
 			c.key = key
 			c.at = time.Now()
 			c.val = compute()

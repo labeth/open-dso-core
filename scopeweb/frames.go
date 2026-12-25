@@ -114,7 +114,7 @@ func (fr frames) fill(q webserver.FrameQuery, dst *wire.Frame, with func(func(*s
 
 // reply builds a two-channel 8-bit scope's reply for q from the newest
 // frame, with the current scales and trigger position; measurements reuse
-// the previous frame's for 100 ms while running free (not on a single
+// the previous frame's for 200 ms while running free (not on a single
 // capture or stopped).
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
 func (fr frames) reply(q webserver.FrameQuery, with func(func(*sample.Frame))) wire.FrameReply {
@@ -323,7 +323,7 @@ func couplingName(c int) string {
 
 // ReplyQuery is what a reply is built for: the page's columns, whether
 // it wants the whole record, the frame it holds, the channels' scales,
-// where the trigger sits and whether measurements may lag 100 ms.
+// where the trigger sits and whether measurements may lag 200 ms.
 type ReplyQuery struct {
 	Cols         int
 	Full         bool
@@ -336,7 +336,7 @@ type ReplyQuery struct {
 
 // BuildReply assembles the frame reply of a two-channel 8-bit frame. It must run inside the fan-out's
 // WithFrame (f is valid only under its read lock); the reply owns all its
-// data. MeasThrottle permits reusing measurements up to 100 ms old on a
+// data. MeasThrottle permits reusing measurements up to 200 ms old on a
 // seq advance (running free only: a single capture or a stopped record is
 // measured exactly).
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164

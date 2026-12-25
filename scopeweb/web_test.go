@@ -351,7 +351,7 @@ func TestSetups(t *testing.T) {
 
 // BuildReply measures once per frame, coupling and scale and reuses the
 // result on repeat calls; a scale change measures afresh at once, a new
-// frame within 100 ms only while running free.
+// frame within 200 ms only while running free.
 // TRLC-LINKS: REQ-DSO-164
 func TestMeasCacheReuse(t *testing.T) {
 	c1, c2 := make([]uint8, 512), make([]uint8, 512)

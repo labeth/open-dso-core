@@ -886,9 +886,12 @@ const (
 	paceStep    = time.Millisecond
 	govEvery    = 250 * time.Millisecond
 	// pagePictures is how many pictures the display puts up for each frame a
-	// page gets on a busy core, and slowestPage the least a page gets.
-	pagePictures = 2
-	slowestPage  = time.Second / 10
+	// page gets on a busy core, and slowestPage the least a page gets. A page's
+	// frame costs an SDS1000CML+'s core 9 ms in Scope and 13 in Bus, half of it
+	// the kernel's network: at 17 a second the panel lost a sixth of its
+	// pictures in one and a fifth in the other.
+	pagePictures = 5
+	slowestPage  = time.Second / 8
 )
 
 // displayGov is the display's share of the core: the longest an engine
@@ -914,7 +917,8 @@ func newDisplayGov() *displayGov { return &displayGov{page: webserver.FramePace}
 // panel's rate, a new spectrum each. A picture needs a new frame, so while the
 // display falls behind the engine's frames on a busy core each capture waits
 // until the display takes the last one's frame (never under 20 frames a
-// second), until it keeps up. A page gets webserver.FramePace at most, and on
+// second), as long as the core stays busy: the display ends the hold, and
+// without it the engine reads and decodes records nobody sees. A page gets webserver.FramePace at most, and on
 // a busy core one frame for every pagePictures pictures: when the display gets
 // slower, so does the page. A tool that collects raw frames has its own share
 // (SetFramePace).
@@ -932,7 +936,7 @@ func (g *displayGov) step(st instrument.Stats, lcd, busy float64, drawing bool) 
 	switch {
 	case busy >= coreBusy && g.lcd < min(st.FPS, 52)-2:
 		g.pace = longestPace // the display ends the hold (take): no step could be too long
-	case g.lcd >= st.FPS-1 || busy < coreWaiting:
+	case busy < coreWaiting:
 		g.pace = max(g.pace-paceStep, 0)
 	}
 	switch {

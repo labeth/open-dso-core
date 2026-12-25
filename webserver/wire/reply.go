@@ -99,7 +99,7 @@ type FrameReply struct {
 	M1 *measure.Result // CH1 auto-measurements
 	M2 *measure.Result // CH2
 	// MeasSeq is the frame M1 and M2 were measured on (reused for the frames
-	// of the next 100 ms while running), EdgeRead that frame's edge-window
+	// of the next 200 ms while running), EdgeRead that frame's edge-window
 	// read: statistics count each reading once.
 	MeasSeq  uint64
 	EdgeRead uint64
