@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -149,4 +150,21 @@ func TestASettingThatNeverCommitsIsGivenUp(t *testing.T) {
 	if n, v := b.fe.state(); n != commitTries+1 || v != 1 {
 		t.Fatalf("%d commits, %g V/div; want %d tries and the last state's 1 V/div", n, v, commitTries)
 	}
+}
+
+// A board whose waits fail at once leaves the core to the display and the web:
+// the loop pauses between its captures.
+// TRLC-LINKS: REQ-DSO-008
+func TestAFailingWaitDoesNotSpin(t *testing.T) {
+	b := halfake.New(halfake.Config{})
+	b.SetWaitError(errors.New("the bus did not answer"))
+	inst := instrument.New(loopState(hal.Auto), nil)
+	l, _ := NewHALLoop(HALConfig{Board: b, Instrument: inst, IdleWait: 10 * time.Millisecond, WaitSlice: time.Millisecond})
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	l.Run(ctx)
+	if n := len(b.ArmKinds()); n < 1 || n > 31 {
+		t.Fatalf("%d captures armed in 300 ms with a pause of 10 ms, want 1 to 31", n)
+	}
+	b.SetWaitError(nil)
 }

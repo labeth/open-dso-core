@@ -336,7 +336,9 @@ func (c *HALCycle) ArmFailed(err error) {
 	time.Sleep(c.cfg.IdleWait)
 }
 
-// Fault logs a failed wait or halt; the loop's end is no fault.
+// Fault logs a failed wait or halt and pauses before the next pass, as after a
+// failed arm: a board whose wait fails at once would else keep the one core the
+// display and the web share with it. The loop's end is no fault.
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) Fault(err, haltErr error) {
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
@@ -345,6 +347,10 @@ func (c *HALCycle) Fault(err, haltErr error) {
 	if haltErr != nil {
 		c.cfg.Logf("stop: %v", haltErr)
 	}
+	if errors.Is(err, context.Canceled) {
+		return // the loop ends
+	}
+	time.Sleep(c.cfg.IdleWait)
 }
 
 // Frame reads the screen window of every enabled channel of the ready
