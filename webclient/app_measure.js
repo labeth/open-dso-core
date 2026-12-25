@@ -41,6 +41,11 @@ function measUnknown(key, m) {
   return false;
 }
 
+// measShoots says that the capture tells an over- and preshoot: it holds an edge's
+// shape, of a signal that settles at a top and a base (a triangle does not).
+// TRLC-LINKS: REQ-DSO-217
+function measShoots(m) { return !m.shoot_unknown && !!(m.edge_shape || m.has_timing && !m.env_timing); }
+
 // measValue returns a parameter's raw value from a frame's measurement block
 // (NaN when the capture cannot give it), the numbers fmtMeas formats.
 // TRLC-LINKS: REQ-DSO-217
@@ -55,8 +60,8 @@ function measValue(key, m) {
     case "Freq": return t ? m.freq : NaN; case "Period": return t ? m.period : NaN; case "Duty": return t ? m.duty : NaN;
     case "Rise": return m.rise_lim_s || (m.rise_s > 0 ? m.rise_s : NaN); case "Fall": return m.fall_lim_s || (m.fall_s > 0 ? m.fall_s : NaN);
     case "+Width": return m.pos_width_s > 0 ? m.pos_width_s : NaN; case "-Width": return m.neg_width_s > 0 ? m.neg_width_s : NaN;
-    case "Overshoot": return m.edge_shape || t && !m.env_timing ? m.overshoot : NaN;
-    case "Preshoot": return m.edge_shape || t && !m.env_timing ? m.preshoot : NaN;
+    case "Overshoot": return measShoots(m) ? m.overshoot : NaN;
+    case "Preshoot": return measShoots(m) ? m.preshoot : NaN;
   }
   return NaN;
 }

@@ -571,7 +571,7 @@ func measValue(m *measure.Result, p int) float64 {
 		}
 		return m.VrmsAC
 	case "ovsh", measPrsh:
-		if m.EnvTiming && !m.EdgeShape { // an envelope alone holds no edge shape: unknown, not 0 % (the web shows it so)
+		if m.EnvTiming && !m.EdgeShape || m.ShootUnknown { // an envelope alone holds no edge shape, and a triangle has no levels: unknown, not 0 % (the web shows it so)
 			return math.NaN()
 		}
 		if measParams[p].id == measPrsh {

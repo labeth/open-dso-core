@@ -78,8 +78,8 @@ function fmtExact(key, m) {
     case "Fall": return m.fall_s > 0 ? eng(m.fall_s, "s") : "—";
     case "+Width": return m.pos_width_s > 0 ? eng(m.pos_width_s, "s") : "—";
     case "-Width": return m.neg_width_s > 0 ? eng(m.neg_width_s, "s") : "—";
-    case "Overshoot": return m.edge_shape || m.has_timing && !m.env_timing ? m.overshoot.toFixed(1) + " %" : "—";
-    case "Preshoot": return m.edge_shape || m.has_timing && !m.env_timing ? m.preshoot.toFixed(1) + " %" : "—";
+    case "Overshoot": return measShoots(m) ? m.overshoot.toFixed(1) + " %" : "—";
+    case "Preshoot": return measShoots(m) ? m.preshoot.toFixed(1) + " %" : "—";
   }
   return "—";
 }

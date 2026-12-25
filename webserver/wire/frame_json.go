@@ -249,6 +249,9 @@ func appendMeasureResultJSON(dst []byte, m *measure.Result) ([]byte, error) {
 	if m.ACUnknown {
 		dst = append(dst, `,"ac_unknown":true`...)
 	}
+	if m.ShootUnknown {
+		dst = append(dst, `,"shoot_unknown":true`...)
+	}
 	return append(dst, '}'), nil
 }
 

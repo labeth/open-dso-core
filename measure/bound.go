@@ -20,6 +20,8 @@ const (
 	// WhyEnvelope: the record's extremes do not tell a mean or an RMS, and
 	// too few of its samples were read, or none.
 	WhyEnvelope = "Envelope"
+	// WhyNoLevels: the signal settles at no top and base (ShootUnknown).
+	WhyNoLevels = "No levels"
 )
 
 // Mark is what stands before a figure of bound b.
@@ -64,6 +66,8 @@ func (r *Result) BoundOf(id string) (b Bound, why string) {
 		b = r.clipBound(id)
 	}
 	switch {
+	case b != NoValue && r.ShootUnknown && (id == "ovsh" || id == "prsh"):
+		return NoValue, WhyNoLevels
 	case b != NoValue && r.Unknown(id):
 		return NoValue, WhyEnvelope
 	case b != Exact:

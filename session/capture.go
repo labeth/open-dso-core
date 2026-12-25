@@ -287,7 +287,7 @@ func (f *CaptureFile) ReplayReport(ctx context.Context, c *Client) (Snapshot, *s
 // WithEdgeDetail), by the flag that marks each set as theirs: the raw
 // record does not hold those windows.
 var edgeWindowFields = map[string][]string{
-	"edge_shape":    {"rise_s", "fall_s", "overshoot", "preshoot"},
+	"edge_shape":    {"rise_s", "fall_s", "overshoot", "preshoot", "shoot_unknown"},
 	"window_mean":   {"vmean", "vrms", "vrms_ac", "env_aliased", "mean_unknown", "rms_unknown", "ac_unknown"},
 	"window_timing": {"period", "freq", "duty", "pos_width_s", "neg_width_s", "has_timing", "env_timing"},
 }
