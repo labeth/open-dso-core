@@ -236,8 +236,12 @@ const hdNoticeChars = 27
 // at the plot, so that no message of it is lost.
 // TRLC-LINKS: REQ-DSO-417
 func (h *hdFill) notice() {
-	n, now := &h.u.notice, h.s.now
+	n, now, st := &h.u.notice, h.s.now, &h.s.st
 	switch {
+	case st.CaptureFault, st.Notice != "" && !n.live(now):
+		l := hdNoticeLines(st.Notice, "")
+		h.v.Notice = touchui.Notice{ID: "scope", Line1: l[0], Line2: l[1]}
+		copy(h.v.Notice.More[:], l[2:])
 	case n.live(now):
 		h.v.Notice = touchui.Notice{ID: hdNoticeIDs[n.kind], Refusal: n.kind.rank() == 2, Act: n.act}
 		h.v.Notice.Line1, h.v.Notice.Line2 = n.lines[0], n.lines[1]
@@ -431,6 +435,10 @@ func (h *hdFill) run() {
 	case !s.st.Running:
 		r.State, r.Note = touchui.Stopped, choose(held, "Record held", "No record")
 	default:
+		if s.st.CaptureFault {
+			r.State, r.Word, r.Stale, r.Note = touchui.Waiting, "No captures", held, "Not live"
+			return
+		}
 		var hud render.HUD
 		hud.SerialArmed, hud.ZoneTrig, hud.TrigType = s.st.SerialMode != 0, s.st.ZoneMode != 0, s.st.TrigType
 		h.c.fillHUDWait(&hud, &s.st)

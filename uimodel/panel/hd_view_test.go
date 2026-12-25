@@ -958,6 +958,12 @@ func TestHDRunCell(t *testing.T) {
 	check("running", touchui.Running, "Triggered", false)
 	r.f.Status.Triggered = false
 	check("auto", touchui.Running, "No trigger", false)
+	r.eng.set(func(st *instrument.Stats) { st.Notice, st.CaptureFault = "No new captures", true })
+	check("captures fail", touchui.Waiting, "Not live", true)
+	if r.v.Run.Word != "No captures" || r.v.Notice.Line1 != "No new captures" {
+		t.Errorf("captures fail: %+v, %+v", r.v.Run, r.v.Notice)
+	}
+	r.eng.set(func(st *instrument.Stats) { st.Notice, st.CaptureFault = "", false })
 	r.eng.set(func(st *instrument.Stats) { st.Single, st.Norm = true, true })
 	check("single", touchui.Waiting, "Single", true)
 	if r.v.Trigger.Mode != "Single" {

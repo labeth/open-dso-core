@@ -109,6 +109,9 @@ type HALCycle struct {
 	counter   hal.Counter
 	counterAt time.Time
 	beats     atomic.Uint64 // the heartbeat (Beats)
+	failing   atomic.Int64  // when captures began to fail, Unix ns; 0: they do not (FailingSince)
+	failed    time.Time     // the last failure, and
+	fails     int           // how many in a row; OWNER
 	times     passTimes     // this pass's stage times (Done)
 	// the instrument's wanted state of generation gen, cloned once a
 	// generation (wanted): the owner looks at it several times a pass
@@ -230,7 +233,11 @@ func (c *HALCycle) Claim(ctx context.Context) bool {
 	c.inst.SetBusy("") // set again around a read and its processing
 	work := c.inst.TakeWork()
 	if len(work) == 0 {
-		return c.sessionStep(ctx) || c.decodedStep(ctx) || c.soundStep(ctx) || c.rollStep(ctx)
+		if c.sessionStep(ctx) || c.decodedStep(ctx) || c.soundStep(ctx) || c.rollStep(ctx) {
+			c.failing.Store(0) // no capture is due
+			return true
+		}
+		return false
 	}
 	if c.snd.running {
 		c.soundStop()
@@ -275,6 +282,7 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 		committed = true
 	}
 	if !c.running {
+		c.failing.Store(0)
 		c.stopArmed()
 		if cp, ok := c.stoppedPlan(committed, stopAlone); ok {
 			return cp, true
@@ -306,6 +314,9 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 // a board that shows its stopped record whole (halstopped.go).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) Watch(bool) Interrupt {
+	if c.failing.Load() != 0 && time.Since(c.failed) >= waitsAfter {
+		c.failing.Store(0) // armed, and the board answers: it waits for its trigger
+	}
 	if c.sessionActive() {
 		return Leave // a board session took the acquisition
 	}
@@ -321,10 +332,37 @@ func (c *HALCycle) Watch(bool) Interrupt {
 	return Continue
 }
 
+// waitsAfter is how long a capture waits without a fault before the failures
+// ahead of it are over.
+const waitsAfter = time.Second
+
+// captureFailed logs a capture that failed at step what: the first ones of a
+// stretch and then one in a hundred, for a dead board fails twenty a second.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-294
+func (c *HALCycle) captureFailed(what string, err error) {
+	c.failed = time.Now()
+	if c.failing.CompareAndSwap(0, c.failed.UnixNano()) {
+		c.fails = 0
+	}
+	if c.fails++; c.fails <= 5 || c.fails%100 == 0 {
+		c.cfg.Logf("%s: %v", what, err)
+	}
+}
+
+// FailingSince is when the captures began to fail one after the other; zero
+// while they come, wait for a trigger or are not wanted. ANY.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-294
+func (c *HALCycle) FailingSince() time.Time {
+	if at := c.failing.Load(); at != 0 {
+		return time.Unix(0, at)
+	}
+	return time.Time{}
+}
+
 // ArmFailed logs the failure and pauses before the next pass.
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) ArmFailed(err error) {
-	c.cfg.Logf("arm: %v", err)
+	c.captureFailed("arm", err)
 	time.Sleep(c.cfg.IdleWait)
 }
 
@@ -332,7 +370,7 @@ func (c *HALCycle) ArmFailed(err error) {
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) Fault(err, haltErr error) {
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-		c.cfg.Logf("wait: %v", err)
+		c.captureFailed("wait", err)
 	}
 	if haltErr != nil {
 		c.cfg.Logf("stop: %v", haltErr)
@@ -375,7 +413,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		envelope = c.liveEnvelope(sr, q, len(on))
 		q.Envelope = envelope
 		if w, err = sr.ScreenWindow(q); err != nil {
-			c.cfg.Logf("readout: %v", err)
+			c.captureFailed("readout", err)
 			_ = c.b.Acquirer().Stop()
 			return nil, Verdict{}, false
 		}
@@ -385,10 +423,11 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	f, err := c.read(ctx, w)
 	if err != nil {
 		release()
-		c.cfg.Logf("readout: %v", err)
+		c.captureFailed("readout", err)
 		_ = c.b.Acquirer().Stop()
 		return nil, Verdict{}, false
 	}
+	c.failing.Store(0)
 	c.times.read = time.Now()
 	if !envelope {
 		c.lastRaw = c.times.read

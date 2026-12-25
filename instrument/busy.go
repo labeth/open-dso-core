@@ -12,6 +12,18 @@ type busy struct {
 	done, all int // the progress of what it is busy with; all 0: not known
 	image     string
 	band      string
+	notice    string // SetNotice
+	fault     bool
+}
+
+// SetNotice is what the scope has to say of itself on every surface ("":
+// nothing); fault: it should capture and does not, so what is shown is not
+// live (Stats.Notice, Stats.CaptureFault). ANY.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-294
+func (m *Model) SetNotice(text string, fault bool) {
+	m.mu.Lock()
+	m.busy.notice, m.busy.fault = text, fault
+	m.mu.Unlock()
 }
 
 // SetBusy says what the owner is busy with ("" when it is done), for the
@@ -56,6 +68,7 @@ func (m *Model) SetBand(word string) {
 // fill puts what the owner is busy with and the image into st.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-168
 func (b busy) fill(st *Stats) {
+	st.Notice, st.CaptureFault = b.notice, b.fault
 	st.Image, st.BandKind = b.image, b.band
 	if b.what != "" {
 		st.Busy, st.BusyMs, st.BusyPct = b.what, float64(time.Since(b.since))/float64(time.Millisecond), -1

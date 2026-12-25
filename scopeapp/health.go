@@ -5,6 +5,8 @@ package scopeapp
 import (
 	"fmt"
 	"os"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +20,10 @@ type health struct {
 	snap   func() instrument.Stats
 	beats  func() uint64
 	wedged func() bool // the owner loop panicked and parked; nil: not told
+	// failing is when captures began to fail one after the other (zero: they do
+	// not); notice shows what the scope has to say of itself. nil: neither.
+	failing func() time.Time
+	notice  func(text string, fault bool)
 }
 
 // stepMost is the longest the owner may go without a beat and still count as
@@ -69,12 +75,16 @@ type tokenWriter struct {
 
 	wrote atomic.Int64 // when the last token was written, Unix ns; 0: none
 
-	mu   sync.Mutex
-	p    pulse
-	mode string
-	seen time.Time // when the writer last ran
-	from uint64    // diskFaults at the last beat seen
-	read uint64    // and when the writer last ran
+	mu        sync.Mutex
+	p         pulse
+	mode      string
+	seen      time.Time     // when the writer last ran
+	from      uint64        // diskFaults at the last beat seen
+	cpu       time.Duration // cpuTime then
+	told      bool          // this stand's stack is in the log
+	said      string        // the notice shown
+	restarted time.Time     // when a scope that ended for a fault came back; zero: it did not
+	read      uint64        // and when the writer last ran
 }
 
 // run writes the token until stop.
@@ -121,6 +131,9 @@ func (w *tokenWriter) beaten() {
 // TRLC-LINKS: REQ-DSO-294
 func (w *tokenWriter) write(now time.Time) {
 	s := w.h.snap()
+	beats := w.h.beats()
+	failing := w.failingFor(now)
+	w.tell(s, beats, failing, now)
 	if s.Wedged || w.h.wedged != nil && w.h.wedged() {
 		return
 	}
@@ -137,15 +150,20 @@ func (w *tokenWriter) write(now time.Time) {
 			w.logf("health: DIAG HEARTBEAT — fabric verified and engine alive, no coherent frames yet; token tagged mode=diag")
 		}
 	}
-	beats := w.h.beats()
 	if beats != w.p.last {
 		faults := diskFaults()
 		if still := now.Sub(w.p.at); w.p.last != 0 && still >= stallNoted {
 			free, _ := kernelFree()
-			w.logf("health: the capture loop's heartbeat stood still for %v; meanwhile the program read %d pages from the disk; %.1f MB of memory are free",
-				still.Round(time.Millisecond), faults-w.from, float64(free)/(1<<20))
+			w.logf("health: the capture loop's heartbeat stood still for %v; meanwhile the program read %d pages from the disk; %.1f MB of memory are free; it ran for %v of them",
+				still.Round(time.Millisecond), faults-w.from, float64(free)/(1<<20), (cpuTime() - w.cpu).Round(time.Millisecond))
 		}
-		w.from = faults
+		w.from, w.cpu, w.told = faults, cpuTime(), false
+	} else if w.p.last != 0 && now.Sub(w.p.at) >= stallNoted && !w.told {
+		w.told = true
+		w.logf("health: the capture loop stands still in:\n%s", loopStack())
+	}
+	if failing >= failMost {
+		return // the supervisor starts the scope again
 	}
 	if d := now.UnixNano() - w.wrote.Load(); !w.p.alive(beats, now) || d >= 0 && d < int64(tokenEvery) {
 		return
@@ -158,4 +176,59 @@ func (w *tokenWriter) write(now time.Time) {
 			w.wrote.Store(now.UnixNano())
 		}
 	}
+}
+
+// failingFor is how long captures have failed one after the other.
+// TRLC-LINKS: REQ-DSO-294
+func (w *tokenWriter) failingFor(now time.Time) time.Duration {
+	if w.h.failing == nil {
+		return 0
+	}
+	if at := w.h.failing(); !at.IsZero() {
+		return now.Sub(at)
+	}
+	return 0
+}
+
+// tell shows what the scope has to say of itself: captures that should come and
+// do not, or that it has just started again. Called with mu held.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-304
+func (w *tokenWriter) tell(s instrument.Stats, beats uint64, failing time.Duration, now time.Time) {
+	if w.h.notice == nil {
+		return
+	}
+	stands := w.p.last != 0 && beats == w.p.last && now.Sub(w.p.at) >= standsAfter && s.Busy == ""
+	wedged := w.h.wedged != nil && w.h.wedged()
+	say, fault := "", false
+	switch {
+	case s.Running && (failing >= noticeAfter || wedged):
+		say, fault = noticeFailing, true
+	case s.Running && stands:
+		say, fault = noticeStands, true
+	case !w.restarted.IsZero() && now.Sub(w.restarted) < noticeRestartFor:
+		say = noticeRestart
+	}
+	if say != w.said {
+		w.said = say
+		w.h.notice(say, fault)
+	}
+}
+
+// loopStack is where the capture loop's goroutine is: its state and the
+// functions it is in, the innermost first.
+// TRLC-LINKS: REQ-DSO-294
+func loopStack() string {
+	buf := make([]byte, 256<<10)
+	for g := range strings.SplitSeq(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+		if strings.Contains(g, "engine.(*Loop).Run") {
+			var b strings.Builder
+			for n, l := range strings.Split(g, "\n") {
+				if n < 40 && !strings.HasPrefix(l, "\t") { // the files' lines are left out
+					b.WriteString("  " + l + "\n")
+				}
+			}
+			return strings.TrimRight(b.String(), "\n")
+		}
+	}
+	return "(not found)"
 }
