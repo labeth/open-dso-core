@@ -82,7 +82,8 @@ func init() {
 		},
 		Protocol{
 			Proto: "mil1553", Title: "MIL-STD-1553", Roles: []string{"bus"}, Payload: "words16",
-			Defaults: map[string]string{},
+			Defaults: map[string]string{"bipolar": "0"},
+			Variants: []map[string]string{{"bipolar": "0"}, {"bipolar": "1"}},
 			make:     makeMIL1553,
 		},
 		Protocol{
@@ -326,9 +327,27 @@ func makeSENT(c *ctx) error {
 // TRLC-LINKS: REQ-DSO-018
 func makeMIL1553(c *ctx) error {
 	words := c.data([]int{0x1234, 0xABCD, 0x0F0F}, 16)
+	w := c.line()
+	if c.flag("bipolar") {
+		// the message, the terminal's status word 8 us after it and, 20 us
+		// later, the message again: the bus at 0 V between
+		msg := func(null float64) []MIL1553Word {
+			out := make([]MIL1553Word, len(words))
+			for i, v := range words {
+				out[i] = MIL1553Word{Value: v, Data: i > 0}
+			}
+			out[0].Null = null
+			return out
+		}
+		status := words[0] & 0xF800
+		all := append(append(msg(0), MIL1553Word{Value: status, Null: 8}), msg(20)...)
+		MIL1553Bipolar(w, 1e-6, all, 20, 20)
+		b := append(append(append([]int{}, words...), status), words...)
+		c.done("MIL-STD-1553 bipolar", 40e6, Truth{Bytes: b, Alike: []string{"manchester"}}, w)
+		return nil
+	}
 	cmd := make([]bool, len(words))
 	cmd[0] = true
-	w := c.line()
 	MIL1553Words(w, 1e-6, words, cmd)
 	c.done("MIL-STD-1553", 40e6, Truth{Bytes: append([]int{}, words...), Alike: []string{"manchester"}}, w)
 	return nil

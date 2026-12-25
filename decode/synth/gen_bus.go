@@ -541,6 +541,50 @@ func MIL1553Words(w *Line, bit float64, words []int, cmd []bool) {
 	w.Add(0, 6*bit)
 }
 
+// MIL1553's levels on a bipolar Line (Levels 3).
+const (
+	MIL1553Lo   = 0 // the negative half of the differential line
+	MIL1553Null = 1 // 0 V: no transmitter drives the bus
+	MIL1553Hi   = 2 // the positive half
+)
+
+// MIL1553Word is one word on a bipolar 1553 line.
+type MIL1553Word struct {
+	Value int
+	Data  bool    // a data sync (low first), else a command or status sync
+	Null  float64 // bits of 0 V before the word: 0 inside a message
+}
+
+// MIL1553Bipolar writes 1553 words as a probe across the stub sees them:
+// each word swings both ways about 0 V, and the bus rests at 0 V, half way
+// up the swing, whenever nobody transmits: lead bits before the first word,
+// each word's Null, and tail bits after the last. The line has three levels.
+// TRLC-LINKS: REQ-DSO-018
+func MIL1553Bipolar(w *Line, bit float64, words []MIL1553Word, lead, tail float64) {
+	w.Levels = 3
+	put := func(first bool, half float64) {
+		a, b := byte(MIL1553Lo), byte(MIL1553Hi)
+		if first {
+			a, b = b, a
+		}
+		w.Add(a, half)
+		w.Add(b, half)
+	}
+	w.Add(MIL1553Null, lead*bit)
+	for _, wd := range words {
+		w.Add(MIL1553Null, wd.Null*bit)
+		put(!wd.Data, 1.5*bit)
+		ones := 0
+		for b := 15; b >= 0; b-- {
+			v := wd.Value >> b & 1
+			ones += v
+			put(v == 1, bit/2)
+		}
+		put(ones&1 == 0, bit/2)
+	}
+	w.Add(MIL1553Null, tail*bit)
+}
+
 // ManchesterBits writes bits at bit seconds each, IEEE 802.3's convention
 // (a 1 rises mid-bit) or G.E. Thomas's (a 1 falls), idle seconds of idle
 // level around them.

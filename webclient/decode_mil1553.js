@@ -55,6 +55,17 @@ function decodeMIL1553(codes, colTimeS, cfg) {
   return decodeMIL1553At(S, T, colTimeS).res;
 }
 
+// mil1553HeldSync reports whether edge k, after a level held longer than a
+// sync's half, is the middle of a command or status sync whose first half joins
+// the idle before it: the line falls there (a message opens with a command or
+// status word, high first), and the next edge is no sync's middle itself, which
+// would make edge k that sync's start (Go mil1553HeldSync).
+// TRLC-LINKS: REQ-DSO-018
+function mil1553HeldSync(S, k, T) {
+  const E = S.edges;
+  return E[k].dir < 0 && k + 2 < E.length && E[k + 2].x - E[k + 1].x < 1.25 * T;
+}
+
 // decodeMIL1553At finds each word's SYNC and decodes it at bit period T, returning
 // { res, words } so the caller can score competing T hypotheses.
 // TRLC-LINKS: REQ-DSO-018
@@ -71,11 +82,17 @@ function decodeMIL1553At(S, T, colTimeS) {
   // hold on BOTH sides — its two ~1.5T half-holds. That two-sided test rejects
   // ordinary data edges (gaps <=T) and the sync-start edge after an inter-message
   // idle (a huge hold on one side only). Words repeat; scan every interior edge.
-  for (let k = 1; k < S.edges.length - 1; k++) {
-    const gapBefore = S.edges[k].x - S.edges[k - 1].x;
+  //
+  // One sync has no start edge: a bus idles at 0 V, half way up its swing, where
+  // the slicer keeps the level it last had, so after a word that ends high (a
+  // parity bit of 0) the idle reads high into the first half of the next
+  // message's command sync (mil1553HeldSync).
+  for (let k = 0; k < S.edges.length - 1; k++) {
+    const gapBefore = S.edges[k].x - (k > 0 ? S.edges[k - 1].x : 0);
     const gapAfter = S.edges[k + 1].x - S.edges[k].x;
-    if (gapBefore < 1.25 * T || gapBefore > 2.5 * T) continue;
     if (gapAfter < 1.25 * T || gapAfter > 2.5 * T) continue;
+    const held = gapBefore > 2.5 * T;
+    if (gapBefore < 1.25 * T || (k === 0 && !held) || (held && !mil1553HeldSync(S, k, T))) continue;
     const syncMid = S.edges[k].x, syncStart = syncMid - 1.5 * T, syncEnd = syncMid + 1.5 * T;
     const firstHalf = logicAt(S, syncMid - 0.75 * T); // level of the sync's first 1.5T hold
     if (firstHalf < 0) continue;                      // sync clipped by the record start
@@ -89,7 +106,7 @@ function decodeMIL1553At(S, T, colTimeS) {
     if (cells.length < 17) continue;                  // word truncated by the record end
     let word = 0, bad = false;
     for (let c = 0; c < 16; c++) { if (cells[c].bit < 0) { bad = true; break; } word = (word << 1) | cells[c].bit; }
-    if (bad) continue;
+    if (bad || (held && cells[16].bit < 0)) continue;
     // Odd parity: count of 1s across the 16 data bits + the parity bit is odd.
     const parityBit = cells[16].bit;
     const expect = 1 - (popcount(word) & 1);

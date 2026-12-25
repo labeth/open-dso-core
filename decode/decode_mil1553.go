@@ -103,6 +103,16 @@ func mil1553Period(gaps []float64) float64 {
 	return base
 }
 
+// mil1553HeldSync reports whether edge k, after a level held longer than a
+// sync's half, is the middle of a command or status sync whose first half
+// joins the idle before it: the line falls there (a message opens with a
+// command or status word, high first), and the next edge is no sync's middle
+// itself, which would make edge k that sync's start.
+// TRLC-LINKS: REQ-DSO-018
+func mil1553HeldSync(sl *sliced, k int, T float64) bool { //nolint:gocritic // T is the bit period in samples, the name the decoder's comments use
+	return sl.edges[k].dir < 0 && k+2 < len(sl.edges) && sl.edges[k+2].x-sl.edges[k+1].x < 1.25*T
+}
+
 // decodeMIL1553At finds each word's SYNC and decodes it at bit period T, returning
 // the Result plus the word count so the caller can score competing T hypotheses.
 // TRLC-LINKS: REQ-DSO-018
@@ -120,13 +130,22 @@ func decodeMIL1553At(sl sliced, T, colTimeS float64) (Result, int) { //nolint:go
 	// rejects both ordinary data edges (gaps <=T) and the sync-start edge after
 	// an inter-message idle (a huge hold on one side only). Words repeat, so we
 	// simply scan every interior edge; each real SYNC-mid is matched exactly once.
-	for k := 1; k < len(sl.edges)-1; k++ {
-		gapBefore := sl.edges[k].x - sl.edges[k-1].x
+	//
+	// One sync has no start edge: a bus idles at 0 V, half way up its swing,
+	// where the slicer keeps the level it last had, so after a word that ends
+	// high (a parity bit of 0) the idle reads high into the first half of the
+	// next message's command sync (mil1553HeldSync).
+	for k := range len(sl.edges) - 1 {
+		gapBefore := sl.edges[k].x
+		if k > 0 {
+			gapBefore -= sl.edges[k-1].x
+		}
 		gapAfter := sl.edges[k+1].x - sl.edges[k].x
-		if gapBefore < 1.25*T || gapBefore > 2.5*T {
+		if gapAfter < 1.25*T || gapAfter > 2.5*T {
 			continue
 		}
-		if gapAfter < 1.25*T || gapAfter > 2.5*T {
+		held := gapBefore > 2.5*T
+		if gapBefore < 1.25*T || k == 0 && !held || held && !mil1553HeldSync(&sl, k, T) {
 			continue
 		}
 		syncMid := sl.edges[k].x
@@ -155,7 +174,7 @@ func decodeMIL1553At(sl sliced, T, colTimeS float64) (Result, int) { //nolint:go
 			}
 			word = (word << 1) | cells[c].Bit
 		}
-		if bad {
+		if bad || held && cells[16].Bit < 0 {
 			continue
 		}
 		// Odd parity: the count of 1s across the 16 data bits + the parity bit is odd.
