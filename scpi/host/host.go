@@ -6,10 +6,13 @@ package host
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/labeth/open-dso-core/vxi11srv"
 )
@@ -79,9 +82,13 @@ func Serve(ctx context.Context, exec Exec, cfg Config, logf func(string, ...any)
 		go serve(ln)
 		return ln.Addr()
 	}
-	s.Raw = listen(cfg.Raw, "raw socket", func(ln net.Listener) { acceptRaw(ln, exec, logf) })
+	s.Raw = listen(cfg.Raw, "raw socket", func(ln net.Listener) {
+		vxi11srv.ServeConns(ln, "raw socket", maxSessions, logf, func(c net.Conn) { serveLines(c, exec) })
+	})
 	tel := &telnet{exec: exec, banner: cfg.Banner}
-	s.Telnet = listen(cfg.Telnet, "telnet", func(ln net.Listener) { tel.accept(ln, logf) })
+	s.Telnet = listen(cfg.Telnet, "telnet", func(ln net.Listener) {
+		vxi11srv.ServeConns(ln, "telnet", maxSessions, logf, tel.serve)
+	})
 	go func() {
 		<-ctx.Done()
 		s.Close()
@@ -89,43 +96,65 @@ func Serve(ctx context.Context, exec Exec, cfg Config, logf func(string, ...any)
 	return s, errors.Join(errs...)
 }
 
-// acceptRaw serves raw-socket sessions, several at once.
-// TRLC-LINKS: REQ-DSO-024
-func acceptRaw(ln net.Listener, exec Exec, logf func(string, ...any)) {
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			if !errors.Is(err, net.ErrClosed) {
-				logf("scpi: raw socket: %v", err)
-			}
-			return
-		}
-		go serveLines(conn, exec)
-	}
-}
+const (
+	// maxSessions is a line transport's connections at once.
+	maxSessions = 32
+	// maxLine is the longest program message a line transport takes: far
+	// beyond any command, and little enough for every session to hold one.
+	maxLine = 1 << 20
+)
+
+// errLongLine is a message longer than maxLine.
+var errLongLine = errors.New("scpi: line too long")
 
 // serveLines runs one session: every LF ends a program message, whose
 // reply is sent as the engine wrote it (no extra framing, binary blocks
-// raw). It returns when the peer closes.
+// raw). It returns when the peer closes, sends a line longer than maxLine,
+// does not end one it began within vxi11srv.MessageTime, or stops reading.
 // TRLC-LINKS: REQ-DSO-024
 func serveLines(conn net.Conn, exec Exec) {
-	defer func() { _ = conn.Close() }()
 	r := bufio.NewReaderSize(conn, 64<<10)
 	for {
-		line, err := r.ReadBytes('\n')
+		line, err := nextLine(conn, r)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return // what came of the line is not all of it
+		}
 		if len(line) > 0 {
-			msg := line
-			if msg[len(msg)-1] == '\n' {
-				msg = msg[:len(msg)-1]
-			}
-			if out := exec(msg); len(out) > 0 {
-				if _, werr := conn.Write(out); werr != nil {
+			if out := exec(bytes.TrimSuffix(line, []byte("\n"))); len(out) > 0 {
+				if werr := vxi11srv.Send(conn, out); werr != nil {
 					return
 				}
 			}
 		}
 		if err != nil {
 			return
+		}
+	}
+}
+
+// nextLine is the session's next line, its LF with it; the last one before
+// the peer closed may lack it, and comes with io.EOF. Nothing bounds the
+// wait for a line to begin.
+// TRLC-LINKS: REQ-DSO-024
+func nextLine(conn net.Conn, r *bufio.Reader) ([]byte, error) {
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
+		return nil, err
+	}
+	if _, err := r.Peek(1); err != nil {
+		return nil, err
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(vxi11srv.MessageTime)); err != nil {
+		return nil, err
+	}
+	var line []byte
+	for {
+		part, err := r.ReadSlice('\n')
+		if len(part) > maxLine-len(line) {
+			return nil, errLongLine
+		}
+		line = append(line, part...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, err
 		}
 	}
 }
@@ -142,27 +171,17 @@ type telnet struct {
 }
 
 // TRLC-LINKS: REQ-DSO-024
-func (t *telnet) accept(ln net.Listener, logf func(string, ...any)) {
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			if !errors.Is(err, net.ErrClosed) {
-				logf("scpi: telnet: %v", err)
-			}
+func (t *telnet) serve(conn net.Conn) {
+	t.mu.Lock()
+	if t.cur != nil {
+		_ = t.cur.Close()
+	}
+	t.cur = conn
+	t.mu.Unlock()
+	if t.banner != "" {
+		if err := vxi11srv.Send(conn, []byte(t.banner+"\r\n>>")); err != nil {
 			return
 		}
-		t.mu.Lock()
-		if t.cur != nil {
-			_ = t.cur.Close()
-		}
-		t.cur = conn
-		t.mu.Unlock()
-		if t.banner != "" {
-			if _, err := conn.Write([]byte(t.banner + "\r\n>>")); err != nil {
-				_ = conn.Close()
-				continue
-			}
-		}
-		go serveLines(conn, t.exec)
 	}
+	serveLines(conn, t.exec)
 }

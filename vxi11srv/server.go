@@ -7,6 +7,7 @@
 package vxi11srv
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -97,24 +98,13 @@ func Start(h Handler, register bool, logf func(string, ...any)) (*Server, int, e
 			logf("vxi11: portmap registration failed: %v (clients cannot GETPORT)", err)
 		}
 	}
-	go s.acceptLoop()
+	go ServeConns(ln, "VXI-11", maxConns, logf, func(c net.Conn) { (&conn{c: c, srv: s}).serve() })
 	return s, port, nil
 }
 
 // Close stops accepting links; established ones end with their connection.
 // TRLC-LINKS: REQ-DSO-024
 func (s *Server) Close() error { return s.ln.Close() }
-
-// TRLC-LINKS: REQ-DSO-024
-func (s *Server) acceptLoop() {
-	for {
-		c, err := s.ln.Accept()
-		if err != nil {
-			return
-		}
-		go (&conn{c: c, srv: s}).serve()
-	}
-}
 
 // ---- record marking (spec 11 §1.3) ----
 
@@ -123,8 +113,13 @@ func (s *Server) acceptLoop() {
 // capped at maxRecvSize; the header + payload fit comfortably below this).
 const maxRecord = maxRecvSize + 0x10000
 
+// maxCall bounds a message of a connection without the link: a create_link
+// or destroy_link call, never data.
+const maxCall = 0x10000
+
+// readRecord reads one message of at most limit bytes.
 // TRLC-LINKS: REQ-DSO-024
-func readRecord(r io.Reader) ([]byte, error) {
+func readRecord(r io.Reader, limit int) ([]byte, error) {
 	var msg []byte
 	for {
 		var hdr [4]byte
@@ -134,7 +129,7 @@ func readRecord(r io.Reader) ([]byte, error) {
 		mark := binary.BigEndian.Uint32(hdr[:])
 		n := int(mark & 0x7fffffff)
 		// Against the room left: the sum overflows the ARM scopes' 32-bit int.
-		if n > maxRecord-len(msg) {
+		if n > limit-len(msg) {
 			return nil, fmt.Errorf("vxi11: record too large (%d more bytes after %d)", n, len(msg))
 		}
 		// Read straight onto the message's end: no fragment copied twice.
@@ -209,10 +204,10 @@ func (x *xdr) skipAuth() {
 	n := int(x.u32())
 	// Same overflow-safe advance as opaque(): never let a hostile auth length
 	// push x.off past the buffer via wraparound (it would corrupt every
-	// subsequent bound check). Clamp to the end; the next read sets err.
+	// subsequent bound check). Clamp to the end and set err.
 	pad := (n + 3) &^ 3
 	if x.err || n < 0 || pad < n || pad > len(x.b)-x.off {
-		x.off = len(x.b)
+		x.off, x.err = len(x.b), true
 		return
 	}
 	x.off += pad
@@ -243,22 +238,27 @@ func (cn *conn) serve() {
 		cn.srv.release(cn)
 		_ = cn.c.Close()
 	}()
+	r := bufio.NewReader(cn.c)
 	for {
-		msg, err := readRecord(cn.c)
+		msg, err := cn.next(r)
 		if err != nil {
 			return
 		}
 		x := &xdr{b: msg}
 		xid := x.u32()
-		if x.u32() != 0 { // msg_type CALL
-			continue
-		}
+		msgType := x.u32()
 		x.u32() // rpc_vers
 		prog := x.u32()
 		x.u32() // vers
 		proc := x.u32()
 		x.skipAuth()
 		x.skipAuth()
+		if x.err {
+			return // no RPC header: nothing after it can be trusted
+		}
+		if msgType != 0 { // not a CALL
+			continue
+		}
 
 		var results []byte
 		if prog == progCore {
@@ -275,10 +275,39 @@ func (cn *conn) serve() {
 			reply = putU32(reply, 0) // SUCCESS
 			reply = append(reply, results...)
 		}
-		if err := writeRecord(cn.c, reply); err != nil {
+		if err := writeRecord(sender{cn.c}, reply); err != nil {
 			return
 		}
 	}
+}
+
+// next is the connection's next message. The one that holds the link may
+// idle between messages as long as it likes; one without it has linkTime to
+// ask for it, so that connections doing nothing do not use up maxConns.
+// TRLC-LINKS: REQ-DSO-024
+func (cn *conn) next(r *bufio.Reader) ([]byte, error) {
+	limit, idle := maxCall, time.Now().Add(linkTime)
+	if cn.linked() {
+		limit, idle = maxRecord, time.Time{}
+	}
+	if err := cn.c.SetReadDeadline(idle); err != nil {
+		return nil, err
+	}
+	if _, err := r.Peek(1); err != nil {
+		return nil, err
+	}
+	if err := cn.c.SetReadDeadline(time.Now().Add(MessageTime)); err != nil {
+		return nil, err
+	}
+	return readRecord(r, limit)
+}
+
+// linked reports whether the connection holds the link.
+// TRLC-LINKS: REQ-DSO-024
+func (cn *conn) linked() bool {
+	cn.srv.mu.Lock()
+	defer cn.srv.mu.Unlock()
+	return cn.srv.linkOwner == cn
 }
 
 // release frees the single link when its TCP connection dies — a dropped
@@ -473,7 +502,7 @@ func registerPortmap(port int, logf func(string, ...any)) error {
 		if err := c.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 			return err
 		}
-		_, err = readRecord(c)
+		_, err = readRecord(c, maxCall)
 		return err
 	}
 	if err := call(pmapProcUnset, progCore, 1, 6, 0); err != nil {

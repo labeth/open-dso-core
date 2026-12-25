@@ -15,7 +15,7 @@ func BenchmarkReadRecord(b *testing.B) {
 	r := bytes.NewReader(msg)
 	for b.Loop() {
 		r.Reset(msg)
-		if _, err := readRecord(r); err != nil {
+		if _, err := readRecord(r, maxRecord); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -37,7 +37,7 @@ func TestReadRecordFragments(t *testing.T) {
 			want = append(want, byte(i*31+k))
 		}
 	}
-	got, err := readRecord(bytes.NewReader(in))
+	got, err := readRecord(bytes.NewReader(in), maxRecord)
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("%v: %d bytes, want %d", err, len(got), len(want))
 	}

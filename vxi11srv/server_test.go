@@ -51,7 +51,7 @@ func (tc *testClient) call(t *testing.T, proc uint32, args []byte) []byte {
 	if err := tc.c.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := readRecord(tc.c)
+	rep, err := readRecord(tc.c, maxRecord)
 	if err != nil {
 		t.Fatal(err)
 	}
