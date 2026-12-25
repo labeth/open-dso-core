@@ -87,6 +87,7 @@ type HUD struct {
 	BusyPct          float64   // its progress 0..100, <0 unknown
 	BusyPhase        int       // spinner step, advanced by the caller while busy
 	ViewPending      bool      // stopped: the shown frame is about to be replaced at the new view
+	AcqTag           string    // the acquisition mode where it is not the plain one: "Avg 256", "" else
 	Roll             bool      // the live view is rolling (slow timebase, AUTO)
 	Zoom             int       // horizontal magnification (1 = none)
 	ZoomOff          float64   // zoom-window pan offset (fraction of the record)
@@ -211,6 +212,7 @@ type Channel struct {
 	Inv   bool    // display-level trace invert (SCPI Cn:INVS)
 	OffV  float64 // applied vertical offset volts (ground markers)
 	Show  bool    // display enable
+	BW    bool    // the 20 MHz limit is on
 
 	own ownScale // the drawn record's, where it is not this one (HUD.taken)
 }

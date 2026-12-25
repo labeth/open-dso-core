@@ -451,8 +451,14 @@ func (h *hdFill) run() {
 			r.Note = "Rolling"
 		case h.f.Status.Triggered:
 			r.Note = "Triggered"
+			if tag := acqTag(&s.st); tag != "" { // why a changed signal fades in, or a trace is smooth
+				r.Note = join("Trig'd, ", tag)
+			}
 		default:
 			r.Note = "No trigger"
+			if tag := acqTag(&s.st); tag != "" {
+				r.Note = join("Not trig'd, ", tag)
+			}
 		}
 	}
 }

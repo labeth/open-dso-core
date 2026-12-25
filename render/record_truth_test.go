@@ -3,6 +3,7 @@
 package render
 
 import (
+	"bytes"
 	"slices"
 	"testing"
 
@@ -136,6 +137,43 @@ func TestAReferenceTurnsOverWithItsChannel(t *testing.T) {
 				t.Errorf("inverted %v, zoom %d, moved 1 V: the reference at code %g, the trace at %g", inv, zoom, got, want)
 			}
 		}
+	}
+}
+
+// pixRows are the pixels of rows [from, to) of m.
+// TRLC-LINKS: REQ-DSO-021
+func pixRows(m *Image565, from, to int) (b []byte) {
+	for y := from; y < to; y++ {
+		for x := range W {
+			v := at565(m, x, y)
+			b = append(b, byte(v), byte(v>>8))
+		}
+	}
+	return b
+}
+
+// The foot tells what changes the picture without a word elsewhere: the
+// acquisition mode, a channel's bandwidth limit and its invert.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-333
+func TestTheFootNamesModeLimitAndInvert(t *testing.T) {
+	hud := defaultHUD()
+	plain := footChans(nil, hud, 0, 0, 0, 1)
+	for _, set := range []func(*Channel){func(c *Channel) { c.BW = true }, func(c *Channel) { c.Inv = true }} {
+		h := hud
+		set(&h.Ch[0])
+		if footChans(nil, h, 0, 0, 0, 1) <= plain || footChans(nil, h, 0, 0, 0, 3) != footChans(nil, hud, 0, 0, 0, 3) {
+			t.Error("the channel's foot does not name its limit and invert, or does so without the room")
+		}
+	}
+	foot := func(tag string) []byte {
+		h := hud
+		h.AcqTag = tag
+		sf := NewImage565(m800)
+		Render(sf, nil, h)
+		return pixRows(sf, H-shFootH, H)
+	}
+	if bytes.Equal(foot(""), foot("Avg 256")) {
+		t.Error("the foot looks alike with and without averaging")
 	}
 }
 

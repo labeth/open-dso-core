@@ -862,7 +862,7 @@ func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, ws bool) {
 	hline(sf, 0, W-1, t, cFootLine)
 	y := textY(fSansB, t+1, shFootH-1)
 	cy := t + shFootH/2
-	var dbuf, abuf [64]byte
+	var dbuf, abuf, mbuf [64]byte
 	depth, again := "", ""
 	if f != nil {
 		if n := cmp.Or(max(f.Depth, 0), f.Len()); n > 0 {
@@ -870,6 +870,9 @@ func drawShellFoot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, ws bool) {
 		}
 	}
 	mode := trigModeName(hud)
+	if hud.AcqTag != "" { // why a changed signal fades in, or a trace is smooth
+		mode = bstr(append(append(append(mbuf[:0], hud.AcqTag...), " · "...), mode...))
+	}
 	pn := shellPaneOf(&hud.UI)
 	var segs []wsview.Seg
 	if pn != nil {
@@ -925,7 +928,7 @@ var chanShort = [MaxChans]string{"1:", "2:", "3:", "4:"}
 // footChans writes each channel's scale, coupling and probe from x and
 // returns the first free column; with no canvas it only measures. short
 // writes less: 1 the volts a division without "/div", 2 no plain coupling,
-// 3 the channel's number alone. The reason a channel that is off is sampled
+// 3 the channel's number alone, no bandwidth limit and no invert. The reason a channel that is off is sampled
 // stays: in every workspace it is why the rate is halved.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-315, REQ-DSO-333
 func footChans(sf Canvas, hud HUD, x, y, cy, short int) int {
@@ -973,6 +976,12 @@ func footChans(sf Canvas, hud HUD, x, y, cy, short int) int {
 			b = append(b, dot...)
 			b = appendProbe(b, probe)
 			b = append(b, "×"...)
+		}
+		if short < 3 && c.BW {
+			b = append(append(b, dot...), "BW"...)
+		}
+		if short < 3 && c.Inv {
+			b = append(append(b, dot...), "Inv"...)
 		}
 		put(bstr(b), col, fSansB)
 		x += 9

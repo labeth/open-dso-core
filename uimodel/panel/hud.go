@@ -3,6 +3,8 @@
 package panel
 
 import (
+	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
 )
 
@@ -90,6 +92,7 @@ func (c *Controller) HUD(chans int) render.HUD {
 			hud.Ch[ch] = c.hudChannel(s, ch)
 		}
 	}
+	hud.AcqTag = acqTag(st)
 	c.fillHUDLevel(&hud, st)
 	if st.Busy != "" && st.BusyMs >= 150 {
 		hud.Busy, hud.BusyPct, hud.BusyPhase = st.Busy, st.BusyPct, int(st.BusyMs/250)
@@ -102,4 +105,21 @@ func (c *Controller) HUD(chans int) render.HUD {
 	c.fillHUDOverlays(&hud, s)
 	c.fillHUDBode(&hud, st)
 	return hud
+}
+
+// acqTag names the acquisition mode where it is not the plain one: "Avg 256",
+// "ERes", "Peak", "Precision".
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-401
+func acqTag(st *instrument.Stats) string {
+	switch {
+	case st.AcqMode == engine.AcqAverage:
+		return join("Avg ", itoa(st.AvgCount))
+	case st.AcqMode == engine.AcqPeak:
+		return "Peak"
+	case st.AcqMode == engine.AcqPrecision:
+		return "Precision"
+	case st.AcqMode == engine.AcqEres || st.EresLen > 1:
+		return "ERes"
+	}
+	return ""
 }
