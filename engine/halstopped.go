@@ -47,6 +47,7 @@ type stoppedRecord struct {
 	whole hal.Window // the whole record's window
 	short bool       // held is the record's envelope: its samples are in the board alone
 	lost  bool       // the board did not give the samples: not asked again for this record
+	tries int        // the reads of this record that failed in a row
 	views heldViews  // the view windows held was given (heldDetails)
 }
 
@@ -213,11 +214,23 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 	f, ok := c.readWhole(ctx)
 	release()
 	if !ok {
+		if r.tries++; r.tries < stoppedTries {
+			r.due = true // the record is in the board: the next pass reads it again
+			time.Sleep(c.cfg.IdleWait)
+			return nil, Verdict{}, false
+		}
+		r.tries = 0
+		c.inst.Refused(hal.Refuse("the stopped record", "the acquisition memory did not give it"))
 		return nil, Verdict{}, false
 	}
+	r.tries = 0
 	c.hold(f)
 	return r.held, Verdict{FullRecall: true}, true
 }
+
+// stoppedTries is how often the stopped record is read before the scope gives it
+// up: a board that is short of time or memory for a moment has it still.
+const stoppedTries = 3
 
 // hold places and filters the whole record f as read and holds it.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-012
