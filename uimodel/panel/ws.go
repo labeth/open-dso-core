@@ -346,7 +346,7 @@ func (c *Controller) snapInto(s *sv) {
 	s.decCPOL, s.decCPHA, s.decLSB, s.decFormat = c.decCPOL, c.decCPHA, c.decLSB, c.decFormat
 	s.decParity, s.decInv, s.decBits = c.decParity, c.decInv, c.decBits
 	s.decLayer, s.decLayerAddr, s.decLayerDir = c.decLayer, c.decLayerAddr, c.decLayerDir
-	s.decDelayNs, s.decDelayAuto, s.decFine, s.spiEye = c.decDelayNs, c.decDelayAuto, c.decFine, c.spiEye
+	s.decDelayNs, s.decDelayAuto, s.decFine, s.spiEye = c.decDelayNs, c.decDelayAuto, c.decFine, c.spiEyeLocked()
 	s.decAuto = c.auto.filled
 	s.decMode, s.decTrig, s.decValue, s.streamList = c.decMode, c.decTrig, c.decValue, c.streamList
 	s.hasStream = c.stream != nil

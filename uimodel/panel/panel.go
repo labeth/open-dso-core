@@ -176,7 +176,7 @@ type Controller struct {
 	decDelayNs   float64
 	decDelayAuto bool
 	decFine      bool
-	spiEye       decode.SPIEye // the last full-rate SPI record's eye (PeriodS 0: none)
+	spiEye       decode.SPIEye // the last full-rate SPI record's eye (PeriodS 0: none); read through spiEyeLocked
 	// the bursts' ends and starts weighed on the records since the SPI bus
 	// or its clock rate changed (spiEyeKey): the middle after the edge or
 	// before it

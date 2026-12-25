@@ -273,3 +273,37 @@ func TestSPIEyeMeasuredOutsideBus(t *testing.T) {
 		}
 	}
 }
+
+// Auto's data delay is of the bus set now: with other lines or another clock
+// mode there is no eye yet, on the row and in what the trigger gets, until a
+// record shows it. A clock rate set leaves the bus and its eye as they are.
+// TRLC-LINKS: REQ-DSO-230
+func TestSPIEyeIsOfTheBusSet(t *testing.T) {
+	_, frames := flashRecords(t)
+	for name, change := range map[string]func(c *Controller){
+		"lines": func(c *Controller) { c.decChA, c.decChB = c.decChB, c.decChA },
+		"CPOL":  func(c *Controller) { c.decCPOL = !c.decCPOL },
+		"CPHA":  func(c *Controller) { c.decCPHA = !c.decCPHA },
+	} {
+		c, _, _ := newC(t)
+		c.mu.Lock()
+		c.decProto, c.decChA, c.decChB, c.decDelayAuto = framecalc.ProtoSPI, 1, 0, true
+		c.mu.Unlock()
+		c.noteSPIEye(c.snap(), frames[0])
+		if err := c.setSPIClock(100e6); err != nil {
+			t.Fatal(err)
+		}
+		if d, sent := c.snap().spiDelayNs(), c.serialBus(engine.SerialParams{}).SPIDelayNs; d < 6 || sent != d {
+			t.Fatalf("%s: before, the delay is %g ns and the trigger has %g", name, d, sent)
+		}
+		c.mu.Lock()
+		change(c)
+		c.mu.Unlock()
+		if txt := spiDelayText(c.snap()); txt != "Auto (no eye yet)" {
+			t.Errorf("another %s: the row says %q", name, txt)
+		}
+		if p := c.serialBus(engine.SerialParams{}); p.SPIDelayNs != 0 {
+			t.Errorf("another %s: the trigger gets %g ns", name, p.SPIDelayNs)
+		}
+	}
+}

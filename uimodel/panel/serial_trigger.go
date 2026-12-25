@@ -179,7 +179,7 @@ func (c *Controller) serialBus(p engine.SerialParams) engine.SerialParams {
 		p.Bits = c.decBits // the variant detected: trits or bytes, Oregon's version, the PJON mode, the IR protocol
 	}
 	if c.decProto == framecalc.ProtoSPI {
-		p.SPIDelayNs = spiDelayOf(c.decDelayAuto, c.decDelayNs, c.spiEye)
+		p.SPIDelayNs = spiDelayOf(c.decDelayAuto, c.decDelayNs, c.spiEyeLocked())
 	}
 	return p
 }
