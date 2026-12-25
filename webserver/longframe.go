@@ -3,6 +3,7 @@
 package webserver
 
 import (
+	"context"
 	"net/http"
 	"runtime"
 	"runtime/debug"
@@ -207,8 +208,9 @@ type memory struct {
 	HandlerPanics uint64  `json:"handler_panics"`
 	LongServed    uint64  `json:"long_served"`
 	LongRefused   uint64  `json:"long_refused"`
-	Short         bool    `json:"short"`          // of memory: what can wait is refused
-	MemoryRefused uint64  `json:"memory_refused"` // requests refused for it
+	Short         bool    `json:"short"`             // of memory: what can wait is refused
+	MemoryRefused uint64  `json:"memory_refused"`    // requests refused for it
+	Records       any     `json:"records,omitempty"` // the long records' slots (sample.SlotStats)
 }
 
 // hMemory serves the process's memory figures.
@@ -217,14 +219,22 @@ func (s *Server) hMemory(w http.ResponseWriter, _ *http.Request) {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, memory{
+	m := memory{
 		HeapInUse: ms.HeapInuse, HeapAlloc: ms.HeapAlloc, HeapSys: ms.HeapSys, HeapReleased: ms.HeapReleased, Sys: ms.Sys,
 		NextGC: ms.NextGC, Limit: debug.SetMemoryLimit(-1), TotalAlloc: ms.TotalAlloc,
 		NumGC: ms.NumGC, GCPauseMS: float64(ms.PauseTotalNs) / 1e6, Goroutines: runtime.NumGoroutine(),
 		FrameRequests: s.frameRequests.Load(), HandlerPanics: s.panics.Load(), LongServed: s.longServed.Load(), LongRefused: s.longRefused.Load(),
 		Short: s.short(), MemoryRefused: s.memRefused.Load(),
-	})
+	}
+	if s.records != nil {
+		m.Records = s.records()
+	}
+	WriteJSON(w, m)
 }
+
+// WithRecordSlots has /debug/memory state the long records' slots.
+// TRLC-LINKS: REQ-DSO-161
+func WithRecordSlots(stats func() any) Option { return func(s *Server) { s.records = stats } }
 
 // WithMemoryShort tells the server when the scope is short of memory: it then
 // refuses what can wait (canWait) and frame requests beyond one page's.
@@ -243,12 +253,38 @@ func (s *Server) refuseShort(w http.ResponseWriter) {
 	http.Error(w, "the scope is short of memory: ask again in a moment", http.StatusServiceUnavailable)
 }
 
-// canWait is h, refused while the scope is short of memory: a picture or a
-// record of megabytes, made for the request.
+// The wait of a request that can wait: longer than two collections of the
+// scope's memory watch are apart, so that a request is refused only for memory
+// in use, never for garbage not collected yet.
+const (
+	shortWait = 4 * time.Second
+	shortLook = 100 * time.Millisecond
+)
+
+// enoughSoon waits, shortWait at most, until the scope is not short of memory;
+// false when it still is or the asker has gone.
+// TRLC-LINKS: REQ-DSO-161
+func (s *Server) enoughSoon(ctx context.Context) bool {
+	for end := time.Now().Add(shortWait); s.short(); {
+		if time.Now().After(end) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(shortLook):
+		}
+	}
+	return true
+}
+
+// canWait is h for a picture or a record of megabytes, made for the request:
+// while the scope is short of memory it waits (enoughSoon), and is refused
+// when that does not end.
 // TRLC-LINKS: REQ-DSO-161
 func (s *Server) canWait(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.short() {
+		if !s.enoughSoon(r.Context()) {
 			s.refuseShort(w)
 			return
 		}

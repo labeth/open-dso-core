@@ -3,6 +3,7 @@
 package superres
 
 import (
+	"math"
 	"strconv"
 )
 
@@ -16,9 +17,15 @@ func (st *Stack) drizzleHit(ch int, sig []float32, p float64, odd bool) {
 	K, G, n := st.K, st.Nbins, st.N
 	C := &st.C[ch]
 	invK := 1.0 / float64(K)
-	sum, sum2, cnt := C.sum[:G], C.sum2[:G], C.cnt[:G]
-	sumA, cntA := C.sumA[:G], C.cntA[:G]
+	sum, cnt := C.sum[:G], C.cnt[:G]
+	step := statStep(G)
+	stat, k := 0, 0 // the next bin the noise is read at, and its place
 	for b := range sum {
+		at := b == stat
+		if at {
+			stat += step
+			k++
+		}
 		t := p + float64(b)*invK
 		if t < 0 { // before the frame (math.Floor's negative case)
 			continue
@@ -31,13 +38,16 @@ func (st *Stack) drizzleHit(ch int, sig []float32, p float64, odd bool) {
 		a := float64(sig[i0]) * (1 - w)
 		bb := float64(sig[i0+1]) * w
 		v := a + bb
-		p2 := v * v // materialize (no FMA fuse)
 		sum[b] += v
-		sum2[b] += p2
 		cnt[b]++
+		if !at {
+			continue
+		}
+		p2 := v * v // materialize (no FMA fuse)
+		C.sum2[k-1] += p2
 		if odd {
-			sumA[b] += v
-			cntA[b]++
+			C.sumA[k-1] += v
+			C.cntA[k-1]++
 		}
 	}
 }
@@ -120,9 +130,11 @@ func (st *Stack) autoGate() (gLo, gHi int, ok bool) {
 func (st *Stack) ResetKeepRef() {
 	for ch := range st.C {
 		C := &st.C[ch]
-		for i := range C.sum {
-			C.sum[i], C.sum2[i], C.cnt[i], C.sumA[i], C.cntA[i] = 0, 0, 0, 0, 0
-		}
+		clear(C.sum)
+		clear(C.cnt)
+		clear(C.sum2)
+		clear(C.sumA)
+		clear(C.cntA)
 	}
 	st.Frames, st.Rejected, st.Clipped, st.Hits = 0, 0, 0, 0
 	st.Scores, st.Shifts = st.Scores[:0], st.Shifts[:0]
@@ -224,10 +236,15 @@ func (st *Stack) Feed(sig1, sig2 []uint8, edgeX float64) string {
 				st.C[ch].clipSkips++
 				continue
 			}
-			f := make([]float32, st.N)
+			// what drizzleHit reads: the gate from p on
+			from, to := max(int(math.Floor(p)), 0), min(int(math.Floor(p))+st.GridL+2, st.N)
+			if len(st.fed) < st.N {
+				st.fed = make([]float32, st.N)
+			}
+			f := st.fed
 			g, b := gainOffset(st.C[ch].ref, s, lag, st.GateLo, st.GateHi)
 			if g != 1 || b != 0 {
-				for i := range st.N {
+				for i := from; i < to; i++ {
 					v := (float64(s[i]) - b) / g
 					if v < 0 {
 						v = 0
@@ -235,7 +252,7 @@ func (st *Stack) Feed(sig1, sig2 []uint8, edgeX float64) string {
 					f[i] = float32(v)
 				}
 			} else {
-				for i := range st.N {
+				for i := from; i < to; i++ {
 					f[i] = float32(s[i])
 				}
 			}

@@ -34,13 +34,16 @@ type Model struct {
 	refused   []func(error)
 	frames    FrameSource
 	last      *sample.Frame
+	published uint64    // the newest published frame's number, whoever keeps the frame
 	runMem    runMemory // the trigger mode an armed single shot replaced
 	tdivs     []float64 // the timebase ladder SetTdiv snaps to
 	leases    map[string]lease
 	views     [ViewSurfaces]viewLease // each surface's view window lease (LeaseView)
 	trig      trigHealth              // the hardware triggers dropped (NoteTrigger)
 	backends  Backends
-	rateNote  string // SetRateNote
+	rateNote  string  // SetRateNote
+	peakWhy   string  // SetPeakWhy
+	peakTdivS float64 // the timebase it is of
 	caps      func() hal.TrigCaps
 	busy      busy                            // what the owner is busy with, the image (SetBusy, SetImage)
 	count     counters                        // the frames read, held and matched, the pass's stages (CountFrame)
@@ -89,6 +92,10 @@ func (m *Model) SetTrigCaps(caps func() hal.TrigCaps) {
 func (m *Model) SetFrames(src FrameSource) {
 	m.mu.Lock()
 	m.frames = src
+	if src != nil && m.last != nil {
+		m.last.Store.Drop()
+		m.last = nil
+	}
 	m.mu.Unlock()
 }
 
@@ -347,6 +354,19 @@ func (m *Model) SetRun(r RunState) {
 // TRLC-LINKS: REQ-DSO-008
 func (m *Model) Published(f *sample.Frame) {
 	m.mu.Lock()
-	m.last = f
-	m.mu.Unlock()
+	defer m.mu.Unlock()
+	m.published = f.Seq
+	if m.frames != nil {
+		return // its readers get the fan-out's
+	}
+	if m.last != nil {
+		m.last.Store.Drop()
+	}
+	g := f
+	if f.Store.Held() {
+		own := *f
+		own.Store = f.Store.Share(sample.HeldByCapture)
+		g = &own
+	}
+	m.last = g
 }

@@ -476,6 +476,12 @@ func appendFrameHeaderJSON(dst []byte, h *FrameHeader) ([]byte, error) { //nolin
 			return nil, err
 		}
 	}
+	if h.DroopHz != 0 {
+		dst = append(dst, `,"droop_hz":`...)
+		if dst, err = appendJSONFloat(dst, h.DroopHz); err != nil {
+			return nil, err
+		}
+	}
 	if h.MeasSeq != 0 {
 		dst = append(dst, `,"meas_seq":`...)
 		dst = strconv.AppendUint(dst, h.MeasSeq, 10)

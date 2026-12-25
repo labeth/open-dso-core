@@ -84,6 +84,9 @@ func (s *hdScreen) fill(h *HD, v *touchui.View) {
 		}
 	}
 	s.at, s.window, s.zoomed, s.selected, s.act = v.Trigger.At, v.Window, v.Zoomed, v.Selected, v.Notice.Act
+	for i, x := range v.Window {
+		h.c.hdWindow[i].Store(math.Float64bits(x))
+	}
 	s.notice, s.edge = v.Notice.ID != "", h.draw.cache.snap
 	for ch := range v.Channels {
 		c := &v.Channels[ch]
@@ -743,6 +746,10 @@ func (h *HD) tapRow(verb string, n, k int, p *hdPress) {
 	case touchui.Stepper:
 		h.tapStepper(verb, ct)
 	case touchui.Choice:
+		if !ct.Has(k) {
+			h.refuse("Peak detect", "Peak detect is "+h.c.eng.Snapshot().PeakWhy) // the one choice that comes and goes
+			return
+		}
 		h.choice(ct, k)
 	case touchui.Switch:
 		h.switched(ct)
@@ -1026,6 +1033,7 @@ func (h *HD) stepOnce(r *row, n int) error {
 		o := f.opts(r, false)
 		if len(o.vals) > 0 {
 			i := clampInt(slices.Index(o.vals, f.choiceOf(r))+n, 0, len(o.vals)-1)
+			i = pastUnfit(i, n, len(o.vals), func(k int) bool { return k < 8 && o.unfit>>k&1 != 0 })
 			val, ok = o.vals[skipsAuto(r, o.vals, i, n)], true
 		}
 	})
@@ -1033,6 +1041,21 @@ func (h *HD) stepOnce(r *row, n int) error {
 		return nil
 	}
 	return r.set(h.c, val)
+}
+
+// pastUnfit is choice i of n reached by a turn dir, or the next one that way
+// when i cannot be had now, or the one before it when none is.
+// TRLC-LINKS: REQ-DSO-401, REQ-DSO-212
+func pastUnfit(i, dir, n int, unfit func(int) bool) int {
+	by := choose(dir < 0, -1, 1)
+	for _, d := range [2]int{by, -by} {
+		for k := i; k >= 0 && k < n; k += d {
+			if !unfit(k) {
+				return k
+			}
+		}
+	}
+	return i
 }
 
 // hdPanPart is a detent of the horizontal position in a Zoom, as a part of the

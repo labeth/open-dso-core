@@ -318,7 +318,7 @@ func (t *HDTracer) record(l *hdLane, tr *HDTrace, p *HDPlot) bool {
 	if fresh {
 		l.key = key
 		l.mean = math.NaN() // worked out when AC asks for it
-		l.markHeld(tr.Rec, n, p.From, float64(span), t.w)
+		l.markHeld(tr.Rec, n, p.From, float64(span), t.w, interp)
 	}
 	if tr.Cpl == dsp.CoupleAC && math.IsNaN(l.mean) {
 		l.mean = hdMean(tr.Rec, q)
@@ -433,19 +433,25 @@ func (l *hdLane) line(q []uint16, rows *hdRows, left, span float64, interp bool)
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
 func (l *hdLane) gap(x int) bool { return l.anyHeld && l.held[x>>6]>>(x&63)&1 != 0 }
 
-// markHeld notes the columns whose samples no capture covered.
+// markHeld notes the columns whose samples no capture covered, and those that lie
+// off the record's n samples.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-402
-func (l *hdLane) markHeld(tr *sample.Trace, n int, left, span float64, w int) {
+func (l *hdLane) markHeld(tr *sample.Trace, n int, left, span float64, w int, interp bool) {
 	l.anyHeld = false
-	if len(tr.Held) < n {
+	var held []bool
+	if len(tr.Held) >= n {
+		held = tr.Held[:n]
+	}
+	if held == nil && !offRecord(left, span, n) {
 		return
 	}
 	clear(l.held)
-	dense := span > 1.5*float64(w)
+	dense := !interp && span > 1.5*float64(w)
 	for x := range w {
-		at := tr.Held[min(max(floorInt(left+float64(x)*span/float64(w)), 0), n-1)]
+		pos := left + float64(x)*span/float64(w)
+		at := pos <= -1 || pos >= float64(n) || held != nil && held[max(int(pos), 0)]
 		if dense {
-			at = columnHeld(tr.Held[:n], left, int(span), w, x)
+			at = columnHeld(held, n, left, int(span), w, x)
 		}
 		if at {
 			l.held[x>>6] |= 1 << (x & 63)
@@ -496,12 +502,19 @@ func (t *HDTracer) envelope(l *hdLane, tr *HDTrace, p *HDPlot) {
 	if tr.Inv {
 		lo, hi = hi, lo
 	}
+	off := offRecord(left, span, n)
+	gap := true // the first column joins nothing
 	for x := range l.top {
+		if at, step := left+float64(x)*span/float64(t.w), span/float64(t.w); off && (at+step <= 0 || at >= float64(n)) {
+			gap = true
+			l.top[x], l.bot[x] = 1, 0 // off the record: empty
+			continue
+		}
 		top, bot := rows.of(hi[x]), rows.of(lo[x])
-		if x > 0 {
+		if !gap {
 			top, bot = min(top, l.bot[x-1]+1), max(bot, l.top[x-1]-1)
 		}
-		l.top[x], l.bot[x] = top, bot
+		l.top[x], l.bot[x], gap = top, bot, false
 	}
 }
 

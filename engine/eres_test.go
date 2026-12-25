@@ -13,8 +13,7 @@ func TestEres(t *testing.T) {
 	c := []uint8{100, 100, 100, 104, 104, 104, 100, 100}
 	f := &sample.Frame{Traces: []sample.Trace{{Codes8: append([]uint8(nil), c...)}, {Codes8: append([]uint8(nil), c...)}}, SampleS: 1e-6}
 	f.SetLen(len(c))
-	var scratch []uint16
-	Eres(f, 4, &scratch)
+	Eres(f, 4)
 	for i := range f.Traces {
 		if len(f.Traces[i].Precision) != len(c) {
 			t.Fatalf("trace %d: no precision", i)

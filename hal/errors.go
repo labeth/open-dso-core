@@ -13,6 +13,11 @@ type Refusal struct { //nolint:errname // the HAL contract's word for a refused 
 // TRLC-LINKS: REQ-DSO-1001
 func (r *Refusal) Error() string { return r.Feature + ": " + r.Reason }
 
+// ModeRefusal is the feature a planner's refusal names when the board does not
+// do the acquisition mode asked for: the engine then takes normal records, and
+// works on them or says that the mode is not in effect.
+const ModeRefusal = "acquisition mode"
+
 // Refuse returns a *Refusal as an error.
 // TRLC-LINKS: REQ-DSO-1001
 func Refuse(feature, reason string) error { return &Refusal{Feature: feature, Reason: reason} }

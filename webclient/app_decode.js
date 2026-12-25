@@ -128,14 +128,14 @@ function decKey() { return [dcfg.proto, dcfg.line, dcfg.scl, dcfg.sda, dcfg.clk,
 // TRLC-LINKS: REQ-DSO-207
 function computeDecode() {
   dcfg.result = null;
-  if (dcfg.proto === "off" || !frame || frame.is_env || (frame.peak_detect && !frame.ordered) || !frame.c1) { updateDecodeResults(); return; }
-  const colTimeS = frameDtS(frame, frame.c1.length); // dt_s-aware: true baud on the 1-200 ns/div nominal bands
-  const [from, to] = capturedRange(frame, frame.c1.length); // what decCodes gives
+  if (dcfg.proto === "off" || !frame || frame.is_env || (frame.peak_detect && !frame.ordered) || !frameLen(frame)) { updateDecodeResults(); return; }
+  const colTimeS = frameDtS(frame, frameLen(frame)); // dt_s-aware: true baud on the 1-200 ns/div nominal bands
+  const [from, to] = capturedRange(frame, frameLen(frame)); // what decCodes gives
   const cfg = { inverted: !!dcfg.inverted, threshold: dcfg.auto ? null : +$("decThr").value, guard: 4, fmt: dcfg.fmt };
   let r = null;
   if (dcfg.proto === "uart") {
     // the hardware matcher's character fixes the framing (frame.match_end_s)
-    const n = frame.c1.length, anchor = frame.match_end_s != null && frame.edge_frac >= 0 && colTimeS > 0 ? frame.edge_frac * n + frame.match_end_s / colTimeS - from : null;
+    const n = frameLen(frame), anchor = frame.match_end_s != null && frame.edge_frac >= 0 && colTimeS > 0 ? frame.edge_frac * n + frame.match_end_s / colTimeS - from : null;
     r = decodeUART(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { inverted: !!dcfg.inverted, baud: dcfg.baud > 0 ? dcfg.baud : null, bits: dcfg.bits, parity: dcfg.parity, anchor }));
   }
   else if (dcfg.proto === "i2c")
@@ -271,7 +271,7 @@ function updateDecodeResults() {
   if (!r) { $("decodeText").value = ""; $("decodeCount").textContent = ""; return; }
   if (!r.ok) { $("decodeText").value = "(no decode)"; $("decodeCount").textContent = r.error || "no signal"; return; }
   $("decodeText").value = r.text;
-  const units = listedUnits(r, frame && frame.c1 ? frame.c1.length : 0); // the packet list's, not a byte the record's edge cut
+  const units = listedUnits(r, frameLen(frame)); // the packet list's, not a byte the record's edge cut
   $("decodeCount").textContent = units + " " + unitWord(r.proto, units) + (r.meta && r.meta.noCS ? " · no CS" : "");
 }
 
@@ -308,8 +308,8 @@ function decRows(r) {
 function drawDecode(g) {
   if (view.mode !== "YT" || dcfg.proto === "off" || !frame || frame.is_env) return;
   const r = dcfg.result;
-  if (!r || !r.ok || !r.spans.length || !frame.c1) return;
-  const PH = plotH(), n = frame.c1.length, bandH = 20 * dpr, bandY = PH + 4 * dpr;
+  if (!r || !r.ok || !r.spans.length || !frameLen(frame)) return;
+  const PH = plotH(), n = frameLen(frame), bandH = 20 * dpr, bandY = PH + 4 * dpr;
   const spans = r.spans, rows = decRows(r), two = rows.some((v) => v > 0);
   g.save();
   g.fillStyle = ink("card"); g.fillRect(0, PH, CW, CH - PH);

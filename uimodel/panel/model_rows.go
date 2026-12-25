@@ -14,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -720,6 +721,10 @@ func chanSwitchRow(id, label, help string, rel func(*sv) bool, why string, on fu
 	}
 }
 
+// noPeakHere is peak detect among the modes where it is not to be had
+// (Stats.PeakWhy); choosing it says why.
+const noPeakHere = "Peak (not here)"
+
 // acqRows are the ACQ tab's rows: the acquisition, super-res and run
 // control.
 // TRLC-LINKS: REQ-DSO-212
@@ -727,21 +732,30 @@ func acqRows() []*row {
 	isSRAM := func(s *sv) bool { return s.st.BandKind == "sram" }
 	mode := &row{
 		id: "acq.mode", label: "Mode", kind: wsview.Enum,
-		help: "Normal, averaging, enhanced resolution, peak detect or precision.",
+		help: "Normal, averaging, enhanced resolution, peak detect or precision. Precision keeps 16-bit samples of the chosen rate: 3 dB down at 0.26 of it, and no edge overshoots.",
 		opts: func(s *sv) []opt {
-			o := []opt{{0, "Normal"}, {1, "Average"}, {2, "ERes"}, {3, "Peak"}}
+			o := []opt{{0, "Normal"}, {1, "Average"}, {2, "ERes"}, {engine.AcqPeak, "Peak"}}
+			if s.st.PeakWhy != "" {
+				o[3].t = noPeakHere
+			}
 			if isSRAM(s) {
 				o = append(o, opt{4, "Precision"})
 			}
 			return o
 		},
-		get: func(s *sv) int { return s.st.AcqMode },
-		set: func(c *Controller, v int) error { return c.setAcqMode(v) },
-		def: func(c *Controller) error { return c.setAcqMode(0) },
+		get: func(s *sv) int {
+			if s.st.AcqMode == engine.AcqPeak && s.st.PeakWhy != "" {
+				return engine.AcqNormal // what is recorded; the choice stays for a setting that has it
+			}
+			return s.st.AcqMode
+		},
+		parse: func(_ *sv, t string) (int, bool) { return engine.AcqPeak, strings.EqualFold(t, "Peak") }, // not here: setAcqMode says why
+		set:   func(c *Controller, v int) error { return c.setAcqMode(v) },
+		def:   func(c *Controller) error { return c.setAcqMode(0) },
 	}
 	avg := &row{
 		id: "acq.averages", label: "Averages", kind: wsview.Enum,
-		help: "Waveforms averaged; picking a count also selects Average.",
+		help: "Captures laid on each other at the trigger: their mean, then a running mean once that many are in. The head and Bandwidth left say how much of the signal's bandwidth remains. Picking a count also selects Average.",
 		knob: "Picking a count sets Mode = Average. 256: Position < >.",
 		rel:  func(s *sv) bool { return s.st.AcqMode == engine.AcqAverage }, why: "Mode = Average (picking a count sets it)",
 		opts:  staticOpts([]opt{{4, "4"}, {16, "16"}, {32, "32"}, {64, "64"}, {128, "128"}, {256, "256"}}),
@@ -758,12 +772,12 @@ func acqRows() []*row {
 	}
 	eres := &row{
 		id: "acq.eres", label: "ERes length", kind: wsview.Enum,
-		help: "Enhanced-resolution filter length; picking a length also selects ERes.",
-		knob: "Picking a length sets Mode = ERes. 63: Position < >.",
+		help: "Samples meant into one: less noise, and less bandwidth the longer the length and the slower the time/div. The head and Bandwidth left say how much remains. Picking a length also selects ERes.",
+		knob: "Picking a length sets Mode = ERes.",
 		rel:  func(s *sv) bool { return s.st.AcqMode == 2 }, why: "Mode = ERes (picking a length sets it)",
-		opts:  staticOpts([]opt{{1, "1"}, {3, "3"}, {7, "7"}, {15, "15"}, {31, "31"}, {63, "63"}}),
+		opts:  staticOpts([]opt{{3, "3"}, {7, "7"}, {15, "15"}, {31, "31"}, {63, "63"}}),
 		get:   func(s *sv) int { return s.st.EresLen },
-		quick: []int{1, 3, 7, 15, 31},
+		quick: []int{3, 7, 15, 31, 63},
 		set: func(c *Controller, v int) error {
 			c.eng.SetEresLen(v)
 			if c.eng.Snapshot().AcqMode != 2 {
@@ -771,7 +785,7 @@ func acqRows() []*row {
 			}
 			return nil
 		},
-		def: func(c *Controller) error { c.eng.SetEresLen(1); return nil },
+		def: func(c *Controller) error { c.eng.SetEresLen(instrument.DefaultEresLen); return nil },
 	}
 	depth := &row{
 		id: "acq.depth", label: "Memory depth", kind: wsview.Enum,

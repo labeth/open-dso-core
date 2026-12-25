@@ -30,6 +30,7 @@ func Thin(f *sample.Frame, samples int) *sample.Frame {
 		return f
 	}
 	v := *f
+	v.Store, v.Lasting = sample.Hold{}, false // its words are its own
 	v.Traces = make([]sample.Trace, len(f.Traces))
 	for i := range f.Traces {
 		t := &f.Traces[i]

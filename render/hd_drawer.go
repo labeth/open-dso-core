@@ -709,6 +709,9 @@ func (d *HD) oneOption(w *hdDrawerRow, l *hdWordLook, k int, b image.Rectangle, 
 	case chosen:
 		d.cutBox(b.Min.X, b.Min.Y, b.Dx(), b.Dy(), hdCornerK, d.c(hdChosen))
 		ink = d.c(hdChosenInk)
+	case !ct.Has(k):
+		d.boxed(b, d.c(hdHair))
+		ink = d.c(hdOffInk)
 	default:
 		d.boxed(b, d.c(hdHair))
 	}

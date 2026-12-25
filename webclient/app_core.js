@@ -354,7 +354,8 @@ function applyStatus() {
   setFromStatus($("ttype"), st.trig_type || 0);
   updateTriggerQualifiers(st.trig_qual);
   updateQualRow();
-  setFromStatus($("acq"), st.acq_mode || 0);
+  acqPeak(st.peak_why || "");
+  setFromStatus($("acq"), st.acq_mode === 3 && st.peak_why ? 0 : st.acq_mode || 0);
   updateAcqN();
   if (!held($("memdepth")) && st.mem_depth !== undefined) memDepthShow($("memdepth"), st.mem_depth);
   upd($("memdepth"), "disabled", st.band === "sram");
@@ -528,7 +529,7 @@ function updateAcqN() {
   const counted = acqCounted(m === 2 ? "eres" : "avgcount");
   if (!counted) row.hidden = true;
   else if (m === 1 || m === 4) { fillAcqN([1, 4, 16, 32, 64, 128, 256], st ? st.avg_count : 16); row.hidden = false; $("acqnLbl").textContent = "Averages"; }
-  else if (m === 2) { fillAcqN([3, 7, 15, 31, 63], st ? st.eres_len : 1); row.hidden = false; $("acqnLbl").textContent = "ERes length"; }
+  else if (m === 2) { fillAcqN([3, 7, 15, 31, 63], st ? st.eres_len : 15); row.hidden = false; $("acqnLbl").textContent = "ERes length"; }
   else row.hidden = true;
   const names = ["normal", "average", "ERes", "peak detect", "precision"];
   // the header: the model's memory class (DL+), the rate each channel samples
@@ -538,7 +539,10 @@ function updateAcqN() {
   const sub = red ? red.charAt(0).toUpperCase() + red.slice(1).trim() : dl ? "DL+" : perCh;
   const rowOff = !dl; // the DL+ names its rate here
   if ($("rateRow").hidden !== rowOff) $("rateRow").hidden = rowOff;
-  const an = m === 1 ? "Use a repeatable, stable trigger for averaging. Return to Normal to inspect individual captures." : "";
+  let an = m === 1 ? "Use a repeatable, stable trigger for averaging: the captures' mean, then a running mean. Return to Normal to inspect individual captures." : "";
+  const left = (m === 1 || m === 2) && frame && /average|ERES/.test(frame.filter || "") ? frame.bandwidth_hz : 0;
+  if (left > 0) an += (an ? " " : "") + "At this time/div it keeps the signal up to " + engTrim(+left.toPrecision(2), "Hz") + ".";
+  if (!an && st && st.acq_mode === 3 && st.peak_why) an = "Normal records: peak detect is " + st.peak_why;
   if ($("avgNote").textContent !== an) { $("avgNote").textContent = an; $("avgNote").hidden = !an; }
   if ($("acqSub").textContent !== sub) $("acqSub").textContent = sub;
 }
@@ -622,7 +626,7 @@ let viewLeased = false; // the last poll asked for a view window
 // TRLC-LINKS: REQ-DSO-202
 function viewZoomed() {
   const f = frame;
-  return userZoomed && view.mode === "YT" && !!f && !!f.peak_detect && f.win_frac > 0 && !!f.c1 && f.c1.length > 1 && !!st && st.running;
+  return userZoomed && view.mode === "YT" && !!f && !!f.peak_detect && f.win_frac > 0 && frameLen(f) > 1 && !!st && st.running;
 }
 
 // viewParam is the poll's view-window lease: zoomed into a running live
@@ -633,7 +637,7 @@ function viewZoomed() {
 // cost frames, stop at once.
 // TRLC-LINKS: REQ-DSO-202
 function viewParam() {
-  const f = frame, w = view.win, n = f && f.c1 ? f.c1.length : 0;
+  const f = frame, w = view.win, n = frameLen(f);
   if (viewZoomed()) {
     // value indices: the page draws value i at i/(n-1); edge_frac and
     // win_frac are fractions of n
@@ -750,7 +754,7 @@ async function fetchFftRaw() {
     fftLeased = true;
     const since = fftRaw && st && st.running ? "&since=" + fftRaw.seq : "";
     const r = await fetch("/api/frame.bin?raw=1&lease=spectrum&waitms=300" + since, within(FRAME_WAIT_MS));
-    if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && f.c1 && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
+    if (r.ok) { const f = decodeFrameReply(await r.arrayBuffer()); if (f && !f.unchanged && frameLen(f) && f.sample_s > 0) { fftRaw = f; if (view.mode === "FFT") scheduleRender(); } }
   } catch (e) { /* transient — the next tick retries */ } finally { fftRawBusy = false; }
 }
 

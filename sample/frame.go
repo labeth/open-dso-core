@@ -1,6 +1,9 @@
 package sample
 
-import "slices"
+import (
+	"slices"
+	"sync/atomic"
+)
 
 // RecordID names one stored acquisition record, so a re-read while stopped
 // and an event joined to a record find the same one.
@@ -47,6 +50,10 @@ type Conditioning struct {
 	BandwidthHz float64 // qualified flat passband; 0: no digital bandwidth limit
 	PassbandHz  float64
 	NoiseGain   float64 // ideal noise gain of the filter
+	// DroopHz is a CIC3 decimation's output rate: the samples hold frequency f
+	// at dsp.CIC3Droop(f, DroopHz) of its level, which a spectrum divides out.
+	// 0: none.
+	DroopHz float64
 }
 
 // StreamPos places a capture window on one time axis with its neighbours.
@@ -121,6 +128,10 @@ type Frame struct {
 	// Lasting says that nothing writes the frame's words again (a stopped
 	// record): who keeps it shares them (Keep) and copies none.
 	Lasting bool
+	// Store holds the slot the words lie in (Slots), when they lie in one:
+	// nothing writes them again until every hold is dropped. A frame value is
+	// one holder's; who keeps a frame takes a hold of its own (KeepFor).
+	Store Hold
 }
 
 // StoredS is the interval the record's samples were stored at: the
@@ -273,8 +284,33 @@ type Trace struct {
 	CodesPerDiv   float64
 	Probe         float64   // the probe factor Scale's volts were taken behind (0: not stated)
 	Ends          [2]uint16 // the converter's lowest and highest sample as precision words, on the 8-bit view of wider words (zero: Format's)
-	Unread        bool      // no samples: the channel was not read, and a flat line holds its place
+	Unread        bool      // no samples: the channel was not read; a flat line holds its place, or nothing (FlatLine)
 }
+
+// Absent reports a channel that was not read and has not even a flat line's
+// codes: a long record's memory is not spent on it.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func (t *Trace) Absent() bool { return t.Unread && len(t.Codes8) == 0 && len(t.Codes16) == 0 }
+
+// FlatLine is n codes of the 8-bit view at its centre, for a reader that needs
+// a line for a channel that is not there. Every caller has the same memory, as
+// long as the longest one asked for: it is not to be written. ANY.
+// TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
+func FlatLine(n int) []uint8 {
+	n = max(n, 0)
+	if p := flatLine.Load(); p != nil && len(*p) >= n {
+		return (*p)[:n:n]
+	}
+	c := slices.Repeat([]uint8{flatCode}, n)
+	flatLine.Store(&c)
+	return c
+}
+
+// flatLine is the longest flat line so far.
+var flatLine atomic.Pointer[[]uint8]
+
+// flatCode is the 8-bit view's centre.
+const flatCode = 128
 
 // Word returns sample i as a stored word, from Codes8 or Codes16.
 // TRLC-LINKS: REQ-DSO-1003
@@ -314,9 +350,7 @@ func (t *Trace) Volts(i int) float64 { return t.Scale.Volts(float64(t.Word(i))) 
 // which are read-only.
 // TRLC-LINKS: REQ-DSO-020
 func (f *Frame) CopyFrom(src *Frame) {
-	if f.Lasting { // its storage is others' too: never written again
-		*f = Frame{}
-	}
+	f.Release() // storage that is others' too is never written again
 	traces, details := f.Traces, f.Details
 	match := f.Match
 	*f = *src
@@ -331,18 +365,35 @@ func (f *Frame) CopyFrom(src *Frame) {
 	}
 	f.Match = copyPtr(match, src.Match)
 	f.Details = reuse(details, src.Details)
-	f.Lasting = false
+	f.Lasting, f.Store = false, Hold{}
 }
 
-// Keep makes f hold src for reading: a lasting frame's own storage, a copy of
-// any other's in f's.
+// Keep is KeepFor of the frame every reader shares.
 // TRLC-LINKS: REQ-DSO-1003
-func (f *Frame) Keep(src *Frame) {
-	if src.Lasting {
-		*f = *src
+func (f *Frame) Keep(src *Frame) { f.KeepFor(src, HeldByScreen) }
+
+// KeepFor makes f hold src for reading, for who: the own storage of a lasting
+// frame or one in a slot, a copy of any other's in f's. Release ends it.
+// TRLC-LINKS: REQ-DSO-1003
+func (f *Frame) KeepFor(src *Frame, who Holder) {
+	if !src.Lasting && !src.Store.Held() {
+		f.CopyFrom(src)
 		return
 	}
-	f.CopyFrom(src)
+	h := src.Store.Share(who) // before f's own is dropped: they may be one
+	f.Release()
+	*f = *src
+	f.Store = h
+}
+
+// Release ends f's hold on storage it shares, a slot's or a lasting frame's,
+// and leaves f empty; a frame with storage of its own is left as it is.
+// TRLC-LINKS: REQ-DSO-1003
+func (f *Frame) Release() {
+	if f.Lasting || f.Store.Held() {
+		f.Store.Drop()
+		*f = Frame{}
+	}
 }
 
 // copyFrom copies src's valid prefix into t's storage.

@@ -11,8 +11,7 @@ func (st *Stack) accumCh(ch int, sig []float32, shift float64) {
 	C := &st.C[ch]
 	odd := (st.Frames & 1) == 1
 	invK := 1.0 / float64(K)
-	sum, sum2, cnt := C.sum[:nb], C.sum2[:nb], C.cnt[:nb]
-	sumA, cntA := C.sumA[:nb], C.cntA[:nb]
+	sum, cnt, step := C.sum[:nb], C.cnt[:nb], statStep(nb)
 	for bi := range sum {
 		t := float64(bi)*invK + shift
 		if t < 0 { // before the frame (math.Floor's negative case)
@@ -28,11 +27,14 @@ func (st *Stack) accumCh(ch int, sig []float32, shift float64) {
 		v := a + bb
 		p := v * v
 		sum[bi] += v
-		sum2[bi] += p
 		cnt[bi]++
+		if bi%step != 0 {
+			continue
+		}
+		C.sum2[bi/step] += p
 		if odd {
-			sumA[bi] += v
-			cntA[bi]++
+			C.sumA[bi/step] += v
+			C.cntA[bi/step]++
 		}
 	}
 }

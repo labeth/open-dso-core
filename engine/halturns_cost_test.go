@@ -35,7 +35,7 @@ func TestATurnEndsAtItsRecord(t *testing.T) {
 			c.need = need
 		}
 		f := &sample.Frame{Content: tc.content}
-		c.turnTaken(f, tc.cost)
+		c.turnTaken(f, tc.cost, false)
 		if f.Between != tc.own {
 			t.Errorf("%s: marked as one between: %v", tc.name, f.Between)
 		}

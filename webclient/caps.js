@@ -283,6 +283,18 @@ function soundNA() {
 // TRLC-LINKS: REQ-DSO-313
 function capsNote() { return capsIsDL() ? "On-chip memory only" : ""; }
 
+// acqPeak shows Peak among the modes as one that cannot be chosen, with the
+// reason why, while the scope has no peak detect at its settings ("": it has).
+// TRLC-LINKS: REQ-DSO-313
+function acqPeak(why) {
+  const o = [...$("acq").options].find((x) => x.value === "3");
+  if (!o || o._why === why || (caps && caps.acquisition && Array.isArray(caps.acquisition.modes) && !caps.acquisition.modes.includes(ACQ_MODES[3]))) return;
+  o._why = why;
+  o.disabled = !!why;
+  o.title = why && "Peak detect is " + why;
+  o.textContent = why ? "Peak (not here)" : "Peak";
+}
+
 // capsAcq makes the Acquisition panel the scope's: only the modes it reports
 // can be chosen (the others stay listed, disabled, with the reason), the
 // Memory list offers the depths it can record and names why the deeper ones

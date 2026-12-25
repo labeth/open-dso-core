@@ -61,9 +61,12 @@ func (m *Model) Snapshot() Stats {
 	if m.count.haveStages && m.count.stagesText == "" { // stated once per pass, read many times
 		m.count.stagesText = m.count.stages.String()
 	}
-	st, run, last, be := m.wantStats, m.run, m.last, m.backends
+	st, run, published, be := m.wantStats, m.run, m.published, m.backends
 	trig, bz, count := m.trig, m.busy, m.count
 	st.RateNote = m.rateNote
+	if m.peakTdivS == m.want.TimeDivS {
+		st.PeakWhy = m.peakWhy
+	}
 	if m.haveCounter {
 		if m.counterOut == nil || *m.counterOut != m.hardwareCounter { // a copy once a reading, not once a snapshot
 			counter := m.hardwareCounter
@@ -75,9 +78,8 @@ func (m *Model) Snapshot() Stats {
 	st.Roll = run == Rolling
 	st.TriggerBackend, st.SerialBackend, st.ZoneBackend = be.Trigger, be.Serial, be.Zone
 	st.FalseTriggers, st.NoiseTriggers = trig.falses, trig.recentShare(st.TdivS)
-	if last != nil {
-		st.Seq, st.Published = last.Seq, last.Seq
-	}
+	st.TrigRejected = trig.rejected(st.TdivS)
+	st.Seq, st.Published = published, published
 	bz.fill(&st)
 	count.fill(&st, time.Now())
 	return st

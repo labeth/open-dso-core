@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
@@ -439,9 +440,13 @@ func (c *Controller) setRollStream(on bool) error {
 
 // ---- acquisition ----
 
-// setAcqMode sets Normal, Average, ERes, Peak or Precision.
+// setAcqMode sets Normal, Average, ERes, Peak or Precision; Peak is refused, with
+// the reason, where the scope would record picked samples in its place.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) setAcqMode(m int) error {
+	if why := c.eng.Snapshot().PeakWhy; m == engine.AcqPeak && why != "" {
+		return hal.Refuse("peak detect", why)
+	}
 	c.eng.SetAcqMode(m)
 	return nil
 }

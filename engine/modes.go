@@ -19,7 +19,7 @@ const (
 )
 
 // EresLenForBits maps enhancement bits to a boxcar length: L = round(4^b),
-// clamped [1,64], forced odd (even L → L−1 so 64 → 63 stays in range).
+// clamped [3,64], forced odd (even L → L−1 so 64 → 63 stays in range).
 // TRLC-LINKS: REQ-DSO-012
 func EresLenForBits(bits float64) int {
 	l := int(math.Round(math.Pow(4, bits)))

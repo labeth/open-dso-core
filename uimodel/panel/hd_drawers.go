@@ -571,7 +571,7 @@ type hdOptsKey struct {
 	mathCh                                                            [2]int
 	tolCpd                                                            float64
 	srActive, noMeas, maskBusy, maskSet, stacking, streams, detecting bool
-	hardcopy, zoomed, mathOn, curOn, serial                           bool
+	hardcopy, zoomed, mathOn, curOn, serial, noPeak                   bool
 	refHas                                                            [2]bool
 	slots                                                             [setupSlots + 1]bool
 	on                                                                [maxChans]bool
@@ -585,7 +585,7 @@ func hdOptsKeyOf(s *sv) hdOptsKey {
 		maskMode: s.st.MaskMode, viewMode: s.viewMode, adsr: s.sndRow.adsr, band: s.st.BandKind, layer: s.decLayer, mathCh: s.mathCh,
 		tolCpd: s.cpdOf(s.st.TrigSource), srActive: s.srActive, noMeas: len(s.meas) == 0, maskBusy: s.maskBusy,
 		maskSet: s.st.MaskSet, stacking: s.stacking, streams: s.decMode == decModeStream, detecting: s.ui.busDetecting,
-		hardcopy: s.hasHardcopy, zoomed: s.zoom > 1, mathOn: s.mathMode != 0, curOn: s.curOn, serial: s.hasSerial,
+		hardcopy: s.hasHardcopy, zoomed: s.zoom > 1, mathOn: s.mathMode != 0, curOn: s.curOn, serial: s.hasSerial, noPeak: s.st.PeakWhy != "",
 		refHas: s.refHas, slots: s.slotUsed, on: s.chDisp,
 	}
 }
@@ -640,6 +640,9 @@ func hdChoices(s *sv, r *row) *hdOpts {
 			continue // off is a button of its own
 		}
 		o.labels, o.vals = append(o.labels, hdChoiceWord(s, r.id, x)), append(o.vals, x.v)
+		if x.t == noPeakHere {
+			o.unfit |= 1 << (len(o.vals) - 1)
+		}
 	}
 	return o
 }
@@ -1155,7 +1158,7 @@ func (h *hdFill) chooser(ct *touchui.Control, r *row) {
 			ct.On = 0
 		}
 	default:
-		ct.Options, ct.On = o.labels, at
+		ct.Options, ct.On, ct.Unfit = o.labels, at, o.unfit
 		if ct.Kind == touchui.Stepper {
 			ct.Value = h.setting(r)
 		}

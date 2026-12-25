@@ -335,7 +335,7 @@ $("eCSV").onclick = () => {
   // dt_s is the true capture pitch; col_span_s is a display nominal on the
   // 1–200 ns/div bands (2 ns/sample shown at 1 ns — see frameReply.DtS).
   // Fall back for client-synthesized frames and captures saved before dt_s.
-  const dt = frame.dt_s > 0 ? frame.dt_s : (frame.col_span_s || 0) / frame.c1.length;
+  const dt = frame.dt_s > 0 ? frame.dt_s : (frame.col_span_s || 0) / frameLen(frame);
   // a column per channel of the scope, in volts at the probe tip: (unit −
   // 128)·vpc − off, whatever the scope's code format (a channel the frame
   // does not carry leaves its column empty)
@@ -347,7 +347,7 @@ $("eCSV").onclick = () => {
   // so exporting every point (>1M) means ~0.5 s of number-formatting for
   // sub-sample rows that carry no new data. Cap at ~131072 rows — beyond the
   // raw record's real content — and note it in the header.
-  const N = frame.c1.length, CAP = 131072;
+  const N = frameLen(frame), CAP = 131072;
   const step = N > CAP ? Math.ceil(N / CAP) : 1;
   const rowsN = Math.ceil(N / step);
   const rows = new Array(rowsN + 1);
@@ -445,9 +445,9 @@ const expo = { froze: false, t: 0 };
 // TRLC-LINKS: REQ-DSO-314
 function expCsvPlan(f) {
   if (!f) return { why: "There is no frame yet." };
-  if (!f.c1 || !f.c1.length) return { why: "This frame carries no sampled data." };
+  if (!frameLen(f)) return { why: "This frame carries no sampled data." };
   if (f.is_env) return { why: "This frame is a min/max envelope, not samples. Use a faster timebase or Stop, then export." };
-  const N = f.c1.length, CAP = 131072, step = N > CAP ? Math.ceil(N / CAP) : 1;
+  const N = frameLen(f), CAP = 131072, step = N > CAP ? Math.ceil(N / CAP) : 1;
   const dt = f.dt_s > 0 ? f.dt_s : (f.col_span_s || 0) / N;
   return { N, step, rows: Math.ceil(N / step), dt, span: N * dt, trig: f.edge_frac >= 0 };
 }

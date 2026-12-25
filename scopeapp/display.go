@@ -271,10 +271,19 @@ func (d *display) Render(dst render.Canvas) {
 	fo.WithFrame(func(f *sample.Frame) {
 		if f != nil {
 			hud.SampleS, hud.RecordHz = f.SampleS, recordHz(f)
+			d.nameMode(f, &hud)
 			hud.Trigd = f.Status.Triggered
 		}
 		render.Render(dst, f, hud)
 	})
+}
+
+// nameMode names in hud what frame f went through (panel.AcqName).
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-211
+func (d *display) nameMode(f *sample.Frame, hud *render.HUD) {
+	if c := d.env.UI; c != nil {
+		hud.AcqName = c.AcqNameOf(f)
+	}
 }
 
 // recordHz is the rate frame f's record was stored at: the converters' rate
@@ -692,6 +701,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 			if f != nil { //nolint:nestif // the frame's fields copied into the HUD only with a frame
 				hud.Trigd = f.Status.Triggered // the on-screen TRIG'd indicator
 				hud.SampleS, hud.RecordHz = f.SampleS, recordHz(f)
+				d.nameMode(f, &hud)
 				if d.cfg.OnFrame != nil {
 					d.cfg.OnFrame(f, &hud)
 				} else {

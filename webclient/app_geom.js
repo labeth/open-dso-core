@@ -120,7 +120,7 @@ function goHome() { if (frame) { const h = homeWindow(frame); view.win.a = h.a; 
 
 // Acquisition signature: a change (band/env/depth/run-state) re-homes the window.
 // TRLC-LINKS: REQ-DSO-202
-function acqSig(f) { return (f.is_env ? "E" : "") + ":" + (f.c1 ? f.c1.length : 0) + ":" + ((st && st.running) ? "R" : "S"); }
+function acqSig(f) { return (f.is_env ? "E" : "") + ":" + frameLen(f) + ":" + ((st && st.running) ? "R" : "S"); }
 
 // winRange returns the column index range [iLo,iHi] visible in view.win (a small
 // margin so segments enter/exit cleanly). Iterating only these is also faster

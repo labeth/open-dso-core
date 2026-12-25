@@ -13,6 +13,12 @@ type ReadRequest struct {
 	Record   RecordID
 	Segments [2]int // [first, last); {0, 1} for one record
 	Windows  []Window
+	// Store gives a board that sizes a frame the memory for its samples,
+	// counted over every channel it stores: the board puts the codes and
+	// precision words there and the hold in Frame.Store. No hold without an
+	// error: they are few, and the board allocates. An error ends the read:
+	// the scope has no memory for them now. nil: the board allocates.
+	Store func(samples int) (sample.Hold, error)
 }
 
 // Window is one span of a stored record to deliver.

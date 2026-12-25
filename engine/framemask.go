@@ -215,7 +215,7 @@ func (x *FrameMask) Test(f *sample.Frame, posFrac float64, averaged bool, basis 
 		}
 	}
 	valid := f.Len()
-	fits := tr != nil && !averaged && f.TriggerAt >= 0 && valid > 0 && !f.Flags.Has(sample.Roll)
+	fits := tr != nil && !tr.Unread && !averaged && f.TriggerAt >= 0 && valid > 0 && !f.Flags.Has(sample.Roll)
 	if fits && !x.scaleOK {
 		x.scale, x.basis, x.scaleOK = tr.Scale, basis, true
 		if !m.PosOK {

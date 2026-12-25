@@ -48,6 +48,7 @@ type Server struct {
 	// is never); memRefused counts what was refused for it.
 	memShort   func() bool
 	memRefused atomic.Uint64
+	records    func() any // the long records' slots, for /debug/memory; nil: none
 
 	pprof bool
 	proof func() (PanelProof, error) // the panel's page read back (WithPanelProof)

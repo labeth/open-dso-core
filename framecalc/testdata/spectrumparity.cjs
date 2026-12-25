@@ -5,7 +5,7 @@ const fs = require("fs"), path = require("path");
 const P = require(path.resolve(process.argv[3], "peaks.js"));
 const vs = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const out = vs.map((v) => {
-  const s = P.fftReduce(Float64Array.from(v.samples), v.nyq, v.band, v.maxN, v.win);
+  const s = P.fftReduce(Float64Array.from(v.samples), v.nyq, v.band, v.maxN, v.win, v.droop);
   return s ? { name: v.name, half: s.half, nyq: s.nyq, fs: s.fs, points: s.points, peak: s.peak, rbw: s.rbwHz, mags: Array.from(s.mags) } : { name: v.name, half: 0 };
 });
 process.stdout.write(JSON.stringify(out));

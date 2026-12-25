@@ -24,7 +24,7 @@ const c={document:{
   // the page's colours (app_skin.js)
   // TRLC-LINKS: REQ-DSO-323
   ink:(t,night)=>night||'#000000'};
-vm.createContext(c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(fs.readFileSync('app_precision.js','utf8'),c);
+c.frameLen = require('./decode.js').frameLen; vm.createContext(c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(fs.readFileSync('app_precision.js','utf8'),c);
 (async()=>{
 await els.precisionFit.onclick();const before=els.precisionFitResult.textContent;assert.match(before,/2\.4000V pp/);
 c.st.vdiv1=.5;await els.precisionFit.onclick();assert.equal(els.precisionFitResult.textContent,before,'stopped display settings cannot rescale capture volts');

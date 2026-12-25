@@ -30,6 +30,7 @@ for (const proto of ['manchester', 'spi']) {
     stParseAddr: () => -1,
     // TRLC-LINKS: REQ-DSO-206
     stParsePattern: () => ({ bytes: [0x55], pattern: [] }) };
+  c.frameLen = require('./decode.js').frameLen;
   vm.createContext(c);
   vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
   vm.runInContext(compute + params, c);

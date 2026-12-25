@@ -41,6 +41,7 @@ func FPGAStack(moments []FPGAStackMoments, k, align, hits, frames int, sampleS f
 		return nil, fmt.Errorf("FPGA stack: align channel %d", align)
 	}
 	st := New(len(moments)/2/k, k)
+	st.room(st.Nbins)
 	for b := range st.Nbins {
 		for ch := range 2 {
 			m := moments[2*b+ch]
@@ -49,10 +50,10 @@ func FPGAStack(moments []FPGAStackMoments, k, align, hits, frames int, sampleS f
 			}
 			c := &st.C[ch]
 			c.sum[b] = fpgaQ(m.Sum, 24)
-			c.sum2[b] = fpgaQ(m.SumSquares, 48)
-			c.cnt[b] = float64(m.Count)
-			c.sumA[b] = fpgaQ(m.SumOdd, 24)
-			c.cntA[b] = float64(m.CountOdd)
+			c.cnt[b] = m.Count
+			if step := statStep(st.Nbins); b%step == 0 {
+				c.sum2[b/step], c.sumA[b/step], c.cntA[b/step] = fpgaQ(m.SumSquares, 48), fpgaQ(m.SumOdd, 24), m.CountOdd
+			}
 		}
 	}
 	st.Align, st.Hits, st.Frames, st.SampleS = align, hits, frames, sampleS

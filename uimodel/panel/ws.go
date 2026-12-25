@@ -371,7 +371,7 @@ func (c *Controller) snapInto(s *sv) {
 	s.srStopMode, s.srStopVal, s.srStatus = c.srStopMode, c.srStopVal, c.srStatus
 	s.srManLo, s.srManHi, s.srFPGABusy = c.srManLo, c.srManHi, c.srFPGABusy
 	if c.srStack != nil {
-		s.srGateLo, s.srGateHi, s.srN = c.srStack.GateLo, c.srStack.GateHi, c.srStack.N
+		s.srGateLo, s.srGateHi, s.srN = c.srGate()
 	}
 	s.maskN, s.maskTol, s.maskBusy, s.maskMsg = c.maskN, c.maskTol, c.maskBuilding, c.maskMsg
 	s.meas = slices.Clip(c.meas)

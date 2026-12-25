@@ -171,8 +171,8 @@ func TestHALRollKeepsItsViewAcrossARestart(t *testing.T) {
 	r.again = true // the stream started again: 0.5 s later, two new samples
 	r.add(block(150, 160), none, now.Add(500*time.Millisecond))
 	v, h := r.volts[0][len(r.volts[0])-8:], r.held[len(r.held)-8:]
-	want := []float32{2, 2, 12, 2, 12, 2, 22, 32}
-	wantHeld := []bool{true, false, false, true, true, true, false, false}
+	want := []float32{2, 12, 2, 12, 2, 12, 22, 32} // three samples lost: two whole pairs
+	wantHeld := []bool{false, false, true, true, true, true, false, false}
 	for i := range want {
 		if v[i] != want[i] || h[i] != wantHeld[i] {
 			t.Fatalf("the kept view %v held %v, want %v held %v", v, h, want, wantHeld)

@@ -274,3 +274,25 @@ func TestTheMaskGoesWithTheTrigger(t *testing.T) {
 		}
 	}
 }
+
+// A mask on a channel that was not read, and has no samples, is not tested.
+// TRLC-LINKS: REQ-DSO-014
+func TestFrameMaskOfAChannelThatIsOff(t *testing.T) {
+	const n = 1000
+	x := NewFrameMask()
+	lo, hi := make([]uint8, n), make([]uint8, n)
+	for i := range lo {
+		lo[i], hi[i] = 100, 150
+	}
+	x.SetMask(&Mask{Lo: lo, Hi: hi, WinCols: n, Ch: 2, TdivS: 1e-7, SampleS: 1e-9})
+	x.SetMaskMode(MaskTest)
+	f := maskFrame(n, 2, 120, 120, 0)
+	if x.Test(f, .5, false, MaskBasis{}); x.Counts().Pass != 1 {
+		t.Fatalf("the mask is not tested: %+v", x.Counts())
+	}
+	f.Traces = append(f.Traces, sample.Trace{Ch: 1, Codes16: f.Traces[0].Codes16, Valid: n, Scale: sample.Scale{PerCode: 1}})
+	f.Traces[0].Unread, f.Traces[0].Codes16 = true, nil
+	if fail, _ := x.Test(f, .5, false, MaskBasis{}); fail || x.Counts().Skip != 1 {
+		t.Errorf("failed %v, counts %+v", fail, x.Counts())
+	}
+}

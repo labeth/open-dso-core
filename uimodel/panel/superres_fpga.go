@@ -90,7 +90,8 @@ func (c *Controller) srFPGARun() {
 		c.srSetStatus("FPGA stacking takes C1 or C2")
 		return
 	}
-	var sig []uint8
+	var level, hysteresis uint8
+	swing := false
 	var fine []float64
 	var sampleS, edgeX float64
 	var taken [2]sample.Trace
@@ -103,24 +104,26 @@ func (c *Controller) srFPGARun() {
 			return
 		}
 		src, q := f.Codes8(ch), f.Precision(ch)
-		sig = append([]uint8(nil), src[:f.Len()]...)
-		fine = make([]float64, f.Len())
+		if level, hysteresis, swing = fpgaLevel(src[:f.Len()]); !swing || !match {
+			return
+		}
+		a, b, at := superres.TemplateStretch(f.Len(), f.TriggerAt)
+		fine = make([]float64, b-a)
 		for i := range fine {
 			if len(q) >= f.Len() {
-				fine[i] = float64(q[i]) / 256
+				fine[i] = float64(q[a+i]) / 256
 			} else {
-				fine[i] = float64(src[i])
+				fine[i] = float64(src[a+i])
 			}
 		}
-		sampleS, edgeX = f.SampleS, f.TriggerAt
+		sampleS, edgeX = f.SampleS, at
 		taken = srTaken(f, [2]int{ch, superres.Other(ch)})
 	})
 	if stale { // the crossing level would be read at the scale before
 		c.srSetStatus("FPGA: still acquiring at these settings - run it again")
 		return
 	}
-	level, hysteresis, ok := fpgaLevel(sig)
-	if !ok {
+	if !swing {
 		c.srSetStatus("FPGA: no signal swing on the channel")
 		return
 	}
@@ -183,6 +186,7 @@ func (c *Controller) srFPGARun() {
 		c.srStack, c.srMean, c.srMean2, c.srTaken = res.Stack, mean, mean2, taken
 		gate, screen := fpgaReviewSpan(res.Stack.N, int(req.Stack.PreSamples), tdiv, res.SampleS, posFrac)
 		res.Stack.GateLo, res.Stack.GateHi = gate, gate+res.Stack.N
+		c.srSpan, c.srCols = srSpan{}, res.Stack.N
 		c.srWinLo, c.srWinHi, c.srPeriod = 0, screen, 0
 		c.srBits, c.srFrames, c.srRejected, c.srFocus = res.Result.BitsGained, int(res.Hits), 0, 3
 		reduction := 0.0

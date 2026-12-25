@@ -73,7 +73,8 @@ func (c *HALCycle) sessionStep(ctx context.Context) bool {
 		return false
 	}
 	if c.sess.TakeRecord() {
-		c.stopped = stoppedRecord{content: c.stopped.content, due: true}
+		c.forgetStopped()
+		c.stopped.due = true
 		c.sessShown = true
 	}
 	if !c.sess.Active() {

@@ -107,7 +107,9 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	keep, was := !other && c.keepsBus(a, s, f), a.res
-	a.res, a.recTdivS = framecalc.Decode(f, decodeParamsOf(s)), f.Snapshot.TdivS
+	a.busFor = c.busFocus(a, s, keyOf(f))
+	a.busOf[0], a.busOf[1] = framecalc.Captured(f)
+	a.res, a.recTdivS = framecalc.DecodeAt(f, decodeParamsOf(s), a.busFor), f.Snapshot.TdivS
 	c.busRawFrames(a, s, f)
 	if keep && !a.res.OK {
 		a.res = was
@@ -152,6 +154,99 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 	if touch && len(a.live) == 0 {
 		a.oldBus(before, s)
 	}
+}
+
+// busFocus is what a decode of the record on screen (k) has to hold when it
+// cannot take all of it: the window, the cursors, and on a stopped scope the
+// packet selected (c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) busFocus(a *anaState, s *sv, k frameKey) framecalc.Focus {
+	left, n := windowOf(a.g, s)
+	win := float64(n)
+	if c.hd.Load() != nil { // the touch layout has a window of its own
+		from, to := math.Float64frombits(c.hdWindow[0].Load()), math.Float64frombits(c.hdWindow[1].Load())
+		if to > from {
+			left, win = from*float64(a.g.valid), (to-from)*float64(a.g.valid)
+		}
+	}
+	at := framecalc.Focus{I0: clampInt(int(left), 0, a.g.valid), I1: clampInt(int(left+win), 0, a.g.valid)}
+	if s.curOn {
+		at.Marks[0], at.Marks[1] = max(0, int(left+s.curX[0]*win)), max(0, int(left+s.curX[1]*win))
+	}
+	if rows := a.list.Rows(); !s.st.Running && a.busKey == k && len(rows) > 0 {
+		at.Marks[2] = rows[a.list.Selected()].I0
+	}
+	return at
+}
+
+// partly says which stretch of the record the packets are of, "" all of it
+// (c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) partly() string {
+	main, trig := a.mainPart()
+	if main.Upto <= main.From {
+		return ""
+	}
+	return join(si(float64(main.Upto-main.From)*a.busG.sampleS, "s"), " around the view", choose(trig, " and the trigger", ""),
+		"; the record is ", si(float64(a.busG.valid)*a.busG.sampleS, "s"))
+}
+
+// mainPart is the stretch about the view, of the ones the packets are of, and
+// whether the trigger lies in another; empty when they are of all the record
+// (c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) mainPart() (main decode.Part, trig bool) {
+	parts := a.res.Parts
+	if len(parts) == 0 {
+		return main, false
+	}
+	mid := (a.busFor.I0 + a.busFor.I1) / 2
+	main = parts[0]
+	for _, p := range parts {
+		if mid >= p.From && mid < p.Upto {
+			main = p
+		}
+	}
+	if t := int(a.busG.edgeX); a.busG.edgeX >= 0 {
+		trig = t < main.From || t >= main.Upto
+	}
+	return main, trig
+}
+
+// coversShort is covers for a list with little room: "40 us of 4.19 ms", or
+// "whole record" (c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) coversShort() string {
+	n, of := a.busG.valid, a.busOf[1]-a.busOf[0]
+	if main, _ := a.mainPart(); main.Upto > main.From {
+		of = main.Upto - main.From
+	}
+	dur := func(samples int) string { return si(float64(samples)*a.busG.sampleS, "s") }
+	switch {
+	case of > 0 && of < n:
+		return join(dur(of), " of ", dur(n))
+	case a.covers() != "":
+		return "whole record"
+	}
+	return ""
+}
+
+// covers is partly for the lists: they say what they are of also when that is
+// all of a record of which the screen shows less ("" the screen shows it all;
+// c.amu held).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) covers() string {
+	n, of := a.busG.valid, a.busOf[1]-a.busOf[0]
+	dur := func(samples int) string { return si(float64(samples)*a.busG.sampleS, "s") }
+	switch part := a.partly(); {
+	case part != "":
+		return part
+	case of > 0 && of < n:
+		return join("the longest stretch without a gap, ", dur(of), "; the record is ", dur(n))
+	case n > 0 && a.busFor.I1-a.busFor.I0 < n*9/10:
+		return join("all ", dur(n), " of the record")
+	}
+	return ""
 }
 
 // listShrunk is how much shorter than the listed record a capture is that
@@ -501,12 +596,13 @@ func (c *Controller) busNextMatch(dir, steps int) {
 		}
 		return
 	}
+	part := c.ana.partly() != ""
 	c.amu.Unlock()
 	where := "below"
 	if dir < 0 {
 		where = "above"
 	}
-	c.toast("No more packets with "+matchWords(toks)+" "+where, 1500*time.Millisecond)
+	c.toast("No more packets with "+matchWords(toks)+" "+where+choose(part, " in the part decoded: move the view for more", ""), 1500*time.Millisecond)
 }
 
 // busToTrigger is Position leaving BUS's next match: the packet list back
@@ -680,6 +776,7 @@ func (c *Controller) detectOnScreen() (decode.Result, float64, bool) {
 	if f == nil {
 		return decode.Result{}, 0, false
 	}
+	defer f.Release()
 	f = framecalc.Thin(f, c.leasedSamples(f))
 	var res decode.Result
 	pair := c.busPair(f)
@@ -716,7 +813,7 @@ func searchable(f *sample.Frame) bool {
 	return f != nil && !f.Flags.Has(sample.Envelope) && (f.Content != sample.PeakPairs || f.Flags.Has(sample.Ordered)) && f.Codes8Len() >= 32
 }
 
-// frameCopy is the frame on screen, kept (sample.Frame.Keep), when ok accepts it (nil
+// frameCopy is the frame on screen, kept (sample.Frame.KeepFor), when ok accepts it (nil
 // otherwise), for long work: a bus search or a decode of the record run on
 // the snapshot itself would hold the fan-out's read lock meanwhile, and with
 // it the next snapshot and every reader after it (the LCD, the web page's
@@ -728,7 +825,7 @@ func (c *Controller) frameCopy(ok func(*sample.Frame) bool) *sample.Frame {
 	c.frameFn(func(f *sample.Frame) {
 		if ok(f) {
 			cp = new(sample.Frame)
-			cp.Keep(f)
+			cp.KeepFor(f, sample.HeldBySearch)
 		}
 	})
 	return cp
@@ -752,6 +849,7 @@ func (c *Controller) decodeOnScreenIf(ok func(*sample.Frame) bool) (decode.Resul
 	if f == nil {
 		return decode.Result{}, 0, false
 	}
+	defer f.Release()
 	res := framecalc.Decode(f, p)
 	return res, f.SampleS, readsBus(res)
 }
@@ -2358,6 +2456,7 @@ func (c *Controller) openPickSub() error {
 		if f := c.frameCopy(func(f *sample.Frame) bool { return f != nil && f.Codes8Len() > 0 }); f != nil {
 			res = framecalc.Decode(f, decodeParamsOf(s))
 			valid = framecalc.Valid(f)
+			f.Release()
 		}
 	}
 	ps := anaPackets(res, valid)

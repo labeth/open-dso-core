@@ -150,6 +150,21 @@ func fitText(s string, w int, f Face) string {
 	return t
 }
 
+// fitParts is s, parts between commas with the ones that matter most first,
+// without the last ones where width w has no room for them: a part is said
+// whole or not at all.
+// TRLC-LINKS: REQ-DSO-021
+func fitParts(s string, w int, f Face) string {
+	for UIWidth(s, f) > w {
+		i := strings.LastIndex(s, ", ")
+		if i < 0 {
+			return fitText(s, w, f)
+		}
+		s = s[:i]
+	}
+	return s
+}
+
 // fitTexts keeps the cut texts by all that makes them: the same few are cut
 // again at every picture.
 var fitTexts = struct {

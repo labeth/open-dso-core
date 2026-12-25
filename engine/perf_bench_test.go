@@ -111,18 +111,18 @@ func BenchmarkEresQ8(b *testing.B) {
 	for i := range src {
 		src[i] = uint16(32768 + (i*7919)%3000)
 	}
-	work, scratch := make([]uint16, len(src)), make([]uint16, len(src))
+	work := make([]uint16, len(src))
 	for b.Loop() {
 		copy(work, src)
-		EresQ8(work, scratch, 15)
+		EresQ8(work, 15)
 	}
 }
 
 // TRLC-LINKS: REQ-DSO-012
-func BenchmarkSramAverage(b *testing.B) {
+func BenchmarkAverage(b *testing.B) {
 	const n = 20000
 	f := &sample.Frame{TriggerAt: 9000.25, WinPoints: n, Traces: []sample.Trace{{Codes8: make([]uint8, n), Valid: n}, {Ch: 1, Codes8: make([]uint8, n), Valid: n}}}
-	var a SramAverage
+	a := average{n: 16}
 	for b.Loop() {
 		f.SetLen(n)
 		f.TriggerAt = 9000.25
@@ -132,7 +132,7 @@ func BenchmarkSramAverage(b *testing.B) {
 			f.Precision(0)[i], f.Precision(1)[i] = uint16(32768+i), uint16(30000+i)
 		}
 		f.Traces[0].Codes8, f.Traces[1].Codes8 = f.Codes8(0)[:n], f.Codes8(1)[:n]
-		a.Push(f, 16)
+		a.add(f)
 	}
 }
 

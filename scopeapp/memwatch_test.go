@@ -11,9 +11,9 @@ import (
 // and stays short until there is enough again.
 // TRLC-LINKS: REQ-DSO-295
 func TestTheMemoryWatchBacksOff(t *testing.T) {
-	var free uint64
+	var free, garbage uint64
 	known, given := true, 0
-	m := &memWatch{free: func() (uint64, bool) { return free, known }, giveUp: func() { given++ }}
+	m := &memWatch{free: func() (uint64, bool) { return free, known }, giveUp: func() { given++; free += garbage }}
 	at := time.Now()
 	for i, c := range []struct {
 		free  uint64
@@ -34,10 +34,40 @@ func TestTheMemoryWatchBacksOff(t *testing.T) {
 			t.Errorf("look %d at %d MB: short %v, %d collections; want %v, %d", i, c.free>>20, m.Short(), given, c.short, c.given)
 		}
 	}
+	// garbage alone is no shortage: it is collected before anyone is refused
+	at, free, garbage = at.Add(time.Hour), 7<<20, 20<<20
+	if m.look(at); m.Short() || given != 3 {
+		t.Errorf("short %v after %d collections with garbage to collect", m.Short(), given)
+	}
 	free, known = 0, false
 	m.look(at.Add(time.Hour))
 	if m.Short() {
 		t.Error("short where the free memory is not known")
+	}
+}
+
+// Short of memory the scope keeps less, before the garbage is collected, and has
+// it back only once there was enough for a while.
+// TRLC-LINKS: REQ-DSO-295
+func TestTheMemoryWatchHasTheScopeKeepLess(t *testing.T) {
+	free, lean, at := uint64(7<<20), false, time.Now()
+	m := &memWatch{
+		free: func() (uint64, bool) { return free, true },
+		lean: func(on bool) { lean = on },
+		giveUp: func() {
+			if free += 10 << 20; !lean {
+				t.Error("collected before anything was given up")
+			}
+		},
+	}
+	for i, c := range []struct {
+		after time.Duration
+		lean  bool
+	}{{0, true}, {time.Second, true}, {leanRest, false}} {
+		at = at.Add(c.after)
+		if m.look(at); lean != c.lean {
+			t.Errorf("look %d: lean %v", i, lean)
+		}
 	}
 }
 

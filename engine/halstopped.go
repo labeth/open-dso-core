@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -48,7 +49,10 @@ type stoppedRecord struct {
 	short bool       // held is the record's envelope: its samples are in the board alone
 	lost  bool       // the board did not give the samples: not asked again for this record
 	tries int        // the reads of this record that failed in a row
-	views heldViews  // the view windows held was given (heldDetails)
+	// starved: held is the screen's envelope, for want of memory for the
+	// record; it is read once a slot is free (halslots.go)
+	starved bool
+	views   heldViews // the view windows held was given (heldDetails)
 }
 
 // recordAt is a stored record and the committed settings of its capture,
@@ -130,7 +134,14 @@ func (c *HALCycle) stoppedPlan(committed, stopAlone bool) (Capture, bool) {
 	if r.due {
 		return Capture{Replay: true, Normal: true, Norm: true}, true
 	}
+	if r.starved && c.mem.slots.Free() {
+		r.starved, r.due = false, true // the memory it waited for is there: read whole
+		return Capture{Replay: true, Normal: true, Norm: true}, true
+	}
 	if committed && !stopAlone && r.held != nil {
+		if r.held.Store.Held() && r.cond.length != filterLen(c.eresLen) {
+			return Capture{Replay: true, Normal: true, Norm: true}, true // read again (stoppedFrame), to be filtered in its own memory
+		}
 		r.replay = true
 		return Capture{Replay: true, Normal: true, Norm: true}, true
 	}
@@ -158,7 +169,7 @@ func (c *HALCycle) viewsMoved() bool {
 // is armed over them.
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) livePlan() {
-	c.stopped = stoppedRecord{content: c.stopped.content}
+	c.forgetStopped()
 	c.roll.shown = false
 }
 
@@ -210,6 +221,7 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 		return &g, Verdict{FullRecall: true}, true
 	}
 	r.due = false
+	c.awaitSlot(ctx)
 	release := c.quietRead()
 	f, ok := c.readWhole(ctx)
 	release()
@@ -220,7 +232,12 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 			return nil, Verdict{}, false
 		}
 		r.tries = 0
-		c.inst.Refused(hal.Refuse("the stopped record", "the acquisition memory did not give it"))
+		if r.held != nil {
+			r.cond.length = filterLen(c.eresLen) // not asked for again
+			c.inst.Refused(hal.Refuse("enhanced resolution", "the stopped record is no longer in the acquisition memory: it stays as it is shown"))
+		} else {
+			c.inst.Refused(hal.Refuse("the stopped record", "the acquisition memory did not give it"))
+		}
 		return nil, Verdict{}, false
 	}
 	r.tries = 0
@@ -235,11 +252,15 @@ const stoppedTries = 3
 // hold places and filters the whole record f as read and holds it.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-012
 func (c *HALCycle) hold(f *sample.Frame) {
+	c.letHeldGo()
 	r := &c.stopped
 	c.atRecord(func() { c.placeTrigger(f, true, !f.Status.Triggered || f.Status.Forced) })
 	stampProbes(f, r.at.cur) // read after the settings of now were committed
 	r.cond = heldCond{raw: f}
-	if c.eresLen > 1 {
+	if c.eresLen > 1 && f.Store.Held() { // no copy of a long record: the board has it as it was
+		c.condition(f)
+		r.cond = heldCond{length: filterLen(c.eresLen)}
+	} else if c.eresLen > 1 {
 		raw := &sample.Frame{}
 		raw.CopyFrom(f)
 		r.cond = heldCond{raw: raw, length: c.eresLen}
@@ -250,6 +271,27 @@ func (c *HALCycle) hold(f *sample.Frame) {
 	}
 	f.Lasting = true // read into storage of its own, shown again as it is
 	r.held = f
+}
+
+// forgetStopped forgets the stopped record and gives its memory back. Nothing
+// else writes over c.stopped: the record's only hold would go with it.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-295
+func (c *HALCycle) forgetStopped() {
+	c.letHeldGo()
+	c.stopped = stoppedRecord{content: c.stopped.content}
+}
+
+// letHeldGo ends the cycle's hold on the stopped record's memory: the frame
+// shown and the one as read, which may be one.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-295
+func (c *HALCycle) letHeldGo() {
+	r := &c.stopped
+	if r.cond.raw != nil {
+		r.cond.raw.Store.Drop()
+	}
+	if r.held != nil {
+		r.held.Store.Drop()
+	}
 }
 
 // readWhole reads the board's whole stored record of every enabled
@@ -271,7 +313,11 @@ func (c *HALCycle) readWhole(ctx context.Context) (f *sample.Frame, ok bool) {
 		}
 	}
 	c.atRecord(func() {
-		if f, err = c.read(ctx, w); err != nil {
+		if f, err = c.read(ctx, w); errors.Is(err, errNoSlot) {
+			f, err = c.starvedFrame(ctx)
+			r.short = false
+		}
+		if err != nil {
 			c.cfg.Logf("stopped record: %v", err)
 			return
 		}

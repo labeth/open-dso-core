@@ -148,8 +148,9 @@ func TestSuperresArmDeepWindowStaysResponsive(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("arming a deep window blocked the panel for %v", d)
 	}
-	if r.OK || !strings.Contains(r.Error, "too deep") || c.SuperresView().Active || !strings.Contains(c.SuperresView().Status, "too deep") {
-		t.Fatalf("deep window: %+v status %q", r, c.SuperresView().Status)
+	defer c.srCancel("")
+	if v := c.SuperresView(); !r.OK || !v.Active || v.Period != 74 {
+		t.Fatalf("deep window: %+v status %q", r, v.Status)
 	}
 }
 
@@ -244,7 +245,7 @@ func TestSuperresTooDeepSaysTheRemedyOnTheLCD(t *testing.T) {
 	n := 156378
 	sig := make([]uint8, n)
 	for i := range sig {
-		sig[i] = uint8(40 + (i*7)%160)
+		sig[i] = aperiodic(i)
 	}
 	fr := &sample.Frame{TriggerAt: 32, SampleS: 32e-9, Traces: []sample.Trace{{Codes8: sig, Valid: n}, {Ch: 1, Codes8: sig, Valid: n}}}
 	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(fr) })
@@ -254,7 +255,7 @@ func TestSuperresTooDeepSaysTheRemedyOnTheLCD(t *testing.T) {
 	press(t, c, "acquire")
 	for _, sp := range c.View().Sheet.Status {
 		if strings.HasPrefix(sp.Text, "Super-res:") {
-			if len(sp.Text) > 77 || !strings.Contains(sp.Text, "Stop on: FPGA rec, or a faster S/DIV") {
+			if len(sp.Text) > 77 || !strings.Contains(sp.Text, "no repeating signal: x8 fits up to ") {
 				t.Fatalf("the ACQ status line (%d characters): %q", len(sp.Text), sp.Text)
 			}
 			return

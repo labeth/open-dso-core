@@ -22,12 +22,14 @@ type Result struct {
 // (odd/even half-stack) → bitsGained. stride subsamples the O(nbins) stats.
 // TRLC-LINKS: REQ-DSO-141
 func (st *Stack) Result(statsOnly bool, stride int) Result {
+	if st.C[0].sum == nil { // no reference yet: nothing stacked
+		st.room(st.Nbins)
+	}
 	nb := st.Nbins
 	if stride < 1 {
 		stride = 1
 	}
 	A := &st.C[st.Align]
-	const EPS = 0.05
 	var mean, mean2 []float32
 	if !statsOnly {
 		// Align channel (Mean) plus the OTHER channel (Mean2), both on the same
@@ -38,49 +40,47 @@ func (st *Stack) Result(statsOnly bool, stride int) Result {
 		mean = make([]float32, nb)
 		mean2 = make([]float32, nb)
 		for b := range nb {
-			if c := A.cnt[b]; c < EPS {
+			if c := A.cnt[b]; c == 0 {
 				mean[b] = -1
 			} else {
-				mean[b] = float32(A.sum[b] / c)
+				mean[b] = float32(A.sum[b] / float64(c))
 			}
-			if c := B.cnt[b]; c < EPS {
+			if c := B.cnt[b]; c == 0 {
 				mean2[b] = -1
 			} else {
-				mean2[b] = float32(B.sum[b] / c)
+				mean2[b] = float32(B.sum[b] / float64(c))
 			}
 		}
 	}
-	statLo, statHi := st.StatLo*st.K, st.StatHi*st.K
-	span := max(statHi-statLo, 1)
-	statStride := stride
-	if s := int(math.Ceil(float64(span) / 4096)); s > statStride {
-		statStride = s
-	}
+	statLo, statHi := st.StatLo*st.K, min(st.StatHi*st.K, nb)
+	step := statStep(nb)
+	statStride := (stride + step - 1) / step * step // of the bins that have the figures
 	steps := (statHi - statLo + statStride - 1) / statStride
 	sigSingles := make([]float64, 0, max(0, steps)) // sized once: no regrowth
 	halves := make([]float64, 0, max(0, steps))
 	cnts := make([]float64, 0, max(0, steps))
 	filled, scanned := 0, 0
 	for b := statLo; b < statHi; b += statStride {
-		c := A.cnt[b]
+		c := float64(A.cnt[b])
 		scanned++
-		if c < EPS {
+		if c == 0 {
 			continue
 		}
+		k := b / step
 		filled++
 		cnts = append(cnts, c)
 		mv := A.sum[b] / c
 		if c >= 4 {
-			v := A.sum2[b]/c - mv*mv
+			v := A.sum2[k]/c - mv*mv
 			if v < 0 {
 				v = 0
 			}
 			sigSingles = append(sigSingles, math.Sqrt(v))
-			ca := A.cntA[b]
+			ca := float64(A.cntA[k])
 			cb := c - ca
 			if ca >= 2 && cb >= 2 {
-				ma := A.sumA[b] / ca
-				mb := (A.sum[b] - A.sumA[b]) / cb
+				ma := A.sumA[k] / ca
+				mb := (A.sum[b] - A.sumA[k]) / cb
 				halves = append(halves, (ma-mb)/2)
 			}
 		}

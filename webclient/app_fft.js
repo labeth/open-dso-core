@@ -100,6 +100,10 @@ function pairMids(src) {
 // TRLC-LINKS: REQ-DSO-070
 function fftBandHz() { const f = fftUseRaw() ? fftRaw : frame; return (f && f.bandwidth_hz) || 0; }
 
+// fftDroopHz is the output rate of the FFT source's decimation (0: none).
+// TRLC-LINKS: REQ-DSO-070
+function fftDroopHz() { const f = fftUseRaw() ? fftRaw : frame; return (f && f.droop_hz) || 0; }
+
 // displayNyq is the span the FFT shows (the reduced Nyquist, or the filter's
 // band) — used by every FFT frequency mapping so the axis stays self-consistent.
 // TRLC-LINKS: REQ-DSO-070
@@ -134,7 +138,7 @@ function spectrumFor(ch) {
   if (m.src === src && m.win === fftWin) return m.spec;
   m.src = src; m.win = fftWin;
   const g = gapFill(fftUseRaw() && fftRaw.peak_detect ? pairMids(src) : src);
-  m.spec = g ? fftReduce(g, peakNyq(), fftBandHz(), FFT_MAX, fftWin) : null;
+  m.spec = g ? fftReduce(g, peakNyq(), fftBandHz(), FFT_MAX, fftWin, fftDroopHz()) : null;
   return m.spec;
 }
 

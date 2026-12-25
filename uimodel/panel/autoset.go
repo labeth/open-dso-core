@@ -131,6 +131,7 @@ type autoEntry struct {
 	rising        bool
 	level         instrument.TrigLevelSaved
 	norm, running bool
+	acq           int // the acquisition mode chosen
 	proto, mode   int
 	auto          autoWatch
 	match         []string // the serial trigger's match: AUTO starts without it
@@ -142,7 +143,8 @@ type autoEntry struct {
 }
 
 // autoRow reports a sheet row AUTO may change. A channel's own switch is none:
-// one switched off while AUTO ran stays off.
+// one switched off while AUTO ran stays off. The acquisition mode is acq: its
+// row says Normal for a Peak the scope has not at its settings.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
 func autoRow(id string) bool {
 	tab, name, _ := strings.Cut(id, ".")
@@ -151,8 +153,6 @@ func autoRow(id string) bool {
 		return true
 	case "time":
 		return name != "roll"
-	case "acq":
-		return name == "mode"
 	case "bus":
 		return !strings.HasPrefix(name, "stream") && name != "strip_format"
 	}
@@ -165,7 +165,7 @@ func (c *Controller) autoEntryNow() autoEntry {
 	st := c.eng.Snapshot()
 	e := autoEntry{
 		tdiv: st.TdivSet(), trig: st.TrigType, src: st.TrigSource, rising: st.TrigRising, level: c.lv.SaveTrigLevelIn(st),
-		norm: st.Norm, running: st.Running,
+		norm: st.Norm, running: st.Running, acq: st.AcqMode,
 	}
 	if st.SerialMode != 0 {
 		e.trig = trigSerial
@@ -263,6 +263,9 @@ func (c *Controller) restoreAuto(e autoEntry, watch bool) {
 	c.lv.RestoreTrigLevel(e.level)
 	if st := c.eng.Snapshot(); e.trig != st.TrigType || (e.trig == trigSerial) != (st.SerialMode != 0) {
 		c.setTrigTypeIndex(st, e.trig)
+	}
+	if c.eng.Snapshot().AcqMode != e.acq {
+		c.eng.SetAcqMode(e.acq)
 	}
 	for id := range c.setAll(e.rows) {
 		c.logf("panel: AUTO: %s is not back as before", id)

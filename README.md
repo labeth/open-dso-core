@@ -25,7 +25,7 @@ this core; today those are [open-sds1000cml](https://github.com/labeth/open-sds1
 | `decodedlines/` | builds the decoded stream's hexdump lines from decoded events |
 | `streamview/` | runs a decoded stream on the scope and keeps its transcript |
 | `streamwire/` | the decoded stream's transcript as served: the list window and the lines as data |
-| `dsp/` | sample kernels: min/max, the precision FIR that conditions decimated records, rounding (ARM assembly with Go fallbacks) |
+| `dsp/` | sample kernels: min/max, a decimation's droop and the FIR that flattens it, rounding (ARM assembly with Go fallbacks) |
 | `measure/` | the automatic measurements |
 | `analysis/` | eye and jitter, bus layers, compare and masks |
 | `superres/` | super-resolution stacking |

@@ -15,6 +15,9 @@ type Record struct {
 	// of 8-bit codes: each channel's codes on the 8-bit view and its scale.
 	// With Chans, C1, C2, Vpc and Off are unused.
 	Chans []RecordChan
+	// Release ends the hold on the scope's own memory that the codes are read
+	// from; nil: they are the record's own. No code is read after it.
+	Release func()
 }
 
 // RecordChan is one channel of a record: its codes on the 8-bit view
