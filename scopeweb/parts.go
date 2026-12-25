@@ -128,13 +128,19 @@ func (s *Scope) Triggers() (webserver.Triggers, bool) {
 // triggers is the engine's triggers as the web takes them.
 type triggers struct{ s *Scope }
 
-// shownZone is zone levels lo and hi of channel ch as the screen shows them, for
-// those of the record, and back: an inverted channel's are turned over.
+// inverted reports channel ch drawn upside down now.
 // TRLC-LINKS: REQ-DSO-162
-func (t triggers) shownZone(ch int, lo, hi float64) (float64, float64) {
+func (t triggers) inverted(ch int) bool {
 	inv := t.s.scales().Inverted()
-	shown := instrument.Mirror{inv[0], inv[1]}
-	lo, hi = shown.Shown(ch, lo), shown.Shown(ch, hi)
+	return instrument.Mirror{inv[0], inv[1]}.On(ch)
+}
+
+// shownZone is zone levels lo and hi as the screen shows them, for those of the
+// record, and back: an inverted channel's (inv) are turned over.
+// TRLC-LINKS: REQ-DSO-162
+func shownZone(inv bool, lo, hi float64) (float64, float64) {
+	shown := instrument.Mirror{inv}
+	lo, hi = shown.Shown(0, lo), shown.Shown(0, hi)
 	return min(lo, hi), max(lo, hi)
 }
 
@@ -155,7 +161,11 @@ func (t triggers) SetZones(zs []wire.Zone) (int, error) {
 		if v.Probe > 0 {
 			k = hal.ProbeFactor(t.s.scales().Probe(v.Ch)) / v.Probe
 		}
-		lo, hi := t.shownZone(v.Ch, v.VLo*k, v.VHi*k)
+		inv := t.inverted(v.Ch)
+		if v.Inv != nil {
+			inv = *v.Inv // read before the channel was turned over: the signal it was drawn on
+		}
+		lo, hi := shownZone(inv, v.VLo*k, v.VHi*k)
 		out = append(out, engine.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: lo, VHi: hi, Avoid: v.Avoid, Ch: v.Ch})
 	}
 	z.SetZones(out)
@@ -171,8 +181,9 @@ func (t triggers) Zones() []wire.Zone {
 	}
 	var out []wire.Zone
 	for _, v := range z.Zones() {
-		lo, hi := t.shownZone(v.Ch, v.VLo, v.VHi)
-		out = append(out, wire.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: lo, VHi: hi, Avoid: v.Avoid, Ch: v.Ch, Probe: hal.ProbeFactor(t.s.scales().Probe(v.Ch))})
+		inv := t.inverted(v.Ch)
+		lo, hi := shownZone(inv, v.VLo, v.VHi)
+		out = append(out, wire.Zone{DtLoS: v.DtLoS, DtHiS: v.DtHiS, VLo: lo, VHi: hi, Avoid: v.Avoid, Ch: v.Ch, Probe: hal.ProbeFactor(t.s.scales().Probe(v.Ch)), Inv: &inv})
 	}
 	return out
 }

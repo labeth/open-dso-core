@@ -39,6 +39,9 @@ type Zone struct {
 	Ch    int     `json:"ch"`
 	// Probe is the probe factor the volts are behind; 0: the one of now.
 	Probe float64 `json:"probe"`
+	// Inv is whether the channel was drawn upside down when the volts were read;
+	// nil: as it is now.
+	Inv *bool `json:"inv,omitempty"`
 }
 
 // Mask is an envelope mask: a frame fails where a sample of display column

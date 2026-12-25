@@ -163,11 +163,18 @@ function zmPointerUp() {
   return true;
 }
 
-// zmShown is zone z with its levels as the scope shows and takes them, and
-// back: this page keeps them as the record has them, whichever way up the
-// channel is drawn.
+// zmShown is zone z with its levels as the scope shows and takes them, with the
+// invert they are shown under: the scope may have turned the channel over since.
+// This page keeps them as the record has them (zmOfRecord), whichever way up
+// the channel is drawn.
 // TRLC-LINKS: REQ-DSO-014
-function zmShown(z) { return st && st["inv" + ((z.ch || 0) + 1)] ? { ...z, v_lo: 0 - z.v_hi, v_hi: 0 - z.v_lo } : { ...z }; }
+function zmShown(z) { const inv = zmInv(z); return { ...zmTurned(z, inv), inv }; }
+// TRLC-LINKS: REQ-DSO-014
+function zmOfRecord(z) { return zmTurned(z, z.inv === undefined ? zmInv(z) : z.inv); }
+// TRLC-LINKS: REQ-DSO-014
+function zmInv(z) { return !!(st && st["inv" + ((z.ch || 0) + 1)]); }
+// TRLC-LINKS: REQ-DSO-014
+function zmTurned(z, inv) { return inv ? { ...z, v_lo: 0 - z.v_hi, v_hi: 0 - z.v_lo } : { ...z }; }
 
 // TRLC-LINKS: REQ-DSO-014
 function zmPushZones() {
@@ -197,7 +204,7 @@ async function zmReadZones() {
     const j = await (await fetch("/api/zones", within(STATUS_WAIT_MS))).json();
     if (!j || !j.ok || push !== zm.zonesPush) return; // changed here meanwhile
     if (zm.zones.length) zmStatus("the scope's zones were changed elsewhere: shown as it has them");
-    zm.zones = j.zones.map(zmShown);
+    zm.zones = j.zones.map(zmOfRecord);
     zm.zonesHeld = zm.zones.map((z) => ({ ...z }));
     zm.zonesAt = Date.now();
     zmZoneList(); redraw();

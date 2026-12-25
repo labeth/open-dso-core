@@ -113,6 +113,12 @@ function zones(st) {
   eq(/-2V\.\.-1V/.test(p.$("zmZoneList").innerHTML), true, "on an inverted channel the list reads the volts shown");
   p.c.zmPushZones(); await settle();
   eq([posted[0].v_lo, posted[0].v_hi, p.c.zm.zones[0].v_lo], [-2, -1, 1], "and the zone is posted in them");
+  eq(posted[0].inv, true, "with the invert they are read under");
+  // the channel turned over at the scope, and this page's status is the one before
+  // TRLC-LINKS: REQ-DSO-014
+  vm.runInContext("fetch = async () => ({ json: async () => ({ ok: true, zones: [{ dt_lo_s: 0, dt_hi_s: 1, v_lo: 1, v_hi: 2, avoid: false, ch: 0, probe: 1, inv: false }] }) })", p.c);
+  await p.c.zmReadZones();
+  eq([p.c.zm.zones[0].v_lo, p.c.zm.zones[0].v_hi], [1, 2], "a zone read is turned by the invert it was read under");
 
   // ---- the zones are the scope's: refused, cut short, cleared elsewhere
   // TRLC-LINKS: REQ-DSO-014

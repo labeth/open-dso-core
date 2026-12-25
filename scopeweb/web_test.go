@@ -609,3 +609,34 @@ func TestBusTriggerAndMaskKeepTheirChannel(t *testing.T) {
 		}
 	}
 }
+
+// turningScales are of a scope whose C1 is turned over as inv says.
+type turningScales struct {
+	fixedScales
+	inv *bool
+}
+
+// TRLC-LINKS: REQ-DSO-162
+func (s turningScales) Inverted() [2]bool { return [2]bool{*s.inv, false} }
+
+// A page reads the zones, somebody inverts the channel at the scope, and the
+// page sends its list back with one zone more before its next status: the zone
+// nobody touched stays where it was on the signal.
+// TRLC-LINKS: REQ-DSO-162
+func TestZonesPostedAcrossAnInvert(t *testing.T) {
+	r, inv := newRig(t, halfake.Config{}), false
+	zr := &zoneRecorder{}
+	r.web = scopeweb.New(scopeweb.Config{Frames: r.fo, Scales: turningScales{inv: &inv}, Parts: scopeweb.Parts{Zones: zr}})
+	r.json(t, http.MethodPost, "/api/zones", `[{"dt_lo_s":-1e-6,"dt_hi_s":1e-6,"v_lo":1,"v_hi":2}]`)
+	before := zr.got[0]
+	list, _ := r.json(t, http.MethodGet, "/api/zones", "")["zones"].([]any)
+	inv = true
+	b, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.json(t, http.MethodPost, "/api/zones", string(b))
+	if after := zr.got[0]; after.VLo != before.VLo || after.VHi != before.VHi {
+		t.Errorf("the zone was %g..%g V on the signal and is %g..%g V now", before.VLo, before.VHi, after.VLo, after.VHi)
+	}
+}

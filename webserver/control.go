@@ -75,6 +75,7 @@ func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 		Avoid bool     `json:"avoid"`
 		Ch    int      `json:"ch"`
 		Probe float64  `json:"probe"` // the factor the volts are behind; none: the one of now
+		Inv   *bool    `json:"inv"`   // the channel drawn upside down as they were read; none: as it is now
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&zs); err != nil {
 		WriteBadJSON(w)
@@ -89,7 +90,7 @@ func (s *Server) hZones(w http.ResponseWriter, r *http.Request) {
 			WriteJSON(w, map[string]any{"ok": false, "err": "a zone needs dt_lo_s, dt_hi_s, v_lo and v_hi, all numbers"})
 			return
 		}
-		out = append(out, wire.Zone{DtLoS: z.DtLoS, DtHiS: z.DtHiS, VLo: min(*z.VLo, *z.VHi), VHi: max(*z.VLo, *z.VHi), Avoid: z.Avoid, Ch: z.Ch, Probe: z.Probe})
+		out = append(out, wire.Zone{DtLoS: z.DtLoS, DtHiS: z.DtHiS, VLo: min(*z.VLo, *z.VHi), VHi: max(*z.VLo, *z.VHi), Avoid: z.Avoid, Ch: z.Ch, Probe: z.Probe, Inv: z.Inv})
 	}
 	n, err := tr.SetZones(out)
 	if err != nil {
