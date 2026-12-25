@@ -225,7 +225,7 @@ func (f *fakeEng) SetEresLen(l int) {
 	f.record("eres", l, 0)
 	f.statMu.Lock()
 	defer f.statMu.Unlock()
-	if !inInts(l, 1, 3, 7, 15, 31, 63) {
+	if !inInts(l, 3, 7, 15, 31, 63) {
 		f.bad("SetEresLen %d", l)
 		return
 	}
@@ -524,7 +524,7 @@ func (f *fakeInv) SetInverted(ch int, on bool) {
 func newEng() *fakeEng {
 	return &fakeEng{stats: instrument.Stats{
 		Running: true, TrigCode: 31434, TdivS: 500e-6, TrigPosFrac: 0.5,
-		AvgCount: 16, EresLen: 1, MemDepth: 20480,
+		AvgCount: 16, EresLen: 15, MemDepth: 20480,
 		TrigQual: engine.TrigQual{PulseLvl: 0.5, SlopeLo: 0.2, SlopeHi: 0.8, VideoNeg: true},
 	}}
 }

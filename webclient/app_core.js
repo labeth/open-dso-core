@@ -529,7 +529,7 @@ function updateAcqN() {
   const counted = acqCounted(m === 2 ? "eres" : "avgcount");
   if (!counted) row.hidden = true;
   else if (m === 1 || m === 4) { fillAcqN([1, 4, 16, 32, 64, 128, 256], st ? st.avg_count : 16); row.hidden = false; $("acqnLbl").textContent = "Averages"; }
-  else if (m === 2) { fillAcqN([3, 7, 15, 31, 63], st ? st.eres_len : 1); row.hidden = false; $("acqnLbl").textContent = "ERes length"; }
+  else if (m === 2) { fillAcqN([3, 7, 15, 31, 63], st ? st.eres_len : 15); row.hidden = false; $("acqnLbl").textContent = "ERes length"; }
   else row.hidden = true;
   const names = ["normal", "average", "ERes", "peak detect", "precision"];
   // the header: the model's memory class (DL+), the rate each channel samples

@@ -161,7 +161,7 @@ func TestEresBoxcar(t *testing.T) {
 
 // TRLC-LINKS: REQ-DSO-012
 func TestEresLenForBits(t *testing.T) {
-	cases := map[float64]int{0.5: 1, 1.0: 3, 1.5: 7, 2.0: 15, 2.5: 31, 3.0: 63}
+	cases := map[float64]int{0: 15, 0.5: 3, 1.0: 3, 1.5: 7, 2.0: 15, 2.5: 31, 3.0: 63}
 	for b, want := range cases {
 		if got := EresLenForBits(b); got != want {
 			t.Errorf("EresLenForBits(%v) = %d, want %d (even → odd-down)", b, got, want)

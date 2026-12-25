@@ -14,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -772,11 +773,11 @@ func acqRows() []*row {
 	eres := &row{
 		id: "acq.eres", label: "ERes length", kind: wsview.Enum,
 		help: "Samples meant into one: less noise, and less bandwidth the longer the length and the slower the time/div. The head and Bandwidth left say how much remains. Picking a length also selects ERes.",
-		knob: "Picking a length sets Mode = ERes. 63: Position < >.",
+		knob: "Picking a length sets Mode = ERes.",
 		rel:  func(s *sv) bool { return s.st.AcqMode == 2 }, why: "Mode = ERes (picking a length sets it)",
-		opts:  staticOpts([]opt{{1, "1"}, {3, "3"}, {7, "7"}, {15, "15"}, {31, "31"}, {63, "63"}}),
+		opts:  staticOpts([]opt{{3, "3"}, {7, "7"}, {15, "15"}, {31, "31"}, {63, "63"}}),
 		get:   func(s *sv) int { return s.st.EresLen },
-		quick: []int{1, 3, 7, 15, 31},
+		quick: []int{3, 7, 15, 31, 63},
 		set: func(c *Controller, v int) error {
 			c.eng.SetEresLen(v)
 			if c.eng.Snapshot().AcqMode != 2 {
@@ -784,7 +785,7 @@ func acqRows() []*row {
 			}
 			return nil
 		},
-		def: func(c *Controller) error { c.eng.SetEresLen(1); return nil },
+		def: func(c *Controller) error { c.eng.SetEresLen(instrument.DefaultEresLen); return nil },
 	}
 	depth := &row{
 		id: "acq.depth", label: "Memory depth", kind: wsview.Enum,

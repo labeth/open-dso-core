@@ -6,12 +6,13 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 )
 
 // DefaultSetup returns the instrument to its power-on setup (DEFAULT SETUP key,
 // SCPI *RST): AUTO and running on a rising CH1 edge at the middle
 // of its signal (midLevel; 0 V without one), 500 us/div with the
-// trigger centred, normal acquisition (16 averages, ERES length 1, precision
+// trigger centred, normal acquisition (16 averages, ERES length 15, precision
 // at 31.25 MSa/s, roll chunked), both channels 1 V/div DC x1 at 0 V at
 // full bandwidth and not inverted, and every overlay off (math, cursors, zoom, measurements, persistence,
 // X-Y/FFT views, super-res, protocol decode with its bus settings and its
@@ -34,7 +35,7 @@ func (c *Controller) DefaultSetup() {
 	c.eng.SetAcqMode(0)
 	// the averaging count, ERES length, precision rate and roll mode too
 	c.eng.SetAvgCount(16)
-	c.eng.SetEresLen(1)
+	c.eng.SetEresLen(instrument.DefaultEresLen)
 	if e, ok := c.eng.(interface{ SetPrecisionRate(float64) float64 }); ok {
 		e.SetPrecisionRate(powerOnPrecisionRateHz)
 	}

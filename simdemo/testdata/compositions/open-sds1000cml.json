@@ -51,7 +51,7 @@
       "Depth": 0,
       "Mode": 0,
       "Averages": 16,
-      "EresLen": 1,
+      "EresLen": 15,
       "Precision": false,
       "PrecisionRateHz": 31250000,
       "Trigger": {
