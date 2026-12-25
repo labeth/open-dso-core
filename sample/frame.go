@@ -1,6 +1,7 @@
 package sample
 
 import (
+	"math/bits"
 	"slices"
 	"sync/atomic"
 )
@@ -294,16 +295,17 @@ func (t *Trace) Absent() bool { return t.Unread && len(t.Codes8) == 0 && len(t.C
 
 // FlatLine is n codes of the 8-bit view at its centre, for a reader that needs
 // a line for a channel that is not there. Every caller has the same memory, as
-// long as the longest one asked for: it is not to be written. ANY.
+// long as the longest one asked for, to a power of two (records a little longer
+// each time do not make it anew): it is not to be written. ANY.
 // TRLC-LINKS: REQ-DSO-1003, REQ-DSO-295
 func FlatLine(n int) []uint8 {
 	n = max(n, 0)
 	if p := flatLine.Load(); p != nil && len(*p) >= n {
 		return (*p)[:n:n]
 	}
-	c := slices.Repeat([]uint8{flatCode}, n)
+	c := slices.Repeat([]uint8{flatCode}, 1<<bits.Len(uint(max(n, 1)-1)))
 	flatLine.Store(&c)
-	return c
+	return c[:n:n]
 }
 
 // flatLine is the longest flat line so far.

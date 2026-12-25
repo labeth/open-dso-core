@@ -1190,14 +1190,25 @@ func (c *HALCycle) idle(ctx context.Context) {
 	}
 }
 
-// voltsDiv is channel ch's V/div at the probe tip in the committed state
-// (1 past the scope's channels), as the frequency response compares gains.
+// voltsDiv is the V/div at the probe tip of the range channel ch's codes are
+// on in the committed state (1 past the scope's channels), as the frequency
+// response compares gains.
 // TRLC-LINKS: REQ-DSO-066
 func (c *HALCycle) voltsDiv(ch int) float64 {
-	if ch >= 0 && ch < len(c.cur.Channels) && c.cur.Channels[ch].VoltsDiv > 0 {
-		return c.cur.Channels[ch].VoltsDiv
+	if v := c.rangeV(ch); v > 0 {
+		return v
 	}
 	return 1
+}
+
+// rangeV is the V/div at the probe tip of the analog range channel ch's codes
+// are on in the committed state (hal.RangeV); 0 past the scope's channels.
+// TRLC-LINKS: REQ-DSO-015
+func (c *HALCycle) rangeV(ch int) float64 {
+	if ch < 0 || ch >= len(c.cur.Channels) {
+		return 0
+	}
+	return hal.RangeV(c.b.FrontEnd(), ch, c.cur.Channels[ch])
 }
 
 // passTimes are a pass's stage boundaries: its arm, the capture armed,

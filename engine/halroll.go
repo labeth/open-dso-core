@@ -455,7 +455,7 @@ func (c *HALCycle) rollPublish() {
 		sc, cpd := r.scales[i], 0.0
 		if sc.PerCode > 0 {
 			if ch >= 0 && ch < len(c.cur.Channels) && c.cur.Channels[ch].VoltsDiv > 0 {
-				cpd = c.cur.Channels[ch].VoltsDiv / sc.PerCode // drawn at the committed V/div
+				cpd = c.rangeV(ch) / sc.PerCode // drawn at the committed V/div
 			} else {
 				_, cpd = c.rollScale(ch, fm)
 			}
@@ -533,7 +533,7 @@ func (c *HALCycle) rollScale(ch int, fm sample.CodeFormat) (sample.Scale, float6
 	sc := sample.Scale{Zero: float64(fm.Mid)}
 	if ch >= 0 && ch < len(c.cur.Channels) {
 		hc := c.cur.Channels[ch]
-		sc.PerCode, sc.OffsetV = hc.VoltsDiv/cpd, hc.OffsetV
+		sc.PerCode, sc.OffsetV = c.rangeV(ch)/cpd, hc.OffsetV
 	}
 	return sc, cpd
 }

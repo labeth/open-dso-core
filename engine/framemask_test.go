@@ -418,17 +418,20 @@ func TestAMaskOffRangeAllowsTheRails(t *testing.T) {
 	}
 }
 
-// A step that is a display zoom runs a coarser range, and states the step's
-// own V/div: the front end's ladder tells, and the mask keeps its volts.
+// A step that is a display zoom runs a coarser range, and its trace states what
+// a code of that range is worth: the mask keeps its codes there. A range five
+// times finer moves them.
 // TRLC-LINKS: REQ-DSO-014, REQ-DSO-015
 func TestAMaskOnAZoomedStep(t *testing.T) {
 	ladder := []hal.Step{{VoltsDiv: .002, Zoom: 5}, {VoltsDiv: .01, Zoom: 1}}
 	m := &Mask{Lo: []uint8{100, 0}, Hi: []uint8{150, 255}, WinCols: 2, Taken: sample.Trace{Format: sample.Format8, CodesPerDiv: 25, Scale: sample.Scale{Zero: 128, PerCode: .01 / 25}}}
-	at := &sample.Trace{Format: sample.Format8, CodesPerDiv: 25, Scale: sample.Scale{Zero: 128, PerCode: .002 / 25}}
-	if on, cut := m.On(at, ladder, 1); cut || on.Lo[0] != 100 || on.Hi[0] != 150 {
+	at := func(rangeV float64) *sample.Trace {
+		return &sample.Trace{Format: sample.Format8, CodesPerDiv: 25, Scale: sample.Scale{Zero: 128, PerCode: rangeV / 25}}
+	}
+	if on, cut := m.On(at(.01), ladder, 1); cut || on.Lo[0] != 100 || on.Hi[0] != 150 {
 		t.Errorf("the same range: %v %v, cut %v", on.Lo, on.Hi, cut)
 	}
-	if on, _ := m.On(at, nil, 1); on.Lo[0] != 0 || on.Hi[0] != 238 || on.Lo[1] != 0 || on.Hi[1] != 255 {
+	if on, _ := m.On(at(.002), nil, 1); on.Lo[0] != 0 || on.Hi[0] != 238 || on.Lo[1] != 0 || on.Hi[1] != 255 {
 		t.Errorf("five times finer: %v %v", on.Lo, on.Hi)
 	}
 }

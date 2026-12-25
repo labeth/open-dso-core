@@ -9,12 +9,13 @@ import (
 // TakenScale is how trace t's codes on the 8-bit view read in volts at the
 // probe tip: volts = (code - 128)*vpc - off, at the scale and the offset the
 // record was taken with, behind the probe factor of now. A setting changed
-// since moves the picture, not the volts. cpd is the 8-bit codes a division
-// of the converter, ladder the channel's steps behind probe. A step that is a
-// display zoom runs a coarser range: a scale stated at the step's own V/div
-// is taken to that range. ok is false for a trace that states no scale.
+// since moves the picture, not the volts. A trace states what its codes are
+// worth at the converter (sample.Scale): on a step that is a display zoom, the
+// coarser range's (RangeV), so the zoom of the picture has no part in it, and
+// neither have the codes a division nor the ladder. ok is false for a trace
+// that states no scale.
 // TRLC-LINKS: REQ-DSO-015, REQ-DSO-163
-func TakenScale(t *sample.Trace, cpd float64, ladder []Step, probe float64) (off, vpc float64, ok bool) {
+func TakenScale(t *sample.Trace, _ float64, _ []Step, probe float64) (off, vpc float64, ok bool) {
 	if t == nil || t.Scale.PerCode == 0 {
 		return 0, 0, false
 	}
@@ -24,16 +25,28 @@ func TakenScale(t *sample.Trace, cpd float64, ladder []Step, probe float64) (off
 	}
 	vpc = t.Scale.PerCode * t.Format.Unit8() * k
 	off = ((t.Scale.Zero-float64(t.Format.Mid))*t.Scale.PerCode + t.Scale.OffsetV) * k
-	if div := math.Abs(vpc) * cpd; div > 0 {
-		zoom, near := 1.0, math.Inf(1)
-		for _, s := range ladder {
-			if d := math.Abs(math.Log(s.VoltsDiv / div)); d < near {
-				zoom, near = max(s.Zoom, 1), d
-			}
-		}
-		vpc *= zoom
-	}
 	return off, vpc, true
+}
+
+// RangeV is the V/div at the probe tip of the analog range channel ch of fe
+// runs at setting c: c's V/div, or, on a step that is a display zoom
+// (Step.Zoom), the coarser range the converter's codes are on.
+// TRLC-LINKS: REQ-DSO-015
+func RangeV(fe FrontEnd, ch int, c Channel) float64 {
+	if fe == nil || !(c.VoltsDiv > 0) {
+		return c.VoltsDiv
+	}
+	k := 1.0 // the ladder is behind the probe applied, which c may yet change
+	if p := fe.Get(ch).Probe; p > 0 && c.Probe > 0 {
+		k = c.Probe / p
+	}
+	zoom, near := 1.0, math.Inf(1)
+	for _, s := range fe.Ladder(ch) {
+		if d := math.Abs(math.Log(s.VoltsDiv * k / c.VoltsDiv)); d < near {
+			zoom, near = max(s.Zoom, 1), d
+		}
+	}
+	return c.VoltsDiv * zoom
 }
 
 // ScaleOf is TakenScale of a record beside the scale off and vpc that the

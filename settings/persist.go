@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/labeth/open-dso-core/hal"
 )
@@ -92,9 +93,32 @@ func Load(kv hal.KV, key string, logf func(string, ...any)) (Settings, bool) {
 	s, err := Parse(raw)
 	if err != nil {
 		logf("settings: %s: %v — using defaults", nameOf(kv, key), err)
+		keepBad(kv, key, raw, logf)
 		return Settings{}, false
 	}
 	return s, true
+}
+
+// BadSuffix ends the key a stored value that could not be read is kept under.
+const BadSuffix = ".bad"
+
+// keepBad keeps raw, key's value that could not be parsed (damaged, or another
+// version's), under key with BadSuffix: the next save writes over key. One
+// that is there from before is replaced.
+// TRLC-LINKS: REQ-DSO-089
+func keepBad(kv hal.KV, key string, raw []byte, logf func(string, ...any)) {
+	if len(raw) == 0 || len(raw) > MaxFileSize {
+		return // nothing to keep, or not ours
+	}
+	bad := key + BadSuffix
+	if old, ok := kv.Get(bad); ok && bytes.Equal(old, raw) {
+		return
+	}
+	if err := kv.Put(bad, raw); err != nil {
+		logf("settings: keep %s: %v", nameOf(kv, bad), err)
+		return
+	}
+	logf("settings: kept as %s", nameOf(kv, bad))
 }
 
 // read is key's value in kv; a reason it could not be read other than its
@@ -168,12 +192,18 @@ func (kv FileKV) Get(key string) ([]byte, bool) {
 	return b, err == nil
 }
 
-// Put writes the key's file atomically.
+// putting is held through a Put: two savers of one key would write one
+// temporary file, and the file renamed could hold parts of both.
+var putting sync.Mutex
+
+// Put writes the key's file atomically. ANY.
 // TRLC-LINKS: REQ-DSO-089
 func (kv FileKV) Put(key string, val []byte) error {
 	if key == "" || key != filepath.Base(key) {
 		return hal.Refuse("settings file "+key, "a key is a plain file name")
 	}
+	putting.Lock()
+	defer putting.Unlock()
 	path := kv.Name(key)
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) //nolint:gosec // G302: the setup file is the owner's to copy off the scope
