@@ -138,3 +138,29 @@ func TestWaterfallTellsTime(t *testing.T) {
 		}
 	}
 }
+
+// The spectra of two channels share one scale: a hundredth of the volts is
+// drawn 40 dB lower, whatever the V/div they fill the screen at.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+func TestSpectraOfTwoChannelsShareAScale(t *testing.T) {
+	f := toneOver(100)
+	hud := defaultHUD()
+	hud.SampleS = f.SampleS
+	hud.Ch[0].VdivV, hud.Ch[1].VdivV = 1, .01
+	sf, p := NewImage565(m800), fullPlot
+	drawShellFFT(sf, p, f, hud)
+	top := func(c Color) int {
+		for y := range sf.h {
+			for x := range sf.w {
+				if at565(sf, x, y) == pack565(c) {
+					return y
+				}
+			}
+		}
+		return -1
+	}
+	a, b := top(chanColor(0)), top(chanColor(1))
+	if want := 40.0 / (10 * fftDivs) * float64(p.bot-p.top); a < 0 || math.Abs(float64(b-a)-want) > 3 {
+		t.Errorf("1 V peaks at row %d, 10 mV at row %d: want it %.0f lower", a, b, want)
+	}
+}

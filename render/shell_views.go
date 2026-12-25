@@ -1024,38 +1024,60 @@ func drawShellMini(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
 }
 
 // drawShellFFT draws the shown channels' spectra, the FFT source on top: dB
-// under each one's peak. A column with several bins shows their largest, as
-// drawFFT; zoomed until a bin is wider than a column, the line runs straight
-// between the bins instead of in steps.
+// under the source's peak, so that a channel stands as far below the other as
+// its signal is smaller; without a source, under the largest there is. A column
+// with several bins shows their largest, as drawFFT; zoomed until a bin is wider
+// than a column, the line runs straight between the bins instead of in steps.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-070, REQ-DSO-216
 func drawShellFFT(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	n := hud.numChans()
 	src := (hud.FFTSrc%n + n) % n
+	var specs [MaxChans]framecalc.Spec
+	var vpc [MaxChans]float64 // volts at the tip of a magnitude of one, but for a factor they share
+	ref := 0.0
+	cpd := codesPerDiv(f)
 	for i := range n { // the source last
 		ch := (src + 1 + i) % n
 		if !hud.shown(ch) {
 			continue
 		}
 		sp, ok := framecalc.Spectrum(f, ch, hud.SampleS)
-		half := len(sp.Mags)
-		if !ok || half < 4 {
+		if !ok || len(sp.Mags) < 4 {
+			continue
+		}
+		if vpc[ch], _ = hud.Ch[ch].scale(cpd); !(vpc[ch] > 0) {
+			vpc[ch] = 1
+		}
+		vpc[ch] /= float64(max(sp.N, 1))
+		specs[ch] = sp
+		if top := sp.Peak * vpc[ch]; ch == src && top > 0 {
+			ref = top
+		} else {
+			ref = max(ref, top)
+		}
+	}
+	for i := range n {
+		ch := (src + 1 + i) % n
+		half := len(specs[ch].Mags)
+		if half == 0 {
 			continue
 		}
 		lo, hi := fftBand(half, hud.Zoom, hud.ZoomOff)
-		drawShellSpectrum(sf, p, sp.Mags, max(sp.Peak, 1e-9), chanColor(ch), max(lo, 1), min(hi, half-1))
+		drawShellSpectrum(sf, p, specs[ch].Mags, max(ref/vpc[ch], 1e-9), chanColor(ch), max(lo, 1), min(hi, half-1))
 	}
 }
 
-// drawShellSpectrum draws the bins [lo, hi] of a half spectrum across plot p.
+// drawShellSpectrum draws the bins [lo, hi] of a half spectrum across plot p,
+// against the magnitude ref at 0 dB.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-070
-func drawShellSpectrum(sf Canvas, p plotArea, mags []float64, peak float64, col Color, lo, hi int) {
+func drawShellSpectrum(sf Canvas, p plotArea, mags []float64, ref float64, col Color, lo, hi int) {
 	if hi <= lo {
 		return
 	}
 	const floorDB = fftTopDB - 10*fftDivs
-	level := func(m float64) float64 { // dB under the peak
-		if r := m/peak + 1e-12; r >= 1e-4 {
-			return min(max(20*framecalc.Log10(r), floorDB), 0)
+	level := func(m float64) float64 { // dB over the reference, cut at the plot's edges
+		if r := m/ref + 1e-12; r >= 1e-4 {
+			return min(max(20*framecalc.Log10(r), floorDB), fftTopDB)
 		}
 		return floorDB
 	}
