@@ -557,6 +557,8 @@ func shellState(hud HUD) (text string, c Color, square bool) {
 		return "Stopped · single", cStopped, true
 	case !hud.Running:
 		return "Stopped", cStopped, true
+	case hud.CaptureFault:
+		return "No captures", cWait, false
 	case hud.Single:
 		return "Single · waiting", cWait, false
 	case hud.Roll:

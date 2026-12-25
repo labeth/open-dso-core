@@ -32,4 +32,13 @@ assert.equal(note({norm:true,noise_triggers:1}),edge,'every trigger dropped');
 assert.equal(note({norm:true,noise_triggers:1,trig_type:1}),waits,'a pulse trigger is not checked');
 assert.equal(note({norm:true,noise_triggers:1,serial_mode:1}),waits,'nor a serial one');
 assert.equal(note({single:true,noise_triggers:0}),'Armed · previous frame');
+// captures that do not come: neither the state nor the note reads as live
+c.trigWaits=()=>false;
+vm.runInContext(whole('app_shell.js','acqState')+whole('app_shell.js','shellWarn'),c);
+c.st={running:true,norm:true,notice:'No new captures',capture_fault:true};c.frame={trigd:true};
+assert.equal(c.acqState().t,'No captures');
+assert.equal(c.shellWarn(),'No new captures');
+c.st={running:true,notice:'The scope restarted'};
+assert.equal(c.acqState().t,'Running · triggered');
+assert.equal(c.shellWarn(),'The scope restarted');
 console.log('ALL PASS');

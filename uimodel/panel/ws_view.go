@@ -69,11 +69,15 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 	v := wsview.View{WS: u.ws, Single: c.singleCaptured(s), TrigCh: s.chOf(s.st.TrigSource), TrigFreq: c.trigFreqText(s), Stale: c.readingsStale(s)}
 	inSound := u.ws == wsview.Spectrum && s.viewMode == viewSound
 	c.snd.setLCD(!u.open && inSound, inSound)
-	if u.busy != "" {
+	if s.st.CaptureFault {
+		v.Notice = s.st.Notice // before all else: what is shown is not live
+	} else if u.busy != "" {
 		v.Notice = u.busy
 		v.Progress, v.HasProgress = u.busyDone, u.busyDone >= 0
 	} else if s.now.Before(u.noticeUnt) {
 		v.Notice = u.notice
+	} else if s.st.Notice != "" {
+		v.Notice = s.st.Notice
 	} else if s.st.ADCFault != "" {
 		v.Notice = s.st.ADCFault // stays while converters do not convert
 	} else if n := c.snd.remoteNotice(c.wallNow(s)); n != "" {

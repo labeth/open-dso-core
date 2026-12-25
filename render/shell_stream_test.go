@@ -21,3 +21,18 @@ func TestHeadSaysAStreamRuns(t *testing.T) {
 		}
 	}
 }
+
+// A scope whose captures do not come does not say that it runs, triggered or
+// not; stopped, it captures nothing.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-304
+func TestShellSaysNoCaptures(t *testing.T) {
+	for _, hud := range []HUD{{Running: true, Trigd: true}, {Running: true, Norm: true}, {Running: true, Single: true}, {Running: true}} {
+		hud.CaptureFault = true
+		if got, _, _ := shellState(hud); got != "No captures" {
+			t.Errorf("%+v: %q", hud, got)
+		}
+	}
+	if got, _, _ := shellState(HUD{}); got != "Stopped" {
+		t.Errorf("stopped: %q", got)
+	}
+}

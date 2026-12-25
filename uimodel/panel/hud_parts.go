@@ -55,6 +55,7 @@ func hudWaitAfter(tdivS float64) time.Duration {
 // TRIG'd state no longer describes now.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-168
 func (c *Controller) fillHUDWait(hud *render.HUD, st *instrument.Stats) {
+	hud.CaptureFault = st.Running && st.CaptureFault
 	pa, ok := c.eng.(hudPublishAge)
 	if !ok || !st.Running {
 		return

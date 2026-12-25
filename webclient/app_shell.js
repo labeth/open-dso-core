@@ -196,6 +196,7 @@ function acqState() {
   if (ds === "STREAM") s = { t: "Running · stream", c: "" };
   else if (ds === "START") s = { t: "Stream · starting", c: "is-pend" };
   else if (!st.running) s = { t: shell.oneShot ? "Stopped · single" : "Stopped", c: "is-stop" };
+  else if (st.capture_fault) s = { t: "No captures", c: "is-pend", prev: true };
   else if (st.single) s = { t: "Single · waiting", c: "is-pend", prev: true };
   else if (st.roll) s = { t: "Running · roll", c: "" };
   else if (trigWaits() || (st.norm && !(frame && frame.trigd))) s = { t: "Running · waiting", c: "is-pend", prev: !!st.norm };
@@ -386,6 +387,7 @@ function shellFrameNo(s) {
 // TRLC-LINKS: REQ-DSO-304, REQ-DSO-311
 function shellWarn() {
   if (!st) return "";
+  if (st.notice) return st.notice;
   if (st.stuck_suspect) return "Acquisition degraded · captures incomplete";
   if ((frame && frame.degraded) || st.degraded) return "Degraded capture";
   if (st.adc_fault) return st.adc_fault;

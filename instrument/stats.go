@@ -145,6 +145,12 @@ type Stats struct {
 	ADCRecovery   string  `json:"adc_recovery,omitempty"`
 	ADCCheckMs    float64 `json:"adc_check_ms,omitempty"`
 
+	// Notice is what the scope has to say of itself: captures that stopped,
+	// a restart. CaptureFault: it runs, but no captures come; what is shown is
+	// not live.
+	Notice       string `json:"notice,omitempty"`
+	CaptureFault bool   `json:"capture_fault,omitempty"`
+
 	// FRA / Bode plot (bode.go)
 	BodeMode     int     `json:"bode_mode,omitempty"`      // 0 off, 1 armed
 	BodeRef      int     `json:"bode_ref"`                 // the reference (DUT input) channel, 0 = C1
