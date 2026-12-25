@@ -69,22 +69,7 @@ func (c *Controller) keysView(s *sv, sheet bool) wsview.View {
 	v := wsview.View{WS: u.ws, Single: c.singleCaptured(s), TrigCh: s.chOf(s.st.TrigSource), TrigFreq: c.trigFreqText(s), Stale: c.readingsStale(s)}
 	inSound := u.ws == wsview.Spectrum && s.viewMode == viewSound
 	c.snd.setLCD(!u.open && inSound, inSound)
-	if s.st.CaptureFault {
-		v.Notice = s.st.Notice // before all else: what is shown is not live
-	} else if u.busy != "" {
-		v.Notice = u.busy
-		v.Progress, v.HasProgress = u.busyDone, u.busyDone >= 0
-	} else if s.now.Before(u.noticeUnt) {
-		v.Notice = u.notice
-	} else if s.st.Notice != "" {
-		v.Notice = s.st.Notice
-	} else if s.st.ADCFault != "" {
-		v.Notice = s.st.ADCFault // stays while converters do not convert
-	} else if n := c.snd.remoteNotice(c.wallNow(s)); n != "" {
-		v.Notice = n // the LCD's captures wait while a page streams SOUND
-	} else {
-		v.Notice = c.levelNotice(s)
-	}
+	c.noticeView(s, &v)
 	if cf := c.confirmView(s); cf != nil { // a review before a write covers everything
 		v.Layout = wsview.Layout{Sheet: true, HideTraces: true, Skin: s.skin, Typeface: s.typeface}
 		v.Confirm = cf
@@ -398,6 +383,30 @@ func sheetHint(s *sv, t *tab) wsview.Span {
 // noiseTriggerWarn is the share of edge triggers dropped as noise from which
 // the TRIG tab warns.
 const noiseTriggerWarn = 0.25
+
+// noticeView gives v the notice over the plot, the most urgent there is.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-231, REQ-DSO-304
+func (c *Controller) noticeView(s *sv, v *wsview.View) {
+	u := &s.ui
+	switch {
+	case s.st.CaptureFault: // before all else: what is shown is not live
+		v.Notice = s.st.Notice
+	case u.busy != "":
+		v.Notice = u.busy
+		v.Progress, v.HasProgress = u.busyDone, u.busyDone >= 0
+	case s.now.Before(u.noticeUnt):
+		v.Notice = u.notice
+	case s.st.Notice != "":
+		v.Notice = s.st.Notice
+	case s.st.ADCFault != "": // stays while converters do not convert
+		v.Notice = s.st.ADCFault
+	default:
+		// the LCD's captures wait while a page streams SOUND
+		if v.Notice = c.snd.remoteNotice(c.wallNow(s)); v.Notice == "" {
+			v.Notice = c.levelNotice(s)
+		}
+	}
+}
 
 // levelNotice is why NORMAL shows nothing new though a signal may be there: the
 // board fires, on its converters' spread, at a level the signal only touches

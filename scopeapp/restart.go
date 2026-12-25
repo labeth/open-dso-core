@@ -113,11 +113,12 @@ func untilFailed(ctx context.Context, failed <-chan error) (context.Context, fun
 	return run, func() { cancel(nil) }
 }
 
-// ended leaves the note when the scope ends for a fault of its captures, and
+// ended says why the scope ends, leaves the note when the scope ends for a fault of its captures, and
 // is the error it ends with: the board's; nil when it was asked to end.
 // TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
 func (w *tokenWriter) ended(ctx context.Context) error {
 	err := context.Cause(ctx)
+	w.logf("stop: %v", err)
 	failed := errors.Is(err, errCapturesStopped)
 	if w.path == "" || w.h.snap == nil {
 		if failed {
