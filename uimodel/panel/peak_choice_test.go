@@ -36,3 +36,26 @@ func TestPeakNotHere(t *testing.T) {
 		t.Errorf("at the end the turn stops at %d", got)
 	}
 }
+
+// An AUTO that frames nothing leaves Peak chosen, where the scope has it and
+// where it has it not: what the board says of it is of a capture before.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-212
+func TestAFailedAutoLeavesPeakChosen(t *testing.T) {
+	const none = "not available"
+	for _, why := range [][2]string{{none, ""}, {"", none}, {none, none}, {"", ""}} {
+		b := newSimBench(t, func(float64, float64, int) float64 { return 0 })
+		b.eng.SetAcqMode(engine.AcqPeak)
+		b.eng.stats.PeakWhy = why[0]
+		e := b.c.autoEntryNow()
+		b.eng.stats.PeakWhy = why[1]
+		b.c.restoreAuto(e, true)
+		if got := b.eng.Snapshot().AcqMode; got != engine.AcqPeak {
+			t.Errorf("%q, then %q: mode %d", why[0], why[1], got)
+		}
+		b.eng.SetAcqMode(engine.AcqNormal) // as if AUTO had set it
+		b.c.restoreAuto(e, true)
+		if got := b.eng.Snapshot().AcqMode; got != engine.AcqPeak {
+			t.Errorf("%q, then %q: mode %d after Normal", why[0], why[1], got)
+		}
+	}
+}
