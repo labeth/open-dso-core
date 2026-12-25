@@ -433,7 +433,8 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	release := c.quietRead()
 	reading := time.Now()
 	f, err := c.read(ctx, w)
-	if errors.Is(err, errNoSlot) && !envelope {
+	unread := errors.Is(err, errNoSlot) && !envelope
+	if unread {
 		// every slot is held: this picture is the envelope, and the reader
 		// that wants samples waits for a later one
 		if sr, ok := c.recordReader(); ok {
@@ -488,7 +489,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		b.Frame(sample.View8Frame(f), c.voltsDiv)
 	}
 	c.times.proc = time.Now()
-	c.turnTaken(f, c.times.proc.Sub(reading))
+	c.turnTaken(f, c.times.proc.Sub(reading), unread)
 	return f, v, true
 }
 

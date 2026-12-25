@@ -59,11 +59,12 @@ func (c *HALCycle) recordNeed() instrument.RecordNeed {
 
 // turnTaken marks f, read and conditioned in cost, as the tool's or as one
 // between, and ends the tool's turn, at whatever rate the timebase has its record:
-// a tool that lacks the full rate says so.
+// a tool that lacks the full rate says so. unread: every long record's memory is
+// held, so f is a picture in the record's place; the turn stays due.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-010
-func (c *HALCycle) turnTaken(f *sample.Frame, cost time.Duration) {
+func (c *HALCycle) turnTaken(f *sample.Frame, cost time.Duration, unread bool) {
 	t := &c.turns
-	f.Between = t.live && c.need != t.need // the need it was read for
+	f.Between = t.live && (c.need != t.need || unread && c.running) // the need it was read for
 	if !t.live || f.Between || !c.running {
 		return
 	}
