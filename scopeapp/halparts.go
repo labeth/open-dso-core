@@ -57,6 +57,20 @@ func (l halLeases) Lease(n webserver.Need) bool {
 			x.LeaseViewWindow(engine.ViewWeb, n.View.A, n.View.B, n.View.Cols, n.Hold)
 			return true
 		}
+	case webserver.NeedMoments:
+		if x, ok := e.(interface{ LeaseMoments(time.Duration) bool }); ok {
+			return lease(func(d time.Duration) { x.LeaseMoments(d) })
+		}
 	}
 	return false
+}
+
+// AskView asks for one frame with the page's leased window (scopeweb.ViewAsker).
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-010
+func (l halLeases) AskView() bool {
+	x, ok := l.eng.(interface{ AskView(surface int) })
+	if ok {
+		x.AskView(int(engine.ViewWeb))
+	}
+	return ok
 }

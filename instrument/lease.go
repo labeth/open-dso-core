@@ -142,7 +142,57 @@ func (m *Model) LeaseView(s int, w ViewWindow, d time.Duration) {
 		m.views[s] = viewLease{}
 		return
 	}
+	if w != m.views[s].w {
+		m.viewDue[s].Store(true)
+	}
 	m.views[s] = viewLease{w: w, end: time.Now().Add(min(d, maxLease))}
+}
+
+// AskView asks for one frame with surface s's leased window: a surface that
+// takes fewer frames than are captured has its stretch read for those alone. A
+// window just leased or moved is asked for as it is. ANY.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func (m *Model) AskView(s int) {
+	if s >= 0 && s < ViewSurfaces {
+		m.viewDue[s].Store(true)
+	}
+}
+
+// ViewAsked reports that surface s waits for such a frame, ViewGiven that one
+// was published (OWNER).
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func (m *Model) ViewAsked(s int) bool { return s >= 0 && s < ViewSurfaces && m.viewDue[s].Load() }
+
+// ViewGiven ends surface s's wait (ViewAsked).
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func (m *Model) ViewGiven(s int) {
+	if s >= 0 && s < ViewSurfaces {
+		m.viewDue[s].Store(false)
+	}
+}
+
+// LeaseMoments asks for the mean and RMS of the live envelopes' samples for d
+// from now: whoever shows one renews it while it does, for the reads take the
+// capture loop's time. first: nobody asked until now, so the frames there are
+// carry none.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func (m *Model) LeaseMoments(d time.Duration) (first bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	first = !now.Before(m.moments)
+	if end := now.Add(min(d, maxLease)); end.After(m.moments) {
+		m.moments = end
+	}
+	return first
+}
+
+// MomentsLeased reports that somebody shows a mean or an RMS (OWNER).
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func (m *Model) MomentsLeased() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return time.Now().Before(m.moments)
 }
 
 // ViewLease is surface s's current view window request (OWNER); false when

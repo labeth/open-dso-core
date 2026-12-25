@@ -115,6 +115,13 @@ type Leaser interface {
 	Lease(n webserver.Need) bool
 }
 
+// ViewAsker is optional on Leases: an engine that reads the page's zoomed stretch
+// only for a frame asked for.
+type ViewAsker interface {
+	// AskView asks for one; false: the engine reads it for every frame.
+	AskView() bool
+}
+
 // soundLease is how long a request keeps the stream running.
 const soundLease = 3 * time.Second
 

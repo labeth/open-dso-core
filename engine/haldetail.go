@@ -56,17 +56,25 @@ func (c *HALCycle) details(ctx context.Context, f *sample.Frame, w hal.Window, t
 		return
 	}
 	for s := range instrument.ViewSurfaces {
-		if v, ok := c.inst.ViewLease(s); ok {
-			c.viewWindow(ctx, f, sample.RoleView(s), v, c.moveOf(f), false)
+		v, ok := c.inst.ViewLease(s)
+		if s == int(ViewWeb) && c.running {
+			// the page takes one frame of several: only that one's stretch is read
+			ok = ok && c.inst.ViewAsked(s)
+			f.NoView = !ok
 		}
+		if !ok {
+			continue
+		}
+		c.viewWindow(ctx, f, sample.RoleView(s), v, c.moveOf(f), false)
 	}
 	e := &c.edges
 	if e.gen != c.gen || e.need != c.need {
 		*e = edgeCarry{gen: c.gen, need: c.need, read: e.read}
 	}
 	now := time.Now()
-	due := e.at.IsZero() || now.Sub(e.at) >= EdgeDetailEvery
-	if e.at.IsZero() {
+	wanted := !c.running || c.inst.MomentsLeased()
+	due := e.at.IsZero() || now.Sub(e.at) >= EdgeDetailEvery || wanted && !c.moments.on
+	if c.moments.on = wanted; e.at.IsZero() || !wanted {
 		c.moments.of = c.moments.of[:0] // another setting's or record's
 	}
 	if triggered = triggered && f.TriggerAt >= 0; !triggered {
@@ -75,7 +83,7 @@ func (c *HALCycle) details(ctx context.Context, f *sample.Frame, w hal.Window, t
 	if due || triggered && !e.has {
 		e.at = now
 		e.read++
-		if !now.Before(c.moments.next) {
+		if wanted && !now.Before(c.moments.next) {
 			c.readMoments(ctx, f, w, e.read)
 		}
 	}

@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"context"
 	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,11 +15,42 @@ import (
 
 // envBoard is the fake whose readout places the screen as an envelope of
 // 100 buckets, as a scope's live view reads a deep record.
-type envBoard struct{ *halfake.Board }
+type envBoard struct {
+	*halfake.Board
+	roles *roleCount
+}
 
-func (b envBoard) Readout() hal.Readout { return envReadout{b.Board.Readout()} }
+func (b envBoard) Readout() hal.Readout { return envReadout{b.Board.Readout(), b.roles} }
 
-type envReadout struct{ hal.Readout }
+type envReadout struct {
+	hal.Readout
+	roles *roleCount // nil: not counted
+}
+
+// roleCount counts the windows read, by role.
+type roleCount struct {
+	mu sync.Mutex
+	n  map[sample.Role]int
+}
+
+// TRLC-LINKS: REQ-DSO-021
+func (r *roleCount) of(role sample.Role) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.n[role]
+}
+
+// TRLC-LINKS: REQ-DSO-021
+func (r envReadout) Read(ctx context.Context, q hal.ReadRequest, dst []*sample.Frame, progress func()) error {
+	if r.roles != nil {
+		r.roles.mu.Lock()
+		for _, w := range q.Windows {
+			r.roles.n[w.Role]++
+		}
+		r.roles.mu.Unlock()
+	}
+	return r.Readout.Read(ctx, q, dst, progress)
+}
 
 func (envReadout) ScreenWindow(r hal.ScreenRequest) (hal.Window, error) {
 	if r.Record || !r.Envelope {
@@ -32,10 +65,11 @@ func (envReadout) ScreenWindow(r hal.ScreenRequest) (hal.Window, error) {
 // lies among the envelope's values.
 // TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
 func TestHALDetailWindows(t *testing.T) {
-	b := envBoard{halfake.New(halfake.Config{PeriodSamples: 400})}
+	b := envBoard{Board: halfake.New(halfake.Config{PeriodSamples: 400})}
 	s := loopState(hal.NormalSweep)
 	s.Trigger.Configs[instrument.TrigEdge] = instrument.DefaultTrigConfig(instrument.TrigEdge, 2)
 	inst := instrument.New(s, nil)
+	inst.LeaseMoments(time.Minute)
 	c := startLoop(b, inst)
 	got := c.waitFor(t, 3)
 	var reads []uint64
@@ -70,9 +104,12 @@ func TestHALDetailWindows(t *testing.T) {
 	var v *sample.Detail
 	for deadline := time.Now().Add(5 * time.Second); v == nil && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 		c.mu.Lock()
-		f = c.frames[len(c.frames)-1]
+		for _, f = range c.frames {
+			if v = ViewDetail(f, ViewWeb); v != nil { // read once, for the page that opened it
+				break
+			}
+		}
 		c.mu.Unlock()
-		v = ViewDetail(f, ViewWeb)
 	}
 	c.stop()
 	if v == nil {
@@ -84,5 +121,72 @@ func TestHALDetailWindows(t *testing.T) {
 	// the stretch is a tenth of the screen about the trigger
 	if mid := (v.From + v.To) / 2; mid < f.TriggerAt-2 || mid > f.TriggerAt+2 {
 		t.Fatalf("view window about %g, trigger at %g", mid, f.TriggerAt)
+	}
+}
+
+// The reads beside the picture take the capture loop's time, so they are made
+// for a surface that shows them alone: none of a mean or an RMS while nobody
+// asks, and of the page's zoomed stretch one for each frame the page takes,
+// however many are captured. (They cost the CML+ a sixteenth of its pictures,
+// and half of them with the page zoomed.)
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-010, REQ-DSO-021
+func TestHALReadsNoDetailNobodyTakes(t *testing.T) {
+	n := &roleCount{n: map[sample.Role]int{}}
+	b := envBoard{halfake.New(halfake.Config{PeriodSamples: 400}), n}
+	s := loopState(hal.NormalSweep)
+	s.Trigger.Configs[instrument.TrigEdge] = instrument.DefaultTrigConfig(instrument.TrigEdge, 2)
+	inst := instrument.New(s, nil)
+	web := int(ViewWeb)
+	inst.LeaseView(web, instrument.ViewWindow{A: -.05, B: .05, Cols: 400}, time.Minute)
+	c := startLoop(b, inst)
+	defer c.stop()
+	seen := 0
+	more := func(k int) []*sample.Frame {
+		t.Helper()
+		got := c.waitFor(t, seen+k)[seen:]
+		seen += len(got)
+		return got
+	}
+	for start := time.Now(); time.Since(start) < EdgeDetailEvery+100*time.Millisecond; {
+		more(20)
+	}
+	if got := n.of(sample.Stretch); got != 0 {
+		t.Errorf("%d stretches read with no mean or RMS shown", got)
+	}
+	if got := n.of(sample.RoleView(web)); got != 1 {
+		t.Errorf("the page's window read %d times in %d frames, want once for the page that opened it", got, seen)
+	}
+	const pages = 4
+	for range pages {
+		inst.AskView(web)
+		with := 0
+		for with == 0 {
+			for _, f := range more(1) {
+				if (ViewDetail(f, ViewWeb) != nil) == f.NoView {
+					t.Fatalf("a frame with NoView %v has the window %v", f.NoView, !f.NoView)
+				}
+				if !f.NoView {
+					with++
+				}
+			}
+		}
+		more(10)
+	}
+	if got := n.of(sample.RoleView(web)); got > 2*pages+1 {
+		t.Errorf("the page's window read %d times for %d of %d frames", got, pages+1, seen)
+	}
+	if !inst.LeaseMoments(time.Minute) || inst.LeaseMoments(time.Minute) {
+		t.Error("the first to ask for the mean is not told so, or the second is")
+	}
+	for start := time.Now(); ; {
+		if f := more(1)[0]; f.Traces[0].Moments.Read != 0 {
+			break
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("no mean of the samples for who asks for it")
+		}
+	}
+	if got := n.of(sample.Stretch); got == 0 {
+		t.Error("a mean of no samples")
 	}
 }

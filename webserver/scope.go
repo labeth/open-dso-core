@@ -83,6 +83,15 @@ type SampleFrames interface {
 	LendSamples(q FrameQuery, most time.Duration, dst *wire.Frame) (release func(), ok bool)
 }
 
+// ViewFrames is optional on Frames: a scope that reads the page's zoomed stretch
+// (NeedView) of the frames alone that a page takes.
+type ViewFrames interface {
+	// ViewFrame parks until a frame after q.Since that has it, most at most:
+	// fill is Frames.Frame of it until release, which is called once. nil: none
+	// came, or the scope reads it of every frame.
+	ViewFrame(q FrameQuery, most time.Duration) (fill func(dst *wire.Frame), release func())
+}
+
 // Quiet is optional on Frames: a scope whose acquisition is disturbed by
 // CPU bursts (a single core during settle and drain) brackets the
 // building and encoding of a reply with it.
@@ -109,6 +118,7 @@ const (
 	NeedSamples  = "samples"  // evenly sampled frames (a bus search)
 	NeedSearch   = "search"   // the whole records a bus search reads at slow timebases
 	NeedView     = "view"     // the page's zoom into a live envelope at full detail
+	NeedMoments  = "moments"  // the mean and RMS of a live envelope's samples (meas=1: the page shows one)
 )
 
 // Need is a consumer's requirement on the frames it is served.

@@ -79,7 +79,7 @@ func TestLiveEnvelopeChoice(t *testing.T) {
 	}
 	// a scope that states no limit keeps its rule: a lease, the filter or the
 	// average
-	b := envBoard{newWholeBoard(false).Board}
+	b := envBoard{Board: newWholeBoard(false).Board}
 	x := &HALCycle{b: b, eresLen: 1}
 	sr, ok := b.Readout().(hal.ScreenReader)
 	if !ok {

@@ -191,6 +191,35 @@ func (c *Controller) statsReset() {
 // TRLC-LINKS: REQ-DSO-217
 func measTabOpen(s *sv) bool { return s.ui.open && sheetTabs[s.ui.tab].id == tabIDMeas }
 
+// momentsFor is how long the reads of the live mean and RMS are asked for, a
+// picture at a time while MEASURE shows one (leaseMoments).
+const momentsFor = 3 * time.Second
+
+// showsMoments reports that MEASURE shows a mean or an RMS: a readout chosen,
+// all values or the MEAS tab.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-010
+func showsMoments(s *sv) bool {
+	if s.ui.ws != wsview.Measure {
+		return false
+	}
+	return s.ui.measAll || measTabOpen(s) || slices.ContainsFunc(s.meas, func(it measItem) bool {
+		return slices.Contains(windowParamGroups[2], it.param)
+	})
+}
+
+// leaseMoments keeps the live mean and RMS read while the display shows one:
+// the reads take the capture loop's time. The touch screen's readings are of
+// samples (HD.leaseMeasure).
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-010
+func (c *Controller) leaseMoments(s *sv) {
+	if !s.st.Running || !showsMoments(s) || c.hd.Load() != nil || c.Screen() != ScreenOn {
+		return
+	}
+	if e, ok := c.eng.(interface{ LeaseMoments(time.Duration) bool }); ok {
+		e.LeaseMoments(momentsFor)
+	}
+}
+
 // measVals measures the channels in need: every parameter's value.
 // TRLC-LINKS: REQ-DSO-217
 func measVals(a *anaState, s *sv, f *sample.Frame, need [maxChans]bool) {

@@ -12,7 +12,8 @@ import (
 	"github.com/labeth/open-dso-core/sample"
 )
 
-// An envelope's extremes do not tell its record's mean and RMS. So with the
+// An envelope's extremes do not tell its record's mean and RMS. So while
+// somebody shows one (instrument.LeaseMoments), and of a stopped record, with the
 // edge windows, twice a second, a few raw stretches of the same capture are
 // read, reduced at once to each channel's moments (measure.EnvelopeMoments) and
 // let go: the frames carry four numbers a channel (sample.Trace.Moments), never
@@ -38,6 +39,7 @@ const (
 type momentCarry struct {
 	of   []sample.Moments // by channel
 	next time.Time
+	on   bool   // somebody asks for them (instrument.LeaseMoments)
 	turn uint64 // the reads so far: each goes elsewhere in its quarter
 }
 

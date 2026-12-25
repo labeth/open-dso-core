@@ -397,7 +397,7 @@ func (c *HALCycle) heldDetails(ctx context.Context) {
 		return
 	}
 	g := *r.held
-	g.Details = nil
+	g.Details, g.NoView = nil, false
 	moved := [instrument.ViewSurfaces]bool{}
 	for s := range instrument.ViewSurfaces {
 		v, ok := c.inst.ViewLease(s)

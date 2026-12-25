@@ -665,6 +665,13 @@ function viewParam() {
   return "&view=off";
 }
 
+// measParam asks the scope for the mean and RMS of a live picture's samples
+// while the page shows one: the reads take the scope's capture time.
+// TRLC-LINKS: REQ-DSO-217
+function measParam() {
+  return ws.cur === "measure" || [$("quickBody"), $("measBody")].some((el) => el && el.getClientRects().length) ? "&meas=1" : "";
+}
+
 // readFrames hands each frame of a reply to got: the one of a plain reply, or
 // each of a stream's (stream=ms), which come after their length (u32, then four
 // zeros). It leaves a stream the page can no longer use: frozen, hidden, or
@@ -709,7 +716,7 @@ async function pollFrameBin() {
     const zoom = viewParam();
     // a zoom's stretch is leased by each request: one frame a reply; else the
     // reply brings the frames of a second (readFrames)
-    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + (zoom || "&stream=1000"), within(FRAME_WAIT_MS));
+    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + measParam() + (zoom || "&stream=1000"), within(FRAME_WAIT_MS));
     if (r.status === 409) { showSuperseded(); return; } // a newer browser claimed the device — stop loading it
     if (!r.ok) throw new Error("http " + r.status);
     let f = null;

@@ -101,5 +101,6 @@ func (c *Controller) HUD(chans int) render.HUD {
 	c.fillHUD(&hud, s)
 	c.fillHUDOverlays(&hud, s)
 	c.fillHUDBode(&hud, st)
+	c.leaseMoments(s)
 	return hud
 }

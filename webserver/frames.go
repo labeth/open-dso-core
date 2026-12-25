@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
 // screenCols is the frame's column count when a page names none.
@@ -37,6 +39,7 @@ type frameParams struct {
 	epoch  string
 	lease  string
 	view   string
+	meas   bool // the page shows a mean or an RMS
 	since  uint64
 	cols   int
 	waitms int
@@ -48,7 +51,7 @@ type frameParams struct {
 }
 
 // frameKeys are the query's keys.
-var frameKeys = [...]string{"since", "cols", "full", "waitms", "epoch", "view", "raw", "lease", "end", "stream"}
+var frameKeys = [...]string{"since", "cols", "full", "waitms", "epoch", "view", "raw", "lease", "end", "stream", "meas"}
 
 // parseFrameParams reads the /api/frame.bin query in one pass, by net/url's
 // rules (the first of a repeated key counts, a pair with a bad escape or a
@@ -99,6 +102,8 @@ func parseFrameParams(rawQuery string) frameParams {
 			}
 		case "raw":
 			p.raw = v == "1"
+		case "meas":
+			p.meas = v == "1"
 		case "stream":
 			if n, err := strconv.Atoi(v); err == nil {
 				p.stream = min(max(time.Duration(n)*time.Millisecond, 0), streamMost)
@@ -135,11 +140,17 @@ func parseViewWindow(v string) (ViewWindow, bool) {
 // present, so the CPU burst pauses during load-sensitive acquisition windows.
 // TRLC-LINKS: REQ-DSO-163
 func encodeFrameQuiet(dst []byte, fr Frames, p frameParams) []byte {
+	return encodeQuiet(dst, fr, p, func(f *wire.Frame) { fr.Frame(p.query(), f) })
+}
+
+// encodeQuiet is encodeFrameQuiet of the frame that fill gives.
+// TRLC-LINKS: REQ-DSO-163
+func encodeQuiet(dst []byte, fr Frames, p frameParams, fill func(*wire.Frame)) []byte {
 	if q, ok := fr.(Quiet); ok {
 		q.QuietRLock()
 		defer q.QuietRUnlock()
 	}
-	return appendFrame(dst, fr, p.query())
+	return appendFilled(dst, p.since, fill)
 }
 
 // query is what the request asks of the scope's frames.
@@ -193,12 +204,17 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	// The page zoomed into a live envelope asks for its stretch at full detail
 	// (view=a,b,cols: screen widths from the trigger and the canvas columns,
 	// renewed with every poll); view=off ends it.
+	zoomed := false
 	if p.view != "" {
-		if vw, ok := parseViewWindow(p.view); ok {
+		var vw ViewWindow
+		if vw, zoomed = parseViewWindow(p.view); zoomed {
 			fr.Lease(Need{Kind: NeedView, Hold: 2 * time.Second, View: vw})
 		} else {
 			fr.Lease(Need{Kind: NeedView})
 		}
+	}
+	if p.meas { // a mean or an RMS on the page: they are read of the live records while asked for
+		fr.Lease(Need{Kind: NeedMoments, Hold: 3 * time.Second})
 	}
 	feed := pictureFeed
 	if p.raw {
@@ -216,7 +232,18 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.waitms > 0 {
 		most := time.Duration(p.waitms) * time.Millisecond
-		fr.Wait(p.since, s.pace.wait(r.Context(), feed, most))
+		most = s.pace.wait(r.Context(), feed, most)
+		end := time.Now().Add(most)
+		if vf, ok := fr.(ViewFrames); ok && zoomed && !p.raw {
+			if fill, release := vf.ViewFrame(p.query(), most); fill != nil {
+				bp, _ := frameWireBufs.Get().(*[]byte)
+				buf := encodeQuiet((*bp)[:0], fr, p, fill)
+				release()
+				s.writeFrame(w, bp, buf)
+				return
+			}
+		}
+		fr.Wait(p.since, max(time.Until(end), 0))
 	}
 	lf, lends := fr.(LongFrames)
 	if lends && lf.Long(p.query()) {
@@ -245,6 +272,12 @@ func (s *Server) hFrameBin(w http.ResponseWriter, r *http.Request) {
 		s.serveLong(w, r, fr, lf, p)
 		return
 	}
+	s.writeFrame(w, bp, buf)
+}
+
+// writeFrame sends the encoded frame buf, in storage bp lent.
+// TRLC-LINKS: REQ-DSO-163
+func (s *Server) writeFrame(w http.ResponseWriter, bp *[]byte, buf []byte) {
 	hdr := w.Header()
 	hdr["Content-Type"] = hdrOctetStream
 	hdr["Cache-Control"] = hdrNoStore

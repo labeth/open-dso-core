@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -40,8 +41,10 @@ type Model struct {
 	runMem    runMemory // the trigger mode an armed single shot replaced
 	tdivs     []float64 // the timebase ladder SetTdiv snaps to
 	leases    map[string]lease
-	views     [ViewSurfaces]viewLease // each surface's view window lease (LeaseView)
-	trig      trigHealth              // the hardware triggers dropped (NoteTrigger)
+	views     [ViewSurfaces]viewLease   // each surface's view window lease (LeaseView)
+	viewDue   [ViewSurfaces]atomic.Bool // a surface waits for a frame with its window (AskView)
+	moments   time.Time                 // until when a mean or RMS is shown (LeaseMoments)
+	trig      trigHealth                // the hardware triggers dropped (NoteTrigger)
 	backends  Backends
 	rateNote  string  // SetRateNote
 	peakWhy   string  // SetPeakWhy

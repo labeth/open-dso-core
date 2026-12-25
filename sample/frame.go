@@ -126,6 +126,10 @@ type Frame struct {
 	// them: a picture between, read as the scope reads it without the tool.
 	Between bool
 
+	// NoView says that the web page's zoomed stretch was not read of this
+	// live envelope: no page waited for a frame.
+	NoView bool
+
 	// Lasting says that nothing writes the frame's words again (a stopped
 	// record): who keeps it shares them (Keep) and copies none.
 	Lasting bool

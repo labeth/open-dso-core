@@ -155,6 +155,32 @@ func (fr frames) LendSamples(q webserver.FrameQuery, most time.Duration, dst *wi
 	return release, true
 }
 
+// ViewFrame is Frame of the first frame after q.Since with the page's zoomed
+// stretch, which is read for it alone: it is asked for, and again at each frame
+// that comes without (one asked for may be passed over for a newer).
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-202
+func (fr frames) ViewFrame(q webserver.FrameQuery, most time.Duration) (fill func(*wire.Frame), release func()) {
+	h, holds := fr.s.cfg.Frames.(FrameHolder)
+	a, asks := fr.s.cfg.Parts.Leases.(ViewAsker)
+	if !holds || !asks || !a.AskView() {
+		return nil, nil
+	}
+	f, release := h.HoldNext(func(f *sample.Frame) bool {
+		if f.NoView {
+			a.AskView()
+		}
+		return !f.NoView && f.Seq != 0 && f.Seq != q.Since
+	}, most)
+	if f == nil {
+		return nil, nil
+	}
+	if long(f) { // it is lent
+		release()
+		return nil, nil
+	}
+	return func(dst *wire.Frame) { fr.fill(q, dst, func(fn func(*sample.Frame)) { fn(f) }) }, release
+}
+
 // job is one request's work under the fan-out's lock. reply, raw and ask are its
 // methods bound once: a closure a request, with all it captures, would be
 // the frame path's garbage (WithFrame is called through an interface).
