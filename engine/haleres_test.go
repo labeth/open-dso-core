@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -63,5 +64,49 @@ func TestHALEresInSoftware(t *testing.T) {
 		if same.ContentID != again.ContentID {
 			t.Fatal("the same filter filtered the held record again")
 		}
+	}
+}
+
+// The bandwidth behind two filters is less than either leaves: a boxcar of a frame that
+// the board filtered already does not say its own alone.
+// TRLC-LINKS: REQ-DSO-012
+func TestEresBandwidthBehindAnotherFilter(t *testing.T) {
+	f := &sample.Frame{SampleS: 1e-6}
+	own := boxcarBand(f, 5)
+	if math.Abs(own-.443/5e-6) > 1 {
+		t.Errorf("alone %g Hz", own)
+	}
+	f.Cond.BandwidthHz = own
+	if got := boxcarBand(f, 5); math.Abs(got-own/math.Sqrt2) > 1 {
+		t.Errorf("behind one of the same bandwidth %g Hz, want %g", got, own/math.Sqrt2)
+	}
+}
+
+// A running picture in precision whose samples do not fit the memory is an envelope of
+// the plain ones: it is said once, and again after the precision was off.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-1001
+func TestPrecisionThatThePictureDoesNotHaveIsSaid(t *testing.T) {
+	s := loopState(hal.Auto)
+	s.Mode, s.Precision, s.Running, s.Single = hal.HighRes, true, true, false
+	inst := instrument.New(s, nil)
+	said := 0
+	inst.OnRefused(func(error) { said++ })
+	c := &HALCycle{inst: inst}
+	c.mem.store = func(int) (sample.Hold, error) { return sample.Hold{}, nil }
+	req := hal.Request{Channels: []int{0, 1}}
+	c.plan.WinSamples = slotMin / 2
+	if c.sayThinned(s, req); said != 0 {
+		t.Error("said of a picture that fits")
+	}
+	c.plan.WinSamples++
+	c.sayThinned(s, req)
+	if c.sayThinned(s, req); said != 1 {
+		t.Errorf("said %d times, want once", said)
+	}
+	off := s
+	off.Mode = hal.Normal
+	c.sayThinned(off, req)
+	if c.sayThinned(s, req); said != 2 {
+		t.Errorf("switched on again: said %d times in all, want 2", said)
 	}
 }
