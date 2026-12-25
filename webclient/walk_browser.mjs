@@ -46,10 +46,14 @@ run(async (t) => {
 
   // TRLC-LINKS: REQ-DSO-298
   const lcd = async () => (await fetch(url + "/walk/lcd")).json();
+  // drawTraces draws the page without the trigger's line, whose colour's edge
+  // pixels are near a dim CH2: with it a slow roll's trace was as high as the plot.
+  // TRLC-LINKS: REQ-DSO-071
+  await page.evaluate(() => { window.drawTraces = () => { const was = TRIGZERO; TRIGZERO = "transparent"; try { redraw(); } finally { TRIGZERO = was; } }; });
   // pagePlot is the page's trace of channel n, as drawn now.
   // TRLC-LINKS: REQ-DSO-071
   const pagePlot = (n, right) => page.evaluate(([ch, bins, right]) => {
-    redraw();
+    drawTraces();
     const gl = GLR.gl, cv = document.getElementById("scope"), px = new Uint8Array(cv.width * cv.height * 4);
     gl.readPixels(0, 0, cv.width, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
     const c = ink("plot"), bg = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
@@ -60,7 +64,7 @@ run(async (t) => {
   // n's colour anywhere.
   // TRLC-LINKS: REQ-DSO-010, REQ-DSO-071
   const gapsOf = (n) => page.evaluate((ch) => {
-    redraw();
+    drawTraces();
     const gl = GLR.gl, cv = document.getElementById("scope"), px = new Uint8Array(cv.width * cv.height * 4);
     gl.readPixels(0, 0, cv.width, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
     const c = ink("plot"), bg = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)), len = frame.c1.length;
