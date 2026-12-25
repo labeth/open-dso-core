@@ -62,7 +62,9 @@ func (s State) ZonesArmed() bool { return s.ZoneMode == ZoneTrigger && len(s.Zon
 
 // HALZones is state s's zones in the HAL's terms: each zone's codes in
 // volts at its channel's tip at the channel's V/div and offset, its times
-// as they are. A zone on a channel the state has not is left out.
+// as they are. On a step that is a display zoom (hal.Step.Zoom) the codes are
+// of the coarser range, which the caller gives as the channel's V/div. A zone
+// on a channel the state has not is left out.
 // TRLC-LINKS: REQ-DSO-014
 func (s State) HALZones() []hal.Zone {
 	out := make([]hal.Zone, 0, len(s.Zones))

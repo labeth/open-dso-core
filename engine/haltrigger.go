@@ -323,7 +323,7 @@ func (c *HALCycle) programTrigger(s instrument.State) error {
 	if why == "" {
 		var zs []hal.Zone
 		if zones {
-			zs = s.HALZones()
+			zs = c.zonesOf(s)
 		}
 		if why = c.programWanted(spec, want, zs, what, be); why == "" {
 			return nil
@@ -346,6 +346,18 @@ func (c *HALCycle) programTrigger(s instrument.State) error {
 		return tr.Program(edgeSpec)
 	}
 	return nil
+}
+
+// zonesOf is state s's zones in volts at the tip. A zone is drawn over the
+// trace in the converter's codes, which on a step drawn zoomed are of the
+// coarser range (hal.RangeV).
+// TRLC-LINKS: REQ-DSO-014
+func (c *HALCycle) zonesOf(s instrument.State) []hal.Zone {
+	s.Channels = slices.Clone(s.Channels)
+	for ch := range s.Channels {
+		s.Channels[ch].VoltsDiv = hal.RangeV(c.b.FrontEnd(), ch, s.Channels[ch])
+	}
+	return s.HALZones()
 }
 
 // programWanted programs want (with zones zs) in place of spec's stages
@@ -383,7 +395,7 @@ func (c *HALCycle) programPlain(s instrument.State, spec hal.TriggerSpec, zones 
 	if zones {
 		zs := spec
 		zs.Stages = slices.Clone(spec.Stages)
-		zs.Stages[0].Zones = s.HALZones()
+		zs.Stages[0].Zones = c.zonesOf(s)
 		why := c.tryProgram(zs)
 		if why == "" {
 			be.Zone = "hardware"

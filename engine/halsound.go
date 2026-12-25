@@ -510,7 +510,7 @@ func (c *HALCycle) soundScale(chans []int) SoundScale {
 				if t := &f.Traces[i]; t.Ch == ch && t.CodesPerDiv > 0 {
 					fm = t.Format
 					scale = t.Scale
-					if p := hc.VoltsDiv / t.CodesPerDiv; scale.PerCode != p {
+					if p := c.rangeV(ch) / t.CodesPerDiv; scale.PerCode != p {
 						scale = sample.Scale{Zero: float64(fm.Mid), PerCode: p, OffsetV: hc.OffsetV}
 					}
 				}

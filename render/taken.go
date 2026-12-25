@@ -47,12 +47,6 @@ func (hud *HUD) takenAs(ch int, t *sample.Trace, cpd float64) Channel {
 	}
 	vpc, off := c.scale(cpd)
 	o, v := hal.ScaleOf(t, cpd, nil, max(c.Probe, 1), off, vpc)
-	if o == off && v == vpc {
-		return c
-	}
-	if hud.Ladder != nil { // a step drawn zoomed may state its own V/div
-		o, v = hal.ScaleOf(t, cpd, hud.Ladder(ch), max(c.Probe, 1), off, vpc)
-	}
 	if o != off || v != vpc {
 		c.own = ownScale{vpc: v, off: o, set: true}
 	}

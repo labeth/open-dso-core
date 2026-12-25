@@ -34,9 +34,6 @@ func (c *Controller) takenScale(f *sample.Frame, ch int, probe, vpc, off float64
 	}
 	t := &f.Traces[ch]
 	o, v := hal.ScaleOf(t, codesPerDiv8(t), nil, probe, off, vpc)
-	if o != off || v != vpc { // of another setting, or of a step drawn zoomed: the ladder tells
-		o, v = hal.ScaleOf(t, codesPerDiv8(t), c.fe.Ladder(ch), probe, off, vpc)
-	}
 	return v, o
 }
 
