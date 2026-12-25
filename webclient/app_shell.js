@@ -343,7 +343,8 @@ function engTrim(x, unit) {
   return s.replace(/(\.\d*?)0+(?= )/, "$1").replace(/\.(?= )/, "");
 }
 // shellTicker is the line under the overview: the view, its zoom, a note,
-// the sample rate and the frame's identity (fresh, previous, held or stale).
+// the sample rate and length of the record shown and the frame's identity
+// (fresh, previous, held or stale).
 // TRLC-LINKS: REQ-DSO-304, REQ-DSO-305, REQ-DSO-310, REQ-DSO-313
 function shellTicker(s) {
   shellText($("tkName"), VIEW_NAMES[view.mode] || view.mode);
@@ -358,7 +359,7 @@ function shellTicker(s) {
   if (warn) { note = warn; cls = "is-bad"; }
   else if (shell.stale) { note = "Connection lost · settings suspended"; cls = "is-bad"; }
   else if (frozen) { note = "Frozen · acquisition continues on the scope"; cls = "is-pend"; }
-  else if (s.prev) { note = st.single ? "Armed · previous frame" : trigNoisy() ? "Trigger level at the signal's edge: move it" : "Waiting · previous frame"; cls = "is-pend"; }
+  else if (s.prev) { note = st.trig_rejected ? "Trigger level at the signal's edge: move it" : st.single ? "Armed · previous frame" : "Waiting · previous frame"; cls = "is-pend"; }
   else if (autosetBusy) { note = "Autoset · searching"; cls = "is-pend"; }
   else if (shell.say && performance.now() - shell.sayAt < 6000) { note = shell.say; cls = "is-say"; }
   else if (shell.oneShot && frame) { note = "Single captured · frame " + frame.seq; cls = "is-say"; }

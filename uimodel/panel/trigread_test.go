@@ -120,7 +120,7 @@ func TestNormalSaysWhyTheLevelShowsNothing(t *testing.T) {
 	c := r.c
 	c.eng = we
 	const edge = "Trigger level at the signal's edge: move it into the signal"
-	r.eng.set(func(st *instrument.Stats) { st.Running, st.Norm, st.NoiseTriggers = true, true, 1 })
+	r.eng.set(func(st *instrument.Stats) { st.Running, st.Norm, st.TrigRejected = true, true, true })
 	if got := c.View().Notice; got != edge {
 		t.Errorf("every trigger dropped: %q", got)
 	}
@@ -134,7 +134,7 @@ func TestNormalSaysWhyTheLevelShowsNothing(t *testing.T) {
 		t.Errorf("captures come: %q", got)
 	}
 	we.since = 9 * time.Second
-	r.eng.set(func(st *instrument.Stats) { st.NoiseTriggers = 0 })
+	r.eng.set(func(st *instrument.Stats) { st.TrigRejected = false })
 	if got := c.View().Notice; got != "" {
 		t.Errorf("a level inside the screen and no trigger: %q", got)
 	}

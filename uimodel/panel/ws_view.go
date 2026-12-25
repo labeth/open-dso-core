@@ -417,7 +417,7 @@ func (c *Controller) levelNotice(s *sv) string {
 	if !s.st.Running || !s.st.Norm || s.st.ZoneMode != 0 || trigTypeIndex(&s.st) != 0 || !c.readingsStale(s) {
 		return ""
 	}
-	if s.st.NoiseTriggers > noiseTriggerWarn {
+	if s.st.TrigRejected {
 		return "Trigger level at the signal's edge: move it into the signal"
 	}
 	src := s.chOf(s.st.TrigSource)

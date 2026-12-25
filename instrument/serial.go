@@ -92,6 +92,7 @@ type trigHealth struct {
 	falses uint64
 	share  float64
 	noted  time.Time      // the last one checked
+	bad    time.Time      // the first one dropped since the last good one; zero: none
 	kept   []FalseTrigger // the last falseTrigKeep
 }
 
@@ -105,6 +106,11 @@ func (m *Model) NoteTrigger(noise bool) {
 	if noise {
 		x = 1
 		m.trig.falses++
+		if m.trig.bad.IsZero() {
+			m.trig.bad = time.Now()
+		}
+	} else {
+		m.trig.bad = time.Time{}
 	}
 	m.trig.share += (x - m.trig.share) / 20
 	m.trig.noted = time.Now()
@@ -121,11 +127,27 @@ func (h *trigHealth) recentShare(tdivS float64) float64 {
 	return h.share
 }
 
+// rejectedAfter is how long the triggers have to be dropped, every one, before
+// it is said; rejectedHold how long after the last of a few it still holds.
+const (
+	rejectedAfter = time.Second
+	rejectedHold  = 10 * time.Second
+)
+
+// rejected reports a board that triggers while no trigger is good: every one
+// for more than a second was dropped, however many they are. None coming at
+// all is a scope that waits.
+// TRLC-LINKS: REQ-DSO-011
+func (h *trigHealth) rejected(tdivS float64) bool {
+	hold := max(rejectedHold, time.Duration(50*tdivS*float64(time.Second)))
+	return !h.bad.IsZero() && time.Since(h.bad) > rejectedAfter && time.Since(h.noted) < hold
+}
+
 // ClearNoiseTriggers forgets the share (OWNER): the trigger, the timebase or
 // the mode changed, and the next triggers say anew.
 // TRLC-LINKS: REQ-DSO-011
 func (m *Model) ClearNoiseTriggers() {
 	m.mu.Lock()
-	m.trig.share = 0
+	m.trig.share, m.trig.bad = 0, time.Time{}
 	m.mu.Unlock()
 }

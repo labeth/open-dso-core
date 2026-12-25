@@ -75,6 +75,7 @@ func (m *Model) Snapshot() Stats {
 	st.Roll = run == Rolling
 	st.TriggerBackend, st.SerialBackend, st.ZoneBackend = be.Trigger, be.Serial, be.Zone
 	st.FalseTriggers, st.NoiseTriggers = trig.falses, trig.recentShare(st.TdivS)
+	st.TrigRejected = trig.rejected(st.TdivS)
 	st.Seq, st.Published = published, published
 	bz.fill(&st)
 	count.fill(&st, time.Now())

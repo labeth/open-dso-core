@@ -23,15 +23,14 @@ const c={st:null,view:{mode:'YT'},VIEW_NAMES:{},shell:{},frozen:false,frame:null
  // TRLC-LINKS: REQ-DSO-304
  shellWarn:()=>''};
 vm.createContext(c);
-vm.runInContext(line('app_core.js','trigNoisy')+whole('app_shell.js','shellTicker'),c);
+vm.runInContext(whole('app_shell.js','shellTicker'),c);
 // TRLC-LINKS: REQ-DSO-304
 const note=(st)=>{c.st=st;c.shellTicker({prev:true});return el('tkNote').textContent;};
 const waits='Waiting · previous frame',edge="Trigger level at the signal's edge: move it";
-assert.equal(note({norm:true,noise_triggers:0}),waits);
-assert.equal(note({norm:true,noise_triggers:1}),edge,'every trigger dropped');
-assert.equal(note({norm:true,noise_triggers:1,trig_type:1}),waits,'a pulse trigger is not checked');
-assert.equal(note({norm:true,noise_triggers:1,serial_mode:1}),waits,'nor a serial one');
-assert.equal(note({single:true,noise_triggers:0}),'Armed · previous frame');
+assert.equal(note({norm:true,noise_triggers:1}),waits,'dropped a moment ago, or none come any more');
+assert.equal(note({norm:true,trig_rejected:true}),edge,'every trigger dropped');
+assert.equal(note({norm:true,single:true,trig_rejected:true}),edge,'a single shot armed says it too');
+assert.equal(note({single:true}),'Armed · previous frame');
 // captures that do not come: neither the state nor the note reads as live
 // TRLC-LINKS: REQ-DSO-304
 c.trigWaits=()=>false;

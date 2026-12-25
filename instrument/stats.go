@@ -38,10 +38,13 @@ type Stats struct {
 	// for no calibrated edge at the index (0..1): the level sits in a small
 	// signal's noise.
 	NoiseTriggers float64 `json:"noise_triggers"`
-	TdivS         float64 `json:"tdiv_s"`
-	TdivSetS      float64 `json:"tdiv_set_s"` // the timebase asked for: a new one waits for the next capture (TdivS until then)
-	DisplayedS    float64 `json:"displayed_sdiv_s"`
-	RecordS       float64 `json:"record_s"` // planned SRAM record duration: how long one capture takes to fill
+	// TrigRejected: the board triggers, and for more than a second every
+	// trigger was dropped: the level only touches the signal, at either end.
+	TrigRejected bool    `json:"trig_rejected,omitempty"`
+	TdivS        float64 `json:"tdiv_s"`
+	TdivSetS     float64 `json:"tdiv_set_s"` // the timebase asked for: a new one waits for the next capture (TdivS until then)
+	DisplayedS   float64 `json:"displayed_sdiv_s"`
+	RecordS      float64 `json:"record_s"` // planned SRAM record duration: how long one capture takes to fill
 	// RateNote is what keeps the one channel on from the rate the scope has
 	// for a channel alone ("bus trigger"): the other channel is sampled too.
 	RateNote     string  `json:"rate_note,omitempty"`
