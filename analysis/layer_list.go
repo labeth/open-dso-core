@@ -71,7 +71,7 @@ var layerList = []Layer{
 
 // layerImpls are the layers' notes, evidence and matches.
 var layerImpls = map[string]layerFns{
-	"spiflash":   {notes: func(ps []Packet) { eachNote(ps, flashNote) }, detect: flashDetect, match: flashMatch},
+	"spiflash":   {notes: flashNotes, detect: flashDetect, match: flashMatch},
 	protoSDCard:  {notes: sdNotes, detect: sdDetect, match: sdMatch},
 	"avrisp":     {notes: func(ps []Packet) { eachNote(ps, avrNote) }, detect: avrDetect, match: spiFirst(4)},
 	"nrf24l01":   {notes: func(ps []Packet) { eachNote(ps, nrf24Note) }, match: spiFirst(1)},

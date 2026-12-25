@@ -152,6 +152,24 @@ func itmParse(b []byte) (items []string, bad bool) {
 			items = append(items, "OVERFLOW")
 			i++
 			continue
+		case h == 0x94 || h == 0xb4: // global timestamp: its low 26 bits, its high ones
+			flush()
+			name, limit, width := "GTS", 4, 26
+			if h == 0xb4 {
+				name, limit, width = "GTS HIGH", 6, 38
+			}
+			ts, j := int64(0), i+1
+			for j < len(b) && j-i <= limit && (j == i+1 || b[j-1]&0x80 != 0) {
+				ts |= int64(b[j]&0x7f) << (7 * (j - i - 1))
+				j++
+			}
+			if j == i+1 || b[j-1]&0x80 != 0 {
+				items = append(items, name+" (cut)")
+				return items, true
+			}
+			items = append(items, name+" "+strconv.FormatInt(ts&(1<<width-1), 10)) // above them: clock change, wrap
+			i = j
+			continue
 		case h&0x0f == 0x00: // local timestamp
 			flush()
 			if h&0x80 == 0 {
@@ -283,19 +301,14 @@ func itmMatch(p Packet) ([]string, int) {
 
 // ---- ARM TPIU (formatted trace port) ----
 
-// tpiuDemux reads TPIU frames of 16 bytes (after a synchronization
-// FF-FF-FF-7F, else from the burst's first byte): byte 15 holds the low bits of the
+// tpiuDemux reads TPIU frames of 16 bytes (counted from each synchronization
+// FF-FF-FF-7F, before the first back from it, without one from the burst's
+// first byte): byte 15 holds the low bits of the
 // even bytes; an even byte with bit 0 set is a stream ID (taking effect
 // after the next byte when its low bit says so), else data; odd bytes are
 // data. It returns the bytes of each stream in order.
 // TRLC-LINKS: REQ-DSO-244
 func tpiuDemux(b []byte) (ids []int, data [][]byte, cut bool) {
-	start := 0
-	for k := 0; k+4 <= len(b); k++ {
-		if b[k] == 0xff && b[k+1] == 0xff && b[k+2] == 0xff && b[k+3] == 0x7f {
-			start = k + 4
-		}
-	}
 	cur := -1
 	emit := func(v byte) {
 		if cur < 0 {
@@ -307,9 +320,7 @@ func tpiuDemux(b []byte) (ids []int, data [][]byte, cut bool) {
 		}
 		data[len(data)-1] = append(data[len(data)-1], v)
 	}
-	i := start
-	for ; i+16 <= len(b); i += 16 {
-		f := b[i : i+16]
+	frame := func(f []byte) {
 		low := f[15]
 		for k := 0; k < 15; k += 2 {
 			lb := low >> (k / 2) & 1
@@ -331,7 +342,26 @@ func tpiuDemux(b []byte) (ids []int, data [][]byte, cut bool) {
 			}
 		}
 	}
-	return ids, data, i < len(b)
+	frames := func(part []byte) {
+		for ; len(part) >= 16; part = part[16:] {
+			frame(part[:16])
+		}
+		cut = cut || len(part) > 0
+	}
+	start := 0
+	for k := 0; k+4 <= len(b); k++ {
+		if b[k] != 0xff || b[k+1] != 0xff || b[k+2] != 0xff || b[k+3] != 0x7f {
+			continue
+		}
+		if start == 0 && k%16 != 0 { // the burst opens inside a frame: whole ones end at the sync
+			cut = true
+			start = k % 16
+		}
+		frames(b[start:k])
+		start = k + 4
+	}
+	frames(b[start:])
+	return ids, data, cut
 }
 
 // tpiuNotes writes each burst's TPIU streams: stream 1 read as ITM (the

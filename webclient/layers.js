@@ -122,27 +122,45 @@ function lyRev(b) { return b.slice().reverse(); }
 
 // ---- SPI ----
 
-// lyFlashNote reads one flash transaction (the host's side, MOSI).
+// lyFlashNotes reads a record's flash transactions in order: from an EN4B on
+// the chip takes four address bytes, until EX4B or a reset.
 // TRLC-LINKS: REQ-DSO-242
-function lyFlashNote(b) {
+function lyFlashNotes(ps) {
+  let wide = false;
+  lyEach(ps, (b) => {
+    const r = lyFlashNote(b, wide);
+    const c = b.length === 1 ? LAYER_TABLES.flashCmds[b[0]] : undefined;
+    if (c && c[0] === "EN4B") wide = true;
+    else if (c && (c[0] === "EX4B" || c[0] === "RST")) wide = false;
+    return r;
+  });
+}
+
+// lyFlashNote reads one flash transaction (the host's side, MOSI) of a chip
+// that takes four address bytes (wide) or three.
+// TRLC-LINKS: REQ-DSO-242
+function lyFlashNote(b, wide) {
   if (!b.length) return ["", false];
   const c = LAYER_TABLES.flashCmds[b[0]];
   if (!c) return ["? 0x" + lyHx(b[0], 2) + ", " + lyPlural(b.length, "byte"), true];
   const [name, addr, dummy, rest, erase] = c;
   if (name === "RES" && b.length === 1) return ["RES (release)", false];
-  const head = 1 + (addr ? 3 : 0);
+  // the address: none, three bytes, as many as the chip's mode says, four
+  const nAddr = addr === 0 ? 0 : addr === 3 || (addr === 2 && wide) ? 4 : 3;
+  const head = 1 + nAddr;
   if (b.length < head + dummy) return [name + " (cut)", true];
   let note = name;
-  if (addr) {
-    const a = lyBE(b.slice(1, 4));
+  if (nAddr) {
+    const a = lyBE(b.slice(1, head));
     if (erase > 0) {
-      note = name + " " + (erase / 1024) + "K 0x" + lyHx(a, 6);
+      note = name + " " + (erase / 1024) + "K 0x" + lyHx(a, 2 * nAddr);
       if (a % erase !== 0) return [note + " (not aligned)", true];
-    } else note = name + " 0x" + lyHx(a, 6);
+    } else note = name + " 0x" + lyHx(a, 2 * nAddr);
   }
   const r = b.slice(head + dummy);
   if (rest === 1) { if (r.length) note += ", " + lyPlural(r.length, "byte") + ": " + lyHexList(r, 8); }
   else if (rest === 2) { if (r.length) note += ", " + lyPlural(r.length, "byte"); }
+  else if (rest === 3) { if (r.length) note += ", " + lyPlural(4 * r.length, "byte") + " on four lines"; }
   else if (r.length) return [note + " (+" + lyPlural(r.length, "byte") + ")", true];
   return [note, false];
 }
@@ -495,16 +513,22 @@ function lyAvrNote(b) {
     const c = b.slice(i, i + 4);
     let s;
     if (c[0] === 0xac && c[1] === 0x53) s = "PROGRAMMING ENABLE";
-    else if (c[0] === 0xac && (c[1] & 0x80)) s = "CHIP ERASE";
+    else if (c[0] === 0xac && (c[1] & 0xe0) === 0x80) s = "CHIP ERASE";
+    else if (c[0] === 0xac && c[1] === 0xa0) s = "WRITE FUSE = " + lyHx(c[3], 2);
+    else if (c[0] === 0xac && c[1] === 0xa8) s = "WRITE HIGH FUSE = " + lyHx(c[3], 2);
+    else if (c[0] === 0xac && c[1] === 0xa4) s = "WRITE EXT FUSE = " + lyHx(c[3], 2);
+    else if (c[0] === 0xac && (c[1] & 0xe0) === 0xe0) s = "WRITE LOCK = " + lyHx(c[3], 2);
+    else if (c[0] === 0xf0 && c[1] === 0x00) s = "POLL READY";
     else if (c[0] === 0x50 && c[1] === 0x00 && c[2] === 0x00) s = "READ FUSE";
     else if (c[0] === 0x58 && c[1] === 0x08 && c[2] === 0x00) s = "READ HIGH FUSE";
     else if (c[0] === 0x50 && c[1] === 0x08 && c[2] === 0x00) s = "READ EXT FUSE";
     else if (c[0] === 0x30 && c[2] <= 2) s = "READ SIGNATURE " + c[2];
     else if (c[0] === 0x58 && c[1] === 0x00) s = "READ LOCK";
-    else if (c[0] === 0xa0 && (c[1] & 0xc0) === 0) s = "READ EEPROM 0x" + lyHx(((c[1] & 1) << 8) | c[2], 3);
-    else if ((c[0] === 0x20 || c[0] === 0x28) && (c[1] & 0xf0) === 0) s = "READ FLASH " + (c[0] === 0x28 ? "H" : "L") + " 0x" + lyHx(((c[1] & 0x0f) << 8) | c[2], 3);
-    else if ((c[0] === 0x40 || c[0] === 0x48) && (c[1] & 0xf0) === 0) s = "LOAD PAGE " + (c[0] === 0x48 ? "H" : "L") + " 0x" + lyHx(c[2] & 0x1f, 2) + " = " + lyHx(c[3], 2);
-    else if (c[0] === 0x4c && (c[1] & 0xf0) === 0) s = "WRITE PAGE 0x" + lyHx(((c[1] & 0x0f) << 3) + (c[2] << 5), 2);
+    else if (c[0] === 0xa0 && (c[1] & 0xc0) === 0) s = "READ EEPROM 0x" + lyHx(((c[1] & 0x0f) << 8) | c[2], 3);
+    else if (c[0] === 0xc0 && (c[1] & 0xc0) === 0) s = "WRITE EEPROM 0x" + lyHx(((c[1] & 0x0f) << 8) | c[2], 3) + " = " + lyHx(c[3], 2);
+    else if (c[0] === 0x20 || c[0] === 0x28) s = "READ FLASH " + (c[0] === 0x28 ? "H" : "L") + " 0x" + lyHx((c[1] << 8) | c[2], 3);
+    else if ((c[0] === 0x40 || c[0] === 0x48) && (c[1] & 0xf0) === 0) s = "LOAD PAGE " + (c[0] === 0x48 ? "H" : "L") + " 0x" + lyHx(c[2], 2) + " = " + lyHx(c[3], 2);
+    else if (c[0] === 0x4c) s = "WRITE PAGE AT 0x" + lyHx((c[1] << 8) | c[2], 3);
     else { s = "? " + lyHexList(c, 4); bad = true; }
     parts.push(s);
   }
@@ -1030,6 +1054,15 @@ function lyItmParse(b) {
       items.push("(zeros)"); i = j; continue;
     }
     if (h === 0x70) { flush(); items.push("OVERFLOW"); i++; continue; }
+    if (h === 0x94 || h === 0xb4) { // global timestamp: its low 26 bits, its high ones
+      flush();
+      const [name, limit, width] = h === 0x94 ? ["GTS", 4, 26] : ["GTS HIGH", 6, 38];
+      let ts = 0, j = i + 1;
+      while (j < b.length && j - i <= limit && (j === i + 1 || (b[j - 1] & 0x80))) { ts += (b[j] & 0x7f) * Math.pow(2, 7 * (j - i - 1)); j++; }
+      if (j === i + 1 || (b[j - 1] & 0x80)) { items.push(name + " (cut)"); return [items, true]; }
+      items.push(name + " " + (ts % Math.pow(2, width))); // above them: clock change, wrap
+      i = j; continue;
+    }
     if ((h & 0x0f) === 0x00) {
       flush();
       if ((h & 0x80) === 0) { items.push("TS +" + (h >> 4)); i++; continue; }
@@ -1079,19 +1112,17 @@ function lyItmParse(b) {
 // lyTpiuDemux reads TPIU frames into the bytes of each stream: [ids, data, cut].
 // TRLC-LINKS: REQ-DSO-244
 function lyTpiuDemux(b) {
-  let start = 0;
-  for (let k = 0; k + 4 <= b.length; k++) if (b[k] === 0xff && b[k + 1] === 0xff && b[k + 2] === 0xff && b[k + 3] === 0x7f) start = k + 4;
   const ids = [], data = [];
-  let cur = -1;
+  let cur = -1, cut = false;
   // TRLC-LINKS: REQ-DSO-244
   const emit = (v) => {
     if (cur < 0) return;
     if (!ids.length || ids[ids.length - 1] !== cur) { ids.push(cur); data.push([]); }
     data[data.length - 1].push(v);
   };
-  let i = start;
-  for (; i + 16 <= b.length; i += 16) {
-    const f = b.slice(i, i + 16), low = f[15];
+  // TRLC-LINKS: REQ-DSO-244
+  const frame = (f) => {
+    const low = f[15];
     for (let k = 0; k < 15; k += 2) {
       const lb = (low >> (k / 2)) & 1;
       let delayed = -1;
@@ -1102,8 +1133,21 @@ function lyTpiuDemux(b) {
       if (k < 14) emit(f[k + 1]);
       if (delayed >= 0) cur = delayed;
     }
+  };
+  // TRLC-LINKS: REQ-DSO-244
+  const frames = (from, to) => {
+    for (; from + 16 <= to; from += 16) frame(b.slice(from, from + 16));
+    cut = cut || from < to;
+  };
+  let start = 0;
+  for (let k = 0; k + 4 <= b.length; k++) {
+    if (b[k] !== 0xff || b[k + 1] !== 0xff || b[k + 2] !== 0xff || b[k + 3] !== 0x7f) continue;
+    if (start === 0 && k % 16 !== 0) { cut = true; start = k % 16; } // the burst opens inside a frame
+    frames(start, k);
+    start = k + 4;
   }
-  return [ids, data, i < b.length];
+  frames(start, b.length);
+  return [ids, data, cut];
 }
 
 // lyEtmParse reads ETMv3 packets with the branch state st ({addr, thumb}); BigInt for the 35-bit addresses.
@@ -1530,7 +1574,7 @@ function lyOwNetNotes(ps) { lyOwNotes(ps, null); }
 
 // LY_EACH are the layers that read each packet alone (a transaction reader).
 const LY_EACH = {
-  spiflash: lyFlashNote, avrisp: lyAvrNote, nrf24l01: lyNrf24Note, nrf905: lyNrf905Note, cc1101: lyCc1101Note,
+  avrisp: lyAvrNote, nrf24l01: lyNrf24Note, nrf905: lyNrf905Note, cc1101: lyCc1101Note,
   rfm12: lyRfm12Note, mrf24j40: lyMrf24Note, adxl345: lyAdxl345Note, adns5020: lyAdnsNote, ade77xx: lyAde7758Note,
   adf435x: lyAdf435xNote, ad5626: lyAd5626Note, ad79x0: lyAd79x0Note, ltc242x: lyLtc242xNote, max72xx: lyMax72xxNote,
   x2444m: lyX2444Note, rgbled: lyRgbNote, nesgamepad: lyNesNote, ssi32: lySsi32Note, arm_itm: lyItmNote,
@@ -1539,7 +1583,7 @@ const LY_EACH = {
 
 // LY_NOTES are the layers that read a record's packets in order.
 const LY_NOTES = {
-  sdcard: lySdNotes, enc28j60: lyEncNotes, st25r39xx: lySt25Notes, edid: lyEdidNotes, xfp: lyXfpNotes,
+  spiflash: lyFlashNotes, sdcard: lySdNotes, enc28j60: lyEncNotes, st25r39xx: lySt25Notes, edid: lyEdidNotes, xfp: lyXfpNotes,
   eeprom24xx: lyEepromNotes, ds1307: lyDs1307Notes, rtc8564: lyRtc8564Notes, atsha204a: lyAtshaNotes,
   mlx90614: lyMlxNotes, nunchuk: lyNunchukNotes, hdcp: lyHdcpNotes, lm75: lyLm75Notes, ltc26x7: lyLtcNotes,
   tca6408a: lyTcaNotes, pca9571: lyPcaNotes, mcp23008: lyMcp23008Notes, mcp23017: lyMcp23017Notes,

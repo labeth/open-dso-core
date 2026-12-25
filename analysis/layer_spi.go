@@ -45,15 +45,16 @@ func joinItems(items []string) string {
 
 // ---- SPI flash (xx25 series NOR flash and EEPROM) ----
 
-// flashCmd is a serial flash command: its name, whether a 24-bit address
+// flashCmd is a serial flash command: its name, the address that
 // follows it, the dummy bytes after the address, and what the rest of the
 // transaction is: data the host writes (shown), data the chip answers
-// (counted), or nothing (exactly the command and its address).
+// (counted), data on four lines, of which the host's carries one (counted), or
+// nothing (exactly the command and its address).
 type flashCmd struct {
 	name  string
-	addr  bool
+	addr  int // addrNone, addr3, addrMode, addr4
 	dummy int
-	rest  int // flashNone, flashWrite, flashRead
+	rest  int // flashNone, flashWrite, flashRead, flashQuad
 	erase int // an erase's block size (its address must be a multiple)
 }
 
@@ -62,31 +63,81 @@ const (
 	flashNone = iota
 	flashWrite
 	flashRead
+	flashQuad
 )
+
+// A flash command's address: none, three bytes, as many as the chip's mode
+// says (three, or four after EN4B), four.
+const (
+	addrNone = iota
+	addr3
+	addrMode
+	addr4
+)
+
+// addrLen is how many address bytes follow the command.
+// TRLC-LINKS: REQ-DSO-242
+func (c flashCmd) addrLen(wide bool) int {
+	switch {
+	case c.addr == addrNone:
+		return 0
+	case c.addr == addr4 || c.addr == addrMode && wide:
+		return 4
+	}
+	return 3
+}
 
 // flashCmds are the commands of the common 25-series parts (JEDEC 216
 // families: Winbond, Macronix, Micron, Adesto, ISSI, GigaDevice).
 var flashCmds = map[int]flashCmd{
-	0x01: {name: "WRSR", rest: flashWrite}, 0x02: {name: "PP", addr: true, rest: flashWrite},
-	0x03: {name: "READ", addr: true, rest: flashRead}, 0x04: {name: "WRDI"}, 0x05: {name: "RDSR", rest: flashRead},
-	0x06: {name: "WREN"}, 0x0B: {name: "FAST_READ", addr: true, dummy: 1, rest: flashRead},
-	0x20: {name: "SE", addr: true, erase: 4096}, 0x2B: {name: "RDSCUR", rest: flashRead}, 0x2F: {name: "WRSCUR"},
-	0x32: {name: "QPP", addr: true}, 0x35: {name: "RDSR2", rest: flashRead},
-	0x3B: {name: "DREAD", addr: true, dummy: 1, rest: flashRead}, 0x4B: {name: "RDUID", dummy: 4, rest: flashRead},
-	0x52: {name: "BE32", addr: true, erase: 32768}, 0x5A: {name: "RDSFDP", addr: true, dummy: 1, rest: flashRead},
-	0x60: {name: "CE"}, 0x66: {name: "RSTEN"}, 0x6B: {name: "QREAD", addr: true, dummy: 1, rest: flashRead},
-	0x70: {name: "ESRY"}, 0x80: {name: "DSRY"}, 0x82: {name: "WRITE1", addr: true, rest: flashWrite},
-	0x85: {name: "WRITE2", addr: true, rest: flashWrite}, 0x90: {name: "REMS", addr: true, rest: flashRead},
+	0x01: {name: "WRSR", rest: flashWrite}, 0x02: {name: "PP", addr: addrMode, rest: flashWrite},
+	0x03: {name: "READ", addr: addrMode, rest: flashRead}, 0x04: {name: "WRDI"}, 0x05: {name: "RDSR", rest: flashRead},
+	0x06: {name: "WREN"}, 0x0B: {name: "FAST_READ", addr: addrMode, dummy: 1, rest: flashRead},
+	0x20: {name: "SE", addr: addrMode, erase: 4096}, 0x2B: {name: "RDSCUR", rest: flashRead}, 0x2F: {name: "WRSCUR"},
+	0x32: {name: "QPP", addr: addrMode, rest: flashQuad}, 0x35: {name: "RDSR2", rest: flashRead},
+	0x3B: {name: "DREAD", addr: addrMode, dummy: 1, rest: flashRead}, 0x4B: {name: "RDUID", dummy: 4, rest: flashRead},
+	0x52: {name: "BE32", addr: addrMode, erase: 32768}, 0x5A: {name: "RDSFDP", addr: addr3, dummy: 1, rest: flashRead},
+	0x60: {name: "CE"}, 0x66: {name: "RSTEN"}, 0x6B: {name: "QREAD", addr: addrMode, dummy: 1, rest: flashRead},
+	0x70: {name: "ESRY"}, 0x80: {name: "DSRY"}, 0x82: {name: "WRITE1", addr: addr3, rest: flashWrite},
+	0x85: {name: "WRITE2", addr: addr3, rest: flashWrite}, 0x90: {name: "REMS", addr: addr3, rest: flashRead},
 	0x99: {name: "RST"}, 0x9F: {name: "RDID", rest: flashRead}, 0xAB: {name: "RES", dummy: 3, rest: flashRead},
-	0xAD: {name: "CP", addr: true, rest: flashWrite}, 0xB1: {name: "ENSO"}, 0xB7: {name: "EN4B"},
+	0xAD: {name: "CP", addr: addrMode, rest: flashWrite}, 0xB1: {name: "ENSO"}, 0xB7: {name: "EN4B"},
 	0xB9: {name: "DP"}, 0xBB: {name: "2READ"}, 0xC1: {name: "EXSO"}, 0xC7: {name: "CE"},
-	0xD7: {name: "STATUS", rest: flashRead}, 0xD8: {name: "BE", addr: true, erase: 65536}, 0xE9: {name: "EX4B"},
-	0xEB: {name: "4READ"}, 0xEF: {name: "REMS2", addr: true, rest: flashRead},
+	0xD7: {name: "STATUS", rest: flashRead}, 0xD8: {name: "BE", addr: addrMode, erase: 65536}, 0xE9: {name: "EX4B"},
+	0xEB: {name: "4READ"}, 0xEF: {name: "REMS2", addr: addr3, rest: flashRead},
+	// a volatile status register write's enable, and the commands that take
+	// four address bytes in either mode
+	0x50: {name: "VSRWREN"}, 0x0C: {name: "FAST_READ4B", addr: addr4, dummy: 1, rest: flashRead},
+	0x12: {name: "PP4B", addr: addr4, rest: flashWrite}, 0x13: {name: "READ4B", addr: addr4, rest: flashRead},
+	0x21: {name: "SE4B", addr: addr4, erase: 4096}, 0x34: {name: "QPP4B", addr: addr4, rest: flashQuad},
+	0x3C: {name: "DREAD4B", addr: addr4, dummy: 1, rest: flashRead}, 0x5C: {name: "BE324B", addr: addr4, erase: 32768},
+	0x6C: {name: "QREAD4B", addr: addr4, dummy: 1, rest: flashRead}, 0xDC: {name: "BE4B", addr: addr4, erase: 65536},
 }
 
-// flashNote reads one flash transaction (the host's side, MOSI).
+// flashNotes reads a record's flash transactions in order: from an EN4B on
+// the chip takes four address bytes, until EX4B or a reset. (A chip put in
+// that mode before the record reads with three.)
 // TRLC-LINKS: REQ-DSO-242
-func flashNote(b []byte) (string, bool) {
+func flashNotes(ps []Packet) {
+	wide := false
+	eachNote(ps, func(b []byte) (string, bool) {
+		s, bad := flashNote(b, wide)
+		if len(b) == 1 {
+			switch flashCmds[int(b[0])].name {
+			case "EN4B":
+				wide = true
+			case "EX4B", "RST":
+				wide = false
+			}
+		}
+		return s, bad
+	})
+}
+
+// flashNote reads one flash transaction (the host's side, MOSI) of a chip
+// that takes four address bytes (wide) or three.
+// TRLC-LINKS: REQ-DSO-242
+func flashNote(b []byte, wide bool) (string, bool) {
 	if len(b) == 0 {
 		return "", false
 	}
@@ -97,24 +148,22 @@ func flashNote(b []byte) (string, bool) {
 	if c.name == "RES" && len(b) == 1 { // the release from deep power-down alone
 		return "RES (release)", false
 	}
-	head := 1
-	if c.addr {
-		head += 3
-	}
+	nAddr := c.addrLen(wide)
+	head := 1 + nAddr
 	if len(b) < head+c.dummy {
 		return c.name + " (cut)", true
 	}
 	note := c.name
-	if c.addr {
-		a := be(b[1:4])
+	if nAddr > 0 {
+		a := be64(b[1:head])
 		switch {
 		case c.erase > 0:
-			note = fmt.Sprintf("%s %dK 0x%s", c.name, c.erase/1024, hx(a, 6))
-			if a%c.erase != 0 {
+			note = fmt.Sprintf("%s %dK 0x%s", c.name, c.erase/1024, hx(a, 2*nAddr))
+			if a%int64(c.erase) != 0 {
 				return note + " (not aligned)", true
 			}
 		default:
-			note = fmt.Sprintf("%s 0x%s", c.name, hx(a, 6))
+			note = fmt.Sprintf("%s 0x%s", c.name, hx(a, 2*nAddr))
 		}
 	}
 	rest := b[head+c.dummy:]
@@ -126,6 +175,10 @@ func flashNote(b []byte) (string, bool) {
 	case flashRead:
 		if len(rest) > 0 {
 			note += ", " + plural(len(rest), "byte")
+		}
+	case flashQuad: // this line carries two bits of each byte
+		if len(rest) > 0 {
+			note += ", " + plural(4*len(rest), "byte") + " on four lines"
 		}
 	default:
 		if len(rest) > 0 {
@@ -144,23 +197,21 @@ func flashFits(b []byte) (string, bool) {
 		return "", false
 	}
 	c, ok := flashCmds[int(b[0])]
-	if !ok || c.name == "2READ" || c.name == "4READ" || c.name == "QPP" {
+	if !ok || c.name == "2READ" || c.name == "4READ" || c.rest == flashQuad {
 		return "", false
 	}
 	if c.name == "RES" && len(b) == 1 { // the release from deep power-down
 		return c.name, true
 	}
-	head := 1 + c.dummy
-	if c.addr {
-		head += 3
-	}
+	nAddr := c.addrLen(false)
+	head := 1 + c.dummy + nAddr
 	switch {
 	case c.rest == flashNone:
-		if len(b) != head || (c.erase > 0 && be(b[1:4])%c.erase != 0) {
+		if len(b) != head || (c.erase > 0 && be64(b[1:head])%int64(c.erase) != 0) {
 			return "", false
 		}
-	case c.name == "PP":
-		if len(b) < head+1 || int(b[3])+len(b)-head > 256 {
+	case c.name == "PP" || c.name == "PP4B":
+		if len(b) < head+1 || int(b[nAddr])+len(b)-head > 256 {
 			return "", false
 		}
 	case c.rest == flashRead:
@@ -216,8 +267,8 @@ func flashMatch(p Packet) ([]string, int) {
 		return nil, -1
 	}
 	n := 1
-	if c, ok := flashCmds[int(p.Bytes[0])]; ok && c.addr && len(p.Bytes) >= 4 {
-		n = 4
+	if c, ok := flashCmds[int(p.Bytes[0])]; ok && len(p.Bytes) > c.addrLen(false) {
+		n = 1 + c.addrLen(false)
 	}
 	return sofToks(p.Bytes[:n]), -1
 }
@@ -963,8 +1014,18 @@ func avrNote(b []byte) (string, bool) {
 		switch {
 		case c[0] == 0xac && c[1] == 0x53:
 			s = "PROGRAMMING ENABLE"
-		case c[0] == 0xac && c[1]&0x80 != 0:
+		case c[0] == 0xac && c[1]&0xe0 == 0x80:
 			s = "CHIP ERASE"
+		case c[0] == 0xac && c[1] == 0xa0:
+			s = "WRITE FUSE = " + hx(int(c[3]), 2)
+		case c[0] == 0xac && c[1] == 0xa8:
+			s = "WRITE HIGH FUSE = " + hx(int(c[3]), 2)
+		case c[0] == 0xac && c[1] == 0xa4:
+			s = "WRITE EXT FUSE = " + hx(int(c[3]), 2)
+		case c[0] == 0xac && c[1]&0xe0 == 0xe0:
+			s = "WRITE LOCK = " + hx(int(c[3]), 2)
+		case c[0] == 0xf0 && c[1] == 0x00:
+			s = "POLL READY"
 		case c[0] == 0x50 && c[1] == 0x00 && c[2] == 0x00:
 			s = "READ FUSE"
 		case c[0] == 0x58 && c[1] == 0x08 && c[2] == 0x00:
@@ -976,13 +1037,15 @@ func avrNote(b []byte) (string, bool) {
 		case c[0] == 0x58 && c[1] == 0x00:
 			s = "READ LOCK"
 		case c[0] == 0xa0 && c[1]&0xc0 == 0:
-			s = "READ EEPROM 0x" + hx(int(c[1]&1)<<8|int(c[2]), 3)
-		case (c[0] == 0x20 || c[0] == 0x28) && c[1]&0xf0 == 0:
-			s = fmt.Sprintf("READ FLASH %s 0x%s", map[bool]string{true: "H", false: "L"}[c[0] == 0x28], hx(int(c[1]&0x0f)<<8|int(c[2]), 3))
+			s = "READ EEPROM 0x" + hx(int(c[1]&0x0f)<<8|int(c[2]), 3)
+		case c[0] == 0xc0 && c[1]&0xc0 == 0:
+			s = fmt.Sprintf("WRITE EEPROM 0x%s = %s", hx(int(c[1]&0x0f)<<8|int(c[2]), 3), hx(int(c[3]), 2))
+		case c[0] == 0x20 || c[0] == 0x28: // the word's address
+			s = fmt.Sprintf("READ FLASH %s 0x%s", map[bool]string{true: "H", false: "L"}[c[0] == 0x28], hx(int(c[1])<<8|int(c[2]), 3))
 		case (c[0] == 0x40 || c[0] == 0x48) && c[1]&0xf0 == 0:
-			s = fmt.Sprintf("LOAD PAGE %s 0x%s = %s", map[bool]string{true: "H", false: "L"}[c[0] == 0x48], hx(int(c[2]&0x1f), 2), hx(int(c[3]), 2))
-		case c[0] == 0x4c && c[1]&0xf0 == 0:
-			s = "WRITE PAGE 0x" + hx(int(c[1]&0x0f)<<3+int(c[2])<<5, 2)
+			s = fmt.Sprintf("LOAD PAGE %s 0x%s = %s", map[bool]string{true: "H", false: "L"}[c[0] == 0x48], hx(int(c[2]), 2), hx(int(c[3]), 2))
+		case c[0] == 0x4c: // the page by its first word: its size is the part's
+			s = "WRITE PAGE AT 0x" + hx(int(c[1])<<8|int(c[2]), 3)
 		default:
 			s = "? " + hexList(c, 4)
 			bad = true
