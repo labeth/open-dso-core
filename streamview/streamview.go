@@ -14,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/decodedlines"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/streamwire"
 )
 
@@ -123,6 +124,7 @@ func (c *Controller) StartNoted(p engine.SerialParams, trig engine.StreamTrigger
 	if err != nil {
 		cancel()
 		c.view.State, c.view.Err, c.view.Note = Failed, err.Error(), ""
+		c.view.Waits = hal.Passes(err)
 		return err
 	}
 	c.view.State, c.view.Note = Streaming, ""
@@ -359,7 +361,7 @@ func (c *Controller) finish(id ID, state State, cause error, lineMode bool) {
 		cause = err
 	}
 	if cause != nil {
-		c.view.State, c.view.Err = Failed, cause.Error()
+		c.view.State, c.view.Err, c.view.Waits = Failed, cause.Error(), hal.Passes(cause)
 		c.logf("streamview: %v", cause)
 	}
 }
@@ -420,13 +422,32 @@ const ListRows = streamwire.ListRows
 
 // Refuse shows why a stream could not start, without touching a running one.
 // TRLC-LINKS: REQ-DSO-018
-func (c *Controller) Refuse(reason string) {
+func (c *Controller) Refuse(reason string) { c.refuse(reason, false) }
+
+// Wait is Refuse for what passes by itself (View.Waits): the stream is wanted
+// still, and its caller starts it again.
+// TRLC-LINKS: REQ-DSO-018
+func (c *Controller) Wait(reason string) { c.refuse(reason, true) }
+
+// Room is why the scope has no memory for a stream now (the source's
+// StreamRoom); nil when it has, and for a source that does not say.
+// TRLC-LINKS: REQ-DSO-018
+func (c *Controller) Room() error {
+	if r, ok := c.src.(interface{ StreamRoom() error }); ok {
+		return r.StreamRoom()
+	}
+	return nil
+}
+
+// refuse is Refuse and Wait.
+// TRLC-LINKS: REQ-DSO-018
+func (c *Controller) refuse(reason string, waits bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.view.State == Streaming || c.view.State == Starting {
 		return
 	}
-	c.view = View{State: Failed, Err: reason, TriggerLine: -1}
+	c.view = View{State: Failed, Err: reason, Waits: waits, TriggerLine: -1}
 	c.t = decodedlines.New(0, historyLines)
 }
 

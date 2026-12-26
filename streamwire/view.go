@@ -43,6 +43,7 @@ type View struct {
 	UnitsPerSecond  float64
 	Elapsed         time.Duration
 	Err             string
+	Waits           bool   // Failed for what passes by itself (Err): the panel starts the stream again then
 	Note            string // while starting: why it takes seconds (an FPGA image to load)
 	RecordAvailable bool
 	TriggerLine     int // transcript line holding the trigger; -1 unknown

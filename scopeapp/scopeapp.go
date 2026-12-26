@@ -375,8 +375,9 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 
 	// The setup: restored now that every owner it reaches is up, then
 	// saved on change and kept in the setup memory.
+	resumed := resume(env, token)
 	saver := restoreSettings(env, o.Settings)
-	resume(env, token)
+	resumed()
 	close(restored)
 	if saver != nil {
 		loops.Go(func() { saver.Run(stop) })

@@ -13,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -82,8 +83,18 @@ func (c *Controller) runStream(again bool) {
 	c.streamList, c.streamTop = false, -1 // a new stream shows its live tail
 	c.streamGen++
 	gen := c.streamGen
+	refused := c.streamRefused
+	c.streamRefused = ""
+	if s != nil && refused == "" {
+		c.streamStarts++
+	}
 	c.mu.Unlock()
 	if s == nil {
+		return
+	}
+	if refused != "" {
+		stopWait(s)
+		s.Refuse(refused)
 		return
 	}
 	current := func() bool {
@@ -93,6 +104,11 @@ func (c *Controller) runStream(again bool) {
 	}
 	queued := time.Now()
 	c.offPanel(func() {
+		defer func() {
+			c.mu.Lock()
+			c.streamStarts--
+			c.mu.Unlock()
+		}()
 		t0 := time.Now()
 		if d := t0.Sub(queued); d > 50*time.Millisecond {
 			c.logf("panel: stream: waited %v to start", d.Round(time.Millisecond))
@@ -123,6 +139,11 @@ func (c *Controller) runStream(again bool) {
 			stopWait(s)
 		}
 		front := streamFront(c.snap())
+		if err := streamRoom(s); err != nil {
+			c.awaitStream(s, err.Error(), false)
+			return
+		}
+		had := c.frameSeq()
 		res, sampleS, ok := c.streamDecode(fresh, read, current)
 		sv := c.snap()
 		name := busName(sv.decProto, sv.decBaud, sv.decChA, sv.decChB, sv.decCPOL, sv.decCPHA)
@@ -139,6 +160,12 @@ func (c *Controller) runStream(again bool) {
 		c.streamQuiet.front, c.streamQuiet.moved, c.streamQuiet.health = front, "", streamHealth{}
 		c.mu.Unlock()
 		if !ok && !again {
+			if c.frameSeq() < had+streamFrames && c.eng.Snapshot().Running {
+				// a scope just restarted, or one that waits for its trigger: that
+				// the bus is not there is not known
+				c.awaitStream(s, "decoded stream: no captures come to read the levels of "+name+" from", true)
+				return
+			}
 			s.Refuse(c.noBusNote("no " + name + " decoded on screen"))
 			return
 		}
@@ -177,10 +204,94 @@ func (c *Controller) runStream(again bool) {
 			err = s.Start(p, decTrigKinds[trig%3], value, name)
 		}
 		c.logf("panel: stream: started in %v", time.Since(t1).Round(time.Millisecond))
-		if err != nil {
+		switch {
+		case hal.Passes(err): // short of memory since it was looked at
+			c.awaitStream(s, err.Error(), false)
+		case err != nil:
 			c.logf("panel: stream: %v", err)
 		}
 	})
+}
+
+// RefuseStream has the next start of the stream refused with why, whoever asks for
+// it; "" ends that. A scope that comes back stopped because its captures failed
+// twice does not start the stream of its setup by itself: Run does.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-295
+func (c *Controller) RefuseStream(why string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.streamRefused = why
+}
+
+// streamFrames is how many captures show that a bus is not on the lines.
+const streamFrames = 3
+
+// streamWaitEvery is how often a stream that waits is looked at.
+const streamWaitEvery = time.Second
+
+// streamRoom is why the scope has no memory for stream s now, nil where the
+// stream does not say.
+// TRLC-LINKS: REQ-DSO-018
+func streamRoom(s Stream) error {
+	if r, ok := s.(interface{ Room() error }); ok {
+		return r.Room()
+	}
+	return nil
+}
+
+// awaitStream refuses stream s for reason, which passes by itself: checkStream
+// starts it then, frames once captures come. The scope captures meanwhile, after
+// a restart too, which found it stopped as a streaming scope is.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) awaitStream(s Stream, reason string, frames bool) {
+	c.logf("panel: stream: %s", reason)
+	if w, ok := s.(interface{ Wait(reason string) }); ok {
+		w.Wait(reason + streamWaits)
+	} else {
+		s.Refuse(reason)
+	}
+	seq := uint64(0)
+	if frames {
+		seq = c.frameSeq() + streamFrames
+	}
+	c.mu.Lock()
+	c.streamWaitSeq = seq
+	c.mu.Unlock()
+	if !c.eng.Snapshot().Running {
+		c.eng.SetRunning(true)
+	}
+}
+
+// streamWaits ends the reason of a stream that waits.
+const streamWaits = "; it starts by itself when it can"
+
+// endWait has stream s wait no more: the scope was stopped by hand.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) endWait(s Stream) {
+	if v := s.Snapshot(); v.Waits {
+		s.Refuse(strings.TrimSuffix(v.Err, streamWaits))
+	}
+}
+
+// checkWaiting starts a stream that waits (streamwire.View.Waits) once what it
+// waits for is there, looking every streamWaitEvery.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) checkWaiting(s Stream) {
+	c.mu.Lock()
+	seq, due := c.streamWaitSeq, c.streamStarts == 0 && time.Since(c.streamWaitAt) >= streamWaitEvery
+	if due {
+		c.streamWaitAt = time.Now()
+	}
+	c.mu.Unlock()
+	if due && !c.eng.Snapshot().Running {
+		c.endWait(s) // the page or SCPI stopped the scope, or took a single shot
+		return
+	}
+	if !due || seq > 0 && c.frameSeq() < seq || streamRoom(s) != nil {
+		return
+	}
+	c.logf("panel: stream: what it waited for is there")
+	c.startStream()
 }
 
 // streamDecode is the decode a stream's levels are read from: of the capture
@@ -343,6 +454,10 @@ func (c *Controller) checkStream() {
 	two, onError := framecalc.TwoLine(c.decProto), decTrigKinds[mod3(c.decTrig)] == engine.StreamOnError
 	c.mu.Unlock()
 	v := s.Snapshot()
+	if v.State == streamwire.Failed && v.Waits {
+		c.checkWaiting(s)
+		return
+	}
 	ended := v.State == streamwire.Triggered && onError
 	if v.State != streamwire.Streaming && !ended || q.front == "" {
 		return

@@ -485,6 +485,11 @@ func (c *Controller) setRun(v int) error {
 			c.startStream()
 		case v != 0 && on:
 			c.stopStream()
+		case v != 0:
+			if s.Snapshot().Waits {
+				c.endWait(s)
+				c.eng.SetRunning(false)
+			}
 		}
 		return nil
 	}

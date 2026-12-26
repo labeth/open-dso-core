@@ -210,6 +210,12 @@ type Controller struct {
 	// the stream's settings, and what is known of one that reads nothing
 	streamP     engine.SerialParams
 	streamQuiet quietStream
+	// A stream that waits (awaitStream): the capture it waits for (0: none),
+	// when it was looked at last, and the starts under way.
+	streamWaitSeq uint64
+	streamWaitAt  time.Time
+	streamStarts  int
+	streamRefused string // RefuseStream
 
 	// UI state (ADR-TASK-WORKSPACES): written by the panel goroutine, read by
 	// the LCD renderer and the remote, guarded by mu. inject runs API-driven
