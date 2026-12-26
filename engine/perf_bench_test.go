@@ -256,31 +256,36 @@ func fundamentalHzRef(sig []uint8, sampleS float64) float64 {
 		sum += float64(v)
 	}
 	mean := sum / float64(n)
-	below, lower := 0.0, 0
+	below, lower, above := 0.0, 0, 0.0
 	for _, v := range sig {
 		if float64(v) < mean {
 			below += float64(v)
 			lower++
+		} else {
+			above += float64(v)
 		}
 	}
 	hyst := 2.0
 	if lower > 0 {
 		hyst = max(hyst, (mean-below/float64(lower))/2)
 	}
-	firstX, lastX, crossings, armed := -1.0, -1.0, 0, false
+	sure := mean + (above/float64(n-lower)-mean)/2 // some sample is no lower than the mean
+	firstX, lastX, crossed, crossings, armed := -1.0, -1.0, -1.0, 0, false
 	for i := 1; i < n; i++ {
 		a, b := float64(sig[i-1]), float64(sig[i])
-		if !armed && b < mean-hyst {
-			armed = true
+		if b < mean-hyst {
+			armed, crossed = true, -1
 		}
 		if armed && a < mean && b >= mean {
-			x := float64(i-1) + (mean-a)/(b-a)
-			if firstX < 0 {
-				firstX = x
-			}
-			lastX = x
-			crossings++
+			crossed = float64(i-1) + (mean-a)/(b-a)
 			armed = false
+		}
+		if crossed >= 0 && b >= sure {
+			if firstX < 0 {
+				firstX = crossed
+			}
+			lastX, crossed = crossed, -1
+			crossings++
 		}
 	}
 	if crossings < 2 || lastX <= firstX {

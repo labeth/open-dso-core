@@ -99,16 +99,18 @@ func TestBodeFrequencyThroughNoise(t *testing.T) {
 		"95 % pulse":     func(ph float64) float64 { return 60 + 120*bode01(ph < .95) },
 		"sine, a glitch": func(ph float64) float64 { return 128 + 40*math.Sin(2*math.Pi*ph) },
 	} {
-		sig := make([]uint8, n)
-		for i := range sig {
-			_, ph := math.Modf(float64(i)/period + .3)
-			sig[i] = uint8(max(0, min(255, math.Round(level(ph)+1.5*rng.NormFloat64()))))
-		}
-		if name == "sine, a glitch" {
-			sig[n/2] = 0
-		}
-		if got := FundamentalHz(sig, 1e-6); math.Abs(got-250) > 2.5 {
-			t.Errorf("%s: %.4g Hz, want 250", name, got)
+		for range 40 { // each on noise of its own: a pulse failed on one in seven
+			sig := make([]uint8, n)
+			for i := range sig {
+				_, ph := math.Modf(float64(i)/period + .3)
+				sig[i] = uint8(max(0, min(255, math.Round(level(ph)+1.5*rng.NormFloat64()))))
+			}
+			if name == "sine, a glitch" {
+				sig[n/2] = 0
+			}
+			if got := FundamentalHz(sig, 1e-6); math.Abs(got-250) > 2.5 {
+				t.Errorf("%s: %.4g Hz, want 250", name, got)
+			}
 		}
 	}
 }

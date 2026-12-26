@@ -69,29 +69,35 @@ func FundamentalHz(sig []uint8, sampleS float64) float64 {
 	// Rising crossings of the mean, each armed by a sample well below it: half
 	// as far as the samples below the mean lie on average, so that noise on a
 	// slow tone's edge is no crossing, and a pulse whose mean is near its base
-	// still arms.
-	hyst := max(bodeMinHyst, meanBelow(sig, mean)/2)
+	// still arms. One counts once the signal is as far above the mean, half as
+	// far as the samples above lie: the noise on a narrow pulse's base reaches
+	// the mean near it, not the pulse.
+	below, above := meanOff(sig, mean)
+	hyst := max(bodeMinHyst, below/2)
 	// codes are integers: v < m is v < ⌈m⌉, v >= m is v >= ⌈m⌉
-	armBelow, at := int(math.Ceil(mean-hyst)), int(math.Ceil(mean))
+	armBelow, at, sure := int(math.Ceil(mean-hyst)), int(math.Ceil(mean)), int(math.Ceil(mean+above/2))
 	var firstX, lastX float64
 	crossings := 0
 	armed := false
+	crossed := -1.0 // where the signal crossed the mean, not yet far enough above it
 	firstX, lastX = -1, -1
 	for i := 1; i < n; i++ {
 		ai, bi := int(sig[i-1]), int(sig[i])
-		if !armed && bi < armBelow {
-			armed = true
+		if bi < armBelow {
+			armed, crossed = true, -1
 		}
 		if armed && ai < at && bi >= at {
 			a, b := float64(ai), float64(bi)
 			// linear-interpolated crossing position
-			x := float64(i-1) + (mean-a)/(b-a)
-			if firstX < 0 {
-				firstX = x
-			}
-			lastX = x
-			crossings++
+			crossed = float64(i-1) + (mean-a)/(b-a)
 			armed = false
+		}
+		if crossed >= 0 && bi >= sure {
+			if firstX < 0 {
+				firstX = crossed
+			}
+			lastX, crossed = crossed, -1
+			crossings++
 		}
 	}
 	if crossings < 2 || lastX <= firstX {
@@ -107,22 +113,26 @@ func FundamentalHz(sig []uint8, sampleS float64) float64 {
 // bodeMinHyst is the least hysteresis of FundamentalHz, codes.
 const bodeMinHyst = 2.0
 
-// meanBelow is how far the samples of sig below mean lie from it on average,
-// codes; 0 when none does.
+// meanOff is how far the samples of sig below mean, and those from it on, lie
+// from it on average, codes; 0 when there are none.
 // TRLC-LINKS: REQ-DSO-066
-func meanBelow(sig []uint8, mean float64) float64 {
+func meanOff(sig []uint8, mean float64) (below, above float64) {
 	at := int(math.Ceil(mean)) // codes are integers: v < mean is v < at
-	sum, n := 0, 0
+	sum, n, all := 0, 0, 0
 	for _, v := range sig {
+		all += int(v)
 		if int(v) < at {
 			sum += int(v)
 			n++
 		}
 	}
-	if n == 0 {
-		return 0
+	if n > 0 {
+		below = mean - float64(sum)/float64(n)
 	}
-	return mean - float64(sum)/float64(n)
+	if n < len(sig) {
+		above = float64(all-sum)/float64(len(sig)-n) - mean
+	}
+	return below, above
 }
 
 // SingleBinDFT returns the real/imag parts of the DFT coefficient at frequency
