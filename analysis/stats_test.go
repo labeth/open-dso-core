@@ -87,7 +87,7 @@ func TestSdevAsThePage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command("node", "-e", `const { RunStats } = require("./wsmath.js"); const s = new RunStats(); for (const v of `+string(js)+`) s.add(v); console.log(JSON.stringify([s.mean, s.sdev(), s.min, s.max]));`)
+		cmd := exec.CommandContext(t.Context(), "node", "-e", `const { RunStats } = require("./wsmath.js"); const s = new RunStats(); for (const v of `+string(js)+`) s.add(v); console.log(JSON.stringify([s.mean, s.sdev(), s.min, s.max]));`)
 		cmd.Dir = "../webclient"
 		out, err := cmd.Output()
 		if errors.Is(err, exec.ErrNotFound) {

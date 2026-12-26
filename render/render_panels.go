@@ -238,10 +238,6 @@ var clipCache struct {
 // clipEnds are the converter's ends a trace stands at.
 type clipEnds struct{ low, high bool }
 
-// any reports a clipped trace.
-// TRLC-LINKS: REQ-DSO-021
-func (c clipEnds) any() bool { return c.low || c.high }
-
 // frameClipped reports the rails each channel's codes stand at.
 // TRLC-LINKS: REQ-DSO-021
 func frameClipped(f *sample.Frame) [MaxChans]clipEnds {

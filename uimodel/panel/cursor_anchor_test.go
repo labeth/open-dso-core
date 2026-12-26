@@ -355,14 +355,14 @@ func TestCursorVoltsOnABand(t *testing.T) {
 	if want := measureCh(f, s, 1); wide[1] || math.Abs(v[1][0]-(want.Vmin+want.Vmax)/2) > readGridOf(s, 1).stepV {
 		t.Errorf("on the line: %v, band %v, want the middle of %g and %g V", v[1], wide[1], want.Vmin, want.Vmax)
 	}
-	said := ""
+	var b strings.Builder
 	for _, l := range cursorLines(s, v, ok, wide) {
-		said += l.Text + "\n"
+		b.WriteString(l.Text + "\n")
 	}
 	for _, x := range timeCursorFacts(s, v, ok, wide) {
-		said += x.Name + " " + x.Value + "\n"
+		b.WriteString(x.Name + " " + x.Value + "\n")
 	}
-	if strings.Count(said, bandWhy) != 2 {
+	if said := b.String(); strings.Count(said, bandWhy) != 2 {
 		t.Errorf("the reason is not given:\n%s", said)
 	}
 }

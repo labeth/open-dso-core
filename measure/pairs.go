@@ -78,6 +78,7 @@ func Resolves(f *sample.Frame, chs ...int) bool {
 // At is what a trace is at one place of its record.
 type At int
 
+// What a trace is at a place.
 const (
 	AtNone  At = iota // past the record's ends, or in a gap of a roll
 	AtValue           // the code read there

@@ -135,7 +135,7 @@ func (r *Result) BoundOf(id string) (b Bound, why string) {
 		b = r.peakBound(id)
 	}
 	switch {
-	case b != NoValue && r.ShootUnknown && (id == "ovsh" || id == "prsh"):
+	case b != NoValue && r.ShootUnknown && (id == idOver || id == idPre):
 		return NoValue, WhyNoLevels
 	case b != NoValue && r.Unknown(id):
 		return NoValue, WhyEnvelope
@@ -157,9 +157,9 @@ func (r *Result) untimed(id string) bool {
 	switch id {
 	case "freq", "period", "duty":
 		return !r.HasTiming
-	case "rise":
+	case idRise:
 		return !(r.RiseS > 0)
-	case "fall":
+	case idFall:
 		return !(r.FallS > 0)
 	case "pwid":
 		return !(r.PosWidthS > 0)
@@ -174,7 +174,7 @@ func (r *Result) untimed(id string) bool {
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
 func (r *Result) Unknown(id string) bool {
 	switch id {
-	case "mean":
+	case idMean:
 		return r.EnvAliased || r.MeanUnknown
 	case "rms":
 		return r.EnvAliased || r.RMSUnknown
@@ -189,9 +189,9 @@ func (r *Result) Unknown(id string) bool {
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
 func (r *Result) LimitS(id string) float64 {
 	switch id {
-	case "rise":
+	case idRise:
 		return r.RiseLimS
-	case "fall":
+	case idFall:
 		return r.FallLimS
 	}
 	return 0
@@ -217,7 +217,7 @@ func (r *Result) peakBound(id string) Bound {
 		if highCut {
 			return AtLeast
 		}
-	case "base":
+	case idBase:
 		if lowCut {
 			return AtMost
 		}
@@ -225,13 +225,13 @@ func (r *Result) peakBound(id string) Bound {
 		if lowCut || highCut {
 			return AtLeast
 		}
-	case "rise", "fall":
+	case idRise, idFall:
 		if lowCut || highCut {
 			return NoValue
 		}
-	case "ovsh":
+	case idOver:
 		return shareBound(r.PeakHigh, lowCut || highCut)
-	case "prsh":
+	case idPre:
 		return shareBound(r.PeakLow, lowCut || highCut)
 	}
 	return Exact
@@ -260,9 +260,9 @@ func (r *Result) clipBound(id string) Bound {
 		switch id {
 		case "max", "top":
 			return AtLeast
-		case "min", "base":
+		case "min", idBase:
 			return AtMost
-		case "mean":
+		case idMean:
 			return Exact
 		case "rms":
 			return AtLeast // the AC RMS
@@ -275,11 +275,11 @@ func (r *Result) clipBound(id string) Bound {
 		if r.ClipHigh {
 			return AtLeast
 		}
-	case "min", "base":
+	case "min", idBase:
 		if r.ClipLow {
 			return AtMost
 		}
-	case "mean":
+	case idMean:
 		switch {
 		case r.ClipLow && r.ClipHigh:
 			return NoValue
@@ -287,7 +287,7 @@ func (r *Result) clipBound(id string) Bound {
 			return AtLeast
 		}
 		return AtMost
-	case "rms", "rise", "fall", "ovsh", "prsh", "duty", "pwid", "nwid":
+	case "rms", idRise, idFall, idOver, idPre, "duty", "pwid", "nwid":
 		return NoValue
 	}
 	return Exact

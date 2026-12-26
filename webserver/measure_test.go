@@ -22,10 +22,10 @@ func measured(t *testing.T, query string, codes func(int) float64, n int) (int, 
 	var b bytes.Buffer
 	for i := range n {
 		w := uint16(math.Round(codes(i) * 256))
-		b.Write([]byte{byte(w), byte(w >> 8)}) //nolint:gosec // the word's two halves
+		b.Write([]byte{byte(w), byte(w >> 8)})
 	}
 	w := httptest.NewRecorder()
-	(&Server{}).hMeasure(w, httptest.NewRequest(http.MethodPost, "/api/measure?"+query, &b))
+	(&Server{}).hMeasure(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/measure?"+query, &b))
 	var out struct{ Meas *measure.Result }
 	if w.Code == http.StatusOK {
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
@@ -74,7 +74,7 @@ func TestAStackReadsAsShown(t *testing.T) {
 		}
 	}
 	w := httptest.NewRecorder()
-	(&Server{}).hMeasure(w, httptest.NewRequest(http.MethodPost, "/api/measure?vpc=1&off=0&dt=1", strings.NewReader(strings.Repeat("x", measureMax+2))))
+	(&Server{}).hMeasure(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/measure?vpc=1&off=0&dt=1", strings.NewReader(strings.Repeat("x", measureMax+2))))
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("a record too long: %d", w.Code)
 	}

@@ -52,7 +52,7 @@ func (s *Server) hMeasure(w http.ResponseWriter, r *http.Request) {
 	t := sample.Trace{Valid: n, Format: sample.Format8, Codes8: make([]uint8, n), Precision: make([]uint16, n), PrecisionFrac: 8}
 	for i := range n {
 		word := binary.LittleEndian.Uint16(body[2*i:])
-		t.Precision[i], t.Codes8[i] = word, uint8(min(255, (uint32(word)+128)>>8)) //nolint:gosec // at most 255
+		t.Precision[i], t.Codes8[i] = word, uint8(min(255, (uint32(word)+128)>>8))
 	}
 	if lo, hi := num("lo"), num("hi"); lo >= 0 && hi > lo && hi <= math.MaxUint16 {
 		t.Ends = [2]uint16{uint16(lo), uint16(hi)}

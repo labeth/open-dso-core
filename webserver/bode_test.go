@@ -46,7 +46,7 @@ func TestBodeEdgesForThePage(t *testing.T) {
 		"low pass":  {bodeSweep{0, -.5, -3.5, -20}, 0, -1, 2},
 	} {
 		w := httptest.NewRecorder()
-		(&Server{sc: bodeScope{pts: x.pts}}).hBode(w, httptest.NewRequest(http.MethodGet, "/api/bode", nil))
+		(&Server{sc: bodeScope{pts: x.pts}}).hBode(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/bode", nil))
 		var out map[string]any
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)

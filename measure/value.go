@@ -4,6 +4,16 @@ package measure
 
 import "math"
 
+// The parameters that more than one rule names, by the panel's names.
+const (
+	idBase = "base"
+	idMean = "mean"
+	idRise = "rise"
+	idFall = "fall"
+	idOver = "ovsh"
+	idPre  = "prsh"
+)
+
 // Value is r's parameter id (the panel's name of it: "pkpk", "rise"), NaN when
 // r has none. What bounds it is BoundOf's to say.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-217
@@ -23,9 +33,9 @@ func (r *Result) Value(id string) float64 {
 		v = r.Vampl
 	case "top":
 		v = r.Vtop
-	case "base":
+	case idBase:
 		v = r.Vbase
-	case "mean":
+	case idMean:
 		v, ok = r.Vmean, !r.Unknown(id) // an envelope may not tell it
 	case "rms":
 		v, ok = r.Vrms, !r.Unknown(id)
@@ -37,17 +47,17 @@ func (r *Result) Value(id string) float64 {
 		v, ok = r.Period, r.HasTiming
 	case "duty":
 		v, ok = r.Duty, r.HasTiming
-	case "rise":
+	case idRise:
 		v, ok = r.RiseS, r.RiseS > 0
-	case "fall":
+	case idFall:
 		v, ok = r.FallS, r.FallS > 0
 	case "pwid":
 		v, ok = r.PosWidthS, r.PosWidthS > 0
 	case "nwid":
 		v, ok = r.NegWidthS, r.NegWidthS > 0
-	case "ovsh":
+	case idOver:
 		v, ok = r.Overshoot, r.shootKnown()
-	case "prsh":
+	case idPre:
 		v, ok = r.Preshoot, r.shootKnown()
 	default:
 		ok = false
@@ -90,8 +100,8 @@ func (r *Result) Of(id string) (Saying, bool) {
 
 // ids are the parameters, by the panel's names.
 var ids = [...]string{
-	"pkpk", "max", "min", "ampl", "top", "base", "mean", "rms", "acrms", "freq", "period", "duty",
-	"rise", "fall", "pwid", "nwid", "ovsh", "prsh",
+	"pkpk", "max", "min", "ampl", "top", idBase, idMean, "rms", "acrms", "freq", "period", "duty",
+	idRise, idFall, "pwid", "nwid", idOver, idPre,
 }
 
 // Said is r as v shows it, for a surface that has no measure package: each of

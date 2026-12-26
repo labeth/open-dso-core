@@ -1120,24 +1120,32 @@ func specOf(mags, samples []float64, sc *fftScratch, w Window, p specPlan, step,
 		sp.findPeak()
 	}
 	if sampleS > 0 {
-		sp.EffNyq = 0.5 / sampleS / step
-		sp.BinHz = sp.EffNyq / float64(n/2)
-		sp.SpanHz, sp.RBWHz = sp.EffNyq, tab.enbw*sp.BinHz
-		if p.between {
-			sp.EffNyq, sp.SpanHz = 0.5/sampleS, float64(len(sp.Mags))*sp.BinHz
-		}
-		bw := cond.BandwidthHz
-		if rate := cond.DroopHz; rate > 0 {
-			if clean := dsp.CIC3Clean * rate; !(bw > 0 && bw < clean) {
-				bw = clean
-			}
-			sp.flatten(rate, bw)
-		}
-		if bw > 0 && bw < sp.EffNyq {
-			sp.cutAt(bw)
-		}
+		sp.scale(tab.enbw, sampleS, step, p, cond)
 	}
 	return sp
+}
+
+// scale sets sp's frequencies, of a record of sampleS brought to its points with p,
+// step points a sample apart, whose window is enbw bins wide, and what the
+// decimation cond tells of did to it.
+// TRLC-LINKS: REQ-DSO-070
+func (sp *Spec) scale(enbw, sampleS, step float64, p specPlan, cond *sample.Conditioning) {
+	sp.EffNyq = 0.5 / sampleS / step
+	sp.BinHz = sp.EffNyq / float64(sp.N/2)
+	sp.SpanHz, sp.RBWHz = sp.EffNyq, enbw*sp.BinHz
+	if p.between {
+		sp.EffNyq, sp.SpanHz = 0.5/sampleS, float64(len(sp.Mags))*sp.BinHz
+	}
+	bw := cond.BandwidthHz
+	if rate := cond.DroopHz; rate > 0 {
+		if clean := dsp.CIC3Clean * rate; !(bw > 0 && bw < clean) {
+			bw = clean
+		}
+		sp.flatten(rate, bw)
+	}
+	if bw > 0 && bw < sp.EffNyq {
+		sp.cutAt(bw)
+	}
 }
 
 // flatten divides the droop of a CIC3 decimation to rate samples a second out of the bins
