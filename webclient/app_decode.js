@@ -198,12 +198,12 @@ function computeDecode() {
 }
 
 // watchReason returns why a decode matches the watch rule ("" = no match): an
-// error kind (frame-error/parity-error, or NAK) and/or a transcript match of the
+// error of the decode in one of its packets (pkBad, as the table marks them) and/or a transcript match of the
 // user string ("/re/" = regex, else case-insensitive substring).
 // TRLC-LINKS: REQ-DSO-207
 function watchReason(r) {
   let reason = "";
-  if (dcfg.watchErr && r.spans.some(s => s.kind === "frame-error" || s.kind === "parity-error" || s.kind === "nak")) reason = "error";
+  if (dcfg.watchErr && decodePackets(r).some(pkBad)) reason = "error";
   const m = (dcfg.watchMatch || "").trim();
   if (m) {
     let hit = false;
@@ -301,6 +301,14 @@ function decRows(r) {
   return out;
 }
 
+// decColor is the colour of span i of decode r: its kind's, but for a NAK that
+// is no fault (the end of an I2C read), which reads as an acknowledge does.
+// TRLC-LINKS: REQ-DSO-207
+function decColor(r, i) {
+  const k = r.spans[i].kind;
+  return DECCOL[k === "nak" && !pkSpanFaults(r)[i] ? "ack" : k] || DECCOL.gap;
+}
+
 // Decode band (YT-only) in the lane under the plot (plotH: the plot ends
 // above it). Uses the windowed xForCol so labels track the trace at any zoom;
 // spans off-window are culled.
@@ -320,7 +328,7 @@ function drawDecode(g) {
     const s = spans[i];
     let x0 = xForCol(s.i0, n), x1 = xForCol(s.i1, n);
     if (x1 < 0 || x0 > CW) continue;
-    const col = DECCOL[s.kind] || DECCOL.gap;
+    const col = decColor(r, i);
     if (s.kind === "start" || s.kind === "stop") {
       g.fillStyle = col; g.fillRect(x0 - dpr, bandY, 2 * dpr, bandH);
       g.beginPath(); g.moveTo(x0 - 4 * dpr, bandY); g.lineTo(x0 + 4 * dpr, bandY); g.lineTo(x0, bandY + 5 * dpr); g.fill();

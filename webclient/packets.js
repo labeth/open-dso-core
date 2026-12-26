@@ -340,6 +340,28 @@ function decodePackets(r, recordLen) {
 // TRLC-LINKS: REQ-DSO-214
 function pkBad(p) { return !!p.err || (p.byteErr || []).includes(true); }
 
+// pkSpanFaults says of each span of a decode whether it is a fault, worked out
+// once a decode (Go decode.Faults, which the packets, the lanes and the lists
+// of the scope go by): an unanswered address, a refused byte and a frame,
+// parity or check error are; the last byte of an I2C read, which the master
+// leaves unacknowledged to end it, is none.
+// TRLC-LINKS: REQ-DSO-207, REQ-DSO-214
+function pkSpanFaults(r) {
+  if (r._faults && r._faults.length === r.spans.length) return r._faults;
+  const out = new Uint8Array(r.spans.length);
+  let read = false, data = false;
+  r.spans.forEach((s, i) => {
+    if (s.kind === "start" || s.kind === "stop" || s.kind === "sof") read = data = false;
+    else if (s.kind === "addr") data = false;
+    else if (s.kind === "rw") read = s.text === "R";
+    else if (s.kind === "data") data = true;
+    else if (s.kind === "nak") out[i] = !read || !data ? 1 : 0;
+    else if (s.kind === "frame-error" || s.kind === "parity-error" || s.kind === "crc-error") out[i] = 1;
+  });
+  r._faults = out;
+  return out;
+}
+
 // PK_WORDS are the buses whose words, not bytes, are counted.
 const PK_WORDS = new Set(["mil1553", "arinc429", "manchester", "uart"]);
 
@@ -505,5 +527,5 @@ class PacketList {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { pkAddrText, pkBad, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkRowKey, pkMatch };
+  module.exports = { pkAddrText, pkBad, pkSpanFaults, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkRowKey, pkMatch };
 }

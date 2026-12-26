@@ -206,4 +206,27 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   assert.ok(L.relist([p(3, [7], false), p(25, [1, 2], true)]) && rows() === "cut 07, 01 02", "a held capture is listed as it is");
 }
 
+// ---- one judge of faults: the spans' (pkSpanFaults), the packets' (pkBad) and Watch's ----
+{
+  const fs = require("node:fs"), vm = require("node:vm");
+  // TRLC-LINKS: REQ-DSO-207
+  const rec = (proto, ...ks) => ({ ok: true, proto, meta: {}, text: "", spans: ks.map(([kind, text, val], i) => ({ i0: 10 * i + 10, i1: 10 * i + 18, kind, text, val: val || 0 })) });
+  const S = ["start", "S"], A = ["addr", "50", 0x50], ack = ["ack", "A"], nak = ["nak", "N", 1], P1 = ["stop", "P"], D1 = ["data", "12", 0x12];
+  const cases = [
+    ["a read", rec("i2c", S, A, ["rw", "R", 1], ack, D1, nak, P1), []],
+    ["an address no device answers", rec("i2c", S, A, ["rw", "R", 1], nak, P1), [3]],
+    ["a write byte refused", rec("i2c", S, A, ["rw", "W"], ack, D1, nak, P1), [5]],
+    ["a USB data byte with a wrong CRC", rec("usbls", ["sync", "SYNC"], ["addr", "DATA0", 3], D1, ["crc-error", "!34", 0x34]), [3]],
+  ];
+  const src = fs.readFileSync("app_decode.js", "utf8"), cut = (from) => src.slice(src.indexOf(from), src.indexOf("\n}\n", src.indexOf(from)) + 2);
+  const c = { dcfg: { watchErr: true, watchMatch: "" }, decodePackets: P.decodePackets, pkBad: P.pkBad, pkSpanFaults: P.pkSpanFaults, DECCOL: { ack: "good", nak: "bad", gap: "gap" } };
+  vm.createContext(c); vm.runInContext(cut("function watchReason(") + cut("function decColor("), c);
+  for (const [name, r, faults] of cases) {
+    assert.deepEqual([...P.pkSpanFaults(r)].flatMap((f, i) => (f ? [i] : [])), faults, name);
+    assert.equal(P.decodePackets(r, 200).some(P.pkBad), faults.length > 0, name + ": the table");
+    assert.equal(c.watchReason(r), faults.length ? "error" : "", name + ": Watch");
+    r.spans.forEach((s, i) => { if (s.kind === "nak") assert.equal(c.decColor(r, i), faults.includes(i) ? "bad" : "good", name + ": the lane"); });
+  }
+}
+
 console.log("ALL PASS");
