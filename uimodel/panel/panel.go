@@ -518,9 +518,15 @@ type channelShower interface {
 	SetChannelOn(ch int, on bool)
 }
 
-// pushShown puts the channels shown into a front end that keeps them.
-// TRLC-LINKS: REQ-DSO-212
+// pushShown puts a setup's display where it takes effect: the FFT's window,
+// which every view that draws a spectrum shares, and the channels shown into a
+// front end that keeps them.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-216
 func (c *Controller) pushShown() {
+	c.mu.Lock()
+	win := c.fftWin
+	c.mu.Unlock()
+	framecalc.SetSpectrumWindow(win)
 	cs, ok := c.fe.(channelShower)
 	if !ok {
 		return
