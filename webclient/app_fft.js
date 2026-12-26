@@ -445,7 +445,7 @@ function peakVolts(ch, p) {
   if (src && span > 0) { // a fit over the whole record: once a tone of a spectrum
     const memo = spec._tones || (spec._tones = new Map());
     let a = memo.get(p.freq);
-    if (a === undefined) memo.set(p.freq, a = toneAmplitude(src, p.freq * span));
+    if (a === undefined) memo.set(p.freq, a = toneAmplitude(src, p.freq * span) / (spec.recDrop ? spec.recDrop(p.freq) : 1)); // less the decimation's droop, as the level
     return a * vpc;
   }
   const N = spec.points; // the transform's length (half counts the bins kept below a filter's band)
