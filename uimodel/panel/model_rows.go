@@ -1945,13 +1945,27 @@ func busTabRows() []*row {
 	addr.rel, addr.why = func(s *sv) bool { return serialBus(s) && s.decProto == framecalc.ProtoI2C }, "Protocol = I2C"
 	addr.presets = func(*sv) []preset { return []preset{{t: "Any", v: -1}} }
 	addr.def = func(c *Controller) error { return c.setI2CAddr(-1) }
+	dir := &row{
+		id: rowI2CDir, label: "I2C direction", kind: wsview.Enum,
+		help: "The I2C transactions the serial trigger takes: writes to the device, reads from it, or either.",
+		rel:  addr.rel, why: addr.why,
+		opts: staticOpts([]opt{{2, "Either"}, {0, "Write"}, {1, "Read"}}),
+		get: func(s *sv) int {
+			if !s.hasSerial {
+				return 2
+			}
+			return s.serial.RW
+		},
+		set: func(c *Controller, v int) error { return c.setI2CDir(v) },
+		def: func(c *Controller) error { return c.setI2CDir(2) },
+	}
 	parity := parityRow()
 	rows := append([]*row{proto, format}, streamRows()...)
 	rows = append(rows, baud, rate, dataRateRow(), parity, lineRow(), line, scl, sda, clk, data, spiMode, bitOrder)
 	rows = append(rows, spiTimingRows(isSPI)...)
 	rows = append(rows, busDetectRow())
 	rows = append(rows, layerRows()...)
-	return append(rows, match, arm, addr, receiverRow())
+	return append(rows, match, arm, addr, dir, receiverRow())
 }
 
 // dataRateRow is the BUS tab's data rate row: the bit rate a CAN FD bus

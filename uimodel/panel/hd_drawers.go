@@ -416,7 +416,8 @@ var hdBusPlaces = []hdPlace{
 	auto("bus.layer_direction", hdDrawBus, 3, 3, "Only"),
 	auto(hdDrawBus+".match", hdDrawBus, 3, 4, "Bytes to match"),
 	auto(rowI2CAddr, hdDrawBus, 3, 5, "Address to match"),
-	auto("bus.trigger_on", hdDrawBus, 3, 6, "Trigger on the match").as(hdKindAuto, hdBusTrigger),
+	auto(rowI2CDir, hdDrawBus, 3, 6, "Only"),
+	auto("bus.trigger_on", hdDrawBus, 3, 7, "Trigger on the match").as(hdKindAuto, hdBusTrigger),
 	auto("bus.stream", hdDrawBus, 4, 1, "Stream"),
 	auto("bus.stream_trigger", hdDrawBus, 4, 2, "Stream stops"),
 	auto("bus.stream_value", hdDrawBus, 4, 3, "Stop value"),
@@ -559,7 +560,7 @@ var hdWhy = map[string]string{
 	"trig.edge": "The bus is the source", hdRowLevel: "The bus's bytes decide", "acq.sr_show": "Needs Super-resolution on",
 	"acq.sr_gate_start": "Needs Super-resolution on", "acq.sr_gate_end": "Needs Super-resolution on",
 	"bus.strip_format": "Needs a protocol", hdDrawBus + ".match": "Needs a protocol", "bus.trigger_on": "Needs a protocol",
-	rowI2CAddr: "Needs I²C", "bus.receiver": "Needs UART, I²C or SPI", "bus.stream_value": "Needs On value", hdRowLayer: "This protocol has no layers",
+	rowI2CAddr: "Needs I²C", rowI2CDir: "Needs I²C", "bus.receiver": "Needs UART, I²C or SPI", "bus.stream_value": "Needs On value", hdRowLayer: "This protocol has no layers",
 	rowLayerAddr: "Needs the Address filter", "bus.layer_direction": "Needs the Address filter",
 	"cmp.show_a": "R1 is empty", "cmp.show_b": "R2 is empty", "view.marker": "Needs the FFT",
 }

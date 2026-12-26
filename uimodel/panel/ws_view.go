@@ -665,16 +665,16 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	if !waits {
 		liveSel = selectedLive(a, partial, sel)
 	}
-	toks := matchTokens(s)
-	hits := a.matchHits(rows, toks)
-	marks, marksGen := a.packetMarks(live, liveSel, toks)
+	want := wanted(s)
+	hits := a.matchHits(rows, want)
+	marks, marksGen := a.packetMarks(live, liveSel, want)
 	g, reads, clip, part := a.g, a.busReads, a.busClip, a.coversShort()
 	c.amu.Unlock()
 	if !dec {
 		busOffPane(s, p)
 		return p
 	}
-	p.Right = busMatchText(s, toks, hits)
+	p.Right = busMatchText(s, want, hits)
 	name := busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
 	name = join(name, choose(s.decAuto, " (Auto)", ""))
 	if l, ok := analysis.LayerByID(s.decLayer); ok && s.decLayer != "" {
@@ -779,7 +779,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		mem = busLineMem{hex: make([]string, 0, n), bad: make([]bool, 0, n)}
 	}
 	for r := range lines {
-		bl := busLineOf(&mem, lines[r], rows[lines[r].pi], sel, layered, toks, res.Proto)
+		bl := busLineOf(&mem, lines[r], rows[lines[r].pi], sel, layered, want, res.Proto)
 		if bl.Num > 0 {
 			bl.Start = packetStart(rowStart(rows, live, lines[r].pi, partial), g)
 			if clip != "" && bl.Doubt == "" {
@@ -815,16 +815,16 @@ func busEmpty(res decode.Result, waits bool) string {
 	return "No packets on screen"
 }
 
-// busMatchText is the match bytes and how many of the listed packets hold them.
+// busMatchText is the match and how many of the listed packets meet it.
 // TRLC-LINKS: REQ-DSO-214
-func busMatchText(s *sv, toks []string, hits int) string {
+func busMatchText(s *sv, want busWant, hits int) string {
 	switch {
-	case len(toks) == 0:
+	case !want.any():
 		return "Match bytes: none yet"
 	case s.st.SerialMode != 0:
-		return join("TRIG ON ", matchWords(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
+		return join("TRIG ON ", want.words(), ": ", itoa(hits), " ", plural(hits, "packet"))
 	}
-	return join("match ", matchWords(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
+	return join("match ", want.words(), ": ", itoa(hits), " ", plural(hits, "packet"))
 }
 
 // listedPackets counts the packets the list shows and gives their text, as
@@ -1049,9 +1049,9 @@ type busLineMem struct {
 }
 
 // busLineOf is list line ln of packet q, its bytes in mem (sel the selected packet, layered
-// with a layer, toks the match, proto the decoder's name).
+// with a layer, want the trigger's condition, proto the decoder's name).
 // TRLC-LINKS: REQ-DSO-214
-func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool, toks []string, proto string) wsview.BusLine {
+func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool, want busWant, proto string) wsview.BusLine {
 	bl := wsview.BusLine{Sel: ln.pi == sel, More: ln.more, Fault: q.Err, Bad: q.Bad()}
 	if ln.note {
 		bl.Note, bl.NoteErr = q.Note, q.NoteErr
@@ -1064,8 +1064,8 @@ func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool,
 		if q.HasAddr { // as the web's list writes it
 			bl.Addr = analysis.AddrText(proto, q)
 		}
-		if len(toks) > 0 && tokMatch(toks, q) {
-			bl.Match = cut(matchWords(toks), 24)
+		if want.holds(q) {
+			bl.Match = cut(want.words(), 24)
 		}
 		if !q.Complete {
 			bl.Doubt = "Cut"

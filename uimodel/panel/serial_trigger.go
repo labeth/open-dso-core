@@ -321,12 +321,25 @@ func (c *Controller) syncSerialBus() {
 // setI2CAddr sets the serial trigger's I2C address (-1 = any).
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-212
 func (c *Controller) setI2CAddr(a int) error {
+	return c.setI2CSelect(func(p *engine.SerialParams) { p.Addr = clampInt(a, -1, 127) })
+}
+
+// setI2CDir sets the direction of the transactions the serial trigger takes:
+// 0 write, 1 read, 2 either.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-212
+func (c *Controller) setI2CDir(rw int) error {
+	return c.setI2CSelect(func(p *engine.SerialParams) { p.RW = clampInt(rw, 0, 2) })
+}
+
+// setI2CSelect changes which I2C transactions the serial trigger takes.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-212
+func (c *Controller) setI2CSelect(set func(*engine.SerialParams)) error {
 	se := c.serialTrig()
 	if se == nil {
 		return errors.New("no serial trigger in this engine")
 	}
 	p := se.SerialConfig()
-	p.Addr = clampInt(a, -1, 127)
+	set(&p)
 	se.SetSerialParams(c.serialBus(p)) // a bus other than I2C keeps it for when it is I2C
 	return nil
 }

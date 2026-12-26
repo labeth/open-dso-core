@@ -2808,6 +2808,8 @@ requirements:
     One judge of faults (decode.Faults, pkSpanFaults on the page) serves the packet lists, the decode lanes and
     the page's Watch; the last byte of an I2C read, which the master leaves unacknowledged to end it, is no
     fault.
+    The packets marked, counted and gone to are those the trigger takes, on I2C of its address and its
+    direction, which the BUS sheet sets (I2C direction).
   sourceRefs:
   - CODE-ANALYSIS-ADDR-TEXT-TEST-GO
   - CODE-ANALYSIS-FUZZ-TEST-GO

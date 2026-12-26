@@ -80,6 +80,7 @@ var PageRows = []RowSpec{
 	{"bus.match", KindBytes, ""},
 	{"bus.trigger_on", KindEnum, ""},
 	{"bus.i2c_address", KindNumber, ""},
+	{"bus.i2c_direction", KindEnum, ""},
 	{"sys.help", KindAction, ""},
 	{"sys.autoset", KindAction, ""},
 	{"sys.default", KindAction, ""},

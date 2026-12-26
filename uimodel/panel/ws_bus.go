@@ -261,38 +261,97 @@ const listShrunk = .75
 type busHits struct {
 	rows    *Packet
 	n, hits int
-	toks    string
+	want    string // busWant.key
 	have    bool
 }
 
-// matchHits is how many of rows hold the match tokens (c.amu).
+// busWant is what the serial trigger waits for, as the packet list looks for
+// it: the match tokens and, on I2C, the address (-1 any) and the direction (0
+// write, 1 read, 2 either).
+type busWant struct {
+	toks     []string
+	addr, rw int
+}
+
+// wanted is the serial trigger's condition on the decoded bus.
 // TRLC-LINKS: REQ-DSO-214
-func (a *anaState) matchHits(rows []Packet, toks []string) int {
+func wanted(s *sv) busWant {
+	w := busWant{toks: matchTokens(s), addr: -1, rw: 2}
+	if s.hasSerial && s.decProto == framecalc.ProtoI2C {
+		w.addr, w.rw = s.serial.Addr, s.serial.RW
+	}
+	return w
+}
+
+// any reports whether there is something to look for.
+// TRLC-LINKS: REQ-DSO-214
+func (w busWant) any() bool { return len(w.toks) > 0 || w.addr >= 0 || w.rw != 2 }
+
+// key tells one condition from another.
+// TRLC-LINKS: REQ-DSO-214
+func (w busWant) key() string {
+	if w.addr < 0 && w.rw == 2 {
+		return join1(w.toks)
+	}
+	return w.words()
+}
+
+// words are the condition as it is read: "0x50 write 55 AA", "55 AA".
+// TRLC-LINKS: REQ-DSO-214
+func (w busWant) words() string {
+	said := ""
+	if w.addr >= 0 {
+		said = "0x" + hex2(byte(w.addr))
+	}
+	if w.rw != 2 {
+		said = strings.TrimSpace(join(said, choose(w.rw == 1, " read", " write")))
+	}
+	switch {
+	case said == "":
+		return matchWords(w.toks)
+	case len(w.toks) == 0:
+		return said
+	}
+	return join(said, " ", matchWords(w.toks))
+}
+
+// holds reports whether packet p meets the condition.
+// TRLC-LINKS: REQ-DSO-214
+func (w busWant) holds(p Packet) bool {
+	if w.addr >= 0 && (!p.HasAddr || p.Addr != w.addr) || w.rw != 2 && (!p.HasAddr || p.Read != (w.rw == 1)) {
+		return false
+	}
+	return len(w.toks) == 0 && w.any() || tokMatch(w.toks, p)
+}
+
+// matchHits is how many of rows meet the trigger's condition (c.amu).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) matchHits(rows []Packet, w busWant) int {
 	var first *Packet
 	if len(rows) > 0 {
 		first = &rows[0]
 	}
-	key := join1(toks)
-	if h := a.hits; h.have && h.rows == first && h.n == len(rows) && h.toks == key {
+	key := w.key()
+	if h := a.hits; h.have && h.rows == first && h.n == len(rows) && h.want == key {
 		return h.hits
 	}
 	n := 0
 	for i := range rows {
-		if tokMatch(toks, rows[i]) {
+		if w.holds(rows[i]) {
 			n++
 		}
 	}
-	a.hits = busHits{rows: first, n: len(rows), hits: n, toks: key, have: true}
+	a.hits = busHits{rows: first, n: len(rows), hits: n, want: key, have: true}
 	return n
 }
 
 // busMarks are the strip's packet marks for a frame's packets, the
-// selected one and the match tokens, built once for them; gen numbers each
+// selected one and the trigger's condition, built once for them; gen numbers each
 // build.
 type busMarks struct {
 	live   *Packet
 	n, sel int
-	toks   string
+	want   string // busWant.key
 	marks  []wsview.PacketMark
 	gen    uint64
 	have   bool
@@ -302,16 +361,16 @@ type busMarks struct {
 var marksGen atomic.Uint64
 
 // packetMarks are the strip's marks of live: the selected packet (liveSel)
-// boxed, those holding the match tokens ticked (c.amu). The slice is shared
+// boxed, those meeting the trigger's condition ticked (c.amu). The slice is shared
 // and must not be changed.
 // TRLC-LINKS: REQ-DSO-214
-func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsview.PacketMark, uint64) {
+func (a *anaState) packetMarks(live []Packet, liveSel int, w busWant) ([]wsview.PacketMark, uint64) {
 	var first *Packet
 	if len(live) > 0 {
 		first = &live[0]
 	}
-	key := join1(toks)
-	if m := a.marks; m.have && m.live == first && m.n == len(live) && m.sel == liveSel && m.toks == key {
+	key := w.key()
+	if m := a.marks; m.have && m.live == first && m.n == len(live) && m.sel == liveSel && m.want == key {
 		return m.marks, m.gen
 	}
 	var marks []wsview.PacketMark
@@ -323,11 +382,11 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsv
 		}
 		marks = append(marks, wsview.PacketMark{
 			Num: n, Bad: slices.Contains(q.ByteErr, true),
-			I0: q.I0, I1: q.I1, Sel: i == liveSel, Match: len(toks) > 0 && tokMatch(toks, q),
+			I0: q.I0, I1: q.I1, Sel: i == liveSel, Match: w.holds(q),
 			Text: q.Note, Err: q.Bad(),
 		})
 	}
-	a.marks = busMarks{live: first, n: len(live), sel: liveSel, toks: key, marks: marks, gen: marksGen.Add(1), have: true}
+	a.marks = busMarks{live: first, n: len(live), sel: liveSel, want: key, marks: marks, gen: marksGen.Add(1), have: true}
 	return marks, a.marks.gen
 }
 
@@ -560,19 +619,19 @@ func (c *Controller) busAdjust(dir int) {
 	}
 }
 
-// busNextMatch is Position < > in BUS: the next or previous packet holding
-// the match bytes.
+// busNextMatch is Position < > in BUS: the next or previous packet that meets
+// the trigger's condition.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-213
 func (c *Controller) busNextMatch(dir, steps int) {
 	s := c.snap()
-	toks := matchTokens(s)
+	want := wanted(s)
 	c.amu.Lock()
 	if !busDecoding(s) {
 		c.amu.Unlock()
 		c.toast("No bus decoded: push Adjust to try again", 1500*time.Millisecond)
 		return
 	}
-	if len(toks) == 0 {
+	if !want.any() {
 		c.amu.Unlock()
 		c.toast("No match bytes yet: push Adjust to pick them from a packet", 1800*time.Millisecond)
 		return
@@ -581,7 +640,7 @@ func (c *Controller) busNextMatch(dir, steps int) {
 	sel := busSelected(&c.ana, rows, partial)
 	hit := -1
 	for j := sel + dir; j >= 0 && j < len(rows) && steps > 0; j += dir {
-		if tokMatch(toks, rows[j]) {
+		if want.holds(rows[j]) {
 			hit = j
 			steps--
 		}
@@ -603,7 +662,7 @@ func (c *Controller) busNextMatch(dir, steps int) {
 	if dir < 0 {
 		where = "above"
 	}
-	c.toast("No more packets with "+matchWords(toks)+" "+where+choose(part, " in the part decoded: move the view for more", ""), 1500*time.Millisecond)
+	c.toast("No more packets with "+want.words()+" "+where+choose(part, " in the part decoded: move the view for more", ""), 1500*time.Millisecond)
 }
 
 // busToTrigger is Position leaving BUS's next match: the packet list back

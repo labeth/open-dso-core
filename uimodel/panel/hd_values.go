@@ -41,6 +41,7 @@ const (
 	rowCursA     = "curs.a"
 	rowCursB     = "curs.b"
 	rowI2CAddr   = "bus.i2c_address"
+	rowI2CDir    = "bus.i2c_direction"
 	rowLayerAddr = "bus.layer_address"
 )
 
