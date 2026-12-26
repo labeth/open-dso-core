@@ -20,6 +20,9 @@ import (
 // pieces (the get RPC).
 const maxOutput = 256 << 10
 
+// outputWait is how long a command's output is waited for after its end.
+const outputWait = 2 * time.Second
+
 // tailBuffer keeps the last maxOutput bytes written to it, in twice that.
 type tailBuffer struct {
 	buf []byte
@@ -71,7 +74,13 @@ func runArgv(argv []string, dir string, timeout time.Duration) ([]byte, int, err
 	var buf tailBuffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
+	// A child left in the background holds the output open: it is not waited
+	// for longer than this once the command has ended or its time is up.
+	cmd.WaitDelay = outputWait
 	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the command itself ended well
+	}
 	code := 0
 	if cmd.ProcessState != nil {
 		code = cmd.ProcessState.ExitCode()

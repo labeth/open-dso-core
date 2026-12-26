@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/labeth/open-dso-core/supervisor/slots"
 )
@@ -559,5 +560,31 @@ func TestAnotherScopesImageIsRefused(t *testing.T) {
 	a.board = imagerBoard{fake, info.Path, "example.org/other/agent"}
 	if resp := send("app.update", self); !resp.OK {
 		t.Errorf("the board's own app: %s", resp.Err)
+	}
+}
+
+// A command that leaves a child behind with its output open answers once the
+// command itself has ended, also past its time limit.
+// TRLC-LINKS: REQ-DSO-115
+func TestACommandsBackgroundChildDoesNotHoldTheCall(t *testing.T) {
+	a := testAgent(t)
+	for _, c := range []struct {
+		name, args string
+		ok         bool
+	}{
+		{"left behind", `{"script":"echo started; sleep 20 &"}`, true},
+		{"past the limit", `{"script":"echo started; sleep 20; true","timeout_s":1}`, false},
+	} {
+		start := time.Now()
+		resp := a.Dispatch([]byte(`{"cmd":"sh","args":` + c.args + `}`))
+		if ran := time.Since(start); ran > 10*time.Second {
+			t.Errorf("%s: answered after %s", c.name, ran)
+		}
+		d := mustData[struct {
+			Output string `json:"output"`
+		}](t, resp)
+		if resp.OK != c.ok || d.Output != "started\n" {
+			t.Errorf("%s: %+v, output %q", c.name, resp, d.Output)
+		}
 	}
 }
