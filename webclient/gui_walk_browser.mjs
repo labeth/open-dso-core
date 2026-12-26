@@ -272,5 +272,24 @@ run(async (t) => {
     t.ok(await copy(true) === "Copied", "W11g one that went well is");
   });
 
+  await walk("W11h", async () => {
+    const r = await page.evaluate(async () => {
+      const out = [];
+      for (const id of ["lvl", "off1"]) {
+        const e = document.getElementById(id);
+        e.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        e.dispatchEvent(new Event("input", { bubbles: true }));
+        const held = lvlDragging || offDragging;
+        e.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+        await new Promise((done) => setTimeout(done, 50));
+        out.push(held && !lvlDragging && !offDragging);
+      }
+      return out;
+    });
+    t.ok(r.every((x) => x), "W11h a slider let go where it began follows the scope again: " + r);
+    await post("/api/set", { control: "offset", ch: 0, value: 0.5 });
+    await t.until(() => page.evaluate(() => Math.abs(+document.getElementById("off1").value - st.off1_v) < 0.05 && Math.abs(st.off1_v) > 0.1), "W11h and shows an offset set at the scope");
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

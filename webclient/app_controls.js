@@ -253,6 +253,12 @@ for (const n of [1, 2]) wireChannel(n);
 $("lvl").oninput = () => { lvlDragging = true; $("lvlv").textContent = eng(+$("lvl").value, "V"); };
 // TRLC-LINKS: REQ-DSO-204
 $("lvl").onchange = () => { lvlDragging = false; sendTrigLevel(+$("lvl").value); };
+// A slider brought back to where it began has no change event: let go, it
+// follows the scope again. After the events of the release itself, so that one
+// that did change is sent first.
+for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => {
+  if (lvlDragging || offDragging) setTimeout(() => { if (!mk) lvlDragging = offDragging = false; }, 0); // not a badge still held (app_shell.js)
+}, true);
 
 // TRLC-LINKS: REQ-DSO-204
 $("ttype").onchange = () => { send("trigtype", +$("ttype").value); if (st) { st.trig_type = +$("ttype").value; st.serial_mode = 0; } updateQualRow(); };
