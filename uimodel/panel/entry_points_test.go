@@ -264,6 +264,39 @@ func sweepDone(t *testing.T, c *Controller) {
 	}
 }
 
+// An AUTO that ends without a fit puts Single back too: one that waited is armed
+// again, one taken is stopped, and the next Run goes to the mode it replaced.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-011
+func TestAutoPutsSingleBack(t *testing.T) {
+	for _, taken := range []bool{false, true} {
+		for _, norm := range []bool{false, true} {
+			c, m, _ := halRig(t, 2)
+			m.SetRunning(true)
+			m.SetNorm(norm)
+			m.SetSingle()
+			if taken {
+				m.OwnerStop(true)
+			}
+			was := m.Snapshot()
+			e := c.autoEntryNow()
+			c.eng.SetNorm(false)
+			c.eng.SetRunning(true)
+			c.restoreAuto(e, false)
+			if st := m.Snapshot(); st.Single != was.Single || st.Running != was.Running || st.Norm != was.Norm {
+				t.Errorf("shot taken %v: single %v running %v normal %v, was %v %v %v", taken, st.Single, st.Running, st.Norm, was.Single, was.Running, was.Norm)
+			}
+			c.mu.Lock()
+			if c.single != was.Single || c.running != was.Running {
+				t.Errorf("shot taken %v: the panel has single %v, running %v", taken, c.single, c.running)
+			}
+			c.mu.Unlock()
+			if m.SetRunning(true); m.Snapshot().Norm != norm {
+				t.Errorf("shot taken %v: the next Run is Normal %v, want %v", taken, m.Snapshot().Norm, norm)
+			}
+		}
+	}
+}
+
 // AUTO in COMPARE, which sweeps nothing, leaves the serial trigger's match.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
 func TestAutoInCompareKeepsTheMatch(t *testing.T) {

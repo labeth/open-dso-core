@@ -12,6 +12,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
@@ -111,11 +112,11 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 		c.endedAuto(stop, entry)
 		return
 	}
-	var framed [maxChans]bool
-	for ch := range framed {
-		framed[ch] = has(res.m[ch])
+	var seen [maxChans]bool
+	for ch := range seen {
+		seen[ch] = has(res.m[ch])
 	}
-	c.autoShowOnly(entry, framed)
+	c.autoShowOnly(entry, seen)
 	c.offAsBefore(entry)
 	if g.spectrum {
 		c.spectrumAuto(stop, &res)
@@ -140,7 +141,10 @@ type autoEntry struct {
 	rising        bool
 	level         instrument.TrigLevelSaved
 	norm, running bool
-	acq           int // the acquisition mode chosen
+	single        bool      // a single shot was armed
+	replaced      hal.Sweep // the trigger mode a single shot, armed or taken, replaced
+	shot          bool      // there was one
+	acq           int       // the acquisition mode chosen
 	proto, mode   int
 	auto          autoWatch
 	match         []string // the serial trigger's match: AUTO starts without it
@@ -175,7 +179,10 @@ func (c *Controller) autoEntryNow() autoEntry {
 	st := c.eng.Snapshot()
 	e := autoEntry{
 		tdiv: st.TdivSet(), trig: st.TrigType, src: st.TrigSource, rising: st.TrigRising, level: c.lv.SaveTrigLevelIn(st),
-		norm: st.Norm, running: st.Running, acq: st.AcqMode,
+		norm: st.Norm, running: st.Running, single: st.Running && st.Single, acq: st.AcqMode,
+	}
+	if x, ok := c.eng.(interface{ SingleReplaced() (hal.Sweep, bool) }); ok {
+		e.replaced, e.shot = x.SingleReplaced()
 	}
 	e.serial = st.SerialMode != 0
 	if c.fe != nil {
@@ -286,10 +293,28 @@ func (c *Controller) restoreAuto(e autoEntry, watch bool) {
 		}
 		c.switchChan(c.chOf(e.src), false)
 	}
-	c.eng.SetNorm(e.norm)
-	c.eng.SetRunning(e.running)
+	c.autoRunBack(e)
+}
+
+// autoRunBack puts the trigger mode and Run, Stop or Single of e back: the next Run
+// after a single shot goes to the mode it replaced.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-011
+func (c *Controller) autoRunBack(e autoEntry) {
+	if !e.shot {
+		c.eng.SetNorm(e.norm)
+	} else {
+		c.eng.SetNorm(e.replaced == hal.NormalSweep)
+		c.eng.SetSingle() // which notes what it replaces, also of a shot that was taken
+	}
+	switch {
+	case !e.single:
+		c.eng.SetRunning(e.running)
+	case !e.shot:
+		c.eng.SetSingle()
+	}
+	st := c.eng.Snapshot()
 	c.mu.Lock()
-	c.norm, c.running = e.norm, e.running
+	c.norm, c.running, c.single = st.Norm, st.Running, st.Single
 	c.mu.Unlock()
 }
 
