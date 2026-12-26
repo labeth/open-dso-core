@@ -197,7 +197,8 @@ function measWhy(key, m, ch) {
   if (!m) return "No reading for " + chanName(ch) + " in this capture";
   const b = measBound(key, m);
   if (b && b.why === "Clipped") return "The signal goes past the converter's range: increase V/div or move it back";
-  if (measUnknown(key, m)) return "The live picture holds the record's extremes, which do not tell a mean or RMS: stop to measure every sample";
+  if (measUnknown(key, m)) return st && st.running && !st.roll ? "The live picture holds the record's extremes, which do not tell a mean or RMS: stop to measure every sample"
+    : "Each point of this record holds only the extremes of its time, which do not tell a mean or RMS of a signal this fast: use a faster time/div";
   if (m.shoot_unknown && /shoot/.test(key)) return "The signal settles at no top and base, or its edge is too slow to see one";
   if (m.gaps && /Freq|Period|Duty|Width|Rise|Fall/.test(key)) return "No stretch between the roll's gaps holds a whole period: Roll mode Stream has no gaps";
   if (/Freq|Period|Duty|Width|Rise|Fall/.test(key)) return "No complete period or edge in the record";

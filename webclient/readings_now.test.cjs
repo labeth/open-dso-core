@@ -84,4 +84,21 @@ assert.equal(p.lastSeq, 0, 'asked for again');
 p.frame = of(10); p.lastSeq = 7;
 vm.runInContext(poll, p);
 assert.equal(p.lastSeq, 7, 'it reads: nothing to ask');
+// a mean or an RMS that is withheld says why, in the words of what is shown
+const why = src.slice(src.indexOf('function measWhy('), src.indexOf('\n}\n', src.indexOf('function measWhy(')) + 3);
+const w = { st: null, frame: { scale_gen: 1 }, view: { c1: true },
+  // TRLC-LINKS: REQ-DSO-311
+  readsNow: () => true,
+  // TRLC-LINKS: REQ-DSO-311
+  measBound: () => null,
+  // TRLC-LINKS: REQ-DSO-311
+  measUnknown: (key) => key === "Vmean",
+  // TRLC-LINKS: REQ-DSO-311
+  chanName: (n) => "CH" + n };
+vm.createContext(w);
+vm.runInContext(why, w);
+for (const [st, want] of [[{ running: true }, /stop to measure every sample/], [{ running: true, roll: true }, /use a faster time\/div/], [{ running: false }, /use a faster time\/div/]]) {
+  w.st = st;
+  assert.match(w.measWhy("Vmean", {}, 1), want, JSON.stringify(st));
+}
 
