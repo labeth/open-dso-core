@@ -396,6 +396,7 @@ type sv struct {
 	decDelayAuto, decFine             bool
 	spiEye                            decode.SPIEye
 	decAuto                           bool // the settings are what Auto filled in
+	modeGuess                         bool // among them an SPI mode the record did not tell
 	decFormat                         int
 	decMode, decTrig, decValue        int
 	streamList                        bool

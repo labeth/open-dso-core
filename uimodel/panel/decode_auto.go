@@ -33,6 +33,7 @@ const (
 // by Controller.mu). The zero value is settings set by hand: never watched.
 type autoWatch struct {
 	filled bool      // the decoder settings are a detection's, no hand edit since
+	guess  bool      // the SPI mode among them is one the record did not tell
 	armed  bool      // they decoded the bus since: losing it detects again
 	good   time.Time // the last capture they decoded
 	tdiv   float64   // that capture's timebase

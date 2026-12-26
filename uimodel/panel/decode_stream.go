@@ -146,7 +146,7 @@ func (c *Controller) runStream(again bool) {
 		had := c.frameSeq()
 		res, sampleS, ok := c.streamDecode(fresh, read, current)
 		sv := c.snap()
-		name := busName(sv.decProto, sv.decBaud, sv.decChA, sv.decChB, sv.decCPOL, sv.decCPHA)
+		name := sv.busName()
 		c.logf("panel: stream: %s read in %v", name, time.Since(t0).Round(time.Millisecond))
 		if !c.streaming() || !current() {
 			return // Stream went off, or decode did, or a newer start runs

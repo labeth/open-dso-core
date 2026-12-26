@@ -375,6 +375,10 @@ var Names = map[string]string{
 type Roles struct {
 	ChA, ChB        int
 	CPOL, CPHA, MSB bool
+	// ModeGuess: the record tells SPI's mode only in part or not at all - its
+	// clock is never seen at rest, or its data move at either edge alike. CPOL
+	// and CPHA are those the decode ran on.
+	ModeGuess bool
 }
 
 // invertLogic is codes with high and low swapped (255-v).

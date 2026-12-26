@@ -822,7 +822,7 @@ func (c *Controller) fillIn(res decode.Result) bool {
 	if res.Baud <= 0 && !rateProto(p) && p != framecalc.ProtoUART {
 		c.decBaud = defaultRate(p) // the hardware matcher's rate
 	}
-	c.auto = autoWatch{filled: true, good: c.now()}
+	c.auto = autoWatch{filled: true, guess: p == framecalc.ProtoSPI && res.Roles.ModeGuess, good: c.now()}
 	stream := c.decMode == decModeStream
 	if stream {
 		c.decMode = decModeView
@@ -2367,6 +2367,23 @@ func busName(proto, baud, chA, chB int, cpol, cpha bool) string {
 		return join(protoName(proto), " ", si(float64(baud), "b/s"), " on C", itoa(chA+1))
 	}
 	return protoName(proto)
+}
+
+// busName names the bus decoded.
+// TRLC-LINKS: REQ-DSO-214
+func (s *sv) busName() string {
+	return modeTold(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), s.modeGuess)
+}
+
+// modeTold is a bus's name, of an SPI bus whose mode Auto could not tell from
+// the record (guess) with the mode the decoder runs on said to be none it found.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
+func modeTold(name string, guess bool) string {
+	mode, on, ok := strings.Cut(name, " on ")
+	if n, spi := strings.CutPrefix(mode, "SPI mode "); guess && ok && spi {
+		return join("SPI, mode not determined (read as mode ", n, "), on ", on)
+	}
+	return name
 }
 
 // autoDecode is Auto: it detects the bus once and fills in the decoder

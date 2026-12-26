@@ -285,5 +285,5 @@ func (c *Controller) busNameLocked() string {
 	if c.decProto == framecalc.ProtoUART && c.decLayer == "sbus" {
 		return fmt.Sprintf("S.BUS on C%d (UART %d 8E2, idle low)", c.decChA+1, c.decBaud)
 	}
-	return busName(c.decProto, c.decBaud, c.decChA, c.decChB, c.decCPOL, c.decCPHA)
+	return modeTold(busName(c.decProto, c.decBaud, c.decChA, c.decChB, c.decCPOL, c.decCPHA), c.auto.guess)
 }

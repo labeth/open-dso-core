@@ -593,3 +593,51 @@ func TestHDDetectionEndsTheSame(t *testing.T) {
 		t.Errorf("the trigger is on CH%d, type %d", st.TrigSource+1, st.TrigType)
 	}
 }
+
+// What Auto could not tell it does not state: an SPI bus whose clock is never
+// seen at rest has no mode it found, and says which the decoder runs on until
+// one is set by hand.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
+func TestAutoSaysAModeItCouldNotTell(t *testing.T) {
+	spi := func(rest int) (c1, c2 []uint8) {
+		level := map[bool]uint8{true: 200, false: 50}
+		for i := range 40 {
+			for k := 7; k >= 0; k-- {
+				d := level[(i*37+11)>>k&1 == 1]
+				for h := range 2 { // the data move as the clock falls
+					for range 25 {
+						c1, c2 = append(c1, level[h == 1]), append(c2, d)
+					}
+				}
+			}
+			if i%4 == 3 {
+				for range rest {
+					c1, c2 = append(c1, 50), append(c2, 50)
+				}
+			}
+		}
+		return c1, c2
+	}
+	for _, c := range []struct {
+		rest int
+		want string
+	}{{400, "SPI mode 0 on C1/C2"}, {0, "SPI, mode not determined (read as mode 0), on C1/C2"}} {
+		r := newViewRig(t)
+		c1, c2 := spi(c.rest)
+		res := decode.Autodetect(c1, c2, 4e-8, "hex")
+		if !r.c.fillIn(res) || r.c.snapProto() != framecalc.ProtoSPI {
+			t.Fatalf("rest %d: found %s %s", c.rest, res.Proto, res.Src)
+		}
+		s := r.c.snap()
+		r.c.mu.Lock()
+		note := r.c.busNameLocked()
+		r.c.mu.Unlock()
+		if note != c.want || s.busName() != c.want {
+			t.Errorf("rest %d: %q and %q, want %q", c.rest, note, s.busName(), c.want)
+		}
+		set(t, r.c, "bus.spi_mode", "0")
+		if got := r.c.snap().busName(); got != "SPI mode 0 on C1/C2" {
+			t.Errorf("the mode set by hand: %q", got)
+		}
+	}
+}
