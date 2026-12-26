@@ -385,17 +385,27 @@ func (a *Agent) terminate(cmd *exec.Cmd, exit chan error) {
 	}
 }
 
+// killPid ends an adopted app as terminate does a child, with its process
+// group when it leads one (runAppOnce makes it so), and returns when it has
+// gone: the next app must not share the bus with it.
 // TRLC-LINKS: REQ-DSO-028
 func (a *Agent) killPid(pid int) {
-	_ = syscall.Kill(pid, syscall.SIGTERM)
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if !a.board.Alive(pid) {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
+	target := pid
+	if pg, err := syscall.Getpgid(pid); err == nil && pg == pid {
+		target = -pid
 	}
-	_ = syscall.Kill(pid, syscall.SIGKILL)
+	for _, s := range []struct {
+		sig  syscall.Signal
+		wait time.Duration
+	}{{syscall.SIGTERM, 3 * time.Second}, {syscall.SIGKILL, 2 * time.Second}} {
+		_ = syscall.Kill(target, s.sig)
+		for end := time.Now().Add(s.wait); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			if !a.board.Alive(pid) {
+				return
+			}
+		}
+	}
+	a.log.Printf("pid %d is still there after SIGKILL", pid)
 }
 
 // TRLC-LINKS: REQ-DSO-028
@@ -422,6 +432,16 @@ func (a *Agent) rollbackIfNeeded(slot string) {
 	a.appMu.Unlock()
 	if fails < a.cfg.MaxFails {
 		return
+	}
+	// An update or an activate that runs now is the user's choice, and writes
+	// the same pointer: it comes first. It starts the count over, or a failure
+	// more leads here again.
+	if !a.updMu.TryLock() {
+		return
+	}
+	defer a.updMu.Unlock()
+	if a.store.HasBinary(a.store.Active()) && a.store.Active() != slot {
+		return // chosen since: the next launch is that slot's
 	}
 	to := a.goodSlot(slot)
 	if slot != to && a.store.HasBinary(to) {

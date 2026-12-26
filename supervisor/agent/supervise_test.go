@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -646,4 +648,84 @@ func TestStayHelper(t *testing.T) {
 		t.Skip("helper process only")
 	}
 	time.Sleep(20 * time.Second)
+}
+
+// A rollback does not undo an update that runs at the same time, or one that
+// ended just before it.
+// TRLC-LINKS: REQ-DSO-028
+func TestARollbackLeavesAnUpdateAlone(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	writeSlotBinary(t, a, slots.SlotA, "exit 0")
+	writeSlotBinary(t, a, slots.SlotB, "exit 1")
+	_ = a.store.SetConfirmed(slots.SlotA)
+	_ = a.store.SetActive(slots.SlotB)
+	for range a.cfg.MaxFails {
+		a.bumpFail("crash")
+	}
+	a.updMu.Lock()
+	a.rollbackIfNeeded(slots.SlotB)
+	a.updMu.Unlock()
+	if got := a.store.Active(); got != slots.SlotB {
+		t.Errorf("active %s during an update", got)
+	}
+	// A failed; B was made active since
+	_ = a.store.SetConfirmed(slots.SlotB)
+	_ = a.store.SetActive(slots.SlotB)
+	var events []string
+	a.setEventFn(func(kind string, _ map[string]any) { events = append(events, kind) })
+	a.rollbackIfNeeded(slots.SlotA)
+	if len(events) != 0 || a.store.Active() != slots.SlotB {
+		t.Errorf("events %v, active %s after the choice of B", events, a.store.Active())
+	}
+	a.rollbackIfNeeded(slots.SlotB)
+	if len(events) == 0 {
+		t.Error("the lock is not given back")
+	}
+}
+
+// An adopted app is ended with the programs it started.
+// TRLC-LINKS: REQ-DSO-028
+func TestAnAdoptedAppEndsWithItsChildren(t *testing.T) {
+	a := testAgent(t)
+	pidFile := filepath.Join(t.TempDir(), "child")
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `sleep 60 & echo $! > "$1.tmp"; mv "$1.tmp" "$1"; wait`, "sh", pidFile)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = cmd.Wait() }()
+	child := 0
+	for end := time.Now().Add(5 * time.Second); child == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(pidFile)
+		child, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
+	if child == 0 {
+		t.Fatal("no child")
+	}
+	a.killPid(cmd.Process.Pid)
+	if a.board.Alive(cmd.Process.Pid) {
+		t.Error("the app runs on")
+	}
+	for end := time.Now().Add(2 * time.Second); a.board.Alive(child); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			_ = syscall.Kill(child, syscall.SIGKILL)
+			t.Fatal("its child runs on")
+		}
+	}
+}
+
+// Stop may be asked for by a signal and an update at once.
+// TRLC-LINKS: REQ-DSO-108
+func TestStopIsSafeToAskForTwice(t *testing.T) {
+	for range 200 {
+		a := testAgent(t)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range 8 {
+			wg.Go(func() { <-start; a.Stop() })
+		}
+		close(start)
+		wg.Wait()
+	}
 }
