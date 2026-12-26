@@ -563,8 +563,12 @@ WS_HOOKS.push({
 // Default setup is the front panel's DEFAULT SETUP key: one implementation,
 // after the same review as a replacing save.
 // TRLC-LINKS: REQ-DSO-306
-$("defaultBtn").onclick = () => setupsConfirm("default",
+$("defaultBtn").onclick = () => {
+  // from All settings too: the review shows in the Setups editor
+  if (!(ws.editor && ws.editor.id === "p-setups")) openEditor("p-setups", $("setupsBtn"));
+  setupsConfirm("default",
   "Return the instrument to its power-on settings? Every current setting (timebase, channels, trigger, acquisition) is replaced. Saved slots are kept.", "Default setup");
+};
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-302
 async function defaultSetup() {
   const asked = await panelAsk("defaultsetup");

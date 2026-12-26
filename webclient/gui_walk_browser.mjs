@@ -45,5 +45,20 @@ run(async (t) => {
     t.ok(r[0] === 409 && r[1] === false && (await status()).running, "W1 and the scope refuses what it sends: " + r);
   });
 
+  // press presses a row of All settings, found by its entry
+  // TRLC-LINKS: REQ-DSO-180
+  const press = async (entry) => {
+    if (await page.evaluate(() => document.getElementById("allcol").hidden)) await page.keyboard.press("Control+,");
+    await page.click(`#allList .ar[data-entry="${entry}"] .ac button`);
+  };
+
+  await walk("W2", async () => {
+    await press("defaultBtn");
+    await t.until(() => po.isVisible("slotConfirm"), "W2 Default setup of All settings asks its review");
+    t.ok(/power-on settings/.test(await po.text("slotConfirmMsg")), "W2 " + await po.text("slotConfirmMsg"));
+    await page.click("#slotConfirmNo");
+    t.ok(!sent.some((s) => /defaultsetup/.test(s.body)), "W2 Cancel sends nothing");
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
