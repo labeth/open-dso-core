@@ -379,3 +379,23 @@ func TestAutoSuspendsWhatKeepsCapturesAway(t *testing.T) {
 		}
 	}
 }
+
+// The page's AUTO leaves the menu open on the scope, as the phone's does; the
+// scope's own key closes it.
+// TRLC-LINKS: REQ-DSO-226, REQ-DSO-211
+func TestAPagesAutoLeavesTheMenu(t *testing.T) {
+	c, _, _ := newC(t)
+	c.frameFn = nil // no sweep: the press alone
+	goRow(t, c, "trig.level")
+	if !c.InjectAutoFor("scope") {
+		t.Fatal("not queued")
+	}
+	(<-c.inject)()
+	if s := c.snap(); !s.ui.open || c.apiDepth != 0 {
+		t.Errorf("after the page's AUTO: menu open %v, depth %d", s.ui.open, c.apiDepth)
+	}
+	press(t, c, "auto")
+	if c.snap().ui.open {
+		t.Error("the scope's own key left it open")
+	}
+}
