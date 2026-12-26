@@ -347,6 +347,9 @@ let refPending = null, refGate = null;
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-227
 function refStore(slot, ev) {
   if (!refs[slot]) { refConfirmClose(); saveRef(slot); return; }
+  // from All settings too: the review shows in COMPARE's panel
+  revealControl($("refSave" + slot));
+  if (ws.maxed[ws.cur]) toggleMax(null);
   refPending = slot;
   const r = refs[slot];
   $("refConfirmMsg").textContent = "Replace REF " + slot + " (" + (r.label || refChans(r).map(chanName).join("+") || "stored") + ") with the scope's screen now?";

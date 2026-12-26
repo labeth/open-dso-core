@@ -60,5 +60,14 @@ run(async (t) => {
     t.ok(!sent.some((s) => /defaultsetup/.test(s.body)), "W2 Cancel sends nothing");
   });
 
+  await walk("W3", async () => {
+    await press("refSaveA");
+    await t.until(() => page.evaluate(() => !!refs.A), "W3 an empty REF A is stored at once", 8000);
+    await press("refSaveA");
+    await t.until(() => po.isVisible("refConfirm"), "W3 storing over it from All settings asks where it can be seen");
+    t.ok(/Replace REF A/.test(await po.text("refConfirmMsg")), "W3 " + await po.text("refConfirmMsg"));
+    await page.click("#refConfirmNo");
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
