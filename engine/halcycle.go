@@ -443,10 +443,8 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	}
 	c.noteSymbols(c.times.ready.Sub(a.ArmedAt))
 	st := a.Status
-	if st.Triggered && !st.Forced {
-		c.inst.SetRun(instrument.Triggered)
-	} else {
-		c.inst.SetRun(instrument.AutoRun)
+	if !st.Triggered || st.Forced {
+		c.inst.SetRun(instrument.AutoRun) // a hardware trigger is said once its record was checked (sayTrigger)
 	}
 	on := c.cur.Request().Channels
 	if len(on) == 0 {
@@ -459,7 +457,9 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	if s, _ := c.wanted(); c.keepsRecords() && c.stops(s) {
 		c.stopped.due = true // the STOP landed in this capture: it shows whole
 		c.stopped.at = c.settings(st.Record)
-		return c.stoppedFrame(ctx)
+		f, v, ok := c.stoppedFrame(ctx)
+		c.sayTrigger(st, f == nil || f.Status.Triggered)
+		return f, v, ok
 	}
 	w, envelope := hal.Window{Role: hal.Main}, false
 	if sr, ok := c.recordReader(); ok {
@@ -528,6 +528,8 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	}
 	c.Beat()
 	placed := c.placeTrigger(f, false, forced)
+	c.stopped.at.checked, c.stopped.at.noEdge = true, !placed
+	c.sayTrigger(st, placed)
 	v := Verdict{Qualified: st.Triggered && !forced && placed, Complete: true, UserForced: user}
 	if st.Unsettled { // drawn, and nothing more
 		v.Complete = false
@@ -552,6 +554,22 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	c.times.proc = time.Now()
 	c.turnTaken(f, c.times.proc.Sub(reading), unread)
 	return f, v, true
+}
+
+// sayTrigger says what the hardware trigger of the capture just read, whose
+// status is st, came to: triggered when it stands, and when its record shows no
+// edge there what a capture without one is, waiting or AUTO's free run.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (c *HALCycle) sayTrigger(st hal.Status, stands bool) {
+	switch {
+	case !st.Triggered || st.Forced:
+	case stands:
+		c.inst.SetRun(instrument.Triggered)
+	case c.cur.Sweep == hal.Auto && !c.cur.Single:
+		c.inst.SetRun(instrument.AutoRun)
+	default:
+		c.inst.SetRun(instrument.Armed)
+	}
 }
 
 // The live picture of a board that reads it reduced (RawAccess.WholeMost)

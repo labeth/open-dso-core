@@ -39,8 +39,8 @@ func reachLevel(level float64) (code float64, beyond bool) {
 
 // placeEdge checks and places frame f's hardware edge trigger; false: the
 // record has no crossing at the index, and f is now untriggered. whole: a
-// stopped record read whole, whose capture was shown already: placed,
-// never dropped.
+// stopped record read whole. It is shown either way, and what its live picture
+// was found to be stands; one a STOP landed in had none and is checked here.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-016
 func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 	if c.b.Profile().TriggerIndex <= 1 || c.cur.SerialMode != 0 || c.cur.Trigger.Type != instrument.TrigEdge ||
@@ -50,6 +50,10 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 	spec := c.cur.TriggerSpec()
 	if len(spec.Stages) == 0 || spec.Stages[0].Node != hal.NodeEdge {
 		return true
+	}
+	r := &c.stopped.at
+	if whole && r.checked && r.noEdge {
+		return dropTrigger(f, true)
 	}
 	st := spec.Stages[0]
 	if !slices.Contains(c.cur.Request().Channels, st.Source.Index) {
@@ -104,7 +108,7 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 		c.inst.NoteTrigger(false)
 		return true // it stays where the board fired: the level is passed near it, with no one crossing
 	}
-	if !confirmed && c.inst.Generation() != c.gen {
+	if !confirmed && c.movedUnder(whole) {
 		return true // the settings moved under the capture: the next one tells
 	}
 	if !confirmed && f.AcqDecim > 1 {
@@ -121,11 +125,23 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 	if confirmed && !envelope {
 		f.TriggerAt = float64(lo) + refineEdge(disc, q, hi-lo, at, level, rising, span)
 	}
-	if confirmed || whole {
+	if confirmed || whole && r.checked {
 		return true
 	}
+	if whole {
+		r.checked, r.noEdge = true, true
+	}
+	return dropTrigger(f, whole)
+}
+
+// dropTrigger makes f a frame that nothing triggered: false, placeEdge's answer. A
+// whole record keeps its index, as a forced one does: its time zero is there.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-016
+func dropTrigger(f *sample.Frame, whole bool) bool {
 	f.Status.Triggered = false
 	f.TrigKind, f.TrigNode = sample.Forced, ""
-	f.TriggerAt = -1
+	if !whole {
+		f.TriggerAt = -1
+	}
 	return false
 }

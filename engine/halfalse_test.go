@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"testing"
+	"time"
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/halfake"
@@ -232,4 +233,64 @@ func bool01(v bool) float64 {
 		return 1
 	}
 	return 0
+}
+
+// recordBoard is coarseBoard with a record that a stop shows whole.
+type recordBoard struct{ coarseBoard }
+
+func (b recordBoard) Readout() hal.Readout { return recordScreen{b.Board.Readout()} }
+
+type recordScreen struct{ hal.Readout }
+
+func (r recordScreen) ScreenWindow(q hal.ScreenRequest) (hal.Window, error) {
+	if q.Record {
+		return hal.Window{Role: hal.Main, StartSample: -recordSpan / 2, Span: recordSpan, Want: sample.RawFullRate}, nil
+	}
+	return rawScreen(r).ScreenWindow(q)
+}
+
+// A board that fires where the signal has no edge at the level has not
+// triggered: NORMAL shows none of it and says that it waits, not "triggered",
+// and the record a STOP leaves is shown as one that nothing triggered. Its
+// edge stood anywhere, under a trigger mark. A record with its edge there stays
+// a triggered one.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011, REQ-DSO-016
+func TestAStoppedRecordWithoutAnEdgeIsNoTrigger(t *testing.T) {
+	for _, c := range []struct {
+		level float64
+		sweep hal.Sweep
+		run   instrument.RunState
+		edge  bool
+	}{
+		{0, hal.NormalSweep, instrument.Triggered, true},
+		{0, hal.Auto, instrument.Triggered, true},
+		{3, hal.NormalSweep, instrument.Armed, false}, // above the square's high
+		{3, hal.Auto, instrument.AutoRun, false},
+	} {
+		inst := instrument.New(edgeState(c.sweep, c.level), nil)
+		l := startLoop(recordBoard{coarseBoard{halfake.New(halfake.Config{})}}, inst)
+		for end := time.Now().Add(5 * time.Second); inst.Snapshot().Frames < 5 && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		for range 200 {
+			if got := inst.Acquisition(); got != c.run {
+				t.Errorf("level %g V %v: the scope says %v, want %v", c.level, c.sweep, got, c.run)
+				break
+			}
+			time.Sleep(50 * time.Microsecond)
+		}
+		inst.SetRunning(false)
+		time.Sleep(100 * time.Millisecond)
+		fs := l.stop()
+		if len(fs) == 0 {
+			t.Fatalf("level %g V %v: nothing shown", c.level, c.sweep)
+		}
+		if !c.edge && c.sweep == hal.NormalSweep && len(fs) != 1 {
+			t.Errorf("NORMAL showed %d pictures without an edge", len(fs)-1)
+		}
+		f := fs[len(fs)-1]
+		if f.Len() != recordSpan || f.Status.Triggered != c.edge || (f.TrigKind == sample.HardwareNode) != c.edge || f.TriggerAt < 0 {
+			t.Errorf("level %g V %v: the stopped record of %d has triggered %v kind %v at %g", c.level, c.sweep, f.Len(), f.Status.Triggered, f.TrigKind, f.TriggerAt)
+		}
+	}
 }

@@ -62,6 +62,10 @@ type recordAt struct {
 	plan hal.Plan
 	cur  instrument.State
 	gate *Liveness // the qualifying gate it was captured with (HALCycle.gate)
+	// checked: its edge trigger was looked for on the record, and noEdge says
+	// that no edge was there (placeEdge). The picture of a record says the same
+	// each time it is read.
+	checked, noEdge bool
 }
 
 // heldViews is each surface's view window last read for the held record.
@@ -127,6 +131,19 @@ func (c *HALCycle) stopOnly(s instrument.State) bool {
 // as if set while stopped; the capture given up for it left no record.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) stops(s instrument.State) bool { return !s.Running && c.cur.Running }
+
+// movedUnder reports that a setting, beside the stop itself, may have changed
+// under the record placeEdge looks at: the settings it goes by are no longer known
+// to be the record's. whole: the record is read whole, a stopped one.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (c *HALCycle) movedUnder(whole bool) bool {
+	if s, gen := c.wanted(); c.stops(s) {
+		return !c.stopOnly(s)
+	} else if !whole {
+		return gen != c.gen
+	}
+	return !c.reduces() // read after a commit: only such a board's record is read at its own settings (atRecord)
+}
 
 // stoppedPlan is Plan's capture while stopped: the stored record read
 // whole when its read is due, the held record again after a setting
