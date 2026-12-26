@@ -87,6 +87,7 @@ func (c *Controller) runStream(again bool) {
 	c.streamRefused = ""
 	if s != nil && refused == "" {
 		c.streamStarts++
+		c.streamBegins = gen
 	}
 	c.mu.Unlock()
 	if s == nil {
@@ -107,6 +108,9 @@ func (c *Controller) runStream(again bool) {
 		defer func() {
 			c.mu.Lock()
 			c.streamStarts--
+			if c.streamBegins == gen { // no later start, and no Stop
+				c.streamBegins = 0
+			}
 			c.mu.Unlock()
 		}()
 		t0 := time.Now()
@@ -139,6 +143,9 @@ func (c *Controller) runStream(again bool) {
 			stopWait(s)
 		}
 		front := streamFront(c.snap())
+		if !current() {
+			return // Stop, or a newer start, while the one before ended
+		}
 		if err := streamRoom(s); err != nil {
 			c.awaitStream(s, err.Error(), false)
 			return
@@ -204,6 +211,7 @@ func (c *Controller) runStream(again bool) {
 			err = s.Start(p, decTrigKinds[trig%3], value, name)
 		}
 		c.logf("panel: stream: started in %v", time.Since(t1).Round(time.Millisecond))
+		c.haltedStart(s)
 		switch {
 		case hal.Passes(err): // short of memory since it was looked at
 			c.awaitStream(s, err.Error(), false)
@@ -265,9 +273,69 @@ func (c *Controller) awaitStream(s Stream, reason string, frames bool) {
 // streamWaits ends the reason of a stream that waits.
 const streamWaits = "; it starts by itself when it can"
 
-// streamRuns reports a stream that runs, or waits to: Run/Stop stops it.
+// streamRuns reports a stream that runs, starts, or waits to: Run/Stop stops
+// it.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
-func streamRuns(s Stream) bool { return s.Active() || s.Snapshot().Waits }
+func (c *Controller) streamRuns() bool {
+	if c.streamHolds() {
+		return true
+	}
+	c.mu.Lock()
+	s := c.stream
+	c.mu.Unlock()
+	return s != nil && s.Snapshot().Waits
+}
+
+// streamHolds reports that BUS's stream has the captures, or takes them in a
+// moment: one that reads the levels it starts on is neither active nor waiting,
+// for seconds.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
+func (c *Controller) streamHolds() bool {
+	if !c.streaming() {
+		return false
+	}
+	c.mu.Lock()
+	s, starts := c.stream, c.streamBegins != 0
+	c.mu.Unlock()
+	return starts || s.Active()
+}
+
+// haltStream is Stop while BUS shows its stream: the stream ends, one that
+// starts gives up, and one that waits waits no more.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-212, REQ-DSO-228
+func (c *Controller) haltStream() {
+	c.mu.Lock()
+	s, starts := c.stream, c.streamBegins != 0
+	if starts {
+		c.streamGen++ // the start under way sees another one is asked for
+		c.streamBegins, c.streamHalted = 0, c.streamGen
+	}
+	c.mu.Unlock()
+	if s.Active() {
+		c.stopStream()
+		return
+	}
+	switch {
+	case s.Snapshot().Waits:
+		c.endWait(s)
+	case starts:
+		s.Refuse("stopped before it began")
+	default:
+		return
+	}
+	c.eng.SetRunning(false)
+}
+
+// haltedStart ends a stream whose start came through while Stop was pressed.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
+func (c *Controller) haltedStart(s Stream) {
+	c.mu.Lock()
+	halted := c.streamHalted != 0 && c.streamGen == c.streamHalted
+	c.mu.Unlock()
+	if halted {
+		s.Stop()
+	}
+}
 
 // endWait has stream s wait no more: the scope was stopped by hand.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
@@ -321,6 +389,9 @@ func (c *Controller) streamDecode(fresh bool, read AutoSource, current func() bo
 		c.eng.SetRunning(true)
 	}
 	res, sampleS, ok := read()
+	if !current() { // stopped while it looked: the scope stays stopped
+		return res, sampleS, ok
+	}
 	if !ok && !c.eng.Snapshot().Running { // a stopped stream's record decodes with other settings
 		c.eng.SetRunning(true)
 	}
@@ -786,7 +857,7 @@ func (c *Controller) streamAdjustPush() {
 	case s.streamStopped:
 		c.startStream()
 	default:
-		c.stopStream()
+		c.haltStream()
 	}
 }
 

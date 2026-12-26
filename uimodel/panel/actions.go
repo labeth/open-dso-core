@@ -145,6 +145,15 @@ func (c *Controller) force() error {
 	return nil
 }
 
+// ForceNow is the Force key for SCPI, refused as the key is.
+// TRLC-LINKS: REQ-DSO-024, REQ-DSO-212
+func (c *Controller) ForceNow() (err error) {
+	if !c.onPanel(func() { err = c.force() }) {
+		return errPanelBusy
+	}
+	return err
+}
+
 // editPulse changes the pulse qualifier, keeping min < max.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) editPulse(fn func(), maxEdited bool) error {
@@ -472,24 +481,69 @@ func (c *Controller) setAcqMode(m int) error {
 	return nil
 }
 
+// What RunControl is asked for. The first three are the Acquisition row's
+// values (setRun).
+const (
+	RunGo     = iota // run
+	RunStop          // stop
+	RunSingle        // one triggered capture, then stop
+	RunToggle        // the Run/Stop key
+	RunAuto          // the trigger mode Auto, and run
+	RunNormal        // the trigger mode Normal, and run
+)
+
+// errStreamRuns refuses what needs the captures a bus stream has.
+var errStreamRuns = errors.New("the bus stream is running - Run/Stop stops it")
+
+// RunControl is Run, Stop, Single and the Run/Stop key for the page and SCPI,
+// as the scope's own keys do them: the scope's bus stream is what runs and
+// stops while BUS shows it, and a decoded capture a page holds ends. It says
+// whether the scope runs then, and why it did not do as asked: Single, or a
+// run in a trigger mode, while the bus stream has the captures.
+// TRLC-LINKS: REQ-DSO-024, REQ-DSO-162, REQ-DSO-212
+func (c *Controller) RunControl(ask int) (running bool, err error) {
+	if !c.onPanel(func() { running, err = c.runControl(ask) }) {
+		return false, errPanelBusy
+	}
+	return running, err
+}
+
+// runControl is RunControl on the panel goroutine.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) runControl(ask int) (running bool, err error) {
+	if ask == RunToggle {
+		ask = b2ic(c.runsNow()) // stop what runs
+	} else if ask != RunStop && c.streamHolds() {
+		return true, errStreamRuns
+	}
+	if ask == RunAuto || ask == RunNormal {
+		_ = c.setNorm(ask == RunNormal) // cannot fail
+		ask = RunGo
+	}
+	return ask != RunStop, c.setRun(ask)
+}
+
+// runsNow reports what the Run/Stop key stops: the bus stream of BUS's Stream
+// view, or the captures. The engine's state, not the shadow's: a single that
+// stopped itself a moment ago may not be synced into the shadow yet.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
+func (c *Controller) runsNow() bool {
+	if c.streaming() {
+		return c.streamRuns()
+	}
+	return c.eng.Snapshot().Running
+}
+
 // setRun is the Acquisition row: 0 run, 1 stop, 2 single.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) setRun(v int) error {
 	c.endWebCapture()
-	if v != 2 && c.streaming() { // the scope's own stream is what runs and stops
-		c.mu.Lock()
-		s := c.stream
-		c.mu.Unlock()
-		switch on := s.Active(); {
-		case v == 0 && !on:
+	if v != RunSingle && c.streaming() { // the scope's own stream is what runs and stops
+		switch {
+		case v != RunGo:
+			c.haltStream()
+		case !c.streamHolds():
 			c.startStream()
-		case v != 0 && on:
-			c.stopStream()
-		case v != 0:
-			if s.Snapshot().Waits {
-				c.endWait(s)
-				c.eng.SetRunning(false)
-			}
 		}
 		return nil
 	}
@@ -542,11 +596,8 @@ func (c *Controller) endWebCapture() {
 // stream under way has the captures: it refuses, and leaves the stream.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-018
 func (c *Controller) single1() error {
-	c.mu.Lock()
-	s := c.stream
-	c.mu.Unlock()
-	if c.streaming() && s.Active() {
-		return errors.New("the bus stream is running - Run/Stop stops it")
+	if c.streamHolds() {
+		return errStreamRuns
 	}
 	c.endWebCapture()
 	c.runReq.Add(1)

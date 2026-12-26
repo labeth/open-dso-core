@@ -11,6 +11,7 @@ import (
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/uimodel/panel"
 	"github.com/labeth/open-dso-core/webserver"
 )
 
@@ -65,19 +66,8 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		return c.trigParam(m, id, req)
 	}
 	switch req.Name {
-	case "run":
-		m.SetRunning(v != 0)
-		return v, false, nil
-	case "runtoggle":
-		on := !m.State().Running
-		m.SetRunning(on)
-		if on {
-			return 1.0, false, nil
-		}
-		return 0.0, false, nil
-	case sweepSingle:
-		m.SetSingle()
-		return v, false, nil
+	case "run", "runtoggle", sweepSingle:
+		return c.runControl(m, req)
 	case "norm":
 		m.SetNorm(v != 0)
 		return v, false, nil
@@ -229,6 +219,43 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		return nil, false, fmt.Errorf("%s: not available on this scope", req.Name)
 	}
 	return applied, false, errUnknown
+}
+
+// runner is a UI model whose run control the page shares with the scope's keys
+// (panel.Controller).
+type runner interface{ RunControl(ask int) (bool, error) }
+
+// runControl is the page's Run, Run/Stop and Single: the UI model's own, which
+// a bus stream refuses or stops with, else the instrument's.
+// TRLC-LINKS: REQ-DSO-162
+func (c controls) runControl(m *instrument.Model, req webserver.Control) (any, bool, error) {
+	ask := panel.RunStop
+	switch {
+	case req.Name == sweepSingle:
+		ask = panel.RunSingle
+	case req.Name == "runtoggle":
+		ask = panel.RunToggle
+	case req.Value != 0:
+		ask = panel.RunGo
+	}
+	on := ask == panel.RunGo || ask == panel.RunToggle && !m.State().Running
+	if r, ok := c.s.cfg.UI.(runner); ok {
+		var err error
+		if on, err = r.RunControl(ask); err != nil {
+			return nil, false, err
+		}
+	} else if ask == panel.RunSingle {
+		m.SetSingle()
+	} else {
+		m.SetRunning(on)
+	}
+	if ask != panel.RunToggle {
+		return req.Value, false, nil
+	}
+	if on {
+		return 1.0, false, nil
+	}
+	return 0.0, false, nil
 }
 
 // maskControl applies maskmode and maskclear to a mask test the scope

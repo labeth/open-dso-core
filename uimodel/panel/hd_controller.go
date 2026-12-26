@@ -780,15 +780,8 @@ func (h *HD) runKey() {
 		h.act(hdRowBuild, 0)
 		return
 	}
-	run := !c.eng.Snapshot().Running
-	if c.streaming() {
-		c.mu.Lock()
-		s := c.stream
-		c.mu.Unlock()
-		run = !streamRuns(s)
-	}
-	_ = c.setRun(b2ic(!run)) // cannot fail
-	if !run {                // the run cell says it, in the brightest place of the screen
+	run, _ := c.runControl(RunToggle) // cannot fail
+	if !run {                         // the run cell says it, in the brightest place of the screen
 		h.u.notice = hdNotice{}
 		return
 	}

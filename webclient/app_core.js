@@ -384,9 +384,9 @@ function applyStatus() {
   markShow(); // a marker being dragged stays where the hand is
   // The button shows the ACTION you can take: running → press to STOP, stopped →
   // press to RUN (green run / red stop). Redundant glyph + word.
-  upd($("run"), "textContent", st.running ? "Stop" : "Run");
-  $("run").classList.toggle("is-stop", !!st.running);
-  $("run").classList.toggle("is-run", !st.running);
+  upd($("run"), "textContent", runStops(st) ? "Stop" : "Run");
+  $("run").classList.toggle("is-stop", runStops(st));
+  $("run").classList.toggle("is-run", !runStops(st));
   setFromStatus($("mode"), st.norm ? 1 : 0);
   setFromStatus($("slope"), st.trig_rising ? 1 : 0);
   setFromStatus($("source"), st.trig_source || 0);

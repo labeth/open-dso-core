@@ -215,6 +215,8 @@ type Controller struct {
 	streamWaitSeq uint64
 	streamWaitAt  time.Time
 	streamStarts  int
+	streamBegins  int    // the streamGen of the start under way, 0 without one: Run/Stop stops it
+	streamHalted  int    // the streamGen Stop left when it ended a start
 	streamRefused string // RefuseStream
 
 	// UI state (ADR-TASK-WORKSPACES): written by the panel goroutine, read by

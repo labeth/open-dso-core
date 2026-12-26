@@ -398,10 +398,10 @@ func (c *Controller) snapInto(s *sv) {
 	s.saverMin, s.offMin, s.screen = c.saverMin, c.offMin, c.screenLocked(s.now)
 	s.ui = c.ui
 	s.snd, s.sndRow = c.snd.Settings(), c.snd.rowInfo()
-	stream := c.stream
+	stream, begins := c.stream, c.streamBegins != 0
 	c.mu.Unlock()
 	if stream != nil && serialProto(s.decProto) && s.decMode == decModeStream {
-		s.streamStopped = !stream.Active()
+		s.streamStopped = !stream.Active() && !begins
 		s.streamMode = stream.Snapshot().Mode
 	}
 }
