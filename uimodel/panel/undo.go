@@ -171,6 +171,12 @@ func (c *Controller) dropUndo() {
 // did, for its notice, and again how it is undone.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) undoable(key, said, again string, do func() error) error {
+	return c.undoableSaid(key, func() string { return said }, again, do)
+}
+
+// undoableSaid is undoable for an action that knows what it did once it has run.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) undoableSaid(key string, said func() string, again string, do func() error) error {
 	if c.touchLayout() { // it has Undo on the screen: the action again is the action again
 		c.dropUndo()
 		return do()
@@ -193,7 +199,7 @@ func (c *Controller) undoable(key, said, again string, do func() error) error {
 	c.mu.Lock()
 	was.look = c.skin != was.skin || c.typeface != was.typeface
 	c.undo = undoOffer{key: key, until: c.now().Add(undoFor), after: after, was: was, done: undoneText(key)}
-	c.toastLocked(said+" · "+again+" to undo", undoFor)
+	c.toastLocked(said()+" · "+again+" to undo", undoFor)
 	c.mu.Unlock()
 	return nil
 }

@@ -3,11 +3,13 @@
 package panel
 
 import (
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 )
 
 // A setting takes effect the same from every place that sets it: a key, a page,
@@ -83,4 +85,77 @@ func TestARecalledSetupEndsTheBusStream(t *testing.T) {
 			t.Fatalf("recalled again: %d starts, %d stops, active %v", n, stops, rs.Active())
 		}
 	})
+}
+
+// A setup recalled from a page or SCPI is recalled as with the scope's own keys:
+// the menu open on the scope stays, the notice offers the undo, and the key that
+// recalls the slot there undoes it.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
+func TestARecallFromOutsideIsThePanels(t *testing.T) {
+	r := newUndoRig(t, 2)
+	c := r.c
+	if err := c.saveSlot(3); err != nil {
+		t.Fatal(err)
+	}
+	r.dirty(t)
+	tapKey(c, KeyDisplay) // out of focus
+	goRow(t, c, "file.setup3")
+	before := r.state()
+	if err := c.SharedSetups().RecallSetup(3); err != nil {
+		t.Fatal(err)
+	}
+	if s := c.snap(); !s.ui.open {
+		t.Error("the menu open on the scope closed")
+	}
+	if n := c.View().Notice; !strings.Contains(n, "Setup 03 recalled") || !strings.Contains(n, "setup 03, F2 to undo") {
+		t.Errorf("notice %q", n)
+	}
+	if k := keyLabels(c)[1]; k != "Undo" {
+		t.Fatalf("F2 on the slot reads %q", k)
+	}
+	tapKey(c, KeyF2)
+	if got := r.state(); got != before {
+		t.Errorf("recall undone, but%s", diffLines(before, got))
+	}
+	if err := c.SharedSetups().RecallSetup(9); err == nil {
+		t.Error("an empty slot recalled")
+	}
+}
+
+// A recall switches off the mask test and the zone trigger, which are of the
+// picture before it, keeps the mask and the zones, and says so; a slot that is
+// empty leaves them on.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-014
+func TestARecallEndsTheMaskTestAndTheZones(t *testing.T) {
+	c, eng, _ := newC(t)
+	c.SetSetupMemory(&memSlots{saved: map[int]bool{4: true}})
+	eng.set(func(st *instrument.Stats) { st.MaskSet, st.MaskMode = true, 2 })
+	if err := c.recallSlot(5); err == nil || eng.Snapshot().MaskMode != 2 {
+		t.Fatalf("an empty slot: %v, mask mode %d", err, eng.Snapshot().MaskMode)
+	}
+	if err := c.recallSlot(4); err != nil {
+		t.Fatal(err)
+	}
+	if st := eng.Snapshot(); st.MaskMode != 0 || !st.MaskSet {
+		t.Errorf("after the recall: mask mode %d, mask kept %v", st.MaskMode, st.MaskSet)
+	}
+	if n := c.View().Notice; !strings.Contains(n, "mask test off") {
+		t.Errorf("notice %q", n)
+	}
+
+	c, m, _ := halRig(t, 2)
+	c.SetSetupMemory(&memSlots{saved: map[int]bool{4: true}})
+	_ = m.Change(func(s *instrument.State) error {
+		s.Zones, s.ZoneMode = []instrument.Zone{{}}, instrument.ZoneOff+1
+		return nil
+	})
+	if err := c.SharedSetups().RecallSetup(4); err != nil {
+		t.Fatal(err)
+	}
+	if s := m.State(); s.ZoneMode != instrument.ZoneOff || len(s.Zones) != 1 {
+		t.Errorf("after the recall: zone mode %d, %d zones", s.ZoneMode, len(s.Zones))
+	}
+	if n := c.View().Notice; !strings.Contains(n, "zone trigger off") {
+		t.Errorf("notice %q", n)
+	}
 }

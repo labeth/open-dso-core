@@ -217,18 +217,35 @@ func (s *SharedSetups) SaveSetup(n int) error {
 	return nil
 }
 
-// RecallSetup recalls slot n and lights the lamp.
-// TRLC-LINKS: REQ-DSO-136
+// RecallSetup recalls slot n for a page or SCPI, as the scope's own Recall does:
+// on the panel goroutine, after an Auto or a search under way has ended, with its
+// notice and its undo. The menus open on the scope stay.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
 func (s *SharedSetups) RecallSetup(n int) error {
-	m := s.store()
-	if m == nil {
-		return errors.New("setup memory unavailable")
+	return s.c.fromOutside(func() error { return s.c.recallSlot(n) })
+}
+
+// fromOutside runs do, an action of the panel, for a page or SCPI.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
+func (c *Controller) fromOutside(do func() error) error {
+	var err error
+	if !c.onPanel(func() {
+		if c.endWork() {
+			err = errStillBusy
+			return
+		}
+		c.mu.Lock()
+		c.apiDepth++
+		c.mu.Unlock()
+		err = do()
+		c.mu.Lock()
+		c.apiDepth--
+		c.mu.Unlock()
+		c.afterInput()
+	}) {
+		return errPanelBusy
 	}
-	if err := m.RecallSetup(n); err != nil {
-		return err
-	}
-	s.c.noteSetup(n)
-	return nil
+	return err
 }
 
 // SaveSetupFile saves a named setup (SCPI STPN) when the store keeps them.
@@ -248,7 +265,15 @@ func (s *SharedSetups) RecallSetupFile(name string) error {
 	if !ok {
 		return errors.New("named setups unavailable")
 	}
-	return f.RecallSetupFile(name)
+	return s.c.fromOutside(func() error {
+		s.c.dropUndo() // no key of the scope recalls a file, so none could undo it
+		off := s.c.recallStops()
+		if err := f.RecallSetupFile(name); err != nil {
+			return err
+		}
+		s.c.toast("Setup "+cut(name, 40)+" recalled"+off(), noticeFor)
+		return nil
+	})
 }
 
 // Slots lists the slots as the FILE rows show them.
@@ -297,13 +322,49 @@ func (c *Controller) recallSlot(n int) error {
 	if w := c.slotWorkspace(n); w >= 0 {
 		into = " into " + wsview.Names[w]
 	}
-	return c.undoable(undoRecall+strconv.Itoa(n), fmt.Sprintf("Setup %02d recalled%s", n, into), "Save/Recall, F2", func() error {
+	again := "Save/Recall, F2"
+	c.mu.Lock()
+	if c.apiDepth > 0 { // the scope's sheet may stand on another slot
+		again = fmt.Sprintf("Save/Recall, setup %02d, F2", n)
+	}
+	c.mu.Unlock()
+	said := fmt.Sprintf("Setup %02d recalled%s", n, into)
+	return c.undoableSaid(undoRecall+strconv.Itoa(n), func() string { return said }, again, func() error {
+		off := c.recallStops()
 		if err := m.RecallSetup(n); err != nil {
 			return fmt.Errorf("setup %d is empty", n)
+		}
+		if t := off(); t != "" {
+			said += t
+			c.sayWent("Recalled" + t)
 		}
 		c.noteSetup(n)
 		return nil
 	})
+}
+
+// recallStops notes the mask test and the zone trigger that run before a recall.
+// A setup does not hold them, and they are of the picture before it: the function
+// returned switches them off after it, their mask and zones kept, and says so for
+// the notice ("" for none).
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-014
+func (c *Controller) recallStops() func() string {
+	st := c.eng.Snapshot()
+	return func() string {
+		var off []string
+		if st.MaskMode != 0 {
+			c.eng.SetMaskMode(0)
+			off = append(off, "mask test")
+		}
+		if e, ok := c.eng.(interface{ SetZoneMode(int) }); ok && st.ZoneMode != instrument.ZoneOff {
+			e.SetZoneMode(instrument.ZoneOff)
+			off = append(off, "zone trigger")
+		}
+		if len(off) == 0 {
+			return ""
+		}
+		return ", " + strings.Join(off, " and ") + " off"
+	}
 }
 
 // SetHardcopy wires the PRINT key: fn saves a screenshot and returns where.

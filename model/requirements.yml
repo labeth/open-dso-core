@@ -5322,7 +5322,9 @@ requirements:
   title: Setup slots
   text: The instrument shall offer its 20 setup slots on the LCD and the web page marked empty, occupied or unknown,
     refuse to recall an empty slot, and after a recall refresh every control from the scope's status and say that
-    the slot's settings, not a waveform, were restored.
+    the slot's settings, not a waveform, were restored. A recall from the scope, a page or SCPI is one action:
+    it ends an Auto or a bus stream under way, switches the mask test and the zone trigger off with the mask and
+    the zones kept, says so, and can be undone at the scope.
   status: approved
   realizes:
   - CAP-DSO-SETTINGS
