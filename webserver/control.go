@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 
+	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/webserver/shape"
 	"github.com/labeth/open-dso-core/webserver/wire"
 )
@@ -244,7 +245,13 @@ func (s *Server) hBode(w http.ResponseWriter, _ *http.Request) {
 	for i, pt := range pts {
 		f[i], g[i], p[i] = pt.FreqHz, pt.GainDB, pt.PhaseDeg
 	}
-	WriteJSON(w, map[string]any{"ok": true, "n": len(pts), "freq": f, "gain_db": g, "phase_deg": p})
+	// the peak and the -3 dB points beside it, by the screen's rule: indices, -1
+	// for a side the sweep does not reach
+	out := map[string]any{"ok": true, "n": len(pts), "freq": f, "gain_db": g, "phase_deg": p}
+	if len(pts) > 0 {
+		out["peak"], out["low_3db"], out["high_3db"] = analysis.BodeBand(len(g), func(i int) float64 { return g[i] })
+	}
+	WriteJSON(w, out)
 }
 
 // hMaskFail serves one captured failing frame from the ring as JSON (gallery
