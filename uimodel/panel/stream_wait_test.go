@@ -369,7 +369,7 @@ func TestScrolledStreamStandsStill(t *testing.T) {
 	t.Cleanup(s.Stop)
 	c.SetDecodeStream(s)
 	c.mu.Lock()
-	c.decProto, c.decMode = framecalc.ProtoUART, decModeStream
+	c.decProto, c.decMode, c.streamTop = framecalc.ProtoUART, decModeStream, -1
 	c.mu.Unlock()
 	if err := s.Start(engine.SerialParams{Proto: engine.SerUART}, engine.StreamManual, 0, "UART"); err != nil {
 		t.Fatal(err)
