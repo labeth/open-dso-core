@@ -6,6 +6,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const src = fs.readFileSync('app_fft.js', 'utf8');
 // TRLC-LINKS: REQ-DSO-070
 const pick = (name) => { const i = src.indexOf('function ' + name + '('); assert.ok(i >= 0, name); return src.slice(i, src.indexOf('\n}\n', i) + 3); };
+// TRLC-LINKS: REQ-DSO-070
 const line = (name) => src.split('\n').find((l) => l.startsWith('function ' + name + '('));
 const N = 4096, codes = Array.from({ length: N }, (_, i) => 128 + 50 * Math.sin(i / 7));
 // TRLC-LINKS: REQ-DSO-070
