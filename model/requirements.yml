@@ -2908,7 +2908,7 @@ requirements:
   text: The instrument shall show running measurement statistics (current, mean, minimum, maximum, standard
     deviation and count) for the chosen parameters, with time and voltage cursors that Adjust moves, as in SCOPE,
     its push from one cursor to the other, a single slow detent by a thousandth of the screen and a quick turn by
-    hundredths, and shall bring every chosen parameter into a table with fewer rows by turning Adjust, while the
+    hundredths, and bring every chosen parameter into a table with fewer rows by turning Adjust, while the
     cursors are off or its push has gone on from cursor B to the readouts, with the rows shown and their count named.
   status: implemented
   realizes:
