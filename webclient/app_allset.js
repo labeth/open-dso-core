@@ -380,7 +380,7 @@ function setupsShow() {
   $("slotName").textContent = "Slot " + slotLabel(n);
   $("slotState").textContent = state === "occupied" ? "Occupied" : state === "empty" ? "Empty" : "Unknown";
   $("slotState").className = state === "occupied" ? "acc" : state === "unknown" ? "o" : "";
-  $("slotSum").textContent = state === "occupied" ? (s.summary || "a saved setup") : state === "empty" ? "—" : "not read";
+  $("slotSum").textContent = state === "occupied" ? (scopeText(s.summary) || "a saved setup") : state === "empty" ? "—" : "not read";
   const tb = st ? (st.tdiv_s || st.displayed_sdiv_s) : 0;
   $("slotNow").textContent = tb ? fmtTdiv(tb) + "/div" : "—";
   $("setSub").textContent = setups.slots ? "Device · 20 slots" : "Slots unknown";
@@ -486,7 +486,7 @@ async function setupsSave() {
   const state = slotState(n);
   if (state === "empty") { await setupOp("save", n); return; }
   setupsConfirm("save", state === "occupied"
-    ? "Replace slot " + slotLabel(n) + "? Its saved setup (" + ((setups.slots.find((x) => x.slot === n) || {}).summary || "settings") + ") is overwritten with the current settings. This cannot be undone."
+    ? "Replace slot " + slotLabel(n) + "? Its saved setup (" + (scopeText((setups.slots.find((x) => x.slot === n) || {}).summary) || "settings") + ") is overwritten with the current settings. This cannot be undone."
     : "Slot " + slotLabel(n) + "'s occupancy could not be read. Saving may overwrite a stored setup. Replace it?", "Replace " + slotLabel(n));
 }
 

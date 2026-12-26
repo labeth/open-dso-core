@@ -97,7 +97,7 @@ run(async (t) => {
   await po.click("masterBtn");
   await t.until(() => po.isVisible("p-master"), "the review again", 3000);
   await page.click("#mrStart");
-  await t.until(async () => /Master refused: No master: C1 differs between captures/.test(await po.text("masterStat")), "a refusal is said in the scope's words", 6000);
+  await t.until(async () => /Master refused: No master: CH1 differs between captures/.test(await po.text("masterStat")), "a refusal is said in the scope's words", 6000);
   t.ok(/Master refused/.test(await po.text("toast")), "…with a notice");
   await page.unrouteAll({ behavior: "ignoreErrors" });
 

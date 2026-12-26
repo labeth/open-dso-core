@@ -218,7 +218,7 @@ func (c *HALCycle) CheckDecoded(p SerialParams) error {
 	}
 	r := c.inst.State().Request()
 	if !slices.Contains(r.Channels, p.ChA) || (ClockedTwoLine(p.Proto) && !slices.Contains(r.Channels, p.ChB)) {
-		return hal.Refuse("decoded stream", fmt.Sprintf("the bus's lines are not all on (C%d, C%d)", p.ChA+1, p.ChB+1))
+		return hal.Refuse("decoded stream", fmt.Sprintf("the bus's lines are not all on (CH%d, CH%d)", p.ChA+1, p.ChB+1))
 	}
 	_, plan, err := c.streamPlanOf(r)
 	if err != nil {
@@ -474,7 +474,7 @@ func (c *HALCycle) decodedBegin(st *decodedStart) error {
 		return err
 	}
 	if !slices.Contains(r.Channels, p.ChA) || (ClockedTwoLine(p.Proto) && !slices.Contains(r.Channels, p.ChB)) {
-		return hal.Refuse("decoded stream", fmt.Sprintf("the bus's lines are not all on (C%d, C%d)", p.ChA+1, p.ChB+1))
+		return hal.Refuse("decoded stream", fmt.Sprintf("the bus's lines are not all on (CH%d, CH%d)", p.ChA+1, p.ChB+1))
 	}
 	if err := c.decodedRate(d.Name, p.Baud, plan.SampleS, feature, ClockedTwoLine(p.Proto)); err != nil {
 		return err
@@ -740,7 +740,7 @@ func (c *HALCycle) decodedRun() error {
 		return err
 	}
 	if !slices.Contains(r.Channels, s.p.ChA) {
-		return hal.Refuse("decoded stream", fmt.Sprintf("C%d went off", s.p.ChA+1))
+		return hal.Refuse("decoded stream", fmt.Sprintf("CH%d went off", s.p.ChA+1))
 	}
 	if err := c.b.Acquirer().Configure(plan); err != nil {
 		return err

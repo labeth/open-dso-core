@@ -202,7 +202,7 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 			return nil, false, errors.New("coupling must be 0 (DC), 1 (AC) or 2 (GND)")
 		}
 		if !hasCoupling(b.FrontEnd().Couplings(req.Ch), cp) {
-			return nil, false, fmt.Errorf("channel C%d has no %s coupling", req.Ch+1, couplingName(int(cp)))
+			return nil, false, fmt.Errorf("CH%d has no %s coupling", req.Ch+1, couplingName(int(cp)))
 		}
 		return float64(cp), false, edit(func(st *instrument.State) error { st.Channels[req.Ch].Coupling = cp; return nil })
 	case "bwlimit":

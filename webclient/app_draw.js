@@ -510,7 +510,7 @@ function updateRefRows() {
     if (info.textContent !== text) info.textContent = text;
     // the setup it was stored at, which AUTO in COMPARE puts the scope back on
     const su = r && r.setup;
-    const tip = su ? "Stored at " + fmtTdiv(su.tdiv_s) + "/div, trigger C" + (su.trig_src + 1) + (su.rising ? " rising" : " falling") +
+    const tip = su ? "Stored at " + fmtTdiv(su.tdiv_s) + "/div, trigger CH" + (su.trig_src + 1) + (su.rising ? " rising" : " falling") +
       " at " + Math.round(su.pos_frac * 100) + " %, " + su.vdiv.map((v, i) => chanName(i + 1) + " " + fmtVdiv(+v.toPrecision(3))).join(", ") +
       " (AUTO in COMPARE restores it)" : "";
     if (info.title !== tip) info.title = tip;

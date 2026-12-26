@@ -106,7 +106,7 @@ async function sndPost(body) {
     const r = await fetch("/api/sound", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...within(WRITE_WAIT_MS) });
     const j = await r.json();
     if (j.report) sndTakeReport(j.report);
-    if (!j.ok && j.err) toast(j.err, "warn");
+    if (!j.ok && j.err) toast(scopeText(j.err), "warn");
   } catch (e) { toast("SOUND: " + e.message, "err"); }
 }
 

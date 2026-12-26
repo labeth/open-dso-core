@@ -324,10 +324,12 @@ run(async (t) => {
       document.getElementById("srArm").onclick(); out.sr = document.getElementById("srStats").textContent;
       document.getElementById("ejArm").onclick(); out.eye = document.getElementById("ejStats").textContent;
       st.band = was;
+      out.short = [...document.querySelectorAll("option, button, [title]")].flatMap((e) => [e.title, e.children.length ? "" : e.textContent]).filter((x) => /\bC[1-4]\b/.test(x || ""));
       out.cents = document.getElementById("sndCents").textContent;
       return out;
     });
     t.ok(/faster time\/div/.test(r.sr) && r.eye === r.sr && !/band|env/.test(r.sr), "S10 ARM at a time/div without samples says so in plain words: " + r.sr + " | " + r.eye);
+    t.ok(!r.short.length, "W11i no name or title on the page says C1: " + r.short.slice(0, 5).join(" | "));
     t.ok(/ cents$/.test(r.cents), "S10 cents are written out: " + r.cents);
   });
 

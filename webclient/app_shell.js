@@ -85,7 +85,7 @@ function shellRefuse(el, why) {
   }
   kickStatus();
   const tip = $("refuseTip");
-  tip.textContent = why;
+  tip.textContent = scopeText(why);
   tip.hidden = false;
   if (el && el.getClientRects().length) {
     const r = el.getBoundingClientRect();
@@ -462,7 +462,7 @@ function shellFrameNo(s) {
 // TRLC-LINKS: REQ-DSO-304, REQ-DSO-311
 function shellWarn() {
   if (!st) return "";
-  if (st.notice) return st.notice;
+  if (st.notice) return scopeText(st.notice);
   if (st.stuck_suspect) return "Acquisition degraded · captures incomplete";
   if ((frame && frame.degraded) || st.degraded) return "Degraded capture";
   if (st.adc_fault) return st.adc_fault;

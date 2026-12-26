@@ -80,7 +80,7 @@ WS_TICKS.push((now) => { if (ws.cur === "compare" && now - cmpT > 300) { cmpT = 
 // comes with the status, so it follows each status poll.
 // TRLC-LINKS: REQ-DSO-218
 function cmpRepeat() {
-  const el = $("cmpRepeat"), t = (st && st.trig_repeat) || "";
+  const el = $("cmpRepeat"), t = scopeText(st && st.trig_repeat);
   const text = t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
   if (el.textContent !== text) el.textContent = text;
   el.classList.toggle("warn", !!(st && st.trig_repeat_warn));
@@ -236,7 +236,7 @@ async function stackMaster() {
   try {
     await fetch("/api/sheets/set", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: "cmp.master_depth", value: N }) });
     const r = await masterAct("stack");
-    if (!r.ok) { refuse(r.error || r.notice || "the scope did not start it"); return; }
+    if (!r.ok) { refuse(scopeText(r.error || r.notice || "the scope did not start it")); return; }
     const t0 = Date.now();
     let text = "stacking";
     while (text === "stacking" || text === null) {
@@ -249,7 +249,7 @@ async function stackMaster() {
     const m = /^REF A: (\d+) x C(\d)/.exec(text);
     if (!m) { // the scope stopped the stack: its notice says why
       const s = await masterStatus();
-      refuse((s && s.panel && s.panel.Notice) || "the scope stopped the stack");
+      refuse(scopeText(s && s.panel && s.panel.Notice) || "the scope stopped the stack");
       return;
     }
     const j = await (await fetch("/api/refs", within(STATUS_WAIT_MS))).json().catch(() => null);

@@ -81,7 +81,7 @@ run(async (t) => {
   await t.until(async () => JSON.stringify(await look()) === JSON.stringify(night), "…and the page is as it was", 4000);
   // COMPARE shows the scope's word on the trigger source, as the LCD's caption
   await page.evaluate(() => setWs("compare"));
-  await t.until(async () => /^Trigger source C1/.test(await po.text("cmpRepeat")), "COMPARE shows whether the trigger source repeats", 4000);
+  await t.until(async () => /^Trigger source CH1/.test(await po.text("cmpRepeat")), "COMPARE shows whether the trigger source repeats", 4000);
   // the scope's own super-res shows on the page's Super-res card and MEASURE's tab while the page's stacker
   // is idle; the rig has no frames to stack, so the status carries a stack here
   const idle = await po.text("srStats");
@@ -106,7 +106,7 @@ run(async (t) => {
   await page.route("**/api/stream/window*", (route) => route.fulfill({ json: { Header: "         t ms        hex", Lines: [LINE], Top: 3211, Total: 3212, TriggerLine: -1 } }));
   await page.waitForFunction(() => st && st.stream, null, { timeout: 4000 });
   await page.evaluate(() => setWs("bus"));
-  await t.until(async () => /^On the scope: STREAM · UART 115200 bit\/s C1 · 50174 units · 8\.78 k\/s · err 0 · lost 0$/.test(await po.text("scopeStreamHead")),
+  await t.until(async () => /^On the scope: STREAM · UART 115200 bit\/s CH1 · 50174 units · 8\.78 k\/s · err 0 · lost 0$/.test(await po.text("scopeStreamHead")),
     "BUS shows the scope's stream", 4000);
   await t.until(async () => (await po.text("scopeStreamText")).split("\n")[1] === LINE, "…and its newest transcript lines as the LCD writes them", 4000);
   t.ok((await po.text("decDetectMsg")) === "", "entering BUS did not auto-detect beside the stream: " + await po.text("decDetectMsg"));

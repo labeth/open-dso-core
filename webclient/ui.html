@@ -613,7 +613,7 @@
   <div class="pb snd-listen">
     <div class="r">
       <button type="button" id="sndListen" class="btn snd-big" aria-pressed="false" title="Play the scope's stream on this computer's sound output (a click is needed to start audio)">Listen ▶</button>
-      <span class="seg" id="sndSrc" aria-label="Listen source" data-value="c1"><button data-value="c1" class="cc1">CH1</button><button data-value="c2" class="cc2">CH2</button><button data-value="st" title="C1 left, C2 right">Stereo</button><button data-value="ab" title="The output less the gain- and delay-matched input: what the circuit adds">A−B</button></span>
+      <span class="seg" id="sndSrc" aria-label="Listen source" data-value="c1"><button data-value="c1" class="cc1">CH1</button><button data-value="c2" class="cc2">CH2</button><button data-value="st" title="CH1 left, CH2 right">Stereo</button><button data-value="ab" title="The output less the gain- and delay-matched input: what the circuit adds">A−B</button></span>
       <button type="button" id="sndMute" class="btn tog" title="Mute (the stream keeps running)">Mute</button>
       <span class="hl"><span class="lbl">Vol</span><input type="range" id="sndVol" min="0" max="1" step="0.01" value="0.7" aria-label="listen volume"></span>
     </div>
@@ -686,7 +686,7 @@
   <div class="pb">
     <div id="sndReadAdsr">
       <div class="r"><button type="button" id="sndArm" class="btn" title="The next FPGA edge of the trigger starts a capture; it ends when the sound has died away">Arm</button>
-        <select id="sndGate" aria-label="envelope trigger"><option value="-1">Signal level</option><option value="0">Gate C1</option><option value="1">Gate C2</option></select>
+        <select id="sndGate" aria-label="envelope trigger"><option value="-1">Signal level</option><option value="0">Gate CH1</option><option value="1">Gate CH2</option></select>
         <input type="number" id="sndGateV" class="w-sm" step="0.05" value="0.1" aria-label="trigger level V"><span class="hint">V</span>
         <span class="seg" id="sndEnvCV" aria-label="envelope of" data-value="0"><button data-value="0">Tone</button><button data-value="1">CV</button></span></div>
       <table class="grid snd-tab"><tbody id="sndAdsrBody"></tbody></table>

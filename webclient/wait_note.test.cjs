@@ -42,6 +42,7 @@ c.trigWaits=()=>false;
 vm.runInContext(whole('app_shell.js','acqState')+whole('app_shell.js','shellWarn'),c);
 c.st={running:true,norm:true,notice:'No new captures',capture_fault:true};c.frame={trigd:true};
 assert.equal(c.acqState().t,'No captures');
+c.scopeText=String;
 assert.equal(c.shellWarn(),'No new captures');
 c.st={running:true,notice:'The scope restarted'};
 assert.equal(c.acqState().t,'Running · triggered');

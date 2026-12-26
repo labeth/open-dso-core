@@ -19,7 +19,7 @@ func TestHardwareCounterSnapshot(t *testing.T) {
 	}
 	m.SetHardwareCounter(1, sample.Counters{FreqHz: 25000.123, Valid: true})
 	got := m.Snapshot().Counter
-	if got == nil || got.Source != 1 || !got.Valid || got.Text() != "Counter C2 25.00012 kHz" {
+	if got == nil || got.Source != 1 || !got.Valid || got.Text() != "Counter CH2 25.00012 kHz" {
 		t.Fatalf("reading: %+v", got)
 	}
 	got.FreqHz = 1
@@ -36,13 +36,13 @@ func TestHardwareCounterSnapshot(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m.SetHardwareCounter(0, sample.Counters{FreqHz: tc.hz, Valid: tc.valid})
 			r := m.Snapshot().Counter
-			if r.Valid || r.FreqHz != 0 || r.Text() != "Counter C1 --" {
+			if r.Valid || r.FreqHz != 0 || r.Text() != "Counter CH1 --" {
 				t.Fatalf("invalid reading: %+v", r)
 			}
 		})
 	}
 	m.SetHardwareCounter(0, sample.Counters{Valid: true})
-	if r := m.Snapshot().Counter; !r.Valid || r.Text() != "Counter C1 0 Hz" {
+	if r := m.Snapshot().Counter; !r.Valid || r.Text() != "Counter CH1 0 Hz" {
 		t.Fatalf("zero frequency: %+v", r)
 	}
 }

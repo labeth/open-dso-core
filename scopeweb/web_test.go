@@ -346,7 +346,7 @@ func TestSetups(t *testing.T) {
 	out := r.json(t, http.MethodGet, "/api/setup", "")
 	slots, _ := out["slots"].([]any)
 	s3, _ := slots[2].(map[string]any)
-	if s3["used"] != true || !strings.Contains(jsonNum(s3["summary"]), "C3 200 mV") {
+	if s3["used"] != true || !strings.Contains(jsonNum(s3["summary"]), "CH3 200 mV") {
 		t.Fatalf("slots: %v", out)
 	}
 	if out := r.json(t, http.MethodPost, "/api/setup", `{"op":"recall","slot":4}`); out["ok"] != false {
@@ -591,7 +591,7 @@ func TestBusTriggerAndMaskKeepTheirChannel(t *testing.T) {
 			mask := r.json(t, http.MethodPost, "/api/mask", fmt.Sprintf(`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"ch":%d}`, ch))
 			if ch >= n {
 				for what, out := range map[string]map[string]any{"bus trigger": i2c, "mask": mask} {
-					if why, _ := out["err"].(string); out["ok"] != false || !strings.Contains(why, fmt.Sprintf("C%d", ch+1)) {
+					if why, _ := out["err"].(string); out["ok"] != false || !strings.Contains(why, fmt.Sprintf("CH%d", ch+1)) {
 						t.Errorf("%d channels: a %s on C%d: %v, want a refusal", n, what, ch+1, out)
 					}
 				}

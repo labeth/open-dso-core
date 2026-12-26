@@ -126,7 +126,7 @@ func (t *Trigger) setParam(tt TrigType, id string, v ParamValue, channels int) e
 		return err
 	}
 	if d.PerChannel && (v.Ch < 0 || v.Ch >= channels) {
-		return fmt.Errorf("%s %s: no channel C%d", tt, id, v.Ch+1)
+		return fmt.Errorf("%s %s: no CH%d", tt, id, v.Ch+1)
 	}
 	if d.Kind == ParamChoice {
 		if v.Text != "" {

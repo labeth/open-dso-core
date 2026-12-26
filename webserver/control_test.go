@@ -99,8 +99,8 @@ func TestMaskUpload(t *testing.T) {
 		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"vpc":-1}`:                        "scale the mask was built at",
 		// a channel the scope lacks is refused, never tested on another
 		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"ch":1}`:  `"ok":true`,
-		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"ch":2}`:  "C1 and C2",
-		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"ch":-1}`: "C1 and C2",
+		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"ch":2}`:  "CH1 and CH2",
+		`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"ch":-1}`: "CH1 and CH2",
 	} {
 		if out := serve(t, h, http.MethodPost, "/api/mask", body).Body.String(); !strings.Contains(out, want) {
 			t.Errorf("%s: %s, want %s", body, out, want)

@@ -85,7 +85,7 @@ function touchCall(call) {
       r = await (await fetch("/api/drawers", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ reference: touch.ref }, call)) })).json();
     } catch (e) { toast("No answer from the scope: nothing is known to have changed.", "warn"); }
     if (r && !r.ok) toast(r.error, "warn");
-    else if (r && r.notice) toast(r.notice);
+    else if (r && r.notice) toast(scopeText(r.notice));
     touch.calls++;
     if (r && r.drawers) touchShow(r, call);
     kickStatus();

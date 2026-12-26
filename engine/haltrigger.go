@@ -136,11 +136,11 @@ func wordExtent(t *sample.Trace) (lo, hi uint32) {
 // TRLC-LINKS: REQ-DSO-011
 func (c *HALCycle) swing(ch int) (extent, string) {
 	if ch < 0 || ch >= len(c.ext) || !c.ext[ch].have {
-		return extent{}, fmt.Sprintf("learning the signal levels on C%d", ch+1) // a wait (Waiting)
+		return extent{}, fmt.Sprintf("learning the signal levels on CH%d", ch+1) // a wait (Waiting)
 	}
 	e := c.ext[ch]
 	if e.hi-e.lo < minSwingDivs*e.vdiv {
-		return e, fmt.Sprintf("no signal swing on C%d", ch+1)
+		return e, fmt.Sprintf("no signal swing on CH%d", ch+1)
 	}
 	return e, ""
 }

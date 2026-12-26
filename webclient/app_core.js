@@ -1156,10 +1156,10 @@ async function autoset(forWs) {
     if (!completed) { why = "the scope is still busy after " + AUTOSET_WAIT_MS / 1000 + " s"; return; }
     goHome();
     applyStatus();
-    // what the scope's AUTO did, as its notice says ("AUTO: 2 cycles, C1 500mV/div");
+    // what the scope's AUTO did, as its notice says ("AUTO: 2 cycles, CH1 500mV/div");
     // BUS says what it found itself
     const p = st.panel || {};
-    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(p.Notice);
+    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(scopeText(p.Notice));
   } catch (e) {
     completed = false;
   } finally {

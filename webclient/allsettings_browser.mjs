@@ -170,7 +170,7 @@ run(async (t) => {
     return page.evaluate(() => ({ state: document.getElementById("slotState").textContent, sum: document.getElementById("slotSum").textContent,
       save: document.getElementById("slotSave").textContent, recall: !document.getElementById("slotRecall").disabled }));
   };
-  await t.until(async () => (await slot(20)).sum === "MEASURE  20us/div  C1^ 1.37V  C1 1V C2 1V  UART",
+  await t.until(async () => (await slot(20)).sum === "MEASURE  20us/div  CH1^ 1.37V  CH1 1V CH2 1V  UART",
     "slot 20 shows the setup it holds", 3000);
   const s20 = await slot(20);
   t.ok(s20.state === "Occupied" && s20.save === "Replace" && s20.recall, "a used slot: Occupied, Replace and Recall: " + JSON.stringify(s20));
@@ -178,7 +178,7 @@ run(async (t) => {
   t.ok(empty.state === "Empty" && empty.save === "Save 03" && !empty.recall, "an empty slot: Save, no Recall: " + JSON.stringify(empty));
   await page.click("#slotSave");
   await t.until(async () => /Slot 03 now holds the current settings/.test(await po.text("toast")), "Save slot 3 stores the setup", 3000);
-  await t.until(async () => { const s3 = await slot(3); return s3.sum === "SCOPE  1ms/div  C1^ 0V  C1 1V C2 1V" && s3.recall && s3.save === "Replace"; },
+  await t.until(async () => { const s3 = await slot(3); return s3.sum === "SCOPE  1ms/div  CH1^ 0V  CH1 1V CH2 1V" && s3.recall && s3.save === "Replace"; },
     "slot 3 then shows its setup and can be recalled", 3000);
   // replacing it asks first; Cancel writes nothing (the Go wrapper checks one save)
   // TRLC-LINKS: REQ-DSO-180
