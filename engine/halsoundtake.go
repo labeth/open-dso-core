@@ -310,7 +310,7 @@ func (c *HALCycle) soundTrigStep(single bool) {
 	t.pending = false
 	from := t.trigAt - min(preN, t.trigAt)
 	b := ring.Read(from, int(t.trigAt+postN-from), nil, nil, rate) //nolint:gosec // G115: a take of a few seconds of samples
-	if len(b.Gaps) > 0 || b.First != from {
+	if k := len(b.Gaps); k > 0 && b.Gaps[k-1] > b.First || b.First != from { // a gap before the first sample breaks nothing
 		t.nextArm = next // a gap in the stretch: arm again
 		return
 	}

@@ -290,7 +290,7 @@ func (r *SoundRing) Read(from uint64, limit int, q1, q2 []uint16, rate float64) 
 		}
 	}
 	for _, g := range r.Gaps {
-		if g > from && g < end {
+		if g >= from && g < end { // one at the first sample too: a reader that keeps up opens there
 			b.Gaps = append(b.Gaps, g)
 		}
 	}
