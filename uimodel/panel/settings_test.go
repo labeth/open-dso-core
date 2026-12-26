@@ -221,12 +221,12 @@ func (i *fakeInverter) Inverted() [2]bool { return i.inv }
 func (i *fakeInverter) SetInverted(ch int, on bool) { i.inv[ch&1] = on }
 
 // The Invert row's help says what the invert does to the figures: they are of
-// the volts shown; the transferred waveform is not.
+// the volts shown, the threshold of a bus too; the transferred waveform is not.
 // TRLC-LINKS: REQ-DSO-212
 func TestInvertHelpTellsWhatFollows(t *testing.T) {
 	for _, id := range []string{"ch1.invert", "ch2.invert"} {
 		h := rowByID[id].help
-		if strings.Contains(h, "true polarity") || !strings.Contains(h, "measurements are in the inverted volts") || !strings.Contains(h, "WF?") {
+		if strings.Contains(h, "true polarity") || !strings.Contains(h, "measurements are in the inverted volts") || !strings.Contains(h, "a bus's threshold") || !strings.Contains(h, "WF?") {
 			t.Errorf("%s: %q", id, h)
 		}
 	}

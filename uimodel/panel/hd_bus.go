@@ -853,7 +853,9 @@ func busRate(r *decode.Result) float64 {
 }
 
 // hdBusLevel says at which level the bus's lines are read: the decoder finds
-// it itself in each record, and there is none to set.
+// it itself in each record, and there is none to set. It is in the volts shown, as the
+// trigger's level: of the other sign on an inverted channel, whose codes the decoder
+// reads as they are.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
 func hdBusLevel(h *hdFill, ct *touchui.Control) {
 	if !busDecoding(h.s) {

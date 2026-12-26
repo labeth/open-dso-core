@@ -628,7 +628,7 @@ func chanRows(ch int) []*row {
 	bwl := chanSwitchRow(p+"bwl", "BW limit 20M", "Bandwidth limit: smoother, less noise.",
 		func(s *sv) bool { return s.hasBWL }, "a front end with the 20 MHz limit",
 		func(s *sv) bool { return s.bwl[ch] }, func(c *Controller, on bool) error { return c.setBWL(ch, on) })
-	invert := chanSwitchRow(p+"invert", "Invert", "Display the channel upside down: the level, cursors, math and measurements are in the inverted volts. The bus decoder and SCPI WF? keep the signal's own.",
+	invert := chanSwitchRow(p+"invert", "Invert", "Display the channel upside down: the level, a bus's threshold, cursors, math and measurements are in the inverted volts, all that is shown or set. The bus reads the same bytes, and SCPI WF? sends the signal as it is.",
 		func(s *sv) bool { return s.hasInv }, "the display invert",
 		func(s *sv) bool { return s.inv[ch] }, func(c *Controller, on bool) error { return c.setInvert(ch, on) })
 	on := &row{

@@ -801,3 +801,32 @@ func TestHDBusTriggerRefused(t *testing.T) {
 		t.Errorf("said again: %q", n)
 	}
 }
+
+// The threshold found is in the volts shown, where the lines stand on the screen: of the
+// other sign on an inverted channel, whose bus reads the same bytes.
+// TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
+func TestHDThresholdIsInTheVoltsShown(t *testing.T) {
+	r := newBusHand(t)
+	found := func() (v float64) {
+		r.open(hdDrawBus, 2)
+		r.draw()
+		for i := range r.v.Drawer.Rows {
+			if l, ok := strings.CutPrefix(r.v.Drawer.Rows[i].Label, "Threshold "); ok {
+				if _, err := fmt.Sscanf(strings.ReplaceAll(l, "\u2212", "-"), "%g", &v); err != nil {
+					t.Fatalf("%q: %v", l, err)
+				}
+				return v
+			}
+		}
+		t.Fatal("no threshold")
+		return 0
+	}
+	packets, up := r.v.Bus.Total, found()
+	r.inv.on[r.c.snap().chOf(r.c.snap().decChA)] = true
+	if down := found(); up == 0 || down != -up {
+		t.Errorf("the threshold is at %g V, inverted at %g V", up, down)
+	}
+	if r.v.Bus.Total != packets {
+		t.Errorf("%d packets, inverted %d", packets, r.v.Bus.Total)
+	}
+}
