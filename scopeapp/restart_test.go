@@ -94,11 +94,11 @@ func TestAFailedBoardEndsTheScopeAndTheNextGoesOn(t *testing.T) {
 	}
 }
 
-// While captures fail the scope says so, then lets its health token grow old;
-// once they come again both are over. A stopped scope captures nothing and is
-// healthy.
-// TRLC-LINKS: REQ-DSO-294, REQ-DSO-008
-func TestFailingCapturesAreToldAndEndTheToken(t *testing.T) {
+// While captures fail the scope says so and stays healthy, for it serves; once they
+// come again the notice is over. A stopped scope captures nothing and is well.
+// Captures that fail for failMost end the scope in order.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295, REQ-DSO-008
+func TestFailingCapturesAreToldAndKeepTheToken(t *testing.T) {
 	var deaf atomic.Bool
 	b := deafBoard{tokenBoard{quietBoard{halfake.New(halfake.Config{})}, filepath.Join(t.TempDir(), "app.health")}, &deaf}
 	var mu sync.Mutex
@@ -113,12 +113,7 @@ func TestFailingCapturesAreToldAndEndTheToken(t *testing.T) {
 			stood = fmt.Sprintf(f, a...)
 		}
 	})
-	defer func() {
-		stop()
-		if err := ended(); err != nil {
-			t.Error(err)
-		}
-	}()
+	defer stop()
 	frames := func() { t.Helper(); waitFor(t, "captures", func() bool { return env.Model.Snapshot().Published > 3 }) }
 	frames()
 	deaf.Store(true)
@@ -127,12 +122,11 @@ func TestFailingCapturesAreToldAndEndTheToken(t *testing.T) {
 		return st.CaptureFault && st.Notice == noticeFailing
 	})
 	old := func() bool { _, ts := token(b.path); return time.Since(time.Unix(0, int64(ts))) > 2*time.Second }
-	for end := time.Now().Add(time.Minute); !old(); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("the scope attests its health with no captures")
+	for end := time.Now().Add(failMost * 6 / 10); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if old() {
+			t.Fatal("captures fail, and the token of a scope that serves grows old")
 		}
 	}
-	time.Sleep(stallNoted) // the dead board's log for a while
 	mu.Lock()
 	if arms > 20 {
 		t.Errorf("%d lines in the log for one dead board", arms)
@@ -147,6 +141,25 @@ func TestFailingCapturesAreToldAndEndTheToken(t *testing.T) {
 	env.Model.SetRunning(true)
 	n := env.Model.Snapshot().Published
 	waitFor(t, "captures again", func() bool { st := env.Model.Snapshot(); return st.Published > n && !st.CaptureFault })
+	deaf.Store(true)
+	end := make(chan error, 1)
+	go func() { end <- ended() }()
+	for from := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+		select {
+		case err := <-end:
+			if long := time.Since(from); !errors.Is(err, errCapturesStopped) || long < failMost*9/10 {
+				t.Errorf("no capture for %v: the scope ends with %v", long, err)
+			}
+			if run, _, _ := takeNote(b.path); run != noteRunning {
+				t.Errorf("the scope leaves the note %q", run)
+			}
+			return
+		default:
+		}
+		if time.Since(from) > time.Minute {
+			t.Fatal("captures fail for a minute and the scope goes on")
+		}
+	}
 }
 
 // A loop that stands still is not shown as live, and the log has where it

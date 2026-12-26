@@ -28,13 +28,13 @@ const (
 // noticeAfter of failures, or a stand of the loop for standsAfter; its long work
 // but a read, which beats with every piece, has worksAfter and its own
 // indicator till then. After failMost of failures, failCount or more of them, the
-// scope is not healthy: only a new process brings the board up again. fineFor is
-// how long captures must come for the restarts before to be forgotten.
+// scope ends in order, its setup saved, for only a new process brings the board up
+// again: the board did not end them itself. fineFor is how long captures must come for the restarts before to be forgotten.
 const (
 	noticeAfter = 1500 * time.Millisecond
 	standsAfter = 2 * time.Second
 	worksAfter  = 4 * time.Second
-	failMost    = 5 * time.Second
+	failMost    = 10 * time.Second
 	fineFor     = time.Minute
 
 	failCount = 3
