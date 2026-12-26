@@ -82,7 +82,6 @@ type Engine struct {
 	st     status
 	hdr    HeaderMode
 	digits int
-	pushes int
 	before func() error // BeforeSetting
 
 	cmds   []*command
@@ -226,7 +225,6 @@ func (e *Engine) lookup(header string) (*command, []int) {
 // pushError queues an error and sets the ESR bit of its class.
 // TRLC-LINKS: REQ-DSO-024
 func (e *Engine) pushError(code int, info string) {
-	e.pushes++
 	if e.st.rule == NoStatus {
 		return
 	}
@@ -346,9 +344,8 @@ func (e *Engine) execIEEE(msg []byte) []byte {
 			e: e, Header: hdr, Suffix: suf, arg: u.params, params: toks, out: &out,
 			pendingSemi: lastOut && strings.HasSuffix(hdr, "?"),
 		}
-		before := e.pushes
 		err := e.run(cmd, c)
-		pushed := e.pushes != before
+		pushed := c.failed
 		if err != nil && !pushed {
 			e.pushError(ErrExecution, "")
 			pushed = true
@@ -440,8 +437,8 @@ func (e *Engine) lineUnit(c *Call, unit string) {
 		return
 	}
 	c.Header, c.Suffix, c.arg, c.outputs = cmd.Pattern, c.sufBuf[:nsuf], arg, 0
-	before := e.pushes
-	if err := e.run(cmd, c); err != nil && e.pushes == before {
+	c.failed = false
+	if err := e.run(cmd, c); err != nil && !c.failed {
 		e.lineFail(c.out, ErrExecution)
 	}
 }

@@ -332,3 +332,18 @@ func TestTheAnswersOfOneMessageAreBounded(t *testing.T) {
 		}
 	}
 }
+
+// A command that fails while another session's error comes in still answers its own
+// error: it works without the engine's lock now and then.
+// TRLC-LINKS: REQ-DSO-024
+func TestAnErrorBesideAnotherSessionsIsTold(t *testing.T) {
+	var e *Engine
+	e = New(Dialect{Grammar: Line, Status: NoStatus, Commands: []Command{{"SLOW", func(c *Call) error {
+		c.Unlocked(func() { e.Exec([]byte("CHDR MAYBE;NOSUCH")); e.Report(errors.New("elsewhere")) })
+		return errors.New("it did not work")
+	}}}}, nil)
+	want := errorText(e.d.Errors, ErrExecution) + "\n"
+	if got := string(e.Exec([]byte("SLOW"))); got != want {
+		t.Errorf("answers %q, want %q", got, want)
+	}
+}
