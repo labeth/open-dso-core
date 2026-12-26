@@ -111,9 +111,9 @@ func TestHALRollCommitsWhileItRolls(t *testing.T) {
 	if got := st.starts.Load(); got != starts || st.stops.Load() != 0 {
 		t.Fatalf("the commit restarted the stream: %d starts, %d stops", got, st.stops.Load())
 	}
-	if inst.Acquisition() != instrument.Rolling {
-		t.Errorf("run state %v, want Rolling", inst.Acquisition())
-	}
+	// the board's blocks may state the new scale before the engine commits it, and
+	// the commit itself says Armed for a moment
+	waitUntil(t, "the run state Rolling", func() bool { return inst.Acquisition() == instrument.Rolling })
 	// a sample captured at 1 V/div reads half as many codes from the
 	// centre at 2 V/div
 	want := 128 + (float64(old)-128)/2

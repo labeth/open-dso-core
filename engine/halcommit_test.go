@@ -49,6 +49,18 @@ func (f *answeringFrontEnd) Set(ch int, c hal.Channel) (hal.Channel, error) {
 	return got, err
 }
 
+// Get is C1's V/div as last taken: the fake's own Get has it only once the plan
+// is configured.
+func (f *answeringFrontEnd) Get(ch int) hal.Channel {
+	c := f.FrontEnd.Get(ch)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ch == 0 && f.vdiv != 0 {
+		c.VoltsDiv = f.vdiv
+	}
+	return c
+}
+
 func (f *answeringFrontEnd) state() (sets int, vdiv float64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -190,13 +202,12 @@ func TestAFrontEndThatIsLostIsToldAndTheScaleIsItsOwn(t *testing.T) {
 	inst.OnRefused(func(err error) { mu.Lock(); told = append(told, err); mu.Unlock() })
 	c := startLoop(b, inst)
 	defer c.stop()
+	c.waitFor(t, 1) // the first pass may commit twice, and would undo what the hardware did itself
 	setVdiv(t, inst, 5)
 	waitUntil(t, "5 V/div on the board", func() bool { _, v := b.fe.state(); return v == 5 })
-	ch := b.commitBoard.FrontEnd().Get(0)
-	ch.VoltsDiv = 2 // the hardware's own
-	if _, err := cb.Board.FrontEnd().Set(0, ch); err != nil {
-		t.Fatal(err)
-	}
+	b.fe.mu.Lock()
+	b.fe.vdiv = 2 // the hardware's own
+	b.fe.mu.Unlock()
 	b.lost.Store(&hal.Refusal{Feature: "the front end", Reason: "it does not answer"})
 	waitUntil(t, "the hardware's V/div wanted", func() bool { return inst.State().Channels[0].VoltsDiv == 2 })
 	c.mu.Lock()
