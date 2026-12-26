@@ -1471,8 +1471,8 @@ decisions:
   - 'The core''s decoded stream over a stream of codes stays for boards without a session (the SDS800X HD).'
   - 'Folding the SDS1000CML+''s streams into the core''s decode over stream payloads is open for when a second
     scope has such a fabric.'
-  - 'Over the board alone a stream takes ARINC 429''s slicer the cycle learned as the board''s bus trigger
-    programmed it, beats the cycle''s heartbeat through its host (ADR-HAL-HEALTH-BEAT), counts its bus errors on
+  - 'Over the board alone a stream takes ARINC 429''s slicer from the decode it is started from, else the one the
+    board''s bus trigger learned, beats the cycle''s heartbeat through its host (ADR-HAL-HEALTH-BEAT), counts its bus errors on
     the board, and hands the board the record it ended on with its configuration, read at its own rate.'
 
 - id: ADR-HAL-IMAGE-CHOICE

@@ -148,6 +148,9 @@ type Result struct {
 	// DataBaud is the bit rate a CAN FD bus switches to for its data, found
 	// or given (0: no frame switched, or none checked).
 	DataBaud int
+	// ARINCCodes are ARINC 429's slicer levels in the record's codes, as the
+	// hardware receiver takes them (ARINC429Codes); 0 for the other buses.
+	ARINCCodes uint32
 }
 
 // FeatureSamples is the shortest feature a decode's bus holds, in samples: a
