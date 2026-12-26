@@ -180,7 +180,7 @@ func TestMatchEditor(t *testing.T) {
 	}
 	key := func(row, col int) { // highlight a key with Adjust and type it
 		t.Helper()
-		g := kbGrid(c.kb.set)
+		g := kbGrid(c.kb.set, c.kb.proto)
 		want := 0
 		for r := range row {
 			want += len(g[r])
@@ -239,6 +239,49 @@ func TestMatchEditor(t *testing.T) {
 	}
 	if b, p, _ := compileTokens([]string{"48", "69", "5"}); len(p) != 0 || !reflect.DeepEqual(b, []int{0x48, 0x69, 0x05}) {
 		t.Fatalf("plain hex compiled to %v %v", b, p)
+	}
+}
+
+// The match editor offers, and takes, only the tokens the receivers of the bus
+// send; the touch layout's error key and a typed match are refused in the same
+// words.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-413
+func TestMatchTokensOfTheBus(t *testing.T) {
+	c, eng, _ := newC(t)
+	for _, x := range []struct {
+		row, keys string
+		refused   []string
+	}{
+		{"UART", "?? ERR", []string{"SOF", "SOF 12", "CMD"}},
+		{"I2C", "?? SOF", []string{"ERR", "12 ERR"}},
+		{"1553", "?? ERR CMD", []string{"SOF"}},
+		{"MIDI", "?? ERR STS", []string{"SOF 90"}},
+		{"CAN", "?? ERR SOF", []string{"CMD"}},
+		{"LIN", "?? SOF", []string{"ERR", "12 SOF"}},
+	} {
+		if r := c.SheetSet("bus.protocol", nil, x.row); !r.OK {
+			t.Fatalf("%s: %+v", x.row, r)
+		}
+		c.openMatchSub()
+		if got := strings.Join(kbGrid(kbSpecial, c.kb.proto)[0], " "); got != x.keys {
+			t.Errorf("%s offers %q, want %q", x.row, got, x.keys)
+		}
+		c.matchCancel()
+		if r := c.SheetSet("bus.match", nil, "12 34"); !r.OK {
+			t.Fatalf("%s: %+v", x.row, r)
+		}
+		for _, m := range x.refused {
+			if r := c.SheetSet("bus.match", nil, m); r.OK || !strings.Contains(r.Error, strings.Fields(m)[len(strings.Fields(m))-1]) && !strings.Contains(r.Error, "SOF") {
+				t.Errorf("%s takes the match %q: %+v", x.row, m, r)
+			}
+		}
+		if p := eng.SerialConfig(); len(p.Pattern) != 0 || len(p.Bytes) == 0 {
+			t.Errorf("%s: a match refused replaced the one before it: %+v", x.row, p)
+		}
+	}
+	c.SheetSet("bus.protocol", nil, "I2C")
+	if err := c.setMatch(hdMatch{proto: c.snap().decProto, addr: -1, rw: 2, err: true}); err == nil || !strings.Contains(err.Error(), "ERR") {
+		t.Errorf("the touch layout's error key on I2C: %v", err)
 	}
 }
 

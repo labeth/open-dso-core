@@ -27,6 +27,12 @@ type SerialDecoder struct {
 	// stream decodes it in time that follows the bus's edges. Nil for the
 	// decoders that read samples.
 	Edges func(a, b *decode.EdgeLine, sampleS float64, p SerialParams) decode.Result `json:"-"`
+	// NoStart and NoError are why a match on this bus takes no start of a frame
+	// (SOF) or no error (ERR), "" when it does: the events its receivers send,
+	// the general image's and those on the samples alike. The match editors, the
+	// page and the trigger's planner all ask here (SerialRefusal).
+	NoStart string `json:"noStart,omitempty"`
+	NoError string `json:"noError,omitempty"`
 }
 
 var serialDecoders = struct {
@@ -76,6 +82,7 @@ func LookupSerialDecoder(id int) (SerialDecoder, bool) {
 func init() {
 	byteMatch := func(s []decode.Span, p SerialParams) (bool, int) { return matchBytes(s, p.Bytes) }
 	for _, d := range serialDecoderTable() {
+		d.NoStart, d.NoError = noStart(d.ID), noError(d.ID)
 		if d.Match == nil {
 			d.Match = byteMatch
 		}
@@ -90,6 +97,56 @@ func init() {
 			panic(err)
 		}
 	}
+}
+
+// noStart is SerialDecoder.NoStart of a built-in decoder.
+// TRLC-LINKS: REQ-DSO-013
+func noStart(id int) string {
+	switch id {
+	case SerUART:
+		return "a UART marks no start of a message (SOF): match its first bytes"
+	case SerMIDI:
+		return "MIDI marks no start of a message (SOF): STS matches its status byte"
+	case SerMIL1553:
+		return "a 1553 message starts with its command word: CMD matches it, not SOF"
+	}
+	return ""
+}
+
+// noError is SerialDecoder.NoError of a built-in decoder. The symbol trigger,
+// which takes every bus past the first ten but MIDI, compares bits alone.
+// TRLC-LINKS: REQ-DSO-013
+func noError(id int) string {
+	switch {
+	case id == SerI2C:
+		return "the trigger's I2C receiver reports no errors (ERR)"
+	case id >= SerLIN && id != SerMIDI:
+		return "the trigger reports no errors (ERR) of this bus"
+	}
+	return ""
+}
+
+// SerialRefusal is why no receiver can ever match p's pattern, in words: it
+// asks for something the receivers of its bus do not send. "" when they do.
+// TRLC-LINKS: REQ-DSO-013
+func SerialRefusal(p SerialParams) string {
+	d, ok := LookupSerialDecoder(p.Proto)
+	if !ok {
+		return ""
+	}
+	for i, e := range p.Pattern {
+		switch {
+		case e.Kind == PatternStart && d.NoStart != "":
+			return d.NoStart
+		case e.Kind == PatternStart && i > 0 && p.Proto >= SerLIN:
+			return "SOF, the start of a frame, stands first in a match on this bus"
+		case e.Kind == PatternError && d.NoError != "":
+			return d.NoError
+		case e.Kind == PatternData && e.Mask == MILCommand && p.Proto != SerMIL1553:
+			return "CMD is a MIL-1553 command word: this bus has none"
+		}
+	}
+	return ""
 }
 
 // SPIDataDelayNs is where the scope's hardware SPI receiver reads the data

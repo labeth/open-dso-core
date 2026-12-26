@@ -74,6 +74,37 @@ func TestMatchSequence(t *testing.T) {
 	}
 }
 
+// What each bus's receivers never send is refused in words, and nothing else:
+// the general image's UART receiver and the one on the samples report bytes and
+// errors, I2C's a START and bytes, MIL-1553's words and errors, the symbol
+// trigger a frame's start and bits.
+// TRLC-LINKS: REQ-DSO-013
+func TestSerialRefusal(t *testing.T) {
+	sof, bad, unit := PatternElem{Kind: PatternStart}, PatternElem{Kind: PatternError}, PatternElem{Kind: PatternData, Value: 1, Mask: 0xff}
+	cmd := PatternElem{Kind: PatternData, Value: MILCommand, Mask: MILCommand}
+	for _, d := range SerialDecoderList() {
+		noSOF := d.ID == SerUART || d.ID == SerMIDI || d.ID == SerMIL1553
+		noERR := d.ID == SerI2C || d.ID >= SerLIN && d.ID != SerMIDI
+		for _, c := range []struct {
+			pat     []PatternElem
+			refused bool
+		}{
+			{[]PatternElem{unit}, false},
+			{[]PatternElem{sof, unit}, noSOF},
+			{[]PatternElem{unit, sof}, noSOF || d.ID >= SerLIN},
+			{[]PatternElem{bad}, noERR},
+			{[]PatternElem{cmd}, d.ID != SerMIL1553},
+		} {
+			if why := SerialRefusal(SerialParams{Proto: d.ID, Pattern: c.pat}); (why != "") != c.refused {
+				t.Errorf("%s %+v: %q, refused must be %v", d.Name, c.pat, why, c.refused)
+			}
+		}
+	}
+	if why := SerialRefusal(SerialParams{Pattern: []PatternElem{bad}}); why != "" {
+		t.Errorf("no bus: %q", why)
+	}
+}
+
 // The frame a frame-start trigger fires in opens at its SOF, SYNC or START,
 // past its own fields; a unit with nothing marked before it opens itself.
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-223

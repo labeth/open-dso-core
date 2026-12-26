@@ -79,6 +79,29 @@ function stFound(proto) {
   return g && g.key === decKey() && g.r.proto === proto && g.r.meta || {};
 }
 
+// stProtocols is the scope's list of the buses its trigger takes, each with why
+// a match on it takes no SOF or ERR (Go SerialDecoder); null until it is read.
+let stProtocols = null;
+// stReadProtocols reads the list once.
+// TRLC-LINKS: REQ-DSO-206
+function stReadProtocols() {
+  if (stProtocols) return;
+  fetch("/api/serial/protocols", within(STATUS_WAIT_MS)).then((r) => r.json()).then((l) => { if (Array.isArray(l)) stProtocols = l; }, () => {});
+}
+
+// stRefusal is why the scope's receivers never send what the match of p asks
+// for, "" when they do (Go SerialRefusal, which answers a match sent there).
+// TRLC-LINKS: REQ-DSO-206
+function stRefusal(p) {
+  const d = (stProtocols || []).find((x) => x.id === p.proto);
+  if (!d) return "";
+  for (const u of p.pattern) {
+    if (u.kind === 1 && d.noStart) return d.noStart;
+    if (u.kind === 4 && d.noError) return d.noError;
+  }
+  return "";
+}
+
 // stMarks is the level of the marks of a bus whose decoder finds it: as the
 // scope's decoder reads it, or this page's while the scope decodes another bus;
 // the trigger's own (base) until either has read a frame.
@@ -203,6 +226,7 @@ let stScopeProto = 0;
 // TRLC-LINKS: REQ-DSO-206
 function stAdopt() {
   if (stAdopting) return Promise.resolve();
+  stReadProtocols();
   stAdopting = true;
   const gen = stSendGen;
   return fetch("/api/serial", within(STATUS_WAIT_MS)).then((r) => r.json()).then((j) => {
@@ -256,11 +280,11 @@ function stPushNow(gen) {
       if (!p) throw new Error("bad pattern");
       if (!p.proto) throw new Error("decode off"); // turned off meanwhile: nothing to send
       return fetch("/api/serial", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) })
-        .then(async r => { const j = await r.json(); if (!r.ok || !j || !j.ok) throw new Error("rejected"); return p; });
+        .then(async r => { const j = await r.json(); if (!r.ok || !j || !j.ok) throw Object.assign(new Error("rejected"), { why: j && j.err }); return p; });
     })
     .then((p) => { stScope = p; stLastSig = stMatchSig(p); if (gen === stSendGen) ++stSendGen; if (stConfigError) { stConfigError = ""; stStatus(); } })
     .catch(error => {
-      if (error.message !== "decode off") { stConfigError = "Trigger settings were not applied. Check the connection and retry."; stStatus(); }
+      if (error.message !== "decode off") { stConfigError = error.why ? "Not applied: " + error.why + "." : "Trigger settings were not applied. Check the connection and retry."; stStatus(); }
       throw error;
     });
 }

@@ -140,5 +140,17 @@ async function seconds(n) { for (let i = 0; i < n; i++) { tick(); await settle()
   }
   c.dcfg = {proto: 'uart', line: 1, inverted: true};
   assert.equal(vm.runInContext('stParams({inverted: false})', c).inverted, true, 'a UART\'s polarity is set on the page');
+  // a match asking for what the receivers never send: refused in the scope's words
+  vm.runInContext('stProtocols = [{id: 2, name: "I2C", noError: "no errors on I2C"}, {id: 1, name: "UART", noStart: "no SOF on a UART"}]', c);
+  // TRLC-LINKS: REQ-DSO-206
+  const refusal = (proto, kind) => vm.runInContext(`stRefusal({proto: ${proto}, pattern: [{kind: 2}, {kind: ${kind}}]})`, c);
+  assert.deepEqual([refusal(2, 4), refusal(2, 1), refusal(1, 1), refusal(1, 4), refusal(3, 4)], ['no errors on I2C', '', 'no SOF on a UART', '', '']);
+  c.dcfg = {proto: 'i2c', scl: 1, sda: 2};
+  // TRLC-LINKS: REQ-DSO-206
+  c.fetch = async (url, opt) => ({ok: true,
+    // TRLC-LINKS: REQ-DSO-206
+    json: async () => (opt && opt.method === 'POST' ? {ok: false, err: 'no errors on I2C'} : {ok: true, params: scope, mode: 0})});
+  await vm.runInContext('stPush()', c).catch(() => {});
+  assert.equal(vm.runInContext('stConfigError', c), 'Not applied: no errors on I2C.');
   console.log('serial follow PASS');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -178,7 +178,11 @@ func (c *Controller) setMatch(m hdMatch) error {
 	for i := range m.n {
 		p.Bytes = append(p.Bytes, int(m.bytes[i]))
 	}
-	se.SetSerialParams(c.serialBus(p))
+	p = c.serialBus(p)
+	if why := engine.SerialRefusal(p); why != "" {
+		return errors.New(why)
+	}
+	se.SetSerialParams(p)
 	return c.armSerial()
 }
 

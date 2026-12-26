@@ -212,7 +212,7 @@ func (t triggers) SerialConfig() (any, int, bool) {
 }
 
 // SetSerial installs a protocol-trigger configuration, bounded to what the
-// receivers take. Arm and disarm are separate (/api/set serialmode). The
+// receivers take, one with a token they never send refused. Arm and disarm are separate (/api/set serialmode). The
 // SPI clock rate, the data delay and the receiver stay the scope's: its
 // bus settings set them (the one path for the display, a phone and a
 // page), so a page's post never replaces them.
@@ -231,6 +231,9 @@ func (t triggers) SetSerial(decode func(v any) error) error {
 	}
 	if cur, ok := st.SerialConfig(); ok {
 		p.SPIClockHz, p.SPIDelayNs, p.Fine = cur.SPIClockHz, cur.SPIDelayNs, cur.Fine
+	}
+	if why := engine.SerialRefusal(p); why != "" {
+		return webserver.RefusedError(why)
 	}
 	st.SetSerialParams(p)
 	return nil

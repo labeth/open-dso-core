@@ -170,6 +170,8 @@ requirements:
     does not move it.
     An I2C match may open with SOF, the START of a transaction asked for; the address byte between it and the
     first data byte is not one of the match's units.
+    A match takes only the tokens the receivers of its bus send (SerialDecoder.NoStart, NoError); the editors do
+    not offer the others, and one typed, recalled or sent by a page is refused in words.
   verificationMethods:
   - inspection
   - test
@@ -3195,6 +3197,8 @@ requirements:
     again too; Run/Stop stops and restarts the stream; the Adjust push turns Adjust to scrolling the transcript;
     Zoom shows a stopped stream's list or its record's waveform. A detection or AUTO ends the stream for its sweep
     and the view streams the bus it leaves. The web page's BUS view follows the scope's view.
+    A list scrolled back to stands on its line while the transcript drops older ones, on the oldest held when
+    that line is gone, and says how many older lines are gone.
   sourceRefs:
   - CODE-RENDER-RENDERTEST-FIXTURES-GO
   - CODE-WEBCLIENT-APP-BUS-JS

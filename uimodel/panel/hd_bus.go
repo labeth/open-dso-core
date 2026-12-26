@@ -12,6 +12,7 @@ import (
 
 	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -690,6 +691,11 @@ func (h *hdFill) busArmed(ct *touchui.Control, m *hdMatch) {
 	if !s.hasSerial {
 		ct.Off = "This scope has no bus trigger"
 		return
+	}
+	if m.err {
+		if ct.Off = engine.SerialRefusal(engine.SerialParams{Proto: m.proto - 1, Pattern: []engine.PatternElem{{Kind: engine.PatternError}}}); ct.Off != "" {
+			return
+		}
 	}
 	if s.st.SerialMode != 0 && m.is(s) {
 		if ct.Off = hdSerialRefused(&s.st); ct.Off == "" {

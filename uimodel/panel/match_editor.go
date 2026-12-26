@@ -45,9 +45,10 @@ const (
 	kbKeyClear = "CLR"
 )
 
-// kbGrid is a key set's keys, row by row.
+// kbGrid is a key set's keys, row by row; the special tokens are those the
+// receivers of the engine's protocol proto send (0: every one).
 // TRLC-LINKS: REQ-DSO-013
-func kbGrid(set int) [][]string {
+func kbGrid(set, proto int) [][]string {
 	switch set {
 	case kbText:
 		var rows [][]string
@@ -63,8 +64,9 @@ func kbGrid(set int) [][]string {
 		return rows
 	case kbSpecial:
 		return [][]string{
-			{"??", "ERR", "CR", "LF"},
-			{"NUL", kbKeyLeft, kbKeyRight, kbKeyClear},
+			append([]string{"??"}, kbTokens(proto)...),
+			{"CR", "LF", "NUL"},
+			{kbKeyLeft, kbKeyRight, kbKeyClear},
 		}
 	}
 	return [][]string{
@@ -74,9 +76,27 @@ func kbGrid(set int) [][]string {
 	}
 }
 
+// kbTokens are the tokens beside a unit's value that a match on the engine's
+// protocol proto takes (0: no bus is decoded, every one).
+// TRLC-LINKS: REQ-DSO-013
+func kbTokens(proto int) []string {
+	var out []string
+	for _, t := range []string{"ERR", "SOF", "CMD", "STS"} {
+		_, pat, _ := compileTokens([]string{t})
+		if t == "STS" && proto != engine.SerMIDI && proto != 0 {
+			continue // any bus takes it, a byte of 80 and up; only MIDI has a name for it
+		}
+		if engine.SerialRefusal(engine.SerialParams{Proto: proto, Pattern: pat}) == "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // matchEditor is the editor's state (guarded by Controller.mu).
 type matchEditor struct {
 	open     bool
+	proto    int // the engine's protocol the match is for, 0 none
 	set      int
 	row, col int
 	toks     []string // pattern tokens, web syntax
@@ -212,7 +232,11 @@ func (c *Controller) setMatchTokens(toks []string) error {
 	}
 	p := se.SerialConfig()
 	p.Bytes, p.Pattern = b, pat
-	if p = c.serialBus(p); !engine.WholeUnits(p) {
+	p = c.serialBus(p)
+	if why := engine.SerialRefusal(p); why != "" && c.canArmSerial() {
+		return errors.New(why)
+	}
+	if !engine.WholeUnits(p) {
 		return errors.New("these bytes make no whole word of this bus: type every byte of it, ?? for any")
 	}
 	se.SetSerialParams(p)
@@ -228,7 +252,11 @@ func (c *Controller) openMatchSub() {
 	}
 	c.mu.Lock()
 	c.ui.edit = false
-	c.kb = matchEditor{open: true, toks: toks, cur: len(toks)}
+	proto := 0
+	if serialProto(c.decProto) {
+		proto = c.decProto - 1 // the engine's numbering is the panel's less one
+	}
+	c.kb = matchEditor{open: true, proto: proto, toks: toks, cur: len(toks)}
 	c.ui.sub = subMatch
 	c.mu.Unlock()
 }
@@ -252,7 +280,7 @@ func (c *Controller) MatchEditor() MatchEditorView {
 		}
 	}
 	return MatchEditorView{
-		Open: true, Set: kbSetNames[k.set], Keys: kbGrid(k.set), Row: k.row, Col: k.col,
+		Open: true, Set: kbSetNames[k.set], Keys: kbGrid(k.set, k.proto), Row: k.row, Col: k.col,
 		Toks: k.toks, Cur: k.cur, Typing: k.typing, Proto: proto, Msg: k.msg,
 	}
 }
@@ -265,7 +293,7 @@ func (c *Controller) matchKeys() []fkey {
 	k := c.kb
 	c.mu.Unlock()
 	key := "-"
-	if g := kbGrid(k.set); k.row < len(g) && k.col < len(g[k.row]) {
+	if g := kbGrid(k.set, k.proto); k.row < len(g) && k.col < len(g[k.row]) {
 		key = g[k.row][k.col]
 	}
 	if key == " " {
@@ -298,7 +326,7 @@ func (c *Controller) matchMoveKey(n int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	k := &c.kb
-	g := kbGrid(k.set)
+	g := kbGrid(k.set, k.proto)
 	total, idx := 0, 0
 	for r, row := range g {
 		if r == k.row {
@@ -340,7 +368,7 @@ func (c *Controller) matchTypeKey() {
 	c.mu.Lock()
 	k := &c.kb
 	k.msg = ""
-	if g := kbGrid(k.set); k.row < len(g) && k.col < len(g[k.row]) {
+	if g := kbGrid(k.set, k.proto); k.row < len(g) && k.col < len(g[k.row]) {
 		k.press(g[k.row][k.col])
 	}
 	c.mu.Unlock()
@@ -433,7 +461,7 @@ func (k *matchEditor) press(key string) {
 			insert("0A")
 		case "NUL":
 			insert("00")
-		default: // ?? and ERR are tokens as they are
+		default: // ??, ERR, SOF, CMD and STS are tokens as they are
 			insert(key)
 		}
 		k.typing = false
