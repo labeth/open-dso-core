@@ -158,7 +158,7 @@ func (c *HALCycle) rollStep(ctx context.Context) bool {
 		c.sayRoll(plan.Instead)
 	}
 	if !r.running { //nolint:nestif // one start, with what its failure leads to
-		if time.Now().Before(r.retryAt) {
+		if c.sessionStarting() || time.Now().Before(r.retryAt) {
 			c.idle(ctx)
 			return true
 		}

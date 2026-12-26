@@ -213,7 +213,7 @@ func (c *HALCycle) soundStep(ctx context.Context) bool {
 		s.set(func(in *SoundInfo) { in.Mode = "live" })
 	}
 	if !s.running {
-		if time.Now().Before(s.retryAt) {
+		if c.sessionStarting() || time.Now().Before(s.retryAt) {
 			c.idle(ctx)
 			return true
 		}
