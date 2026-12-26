@@ -165,3 +165,16 @@ func TestAProgramIsSyncedInPlace(t *testing.T) {
 		t.Errorf("synced %q, want %q", synced, want)
 	}
 }
+
+// A pointer that is not what was written, although no write failed, is an
+// error.
+// TRLC-LINKS: REQ-DSO-087
+func TestAPointerIsReadBack(t *testing.T) {
+	s := New(t.TempDir())
+	old := syncFile
+	defer func() { syncFile = old }()
+	syncFile = func(f *os.File) error { return os.Truncate(f.Name(), 0) }
+	if err := s.SetConfirmed(SlotB); err == nil {
+		t.Errorf("an empty pointer was taken for written; it reads %q", s.Confirmed())
+	}
+}

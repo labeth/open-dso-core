@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -191,6 +192,61 @@ func TestWithNothingConfirmedAFailingAppGivesWay(t *testing.T) {
 	a.rollbackIfNeeded(slots.SlotB)
 	if got, conf := a.store.Active(), a.store.Confirmed(); got != slots.SlotA || conf != "" {
 		t.Errorf("active %s, confirmed %q", got, conf)
+	}
+}
+
+// A rollback whose pointer did not reach the stick is not reported as done,
+// and is tried again after the next failure.
+// TRLC-LINKS: REQ-DSO-028
+func TestARollbackThatWasNotStoredIsTriedAgain(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes through a read-only directory")
+	}
+	a := testAgent(t)
+	_ = a.store.Init()
+	writeSlotBinary(t, a, slots.SlotA, "exit 0")
+	writeSlotBinary(t, a, slots.SlotB, "exit 1")
+	_ = a.store.SetActive(slots.SlotB)
+	_ = a.store.SetConfirmed(slots.SlotA)
+	var events []string
+	a.setEventFn(func(kind string, _ map[string]any) { events = append(events, kind) })
+	for range a.cfg.MaxFails {
+		a.bumpFail("crash")
+	}
+	if err := os.Chmod(a.store.Root(), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(a.store.Root(), 0o755) }()
+	a.rollbackIfNeeded(slots.SlotB)
+	if slices.Contains(events, "app.rollback") || appOf(a).Fails != a.cfg.MaxFails {
+		t.Errorf("events %v, %d failures", events, appOf(a).Fails)
+	}
+	if err := os.Chmod(a.store.Root(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.bumpFail("crash")
+	a.rollbackIfNeeded(slots.SlotB)
+	if got := a.store.Active(); got != slots.SlotA || !slices.Contains(events, "app.rollback") {
+		t.Errorf("active %s once the stick is writable, events %v", got, events)
+	}
+}
+
+// An app that does not even start (a damaged file) gives way like one that
+// crashes.
+// TRLC-LINKS: REQ-DSO-028
+func TestAnAppThatDoesNotStartIsRolledBack(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	a.cfg.MaxFails = 1
+	writeSlotBinary(t, a, slots.SlotA, "exit 0")
+	if err := os.WriteFile(a.store.BinPath(slots.SlotB), []byte("\x7fELF damaged"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.store.SetActive(slots.SlotB)
+	_ = a.store.SetConfirmed(slots.SlotA)
+	a.runAppOnce(slots.SlotB)
+	if got := a.store.Active(); got != slots.SlotA {
+		t.Errorf("active %s, want A", got)
 	}
 }
 

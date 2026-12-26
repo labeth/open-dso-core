@@ -108,8 +108,9 @@ func writePointer(path, v string) error { return WriteText(path, v+"\n") }
 var syncFile = (*os.File).Sync
 
 // WriteText replaces the small file at path with text and has it on the
-// stick when it returns: a temporary file, synced, then Replace. A pointer renamed without the sync is an empty file after
-// a power cut soon after, and an empty pointer reads as slot A.
+// stick when it returns: a temporary file, synced, then Replace, and read back
+// in its place. A pointer renamed without the sync is an empty file after a
+// power cut soon after, and an empty pointer reads as slot A.
 // TRLC-LINKS: REQ-DSO-087, REQ-DSO-119
 func WriteText(path, text string) error {
 	tmp := path + TmpSuffix
@@ -129,8 +130,16 @@ func WriteText(path, text string) error {
 	}
 	if err != nil {
 		_ = os.Remove(tmp) // the write already failed; that error is the one reported
+		return err
 	}
-	return err
+	got, err := os.ReadFile(path) //nolint:gosec // the file just written
+	if err != nil {
+		return err
+	}
+	if string(got) != text {
+		return fmt.Errorf("slots: %s holds %q after it was written", path, got)
+	}
+	return nil
 }
 
 // Replace renames tmp, written and synced, over path and has the new entry on

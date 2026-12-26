@@ -241,6 +241,7 @@ func (a *Agent) runAppOnce(slot string) {
 	if err := cmd.Start(); err != nil {
 		a.log.Printf("app start %s: %v", bin, err)
 		a.bumpFail("start: " + err.Error())
+		a.rollbackIfNeeded(slot)
 		a.idleWait(2 * time.Second)
 		return
 	}
@@ -425,7 +426,12 @@ func (a *Agent) rollbackIfNeeded(slot string) {
 	to := a.goodSlot(slot)
 	if slot != to && a.store.HasBinary(to) {
 		a.log.Printf("rollback: %s failed %d times -> reverting to %s", slot, fails, to)
-		_ = a.store.SetActive(to)
+		if err := a.store.SetActive(to); err != nil {
+			// The count stands: tried again after the next failure.
+			a.log.Printf("rollback: %v", err)
+			a.event("app.rollback_failed", map[string]any{"from": slot, "to": to, "error": err.Error()})
+			return
+		}
 		a.event("app.rollback", map[string]any{"from": slot, "to": to, "fails": fails})
 		a.appMu.Lock()
 		a.app.Fails = 0
