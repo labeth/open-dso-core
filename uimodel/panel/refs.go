@@ -125,6 +125,9 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 	if win <= 0 || win > valid {
 		win = valid
 	}
+	if f.Snapshot.TdivS > 0 { // the screen of the record's own time/div, whatever is set since
+		r.tdiv = f.Snapshot.TdivS
+	}
 	xc := f.TriggerAt
 	if xc < 0 {
 		xc = float64(valid) / 2

@@ -298,6 +298,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	}
 	if g := a.g.valid; g > 0 { // the cursors' zoomed screen: its pan is a fraction of the record
 		c.curRecords.Store(math.Float64bits(float64(g) / float64(max(min(f.WinPoints, g), 1))))
+		c.curTdiv.Store(math.Float64bits(f.Snapshot.TdivS))
 	}
 	if s.ui.ws != wsview.Bus && a.rawKey+a.rawFull+a.rawNo != "" { // BUS left: opened again, its live view is tried first
 		a.rawKey, a.rawFull, a.rawNo = "", "", ""
@@ -377,28 +378,34 @@ func decodeParamsOf(s *sv) framecalc.DecodeParams {
 }
 
 // window is the sample span the screen shows: [left, left+win) of the frame
-// (the zoom window when zoomed), as the LCD's trace mapping.
+// (the zoom window when zoomed), as the LCD's trace mapping: at the time/div of
+// now, so a stopped record's reaches past its ends at a slower one.
 // TRLC-LINKS: REQ-DSO-214
 func windowOf(g geom, s *sv) (left float64, win int) {
-	valid := g.valid
-	win = g.winCols
-	if win <= 0 || win > valid {
-		win = valid
+	x := g.screen(s)
+	at, span, pos := x.Window()
+	win = int(math.Round(span))
+	if x.Stretch() < 1 {
+		win = max(win, 8) // as the trace is drawn (render)
 	}
-	xc := g.edgeX
-	if xc < 0 {
-		xc = float64(valid) / 2
+	return at - float64(win)*pos, win
+}
+
+// screen is the Y-T screen of now on a record that lies as g says. The touch
+// layout has a record's time zero, without a trigger, at its middle.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-404
+func (g *geom) screen(s *sv) framecalc.Screen {
+	x := framecalc.Screen{
+		Valid: g.valid, Cols: g.winCols, Edge: g.edgeX, Pos: s.st.TrigPosFrac, Tdiv: g.tdivS, Now: s.st.TdivS,
+		Zoom: s.zoom, Off: s.zoomOff,
 	}
-	pos := s.st.TrigPosFrac
-	if !(pos >= 0 && pos <= 1) {
-		pos = 0.5
+	if !(x.Pos >= 0 && x.Pos <= 1) {
+		x.Pos = .5
 	}
-	if s.zoom > 1 {
-		win = max(win/s.zoom, 8)
-		xc += s.zoomOff * float64(valid)
-		pos = 0.5
+	if s.ui.touch {
+		x.Edge, x.Now = g.edge(), s.st.TdivSet()
 	}
-	return xc - float64(win)*pos, win
+	return x
 }
 
 // voltsPerCode is a channel's volts per display code at the probe tip.

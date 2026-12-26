@@ -668,7 +668,7 @@ func (c *Controller) busZoom() {
 	dur := float64(max(p.I1-p.I0, 1))
 	z := 1
 	for _, zz := range zoomFactors[1:] {
-		if dur <= 0.8*float64(win)/float64(zz) {
+		if dur <= 0.8*float64(win)*g.screen(s).Stretch()/float64(zz) {
 			z = zz
 		}
 	}

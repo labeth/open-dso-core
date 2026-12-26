@@ -81,7 +81,6 @@ func drawFineTraceID(sf Canvas, p plotArea, id traceID, q []uint16, held []bool,
 	if len(held) != n {
 		held = nil
 	}
-	win = min(win, n)
 	if !(posFrac >= 0 && posFrac <= 1) {
 		posFrac = 0.5
 	}

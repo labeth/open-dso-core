@@ -67,7 +67,7 @@ func screenExtremes(f *sample.Frame, s *sv, ch int, lows, highs []float64) bool 
 	}
 	cols := len(lows)
 	highs = highs[:cols]
-	g := geom{valid: valid, winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS}
+	g := geom{valid: valid, winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS}
 	left, win := windowOf(g, s)
 	sig := framecalc.Channel(f, ch, valid)
 	// The display coupling moves every sample alike, clamped to the codes'
@@ -132,7 +132,7 @@ func screenPoints(f *sample.Frame, s *sv, ch int) []float64 {
 	if len(f.Codes8(ch)) < valid {
 		return nil
 	}
-	g := geom{valid: valid, winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS}
+	g := geom{valid: valid, winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS}
 	left, win := windowOf(g, s)
 	sig := framecalc.Channel(f, ch, valid)
 	if s.cpl[ch] != dsp.CoupleDC {

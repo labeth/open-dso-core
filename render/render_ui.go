@@ -220,6 +220,10 @@ func miniScopeChan(sf Canvas, f *sample.Frame, hud HUD, ch, x0, w int, yOf func(
 	left := xc - float64(win)*posFrac
 	prev := -1
 	for x := range w {
+		if columnHeld(nil, valid, left, win, w, x) {
+			prev = -1 // off the record
+			continue
+		}
 		lo := clampI(int(left+float64(x)*float64(win)/float64(w)), 0, valid-1)
 		hi := clampI(int(left+float64(x+1)*float64(win)/float64(w))-1, lo, valid-1)
 		mn, mx := dsp.MinMax8(sig[lo : hi+1])

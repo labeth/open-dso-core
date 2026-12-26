@@ -647,22 +647,22 @@ func drawAxisNumbers(sf Canvas, p plotArea, hud HUD, g shellGeo, ch int, zero [M
 	}
 }
 
-// shownSpan is the time the Y-T plot shows across its divs divisions. Zoomed,
+// shownSpan is the time the Y-T plot shows across its divs divisions. Magnified,
 // it is whole samples of f, 8 at least, so not always the zoom's exact share.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-310, REQ-DSO-331
 func shownSpan(f *sample.Frame, hud HUD, divs int) float64 {
 	span := hud.TdivS * float64(divs)
-	if hud.Zoom <= 1 {
-		return span
-	}
 	if f == nil || f.Codes8Len() == 0 {
-		return span / float64(hud.Zoom)
+		return span / float64(max(hud.Zoom, 1))
+	}
+	if hud.Zoom <= 1 && !stretched(f, hud) {
+		return span
 	}
 	all := hud
 	all.Zoom = 1
 	win, _, _ := traceWindow(f, hud, frameValid(f))
-	full, _, _ := traceWindow(f, all, frameValid(f))
-	return span * float64(win) / float64(max(full, 1))
+	_, full, _ := screenOf(f, all, frameValid(f)).Window()
+	return span * float64(win) / max(full, 1e-9)
 }
 
 // shownTdiv is the time a division of the picture is: of the Y-T plot what is
@@ -671,10 +671,10 @@ func shownSpan(f *sample.Frame, hud HUD, divs int) float64 {
 // share.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-310, REQ-DSO-331
 func shownTdiv(f *sample.Frame, hud HUD, m *Metrics) float64 {
-	if hud.Zoom <= 1 || !shellTight(hud) {
+	if !shellTight(hud) {
 		return hud.TdivS
 	}
-	share := hud.TdivS / float64(hud.Zoom)
+	share := hud.TdivS / float64(max(hud.Zoom, 1))
 	if drawn := shownSpan(f, hud, m.DivsH) / float64(m.DivsH); math.Abs(drawn-share) > share/50 {
 		return drawn
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/prototrig"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -358,7 +359,8 @@ func (c *Controller) snapInto(s *sv) {
 	s.decMode, s.decTrig, s.decValue, s.streamList = c.decMode, c.decTrig, c.decValue, c.streamList
 	s.hasStream = c.stream != nil
 	_, s.hasSound = c.eng.(soundEngine)
-	s.records = math.Float64frombits(c.curRecords.Load())
+	s.records = math.Float64frombits(c.curRecords.Load()) /
+		framecalc.Screen{Tdiv: math.Float64frombits(c.curTdiv.Load()), Now: s.st.TdivSet()}.Stretch()
 	if c.curPend != nil { // anchor fractions to the signal on the scales now
 		for k := range 2 {
 			c.curT[k], c.curV[k] = cursorTimeAt(s, c.curPend[0][k]), s.shown(c.curVCh, cursorVoltAt(s, c.curPend[1][k], c.curVCh))

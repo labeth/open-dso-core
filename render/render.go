@@ -5,10 +5,12 @@ package render
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 
 	"github.com/labeth/open-dso-core/dsp"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamwire"
@@ -489,9 +491,6 @@ func drawTraceXform(sf Canvas, p plotArea, id traceID, raw, dcSrc []uint8, held 
 	if n == 0 {
 		return
 	}
-	if win > n {
-		win = n
-	}
 	if !(posFrac >= 0 && posFrac <= 1) {
 		posFrac = 0.5
 	}
@@ -914,6 +913,32 @@ func columnHeld(held []bool, n int, left float64, win, w, x int) bool {
 	return true
 }
 
+// drawEnvelopeAt is drawEnvelope at another time/div than the envelope's own,
+// whose columns are its screen s: each plot column has the extremes of those it
+// covers, one beyond them nothing.
+// TRLC-LINKS: REQ-DSO-021
+func drawEnvelopeAt(sf Canvas, p plotArea, mn, mx []uint8, s framecalc.Screen, col Color, z lens) {
+	n, w := min(s.Valid, len(mn), len(mx)), min(p.w, MaxW)
+	if n <= 0 || w <= 0 {
+		return
+	}
+	sc := getSpanScratch()
+	defer spanScratchPool.Put(sc)
+	rows := p.codeRows(z)
+	per := float64(s.Valid) * s.Stretch() / float64(p.w)
+	left := s.Pos * (float64(s.Valid) - per*float64(p.w))
+	for x := range w {
+		sc.top[x], sc.bot[x] = 1, 0 // nothing drawn
+		a := floorInt(left + float64(x)*per)
+		b := max(floorInt(left+float64(x+1)*per), a+1)
+		if a, b = max(a, 0), min(b, n); a < b {
+			y0, y1 := rows[slices.Max(mx[a:b])], rows[slices.Min(mn[a:b])]
+			sc.top[x], sc.bot[x] = min(y0, y1), max(y0, y1)
+		}
+	}
+	fillSpans(sf, sc.top[:w], sc.bot[:w], col)
+}
+
 // drawEnvelope fills each column min→max (spec 07 §6.3): every pixel lies
 // between a real captured min and max, magnified about mid-scale by the
 // channel's display zoom like drawTrace.
@@ -1124,7 +1149,7 @@ func drawYT(sf, traceTarget Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	view, vwin, vxc, zoomed := zoomView(f, hud, valid)
 	for ch := hud.numChans() - 1; ch >= 0; ch-- {
 		if hud.shown(ch) && len(f.Codes8(ch)) >= valid {
-			drawChan(traceTarget, p, f, hud, ch, valid, ytWindow{win, xc, posFrac}, ytWindow{vwin, vxc, 0.5}, view, zoomed)
+			drawChan(traceTarget, p, f, hud, ch, valid, ytWindow{win, xc, posFrac}, ytWindow{vwin, vxc, posFrac}, view, zoomed)
 		}
 	}
 	if hud.MathMode != 0 {
@@ -1148,6 +1173,10 @@ func drawEnvelopes(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		}
 		if hud.Ch[ch].Inv { // INVS mirrors the band: min'=inv(max), max'=inv(min)
 			mn, mx = invertCodes(mx), invertCodes(mn)
+		}
+		if stretched(f, hud) {
+			drawEnvelopeAt(sf, p, mn, mx, screenOf(f, hud, f.Min8Len()), p.chanCol(ch), hud.Ch[ch].lens(p.cpd))
+			continue
 		}
 		drawEnvelope(sf, p, mn, mx, f.Min8Len(), p.chanCol(ch), hud.Ch[ch].lens(p.cpd))
 	}
@@ -1187,35 +1216,58 @@ type ytWindow struct {
 
 // traceWindow is the sample window the Y-T plot shows: win samples with the
 // trigger crossing xc at posFrac of the screen; zoomed, win/zoom samples
-// centred on the panned crossing.
+// centred on the panned crossing; of a record of another time/div those the
+// screen lasts now (framecalc.Screen). An uncentred frame (TriggerAt -1: flat, or
+// forced in AUTO) has its middle in the middle of its own screen, never an edge
+// made up from noise, which would jitter a flat line.
 // TRLC-LINKS: REQ-DSO-021
 func traceWindow(f *sample.Frame, hud HUD, valid int) (win int, xc, posFrac float64) {
-	win = f.WinPoints
-	if win <= 0 || win > valid {
-		win = valid
-	}
-	xc = f.TriggerAt
-	if xc < 0 {
-		// Match web window(): an uncentred frame (EdgeX=-1: flat, or forced
-		// in AUTO) centres the screen on the record, the trigger point at its
-		// position (at 10 % the record's middle as the trigger left the
-		// screen's last 40 % past the record of a sampled 10ms/div frame).
-		// NEVER fabricate an edge from a marginal/noise crossing (that would
-		// jitter a flat line and diverge from web).
-		xc = float64(valid)/2 + (hud.TrigPosFrac-0.5)*float64(win)
-	}
-	// Horizontal ZOOM: show win/zoom samples magnified across the screen,
-	// panned by ZoomOff across the record (centred, so posFrac=0.5).
-	posFrac = hud.TrigPosFrac
-	if hud.Zoom > 1 {
-		win /= hud.Zoom
-		if win < 8 {
-			win = 8
-		}
-		xc += hud.ZoomOff * float64(valid)
-		posFrac = 0.5
+	s := screenOf(f, hud, valid)
+	xc, span, posFrac := s.Window()
+	win = int(math.Round(span))
+	if s.Stretch() < 1 {
+		win = max(win, 8) // as a zoom's; the axis tells the samples drawn (shownSpan)
 	}
 	return win, xc, posFrac
+}
+
+// screenOf is the screen the Y-T plot is of frame f's valid samples.
+// TRLC-LINKS: REQ-DSO-021
+func screenOf(f *sample.Frame, hud HUD, valid int) framecalc.Screen {
+	return framecalc.Screen{
+		Valid: valid, Cols: f.WinPoints, Edge: f.TriggerAt, Pos: hud.TrigPosFrac, Tdiv: f.Snapshot.TdivS, Now: hud.TdivS,
+		Zoom: hud.Zoom, Off: hud.ZoomOff,
+	}
+}
+
+// stretched reports a record drawn at another time/div than its own.
+// TRLC-LINKS: REQ-DSO-021
+func stretched(f *sample.Frame, hud HUD) bool { return screenOf(f, hud, 0).Stretch() != 1 }
+
+// ViewWindow is the stretch of envelope frame f that the plot shows magnified,
+// zoomed or stopped and turned to a faster time/div, in the frame's own screen
+// widths from its trigger, or from its middle without one: what the engine
+// reads again at full detail. ok is false when the plot shows the envelope as
+// it is.
+// TRLC-LINKS: REQ-DSO-021
+func ViewWindow(f *sample.Frame, hud HUD) (a, b float64, ok bool) {
+	if f == nil || f.WinPoints <= 0 || f.Len() <= 0 {
+		return 0, 0, false
+	}
+	s := screenOf(f, hud, f.Len())
+	if hud.Zoom <= 1 && (hud.Running || s.Stretch() >= 1) {
+		return 0, 0, false
+	}
+	at, span, pos := s.Window()
+	if s.Zoom > 1 { // not the whole samples a zoom is drawn in
+		span = float64(f.WinPoints) / float64(s.Zoom) * s.Stretch()
+	}
+	from := f.TriggerAt
+	if from < 0 {
+		from = float64(f.Len()) / 2
+	}
+	own := float64(min(f.WinPoints, f.Len()))
+	return (at - span*pos - from) / own, (at + span*(1-pos) - from) / own, true
 }
 
 // TRLC-LINKS: REQ-DSO-021
@@ -1261,19 +1313,19 @@ func heldOf(f *sample.Frame, valid int) []bool {
 
 // zoomView is the frame's view window when it covers the zoomed part of a live
 // envelope frame, and where it lies: vwin of its values span the plot, the
-// zoom's centre at vxc.
+// place xc is at at vxc.
 // TRLC-LINKS: REQ-DSO-021
 func zoomView(f *sample.Frame, hud HUD, valid int) (view *sample.Frame, vwin int, vxc float64, ok bool) {
 	v := f.Detail(sample.RoleView(0))
-	if hud.Zoom <= 1 || v == nil || f.Content != sample.PeakPairs || v.Frame.Len() < 2 || !(v.To > v.From) {
+	if hud.Zoom <= 1 && !stretched(f, hud) || v == nil || f.Content != sample.PeakPairs || v.Frame.Len() < 2 || !(v.To > v.From) {
 		return nil, 0, 0, false
 	}
-	win, xc, _ := traceWindow(f, hud, valid)
-	za, zb := xc-float64(win)/2, xc+float64(win)/2
+	win, xc, pos := traceWindow(f, hud, valid)
+	za, zb := xc-float64(win)*pos, xc+float64(win)*(1-pos)
 	if tol := float64(win) / 100; v.From > za+tol || v.To < zb-tol {
 		return nil, 0, 0, false // a view of another stretch (the zoom just moved)
 	}
 	per := float64(v.Frame.Len()) / (v.To - v.From) // its values per frame value
 	vwin = int(math.Round(float64(win) * per))
-	return v.Frame, max(vwin, 2), (xc - v.From) * per, true
+	return v.Frame, min(max(vwin, 2), v.Frame.Len()), (xc - v.From) * per, true
 }

@@ -720,7 +720,7 @@ func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxCh
 	if f == nil || f.Flags.Has(sample.Envelope) || f.Codes8Len() == 0 {
 		return v, ok
 	}
-	g := geom{valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS}
+	g := geom{valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS}
 	left, win := windowOf(g, s)
 	for ch := range s.nch {
 		if len(f.Codes8(ch)) < g.valid {

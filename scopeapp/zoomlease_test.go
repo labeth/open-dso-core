@@ -82,3 +82,27 @@ func TestHALScopeEngineLeasesViews(t *testing.T) {
 		t.Fatal("the HAL scope's engine leases no view window")
 	}
 }
+
+// A stopped envelope turned to a faster time/div leases the stretch then on the
+// screen, for its detail; running, the next frame has it, and a slower one
+// needs none.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-008
+func TestAStoppedEnvelopeMagnifiedByTheTimeDivIsRead(t *testing.T) {
+	f := &sample.Frame{
+		WinPoints: 1024, TriggerAt: 2048, Content: sample.PeakPairs, Snapshot: sample.Settings{TdivS: 1e-3},
+		Traces: []sample.Trace{{Valid: 4096}, {Ch: 1, Valid: 4096}},
+	}
+	hud := render.HUD{TdivS: 100e-6, TrigPosFrac: 0.2}
+	a, b, ok := zoomViewWindow(hud, f)
+	if !ok || math.Abs(a+0.02) > 1e-9 || math.Abs(b-0.08) > 1e-9 {
+		t.Errorf("1 ms/div shown at 100 us/div, trigger at 20 %%: lease %v %g..%g, want -0.02..0.08 screen widths", ok, a, b)
+	}
+	hud.Running = true
+	if _, _, ok := zoomViewWindow(hud, f); ok {
+		t.Error("leased while it runs")
+	}
+	hud.Running, hud.TdivS = false, 5e-3
+	if _, _, ok := zoomViewWindow(hud, f); ok {
+		t.Error("leased for a smaller picture")
+	}
+}

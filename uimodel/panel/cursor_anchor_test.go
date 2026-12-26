@@ -274,3 +274,58 @@ func TestMeasureCursorsOnTheDrawnTrace(t *testing.T) {
 		}
 	}
 }
+
+// The time cursors read a stopped record's trace where they stand on it at any
+// time/div set since, zoomed too, and nothing beside the record.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-008
+func TestTimeCursorsOnAStoppedRecordAtAnotherTimeDiv(t *testing.T) {
+	c, eng, _ := newC(t)
+	eng.set(func(st *instrument.Stats) { st.Running, st.TdivS, st.TrigPosFrac = false, 200e-6, 0.3 })
+	const n, cols = 24000, 20000 // 2.4 ms, a level each 100 us
+	codes := make([]uint8, n)
+	for i := range codes {
+		codes[i] = uint8(40 + 6*(i/1000))
+	}
+	f := &sample.Frame{
+		Seq: 1, WinPoints: cols, TriggerAt: 8000, SampleS: 2e-3 / cols, Snapshot: sample.Settings{TdivS: 200e-6},
+		Traces: []sample.Trace{{Codes8: codes, Valid: n}, {Ch: 1, Codes8: codes, Valid: n}},
+	}
+	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+	c.OnFrame(f)
+	if res := c.SheetSet("curs.mode", nil, "Time"); !res.OK {
+		t.Fatalf("cursors on: %+v", res)
+	}
+	for row, at := range map[string]string{"curs.a": "-250us", "curs.b": "350us"} {
+		if res := c.SheetSet(row, nil, at); !res.OK {
+			t.Fatalf("%s %s: %+v", row, at, res)
+		}
+	}
+	var want [2]float64
+	for _, x := range []struct {
+		tdiv float64
+		zoom int
+	}{{200e-6, 1}, {500e-6, 1}, {100e-6, 1}, {50e-6, 1}, {500e-6, 2}} {
+		eng.set(func(st *instrument.Stats) { st.TdivS = x.tdiv })
+		c.mu.Lock()
+		c.zoom, c.zoomOff = x.zoom, .02
+		c.mu.Unlock()
+		v, _ := cursorTraceVolts(f, c.snap())
+		if want == ([2]float64{}) {
+			if want = v[0]; want[0] == want[1] || math.IsNaN(want[0]+want[1]) {
+				t.Fatalf("the cursors read %v", want)
+			}
+		}
+		if v[0] != want {
+			t.Errorf("at %g us/div, zoom %d, the cursors read %v V, at the record's own %v", x.tdiv*1e6, x.zoom, v[0], want)
+		}
+	}
+	c.mu.Lock()
+	c.zoom, c.zoomOff = 1, 0
+	c.mu.Unlock()
+	if res := c.SheetSet("curs.b", nil, "2ms"); !res.OK {
+		t.Fatalf("%+v", res)
+	}
+	if v, _ := cursorTraceVolts(f, c.snap()); !math.IsNaN(v[0][1]) {
+		t.Errorf("2 ms after the trigger, past the record's end, reads %g V", v[0][1])
+	}
+}

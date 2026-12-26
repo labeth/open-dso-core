@@ -205,7 +205,6 @@ func drawMath(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, posF
 // TRLC-LINKS: REQ-DSO-021
 func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, c1, c2 []uint8, win int, xc, posFrac float64) {
 	n := len(c1)
-	win = min(win, n)
 	if !(posFrac >= 0 && posFrac <= 1) {
 		posFrac = 0.5
 	}
@@ -657,7 +656,7 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 		sf.SetPixel(x, rows[hud.MaskHi[j]], colMask)
 	}
 	switch {
-	case mw == win && hud.MaskShift == 0:
+	case mw == win && hud.MaskShift == 0 && !stretched(f, hud):
 		at := steps(win, p.w)
 		for x := range p.w {
 			mark(x, at.v)

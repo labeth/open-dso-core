@@ -33,22 +33,27 @@ func TestAChannelNotInTheRecordReadsNothing(t *testing.T) {
 	}
 }
 
-// A stored reference tells the display the time/div and the trigger's place it
-// was stored at.
+// A stored reference tells the display the time/div its record was taken at,
+// which a stopped record keeps whatever is set, and the trigger's place it was
+// stored at.
 // TRLC-LINKS: REQ-DSO-138
 func TestTheReferenceCarriesItsTimebase(t *testing.T) {
 	r := newHDHand(t)
-	r.show(toneFrame(""))
+	f := toneFrame("")
+	r.show(f)
 	if !r.c.SheetAction("cmp.store_a", "store").OK {
 		t.Fatal("not stored")
 	}
 	st := r.c.eng.Snapshot()
+	if st.TdivS == f.Snapshot.TdivS {
+		t.Fatal("the scope is set as the record was taken")
+	}
 	_ = r.c.setTdivIdx(1)
 	if now := r.c.eng.Snapshot().TdivS; now == st.TdivS {
 		t.Fatal("the time/div did not change")
 	}
-	if hud := r.c.HUD(4); hud.RefTdivS[0] != st.TdivS || hud.RefPosFrac[0] != st.TrigPosFrac {
-		t.Errorf("reference A of %g s/div, trigger at %g; stored at %g, %g", hud.RefTdivS[0], hud.RefPosFrac[0], st.TdivS, st.TrigPosFrac)
+	if hud := r.c.HUD(4); hud.RefTdivS[0] != f.Snapshot.TdivS || hud.RefPosFrac[0] != st.TrigPosFrac {
+		t.Errorf("reference A of %g s/div, trigger at %g; stored at %g, %g", hud.RefTdivS[0], hud.RefPosFrac[0], f.Snapshot.TdivS, st.TrigPosFrac)
 	}
 }
 
