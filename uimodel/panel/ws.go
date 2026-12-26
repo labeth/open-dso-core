@@ -118,6 +118,9 @@ type uiState struct {
 	// eye's sample point, a stream's transcript, the fine marker; the view
 	// list's F5 BUS's next match); else its first.
 	adj2 bool
+	// measTop is the first of the readouts MEASURE's statistics show, as far as
+	// Adjust turned it (measFirst).
+	measTop int
 	// vlist: the view list is open (F2 or F3 again), until vlistUnt
 	vlist    bool
 	vlistUnt time.Time

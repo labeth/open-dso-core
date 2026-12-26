@@ -86,6 +86,9 @@ func screenStates() []walkState {
 			if i > 0 {
 				continue
 			}
+			if ws == wsview.Measure {
+				out = append(out, walkState{name + ", eight readouts", func(t *testing.T, r *viewRig) { t.Helper(); at(t, r); r.chooseEight() }})
+			}
 			out = append(out, walkState{name + ", focus", func(t *testing.T, r *viewRig) { t.Helper(); at(t, r); tapKey(r.c, KeyDisplay) }},
 				walkState{name + ", stopped", func(t *testing.T, r *viewRig) { t.Helper(); at(t, r); tapKey(r.c, KeyRunStop) }},
 				walkState{name + ", Single armed", func(t *testing.T, r *viewRig) { t.Helper(); at(t, r); tapKey(r.c, KeySingle) }})

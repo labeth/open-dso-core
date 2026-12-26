@@ -2734,7 +2734,7 @@ requirements:
 - id: REQ-DSO-213
   title: Workspace knob tools
   text: The instrument shall give Adjust and its push jobs named on a tool line in each workspace, where a view
-    tunes two things (cursor A and B in SCOPE and MEASURE, the peaks and a fine marker, the eye's threshold and
+    tunes two things (cursor A and B in SCOPE and MEASURE, there the readouts too while they are more than its rows, the peaks and a fine marker, the eye's threshold and
     sample point, what stops a stream and its transcript) switch Adjust between them with its push, change nothing
     with Adjust in SCOPE while the cursors are off until its push takes the number set in a sheet or used in the
     last minute, which a second push or 10 s without use releases, move the trigger position with Horizontal Position in every workspace
@@ -2908,7 +2908,8 @@ requirements:
   text: The instrument shall show running measurement statistics (current, mean, minimum, maximum, standard
     deviation and count) for the chosen parameters, with time and voltage cursors that Adjust moves, as in SCOPE,
     its push from one cursor to the other, a single slow detent by a thousandth of the screen and a quick turn by
-    hundredths.
+    hundredths, and shall bring every chosen parameter into a table with fewer rows by turning Adjust, while the
+    cursors are off or its push has gone on from cursor B to the readouts, with the rows shown and their count named.
   status: implemented
   realizes:
   - CAP-DSO-MEASUREMENT

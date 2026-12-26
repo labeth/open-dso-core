@@ -123,11 +123,76 @@ func (c *Controller) cursorTurn(dir, n int) {
 	c.moveCursor(k, step*float64(dir*max(n, 1)))
 }
 
+// measListLong reports that MEASURE's statistics have more readouts than
+// rows: Adjust brings the others.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-213
+func measListLong(s *sv) bool {
+	return s.ui.ws == wsview.Measure && !s.ui.measAll && !s.ui.touch && len(s.meas) > wsview.MeasRows
+}
+
+// measListJob reports that Adjust scrolls MEASURE's readouts: with the cursors
+// off, and with them on as its third job.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-213
+func measListJob(s *sv) bool { return measListLong(s) && (!s.curOn || s.ui.adj2) }
+
+// measFirst is the first of n readouts the statistics show.
+// TRLC-LINKS: REQ-DSO-217
+func measFirst(s *sv, n int) int { return clampInt(s.ui.measTop, 0, max(n-wsview.MeasRows, 0)) }
+
+// measListTurn scrolls MEASURE's readouts n rows on.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-213
+func (c *Controller) measListTurn(n int) {
+	s := c.snap()
+	top := clampInt(measFirst(s, len(s.meas))+n, 0, max(len(s.meas)-wsview.MeasRows, 0))
+	c.mu.Lock()
+	c.ui.measTop = top
+	c.mu.Unlock()
+}
+
+// measJobs are Adjust's three jobs in MEASURE with the cursors on and more
+// readouts than rows, in its push's order.
+var measJobs = [3]string{"cursor A", "cursor B", "readouts"}
+
+// measJobAt is the one of measJobs that Adjust has now.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-213
+func measJobAt(s *sv) int {
+	if s.ui.adj2 {
+		return 2
+	}
+	return s.curSel & 1
+}
+
+// measSegs are the tool line's Adjust and push entries in MEASURE.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-213
+func measSegs(s *sv) []wsview.Seg {
+	long := measListLong(s)
+	switch {
+	case s.curOn && long:
+		k := measJobAt(s)
+		return []wsview.Seg{{Key: ctlAdjust, Job: measJobs[k]}, {Key: ctlPush, Job: measJobs[(k+1)%3]}}
+	case s.curOn:
+		return adjustSegs(s)
+	}
+	return []wsview.Seg{{Key: ctlAdjust, Job: choose(long, measJobs[2], jobNone)}, {Key: ctlPush, Job: "time cursors"}}
+}
+
 // cursorPush is the Adjust push where Adjust moves cursors: the other
-// cursor; with the cursors off (MEASURE) it turns the time cursors on.
+// cursor, or MEASURE's readouts while they are more than its rows; with the
+// cursors off (MEASURE) it turns the time cursors on.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-213
 func (c *Controller) cursorPush() {
-	if s := c.snap(); s.curOn {
+	s := c.snap()
+	switch {
+	case s.curOn && measListLong(s):
+		k := (measJobAt(s) + 1) % 3
+		c.mu.Lock()
+		if c.ui.adj2 = k == 2; k < 2 {
+			c.curSel = k
+		}
+		c.mu.Unlock()
+		c.toast("Adjust: "+measJobs[k]+"  (push: "+measJobs[(k+1)%3]+")", 1400*time.Millisecond)
+		return
+	case s.curOn:
 		c.adjustJobToggle()
 		return
 	}

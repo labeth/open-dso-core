@@ -518,7 +518,11 @@ func drawShellMeas(sf Canvas, m *wsview.MeasPane, g shellGeo) {
 			cols[i] = tableCol{nameW + w*i/5, true}
 		}
 		cols[6] = tableCol{xr - 4, true}
-		head := [7]string{"Source", "Now", "Mean", "Min", "Max", "σ", "N"}
+		first := "Source"
+		if m.More != "" { // which of the readouts chosen these are
+			first = fitText(shText(m.More), nameW-12, fSans)
+		}
+		head := [7]string{first, "Now", "Mean", "Min", "Max", "σ", "N"}
 		y := paneTable(sf, g, cols[:], head[:], xr)
 		for i := range m.Stats {
 			st := &m.Stats[i]

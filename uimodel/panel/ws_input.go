@@ -275,6 +275,8 @@ func (c *Controller) adjustTurn(dir, steps int) {
 		c.specFine(dir, steps)
 	case ws == wsview.Spectrum:
 		c.specAdjust(dir, steps)
+	case ws == wsview.Measure && measListJob(c.snap()):
+		c.measListTurn(dir * steps)
 	case ws == wsview.Measure, ws == wsview.Scope && cursors:
 		c.cursorTurn(dir, steps)
 	case ws == wsview.Compare:

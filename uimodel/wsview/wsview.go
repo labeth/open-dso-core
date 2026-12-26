@@ -382,13 +382,16 @@ type StatRow struct {
 	Now, Mean, Min, Max, Sdev, N string
 }
 
+// MeasRows is how many rows of its statistics MEASURE shows at a time.
+const MeasRows = 5
+
 // MeasPane is MEASURE's statistics (or all values) and the cursor block.
 type MeasPane struct {
 	Pane
 	All      bool
 	Empty    bool
 	Stats    []StatRow
-	More     string
+	More     string        // which of the readouts chosen Stats are, "1–5 of 8"; "" for all of them
 	AllRows  [18][5]string // param, C1..C4
 	AllChans int           // the channel columns (0: two)
 	AllN     int

@@ -14,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/render/rendertest"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // chosenMost is as many readouts as the panel lets be chosen, of both channels.
@@ -147,4 +148,42 @@ func TestTheChosenReadoutsLeaveNoGarbage(t *testing.T) {
 	if off, on := allocs(false), allocs(true); on > off {
 		t.Errorf("%v allocations a picture with the readouts, %v without", on, off)
 	}
+}
+
+// MEASURE's table draws every row the panel gives it, and says which of the
+// readouts chosen they are.
+// TRLC-LINKS: REQ-DSO-217
+func TestMeasureSaysWhichReadoutsItShows(t *testing.T) {
+	for _, s := range rendertest.ShellScenes() {
+		if s.Name != "shell_ws_measure" {
+			continue
+		}
+		m := *s.HUD.UI.Meas
+		m.Stats, m.More = nil, "4–8 of 8"
+		for i := range wsview.MeasRows {
+			m.Stats = append(m.Stats, wsview.StatRow{Name: fmt.Sprintf("CH1 row%d", i), Now: "1.00 V"})
+		}
+		s.HUD.UI.Meas = &m
+		render.ResetShellHold()
+		sf := render.NewImage565(&render.Metrics800x480)
+		runs := render.RecordTexts(sf, func() { render.Render(sf, s.Frame, s.HUD) })
+		if dir := os.Getenv("CHOSEN_SHOTS"); dir != "" {
+			if err := os.WriteFile(filepath.Join(dir, "measure.png"), render.EncodePNG(sf), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		has := func(text string) bool {
+			return slices.ContainsFunc(runs, func(r render.TextRun) bool { return r.S == text })
+		}
+		if !has("4–8 of 8") {
+			t.Error("the table does not say which readouts it shows")
+		}
+		for _, q := range m.Stats {
+			if !has(q.Name) {
+				t.Errorf("%s is not drawn", q.Name)
+			}
+		}
+		return
+	}
+	t.Fatal("no MEASURE scene")
 }

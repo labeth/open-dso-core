@@ -66,7 +66,7 @@ func guideJobs(ws wsview.WS) []viewJob {
 	case wsview.Spectrum:
 		return []viewJob{spec(specViews[0]), spec(specViews[1]), {viewName(specViews[2]), "point", "delta"}, {viewName(specViews[3]), "page", ""}}
 	case wsview.Measure:
-		return []viewJob{{"Statistics", jobNone, "time cursors"}, {"All values", "", ""}, cursors("Either")}
+		return []viewJob{{"Statistics", jobNone, "time cursors"}, {"All values", "", ""}, {"Over " + itoa(wsview.MeasRows) + " readouts", measJobs[2], "time cursors"}, cursors("Either")}
 	}
 	return []viewJob{{"Compare", "choose a row", "run its action"}}
 }
