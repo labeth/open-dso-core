@@ -247,5 +247,15 @@ run(async (t) => {
     t.ok(await page.getAttribute("#decWatchMatch", "aria-invalid") === "false" && !(await tip()), "W11e and a good one is taken");
   });
 
+  await walk("W11f", async () => {
+    const r = await page.evaluate(() => {
+      const e = document.getElementById("spgFloor"), other = [...e.options].find((o) => +o.value !== -60).value, held = !spg.sg;
+      e.value = other; e.dispatchEvent(new Event("change", { bubbles: true }));
+      setWs("spectrum"); setWsView("SPG");
+      return { held, other: +other, floor: spgEnsure().floorDb };
+    });
+    t.ok(r.held && r.floor === r.other, "W11f a waterfall floor chosen before the waterfall was shown is its floor: " + JSON.stringify(r));
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
