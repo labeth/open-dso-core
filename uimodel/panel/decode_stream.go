@@ -274,11 +274,25 @@ func (c *Controller) endWait(s Stream) {
 }
 
 // checkWaiting starts a stream that waits (streamwire.View.Waits) once what it
-// waits for is there, looking every streamWaitEvery.
+// waits for is there, looking every streamWaitEvery. One that was refused after it
+// had begun waits from here on: its begin and its end stopped the captures, which
+// is no stop by hand.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) checkWaiting(s Stream) {
 	c.mu.Lock()
-	seq, due := c.streamWaitSeq, c.streamStarts == 0 && time.Since(c.streamWaitAt) >= streamWaitEvery
+	starts := c.streamStarts > 0
+	c.mu.Unlock()
+	if starts {
+		return // it says itself how it went
+	}
+	if v := s.Snapshot(); !v.Waits || !strings.HasSuffix(v.Err, streamWaits) {
+		if v.Waits {
+			c.awaitStream(s, v.Err, false)
+		}
+		return
+	}
+	c.mu.Lock()
+	seq, due := c.streamWaitSeq, time.Since(c.streamWaitAt) >= streamWaitEvery
 	if due {
 		c.streamWaitAt = time.Now()
 	}

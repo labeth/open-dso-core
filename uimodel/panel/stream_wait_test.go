@@ -20,8 +20,9 @@ import (
 )
 
 // shortSource is a scope's decoded stream that is refused while the scope is
-// short of memory.
+// short of memory. As on the scope, its begin and its end stop the captures.
 type shortSource struct {
+	eng    Engine
 	short  atomic.Bool
 	begun  atomic.Int64
 	killed atomic.Pointer[error] // ends a stream that runs
@@ -40,6 +41,7 @@ func (s *shortSource) BeginDecodedStream(context.Context, engine.SerialParams, e
 	if err := s.StreamRoom(); err != nil {
 		return streamview.ID{}, err
 	}
+	s.eng.SetRunning(false)
 	s.begun.Add(1)
 	return streamview.ID{Epoch: 1, Record: 1}, nil
 }
@@ -60,7 +62,10 @@ func (s *shortSource) FreezeDecodedStream(context.Context, streamview.ID) (strea
 }
 
 // TRLC-LINKS: REQ-DSO-018
-func (s *shortSource) EndDecodedCapture(context.Context, streamview.ID) error { return nil }
+func (s *shortSource) EndDecodedCapture(context.Context, streamview.ID) error {
+	s.eng.SetRunning(false)
+	return nil
+}
 
 // TRLC-LINKS: REQ-DSO-018
 func (s *shortSource) ReadDecodedLines(context.Context, streamview.ID, int, bool) (decodedlines.Batch, bool, error) {
@@ -109,7 +114,7 @@ func TestAStreamShortOfMemoryWaitsForIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c, _, _ := settleRig(t, 0)
 			settledCodes(t, c)
-			src := &shortSource{}
+			src := &shortSource{eng: c.eng}
 			src.short.Store(true)
 			s := streamview.New(src, t.Logf)
 			t.Cleanup(s.Stop)
@@ -142,8 +147,12 @@ func TestAStreamShortOfMemoryWaitsForIt(t *testing.T) {
 			src.short.Store(true)
 			err := src.StreamRoom()
 			src.killed.Store(&err)
-			if !waitFor(10*time.Second, state(streamwire.Failed)) {
-				t.Fatal("the stream did not end")
+			if !waitFor(10*time.Second, func() bool { c.checkStream(); return strings.HasSuffix(s.Snapshot().Err, streamWaits) }) {
+				t.Fatalf("the stream that ran short does not wait: %+v, captures %v", s.Snapshot(), c.eng.Snapshot().Running)
+			}
+			waits(t, c, why)
+			if !c.eng.Snapshot().Running {
+				t.Error("the scope shows no captures while the stream that ran short waits")
 			}
 			src.killed.Store(nil)
 			src.short.Store(false)
@@ -155,7 +164,7 @@ func TestAStreamShortOfMemoryWaitsForIt(t *testing.T) {
 	t.Run("a bus found", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			r := newViewRig(t)
-			c, src := r.c, &shortSource{}
+			c, src := r.c, &shortSource{eng: r.c.eng}
 			src.short.Store(true)
 			s := streamview.New(src, t.Logf)
 			c.SetDecodeStream(s)
@@ -186,7 +195,7 @@ func TestAStopEndsTheWait(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c, _, _ := settleRig(t, 0)
 			settledCodes(t, c)
-			src := &shortSource{}
+			src := &shortSource{eng: c.eng}
 			src.short.Store(true)
 			s := streamview.New(src, t.Logf)
 			t.Cleanup(s.Stop)
@@ -217,7 +226,7 @@ func TestAStopEndsTheWait(t *testing.T) {
 func TestAStreamRefusedAtTheStart(t *testing.T) {
 	c, _, _ := settleRig(t, 0)
 	settledCodes(t, c)
-	src := &shortSource{}
+	src := &shortSource{eng: c.eng}
 	s := streamview.New(src, t.Logf)
 	t.Cleanup(s.Stop)
 	c.SetDecodeStream(s)
@@ -252,7 +261,7 @@ func TestARestoredStreamWaitsForCaptures(t *testing.T) {
 		}
 		fn(nil)
 	})
-	src := &shortSource{}
+	src := &shortSource{eng: c.eng}
 	s := streamview.New(src, t.Logf)
 	t.Cleanup(s.Stop)
 	c.SetDecodeStream(s)
