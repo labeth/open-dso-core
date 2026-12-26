@@ -105,6 +105,7 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 			return
 		}
 	}
+	defer c.autoSuspend(entry)()
 	c.autoClearMatch(entry)
 	c.autoShow(&entry)
 	res, ok := c.autosetSweep(stop, g)
@@ -127,6 +128,58 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 	c.toast(autoNotice(g, res, c.vdivAt), autoNoticeFor)
 }
 
+// autoSuspend switches off what of e keeps captures from AUTO's sweep: the zone
+// trigger, a mask test that stops at a fail, and a holdoff longer than the sweep
+// waits for a capture. The function returned puts them back, however AUTO ended,
+// and says so.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-014
+func (c *Controller) autoSuspend(e autoEntry) func() {
+	var names []string
+	var back []func()
+	off := func(name string, end, again func()) {
+		end()
+		names, back = append(names, name), append(back, again)
+	}
+	if z, ok := c.eng.(interface{ SetZoneMode(int) }); ok && e.zone != instrument.ZoneOff {
+		off("zone trigger", func() { z.SetZoneMode(instrument.ZoneOff) }, func() { z.SetZoneMode(e.zone) })
+	}
+	if e.mask == maskStops {
+		off("mask test", func() { c.eng.SetMaskMode(0) }, func() { c.eng.SetMaskMode(e.mask) })
+	}
+	if e.holdoff >= sweepGap.Seconds() {
+		off("holdoff", func() { c.eng.SetHoldoff(0) }, func() { c.eng.SetHoldoff(e.holdoff) })
+	}
+	return func() {
+		if len(names) == 0 {
+			return
+		}
+		for _, f := range back {
+			f()
+		}
+		last := len(names) - 1
+		said := names[last]
+		if last > 0 {
+			said = strings.Join(names[:last], ", ") + " and " + said
+		}
+		c.addToNotice(said+" on again", "AUTO: ")
+	}
+}
+
+// maskStops is the mask test that stops the scope at a fail.
+const maskStops = 2
+
+// addToNotice adds t to the notice that is up, or puts it up after head.
+// TRLC-LINKS: REQ-DSO-211
+func (c *Controller) addToNotice(t, head string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if now := c.now(); c.ui.notice != "" && now.Before(c.ui.noticeUnt) {
+		c.toastLocked(c.ui.notice+" · "+t, max(c.ui.noticeUnt.Sub(now), noticeFor))
+		return
+	}
+	c.toastLocked(head+t, noticeFor)
+}
+
 // autoEntry is what AUTO changes, as it stood when AUTO was pressed: an AUTO
 // that ends without a signal, a bus or its time puts it back. A cancelled sweep left the scope at its 2 V/div and
 // 1us/div, the user's setup gone, and said nothing (in BUS the decoder off
@@ -144,7 +197,9 @@ type autoEntry struct {
 	single        bool      // a single shot was armed
 	replaced      hal.Sweep // the trigger mode a single shot, armed or taken, replaced
 	shot          bool      // there was one
-	acq           int       // the acquisition mode chosen
+	zone, mask    int       // the zone trigger and the mask test
+	holdoff       float64
+	acq           int // the acquisition mode chosen
 	proto, mode   int
 	auto          autoWatch
 	match         []string // the serial trigger's match: AUTO starts without it
@@ -180,6 +235,7 @@ func (c *Controller) autoEntryNow() autoEntry {
 	e := autoEntry{
 		tdiv: st.TdivSet(), trig: st.TrigType, src: st.TrigSource, rising: st.TrigRising, level: c.lv.SaveTrigLevelIn(st),
 		norm: st.Norm, running: st.Running, single: st.Running && st.Single, acq: st.AcqMode,
+		zone: st.ZoneMode, mask: st.MaskMode, holdoff: st.HoldoffS,
 	}
 	if x, ok := c.eng.(interface{ SingleReplaced() (hal.Sweep, bool) }); ok {
 		e.replaced, e.shot = x.SingleReplaced()

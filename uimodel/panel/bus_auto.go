@@ -108,6 +108,7 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 		return
 	}
 	entry := c.autoEntryNow()
+	defer c.autoSuspend(entry)()
 	c.autoClearMatch(entry)
 	c.forgetBus()
 	// A bus is read from its own captures: an average of captures that do

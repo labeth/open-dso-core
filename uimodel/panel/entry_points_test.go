@@ -324,3 +324,58 @@ func TestAutoInCompareKeepsTheMatch(t *testing.T) {
 		}
 	})
 }
+
+// zoneBench is an engine with a zone trigger that notes how the captures of AUTO
+// find the zones, the mask test and the holdoff.
+type zoneBench struct {
+	*fakeEng
+	zone int
+}
+
+// TRLC-LINKS: REQ-DSO-014
+func (e *zoneBench) SetZoneMode(m int) {
+	e.zone = m
+	e.set(func(st *instrument.Stats) { st.ZoneMode = m })
+}
+
+// AUTO switches off what keeps captures from it - the zone trigger, a mask test
+// that stops at a fail, a holdoff longer than it waits - and puts it back, saying
+// so; nothing else of the kind is touched.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-014
+func TestAutoSuspendsWhatKeepsCapturesAway(t *testing.T) {
+	c, eng, _ := newC(t)
+	withClock(c)
+	e := &zoneBench{fakeEng: eng}
+	c.eng = e
+	state := func() [3]float64 {
+		st := e.Snapshot()
+		return [3]float64{float64(st.ZoneMode), float64(st.MaskMode), st.HoldoffS}
+	}
+	for _, x := range []struct {
+		zone, mask int
+		hold       float64
+		during     [3]float64
+		says       string
+	}{
+		{1, 2, 10, [3]float64{}, "zone trigger, mask test and holdoff on again"},
+		{0, 0, 5, [3]float64{}, "holdoff on again"},
+		{0, 1, 1, [3]float64{0, 1, 1}, ""},
+	} {
+		c.eng.SetMaskMode(x.mask)
+		e.SetZoneMode(x.zone)
+		c.eng.SetHoldoff(x.hold)
+		was := state()
+		c.toast("AUTO: 2 cycles", time.Second)
+		back := c.autoSuspend(c.autoEntryNow())
+		if got := state(); got != x.during {
+			t.Errorf("%+v: during AUTO %v", x, got)
+		}
+		back()
+		if got := state(); got != was {
+			t.Errorf("%+v: after AUTO %v, was %v", x, got, was)
+		}
+		if n := c.View().Notice; n != strings.TrimSuffix("AUTO: 2 cycles · "+x.says, " · ") {
+			t.Errorf("%+v: notice %q", x, n)
+		}
+	}
+}
