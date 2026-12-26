@@ -297,7 +297,7 @@ func (c *Controller) measFrame(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	if s.curOn && s.curType == 0 {
-		a.curV, a.curOK = cursorTraceVolts(f, s)
+		a.curV, a.curOK, a.curBand = cursorTraceVolts(f, s)
 	}
 	if statKey(s) == a.statKey && c.hd.Load() != nil && !slices.Equal(a.statMeas, s.meas) { // another row: the others go on
 		for it := range a.stats {
@@ -632,9 +632,13 @@ var (
 	cursorsOffFacts = []wsview.Fact{{Name: "Cursors", Value: "Off"}, {Name: "Push Adjust", Value: "Time cursors"}}
 )
 
+// bandWhy is why there are no volts at a time cursor: the live picture is a band
+// there.
+const bandWhy = "too fast"
+
 // cursorLines is the MEASURE pane's cursor block.
 // TRLC-LINKS: REQ-DSO-217
-func cursorLines(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsview.Span {
+func cursorLines(s *sv, liveV [maxChans][2]float64, liveOK, band [maxChans]bool) []wsview.Span {
 	switch {
 	case !s.curOn:
 		return cursorsOffLines
@@ -651,12 +655,14 @@ func cursorLines(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 		}
 		out = append(out, wsview.Span{Text: join("dt ", si(dt, "s"), "  1/dt ", inv), Col: wsview.Amber})
 		for ch := range s.nch {
-			if s.chDisp[ch] && liveOK[ch] {
-				out = append(out, wsview.Span{
-					Text: join("C", itoa(ch+1), " A ", si(liveV[ch][0], "V"), "  B ", si(liveV[ch][1], "V")),
-					Col:  wsview.ChanCol(ch),
-				})
+			if !s.chDisp[ch] || !liveOK[ch] {
+				continue
 			}
+			text := join("C", itoa(ch+1), " A ", si(liveV[ch][0], "V"), "  B ", si(liveV[ch][1], "V"))
+			if band[ch] && math.IsNaN(liveV[ch][0]) && math.IsNaN(liveV[ch][1]) {
+				text = join("C", itoa(ch+1), " A B --- ", bandWhy)
+			}
+			out = append(out, wsview.Span{Text: text, Col: wsview.ChanCol(ch)})
 		}
 		return out
 	}
@@ -676,12 +682,12 @@ func cursorLines(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 // places, how far apart they are (a dash for the reciprocal of nothing) and
 // each shown channel's volts between them.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-319, REQ-DSO-311
-func cursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsview.Fact {
+func cursorFacts(s *sv, liveV [maxChans][2]float64, liveOK, band [maxChans]bool) []wsview.Fact {
 	if !s.curOn {
 		return cursorsOffFacts
 	}
 	if s.curType == 0 {
-		return timeCursorFacts(s, liveV, liveOK)
+		return timeCursorFacts(s, liveV, liveOK, band)
 	}
 	var out []wsview.Fact
 	for ch := range s.nch {
@@ -698,7 +704,7 @@ func cursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsv
 
 // timeCursorFacts are cursorFacts of the time cursors.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-319, REQ-DSO-311
-func timeCursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) []wsview.Fact {
+func timeCursorFacts(s *sv, liveV [maxChans][2]float64, liveOK, band [maxChans]bool) []wsview.Fact {
 	ta, tb := cursorTimes(s)
 	dt := math.Abs(tb - ta)
 	inv := math.NaN()
@@ -724,6 +730,9 @@ func timeCursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) [
 			dv = join(dv, "  ")
 		}
 		dv = join(dv, "CH", itoa(ch+1), " ", qty(v, "V", 3))
+		if band[ch] && math.IsNaN(v) {
+			dv = join(dv, " ", bandWhy)
+		}
 	}
 	if dv != "" {
 		out = append(out, wsview.Fact{Name: "ΔV", Value: dv})
@@ -736,9 +745,9 @@ func timeCursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) [
 // where there is no value: past the record, or band: on a live picture's bucket
 // that holds a swing (measure.CodeAt).
 // TRLC-LINKS: REQ-DSO-217
-func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxChans]bool) {
+func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok, band [maxChans]bool) {
 	if f == nil || f.Flags.Has(sample.Envelope) || f.Codes8Len() == 0 {
-		return v, ok
+		return v, ok, band
 	}
 	g := geom{valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS}
 	left, win := windowOf(g, s)
@@ -749,16 +758,17 @@ func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxCh
 		sig := framecalc.Channel(f, ch, g.valid)
 		scale := tipVolts(sig, f, s, ch)
 		for k := range 2 {
-			i := int(math.Floor(left + s.curX[k]*float64(win)))
-			if held := f.Held(ch); i < 0 || i >= g.valid || i < len(held) && held[i] { // beyond the record or in a roll view's gap: no trace there
+			code, is := measure.CodeAt(f, ch, sig, left+s.curX[k]*float64(win))
+			band[ch] = band[ch] || is == measure.AtBand
+			if is != measure.AtValue {
 				v[ch][k] = math.NaN()
 				continue
 			}
-			v[ch][k] = uimodel.Resolved(s.shown(ch, scale.volts(sig[i])), readGridOf(s, ch).stepV)
+			v[ch][k] = uimodel.Resolved(s.shown(ch, scale.voltsAt(code)), readGridOf(s, ch).stepV)
 		}
 		ok[ch] = true
 	}
-	return v, ok
+	return v, ok, band
 }
 
 // measPane builds the MEASURE pane.
@@ -789,7 +799,7 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		rows = append(rows, r)
 	}
 	all := a.now(s)
-	liveV, liveOK := a.curV, a.curOK
+	liveV, liveOK, band := a.curV, a.curOK, a.curBand
 	c.amu.Unlock()
 	if u.measAll {
 		p.Caption, p.Right = join("Live · ", bothChannels(s.nch)), ""
@@ -810,8 +820,8 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		statCaption(s, p, n, span, why)
 		statRows(s, p, rows)
 	}
-	p.Cursor = cursorLines(s, liveV, liveOK)
-	p.Facts = cursorFacts(s, liveV, liveOK)
+	p.Cursor = cursorLines(s, liveV, liveOK, band)
+	p.Facts = cursorFacts(s, liveV, liveOK, band)
 	if s.st.MaskMode != 0 && s.st.MaskSet {
 		col := wsview.Mask
 		switch {

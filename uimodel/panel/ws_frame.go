@@ -127,6 +127,8 @@ type anaState struct {
 	allWin [maxChans]map[int]bool // the parameters taken from edge windows (carried between reads)
 	curV   [maxChans][2]float64   // each channel's volts at the time cursors A and B
 	curOK  [maxChans]bool
+	// curBand: at one of them the live picture is a band, with no one value
+	curBand [maxChans]bool
 
 	trig trigFreq // the trigger channel's frequency, on every screen
 
@@ -358,9 +360,9 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 			e.LeaseSpectrumView(0)
 		}
 	}
+	c.leaseFigure(a, s)
 	c.amu.Unlock()
 	c.watchBus(s, f)
-	c.leaseFigure(a, s)
 	c.noteTdivCap(s)
 	if s.stacking {
 		finish = c.stackProgress(f)
@@ -370,8 +372,6 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	}
 }
 
-// noteTdivCap says when the loaded image stepped the timebase down to the
-// slowest whose screen its record fills, with no key turned (a serial
 // figureFor is how long the math trace or the X-Y figure asks for samples each
 // time.
 const figureFor = 3 * time.Second
@@ -393,6 +393,8 @@ func (c *Controller) leaseFigure(a *anaState, s *sv) {
 	a.figLease = ok && want
 }
 
+// noteTdivCap says when the loaded image stepped the timebase down to the
+// slowest whose screen its record fills, with no key turned (a serial
 // trigger on the packet or line image armed at 500us/div: the scope went to
 // 200us/div by itself), and keeps the S/DIV knob's place there.
 // TRLC-LINKS: REQ-DSO-212

@@ -161,7 +161,7 @@ func TestEveryReaderTakesTheRecordsScale(t *testing.T) {
 		}
 		// each reader's own figures, on screen or not
 		view, a, sv := r.c.view8.Of(r.f), &anaState{}, r.c.snap()
-		cur, _ := cursorTraceVolts(view, sv)
+		cur, _, _ := cursorTraceVolts(view, sv)
 		measVals(a, sv, view, [maxChans]bool{true, true})
 		r.c.specFrame(a, sv, view)
 		r.c.refDiffFrame(a, sv, view)
