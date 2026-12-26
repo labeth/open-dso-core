@@ -160,11 +160,10 @@ function srEtsUpdateStats(final) {
 // aligns+stacks the rest).
 // TRLC-LINKS: REQ-DSO-019
 function srEvtParseByte(s) {
-  s = (s || "").trim().replace(/^0x/i, "").replace(/^'|'$/g, "");
-  if (s.length === 1 && !/^[0-9a-fA-F]$/.test(s)) return s.charCodeAt(0); // a single non-hex char, e.g. H
-  if (/^[0-9a-fA-F]{1,2}$/.test(s)) return parseInt(s, 16);               // hex byte, e.g. 48
-  if (s.length >= 1) return s.charCodeAt(0);
-  return NaN;
+  s = (s || "").trim().replace(/^'|'$/g, "");
+  const hex = /^(?:0x)?([0-9a-f]{1,2})$/i.exec(s);
+  if (hex) return parseInt(hex[1], 16);             // hex byte, e.g. 48
+  return s.length === 1 ? s.charCodeAt(0) : NaN;    // one character, e.g. H; a longer text is no byte
 }
 
 // srEvtDecode decodes the align channel of a RAW frame and returns the spans of
