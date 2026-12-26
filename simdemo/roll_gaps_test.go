@@ -34,7 +34,8 @@ func rollFrame(t *testing.T) *sample.Frame {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Signals().Set(0, "sine,7,2,0"); err != nil {
+	// above its zero, whose tag covers the left columns there
+	if err := b.Signals().Set(0, "sine,7,1,1.5"); err != nil {
 		t.Fatal(err)
 	}
 	s := d.Defaults(prof.Channels)
