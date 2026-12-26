@@ -112,7 +112,7 @@ func (c *HALCycle) keepsRecords() bool {
 }
 
 // stopOnly reports that the wanted state s differs from the committed one
-// only by a stopped run: the capture in flight finishes and shows whole.
+// only by a stopped run: the commit is the stop itself.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) stopOnly(s instrument.State) bool {
 	if s.Running || !c.cur.Running {
@@ -121,6 +121,12 @@ func (c *HALCycle) stopOnly(s instrument.State) bool {
 	s.Running, s.Single = c.cur.Running, c.cur.Single
 	return s.Equal(c.cur)
 }
+
+// stops reports that the wanted state s stops the run: the capture in flight
+// finishes and shows whole. What was set with the stop is committed after it,
+// as if set while stopped; the capture given up for it left no record.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (c *HALCycle) stops(s instrument.State) bool { return !s.Running && c.cur.Running }
 
 // stoppedPlan is Plan's capture while stopped: the stored record read
 // whole when its read is due, the held record again after a setting
@@ -181,7 +187,7 @@ func (c *HALCycle) watchStop() bool {
 		return false
 	}
 	s, _ := c.wanted()
-	if !c.stopOnly(s) {
+	if !c.stops(s) {
 		return false
 	}
 	if c.stopped.stopAt.IsZero() {

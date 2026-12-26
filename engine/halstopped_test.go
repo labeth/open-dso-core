@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -208,6 +209,30 @@ func TestHALStopInWaitShowsWholeRecord(t *testing.T) {
 	}
 	if inst.State().Running {
 		t.Fatal("still running")
+	}
+}
+
+// A STOP with a setting changed just before it, neither seen by the engine yet:
+// the capture that waits finishes all the same and is shown whole, then at the
+// new setting. It was given up for the setting, and the stop then had no record
+// to show: the last live picture stood there.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func TestHALStopWithASettingShowsWholeRecord(t *testing.T) {
+	b := newWholeBoard(true)
+	inst := instrument.New(loopState(hal.NormalSweep), nil)
+	c := startLoop(b, inst)
+	defer c.stop()
+	time.Sleep(30 * time.Millisecond) // armed, waiting for a trigger that never comes
+	if err := inst.Change(func(s *instrument.State) error { s.Channels[0].OffsetV, s.Running = 1, false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for i, f := range c.waitFor(t, 2)[:2] {
+		if f.Len() != recordSpan {
+			t.Errorf("picture %d has %d samples, want the record of %d", i, f.Len(), recordSpan)
+		}
+	}
+	if s := inst.State(); s.Running || math.Abs(s.Channels[0].OffsetV-1) > .05 { // snapped to the board's grid
+		t.Errorf("running %v, offset %g V", s.Running, s.Channels[0].OffsetV)
 	}
 }
 

@@ -448,7 +448,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		_ = c.b.Acquirer().Stop()
 		return nil, Verdict{}, false
 	}
-	if s, _ := c.wanted(); c.keepsRecords() && c.stopOnly(s) {
+	if s, _ := c.wanted(); c.keepsRecords() && c.stops(s) {
 		c.stopped.due = true // the STOP landed in this capture: it shows whole
 		c.stopped.at = c.settings(st.Record)
 		return c.stoppedFrame(ctx)
