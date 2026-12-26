@@ -78,11 +78,13 @@ func (c *HALCycle) settings(rec hal.RecordID) recordAt {
 }
 
 // atRecord runs fn with the cycle's settings those of the stopped record's
-// capture and its reads bound to that record. A board that keeps no
-// envelope reads at the committed settings.
+// capture and its reads bound to that record: read again after a setting, it
+// has the channels, the trigger and the scales it was captured with. A record
+// a session ended on, whose settings the cycle does not know, is read at the
+// committed ones.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-1003
 func (c *HALCycle) atRecord(fn func()) {
-	if !c.reduces() || c.stopped.at.cur.Channels == nil {
+	if c.stopped.at.cur.Channels == nil {
 		fn()
 		return
 	}
@@ -142,7 +144,7 @@ func (c *HALCycle) movedUnder(whole bool) bool {
 	} else if !whole {
 		return gen != c.gen
 	}
-	return !c.reduces() // read after a commit: only such a board's record is read at its own settings (atRecord)
+	return c.stopped.at.cur.Channels == nil // else read at its own settings (atRecord)
 }
 
 // stoppedPlan is Plan's capture while stopped: the stored record read
@@ -335,9 +337,10 @@ func (c *HALCycle) readWhole(ctx context.Context) (f *sample.Frame, ok bool) {
 			return f, true
 		}
 	}
+	pos := c.posFrac() // the screen's of now, for a picture that is the screen alone
 	c.atRecord(func() {
 		if f, err = c.read(ctx, w); errors.Is(err, errNoSlot) {
-			f, err = c.starvedFrame(ctx)
+			f, err = c.starvedFrame(ctx, pos)
 			r.short = false
 		}
 		if err != nil {

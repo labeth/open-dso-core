@@ -108,11 +108,12 @@ func (c *HALCycle) awaitSlot(ctx context.Context) {
 }
 
 // starvedFrame is the stopped record's screen as the envelope a live picture
-// of it gets, for want of memory for its samples; it is said why.
+// of it gets, the trigger at pos across it, for want of memory for its samples;
+// it is said why.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-295, REQ-DSO-1001
-func (c *HALCycle) starvedFrame(ctx context.Context) (*sample.Frame, error) {
+func (c *HALCycle) starvedFrame(ctx context.Context, pos float64) (*sample.Frame, error) {
 	sr, _ := c.recordReader()
-	w, err := sr.ScreenWindow(hal.ScreenRequest{PosFrac: c.posFrac(), Envelope: true})
+	w, err := sr.ScreenWindow(hal.ScreenRequest{PosFrac: pos, Envelope: true})
 	if err != nil {
 		return nil, err
 	}

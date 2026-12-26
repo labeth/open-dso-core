@@ -68,8 +68,8 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 			t = &f.Traces[i]
 		}
 	}
-	if t == nil || t.Valid < 2 || !(t.Scale.PerCode > 0) {
-		return true
+	if t == nil || t.Absent() || t.Valid < 2 || !(t.Scale.PerCode > 0) {
+		return true // the record holds nothing of the source (the one-channel mode's other channel)
 	}
 	// the samples about the index, the only ones the check and the
 	// placement look at (triggerRefineSpan)
