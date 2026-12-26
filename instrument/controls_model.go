@@ -24,8 +24,11 @@ type runMemory struct {
 // words, State.Precision).
 var acqModes = [...]hal.AcqMode{hal.Normal, hal.Average, hal.HighRes, hal.PeakDetect, hal.HighRes}
 
-// acqPrecision is the precision mode's number.
-const acqPrecision = 4
+// The numbers of peak detect and of the precision mode.
+const (
+	acqPeak      = 3
+	acqPrecision = 4
+)
 
 // acqModeNumber is state s's mode as Controls and Stats number it.
 // TRLC-LINKS: REQ-DSO-012

@@ -752,10 +752,7 @@ func acqRows() []*row {
 			return o
 		},
 		get: func(s *sv) int {
-			if s.st.AcqMode == engine.AcqPeak && s.st.PeakWhy != "" {
-				return engine.AcqNormal // what is recorded; the choice stays for a setting that has it
-			}
-			return s.st.AcqMode
+			return s.st.AcqRuns() // the choice stays for a setting that has it
 		},
 		parse: func(_ *sv, t string) (int, bool) { return engine.AcqPeak, strings.EqualFold(t, "Peak") }, // not here: setAcqMode says why
 		set:   func(c *Controller, v int) error { return c.setAcqMode(v) },
