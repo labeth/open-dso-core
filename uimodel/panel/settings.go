@@ -209,7 +209,7 @@ func (c *Controller) ApplySettingsView(v settings.ViewState) {
 	streaming := c.decMode == decModeStream
 	c.decMode, c.ui.busStream = decModeView, false
 	c.mu.Unlock()
-	if u := v.UI; streaming && !(u.Set && u.BusStream && u.Workspace == int(wsview.Bus) && serialProto(d.Proto)) {
+	if u := v.UI; streaming && (!u.Set || !u.BusStream || u.Workspace != int(wsview.Bus) || !serialProto(d.Proto)) {
 		c.leaveStream()
 	}
 	c.mu.Lock()

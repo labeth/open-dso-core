@@ -301,7 +301,7 @@ func (c *Controller) streamHolds() bool {
 }
 
 // haltStream is Stop while BUS shows its stream: the stream ends, one that
-// starts gives up, and one that waits waits no more.
+// starts gives up, and one still waiting ends.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-212, REQ-DSO-228
 func (c *Controller) haltStream() {
 	c.mu.Lock()
