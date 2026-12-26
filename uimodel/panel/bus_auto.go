@@ -164,16 +164,16 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 		c.endedAuto(stop, entry)
 	case detectTaken:
 		c.takenAuto(entry)
-	case detectFound, detectDropped:
-		if end == detectFound {
-			c.mu.Lock()
-			var lines [maxChans]bool
-			lines[c.chOf(c.decChA)] = true
-			lines[c.chOf(c.decChB)] = lines[c.chOf(c.decChB)] || framecalc.TwoLine(c.decProto)
-			c.mu.Unlock()
-			c.autoShowOnly(entry, lines)
-			c.offAsBefore(entry)
-		}
+	case detectDropped:
+		c.droppedAuto(entry)
+	case detectFound:
+		c.mu.Lock()
+		var lines [maxChans]bool
+		lines[c.chOf(c.decChA)] = true
+		lines[c.chOf(c.decChB)] = lines[c.chOf(c.decChB)] || framecalc.TwoLine(c.decProto)
+		c.mu.Unlock()
+		c.autoShowOnly(entry, lines)
+		c.offAsBefore(entry)
 		c.cancelledAuto(stop, entry) // a press during the search or the framing after it
 	}
 }

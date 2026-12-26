@@ -219,6 +219,12 @@ func (c *Controller) cancelledAuto(stop chan struct{}, e autoEntry) {
 	default:
 		return // not cancelled
 	}
+	c.droppedAuto(e)
+}
+
+// droppedAuto is cancelledAuto for an AUTO known to have been dropped.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
+func (c *Controller) droppedAuto(e autoEntry) {
 	c.restoreAuto(e, true)
 	c.toast("AUTO cancelled: the settings are as before", autoNoticeFor)
 }
