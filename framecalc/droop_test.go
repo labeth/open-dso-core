@@ -33,17 +33,11 @@ func TestASpectrumIsFreeOfTheDecimationsDroop(t *testing.T) {
 		if !ok {
 			t.Fatal("no spectrum")
 		}
-		// the transform's points are means of stride samples: their own loss is
-		// not the filter's
-		mean := 1.0
-		if x := math.Pi * hz / rate; sp.Stride > 1 {
-			mean = math.Sin(x*float64(sp.Stride)) / (float64(sp.Stride) * math.Sin(x))
-		}
 		if low == 0 {
-			low = sp.Peak / mean
+			low = sp.Peak
 		}
-		if math.Abs(sp.Peak/(low*mean)-1) > .005 || sp.SpanHz < hz {
-			t.Errorf("%.3g MHz: peak %g over %g Hz, want %g", hz/1e6, sp.Peak, sp.SpanHz, low*mean)
+		if math.Abs(sp.Peak/low-1) > .005 || sp.SpanHz < hz {
+			t.Errorf("%.3g MHz: peak %g over %g Hz, want %g", hz/1e6, sp.Peak, sp.SpanHz, low)
 		}
 	}
 }

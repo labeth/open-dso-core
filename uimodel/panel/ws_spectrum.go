@@ -583,7 +583,8 @@ func (c *Controller) specZoom(s *sv) bool {
 }
 
 // specCaption is SPECTRUM's caption: the source, its span, the window
-// with its resolution bandwidth, and the noise floor.
+// with its resolution bandwidth, the noise floor and, of a record averaged down,
+// from where tones fold back into the span.
 // TRLC-LINKS: REQ-DSO-216
 func specCaption(s *sv, sp framecalc.Spec, floor float64) string {
 	rbw := qty(sp.RBWHz, "Hz", 3)
@@ -595,7 +596,11 @@ func specCaption(s *sv, sp framecalc.Spec, floor float64) string {
 	if strings.HasPrefix(lvl, "-") {
 		lvl = join("−", lvl[1:])
 	}
-	return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV")
+	fold := ""
+	if sp.Mean > 1 && sp.SpanHz >= sp.EffNyq {
+		fold = " · folds above " + qty(sp.SpanHz, "Hz", 3)
+	}
+	return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV", fold)
 }
 
 // bodePane fills the pane with the Bode sweep around the marker.

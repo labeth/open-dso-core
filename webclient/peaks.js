@@ -126,14 +126,11 @@ function fftReduce(g, nyq0, bandHz, maxN, win = 0, droopHz = 0) {
   while (n * 2 <= g.length && n < (maxN || 8192)) n <<= 1;
   if (n < 16) return null;
   // a record between two powers of two (a 2000-sample screen) is resampled
-  // onto the next one, so the transform spans all of it (framecalc.Resample)
+  // onto the next one, so the transform spans all of it (framecalc.Resample):
+  // its bins end at half the record's own rate, above it are only mirror images
   if (g.length > n && 2 * n <= (maxN || 8192)) {
-    const m = 2 * n, k = (g.length - 1) / (m - 1), x = new Float64Array(m);
-    for (let i = 0; i < m; i++) {
-      const t = i * k, j = Math.min(Math.floor(t), g.length - 2), fr = t - j;
-      x[i] = g[j] * (1 - fr) + g[j + 1] * fr;
-    }
-    return fftFinish(x, nyq0 * (m - 1) / (g.length - 1), bandHz, win, droopHz);
+    const m = 2 * n, step = (g.length - 1) / (m - 1);
+    return fftFinish(fftResample(g, m), nyq0 / step, bandHz, win, droopHz, (x) => fftFillResponse(Math.min(0.5, x / step)), nyq0, step);
   }
   const stride = Math.max(1, Math.floor(g.length / n));
   let x = g;
@@ -145,7 +142,66 @@ function fftReduce(g, nyq0, bandHz, maxN, win = 0, droopHz = 0) {
       x[i] = s / stride;
     }
   }
-  return fftFinish(x, nyq0 / stride, bandHz, win, droopHz);
+  // a mean of stride samples lets a tone at the top of the span through at two
+  // thirds and less
+  const loss = stride > 1 ? (x) => Math.sin(Math.PI * x) / (stride * Math.sin(Math.PI * x / stride)) : null;
+  const s = fftFinish(x, nyq0 / stride, bandHz, win, droopHz, loss);
+  if (s) s.mean = stride;
+  return s;
+}
+
+// The resampling filter (framecalc's fillTable): a sinc under a Kaiser window,
+// FILL_TAPS samples long at FILL_PHASES places between two of them, each of
+// unit gain at DC, and its response from FILL_EDGE of the rate to a half.
+const FILL_TAPS = 32, FILL_PHASES = 512, FILL_EDGE = 0.42, FILL_STEPS = 32;
+let FILL_TABLE = null;
+// TRLC-LINKS: REQ-DSO-070
+function fftFill() {
+  if (FILL_TABLE) return FILL_TABLE;
+  const half = FILL_TAPS / 2, taps = new Float64Array(FILL_PHASES * FILL_TAPS), resp = new Float64Array(FILL_STEPS + 1);
+  // TRLC-LINKS: REQ-DSO-070
+  const i0 = (x) => { let s = 1, t = 1; for (let k = 1; k < 25; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; };
+  for (let p = 0; p < FILL_PHASES; p++) {
+    let sum = 0;
+    for (let j = 0; j < FILL_TAPS; j++) {
+      const x = j - half + 1 - p / FILL_PHASES, u = x / half;
+      sum += taps[p * FILL_TAPS + j] = (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x)) * i0(5.65 * Math.sqrt(Math.max(0, 1 - u * u)));
+    }
+    for (let j = 0; j < FILL_TAPS; j++) taps[p * FILL_TAPS + j] /= sum;
+  }
+  const every = 32;
+  for (let i = 0; i <= FILL_STEPS; i++) {
+    const w = 2 * Math.PI * (FILL_EDGE + (0.5 - FILL_EDGE) * i / FILL_STEPS);
+    let sum = 0;
+    for (let p = 0; p < FILL_PHASES; p += every) for (let j = 0; j < FILL_TAPS; j++) sum += taps[p * FILL_TAPS + j] * Math.cos(w * (j - half + 1 - p / FILL_PHASES));
+    resp[i] = sum / (FILL_PHASES / every);
+  }
+  return FILL_TABLE = { taps, resp };
+}
+
+// fftFillResponse is that filter's gain at x of the record's rate.
+// TRLC-LINKS: REQ-DSO-070
+function fftFillResponse(x) {
+  const s = (x - FILL_EDGE) / (0.5 - FILL_EDGE) * FILL_STEPS;
+  if (s <= 0) return 1;
+  const r = fftFill().resp, i = Math.min(Math.floor(s), FILL_STEPS - 1), fr = Math.min(s - i, 1);
+  return r[i] * (1 - fr) + r[i + 1] * fr;
+}
+
+// fftResample is g on m points spanning it, first to last (framecalc.Resample).
+// TRLC-LINKS: REQ-DSO-070
+function fftResample(g, m) {
+  const { taps } = fftFill(), x = new Float64Array(m), k = (g.length - 1) / (m - 1), last = g.length - 1;
+  for (let i = 0; i < m; i++) {
+    const t = i * k;
+    let j = Math.floor(t), p = Math.floor((t - j) * FILL_PHASES + 0.5), sum = 0;
+    if (p === FILL_PHASES) { j++; p = 0; }
+    const from = j - FILL_TAPS / 2 + 1, row = p * FILL_TAPS;
+    if (from >= 0 && from + FILL_TAPS <= g.length) for (let q = 0; q < FILL_TAPS; q++) sum += taps[row + q] * g[from + q];
+    else for (let q = 0; q < FILL_TAPS; q++) sum += taps[row + q] * g[Math.min(Math.max(from + q, 0), last)];
+    x[i] = sum;
+  }
+  return x;
 }
 
 // CIC3_CLEAN is up to where, of its output rate, a spectrum of a CIC3
@@ -157,21 +213,35 @@ const CIC3_CLEAN = 0.1346;
 // TRLC-LINKS: REQ-DSO-037, REQ-DSO-070
 function cic3Droop(f, rate) { const x = Math.PI * f / rate, s = Math.abs(x) > 1e-9 ? Math.sin(x) / x : 1; return s * s * s; }
 
-// fftFinish is fftReduce's transform of x at Nyquist nyq, cut at bandHz and
-// freed of a decimation's droop at output rate droopHz (0: none). rbwHz
+// fftFinish is fftReduce's transform of x at Nyquist nyq, freed of what bringing
+// the record to x took off its tones (loss, by frequency over x's rate), cut at
+// bandHz and freed of a decimation's droop at output rate droopHz (0: none). Of a
+// record resampled onto x, recNyq is its own Nyquist, where the bins end, and step
+// its samples to one of x. The result's drop(hz) is all that was divided out at a
+// frequency; band says a filter's band ends the span, mean the samples averaged to
+// a point (of 2 and up, tones above the span fold back into it). rbwHz
 // is the resolution bandwidth, as the LCD's caption gives it: the window's
 // noise bandwidth, 1.5 bins for Hann.
 // TRLC-LINKS: REQ-DSO-070
-function fftFinish(x, nyq, bandHz, win, droopHz) {
+function fftFinish(x, nyq, bandHz, win, droopHz, loss, recNyq, step) {
   const s = spectrum(x, nyq, win);
   if (!s) return null;
   s.x = x; s.points = 2 * s.half; s.fs = 2 * nyq; s.binHz = nyq / s.half; s.rbwHz = s.enbw * s.binHz;
+  s.mean = 1;
+  s.recDrop = (hz) => droopHz > 0 ? cic3Droop(hz, droopHz) : 1; // of the record itself, before x
+  s.drop = (hz) => (loss && hz > 0 ? loss(hz / (2 * nyq)) : 1) * s.recDrop(hz);
+  if (recNyq) {
+    const kb = Math.min(s.half, Math.floor(s.points * step / 2));
+    s.mags = s.mags.subarray(0, kb); s.half = kb; s.nyq = kb * s.binHz; s.fs = 2 * recNyq;
+  }
+  if (loss) for (let k = 1; k < s.half; k++) s.mags[k] /= loss(k / s.points);
   if (droopHz > 0) {
     const clean = CIC3_CLEAN * droopHz;
     if (!(bandHz > 0 && bandHz < clean)) bandHz = clean;
     for (let k = 1; k < s.half && k * s.binHz <= bandHz + s.binHz; k++) s.mags[k] /= cic3Droop(k * s.binHz, droopHz);
   }
-  if (bandHz > 0 && bandHz < nyq) {
+  if (bandHz > 0 && bandHz < s.fs / 2) {
+    s.band = true;
     const kb = Math.min(s.half, Math.max(4, Math.ceil(bandHz / s.binHz)));
     s.mags = s.mags.subarray(0, kb); s.half = kb; s.nyq = kb * s.binHz;
   }

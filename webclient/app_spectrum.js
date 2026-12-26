@@ -137,7 +137,8 @@ function specReadout() {
     }
     // the transform's rate, as the LCD's "fs": the record's, over the block mean
     if (spec && spec.fs > 0) rows.push(["Rate", engTrim(spec.fs, "S/s")]);
-    if (spec && spec.half < spec.points / 2) rows.push(["Band", "the decimation filter's"]);
+    if (spec && spec.band) rows.push(["Band", "the decimation filter's"]);
+    else if (spec && spec.mean > 1) rows.push(["Averaged", spec.mean + " samples a point: tones above " + eng(spec.nyq, "Hz", 3) + " fold back"]);
     if (v === "SPG" && spg.sg) rows.push(["Waterfall", spg.sg.rows + " / " + spg.sg.h + " rows, newest on top"]);
   }
   const html = rows.map(([a, b]) => `<tr><th>${a}</th><td>${escHTML(b)}</td></tr>`).join("");

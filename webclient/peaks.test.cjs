@@ -299,5 +299,18 @@ function frame(amp1, amp2, seed) {
   ok(rbw.join() === "1.5,3.77,1", "resolution bandwidth 1.5 bins for Hann, 3.77 flat top, 1 without a window: " + rbw.join());
 }
 
+// --- a record between two powers of two: 1 us/div is 5512 samples at 500 MS/s ---
+{
+  const { harmonics } = require("./peaks.js");
+  const g = Float64Array.from({ length: 5512 }, (_, i) => (i + 0.3) % 10 < 5 ? 200 : 56); // a 50 MHz square
+  const s = fftReduce(g, 250e6, 0, 8192), ps = detectPeaks(s, { maxPeaks: 16 }), H = harmonics(ps, s);
+  ok(s.fs === 500e6 && s.nyq <= 250e6 && s.nyq > 249e6, `the record's rate ${s.fs} and span ${s.nyq}`);
+  ok(ps.every((p) => [50e6, 150e6].some((f) => Math.abs(p.freq - f) < s.binHz)) && H.count === 1, "its tones alone, no mirror image: " + ps.map((p) => (p.freq / 1e6).toFixed(1)).join());
+  // --- and 5 us/div 25512, three to a point: a tone near the top keeps its level
+  const t = Float64Array.from({ length: 25512 }, (_, i) => 128 + 50 * Math.sin(2 * Math.PI * 60e6 * i * 2e-9)), a = fftReduce(t, 250e6, 0, 8192, 1);
+  const p = detectPeaks(a, { maxPeaks: 1 })[0], lvl = p.lvl + 20 * Math.log10(4 * a.peak / a.points / 50);
+  ok(a.mean === 3 && Math.abs(lvl) < 0.1, "60 MHz averaged by three reads " + lvl.toFixed(2) + " dB");
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASS");
 process.exit(failed ? 1 : 0);
