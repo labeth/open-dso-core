@@ -24,6 +24,9 @@ type health struct {
 	// notice shows what the scope has to say of itself. nil: neither.
 	failing func() (n int, long time.Duration)
 	notice  func(text string, fault bool)
+	// end ends the scope in order, for the supervisor to start it again: its
+	// captures failed for failMost. One error is sent, and has room. nil: it goes on.
+	end chan<- error
 }
 
 // stepMost is the longest the owner may go without a beat and still count as
@@ -65,7 +68,8 @@ const (
 // loop is alive (pulse). The token says what the app attests: "diag" once it
 // runs (the fabric verified, the engine alive), "frames" after three coherent
 // frames. An engine that panicked stops it at once, one that hangs after
-// stepMost, so the supervisor rolls the app back. The agent reads the line as
+// stepMost, so the supervisor rolls the app back; captures that fail are no
+// reason: the scope serves, and says so. The agent reads the line as
 // it is (its format is the app-supervisor contract).
 type tokenWriter struct {
 	path string
@@ -85,6 +89,8 @@ type tokenWriter struct {
 	said      string        // the notice shown
 	restarted time.Time     // when a scope that ended for a fault came back; zero: it did not
 	faults    int           // the times it did so one after the other (resume)
+	ending    bool          // end was called
+	trigOff   bool          // resume switched the bus trigger off
 	fine      time.Time     // since when captures come without a failure; zero: they do not
 	fineAt    uint64        // the pictures there were then
 	read      uint64        // and when the writer last ran
@@ -136,6 +142,10 @@ func (w *tokenWriter) write(now time.Time) {
 	s := w.h.snap()
 	beats := w.h.beats()
 	failing, dead := w.failing()
+	if dead && !w.ending && w.h.end != nil {
+		w.ending = true
+		w.h.end <- fmt.Errorf("no capture for %v", failing.Round(time.Second))
+	}
 	w.tell(s, beats, failing, now)
 	w.forgive(s, now)
 	if s.Wedged || w.h.wedged != nil && w.h.wedged() {
@@ -167,9 +177,6 @@ func (w *tokenWriter) write(now time.Time) {
 		w.logf("health: the capture loop stands still in:\n%s", loopStack())
 	}
 	alive := w.p.alive(beats, now)
-	if dead {
-		return // the supervisor starts the scope again
-	}
 	if d := now.UnixNano() - w.wrote.Load(); !alive || d >= 0 && d < int64(tokenEvery) {
 		return
 	}
@@ -240,6 +247,8 @@ func (w *tokenWriter) tell(s instrument.Stats, beats uint64, failing time.Durati
 		say, fault = noticeStands, true
 	case w.faults >= faultsMost && !s.Running:
 		say = noticeGaveUp // until the user runs it
+	case w.trigOff && w.faults > 0 && s.SerialMode == 0:
+		say = noticeTrigOff
 	case !w.restarted.IsZero() && now.Sub(w.restarted) < noticeRestartFor:
 		say = noticeRestart
 	}

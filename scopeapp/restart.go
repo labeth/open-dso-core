@@ -20,6 +20,7 @@ const (
 	noticeStands  = "No new captures: the scope is held up"
 	noticeRestart = "The scope restarted: its captures had stopped"
 	noticeGaveUp  = "Stopped: captures failed again after a restart. Change the setting, then Run"
+	noticeTrigOff = "Bus trigger switched off: captures stopped twice with it on"
 	// noticeRestartFor is how long the restart is told after the start.
 	noticeRestartFor = 20 * time.Second
 )
@@ -28,19 +29,20 @@ const (
 // noticeAfter of failures, or a stand of the loop for standsAfter; its long work
 // but a read, which beats with every piece, has worksAfter and its own
 // indicator till then. After failMost of failures, failCount or more of them, the
-// scope is not healthy: only a new process brings the board up again. fineFor is
-// how long captures must come for the restarts before to be forgotten.
+// scope ends in order, its setup saved, for only a new process brings the board up
+// again: the board did not end them itself. fineFor is how long captures must come for the restarts before to be forgotten.
 const (
 	noticeAfter = 1500 * time.Millisecond
 	standsAfter = 2 * time.Second
 	worksAfter  = 4 * time.Second
-	failMost    = 5 * time.Second
+	failMost    = 10 * time.Second
 	fineFor     = time.Minute
 
 	failCount = 3
 	// faultsMost restarts for a fault in a row, and the scope comes back stopped: a
 	// setting it cannot capture at, or a dead board, would restart it for ever,
-	// and the supervisor would take a good program for a bad one.
+	// and the supervisor would take a good program for a bad one. A bus trigger that
+	// is on is switched off instead, once, and the scope goes on.
 	faultsMost = 2
 )
 
@@ -96,7 +98,10 @@ func takeNote(token string) (run string, faults int, why string) {
 // leaves it stopped after faultsMost of them in a row, and has it say so. Called
 // before the setup is restored and before the first capture: a decoded stream of the
 // setup runs the scope again, which stopped it as it streamed, and is refused after
-// faultsMost. The func it gives is called with the setup restored.
+// faultsMost. The func it gives is called with the setup restored: with a bus
+// trigger on, the likeliest setting of a setup the scope cannot capture at (its FPGA
+// image, its sampled records), faultsMost faults switch that off and leave the run
+// state as it was.
 // TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
 func resume(env *Env, w *tokenWriter) (restored func()) {
 	restored = func() {}
@@ -106,17 +111,23 @@ func resume(env *Env, w *tokenWriter) (restored func()) {
 	}
 	faults++
 	env.Logf("start: again after a fault (%s), %d in a row; the scope was %s", why, faults, run)
-	if faults >= faultsMost {
-		run = noteStopped
-		if ui := env.UI; ui != nil {
-			ui.RefuseStream(noticeGaveUp)
-			restored = func() { ui.RefuseStream("") }
-		}
-	}
-	switch run {
-	case noteStopped:
+	switch {
+	case faults >= faultsMost:
 		env.Model.SetRunning(false)
-	case noteSingle:
+		if env.UI != nil {
+			env.UI.RefuseStream(noticeGaveUp)
+		}
+		restored = func() {
+			if env.UI != nil {
+				env.UI.RefuseStream("")
+			}
+			if faults == faultsMost && w.trigOffAfterFaults(env) {
+				goOn(env.Model, run)
+			}
+		}
+	case run == noteStopped:
+		env.Model.SetRunning(false)
+	case run == noteSingle:
 		restored = env.Model.SetSingle
 	}
 	w.mu.Lock()
@@ -125,19 +136,45 @@ func resume(env *Env, w *tokenWriter) (restored func()) {
 	return restored
 }
 
-// untilFailed is ctx, ended with the board's error once failed gives one.
-// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
-func untilFailed(ctx context.Context, failed <-chan error) (context.Context, func()) {
-	run, cancel := context.WithCancelCause(ctx)
-	if failed != nil {
-		go func() {
-			select {
-			case err := <-failed:
-				cancel(fmt.Errorf("%w: %w", errCapturesStopped, err))
-			case <-run.Done():
-			}
-		}()
+// goOn gives m the run state of a note.
+// TRLC-LINKS: REQ-DSO-295
+func goOn(m *instrument.Model, run string) {
+	switch run {
+	case noteRunning:
+		m.SetRunning(true)
+	case noteSingle:
+		m.SetSingle()
 	}
+}
+
+// trigOffAfterFaults switches the bus trigger off, and says whether it was on.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295, REQ-DSO-304
+func (w *tokenWriter) trigOffAfterFaults(env *Env) bool {
+	if env.Model.State().SerialMode == 0 {
+		return false
+	}
+	env.Logf("start: the bus trigger is switched off, the captures failed with it on")
+	env.Model.SetSerialMode(0)
+	w.mu.Lock()
+	w.trigOff = true
+	w.mu.Unlock()
+	return true
+}
+
+// untilFailed is ctx, ended with the first error the board or the other gives.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func untilFailed(ctx context.Context, board, other <-chan error) (context.Context, func()) {
+	run, cancel := context.WithCancelCause(ctx)
+	go func() {
+		var err error
+		select {
+		case err = <-board:
+		case err = <-other:
+		case <-run.Done():
+			return
+		}
+		cancel(fmt.Errorf("%w: %w", errCapturesStopped, err))
+	}()
 	return run, func() { cancel(nil) }
 }
 
