@@ -21,12 +21,17 @@ import (
 // picture's extremes, and what is reckoned from two channels needs samples.
 const noSamples = "too fast for this picture"
 
-// gridCols are the divisions across the graticule.
-const gridCols = 10
+// xyCol is the column of code c of an X-Y figure's horizontal channel: a division
+// of it is one of the graticule's, as in Y-T.
+// TRLC-LINKS: REQ-DSO-021
+func (p plotArea) xyCol(c float64) int {
+	x := 0.5 + (c-sample.Mid8)/(float64(p.m.DivsH)*p.cpd)
+	return int(min(max(x, 0), 1) * float64(p.w-1))
+}
 
 // drawXY plots C1 (x) against C2 (y) — the Lissajous view (parity with the web
-// X-Y mode), an inverted channel turned over as its trace is. Ten divisions span the
-// graticule (x) as in Y-T, the codes as a trace's up it (y); a stride
+// X-Y mode), an inverted channel turned over as its trace is. The figure
+// lies on the graticule both ways (xyCol, a trace's rows); a stride
 // keeps dense records cheap. A live picture's pairs that do not follow the
 // signals give no figure, and it says so.
 // TRLC-LINKS: REQ-DSO-021
@@ -51,8 +56,7 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	rows := p.viewRows(hud.Ch[ya].small(p.cpd), coupledView(hud, f.Seq, ya, c2), &buf)
 	zx := hud.Ch[xa].small(p.cpd)
 	for i, c := range coupledView(hud, f.Seq, xa, c1).table() {
-		x := 0.5 + (zx.of(float64(c))-sample.Mid8)/(gridCols*p.cpd)
-		cols[i] = int16(min(max(x, 0), 1) * float64(p.w-1))
+		cols[i] = int16(p.xyCol(zx.of(float64(c)))) //nolint:gosec // a column of the plot
 	}
 	px, py := -1, -1
 	held := heldOf(f, valid)
