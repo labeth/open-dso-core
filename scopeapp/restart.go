@@ -18,6 +18,7 @@ import (
 const (
 	noticeFailing = "No new captures: the capture hardware does not answer"
 	noticeStands  = "No new captures: the scope is held up"
+	noticeWedged  = "A fault in the scope's program stopped its captures: it starts again"
 	noticeRestart = "The scope restarted: its captures had stopped"
 	noticeGaveUp  = "Stopped: captures failed again after a restart. Change the setting, then Run"
 	noticeTrigOff = "Bus trigger switched off: captures stopped twice with it on"

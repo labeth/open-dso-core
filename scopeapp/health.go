@@ -241,7 +241,9 @@ func (w *tokenWriter) tell(s instrument.Stats, beats uint64, failing time.Durati
 	wedged := w.h.wedged != nil && w.h.wedged()
 	say, fault := "", false
 	switch {
-	case s.Running && (failing >= noticeAfter || wedged):
+	case wedged:
+		say, fault = noticeWedged, true // stopped too: it takes no setting any more
+	case s.Running && failing >= noticeAfter:
 		say, fault = noticeFailing, true
 	case s.Running && stands:
 		say, fault = noticeStands, true
