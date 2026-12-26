@@ -75,6 +75,7 @@ var PageRows = []RowSpec{
 	{"bus.spi_mode", KindEnum, ""},
 	{"bus.bit_order", KindEnum, ""},
 	{"bus.spi_clock", KindNumber, "Hz"},
+	{"bus.onewire_speed", KindEnum, ""},
 	{"bus.layer", KindEnum, ""},
 	{"bus.layer_address", KindNumber, ""},
 	{"bus.match", KindBytes, ""},

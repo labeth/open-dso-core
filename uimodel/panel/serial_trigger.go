@@ -165,7 +165,7 @@ func (c *Controller) serialBus(p engine.SerialParams) engine.SerialParams {
 	case framecalc.ProtoCAN: // the data rate set, else the one the frames' CRCs showed (0: the engine's decoder looks for it)
 		p.DataBaud = cmp.Or(c.decDataBaud, c.foundLocked().dataBaud)
 	case framecalc.ProtoOneWire:
-		p.Overdrive = c.decBaud >= 100000
+		p.Overdrive = framecalc.OneWireOverdrive(c.decBaud)
 	case framecalc.ProtoUART: // the framing detection or the S.BUS layer set
 		if c.decParity != "" {
 			p.Parity = c.decParity

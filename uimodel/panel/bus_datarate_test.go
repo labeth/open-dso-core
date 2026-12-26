@@ -172,3 +172,42 @@ func TestProtocolChangeForgetsTheFrameLength(t *testing.T) {
 		t.Errorf("Sony waits for frames of %d bits, a Wiegand card's", p.Bits)
 	}
 }
+
+// The rate of a slow bus is there after a restart, one out of any bus's range is
+// the bus's usual one.
+// TRLC-LINKS: REQ-DSO-222
+func TestSlowRatesSurviveARestart(t *testing.T) {
+	for _, c := range []struct{ proto, baud, want int }{
+		{framecalc.ProtoMorse, 17, 17}, {framecalc.ProtoMorse, 8, 8}, {framecalc.ProtoDCF77, 1, 1},
+		{framecalc.ProtoMorse, 0, 17}, {framecalc.ProtoUART, 49, 115200}, {framecalc.ProtoCAN, -3, 500000},
+		{framecalc.ProtoUART, 50, 50},
+	} {
+		r := newViewRig(t)
+		r.c.ApplySettingsView(settings.ViewState{Decode: settings.Decode{Proto: c.proto, Baud: c.baud, ChB: 1}})
+		if got := r.c.SettingsView().Decode.Baud; got != c.want {
+			t.Errorf("%s at %d comes back at %d, want %d", protoName(c.proto), c.baud, got, c.want)
+		}
+	}
+}
+
+// A 1-Wire bus that runs in overdrive is set so by hand: the decoder and the
+// trigger start at that speed.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222, REQ-DSO-013
+func TestOneWireOverdriveIsSetByHand(t *testing.T) {
+	r := newViewRig(t)
+	set(t, r.c, "bus.protocol", "1-Wire")
+	set(t, r.c, "bus.trigger_on", "On")
+	for _, speed := range []string{"Overdrive", "Standard"} {
+		set(t, r.c, "bus.onewire_speed", speed)
+		over := speed == "Overdrive"
+		if p := r.eng.SerialConfig(); p.Overdrive != over {
+			t.Errorf("%s: the trigger has overdrive %v at %d b/s", speed, p.Overdrive, p.Baud)
+		}
+		if p := decodeParamsOf(r.c.snap()); framecalc.OneWireOverdrive(p.Baud) != over {
+			t.Errorf("%s: the decoder runs at %d b/s", speed, p.Baud)
+		}
+		if got := rowText(r.c, "bus.onewire_speed"); got != speed {
+			t.Errorf("the row reads %q, want %q", got, speed)
+		}
+	}
+}

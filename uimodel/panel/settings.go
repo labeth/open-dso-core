@@ -192,8 +192,12 @@ func (c *Controller) ApplySettingsView(v settings.ViewState) {
 	if d.Proto < framecalc.ProtoOff || d.Proto >= framecalc.NumProtos || d.Proto == framecalc.ProtoAuto {
 		d.Proto = framecalc.ProtoOff
 	}
-	if d.Baud < 50 || d.Baud > maxDecBaud {
-		d.Baud = 115200
+	slowest := 50
+	if defaultRate(d.Proto) < slowest { // Morse, DCF77
+		slowest = 1
+	}
+	if d.Baud < slowest || d.Baud > maxDecBaud {
+		d.Baud = defaultRate(d.Proto)
 	}
 	d.ChA, d.ChB = c.chOf(d.ChA), c.chOf(d.ChB)
 	if d.ChB == d.ChA {

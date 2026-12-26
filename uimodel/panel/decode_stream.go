@@ -574,7 +574,7 @@ func streamImageNote(hw Hardware, proto, baud int, loaded string) string {
 		want = "packet"
 	case proto > framecalc.ProtoFlexRay && proto != framecalc.ProtoMIDI:
 		want = "qualify" // the symbol trigger, its records decoded in software
-		if soft = hw.StreamMode(proto-1, baud, proto == framecalc.ProtoOneWire && baud >= 100000); soft == "gap-free" {
+		if soft = hw.StreamMode(proto-1, baud, proto == framecalc.ProtoOneWire && framecalc.OneWireOverdrive(baud)); soft == "gap-free" {
 			want = "stream"
 		}
 	}
@@ -599,7 +599,7 @@ func streamModeText(s *sv) string {
 	if s.streamMode != "" {
 		return s.streamMode
 	}
-	switch s.hw.StreamMode(s.decProto-1, s.decBaud, s.decProto == framecalc.ProtoOneWire && s.decBaud >= 100000) {
+	switch s.hw.StreamMode(s.decProto-1, s.decBaud, s.decProto == framecalc.ProtoOneWire && framecalc.OneWireOverdrive(s.decBaud)) {
 	case "gap-free":
 		return "gap-free, software decode of the continuous stream"
 	case "captures":

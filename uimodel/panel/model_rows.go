@@ -1961,7 +1961,7 @@ func busTabRows() []*row {
 	}
 	parity := parityRow()
 	rows := append([]*row{proto, format}, streamRows()...)
-	rows = append(rows, baud, rate, dataRateRow(), parity, lineRow(), line, scl, sda, clk, data, spiMode, bitOrder)
+	rows = append(rows, baud, rate, dataRateRow(), oneWireRow(), parity, lineRow(), line, scl, sda, clk, data, spiMode, bitOrder)
 	rows = append(rows, spiTimingRows(isSPI)...)
 	rows = append(rows, busDetectRow())
 	rows = append(rows, layerRows()...)
@@ -2027,6 +2027,24 @@ func parityRow() *row {
 	}
 	parity.def = func(c *Controller) error { return parity.set(c, 0) }
 	return parity
+}
+
+// oneWireRow is the speed the 1-Wire decoder and trigger start at: Auto finds
+// it, or it is set here.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
+func oneWireRow() *row {
+	speed := &row{
+		id: "bus.onewire_speed", label: "1-Wire speed", kind: wsview.Enum,
+		help: "Standard, or Overdrive for a bus that already runs at the fast speed. An Overdrive Skip or Match ROM on the bus is followed by itself.",
+		rel:  func(s *sv) bool { return s.decProto == framecalc.ProtoOneWire }, why: "Protocol = 1-Wire",
+		opts: staticOpts([]opt{{0, "Standard"}, {1, "Overdrive"}}),
+		get:  func(s *sv) int { return b2ic(framecalc.OneWireOverdrive(s.decBaud)) },
+		set: func(c *Controller, v int) error {
+			return c.setDecBaud(choose(v == 1, decode.OneWireOverdriveBaud, defaultRate(framecalc.ProtoOneWire)))
+		},
+	}
+	speed.def = func(c *Controller) error { return speed.set(c, 0) }
+	return speed
 }
 
 // streamRows are the BUS tab's decode stream rows.
