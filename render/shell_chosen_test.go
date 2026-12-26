@@ -187,3 +187,29 @@ func TestMeasureSaysWhichReadoutsItShows(t *testing.T) {
 	}
 	t.Fatal("no MEASURE scene")
 }
+
+// After a setting the chosen measurements are dashes until a capture taken at it
+// is there, and while the input settles, as Vpp and the frequency beside them
+// are; a stopped record keeps its own.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func TestTheChosenReadoutsAreOfTheSettingsOfNow(t *testing.T) {
+	f := rendertest.DesignFrame()
+	f.ScaleGen = 7
+	at := func(running bool, gen uint64) string {
+		texts, _ := chosenTexts(f, true, chosenMost, func(h *render.HUD) { h.Running, h.ScaleGen = running, gen })
+		return after(texts, "Vmax")
+	}
+	if got := at(true, 7); got != "3.00 V" {
+		t.Errorf("at the settings: %q", got)
+	}
+	if got := at(true, 8); got != "—" {
+		t.Errorf("after a setting: %q", got)
+	}
+	if got := at(false, 8); got != "3.00 V" {
+		t.Errorf("stopped: %q", got)
+	}
+	f.Status.Unsettled = true
+	if got := at(true, 7); got != "—" {
+		t.Errorf("while the input settles: %q", got)
+	}
+}

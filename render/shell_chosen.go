@@ -173,7 +173,7 @@ func drawChosen(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, over *overText)
 			if !ok {
 				continue
 			}
-			if !measured && f != nil && f.Len() > 0 {
+			if !measured && hud.reads(f) { // else dashes, as the standing readings'
 				if m = g.meas[ch]; m == nil {
 					m = chanMeasure(f, hud, ch)
 				}
