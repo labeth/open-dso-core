@@ -393,6 +393,13 @@ func (c *HALCycle) programPlain(s instrument.State, spec hal.TriggerSpec, zones 
 			return nil
 		}
 		be.Zone = "none: " + why
+		if c.img.due != nil && !c.onImageFor(spec) {
+			// the type runs on no more than the zones on this image: the edge
+			// meanwhile, as without zones
+			setBackend(be, "trigger", "none: "+why)
+			c.inst.SetBackends(*be)
+			return c.programEdgeMeanwhile(s, spec)
+		}
 	}
 	if !zones { // the zones chose their image
 		if name, due := c.imageDue(spec, false); due {

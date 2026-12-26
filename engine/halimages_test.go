@@ -206,9 +206,16 @@ func TestHALZonesLoadTheirImage(t *testing.T) {
 // A pulse trigger chosen on the general image, as a restored setup has it
 // (not placed on a learned swing), loads the qualifier image it runs on,
 // the edge pacing captures meanwhile, and is programmed there: the general
-// image's refusal of it never undoes the choice.
+// image's refusal of it never undoes the choice, with zones armed or not.
 // TRLC-LINKS: REQ-DSO-011
 func TestHALPulseLoadsItsImage(t *testing.T) {
+	for _, zones := range []bool{false, true} {
+		t.Run(fmt.Sprintf("zones %v", zones), func(t *testing.T) { pulseLoadsItsImage(t, zones) })
+	}
+}
+
+func pulseLoadsItsImage(t *testing.T, zones bool) {
+	t.Helper()
 	b := newImageBoard()
 	inst := instrument.New(instrument.State{
 		Channels: []hal.Channel{{On: true, VoltsDiv: 1}, {VoltsDiv: 1}}, TimeDivS: 1e-6, Running: true, Sweep: hal.Auto,
@@ -236,11 +243,12 @@ func TestHALPulseLoadsItsImage(t *testing.T) {
 	// learned swing, programmed as it is
 	if err := inst.Change(func(s *instrument.State) error {
 		s.Trigger.Configs[instrument.TrigPulse].Placed = false
+		s.Trigger.Type = instrument.TrigPulse
+		if zones {
+			s.ZoneMode, s.Zones = instrument.ZoneTrigger, []instrument.Zone{{DtHiS: 1e-6, VLo: -1, VHi: 1}}
+		}
 		return nil
 	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := inst.SetTrigTypeOf(instrument.TrigPulse); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the pulse trigger on the qualifier image", func() bool {
@@ -253,6 +261,9 @@ func TestHALPulseLoadsItsImage(t *testing.T) {
 	}
 	if st := inst.Snapshot(); st.TrigType != int(instrument.TrigPulse) || st.Image != "qualify" {
 		t.Fatalf("type %d on %q, want pulse on the qualifier image", st.TrigType, st.Image)
+	}
+	if st := inst.Snapshot(); zones != (st.ZoneBackend == "hardware") {
+		t.Fatalf("zones %v run on %q", zones, st.ZoneBackend)
 	}
 	rmu.Lock()
 	defer rmu.Unlock()
