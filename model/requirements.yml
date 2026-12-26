@@ -165,6 +165,9 @@ requirements:
     channel's V/div and offset (ADR-LINE-LEVELS).
     A match without bytes is any byte, on I2C any of the address and direction set, however the trigger is
     armed.
+    What the decoder finds of the bus by itself, the length or variant of its frames and the level of its marks,
+    is what an armed trigger waits for, on a bus chosen by hand as on one Auto found; one record read otherwise
+    does not move it.
   verificationMethods:
   - inspection
   - test
@@ -2614,6 +2617,8 @@ requirements:
   notes: Only UART, I2C and SPI map to trigger protocol numbers. Hex tokens are validated but valid byte patterns
     longer than 64 are truncated. stLastSig changes before network success, so a failed identical configuration
     is not retried by the timer. Arming controls are optimistic and HTTP status is not checked.
+    The page's trigger takes the level of the marks from the decode of the scope, or its own, on every bus whose
+    decoder finds it.
 - id: REQ-DSO-207
   title: Browser decoder selection and capture review
   text: The instrument shall dispatch configured browser decoding and maintain bounded transcript history and watch-capture

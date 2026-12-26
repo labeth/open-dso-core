@@ -324,7 +324,7 @@ func (c *Controller) display(s *sv) Display {
 		ShowC1: s.chDisp[0], ShowC2: s.chDisp[1], ShowMeas: s.showMeas, ViewMode: s.viewMode, MathMode: s.mathMode,
 		Zoom: max(s.zoom, 1), ZoomOff: s.zoomOff, Persist: s.persist, Skin: skinName(s.skin), Typeface: typefaceName(s.typeface), FFTSrc: s.fftSrc, FFTWindow: s.fftWin.Name(),
 		DecProto: s.decProto, DecBaud: s.decBaud, DecDataBaud: s.decDataBaud, DecChA: s.decChA, DecChB: s.decChB, DecCPOL: s.decCPOL, DecCPHA: s.decCPHA,
-		DecLSB: s.decLSB, DecParity: s.decParity, DecInverted: s.decInv, DecBits: s.decBits, DecLayer: s.decLayer, DecLayerAddr: s.decLayerAddr, DecLayerDir: s.decLayerDir, DecDelayNs: s.spiDelayNs(), DecFormat: s.decFormat, DecDetecting: s.ui.busDetecting, DecAuto: s.decAuto, DecNote: s.ui.busNote, CurOn: s.curOn, CurType: s.curType, CurSel: s.curSel, CurX: s.curX, CurY: s.curY,
+		DecLSB: s.decLSB, DecParity: s.decParity, DecInverted: marksOf(s.found(), s.decProto, s.decInv), DecBits: variantOf(s.found(), s.decBits), DecLayer: s.decLayer, DecLayerAddr: s.decLayerAddr, DecLayerDir: s.decLayerDir, DecDelayNs: s.spiDelayNs(), DecFormat: s.decFormat, DecDetecting: s.ui.busDetecting, DecAuto: s.decAuto, DecNote: s.ui.busNote, CurOn: s.curOn, CurType: s.curType, CurSel: s.curSel, CurX: s.curX, CurY: s.curY,
 		CurT: s.curT, CurV: s.curV, CurVCh: s.curVCh,
 		AutosetBusy: busy, AutosetMsg: amsg,
 	}

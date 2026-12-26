@@ -63,6 +63,24 @@ func PatternOf(p SerialParams) []PatternElem {
 	return out
 }
 
+// SerialUntold is what a request that no receiver takes leaves open about its
+// frames, in words; "" when it leaves nothing open. A Sony remote's, a Wiegand
+// card's, an RC remote's and another infrared code's units have the widths of
+// the frame's length or code (Bits), which the decoder finds in a frame.
+// TRLC-LINKS: REQ-DSO-013
+func SerialUntold(p SerialParams) string {
+	if p.Bits != 0 {
+		return ""
+	}
+	switch p.Proto {
+	case SerIRMP:
+		return "which infrared code this remote sends is not known yet: show one of its frames on the screen"
+	case SerIRSIRC, SerRCEncode, SerWiegand:
+		return "how long this bus's frames are is not known yet: show one of them on the screen"
+	}
+	return ""
+}
+
 // UnitMask covers one decoded unit of the protocol.
 // TRLC-LINKS: REQ-DSO-013
 func UnitMask(p SerialParams) int {

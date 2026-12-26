@@ -91,3 +91,64 @@ func TestModbusTriggerTakesTheFramingFound(t *testing.T) {
 		t.Errorf("8N1 on screen (%s): the trigger waits for parity %q", strings.TrimSpace(r.c.snap().ui.busNote), p.Parity)
 	}
 }
+
+// TestTriggerTakesTheVariantAndPolarityFound: a protocol chosen by hand, no
+// detection run: what the decoder reads by itself in the frames on screen, the
+// frame's length or variant and the level of its marks, is what an armed trigger
+// waits for and what the web's status says. One record read otherwise does not
+// move the trigger, a second does, and another protocol forgets it.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214, REQ-DSO-206
+func TestTriggerTakesTheVariantAndPolarityFound(t *testing.T) {
+	for _, x := range []struct {
+		row   string
+		bus   synth.Spec
+		proto int
+	}{
+		{"IR Sony", synth.Spec{Proto: "irsirc", Set: map[string]string{"bits": "20"}}, engine.SerIRSIRC},
+		{"Miller", synth.Spec{Proto: "miller", Set: map[string]string{"modified": "1"}}, engine.SerMiller},
+		{"IR multi", synth.Spec{Proto: "irmp", Set: map[string]string{"code": "kaseikyo"}}, engine.SerIRMP},
+		{"RC encode", synth.Spec{Proto: "rcencode"}, engine.SerRCEncode},
+		{"Morse", synth.Spec{Proto: "morse"}, engine.SerMorse},
+		{"T55xx", synth.Spec{Proto: "t55xx"}, engine.SerT55xx},
+	} {
+		r := newViewRig(t)
+		set(t, r.c, "bus.protocol", x.row)
+		r.c.setTrigTypeIndex(r.eng.stats, trigSerial)
+		press(t, r.c, "f2")
+		f := synthFrame(t, x.bus)
+		want := framecalc.Decode(f, decodeParamsOf(r.c.snap()))
+		if !want.OK || x.proto == engine.SerMiller && !want.Inverted || x.proto == engine.SerIRSIRC && want.FrameBits != 20 {
+			t.Fatalf("%s: the record decodes as %d bits, inverted %v (%s)", x.row, want.FrameBits, want.Inverted, want.Error)
+		}
+		r.show(f)
+		r.c.jobs.run.Wait()
+		bits := 8
+		if variantProto(x.proto + 1) {
+			bits = want.FrameBits
+		}
+		if p := r.eng.SerialConfig(); p.Proto != x.proto || p.Bits != bits || p.Inverted != want.Inverted {
+			t.Errorf("%s: the trigger waits on protocol %d of %d bits, inverted %v; the screen shows %d and %v", x.row, p.Proto, p.Bits, p.Inverted, bits, want.Inverted)
+		}
+		if d := r.c.display(r.c.snap()); d.DecInverted != want.Inverted || variantProto(x.proto+1) && d.DecBits != want.FrameBits {
+			t.Errorf("%s: the web is told %d bits, inverted %v", x.row, d.DecBits, d.DecInverted)
+		}
+		other := want
+		other.Inverted = !want.Inverted
+		r.c.noteBusFound(r.c.snap(), &other)
+		r.c.noteBusFound(r.c.snap(), &want)
+		r.c.noteBusFound(r.c.snap(), &other)
+		r.c.jobs.run.Wait()
+		if p := r.eng.SerialConfig(); p.Inverted != want.Inverted {
+			t.Errorf("%s: one record read otherwise moves the trigger", x.row)
+		}
+		r.c.noteBusFound(r.c.snap(), &other)
+		r.c.jobs.run.Wait()
+		if p := r.eng.SerialConfig(); p.Inverted == want.Inverted {
+			t.Errorf("%s: the bus turned over and the trigger did not follow", x.row)
+		}
+		set(t, r.c, "bus.protocol", "Wiegand")
+		if p := r.eng.SerialConfig(); p.Bits != 0 || p.Inverted {
+			t.Errorf("%s: a Wiegand bus chosen after it waits for %d bits, inverted %v", x.row, p.Bits, p.Inverted)
+		}
+	}
+}
