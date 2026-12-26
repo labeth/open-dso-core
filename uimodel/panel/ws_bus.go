@@ -586,12 +586,24 @@ func busSelected(a *anaState, rows []Packet, partial bool) int {
 		return -1
 	}
 	if partial {
-		return 0
+		return clampInt(a.cutSel, 0, len(rows)-1)
 	}
 	return clampInt(a.list.Selected(), 0, len(rows)-1)
 }
 
-// busSelect moves the selection by dir packets.
+// selectRow selects row i of the n listed, the nearest one there is: one of
+// the kept packets, or of the capture's cut ones where those are listed (c.amu).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) selectRow(i, n int, partial bool) {
+	i = clampInt(i, 0, n-1)
+	if partial {
+		a.cutSel = i
+		return
+	}
+	a.list.Select(i)
+}
+
+// busAdjust moves the selection by dir packets.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-213
 func (c *Controller) busAdjust(dir int) {
 	s := c.snap()
@@ -608,9 +620,7 @@ func (c *Controller) busAdjust(dir int) {
 		return
 	}
 	sel := busSelected(&c.ana, rows, partial)
-	if !partial {
-		c.ana.list.Select(clampInt(sel+dir, 0, len(rows)-1))
-	}
+	c.ana.selectRow(sel+dir, len(rows), partial)
 	p := rows[clampInt(sel+dir, 0, len(rows)-1)]
 	g := c.ana.g
 	c.amu.Unlock()
@@ -646,9 +656,7 @@ func (c *Controller) busNextMatch(dir, steps int) {
 		}
 	}
 	if hit >= 0 {
-		if !partial {
-			c.ana.list.Select(hit)
-		}
+		c.ana.selectRow(hit, len(rows), partial)
 		p, g := rows[hit], c.ana.g
 		c.amu.Unlock()
 		if s.zoom > 1 {
@@ -675,6 +683,7 @@ func (c *Controller) busToTrigger(s *sv) {
 	}
 	c.amu.Lock()
 	c.ana.list.SelectFirst()
+	c.ana.cutSel = 0
 	c.amu.Unlock()
 }
 
@@ -2532,6 +2541,7 @@ func (c *Controller) openPickWS() {
 	sel := busSelected(&c.ana, rows, partial)
 	var toks [][]string
 	var starts []bool
+	proto := c.ana.res.Proto
 	for _, p := range rows {
 		toks = append(toks, packetToks(p))
 		starts = append(starts, true)
@@ -2541,9 +2551,8 @@ func (c *Controller) openPickWS() {
 		c.toast("No packets on screen to pick from", 1600*time.Millisecond)
 		return
 	}
-	_ = s
 	c.mu.Lock()
-	c.ui.pick = pickFrom(toks, starts, sel, c.ana.res.Proto)
+	c.ui.pick = pickFrom(toks, starts, sel, proto)
 	c.ui.wpick, c.ui.adj2 = true, false
 	c.mu.Unlock()
 }

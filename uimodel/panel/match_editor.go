@@ -483,16 +483,46 @@ func (k *matchEditor) press(key string) {
 
 // ---- the byte picker ----
 
-// pickFrom builds the picker's bytes from packets, starting at packet start.
+// pickBytes is how many decoded bytes the picker offers.
+const pickBytes = 256
+
+// pickPackets are the packets of rows the picker offers around packet at:
+// whole ones, as many of pickBytes as there are, half of them before it.
+// TRLC-LINKS: REQ-DSO-214
+func pickPackets(rows [][]string, at int) (from, to int) {
+	from, to = at, min(at+1, len(rows))
+	n := 0
+	for _, r := range rows[from:to] {
+		n += len(r)
+	}
+	before := func(most int) {
+		for from > 0 && n+len(rows[from-1]) <= most {
+			from--
+			n += len(rows[from])
+		}
+	}
+	before(pickBytes / 2)
+	for to < len(rows) && n+len(rows[to]) <= pickBytes {
+		n += len(rows[to])
+		to++
+	}
+	before(pickBytes)
+	return from, to
+}
+
+// pickFrom builds the picker's bytes from the packets around packet startPkt,
+// starting at it.
 // TRLC-LINKS: REQ-DSO-214
 func pickFrom(rows [][]string, starts []bool, startPkt int, proto string) pickState {
 	p := pickState{unit: pickUnitOf(proto), proto: proto}
-	for i, toks := range rows {
+	from, to := pickPackets(rows, clampInt(startPkt, 0, max(0, len(rows)-1)))
+	for i := from; i < to; i++ {
+		toks := rows[i]
 		if i == startPkt {
 			p.start = len(p.toks)
 		}
 		for j, t := range toks {
-			if len(p.toks) < 256 {
+			if len(p.toks) < pickBytes {
 				p.toks = append(p.toks, wsview.PickTok{Text: t, Start: j == 0 && (i > 0 || starts[0])})
 			}
 		}
