@@ -136,6 +136,7 @@ type shellGeo struct {
 	inPlot         bool                      // Scope's readings and status are written inside the plot
 	meas           [MaxChans]*measure.Result // the traces' measurements, when the layout asked for them
 	read           readPlace                 // where those are, clear of the traces (shell_readings.go)
+	chosen         int                       // the rows of the measurements chosen beside them (shell_chosen.go)
 	focus          bool                      // the plot takes the whole screen (Layout.Focus)
 	noteT          int                       // the notes' own strip over the foot begins here (0: none, shell_notes.go)
 	tight          bool                      // a Y-T plot: margins as wide as their numbers, the ruler and the T badges inside
@@ -359,9 +360,12 @@ func shellLayoutOver(sm *Metrics, f *sample.Frame, hud HUD, strip int) shellGeo 
 		l, r := axisMargins(hud, g.m)
 		g.setMargins(l, r, 1, 1)
 		g.tight = true
+		if g.inPlot && ui.WS == wsview.Scope {
+			g.chosen = chosenRows(hud, g.gw-2*readEnd)
+		}
 		if g.inPlot && (ui.WS == wsview.Scope || inPlotSays(hud)) {
 			if g.read = readHold.place(f, hud, &g, strip == 0); g.read == readStrip { // a trace runs through both rows: they get their own
-				g.cvB -= shStatusH * readRows(hud)
+				g.cvB -= shStatusH * readRows(hud, &g)
 				g.setMargins(l, r, 1, 1)
 			}
 		}

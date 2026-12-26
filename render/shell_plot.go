@@ -809,8 +809,8 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx, away i
 	}
 	end := g.gx + g.gw
 	bottom := g.gy + p.last() - 13 // over the ruler
-	if readRows(hud) > 1 && g.read == readBottom {
-		bottom -= shStatusH // and over the status line
+	if g.read == readBottom {
+		bottom -= shStatusH * (readRows(hud, &g) - 1) // and over the chosen measurements and the status line
 	}
 	if g.inPlot && g.read == readBottom {
 		bottom -= shStatusH // and over Scope's readings
@@ -908,7 +908,7 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx, away i
 type overText struct {
 	w, last int // the plot's columns and its last row; 0 columns: no Y-T plot
 	n       int
-	boxes   [40]image.Rectangle // on the page
+	boxes   [72]image.Rectangle // on the page
 }
 
 // add takes box b in; o may be nil, an empty b is none.

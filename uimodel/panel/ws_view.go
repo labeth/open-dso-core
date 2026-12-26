@@ -548,7 +548,7 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 		out = append(out, dim("COMPARE (F5) shows each reference against the live trace."))
 	case tabIDMeas:
 		if s.showMeas {
-			out = append(out, dim(fmt.Sprintf("%d of at most %d readouts on screen", len(s.meas), maxMeasItems)))
+			out = append(out, dim(fmt.Sprintf("%d of at most %d readouts, on SCOPE's Y-T picture", len(s.meas), maxMeasItems)))
 		} else {
 			out = append(out, dim("Readouts hidden (Readouts = On shows them)"))
 		}

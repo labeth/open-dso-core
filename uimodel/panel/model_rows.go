@@ -1204,7 +1204,7 @@ func measChanOpts(s *sv) []opt {
 func measRows() []*row {
 	readouts := &row{
 		id: "meas.readouts", label: "Readouts", kind: wsview.Enum,
-		help: "Show the chosen measurements in boxes on the trace.",
+		help: "Show the chosen measurements on SCOPE's Y-T picture, beside each channel's Vpp and frequency.",
 		opts: staticOpts(onOff),
 		get:  func(s *sv) int { return b2ic(s.showMeas) },
 		set: func(c *Controller, v int) error {
