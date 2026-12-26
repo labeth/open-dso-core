@@ -444,10 +444,10 @@ function applyStatus() {
   for (const ch of chans) if (ch > 2) for (const k of ["bwl", "inv"]) if (st[k + ch] !== undefined) setFromStatus($(k + ch), +st[k + ch]);
   // The strip's trigger caption names the type (and the bytes of an armed serial trigger).
   {
-    const types = ["Edge", "Pulse", "Slope", "Video"];
+    const type = (st.trig && st.trig.type) || ["edge", "pulse", "slope", "video"][st.trig_type || 0] || "edge";
     const serial = !!st.serial_mode && typeof stArmed === "function";
     const pat = serial ? ($("stBytes").value.trim() || "any") : "";
-    const cap = (serial ? "Serial " + pat : types[st.trig_type || 0] || "Edge");
+    const cap = (serial ? "Serial " + pat : trigTypeLabel(type));
     if ($("trigCap").textContent !== cap) $("trigCap").textContent = cap;
   }
   // Sliders read/emit tip-referred volts. Their span and step follow each

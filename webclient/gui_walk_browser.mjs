@@ -194,5 +194,15 @@ run(async (t) => {
     t.ok(r.panned === 0, "W9 nor does the overview strip pan on: " + r.panned);
   });
 
+  await walk("W10", async () => {
+    await page.route("**/api/status", async (route) => {
+      const r = await route.fetch(), j = await r.json();
+      await route.fulfill({ response: r, json: { ...j, trig: { type: "setup_hold" } } });
+    });
+    await t.until(async () => (await page.textContent("#trigCap")) === "Setup hold", "W10 the strip names a trigger type past the first four");
+    await page.unroute("**/api/status");
+    await t.until(async () => (await page.textContent("#trigCap")) === "Edge", "W10 and Edge again");
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
