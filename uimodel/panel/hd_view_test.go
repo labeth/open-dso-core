@@ -1364,6 +1364,10 @@ func TestHDKeptFiguresAreTheFigures(t *testing.T) {
 		drawers = append(drawers, id)
 	}
 	slices.Sort(drawers)
+	stack := func() string {
+		s := r.c.snap()
+		return fmt.Sprint(s.srActive, s.srSeeding, s.srStatus)
+	}
 	steps := 600
 	if testing.Short() {
 		steps = 60
@@ -1392,14 +1396,21 @@ func TestHDKeptFiguresAreTheFigures(t *testing.T) {
 		}
 		r.u.Drawer, r.u.Page = drawers[rnd.IntN(len(drawers))], 1+rnd.IntN(4)
 		r.u.Reference, r.u.Selected = rnd.IntN(2), rnd.IntN(2)
-		r.fill()
+		var v2 touchui.View
+		for range 50 { // a stack that builds beside the test changes its line: both views are to be of one
+			was := stack()
+			r.fill()
+			u2 := HDState{Frame: r.u.Frame, Drawer: r.u.Drawer, Page: r.u.Page, Reference: r.u.Reference, Selected: r.u.Selected}
+			k, k2 := &r.u.cache.spec, &u2.cache.spec // the spectrum's top is the one before while it is right
+			k2.ch, k2.vpc, k2.top, k2.levels = k.ch, k.vpc, k.top, slices.Clone(k.levels)
+			v2 = touchui.View{}
+			r.c.HDView(&v2, &u2)
+			if stack() == was {
+				break
+			}
+		}
 		name := fmt.Sprintf("step %d, %s", i, w.id)
 		checkView(t, name, &r.v)
-		u2 := HDState{Frame: r.u.Frame, Drawer: r.u.Drawer, Page: r.u.Page, Reference: r.u.Reference, Selected: r.u.Selected}
-		var v2 touchui.View
-		k, k2 := &r.u.cache.spec, &u2.cache.spec // the spectrum's top is the one before while it is right
-		k2.ch, k2.vpc, k2.top, k2.levels = k.ch, k.vpc, k.top, slices.Clone(k.levels)
-		r.c.HDView(&v2, &u2)
 		for k := range v2.Measure.Rows { // the bars are of the views before
 			v2.Measure.Rows[k].Bars = r.v.Measure.Rows[k].Bars
 		}
