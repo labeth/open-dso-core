@@ -60,7 +60,7 @@ func (a *Agent) newUpload(dest string, size int64, sha string, mode uint32) (str
 	// Temp file in the DESTINATION's directory so the final rename is same-
 	// filesystem (a fixed staging dir on the stick can't rename to a /tmp dest
 	// — that is a cross-device link error).
-	tmp := filepath.Join(filepath.Dir(dest), "."+id+".part")
+	tmp := filepath.Join(filepath.Dir(dest), "."+id+partSuffix)
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0o600) //nolint:gosec // the put RPC writes where the operator says; commit applies the requested mode
 	if err != nil {
 		return "", err
@@ -75,6 +75,19 @@ func (a *Agent) newUpload(dest string, size int64, sha string, mode uint32) (str
 		hash: sha256.New(),
 	}
 	return id, nil
+}
+
+// partSuffix ends a partial upload's file name (".up-<id>.part").
+const partSuffix = ".part"
+
+// dropPartials removes the partial uploads a former agent left in the staging
+// area: their sessions ended with it, by an update or a power cut.
+// TRLC-LINKS: REQ-DSO-106
+func (a *Agent) dropPartials() {
+	left, _ := filepath.Glob(filepath.Join(a.store.StagingDir(), ".up-*"+partSuffix)) // the pattern is well formed
+	for _, f := range left {
+		a.log.Printf("upload: %s was left unfinished: removed (%v)", filepath.Base(f), os.Remove(f))
+	}
 }
 
 // evictStale drops the sessions older than 10 minutes and removes their

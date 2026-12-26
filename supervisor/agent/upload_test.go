@@ -5,6 +5,7 @@ package agent
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -111,5 +112,26 @@ func TestUploadEvictionWaitsForAChunk(t *testing.T) {
 	}
 	if _, err := a.getUpload(id); err == nil {
 		t.Error("the stale session survived eviction")
+	}
+}
+
+// A partial upload whose agent has gone is removed when the next one starts;
+// nothing else in the staging area is.
+// TRLC-LINKS: REQ-DSO-106
+func TestAFormerAgentsPartialUploadsAreRemoved(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	if _, err := a.newUpload(filepath.Join(a.store.StagingDir(), "app.upload"), 10, "00", 0); err != nil {
+		t.Fatal(err)
+	}
+	whole := filepath.Join(a.store.StagingDir(), "app.upload")
+	if err := os.WriteFile(whole, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	next := New(a.cfg, a.board, "test")
+	next.dropPartials()
+	left, _ := os.ReadDir(a.store.StagingDir())
+	if len(left) != 1 || left[0].Name() != "app.upload" {
+		t.Errorf("left in the staging area: %v", left)
 	}
 }
