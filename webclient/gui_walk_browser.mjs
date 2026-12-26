@@ -301,5 +301,20 @@ run(async (t) => {
     t.ok(await po.value("v-line") === "525" && /set to 525/.test(await po.text("toast")), "P4 and that is shown and said: " + await po.text("toast"));
   });
 
+  await walk("S7", async () => {
+    // the phone's Sound tab, a scope that refuses
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await phone.route("**/api/set", (route) => route.fulfill({ json: { ok: false, err: "a stream is on" } }));
+      await phone.goto(url + "/remote");
+      await phone.click('[data-tabbar="sound"]');
+      await phone.click(".snd-single");
+      await phone.waitForFunction(() => /a stream is on/.test(document.body.textContent), null, { timeout: 5000 });
+      t.ok(true, "S7 a refused SINGLE is told on the phone");
+      t.ok(await phone.evaluate(() => [...document.querySelectorAll(".snd-seg .seg-b")].map((b) => b.textContent).join()) === "CH1,CH2,CH1,CH2,Stereo", "S6 the Sound tab names CH1 and CH2");
+    } finally { await phone.close(); }
+  });
+
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

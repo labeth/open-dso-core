@@ -542,17 +542,19 @@
         b.setAttribute("aria-label", labelFor(id) + " clockwise" + (hi ? " to " + disp(hi.text) : ": at the end"));
       });
     } else if (id === "trig.edge") {
-      // the two things people flip: the source (C1/C2) and the slope (rise/fall)
+      // the two things people flip: the source (the next channel) and the slope
       const a = qb({ q: "src" }, "sans"), b = qb({ q: "slope" }, "sans");
       // TRLC-LINKS: REQ-DSO-220
-      press(a, { onTap: () => setRow(id, { value: row(id).Value ^ 2 }) });
+      const flip = (part) => { const o = RC.otherEdge(row(id), part); if (o) setRow(id, { value: o.Value }); };
       // TRLC-LINKS: REQ-DSO-220
-      press(b, { onTap: () => setRow(id, { value: row(id).Value ^ 1 }) });
+      press(a, { onTap: () => flip(1) });
+      // TRLC-LINKS: REQ-DSO-220
+      press(b, { onTap: () => flip(2) });
       q.append(a, b);
       bind(q, () => {
         // TRLC-LINKS: REQ-DSO-220
-        const r = row(id), lab = (v) => ((r.Options || []).find((o) => o.Value === v) || { Text: String(v) }).Text;
-        a.textContent = lab(r.Value ^ 2); b.textContent = lab(r.Value ^ 1);
+        const lab = (part) => (RC.otherEdge(row(id), part) || { Text: "" }).Text;
+        a.textContent = lab(1); b.textContent = lab(2);
         a.setAttribute("aria-label", "Trigger source: " + a.textContent); b.setAttribute("aria-label", "Trigger slope: " + b.textContent);
       });
     } else if (r0.Kind === "enum" && r0.Options.length <= 3 && r0.Options.every((o) => short(o.Text).length <= 6)) {
@@ -1273,7 +1275,7 @@
     box.append(
       h("h3", { text: "Home" }),
       P("Each tile is one setting with its value. Tap the tile to open it: options, or steppers, a drag strip and a keypad with units. The two buttons under the value go one step either way and say where they go; hold one to keep stepping. Right is clockwise, as on the scope's knobs, so for time/div and V/div right goes toward ns and mV."),
-      P("The top two rows are the same in every workspace (Time/div, Trigger level, CH1 and CH2 V/div); the rows below belong to the workspace. Long press a tile (or Edit tiles) to move, remove or add tiles; each workspace keeps its own."),
+      P("The top two rows are the same in every workspace (Time/div, Trigger level, each channel's V/div); the rows below belong to the workspace. Long press a tile (or Edit tiles) to move, remove or add tiles; each workspace keeps its own."),
       h("h3", { text: "Workspaces" }),
       P("The chips at the top of Home switch SCOPE, BUS, SPECTRUM, MEASURE and COMPARE, even while the scope shows a menu: its menu stays as it is. Tap the active chip again for its next view, as its F-key does on the scope; the line under it says which."),
       h("h3", { text: "Menus" }),
@@ -1281,7 +1283,7 @@
       h("h3", { text: "History" }),
       P("Every change of a setting, made here or on the scope (its knobs, keys and menus), newest first, with where it came from. Undo puts the old value back, and the undo is itself a change you can undo. Steps on one setting in a row make one entry. Tap an entry for its details and to go back to before it (a 1 s hold). History is kept on this phone."),
       h("h3", { text: "Keys" }),
-      P("Force, Set to 50 %, Print, the 1 and 2 keys (channel on / off), the knob pushes (level to 50 %, offset to 0 V, trigger to the centre, Zoom), the Adjust and Position jobs, the menu keys (they open the menu here) and Default Setup (hold it for 1 s)."),
+      P("Force, Set to 50 %, Print, the channel keys (channel on / off), the knob pushes (level to 50 %, offset to 0 V, trigger to the centre, Zoom), the Adjust and Position jobs, the menu keys (they open the menu here) and Default Setup (hold it for 1 s)."),
       h("h3", { text: "The phone" }),
       P("The eye keeps the screen on: with a wake lock where the browser has one, else (the scope serves plain HTTP, where browsers have none) with a muted video behind the remote, or, on an iPhone or with Stronger keep-awake in Keys, a video with a silent sound track. The corner button goes fullscreen on Android. An iPhone has no fullscreen for pages: Share, Add to Home Screen opens the remote without browser bars."));
     // TRLC-LINKS: REQ-DSO-220
@@ -1677,13 +1679,13 @@
     const v2 = key("ch2", "2", "CH2 on / off", () => pressKey("ch2"));
     const v3 = key("ch3", "3", "CH3 on / off", () => pressKey("ch3"));
     const v4 = key("ch4", "4", "CH4 on / off", () => pressKey("ch4"));
+    const posB = [1, 2, 3, 4].map((n) => key("ch" + n + "pospush", "CH" + n + " Position", "Zero: 0 V", () => pressKey("ch" + n + "pospush", "CH" + n + " Position push: 0 V")));
     const zoomB = key("tdivpush", "S/DIV push", "Zoom", () => pressKey("tdivpush"));
     const hposB = key("horizpospush", "Position push", "centre", () => pressKey("horizpospush", "", true));
     group("Trigger", "k3", [key("force", "Force", "trigger now", () => pressKey("force")),
       key("set50", "Set to 50 %", "level", () => pressKey("set50", "Set to 50 %")),
       key("triglvlpush", "Level push", "50 %", () => pressKey("triglvlpush"))]);
-    group("Vertical", "k2", [v1, v2, v3, v4, key("ch1pospush", "CH1 Position", "Zero: 0 V", () => pressKey("ch1pospush", "CH1 Position push: 0 V")),
-      key("ch2pospush", "CH2 Position", "Zero: 0 V", () => pressKey("ch2pospush", "CH2 Position push: 0 V"))]);
+    group("Vertical", "k2", [v1, v2, v3, v4, ...posB]);
     group("Horizontal", "k2", [zoomB, hposB]);
     // TRLC-LINKS: REQ-DSO-220
     const helpB = button({ label: "Help", sub: "this remote", onTap: () => openHelp() });
@@ -1719,7 +1721,7 @@
       hposB.setSub(scopeMenu() ? "waits: scope menu open" : cap(t.position.push || "centre"));
       hposB.disabled = scopeMenu();
       const z = row("time.zoom");
-      for (const [ch, k] of [[3, v3], [4, v4], [3, mk.find((b) => b.dataset.k === "menu:ch3")], [4, mk.find((b) => b.dataset.k === "menu:ch4")]]) k.hidden = !row("ch" + ch + ".vdiv");
+      for (const [ch, k] of [[3, v3], [4, v4], [3, posB[2]], [4, posB[3]], [3, mk.find((b) => b.dataset.k === "menu:ch3")], [4, mk.find((b) => b.dataset.k === "menu:ch4")]]) k.hidden = !row("ch" + ch + ".vdiv");
       zoomB.setSub("Zoom: " + (!z || z.Value === 1 ? "off" : z.Text));
       const wk = Wake.state(), fs = Full.state(), st = Wake.strong();
       awk.setAttribute("aria-checked", wk.on ? "true" : "false");

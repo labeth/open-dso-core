@@ -107,10 +107,14 @@
     try { await sndTakeScope(c); } catch (e) { toast("SOUND: " + e.message, "err"); }
   }
 
-  // ctl sends RUN/STOP or SINGLE to the scope.
+  // ctl sends RUN/STOP or SINGLE to the scope; a refusal is told.
   // TRLC-LINKS: REQ-DSO-275
   async function ctl(control, value) {
-    try { await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ control, value }) }); } catch (e) { toast("SOUND: " + e.message, "err"); }
+    try {
+      const r = await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ control, value }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.ok === false) throw new Error(j.err || j.error || "the scope did not take it");
+    } catch (e) { toast("SOUND: " + e.message, "err"); }
     S.pollAt = 0;
   }
 

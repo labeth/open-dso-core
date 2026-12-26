@@ -89,6 +89,17 @@ function withRow(model, id, v, t) {
 }
 
 // ---- formatting --------------------------------------------------------------------------
+test("the trigger tile's two buttons reach every channel and every slope", () => {
+  const Options = [];
+  for (let ch = 0; ch < 4; ch++) Options.push({ Value: 2 * ch, Text: "CH" + (ch + 1) + " Rise" }, { Value: 2 * ch + 1, Text: "CH" + (ch + 1) + " Fall" });
+  let r = { Options, Value: 1 };
+  const seen = [];
+  for (let k = 0; k < 4; k++) { r = { Options, Value: RC.otherEdge(r, 1).Value }; seen.push(r.Value); }
+  assert.deepEqual(seen, [3, 5, 7, 1], "the next channel, the same slope");
+  assert.equal(RC.otherEdge(r, 2).Text, "CH1 Rise");
+  assert.equal(RC.otherEdge({ Options: Options.slice(0, 2), Value: 0 }, 1), null, "one channel: nothing to go to");
+});
+
 test("the scope's texts read on the phone as on its screen", () => {
   for (const [raw, want] of JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "../render/testdata/shell_texts.json"), "utf8"))) {
     assert.equal(RC.pretty(raw), want);

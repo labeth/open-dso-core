@@ -165,6 +165,25 @@
     return { value: t, text: fmtValue(row, t) };
   }
 
+  // sourceAndSlope splits a trigger source and slope choice ("CH3 Fall") in
+  // its two parts, null for another text.
+  // TRLC-LINKS: REQ-DSO-220
+  function sourceAndSlope(o) { return /^(CH?\d)\s+(\S+)$/.exec(o.Text); }
+
+  // otherEdge is the choice of the trigger's source and slope row one tap
+  // reaches: the next channel with the same slope (part 1), or the same
+  // channel's next slope (part 2); after the last comes the first.
+  // TRLC-LINKS: REQ-DSO-220
+  function otherEdge(row, part) {
+    const all = row.Options || [], i = all.findIndex((o) => o.Value === row.Value), now = i < 0 ? null : sourceAndSlope(all[i]);
+    if (!now) return null;
+    for (let k = 1; k < all.length; k++) {
+      const o = all[(i + k) % all.length], m = sourceAndSlope(o);
+      if (m && m[3 - part] === now[3 - part] && m[part] !== now[part]) return o;
+    }
+    return null;
+  }
+
   // turn is the value a clockwise (cw = +1) or counter-clockwise (-1) detent
   // reaches, n detents on.
   // TRLC-LINKS: REQ-DSO-220
@@ -823,7 +842,7 @@
   }
 
   const RC = {
-    g3, si, sgnSI, hex2, fmtValue, pretty, compact, near, neighbour, turn, CW_DOWN, parseNumber, numberHint, nearestLadder,
+    g3, si, sgnSI, hex2, fmtValue, pretty, compact, near, neighbour, otherEdge, turn, CW_DOWN, parseNumber, numberHint, nearestLadder,
     unitKeys, numKey, isHex, hexNumKey, parseMatch, quoteText, hexKey, MATCH_MAX, index, isSwitch, isSlot, SYN, NAME, label, words, within1, search,
     matchPlace, tracked, snapshot, diff, okEntry, History, ago, tools, turnWords, MERGE_MS,
   };
