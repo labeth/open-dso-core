@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -227,8 +228,11 @@ func hGet(_ *Agent, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	buf := make([]byte, n)
-	m, rerr := f.ReadAt(buf, p.Offset)
-	eof := rerr != nil
+	m, err := f.ReadAt(buf, p.Offset)
+	eof := errors.Is(err, io.EOF)
+	if err != nil && !eof {
+		return nil, err // a stick that fails in the middle is not the file's end
+	}
 	return map[string]any{
 		"data":   buf[:m], // encoding/json writes []byte as standard base64
 		"offset": p.Offset,
