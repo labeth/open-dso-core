@@ -12,7 +12,11 @@ importScripts("decode.js", "decode_sent.js", "decode_canfd.js", "decode_arinc429
   "webdec.js");
 webdecInstall(self);
 
-const wd = { on: false, base: "", sess: null, seq: 0, stat: null, statAt: 0, postAt: 0, gen: 0, posting: false, refused: false };
+const wd = { on: false, base: "", sess: null, seq: 0, stat: null, statAt: 0, postAt: 0, gen: 0, posting: false, refused: false, retryAt: 0 };
+
+// A post carries at most WD_BATCH frames (the scope queues 65536), and WD_KEEP
+// are kept while it takes none.
+const WD_BATCH = 8192, WD_KEEP = 1 << 18;
 
 // wdSleep waits ms.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
@@ -22,7 +26,7 @@ function wdSleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 function wdNewStat(hdr) {
   return { session: hdr ? hdr.session : 0, proto: hdr ? hdr.proto : "", periodS: hdr ? hdr.periodS : 0, words: 0, bytes: 0, frames: 0,
-    losses: 0, dropped: 0, lagS: 0, busyMs: 0, t0: performance.now(), err: "" };
+    lost: 0, waiting: 0, lagS: 0, busyMs: 0, t0: performance.now(), err: "" };
 }
 
 // wdStatus tells the page how the decode goes.
@@ -32,31 +36,50 @@ function wdStatus(active, why) {
   const sess = wd.sess;
   const wall = (performance.now() - s.t0) / 1e3;
   postMessage({ type: "status", active, why: why || "", session: s.session, proto: s.proto, words: s.words, bytes: s.bytes,
-    frames: s.frames, losses: s.losses, dropped: s.dropped, lagS: s.lagS, wallS: wall, busyMs: s.busyMs,
+    frames: s.frames, lost: s.lost, waiting: s.waiting, lagS: s.lagS, wallS: wall, busyMs: s.busyMs,
     decodeMs: sess ? sess.decodeMs : 0, samples: sess ? sess.samplesIn : 0, edges: sess ? sess.edgesIn : 0, err: s.err });
 }
 
-// wdPost sends the session's frames (and the words it lost) to the scope.
+// wdPost sends the session's frames (and the words it lost) to the scope. What
+// the scope did not take (its queue is full, no connection) is kept and sent
+// again; false says the scope took the decode back or the stream ended, and
+// counts itself what was not posted.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 async function wdPost(force) {
   const sess = wd.sess;
   if (!sess) return true;
-  const frames = sess.takeFrames();
-  const losses = sess.losses.splice(0);
   const now = performance.now();
-  if (!frames.length && !losses.length && !force && now - wd.postAt < 500) return true;
+  sess.trim(WD_KEEP);
+  wd.stat.waiting = sess.frames.length;
+  if (!force && now < wd.retryAt) return true;
+  const b = sess.batch(WD_BATCH);
+  if (!b.frames.length && !b.losses.length && !force && now - wd.postAt < 500) return true;
   wd.postAt = now;
-  wd.stat.frames += frames.length;
-  wd.stat.losses += losses.length;
-  const t0 = performance.now();
-  const body = webdecFramesBody(sess.info.session, sess.position(), frames, losses);
-  wd.stat.busyMs += performance.now() - t0;
+  const body = webdecFramesBody(sess.info.session, b.through, b.frames, b.losses);
+  const stat = wd.stat;
+  stat.busyMs += performance.now() - now;
+  let err = "";
   try {
     const r = await fetch(wd.base + "/api/stream/frames.bin", { method: "POST", body, headers: { "Content-Type": "application/octet-stream" } });
     if (r.status === 409) return false; // the scope took the decode back, or the stream ended
+    if (r.status === 400 || r.status === 413) { // not to be sent again: said as words lost
+      sess.refuse(b);
+      stat.err = "the scope refused the frames";
+      return true;
+    }
+    if (!r.ok) err = r.status === 503 ? "the scope's queue is full" : "the scope answered " + r.status;
   } catch (e) {
-    wd.stat.err = "post: " + (e && e.message);
+    err = "no connection to the scope";
   }
+  stat.err = err && err + ", sending again";
+  if (err) {
+    wd.retryAt = performance.now() + 250;
+    return true;
+  }
+  sess.posted(b);
+  stat.frames += b.frames.length;
+  for (const l of b.losses) stat.lost += l.words;
+  stat.waiting = sess.frames.length;
   return true;
 }
 
@@ -121,7 +144,7 @@ async function wdLoop(gen) {
       }
       if (wd.stat) wdStatus(true); // the last word on the session before
       wd.stat = wdNewStat(hdr);
-    } else if (hdr.dropped) wd.stat.dropped += hdr.dropped;
+    }
     for (const c of rep.chunks) {
       wd.sess.feedChunk(c);
       wd.stat.words += c.words;

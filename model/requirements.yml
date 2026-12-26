@@ -3470,7 +3470,8 @@ requirements:
   title: Decoded stream of the protocols beyond the first ten
   text: The instrument shall stream each protocol of REQ-SDS-232 to REQ-SDS-236 into the decoded-stream transcript,
     gap-free where its shortest feature spans three and a half buckets of the gap-free stream, and as back-to-back
-    records otherwise, and show which of the two it streams in.
+    records otherwise, show which of the two it streams in, and say in the transcript each stretch of the stream
+    that was not decoded, at its place and with its size.
   status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
@@ -3495,6 +3496,10 @@ requirements:
     (the symbol trigger has no error token); a stop on a value ends a gap-free transcript at the frame software
     read it in, and the record shown is the symbol trigger's on that value. MIDI and USB full speed stream through
     their receivers' decoded events.
+    A page that decodes the stream (ADR-STREAM-CLIENT-DECODE) sends frames the scope did not take again, and
+    marks between its frames the words the scope's ring gave up, those the stream itself lost and those no page
+    read before it. The frame cut when a page takes a stream over, and the words a page had not decoded when the
+    stream ended, the scope says itself.
   sourceRefs:
   - CODE-DECODE-DECODE-CLOCKED-TEST-GO
   - CODE-DECODE-EDGELINE-CPU-TEST-GO

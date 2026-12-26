@@ -567,7 +567,7 @@ func (c clientDecode) ReadWords(seq uint64, limit int, wait time.Duration, dst [
 	for _, ch := range cw.Chunks {
 		dst = append(dst, wire.WordChunk{Index: ch.Index, Words: ch.Words, Break: ch.Break, Check: ch.Check, Enc: ch.Enc})
 	}
-	return wire.Words{Info: cw.Info, Chunks: dst, Dropped: cw.Dropped, Next: cw.Next, Lag: cw.Lag}, func() {
+	return wire.Words{Info: cw.Info, Chunks: dst, Dropped: cw.Dropped, Next: cw.Next, Lag: cw.Lag, Decoded: cw.Decoded}, func() {
 		release()
 		clear(*ec)
 		engineChunks.Put(ec)
@@ -585,6 +585,9 @@ func (c clientDecode) PostFrames(body []byte) error {
 	err := c.cd.PostClientFrames(body)
 	if errors.Is(err, engine.ErrClientFramesBody) {
 		return webserver.BadRequest{Err: err}
+	}
+	if errors.Is(err, engine.ErrClientQueueFull) {
+		return webserver.Busy{Err: err}
 	}
 	return err
 }

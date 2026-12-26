@@ -760,16 +760,16 @@ WebDecSession.prototype.push = function () {
 
 // loss is words lost before index (a worker fault, or the page fell behind
 // by the scope's ring): what arrived is decoded, the window dropped, and
-// the decode starts afresh at index (softLoss). report: the scope does not
-// know of it (the page fell behind), so the frames posted back mark it.
+// the decode starts afresh at index (softLoss). The frames posted back
+// mark it, with the words lost, where the frames around it lie.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
-WebDecSession.prototype.loss = function (index, report) {
+WebDecSession.prototype.loss = function (index) {
   this.push();
   this.dec.skip(0);
   this.idleWords = 0;
   this.skipped = 0;
   this.haveLvl = false;
-  if (report) this.losses.push(index);
+  this.losses.push({ at: index, words: Math.max(1, Math.round((index - this.dec.next()) / 16)) });
   if (index > this.dec.next()) this.dec.skip(index - this.dec.next());
   this.dec.cutStart(this.dec.next());
 };
@@ -784,9 +784,12 @@ WebDecSession.prototype.feedChunk = function (c) {
     this.dec.base = c.index;
     this.dec.done = c.index;
     this.dec.cutStart(c.index);
+    // words the ring gave up before this page asked and no other page decoded
+    const from = this.info.decoded;
+    if (from != null && c.index > from) this.losses.push({ at: c.index, words: Math.round((c.index - from) / 16) });
   } else if (c.brk || c.index !== this.position()) {
     if (c.index < this.position() && !c.brk) return; // a chunk read before
-    this.loss(c.index, !c.brk);
+    this.loss(c.index);
   }
   const t = c.toks;
   for (let i = 0; i < t.length;) {
@@ -808,6 +811,48 @@ WebDecSession.prototype.takeFrames = function () {
   const f = this.frames;
   this.frames = [];
   return f;
+};
+
+// batch is what one post carries: at most max of the frames decoded so far, the
+// losses among them and the stream index they run through. They stay here until
+// posted says the scope has them: a post that failed is sent again.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+WebDecSession.prototype.batch = function (max) {
+  const more = this.frames.length > max;
+  const frames = this.frames.slice(0, max);
+  const through = more ? this.frames[max].i0 : this.position();
+  return { frames, losses: this.losses.filter((l) => !more || l.at <= through), through };
+};
+
+// posted drops a batch the scope took.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+WebDecSession.prototype.posted = function (b) {
+  this.frames.splice(0, b.frames.length);
+  this.losses.splice(0, b.losses.length);
+};
+
+// refuse drops a batch the scope cannot read, as words lost.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+WebDecSession.prototype.refuse = function (b) {
+  this.posted(b);
+  if (!b.frames.length) return;
+  const at = b.frames[0].i0;
+  this.losses.unshift({ at, words: Math.max(1, Math.round((b.through - at) / 16)) });
+};
+
+// trim bounds the frames kept while the scope takes none: past most the older
+// half go, as words lost.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+WebDecSession.prototype.trim = function (most) {
+  if (this.frames.length <= most) return;
+  const gone = this.frames.splice(0, this.frames.length - (most >> 1));
+  const at = this.frames[0].i0;
+  let words = Math.max(1, Math.round((at - gone[0].i0) / 16));
+  while (this.losses.length && this.losses[0].at < at) {
+    const l = this.losses.shift();
+    if (l.at <= gone[0].i0) words += l.words; // the others lie in the frames dropped
+  }
+  this.losses.unshift({ at: at - 1, words });
 };
 
 // ---- the wire -----------------------------------------------------------------------------
@@ -840,15 +885,15 @@ const WEBDEC_KINDS = { data: 0, "frame-error": 1, "parity-error": 2, gap: 3, sof
 
 // webdecFramesBody is the /api/stream/frames.bin body: the session, the
 // index decoded through and the frames - each frame's first span (its start
-// of frame), its data and error spans, and a loss (losses: indices) as a
-// frame of one "loss" span.
+// of frame), its data and error spans, and a loss (losses: {at, words}) as a
+// frame of one "loss" span whose value is the words lost.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 function webdecFramesBody(session, through, frames, losses) {
   const enc = new TextEncoder();
   const items = [];
   let size = 20;
-  for (const at of losses || []) {
-    items.push({ at, f: null, spans: [], text: new Uint8Array(0) });
+  for (const { at, words } of losses || []) {
+    items.push({ at, words, f: null, spans: [], text: new Uint8Array(0) });
     size += 20 + 13;
   }
   for (const f of frames) {
@@ -888,7 +933,7 @@ function webdecFramesBody(session, through, frames, losses) {
     o += it.text.length;
     if (!f) {
       u64(it.at);
-      u32(0);
+      u32(Math.min(it.words, 0xffffffff));
       u8[o++] = 6;
       continue;
     }
