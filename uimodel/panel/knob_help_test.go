@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
@@ -29,5 +30,14 @@ func TestHelpNamesTheKnobThatDoesIt(t *testing.T) {
 	s.ui.ws = wsview.Spectrum
 	if _, second := adjustJobs(s); second != "fine marker" {
 		t.Errorf("Adjust's push in SPECTRUM: %q", second)
+	}
+}
+
+// The eye says how it is cleared: BUS's key again and F5 there; Adjust's push
+// is the sample point's.
+// TRLC-LINKS: REQ-DSO-215, REQ-DSO-211
+func TestTheEyeSaysTheKeysThatClearIt(t *testing.T) {
+	if why := eyeWhyText(analysis.EyeUIInconsistent, 0); !strings.Contains(why, "F2, then F5") || strings.Contains(why, "Adjust") {
+		t.Errorf("%q", why)
 	}
 }

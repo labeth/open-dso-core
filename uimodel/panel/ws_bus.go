@@ -2612,7 +2612,7 @@ func eyeWhyText(err string, ch int) string {
 	case analysis.EyeShortRecord:
 		return "Under 2 UI on screen: turn S/DIV counter-clockwise"
 	case analysis.EyeUIInconsistent:
-		return "The bit period changed: push Adjust to clear the eye"
+		return "The bit period changed: press F2, then F5 to clear the eye"
 	case analysis.EyeNoLock:
 		return "No bit grid fits the bursts yet"
 	}
