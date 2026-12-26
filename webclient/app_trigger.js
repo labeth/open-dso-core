@@ -99,7 +99,7 @@ function trigInput(p, ch) {
       // TRLC-LINKS: REQ-DSO-011
       e.onchange = () => {
         if (!trigSI(p)) { const v = numTyped(e, name, e.dataset.was, { int: p.kind === "int" }); if (v !== null) send(v); return; }
-        const v = parseSI(e.value);
+        const v = parseSI(e.value, p.unit);
         if (Number.isFinite(v)) { e.dataset.was = e.value; send(v); return; }
         const why = name + " not changed: " + (e.value.trim() ? "that is not a value with its unit, as 150n." : "a value is needed.");
         e.value = e.dataset.was || "";

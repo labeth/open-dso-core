@@ -473,11 +473,13 @@ function shellWarn() {
 // ---- typed value fields -----------------------------------------------------------
 // A value field takes a typed value with an SI prefix (1.5, 200m, -0.3 V),
 // steps on the arrow keys and the wheel, commits on Enter or leaving, and
-// gives back its value on Esc (before Esc closes anything else).
+// gives back its value on Esc (before Esc closes anything else). Minus and
+// micro are read as any keyboard writes them. With unit, a text in another one
+// is no value.
 // TRLC-LINKS: REQ-DSO-317
-function parseSI(txt) {
-  const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([GMKkmuµnp]?)\s*(?:[vVwW]|[hH][zZ]|[sS](?:\/[sS])?)?(?:\/[dD][iI][vV])?\s*$/.exec(String(txt).replace(",", "."));
-  if (!m) return NaN;
+function parseSI(txt, unit) {
+  const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([GMKkmuµnp]?)\s*([vVwW]|[hH][zZ]|[sS](?:\/[sS])?)?(?:\/[dD][iI][vV])?\s*$/.exec(String(txt).replace(",", ".").replace(/\u2212/g, "-").replace("\u03bc", "µ"));
+  if (!m || typeof unit === "string" && m[3] && m[3].toLowerCase() !== unit.toLowerCase()) return NaN;
   const k = { G: 1e9, M: 1e6, K: 1e3, k: 1e3, "": 1, m: 1e-3, u: 1e-6, "µ": 1e-6, n: 1e-9, p: 1e-12 }[m[2]];
   return parseFloat(m[1]) * k;
 }
@@ -550,8 +552,13 @@ function fieldInit(id) {
     // bare Enter, or the change event that follows a commit) is not a value
     // they chose, so it sends nothing
     if (el.value === el._shown) return true;
-    const v = parseSI(el.value);
-    if (!Number.isFinite(v)) { el.setAttribute("aria-invalid", "true"); return false; }
+    const v = parseSI(el.value, F.unit);
+    if (!Number.isFinite(v)) {
+      el.setAttribute("aria-invalid", "true");
+      const name = (el.getAttribute("aria-label") || "Value").replace(/ value$/, "");
+      shellRefuse(el, name + " not changed: " + (el.value.trim() ? "\"" + el.value.trim() + "\" is not a value in " + F.unit + ", as 200m or 1.5 " + F.unit : "a value is needed") + ".");
+      return false;
+    }
     el.removeAttribute("aria-invalid");
     el._userAt = performance.now();
     if (v !== F.get()) F.set(v);
@@ -560,7 +567,7 @@ function fieldInit(id) {
   };
   // TRLC-LINKS: REQ-DSO-317
   const stepBy = (d) => {
-    const cur = Number.isFinite(parseSI(el.value)) ? parseSI(el.value) : F.get() || 0, s = F.step();
+    const cur = Number.isFinite(parseSI(el.value, F.unit)) ? parseSI(el.value, F.unit) : F.get() || 0, s = F.step();
     const v = Math.round((cur + d * s) / s) * s;
     el.value = fmtField(+v.toPrecision(6), F.unit);
     clearTimeout(el._stepT);

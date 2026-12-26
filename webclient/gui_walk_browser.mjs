@@ -204,5 +204,16 @@ run(async (t) => {
     await t.until(async () => (await page.textContent("#trigCap")) === "Edge", "W10 and Edge again");
   });
 
+  await walk("W11a", async () => {
+    const r = await page.evaluate(() => [["\u2212200 mV", "V"], ["5 \u03bcs", "s"], ["5 \u00b5s", "s"], ["100 Hz", "V"], ["1.5", "V"], ["2 kHz"]].map((a) => parseSI(...a)));
+    // TRLC-LINKS: REQ-DSO-180
+    const near = (a, b) => (b === null ? !Number.isFinite(a) : Math.abs(a - b) <= 1e-12 * Math.abs(b));
+    t.ok(r.every((v, i) => near(v, [-0.2, 5e-6, 5e-6, null, 1.5, 2000][i])), "W11a a minus sign and a Greek mu are read, another unit is not: " + JSON.stringify(r));
+    const was = (await status()).trig_volts;
+    await page.click("#lvlIn"); await page.keyboard.type("100 Hz"); await page.keyboard.press("Enter");
+    await t.until(async () => /Trigger level not changed: "100 Hz" is not a value in V/.test(await tip()), "W11a a refused text is said in words: " + await tip());
+    t.ok(!sent.some((s) => /triglevel/.test(s.body)) && (await status()).trig_volts === was, "W11a and sets nothing");
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
