@@ -265,7 +265,7 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 	// served by it; once its record is ready, a later press needs a fresh
 	// capture.
 	a.SingleGen = c.SingleGen()
-	aborted := false
+	aborted, triggered := false, false
 	var forcedAt time.Time
 	var settingsAt time.Time
 	for !l.Stopping() {
@@ -288,8 +288,9 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 		}
 		gen := c.SingleGen() // before the poll: a press seen here precedes the ready record
 		slice := l.cfg.WaitSlice
-		if cp.AutoWait > 0 && cp.Normal && !cp.Norm && !a.Forced && slice > 0 {
-			// the slice ends when AUTO's wait does, so its forced trigger is not late
+		if cp.AutoWait > 0 && cp.Normal && !cp.Norm && !a.Forced && !triggered && slice > 0 {
+			// the slice ends when AUTO's wait does, so its forced trigger is not
+			// late; a triggered record is waited for as long as it fills
 			slice = max(0, min(slice, cp.AutoWait-clk.Now().Sub(armAt)))
 		}
 		st, werr := l.a.Wait(ctx, slice)
@@ -302,6 +303,7 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 			break
 		}
 		a.SingleGen = gen
+		triggered = triggered || st.Triggered
 		// AUTO forces after its wait, unless the hardware triggered: the
 		// record then only fills its post-trigger part; FORCE forces once
 		// now, and that frame is shown even in NORMAL.
