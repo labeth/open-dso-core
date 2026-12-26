@@ -93,27 +93,36 @@ func takeNote(token string) (run string, faults int, why string) {
 }
 
 // resume gives the scope the run state of the one that ended for a fault, or
-// leaves it stopped after faultsMost of them in a row, and has it say so. Called with the setup restored, before the first capture.
+// leaves it stopped after faultsMost of them in a row, and has it say so. Called
+// before the setup is restored and before the first capture: a decoded stream of the
+// setup runs the scope again, which stopped it as it streamed, and is refused after
+// faultsMost. The func it gives is called with the setup restored.
 // TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
-func resume(env *Env, w *tokenWriter) {
+func resume(env *Env, w *tokenWriter) (restored func()) {
+	restored = func() {}
 	run, faults, why := takeNote(w.path)
 	if run == "" || env.Model == nil {
-		return
+		return restored
 	}
 	faults++
 	env.Logf("start: again after a fault (%s), %d in a row; the scope was %s", why, faults, run)
 	if faults >= faultsMost {
 		run = noteStopped
+		if ui := env.UI; ui != nil {
+			ui.RefuseStream(noticeGaveUp)
+			restored = func() { ui.RefuseStream("") }
+		}
 	}
 	switch run {
 	case noteStopped:
 		env.Model.SetRunning(false)
 	case noteSingle:
-		env.Model.SetSingle()
+		restored = env.Model.SetSingle
 	}
 	w.mu.Lock()
 	w.restarted, w.faults = time.Now(), faults
 	w.mu.Unlock()
+	return restored
 }
 
 // untilFailed is ctx, ended with the board's error once failed gives one.

@@ -677,3 +677,39 @@ func TestAPictureOfOtherSettingsIsNotMeasured(t *testing.T) {
 		t.Error("a stopped record is not measured")
 	}
 }
+
+// nowTurning are Scales of a scope whose own engine holds the settings: they say
+// what the readings are of now.
+type nowTurning struct {
+	turningScales
+	running bool
+	gen     uint64
+}
+
+// TRLC-LINKS: REQ-DSO-163
+func (s *nowTurning) Now() (running bool, scaleGen uint64) { return s.running, s.gen }
+
+// On a scope that gives no instrument model its Scales say which settings are
+// the ones of now: a frame of others goes without measurements there too.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-311
+func TestAScopesOwnScalesSayWhatIsMeasured(t *testing.T) {
+	c1, inv := make([]uint8, 512), false
+	for i := range c1 {
+		c1[i] = 60 + uint8(i/50%2)*140
+	}
+	now := &nowTurning{turningScales: turningScales{inv: &inv}, running: true, gen: 4}
+	s := scopeweb.New(scopeweb.Config{Frames: fanout.NewFrames(), Scales: now})
+	measured := func() bool {
+		f := &sample.Frame{Seq: 1, ScaleGen: 4, WinPoints: 512, TriggerAt: 256, SampleS: 1e-6, Traces: []sample.Trace{{Codes8: c1, Valid: 512}, {Ch: 1, Codes8: c1, Valid: 512}}}
+		return s.BuildReply(f, scopeweb.ReplyQuery{Cols: 512, Vpc: [2]float64{1. / 32, 1. / 32}, PosFrac: .5}).M1 != nil
+	}
+	if !measured() {
+		t.Error("a frame at the settings of now is not measured")
+	}
+	if now.gen = 5; measured() {
+		t.Error("a frame of the settings before is measured")
+	}
+	if now.running = false; !measured() {
+		t.Error("a stopped record is not measured")
+	}
+}

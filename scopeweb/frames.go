@@ -699,10 +699,21 @@ func measuredCodes(f *sample.Frame, c [2][]uint8, lent [2]wire.LentSamples, off,
 	return c, off
 }
 
+// nowScales is optional on Scales: a scope whose Config has no Instrument says
+// here whether it runs and which settings its readings are of now
+// (instrument.State.ScaleGen).
+type nowScales interface {
+	Now() (running bool, scaleGen uint64)
+}
+
 // readsNow reports that f's figures are readings at the settings of now
-// (Frame.Reads).
+// (Frame.Reads). It is asked after the scales were read (newJob): a change
+// between the two leaves the figures out, and never puts old ones on new scales.
 // TRLC-LINKS: REQ-DSO-311
 func (s *Scope) readsNow(f *sample.Frame) bool {
+	if n, ok := s.cfg.Scales.(nowScales); ok {
+		return f.Reads(n.Now())
+	}
 	reads := true
 	s.viewState(func(st *instrument.State) { reads = f.Reads(st.Running, st.ScaleGen) })
 	return reads

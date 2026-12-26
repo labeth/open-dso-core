@@ -7,6 +7,7 @@ import "errors"
 type Refusal struct { //nolint:errname // the HAL contract's word for a refused setting; the boards and the web layer match on hal.Refusal
 	Feature string // what was asked for: "trigger zone", "2 mV/div at 10x"
 	Reason  string // why it cannot be served, for the user
+	Passes  bool   // what is short comes back by itself (memory): asked again, it may be served
 }
 
 // Error returns "feature: reason".
@@ -21,6 +22,20 @@ const ModeRefusal = "acquisition mode"
 // Refuse returns a *Refusal as an error.
 // TRLC-LINKS: REQ-DSO-1001
 func Refuse(feature, reason string) error { return &Refusal{Feature: feature, Reason: reason} }
+
+// RefuseNow is Refuse for what passes by itself (Refusal.Passes).
+// TRLC-LINKS: REQ-DSO-1001
+func RefuseNow(feature, reason string) error {
+	return &Refusal{Feature: feature, Reason: reason, Passes: true}
+}
+
+// Passes reports a refusal in err's chain that passes by itself: who was refused
+// asks again.
+// TRLC-LINKS: REQ-DSO-1001
+func Passes(err error) bool {
+	r, ok := AsRefusal(err)
+	return ok && r.Passes
+}
 
 // AsRefusal returns the *Refusal in err's chain, if there is one.
 // TRLC-LINKS: REQ-DSO-1001
