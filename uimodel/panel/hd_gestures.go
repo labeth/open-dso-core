@@ -938,23 +938,24 @@ func (h *HD) setRow(r *row, v int) {
 func (h *HD) edge(k int, source bool) {
 	c, r, v := h.c, rowByID[hdRowEdge], 0
 	h.with(func(f *hdFill) { v = r.get(f.s) })
+	was, slope := edgeOf(v)
 	if !source {
-		h.change(hdChange{name: "Trigger slope", row: r, part: hdSlope, run: func() error { return r.set(c, v&^1|k&1) }})
+		h.change(hdChange{name: "Trigger slope", row: r, part: hdSlope, run: func() error { return r.set(c, edgeWith(was, k)) }})
 		return
 	}
-	was, at := "", ""
+	lost, at := "", ""
 	h.change(hdChange{name: "Trigger source", row: r, part: hdSource, run: func() error {
-		if k == v/2 {
+		if k == was {
 			return nil
 		}
-		if err := r.set(c, 2*k+v&1); err != nil {
+		if err := r.set(c, edgeWith(k, slope)); err != nil {
 			return err
 		}
-		middle, in, lost := h.levelIn(k)
+		middle, in, off := h.levelIn(k)
 		if in {
 			return nil
 		}
-		was, at = lost, "50 %"
+		lost, at = off, "50 %"
 		c.setTrigMid()
 		if _, in, _ = h.levelIn(k); !in { // no signal there
 			at = "the middle"
@@ -962,9 +963,9 @@ func (h *HD) edge(k int, source bool) {
 		}
 		return nil
 	}})
-	if was != "" {
+	if lost != "" {
 		_ = c.hdSaid(time.Time{})
-		h.say(HDSource, join("Level set to ", at), join(was, " was off CH", hdBadges[k], "'s range"))
+		h.say(HDSource, join("Level set to ", at), join(lost, " was off CH", hdBadges[k], "'s range"))
 	}
 }
 

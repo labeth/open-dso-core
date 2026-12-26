@@ -99,6 +99,49 @@ func chanOpts(s *sv) []opt { return allChans[:min(max(s.nch, 1), len(allChans))]
 // rising and falling edge.
 var edgeOpts = []opt{{0, "C1 Rise"}, {1, "C1 Fall"}, {2, "C2 Rise"}, {3, "C2 Fall"}, {4, "C3 Rise"}, {5, "C3 Fall"}, {6, "C4 Rise"}, {7, "C4 Fall"}}
 
+// edgeEither is the source and slope choice of channel 1's both edges; the
+// other channels' follow. Only a scope whose trigger takes them has them.
+const edgeEither = 2 * maxChans
+
+// eitherOpts are edgeOpts with the both edges of the channels, by the number
+// of channels.
+var eitherOpts = func() (o [maxChans + 1][]opt) {
+	for n := range o {
+		o[n] = append(o[n], edgeOpts[:2*n]...)
+		for ch := range n {
+			o[n] = append(o[n], opt{edgeEither + ch, fmt.Sprintf("C%d Either", ch+1)})
+		}
+	}
+	return o
+}()
+
+// edgeOf is the channel and the slope of source and slope choice v: 0 rising,
+// 1 falling, 2 both.
+// TRLC-LINKS: REQ-DSO-212
+func edgeOf(v int) (ch, slope int) {
+	if v >= edgeEither {
+		return v - edgeEither, 2
+	}
+	return v / 2, v & 1
+}
+
+// edgeWith is the choice of channel ch and slope.
+// TRLC-LINKS: REQ-DSO-212
+func edgeWith(ch, slope int) int {
+	if slope == 2 {
+		return edgeEither + ch
+	}
+	return 2*ch + slope
+}
+
+// takesEither reports a trigger type that can wait for both edges, on a scope
+// whose trigger takes them: the ones with a touch screen.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-212
+func takesEither(s *sv) bool {
+	t := instrument.TrigType(s.st.TrigType)
+	return s.eitherEdge && s.ui.touch && s.st.SerialMode == 0 && (t == instrument.TrigEdge || t == instrument.TrigNthEdge)
+}
+
 // staticOpts is an options function for a row whose options never change.
 // TRLC-LINKS: REQ-DSO-212
 func staticOpts(o []opt) func(*sv) []opt { return func(*sv) []opt { return o } }
@@ -381,12 +424,28 @@ func trigRows() []*row {
 		help: "Channel the trigger watches and its edge in one choice. Pulse trigger: Rise = positive pulse.",
 		knob: "The Level knob moves the level; its push = 50 % of the signal.",
 		rel:  notSerial, why: "Type other than Serial (Serial uses the BUS lines)",
-		opts: func(s *sv) []opt { return edgeOpts[:2*min(max(s.nch, 1), maxChans)] },
-		get:  func(s *sv) int { return s.chOf(s.st.TrigSource)*2 + b2ic(!s.st.TrigRising) },
+		opts: func(s *sv) []opt {
+			n := min(max(s.nch, 1), maxChans)
+			if takesEither(s) {
+				return eitherOpts[n]
+			}
+			return edgeOpts[:2*n]
+		},
+		get: func(s *sv) int {
+			return edgeWith(s.chOf(s.st.TrigSource), choose(s.st.TrigEither, 2, b2ic(!s.st.TrigRising)))
+		},
 		set: func(c *Controller, v int) error {
-			c.eng.SetTrigSource(c.chOf(v / 2))
-			c.eng.SetTrigSlope(v%2 == 0)
-			return nil
+			ch, slope := edgeOf(v)
+			c.eng.SetTrigSource(c.chOf(ch))
+			if slope != 2 {
+				c.eng.SetTrigSlope(slope == 0)
+				return nil
+			}
+			e, ok := c.eng.(interface{ SetTrigEither() error })
+			if !ok {
+				return errors.New("this scope's trigger takes one edge, rising or falling")
+			}
+			return e.SetTrigEither()
 		},
 	}
 	edge.def = func(c *Controller) error { return edge.set(c, 0) }

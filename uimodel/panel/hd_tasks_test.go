@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
 
@@ -252,5 +254,52 @@ func TestHDAListIsLookedThrough(t *testing.T) {
 	fr := &r.h.shown.frame
 	if touchui.ListRowBox(fr, &r.v, r.v.Bus.Chosen).Empty() {
 		t.Errorf("packet %d is chosen and out of sight", r.v.Bus.Rows[r.v.Bus.Chosen-1].Num)
+	}
+}
+
+// Both edges are a choice of the slope where the trigger takes them, and shown
+// as what they are, whoever set them; a new source keeps them, Undo takes them
+// back, and a pulse trigger has only its two sides.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-403, REQ-DSO-407
+func TestHDTheSlopeEitherIsShownAndSet(t *testing.T) {
+	r := newHDHand(t)
+	r.open(hdDrawTrigger, 1)
+	slope := func() *touchui.Control {
+		for i := range r.v.Drawer.Rows {
+			if ct := &r.v.Drawer.Rows[i]; ct.Row == hdRowEdge && ct.Label != "Source" {
+				return ct
+			}
+		}
+		t.Fatal("no slope")
+		return nil
+	}
+	if ct := slope(); !slices.Equal(ct.Options, []string{"Rising", "Falling", "Either"}) || ct.On != 1 {
+		t.Fatalf("the slope %+v", ct)
+	}
+	if err := r.m.SetTrigEither(); err != nil { // the API's
+		t.Fatal(err)
+	}
+	if r.later(0); slope().On != 3 || r.v.Trigger.Icon != "edge.both" {
+		t.Errorf("both edges set: option %d, icon %s", slope().On, r.v.Trigger.Icon)
+	}
+	r.h.edge(1, true)
+	if st := r.m.State().Trigger; st.Slope() != hal.Either || st.Source().Index != 1 {
+		t.Errorf("another source: slope %v on %d", st.Slope(), st.Source().Index)
+	}
+	r.h.edge(1, false)
+	n := r.done()
+	r.h.edge(2, false)
+	if r.m.State().Trigger.Slope() != hal.Either || r.done() != n+1 {
+		t.Errorf("chosen: slope %v, %d steps", r.m.State().Trigger.Slope(), r.done()-n)
+	}
+	r.key("quick")
+	if r.m.State().Trigger.Slope() != hal.Falling {
+		t.Errorf("undone: slope %v", r.m.State().Trigger.Slope())
+	}
+	if err := r.m.SetTrigTypeOf(instrument.TrigPulse); err != nil {
+		t.Fatal(err)
+	}
+	if r.later(0); len(slope().Options) != 2 {
+		t.Errorf("a pulse's sides: %v", slope().Options)
 	}
 }

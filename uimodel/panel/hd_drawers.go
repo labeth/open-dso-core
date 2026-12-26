@@ -1277,14 +1277,15 @@ func hdTrigSource(h *hdFill, ct *touchui.Control) {
 
 // hdSlopes are the slopes, and a pulse's polarities.
 var (
-	hdSlopes     = []string{"Rising", "Falling"}
+	hdSlopes     = []string{"Rising", "Falling", "Either"} // the third where the trigger takes it
 	hdPolarities = []string{"High", "Low"}
 )
 
 // hdTrigSlope is the slope of row trig.edge, for a pulse its polarity.
 // TRLC-LINKS: REQ-DSO-403
 func hdTrigSlope(h *hdFill, ct *touchui.Control) {
-	ct.Options, ct.On = hdSlopes, 1+b2ic(!h.s.st.TrigRising)
+	_, slope := edgeOf(rowByID[hdRowEdge].get(h.s))
+	ct.Options, ct.On = hdSlopes[:choose(takesEither(h.s) || slope == 2, 3, 2)], 1+slope
 	if h.s.st.SerialMode == 0 && h.s.st.TrigType == int(instrument.TrigPulse) {
 		ct.Label, ct.Options = "Pulse", hdPolarities
 	}

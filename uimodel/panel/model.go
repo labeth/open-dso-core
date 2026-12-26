@@ -338,12 +338,13 @@ const maxMeasItems = 12
 // front-end reads use their own thread-safe getters. Rows read sv alone, so
 // building a view never re-enters c.mu.
 type sv struct {
-	ctl    *Controller // whose state it is (nil: made by hand)
-	now    time.Time
-	st     instrument.Stats
-	hw     Hardware
-	snd    SoundSettings // SOUND's settings
-	sndRow soundRowInfo  // and what its rows show
+	eitherEdge bool        // the trigger takes both edges of a signal
+	ctl        *Controller // whose state it is (nil: made by hand)
+	now        time.Time
+	st         instrument.Stats
+	hw         Hardware
+	snd        SoundSettings // SOUND's settings
+	sndRow     soundRowInfo  // and what its rows show
 
 	fe       bool
 	nch      int               // the scope's channels

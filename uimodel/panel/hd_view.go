@@ -553,7 +553,7 @@ func (h *hdFill) trigger() {
 		k := clampInt(s.st.TrigType, 0, len(hdTypeWords)-1)
 		t.Type, t.Icon = hdTypeWords[k].word, hdTypeWords[k].icon
 		if hdSloped[k] {
-			t.Icon = join(t.Icon, choose(s.st.TrigRising, ".rise", ".fall"))
+			t.Icon = join(t.Icon, choose(s.st.TrigEither, ".both", choose(s.st.TrigRising, ".rise", ".fall")))
 		}
 	}
 	t.At = h.at()

@@ -54,6 +54,7 @@ type Stats struct {
 	OffC1        uint16  `json:"off_c1"`    // 0 = boot-inherited offset untouched
 	OffC2        uint16  `json:"off_c2"`
 	TrigRising   bool    `json:"trig_rising"`
+	TrigEither   bool    `json:"-"`           // both edges (TrigRising is set too)
 	TrigSource   int     `json:"trig_source"` // 0=C1, 1=C2
 	LastPtp      int     `json:"last_ptp"`
 	LastTrigPos  int     `json:"last_trigpos"`
