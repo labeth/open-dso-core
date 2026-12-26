@@ -137,5 +137,16 @@ run(async (t) => {
     await page.unroute("**/api/**");
   });
 
+  await walk("W5b", async () => {
+    await page.evaluate(() => { curSet("t"); setWs("spectrum"); setWsView("FFT"); });
+    await po.wait(500);
+    const b = await page.locator("#scope").boundingBox();
+    const at = await page.evaluate(() => cur.t1);
+    await page.mouse.move(b.x + at * b.width, b.y + b.height / 2);
+    await page.mouse.down();
+    t.ok(await page.evaluate(() => !cur.drag), "W5 a press on the FFT takes hold of no cursor");
+    await page.mouse.up();
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
