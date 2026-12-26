@@ -123,7 +123,7 @@ type Transcript struct {
 	// Cut counts errors within the record's history at the stream's start,
 	// before the FPGA's trigger is live (Add).
 	Cut       uint64
-	lineUnits int // units pushed into lines, from first on
+	lineUnits int64 // units pushed into lines, from first on: past 2^31 in hours of a fast bus
 }
 
 // New makes a transcript for a serial-registry protocol holding capacity
@@ -359,7 +359,7 @@ func (t *Transcript) Pending() bool { return t.cur.N > 0 || t.cur.Note != "" }
 
 // TRLC-LINKS: REQ-DSO-018
 func (t *Transcript) push(l Line) {
-	t.lineUnits += int(l.N) - bits.OnesCount16(l.Errs)
+	t.lineUnits += int64(l.N) - int64(bits.OnesCount16(l.Errs))
 	if len(t.lines) < t.capacity {
 		t.lines = append(t.lines, l)
 	} else {
@@ -430,7 +430,7 @@ func (t *Transcript) Rate() (float64, bool) {
 	l := t.At(len(t.lines) - 1)
 	// The lines' own units, less the newest line's: a builder's counters
 	// (SetCounters) also count units decoded ahead of the first line.
-	units := t.lineUnits - (int(l.N) - bits.OnesCount16(l.Errs))
+	units := t.lineUnits - int64(l.N) + int64(bits.OnesCount16(l.Errs))
 	if l.Sample <= t.first || units <= 0 {
 		return 0, false
 	}
