@@ -652,10 +652,19 @@ func (c *Controller) showRef(i int, on bool) error {
 	return nil
 }
 
-// storeRef snapshots the screen into a reference slot.
-// TRLC-LINKS: REQ-DSO-212, REQ-DSO-138
+// storeRef snapshots the screen into a reference slot: REF A is then a plain
+// screen, no longer the master.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-138, REQ-DSO-227
 func (c *Controller) storeRef(i int) error {
-	return c.captureRef(i & 1)
+	if err := c.captureRef(i & 1); err != nil {
+		return err
+	}
+	if i&1 == 0 {
+		c.mu.Lock()
+		c.ui.hasMaster = false
+		c.mu.Unlock()
+	}
+	return nil
 }
 
 // ---- mask ----
