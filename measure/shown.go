@@ -43,6 +43,17 @@ func (v View) Measure(f *sample.Frame, ch int) *Result {
 	if t.Absent() { // the flat line that stands for it
 		return Compute(sample.FlatLine(flatPart), v.VoltsPerCode, v.OffV, v.SampleS)
 	}
+	r := v.measure(f, ch)
+	if v.Coupling == dsp.CoupleGND {
+		return r
+	}
+	return r.WithPeaks(t, f.Len(), f.Content == sample.PeakPairs)
+}
+
+// measure is Measure of a channel that is there.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-021
+func (v View) measure(f *sample.Frame, ch int) *Result {
+	t := &f.Traces[ch]
 	pairs := f.Content == sample.PeakPairs
 	if t.Format.Storage == sample.U16 {
 		r := TraceOfFrame(f, t, v.VoltsPerCode, v.OffV, v.Coupling)

@@ -58,6 +58,13 @@ type Result struct {
 	// in the record (BoundOf).
 	ClipLow  bool `json:"clip_low,omitempty"`
 	ClipHigh bool `json:"clip_high,omitempty"`
+	// PeakLow and PeakHigh: some samples stand at the converter's very end, too
+	// few to move a mean or a level (WithPeaks): the extreme is a bound.
+	PeakLow  bool `json:"-"`
+	PeakHigh bool `json:"-"`
+	// AboutMean: the levels lie about the record's own mean (AC coupling), which a
+	// clipped record has wrong.
+	AboutMean bool `json:"-"`
 
 	HasTiming bool `json:"has_timing"`
 	// EnvTiming marks timing measured on a peak-detect envelope: period,
@@ -233,6 +240,7 @@ func (r *Result) Inverted() *Result {
 	if r.HasTiming && r.Duty != 0 {
 		c.Duty = 100 - r.Duty
 	}
+	c.PeakLow, c.PeakHigh = r.PeakHigh, r.PeakLow
 	return &c
 }
 
@@ -545,6 +553,7 @@ func ComputeAcquisition(raw []uint8, q []uint16, voltsPerCode, offV, sampleS flo
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-096
 func (r *Result) blockDC(res float64) {
 	mean := r.Vmean
+	r.AboutMean = true
 	r.Vmin -= mean
 	r.Vmax -= mean
 	r.Vtop -= mean
