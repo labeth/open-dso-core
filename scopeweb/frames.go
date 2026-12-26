@@ -572,20 +572,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	mv := s.meas.Get(key, q.MeasThrottle, func() shape.MeasVal {
 		codes, moff := measuredCodes(f, [2][]uint8{c1, c2}, lent, moff, vpc)
 		of := func(ch int) *measure.Result {
-			part := func(sig []uint8, q []uint16) *measure.Result {
-				if q == nil && f.Flags.Has(sample.Roll) { // the codes had their gaps' share in the mean taken off
-					sig = dsp.CoupleDisplay(sig, cpl[ch])
-				}
-				m := measure.ComputeAcquisition(sig, q, vpc[ch], moff[ch], f.SampleS, cpl[ch], f.Cond.Guard)
-				if f.Content == sample.PeakPairs {
-					m = m.OfEnvelope(f, ch, sig, vpc[ch], moff[ch], f.SampleS, cpl[ch])
-				}
-				return m
-			}
-			if f.Traces[ch].Absent() { // the flat line as it is
-				return part(codes[ch], nil)
-			}
-			return measure.OfFrame(f, codes[ch], lineWords(f, ch), part)
+			return channelMeas(f, ch, codes[ch], vpc[ch], moff[ch], cpl[ch])
 		}
 		v := shape.MeasVal{M1: of(0), M2: of(1), Seq: f.Seq, EdgeRead: engine.EdgeRead(f)}
 		// the raw rail state, before the coupling
@@ -673,6 +660,26 @@ func wholeRecord(rep *wire.FrameReply, f *sample.Frame, b *wire.ReplyBuf, c [2][
 	if precision {
 		rep.Q1, rep.Q2 = b.Words[0], b.Words[1]
 	}
+}
+
+// channelMeas measures channel ch of f in codes, as measuredCodes gave them, at
+// vpc volts a code and offset off under coupling cpl.
+// TRLC-LINKS: REQ-DSO-164, REQ-DSO-010
+func channelMeas(f *sample.Frame, ch int, codes []uint8, vpc, off float64, cpl int) *measure.Result {
+	part := func(sig []uint8, q []uint16) *measure.Result {
+		if q == nil && f.Flags.Has(sample.Roll) { // the codes had their gaps' share in the mean taken off
+			sig = dsp.CoupleDisplay(sig, cpl)
+		}
+		m := measure.ComputeAcquisition(sig, q, vpc, off, f.SampleS, cpl, f.Cond.Guard)
+		if f.Content == sample.PeakPairs {
+			m = m.OfEnvelope(f, ch, sig, vpc, off, f.SampleS, cpl)
+		}
+		return m
+	}
+	if f.Traces[ch].Absent() { // the flat line as it is
+		return part(codes, nil)
+	}
+	return measure.OfFrame(f, codes, lineWords(f, ch), part)
 }
 
 // measuredCodes are f's codes c and offsets off as they are measured. Lent
