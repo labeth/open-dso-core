@@ -201,7 +201,7 @@ decisions:
   status: accepted
   date: '2026-11-06'
   context: 'The settings of every scope are written by the core; the SDS1000CML+ also keeps its trigger level as a DAC code.'
-  decision: 'The core writes the settings file; a board''s own fields, as the CML''s `level_code`, are written by its settings extension. A field that is missing or a value that is not known loads as the default.'
+  decision: 'The core writes the settings file; a board''s own fields, as the CML''s `level_code`, are written by its settings extension. A field that is missing or a value that is not known loads as the default. What the fields mean has a number of its own, `format`, beside the schema version: a file without it was saved by a 1.x and is converted once as it is read. `version` stays 1, so a scope taken back to 1.x still reads its settings.'
   consequences:
   - 'Designed in HAL v1 (the HAL and move plan for the family).'
 

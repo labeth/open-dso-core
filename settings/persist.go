@@ -23,7 +23,8 @@ const FileKey = "scope-settings.json"
 // board).
 const MaxFileSize = 64 << 10
 
-// Parse decodes and validates one setup. It never panics on hostile input;
+// Parse decodes and validates one setup, one of a 1.x brought to what its fields
+// mean now (from1x). It never panics on hostile input;
 // any structural problem is an error (the caller falls back to defaults).
 // Value ranges are not checked here: Apply routes every value through the
 // owning setter, which clamps.
@@ -32,22 +33,25 @@ func Parse(raw []byte) (Settings, error) {
 	if len(raw) > MaxFileSize {
 		return Settings{}, fmt.Errorf("settings: file too large (%d bytes)", len(raw))
 	}
-	var s Settings
-	if err := json.Unmarshal(bytes.TrimSpace(raw), &s); err != nil {
+	var d document
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &d); err != nil {
 		return Settings{}, fmt.Errorf("settings: %w", err)
 	}
-	if s.Version != Version {
-		return Settings{}, fmt.Errorf("settings: unsupported schema version %d", s.Version)
+	if d.Version != Version {
+		return Settings{}, fmt.Errorf("settings: unsupported schema version %d", d.Version)
 	}
-	return s, nil
+	if d.Format < Format {
+		return from1x(d.Settings), nil
+	}
+	return d.Settings, nil
 }
 
-// Encode is s as the file keeps it: indented JSON with its schema version
-// and a final newline, readable by the owner who copies it off the scope.
+// Encode is s as the file keeps it: indented JSON with its format, its schema
+// version and a final newline, readable by the owner who copies it off the scope.
 // TRLC-LINKS: REQ-DSO-089
 func Encode(s Settings) ([]byte, error) {
 	s.Version = Version
-	b, err := json.MarshalIndent(s, "", "  ")
+	b, err := json.MarshalIndent(document{Format: Format, Settings: s}, "", "  ")
 	if err != nil {
 		return nil, err
 	}

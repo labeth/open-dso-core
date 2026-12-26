@@ -4909,8 +4909,8 @@ requirements:
     130 ms of bus reads, so between checks the full-rate records' own samples are looked at once a second.
 - id: REQ-DSO-089
   title: Settings snapshot persistence
-  text: The instrument shall persist versioned setup snapshots and fall back to defaults when a snapshot cannot
-    be loaded.
+  text: The instrument shall persist versioned setup snapshots, take one saved by release 1.5.1 with the meaning
+    it had there, and fall back to defaults when a snapshot cannot be loaded.
   status: implemented
   realizes:
   - CAP-DSO-SETTINGS
@@ -4919,8 +4919,9 @@ requirements:
   - FU-DSO-SETTINGS
   verificationMethods:
   - test
-  verificationCriteria: Run the linked settings tests with a temporary file or simulated clock; this does not qualify
-    power-loss behavior on FAT storage.
+  verificationCriteria: Run the linked settings tests with a temporary file or simulated clock; every field of files
+    in release 1.5.1's format loads the same, converted, or is in the test's table of those dropped, with the reason;
+    this does not qualify power-loss behavior on FAT storage.
 - id: REQ-DSO-095
   title: Calibrated offset conversion
   text: The instrument shall convert requested offset volts to a calibrated DAC code with the implemented per-tier
