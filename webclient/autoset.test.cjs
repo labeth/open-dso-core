@@ -99,5 +99,32 @@ const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/
   };
   await sandbox.autoset();
   assert.ok(polls >= 180, 'the page took the 18 s AUTO for ended before its end');
+  // A second press of the page's own Auto ends the sweep, as the key does; the one an
+  // eye's fit asks for meanwhile does not.
+  polls = 0; now = 0;
+  let posts = [], ended = false, said = [];
+  // TRLC-LINKS: REQ-DSO-204
+  sandbox.toast = (text, kind, act) => said.push({text, act});
+  // TRLC-LINKS: REQ-DSO-204
+  sandbox.fetch = async (url, options) => {
+    if (url === '/api/status') {
+      polls++;
+      const done = ended || polls >= 60;
+      // TRLC-LINKS: REQ-DSO-204
+      return {ok: true, json: async () => ({panel: {AutosetBusy: !done, AutosetDone: done ? 9 : 8, AutosetUndo: done && !ended, Notice: done ? (ended ? 'AUTO cancelled: x' : 'AUTO: 2 cycles · Help, Autoset, F2 to undo') : ''}})};
+    }
+    const body = JSON.parse(options.body);
+    posts.push(body);
+    if (body.end) ended = true;
+    // TRLC-LINKS: REQ-DSO-204
+    return {ok: true, json: async () => ({ok: true})};
+  };
+  const own = sandbox.autoset({type: 'click'});
+  await sandbox.autoset('scope');
+  await sandbox.autoset({type: 'click'});
+  await own;
+  assert.deepEqual(posts.map((p) => p.end ? 'end' : p.button), ['auto', 'end'], 'the second press did not end the sweep');
+  assert.ok(now < 2000, 'cancelled, the page waited ' + now + ' ms');
+  assert.equal(said.length, 1); assert.equal(said[0].text, 'AUTO cancelled: x'); assert.ok(!said[0].act);
   console.log('ALL PASS');
 })().catch(e => { console.error(e); process.exit(1); });

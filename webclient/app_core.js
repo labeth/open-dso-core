@@ -1092,12 +1092,21 @@ const AUTOSET_WAIT_MS = 30000;
 // scopeSweeps reports an Auto running, this page's or one begun elsewhere.
 // TRLC-LINKS: REQ-DSO-204
 function scopeSweeps() { return autosetBusy || !!(st && st.panel && st.panel.AutosetBusy); }
+// autosetCancel is a second press of Auto: it ends the sweep, as on the scope, once
+// the scope has the first; the sweep's own wait then says that it was cancelled.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
+async function autosetCancel() {
+  await autosetAsked;
+  if (!autosetBusy) return; // it ended meanwhile: no press of a new one
+  try { await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ end: true }), ...within(WRITE_WAIT_MS) }); }
+  catch (e) { toast("Autoset not cancelled: no answer from the scope", "warn"); }
+}
 // autoset runs the scope's AUTO for the workspace this page shows, or for
 // workspace forWs ("scope": the eye's fit wants SCOPE's edge-triggered
 // framing, not BUS's frame-start trigger).
 // TRLC-LINKS: REQ-DSO-204, REQ-DSO-226, REQ-DSO-315
 async function autoset(forWs) {
-  if (autosetBusy) return;
+  if (autosetBusy) { if (typeof forWs !== "string") autosetCancel(); return; }
   autosetBusy = true;
   let finishAutoset, completed = false, why = "no answer from the scope";
   autosetDone = new Promise(resolve => { finishAutoset = resolve; });
