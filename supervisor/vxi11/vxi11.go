@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"strconv"
 	"time"
@@ -36,7 +37,14 @@ const (
 
 	flagEnd = 0x8 // device_write: assert EOI on last byte
 
-	readReasonMask = 0x7 // END|CHR|REQCNT — non-zero means response complete
+	// readEndMask is END|CHR: the response is complete. REQCNT (1) only says
+	// that this read has given as much as it was asked for.
+	readEndMask = 0x6
+	// readParts bounds the parts a response comes in.
+	readParts = 64
+	// ioSlack is how much longer than the instrument's own time limit a call
+	// waits, so that its "io timeout" answer still arrives.
+	ioSlack = time.Second
 
 	// maxReply bounds a reply's fragments: a device_read asks for at most
 	// 4 MiB, and a length off the wire is not an allocation size.
@@ -223,6 +231,12 @@ func DialAt(pmAddr, host string, timeout time.Duration) (*Client, error) {
 	return nil, lastErr
 }
 
+// ioTimeout is the time in ms the instrument may take over one call.
+// TRLC-LINKS: REQ-DSO-100
+func (c *Client) ioTimeout() uint32 {
+	return uint32(min(c.timeout.Milliseconds(), math.MaxInt32)) //nolint:gosec // G115: bounded just here
+}
+
 // Send writes one SCPI line (newline appended if missing).
 // TRLC-LINKS: REQ-DSO-100
 func (c *Client) Send(cmd string) error {
@@ -230,9 +244,9 @@ func (c *Client) Send(cmd string) error {
 		cmd += "\n"
 	}
 	var args xdrBuf
-	args.u32(c.lid).u32(5000 /*io_timeout ms*/).u32(0).u32(flagEnd)
+	args.u32(c.lid).u32(c.ioTimeout()).u32(0).u32(flagEnd)
 	args.opaque([]byte(cmd))
-	res, err := rpcCall(c.conn, c.timeout, coreProg, coreVers, procDeviceWrite, args.b)
+	res, err := rpcCall(c.conn, c.timeout+ioSlack, coreProg, coreVers, procDeviceWrite, args.b)
 	if err != nil {
 		return err
 	}
@@ -251,10 +265,10 @@ func (c *Client) Query(cmd string) (string, error) {
 		return "", err
 	}
 	var out []byte
-	for range 64 { // bounded reassembly loop
+	for range readParts {
 		var args xdrBuf
-		args.u32(c.lid).u32(0x400000 /*requestSize*/).u32(5000).u32(0).u32(0).u32(0)
-		res, err := rpcCall(c.conn, c.timeout, coreProg, coreVers, procDeviceRead, args.b)
+		args.u32(c.lid).u32(0x400000 /*requestSize*/).u32(c.ioTimeout()).u32(0).u32(0).u32(0)
+		res, err := rpcCall(c.conn, c.timeout+ioSlack, coreProg, coreVers, procDeviceRead, args.b)
 		if err != nil {
 			return string(out), err
 		}
@@ -273,11 +287,11 @@ func (c *Client) Query(cmd string) (string, error) {
 		if e != 0 {
 			return string(out), fmt.Errorf("vxi11: device_read error %d", e)
 		}
-		if reason&readReasonMask != 0 {
-			break
+		if reason&readEndMask != 0 {
+			return string(out), nil
 		}
 	}
-	return string(out), nil
+	return string(out), fmt.Errorf("vxi11: no end after %d parts", readParts)
 }
 
 // Close destroys the link and closes the connection. Always call it: the
