@@ -510,30 +510,29 @@ func ComputeQ8(sig []uint16, voltsPerCode, offV, sampleS float64) *Result {
 	return compute(sig, voltsPerCode/256, offV, sampleS, 256)
 }
 
-// ComputeAcquisition chooses the precision record when available. Coupling
-// 1 removes its mean in the measurement domain, without quantizing samples;
-// coupling 2 grounds the displayed input. The legacy path is already coupled.
+// ComputeAcquisition chooses the precision record when available, else the
+// codes. Coupling 1 removes the record's mean in the measurement domain, without
+// quantizing samples; coupling 2 grounds the displayed input. The samples come as
+// they were read; ones that are coupled already read the same.
 // TRLC-LINKS: REQ-DSO-017
 func ComputeAcquisition(raw []uint8, q []uint16, voltsPerCode, offV, sampleS float64, coupling int, guard ...int) *Result {
-	if len(q) != len(raw) || len(q) == 0 {
-		return Compute(raw, voltsPerCode, offV, sampleS)
+	if len(raw) == 0 {
+		return nil
 	}
-	if len(guard) > 0 && guard[0] > 0 && 2*guard[0] < len(raw) {
-		q = q[guard[0] : len(q)-guard[0]]
-	}
-	if coupling == 2 {
+	if coupling == dsp.CoupleGND {
 		return &Result{}
 	}
-	r := ComputeQ8(q, voltsPerCode, offV, sampleS)
-	if r != nil && coupling == 1 {
-		mean := r.Vmean
-		r.Vmin -= mean
-		r.Vmax -= mean
-		r.Vtop -= mean
-		r.Vbase -= mean
-		r.Vmean = 0
-		r.Vrms = r.VrmsAC
-		r.settle(voltsPerCode / codeParts)
+	var r *Result
+	if len(q) != len(raw) {
+		r = Compute(raw, voltsPerCode, offV, sampleS)
+	} else {
+		if len(guard) > 0 && guard[0] > 0 && 2*guard[0] < len(raw) {
+			q = q[guard[0] : len(q)-guard[0]]
+		}
+		r = ComputeQ8(q, voltsPerCode, offV, sampleS)
+	}
+	if coupling == dsp.CoupleAC {
+		r.blockDC(voltsPerCode / codeParts)
 	}
 	return r
 }
@@ -541,6 +540,20 @@ func ComputeAcquisition(raw []uint8, q []uint16, voltsPerCode, offV, sampleS flo
 // codeParts are the parts of a converter code a level can resolve at all: a
 // Q8.8 record's 256, and the mean of a million of them. What a surface shows
 // of it is its own.
+// blockDC takes r's mean out of its levels, as AC coupling shows the record; res
+// is settle's.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-096
+func (r *Result) blockDC(res float64) {
+	mean := r.Vmean
+	r.Vmin -= mean
+	r.Vmax -= mean
+	r.Vtop -= mean
+	r.Vbase -= mean
+	r.Vmean = 0
+	r.Vrms = r.VrmsAC
+	r.settle(res)
+}
+
 const codeParts = 1 << 24
 
 // settle reads 0 where a level is under half of res volts, the least a

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
-	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
@@ -499,40 +498,17 @@ func codesPerDiv8(t *sample.Trace) float64 {
 }
 
 // measureCh measures one channel of the frame as the LCD's readouts do:
-// calibrated volts at the tip, the display coupling, the invert. buf is room
-// for the coupled record (dsp.CoupleDisplayInto); the result keeps none of it.
+// calibrated volts at the tip, the display coupling, the invert.
 // TRLC-LINKS: REQ-DSO-217
-func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
-	valid := framecalc.Valid(f)
-	if len(f.Codes8(ch)) < valid {
+func measureCh(f *sample.Frame, s *sv, ch int) *measure.Result {
+	if len(f.Codes8(ch)) < framecalc.Valid(f) {
 		return nil
 	}
-	sig := framecalc.Channel(f, ch, valid)
 	vpc, off := codeScale(f, s, ch)
 	if !s.fe {
 		off = 0
 	}
-	cpl := s.cpl[ch]
-	if cpl != dsp.CoupleDC {
-		off = 0
-	}
-	m := measure.OfFrame(f, sig, f.Precision(ch), func(sig []uint8, q []uint16) *measure.Result {
-		if cpl != dsp.CoupleDC {
-			sig = dsp.CoupleDisplayInto(buf, sig, cpl)
-		}
-		m := measure.ComputeAcquisition(sig, q, vpc, off, f.SampleS, cpl, f.Cond.Guard)
-		if f.Content == sample.PeakPairs && m != nil {
-			m = m.OfEnvelope(f, ch, sig, vpc, off, f.SampleS, cpl)
-		}
-		return m
-	})
-	m = m.WithClip(measure.TraceClips(&f.Traces[ch], valid))
-	// After the timing: the invert swaps rise and fall and complements the
-	// duty, which the envelope's timing would otherwise put back.
-	if s.hasInv && s.inv[ch] {
-		m = m.Inverted()
-	}
-	return m
+	return measure.View{VoltsPerCode: vpc, OffV: off, SampleS: f.SampleS, Coupling: s.cpl[ch], Invert: s.hasInv && s.inv[ch]}.Shown(f, ch)
 }
 
 // measValue is one parameter of a measurement (NaN when it has none).

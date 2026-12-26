@@ -27,9 +27,8 @@ import (
 // record and busy in the next read 399 mV under a 3.5 V trace, and kept it on
 // a scope stopped within the refresh.
 // Seq==0 (hand-built test frames) bypasses the cache entirely. The mutex covers
-// the /api/screen.png render running on the HTTP goroutine. The record comes
-// uncoupled, and samples [a, b) of it are measured: the coupling is applied
-// (over the whole of it, as drawn) only where a measurement is taken.
+// the /api/screen.png render running on the HTTP goroutine. sig is channel ch's
+// record on the 8-bit view.
 const measRefresh = 250 * time.Millisecond
 
 // measSlot is a channel's measurement kept, and what it was taken of.
@@ -44,10 +43,9 @@ type measSlot struct {
 }
 
 var (
-	measMu     sync.Mutex
-	measSlots  [MaxChans]measSlot
-	measCouple []uint8 // room for a coupled record; a Result keeps none of it
-	measHeld   bool    // the refresh waits: DrawnWith.Again draws
+	measMu    sync.Mutex
+	measSlots [MaxChans]measSlot
+	measHeld  bool // the refresh waits: DrawnWith.Again draws
 )
 
 // DrawnWith is what a picture was drawn with besides its frame and HUD, for the
@@ -110,23 +108,20 @@ const measAlike = 3
 func alike(a, b uint8) bool { return max(a, b)-min(a, b) <= measAlike }
 
 // TRLC-LINKS: REQ-DSO-021
-func measFor(ch int, f *sample.Frame, sig []uint8, q []uint16, seq uint64, vpc, off, ss, probe float64, cpl int, running bool) *measure.Result {
+func measFor(ch int, f *sample.Frame, sig []uint8, seq uint64, probe float64, v measure.View, running bool) *measure.Result {
 	content := f.ContentID
-	part := func(sig []uint8, q []uint16) *measure.Result {
-		return measure.ComputeAcquisition(dsp.CoupleDisplay(sig, cpl), q, vpc, off, ss, cpl, f.Cond.Guard)
-	}
 	if seq == 0 || ch < 0 || ch >= MaxChans {
-		return measure.OfFrame(f, sig, q, part)
+		return v.Measure(f, ch)
 	}
 	measMu.Lock()
 	defer measMu.Unlock()
 	c := &measSlots[ch]
 	// The same record re-shown at a new V/div or offset reads the same volts:
 	// a knob turn on a deep stopped record must not re-measure it.
-	if c.m != nil && content != 0 && c.content == content && c.probe == probe && c.ss == ss && c.cpl == cpl {
+	if c.m != nil && content != 0 && c.content == content && c.probe == probe && c.ss == v.SampleS && c.cpl == v.Coupling {
 		return c.m
 	}
-	if c.m != nil && c.vpc == vpc && c.off == off && c.ss == ss && c.cpl == cpl {
+	if c.m != nil && c.vpc == v.VoltsPerCode && c.off == v.OffV && c.ss == v.SampleS && c.cpl == v.Coupling {
 		if seq == c.seq && content == c.content {
 			return c.m
 		}
@@ -137,35 +132,9 @@ func measFor(ch int, f *sample.Frame, sig []uint8, q []uint16, seq uint64, vpc, 
 		}
 	}
 	c.lo, c.hi = measure.ExtremesOf(f, sig)
-	m := measure.OfFrame(f, sig, q, func(sig []uint8, q []uint16) *measure.Result {
-		return measure.ComputeAcquisition(dsp.CoupleDisplayInto(&measCouple, sig, cpl), q, vpc, off, ss, cpl, f.Cond.Guard)
-	})
-	c.seq, c.content, c.at, c.vpc, c.off, c.ss, c.probe, c.cpl, c.m = seq, content, time.Now(), vpc, off, ss, probe, cpl, m
+	m := v.Measure(f, ch)
+	c.seq, c.content, c.at, c.vpc, c.off, c.ss, c.probe, c.cpl, c.m = seq, content, time.Now(), v.VoltsPerCode, v.OffV, v.SampleS, probe, v.Coupling, m
 	return m
-}
-
-// timedSlots hold each channel's envelope timing with the measurement it was
-// taken on: while measFor answers with the same measurement (the same frame,
-// or the readouts' refresh not yet due) the timing is that one's too. Taken
-// again for every readout of every picture it was a tenth of the core.
-var timedSlots [MaxChans]struct {
-	base, timed  *measure.Result
-	vpc, off, ss float64
-}
-
-// timedFor is take(base), or the one taken on the same base and scale.
-// TRLC-LINKS: REQ-DSO-021
-func timedFor(ch int, base *measure.Result, cache bool, vpc, off, ss float64, take func(*measure.Result) *measure.Result) *measure.Result {
-	if !cache || base == nil || ch < 0 || ch >= MaxChans {
-		return take(base)
-	}
-	measMu.Lock()
-	defer measMu.Unlock()
-	t := &timedSlots[ch]
-	if t.base != base || t.vpc != vpc || t.off != off || t.ss != ss {
-		t.base, t.timed, t.vpc, t.off, t.ss = base, take(base), vpc, off, ss
-	}
-	return t.timed
 }
 
 // reads reports that the readouts of frame f are shown: it holds samples, taken
@@ -186,33 +155,18 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 	}
 	sig := f.Codes8(ch)[:valid]
 	c := hud.Ch[ch]
-	probe, cpl := hal.ProbeFactor(c.Probe), c.Cpl
 	vpc, off := c.scale(codesPerDiv(f))
-	if cpl != dsp.CoupleDC { // match the displayed (coupled) trace
-		off = 0
+	v := measure.View{VoltsPerCode: vpc, OffV: off, SampleS: hud.SampleS, Coupling: c.Cpl, Invert: c.Inv}
+	if v.Coupling != dsp.CoupleDC {
+		v.OffV = 0 // the position moves no reading then: the one kept stands
 	}
-	q := frameQ(f, ch)
 	seq := f.Seq
 	if !hud.reads(f) {
 		seq = 0 // for the layout alone: kept for no other picture
 	}
-	m := measFor(ch, f, sig, q, seq, vpc, off, hud.SampleS, probe, cpl, hud.Running)
-	if f.Content == sample.PeakPairs {
-		m = timedFor(ch, m, seq != 0, vpc, off, hud.SampleS, func(m *measure.Result) *measure.Result {
-			return measure.OfFrame(f, sig, nil, func(sig []uint8, _ []uint16) *measure.Result {
-				return m.OfEnvelope(f, ch, dsp.CoupleDisplay(sig, cpl), vpc, off, hud.SampleS, cpl)
-			})
-		})
-	}
-	if clip := frameClipped(f)[ch]; clip.any() {
-		m = m.WithClip(clip.low, clip.high)
-	}
-	// After the timing: the invert swaps rise and fall and complements the
-	// duty, which the envelope's timing would otherwise put back.
-	if c.Inv {
-		m = m.Inverted() // measure what the inverted trace shows
-	}
-	return m
+	m := measFor(ch, f, sig, seq, hal.ProbeFactor(c.Probe), v, hud.Running)
+	clip := frameClipped(f)[ch]
+	return v.Ends(m.WithClip(clip.low, clip.high))
 }
 
 // edgeArrow draws a small filled arrow with its tip at (x, y), pointing
@@ -270,9 +224,6 @@ func trigFrac(f *sample.Frame, hud HUD) (float64, bool) {
 	}
 	return frac, frac >= 0 && frac <= 1
 }
-
-// TRLC-LINKS: REQ-DSO-021
-func frameQ(f *sample.Frame, ch int) []uint16 { return f.Precision(ch) }
 
 // clipCache holds the last published frame's rail state: scanning a stopped
 // 1 M-sample record on every repaint takes as long as drawing it. A published

@@ -382,12 +382,15 @@ const (
 // for every surface. Timing and the edge's shape are WithEnvelopeTiming's and
 // WithEdgeDetail's. The mean, RMS and AC RMS are of the samples read of the
 // record (Trace.Moments), else of the pairs as far as they tell them; what
-// neither does is Unknown. env is coupled as displayed (coupling: dsp.CoupleAC),
-// offV what is left of the offset then.
+// neither does is Unknown. env is as it was read, or coupled as displayed; offV is
+// 0 under a coupling. A grounded channel (dsp.CoupleGND) is r: 0 V, no timing.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-021, REQ-DSO-311
 func (r *Result) OfEnvelope(f *sample.Frame, ch int, env []uint8, voltsPerCode, offV, sampleS float64, coupling int) *Result {
+	if coupling == dsp.CoupleGND {
+		return r.WithoutTiming()
+	}
 	c := r.WithEnvelopeTiming(env, voltsPerCode, offV, sampleS).WithEdgeDetail(voltsPerCode, offV, EdgeWindows(f, ch)...)
-	if c == nil || coupling == dsp.CoupleGND || voltsPerCode == 0 {
+	if c == nil || voltsPerCode == 0 {
 		return c
 	}
 	c.Dense = c.EnvAliased
@@ -397,8 +400,11 @@ func (r *Result) OfEnvelope(f *sample.Frame, ch int, env []uint8, voltsPerCode, 
 			m = f.Traces[i].Moments
 		}
 	}
-	if m.Read == 0 && c.WindowMean {
-		return c // no samples but the edge windows', which hold whole periods
+	if m.Read == 0 && c.WindowMean { // no samples but the edge windows', which hold whole periods
+		if coupling == dsp.CoupleAC { // as they were read
+			c.Vmean, c.Vrms = 0, c.VrmsAC
+		}
+		return c
 	}
 	vpc := math.Abs(voltsPerCode)
 	least, share, spread := meanCodes, momentShare, m

@@ -243,7 +243,7 @@ func measVals(a *anaState, s *sv, f *sample.Frame, need [maxChans]bool) {
 		if !need[ch] || !reads {
 			continue
 		}
-		m := measureCh(&a.couple, f, s, ch)
+		m := measureCh(f, s, ch)
 		if m == nil {
 			continue
 		}
@@ -732,7 +732,9 @@ func timeCursorFacts(s *sv, liveV [maxChans][2]float64, liveOK [maxChans]bool) [
 }
 
 // cursorTraceVolts reads each channel's trace at the time cursors, in the volts
-// the measurement table beside them has: coupled and inverted (measureCh).
+// the measurement table beside them has: coupled and inverted (measureCh). NaN
+// where there is no value: past the record, or band: on a live picture's bucket
+// that holds a swing (measure.CodeAt).
 // TRLC-LINKS: REQ-DSO-217
 func cursorTraceVolts(f *sample.Frame, s *sv) (v [maxChans][2]float64, ok [maxChans]bool) {
 	if f == nil || f.Flags.Has(sample.Envelope) || f.Codes8Len() == 0 {

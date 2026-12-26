@@ -100,7 +100,6 @@ const hdTexts = 16
 // hdCache is the room of what is made once a record or a change.
 type hdCache struct {
 	chans     [maxChans]hdChan
-	couple    []uint8
 	math      hdMath
 	ghost     hdGhost
 	signal    bool // one was seen since the start

@@ -51,7 +51,7 @@ func slowRoll() (*sample.Frame, float64) {
 func TestMeasureARollWithGaps(t *testing.T) {
 	f, share := slowRoll()
 	s := &sv{nch: 2, probe: [maxChans]float64{1, 1}, vert: [maxChans]vstep{testLadder[10], testLadder[10]}}
-	m := measureCh(new([]uint8), f, s, 0)
+	m := measureCh(f, s, 0)
 	if m == nil || math.Abs(m.Vmean-share*m.Vpp) > 1e-9*m.Vpp || math.Abs(m.Vrms-math.Sqrt(share)*m.Vpp) > 1e-9*m.Vpp || !(m.Vpp > 0) {
 		t.Fatalf("%.3f of the samples are high: %+v", share, m)
 	}

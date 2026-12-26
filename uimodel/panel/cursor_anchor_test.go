@@ -177,8 +177,7 @@ func TestCursorsReadWhatTheTableReads(t *testing.T) {
 			c.curOn, c.curType, c.curT, c.curPend = true, 0, [2]float64{-1e-3, 1e-3}, nil
 			c.mu.Unlock()
 			s := c.snap()
-			var buf []uint8
-			m := measureCh(&buf, f, s, 0)
+			m := measureCh(f, s, 0)
 			low, high := m.Vmin, m.Vmax
 			if tc.inv {
 				low, high = high, low
@@ -264,8 +263,7 @@ func TestMeasureCursorsOnTheDrawnTrace(t *testing.T) {
 			c.mu.Unlock()
 			c.measureCursors()
 			s := c.snap()
-			var buf []uint8
-			m := measureCh(&buf, f, s, 0)
+			m := measureCh(f, s, 0)
 			step := readGridOf(s, 0).stepV
 			a, b := cursorVolts(s, 0)
 			if math.Abs(a-m.Vtop) > step || math.Abs(b-m.Vbase) > step || s.curY[0] >= s.curY[1] {
