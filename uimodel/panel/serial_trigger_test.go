@@ -4,6 +4,7 @@ package panel
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -393,6 +394,55 @@ func TestMatchEditorNamesTheBus(t *testing.T) {
 		pickKey(t, c, "Edit bytes")
 		if m := c.MatchEditor(); !m.Open || m.Proto != proto {
 			t.Fatalf("the editor of a %s match is titled %q", proto, m.Proto)
+		}
+	}
+}
+
+// A match in units wider than a byte, as a page or SCPI sets it, stands in the
+// editor whole, and OK arms the match that was set.
+// TRLC-LINKS: REQ-DSO-013
+func TestWideMatchSurvivesTheEditor(t *testing.T) {
+	unit := func(v, m int) engine.PatternElem {
+		return engine.PatternElem{Kind: engine.PatternData, Value: v, Mask: m}
+	}
+	for _, c := range []struct {
+		proto, bits int
+		bytes       []int
+		pattern     []engine.PatternElem
+		want        string
+	}{
+		{engine.SerMIL1553, 0, []int{0x1234, 0x5AA5}, nil, "12 34 5A A5"},
+		{engine.SerMIL1553, 0, nil, []engine.PatternElem{unit(engine.MILCommand, engine.MILCommand), unit(0x12, 0xffff), unit(0, 0), unit(0x1204, 0xff0f)}, "CMD 00 12 ?? ?? 12 ?4"},
+		{engine.SerARINC, 0, []int{0x5ABCD}, nil, "05 AB CD"},
+		{engine.SerARINC, 0, nil, []engine.PatternElem{unit(0x5ABC0, 0x7fff0)}, "05 AB C?"},
+		{engine.SerMDIO, 0, []int{0x7900}, nil, "79 00"},
+		{engine.SerCJTAG, 0, []int{0x12345678}, nil, "12 34 56 78"},
+		{engine.SerUART, 9, []int{0x1FF, 0x55}, nil, "1FF 55"},
+		{engine.SerUART, 9, nil, []engine.PatternElem{unit(0x155, 0x1ff), unit(0x105, 0x10f), {Kind: engine.PatternError}}, "155 1?5 ERR"},
+		{engine.SerUART, 8, []int{0x55, 0xAA}, nil, "55 AA"},
+	} {
+		p := engine.SerialParams{Proto: c.proto, Bits: c.bits, Bytes: c.bytes, Pattern: c.pattern}
+		toks := tokensOf(p)
+		if got := strings.Join(toks, " "); got != c.want {
+			t.Errorf("protocol %d: the editor shows %q, want %q", c.proto, got, c.want)
+			continue
+		}
+		q := p
+		var err error
+		if q.Bytes, q.Pattern, err = compileTokens(toks); err != nil {
+			t.Fatal(err)
+		}
+		in := func(p engine.SerialParams) []engine.PatternElem {
+			es := slices.Clone(engine.PatternOf(engine.JoinUnits(p)))
+			for i := range es {
+				if es[i].Mask != engine.MILCommand {
+					es[i].Mask &= engine.UnitMask(p)
+				}
+			}
+			return es
+		}
+		if a, b := in(p), in(q); !slices.Equal(a, b) {
+			t.Errorf("protocol %d: %q arms %+v, was %+v", c.proto, toks, b, a)
 		}
 	}
 }

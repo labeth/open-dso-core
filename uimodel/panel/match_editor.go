@@ -119,16 +119,18 @@ type MatchEditorView struct {
 	Msg      string
 }
 
-// tokensOf renders a trigger's match as editor tokens.
+// tokensOf renders a trigger's match as editor tokens: a unit wider than a byte
+// as its bytes, a UART's or Manchester's of more than 8 bits in all its digits.
 // TRLC-LINKS: REQ-DSO-013
 func tokensOf(p engine.SerialParams) []string {
+	p = engine.SplitUnits(p)
 	if len(p.Pattern) == 0 {
 		if len(p.Bytes) == 0 {
 			return nil
 		}
 		out := make([]string, len(p.Bytes))
 		for i, b := range p.Bytes {
-			out[i] = hexTok[b&0xff]
+			out[i] = hexUnit(b)
 		}
 		return out
 	}
@@ -141,6 +143,8 @@ func tokensOf(p engine.SerialParams) []string {
 			out = append(out, "SOF")
 		case e.Mask&engine.MILCommand != 0 && e.Value&engine.MILCommand != 0:
 			out = append(out, "CMD")
+		case e.Mask > 0xff:
+			out = append(out, wideTok(e.Value, e.Mask))
 		case e.Mask&0xff == 0x80 && e.Value&0x80 != 0:
 			out = append(out, "STS")
 		case e.Mask&0xff == 0:
@@ -154,6 +158,28 @@ func tokensOf(p engine.SerialParams) []string {
 		}
 	}
 	return out
+}
+
+// hexUnit is a unit in two hex digits, or all it takes.
+// TRLC-LINKS: REQ-DSO-013
+func hexUnit(v int) string {
+	if v >= 0 && v <= 0xff {
+		return hexTok[v]
+	}
+	return fmt.Sprintf("%X", v)
+}
+
+// wideTok is a unit of more than 8 bits as a token: a digit of each four bits
+// of its mask, ? where the mask has none of them.
+// TRLC-LINKS: REQ-DSO-013
+func wideTok(v, mask int) string {
+	b := []byte(fmt.Sprintf("%0*X", len(strconv.FormatInt(int64(mask), 16)), v&mask))
+	for i := range b {
+		if mask>>(4*(len(b)-1-i))&0xf == 0 {
+			b[i] = '?'
+		}
+	}
+	return string(b)
 }
 
 // hexTok is each byte as a match token: two upper-case hex digits.
@@ -170,7 +196,7 @@ var midiStatus = engine.PatternElem{Kind: 2, Value: 0x80, Mask: 0x80}
 
 // compileTokens turns editor tokens into the trigger's match, as the web's
 // stParsePattern does: plain hex stays a byte list; any wildcard or error
-// makes a token pattern.
+// makes a token pattern. A UART's or Manchester's unit has up to four digits.
 // TRLC-LINKS: REQ-DSO-013
 func compileTokens(toks []string) (bytes []int, pattern []engine.PatternElem, err error) {
 	plain := true
@@ -185,23 +211,24 @@ func compileTokens(toks []string) (bytes []int, pattern []engine.PatternElem, er
 			plain = false
 			continue
 		}
-		if len(t) < 1 || len(t) > 2 {
+		if len(t) < 1 || len(t) > 4 {
 			return nil, nil, fmt.Errorf("bad token %q", t)
 		}
-		v, perr := strconv.ParseUint(strings.ReplaceAll(t, "?", "0"), 16, 8)
+		v, perr := strconv.ParseUint(strings.ReplaceAll(t, "?", "0"), 16, 16)
 		if perr != nil {
 			return nil, nil, fmt.Errorf("bad token %q", t)
 		}
-		mask := 0xff
-		switch {
-		case t == "??" || t == "?":
-			mask = 0
-		case len(t) == 2 && t[1] == '?':
-			mask = 0xf0
-		case len(t) == 2 && t[0] == '?':
-			mask = 0x0f
+		mask := 0 // the bits of its digits; a lone digit is a byte below 16
+		for _, d := range t {
+			mask <<= 4
+			if d != '?' {
+				mask |= 0xf
+			}
 		}
-		if mask != 0xff {
+		if len(t) == 1 && mask != 0 {
+			mask = 0xff
+		}
+		if strings.Contains(t, "?") {
 			plain = false
 		}
 		pattern = append(pattern, engine.PatternElem{Kind: 2, Value: int(v), Mask: mask})
