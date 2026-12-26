@@ -788,7 +788,7 @@ func (h *HD) runKey() {
 		run = !streamRuns(s)
 	}
 	_ = c.setRun(b2ic(!run)) // cannot fail
-	if !run { // the run cell says it, in the brightest place of the screen
+	if !run {                // the run cell says it, in the brightest place of the screen
 		h.u.notice = hdNotice{}
 		return
 	}
