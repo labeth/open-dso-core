@@ -42,6 +42,8 @@ type halTake struct {
 	applied  SoundMarkConfig  // the marks it makes now, by lane
 	cfgFrom  uint64           // marks from this ordinal on are of applied
 	base     uint64           // the ring ordinal of the stream's item 0
+	bursts   [16]soundBurst   // the newest marks that stand for several crossings
+	burst    int              // the next of bursts to use
 	takeSeq  uint64
 	frozen   bool // STOPped: the take made, the stream ended
 	trigMode bool // NORMAL or SINGLE: the stream runs armed
@@ -147,6 +149,10 @@ func (s *halSound) markSpec(m SoundMarkConfig) hal.MarkSpec {
 	return hal.MarkSpec{Channel: ch, Level: uint32(m.Level), Hyst: uint32(m.Hyst), Rise: m.Rising, Fall: m.Falling}
 }
 
+// soundBurst is a mark that stands for several crossings: its place, and the
+// first sample of the block it came with.
+type soundBurst struct{ at, from uint64 }
+
 // laneMarks is the board's marking as SOUND's lane marks.
 // TRLC-LINKS: REQ-DSO-272
 func (s *halSound) laneMarks(m hal.MarkSpec) SoundMarkConfig {
@@ -192,14 +198,22 @@ func (c *HALCycle) soundMarksTake(ring *SoundRing, b hal.StreamBlock) {
 		return
 	}
 	ring.Mu.Lock()
-	t.base = ring.Next - b.First // the block's samples follow those in the ring, whatever went missing between
+	next := ring.Next
+	t.base = next - b.First // the block's samples follow those in the ring, whatever went missing between
 	ring.Mu.Unlock()
 	t.marks = t.marks[:0]
 	for _, mk := range b.Marks {
 		if mk.Kind != hal.MarkRise && mk.Kind != hal.MarkFall {
 			continue
 		}
+		if mk.At < b.First {
+			continue // in what went missing before the block
+		}
 		n := max(mk.Count, 1)
+		if n > 1 {
+			t.bursts[t.burst] = soundBurst{at: t.base + mk.At, from: next}
+			t.burst = (t.burst + 1) % len(t.bursts)
+		}
 		t.marks = append(t.marks, SoundMark{At: t.base + mk.At, Ch: s.laneMarks(hal.MarkSpec{Channel: mk.Channel}).Ch, Rising: mk.Kind == hal.MarkRise, N: n})
 	}
 	ring.AddMarks(t.marks)
@@ -309,7 +323,7 @@ func (c *HALCycle) soundTrigStep(single bool) {
 	}
 	t.pending = false
 	from := t.trigAt - min(preN, t.trigAt)
-	b := ring.Read(from, int(t.trigAt+postN-from), nil, nil, rate) //nolint:gosec // G115: a take of a few seconds of samples
+	b := ring.Read(from, int(t.trigAt+postN-from), nil, nil, rate)           //nolint:gosec // G115: a take of a few seconds of samples
 	if k := len(b.Gaps); k > 0 && b.Gaps[k-1] > b.First || b.First != from { // a gap before the first sample breaks nothing
 		t.nextArm = next // a gap in the stretch: arm again
 		return
@@ -349,8 +363,14 @@ func (c *HALCycle) soundTriggerMark(marks []SoundMark, cfg SoundMarkConfig, next
 		}
 		// Several crossings since the last read: the board kept the newest;
 		// the first after the arm (and after the mark before) is on the
-		// samples between.
+		// samples between, from the mark's own block on: the marks were read
+		// with the block before too.
 		lo := t.armAt
+		for _, u := range t.bursts {
+			if u.at == m.At {
+				lo = max(lo, u.from)
+			}
+		}
 		if havePrev && prevAt+1 > lo {
 			lo = prevAt + 1
 		}

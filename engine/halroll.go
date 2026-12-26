@@ -359,10 +359,9 @@ func (c *HALCycle) rollDrain(ctx context.Context) {
 	for time.Now().Before(end) {
 		lctx, cancel := context.WithDeadline(ctx, end)
 		b, err := r.st.Lease(lctx)
-		ended := lctx.Err() // before cancel: the lease's own deadline, or the loop's end
 		cancel()
 		if err != nil {
-			if ctx.Err() == nil && ended == nil {
+			if streamFailed(ctx, err) {
 				c.captureFailed(failRead, "roll", err)
 				c.rollStop() // the stream ended under us: started again, the view kept
 				r.retryAt = time.Now().Add(100 * time.Millisecond)
