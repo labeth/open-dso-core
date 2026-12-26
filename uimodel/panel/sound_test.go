@@ -11,6 +11,7 @@ import (
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/sound"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // soundEng is the panel's fake engine with an audio stream: two channels of
@@ -347,4 +348,36 @@ func TestSoundCycleFollowsTheChannel(t *testing.T) {
 	if _, _, why := shown(); why != "" {
 		t.Errorf("the small signal: %q", why)
 	}
+}
+
+// AUTO in SOUND, ended while it fits the channels, puts their V/div and offset
+// back.
+// TRLC-LINKS: REQ-DSO-273, REQ-DSO-293
+func TestSoundAutoEndedPutsTheChannelsBack(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newSoundEng([2]func(float64) float64{
+			func(t float64) float64 { return 0.02 * math.Sin(2*math.Pi*440*t) },
+			func(t float64) float64 { return 0.02*math.Sin(2*math.Pi*440*t) + 0.5 },
+		}, 1)
+		e.next = len(e.q[0])
+		fe := &fakeFE{idx: [2]int{8, 8}, offReqV: [2]float64{0.1, -0.2}}
+		c := newCtl(e, fe, testTdivs, 500e-6, t.Logf)
+		stop := make(chan struct{})
+		c.mu.Lock()
+		c.autosetBusy, c.autosetStop = true, stop
+		c.mu.Unlock()
+		c.work(func() { c.runAutosetFor(stop, wsview.Spectrum, viewSound) })
+		time.Sleep(500 * time.Millisecond) // past the first fit
+		if idx, _ := fe.Snapshot(); idx == [2]int{8, 8} && c.AutosetBusy() {
+			t.Fatal("nothing was fitted yet: it proves nothing")
+		}
+		if !c.AutosetBusy() {
+			t.Fatal("the fit ended before the test could end it")
+		}
+		<-c.End()
+		if idx, _ := fe.Snapshot(); idx != [2]int{8, 8} || fe.OffsetReqV(0) != 0.1 || fe.OffsetReqV(1) != -0.2 {
+			t.Errorf("V/div steps %v, offsets %g and %g V", idx, fe.OffsetReqV(0), fe.OffsetReqV(1))
+		}
+	})
 }
