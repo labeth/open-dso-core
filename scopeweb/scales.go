@@ -155,11 +155,13 @@ func (v stateScales) Coupling(ch int) int {
 // Probe is channel ch's probe factor (1 when not set).
 // TRLC-LINKS: REQ-DSO-163
 func (v stateScales) Probe(ch int) float64 {
-	st := v.s.state()
-	if ch < len(st.Channels) {
-		return hal.ProbeFactor(st.Channels[ch].Probe)
-	}
-	return 1
+	k := 1.0
+	v.s.viewState(func(st *instrument.State) {
+		if ch < len(st.Channels) {
+			k = hal.ProbeFactor(st.Channels[ch].Probe)
+		}
+	})
+	return k
 }
 
 // Inverted is the first two channels' inversion.

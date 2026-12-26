@@ -678,6 +678,41 @@ func TestAPictureOfOtherSettingsIsNotMeasured(t *testing.T) {
 	}
 }
 
+// Every picture says the probe factors and the inverts its numbers were worked out with,
+// and the same record asked for again those of now, with the numbers to them: a page
+// shows none of others (webclient's readAsNow).
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-311
+func TestAPictureSaysWhatItsNumbersAreOf(t *testing.T) {
+	c1 := make([]uint8, 512)
+	for i := range c1 {
+		c1[i] = 140 + uint8(i/50%2)*60
+	}
+	m := instrument.New(instrument.State{TimeDivS: 1e-4, Running: true, Channels: []hal.Channel{{On: true, VoltsDiv: 1, Probe: 1}, {VoltsDiv: 1, Probe: 1}}}, nil)
+	f := &sample.Frame{Seq: 1, ScaleGen: m.State().ScaleGen, WinPoints: 512, TriggerAt: 256, SampleS: 1e-6, Traces: []sample.Trace{{Codes8: c1, Valid: 512}, {Ch: 1, Codes8: c1, Valid: 512}}}
+	s := scopeweb.New(scopeweb.Config{Frames: oneFrame{f}, Instrument: m})
+	ask := func(since uint64) (fr wire.Frame) {
+		s.Frames().Frame(webserver.FrameQuery{Cols: 512, Since: since}, &fr)
+		return fr
+	}
+	was := ask(0)
+	if len(was.Traces) != 2 || was.Traces[0].ReadAs != (wire.ReadAs{Probe: 1}) || was.Traces[0].Meas == nil || !(was.Traces[0].Meas.Vmin > 0) {
+		t.Fatalf("%+v", was.Traces)
+	}
+	if err := m.Change(func(s *instrument.State) error {
+		c := &s.Channels[0]
+		c.VoltsDiv, c.Probe, c.Invert = 10, 10, true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if now := ask(1); !now.Header.Unchanged {
+		t.Error("the picture the page has came again unasked")
+	}
+	if now := ask(0); now.Traces[0].ReadAs != (wire.ReadAs{Probe: 10, Invert: true}) || now.Traces[0].Meas == nil || !(now.Traces[0].Meas.Vmax < 0) || now.Header.Seq != 1 {
+		t.Errorf("asked again: %+v %+v", now.Traces[0].ReadAs, now.Traces[0].Meas)
+	}
+}
+
 // nowTurning are Scales of a scope whose own engine holds the settings: they say
 // what the readings are of now.
 type nowTurning struct {

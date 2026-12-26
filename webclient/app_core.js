@@ -121,22 +121,37 @@ function updateMeas() {
 
 // readsNow reports that frame f's values are readings at the scope's settings:
 // a running scope's picture stays up after a change until the next capture, its
-// numbers do not. A frozen picture keeps its own.
+// numbers do not. The probe factor and the invert are worked out on the record
+// shown (readAsNow), a stopped one too. A frozen picture keeps its own.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 function readsNow(f) {
   if (!f) return false;
-  if (frozen || !st || !st.running || !st.scale_gen || !f.scale_gen) return true;
+  if (frozen || !st) return true;
+  if (asSent || !readAsNow(f)) return false;
+  if (!st.running || !st.scale_gen || !f.scale_gen) return true;
   return f.scale_gen >= st.scale_gen && !(f.scale_gen <= scaleSent);
 }
+// readAsNow reports that f's values were worked out with the probe factors and the
+// inverts of the status. With others the same record is asked for again
+// (pollStatus): in Normal without a trigger no other one comes.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+function readAsNow(f) {
+  return !f.traces || f.traces.every((t) => !t.probe ||
+    Math.abs(t.probe / (st["probe" + (t.ch + 1)] || 1) - 1) < 1e-6 && !t.invert === !st["inv" + (t.ch + 1)]);
+}
+// asSent: this page sent a probe factor or an invert, and no status has told since.
+let asSent = false;
 // scaleSent is the newest scale_gen known when this page last sent a setting that
 // readings depend on; -1 once a status asked for after the answer tells.
 let scaleSent = -1;
-// scaleAsked blanks the readings as such a setting is sent (body of /api/set or
-// /api/sheets/set): the status that names its scale_gen comes 50 to 160 ms later,
-// and the numbers of the capture before stood under the new scale until then.
+// scaleAsked blanks the readings as a setting that changes what a number means is
+// sent (body of /api/set or /api/sheets/set): the status that names it comes 50 to
+// 160 ms later, and the numbers of before stood under the new scale until then.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 function scaleAsked(body) {
-  if (!/^(vdiv|offset|coupling|tdiv|acqmode|bwlimit)$/.test(body.control || "") && !/^ch\d\.bwl$/.test(body.row || "")) return;
+  const what = body.control || (/^ch\d\.(\w+)$/.exec(body.row || "") || [])[1];
+  if (/^(probe|invert)$/.test(what)) { asSent = true; updateMeas(); return; }
+  if (!/^(vdiv|offset|coupling|tdiv|acqmode|bwlimit|bwl)$/.test(what)) return;
   scaleSent = Math.max(st && st.scale_gen || 0, frame && frame.scale_gen || 0);
   updateMeas();
 }
@@ -837,8 +852,10 @@ async function pollStatus() {
     if (stale && performance.now() - statusPassed < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
     statusAsked = asked; statusPassed = 0;
     stServed = { ...got };
-    if (!setWrites.size) scaleSent = -1;
-    st = got; updateMeas(); runFollow(); capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
+    if (!setWrites.size) { scaleSent = -1; asSent = false; }
+    st = got;
+    if (frame && !frozen && !readAsNow(frame)) lastSeq = 0; // the picture again, its numbers worked out anew
+    updateMeas(); runFollow(); capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
   }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
   pollBusy = false;

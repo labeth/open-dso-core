@@ -82,16 +82,25 @@ type TraceScale struct {
 	CodesPerDiv float64 `json:"codes_per_div"`
 }
 
+// ReadAs is how a channel's numbers were worked out on its record: the probe factor
+// (0: not said) and the invert, which no record holds. A page shows none that were
+// worked out with others than the settings' of now.
+type ReadAs struct {
+	Probe  float64 `json:"probe,omitempty"`
+	Invert bool    `json:"invert,omitempty"`
+}
+
 // TraceHeader is one channel's entry in a frame header.
 type TraceHeader struct {
-	Ch       int             `json:"ch"`
-	Fmt      CodeFormat      `json:"fmt"`
-	Scale    TraceScale      `json:"scale"`
-	Coupling string          `json:"coupling,omitempty"`
-	Clip     bool            `json:"clip,omitempty"` // railed against full scale: readings suspect
-	Head     int             `json:"head,omitempty"` // columns before the record (no samples served there)
-	Tail     int             `json:"tail,omitempty"` // columns after it
-	Meas     *measure.Result `json:"meas,omitempty"`
+	Ch       int        `json:"ch"`
+	Fmt      CodeFormat `json:"fmt"`
+	Scale    TraceScale `json:"scale"`
+	Coupling string     `json:"coupling,omitempty"`
+	ReadAs
+	Clip bool            `json:"clip,omitempty"` // railed against full scale: readings suspect
+	Head int             `json:"head,omitempty"` // columns before the record (no samples served there)
+	Tail int             `json:"tail,omitempty"` // columns after it
+	Meas *measure.Result `json:"meas,omitempty"`
 }
 
 // Seg places one payload segment.

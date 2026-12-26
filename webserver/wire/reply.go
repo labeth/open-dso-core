@@ -95,6 +95,7 @@ type FrameReply struct {
 	Vpc1      float64   // volts per ADC code, CH1 (Vdiv/32)
 	Vpc2      float64   // volts per ADC code, CH2
 	On1, On2  Divisions // the divisions the page shows each channel on; zero: the record's own
+	As        [2]ReadAs // how the channels' numbers were worked out
 	Off1V     float64   // applied offset volts (input-referred)
 	Off2V     float64
 
@@ -285,7 +286,7 @@ func (f *Frame) replyTrace(rep *FrameReply, ch int, precision bool) *FrameTrace 
 	zero, cpd, off := on.place(vpc, off)
 	t.TraceHeader = TraceHeader{
 		Ch: ch, Fmt: CodeFormat{Bits: 8, Storage: "u8", Mid: 128, Max: 255},
-		Scale: TraceScale{Zero: zero, PerCodeV: vpc, OffV: off, CodesPerDiv: cpd}, Clip: clip, Meas: meas,
+		Scale: TraceScale{Zero: zero, PerCodeV: vpc, OffV: off, CodesPerDiv: cpd}, ReadAs: rep.As[ch], Clip: clip, Meas: meas,
 	}
 	if precision {
 		t.Fmt = CodeFormat{Bits: 8, Storage: "u16", Frac: 8, Mid: 128 << 8, Max: 255 << 8}

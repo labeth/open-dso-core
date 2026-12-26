@@ -10,6 +10,7 @@ import (
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
@@ -211,12 +212,26 @@ var jobs = sync.Pool{New: func() any {
 func (s *Scope) newJob() *job {
 	j, _ := jobs.Get().(*job)
 	j.s = s
+	j.q.As = s.readAs()
 	if s.cfg.Scales == nil {
 		j.ownScales = true
 	} else {
 		j.q.Off, j.q.Vpc = s.cfg.Scales.Scales()
 	}
 	return j
+}
+
+// readAs is the probe factor and the invert that numbers are worked out with now. It is
+// read before what they are worked out from: numbers that a change of the two came into
+// are said to be the older ones, never the other way round, and the page asks again.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-311
+func (s *Scope) readAs() (as [2]wire.ReadAs) {
+	sc := s.scales()
+	inv := sc.Inverted()
+	for ch := range as {
+		as[ch] = wire.ReadAs{Probe: sc.Probe(ch), Invert: inv[ch]}
+	}
+	return as
 }
 
 // done hands the job back.
@@ -330,7 +345,11 @@ func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame, with func(func(*s
 			t := &f.Traces[at] // tr was made of it
 			cpl := 0
 			if t.Ch >= 0 && t.Ch < len(st.Channels) {
-				cpl = int(st.Channels[t.Ch].Coupling)
+				c := &st.Channels[t.Ch]
+				cpl = int(c.Coupling)
+				if !q.Raw {
+					tr.ReadAs = wire.ReadAs{Probe: hal.ProbeFactor(c.Probe), Invert: c.Invert}
+				}
 			}
 			tr.Coupling = couplingName(cpl)
 			own := *t
@@ -386,6 +405,7 @@ type ReplyQuery struct {
 	Full         bool
 	Since        uint64
 	Off, Vpc     [2]float64
+	As           [2]wire.ReadAs // the probe factors and inverts, read before Off and Vpc
 	PosFrac      float64
 	MeasThrottle bool
 	Lend         bool // the record's words are sent from where they lie
@@ -559,6 +579,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		b.MatchEnd = f.Match.EndS
 		rep.MatchEndS = &b.MatchEnd
 	}
+	rep.As = q.As
 	rep.On1, rep.On2 = divisions(q.Off, q.Vpc, cpl)
 	if rep.ScaleGen = f.ScaleGen; !s.readsNow(f) { // drawn alone
 		rep.Clip1, rep.Clip2 = clipped(f, 0), clipped(f, 1)

@@ -299,6 +299,15 @@ func appendTraceHeaderJSON(dst []byte, t *TraceHeader) ([]byte, error) {
 		dst = append(dst, `,"coupling":`...)
 		dst = appendJSONString(dst, t.Coupling)
 	}
+	if t.Probe != 0 {
+		dst = append(dst, `,"probe":`...)
+		if dst, err = appendJSONFloat(dst, t.Probe); err != nil {
+			return nil, err
+		}
+	}
+	if t.Invert {
+		dst = append(dst, `,"invert":true`...)
+	}
 	if t.Clip {
 		dst = append(dst, `,"clip":true`...)
 	}
