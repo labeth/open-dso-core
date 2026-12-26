@@ -418,7 +418,7 @@ function drawYTPeaks(g) {
       const f = S.peaks[i].freq, comp = componentMemo(src, f * peakSpanS(src));
       if (comp) {
         const col = pal[k % pal.length];
-        drawTrace(g, comp, col, zoom);
+        drawTrace(g, comp, col, zoom, chanInv(ch)); // on the trace, turned over with it
         g.fillStyle = col;
         g.fillText(chanName(ch) + " f = " + eng(f, "Hz", 4), CW - 165 * dpr, (18 + row * 15) * dpr);
         row++;

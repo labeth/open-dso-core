@@ -17,7 +17,7 @@ import (
 )
 
 // drawXY plots C1 (x) against C2 (y) — the Lissajous view (parity with the web
-// X-Y mode). Codes 0..255 map across the graticule (x) and up it (y); a stride
+// X-Y mode), an inverted channel turned over as its trace is. Codes 0..255 map across the graticule (x) and up it (y); a stride
 // keeps dense records cheap.
 // TRLC-LINKS: REQ-DSO-021
 func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
@@ -55,7 +55,7 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 }
 
 // coupledView is channel ch's codes of frame seq as its coupling shows them,
-// not inverted.
+// before the invert (Channel.small has it).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
 func coupledView(hud HUD, seq uint64, ch int, codes []uint8) codeView {
 	v := codeView{cpl: hud.Ch[ch].Cpl}
@@ -84,8 +84,8 @@ func mathScale(hud HUD) float64 {
 	return a
 }
 
-// mathCodesInto combines the calibrated input voltages, not the offset
-// display codes, of raw codes c1 and c2 shown as viewA and viewB, into m (as
+// mathCodesInto combines the calibrated input voltages as shown (an inverted
+// channel's negated), not the offset display codes, of raw codes c1 and c2 shown as viewA and viewB, into m (as
 // long as they are). The math trace has its own zero at screen centre.
 // TRLC-LINKS: REQ-DSO-021
 func mathCodesInto(m, c1, c2 []uint8, hud HUD, cpd float64, viewA, viewB codeView) {
@@ -109,6 +109,12 @@ func mathCodesInto(m, c1, c2 []uint8, hud HUD, cpd float64, viewA, viewB codeVie
 	}
 	if kb.Cpl != 0 {
 		off2 = 0
+	}
+	if ka.Inv {
+		v1, off1 = -v1, -off1
+	}
+	if kb.Inv {
+		v2, off2 = -v2, -off2
 	}
 	// Each input's volts per code, tabled once; the mode chosen outside the
 	// sample loop.
@@ -163,6 +169,7 @@ func roundCode(v float64) uint8 {
 type mathChan struct {
 	vdiv, probe, off float64
 	zoom, cpl        int
+	inv              bool
 	own              ownScale
 }
 
@@ -216,7 +223,7 @@ func drawMathTrace(sf Canvas, p plotArea, f *sample.Frame, hud HUD, ca, cb int, 
 	cols := getDenseCols()
 	defer denseColsPool.Put(cols)
 	if keep {
-		of := func(k *Channel) mathChan { return mathChan{k.VdivV, k.Probe, k.OffV, k.Zoom, k.Cpl, k.own} }
+		of := func(k *Channel) mathChan { return mathChan{k.VdivV, k.Probe, k.OffV, k.Zoom, k.Cpl, k.Inv, k.own} }
 		key = mathKey{
 			recA: recordKeyOf(traceID{f.Seq, 1 + ca}, c1), recB: recordKeyOf(traceID{f.Seq, 1 + cb}, c2), a: of(&hud.Ch[ca]), b: of(&hud.Ch[cb]),
 			mode: hud.MathMode, cpd: p.cpd, left: left, win: win, cols: p.w,

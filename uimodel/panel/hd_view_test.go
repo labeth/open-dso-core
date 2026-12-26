@@ -983,6 +983,24 @@ func TestHDRunCell(t *testing.T) {
 	}
 }
 
+// Maths is of the volts shown: with channel 1 inverted 1 + 2 is 2 - 1 of the
+// record, and the held record's maths follows the invert.
+// TRLC-LINKS: REQ-DSO-403
+func TestHDMathsFollowsTheInvert(t *testing.T) {
+	r, inv := newHDRig(t), &fakeInverter{}
+	r.c.SetInverter(Inverter2(inv))
+	r.put(toneFrame(""))
+	line := func(mode int, on bool) []float32 {
+		inv.inv[0] = on
+		set(t, r.c, "cmp.math", rowByID["cmp.math"].options(r.c.snap())[mode].t)
+		return slices.Clone(r.fill().Lines[0].Low)
+	}
+	want, upright, got := line(3, false), line(1, false), line(1, true)
+	if slices.Equal(got, upright) || !slices.Equal(got, want) {
+		t.Errorf("1 + 2 with 1 inverted starts %v; 2 - 1 is %v, 1 + 2 upright %v", got[:3], want[:3], upright[:3])
+	}
+}
+
 // T7: maths and each reference that is On has a trace and a cell of its
 // colour; the workspace's result comes first, and what was chosen after it.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403

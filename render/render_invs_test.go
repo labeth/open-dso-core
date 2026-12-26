@@ -4,6 +4,7 @@ package render
 
 import (
 	"bytes"
+	"image"
 	"math"
 	"testing"
 
@@ -274,5 +275,152 @@ func TestOverlaysOnAnACTrace(t *testing.T) {
 		if got := c.code(25, .8); math.Abs(got-148) > 1e-9 {
 			t.Errorf("a zone's edge at 0.8 V on code %g", got)
 		}
+	}
+}
+
+// The navigator under the plot shows an inverted channel's record turned over,
+// as the trace over it is: its picture is the mirrored record's, whatever the
+// record's shape.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-310
+func TestNavigatorFollowsTheInvert(t *testing.T) {
+	const n = 2048
+	f, mirrored := flatFrame(128, 128), flatFrame(128, 128)
+	f.Seq, mirrored.Seq = 0, 0 // no cached columns between the two
+	for i := range n {         // low most of the time, two pulses up
+		v := uint8(110)
+		if i%1024 > 900 {
+			v = 200
+		}
+		f.Codes8(0)[i], mirrored.Codes8(0)[i] = v, 255-v
+	}
+	hud := HUD{NumChans: 1, TdivS: 500e-6, TrigPosFrac: .5, Running: true}
+	hud.Ch[0] = Channel{VdivV: 1, Probe: 1, Show: true}
+	draw := func(f *sample.Frame, inv bool) *Image565 {
+		h, sf := hud, NewImage565(m800)
+		h.Ch[0].Inv = inv
+		drawShellNav(sf, f, h, shellGeo{m: m800, wsW: 640, navT: 100, toolT: 140})
+		return sf
+	}
+	upright, got, want := draw(f, false), draw(f, true), draw(mirrored, false)
+	if bytes.Equal(upright.Pix, got.Pix) {
+		t.Error("the navigator shows an inverted channel the right way up")
+	}
+	if !bytes.Equal(got.Pix, want.Pix) {
+		t.Error("the navigator of an inverted channel is not its record turned over")
+	}
+}
+
+// The sheet's signal preview shows the signal as the plot does, turned over,
+// magnified and coupled, so that the trigger's level lies on it: here the level
+// stands at the volts of a flat line.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
+func TestPreviewShowsTheDisplayedSignal(t *testing.T) {
+	const h = 201 // a row a code
+	for _, zoom := range []int{1, 5} {
+		for _, inv := range []bool{false, true} {
+			for _, env := range []bool{false, true} {
+				const code = 138
+				f := flatFrame(code, 128)
+				if env {
+					f.Flags |= sample.Envelope
+					f.Traces[0].Min8, f.Traces[0].Max8 = make([]uint8, 100), make([]uint8, 100)
+					for i := range f.Traces[0].Min8 {
+						f.Traces[0].Min8[i], f.Traces[0].Max8[i] = code, code+4
+					}
+				}
+				hud := HUD{NumChans: 1, TdivS: 500e-6, TrigPosFrac: .5, TrigLvlDiv: float64(code-128) * float64(zoom) / 25}
+				hud.Ch[0] = Channel{VdivV: 1, Probe: 1, Show: true, Zoom: zoom, Inv: inv}
+				sf := NewImage565(m800)
+				drawPreviewView(sf, f, hud, nil, image.Rect(100, 100, 400, 100+h))
+				lo, hi, ok := traceRows(sf, colC1)
+				level, okT := -1, false
+				for y := 100; y < 100+h; y++ {
+					if at565(sf, 380, y) == pack565(cTrigLevel) {
+						level, okT = y, true
+					}
+				}
+				if !ok || !okT || level < lo-zoom || level > hi+zoom { // a code: 255-code, magnified, as the trace
+					t.Errorf("zoom %d, inverted %v, envelope %v: the level at row %d, the signal on %d to %d", zoom, inv, env, level, lo, hi)
+				}
+			}
+		}
+	}
+}
+
+// An AC-coupled record is previewed about the centre, as it is drawn.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
+func TestPreviewOfAnACTrace(t *testing.T) {
+	hud := HUD{NumChans: 1, TdivS: 500e-6, TrigPosFrac: .5, TrigLvlDiv: 9}
+	hud.Ch[0] = Channel{VdivV: 1, Probe: 1, Show: true, Cpl: dsp.CoupleAC}
+	sf := NewImage565(m800)
+	drawPreviewView(sf, flatFrame(178, 128), hud, nil, image.Rect(100, 100, 400, 301))
+	if lo, hi, ok := traceRows(sf, colC1); !ok || lo < 199 || hi > 201 {
+		t.Errorf("a level AC record is previewed on rows %d to %d, not about the centre row 200", lo, hi)
+	}
+}
+
+// X-Y, its preview and the super-resolved X-Y draw an inverted channel turned
+// over, as its trace is and as the page's X-Y does: the picture of the mirrored
+// records.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
+func TestXYFollowsTheInvert(t *testing.T) {
+	for _, inv := range [][2]bool{{true, false}, {false, true}, {true, true}} {
+		f, mirrored := flatFrame(0, 0), flatFrame(0, 0)
+		f.Seq, mirrored.Seq = 0, 0
+		var mean, turned [2][]float32
+		for ch := range 2 {
+			a, b := f.Codes8(ch), mirrored.Codes8(ch)
+			mean[ch], turned[ch] = make([]float32, len(a)), make([]float32, len(a))
+			for i := range a {
+				a[i] = uint8(70 + 60*ch + i*(3-ch)/80)
+				if b[i] = a[i]; inv[ch] {
+					b[i] = 255 - a[i]
+				}
+				mean[ch][i], turned[ch][i] = float32(a[i]), float32(b[i])
+			}
+		}
+		hud := HUD{NumChans: 2, TdivS: 500e-6, TrigPosFrac: .5, SRk: 1, SRN: 2048}
+		hud.SRTaken = [2]sample.Trace{f.Traces[0], f.Traces[1]}
+		hud.XYCh = [2]int{0, 1}
+		for ch := range 2 {
+			hud.Ch[ch] = Channel{VdivV: 1, Probe: 1, Show: true}
+		}
+		for name, draw := range map[string]func(Canvas, *sample.Frame, HUD, [2][]float32){
+			"X-Y":     func(sf Canvas, f *sample.Frame, h HUD, _ [2][]float32) { drawXY(sf, fullPlot, f, h) },
+			"preview": func(sf Canvas, f *sample.Frame, h HUD, _ [2][]float32) { drawThumbXY(sf, f, h, 100, 100, 300, 200) },
+			"super-resolved": func(sf Canvas, _ *sample.Frame, h HUD, m [2][]float32) {
+				h.SRMean, h.SRMean2 = m[0], m[1]
+				drawSuperresXY(sf, fullPlot, h)
+			},
+		} {
+			got, want := NewImage565(m800), NewImage565(m800)
+			h := hud
+			h.Ch[0].Inv, h.Ch[1].Inv = inv[0], inv[1]
+			draw(got, f, h, mean)
+			draw(want, mirrored, hud, turned)
+			if !bytes.Equal(got.Pix, want.Pix) {
+				t.Errorf("%s with %v inverted is not the picture of the traces shown", name, inv)
+			}
+		}
+	}
+}
+
+// Math is of the volts shown: with CH1 inverted the sum is CH2 - CH1 of the
+// record, also on a stopped record whose channel is turned over.
+// TRLC-LINKS: REQ-DSO-021
+func TestMathFollowsTheInvert(t *testing.T) {
+	f := deepFrame(9000, 77, 1, false)
+	draw := func(mode int, inv bool) *Image565 {
+		h, sf := defaultHUD(), NewImage565(m800)
+		h.MathMode, h.Ch[0].Inv = mode, inv
+		drawMathTrace(sf, fullPlot, f, h, 0, 1, f.Codes8(0), f.Codes8(1), len(f.Codes8(0)), 4500, .5)
+		return sf
+	}
+	want, upright, got := draw(3, false), draw(1, false), draw(1, true)
+	if bytes.Equal(got.Pix, upright.Pix) {
+		t.Error("the sum is the same with CH1 inverted")
+	}
+	if !bytes.Equal(got.Pix, want.Pix) {
+		t.Error("CH1 + CH2 with CH1 inverted is not CH2 - CH1")
 	}
 }

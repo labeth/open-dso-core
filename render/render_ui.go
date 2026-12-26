@@ -194,25 +194,32 @@ func drawMiniScope(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
 }
 
 // miniScopeChan draws one channel (ch 0 = C1) of the mini scope over
-// columns x0..x0+w-1, yOf placing a code: an envelope's bands, else each
-// column's extremes joined to the previous column.
+// columns x0..x0+w-1 as its trace is drawn (coupled, magnified, inverted),
+// yOf placing a shown code: an envelope's bands, else each column's extremes
+// joined to the previous column.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func miniScopeChan(sf Canvas, f *sample.Frame, hud HUD, ch, x0, w int, yOf func(uint8) int) {
 	col := chanColor(ch)
-	z, plain := hud.Ch[ch].small(codesPerDiv(f)), yOf
-	yOf = func(v uint8) int { return plain(uint8(min(max(math.Round(z.of(float64(v))), 0), 255))) }
-	if f.Flags.Has(sample.Envelope) {
+	env, valid := f.Flags.Has(sample.Envelope), frameValid(f)
+	if !env && len(f.Codes8(ch)) < valid {
+		return
+	}
+	view := codeView{inv: hud.Ch[ch].Inv} // an envelope's bands are drawn uncoupled, as over the plot
+	if !env {
+		view = coupledView(hud, f.Seq, ch, f.Codes8(ch)[:valid])
+		view.inv = hud.Ch[ch].Inv
+	}
+	lut, z, plain := view.table(), hud.Ch[ch].lens(codesPerDiv(f)), yOf
+	yOf = func(v uint8) int { return plain(uint8(min(max(math.Round(z.of(float64(lut[v]))), 0), 255))) }
+	if env {
 		mn, mx := f.Min8(ch), f.Max8(ch)
 		for x := range w {
 			c := x * f.Min8Len() / w
 			if c < len(mn) && c < len(mx) {
-				vline(sf, x0+x, yOf(mx[c]), yOf(mn[c]), col)
+				a, b := yOf(mx[c]), yOf(mn[c])
+				vline(sf, x0+x, min(a, b), max(a, b), col)
 			}
 		}
-		return
-	}
-	valid := frameValid(f)
-	if len(f.Codes8(ch)) < valid {
 		return
 	}
 	sig := f.Codes8(ch)[:valid]
@@ -228,6 +235,7 @@ func miniScopeChan(sf Canvas, f *sample.Frame, hud HUD, ch, x0, w int, yOf func(
 		hi := clampI(int(left+float64(x+1)*float64(win)/float64(w))-1, lo, valid-1)
 		mn, mx := dsp.MinMax8(sig[lo : hi+1])
 		yt, yb := yOf(mx), yOf(mn)
+		yt, yb = min(yt, yb), max(yt, yb) // inverted: the highest code is lowest
 		if prev >= 0 {
 			yt, yb = min(yt, prev), max(yb, prev)
 		}
@@ -252,10 +260,11 @@ func drawThumbXY(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
 	c1, c2 := f.Codes8(xa), f.Codes8(ya)
 	cpd := codesPerDiv(f)
 	zx, zy := hud.Ch[xa].small(cpd), hud.Ch[ya].small(cpd)
+	tx, ty := coupledView(hud, f.Seq, xa, c1[:valid]).table(), coupledView(hud, f.Seq, ya, c2[:valid]).table()
 	at := func(z lens, c uint8) float64 { return min(max(z.of(float64(c)), 0), 255) }
 	for i := 0; i < valid; i += step {
-		x := x0 + 1 + int(at(zx, c1[i])*float64(w-3)/255)
-		y := y0 + h - 2 - int(at(zy, c2[i])*float64(h-3)/255)
+		x := x0 + 1 + int(at(zx, tx[c1[i]])*float64(w-3)/255)
+		y := y0 + h - 2 - int(at(zy, ty[c2[i]])*float64(h-3)/255)
 		if px >= 0 {
 			drawLine(sf, px, py, x, y, colMath)
 		}

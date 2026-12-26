@@ -24,4 +24,21 @@ c.mathFn='c3*c4';assert.equal(c.computeMath().length,2,'a product of C3 and C4')
 c.mathFn='c4-c5';assert.equal(c.computeMath(),null,'a channel the frame does not carry: no trace');
 c.mathFn='res3';c.fftCh={3:{sel:[]}};assert.equal(c.computeMath(),null,'C3 less no picked peaks: no trace');
 assert.equal(JSON.stringify(c.mathParse('c2-c11')),'{"op":"-","a":2,"b":11}');assert.equal(c.mathParse('off'),null);
+// math is of the volts shown: C1 inverted, the sum is C2 - C1 of the record, also
+// on a held one; a residual and a picked tone are drawn over their channel's
+// trace, turned over with it
+c.frame={c1:[103,153,140],c2:[103,128,150],vpc1:.04,vpc2:.04,off1_v:.2,off2_v:0};
+const at=(fn,inv)=>{c.st={inv1:inv};c.mathFn=fn;return Array.from(c.computeMath()).map((v)=>+v.toFixed(6));};
+const sum=at('c1+c2',false);assert.notDeepEqual(at('c1+c2',true),sum,'the invert changes the sum');
+assert.deepEqual(at('c1+c2',true),at('c2-c1',false),'C1 inverted: C1 + C2 is C2 - C1');
+assert.deepEqual(at('c1*c2',true),at('c1*c2',false).map((v)=>+(256-v).toFixed(6)),'C1 inverted: the product is negated');
+const drawn=[];Object.assign(c,{MATHCOL:'math',$:()=>null,drawTrace:(g,v,col,zoom,inv)=>drawn.push([col,!!inv])});
+c.mathMemo={};c.fftCh={1:{sel:[1],selIdx:new Set([0]),peaks:[{freq:1}]}};c.componentMemo=()=>[128,128,128];c.frameSpanS=()=>1;
+const fft=fs.readFileSync('app_fft.js','utf8');
+Object.assign(c,{view:{mode:'YT'},dpr:1,CW:1,COMPCOLS:{1:['tone']},chanNums:()=>[1],computePeaksCh(){},updateFFTListCh(){},peakSrcCh:()=>c.frame.c1,peakSpanS:()=>1,chanName:String,eng:String});
+vm.runInContext(fft.slice(fft.indexOf('function drawYTPeaks('),fft.indexOf('// peakVolts:')),c);
+for(const inv of [false,true]){
+ c.st={inv1:inv};c.mathFn='res1';drawn.length=0;c.drawMath({});c.drawYTPeaks({save(){},restore(){},fillText(){}});
+ assert.deepEqual(drawn,[['math',inv],['tone',inv]],'residual and tone, inverted: '+inv);
+}
 console.log('ALL PASS');

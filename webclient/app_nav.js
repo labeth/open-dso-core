@@ -26,7 +26,7 @@ function drawSrGate() {
 
 // ---- navigator overview strip ----
 // TRLC-LINKS: REQ-DSO-071
-function drawNavTrace(cols, color) {
+function drawNavTrace(cols, color, inv) {
   if (!cols || !cols.length) return;
   const n = cols.length;
   navCtx.fillStyle = color; navCtx.globalAlpha = .75;
@@ -38,6 +38,7 @@ function drawNavTrace(cols, color) {
     const b = Math.max(a + 1, next);
     for (let i = a; i < b && i < n; i++) { const v = cols[i]; if (v < 0) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
     if (hi < 0) continue;
+    if (inv) [lo, hi] = [255 - hi, 255 - lo]; // turned over with the trace (drawTrace)
     const yt = navY(hi, 1), yb = navY(lo, 1);
     navCtx.fillRect(px, yt, 1, Math.max(1, yb - yt));
   }
@@ -90,7 +91,7 @@ function drawNavYT() {
   navCtx.beginPath(); navCtx.moveTo(0, NH / 2 + .5); navCtx.lineTo(NW, NH / 2 + .5); navCtx.stroke();
   if (frame && !frame.is_env) {
     // the channels drawn last first, so C1 lies on top
-    for (const n of chanNums().reverse()) if (chanShown(n)) drawNavTrace(frame["c" + n], chanColor(n));
+    for (const n of chanNums().reverse()) if (chanShown(n)) drawNavTrace(frame["c" + n], chanColor(n), chanInv(n));
   }
   drawNavDecode(); // decode tokens across the WHOLE record (small-window view)
   navWindow(view.win.a * NW, view.win.b * NW); // the visible window
@@ -103,7 +104,7 @@ nav.addEventListener("webglcontextlost", () => { navWas = []; });
 // TRLC-LINKS: REQ-DSO-071
 function navSame() {
   const w = view.mode === "FFT" ? view.fwin : view.win, now = [view.mode, NW, NH, w.a, w.b, frame, dcfg.proto, dcfg.result, skinNow];
-  for (const n of chanNums()) now.push(chanShown(n) && chanColor(n), view.mode === "FFT" ? specMemo[n].spec : frame && frame["c" + n]);
+  for (const n of chanNums()) now.push(chanShown(n) && chanColor(n), chanInv(n), view.mode === "FFT" ? specMemo[n].spec : frame && frame["c" + n]);
   const same = now.length === navWas.length && now.every((v, i) => v === navWas[i]);
   navWas = now;
   return same;

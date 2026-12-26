@@ -996,9 +996,9 @@ func frameValid(f *sample.Frame) int {
 // invertCodes mirrors a code slice about the display centre (127.5): the
 // display-level INVS transform v' = 255 − v, matching the web draw path
 // byte-for-byte. Returns a fresh slice — the input may be the shared fan-out
-// frame. Applied to the RENDERED Y-T trace/envelope only: measurements,
-// decode, math, X-Y/FFT and mask/zone tests keep the true captured polarity
-// (see the Cn:INVS handler for the rationale).
+// frame. All that is seen follows it (math, X-Y, the navigator, measurements);
+// the record and the bus decoder keep the acquired polarity (see the Cn:INVS
+// handler).
 // TRLC-LINKS: REQ-DSO-021
 func invertCodes(sig []uint8) []uint8 {
 	out := make([]uint8, len(sig))
