@@ -5,6 +5,7 @@ package panel
 import (
 	"errors"
 	"image"
+	"strings"
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
@@ -213,12 +214,16 @@ func (h *HD) busRefusal() {
 }
 
 // offerEnds takes the offer to run away when it has nothing left to do: the
-// scope runs, or the trigger is another. The word of a run that has ended goes
-// too.
+// scope runs, or the trigger is another. An offer to write over a setup or a
+// reference goes with the drawer it was made in. The word of a run that has
+// ended goes too.
 // TRLC-LINKS: REQ-DSO-417
 func (h *HD) offerEnds() {
 	if n := &h.u.notice; n.kind == HDChange && n.lines[0] == hdRunning && !h.c.eng.Snapshot().Running && !h.c.streaming() {
 		h.u.notice = hdNotice{} // a mask test stopped the run at once: the head says so
+	}
+	if n := &h.u.notice; strings.HasPrefix(n.act, hdReplace) && (h.u.Drawer != n.drawer || h.u.Page != n.page || h.u.Focus) {
+		h.u.Withdraw(n.act)
 	}
 	if h.u.notice.act != hdRunWait {
 		return

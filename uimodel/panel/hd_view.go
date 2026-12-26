@@ -168,6 +168,9 @@ type hdNotice struct {
 	lines [2 + touchui.NoticeLines]string
 	act   string
 	until time.Time
+	// where an offer to write over something was made: it goes with its drawer
+	drawer string
+	page   int
 }
 
 // rank orders the notices: a refusal over an offer, an offer over a report.
@@ -198,6 +201,9 @@ func (u *HDState) Say(k HDNoticeKind, line1, line2, act string, now time.Time) b
 	switch k { //nolint:exhaustive // default: four seconds
 	case HDOffer:
 		n.until = time.Time{}
+		if strings.HasPrefix(act, hdReplace) { // the scope goes on without an answer
+			n.until, n.drawer, n.page = now.Add(hdFailedFor), u.Drawer, u.Page
+		}
 	case HDSaveFailed:
 		n.until = now.Add(hdFailedFor)
 	}
