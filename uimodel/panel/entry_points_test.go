@@ -4,6 +4,7 @@ package panel
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -398,4 +399,33 @@ func TestAPagesAutoLeavesTheMenu(t *testing.T) {
 	if c.snap().ui.open {
 		t.Error("the scope's own key left it open")
 	}
+}
+
+// SOUND's AUTO cancelled puts the V/div and the offsets back and says so.
+// TRLC-LINKS: REQ-DSO-273, REQ-DSO-137
+func TestSoundAutoCancelledPutsTheScaleBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tone := func(t float64) float64 { return 2*math.Sin(2*math.Pi*440*t) + .5 }
+		e, fe := newSoundEng([2]func(float64) float64{tone, tone}, 1), &fakeFE{idx: [2]int{8, 8}}
+		e.next = len(e.q[0])
+		c := newCtl(e, fe, testTdivs, 500e-6, t.Logf)
+		c.setVdiv(0, 3)
+		c.lv.SetOffset(0, -.3)
+		idx, off := c.vposs(), fe.OffsetReqV(0)
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() { c.soundAutoFit(stop); close(done) }()
+		time.Sleep(time.Second) // two readings
+		if c.vposs() == idx && fe.OffsetReqV(0) == off {
+			t.Fatal("the fit changed nothing yet: the test proves nothing")
+		}
+		close(stop)
+		<-done
+		if c.vposs() != idx || fe.OffsetReqV(0) != off {
+			t.Errorf("V/div %v (was %v), offset %g (was %g)", c.vposs(), idx, fe.OffsetReqV(0), off)
+		}
+		if n := c.View().Notice; !strings.HasPrefix(n, "AUTO cancelled") {
+			t.Errorf("notice %q", n)
+		}
+	})
 }
