@@ -157,9 +157,17 @@ const ended = (f) => Promise.race([f.then((v) => v, () => "an error"), new Promi
     // TRLC-LINKS: REQ-DSO-207
     decFollowScope: () => { p.c.dcfg.proto = "uart"; },
     // TRLC-LINKS: REQ-DSO-207
-    readStatus: async () => { if (++polls === 1) throw new Error("lost"); return { panel: { Display: { DecDetecting: false, DecNote: "UART 9600" } } }; } });
+    readStatus: async () => { if (++polls === 1) throw new Error("lost"); return { panel: { Display: { DecDetecting: false, DecFound: true, DecNote: "UART 9600" } } }; } });
   vm.runInContext(cut('app_decode.js', 'async function decDetect', '// ==== wiring'), p.c);
   eq([await p.c.decDetect(), p.c.msg], [true, "detected UART 9600"], "one status lost while the scope detects");
+  // a search that ended without a bus is no find, whatever the page decodes
+  p.c.readStatus = async () => ({ panel: { Display: { DecDetecting: false, DecNote: "the search was stopped" } } });
+  eq([await p.c.decDetect(), p.c.msg], [true, "the search was stopped"], "a search stopped on the scope");
+  // ---- a rate set on the page goes to the row the bus has
+  p.c.decPushed = [];
+  vm.runInContext(cut('app_decode.js', 'function decPushRate', '// decPageEdit gives') + "\ndecPush = (row, v) => decPushed.push(row + ' ' + v);", p.c);
+  for (const proto of ["uart", "lin", "modbus", "can"]) { p.c.dcfg.proto = proto; p.c.dcfg.baud = 600; p.c.decPushRate(); }
+  eq(p.c.decPushed, ["bus.baud 600", "bus.baud 600", "bus.baud 600", "bus.bit_rate 600"], "the row of the rate");
 
   // ---- Bode keeps its points past one lost answer
   p = page({ bode: { pts: { n: 5 } }, view: { mode: "BODE" },

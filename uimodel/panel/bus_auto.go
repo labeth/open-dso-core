@@ -240,7 +240,7 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 	note := c.noBusNote(why + " - no bus to find, decode stays " + decodeStays(proto))
 	c.mu.Lock()
 	c.ui.busFailed = c.decProto == framecalc.ProtoOff
-	c.ui.busNote = note
+	c.ui.busNote, c.ui.busFound = note, false
 	c.toastLocked("AUTO: "+note, busAutoNoticeFor)
 	c.mu.Unlock()
 	c.publish()

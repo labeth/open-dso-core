@@ -2457,7 +2457,7 @@ func (c *Controller) detect(prev int) detectEnd {
 			c.setTdivNearest(entry)
 		}
 		c.mu.Lock()
-		c.ui.busDetecting = false
+		c.ui.busDetecting, c.ui.busFound = false, false
 		switch {
 		case c.searchDrop.Load():
 			c.ui.busNote = "the search was stopped"
@@ -2495,6 +2495,7 @@ func (c *Controller) detect(prev int) detectEnd {
 	c.mu.Lock()
 	c.ui.busDetecting = false
 	c.ui.busFailed = !locked && prev == framecalc.ProtoOff
+	c.ui.busFound = locked
 	if locked {
 		c.ui.busNote = c.busNameLocked() + tdivNote
 		c.toastLocked("AUTO: "+c.ui.busNote+", decode on", foundFor)

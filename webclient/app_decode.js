@@ -522,7 +522,7 @@ async function decPush(row, value) {
 // TRLC-LINKS: REQ-DSO-207, REQ-DSO-222
 function decPushRate() {
   if (dcfg.proto === "sent" || dcfg.proto === "i2c" || dcfg.proto === "spi" || dcfg.proto === "off") return;
-  decPush(dcfg.proto === "uart" ? "bus.baud" : "bus.bit_rate", dcfg.baud);
+  decPush(["uart", "lin", "modbus"].includes(dcfg.proto) ? "bus.baud" : "bus.bit_rate", dcfg.baud); // the row the bus has (Go baudProto)
 }
 
 // decPageEdit gives a decoder setting edited here that the scope keeps no row
@@ -549,7 +549,7 @@ async function decDetect() {
       st = s; applyStatus();
       decPushT = -Infinity; // what Auto filled in, followed at once (unchanged settings stay as they are)
       decFollowScope();
-      const found = dcfg.proto !== "off" && !/^no /.test(d.DecNote || ""); // "no bus found ...", "no new capture ..."
+      const found = dcfg.proto !== "off" && !!d.DecFound; // else DecNote says why not: none there, stopped, another set meanwhile
       setDetectMsg(found ? "detected " + (d.DecNote || $("decProto").selectedOptions[0].textContent) : (d.DecNote || "no bus found"), !found);
       return dcfg.proto !== "off";
     }

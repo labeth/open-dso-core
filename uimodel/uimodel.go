@@ -110,6 +110,7 @@ type Display struct {
 	DecDetecting bool
 	DecAuto      bool
 	DecNote      string
+	DecFound     bool // the last one found a bus, and it is the one decoded: DecNote names it
 	CurOn        bool
 	CurType      int
 	CurSel       int

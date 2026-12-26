@@ -157,6 +157,7 @@ type uiState struct {
 
 	cmpRow       int  // COMPARE: the chosen row
 	busFailed    bool // BUS: the last auto-detection found no bus
+	busFound     bool // the last auto-detection filled in the bus busNote names
 	busDetecting bool
 	busNote      string  // what the last detection found, or why it found none
 	eyeX         float64 // BUS eye: the sample point, UI from the centre
