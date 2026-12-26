@@ -337,8 +337,9 @@ function srStop(why) {
   }
   $("srArm").textContent = "ARM";
   $("srArm").classList.remove("on");
-  srUpdateStats(true);
-  if (why && sr.st) $("srStats").textContent += " · " + why;
+  const ran = sr.ets ? sr.etsSt && sr.etsSt.frames : sr.st;
+  if (sr.ets) srEtsUpdateStats(true); else srUpdateStats(true);
+  if (why && ran) $("srStats").textContent += " · " + why;
   else if (why) srStatus(why);
 }
 
