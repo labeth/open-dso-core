@@ -50,14 +50,21 @@ func (s Slots) SaveSetup(n int) error {
 	if s.Collect == nil {
 		return errors.New("setup memory unavailable")
 	}
-	return Save(s.KV, s.key(n), s.setup())
+	err := Save(s.KV, s.key(n), s.setup())
+	if errors.Is(err, ErrNewer) {
+		return fmt.Errorf("setup slot %d is kept: %w", n, err)
+	}
+	return err
 }
 
 // RecallSetup applies the setup stored in slot n; an empty slot is an error.
 // TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
 func (s Slots) RecallSetup(n int) error {
-	st, ok := Load(s.KV, s.key(n), nil)
-	if !ok {
+	st, err := load(s.KV, s.key(n), nil)
+	if errors.Is(err, ErrNewer) {
+		return fmt.Errorf("setup slot %d was %w", n, err)
+	}
+	if err != nil {
 		return fmt.Errorf("setup slot %d is empty", n)
 	}
 	if s.Apply == nil {
@@ -101,7 +108,11 @@ func (s Slots) SaveSetupFile(name string) error {
 	if s.Collect == nil || name != filepath.Base(name) {
 		return errors.New("setup file unavailable")
 	}
-	return Save(s.KV, name, s.setup())
+	err := Save(s.KV, name, s.setup())
+	if errors.Is(err, ErrNewer) {
+		return fmt.Errorf("setup file %s is kept: %w", name, err)
+	}
+	return err
 }
 
 // RecallSetupFile applies a setup file stored by SaveSetupFile (SCPI RCPN).
@@ -110,8 +121,11 @@ func (s Slots) RecallSetupFile(name string) error {
 	if name != filepath.Base(name) {
 		return errors.New("setup file unavailable")
 	}
-	st, ok := Load(s.KV, name, nil)
-	if !ok {
+	st, err := load(s.KV, name, nil)
+	if errors.Is(err, ErrNewer) {
+		return fmt.Errorf("setup file %s was %w", name, err)
+	}
+	if err != nil {
 		return fmt.Errorf("no setup file %s", name)
 	}
 	if s.Apply == nil {

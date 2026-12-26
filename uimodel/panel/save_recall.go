@@ -274,6 +274,9 @@ func (c *Controller) saveSlot(n int) error {
 	}
 	if err := m.SaveSetup(n); err != nil {
 		c.logf("panel: setup slot %d: %v", n, err)
+		if errors.Is(err, settings.ErrNewer) {
+			return fmt.Errorf("setup %d is of a newer version: kept", n)
+		}
 		return errors.New("save failed")
 	}
 	c.refreshSlot(n)
@@ -298,7 +301,11 @@ func (c *Controller) recallSlot(n int) error {
 		into = " into " + wsview.Names[w]
 	}
 	return c.undoable(undoRecall+strconv.Itoa(n), fmt.Sprintf("Setup %02d recalled%s", n, into), "Save/Recall, F2", func() error {
-		if err := m.RecallSetup(n); err != nil {
+		err := m.RecallSetup(n)
+		if errors.Is(err, settings.ErrNewer) {
+			return fmt.Errorf("setup %d is of a newer version", n)
+		}
+		if err != nil {
 			return fmt.Errorf("setup %d is empty", n)
 		}
 		c.noteSetup(n)

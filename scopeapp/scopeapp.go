@@ -758,13 +758,18 @@ func restoreSettings(env *Env, o Settings) *settings.Saver {
 	kv := st.Settings()
 	var saver *settings.Saver
 	if kv != nil {
-		if s, ok := settings.Load(kv, settings.FileKey, env.Logf); ok {
-			apply(s)
-			env.Logf("settings: restored %s", nameOf(kv))
-		} else {
-			env.Logf("settings: no saved setup at %s — defaults", nameOf(kv))
+		key, newer := settings.OwnKey(kv, settings.FileKey)
+		if newer {
+			env.Logf("settings: %s: %v — kept as it is", keyName(kv, settings.FileKey), settings.ErrNewer)
+			env.UI.Notice("The saved settings are of a newer version: kept for it, not used")
 		}
-		saver = settings.NewSaver(kv, settings.FileKey, collect, env.Logf)
+		if s, ok := settings.Load(kv, key, env.Logf); ok {
+			apply(s)
+			env.Logf("settings: restored %s", keyName(kv, key))
+		} else {
+			env.Logf("settings: no saved setup at %s — defaults", keyName(kv, key))
+		}
+		saver = settings.NewSaver(kv, key, collect, env.Logf)
 		saver.While(env.UI.SettingsOwn)
 		saver.Prime()
 	}
@@ -780,10 +785,6 @@ func restoreSettings(env *Env, o Settings) *settings.Saver {
 	}
 	return saver
 }
-
-// nameOf is where the settings file lives, for the log.
-// TRLC-LINKS: REQ-DSO-295
-func nameOf(kv hal.KV) string { return keyName(kv, settings.FileKey) }
 
 // buildWeb is the web scope: the scope's, or the core's over the board,
 // the instrument state and the UI model.

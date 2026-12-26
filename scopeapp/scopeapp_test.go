@@ -272,3 +272,26 @@ func TestAStopDuringAutoSavesTheUsersSettings(t *testing.T) {
 		t.Errorf("saved %g s/div, %g and %g V/div", s.TdivS, s.Ch[0].VdivV, s.Ch[1].VdivV)
 	}
 }
+
+// Started on the settings of a newer version, the scope says so, keeps its own
+// beside them and leaves them as they are.
+// TRLC-LINKS: REQ-DSO-089
+func TestTheSettingsOfANewerVersionAreKept(t *testing.T) {
+	const raw = `{"format":999,"version":1,"tdiv_s":"slow"}`
+	b := halfake.New(halfake.Config{})
+	kv := b.Storage().Settings()
+	if err := kv.Put(settings.FileKey, []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	env, stop := run(t, b)
+	waitFor(t, "notice", func() bool { return strings.Contains(env.UI.PanelStatus().Notice, "newer version") })
+	_ = env.Model.Change(func(st *instrument.State) error { st.TimeDivS = 1e-3; return nil })
+	stop()
+	if got, _ := kv.Get(settings.FileKey); string(got) != raw {
+		t.Errorf("the newer file is now %s", got)
+	}
+	key, _ := settings.OwnKey(kv, settings.FileKey)
+	if s, ok := settings.Load(kv, key, t.Logf); !ok || s.TdivS != 1e-3 {
+		t.Errorf("this version's settings at %s: %v, %g s/div", key, ok, s.TdivS)
+	}
+}

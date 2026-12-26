@@ -33,6 +33,9 @@ func Parse(raw []byte) (Settings, error) {
 	if len(raw) > MaxFileSize {
 		return Settings{}, fmt.Errorf("settings: file too large (%d bytes)", len(raw))
 	}
+	if newer(raw, Version) {
+		return Settings{}, ErrNewer
+	}
 	var d document
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &d); err != nil {
 		return Settings{}, fmt.Errorf("settings: %w", err)
@@ -84,30 +87,38 @@ func nameOf(kv hal.KV, key string) string {
 // defaults. Never fatal, never a panic.
 // TRLC-LINKS: REQ-DSO-089
 func Load(kv hal.KV, key string, logf func(string, ...any)) (Settings, bool) {
+	s, err := load(kv, key, logf)
+	return s, err == nil
+}
+
+// load is Load with why there is no setup.
+// TRLC-LINKS: REQ-DSO-089
+func load(kv hal.KV, key string, logf func(string, ...any)) (Settings, error) {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
 	if kv == nil {
-		return Settings{}, false
+		return Settings{}, fs.ErrNotExist
 	}
 	raw, ok := read(kv, key, logf)
 	if !ok {
-		return Settings{}, false
+		return Settings{}, fs.ErrNotExist
 	}
 	s, err := Parse(raw)
 	if err != nil {
 		logf("settings: %s: %v — using defaults", nameOf(kv, key), err)
-		keepBad(kv, key, raw, logf)
-		return Settings{}, false
+		if !errors.Is(err, ErrNewer) { // that one is not written over
+			keepBad(kv, key, raw, logf)
+		}
 	}
-	return s, true
+	return s, err
 }
 
 // BadSuffix ends the key a stored value that could not be read is kept under.
 const BadSuffix = ".bad"
 
-// keepBad keeps raw, key's value that could not be parsed (damaged, or another
-// version's), under key with BadSuffix: the next save writes over key. One
+// keepBad keeps raw, key's value that could not be parsed (damaged, or of no
+// version known), under key with BadSuffix: the next save writes over key. One
 // that is there from before is replaced.
 // TRLC-LINKS: REQ-DSO-089
 func keepBad(kv hal.KV, key string, raw []byte, logf func(string, ...any)) {
@@ -141,7 +152,8 @@ func read(kv hal.KV, key string, logf func(string, ...any)) ([]byte, bool) {
 }
 
 // Save stores s under key. A store that already holds these bytes is left
-// as it is: a write and its sync cost milliseconds and wear the medium.
+// as it is: a write and its sync cost milliseconds and wear the medium. A
+// newer version's setup is not written over (ErrNewer).
 // TRLC-LINKS: REQ-DSO-089
 func Save(kv hal.KV, key string, s Settings) error {
 	if kv == nil {
@@ -151,8 +163,13 @@ func Save(kv hal.KV, key string, s Settings) error {
 	if err != nil {
 		return err
 	}
-	if old, ok := kv.Get(key); ok && bytes.Equal(old, b) {
-		return nil
+	if old, ok := kv.Get(key); ok {
+		if bytes.Equal(old, b) {
+			return nil
+		}
+		if newer(old, Version) {
+			return ErrNewer
+		}
 	}
 	return kv.Put(key, b)
 }
