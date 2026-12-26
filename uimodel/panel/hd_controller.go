@@ -492,6 +492,7 @@ func (h *HD) Tick() {
 	select {
 	case s := <-h.saved:
 		h.savedNow = false
+		h.c.toast(printEnd(s.name, s.err), hdPrintFor)
 		if s.err != nil {
 			h.say(HDSaveFailed, "Picture not saved", hdReason(s.err.Error()))
 		} else {
@@ -878,6 +879,11 @@ func (h *HD) lock(on bool) {
 	}
 }
 
+// hdPrintFor is how long the panel's notice says how a picture's saving ended, for
+// the page that asked for it: the touch screen says it in words of its own, for
+// longer.
+const hdPrintFor = 2 * time.Second
+
 // picture saves the picture, off this goroutine; Tick says how it ended.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-417
 func (h *HD) picture() {
@@ -886,8 +892,10 @@ func (h *HD) picture() {
 	h.c.mu.Unlock()
 	switch {
 	case save == nil:
+		h.c.toast(noPrint, hdPrintFor)
 		h.say(HDSaveFailed, "No USB stick output here", "Picture not saved")
 	case h.savedNow:
+		h.c.toast("Print: a picture is being saved already", hdPrintFor)
 		h.refuse("Picture", "One is being saved")
 	default:
 		h.savedNow = true

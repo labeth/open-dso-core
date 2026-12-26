@@ -383,16 +383,29 @@ func (c *Controller) printScreen() {
 	fn := c.hardcopy
 	c.mu.Unlock()
 	if fn == nil {
-		c.toast("Print unavailable: this scope has no USB screenshot", 3*time.Second)
+		c.toast(noPrint, 3*time.Second)
 		return
 	}
 	c.job(func() {
 		name, err := fn()
 		if err != nil {
 			c.logf("panel: print: %v", err)
-			c.toast("Print failed: "+cut(err.Error(), 70), 4*time.Second)
+			c.toast(printEnd(name, err), 4*time.Second)
 			return
 		}
-		c.toast("Print · screenshot saved to USB · "+name, 3*time.Second)
+		c.toast(printEnd(name, nil), 3*time.Second)
 	})
+}
+
+// noPrint is why there is no screenshot on a scope without a place for one.
+const noPrint = "Print unavailable: this scope has no USB screenshot"
+
+// printEnd says how saving a screenshot ended. A page that pressed PRINT waits
+// for these words in the status's notice.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-314
+func printEnd(name string, err error) string {
+	if err != nil {
+		return "Print failed: " + cut(err.Error(), 70)
+	}
+	return "Print · screenshot saved to USB · " + name
 }

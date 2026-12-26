@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -218,4 +219,35 @@ func TestACallGivenUpIsNotMadeLater(t *testing.T) {
 			t.Errorf("a slow call was not waited for: made %d times", ran)
 		}
 	})
+}
+
+// PRINT from a page on a scope with the touch layout says in the status's notice
+// how it ended, in the words the page waits for.
+// TRLC-LINKS: REQ-DSO-314, REQ-DSO-417
+func TestPrintOnTheTouchLayoutTellsThePage(t *testing.T) {
+	r := newHDHand(t)
+	r.draw()
+	var fail error
+	r.c.SetHardcopy(func() (string, error) { return "SDS0007.png", fail })
+	print1 := func() string {
+		t.Helper()
+		r.key(KeyPrint)
+		for i := 0; i < 500 && len(r.h.saved) == 0; i++ {
+			time.Sleep(time.Millisecond)
+		}
+		r.h.Tick()
+		return r.c.PanelStatus().Notice
+	}
+	if n := print1(); n != "Print · screenshot saved to USB · SDS0007.png" {
+		t.Errorf("a picture saved: %q", n)
+	}
+	fail = errors.New("no USB stick")
+	if n := print1(); n != "Print failed: no USB stick" {
+		t.Errorf("a picture not saved: %q", n)
+	}
+	r.c.SetHardcopy(nil)
+	r.key(KeyPrint)
+	if n := r.c.PanelStatus().Notice; !strings.HasPrefix(n, "Print unavailable") {
+		t.Errorf("no place for a picture: %q", n)
+	}
 }
