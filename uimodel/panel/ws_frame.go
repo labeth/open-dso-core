@@ -537,71 +537,7 @@ func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
 
 // measValue is one parameter of a measurement (NaN when it has none).
 // TRLC-LINKS: REQ-DSO-217
-func measValue(m *measure.Result, p int) float64 {
-	if m == nil {
-		return math.NaN()
-	}
-	timing := func(v float64) float64 {
-		if !m.HasTiming {
-			return math.NaN()
-		}
-		return v
-	}
-	pos := func(v float64) float64 {
-		if v > 0 {
-			return v
-		}
-		return math.NaN()
-	}
-	switch measParams[p].id {
-	case measFreq:
-		return timing(m.Freq)
-	case "pkpk":
-		return m.Vpp
-	case measPeriod:
-		return timing(m.Period)
-	case measDuty:
-		return timing(m.Duty)
-	case measRise:
-		return pos(m.RiseS)
-	case measFall:
-		return pos(m.FallS)
-	case measPwid:
-		return pos(m.PosWidthS)
-	case measNwid:
-		return pos(m.NegWidthS)
-	case measAmpl:
-		return m.Vampl
-	case "max":
-		return m.Vmax
-	case "min":
-		return m.Vmin
-	case "top":
-		return m.Vtop
-	case measBase:
-		return m.Vbase
-	case measMean, "rms", "acrms":
-		if m.Unknown(measParams[p].id) { // an envelope that does not tell it
-			return math.NaN()
-		}
-		switch measParams[p].id {
-		case measMean:
-			return m.Vmean
-		case "rms":
-			return m.Vrms
-		}
-		return m.VrmsAC
-	case "ovsh", measPrsh:
-		if m.EnvTiming && !m.EdgeShape || m.ShootUnknown { // an envelope alone holds no edge shape, and a triangle has no levels: unknown, not 0 % (the web shows it so)
-			return math.NaN()
-		}
-		if measParams[p].id == measPrsh {
-			return timing(m.Preshoot)
-		}
-		return timing(m.Overshoot)
-	}
-	return math.NaN()
-}
+func measValue(m *measure.Result, p int) float64 { return m.Value(measParams[p].id) }
 
 // fmtMeas formats a parameter's value in its unit.
 // TRLC-LINKS: REQ-DSO-217

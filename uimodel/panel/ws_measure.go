@@ -20,7 +20,8 @@ import (
 // MEASURE (REQ-DSO-217): running statistics of the chosen measurements (now,
 // mean, min, max, standard deviation, N) and the cursors:
 // Adjust moves a cursor and its push takes the other one, as in SCOPE (with
-// the cursors off it turns them on). MEASURE again
+// the cursors off it turns them on); with more readouts than rows Adjust
+// scrolls them, the cursors off or as its third job. MEASURE again
 // shows all values of both channels. Entering it with nothing chosen
 // measures what the bottom bar shows: Vpp and Freq of each shown channel.
 
@@ -195,16 +196,26 @@ func measTabOpen(s *sv) bool { return s.ui.open && sheetTabs[s.ui.tab].id == tab
 // picture at a time while MEASURE shows one (leaseMoments).
 const momentsFor = 3 * time.Second
 
-// showsMoments reports that MEASURE shows a mean or an RMS: a readout chosen,
-// all values or the MEAS tab.
+// showsMoments reports that the display shows a mean or an RMS: a readout
+// chosen, in MEASURE or on SCOPE's picture, all values or the MEAS tab.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-010
 func showsMoments(s *sv) bool {
-	if s.ui.ws != wsview.Measure {
+	switch {
+	case s.ui.ws == wsview.Measure && (s.ui.measAll || measTabOpen(s)):
+		return true
+	case s.ui.ws != wsview.Measure && !readoutsDrawn(s):
 		return false
 	}
-	return s.ui.measAll || measTabOpen(s) || slices.ContainsFunc(s.meas, func(it measItem) bool {
+	return slices.ContainsFunc(s.meas, func(it measItem) bool {
 		return slices.Contains(windowParamGroups[2], it.param)
 	})
+}
+
+// readoutsDrawn reports that the picture carries the readouts chosen: SCOPE's
+// Y-T view with Readouts on and no sheet over it.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-332
+func readoutsDrawn(s *sv) bool {
+	return s.showMeas && s.ui.ws == wsview.Scope && s.viewMode == viewYT && !s.ui.open && !s.ui.focus
 }
 
 // leaseMoments keeps the live mean and RMS read while the display shows one:
@@ -392,6 +403,9 @@ func (c *Controller) setCursorMode(v int) {
 		}
 		if offScreen(pos[0]) && offScreen(pos[1]) {
 			c.curPend = &cursorHome
+		}
+		if c.ui.ws == wsview.Measure { // Adjust begins on a cursor, not on the readouts
+			c.ui.adj2 = false
 		}
 	}
 	c.curOn = v != 0
@@ -806,11 +820,7 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		}
 		p.MaskLine = wsview.Span{Text: join("MASK pass ", itoa(int(s.st.MaskPass)), " fail ", itoa(int(s.st.MaskFail)), maskSkipText(s), notTesting(s)), Col: col}
 	}
-	head := []wsview.Seg{{Key: ctlAdjust, Job: jobNone}, {Key: ctlPush, Job: "time cursors"}}
-	if s.curOn {
-		head = adjustSegs(s)
-	}
-	p.Tool = toolLine(s, head...)
+	p.Tool = toolLine(s, measSegs(s)...)
 	p.Again = "F4 again: All values"
 	if u.measAll {
 		p.Again = "F4 again: Statistics"
@@ -827,16 +837,18 @@ type statReading struct {
 	off              boundStat
 }
 
-// statRows writes the readouts' rows, the first eight of them.
+// statRows writes the readouts' rows, as many as there is room for from the one
+// Adjust scrolled to, and which they are of all.
 // TRLC-LINKS: REQ-DSO-217
 func statRows(s *sv, p *wsview.MeasPane, rows []statReading) {
 	p.Empty = len(rows) == 0
-	p.Stats = make([]wsview.StatRow, 0, min(len(rows), 8))
-	for i, r := range rows {
-		if i >= 8 {
-			p.More = fmt.Sprintf("+%d more: MEAS sheet", len(rows)-8)
-			break
-		}
+	if n := len(rows); n > wsview.MeasRows {
+		top := measFirst(s, n)
+		p.More = join(itoa(top+1), "–", itoa(top+wsview.MeasRows), " of ", itoa(n))
+		rows = rows[top : top+wsview.MeasRows]
+	}
+	p.Stats = make([]wsview.StatRow, 0, len(rows))
+	for _, r := range rows {
 		g := readGridOf(s, r.it.ch)
 		if r.off.n > 0 { // a bound among them: none of these is known
 			r.mean, r.mn, r.mx, r.sd = math.NaN(), math.NaN(), math.NaN(), math.NaN()

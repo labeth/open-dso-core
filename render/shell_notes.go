@@ -164,7 +164,7 @@ func noteStripH(hud HUD, g shellGeo) int {
 		}
 	default:
 		_, y, _, h := noteBox(g, hud, note, &lines)
-		if y+h <= g.gy+shellPlotLast(hud, g)-14-2*shStatusH { // over the ruler and the status rows
+		if y+h <= g.gy+shellPlotLast(hud, g)-14-shStatusH*max(2, readRows(hud, &g)) { // over the ruler and the status rows
 			return 0
 		}
 	}
@@ -199,7 +199,7 @@ func noteBox(g shellGeo, hud HUD, note string, lines *[noteLines + 1]string) (x,
 		under = 64
 	}
 	if g.read == readTop { // the readings stand there
-		under = max(under, readTopY+shStatusH*readRows(hud)+4)
+		under = max(under, readTopY+shStatusH*readRows(hud, &g)+4)
 	}
 	y = top + under
 	return (g.wsW - w) / 2, y, w, h

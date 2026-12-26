@@ -32,14 +32,17 @@ const (
 // readTopY is the top readings' first row in the plot, under the T badge.
 const readTopY = 15
 
-// readRows is how many rows the readings take: theirs, and one for the
-// super-resolution's and the mask test's line.
+// readEnd is the room beside the readings at the plot's two ends: its badges.
+const readEnd = 24
+
+// readRows is how many rows the readings take: theirs, those of the chosen
+// measurements, and one for the super-resolution's and the mask test's line.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
-func readRows(hud HUD) int {
+func readRows(hud HUD, g *shellGeo) int {
 	if mask, _ := maskLine(hud); hud.SRActive || mask != "" {
-		return 2
+		return 2 + g.chosen
 	}
-	return 1
+	return 1 + g.chosen
 }
 
 // readHold keeps the readings where they are while they can stay: a signal
@@ -99,7 +102,7 @@ func readFree(f *sample.Frame, hud HUD, g *shellGeo) (bottom, top bool) {
 		return bottom, top
 	}
 	last := shellPlotLast(hud, *g)
-	h := shStatusH * readRows(hud)
+	h := shStatusH * readRows(hud, g)
 	const near = 2
 	for ch := range hud.numChans() {
 		if hud.shown(ch) {
@@ -141,23 +144,23 @@ func readRow(hud HUD, g shellGeo) int {
 	case readTop:
 		return g.gy + readTopY
 	case readStrip:
-		return g.cvB + shStatusH*(readRows(hud)-1)
+		return g.cvB + shStatusH*(readRows(hud, &g)-1)
 	case readBottom:
 	}
 	return last - 14 - shStatusH // over the ruler, which is over the decoded bytes
 }
 
 // statusRow is the top row of the super-resolution's and the mask's line:
-// beside the readings', on the plot's side.
+// beside the readings' and the chosen measurements', on the plot's side.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-332
 func statusRow(hud HUD, g shellGeo) int {
 	switch {
 	case !g.inPlot:
 		return g.gy + shellPlotLast(hud, g) - 14 - shStatusH
 	case g.read == readTop:
-		return readRow(hud, g) + shStatusH
+		return readRow(hud, g) + shStatusH*(1+g.chosen)
 	}
-	return readRow(hud, g) - shStatusH
+	return readRow(hud, g) - shStatusH*(1+g.chosen)
 }
 
 // inPlotSays: a workspace whose pane has no bar has something to say in the
@@ -185,13 +188,16 @@ func shortNote(hud HUD) string {
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-311, REQ-DSO-321, REQ-DSO-332
 func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, over *overText) bool {
 	// clear of the badges at the plot's two ends
-	const h, end = shStatusH - 1, 24
+	const h, end = shStatusH - 1, readEnd
 	y0 := readRow(hud, g)
 	y := textY(fSansB, y0, h)
 	xl := g.gx + end
 	ui := &hud.UI
 	if ui.WS == wsview.Scope {
 		xl = drawSubReadings(sf, f, hud, xl, y, y0+h/2, over, &g.meas) + 8
+		if g.chosen > 0 {
+			drawChosen(sf, f, hud, g, over)
+		}
 	}
 	xr := g.gx + g.gw - end
 	var buf [96]byte
