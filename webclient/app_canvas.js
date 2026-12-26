@@ -139,7 +139,7 @@ nav.addEventListener("pointermove", ev => {
   w.a = na; w.b = na + s;
   scheduleRender();
 });
-nav.addEventListener("pointerup", () => navDrag.active = false);
+for (const ev of ["pointerup", "pointercancel"]) nav.addEventListener(ev, () => navDrag.active = false);
 // the overview by keyboard: arrows pan a tenth of the window (Shift: a whole
 // one), + and - zoom about its middle, Home and Enter reset. Nothing is sent
 // to the scope.

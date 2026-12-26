@@ -169,5 +169,30 @@ run(async (t) => {
     t.ok(await says() === "Restore the inspector/true", "W8 SCOPE still is: " + await says());
   });
 
+  await walk("W9", async () => {
+    // the browser takes the touch of a badge's drag away: a synthetic pointer
+    const r = await page.evaluate(async () => {
+      const el = markEl("lvl"), b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      // TRLC-LINKS: REQ-DSO-180
+      el.setPointerCapture = nav.setPointerCapture = () => {};
+      // TRLC-LINKS: REQ-DSO-180
+      const ev = (to, type, cx, cy) => to.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 77, button: 0, clientX: cx, clientY: cy }));
+      const was = st.trig_volts;
+      ev(el, "pointerdown", x, y); ev(el, "pointermove", x, y - 60);
+      const dragged = st.trig_volts;
+      ev(el, "pointercancel", x, y - 60);
+      const back = st.trig_volts, slider = +document.getElementById("lvl").value;
+      userZoomed = true; view.win.a = 0.4; view.win.b = 0.6;
+      const n = nav.getBoundingClientRect(), nx = n.left + n.width / 2, ny = n.top + n.height / 2;
+      ev(nav, "pointerdown", nx, ny); ev(nav, "pointercancel", nx, ny);
+      const a = view.win.a;
+      ev(nav, "pointermove", nx + 100, ny);
+      return { was, dragged, back, slider, panned: view.win.a - a };
+    });
+    await po.wait(400);
+    t.ok(r.dragged !== r.was && r.back === r.was && !sent.some((s) => /triglevel/.test(s.body)), "W9 a level drag taken away sets nothing: " + JSON.stringify([r, sent]));
+    t.ok(r.panned === 0, "W9 nor does the overview strip pan on: " + r.panned);
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

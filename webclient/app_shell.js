@@ -903,12 +903,24 @@ function markWire(el, key) {
     if (e.button !== 0 || !frame) return;
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
+    const now = { ...st }, at = cur.at && cur.at[key], place = cur[key];
     begin();
     // TRLC-LINKS: REQ-DSO-317
     const mv = (e2) => moveTo(e2.clientX, e2.clientY);
     // TRLC-LINKS: REQ-DSO-317
-    const up = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); end(); };
-    el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+    const off = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", lost); };
+    // TRLC-LINKS: REQ-DSO-317
+    const up = () => { off(); end(); };
+    // a touch the browser takes away sets nothing: the value of before is back
+    // TRLC-LINKS: REQ-DSO-317
+    const lost = () => {
+      off();
+      if (mk && mk.v !== undefined) { const k = mk.kind === "level" ? "trig_volts" : mk.kind + "_v"; st[k] = now[k]; }
+      if (cur.drag) { cur[key] = place; if (cur.at) cur.at[key] = at; cur.drag = null; }
+      lvlDragging = offDragging = false; mk = null; tposDrag = null;
+      applyStatus(); scheduleRender();
+    };
+    el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", lost);
   });
   el.addEventListener("keydown", (e) => {
     const vert = key === "lvl" || key.startsWith("off") || key[0] === "v";
