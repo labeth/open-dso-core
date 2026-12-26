@@ -148,7 +148,7 @@ func (c *Controller) button(key string) {
 			c.mu.Lock()
 			s := c.stream
 			c.mu.Unlock()
-			_ = c.setRun(b2ic(s.Active())) // cannot fail
+			_ = c.setRun(b2ic(streamRuns(s))) // cannot fail
 			return
 		}
 		// Toggle RUN/STOP from the engine's state, not the shadow: a single that

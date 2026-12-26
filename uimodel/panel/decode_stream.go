@@ -265,6 +265,10 @@ func (c *Controller) awaitStream(s Stream, reason string, frames bool) {
 // streamWaits ends the reason of a stream that waits.
 const streamWaits = "; it starts by itself when it can"
 
+// streamRuns reports a stream that runs, or waits to: Run/Stop stops it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
+func streamRuns(s Stream) bool { return s.Active() || s.Snapshot().Waits }
+
 // endWait has stream s wait no more: the scope was stopped by hand.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) endWait(s Stream) {

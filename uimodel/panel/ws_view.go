@@ -1183,7 +1183,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 		head, col = "NOT STREAMING", wsview.Stop
 	case streamwire.Idle, streamwire.Starting: // STARTING (above)
 	}
-	if s.streamStopped {
+	if s.streamStopped && !v.Waits {
 		push, again = "stream again", "Run/Stop: stream again"
 	}
 	p.Msg = []wsview.Span{

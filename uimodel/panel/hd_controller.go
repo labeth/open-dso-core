@@ -785,14 +785,9 @@ func (h *HD) runKey() {
 		c.mu.Lock()
 		s := c.stream
 		c.mu.Unlock()
-		if run = !s.Active(); run {
-			c.startStream()
-		} else {
-			c.stopStream()
-		}
-	} else {
-		_ = c.setRun(b2ic(!run)) // cannot fail
+		run = !streamRuns(s)
 	}
+	_ = c.setRun(b2ic(!run)) // cannot fail
 	if !run { // the run cell says it, in the brightest place of the screen
 		h.u.notice = hdNotice{}
 		return

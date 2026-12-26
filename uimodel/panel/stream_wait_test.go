@@ -12,6 +12,7 @@ import (
 
 	"github.com/labeth/open-dso-core/decodedlines"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamview"
@@ -184,12 +185,14 @@ func TestAStreamShortOfMemoryWaitsForIt(t *testing.T) {
 	})
 }
 
-// A stream that waits is given up by a stop, of the panel, the page or SCPI: it
-// starts no more by itself.
+// A stream that waits is given up by a stop, of the Run/Stop key, the panel's row, the
+// page or SCPI: it starts no more by itself, and the captures stop. The key pressed
+// again starts it.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
 func TestAStopEndsTheWait(t *testing.T) {
 	for name, stop := range map[string]func(*Controller){
-		"the panel":        func(c *Controller) { _ = c.setRun(1) }, // cannot fail
+		"the key":          func(c *Controller) { c.button(KeyRunStop); c.keyUp(KeyRunStop) },
+		"the row":          func(c *Controller) { _ = c.setRun(1) }, // cannot fail
 		"the page or SCPI": func(c *Controller) { c.eng.SetRunning(false) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -217,6 +220,30 @@ func TestAStopEndsTheWait(t *testing.T) {
 				t.Errorf("after the stop: %+v, %d begun", v, src.begun.Load())
 			}
 		})
+	}
+}
+
+// The touch scope's Run/Stop ends the wait too, and starts the stream when pressed
+// again.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-401
+func TestTheTouchScopesStopEndsTheWait(t *testing.T) {
+	r := newHDHand(t)
+	c, src := r.c, &shortSource{eng: r.c.eng}
+	src.short.Store(true)
+	s := streamview.New(src, t.Logf)
+	t.Cleanup(s.Stop)
+	c.SetDecodeStream(s)
+	c.mu.Lock()
+	c.decProto, c.decMode = framecalc.ProtoUART, decModeStream
+	c.mu.Unlock()
+	c.awaitStream(s, src.StreamRoom().Error(), false)
+	r.key(KeyRunStop)
+	if v := s.Snapshot(); v.Waits || c.eng.Snapshot().Running || src.begun.Load() != 0 {
+		t.Fatalf("Run/Stop: %+v, running %v", v, c.eng.Snapshot().Running)
+	}
+	r.key(KeyRunStop)
+	if !waitFor(10*time.Second, func() bool { return s.Snapshot().Waits && c.eng.Snapshot().Running }) {
+		t.Errorf("Run/Stop again: %+v", s.Snapshot())
 	}
 }
 
