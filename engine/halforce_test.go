@@ -29,7 +29,7 @@ func TestForceLeavesATriggeredRecordTriggered(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		inst.Force()
+		_ = inst.Force()
 		now := time.Now()
 		f, v, ok := c.Frame(ctx, cp, Armed{ArmAt: now, ArmedAt: now, Status: st})
 		if !ok || inst.ForcePending() {

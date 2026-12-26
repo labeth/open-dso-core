@@ -16,9 +16,10 @@ import (
 // record (hal.ScreenReader with ScreenRequest.Record), a stop shows that
 // record read whole, as the SDS1000CML+ does (ADR-RUN-CONTROL-CML-RULES):
 // a finished SINGLE shows its live frame and then its full record, a STOP
-// lets the capture it lands in finish (forced once stopWait has passed
-// without a trigger) and shows that record whole, and an average stays
-// shown. While stopped, a committed setting shows the held record again
+// lets a capture it lands in that is about to finish do so (forced once
+// stopWait has passed without a trigger) and shows that record whole, gives a
+// slow one up and leaves the last picture shown (Loop, stopMost), and an
+// average stays shown. While stopped, a committed setting shows the held record again
 // at it, without reading the board. A board that cannot place its record
 // keeps the last live frame shown.
 //
@@ -198,8 +199,21 @@ func (c *HALCycle) livePlan() {
 	c.roll.shown = false
 }
 
-// watchStop lets the waiting capture a STOP lands in finish when the
-// board keeps records; true: the wait goes on.
+// recordTimes is how long the committed plan's record takes before its trigger
+// and after it.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (c *HALCycle) recordTimes() (pre, fill time.Duration) {
+	p := &c.plan
+	whole := float64(p.Depth) * p.SampleS
+	if !(whole > 0) {
+		return 0, 0
+	}
+	before := min(whole, max(0, p.Request.PretrigFrac*whole+float64(p.Request.PretrigRoom)*p.SampleS))
+	return time.Duration(before * float64(time.Second)), time.Duration((whole - before) * float64(time.Second))
+}
+
+// watchStop reports a STOP that landed in the waiting capture of a board that
+// keeps records: the capture may finish, if it does soon (Finish).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) watchStop() bool {
 	if !c.keepsRecords() && c.settle.tries == 0 || c.inst.HasWork() || c.recordNeed() != c.need || c.replace {

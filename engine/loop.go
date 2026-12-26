@@ -113,6 +113,40 @@ type Capture struct {
 	// ForcedMost is the longest a forced capture takes to its record; 0: not
 	// known.
 	ForcedMost time.Duration
+	// Pre and Fill are how long its record takes before the trigger and after
+	// it, which says whether a capture a STOP lands in finishes (Finish).
+	Pre, Fill time.Duration
+}
+
+// A STOP ends every capture soon: one that comes to its record within stopMost
+// finishes, any other is given up, and none goes on for longer than stopEnds
+// after the STOP, whatever was expected of it.
+const (
+	stopMost = time.Second
+	stopEnds = 2 * time.Second
+)
+
+// waiting is what the loop knows of the capture it waits for.
+type waiting struct {
+	armedAt time.Time
+	trigAt  time.Time // when its trigger was first seen, or forced; zero: neither
+	stopAt  time.Time // when a STOP was first seen to land in it; zero: none did
+}
+
+// finishes reports at now, a STOP having landed in capture cp, that its record
+// comes soon.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (w *waiting) finishes(cp Capture, now time.Time) bool {
+	if w.stopAt.IsZero() {
+		w.stopAt = now
+	}
+	left := cp.Fill
+	if w.trigAt.IsZero() {
+		left += max(0, cp.Pre-now.Sub(w.armedAt))
+	} else {
+		left -= now.Sub(w.trigAt)
+	}
+	return left <= stopMost && now.Sub(w.stopAt) < stopEnds
 }
 
 // Armed is how a capture was armed and served.
@@ -142,6 +176,7 @@ const (
 	Continue Interrupt = iota // keep waiting
 	Abort                     // halt the capture: the pass starts over
 	Leave                     // another owner of the acquisition took over: leave the capture as it is
+	Finish                    // a STOP landed in the capture: it goes on if its record comes soon, else as Abort
 )
 
 // Cycle is the scope's part of the owner's pass. The loop calls it on the
@@ -265,9 +300,10 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 	// served by it; once its record is ready, a later press needs a fresh
 	// capture.
 	a.SingleGen = c.SingleGen()
-	aborted, triggered := false, false
+	aborted := false
 	var forcedAt time.Time
 	var settingsAt time.Time
+	w := waiting{armedAt: a.ArmedAt}
 	for !l.Stopping() {
 		c.Serve()
 		it := c.Watch(false)
@@ -275,20 +311,23 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 			return a, false
 		}
 		c.Beat()
-		if it == Abort {
+		now := clk.Now()
+		if it != Abort && now.Sub(settingsAt) >= SettingsPollEvery {
+			settingsAt = now
+			if by := c.Watch(true); by != Continue {
+				it = by
+			}
+		}
+		if it == Finish && w.finishes(cp, now) {
+			it = Continue
+		}
+		if it != Continue {
 			aborted = true
 			break
 		}
-		if now := clk.Now(); now.Sub(settingsAt) >= SettingsPollEvery {
-			settingsAt = now
-			if c.Watch(true) != Continue {
-				aborted = true
-				break
-			}
-		}
 		gen := c.SingleGen() // before the poll: a press seen here precedes the ready record
 		slice := l.cfg.WaitSlice
-		if cp.AutoWait > 0 && cp.Normal && !cp.Norm && !a.Forced && !triggered && slice > 0 {
+		if cp.AutoWait > 0 && cp.Normal && !cp.Norm && w.trigAt.IsZero() && slice > 0 {
 			// the slice ends when AUTO's wait does, so its forced trigger is not
 			// late; a triggered record is waited for as long as it fills
 			slice = max(0, min(slice, cp.AutoWait-clk.Now().Sub(armAt)))
@@ -303,7 +342,9 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 			break
 		}
 		a.SingleGen = gen
-		triggered = triggered || st.Triggered
+		if st.Triggered && w.trigAt.IsZero() {
+			w.trigAt = clk.Now()
+		}
 		// AUTO forces after its wait, unless the hardware triggered: the
 		// record then only fills its post-trigger part; FORCE forces once
 		// now, and that frame is shown even in NORMAL. A record that triggered is
@@ -315,6 +356,7 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 		if cp.Normal && !a.Forced && autoDue {
 			err = l.a.Force()
 			a.Forced, forcedAt = true, clk.Now()
+			w.trigAt = forcedAt
 			if err != nil {
 				break
 			}

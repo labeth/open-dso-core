@@ -340,6 +340,7 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	c.livePlan()
 	c.armSymbols()
 	cp := Capture{Normal: true, Norm: c.cur.Sweep != hal.Auto, Settled: settled || c.cur.Single}
+	cp.Pre, cp.Fill = c.recordTimes()
 	if aw, ok := c.b.Acquirer().(hal.AutoWaiter); ok {
 		cp.AutoWait = aw.AutoWait() // the board does not sweep AUTO: the loop forces
 		// the whole record, though its part before the trigger is there, with room for a busy core
@@ -378,8 +379,8 @@ func (c *HALCycle) boardFault() {
 const forcedRoom = 10 * time.Second
 
 // Watch aborts a waiting capture when the state or the leased record need
-// changed or LONG work was posted; a STOP alone lets the capture finish on
-// a board that shows its stopped record whole (halstopped.go).
+// changed or LONG work was posted; a STOP alone lets a capture that is about to
+// finish do so on a board that shows its stopped record whole (halstopped.go).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) Watch(bool) Interrupt {
 	c.out.waiting(time.Now())
@@ -391,7 +392,7 @@ func (c *HALCycle) Watch(bool) Interrupt {
 	}
 	if gen := c.inst.Generation(); gen != c.gen || c.inst.HasWork() || c.recordNeed() != c.need || c.replace {
 		if gen != c.gen && c.watchStop() {
-			return Continue
+			return Finish
 		}
 		return Abort
 	}
