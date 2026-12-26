@@ -2321,6 +2321,7 @@ func (c *Controller) autoDecode() {
 	c.mu.Unlock()
 	c.syncDecodeView(true)
 	if sync {
+		defer c.lend()()
 		c.runDetect()
 		return
 	}

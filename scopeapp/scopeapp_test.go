@@ -241,3 +241,34 @@ func TestASetupOfAnotherScope(t *testing.T) {
 		stop()
 	}
 }
+
+// The application stopped in the middle of AUTO saves the settings from before
+// it, not those it was looking with.
+// TRLC-LINKS: REQ-DSO-293, REQ-DSO-137
+func TestAStopDuringAutoSavesTheUsersSettings(t *testing.T) {
+	b := halfake.New(halfake.Config{})
+	env, stop := run(t, b)
+	_ = env.Model.Change(func(st *instrument.State) error {
+		st.TimeDivS, st.Channels[0].VoltsDiv, st.Channels[1].VoltsDiv = 1e-3, 0.05, 0.05
+		return nil
+	})
+	before := env.Model.State()
+	if r := env.UI.RemoteKey(panel.KeyAuto, true); !r.OK {
+		t.Fatalf("AUTO: %+v", r)
+	}
+	waitFor(t, "sweep", func() bool {
+		st := env.Model.State()
+		return st.TimeDivS != before.TimeDivS || st.Channels[0].VoltsDiv != before.Channels[0].VoltsDiv
+	})
+	if !env.UI.AutosetBusy() {
+		t.Fatal("AUTO ended before the stop: it proves nothing")
+	}
+	stop()
+	s, ok := settings.Load(b.Storage().Settings(), settings.FileKey, t.Logf)
+	if !ok {
+		t.Fatal("no setup saved")
+	}
+	if s.TdivS != before.TimeDivS || s.Ch[0].VdivV != 0.05 || s.Ch[1].VdivV != 0.05 {
+		t.Errorf("saved %g s/div, %g and %g V/div", s.TdivS, s.Ch[0].VdivV, s.Ch[1].VdivV)
+	}
+}

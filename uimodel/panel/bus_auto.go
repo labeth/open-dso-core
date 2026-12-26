@@ -74,6 +74,7 @@ func (c *Controller) busAuto() {
 	c.mu.Unlock()
 	c.pushLEDs()
 	if sync {
+		defer c.lend()()
 		c.runBusAuto(stop)
 		return
 	}

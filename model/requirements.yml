@@ -5082,7 +5082,9 @@ requirements:
 - id: REQ-DSO-293
   title: Debounced settings saving
   text: The instrument shall save a changed setup once it has held for the settling interval, never rewrite an
-    unchanged one, and save a pending change when the application stops.
+    unchanged one, and save a pending change when the application stops; while an AUTO, a search for a bus or a
+    setup being put in has settings of its own on the scope, it shall save none of them, and a stop shall end that
+    activity and save the user's settings from before it.
   status: implemented
   realizes:
   - CAP-DSO-SETTINGS
@@ -5093,8 +5095,9 @@ requirements:
   verificationMethods:
   - test
   verificationCriteria: With a simulated clock one change saves once after the settle window, a burst saves once,
-    an unchanged setup is never rewritten and Flush saves a pending change; a HAL scope's application stopped
-    after a change starts again with it.
+    an unchanged setup is never rewritten and Flush saves a pending change; settings lent to an activity are not
+    saved however long they stand; a HAL scope's application stopped after a change starts again with it, and
+    stopped during AUTO with the settings from before AUTO.
 - id: REQ-DSO-294
   title: Capture health
   text: The instrument shall write the supervisor's health token only while its owner loop advances, attesting
