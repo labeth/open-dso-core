@@ -543,7 +543,7 @@ function updateFFTListCh(ch) {
   if (ch !== pkChannel()) return;
   const body = $("fftBody");
   if (!(chOn(ch) && chHas(ch))) {
-    const t = `<tr><td class="e" colspan="4">${chHas(ch) ? "CH" + ch + " is off — turn it on to list its peaks." : "No sampled CH" + ch + " record yet."}</td></tr>`;
+    const t = `<tr><td class="e" colspan="4">${!chOn(ch) ? "CH" + ch + " is off — turn it on to list its peaks." : "No sampled CH" + ch + " record yet."}</td></tr>`;
     if (body.dataset.sig !== t) { body.dataset.sig = t; body.innerHTML = t; }
     $("pkSub").textContent = "";
     updateFFTSel(ch);

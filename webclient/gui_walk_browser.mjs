@@ -226,6 +226,9 @@ run(async (t) => {
     await t.until(async () => (await status()).channels[1].on === false, "W11c CH2 is off");
     await page.evaluate(() => { document.getElementById("precisionChannel").value = "1"; document.getElementById("precisionFit").click(); });
     await t.until(async () => /^CH2 is off/.test((await page.textContent("#precisionFitResult")).replace(/^[^C]*(?=CH2 is off)/, "")), "W11c a fit on a channel that is off says so: " + await page.textContent("#precisionFitResult"));
+    // W11d: its peak table too, whether or not the frame still carries it
+    await page.evaluate(() => { setWs("spectrum"); setWsView("FFT"); document.getElementById("pkCh").value = "2"; pkShow(); });
+    await t.until(async () => /^CH2 is off/.test(await page.textContent("#fftBody")), "W11d the peak table of a channel that is off says so: " + await page.textContent("#fftBody"));
     await post("/api/set", { control: "on", ch: 1, value: 1 });
   });
 
