@@ -429,6 +429,7 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if err := slots.WriteText(a.cfg.AgentActive, target+"\n"); err != nil {
 		return nil, err
 	}
+	a.mark(updatedFile, target)
 	a.event("agent.update", map[string]any{"from": cur, "to": target, keySHA256: sum, "path": targetPath})
 	// Exit cleanly after replying; the startup.sh loop respawns the new slot.
 	leaving = true
@@ -439,7 +440,7 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 			// Deliberate exit, not a crash for the respawn loop. After a proven
 			// run it is left out: the loop then confirms this slot, the one it
 			// must come back to, before it starts the new one.
-			a.markIntent("update")
+			a.mark(intentFile, "update")
 		}
 		a.Stop()
 		osExit(0)
@@ -492,7 +493,7 @@ func hAgentRestart(a *Agent, _ json.RawMessage) (any, error) {
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		a.log.Printf("agent.restart requested")
-		a.markIntent("restart") // deliberate exit — the respawn loop must not count it as a crash
+		a.mark(intentFile, "restart") // deliberate exit — the respawn loop must not count it as a crash
 		a.Stop()
 		osExit(0)
 	}()
@@ -555,12 +556,26 @@ func hReboot(_ *Agent, args json.RawMessage) (any, error) {
 	return map[string]any{"output": string(out)}, err
 }
 
-// markIntent drops a one-shot marker the boot respawn loop consumes so a
-// deliberate agent exit (restart/update) is not mis-counted as a crash and
-// does not trigger a spurious A/B revert of a freshly-activated slot.
+// The markers the agent leaves for the boot script, which removes both before
+// it starts an agent.
+const (
+	// intentFile makes a deliberate exit (restart/update) not count as a crash,
+	// so that it causes no A/B revert of a freshly activated slot.
+	intentFile = "agent.intent"
+	// updatedFile says that agent.active is an update's. The script goes on
+	// with the agent it went back to when a stick took no write, although the
+	// pointer still names the bad one; after an update into that same slot the
+	// pointer reads no different. It says nothing about how the run is judged,
+	// as the intent marker does.
+	updatedFile = "agent.updated"
+)
+
+// mark leaves the marker file name for the boot script.
 // TRLC-LINKS: REQ-DSO-119
-func (a *Agent) markIntent(kind string) {
-	_ = os.WriteFile(filepath.Join(a.cfg.OTADir, "agent.intent"), []byte(kind+"\n"), 0o600)
+func (a *Agent) mark(name, text string) {
+	if err := os.WriteFile(filepath.Join(a.cfg.OTADir, name), []byte(text+"\n"), 0o600); err != nil {
+		a.log.Printf("marker %s: %v", name, err)
+	}
 }
 
 // checkProgram checks that file is a build of the main package want for this

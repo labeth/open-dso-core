@@ -232,6 +232,11 @@ func TestTheSecondAgentUpdateConfirmsTheRunningOne(t *testing.T) {
 	if got := textOf(filepath.Join(a.cfg.OTADir, "agent.intent")); got != "" {
 		t.Errorf("intent %q after a proven run: the boot script would not confirm B", got)
 	}
+	// Told by a marker of its own: the boot script may be going on with B
+	// although the pointer names A.
+	if got := textOf(filepath.Join(a.cfg.OTADir, "agent.updated")); got != "A" {
+		t.Errorf("agent.updated holds %q, want A", got)
+	}
 }
 
 // An agent that has just started does not overwrite the confirmed slot.
