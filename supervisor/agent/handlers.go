@@ -259,6 +259,9 @@ func hAppRestart(a *Agent, _ json.RawMessage) (any, error) {
 	return map[string]any{"ok": true}, a.ctlRequest(opRestart, 8*time.Second)
 }
 
+// errUpdating refuses a slot change while another one runs.
+var errUpdating = errors.New("another update is running: try again when it is done")
+
 // hAppUpdate installs a staged/uploaded binary into the INACTIVE slot, points
 // active at it, and restarts. Stable run confirms it; crash-loop rolls back.
 // While the active slot is not confirmed the other one is what a crash loop
@@ -278,6 +281,10 @@ func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if err := checkImage("app.update", p.Src, p.SHA); err != nil {
 		return nil, err
 	}
+	if !a.updMu.TryLock() {
+		return nil, errUpdating
+	}
+	defer a.updMu.Unlock()
 	target := slots.Other(a.store.Active())
 	if target == a.store.Confirmed() && a.store.HasBinary(target) {
 		return nil, fmt.Errorf("app.update: slot %s is not confirmed yet and slot %s is the only app known to be good: wait until slot %s has run healthy for %s, or activate %s first",
@@ -312,6 +319,10 @@ func hAppActivate(a *Agent, args json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !a.updMu.TryLock() {
+		return nil, errUpdating
+	}
+	defer a.updMu.Unlock()
 	p.Slot = strings.ToUpper(strings.TrimSpace(p.Slot))
 	if !a.store.HasBinary(p.Slot) {
 		return nil, fmt.Errorf("app.activate: slot %q has no binary", p.Slot)
@@ -334,7 +345,7 @@ func hAppActivate(a *Agent, args json.RawMessage) (any, error) {
 // under STABLE seconds it reverts to the confirmed slot (spec/startup.sh).
 // The running app is left alive and re-adopted by the new agent.
 // TRLC-LINKS: REQ-DSO-119, REQ-DSO-029
-func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
+func hAgentUpdate(a *Agent, args json.RawMessage) (_ any, err error) {
 	p, err := decodeArgs[struct {
 		Src string `json:"src"`
 		SHA string `json:"sha256"`
@@ -348,6 +359,14 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if err := checkImage("agent.update", p.Src, p.SHA); err != nil {
 		return nil, err
 	}
+	if !a.updMu.TryLock() {
+		return nil, errUpdating
+	}
+	defer func() {
+		if err != nil { // else kept: the agent is about to exit
+			a.updMu.Unlock()
+		}
+	}()
 	cur := a.AgentSlot()
 	target, targetPath := "B", a.cfg.AgentB
 	if cur == "B" {

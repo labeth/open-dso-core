@@ -466,3 +466,43 @@ func TestAppUpdateSparesTheConfirmedSlot(t *testing.T) {
 		t.Errorf("after B is confirmed: %+v", resp)
 	}
 }
+
+// One update at a time: a second one that comes while a slot is being
+// written changes nothing, and after an agent update the slots stay as they
+// are until the agent has gone.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+func TestTwoUpdatesAtOnce(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	writeSlotBinary(t, a, slots.SlotB, "exit 0")
+	if err := os.MkdirAll(a.cfg.OTADir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "new")
+	if err := os.WriteFile(src, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := slots.FileSHA256(src)
+	args := fmt.Sprintf(`"args":{"src":%q,"sha256":%q,"slot":"B"}}`, src, sum)
+	refused := func(when string) {
+		t.Helper()
+		for _, cmd := range []string{"app.update", "app.activate", "agent.update"} {
+			if resp := a.Dispatch([]byte(`{"cmd":"` + cmd + `",` + args)); resp.OK || !strings.Contains(resp.Err, "another update") {
+				t.Errorf("%s %s: %+v", cmd, when, resp)
+			}
+		}
+		if a.store.Active() != slots.SlotA {
+			t.Errorf("active %s %s", a.store.Active(), when)
+		}
+	}
+	a.updMu.Lock()
+	refused("while a slot is written")
+	a.updMu.Unlock()
+
+	exitCh := captureExit(t)
+	if resp := a.Dispatch([]byte(`{"cmd":"agent.update",` + args)); !resp.OK {
+		t.Fatal(resp.Err)
+	}
+	refused("while the agent leaves")
+	waitExit(t, exitCh)
+}

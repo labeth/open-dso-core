@@ -77,6 +77,10 @@ type Agent struct {
 	eventMu sync.Mutex
 	eventFn func(kind string, detail map[string]any)
 
+	// updMu is held while a slot is written or chosen: two updates at once
+	// would write one file, or each the other's slot.
+	updMu sync.Mutex
+
 	// takeover serialization
 	tkMu sync.Mutex
 
