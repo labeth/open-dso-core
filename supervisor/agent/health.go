@@ -89,7 +89,8 @@ func (h *healthWatcher) notePoll(now time.Time) {
 // TRLC-LINKS: REQ-DSO-105
 type healthStatus struct {
 	HealthyOnce bool          `json:"healthy_once"`
-	SinceChange time.Duration `json:"since_change_ms"`
+	SinceChange time.Duration `json:"-"`
+	SinceMS     int64         `json:"since_change_ms"`
 	Token       string        `json:"token,omitempty"`
 }
 
@@ -100,6 +101,7 @@ func (h *healthWatcher) status() healthStatus {
 	s := healthStatus{HealthyOnce: h.healthyOnce, Token: string(h.lastContent)}
 	if h.healthyOnce {
 		s.SinceChange = time.Since(h.lastChange).Truncate(time.Millisecond)
+		s.SinceMS = s.SinceChange.Milliseconds()
 	}
 	return s
 }
