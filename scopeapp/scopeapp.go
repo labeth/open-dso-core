@@ -268,6 +268,17 @@ func newWebServer(listen string, h http.Handler) *http.Server {
 	return &http.Server{Addr: listen, Handler: h, ReadHeaderTimeout: webHeaderTimeout}
 }
 
+// limitMemory sets the collector's limits o names, unless the environment does.
+// TRLC-LINKS: REQ-DSO-295
+func limitMemory(o Options) {
+	if o.MemoryLimit > 0 && os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(o.MemoryLimit)
+	}
+	if o.GCPercent > 0 && os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(o.GCPercent)
+	}
+}
+
 // Run is the scope's application on board b until ctx ends; it returns an
 // error when the board does not come up.
 // TRLC-LINKS: REQ-DSO-295
@@ -286,12 +297,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	if mark == nil {
 		mark = func(stage string) { logf("start: %s at %v", stage, time.Since(start).Round(time.Millisecond)) }
 	}
-	if o.MemoryLimit > 0 && os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(o.MemoryLimit)
-	}
-	if o.GCPercent > 0 && os.Getenv("GOGC") == "" {
-		debug.SetGCPercent(o.GCPercent)
-	}
+	limitMemory(o)
 
 	id, err := b.Platform().BringUp(ctx)
 	if err != nil {
