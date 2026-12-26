@@ -290,11 +290,9 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	}
 	logf, silence := logUntil(logf)
 	defer silence()
-	ctx, over := untilFailed(ctx, o.Failed)
-	defer over()
 	noCaptures := make(chan error, 1) // the token's writer gives the captures up, once
-	ctx, overCaptures := untilFailed(ctx, noCaptures)
-	defer overCaptures()
+	ctx, over := untilFailed(ctx, o.Failed, noCaptures)
+	defer over()
 	var loops sync.WaitGroup // what ends by itself once stop closes
 	mark := o.Mark
 	if mark == nil {
@@ -338,7 +336,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		// NORMAL wait beats while it progresses, and a wedge does not.
 		h.beats, h.wedged = env.cycle.Beats, loop.Wedged
 		h.failing, h.notice = env.cycle.Failing, env.Model.SetNotice
-		h.end = func(err error) { noCaptures <- err }
+		h.end = noCaptures
 	}
 	if tok := b.Platform().Handover().HealthTok; tok != "" && h.beats != nil {
 		token.path, token.h = tok, h

@@ -25,8 +25,8 @@ type health struct {
 	failing func() (n int, long time.Duration)
 	notice  func(text string, fault bool)
 	// end ends the scope in order, for the supervisor to start it again: its
-	// captures failed for failMost. nil: it goes on.
-	end func(error)
+	// captures failed for failMost. One error is sent, and has room. nil: it goes on.
+	end chan<- error
 }
 
 // stepMost is the longest the owner may go without a beat and still count as
@@ -144,7 +144,7 @@ func (w *tokenWriter) write(now time.Time) {
 	failing, dead := w.failing()
 	if dead && !w.ending && w.h.end != nil {
 		w.ending = true
-		w.h.end(fmt.Errorf("no capture for %v", failing.Round(time.Second)))
+		w.h.end <- fmt.Errorf("no capture for %v", failing.Round(time.Second))
 	}
 	w.tell(s, beats, failing, now)
 	w.forgive(s, now)

@@ -111,7 +111,8 @@ func resume(env *Env, w *tokenWriter) (restored func()) {
 	}
 	faults++
 	env.Logf("start: again after a fault (%s), %d in a row; the scope was %s", why, faults, run)
-	if faults >= faultsMost {
+	switch {
+	case faults >= faultsMost:
 		env.Model.SetRunning(false)
 		if env.UI != nil {
 			env.UI.RefuseStream(noticeGaveUp)
@@ -124,9 +125,9 @@ func resume(env *Env, w *tokenWriter) (restored func()) {
 				goOn(env.Model, run)
 			}
 		}
-	} else if run == noteStopped {
+	case run == noteStopped:
 		env.Model.SetRunning(false)
-	} else if run == noteSingle {
+	case run == noteSingle:
 		restored = env.Model.SetSingle
 	}
 	w.mu.Lock()
@@ -160,19 +161,20 @@ func (w *tokenWriter) trigOffAfterFaults(env *Env) bool {
 	return true
 }
 
-// untilFailed is ctx, ended with the board's error once failed gives one.
+// untilFailed is ctx, ended with the first error the board or the other gives.
 // TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
-func untilFailed(ctx context.Context, failed <-chan error) (context.Context, func()) {
+func untilFailed(ctx context.Context, board, other <-chan error) (context.Context, func()) {
 	run, cancel := context.WithCancelCause(ctx)
-	if failed != nil {
-		go func() {
-			select {
-			case err := <-failed:
-				cancel(fmt.Errorf("%w: %w", errCapturesStopped, err))
-			case <-run.Done():
-			}
-		}()
-	}
+	go func() {
+		var err error
+		select {
+		case err = <-board:
+		case err = <-other:
+		case <-run.Done():
+			return
+		}
+		cancel(fmt.Errorf("%w: %w", errCapturesStopped, err))
+	}()
 	return run, func() { cancel(nil) }
 }
 
