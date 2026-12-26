@@ -215,5 +215,11 @@ run(async (t) => {
     t.ok(!sent.some((s) => /triglevel/.test(s.body)) && (await status()).trig_volts === was, "W11a and sets nothing");
   });
 
+  await walk("W11b", async () => {
+    await page.evaluate(() => { setWs("bus"); busSetView("log"); viewListOpen("bus"); });
+    const l = await page.evaluate(() => [...document.querySelectorAll("#wsViews [role=menuitemradio]")].map((b) => b.dataset.view + (b.getAttribute("aria-checked") === "true" ? "*" : "")).join(" "));
+    t.ok(l === "packets eye stream visual log*", "W11b BUS's list has every view of the page, the shown one marked: " + l);
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

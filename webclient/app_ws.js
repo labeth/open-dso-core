@@ -377,7 +377,7 @@ function anaTools(v) {
 // that one is entered only when it is chosen (Stream starts no stream on the
 // way to Visual). act is what the shown view offers beside it.
 const VIEW_LISTS = {
-  bus: { views: [["packets", "Packets"], ["eye", "Eye diagram"], ["stream", "Stream"], ["visual", "Visual"]],
+  bus: { views: [["packets", "Packets"], ["eye", "Eye diagram"], ["stream", "Stream"], ["visual", "Visual"], ["log", "Log"]], // Log is the page's own: last, the others keep the scope's numbers
     // TRLC-LINKS: REQ-DSO-211
     cur: () => ws.busView,
     // TRLC-LINKS: REQ-DSO-211
