@@ -58,6 +58,14 @@ type Attacher interface {
 	Attach(a *Agent)
 }
 
+// Imager is a Board that names its programs by their main packages: an update
+// with any other program is refused. Both SDS1000 series boot the same stick
+// layout and run the same processor, so another model's app starts here, and
+// loads FPGA images made for other wiring.
+type Imager interface {
+	Images() (app, agent string)
+}
+
 // resultKey carries the takeover's result to Board.Takeover.
 type resultKey struct{}
 

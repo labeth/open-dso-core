@@ -3,11 +3,13 @@
 package agent
 
 import (
+	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -281,6 +283,12 @@ func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if err := checkImage("app.update", p.Src, p.SHA); err != nil {
 		return nil, err
 	}
+	if im, ok := a.board.(Imager); ok {
+		app, _ := im.Images()
+		if err := checkProgram("app.update", p.Src, app); err != nil {
+			return nil, err
+		}
+	}
 	if !a.updMu.TryLock() {
 		return nil, errUpdating
 	}
@@ -358,6 +366,12 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (_ any, err error) {
 	}
 	if err := checkImage("agent.update", p.Src, p.SHA); err != nil {
 		return nil, err
+	}
+	if im, ok := a.board.(Imager); ok {
+		_, agent := im.Images()
+		if err := checkProgram("agent.update", p.Src, agent); err != nil {
+			return nil, err
+		}
 	}
 	if !a.updMu.TryLock() {
 		return nil, errUpdating
@@ -504,6 +518,27 @@ func hReboot(_ *Agent, args json.RawMessage) (any, error) {
 // TRLC-LINKS: REQ-DSO-119
 func (a *Agent) markIntent(kind string) {
 	_ = os.WriteFile(filepath.Join(a.cfg.OTADir, "agent.intent"), []byte(kind+"\n"), 0o600)
+}
+
+// checkProgram checks that file is a build of the main package want for this
+// processor, by the build information the Go toolchain puts in every binary.
+// It guards against the wrong file, not against a forged one.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+func checkProgram(op, file, want string) error {
+	info, err := buildinfo.ReadFile(file)
+	if err != nil {
+		return fmt.Errorf("%s: %s is no build of %s: %w", op, filepath.Base(file), want, err)
+	}
+	arch := ""
+	for _, s := range info.Settings {
+		if s.Key == "GOARCH" {
+			arch = s.Value
+		}
+	}
+	if info.Path != want || arch != runtime.GOARCH {
+		return fmt.Errorf("%s: this is %s for %s, not %s for %s: is it another scope's?", op, info.Path, arch, want, runtime.GOARCH)
+	}
+	return nil
 }
 
 // checkImage checks that file has the SHA-256 the update named. The sum is

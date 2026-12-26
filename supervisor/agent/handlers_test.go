@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"debug/buildinfo"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -505,4 +506,58 @@ func TestTwoUpdatesAtOnce(t *testing.T) {
 	}
 	refused("while the agent leaves")
 	waitExit(t, exitCh)
+}
+
+// imagerBoard is a fake board that names its programs.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+type imagerBoard struct {
+	*fakeBoard
+	app, agent string
+}
+
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+func (b imagerBoard) Images() (app, agent string) { return b.app, b.agent }
+
+// On a board that names its programs an update is taken only when it is one:
+// another scope's app, the agent sent as the app, and a file that is no
+// program at all are refused before a slot is written.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+func TestAnotherScopesImageIsRefused(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := buildinfo.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(text, []byte("no program"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := testAgent(t)
+	_ = a.store.Init()
+	fake, ok := a.board.(*fakeBoard)
+	if !ok {
+		t.Fatalf("board is a %T", a.board)
+	}
+	send := func(cmd, file string) Response {
+		sum, _ := slots.FileSHA256(file)
+		return a.Dispatch([]byte(fmt.Sprintf(`{"cmd":%q,"args":{"src":%q,"sha256":%q}}`, cmd, file, sum)))
+	}
+	a.board = imagerBoard{fake, "example.org/other/app", "example.org/other/agent"}
+	for _, cmd := range []string{"app.update", "agent.update"} {
+		for _, file := range []string{self, text} {
+			if resp := send(cmd, file); resp.OK || !strings.Contains(resp.Err, "example.org/other") {
+				t.Errorf("%s with %s: %+v", cmd, filepath.Base(file), resp)
+			}
+		}
+	}
+	if a.store.HasBinary(slots.SlotB) || a.store.Active() != slots.SlotA {
+		t.Error("a refused image reached a slot")
+	}
+	a.board = imagerBoard{fake, info.Path, "example.org/other/agent"}
+	if resp := send("app.update", self); !resp.OK {
+		t.Errorf("the board's own app: %s", resp.Err)
+	}
 }
