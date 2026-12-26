@@ -407,7 +407,7 @@ func (m *Model) SetVideoParams(std, line int, neg bool) {
 	if std != 1 {
 		std = 0
 	}
-	line = max(line, 0)
+	line = min(max(line, 0), MaxVideoLine)
 	m.set(func(s *State) {
 		s.Qual.VideoStd, s.Qual.VideoLine, s.Qual.VideoNeg = std, line, neg
 		s.Trigger.Configs[TrigVideo].Placed = true

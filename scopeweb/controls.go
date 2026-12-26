@@ -76,7 +76,13 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		if !ok {
 			return nil, false, errors.New("tdiv not in ladder")
 		}
-		return t, false, edit(func(st *instrument.State) error { st.TimeDivS = t; return nil })
+		return t, false, edit(func(st *instrument.State) error {
+			if st.TimeDivS > 0 { // the trigger keeps its place on the screen, as with the scope's own knob
+				st.DelayS *= t / st.TimeDivS
+			}
+			st.TimeDivS = t
+			return nil
+		})
 	case "trigpos":
 		if !(v >= 0 && v <= 1) {
 			return nil, false, errors.New("trigpos is a screen fraction, 0 to 1")
@@ -84,7 +90,7 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		divs := c.s.divsH()
 		return v, false, edit(func(st *instrument.State) error { st.DelayS = (0.5 - v) * divs * st.TimeDivS; return nil })
 	case "holdoff":
-		h := max(v, 0)
+		h := instrument.ClampHoldoff(v)
 		return h, true, edit(func(st *instrument.State) error {
 			st.Trigger.Running().HoldoffS = h
 			return nil
@@ -437,6 +443,9 @@ func (c controls) trigParam(m *instrument.Model, id string, req webserver.Contro
 	err := m.Change(func(st *instrument.State) error {
 		t = st.Trigger.Type
 		v := instrument.ParamValue{Num: req.Value, Text: req.Text, Ch: max(req.Ch, 0)}
+		if id == "holdoff" {
+			v.Num = instrument.ClampHoldoff(v.Num)
+		}
 		if err := st.SetTrigParam(t, id, v); err != nil {
 			return err
 		}

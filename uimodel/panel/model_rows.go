@@ -464,7 +464,7 @@ func trigRows() []*row {
 		def: func(c *Controller) error { return c.editPulse(func() { c.pulseCond = 0 }, false) },
 	}
 	pulseLevel := numRow("trig.pulse_level", "Pulse level", "%", func(s *sv) float64 { return math.Round(s.pulse[0] * 100) },
-		constLim(5, 95), constStep(5),
+		constLim(100*instrument.MinLevelFrac, 100*instrument.MaxLevelFrac), constStep(5),
 		func(c *Controller, v float64) error {
 			c.placePulse()
 			return c.editPulse(func() { c.pulseLvl = v / 100 }, false)
@@ -508,13 +508,13 @@ func trigRows() []*row {
 	}
 	slopeMax.def = func(c *Controller) error { return slopeMax.setN(c, 1e-6) }
 	slopeLow := numRow("trig.slope_low", "Low level", "%", func(s *sv) float64 { return math.Round(s.slope[0] * 100) },
-		constLim(5, 95), constStep(5),
+		constLim(100*instrument.MinLevelFrac, 100*instrument.MaxLevelFrac), constStep(5),
 		func(c *Controller, v float64) error { return c.editSlope(func() { c.slopeLo = v / 100 }, false, false) }, fmtPct)
 	slopeLow.help, slopeLow.rel, slopeLow.why = "Lower threshold, % of the signal swing.", isSlope, whySlope
 	slopeLow.presets = func(*sv) []preset { return []preset{{t: "10 %", v: 10}, {t: "20 %", v: 20}, {t: "30 %", v: 30}} }
 	slopeLow.def = func(c *Controller) error { return slopeLow.setN(c, 20) }
 	slopeHigh := numRow("trig.slope_high", "High level", "%", func(s *sv) float64 { return math.Round(s.slope[1] * 100) },
-		constLim(5, 95), constStep(5),
+		constLim(100*instrument.MinLevelFrac, 100*instrument.MaxLevelFrac), constStep(5),
 		func(c *Controller, v float64) error { return c.editSlope(func() { c.slopeHi = v / 100 }, true, false) }, fmtPct)
 	slopeHigh.help, slopeHigh.rel, slopeHigh.why = "Upper threshold, % of the signal swing.", isSlope, whySlope
 	slopeHigh.presets = func(*sv) []preset { return []preset{{t: "70 %", v: 70}, {t: "80 %", v: 80}, {t: "90 %", v: 90}} }
@@ -529,7 +529,7 @@ func trigRows() []*row {
 		def:  func(c *Controller) error { return c.editVideo(func() { c.videoStd = 0 }) },
 	}
 	videoLine := numRow("trig.video_line", "Line", "", func(s *sv) float64 { return float64(s.video[1]) },
-		constLim(0, 625), constStep(1),
+		constLim(0, instrument.MaxVideoLine), constStep(1),
 		func(c *Controller, v float64) error { return c.editVideo(func() { c.videoLine = int(math.Round(v)) }) },
 		func(v float64) string { return strconv.Itoa(int(math.Round(v))) })
 	videoLine.help, videoLine.rel, videoLine.why = "Video line to trigger on.", isVideo, "Type = Video"

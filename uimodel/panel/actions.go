@@ -161,7 +161,7 @@ func (c *Controller) editPulse(fn func(), maxEdited bool) error {
 	c.mu.Lock()
 	c.adoptQual(&st)
 	fn()
-	c.pulseLvl = clampF(c.pulseLvl, 0.05, 0.95)
+	c.pulseLvl = clampF(c.pulseLvl, instrument.MinLevelFrac, instrument.MaxLevelFrac)
 	c.pulseMin, c.pulseMax = orderNs(c.pulseMin, c.pulseMax, maxEdited)
 	pl, pmn, pmx, pc := c.pulseLvl, c.pulseMin, c.pulseMax, c.pulseCond
 	c.mu.Unlock()
@@ -220,7 +220,7 @@ func (c *Controller) editSlope(fn func(), hiEdited, maxEdited bool) error {
 	c.mu.Lock()
 	c.adoptQual(&st)
 	fn()
-	c.slopeLo, c.slopeHi = clampF(c.slopeLo, 0.05, 0.95), clampF(c.slopeHi, 0.05, 0.95)
+	c.slopeLo, c.slopeHi = clampF(c.slopeLo, instrument.MinLevelFrac, instrument.MaxLevelFrac), clampF(c.slopeHi, instrument.MinLevelFrac, instrument.MaxLevelFrac)
 	c.slopeLo, c.slopeHi = orderFrac(c.slopeLo, c.slopeHi, hiEdited)
 	c.slopeMin, c.slopeMax = orderNs(c.slopeMin, c.slopeMax, maxEdited)
 	lo, hi, tmn, tmx, sc := c.slopeLo, c.slopeHi, c.slopeMin, c.slopeMax, c.slopeCond
@@ -236,7 +236,7 @@ func (c *Controller) editVideo(fn func()) error {
 	c.mu.Lock()
 	c.adoptQual(&st)
 	fn()
-	c.videoLine = clampInt(c.videoLine, 0, 625)
+	c.videoLine = clampInt(c.videoLine, 0, instrument.MaxVideoLine)
 	std, ln, neg := c.videoStd, c.videoLine, c.videoNeg
 	c.mu.Unlock()
 	c.eng.SetVideoParams(std, ln, neg)

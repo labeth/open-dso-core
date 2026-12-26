@@ -30,10 +30,10 @@ func TestControllerClamps(t *testing.T) {
 	}
 	m.SetPulseParams(-1, 50, 10, 7)
 	m.SetSlopeParams(2, .2, 0, 30, 4)
-	m.SetVideoParams(5, -1, false)
+	m.SetVideoParams(5, 999, false)
 	q := m.State().Qual
-	if q.PulseLvl != 0 || q.PulseMinNs != 10 || q.PulseMaxNs != 50 || q.PulseCond != 3 ||
-		q.SlopeLo != .2 || q.SlopeHi != 1 || q.SlopeMaxNs != 30 || q.SlopeCond != 0 || q.VideoStd != 0 || q.VideoLine != 0 {
+	if q.PulseLvl != .05 || q.PulseMinNs != 10 || q.PulseMaxNs != 50 || q.PulseCond != 3 ||
+		q.SlopeLo != .2 || q.SlopeHi != .95 || q.SlopeMaxNs != 30 || q.SlopeCond != 0 || q.VideoStd != 0 || q.VideoLine != 625 {
 		t.Errorf("qualifiers %+v", q)
 	}
 	m.SetTrigType(99)
