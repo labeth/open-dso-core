@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/decode/synth"
@@ -387,5 +388,29 @@ func BenchmarkHALDecodedPiece(b *testing.B) {
 			b.ReportMetric(float64(b.Elapsed().Microseconds())/pieces, "us/piece")
 			b.ReportMetric(pieces/float64(b.N), "pieces/op")
 		})
+	}
+}
+
+// A stop nobody waits for any more ends the stream it was asked of, not the one
+// started after it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func TestHALDecodedStopIsOfItsStream(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		c, st, _ := boundsRig(t, SerMIDI, 31250, 1e-6)
+		s := &c.dec
+		given, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, _, _, err := c.FreezeDecoded(given, 1); err == nil {
+			t.Fatal("the stop was answered with no owner")
+		}
+		if again {
+			s.epoch = 2 // the next stream, begun before the stop was seen
+		}
+		ctx, end := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		c.decodedStep(ctx)
+		end()
+		if s.active != again || (st.stops == 0) != again || s.stopReq || s.stopped != nil {
+			t.Errorf("started again %v: active %v, %d stops, asked still %v", again, s.active, st.stops, s.stopReq)
+		}
 	}
 }

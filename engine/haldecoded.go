@@ -92,6 +92,7 @@ type halDecoded struct {
 	epoch   uint32        // the stream a controller follows; 0 none
 	epochs  uint32
 	stopReq bool          // a controller asked the stream to stop
+	stopOf  uint32        // the stream it asked that of: one started since goes on
 	stopped chan struct{} // closed once the owner stopped the stream asked to stop
 	events  []decodedlines.Event
 	evHead  int
@@ -338,7 +339,7 @@ func (c *HALCycle) FreezeDecoded(ctx context.Context, epoch uint32) (hit bool, f
 	if s.stopped == nil {
 		s.stopped = make(chan struct{})
 	}
-	s.stopReq = true
+	s.stopReq, s.stopOf = true, epoch
 	stopped := s.stopped
 	s.mu.Unlock()
 	select {
@@ -420,7 +421,10 @@ func (c *HALCycle) decodedStep(ctx context.Context) bool {
 		}
 	}
 	if stop {
-		if s.active {
+		s.mu.Lock()
+		its := s.stopOf == s.epoch
+		s.mu.Unlock()
+		if s.active && its {
 			c.decodedPush(true)
 			c.decodedEnd(nil)
 		}
@@ -431,7 +435,9 @@ func (c *HALCycle) decodedStep(ctx context.Context) bool {
 			s.stopped = nil
 		}
 		s.mu.Unlock()
-		return false
+		if its {
+			return false
+		}
 	}
 	if !s.active {
 		return false
