@@ -58,10 +58,6 @@
     // TRLC-LINKS: REQ-DSO-220
     "trig.holdoff": (v) => (v === 0 ? "Off" : si(v, "s")),
     // TRLC-LINKS: REQ-DSO-220
-    "ch1.offset": (v) => sgnSI(v, "V"),
-    // TRLC-LINKS: REQ-DSO-220
-    "ch2.offset": (v) => sgnSI(v, "V"),
-    // TRLC-LINKS: REQ-DSO-220
     "time.zoom_pos": (v) => String(Math.round(v * 10) / 10) + " %",
     // TRLC-LINKS: REQ-DSO-220
     "bus.stream_value": (v) => hexText(v),
@@ -76,7 +72,7 @@
   // fmtValue writes a number row's value as the scope would.
   // TRLC-LINKS: REQ-DSO-220
   function fmtValue(row, v) {
-    const f = FMT[row.ID];
+    const f = FMT[row.ID] || (/^ch\d\.offset$/.test(row.ID) ? (x) => sgnSI(x, "V") : null);
     if (f) return f(v);
     switch (row.Unit || "") {
       case "%": return String(v) + " %";
@@ -476,17 +472,19 @@
   const NAME = {
     "time.tdiv": "Time/div", "trig.level": "Trigger level", "trig.edge": "Trigger", "trig.mode": "Trigger mode",
     "trig.type": "Trigger type", "trig.holdoff": "Trigger holdoff", "time.trig_pos": "Trigger position",
-    "ch1.offset": "CH1 position", "ch2.offset": "CH2 position", "bus.match": "Match bytes", "bus.trigger_on": "Serial trigger",
+    "bus.match": "Match bytes", "bus.trigger_on": "Serial trigger",
     "bus.protocol": "Protocol", "view.fft_source": "FFT source", "view.view": "View", "curs.mode": "Cursors",
     "acq.mode": "Acquisition", "cmp.mask": "Mask test", "cmp.math": "Math", "time.zoom": "Zoom",
   };
 
-  // label is the name a row has on a tile, in History and in search.
+  // label is the name a row has on a tile, in History and in search; a
+  // channel's row says which channel's it is.
   // TRLC-LINKS: REQ-DSO-220
   function label(row) {
     if (!row) return "";
     if (NAME[row.ID]) return NAME[row.ID];
-    return (row.tab === "ch1" ? "CH1 " : row.tab === "ch2" ? "CH2 " : "") + row.Label.replace(/\s+/g, " ");
+    const ch = /^ch(\d)$/.exec(row.tab || ""), own = ch ? "CH" + ch[1] + " " : "";
+    return own + (ch && /\.offset$/.test(row.ID) ? "position" : row.Label.replace(/\s+/g, " "));
   }
 
   // words splits a query into lower-case words (a known phrase is one).

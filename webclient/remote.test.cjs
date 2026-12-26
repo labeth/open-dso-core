@@ -89,6 +89,14 @@ function withRow(model, id, v, t) {
 }
 
 // ---- formatting --------------------------------------------------------------------------
+test("a row of any channel says whose it is", () => {
+  for (const n of [1, 2, 3, 4]) {
+    assert.equal(RC.label({ ID: "ch" + n + ".vdiv", Label: "V/div", tab: "ch" + n }), "CH" + n + " V/div");
+    assert.equal(RC.label({ ID: "ch" + n + ".offset", Label: "Offset", tab: "ch" + n }), "CH" + n + " position");
+    assert.equal(RC.fmtValue({ ID: "ch" + n + ".offset", Unit: "V" }, 0.2), "+200mV");
+  }
+});
+
 test("si writes three figures with an SI prefix, as the LCD does", () => {
   assert.equal(RC.si(500e-6, "s"), "500us");
   assert.equal(RC.si(1.25, "V"), "1.25V");
