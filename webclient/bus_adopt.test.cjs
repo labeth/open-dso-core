@@ -62,3 +62,21 @@ const src = fs.readFileSync('app_bus.js', 'utf8');
   assert.ok(s.partial && s.rows.length === 1 && s.rows[0].bytes.length === 5, 'nothing complete: the cut packet with bytes is listed, as on the scope');
   console.log('ALL PASS (rows)');
 }
+// The line under the trigger names the I2C transactions it takes.
+{
+  const els = { stSum: {}, stBytes: { value: '' }, stAddr: { value: '50' }, stRW: { value: '2' }, decProto: { selectedOptions: [{ textContent: 'I2C' }] } };
+  const c4 = { $: (id) => els[id] || {}, stArmed: () => true, stBandInactive: () => false, stOwn: true, stScopeProto: 2, dcfg: { proto: 'i2c' }, st: null };
+  vm.createContext(c4);
+  vm.runInContext(src.slice(src.indexOf('function busSummary()'), src.indexOf('\n}\n', src.indexOf('function busSummary()')) + 2), c4);
+  // TRLC-LINKS: REQ-DSO-206
+  const said = (addr, rw, bytes) => { Object.assign(els.stAddr, { value: addr }); els.stRW.value = rw; els.stBytes.value = bytes; c4.busSummary(); return els.stSum.textContent; };
+  assert.equal(said('50', '2', ''), 'Armed: triggering on any unit in a transfer to 0x50 in the I2C decode.');
+  assert.equal(said('0x5a', '1', '12 34'), 'Armed: triggering on 12 34 in a read from 0x5A in the I2C decode.');
+  assert.equal(said('', '0', '12'), 'Armed: triggering on 12 in a write in the I2C decode.');
+  assert.equal(said('', '2', '12'), 'Armed: triggering on 12 in the I2C decode.');
+  c4.dcfg.proto = 'uart'; els.decProto.selectedOptions[0].textContent = 'UART';
+  assert.equal(said('50', '0', '12'), 'Armed: triggering on 12 in the UART decode.', 'an address kept for I2C is none of a UART trigger\'s');
+  Object.assign(c4, { stOwn: false }); c4.dcfg.proto = 'off';
+  assert.equal(said('50', '0', '12'), 'Armed on the scope: triggering on 12 in a write to 0x50 in its I²C decode (decode here to list the packets).');
+}
+
