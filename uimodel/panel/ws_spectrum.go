@@ -12,6 +12,7 @@ import (
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -32,6 +33,17 @@ const (
 	maxPeaks      = 64
 	specTableRows = 8
 )
+
+// noSpectrumPeak is why a record of peak detect has no spectrum.
+const noSpectrumPeak = "No spectrum: peak detect records extremes at this time/div, not samples"
+
+// peakOnly reports that f, of a scope set as st says, is a record of peak detect
+// that holds each interval's extremes and no samples: nothing that needs samples can
+// be read of it, now or in the next capture.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-216
+func peakOnly(f *sample.Frame, st *instrument.Stats) bool {
+	return f != nil && f.Content == sample.PeakPairs && f.AcqDecim > 1 && st.AcqMode == engine.AcqPeak && st.PeakWhy == ""
+}
 
 // specFrame computes the FFT source's spectrum in dBV and its peaks.
 // TRLC-LINKS: REQ-DSO-216
@@ -56,7 +68,8 @@ func (c *Controller) specFrame(a *anaState, s *sv, f *sample.Frame) {
 		&a.spec.Mags[0] == &sp.Mags[0] && a.specVPC == vpc && a.peaksN == s.peakN {
 		return
 	}
-	if !ok && s.ui.touch && a.specOK && a.specCh == ch && a.specTdiv == f.Snapshot.TdivS && !f.Flags.Has(sample.Roll) {
+	a.specPeak = !ok && peakOnly(f, &s.st)
+	if !ok && !a.specPeak && s.ui.touch && a.specOK && a.specCh == ch && a.specTdiv == f.Snapshot.TdivS && !f.Flags.Has(sample.Roll) {
 		return // an envelope between two sampled records: the last spectrum stands
 	}
 	a.specOK, a.specCh, a.specTdiv = ok, ch, f.Snapshot.TdivS
@@ -438,11 +451,16 @@ func (c *Controller) specPane(s *sv) *wsview.SpecPane {
 	if ok && u.specRefSet && u.specRef <= sp.SpanHz*(1+1e-9) {
 		_, refDB = specLevel(a, u.specRef)
 	}
+	peakRec := a.specPeak
 	c.amu.Unlock()
 	p.Heat = s.viewMode == viewSpectrogram
 	if !ok {
 		p.Caption = fmt.Sprintf("CH%d · waiting for a sampled frame", s.fftSrc+1)
 		p.Empty = "No spectrum: the frame on screen has no samples (roll or envelope)"
+		if peakRec {
+			p.Caption = fmt.Sprintf("CH%d · Normal or a faster time/div has samples", s.fftSrc+1)
+			p.Empty = noSpectrumPeak
+		}
 		if !s.chDisp[s.chOf(s.fftSrc)] {
 			p.Caption = fmt.Sprintf("CH%d · off", s.fftSrc+1)
 			p.Empty = fmt.Sprintf("CH%d is off: turn it on or choose another source", s.fftSrc+1)

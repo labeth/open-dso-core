@@ -27,8 +27,7 @@ function peakSrcCh(ch) {
 
 // TRLC-LINKS: REQ-DSO-070
 function peakNyq() {
-  // A peak-detect record's (min, max) pairs become one midpoint per bucket.
-  if (fftUseRaw() && fftRaw.sample_s > 0) return 1 / (2 * fftRaw.sample_s * (fftRaw.peak_detect ? 2 : 1));
+  if (fftUseRaw() && fftRaw.sample_s > 0) return 1 / (2 * fftRaw.sample_s);
   // A frame may carry NO per-sample array for a channel (channel disabled, or an
   // envelope/roll band ships env min/max instead of c1) — use whichever channel
   // array exists; 0 when neither does (callers already treat 0 as "no Nyquist").
@@ -83,17 +82,32 @@ function gapFill(src) {
   return out;
 }
 
-// pairMids reduces a peak-detect record ((min, max) per bucket) to its bucket
-// midpoints: transforming the pairs themselves draws their alternation as a
-// false spectrum rising to the top of the axis.
+// fftNoSamples reports that the FFT source's record holds each interval's
+// extremes (peak detect, a live envelope) and no samples: a spectrum of them shows
+// tones that are not there, so there is none.
 // TRLC-LINKS: REQ-DSO-070
-function pairMids(src) {
-  const out = new Float64Array(src.length >> 1);
-  for (let i = 0; i < out.length; i++) {
-    const a = src[2 * i], b = src[2 * i + 1];
-    out[i] = a < 0 || b < 0 ? -1 : (a + b) / 2;
-  }
-  return out;
+function fftNoSamples() { const f = fftUseRaw() ? fftRaw : frame; return !!f && !!(f.peak_detect || f.is_env); }
+
+// fftNoneWhy is why there is no spectrum of the source's record ("": there is, or
+// one is on its way).
+// TRLC-LINKS: REQ-DSO-070
+function fftNoneWhy() {
+  if (!fftNoSamples()) return "";
+  if (st && st.acq_mode === 3 && !st.peak_why) return "No spectrum: peak detect records extremes at this time/div, not samples. Normal or a faster time/div has them";
+  return frozen || (st && !st.running) ? "No spectrum: this record holds extremes, not samples" : "";
+}
+
+// fftSayNone writes that reason where the spectrum would be.
+// TRLC-LINKS: REQ-DSO-070
+function fftSayNone(g) {
+  const why = fftNoneWhy();
+  if (!why) return;
+  g.save();
+  g.fillStyle = DIMCOL; g.textAlign = "center"; g.textBaseline = "middle"; g.font = (12 * dpr) + "px system-ui";
+  const [head, way] = why.split(". ");
+  g.fillText(head, CW / 2, CH / 2, CW * .95);
+  if (way) g.fillText(way, CW / 2, CH / 2 + 18 * dpr, CW * .95);
+  g.restore();
 }
 
 // fftBandHz is the FFT source's filter bandwidth (0: none).
@@ -134,10 +148,10 @@ $("fftWin").onchange = () => { $("fftWin")._userAt = performance.now(); fftWinAp
 // TRLC-LINKS: REQ-DSO-070
 function spectrumFor(ch) {
   const src = peakSrcCh(ch), m = specMemo[ch];
-  if (!src) { m.src = null; m.spec = null; return null; } // channel off / env frame: no source
+  if (!src || fftNoSamples()) { m.src = null; m.spec = null; return null; } // channel off / env frame: no source
   if (m.src === src && m.win === fftWin) return m.spec;
   m.src = src; m.win = fftWin;
-  const g = gapFill(fftUseRaw() && fftRaw.peak_detect ? pairMids(src) : src);
+  const g = gapFill(src);
   m.spec = g ? fftReduce(g, peakNyq(), fftBandHz(), FFT_MAX, fftWin, fftDroopHz()) : null;
   return m.spec;
 }
@@ -351,6 +365,7 @@ function drawFFT() {
     }
     ctx.textBaseline = "alphabetic";
   }
+  fftSayNone(ctx);
   // Physics markers on a superres stack: the fine grid extends the axis K×
   // past the RAW Nyquist (no real signal beyond it), and the MEASURED analog
   // rolloff (chain −3 dB ≈ 16 MHz on this bench — see superres_comp.js) bounds

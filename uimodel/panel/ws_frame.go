@@ -95,6 +95,7 @@ type anaState struct {
 
 	// SPECTRUM
 	specOK   bool
+	specPeak bool // no spectrum, for the record is peak detect's (peakOnly)
 	specTdiv float64 // the time/div it was taken at
 	spec     framecalc.Spec
 	specDBV  []float64 // per bin, dBV (rms); written over by the next spectrum

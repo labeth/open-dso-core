@@ -1020,8 +1020,8 @@ type specSlot struct {
 // Spectrum returns channel ch's spectrum of frame f at sampleS seconds per
 // sample, cached per channel by frame content. Its Mags are shared by every
 // caller and never written again: a caller may keep them, not change them.
-// ok is false for a frame without per-sample data (an envelope) or too few
-// samples.
+// ok is false for a frame without per-sample data (an envelope, peak detect's
+// extremes) or too few samples.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
 func Spectrum(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 	p, ok := planSpectrum(f, ch)
@@ -1090,10 +1090,12 @@ func (p specPlan) samples(f *sample.Frame, ch int) []uint8 {
 }
 
 // planSpectrum is the plan for channel ch of f, false where it has no
-// spectrum.
+// spectrum: a record of extremes holds no samples, and what is between two
+// extremes is not the signal (a tone faster than the buckets comes out as one that
+// is not there).
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
 func planSpectrum(f *sample.Frame, ch int) (specPlan, bool) {
-	if f == nil || f.Flags.Has(sample.Envelope) || ch < 0 || ch >= len(f.Traces) || len(codes8(f, ch)) == 0 {
+	if f == nil || f.Flags.Has(sample.Envelope) || f.Content == sample.PeakPairs || ch < 0 || ch >= len(f.Traces) || len(codes8(f, ch)) == 0 {
 		return specPlan{}, false
 	}
 	if len(codes8(f, ch)) < Valid(f) {

@@ -1110,7 +1110,8 @@ requirements:
   title: Spectral analysis
   text: The instrument shall compute the selected channel spectrum with frequency-scaled peak output, through a
     Hann, flat top or rectangular window chosen by the user, each scaled so that a sine on a bin reads its own
-    amplitude, and with the resolution bandwidth of the window used.
+    amplitude, and with the resolution bandwidth of the window used, and no spectrum but the reason in words
+    for a record that holds only extremes.
   status: implemented
   realizes:
   - CAP-DSO-SIGNAL-ANALYSIS
