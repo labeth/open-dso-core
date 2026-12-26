@@ -18,7 +18,7 @@ const els={precisionFit:{},precisionFitResult:{},precisionChannel:{value:'0'},pr
   width:700,height:200}};
 const c={document:{
   // TRLC-LINKS: REQ-DSO-205
-  getElementById:id=>els[id]},frame:{seq:1,c1:Array.from({length:200},(_,i)=>128+30*Math.sin(i*2*Math.PI/20)),m1:{freq:50},sample_s:.001,cols:200,col_span_s:.2,vpc1:.04},view:{win:{a:0,b:1}},st:{vdiv1:1,probe1:1,running:true},
+  getElementById:id=>els[id]},frame:{seq:1,c1:Array.from({length:200},(_,i)=>128+30*Math.sin(i*2*Math.PI/20)),m1:{freq:50},sample_s:.001,cols:200,col_span_s:.2,vpc1:.04},view:{c1:true,win:{a:0,b:1}},st:{vdiv1:1,probe1:1,running:true},
   // TRLC-LINKS: REQ-DSO-205
   eng:(v,u)=>v.toFixed(4)+u,
   // the page's colours (app_skin.js)

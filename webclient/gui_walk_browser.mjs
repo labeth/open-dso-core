@@ -221,5 +221,13 @@ run(async (t) => {
     t.ok(l === "packets eye stream visual log*", "W11b BUS's list has every view of the page, the shown one marked: " + l);
   });
 
+  await walk("W11c", async () => {
+    await page.evaluate(() => { document.getElementById("tC2").click(); });
+    await t.until(async () => (await status()).channels[1].on === false, "W11c CH2 is off");
+    await page.evaluate(() => { document.getElementById("precisionChannel").value = "1"; document.getElementById("precisionFit").click(); });
+    await t.until(async () => /^CH2 is off/.test((await page.textContent("#precisionFitResult")).replace(/^[^C]*(?=CH2 is off)/, "")), "W11c a fit on a channel that is off says so: " + await page.textContent("#precisionFitResult"));
+    await post("/api/set", { control: "on", ch: 1, value: 1 });
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
