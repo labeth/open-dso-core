@@ -106,14 +106,19 @@ func (c *Channel) lens(cpd float64) lens {
 	return l
 }
 
-// small is lens for the pictures that show the converter's codes as they are,
-// not inverted, a step drawn zoomed too (X-Y and the miniatures).
+// small is where the channel's codes, coupled but not yet inverted, lie on the
+// pictures that show the converter's whole range, a step drawn zoomed too (X-Y
+// and the navigator): turned over with the trace.
 // TRLC-LINKS: REQ-DSO-015, REQ-DSO-021
 func (c *Channel) small(cpd float64) lens {
 	raw := *c
 	raw.Inv = false
 	l, z := raw.lens(cpd), float64(max(c.Zoom, 1))
-	return lens{z: l.z / z, up: l.up / z}
+	l = lens{z: l.z / z, up: l.up / z}
+	if c.Inv { // about 127.5 (255 - code), as the trace
+		l = lens{z: -l.z, up: -1 - l.up}
+	}
+	return l
 }
 
 // of is where code v lies.

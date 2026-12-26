@@ -1087,11 +1087,7 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		}
 		z := hud.Ch[ch].small(cpd)
 		for v := range yOf {
-			at := z.of(float64(v))
-			if hud.Ch[ch].Inv { // turned over with the trace
-				at = 255 - at
-			}
-			yOf[v] = int16(bot - int(min(max(at, 0), 255))*(bot-top)/255) //nolint:gosec // a screen's row
+			yOf[v] = int16(bot - int(min(max(z.of(float64(v)), 0), 255))*(bot-top)/255) //nolint:gosec // a screen's row
 		}
 		lo, hi := cols.lo[ch][:w], cols.hi[ch][:w]
 		high, low := tops, bots

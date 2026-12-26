@@ -260,10 +260,11 @@ func drawThumbXY(sf Canvas, f *sample.Frame, hud HUD, x0, y0, w, h int) {
 	c1, c2 := f.Codes8(xa), f.Codes8(ya)
 	cpd := codesPerDiv(f)
 	zx, zy := hud.Ch[xa].small(cpd), hud.Ch[ya].small(cpd)
+	tx, ty := coupledView(hud, f.Seq, xa, c1[:valid]).table(), coupledView(hud, f.Seq, ya, c2[:valid]).table()
 	at := func(z lens, c uint8) float64 { return min(max(z.of(float64(c)), 0), 255) }
 	for i := 0; i < valid; i += step {
-		x := x0 + 1 + int(at(zx, c1[i])*float64(w-3)/255)
-		y := y0 + h - 2 - int(at(zy, c2[i])*float64(h-3)/255)
+		x := x0 + 1 + int(at(zx, tx[c1[i]])*float64(w-3)/255)
+		y := y0 + h - 2 - int(at(zy, ty[c2[i]])*float64(h-3)/255)
 		if px >= 0 {
 			drawLine(sf, px, py, x, y, colMath)
 		}

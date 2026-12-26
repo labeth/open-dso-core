@@ -17,7 +17,7 @@ import (
 )
 
 // drawXY plots C1 (x) against C2 (y) — the Lissajous view (parity with the web
-// X-Y mode). Codes 0..255 map across the graticule (x) and up it (y); a stride
+// X-Y mode), an inverted channel turned over as its trace is. Codes 0..255 map across the graticule (x) and up it (y); a stride
 // keeps dense records cheap.
 // TRLC-LINKS: REQ-DSO-021
 func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
@@ -55,7 +55,7 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 }
 
 // coupledView is channel ch's codes of frame seq as its coupling shows them,
-// not inverted.
+// before the invert (Channel.small has it).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-096
 func coupledView(hud HUD, seq uint64, ch int, codes []uint8) codeView {
 	v := codeView{cpl: hud.Ch[ch].Cpl}

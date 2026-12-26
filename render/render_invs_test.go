@@ -358,3 +358,49 @@ func TestPreviewOfAnACTrace(t *testing.T) {
 		t.Errorf("a level AC record is previewed on rows %d to %d, not about the centre row 200", lo, hi)
 	}
 }
+
+// X-Y, its preview and the super-resolved X-Y draw an inverted channel turned
+// over, as its trace is and as the page's X-Y does: the picture of the mirrored
+// records.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
+func TestXYFollowsTheInvert(t *testing.T) {
+	for _, inv := range [][2]bool{{true, false}, {false, true}, {true, true}} {
+		f, mirrored := flatFrame(0, 0), flatFrame(0, 0)
+		f.Seq, mirrored.Seq = 0, 0
+		var mean, turned [2][]float32
+		for ch := range 2 {
+			a, b := f.Codes8(ch), mirrored.Codes8(ch)
+			mean[ch], turned[ch] = make([]float32, len(a)), make([]float32, len(a))
+			for i := range a {
+				a[i] = uint8(70 + 60*ch + i*(3-ch)/80)
+				if b[i] = a[i]; inv[ch] {
+					b[i] = 255 - a[i]
+				}
+				mean[ch][i], turned[ch][i] = float32(a[i]), float32(b[i])
+			}
+		}
+		hud := HUD{NumChans: 2, TdivS: 500e-6, TrigPosFrac: .5, SRk: 1, SRN: 2048}
+		hud.SRTaken = [2]sample.Trace{f.Traces[0], f.Traces[1]}
+		hud.XYCh = [2]int{0, 1}
+		for ch := range 2 {
+			hud.Ch[ch] = Channel{VdivV: 1, Probe: 1, Show: true}
+		}
+		for name, draw := range map[string]func(Canvas, *sample.Frame, HUD, [2][]float32){
+			"X-Y":     func(sf Canvas, f *sample.Frame, h HUD, _ [2][]float32) { drawXY(sf, fullPlot, f, h) },
+			"preview": func(sf Canvas, f *sample.Frame, h HUD, _ [2][]float32) { drawThumbXY(sf, f, h, 100, 100, 300, 200) },
+			"super-resolved": func(sf Canvas, _ *sample.Frame, h HUD, m [2][]float32) {
+				h.SRMean, h.SRMean2 = m[0], m[1]
+				drawSuperresXY(sf, fullPlot, h)
+			},
+		} {
+			got, want := NewImage565(m800), NewImage565(m800)
+			h := hud
+			h.Ch[0].Inv, h.Ch[1].Inv = inv[0], inv[1]
+			draw(got, f, h, mean)
+			draw(want, mirrored, hud, turned)
+			if !bytes.Equal(got.Pix, want.Pix) {
+				t.Errorf("%s with %v inverted is not the picture of the traces shown", name, inv)
+			}
+		}
+	}
+}
