@@ -123,11 +123,9 @@ func (c *Controller) setTrigTypeIndex(st instrument.Stats, next int) {
 	if next == trigSerial {
 		c.syncDecodeView(true) // the decode strip shows what the trigger decodes
 		c.eng.SetTrigType(0)   // the hardware edge paces captures
-		p := se.SerialConfig()
-		if len(p.Bytes) == 0 && len(p.Pattern) == 0 { // never armed: 55, any I2C address/direction
-			p.Bytes, p.Addr, p.RW = []int{0x55}, -1, 2
-		}
-		se.SetSerialParams(c.serialBus(p))
+		// the match as it stands: no bytes is any byte (of the I2C address set),
+		// as the rows say it
+		se.SetSerialParams(c.serialBus(se.SerialConfig()))
 		se.SetSerialMode(engine.SerialTrigger)
 		return
 	}

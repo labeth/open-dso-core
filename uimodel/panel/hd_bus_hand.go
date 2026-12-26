@@ -179,11 +179,7 @@ func (c *Controller) setMatch(m hdMatch) error {
 		p.Bytes = append(p.Bytes, int(m.bytes[i]))
 	}
 	se.SetSerialParams(c.serialBus(p))
-	if err := c.armSerial(); err != nil {
-		return err
-	}
-	se.SetSerialParams(c.serialBus(p)) // an address alone: arming takes no bytes for never set, and sets some
-	return nil
+	return c.armSerial()
 }
 
 // runAndWait is the offer after a trigger was set: Normal, so that the picture

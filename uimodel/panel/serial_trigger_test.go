@@ -24,10 +24,10 @@ func TestSerialTriggerType(t *testing.T) {
 	if res := c.SheetSet("trig.type", nil, "Serial"); !res.OK || eng.stats.SerialMode == 0 || eng.stats.TrigType != 0 {
 		t.Fatalf("Serial not armed: %+v mode %d type %d", res, eng.stats.SerialMode, eng.stats.TrigType)
 	}
-	if p := eng.SerialConfig(); p.Proto != 1 || len(p.Bytes) != 1 || p.Bytes[0] != 0x55 || p.Addr != -1 || p.RW != 2 {
+	if p := eng.SerialConfig(); p.Proto != 1 || len(p.Bytes) != 0 || p.Addr != -1 || p.RW != 2 {
 		t.Fatalf("armed params %+v", p)
 	}
-	if rowText(c, "trig.type") != "Serial" || rowText(c, "bus.match") != "55" || rowText(c, "bus.trigger_on") != "On" {
+	if rowText(c, "trig.type") != "Serial" || rowText(c, "bus.match") != "any byte" || rowText(c, "bus.trigger_on") != "On" {
 		t.Fatalf("rows: type %q match %q on %q", rowText(c, "trig.type"), rowText(c, "bus.match"), rowText(c, "bus.trigger_on"))
 	}
 	if rowByID["trig.edge"].relevant(c.snap()) {
@@ -80,6 +80,55 @@ func TestSerialTriggerType(t *testing.T) {
 	}
 }
 
+// No match bytes is any byte: arming on an I2C address alone keeps the address
+// and the direction, from the rows, the match editor's CLR and OK, a restart or
+// a recalled setup, and an AUTO that was cancelled.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func TestSerialTriggerArmsOnTheAddressAlone(t *testing.T) {
+	rig := func() (*Controller, *fakeEng) {
+		c, eng, _ := newC(t)
+		c.SheetSet("bus.protocol", nil, "I2C")
+		c.SheetSet("bus.i2c_address", nil, "0x50")
+		return c, eng
+	}
+	kept := func(how string, eng *fakeEng) {
+		t.Helper()
+		p := eng.SerialConfig()
+		if eng.stats.SerialMode == 0 || p.Addr != 0x50 || len(p.Bytes) != 0 || len(p.Pattern) != 0 {
+			t.Errorf("%s: armed %d on %+v, want address 0x50 and any byte", how, eng.stats.SerialMode, p)
+		}
+	}
+	c, eng := rig()
+	if res := c.SheetSet("bus.trigger_on", nil, "On"); !res.OK {
+		t.Fatal(res.Error)
+	}
+	kept("Trigger on it", eng)
+	saved := c.SettingsView()
+	entry := c.autoEntryNow()
+
+	c, eng = rig()
+	c.SheetSet("trig.type", nil, "Serial")
+	kept("Type Serial", eng)
+
+	c, eng = rig()
+	c.openMatchSub()
+	c.mu.Lock()
+	c.kb.toks, c.kb.cur = nil, 0 // CLR
+	c.mu.Unlock()
+	if err := c.matchOK(); err != nil {
+		t.Fatal(err)
+	}
+	kept("the match editor", eng)
+
+	c, eng, _ = newC(t)
+	c.ApplySettingsView(saved)
+	kept("a recalled setup", eng)
+
+	c, eng = rig()
+	c.restoreAuto(entry, true)
+	kept("a cancelled AUTO", eng)
+}
+
 // Auto fills in the bus it found, and the serial trigger arms on those
 // settings as they stand.
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-214, REQ-DSO-222
@@ -120,7 +169,8 @@ func TestSerialTriggerAbsent(t *testing.T) {
 func TestMatchEditor(t *testing.T) {
 	c, eng, _ := newC(t)
 	c.SheetSet("bus.protocol", nil, "UART")
-	c.SheetSet("trig.type", nil, "Serial") // match 55
+	c.SheetSet("bus.match", nil, "55")
+	c.SheetSet("trig.type", nil, "Serial")
 	press(t, c, "utility")
 	goRow(t, c, "bus.match")
 	pickKey(t, c, "Edit bytes")
@@ -246,7 +296,8 @@ func TestBytePickers(t *testing.T) {
 func TestMatchEditorOKNamesTheArmedMatch(t *testing.T) {
 	c, _, _ := newC(t)
 	c.SheetSet("bus.protocol", nil, "UART")
-	c.SheetSet("trig.type", nil, "Serial") // match 55
+	c.SheetSet("bus.match", nil, "55")
+	c.SheetSet("trig.type", nil, "Serial")
 	press(t, c, "utility")
 	goRow(t, c, "bus.match")
 	pickKey(t, c, "Edit bytes")
