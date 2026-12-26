@@ -140,3 +140,46 @@ func TestVisualLongFrameFits(t *testing.T) {
 		}
 	}
 }
+
+// A DMX slot read wrong keeps its place, so the slots after it stand at theirs,
+// and only packets of start code 0 carry levels.
+// TRLC-LINKS: REQ-DSO-281, REQ-DSO-278
+func TestDMXSlotReadWrongKeepsItsPlace(t *testing.T) {
+	packet := func(at int, vals ...int) []decode.Span {
+		out := []decode.Span{{Kind: "sof", Text: "BRK", I0: at, I1: at + 5}}
+		for k, v := range vals {
+			sp := decode.Span{Kind: "data", I0: at + 10 + 10*k, I1: at + 19 + 10*k, Val: v}
+			if v < 0 {
+				sp.Kind, sp.Val = "frame-error", 0x55
+			}
+			out = append(out, sp)
+		}
+		return out
+	}
+	// lit is which of the first slots have a level drawn
+	lit := func(spans []decode.Span) (string, string) {
+		sf := NewImage565(m800)
+		a := visArea{x0: 0, y0: 30, w: 770, h: 380, n: 1000, dt: 1e-5}
+		_, sub := visDrawBus(sf, a, decode.Result{OK: true, Proto: "dmx512", Spans: spans})
+		x0, got := UIWidth("481", fAxis)+8, ""
+		cw, ch := (a.w-x0)/32, a.h/16
+		for i := range 6 {
+			c := "."
+			if at565(sf, x0+i*cw+cw/2, a.y0+ch-2) != at565(sf, x0+i*cw+cw/2, a.y0+ch/2-4) {
+				c = "x"
+			}
+			got += c
+		}
+		return got, sub
+	}
+	if got, sub := lit(packet(0, 0, 40, 0, -1, 40, 0)); got != "x..x.." || !strings.Contains(sub, "5 slots, 1 read wrong") {
+		t.Errorf("slot 3 read wrong, 1 and 4 up: drawn %q, %q", got, sub)
+	}
+	rdm := packet(0, 0xCC, 40, 40, 40, 40, 40)
+	if got, sub := lit(rdm); got != "......" || !strings.Contains(sub, "start code CC") {
+		t.Errorf("an RDM packet: drawn %q, %q", got, sub)
+	}
+	if got, sub := lit(append(rdm, packet(200, 0, 0, 40)...)); got != ".x...." || !strings.Contains(sub, "start code 00") {
+		t.Errorf("levels beside an RDM packet: drawn %q, %q", got, sub)
+	}
+}
