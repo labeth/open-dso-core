@@ -82,13 +82,43 @@
     }
   }
 
-  // pretty spaces a number from its unit for reading on a phone: "500us" ->
-  // "500 us", "+200mV" -> "+200 mV". Other texts stay as the scope writes them.
-  // TRLC-LINKS: REQ-DSO-220
+  // The rewriting of the scope's short texts, as its screen does it
+  // (render/shell_text.go shText; both are held to render/testdata/
+  // shell_texts.json): "C1 500us" reads "CH1 500 µs".
+  const WHOLE = { "C1-C2": "CH1−CH2", "C2-C1": "CH2−CH1", "-Width": "−Width" };
+  const WORDS = { C1: "CH1", C2: "CH2", C3: "CH3", C4: "CH4", dt: "Δt", dV: "ΔV", dV1: "ΔV CH1", dV2: "ΔV CH2", dV3: "ΔV CH3", dV4: "ΔV CH4",
+    TREMOLO: "Tremolo", VIBRATO: "Vibrato", C1xC2: "CH1×CH2" };
+  // One piece of a text: a number with its unit, a word, a sign. A letter, a
+  // digit, "_" and what is not ASCII are part of a word, and a word is taken
+  // whole, so a number or a name never starts inside one.
+  const PIECE = new RegExp([
+    "(\\d+(?:\\.\\d+)*)(?:(x)|([GMkmunp]?)(samples/s|bit/s|b/s|V/div|s/div|Sa/s|S/s|Vpp|Vrms|dBV|dBu|div|deg|dB|Bd|Hz|V|s|W))?(?![\\w\\u0080-\\uffff])",
+    "(Position < >)",
+    "([\\w\\u0080-\\uffff]+)",
+    "(---|\\+-| - |\\|d\\||\\.\\.\\.)",
+    "([/ ]us)(?![\\w\\u0080-\\uffff])",
+    "(-)(?=\\d)",
+  ].join("|"), "g");
+  const SIGNS = { "---": "—", "+-": "±", " - ": " – ", "|d|": " |Δ|", "...": "…" };
+
+  // pretty is a text of the scope as its screen writes it. What stands in
+  // quotes (match bytes, what was typed) stays as it is.
+  // TRLC-LINKS: REQ-DSO-220, REQ-DSO-311
   function pretty(text) {
     const s = String(text == null ? "" : text);
-    const m = /^([+-]?\d+(?:\.\d+)?(?:e[+-]\d+)?)([pnuµmkMG]?(?:V|s|Hz|b\/s|Bd))$/.exec(s);
-    return m ? m[1] + " " + m[2] : s;
+    return s.split(/("(?:[^"\\]|\\.)*")/).map((t, i) => (i % 2 ? t : WHOLE[t] || t.replace(PIECE, piece))).join("");
+  }
+
+  // piece is pretty's rewriting of one piece.
+  // TRLC-LINKS: REQ-DSO-220, REQ-DSO-311
+  function piece(all, num, times, pre, unit, knob, word, sign, us, minus, at, s) {
+    if (num) return num + (times ? "×" : unit === "deg" && !pre ? "°" : unit ? " " + (pre === "u" ? "µ" : pre) + unit : "");
+    if (knob) return "the Position knob";
+    if (word) return Object.prototype.hasOwnProperty.call(WORDS, word) ? WORDS[word] : word;
+    if (sign) return SIGNS[sign];
+    const before = at ? s[at - 1] : "";
+    if (us) return us[0] === "/" || /\d/.test(before) ? us[0] + "µs" : us;
+    return !before || " (=:".indexOf(before) >= 0 ? "−" : minus; // a figure's sign, no range
   }
 
   // compact is pretty without "/div" or trailing zeros, for a small button.
@@ -409,7 +439,9 @@
   // ---- the model --------------------------------------------------------------------
 
   // index flattens /api/sheets: rows by id with their tab, the section they
-  // sit in (carried down from the header row) and the section's note.
+  // sit in (carried down from the header row) and the section's note, their
+  // texts as the scope's screen writes them (a preset stays as it is sent;
+  // raw are the choices' short texts, for the search).
   // TRLC-LINKS: REQ-DSO-220
   function index(sheets) {
     const rows = new Map(), tabs = [];
@@ -419,13 +451,16 @@
       for (const r of t.Rows || []) {
         if (r.Section) {
           const m = /^(.*?)\s*\((.*)\)\s*$/.exec(r.Section);
-          sec = m ? m[1] : r.Section;
-          note = m ? m[2].charAt(0).toUpperCase() + m[2].slice(1) : "";
+          sec = pretty(m ? m[1] : r.Section);
+          note = m ? pretty(m[2].charAt(0).toUpperCase() + m[2].slice(1)) : "";
         }
-        rows.set(r.ID, Object.assign({}, r, { tab: t.ID, tabName: t.Name, section: sec, sectionNote: note, sectionHead: !!r.Section }));
+        const x = Object.assign({}, r, { raw: (r.Options || []).map((o) => o.Text).join(" ") });
+        for (const k of ["Label", "Text", "Help", "Why"]) if (r[k] && !(k === "Text" && r.Kind === "bytes")) x[k] = pretty(r[k]);
+        for (const k of ["Options", "Actions"]) if (r[k]) x[k] = r[k].map((o) => Object.assign({}, o, { Text: pretty(o.Text) }));
+        rows.set(r.ID, Object.assign(x, { tab: t.ID, tabName: t.Name, section: sec, sectionNote: note, sectionHead: !!r.Section }));
         ids.push(r.ID);
       }
-      tabs.push({ id: t.ID, name: t.Name, title: t.Title, key: t.Key, rows: ids, notes: t.Notes || [] });
+      tabs.push({ id: t.ID, name: t.Name, title: t.Title, key: t.Key, rows: ids, notes: (t.Notes || []).map((n) => Object.assign({}, n, { Text: pretty(n.Text) })) });
     }
     return { rows, tabs };
   }
@@ -568,7 +603,7 @@
         const r = model.rows.get(id);
         order++;
         const name = (label(r) + " " + r.Label).toLowerCase();
-        const where = [t.name, t.title, r.section, r.sectionNote, id, (r.Options || []).map((o) => o.Text).join(" "),
+        const where = [t.name, t.title, r.section, r.sectionNote, id, r.raw, (r.Options || []).map((o) => o.Text).join(" "),
           (r.Presets || []).join(" "), (r.Actions || []).map((a) => a.Text).join(" ")].join(" ").toLowerCase();
         const help = String(r.Help || "").toLowerCase();
         let score = 0, all = true;
@@ -769,8 +804,8 @@
   function tools(segs) {
     const out = { adjust: { job: "", push: "" }, position: { job: "", push: "" }, zoom: "" };
     let cur = null;
-    for (const s of segs || []) {
-      const k = String(s.Knob || "");
+    for (const g of segs || []) {
+      const s = { Job: pretty(g.Job) }, k = String(g.Knob || "");
       if (k === "Adjust") cur = out.adjust, cur.job = s.Job;
       else if (k === "Position") cur = out.position, cur.job = s.Job;
       else if (k === "push" && cur) cur.push = s.Job;

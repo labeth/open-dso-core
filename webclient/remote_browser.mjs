@@ -213,17 +213,17 @@ run(async (t) => {
     await ctrl("/reset");
     const P = await phone(devName, Object.assign({ label }, opts || {}));
     const { page } = P;
-    P.ok(await P.text('[data-tile="time.tdiv"] .tv') === "500 us", "Home opens with the scope's values (Time/div 500 us)");
+    P.ok(await P.text('[data-tile="time.tdiv"] .tv') === "500 µs", "Home opens with the scope's values (Time/div 500 us)");
     P.ok(await P.text("#again") === "again: X-Y", "the active chip names its again (SCOPE: X-Y)");
     await P.shot("home");
 
     // a tile: the quick button names the value it reaches; right is clockwise (toward ns)
-    P.ok(await P.text('[data-tile="time.tdiv"] [data-q="cw"] .qv') === "200 us" && await P.text('[data-tile="time.tdiv"] [data-q="ccw"] .qv') === "1 ms",
+    P.ok(await P.text('[data-tile="time.tdiv"] [data-q="cw"] .qv') === "200 µs" && await P.text('[data-tile="time.tdiv"] [data-q="ccw"] .qv') === "1 ms",
       "the quick buttons say where they go: 1 ms counter-clockwise, 200 us clockwise");
     await sleep(300);
     await ctrl("/hits");
     await P.tap('[data-tile="time.tdiv"] [data-q="cw"]');
-    await P.until(async () => (await P.text('[data-tile="time.tdiv"] .tv')) === "200 us", "a tap on it shows 200 us");
+    await P.until(async () => (await P.text('[data-tile="time.tdiv"] .tv')) === "200 µs", "a tap on it shows 200 us");
     P.ok(await page.evaluate(() => /\bflash\b/.test((document.querySelector(".tick") || {}).className || "")), "the step ticks on screen");
     if (/iPhone/.test(devName)) P.ok(await page.evaluate(() => typeof navigator.vibrate !== "function"), "an iPhone has no vibration: the tick alone, and no error");
     else P.ok(await page.evaluate(() => window.__vib.length > 0 && window.__vib.every((p) => p)), "the step vibrates on Android");
@@ -252,16 +252,16 @@ run(async (t) => {
     await P.until(async () => (await P.text('[data-tile="trig.level"] .tv')) === "1.25 V", "the tile shows 1.25 V");
     await P.tap('[data-tile="trig.level"] .tmain');
     for (const k of ["9", "9", "V"]) await P.tap(`.sheet [data-key="${k}"]`);
-    P.ok(/^level 99V is outside /.test(await P.text("#kp-msg")), "99 V: the keypad says it is outside the range before Set");
+    P.ok(/^level 99 V is outside /.test(await P.text("#kp-msg")), "99 V: the keypad says it is outside the range before Set");
     await P.tap('.sheet [data-key="enter"]');
-    await P.until(async () => /^level 99V is outside /.test(await P.text("#kp-msg")) && await P.visible(".sheet"), "Set: the scope's refusal is shown as it is, the sheet stays");
+    await P.until(async () => /^level 99 V is outside /.test(await P.text("#kp-msg")) && await P.visible(".sheet"), "Set: the scope's refusal is shown as it is, the sheet stays");
     await P.shot("sheet-number-refused");
     P.ok(Math.abs((await rows())["trig.level"].Value - 1.25) < 0.002, "a refused value changes nothing (no clamping)");
     await P.tap(".sheet-close");
     // a unit on the time keys, and a value between steps
     await P.tap('[data-tile="time.tdiv"] .tmain');
     for (const k of ["2", "us"]) await P.tap(`.sheet [data-key="${k}"]`);
-    P.ok(await P.text("#kp-msg") === "= 2 us", "the keypad reads 2us");
+    P.ok(await P.text("#kp-msg") === "= 2 µs", "the keypad reads 2us");
     await P.tap('.sheet [data-key="enter"]');
     await P.until(async () => Math.abs((await ctrl("/engine")).tdiv - 2e-6) < 1e-12, "typed 2us sets the timebase");
     // the drag strip: a detent per 16 px, right = clockwise
@@ -500,7 +500,7 @@ run(async (t) => {
     await P.tap('[data-tabbar="keys"]');
     await P.tap('[data-k="triglvlpush"]');
     P.ok(await P.text('[data-k="triglvlpush"] .sub') === "50 %", "Level push says what it does on the scope: 50 %");
-    await P.until(async () => (await P.toast()) === "Set to 50 %: no signal on C1", "without a signal the phone shows the scope's own notice");
+    await P.until(async () => (await P.toast()) === "Set to 50 %: no signal on CH1", "without a signal the phone shows the scope's own notice");
     await P.tap('[data-k="ch1pospush"]');
     await P.until(async () => zero((await rows())["ch1.offset"].Text), "CH1 Position push puts the offset to 0 V");
     const zoom0 = (await rows())["time.zoom"].Value;
@@ -519,7 +519,7 @@ run(async (t) => {
     const lvl = (await rows())["trig.level"].Value;
     await clearToast();
     await P.tap('[data-k="set50"]');
-    await P.until(async () => (await P.toast()) === "Set to 50 %: no signal on C1", "Set to 50 % without a signal: the scope's notice");
+    await P.until(async () => (await P.toast()) === "Set to 50 %: no signal on CH1", "Set to 50 % without a signal: the scope's notice");
     P.ok((await rows())["trig.level"].Value === lvl, "and the level stays where it was");
     for (const [k, said] of [["print", /^Print unavailable: /], ["ch2", /^CH2 off$/], ["ch2", /^CH2 on$/]]) {
       await clearToast();
@@ -597,7 +597,7 @@ run(async (t) => {
     await P.until(async () => !(await P.visible("#banner")), "the scope back: the banner goes", 12000);
     dropped = false;
     await P.tap('[data-tabbar="home"]');
-    await P.until(async () => (await P.text('[data-tile="time.tdiv"] .tv')) === "200 us", "the change made while away shows after the resync");
+    await P.until(async () => (await P.text('[data-tile="time.tdiv"] .tv')) === "200 µs", "the change made while away shows after the resync");
     await P.tap('[data-tabbar="hist"]');
     P.ok(/\bscope\b/.test(await P.text(".hent:first-child .hl small") || ""), "and is listed as the scope's");
     P.ok(await lcdClosed(), "the remote never left a menu open on the LCD");
@@ -700,7 +700,7 @@ run(async (t) => {
     await ctrl("/reset");
     await ctrl("/tdivlag?ms=300");
     const P = await phone("Pixel 7", { label: "timebase at the next capture" });
-    const ladder = ["500 us", "200 us", "100 us", "50 us", "20 us", "10 us", "5 us"];
+    const ladder = ["500 µs", "200 µs", "100 µs", "50 µs", "20 µs", "10 µs", "5 µs"];
     for (let i = 1; i < ladder.length; i++) {
       await P.tap('[data-tile="time.tdiv"] [data-q="cw"]');
       await P.until(async () => (await P.text('[data-tile="time.tdiv"] .tv')) === ladder[i], `tap ${i} shows ${ladder[i]}`, 1500);
@@ -708,7 +708,7 @@ run(async (t) => {
     }
     await P.until(async () => Math.abs((await ctrl("/engine")).tdiv - 5e-6) < 1e-12, "six quick taps make six steps: the scope takes 5 us");
     await sleep(900);
-    P.ok(await P.text('[data-tile="time.tdiv"] .tv') === "5 us", "the phone still shows 5 us once the scope has taken it");
+    P.ok(await P.text('[data-tile="time.tdiv"] .tv') === "5 µs", "the phone still shows 5 us once the scope has taken it");
     await P.tap('[data-tile="time.tdiv"] .tmain');
     for (const k of ["2", "ms"]) await P.tap(`.sheet [data-key="${k}"]`);
     await P.tap('.sheet [data-key="enter"]');
@@ -747,7 +747,7 @@ run(async (t) => {
       RN.api.set = real.set;
       return RN.S.model.rows.get("time.tdiv").Text;
     });
-    P.ok(raced === "1ms", "an answer naming the timebase before is not stamped over a read that has the new one: " + raced);
+    P.ok(raced === "1 ms", "an answer naming the timebase before is not stamped over a read that has the new one: " + raced);
     await ctrl("/tdivlag?ms=0");
     P.ok(P.errors.length === 0, "timebase at the next capture: no console errors");
     await P.ctx.close();

@@ -26,7 +26,7 @@
     E.needle = h("i", { class: "snd-needle" });
     const scale = h("div", { class: "snd-scale", "aria-hidden": "true" }, E.needle, h("b", { class: "snd-zero" }));
     E.chSeg = h("div", { class: "snd-seg", role: "radiogroup", "aria-label": "Tuned channel" });
-    for (const [v, t] of [[0, "C1"], [1, "C2"]]) {
+    for (const [v, t] of [[0, "CH1"], [1, "CH2"]]) {
       // TRLC-LINKS: REQ-DSO-274
       const b = button({ label: t, cls: "seg-b c" + (v + 1), onTap: () => setCh(v) });
       b.dataset.v = String(v);
@@ -35,14 +35,14 @@
     const tuner = h("section", { class: "snd-card snd-tuner", "aria-label": "Tuner" }, h("div", { class: "snd-row" }, E.note, h("div", {}, E.cents, E.hz)), scale, E.chSeg);
     E.meters = [0, 1].map((ch) => {
       const bar = h("i"), pk = h("b"), val = h("div", { class: "snd-mv" }), clip = h("span", { class: "snd-clip", text: "CLIP", hidden: true });
-      const el = h("div", { class: "snd-meter c" + (ch + 1) }, h("div", { class: "snd-mh" }, h("b", { text: "C" + (ch + 1) }), clip), h("div", { class: "snd-bar" }, bar, pk), val);
+      const el = h("div", { class: "snd-meter c" + (ch + 1) }, h("div", { class: "snd-mh" }, h("b", { text: "CH" + (ch + 1) }), clip), h("div", { class: "snd-bar" }, bar, pk), val);
       return { el, bar, pk, val, clip };
     });
     const meters = h("section", { class: "snd-card", "aria-label": "Meters" }, ...E.meters.map((m) => m.el));
     // TRLC-LINKS: REQ-DSO-265
     E.listen = button({ label: "Listen", sub: "tap to play", cls: "primary snd-listen", aria: "Listen", onTap: () => listen(!c.audio.on) });
     E.src = h("div", { class: "snd-seg", role: "radiogroup", "aria-label": "Listen source" });
-    for (const [v, t] of [["c1", "C1"], ["c2", "C2"], ["st", "Stereo"]]) {
+    for (const [v, t] of [["c1", "CH1"], ["c2", "CH2"], ["st", "Stereo"]]) {
       // TRLC-LINKS: REQ-DSO-265
       const b = button({ label: t, cls: "seg-b", onTap: () => { c.audio.src = v; c.audio.filt = null; paintSeg(); } });
       b.dataset.v = v;

@@ -89,6 +89,22 @@ function withRow(model, id, v, t) {
 }
 
 // ---- formatting --------------------------------------------------------------------------
+test("the scope's texts read on the phone as on its screen", () => {
+  for (const [raw, want] of JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "../render/testdata/shell_texts.json"), "utf8"))) {
+    assert.equal(RC.pretty(raw), want);
+    assert.equal(RC.pretty(want), want, "rewritten once more it stays");
+  }
+  assert.equal(RC.pretty('Match "C1 5us" on C1'), 'Match "C1 5us" on CH1', "bytes and typed text stay");
+  const m = RC.index(sheets()), edge = m.rows.get("trig.edge");
+  assert.equal(edge.Text, "CH1 Rise");
+  assert.deepEqual(edge.Options.map((o) => o.Text), ["CH1 Rise", "CH1 Fall", "CH2 Rise", "CH2 Fall"]);
+  assert.deepEqual(m.rows.get("trig.holdoff").Presets, ["Off", "100 us", "1 ms"], "a preset is sent as the scope names it");
+  assert.equal(RC.search(m, "c2 fall")[0].id, "trig.edge", "the short names are still found");
+  assert.equal(RC.search(m, "ch2")[0].id, "trig.edge");
+  assert.equal(RC.index({ Tabs: [{ ID: "bus", Rows: [{ ID: "bus.match", Label: "Match", Kind: "bytes", Text: "C1" }] }] }).rows.get("bus.match").Text, "C1", "a match's byte is no channel");
+  assert.equal(RC.unitKeys({ Unit: "s" })[1], "us", "the key types what the scope reads");
+});
+
 test("a row of any channel says whose it is", () => {
   for (const n of [1, 2, 3, 4]) {
     assert.equal(RC.label({ ID: "ch" + n + ".vdiv", Label: "V/div", tab: "ch" + n }), "CH" + n + " V/div");
@@ -123,13 +139,13 @@ test("fmtValue follows each row's own format", () => {
   assert.equal(RC.fmtValue({ ID: "trig.video_line", Unit: "" }, 10), "10");
 });
 test("pretty spaces numbers from units; compact drops /div and trailing zeros", () => {
-  assert.equal(RC.pretty("500us"), "500 us");
+  assert.equal(RC.pretty("500us"), "500 µs");
   assert.equal(RC.pretty("+200mV"), "+200 mV");
   assert.equal(RC.pretty("115kb/s"), "115 kb/s");
   assert.equal(RC.pretty("0V"), "0 V");
-  for (const same of ["50 %", "3.50 div", "Off", "C1 Rise", "0x50", "any byte", "Any"]) assert.equal(RC.pretty(same), same);
+  for (const same of ["50 %", "3.50 div", "Off", "0x50", "any byte", "Any"]) assert.equal(RC.pretty(same), same);
   assert.equal(RC.compact("3.50 div"), "3.5 div");
-  assert.equal(RC.compact("500 us/div"), "500 us");
+  assert.equal(RC.compact("500 us/div"), "500 µs");
   assert.equal(RC.compact("1.0 V"), "1 V");
 });
 
@@ -207,7 +223,7 @@ test("numberHint checks the range and says when the scope takes the nearest step
   assert.ok(RC.numberHint(l, "").empty);
   const t = m.rows.get("time.tdiv");
   assert.equal(RC.numberHint(t, "200us").note, "", "a step");
-  assert.equal(RC.numberHint(t, "300us").note, "the scope takes the nearest step, 200 us");
+  assert.equal(RC.numberHint(t, "300us").note, "the scope takes the nearest step, 200 µs");
   assert.equal(RC.numberHint(m.rows.get("trig.holdoff"), "off").value, 0, "holdoff takes Off");
   assert.equal(RC.numberHint(m.rows.get("bus.i2c_address"), "any").value, -1, "the I2C address takes Any");
 });
@@ -381,7 +397,7 @@ test("History books a change with old and new values, newest first", () => {
   assert.deepEqual(rows.map((r) => r.id).sort(), ["ch1.probe", "ch1.vdiv"]);
   const e = h.add("phone", rows, { primary: "ch1.probe" }, 1000);
   assert.equal(e.rows[0].id, "ch1.probe", "the row the user changed first, its side effect after it");
-  assert.equal(e.rows[0].old.text, "1x");
+  assert.equal(e.rows[0].old.text, "1×");
   assert.equal(e.rows[0].neu.text, "10x");
   assert.ok(e.undoable && e.primary && !e.single);
   assert.equal(h.list.length, 1);

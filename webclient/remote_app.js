@@ -87,6 +87,9 @@
   const lit = (name) => (panel().LampsLit || []).indexOf(name) >= 0;
   // TRLC-LINKS: REQ-DSO-220
   const disp = (t) => RC.pretty(t);
+  // shown is a row's value as it is shown; a match's bytes are data ("C1").
+  // TRLC-LINKS: REQ-DSO-220
+  const shown = (r) => (r.Kind === "bytes" ? r.Text : disp(r.Text));
 
   // TRLC-LINKS: REQ-DSO-220
   function labelFor(id) {
@@ -190,7 +193,7 @@
       if (id) {
         await r.after;
         const x = row(id);
-        if (x) toast(labelFor(id) + ": " + disp(x.Text), "ok");
+        if (x) toast(labelFor(id) + ": " + shown(x), "ok");
       }
       return r;
     });
@@ -465,7 +468,7 @@
       } else {
         const r = row(id);
         if (!r) return;
-        label = labelFor(id); text = disp(r.Text); off = !r.Available;
+        label = labelFor(id); text = shown(r); off = !r.Available;
         el.classList.toggle("pending", !!r.pending);
       }
       if (lbl.textContent !== label) lbl.textContent = label;
@@ -830,10 +833,10 @@
     const pre = h("div", { class: "pre" });
     for (const p of r0.Presets || []) {
       // TRLC-LINKS: REQ-DSO-220
-      const pb = button({ label: p, onTap: () => { const from = S.sheet; RN.preset(id, p).then((res) => { if (answer(res).ok) finish(labelFor(id) + ": " + disp(res.text), from); }); } });
+      const pb = button({ label: disp(p), onTap: () => { const from = S.sheet; RN.preset(id, p).then((res) => { if (answer(res).ok) finish(labelFor(id) + ": " + disp(res.text), from); }); } });
       pb.dataset.preset = p;
       pre.appendChild(pb);
-      bind(pb, () => pb.classList.toggle("on", disp(row(id).Text) === disp(p.replace(/\s+/g, ""))));
+      bind(pb, () => pb.classList.toggle("on", shown(row(id)) === disp(p.replace(/\s+/g, ""))));
     }
     // the knob's printed push, where it belongs to this row
     if (id === "time.tdiv") {
@@ -889,7 +892,7 @@
       const r = row(id), lo = RC.turn(r, -1), hi = RC.turn(r, 1);
       lt.textContent = LQ + " " + (lo ? RC.compact(lo.text) : "end");
       rt.textContent = (hi ? RC.compact(hi.text) : "end") + " " + RQ;
-      el.setAttribute("aria-valuetext", disp(r.Text));
+      el.setAttribute("aria-valuetext", shown(r));
     });
     return el;
   }
@@ -926,7 +929,7 @@
     } else {
       [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"], ["-", "0", "."]].forEach((rw, ri) => rw.forEach((k, ci) => add(k, k === "-" ? PM : k, k === "-" ? "op" : "", at(ci + 1, ri + 1))));
       if (units.length >= 3) {
-        units.slice(0, 4).forEach((u, i) => add(u, u, "unit", at(4, 1 + i)));
+        units.slice(0, 4).forEach((u, i) => add(u, u === "us" ? "µs" : u, "unit", at(4, 1 + i)));
         add("back", "Del", "op", at(1, 5));
         add("clear", "Clear", "op", at(2, 5));
         add("enter", "Set", "enter", at(3, 5, 2));
@@ -945,16 +948,16 @@
     function show() {
       const r = row(id);
       if (!buf) {
-        dv.textContent = disp(r.Text); dv.classList.remove("typed");
+        dv.textContent = shown(r); dv.classList.remove("typed");
         dv.classList.toggle("long", dv.textContent.length > 9);
         msg.className = "msg"; msg.textContent = hex ? "Type it in hex (A-F makes it 0x..), then Set" : units.length ? "Type a value and a unit, then Set" : "Type a value, then Set";
         return;
       }
-      dv.textContent = buf; dv.classList.add("typed");
+      dv.textContent = buf.replace(/us$/, "µs"); dv.classList.add("typed");
       dv.classList.toggle("long", buf.length > 9);
       const p = RC.numberHint(r, buf);
       msg.className = "msg " + (p.ok ? "ok" : "err");
-      msg.textContent = p.ok ? "= " + disp(p.text) + (p.note ? " (" + p.note + ")" : "") : p.error;
+      msg.textContent = p.ok ? "= " + disp(p.text) + (p.note ? " (" + p.note + ")" : "") : disp(p.error);
     }
     // TRLC-LINKS: REQ-DSO-220
     function key(k) {
@@ -1102,7 +1105,7 @@
     const typed = () => (mode === "hex" ? buf.trim() : RC.quoteText(txt.value));
     // TRLC-LINKS: REQ-DSO-220
     function show() {
-      const r = row(id), now = disp(r.Text);
+      const r = row(id), now = shown(r);
       if (mode === "hex") { dv.textContent = buf || now; dv.classList.toggle("typed", !!buf); dv.classList.toggle("long", (buf || now).length > 11); }
       else { dv.textContent = txt.value ? '"' + txt.value + '"' : now; dv.classList.toggle("typed", !!txt.value); dv.classList.toggle("long", dv.textContent.length > 11); }
       const t = typed();
@@ -1154,7 +1157,7 @@
       const from = S.sheet, res = await setMatch();
       if (!res.ok) return;
       const a = await RN.set("bus.trigger_on", { value: 1 });
-      if (a.ok) { finish("Serial trigger on " + disp(row(id).Text), from); return; }
+      if (a.ok) { finish("Serial trigger on " + shown(row(id)), from); return; }
       haptic("warn"); err = a.error; show(); toast(a.error, "err");
     }
     // TRLC-LINKS: REQ-DSO-220
@@ -1248,7 +1251,7 @@
         const r = id === "tool" ? null : row(id);
         const b = h("button", { type: "button", class: "cell drill", data: { add: id } },
           h("span", { class: "cl" }, h("b", { text: labelFor(id) }), h("small", { text: r ? tabName(r.tab) + " " + DOT + " " + r.Label.replace(/\s+/g, " ") : "Adjust and Position jobs of " + WS_BY[ws].name })),
-          h("span", { class: "cv", text: r ? disp(r.Text) : "" }));
+          h("span", { class: "cv", text: r ? shown(r) : "" }));
         b.insertAdjacentHTML("beforeend", icon("plus", 18));
         // TRLC-LINKS: REQ-DSO-220
         press(b, { onTap: () => { const now = tilesOf(ws); now.push(id); saveTiles(ws, now); finish("Added " + labelFor(id)); renderHome(true); } });
@@ -1486,11 +1489,11 @@
       el.append(cm, a, b);
       bind(el, () => {
         const r = row(id), lo = RC.turn(r, -1), hi = RC.turn(r, 1);
-        lab.upd(r); val.textContent = disp(r.Text); el.classList.toggle("off", !r.Available);
+        lab.upd(r); val.textContent = shown(r); el.classList.toggle("off", !r.Available);
         a.disabled = !lo; b.disabled = !hi;
         a.setAttribute("aria-label", labelFor(id) + " counter-clockwise" + (lo ? " to " + disp(lo.text) : ": at the end"));
         b.setAttribute("aria-label", labelFor(id) + " clockwise" + (hi ? " to " + disp(hi.text) : ": at the end"));
-        cm.setAttribute("aria-label", labelFor(id) + ": " + disp(r.Text) + " (open)");
+        cm.setAttribute("aria-label", labelFor(id) + ": " + shown(r) + " (open)");
       });
       return el;
     }
@@ -1525,7 +1528,7 @@
     el.insertAdjacentHTML("beforeend", icon("chev", 18));
     // TRLC-LINKS: REQ-DSO-220
     press(el, { onTap: () => openEditor(id), onLong: longPin });
-    bind(el, () => { const r = row(id); lab.upd(r); val.textContent = disp(r.Text); el.classList.toggle("off", !r.Available); el.setAttribute("aria-label", labelFor(id) + ": " + disp(r.Text) + " (open)"); });
+    bind(el, () => { const r = row(id); lab.upd(r); val.textContent = shown(r); el.classList.toggle("off", !r.Available); el.setAttribute("aria-label", labelFor(id) + ": " + shown(r) + " (open)"); });
     return el;
   }
 
@@ -1545,17 +1548,17 @@
     return e.src === "phone" ? "Settings" : e.src === "remote" ? "On another remote" : "On the scope";
   }
   // TRLC-LINKS: REQ-DSO-220
-  const nd = (t) => RC.pretty(String(t == null ? "" : t)).replace(/\s*\/div$/, "");
+  const nd = (t, bytes) => (bytes ? String(t) : RC.pretty(t)).replace(/\s*\/div$/, "");
   // TRLC-LINKS: REQ-DSO-220
   function valuesLine(e) {
     const v = h("span", { class: "hv" });
     // TRLC-LINKS: REQ-DSO-220
-    const pair = (a, b) => v.append(nd(a) + " " + ARROW + " ", h("em", { text: nd(b) }));
+    const pair = (a, b, bytes) => v.append(nd(a, bytes) + " " + ARROW + " ", h("em", { text: nd(b, bytes) }));
     // TRLC-LINKS: REQ-DSO-220
     const more = (n) => (n ? " " + DOT + " " + n + (n === 1 ? " setting" : " settings") : "");
     if (e.ws) { pair(WS_BY[e.ws.from] ? WS_BY[e.ws.from].name : e.ws.from, WS_BY[e.ws.to] ? WS_BY[e.ws.to].name : e.ws.to); v.append(more(e.rows.length)); }
-    else if (e.rows.length === 1 || e.primary) { pair(e.rows[0].old.text, e.rows[0].neu.text); if (e.rows.length > 1) v.append(" " + DOT + " +" + (e.rows.length - 1)); }
-    else if (e.rows.length) v.append(e.rows.length + " settings: " + e.rows.slice(0, 3).map((r) => r.label + " " + nd(r.neu.text)).join(", "));
+    else if (e.rows.length === 1 || e.primary) { pair(e.rows[0].old.text, e.rows[0].neu.text, e.rows[0].kind === "bytes"); if (e.rows.length > 1) v.append(" " + DOT + " +" + (e.rows.length - 1)); }
+    else if (e.rows.length) v.append(e.rows.length + " settings: " + e.rows.slice(0, 3).map((r) => r.label + " " + nd(r.neu.text, r.kind === "bytes")).join(", "));
     else v.append(e.kind === "action" ? "done (no setting changed)" : "—");
     return v;
   }
@@ -1627,15 +1630,15 @@
       RC.ago(Date.now() - e.t) + (e.n > 1 ? " " + DOT + " " + e.n + " steps in a row" : "") + (e.undone ? " " + DOT + " undone" : "") }));
     const list = h("div", { class: "list" });
     // TRLC-LINKS: REQ-DSO-220
-    const line = (name, a, b, id) => {
+    const line = (name, a, b, id, bytes) => {
       const el = h(id ? "button" : "div", { type: id ? "button" : null, class: "cell hrow" + (id ? " drill" : "") },
-        h("span", { class: "cl" }, h("b", { text: name }), h("small", { text: nd(a) + " " + ARROW + " " + nd(b) })));
+        h("span", { class: "cl" }, h("b", { text: name }), h("small", { text: nd(a, bytes) + " " + ARROW + " " + nd(b, bytes) })));
       // TRLC-LINKS: REQ-DSO-220
       if (id) { el.insertAdjacentHTML("beforeend", icon("chev", 18)); press(el, { onTap: () => openEditor(id) }); }
       return el;
     };
     if (e.ws) list.appendChild(line("Workspace", (WS_BY[e.ws.from] || {}).name || e.ws.from, (WS_BY[e.ws.to] || {}).name || e.ws.to, null));
-    for (const r of e.rows) list.appendChild(line(r.tab + " " + DOT + " " + r.label, r.old.text, r.neu.text, r.kind === "slot" || !row(r.id) ? null : r.id));
+    for (const r of e.rows) list.appendChild(line(r.tab + " " + DOT + " " + r.label, r.old.text, r.neu.text, r.kind === "slot" || !row(r.id) ? null : r.id, r.kind === "bytes"));
     if (!e.rows.length && !e.ws) list.appendChild(h("p", { class: "sub", text: "No setting changed." }));
     box.appendChild(list);
     const acts = h("div", { class: "k1" });
