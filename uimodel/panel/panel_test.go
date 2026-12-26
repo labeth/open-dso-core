@@ -34,6 +34,7 @@ type fakeEng struct {
 	serial  engine.SerialParams
 	mask    *engine.Mask // the last one installed (nil: cleared)
 	illegal []string
+	auto    bool       // a Single replaced Auto, which the next Run brings back (instrument.Model)
 	statMu  sync.Mutex // the Run loop's lamp sync snapshots it concurrently
 }
 
@@ -143,12 +144,17 @@ func (f *fakeEng) SetTdiv(t float64) (instrument.Timebase, bool) {
 // TRLC-LINKS: REQ-DSO-135
 func (f *fakeEng) SetNorm(on bool) {
 	f.record("norm", b2i(on), 0)
-	f.set(func(st *instrument.Stats) { st.Norm = on })
+	f.set(func(st *instrument.Stats) { st.Norm, f.auto = on, false })
 }
 
 // TRLC-LINKS: REQ-DSO-135
 func (f *fakeEng) SetRunning(on bool) {
-	f.set(func(st *instrument.Stats) { st.Running, st.Single = on, false })
+	f.set(func(st *instrument.Stats) {
+		st.Running, st.Single = on, false
+		if on && f.auto {
+			st.Norm, f.auto = false, false
+		}
+	})
 	f.record("run", b2i(on), 0)
 }
 
@@ -162,7 +168,10 @@ func (f *fakeEng) RollStream() bool { return f.Snapshot().RollStream }
 
 // TRLC-LINKS: REQ-DSO-135
 func (f *fakeEng) SetSingle() {
-	f.set(func(st *instrument.Stats) { st.Running, st.Single, st.Norm = true, true, true })
+	f.set(func(st *instrument.Stats) {
+		f.auto = f.auto || !st.Norm
+		st.Running, st.Single, st.Norm = true, true, true
+	})
 	f.record("single", 0, 0)
 }
 

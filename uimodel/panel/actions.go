@@ -51,7 +51,7 @@ func (c *Controller) zeroTrigLevel() error { return c.setTrigLevelV(0) }
 func (c *Controller) setNorm(on bool) error {
 	c.eng.SetNorm(on)
 	c.mu.Lock()
-	c.norm, c.singleAuto = on, false
+	c.norm = on
 	c.mu.Unlock()
 	return nil
 }
@@ -553,18 +553,15 @@ func (c *Controller) setRun(v int) error {
 	default:
 		r := v == 0
 		c.runReq.Add(1)
+		was := c.eng.Snapshot().Norm
+		c.eng.SetRunning(r) // the mode a Single replaced comes back with Run (instrument.Model)
+		norm := c.eng.Snapshot().Norm
 		c.mu.Lock()
-		c.running, c.single = r, false
-		auto := r && c.singleAuto
-		if auto { // Single alone made it Normal: running goes on as it was
-			c.norm, c.singleAuto = false, false
-		}
+		c.running, c.single, c.norm = r, false, norm
 		c.mu.Unlock()
-		if auto {
-			c.eng.SetNorm(false)
+		if was && !norm {
 			c.toast("Run: trigger mode Auto, as before Single", 1500*time.Millisecond)
 		}
-		c.eng.SetRunning(r)
 	}
 	return nil
 }
@@ -602,7 +599,7 @@ func (c *Controller) single1() error {
 	c.endWebCapture()
 	c.runReq.Add(1)
 	c.mu.Lock()
-	c.singleAuto = c.singleAuto || !c.norm // Single again keeps the mode of before the first
+
 	c.norm, c.running, c.single = true, true, true
 	c.mu.Unlock()
 	c.eng.SetSingle()

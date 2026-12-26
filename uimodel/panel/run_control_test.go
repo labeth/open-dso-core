@@ -104,3 +104,31 @@ func TestForceFromOutsideIsRefusedStopped(t *testing.T) {
 		t.Error("a stopped scope took Force")
 	}
 }
+
+// Auto, Single, then a setup saved in Normal recalled: Run stays in Normal on
+// the scope as on the page. Without a mode chosen since, Run brings Auto back.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-136, REQ-DSO-212
+func TestRunAfterSingleKeepsTheModeChosenSince(t *testing.T) {
+	c, m, _ := halRig(t, 2)
+	shot := func() {
+		t.Helper()
+		m.SetNorm(false)
+		if err := c.single1(); err != nil {
+			t.Fatal(err)
+		}
+		m.OwnerStop(true)
+		c.SyncLEDs()
+	}
+	shot()
+	_ = c.setRun(RunGo)
+	if st := m.Snapshot(); st.Norm || !st.Running {
+		t.Errorf("Run after Single: Normal %v, running %v", st.Norm, st.Running)
+	}
+	shot()
+	m.SetNorm(true) // as a recall sets it
+	c.SyncLEDs()
+	_ = c.setRun(RunGo)
+	if st := m.Snapshot(); !st.Norm || !st.Running {
+		t.Errorf("Run after Single and a setup in Normal: Normal %v, running %v", st.Norm, st.Running)
+	}
+}

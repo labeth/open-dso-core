@@ -55,22 +55,21 @@ type setupMark struct {
 
 // savedState is everything the undoable actions can change.
 type savedState struct {
-	set        settings.Settings
-	st         instrument.Stats
-	level      instrument.TrigLevelSaved
-	snd        SoundSettings
-	mask       *engine.Mask
-	maskSetup  cmpSetup
-	refs       [2]refWave
-	ui         uiState
-	auto       autoWatch
-	singleAuto bool
-	lastSetup  int
-	lastPrint  string
-	lastSt     settings.Settings
-	skin       int // the look, which only a factory reset changes
-	typeface   int
-	look       bool // it did
+	set       settings.Settings
+	st        instrument.Stats
+	level     instrument.TrigLevelSaved
+	snd       SoundSettings
+	mask      *engine.Mask
+	maskSetup cmpSetup
+	refs      [2]refWave
+	ui        uiState
+	auto      autoWatch
+	lastSetup int
+	lastPrint string
+	lastSt    settings.Settings
+	skin      int // the look, which only a factory reset changes
+	typeface  int
+	look      bool // it did
 }
 
 // undoFront is the front end as a setup is collected from and applied to
@@ -130,7 +129,7 @@ func (c *Controller) saveState() *savedState {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	u.maskSetup, u.refs, u.ui, u.auto, u.singleAuto = c.maskSetup, c.refs, c.ui, c.auto, c.singleAuto
+	u.maskSetup, u.refs, u.ui, u.auto = c.maskSetup, c.refs, c.ui, c.auto
 	u.skin, u.typeface = c.skin, c.typeface
 	u.lastSetup, u.lastPrint, u.lastSt = c.lastSetup, c.lastSetupPrint, c.lastSetupSt
 	return u
@@ -246,7 +245,7 @@ func (c *Controller) restoreState(u *savedState) {
 	}
 	gen := c.eng.Snapshot().MaskGen
 	c.mu.Lock()
-	c.running, c.norm, c.single, c.singleAuto = u.st.Running, u.st.Norm, u.st.Single, u.singleAuto
+	c.running, c.norm, c.single = u.st.Running, u.st.Norm, u.st.Single
 	c.maskSetup, c.maskSetupGen = u.maskSetup, gen
 	c.refs, c.auto = u.refs, u.auto
 	c.refGen++
