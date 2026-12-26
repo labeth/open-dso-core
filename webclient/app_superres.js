@@ -442,16 +442,17 @@ $("srArm").onclick = async () => {
     srStatus("superres script missing");
     return;
   }
+  if (["srStopVal", "srEtsFreq"].some((id) => srNum(id) === null)) return;
   if (typeof ej !== "undefined" && ej.armed) ejStop("stopped — superres armed (one raw consumer)");
   sr.st = null; sr.etsSt = null; sr.etsDetect = null; sr.meta = null; sr.lastSeq = 0; sr.savedWin = null;
   sr.rawWaitAt = 0;
   sr.stopMode = $("srStopMode").value;
-  sr.stopVal = +$("srStopVal").value || 0;
+  sr.stopVal = +$("srStopVal").value;
   sr.lastBits = 0;
   // ETS (free-run clock reconstruction) — a distinct feed path; skip the
   // gate/reference machinery, it folds every free-run frame by measured phase.
   sr.ets = $("srEts").checked;
-  sr.etsF = (parseFloat($("srEtsFreq").value) || 0) * 1e6;
+  sr.etsF = srNum("srEtsFreq") * 1e6;
   sr.evt = $("srEvt").checked && !sr.ets; // decode-triggered byte-event stack (ETS wins if both)
   sr.evtByte = srEvtParseByte($("srEvtByte").value);
   if (sr.ets && st && st.norm) { sr.etsNorm = true; send("norm", 0); } // free-run so every cycle is captured; srStop puts Normal back
@@ -528,8 +529,14 @@ $("srStopMode").onchange = () => {
   const m = $("srStopMode").value, v = $("srStopVal");
   const d = { bits: [4, 0.5], stacks: [500, 50], time: [60, 10] }[m];
   v.disabled = !d;
-  if (d) { v.value = d[0]; v.step = d[1]; }
+  if (d) { numPut("srStopVal", d[0]); v.step = d[1]; }
 };
+// SR_NUMS are the super-res card's number fields; no clock frequency is Auto.
+const SR_NUMS = { srStopVal: ["Stop target"], srEtsFreq: ["ETS clock frequency", { min: 0, blank: 0 }], srFpgaN: ["FPGA records", { int: true }], srFpgaPts: ["FPGA match points", { int: true }] };
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-301
+function srNum(id) { return numTyped(id, SR_NUMS[id][0], undefined, SR_NUMS[id][1]); }
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-301
+for (const id in SR_NUMS) $(id).onchange = () => { srNum(id); };
 
 // Build the synthetic review frame from the current stack into the global
 // `frame`, optionally analog-falloff compensated. Factored out so the BW-comp
@@ -673,7 +680,7 @@ function srApplyPreset(name) {
   $("srKernel").value = p.kernel;
   $("srStopMode").value = p.stopMode;
   if ($("srStopMode").onchange) $("srStopMode").onchange();
-  $("srStopVal").value = p.stopVal;
+  numPut("srStopVal", p.stopVal);
   $("srDither").checked = p.dither;
   $("srComp").checked = sr.comp = p.comp && srChainF3() > 0;
   $("srCompBw").value = p.fbw; sr.compFbw = p.fbw; sr.compSpend = p.spend;
@@ -818,8 +825,9 @@ $("srFpga").onclick = async () => {
   const align = ch === 2 ? 1 : 0;
   const lv = live && srFpgaLevel(align ? live.c2 : live.c1);
   if (!lv) { srStatus("FPGA: need a live frame with signal swing on the align channel"); return; }
-  const K = +$("srK").value || 32, records = Math.max(1, Math.min(1000, +$("srFpgaN").value || 20));
-  const match = $("srFpgaMatch").checked ? { points: Math.max(2, Math.min(1024, +$("srFpgaPts").value || 64)), tolerance: +$("srFpgaTol").value || 0 } : undefined;
+  const K = +$("srK").value || 32, records = srNum("srFpgaN"), points = srNum("srFpgaPts");
+  if (records === null || points === null) return;
+  const match = $("srFpgaMatch").checked ? { points, tolerance: +$("srFpgaTol").value || 0 } : undefined;
   const body = { records, record_words: 65536, match, stack: {
     channel: align, falling: false, level: lv.level, hysteresis: lv.hysteresis,
     pre_samples: FPGA_WINDOW / 2, min_separation: FPGA_WINDOW,

@@ -285,9 +285,9 @@ function sndTakeWire() {
   // TRLC-LINKS: REQ-DSO-275
   $("sndTrigMode").onchange = () => send("norm", $("sndTrigMode").value === "norm" ? 1 : 0);
   // TRLC-LINKS: REQ-DSO-275
-  $("sndPre").onchange = () => sndSet({ pre_s: +$("sndPre").value });
+  $("sndPre").onchange = () => sndNum("sndPre", "Pre-trigger", "pre_s");
   // TRLC-LINKS: REQ-DSO-275
-  $("sndPost").onchange = () => sndSet({ post_s: +$("sndPost").value });
+  $("sndPost").onchange = () => sndNum("sndPost", "Post-trigger", "post_s");
   // TRLC-LINKS: REQ-DSO-275
   $("sndTrigFrom").onchange = () => sndSet({ trig_gate: $("sndTrigFrom").value === "1" });
   // TRLC-LINKS: REQ-DSO-275

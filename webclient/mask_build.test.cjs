@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const text=fs.readFileSync('app_zonemask.js','utf8');
 const helper=text.slice(text.indexOf('function zmPackMask'),text.indexOf('// --- mask build from N raw frames'));
-const code=helper+text.slice(text.indexOf('$("zmBuild").onclick'),text.indexOf('\n};',text.indexOf('$("zmBuild").onclick'))+3);
+const code="var numTyped = (id) => +$(id).value || 0;\n"+helper+text.slice(text.indexOf('$("zmBuild").onclick'),text.indexOf('\n};',text.indexOf('$("zmBuild").onclick'))+3);
 // TRLC-LINKS: REQ-DSO-014
 async function run(reject,pos=.5){
  let seq=0,body,message;

@@ -491,7 +491,7 @@ function decFollowScope() {
   decNewBus(dcfg, s.proto);
   Object.assign(dcfg, s);
   if (d.DecAuto) dcfg.auto = true; // Auto's settings: the threshold tracks the signal, as on the scope
-  if (s.proto === "sent") $("decSentTick").value = $("decSentNibbles").value = 0; // the tick from the SYNC, as the scope decodes it
+  if (s.proto === "sent") { numPut("decSentTick", 0); numPut("decSentNibbles", 0); } // the tick from the SYNC, as the scope decodes it
   syncDecodeControls();
   updateDecodePanel();
   recompute();
@@ -562,7 +562,9 @@ async function decDetect() {
   }
   $("decSda").value = "2"; $("decData").value = "2"; $("decLine").value = "1";
   // TRLC-LINKS: REQ-DSO-207
-  $("decSentTick").onchange = $("decSentNibbles").onchange = () => { recompute(); decPageEdit(); };
+  for (const [id, name] of [["decSentTick", "SENT tick"], ["decSentNibbles", "SENT nibbles"]])
+    // TRLC-LINKS: REQ-DSO-207
+    $(id).onchange = () => { if (numTyped(id, name, undefined, { int: true }) !== null) decPageEdit(); recompute(); };
   $("decDetect").onclick = decDetect;
   // TRLC-LINKS: REQ-DSO-207
   $("decProto").onchange = () => { decNewBus(dcfg, $("decProto").value); dcfg.proto = $("decProto").value; setDetectMsg(""); syncDecodeControls(); updateDecodePanel(); recompute(); decPush("bus.protocol", DEC_SCOPE_PROTOS.indexOf(dcfg.proto)); };

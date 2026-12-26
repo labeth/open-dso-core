@@ -116,7 +116,7 @@ $("refSaveA").onclick = () => saveRef("A");
 // TRLC-LINKS: REQ-DSO-203
 $("refSaveB").onclick = () => saveRef("B");
 // TRLC-LINKS: REQ-DSO-204
-$("holdoff").onchange = () => send("holdoff", +$("holdoff").value);
+$("holdoff").onchange = () => { const v = numTyped("holdoff", "Holdoff", st && st.holdoff_s); if (v !== null) send("holdoff", v); };
 
 // sendChan sets channel n's control (WEB-API-DESIGN §2.5): {control, ch,
 // value} with ch the channel's index (C3 is 2) and the control's unit — vdiv
@@ -569,6 +569,7 @@ function updateTriggerQualifiers(q) {
     's-lo': q.slope_lo * 100, 's-hi': q.slope_hi * 100, 's-min': q.slope_min_ns / 1000, 's-max': q.slope_max_ns / 1000, 's-cond': q.slope_cond,
     'v-std': q.video_std, 'v-line': q.video_line, 'v-neg': q.video_neg == null ? NaN : +q.video_neg,
   };
+  Object.assign(qualWas, values);
   for (const [id, value] of Object.entries(values)) {
     const el = $(id);
     // written only when it differs (loosely: the input reads back a string):

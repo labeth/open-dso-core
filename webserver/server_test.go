@@ -209,6 +209,33 @@ func TestASupersededPageChangesNothing(t *testing.T) {
 	}
 }
 
+// What a page's emptied or mistyped field would send is refused with a reason
+// and the scope keeps its setting: no value (a NaN is null in JSON, which
+// decodes as 0), a negative time or count, a threshold outside the swing.
+// TRLC-LINKS: REQ-DSO-162
+func TestASettingWithoutAMeaningIsRefused(t *testing.T) {
+	h := webserver.New(webtest.NewFake(false)).Handler()
+	for _, body := range []string{
+		`{"control":"holdoff","value":null}`, `{"control":"holdoff","value":-0.001}`, `{"control":"memdepth","value":-1}`,
+		`{"control":"avgcount","value":-4}`, `{"control":"triglevel","ch":0,"value_v":null}`,
+		`{"control":"pulseparams","lvl":0.5,"min":-10,"max":20,"cond":3}`, `{"control":"pulseparams","lvl":1.5,"min":10,"max":20,"cond":3}`,
+		`{"control":"slopeparams","lo":-0.1,"hi":0.9,"min":1,"max":5,"cond":1}`, `{"control":"slopeparams","lo":0.1,"hi":0.9,"min":1,"max":null,"cond":1}`,
+		`{"control":"videoparams","std":1,"line":-1,"neg":true}`,
+	} {
+		rec := serve(t, h, http.MethodPost, "/api/set", body)
+		var out struct {
+			OK  bool   `json:"ok"`
+			Err string `json:"err"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.OK || out.Err == "" {
+			t.Errorf("%s: %s", body, rec.Body)
+		}
+	}
+	if rec := serve(t, h, http.MethodPost, "/api/set", `{"control":"tdiv","value":0.001}`); !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Errorf("a time/div: %s", rec.Body)
+	}
+}
+
 // slowWriter is a reply to a client that takes nothing until let go.
 type slowWriter struct {
 	*httptest.ResponseRecorder

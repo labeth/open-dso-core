@@ -33,6 +33,8 @@ function page(more) {
   p.c = { console, Date, performance, AbortSignal, btoa, setTimeout, clearTimeout, STATUS_WAIT_MS: 30, WRITE_WAIT_MS: 30,
     // TRLC-LINKS: REQ-DSO-303
     $: (id) => els[id] || (els[id] = el()),
+    // TRLC-LINKS: REQ-DSO-301
+    numTyped: (id) => +p.c.$(id).value || 0,
     // TRLC-LINKS: REQ-DSO-303
     setInterval: (f) => p.ticks.push(f),
     // TRLC-LINKS: REQ-DSO-303

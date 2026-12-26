@@ -607,11 +607,15 @@ $("fftBody").addEventListener("keydown", ev => {
 // acquisition setting is sent.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-320
 $("fftClear").onclick = () => { clearPeaksCh(pkChannel()); const S = fftCh[pkChannel()]; if (S.lostSince) S.lostSince.clear(); updateFFTLists(); };
-// peakCountApply lists as many peaks as the count field holds (1..64, else 8).
+// peakCountApply lists as many peaks as the count field holds (1..64); a field
+// being emptied or typed in keeps the count.
+// TRLC-LINKS: REQ-DSO-070
+let peakCountSet = 8; // the count last set here or told by the scope, not a digit typed on the way
 // TRLC-LINKS: REQ-DSO-070
 function peakCountApply() {
   const v = Math.round(+$("fftN").value);
-  maxPeaks = Number.isFinite(v) && v >= 1 ? Math.min(64, v) : 8;
+  if (!(v >= 1)) return;
+  maxPeaks = Math.min(64, v);
   peakListLastT = 0;
   for (const ch of chanNums()) computePeaksCh(ch);
   updateFFTLists(); redraw();
@@ -621,11 +625,19 @@ function peakCountApply() {
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
 $("fftN").oninput = () => { $("fftN")._userAt = performance.now(); peakCountApply(); };
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
-$("fftN").onchange = () => { $("fftN")._userAt = performance.now(); peakCountApply(); sheetSet("view.peaks", maxPeaks); };
+$("fftN").onchange = () => {
+  const v = numTyped("fftN", "Peaks", peakCountSet, { int: true });
+  peakCountApply(); // the one given back too
+  if (v === null) return;
+  $("fftN")._userAt = performance.now();
+  peakCountSet = maxPeaks;
+  sheetSet("view.peaks", maxPeaks);
+};
 // pkCountFollow shows the scope's peak count (view.peaks, set on the LCD, a
 // phone or this page) as the count listed here.
 // TRLC-LINKS: REQ-DSO-216
 function pkCountFollow(n) {
+  peakCountSet = n;
   const el = $("fftN"), before = el.value;
   setFromStatus(el, n);
   if (el.value !== before) peakCountApply();

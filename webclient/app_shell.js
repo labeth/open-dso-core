@@ -85,6 +85,35 @@ function shellRefuse(el, why) {
   clearTimeout(refuseT);
   refuseT = setTimeout(() => { tip.hidden = true; }, Math.max(3200, why.length * 60));
 }
+// numTyped is the number field id holds, the one way a number field is read: null
+// for one that is empty, no number, or outside its limits (o.min and o.max, else
+// the field's own), which is refused with words and shows its value of before
+// again (was; without it the last one taken). id may be the field itself, name is
+// the setting in the reason. o.int takes whole numbers only, o.blank is what an empty field means
+// where that is a choice (Auto), o.clamp takes the limit passed and says so.
+// TRLC-LINKS: REQ-DSO-301, REQ-DSO-317
+function numTyped(id, name, was, o = {}) {
+  const el = typeof id === "string" ? $(id) : id, txt = el.value.trim().replace(",", ".").replace("\u2212", "-");
+  const bad = el._bad || el.validity && el.validity.badInput; // a number input gives "" for a text that is no number
+  if (txt === "" && !bad && o.blank !== undefined) { el._num = ""; return o.blank; }
+  // TRLC-LINKS: REQ-DSO-301
+  const lim = (k, none) => o[k] !== undefined ? o[k] : el[k] !== undefined && el[k] !== "" ? +el[k] : none;
+  const lo = lim("min", -Infinity), hi = lim("max", Infinity);
+  let v = txt === "" || bad ? NaN : Number(txt), why = "";
+  const range = Number.isFinite(lo) && Number.isFinite(hi) ? lo + " to " + hi : Number.isFinite(lo) ? lo + " or more" : "up to " + hi;
+  if (!Number.isFinite(v)) why = txt === "" && !bad ? "a number is needed" : "that is not a number";
+  else if (o.int && !Number.isInteger(v)) why = "a whole number is needed";
+  else if (v < lo || v > hi) {
+    if (o.clamp) { v = v < lo ? lo : hi; el.value = v; toast(name + " takes " + range + ": set to " + v, "warn"); } else why = range;
+  }
+  if (!why) { el._num = v; return v; }
+  numPut(el, was !== undefined && was !== null && !Number.isNaN(was) ? was : el._num !== undefined ? el._num : el.defaultValue);
+  shellRefuse(el, name + " not changed: " + why + ".");
+  return null;
+}
+// numPut shows v in number field id as its value.
+// TRLC-LINKS: REQ-DSO-301
+function numPut(id, v) { const el = typeof id === "string" ? $(id) : id; el._bad = false; el._num = v; el.value = v; }
 // shellLost: no answer came. The status is read again (so the control shows
 // what the scope has) and the operator decides whether to press again.
 // TRLC-LINKS: REQ-DSO-301, REQ-DSO-302

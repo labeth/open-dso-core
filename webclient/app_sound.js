@@ -167,6 +167,13 @@ function sndSet(part) {
   sndPostSettings(part);
 }
 
+// sndNum sets the setting key from its number field, when it holds a number.
+// TRLC-LINKS: REQ-DSO-274, REQ-DSO-301
+function sndNum(id, name, key) {
+  const v = numTyped(id, name, snd.settings[key]);
+  if (v !== null) sndSet({ [key]: v });
+}
+
 // ---- Listen -----------------------------------------------------------------------
 // sndListen starts or stops playing the stream (a user's click starts audio).
 // TRLC-LINKS: REQ-DSO-265
@@ -966,7 +973,7 @@ function sndWire() {
   // TRLC-LINKS: REQ-DSO-274
   $("sndSlow").onchange = () => sndSet({ slow: $("sndSlow").value === "1" });
   // TRLC-LINKS: REQ-DSO-274
-  $("sndA4").onchange = () => { const v = +$("sndA4").value; if (v >= 400 && v <= 480) sndSet({ a4: v }); else toast("A4 between 400 and 480 Hz", "warn"); };
+  $("sndA4").onchange = () => sndNum("sndA4", "A4", "a4");
   // TRLC-LINKS: REQ-DSO-274
   $("sndRange").onchange = () => sndSet({ range: $("sndRange").value });
   // TRLC-LINKS: REQ-DSO-274
@@ -978,7 +985,7 @@ function sndWire() {
   // TRLC-LINKS: REQ-DSO-274
   $("sndGate").onchange = () => sndSet({ gate: +$("sndGate").value });
   // TRLC-LINKS: REQ-DSO-274
-  $("sndGateV").onchange = () => sndSet({ gate_v: +$("sndGateV").value });
+  $("sndGateV").onchange = () => sndNum("sndGateV", "Trigger level", "gate_v");
   // TRLC-LINKS: REQ-DSO-274
   $("sndEnvCV").onchange = () => sndSet({ env_cv: $("sndEnvCV").value === "1" });
   // TRLC-LINKS: REQ-DSO-274

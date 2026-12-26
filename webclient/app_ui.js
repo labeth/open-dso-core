@@ -175,11 +175,17 @@ function mirrorOf(src, opts) {
       m.addEventListener("change", () => { src.checked = m.checked; src.dispatchEvent(new Event("change", { bubbles: true })); });
     } else {
       m.addEventListener("input", () => { src.value = m.value; src.dispatchEvent(new Event("input", { bubbles: true })); });
-      m.addEventListener("change", () => { src.value = m.value; src.dispatchEvent(new Event("change", { bubbles: true })); });
-      m.addEventListener("keydown", (ev) => {
-        if (ev.key !== "Enter") return;
-        src.value = m.value; src.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      // a field that refused or limited what was typed shows its value here too
+      // TRLC-LINKS: REQ-DSO-301
+      const commit = () => {
+        src._bad = m.validity.badInput; // the copy knows of a text that is no number; its value is ""
+        src.value = m.value;
+        src.dispatchEvent(new Event("change", { bubbles: true }));
+        src._bad = false;
+        if (m.value !== src.value) m.value = src.value;
+      };
+      m.addEventListener("change", commit);
+      m.addEventListener("keydown", (ev) => { if (ev.key === "Enter") commit(); });
     }
   } else {
     m = document.createElement("button");

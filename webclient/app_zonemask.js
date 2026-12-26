@@ -318,13 +318,21 @@ function zmRefused(name, what) {
   return true;
 }
 
+// ZM_NUMS are the mask build's number fields: their names, and limits past the
+// ones their steppers offer.
+const ZM_NUMS = { zmN: ["Mask captures", { int: true }], zmTolT: ["Mask time tolerance", { int: true, max: 1048576 }], zmTolV: ["Mask voltage tolerance", { max: 255 }] };
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-301
+function zmNum(id) { return numTyped(id, ZM_NUMS[id][0], undefined, ZM_NUMS[id][1]); }
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-301
+for (const id in ZM_NUMS) $(id).onchange = () => { zmNum(id); };
+
 // --- mask build from N raw frames (dilated client-side, uploaded) ---
 // TRLC-LINKS: REQ-DSO-014
 $("zmBuild").onclick = async () => {
   if (zmRefused("mask", "The mask test")) return;
   if (!st || !st.win_cols) { zmStatus("no window info yet"); return; }
-  const N = Math.max(4, Math.min(200, +$("zmN").value || 32));
-  const tolT = Math.max(0, Math.min(1048576, Math.floor(+$("zmTolT").value || 0))), tolV = Math.max(0, Math.min(255, +$("zmTolV").value || 0));
+  const N = zmNum("zmN"), tolT = zmNum("zmTolT"), tolV = zmNum("zmTolV");
+  if (N === null || tolT === null || tolV === null) return;
   const ch = +$("zmCh").value || 0;
   if (!zmCplOK(ch)) return;
   const build = zm.build = (zm.build || 0) + 1; // a newer build or Clear mask ends this one

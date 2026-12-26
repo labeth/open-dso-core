@@ -69,5 +69,45 @@ run(async (t) => {
     await page.click("#refConfirmNo");
   });
 
+  await walk("W4", async () => {
+    // type types into a field and leaves it; told is the reason shown
+    // TRLC-LINKS: REQ-DSO-180
+    const type = async (sel, text) => {
+      await page.evaluate((s) => { document.getElementById("refuseTip").hidden = true; document.querySelector(s).scrollIntoView({ block: "center" }); }, sel);
+      await page.focus(sel);
+      await page.keyboard.press("Control+a");
+      await page.keyboard.press("Delete");
+      if (text) await page.keyboard.type(text);
+      sent = [];
+      await page.keyboard.press("Tab");
+      await po.wait(200);
+    };
+    // TRLC-LINKS: REQ-DSO-180
+    const settings = () => sent.filter((s) => s.path === "/api/set" || s.path === "/api/sheets/set");
+    await post("/api/set", { control: "holdoff", value: 0.002 });
+    await t.until(async () => (await po.value("holdoff")) === "0.002", "W4 the scope's holdoff shows");
+    for (const text of ["", "-", "-1"]) {
+      await type("#holdoff", text);
+      t.ok(!settings().length && /Holdoff not changed/.test(await tip()) && (await po.value("holdoff")) === "0.002",
+        `W4 a holdoff of "${text}" is refused, the old one back: ` + JSON.stringify([settings(), await tip(), await po.value("holdoff")]));
+    }
+    t.ok((await status()).holdoff_s === 0.002, "W4 the scope keeps its holdoff");
+    // the copy in All settings
+    await page.keyboard.press("Control+,");
+    await type('#allList .ar[data-entry="holdoff"] .ac input', "");
+    t.ok(!settings().length && /Holdoff not changed/.test(await tip()) && await page.evaluate(() => document.querySelector('#allList .ar[data-entry="holdoff"] .ac input').value) === "0.002",
+      "W4 nor from All settings: " + await tip());
+    // a qualifier's limit, wherever this scope shows it
+    await page.evaluate(() => { const e = document.getElementById("p-min"); e.value = "1.5"; e.dispatchEvent(new Event("change")); });
+    await t.until(async () => Math.abs((await status()).trig_qual.pulse_min_ns - 1500) < 1, "W4 a pulse limit typed is set");
+    await po.wait(1500);
+    sent = [];
+    await page.evaluate(() => { const e = document.getElementById("p-min"); e.value = ""; e.dispatchEvent(new Event("change")); });
+    await po.wait(300);
+    t.ok(!settings().length && /Pulse min not changed/.test(await tip()) && +(await po.value("p-min")) === 1.5, "W4 an emptied one is not: " + await tip());
+    const r = await (await post("/api/set", { control: "holdoff", value: -1 })).json();
+    t.ok(r.ok === false && !!r.err && (await status()).holdoff_s === 0.002, "W4 the scope refuses a negative one too: " + JSON.stringify(r));
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
