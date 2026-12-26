@@ -76,7 +76,9 @@ func decodesBus(res decode.Result) bool {
 // comes next undetected. Nor does one at another timebase than the bus last
 // decoded at: turned closer, a screen holds a few bits of one character, and
 // a detection would take the timebase back. With no captures (stopped, or Normal with nothing
-// triggering) nothing is judged. It runs within OnFrame: the detection itself
+// triggering) nothing is judged. AUTO's sweep, whose scales and offsets are not
+// the bus's, says nothing of it either, and the time it took is not counted: a
+// detection started in it moved the timebase under it. It runs within OnFrame: the detection itself
 // runs off it.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
 func (c *Controller) watchBus(s *sv, f *sample.Frame) {
@@ -84,6 +86,9 @@ func (c *Controller) watchBus(s *sv, f *sample.Frame) {
 	c.mu.Lock()
 	w, busy := c.auto, c.ui.busDetecting
 	streaming := c.decMode == decModeStream
+	if c.autosetBusy && w.filled {
+		c.auto.good, c.auto.bad, busy = c.now(), 0, true
+	}
 	c.mu.Unlock()
 	if !w.filled || busy || streaming || s.decProto == framecalc.ProtoOff || !s.st.Running ||
 		k == (frameKey{}) || k == w.seen || f.Flags.Has(sample.Envelope) || (f.Content == sample.PeakPairs && !f.Flags.Has(sample.Ordered)) {

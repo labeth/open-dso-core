@@ -95,6 +95,42 @@ func TestAutoKeepsTheBusOverABadCapture(t *testing.T) {
 	})
 }
 
+// The captures of AUTO's sweep, at scales that are not the bus's, are not
+// judged: a search for the bus started in the sweep moved the timebase under it
+// (an SPI bus of 200 kHz ended as another mode's at 5 ms/div). What comes after
+// the sweep is, from its end on.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
+func TestAutosSweepLosesNoBus(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := autoRig(t)
+		r.show(fastUART())
+		sweep := func(on bool) {
+			r.c.mu.Lock()
+			r.c.autosetBusy = on
+			r.c.mu.Unlock()
+		}
+		sweep(true)
+		for range 2 * autoLostCaptures {
+			r.clk.advance(autoLostAfter)
+			r.show(otherBus())
+		}
+		sweep(false)
+		r.clk.advance(autoLostAfter / 2)
+		for range autoLostCaptures {
+			r.show(otherBus())
+		}
+		time.Sleep(100 * time.Millisecond) // a detection would run off the frame path
+		if s := r.c.snap(); s.decBaud != 460800 || s.ui.busDetecting {
+			t.Fatalf("the sweep's captures lost the bus: baud %d, detecting %v", s.decBaud, s.ui.busDetecting)
+		}
+		r.clk.advance(autoLostAfter)
+		r.show(otherBus())
+		if !waitBaud(t, r.c, 115200) {
+			t.Fatalf("a bus lost after the sweep was not detected again: baud %d", r.c.snap().decBaud)
+		}
+	})
+}
+
 // Settings set by hand are used as they are: losing their bus detects
 // nothing.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
