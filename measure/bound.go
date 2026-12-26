@@ -22,6 +22,8 @@ const (
 	WhyEnvelope = "Envelope"
 	// WhyNoLevels: the signal settles at no top and base (ShootUnknown).
 	WhyNoLevels = "No levels"
+	// WhyGaps: no stretch between a roll's gaps holds a whole period (Gaps).
+	WhyGaps = "Gaps"
 )
 
 // Mark is what stands before a figure of bound b.
@@ -76,7 +78,28 @@ func (r *Result) BoundOf(id string) (b Bound, why string) {
 	if r.LimitS(id) > 0 {
 		return AtMost, WhyTooFast
 	}
+	if r.Gaps && r.untimed(id) {
+		return NoValue, WhyGaps
+	}
 	return Exact, ""
+}
+
+// untimed reports a time (id "freq", "rise") that r does not have.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
+func (r *Result) untimed(id string) bool {
+	switch id {
+	case "freq", "period", "duty":
+		return !r.HasTiming
+	case "rise":
+		return !(r.RiseS > 0)
+	case "fall":
+		return !(r.FallS > 0)
+	case "pwid":
+		return !(r.PosWidthS > 0)
+	case "nwid":
+		return !(r.NegWidthS > 0)
+	}
+	return false
 }
 
 // Unknown reports a mean or an RMS (id "mean", "rms", "acrms") that neither the

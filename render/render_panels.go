@@ -110,10 +110,13 @@ const measAlike = 3
 func alike(a, b uint8) bool { return max(a, b)-min(a, b) <= measAlike }
 
 // TRLC-LINKS: REQ-DSO-021
-func measFor(ch int, sig []uint8, a, b int, q []uint16, guard int, seq, content uint64, vpc, off, ss, probe float64, cpl int, running bool) *measure.Result {
+func measFor(ch int, f *sample.Frame, sig []uint8, q []uint16, seq uint64, vpc, off, ss, probe float64, cpl int, running bool) *measure.Result {
+	content := f.ContentID
+	part := func(sig []uint8, q []uint16) *measure.Result {
+		return measure.ComputeAcquisition(dsp.CoupleDisplay(sig, cpl), q, vpc, off, ss, cpl, f.Cond.Guard)
+	}
 	if seq == 0 || ch < 0 || ch >= MaxChans {
-		sig = dsp.CoupleDisplay(sig, cpl)[a:b]
-		return measure.ComputeAcquisition(sig, q, vpc, off, ss, cpl, guard)
+		return measure.OfFrame(f, sig, q, part)
 	}
 	measMu.Lock()
 	defer measMu.Unlock()
@@ -128,14 +131,15 @@ func measFor(ch int, sig []uint8, a, b int, q []uint16, guard int, seq, content 
 			return c.m
 		}
 		if running && (measHeld || time.Since(c.at) < measRefresh) {
-			if lo, hi := dsp.MinMax8(sig[a:b]); alike(lo, c.lo) && alike(hi, c.hi) {
+			if lo, hi := measure.ExtremesOf(f, sig); alike(lo, c.lo) && alike(hi, c.hi) {
 				return c.m
 			}
 		}
 	}
-	c.lo, c.hi = dsp.MinMax8(sig[a:b])
-	sig = dsp.CoupleDisplayInto(&measCouple, sig, cpl)[a:b]
-	m := measure.ComputeAcquisition(sig, q, vpc, off, ss, cpl, guard)
+	c.lo, c.hi = measure.ExtremesOf(f, sig)
+	m := measure.OfFrame(f, sig, q, func(sig []uint8, q []uint16) *measure.Result {
+		return measure.ComputeAcquisition(dsp.CoupleDisplayInto(&measCouple, sig, cpl), q, vpc, off, ss, cpl, f.Cond.Guard)
+	})
 	c.seq, c.content, c.at, c.vpc, c.off, c.ss, c.probe, c.cpl, c.m = seq, content, time.Now(), vpc, off, ss, probe, cpl, m
 	return m
 }
@@ -188,23 +192,16 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 		off = 0
 	}
 	q := frameQ(f, ch)
-	a, b := 0, valid
-	if ra, rb := measure.Range(f); rb-ra < valid { // a roll view's captured stretch
-		a, b = ra, rb
-		if len(q) >= b {
-			q = q[a:b]
-		} else {
-			q = nil
-		}
-	}
 	seq := f.Seq
 	if !hud.reads(f) {
 		seq = 0 // for the layout alone: kept for no other picture
 	}
-	m := measFor(ch, sig, a, b, q, f.Cond.Guard, seq, f.ContentID, vpc, off, hud.SampleS, probe, cpl, hud.Running)
+	m := measFor(ch, f, sig, q, seq, vpc, off, hud.SampleS, probe, cpl, hud.Running)
 	if f.Content == sample.PeakPairs {
 		m = timedFor(ch, m, seq != 0, vpc, off, hud.SampleS, func(m *measure.Result) *measure.Result {
-			return m.OfEnvelope(f, ch, dsp.CoupleDisplay(sig, cpl)[a:b], vpc, off, hud.SampleS, cpl)
+			return measure.OfFrame(f, sig, nil, func(sig []uint8, _ []uint16) *measure.Result {
+				return m.OfEnvelope(f, ch, dsp.CoupleDisplay(sig, cpl), vpc, off, hud.SampleS, cpl)
+			})
 		})
 	}
 	if clip := frameClipped(f)[ch]; clip.any() {

@@ -67,6 +67,7 @@ const (
 	hdOverview    = "no full record"
 	hdTooFast     = "needs a faster time/div"
 	hdNotInRecord = "not in this record"
+	hdBetweenGaps = "gaps in the roll"
 )
 
 // Units and marks several values share.
@@ -150,6 +151,7 @@ type hdChan struct {
 	ok      bool // the record holds this channel
 	flat    bool // too small for timing: no signal
 	aliased bool // an envelope whose columns span the swing
+	gaps    bool // no stretch between a roll's gaps holds a period
 	env     bool // an envelope: the edges' shape is not in it
 	partial bool // a display envelope: no record to measure
 	waits   bool // it is of other settings than the ones now: the next record's values are shown
@@ -219,6 +221,7 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 	}
 	d.pairs, d.coarse = hdReduced(f), [2]bool{m.RiseCoarse, m.FallCoarse}
 	d.aliased, d.env = m.EnvAliased || m.Dense, m.EnvTiming && !m.EdgeShape
+	d.gaps = m.Gaps
 	vpc, _ := codeScale(f, s, ch)
 	d.flat = m.Vpp < hdFlatCodes*vpc
 	if m.HasTiming && m.Freq > 0 {
@@ -326,6 +329,8 @@ func (h *hdFill) whyNot(d *hdChan, ch, p int) string {
 		return ""
 	case d.flat:
 		return hdNoSignal
+	case d.gaps && (hdPeriodic(p) || p == mRise || p == mFall || measParams[p].id == measPwid || measParams[p].id == measNwid):
+		return hdBetweenGaps
 	case d.aliased || d.env:
 		return hdTooFast
 	case d.pairs: // its samples may tell

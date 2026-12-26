@@ -119,7 +119,7 @@ func pinCases() []pinCase {
 		{"precision ac", "since=1&full=1", pinFrame(6144, nil), ac, "4e354df27803418a"},
 		{"precision gnd ac inverted", "since=1&full=1", pinFrame(6144, nil), gnd, "f0168f21658e7c08"},
 		{"envelope", "since=1&full=1", pinFrame(2048, envelope), pinScales{}, "ab84b313623497e9"},
-		{"peaks, held, zoomed", "since=1&full=1", pinFrame(2048, peaks), ac, "4d9a1caea4c4d3bc"},
+		{"peaks, held, zoomed", "since=1&full=1", pinFrame(2048, peaks), ac, "9cf5cf307c5579b5"},
 		{"raw", "since=1&raw=1", pinFrame(6144, deep), pinScales{}, "04f966f625324846"},
 		{"raw precision", "since=1&raw=1", pinFrame(6144, nil), nil, "ba07205b61ee3f6a"},
 		{"raw envelope", "since=1&raw=1", pinFrame(2048, envelope), pinScales{}, "5175529afa8d8e66"},
