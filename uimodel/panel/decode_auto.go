@@ -141,8 +141,24 @@ func idleLines(f *sample.Frame, lines []int) bool {
 	return !slices.ContainsFunc(lines, func(ch int) bool { return decode.ShortestRun(framecalc.Channel(f, ch, valid)) != 0 })
 }
 
-// channelsLooked names the channels a search takes.
+// channelsLooked names the channels a search takes, and the one that is off.
 // TRLC-LINKS: REQ-DSO-223
 func (c *Controller) channelsLooked() string {
-	return choose(c.nch > 2, "the channels that are on", "CH1 or CH2")
+	on, _ := c.sampledNow()
+	return channelsOf(on, c.nch, " or ")
+}
+
+// channelsOf names the channels of a scope with nch that a search takes, those
+// that are on: "CH1 or CH2", "CH1 (CH2 is off)".
+// TRLC-LINKS: REQ-DSO-223
+func channelsOf(on [maxChans]bool, nch int, and string) string {
+	switch {
+	case nch > 2:
+		return "the channels that are on"
+	case nch == 2 && !on[1] && on[0]:
+		return "CH1 (CH2 is off)"
+	case nch == 2 && !on[0] && on[1]:
+		return "CH2 (CH1 is off)"
+	}
+	return "CH1" + and + "CH2"
 }

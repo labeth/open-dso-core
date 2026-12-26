@@ -690,7 +690,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		p.Caption, p.CapCol = join(name, "  -  ", packetCount(rows)), wsview.Text
 	}
 	if u.busDetecting { // Auto again, on the bus decoded meanwhile
-		p.Caption, p.CapCol = "AUTO: detecting the bus on CH1 and CH2...", wsview.Amber
+		p.Caption, p.CapCol = "AUTO: detecting the bus on "+channelsOf(s.chDisp, s.nch, " and ")+"...", wsview.Amber
 	}
 	// The trigger is the FPGA's matcher (ADR-SERIAL-HARDWARE-TRIGGER): while
 	// none can take the request nothing triggers, and the caption says why.
@@ -995,7 +995,7 @@ func busOffPane(s *sv, p *wsview.BusPane) {
 	failed := u.busFailed
 	switch {
 	case u.busDetecting:
-		p.Caption, p.CapCol = "AUTO: detecting the bus on CH1 and CH2...", wsview.Amber
+		p.Caption, p.CapCol = "AUTO: detecting the bus on "+channelsOf(s.chDisp, s.nch, " and ")+"...", wsview.Amber
 		p.Msg = []wsview.Span{{Text: "DETECTING... Run/Stop ends it", Col: wsview.Text}}
 	default:
 		p.Caption, p.CapCol = choose(failed, "no bus found - decode is off", "decode is off"), wsview.Dim
@@ -1127,7 +1127,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	stops := streamStopText(s.decTrig, s.decValue)
 	switch {
 	case u.busDetecting:
-		p.Caption, p.CapCol = "STREAM: detecting the bus on CH1 and CH2...", wsview.Amber
+		p.Caption, p.CapCol = "STREAM: detecting the bus on "+channelsOf(s.chDisp, s.nch, " and ")+"...", wsview.Amber
 		p.Msg = []wsview.Span{
 			{Text: "DETECTING... Run/Stop ends it", Col: wsview.Text},
 			{Text: "The stream starts on the bus found.", Col: wsview.Dim},

@@ -231,8 +231,9 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 		return // cancelled: cancelledAuto said so
 	default:
 	}
+	looked := c.channelsLooked()
 	c.mu.Lock()
-	proto, why := c.decProto, "no signal on "+c.channelsLooked()
+	proto, why := c.decProto, "no signal on "+looked
 	if c.autoDry {
 		why = "no captures come"
 	}

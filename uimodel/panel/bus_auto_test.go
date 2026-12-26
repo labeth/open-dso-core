@@ -641,3 +641,28 @@ func TestAutoSaysAModeItCouldNotTell(t *testing.T) {
 		}
 	}
 }
+
+// A search names the channels it had: not the one that is off.
+// TRLC-LINKS: REQ-DSO-223
+func TestSearchNamesTheChannelsItHad(t *testing.T) {
+	for _, c := range []struct {
+		off  int
+		want string
+	}{{-1, "CH1 or CH2"}, {1, "CH1 (CH2 is off)"}, {0, "CH2 (CH1 is off)"}} {
+		ctl, _, _ := newC(t)
+		if c.off >= 0 {
+			ctl.SetTraceOn(c.off, false)
+		}
+		if got := ctl.channelsLooked(); got != c.want {
+			t.Errorf("channel %d off: %q, want %q", c.off, got, c.want)
+		}
+		ctl.mu.Lock()
+		ctl.ui.busDetecting = true
+		ctl.mu.Unlock()
+		p := &wsview.BusPane{}
+		busOffPane(ctl.snap(), p)
+		if want := "AUTO: detecting the bus on " + strings.Replace(c.want, " or ", " and ", 1) + "..."; p.Caption != want {
+			t.Errorf("channel %d off: %q, want %q", c.off, p.Caption, want)
+		}
+	}
+}
