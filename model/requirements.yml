@@ -3113,6 +3113,8 @@ requirements:
   notes: Auto is an action in the Protocol options, never a mode the decoder sits in; a setup saved while it was
     one holds Protocol = Auto and loads as a detection. The scope keeps no threshold setting (the decoders and the
     hardware matcher measure it), so Auto fills in none.
+    An SPI mode the record does not tell (its clock never seen at rest, its data suiting either edge) is filled
+    in as the usual one and named as not determined until it is set by hand.
   sourceRefs:
   - CODE-FRAMECALC-FRAMECALC-GO
   - CODE-WEBCLIENT-APP-BUS-JS
