@@ -285,13 +285,13 @@ func TestTheSettingsOfANewerVersionAreKept(t *testing.T) {
 	}
 	env, stop := run(t, b)
 	waitFor(t, "notice", func() bool { return strings.Contains(env.UI.PanelStatus().Notice, "newer version") })
-	_ = env.Model.Change(func(st *instrument.State) error { st.TimeDivS = 1e-3; return nil })
+	_ = env.Model.Change(func(st *instrument.State) error { st.TimeDivS = 1e-6; return nil })
 	stop()
 	if got, _ := kv.Get(settings.FileKey); string(got) != raw {
 		t.Errorf("the newer file is now %s", got)
 	}
 	key, _ := settings.OwnKey(kv, settings.FileKey)
-	if s, ok := settings.Load(kv, key, t.Logf); !ok || s.TdivS != 1e-3 {
+	if s, ok := settings.Load(kv, key, t.Logf); !ok || s.TdivS != 1e-6 {
 		t.Errorf("this version's settings at %s: %v, %g s/div", key, ok, s.TdivS)
 	}
 }

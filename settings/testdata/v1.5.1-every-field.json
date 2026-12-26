@@ -194,7 +194,7 @@
   "bode": {
     "set": true,
     "ref": 1,
-    "dut": 0
+    "dut": 2
   },
   "sound": {
     "set": true,
