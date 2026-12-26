@@ -108,3 +108,25 @@ func TestTheLogStaysShortWhileTheAppWrites(t *testing.T) {
 		t.Errorf("log %q, %d bytes kept beside it", now, len(kept))
 	}
 }
+
+// A log whose copy cannot be written, as on a full stick, is emptied all the
+// same: that is what makes room.
+// TRLC-LINKS: REQ-DSO-115
+func TestALogThatCannotBeKeptIsEmptied(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.log")
+	if err := os.Mkdir(path+".1", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	_, _ = log.Write(make([]byte, logMost+1))
+	if err := shortenLog(log, path); err == nil {
+		t.Error("the lost copy is not reported")
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Size() != 0 {
+		t.Errorf("%v, %v", fi, err)
+	}
+}

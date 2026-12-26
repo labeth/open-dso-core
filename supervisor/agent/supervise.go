@@ -102,16 +102,26 @@ func (a *Agent) idleWait(d time.Duration) {
 	}
 }
 
-// pickSlot chooses what to run: the active slot, else the confirmed slot.
+// goodSlot is the slot to go back to from slot: the confirmed one. While none
+// is confirmed it is the other one, which is worth a try.
+// TRLC-LINKS: REQ-DSO-028
+func (a *Agent) goodSlot(slot string) string {
+	if conf := a.store.Confirmed(); conf != "" {
+		return conf
+	}
+	return slots.Other(slot)
+}
+
+// pickSlot chooses what to run: the active slot, else the one to go back to.
 // TRLC-LINKS: REQ-DSO-028
 func (a *Agent) pickSlot() string {
 	active := a.store.Active()
 	if a.store.HasBinary(active) {
 		return active
 	}
-	if conf := a.store.Confirmed(); conf != active && a.store.HasBinary(conf) {
-		a.log.Printf("active slot %s has no binary; falling back to confirmed %s", active, conf)
-		return conf
+	if to := a.goodSlot(active); to != active && a.store.HasBinary(to) {
+		a.log.Printf("active slot %s has no binary; falling back to %s", active, to)
+		return to
 	}
 	return ""
 }
@@ -231,6 +241,7 @@ func (a *Agent) runAppOnce(slot string) {
 	if err := cmd.Start(); err != nil {
 		a.log.Printf("app start %s: %v", bin, err)
 		a.bumpFail("start: " + err.Error())
+		a.rollbackIfNeeded(slot)
 		a.idleWait(2 * time.Second)
 		return
 	}
@@ -253,6 +264,11 @@ func (a *Agent) runAppOnce(slot string) {
 	defer tick.Stop()
 	var exitErr error
 	reason := ""
+	var ran time.Duration
+	var hs healthStatus
+	// The run ends where the app does or is given up, not where terminate is
+	// done with it: that takes up to 5 s, which are no healthy ones.
+	ended := func(why string) { reason, ran, hs = why, time.Since(start), h.status() }
 loop:
 	for {
 		select {
@@ -260,10 +276,10 @@ loop:
 			// Agent clean stop: leave the app running for adoption.
 			return
 		case exitErr = <-exit:
-			reason = "exited"
+			ended("exited")
 			break loop
 		case m := <-a.ctl:
-			reason = "ctl:" + string(m.op)
+			ended("ctl:" + string(m.op))
 			a.terminate(cmd, exit)
 			if m.op == opStop {
 				a.appMu.Lock()
@@ -274,10 +290,10 @@ loop:
 			break loop
 		case <-tick.C:
 			h.poll()
-			hs := h.status()
-			a.setAppState(func(s *appState) { s.Health = hs })
+			now := h.status()
+			a.setAppState(func(s *appState) { s.Health = now })
 			if ok, why := h.verdict(a.cfg.AppGrace, a.cfg.HealthTimeout); !ok {
-				reason = "unhealthy: " + why
+				ended(unhealthy + why)
 				a.terminate(cmd, exit)
 				break loop
 			}
@@ -287,13 +303,11 @@ loop:
 			// would leave the pointer on the slot the update is about to
 			// overwrite, so a crash-looping update could not roll back to the
 			// version that ran before it.
-			a.confirmIfStable(slot, hs, time.Since(start))
+			a.confirmIfStable(slot, now, time.Since(start))
 		}
 	}
 
-	ran := time.Since(start)
 	_ = os.Remove(a.pidPath(appPidFile))
-	hs := h.status()
 	a.log.Printf("app ended slot=%s ran=%s reason=%s exit=%v healthy_once=%v",
 		slot, ran.Round(time.Millisecond), reason, exitErr, hs.HealthyOnce)
 
@@ -301,8 +315,10 @@ loop:
 	case strings.HasPrefix(reason, "ctl:"):
 		// Operator action, not a failure.
 		a.setAppState(func(s *appState) { *s = appState{LastExit: reason, Fails: 0} })
-	case hs.HealthyOnce && ran >= a.cfg.Stable:
-		a.confirmIfStable(slot, hs, ran)
+	case a.stable(hs, ran):
+		if !strings.HasPrefix(reason, unhealthy) {
+			a.confirmIfStable(slot, hs, ran)
+		}
 		a.setAppState(func(s *appState) { *s = appState{LastExit: reason, Fails: 0} })
 		a.idleWait(time.Second) // stable run that ended: relaunch after a beat
 	default:
@@ -310,6 +326,17 @@ loop:
 		a.rollbackIfNeeded(slot)
 		a.idleWait(2 * time.Second)
 	}
+}
+
+// unhealthy begins the reason of a run that the health verdict ended.
+const unhealthy = "unhealthy: "
+
+// stable reports whether an app that has run for ran was healthy for STABLE
+// seconds of it: up to its last health report, as one that hangs is found out
+// only HEALTH_TIMEOUT later.
+// TRLC-LINKS: REQ-DSO-028
+func (a *Agent) stable(hs healthStatus, ran time.Duration) bool {
+	return hs.HealthyOnce && ran-hs.SinceChange >= a.cfg.Stable
 }
 
 // confirmIfStable points the confirmed slot at slot once it has been healthy
@@ -323,7 +350,7 @@ loop:
 // left on the old slot is the slot the next update overwrites.
 // TRLC-LINKS: REQ-DSO-028
 func (a *Agent) confirmIfStable(slot string, hs healthStatus, ran time.Duration) {
-	if !hs.HealthyOnce || ran < a.cfg.Stable || a.confirmedRun == slot {
+	if !a.stable(hs, ran) || a.confirmedRun == slot {
 		return
 	}
 	if a.store.Confirmed() != slot {
@@ -358,17 +385,27 @@ func (a *Agent) terminate(cmd *exec.Cmd, exit chan error) {
 	}
 }
 
+// killPid ends an adopted app as terminate does a child, with its process
+// group when it leads one (runAppOnce makes it so), and returns when it has
+// gone: the next app must not share the bus with it.
 // TRLC-LINKS: REQ-DSO-028
 func (a *Agent) killPid(pid int) {
-	_ = syscall.Kill(pid, syscall.SIGTERM)
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if !a.board.Alive(pid) {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
+	target := pid
+	if pg, err := syscall.Getpgid(pid); err == nil && pg == pid {
+		target = -pid
 	}
-	_ = syscall.Kill(pid, syscall.SIGKILL)
+	for _, s := range []struct {
+		sig  syscall.Signal
+		wait time.Duration
+	}{{syscall.SIGTERM, 3 * time.Second}, {syscall.SIGKILL, 2 * time.Second}} {
+		_ = syscall.Kill(target, s.sig)
+		for end := time.Now().Add(s.wait); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			if !a.board.Alive(pid) {
+				return
+			}
+		}
+	}
+	a.log.Printf("pid %d is still there after SIGKILL", pid)
 }
 
 // TRLC-LINKS: REQ-DSO-028
@@ -382,28 +419,55 @@ func (a *Agent) bumpFail(why string) {
 }
 
 // rollbackIfNeeded applies the recovery ladder after MaxFails consecutive
-// failures: active→confirmed; when the confirmed slot itself is the failure
-// the loop keeps retrying with backoff — the agent itself stays up so the OTA
-// path can push a fix.
+// failures: active→confirmed, or the other slot while none is confirmed; when
+// the confirmed slot itself is the failure the loop keeps retrying with
+// backoff — the agent itself stays up so the OTA path can push a fix.
 // TRLC-LINKS: REQ-DSO-028
 func (a *Agent) rollbackIfNeeded(slot string) {
 	a.appMu.Lock()
 	fails := a.app.Fails
+	if fails >= a.cfg.MaxFails {
+		a.failed[slot] = true
+	}
 	a.appMu.Unlock()
 	if fails < a.cfg.MaxFails {
 		return
 	}
-	confirmed := a.store.Confirmed()
-	if slot != confirmed && a.store.HasBinary(confirmed) {
-		a.log.Printf("rollback: %s failed %d times -> reverting to confirmed %s", slot, fails, confirmed)
-		_ = a.store.SetActive(confirmed)
-		a.event("app.rollback", map[string]any{"from": slot, "to": confirmed, "fails": fails})
+	// An update or an activate that runs now is the user's choice, and writes
+	// the same pointer: it comes first. It starts the count over, or a failure
+	// more leads here again.
+	if !a.updMu.TryLock() {
+		return
+	}
+	defer a.updMu.Unlock()
+	if a.store.HasBinary(a.store.Active()) && a.store.Active() != slot {
+		return // chosen since: the next launch is that slot's
+	}
+	to := a.goodSlot(slot)
+	if slot != to && a.store.HasBinary(to) {
+		a.log.Printf("rollback: %s failed %d times -> reverting to %s", slot, fails, to)
+		if err := a.store.SetActive(to); err != nil {
+			// The count stands: tried again after the next failure.
+			a.log.Printf("rollback: %v", err)
+			a.event("app.rollback_failed", map[string]any{"from": slot, "to": to, "error": err.Error()})
+			return
+		}
+		a.event("app.rollback", map[string]any{"from": slot, "to": to, "fails": fails})
 		a.appMu.Lock()
 		a.app.Fails = 0
 		a.appMu.Unlock()
 		return
 	}
 	a.event("app.crash_loop", map[string]any{keySlot: slot, "fails": fails})
+}
+
+// hasFailed reports whether slot's app has failed MaxFails times in a row
+// since it was installed, as far as this agent has seen.
+// TRLC-LINKS: REQ-DSO-028
+func (a *Agent) hasFailed(slot string) bool {
+	a.appMu.Lock()
+	defer a.appMu.Unlock()
+	return a.failed[slot]
 }
 
 // clearFails starts the failure count over (after an OTA push).

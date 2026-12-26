@@ -5,6 +5,7 @@ package agent
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -182,4 +183,22 @@ func TestTakeoverPersistFailureStopsBeforeTheKill(t *testing.T) {
 func fakeOf(a *Agent) *fakeBoard {
 	fb, _ := a.board.(*fakeBoard)
 	return fb
+}
+
+// A read that fails is an error, not the end of the file.
+// TRLC-LINKS: REQ-DSO-106
+func TestAFailedReadIsNotTheEnd(t *testing.T) {
+	a := testAgent(t)
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{`{"path":"` + filepath.Dir(file) + `"}`, `{"path":"` + file + `","offset":-1}`} {
+		if r := a.Dispatch([]byte(`{"cmd":"get","args":` + args + `}`)); r.OK {
+			t.Errorf("%s: %+v", args, r)
+		}
+	}
+	if r := a.Dispatch([]byte(`{"cmd":"get","args":{"path":"` + file + `","offset":4}}`)); !r.OK {
+		t.Errorf("at its end: %s", r.Err)
+	}
 }

@@ -1490,13 +1490,12 @@ requirements:
     change sets HealthyOnce and a local monotonic observation time. This does not validate coherent frames or token
     semantics. Changes outside the prefix can be missed if size and mtime are unchanged. Verdict treats waiting
     within grace as healthy and uses strict greater-than comparisons for expiry. Status rounds elapsed duration
-    to millisecond precision, but since_change_ms serializes the duration as nanoseconds.
+    to millisecond precision, and since_change_ms carries milliseconds.
   verificationMethods:
   - inspection
   - test
   verificationCriteria: Temporary-file tests cover first-report grace, refreshed versus stale tokens and removal
-    of a preexisting token. A serialization overlay reproduces the mislabeled timing unit as a limitation, not requirement
-    satisfaction. Device acquisition health, removal/read failures and unsampled content changes remain unqualified.
+    of a preexisting token, and that since_change_ms is in milliseconds. Device acquisition health, removal/read failures and unsampled content changes remain unqualified.
 - id: REQ-DSO-106
   title: Chunked file upload sessions
   text: The instrument shall receive file chunks into upload sessions and validate declared size and digest before

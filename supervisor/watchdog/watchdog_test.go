@@ -186,3 +186,25 @@ func TestNoWatchdog(t *testing.T) {
 		t.Error("armed without a watchdog")
 	}
 }
+
+// A Disarm while Acquire still waits for the device ends the wait: the
+// watchdog is not armed behind the back of who asked for it to be let go.
+// TRLC-LINKS: REQ-DSO-026, REQ-DSO-086
+func TestDisarmEndsAnAcquireThatWaits(t *testing.T) {
+	d := &fileDev{path: filepath.Join(t.TempDir(), "late")}
+	k := NewKeeper(d)
+	got := make(chan error, 1)
+	go func() { got <- k.Acquire(5*time.Second, time.Hour) }()
+	time.Sleep(300 * time.Millisecond)
+	k.Disarm()
+	if err := os.WriteFile(d.path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-got; !errors.Is(err, ErrDisarmed) || k.Status().Armed {
+		t.Errorf("acquire: %v, armed %v", err, k.Status().Armed)
+	}
+	if err := k.Acquire(time.Second, time.Hour); err != nil {
+		t.Errorf("an acquire after it: %v", err)
+	}
+	k.Disarm()
+}
