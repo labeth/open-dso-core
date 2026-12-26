@@ -220,14 +220,14 @@ func (c *Controller) editSlope(fn func(), hiEdited, maxEdited bool) error {
 	return nil
 }
 
-// editVideo changes the video qualifier.
+// editVideo changes the video qualifier; its line stays one the standard has.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) editVideo(fn func()) error {
 	st := c.eng.Snapshot()
 	c.mu.Lock()
 	c.adoptQual(&st)
 	fn()
-	c.videoLine = clampInt(c.videoLine, 0, 625)
+	c.videoLine = clampInt(c.videoLine, 0, instrument.VideoLines(c.videoStd))
 	std, ln, neg := c.videoStd, c.videoLine, c.videoNeg
 	c.mu.Unlock()
 	c.eng.SetVideoParams(std, ln, neg)

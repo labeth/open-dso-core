@@ -576,6 +576,7 @@ function updateTriggerQualifiers(q) {
     'v-std': q.video_std, 'v-line': q.video_line, 'v-neg': q.video_neg == null ? NaN : +q.video_neg,
   };
   Object.assign(qualWas, values);
+  $("v-line").max = q.video_std === 1 ? 525 : 625;
   for (const [id, value] of Object.entries(values)) {
     const el = $(id);
     // written only when it differs (loosely: the input reads back a string):

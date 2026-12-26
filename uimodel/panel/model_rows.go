@@ -529,10 +529,10 @@ func trigRows() []*row {
 		def:  func(c *Controller) error { return c.editVideo(func() { c.videoStd = 0 }) },
 	}
 	videoLine := numRow("trig.video_line", "Line", "", func(s *sv) float64 { return float64(s.video[1]) },
-		constLim(0, 625), constStep(1),
+		func(s *sv) (float64, float64) { return 0, float64(instrument.VideoLines(s.video[0])) }, constStep(1),
 		func(c *Controller, v float64) error { return c.editVideo(func() { c.videoLine = int(math.Round(v)) }) },
 		func(v float64) string { return strconv.Itoa(int(math.Round(v))) })
-	videoLine.help, videoLine.rel, videoLine.why = "Video line to trigger on.", isVideo, "Type = Video"
+	videoLine.help, videoLine.rel, videoLine.why = "Video line to trigger on (0: any): up to 625 with PAL, 525 with NTSC.", isVideo, "Type = Video"
 	videoLine.presets = func(*sv) []preset { return []preset{{t: "1", v: 1}, {t: "10", v: 10}, {t: "100", v: 100}} }
 	videoLine.def = func(c *Controller) error { return videoLine.setN(c, 0) }
 	videoSync := &row{

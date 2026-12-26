@@ -291,5 +291,15 @@ run(async (t) => {
     await t.until(() => page.evaluate(() => Math.abs(+document.getElementById("off1").value - st.off1_v) < 0.05 && Math.abs(st.off1_v) > 0.1), "W11h and shows an offset set at the scope");
   });
 
+  await walk("P4", async () => {
+    // TRLC-LINKS: REQ-DSO-180
+    const set = (id, v) => page.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event("change", { bubbles: true })); }, [id, v]);
+    await set("v-line", "600");
+    await t.until(async () => (await status()).trig_qual.video_line === 600, "P4 line 600 with PAL");
+    await set("v-std", "1");
+    await t.until(async () => { const q = (await status()).trig_qual; return q.video_std === 1 && q.video_line === 525; }, "P4 NTSC has 525 lines: the line follows");
+    t.ok(await po.value("v-line") === "525" && /set to 525/.test(await po.text("toast")), "P4 and that is shown and said: " + await po.text("toast"));
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

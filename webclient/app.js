@@ -315,7 +315,13 @@ const sendPulse = () => qualSend("pulseparams", [["lvl", "p-lvl", "Pulse level",
 // TRLC-LINKS: REQ-DSO-023
 const sendSlope = () => qualSend("slopeparams", [["lo", "s-lo", "Slope low", 0.01], ["hi", "s-hi", "Slope high", 0.01], ["min", "s-min", "Slope min", 1000], ["max", "s-max", "Slope max", 1000]], () => ({ cond: +$("s-cond").value }));
 // TRLC-LINKS: REQ-DSO-023
-const sendVideo = () => qualSend("videoparams", [["line", "v-line", "Video line", 1]], () => ({ std: +$("v-std").value, neg: +$("v-neg").value === 1 }));
+const sendVideo = () => {
+  // the line stays one the standard chosen has
+  const el = $("v-line"), last = +$("v-std").value === 1 ? 525 : 625;
+  el.max = last;
+  if (numTyped(el, "Video line", qualWas["v-line"], { min: 0, max: last, int: true, clamp: true }) === null) return;
+  qualSend("videoparams", [["line", "v-line", "Video line", 1]], () => ({ std: +$("v-std").value, neg: +$("v-neg").value === 1 }));
+};
 
 // ---- superres: stack-and-crunch (align → lucky → drizzle → stack) ----
 // A dedicated raw long-poll (?raw=1) feeds superres.js while armed — the

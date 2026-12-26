@@ -395,14 +395,25 @@ func (m *Model) SetSlopeParams(loFrac, hiFrac, tMinNs, tMaxNs float64, cond int)
 	})
 }
 
+// VideoLines is the lines of a frame of video standard std (0 PAL, 1 NTSC): the
+// last one a trigger can wait for.
+// TRLC-LINKS: REQ-DSO-011
+func VideoLines(std int) int {
+	if std == 1 {
+		return 525
+	}
+	return 625
+}
+
 // SetVideoParams sets the video trigger's standard (0 PAL, 1 NTSC), line
-// (0: every line) and sync polarity as the UI model gives them.
+// (0: every line; at most the standard's last) and sync polarity as the UI
+// model gives them.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (m *Model) SetVideoParams(std, line int, neg bool) {
 	if std != 1 {
 		std = 0
 	}
-	line = max(line, 0)
+	line = min(max(line, 0), VideoLines(std))
 	m.set(func(s *State) {
 		s.Qual.VideoStd, s.Qual.VideoLine, s.Qual.VideoNeg = std, line, neg
 		s.Trigger.Configs[TrigVideo].Placed = true
