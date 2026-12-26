@@ -2274,12 +2274,34 @@ func (c *Controller) fullRateS() float64 {
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) fullRateTdiv() float64 { return fullRateTdiv(c.hw, c.tdivs) }
 
-// busName names a decoded bus: "UART 115200 8N1 on C1".
+// uartFraming is how the UART's characters are read: "8N1", "8E1", "8O1", and
+// S.BUS's own "8E2".
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-244
+func uartFraming(parity, layer string) string {
+	switch {
+	case layer == layerSBUS:
+		return "8E2"
+	case parity == parityEven:
+		return "8E1"
+	case parity == parityOdd:
+		return "8O1"
+	}
+	return "8N1"
+}
+
+// busNameNow names the bus that s decodes.
 // TRLC-LINKS: REQ-DSO-214
-func busName(proto, baud, chA, chB int, cpol, cpha bool) string {
+func busNameNow(s *sv) string {
+	return busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA, uartFraming(s.decParity, s.decLayer))
+}
+
+// busName names a decoded bus: "UART 115200 8N1 on C1"; framing is a UART's
+// (uartFraming).
+// TRLC-LINKS: REQ-DSO-214
+func busName(proto, baud, chA, chB int, cpol, cpha bool, framing string) string {
 	switch proto {
 	case framecalc.ProtoUART:
-		return join("UART ", itoa(baud), " 8N1 on C", itoa(chA+1))
+		return join("UART ", itoa(baud), " ", framing, " on C", itoa(chA+1))
 	case framecalc.ProtoI2C:
 		return join("I2C on C", itoa(chA+1), "/C", itoa(chB+1))
 	case framecalc.ProtoSPI:

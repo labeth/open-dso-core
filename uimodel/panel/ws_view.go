@@ -517,10 +517,10 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 		case s.decProto == framecalc.ProtoOff:
 			out = append(out, dim("Decode off. Pick a protocol here, or Auto-detect to find the bus."))
 		case waits:
-			out = append(out, dim(join(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), ": ", busAcquiring)))
+			out = append(out, dim(join(busNameNow(s), ": ", busAcquiring)))
 		case ok:
 			count, text := listedPackets(res, rows, live, deep)
-			out = append(out, dim(join(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), ": ", count)))
+			out = append(out, dim(join(busNameNow(s), ": ", count)))
 			if text != "" {
 				out = append(out, wsview.Span{Text: cut("Screen: "+text, 76), Col: wsview.Text})
 			}
@@ -675,7 +675,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		return p
 	}
 	p.Right = busMatchText(s, toks, hits)
-	name := busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
+	name := busNameNow(s)
 	name = join(name, choose(s.decAuto, " (Auto)", ""))
 	if l, ok := analysis.LayerByID(s.decLayer); ok && s.decLayer != "" {
 		name = join(name, " / ", l.Name)
@@ -970,7 +970,7 @@ func busFacts(s *sv, rows []Packet, sel int, proto string) []wsview.Fact {
 	out := append(make([]wsview.Fact, 0, 5), wsview.Fact{Name: name, Value: line}) // and the start (busPane)
 	switch {
 	case s.decProto == framecalc.ProtoUART:
-		out = append(out, wsview.Fact{Name: "Baud", Value: join(itoa(s.decBaud), " · 8N1")})
+		out = append(out, wsview.Fact{Name: "Baud", Value: join(itoa(s.decBaud), " · ", uartFraming(s.decParity, s.decLayer))})
 	case s.decProto == framecalc.ProtoSPI:
 		out = append(out, wsview.Fact{Name: "Mode", Value: strconv.Itoa(b2ic(s.decCPOL)<<1 | b2ic(s.decCPHA))})
 	case s.decProto == framecalc.ProtoLIN, s.decProto == framecalc.ProtoModbus, rateProto(s.decProto):
@@ -1166,7 +1166,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 		p.Tool = idleTool(s)
 		return p
 	}
-	name := busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
+	name := busNameNow(s)
 	p.Caption, p.CapCol = "STREAM  "+name, wsview.Text
 	p.Right = "stops " + stops
 	v, _ := c.StreamStatus()
@@ -1262,7 +1262,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	name := "no bus decoded"
 	if dec {
 		c.leaseEyeRaw() // between captures too: a deep raw record outlasts a lease renewed per capture
-		name = busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
+		name = busNameNow(s)
 	}
 	// the frame's title says Eye diagram
 	p.Caption = upperFirst(name)
