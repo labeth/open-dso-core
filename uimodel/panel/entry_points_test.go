@@ -491,3 +491,36 @@ func TestSoundAutoCancelledPutsTheScaleBack(t *testing.T) {
 		}
 	})
 }
+
+// An envelope capture that waits for a note ends as SOUND is left everywhere, as
+// the scope is used for something else and at Default Setup, and holds the audio
+// stream no longer; one waited for in SOUND goes on.
+// TRLC-LINKS: REQ-DSO-268, REQ-DSO-277
+func TestAWaitingEnvelopeLetsGoOfTheScope(t *testing.T) {
+	silence := func(float64) float64 { return 0 }
+	for _, x := range []struct {
+		name string
+		do   func(c *Controller, now *time.Time)
+		kept bool
+	}{
+		{"waiting on the page", func(*Controller, *time.Time) {}, true},
+		{"the page gone", func(_ *Controller, now *time.Time) { *now = now.Add(2 * soundPageFor) }, false},
+		{"a key of the scope outside SOUND", func(c *Controller, _ *time.Time) { c.snd.lcdTake(false) }, false},
+		{"Default Setup", func(c *Controller, _ *time.Time) { c.DefaultSetup() }, false},
+	} {
+		e := newSoundEng([2]func(float64) float64{silence, silence}, 2)
+		c := newCtl(e, &fakeFE{idx: [2]int{8, 8}}, testTdivs, 500e-6, t.Logf)
+		if !c.SoundRemoteLease("web", func() {}) {
+			t.Fatal("the page is refused")
+		}
+		now := time.Now()
+		c.snd.arm(true)
+		e.run(c, soundTick, &now)
+		x.do(c, &now)
+		e.lease = time.Time{}
+		e.run(c, soundTick, &now)
+		if got := c.SoundReport(false, false).ADSR; (got == adsrArmed) != x.kept || e.lease.IsZero() == x.kept {
+			t.Errorf("%s: the envelope is %q, leased %v", x.name, got, !e.lease.IsZero())
+		}
+	}
+}
