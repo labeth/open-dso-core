@@ -90,6 +90,7 @@ type tokenWriter struct {
 	restarted time.Time     // when a scope that ended for a fault came back; zero: it did not
 	faults    int           // the times it did so one after the other (resume)
 	ending    bool          // end was called
+	trigOff   bool          // resume switched the bus trigger off
 	fine      time.Time     // since when captures come without a failure; zero: they do not
 	fineAt    uint64        // the pictures there were then
 	read      uint64        // and when the writer last ran
@@ -246,6 +247,8 @@ func (w *tokenWriter) tell(s instrument.Stats, beats uint64, failing time.Durati
 		say, fault = noticeStands, true
 	case w.faults >= faultsMost && !s.Running:
 		say = noticeGaveUp // until the user runs it
+	case w.trigOff && w.faults > 0 && s.SerialMode == 0:
+		say = noticeTrigOff
 	case !w.restarted.IsZero() && now.Sub(w.restarted) < noticeRestartFor:
 		say = noticeRestart
 	}
