@@ -311,10 +311,10 @@ func (c *Controller) snapInto(s *sv) {
 	if s.trigStep = levelStep(s.vdivTip(src), s.trigGrid); s.trigStep == 0 {
 		s.trigStep = s.trigGrid
 	}
-	if c.inverter != nil {
+	if i := c.inverts(); i != nil {
 		s.hasInv = true
 		for ch := range c.nch {
-			s.inv[ch] = c.inverter.IsInverted(ch)
+			s.inv[ch] = i.IsInverted(ch)
 		}
 	}
 	if se := c.serialTrig(); se != nil {

@@ -229,7 +229,7 @@ func (h *HD) restore(was, will *hdSettings) {
 	if was.Norm != will.Norm && now.Norm != will.Norm {
 		_ = c.setNorm(will.Norm) // cannot fail
 	}
-	if inv := c.inverter; inv != nil {
+	if inv := c.inverts(); inv != nil {
 		for ch := range c.nch {
 			if was.Inv[ch] != will.Inv[ch] {
 				inv.SetInverted(ch, will.Inv[ch])

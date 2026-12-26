@@ -63,12 +63,12 @@ func (c *Controller) SettingsView() settings.ViewState {
 	if c.curOn {
 		disp.CurMode = 1 + c.curType
 	}
-	if c.inverter != nil {
+	if i := c.inverts(); i != nil {
 		for ch := range c.nch {
 			if ch < 2 {
-				disp.Invert[ch] = c.inverter.IsInverted(ch)
+				disp.Invert[ch] = i.IsInverted(ch)
 			} else {
-				disp.InvertMore[ch-2] = c.inverter.IsInverted(ch)
+				disp.InvertMore[ch-2] = i.IsInverted(ch)
 			}
 		}
 	}
@@ -221,7 +221,7 @@ func (c *Controller) ApplySettingsView(v settings.ViewState) {
 		c.applyDisplayLocked(ds)
 		inv = append(append(inv, ds.Invert[:]...), ds.InvertMore[:]...)
 	}
-	inverter := c.inverter
+	inverter := c.inverts()
 	c.decProto, c.decBaud, c.decDataBaud = d.Proto, d.Baud, 0
 	if slices.Contains(decode.CANDataBauds(), d.DataBaud) {
 		c.decDataBaud = d.DataBaud

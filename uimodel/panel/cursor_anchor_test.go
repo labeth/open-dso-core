@@ -103,7 +103,7 @@ func (f *flips) SetInverted(ch int, on bool) { f[ch] = on }
 func TestVoltCursorsFollowTheInvert(t *testing.T) {
 	c, _, _ := newC(t)
 	f := &flips{}
-	c.inverter = f
+	c.SetInverter(f)
 	if res := c.SheetSet("curs.mode", nil, "Volts"); !res.OK {
 		t.Fatalf("volt cursors: %+v", res)
 	}
@@ -160,7 +160,7 @@ func TestCursorsReadWhatTheTableReads(t *testing.T) {
 			if err := fe.SetCoupling(0, tc.cpl); err != nil {
 				t.Fatal(err)
 			}
-			c.inverter = &flips{tc.inv}
+			c.SetInverter(&flips{tc.inv})
 			const n = 20000
 			codes := make([]uint8, n)
 			for i := range codes {
@@ -248,7 +248,7 @@ func TestMeasureCursorsOnTheDrawnTrace(t *testing.T) {
 			if err := fe.SetCoupling(0, cpl); err != nil {
 				t.Fatal(err)
 			}
-			c.inverter = &flips{inv}
+			c.SetInverter(&flips{inv})
 			const n = 20000
 			codes := make([]uint8, n)
 			for i := range codes {

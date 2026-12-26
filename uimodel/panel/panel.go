@@ -227,15 +227,15 @@ type Controller struct {
 	meas     []measItem // the chosen readouts (at most maxMeasItems)
 	// measNames are their names as last made (measLabelsOf)
 	measNames atomic.Pointer[measLabels]
-	viewMode  int              // 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram (the VIEW tab's View)
-	mathMode  int              // 0 = off, 1 = C1+C2, 2 = C1-C2, 3 = C2-C1, 4 = C1×C2
-	fftSrc    int              // the channel SPECTRUM and the spectrogram analyse
-	fftWin    framecalc.Window // the spectrum's window (VIEW tab FFT window)
-	fftLog    bool             // its frequency axis is logarithmic (the touch layout's)
-	peakN     int              // the peaks SPECTRUM lists (VIEW tab Peaks listed)
-	mathCh    [2]int           // the channels math combines (A, B)
-	xyCh      [2]int           // the channels X-Y plots (X, Y)
-	inverter  Inverter         // the display invert (SCPI Cn:INVS state); nil without one
+	viewMode  int                      // 0 Y-T, 1 X-Y, 2 FFT, 3 Bode, 4 spectrogram (the VIEW tab's View)
+	mathMode  int                      // 0 = off, 1 = C1+C2, 2 = C1-C2, 3 = C2-C1, 4 = C1×C2
+	fftSrc    int                      // the channel SPECTRUM and the spectrogram analyse
+	fftWin    framecalc.Window         // the spectrum's window (VIEW tab FFT window)
+	fftLog    bool                     // its frequency axis is logarithmic (the touch layout's)
+	peakN     int                      // the peaks SPECTRUM lists (VIEW tab Peaks listed)
+	mathCh    [2]int                   // the channels math combines (A, B)
+	xyCh      [2]int                   // the channels X-Y plots (X, Y)
+	inverter  atomic.Pointer[Inverter] // the display invert (SCPI Cn:INVS state), wired while the screen runs already (inverts)
 
 	// Per-frame analysis for the panes (OnFrame), guarded by amu. Lock order:
 	// amu may be taken without mu held only; mu may be taken under amu.
@@ -583,9 +583,16 @@ const noInvert = "invert unavailable: this scope has no display invert"
 // SetInverter wires the CH tabs' Invert rows to the display invert.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) SetInverter(i Inverter) {
-	c.mu.Lock()
-	c.inverter = i
-	c.mu.Unlock()
+	c.inverter.Store(&i)
+}
+
+// inverts is the display invert, nil without one.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) inverts() Inverter {
+	if i := c.inverter.Load(); i != nil {
+		return *i
+	}
+	return nil
 }
 
 // SetScreen gives the display's size the views are laid out for (the eye

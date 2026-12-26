@@ -80,9 +80,9 @@ func (c *Controller) DefaultSetup() {
 		// an inverter wired)
 		c.lv.ResetTrigLevel()
 	}
-	if c.inverter != nil { // the traces the right way up
+	if i := c.inverts(); i != nil { // the traces the right way up
 		for ch := range c.nch {
-			c.inverter.SetInverted(ch, false)
+			i.SetInverted(ch, false)
 		}
 	}
 	c.eng.SetRunning(true)

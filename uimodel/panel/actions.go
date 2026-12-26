@@ -316,20 +316,24 @@ func (c *Controller) setBWL(ch int, on bool) error {
 // setInvert sets the display-level trace invert (SCPI Cn:INVS's state).
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) setInvert(ch int, on bool) error {
-	if c.inverter == nil {
+	i := c.inverts()
+	if i == nil {
 		return errors.New(noInvert)
 	}
-	if t, ok := c.inverter.(turner); ok {
+	if t, ok := i.(turner); ok {
 		t.TurnOver(ch, on)
 	} else {
-		c.inverter.SetInverted(ch, on)
+		i.SetInverted(ch, on)
 	}
 	return nil
 }
 
 // upsideDown reports whether channel ch is drawn upside down.
 // TRLC-LINKS: REQ-DSO-212
-func (c *Controller) upsideDown(ch int) bool { return c.inverter != nil && c.inverter.IsInverted(ch) }
+func (c *Controller) upsideDown(ch int) bool {
+	i := c.inverts()
+	return i != nil && i.IsInverted(ch)
+}
 
 // shownV is volts v of channel ch's record as the screen shows them, and back:
 // the trigger level is the screen's.
