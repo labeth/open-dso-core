@@ -219,3 +219,68 @@ func TestAViewIsReadInTheFabricsBuckets(t *testing.T) {
 		}
 	}
 }
+
+// slowStretches is a board whose reads of the moments' stretches take a while,
+// and noted when.
+type slowStretches struct {
+	envBoard
+	mu sync.Mutex
+	at []time.Time
+}
+
+func (b *slowStretches) Readout() hal.Readout {
+	return slowReadout{envReadout{b.Board.Readout(), nil}, b}
+}
+
+type slowReadout struct {
+	envReadout
+	b *slowStretches
+}
+
+func (r slowReadout) Read(ctx context.Context, q hal.ReadRequest, dst []*sample.Frame, progress func()) error {
+	if len(q.Windows) > 0 && q.Windows[0].Role == sample.Stretch {
+		r.b.mu.Lock()
+		r.b.at = append(r.b.at, time.Now())
+		r.b.mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+	return r.envReadout.Read(ctx, q, dst, progress)
+}
+
+// After a setting the mean and RMS are of captures at it alone, and what the
+// first one gave is read again at once and once more within the second: only
+// then do the reads keep to their hundredth of the time. (A first capture that was
+// off gave the mean shown for two seconds.)
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-021
+func TestTheMeanIsReadAgainSoonAfterASetting(t *testing.T) {
+	b := &slowStretches{envBoard: envBoard{Board: halfake.New(halfake.Config{PeriodSamples: 400})}}
+	s := loopState(hal.NormalSweep)
+	s.Trigger.Configs[instrument.TrigEdge] = instrument.DefaultTrigConfig(instrument.TrigEdge, 2)
+	inst := instrument.New(s, nil)
+	show := func(d time.Duration) { // a surface shows the mean for d
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			inst.LeaseMoments(time.Second)
+		}
+	}
+	c := startLoopTaken(b, inst, true)
+	defer c.stop()
+	c.waitFor(t, 3)
+	show(1500 * time.Millisecond) // the first setting's three
+	b.mu.Lock()
+	before := len(b.at)
+	b.mu.Unlock()
+	set := time.Now()
+	if err := inst.Change(func(s *instrument.State) error { s.Channels[0].VoltsDiv *= 2; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	show(1700 * time.Millisecond)
+	b.mu.Lock()
+	var after []time.Duration
+	for _, at := range b.at[before:] {
+		after = append(after, at.Sub(set).Round(time.Millisecond))
+	}
+	b.mu.Unlock()
+	if len(after) != 3 || after[1]-after[0] > 400*time.Millisecond || after[2] > 1500*time.Millisecond {
+		t.Errorf("%d reads before, then %v after the setting, want one at once, one soon and one within the second", before, after)
+	}
+}

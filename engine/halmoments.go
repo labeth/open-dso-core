@@ -37,6 +37,10 @@ const (
 	// stretchHaste is that for the first read at another setting, whose values
 	// somebody waits for.
 	stretchHaste = 15
+	// stretchSoon and EdgeDetailEvery after it are when the second and third read
+	// at a setting are due, whatever they cost: what the first one found, of the
+	// first capture after the change, does not stand for seconds.
+	stretchSoon = 50 * time.Millisecond
 )
 
 // momentCarry is the moments read last, carried to the frames until the next
@@ -46,6 +50,7 @@ type momentCarry struct {
 	next  time.Time        // of another setting
 	again time.Time        // of the same one
 	on    bool             // somebody asks for them (instrument.LeaseMoments)
+	early int              // the reads so far at this setting, or since somebody asks, up to the third
 	turn  uint64           // the reads so far: each goes elsewhere in its quarter
 }
 
@@ -59,7 +64,15 @@ func (c *HALCycle) readMoments(ctx context.Context, f *sample.Frame, w hal.Windo
 	defer func() {
 		now := time.Now()
 		took := now.Sub(start)
-		m.next, m.again = now.Add(stretchHaste*took), start.Add(max(stretchShare*took, EdgeDetailEvery))
+		m.next = now.Add(stretchHaste * took)
+		switch m.early = min(m.early+1, 3); m.early {
+		case 1:
+			m.again = now.Add(stretchSoon)
+		case 2:
+			m.again = now.Add(EdgeDetailEvery)
+		default:
+			m.again = start.Add(max(stretchShare*took, EdgeDetailEvery))
+		}
 	}()
 	raw, buckets := c.rawContent(), f.Len()/2
 	if w.Span <= 0 || buckets == 0 || c.plan.Content != 0 && !c.plan.Content.Has(raw) {
