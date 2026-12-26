@@ -109,5 +109,22 @@ run(async (t) => {
     t.ok(r.ok === false && !!r.err && (await status()).holdoff_s === 0.002, "W4 the scope refuses a negative one too: " + JSON.stringify(r));
   });
 
+  await walk("W5", async () => {
+    await page.evaluate(() => curSet("t"));
+    // drawn counts the frames the cursors are drawn on in a second
+    // TRLC-LINKS: REQ-DSO-180
+    const drawn = () => page.evaluate(async () => {
+      const draw = drawCursors; let n = 0;
+      // TRLC-LINKS: REQ-DSO-180
+      drawCursors = () => { n++; draw(); };
+      redraw(); await new Promise((r) => setTimeout(r, 1000));
+      drawCursors = draw;
+      return n;
+    });
+    t.ok(await drawn() > 0, "W5 SCOPE draws the cursors that are on");
+    await page.evaluate(() => { setWs("spectrum"); setWsView("FFT"); });
+    t.ok(await drawn() === 0, "W5 SPECTRUM's FFT, which has no cursors, draws none");
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

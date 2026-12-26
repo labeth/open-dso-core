@@ -49,7 +49,7 @@ function redraw() {
   if (view.mode === "SPG") { drawSpgMain(); glEndFrame(); return; }   // SPECTRUM's waterfall (app_views.js)
   if (view.mode === "BODE") { drawBodeMain(); glEndFrame(); return; } // SPECTRUM's Bode plot (app_views.js)
   if (view.mode === "XY") { drawXY(); drawCursors(); drawBoxZoom(ctx); glEndFrame(); return; }
-  if (view.mode === "FFT") { drawFFT(); drawCursors(); drawBoxZoom(ctx); glEndFrame(); drawNav(); return; }
+  if (view.mode === "FFT") { drawFFT(); drawBoxZoom(ctx); glEndFrame(); drawNav(); return; }
   if (view.persist && GLR && frame && !frame.is_env) {
     // Afterglow: grid + refs paint on the screen; the live traces accumulate
     // (with per-frame fade) in a GL framebuffer that is then composited over the
