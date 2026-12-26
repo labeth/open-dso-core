@@ -87,6 +87,7 @@ type HALCycle struct {
 	lastRaw time.Time             // when a live picture was last read as samples (liveEnvelope)
 	eresLen int                   // the boxcar a board that filters nothing gets in software (haleres.go)
 	noPeak  string                // why the peak detect chosen is not in effect (sayPeak), said once
+	peakAt  time.Time             // when the board is asked again whether it is (peakAgain)
 	thinned string                // the mode said to work on a thinned record (sayThinned)
 	basis   basisMemo
 	match   matchMove   // where the last serial trigger's point was moved to (placeTrigger)
@@ -288,6 +289,8 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	settled := c.stopUnsettled(s)
 	if settled {
 		s, gen = c.cur, c.gen // the stop waits for one capture more
+	} else if c.peakAgain() {
+		c.gen = 0 // committed again, for the peak detect
 	}
 	// a stop alone: a setting committed with it shows the record again
 	committed, stopAlone := false, c.running && c.stopOnly(s)
@@ -404,10 +407,14 @@ func (c *HALCycle) captureFailed(step failStep, what string, err error) {
 	}
 }
 
-// ArmFailed logs the failure and pauses before the next pass.
+// ArmFailed logs the failure and pauses before the next pass. A plan the board
+// refuses to arm (the memory for its stream is gone) is made again there.
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) ArmFailed(err error) {
 	c.captureFailed(failArm, "arm", err)
+	if _, refused := hal.AsRefusal(err); refused {
+		c.gen = 0 // the board cannot run what it planned any more: it plans again
+	}
 	time.Sleep(c.cfg.IdleWait)
 }
 
@@ -1095,6 +1102,8 @@ func (c *HALCycle) peakWhy(r hal.Request) string {
 	switch {
 	case errors.As(err, &no) && no.Feature == hal.ModeRefusal:
 		return no.Reason
+	case err == nil && p.Instead != nil:
+		return p.Instead.Reason
 	case err == nil && p.AcqDecim > 1 && p.Content.Has(sample.RawDecimated):
 		return picks
 	}
@@ -1116,12 +1125,7 @@ func (c *HALCycle) unpeaked(r hal.Request) hal.Request {
 // picked samples extremes. A chosen one that comes to be so is said once.
 // TRLC-LINKS: REQ-DSO-012
 func (c *HALCycle) sayPeak() {
-	r := c.cur.Request()
-	r.Mode, r.Trigger = hal.PeakDetect, new(c.cur.WantedSpec())
-	if c.rolls() {
-		r.Mode, r.Peaks = hal.RollMode, true
-	}
-	why := c.peakWhy(r)
+	why := c.peakWhy(c.peakRequest())
 	c.inst.SetPeakWhy(why, c.cur.TimeDivS)
 	if c.cur.Mode != hal.PeakDetect {
 		why = ""
@@ -1130,6 +1134,31 @@ func (c *HALCycle) sayPeak() {
 		c.inst.Refused(hal.Refuse("peak detect", why))
 	}
 	c.noPeak = why
+}
+
+// peakRequest is the committed state's request in peak detect.
+// TRLC-LINKS: REQ-DSO-012
+func (c *HALCycle) peakRequest() hal.Request {
+	r := c.cur.Request()
+	r.Mode, r.Trigger = hal.PeakDetect, new(c.cur.WantedSpec())
+	if c.rolls() {
+		r.Mode, r.Peaks = hal.RollMode, true
+	}
+	return r
+}
+
+// peakAgainEvery is how often a peak detect that is not to be had is asked for.
+const peakAgainEvery = time.Second
+
+// peakAgain reports that the peak detect chosen, which the board did not have
+// when the state was committed, is to be had now: the memory for it is back.
+// TRLC-LINKS: REQ-DSO-012
+func (c *HALCycle) peakAgain() bool {
+	if c.noPeak == "" || !c.running || c.rolls() || time.Now().Before(c.peakAt) {
+		return false
+	}
+	c.peakAt = time.Now().Add(peakAgainEvery)
+	return c.peakWhy(c.peakRequest()) == ""
 }
 
 // sayThinned says it, once each time the average or the enhanced resolution is

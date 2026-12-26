@@ -90,6 +90,9 @@ type Result struct {
 	// ramp, a sine; top and base are its extremes), or its edge was seen in
 	// the envelope alone: an overshoot or preshoot is not defined.
 	ShootUnknown bool `json:"shoot_unknown,omitempty"`
+	// Gaps: the record has gaps (a roll of chunks), and no stretch between them
+	// holds a whole period of what swings in it (OfFrame).
+	Gaps bool `json:"gaps,omitempty"`
 	// Dense: the envelope's buckets mostly span the swing, whatever the
 	// samples told of its mean since (EnvAliased).
 	Dense bool `json:"-"`

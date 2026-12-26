@@ -252,6 +252,9 @@ func appendMeasureResultJSON(dst []byte, m *measure.Result) ([]byte, error) {
 	if m.ShootUnknown {
 		dst = append(dst, `,"shoot_unknown":true`...)
 	}
+	if m.Gaps {
+		dst = append(dst, `,"gaps":true`...)
+	}
 	return append(dst, '}'), nil
 }
 

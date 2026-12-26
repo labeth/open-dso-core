@@ -63,10 +63,12 @@ type halRoll struct {
 	lastAt  time.Time           // when the newest samples came
 	again   bool                // the stream started again under a kept view: its first block is placed by the host clock
 	pubAt   time.Time
-	fresh   bool   // samples since the last frame
-	shown   bool   // the newest frame published is the view's (a STOP keeps the image it ran on)
-	refused uint64 // the generation whose roll the board refused: it captures
-	fails   int    // the starts that failed in a row for another reason
+	fresh   bool     // samples since the last frame
+	shown   bool     // the newest frame published is the view's (a STOP keeps the image it ran on)
+	refused uint64   // the generation whose roll the board refused: it captures
+	fails   int      // the starts that failed in a row for another reason
+	tried   hal.Plan // the plan the last start was for
+	instead bool     // the view rolls another way than asked for, and the user was told (sayRoll)
 }
 
 // rollPayload is the board's roll stream payload: captured chunks, else a
@@ -143,14 +145,17 @@ func (c *HALCycle) rollStep(ctx context.Context) bool {
 		}
 		if c.running {
 			r.volts = nil // leaving roll: the next roll starts a fresh view
+			r.instead = false
 		}
 		return false
 	}
 	if r.running {
-		if plan, err := c.rollPlan(); err != nil || !sameRoll(plan, r.plan) {
+		plan, err := c.rollPlan()
+		if err != nil || !sameRoll(plan, r.plan) {
 			c.rollStop() // the board rolls this state another way now (its roll stream)
 			return false
 		}
+		c.sayRoll(plan.Instead)
 	}
 	if !r.running { //nolint:nestif // one start, with what its failure leads to
 		if time.Now().Before(r.retryAt) {
@@ -159,15 +164,23 @@ func (c *HALCycle) rollStep(ctx context.Context) bool {
 		}
 		if err := c.rollStart(); err != nil {
 			c.cfg.Logf("roll: %v", err)
-			if _, refused := hal.AsRefusal(err); !refused && r.fails+1 < rollTries {
-				r.fails++ // the board's error, not its answer: started again
-				r.retryAt = time.Now().Add(rollRetry << r.fails)
+			_, refused := hal.AsRefusal(err)
+			if r.fails+1 < rollTries && (!refused || c.rollsAnotherWay()) {
+				if r.fails++; !refused { // the board's error, not its answer: started again
+					r.retryAt = time.Now().Add(rollRetry << r.fails)
+				}
 				return true
 			}
-			// the board does not roll this state: it captures until the next commit
+			// The board does not roll this state: it captures until the next
+			// commit. The whole state is committed again for the captures, on
+			// their image: the stream's may be loaded.
 			r.refused, r.fails = c.gen, 0
-			if err := c.b.Acquirer().Configure(c.plan); err != nil {
-				c.cfg.Logf("roll: the capture plan again: %v", err)
+			c.gen = 0
+			if !refused {
+				err = hal.Refuse("roll", err.Error())
+			}
+			if len(c.cur.Request().Channels) > 0 { // else nothing is to be seen either way
+				c.inst.Refused(err)
 			}
 			return false
 		}
@@ -178,6 +191,28 @@ func (c *HALCycle) rollStep(ctx context.Context) bool {
 		c.rollPublish()
 	}
 	return true
+}
+
+// rollsAnotherWay reports that the board, after it refused to start a roll,
+// plans another one for the same state (chunks for a stream it has no memory for).
+// TRLC-LINKS: REQ-DSO-010
+func (c *HALCycle) rollsAnotherWay() bool {
+	plan, err := c.rollPlan()
+	return err == nil && !sameRoll(plan, c.roll.tried)
+}
+
+// sayRoll tells the user, once, why the view rolls another way than asked for
+// (hal.Plan.Instead); nil: it rolls as asked.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-012
+func (c *HALCycle) sayRoll(why *hal.Refusal) {
+	if c.roll.instead == (why != nil) {
+		return
+	}
+	c.roll.instead = why != nil
+	c.sayPeak() // a rolling peak detect is the stream's
+	if why != nil && c.cur.Mode != hal.PeakDetect {
+		c.inst.Refused(why)
+	}
 }
 
 // rollCommit commits state s while the view rolls: the board takes it
@@ -238,10 +273,12 @@ func (c *HALCycle) rollStart() error {
 	r := &c.roll
 	st, payload, _ := c.rollPayload()
 	c.stopArmed()
+	r.tried = hal.Plan{}
 	plan, err := c.rollPlan()
 	if err != nil {
 		return err
 	}
+	r.tried = plan
 	if err := c.b.Acquirer().Configure(plan); err != nil {
 		return err
 	}
@@ -272,6 +309,7 @@ func (c *HALCycle) rollStart() error {
 	}
 	r.fresh, r.pubAt = true, time.Time{}
 	c.inst.SetRun(instrument.Rolling)
+	c.sayRoll(plan.Instead)
 	return nil
 }
 

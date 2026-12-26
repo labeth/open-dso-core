@@ -76,6 +76,10 @@ type Plan struct {
 	IndexStep int
 	Precision PrecisionSpec
 	Note      string // why the plan differs from the request, for the user
+	// Instead is why the plan is not the way of capture asked for, which the board
+	// cannot run now (no memory for its stream) but may again later: the user is
+	// told, and the planner asked again while this one runs. nil: it is.
+	Instead *Refusal
 }
 
 // PrecisionSpec is a finer conditioned word stream the board computes beside

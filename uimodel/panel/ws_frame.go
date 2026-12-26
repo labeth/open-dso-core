@@ -514,27 +514,18 @@ func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
 	}
 	cpl := s.cpl[ch]
 	if cpl != dsp.CoupleDC {
-		sig = dsp.CoupleDisplayInto(buf, sig, cpl)
 		off = 0
 	}
-	q := f.Precision(ch)
-	if len(q) < valid {
-		q = nil
-	} else {
-		q = q[:valid]
-	}
-	if a, b := measure.Range(f); b-a < len(sig) { // a roll view's captured stretch
-		sig = sig[a:b]
-		if len(q) >= b {
-			q = q[a:b]
-		} else {
-			q = nil
+	m := measure.OfFrame(f, sig, f.Precision(ch), func(sig []uint8, q []uint16) *measure.Result {
+		if cpl != dsp.CoupleDC {
+			sig = dsp.CoupleDisplayInto(buf, sig, cpl)
 		}
-	}
-	m := measure.ComputeAcquisition(sig, q, vpc, off, f.SampleS, cpl, f.Cond.Guard)
-	if f.Content == sample.PeakPairs && m != nil {
-		m = m.OfEnvelope(f, ch, sig, vpc, off, f.SampleS, cpl)
-	}
+		m := measure.ComputeAcquisition(sig, q, vpc, off, f.SampleS, cpl, f.Cond.Guard)
+		if f.Content == sample.PeakPairs && m != nil {
+			m = m.OfEnvelope(f, ch, sig, vpc, off, f.SampleS, cpl)
+		}
+		return m
+	})
 	m = m.WithClip(measure.TraceClips(&f.Traces[ch], valid))
 	// After the timing: the invert swaps rise and fall and complements the
 	// duty, which the envelope's timing would otherwise put back.

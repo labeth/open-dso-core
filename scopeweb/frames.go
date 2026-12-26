@@ -363,8 +363,7 @@ func traceMeas(f *sample.Frame, t *sample.Trace, cpl int) *measure.Result {
 	unit := t.Format.Unit8()
 	vpc := t.Scale.PerCode * unit
 	off := -(float64(t.Format.Mid) - t.Scale.Zero) * t.Scale.PerCode
-	lo, hi := measure.Range(f)
-	return measure.ComputeTrace(t, lo, hi, vpc, off+t.Scale.OffsetV, f.SampleS, cpl, f.Cond.Guard)
+	return measure.TraceOfFrame(f, t, vpc, off+t.Scale.OffsetV, cpl)
 }
 
 // couplingName is a coupling as the wire names it.
@@ -571,29 +570,24 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	inv := sc.Inverted() // measure what the inverted trace shows
 	key := shape.MeasKey{Seq: f.Seq, Cpl1: cpl[0], Cpl2: cpl[1], Vpc: vpc, Off: moff, SampleS: f.SampleS, Inv: inv, Scale: f.ScaleGen}
 	mv := s.meas.Get(key, q.MeasThrottle, func() shape.MeasVal {
-		a, b := measure.Range(f) // a roll view's captured stretch
-		part := func(ch int, c []uint8) []uint8 {
+		codes, moff := measuredCodes(f, [2][]uint8{c1, c2}, lent, moff, vpc)
+		of := func(ch int) *measure.Result {
+			part := func(sig []uint8, q []uint16) *measure.Result {
+				if q == nil && f.Flags.Has(sample.Roll) { // the codes had their gaps' share in the mean taken off
+					sig = dsp.CoupleDisplay(sig, cpl[ch])
+				}
+				m := measure.ComputeAcquisition(sig, q, vpc[ch], moff[ch], f.SampleS, cpl[ch], f.Cond.Guard)
+				if f.Content == sample.PeakPairs {
+					m = m.OfEnvelope(f, ch, sig, vpc[ch], moff[ch], f.SampleS, cpl[ch])
+				}
+				return m
+			}
 			if f.Traces[ch].Absent() { // the flat line as it is
-				return c
+				return part(codes[ch], nil)
 			}
-			return c[a:b]
+			return measure.OfFrame(f, codes[ch], lineWords(f, ch), part)
 		}
-		codes, moff := measuredCodes(f, [2][]uint8{part(0, c1), part(1, c2)}, lent, moff, vpc)
-		qa := func(q []uint16) []uint16 {
-			if len(q) < b {
-				return nil
-			}
-			return q[a:b]
-		}
-		v := shape.MeasVal{
-			M1:  measure.ComputeAcquisition(codes[0], qa(lineWords(f, 0)), vpc[0], moff[0], f.SampleS, cpl[0], f.Cond.Guard),
-			M2:  measure.ComputeAcquisition(codes[1], qa(lineWords(f, 1)), vpc[1], moff[1], f.SampleS, cpl[1], f.Cond.Guard),
-			Seq: f.Seq, EdgeRead: engine.EdgeRead(f),
-		}
-		if f.Content == sample.PeakPairs {
-			v.M1 = v.M1.OfEnvelope(f, 0, codes[0], vpc[0], moff[0], f.SampleS, cpl[0])
-			v.M2 = v.M2.OfEnvelope(f, 1, codes[1], vpc[1], moff[1], f.SampleS, cpl[1])
-		}
+		v := shape.MeasVal{M1: of(0), M2: of(1), Seq: f.Seq, EdgeRead: engine.EdgeRead(f)}
 		// the raw rail state, before the coupling
 		low1, high1 := traceClips(f, 0)
 		low2, high2 := traceClips(f, 1)
