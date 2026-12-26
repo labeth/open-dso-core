@@ -1186,8 +1186,9 @@ decisions:
   decision: 'hal.ScreenRequest gains Record: the whole stored record, raw, as one window. On a board whose readout
     is a hal.ScreenReader, HALCycle reads live frames through its screen window (an envelope unless a lease needs
     the samples) and, once the run stops, reads the stored record whole and holds it: a finished SINGLE shows its
-    live frame and then its record, a STOP lets the capture it lands in finish (forced after 100 ms without a
-    trigger, as the CML''s stop wait) and shows that record whole, a mask stop-on-fail shows the failing record
+    live frame and then its record, a STOP lets the capture it lands in finish when its record is whole within a
+    second (forced after 100 ms without a trigger, as the CML''s stop wait) and shows that record whole, and gives a
+    slower one up, the last picture staying (at 50 s/div a STOP waited for minutes); a mask stop-on-fail shows the failing record
     whole, and an average stays shown. A setting committed while stopped shows the held record again with the
     same ContentID, without reading the board. A board without a ScreenReader behaves as before.'
   consequences:
