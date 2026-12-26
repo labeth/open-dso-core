@@ -42,8 +42,9 @@ type Board interface {
 
 	// Reclaim re-drives the vendor app's stop and kill when vendor holders
 	// are found again after the takeover (a crash between the persist and
-	// the kill, or an init-respawned vendor app). On a scope of another model
-	// it kills nothing and sets res.Foreign: the supervisor lets go of it.
+	// the kill, or an init-respawned vendor app). On a scope of another model,
+	// or one it cannot drive as it did not inherit the bus, it kills nothing
+	// and sets res.Foreign: the supervisor lets go of it.
 	Reclaim(res *TakeoverResult)
 
 	// Probe is the read-only device fingerprint the probe RPC returns;
