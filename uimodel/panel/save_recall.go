@@ -28,6 +28,12 @@ type setupPeeker interface {
 	PeekSetup(slot int) (settings.Settings, bool)
 }
 
+// setupWriter takes the setup as it is now and returns the write of it, which may
+// take a stick's time.
+type setupWriter interface {
+	SetupWriter(slot int) func() error
+}
+
 // setupCurrent gives the whole setup a save would write now (the Save/Recall
 // lamp compares it).
 type setupCurrent interface {
@@ -41,7 +47,12 @@ const setupCheckEvery = 250 * time.Millisecond
 
 // noteSetup takes the settings now as those of slot n.
 // TRLC-LINKS: REQ-DSO-136
-func (c *Controller) noteSetup(n int) {
+func (c *Controller) noteSetup(n int) { c.setupNow(n)() }
+
+// setupNow keeps the settings of now; the function returned takes them as those of
+// slot n.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) setupNow(n int) func() {
 	fingerprint := setupPrint(c.snap())
 	c.mu.Lock()
 	m := c.setups
@@ -50,10 +61,12 @@ func (c *Controller) noteSetup(n int) {
 	if sc, ok := m.(setupCurrent); ok {
 		cur = sc.CurrentSetup()
 	}
-	c.mu.Lock()
-	c.lastSetup, c.lastSetupPrint, c.lastSetupSt = n, fingerprint, cur
-	c.setupSameAt = time.Time{}
-	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.lastSetup, c.lastSetupPrint, c.lastSetupSt = n, fingerprint, cur
+		c.setupSameAt = time.Time{}
+		c.mu.Unlock()
+	}
 }
 
 // sameAsSavedSetup reports whether the settings are still those last saved
@@ -288,24 +301,80 @@ func (s *SharedSetups) Slots() []SetupSlot {
 	return out
 }
 
-// saveSlot stores every setting and the workspace in slot n.
+// errSetupSaving refuses a save, and a recall of the same setup, while one is
+// written.
+var errSetupSaving = errors.New("a setup is being saved")
+
+// saveSlot stores every setting and the workspace in slot n. The notice says that
+// it is being saved, and how that ended.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) saveSlot(n int) error {
+	var failed error
+	inline := !c.looping.Load()
+	err := c.saveSlotThen(n, func(err error) {
+		if err != nil {
+			err = fmt.Errorf("Setup %02d not saved: %s", n, cut(err.Error(), 70)) //nolint:staticcheck // a notice
+			c.toast(err.Error(), 4*time.Second)
+		} else {
+			c.toast(fmt.Sprintf("Setup saved to slot %d", n), 1500*time.Millisecond)
+		}
+		if inline {
+			failed = err
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return failed
+}
+
+// saveSlotThen takes every setting and the workspace as they are now and writes
+// them to slot n off the panel goroutine, for a stick may take seconds and the keys
+// go on meanwhile; done hears how it ended, from there. Without the panel's loop it
+// all runs here.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) saveSlotThen(n int, done func(error)) error {
 	c.mu.Lock()
-	m := c.setups
+	m, busy := c.setups, c.setupSaving != 0
+	if m != nil && !busy {
+		c.setupSaving = n
+	}
 	c.mu.Unlock()
-	if m == nil {
+	switch {
+	case m == nil:
 		return errors.New("setup memory unavailable")
+	case busy:
+		return errSetupSaving
 	}
-	if err := m.SaveSetup(n); err != nil {
-		c.logf("panel: setup slot %d: %v", n, err)
-		return errors.New("save failed")
+	write := func() error { return m.SaveSetup(n) }
+	if w, ok := m.(setupWriter); ok {
+		write = w.SetupWriter(n)
 	}
-	c.refreshSlot(n)
-	c.noteSetup(n)
-	c.mu.Lock()
-	c.toastLocked(fmt.Sprintf("Setup saved to slot %d", n), 1500*time.Millisecond)
-	c.mu.Unlock()
+	note := c.setupNow(n)
+	ended := func() {
+		c.mu.Lock()
+		c.setupSaving = 0
+		c.mu.Unlock()
+	}
+	run := func() {
+		err := write()
+		if err != nil {
+			c.logf("panel: setup slot %d: %v", n, err)
+		} else {
+			c.refreshSlot(n)
+			note()
+		}
+		ended()
+		done(err)
+	}
+	if !c.looping.Load() {
+		run()
+		return nil
+	}
+	c.toast(fmt.Sprintf("Setup %02d: saving...", n), 10*time.Second)
+	if !c.job(run) {
+		ended()
+	}
 	return nil
 }
 
@@ -313,10 +382,13 @@ func (c *Controller) saveSlot(n int) error {
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) recallSlot(n int) error {
 	c.mu.Lock()
-	m := c.setups
+	m, saving := c.setups, c.setupSaving == n
 	c.mu.Unlock()
 	if m == nil {
 		return errors.New("setup memory unavailable")
+	}
+	if saving {
+		return errSetupSaving
 	}
 	into := ""
 	if w := c.slotWorkspace(n); w >= 0 {

@@ -24,3 +24,18 @@ func TestARecalledPulseLevelStaysInVolts(t *testing.T) {
 		t.Errorf("recalled: at its level %v, %g V, share %g", m.PulseAtLevel(), s.Trigger.LevelV(), s.Qual.PulseLvl)
 	}
 }
+
+// A setup's writer holds the setup of when it was taken, not of when it is written.
+// TRLC-LINKS: REQ-DSO-072
+func TestASetupWriterKeepsTheSetupOfThePress(t *testing.T) {
+	now := Settings{TdivS: 1e-3}
+	s := Slots{KV: FileKV{Dir: t.TempDir()}, Key: SlotFile, Collect: func() Settings { return now }, Apply: func(Settings) {}}
+	write := s.SetupWriter(3)
+	now.TdivS = 2e-3
+	if err := write(); err != nil {
+		t.Fatal(err)
+	}
+	if st, ok := s.PeekSetup(3); !ok || st.TdivS != 1e-3 {
+		t.Errorf("setup 3 holds %g s/div, %v", st.TdivS, ok)
+	}
+}

@@ -46,11 +46,17 @@ func (s Slots) key(n int) string {
 
 // SaveSetup stores the current setup in slot n.
 // TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
-func (s Slots) SaveSetup(n int) error {
+func (s Slots) SaveSetup(n int) error { return s.SetupWriter(n)() }
+
+// SetupWriter takes the current setup now; the function returned stores it in
+// slot n, which takes a stick's time.
+// TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
+func (s Slots) SetupWriter(n int) func() error {
 	if s.Collect == nil {
-		return errors.New("setup memory unavailable")
+		return func() error { return errors.New("setup memory unavailable") }
 	}
-	return Save(s.KV, s.key(n), s.setup())
+	st := s.setup()
+	return func() error { return Save(s.KV, s.key(n), st) }
 }
 
 // RecallSetup applies the setup stored in slot n; an empty slot is an error.

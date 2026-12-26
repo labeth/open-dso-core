@@ -73,11 +73,14 @@ type HD struct {
 	steps    uint64 // counts the changes of hist
 	saved    chan hdSavedAs
 	savedNow bool
-	swallow  [hdFingers]bool            // the fingers that woke the screen
-	down     [hdFingers]gesture.Contact // the fingers of opt.Contacts, their last reports
-	told     time.Time                  // the latest time the recogniser was told
-	taken    [32]gesture.Contact
-	dragNo   uint64 // counts the drags
+
+	setupEnd    chan hdSavedAs // how the writing of a setup ended
+	setupSaving bool
+	swallow     [hdFingers]bool            // the fingers that woke the screen
+	down        [hdFingers]gesture.Contact // the fingers of opt.Contacts, their last reports
+	told        time.Time                  // the latest time the recogniser was told
+	taken       [32]gesture.Contact
+	dragNo      uint64 // counts the drags
 
 	mu       sync.Mutex
 	pub      HDState // what the drawing goroutine takes from u
@@ -115,7 +118,7 @@ type hdSpot struct {
 	t    float64 // seconds from the trigger
 }
 
-// hdSavedAs is how the saving of a picture ended.
+// hdSavedAs is how the saving of a picture or a setup ended.
 type hdSavedAs struct {
 	name string
 	err  error
@@ -179,7 +182,7 @@ func (c *Controller) EnableHD(opt HDOptions) (*HD, error) {
 	}
 	h := &HD{
 		c: c, eng: e, opt: opt, rec: gesture.New(), hist: history.New(), events: make([]gesture.Event, 0, 32),
-		saved: make(chan hdSavedAs, 1),
+		saved: make(chan hdSavedAs, 1), setupEnd: make(chan hdSavedAs, 1),
 	}
 	h.u.Board, h.u.Fit, h.u.Layout, h.u.History = opt.Board, opt.Fit, touchui.LayoutOf, h.hist
 	h.steps = 1
@@ -500,6 +503,7 @@ func (h *HD) Tick() {
 		}
 	default:
 	}
+	h.setupEnds()
 	if h.drag.id != "" {
 		h.changes.Add(1)
 	}

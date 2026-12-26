@@ -1194,19 +1194,39 @@ func (h *HD) setup(n int, what string) {
 	h.saveSetup(n)
 }
 
-// saveSetup writes setup n.
+// saveSetup writes setup n off this goroutine; setupEnds says how it ended.
 // TRLC-LINKS: REQ-DSO-417
 func (h *HD) saveSetup(n int) {
 	if h.sweeping() {
 		return
 	}
 	name := join("Setup ", itoa(n))
-	if err := h.c.saveSlot(n); err != nil {
-		h.say(HDSaveFailed, name, "Not saved")
+	if h.setupSaving {
+		h.refuse(name, "One is being saved")
 		return
 	}
-	_ = h.c.hdSaid(time.Time{})
-	h.say(HDSaved, name, "Saved")
+	h.setupSaving = true
+	h.say(HDChange, name, "Being saved")
+	if err := h.c.saveSlotThen(n, func(err error) { h.setupEnd <- hdSavedAs{name, err} }); err != nil {
+		h.setupEnd <- hdSavedAs{name, err}
+	}
+	h.setupEnds()
+}
+
+// setupEnds says how the writing of a setup ended, once it has.
+// TRLC-LINKS: REQ-DSO-417
+func (h *HD) setupEnds() {
+	select {
+	case s := <-h.setupEnd:
+		h.setupSaving = false
+		_ = h.c.hdSaid(time.Time{})
+		if s.err != nil {
+			h.say(HDSaveFailed, s.name+" not saved", hdReason(s.err.Error()))
+		} else {
+			h.say(HDSaved, s.name, "Saved")
+		}
+	default:
+	}
 }
 
 // ---- names ----

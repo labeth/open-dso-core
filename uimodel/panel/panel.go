@@ -260,6 +260,7 @@ type Controller struct {
 	ledLit         lampKey   // the lamps lit
 	ledSet         bool
 	ledMu          sync.Mutex        // one lamp update at a time, snapshot to latch (pushLEDs)
+	setupSaving    int               // the slot being written, 0 none (saveSlotThen)
 	lastSetup      int               // the slot last saved or recalled (Save/Recall lamp)
 	lastSetupPrint string            // the settings then (a store without setupCurrent)
 	lastSetupSt    settings.Settings // the setup then, as a save writes it
@@ -269,6 +270,8 @@ type Controller struct {
 	slotSum        [setupSlots + 1]string // the FILE rows' summaries
 	slotWS         [setupSlots + 1]int    // the workspace each slot holds (-1 unknown)
 	remoteNotices  bool                   // show REMOTE notes on the LCD
+	bootWant       string                 // the next boot's target that is being written, "" none
+	bootWriting    bool                   // bootWrite runs
 	bootTarget     hal.BootTarget         // the board's next-boot choice; nil: the board has none
 	saverMin       int                    // Screen saver after this many minutes without input (0 = off)
 	skin           int                    // the colour skin, an index of design.Skins
