@@ -29,6 +29,8 @@ for (const off of [0, 1]) {
     // TRLC-LINKS: REQ-DSO-023
     chanName: (n) => "C" + n,
     // TRLC-LINKS: REQ-DSO-023
+    readsNow: () => true,
+    // TRLC-LINKS: REQ-DSO-023
     measBound: () => null,
   };
   vm.createContext(c);

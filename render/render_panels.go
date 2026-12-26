@@ -164,6 +164,13 @@ func timedFor(ch int, base *measure.Result, cache bool, vpc, off, ss float64, ta
 	return t.timed
 }
 
+// reads reports that the readouts of frame f are shown: it holds samples, taken
+// at the settings of now (sample.Frame.Reads).
+// TRLC-LINKS: REQ-DSO-311
+func (hud *HUD) reads(f *sample.Frame) bool {
+	return f != nil && f.Len() > 0 && f.Reads(hud.Running, hud.ScaleGen)
+}
+
 // chanMeasure is one channel's calibrated measurement of the frame, as the
 // readouts show it (the probe-scaled V/div, the software coupling, the
 // display invert); nil without the channel.
@@ -190,9 +197,13 @@ func chanMeasure(f *sample.Frame, hud HUD, ch int) *measure.Result {
 			q = nil
 		}
 	}
-	m := measFor(ch, sig, a, b, q, f.Cond.Guard, f.Seq, f.ContentID, vpc, off, hud.SampleS, probe, cpl, hud.Running)
+	seq := f.Seq
+	if !hud.reads(f) {
+		seq = 0 // for the layout alone: kept for no other picture
+	}
+	m := measFor(ch, sig, a, b, q, f.Cond.Guard, seq, f.ContentID, vpc, off, hud.SampleS, probe, cpl, hud.Running)
 	if f.Content == sample.PeakPairs {
-		m = timedFor(ch, m, f.Seq != 0, vpc, off, hud.SampleS, func(m *measure.Result) *measure.Result {
+		m = timedFor(ch, m, seq != 0, vpc, off, hud.SampleS, func(m *measure.Result) *measure.Result {
 			return m.OfEnvelope(f, ch, dsp.CoupleDisplay(sig, cpl)[a:b], vpc, off, hud.SampleS, cpl)
 		})
 	}

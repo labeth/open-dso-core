@@ -640,3 +640,40 @@ func TestZonesPostedAcrossAnInvert(t *testing.T) {
 		t.Errorf("the zone was %g..%g V on the signal and is %g..%g V now", before.VLo, before.VHi, after.VLo, after.VHi)
 	}
 }
+
+// A live frame from before a V/div change, or taken while the input settled,
+// goes to the page without measurements, and its reading is not given with the
+// next one's.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-164, REQ-DSO-311
+func TestAPictureOfOtherSettingsIsNotMeasured(t *testing.T) {
+	c1 := make([]uint8, 512)
+	for i := range c1 {
+		c1[i] = 60 + uint8(i/50%2)*140
+	}
+	m := instrument.New(instrument.State{TimeDivS: 1e-4, Running: true, Channels: []hal.Channel{{On: true, VoltsDiv: 1, Probe: 1}, {VoltsDiv: 1, Probe: 1}}}, nil)
+	s := scopeweb.New(scopeweb.Config{Frames: fanout.NewFrames(), Instrument: m})
+	reply := func(seq, gen uint64, unsettled bool) wire.FrameReply {
+		f := &sample.Frame{Seq: seq, ScaleGen: gen, WinPoints: 512, TriggerAt: 256, SampleS: 1e-6, Traces: []sample.Trace{{Codes8: c1, Valid: 512}, {Ch: 1, Codes8: c1, Valid: 512}}}
+		f.Status.Unsettled = unsettled
+		return s.BuildReply(f, scopeweb.ReplyQuery{Cols: 512, Vpc: [2]float64{1. / 32, 1. / 32}, PosFrac: 0.5, MeasThrottle: true})
+	}
+	gen := m.State().ScaleGen
+	was := reply(1, gen, false)
+	if was.M1 == nil || was.ScaleGen != gen {
+		t.Fatalf("at the settings: %+v, generation %d", was.M1, was.ScaleGen)
+	}
+	_ = m.Change(func(s *instrument.State) error { s.Channels[0].BWLimit = 20e6; return nil })
+	if r := reply(2, gen, false); r.M1 != nil || r.MeasSeq != 0 || len(r.C1) == 0 {
+		t.Errorf("a frame of the settings before: %+v, %d values", r.M1, len(r.C1))
+	}
+	if r := reply(3, gen+1, true); r.M1 != nil {
+		t.Errorf("a frame while the input settled: %+v", r.M1)
+	}
+	if r := reply(4, gen+1, false); r.M1 == nil || r.MeasSeq != 4 {
+		t.Errorf("the first frame at rest: %+v of frame %d", r.M1, r.MeasSeq)
+	}
+	_ = m.Change(func(s *instrument.State) error { s.Running, s.Channels[0].VoltsDiv = false, 2; return nil })
+	if r := reply(5, gen+1, false); r.M1 == nil {
+		t.Error("a stopped record is not measured")
+	}
+}

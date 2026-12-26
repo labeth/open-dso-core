@@ -105,6 +105,7 @@ type FrameReply struct {
 	// read: statistics count each reading once.
 	MeasSeq  uint64
 	EdgeRead uint64
+	ScaleGen uint64 // the settings the frame's values are of (sample.Frame.ScaleGen)
 
 	Clip1 bool // CH1 railed against the ADC full scale
 	Clip2 bool // CH2 railed — readings/measurements suspect
@@ -230,7 +231,7 @@ func (f *Frame) replyHeader(rep *FrameReply) {
 		WindowNs: rep.WindowNs, GapNs: rep.GapNs, Ptp: rep.Ptp, Interp: rep.Interp,
 		Norm: rep.Norm, Trigd: rep.Trigd, Coherent: rep.Coherent, Degraded: rep.Degraded,
 		Filter: rep.Filter, FilterGuard: rep.FilterGuard, BandwidthHz: rep.BandwidthHz, PassbandHz: rep.PassbandHz, DroopHz: rep.DroopHz,
-		NoiseGainIdeal: rep.NoiseGainIdeal, MeasSeq: rep.MeasSeq, EdgeRead: rep.EdgeRead,
+		NoiseGainIdeal: rep.NoiseGainIdeal, MeasSeq: rep.MeasSeq, EdgeRead: rep.EdgeRead, ScaleGen: rep.ScaleGen,
 	}
 	switch {
 	case rep.PeakDetect:

@@ -22,7 +22,8 @@ type trigFreq struct {
 	hz   float64 // 0: none to read
 	ch   int
 	at   time.Time
-	owed bool // the frame on screen is newer than hz
+	owed bool   // the frame on screen is newer than hz
+	gen  uint64 // the settings hz was read at (sample.Frame.ScaleGen)
 }
 
 // trigFreqFrame measures the trigger channel on frame f, at most every
@@ -31,7 +32,7 @@ type trigFreq struct {
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-014
 func (c *Controller) trigFreqFrame(a *anaState, s *sv, f *sample.Frame) {
 	src := s.chOf(s.st.TrigSource)
-	if a.trig.ch == src && !a.trig.at.IsZero() && s.now.Sub(a.trig.at) < trigFreqEvery && !s.now.Before(a.trig.at) {
+	if a.trig.ch == src && readAt(&s.st, a.trig.gen) && !a.trig.at.IsZero() && s.now.Sub(a.trig.at) < trigFreqEvery && !s.now.Before(a.trig.at) {
 		a.trig.owed = true
 		return
 	}
@@ -39,7 +40,7 @@ func (c *Controller) trigFreqFrame(a *anaState, s *sv, f *sample.Frame) {
 		a.trig.owed = true // a channel just read may be flat in it
 		return
 	}
-	a.trig = trigFreq{ch: src, at: s.now}
+	a.trig = trigFreq{ch: src, at: s.now, gen: f.ScaleGen}
 	if m := measureCh(&a.couple, f, s, src); m != nil && m.HasTiming {
 		a.trig.hz = m.Freq
 	}
@@ -72,7 +73,7 @@ func (c *Controller) trigFreqText(s *sv) string {
 		hz = k.FreqHz
 	} else {
 		c.amu.Lock()
-		if c.ana.trig.ch == src {
+		if c.ana.trig.ch == src && readAt(&s.st, c.ana.trig.gen) {
 			hz = c.ana.trig.hz
 		}
 		c.amu.Unlock()

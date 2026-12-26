@@ -11,6 +11,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel"
@@ -181,6 +182,24 @@ type liveVals struct {
 	allOK    [maxChans]bool
 	allBound [maxChans][]measure.Bound
 	clipped  [maxChans]bool // the channel's record stands at the converter's end
+	gen      uint64         // the settings they were measured at (sample.Frame.ScaleGen)
+}
+
+// now are the values as the readouts show them in s: none once a running
+// scope's settings are others.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func (l liveVals) now(s *sv) liveVals {
+	if !readAt(&s.st, l.gen) {
+		l.allOK = [maxChans]bool{}
+	}
+	return l
+}
+
+// readAt reports that what was read at settings gen (Frame.ScaleGen) is a
+// reading at those of st.
+// TRLC-LINKS: REQ-DSO-311
+func readAt(st *instrument.Stats, gen uint64) bool {
+	return !st.Running || gen == 0 || st.ScaleGen == 0 || gen == st.ScaleGen
 }
 
 // has reports a value of parameter p of channel ch.

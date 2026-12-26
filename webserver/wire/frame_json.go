@@ -502,6 +502,10 @@ func appendFrameHeaderJSON(dst []byte, h *FrameHeader) ([]byte, error) { //nolin
 		dst = append(dst, `,"edge_read":`...)
 		dst = strconv.AppendUint(dst, h.EdgeRead, 10)
 	}
+	if h.ScaleGen != 0 {
+		dst = append(dst, `,"scale_gen":`...)
+		dst = strconv.AppendUint(dst, h.ScaleGen, 10)
+	}
 	if len(h.Traces) > 0 {
 		dst = append(dst, `,"traces":[`...)
 		for i := range h.Traces {

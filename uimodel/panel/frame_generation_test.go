@@ -283,3 +283,60 @@ func TestMemoryDepthIsPartOfTheSetup(t *testing.T) {
 		t.Errorf("the row reads %q", got)
 	}
 }
+
+// MEASURE's values, the sheet's and the trigger's frequency are of the settings
+// of now: they go when a V/div is set, stay away while pictures of the settling
+// input come, and are back with the first capture at rest. A stopped scope keeps
+// its record's.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311, REQ-DSO-211
+func TestReadingsAreOfTheSettingsOfNow(t *testing.T) {
+	r := newViewRig(t)
+	c, seq := r.c, uint64(0)
+	set := func(gen uint64, running bool) {
+		r.eng.statMu.Lock()
+		r.eng.stats.ScaleGen, r.eng.stats.CaptureGen, r.eng.stats.Running = gen, gen, running
+		r.eng.statMu.Unlock()
+	}
+	show := func(gen uint64, unsettled bool) {
+		seq++
+		f := toneFrame("")
+		f.Seq, f.ScaleGen, f.CaptureGen, f.Status.Unsettled = seq, gen, gen, unsettled
+		r.show(f)
+	}
+	check := func(step string, want bool) {
+		t.Helper()
+		v := c.View().Meas
+		got := map[string]string{"statistics": "", "all values": ""}
+		if len(v.Stats) > 1 {
+			got["statistics"] = v.Stats[1].Now
+		}
+		c.mu.Lock()
+		c.ui.measAll = true
+		c.mu.Unlock()
+		got["all values"] = c.View().Meas.AllRows[5][1]
+		c.mu.Lock()
+		c.ui.measAll = false
+		c.mu.Unlock()
+		s := c.snap()
+		got["trigger"] = c.trigFreqText(s)
+		for name, text := range got {
+			if has := strings.Contains(text, "1.00 kHz") || strings.Contains(text, "3.00 kHz"); has != want {
+				t.Errorf("%s: %s reads %q, want a reading: %v", step, name, text, want)
+			}
+		}
+	}
+	set(1, true)
+	press(t, c, "f4")
+	show(1, false)
+	check("running", true)
+	set(2, true)
+	check("a V/div set", false)
+	show(1, false)
+	check("the capture before it", false)
+	show(2, true)
+	check("one while the input settles", false)
+	show(2, false)
+	check("one at rest", true)
+	set(3, false)
+	check("stopped", true)
+}

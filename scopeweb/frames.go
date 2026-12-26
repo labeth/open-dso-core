@@ -10,6 +10,7 @@ import (
 
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/webserver"
@@ -344,7 +345,9 @@ func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame, with func(func(*s
 			if q.Raw {
 				continue
 			}
-			tr.Meas = traceMeas(f, &own, cpl).WithClip(low, high)
+			if f.Reads(st.Running, st.ScaleGen) {
+				tr.Meas = traceMeas(f, &own, cpl).WithClip(low, high)
+			}
 		}
 	})
 }
@@ -557,11 +560,16 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		b.MatchEnd = f.Match.EndS
 		rep.MatchEndS = &b.MatchEnd
 	}
+	rep.On1, rep.On2 = divisions(q.Off, q.Vpc, cpl)
+	if rep.ScaleGen = f.ScaleGen; !s.readsNow(f) { // drawn alone
+		rep.Clip1, rep.Clip2 = clipped(f, 0), clipped(f, 1)
+		return rep
+	}
 	// Measurements over the raw record (accurate, band-independent),
 	// computed once per published frame via the value-keyed cache: repeat
 	// requests for the same seq (several clients) reuse it.
 	inv := sc.Inverted() // measure what the inverted trace shows
-	key := shape.MeasKey{Seq: f.Seq, Cpl1: cpl[0], Cpl2: cpl[1], Vpc: vpc, Off: moff, SampleS: f.SampleS, Inv: inv}
+	key := shape.MeasKey{Seq: f.Seq, Cpl1: cpl[0], Cpl2: cpl[1], Vpc: vpc, Off: moff, SampleS: f.SampleS, Inv: inv, Scale: f.ScaleGen}
 	mv := s.meas.Get(key, q.MeasThrottle, func() shape.MeasVal {
 		a, b := measure.Range(f) // a roll view's captured stretch
 		part := func(ch int, c []uint8) []uint8 {
@@ -599,7 +607,6 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		}
 		return v
 	})
-	rep.On1, rep.On2 = divisions(q.Off, q.Vpc, cpl)
 	rep.M1, rep.M2, rep.Clip1, rep.Clip2 = mv.M1, mv.M2, mv.Clip1, mv.Clip2
 	rep.MeasSeq, rep.EdgeRead = mv.Seq, mv.EdgeRead
 	return rep
@@ -689,6 +696,22 @@ func measuredCodes(f *sample.Frame, c [2][]uint8, lent [2]wire.LentSamples, off,
 		}
 	}
 	return c, off
+}
+
+// readsNow reports that f's figures are readings at the settings of now
+// (Frame.Reads).
+// TRLC-LINKS: REQ-DSO-311
+func (s *Scope) readsNow(f *sample.Frame) bool {
+	reads := true
+	s.viewState(func(st *instrument.State) { reads = f.Reads(st.Running, st.ScaleGen) })
+	return reads
+}
+
+// clipped reports that f's trace i stands at either end of the converter.
+// TRLC-LINKS: REQ-DSO-163
+func clipped(f *sample.Frame, i int) bool {
+	low, high := traceClips(f, i)
+	return low || high
 }
 
 // traceClips is measure.TraceClips of channel ch; none of a channel the

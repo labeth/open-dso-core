@@ -2817,6 +2817,9 @@ func staleFrame(s *sv, f *sample.Frame) bool { return staleIn(&s.st, f) }
 // staleIn is staleFrame in the engine's snapshot st.
 // TRLC-LINKS: REQ-DSO-214
 func staleIn(st *instrument.Stats, f *sample.Frame) bool {
+	if f.Status.Unsettled {
+		return true
+	}
 	if st.CaptureGen > 0 && f.CaptureGen > 0 {
 		return st.Running && otherCapture(st, f)
 	}
@@ -2824,10 +2827,11 @@ func staleIn(st *instrument.Stats, f *sample.Frame) bool {
 }
 
 // otherCapture reports a frame of other settings than the ones set, stopped
-// or not; one that states none is not judged.
+// or not, or one made while the input settled after them; one that states none
+// is not judged.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-018
 func otherCapture(st *instrument.Stats, f *sample.Frame) bool {
-	return st.CaptureGen > 0 && f.CaptureGen > 0 && f.CaptureGen != st.CaptureGen
+	return f.Status.Unsettled || st.CaptureGen > 0 && f.CaptureGen > 0 && f.CaptureGen != st.CaptureGen
 }
 
 // otherTdiv reports a frame at another time per division than the one set.

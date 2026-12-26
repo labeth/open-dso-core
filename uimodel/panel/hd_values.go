@@ -57,6 +57,7 @@ const (
 // Why a value is not there, in the words of the screen.
 const (
 	hdNoRecord    = "no record"
+	hdWaits       = "waiting"
 	hdOff         = "channel off"
 	hdNoSignal    = "no signal"
 	hdNotPeriodic = "not periodic"
@@ -138,7 +139,7 @@ type hdChanKey struct {
 	src                   *sample.Frame
 	vdiv, probe, off, cpd float64
 	zoom, cpl             int
-	inv, fe               bool
+	inv, fe, reads        bool
 }
 
 // hdChan is what the touch layout takes from one channel's record, once a
@@ -151,6 +152,7 @@ type hdChan struct {
 	aliased bool // an envelope whose columns span the swing
 	env     bool // an envelope: the edges' shape is not in it
 	partial bool // a display envelope: no record to measure
+	waits   bool // it is of other settings than the ones now: the next record's values are shown
 	pairs   bool // the extremes of the record's buckets: hdOfSamples are not in them
 	clipped bool
 	away    int     // clipped with all of it: +1 above the screen, -1 below
@@ -172,7 +174,7 @@ func (h *hdFill) channel(ch int) *hdChan {
 	s := h.s
 	k := hdChanKey{
 		frame: keyOf(h.f), src: h.f, vdiv: s.vert[ch].vdiv, probe: s.probe[ch], off: s.offV[ch], cpd: frameCodesPerDiv(h.f, s, ch),
-		zoom: s.vert[ch].zoom, cpl: s.cpl[ch], inv: s.hasInv && s.inv[ch], fe: s.fe,
+		zoom: s.vert[ch].zoom, cpl: s.cpl[ch], inv: s.hasInv && s.inv[ch], fe: s.fe, reads: h.f.Reads(s.st.Running, s.st.ScaleGen),
 	}
 	if d.made && k.frame != (frameKey{}) && d.key == k {
 		return d
@@ -203,6 +205,9 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 	h.miniature(d, ch, sig)
 	if f.Flags.Has(sample.Envelope) { // as OnFrame: nothing is measured on it
 		d.partial = true
+		return
+	}
+	if d.waits = !f.Reads(s.st.Running, s.st.ScaleGen); d.waits {
 		return
 	}
 	m := measureCh(&h.u.cache.couple, f, s, ch)
@@ -307,6 +312,8 @@ func (h *hdFill) whyNot(d *hdChan, ch, p int) string {
 		return hdOff
 	case h.f == nil || !d.ok:
 		return hdNoRecord
+	case d.waits:
+		return hdWaits
 	case d.partial, d.pairs && hdOfSamples[p]:
 		return hdOverview
 	case d.away != 0:
@@ -821,7 +828,7 @@ func (h *hdFill) firstRun() {
 			continue
 		}
 		on = true
-		if r := h.reading(ch, mFreq); r.Why != hdNoSignal && r.Why != hdNoRecord {
+		if r := h.reading(ch, mFreq); r.Why != hdNoSignal && r.Why != hdNoRecord && r.Why != hdWaits {
 			c.signal = true
 		}
 	}

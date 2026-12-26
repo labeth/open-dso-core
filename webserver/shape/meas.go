@@ -19,6 +19,7 @@ type MeasKey struct {
 	Vpc, Off   [2]float64
 	SampleS    float64
 	Inv        [2]bool // the channels measured as their inverted trace shows them
+	Scale      uint64  // the settings captured with (sample.Frame.ScaleGen)
 }
 
 // MeasVal is a frame's measurements: each channel's result and whether it
@@ -61,7 +62,7 @@ func (c *MeasCache) Get(key MeasKey, throttle bool, compute func() MeasVal) Meas
 	defer c.mu.Unlock()
 	if c.key != key {
 		sameCfg := key.Cpl1 == c.key.Cpl1 && key.Cpl2 == c.key.Cpl2 &&
-			key.Vpc == c.key.Vpc && key.Off == c.key.Off && key.SampleS == c.key.SampleS && key.Inv == c.key.Inv
+			key.Vpc == c.key.Vpc && key.Off == c.key.Off && key.SampleS == c.key.SampleS && key.Inv == c.key.Inv && key.Scale == c.key.Scale
 		if !throttle || !sameCfg || c.val.M1 == nil || time.Since(c.at) >= throttled {
 			c.key = key
 			c.at = time.Now()

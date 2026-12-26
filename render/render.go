@@ -56,6 +56,7 @@ type HUD struct {
 	StreamList    bool            // the transcript fills the screen
 	StreamPage    streamwire.Page // the transcript lines to show
 	Running, Norm bool
+	ScaleGen      uint64  // the settings the readouts are of (sample.Frame.Reads)
 	RecordS       float64 // the capture in progress fills this long a record (0 unknown)
 	Single        bool
 	Trigd         bool

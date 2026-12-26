@@ -3,6 +3,7 @@
 package render
 
 import (
+	"math/rand"
 	"testing"
 
 	"github.com/labeth/open-dso-core/sample"
@@ -42,5 +43,38 @@ func TestReadoutIsThePicturesRecord(t *testing.T) {
 	refiltered.ContentID = 9005
 	if m := chanMeasure(refiltered, hud, 0); m.Vpp < 1.3*idle.Vpp*10 {
 		t.Errorf("the record filtered again reads %.3f V, the reading before", m.Vpp)
+	}
+}
+
+// SCOPE's readings are of the settings of now: none of a live record from before
+// a change or taken while the input settled, whose measurement is kept for no
+// later picture either. A stopped record keeps its own.
+// TRLC-LINKS: REQ-DSO-311, REQ-DSO-021
+func TestReadingsOfTheSettingsOfNow(t *testing.T) {
+	rng := rand.New(rand.NewSource(5))
+	f := measFrame(rng, 900001)
+	f.ScaleGen = 7
+	hud := HUD{SampleS: 1e-6, ScaleGen: 7, Running: true}
+	hud.Ch[0] = Channel{VdivV: 1, Probe: 1, Show: true}
+	reads := func() bool { return string(appendFreq(nil, f, hud, 0)) != "— Hz" }
+	if !reads() {
+		t.Fatal("no reading of a record at the settings")
+	}
+	hud.ScaleGen = 8
+	if reads() {
+		t.Error("a reading of the settings before")
+	}
+	hud.Running = false
+	if !reads() {
+		t.Error("a stopped record lost its reading")
+	}
+	hud.Running, hud.ScaleGen, f.Status.Unsettled = true, 7, true
+	if reads() {
+		t.Error("a reading while the input settles")
+	}
+	f.Seq++
+	chanMeasure(f, hud, 0) // for the layout
+	if measSlots[0].seq == f.Seq {
+		t.Error("the measurement of a settling input is kept")
 	}
 }

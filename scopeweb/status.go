@@ -147,6 +147,8 @@ func (s *Scope) status() any {
 		// the screen's record takes its span to fill: a page waits that long
 		// for a frame at a slow timebase that does not roll
 		"record_s": st.TimeDivS * float64(s.divsH()),
+		// the settings a reading is of (the frame's scale_gen)
+		"scale_gen": st.ScaleGen,
 	}
 	// what decides a pulse, slope, video or serial trigger, or why nothing
 	// can yet (the page says so beside the trigger)

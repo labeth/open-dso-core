@@ -153,6 +153,9 @@ type FrameHeader struct {
 	DroopHz        float64 `json:"droop_hz,omitempty"`
 	MeasSeq        uint64  `json:"meas_seq,omitempty"`
 	EdgeRead       uint64  `json:"edge_read,omitempty"`
+	// ScaleGen names the settings the frame's values are of, as the status's
+	// scale_gen does those of now: a page shows no reading of older ones.
+	ScaleGen uint64 `json:"scale_gen,omitempty"`
 
 	Traces []TraceHeader `json:"traces,omitempty"`
 	Segs   []Seg         `json:"segs,omitempty"`
@@ -294,6 +297,7 @@ func (f *Frame) fromSample(src *sample.Frame, lend bool) {
 	}
 	h.CaptureDep, h.WinCols = src.Depth, src.WinPoints
 	h.TdivS, h.DisplayedS, h.Norm = src.Snapshot.TdivS, src.Snapshot.DisplayedS, src.Snapshot.Norm
+	h.ScaleGen = src.ScaleGen
 	h.Trigd, h.Coherent, h.Degraded = src.Status.Triggered, src.Status.Coherent, src.Status.Degraded
 	h.Interp = src.Flags&sample.Interp != 0
 	h.Filter, h.FilterGuard = src.Cond.Filter, src.Cond.Guard

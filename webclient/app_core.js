@@ -110,7 +110,7 @@ function updateMeas() {
     });
   }
   for (const c of measCells) {
-    const m = frame ? frame["m" + c.ch] : undefined;
+    const m = readsNow(frame) ? frame["m" + c.ch] : undefined;
     const t = view["c" + c.ch] ? fmtMeas(c.k, m) : "—"; // a hidden channel has no reading
     if (c.text === t && t !== "—") continue; // the cells are written only here: what was written is what shows
     if (c.text !== t) { c.text = t; c.el.textContent = t; }
@@ -119,10 +119,19 @@ function updateMeas() {
   }
 }
 
+// readsNow reports that frame f's values are readings at the scope's settings:
+// a running scope's picture stays up after a change until the next capture, its
+// numbers do not. A frozen picture keeps its own.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+function readsNow(f) {
+  return !!f && (frozen || !st || !st.running || !st.scale_gen || !f.scale_gen || f.scale_gen >= st.scale_gen);
+}
+
 // measWhy is the reason a reading shows a dash.
 // TRLC-LINKS: REQ-DSO-311
 function measWhy(key, m, ch) {
   if (!frame) return "No capture yet";
+  if (!readsNow(frame)) return "Waiting for a capture at the new settings";
   if (!view["c" + ch]) return chanName(ch) + " is hidden";
   if (!m) return "No reading for " + chanName(ch) + " in this capture";
   const b = measBound(key, m);
@@ -813,7 +822,7 @@ async function pollStatus() {
     if (stale && performance.now() - statusPassed < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
     statusAsked = asked; statusPassed = 0;
     stServed = { ...got };
-    st = got; runFollow(); capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
+    st = got; updateMeas(); runFollow(); capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
   }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
   pollBusy = false;

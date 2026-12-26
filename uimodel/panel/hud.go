@@ -74,7 +74,7 @@ func (c *Controller) HUD(chans int) render.HUD {
 	hud := render.HUD{
 		TdivS: st.TdivS, TrigSrc: st.TrigSource, TrigRising: st.TrigRising,
 		TrigType: st.TrigType, TrigQual: render.TrigQual(st.TrigQual), SerialArmed: st.SerialMode != 0, ZoneTrig: st.ZoneMode != 0,
-		Running: st.Running, Norm: st.Norm, Single: st.Single, RecordS: st.RecordS,
+		Running: st.Running, ScaleGen: st.ScaleGen, Norm: st.Norm, Single: st.Single, RecordS: st.RecordS,
 		TrigPosFrac: st.TrigPosFrac, NumChans: min(max(chans, 1), render.MaxChans),
 		ViewPending: st.ViewPending, Roll: st.Roll, RateNote: st.RateNote, AcqName: AcqName(nil, st),
 	}

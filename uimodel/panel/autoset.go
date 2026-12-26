@@ -1628,19 +1628,37 @@ func (c *Controller) frameSeq() uint64 {
 	return seq
 }
 
+// readingWait is the longest a measurement asked for just after a setting waits
+// for a capture at it: the input settles in 50 ms.
+const readingWait = 300 * time.Millisecond
+
+// awaitReading waits until the newest frame's values are readings at the
+// settings of now.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-311
+func (c *Controller) awaitReading() {
+	for end := time.Now().Add(readingWait); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		st, reads := c.eng.Snapshot(), true
+		c.frameFn(func(f *sample.Frame) { reads = f == nil || f.Reads(st.Running, st.ScaleGen) })
+		if reads {
+			return
+		}
+	}
+}
+
 // measureChans reads the latest frame and computes each channel's measurement in
 // tip-referred volts (using the CURRENT V/div + offset), plus whether it holds
 // real signal.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) measureChans() ([maxChans]*measure.Result, bool) {
-	st := c.eng.Snapshot()
 	var m [maxChans]*measure.Result
 	ok := false
 	if c.frameFn == nil {
 		return m, false
 	}
+	c.awaitReading()
+	st := c.eng.Snapshot()
 	c.frameFn(func(f *sample.Frame) {
-		if f == nil || f.Codes8Len() == 0 || f.Flags.Has(sample.Envelope) {
+		if f == nil || !f.Reads(st.Running, st.ScaleGen) || f.Codes8Len() == 0 || f.Flags.Has(sample.Envelope) {
 			return
 		}
 		ok = true

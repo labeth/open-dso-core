@@ -185,7 +185,7 @@ func (c *Controller) sheetView(s *sv) *wsview.Sheet {
 	rows := tabRows(u.tab, s.shape())
 	focus := clampInt(u.rowAt[u.tab], 0, len(rows)-1)
 	c.amu.Lock()
-	live, g := c.ana.liveVals, c.ana.g
+	live, g := c.ana.now(s), c.ana.g
 	c.amu.Unlock()
 	nrows := len(rows)
 	for _, r := range rows {

@@ -682,7 +682,7 @@ func (c *Controller) Sheets() SheetsModel {
 	c.rmu.Unlock()
 	s := c.snap()
 	c.amu.Lock()
-	live := c.ana.liveVals
+	live := c.ana.now(s)
 	c.amu.Unlock()
 	for ti, t := range sheetTabs {
 		if !tabShown(ti, s.nch) {
@@ -711,7 +711,7 @@ func (c *Controller) Sheets() SheetsModel {
 // TRLC-LINKS: REQ-DSO-217
 func (c *Controller) liveSig(s *sv) uint64 {
 	c.amu.Lock()
-	live := c.ana.liveVals
+	live := c.ana.now(s)
 	c.amu.Unlock()
 	h := newSig()
 	for ti, t := range sheetTabs {

@@ -223,9 +223,13 @@ func (c *Controller) leaseMoments(s *sv) {
 // measVals measures the channels in need: every parameter's value.
 // TRLC-LINKS: REQ-DSO-217
 func measVals(a *anaState, s *sv, f *sample.Frame, need [maxChans]bool) {
+	reads := f.Reads(s.st.Running, s.st.ScaleGen)
+	if reads {
+		a.gen = f.ScaleGen
+	}
 	for ch := range s.nch {
 		a.allOK[ch] = false
-		if !need[ch] {
+		if !need[ch] || !reads {
 			continue
 		}
 		m := measureCh(&a.couple, f, s, ch)
@@ -755,6 +759,10 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 	rows := rowBuf[:0]
 	for _, it := range s.meas {
 		r := statReading{it: it, mean: math.NaN(), mn: math.NaN(), mx: math.NaN(), sd: math.NaN()}
+		if a.statKey.set && (s.st.Running && statKey(s) != a.statKey || !readAt(&s.st, a.gen)) { // of the settings before, until a frame of these comes
+			rows = append(rows, r)
+			continue
+		}
 		r.now, r.off = a.statLast[it], a.statOff[it]
 		if st := a.stats[it]; st != nil && st.N() > 0 {
 			r.mean, r.mn, r.mx, r.cnt = st.Mean(), st.Min(), st.Max(), st.N()
@@ -764,7 +772,7 @@ func (c *Controller) measPane(s *sv) *wsview.MeasPane {
 		}
 		rows = append(rows, r)
 	}
-	all := a.liveVals
+	all := a.now(s)
 	liveV, liveOK := a.curV, a.curOK
 	c.amu.Unlock()
 	if u.measAll {

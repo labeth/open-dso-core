@@ -737,7 +737,7 @@ func drawHeadFreq(sf Canvas, f *sample.Frame, hud HUD, x, y int) {
 // appendFreq appends channel ch's frequency in record f, "— Hz" without one.
 // TRLC-LINKS: REQ-DSO-311, REQ-DSO-333
 func appendFreq(b []byte, f *sample.Frame, hud HUD, ch int) []byte {
-	if f != nil && f.Len() > 0 {
+	if hud.reads(f) {
 		if m := chanMeasure(f, hud, ch); m != nil && m.HasTiming {
 			return appendQ(b, m.Freq, "Hz", 3, false)
 		}

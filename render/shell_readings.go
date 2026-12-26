@@ -386,7 +386,7 @@ func drawSubReadings(sf Canvas, f *sample.Frame, hud HUD, x0, y, cy int, over *o
 			continue
 		}
 		var m *measure.Result
-		if f != nil && f.Len() > 0 {
+		if hud.reads(f) {
 			if m = meas[ch]; m == nil {
 				m = chanMeasure(f, hud, ch)
 			}
