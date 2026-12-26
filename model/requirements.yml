@@ -168,6 +168,8 @@ requirements:
     What the decoder finds of the bus by itself, the length or variant of its frames and the level of its marks,
     is what an armed trigger waits for, on a bus chosen by hand as on one Auto found; one record read otherwise
     does not move it.
+    An I2C match may open with SOF, the START of a transaction asked for; the address byte between it and the
+    first data byte is not one of the match's units.
   verificationMethods:
   - inspection
   - test

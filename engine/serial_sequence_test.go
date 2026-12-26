@@ -52,6 +52,26 @@ func TestMatchSequence(t *testing.T) {
 	if ok, _ := MatchSequence(i2c, SerialParams{Proto: SerI2C, Addr: 0x24, RW: 1, Pattern: []PatternElem{{Kind: 2, Value: 1, Mask: 0xff}}}); ok {
 		t.Fatal("I2C direction ignored")
 	}
+	// A START and the first byte after its address, in a transaction asked for.
+	open1, one := PatternElem{Kind: PatternStart}, PatternElem{Kind: PatternData, Value: 1, Mask: 0xff}
+	i2c[6].I0 = 9
+	for _, c := range []struct {
+		addr, rw int
+		pat      []PatternElem
+		ok       bool
+		at       int
+	}{
+		{0x24, 0, []PatternElem{open1, one}, true, 9},
+		{-1, 2, []PatternElem{open1, one}, true, 0},
+		{0x24, 0, []PatternElem{open1}, true, 9},
+		{0x24, 1, []PatternElem{open1}, false, -1},
+		{0x24, 0, []PatternElem{open1, {Kind: PatternData, Value: 2, Mask: 0xff}}, false, -1},
+		{-1, 2, []PatternElem{{Kind: PatternData, Value: 2, Mask: 0xff}, open1, one}, false, -1}, // a STOP between them
+	} {
+		if ok, at := MatchSequence(i2c, SerialParams{Proto: SerI2C, Addr: c.addr, RW: c.rw, Pattern: c.pat}); ok != c.ok || at != c.at {
+			t.Errorf("I2C %+v at address %d, direction %d: %v at %d, want %v at %d", c.pat, c.addr, c.rw, ok, at, c.ok, c.at)
+		}
+	}
 }
 
 // The frame a frame-start trigger fires in opens at its SOF, SYNC or START,

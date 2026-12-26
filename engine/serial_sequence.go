@@ -162,7 +162,8 @@ func startWithin(elems []PatternElem, state []int, at int) {
 
 // MatchSequence is the software form of the sequence trigger over decoded
 // spans, in the decoder's units: data spans are units, error spans are
-// errors, and packet boundaries break contiguity. On framed protocols a data
+// errors, and packet boundaries break contiguity (an I2C START and the byte
+// after its address stand together). On framed protocols a data
 // sequence counts only in a packet without errors, like matchPackets. I2C
 // counts only data in transactions whose address and direction match.
 // TRLC-LINKS: REQ-DSO-013
@@ -236,8 +237,21 @@ func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
 			if p.Proto != SerI2C {
 				continue
 			}
-			reset()
-			selected = i2cSelected(sp, i, p)
+			if selected = i2cSelected(sp, i, p); !selected {
+				reset()
+				continue
+			}
+			// the address stands between the START and the first data byte: a
+			// START waits on for that byte, and is a whole match here, where the
+			// transaction is known to be one asked for
+			for k := range state {
+				if elems[k].Kind != PatternStart {
+					state[k] = -1
+				}
+			}
+			if at := state[len(elems)-1]; at >= 0 {
+				return true, sp[at].I0
+			}
 			continue
 		default:
 			continue
@@ -259,7 +273,7 @@ func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
 				state[k] = -1
 			}
 		}
-		if at := state[len(elems)-1]; at >= 0 {
+		if at := state[len(elems)-1]; at >= 0 && (p.Proto != SerI2C || kind != PatternStart) {
 			if !qualify {
 				return true, sp[at].I0
 			}

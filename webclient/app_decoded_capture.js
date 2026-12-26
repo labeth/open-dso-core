@@ -13,13 +13,16 @@ function dsSequence(p) {
   const unit = p.proto === 7 ? 0xffff : p.proto === 8 ? 0x7ffff : p.proto === 5 ? 0xf : p.proto === 4 ? 2 ** (p.bits || 8) - 1 : 0xff;
   const tokens = p.pattern.length ? p.pattern : p.bytes.map(value => ({ kind: 2, value, mask: unit }));
   let dataOnly = true;
-  const elements = tokens.map(t => {
+  const elements = tokens.flatMap(t => {
+    // an I2C START is followed by its address byte (the flag 0x100)
+    if (t.kind === 1 && p.proto === 2) { dataOnly = false; return [{ kind: 1, value: 0, mask: 0 }, { kind: 2, value: 0x100, mask: 0x100 }]; }
     if (t.kind === 4 || t.kind === 1) { dataOnly = false; return { kind: t.kind, value: 0, mask: 0 }; }
     let value = t.value & t.mask, mask = t.mask;
     if (p.proto === 8) { value = (value << 10) >>> 0; mask = (mask << 10) >>> 0; }
     if (p.proto === 2) mask |= 0x100;
     return { kind: 2, value, mask };
   });
+  if (elements.length > 32) throw Error("The match is longer than the trigger's 32 elements.");
   return { length: elements.length, qualify: dataOnly && [4, 5, 6, 8, 9, 10].includes(p.proto), end_bad_value: p.proto === 4 || p.proto === 8, elements };
 }
 // dsStandardBaud snaps a measured UART rate to a standard one within 3 %.
