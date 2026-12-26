@@ -781,7 +781,7 @@ async function pollFrameBin() {
       // give the lease back at once: its decimated frames are filtered, and
       // MEASURE's statistics would take them for 3 s (the scope's SPECTRUM does too)
       fftLeased = false;
-      fetch("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
+      ask("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
     }
     // Ask again at once: the request parks at the scope until the next frame,
     // which is the pacing, and a frame published while none is parked waits
@@ -919,7 +919,7 @@ let pageStreamPing = 0;
 setInterval(() => {
   if (!pageStreamHeld || !document.hidden || Date.now() - pageStreamPing < 20000) return;
   pageStreamPing = Date.now();
-  fetch("/api/stream/lines?from=0&max=1").catch(() => {});
+  ask("/api/stream/lines?from=0&max=1").catch(() => {});
 }, 5000);
 
 // pageStreamRelease gives back a stream this page holds while it shows
@@ -930,7 +930,7 @@ async function pageStreamRelease() {
   if (!pageStreamHeld) return false;
   pageStreamHeld = false;
   try {
-    await fetch("/api/stream/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: false, leave: true }) });
+    await askPost("/api/stream/page", { on: false, leave: true });
   } catch (e) { /* the scope's own abandon check ends it */ }
   kickStatus();
   return true;

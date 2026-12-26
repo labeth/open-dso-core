@@ -54,7 +54,7 @@ function page(more) {
     }), statusAsked: 0, ...more };
   p.c.window = p.c;
   vm.createContext(p.c);
-  vm.runInContext(within, p.c);
+  vm.runInContext(within + read('ask.js'), p.c);
   return p;
 }
 // ended is what f came to in 300 ms, or "still waiting".

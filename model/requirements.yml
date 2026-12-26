@@ -5246,6 +5246,8 @@ requirements:
   text: The instrument shall, when its web page loses the scope, keep the last picture marked stale with its frame
     identity and suspend every write, and on reconnecting check the page's client epoch (REQ-DSO-161), reload the
     capabilities and status before accepting fresh frames, and discard replies to the earlier session's requests.
+    Every request of the web page and the phone remote ends after a stated time when it is not answered, and a
+    control has one request on its way at a time and then sends its newest value.
   status: approved
   realizes:
   - CAP-DSO-WEB-UI
@@ -5257,7 +5259,8 @@ requirements:
   - test
   verificationCriteria: A browser test interrupts the connection during live capture and sees the last frame
     labelled stale, controls refusing writes and no live label; on reconnection it sees capabilities and status
-    read before the first fresh frame and a delayed reply from the earlier session ignored.
+    read before the first fresh frame and a delayed reply from the earlier session ignored; a test with a scope
+    that never answers sees each request end and one open at a time.
   notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN).
 - id: REQ-DSO-304
   title: Acquisition state apart from the action

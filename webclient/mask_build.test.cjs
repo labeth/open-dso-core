@@ -27,7 +27,7 @@ async function run(reject,pos=.5){
  // TRLC-LINKS: REQ-DSO-014
  return {ok:true,arrayBuffer:async()=>({seq:++seq,edge_x:2,sample_s:1e-6,tdiv_s:1e-3,cols:4,win_cols:4,c1:[60.25,60.25,190.75,190.75]})};
  }};
- c.STATUS_WAIT_MS=c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext('function within(){return {};}',c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
+ c.STATUS_WAIT_MS=c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext('function within(){return {};}',c);vm.runInContext(fs.readFileSync('ask.js', 'utf8'), c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
  assert.equal(body.win,4);assert.deepEqual(body.lo,pos===0?[190,190,0,0]:[60,60,190,190]);assert.deepEqual(body.hi,pos===0?[191,191,255,255]:[61,61,191,191]);
  if(reject){assert.match(message,/failed.*rejected/);assert.equal(c.zm.mask,undefined);}else{assert.match(message,/mask built from 4/);assert.equal(c.zm.mask.win,4);}
 }
@@ -49,7 +49,7 @@ async function clipped(){
  fetch:async(url)=>{sent=sent||url==='/api/mask';
  // TRLC-LINKS: REQ-DSO-014
  return {ok:true,arrayBuffer:async()=>({seq:1,edge_x:2,sample_s:1e-6,tdiv_s:1e-3,cols:4,win_cols:4,c1:[0,0,255,255],clip1:true})};}};
- vm.createContext(c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
+ vm.createContext(c);vm.runInContext(fs.readFileSync('ask.js', 'utf8'), c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
  assert.match(message,/C1 is clipped/);assert.equal(sent,false);assert.equal(c.zm.mask,undefined);
 }
 // TRLC-LINKS: REQ-DSO-014
@@ -78,7 +78,7 @@ async function fullRecord(n=131072,tol=65536) {
   // TRLC-LINKS: REQ-DSO-014
   return {ok:true,arrayBuffer:async()=>({seq:++seq,edge_x:n/2,sample_s:2e-9,tdiv_s:.0002,cols:n,win_cols:n,c1:sig})};
  }};
- c.STATUS_WAIT_MS=c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext('function within(){return {};}',c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);const start=process.cpuUsage();await els.zmBuild.onclick();
+ c.STATUS_WAIT_MS=c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext('function within(){return {};}',c);vm.runInContext(fs.readFileSync('ask.js', 'utf8'), c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);const start=process.cpuUsage();await els.zmBuild.onclick();
  assert.match(message,/mask built from 4/);assert.equal(body.win,n);
  for(const j of [0,1,92,99,100,107,108,392,399,400,n-1].filter(j=>j<n)){
   if(tol<100){const v=sig.slice(Math.max(0,j-tol),Math.min(n,j+tol+1));assert.equal(body.lo[j],Math.floor(Math.min(...v)-2));assert.equal(body.hi[j],Math.ceil(Math.max(...v)+2));}
@@ -112,7 +112,7 @@ async function geometryTransition() {
   // TRLC-LINKS: REQ-DSO-014
   return {ok:true,arrayBuffer:async()=>({seq,edge_x:n/2,sample_s:1e-6,tdiv_s:n*.001,cols:n,win_cols:n,c1:Array(n).fill(n===4?60.25:200.25)})};
  }};
- c.STATUS_WAIT_MS=c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext('function within(){return {};}',c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
+ c.STATUS_WAIT_MS=c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext('function within(){return {};}',c);vm.runInContext(fs.readFileSync('ask.js', 'utf8'), c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
  assert.equal(seq,6,'only fresh geometry contributes to the requested frame count');
  assert.equal(body.tdiv_s,.006);assert.equal(body.sample_s,1e-6);assert.equal(body.peak_detect,false);assert.equal(body.win,6);assert.deepEqual([...Buffer.from(body.lo_b64,'base64')],Array(6).fill(200));assert.deepEqual([...Buffer.from(body.hi_b64,'base64')],Array(6).fill(201));assert.match(message,/mask built from 4/);
 }
@@ -143,7 +143,7 @@ async function droppedTransfer() {
   // TRLC-LINKS: REQ-DSO-014
   return {ok:true,arrayBuffer:async()=>({seq:++seq,edge_x:2,sample_s:1e-6,tdiv_s:1e-3,cols:4,win_cols:4,c1:[60,60,190,190]})};
  }};
- c.STATUS_WAIT_MS=c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext('function within(){return {};}',c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
+ c.STATUS_WAIT_MS=c.WRITE_WAIT_MS=1;vm.createContext(c);vm.runInContext('function within(){return {};}',c);vm.runInContext(fs.readFileSync('ask.js', 'utf8'), c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
  assert.match(message,/mask built from 4/);assert.equal(body.win,4);
 }
 (async()=>{await run(false);await run(true);await run(false,0);await geometryTransition();await droppedTransfer();await clipped();await fullRecord(500,7);await fullRecord();console.log('ALL PASS')})().catch(e=>{console.error(e);process.exit(1)});

@@ -398,7 +398,7 @@ async function srEvtArm() {
   if (!(sr.evtByte >= 0) || sr.evtByte > 255) { srStatus("decode-trig: enter a target byte (e.g. 48 or H)"); return false; }
   // the scope's serial trigger as it is (protocol, lines, match), for STOP
   let params = null;
-  try { const j = await (await fetch("/api/serial")).json(); if (j && j.ok) params = j.params; } catch {}
+  try { const j = await (await ask("/api/serial")).json(); if (j && j.ok) params = j.params; } catch {}
   sr.evtPrev = { bytes: $("stBytes").value, armed: stArmed(), own: stOwn, params };
   $("stBytes").value = sr.evtByte.toString(16).toUpperCase().padStart(2, "0");
   stOwn = true;
@@ -423,10 +423,9 @@ function srEvtRestore() {
   // settings as they are now (a clock rate or delay set meanwhile stays)
   if (prev.params) {
     const m = prev.params;
-    fetch("/api/serial").then((r) => r.json()).then((j) => {
+    ask("/api/serial").then((r) => r.json()).then((j) => {
       const now = j && j.ok && j.params ? j.params : m;
-      return fetch("/api/serial", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...now, bytes: m.bytes, pattern: m.pattern, addr: m.addr, rw: m.rw }) });
+      return askPost("/api/serial", { ...now, bytes: m.bytes, pattern: m.pattern, addr: m.addr, rw: m.rw });
     }).catch(() => {}).finally(() => { stLastSig = ""; stStatus(); });
   } else if (prev.armed) stPush().catch(() => {}).finally(() => stStatus());
 }
