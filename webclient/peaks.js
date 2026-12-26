@@ -289,6 +289,27 @@ function windowGain(win, d) {
   return win === WIN_RECT ? sinc : sinc / (1 - d * d);
 }
 
+// FLAT_OFFSET is the parabola's answer for a tone 0, 1/40 .. 1/2 bin from its
+// peak bin through the flat top (analysis.flatOffset): the parabola does not fit
+// that window's shape and put a tone up to 0.14 bin off.
+const FLAT_OFFSET = (() => {
+  const a = [0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368]; // its cosines
+  // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+  const lvl = (d) => { let s = a[0] / d; for (let j = 1; j < 5; j++) s += a[j] * d / (d * d - j * j); return Math.log(Math.abs(Math.sin(Math.PI * d) * s)); };
+  const t = [0];
+  for (let i = 1; i <= 20; i++) { const d = i / 40, l = lvl(d + 1), b = lvl(d), c = lvl(d - 1); t.push(0.5 * (l - c) / (l - 2 * b + c)); }
+  return t;
+})();
+
+// flatOffset is the place of a tone the parabola puts at d through the flat top.
+// TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
+function flatOffset(d) {
+  const t = FLAT_OFFSET, m = Math.abs(d);
+  let i = 1;
+  while (i < 20 && t[i] < m) i++;
+  return Math.sign(d) * Math.min(0.5, (i - 1 + (m - t[i - 1]) / (t[i] - t[i - 1])) / 40);
+}
+
 // peakOffset is how far (in bins) a tone lies from its peak bin of magnitude
 // mb between ma and mc (analysis.peakOffset): the parabola through their
 // logarithms, or without a window the two bins' ratio.
@@ -297,7 +318,8 @@ function peakOffset(win, ma, mb, mc) {
   if (win === WIN_RECT) { const r = Math.max(ma, mc) / mb, d = r / (1 + r); return mc >= ma ? d : -d; }
   const a = Math.log(ma + 1e-12), b = Math.log(mb + 1e-12), c = Math.log(mc + 1e-12);
   const d = 0.5 * (a - c) / (a - 2 * b + c || -1e-9);
-  return Math.abs(d) > 1 ? 0 : d;
+  if (Math.abs(d) > 1) return 0;
+  return win === WIN_FLATTOP ? flatOffset(d) : d;
 }
 
 // detectPeaks: local maxima above floorDb, interpolated for sub-bin
@@ -534,5 +556,5 @@ function trackPicks(sel, peaks, binHz, lostSince, now) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { fftInPlace, windowMags, fftWindow, FFT_WINDOWS, spectrum, fftReduce, fftRows, SPG_ROW_POINTS, detectPeaks, nearestPeak, trackPicks, PICK_LOST_MS, component, fitTone, toneAmplitude, harmonics, peakName };
+  module.exports = { fftInPlace, windowMags, fftWindow, FFT_WINDOWS, spectrum, fftReduce, fftRows, peakOffset, SPG_ROW_POINTS, detectPeaks, nearestPeak, trackPicks, PICK_LOST_MS, component, fitTone, toneAmplitude, harmonics, peakName };
 }

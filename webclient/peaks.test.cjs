@@ -291,7 +291,7 @@ function frame(amp1, amp2, seed) {
       const n = 4096, g = Float64Array.from({ length: n }, (_, i) => 128 + 50 * Math.sin(2 * Math.PI * (300 + d) * i / n + 0.3));
       const s = fftReduce(g, n / 2, 0, 8192, win), p = detectPeaks(s, { maxPeaks: 1 })[0]; // 1 Hz a bin
       const lvl = p.lvl + 20 * Math.log10(4 * s.peak / n / 50);
-      ok(Math.abs(lvl) < 0.08 && Math.abs(p.freq - 300 - d) < (win === 1 ? 0.2 : 0.03), `${name}: a 0 dB tone at bin ${300 + d} reads ${lvl.toFixed(3)} dB at ${p.freq.toFixed(3)}`);
+      ok(Math.abs(lvl) < 0.08 && Math.abs(p.freq - 300 - d) < 0.02, `${name}: a 0 dB tone at bin ${300 + d} reads ${lvl.toFixed(3)} dB at ${p.freq.toFixed(3)}`);
     }
   });
   const g = Float64Array.from({ length: 4096 }, (_, i) => Math.sin(i));
