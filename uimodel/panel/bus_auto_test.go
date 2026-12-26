@@ -666,3 +666,17 @@ func TestSearchNamesTheChannelsItHad(t *testing.T) {
 		}
 	}
 }
+
+// A record of one UART message shows no pause between two: AUTO says that, not
+// that the bus has none.
+// TRLC-LINKS: REQ-DSO-223
+func TestAutoOnOneMessageSaysNoPauseWasSeen(t *testing.T) {
+	r := newViewRig(t)
+	set(t, r.c, "bus.protocol", "UART")
+	for idle, want := range map[float64]string{0: "no pause between UART messages seen on this record", 50e-6: "no idle between UART messages"} {
+		note, _, _ := r.c.frameTriggerAt(busMsgs{longest: 1e-3, idle: idle, highRun: 80e-6})
+		if !strings.Contains(note, want) {
+			t.Errorf("an idle of %g s: %q, want %q in it", idle, note, want)
+		}
+	}
+}
