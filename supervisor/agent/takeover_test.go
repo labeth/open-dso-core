@@ -3,9 +3,14 @@
 package agent
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/labeth/open-dso-core/supervisor/fdinherit"
+	"github.com/labeth/open-dso-core/supervisor/slots"
 )
 
 // TRLC-LINKS: REQ-DSO-027
@@ -74,5 +79,45 @@ func TestUntakeoverReleasesControl(t *testing.T) {
 	a2 := New(a.cfg, a.board, "test")
 	if got := a2.st.get(); got.TakenOver || got.AutoTakeover {
 		t.Errorf("persisted state = %+v, want cleared", got)
+	}
+}
+
+// A taken-over stick moved to another model leaves that scope to its vendor
+// app: the board refuses the reclaim, and the supervisor goes back to coexist
+// and launches nothing, whether or not the stick takes the new state.
+// TRLC-LINKS: REQ-DSO-027
+func TestATakenOverStickInAnotherModelLetsGo(t *testing.T) {
+	for _, stickGone := range []bool{false, true} {
+		a := testAgent(t)
+		_ = a.store.Init()
+		ran := filepath.Join(t.TempDir(), "ran")
+		writeSlotBinary(t, a, slots.SlotA, "touch "+ran)
+		if err := a.st.update(func(s *State) { s.TakenOver = true }); err != nil {
+			t.Fatal(err)
+		}
+		b, ok := a.board.(*fakeBoard)
+		if !ok {
+			t.Fatalf("board is a %T", a.board)
+		}
+		b.foreign, b.holders = true, []fdinherit.Holder{{PID: 99, Comm: "vendor"}}
+		if stickGone {
+			if err := os.RemoveAll(a.cfg.OTADir); err != nil {
+				t.Fatal(err)
+			}
+		}
+		go a.superviseLoop()
+		time.Sleep(1500 * time.Millisecond)
+		a.Stop()
+		if a.TakenOver() != stickGone || pausedOf(a) != stickGone {
+			t.Errorf("stick gone %v: taken over %v, paused %v", stickGone, a.TakenOver(), pausedOf(a))
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Error("the app was launched on another model")
+		}
+		b.mu.Lock()
+		if b.reclaims != 1 || len(b.holders) != 1 {
+			t.Errorf("%d reclaims, vendor holders %v", b.reclaims, b.holders)
+		}
+		b.mu.Unlock()
 	}
 }

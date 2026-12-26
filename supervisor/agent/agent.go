@@ -332,6 +332,9 @@ func (a *Agent) acquireWatchdogForever() error {
 			a.log.Printf("watchdog acquired, petting every %s", a.cfg.WdPet)
 			return nil
 		}
+		if !a.st.get().TakenOver {
+			return nil // let go of meanwhile: the vendor app pets it
+		}
 		if i%4 == 0 { // don't spam the log
 			a.log.Printf("watchdog acquire failed (attempt %d): %v — retrying", i+1, err)
 		}

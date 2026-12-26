@@ -54,6 +54,7 @@ type fakeBoard struct {
 	holders  []fdinherit.Holder
 	land     func(res *TakeoverResult, opts TakeoverOpts) bool
 	reclaims int
+	foreign  bool // the scope is another model
 	killed   int
 }
 
@@ -120,7 +121,10 @@ func (f *fakeBoard) Land(res *TakeoverResult, opts TakeoverOpts) bool {
 func (f *fakeBoard) Reclaim(res *TakeoverResult) {
 	f.mu.Lock()
 	f.reclaims++
-	f.holders = nil
+	res.Foreign = f.foreign
+	if !f.foreign {
+		f.holders = nil
+	}
 	f.mu.Unlock()
 	res.Step("reclaimed")
 }

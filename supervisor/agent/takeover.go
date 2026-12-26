@@ -32,6 +32,9 @@ type TakeoverResult struct {
 	Steps      []string           `json:"steps"`
 	Candidates []fdinherit.Holder `json:"candidates"`
 	Err        string             `json:"err,omitempty"`
+	// Foreign is set by the board's Reclaim when the scope is another model
+	// than the stick was made for: the vendor app is left running.
+	Foreign bool `json:"-"`
 	// Killed is how many vendor processes the board's Takeover killed.
 	Killed int `json:"-"`
 }
@@ -113,7 +116,27 @@ func (a *Agent) reclaimBus() {
 		return
 	}
 	a.board.Reclaim(res)
+	if res.Foreign {
+		a.release(res)
+		return
+	}
 	a.event("bus.reclaimed", map[string]any{"summary": res.Summary()})
+}
+
+// release goes back to coexist on a scope that is not this agent's model: a
+// taken-over stick was moved there. The vendor app keeps the instrument and
+// its watchdog. A stick that does not take the new state pauses the
+// supervisor instead, so that nothing is launched in this boot either way.
+// TRLC-LINKS: REQ-DSO-027
+func (a *Agent) release(res *TakeoverResult) {
+	if err := a.st.update(func(s *State) { s.TakenOver = false }); err != nil {
+		a.log.Printf("release: %v (paused for this boot)", err)
+		a.appMu.Lock()
+		a.paused = true
+		a.appMu.Unlock()
+	}
+	a.wd.Disarm()
+	a.event("takeover.released", map[string]any{"summary": res.Summary()})
 }
 
 // Probe is the read-only device fingerprint, for the `agent probe`
