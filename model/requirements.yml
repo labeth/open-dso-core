@@ -5084,9 +5084,9 @@ requirements:
 - id: REQ-DSO-293
   title: Debounced settings saving
   text: The instrument shall save a changed setup once it has held for the settling interval, never rewrite an
-    unchanged one, and save a pending change when the application stops; while an AUTO, a search for a bus or a
-    setup being put in has settings of its own on the scope, it shall save none of them, and a stop shall end that
-    activity and save the user's settings from before it.
+    unchanged one, save a pending change when the application stops, save none of the settings that an AUTO, a
+    search for a bus or a setup being put in has on the scope for itself, and at a stop end that activity and
+    save the user's settings from before it.
   status: implemented
   realizes:
   - CAP-DSO-SETTINGS
