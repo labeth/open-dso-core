@@ -344,7 +344,10 @@ func canDecodeAt(sl sliced, colTimeS float64, cfg CANFDCfg, spb float64) (Result
 		if !idle && k > 0 {
 			continue
 		}
-		if frames >= 4096 { // bounded: never spin on a hostile capture
+		if frames >= canMostFrames { // bounded: never spin on a hostile capture
+			txt := fmt.Sprintf("NOT READ past %d frames", canMostFrames)
+			spans = append(spans, Span{e.i, sl.n - 1, txt, "gap", 0})
+			toks = append(toks, txt)
 			break
 		}
 		try := rates
@@ -394,6 +397,10 @@ func canDecodeAt(sl sliced, colTimeS float64, cfg CANFDCfg, spb float64) (Result
 		Bytes: allBytes, Baud: baud, DataBaud: dataBaud, SPB: spb, Thr: sl.threshold, Inverted: cfg.Inverted,
 	}, good
 }
+
+// canMostFrames is the most frames one record's decode reads; what follows is
+// said to be left out.
+const canMostFrames = 4096
 
 // canSpbs appends the samples a bit of the rates a record can show (three
 // samples a bit or more) that are no slower than the nominal one, spb.
