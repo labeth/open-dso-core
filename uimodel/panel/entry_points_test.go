@@ -4,6 +4,8 @@ package panel
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/labeth/open-dso-core/framecalc"
 )
@@ -45,4 +47,40 @@ func TestTheFFTWindowComesWithTheSetup(t *testing.T) {
 	if p := total(); p != rect {
 		t.Errorf("a setup with Rectangular recalled: the spectrum's bins add up to %g, want %g", p, rect)
 	}
+}
+
+// A setup recalled while BUS streams ends that stream first: one saved in SCOPE
+// leaves none running unseen, one of BUS's Stream view streams its own bus.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-018, REQ-DSO-228
+func TestARecalledSetupEndsTheBusStream(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, rs, uart := streamRig(t)
+		c := r.c
+		scope := c.SettingsView()
+		press(t, c, "f2")
+		uart()
+		set(t, c, "bus.stream", "On")
+		if !rs.Active() {
+			t.Fatal("no stream runs")
+		}
+		streamed := c.SettingsView()
+		c.ApplySettingsView(scope)
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if s := c.snap(); rs.Active() || c.streaming() || s.ui.busStream || !r.eng.Snapshot().Running {
+			t.Fatalf("a setup of SCOPE recalled: stream %v, wanted %v, view %v, running %v", rs.Active(), c.streaming(), s.ui.busStream, r.eng.Snapshot().Running)
+		}
+		c.ApplySettingsView(streamed)
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if n, _ := rs.counts(); n != 2 || !rs.Active() {
+			t.Fatalf("a setup of the Stream view recalled: %d starts, active %v", n, rs.Active())
+		}
+		c.ApplySettingsView(streamed)
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if n, stops := rs.counts(); n != 3 || stops != 2 || !rs.Active() {
+			t.Fatalf("recalled again: %d starts, %d stops, active %v", n, stops, rs.Active())
+		}
+	})
 }

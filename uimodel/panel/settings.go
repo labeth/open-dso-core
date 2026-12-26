@@ -204,6 +204,15 @@ func (c *Controller) ApplySettingsView(v settings.ViewState) {
 
 	restream := false
 	c.mu.Lock()
+	// a stream under way ends first: it reads the bus of before. BUS's Stream
+	// view of the setup starts its own below, which ends this one itself.
+	streaming := c.decMode == decModeStream
+	c.decMode, c.ui.busStream = decModeView, false
+	c.mu.Unlock()
+	if u := v.UI; streaming && !(u.Set && u.BusStream && u.Workspace == int(wsview.Bus) && serialProto(d.Proto)) {
+		c.leaveStream()
+	}
+	c.mu.Lock()
 	c.viewMode = view
 	c.mathMode = mod5(v.Display.MathMode)
 	c.showMeas, c.persist = v.Display.ShowMeas, v.Display.Persist
@@ -319,14 +328,12 @@ func (c *Controller) applyUILocked(u settings.UI) (restream bool) {
 		c.ui.views[i] = modViews(u.Views[i])
 	}
 	c.ui.ws, c.ui.measAll = ws, u.MeasAll
-	if !c.ui.busStream { // a stream under way keeps its view
-		// BUS shows one view; the Stream view starts its stream again
-		// once the bus is known (syncStreamView below, or detection's end)
-		c.ui.busStream = u.BusStream
-		c.ui.busEye = u.BusEye && !c.ui.busStream
-		c.ui.busVisual = u.BusVisual && !c.ui.busStream && !c.ui.busEye
-		restream = c.ui.busStream
-	}
+	// BUS shows one view; the Stream view starts its stream again once the bus
+	// is known (syncStreamView below, or detection's end)
+	c.ui.busStream = u.BusStream
+	c.ui.busEye = u.BusEye && !c.ui.busStream
+	c.ui.busVisual = u.BusVisual && !c.ui.busStream && !c.ui.busEye
+	restream = c.ui.busStream
 	c.viewMode = c.ui.views[ws]
 	if c.apiDepth == 0 { // a remote's recall leaves the LCD's menus as they are
 		c.closeSheetLocked()
