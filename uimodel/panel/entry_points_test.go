@@ -62,7 +62,7 @@ func TestARecalledSetupEndsTheBusStream(t *testing.T) {
 		r, rs, uart := streamRig(t)
 		c := r.c
 		scope := c.SettingsView()
-		press(t, c, "f2")
+		press(t, c, "f2", "adjustpush") // BUS finds the UART
 		uart()
 		set(t, c, "bus.stream", "On")
 		if !rs.Active() {

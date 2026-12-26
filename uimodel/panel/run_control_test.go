@@ -21,7 +21,7 @@ func TestRunControlReachesTheBusStream(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, rs, uart := streamRig(t)
 		c := r.c
-		press(t, c, "f2")
+		press(t, c, "f2", "adjustpush") // BUS finds the UART
 		uart()
 		set(t, c, "bus.stream", "On")
 		if !rs.Active() {
@@ -64,7 +64,7 @@ func TestRunStopEndsAStreamThatStarts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, rs, uart := streamRig(t)
 		c := r.c
-		press(t, c, "f2")
+		press(t, c, "f2", "adjustpush") // BUS finds the UART
 		uart()
 		c.mu.Lock()
 		c.detectSync = false // the start runs beside the keys, as on the scope
