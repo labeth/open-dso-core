@@ -36,6 +36,7 @@ type Status struct {
 	// that started it books them as its own)
 	AutosetDone    uint64
 	AutosetChanged []string `json:",omitempty"`
+	AutosetUndo    bool     `json:",omitempty"` // the Autoset row's undo is offered
 	// what REF A and B hold: a page reads them again (GET /api/refs) when
 	// one changes
 	Refs [2]RefTag

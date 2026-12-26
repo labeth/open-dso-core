@@ -326,6 +326,68 @@ func TestAutoInCompareKeepsTheMatch(t *testing.T) {
 	})
 }
 
+// AUTO that framed the signal ends the zoom, and its Undo, on the menu row and for
+// a page alike, puts all it changed back; a setting changed since ends the offer.
+// AUTO without a signal leaves the zoom.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-137
+func TestAutoCanBeUndone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sq, dead := square(1e6, 0, 3.3), false
+		b := newSimBench(t, func(tt, _ float64, _ int) float64 {
+			if dead {
+				return 0
+			}
+			return sq(tt)
+		})
+		c := b.c
+		_ = c.setZoom(10)
+		_ = c.setZoomOff(.2)
+		set(t, c, "trig.mode", "Normal")
+		was := c.setupMarkNow()
+		zoom := func() (int, float64) { s := c.snap(); return s.zoom, s.zoomOff }
+		c.runAuto()
+		sweepDone(t, c)
+		if z, _ := zoom(); z != 1 {
+			t.Errorf("AUTO left the zoom at %d", z)
+		}
+		if n := c.View().Notice; !strings.HasPrefix(n, "AUTO: 2 cycles") || !strings.HasSuffix(n, autoUndoHow) {
+			t.Errorf("notice %q", n)
+		}
+		if !c.PanelStatus().AutosetUndo {
+			t.Error("the status offers no undo")
+		}
+		goRow(t, c, "sys.autoset")
+		if k := c.PanelStatus().FKeys; len(k) < 2 || k[1].Label != "Undo" || k[1].Dim {
+			t.Errorf("the row's keys: %+v", k)
+		}
+		if res := c.SheetAction("sys.autoset", "undo"); !res.OK {
+			t.Fatalf("undo: %+v", res)
+		}
+		if c.setupMarkNow() != was {
+			t.Error("undone, but a setting differs")
+		}
+		if z, off := zoom(); z != 10 || off != .2 {
+			t.Errorf("undone, but the zoom is %d at %g", z, off)
+		}
+		if res := c.SheetAction("sys.autoset", "undo"); res.OK {
+			t.Error("undone twice")
+		}
+		c.runAuto()
+		sweepDone(t, c)
+		set(t, c, "trig.mode", "Normal")
+		if res := c.SheetAction("sys.autoset", "undo"); res.OK || !strings.Contains(res.Error, "a setting changed since") {
+			t.Errorf("a setting changed after AUTO: %+v", res)
+		}
+		_ = c.setZoom(5)
+		dead = true
+		c.runAuto()
+		sweepDone(t, c)
+		if z, _ := zoom(); z != 5 || c.PanelStatus().AutosetUndo {
+			t.Errorf("no signal: zoom %d, undo offered %v", z, c.PanelStatus().AutosetUndo)
+		}
+	})
+}
+
 // zoneBench is an engine with a zone trigger that notes how the captures of AUTO
 // find the zones, the mask test and the holdoff.
 type zoneBench struct {
@@ -415,7 +477,7 @@ func TestSoundAutoCancelledPutsTheScaleBack(t *testing.T) {
 		stop := make(chan struct{})
 		done := make(chan struct{})
 		go func() { c.soundAutoFit(stop); close(done) }()
-		time.Sleep(time.Second) // two readings
+		time.Sleep(500 * time.Millisecond) // one reading
 		if c.vposs() == idx && fe.OffsetReqV(0) == off {
 			t.Fatal("the fit changed nothing yet: the test proves nothing")
 		}

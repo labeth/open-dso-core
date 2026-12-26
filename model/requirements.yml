@@ -4991,8 +4991,11 @@ requirements:
     press for the same signal, reading a line that does not repeat, as a bus's data, by twice its shortest pulse,
     end at any key but Print and Help and at any setting made from the panel, a page or SCPI, which is then done on
     the settings from before, switch every channel on when none is and leave on those it framed, wait for a capture
-    no longer than a few seconds and a few screens of the time/div it looks at, and put every setting back as it was
-    when it finds no signal or no capture comes.
+    no longer than a few seconds and a few screens of the time/div it looks at, put every setting and a waiting
+    single shot back as they were when it finds no signal or no capture comes, suspend the zone trigger, a mask test
+    that stops at a fail and a holdoff longer than its wait until its end and say so, end the horizontal zoom when it
+    framed the signal, and then for a minute, until a setting changes, offer on the Autoset row and the web page to
+    put back what it changed.
   status: implemented
   realizes:
   - CAP-DSO-AUTOSET
@@ -5297,7 +5300,8 @@ requirements:
 - id: REQ-DSO-306
   title: Confirmation before replacing stored data
   text: The instrument shall, before replacing an occupied setup slot or reference or starting a master operation,
-    show a review naming the slot or reference affected and the consequence, with the focus on Cancel (F1 on the
+    show a review naming the slot or reference affected and the consequence, on the web page also before clearing a
+    reference, with the focus on Cancel (F1 on the
     LCD) and the labelled Replace or Start (F5 on the LCD) taking effect only on a separate activation after the
     opening one is released, ignore held and auto-repeated activations, send no write on Cancel, read a slot's
     occupancy again before writing when it is unknown, and take a remote store only for an empty reference, a

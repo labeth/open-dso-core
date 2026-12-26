@@ -170,6 +170,7 @@ func (c *Controller) status(s *sv) Status {
 	c.mu.Lock()
 	st.AutosetDone, st.AutosetChanged = c.autosetDone, c.autosetChanged
 	c.mu.Unlock()
+	st.AutosetUndo = c.undoOn(undoAuto)
 	st.Refs = c.RefTags()
 	switch {
 	case u.confirm.kind != confirmNone:

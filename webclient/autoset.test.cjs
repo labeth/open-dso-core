@@ -126,5 +126,13 @@ const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/
   assert.deepEqual(posts.map((p) => p.end ? 'end' : p.button), ['auto', 'end'], 'the second press did not end the sweep');
   assert.ok(now < 2000, 'cancelled, the page waited ' + now + ' ms');
   assert.equal(said.length, 1); assert.equal(said[0].text, 'AUTO cancelled: x'); assert.ok(!said[0].act);
+  // What Auto did can be undone from its toast.
+  polls = 0; now = 0; posts = []; said = []; ended = false;
+  await sandbox.autoset({type: 'click'});
+  assert.equal(said[0].text, 'AUTO: 2 cycles');
+  assert.equal(said[0].act.label, 'Undo');
+  await said[0].act.run();
+  assert.deepEqual({...posts[1]}, {row: 'sys.autoset', action: 'undo'});
+  assert.match(said[1].text, /undone/);
   console.log('ALL PASS');
 })().catch(e => { console.error(e); process.exit(1); });

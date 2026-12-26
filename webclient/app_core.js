@@ -1101,6 +1101,18 @@ async function autosetCancel() {
   try { await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ end: true }), ...within(WRITE_WAIT_MS) }); }
   catch (e) { toast("Autoset not cancelled: no answer from the scope", "warn"); }
 }
+// autosetUndo puts back what the last Auto changed.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
+async function autosetUndo() {
+  let why = "no answer from the scope";
+  try {
+    const r = await fetch("/api/sheets/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: "sys.autoset", action: "undo" }), ...within(WRITE_WAIT_MS) });
+    const got = await r.json();
+    if (got.ok) { toast("Autoset undone: the settings are as before"); return; }
+    why = got.error || why;
+  } catch (e) { }
+  toast("Autoset not undone: " + why, "warn");
+}
 // autoset runs the scope's AUTO for the workspace this page shows, or for
 // workspace forWs ("scope": the eye's fit wants SCOPE's edge-triggered
 // framing, not BUS's frame-start trigger).
@@ -1157,7 +1169,10 @@ async function autoset(forWs) {
     // what the scope's AUTO did, as its notice says ("AUTO: 2 cycles, C1 500mV/div");
     // BUS says what it found itself
     const p = st.panel || {};
-    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(p.Notice);
+    // TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
+    const undo = p.AutosetUndo ? { label: "Undo", run: autosetUndo } : null;
+    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(p.Notice.replace(/ · Help, Autoset, .*$/, ""), "", undo);
+    else if (undo) toast("Autoset is done", "", undo);
   } catch (e) {
     completed = false;
   } finally {

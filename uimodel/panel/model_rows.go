@@ -2305,9 +2305,12 @@ func sysRows() []*row {
 	}
 	auto := &row{
 		id: "sys.autoset", label: "Autoset", kind: wsview.Action,
-		help: "Find the signals and set scales and trigger (also the Auto key).",
-		acts: func(*sv) []act {
-			return []act{{id: "autoset", t: "Run autoset", run: func(c *Controller) error { c.runAuto(); return nil }}}
+		help: "Find the signals and set scales and trigger (also the Auto key). Undo puts the settings of before back, until one is changed.",
+		acts: func(s *sv) []act {
+			return []act{
+				{id: "autoset", t: "Run autoset", run: func(c *Controller) error { c.runAuto(); return nil }},
+				{id: "undo", t: "Undo", dim: !s.autoUndo, undo: undoAuto, run: (*Controller).undoAutoset},
+			}
 		},
 	}
 	def := &row{

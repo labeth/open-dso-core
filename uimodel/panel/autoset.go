@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -98,10 +99,13 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 	c.syncStream(true) // a stream ends (a page's AUTO while BUS streams): the sweep reads live captures
 	c.waitSoundOff(stop)
 	g := goalFor(ws, view)
-	entry := c.autoEntryNow()
+	entry, framed := c.autoEntryNow(), false
+	defer func() { c.offerAutoUndo(entry, framed) }()
 	if ws == wsview.Compare {
 		if note, ok := c.compareAuto(); ok {
+			c.zoomOut()
 			c.toast(note, autoNoticeFor)
+			framed = true
 			return
 		}
 	}
@@ -122,11 +126,17 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 	if g.spectrum {
 		c.spectrumAuto(stop, &res)
 	}
+	c.zoomOut() // what was framed is the screen, not a part of it
 	if g.cursors {
 		c.measureCursors()
 	}
 	c.toast(autoNotice(g, res, c.vdivAt), autoNoticeFor)
+	framed = true
 }
+
+// zoomOut ends the horizontal zoom.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-212
+func (c *Controller) zoomOut() { _ = c.setZoom(1) } // 1 is always offered
 
 // autoSuspend switches off what of e keeps captures from AUTO's sweep: the zone
 // trigger, a mask test that stops at a fail, and a holdoff longer than the sweep
@@ -180,6 +190,61 @@ func (c *Controller) addToNotice(t, head string) {
 	c.toastLocked(head+t, noticeFor)
 }
 
+// offerAutoUndo offers what an AUTO that framed something replaced (e) back: the
+// Autoset row's Undo, on the scope and on a page. The key again is a new AUTO.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-137
+func (c *Controller) offerAutoUndo(e autoEntry, framed bool) {
+	if !framed || c.touchLayout() { // which has Undo on the screen
+		return
+	}
+	after := c.setupMarkNow()
+	c.mu.Lock()
+	c.undo = undoOffer{key: undoAuto, until: c.now().Add(autoUndoFor), after: after, done: undoneText(undoAuto), put: func() { c.undoAuto(e) }}
+	c.mu.Unlock()
+	c.addToNotice(autoUndoHow, "AUTO: ")
+}
+
+// autoUndoFor is how long AUTO can be undone: its Undo is on a menu.
+const autoUndoFor = time.Minute
+
+// autoUndoHow says where the undo of AUTO is; the web page, which has its own
+// button for it, leaves this off (app_core.js).
+const autoUndoHow = "Help, Autoset, F2 to undo"
+
+// closed reports a sweep's stop channel closed: a second press cancelled it.
+// TRLC-LINKS: REQ-DSO-137
+func closed(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// undoAuto puts back what AUTO changed, with what only one that framed something
+// changes.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-137
+func (c *Controller) undoAuto(e autoEntry) {
+	c.restoreAuto(e, true)
+	c.mu.Lock()
+	c.zoom, c.zoomOff = e.zoom, e.zoomOff
+	c.curT, c.curV, c.curVCh = e.curT, e.curV, e.curVCh
+	c.ui.specF, c.ui.specFSet = e.specF, e.specFSet
+	c.mu.Unlock()
+	c.pushLEDs()
+}
+
+// undoAutoset is the Autoset row's Undo.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-137
+func (c *Controller) undoAutoset() error {
+	if !c.undoOn(undoAuto) {
+		return errors.New("Autoset: nothing to undo, a setting changed since") //nolint:staticcheck // a notice
+	}
+	c.takeUndo()
+	return nil
+}
+
 // autoEntry is what AUTO changes, as it stood when AUTO was pressed: an AUTO
 // that ends without a signal, a bus or its time puts it back. A cancelled sweep left the scope at its 2 V/div and
 // 1us/div, the user's setup gone, and said nothing (in BUS the decoder off
@@ -199,6 +264,12 @@ type autoEntry struct {
 	shot          bool      // there was one
 	zone, mask    int       // the zone trigger and the mask test
 	holdoff       float64
+	zoom          int
+	zoomOff       float64
+	curT, curV    [2]float64
+	curVCh        int
+	specF         float64
+	specFSet      bool
 	acq           int // the acquisition mode chosen
 	proto, mode   int
 	auto          autoWatch
@@ -249,6 +320,8 @@ func (c *Controller) autoEntryNow() autoEntry {
 	c.mu.Lock()
 	e.proto, e.mode, e.auto = c.decProto, c.decMode, c.auto
 	e.eye, e.eyeKey, e.eyeVotes = c.spiEye, c.spiEyeKey, c.spiEyeVotes
+	e.zoom, e.zoomOff, e.curT, e.curV, e.curVCh = c.zoom, c.zoomOff, c.curT, c.curV, c.curVCh
+	e.specF, e.specFSet = c.ui.specF, c.ui.specFSet
 	c.mu.Unlock()
 	s := c.snap()
 	e.rows = map[string]rowState{}

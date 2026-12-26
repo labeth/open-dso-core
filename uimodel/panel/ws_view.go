@@ -256,7 +256,7 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, live *liveVals) ws
 		for i, a := range r.acts(s) {
 			t := a.t
 			if c.undoOn(a.undo) {
-				t = labelUndo
+				t, a.dim = labelUndo, false
 			}
 			rv.Acts = append(rv.Acts, wsview.Act{Text: t, Dim: a.dim || !rel, Flash: i == fl})
 		}

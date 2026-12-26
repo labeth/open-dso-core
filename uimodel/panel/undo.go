@@ -30,6 +30,7 @@ const (
 	undoRecall  = "recall"
 	undoStore   = "store"
 	undoClear   = "clear"
+	undoAuto    = "auto" // the Autoset row's Undo, not the key again
 )
 
 // undoOffer is the state one action replaced, to put back.
@@ -38,6 +39,7 @@ type undoOffer struct {
 	until time.Time
 	after setupMark // the settings the action left
 	was   *savedState
+	put   func() // puts it back in was's place
 	done  string // what the notice says when it is put back
 }
 
@@ -149,13 +151,14 @@ func (c *Controller) setupMarkNow() setupMark {
 	return m
 }
 
-// undoOn reports whether the press of action key on the LCD undoes it.
+// undoOn reports whether the press of action key on the LCD undoes it; AUTO's
+// undo has an action of its own, which a page's press means too.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) undoOn(key string) bool {
 	c.mu.Lock()
 	u, remote := c.undo, c.apiDepth > 0
 	c.mu.Unlock()
-	return key != "" && u.key == key && !remote && c.now().Before(u.until) && c.setupMarkNow() == u.after
+	return key != "" && u.key == key && (!remote || key == undoAuto) && c.now().Before(u.until) && c.setupMarkNow() == u.after
 }
 
 // dropUndo ends the offer.
@@ -182,12 +185,7 @@ func (c *Controller) undoableSaid(key string, said func() string, again string, 
 		return do()
 	}
 	if c.undoOn(key) {
-		c.mu.Lock()
-		u := c.undo
-		c.undo = undoOffer{}
-		c.mu.Unlock()
-		c.restoreState(u.was)
-		c.toast("Undone: "+u.done, noticeFor)
+		c.takeUndo()
 		return nil
 	}
 	c.dropUndo()
@@ -202,6 +200,21 @@ func (c *Controller) undoableSaid(key string, said func() string, again string, 
 	c.toastLocked(said()+" · "+again+" to undo", undoFor)
 	c.mu.Unlock()
 	return nil
+}
+
+// takeUndo puts back what is offered.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) takeUndo() {
+	c.mu.Lock()
+	u := c.undo
+	c.undo = undoOffer{}
+	c.mu.Unlock()
+	if u.put != nil {
+		u.put()
+	} else {
+		c.restoreState(u.was)
+	}
+	c.toast("Undone: "+u.done, noticeFor)
 }
 
 // undoneText is what is back once action key is undone.

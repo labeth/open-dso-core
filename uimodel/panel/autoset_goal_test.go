@@ -266,7 +266,7 @@ func testAutoSpectrumFramesManyCycles(t *testing.T) {
 	if !set || math.Abs(f-100e3) > 1e3 {
 		t.Fatalf("marker %g Hz (set %v), want C2's fundamental 100 kHz", f, set)
 	}
-	if !strings.HasPrefix(note, "AUTO (SPECTRUM): 50 cycles, span ") || !strings.HasSuffix(note, "marker 100kHz") {
+	if !strings.HasPrefix(note, "AUTO (SPECTRUM): 50 cycles, span ") || !strings.HasSuffix(note, "marker 100kHz · "+autoUndoHow) {
 		t.Fatalf("notice %q", note)
 	}
 }

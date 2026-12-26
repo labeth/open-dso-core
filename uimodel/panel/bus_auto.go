@@ -107,7 +107,8 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 		c.cancelledAuto(stop, c.autoEntryNow())
 		return
 	}
-	entry := c.autoEntryNow()
+	entry, framed := c.autoEntryNow(), false
+	defer func() { c.offerAutoUndo(entry, framed) }()
 	defer c.autoSuspend(entry)()
 	c.autoClearMatch(entry)
 	c.forgetBus()
@@ -174,8 +175,10 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 			c.mu.Unlock()
 			c.autoShowOnly(entry, lines)
 			c.offAsBefore(entry)
+			c.zoomOut()
 		}
 		c.cancelledAuto(stop, entry) // a press during the search or the framing after it
+		framed = end == detectFound && !closed(stop)
 	}
 }
 
