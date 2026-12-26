@@ -195,7 +195,7 @@ func (a *Agent) commitUpload(id string) (string, string, error) {
 	if err := os.Chmod(s.tmp, s.mode); err != nil {
 		return "", "", err
 	}
-	if err := os.Rename(s.tmp, s.dest); err != nil {
+	if err := slots.Replace(s.tmp, s.dest); err != nil {
 		return "", "", err
 	}
 	a.upMu.Lock()

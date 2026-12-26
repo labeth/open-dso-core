@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -111,7 +112,9 @@ func TestFileSHA256ReportsAReadError(t *testing.T) {
 }
 
 // A pointer is synced before it is renamed into place: after a power cut it
-// names the old slot or the new one, and is never empty.
+// names the old slot or the new one, and is never empty. After the rename the
+// file in place is synced, then its directory: on VFAT the entry's start
+// cluster is written with the file, not with the directory.
 // TRLC-LINKS: REQ-DSO-087
 func TestAPointerIsSyncedBeforeItsRename(t *testing.T) {
 	s := New(t.TempDir())
@@ -129,11 +132,36 @@ func TestAPointerIsSyncedBeforeItsRename(t *testing.T) {
 	if err := s.SetActive(SlotB); err != nil {
 		t.Fatal(err)
 	}
-	if len(synced) != 2 || synced[0] != "active.tmp=B\n active=A" || synced[1] != filepath.Base(s.Root())+"= active=B" {
-		t.Errorf("synced %q, want the pointer before its rename, then the directory", synced)
+	want := []string{"active.tmp=B\n active=A", "active=B\n active=B", filepath.Base(s.Root()) + "= active=B"}
+	if !slices.Equal(synced, want) {
+		t.Errorf("synced %q, want %q", synced, want)
 	}
 	syncFile = func(*os.File) error { return errors.New("the stick is gone") }
 	if err := s.SetActive(SlotA); err == nil || s.Active() != SlotB {
 		t.Errorf("a pointer that did not reach the stick: %v, active %s", err, s.Active())
+	}
+}
+
+// An installed program is on the stick when the update answers: written and
+// synced beside its place, renamed, then synced in place with its directory.
+// TRLC-LINKS: REQ-DSO-087, REQ-DSO-119
+func TestAProgramIsSyncedInPlace(t *testing.T) {
+	s := New(t.TempDir())
+	src := filepath.Join(t.TempDir(), "new")
+	if err := os.WriteFile(src, []byte("program"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var synced []string
+	old := syncFile
+	defer func() { syncFile = old }()
+	syncFile = func(f *os.File) error {
+		synced = append(synced, filepath.Base(f.Name()))
+		return old(f)
+	}
+	if _, err := s.Install(SlotB, src); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"app.tmp", "app", "B"}; !slices.Equal(synced, want) {
+		t.Errorf("synced %q, want %q", synced, want)
 	}
 }

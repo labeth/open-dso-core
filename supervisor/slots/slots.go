@@ -104,8 +104,7 @@ func writePointer(path, v string) error { return WriteText(path, v+"\n") }
 var syncFile = (*os.File).Sync
 
 // WriteText replaces the small file at path with text and has it on the
-// stick when it returns: a temporary file, synced, renamed over path, the
-// directory synced. A pointer renamed without the sync is an empty file after
+// stick when it returns: a temporary file, synced, then Replace. A pointer renamed without the sync is an empty file after
 // a power cut soon after, and an empty pointer reads as slot A.
 // TRLC-LINKS: REQ-DSO-087, REQ-DSO-119
 func WriteText(path, text string) error {
@@ -122,24 +121,32 @@ func WriteText(path, text string) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = Replace(tmp, path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp) // the write already failed; that error is the one reported
-		return err
 	}
-	syncDir(filepath.Dir(path))
-	return nil
+	return err
 }
 
-// syncDir puts a rename in dir on the stick: best effort, as VFAT may not
-// support it.
-// TRLC-LINKS: REQ-DSO-087
-func syncDir(dir string) {
-	if d, err := os.Open(dir); err == nil { //nolint:gosec // the directory of a file just written
-		_ = syncFile(d)
-		_ = d.Close()
+// Replace renames tmp, written and synced, over path and has the new entry on
+// the stick when it returns. Syncing the directory alone is not enough: VFAT
+// keeps an entry's start cluster with the file's inode, and a rename over an
+// existing file only marks that one to be written later, so after a power cut
+// the entry can still name the old file's freed clusters. The file is synced
+// first, then the directory; best effort, as the file is in place either way.
+// TRLC-LINKS: REQ-DSO-087, REQ-DSO-119
+func Replace(tmp, path string) error {
+	if err := os.Rename(tmp, path); err != nil {
+		return err
 	}
+	for _, p := range []string{path, filepath.Dir(path)} {
+		if f, err := os.Open(p); err == nil { //nolint:gosec // the file just written, and its directory
+			_ = syncFile(f)
+			_ = f.Close()
+		}
+	}
+	return nil
 }
 
 // Active is the slot the supervisor launches: the "active" pointer, A when
@@ -226,18 +233,17 @@ func CopyExecutable(src, dst string) (string, error) {
 	if _, err := io.Copy(io.MultiWriter(out, h), in); err != nil {
 		return discard(err)
 	}
-	if err := out.Sync(); err != nil {
+	if err := syncFile(out); err != nil {
 		return discard(err)
 	}
 	if err := out.Close(); err != nil {
 		_ = os.Remove(tmp)
 		return "", err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := Replace(tmp, dst); err != nil {
 		_ = os.Remove(tmp)
 		return "", err
 	}
-	syncDir(filepath.Dir(dst))
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
