@@ -223,6 +223,36 @@ func TestAStopEndsTheWait(t *testing.T) {
 	}
 }
 
+// stoppedAtOnce is a stream whose scope is stopped the moment it says that it waits.
+type stoppedAtOnce struct {
+	*streamview.Controller
+	stop func()
+}
+
+// Wait has the stream wait, and the scope stopped.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (s stoppedAtOnce) Wait(why string) { s.Controller.Wait(why); s.stop() }
+
+// A stop the moment the stream says that it waits stands: the captures it starts for
+// the wait are started before it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func TestAStopAsTheWaitBegins(t *testing.T) {
+	c, _, _ := settleRig(t, 0)
+	c.eng.SetRunning(false) // as a stream leaves it
+	src := &shortSource{eng: c.eng}
+	src.short.Store(true)
+	in := streamview.New(src, t.Logf)
+	t.Cleanup(in.Stop)
+	s := stoppedAtOnce{in, func() { c.button(KeyRunStop); c.keyUp(KeyRunStop) }}
+	c.mu.Lock()
+	c.stream, c.decProto, c.decMode = s, framecalc.ProtoUART, decModeStream
+	c.mu.Unlock()
+	c.awaitStream(s, src.StreamRoom().Error(), false)
+	if v := s.Snapshot(); v.Waits || c.eng.Snapshot().Running {
+		t.Errorf("stopped: running %v, %+v", c.eng.Snapshot().Running, v)
+	}
+}
+
 // The touch scope's Run/Stop ends the wait too, and starts the stream when pressed
 // again.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-401

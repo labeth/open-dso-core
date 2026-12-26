@@ -245,11 +245,6 @@ func streamRoom(s Stream) error {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) awaitStream(s Stream, reason string, frames bool) {
 	c.logf("panel: stream: %s", reason)
-	if w, ok := s.(interface{ Wait(reason string) }); ok {
-		w.Wait(reason + streamWaits)
-	} else {
-		s.Refuse(reason)
-	}
 	seq := uint64(0)
 	if frames {
 		seq = c.frameSeq() + streamFrames
@@ -257,8 +252,13 @@ func (c *Controller) awaitStream(s Stream, reason string, frames bool) {
 	c.mu.Lock()
 	c.streamWaitSeq = seq
 	c.mu.Unlock()
-	if !c.eng.Snapshot().Running {
+	if !c.eng.Snapshot().Running { // before it is said to wait: a stop from then on ends the wait
 		c.eng.SetRunning(true)
+	}
+	if w, ok := s.(interface{ Wait(reason string) }); ok {
+		w.Wait(reason + streamWaits)
+	} else {
+		s.Refuse(reason)
 	}
 }
 
