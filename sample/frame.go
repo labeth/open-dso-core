@@ -23,8 +23,12 @@ type Status struct {
 	// Coherent: the record is one capture end to end. Degraded: a known
 	// defect survived the board's retries (the SDS1000CML+'s dead tail).
 	Coherent, Degraded bool
-	Counters           Counters
-	Record             RecordID
+	// Unsettled: the record holds samples of the time the input takes to settle
+	// after a relay, a gain or an offset moved. It is drawn, and nothing is
+	// read of it (Frame.Reads).
+	Unsettled bool
+	Counters  Counters
+	Record    RecordID
 }
 
 // TrigKind is how a frame's trigger position was found.
@@ -111,6 +115,9 @@ type Frame struct {
 	// CaptureGen names the settings the frame was captured with
 	// (instrument.State.CaptureGen), 0 from a producer that states none.
 	CaptureGen uint64
+	// ScaleGen names those of them that its values depend on
+	// (instrument.State.ScaleGen), 0 from a producer that states none.
+	ScaleGen uint64
 	// ContentID is the same for frames that show the same conditioned record
 	// (a stopped record re-shown at a new scale): consumers may reuse results
 	// across them. 0 = unknown, never shared.
@@ -137,6 +144,15 @@ type Frame struct {
 	// nothing writes them again until every hold is dropped. A frame value is
 	// one holder's; who keeps a frame takes a hold of its own (KeepFor).
 	Store Hold
+}
+
+// Reads reports that the frame's values are readings at the settings of now,
+// of generation gen (instrument.State.ScaleGen) and running or not: a live
+// picture from before a change, or taken while the input settled, is drawn and
+// its values are not shown. A stopped record keeps its own.
+// TRLC-LINKS: REQ-DSO-311
+func (f *Frame) Reads(running bool, gen uint64) bool {
+	return !f.Status.Unsettled && (!running || gen == 0 || f.ScaleGen == 0 || f.ScaleGen == gen)
 }
 
 // StoredS is the interval the record's samples were stored at: the

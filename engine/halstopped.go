@@ -183,7 +183,7 @@ func (c *HALCycle) livePlan() {
 // board keeps records; true: the wait goes on.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) watchStop() bool {
-	if !c.keepsRecords() || c.inst.HasWork() || c.recordNeed() != c.need || c.replace {
+	if !c.keepsRecords() && c.settle.tries == 0 || c.inst.HasWork() || c.recordNeed() != c.need || c.replace {
 		return false
 	}
 	s, _ := c.wanted()

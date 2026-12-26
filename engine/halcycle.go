@@ -78,6 +78,7 @@ type HALCycle struct {
 	replace bool                  // a placing extent moved: the trigger is placed again
 	avg     average               // the average of a board that runs none (halaverage.go)
 	stopped stoppedRecord         // the stopped record shown whole (halstopped.go)
+	settle  settling              // the captures made while the input settled (halsettle.go)
 	turns   turns                 // a tool's turns at whole records (halturns.go)
 	plan    hal.Plan              // the plan committed last
 	edges   edgeCarry             // the edge windows read last, carried to the frames between reads (haldetail.go)
@@ -284,12 +285,16 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	}
 	c.boardFault()
 	s, gen := c.wanted()
+	settled := c.stopUnsettled(s)
+	if settled {
+		s, gen = c.cur, c.gen // the stop waits for one capture more
+	}
 	// a stop alone: a setting committed with it shows the record again
 	committed, stopAlone := false, c.running && c.stopOnly(s)
 	need, again := c.recordNeed(), c.img.again.Swap(false)
 	if gen == c.gen && need != c.need && !c.replace && !again && c.turnPlanned(s, need) {
 		c.stopArmed()
-	} else if gen != c.gen || need != c.need || c.replace || again {
+	} else if gen != c.gen || need != c.need || c.replace || again || settled && gen == 0 {
 		c.stopArmed()
 		c.need, c.replace = need, false
 		c.commitState(s, gen)
@@ -331,7 +336,7 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	}
 	c.livePlan()
 	c.armSymbols()
-	cp := Capture{Normal: true, Norm: c.cur.Sweep != hal.Auto}
+	cp := Capture{Normal: true, Norm: c.cur.Sweep != hal.Auto, Settled: settled || c.cur.Single}
 	if aw, ok := c.b.Acquirer().(hal.AutoWaiter); ok {
 		cp.AutoWait = aw.AutoWait() // the board does not sweep AUTO: the loop forces
 		// the whole record, though its part before the trigger is there, with room for a busy core
@@ -448,6 +453,9 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		_ = c.b.Acquirer().Stop()
 		return nil, Verdict{}, false
 	}
+	if c.passUnsettled(st) {
+		return nil, Verdict{}, false
+	}
 	if s, _ := c.wanted(); c.keepsRecords() && c.stops(s) {
 		c.stopped.due = true // the STOP landed in this capture: it shows whole
 		c.stopped.at = c.settings(st.Record)
@@ -498,6 +506,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	if !envelope {
 		c.lastRaw = c.times.read
 	}
+	f.Status.Unsettled = st.Unsettled
 	c.stopped.due = c.keepsRecords()
 	c.stopped.at = c.settings(f.Status.Record)
 	c.snd.last = f
@@ -513,11 +522,19 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	c.Beat() // the record is read; its processing is a step of its own
 	c.condition(f)
 	c.Beat()
-	c.learn(f)
-	c.learnSerial(f, st.Triggered && !forced)
+	if !st.Unsettled {
+		c.learn(f)
+		c.learnSerial(f, st.Triggered && !forced)
+	}
 	c.Beat()
 	placed := c.placeTrigger(f, false, forced)
 	v := Verdict{Qualified: st.Triggered && !forced && placed, Complete: true, UserForced: user}
+	if st.Unsettled { // drawn, and nothing more
+		v.Complete = false
+		c.times.proc = time.Now()
+		c.turnTaken(f, c.times.proc.Sub(reading), unread)
+		return f, v, true
+	}
 	if c.avg.on && !f.Store.Held() && !user { // a lease's long record on a scope with little memory, and FORCE's capture, are shown as they are
 		sortPairs(f)
 		c.avg.take(f, c.cur.CaptureGen, v.Qualified, c.cur.Single || cp.Norm, c.turns.live && c.turns.in, c.times.read)
@@ -818,7 +835,7 @@ func (c *HALCycle) Publish(f *sample.Frame, v Verdict, publish bool) {
 		return
 	}
 	c.seq++
-	f.Seq, f.CaptureGen = c.seq, c.cur.CaptureGen
+	f.Seq, f.CaptureGen, f.ScaleGen = c.seq, c.cur.CaptureGen, c.cur.ScaleGen
 	c.pubAt = time.Now()
 	l := f
 	if f.Store.Held() {
@@ -1001,6 +1018,7 @@ func (c *HALCycle) commitState(s instrument.State, gen uint64) {
 	}
 	c.cur, c.good, c.gen = applied, applied, gen
 	c.running = applied.Running
+	c.settle.last = false // the record there was is of the setting before
 	c.sayPeak()
 	c.inst.Applied(applied, gen)
 	c.want.ok = false // Applied wrote the wanted state without a new generation

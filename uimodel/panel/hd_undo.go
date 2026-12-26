@@ -38,7 +38,7 @@ type hdEngine interface {
 // hdSettings is every setting at one moment. Its fields and those of its parts
 // are exported because hdMerge sets them one by one.
 type hdSettings struct {
-	Inst  instrument.State // Running, Single, Sweep, and Uses and CaptureGen, which are no settings, are left at zero
+	Inst  instrument.State // Running, Single, Sweep, and Uses, CaptureGen and ScaleGen, which are no settings, are left at zero
 	Norm  bool             // the sweep, as it is without a Single that waits
 	Panel hdPanelSet       // guarded by Controller.mu
 	Mask  hdMaskSet
@@ -128,7 +128,7 @@ func (h *HD) settings() *hdSettings {
 		x.Norm = sweep == hal.NormalSweep
 	}
 	x.Inst.Sweep, x.Inst.Single, x.Inst.Running = 0, false, false
-	x.Inst.CaptureGen = 0
+	x.Inst.CaptureGen, x.Inst.ScaleGen = 0, 0
 	x.Bode, x.Roll, x.Mask.Mode = [2]int{s.st.BodeRef, s.st.BodeDut}, s.st.RollStream, s.st.MaskMode
 	gen, set := s.st.MaskGen, s.st.MaskSet
 	s.release()

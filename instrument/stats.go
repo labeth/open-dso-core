@@ -16,6 +16,8 @@ type Stats struct {
 	// CaptureGen is the wanted state's (State.CaptureGen), 0 from an engine
 	// that keeps none.
 	CaptureGen uint64 `json:"-"`
+	// ScaleGen is State.ScaleGen, as CaptureGen.
+	ScaleGen uint64 `json:"-"`
 
 	Frames        uint64  `json:"frames"`                  // FSM heartbeat: +1 per loop iteration, publish or not
 	Coherent      uint64  `json:"coherent"`                // frames that latched+drained coherently

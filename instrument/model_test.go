@@ -23,7 +23,7 @@ func TestEqualSeesEveryField(t *testing.T) {
 	base := twoChannels()
 	v := reflect.ValueOf(&base).Elem()
 	for i := range v.NumField() {
-		if v.Type().Field(i).Name == "CaptureGen" {
+		if v.Type().Field(i).Name == "CaptureGen" || v.Type().Field(i).Name == "ScaleGen" {
 			continue // names the settings, is none
 		}
 		s := base.Clone()
@@ -193,6 +193,46 @@ func TestWithFrame(t *testing.T) {
 			t.Fatal("not the fan-out's frame")
 		}
 	})
+}
+
+// ScaleGen moves with what a record's values depend on, a V/div above all, and
+// not with the trigger, the run, a channel switched on or a probe factor, which
+// is worked out on the record shown.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-311
+func TestScaleGeneration(t *testing.T) {
+	m := New(twoChannels(), nil)
+	for _, x := range []struct {
+		name  string
+		do    func(s *State)
+		moves bool
+	}{
+		{"V/div", func(s *State) { s.Channels[0].VoltsDiv = 2 }, true},
+		{"the same V/div", func(s *State) { s.Channels[0].VoltsDiv = 2 }, false},
+		{"offset", func(s *State) { s.Channels[1].OffsetV = .5 }, true},
+		{"coupling", func(s *State) { s.Channels[1].Coupling = hal.AC }, true},
+		{"bandwidth limit", func(s *State) { s.Channels[1].BWLimit = 20e6 }, true},
+		{"time/div", func(s *State) { s.TimeDivS = 1e-4 }, true},
+		{"mode", func(s *State) { s.Mode = hal.PeakDetect }, true},
+		{"probe factor", func(s *State) {
+			c := &s.Channels[1]
+			c.VoltsDiv, c.OffsetV, c.Probe = c.VoltsDiv*10/hal.ProbeFactor(c.Probe), c.OffsetV*10/hal.ProbeFactor(c.Probe), 10
+		}, false},
+		{"level", func(s *State) { _ = s.Trigger.SetLevel(.3, 2) }, false},
+		{"sweep", func(s *State) { s.Sweep = hal.NormalSweep }, false},
+		{"a channel off", func(s *State) { s.Channels[1].On = false }, false},
+		{"stop", func(s *State) { s.Running = false }, false},
+		{"run", func(s *State) { s.Running = true }, false},
+		{"a writer's own", func(s *State) { s.ScaleGen = 99 }, false},
+	} {
+		was, captures := m.Snapshot().ScaleGen, m.Snapshot().CaptureGen
+		if err := m.Change(func(s *State) error { x.do(s); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		now := m.Snapshot()
+		if (now.ScaleGen != was) != x.moves || now.ScaleGen != m.State().ScaleGen || now.ScaleGen == 99 || x.moves && now.CaptureGen == captures {
+			t.Errorf("%s: scale generation %d, was %d", x.name, now.ScaleGen, was)
+		}
+	}
 }
 
 // CaptureGen moves with everything a capture is made with, a run or a

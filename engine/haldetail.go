@@ -67,6 +67,10 @@ func (c *HALCycle) details(ctx context.Context, f *sample.Frame, w hal.Window, t
 		}
 		c.viewWindow(ctx, f, sample.RoleView(s), v, c.moveOf(f), false)
 	}
+	if f.Status.Unsettled { // nothing is read of it: the next settled capture is
+		c.edges = edgeCarry{read: c.edges.read}
+		return
+	}
 	e := &c.edges
 	if e.gen != c.gen || e.need != c.need {
 		*e = edgeCarry{gen: c.gen, need: c.need, read: e.read}

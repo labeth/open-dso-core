@@ -143,6 +143,16 @@ type RateNoter interface {
 	RateNote() string
 }
 
+// SettledArmer is an Acquirer whose input takes a while to settle after a relay,
+// a gain or an offset moved. Arm does not wait for it, so that the picture
+// follows a knob: a record that holds samples of the settling says so
+// (Status.Unsettled) and is only drawn. A capture that is kept (a SINGLE's, a
+// STOP's) is armed with ArmSettled.
+type SettledArmer interface {
+	// ArmSettled is Arm once the input has settled after what it writes. OWNER.
+	ArmSettled() error
+}
+
 // AutoWaiter is an Acquirer whose hardware does not sweep AUTO itself:
 // the owner forces a capture armed in AUTO that has not triggered once
 // AutoWait has passed since its arm (Force between the polls of Wait).

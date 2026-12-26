@@ -25,6 +25,7 @@ type Model struct {
 	want     State
 	gen      uint64 // bumped by every change of want
 	captures uint64 // the last State.CaptureGen given
+	scales   uint64 // the last State.ScaleGen given
 	// wantStats is Snapshot's part from want while wantOK; every write of
 	// want clears wantOK
 	wantStats Stats
@@ -77,8 +78,8 @@ func New(s State, check func(State) error) *Model {
 	if s.Sweep == hal.Single { // a shot armed from the start
 		s.Sweep, s.Single = hal.NormalSweep, true
 	}
-	s.CaptureGen = 1
-	return &Model{want: s, gen: 1, captures: 1, check: check, run: Armed}
+	s.CaptureGen, s.ScaleGen = 1, 1
+	return &Model{want: s, gen: 1, captures: 1, scales: 1, check: check, run: Armed}
 }
 
 // SetTrigCaps gives the trigger's capabilities (the board's
@@ -158,11 +159,15 @@ func (m *Model) commitLocked(s State, r runMemory) error {
 		}
 	}
 	m.runMem = r
-	s.CaptureGen = m.want.CaptureGen
+	s.CaptureGen, s.ScaleGen = m.want.CaptureGen, m.want.ScaleGen
 	if !s.Equal(m.want) {
 		if !m.want.sameCapture(s) {
 			m.captures++
 			s.CaptureGen = m.captures
+		}
+		if !m.want.sameScale(s) {
+			m.scales++
+			s.ScaleGen = m.scales
 		}
 		m.want = s
 		m.gen++

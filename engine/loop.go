@@ -99,6 +99,9 @@ type Capture struct {
 	// Replay reads the record the board holds again (a stopped record
 	// shown at a new setting): nothing is armed.
 	Replay bool
+	// Settled: the record is one to keep (a SINGLE's, a STOP's), so it is armed
+	// once the input has settled (hal.SettledArmer).
+	Settled bool
 	// Normal: the hardware trigger is armed, so a capture may be forced.
 	// A free-running capture completes on its own.
 	Normal bool
@@ -248,7 +251,11 @@ var errForcedStands = errors.New("a forced capture gave no record")
 func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a Armed, ok bool) {
 	c, clk := l.c, l.cfg.Clock
 	a.ArmAt = armAt
-	err := l.a.Arm()
+	arm := l.a.Arm
+	if sa, ok := l.a.(hal.SettledArmer); ok && cp.Settled {
+		arm = sa.ArmSettled
+	}
+	err := arm()
 	a.ArmedAt = clk.Now()
 	if err != nil {
 		c.ArmFailed(err)

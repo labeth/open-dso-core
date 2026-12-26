@@ -9,6 +9,7 @@
 package instrument
 
 import (
+	"math"
 	"slices"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -69,6 +70,10 @@ type State struct {
 	// and Stats the wanted state's: a frame with another one was captured
 	// before the last change. It is no setting: Equal leaves it out.
 	CaptureGen uint64 `json:"-"`
+	// ScaleGen moves, as CaptureGen does, with those settings alone that a
+	// record's values depend on (sameScale), so not with the trigger's or the
+	// run's: a reading of a live frame with another one is of the setting before.
+	ScaleGen uint64 `json:"-"`
 }
 
 // Clone is s with its own Channels and trigger stages.
@@ -99,6 +104,30 @@ func (s State) Equal(o State) bool {
 		s.Trigger.Equal(o.Trigger) && s.LevelSet == o.LevelSet && s.Qual == o.Qual && s.Sweep == o.Sweep && s.Single == o.Single && s.Running == o.Running &&
 		s.SerialMode == o.SerialMode && s.Serial.Equal(&o.Serial) && s.ZoneMode == o.ZoneMode && slices.Equal(s.Zones, o.Zones) && s.Mirrored == o.Mirrored
 }
+
+// sameScale reports that the values read of a capture made in state o are
+// those of state s: the time/div, the mode and each channel's input are the
+// same. The probe factor and the invert are worked out on the record shown.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-311
+func (s State) sameScale(o State) bool {
+	if s.TimeDivS != o.TimeDivS || s.Mode != o.Mode || s.EresLen != o.EresLen || s.Precision != o.Precision || len(s.Channels) != len(o.Channels) {
+		return false
+	}
+	for i, a := range s.Channels {
+		b := o.Channels[i]
+		ka, kb := hal.ProbeFactor(a.Probe), hal.ProbeFactor(b.Probe)
+		if !sameVolts(a.VoltsDiv/ka, b.VoltsDiv/kb, a.VoltsDiv/ka) || !sameVolts(a.OffsetV/ka, b.OffsetV/kb, a.VoltsDiv/ka) ||
+			a.SkewS != b.SkewS || a.Coupling != b.Coupling || a.BWLimit != b.BWLimit || a.Impedance != b.Impedance {
+			return false
+		}
+	}
+	return true
+}
+
+// sameVolts reports that a and b differ by no more than the rounding of a
+// probe factor, at voltsDiv a division.
+// TRLC-LINKS: REQ-DSO-008
+func sameVolts(a, b, voltsDiv float64) bool { return math.Abs(a-b) <= 1e-6*math.Abs(voltsDiv) }
 
 // sameCapture reports that a capture made in state o is one of state s: they
 // differ in no more than a run stopped, or in how the same trigger is shown.
