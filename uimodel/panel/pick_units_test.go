@@ -106,11 +106,11 @@ func TestPickerOpensOnTheChosenPacket(t *testing.T) {
 	for i := range packets {
 		msgs = append(msgs, string([]byte{byte(i), 1, 2, 3, 4, 5, 6, 7, 8, 9}))
 	}
-	r.show(uartFrame(msgs, 115200, 400e-6, 1e-6, 60000))
+	r.show(uartFrame(msgs, 115200, 400e-6, 1e-6, 54200))
 	set(t, r.c, "bus.protocol", "UART")
 	set(t, r.c, "bus.baud", "115200")
 	press(t, r.c, "f2")
-	r.show(uartFrame(msgs, 115200, 400e-6, 1e-6, 60000))
+	r.show(uartFrame(msgs, 115200, 400e-6, 1e-6, 54200))
 	for _, at := range []int{0, 1, 34, packets - 1} {
 		r.c.amu.Lock()
 		rows := len(r.c.ana.list.Rows())

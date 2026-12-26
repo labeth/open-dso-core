@@ -402,7 +402,7 @@ var hdBusPlaces = []hdPlace{
 	typed("bus.baud", hdDrawBus, 1, 5, "Speed"),
 	typed("bus.bit_rate", hdDrawBus, 1, 5, "Speed"),
 	typed("bus.spi_clock", hdDrawBus, 1, 5, "Speed"),
-	typed("bus.onewire_speed", hdDrawBus, 1, 5, "Speed"),
+	typed("bus.onewire_speed", hdDrawBus, 1, 5, "1-Wire speed"),
 	auto("bus.strip_format", hdDrawBus, 1, 6, "Numbers"),
 	typed("bus.parity", hdDrawBus, 2, 1, "Parity"),
 	typed("bus.data_rate", hdDrawBus, 2, 1, "Data speed"),
