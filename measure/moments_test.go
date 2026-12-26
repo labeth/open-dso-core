@@ -251,6 +251,8 @@ func TestPairMomentsAreTheirDefinition(t *testing.T) {
 	}
 }
 
+// What an envelope's moments cost.
+// TRLC-LINKS: REQ-DSO-017
 func BenchmarkPairMoments(b *testing.B) {
 	env := make([]uint8, 4096)
 	for i := range env {
