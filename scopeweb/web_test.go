@@ -9,6 +9,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -746,5 +748,46 @@ func TestAScopesOwnScalesSayWhatIsMeasured(t *testing.T) {
 	}
 	if now.running = false; !measured() {
 		t.Error("a stopped record is not measured")
+	}
+}
+
+// A page's bus trigger is bounded whole: what a receiver cannot hold is refused
+// in words, what is off a scale is left to the scope, and what is right passes as
+// it is.
+// TRLC-LINKS: REQ-DSO-162, REQ-DSO-013
+func TestSerialTriggerIsBounded(t *testing.T) {
+	data := func(v, m int) engine.PatternElem {
+		return engine.PatternElem{Kind: engine.PatternData, Value: v, Mask: m}
+	}
+	for _, c := range []struct {
+		name string
+		p    engine.SerialParams
+		why  string
+	}{
+		{"two lines on one channel", engine.SerialParams{Proto: engine.SerI2C, ChA: 1, ChB: 1}, "both are on C2"},
+		{"33 tokens", engine.SerialParams{Proto: engine.SerUART, Pattern: make([]engine.PatternElem, 33)}, "32 at most"},
+		{"no kind", engine.SerialParams{Proto: engine.SerUART, Pattern: []engine.PatternElem{{Kind: 3}}}, "kind 3"},
+		{"a value past the byte", engine.SerialParams{Proto: engine.SerUART, Pattern: []engine.PatternElem{data(0x155, 0xff)}}, "155"},
+		{"a value below zero", engine.SerialParams{Proto: engine.SerMDIO, ChB: 1, Pattern: []engine.PatternElem{data(-1, 0xffff)}}, "no unit"},
+	} {
+		err := scopeweb.BoundSerial(&c.p, 2)
+		if err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("%s: %v, want a refusal with %q", c.name, err, c.why)
+		}
+	}
+	for _, p := range []engine.SerialParams{
+		{Proto: engine.SerI2C, ChB: 1, RW: 2, Addr: 0x50, HaveThr: true, Threshold: 120, Pattern: []engine.PatternElem{data(0x12, 0xf0), {Kind: engine.PatternStart}}},
+		{Proto: engine.SerMIL1553, Pattern: []engine.PatternElem{data(engine.MILCommand|0x1234, engine.MILCommand|0xffff), {Kind: engine.PatternError}}},
+		{Proto: engine.SerUART, Bits: 9, Pattern: []engine.PatternElem{data(0x155, 0x1ff)}},
+	} {
+		q := p
+		q.Pattern = slices.Clone(p.Pattern)
+		if err := scopeweb.BoundSerial(&q, 2); err != nil || !reflect.DeepEqual(p, q) {
+			t.Errorf("%+v came out as %+v (%v)", p, q, err)
+		}
+	}
+	p := engine.SerialParams{Proto: engine.SerSENT, HaveThr: true, Threshold: 1e9, TickNs: math.NaN(), Nibbles: 99, DataBaud: -4, Pattern: []engine.PatternElem{data(5, -1)}}
+	if err := scopeweb.BoundSerial(&p, 2); err != nil || p.HaveThr || p.TickNs != 0 || p.Nibbles != 8 || p.DataBaud != 0 || p.Pattern[0].Mask != 0xf {
+		t.Errorf("off the scales: %+v (%v)", p, err)
 	}
 }
