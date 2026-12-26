@@ -74,7 +74,7 @@ const dcfg = {
   // Watch/capture: save decoded windows matching a rule to a client buffer for
   // later review. watchErr = on any decode error; watchMatch = substring/regex on
   // the transcript. captures[] holds {seq,t,reason,text,snap}; reviewIdx pins one.
-  watch: false, watchErr: true, watchMatch: "", captures: [], reviewIdx: -1, lastCapKey: "",
+  watch: false, watchErr: true, watchMatch: "", captures: [], capDropped: 0, reviewIdx: -1, lastCapKey: "",
 };
 const DECCOL = {}; // a decode token's colour by its kind (skinInks)
 

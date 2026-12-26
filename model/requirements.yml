@@ -2615,7 +2615,7 @@ requirements:
 - id: REQ-DSO-207
   title: Browser decoder selection and capture review
   text: The instrument shall dispatch configured browser decoding and maintain bounded transcript history and watch-capture
-    review state.
+    review state, the captures bounded by the memory of their records with the dropped ones counted in the list.
   status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE

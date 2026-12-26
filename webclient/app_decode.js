@@ -189,12 +189,40 @@ function computeDecode() {
     const key = reason + "|" + r.text; // dedup consecutive identical matches
     if (reason && key !== dcfg.lastCapKey) {
       dcfg.lastCapKey = key;
-      dcfg.captures.push({ seq: frame.stream_seq || frame.seq || 0, reason, text: r.text, snap: frame, t: Date.now() });
-      if (dcfg.captures.length > 80) dcfg.captures.shift();
+      watchKeep({ seq: frame.stream_seq || frame.seq || 0, reason, text: r.text, snap: frame, t: Date.now() });
       updateCaptureList();
     }
   }
   updateDecodeResults();
+}
+
+// The windows WATCH keeps: so many, and so many bytes of records. A deep record is
+// some megabytes, and a phone drops a page that holds a few hundred.
+const WATCH_MAX = 80, WATCH_BYTES = 32 << 20;
+
+// frameBytes is the memory frame f's samples take: its arrays' buffers, each once.
+// TRLC-LINKS: REQ-DSO-207
+function frameBytes(f) {
+  const held = new Set();
+  for (const v of Object.values(f)) if (ArrayBuffer.isView(v)) held.add(v.buffer);
+  let n = 0;
+  for (const b of held) n += b.byteLength;
+  return n;
+}
+
+// watchKeep adds window cap to WATCH's list and drops the oldest past the bounds,
+// counted (dcfg.capDropped) for the list to say so. The newest always stays.
+// TRLC-LINKS: REQ-DSO-207
+function watchKeep(cap) {
+  const list = dcfg.captures;
+  cap.bytes = frameBytes(cap.snap);
+  list.push(cap);
+  let bytes = 0;
+  for (const c of list) bytes += c.bytes;
+  while (list.length > 1 && (list.length > WATCH_MAX || bytes > WATCH_BYTES)) {
+    bytes -= list.shift().bytes;
+    dcfg.capDropped++;
+  }
 }
 
 // watchReason returns why a decode matches the watch rule ("" = no match): an
@@ -228,6 +256,7 @@ function updateCaptureList() {
       `<span style="color:var(--dec-${err ? "bad" : "data"})">${escHTML(c.reason)}</span> ` +
       `<span style="color:var(--text)">${escHTML(c.text.slice(0, 46))}${c.text.length > 46 ? "…" : ""}</span></div>`;
   }
+  if (dcfg.capDropped) html += `<div style="color:var(--dim);padding:2px 4px">${dcfg.capDropped} older dropped: the list holds ${WATCH_MAX} windows, ${WATCH_BYTES >> 20} MB at most</div>`;
   if (!dcfg.captures.length) html = `<div style="color:var(--dim);padding:2px 4px">${dcfg.watch ? "watching — no matches yet" : "watch off"}</div>`;
   const list = $("captureList");
   if (pressedIn(list)) { setTimeout(updateCaptureList, 300); return; } // a row pressed stays: its click would be lost
@@ -640,7 +669,7 @@ async function decDetect() {
   $("captureList").addEventListener("click", ev => { const d = ev.target.closest(".cap"); if (d) reviewCapture(dcfg.captures.indexOf(d._cap)); });
   $("capLive").onclick = reviewLive;
   // TRLC-LINKS: REQ-DSO-207
-  $("capClear").onclick = () => { const review = dcfg.reviewIdx >= 0; dcfg.captures = []; dcfg.reviewIdx = -1; dcfg.lastCapKey = ""; if (review) reviewLive(); updateCaptureList(); };
+  $("capClear").onclick = () => { const review = dcfg.reviewIdx >= 0; dcfg.captures = []; dcfg.capDropped = 0; dcfg.reviewIdx = -1; dcfg.lastCapKey = ""; if (review) reviewLive(); updateCaptureList(); };
   // TRLC-LINKS: REQ-DSO-207
   $("capCopy").onclick = () => {
     const t = dcfg.captures.map(c => new Date(c.t).toISOString() + " #" + c.seq + " [" + c.reason + "] " + c.text).join("\n");
