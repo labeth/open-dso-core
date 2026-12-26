@@ -686,7 +686,7 @@ func timeRows() []*row {
 		constLim(-50, 50), constStep(2), func(c *Controller, v float64) error { return c.setZoomOff(v / 100) },
 		func(v float64) string { return fmtPct(math.Round(v*10) / 10) })
 	pan.help = "Move the zoom window along the record (% of the record from the trigger)."
-	pan.knob = "Zoomed: the Position knob; on BUS's next match it moves packet to packet."
+	pan.knob = "Zoomed: the Position knob. In BUS Packets the window follows Adjust to its packet."
 	pan.rel, pan.why = func(s *sv) bool { return s.zoom > 1 }, "Zoom on"
 	pan.presets = func(*sv) []preset { return []preset{{t: "On trigger", v: 0}} }
 	pan.def = func(c *Controller) error { return c.setZoomOff(0) }
@@ -1096,7 +1096,7 @@ func viewRows() []*row {
 	marker := &row{
 		id: "view.marker", label: "Marker", kind: wsview.Action,
 		help: "Put the SPECTRUM marker back on the largest peak, following it (Bode: on the newest point, following the sweep).",
-		knob: "Adjust steps it peak to peak; Position, pushed to fine marker, bin by bin.",
+		knob: "Adjust steps it peak to peak; pushed (fine marker), bin by bin.",
 		rel: func(s *sv) bool {
 			return s.viewMode == viewFFT || s.viewMode == viewSpectrogram || s.viewMode == viewBode
 		},
@@ -2078,7 +2078,7 @@ func streamRows() []*row {
 	streamVal.def = func(c *Controller) error { return streamVal.setN(c, 0) }
 	streamScreen := &row{
 		id: "bus.stream_screen", label: "Stream shows", kind: wsview.Enum,
-		help: "A stopped stream: its record's waveform, or the transcript list (Position, once pushed, scrolls it).",
+		help: "A stopped stream: its record's waveform, or the transcript list (Adjust, once pushed, scrolls it).",
 		knob: "S/DIV push (Zoom) in BUS Stream switches them.",
 		rel:  func(s *sv) bool { return isAuto(s) && s.decMode == decModeStream && s.streamStopped }, why: "a stopped stream",
 		opts: staticOpts([]opt{{0, "Wave"}, {1, "List"}}),
