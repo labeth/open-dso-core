@@ -571,13 +571,13 @@ func (h *hdFill) maths(win [2]float64) *hdMath {
 }
 
 // voltTable is each code of channel ch in volts at the tip, as the maths and
-// the measurements read it.
+// the measurements read it: an inverted channel's negated.
 // TRLC-LINKS: REQ-DSO-403
 func (h *hdFill) voltTable(t *[256]float64, ch int) {
 	codes := h.f.Codes8(ch) // none of a channel the record has not
 	tip := tipVolts(codes[:min(len(codes), h.g.valid)], h.f, h.s, ch)
 	for c := range t {
-		t[c] = tip.volts(uint8(c))
+		t[c] = h.s.shown(ch, tip.volts(uint8(c)))
 	}
 }
 

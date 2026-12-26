@@ -151,10 +151,9 @@ function levelAt(cy) {
 // inv (optional): display-level trace invert (SCPI Cn:INVS, st.inv1/st.inv2 —
 // the SCPI shadow is the truth). Mirrors the RENDERED code about the display
 // centre (127.5): v' = 255 − v, byte-identical to the LCD's invertCodes.
-// Deliberately display-only and Y-T-only: measurements, decode, math, X-Y/FFT
-// and mask/zone tests keep the true captured polarity (hardware scopes vary
-// here; this clone pins the narrow, unsurprising meaning — what you SEE flips,
-// what is measured does not). Gap sentinels (-1) pass through untouched.
+// All that is seen follows: math, X-Y, the overview, cursors, zones and
+// measurements are of the volts shown. The served codes and the bus decoder
+// keep the acquired polarity. Gap sentinels (-1) pass through untouched.
 // TRLC-LINKS: REQ-DSO-071
 function drawTrace(g, cols, color, zoom, inv) {
   if (!cols || !cols.length) return;
@@ -311,7 +310,7 @@ function computeMath() {
   const p = mathParse(mathFn);
   if (!p || !frame || frame.is_env || !frameLen(frame)) return null;
   const a = chanArr(frame, p.a), b = p.op === "res" ? null : chanArr(frame, p.b);
-  const selSig = p.op === "res" && fftCh[p.a] ? fftCh[p.a].sel.join(",") : "";
+  const selSig = p.op === "res" ? (fftCh[p.a] ? fftCh[p.a].sel.join(",") : "") : chanInv(p.a) + "," + chanInv(p.b);
   if (mathMemo.a === a && mathMemo.b === b &&
       mathMemo.scale === mathScale() && mathMemo.frame === frame && mathMemo.fn === mathFn && mathMemo.sel === selSig) return mathMemo.out;
   const out = computeMathRaw(p);
@@ -320,7 +319,9 @@ function computeMath() {
 }
 
 // computeMathRaw is the math trace of p (mathParse) on the frame, in the
-// display domain at mathScale() a division.
+// display domain at mathScale() a division: of the volts shown, an inverted
+// channel's negated. A residual is in its channel's codes, drawn as they are
+// (drawMath turns it over with the channel).
 // TRLC-LINKS: REQ-DSO-203
 function computeMathRaw(p) {
   const n = frameLen(frame), out = new Array(n);
@@ -343,11 +344,11 @@ function computeMathRaw(p) {
   const a = chanArr(frame, p.a), b = chanArr(frame, p.b);
   if (!a || !b) return null;
   const v1 = chanVpc(frame, p.a), v2 = chanVpc(frame, p.b), o1 = chanOff(frame, p.a), o2 = chanOff(frame, p.b);
-  const scale = mathScale() / 25;
+  const scale = mathScale() / 25, s1 = chanInv(p.a) ? -1 : 1, s2 = chanInv(p.b) ? -1 : 1; // the volts shown
   for (let i = 0; i < n; i++) {
     if (!(a[i] >= 0) || !(b[i] >= 0)) { out[i] = -1; continue; }
-    const x = (a[i]-128)*v1-o1;
-    const y = (b[i]-128)*v2-o2;
+    const x = s1*((a[i]-128)*v1-o1);
+    const y = s2*((b[i]-128)*v2-o2);
     let volts;
     if (p.op === "-") volts = x-y;
     else if (p.op === "+") volts = x+y;
@@ -374,7 +375,7 @@ function drawMath(g) {
   const residual = !!p && p.op === "res";
   const label = $("mathScale");
   if (label) shellText(label, m && !residual ? `${eng(mathScale(), p && p.op === "*" ? "V²" : "V")}/div · zero at centre` : "");
-  if (m) drawTrace(g, m, MATHCOL, residual ? chanZoom(p.a) : 1);
+  if (m) drawTrace(g, m, MATHCOL, residual ? chanZoom(p.a) : 1, residual && chanInv(p.a));
 }
 
 // mathOptions offers the math functions of the caps' channels: for each

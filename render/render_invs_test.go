@@ -404,3 +404,23 @@ func TestXYFollowsTheInvert(t *testing.T) {
 		}
 	}
 }
+
+// Math is of the volts shown: with CH1 inverted the sum is CH2 - CH1 of the
+// record, also on a stopped record whose channel is turned over.
+// TRLC-LINKS: REQ-DSO-021
+func TestMathFollowsTheInvert(t *testing.T) {
+	f := deepFrame(9000, 77, 1, false)
+	draw := func(mode int, inv bool) *Image565 {
+		h, sf := defaultHUD(), NewImage565(m800)
+		h.MathMode, h.Ch[0].Inv = mode, inv
+		drawMathTrace(sf, fullPlot, f, h, 0, 1, f.Codes8(0), f.Codes8(1), len(f.Codes8(0)), 4500, .5)
+		return sf
+	}
+	want, upright, got := draw(3, false), draw(1, false), draw(1, true)
+	if bytes.Equal(got.Pix, upright.Pix) {
+		t.Error("the sum is the same with CH1 inverted")
+	}
+	if !bytes.Equal(got.Pix, want.Pix) {
+		t.Error("CH1 + CH2 with CH1 inverted is not CH2 - CH1")
+	}
+}
