@@ -148,5 +148,15 @@ run(async (t) => {
     await page.mouse.up();
   });
 
+  await walk("W7", async () => {
+    for (const [how, hide] of [["the plot maximised", () => toggleMax("plot")], ["Setups open", () => openEditor("p-setups", document.getElementById("setupsBtn"))]]) {
+      await page.evaluate(hide);
+      t.ok(!(await po.isVisible("p-trig")) || how !== "Setups open", "W7 the Trigger panel is hidden with " + how);
+      await page.click("#trigSum");
+      await t.until(async () => await po.isVisible("p-trig") && await page.evaluate(() => !document.getElementById("p-trig").closest("[inert]") && document.getElementById("p-trig").contains(document.activeElement)),
+        "W7 the trigger summary shows it with " + how);
+    }
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

@@ -957,6 +957,9 @@ function shellFrame() {
 // TRLC-LINKS: REQ-DSO-308
 $("trigSum").onclick = () => {
   if (ws.cur !== "scope") setWs("scope");
+  // a plot over the whole workspace and the Setups editor hide the panel
+  if (ws.maxed[ws.cur]) toggleMax(null);
+  if (ws.editor) closeEditor(true);
   const p = $("p-trig");
   setCollapsed(p, false);
   p.scrollIntoView({ block: "nearest" });
