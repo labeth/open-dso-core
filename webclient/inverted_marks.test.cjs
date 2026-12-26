@@ -80,4 +80,22 @@ assert.deepEqual([c.cur.at.v1, c.cur.at.v2], [upright.v1, upright.v2], "a cursor
 near(c.cur.v1, c.yFor(255 - (128 + (upright.v1 + 0.8) / 0.04), 1) / 1000, "inverted: cursor A is on the trace at its volts");
 c.cur.v1 = 0.3; c.curAnchor("v1"); c.curSync();
 near(c.cur.v1, 0.3, "inverted: a dragged cursor stays where it was put");
+// The navigator's overview is turned over with the trace, and drawn again when
+// the invert changes on a held record.
+const nav = fs.readFileSync('app_nav.js', 'utf8');
+Object.assign(c, { NW: 4, NH: 255, frame: { c1: [100, 200, -1, 128] }, rects: [], skinNow: "", dcfg: {}, navWas: [], specMemo: {},
+  // TRLC-LINKS: REQ-DSO-071
+  chanShown: () => true, ink: () => "", drawNavDecode() {}, navWindow() {},
+  // TRLC-LINKS: REQ-DSO-071
+  navCtx: { fillRect: (x, y, w, h) => c.rects.push([x, y, h]), beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} } });
+vm.runInContext(cut(geom, 'function navY(', '// TRLC-LINKS: REQ-DSO-202\nfunction setWin(') + cut(nav, 'function drawNavTrace(', '// navWindow marks') +
+  cut(nav, 'function drawNavYT(', '// navWas is') + cut(nav, 'function navSame(', '// TRLC-LINKS: REQ-DSO-071\nfunction drawNav('), c);
+for (const inv of [0, 1]) {
+  c.st.inv1 = inv; c.rects = [];
+  assert.equal(c.navSame(), false, "the overview is drawn again when the invert changes");
+  assert.equal(c.navSame(), true, "and not when nothing did");
+  c.drawNavYT();
+  assert.deepEqual(c.rects.map(([x, y]) => [x, Math.round(y)]), [[0, 100], [1, 200], [3, 128]].map(([x, v]) => [x, 255 - (inv ? 255 - v : v)]),
+    (inv ? "inverted" : "upright") + ": the overview stands as the trace");
+}
 console.log('ALL PASS');

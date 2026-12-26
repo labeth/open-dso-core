@@ -1087,13 +1087,21 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		}
 		z := hud.Ch[ch].small(cpd)
 		for v := range yOf {
-			yOf[v] = int16(bot - int(min(max(z.of(float64(v)), 0), 255))*(bot-top)/255) //nolint:gosec // a screen's row
+			at := z.of(float64(v))
+			if hud.Ch[ch].Inv { // turned over with the trace
+				at = 255 - at
+			}
+			yOf[v] = int16(bot - int(min(max(at, 0), 255))*(bot-top)/255) //nolint:gosec // a screen's row
 		}
 		lo, hi := cols.lo[ch][:w], cols.hi[ch][:w]
+		high, low := tops, bots
+		if hud.Ch[ch].Inv { // the highest code is drawn lowest
+			high, low = bots, tops
+		}
 		pt, pl := hi[0], lo[0]
 		for x, h := range hi { // an edge between two columns joins them
 			l := lo[x]
-			tops[x], bots[x] = yOf[max(h, pl)], yOf[min(l, pt)]
+			high[x], low[x] = yOf[max(h, pl)], yOf[min(l, pt)]
 			pt, pl = h, l
 		}
 		fillSpansFrom(sf, 0, tops[:a], bots[:a], out)

@@ -276,3 +276,35 @@ func TestOverlaysOnAnACTrace(t *testing.T) {
 		}
 	}
 }
+
+// The navigator under the plot shows an inverted channel's record turned over,
+// as the trace over it is: its picture is the mirrored record's, whatever the
+// record's shape.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-310
+func TestNavigatorFollowsTheInvert(t *testing.T) {
+	const n = 2048
+	f, mirrored := flatFrame(128, 128), flatFrame(128, 128)
+	f.Seq, mirrored.Seq = 0, 0 // no cached columns between the two
+	for i := range n {         // low most of the time, two pulses up
+		v := uint8(110)
+		if i%1024 > 900 {
+			v = 200
+		}
+		f.Codes8(0)[i], mirrored.Codes8(0)[i] = v, 255-v
+	}
+	hud := HUD{NumChans: 1, TdivS: 500e-6, TrigPosFrac: .5, Running: true}
+	hud.Ch[0] = Channel{VdivV: 1, Probe: 1, Show: true}
+	draw := func(f *sample.Frame, inv bool) *Image565 {
+		h, sf := hud, NewImage565(m800)
+		h.Ch[0].Inv = inv
+		drawShellNav(sf, f, h, shellGeo{m: m800, wsW: 640, navT: 100, toolT: 140})
+		return sf
+	}
+	upright, got, want := draw(f, false), draw(f, true), draw(mirrored, false)
+	if bytes.Equal(upright.Pix, got.Pix) {
+		t.Error("the navigator shows an inverted channel the right way up")
+	}
+	if !bytes.Equal(got.Pix, want.Pix) {
+		t.Error("the navigator of an inverted channel is not its record turned over")
+	}
+}
