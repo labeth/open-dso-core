@@ -588,3 +588,23 @@ func TestACommandsBackgroundChildDoesNotHoldTheCall(t *testing.T) {
 		}
 	}
 }
+
+// A panic in an update does not keep the next ones out.
+// TRLC-LINKS: REQ-DSO-113, REQ-DSO-119
+func TestAPanicInAnUpdateLetsTheNextOneIn(t *testing.T) {
+	a := testAgent(t)
+	src := filepath.Join(t.TempDir(), "new")
+	if err := os.WriteFile(src, []byte("new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := slots.FileSHA256(src)
+	req := []byte(fmt.Sprintf(`{"cmd":"agent.update","args":{"src":%q,"sha256":%q}}`, src, sum))
+	a.setEventFn(func(string, map[string]any) { panic("event") })
+	if resp := a.Dispatch(req); resp.OK || !strings.Contains(resp.Err, "panic") {
+		t.Fatalf("%+v", resp)
+	}
+	if !a.updMu.TryLock() {
+		t.Fatal("the update that panicked holds the lock")
+	}
+	a.updMu.Unlock()
+}

@@ -353,7 +353,7 @@ func hAppActivate(a *Agent, args json.RawMessage) (any, error) {
 // under STABLE seconds it reverts to the confirmed slot (spec/startup.sh).
 // The running app is left alive and re-adopted by the new agent.
 // TRLC-LINKS: REQ-DSO-119, REQ-DSO-029
-func hAgentUpdate(a *Agent, args json.RawMessage) (_ any, err error) {
+func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	p, err := decodeArgs[struct {
 		Src string `json:"src"`
 		SHA string `json:"sha256"`
@@ -376,8 +376,9 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (_ any, err error) {
 	if !a.updMu.TryLock() {
 		return nil, errUpdating
 	}
+	leaving := false
 	defer func() {
-		if err != nil { // else kept: the agent is about to exit
+		if !leaving { // else kept: the agent is about to exit
 			a.updMu.Unlock()
 		}
 	}()
@@ -402,6 +403,7 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (_ any, err error) {
 	}
 	a.event("agent.update", map[string]any{"from": cur, "to": target, keySHA256: sum, "path": targetPath})
 	// Exit cleanly after replying; the startup.sh loop respawns the new slot.
+	leaving = true
 	go func() {
 		time.Sleep(750 * time.Millisecond)
 		a.log.Printf("agent.update: exiting to hand off to slot %s", target)
