@@ -197,6 +197,32 @@ function computeDecode() {
   updateDecodeResults();
 }
 
+// copyText puts t on the clipboard and reports whether it is there. Over plain
+// HTTP a page has no clipboard of its own, and what is copied then is a
+// selection, taken in a field that shows wherever the button is.
+// TRLC-LINKS: REQ-DSO-207
+async function copyText(t) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* refused: the other way */ }
+  }
+  const ta = document.createElement("textarea"), back = document.activeElement;
+  ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  let done = false;
+  try { done = document.execCommand("copy"); } catch (e) { /* not copied */ }
+  ta.remove();
+  if (back && back.focus) back.focus({ preventScroll: true });
+  return done;
+}
+// copySay copies t for button b, which says what came of it.
+// TRLC-LINKS: REQ-DSO-207
+async function copySay(b, t) {
+  const done = await copyText(t);
+  b.textContent = done ? "Copied" : "Not copied";
+  if (!done) toast("The browser did not copy the text: select it and press Ctrl+C.", "warn");
+  setTimeout(() => { b.textContent = "Copy"; }, done ? 900 : 2600);
+}
+
 // watchFault is why a /regex/ of the watch rule can match nothing, "" when it is
 // one or a plain text.
 // TRLC-LINKS: REQ-DSO-207
@@ -659,22 +685,9 @@ async function decDetect() {
   // TRLC-LINKS: REQ-DSO-207
   $("capCopy").onclick = () => {
     const t = dcfg.captures.map(c => new Date(c.t).toISOString() + " #" + c.seq + " [" + c.reason + "] " + c.text).join("\n");
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(() => {});
-    else { // plain-HTTP fallback (no navigator.clipboard off https/localhost)
-      const ta = document.createElement("textarea");
-      ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); } catch (e) {}
-      document.body.removeChild(ta);
-    }
-    $("capCopy").textContent = "copied"; setTimeout(() => $("capCopy").textContent = "Copy", 900);
+    copySay($("capCopy"), t);
   };
   // TRLC-LINKS: REQ-DSO-207
-  $("decodeCopy").onclick = () => {
-    const t = $("decodeText").value;
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(() => {});
-    else { $("decodeText").select(); try { document.execCommand("copy"); } catch (e) {} }
-    $("decodeCopy").textContent = "copied"; setTimeout(() => $("decodeCopy").textContent = "Copy", 900);
-  };
+  $("decodeCopy").onclick = () => copySay($("decodeCopy"), $("decodeText").value);
   updateDecodePanel();
 })();

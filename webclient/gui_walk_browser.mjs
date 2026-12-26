@@ -257,5 +257,20 @@ run(async (t) => {
     t.ok(r.held && r.floor === r.other, "W11f a waterfall floor chosen before the waterfall was shown is its floor: " + JSON.stringify(r));
   });
 
+  await walk("W11g", async () => {
+    // TRLC-LINKS: REQ-DSO-180
+    const copy = (ok) => page.evaluate(async (yes) => {
+      // TRLC-LINKS: REQ-DSO-180
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("no")) } });
+      // TRLC-LINKS: REQ-DSO-180
+      document.execCommand = () => yes;
+      document.getElementById("decodeCopy").click();
+      await new Promise((r) => setTimeout(r, 100));
+      return document.getElementById("decodeCopy").textContent;
+    }, ok);
+    t.ok(await copy(false) === "Not copied" && /did not copy/.test(await po.text("toast")), "W11g a copy that failed is not called copied");
+    t.ok(await copy(true) === "Copied", "W11g one that went well is");
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
