@@ -37,6 +37,7 @@ function pendWrap(fn) {
   return async function (...args) {
     if (shell.stale) {
       shellRefuse(pendRecent(), NOT_SENT);
+      setTimeout(shellConfirmed, 0); // after the control's own handler, which shows what it asked for
       return { ok: false, stale: true };
     }
     const el = pendRecent(), session = pend.session;
@@ -58,6 +59,17 @@ function pendWrap(fn) {
 }
 // TRLC-LINKS: REQ-DSO-301
 function pendRecent() { return pend.el && performance.now() - pend.t < 800 ? pend.el : null; }
+
+// shellConfirmed shows what the scope last said on every control: while it is
+// lost no status comes to put a refused change back.
+// TRLC-LINKS: REQ-DSO-301, REQ-DSO-303
+function shellConfirmed() {
+  if (!stServed) return;
+  st = { ...stServed };
+  for (const e of document.querySelectorAll("input, select, .seg")) e._userAt = 0;
+  applyStatus();
+  if (sheetsRows) sheetsShow(sheetsRows);
+}
 
 let refuseT = 0;
 // shellRefuse puts the confirmed value back (the next status sets the
@@ -183,6 +195,7 @@ function shellWatch() {
     document.body.classList.add("is-stale");
     $("stale").hidden = false;
     $("stale").textContent = "Connection lost · " + (frame ? "frame " + frame.seq + " is shown" : "no frame") + " · settings are suspended";
+    shellConfirmed(); // one sent as it went was not answered
     shellStatus();
   }
 }

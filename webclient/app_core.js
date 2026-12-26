@@ -963,6 +963,7 @@ addEventListener("beforeunload", pageStreamLeave);
 // SCPI): when the scope's sheet changes (its SheetsSeq) the rows are fetched
 // once, so Stack master never writes a stale N over the depth set on the scope.
 let sheetsSeqSeen = -1, sheetsBusy = false;
+let sheetsRows = null; // the rows as last read, by id
 const SHEET_FOLLOW = [["bwl1", "ch1.bwl"], ["bwl2", "ch2.bwl"], ["inv1", "ch1.invert"], ["inv2", "ch2.invert"], ["masterN", "cmp.master_depth"], ["streamStops", "bus.stream_trigger"]];
 // TRLC-LINKS: REQ-DSO-211
 async function sheetsFollow() {
@@ -973,21 +974,26 @@ async function sheetsFollow() {
     const m = await (await fetch("/api/sheets", within(STATUS_WAIT_MS))).json();
     const rows = {};
     for (const t of m.Tabs || []) for (const r of t.Rows || []) rows[r.ID] = r;
-    for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
-    for (const [id, row] of SKINROWS) skinRow($(id), rows[row]);
-    const fftSrc = rows["view.fft_source"];
-    if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
-    const peaks = rows["view.peaks"];
-    if (peaks && peaks.Value !== undefined && typeof pkCountFollow === "function") pkCountFollow(+peaks.Value); // SPECTRUM's peak count
-    const win = rows["view.fft_window"];
-    if (win && win.Value !== undefined && typeof fftWinFollow === "function") fftWinFollow(+win.Value); // the spectra's window
-    const clock = rows["bus.spi_clock"];
-    if (clock && typeof stShowClock === "function") stShowClock(+clock.Value || 0, clock.Text); // MHz in the field, Auto's rate as its placeholder
+    sheetsShow(sheetsRows = rows);
     // a control the user has hold of kept its own value: asked for again, or a
     // change made on the scope just after one made here never showed
     const ids = SHEET_FOLLOW.concat(SKINROWS).map(([id]) => id).concat("pkCh", "fftN", "fftWin");
     if (!ids.some((id) => $(id) && held($(id)))) sheetsSeqSeen = seq;
   } catch (e) { /* the next status poll tries again */ } finally { sheetsBusy = false; }
+}
+// sheetsShow shows the sheet rows, by id, on their controls.
+// TRLC-LINKS: REQ-DSO-211
+function sheetsShow(rows) {
+  for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
+  for (const [id, row] of SKINROWS) skinRow($(id), rows[row]);
+  const fftSrc = rows["view.fft_source"];
+  if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
+  const peaks = rows["view.peaks"];
+  if (peaks && peaks.Value !== undefined && typeof pkCountFollow === "function") pkCountFollow(+peaks.Value); // SPECTRUM's peak count
+  const win = rows["view.fft_window"];
+  if (win && win.Value !== undefined && typeof fftWinFollow === "function") fftWinFollow(+win.Value); // the spectra's window
+  const clock = rows["bus.spi_clock"];
+  if (clock && typeof stShowClock === "function") stShowClock(+clock.Value || 0, clock.Text); // MHz in the field, Auto's rate as its placeholder
 }
 
 // kickStatus re-polls soon after a control change, so the loading indicator

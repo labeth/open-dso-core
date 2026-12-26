@@ -126,5 +126,16 @@ run(async (t) => {
     t.ok(await drawn() === 0, "W5 SPECTRUM's FFT, which has no cursors, draws none");
   });
 
+  await walk("W6", async () => {
+    const was = await po.value("vdiv1"), cpl = await po.value("cpl1");
+    await page.route("**/api/**", (r) => r.abort());
+    await page.waitForFunction(() => shell.stale, null, { timeout: 20000 });
+    const other = await page.evaluate(() => [...document.getElementById("vdiv1").options].find((o) => !o.selected).value);
+    await page.selectOption("#vdiv1", other);
+    await po.seg("cpl1", cpl === "1" ? "0" : "1").catch(() => page.evaluate((v) => { const e = document.getElementById("cpl1"); e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); }, cpl === "1" ? "0" : "1"));
+    await t.until(async () => (await po.value("vdiv1")) === was && (await po.value("cpl1")) === cpl, "W6 without a connection the controls show what the scope last had: " + was);
+    await page.unroute("**/api/**");
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
