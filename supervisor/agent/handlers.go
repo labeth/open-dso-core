@@ -353,6 +353,10 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if cur == "B" {
 		target, targetPath = "A", a.cfg.AgentA
 	}
+	proven := time.Since(a.started) >= agentProven
+	if err := a.confirmSelf(cur, target, proven); err != nil {
+		return nil, err
+	}
 	sum, err := copyExecFile(p.Src, targetPath)
 	if err != nil {
 		return nil, err
@@ -368,11 +372,43 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	go func() {
 		time.Sleep(750 * time.Millisecond)
 		a.log.Printf("agent.update: exiting to hand off to slot %s", target)
-		a.markIntent("update") // deliberate exit — not a crash for the respawn loop
+		if !proven {
+			// Deliberate exit, not a crash for the respawn loop. After a proven
+			// run it is left out: the loop then confirms this slot, the one it
+			// must come back to, before it starts the new one.
+			a.markIntent("update")
+		}
 		a.Stop()
 		osExit(0)
 	}()
 	return map[string]any{"active_agent": target, keySHA256: sum, "note": "agent exiting; startup.sh will launch the new slot"}, nil
+}
+
+// agentProven is the run after which this agent counts as good: twice the
+// boot script's stable time.
+const agentProven = time.Minute
+
+// confirmSelf makes the running agent's slot the one the boot script goes
+// back to before target is overwritten. The script itself confirms a slot
+// only when its agent exits, so target may be the confirmed slot however long
+// this agent has run; one that has not proved itself refuses the update.
+// TRLC-LINKS: REQ-DSO-119
+func (a *Agent) confirmSelf(cur, target string, proven bool) error {
+	b, _ := os.ReadFile(a.cfg.AgentConfirmed) // missing: the boot script's default, A
+	confirmed := strings.TrimSpace(string(b))
+	if confirmed != slots.SlotB {
+		confirmed = slots.SlotA
+	}
+	if target != confirmed {
+		return nil
+	}
+	if cur != slots.SlotA && cur != slots.SlotB {
+		return fmt.Errorf("agent.update: this agent runs from no slot and slot %s is the confirmed one", target)
+	}
+	if !proven {
+		return fmt.Errorf("agent.update: the agent in slot %s has run for less than %s and slot %s is the only one known to be good: try again later", cur, agentProven, target)
+	}
+	return slots.WriteText(a.cfg.AgentConfirmed, cur+"\n")
 }
 
 // TRLC-LINKS: REQ-DSO-119
