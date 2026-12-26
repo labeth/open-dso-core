@@ -169,7 +169,7 @@ func testAutoScopeFramesTwoCycles(t *testing.T) {
 	if lvl := (31437 - float64(st.TrigCode)) / 911; math.Abs(lvl-1.65) > 0.2 {
 		t.Fatalf("trigger level %.2f V, want the 50 %% point 1.65 V", lvl)
 	}
-	if note != "AUTO: 2 cycles, C1 500mV/div, C2 500mV/div" {
+	if note != "AUTO: 2 cycles, C1 500mV/div, C2 500mV/div · "+autoUndoHow {
 		t.Fatalf("notice %q", note)
 	}
 }
@@ -329,7 +329,7 @@ func testAutoCompareTakesTheReference(t *testing.T) {
 	if got := b.c.takeSetup(); got != want {
 		t.Fatalf("COMPARE AUTO left %+v, want REF A's %+v", got, want)
 	}
-	if note != "AUTO (COMPARE): REF A's setup, 1us/div, C1 1V/div, C2 500mV/div" {
+	if note != "AUTO (COMPARE): REF A's setup, 1us/div, C1 1V/div, C2 500mV/div · "+autoUndoHow {
 		t.Fatalf("notice %q", note)
 	}
 	// a mask built here wins over the reference
@@ -373,7 +373,7 @@ func testAutoStepsCoarserWhenClipped(t *testing.T) {
 			t.Fatalf("C%d %g V/div, want 1 (the 4 V swing on four divisions)", ch+1, v)
 		}
 	}
-	if !strings.HasSuffix(note, "coarser: it clipped") {
+	if !strings.HasSuffix(note, "coarser: it clipped · "+autoUndoHow) {
 		t.Fatalf("notice %q", note)
 	}
 }
