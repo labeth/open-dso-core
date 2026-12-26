@@ -76,13 +76,24 @@ func (a *Agent) runNATS() {
 	}
 }
 
+// natsCalls is how many requests over NATS are answered at a time.
+const natsCalls = 4
+
 // TRLC-LINKS: REQ-DSO-108
 func (a *Agent) serveNATS(nc *nats.Conn) {
+	// The library hands a subscription's messages out one after the other, so
+	// each request is answered beside the next ones: a slow command would hold
+	// up the ping. When natsCalls of them run the next one waits.
+	busy := make(chan struct{}, natsCalls)
 	reply := func(m *nats.Msg) {
-		resp := a.DispatchJSON(m.Data)
-		if m.Reply != "" {
-			_ = nc.Publish(m.Reply, resp)
-		}
+		busy <- struct{}{}
+		go func() {
+			defer func() { <-busy }()
+			resp := a.DispatchJSON(m.Data)
+			if m.Reply != "" {
+				_ = nc.Publish(m.Reply, resp)
+			}
+		}()
 	}
 	if _, err := nc.Subscribe("ota."+a.cfg.DeviceID+".rpc", reply); err != nil {
 		a.log.Printf("nats subscribe rpc: %v", err)
