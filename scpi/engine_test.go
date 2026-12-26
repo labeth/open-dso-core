@@ -316,3 +316,19 @@ func TestBeforeSetting(t *testing.T) {
 		t.Error("a refused command ran")
 	}
 }
+
+// One message full of queries does not collect answers without end: it is given up
+// with an error and without an answer, and the next one is answered.
+// TRLC-LINKS: REQ-DSO-024
+func TestTheAnswersOfOneMessageAreBounded(t *testing.T) {
+	for name, e := range map[string]*Engine{"line": line(), "ieee": ieee(EdgeSummaries)} {
+		calls := 0
+		e.Register(Command{"BIG?", func(c *Call) error { calls++; c.Text(strings.Repeat("x", 1<<20)); return nil }})
+		if out := e.Exec([]byte(strings.Repeat("BIG?;", 200))); len(out) != 0 || calls > 20 {
+			t.Errorf("%s: %d queries run, %d bytes answered", name, calls, len(out))
+		}
+		if out := e.Exec([]byte("BIG?;BIG?")); len(out) < 2<<20 {
+			t.Errorf("%s: the next message is answered with %d bytes", name, len(out))
+		}
+	}
+}

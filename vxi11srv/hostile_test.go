@@ -292,3 +292,17 @@ func TestAnswersOfOneMessageAreBounded(t *testing.T) {
 		t.Errorf("err=%d, %d queries run, %d bytes kept", binary.BigEndian.Uint32(r), calls, len(cn.pending))
 	}
 }
+
+// Lines ended by END, one a write, are bounded as those ended by a newline are.
+// TRLC-LINKS: REQ-DSO-024
+func TestAnswersBeforeTheLastLineAreBounded(t *testing.T) {
+	calls := 0
+	s := &Server{nextLID: 1, h: func([]byte) []byte { calls++; return make([]byte, maxPending+1) }}
+	cn := &conn{srv: s, lid: 7}
+	s.linkOwner = cn
+	args := putOpaque(putU32(putU32(putU32(putU32(nil, 7), 0), 0), flagEND), []byte("Q?\nQ?"))
+	r := cn.dispatch(procDeviceWrite, &xdr{b: args})
+	if binary.BigEndian.Uint32(r) != errIO || len(cn.pending) != 0 || calls != 1 {
+		t.Errorf("err=%d, %d queries run, %d bytes kept", binary.BigEndian.Uint32(r), calls, len(cn.pending))
+	}
+}

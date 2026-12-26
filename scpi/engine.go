@@ -283,6 +283,11 @@ func (e *Engine) Report(err error) {
 	e.pushError(ErrExecution, "")
 }
 
+// maxAnswer is what one message's queries may have answered when another one of it
+// runs: a line of 200 pictures or waveforms would fill the scope's memory. One answer
+// alone is as long as it is.
+const maxAnswer = 8 << 20
+
 // Exec runs one program message (without its transport terminator) and
 // returns the reply bytes, possibly none.
 // TRLC-LINKS: REQ-DSO-024
@@ -312,6 +317,10 @@ func (e *Engine) execIEEE(msg []byte) []byte {
 		if !validHeader(u.header) {
 			e.pushError(ErrInvalidCharacter, "")
 			continue
+		}
+		if out.Len() > maxAnswer {
+			e.pushError(ErrOutOfMemory, "")
+			return nil
 		}
 		hdr := u.header
 		if !strings.HasPrefix(hdr, ":") && !strings.HasPrefix(hdr, "*") && path != "" {
@@ -366,6 +375,10 @@ func (e *Engine) execLine(msg []byte) []byte {
 		var part string
 		part, rest, more = strings.Cut(rest, ";")
 		if part = strings.TrimSpace(part); part != "" {
+			if out.Len() > maxAnswer {
+				e.pushError(ErrOutOfMemory, "")
+				return nil
+			}
 			e.lineUnit(c, part)
 		}
 	}

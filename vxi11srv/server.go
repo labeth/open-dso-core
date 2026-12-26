@@ -377,7 +377,12 @@ func (cn *conn) dispatch(proc uint32, x *xdr) []byte {
 		}
 		cn.lineBuf = append(cn.lineBuf, data...)
 		for {
+			// END terminates the message (VXI-11 B.6.21) without a newline:
+			// python-vxi11 and other conforming clients send "*IDN?" bare.
 			i := bytes.IndexByte(cn.lineBuf, '\n')
+			if i < 0 && flags&flagEND != 0 && len(cn.lineBuf) != 0 {
+				i, cn.lineBuf = len(cn.lineBuf), append(cn.lineBuf, '\n')
+			}
 			if i < 0 {
 				break
 			}
@@ -392,11 +397,8 @@ func (cn *conn) dispatch(proc uint32, x *xdr) []byte {
 			cn.pending = append(cn.pending, s.h(line)...)
 			cn.lineBuf = cn.lineBuf[i+1:]
 		}
-		// END terminates the message (VXI-11 B.6.21) without a newline:
-		// python-vxi11 and other conforming clients send "*IDN?" bare.
-		if flags&flagEND != 0 && len(cn.lineBuf) != 0 {
-			cn.pending = append(cn.pending, s.h(append(cn.lineBuf, '\n'))...)
-			cn.lineBuf = nil
+		if len(cn.lineBuf) == 0 {
+			cn.lineBuf = nil // its memory
 		}
 		r := putU32(nil, errOK)
 		return putU32(r, uint32(len(data))) //nolint:gosec // G115: data comes from a record bounded by maxRecord
