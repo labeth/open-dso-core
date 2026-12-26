@@ -129,8 +129,33 @@ func (c *Controller) SetCursorsOn(on bool) {
 	c.pushLEDs()
 }
 
-// SetMeasOn shows or hides the measurement panel (SCPI PACU adds a
-// measurement to the display).
+// AddMeas puts measurement id ("pkpk") of channel ch on the display beside those
+// chosen (SCPI PACU), as its row does; false for one the scope does not show.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-217
+func (c *Controller) AddMeas(id string, ch int) bool {
+	p := measIndex(id)
+	if p < 0 || ch < 0 || ch >= c.nch {
+		return false
+	}
+	chans := 1 << ch
+	c.mu.Lock()
+	has := false
+	for _, it := range c.meas {
+		if it.param == p {
+			has = has || it.ch == ch
+			chans |= 1 << it.ch
+		}
+	}
+	c.mu.Unlock()
+	if has {
+		c.SetMeasOn(true) // where it is
+		return true
+	}
+	c.setMeasParam(p, chans)
+	return true
+}
+
+// SetMeasOn shows or hides the measurement panel.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) SetMeasOn(on bool) {
 	c.mu.Lock()

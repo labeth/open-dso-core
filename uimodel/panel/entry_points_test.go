@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/scpi/meas"
 )
 
 // A setting takes effect the same from every place that sets it: a key, a page,
@@ -157,5 +159,33 @@ func TestARecallEndsTheMaskTestAndTheZones(t *testing.T) {
 	}
 	if n := c.View().Notice; !strings.Contains(n, "zone trigger off") {
 		t.Errorf("notice %q", n)
+	}
+}
+
+// A measurement added from outside (SCPI's PACU) is chosen as with its row: that
+// parameter on that channel, beside those chosen before.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-217
+func TestAddMeasChoosesTheMeasurement(t *testing.T) {
+	c, _, _ := newC(t)
+	for i := range meas.Params {
+		p := &meas.Params[i]
+		if got, want := measIndex(p.ID()) >= 0, p.Name != "NDUTY"; got != want {
+			t.Errorf("%s (%q) is shown: %v, want %v", p.Name, p.ID(), got, want)
+		}
+	}
+	pk, fr := measIndex("pkpk"), measIndex("freq")
+	for _, x := range []struct {
+		id string
+		ch int
+	}{{"pkpk", 0}, {"freq", 0}, {"pkpk", 1}, {"freq", 0}} {
+		if !c.AddMeas(x.id, x.ch) {
+			t.Fatalf("%s of C%d refused", x.id, x.ch+1)
+		}
+	}
+	if want := []measItem{{ch: 0, param: fr}, {ch: 0, param: pk}, {ch: 1, param: pk}}; !slices.Equal(c.meas, want) || !c.showMeas {
+		t.Errorf("chosen %+v, want %+v; shown %v", c.meas, want, c.showMeas)
+	}
+	if c.AddMeas("", 0) || c.AddMeas("pkpk", 7) {
+		t.Error("a measurement the scope has not was taken")
 	}
 }

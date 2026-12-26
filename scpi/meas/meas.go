@@ -53,6 +53,21 @@ var boundID = map[string]string{
 	"RISE": "rise", "FALL": "fall", "DUTY": "duty", "NDUTY": "duty",
 }
 
+// ID names the parameter as the scope's screen and the pages do ("pkpk"), "" for
+// one they do not show.
+// TRLC-LINKS: REQ-DSO-024
+func (p *Param) ID() string {
+	switch p.Name {
+	case "PER":
+		return "period"
+	case "FREQ":
+		return "freq"
+	case "NDUTY": // it has the bound of the duty, and is not it
+		return ""
+	}
+	return boundID[p.Name]
+}
+
 var byName = func() map[string]*Param {
 	m := map[string]*Param{}
 	for i := range Params {
