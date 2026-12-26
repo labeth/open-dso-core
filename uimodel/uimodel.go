@@ -279,3 +279,13 @@ type SoundSettings struct {
 	PostS    float64 `json:"post_s"`    // and after it
 	TrigGate bool    `json:"trig_gate"` // a take's trigger is the gate (Gate, GateV), not the TRIG settings
 }
+
+// CursorReadout is the manual cursors' reading on one channel: the time cursors'
+// times from the trigger and the trace's volts there (NaN where there is none),
+// and the volts of the voltage cursors.
+type CursorReadout struct {
+	On    bool
+	Time  [2]float64
+	Trace [2]float64
+	Level [2]float64
+}
