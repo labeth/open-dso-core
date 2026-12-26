@@ -24,7 +24,7 @@ func startTCPAgent(t *testing.T) (*Agent, string) {
 	t.Helper()
 	a := testAgent(t)
 	a.cfg.TCPListen = "127.0.0.1:0" // ephemeral port; never a fixed LAN address
-	go a.serveTCP()
+	go func() { _ = a.serveTCP() }()
 
 	deadline := time.Now().Add(5 * time.Second)
 	for a.TCPAddr() == "" {
@@ -155,5 +155,102 @@ func TestServeTCPListenerClosesAfterStop(t *testing.T) {
 			t.Fatal("listener still accepting 5s after Stop")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// quickListen makes serveTCP's tries short, with fallback as the address it
+// falls back to.
+// TRLC-LINKS: REQ-DSO-107
+func quickListen(t *testing.T, fallback string) {
+	t.Helper()
+	oldFor, oldEvery, oldAddr := listenFor, listenEvery, fallbackListen
+	listenFor, listenEvery, fallbackListen = 300*time.Millisecond, 20*time.Millisecond, fallback
+	t.Cleanup(func() { listenFor, listenEvery, fallbackListen = oldFor, oldEvery, oldAddr })
+}
+
+// heldPort is a local address another listener has.
+// TRLC-LINKS: REQ-DSO-107
+func heldPort(t *testing.T) (net.Listener, string) {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln, ln.Addr().String()
+}
+
+// A port that is taken when the agent starts is taken over when it is free.
+// TRLC-LINKS: REQ-DSO-107
+func TestServeTCPWaitsForItsPort(t *testing.T) {
+	quickListen(t, "127.0.0.1:0")
+	listenFor = 5 * time.Second
+	ln, addr := heldPort(t)
+	a := testAgent(t)
+	a.cfg.TCPListen = addr
+	go func() { _ = a.serveTCP() }()
+	defer stopTCPAgent(a, addr)
+	time.Sleep(100 * time.Millisecond)
+	_ = ln.Close()
+	for end := time.Now().Add(5 * time.Second); a.TCPAddr() != addr; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("listening on %q, want %s", a.TCPAddr(), addr)
+		}
+	}
+}
+
+// An address that cannot be opened gives way to the default port, so that a
+// mistake in agent.env does not cost the way in. One that keeps the port to
+// the scope itself does not: the network was closed on purpose.
+// TRLC-LINKS: REQ-DSO-107
+func TestServeTCPFallsBackToTheDefaultPort(t *testing.T) {
+	quickListen(t, "127.0.0.1:0")
+	a := testAgent(t)
+	a.cfg.TCPListen = "192.0.2.1:5900" // no address of this machine
+	go func() { _ = a.serveTCP() }()
+	for end := time.Now().Add(5 * time.Second); a.TCPAddr() == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no fallback")
+		}
+	}
+	stopTCPAgent(a, a.TCPAddr())
+
+	for _, local := range []string{"127.0.0.1", "localhost"} {
+		_, addr := heldPort(t)
+		_, port, _ := net.SplitHostPort(addr)
+		b := testAgent(t)
+		b.cfg.TCPListen = net.JoinHostPort(local, port)
+		if err := b.serveTCP(); err == nil || b.TCPAddr() != "" {
+			t.Errorf("%s: %v, listening on %q", local, err, b.TCPAddr())
+		}
+	}
+}
+
+// An agent nobody can reach ends with an error, for the boot script to go
+// back to the slot before, and does it before it counts as a stable run.
+// TRLC-LINKS: REQ-DSO-107, REQ-DSO-119
+func TestADeafAgentEnds(t *testing.T) {
+	if most := 2 * listenFor; most > 20*time.Second {
+		t.Errorf("a deaf agent runs %s: the boot script takes 30 s for a good run", most)
+	}
+	_, addr := heldPort(t)
+	quickListen(t, addr)
+	a := testAgent(t)
+	a.cfg.TCPListen = addr
+	done := make(chan error, 1)
+	go func() { done <- a.Run() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a deaf agent ended without an error")
+		}
+	case <-time.After(10 * time.Second):
+		a.Stop()
+		t.Fatal("a deaf agent runs on")
+	}
+	select {
+	case <-a.stopped: // the watchdog is disarmed, the app left for adoption
+	default:
+		t.Error("ended without its clean stop")
 	}
 }

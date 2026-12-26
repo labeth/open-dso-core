@@ -7,38 +7,94 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"time"
 )
+
+// The control port is tried for listenFor, every listenEvery, then as long
+// at fallbackListen. Both waits together stay well under the 30 s after which
+// the boot script takes a run for a good one.
+var (
+	listenFor      = 8 * time.Second
+	listenEvery    = 500 * time.Millisecond
+	fallbackListen = ":5900"
+)
+
+// listen opens the control port. A port still held by the agent before is
+// waited for. An address that cannot be opened gives way to the default one,
+// as nobody could reach the agent to correct it; one on the loopback
+// interface does not, as it closes the port to the network on purpose. The
+// listener is nil without an error when the agent stops meanwhile.
+// TRLC-LINKS: REQ-DSO-107
+func (a *Agent) listen() (net.Listener, error) {
+	addrs := []string{a.cfg.TCPListen}
+	if !loopback(a.cfg.TCPListen) {
+		addrs = append(addrs, fallbackListen)
+	}
+	var last error
+	for _, addr := range addrs {
+		for end := time.Now().Add(listenFor); ; {
+			ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", addr)
+			if err == nil {
+				return ln, nil
+			}
+			if last == nil || last.Error() != err.Error() {
+				a.log.Printf("tcp listen %s: %v", addr, err)
+			}
+			last = err
+			if time.Now().After(end) {
+				break
+			}
+			select {
+			case <-a.stopped:
+				return nil, nil
+			case <-time.After(listenEvery):
+			}
+		}
+	}
+	return nil, fmt.Errorf("no control port: %w", last)
+}
+
+// loopback reports whether addr is reached from the scope itself alone.
+// TRLC-LINKS: REQ-DSO-107
+func loopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
+}
 
 // serveTCP is the local/LAN fallback transport: one JSON request per line,
 // one JSON response line back. It exists so the device is fully controllable
 // even when NATS is unreachable (e.g. no outbound path from the lab), reached
 // directly at OTA_LISTEN. Like every other worker it only calls Dispatch —
-// never the GPMC bus.
+// never the GPMC bus. It returns nil once the agent stops, and an error when
+// no address could be opened.
 // TRLC-LINKS: REQ-DSO-107
-func (a *Agent) serveTCP() {
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", a.cfg.TCPListen)
-	if err != nil {
-		a.log.Printf("tcp listen %s: %v", a.cfg.TCPListen, err)
-		return
+func (a *Agent) serveTCP() error {
+	ln, err := a.listen()
+	if err != nil || ln == nil {
+		return err
 	}
 	a.tcpMu.Lock()
 	a.tcpAddr = ln.Addr().String()
 	a.tcpMu.Unlock()
-	a.log.Printf("tcp control listening on %s", a.cfg.TCPListen)
+	a.log.Printf("tcp control listening on %s", ln.Addr())
 	for {
 		select {
 		case <-a.stopped:
 			_ = ln.Close()
-			return
+			return nil
 		default:
 		}
 		conn, err := ln.Accept()
 		if err != nil {
 			select {
 			case <-a.stopped:
-				return
+				return nil
 			default:
 				time.Sleep(100 * time.Millisecond)
 				continue

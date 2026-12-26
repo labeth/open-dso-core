@@ -145,7 +145,8 @@ func New(cfg *config.Config, board Board, version string) *Agent {
 	return a
 }
 
-// Run starts everything and blocks until Stop.
+// Run starts everything and blocks until Stop, or until it is clear that the
+// control port cannot be opened.
 // TRLC-LINKS: REQ-DSO-122
 func (a *Agent) Run() error {
 	debug.SetMemoryLimit(memoryLimit)
@@ -192,8 +193,18 @@ func (a *Agent) Run() error {
 	go a.boardHeartbeat()
 	go a.keepLogShort()
 
+	deaf := make(chan error, 1)
 	if a.cfg.TCPListen != "" {
-		go a.serveTCP()
+		go func() {
+			err := a.serveTCP()
+			switch {
+			case err == nil: // stopped
+			case a.cfg.NATSURL != "":
+				a.log.Printf("%v (the NATS link is what is left)", err)
+			default:
+				deaf <- err
+			}
+		}()
 	}
 	if a.cfg.NATSURL != "" {
 		go a.runNATS()
@@ -201,8 +212,15 @@ func (a *Agent) Run() error {
 		a.log.Printf("OTA_NATS not set — NATS link disabled (local TCP control listener only)")
 	}
 
-	<-a.stopped
-	return nil
+	select {
+	case <-a.stopped:
+		return nil
+	case err := <-deaf:
+		// Nobody can reach this agent. Ending with an error is the boot
+		// script's sign to go back to the slot before.
+		a.Stop()
+		return err
+	}
 }
 
 // Stop performs the clean-shutdown path: disarm the watchdog with the magic
