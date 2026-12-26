@@ -215,6 +215,49 @@ func TestTheTriggerAtTheLeftEdge(t *testing.T) {
 	}
 }
 
+// AUTO pressed with no channel on switches them on to look, leaves those on that
+// it framed, and puts them off again, the trigger on its own, when it ends without
+// a fit. A channel off beside one that is on stays off.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-300
+func TestAutoWithNoChannelOnSwitchesThemOn(t *testing.T) {
+	c, m, _ := halRig(t, 4)
+	on := func() (got [4]bool) {
+		for ch, x := range m.State().Channels {
+			got[ch] = x.On
+		}
+		return got
+	}
+	show := func(want [4]bool) {
+		for ch, x := range want {
+			c.switchChan(ch, x)
+		}
+	}
+	show([4]bool{2: true})
+	e := c.autoEntryNow()
+	if c.autoShow(&e); on() != [4]bool{2: true} {
+		t.Fatalf("beside a channel that is on: %v", on())
+	}
+	for _, ended := range []bool{false, true} {
+		show([4]bool{})
+		src := c.eng.Snapshot().TrigSource
+		e = c.autoEntryNow()
+		if c.autoShow(&e); on() != [4]bool{true, true, true, true} {
+			t.Fatalf("with none on: %v", on())
+		}
+		c.eng.SetTrigSource(1)
+		if ended {
+			c.restoreAuto(e, false)
+			if got := c.eng.Snapshot().TrigSource; on() != [4]bool{} || got != src {
+				t.Errorf("AUTO without a fit left %v on and the trigger on C%d, want none and C%d", on(), got+1, src+1)
+			}
+			continue
+		}
+		if c.autoShowOnly(e, [maxChans]bool{1: true, 3: true}); on() != [4]bool{1: true, 3: true} {
+			t.Errorf("AUTO that framed CH2 and CH4 left %v on", on())
+		}
+	}
+}
+
 // AUTO gives a channel that is off its V/div and position of before back, and
 // leaves those shown, the trigger's and the bus's as it framed them.
 // TRLC-LINKS: REQ-DSO-137

@@ -4989,7 +4989,9 @@ requirements:
     vertical scale, centering and trigger level, with a no-signal scale restoration path, choose the same at every
     press for the same signal, reading a line that does not repeat, as a bus's data, by twice its shortest pulse,
     end at any key but Print and Help and at any setting made from the panel, a page or SCPI, which is then done on
-    the settings from before, and put every setting back as it was when it finds no signal.
+    the settings from before, switch every channel on when none is and leave on those it framed, wait for a capture
+    no longer than a few seconds and a few screens of the time/div it looks at, and put every setting back as it was
+    when it finds no signal or no capture comes.
   status: implemented
   realizes:
   - CAP-DSO-AUTOSET
