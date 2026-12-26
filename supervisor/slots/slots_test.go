@@ -3,6 +3,7 @@
 package slots
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -106,5 +107,33 @@ func TestHasBinaryRejectsEmpty(t *testing.T) {
 func TestFileSHA256ReportsAReadError(t *testing.T) {
 	if sum, err := FileSHA256(t.TempDir()); err == nil {
 		t.Fatalf("hashing a directory gave %s and no error", sum)
+	}
+}
+
+// A pointer is synced before it is renamed into place: after a power cut it
+// names the old slot or the new one, and is never empty.
+// TRLC-LINKS: REQ-DSO-087
+func TestAPointerIsSyncedBeforeItsRename(t *testing.T) {
+	s := New(t.TempDir())
+	if err := s.SetActive(SlotA); err != nil {
+		t.Fatal(err)
+	}
+	var synced []string
+	old := syncFile
+	defer func() { syncFile = old }()
+	syncFile = func(f *os.File) error {
+		b, _ := os.ReadFile(f.Name())
+		synced = append(synced, filepath.Base(f.Name())+"="+string(b)+" active="+s.Active())
+		return old(f)
+	}
+	if err := s.SetActive(SlotB); err != nil {
+		t.Fatal(err)
+	}
+	if len(synced) != 2 || synced[0] != "active.tmp=B\n active=A" || synced[1] != filepath.Base(s.Root())+"= active=B" {
+		t.Errorf("synced %q, want the pointer before its rename, then the directory", synced)
+	}
+	syncFile = func(*os.File) error { return errors.New("the stick is gone") }
+	if err := s.SetActive(SlotA); err == nil || s.Active() != SlotB {
+		t.Errorf("a pointer that did not reach the stick: %v, active %s", err, s.Active())
 	}
 }

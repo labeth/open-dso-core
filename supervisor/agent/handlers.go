@@ -354,7 +354,7 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if err := checkImage("agent.update", targetPath, p.SHA); err != nil {
 		return nil, err
 	}
-	if err := writeText(a.cfg.AgentActive, target+"\n"); err != nil {
+	if err := slots.WriteText(a.cfg.AgentActive, target+"\n"); err != nil {
 		return nil, err
 	}
 	a.event("agent.update", map[string]any{"from": cur, "to": target, keySHA256: sum, "path": targetPath})
@@ -435,15 +435,6 @@ func hReboot(_ *Agent, args json.RawMessage) (any, error) {
 	}
 	out, err := RunShell("sync; (sleep 1; reboot) &", 5*time.Second)
 	return map[string]any{"output": string(out)}, err
-}
-
-// TRLC-LINKS: REQ-DSO-119
-func writeText(path, s string) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(s), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }
 
 // markIntent drops a one-shot marker the boot respawn loop consumes so a

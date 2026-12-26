@@ -97,12 +97,49 @@ func readPointer(path, def string) string {
 }
 
 // TRLC-LINKS: REQ-DSO-087
-func writePointer(path, v string) error {
+func writePointer(path, v string) error { return WriteText(path, v+"\n") }
+
+// syncFile is (*os.File).Sync behind a var, so a test can see what is synced
+// before it is renamed.
+var syncFile = (*os.File).Sync
+
+// WriteText replaces the small file at path with text and has it on the
+// stick when it returns: a temporary file, synced, renamed over path, the
+// directory synced. A pointer renamed without the sync is an empty file after
+// a power cut soon after, and an empty pointer reads as slot A.
+// TRLC-LINKS: REQ-DSO-087, REQ-DSO-119
+func WriteText(path, text string) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(v+"\n"), 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // tmp is beside one of the supervisor's own pointer files
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	_, err = f.WriteString(text)
+	if err == nil {
+		err = syncFile(f)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp) // the write already failed; that error is the one reported
+		return err
+	}
+	syncDir(filepath.Dir(path))
+	return nil
+}
+
+// syncDir puts a rename in dir on the stick: best effort, as VFAT may not
+// support it.
+// TRLC-LINKS: REQ-DSO-087
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil { //nolint:gosec // the directory of a file just written
+		_ = syncFile(d)
+		_ = d.Close()
+	}
 }
 
 // Active is the slot the supervisor launches: the "active" pointer, A when
@@ -200,6 +237,7 @@ func CopyExecutable(src, dst string) (string, error) {
 		_ = os.Remove(tmp)
 		return "", err
 	}
+	syncDir(filepath.Dir(dst))
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
