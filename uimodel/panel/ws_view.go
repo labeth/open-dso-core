@@ -1001,7 +1001,7 @@ func busOffPane(s *sv, p *wsview.BusPane) {
 		p.Caption, p.CapCol = choose(failed, "no bus found - decode is off", "decode is off"), wsview.Dim
 		p.Msg = []wsview.Span{
 			{Text: choose(failed, "NO BUS FOUND", "DECODE IS OFF"), Col: wsview.Text},
-			{Text: choose(failed, "Push Adjust: try again", "Push Adjust: Auto-detect") + " - finds UART, I2C, SPI and more on CH1/CH2; it may change the time/div", Col: wsview.Amber},
+			{Text: choose(failed, "Push Adjust: try again", "Push Adjust: Auto-detect") + " - finds UART, I2C, SPI and more on " + channelsOf(s.chDisp, s.nch, "/") + "; it may change the time/div", Col: wsview.Amber},
 			{Text: "Or Utility: set the protocol, baud and lines by hand on the BUS sheet", Col: wsview.Dim},
 		}
 		if failed {
@@ -1147,7 +1147,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 		p.Caption, p.CapCol = "STREAM: no bus decoded", wsview.Dim
 		p.Msg = []wsview.Span{
 			{Text: choose(u.busFailed, "NO BUS FOUND", "NO BUS DECODED"), Col: wsview.Text},
-			{Text: "Push Adjust: detect the bus on CH1/CH2 - the stream then starts on it", Col: wsview.Amber},
+			{Text: "Push Adjust: detect the bus on " + channelsOf(s.chDisp, s.nch, "/") + " - the stream then starts on it", Col: wsview.Amber},
 			{Text: "Utility or Menu On/Off: set the protocol, baud and lines by hand on the BUS sheet", Col: wsview.Dim},
 			{Text: "A stream decodes the bus into a transcript (Stream mode on the BUS sheet says how)", Col: wsview.Dim},
 		}

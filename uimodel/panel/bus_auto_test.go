@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -663,6 +664,14 @@ func TestSearchNamesTheChannelsItHad(t *testing.T) {
 		busOffPane(ctl.snap(), p)
 		if want := "AUTO: detecting the bus on " + strings.Replace(c.want, " or ", " and ", 1) + "..."; p.Caption != want {
 			t.Errorf("channel %d off: %q, want %q", c.off, p.Caption, want)
+		}
+		ctl.mu.Lock()
+		ctl.ui.busDetecting = false
+		ctl.mu.Unlock()
+		p = &wsview.BusPane{}
+		busOffPane(ctl.snap(), p)
+		if want, got := " on "+strings.Replace(c.want, " or ", "/", 1)+";", fmt.Sprint(p); !strings.Contains(got, want) {
+			t.Errorf("channel %d off: the hint %q, want %q in it", c.off, got, want)
 		}
 	}
 }

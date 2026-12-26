@@ -1125,7 +1125,7 @@ func drawShellVisual(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		UIText(sf, 14, p.y0+34, fitText(text, p.w-28, fSans), cDim, fSans)
 	}
 	if hud.DecProto == 0 || f == nil {
-		say("No bus decoded", "Push Adjust to detect the bus on CH1 and CH2.")
+		say("No bus decoded", "Push Adjust to detect the bus.")
 		return
 	}
 	res := decodeFrame(f, hud)
