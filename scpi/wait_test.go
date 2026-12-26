@@ -57,6 +57,41 @@ func TestOPCWaitsForARecordOfTheSettings(t *testing.T) {
 	}
 }
 
+// A record of the settings made while the input settled ends no *OPC?, and a
+// reading waits up to a second for one that is a reading at the settings.
+// TRLC-LINKS: REQ-DSO-024, REQ-DSO-311
+func TestAReadingIsOfTheSettings(t *testing.T) {
+	e, m := waitScope(hal.Auto)
+	e.Register(Command{"READ?", func(c *Call) error { WaitReading(c); c.Reply("READ", "1"); return nil }})
+	frame := func(unsettled bool) *sample.Frame {
+		s := m.State()
+		return &sample.Frame{CaptureGen: s.CaptureGen, ScaleGen: s.ScaleGen, Status: hal.Status{Unsettled: unsettled}}
+	}
+	m.Published(frame(false))
+	took := func(msg string) time.Duration {
+		at := time.Now()
+		e.Exec([]byte(msg))
+		return time.Since(at)
+	}
+	if d := took("READ?"); d > 500*time.Millisecond {
+		t.Errorf("a reading of the record at hand took %v", d)
+	}
+	for _, msg := range []string{"TDIV 2E-3;READ?", "TDIV 1E-3;*OPC?"} {
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			m.Published(frame(true))
+			time.Sleep(100 * time.Millisecond)
+			m.Published(frame(false))
+		}()
+		if d := took(msg); d < 150*time.Millisecond {
+			t.Errorf("%s took %v, want the 150 ms to its settled record", msg, d)
+		}
+	}
+	if d := took("TDIV 2E-3;READ?"); d < readWait || d > 10*readWait {
+		t.Errorf("a reading no record comes for took %v, want %v", d, readWait)
+	}
+}
+
 // A scope that makes no capture is not waited for.
 // TRLC-LINKS: REQ-DSO-024
 func TestOPCDoesNotWaitWithoutCaptures(t *testing.T) {
