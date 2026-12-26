@@ -8,7 +8,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const { RunStats } = require('./wsmath.js');
 const src = fs.readFileSync('app_measure.js', 'utf8');
 const code = src.slice(src.indexOf('const MEAS_UNIT'), src.indexOf('// measFmt is one'));
-const c = { RunStats, ws: { cur: "measure" }, st: { tdiv_s: 2e-4 }, frame: null,
+const c = { RunStats, readsNow: () => c.reads, reads: true, ws: { cur: "measure" }, st: { tdiv_s: 2e-4 }, frame: null,
   MEAS_ALL: ["Vpp", "Vmax", "Vmin", "Vmean", "Vrms", "Freq", "Period", "Duty", "ACrms", "Vtop", "Vbase", "Vampl", "Rise", "Fall", "+Width", "-Width", "Overshoot", "Preshoot"] };
 vm.createContext(c);
 vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
@@ -56,4 +56,11 @@ for (let k = 0; k < 3; k++) { c.frame = { seq: 50 + k, meas_seq: 50 + k, m1: { v
 assert.equal(c.count("1:Vpp"), 0, 'a bound is no value to average');
 assert.equal(c.bounds("1:Vpp"), 3, 'and counted');
 assert.equal(c.count("1:Freq"), 3);
+// a stopped record read anew at another probe factor is a new population of one,
+// once its numbers are of that factor
+c.st = { tdiv_s: 1e-4, probe1: 1 }; c.frame = { seq: 90, meas_seq: 90, m1: { vpp: 1 } }; c.measAccumulate();
+c.st = { tdiv_s: 1e-4, probe1: 10 }; c.reads = false; c.measAccumulate();
+assert.equal(c.count("1:Vpp"), 0, 'the numbers of the factor before are gone');
+c.frame = { seq: 90, meas_seq: 90, m1: { vpp: 10 } }; c.reads = true; c.measAccumulate();
+assert.equal(c.count("1:Vpp"), 1, 'the same record counts at the new factor');
 console.log('ALL PASS');

@@ -119,10 +119,32 @@ function updateMeas() {
   }
 }
 
+// READ_BY is every setting that changes what a reading means, the one list the
+// page's outdated readings are found by (a field of the instrument's state that
+// is in no entry fails TestEverySettingAReadingDependsOn). set: its control's
+// name, row its sheet row's where that is another. A setting with was is worked
+// out on the record shown: was is what trace t's numbers were worked out with,
+// now what channel n is set to. One a capture is taken at moves the scope's
+// scale_gen, which the frame carries: capture. The coupling is both.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+const READ_BY = [
+  { set: "probe", was: (t) => t.probe, now: (n) => st["probe" + n] || 1 },
+  { set: "invert", was: (t) => !!t.invert, now: (n) => !!st["inv" + n] },
+  { set: "coupling", capture: true, was: (t) => t.coupling, now: (n) => ["DC", "AC", "GND"][st["cpl" + n]] },
+  { set: "vdiv", capture: true },
+  { set: "offset", capture: true },
+  { set: "impedance", capture: true },
+  { set: "skew", capture: true },
+  { set: "bwlimit", row: "bwl", capture: true },
+  { set: "tdiv", capture: true },
+  { set: "acqmode", row: "mode", capture: true },
+  { set: "eres", capture: true },
+];
 // readsNow reports that frame f's values are readings at the scope's settings:
 // a running scope's picture stays up after a change until the next capture, its
-// numbers do not. The probe factor and the invert are worked out on the record
-// shown (readAsNow), a stopped one too. A frozen picture keeps its own.
+// numbers do not. What is worked out on the record shown (readAsNow) counts for a
+// stopped one too; what a capture is taken at does not: the stopped record's volts
+// and seconds stay what they were. A frozen picture keeps its own.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 function readsNow(f) {
   if (!f) return false;
@@ -131,28 +153,38 @@ function readsNow(f) {
   if (!st.running || !st.scale_gen || !f.scale_gen) return true;
   return f.scale_gen >= st.scale_gen && !(f.scale_gen <= scaleSent);
 }
-// readAsNow reports that f's values were worked out with the probe factors and the
-// inverts of the status. With others the same record is asked for again
-// (pollStatus): in Normal without a trigger no other one comes.
+// readAsNow reports that f's values were worked out with the settings of the
+// status (READ_BY; one that either does not name is no difference). With others
+// the same record is asked for again (pollStatus): stopped, or in Normal without a
+// trigger, no other one comes.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 function readAsNow(f) {
-  return !f.traces || f.traces.every((t) => !t.probe ||
-    Math.abs(t.probe / (st["probe" + (t.ch + 1)] || 1) - 1) < 1e-6 && !t.invert === !st["inv" + (t.ch + 1)]);
+  return !f.traces || f.traces.every((t) => !t.probe || READ_BY.every((b) => {
+    const was = b.was && b.was(t), now = b.was && b.now(t.ch + 1);
+    return was === undefined || now === undefined || was === now || typeof now === "number" && Math.abs(was / now - 1) < 1e-6;
+  }));
 }
-// asSent: this page sent a probe factor or an invert, and no status has told since.
+// readsAlike reports that f's and g's values are readings at the same settings.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+function readsAlike(f, g) {
+  const a = f.traces || [], b = g.traces || [];
+  return f.scale_gen === g.scale_gen && a.length === b.length && a.every((t, i) => READ_BY.every((r) => !r.was || r.was(t) === r.was(b[i])));
+}
+// asSent: this page sent a setting worked out on the record, and no status has told since.
 let asSent = false;
 // scaleSent is the newest scale_gen known when this page last sent a setting that
-// readings depend on; -1 once a status asked for after the answer tells.
+// a capture is taken at; -1 once a status asked for after the answer tells.
 let scaleSent = -1;
-// scaleAsked blanks the readings as a setting that changes what a number means is
-// sent (body of /api/set or /api/sheets/set): the status that names it comes 50 to
-// 160 ms later, and the numbers of before stood under the new scale until then.
+// scaleAsked blanks the readings as a setting of READ_BY is sent (body of /api/set
+// or /api/sheets/set): the status that names it comes 50 to 160 ms later, and the
+// numbers of before stood under the new scale until then.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 function scaleAsked(body) {
-  const what = body.control || (/^ch\d\.(\w+)$/.exec(body.row || "") || [])[1];
-  if (/^(probe|invert)$/.test(what)) { asSent = true; updateMeas(); return; }
-  if (!/^(vdiv|offset|coupling|tdiv|acqmode|bwlimit|bwl)$/.test(what)) return;
-  scaleSent = Math.max(st && st.scale_gen || 0, frame && frame.scale_gen || 0);
+  const what = body.control || (/^(?:ch\d|time|acq)\.(\w+)$/.exec(body.row || "") || [])[1];
+  const by = what && READ_BY.find((b) => b.set === what || b.row === what);
+  if (!by) return;
+  if (by.was) asSent = true;
+  if (by.capture) scaleSent = Math.max(st && st.scale_gen || 0, frame && frame.scale_gen || 0);
   updateMeas();
 }
 
@@ -318,7 +350,9 @@ function applyFrame(f) {
     sr.showing = false;
     $("srShow").classList.remove("on");
   }
+  const was = frame;
   frame = f; lastSeq = f.seq;
+  if (was && !readsAlike(was, f)) updateMeas(); // the numbers change with the scale they are read at, not a paint later
   zm.failMark = null; // the ring marks the failed capture reviewed, not this one
   dispKeep();
  if (typeof updatePrecisionLimits === "function") updatePrecisionLimits(f);
@@ -440,8 +474,8 @@ function applyStatus() {
   readersFollow();
   for (const ch of chans) setFromStatus($("probe" + ch), st["probe" + ch] || 1);
   for (const ch of chans) setFromStatus($("cpl" + ch), st["cpl" + ch] || 0);
-  // channels past C2 have no sheet rows for their limit and invert: the status's
-  for (const ch of chans) if (ch > 2) for (const k of ["bwl", "inv"]) if (st[k + ch] !== undefined) setFromStatus($(k + ch), +st[k + ch]);
+  // with the numbers they change: the sheets' values come a request later
+  for (const ch of chans) for (const k of ["bwl", "inv"]) if (st[k + ch] !== undefined) setFromStatus($(k + ch), +st[k + ch]);
   // The strip's trigger caption names the type (and the bytes of an armed serial trigger).
   {
     const types = ["Edge", "Pulse", "Slope", "Video"];
@@ -958,7 +992,7 @@ addEventListener("beforeunload", pageStreamLeave);
 // SCPI): when the scope's sheet changes (its SheetsSeq) the rows are fetched
 // once, so Stack master never writes a stale N over the depth set on the scope.
 let sheetsSeqSeen = -1, sheetsBusy = false;
-const SHEET_FOLLOW = [["bwl1", "ch1.bwl"], ["bwl2", "ch2.bwl"], ["inv1", "ch1.invert"], ["inv2", "ch2.invert"], ["masterN", "cmp.master_depth"], ["streamStops", "bus.stream_trigger"]];
+const SHEET_FOLLOW = [["masterN", "cmp.master_depth"], ["streamStops", "bus.stream_trigger"]];
 // TRLC-LINKS: REQ-DSO-211
 async function sheetsFollow() {
   const seq = st && st.panel ? st.panel.SheetsSeq : undefined;

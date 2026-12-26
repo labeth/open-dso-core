@@ -107,11 +107,6 @@ function measIds(ch) { return MEAS_IDS[ch] || (MEAS_IDS[ch] = MEAS_ALL.map((k) =
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
 function measAccumulate() {
   if (!frame || frame.sr_view || ws.cur !== "measure") return;
-  const seq = frame.meas_seq || frame.seq;
-  if (seq === measSeq) return;
-  measSeq = seq;
-  const freshEdge = !frame.edge_read || frame.edge_read !== measEdge;
-  measEdge = frame.edge_read || 0;
   // the scope's statKey: what changes the measured picture
   // TRLC-LINKS: REQ-DSO-217
   const per = (k) => chanNums().map((n) => st[k.replace("#", n)]);
@@ -119,12 +114,18 @@ function measAccumulate() {
     st.trig_source, st.trig_rising, st.trig_type, capsControl("triglevel") ? st.trig_volts : st.trig_code, st.acq_mode, st.avg_count, st.eres_len, ...per("inv#")].join("|") : "";
   if (cfg !== measKeyCfg) {
     // a change that alters the readings: a new population, said so (the
-    // first one on opening is not a change)
+    // first one on opening is not a change), of the stopped record read anew too
     const first = measKeyCfg === "";
     measKeyCfg = cfg;
     measStats.clear(); measCaptures = 0;
+    if (st && !st.running) measSeq = -1;
     if (!first) { measNewWhy = "settings changed"; measNewT = performance.now(); measRenderT = 0; } // drawn at once
   }
+  const seq = frame.meas_seq || frame.seq;
+  if (seq === measSeq || !readsNow(frame)) return;
+  measSeq = seq;
+  const freshEdge = !frame.edge_read || frame.edge_read !== measEdge;
+  measEdge = frame.edge_read || 0;
   measCaptures++;
   for (const ch of chanNums()) {
     const m = frame["m" + ch];

@@ -4,13 +4,13 @@
 "use strict";
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const src = fs.readFileSync('app_core.js', 'utf8');
-const code = src.slice(src.indexOf('function readsNow'), src.indexOf('// measWhy is the reason'));
+const code = src.slice(src.indexOf('const READ_BY'), src.indexOf('// measWhy is the reason'));
 let written = 0;
 const c = { frozen: false, frame: null, st: { running: true, scale_gen: 4 },
   // TRLC-LINKS: REQ-DSO-311
   updateMeas() { written++; } };
 vm.createContext(c);
-vm.runInContext(code + '\nthis.readsNow = readsNow; this.told = () => { scaleSent = -1; asSent = false; };', c);
+vm.runInContext(code + '\nthis.readsNow = readsNow; this.readsAlike = readsAlike; this.told = () => { scaleSent = -1; asSent = false; };', c);
 assert.equal(c.readsNow({ scale_gen: 4 }), true);
 assert.equal(c.readsNow({ scale_gen: 3 }), false, 'a V/div was set since');
 assert.equal(c.readsNow({ scale_gen: 5 }), true, 'the status is the older one');
@@ -25,7 +25,8 @@ c.frozen = false;
 c.frame = { scale_gen: 4 };
 c.scaleAsked({ control: 'triglevel', value: 1 });
 assert.equal(c.readsNow(c.frame), true, 'a trigger level changes no reading');
-for (const body of [{ control: 'vdiv', ch: 0, value: 1 }, { control: 'tdiv', value: 1e-3 }, { row: 'ch1.bwl', value: 1 }]) {
+for (const body of [{ control: 'vdiv', ch: 0, value: 1 }, { control: 'tdiv', value: 1e-3 }, { row: 'ch1.bwl', value: 1 },
+  { row: 'time.tdiv', value: 1 }, { row: 'acq.mode', value: 1 }]) {
   c.told(); written = 0;
   c.scaleAsked(body);
   assert.equal(c.readsNow(c.frame), false, JSON.stringify(body));
@@ -46,7 +47,7 @@ for (const running of [true, false]) {
   c.told(); c.st = { running, scale_gen: 4, probe1: 1, probe2: 1 };
   c.frame = of(1);
   assert.equal(c.readsNow(c.frame), true);
-  for (const body of [{ control: 'probe', ch: 0, value: 10 }, { row: 'ch1.invert', value: 1 }, { control: 'invert', ch: 2, value: 1 }, { row: 'ch1.probe', value: 1 }]) {
+  for (const body of [{ control: 'probe', ch: 0, value: 10 }, { row: 'ch1.invert', value: 1 }, { control: 'invert', ch: 2, value: 1 }, { control: 'coupling', ch: 0, value: 1 }, { row: 'ch2.coupling', value: 1 }, { row: 'ch1.probe', value: 1 }]) {
     c.told(); written = 0;
     c.scaleAsked(body);
     assert.equal(c.readsNow(c.frame), false, JSON.stringify(body));
@@ -58,6 +59,16 @@ for (const running of [true, false]) {
   c.st.inv1 = true;
   assert.equal(c.readsNow(of(10)), false, 'the sign before the invert');
   assert.equal(c.readsNow(of(10, true)), true);
+  const ac = of(10, true); ac.traces[0].coupling = "DC";
+  c.st.cpl1 = 0;
+  assert.equal(c.readsNow(ac), true);
+  c.st.cpl1 = 1;
+  assert.equal(c.readsNow(ac), false, 'the mean before the AC coupling');
+  assert.equal(c.readsNow(of(10, true)), true, 'a scope that does not say its coupling');
+  ac.traces[0].coupling = "AC";
+  assert.equal(c.readsNow(ac), true, 'the same record under AC');
+  assert.equal(c.readsAlike(ac, of(10, true)), false);
+  assert.equal(c.readsAlike(ac, { ...ac, seq: 9 }), true);
   c.frozen = true;
   assert.equal(c.readsNow(of(1)), true, 'a frozen picture keeps its own');
   c.frozen = false;
@@ -73,3 +84,4 @@ assert.equal(p.lastSeq, 0, 'asked for again');
 p.frame = of(10); p.lastSeq = 7;
 vm.runInContext(poll, p);
 assert.equal(p.lastSeq, 7, 'it reads: nothing to ask');
+

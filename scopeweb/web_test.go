@@ -678,7 +678,7 @@ func TestAPictureOfOtherSettingsIsNotMeasured(t *testing.T) {
 	}
 }
 
-// Every picture says the probe factors and the inverts its numbers were worked out with,
+// Every picture says the couplings, the probe factors and the inverts its numbers were worked out with,
 // and the same record asked for again those of now, with the numbers to them: a page
 // shows none of others (webclient's readAsNow).
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-311
@@ -695,7 +695,7 @@ func TestAPictureSaysWhatItsNumbersAreOf(t *testing.T) {
 		return fr
 	}
 	was := ask(0)
-	if len(was.Traces) != 2 || was.Traces[0].ReadAs != (wire.ReadAs{Probe: 1}) || was.Traces[0].Meas == nil || !(was.Traces[0].Meas.Vmin > 0) {
+	if len(was.Traces) != 2 || was.Traces[0].ReadAs != (wire.ReadAs{Coupling: "DC", Probe: 1}) || was.Traces[0].Meas == nil || !(was.Traces[0].Meas.Vmin > 0) {
 		t.Fatalf("%+v", was.Traces)
 	}
 	if err := m.Change(func(s *instrument.State) error {
@@ -708,8 +708,14 @@ func TestAPictureSaysWhatItsNumbersAreOf(t *testing.T) {
 	if now := ask(1); !now.Header.Unchanged {
 		t.Error("the picture the page has came again unasked")
 	}
-	if now := ask(0); now.Traces[0].ReadAs != (wire.ReadAs{Probe: 10, Invert: true}) || now.Traces[0].Meas == nil || !(now.Traces[0].Meas.Vmax < 0) || now.Header.Seq != 1 {
+	if now := ask(0); now.Traces[0].ReadAs != (wire.ReadAs{Coupling: "DC", Probe: 10, Invert: true}) || now.Traces[0].Meas == nil || !(now.Traces[0].Meas.Vmax < 0) || now.Header.Seq != 1 {
 		t.Errorf("asked again: %+v %+v", now.Traces[0].ReadAs, now.Traces[0].Meas)
+	}
+	if err := m.Change(func(s *instrument.State) error { s.Running, s.Channels[0].Coupling = false, hal.AC; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if now := ask(0); now.Traces[0].Coupling != "AC" || now.Traces[0].Meas == nil {
+		t.Errorf("stopped, a relay's AC coupling set: %+v %+v", now.Traces[0].ReadAs, now.Traces[0].Meas)
 	}
 }
 

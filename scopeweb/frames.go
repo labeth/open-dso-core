@@ -221,17 +221,32 @@ func (s *Scope) newJob() *job {
 	return j
 }
 
-// readAs is the probe factor and the invert that numbers are worked out with now. It is
-// read before what they are worked out from: numbers that a change of the two came into
+// readAs is the coupling, the probe factor and the invert that numbers are worked out with now. It is
+// read before what they are worked out from: numbers that a change of them came into
 // are said to be the older ones, never the other way round, and the page asks again.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-311
 func (s *Scope) readAs() (as [2]wire.ReadAs) {
 	sc := s.scales()
 	inv := sc.Inverted()
 	for ch := range as {
-		as[ch] = wire.ReadAs{Probe: sc.Probe(ch), Invert: inv[ch]}
+		as[ch] = wire.ReadAs{Coupling: couplingName(s.couplingSet(ch)), Probe: sc.Probe(ch), Invert: inv[ch]}
 	}
 	return as
+}
+
+// couplingSet is channel ch's coupling as the status names it: one that a relay
+// makes too, which Coupling, the display's own, leaves out.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-311
+func (s *Scope) couplingSet(ch int) (cpl int) {
+	if s.cfg.Scales != nil {
+		return s.cfg.Scales.Coupling(ch)
+	}
+	s.viewState(func(st *instrument.State) {
+		if ch < len(st.Channels) {
+			cpl = int(st.Channels[ch].Coupling)
+		}
+	})
+	return cpl
 }
 
 // done hands the job back.
@@ -405,7 +420,7 @@ type ReplyQuery struct {
 	Full         bool
 	Since        uint64
 	Off, Vpc     [2]float64
-	As           [2]wire.ReadAs // the probe factors and inverts, read before Off and Vpc
+	As           [2]wire.ReadAs // the couplings, probe factors and inverts, read before Off and Vpc
 	PosFrac      float64
 	MeasThrottle bool
 	Lend         bool // the record's words are sent from where they lie
