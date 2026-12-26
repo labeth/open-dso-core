@@ -115,7 +115,7 @@ function measAccumulate() {
   // the scope's statKey: what changes the measured picture
   // TRLC-LINKS: REQ-DSO-217
   const per = (k) => chanNums().map((n) => st[k.replace("#", n)]);
-  const cfg = st ? [st.tdiv_s, ...per("vdiv#"), ...per("off#_v"), ...per("probe#"), ...per("cpl#"),
+  const cfg = st ? [st.tdiv_s, ...per("vdiv#"), ...per("off#_v"), ...per("probe#"), ...per("cpl#"), ...per("bwl#"), st.scale_gen,
     st.trig_source, st.trig_rising, st.trig_type, capsControl("triglevel") ? st.trig_volts : st.trig_code, st.acq_mode, st.avg_count, st.eres_len, ...per("inv#")].join("|") : "";
   if (cfg !== measKeyCfg) {
     // a change that alters the readings: a new population, said so (the

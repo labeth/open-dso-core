@@ -56,4 +56,10 @@ for (let k = 0; k < 3; k++) { c.frame = { seq: 50 + k, meas_seq: 50 + k, m1: { v
 assert.equal(c.count("1:Vpp"), 0, 'a bound is no value to average');
 assert.equal(c.bounds("1:Vpp"), 3, 'and counted');
 assert.equal(c.count("1:Freq"), 3);
+// another bandwidth limit, or anything else a reading depends on, is a new population
+for (const change of [{ bwl1: true }, { bwl1: true, scale_gen: 9 }]) {
+  c.st = { tdiv_s: 1e-4, ...change };
+  c.frame = { seq: c.frame.seq + 1, meas_seq: c.frame.seq + 1, m1: m(25e-9) }; c.measAccumulate();
+  assert.equal(c.count("1:Vpp"), 1, JSON.stringify(change));
+}
 console.log('ALL PASS');

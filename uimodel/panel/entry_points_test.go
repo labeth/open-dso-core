@@ -524,3 +524,20 @@ func TestAWaitingEnvelopeLetsGoOfTheScope(t *testing.T) {
 		}
 	}
 }
+
+// Another bandwidth limit begins a new count of the MEASURE statistics and is
+// named as why, as another V/div.
+// TRLC-LINKS: REQ-DSO-312
+func TestStatisticsRestartOnABandwidthLimit(t *testing.T) {
+	s := &sv{nch: 2}
+	was := statPopOf(s)
+	key := statKey(s)
+	s.bwl[1] = true
+	if statKey(s) == key {
+		t.Error("the count goes on over another bandwidth limit")
+	}
+	now := statPopOf(s)
+	if got := now.changed(&was); got != "bandwidth limit changed" {
+		t.Errorf("it says %q", got)
+	}
+}
