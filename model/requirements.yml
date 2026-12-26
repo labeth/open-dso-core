@@ -2131,7 +2131,7 @@ requirements:
 - id: REQ-DSO-161
   title: Web hosting routing and client epoch
   text: The instrument shall expose its default web assets and API routes and provide a client epoch claim checked
-    by frame requests.
+    by every request of a page, so that a page another browser took over neither reads nor changes the scope.
   status: implemented
   realizes:
   - CAP-DSO-WEB-UI

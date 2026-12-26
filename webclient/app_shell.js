@@ -127,7 +127,12 @@ function answeredFetch(u, o) {
 const _fetch = window.fetch;
 // TRLC-LINKS: REQ-DSO-303
 window.fetch = function (u, o) {
-  const p = typeof u === "string" && u.startsWith("/api/") && !(o && o.signal) ? answeredFetch(u, o) : _fetch.apply(this, arguments);
+  const api = typeof u === "string" && u.startsWith("/api/");
+  // every request says which page sends it: the scope refuses a page taken over
+  // TRLC-LINKS: REQ-DSO-161
+  if (api && myEpoch) o = { ...o, headers: { ...(o && o.headers), "X-Dso-Epoch": String(myEpoch) } };
+  const p = api && !(o && o.signal) ? answeredFetch(u, o) : _fetch.call(this, u, o);
+  if (api) p.then((r) => { if (r.status === 409 && r.headers.get("X-Dso-Epoch") === "superseded") showSuperseded(); }, () => {});
   if (typeof u === "string" && u.startsWith("/api/status")) {
     p.then((r) => { if (r.ok) shell.okAt = performance.now(); else shell.failAt = performance.now(); },
       () => { shell.failAt = performance.now(); });

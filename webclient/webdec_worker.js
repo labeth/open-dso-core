@@ -12,7 +12,7 @@ importScripts("decode.js", "decode_sent.js", "decode_canfd.js", "decode_arinc429
   "webdec.js");
 webdecInstall(self);
 
-const wd = { on: false, base: "", sess: null, seq: 0, stat: null, statAt: 0, postAt: 0, gen: 0, posting: false, refused: false };
+const wd = { on: false, base: "", who: {}, sess: null, seq: 0, stat: null, statAt: 0, postAt: 0, gen: 0, posting: false, refused: false };
 
 // wdSleep waits ms.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
@@ -52,7 +52,7 @@ async function wdPost(force) {
   const body = webdecFramesBody(sess.info.session, sess.position(), frames, losses);
   wd.stat.busyMs += performance.now() - t0;
   try {
-    const r = await fetch(wd.base + "/api/stream/frames.bin", { method: "POST", body, headers: { "Content-Type": "application/octet-stream" } });
+    const r = await fetch(wd.base + "/api/stream/frames.bin", { method: "POST", body, headers: { "Content-Type": "application/octet-stream", ...wd.who } });
     if (r.status === 409) return false; // the scope took the decode back, or the stream ended
   } catch (e) {
     wd.stat.err = "post: " + (e && e.message);
@@ -65,7 +65,7 @@ async function wdPost(force) {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 async function wdFetchWords() {
   try {
-    const r = await fetch(wd.base + "/api/stream/words.bin?from=" + wd.seq + "&max=" + (2 << 20) + "&wait=1000", { cache: "no-store" });
+    const r = await fetch(wd.base + "/api/stream/words.bin?from=" + wd.seq + "&max=" + (2 << 20) + "&wait=1000", { cache: "no-store", headers: wd.who });
     if (!r.ok) return { why: "the scope has no client decode (" + r.status + ")", sleep: 2000 };
     return { buf: await r.arrayBuffer() };
   } catch (e) {
@@ -154,6 +154,7 @@ async function wdLoop(gen) {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 onmessage = (ev) => {
   const m = ev.data || {};
+  if (m.epoch) wd.who = { "X-Dso-Epoch": String(m.epoch) }; // the page it decodes for (app_shell.js's fetch)
   if (m.cmd === "start" && !wd.on) {
     wd.on = true;
     wd.base = m.base || "";

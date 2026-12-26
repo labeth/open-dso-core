@@ -663,6 +663,11 @@ function showSuperseded() {
     document.body.appendChild(o);
   }
   o.style.display = "flex";
+  // nothing behind it takes a key or a pointer, and what the page still asked for ends
+  for (const c of document.body.children) if (c !== o) c.inert = true;
+  o.querySelector("button").focus();
+  pageStreamHeld = false;
+  if (webdec.worker) { webdec.worker.terminate(); webdec.worker = null; }
 }
 
 let pollIdleT = 0; // the frame poll's idle tick (frozen, or a hidden tab)
@@ -946,7 +951,7 @@ function pageStreamLeave() {
   const body = JSON.stringify({ on: false, leave: true });
   try {
     // a beacon outlives the page; a keep-alive fetch where there is none
-    if (!(navigator.sendBeacon && navigator.sendBeacon("/api/stream/page", new Blob([body], { type: "application/json" }))))
+    if (!(navigator.sendBeacon && navigator.sendBeacon("/api/stream/page?epoch=" + myEpoch, new Blob([body], { type: "application/json" }))))
       fetch("/api/stream/page", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body });
   } catch (e) { /* the page is going */ }
 }

@@ -593,6 +593,7 @@ function flash(el) {
 // stops the event), then the editor or menu, then a maximized pane.
 // TRLC-LINKS: REQ-DSO-317, REQ-DSO-211, REQ-DSO-204
 function wsKeydown(e) {
+  if (superseded) return; // another browser has the scope: only "Refresh to reclaim" is left here
   const k = e.key;
   if (k === "Escape") {
     if ($("help").classList.contains("show")) { toggleHelp(false); e.preventDefault(); return; }

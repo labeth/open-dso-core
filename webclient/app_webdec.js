@@ -31,7 +31,7 @@ function webdecSet(on) {
       const t = webdecFmt(webdec.stat);
       if ($("streamWebDecStat").textContent !== t) $("streamWebDecStat").textContent = t;
     };
-    webdec.worker.postMessage({ cmd: "start" });
+    webdec.worker.postMessage({ cmd: "start", epoch: myEpoch });
   } else if (!on && webdec.worker) {
     webdec.worker.postMessage({ cmd: "stop" });
     webdec.worker.terminate();

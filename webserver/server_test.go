@@ -3,8 +3,10 @@
 package webserver_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -148,6 +150,62 @@ func TestWhatChangesTheScopeIsAPost(t *testing.T) {
 		if rec := serve(t, h, http.MethodPost, path, ""); rec.Code != http.StatusOK {
 			t.Errorf("POST %s: %d", path, rec.Code)
 		}
+	}
+}
+
+// A page another browser took over works nothing any more: whatever it still
+// sends is refused as its frames are, and the scope keeps its settings. The
+// page that has the scope, and what names no epoch (SCPI's tools, the phone
+// remote), is served.
+// TRLC-LINKS: REQ-DSO-161, REQ-DSO-162
+func TestASupersededPageChangesNothing(t *testing.T) {
+	srv := webserver.New(webtest.NewFake(false))
+	h := srv.Handler()
+	claim := func() string {
+		if rec := serve(t, h, http.MethodPost, "/api/claim", ""); rec.Code != http.StatusOK {
+			t.Fatalf("claim: %d", rec.Code)
+		}
+		return strconv.FormatUint(srv.Epoch().Current(), 10)
+	}
+	old, now := claim(), claim()
+	ask := func(method, path, epoch string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader("{}"))
+		if epoch != "" {
+			r.Header.Set(webserver.EpochHeader, epoch)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for _, p := range []string{
+		"/api/set", "/api/panel", "/api/refs", "/api/sheets/set", "/api/sheets/action", "/api/stream/page", "/api/stream/frames.bin",
+		"/api/drawers", "/api/zones", "/api/serial", "/api/mask", "/api/sound.bin?max=4", "/api/sound", "/api/setup", "/api/any/extension",
+	} {
+		rec := ask(http.MethodPost, p, old)
+		var out struct {
+			OK  *bool  `json:"ok"`
+			Err string `json:"err"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusConflict || out.OK == nil || *out.OK || out.Err == "" {
+			t.Errorf("POST %s of a page taken over: %d %s", p, rec.Code, rec.Body)
+		}
+		for who, epoch := range map[string]string{"the page that has the scope": now, "a tool": ""} {
+			if rec := ask(http.MethodPost, p, epoch); rec.Code == http.StatusConflict {
+				t.Errorf("POST %s of %s: refused, %s", p, who, rec.Body)
+			}
+		}
+	}
+	// a read can hold a lease of the scope's
+	if rec := ask(http.MethodGet, "/api/record.bin?sample_s=1e-6", old); rec.Code != http.StatusConflict {
+		t.Errorf("a record for a page taken over: %d", rec.Code)
+	}
+	// the beacon of a page that goes carries no header
+	if rec := ask(http.MethodPost, "/api/stream/page?epoch="+old, ""); rec.Code != http.StatusConflict {
+		t.Errorf("the beacon of a page taken over: %d", rec.Code)
+	}
+	// and a page may always claim the scope again
+	if rec := ask(http.MethodPost, "/api/claim", ""); rec.Code != http.StatusOK {
+		t.Errorf("claiming again: %d", rec.Code)
 	}
 }
 
