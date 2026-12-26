@@ -70,12 +70,12 @@ type hdPadUnit struct {
 // hdPadKeys are the unit keys by the value's unit. A unit that is not here has
 // one key with its own name, a bare number one that says Enter.
 var hdPadKeys = map[string][]hdPadUnit{
-	"V":   {{"mV", -3}, {"V", 0}},
-	"A":   {{"mA", -3}, {"A", 0}},
-	"s":   {{"ns", -9}, {"µs", -6}, {"ms", -3}, {"s", 0}},
-	"Hz":  {{"Hz", 0}, {"kHz", 3}, {"MHz", 6}},
-	"b/s": {{"b/s", 0}, {"kb/s", 3}, {"Mb/s", 6}},
-	"":    {{"Enter", 0}},
+	"V":     {{"mV", -3}, {"V", 0}},
+	"A":     {{"mA", -3}, {"A", 0}},
+	"s":     {{"ns", -9}, {"µs", -6}, {"ms", -3}, {"s", 0}},
+	"Hz":    {{"Hz", 0}, {"kHz", 3}, {"MHz", 6}},
+	"bit/s": {{"bit/s", 0}, {"kbit/s", 3}, {"Mbit/s", 6}},
+	"":      {{"Enter", 0}},
 }
 
 // HDKeypadOf is what a keypad types: the drawer's head, the value as it was,

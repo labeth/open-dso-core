@@ -1886,10 +1886,10 @@ func busTabRows() []*row {
 		set: func(c *Controller, v int) error { return c.setDecBaud(v) },
 		def: func(c *Controller) error { return c.setDecBaud(115200) },
 	}
-	rate := numRow("bus.bit_rate", "Bit rate", "b/s", func(s *sv) float64 { return float64(s.decBaud) },
+	rate := numRow("bus.bit_rate", "Bit rate", "bit/s", func(s *sv) float64 { return float64(s.decBaud) },
 		constLim(1000, 20e6), constStep(0), func(c *Controller, v float64) error { return c.setDecBaud(int(math.Round(v))) },
-		func(v float64) string { return si(v, "b/s") })
-	rate.help = "Bit rate of Manchester, CAN, MIL-1553, ARINC 429, USB (1.5 or 12 Mb/s) or FlexRay."
+		func(v float64) string { return si(v, "bit/s") })
+	rate.help = "Bit rate of Manchester, CAN, MIL-1553, ARINC 429, USB (1.5 or 12 Mbit/s) or FlexRay."
 	rate.rel, rate.why = func(s *sv) bool { return rateProto(s.decProto) }, "a bit-rate protocol"
 	rate.ladder = func(*sv) []float64 { return bitRates }
 	rate.stepN = func(c *Controller, n int) error {
@@ -2019,7 +2019,7 @@ func busTabRows() []*row {
 func dataRateRow() *row {
 	opts := []opt{{0, labelAuto}}
 	for _, b := range decode.CANDataBauds() {
-		opts = append(opts, opt{b, si(float64(b), "b/s")})
+		opts = append(opts, opt{b, si(float64(b), "bit/s")})
 	}
 	r := &row{
 		id: "bus.data_rate", label: "Data rate", kind: wsview.Enum,
@@ -2030,9 +2030,9 @@ func dataRateRow() *row {
 		long: func(s *sv) string {
 			switch f := s.busFound; {
 			case s.decDataBaud > 0:
-				return si(float64(s.decDataBaud), "b/s")
+				return si(float64(s.decDataBaud), "bit/s")
 			case f.proto == s.decProto && f.baud == s.decBaud && f.dataBaud > 0:
-				return labelAuto + ": " + si(float64(f.dataBaud), "b/s")
+				return labelAuto + ": " + si(float64(f.dataBaud), "bit/s")
 			}
 			return labelAuto
 		},
@@ -2044,6 +2044,11 @@ func dataRateRow() *row {
 			c.syncSerialBus()
 			return nil
 		},
+	}
+	r.parse = func(_ *sv, t string) (int, bool) { // "5M", "5 Mb/s"
+		v, err := parseNumber(t, "bit/s")
+		i := slices.IndexFunc(opts, func(o opt) bool { return o.v > 0 && float64(o.v) == v })
+		return int(v), err == nil && i >= 0
 	}
 	r.def = func(c *Controller) error { return r.set(c, 0) }
 	return r

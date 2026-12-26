@@ -21,7 +21,7 @@
   function build(root) {
     root.textContent = "";
     E.note = h("div", { class: "snd-note", text: "--" });
-    E.cents = h("div", { class: "snd-cents", text: "— c" });
+    E.cents = h("div", { class: "snd-cents", text: "— cents" });
     E.hz = h("div", { class: "snd-hz", text: "no pitch" });
     E.needle = h("i", { class: "snd-needle" });
     const scale = h("div", { class: "snd-scale", "aria-hidden": "true" }, E.needle, h("b", { class: "snd-zero" }));
@@ -175,12 +175,12 @@
         const nt = sndNote(S.hz, set.a4), a = Math.abs(nt.cents);
         E.note.textContent = nt.text;
         E.note.className = "snd-note " + (a < 2 ? "in" : a < 10 ? "near" : "off");
-        E.cents.textContent = (nt.cents >= 0 ? "+" : "") + nt.cents.toFixed(1) + " c";
+        E.cents.textContent = (nt.cents >= 0 ? "+" : "") + nt.cents.toFixed(1) + " cents";
         E.hz.textContent = S.hz.toFixed(S.hz >= 1000 ? 1 : 2) + " Hz";
         E.needle.style.left = (50 + Math.max(-50, Math.min(50, nt.cents))).toFixed(1) + "%";
         E.needle.hidden = false;
       } else {
-        E.note.textContent = "--"; E.note.className = "snd-note"; E.cents.textContent = "— c"; E.hz.textContent = "no pitch"; E.needle.hidden = true;
+        E.note.textContent = "--"; E.note.className = "snd-note"; E.cents.textContent = "— cents"; E.hz.textContent = "no pitch"; E.needle.hidden = true;
       }
       const ref = sndPreset(set.ref), unit = ref.id === "dbu" ? "dBu" : ref.id === "dbv" ? "dBV" : "dB";
       for (let ch = 0; ch < 2; ch++) {

@@ -2318,7 +2318,7 @@ func busName(proto, baud, chA, chB int, cpol, cpha bool, framing string) string 
 		return join(protoName(proto), " on C", itoa(chA+1))
 	}
 	if rateProto(proto) {
-		return join(protoName(proto), " ", si(float64(baud), "b/s"), " on C", itoa(chA+1))
+		return join(protoName(proto), " ", si(float64(baud), "bit/s"), " on C", itoa(chA+1))
 	}
 	return protoName(proto)
 }

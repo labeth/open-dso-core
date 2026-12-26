@@ -54,7 +54,7 @@ func TestRemoteCoreParity(t *testing.T) {
 		Match []string   `json:"match"`
 	}
 	var wantSI, wantFmt, wantRange []string
-	for _, u := range []string{"V", "s", "Hz", "b/s"} {
+	for _, u := range []string{"V", "s", "Hz", "bit/s"} {
 		for _, v := range []float64{0, 1, -1, 1.25, 0.5, 999.4, 999.6, 1e-3, 1.2345e-3, 2e-9, 5e-7, 43.9078e-3, -0.02, 115200, 1.5e6, 20e6, 1e-12, 3.3e-13} {
 			vec.SI = append(vec.SI, siVec{v, u})
 			wantSI = append(wantSI, si(v, u))
@@ -101,7 +101,7 @@ func TestRemoteCoreParity(t *testing.T) {
 			wantRange = append(wantRange, err.Error())
 		}
 	}
-	for _, unit := range []string{"V", "s", "%", "div", "b/s", ""} {
+	for _, unit := range []string{"V", "s", "%", "div", "bit/s", ""} {
 		for _, text := range []string{
 			"1.25", "1.25V", "1.25 V", "500u", "500us", "500 us", "-20 mV", "+1.2", "1e-3", "2k", "115.2k", "50%", "25 %",
 			"0x1F", "-0x10", "0xZZ", "abc", "", "  ", "1.2.3", "1e", "1e5", "5mA", "2 volts", "3 sec", "10 div", "9600 baud", ".5", "-.5ms", "1Meg", "µs", "3µs",

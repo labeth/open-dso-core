@@ -344,7 +344,7 @@ func hdKindSheets() []hdCtls {
 	return []hdCtls{
 		{
 			hdStep("Scale", volts(5), touchui.Vertical), hdStep("Delay", hdValue("time.trig_pos", -123.456e-6, "s", 6), touchui.Horizontal),
-			hdStep("Longest", hdValue("a", 4e-6, "s", 3), touchui.Adjust), hdStep("Baud", hdValue("b", 921600, "b/s", 6), 0), none,
+			hdStep("Longest", hdValue("a", 4e-6, "s", 3), touchui.Adjust), hdStep("Baud", hdValue("b", 921600, "bit/s", 6), 0), none,
 			hdOff(hdStep("Zoom window at", hdValue("c", -12.5, "%", 3), 0), "Needs Zoom on"), hdOff(none, "Needs the FFT"),
 		},
 		{
@@ -458,7 +458,7 @@ func FuzzHDDrawer(f *testing.F) {
 	f.Fuzz(func(t *testing.T, seed int64) {
 		r := rand.New(rand.NewSource(seed))
 		words := []string{"", " ", "Type", "a/b", "Ω", "±", "− 5 V", "12 kHz", "CH1", "CH9", "1", "Hex+String", "a word of many letters", strings.Repeat("W", 60), "/", "+", "  two  ", "\xff", "日本"}
-		units := []string{"", "V", "V²", "s", "Hz", "b/s", "%", "×", "°", "dB", "dBV", "S/s", "div", "codes"} // a unit is never cut: these are all there are
+		units := []string{"", "V", "V²", "s", "Hz", "bit/s", "%", "×", "°", "dB", "dBV", "S/s", "div", "codes"} // a unit is never cut: these are all there are
 		word := func() string { return words[r.Intn(len(words))] }
 		number := func() float64 {
 			return []float64{0, 1, -1, 1e-15, 1e300, -1e300, math.NaN(), math.Inf(1), math.Inf(-1), r.NormFloat64() * 1e3}[r.Intn(10)]
@@ -506,7 +506,7 @@ func FuzzHDDrawer(f *testing.F) {
 // not between the limits is refused and stays.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-403, REQ-DSO-409
 func TestHDKeypadTypes(t *testing.T) {
-	speed := render.HDKeypadOf{Title: "Speed", Colour: "bus", Was: hdValue("bus.bit_rate", 500e3, "b/s", 3), Min: 100, Max: 10e6}
+	speed := render.HDKeypadOf{Title: "Speed", Colour: "bus", Was: hdValue("bus.bit_rate", 500e3, "bit/s", 3), Min: 100, Max: 10e6}
 	least := hdScalePad
 	least.Was.Unit, least.Min, least.Max = "s", 1.0000000000000001e-07, 1.0000000000000002e-06 // as the panel works them out
 	count := render.HDKeypadOf{Title: "Peaks listed", Colour: "chosen", Was: hdValue("view.peaks", 8, "", 3), Min: 1, Max: 20}
@@ -538,8 +538,8 @@ func TestHDKeypadTypes(t *testing.T) {
 		{hdDelayPad, "± 0 s", 0, ""},
 		{hdDelayPad, "± Delete 5 ns", 5e-9, ""},
 		{hdDelayPad, "0 . 1 ns", .1e-9, ""},
-		{speed, "1 1 5 . 2 kb/s", 115200, ""},
-		{speed, "1 1 Mb/s", 0, "Too large"},
+		{speed, "1 1 5 . 2 kbit/s", 115200, ""},
+		{speed, "1 1 Mbit/s", 0, "Too large"},
 		{least, "1 0 0 ns", 1.0000000000000001e-07, ""},
 		{least, "1 µs", 1e-6, ""},
 		{least, "9 9 ns", 0, "Too small"},
@@ -597,7 +597,7 @@ func TestHDKeypadLimits(t *testing.T) {
 		{-50, 50, "%", "−50 % to 50 %"},
 		{1e-7, 20e-3, "s", "100 ns to 20 ms"},
 		{.5, 1000, "s", "500 ms to 1 ks"},
-		{1200, 921600, "b/s", "1.2 kb/s to 921.6 kb/s"},
+		{1200, 921600, "bit/s", "1.2 kbit/s to 921.6 kbit/s"},
 	} {
 		k := render.NewHDKeypad(render.HDKeypadOf{Was: hdValue("", 1, x.unit, 3), Min: x.lo, Max: x.hi})
 		var d touchui.Drawer

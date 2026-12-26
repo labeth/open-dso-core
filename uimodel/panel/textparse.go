@@ -144,6 +144,8 @@ func unitIs(u, unit string) bool {
 	switch unit {
 	case "Bd":
 		return strings.EqualFold(u, "baud") || strings.EqualFold(u, "bps") || strings.EqualFold(u, "b/s")
+	case "bit/s":
+		return strings.EqualFold(u, "bps") || strings.EqualFold(u, "b/s")
 	case "s":
 		return strings.EqualFold(u, "sec")
 	case "V":

@@ -92,7 +92,7 @@
   // digit, "_" and what is not ASCII are part of a word, and a word is taken
   // whole, so a number or a name never starts inside one.
   const PIECE = new RegExp([
-    "(\\d+(?:\\.\\d+)*)(?:(x)|([GMkmunp]?)(samples/s|bit/s|b/s|V/div|s/div|Sa/s|S/s|Vpp|Vrms|dBV|dBu|div|deg|dB|Bd|Hz|V|s|W))?(?![\\w\\u0080-\\uffff])",
+    "(\\d+(?:\\.\\d+)*)(?:(x)|([GMkmunp]?)(samples/s|bit/s|V/div|s/div|Sa/s|S/s|Vpp|Vrms|dBV|dBu|div|deg|dB|Bd|Hz|V|s|W))?(?![\\w\\u0080-\\uffff])",
     "(Position < >)",
     "([\\w\\u0080-\\uffff]+)",
     "(---|\\+-| - |\\|d\\||\\.\\.\\.)",
@@ -210,6 +210,7 @@
     if (l === unit.toLowerCase()) return true;
     switch (unit) {
       case "Bd": return l === "baud" || l === "bps" || l === "b/s";
+      case "bit/s": return l === "bps" || l === "b/s";
       case "s": return l === "sec";
       case "V": return l === "volt" || l === "volts";
     }
@@ -308,7 +309,7 @@
 
   // The unit keys a number row's keypad gets (none for a row the scope
   // writes in hex: its keypad has A-F and 0x instead).
-  const UNIT_KEYS = { V: ["mV", "V"], s: ["ns", "us", "ms", "s"], "%": ["%"], "b/s": ["k", "M"], Hz: ["k", "M"] };
+  const UNIT_KEYS = { V: ["mV", "V"], s: ["ns", "us", "ms", "s"], "%": ["%"], "bit/s": ["k", "M"], Hz: ["k", "M"] };
 
   // TRLC-LINKS: REQ-DSO-220
   function unitKeys(row) {

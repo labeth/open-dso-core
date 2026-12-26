@@ -63,7 +63,7 @@ var PageRows = []RowSpec{
 	{"bus.stream_trigger", KindEnum, ""},
 	{"bus.stream_value", KindNumber, ""},
 	{"bus.baud", KindEnum, ""},
-	{"bus.bit_rate", KindNumber, "b/s"},
+	{"bus.bit_rate", KindNumber, "bit/s"},
 	{"bus.data_rate", KindEnum, ""},
 	{"bus.parity", KindEnum, ""},
 	{"bus.line", KindEnum, ""},

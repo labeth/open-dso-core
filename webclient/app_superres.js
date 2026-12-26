@@ -5,6 +5,9 @@
 // TRLC-LINKS: REQ-DSO-019
 function srStatus(msg) { sr.scopeLine = false; $("srStats").textContent = msg; }
 
+// NO_SAMPLES is why nothing stacks or folds at this time/div.
+const NO_SAMPLES = "the scope records only the lowest and highest of each step here, no waveform to work with: choose a faster time/div, and no peak detect";
+
 const SR_IDLE = "idle — autogate, adjust the markers, then ARM"; // ui.html's #srStats
 
 // srScopeLine shows the scope's own super-res while this page's stacker is
@@ -100,7 +103,7 @@ function srEtsInit(f, fref, dt) {
 // TRLC-LINKS: REQ-DSO-019
 function srEtsIngest(f) {
   const alignSig = srL(f, sr.alignCh);
-  if (!alignSig || f.is_env || f.peak_detect) { srStop("band unsupported for ETS — select a sampled waveform timebase"); return; }
+  if (!alignSig || f.is_env || f.peak_detect) { srStop(NO_SAMPLES); return; }
   const dt = f.sample_s;
   if (!(dt > 0)) { srStop("no sample interval on the raw feed"); return; }
   if (!sr.etsSt) {
@@ -181,7 +184,7 @@ function srEvtDecode(sig, sampleS, target) {
 // TRLC-LINKS: REQ-DSO-019
 function srEvtIngest(f) {
   const alignSig = srL(f, sr.alignCh);
-  if (!alignSig || f.is_env || f.peak_detect) { srStop("band unsupported for decode-trig — select a sampled waveform timebase"); return; }
+  if (!alignSig || f.is_env || f.peak_detect) { srStop(NO_SAMPLES); return; }
   const dt = f.sample_s;
   if (!(dt > 0)) { srStop("no sample interval on the raw feed"); return; }
   if (!(sr.evtByte >= 0)) { srStop("decode-trig: enter a target byte (e.g. 48 or H)"); return; }
@@ -236,7 +239,7 @@ function srIngest(f) {
   if (sr.evt) { srEvtIngest(f); return; }
   if (+$("srCh").value !== sr.ch) { srStop("channel changed — stack kept"); return; }
   const sig = srL(f, sr.alignCh);
-  if (!sig || f.is_env || f.peak_detect) { srStop("band became unsupported"); return; }
+  if (!sig || f.is_env || f.peak_detect) { srStop(NO_SAMPLES); return; }
   if (!sr.st) {
     const K = +$("srK").value || 32;
     sr.st = srNew(f.cols, K);
@@ -435,7 +438,7 @@ function srEvtRestore() {
 $("srArm").onclick = async () => {
   if (sr.armed) { srStop("stopped"); return; }
   if (!st || !["native-fast", "decimated", "sram"].includes(st.band)) {
-    srStatus("unsupported band (" + (st ? st.band : "?") + ") — select a sampled waveform timebase");
+    srStatus(st ? NO_SAMPLES : "no answer from the scope yet");
     return;
   }
   if (typeof srNew !== "function") {

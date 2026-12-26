@@ -44,7 +44,7 @@ func TestCANFDDataRateRow(t *testing.T) {
 	r.show(synthFrame(t, synth.Spec{Proto: "canfd", Set: map[string]string{"fd": "1", "baud": "500k", "databaud": "2M"}}))
 	r.c.jobs.run.Wait() // the trigger is told in a job of its own
 	s := r.c.snap()
-	if txt := rowByID["bus.data_rate"].longText(s); s.decDataBaud != 0 || txt != "Auto: 2Mb/s" {
+	if txt := rowByID["bus.data_rate"].longText(s); s.decDataBaud != 0 || txt != "Auto: 2Mbit/s" {
 		t.Errorf("Auto reads %q (set %d)", txt, s.decDataBaud)
 	}
 	if p := r.eng.SerialConfig(); p.Proto != engine.SerCAN || p.DataBaud != 2000000 {

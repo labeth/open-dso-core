@@ -34,3 +34,18 @@ func TestAUARTIsNamedByItsFraming(t *testing.T) {
 		t.Errorf("S.BUS: %q", name)
 	}
 }
+
+// A rate is in bit/s wherever it is read, and typed with any of the unit's
+// names.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-217
+func TestARateIsInBitsASecond(t *testing.T) {
+	c, _, _ := newC(t)
+	for _, typed := range []string{"500kbit/s", "500kb/s", "500kbps", "500k"} {
+		if r := c.SheetSet("bus.bit_rate", nil, typed); !r.OK {
+			t.Fatalf("%s: %s", typed, r.Error)
+		}
+		if got := rowText(c, "bus.bit_rate"); got != "500kbit/s" {
+			t.Errorf("%s reads %s", typed, got)
+		}
+	}
+}

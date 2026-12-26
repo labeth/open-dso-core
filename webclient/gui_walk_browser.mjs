@@ -316,5 +316,21 @@ run(async (t) => {
   });
 
 
+  await walk("S10", async () => {
+    // what the page writes of its own
+    const r = await page.evaluate(async () => {
+      const was = st.band, out = {};
+      st.band = "env";
+      document.getElementById("srArm").onclick(); out.sr = document.getElementById("srStats").textContent;
+      document.getElementById("ejArm").onclick(); out.eye = document.getElementById("ejStats").textContent;
+      st.band = was;
+      out.cents = document.getElementById("sndCents").textContent;
+      return out;
+    });
+    t.ok(/faster time\/div/.test(r.sr) && r.eye === r.sr && !/band|env/.test(r.sr), "S10 ARM at a time/div without samples says so in plain words: " + r.sr + " | " + r.eye);
+    t.ok(/ cents$/.test(r.cents), "S10 cents are written out: " + r.cents);
+  });
+
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });

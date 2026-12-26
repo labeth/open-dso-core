@@ -131,7 +131,7 @@ test("si writes three figures with an SI prefix, as the LCD does", () => {
   assert.equal(RC.si(0, "V"), "0V");
   assert.equal(RC.si(0.0439078, "V"), "43.9mV");
   assert.equal(RC.si(999.6, "Hz"), "1kHz", "the prefix boundary is rounding-aware");
-  assert.equal(RC.si(115200, "b/s"), "115kb/s");
+  assert.equal(RC.si(115200, "bit/s"), "115kbit/s");
   assert.equal(RC.si(2e-9, "s"), "2ns");
   assert.equal(RC.sgnSI(0.2, "V"), "+200mV");
   assert.equal(RC.sgnSI(-0.2, "V"), "-200mV");
@@ -152,7 +152,7 @@ test("fmtValue follows each row's own format", () => {
 test("pretty spaces numbers from units; compact drops /div and trailing zeros", () => {
   assert.equal(RC.pretty("500us"), "500 µs");
   assert.equal(RC.pretty("+200mV"), "+200 mV");
-  assert.equal(RC.pretty("115kb/s"), "115 kb/s");
+  assert.equal(RC.pretty("115kbit/s"), "115 kbit/s");
   assert.equal(RC.pretty("0V"), "0 V");
   for (const same of ["50 %", "3.50 div", "Off", "0x50", "any byte", "Any"]) assert.equal(RC.pretty(same), same);
   assert.equal(RC.compact("3.50 div"), "3.5 div");
@@ -211,7 +211,8 @@ test("parseNumber reads SI text in the row's unit, with the device's errors", ()
   assert.equal(RC.parseNumber("", "V").error, "empty value");
   assert.equal(RC.parseNumber("3x", "").error, 'unit "x" does not fit (want a plain number)');
   assert.equal(RC.parseNumber("2,5V", "V").value, 2.5, "a comma is the decimal point on a European keyboard");
-  assert.equal(RC.parseNumber("115,2k", "b/s").value, 115200);
+  assert.equal(RC.parseNumber("115,2k", "bit/s").value, 115200);
+  for (const u of ["kbit/s", "kb/s", "kbps"]) assert.equal(RC.parseNumber("500" + u, "bit/s").value, 500e3, "a rate typed with another name of its unit");
   assert.equal(RC.parseNumber("1,2,3", "").error, 'unit ",2,3" does not fit (want a plain number)', "two commas are not a decimal point");
   assert.equal(RC.parseNumber("57,600", "Bd").error, 'the comma in "57,600" reads two ways: type it without the comma, or with a point',
     "a comma before three digits could be a thousands separator: refused, not guessed");
