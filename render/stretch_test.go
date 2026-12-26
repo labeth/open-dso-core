@@ -97,14 +97,14 @@ func standsAt(t *testing.T, name string, f *sample.Frame, tdiv, pos, edge float6
 	hud := HUD{Ch: [MaxChans]Channel{{VdivV: 1, Show: true}}, NumChans: 1, TdivS: tdiv, TrigPosFrac: pos, ChanExplicit: true, Zoom: 1}
 	sf := NewImage565(m800)
 	drawYT(sf, sf, fullPlot, f, hud)
-	ink := func(x int) (high, low, any bool) {
+	ink := func(x int) (high, low, drawn bool) {
 		for y := range fullPlot.h {
 			if at565(sf, x, y) == pack565(colC1) {
-				any = true
+				drawn = true
 				high, low = high || y == sampleToY(200), low || y == sampleToY(60)
 			}
 		}
-		return high, low, any
+		return high, low, drawn
 	}
 	span := shownSpan(f, hud, 10)
 	if math.Abs(span/(10*tdiv)-1) > 1e-9 && f.WinPoints > 0 && tdiv > f.Snapshot.TdivS/500 {
@@ -116,10 +116,10 @@ func standsAt(t *testing.T, name string, f *sample.Frame, tdiv, pos, edge float6
 	from, to := -edge*f.SampleS, (float64(f.Len())-edge)*f.SampleS
 	for x := range fullPlot.w {
 		at := (float64(x) + .5 - pos*float64(fullPlot.w)) * per
-		high, low, any := ink(x)
+		high, low, drawn := ink(x)
 		switch d := math.Mod(math.Abs(at), .5e-3); {
 		case at < from-near || at > to+near:
-			if any {
+			if drawn {
 				t.Errorf("%s: column %d, %g ms outside the record, is drawn", name, x, at*1e3)
 				return
 			}

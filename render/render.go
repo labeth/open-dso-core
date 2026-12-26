@@ -1313,7 +1313,7 @@ func heldOf(f *sample.Frame, valid int) []bool {
 
 // zoomView is the frame's view window when it covers the zoomed part of a live
 // envelope frame, and where it lies: vwin of its values span the plot, the
-// place xc is at at vxc.
+// place xc is at being vxc.
 // TRLC-LINKS: REQ-DSO-021
 func zoomView(f *sample.Frame, hud HUD, valid int) (view *sample.Frame, vwin int, vxc float64, ok bool) {
 	v := f.Detail(sample.RoleView(0))
