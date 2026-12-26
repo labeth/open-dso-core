@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -522,4 +523,32 @@ func as[T any](v any) T {
 		panic("the rig is no such thing")
 	}
 	return t
+}
+
+// Both channels switched off under a bus trigger that reads two lines are still
+// sampled: they are searched, and AUTO that found the bus leaves both lines on.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-300, REQ-DSO-013
+func TestATwoLineBusWithItsChannelsOffIsSearched(t *testing.T) {
+	c, _, asked := hiddenRig(t)
+	c.SheetSet("bus.protocol", nil, "SPI")
+	arm, _ := c.eng.(interface{ SetSerialMode(int) })
+	arm.SetSerialMode(engine.SerialTrigger)
+	c.syncSerialBus()
+	c.eng.SetRunning(true)
+	c.switchChan(0, false)
+	c.switchChan(1, false)
+	if noChannel(c.snap()) {
+		t.Error("two sampled lines count as no channel")
+	}
+	e := c.autoEntryNow()
+	c.autoShow(&e)
+	c.autoShowOnly(e, [maxChans]bool{true, true})
+	if on, _ := c.sampledNow(); !e.allOff || !on[0] || !on[1] || c.decProto != framecalc.ProtoSPI {
+		t.Errorf("AUTO on both lines: on %v, decoder %d", on[:2], c.decProto)
+	}
+	c.switchChan(0, false)
+	c.switchChan(1, false)
+	if got := asked(); !slices.Equal(got, []int{0, 1}) || c.decProto != framecalc.ProtoSPI {
+		t.Errorf("off again: sampled %v, decoder %d", got, c.decProto)
+	}
 }

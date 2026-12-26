@@ -294,3 +294,35 @@ func TestAStoppedRecordWithoutAnEdgeIsNoTrigger(t *testing.T) {
 		}
 	}
 }
+
+// settlingRecordBoard is recordBoard with an input that settles as settleBoard's.
+type settlingRecordBoard struct {
+	recordBoard
+	s settleBoard
+}
+
+func (b settlingRecordBoard) Acquirer() hal.Acquirer {
+	return settleAcquirer{b.recordBoard.Acquirer(), b.s}
+}
+
+// A STOP while the input settles waits for a settled record, and that one is
+// judged by its own edge, whatever the unsettled pictures before it had.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011, REQ-DSO-016
+func TestAStopOnASettlingInputTellsWhetherItTriggered(t *testing.T) {
+	for _, c := range []struct {
+		level float64
+		edge  bool
+	}{{0, true}, {3, false}} {
+		s := newSettleBoard()
+		s.moving.Store(true)
+		inst := instrument.New(edgeState(hal.Auto, c.level), nil)
+		l := startLoop(settlingRecordBoard{recordBoard{coarseBoard{halfake.New(halfake.Config{})}}, s}, inst)
+		l.waitFor(t, 3)
+		inst.SetRunning(false)
+		f := l.lastOf(t, inst)
+		l.stop()
+		if f.Status.Unsettled || f.Len() != recordSpan || f.Status.Triggered != c.edge {
+			t.Errorf("level %g V: %d samples, unsettled %v, triggered %v, want %v", c.level, f.Len(), f.Status.Unsettled, f.Status.Triggered, c.edge)
+		}
+	}
+}
