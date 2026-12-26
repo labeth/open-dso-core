@@ -197,6 +197,15 @@ function computeDecode() {
   updateDecodeResults();
 }
 
+// watchFault is why a /regex/ of the watch rule can match nothing, "" when it is
+// one or a plain text.
+// TRLC-LINKS: REQ-DSO-207
+function watchFault(text) {
+  const m = (text || "").trim();
+  if (!(m.length > 2 && m[0] === "/" && m[m.length - 1] === "/")) return "";
+  try { new RegExp(m.slice(1, -1), "i"); return ""; } catch (e) { return e.message; }
+}
+
 // watchReason returns why a decode matches the watch rule ("" = no match): an
 // error kind (frame-error/parity-error, or NAK) and/or a transcript match of the
 // user string ("/re/" = regex, else case-insensitive substring).
@@ -585,8 +594,8 @@ async function decDetect() {
   $("decThr").onchange = decPageEdit;
   // TRLC-LINKS: REQ-DSO-207
   $("decBaud").onchange = () => {
-    const v = +$("decBaud").value | 0;
-    if (!(v >= 50)) { $("decBaud").value = dcfg.baud; return; } // a rate the scope takes: Auto-detect finds one
+    const v = numTyped("decBaud", "Baud", dcfg.baud, { min: 50, int: true }); // a rate the scope takes: Auto-detect finds one
+    if (v === null) return;
     dcfg.baud = v; recompute(); decPushRate();
   };
   $("decDataBaud").innerHTML = '<option value="0">Auto</option>' + CAN_DATA_BAUDS.slice().sort((a, b) => a - b).map((b) => `<option value="${b}">${+(b / 1e6).toFixed(3)} Mbit/s</option>`).join("");
@@ -596,7 +605,9 @@ async function decDetect() {
   // UART frames carry 5..9 data bits; Manchester words 1..16.
   $("decBits").onchange = () => {
     const manchester = dcfg.proto === "manchester";
-    dcfg.bits = Math.max(manchester ? 1 : 5, Math.min(manchester ? 16 : 9, +$("decBits").value | 0)); recompute(); decPageEdit();
+    const v = numTyped("decBits", "Data bits", dcfg.bits, { min: manchester ? 1 : 5, max: manchester ? 16 : 9, int: true, clamp: true });
+    if (v === null) return;
+    dcfg.bits = v; recompute(); decPageEdit();
   };
   // TRLC-LINKS: REQ-DSO-207
   $("decParity").onchange = () => {
@@ -638,7 +649,9 @@ async function decDetect() {
   // TRLC-LINKS: REQ-DSO-207
   $("decWatchErr").onchange = () => { dcfg.watchErr = $("decWatchErr").checked; };
   // TRLC-LINKS: REQ-DSO-207
-  $("decWatchMatch").oninput = () => { dcfg.watchMatch = $("decWatchMatch").value; };
+  $("decWatchMatch").oninput = () => { dcfg.watchMatch = $("decWatchMatch").value; $("decWatchMatch").setAttribute("aria-invalid", String(!!watchFault(dcfg.watchMatch))); };
+  // TRLC-LINKS: REQ-DSO-207
+  $("decWatchMatch").onchange = () => { const why = watchFault(dcfg.watchMatch); if (why) shellRefuse($("decWatchMatch"), "Watch matches nothing: " + why); };
   $("captureList").addEventListener("click", ev => { const d = ev.target.closest(".cap"); if (d) reviewCapture(dcfg.captures.indexOf(d._cap)); });
   $("capLive").onclick = reviewLive;
   // TRLC-LINKS: REQ-DSO-207

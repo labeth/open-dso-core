@@ -232,5 +232,20 @@ run(async (t) => {
     await post("/api/set", { control: "on", ch: 1, value: 1 });
   });
 
+  await walk("W11e", async () => {
+    // TRLC-LINKS: REQ-DSO-180
+    const put = (id, v) => page.evaluate(([i, x]) => { document.getElementById("refuseTip").hidden = true; const e = document.getElementById(i); e.value = x; for (const k of ["input", "change"]) e.dispatchEvent(new Event(k, { bubbles: true })); }, [id, v]);
+    await page.evaluate(() => { setWs("bus"); const e = document.getElementById("decProto"); e.value = "uart"; e.dispatchEvent(new Event("change", { bubbles: true })); });
+    await put("decBits", "12");
+    t.ok(await po.value("decBits") === "9" && await page.evaluate(() => dcfg.bits) === 9 && /Data bits takes 5 to 9: set to 9/.test(await po.text("toast")), "W11e data bits past the range are limited, shown and said: " + await po.text("toast"));
+    const baud = await page.evaluate(() => dcfg.baud);
+    await put("decBaud", "20");
+    t.ok(+(await po.value("decBaud")) === baud && /Baud not changed: 50 or more/.test(await tip()), "W11e a baud the scope does not take is refused in words: " + await tip());
+    await put("decWatchMatch", "/[/");
+    t.ok(/Watch matches nothing/.test(await tip()), "W11e an expression that is none is said: " + await tip());
+    await put("decWatchMatch", "/48/");
+    t.ok(await page.getAttribute("#decWatchMatch", "aria-invalid") === "false" && !(await tip()), "W11e and a good one is taken");
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
