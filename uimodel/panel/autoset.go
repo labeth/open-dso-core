@@ -98,13 +98,13 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 	c.waitSoundOff(stop)
 	g := goalFor(ws, view)
 	entry := c.autoEntryNow()
-	c.autoClearMatch(entry)
 	if ws == wsview.Compare {
 		if note, ok := c.compareAuto(); ok {
 			c.toast(note, autoNoticeFor)
 			return
 		}
 	}
+	c.autoClearMatch(entry)
 	c.autoShow(&entry)
 	res, ok := c.autosetSweep(stop, g)
 	if !ok {

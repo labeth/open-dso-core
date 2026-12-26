@@ -13,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/scpi/meas"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // A setting takes effect the same from every place that sets it: a key, a page,
@@ -250,4 +251,43 @@ func TestPrintOnTheTouchLayoutTellsThePage(t *testing.T) {
 	if n := r.c.PanelStatus().Notice; !strings.HasPrefix(n, "Print unavailable") {
 		t.Errorf("no place for a picture: %q", n)
 	}
+}
+
+// sweepDone waits for the AUTO under way, in a bubble.
+// TRLC-LINKS: REQ-DSO-137
+func sweepDone(t *testing.T, c *Controller) {
+	t.Helper()
+	for end := time.Now().Add(time.Minute); c.AutosetBusy(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("AUTO does not end")
+		}
+	}
+}
+
+// AUTO in COMPARE, which sweeps nothing, leaves the serial trigger's match.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-224
+func TestAutoInCompareKeepsTheMatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newViewRig(t)
+		c := r.c
+		r.show(toneFrame(""))
+		if err := c.setMatchTokens([]string{"48", "69"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.replaceRef(0); err != nil {
+			t.Fatal(err)
+		}
+		before := tokensOf(c.serialTrig().SerialConfig())
+		c.mu.Lock()
+		c.ui.ws = wsview.Compare
+		c.mu.Unlock()
+		c.autoset()
+		sweepDone(t, c)
+		if n := c.View().Notice; !strings.HasPrefix(n, "AUTO (COMPARE)") {
+			t.Fatalf("not COMPARE's own AUTO: %q", n)
+		}
+		if got := tokensOf(c.serialTrig().SerialConfig()); len(before) == 0 || !slices.Equal(got, before) {
+			t.Errorf("the match is %q, was %q", got, before)
+		}
+	})
 }
