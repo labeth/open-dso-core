@@ -189,3 +189,33 @@ func TestAddMeasChoosesTheMeasurement(t *testing.T) {
 		t.Error("a measurement the scope has not was taken")
 	}
 }
+
+// A call from outside that is told the panel is busy is not made later all the
+// same; one that has begun is waited for.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-212
+func TestACallGivenUpIsNotMadeLater(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, _, _ := newC(t)
+		c.looping.Store(true) // and the loop held by something
+		ran := 0
+		if c.onPanel(func() { ran++ }) || c.InjectButtonWait("defaultsetup", time.Second) {
+			t.Fatal("a held panel took the call")
+		}
+		if n := len(c.inject); n != 2 {
+			t.Fatalf("%d calls wait for the panel, want both", n)
+		}
+		c.mu.Lock()
+		c.zoom = 5
+		c.mu.Unlock()
+		for range 2 {
+			(<-c.inject)()
+		}
+		if ran != 0 || c.zoom != 5 {
+			t.Errorf("made after all: the call %d times, zoom %d", ran, c.zoom)
+		}
+		go func() { (<-c.inject)() }()
+		if !c.onPanel(func() { time.Sleep(6 * time.Second); ran++ }) || ran != 1 {
+			t.Errorf("a slow call was not waited for: made %d times", ran)
+		}
+	})
+}
