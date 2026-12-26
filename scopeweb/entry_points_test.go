@@ -19,7 +19,7 @@ func TestThePageKeepsTheScopesRules(t *testing.T) {
 	r.set(t, `{"control":"tdiv","value":1e-3}`)
 	r.set(t, `{"control":"trigpos","value":0.2}`)
 	was := r.m.State()
-	r.set(t, `{"control":"tdiv","value":1e-4}`)
+	r.set(t, `{"control":"tdiv","value":1e-6}`)
 	now := r.m.State()
 	if a, b := was.DelayS/was.TimeDivS, now.DelayS/now.TimeDivS; a == 0 || math.Abs(a-b) > 1e-9 {
 		t.Errorf("the trigger moved from %g to %g divisions", a, b)
