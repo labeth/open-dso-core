@@ -207,7 +207,7 @@ type Controller struct {
 	streamPage atomic.Pointer[cachedStreamPage]
 	// a stopped stream's screen: transcript list or the record's waveform
 	streamList bool
-	streamTop  int // list's first line; -1 follows the newest
+	streamTop  int // list's first line, counted from the stream's first; -1 follows the newest
 	streamGen  int // counts stream starts: a start superseded meanwhile gives way
 	// the stream's settings, and what is known of one that reads nothing
 	streamP     engine.SerialParams

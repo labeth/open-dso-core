@@ -805,7 +805,7 @@ func (c *Controller) streamScrollJob(on bool) {
 	if v := s.Snapshot(); stopped {
 		c.streamList = true
 		if v.TriggerLine >= 0 {
-			c.streamTop = max(0, v.TriggerLine-streamListRows/2)
+			c.streamTop = v.Gone + max(0, v.TriggerLine-streamListRows/2)
 		}
 	}
 }
@@ -972,7 +972,8 @@ func (c *Controller) streamCheck() error {
 func (c *Controller) StreamMode() bool { return c.streaming() }
 
 // StreamList reports whether a stopped stream shows its transcript list (not
-// the record's waveform) and the list's first line; -1 follows the newest.
+// the record's waveform) and the list's first line, counted from the stream's
+// first; -1 follows the newest.
 // TRLC-LINKS: REQ-DSO-018
 func (c *Controller) StreamList() (bool, int) {
 	c.mu.Lock()
@@ -1008,15 +1009,15 @@ func (c *Controller) toggleStreamList() {
 	if c.streamList {
 		c.streamTop = -1
 		if v.TriggerLine >= 0 {
-			c.streamTop = max(0, v.TriggerLine-streamListRows/2)
+			c.streamTop = v.Gone + max(0, v.TriggerLine-streamListRows/2)
 		}
 	}
 	c.mu.Unlock()
 }
 
 // scrollStreamList moves the transcript by lines: a stream under way holds
-// still where it is scrolled to (the newest lines go on below it), a stopped
-// stream's waveform opens its list.
+// still where it is scrolled to (the newest lines go on below it) for as long
+// as the transcript holds that line, a stopped stream's waveform opens its list.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) scrollStreamList(lines int) {
 	s, stopped := c.streamStopped()
@@ -1029,12 +1030,12 @@ func (c *Controller) scrollStreamList(lines int) {
 	if stopped {
 		c.streamList = true
 	}
-	last := max(0, v.Lines-streamListRows)
-	top := c.streamTop
-	if top < 0 || top > last {
+	last := v.Gone + max(0, v.Lines-streamListRows)
+	top := max(c.streamTop, v.Gone) // from the oldest line held where the one shown is gone
+	if c.streamTop < 0 || top > last {
 		top = last
 	}
-	c.streamTop = min(max(top+lines, 0), last)
+	c.streamTop = min(max(top+lines, v.Gone), last)
 }
 
 // StreamStatus reports the decoded stream for /api/status; ok is false
@@ -1074,7 +1075,7 @@ func (c *Controller) StreamWindow(rows int) (streamwire.Page, bool) {
 	c.noteStreamRead()
 	c.mu.Lock()
 	s, ok := c.stream.(interface {
-		Window(rows, top int) streamwire.Page
+		Window(rows, line int) streamwire.Page
 	})
 	c.mu.Unlock()
 	if !ok {

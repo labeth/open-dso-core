@@ -227,8 +227,11 @@ func TestHistoryAndWindow(t *testing.T) {
 	if p := c.Window(40, 1<<30); p.Top != historyLines-40 || len(p.Lines) != 40 {
 		t.Fatalf("past-the-end window %d %d", p.Top, len(p.Lines))
 	}
-	if p := c.Window(40, 5); p.Top != 5 {
-		t.Fatalf("window top %d", p.Top)
+	if p := c.Window(40, 15); p.Top != 5 || p.Gone != 10 || p.Lines[0] != tr.Format(5) {
+		t.Fatalf("the stream's line 15, 10 gone: window top %d, %d gone", p.Top, p.Gone)
+	}
+	if p := c.Window(40, 3); p.Top != 0 || p.Lines[0] != tr.Format(0) {
+		t.Fatalf("a line gone: window top %d, want the oldest", p.Top)
 	}
 }
 
