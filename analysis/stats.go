@@ -51,14 +51,14 @@ func (s *Stats) Min() float64 { return s.or(s.min) }
 // TRLC-LINKS: REQ-DSO-217
 func (s *Stats) Max() float64 { return s.or(s.max) }
 
-// Sdev is the standard deviation of the values counted (the population's, as
-// the prototype's table showed it), NaN below two values.
+// Sdev is the standard deviation of the signal the values counted are a sample
+// of (over n-1, as the page's table has it), NaN below two values.
 // TRLC-LINKS: REQ-DSO-217
 func (s *Stats) Sdev() float64 {
 	if s.n < 2 {
 		return math.NaN()
 	}
-	return math.Sqrt(math.Max(0, s.m2/float64(s.n)))
+	return math.Sqrt(math.Max(0, s.m2/float64(s.n-1)))
 }
 
 // Reset empties the statistics (the Position push in MEASURE, or a change of
