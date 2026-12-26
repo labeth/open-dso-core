@@ -3103,6 +3103,13 @@ func dispVoltsPerCode(s *sv, ch int) float64 {
 	return s.vert[ch].vdiv / s.cpdOf(ch) * s.probe[ch]
 }
 
+// eyeVolts are the volts of displayed code th on channel ch (displayCodes), as
+// a voltage cursor there reads them: coupled, inverted or neither.
+// TRLC-LINKS: REQ-DSO-215, REQ-DSO-217
+func eyeVolts(s *sv, ch int, th float64) float64 {
+	return cursorVoltAt(s, (4-(th-128)/s.cpdOf(ch))/8, ch)
+}
+
 // eyeClear is the Adjust push in the eye: start over, folding again from
 // the next capture with the sample point at the eye's centre and the
 // threshold on the crossing.

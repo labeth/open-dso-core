@@ -1332,8 +1332,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	if !math.IsNaN(cur.Width()) {
 		oh = join(mark(r.WidthBound, ">"), fixed(cur.Width(), 2), " UI")
 	}
-	z := float64(max(s.vert[ch].zoom, 1))
-	thV := ((th-128)/z)*voltsPerCode(s, ch) - s.offV[ch]*s.probe[ch]
+	thV := eyeVolts(s, ch, th)
 	p.Cursor = join("SAMPLE PT ", signed(u.eyeX, 2), " UI: opening ", ov, "     THRESHOLD ", si(thV, "V"), ": opening ", oh)
 	switch {
 	case s.st.Running && !at.IsZero() && c.now().Sub(at) > eyeHeldAfter:

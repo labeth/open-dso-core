@@ -265,7 +265,7 @@ func (c *Controller) refDiffFrame(a *anaState, s *sv, f *sample.Frame) {
 				break
 			}
 			vdivLive := s.vert[src].rng
-			offLive := s.offV[src]
+			offLive := drawnOffset(s, src) / hal.ProbeFactor(s.probe[src]) // as the plot draws them: none on a coupled trace
 			// compared at the probe tip, each through its own probe (as the
 			// web's difference): the reference's tip volts at the live probe
 			probes := hal.ProbeFactor(r.probe[src]) / hal.ProbeFactor(s.probe[src])

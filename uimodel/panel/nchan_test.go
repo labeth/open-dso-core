@@ -220,7 +220,7 @@ func TestAnalysisReadsTwelveBitFrames(t *testing.T) {
 
 // voltsAt is channel ch's volts a code at the probe tip as the views take
 // it now.
-func (c *Controller) voltsAt(ch int) float64 { return voltsPerCode(c.snap(), ch) }
+func (c *Controller) voltsAt(ch int) float64 { return voltsPerCodeAt(c.snap(), ch, c.snap().cpdOf(ch)) }
 
 // Every row a four-channel scope has beyond a two-channel one is set through
 // /api/sheets and reads back what was set.

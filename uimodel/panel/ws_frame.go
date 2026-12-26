@@ -427,12 +427,6 @@ func (g *geom) screen(s *sv) framecalc.Screen {
 	return x
 }
 
-// voltsPerCode is a channel's volts per display code at the probe tip.
-// TRLC-LINKS: REQ-DSO-216, REQ-DSO-217
-func voltsPerCode(s *sv, ch int) float64 {
-	return voltsPerCodeAt(s, ch, s.cpdOf(ch))
-}
-
 // voltsPerCodeAt is a channel's volts per code at the probe tip at cpd
 // codes a division.
 // TRLC-LINKS: REQ-DSO-216, REQ-DSO-217

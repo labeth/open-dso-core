@@ -83,13 +83,12 @@ func said(v ...any) string {
 func TestCodesAreReadThroughCodeScale(t *testing.T) {
 	may := map[string][]string{
 		"voltsPerCodeAt(":   {"taken.go", "ws_frame.go"},
-		"voltsPerCode(":     {"ws_frame.go", "ws_view.go"}, // the eye's threshold, on displayCodes
 		"frameCodesPerDiv(": {"taken.go", "ws_frame.go", "hd_values.go"},
 		".Scale.PerCode":    {"superres.go"}, // compares two frames' scales
 		// coupled and all: a reader of volts goes through tipVolts or measureCh
 		"codeScale(": {"taken.go", "ws_frame.go", "hd_values.go", "ws_spectrum.go"},
 		// and a place on the screen through drawnOffset
-		"s.offV[ch]*s.probe[ch]": {"taken.go", "ws_view.go"},
+		"s.offV[ch]*s.probe[ch]": {"taken.go"},
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) < 50 {
