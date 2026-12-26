@@ -132,7 +132,7 @@ func TestAPointerIsSyncedBeforeItsRename(t *testing.T) {
 	if err := s.SetActive(SlotB); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"active.tmp=B\n active=A", "active=B\n active=B", filepath.Base(s.Root()) + "= active=B"}
+	want := []string{"active.tmp=B\n active=A", "active=B\n" + " active=B", filepath.Base(s.Root()) + "= active=B"}
 	if !slices.Equal(synced, want) {
 		t.Errorf("synced %q, want %q", synced, want)
 	}
