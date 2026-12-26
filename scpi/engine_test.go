@@ -347,3 +347,16 @@ func TestAnErrorBesideAnotherSessionsIsTold(t *testing.T) {
 		t.Errorf("answers %q, want %q", got, want)
 	}
 }
+
+// A block whose length has a sign is a syntax error.
+// TRLC-LINKS: REQ-DSO-024
+func TestABlockLengthIsDigits(t *testing.T) {
+	for _, s := range []string{"#2-1", "#2-1abc", "#2+3abc"} {
+		if _, ok := lexParams(s); ok {
+			t.Errorf("%q is taken", s)
+		}
+	}
+	if toks, ok := lexParams("#13abc"); !ok || len(toks) != 1 || string(toks[0].Data) != "abc" {
+		t.Errorf("a good block: %v %v", toks, ok)
+	}
+}
