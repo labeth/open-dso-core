@@ -48,6 +48,40 @@ func TestSaveRecallKeyFileTab(t *testing.T) {
 	mustState(t, c, "BUS", "workspace")
 }
 
+// slowSlots is a store whose save takes until go: a stick that syncs slowly.
+type slowSlots struct {
+	memSlots
+	in, done chan struct{}
+}
+
+// TRLC-LINKS: REQ-DSO-136
+func (m *slowSlots) SaveSetup(n int) error {
+	close(m.in)
+	<-m.done
+	return m.memSlots.SaveSetup(n)
+}
+
+// A setup's save syncs three times on the panel's goroutine: the
+// next key waits for the stick. The picture and the captures do not: no lock
+// they take is held through it.
+// TRLC-LINKS: REQ-DSO-136
+func TestASlowSaveHoldsNeitherPictureNorCaptures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newViewRig(t)
+		m := &slowSlots{memSlots{saved: map[int]bool{}}, make(chan struct{}), make(chan struct{})}
+		r.c.SetSetupMemory(m)
+		saved := make(chan error, 1)
+		go func() { saved <- r.c.saveSlot(3) }()
+		<-m.in
+		r.show(fastUART()) // a held lock ends the test as a deadlock
+		_ = r.c.HUD(2)
+		close(m.done)
+		if err := <-saved; err != nil || !m.saved[3] {
+			t.Errorf("the save: %v, %v", err, m.saved)
+		}
+	})
+}
+
 // PRINT saves through the hardcopy hook and shows the file name; without a
 // hook it says so, not claim-and-ignore.
 // TRLC-LINKS: REQ-DSO-136
