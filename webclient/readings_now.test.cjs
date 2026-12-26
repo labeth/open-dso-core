@@ -40,6 +40,7 @@ assert.equal(c.readsNow(c.frame), true, 'a stopped record keeps its own');
 // The probe factor and the invert are worked out on the record: numbers of others are
 // none, on a stopped scope and one that waits for a trigger too, until the same record
 // comes with those of now. What was sent blanks them before the status tells.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 const of = (probe, invert) => ({ scale_gen: 4, traces: [{ ch: 0, probe, invert }, { ch: 1, probe: 1 }] });
 for (const running of [true, false]) {
   c.told(); c.st = { running, scale_gen: 4, probe1: 1, probe2: 1 };
