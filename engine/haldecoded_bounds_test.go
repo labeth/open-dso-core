@@ -207,7 +207,7 @@ func TestHALDecodedOverflowEndsStream(t *testing.T) {
 	}
 	buf := make([]decodedlines.Event, boundEvents+1)
 	n, err := c.ReadDecoded(1, buf)
-	if err != nil || n != boundEvents || buf[n-1].Kind != decodedlines.EventLoss {
+	if err != nil || n != boundEvents || buf[n-1].Kind != decodedlines.EventLoss || buf[n-1].Count == 0 {
 		t.Errorf("%d events, %v, the last %+v; want %d and a loss last", n, err, buf[max(n, 1)-1], boundEvents)
 	}
 	decodes := seen.decodes
@@ -239,14 +239,18 @@ func TestHALDecodedDenseLineMarked(t *testing.T) {
 	}
 	queueLevels(s, halDecodedPushMax, func(_, i int) byte { return byte(i & 1) })
 	c.decodedPush(false)
-	losses := 0
+	losses, lost := 0, 0
 	for _, ev := range s.events {
 		if ev.Kind == decodedlines.EventLoss {
 			losses++
+			lost += int(ev.Count)
 		}
 	}
 	if losses == 0 || !s.active {
 		t.Fatalf("%d losses marked, active %v (%v)", losses, s.active, s.err)
+	}
+	if lost <= losses || lost > halDecodedPushMax {
+		t.Errorf("%d samples lost of %d, in %d places", lost, halDecodedPushMax, losses)
 	}
 	if mode := c.DecodedMode(); len(mode) < len(halDecodedDense) || mode[len(mode)-len(halDecodedDense):] != halDecodedDense {
 		t.Errorf("mode %q does not say that parts are left out", mode)
