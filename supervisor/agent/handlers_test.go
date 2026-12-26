@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"debug/buildinfo"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/labeth/open-dso-core/supervisor/slots"
 )
@@ -420,6 +422,225 @@ func TestAppUpdateNeedsItsChecksum(t *testing.T) {
 		}
 		if got := a.store.Active(); got != slots.SlotA {
 			t.Errorf("after %s active = %s, want A", args, got)
+		}
+	}
+}
+
+// A second update before the first has proved itself would overwrite the
+// slot a crash loop rolls back to: it is refused, and taken again once the
+// active slot is confirmed or the confirmed one is active.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-028
+func TestAppUpdateSparesTheConfirmedSlot(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	writeSlotBinary(t, a, slots.SlotA, "exit 0 # good")
+	if err := a.store.SetConfirmed(slots.SlotA); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "newapp")
+	if err := os.WriteFile(src, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := slots.FileSHA256(src)
+	update := func() Response {
+		return a.Dispatch([]byte(fmt.Sprintf(`{"cmd":"app.update","args":{"src":%q,"sha256":%q}}`, src, sum)))
+	}
+	good, _ := slots.FileSHA256(a.store.BinPath(slots.SlotA))
+	if resp := update(); !resp.OK {
+		t.Fatal(resp.Err)
+	}
+	if resp := update(); resp.OK || !strings.Contains(resp.Err, "activate A first") {
+		t.Errorf("an update over the confirmed slot: %+v", resp)
+	}
+	if now, _ := slots.FileSHA256(a.store.BinPath(slots.SlotA)); now != good || a.store.Active() != slots.SlotB {
+		t.Errorf("slot A changed: %v, active %s", now != good, a.store.Active())
+	}
+	if resp := a.Dispatch([]byte(`{"cmd":"app.activate","args":{"slot":"A"}}`)); !resp.OK {
+		t.Fatal(resp.Err)
+	}
+	if resp := update(); !resp.OK || a.store.Active() != slots.SlotB {
+		t.Errorf("after activate A: %+v", resp)
+	}
+	if err := a.store.SetConfirmed(slots.SlotB); err != nil {
+		t.Fatal(err)
+	}
+	if resp := update(); !resp.OK || a.store.Active() != slots.SlotA {
+		t.Errorf("after B is confirmed: %+v", resp)
+	}
+}
+
+// One update at a time: a second one that comes while a slot is being
+// written changes nothing, and after an agent update the slots stay as they
+// are until the agent has gone.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+func TestTwoUpdatesAtOnce(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	writeSlotBinary(t, a, slots.SlotB, "exit 0")
+	if err := os.MkdirAll(a.cfg.OTADir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "new")
+	if err := os.WriteFile(src, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := slots.FileSHA256(src)
+	args := fmt.Sprintf(`"args":{"src":%q,"sha256":%q,"slot":"B"}}`, src, sum)
+	refused := func(when string) {
+		t.Helper()
+		for _, cmd := range []string{"app.update", "app.activate", "agent.update"} {
+			if resp := a.Dispatch([]byte(`{"cmd":"` + cmd + `",` + args)); resp.OK || !strings.Contains(resp.Err, "another update") {
+				t.Errorf("%s %s: %+v", cmd, when, resp)
+			}
+		}
+		if a.store.Active() != slots.SlotA {
+			t.Errorf("active %s %s", a.store.Active(), when)
+		}
+	}
+	a.updMu.Lock()
+	refused("while a slot is written")
+	a.updMu.Unlock()
+
+	exitCh := captureExit(t)
+	if resp := a.Dispatch([]byte(`{"cmd":"agent.update",` + args)); !resp.OK {
+		t.Fatal(resp.Err)
+	}
+	refused("while the agent leaves")
+	waitExit(t, exitCh)
+}
+
+// imagerBoard is a fake board that names its programs.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+type imagerBoard struct {
+	*fakeBoard
+	app, agent string
+}
+
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+func (b imagerBoard) Images() (app, agent string) { return b.app, b.agent }
+
+// On a board that names its programs an update is taken only when it is one:
+// another scope's app, the agent sent as the app, and a file that is no
+// program at all are refused before a slot is written.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+func TestAnotherScopesImageIsRefused(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := buildinfo.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(text, []byte("no program"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := testAgent(t)
+	_ = a.store.Init()
+	fake, ok := a.board.(*fakeBoard)
+	if !ok {
+		t.Fatalf("board is a %T", a.board)
+	}
+	send := func(cmd, file string) Response {
+		sum, _ := slots.FileSHA256(file)
+		return a.Dispatch([]byte(fmt.Sprintf(`{"cmd":%q,"args":{"src":%q,"sha256":%q}}`, cmd, file, sum)))
+	}
+	a.board = imagerBoard{fake, "example.org/other/app", "example.org/other/agent"}
+	for _, cmd := range []string{"app.update", "agent.update"} {
+		for _, file := range []string{self, text} {
+			if resp := send(cmd, file); resp.OK || !strings.Contains(resp.Err, "example.org/other") {
+				t.Errorf("%s with %s: %+v", cmd, filepath.Base(file), resp)
+			}
+		}
+	}
+	if a.store.HasBinary(slots.SlotB) || a.store.Active() != slots.SlotA {
+		t.Error("a refused image reached a slot")
+	}
+	a.board = imagerBoard{fake, info.Path, "example.org/other/agent"}
+	if resp := send("app.update", self); !resp.OK {
+		t.Errorf("the board's own app: %s", resp.Err)
+	}
+}
+
+// A command that leaves a child behind with its output open answers once the
+// command itself has ended, also past its time limit.
+// TRLC-LINKS: REQ-DSO-115
+func TestACommandsBackgroundChildDoesNotHoldTheCall(t *testing.T) {
+	a := testAgent(t)
+	for _, c := range []struct {
+		name, args string
+		ok         bool
+	}{
+		{"left behind", `{"script":"echo started; sleep 20 &"}`, true},
+		{"past the limit", `{"script":"echo started; sleep 20; true","timeout_s":1}`, false},
+	} {
+		start := time.Now()
+		resp := a.Dispatch([]byte(`{"cmd":"sh","args":` + c.args + `}`))
+		if ran := time.Since(start); ran > 10*time.Second {
+			t.Errorf("%s: answered after %s", c.name, ran)
+		}
+		d := mustData[struct {
+			Output string `json:"output"`
+		}](t, resp)
+		if resp.OK != c.ok || d.Output != "started\n" {
+			t.Errorf("%s: %+v, output %q", c.name, resp, d.Output)
+		}
+	}
+}
+
+// A panic in an update does not keep the next ones out.
+// TRLC-LINKS: REQ-DSO-113, REQ-DSO-119
+func TestAPanicInAnUpdateLetsTheNextOneIn(t *testing.T) {
+	a := testAgent(t)
+	src := filepath.Join(t.TempDir(), "new")
+	if err := os.WriteFile(src, []byte("new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := slots.FileSHA256(src)
+	req := []byte(fmt.Sprintf(`{"cmd":"agent.update","args":{"src":%q,"sha256":%q}}`, src, sum))
+	a.setEventFn(func(string, map[string]any) { panic("event") })
+	if resp := a.Dispatch(req); resp.OK || !strings.Contains(resp.Err, "panic") {
+		t.Fatalf("%+v", resp)
+	}
+	if !a.updMu.TryLock() {
+		t.Fatal("the update that panicked holds the lock")
+	}
+	a.updMu.Unlock()
+}
+
+// An update leaves no upload in the staging area, whether it was taken or
+// refused; one that is refused because another runs leaves it, as it may be
+// the other's.
+// TRLC-LINKS: REQ-DSO-106, REQ-DSO-118, REQ-DSO-119
+func TestAnUpdateRemovesItsUpload(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	src := filepath.Join(a.store.StagingDir(), "app.upload")
+	for _, c := range []struct {
+		name           string
+		sum            string
+		busy, ok, left bool
+	}{
+		{name: "taken", ok: true},
+		{name: "wrong sum", sum: strings.Repeat("0", 64)},
+		{name: "another update", busy: true, left: true},
+	} {
+		if err := os.WriteFile(src, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if c.sum == "" {
+			c.sum, _ = slots.FileSHA256(src)
+		}
+		if c.busy {
+			a.updMu.Lock()
+		}
+		resp := a.Dispatch([]byte(fmt.Sprintf(`{"cmd":"app.update","args":{"src":%q,"sha256":%q}}`, src, c.sum)))
+		if c.busy {
+			a.updMu.Unlock()
+		}
+		if _, err := os.Stat(src); resp.OK != c.ok || (err == nil) != c.left {
+			t.Errorf("%s: %+v, upload left: %v", c.name, resp, err == nil)
 		}
 	}
 }

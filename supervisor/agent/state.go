@@ -5,8 +5,9 @@ package agent
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"sync"
+
+	"github.com/labeth/open-dso-core/supervisor/slots"
 )
 
 // State is the persisted agent state on the USB stick. TakenOver is written
@@ -69,7 +70,7 @@ func (sf *stateFile) update(fn func(*State)) error {
 	return nil
 }
 
-// write persists s durably: temp file, fsync, rename, directory fsync.
+// write persists s durably: temp file, fsync, slots.Replace.
 // TRLC-LINKS: REQ-DSO-104
 func (sf *stateFile) write(s State) error {
 	b, err := json.MarshalIndent(s, "", "  ")
@@ -97,12 +98,5 @@ func (sf *stateFile) write(s State) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, sf.path); err != nil {
-		return err
-	}
-	if d, err := os.Open(filepath.Dir(sf.path)); err == nil {
-		_ = d.Sync() // directory entry (the rename) -- best effort, VFAT may not support it
-		_ = d.Close()
-	}
-	return nil
+	return slots.Replace(tmp, sf.path)
 }

@@ -27,8 +27,14 @@ type healthWatcher struct {
 	lastChange  time.Time // monotonic
 	healthyOnce bool
 	started     time.Time
+	lastPoll    time.Time // when the token was last looked at
 	lastContent []byte
 }
+
+// pollMost is the time between two polls that counts against the app. The
+// supervisor's loop polls every 500 ms; one that comes later was kept from the
+// core itself (a unit busy as a whole), and the app no less.
+const pollMost = time.Second
 
 // healthSig is the token's stat identity; seen marks that it was read once.
 // TRLC-LINKS: REQ-DSO-105
@@ -48,6 +54,7 @@ func newHealthWatcher(path string) *healthWatcher {
 // poll checks the token once; call every ~500ms.
 // TRLC-LINKS: REQ-DSO-105
 func (h *healthWatcher) poll() {
+	h.notePoll(time.Now())
 	fi, err := os.Stat(h.path)
 	if err != nil {
 		return // not written yet (or removed)
@@ -65,6 +72,18 @@ func (h *healthWatcher) poll() {
 		h.lastChange = time.Now()
 		h.healthyOnce = true
 	}
+}
+
+// notePoll counts the time since the last poll against the token's age,
+// pollMost at most.
+// TRLC-LINKS: REQ-DSO-105
+func (h *healthWatcher) notePoll(now time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if gap := now.Sub(h.lastPoll); !h.lastPoll.IsZero() && gap > pollMost {
+		h.lastChange = h.lastChange.Add(gap - pollMost)
+	}
+	h.lastPoll = now
 }
 
 // TRLC-LINKS: REQ-DSO-105

@@ -177,3 +177,71 @@ func TestAgentRestartExitsCleanWithIntent(t *testing.T) {
 		t.Error("Stop() was not called before the exit")
 	}
 }
+
+// updateFromB is an agent.update sent to an agent that runs from slot B with
+// slot A confirmed, as after a first update: the boot script confirms a slot
+// only when its agent exits.
+// TRLC-LINKS: REQ-DSO-119
+func updateFromB(t *testing.T, ran time.Duration) (*Agent, Response) {
+	t.Helper()
+	a := testAgent(t)
+	a.slotOnce.Do(func() { a.slot = "B" })
+	a.started = time.Now().Add(-ran)
+	if err := os.MkdirAll(a.cfg.OTADir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, text := range map[string]string{
+		a.cfg.AgentA: "good", a.cfg.AgentB: "running", a.cfg.AgentActive: "B\n", a.cfg.AgentConfirmed: "A\n",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := filepath.Join(t.TempDir(), "agent.upload")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("new"))
+	return a, a.Dispatch(fmt.Appendf(nil, `{"cmd":"agent.update","args":{"src":%q,"sha256":"%x"}}`, src, sum))
+}
+
+// textOf is a file's text without its line end, "" when there is none.
+// TRLC-LINKS: REQ-DSO-119
+func textOf(path string) string {
+	b, _ := os.ReadFile(path)
+	return strings.TrimSpace(string(b))
+}
+
+// The second agent update writes the slot the first came from. The running
+// agent is confirmed first, and leaves no intent marker, so that the boot
+// script confirms it too: a bad new agent goes back to it.
+// TRLC-LINKS: REQ-DSO-119
+func TestTheSecondAgentUpdateConfirmsTheRunningOne(t *testing.T) {
+	exitCh := captureExit(t)
+	a, resp := updateFromB(t, 2*agentProven)
+	if !resp.OK {
+		t.Fatal(resp.Err)
+	}
+	if got := textOf(a.cfg.AgentConfirmed); got != "B" {
+		t.Errorf("confirmed %q, want the running B", got)
+	}
+	if textOf(a.cfg.AgentA) != "new" || textOf(a.cfg.AgentActive) != "A" {
+		t.Errorf("agent.A %q, active %q", textOf(a.cfg.AgentA), textOf(a.cfg.AgentActive))
+	}
+	waitExit(t, exitCh)
+	if got := textOf(filepath.Join(a.cfg.OTADir, "agent.intent")); got != "" {
+		t.Errorf("intent %q after a proven run: the boot script would not confirm B", got)
+	}
+}
+
+// An agent that has just started does not overwrite the confirmed slot.
+// TRLC-LINKS: REQ-DSO-119
+func TestAnUnprovenAgentSparesTheConfirmedSlot(t *testing.T) {
+	a, resp := updateFromB(t, 5*time.Second)
+	if resp.OK || !strings.Contains(resp.Err, "try again later") {
+		t.Errorf("update by an unproven agent: %+v", resp)
+	}
+	if textOf(a.cfg.AgentA) != "good" || textOf(a.cfg.AgentConfirmed) != "A" || textOf(a.cfg.AgentActive) != "B" {
+		t.Errorf("agent.A %q, confirmed %q, active %q", textOf(a.cfg.AgentA), textOf(a.cfg.AgentConfirmed), textOf(a.cfg.AgentActive))
+	}
+}

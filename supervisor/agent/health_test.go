@@ -73,3 +73,25 @@ func TestHealthWatcherIgnoresPreexistingToken(t *testing.T) {
 		t.Error("should not be healthy from a leftover token")
 	}
 }
+
+// Time the supervisor itself was kept from the core does not age the token: a
+// unit busy as a whole kept the app from it no less.
+// TRLC-LINKS: REQ-DSO-105
+func TestHealthWatcherOwnDelayIsNoStaleness(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.health")
+	h := newHealthWatcher(path)
+	if err := os.WriteFile(path, []byte("1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.poll()
+	h.lastPoll, h.lastChange = time.Now().Add(-10*time.Second), time.Now().Add(-10*time.Second)
+	h.poll()
+	if ok, why := h.verdict(time.Second, 3*time.Second); !ok {
+		t.Errorf("one late poll condemns the app: %s", why)
+	}
+	h.lastPoll, h.lastChange = time.Now(), time.Now().Add(-4*time.Second)
+	h.poll()
+	if ok, _ := h.verdict(time.Second, 3*time.Second); ok {
+		t.Error("a token stale over timely polls is taken as fresh")
+	}
+}

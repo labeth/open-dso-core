@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/labeth/open-dso-core/supervisor/slots"
 )
 
 // superviseLoop is the app lifecycle state machine. It only acts once the
@@ -128,6 +130,22 @@ func (a *Agent) orphanAppPid() int {
 	return pid
 }
 
+// slotOfPid is the slot whose binary pid runs, "" when it runs none (or one
+// that has been replaced since).
+// TRLC-LINKS: REQ-DSO-028
+func (a *Agent) slotOfPid(pid int) string {
+	exe, err := os.Stat(fmt.Sprintf("/proc/%d/exe", pid))
+	if err != nil {
+		return ""
+	}
+	for _, slot := range []string{slots.SlotA, slots.SlotB} {
+		if bin, err := os.Stat(a.store.BinPath(slot)); err == nil && os.SameFile(exe, bin) {
+			return slot
+		}
+	}
+	return ""
+}
+
 // superviseAdopted monitors an app we cannot wait() on (it reparented to init
 // when the previous agent exited). Health verdicts still apply; any failure
 // or control request tears it down so the normal child path takes over.
@@ -141,8 +159,10 @@ func (a *Agent) superviseAdopted(pid int) {
 	h.poll()
 	h.healthyOnce = h.lastSig.seen
 	h.lastChange = time.Now()
+	slot, since := a.slotOfPid(pid), time.Now()
+	a.confirmedRun, a.confirmFailed = "", ""
 	a.setAppState(func(s *appState) {
-		*s = appState{Running: true, Adopted: true, PID: pid, StartedAt: time.Now().Format(time.RFC3339)}
+		*s = appState{Running: true, Adopted: true, PID: pid, Slot: slot, StartedAt: since.Format(time.RFC3339)}
 	})
 
 	tick := time.NewTicker(500 * time.Millisecond)
@@ -178,6 +198,10 @@ func (a *Agent) superviseAdopted(pid int) {
 				_ = os.Remove(a.pidPath(appPidFile))
 				a.bumpFail("adopted: " + why)
 				return
+			}
+			// The agent that started it may have gone before it was confirmed.
+			if slot != "" {
+				a.confirmIfStable(slot, h.status(), time.Since(since))
 			}
 		}
 	}

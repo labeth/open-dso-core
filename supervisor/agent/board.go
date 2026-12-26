@@ -42,7 +42,8 @@ type Board interface {
 
 	// Reclaim re-drives the vendor app's stop and kill when vendor holders
 	// are found again after the takeover (a crash between the persist and
-	// the kill, or an init-respawned vendor app).
+	// the kill, or an init-respawned vendor app). On a scope of another model
+	// it kills nothing and sets res.Foreign: the supervisor lets go of it.
 	Reclaim(res *TakeoverResult)
 
 	// Probe is the read-only device fingerprint the probe RPC returns;
@@ -55,6 +56,14 @@ type Board interface {
 // Event): New hands it the agent it serves.
 type Attacher interface {
 	Attach(a *Agent)
+}
+
+// Imager is a Board that names its programs by their main packages: an update
+// with any other program is refused. Both SDS1000 series boot the same stick
+// layout and run the same processor, so another model's app starts here, and
+// loads FPGA images made for other wiring.
+type Imager interface {
+	Images() (app, agent string)
 }
 
 // resultKey carries the takeover's result to Board.Takeover.

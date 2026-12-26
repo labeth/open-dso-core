@@ -226,9 +226,30 @@ func (kv FileKV) Put(key string, val []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := Replace(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
+	}
+	return nil
+}
+
+// syncFile is (*os.File).Sync behind a var, so a test can see what is synced.
+var syncFile = (*os.File).Sync
+
+// Replace renames tmp, written and synced, over path and has the new entry on
+// the medium when it returns: the file in place is synced, as VFAT writes an
+// entry's start cluster with the file, and then its directory. Best effort:
+// the file is in place either way.
+// TRLC-LINKS: REQ-DSO-089
+func Replace(tmp, path string) error {
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	for _, p := range []string{path, filepath.Dir(path)} {
+		if f, err := os.Open(p); err == nil { //nolint:gosec // G304: the file just written, and its directory
+			_ = syncFile(f)
+			_ = f.Close()
+		}
 	}
 	return nil
 }

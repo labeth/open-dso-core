@@ -5,7 +5,9 @@ package agent
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +113,45 @@ func TestUploadEvictionWaitsForAChunk(t *testing.T) {
 	}
 	if _, err := a.getUpload(id); err == nil {
 		t.Error("the stale session survived eviction")
+	}
+}
+
+// What a former agent left unfinished is removed when the next one starts:
+// partial and never installed uploads, and copies cut short beside a slot.
+// The programs, the pointers and an operator's own files stay.
+// TRLC-LINKS: REQ-DSO-106
+func TestAFormerAgentsLeftoversAreRemoved(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	staging := a.store.StagingDir()
+	if _, err := a.newUpload(filepath.Join(staging, "app.upload"), 10, "00", 0); err != nil {
+		t.Fatal(err)
+	}
+	gone := []string{
+		filepath.Join(staging, "app.upload"), filepath.Join(staging, "agent.upload"),
+		a.store.BinPath("A") + ".tmp", a.store.BinPath("B") + ".tmp", a.cfg.AgentA + ".tmp", a.cfg.AgentB + ".tmp",
+	}
+	kept := []string{
+		filepath.Join(staging, "mine"), a.store.BinPath("A"), a.cfg.AgentA, a.cfg.AgentActive,
+		a.cfg.AgentActive + ".tmp", // the boot script may be writing it
+	}
+	for _, f := range append(slices.Clone(gone), kept...) {
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	New(a.cfg, a.board, "test").dropLeftovers()
+	if left, _ := filepath.Glob(filepath.Join(staging, ".up-*")); len(left) != 0 {
+		t.Errorf("partial uploads left: %v", left)
+	}
+	for _, f := range gone {
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("%s was left", f)
+		}
+	}
+	for _, f := range kept {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("removed: %v", err)
+		}
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -75,6 +76,10 @@ type Agent struct {
 	// event sink (wired by the NATS link; nil-safe)
 	eventMu sync.Mutex
 	eventFn func(kind string, detail map[string]any)
+
+	// updMu is held while a slot is written or chosen: two updates at once
+	// would write one file, or each the other's slot.
+	updMu sync.Mutex
 
 	// takeover serialization
 	tkMu sync.Mutex
@@ -140,12 +145,15 @@ func New(cfg *config.Config, board Board, version string) *Agent {
 	return a
 }
 
-// Run starts everything and blocks until Stop.
+// Run starts everything and blocks until Stop, or until it is clear that the
+// control port cannot be opened.
 // TRLC-LINKS: REQ-DSO-122
 func (a *Agent) Run() error {
+	debug.SetMemoryLimit(memoryLimit)
 	if err := a.store.Init(); err != nil {
 		a.log.Printf("slot store init: %v (continuing)", err)
 	}
+	a.dropLeftovers()
 	_ = os.WriteFile(a.pidPath(agentPidFile), fmt.Appendf(nil, "%d\n", os.Getpid()), 0o600)
 
 	a.log.Printf("open-sds OTA agent %s device=%s slot=%s", a.version, a.cfg.DeviceID, a.AgentSlot())
@@ -183,9 +191,20 @@ func (a *Agent) Run() error {
 
 	go a.superviseLoop()
 	go a.boardHeartbeat()
+	go a.keepLogShort()
 
+	deaf := make(chan error, 1)
 	if a.cfg.TCPListen != "" {
-		go a.serveTCP()
+		go func() {
+			err := a.serveTCP()
+			switch {
+			case err == nil: // stopped
+			case a.cfg.NATSURL != "":
+				a.log.Printf("%v (the NATS link is what is left)", err)
+			default:
+				deaf <- err
+			}
+		}()
 	}
 	if a.cfg.NATSURL != "" {
 		go a.runNATS()
@@ -193,8 +212,15 @@ func (a *Agent) Run() error {
 		a.log.Printf("OTA_NATS not set — NATS link disabled (local TCP control listener only)")
 	}
 
-	<-a.stopped
-	return nil
+	select {
+	case <-a.stopped:
+		return nil
+	case err := <-deaf:
+		// Nobody can reach this agent. Ending with an error is the boot
+		// script's sign to go back to the slot before.
+		a.Stop()
+		return err
+	}
 }
 
 // Stop performs the clean-shutdown path: disarm the watchdog with the magic
@@ -324,6 +350,9 @@ func (a *Agent) acquireWatchdogForever() error {
 		if err == nil {
 			a.log.Printf("watchdog acquired, petting every %s", a.cfg.WdPet)
 			return nil
+		}
+		if !a.st.get().TakenOver {
+			return nil // let go of meanwhile: the vendor app pets it
 		}
 		if i%4 == 0 { // don't spam the log
 			a.log.Printf("watchdog acquire failed (attempt %d): %v — retrying", i+1, err)

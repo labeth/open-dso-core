@@ -3,11 +3,13 @@
 package agent
 
 import (
+	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -259,8 +261,13 @@ func hAppRestart(a *Agent, _ json.RawMessage) (any, error) {
 	return map[string]any{"ok": true}, a.ctlRequest(opRestart, 8*time.Second)
 }
 
+// errUpdating refuses a slot change while another one runs.
+var errUpdating = errors.New("another update is running: try again when it is done")
+
 // hAppUpdate installs a staged/uploaded binary into the INACTIVE slot, points
 // active at it, and restarts. Stable run confirms it; crash-loop rolls back.
+// While the active slot is not confirmed the other one is what a crash loop
+// rolls back to, and an update is refused.
 // TRLC-LINKS: REQ-DSO-118, REQ-DSO-029
 func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 	p, err := decodeArgs[struct {
@@ -273,10 +280,25 @@ func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if p.Src == "" {
 		return nil, errors.New("app.update: src required")
 	}
+	if !a.updMu.TryLock() {
+		return nil, errUpdating
+	}
+	defer a.updMu.Unlock()
+	defer a.dropStaged(p.Src)
 	if err := checkImage("app.update", p.Src, p.SHA); err != nil {
 		return nil, err
 	}
+	if im, ok := a.board.(Imager); ok {
+		app, _ := im.Images()
+		if err := checkProgram("app.update", p.Src, app); err != nil {
+			return nil, err
+		}
+	}
 	target := slots.Other(a.store.Active())
+	if target == a.store.Confirmed() && a.store.HasBinary(target) {
+		return nil, fmt.Errorf("app.update: slot %s is not confirmed yet and slot %s is the only app known to be good: wait until slot %s has run healthy for %s, or activate %s first",
+			a.store.Active(), target, a.store.Active(), a.cfg.Stable, target)
+	}
 	sum, err := a.store.Install(target, p.Src)
 	if err != nil {
 		return nil, err
@@ -306,6 +328,10 @@ func hAppActivate(a *Agent, args json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !a.updMu.TryLock() {
+		return nil, errUpdating
+	}
+	defer a.updMu.Unlock()
 	p.Slot = strings.ToUpper(strings.TrimSpace(p.Slot))
 	if !a.store.HasBinary(p.Slot) {
 		return nil, fmt.Errorf("app.activate: slot %q has no binary", p.Slot)
@@ -339,13 +365,33 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if p.Src == "" {
 		return nil, errors.New("agent.update: src required")
 	}
+	if !a.updMu.TryLock() {
+		return nil, errUpdating
+	}
+	leaving := false
+	defer func() {
+		if !leaving { // else kept: the agent is about to exit
+			a.updMu.Unlock()
+		}
+	}()
+	defer a.dropStaged(p.Src)
 	if err := checkImage("agent.update", p.Src, p.SHA); err != nil {
 		return nil, err
+	}
+	if im, ok := a.board.(Imager); ok {
+		_, agent := im.Images()
+		if err := checkProgram("agent.update", p.Src, agent); err != nil {
+			return nil, err
+		}
 	}
 	cur := a.AgentSlot()
 	target, targetPath := "B", a.cfg.AgentB
 	if cur == "B" {
 		target, targetPath = "A", a.cfg.AgentA
+	}
+	proven := time.Since(a.started) >= agentProven
+	if err := a.confirmSelf(cur, target, proven); err != nil {
+		return nil, err
 	}
 	sum, err := copyExecFile(p.Src, targetPath)
 	if err != nil {
@@ -354,19 +400,52 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if err := checkImage("agent.update", targetPath, p.SHA); err != nil {
 		return nil, err
 	}
-	if err := writeText(a.cfg.AgentActive, target+"\n"); err != nil {
+	if err := slots.WriteText(a.cfg.AgentActive, target+"\n"); err != nil {
 		return nil, err
 	}
 	a.event("agent.update", map[string]any{"from": cur, "to": target, keySHA256: sum, "path": targetPath})
 	// Exit cleanly after replying; the startup.sh loop respawns the new slot.
+	leaving = true
 	go func() {
 		time.Sleep(750 * time.Millisecond)
 		a.log.Printf("agent.update: exiting to hand off to slot %s", target)
-		a.markIntent("update") // deliberate exit — not a crash for the respawn loop
+		if !proven {
+			// Deliberate exit, not a crash for the respawn loop. After a proven
+			// run it is left out: the loop then confirms this slot, the one it
+			// must come back to, before it starts the new one.
+			a.markIntent("update")
+		}
 		a.Stop()
 		osExit(0)
 	}()
 	return map[string]any{"active_agent": target, keySHA256: sum, "note": "agent exiting; startup.sh will launch the new slot"}, nil
+}
+
+// agentProven is the run after which this agent counts as good: twice the
+// boot script's stable time.
+const agentProven = time.Minute
+
+// confirmSelf makes the running agent's slot the one the boot script goes
+// back to before target is overwritten. The script itself confirms a slot
+// only when its agent exits, so target may be the confirmed slot however long
+// this agent has run; one that has not proved itself refuses the update.
+// TRLC-LINKS: REQ-DSO-119
+func (a *Agent) confirmSelf(cur, target string, proven bool) error {
+	b, _ := os.ReadFile(a.cfg.AgentConfirmed) // missing: the boot script's default, A
+	confirmed := strings.TrimSpace(string(b))
+	if confirmed != slots.SlotB {
+		confirmed = slots.SlotA
+	}
+	if target != confirmed {
+		return nil
+	}
+	if cur != slots.SlotA && cur != slots.SlotB {
+		return fmt.Errorf("agent.update: this agent runs from no slot and slot %s is the confirmed one", target)
+	}
+	if !proven {
+		return fmt.Errorf("agent.update: the agent in slot %s has run for less than %s and slot %s is the only one known to be good: try again later", cur, agentProven, target)
+	}
+	return slots.WriteText(a.cfg.AgentConfirmed, cur+"\n")
 }
 
 // TRLC-LINKS: REQ-DSO-119
@@ -437,21 +516,33 @@ func hReboot(_ *Agent, args json.RawMessage) (any, error) {
 	return map[string]any{"output": string(out)}, err
 }
 
-// TRLC-LINKS: REQ-DSO-119
-func writeText(path, s string) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(s), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
 // markIntent drops a one-shot marker the boot respawn loop consumes so a
 // deliberate agent exit (restart/update) is not mis-counted as a crash and
 // does not trigger a spurious A/B revert of a freshly-activated slot.
 // TRLC-LINKS: REQ-DSO-119
 func (a *Agent) markIntent(kind string) {
 	_ = os.WriteFile(filepath.Join(a.cfg.OTADir, "agent.intent"), []byte(kind+"\n"), 0o600)
+}
+
+// checkProgram checks that file is a build of the main package want for this
+// processor, by the build information the Go toolchain puts in every binary.
+// It guards against the wrong file, not against a forged one.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-119
+func checkProgram(op, file, want string) error {
+	info, err := buildinfo.ReadFile(file)
+	if err != nil {
+		return fmt.Errorf("%s: %s is no build of %s: %w", op, filepath.Base(file), want, err)
+	}
+	arch := ""
+	for _, s := range info.Settings {
+		if s.Key == "GOARCH" {
+			arch = s.Value
+		}
+	}
+	if info.Path != want || arch != runtime.GOARCH {
+		return fmt.Errorf("%s: this is %s for %s, not %s for %s: is it another scope's?", op, info.Path, arch, want, runtime.GOARCH)
+	}
+	return nil
 }
 
 // checkImage checks that file has the SHA-256 the update named. The sum is

@@ -32,6 +32,9 @@ const (
 	BinName = "app"
 )
 
+// TmpSuffix ends the name a file is written under before it is renamed.
+const TmpSuffix = ".tmp"
+
 // Store is the slot tree under one root directory on the stick.
 // TRLC-LINKS: REQ-DSO-087
 type Store struct {
@@ -97,12 +100,56 @@ func readPointer(path, def string) string {
 }
 
 // TRLC-LINKS: REQ-DSO-087
-func writePointer(path, v string) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(v+"\n"), 0o600); err != nil {
+func writePointer(path, v string) error { return WriteText(path, v+"\n") }
+
+// syncFile is (*os.File).Sync behind a var, so a test can see what is synced
+// before it is renamed.
+var syncFile = (*os.File).Sync
+
+// WriteText replaces the small file at path with text and has it on the
+// stick when it returns: a temporary file, synced, then Replace. A pointer renamed without the sync is an empty file after
+// a power cut soon after, and an empty pointer reads as slot A.
+// TRLC-LINKS: REQ-DSO-087, REQ-DSO-119
+func WriteText(path, text string) error {
+	tmp := path + TmpSuffix
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // tmp is beside one of the supervisor's own pointer files
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	_, err = f.WriteString(text)
+	if err == nil {
+		err = syncFile(f)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = Replace(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp) // the write already failed; that error is the one reported
+	}
+	return err
+}
+
+// Replace renames tmp, written and synced, over path and has the new entry on
+// the stick when it returns. Syncing the directory alone is not enough: VFAT
+// keeps an entry's start cluster with the file's inode, and a rename over an
+// existing file only marks that one to be written later, so after a power cut
+// the entry can still name the old file's freed clusters. The file is synced
+// first, then the directory; best effort, as the file is in place either way.
+// TRLC-LINKS: REQ-DSO-087, REQ-DSO-119
+func Replace(tmp, path string) error {
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	for _, p := range []string{path, filepath.Dir(path)} {
+		if f, err := os.Open(p); err == nil { //nolint:gosec // the file just written, and its directory
+			_ = syncFile(f)
+			_ = f.Close()
+		}
+	}
+	return nil
 }
 
 // Active is the slot the supervisor launches: the "active" pointer, A when
@@ -175,7 +222,7 @@ func CopyExecutable(src, dst string) (string, error) {
 	}
 	defer func() { _ = in.Close() }() // read-only: a close error loses nothing
 
-	tmp := dst + ".tmp"
+	tmp := dst + TmpSuffix
 	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755) //nolint:gosec // dst is a slot binary or the agent's configured A/B path
 	if err != nil {
 		return "", err
@@ -189,14 +236,14 @@ func CopyExecutable(src, dst string) (string, error) {
 	if _, err := io.Copy(io.MultiWriter(out, h), in); err != nil {
 		return discard(err)
 	}
-	if err := out.Sync(); err != nil {
+	if err := syncFile(out); err != nil {
 		return discard(err)
 	}
 	if err := out.Close(); err != nil {
 		_ = os.Remove(tmp)
 		return "", err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := Replace(tmp, dst); err != nil {
 		_ = os.Remove(tmp)
 		return "", err
 	}

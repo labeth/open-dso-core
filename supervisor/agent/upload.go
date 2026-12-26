@@ -60,7 +60,7 @@ func (a *Agent) newUpload(dest string, size int64, sha string, mode uint32) (str
 	// Temp file in the DESTINATION's directory so the final rename is same-
 	// filesystem (a fixed staging dir on the stick can't rename to a /tmp dest
 	// — that is a cross-device link error).
-	tmp := filepath.Join(filepath.Dir(dest), "."+id+".part")
+	tmp := filepath.Join(filepath.Dir(dest), "."+id+partSuffix)
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0o600) //nolint:gosec // the put RPC writes where the operator says; commit applies the requested mode
 	if err != nil {
 		return "", err
@@ -75,6 +75,40 @@ func (a *Agent) newUpload(dest string, size int64, sha string, mode uint32) (str
 		hash: sha256.New(),
 	}
 	return id, nil
+}
+
+// partSuffix ends a partial upload's file name (".up-<id>.part").
+const partSuffix = ".part"
+
+// dropLeftovers removes what a former agent left on the stick when an update
+// or a power cut ended it: partial uploads, uploads that were never
+// installed, and copies cut short beside a slot. A pointer's temporary file
+// is left alone, as the boot script writes those too.
+// TRLC-LINKS: REQ-DSO-106
+func (a *Agent) dropLeftovers() {
+	staging := a.store.StagingDir()
+	left, _ := filepath.Glob(filepath.Join(staging, ".up-*"+partSuffix)) // the pattern is well formed
+	left = append(left, filepath.Join(staging, "app.upload"), filepath.Join(staging, "agent.upload"))
+	for _, bin := range []string{a.store.BinPath(slots.SlotA), a.store.BinPath(slots.SlotB), a.cfg.AgentA, a.cfg.AgentB} {
+		left = append(left, bin+slots.TmpSuffix)
+	}
+	for _, f := range left {
+		if err := os.Remove(f); err == nil {
+			a.log.Printf("%s was left unfinished: removed", f)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			a.log.Printf("%s was left unfinished: %v", f, err)
+		}
+	}
+}
+
+// dropStaged removes an update's upload from the staging area once the update
+// has ended, either way: otactl sends the file again for the next one. A file
+// anywhere else is the operator's.
+// TRLC-LINKS: REQ-DSO-106
+func (a *Agent) dropStaged(src string) {
+	if filepath.Dir(filepath.Clean(src)) == filepath.Clean(a.store.StagingDir()) {
+		_ = os.Remove(src) // gone already, or a read-only stick: it costs space only
+	}
 }
 
 // evictStale drops the sessions older than 10 minutes and removes their
@@ -182,7 +216,7 @@ func (a *Agent) commitUpload(id string) (string, string, error) {
 	if err := os.Chmod(s.tmp, s.mode); err != nil {
 		return "", "", err
 	}
-	if err := os.Rename(s.tmp, s.dest); err != nil {
+	if err := slots.Replace(s.tmp, s.dest); err != nil {
 		return "", "", err
 	}
 	a.upMu.Lock()

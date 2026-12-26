@@ -10,8 +10,9 @@ import (
 )
 
 // WriteFile writes data to path durably, after Check: a temporary file next
-// to it, fsync, mode, rename, then an fsync of the directory, without which
-// the rename is not durable.
+// to it, fsync, mode, rename, then an fsync of the file in place (VFAT writes
+// its new entry with the file) and of the directory, without which the rename
+// is not durable.
 // TRLC-LINKS: REQ-DSO-296
 func (g *Guard) WriteFile(path string, data []byte, mode os.FileMode) error {
 	if err := g.Check(path); err != nil {
@@ -34,7 +35,7 @@ func (g *Guard) WriteFile(path string, data []byte, mode os.FileMode) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	return SyncDir(filepath.Dir(path))
+	return errors.Join(SyncDir(path), SyncDir(filepath.Dir(path)))
 }
 
 // OpenFile opens path for writing (a log appended line by line) after
@@ -95,7 +96,7 @@ func (g *Guard) Mkdir(dir string) error {
 	return nil
 }
 
-// SyncDir fsyncs a directory (a read-only open: no check needed).
+// SyncDir fsyncs a directory, or a file (a read-only open: no check needed).
 // TRLC-LINKS: REQ-DSO-296
 func SyncDir(dir string) error {
 	d, err := os.Open(dir) //nolint:gosec // G304: a directory opened read-only to sync it

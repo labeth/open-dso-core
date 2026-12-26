@@ -452,3 +452,58 @@ func TestConfirmRetriesAfterAFailedWrite(t *testing.T) {
 		t.Fatalf("not confirmed once writable: confirmed %s, run %q", got, a.confirmedRun)
 	}
 }
+
+// An app adopted before it was confirmed is confirmed after its stable time
+// under the new agent: the next update must not take its slot for the spare
+// one. The slot is the one its process runs from.
+// TRLC-LINKS: REQ-DSO-028
+func TestAnAdoptedAppIsConfirmed(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	a.cfg.Stable, a.cfg.HealthTimeout = 1200*time.Millisecond, time.Minute
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := slots.CopyExecutable(self, a.store.BinPath(slots.SlotB)); err != nil {
+		t.Fatal(err)
+	}
+	writeSlotBinary(t, a, slots.SlotA, "exit 0")
+	_ = a.store.SetConfirmed(slots.SlotA)
+	_ = a.store.SetActive(slots.SlotB)
+	cmd := exec.CommandContext(t.Context(), a.store.BinPath(slots.SlotB), "-test.run=^TestStayHelper$")
+	cmd.Env = append(os.Environ(), "STAY_HELPER=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = cmd.Wait() }()
+	if err := os.WriteFile(a.cfg.HealthPath(), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { a.superviseAdopted(cmd.Process.Pid); close(done) }()
+	time.Sleep(700 * time.Millisecond)
+	if got := a.store.Confirmed(); got != slots.SlotA {
+		t.Errorf("confirmed %s before the stable time", got)
+	}
+	for end := time.Now().Add(5 * time.Second); a.store.Confirmed() != slots.SlotB && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got, app := a.store.Confirmed(), appOf(a); got != slots.SlotB || app.Slot != slots.SlotB || !app.Adopted {
+		t.Errorf("confirmed %s, app %+v", got, app)
+	}
+	if err := a.ctlRequest(opStop, 5*time.Second); err != nil {
+		t.Error(err)
+	}
+	<-done
+}
+
+// TestStayHelper is the app TestAnAdoptedAppIsConfirmed adopts; run directly
+// it does nothing.
+// TRLC-LINKS: REQ-DSO-028
+func TestStayHelper(t *testing.T) {
+	if os.Getenv("STAY_HELPER") != "1" {
+		t.Skip("helper process only")
+	}
+	time.Sleep(20 * time.Second)
+}
