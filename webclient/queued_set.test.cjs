@@ -18,6 +18,8 @@ function rig(status) {
     // TRLC-LINKS: REQ-DSO-301
     kickStatus() {},
     // TRLC-LINKS: REQ-DSO-301
+    scaleAsked() {},
+    // TRLC-LINKS: REQ-DSO-301
     readStatus: async () => { if (!r.status) throw new Error("gone"); return r.status; },
     // TRLC-LINKS: REQ-DSO-301
     probeOf: (n) => (n === 1 ? 10 : 1),

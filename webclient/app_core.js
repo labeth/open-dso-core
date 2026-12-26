@@ -124,7 +124,21 @@ function updateMeas() {
 // numbers do not. A frozen picture keeps its own.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 function readsNow(f) {
-  return !!f && (frozen || !st || !st.running || !st.scale_gen || !f.scale_gen || f.scale_gen >= st.scale_gen);
+  if (!f) return false;
+  if (frozen || !st || !st.running || !st.scale_gen || !f.scale_gen) return true;
+  return f.scale_gen >= st.scale_gen && !(f.scale_gen <= scaleSent);
+}
+// scaleSent is the newest scale_gen known when this page last sent a setting that
+// readings depend on; -1 once a status asked for after the answer tells.
+let scaleSent = -1;
+// scaleAsked blanks the readings as such a setting is sent (body of /api/set or
+// /api/sheets/set): the status that names its scale_gen comes 50 to 160 ms later,
+// and the numbers of the capture before stood under the new scale until then.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+function scaleAsked(body) {
+  if (!/^(vdiv|offset|coupling|tdiv|acqmode|bwlimit)$/.test(body.control || "") && !/^ch\d\.bwl$/.test(body.row || "")) return;
+  scaleSent = Math.max(st && st.scale_gen || 0, frame && frame.scale_gen || 0);
+  updateMeas();
 }
 
 // measWhy is the reason a reading shows a dash.
@@ -823,6 +837,7 @@ async function pollStatus() {
     if (stale && performance.now() - statusPassed < 5000) { pollBusy = false; pollTimer = setTimeout(pollStatus, 100); return; }
     statusAsked = asked; statusPassed = 0;
     stServed = { ...got };
+    if (!setWrites.size) scaleSent = -1;
     st = got; updateMeas(); runFollow(); capsFollow(); skinFollow(); applyStatus(); sheetsFollow(); if (typeof decFollowScope === "function") decFollowScope(); if (typeof cmpRepeat === "function") cmpRepeat(); if (typeof refsFollow === "function") refsFollow(); if (typeof srScopeLine === "function") srScopeLine(); if (typeof trigFollow === "function") trigFollow();
   }
   catch (e) { $("line").textContent = "no connection"; lastLineHTML = ""; } // reset the diff guard or a static status keeps "no connection" stuck
@@ -978,6 +993,7 @@ function postSet(body) { return postOrdered("/api/set", body.control + "/" + (bo
 // the scope since (setOvertaken).
 // TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
 function postOrdered(url, key, body) {
+  scaleAsked(body);
   const w = setWrites.get(key);
   if (!w) return postNow(url, key, body);
   w.body = body; w.bodyT = performance.now();

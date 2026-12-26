@@ -137,7 +137,7 @@ function ctx(extra) {
     st: { trig_source: 2 },
   });
   const ctl = src("app_controls.js"), core = src("app_core.js");
-  vm.runInContext("const setWrites = new Map(), setSent = new Map(), stServed = null;" + "const WRITE_WAIT_MS = 1;" + fn(core, "within") + fn(core, "postSet") + fn(core, "postOrdered") + fn(core, "postNow") + fn(ctl, "sendBody") + fn(ctl, "sendTrigLevel"), c);
+  vm.runInContext("const setWrites = new Map(), setSent = new Map(), stServed = null;" + "const WRITE_WAIT_MS = 1; function scaleAsked() {}" + fn(core, "within") + fn(core, "postSet") + fn(core, "postOrdered") + fn(core, "postNow") + fn(ctl, "sendBody") + fn(ctl, "sendTrigLevel"), c);
   vm.runInContext('caps = capsNormalize({ channels: caps.channels, trigger: { sources: ["C1", "C2", "C3", "C4"] }, controls: [{ name: "triglevel", unit: "V" }] });', c);
   c.sendTrigLevel(0.3).then(() => assert.deepEqual(sent, ['{"control":"triglevel","ch":2,"value_v":0.3}'], "C3's level in volts"));
 }
