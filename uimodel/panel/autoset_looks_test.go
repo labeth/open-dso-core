@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 )
@@ -182,8 +183,8 @@ func TestAutoEndsWhenNoCapturesCome(t *testing.T) {
 				for c.AutosetBusy() {
 					time.Sleep(50 * time.Millisecond)
 				}
-				if took := time.Since(start); took > 2*captureGap {
-					t.Errorf("AUTO took %v to end", took)
+				if took, most := time.Since(start), map[bool]time.Duration{true: captureGap, false: 5 * time.Second}[f == nil]; took > most+time.Second {
+					t.Errorf("AUTO took %v to end, at 1 ms/div, want %v", took, most)
 				}
 				if got := c.eng.Snapshot().TdivS; got != before {
 					t.Errorf("the timebase is %g, want %g as before", got, before)
@@ -194,6 +195,40 @@ func TestAutoEndsWhenNoCapturesCome(t *testing.T) {
 					t.Error("AUTO does not say that no captures come")
 				}
 			})
+		})
+	}
+}
+
+// One of AUTO's waits without a capture ends after a few seconds and a few screens
+// of the time/div it looks at, and the time an FPGA image takes to load is not
+// counted.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
+func TestAutosWaitIsBoundedByTheTimebase(t *testing.T) {
+	for _, x := range []struct {
+		tdiv    float64
+		loading time.Duration
+		want    time.Duration
+	}{
+		{1e-6, 0, 4 * time.Second},
+		{10e-3, 0, 4400 * time.Millisecond},
+		{.5, 0, 24 * time.Second},
+		{1e-6, 3 * time.Second, 7 * time.Second},
+		{1e-6, time.Hour, 14 * time.Second}, // a load that does not end
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			c, e, _ := newC(t)
+			e.stats.TdivS, e.stats.Running, e.stats.CaptureGen = x.tdiv, true, 7
+			f := smallFrame()
+			f.Seq, f.CaptureGen = 1, 6
+			t0 := time.Now()
+			c.SetFrameSource(func(fn func(*sample.Frame)) {
+				e.set(func(st *instrument.Stats) { st.Busy = choose(time.Since(t0) < x.loading, "loading general image", "") })
+				fn(f)
+			})
+			_, dry := c.frameAfter(make(chan struct{}))
+			if took := time.Since(t0); !dry || took < x.want-50*time.Millisecond || took > x.want+300*time.Millisecond {
+				t.Errorf("%g s/div, loading for %v: dry %v after %v, want %v", x.tdiv, x.loading, dry, took, x.want)
+			}
 		})
 	}
 }

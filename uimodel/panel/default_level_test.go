@@ -113,6 +113,35 @@ func TestDefaultSetupLevelIsTheSignalsMiddle(t *testing.T) {
 	}
 }
 
+// AUTO pressed right after Default setup has the level to itself: Default setup's
+// does not come in the middle of the sweep, only after an AUTO that placed none.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-137
+func TestDefaultSetupPlacesNoLevelWhileAutoRuns(t *testing.T) {
+	c, m, _ := halRig(t, 2)
+	clk := withClock(c)
+	_ = c.defaultSetupKey("press again")
+	busy := func(on bool) { c.mu.Lock(); c.autosetBusy = on; c.mu.Unlock() }
+	clk.advance(midSettle)
+	seq := uint64(0)
+	see := func() float64 {
+		for range 3 {
+			seq++
+			clk.advance(200 * time.Millisecond)
+			c.OnFrame(levelFrame(seq, 128, 203))
+		}
+		st := m.State()
+		return st.Trigger.LevelV()
+	}
+	busy(true)
+	if v := see(); v != 0 {
+		t.Errorf("the level moved to %g V while AUTO ran", v)
+	}
+	busy(false)
+	if v := see(); math.Abs(v-1.5) > .05 {
+		t.Errorf("the level is %g V after AUTO ended without one, want 1.5", v)
+	}
+}
+
 // Undo on the touch scope takes Default setup's level still to come with it.
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-407
 func TestUndoneDefaultSetupPlacesNoLevel(t *testing.T) {

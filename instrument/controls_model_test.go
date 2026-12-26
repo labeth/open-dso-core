@@ -159,6 +159,20 @@ func TestShotsAndOwnerStop(t *testing.T) {
 	}
 }
 
+// A RUN pressed as the shot's capture completes stands: the shot it cancelled
+// stops the scope no more. AUTO and Default setup right after SINGLE found it
+// stopped, and AUTO fitted an old record.
+// TRLC-LINKS: REQ-DSO-011
+func TestARunOutlivesTheShotItEnded(t *testing.T) {
+	m := New(State{Channels: make([]hal.Channel, 2), Running: true, Sweep: hal.Auto}, nil)
+	m.SetSingle()
+	m.SetRunning(true)
+	m.OwnerStop(true) // the owner publishes the shot's capture
+	if s := m.State(); !s.Running || s.Single {
+		t.Errorf("running %v, a shot armed %v", s.Running, s.Single)
+	}
+}
+
 // ERES and precision are both HighRes in the state, told apart by the
 // precision flag, and each reads back as its own mode; the precision rate
 // is kept whatever the mode.

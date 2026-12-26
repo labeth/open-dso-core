@@ -128,6 +128,7 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 			}
 		}
 	}
+	c.autoShow(&entry)
 	if _, ok := c.autosetSweep(stop, goalBus); !ok {
 		c.endedAuto(stop, entry)
 		c.noSignalBus(stop)
@@ -165,6 +166,12 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 		c.takenAuto(entry)
 	case detectFound, detectDropped:
 		if end == detectFound {
+			c.mu.Lock()
+			var lines [maxChans]bool
+			lines[c.chOf(c.decChA)] = true
+			lines[c.chOf(c.decChB)] = lines[c.chOf(c.decChB)] || framecalc.TwoLine(c.decProto)
+			c.mu.Unlock()
+			c.autoShowOnly(entry, lines)
 			c.offAsBefore(entry)
 		}
 		c.cancelledAuto(stop, entry) // a press during the search or the framing after it
@@ -185,6 +192,7 @@ func (c *Controller) takenAuto(e autoEntry) {
 	e.eye, e.eyeKey, e.eyeVotes = c.spiEye, c.spiEyeKey, c.spiEyeVotes
 	c.mu.Unlock()
 	e.hasMatch = false
+	e.allOff = false // the channels stay on: the protocol set reads them
 	c.restoreAuto(e, true)
 }
 

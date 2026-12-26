@@ -105,11 +105,17 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 			return
 		}
 	}
+	c.autoShow(&entry)
 	res, ok := c.autosetSweep(stop, g)
 	if !ok {
 		c.endedAuto(stop, entry)
 		return
 	}
+	var framed [maxChans]bool
+	for ch := range framed {
+		framed[ch] = has(res.m[ch])
+	}
+	c.autoShowOnly(entry, framed)
 	c.offAsBefore(entry)
 	if g.spectrum {
 		c.spectrumAuto(stop, &res)
@@ -143,10 +149,11 @@ type autoEntry struct {
 	eyeKey        spiEyeK
 	eyeVotes      decode.SPIEyeVotes
 	rows          map[string]rowState // every row AUTO may change (autoRow)
+	allOff        bool                // no channel was on, and AUTO switched them on to look (autoShow)
 }
 
 // autoRow reports a sheet row AUTO may change. A channel's own switch is none:
-// one switched off while AUTO ran stays off. The acquisition mode is acq: its
+// one switched off while AUTO ran stays off (all of them off is autoShow's). The acquisition mode is acq: its
 // row says Normal for a Peak the scope has not at its settings.
 // TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
 func autoRow(id string) bool {
@@ -271,11 +278,49 @@ func (c *Controller) restoreAuto(e autoEntry, watch bool) {
 	for id := range c.setAll(e.rows) {
 		c.logf("panel: AUTO: %s is not back as before", id)
 	}
+	if e.allOff { // after the trigger, which switches its channel on; that one last, or it would move on
+		for ch := range c.nch {
+			if ch != c.chOf(e.src) {
+				c.switchChan(ch, false)
+			}
+		}
+		c.switchChan(c.chOf(e.src), false)
+	}
 	c.eng.SetNorm(e.norm)
 	c.eng.SetRunning(e.running)
 	c.mu.Lock()
 	c.norm, c.running = e.norm, e.running
 	c.mu.Unlock()
+}
+
+// autoShow switches every channel on for an AUTO pressed with none on, and notes
+// it in e: a scope with no channel on captures nothing, and AUTO waited out its
+// longest wait, twenty seconds on the CML+, for a picture that could not come.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223, REQ-DSO-300
+func (c *Controller) autoShow(e *autoEntry) {
+	if on, _ := c.sampledNow(); slices.Contains(on[:c.nch], true) {
+		return
+	}
+	e.allOff = true
+	for ch := range c.nch {
+		c.switchChan(ch, true)
+	}
+	c.pushLEDs()
+}
+
+// autoShowOnly leaves, of the channels autoShow switched on, those in keep: the
+// ones AUTO framed something on. With none to keep they all stay.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223, REQ-DSO-300
+func (c *Controller) autoShowOnly(e autoEntry, keep [maxChans]bool) {
+	if !e.allOff || !slices.Contains(keep[:c.nch], true) {
+		return
+	}
+	for ch := range c.nch {
+		if !keep[ch] {
+			c.switchChan(ch, false)
+		}
+	}
+	c.pushLEDs()
 }
 
 // offAsBefore gives the channels that are off their V/div and offset of before
@@ -1486,7 +1531,7 @@ func (c *Controller) waitFrames(stop chan struct{}, n int) bool {
 
 // waitFrame sleeps ~one publish interval so a frame at the new scale exists,
 // returning false if autoset was cancelled during the wait, or no capture came
-// for captureGap: then it ends, and says so.
+// for as long as sweepPatience waits: then it ends, and says so.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) waitFrame(stop chan struct{}) bool {
 	came, dry := c.frameAfter(stop)
@@ -1521,7 +1566,7 @@ func (c *Controller) frameAfter(stop chan struct{}) (came, dry bool) {
 	// it was made with the settings of now will do; a frame of other settings
 	// is never one (a 2.5 kHz pulse captured every 1.5 s was fitted 2 V/div
 	// from the V/div before).
-	waits := c.patientFor(freshWait)
+	waits := c.sweepPatience(freshWait)
 	for seq0 != 0 {
 		seq, other := c.frameNow()
 		if !other && seq >= seq0+2 || waits.out() || !other && seq > seq0 && !time.Now().Before(waits.end) {

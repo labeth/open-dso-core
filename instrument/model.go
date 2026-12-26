@@ -338,12 +338,16 @@ func (m *Model) SingleReplaced() (sweep hal.Sweep, set bool) {
 // OwnerStop is the owner stopping the run itself: a completed shot (spent:
 // the shot is disarmed too) or a failed mask test with stop-on-fail (an
 // armed shot stays armed). Only the run control changes, whatever else a
-// controller changed meanwhile, and no generation moves: the owner knows
-// (OWNER).
+// controller changed meanwhile, and no generation moves: the owner knows. A
+// shot that a RUN ended as it completed stops nothing: the run asked for since
+// stands (OWNER).
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-014
 func (m *Model) OwnerStop(spent bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if spent && !m.want.Single {
+		return
+	}
 	m.want.Running = false
 	m.wantOK = false
 	if spent {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
@@ -212,6 +213,69 @@ func TestTheTriggerAtTheLeftEdge(t *testing.T) {
 	settings.Apply(settings.Settings{TdivS: 1e-3}, as[settings.Engine](c.eng), nil, nil, nil, nil)
 	if v := at(); v != 30 {
 		t.Errorf("a file without a position moved it to %g %%", v)
+	}
+}
+
+// AUTO pressed with no channel on switches them on to look, leaves those on that
+// it framed, and puts them off again, the trigger on its own, when it ends without
+// a fit. A channel off beside one that is on stays off.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-300
+func TestAutoWithNoChannelOnSwitchesThemOn(t *testing.T) {
+	c, m, _ := halRig(t, 4)
+	on := func() (got [4]bool) {
+		for ch, x := range m.State().Channels {
+			got[ch] = x.On
+		}
+		return got
+	}
+	show := func(want [4]bool) {
+		for ch, x := range want {
+			c.switchChan(ch, x)
+		}
+	}
+	show([4]bool{2: true})
+	e := c.autoEntryNow()
+	if c.autoShow(&e); on() != [4]bool{2: true} {
+		t.Fatalf("beside a channel that is on: %v", on())
+	}
+	for _, ended := range []bool{false, true} {
+		show([4]bool{})
+		src := c.eng.Snapshot().TrigSource
+		e = c.autoEntryNow()
+		if c.autoShow(&e); on() != [4]bool{true, true, true, true} {
+			t.Fatalf("with none on: %v", on())
+		}
+		c.eng.SetTrigSource(1)
+		if ended {
+			c.restoreAuto(e, false)
+			if got := c.eng.Snapshot().TrigSource; on() != [4]bool{} || got != src {
+				t.Errorf("AUTO without a fit left %v on and the trigger on C%d, want none and C%d", on(), got+1, src+1)
+			}
+			continue
+		}
+		if c.autoShowOnly(e, [maxChans]bool{1: true, 3: true}); on() != [4]bool{1: true, 3: true} {
+			t.Errorf("AUTO that framed CH2 and CH4 left %v on", on())
+		}
+	}
+}
+
+// Auto-detect on a running scope with no channel on says so at once: no capture
+// comes to search.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-300
+func TestNoBusIsSearchedWithNoChannelOn(t *testing.T) {
+	c, m, _ := halRig(t, 2)
+	m.SetRunning(true)
+	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(nil) })
+	for ch := range 2 {
+		c.switchChan(ch, false)
+	}
+	searched := false
+	_, _, found, _ := c.findBus(func() (decode.Result, float64, bool) { searched = true; return decode.Result{}, 0, true }, func() bool { return true })
+	if searched || found {
+		t.Errorf("searched %v, found %v", searched, found)
+	}
+	if got := c.noBusNote("no bus found"); !strings.Contains(got, "no channel is on") {
+		t.Errorf("it says %q", got)
 	}
 }
 

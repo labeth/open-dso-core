@@ -88,8 +88,8 @@ func (c *Controller) midLevelDue() {
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) placeMidLevel(f *sample.Frame) {
 	p := c.mid.Load()
-	if p == nil || p.v != nil || f.Seq == p.seq {
-		return
+	if p == nil || p.v != nil || f.Seq == p.seq || c.AutosetBusy() {
+		return // AUTO finds a level itself; one that ends with none leaves this one due
 	}
 	st := c.eng.Snapshot()
 	if !c.midStands(p, &st) {
@@ -152,7 +152,7 @@ func (c *Controller) midStands(p *midLevel, st *instrument.Stats) bool {
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-407
 func (c *Controller) placeFoundLevel() bool {
 	p := c.mid.Load()
-	if p == nil || p.v == nil || !c.mid.CompareAndSwap(p, nil) {
+	if p == nil || p.v == nil || c.AutosetBusy() || !c.mid.CompareAndSwap(p, nil) {
 		return false
 	}
 	st := c.eng.Snapshot()
