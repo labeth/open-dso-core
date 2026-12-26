@@ -46,3 +46,13 @@ func TestHardwareCounterSnapshot(t *testing.T) {
 		t.Fatalf("zero frequency: %+v", r)
 	}
 }
+
+// A rate that seven digits round up to the next unit is written in it.
+// TRLC-LINKS: REQ-DSO-009
+func TestCounterUnitOfARoundedRate(t *testing.T) {
+	for hz, want := range map[float64]string{999999.96: "1 MHz", 999999.94: "999.9999 kHz", 999.99996: "1 kHz", 999999999.9: "1 GHz"} {
+		if got := (CounterReading{FreqHz: hz, Valid: true}).Text(); got != "Counter C1 "+want {
+			t.Errorf("%.8g Hz reads %q, want %q", hz, got, want)
+		}
+	}
+}
