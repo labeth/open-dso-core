@@ -76,6 +76,10 @@ const out = await page.evaluate(() => {
   const f = frame, arr = (a) => a ? { type: a.constructor.name, n: a.length, head: Array.from(a.slice(0, 40)) } : null;
   // TRLC-LINKS: REQ-DSO-1004
   const opts = (id) => [...document.querySelectorAll("#" + id + " > option, #" + id + " > button")].map((o) => o.textContent.trim() + "=" + (o.value || o.dataset.value));
+  // a table's cells without their values; a cell that showed a dash before its
+  // first reading keeps an empty title, which says as much as none
+  // TRLC-LINKS: REQ-DSO-1004
+  const cells = (id) => document.getElementById(id).innerHTML.replace(/>[^<]*</g, "><").replace(/ title=""/g, "");
   return {
     capsServed, chans: chanNums(), colors: chanNums().map(chanColor),
     frame: Object.fromEntries(chanNums().map((k) => ["c" + k, arr(f["c" + k])])),
@@ -84,8 +88,8 @@ const out = await page.evaluate(() => {
     toggles: [...document.querySelectorAll('[id^="tC"]')].map((e) => e.id).filter((id) => /^tC\d+$/.test(id)),
     source: opts("source"), decScl: opts("decScl"), measCh: opts("measCh"), zmCh: opts("zmCh"), ejCh: opts("ejCh"),
     ttypeDisabled: [...document.querySelectorAll("#ttype > button")].map((b) => b.disabled),
-    quick: document.getElementById("quickBody").innerHTML.replace(/>[^<]*</g, "><"),
-    meas: document.getElementById("measBody").innerHTML.replace(/>[^<]*</g, "><"),
+    quick: cells("quickBody"),
+    meas: cells("measBody"),
     vgCells: document.querySelector(".vg").children.length,
     // the header names the project in bold and the model under it; the
     // firmware's name is the model line's title ("<name> on the <model>")
@@ -164,6 +168,10 @@ const sound = await page.evaluate(() => ({
   meters: [1, 2].map((k) => document.querySelector(`#sndMeter${k} .snd-mh > b`).textContent),
   gate: [...document.getElementById("sndGate").options].map((o) => o.textContent),
 }));
+// SOUND shows no readings, so the page asks for its frames without their
+// measurements there. A reply brings the frames of a second: wait for the
+// next request, or a quick host leaves SOUND before one and lists none.
+await page.waitForRequest((r) => new URL(r.url()).pathname === "/api/frame.bin" && new URL(r.url()).searchParams.has("cols"), { timeout: 15000 });
 await po.ws("scope");
 Object.assign(out, { cursorRows, areas, allGroups, allRows, sound });
 out.requests = [...requests].sort();
