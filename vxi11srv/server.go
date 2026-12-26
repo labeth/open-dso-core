@@ -11,11 +11,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -482,16 +484,25 @@ func (cn *conn) owns(lid uint32) bool {
 // dial from a local port <1024 (the app runs as root on the device).
 // TRLC-LINKS: REQ-DSO-024
 func registerPortmap(port int, logf func(string, ...any)) error {
+	return registerPortmapFrom(func(lp int) (net.Conn, error) {
+		d := net.Dialer{
+			LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: lp},
+			Timeout:   2 * time.Second,
+		}
+		return d.Dial("tcp", "127.0.0.1:111")
+	}, port, logf)
+}
+
+// registerPortmapFrom is registerPortmap by dial, which calls the portmapper from the
+// local port given: the next one is tried only where that one is taken.
+// TRLC-LINKS: REQ-DSO-024
+func registerPortmapFrom(dial func(lport int) (net.Conn, error), port int, logf func(string, ...any)) error {
 	call := func(proc, prog, vers, prot, prt uint32) error {
 		var c net.Conn
 		var err error
 		for lp := 1023; lp >= 600; lp-- {
-			d := net.Dialer{
-				LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: lp},
-				Timeout:   2 * time.Second,
-			}
-			c, err = d.Dial("tcp", "127.0.0.1:111")
-			if err == nil {
+			c, err = dial(lp)
+			if !errors.Is(err, syscall.EADDRINUSE) && !errors.Is(err, syscall.EADDRNOTAVAIL) {
 				break
 			}
 		}
@@ -520,8 +531,11 @@ func registerPortmap(port int, logf func(string, ...any)) error {
 		if err := c.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 			return err
 		}
-		_, err = readRecord(c, maxCall)
-		return err
+		msg, err = readRecord(c, maxCall)
+		if err != nil {
+			return err
+		}
+		return portmapAnswer(msg, xid)
 	}
 	if err := call(pmapProcUnset, progCore, 1, 6, 0); err != nil {
 		logf("vxi11: portmap UNSET: %v", err)
@@ -530,5 +544,22 @@ func registerPortmap(port int, logf func(string, ...any)) error {
 		return err
 	}
 	logf("vxi11: DEVICE_CORE registered on tcp/%d", port)
+	return nil
+}
+
+// portmapAnswer is nil when msg is the portmapper's yes to call xid: the call taken, a
+// verifier, accepted, and true.
+// TRLC-LINKS: REQ-DSO-024
+func portmapAnswer(msg []byte, xid uint32) error {
+	x := &xdr{b: msg}
+	id, reply, denied := x.u32(), x.u32(), x.u32()
+	x.skipAuth()
+	stat, ok := x.u32(), x.u32()
+	if x.err {
+		return errors.New("the portmapper's answer is cut short")
+	}
+	if id != xid || reply != 1 || denied != 0 || stat != 0 || ok != 1 {
+		return errors.New("the portmapper refused it")
+	}
 	return nil
 }
