@@ -261,6 +261,8 @@ func hAppRestart(a *Agent, _ json.RawMessage) (any, error) {
 
 // hAppUpdate installs a staged/uploaded binary into the INACTIVE slot, points
 // active at it, and restarts. Stable run confirms it; crash-loop rolls back.
+// While the active slot is not confirmed the other one is what a crash loop
+// rolls back to, and an update is refused.
 // TRLC-LINKS: REQ-DSO-118, REQ-DSO-029
 func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 	p, err := decodeArgs[struct {
@@ -277,6 +279,10 @@ func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	target := slots.Other(a.store.Active())
+	if target == a.store.Confirmed() && a.store.HasBinary(target) {
+		return nil, fmt.Errorf("app.update: slot %s is not confirmed yet and slot %s is the only app known to be good: wait until slot %s has run healthy for %s, or activate %s first",
+			a.store.Active(), target, a.store.Active(), a.cfg.Stable, target)
+	}
 	sum, err := a.store.Install(target, p.Src)
 	if err != nil {
 		return nil, err

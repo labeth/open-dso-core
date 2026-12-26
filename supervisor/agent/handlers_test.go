@@ -423,3 +423,46 @@ func TestAppUpdateNeedsItsChecksum(t *testing.T) {
 		}
 	}
 }
+
+// A second update before the first has proved itself would overwrite the
+// slot a crash loop rolls back to: it is refused, and taken again once the
+// active slot is confirmed or the confirmed one is active.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-028
+func TestAppUpdateSparesTheConfirmedSlot(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	writeSlotBinary(t, a, slots.SlotA, "exit 0 # good")
+	if err := a.store.SetConfirmed(slots.SlotA); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "newapp")
+	if err := os.WriteFile(src, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := slots.FileSHA256(src)
+	update := func() Response {
+		return a.Dispatch([]byte(fmt.Sprintf(`{"cmd":"app.update","args":{"src":%q,"sha256":%q}}`, src, sum)))
+	}
+	good, _ := slots.FileSHA256(a.store.BinPath(slots.SlotA))
+	if resp := update(); !resp.OK {
+		t.Fatal(resp.Err)
+	}
+	if resp := update(); resp.OK || !strings.Contains(resp.Err, "activate A first") {
+		t.Errorf("an update over the confirmed slot: %+v", resp)
+	}
+	if now, _ := slots.FileSHA256(a.store.BinPath(slots.SlotA)); now != good || a.store.Active() != slots.SlotB {
+		t.Errorf("slot A changed: %v, active %s", now != good, a.store.Active())
+	}
+	if resp := a.Dispatch([]byte(`{"cmd":"app.activate","args":{"slot":"A"}}`)); !resp.OK {
+		t.Fatal(resp.Err)
+	}
+	if resp := update(); !resp.OK || a.store.Active() != slots.SlotB {
+		t.Errorf("after activate A: %+v", resp)
+	}
+	if err := a.store.SetConfirmed(slots.SlotB); err != nil {
+		t.Fatal(err)
+	}
+	if resp := update(); !resp.OK || a.store.Active() != slots.SlotA {
+		t.Errorf("after B is confirmed: %+v", resp)
+	}
+}
