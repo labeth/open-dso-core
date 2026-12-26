@@ -469,6 +469,34 @@ sleep 30`)
 	}
 }
 
+// An app that hangs before its stable time is up is not confirmed, and counts
+// as failed: neither the time until the hang is found nor the seconds it takes
+// to end a program that ignores the signal make its run a stable one.
+// TRLC-LINKS: REQ-DSO-028, REQ-DSO-105
+func TestAHangBeforeTheStableTimeIsNotConfirmed(t *testing.T) {
+	const hangs = `trap "" TERM
+for i in 1 2 3 4 5 6 7 8; do echo $i > "$OTA_HEALTH_PATH"; sleep 0.1; done
+while :; do sleep 1; done`
+	for _, c := range []struct {
+		name    string
+		timeout time.Duration
+	}{
+		{"found before the stable time", 600 * time.Millisecond},
+		{"found after it", 2500 * time.Millisecond},
+	} {
+		a := testAgent(t)
+		_ = a.store.Init()
+		a.cfg.AppGrace, a.cfg.HealthTimeout, a.cfg.Stable = 10*time.Second, c.timeout, 2*time.Second
+		writeSlotBinary(t, a, slots.SlotB, hangs)
+		_ = a.store.SetActive(slots.SlotB)
+		_ = a.store.SetConfirmed(slots.SlotA)
+		a.runAppOnce(slots.SlotB)
+		if got, app := a.store.Confirmed(), appOf(a); got != slots.SlotA || app.Fails != 1 {
+			t.Errorf("%s: confirmed %s, %d failures (%s)", c.name, got, app.Fails, app.LastExit)
+		}
+	}
+}
+
 // TestConfirmRetriesAfterAFailedWrite: a confirm write that fails (the stick
 // flipped read-only) is not taken as done: the confirmed pointer stays where
 // it was, and the next tick once the stick takes writes again confirms.
@@ -529,6 +557,13 @@ func TestAnAdoptedAppIsConfirmed(t *testing.T) {
 	if err := os.WriteFile(a.cfg.HealthPath(), []byte("ok"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	reports := time.NewTicker(100 * time.Millisecond)
+	defer reports.Stop()
+	go func() { // the app's health reports
+		for n := range reports.C {
+			_ = os.WriteFile(a.cfg.HealthPath(), []byte(n.String()), 0o644)
+		}
+	}()
 	done := make(chan struct{})
 	go func() { a.superviseAdopted(cmd.Process.Pid); close(done) }()
 	time.Sleep(700 * time.Millisecond)

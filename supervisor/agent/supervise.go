@@ -263,6 +263,11 @@ func (a *Agent) runAppOnce(slot string) {
 	defer tick.Stop()
 	var exitErr error
 	reason := ""
+	var ran time.Duration
+	var hs healthStatus
+	// The run ends where the app does or is given up, not where terminate is
+	// done with it: that takes up to 5 s, which are no healthy ones.
+	ended := func(why string) { reason, ran, hs = why, time.Since(start), h.status() }
 loop:
 	for {
 		select {
@@ -270,10 +275,10 @@ loop:
 			// Agent clean stop: leave the app running for adoption.
 			return
 		case exitErr = <-exit:
-			reason = "exited"
+			ended("exited")
 			break loop
 		case m := <-a.ctl:
-			reason = "ctl:" + string(m.op)
+			ended("ctl:" + string(m.op))
 			a.terminate(cmd, exit)
 			if m.op == opStop {
 				a.appMu.Lock()
@@ -284,10 +289,10 @@ loop:
 			break loop
 		case <-tick.C:
 			h.poll()
-			hs := h.status()
-			a.setAppState(func(s *appState) { s.Health = hs })
+			now := h.status()
+			a.setAppState(func(s *appState) { s.Health = now })
 			if ok, why := h.verdict(a.cfg.AppGrace, a.cfg.HealthTimeout); !ok {
-				reason = "unhealthy: " + why
+				ended(unhealthy + why)
 				a.terminate(cmd, exit)
 				break loop
 			}
@@ -297,13 +302,11 @@ loop:
 			// would leave the pointer on the slot the update is about to
 			// overwrite, so a crash-looping update could not roll back to the
 			// version that ran before it.
-			a.confirmIfStable(slot, hs, time.Since(start))
+			a.confirmIfStable(slot, now, time.Since(start))
 		}
 	}
 
-	ran := time.Since(start)
 	_ = os.Remove(a.pidPath(appPidFile))
-	hs := h.status()
 	a.log.Printf("app ended slot=%s ran=%s reason=%s exit=%v healthy_once=%v",
 		slot, ran.Round(time.Millisecond), reason, exitErr, hs.HealthyOnce)
 
@@ -311,8 +314,10 @@ loop:
 	case strings.HasPrefix(reason, "ctl:"):
 		// Operator action, not a failure.
 		a.setAppState(func(s *appState) { *s = appState{LastExit: reason, Fails: 0} })
-	case hs.HealthyOnce && ran >= a.cfg.Stable:
-		a.confirmIfStable(slot, hs, ran)
+	case a.stable(hs, ran):
+		if !strings.HasPrefix(reason, unhealthy) {
+			a.confirmIfStable(slot, hs, ran)
+		}
 		a.setAppState(func(s *appState) { *s = appState{LastExit: reason, Fails: 0} })
 		a.idleWait(time.Second) // stable run that ended: relaunch after a beat
 	default:
@@ -320,6 +325,17 @@ loop:
 		a.rollbackIfNeeded(slot)
 		a.idleWait(2 * time.Second)
 	}
+}
+
+// unhealthy begins the reason of a run that the health verdict ended.
+const unhealthy = "unhealthy: "
+
+// stable reports whether an app that has run for ran was healthy for STABLE
+// seconds of it: up to its last health report, as one that hangs is found out
+// only HEALTH_TIMEOUT later.
+// TRLC-LINKS: REQ-DSO-028
+func (a *Agent) stable(hs healthStatus, ran time.Duration) bool {
+	return hs.HealthyOnce && ran-hs.SinceChange >= a.cfg.Stable
 }
 
 // confirmIfStable points the confirmed slot at slot once it has been healthy
@@ -333,7 +349,7 @@ loop:
 // left on the old slot is the slot the next update overwrites.
 // TRLC-LINKS: REQ-DSO-028
 func (a *Agent) confirmIfStable(slot string, hs healthStatus, ran time.Duration) {
-	if !hs.HealthyOnce || ran < a.cfg.Stable || a.confirmedRun == slot {
+	if !a.stable(hs, ran) || a.confirmedRun == slot {
 		return
 	}
 	if a.store.Confirmed() != slot {
