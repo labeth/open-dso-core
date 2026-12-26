@@ -229,4 +229,22 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   }
 }
 
+// Every match the scope takes is marked: a MIDI status byte, and a unit of more
+// than a byte typed as one, at the units' places only.
+{
+  const rec = (proto, spans) => ({ ok: true, proto, meta: { spb: 10 }, text: "", spans });
+  const word = (kind, val, k) => ({ i0: 100 + 40 * k, i1: 130 + 40 * k, kind, val, text: val.toString(16) });
+  const midi = { bytes: [0x90, 0x3C, 0x40], byteErr: [false, false, false] };
+  const uart = P.decodePackets(rec("uart", [word("data", 0x1FF, 0), word("data", 0x055, 1)]), 1000)[0];
+  const mil = P.decodePackets(rec("mil1553", [word("sync", 0, 0), word("data", 0x5AA5, 1), word("data", 0x1234, 2)]), 1000)[0];
+  for (const [name, p, toks, want] of [
+    ["STS", midi, ["STS"], true], ["STS 3C", midi, ["sts", "3C"], true], ["3C STS", midi, ["3C", "STS"], false],
+    ["9 bits, 1FF", uart, ["1FF"], true], ["9 bits, 0FF", uart, ["0FF"], false], ["9 bits, 1FF 055", uart, ["0x1FF", "055"], true],
+    ["9 bits, ?FF", uart, ["?FF"], true], ["9 bits, 1FF ??", uart, ["1FF", "??"], true],
+    ["MIL-1553 1234", mil, ["1234"], true], ["MIL-1553 5AA5 1234", mil, ["5AA5", "1234"], true],
+    ["MIL-1553 A512, over two words", mil, ["A512"], false], ["MIL-1553 12?4", mil, ["12?4"], true],
+    ["MIL-1553 as bytes", mil, ["12", "34"], true], ["8 bits, 155", midi, ["190"], false],
+  ]) assert.equal(P.pkMatch(p, toks), want, name + ": " + P.pkHex(p));
+}
+
 console.log("ALL PASS");
