@@ -32,6 +32,9 @@ const (
 	BinName = "app"
 )
 
+// TmpSuffix ends the name a file is written under before it is renamed.
+const TmpSuffix = ".tmp"
+
 // Store is the slot tree under one root directory on the stick.
 // TRLC-LINKS: REQ-DSO-087
 type Store struct {
@@ -108,7 +111,7 @@ var syncFile = (*os.File).Sync
 // a power cut soon after, and an empty pointer reads as slot A.
 // TRLC-LINKS: REQ-DSO-087, REQ-DSO-119
 func WriteText(path, text string) error {
-	tmp := path + ".tmp"
+	tmp := path + TmpSuffix
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // tmp is beside one of the supervisor's own pointer files
 	if err != nil {
 		return err
@@ -219,7 +222,7 @@ func CopyExecutable(src, dst string) (string, error) {
 	}
 	defer func() { _ = in.Close() }() // read-only: a close error loses nothing
 
-	tmp := dst + ".tmp"
+	tmp := dst + TmpSuffix
 	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755) //nolint:gosec // dst is a slot binary or the agent's configured A/B path
 	if err != nil {
 		return "", err

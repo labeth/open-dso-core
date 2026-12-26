@@ -80,13 +80,34 @@ func (a *Agent) newUpload(dest string, size int64, sha string, mode uint32) (str
 // partSuffix ends a partial upload's file name (".up-<id>.part").
 const partSuffix = ".part"
 
-// dropPartials removes the partial uploads a former agent left in the staging
-// area: their sessions ended with it, by an update or a power cut.
+// dropLeftovers removes what a former agent left on the stick when an update
+// or a power cut ended it: partial uploads, uploads that were never
+// installed, and copies cut short beside a slot. A pointer's temporary file
+// is left alone, as the boot script writes those too.
 // TRLC-LINKS: REQ-DSO-106
-func (a *Agent) dropPartials() {
-	left, _ := filepath.Glob(filepath.Join(a.store.StagingDir(), ".up-*"+partSuffix)) // the pattern is well formed
+func (a *Agent) dropLeftovers() {
+	staging := a.store.StagingDir()
+	left, _ := filepath.Glob(filepath.Join(staging, ".up-*"+partSuffix)) // the pattern is well formed
+	left = append(left, filepath.Join(staging, "app.upload"), filepath.Join(staging, "agent.upload"))
+	for _, bin := range []string{a.store.BinPath(slots.SlotA), a.store.BinPath(slots.SlotB), a.cfg.AgentA, a.cfg.AgentB} {
+		left = append(left, bin+slots.TmpSuffix)
+	}
 	for _, f := range left {
-		a.log.Printf("upload: %s was left unfinished: removed (%v)", filepath.Base(f), os.Remove(f))
+		if err := os.Remove(f); err == nil {
+			a.log.Printf("%s was left unfinished: removed", f)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			a.log.Printf("%s was left unfinished: %v", f, err)
+		}
+	}
+}
+
+// dropStaged removes an update's upload from the staging area once the update
+// has ended, either way: otactl sends the file again for the next one. A file
+// anywhere else is the operator's.
+// TRLC-LINKS: REQ-DSO-106
+func (a *Agent) dropStaged(src string) {
+	if filepath.Dir(filepath.Clean(src)) == filepath.Clean(a.store.StagingDir()) {
+		_ = os.Remove(src) // gone already, or a read-only stick: it costs space only
 	}
 }
 

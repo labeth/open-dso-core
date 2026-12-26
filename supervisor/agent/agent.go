@@ -152,7 +152,7 @@ func (a *Agent) Run() error {
 	if err := a.store.Init(); err != nil {
 		a.log.Printf("slot store init: %v (continuing)", err)
 	}
-	a.dropPartials()
+	a.dropLeftovers()
 	_ = os.WriteFile(a.pidPath(agentPidFile), fmt.Appendf(nil, "%d\n", os.Getpid()), 0o600)
 
 	a.log.Printf("open-sds OTA agent %s device=%s slot=%s", a.version, a.cfg.DeviceID, a.AgentSlot())

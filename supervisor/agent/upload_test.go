@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,23 +116,42 @@ func TestUploadEvictionWaitsForAChunk(t *testing.T) {
 	}
 }
 
-// A partial upload whose agent has gone is removed when the next one starts;
-// nothing else in the staging area is.
+// What a former agent left unfinished is removed when the next one starts:
+// partial and never installed uploads, and copies cut short beside a slot.
+// The programs, the pointers and an operator's own files stay.
 // TRLC-LINKS: REQ-DSO-106
-func TestAFormerAgentsPartialUploadsAreRemoved(t *testing.T) {
+func TestAFormerAgentsLeftoversAreRemoved(t *testing.T) {
 	a := testAgent(t)
 	_ = a.store.Init()
-	if _, err := a.newUpload(filepath.Join(a.store.StagingDir(), "app.upload"), 10, "00", 0); err != nil {
+	staging := a.store.StagingDir()
+	if _, err := a.newUpload(filepath.Join(staging, "app.upload"), 10, "00", 0); err != nil {
 		t.Fatal(err)
 	}
-	whole := filepath.Join(a.store.StagingDir(), "app.upload")
-	if err := os.WriteFile(whole, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
+	gone := []string{
+		filepath.Join(staging, "app.upload"), filepath.Join(staging, "agent.upload"),
+		a.store.BinPath("A") + ".tmp", a.store.BinPath("B") + ".tmp", a.cfg.AgentA + ".tmp", a.cfg.AgentB + ".tmp",
 	}
-	next := New(a.cfg, a.board, "test")
-	next.dropPartials()
-	left, _ := os.ReadDir(a.store.StagingDir())
-	if len(left) != 1 || left[0].Name() != "app.upload" {
-		t.Errorf("left in the staging area: %v", left)
+	kept := []string{
+		filepath.Join(staging, "mine"), a.store.BinPath("A"), a.cfg.AgentA, a.cfg.AgentActive,
+		a.cfg.AgentActive + ".tmp", // the boot script may be writing it
+	}
+	for _, f := range append(slices.Clone(gone), kept...) {
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	New(a.cfg, a.board, "test").dropLeftovers()
+	if left, _ := filepath.Glob(filepath.Join(staging, ".up-*")); len(left) != 0 {
+		t.Errorf("partial uploads left: %v", left)
+	}
+	for _, f := range gone {
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("%s was left", f)
+		}
+	}
+	for _, f := range kept {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("removed: %v", err)
+		}
 	}
 }

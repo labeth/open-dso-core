@@ -280,6 +280,11 @@ func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if p.Src == "" {
 		return nil, errors.New("app.update: src required")
 	}
+	if !a.updMu.TryLock() {
+		return nil, errUpdating
+	}
+	defer a.updMu.Unlock()
+	defer a.dropStaged(p.Src)
 	if err := checkImage("app.update", p.Src, p.SHA); err != nil {
 		return nil, err
 	}
@@ -289,10 +294,6 @@ func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 			return nil, err
 		}
 	}
-	if !a.updMu.TryLock() {
-		return nil, errUpdating
-	}
-	defer a.updMu.Unlock()
 	target := slots.Other(a.store.Active())
 	if target == a.store.Confirmed() && a.store.HasBinary(target) {
 		return nil, fmt.Errorf("app.update: slot %s is not confirmed yet and slot %s is the only app known to be good: wait until slot %s has run healthy for %s, or activate %s first",
@@ -364,15 +365,6 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if p.Src == "" {
 		return nil, errors.New("agent.update: src required")
 	}
-	if err := checkImage("agent.update", p.Src, p.SHA); err != nil {
-		return nil, err
-	}
-	if im, ok := a.board.(Imager); ok {
-		_, agent := im.Images()
-		if err := checkProgram("agent.update", p.Src, agent); err != nil {
-			return nil, err
-		}
-	}
 	if !a.updMu.TryLock() {
 		return nil, errUpdating
 	}
@@ -382,6 +374,16 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 			a.updMu.Unlock()
 		}
 	}()
+	defer a.dropStaged(p.Src)
+	if err := checkImage("agent.update", p.Src, p.SHA); err != nil {
+		return nil, err
+	}
+	if im, ok := a.board.(Imager); ok {
+		_, agent := im.Images()
+		if err := checkProgram("agent.update", p.Src, agent); err != nil {
+			return nil, err
+		}
+	}
 	cur := a.AgentSlot()
 	target, targetPath := "B", a.cfg.AgentB
 	if cur == "B" {

@@ -608,3 +608,39 @@ func TestAPanicInAnUpdateLetsTheNextOneIn(t *testing.T) {
 	}
 	a.updMu.Unlock()
 }
+
+// An update leaves no upload in the staging area, whether it was taken or
+// refused; one that is refused because another runs leaves it, as it may be
+// the other's.
+// TRLC-LINKS: REQ-DSO-106, REQ-DSO-118, REQ-DSO-119
+func TestAnUpdateRemovesItsUpload(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	src := filepath.Join(a.store.StagingDir(), "app.upload")
+	for _, c := range []struct {
+		name           string
+		sum            string
+		busy, ok, left bool
+	}{
+		{name: "taken", ok: true},
+		{name: "wrong sum", sum: strings.Repeat("0", 64)},
+		{name: "another update", busy: true, left: true},
+	} {
+		if err := os.WriteFile(src, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if c.sum == "" {
+			c.sum, _ = slots.FileSHA256(src)
+		}
+		if c.busy {
+			a.updMu.Lock()
+		}
+		resp := a.Dispatch([]byte(fmt.Sprintf(`{"cmd":"app.update","args":{"src":%q,"sha256":%q}}`, src, c.sum)))
+		if c.busy {
+			a.updMu.Unlock()
+		}
+		if _, err := os.Stat(src); resp.OK != c.ok || (err == nil) != c.left {
+			t.Errorf("%s: %+v, upload left: %v", c.name, resp, err == nil)
+		}
+	}
+}
