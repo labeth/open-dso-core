@@ -14,43 +14,29 @@ import (
 // NoReading is the reading of a parameter the record cannot support.
 const NoReading = "****"
 
-// Param is one measurement parameter.
-type Param struct {
-	Name, Unit string
-	// Timing parameters need a resolved period; Edge parameters need an
-	// edge's shape, which a peak-detect envelope's bucket hides.
-	Timing, Edge bool
-	Get          func(r *measure.Result) float64
-}
+// Param is one measurement parameter: ID is measure.Result's name of it.
+type Param struct{ Name, Unit, ID string }
 
 // Params are the parameters in their legacy order (PAVA? ALL).
 var Params = []Param{
-	{"PKPK", "V", false, false, func(r *measure.Result) float64 { return r.Vpp }},
-	{"MAX", "V", false, false, func(r *measure.Result) float64 { return r.Vmax }},
-	{"MIN", "V", false, false, func(r *measure.Result) float64 { return r.Vmin }},
-	{"AMPL", "V", false, false, func(r *measure.Result) float64 { return r.Vampl }},
-	{"TOP", "V", false, false, func(r *measure.Result) float64 { return r.Vtop }},
-	{"BASE", "V", false, false, func(r *measure.Result) float64 { return r.Vbase }},
-	{"MEAN", "V", false, false, func(r *measure.Result) float64 { return notAliased(r, r.Vmean) }},
-	{"RMS", "V", false, false, func(r *measure.Result) float64 { return notAliased(r, r.Vrms) }},
-	{"OVSP", "%", true, true, func(r *measure.Result) float64 { return r.Overshoot }},
-	{"RPRE", "%", true, true, func(r *measure.Result) float64 { return r.Preshoot }},
-	{"PER", "s", true, false, func(r *measure.Result) float64 { return r.Period }},
-	{"FREQ", "Hz", true, false, func(r *measure.Result) float64 { return r.Freq }},
-	{"PWID", "s", true, false, func(r *measure.Result) float64 { return r.PosWidthS }},
-	{"NWID", "s", true, false, func(r *measure.Result) float64 { return r.NegWidthS }},
-	{"RISE", "s", true, true, func(r *measure.Result) float64 { return r.RiseS }},
-	{"FALL", "s", true, true, func(r *measure.Result) float64 { return r.FallS }},
-	{"DUTY", "%", true, false, func(r *measure.Result) float64 { return r.Duty }},
-	{"NDUTY", "%", true, false, func(r *measure.Result) float64 { return 100 - r.Duty }},
-}
-
-// boundID names the parameters as measure.Result.BoundOf does, those a record may
-// tell only a bound of (the period and the frequency it tells or has not).
-var boundID = map[string]string{
-	"PKPK": "pkpk", "MAX": "max", "MIN": "min", "AMPL": "ampl", "TOP": "top", "BASE": "base",
-	"MEAN": "mean", "RMS": "rms", "OVSP": "ovsh", "RPRE": "prsh", "PWID": "pwid", "NWID": "nwid",
-	"RISE": "rise", "FALL": "fall", "DUTY": "duty", "NDUTY": "duty",
+	{"PKPK", "V", "pkpk"},
+	{"MAX", "V", "max"},
+	{"MIN", "V", "min"},
+	{"AMPL", "V", "ampl"},
+	{"TOP", "V", "top"},
+	{"BASE", "V", "base"},
+	{"MEAN", "V", "mean"},
+	{"RMS", "V", "rms"},
+	{"OVSP", "%", "ovsh"},
+	{"RPRE", "%", "prsh"},
+	{"PER", "s", "period"},
+	{"FREQ", "Hz", "freq"},
+	{"PWID", "s", "pwid"},
+	{"NWID", "s", "nwid"},
+	{"RISE", "s", "rise"},
+	{"FALL", "s", "fall"},
+	{"DUTY", "%", "duty"},
+	{"NDUTY", "%", "duty"}, // 100 less it
 }
 
 var byName = func() map[string]*Param {
@@ -68,38 +54,23 @@ func Lookup(name string) (*Param, bool) {
 	return p, ok
 }
 
-// Reading is the parameter's value in r, false when the record cannot
+// Reading is the parameter's value in r, as the screen has it (measure.Result's
+// Value and BoundOf), false when the record cannot
 // support it (no measurement, no resolved period, no edge, not finite) or, clipped,
 // tells only that it is more or less than a figure: the screen marks such a figure
 // ">" or "<", which a reply cannot. An edge too fast for its samples is answered
 // with the time they give it.
 // TRLC-LINKS: REQ-DSO-024
 func (p *Param) Reading(r *measure.Result) (float64, bool) {
-	show := r != nil
-	switch {
-	case !show:
-	case p.Edge:
-		// Edge shape needs an edge, not a period: one edge on screen (a fast
-		// timebase) has a rise time.
-		show = (!r.EnvTiming || r.EdgeShape) && (r.RiseS > 0 || r.FallS > 0)
-		switch p.Name {
-		case "RISE":
-			show = show && r.RiseS > 0
-		case "FALL":
-			show = show && r.FallS > 0
-		}
-	case p.Timing:
-		show = r.HasTiming
-	}
-	if !show {
-		return 0, false
-	}
-	if b, _ := r.BoundOf(boundID[p.Name]); b == measure.NoValue || b != measure.Exact && (r.ClipLow || r.ClipHigh) {
-		return 0, false
-	}
-	v := p.Get(r)
+	v := r.Value(p.ID)
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
+	}
+	if b, why := r.BoundOf(p.ID); b == measure.NoValue || b != measure.Exact && why == measure.WhyClipped {
+		return 0, false
+	}
+	if p.Name == "NDUTY" {
+		v = 100 - v
 	}
 	return v, true
 }
@@ -111,14 +82,4 @@ func (p *Param) Legacy(r *measure.Result) string {
 		return fmt.Sprintf("%.6E%s", v, p.Unit)
 	}
 	return NoReading
-}
-
-// notAliased is v, or NaN when r is an envelope of a signal faster than its
-// buckets, which holds no mean or RMS.
-// TRLC-LINKS: REQ-DSO-024
-func notAliased(r *measure.Result, v float64) float64 {
-	if r.EnvAliased {
-		return math.NaN()
-	}
-	return v
 }

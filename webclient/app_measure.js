@@ -29,63 +29,35 @@ const MEAS_WINDOW = [["edge_shape", new Set(["Rise", "Fall", "Overshoot", "Presh
   ["window_timing", new Set(["Freq", "Period", "Duty", "+Width", "-Width"])],
   ["window_mean", new Set(["Vmean", "Vrms", "ACrms"])]];
 
-// measUnknown says that key is a mean or an RMS which neither the live envelope
-// nor the samples read of its record tell. The scope's Result.Unknown.
-// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
-function measUnknown(key, m) {
-  switch (key) {
-    case "Vmean": return !!(m.env_aliased || m.mean_unknown);
-    case "Vrms": return !!(m.env_aliased || m.rms_unknown);
-    case "ACrms": return !!(m.env_aliased || m.ac_unknown);
-  }
-  return false;
-}
+// MEAS_ID is each parameter by the scope's name of it, MEAS_FIELD where a frame's
+// measurement block has it.
+const MEAS_ID = { Vpp: "pkpk", Vmax: "max", Vmin: "min", Vmean: "mean", Vrms: "rms", ACrms: "acrms", Vtop: "top", Vbase: "base", Vampl: "ampl",
+  Freq: "freq", Period: "period", Duty: "duty", Rise: "rise", Fall: "fall", "+Width": "pwid", "-Width": "nwid", Overshoot: "ovsh", Preshoot: "prsh" };
+const MEAS_FIELD = { Vpp: "vpp", Vmax: "vmax", Vmin: "vmin", Vmean: "vmean", Vrms: "vrms", ACrms: "vrms_ac", Vtop: "vtop", Vbase: "vbase", Vampl: "vampl",
+  Freq: "freq", Period: "period", Duty: "duty", Rise: "rise_s", Fall: "fall_s", "+Width": "pos_width_s", "-Width": "neg_width_s", Overshoot: "overshoot", Preshoot: "preshoot" };
 
-// measShoots says that the capture tells an over- and preshoot: it holds an edge's
-// shape, of a signal that settles at a top and a base (a triangle does not).
-// TRLC-LINKS: REQ-DSO-217
-function measShoots(m) { return !m.shoot_unknown && !!(m.edge_shape || m.has_timing && !m.env_timing); }
+// measSaid is what the scope says of a parameter that is not a plain number
+// (measure.Result.Said): its mark ("<", ">", "" for no reading) and why; null for
+// one that is. The page decides none of it.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+function measSaid(key, m) { const id = MEAS_ID[key]; return m && m.said && m.said.find((s) => s.id === id) || null; }
 
 // measValue returns a parameter's raw value from a frame's measurement block
 // (NaN when the capture cannot give it), the numbers fmtMeas formats.
 // TRLC-LINKS: REQ-DSO-217
 function measValue(key, m) {
-  if (!m) return NaN;
-  const t = !!m.has_timing;
-  switch (key) {
-    case "Vpp": return m.vpp; case "Vmax": return m.vmax; case "Vmin": return m.vmin;
-    case "Vmean": return measUnknown(key, m) ? NaN : m.vmean; case "Vrms": return measUnknown(key, m) ? NaN : m.vrms;
-    case "ACrms": return measUnknown(key, m) ? NaN : m.vrms_ac;
-    case "Vtop": return m.vtop; case "Vbase": return m.vbase; case "Vampl": return m.vampl;
-    case "Freq": return t ? m.freq : NaN; case "Period": return t ? m.period : NaN; case "Duty": return t ? m.duty : NaN;
-    case "Rise": return m.rise_lim_s || (m.rise_s > 0 ? m.rise_s : NaN); case "Fall": return m.fall_lim_s || (m.fall_s > 0 ? m.fall_s : NaN);
-    case "+Width": return m.pos_width_s > 0 ? m.pos_width_s : NaN; case "-Width": return m.neg_width_s > 0 ? m.neg_width_s : NaN;
-    case "Overshoot": return measShoots(m) ? m.overshoot : NaN;
-    case "Preshoot": return measShoots(m) ? m.preshoot : NaN;
-  }
-  return NaN;
+  const s = measSaid(key, m);
+  if (!m || s && !s.mark) return NaN;
+  const v = key === "Rise" && m.rise_lim_s || key === "Fall" && m.fall_lim_s || m[MEAS_FIELD[key]];
+  return Number.isFinite(v) ? v : NaN;
 }
 
-// MEAS_CLIPPED is how a clipped record's figures stand to the signal's own,
-// by the end it stands at (low, high, both): ">" at least, "<" at most, "" the
-// record does not tell; the others are exact. The scope's Result.BoundOf.
-const MEAS_CLIPPED = (() => {
-  const both = { Vpp: ">", Vampl: ">", ACrms: ">", Vrms: "", Rise: "", Fall: "", Overshoot: "", Preshoot: "", Duty: "", "+Width": "", "-Width": "" };
-  const low = { Vmin: "<", Vbase: "<" }, high = { Vmax: ">", Vtop: ">" };
-  return { low: { ...both, ...low, Vmean: "<" }, high: { ...both, ...high, Vmean: ">" }, both: { ...both, ...low, ...high, Vmean: "" } };
-})();
-
-// measBound is how a parameter stands to the signal's own: null when it is
-// exact, else its mark (above) and why.
+// measBound is how a parameter that the record bounds or cuts stands to the
+// signal's own: null when it does not, else its mark and why.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 function measBound(key, m) {
-  if (!m) return null;
-  if (m.clip_low || m.clip_high) {
-    const mark = MEAS_CLIPPED[m.clip_low && m.clip_high ? "both" : m.clip_low ? "low" : "high"][key];
-    if (mark !== undefined) return { mark, why: "Clipped" };
-  }
-  if (key === "Rise" && m.rise_lim_s > 0 || key === "Fall" && m.fall_lim_s > 0) return { mark: "<", why: "Too fast" };
-  return null;
+  const s = measSaid(key, m);
+  return s && (s.why === "Clipped" || s.why === "Too fast") ? s : null;
 }
 
 // measReset starts a new population: every count from zero, the spread

@@ -163,11 +163,11 @@ function measWhy(key, m, ch) {
   if (!readsNow(frame)) return "Waiting for a capture at the new settings";
   if (!view["c" + ch]) return chanName(ch) + " is hidden";
   if (!m) return "No reading for " + chanName(ch) + " in this capture";
-  const b = measBound(key, m);
-  if (b && b.why === "Clipped") return "The signal goes past the converter's range: increase V/div or move it back";
-  if (measUnknown(key, m)) return "The live picture holds the record's extremes, which do not tell a mean or RMS: stop to measure every sample";
-  if (m.shoot_unknown && /shoot/.test(key)) return "The signal settles at no top and base, or its edge is too slow to see one";
-  if (m.gaps && /Freq|Period|Duty|Width|Rise|Fall/.test(key)) return "No stretch between the roll's gaps holds a whole period: Roll mode Stream has no gaps";
+  const b = measSaid(key, m) || { why: "" };
+  if (b.why === "Clipped") return "The signal goes past the converter's range: increase V/div or move it back";
+  if (b.why === "Envelope") return "The live picture holds the record's extremes, which do not tell a mean or RMS: stop to measure every sample";
+  if (b.why === "No levels") return "The signal settles at no top and base, or its edge is too slow to see one";
+  if (b.why === "Gaps") return "No stretch between the roll's gaps holds a whole period: Roll mode Stream has no gaps";
   if (/Freq|Period|Duty|Width|Rise|Fall/.test(key)) return "No complete period or edge in the record";
   return "Unavailable for this capture";
 }

@@ -103,6 +103,10 @@ type Result struct {
 	// PairsFollow: a live picture's pairs follow the signal (PairsResolve), so
 	// that a math trace or an X-Y figure can be drawn from them.
 	PairsFollow bool `json:"pairs_follow,omitempty"`
+	// Said tells of each figure that is not exact or not
+	// there (View.Said): the page shows it so and decides nothing itself. A pointer,
+	// for Results are compared.
+	Said *[]Saying `json:"said,omitempty"`
 	// Dense: the envelope's buckets mostly span the swing, whatever the
 	// samples told of its mean since (EnvAliased).
 	Dense bool `json:"-"`

@@ -42,17 +42,18 @@ now += 4000;
 assert.equal(c.measNote(), "", 'and gone after 4 s');
 // a clipped record's peaks and a rise the samples do not resolve are bounds:
 // marked, counted, and no mean of them (REQ-DSO-311)
-assert.equal(JSON.stringify(c.measBound("Vpp", { clip_high: true })), '{"mark":">","why":"Clipped"}');
-assert.equal(c.measBound("Vmin", { clip_high: true }), null, 'the low end stands');
-assert.equal(c.measBound("Vmin", { clip_low: true }).mark, "<");
-assert.equal(c.measBound("Vmean", { clip_low: true, clip_high: true }).mark, "");
-for (const k of ["Freq", "Period"]) assert.equal(c.measBound(k, { clip_low: true, clip_high: true }), null, k);
-for (const k of ["Duty", "+Width", "-Width", "Vrms", "Rise"]) assert.equal(c.measBound(k, { clip_high: true }).mark, "", k); // the record does not tell
-assert.equal(c.measBound("Rise", { rise_lim_s: 2e-9 }).mark, "<");
+const cut = { id: "pkpk", mark: ">", why: "Clipped" };
+assert.equal(c.measBound("Vpp", { vpp: 1, said: [cut] }), cut);
+assert.equal(c.measBound("Vmin", { vmin: 1, said: [{ ...cut, id: "max" }] }), null, 'the scope says nothing of it: it stands');
+assert.equal(c.measBound("Vmean", { said: [{ id: "mean", mark: "", why: "Envelope" }] }), null);
+assert.ok(Number.isNaN(c.measValue("Vmean", { vmean: 1, said: [{ id: "mean", mark: "", why: "Envelope" }] })), 'no reading, no value');
+assert.ok(Number.isNaN(c.measValue("Overshoot", { overshoot: 0, said: [{ id: "ovsh", mark: "", why: "No levels" }] })));
+assert.equal(c.measValue("Overshoot", { overshoot: 12 }), 12, 'of a single step too, where the scope says no word against it');
+assert.equal(c.measValue("Rise", { rise_s: 1e-9, rise_lim_s: 2e-9, said: [{ id: "rise", mark: "<", why: "Too fast" }] }), 2e-9);
 // TRLC-LINKS: REQ-DSO-217
 c.measRender = () => {};
 c.measReset("");
-for (let k = 0; k < 3; k++) { c.frame = { seq: 50 + k, meas_seq: 50 + k, m1: { vpp: 1.6, clip_high: true, freq: 1e3, has_timing: true } }; c.measAccumulate(); }
+for (let k = 0; k < 3; k++) { c.frame = { seq: 50 + k, meas_seq: 50 + k, m1: { vpp: 1.6, said: [cut], freq: 1e3, has_timing: true } }; c.measAccumulate(); }
 assert.equal(c.count("1:Vpp"), 0, 'a bound is no value to average');
 assert.equal(c.bounds("1:Vpp"), 3, 'and counted');
 assert.equal(c.count("1:Freq"), 3);

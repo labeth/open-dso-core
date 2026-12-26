@@ -58,10 +58,64 @@ func (r *Result) Value(id string) float64 {
 	return v
 }
 
-// shootKnown reports an overshoot and a preshoot: an envelope alone holds no
-// edge shape, and a triangle has no levels - unknown, not 0 % (the web shows
-// it so).
+// shootKnown reports an overshoot and a preshoot: the record holds an edge (one
+// is enough: a single step has them) of a signal that settles at a top and a base,
+// and its shape. An envelope alone holds no
+// edge shape, and a triangle has no levels - unknown, not 0 %.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
 func (r *Result) shootKnown() bool {
-	return r.HasTiming && !r.ShootUnknown && (!r.EnvTiming || r.EdgeShape)
+	return (r.HasTiming || r.RiseS > 0 || r.FallS > 0) && !r.ShootUnknown && (!r.EnvTiming || r.EdgeShape)
+}
+
+// Saying is how a figure that is not exact reads: the mark before it, "" for no
+// figure at all, and why ("" when the record merely lacks it).
+type Saying struct {
+	ID   string `json:"id"` // the parameter
+	Mark string `json:"mark"`
+	Why  string `json:"why"`
+}
+
+// Of is what r's Said tells of parameter id, false when it is a plain number.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func (r *Result) Of(id string) (Saying, bool) {
+	if r != nil && r.Said != nil {
+		for _, s := range *r.Said {
+			if s.ID == id {
+				return s, true
+			}
+		}
+	}
+	return Saying{}, false
+}
+
+// ids are the parameters, by the panel's names.
+var ids = [...]string{
+	"pkpk", "max", "min", "ampl", "top", "base", "mean", "rms", "acrms", "freq", "period", "duty",
+	"rise", "fall", "pwid", "nwid", "ovsh", "prsh",
+}
+
+// Said is r as v shows it, for a surface that has no measure package: each of
+// its figures that is no plain number told of (Result.Said), and 0 where a level
+// is less than a 256th of a code, which nothing resolves (a mean of 23 uV at
+// 1 V/div).
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func (v View) Said(r *Result) *Result {
+	if r == nil {
+		return nil
+	}
+	c := *r
+	c.settle(math.Abs(v.VoltsPerCode) / 256)
+	said := make([]Saying, 0, len(ids))
+	c.Said = &said
+	for _, id := range ids {
+		b, why := c.BoundOf(id)
+		if none := math.IsNaN(c.Value(id)); none || b != Exact {
+			mark := b.Mark()
+			if none {
+				mark = ""
+			}
+			said = append(said, Saying{id, mark, why})
+		}
+	}
+	return &c
 }

@@ -79,3 +79,27 @@ func TestBoundsOfShortClippedPulses(t *testing.T) {
 		t.Errorf("the overshoot is %v", b)
 	}
 }
+
+// What the page is told: each figure that is not a plain number, and 0 for a mean
+// under what a record resolves.
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+func TestSaid(t *testing.T) {
+	f, v := cutPulses(10000, 1000, 100)
+	r := v.Said(v.Shown(f, 0))
+	if s, _ := r.Of("max"); s.Mark != ">" || s.Why != WhyClipped {
+		t.Errorf("max: %+v", s)
+	}
+	if s, is := r.Of("duty"); !is || s.Mark != "" {
+		t.Errorf("duty: %+v %v", s, is)
+	}
+	if s, is := r.Of("min"); is {
+		t.Errorf("min: %+v", s)
+	}
+	flat := View{VoltsPerCode: .04}.Said(&Result{Vmean: 23.4e-6, Vmax: .02})
+	if flat.Vmean != 0 || flat.Vmax != .02 {
+		t.Errorf("a mean of 23.4 uV at 1 V/div reads %g V", flat.Vmean)
+	}
+	if s, is := flat.Of("freq"); !is || s != (Saying{ID: "freq"}) {
+		t.Errorf("no period: %+v %v", s, is)
+	}
+}

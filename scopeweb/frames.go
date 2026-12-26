@@ -365,7 +365,7 @@ func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame, with func(func(*s
 				continue
 			}
 			if f.Reads(st.Running, st.ScaleGen) {
-				tr.Meas = traceMeas(f, at, &own, cpl).WithClip(low, high)
+				tr.Meas = measure.View{VoltsPerCode: own.Scale.PerCode * own.Format.Unit8()}.Said(traceMeas(f, at, &own, cpl).WithClip(low, high))
 			}
 		}
 	})
@@ -595,7 +595,7 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 		of := func(ch int) (*measure.Result, bool) {
 			w := measure.View{VoltsPerCode: vpc[ch], OffV: moff[ch], SampleS: f.SampleS, Coupling: cpl[ch], Invert: inv[ch]}
 			low, high := traceClips(f, ch) // the raw rail state, before the coupling
-			return w.Ends(w.Measure(f, ch).WithClip(low, high)), low || high
+			return w.Said(w.Ends(w.Measure(f, ch).WithClip(low, high))), low || high
 		}
 		v.M1, v.Clip1 = of(0)
 		v.M2, v.Clip2 = of(1)
