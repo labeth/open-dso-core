@@ -290,3 +290,30 @@ func TestHDMaskMarksStayAtTheChannel(t *testing.T) {
 		}
 	}
 }
+
+// On an inverted channel the mask tests the same signal and is drawn turned over with
+// the trace: the record it was made from passes and lies in the band shown.
+// TRLC-LINKS: REQ-DSO-014, REQ-DSO-403, REQ-DSO-404
+func TestHDMaskTurnsWithTheTrace(t *testing.T) {
+	r := hdMaskHand(t)
+	r.draw()
+	low, high := slices.Clone(r.v.Mask.Low), slices.Clone(r.v.Mask.High)
+	r.inv.on[0] = true
+	r.test(hdMaskTone(), engine.MaskBasis{})
+	if k := r.engineMask().Counts(); k.Fail != 0 {
+		t.Fatalf("inverted, the mask's own signal fails: %+v", k)
+	}
+	step, some := float32(1/25.), 0 // turned about 127.5, a code's step at the most
+	for i := range low {
+		if low[i] > high[i] {
+			continue
+		}
+		some++
+		if a, b := r.v.Mask.Low[i], r.v.Mask.High[i]; max(a+high[i], -a-high[i]) > step+1e-4 || max(b+low[i], -b-low[i]) > step+1e-4 {
+			t.Fatalf("column %d: %g to %g, inverted %g to %g", i, low[i], high[i], a, b)
+		}
+	}
+	if some == 0 {
+		t.Error("no band")
+	}
+}

@@ -78,6 +78,15 @@ func TestTheTriggerGoesWithTheTrace(t *testing.T) {
 	if !m.State().Equal(was) {
 		t.Errorf("inverted back: %+v, was %+v", m.State(), was)
 	}
+	z := Zone{Ch: 0, VLo: .5, VHi: 1}
+	if err := m.Change(func(s *State) error { s.Zones, s.ZoneMode = []Zone{z}, ZoneTrigger; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	m.SetMirrored(0, true, true) // a zone stays about the same part of the record
+	if s := m.State(); s.Zones[0] != z || s.Unmirrored().Zones[0] != z {
+		t.Errorf("a zone went from %+v to %+v", z, s.Zones[0])
+	}
+	m.SetMirrored(0, false, true)
 	m.SetMirrored(0, true, false)
 	if s := m.State(); s.Trigger.LevelV() != 1.5 || s.Trigger.Slope() != hal.Rising || s.CaptureGen == was.CaptureGen {
 		t.Errorf("a setup's invert: level %g, slope %v, capture %d", s.Trigger.LevelV(), s.Trigger.Slope(), s.CaptureGen)
