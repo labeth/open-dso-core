@@ -151,7 +151,7 @@ func (r *Result) WithEdgeDetail(voltsPerCode, offV float64, windows ...EdgeWindo
 			sq += t.Vrms * t.Vrms
 			count++
 		}
-		if t != nil && !r.HasTiming && t.HasTiming {
+		if t != nil && !r.HasTiming && t.HasTiming && r.wholeEdge(t) { // a ripple's period is not the signal's
 			period.add(t.Period)
 			pos.add(t.PosWidthS)
 			neg.add(t.NegWidthS)
@@ -240,11 +240,11 @@ func (r *Result) Inverted() *Result {
 	c.RiseS, c.FallS = r.FallS, r.RiseS
 	c.RiseCoarse, c.FallCoarse, c.RiseLimS, c.FallLimS = r.FallCoarse, r.RiseCoarse, r.FallLimS, r.RiseLimS
 	c.ClipLow, c.ClipHigh = r.ClipHigh, r.ClipLow
+	c.PeakLow, c.PeakHigh = r.PeakHigh, r.PeakLow
 	c.PosWidthS, c.NegWidthS = r.NegWidthS, r.PosWidthS
 	if r.HasTiming && r.Duty != 0 {
 		c.Duty = 100 - r.Duty
 	}
-	c.PeakLow, c.PeakHigh = r.PeakHigh, r.PeakLow
 	return &c
 }
 
