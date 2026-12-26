@@ -213,3 +213,50 @@ func TestEnvelopeReadingsOfCoupledAveragedAndClippedTraces(t *testing.T) {
 		t.Errorf("averaged: mean %g (unknown %v), AC RMS unknown %v", r.Vmean, r.MeanUnknown, r.ACUnknown)
 	}
 }
+
+// The moments of extremes are the sums their definition states, whatever the
+// length and however far the codes swing.
+// TRLC-LINKS: REQ-DSO-017
+func TestPairMomentsAreTheirDefinition(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	for _, n := range []int{1, 2, 3, 1023, 1024, 1025, 2048, 5000} {
+		for _, swing := range []int{0, 7, 255} {
+			env := make([]uint8, 2*n)
+			for i := range env {
+				env[i] = uint8(r.IntN(swing + 1))
+				if swing == 255 && r.IntN(3) == 0 {
+					env[i] = uint8(255 * (i & 1))
+				}
+			}
+			mid := func(j int) int {
+				j = min(max(j, 0), n-1)
+				return int(env[2*j]) + int(env[2*j+1])
+			}
+			var sum, sumsq, high2, over, over2 int
+			for j := range n {
+				m, h, step := mid(j)-256, int(env[2*j])-int(env[2*j+1]), mid(j+1)-mid(j-1)
+				u := max(4*max(h, -h)-max(step, -step), 0)
+				sum, sumsq, high2, over, over2 = sum+m, sumsq+m*m, high2+h*h, over+u, over2+u*u
+			}
+			of := 1 / float64(n)
+			mean, half2 := float64(sum)*of/2, float64(high2)*of/4
+			want := sample.Moments{
+				Mean: 128 + mean, Var: max(float64(sumsq)*of/4-mean*mean, 0) + half2/3,
+				MeanErr: float64(over) * of / 8 / math.Sqrt(3), VarErr: half2/2 + float64(over2)*of/64*2/3,
+			}
+			if got := pairMoments(env); got != want {
+				t.Errorf("%d pairs of 0..%d: %+v, want %+v", n, swing, got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkPairMoments(b *testing.B) {
+	env := make([]uint8, 4096)
+	for i := range env {
+		env[i] = uint8(i * 37)
+	}
+	for b.Loop() {
+		pairMoments(env)
+	}
+}

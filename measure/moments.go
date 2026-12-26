@@ -329,20 +329,33 @@ func pairMoments(env []uint8) sample.Moments {
 	if n == 0 {
 		return sample.Moments{}
 	}
-	mid := func(j int) int { // twice the middle
-		j = min(max(j, 0), n-1)
-		return int(env[2*j]) + int(env[2*j+1])
-	}
+	// Sums over a block of pairs fit 32 bits: a multiply a term on a 32-bit core.
+	const block = 1024
 	var sum, sumsq, high2, over, over2 int64 // of twice the middles, of the heights, of four times the rest
-	for j := range n {
-		m, h := mid(j)-2*sample.Mid8, max(env[2*j], env[2*j+1])-min(env[2*j], env[2*j+1])
-		step := mid(j+1) - mid(j-1)
-		u := int64(max(4*int(h)-max(step, -step), 0)) // of a half height, in eighths
-		sum += int64(m)
-		sumsq += int64(m * m)
-		high2 += int64(h) * int64(h)
-		over += u
-		over2 += u * u
+	last := int(env[0]) + int(env[1])
+	at := last // twice the middle of the pair at j, last of the one before
+	for from := 0; from < n; from += block {
+		to := min(from+block, n)
+		var s int32
+		var sq, h2, o, o2 uint32
+		for j := from; j < to; j++ {
+			next := at
+			if j+1 < n {
+				next = int(env[2*j+2]) + int(env[2*j+3])
+			}
+			h := int(env[2*j]) - int(env[2*j+1])
+			h = max(h, -h)
+			step := next - last
+			m, u := at-2*sample.Mid8, max(4*h-max(step, -step), 0) // u of a half height, in eighths
+			s += int32(m)                                          //nolint:gosec // G115: within +-256
+			sq += uint32(m * m)                                    //nolint:gosec // G115: at most 2^16
+			h2 += uint32(h * h)                                    //nolint:gosec // G115: at most 2^16
+			o += uint32(u)                                         //nolint:gosec // G115: at most 1020
+			o2 += uint32(u * u)                                    //nolint:gosec // G115: at most 2^20
+			last, at = at, next
+		}
+		sum, sumsq, high2 = sum+int64(s), sumsq+int64(sq), high2+int64(h2)
+		over, over2 = over+int64(o), over2+int64(o2)
 	}
 	of := 1 / float64(n)
 	mean, half2 := float64(sum)*of/2, float64(high2)*of/4
