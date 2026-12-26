@@ -315,10 +315,10 @@ func (h Hold) Share(who Holder) Hold {
 // TRLC-LINKS: REQ-DSO-1003
 func (h *Hold) Drop() {
 	l, id := h.l, h.id
-	h.l = nil
 	if l == nil {
-		return
+		return // and nothing written: readers may share a frame that holds none
 	}
+	h.l = nil
 	s := l.of
 	s.mu.Lock()
 	defer s.mu.Unlock()
