@@ -73,6 +73,17 @@ run(async (t) => {
     return null;
   };
 
+  // captures keeps the page's next capture back until the returned function runs,
+  // as a slow sweep does: here one came before the status that names the setting,
+  // and no old number had the time to stand under it.
+  // TRLC-LINKS: REQ-DSO-311
+  const captures = async () => {
+    let go, asked; const gate = new Promise((ok) => { go = ok; }), waits = new Promise((ok) => { asked = ok; });
+    await page.route("**/api/frame.bin*", async (route) => { asked(); await gate; await route.continue(); });
+    await waits; // what was under way has come
+    return async () => { go(); await page.unroute("**/api/frame.bin*"); };
+  };
+
   let blanks = 0;
   for (const running of [true, false]) {
     if (!running) { await outside("STOP"); await t.until(() => page.evaluate(() => st && !st.running), "the page says that the scope stopped", 10000); }
@@ -83,9 +94,11 @@ run(async (t) => {
       for (const line of c.lines) {
         const name = `${running ? "running" : "stopped"}, ${line}`;
         if (!from) { t.ok(false, `${name}: no readings before it`); from = await settled(c.id); continue; }
+        const release = running && !c.told ? await captures() : null;
         await page.evaluate((id) => watch(id), c.id);
         await outside(line);
         const changed = await page.waitForFunction(([id, was]) => seenNow(id).shown !== was, [c.id, from.shown], { timeout: 15000 }).then(() => true, () => false);
+        if (release) await release();
         const to = await settled(c.id);
         const { seen, n } = await page.evaluate(() => { watched.on = false; return watched; });
         t.ok(changed && to && to.shown !== from.shown, `${name}: the page shows it (${from.shown}, then ${to && to.shown}) and readings (${n} looks)`);
