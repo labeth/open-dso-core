@@ -64,7 +64,7 @@ func guideJobs(ws wsview.WS) []viewJob {
 		eye.ui.busEye = true
 		return []viewJob{{busViews[0], "packet", "pick bytes"}, two(busViews[1], eye), {busViews[2], "what stops it", "transcript"}, {busViews[3], jobNone, ""}}
 	case wsview.Spectrum:
-		return []viewJob{spec(specViews[0]), spec(specViews[1]), {viewName(specViews[2]), "point", "delta"}, {viewName(specViews[3]), "page", ""}}
+		return []viewJob{spec(specViews[0]), spec(specViews[1]), {viewName(specViews[2]), "point", "delta"}, {viewName(specViews[3]), "page", "its action: clear, arm, swap inputs, take a point"}}
 	case wsview.Measure:
 		return []viewJob{{"Statistics", jobNone, "time cursors"}, {"All values", "", ""}, {"Over " + itoa(wsview.MeasRows) + " readouts", measJobs[2], "time cursors"}, cursors("Either")}
 	}
@@ -84,12 +84,12 @@ var guideKeys = []struct {
 	{[]string{KeyAuto}, "Auto", "fit the scales to the signal; in BUS, find the bus"},
 	{[]string{KeyDefaultSetup}, "Default", "factory settings, in SCOPE; press again within 10 s: undo"},
 	{[]string{KeyMenu}, "Menu On/Off", "the workspace's sheet; back from any menu"},
-	{[]string{KeyDisplay}, "Display", "focus view: the plot alone; again or F1-F5: back"},
+	{[]string{KeyDisplay}, "Display", "focus view: the plot alone; again or F1-F5: back; no plot or a menu open: the VIEW tab"},
 	{[]string{KeyCh1, KeyCh2, KeyCh3, KeyCh4}, "1, 2", "channel on, off (what still reads it stays sampled)"},
 	{[]string{KeyCh1VdivPush, KeyCh2VdivPush, KeyCh3VdivPush, KeyCh4VdivPush}, "V/DIV push", "the channel's tab"},
 	{[]string{KeyCh1PosPush, KeyCh2PosPush, KeyCh3PosPush, KeyCh4PosPush}, "Position push", "the channel's offset to 0 V"},
 	{[]string{KeyTrigLvlPush, KeySet50}, "Level push, 50%", "trigger level to 50 % of the signal (0 V: TRIG tab)"},
-	{[]string{KeyHorizPosPush}, "Horizontal push", "the trigger to the centre, always"},
+	{[]string{KeyHorizPosPush}, "Horizontal push", "the trigger to the centre (SPECTRUM's Sound: a take to its trigger)"},
 	{[]string{KeyTdivPush}, "S/DIV push", "zoom on, off"},
 	{[]string{KeyAdjustPush}, ctlAdjustPush, "the view's other job, as its line says"},
 	{[]string{KeyForce}, "Force", "trigger once now"},

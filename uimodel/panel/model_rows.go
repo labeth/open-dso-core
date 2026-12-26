@@ -692,7 +692,7 @@ func chanRows(ch int) []*row {
 		func(s *sv) bool { return s.inv[ch] }, func(c *Controller, on bool) error { return c.setInvert(ch, on) })
 	on := &row{
 		id: p + "on", label: "Channel", kind: wsview.Enum,
-		help: "Show or hide the channel's trace.", knob: "The " + strconv.Itoa(ch+1) + " key opens this tab and switches the channel on.",
+		help: "Show or hide the channel's trace.", knob: "The " + strconv.Itoa(ch+1) + " key switches the channel on or off; its V/DIV push opens this tab.",
 		opts: staticOpts(onOff),
 		get:  func(s *sv) int { return b2ic(s.chDisp[ch]) },
 		set:  func(c *Controller, v int) error { return c.setChanShown(ch, v == 1) },
@@ -727,7 +727,7 @@ func timeRows() []*row {
 		return math.Round(finiteOr(s.st.TrigPosFrac) * 100)
 	}, constLim(0, 100), constStep(1), func(c *Controller, v float64) error { return c.setTrigPos(v / 100) }, fmtPct)
 	pos.help = "Where the trigger sits across the screen (50 % = centre)."
-	pos.knob = "The Position knob in every workspace; its push = centre, always."
+	pos.knob = "The Position knob, its push = centre: everywhere but in SPECTRUM's Sound view and in a menu."
 	pos.presets = func(*sv) []preset {
 		return []preset{{t: "Centre", run: (*Controller).centreTrigger}, {t: "10 %", v: 10}, {t: "90 %", v: 90}}
 	}
@@ -2230,7 +2230,7 @@ func fileRows() []*row {
 	for n := 1; n <= setupSlots; n++ {
 		rows = append(rows, &row{
 			id: fmt.Sprintf("file.setup%d", n), label: fmt.Sprintf("Setup %2d", n), kind: wsview.Slot, slot: n,
-			help: fmt.Sprintf("Setup memory %d: Save stores every setting and the workspace (over a used slot, Replace asks first); Recall restores them, not a waveform.", n),
+			help: fmt.Sprintf("Setup memory %d: Save stores the workspace and every setting but the colours, the typeface, the screen saver and the mask (over a used slot, Replace asks first). Recall restores them, not a waveform.", n),
 			acts: func(s *sv) []act {
 				return []act{
 					{id: "save", t: choose(s.slotUsed[n], "Replace", "Save"), run: func(c *Controller) error { return c.saveSlotAct(n) }},
