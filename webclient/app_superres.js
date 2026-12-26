@@ -122,6 +122,7 @@ function srRemeasure(f) {
     f["m" + s.n] = null;
     const q = srAsk(s.codes, SR_MEAS_MAX);
     if (!q) continue;
+    // TRLC-LINKS: REQ-DSO-019
     const at = (c) => Math.round((128 + (c - 128) / q.scale) * 256), [lo, hi] = srRails(s.rail);
     const ends = !s.comp ? "&lo=" + at(lo) + "&hi=" + at(hi) : s.cut ? "&cut=" + s.cut : "";
     fetch("/api/measure?vpc=" + s.vpc * q.scale + "&off=" + s.off + "&dt=" + s.dt * q.step + "&cpl=" + s.cpl + "&inv=" + inv + ends, { method: "POST", body: q.words })

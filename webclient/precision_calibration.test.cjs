@@ -68,6 +68,7 @@ assert.throws(()=>c.precisionWindow([100,248,100],0,1,1,4096,[8,248]),/unclipped
   const x=20e6*2e-9, sig=Array.from({length:25000},(_,i)=>128+25*Math.sin(2*Math.PI*x*i));
   const w=c.precisionWindow(sig,0,1,2e-9,4096);
   assert.equal(w.k,7);
+  // TRLC-LINKS: REQ-DSO-205
   const pp=f=>2*Math.abs(f.amplitude)*.04;
   assert.ok(Math.abs(pp(c.precisionFitSignal(w.y,w.dt,20e6,"sine",w.k))-2)<.002);
   assert.ok(Math.abs(pp(c.precisionPeriodicFit(w.y,w.dt,20e6,w.k))-2)<.002);

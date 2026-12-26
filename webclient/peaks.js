@@ -228,7 +228,9 @@ function fftFinish(x, nyq, bandHz, win, droopHz, loss, recNyq, step) {
   if (!s) return null;
   s.x = x; s.points = 2 * s.half; s.fs = 2 * nyq; s.binHz = nyq / s.half; s.rbwHz = s.enbw * s.binHz;
   s.mean = 1;
+  // TRLC-LINKS: REQ-DSO-070
   s.recDrop = (hz) => droopHz > 0 ? cic3Droop(hz, droopHz) : 1; // of the record itself, before x
+  // TRLC-LINKS: REQ-DSO-070
   s.drop = (hz) => (loss && hz > 0 ? loss(hz / (2 * nyq)) : 1) * s.recDrop(hz);
   if (recNyq) {
     const kb = Math.min(s.half, Math.floor(s.points * step / 2));

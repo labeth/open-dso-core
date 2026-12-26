@@ -15,7 +15,9 @@ const c = { ...lib, sr: { lanes: [1, 2] }, st: { cpl1: 0, cpl2: 1 }, frame: null
   // TRLC-LINKS: REQ-DSO-019
   updateMeas: () => { shown++; },
   // TRLC-LINKS: REQ-DSO-019
-  fetch: async (url, req) => { asked.push([url, req.body]); return { ok: true, json: async () => ({ ok: true, meas: { vmax: asked.length } }) }; } };
+  fetch: async (url, req) => { asked.push([url, req.body]); return { ok: true,
+    // TRLC-LINKS: REQ-DSO-019
+    json: async () => ({ ok: true, meas: { vmax: asked.length } }) }; } };
 vm.createContext(c);
 vm.runInContext(code, c);
 (async () => {

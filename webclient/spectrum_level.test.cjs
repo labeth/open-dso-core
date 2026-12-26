@@ -34,6 +34,7 @@ for (const band of [0, 1.05e6]) { // the whole Nyquist, and a capture filter's b
   for (let i = 0; i < n; i++) g[i] = 128 + amp * Math.sin(2 * Math.PI * hz * i * dt);
   const s = peaks.fftReduce(g, 0.5 / dt, 0, 8192, 0, rate);
   c.specMemo[1] = { spec: s, src: g };
+  // TRLC-LINKS: REQ-DSO-070
   c.peakSpanS = (x) => x.length * dt;
   const p = peaks.detectPeaks(s, { maxPeaks: 1 })[0], level = 10 ** (c.peakDBV(1, p) / 20) * Math.SQRT2;
   assert.ok(Math.abs(level - 1.6) < 0.02 && Math.abs(c.peakVolts(1, p) - 1.6) < 0.02, `Level ${level.toFixed(3)} V, Amplitude ${c.peakVolts(1, p).toFixed(3)} V, want 1.6`);
