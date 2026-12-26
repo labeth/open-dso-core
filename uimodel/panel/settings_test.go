@@ -220,6 +220,18 @@ func (i *fakeInverter) Inverted() [2]bool { return i.inv }
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-089
 func (i *fakeInverter) SetInverted(ch int, on bool) { i.inv[ch&1] = on }
 
+// The Invert row's help says what the invert does to the figures: they are of
+// the volts shown; the transferred waveform is not.
+// TRLC-LINKS: REQ-DSO-212
+func TestInvertHelpTellsWhatFollows(t *testing.T) {
+	for _, id := range []string{"ch1.invert", "ch2.invert"} {
+		h := rowByID[id].help
+		if strings.Contains(h, "true polarity") || !strings.Contains(h, "measurements are in the inverted volts") || !strings.Contains(h, "WF?") {
+			t.Errorf("%s: %q", id, h)
+		}
+	}
+}
+
 // A saved setup brings back the channel invert, the cursors (mode, A and B,
 // the one Adjust moves) and the zoom, on a recall and over a restart.
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-211
