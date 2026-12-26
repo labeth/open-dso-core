@@ -521,7 +521,8 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	// A FORCE press the wait had no time to take is this frame's: shown
 	// even in NORMAL. AUTO's own forced trigger is no user's: its frame
 	// passes AUTO's gate like any untriggered one.
-	user := a.UserForced || c.inst.TakeForce()
+	pressed := c.inst.TakeForce() // of a record that triggered: taken, and it stays the trigger's
+	user := a.UserForced || pressed && !st.Triggered
 	forced := st.Forced || user
 	c.details(ctx, f, w, st.Triggered && !forced)
 	c.times.detail = time.Now()
@@ -537,6 +538,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	placed := c.placeTrigger(f, false, forced)
 	c.stopped.at.checked, c.stopped.at.noEdge = true, !placed
 	c.sayTrigger(st, placed)
+	user = user || pressed && !placed // no edge there after all: shown for the press
 	v := Verdict{Qualified: st.Triggered && !forced && placed, Complete: true, UserForced: user}
 	if st.Unsettled { // drawn, and nothing more
 		v.Complete = false

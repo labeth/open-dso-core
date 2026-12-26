@@ -306,9 +306,10 @@ func (l *Loop) armAndWait(ctx context.Context, cp Capture, armAt time.Time) (a A
 		triggered = triggered || st.Triggered
 		// AUTO forces after its wait, unless the hardware triggered: the
 		// record then only fills its post-trigger part; FORCE forces once
-		// now, and that frame is shown even in NORMAL.
+		// now, and that frame is shown even in NORMAL. A record that triggered is
+		// never forced: it fills, and stays the trigger's.
 		autoDue := cp.AutoWait > 0 && AutoForceDue(cp.Norm, c.Running(), st.Triggered, clk.Now().Sub(armAt), cp.AutoWait)
-		if cp.Normal && !a.Forced && !autoDue && c.TakeForce() {
+		if cp.Normal && !a.Forced && !autoDue && !st.Triggered && c.TakeForce() {
 			a.UserForced, autoDue = true, true
 		}
 		if cp.Normal && !a.Forced && autoDue {
