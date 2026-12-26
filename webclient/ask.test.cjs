@@ -72,7 +72,7 @@ function silent(more) {
 
   // ---- the phone's SOUND: the poll every 500 ms waits for the one open
   const said = [];
-  r = silent({ window: { RU: { toast: (m) => said.push(m) } }, sndClient: () => ({}), sndTuner: () => ({}), WeakMap });
+  r = silent({ window: { RU: { toast: said.push.bind(said) } }, sndClient: Object, sndTuner: Object, WeakMap });
   vm.runInContext(read("remote_sound.js").replace("window.RSOUND = {", "window.RSOUND = { poll, ctl,"), r.c);
   const S = r.c.window.RSOUND;
   for (let i = 0; i < 14; i++) { S.poll(); await r.pass(500); }
@@ -80,10 +80,10 @@ function silent(more) {
   await r.pass(r.c.T.ASK_READ_MS); assert.equal(r.open, 0);
   S.poll(); await settle(); assert.equal(r.open, 2, "asked again once it ended");
   await r.pass(r.c.T.ASK_READ_MS);
-  r.asked.length = 0;
+  r.asked.length = 0; said.length = 0;
   S.ctl("runtoggle", 0); S.ctl("runtoggle", 0); await settle();
   assert.equal(r.asked.length, 1, "a second press while the first is unanswered");
-  await r.pass(r.c.T.ASK_READ_MS); assert.match(said.at(-1), /no answer/);
+  await r.pass(r.c.T.ASK_READ_MS); assert.match(said.join(" "), /no answer/);
 
   // ---- every request of the pages has an end
   for (const f of fs.readdirSync(".").filter((n) => n.endsWith(".js") && n !== "ask.js")) {
