@@ -134,3 +134,64 @@ func standsAt(t *testing.T, name string, f *sample.Frame, tdiv, pos, edge float6
 		t.Errorf("%s: the cursors a period apart read %q", name, r)
 	}
 }
+
+// A zone and a mask stand on a stopped record's signal at
+// another time/div, as the trace does.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-008
+func TestMarksOfARecordStandOnItAtAnotherTimeDiv(t *testing.T) {
+	const cols = 5000
+	for _, now := range []float64{200e-6, 500e-6, 100e-6} {
+		f := takenAt(200e-6, cols, cols, cols/2)
+		hud := HUD{Ch: [MaxChans]Channel{{VdivV: 1, Show: true}}, NumChans: 1, TdivS: now, TrigPosFrac: .5, ChanExplicit: true}
+		column := func(at float64) int { return int((at/(10*now) + .5) * float64(fullPlot.w)) } // of a time from the trigger
+		inked := func(sf *Image565, c Color) (first, last int) {
+			first, last = -1, -1
+			for x := range fullPlot.w {
+				for y := range m800.H {
+					if at565(sf, x, y) == pack565(c) {
+						if first < 0 {
+							first = x
+						}
+						last = x
+						break
+					}
+				}
+			}
+			return first, last
+		}
+		near := func(what string, got, want int) {
+			t.Helper()
+			if got < want-3 || got > want+3 {
+				t.Errorf("at %g us/div %s at column %d, want %d", now*1e6, what, got, want)
+			}
+		}
+
+		hud.Zones = []Zone{{DtLoS: -200e-6, DtHiS: 300e-6, VLo: -1, VHi: 1}}
+		win, xc, pos := traceWindow(f, hud, frameValid(f))
+		sf := NewImage565(m800)
+		drawZoneMask(sf, fullPlot, f, hud, win, xc, pos)
+		a, b := inked(sf, colOK)
+		near("the zone begins", a, column(-200e-6))
+		near("the zone ends", b, column(300e-6))
+
+		hud.Zones, hud.MaskMode, hud.MaskWin, hud.MaskSampleS, hud.MaskTdivS = nil, 1, cols, f.SampleS, 200e-6
+		hud.MaskLo, hud.MaskHi = make([]uint8, cols), make([]uint8, cols)
+		for i := range hud.MaskLo { // a step at the trigger
+			hud.MaskLo[i], hud.MaskHi[i] = 60, 200
+			if i >= cols/2 {
+				hud.MaskLo[i], hud.MaskHi[i] = 100, 160
+			}
+		}
+		sf = NewImage565(m800)
+		drawZoneMask(sf, fullPlot, f, hud, win, xc, pos)
+		a, b = inked(sf, colMask)
+		near("the mask begins", a, max(column(-1e-3), 0))
+		near("the mask ends", b, min(column(1e-3), fullPlot.w-1))
+		for x := range fullPlot.w {
+			if at565(sf, x, sampleToY(160)) == pack565(colMask) {
+				near("the mask's step", x, column(0))
+				break
+			}
+		}
+	}
+}
