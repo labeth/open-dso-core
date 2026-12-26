@@ -86,14 +86,61 @@ function srRelabel(f) {
   for (const [, to, v] of moves) f[to] = v;
 }
 
+// srCpls are the couplings the lanes are shown with (0 DC, 1 AC, 2 GND): the raw
+// record is before them, the view after.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-096
+function srCpls() { return sr.lanes.map((n) => (typeof st !== "undefined" && st && st["cpl" + n]) || 0); }
+
+// srShows puts a view frame's two stacks on it as their channels show them
+// (coupled; the page draws a channel's invert), and what the scope is asked to
+// measure of them: raw the stacks as they were read, comp whether shown is
+// compensated.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-096
+function srShows(f, raw, shown, cpl, dt, rail, comp, lanes = sr.lanes) {
+  f.sr = [];
+  shown.forEach((codes, k) => {
+    const n = k + 1, c = cpl[k] || 0;
+    f["m" + n] = null;
+    if (!codes) return;
+    f.sr.push({ n: lanes[k], codes, vpc: f["vpc" + n], off: f["off" + n + "_v"], cpl: c, dt, rail, cut: comp ? srCut(raw[k], rail) : 0, comp });
+    f["c" + n] = srCouple(codes, c);
+    f["clip" + n] = srCut(raw[k], rail) > 0;
+    if (c) f["off" + n + "_v"] = 0;
+  });
+}
+
+// SR_MEAS_MAX is the most words the scope measures in one go.
+const SR_MEAS_MAX = 1 << 17;
+// srRemeasure asks the scope for the readings of view frame f, by the rules of its
+// own (measure.View): again when a channel's invert is another one.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-217
+function srRemeasure(f) {
+  for (const s of f.sr || []) {
+    const inv = chanInv(s.n) ? 1 : 0;
+    if (s.inv === inv) continue;
+    s.inv = inv;
+    f["m" + s.n] = null;
+    const q = srAsk(s.codes, SR_MEAS_MAX);
+    if (!q) continue;
+    const at = (c) => Math.round((128 + (c - 128) / q.scale) * 256), [lo, hi] = srRails(s.rail);
+    const ends = !s.comp ? "&lo=" + at(lo) + "&hi=" + at(hi) : s.cut ? "&cut=" + s.cut : "";
+    fetch("/api/measure?vpc=" + s.vpc * q.scale + "&off=" + s.off + "&dt=" + s.dt * q.step + "&cpl=" + s.cpl + "&inv=" + inv + ends, { method: "POST", body: q.words })
+      .then((r) => r.ok ? r.json() : null)
+      .then((r) => { if (r && r.ok && s.inv === inv) { f["m" + s.n] = r.meas; if (frame === f) updateMeas(); } })
+      .catch(() => { s.inv = undefined; }); // no answer: asked again with the next status
+  }
+}
+
 // ==== ETS: phase-coherent equivalent-time reconstruction of a free-run clock ==
 // TRLC-LINKS: REQ-DSO-019
 function srEtsInit(f, fref, dt) {
   const nbins = 4 * (+$("srK").value || 32); // K16→64, K32→128, K64→256 phase bins
   sr.etsSt = srEtsNew(nbins, dt);
+  sr.etsSt.rail = f.rail || null;
   sr.etsSt.f = fref; sr.etsSt.align = sr.alignCh;
   sr.etsSt.c[0].vpc = srVpc(f, 0) || 1 / 25; sr.etsSt.c[0].offV = srOff(f, 0);
   sr.etsSt.c[1].vpc = srVpc(f, 1) || 1 / 25; sr.etsSt.c[1].offV = srOff(f, 1);
+  sr.cpl = srCpls();
   sr.meta = { tdiv_s: f.tdiv_s, cols: f.cols, sample_s: dt };
 }
 
@@ -211,6 +258,7 @@ function srEvtIngest(f) {
     sr.st.align = sr.alignCh; sr.st.sampleS = dt;
     sr.st.c[0].vpc = srVpc(f, 0) || 1 / 25; sr.st.c[0].offV = srOff(f, 0);
     sr.st.c[1].vpc = srVpc(f, 1) || 1 / 25; sr.st.c[1].offV = srOff(f, 1);
+    sr.cpl = srCpls();
     sr.meta = { tdiv_s: f.tdiv_s, cols: f.cols, sample_s: dt, vpc1: srVpc(f, 0), vpc2: srVpc(f, 1) };
     const h = d.occ[0];
     // UART data spans end before parity/stop. Retain both plus decoder
@@ -249,6 +297,7 @@ function srIngest(f) {
     sr.st.c[0].offV = srOff(f, 0);
     sr.st.c[1].vpc = srVpc(f, 1) || 1 / 25;
     sr.st.c[1].offV = srOff(f, 1);
+    sr.cpl = srCpls();
     sr.meta = { tdiv_s: f.tdiv_s, cols: f.cols, sample_s: f.sample_s, vpc1: srVpc(f, 0), vpc2: srVpc(f, 1) };
     if (sr.lockRef) {
       // Seed THIS frame as the match reference, then run so matching frames stack.
@@ -546,6 +595,7 @@ function srMakeViewFrame() {
   // as the pink C2 trace, not swap into C1).
   let c1m = sr.st.align === 0 ? res.mean : res.mean2;
   let c2m = sr.st.align === 0 ? res.mean2 : res.mean;
+  const raw = [c1m, c2m];
   // Analog-falloff compensation: de-embed the measured chain rolloff on the
   // crunched fine grid so EVERY downstream view (Y-T/FFT/X-Y/measure) shows the
   // recovered signal. The stack's extra ENOB is the SNR headroom the boost
@@ -564,8 +614,6 @@ function srMakeViewFrame() {
     sr.compInfo.auto = !!opts.auto; sr.compInfo.budgetDb = opts.budgetDb; sr.compInfo.bitsGained = opts.bitsGained;
   }
   srUpdateCompInfo();
-  // TRLC-LINKS: REQ-DSO-019
-  const meas = (mean, ch) => mean ? srMeasure(mean, sr.st.c[ch].vpc, sr.st.c[ch].offV, dt) : null;
   // A gated stack's mean spans only the gate (gridL raw samples), not the whole
   // record — size the time axis and edge anchor to the grid actually served.
   const spanCols = sr.st.gated ? sr.st.gridL : n;
@@ -584,10 +632,9 @@ function srMakeViewFrame() {
     off1_v: sr.st.c[0].offV, off2_v: sr.st.c[1].offV,
     edge_frac: edgeFrac,
     win_frac: 1, depth: 0,
-    m1: meas(c1m, 0), m2: meas(c2m, 1),
-    clip1: false, clip2: false,
     trigd: true, interp: false, coherent: true, ptp: 0,
   };
+  srShows(frame, raw, [c1m, c2m], sr.cpl, dt, sr.st.rail, !!sr.compInfo);
   srRelabel(frame);
 }
 
@@ -601,6 +648,7 @@ function srMakeEtsViewFrame() {
   const nb = st.nbins, dtFine = r.periodS / nb;
   let c1m = r.c1 ? r.c1.mean : null;
   let c2m = r.c2 && r.c2.mean ? r.c2.mean : null;
+  const raw = [c1m, c2m];
   sr.compInfo = null;
   if (sr.comp && typeof srCompensate === "function" && dtFine > 0) {
     const rawNyq = 0.5 / dtFine; // fine-grid Nyquist (huge); comp cal caps itself
@@ -615,8 +663,6 @@ function srMakeEtsViewFrame() {
   // TRLC-LINKS: REQ-DSO-019
   const tile = (m) => { if (!m) return null; const out = new Float32Array(nb * 2); for (let i = 0; i < nb * 2; i++) out[i] = m[i % nb]; return out; };
   const c1t = tile(c1m), c2t = tile(c2m);
-  // TRLC-LINKS: REQ-DSO-019
-  const meas = (m, ch) => m ? srMeasure(m, st.c[ch].vpc, st.c[ch].offV, dtFine) : null;
   frame = {
     seq: frame ? frame.seq : 0, unchanged: false, sr_view: true,
     c1: c1t, c2: c2t, is_env: false,
@@ -624,9 +670,9 @@ function srMakeEtsViewFrame() {
     tdiv_s: sr.meta.tdiv_s, displayed_sdiv_s: sr.meta.tdiv_s,
     vpc1: st.c[0].vpc, vpc2: st.c[1].vpc, off1_v: st.c[0].offV, off2_v: st.c[1].offV,
     edge_frac: -1, win_frac: 1, depth: 0,
-    m1: meas(c1t, 0), m2: meas(c2t, 1),
-    clip1: false, clip2: false, trigd: true, interp: false, coherent: true, ptp: 0,
+    trigd: true, interp: false, coherent: true, ptp: 0,
   };
+  srShows(frame, raw, [c1t, c2t], sr.cpl, dtFine, st.rail, !!sr.compInfo);
   srRelabel(frame);
 }
 
@@ -732,8 +778,8 @@ $("srFit").onclick = () => {
   const fit = srModelFit(am, sr.st.K, sr.st.sampleS, { spectrum, detectPeaks }, 6);
   if (!fit) { srStatus("model fit needs a filled gate with several cycles — widen the gate and re-ARM"); return; }
   srModel = {
-    c1: Array.from(fit.synth(Math.min(am.length, 16384))),
-    c2: null, vpc1: ac.vpc, vpc2: 1 / 25, off1: ac.offV, off2: 0, show: true,
+    c1: Array.from(srCouple(fit.synth(Math.min(am.length, 16384)), (sr.cpl || [])[sr.st.align])),
+    c2: null, vpc1: ac.vpc, vpc2: 1 / 25, off1: (sr.cpl || [])[sr.st.align] ? 0 : ac.offV, off2: 0, show: true,
     // only overlay on a matching time base; a gated stack spans just the gate
     srSpanS: (sr.st.gated ? sr.st.gridL : sr.st.n) * sr.st.sampleS,
   };
@@ -766,6 +812,7 @@ function srMakeFpgaViewFrame() {
   const r = f.res.result, K = f.res.factor, dt = f.res.sample_s / K;
   // Mean is the align channel's stack, Mean2 the other: map to physical channels.
   let c1m = f.align === 0 ? r.Mean : r.Mean2, c2m = f.align === 0 ? r.Mean2 : r.Mean;
+  const raw = [c1m, c2m];
   sr.compInfo = null;
   if (sr.comp && typeof srCompensate === "function" && dt > 0) {
     const rawNyq = f.res.sample_s > 0 ? 1 / (2 * f.res.sample_s) : 250e6;
@@ -778,8 +825,6 @@ function srMakeFpgaViewFrame() {
     sr.compInfo.auto = !!opts.auto; sr.compInfo.budgetDb = opts.budgetDb; sr.compInfo.bitsGained = opts.bitsGained;
   }
   srUpdateCompInfo();
-  // TRLC-LINKS: REQ-DSO-019
-  const meas = (mean, vpc, off) => mean ? srMeasure(mean, vpc, off, dt) : null;
   frame = {
     seq: frame ? frame.seq : 0, unchanged: false, sr_view: true,
     c1: c1m, c2: c2m, is_env: false,
@@ -787,9 +832,9 @@ function srMakeFpgaViewFrame() {
     tdiv_s: f.tdiv_s, displayed_sdiv_s: f.tdiv_s,
     vpc1: f.vpc1, vpc2: f.vpc2, off1_v: f.off1, off2_v: f.off2,
     edge_frac: 0.5, win_frac: 1, depth: 0,
-    m1: meas(c1m, f.vpc1, f.off1), m2: meas(c2m, f.vpc2, f.off2),
-    clip1: false, clip2: false, trigd: true, interp: false, coherent: true, ptp: 0,
+    trigd: true, interp: false, coherent: true, ptp: 0,
   };
+  srShows(frame, raw, [c1m, c2m], f.cpl, dt, f.rail, !!sr.compInfo, [1, 2]); // the FPGA stacks these two
 }
 // TRLC-LINKS: REQ-DSO-141
 function srFpgaShow() {
@@ -834,7 +879,7 @@ $("srFpga").onclick = async () => {
     if (!r.ok) { srStatus("FPGA: " + (await r.text()).trim()); return; }
     const res = await r.json();
     if (abort.signal.aborted) return;
-    sr.fpga = { res, align, tdiv_s: live.tdiv_s, vpc1: live.vpc1 || 1 / 25, vpc2: live.vpc2 || 1 / 25, off1: live.off1_v || 0, off2: live.off2_v || 0 };
+    sr.fpga = { res, align, cpl: [1, 2].map((n) => (st && st["cpl" + n]) || 0), rail: live.rail || null, tdiv_s: live.tdiv_s, vpc1: live.vpc1 || 1 / 25, vpc2: live.vpc2 || 1 / 25, off1: live.off1_v || 0, off2: live.off2_v || 0 };
     srFpgaShow();
   } catch (e) {
     if (!abort.signal.aborted) srStatus("FPGA: " + e);
