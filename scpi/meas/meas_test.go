@@ -75,3 +75,11 @@ func TestReadings(t *testing.T) {
 		t.Fatal(len(Params))
 	}
 }
+
+// An edge between the first two samples counts.
+// TRLC-LINKS: REQ-DSO-024
+func TestTheFirstSamplesEdgeIsFound(t *testing.T) {
+	if e := FindEdges([]uint8{0, 200, 200, 0, 0, 200}); e == nil || len(e.Rise) != 2 || e.Rise[0] != .5 || len(e.Fall) != 1 {
+		t.Errorf("edges %+v", e)
+	}
+}
