@@ -59,5 +59,22 @@ delete c.frame.peak_detect;c.st.running=true;
 const w=c.precisionWindow(Array.from({length:100000},()=>100),.25,.75,2e-9,4096);
 assert.equal(w.samples,50000);assert.equal(w.y.length,3846);assert.ok(Math.abs(w.dt-26e-9)<1e-15);
 assert.throws(()=>c.precisionWindow([100,255,100],0,1,1,4096),/unclipped/);
+// cut where the converter ends: 6 and 253 of an 8-bit one, a frame's rail else
+for(const at of [6,253])assert.throws(()=>c.precisionWindow([100,at,100],0,1,1,4096),/unclipped/,'a record cut at '+at);
+assert.throws(()=>c.precisionWindow([100,248,100],0,1,1,4096,[8,248]),/unclipped/);
+// 20 MHz of 2 V peak to peak, 25000 samples at 500 MS/s, seven to a point: 2 V,
+// not the 1.75 V left of their means; a triangle and the periodic model too
+{
+  const x=20e6*2e-9, sig=Array.from({length:25000},(_,i)=>128+25*Math.sin(2*Math.PI*x*i));
+  const w=c.precisionWindow(sig,0,1,2e-9,4096);
+  assert.equal(w.k,7);
+  const pp=f=>2*Math.abs(f.amplitude)*.04;
+  assert.ok(Math.abs(pp(c.precisionFitSignal(w.y,w.dt,20e6,"sine",w.k))-2)<.002);
+  assert.ok(Math.abs(pp(c.precisionPeriodicFit(w.y,w.dt,20e6,w.k))-2)<.002);
+  assert.ok(Math.abs(pp(c.precisionFitSignal(w.y,w.dt,20e6,"sine"))-1.75)<.01,'what the means alone give');
+  const tri=Array.from({length:25000},(_,i)=>{const u=x*i-Math.floor(x*i);return 128+25*(1-4*Math.abs(u-.5));});
+  const v=c.precisionWindow(tri,0,1,2e-9,4096);
+  assert.ok(Math.abs(pp(c.precisionFitSignal(v.y,v.dt,20e6,"triangle",v.k))-2)<.01);
+}
 console.log('ALL PASS');
 })().catch((e)=>{console.error(e);process.exit(1);});
