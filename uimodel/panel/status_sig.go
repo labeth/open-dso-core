@@ -97,6 +97,7 @@ func (h *sig64) status(st *Status) {
 	h.u64(st.AutosetDone)
 	h.texts(st.AutosetChanged)
 	h.flag(st.AutosetUndo)
+	h.u64(st.StatsZeroed)
 	for _, r := range st.Refs {
 		h.flag(r.Has)
 		h.flag(r.Show)

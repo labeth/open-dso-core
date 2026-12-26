@@ -168,7 +168,7 @@ func (c *Controller) status(s *sv) Status {
 	st.Screen = s.screen.String()
 	st.LampsLit = lampNames(st.Lamps)
 	c.mu.Lock()
-	st.AutosetDone, st.AutosetChanged = c.autosetDone, c.autosetChanged
+	st.AutosetDone, st.AutosetChanged, st.StatsZeroed = c.autosetDone, c.autosetChanged, c.statsZeroed
 	c.mu.Unlock()
 	st.AutosetUndo = c.undoOn(undoAuto)
 	st.Refs = c.RefTags()

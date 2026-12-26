@@ -541,3 +541,17 @@ func TestStatisticsRestartOnABandwidthLimit(t *testing.T) {
 		t.Errorf("it says %q", got)
 	}
 }
+
+// Zeroing the statistics, by the row or a remote's action, is told to the web
+// pages, which count their own.
+// TRLC-LINKS: REQ-DSO-312
+func TestZeroIsToldToThePages(t *testing.T) {
+	c, _, _ := newC(t)
+	was := c.PanelStatus()
+	if r := c.SheetAction("meas.stats", "zero"); !r.OK {
+		t.Fatalf("Zero: %+v", r)
+	}
+	if now := c.PanelStatus(); now.StatsZeroed != was.StatsZeroed+1 || now.Seq == was.Seq {
+		t.Errorf("zeroed %d times, was %d; status %d, was %d", now.StatsZeroed, was.StatsZeroed, now.Seq, was.Seq)
+	}
+}

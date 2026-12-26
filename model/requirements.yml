@@ -5420,7 +5420,8 @@ requirements:
   title: Statistics population
   text: The instrument shall count each capture at most once in the measurement statistics and only while MEASURE
     is shown, start a new population with its count from zero and the spread unavailable after a change that alters
-    the readings, say so, and keep the accumulated readings when only the channel filter changes.
+    the readings, say so, keep the accumulated readings when only the channel filter changes, and zero the scope's
+    and every web page's statistics together.
   status: approved
   realizes:
   - CAP-DSO-MEASUREMENT

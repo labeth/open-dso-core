@@ -180,7 +180,8 @@ func (c *Controller) statsResetLocked() {
 	c.ana.stats, c.ana.statLast, c.ana.statOff, c.ana.statN = nil, nil, nil, 0
 }
 
-// statsReset is the MEAS sheet's Statistics row: zero the statistics.
+// statsReset is the MEAS sheet's Statistics row: zero the statistics, the web
+// pages' too (Status.StatsZeroed).
 // TRLC-LINKS: REQ-DSO-217
 func (c *Controller) statsReset() {
 	c.amu.Lock()
@@ -188,6 +189,7 @@ func (c *Controller) statsReset() {
 	c.amu.Unlock()
 	c.mu.Lock()
 	c.ui.statT = c.now()
+	c.statsZeroed++
 	c.toastLocked("Statistics zeroed", 900*time.Millisecond)
 	c.mu.Unlock()
 }

@@ -37,6 +37,9 @@ type Status struct {
 	AutosetDone    uint64
 	AutosetChanged []string `json:",omitempty"`
 	AutosetUndo    bool     `json:",omitempty"` // the Autoset row's undo is offered
+	// StatsZeroed counts the times the statistics were zeroed by hand, on the
+	// scope or a remote: a page, which counts its own, begins anew with them.
+	StatsZeroed uint64 `json:",omitempty"`
 	// what REF A and B hold: a page reads them again (GET /api/refs) when
 	// one changes
 	Refs [2]RefTag

@@ -62,4 +62,9 @@ for (const change of [{ bwl1: true }, { bwl1: true, scale_gen: 9 }]) {
   c.frame = { seq: c.frame.seq + 1, meas_seq: c.frame.seq + 1, m1: m(25e-9) }; c.measAccumulate();
   assert.equal(c.count("1:Vpp"), 1, JSON.stringify(change));
 }
+// zeroed on the scope or another page: this page begins anew with it
+c.st = { ...c.st, panel: {} }; c.measFollowZero();
+assert.equal(c.count("1:Vpp"), 1, 'the first status is no zeroing');
+c.st = { ...c.st, panel: { StatsZeroed: 1 } }; c.measFollowZero();
+assert.equal(c.count("1:Vpp"), 0, 'zeroed on the scope');
 console.log('ALL PASS');

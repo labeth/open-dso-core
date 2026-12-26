@@ -341,6 +341,7 @@ type Controller struct {
 	autosetFrom    changeMark
 	autosetDone    uint64
 	autosetChanged []string
+	statsZeroed    uint64 // Status.StatsZeroed
 	// PRINT key: hardcopy saves a screenshot and names the file (shown as a
 	// notice).
 	hardcopy func() (string, error)
