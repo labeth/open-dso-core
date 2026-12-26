@@ -60,7 +60,8 @@ run(async (t) => {
   await until(async () => (await status()).channels[1].vdiv === 2, "02 CH2 at 2 V/div");
   let ch = (await status()).channels;
   t.ok(ch[0].vdiv === 1 && ch[0].offset_v === 0 && sets().length > 0 && sets().every((s) => s.ch === 1), "02 nothing is sent for CH1: " + quiet());
-  await until(() => page.evaluate(() => Math.abs(frame.m2.vpp - 2) < 0.4), "02 CH2 still measures 2 Vpp");
+  // a picture of the scale before has no readings, or that scale's
+  await until(() => page.evaluate(() => readsNow(frame) && !!frame.m2 && Math.abs(frame.m2.vpp - 2) < 0.4), "02 CH2 still measures 2 Vpp");
   await page.route("**/api/set", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false,"err":"not now"}' }));
   await page.selectOption("#vdiv2", { index: 0 });
   await until(() => page.evaluate(() => /^2 V/.test(document.getElementById("vdiv2").selectedOptions[0].textContent.trim())), "02 a refused scale goes back to the confirmed one");
