@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
@@ -255,6 +256,26 @@ func TestAutoWithNoChannelOnSwitchesThemOn(t *testing.T) {
 		if c.autoShowOnly(e, [maxChans]bool{1: true, 3: true}); on() != [4]bool{1: true, 3: true} {
 			t.Errorf("AUTO that framed CH2 and CH4 left %v on", on())
 		}
+	}
+}
+
+// Auto-detect on a running scope with no channel on says so at once: no capture
+// comes to search.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-300
+func TestNoBusIsSearchedWithNoChannelOn(t *testing.T) {
+	c, m, _ := halRig(t, 2)
+	m.SetRunning(true)
+	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(nil) })
+	for ch := range 2 {
+		c.switchChan(ch, false)
+	}
+	searched := false
+	_, _, found, _ := c.findBus(func() (decode.Result, float64, bool) { searched = true; return decode.Result{}, 0, true }, func() bool { return true })
+	if searched || found {
+		t.Errorf("searched %v, found %v", searched, found)
+	}
+	if got := c.noBusNote("no bus found"); !strings.Contains(got, "no channel is on") {
+		t.Errorf("it says %q", got)
 	}
 }
 

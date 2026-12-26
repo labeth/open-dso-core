@@ -1317,13 +1317,17 @@ func hidesFaster(l look) bool {
 // short (Autoset's 10us/div holds about one UART byte). The timebase found
 // there stays only while wanted (the caller still needs the bus: Auto still
 // picked, a stream still asked for).
-// One search runs at a time. It returns auto's result, the decoded frame's
+// One search runs at a time; a running scope with no channel on captures nothing
+// to search (noChannel). It returns auto's result, the decoded frame's
 // sample interval, whether a bus was found and the timebase it stepped to
 // (0: none).
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result, float64, bool, float64) {
 	c.searchMu.Lock()
 	defer c.searchMu.Unlock()
+	if noChannel(c.snap()) {
+		return decode.Result{}, 0, false, 0
+	}
 	c.searchOwn = c.autoSearch.Load()
 	entry := c.snap().st.TdivSet()
 	res, sampleS, found, dec := c.detectOn(auto)
@@ -2119,11 +2123,19 @@ func (c *Controller) windowTdiv() float64 {
 // signal) sends no new capture to search.
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) noBusNote(none string) string {
-	if c.waitingForTrigger(c.snap()) { // the Run/Stop lamp's amber
+	s := c.snap()
+	if noChannel(s) {
+		return "no channel is on: switch the bus's lines on, then again"
+	}
+	if c.waitingForTrigger(s) { // the Run/Stop lamp's amber
 		return "no new capture - the scope waits for a trigger: Auto or Force, then again"
 	}
 	return none
 }
+
+// noChannel reports a running scope that samples no channel: it captures nothing.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-300
+func noChannel(s *sv) bool { return s.st.Running && !slices.Contains(s.captured[:s.nch], true) }
 
 // smallSwingCodes is the least swing (codes) the detection slices
 // (decode's minimum amplitude); smallSwingSeen the least it calls a signal.
