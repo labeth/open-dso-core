@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -118,5 +119,17 @@ func TestSetupSummary(t *testing.T) {
 	}
 	if got := setupSummary(st, &boardLevels{}); got != "SPECTRUM  500us/div  C2^ 0V  C1 10V C2 500mV  UART  FFT" {
 		t.Fatalf("summary %q", got)
+	}
+}
+
+// The reason a recall failed is the store's, not always "empty".
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-072
+func TestARecallSaysTheStoresReason(t *testing.T) {
+	c, _, _ := newC(t)
+	c.SetSetupMemory(&memSlots{saved: map[int]bool{1: true}, bad: errors.New("setup 1 is damaged")})
+	press(t, c, "f2", "saverecall")
+	pickKey(t, c, "Recall")
+	if n := c.View().Notice; !strings.Contains(n, "setup 1 is damaged") || strings.Contains(n, "empty") {
+		t.Fatalf("notice %q", n)
 	}
 }

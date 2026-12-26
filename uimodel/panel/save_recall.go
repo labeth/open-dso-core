@@ -299,7 +299,7 @@ func (c *Controller) recallSlot(n int) error {
 	}
 	return c.undoable(undoRecall+strconv.Itoa(n), fmt.Sprintf("Setup %02d recalled%s", n, into), "Save/Recall, F2", func() error {
 		if err := m.RecallSetup(n); err != nil {
-			return fmt.Errorf("setup %d is empty", n)
+			return err // empty, damaged or not read: the store says which
 		}
 		c.noteSetup(n)
 		return nil
