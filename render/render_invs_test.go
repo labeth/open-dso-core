@@ -4,6 +4,7 @@ package render
 
 import (
 	"bytes"
+	"image"
 	"math"
 	"testing"
 
@@ -306,5 +307,54 @@ func TestNavigatorFollowsTheInvert(t *testing.T) {
 	}
 	if !bytes.Equal(got.Pix, want.Pix) {
 		t.Error("the navigator of an inverted channel is not its record turned over")
+	}
+}
+
+// The sheet's signal preview shows the signal as the plot does, turned over,
+// magnified and coupled, so that the trigger's level lies on it: here the level
+// stands at the volts of a flat line.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
+func TestPreviewShowsTheDisplayedSignal(t *testing.T) {
+	const h = 201 // a row a code
+	for _, zoom := range []int{1, 5} {
+		for _, inv := range []bool{false, true} {
+			for _, env := range []bool{false, true} {
+				const code = 138
+				f := flatFrame(code, 128)
+				if env {
+					f.Flags |= sample.Envelope
+					f.Traces[0].Min8, f.Traces[0].Max8 = make([]uint8, 100), make([]uint8, 100)
+					for i := range f.Traces[0].Min8 {
+						f.Traces[0].Min8[i], f.Traces[0].Max8[i] = code, code+4
+					}
+				}
+				hud := HUD{NumChans: 1, TdivS: 500e-6, TrigPosFrac: .5, TrigLvlDiv: float64(code-128) * float64(zoom) / 25}
+				hud.Ch[0] = Channel{VdivV: 1, Probe: 1, Show: true, Zoom: zoom, Inv: inv}
+				sf := NewImage565(m800)
+				drawPreviewView(sf, f, hud, nil, image.Rect(100, 100, 400, 100+h))
+				lo, hi, ok := traceRows(sf, colC1)
+				level, okT := -1, false
+				for y := 100; y < 100+h; y++ {
+					if at565(sf, 380, y) == pack565(cTrigLevel) {
+						level, okT = y, true
+					}
+				}
+				if !ok || !okT || level < lo-zoom || level > hi+zoom { // a code: 255-code, magnified, as the trace
+					t.Errorf("zoom %d, inverted %v, envelope %v: the level at row %d, the signal on %d to %d", zoom, inv, env, level, lo, hi)
+				}
+			}
+		}
+	}
+}
+
+// An AC-coupled record is previewed about the centre, as it is drawn.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-212
+func TestPreviewOfAnACTrace(t *testing.T) {
+	hud := HUD{NumChans: 1, TdivS: 500e-6, TrigPosFrac: .5, TrigLvlDiv: 9}
+	hud.Ch[0] = Channel{VdivV: 1, Probe: 1, Show: true, Cpl: dsp.CoupleAC}
+	sf := NewImage565(m800)
+	drawPreviewView(sf, flatFrame(178, 128), hud, nil, image.Rect(100, 100, 400, 301))
+	if lo, hi, ok := traceRows(sf, colC1); !ok || lo < 199 || hi > 201 {
+		t.Errorf("a level AC record is previewed on rows %d to %d, not about the centre row 200", lo, hi)
 	}
 }
