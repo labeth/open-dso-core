@@ -163,7 +163,9 @@ func (a *Agent) writeUpload(id string, offset int64, data []byte) (int, error) {
 	} else {
 		s.hashed = -1
 	}
-	if err != nil {
+	if err != nil { // a full stick, as a rule: the partial file goes, and with it the session
+		s.drop()
+		a.forgetUpload(id)
 		return n, err
 	}
 	if end := offset + int64(n); end > s.written {
@@ -172,6 +174,9 @@ func (a *Agent) writeUpload(id string, offset int64, data []byte) (int, error) {
 	return n, nil
 }
 
+// commitUpload ends a session: the file is checked and put in place. One that
+// fails is over too, with its partial file: it would hold one of the few
+// sessions, and its room on a stick that may be full.
 // TRLC-LINKS: REQ-DSO-106
 func (a *Agent) commitUpload(id string) (string, string, error) {
 	s, err := a.getUpload(id)
@@ -183,46 +188,57 @@ func (a *Agent) commitUpload(id string) (string, string, error) {
 	if s.f == nil {
 		return "", "", errors.New("upload: session already committed")
 	}
-	if err := s.f.Sync(); err != nil {
-		return "", "", err
+	sum, err := s.finish()
+	if err != nil {
+		s.drop()
 	}
-	if err := s.f.Close(); err != nil {
-		return "", "", err
+	a.forgetUpload(id)
+	return s.dest, sum, err
+}
+
+// forgetUpload takes a session off the list; its own lock may be held.
+// TRLC-LINKS: REQ-DSO-106
+func (a *Agent) forgetUpload(id string) {
+	a.upMu.Lock()
+	delete(a.ups, id)
+	a.upMu.Unlock()
+}
+
+// finish checks the uploaded file and puts it in its place, and returns its
+// sha256.
+// TRLC-LINKS: REQ-DSO-106
+func (s *uploadSession) finish() (string, error) {
+	err := s.f.Sync()
+	if cerr := s.f.Close(); err == nil {
+		err = cerr
 	}
 	s.f = nil
-
+	if err != nil {
+		return "", err
+	}
 	if s.size > 0 && s.written != s.size {
-		_ = os.Remove(s.tmp)
-		return "", "", fmt.Errorf("upload: size mismatch (got %d, want %d)", s.written, s.size)
+		return "", fmt.Errorf("upload: size mismatch (got %d, want %d)", s.written, s.size)
 	}
 	// `written` is a high-water mark, not a coverage map: an out-of-order
 	// transfer with a missing interior chunk can reach written==size with
 	// holes. Require a declared sha256 whenever a size is given so the hash
 	// (below) catches any gap — a sparse-zero hole cannot match.
 	if s.size > 0 && s.sha == "" {
-		_ = os.Remove(s.tmp)
-		return "", "", errors.New("upload: sha256 required when size is declared (guards against sparse/out-of-order gaps)")
+		return "", errors.New("upload: sha256 required when size is declared (guards against sparse/out-of-order gaps)")
 	}
 	var sum string
 	if s.hashed == s.written {
 		sum = hex.EncodeToString(s.hash.Sum(nil))
 	} else if sum, err = slots.FileSHA256(s.tmp); err != nil { // a read error fails the commit, not the hash
-		return "", "", err
+		return "", err
 	}
 	if s.sha != "" && sum != s.sha {
-		_ = os.Remove(s.tmp)
-		return "", "", fmt.Errorf("upload: sha256 mismatch (got %s, want %s)", sum, s.sha)
+		return "", fmt.Errorf("upload: sha256 mismatch (got %s, want %s)", sum, s.sha)
 	}
 	if err := os.Chmod(s.tmp, s.mode); err != nil {
-		return "", "", err
+		return "", err
 	}
-	if err := slots.Replace(s.tmp, s.dest); err != nil {
-		return "", "", err
-	}
-	a.upMu.Lock()
-	delete(a.ups, id)
-	a.upMu.Unlock()
-	return s.dest, sum, nil
+	return sum, slots.Replace(s.tmp, s.dest)
 }
 
 // abort closes the session and removes its partial file.
@@ -230,6 +246,12 @@ func (a *Agent) commitUpload(id string) (string, string, error) {
 func (s *uploadSession) abort() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.drop()
+}
+
+// drop is abort with s.mu held.
+// TRLC-LINKS: REQ-DSO-106
+func (s *uploadSession) drop() {
 	if s.f != nil {
 		_ = s.f.Close() // abandoned: the partial file is removed next
 		s.f = nil
