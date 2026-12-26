@@ -60,7 +60,10 @@ func decodeParts(f *sample.Frame, p DecodeParams, at Focus) decode.Result {
 		if to == from {
 			return decode.Result{} // nothing captured yet
 		}
-		return decodeSamples(f, p, max(from, to-maxDecodeEdges), to)
+		if to-from > maxDecodeEdges { // its newest part, and said so
+			return decodeEach(f, p, []decode.Part{{From: to - maxDecodeEdges, Upto: to}}, to-1)
+		}
+		return decodeSamples(f, p, from, to)
 	}
 	marks := make([]int, 0, len(at.Marks)+1)
 	if t := int(f.TriggerAt); f.TriggerAt >= 0 && t < valid {
