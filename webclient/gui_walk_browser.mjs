@@ -158,5 +158,16 @@ run(async (t) => {
     }
   });
 
+  await walk("W8", async () => {
+    // TRLC-LINKS: REQ-DSO-180
+    const says = () => page.evaluate(() => document.getElementById("maxBtn").getAttribute("aria-label") + "/" + document.getElementById("maxBtn").classList.contains("on"));
+    await page.click("#maxBtn");
+    t.ok(await says() === "Restore the inspector/true", "W8 SCOPE maximised: " + await says());
+    await page.evaluate(() => setWs("measure"));
+    t.ok(await says() === "Maximize the plot/false", "W8 MEASURE is not: " + await says());
+    await page.evaluate(() => setWs("scope"));
+    t.ok(await says() === "Restore the inspector/true", "W8 SCOPE still is: " + await says());
+  });
+
   t.ok(pageErrors.length === 0, "no page errors: " + pageErrors.join("; "));
 });
