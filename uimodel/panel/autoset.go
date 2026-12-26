@@ -1713,7 +1713,8 @@ func (c *Controller) measureChans() ([maxChans]*measure.Result, bool) {
 }
 
 // measureFrame is each channel's measurement in frame f, whose samples are not
-// an envelope's, in volts at the probe tip with the settings of st.
+// an envelope's, in volts at the probe tip with the settings of st; of a roll with gaps as
+// measure.OfFrame has it.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) measureFrame(f *sample.Frame, st *instrument.Stats) (m [maxChans]*measure.Result) {
 	valid := min(max(f.Len(), 1), f.Codes8Len())
@@ -1724,18 +1725,20 @@ func (c *Controller) measureFrame(f *sample.Frame, st *instrument.Stats) (m [max
 		}
 		sig = sig[:valid]
 		vpc, offV := c.tipScale(f, ch, st)
-		if q := f.Precision(ch); len(q) >= valid {
-			m[ch] = measure.ComputeQ8(q[:valid], vpc, offV, f.SampleS)
-		} else {
-			m[ch] = measure.Compute(sig, vpc, offV, f.SampleS)
-		}
-		if f.Content == sample.PeakPairs {
-			m[ch] = m[ch].WithEnvelopeTiming(sig, vpc, offV, f.SampleS)
-		}
-		if f.Cond.BandwidthHz > 0 {
-			m[ch] = ringFree(m[ch], sig, vpc, offV)
-		}
-		m[ch] = rippleFree(m[ch], sig, vpc, offV, f.SampleS)
+		m[ch] = measure.OfFrame(f, sig, f.Precision(ch), func(sig []uint8, q []uint16) (r *measure.Result) {
+			if q != nil {
+				r = measure.ComputeQ8(q, vpc, offV, f.SampleS)
+			} else {
+				r = measure.Compute(sig, vpc, offV, f.SampleS)
+			}
+			if f.Content == sample.PeakPairs {
+				r = r.WithEnvelopeTiming(sig, vpc, offV, f.SampleS)
+			}
+			if f.Cond.BandwidthHz > 0 {
+				r = ringFree(r, sig, vpc, offV)
+			}
+			return rippleFree(r, sig, vpc, offV, f.SampleS)
+		})
 	}
 	return m
 }
