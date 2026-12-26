@@ -85,9 +85,25 @@ near(c.cur.v1, 0.3, "inverted: a dragged cursor stays where it was put");
 const nav = fs.readFileSync('app_nav.js', 'utf8');
 Object.assign(c, { NW: 4, NH: 255, frame: { c1: [100, 200, -1, 128] }, rects: [], skinNow: "", dcfg: {}, navWas: [], specMemo: {},
   // TRLC-LINKS: REQ-DSO-071
-  chanShown: () => true, ink: () => "", drawNavDecode() {}, navWindow() {},
+  chanShown: () => true,
   // TRLC-LINKS: REQ-DSO-071
-  navCtx: { fillRect: (x, y, w, h) => c.rects.push([x, y, h]), beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} } });
+  ink: () => "",
+  // TRLC-LINKS: REQ-DSO-071
+  drawNavDecode() {},
+  // TRLC-LINKS: REQ-DSO-071
+  navWindow() {},
+  navCtx: {
+    // TRLC-LINKS: REQ-DSO-071
+    fillRect: (x, y, w, h) => c.rects.push([x, y, h]),
+    // TRLC-LINKS: REQ-DSO-071
+    beginPath() {},
+    // TRLC-LINKS: REQ-DSO-071
+    moveTo() {},
+    // TRLC-LINKS: REQ-DSO-071
+    lineTo() {},
+    // TRLC-LINKS: REQ-DSO-071
+    stroke() {},
+  } });
 vm.runInContext(cut(geom, 'function navY(', '// TRLC-LINKS: REQ-DSO-202\nfunction setWin(') + cut(nav, 'function drawNavTrace(', '// navWindow marks') +
   cut(nav, 'function drawNavYT(', '// navWas is') + cut(nav, 'function navSame(', '// TRLC-LINKS: REQ-DSO-071\nfunction drawNav('), c);
 for (const inv of [0, 1]) {

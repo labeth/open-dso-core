@@ -28,17 +28,47 @@ assert.equal(JSON.stringify(c.mathParse('c2-c11')),'{"op":"-","a":2,"b":11}');as
 // on a held one; a residual and a picked tone are drawn over their channel's
 // trace, turned over with it
 c.frame={c1:[103,153,140],c2:[103,128,150],vpc1:.04,vpc2:.04,off1_v:.2,off2_v:0};
+// TRLC-LINKS: REQ-DSO-203
 const at=(fn,inv)=>{c.st={inv1:inv};c.mathFn=fn;return Array.from(c.computeMath()).map((v)=>+v.toFixed(6));};
 const sum=at('c1+c2',false);assert.notDeepEqual(at('c1+c2',true),sum,'the invert changes the sum');
 assert.deepEqual(at('c1+c2',true),at('c2-c1',false),'C1 inverted: C1 + C2 is C2 - C1');
 assert.deepEqual(at('c1*c2',true),at('c1*c2',false).map((v)=>+(256-v).toFixed(6)),'C1 inverted: the product is negated');
-const drawn=[];Object.assign(c,{MATHCOL:'math',$:()=>null,drawTrace:(g,v,col,zoom,inv)=>drawn.push([col,!!inv])});
-c.mathMemo={};c.fftCh={1:{sel:[1],selIdx:new Set([0]),peaks:[{freq:1}]}};c.componentMemo=()=>[128,128,128];c.frameSpanS=()=>1;
+const drawn=[];
+Object.assign(c,{MATHCOL:'math',
+ // TRLC-LINKS: REQ-DSO-203
+ $:()=>null,
+ // TRLC-LINKS: REQ-DSO-203
+ drawTrace:(g,v,col,zoom,inv)=>drawn.push([col,!!inv]),
+});
+c.mathMemo={};c.fftCh={1:{sel:[1],selIdx:new Set([0]),peaks:[{freq:1}]}};
+// TRLC-LINKS: REQ-DSO-203
+c.componentMemo=()=>[128,128,128];
+// TRLC-LINKS: REQ-DSO-203
+c.frameSpanS=()=>1;
 const fft=fs.readFileSync('app_fft.js','utf8');
-Object.assign(c,{view:{mode:'YT'},dpr:1,CW:1,COMPCOLS:{1:['tone']},chanNums:()=>[1],computePeaksCh(){},updateFFTListCh(){},peakSrcCh:()=>c.frame.c1,peakSpanS:()=>1,chanName:String,eng:String});
+Object.assign(c,{view:{mode:'YT'},dpr:1,CW:1,COMPCOLS:{1:['tone']},chanName:String,eng:String,
+ // TRLC-LINKS: REQ-DSO-203
+ chanNums:()=>[1],
+ // TRLC-LINKS: REQ-DSO-203
+ computePeaksCh(){},
+ // TRLC-LINKS: REQ-DSO-203
+ updateFFTListCh(){},
+ // TRLC-LINKS: REQ-DSO-203
+ peakSrcCh:()=>c.frame.c1,
+ // TRLC-LINKS: REQ-DSO-203
+ peakSpanS:()=>1,
+});
 vm.runInContext(fft.slice(fft.indexOf('function drawYTPeaks('),fft.indexOf('// peakVolts:')),c);
+const pen={
+ // TRLC-LINKS: REQ-DSO-203
+ save(){},
+ // TRLC-LINKS: REQ-DSO-203
+ restore(){},
+ // TRLC-LINKS: REQ-DSO-203
+ fillText(){},
+};
 for(const inv of [false,true]){
- c.st={inv1:inv};c.mathFn='res1';drawn.length=0;c.drawMath({});c.drawYTPeaks({save(){},restore(){},fillText(){}});
+ c.st={inv1:inv};c.mathFn='res1';drawn.length=0;c.drawMath({});c.drawYTPeaks(pen);
  assert.deepEqual(drawn,[['math',inv],['tone',inv]],'residual and tone, inverted: '+inv);
 }
 console.log('ALL PASS');
