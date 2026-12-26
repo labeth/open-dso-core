@@ -170,6 +170,7 @@ run(async (t) => {
   await po.click("refSaveA");
   await t.until(() => dot("compare"), "a shown reference puts a dot on COMPARE", 6000);
   await po.click("refClearA");
+  await po.click("refConfirmYes"); // it asks first
   await t.until(async () => !(await dot("compare")), "cleared: the COMPARE dot goes", 6000);
 
   // ---- panes resize the GL canvas -------------------------------------------------------

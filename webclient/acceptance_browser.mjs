@@ -129,6 +129,7 @@ run(async (t) => {
   t.ok(await po.eval(() => typeof refs !== "undefined" && !!refs.A && refs.A.show), "REF A captured and visible");
   await t.until(async () => (await po.count("#diffBody tr[data-ref='A']")) > 0, "the difference readout compares the live trace with REF A");
   await po.click("refClearA");
+  await po.click("refConfirmYes"); // it asks first
   await t.until(() => po.eval(() => !refs.A && document.getElementById("refShowA").disabled), "clearing REF A empties it", 6000);
 
   // --- export (PNG data URL + CSV + sigrok, from the Export menu) ----------------

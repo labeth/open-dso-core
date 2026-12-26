@@ -521,8 +521,6 @@ function updateRefRows() {
 for (const slot of ["A", "B"]) {
   // TRLC-LINKS: REQ-DSO-203
   $("refShow" + slot).onclick = () => { const r = refs[slot]; if (r) refAct(slot, r.show ? "hide" : "show"); };
-  // TRLC-LINKS: REQ-DSO-203
-  $("refClear" + slot).onclick = () => { if (refs[slot]) refAct(slot, "clear"); };
 }
 
 // TRLC-LINKS: REQ-DSO-071

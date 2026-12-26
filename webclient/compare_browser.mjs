@@ -37,6 +37,7 @@ run(async (t) => {
   await po.click("refShowA");
   await t.until(async () => (await diff(page)).some((r) => r.ref === "A"), "shown again, it is compared again", 6000);
   await po.click("refClearA");
+  await po.click("refConfirmYes"); // it asks first
   await t.until(async () => await po.text("refInfoA") === "empty" && await page.evaluate(() => document.getElementById("refShowA").disabled), "Clear empties REF A (Show disabled)", 6000);
   await po.setSelect("mathFn", "c1-c2");
   await t.until(async () => /V\/div · zero at centre/.test(await po.text("mathScale")), "math C1 − C2 draws, with its scale", 2000);
