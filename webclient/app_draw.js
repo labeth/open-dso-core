@@ -305,10 +305,23 @@ function mathParse(fn) {
   return m ? { op: "res", a: +m[1] } : null;
 }
 
+// NO_SAMPLES is why there is no math trace or X-Y figure (the scope's words).
+const NO_SAMPLES = "too fast for this picture: waiting for samples";
+// framePairs: the frame is a live picture's extremes that do not follow channel
+// a or b (the scope says of each: pairs_follow). The lowest of the one met the
+// lowest of the other, and two sines in antiphase added up to a trace.
+// TRLC-LINKS: REQ-DSO-203, REQ-DSO-071
+function framePairs(a, b) { return !!frame && !!frame.peak_detect && ![a, b].every((n) => frame["m" + n] && frame["m" + n].pairs_follow); }
+
+// figureShown: the page shows a math trace, a residual or an X-Y figure of the
+// running scope, for which the display poll asks for samples.
+// TRLC-LINKS: REQ-DSO-203, REQ-DSO-071
+function figureShown() { return view.mode === "XY" || view.mode === "YT" && !!mathParse(mathFn); }
+
 // TRLC-LINKS: REQ-DSO-203
 function computeMath() {
   const p = mathParse(mathFn);
-  if (!p || !frame || frame.is_env || !frameLen(frame)) return null;
+  if (!p || !frame || frame.is_env || !frameLen(frame) || framePairs(p.a, p.b || p.a)) return null;
   const a = chanArr(frame, p.a), b = p.op === "res" ? null : chanArr(frame, p.b);
   const selSig = p.op === "res" ? (fftCh[p.a] ? fftCh[p.a].sel.join(",") : "") : chanInv(p.a) + "," + chanInv(p.b);
   if (mathMemo.a === a && mathMemo.b === b &&
@@ -374,7 +387,7 @@ function drawMath(g) {
   const m = computeMath(), p = mathParse(mathFn);
   const residual = !!p && p.op === "res";
   const label = $("mathScale");
-  if (label) shellText(label, m && !residual ? `${eng(mathScale(), p && p.op === "*" ? "V²" : "V")}/div · zero at centre` : "");
+  if (label) shellText(label, m && !residual ? `${eng(mathScale(), p && p.op === "*" ? "V²" : "V")}/div · zero at centre` : p && framePairs(p.a, p.b || p.a) ? NO_SAMPLES : "");
   if (m) drawTrace(g, m, MATHCOL, residual ? chanZoom(p.a) : 1, residual && chanInv(p.a));
 }
 
@@ -556,6 +569,11 @@ function drawXY() {
   drawGrid(ctx);
   const [cx, cy] = xyPair, X = chanArr(frame, cx), Y = chanArr(frame, cy);
   if (!frame || !X || !Y) return;
+  if (framePairs(cx, cy)) {
+    ctx.fillStyle = DIMCOL; ctx.font = (12 * dpr) + "px system-ui";
+    ctx.fillText("X-Y: " + NO_SAMPLES, 8 * dpr, 16 * dpr);
+    return;
+  }
   ctx.strokeStyle = MATHCOL; ctx.lineWidth = 1.2 * dpr; ctx.lineJoin = "round";
   ctx.beginPath(); let pen = false;
   const n = Math.min(X.length, Y.length), zx = chanZoom(cx), zy = chanZoom(cy);

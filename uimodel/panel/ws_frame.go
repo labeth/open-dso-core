@@ -91,6 +91,8 @@ type anaState struct {
 	// first frame after it is left gives it back (its decimated frames are
 	// filtered: MEASURE's statistics took them for 3 s after)
 	specLease bool
+	// figLease: the math trace or the X-Y figure holds a lease of samples
+	figLease bool
 
 	// SPECTRUM
 	specOK   bool
@@ -358,6 +360,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	}
 	c.amu.Unlock()
 	c.watchBus(s, f)
+	c.leaseFigure(a, s)
 	c.noteTdivCap(s)
 	if s.stacking {
 		finish = c.stackProgress(f)
@@ -369,6 +372,27 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 
 // noteTdivCap says when the loaded image stepped the timebase down to the
 // slowest whose screen its record fills, with no key turned (a serial
+// figureFor is how long the math trace or the X-Y figure asks for samples each
+// time.
+const figureFor = 3 * time.Second
+
+// leaseFigure asks for samples while the display shows a math trace or an X-Y
+// figure of a running scope, and gives them back with the first frame after.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-010
+func (c *Controller) leaseFigure(a *anaState, s *sv) {
+	want := s.st.Running && !s.autoBusy && c.Screen() == ScreenOn && s.ui.ws != wsview.Spectrum &&
+		(s.viewMode == viewXY || s.viewMode == viewYT && s.mathMode != 0)
+	e, ok := c.eng.(samplesLeaser)
+	switch {
+	case !ok:
+	case want:
+		e.LeaseSamplesFor("figure", figureFor)
+	case a.figLease:
+		e.LeaseSamplesFor("figure", 0)
+	}
+	a.figLease = ok && want
+}
+
 // trigger on the packet or line image armed at 500us/div: the scope went to
 // 200us/div by itself), and keeps the S/DIV knob's place there.
 // TRLC-LINKS: REQ-DSO-212

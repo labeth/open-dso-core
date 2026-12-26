@@ -93,6 +93,9 @@ type Result struct {
 	// Gaps: the record has gaps (a roll of chunks), and no stretch between them
 	// holds a whole period of what swings in it (OfFrame).
 	Gaps bool `json:"gaps,omitempty"`
+	// PairsFollow: a live picture's pairs follow the signal (PairsResolve), so
+	// that a math trace or an X-Y figure can be drawn from them.
+	PairsFollow bool `json:"pairs_follow,omitempty"`
 	// Dense: the envelope's buckets mostly span the swing, whatever the
 	// samples told of its mean since (EnvAliased).
 	Dense bool `json:"-"`
@@ -537,9 +540,6 @@ func ComputeAcquisition(raw []uint8, q []uint16, voltsPerCode, offV, sampleS flo
 	return r
 }
 
-// codeParts are the parts of a converter code a level can resolve at all: a
-// Q8.8 record's 256, and the mean of a million of them. What a surface shows
-// of it is its own.
 // blockDC takes r's mean out of its levels, as AC coupling shows the record; res
 // is settle's.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-096
@@ -554,6 +554,9 @@ func (r *Result) blockDC(res float64) {
 	r.settle(res)
 }
 
+// codeParts are the parts of a converter code a level can resolve at all: a
+// Q8.8 record's 256, and the mean of a million of them. What a surface shows
+// of it is its own.
 const codeParts = 1 << 24
 
 // settle reads 0 where a level is under half of res volts, the least a

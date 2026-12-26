@@ -35,7 +35,12 @@ type bodeEng struct {
 	leases       atomic.Int32 // raw frames (LeaseDecodeView)
 	specLeases   atomic.Int32 // spectrum frames (LeaseSpectrumView)
 	specReleases atomic.Int32
+	figure       []time.Duration // LeaseSamplesFor
 }
+
+// LeaseSamplesFor notes a lease of samples, and its release.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-010
+func (e *bodeEng) LeaseSamplesFor(_ string, d time.Duration) { e.figure = append(e.figure, d) }
 
 // BodePoints is the accumulated sweep.
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212, REQ-DSO-214, REQ-DSO-215, REQ-DSO-216, REQ-DSO-217, REQ-DSO-218

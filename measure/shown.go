@@ -66,7 +66,9 @@ const flatPart = 1024
 // ofPairs is OfEnvelope as v shows the pairs.
 // TRLC-LINKS: REQ-DSO-021
 func (v View) ofPairs(r *Result, f *sample.Frame, ch int, env []uint8) *Result {
-	return r.OfEnvelope(f, ch, env, v.VoltsPerCode, v.OffV, v.SampleS, v.Coupling)
+	c := *r.OfEnvelope(f, ch, env, v.VoltsPerCode, v.OffV, v.SampleS, v.Coupling)
+	c.PairsFollow = PairsResolve(env)
+	return &c
 }
 
 // Ends is r, with the converter's ends it stands at (WithClip), as v's invert

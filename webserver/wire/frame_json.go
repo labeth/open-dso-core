@@ -255,6 +255,9 @@ func appendMeasureResultJSON(dst []byte, m *measure.Result) ([]byte, error) {
 	if m.Gaps {
 		dst = append(dst, `,"gaps":true`...)
 	}
+	if m.PairsFollow {
+		dst = append(dst, `,"pairs_follow":true`...)
+	}
 	return append(dst, '}'), nil
 }
 
