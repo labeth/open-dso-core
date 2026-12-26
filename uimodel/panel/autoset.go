@@ -1531,7 +1531,7 @@ func (c *Controller) waitFrames(stop chan struct{}, n int) bool {
 
 // waitFrame sleeps ~one publish interval so a frame at the new scale exists,
 // returning false if autoset was cancelled during the wait, or no capture came
-// for captureGap: then it ends, and says so.
+// for as long as sweepPatience waits: then it ends, and says so.
 // TRLC-LINKS: REQ-DSO-137
 func (c *Controller) waitFrame(stop chan struct{}) bool {
 	came, dry := c.frameAfter(stop)
@@ -1566,7 +1566,7 @@ func (c *Controller) frameAfter(stop chan struct{}) (came, dry bool) {
 	// it was made with the settings of now will do; a frame of other settings
 	// is never one (a 2.5 kHz pulse captured every 1.5 s was fitted 2 V/div
 	// from the V/div before).
-	waits := c.patientFor(freshWait)
+	waits := c.sweepPatience(freshWait)
 	for seq0 != 0 {
 		seq, other := c.frameNow()
 		if !other && seq >= seq0+2 || waits.out() || !other && seq > seq0 && !time.Now().Before(waits.end) {

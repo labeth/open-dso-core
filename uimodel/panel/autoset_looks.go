@@ -116,7 +116,7 @@ func (c *Controller) nextFrame(stop chan struct{}) bool {
 	if seq0 == 0 {
 		return c.waitFrame(stop)
 	}
-	for waits := c.patientFor(freshWait); c.frameSeq() == seq0 && !waits.out(); {
+	for waits := c.sweepPatience(freshWait); c.frameSeq() == seq0 && !waits.out(); {
 		select {
 		case <-stop:
 			return false
