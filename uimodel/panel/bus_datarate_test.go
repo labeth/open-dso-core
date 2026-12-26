@@ -152,3 +152,23 @@ func TestTriggerTakesTheVariantAndPolarityFound(t *testing.T) {
 		}
 	}
 }
+
+// TestProtocolChangeForgetsTheFrameLength: a frame length a detection found is
+// that bus's: a protocol chosen by hand after it, whose frames have several, is
+// not armed with it.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func TestProtocolChangeForgetsTheFrameLength(t *testing.T) {
+	r := newViewRig(t)
+	set(t, r.c, "bus.protocol", "Wiegand")
+	r.c.mu.Lock()
+	r.c.decBits = 34 // as fillIn keeps it
+	r.c.mu.Unlock()
+	r.c.setTrigTypeIndex(r.eng.stats, trigSerial)
+	if p := r.eng.SerialConfig(); p.Bits != 34 {
+		t.Fatalf("the detection's length: %d", p.Bits)
+	}
+	set(t, r.c, "bus.protocol", "IR Sony")
+	if p := r.eng.SerialConfig(); p.Bits != 0 || r.c.display(r.c.snap()).DecBits != 0 {
+		t.Errorf("Sony waits for frames of %d bits, a Wiegand card's", p.Bits)
+	}
+}

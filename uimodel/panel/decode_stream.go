@@ -845,8 +845,8 @@ func (c *Controller) setDecoder(p int, keepTrig bool) error {
 	}
 	if p != prev {
 		// another bus: its framing and polarity are its own (a Modbus's even
-		// parity is no UART's), and a layer of the old bus reads nothing here
-		c.decParity, c.decInv, c.decDataBaud = "", false, 0
+		// parity is no UART's), so is its frames' length, and a layer of the old bus reads nothing here
+		c.decParity, c.decInv, c.decDataBaud, c.decBits = "", false, 0, 0
 		c.dropLayerLocked()
 	}
 	stop := p != prev && c.decMode == decModeStream
