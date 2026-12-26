@@ -469,6 +469,69 @@ func TestAppUpdateSparesTheConfirmedSlot(t *testing.T) {
 	}
 }
 
+// With nothing confirmed an update does not overwrite an app that may be the
+// only good one. The way out needs no hand: the running app is confirmed, or
+// fails and gives way, and then its own slot is the free one.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-028
+func TestAppUpdateWithNothingConfirmed(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	if err := a.st.update(func(s *State) { s.TakenOver = true }); err != nil {
+		t.Fatal(err)
+	}
+	a.ctl = make(chan ctlMsg) // no supervisor runs: the restart is answered here
+	go func() {
+		for m := range a.ctl {
+			m.reply <- nil
+		}
+	}()
+	defer close(a.ctl)
+	src := filepath.Join(t.TempDir(), "newapp")
+	if err := os.WriteFile(src, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := slots.FileSHA256(src)
+	update := func() Response {
+		return a.Dispatch([]byte(fmt.Sprintf(`{"cmd":"app.update","args":{"src":%q,"sha256":%q}}`, src, sum)))
+	}
+	writeSlotBinary(t, a, slots.SlotA, "exit 0 # good, never recorded")
+	good, _ := slots.FileSHA256(a.store.BinPath(slots.SlotA))
+	if resp := update(); !resp.OK || a.store.Active() != slots.SlotB {
+		t.Fatalf("an update into the empty slot: %+v", resp)
+	}
+	resp := update()
+	if now, _ := slots.FileSHA256(a.store.BinPath(slots.SlotA)); resp.OK || now != good || !strings.Contains(resp.Err, "only good one") {
+		t.Fatalf("an update over the only good app: %+v, changed %v", resp, now != good)
+	}
+	for range a.cfg.MaxFails {
+		a.bumpFail("crash")
+	}
+	a.rollbackIfNeeded(slots.SlotB)
+	if resp := update(); !resp.OK || a.store.Active() != slots.SlotB {
+		t.Errorf("an update over the app that failed: %+v", resp)
+	}
+}
+
+// A confirmed pointer on an empty slot (a stick laid out without an app) does
+// not vouch for the app installed there next.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-028
+func TestAnEmptyConfirmedSlotVouchesForNothing(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	writeSlotBinary(t, a, slots.SlotB, "exit 0")
+	_ = a.store.SetActive(slots.SlotB)
+	_ = a.store.SetConfirmed(slots.SlotA)
+	src := filepath.Join(t.TempDir(), "newapp")
+	if err := os.WriteFile(src, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := slots.FileSHA256(src)
+	resp := a.Dispatch([]byte(fmt.Sprintf(`{"cmd":"app.update","args":{"src":%q,"sha256":%q}}`, src, sum)))
+	if got := a.store.Confirmed(); !resp.OK || got != "" {
+		t.Errorf("%+v, confirmed %q", resp, got)
+	}
+}
+
 // One update at a time: a second one that comes while a slot is being
 // written changes nothing, and after an agent update the slots stay as they
 // are until the agent has gone.

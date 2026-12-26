@@ -102,16 +102,26 @@ func (a *Agent) idleWait(d time.Duration) {
 	}
 }
 
-// pickSlot chooses what to run: the active slot, else the confirmed slot.
+// goodSlot is the slot to go back to from slot: the confirmed one. While none
+// is confirmed it is the other one, which is worth a try.
+// TRLC-LINKS: REQ-DSO-028
+func (a *Agent) goodSlot(slot string) string {
+	if conf := a.store.Confirmed(); conf != "" {
+		return conf
+	}
+	return slots.Other(slot)
+}
+
+// pickSlot chooses what to run: the active slot, else the one to go back to.
 // TRLC-LINKS: REQ-DSO-028
 func (a *Agent) pickSlot() string {
 	active := a.store.Active()
 	if a.store.HasBinary(active) {
 		return active
 	}
-	if conf := a.store.Confirmed(); conf != active && a.store.HasBinary(conf) {
-		a.log.Printf("active slot %s has no binary; falling back to confirmed %s", active, conf)
-		return conf
+	if to := a.goodSlot(active); to != active && a.store.HasBinary(to) {
+		a.log.Printf("active slot %s has no binary; falling back to %s", active, to)
+		return to
 	}
 	return ""
 }
@@ -382,28 +392,40 @@ func (a *Agent) bumpFail(why string) {
 }
 
 // rollbackIfNeeded applies the recovery ladder after MaxFails consecutive
-// failures: active→confirmed; when the confirmed slot itself is the failure
-// the loop keeps retrying with backoff — the agent itself stays up so the OTA
-// path can push a fix.
+// failures: active→confirmed, or the other slot while none is confirmed; when
+// the confirmed slot itself is the failure the loop keeps retrying with
+// backoff — the agent itself stays up so the OTA path can push a fix.
 // TRLC-LINKS: REQ-DSO-028
 func (a *Agent) rollbackIfNeeded(slot string) {
 	a.appMu.Lock()
 	fails := a.app.Fails
+	if fails >= a.cfg.MaxFails {
+		a.failed[slot] = true
+	}
 	a.appMu.Unlock()
 	if fails < a.cfg.MaxFails {
 		return
 	}
-	confirmed := a.store.Confirmed()
-	if slot != confirmed && a.store.HasBinary(confirmed) {
-		a.log.Printf("rollback: %s failed %d times -> reverting to confirmed %s", slot, fails, confirmed)
-		_ = a.store.SetActive(confirmed)
-		a.event("app.rollback", map[string]any{"from": slot, "to": confirmed, "fails": fails})
+	to := a.goodSlot(slot)
+	if slot != to && a.store.HasBinary(to) {
+		a.log.Printf("rollback: %s failed %d times -> reverting to %s", slot, fails, to)
+		_ = a.store.SetActive(to)
+		a.event("app.rollback", map[string]any{"from": slot, "to": to, "fails": fails})
 		a.appMu.Lock()
 		a.app.Fails = 0
 		a.appMu.Unlock()
 		return
 	}
 	a.event("app.crash_loop", map[string]any{keySlot: slot, "fails": fails})
+}
+
+// hasFailed reports whether slot's app has failed MaxFails times in a row
+// since it was installed, as far as this agent has seen.
+// TRLC-LINKS: REQ-DSO-028
+func (a *Agent) hasFailed(slot string) bool {
+	a.appMu.Lock()
+	defer a.appMu.Unlock()
+	return a.failed[slot]
 }
 
 // clearFails starts the failure count over (after an OTA push).

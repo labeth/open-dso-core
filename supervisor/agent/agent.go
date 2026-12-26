@@ -66,8 +66,9 @@ type Agent struct {
 	appMu         sync.Mutex
 	app           appState
 	paused        bool
-	confirmedRun  string // the slot this run found confirmed (supervisor only)
-	confirmFailed string // the slot whose confirm write last failed, reported once (supervisor only)
+	failed        map[string]bool // the slots whose app failed MaxFails times in a row
+	confirmedRun  string          // the slot this run found confirmed (supervisor only)
+	confirmFailed string          // the slot whose confirm write last failed, reported once (supervisor only)
 
 	// upload staging sessions
 	upMu sync.Mutex
@@ -138,6 +139,7 @@ func New(cfg *config.Config, board Board, version string) *Agent {
 		ctl:     make(chan ctlMsg, 4),
 		stopped: make(chan struct{}),
 		ups:     map[string]*uploadSession{},
+		failed:  map[string]bool{},
 	}
 	if at, ok := board.(Attacher); ok {
 		at.Attach(a)

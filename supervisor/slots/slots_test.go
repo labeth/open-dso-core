@@ -30,8 +30,8 @@ func TestPointerDefaultsAndValidation(t *testing.T) {
 	if s.Active() != SlotA {
 		t.Errorf("default active = %q, want A", s.Active())
 	}
-	if s.Confirmed() != SlotA {
-		t.Errorf("default confirmed = %q, want A", s.Confirmed())
+	if s.Confirmed() != "" {
+		t.Errorf("confirmed without a pointer = %q, want none", s.Confirmed())
 	}
 	if err := s.SetActive("Z"); err == nil {
 		t.Error("SetActive should reject invalid slot")

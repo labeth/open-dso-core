@@ -145,6 +145,55 @@ func TestRollbackExhaustedKeepsRetrying(t *testing.T) {
 	}
 }
 
+// A stick without a confirmed pointer (laid out by make dist, or the file
+// damaged): the first app that runs well is confirmed all the same, and an
+// update that fails after it goes back to it.
+// TRLC-LINKS: REQ-DSO-028
+func TestWithoutAConfirmedFileTheGoodAppIsConfirmed(t *testing.T) {
+	for name, text := range map[string]string{"missing": "", "damaged": "\x00\x00"} {
+		a := testAgent(t)
+		_ = a.store.Init()
+		writeSlotBinary(t, a, slots.SlotA, "exit 0 # good")
+		writeSlotBinary(t, a, slots.SlotB, "exit 1 # the update")
+		file := filepath.Join(a.store.Root(), "confirmed")
+		if text != "" {
+			if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a.confirmIfStable(slots.SlotA, healthStatus{HealthyOnce: true}, time.Hour)
+		if got := textOf(file); got != "A" {
+			t.Errorf("%s: the file says %q after a stable run of A", name, got)
+		}
+		_ = a.store.SetActive(slots.SlotB)
+		for range a.cfg.MaxFails {
+			a.bumpFail("crash")
+		}
+		a.rollbackIfNeeded(slots.SlotB)
+		if got := a.store.Active(); got != slots.SlotA {
+			t.Errorf("%s: active %s after the update failed, want A", name, got)
+		}
+	}
+}
+
+// With nothing confirmed a failing app gives way to the other slot: it is not
+// taken for the confirmed one because it is active.
+// TRLC-LINKS: REQ-DSO-028
+func TestWithNothingConfirmedAFailingAppGivesWay(t *testing.T) {
+	a := testAgent(t)
+	_ = a.store.Init()
+	writeSlotBinary(t, a, slots.SlotA, "exit 0")
+	writeSlotBinary(t, a, slots.SlotB, "exit 1")
+	_ = a.store.SetActive(slots.SlotB)
+	for range a.cfg.MaxFails {
+		a.bumpFail("crash")
+	}
+	a.rollbackIfNeeded(slots.SlotB)
+	if got, conf := a.store.Active(), a.store.Confirmed(); got != slots.SlotA || conf != "" {
+		t.Errorf("active %s, confirmed %q", got, conf)
+	}
+}
+
 // ---- orphan adoption --------------------------------------------------------
 
 // TRLC-LINKS: REQ-DSO-028
@@ -388,7 +437,7 @@ func TestRunAppOnceCrashCountsAsFailure(t *testing.T) {
 	if !strings.Contains(st.LastExit, "exit status 3") {
 		t.Errorf("LastExit = %q, want it to carry the exit status", st.LastExit)
 	}
-	if got := a.store.Confirmed(); got != slots.SlotA {
+	if got := a.store.Confirmed(); got != "" {
 		t.Errorf("confirmed = %s — a crash must not confirm anything", got)
 	}
 }

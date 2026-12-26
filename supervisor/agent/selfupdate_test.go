@@ -245,3 +245,39 @@ func TestAnUnprovenAgentSparesTheConfirmedSlot(t *testing.T) {
 		t.Errorf("agent.A %q, confirmed %q, active %q", textOf(a.cfg.AgentA), textOf(a.cfg.AgentConfirmed), textOf(a.cfg.AgentActive))
 	}
 }
+
+// Without the confirmed pointer an agent in slot A is only the boot script's
+// default: before it overwrites the agent in B it must have proved itself, and
+// is then stored as the confirmed one.
+// TRLC-LINKS: REQ-DSO-119
+func TestAnAgentUpdateWithoutAConfirmedFile(t *testing.T) {
+	for _, c := range []struct {
+		ran              time.Duration
+		ok               bool
+		agentB, conf, ac string
+	}{
+		{ran: 5 * time.Second, agentB: "other", ac: "A"},
+		{ran: 2 * agentProven, ok: true, agentB: "new", conf: "A", ac: "B"},
+	} {
+		exitCh := captureExit(t)
+		a := testAgent(t)
+		a.slotOnce.Do(func() { a.slot = "A" })
+		a.started = time.Now().Add(-c.ran)
+		if err := os.MkdirAll(a.cfg.OTADir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(t.TempDir(), "agent.upload")
+		for path, text := range map[string]string{a.cfg.AgentA: "running", a.cfg.AgentB: "other", a.cfg.AgentActive: "A\n", src: "new"} {
+			if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		resp := a.Dispatch(fmt.Appendf(nil, `{"cmd":"agent.update","args":{"src":%q,"sha256":"%x"}}`, src, sha256.Sum256([]byte("new"))))
+		if resp.OK != c.ok || textOf(a.cfg.AgentB) != c.agentB || textOf(a.cfg.AgentConfirmed) != c.conf || textOf(a.cfg.AgentActive) != c.ac {
+			t.Errorf("after %s: %+v, agent.B %q, confirmed %q, active %q", c.ran, resp, textOf(a.cfg.AgentB), textOf(a.cfg.AgentConfirmed), textOf(a.cfg.AgentActive))
+		}
+		if resp.OK {
+			waitExit(t, exitCh)
+		}
+	}
+}
