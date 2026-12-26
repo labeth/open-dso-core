@@ -125,6 +125,15 @@ function decodeMore(p, colTimeS, cfg) {
 // TRLC-LINKS: REQ-DSO-207
 function decKey() { return [dcfg.proto, dcfg.line, dcfg.scl, dcfg.sda, dcfg.clk, dcfg.data, !!dcfg.inverted].join(","); }
 
+// decThrText is decode threshold code in volts as the traces show them, of each
+// line the bus is read on where their scales differ.
+// TRLC-LINKS: REQ-DSO-207
+function decThrText(code) {
+  const lines = dcfg.proto === "i2c" ? [dcfg.scl, dcfg.sda] : dcfg.proto === "spi" || DEC_CLOCKED.includes(dcfg.proto) ? [dcfg.clk, dcfg.data] : [dcfg.line];
+  const v = lines.map((ch) => { const k = curScale(ch); return +curVolts((code - 128) * k.vpc - k.off, ch).toPrecision(3); });
+  return [...new Set(v)].join(" / ") + " V";
+}
+
 // TRLC-LINKS: REQ-DSO-207
 function computeDecode() {
   dcfg.result = null;
@@ -170,8 +179,9 @@ function computeDecode() {
   dcfg.result = r;
   if (r && r.ok) dcfg.good = { key: decKey(), r, dt: colTimeS };
   if (r && r.ok && dcfg.auto && r.meta && r.meta.threshold != null) {
-    $("decThr").value = Math.round(r.meta.threshold); $("decThrV").textContent = Math.round(r.meta.threshold);
+    $("decThr").value = Math.round(r.meta.threshold);
   }
+  $("decThrV").textContent = decThrText(+$("decThr").value);
   // STREAM history: each new stitch window (stream_seq advances) appends its
   // transcript to a scrolling packet log, so you accumulate everything the bus
   // shows across back-to-back captures — the "complete picture" over time.
@@ -466,12 +476,12 @@ function decScopeSettings(d) {
 }
 
 // decNewBus forgets, in the page's settings cfg, what this page alone set for
-// another protocol than proto: its line polarity and word length are not this
-// bus's (the scope reads the others as they stand, in bytes).
+// another protocol than proto: its line polarity, word length and threshold are
+// not this bus's (the scope reads the others as they stand, in bytes).
 // TRLC-LINKS: REQ-DSO-207, REQ-DSO-214, REQ-DSO-222
 function decNewBus(cfg, proto) {
   if (cfg.proto === proto) return;
-  cfg.inverted = false; cfg.bits = 8;
+  cfg.inverted = false; cfg.bits = 8; cfg.auto = true;
 }
 // End of decScopeSettings.
 
@@ -587,7 +597,7 @@ async function decDetect() {
   // TRLC-LINKS: REQ-DSO-207
   $("decAuto").onclick = () => { dcfg.auto = !dcfg.auto; $("decAuto").classList.toggle("on", dcfg.auto); recompute(); decPageEdit(); };
   // TRLC-LINKS: REQ-DSO-207
-  $("decThr").oninput = () => { dcfg.auto = false; $("decAuto").classList.remove("on"); $("decThrV").textContent = $("decThr").value; recompute(); };
+  $("decThr").oninput = () => { dcfg.auto = false; $("decAuto").classList.remove("on"); recompute(); };
   $("decThr").onchange = decPageEdit;
   // TRLC-LINKS: REQ-DSO-207
   $("decBaud").onchange = () => {

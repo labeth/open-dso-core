@@ -45,23 +45,25 @@ assert.deepEqual({ ...c.decScopeSettings({ DecProto: 3, DecChA: 2, DecChB: 3 }) 
   const follow = (d) => { const s = c.decScopeSettings(d); c.decNewBus(dcfg, s.proto); Object.assign(dcfg, s); return [dcfg.proto, dcfg.inverted, dcfg.bits].join(' '); };
   assert.equal(follow({ DecProto: 2, DecBaud: 9600, DecInverted: true }), 'uart true 9', 'the same bus keeps what the page set');
   assert.equal(follow({ DecProto: 3, DecChA: 0, DecChB: 1, DecInverted: true }), 'i2c false 8', 'I2C after an inverted UART: not inverted');
+  dcfg.auto = false; // a threshold set by hand for this bus
+  follow({ DecProto: 3, DecChA: 1, DecChB: 0 });
+  assert.equal(dcfg.auto, false, 'the threshold set for the bus stands as its lines change');
+  follow({ DecProto: 5, DecChA: 0 });
+  assert.equal(dcfg.auto, true, 'another bus: the threshold is found anew');
+  follow({ DecProto: 3, DecChA: 0, DecChB: 1 });
+  // the threshold reads in the volts of the traces, each line's where they differ
+  Object.assign(c, { dcfg, curScale: (ch) => (ch === 2 ? { vpc: 0.1, off: 1 } : { vpc: 0.02, off: 0 }), curVolts: (v, ch) => (ch === 3 ? -v : v) });
+  vm.runInContext(dsrc.slice(dsrc.indexOf('function decThrText('), dsrc.indexOf('\n}\n', dsrc.indexOf('function decThrText(')) + 2), c);
+  assert.equal(c.decThrText(178), '1 / 4 V', 'I2C on two channels of different scales');
+  dcfg.proto = 'uart'; dcfg.line = 3;
+  assert.equal(c.decThrText(178), '-1 V', 'an inverted trace');
+  Object.assign(dcfg, { proto: 'i2c', auto: false });
   dcfg.inverted = true; // set on the page for this bus
   assert.equal(follow({ DecProto: 3, DecChA: 1, DecChB: 0 }), 'i2c true 8', 'a page setting of the bus stands as its lines change');
   assert.equal(follow({ DecProto: 5, DecChA: 0 }), 'manchester false 8', 'Manchester in bytes, as on the scope');
 }
 const src = fs.readFileSync('app_bus.js', 'utf8');
 
-// The table lists the complete packets kept, or else the capture's cut ones.
-{
-  const code2 = src.slice(src.indexOf('// busShownRows is'), src.indexOf('// End of busShownRows.'));
-  const c2 = {};
-  vm.createContext(c2); vm.runInContext(code2, c2);
-  const whole = [{ bytes: [0x55], complete: true }], cut = [{ bytes: [0x69, 0x20, 0x55, 0xAA, 0x0F], complete: false }, { bytes: [], complete: false }];
-  assert.equal(c2.busShownRows(whole, cut).partial, false, 'complete packets kept: they are listed');
-  const s = c2.busShownRows([], cut);
-  assert.ok(s.partial && s.rows.length === 1 && s.rows[0].bytes.length === 5, 'nothing complete: the cut packet with bytes is listed, as on the scope');
-  console.log('ALL PASS (rows)');
-}
 // The line under the trigger names the I2C transactions it takes.
 {
   const els = { stSum: {}, stBytes: { value: '' }, stAddr: { value: '50' }, stRW: { value: '2' }, decProto: { selectedOptions: [{ textContent: 'I2C' }] } };
@@ -80,3 +82,14 @@ const src = fs.readFileSync('app_bus.js', 'utf8');
   assert.equal(said('50', '0', '12'), 'Armed on the scope: triggering on 12 in a write to 0x50 in its I²C decode (decode here to list the packets).');
 }
 
+// The table lists the complete packets kept, or else the capture's cut ones.
+{
+  const code2 = src.slice(src.indexOf('// busShownRows is'), src.indexOf('// End of busShownRows.'));
+  const c2 = {};
+  vm.createContext(c2); vm.runInContext(code2, c2);
+  const whole = [{ bytes: [0x55], complete: true }], cut = [{ bytes: [0x69, 0x20, 0x55, 0xAA, 0x0F], complete: false }, { bytes: [], complete: false }];
+  assert.equal(c2.busShownRows(whole, cut).partial, false, 'complete packets kept: they are listed');
+  const s = c2.busShownRows([], cut);
+  assert.ok(s.partial && s.rows.length === 1 && s.rows[0].bytes.length === 5, 'nothing complete: the cut packet with bytes is listed, as on the scope');
+  console.log('ALL PASS (rows)');
+}
