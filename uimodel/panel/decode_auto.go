@@ -102,7 +102,7 @@ func (c *Controller) watchBus(s *sv, f *sample.Frame) {
 		w.armed && f.Snapshot.TdivS > 0 && w.tdiv > 0 && math.Abs(f.Snapshot.TdivS-w.tdiv) > 1e-3*w.tdiv)
 	now := c.now()
 	c.mu.Lock()
-	if !c.auto.filled || c.auto.seen == k {
+	if !c.auto.filled || c.auto.seen == k || c.autosetBusy { // AUTO may have begun while the capture was decoded
 		c.mu.Unlock()
 		return
 	}
