@@ -189,6 +189,11 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 			if win != w || sampleS != f.SampleS || tdivS != f.Snapshot.TdivS || peak != (f.Content == sample.PeakPairs) || set != f.CaptureGen {
 				// A stopped full record can precede the first live preview.
 				// Start a new envelope when acquisition geometry changes.
+				if win != 0 { // the trigger was moved too, maybe
+					if at := c.eng.Snapshot().TrigPosFrac; at >= 0 && at <= 1 {
+						posFrac = at
+					}
+				}
 				got, set = 0, f.CaptureGen
 				sampleS, tdivS, peak = f.SampleS, f.Snapshot.TdivS, f.Content == sample.PeakPairs
 				cpd, taken = traceCodesPerDiv(f, ch), engine.MaskTaken(&f.Traces[ch])
@@ -247,6 +252,13 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	m.FrameIdent, m.TdivS, m.SampleS, m.PeakDetect = true, tdivS, sampleS, peak
 	m.PosFrac, m.PosOK, m.Taken = posFrac, true, taken
 	c.eng.SetMask(m)
+	defer func() {
+		if c.maskCleared(gen) && !c.ending() { // while it was set: that stands
+			c.eng.SetMaskMode(0)
+			c.eng.SetMask(nil)
+			c.maskSetMsg("")
+		}
+	}()
 	c.noteMaskSetup()
 	c.mu.Lock()
 	auto, mode := c.maskAutoTest, max(c.maskAutoMode, 1)
