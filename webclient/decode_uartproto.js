@@ -12,6 +12,10 @@ function uartChars(S, spb, parity, stops, breakBits) {
   const out = [];
   const pc = parity !== "none" ? 1 : 0;
   let next = -Infinity;
+  if (breakBits > 0 && S.edges.length && S.edges[0].dir > 0 && S.edges[0].x >= breakBits * spb) { // the record starts in a break
+    next = S.edges[0].x;
+    out.push({ x0: 0, x1: next, val: 0, kind: "break", low: next / spb });
+  }
   for (let k = 0; k < S.edges.length; k++) {
     const e = S.edges[k];
     if (e.dir >= 0 || e.x < next) continue;

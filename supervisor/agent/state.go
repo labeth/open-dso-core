@@ -26,18 +26,21 @@ type stateFile struct {
 	path string
 	s    State
 	// disk is what the file is known to hold (loaded or last written), so a
-	// no-change update skips an fsync'd rewrite on the stick. The agent is
-	// the file's only writer.
-	disk State
+	// no-change update skips an fsync'd rewrite on the stick; nil when that is
+	// not known: there is no file that reads, or a write of it failed. The
+	// agent is the file's only writer.
+	disk *State
 }
 
 // TRLC-LINKS: REQ-DSO-104
 func loadState(path string) *stateFile {
 	sf := &stateFile{path: path}
 	if b, err := os.ReadFile(path); err == nil { //nolint:gosec // path is the configured state file
-		_ = json.Unmarshal(b, &sf.s)
+		if json.Unmarshal(b, &sf.s) == nil {
+			disk := sf.s
+			sf.disk = &disk
+		}
 	}
-	sf.disk = sf.s
 	return sf
 }
 
@@ -59,44 +62,30 @@ func (sf *stateFile) update(fn func(*State)) error {
 	defer sf.mu.Unlock()
 	next := sf.s
 	fn(&next)
-	if next == sf.disk {
+	if sf.disk != nil && next == *sf.disk {
 		sf.s = next
 		return nil
 	}
 	if err := sf.write(next); err != nil {
+		sf.disk = nil
 		return err
 	}
-	sf.s, sf.disk = next, next
+	sf.s, sf.disk = next, &next
 	return nil
 }
 
-// write persists s durably: temp file, fsync, slots.Replace.
+// write persists s durably (slots.WriteText).
+//
+// The state lives on the VFAT stick, and the operator's next step after
+// `untakeover` is often a mains power cycle a few seconds later -- without
+// the sync the write sits in the page cache (default 30 s writeback) and the
+// OLD state boots (the agent comes back taken_over=true and kills the factory
+// app).
 // TRLC-LINKS: REQ-DSO-104
 func (sf *stateFile) write(s State) error {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	// Durable on a hard power cut: the state lives on the VFAT stick, and the
-	// operator's next step after `untakeover` is often a mains power cycle a
-	// few seconds later -- without fsync the write sits in the page cache
-	// (default 30 s writeback) and the OLD state boots (the agent comes back
-	// taken_over=true and kills the factory app).
-	tmp := sf.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // tmp is beside the configured state file
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(append(b, '\n')); err != nil {
-		_ = f.Close() // the write error is the one reported
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close() // the sync error is the one reported
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return slots.Replace(tmp, sf.path)
+	return slots.WriteText(sf.path, string(b)+"\n")
 }

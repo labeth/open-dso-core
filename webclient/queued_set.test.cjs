@@ -28,7 +28,7 @@ function rig(status) {
       // TRLC-LINKS: REQ-DSO-301
       json: async () => a }))); } };
   vm.createContext(c);
-  vm.runInContext(core.slice(core.indexOf('// postSet posts one'), core.indexOf('const AUTOSET_FAILED')), c);
+  vm.runInContext('const ASK_WRITE_MS = 20000;' + core.slice(core.indexOf('// postSet posts one'), core.indexOf('const AUTOSET_FAILED')), c);
   r.c = c;
   // two changes of a setting: the first on its way for ms, the scope then at after
   // TRLC-LINKS: REQ-DSO-301

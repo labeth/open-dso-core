@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -125,7 +126,8 @@ type putChunkArgs struct {
 	Data   []byte `json:"data"`
 }
 
-// GetFile pulls a device file to a local path via the get RPC.
+// GetFile pulls a device file to a local path via the get RPC. A download
+// that fails leaves no file that could be taken for the device's.
 // TRLC-LINKS: REQ-DSO-110
 func (c *Client) GetFile(devicePath, localPath string, progress func(done, total int64)) (err error) {
 	out, err := os.Create(localPath) //nolint:gosec // downloading to the path the user names is the command
@@ -137,6 +139,9 @@ func (c *Client) GetFile(devicePath, localPath string, progress func(done, total
 		// then short, and the download is not done.
 		if cerr := out.Close(); err == nil {
 			err = cerr
+		}
+		if fi, serr := os.Lstat(localPath); err != nil && serr == nil && fi.Mode().IsRegular() {
+			_ = os.Remove(localPath) // the download's error is the one reported
 		}
 	}()
 	var off int64
@@ -162,19 +167,24 @@ func (c *Client) GetFile(devicePath, localPath string, progress func(done, total
 		if progress != nil {
 			progress(off, g.Size)
 		}
-		if g.EOF || len(data) == 0 {
-			break
+		if !g.EOF && len(data) > 0 {
+			continue
 		}
+		// Agents up to 1.5.1 say eof on a read error too. A kernel file's size
+		// is not its length: 0 in /proc, a page in /sys.
+		if off < g.Size && !strings.HasPrefix(devicePath, "/sys/") {
+			return fmt.Errorf("%s: %d of %d bytes came", devicePath, off, g.Size)
+		}
+		return nil
 	}
-	return nil
 }
 
 // UpdateApp uploads a new app binary to a staging path, then triggers
 // app.update (install to inactive slot, activate, restart).
 // TRLC-LINKS: REQ-DSO-110
-func (c *Client) UpdateApp(localBin, stageDir string) (json.RawMessage, error) {
+func (c *Client) UpdateApp(localBin, stageDir string, progress func(done, total int64)) (json.RawMessage, error) {
 	dest := stageDir + "/app.upload"
-	sum, err := c.PutFile(localBin, dest, 0o755, 0, nil)
+	sum, err := c.PutFile(localBin, dest, 0o755, 0, progress)
 	if err != nil {
 		return nil, err
 	}
@@ -184,9 +194,9 @@ func (c *Client) UpdateApp(localBin, stageDir string) (json.RawMessage, error) {
 // UpdateAgent uploads a new agent binary and triggers agent.update (write
 // inactive agent slot, flip pointer, agent exits for startup.sh to relaunch).
 // TRLC-LINKS: REQ-DSO-110
-func (c *Client) UpdateAgent(localBin, stageDir string) (json.RawMessage, error) {
+func (c *Client) UpdateAgent(localBin, stageDir string, progress func(done, total int64)) (json.RawMessage, error) {
 	dest := stageDir + "/agent.upload"
-	sum, err := c.PutFile(localBin, dest, 0o755, 0, nil)
+	sum, err := c.PutFile(localBin, dest, 0o755, 0, progress)
 	if err != nil {
 		return nil, err
 	}

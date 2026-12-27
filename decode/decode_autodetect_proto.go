@@ -48,9 +48,9 @@ func timingOf(sl sliced, colTimeS float64) lineTiming {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-238
 func near(v, want, frac float64) bool { return math.Abs(v-want) <= frac*want }
 
-// oneWireOverdriveBaud is 1-Wire's overdrive rate, the bit rate a decode's
+// OneWireOverdriveBaud is 1-Wire's overdrive rate, the bit rate a decode's
 // settings carry for an overdrive bus (standard speed is about 16 kbit/s).
-const oneWireOverdriveBaud = 142000
+const OneWireOverdriveBaud = 142000
 
 // considerLines tries the single-line protocols beyond the first ten on
 // line k, those its timing allows. uartBaud is a UART decode's rate on the
@@ -86,7 +86,7 @@ func considerLines(codes []uint8, sl *sliced, colTimeS float64, format string, u
 	// every 2.4 us read as resets and bytes)
 	if t.maxLow >= 40 && t.maxLow < 440 && t.minRun <= 3 && colTimeS <= 1e-6 {
 		r := OneWire(codes, colTimeS, OneWireCfg{Overdrive: true, Format: format})
-		r.Baud = oneWireOverdriveBaud // the settings a decode reads overdrive by
+		r.Baud = OneWireOverdriveBaud // the settings a decode reads overdrive by
 		consider(r)
 	}
 	if t.maxLow >= 40 && t.minRun <= 1.5 && t.minRun >= 0.1 {

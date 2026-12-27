@@ -13,13 +13,16 @@ function dsSequence(p) {
   const unit = p.proto === 7 ? 0xffff : p.proto === 8 ? 0x7ffff : p.proto === 5 ? 0xf : p.proto === 4 ? 2 ** (p.bits || 8) - 1 : 0xff;
   const tokens = p.pattern.length ? p.pattern : p.bytes.map(value => ({ kind: 2, value, mask: unit }));
   let dataOnly = true;
-  const elements = tokens.map(t => {
+  const elements = tokens.flatMap(t => {
+    // an I2C START is followed by its address byte (the flag 0x100)
+    if (t.kind === 1 && p.proto === 2) { dataOnly = false; return [{ kind: 1, value: 0, mask: 0 }, { kind: 2, value: 0x100, mask: 0x100 }]; }
     if (t.kind === 4 || t.kind === 1) { dataOnly = false; return { kind: t.kind, value: 0, mask: 0 }; }
     let value = t.value & t.mask, mask = t.mask;
     if (p.proto === 8) { value = (value << 10) >>> 0; mask = (mask << 10) >>> 0; }
     if (p.proto === 2) mask |= 0x100;
     return { kind: 2, value, mask };
   });
+  if (elements.length > 32) throw Error("The match is longer than the trigger's 32 elements.");
   return { length: elements.length, qualify: dataOnly && [4, 5, 6, 8, 9, 10].includes(p.proto), end_bad_value: p.proto === 4 || p.proto === 8, elements };
 }
 // dsStandardBaud snaps a measured UART rate to a standard one within 3 %.
@@ -58,6 +61,8 @@ function dsConfig() {
   let p = stParams();
   if (p && p.proto >= 11) throw Error("This page streams the first ten protocols' hardware decoders; the scope's BUS Stream view streams the others where its FPGA image does.");
   if (!p || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(p.proto)) throw Error("Choose a protocol decoder to stream.");
+  const why = stRefusal(p);
+  if (why) throw Error(why + ".");
   p = dsAutoFill(p);
   if (!p.haveThr) throw Error("Set a manual decode threshold before streaming.");
   // Manchester, CAN, ARINC 429 and FlexRay stream from the packet image, which
@@ -163,8 +168,8 @@ function dsPacketConfig(p, cfg) {
   return cfg;
 }
 // TRLC-LINKS: REQ-DSO-206
-async function dsRequest(url, options) {
-  const response = await fetch(url, options);
+async function dsRequest(url, options, ms) {
+  const response = await ask(url, options, ms);
   if (!response.ok) throw Error(await response.text());
   return response;
 }
@@ -172,7 +177,7 @@ const DS_EVENT_NAMES = ["", "START", "DATA", "END", "ERROR", "LOSS", "TRIGGER", 
 // TRLC-LINKS: REQ-DSO-206
 async function dsRead(id, controller) {
   try {
-    const response = await dsRequest(`/api/decoded/events.bin?${dsQuery(id)}`, { signal: controller.signal });
+    const response = await dsRequest(`/api/decoded/events.bin?${dsQuery(id)}`, { signal: controller.signal }, 0); // no end: the session's own
     const reader = response.body.getReader(); let pending = new Uint8Array(0), sequence = 0;
     while (ds.id === id) {
       const { value, done } = await reader.read();
@@ -203,7 +208,7 @@ async function dsStart() {
   $("dsStart").disabled = true;
   try {
     const cfg = dsConfig();
-    const response = await dsRequest("/api/decoded/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: cfg.json || JSON.stringify(cfg) });
+    const response = await dsRequest("/api/decoded/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: cfg.json || JSON.stringify(cfg) }, 2 * ASK_WRITE_MS); // the image, then the arm
     const id = await response.json(); ds.id = id; ds.abort = new AbortController(); ds.events = 0; ds.lost = 0; ds.lines = []; ds.words = 0; ds.reading = true;
     $("dsEnd").disabled = false; $("dsRaw").disabled = true; $("dsEvents").textContent = "";
     dsMessage("Streaming decoded events. Waiting for the trigger."); void dsRead(id, ds.abort);
@@ -223,7 +228,7 @@ async function dsDownload() {
   const id = ds.id; if (!id) return;
   $("dsRaw").disabled = true;
   try {
-    const response = await dsRequest(`/api/decoded/record.bin?${dsQuery(id)}&offset=0&words=${ds.words}`);
+    const response = await dsRequest(`/api/decoded/record.bin?${dsQuery(id)}&offset=0&words=${ds.words}`, {}, ASK_FILE_MS);
     const blob = await response.blob(), url = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = url; a.download = `scope-epoch-${id.epoch}-record-${id.record}.bin`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) { dsMessage(error.message); }

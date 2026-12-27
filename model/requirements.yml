@@ -157,12 +157,21 @@ requirements:
   - FU-DSO-FRAMECALC
   - FU-DSO-WEBCLIENT
   notes: Source-derived contract; source presence is not evidence of a passing hardware qualification. A web page's
-    decoded capture ends on the scope's run-control keys, DEFAULT SETUP and a page's Run, Run/Stop and Single, and
+    decoded capture ends on the scope's run-control keys, DEFAULT SETUP, a page's Run, Run/Stop and Single and SCPI's TRMD, ARM and STOP, and
     by itself after 2 minutes without a client call; the LCD names it while it holds the acquisition. The registered
     matchers are the FPGA images' protocol matchers (ADR-SERIAL-HARDWARE-TRIGGER); the engine plans them from the
     request and the levels and rates it learns from the captures, and software decoding only places the trigger
     point on the match. SPI's and I2C's two lines are each sliced at the level learned on its own channel, at that
     channel's V/div and offset (ADR-LINE-LEVELS).
+    A match without bytes is any byte, on I2C any of the address and direction set, however the trigger is
+    armed.
+    What the decoder finds of the bus by itself, the length or variant of its frames and the level of its marks,
+    is what an armed trigger waits for, on a bus chosen by hand as on one Auto found; one record read otherwise
+    does not move it.
+    An I2C match may open with SOF, the START of a transaction asked for; the address byte between it and the
+    first data byte is not one of the match's units.
+    A match takes only the tokens the receivers of its bus send (SerialDecoder.NoStart, NoError); the editors do
+    not offer the others, and one typed, recalled or sent by a page is refused in words.
   verificationMethods:
   - inspection
   - test
@@ -227,11 +236,16 @@ requirements:
   appliesTo:
   - FU-DSO-DSP
   - FU-DSO-MEASURE
-  notes: Source-derived contract. Vrms is the AC standard deviation, not total RMS including DC. Timing requires
+  notes: Vrms is the true RMS of the displayed volts, DC included; the AC RMS is beside it. Timing requires
     at least eight ADC codes of settled amplitude and positive sample period; HasTiming needs two rising crossings,
-    while isolated edge widths may still be nonzero. Q8 histogram mode lookup currently caps its upper index at
-    255, causing typical Q8 settled levels to fall back to extrema and suppressing overshoot. No instrument behavior
-    is repaired by this model.
+    while isolated edge widths may still be nonzero. Every value is of the volts as displayed, the coupling, the
+    probe factor and the invert in them (measure.View), and the LCD, the page and SCPI take it from there with its
+    mark and reason (Result.BoundOf). A value a record only bounds is marked ">" or "<", of a signal cut at the
+    converter's end, under AC coupling at both ends, and the peak of pulses too short to move the mean, of which
+    more than two samples stand at the very end. The overshoot needs an edge between settled levels, a pulse's
+    width its two edges; neither needs a period. What is reckoned from a live picture's extremes (math, X-Y, a
+    phase or delay, the volts at a time cursor) is given only where its buckets follow the signal
+    (measure.Resolves); else it says so, and samples are asked for under a lease.
   verificationMethods:
   - inspection
   - test
@@ -520,7 +534,9 @@ requirements:
     36/half) and one false acceptance (31/junk). These six failures remain failed evidence, not waivers or passing
     qualification. Browser capture controls select ordinary, ETS or UART-event stacking and synthesize review frames.
     Ordinary stacking guards length, sample period and volts/code changes; ETS and event paths only compare sample
-    period. Stop-target cadence, auto-frequency assumptions and optimistic hardware commands are documented in reconstruction-mask-ui-source-review.json.'
+    period. The view shows a stack as its channel shows (coupled, inverted), and its readings are the scope''s own
+    of the stacked record (POST /api/measure), with their marks where the stack stands at the end of the converter.
+    Stop-target cadence, auto-frequency assumptions and optimistic hardware commands are documented in reconstruction-mask-ui-source-review.json.'
   verificationMethods:
   - inspection
   - test
@@ -994,8 +1010,10 @@ requirements:
     Inspect the legacy lock/observe/arm gate and separate SRAM dispatch. Tests call the evaluator directly and do
     not establish acquisition-path integration, calibrated volts gain or physical sweep accuracy.
   notes: Source-derived measurement contract. Fundamental frequency uses mean crossings with two-code hysteresis;
-    a mean-subtracted single-bin DFT gives raw ADC-code magnitude ratio and phase. At least four cycles, below Nyquist
-    and a reference DFT above the record-scaled floor are required. Per-channel voltage scales are not applied.
+    a mean-subtracted single-bin DFT over the record's whole cycles gives the ratio of the channels' volts and the
+    phase between the traces as they are shown, half a turn more where one of the two is inverted. At least four
+    cycles, below Nyquist and a reference DFT above the record-scaled floor are required. The -3 dB points are the
+    first beside the peak, on both sides, that lie more than 3 dB under it, for the screen and the page alike.
     Log-frequency bins use 30 bins/decade with a 4096-bin cap; existing bins and the live point still update at
     capacity. Channel changes retain old bins/live state, and early invalid-length/sample-interval returns retain
     the previous live point. Clear resets bins/live validity but not the accepted-evaluation ordinal; Seq is not
@@ -1173,7 +1191,10 @@ requirements:
     FFT uses the next power of two capped at 8192, resamples the fine-grid array at sample centers and adjusts effective
     Nyquist. Above-cap arrays have no explicit anti-alias filtering; a 16384-bin alternating grid resamples to a
     constant in the bounded characterization. NaN or infinite sample intervals can produce an accepted plan with
-    zero Nyquist. Gap-filled FFT samples do not retain the XY validity mask. Browser app_fft.js caches spectra by
+    zero Nyquist. A record between two powers of two is resampled band-limited to the larger one, and its span ends at
+    half the record's own rate (framecalc.Resample, peaks.js fftResample); an averaged record's bins are divided by
+    what the averaging leaves of them, and the view says from where tones fold back. Gap-filled FFT samples do not
+    retain the XY validity mask. Browser app_fft.js caches spectra by
     source-array identity only; sample-period and stride changes do not invalidate that cache. Raw FFT selection
     requires raw C1, uses display-frame length for stride, and can combine display C2 fallback with raw sample timing.
     Subsampling has no anti-alias filter. See browser-traces-source-review.json; isolated checks characterize these
@@ -1491,13 +1512,12 @@ requirements:
     change sets HealthyOnce and a local monotonic observation time. This does not validate coherent frames or token
     semantics. Changes outside the prefix can be missed if size and mtime are unchanged. Verdict treats waiting
     within grace as healthy and uses strict greater-than comparisons for expiry. Status rounds elapsed duration
-    to millisecond precision, but since_change_ms serializes the duration as nanoseconds.
+    to millisecond precision, and since_change_ms carries milliseconds.
   verificationMethods:
   - inspection
   - test
   verificationCriteria: Temporary-file tests cover first-report grace, refreshed versus stale tokens and removal
-    of a preexisting token. A serialization overlay reproduces the mislabeled timing unit as a limitation, not requirement
-    satisfaction. Device acquisition health, removal/read failures and unsampled content changes remain unqualified.
+    of a preexisting token, and that since_change_ms is in milliseconds. Device acquisition health, removal/read failures and unsampled content changes remain unqualified.
 - id: REQ-DSO-106
   title: Chunked file upload sessions
   text: The instrument shall receive file chunks into upload sessions and validate declared size and digest before
@@ -2132,7 +2152,7 @@ requirements:
 - id: REQ-DSO-161
   title: Web hosting routing and client epoch
   text: The instrument shall expose its default web assets and API routes and provide a client epoch claim checked
-    by frame requests.
+    by every request of a page, so that a page another browser took over neither reads nor changes the scope.
   status: implemented
   realizes:
   - CAP-DSO-WEB-UI
@@ -2577,8 +2597,8 @@ requirements:
   verificationCriteria: Review browser-features-source-review.json and 13 isolated cases in browser-features-test-run.json.
     Synthetic fitting checks and mocked controller checks support only their exercised scope; no rendered pixels,
     physical accuracy, protocol qualification or real device commands.
-  notes: The UI fits the whole visible window, block-averaged to at most 4096 points, and rejects clipped or nonfinite
-    codes. Where the display holds min/max pairs (a screen of more samples than the page's columns) it takes one
+  notes: The UI fits the whole visible window, block-averaged to at most 4096 points with the model averaged alike, so
+    that the amplitude is the signal's, and rejects nonfinite codes and ones at the converter's ends. Where the display holds min/max pairs (a screen of more samples than the page's columns) it takes one
     capture of samples through the raw feed first (min/max pairs cannot be fitted, and a stopped screen holds min/max
     pairs too). It uses the capture's sample interval and the captured vpc. Periodic fitting removes harmonic distortion
     and is not SINAD ENOB. The preview is a 2D canvas, unlike the main WebGL surfaces.
@@ -2613,10 +2633,12 @@ requirements:
   notes: Only UART, I2C and SPI map to trigger protocol numbers. Hex tokens are validated but valid byte patterns
     longer than 64 are truncated. stLastSig changes before network success, so a failed identical configuration
     is not retried by the timer. Arming controls are optimistic and HTTP status is not checked.
+    The page's trigger takes the level of the marks from the decode of the scope, or its own, on every bus whose
+    decoder finds it.
 - id: REQ-DSO-207
   title: Browser decoder selection and capture review
   text: The instrument shall dispatch configured browser decoding and maintain bounded transcript history and watch-capture
-    review state.
+    review state, the captures bounded by the memory of their records with the dropped ones counted in the list.
   status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
@@ -2795,6 +2817,11 @@ requirements:
     or decodes are slow names the same buses; a bus named by its frames' checks stands over the UART, SPI or
     Manchester reading a shorter record gives of a part of its frame. TestAutoNamesEveryProtocol holds the names
     of the whole catalog on two scopes' compositions; Morse's 60 ms dot is past the slowest screen searched.
+    One judge of faults (decode.Faults, pkSpanFaults on the page) serves the packet lists, the decode lanes and
+    the page's Watch; the last byte of an I2C read, which the master leaves unacknowledged to end it, is no
+    fault.
+    The packets marked, counted and gone to are those the trigger takes, on I2C of its address and its
+    direction, which the BUS sheet sets (I2C direction).
   sourceRefs:
   - CODE-ANALYSIS-ADDR-TEXT-TEST-GO
   - CODE-ANALYSIS-FUZZ-TEST-GO
@@ -3098,6 +3125,8 @@ requirements:
   notes: Auto is an action in the Protocol options, never a mode the decoder sits in; a setup saved while it was
     one holds Protocol = Auto and loads as a detection. The scope keeps no threshold setting (the decoders and the
     hardware matcher measure it), so Auto fills in none.
+    An SPI mode the record does not tell (its clock never seen at rest, its data suiting either edge) is filled
+    in as the usual one and named as not determined until it is set by hand.
   sourceRefs:
   - CODE-FRAMECALC-FRAMECALC-GO
   - CODE-WEBCLIENT-APP-BUS-JS
@@ -3184,6 +3213,8 @@ requirements:
     again too; Run/Stop stops and restarts the stream; the Adjust push turns Adjust to scrolling the transcript;
     Zoom shows a stopped stream's list or its record's waveform. A detection or AUTO ends the stream for its sweep
     and the view streams the bus it leaves. The web page's BUS view follows the scope's view.
+    A list scrolled back to stands on its line while the transcript drops older ones, on the oldest held when
+    that line is gone, and says how many older lines are gone.
   sourceRefs:
   - CODE-RENDER-RENDERTEST-FIXTURES-GO
   - CODE-WEBCLIENT-APP-BUS-JS
@@ -3451,7 +3482,8 @@ requirements:
   title: Decoded stream of the protocols beyond the first ten
   text: The instrument shall stream each protocol of REQ-SDS-232 to REQ-SDS-236 into the decoded-stream transcript,
     gap-free where its shortest feature spans three and a half buckets of the gap-free stream, and as back-to-back
-    records otherwise, and show which of the two it streams in.
+    records otherwise, show which of the two it streams in, and say in the transcript each stretch of the stream
+    that was not decoded, at its place and with its size.
   status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
@@ -3476,6 +3508,10 @@ requirements:
     (the symbol trigger has no error token); a stop on a value ends a gap-free transcript at the frame software
     read it in, and the record shown is the symbol trigger's on that value. MIDI and USB full speed stream through
     their receivers' decoded events.
+    A page that decodes the stream (ADR-STREAM-CLIENT-DECODE) sends frames the scope did not take again, and
+    marks between its frames the words the scope's ring gave up, those the stream itself lost and those no page
+    read before it. The frame cut when a page takes a stream over, and the words a page had not decoded when the
+    stream ended, the scope says itself.
   sourceRefs:
   - CODE-DECODE-DECODE-CLOCKED-TEST-GO
   - CODE-DECODE-EDGELINE-CPU-TEST-GO
@@ -4910,8 +4946,9 @@ requirements:
     130 ms of bus reads, so between checks the full-rate records' own samples are looked at once a second.
 - id: REQ-DSO-089
   title: Settings snapshot persistence
-  text: The instrument shall persist versioned setup snapshots and fall back to defaults when a snapshot cannot
-    be loaded.
+  text: The instrument shall persist versioned setup snapshots, take one saved by release 1.5.1 with the meaning
+    it had there, refuse one of a newer version in words and leave it unchanged, and fall back to defaults when
+    a snapshot cannot be loaded.
   status: implemented
   realizes:
   - CAP-DSO-SETTINGS
@@ -4920,8 +4957,9 @@ requirements:
   - FU-DSO-SETTINGS
   verificationMethods:
   - test
-  verificationCriteria: Run the linked settings tests with a temporary file or simulated clock; this does not qualify
-    power-loss behavior on FAT storage.
+  verificationCriteria: Run the linked settings tests with a temporary file or simulated clock; every field of files
+    in release 1.5.1's format loads the same, converted, or is in the test's table of those dropped, with the reason;
+    this does not qualify power-loss behavior on FAT storage.
 - id: REQ-DSO-095
   title: Calibrated offset conversion
   text: The instrument shall convert requested offset volts to a calibrated DAC code with the implemented per-tier
@@ -4992,8 +5030,11 @@ requirements:
     press for the same signal, reading a line that does not repeat, as a bus's data, by twice its shortest pulse,
     end at any key but Print and Help and at any setting made from the panel, a page or SCPI, which is then done on
     the settings from before, switch every channel on when none is and leave on those it framed, wait for a capture
-    no longer than a few seconds and a few screens of the time/div it looks at, and put every setting back as it was
-    when it finds no signal or no capture comes.
+    no longer than a few seconds and a few screens of the time/div it looks at, put every setting and a waiting
+    single shot back as they were when it finds no signal or no capture comes, suspend the zone trigger, a mask test
+    that stops at a fail and a holdoff longer than its wait until its end and say so, end the horizontal zoom when it
+    framed the signal, and then for a minute, until a setting changes, offer on the Autoset row and the web page to
+    put back what it changed.
   status: implemented
   realizes:
   - CAP-DSO-AUTOSET
@@ -5083,7 +5124,9 @@ requirements:
 - id: REQ-DSO-293
   title: Debounced settings saving
   text: The instrument shall save a changed setup once it has held for the settling interval, never rewrite an
-    unchanged one, and save a pending change when the application stops.
+    unchanged one, save a pending change when the application stops, save none of the settings that an AUTO, a
+    search for a bus or a setup being put in has on the scope for itself, and at a stop end that activity and
+    save the user's settings from before it.
   status: implemented
   realizes:
   - CAP-DSO-SETTINGS
@@ -5094,8 +5137,9 @@ requirements:
   verificationMethods:
   - test
   verificationCriteria: With a simulated clock one change saves once after the settle window, a burst saves once,
-    an unchanged setup is never rewritten and Flush saves a pending change; a HAL scope's application stopped
-    after a change starts again with it.
+    an unchanged setup is never rewritten and Flush saves a pending change; settings lent to an activity are not
+    saved however long they stand; a HAL scope's application stopped after a change starts again with it, and
+    stopped during AUTO with the settings from before AUTO.
 - id: REQ-DSO-294
   title: Capture health
   text: The instrument shall write the supervisor's health token only while its owner loop advances, attesting
@@ -5205,8 +5249,9 @@ requirements:
   title: One pending action per control
   text: The instrument shall allow its web page one pending request per control, send one request per activation
     while a reply is pending, show the pending value apart from the confirmed one, restore the confirmed value and
-    show the scope's reason beside the control when the scope refuses a change, and read the scope's status again
-    before offering a retry when an acknowledgement is lost.
+    show the scope's reason beside the control when the scope refuses a change, read the scope's status again
+    before offering a retry when an acknowledgement is lost, and send nothing, say why and show the value of before
+    when a number field is left empty, holds no number or holds one outside its limits.
   status: approved
   realizes:
   - CAP-DSO-WEB-UI
@@ -5242,6 +5287,8 @@ requirements:
   text: The instrument shall, when its web page loses the scope, keep the last picture marked stale with its frame
     identity and suspend every write, and on reconnecting check the page's client epoch (REQ-DSO-161), reload the
     capabilities and status before accepting fresh frames, and discard replies to the earlier session's requests.
+    Every request of the web page and the phone remote ends after a stated time when it is not answered, and a
+    control has one request on its way at a time and then sends its newest value.
   status: approved
   realizes:
   - CAP-DSO-WEB-UI
@@ -5253,7 +5300,8 @@ requirements:
   - test
   verificationCriteria: A browser test interrupts the connection during live capture and sees the last frame
     labelled stale, controls refusing writes and no live label; on reconnection it sees capabilities and status
-    read before the first fresh frame and a delayed reply from the earlier session ignored.
+    read before the first fresh frame and a delayed reply from the earlier session ignored; a test with a scope
+    that never answers sees each request end and one open at a time.
   notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN).
 - id: REQ-DSO-304
   title: Acquisition state apart from the action
@@ -5298,7 +5346,8 @@ requirements:
 - id: REQ-DSO-306
   title: Confirmation before replacing stored data
   text: The instrument shall, before replacing an occupied setup slot or reference or starting a master operation,
-    show a review naming the slot or reference affected and the consequence, with the focus on Cancel (F1 on the
+    show a review naming the slot or reference affected and the consequence, on the web page also before clearing a
+    reference, with the focus on Cancel (F1 on the
     LCD) and the labelled Replace or Start (F5 on the LCD) taking effect only on a separate activation after the
     opening one is released, ignore held and auto-repeated activations, send no write on Cancel, read a slot's
     occupancy again before writing when it is unknown, and take a remote store only for an empty reference, a
@@ -5323,7 +5372,9 @@ requirements:
   title: Setup slots
   text: The instrument shall offer its 20 setup slots on the LCD and the web page marked empty, occupied or unknown,
     refuse to recall an empty slot, and after a recall refresh every control from the scope's status and say that
-    the slot's settings, not a waveform, were restored.
+    the slot's settings, not a waveform, were restored. A recall from the scope, a page or SCPI is one action which
+    ends an Auto or a bus stream under way, switches the mask test and the zone trigger off with the mask and
+    the zones kept, says so, and can be undone at the scope.
   status: approved
   realizes:
   - CAP-DSO-SETTINGS
@@ -5415,7 +5466,8 @@ requirements:
   title: Statistics population
   text: The instrument shall count each capture at most once in the measurement statistics and only while MEASURE
     is shown, start a new population with its count from zero and the spread unavailable after a change that alters
-    the readings, say so, and keep the accumulated readings when only the channel filter changes.
+    the readings, say so, keep the accumulated readings when only the channel filter changes, and zero the scope's
+    and every web page's statistics together.
   status: approved
   realizes:
   - CAP-DSO-MEASUREMENT

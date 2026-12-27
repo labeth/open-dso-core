@@ -580,6 +580,9 @@ func decodeCJTAG(a, b lineIn, colTimeS float64, cfg ClockedCfg) Result { //nolin
 			o.add(r, r, "", kindSOF, 0, false)
 			o.add(r, r, "ESC6", kindRW, 6, false)
 		}
+		if e := esc[i]; e >= 8 || e == 6 { // a scan it cuts is none, and its bits are not the next one's
+			ti, to, nb = 0, 0, 0
+		}
 		tmsc := lv.at(r)
 		if mode == oac {
 			// the online activation code: twelve bits (36 when the eighth

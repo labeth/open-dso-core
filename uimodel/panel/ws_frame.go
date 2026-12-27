@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/labeth/open-dso-core/decode"
-	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
@@ -74,6 +73,7 @@ type anaState struct {
 	featEnv   float64       // the same in a live envelope (decode.EnvelopeFeatureSamples), seconds
 	hits      busHits       // the rows the match tokens hit, for the caption
 	marks     busMarks      // the strip's marks of live
+	cutSel    int           // the packet chosen where only the capture's cut ones are listed
 	// BUS eye
 	eye    *Eye
 	eyeKey eyeK
@@ -92,10 +92,12 @@ type anaState struct {
 	// first frame after it is left gives it back (its decimated frames are
 	// filtered: MEASURE's statistics took them for 3 s after)
 	specLease bool
+	// figLease: the math trace or the X-Y figure holds a lease of samples
+	figLease bool
 
 	// SPECTRUM
 	specOK   bool
-	specPeak bool // no spectrum, for the record is peak detect's (peakOnly)
+	specPeak bool    // no spectrum, for the record is peak detect's (peakOnly)
 	specTdiv float64 // the time/div it was taken at
 	spec     framecalc.Spec
 	specDBV  []float64 // per bin, dBV (rms); written over by the next spectrum
@@ -127,6 +129,8 @@ type anaState struct {
 	allWin [maxChans]map[int]bool // the parameters taken from edge windows (carried between reads)
 	curV   [maxChans][2]float64   // each channel's volts at the time cursors A and B
 	curOK  [maxChans]bool
+	// curBand: at one of them the live picture is a band, with no one value
+	curBand [maxChans]bool
 
 	trig trigFreq // the trigger channel's frequency, on every screen
 
@@ -358,6 +362,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 			e.LeaseSpectrumView(0)
 		}
 	}
+	c.leaseFigure(a, s)
 	c.amu.Unlock()
 	c.watchBus(s, f)
 	c.noteTdivCap(s)
@@ -367,6 +372,27 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	if finish {
 		c.stackFinish(f)
 	}
+}
+
+// figureFor is how long the math trace or the X-Y figure asks for samples each
+// time.
+const figureFor = 3 * time.Second
+
+// leaseFigure asks for samples while the display shows a math trace or an X-Y
+// figure of a running scope, and gives them back with the first frame after.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-010
+func (c *Controller) leaseFigure(a *anaState, s *sv) {
+	want := s.st.Running && !s.autoBusy && c.Screen() == ScreenOn && s.ui.ws != wsview.Spectrum &&
+		(s.viewMode == viewXY || s.viewMode == viewYT && s.mathMode != 0)
+	e, ok := c.eng.(samplesLeaser)
+	switch {
+	case !ok:
+	case want:
+		e.LeaseSamplesFor("figure", figureFor)
+	case a.figLease:
+		e.LeaseSamplesFor("figure", 0)
+	}
+	a.figLease = ok && want
 }
 
 // noteTdivCap says when the loaded image stepped the timebase down to the
@@ -426,12 +452,6 @@ func (g *geom) screen(s *sv) framecalc.Screen {
 		x.Edge, x.Now = g.edge(), s.st.TdivSet()
 	}
 	return x
-}
-
-// voltsPerCode is a channel's volts per display code at the probe tip.
-// TRLC-LINKS: REQ-DSO-216, REQ-DSO-217
-func voltsPerCode(s *sv, ch int) float64 {
-	return voltsPerCodeAt(s, ch, s.cpdOf(ch))
 }
 
 // voltsPerCodeAt is a channel's volts per code at the probe tip at cpd
@@ -500,40 +520,17 @@ func codesPerDiv8(t *sample.Trace) float64 {
 }
 
 // measureCh measures one channel of the frame as the LCD's readouts do:
-// calibrated volts at the tip, the display coupling, the invert. buf is room
-// for the coupled record (dsp.CoupleDisplayInto); the result keeps none of it.
+// calibrated volts at the tip, the display coupling, the invert.
 // TRLC-LINKS: REQ-DSO-217
-func measureCh(buf *[]uint8, f *sample.Frame, s *sv, ch int) *measure.Result {
-	valid := framecalc.Valid(f)
-	if len(f.Codes8(ch)) < valid {
+func measureCh(f *sample.Frame, s *sv, ch int) *measure.Result {
+	if len(f.Codes8(ch)) < framecalc.Valid(f) {
 		return nil
 	}
-	sig := framecalc.Channel(f, ch, valid)
 	vpc, off := codeScale(f, s, ch)
 	if !s.fe {
 		off = 0
 	}
-	cpl := s.cpl[ch]
-	if cpl != dsp.CoupleDC {
-		off = 0
-	}
-	m := measure.OfFrame(f, sig, f.Precision(ch), func(sig []uint8, q []uint16) *measure.Result {
-		if cpl != dsp.CoupleDC {
-			sig = dsp.CoupleDisplayInto(buf, sig, cpl)
-		}
-		m := measure.ComputeAcquisition(sig, q, vpc, off, f.SampleS, cpl, f.Cond.Guard)
-		if f.Content == sample.PeakPairs && m != nil {
-			m = m.OfEnvelope(f, ch, sig, vpc, off, f.SampleS, cpl)
-		}
-		return m
-	})
-	m = m.WithClip(measure.TraceClips(&f.Traces[ch], valid))
-	// After the timing: the invert swaps rise and fall and complements the
-	// duty, which the envelope's timing would otherwise put back.
-	if s.hasInv && s.inv[ch] {
-		m = m.Inverted()
-	}
-	return m
+	return measure.View{VoltsPerCode: vpc, OffV: off, SampleS: f.SampleS, Coupling: s.cpl[ch], Invert: s.hasInv && s.inv[ch]}.Shown(f, ch)
 }
 
 // measValue is one parameter of a measurement (NaN when it has none).

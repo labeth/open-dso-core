@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -227,8 +228,11 @@ func hGet(_ *Agent, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	buf := make([]byte, n)
-	m, rerr := f.ReadAt(buf, p.Offset)
-	eof := rerr != nil
+	m, err := f.ReadAt(buf, p.Offset)
+	eof := errors.Is(err, io.EOF)
+	if err != nil && !eof {
+		return nil, err // a stick that fails in the middle is not the file's end
+	}
 	return map[string]any{
 		"data":   buf[:m], // encoding/json writes []byte as standard base64
 		"offset": p.Offset,
@@ -267,7 +271,7 @@ var errUpdating = errors.New("another update is running: try again when it is do
 // hAppUpdate installs a staged/uploaded binary into the INACTIVE slot, points
 // active at it, and restarts. Stable run confirms it; crash-loop rolls back.
 // While the active slot is not confirmed the other one is what a crash loop
-// rolls back to, and an update is refused.
+// rolls back to, and an update is refused (spareSlot).
 // TRLC-LINKS: REQ-DSO-118, REQ-DSO-029
 func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 	p, err := decodeArgs[struct {
@@ -295,14 +299,16 @@ func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 		}
 	}
 	target := slots.Other(a.store.Active())
-	if target == a.store.Confirmed() && a.store.HasBinary(target) {
-		return nil, fmt.Errorf("app.update: slot %s is not confirmed yet and slot %s is the only app known to be good: wait until slot %s has run healthy for %s, or activate %s first",
-			a.store.Active(), target, a.store.Active(), a.cfg.Stable, target)
+	if err := a.spareSlot(target); err != nil {
+		return nil, err
 	}
 	sum, err := a.store.Install(target, p.Src)
 	if err != nil {
 		return nil, err
 	}
+	a.appMu.Lock()
+	delete(a.failed, target)
+	a.appMu.Unlock()
 	// The slot copy is read back before it becomes current: a write that
 	// went wrong leaves the active slot as it was.
 	if err := checkImage("app.update", a.store.BinPath(target), p.SHA); err != nil {
@@ -318,6 +324,30 @@ func hAppUpdate(a *Agent, args json.RawMessage) (any, error) {
 		_ = a.ctlRequest(opRestart, 8*time.Second)
 	}
 	return map[string]any{keySlot: target, keySHA256: sum, "active": target}, nil
+}
+
+// spareSlot reports why an update may not overwrite target, the slot that is
+// not active: it is the confirmed one, or none is confirmed yet and target may
+// be the only good one. The second ends by itself: the running app is confirmed
+// or fails and gives way to target. In coexist mode no app runs to be judged.
+// A confirmed pointer that names an empty slot (a stick laid out without an
+// app) is dropped, as it would vouch for what is installed next.
+// TRLC-LINKS: REQ-DSO-118, REQ-DSO-029
+func (a *Agent) spareSlot(target string) error {
+	active, confirmed := a.store.Active(), a.store.Confirmed()
+	switch {
+	case !a.store.HasBinary(target):
+		if target == confirmed {
+			return a.store.DropConfirmed()
+		}
+	case target == confirmed:
+		return fmt.Errorf("app.update: slot %s is not confirmed yet and slot %s is the only app known to be good: wait until slot %s has run healthy for %s, or activate %s first",
+			active, target, active, a.cfg.Stable, target)
+	case confirmed == "" && a.st.get().TakenOver && a.store.HasBinary(active) && !a.hasFailed(target):
+		return fmt.Errorf("app.update: no app is confirmed yet and slot %s may hold the only good one: wait until slot %s has run healthy for %s, or has failed and given way to slot %s (app.start if it is stopped)",
+			target, active, a.cfg.Stable, target)
+	}
+	return nil
 }
 
 // TRLC-LINKS: REQ-DSO-118
@@ -403,6 +433,7 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 	if err := slots.WriteText(a.cfg.AgentActive, target+"\n"); err != nil {
 		return nil, err
 	}
+	a.mark(updatedFile, target)
 	a.event("agent.update", map[string]any{"from": cur, "to": target, keySHA256: sum, "path": targetPath})
 	// Exit cleanly after replying; the startup.sh loop respawns the new slot.
 	leaving = true
@@ -413,7 +444,7 @@ func hAgentUpdate(a *Agent, args json.RawMessage) (any, error) {
 			// Deliberate exit, not a crash for the respawn loop. After a proven
 			// run it is left out: the loop then confirms this slot, the one it
 			// must come back to, before it starts the new one.
-			a.markIntent("update")
+			a.mark(intentFile, "update")
 		}
 		a.Stop()
 		osExit(0)
@@ -429,12 +460,19 @@ const agentProven = time.Minute
 // back to before target is overwritten. The script itself confirms a slot
 // only when its agent exits, so target may be the confirmed slot however long
 // this agent has run; one that has not proved itself refuses the update.
+//
+// Without the pointer the boot script takes A for the confirmed slot. That is
+// where it goes back to, not a sign that A ever ran well: so an agent in A
+// stores the pointer too before it overwrites an agent in B.
 // TRLC-LINKS: REQ-DSO-119
 func (a *Agent) confirmSelf(cur, target string, proven bool) error {
-	b, _ := os.ReadFile(a.cfg.AgentConfirmed) // missing: the boot script's default, A
+	b, _ := os.ReadFile(a.cfg.AgentConfirmed) // missing: nothing is confirmed
 	confirmed := strings.TrimSpace(string(b))
-	if confirmed != slots.SlotB {
+	if confirmed != slots.SlotA && confirmed != slots.SlotB {
 		confirmed = slots.SlotA
+		if cur == slots.SlotA && fileExists(a.cfg.AgentB) {
+			confirmed = target
+		}
 	}
 	if target != confirmed {
 		return nil
@@ -443,9 +481,15 @@ func (a *Agent) confirmSelf(cur, target string, proven bool) error {
 		return fmt.Errorf("agent.update: this agent runs from no slot and slot %s is the confirmed one", target)
 	}
 	if !proven {
-		return fmt.Errorf("agent.update: the agent in slot %s has run for less than %s and slot %s is the only one known to be good: try again later", cur, agentProven, target)
+		return fmt.Errorf("agent.update: the agent in slot %s has run for less than %s and slot %s may be the only good one: try again later", cur, agentProven, target)
 	}
 	return slots.WriteText(a.cfg.AgentConfirmed, cur+"\n")
+}
+
+// TRLC-LINKS: REQ-DSO-119
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // TRLC-LINKS: REQ-DSO-119
@@ -453,7 +497,7 @@ func hAgentRestart(a *Agent, _ json.RawMessage) (any, error) {
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		a.log.Printf("agent.restart requested")
-		a.markIntent("restart") // deliberate exit — the respawn loop must not count it as a crash
+		a.mark(intentFile, "restart") // deliberate exit — the respawn loop must not count it as a crash
 		a.Stop()
 		osExit(0)
 	}()
@@ -516,12 +560,26 @@ func hReboot(_ *Agent, args json.RawMessage) (any, error) {
 	return map[string]any{"output": string(out)}, err
 }
 
-// markIntent drops a one-shot marker the boot respawn loop consumes so a
-// deliberate agent exit (restart/update) is not mis-counted as a crash and
-// does not trigger a spurious A/B revert of a freshly-activated slot.
+// The markers the agent leaves for the boot script, which removes both before
+// it starts an agent.
+const (
+	// intentFile makes a deliberate exit (restart/update) not count as a crash,
+	// so that it causes no A/B revert of a freshly activated slot.
+	intentFile = "agent.intent"
+	// updatedFile says that agent.active is an update's. The script goes on
+	// with the agent it went back to when a stick took no write, although the
+	// pointer still names the bad one; after an update into that same slot the
+	// pointer reads no different. It says nothing about how the run is judged,
+	// as the intent marker does.
+	updatedFile = "agent.updated"
+)
+
+// mark leaves the marker file name for the boot script.
 // TRLC-LINKS: REQ-DSO-119
-func (a *Agent) markIntent(kind string) {
-	_ = os.WriteFile(filepath.Join(a.cfg.OTADir, "agent.intent"), []byte(kind+"\n"), 0o600)
+func (a *Agent) mark(name, text string) {
+	if err := os.WriteFile(filepath.Join(a.cfg.OTADir, name), []byte(text+"\n"), 0o600); err != nil {
+		a.log.Printf("marker %s: %v", name, err)
+	}
 }
 
 // checkProgram checks that file is a build of the main package want for this

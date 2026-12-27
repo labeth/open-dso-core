@@ -23,6 +23,7 @@ type Keeper struct {
 
 	mu      sync.Mutex
 	armed   bool
+	disarms int // Disarm calls: one that comes while Acquire tries ends it
 	stop    chan struct{}
 	lastPet time.Time
 	petErr  error
@@ -31,13 +32,17 @@ type Keeper struct {
 // ErrNone is Acquire on a board without a watchdog.
 var ErrNone = errors.New("watchdog: this board has none")
 
+// ErrDisarmed is Acquire when Disarm was called while it still tried.
+var ErrDisarmed = errors.New("watchdog: disarmed while it was being acquired")
+
 // NewKeeper is an unarmed keeper of wd; nil is a board without a watchdog.
 // TRLC-LINKS: REQ-DSO-086
 func NewKeeper(wd hal.Watchdog) *Keeper { return &Keeper{wd: wd} }
 
 // Acquire opens the watchdog, retrying until timeout (the vendor app's
 // descriptor needs a moment to drain after the kill), pets once so the
-// countdown is fresh, and starts the pet loop.
+// countdown is fresh, and starts the pet loop. A Disarm in the meantime ends
+// it with ErrDisarmed: the watchdog is then somebody else's to pet.
 // TRLC-LINKS: REQ-DSO-086
 func (k *Keeper) Acquire(timeout, petEvery time.Duration) error {
 	if k.wd == nil {
@@ -48,6 +53,7 @@ func (k *Keeper) Acquire(timeout, petEvery time.Duration) error {
 		k.mu.Unlock()
 		return nil
 	}
+	disarms := k.disarms
 	k.mu.Unlock()
 
 	deadline := time.Now().Add(timeout)
@@ -58,6 +64,10 @@ func (k *Keeper) Acquire(timeout, petEvery time.Duration) error {
 			// one pet loop, or Disarm stops only one.
 			k.mu.Unlock()
 			return nil
+		}
+		if k.disarms != disarms {
+			k.mu.Unlock()
+			return ErrDisarmed
 		}
 		err := k.wd.Open()
 		if err == nil {
@@ -107,6 +117,7 @@ func (k *Keeper) petLocked() {
 func (k *Keeper) Disarm() {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.disarms++
 	if !k.armed {
 		return
 	}

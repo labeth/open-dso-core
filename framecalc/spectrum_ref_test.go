@@ -74,22 +74,39 @@ func resampleRef(src []uint8, n int) []float64 {
 	k := float64(len(src)-1) / float64(n-1)
 	for i := range out {
 		x := float64(i) * k
-		j := min(int(x), len(src)-2)
-		fr := x - float64(j)
-		out[i] = float64(src[j])*(1-fr) + float64(src[j+1])*fr
+		j := int(x)
+		p := int((x-float64(j))*fillPhases + 0.5)
+		for q := range fillTaps {
+			at := j + p/fillPhases + q - fillTaps/2 + 1
+			out[i] += fillTable().taps[p%fillPhases*fillTaps+q] * float64(src[min(max(at, 0), len(src)-1)])
+		}
 	}
 	return out
 }
 
 // TRLC-LINKS: REQ-DSO-070
-func specOfStepRef(samples []float64, stride int, step, sampleS, bw float64) Spec {
+func specOfStepRef(samples []float64, stride, pair, valid int, step, sampleS, bw float64) Spec {
 	n := len(samples)
 	mags, peak, peakK := magsRef(samples)
+	if valid > 0 {
+		mags = mags[:min(n/2, int(float64(n)*step/2))]
+	}
+	if loss := (lossKey{n: n, mean: stride / pair, valid: valid}).loss(); loss != nil {
+		peak, peakK = 1e-9, 1
+		for k := range mags {
+			if mags[k] /= loss[k]; k > 0 && mags[k] > peak {
+				peak, peakK = mags[k], k
+			}
+		}
+	}
 	sp := Spec{Mags: mags, N: n, Stride: stride, Peak: peak, PeakK: peakK}
 	if sampleS > 0 {
 		sp.EffNyq = 0.5 / sampleS / step
 		sp.BinHz = sp.EffNyq / float64(n/2)
 		sp.SpanHz = sp.EffNyq
+		if valid > 0 {
+			sp.EffNyq, sp.SpanHz = 0.5/sampleS, float64(len(mags))*sp.BinHz
+		}
 		if bw > 0 && bw < sp.EffNyq {
 			kb := min(len(mags), max(4, int(math.Ceil(bw/sp.BinHz))))
 			sp.Mags, sp.SpanHz, sp.Peak, sp.PeakK = mags[:kb], float64(kb)*sp.BinHz, 1e-9, 1
@@ -120,10 +137,10 @@ func spectrumRef(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
 		return Spec{}, false
 	}
 	if EnvPair(f) == 1 && valid > n && 2*n <= MaxFFT {
-		return specOfStepRef(resampleRef(Channel(f, ch, valid), 2*n), 1, float64(valid-1)/float64(2*n-1), sampleS, f.Cond.BandwidthHz), true
+		return specOfStepRef(resampleRef(Channel(f, ch, valid), 2*n), 1, 1, valid, float64(valid-1)/float64(2*n-1), sampleS, f.Cond.BandwidthHz), true
 	}
 	stride := PairStride(f, valid/n)
-	return specOfStepRef(blockMeansRef(Channel(f, ch, valid), n, stride), stride, float64(stride), sampleS, f.Cond.BandwidthHz), true
+	return specOfStepRef(blockMeansRef(Channel(f, ch, valid), n, stride), stride, EnvPair(f), 0, float64(stride), sampleS, f.Cond.BandwidthHz), true
 }
 
 // TRLC-LINKS: REQ-DSO-068, REQ-DSO-070
@@ -144,7 +161,7 @@ func spectrumRowsRef(f *sample.Frame, ch int, sampleS float64) []Spec {
 	seg := RowFFT * full.Stride
 	out := make([]Spec, 0, k)
 	for i := range k {
-		out = append(out, specOfStepRef(blockMeansRef(src[i*seg:(i+1)*seg], RowFFT, full.Stride), full.Stride, float64(full.Stride), sampleS, f.Cond.BandwidthHz))
+		out = append(out, specOfStepRef(blockMeansRef(src[i*seg:(i+1)*seg], RowFFT, full.Stride), full.Stride, EnvPair(f), 0, float64(full.Stride), sampleS, f.Cond.BandwidthHz))
 	}
 	return out
 }

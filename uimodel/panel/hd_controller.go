@@ -73,11 +73,14 @@ type HD struct {
 	steps    uint64 // counts the changes of hist
 	saved    chan hdSavedAs
 	savedNow bool
-	swallow  [hdFingers]bool            // the fingers that woke the screen
-	down     [hdFingers]gesture.Contact // the fingers of opt.Contacts, their last reports
-	told     time.Time                  // the latest time the recogniser was told
-	taken    [32]gesture.Contact
-	dragNo   uint64 // counts the drags
+
+	setupEnd    chan hdSavedAs // how the writing of a setup ended
+	setupSaving bool
+	swallow     [hdFingers]bool            // the fingers that woke the screen
+	down        [hdFingers]gesture.Contact // the fingers of opt.Contacts, their last reports
+	told        time.Time                  // the latest time the recogniser was told
+	taken       [32]gesture.Contact
+	dragNo      uint64 // counts the drags
 
 	mu       sync.Mutex
 	pub      HDState // what the drawing goroutine takes from u
@@ -115,7 +118,7 @@ type hdSpot struct {
 	t    float64 // seconds from the trigger
 }
 
-// hdSavedAs is how the saving of a picture ended.
+// hdSavedAs is how the saving of a picture or a setup ended.
 type hdSavedAs struct {
 	name string
 	err  error
@@ -179,7 +182,7 @@ func (c *Controller) EnableHD(opt HDOptions) (*HD, error) {
 	}
 	h := &HD{
 		c: c, eng: e, opt: opt, rec: gesture.New(), hist: history.New(), events: make([]gesture.Event, 0, 32),
-		saved: make(chan hdSavedAs, 1),
+		saved: make(chan hdSavedAs, 1), setupEnd: make(chan hdSavedAs, 1),
 	}
 	h.u.Board, h.u.Fit, h.u.Layout, h.u.History = opt.Board, opt.Fit, touchui.LayoutOf, h.hist
 	h.steps = 1
@@ -492,6 +495,7 @@ func (h *HD) Tick() {
 	select {
 	case s := <-h.saved:
 		h.savedNow = false
+		h.c.toast(printEnd(s.name, s.err), hdPrintFor)
 		if s.err != nil {
 			h.say(HDSaveFailed, "Picture not saved", hdReason(s.err.Error()))
 		} else {
@@ -499,6 +503,7 @@ func (h *HD) Tick() {
 		}
 	default:
 	}
+	h.setupEnds()
 	if h.drag.id != "" {
 		h.changes.Add(1)
 	}
@@ -780,15 +785,8 @@ func (h *HD) runKey() {
 		h.act(hdRowBuild, 0)
 		return
 	}
-	run := !c.eng.Snapshot().Running
-	if c.streaming() {
-		c.mu.Lock()
-		s := c.stream
-		c.mu.Unlock()
-		run = !streamRuns(s)
-	}
-	_ = c.setRun(b2ic(!run)) // cannot fail
-	if !run {                // the run cell says it, in the brightest place of the screen
+	run, _ := c.runControl(RunToggle) // cannot fail
+	if !run {                         // the run cell says it, in the brightest place of the screen
 		h.u.notice = hdNotice{}
 		return
 	}
@@ -885,6 +883,11 @@ func (h *HD) lock(on bool) {
 	}
 }
 
+// hdPrintFor is how long the panel's notice says how a picture's saving ended, for
+// the page that asked for it: the touch screen says it in words of its own, for
+// longer.
+const hdPrintFor = 2 * time.Second
+
 // picture saves the picture, off this goroutine; Tick says how it ended.
 // TRLC-LINKS: REQ-DSO-401, REQ-DSO-417
 func (h *HD) picture() {
@@ -893,8 +896,10 @@ func (h *HD) picture() {
 	h.c.mu.Unlock()
 	switch {
 	case save == nil:
+		h.c.toast(noPrint, hdPrintFor)
 		h.say(HDSaveFailed, "No USB stick output here", "Picture not saved")
 	case h.savedNow:
+		h.c.toast("Print: a picture is being saved already", hdPrintFor)
 		h.refuse("Picture", "One is being saved")
 	default:
 		h.savedNow = true

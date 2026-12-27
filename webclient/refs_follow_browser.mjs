@@ -51,6 +51,7 @@ run(async (t) => {
   r = await post("/api/sheets/set", { row: "cmp.show_b", value: 1 });
   await t.until(() => po.hasClass("refShowB", "on"), "the scope shows REF B again: the page follows", RT);
   await po.click("refClearA");
+  await po.click("refConfirmYes"); // it asks first
   await t.until(async () => ((await row("cmp.store_a")) || {}).Text === "empty", "Clear A on the page deletes the scope's REF A", RT);
   await t.until(async () => await po.text("refInfoA") === "empty", "…and the page's", RT);
   r = await post("/api/sheets/action", { row: "cmp.clear_refs", action: "clear" });

@@ -15,11 +15,14 @@ var WordsBinMagic = [4]byte{'S', 'D', 'W', '1'}
 // stream's description (Info, the scope's: a JSON object whose fields lead
 // the header) and the read's place in it.
 type WordsHeader struct {
-	Info     any
-	Next     uint64 // the seq to ask for next
-	Dropped  uint64 // chunks asked for that the ring no longer held
-	Chunks   int
-	Lag      uint64 // stream samples the scope holds without the page's frames
+	Info    any
+	Next    uint64 // the seq to ask for next
+	Dropped uint64 // chunks asked for that the ring no longer held
+	Chunks  int
+	Lag     uint64 // stream samples the scope holds without the page's frames
+	// Decoded is the stream sample the frames posted run through: a page that
+	// starts behind it knows what nobody decoded.
+	Decoded  uint64
 	ServerMS int64
 }
 
@@ -29,6 +32,7 @@ type wordsTail struct {
 	Dropped  uint64 `json:"dropped"`
 	Chunks   int    `json:"chunks"`
 	Lag      uint64 `json:"lag"`
+	Decoded  uint64 `json:"decoded"`
 	ServerMS int64  `json:"serverMS"`
 }
 
@@ -36,7 +40,7 @@ type wordsTail struct {
 // encoding of a struct that embeds Info.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 func (h WordsHeader) MarshalJSON() ([]byte, error) {
-	tail, err := json.Marshal(wordsTail{Next: h.Next, Dropped: h.Dropped, Chunks: h.Chunks, Lag: h.Lag, ServerMS: h.ServerMS})
+	tail, err := json.Marshal(wordsTail{Next: h.Next, Dropped: h.Dropped, Chunks: h.Chunks, Lag: h.Lag, Decoded: h.Decoded, ServerMS: h.ServerMS})
 	if err != nil {
 		return nil, err
 	}

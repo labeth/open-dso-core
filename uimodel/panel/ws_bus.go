@@ -261,38 +261,97 @@ const listShrunk = .75
 type busHits struct {
 	rows    *Packet
 	n, hits int
-	toks    string
+	want    string // busWant.key
 	have    bool
 }
 
-// matchHits is how many of rows hold the match tokens (c.amu).
+// busWant is what the serial trigger waits for, as the packet list looks for
+// it: the match tokens and, on I2C, the address (-1 any) and the direction (0
+// write, 1 read, 2 either).
+type busWant struct {
+	toks     []string
+	addr, rw int
+}
+
+// wanted is the serial trigger's condition on the decoded bus.
 // TRLC-LINKS: REQ-DSO-214
-func (a *anaState) matchHits(rows []Packet, toks []string) int {
+func wanted(s *sv) busWant {
+	w := busWant{toks: matchTokens(s), addr: -1, rw: 2}
+	if s.hasSerial && s.decProto == framecalc.ProtoI2C {
+		w.addr, w.rw = s.serial.Addr, s.serial.RW
+	}
+	return w
+}
+
+// any reports whether there is something to look for.
+// TRLC-LINKS: REQ-DSO-214
+func (w busWant) any() bool { return len(w.toks) > 0 || w.addr >= 0 || w.rw != 2 }
+
+// key tells one condition from another.
+// TRLC-LINKS: REQ-DSO-214
+func (w busWant) key() string {
+	if w.addr < 0 && w.rw == 2 {
+		return join1(w.toks)
+	}
+	return w.words()
+}
+
+// words are the condition as it is read: "0x50 write 55 AA", "55 AA".
+// TRLC-LINKS: REQ-DSO-214
+func (w busWant) words() string {
+	said := ""
+	if w.addr >= 0 {
+		said = "0x" + hex2(byte(w.addr))
+	}
+	if w.rw != 2 {
+		said = strings.TrimSpace(join(said, choose(w.rw == 1, " read", " write")))
+	}
+	switch {
+	case said == "":
+		return matchWords(w.toks)
+	case len(w.toks) == 0:
+		return said
+	}
+	return join(said, " ", matchWords(w.toks))
+}
+
+// holds reports whether packet p meets the condition.
+// TRLC-LINKS: REQ-DSO-214
+func (w busWant) holds(p Packet) bool {
+	if w.addr >= 0 && (!p.HasAddr || p.Addr != w.addr) || w.rw != 2 && (!p.HasAddr || p.Read != (w.rw == 1)) {
+		return false
+	}
+	return len(w.toks) == 0 && w.any() || tokMatch(w.toks, p)
+}
+
+// matchHits is how many of rows meet the trigger's condition (c.amu).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) matchHits(rows []Packet, w busWant) int {
 	var first *Packet
 	if len(rows) > 0 {
 		first = &rows[0]
 	}
-	key := join1(toks)
-	if h := a.hits; h.have && h.rows == first && h.n == len(rows) && h.toks == key {
+	key := w.key()
+	if h := a.hits; h.have && h.rows == first && h.n == len(rows) && h.want == key {
 		return h.hits
 	}
 	n := 0
 	for i := range rows {
-		if tokMatch(toks, rows[i]) {
+		if w.holds(rows[i]) {
 			n++
 		}
 	}
-	a.hits = busHits{rows: first, n: len(rows), hits: n, toks: key, have: true}
+	a.hits = busHits{rows: first, n: len(rows), hits: n, want: key, have: true}
 	return n
 }
 
 // busMarks are the strip's packet marks for a frame's packets, the
-// selected one and the match tokens, built once for them; gen numbers each
+// selected one and the trigger's condition, built once for them; gen numbers each
 // build.
 type busMarks struct {
 	live   *Packet
 	n, sel int
-	toks   string
+	want   string // busWant.key
 	marks  []wsview.PacketMark
 	gen    uint64
 	have   bool
@@ -302,16 +361,16 @@ type busMarks struct {
 var marksGen atomic.Uint64
 
 // packetMarks are the strip's marks of live: the selected packet (liveSel)
-// boxed, those holding the match tokens ticked (c.amu). The slice is shared
+// boxed, those meeting the trigger's condition ticked (c.amu). The slice is shared
 // and must not be changed.
 // TRLC-LINKS: REQ-DSO-214
-func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsview.PacketMark, uint64) {
+func (a *anaState) packetMarks(live []Packet, liveSel int, w busWant) ([]wsview.PacketMark, uint64) {
 	var first *Packet
 	if len(live) > 0 {
 		first = &live[0]
 	}
-	key := join1(toks)
-	if m := a.marks; m.have && m.live == first && m.n == len(live) && m.sel == liveSel && m.toks == key {
+	key := w.key()
+	if m := a.marks; m.have && m.live == first && m.n == len(live) && m.sel == liveSel && m.want == key {
 		return m.marks, m.gen
 	}
 	var marks []wsview.PacketMark
@@ -323,11 +382,11 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, toks []string) ([]wsv
 		}
 		marks = append(marks, wsview.PacketMark{
 			Num: n, Bad: slices.Contains(q.ByteErr, true),
-			I0: q.I0, I1: q.I1, Sel: i == liveSel, Match: len(toks) > 0 && tokMatch(toks, q),
+			I0: q.I0, I1: q.I1, Sel: i == liveSel, Match: w.holds(q),
 			Text: q.Note, Err: q.Bad(),
 		})
 	}
-	a.marks = busMarks{live: first, n: len(live), sel: liveSel, toks: key, marks: marks, gen: marksGen.Add(1), have: true}
+	a.marks = busMarks{live: first, n: len(live), sel: liveSel, want: key, marks: marks, gen: marksGen.Add(1), have: true}
 	return marks, a.marks.gen
 }
 
@@ -527,12 +586,24 @@ func busSelected(a *anaState, rows []Packet, partial bool) int {
 		return -1
 	}
 	if partial {
-		return 0
+		return clampInt(a.cutSel, 0, len(rows)-1)
 	}
 	return clampInt(a.list.Selected(), 0, len(rows)-1)
 }
 
-// busSelect moves the selection by dir packets.
+// selectRow selects row i of the n listed, the nearest one there is: one of
+// the kept packets, or of the capture's cut ones where those are listed (c.amu).
+// TRLC-LINKS: REQ-DSO-214
+func (a *anaState) selectRow(i, n int, partial bool) {
+	i = clampInt(i, 0, n-1)
+	if partial {
+		a.cutSel = i
+		return
+	}
+	a.list.Select(i)
+}
+
+// busAdjust moves the selection by dir packets.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-213
 func (c *Controller) busAdjust(dir int) {
 	s := c.snap()
@@ -549,9 +620,7 @@ func (c *Controller) busAdjust(dir int) {
 		return
 	}
 	sel := busSelected(&c.ana, rows, partial)
-	if !partial {
-		c.ana.list.Select(clampInt(sel+dir, 0, len(rows)-1))
-	}
+	c.ana.selectRow(sel+dir, len(rows), partial)
 	p := rows[clampInt(sel+dir, 0, len(rows)-1)]
 	g := c.ana.g
 	c.amu.Unlock()
@@ -560,19 +629,19 @@ func (c *Controller) busAdjust(dir int) {
 	}
 }
 
-// busNextMatch is Position < > in BUS: the next or previous packet holding
-// the match bytes.
+// busNextMatch is Position < > in BUS: the next or previous packet that meets
+// the trigger's condition.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-213
 func (c *Controller) busNextMatch(dir, steps int) {
 	s := c.snap()
-	toks := matchTokens(s)
+	want := wanted(s)
 	c.amu.Lock()
 	if !busDecoding(s) {
 		c.amu.Unlock()
 		c.toast("No bus decoded: push Adjust to try again", 1500*time.Millisecond)
 		return
 	}
-	if len(toks) == 0 {
+	if !want.any() {
 		c.amu.Unlock()
 		c.toast("No match bytes yet: push Adjust to pick them from a packet", 1800*time.Millisecond)
 		return
@@ -581,15 +650,13 @@ func (c *Controller) busNextMatch(dir, steps int) {
 	sel := busSelected(&c.ana, rows, partial)
 	hit := -1
 	for j := sel + dir; j >= 0 && j < len(rows) && steps > 0; j += dir {
-		if tokMatch(toks, rows[j]) {
+		if want.holds(rows[j]) {
 			hit = j
 			steps--
 		}
 	}
 	if hit >= 0 {
-		if !partial {
-			c.ana.list.Select(hit)
-		}
+		c.ana.selectRow(hit, len(rows), partial)
 		p, g := rows[hit], c.ana.g
 		c.amu.Unlock()
 		if s.zoom > 1 {
@@ -603,7 +670,7 @@ func (c *Controller) busNextMatch(dir, steps int) {
 	if dir < 0 {
 		where = "above"
 	}
-	c.toast("No more packets with "+matchWords(toks)+" "+where+choose(part, " in the part decoded: move the view for more", ""), 1500*time.Millisecond)
+	c.toast("No more packets with "+want.words()+" "+where+choose(part, " in the part decoded: move the view for more", ""), 1500*time.Millisecond)
 }
 
 // busToTrigger is Position leaving BUS's next match: the packet list back
@@ -616,6 +683,7 @@ func (c *Controller) busToTrigger(s *sv) {
 	}
 	c.amu.Lock()
 	c.ana.list.SelectFirst()
+	c.ana.cutSel = 0
 	c.amu.Unlock()
 }
 
@@ -754,7 +822,7 @@ func (c *Controller) fillIn(res decode.Result) bool {
 	if res.Baud <= 0 && !rateProto(p) && p != framecalc.ProtoUART {
 		c.decBaud = defaultRate(p) // the hardware matcher's rate
 	}
-	c.auto = autoWatch{filled: true, good: c.now()}
+	c.auto = autoWatch{filled: true, guess: p == framecalc.ProtoSPI && res.Roles.ModeGuess, good: c.now()}
 	stream := c.decMode == decModeStream
 	if stream {
 		c.decMode = decModeView
@@ -2282,12 +2350,28 @@ func (c *Controller) fullRateS() float64 {
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) fullRateTdiv() float64 { return fullRateTdiv(c.hw, c.tdivs) }
 
-// busName names a decoded bus: "UART 115200 8N1 on C1".
+// uartFraming is how the UART's characters are read: "8N1", "8E1", "8O1", and
+// S.BUS's own "8E2".
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-244
+func uartFraming(parity, layer string) string {
+	switch {
+	case layer == layerSBUS:
+		return "8E2"
+	case parity == parityEven:
+		return "8E1"
+	case parity == parityOdd:
+		return "8O1"
+	}
+	return "8N1"
+}
+
+// busName names a decoded bus: "UART 115200 8N1 on C1"; framing is a UART's
+// (uartFraming).
 // TRLC-LINKS: REQ-DSO-214
-func busName(proto, baud, chA, chB int, cpol, cpha bool) string {
+func busName(proto, baud, chA, chB int, cpol, cpha bool, framing string) string {
 	switch proto {
 	case framecalc.ProtoUART:
-		return join("UART ", itoa(baud), " 8N1 on C", itoa(chA+1))
+		return join("UART ", itoa(baud), " ", framing, " on C", itoa(chA+1))
 	case framecalc.ProtoI2C:
 		return join("I2C on C", itoa(chA+1), "/C", itoa(chB+1))
 	case framecalc.ProtoSPI:
@@ -2304,9 +2388,26 @@ func busName(proto, baud, chA, chB int, cpol, cpha bool) string {
 		return join(protoName(proto), " on C", itoa(chA+1))
 	}
 	if rateProto(proto) {
-		return join(protoName(proto), " ", si(float64(baud), "b/s"), " on C", itoa(chA+1))
+		return join(protoName(proto), " ", si(float64(baud), "bit/s"), " on C", itoa(chA+1))
 	}
 	return protoName(proto)
+}
+
+// busName names the bus decoded.
+// TRLC-LINKS: REQ-DSO-214
+func (s *sv) busName() string {
+	return modeTold(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA, uartFraming(s.decParity, s.decLayer)), s.modeGuess)
+}
+
+// modeTold is a bus's name, of an SPI bus whose mode Auto could not tell from
+// the record (guess) with the mode the decoder runs on said to be none it found.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
+func modeTold(name string, guess bool) string {
+	mode, on, ok := strings.Cut(name, " on ")
+	if n, spi := strings.CutPrefix(mode, "SPI mode "); guess && ok && spi {
+		return join("SPI, mode not determined (read as mode ", n, "), on ", on)
+	}
+	return name
 }
 
 // autoDecode is Auto: it detects the bus once and fills in the decoder
@@ -2329,6 +2430,7 @@ func (c *Controller) autoDecode() {
 	c.mu.Unlock()
 	c.syncDecodeView(true)
 	if sync {
+		defer c.lend()()
 		c.runDetect()
 		return
 	}
@@ -2397,7 +2499,7 @@ func (c *Controller) detect(prev int) detectEnd {
 			c.setTdivNearest(entry)
 		}
 		c.mu.Lock()
-		c.ui.busDetecting = false
+		c.ui.busDetecting, c.ui.busFound = false, false
 		switch {
 		case c.searchDrop.Load():
 			c.ui.busNote = "the search was stopped"
@@ -2435,6 +2537,7 @@ func (c *Controller) detect(prev int) detectEnd {
 	c.mu.Lock()
 	c.ui.busDetecting = false
 	c.ui.busFailed = !locked && prev == framecalc.ProtoOff
+	c.ui.busFound = locked
 	if locked {
 		c.ui.busNote = c.busNameLocked() + tdivNote
 		c.toastLocked("AUTO: "+c.ui.busNote+", decode on", foundFor)
@@ -2481,6 +2584,7 @@ func (c *Controller) openPickWS() {
 	sel := busSelected(&c.ana, rows, partial)
 	var toks [][]string
 	var starts []bool
+	proto := c.ana.res.Proto
 	for _, p := range rows {
 		toks = append(toks, packetToks(p))
 		starts = append(starts, true)
@@ -2490,9 +2594,8 @@ func (c *Controller) openPickWS() {
 		c.toast("No packets on screen to pick from", 1600*time.Millisecond)
 		return
 	}
-	_ = s
 	c.mu.Lock()
-	c.ui.pick = pickFrom(toks, starts, sel, c.ana.res.Proto)
+	c.ui.pick = pickFrom(toks, starts, sel, proto)
 	c.ui.wpick, c.ui.adj2 = true, false
 	c.mu.Unlock()
 }
@@ -2598,7 +2701,7 @@ func eyeWhyText(err string, ch int) string {
 	case analysis.EyeShortRecord:
 		return "Under 2 UI on screen: turn S/DIV counter-clockwise"
 	case analysis.EyeUIInconsistent:
-		return "The bit period changed: push Adjust to clear the eye"
+		return "The bit period changed: press F2, then F5 to clear the eye"
 	case analysis.EyeNoLock:
 		return "No bit grid fits the bursts yet"
 	}
@@ -3109,6 +3212,13 @@ func displayCodes(a *anaState, f *sample.Frame, s *sv, ch, lo, n, stride int) []
 func dispVoltsPerCode(s *sv, ch int) float64 {
 	ch = s.chOf(ch)
 	return s.vert[ch].vdiv / s.cpdOf(ch) * s.probe[ch]
+}
+
+// eyeVolts are the volts of displayed code th on channel ch (displayCodes), as
+// a voltage cursor there reads them: coupled, inverted or neither.
+// TRLC-LINKS: REQ-DSO-215, REQ-DSO-217
+func eyeVolts(s *sv, ch int, th float64) float64 {
+	return cursorVoltAt(s, (4-(th-128)/s.cpdOf(ch))/8, ch)
 }
 
 // eyeClear is the Adjust push in the eye: start over, folding again from

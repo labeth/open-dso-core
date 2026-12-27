@@ -84,6 +84,11 @@ type Engine struct {
 	digits int
 	before func() error // BeforeSetting
 
+	// reported are the errors Report brought while a message ran, under their own
+	// lock: takeReported queues them.
+	rmu      sync.Mutex
+	reported []error
+
 	cmds   []*command
 	byRoot map[string][]*command // IEEE: first node (long and short) → commands
 	common map[string]*command   // IEEE: "*IDN?" → command
@@ -186,6 +191,7 @@ func (e *Engine) Instrument() Instrument { return e.inst }
 func (e *Engine) Do(fn func()) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.takeReported()
 	fn()
 }
 
@@ -194,6 +200,7 @@ func (e *Engine) Do(fn func()) {
 func (e *Engine) STB() uint8 {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.takeReported()
 	return e.st.byte(len(e.errs.q) > 0)
 }
 
@@ -266,19 +273,40 @@ func changesSetting(pattern string) bool {
 // command staged that the board refused when the owner committed it. A
 // *hal.Refusal is a settings conflict with the refusal as its text; any
 // other error is an execution error. A dialect without a status model
-// keeps no queue, so nothing is reported there.
+// keeps no queue, so nothing is reported there. It never waits: the owner of the
+// acquisition calls it, and a command under way may be waiting for a capture of
+// that owner's. An error that comes during a message is queued after it.
 // TRLC-LINKS: REQ-DSO-024
 func (e *Engine) Report(err error) {
 	if err == nil {
 		return
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if r, ok := hal.AsRefusal(err); ok {
-		e.pushError(ErrSettingsConflict, strings.ReplaceAll(r.Error(), `"`, `'`))
-		return
+	e.rmu.Lock()
+	if len(e.reported) <= queueSize { // the queue keeps no more
+		e.reported = append(e.reported, err)
 	}
-	e.pushError(ErrExecution, "")
+	e.rmu.Unlock()
+	if e.mu.TryLock() {
+		e.takeReported()
+		e.mu.Unlock()
+	}
+}
+
+// takeReported queues the errors reported since the last time. The caller holds
+// the engine's lock.
+// TRLC-LINKS: REQ-DSO-024
+func (e *Engine) takeReported() {
+	e.rmu.Lock()
+	errs := e.reported
+	e.reported = nil
+	e.rmu.Unlock()
+	for _, err := range errs {
+		if r, ok := hal.AsRefusal(err); ok {
+			e.pushError(ErrSettingsConflict, strings.ReplaceAll(r.Error(), `"`, `'`))
+			continue
+		}
+		e.pushError(ErrExecution, "")
+	}
 }
 
 // maxAnswer is what one message's queries may have answered when another one of it
@@ -292,6 +320,8 @@ const maxAnswer = 8 << 20
 func (e *Engine) Exec(msg []byte) []byte {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.takeReported()
+	defer e.takeReported() // what came while the message ran
 	if e.d.MaxInput > 0 && len(msg) > e.d.MaxInput {
 		e.pushError(ErrInputBufferOverrun, "")
 		return nil

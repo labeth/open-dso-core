@@ -2,6 +2,8 @@
 
 package instrument
 
+import "github.com/labeth/open-dso-core/hal"
+
 // Stats is the instrument's state and its engine's counters as one
 // snapshot: what every controller resyncs from (the UI model's knob
 // shadows, SCPI's queries, the settings file, the web status) and what the
@@ -54,6 +56,7 @@ type Stats struct {
 	OffC1        uint16  `json:"off_c1"`    // 0 = boot-inherited offset untouched
 	OffC2        uint16  `json:"off_c2"`
 	TrigRising   bool    `json:"trig_rising"`
+	TrigEither   bool    `json:"-"`           // both edges (TrigRising is set too)
 	TrigSource   int     `json:"trig_source"` // 0=C1, 1=C2
 	LastPtp      int     `json:"last_ptp"`
 	LastTrigPos  int     `json:"last_trigpos"`
@@ -198,4 +201,25 @@ type TrigQual struct {
 	SlopeMinNs float64 `json:"slope_min_ns"`
 	SlopeMaxNs float64 `json:"slope_max_ns"`
 	SlopeCond  int     `json:"slope_cond"`
+}
+
+// AcqRefused is why acquisition mode md (its number) is not to be had at the
+// settings committed, nil where it is: peak detect, where the scope would record
+// picked samples in its place. Every way to set a mode asks it.
+// TRLC-LINKS: REQ-DSO-012
+func (s *Stats) AcqRefused(md int) error {
+	if md == acqPeak && s.PeakWhy != "" {
+		return hal.Refuse("peak detect", s.PeakWhy)
+	}
+	return nil
+}
+
+// AcqRuns is the acquisition mode the records are taken in: AcqMode, or normal
+// where peak detect was set and is not to be had.
+// TRLC-LINKS: REQ-DSO-012
+func (s *Stats) AcqRuns() int {
+	if s.AcqRefused(s.AcqMode) != nil {
+		return 0
+	}
+	return s.AcqMode
 }

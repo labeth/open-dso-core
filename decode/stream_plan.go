@@ -197,6 +197,23 @@ func StreamLead(proto string, baud float64) float64 {
 	return 0
 }
 
+// StreamRest is how much of a line at rest (seconds) a protocol's decoder needs
+// before the line moves again: LIN's and DMX512's frames open with a break, a low
+// that may last any time and reads as a break by its last bits.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func StreamRest(proto string, baud float64) float64 {
+	switch proto {
+	case protoLIN:
+		if baud <= 0 {
+			baud = 19200
+		}
+		return (linBreakBits + 2) / baud
+	case protoDMX512:
+		return (dmxBreakBits + 2) / 250000
+	}
+	return 0
+}
+
 // StreamGapFreeMinLog is the finest decimation the scope decodes gap-free in
 // software, the stream's own finest: one peak word per 2^9 samples (about
 // 977 k words a second). On the device's single core a word there costs

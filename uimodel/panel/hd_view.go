@@ -100,7 +100,6 @@ const hdTexts = 16
 // hdCache is the room of what is made once a record or a change.
 type hdCache struct {
 	chans     [maxChans]hdChan
-	couple    []uint8
 	math      hdMath
 	ghost     hdGhost
 	signal    bool // one was seen since the start
@@ -168,6 +167,9 @@ type hdNotice struct {
 	lines [2 + touchui.NoticeLines]string
 	act   string
 	until time.Time
+	// where an offer to write over something was made: it goes with its drawer
+	drawer string
+	page   int
 }
 
 // rank orders the notices: a refusal over an offer, an offer over a report.
@@ -198,6 +200,9 @@ func (u *HDState) Say(k HDNoticeKind, line1, line2, act string, now time.Time) b
 	switch k { //nolint:exhaustive // default: four seconds
 	case HDOffer:
 		n.until = time.Time{}
+		if strings.HasPrefix(act, hdReplace) { // the scope goes on without an answer
+			n.until, n.drawer, n.page = now.Add(hdFailedFor), u.Drawer, u.Page
+		}
 	case HDSaveFailed:
 		n.until = now.Add(hdFailedFor)
 	}
@@ -547,7 +552,7 @@ func (h *hdFill) trigger() {
 		k := clampInt(s.st.TrigType, 0, len(hdTypeWords)-1)
 		t.Type, t.Icon = hdTypeWords[k].word, hdTypeWords[k].icon
 		if hdSloped[k] {
-			t.Icon = join(t.Icon, choose(s.st.TrigRising, ".rise", ".fall"))
+			t.Icon = join(t.Icon, choose(s.st.TrigEither, ".both", choose(s.st.TrigRising, ".rise", ".fall")))
 		}
 	}
 	t.At = h.at()

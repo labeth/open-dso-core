@@ -333,3 +333,73 @@ func TestLateRepliesAreReadPast(t *testing.T) {
 		t.Fatalf("after %d late replies: %v", maxStale+1, err)
 	}
 }
+
+// pipeLink is a client on a pipe whose reads are answered by the given
+// error, reason and data, one after the other; ioTimeouts gets the time
+// limit of each call.
+// TRLC-LINKS: REQ-DSO-100
+func pipeLink(t *testing.T, timeout time.Duration, answer func(read int) (code, reason uint32, data string)) (cl *Client, ioTimeouts chan uint32) {
+	t.Helper()
+	cli, srv := net.Pipe()
+	t.Cleanup(func() { _ = cli.Close(); _ = srv.Close() })
+	ioTimeouts = make(chan uint32, 200)
+	go func() {
+		for reads := 0; ; {
+			body, err := readRecord(srv)
+			if err != nil {
+				return
+			}
+			args := body[40:]
+			if callProc(body) != procDeviceRead {
+				ioTimeouts <- binary.BigEndian.Uint32(args[4:])
+				writeRecord(srv, acceptedReply(callXID(body), make([]byte, 8)))
+				continue
+			}
+			ioTimeouts <- binary.BigEndian.Uint32(args[8:])
+			code, reason, data := answer(reads)
+			reads++
+			var res xdrBuf
+			res.u32(code).u32(reason)
+			res.opaque([]byte(data))
+			writeRecord(srv, acceptedReply(callXID(body), res.b))
+		}
+	}()
+	return &Client{conn: cli, lid: 1, timeout: timeout}, ioTimeouts
+}
+
+// A reply that comes in parts is read to its END: "as much as was asked for"
+// (reason 1) is not the end. One that never ends is an error.
+// TRLC-LINKS: REQ-DSO-100
+func TestAReplyIsReadToItsEnd(t *testing.T) {
+	cl, _ := pipeLink(t, 2*time.Second, func(read int) (uint32, uint32, string) {
+		return 0, []uint32{1, 0, 4}[read], []string{"one ", "two ", "three"}[read]
+	})
+	if got, err := cl.Query("WF?"); err != nil || got != "one two three" {
+		t.Errorf("%q, %v", got, err)
+	}
+	cl, _ = pipeLink(t, 2*time.Second, func(int) (uint32, uint32, string) { return 0, 0, "x" })
+	if got, err := cl.Query("WF?"); err == nil {
+		t.Errorf("a reply without an end is taken as whole: %q", got)
+	}
+}
+
+// The instrument is given the time the caller gives, and a little more passes
+// before the call is given up, so that the instrument's own answer to a
+// command that took too long arrives.
+// TRLC-LINKS: REQ-DSO-100
+func TestTheInstrumentGetsTheCallersTime(t *testing.T) {
+	const limit = 200 * time.Millisecond
+	cl, limits := pipeLink(t, limit, func(int) (uint32, uint32, string) {
+		time.Sleep(limit + 100*time.Millisecond)
+		return 15, 0, ""
+	})
+	_, err := cl.Query("*IDN?")
+	if err == nil || !strings.Contains(err.Error(), "15") {
+		t.Errorf("the instrument's io timeout is reported as: %v", err)
+	}
+	for len(limits) > 0 {
+		if got := <-limits; got != 200 {
+			t.Errorf("the instrument is given %d ms of 200", got)
+		}
+	}
+}

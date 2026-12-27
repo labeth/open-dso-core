@@ -439,13 +439,16 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	}
 	<-stop
 	fault := token.ended(ctx)
-	if saver != nil {
-		saver.Flush() // a change still inside the debounce window survives the restart
-	}
 	end := time.Now().Add(stopWait)
 	panelDone := env.UI.End()
 	if srv != nil {
 		_ = srv.Close() // the process is ending: parked long polls are cut off, not waited for
+	}
+	if saver != nil {
+		// An AUTO or a bus search puts the user's settings back first; one that
+		// does not in time leaves the last ones seen before it.
+		awaitEnd(panelDone, time.Now().Add(restoreWait), logf, "AUTO or a bus search")
+		saver.Flush() // a change still inside the debounce window survives the restart
 	}
 	// Never leave the panel dark behind the screen saver.
 	if s := <-scr; s != nil {
@@ -477,6 +480,10 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 // stopWait bounds the wait for all the scope's work when it stops, under the
 // 3 s the supervisor gives the process.
 const stopWait = 2 * time.Second
+
+// restoreWait is the part of it the panel's work has to put the settings back
+// before the setup is saved.
+const restoreWait = time.Second
 
 // awaitEnd waits until end for what closes done, and says what did not.
 // TRLC-LINKS: REQ-DSO-295
@@ -753,13 +760,19 @@ func restoreSettings(env *Env, o Settings) *settings.Saver {
 	kv := st.Settings()
 	var saver *settings.Saver
 	if kv != nil {
-		if s, ok := settings.Load(kv, settings.FileKey, env.Logf); ok {
-			apply(s)
-			env.Logf("settings: restored %s", nameOf(kv))
-		} else {
-			env.Logf("settings: no saved setup at %s — defaults", nameOf(kv))
+		key, newer := settings.OwnKey(kv, settings.FileKey)
+		if newer {
+			env.Logf("settings: %s: %v — kept as it is", keyName(kv, settings.FileKey), settings.ErrNewer)
+			env.UI.Notice("The saved settings are of a newer version: kept for it, not used")
 		}
-		saver = settings.NewSaver(kv, settings.FileKey, collect, env.Logf)
+		if s, ok := settings.Load(kv, key, env.Logf); ok {
+			apply(s)
+			env.Logf("settings: restored %s", keyName(kv, key))
+		} else {
+			env.Logf("settings: no saved setup at %s — defaults", keyName(kv, key))
+		}
+		saver = settings.NewSaver(kv, key, collect, env.Logf)
+		saver.While(env.UI.SettingsOwn)
 		saver.Prime()
 	}
 	// The numbered setups (*SAV/*RCL, the SAVE/RECALL key), through the
@@ -774,10 +787,6 @@ func restoreSettings(env *Env, o Settings) *settings.Saver {
 	}
 	return saver
 }
-
-// nameOf is where the settings file lives, for the log.
-// TRLC-LINKS: REQ-DSO-295
-func nameOf(kv hal.KV) string { return keyName(kv, settings.FileKey) }
 
 // buildWeb is the web scope: the scope's, or the core's over the board,
 // the instrument state and the UI model.

@@ -61,13 +61,16 @@ type Agent struct {
 	// supervisor control
 	ctl     chan ctlMsg
 	stopped chan struct{}
+	// stopOnce closes stopped: a signal and an update may ask at once.
+	stopOnce sync.Once
 
 	// live app state (guarded)
 	appMu         sync.Mutex
 	app           appState
 	paused        bool
-	confirmedRun  string // the slot this run found confirmed (supervisor only)
-	confirmFailed string // the slot whose confirm write last failed, reported once (supervisor only)
+	failed        map[string]bool // the slots whose app failed MaxFails times in a row
+	confirmedRun  string          // the slot this run found confirmed (supervisor only)
+	confirmFailed string          // the slot whose confirm write last failed, reported once (supervisor only)
 
 	// upload staging sessions
 	upMu sync.Mutex
@@ -138,6 +141,7 @@ func New(cfg *config.Config, board Board, version string) *Agent {
 		ctl:     make(chan ctlMsg, 4),
 		stopped: make(chan struct{}),
 		ups:     map[string]*uploadSession{},
+		failed:  map[string]bool{},
 	}
 	if at, ok := board.(Attacher); ok {
 		at.Attach(a)
@@ -228,13 +232,10 @@ func (a *Agent) Run() error {
 // app (if any) is left running — the next agent generation adopts it.
 // TRLC-LINKS: REQ-DSO-122
 func (a *Agent) Stop() {
-	select {
-	case <-a.stopped:
-		return
-	default:
-	}
-	a.wd.Disarm()
-	close(a.stopped)
+	a.stopOnce.Do(func() {
+		a.wd.Disarm()
+		close(a.stopped)
+	})
 }
 
 // newKeeper is the keeper of the board's watchdog, if it has one.
@@ -344,7 +345,7 @@ func (a *Agent) keepWatchdog() {
 func (a *Agent) acquireWatchdogForever() error {
 	for i := 0; ; i++ {
 		err := a.wd.Acquire(15*time.Second, a.cfg.WdPet)
-		if errors.Is(err, watchdog.ErrNone) {
+		if errors.Is(err, watchdog.ErrNone) || errors.Is(err, watchdog.ErrDisarmed) {
 			return nil
 		}
 		if err == nil {

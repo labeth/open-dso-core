@@ -41,7 +41,7 @@ func (c *Controller) trigFreqFrame(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	a.trig = trigFreq{ch: src, at: s.now, gen: f.ScaleGen}
-	if m := measureCh(&a.couple, f, s, src); m != nil && m.HasTiming {
+	if m := measureCh(f, s, src); m != nil && m.HasTiming {
 		a.trig.hz = m.Freq
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // readArchive returns the members of a written archive by name.
@@ -253,5 +254,22 @@ func TestRunHandsChildrenToTheBoard(t *testing.T) {
 	}
 	if code := Run([]string{"-nosuchflag"}, io.Discard, &stageBoard{}); code != 2 {
 		t.Errorf("bad flag exit %d, want 2", code)
+	}
+}
+
+// A directory that cannot be read ends the search for a free name: the write
+// then says what is wrong with it.
+// TRLC-LINKS: REQ-DSO-286
+func TestAnArchiveNameOnABadStick(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string, 1)
+	go func() { got <- archiveName(filepath.Join(file, "dir"), "quick") }()
+	select {
+	case <-got:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still counting")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/labeth/open-dso-core/hal"
 )
@@ -358,5 +359,35 @@ func TestABlockLengthIsDigits(t *testing.T) {
 	}
 	if toks, ok := lexParams("#13abc"); !ok || len(toks) != 1 || string(toks[0].Data) != "abc" {
 		t.Errorf("a good block: %v %v", toks, ok)
+	}
+}
+
+// A refusal reported while a command runs does not wait for the command, which
+// may itself wait for a capture of who reports it; it is in the queue after.
+// TRLC-LINKS: REQ-DSO-024
+func TestReportDoesNotWaitForACommand(t *testing.T) {
+	var e *Engine
+	came := false
+	d := Dialect{Name: "test", Grammar: IEEE, Errors: StandardErrors}
+	d.Commands = append(d.Commands, Command{"SLOW", func(*Call) error {
+		done := make(chan struct{})
+		go func() {
+			e.Report(hal.Refuse("V/div", "not on this range"))
+			close(done)
+		}()
+		select {
+		case <-done:
+			came = true
+		case <-time.After(5 * time.Second):
+		}
+		return nil
+	}})
+	e = New(d, nil)
+	e.Exec([]byte("SLOW\n"))
+	if !came {
+		t.Fatal("a report waited for the command under way")
+	}
+	if n := len(e.errs.q); n != 1 {
+		t.Errorf("%d errors queued after the command, want the one refusal", n)
 	}
 }

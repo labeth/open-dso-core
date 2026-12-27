@@ -155,3 +155,39 @@ func TestAFormerAgentsLeftoversAreRemoved(t *testing.T) {
 		}
 	}
 }
+
+// An upload that fails is over: it holds no session and no room on the stick.
+// TRLC-LINKS: REQ-DSO-106
+func TestAFailedUploadLeavesNothing(t *testing.T) {
+	a := testAgent(t)
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "app")
+	for i := range 9 { // one more than there are sessions
+		id, err := a.newUpload(dest, 4, strings.Repeat("0", 64), 0o755)
+		if err != nil {
+			t.Fatalf("upload %d: %v", i, err)
+		}
+		if _, err := a.writeUpload(id, 0, []byte("data")); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := a.commitUpload(id); err == nil {
+			t.Fatal("a wrong sha256 is accepted")
+		}
+	}
+	// a chunk that cannot be written, as on a full stick
+	id, err := a.newUpload(dest, 4, "", 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := a.getUpload(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.f.Close()
+	if _, err := a.writeUpload(id, 0, []byte("data")); err == nil {
+		t.Fatal("a chunk that was not written is accepted")
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 || len(a.ups) != 0 {
+		t.Errorf("left %v, %d sessions", left, len(a.ups))
+	}
+}

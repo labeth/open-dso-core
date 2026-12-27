@@ -33,7 +33,8 @@ type TakeoverResult struct {
 	Candidates []fdinherit.Holder `json:"candidates"`
 	Err        string             `json:"err,omitempty"`
 	// Foreign is set by the board's Reclaim when the scope is another model
-	// than the stick was made for: the vendor app is left running.
+	// than the stick was made for, or one this agent has no bus to: the vendor
+	// app is left running.
 	Foreign bool `json:"-"`
 	// Killed is how many vendor processes the board's Takeover killed.
 	Killed int `json:"-"`
@@ -123,8 +124,9 @@ func (a *Agent) reclaimBus() {
 	a.event("bus.reclaimed", map[string]any{"summary": res.Summary()})
 }
 
-// release goes back to coexist on a scope that is not this agent's model: a
-// taken-over stick was moved there. The vendor app keeps the instrument and
+// release goes back to coexist on a scope that is not this agent's: a
+// taken-over stick was moved to another model, or the agent was started
+// without the bus. The vendor app keeps the instrument and
 // its watchdog. A stick that does not take the new state pauses the
 // supervisor instead, so that nothing is launched in this boot either way.
 // TRLC-LINKS: REQ-DSO-027

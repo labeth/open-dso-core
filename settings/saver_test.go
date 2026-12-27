@@ -117,3 +117,67 @@ func TestSaverLeavesTheDiskAlone(t *testing.T) {
 		t.Error("the end did not write the last change")
 	}
 }
+
+// While an activity has the scope on settings of its own the saver writes none
+// of them, however long they stand, and the end writes the user's last.
+// TRLC-LINKS: REQ-DSO-293
+func TestSaverLeavesSettingsThatAreNotTheUsers(t *testing.T) {
+	cur := Settings{Version: Version, TdivS: 1e-3}
+	own, now := true, time.Unix(0, 0)
+	var disk []float64
+	s := NewSaver(FileKV{}, FileKey, func() Settings { return cur }, nil)
+	s.save = func(x Settings) error { disk = append(disk, x.TdivS); return nil }
+	s.now = func() time.Time { return now }
+	s.While(func() bool { return own })
+	step := func(n int) {
+		for range n {
+			now = now.Add(time.Second)
+			s.step()
+		}
+	}
+	step(1)
+	cur.TdivS = 2e-3 // the user's, not yet written
+	step(1)
+	own, cur.TdivS = false, 5e-6
+	step(60)
+	if len(disk) != 0 {
+		t.Fatalf("written while they were not the user's: %v", disk)
+	}
+	s.Flush()
+	if len(disk) != 1 || disk[0] != 2e-3 {
+		t.Fatalf("the end wrote %v, want the user's last 2e-3", disk)
+	}
+	own, cur.TdivS = true, 2e-3 // put back
+	step(20)
+	if len(disk) != 1 {
+		t.Fatalf("written again: %v", disk)
+	}
+	cur.TdivS = 1e-6 // what AUTO found is the user's once it has ended
+	step(4)
+	if len(disk) != 2 || disk[1] != 1e-6 {
+		t.Fatalf("written %v, want 1e-6 last", disk)
+	}
+}
+
+// An activity that begins while the setup is being read makes it nobody's.
+// TRLC-LINKS: REQ-DSO-293
+func TestSaverSeesAnActivityBeginInTheRead(t *testing.T) {
+	cur, own := Settings{Version: Version, TdivS: 1e-3}, true
+	var disk []float64
+	begin := false
+	s := NewSaver(FileKV{}, FileKey, func() Settings {
+		if begin {
+			own, cur.TdivS = false, 5e-6
+		}
+		return cur
+	}, nil)
+	s.save = func(x Settings) error { disk = append(disk, x.TdivS); return nil }
+	s.While(func() bool { return own })
+	s.step()
+	begin = true
+	s.step()
+	s.Flush()
+	if len(disk) != 0 {
+		t.Fatalf("written: %v", disk)
+	}
+}

@@ -218,14 +218,20 @@ function toggleMax(what) {
   ws.maxed[id] = next;
   root.classList.toggle("is-max", !!next);
   sizeLeft(id);
-  const mb = $("maxBtn");
-  if (mb) {
-    mb.setAttribute("aria-pressed", String(next === "plot"));
-    mb.setAttribute("aria-label", next === "plot" ? "Restore the inspector" : "Maximize the plot");
-    mb.title = next === "plot" ? "Restore the inspector (Esc)" : "Maximize the plot";
-    mb.classList.toggle("on", next === "plot");
-  }
+  maxShow();
   maxInert(id);
+}
+
+// maxShow has the Maximize button say what the shown workspace is: each has a
+// plot of its own that is maximized or not.
+// TRLC-LINKS: REQ-DSO-317
+function maxShow() {
+  const mb = $("maxBtn"), on = ws.maxed[ws.cur] === "plot";
+  if (!mb) return;
+  mb.setAttribute("aria-pressed", String(on));
+  mb.setAttribute("aria-label", on ? "Restore the inspector" : "Maximize the plot");
+  mb.title = on ? "Restore the inspector (Esc)" : "Maximize the plot";
+  mb.classList.toggle("on", on);
 }
 
 // maxInert makes what a maximized item lies over inert (no focus, no clicks).
@@ -327,6 +333,7 @@ function setWs(id) {
     t.tabIndex = w.id === id ? 0 : -1;
   }
   document.body.dataset.ws = id;
+  maxShow();
   placePanes(id);
   if (stranded) { try { $("tab-" + id).focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
   popClose();
@@ -370,7 +377,7 @@ function anaTools(v) {
 // that one is entered only when it is chosen (Stream starts no stream on the
 // way to Visual). act is what the shown view offers beside it.
 const VIEW_LISTS = {
-  bus: { views: [["packets", "Packets"], ["eye", "Eye diagram"], ["stream", "Stream"], ["visual", "Visual"]],
+  bus: { views: [["packets", "Packets"], ["eye", "Eye diagram"], ["stream", "Stream"], ["visual", "Visual"], ["log", "Log"]], // Log is the page's own: last, the others keep the scope's numbers
     // TRLC-LINKS: REQ-DSO-211
     cur: () => ws.busView,
     // TRLC-LINKS: REQ-DSO-211
@@ -593,6 +600,7 @@ function flash(el) {
 // stops the event), then the editor or menu, then a maximized pane.
 // TRLC-LINKS: REQ-DSO-317, REQ-DSO-211, REQ-DSO-204
 function wsKeydown(e) {
+  if (superseded) return; // another browser has the scope: only "Refresh to reclaim" is left here
   const k = e.key;
   if (k === "Escape") {
     if ($("help").classList.contains("show")) { toggleHelp(false); e.preventDefault(); return; }

@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "tdiv_s": 0.0002,
+  "ch": [
+    {
+      "vdiv_v": 0.5,
+      "offset_v": 1.5,
+      "offset_set": true,
+      "coupling": 1,
+      "probe": 10,
+      "bwl": true
+    },
+    {
+      "vdiv_v": 2,
+      "offset_v": -2.5,
+      "offset_set": true,
+      "coupling": 2,
+      "probe": 100,
+      "bwl": true
+    }
+  ],
+  "ch_more": [
+    {
+      "vdiv_v": 1,
+      "offset_v": 0.5,
+      "offset_set": true,
+      "coupling": 1,
+      "probe": 10,
+      "bwl": true
+    },
+    {
+      "vdiv_v": 5,
+      "offset_v": -1,
+      "offset_set": true,
+      "coupling": 1,
+      "probe": 1,
+      "bwl": true
+    }
+  ],
+  "vert_set": true,
+  "trigger": {
+    "qualifiers": {
+      "video_std": 1,
+      "video_line": 42,
+      "video_neg": true,
+      "pulse_lvl": 0.25,
+      "pulse_min_ns": 105000,
+      "pulse_max_ns": 120000,
+      "pulse_cond": 3,
+      "slope_lo": 0.125,
+      "slope_hi": 0.75,
+      "slope_min_ns": 100,
+      "slope_max_ns": 1000,
+      "slope_cond": 2
+    },
+    "level_code": 30500,
+    "level_v": 0.25,
+    "level_set": true,
+    "rising": true,
+    "source": 1,
+    "type": 1,
+    "norm": true,
+    "holdoff_s": 0.001,
+    "pos_frac": 0.1
+  },
+  "acq": {
+    "precision_rate_hz": 15625000,
+    "mode": 2,
+    "avg_count": 64,
+    "eres_len": 1,
+    "roll_stream": true,
+    "mem_depth": 16384
+  },
+  "decode": {
+    "proto": 7,
+    "baud": 500000,
+    "cha": 1,
+    "chb": 1,
+    "cpol": true,
+    "cpha": true,
+    "lsb": true,
+    "format": 1,
+    "delay_ns": 3.5,
+    "delay_auto": true,
+    "fine": true,
+    "stream_trig": 1,
+    "stream_value": 165,
+    "parity": "even",
+    "inverted": true,
+    "frame_bits": 12,
+    "layer": "canopen",
+    "layer_addr": 81,
+    "layer_dir": 2
+  },
+  "view_mode": 4,
+  "display": {
+    "math_mode": 2,
+    "show_meas": true,
+    "persist": true,
+    "hidden": [
+      true,
+      false
+    ],
+    "hidden_more": [
+      false,
+      true
+    ],
+    "math_ch": [
+      2,
+      1
+    ],
+    "xy_ch": [
+      2,
+      1
+    ],
+    "set": true,
+    "invert": [
+      false,
+      true
+    ],
+    "invert_more": [
+      true,
+      false
+    ],
+    "cur_mode": 2,
+    "cur_x": [
+      0.25,
+      0.75
+    ],
+    "cur_y": [
+      0.4,
+      0.55
+    ],
+    "cur_at": true,
+    "cur_t": [
+      -0.00025,
+      0.00025
+    ],
+    "cur_v": [
+      -11,
+      -17
+    ],
+    "cur_v_ch": 1,
+    "cur_sel": 1,
+    "zoom": 10,
+    "zoom_off": -0.2
+  },
+  "ui": {
+    "set": true,
+    "workspace": 2,
+    "views": [
+      1,
+      0,
+      4,
+      0,
+      0
+    ],
+    "bus_eye": true,
+    "bus_stream": true,
+    "bus_visual": true,
+    "meas_all": true,
+    "meas": [
+      33,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "fft_source": 1,
+    "peaks": 5,
+    "master_depth": 128,
+    "remote_notices": true,
+    "mask_frames": 64,
+    "mask_tol": 3,
+    "sr_ch": 2,
+    "sr_grid": 16,
+    "sr_stop": 3,
+    "sr_target": 120
+  },
+  "serial": {
+    "set": true,
+    "armed": true,
+    "match": "55 AA",
+    "addr": 80,
+    "rw": 2
+  },
+  "bode": {
+    "set": true,
+    "ref": 1,
+    "dut": 2
+  },
+  "sound": {
+    "set": true,
+    "a4": 442,
+    "ch": 1,
+    "ref": "euro",
+    "range": "bass",
+    "slow": true,
+    "page": 3,
+    "cycles": 4,
+    "ab_in": 1,
+    "env_cv": true,
+    "gate": 1,
+    "gate_v": 1.5,
+    "voct_auto": true,
+    "drift": true,
+    "pre_s": 2.5,
+    "post_s": 6,
+    "trig_gate": true
+  },
+  "screen": {
+    "set": true,
+    "saver_min": 5,
+    "off_min": 120
+  }
+}

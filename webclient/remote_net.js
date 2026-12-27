@@ -106,7 +106,7 @@
   function setModelRow(id, value, text) {
     const r = S.model.rows.get(id);
     if (!r) return;
-    const x = Object.assign({}, r, { Text: text === undefined ? r.Text : text });
+    const x = Object.assign({}, r, { Text: text === undefined ? r.Text : r.Kind === "bytes" ? text : RC.pretty(text) });
     if (value !== undefined) x.Value = value;
     S.model.rows.set(id, x);
     S.modelGen++;
@@ -173,7 +173,7 @@
     // a notice the scope shows in answer to this phone (AUTO: UART ... decode on),
     // or at the end of an Autoset this phone started (AUTO: 2 cycles, C1 500mV/div)
     const mine = now() - S.lastCall < 4000 || S.calls.some((c) => c.autoset);
-    if (st.Notice && st.Notice !== S.notice && mine) emit("notice:" + st.Notice);
+    if (st.Notice && st.Notice !== S.notice && mine) emit("notice:" + RC.pretty(st.Notice));
     S.notice = st.Notice || "";
     emit("panel");
   }
@@ -380,6 +380,7 @@
       res = res || { ok: false, error: "no answer" };
       took(c, res);
       if (res.notice) S.notice = res.notice;   // shown with the answer: the snapshot need not bring it again
+      for (const k of ["notice", "error"]) if (res[k]) res[k] = RC.pretty(res[k]);
       c.doneAt = now();
       S.lastCall = c.doneAt;
       if (res.ok && meta.row && !res.skipped) {

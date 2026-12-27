@@ -33,6 +33,8 @@ function page(more) {
   p.c = { console, Date, performance, AbortSignal, btoa, setTimeout, clearTimeout, STATUS_WAIT_MS: 30, WRITE_WAIT_MS: 30,
     // TRLC-LINKS: REQ-DSO-303
     $: (id) => els[id] || (els[id] = el()),
+    // TRLC-LINKS: REQ-DSO-301
+    numTyped: (id) => +p.c.$(id).value || 0,
     // TRLC-LINKS: REQ-DSO-303
     setInterval: (f) => p.ticks.push(f),
     // TRLC-LINKS: REQ-DSO-303
@@ -54,7 +56,7 @@ function page(more) {
     }), statusAsked: 0, ...more };
   p.c.window = p.c;
   vm.createContext(p.c);
-  vm.runInContext(within, p.c);
+  vm.runInContext(within + read('ask.js'), p.c);
   return p;
 }
 // ended is what f came to in 300 ms, or "still waiting".
@@ -157,9 +159,17 @@ const ended = (f) => Promise.race([f.then((v) => v, () => "an error"), new Promi
     // TRLC-LINKS: REQ-DSO-207
     decFollowScope: () => { p.c.dcfg.proto = "uart"; },
     // TRLC-LINKS: REQ-DSO-207
-    readStatus: async () => { if (++polls === 1) throw new Error("lost"); return { panel: { Display: { DecDetecting: false, DecNote: "UART 9600" } } }; } });
+    readStatus: async () => { if (++polls === 1) throw new Error("lost"); return { panel: { Display: { DecDetecting: false, DecFound: true, DecNote: "UART 9600" } } }; } });
   vm.runInContext(cut('app_decode.js', 'async function decDetect', '// ==== wiring'), p.c);
   eq([await p.c.decDetect(), p.c.msg], [true, "detected UART 9600"], "one status lost while the scope detects");
+  // a search that ended without a bus is no find, whatever the page decodes
+  p.c.readStatus = async () => ({ panel: { Display: { DecDetecting: false, DecNote: "the search was stopped" } } });
+  eq([await p.c.decDetect(), p.c.msg], [true, "the search was stopped"], "a search stopped on the scope");
+  // ---- a rate set on the page goes to the row the bus has
+  p.c.decPushed = [];
+  vm.runInContext(cut('app_decode.js', 'function decPushRate', '// decPageEdit gives') + "\ndecPush = (row, v) => decPushed.push(row + ' ' + v);", p.c);
+  for (const proto of ["uart", "lin", "modbus", "can"]) { p.c.dcfg.proto = proto; p.c.dcfg.baud = 600; p.c.decPushRate(); }
+  eq(p.c.decPushed, ["bus.baud 600", "bus.baud 600", "bus.baud 600", "bus.bit_rate 600"], "the row of the rate");
 
   // ---- Bode keeps its points past one lost answer
   p = page({ bode: { pts: { n: 5 } }, view: { mode: "BODE" },

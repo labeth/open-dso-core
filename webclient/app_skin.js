@@ -29,7 +29,7 @@ function skinInks() {
   const good = ink("dec-good"), bad = ink("dec-bad"), id = ink("dec-id"), rw = ink("dec-rw"), warn = ink("dec-warn"), gap = ink("dec-gap");
   Object.assign(DECCOL, {
     start: good, stop: bad, addr: id, rw, ack: good, nak: bad, data: ink("dec-data"),
-    "frame-error": bad, "parity-error": warn, gap, idle: ink("dec-idle"),
+    "frame-error": bad, "crc-error": bad, "parity-error": warn, gap, idle: ink("dec-idle"),
     // SENT (sync/crc/pause), CAN (sof/id/rtr/ide/dlc/crc)
     sync: good, crc: id, pause: gap, sof: good, id, rtr: rw, ide: rw, dlc: warn,
   });

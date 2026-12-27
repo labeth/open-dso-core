@@ -323,7 +323,7 @@ func drawSuperresXY(sf Canvas, p plotArea, hud HUD) {
 			px = -1
 			continue
 		}
-		sx := int(min(max(zx.of(x[i]), 0), 255) * float64(p.w-1) / 255.0)
+		sx := p.xyCol(zx.of(x[i]))
 		sy := p.sy(zy.of(y[i]))
 		if px >= 0 {
 			drawLine(sf, px, py, sx, sy, colMath)

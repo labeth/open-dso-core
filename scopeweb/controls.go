@@ -11,6 +11,7 @@ import (
 
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/uimodel/panel"
 	"github.com/labeth/open-dso-core/webserver"
 )
 
@@ -65,19 +66,8 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		return c.trigParam(m, id, req)
 	}
 	switch req.Name {
-	case "run":
-		m.SetRunning(v != 0)
-		return v, false, nil
-	case "runtoggle":
-		on := !m.State().Running
-		m.SetRunning(on)
-		if on {
-			return 1.0, false, nil
-		}
-		return 0.0, false, nil
-	case sweepSingle:
-		m.SetSingle()
-		return v, false, nil
+	case "run", "runtoggle", sweepSingle:
+		return c.runControl(m, req)
 	case "norm":
 		m.SetNorm(v != 0)
 		return v, false, nil
@@ -86,7 +76,13 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		if !ok {
 			return nil, false, errors.New("tdiv not in ladder")
 		}
-		return t, false, edit(func(st *instrument.State) error { st.TimeDivS = t; return nil })
+		return t, false, edit(func(st *instrument.State) error {
+			if st.TimeDivS > 0 { // the trigger keeps its place on the screen, as with the scope's own knob
+				st.DelayS *= t / st.TimeDivS
+			}
+			st.TimeDivS = t
+			return nil
+		})
 	case "trigpos":
 		if !(v >= 0 && v <= 1) {
 			return nil, false, errors.New("trigpos is a screen fraction, 0 to 1")
@@ -94,7 +90,7 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		divs := c.s.divsH()
 		return v, false, edit(func(st *instrument.State) error { st.DelayS = (0.5 - v) * divs * st.TimeDivS; return nil })
 	case "holdoff":
-		h := max(v, 0)
+		h := instrument.ClampHoldoff(v)
 		return h, true, edit(func(st *instrument.State) error {
 			st.Trigger.Running().HoldoffS = h
 			return nil
@@ -109,6 +105,9 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		mode, ok := acqModes[int(v)]
 		if !ok || float64(int(v)) != v {
 			return nil, false, fmt.Errorf("acquisition mode %g: this scope takes 0 normal, 1 average, 2 high resolution, 3 peak detect", v)
+		}
+		if now := m.Snapshot(); now.AcqRefused(int(v)) != nil {
+			return nil, false, now.AcqRefused(int(v))
 		}
 		return v, false, edit(func(st *instrument.State) error { st.Mode, st.Precision = mode, false; return nil })
 	case "trigsource":
@@ -229,6 +228,43 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		return nil, false, fmt.Errorf("%s: not available on this scope", req.Name)
 	}
 	return applied, false, errUnknown
+}
+
+// runner is a UI model whose run control the page shares with the scope's keys
+// (panel.Controller).
+type runner interface{ RunControl(ask int) (bool, error) }
+
+// runControl is the page's Run, Run/Stop and Single: the UI model's own, which
+// a bus stream refuses or stops with, else the instrument's.
+// TRLC-LINKS: REQ-DSO-162
+func (c controls) runControl(m *instrument.Model, req webserver.Control) (any, bool, error) {
+	ask := panel.RunStop
+	switch {
+	case req.Name == sweepSingle:
+		ask = panel.RunSingle
+	case req.Name == "runtoggle":
+		ask = panel.RunToggle
+	case req.Value != 0:
+		ask = panel.RunGo
+	}
+	on := ask == panel.RunGo || ask == panel.RunToggle && !m.State().Running
+	if r, ok := c.s.cfg.UI.(runner); ok {
+		var err error
+		if on, err = r.RunControl(ask); err != nil {
+			return nil, false, err
+		}
+	} else if ask == panel.RunSingle {
+		m.SetSingle()
+	} else {
+		m.SetRunning(on)
+	}
+	if ask != panel.RunToggle {
+		return req.Value, false, nil
+	}
+	if on {
+		return 1.0, false, nil
+	}
+	return 0.0, false, nil
 }
 
 // maskControl applies maskmode and maskclear to a mask test the scope
@@ -410,6 +446,9 @@ func (c controls) trigParam(m *instrument.Model, id string, req webserver.Contro
 	err := m.Change(func(st *instrument.State) error {
 		t = st.Trigger.Type
 		v := instrument.ParamValue{Num: req.Value, Text: req.Text, Ch: max(req.Ch, 0)}
+		if id == "holdoff" {
+			v.Num = instrument.ClampHoldoff(v.Num)
+		}
 		if err := st.SetTrigParam(t, id, v); err != nil {
 			return err
 		}

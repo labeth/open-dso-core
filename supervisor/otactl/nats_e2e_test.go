@@ -258,3 +258,28 @@ func TestNATSEndToEndSubjectsEventsAndTCPParity(t *testing.T) {
 		t.Errorf("unknown-cmd parity: nats=%+v tcp=%+v", nErr, tErr)
 	}
 }
+
+// A slow command over NATS does not hold up the next request.
+// TRLC-LINKS: REQ-DSO-108
+func TestASlowNATSCommandLeavesRoom(t *testing.T) {
+	url := startEmbeddedNATS(t)
+	startAgent(t, url)
+	tr, err := otactl.NewNATS(url, e2eDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	waitNATSReady(t, tr)
+	slow := make(chan error, 1)
+	go func() {
+		_, err := tr.Call("sh", map[string]any{"script": "sleep 3"}, 10*time.Second)
+		slow <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := tr.Call("ping", nil, time.Second); err != nil {
+		t.Errorf("ping during a slow command: %v", err)
+	}
+	if err := <-slow; err != nil {
+		t.Error(err)
+	}
+}

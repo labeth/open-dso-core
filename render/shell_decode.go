@@ -99,21 +99,17 @@ func (l *lane) dense() bool {
 	return false
 }
 
-// spanFault: the decoder found the unit wrong.
-// TRLC-LINKS: REQ-DSO-214
-func spanFault(kind string) bool {
-	return kind == "nak" || kind == "frame-error" || kind == "parity-error"
-}
-
 // drawUnits draws a block for each unit in view.
 // TRLC-LINKS: REQ-DSO-214
 func (l *lane) drawUnits() {
+	var faults decode.Faults
 	for i := range l.spans {
+		s := &l.spans[i]
+		fault := faults.Of(s)
 		x0, x1, ok := l.drawn(i)
 		if !ok {
 			continue
 		}
-		s := &l.spans[i]
 		x0, x1 = max(x0+1, 0), min(x1-1, l.w-1)
 		x1 = max(x1, x0+1)
 		sel := l.sel >= 0 && s.I0 >= l.marks[l.sel].I0 && s.I1 <= l.marks[l.sel].I1
@@ -122,14 +118,14 @@ func (l *lane) drawUnits() {
 			fg, inks = cPillSelFg, &pillSelInks
 		}
 		switch {
-		case spanFault(s.Kind):
+		case fault:
 			fg = inks[0]
 		case s.Kind == "start" || s.Kind == "stop" || s.Kind == "ack":
 			fg = inks[1]
 		case s.Kind == "addr" || s.Kind == "rw":
 			fg = inks[2]
 		}
-		l.block(x0, x1, sel, spanFault(s.Kind))
+		l.block(x0, x1, sel, fault)
 		if s.Text != "" && UIWidth(s.Text, fMono)+4 <= x1-x0+1 {
 			UITextMid(l.sf, (x0+x1+1)/2, textY(fMono, l.top, laneH), s.Text, fg, fMono)
 		}
@@ -174,13 +170,16 @@ func (r *packetRun) str() string { return bstr(r.text[:r.n]) }
 func (r *packetRun) add(t string) { r.n += copy(r.text[r.n:], t) }
 
 // drawPackets draws a block for each packet in view: the workspace's own,
-// or without its list the units that follow each other without a pause.
+// or without its list the units that follow each other without a pause. Its
+// packets are the list's, and as good or faulty as there.
 // TRLC-LINKS: REQ-DSO-214
 func (l *lane) drawPackets() {
 	run := packetRun{mark: -1}
 	open, at := false, -1
+	var faults decode.Faults
 	for i := range l.spans {
 		s := &l.spans[i]
+		fault := faults.Of(s)
 		if l.encl[i] || s.Kind == "gap" {
 			continue
 		}
@@ -204,20 +203,23 @@ func (l *lane) drawPackets() {
 			open, at = true, mark
 		}
 		run.i1 = max(run.i1, s.I1)
-		run.bad = run.bad || spanFault(s.Kind)
-		l.addUnit(&run, s)
+		if fault && (mark < 0 || s.I0 > l.marks[mark].I1) { // in none of the list's packets
+			run.bad = true
+		}
+		l.addUnit(&run, s, fault)
 	}
 	if open {
 		l.drawPacket(&run)
 	}
 }
 
-// addUnit writes unit s after run's text while the packet's block has room.
+// addUnit writes unit s after run's text while the packet's block has room, one
+// read wrong as the list writes it.
 // TRLC-LINKS: REQ-DSO-214
-func (l *lane) addUnit(run *packetRun, s *decode.Span) {
+func (l *lane) addUnit(run *packetRun, s *decode.Span, fault bool) {
 	t := s.Text
 	switch {
-	case spanFault(s.Kind):
+	case fault && s.Kind != "nak":
 		t = "ER"
 	case s.Kind != "data" && s.Kind != "addr":
 		return

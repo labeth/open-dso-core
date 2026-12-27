@@ -556,6 +556,9 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		_, v.MaskStop = c.cfg.Mask.Test(f, c.posFrac(), c.cur.Mode == hal.Average, c.maskBasis())
 	}
 	if b := c.cfg.Bode; b != nil && b.Armed() {
+		b.Mu.Lock()
+		b.Inverted = c.inverted
+		b.Mu.Unlock()
 		b.Frame(sample.View8Frame(f), c.voltsDiv)
 	}
 	c.times.proc = time.Now()
@@ -1375,6 +1378,12 @@ func (c *HALCycle) voltsDiv(ch int) float64 {
 		return v
 	}
 	return 1
+}
+
+// inverted reports that channel ch is shown inverted in the committed state.
+// TRLC-LINKS: REQ-DSO-066
+func (c *HALCycle) inverted(ch int) bool {
+	return ch >= 0 && ch < len(c.cur.Channels) && c.cur.Channels[ch].Invert
 }
 
 // rangeV is the V/div at the probe tip of the analog range channel ch's codes

@@ -143,4 +143,5 @@ type Words struct {
 	Dropped uint64
 	Next    uint64
 	Lag     uint64
+	Decoded uint64
 }

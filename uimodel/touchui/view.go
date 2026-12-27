@@ -126,7 +126,7 @@ type Strip struct {
 // TRLC-LINKS: REQ-DSO-403
 type Trigger struct {
 	Type, Mode string
-	Icon       string // "edge", "pulse", ... of its type, with ".rise" or ".fall" where it has a side; "bus"
+	Icon       string // "edge", "pulse", ... of its type, with ".rise", ".fall" or ".both" where it has a side; "bus"
 	Source     int    // the channel
 	Level      Value
 	At         float64 // its place in the record, below 0 or above 1 off it; a selection never moves it

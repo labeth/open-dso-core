@@ -119,7 +119,7 @@ var hdDrawerDefs = map[string]*hdDrawerDef{
 	hdDrawXY:      {title: "X-Y", colour: hdChosen, sub: true, pages: []string{""}},
 	hdDrawSetups:  {title: "Setups", colour: hdChosen, sub: true, pages: []string{"1 to 5", "6 to 11", "12 to 17", "18 to 20"}},
 	hdDrawSystem:  {title: "System", colour: hdChosen, sub: true, pages: []string{""}},
-	hdDrawBus:     {title: "Bus", colour: "bus", pages: []string{"Protocol, lines", "Framing", "Layer, trigger", "Stream"}},
+	hdDrawBus:     {title: "Bus", colour: "bus", pages: []string{"Protocol, lines", "Framing", "Trigger", "Layer", "Stream"}},
 	hdDrawFFT:     {title: "FFT", colour: hdChosen, pages: []string{"Peaks", "Window, span", "Other views"}},
 	hdDrawBode:    {title: "Bode", colour: hdChosen, sub: true, pages: []string{""}},
 	hdDrawSound:   {title: "Sound", colour: hdChosen, sub: true, pages: []string{"Tuner", "Trace, envelope", "V/oct, drift", "Take"}},
@@ -402,6 +402,7 @@ var hdBusPlaces = []hdPlace{
 	typed("bus.baud", hdDrawBus, 1, 5, "Speed"),
 	typed("bus.bit_rate", hdDrawBus, 1, 5, "Speed"),
 	typed("bus.spi_clock", hdDrawBus, 1, 5, "Speed"),
+	typed("bus.onewire_speed", hdDrawBus, 1, 5, "1-Wire speed"),
 	auto("bus.strip_format", hdDrawBus, 1, 6, "Numbers"),
 	typed("bus.parity", hdDrawBus, 2, 1, "Parity"),
 	typed("bus.data_rate", hdDrawBus, 2, 1, "Data speed"),
@@ -411,17 +412,18 @@ var hdBusPlaces = []hdPlace{
 	typed("bus.spi_delay", hdDrawBus, 2, 3, "Read after the edge"),
 	auto("bus.receiver", hdDrawBus, 2, 4, "Receiver"),
 	also("", hdDrawBus, 2, 5, "", touchui.Text, hdBusLevel),
-	auto(hdRowLayer, hdDrawBus, 3, 1, "Layer").as(touchui.Link, nil),
-	auto(rowLayerAddr, hdDrawBus, 3, 2, "Only address"),
-	auto("bus.layer_direction", hdDrawBus, 3, 3, "Only"),
-	auto(hdDrawBus+".match", hdDrawBus, 3, 4, "Bytes to match"),
-	auto(rowI2CAddr, hdDrawBus, 3, 5, "Address to match"),
-	auto("bus.trigger_on", hdDrawBus, 3, 6, "Trigger on the match").as(hdKindAuto, hdBusTrigger),
-	auto("bus.stream", hdDrawBus, 4, 1, "Stream"),
-	auto("bus.stream_trigger", hdDrawBus, 4, 2, "Stream stops"),
-	auto("bus.stream_value", hdDrawBus, 4, 3, "Stop value"),
-	auto("bus.stream_mode", hdDrawBus, 4, 4, "Start"),
-	auto("bus.stream_screen", hdDrawBus, 4, 5, "Stream shows"),
+	auto(hdDrawBus+".match", hdDrawBus, 3, 1, "Bytes to match"),
+	auto(rowI2CAddr, hdDrawBus, 3, 2, "Address to match"),
+	auto(rowI2CDir, hdDrawBus, 3, 3, "Direction to match"),
+	auto("bus.trigger_on", hdDrawBus, 3, 4, "Trigger on the match").as(hdKindAuto, hdBusTrigger),
+	auto(hdRowLayer, hdDrawBus, 4, 1, "Layer").as(touchui.Link, nil),
+	auto(rowLayerAddr, hdDrawBus, 4, 2, "Only address"),
+	auto("bus.layer_direction", hdDrawBus, 4, 3, "Only"),
+	auto("bus.stream", hdDrawBus, 5, 1, "Stream"),
+	auto("bus.stream_trigger", hdDrawBus, 5, 2, "Stream stops"),
+	auto("bus.stream_value", hdDrawBus, 5, 3, "Stop value"),
+	auto("bus.stream_mode", hdDrawBus, 5, 4, "Start"),
+	auto("bus.stream_screen", hdDrawBus, 5, 5, "Stream shows"),
 }
 
 var hdSpectrumPlaces = []hdPlace{
@@ -559,7 +561,7 @@ var hdWhy = map[string]string{
 	"trig.edge": "The bus is the source", hdRowLevel: "The bus's bytes decide", "acq.sr_show": "Needs Super-resolution on",
 	"acq.sr_gate_start": "Needs Super-resolution on", "acq.sr_gate_end": "Needs Super-resolution on",
 	"bus.strip_format": "Needs a protocol", hdDrawBus + ".match": "Needs a protocol", "bus.trigger_on": "Needs a protocol",
-	rowI2CAddr: "Needs I²C", "bus.receiver": "Needs UART, I²C or SPI", "bus.stream_value": "Needs On value", hdRowLayer: "This protocol has no layers",
+	rowI2CAddr: "Needs I²C", rowI2CDir: "Needs I²C", "bus.receiver": "Needs UART, I²C or SPI", "bus.stream_value": "Needs On value", hdRowLayer: "This protocol has no layers",
 	rowLayerAddr: "Needs the Address filter", "bus.layer_direction": "Needs the Address filter",
 	"cmp.show_a": "R1 is empty", "cmp.show_b": "R2 is empty", "view.marker": "Needs the FFT",
 }
@@ -814,6 +816,8 @@ func hdActs(s *sv, r *row) []act {
 			c.mu.Unlock()
 			return r.set(c, mode)
 		})
+	case "sys.autoset": // a tile of one button: the undo is the Undo drawer's
+		return r.acts(s)[:1]
 	case "cmp.counters":
 		a := r.acts(s)
 		a[0].dim = !s.st.MaskSet
@@ -1277,14 +1281,15 @@ func hdTrigSource(h *hdFill, ct *touchui.Control) {
 
 // hdSlopes are the slopes, and a pulse's polarities.
 var (
-	hdSlopes     = []string{"Rising", "Falling"}
+	hdSlopes     = []string{"Rising", "Falling", "Either"} // the third where the trigger takes it
 	hdPolarities = []string{"High", "Low"}
 )
 
 // hdTrigSlope is the slope of row trig.edge, for a pulse its polarity.
 // TRLC-LINKS: REQ-DSO-403
 func hdTrigSlope(h *hdFill, ct *touchui.Control) {
-	ct.Options, ct.On = hdSlopes, 1+b2ic(!h.s.st.TrigRising)
+	_, slope := edgeOf(rowByID[hdRowEdge].get(h.s))
+	ct.Options, ct.On = hdSlopes[:choose(takesEither(h.s) || slope == 2, 3, 2)], 1+slope
 	if h.s.st.SerialMode == 0 && h.s.st.TrigType == int(instrument.TrigPulse) {
 		ct.Label, ct.Options = "Pulse", hdPolarities
 	}

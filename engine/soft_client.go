@@ -89,6 +89,7 @@ type ClientWords struct {
 	Dropped uint64
 	Next    uint64
 	Lag     uint64 // stream samples the scope holds that the page has not posted frames for
+	Decoded uint64 // the stream sample the frames posted run through
 }
 
 // ClientFrame is a page's frame as the scope queues it, without a pointer
@@ -100,6 +101,7 @@ type ClientFrame struct {
 	From, To int32
 	Start    uint32
 	Loss     bool
+	Lost     uint32 // a loss's words
 }
 
 // ClientSpan is a frame's span the transcript keeps: its first sample, value

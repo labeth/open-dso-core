@@ -83,11 +83,7 @@ func TestWindowPeaksReadTheTone(t *testing.T) {
 				db[k] = 20 * math.Log10(4*m/n/amp+1e-12)
 			}
 			ps := WindowPeaks(db, 1, 1, w)
-			off := 0.03
-			if w == framecalc.FlatTop { // its broad top places a tone less well
-				off = 0.2
-			}
-			if len(ps) != 1 || math.Abs(ps[0].DB) > 0.08 || math.Abs(ps[0].Freq-300-d) > off {
+			if len(ps) != 1 || math.Abs(ps[0].DB) > 0.08 || math.Abs(ps[0].Freq-300-d) > .02 {
 				t.Errorf("%s: a 0 dB tone at bin %g reads %+v", w.Name(), 300+d, ps)
 			}
 		}

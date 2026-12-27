@@ -40,7 +40,6 @@ func RestoreShellState(s *ShellState, due bool) {
 		if due {
 			measSlots[ch].at = time.Time{}
 		}
-		timedSlots[ch].base = nil
 	}
 	navCache.c.n = 0
 	shellSlotL.Store(s.slotL)

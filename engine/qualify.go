@@ -303,11 +303,7 @@ func qualifyVideoAt(disc []uint8, intervalNs float64, p TrigParams, at AnchorSpa
 		syncLvl = mx - int(0.30*float64(span))
 	}
 
-	maxLine := 625 // PAL
-	if p.VideoStd == 1 {
-		maxLine = 525 // NTSC
-	}
-	line := min(p.VideoLine, maxLine)
+	line := min(p.VideoLine, instrument.VideoLines(p.VideoStd))
 
 	count := 0
 	bestX, bestDist := -1.0, n+1

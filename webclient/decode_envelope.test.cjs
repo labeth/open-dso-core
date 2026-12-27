@@ -49,6 +49,10 @@ for(const flag of ['peak_detect','is_env']) {
       decCodes: (r) => (r === 2 ? f.c2 : f.c1),
       // TRLC-LINKS: REQ-DSO-207
       frameDtS: () => 1e-6 * bucket / 2 };
+    // TRLC-LINKS: REQ-DSO-207
+    c.curScale = () => ({ vpc: 1, off: 0 });
+    // TRLC-LINKS: REQ-DSO-207
+    c.curVolts = (v) => v;
     vm.createContext(c);
     // TRLC-LINKS: REQ-DSO-202
     c.frameLen = (f) => ((f && (f.c1 || f.c2)) || []).length;

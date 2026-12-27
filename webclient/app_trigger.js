@@ -61,6 +61,7 @@ function trigInput(p, ch) {
     if (p.per_channel) body.ch = ch;
     trigSend(body);
   };
+  const name = (TRIG_LABELS[p.id] || p.id.replace(/_/g, " ")) + (p.per_channel ? " " + chanName(ch + 1) : "");
   let e;
   switch (p.kind) {
     case "choice":
@@ -96,7 +97,14 @@ function trigInput(p, ch) {
       e = trigEl("input", "w-md");
       if (trigSI(p)) { e.type = "text"; e.inputMode = "text"; e.title = "A value with its prefix: 150n, 1.5 µs"; } else { e.type = "number"; e.step = p.kind === "int" ? "1" : "any"; }
       // TRLC-LINKS: REQ-DSO-011
-      e.onchange = () => { const v = trigSI(p) ? parseSI(e.value) : parseFloat(e.value); if (Number.isFinite(v)) { e.removeAttribute("aria-invalid"); send(v); } else e.setAttribute("aria-invalid", "true"); };
+      e.onchange = () => {
+        if (!trigSI(p)) { const v = numTyped(e, name, e.dataset.was, { int: p.kind === "int" }); if (v !== null) send(v); return; }
+        const v = parseSI(e.value, p.unit);
+        if (Number.isFinite(v)) { e.dataset.was = e.value; send(v); return; }
+        const why = name + " not changed: " + (e.value.trim() ? "that is not a value with its unit, as 150n." : "a value is needed.");
+        e.value = e.dataset.was || "";
+        shellRefuse(e, why);
+      };
   }
   e.dataset.trig = p.id;
   if (trigSI(p)) e.dataset.si = p.unit;
@@ -180,6 +188,7 @@ function trigFill(box, tr) {
     if (Array.isArray(v)) v = v[+e.dataset.ch];
     if (v === undefined) continue;
     if (e.dataset.kind === "bool") trigBoolShow(e, v); else if (e.type === "checkbox") e.checked = !!v; else if (e.dataset.si) { e.value = fmtField(v, e.dataset.si); e.removeAttribute("aria-invalid"); } else e.value = String(v);
+    e.dataset.was = e.value; // what a refused text gives back
   }
   const type = document.getElementById("trigType"); // a pick the scope refused goes back
   if (type && !held(type) && type.value !== tr.type) type.value = tr.type;

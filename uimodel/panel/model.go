@@ -338,12 +338,13 @@ const maxMeasItems = 12
 // front-end reads use their own thread-safe getters. Rows read sv alone, so
 // building a view never re-enters c.mu.
 type sv struct {
-	ctl    *Controller // whose state it is (nil: made by hand)
-	now    time.Time
-	st     instrument.Stats
-	hw     Hardware
-	snd    SoundSettings // SOUND's settings
-	sndRow soundRowInfo  // and what its rows show
+	eitherEdge bool        // the trigger takes both edges of a signal
+	ctl        *Controller // whose state it is (nil: made by hand)
+	now        time.Time
+	st         instrument.Stats
+	hw         Hardware
+	snd        SoundSettings // SOUND's settings
+	sndRow     soundRowInfo  // and what its rows show
 
 	fe       bool
 	nch      int               // the scope's channels
@@ -396,6 +397,8 @@ type sv struct {
 	decDelayAuto, decFine             bool
 	spiEye                            decode.SPIEye
 	decAuto                           bool // the settings are what Auto filled in
+	autoUndo                          bool // the Autoset row offers its undo
+	modeGuess                         bool // among them an SPI mode the record did not tell
 	decFormat                         int
 	decMode, decTrig, decValue        int
 	streamList                        bool
@@ -498,6 +501,10 @@ func (s *sv) cpdOf(ch int) float64 {
 	}
 	return defaultCodesPerDiv
 }
+
+// found is what the decoder found of the bus the settings name.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func (s *sv) found() busFound { return s.busFound.of(s.decProto, s.decBaud, s.decChA, s.decInv) }
 
 // matchTokens is the serial trigger's match as editor tokens.
 // TRLC-LINKS: REQ-DSO-214

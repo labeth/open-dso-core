@@ -52,39 +52,9 @@ function fitLabel(g, text, maxW) {
 // ---- measurements ----
 // TRLC-LINKS: REQ-DSO-125
 function fmtMeas(key, m) {
-  const b = measBound(key, m);
-  if (!b) return fmtExact(key, m);
-  if (!b.mark) return "—";
-  if (b.why === "Too fast") return b.mark + eng(key === "Rise" ? m.rise_lim_s : m.fall_lim_s, "s");
-  const t = fmtExact(key, m);
-  return t === "—" ? t : b.mark + t;
-}
-
-// fmtExact is fmtMeas of a figure as measured, whatever its bound.
-// TRLC-LINKS: REQ-DSO-125
-function fmtExact(key, m) {
-  if (!m) return "—";
-  switch (key) {
-    case "Vpp": return eng(m.vpp, "V");
-    case "Vmax": return eng(m.vmax, "V");
-    case "Vmin": return eng(m.vmin, "V");
-    case "Vmean": return measUnknown(key, m) ? "—" : eng(m.vmean, "V");
-    case "Vrms": return measUnknown(key, m) ? "—" : eng(m.vrms, "V");
-    case "ACrms": return measUnknown(key, m) ? "—" : eng(m.vrms_ac, "V");
-    case "Vtop": return eng(m.vtop, "V");
-    case "Vbase": return eng(m.vbase, "V");
-    case "Vampl": return eng(m.vampl, "V");
-    case "Freq": return m.has_timing ? eng(m.freq, "Hz") : "—";
-    case "Period": return m.has_timing ? eng(m.period, "s") : "—";
-    case "Duty": return m.has_timing ? m.duty.toFixed(1) + " %" : "—";
-    case "Rise": return m.rise_s > 0 ? eng(m.rise_s, "s") : "—";
-    case "Fall": return m.fall_s > 0 ? eng(m.fall_s, "s") : "—";
-    case "+Width": return m.pos_width_s > 0 ? eng(m.pos_width_s, "s") : "—";
-    case "-Width": return m.neg_width_s > 0 ? eng(m.neg_width_s, "s") : "—";
-    case "Overshoot": return measShoots(m) ? m.overshoot.toFixed(1) + " %" : "—";
-    case "Preshoot": return measShoots(m) ? m.preshoot.toFixed(1) + " %" : "—";
-  }
-  return "—";
+  const v = measValue(key, m), s = measSaid(key, m), u = MEAS_UNIT[key];
+  if (!Number.isFinite(v)) return "—";
+  return (s ? s.mark : "") + (u === "%" ? v.toFixed(1) + " %" : eng(v, u));
 }
 
 // TRLC-LINKS: REQ-DSO-125
@@ -99,7 +69,10 @@ function bodeStatus(m) { if (m !== undefined) $("bodeStats").textContent = m; }
 function spgStatus(m) { if (m !== undefined) $("spgStats").textContent = m; }
 
 // TRLC-LINKS: REQ-DSO-068
-function spgEnsure() { if (!spg.sg) spg.sg = sgNew(400, 200); return spg.sg; }
+function spgEnsure() {
+  if (!spg.sg) { spg.sg = sgNew(400, 200); spg.sg.floorDb = +$("spgFloor").value || -60; } // chosen before it was first shown
+  return spg.sg;
+}
 
 // SPECTRUM draws its spectrogram and Bode views on the scope canvas itself, so
 // they get the large pane (and maximize) like the FFT. The plot routines take

@@ -93,20 +93,25 @@ func LoadRefs(kv hal.KV, logf func(string, ...any)) (Refs, bool) {
 	if kv == nil {
 		return Refs{}, false
 	}
-	raw, ok := read(kv, RefsKey, logf)
+	key, isNewer := OwnKey(kv, RefsKey)
+	if isNewer {
+		logf("settings: %s: %v — kept as it is, this version's are in %s", nameOf(kv, RefsKey), ErrNewer, nameOf(kv, key))
+	}
+	raw, ok := read(kv, key, logf)
 	if !ok {
 		return Refs{}, false
 	}
 	r, err := ParseRefs(raw)
 	if err != nil {
-		logf("settings: %s: %v — no references", nameOf(kv, RefsKey), err)
-		keepBad(kv, RefsKey, raw, logf)
+		logf("settings: %s: %v — no references", nameOf(kv, key), err)
+		keepBad(kv, key, raw, logf)
 		return Refs{}, false
 	}
 	return r, true
 }
 
-// SaveRefs stores r, leaving a store that already holds its bytes as it is.
+// SaveRefs stores r, leaving a store that already holds its bytes as it is, and
+// a newer version's references where they are (OwnKey).
 // TRLC-LINKS: REQ-DSO-138
 func SaveRefs(kv hal.KV, r Refs) error {
 	if kv == nil {
@@ -118,10 +123,11 @@ func SaveRefs(kv hal.KV, r Refs) error {
 		return err
 	}
 	b = append(b, '\n')
-	if old, ok := kv.Get(RefsKey); ok && bytes.Equal(old, b) {
+	key, _ := OwnKey(kv, RefsKey)
+	if old, ok := kv.Get(key); ok && bytes.Equal(old, b) {
 		return nil
 	}
-	return kv.Put(RefsKey, b)
+	return kv.Put(key, b)
 }
 
 // RefsSource is what holds the references: their state and a count that

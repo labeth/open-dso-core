@@ -387,6 +387,14 @@ func (r *hdHand) differs(want *hdSettings) []string {
 		like := *want
 		like.Panel.CursorOf, like.Panel.CursorV, want = b.CursorOf, b.CursorV, &like
 	}
+	// a level line put on the picture again is worked out anew: a rounding of its
+	// last bits is no change
+	for k, v := range want.Panel.CursorV {
+		if n := now.Panel.CursorV[k]; n != v && math.Abs(n-v) <= 1e-12*math.Abs(v) {
+			like := *want
+			like.Panel.CursorV[k], want = n, &like
+		}
+	}
 	return hdDiff(want, now)
 }
 

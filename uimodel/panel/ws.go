@@ -157,6 +157,7 @@ type uiState struct {
 
 	cmpRow       int  // COMPARE: the chosen row
 	busFailed    bool // BUS: the last auto-detection found no bus
+	busFound     bool // the last auto-detection filled in the bus busNote names
 	busDetecting bool
 	busNote      string  // what the last detection found, or why it found none
 	eyeX         float64 // BUS eye: the sample point, UI from the centre
@@ -286,6 +287,7 @@ func (s *sv) release() {
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) snapInto(s *sv) {
 	s.ctl, s.now, s.st, s.hw, s.tdivs, s.nch = c, c.now(), c.eng.Snapshot(), c.hw, c.tdivs, c.nch
+	s.eitherEdge = c.eitherEdge
 	for ch := range s.nch {
 		s.cpd[ch] = math.Float64frombits(c.cpd[ch].Load())
 	}
@@ -358,7 +360,8 @@ func (c *Controller) snapInto(s *sv) {
 	s.decDataBaud, s.busFound = c.decDataBaud, c.busFound
 	s.decLayer, s.decLayerAddr, s.decLayerDir = c.decLayer, c.decLayerAddr, c.decLayerDir
 	s.decDelayNs, s.decDelayAuto, s.decFine, s.spiEye = c.decDelayNs, c.decDelayAuto, c.decFine, c.spiEyeLocked()
-	s.decAuto = c.auto.filled
+	s.decAuto, s.modeGuess = c.auto.filled, c.auto.guess
+	s.autoUndo = c.undo.key == undoAuto && s.now.Before(c.undo.until)
 	s.decMode, s.decTrig, s.decValue, s.streamList = c.decMode, c.decTrig, c.decValue, c.streamList
 	s.hasStream = c.stream != nil
 	_, s.hasSound = c.eng.(soundEngine)
@@ -398,10 +401,10 @@ func (c *Controller) snapInto(s *sv) {
 	s.saverMin, s.offMin, s.screen = c.saverMin, c.offMin, c.screenLocked(s.now)
 	s.ui = c.ui
 	s.snd, s.sndRow = c.snd.Settings(), c.snd.rowInfo()
-	stream := c.stream
+	stream, begins := c.stream, c.streamBegins != 0
 	c.mu.Unlock()
 	if stream != nil && serialProto(s.decProto) && s.decMode == decModeStream {
-		s.streamStopped = !stream.Active()
+		s.streamStopped = !stream.Active() && !begins
 		s.streamMode = stream.Snapshot().Mode
 	}
 }

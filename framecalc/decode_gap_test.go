@@ -50,3 +50,25 @@ func TestARollWithAGapIsDecodedOnOneSide(t *testing.T) {
 		}
 	}
 }
+
+// Of a stretch longer than a decode takes the newest part is read, and the
+// result says which.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestALongRollWithAGapSaysWhatIsDecoded(t *testing.T) {
+	const n, gap = 200000, 5000
+	c, held := make([]uint8, n), make([]bool, n)
+	for i := range c {
+		c[i] = 200
+		if i/20%2 == 0 {
+			c[i] = 50
+		}
+		held[i] = i >= gap && i < gap+100
+	}
+	f := &sample.Frame{SampleS: 1e-6, TriggerAt: -1}
+	f.Traces = []sample.Trace{{Codes8: c, Valid: n, Held: held}}
+	f.SetLen(n)
+	res := DecodeAt(f, DecodeParams{Proto: ProtoUART, Baud: 50000}, Focus{I1: n})
+	if len(res.Parts) != 1 || res.Parts[0].From != n-maxDecodeEdges || res.Parts[0].Upto != n || res.Parts[0].Spans != len(res.Spans) {
+		t.Fatalf("the newest %d of %d samples are decoded, the result says %+v", maxDecodeEdges, n-gap, res.Parts)
+	}
+}

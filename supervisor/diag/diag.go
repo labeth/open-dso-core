@@ -13,7 +13,6 @@
 package diag
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -254,8 +253,8 @@ func archiveName(dir, mode string) string {
 	}
 	for n := 1; ; n++ {
 		name := fmt.Sprintf("sds-diag-%s-%s-%d.tar.gz", mac, mode, n)
-		if _, err := os.Stat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
-			return name
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			return name // free, or a stick that does not say: writing it tells
 		}
 	}
 }

@@ -162,6 +162,7 @@ func TestViewLeasesSayTheyAreEnough(t *testing.T) {
 	e := halEngine{Model: m}
 	for name, lease := range map[string]func(time.Duration){
 		"sample": e.LeaseSampleView, "search": e.LeaseSearchView, "spectrum": e.LeaseSpectrumView,
+		"figure": func(d time.Duration) { e.LeaseSamplesFor("figure", d) },
 	} {
 		lease(time.Minute)
 		if n := m.RecordNeed(); !n.Enough || n.Samples <= 0 {

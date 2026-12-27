@@ -268,12 +268,9 @@ func cmdUpdateApp(c *cli, dc *Client, rest []string) error {
 		return errNoStage
 	}
 	_, _ = fmt.Fprintf(c.errOut, "uploading %s ...\n", rest[0])
-	_, err := dc.PutFile(rest[0], c.stageDir+"/app.upload", 0o755, 0, c.progressBar("upload"))
+	raw, err := dc.UpdateApp(rest[0], c.stageDir, c.progressBar("upload"))
 	_, _ = fmt.Fprintln(c.errOut)
-	if err != nil {
-		return err
-	}
-	return c.printRaw(dc.UpdateApp(rest[0], c.stageDir))
+	return c.printRaw(raw, err)
 }
 
 // TRLC-LINKS: REQ-DSO-110, REQ-DSO-119, REQ-DSO-175
@@ -285,7 +282,9 @@ func cmdUpdateAgent(c *cli, dc *Client, rest []string) error {
 		return errNoStage
 	}
 	_, _ = fmt.Fprintf(c.errOut, "uploading %s ...\n", rest[0])
-	return c.printRaw(dc.UpdateAgent(rest[0], c.stageDir))
+	raw, err := dc.UpdateAgent(rest[0], c.stageDir, c.progressBar("upload"))
+	_, _ = fmt.Fprintln(c.errOut)
+	return c.printRaw(raw, err)
 }
 
 // TRLC-LINKS: REQ-DSO-109, REQ-DSO-175

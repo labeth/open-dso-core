@@ -103,7 +103,7 @@ class PkGrouper {
   constructor(r, recordLen) {
     const m = r.meta || {}, bit = m.spb || m.samplesPerBit || m.tickSamples || m.colsPerClock;
     this.n = Math.max(recordLen, 1); this.bit = bit > 0 && Number.isFinite(bit) ? bit : 0;
-    this.width = pkWordWidth(r); this.out = []; this.cur = null; this.start = false;
+    this.width = pkWordWidth(r); this.mixed = r.proto === "swd"; this.out = []; this.cur = null; this.start = false;
   }
 
   // open starts a packet at sample i0; startOK says its start is not cut.
@@ -132,6 +132,7 @@ class PkGrouper {
   word(s, bad) {
     this.span(s);
     const v = pkVal(s);
+    if (this.width > 1 && !this.mixed) this.cur.width = this.width;
     for (let k = this.width - 1; k >= 0; k--) { this.cur.bytes.push((v >> (8 * k)) & 0xff); this.cur.byteErr.push(bad); }
   }
 
@@ -340,6 +341,28 @@ function decodePackets(r, recordLen) {
 // TRLC-LINKS: REQ-DSO-214
 function pkBad(p) { return !!p.err || (p.byteErr || []).includes(true); }
 
+// pkSpanFaults says of each span of a decode whether it is a fault, worked out
+// once a decode (Go decode.Faults, which the packets, the lanes and the lists
+// of the scope go by): an unanswered address, a refused byte and a frame,
+// parity or check error are; the last byte of an I2C read, which the master
+// leaves unacknowledged to end it, is none.
+// TRLC-LINKS: REQ-DSO-207, REQ-DSO-214
+function pkSpanFaults(r) {
+  if (r._faults && r._faults.length === r.spans.length) return r._faults;
+  const out = new Uint8Array(r.spans.length);
+  let read = false, data = false;
+  r.spans.forEach((s, i) => {
+    if (s.kind === "start" || s.kind === "stop" || s.kind === "sof") read = data = false;
+    else if (s.kind === "addr") data = false;
+    else if (s.kind === "rw") read = s.text === "R";
+    else if (s.kind === "data") data = true;
+    else if (s.kind === "nak") out[i] = !read || !data ? 1 : 0;
+    else if (s.kind === "frame-error" || s.kind === "parity-error" || s.kind === "crc-error") out[i] = 1;
+  });
+  r._faults = out;
+  return out;
+}
+
 // PK_WORDS are the buses whose words, not bytes, are counted.
 const PK_WORDS = new Set(["mil1553", "arinc429", "manchester", "uart"]);
 
@@ -370,13 +393,30 @@ function pkString(p) { return p.bytes.map((b) => (b >= 0x20 && b < 0x7f ? String
 // TRLC-LINKS: REQ-DSO-214
 function pkKey(p) { return (p.hasAddr ? p.addr + (p.read ? "R" : "W") + ":" : "") + pkHex(p) + (p.err ? "|" + p.err : ""); }
 
+// pkUnits is the pattern in the bytes of a packet whose units take w of them,
+// where it has a unit typed as one ("1234", the ninth bit of "1FF"): each unit
+// from its most significant byte on, a short one behind zeros, as the trigger
+// takes it.
+// TRLC-LINKS: REQ-DSO-214
+function pkUnits(tokens, w) {
+  return tokens.flatMap((t) => {
+    if (/^(sof|cmd)$/i.test(t)) return [t];
+    if (/^(err(or)?|\?+)$/i.test(t)) return Array(w).fill(/^e/i.test(t) ? "ERR" : "??");
+    if (/^sts$/i.test(t)) return Array(w - 1).fill("??").concat(t);
+    return t.padStart(2 * w, "0").match(/../g);
+  });
+}
+
 // pkMatch reports whether a packet holds the pattern (serial-trigger tokens:
 // hex units, "??" any unit, "A?" a nibble wildcard, "ERR" an errored unit;
 // "SOF" the packet's start, the units after it opening the packet; "CMD" a
-// MIL-1553 message's command word, its first two bytes) - as the scope's
-// tokMatch.
+// MIL-1553 message's command word, its first two bytes; "STS" a MIDI status
+// byte) - as the scope's tokMatch; a unit of more than a byte may stand as one.
 // TRLC-LINKS: REQ-DSO-214
 function pkMatch(p, tokens) {
+  tokens = (tokens || []).map((t) => t.replace(/^0x/i, ""));
+  const step = p.width > 1 && tokens.some((t) => /^[0-9a-f?]{3,}$/i.test(t)) ? p.width : 1;
+  if (step > 1) tokens = pkUnits(tokens, step);
   if (tokens && tokens.length && /^(sof|cmd)$/i.test(tokens[0])) {
     const skip = /^cmd$/i.test(tokens[0]) ? 2 : 0;
     if (skip && (!p.hasAddr || p.bytes.length < 2)) return false;
@@ -385,7 +425,7 @@ function pkMatch(p, tokens) {
     return tokens.length - 1 <= q.bytes.length && pkMatchAt(q, tokens.slice(1), 0);
   }
   if (!tokens || !tokens.length || tokens.length > p.bytes.length) return false;
-  for (let i = 0; i + tokens.length <= p.bytes.length; i++) if (pkMatchAt(p, tokens, i)) return true;
+  for (let i = 0; i + tokens.length <= p.bytes.length; i += step) if (pkMatchAt(p, tokens, i)) return true;
   return false;
 }
 
@@ -396,6 +436,7 @@ function pkMatchAt(p, tokens, i) {
   const one = (tok, k) => {
     if (/^err(or)?$/i.test(tok)) return !!p.byteErr[k];
     if (p.byteErr[k]) return false;
+    if (/^sts$/i.test(tok)) return p.bytes[k] >= 0x80;
     const h = p.bytes[k].toString(16).toUpperCase().padStart(tok.length, "0");
     if (h.length !== tok.length) return false;
     for (let d = 0; d < tok.length; d++) if (tok[d] !== "?" && tok[d].toUpperCase() !== h[d]) return false;
@@ -505,5 +546,5 @@ class PacketList {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { pkAddrText, pkBad, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkRowKey, pkMatch };
+  module.exports = { pkAddrText, pkBad, pkSpanFaults, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkRowKey, pkMatch };
 }

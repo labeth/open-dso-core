@@ -30,6 +30,7 @@ const (
 	undoRecall  = "recall"
 	undoStore   = "store"
 	undoClear   = "clear"
+	undoAuto    = "auto" // the Autoset row's Undo, not the key again
 )
 
 // undoOffer is the state one action replaced, to put back.
@@ -38,6 +39,7 @@ type undoOffer struct {
 	until time.Time
 	after setupMark // the settings the action left
 	was   *savedState
+	put   func() // puts it back in was's place
 	done  string // what the notice says when it is put back
 }
 
@@ -55,22 +57,21 @@ type setupMark struct {
 
 // savedState is everything the undoable actions can change.
 type savedState struct {
-	set        settings.Settings
-	st         instrument.Stats
-	level      instrument.TrigLevelSaved
-	snd        SoundSettings
-	mask       *engine.Mask
-	maskSetup  cmpSetup
-	refs       [2]refWave
-	ui         uiState
-	auto       autoWatch
-	singleAuto bool
-	lastSetup  int
-	lastPrint  string
-	lastSt     settings.Settings
-	skin       int // the look, which only a factory reset changes
-	typeface   int
-	look       bool // it did
+	set       settings.Settings
+	st        instrument.Stats
+	level     instrument.TrigLevelSaved
+	snd       SoundSettings
+	mask      *engine.Mask
+	maskSetup cmpSetup
+	refs      [2]refWave
+	ui        uiState
+	auto      autoWatch
+	lastSetup int
+	lastPrint string
+	lastSt    settings.Settings
+	skin      int // the look, which only a factory reset changes
+	typeface  int
+	look      bool // it did
 }
 
 // undoFront is the front end as a setup is collected from and applied to
@@ -130,7 +131,7 @@ func (c *Controller) saveState() *savedState {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	u.maskSetup, u.refs, u.ui, u.auto, u.singleAuto = c.maskSetup, c.refs, c.ui, c.auto, c.singleAuto
+	u.maskSetup, u.refs, u.ui, u.auto = c.maskSetup, c.refs, c.ui, c.auto
 	u.skin, u.typeface = c.skin, c.typeface
 	u.lastSetup, u.lastPrint, u.lastSt = c.lastSetup, c.lastSetupPrint, c.lastSetupSt
 	return u
@@ -150,13 +151,14 @@ func (c *Controller) setupMarkNow() setupMark {
 	return m
 }
 
-// undoOn reports whether the press of action key on the LCD undoes it.
+// undoOn reports whether the press of action key on the LCD undoes it; AUTO's
+// undo has an action of its own, which a page's press means too.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) undoOn(key string) bool {
 	c.mu.Lock()
 	u, remote := c.undo, c.apiDepth > 0
 	c.mu.Unlock()
-	return key != "" && u.key == key && !remote && c.now().Before(u.until) && c.setupMarkNow() == u.after
+	return key != "" && u.key == key && (!remote || key == undoAuto) && c.now().Before(u.until) && c.setupMarkNow() == u.after
 }
 
 // dropUndo ends the offer.
@@ -172,17 +174,18 @@ func (c *Controller) dropUndo() {
 // did, for its notice, and again how it is undone.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) undoable(key, said, again string, do func() error) error {
+	return c.undoableSaid(key, func() string { return said }, again, do)
+}
+
+// undoableSaid is undoable for an action that knows what it did once it has run.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) undoableSaid(key string, said func() string, again string, do func() error) error {
 	if c.touchLayout() { // it has Undo on the screen: the action again is the action again
 		c.dropUndo()
 		return do()
 	}
 	if c.undoOn(key) {
-		c.mu.Lock()
-		u := c.undo
-		c.undo = undoOffer{}
-		c.mu.Unlock()
-		c.restoreState(u.was)
-		c.toast("Undone: "+u.done, noticeFor)
+		c.takeUndo()
 		return nil
 	}
 	c.dropUndo()
@@ -194,9 +197,24 @@ func (c *Controller) undoable(key, said, again string, do func() error) error {
 	c.mu.Lock()
 	was.look = c.skin != was.skin || c.typeface != was.typeface
 	c.undo = undoOffer{key: key, until: c.now().Add(undoFor), after: after, was: was, done: undoneText(key)}
-	c.toastLocked(said+" · "+again+" to undo", undoFor)
+	c.toastLocked(said()+" · "+again+" to undo", undoFor)
 	c.mu.Unlock()
 	return nil
+}
+
+// takeUndo puts back what is offered.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) takeUndo() {
+	c.mu.Lock()
+	u := c.undo
+	c.undo = undoOffer{}
+	c.mu.Unlock()
+	if u.put != nil {
+		u.put()
+	} else {
+		c.restoreState(u.was)
+	}
+	c.toast("Undone: "+u.done, noticeFor)
 }
 
 // undoneText is what is back once action key is undone.
@@ -246,7 +264,7 @@ func (c *Controller) restoreState(u *savedState) {
 	}
 	gen := c.eng.Snapshot().MaskGen
 	c.mu.Lock()
-	c.running, c.norm, c.single, c.singleAuto = u.st.Running, u.st.Norm, u.st.Single, u.singleAuto
+	c.running, c.norm, c.single = u.st.Running, u.st.Norm, u.st.Single
 	c.maskSetup, c.maskSetupGen = u.maskSetup, gen
 	c.refs, c.auto = u.refs, u.auto
 	c.refGen++
