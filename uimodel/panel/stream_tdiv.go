@@ -281,16 +281,22 @@ func (c *Controller) noLevelsNote(name string, at []float64) string {
 	return c.noBusNote(none)
 }
 
-// awaitLevels has stream s wait where no capture came to read the levels of the
-// bus called name from, and says why: that the bus is not there is not known.
+// awaitLevels has stream s wait where no capture came to read its bus's levels
+// from, and says why: that the bus is not there is not known.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
-func (c *Controller) awaitLevels(s Stream, name string, l levelLook) {
-	why := "no captures come to read the levels of " + name + " from"
+func (c *Controller) awaitLevels(s Stream, l levelLook) {
+	c.awaitStream(s, levelsWhy(l), true)
+}
+
+// levelsWhy is what a stream whose levels look l could not read waits for, short
+// enough for the display's line with streamWaits after it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func levelsWhy(l levelLook) string {
 	switch {
 	case l.moved:
-		why = "the settings kept changing while the levels of " + name + " were read"
+		return "The settings kept changing while the stream's levels were read"
 	case l.untrig:
-		why = "the scope waits for its trigger, and no capture comes to read the levels of " + name + " from"
+		return "Waiting for a trigger to read the stream's levels"
 	}
-	c.awaitStream(s, "decoded stream: "+why, true)
+	return "Waiting for a capture to read the stream's levels"
 }

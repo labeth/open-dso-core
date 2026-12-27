@@ -155,7 +155,7 @@ func TestAStreamThatWaitsForTheTriggerSaysSo(t *testing.T) {
 	if !waitFor(2*time.Minute, streamState(c, s, streamwire.Failed)) {
 		t.Fatalf("not refused: %+v", s.Snapshot())
 	}
-	waits(t, c, "the scope waits for its trigger")
+	waits(t, c, "Waiting for a trigger")
 	if got := m.State().TimeDivS; got != .2 {
 		t.Errorf("the scope waits at %g s/div", got)
 	}
