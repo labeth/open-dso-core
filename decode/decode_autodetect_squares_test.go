@@ -1,0 +1,53 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-DECODE
+
+package decode
+
+import (
+	"fmt"
+	"math"
+	"testing"
+)
+
+// squarePair is a square of f0 and one of f1, the second phase of its period
+// late, sampled every dt.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func squarePair(f0, f1, phase, dt float64, n int) (c1, c2 []uint8) {
+	at := func(cycles float64) uint8 {
+		if cycles-math.Floor(cycles) < 0.5 {
+			return 210
+		}
+		return 45
+	}
+	c1, c2 = make([]uint8, n), make([]uint8, n)
+	for i := range n {
+		x := float64(i) * dt
+		c1[i], c2[i] = at(x*f0+0.013), at(x*f1+0.013-phase)
+	}
+	return c1, c2
+}
+
+// Two squares carry no data, in step or not: no bus is named on them. CH1's 50
+// kHz beside CH2's 1 MHz framed as PDI bytes of 00, every parity right.
+// Quadrature's two lines are squares a quarter cycle apart and stay named.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestAutodetectNamesNoBusOnTwoSquares(t *testing.T) {
+	const f1 = 1e6
+	for _, ratio := range []float64{1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 16, 18, 20, 24, 32, 64, 2.37, 7.31, 17.9} {
+		for _, phase := range []float64{0, 0.25, 0.5, 0.75} {
+			if ratio == 1 && (phase == 0.25 || phase == 0.75) {
+				continue // an encoder's two lines
+			}
+			for _, spb := range []float64{10.4, 25} { // samples a cycle of the faster square
+				c1, c2 := squarePair(f1/ratio, f1, phase, 1/(f1*spb), 16384)
+				for _, swap := range []bool{false, true} {
+					if swap {
+						c1, c2 = c2, c1
+					}
+					if r := Autodetect(c1, c2, 1/(f1*spb), "hex"); r.OK {
+						t.Errorf("1 MHz beside 1/%g of it, phase %g, %g samples a cycle, swapped %v: %s", ratio, phase, spb, swap, fmt.Sprint(r.Proto, " ", r.Src, " ", len(r.Bytes), " bytes"))
+					}
+				}
+			}
+		}
+	}
+}

@@ -205,3 +205,27 @@ func i2cEmpties(r Result) int {
 	}
 	return n
 }
+
+// square reports a line that is one square wave over the whole record: every run
+// between two edges as long as the others at its level.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func (s *sliced) square() bool {
+	const least, off = 2, 0.1 // the whole runs a level must show; how far one may be off, or a sample and a half
+	if !s.ok {
+		return false
+	}
+	var first [2]float64
+	var n [2]int
+	for k := 1; k < len(s.edges); k++ {
+		level, run := 0, s.edges[k].x-s.edges[k-1].x
+		if s.edges[k-1].dir > 0 {
+			level = 1
+		}
+		if n[level]++; n[level] == 1 {
+			first[level] = run
+		} else if math.Abs(run-first[level]) > max(1.5, off*first[level]) {
+			return false
+		}
+	}
+	return min(n[0], n[1]) >= least
+}

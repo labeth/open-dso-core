@@ -1876,6 +1876,16 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 				return keep(l, at)
 			}
 			before = l
+			if l.found && decimatedStands(l.res) && clockFromRecord(l.res) {
+				if searching {
+					e.LeaseSearchView(0)
+				}
+				hidden := c.fasterThan(l)
+				c.setTdivNearest(at)
+				if hidden {
+					continue // a faster bus's bursts, averaged
+				}
+			}
 			if l.found && decimatedStands(l.res) {
 				if held != nil && l.res.Proto == held.res.Proto {
 					continue // the held find again, this record cutting the burst too: look on
@@ -1900,6 +1910,47 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 	c.setTdivNearest(prev)
 	return decode.Result{}, 0, false, 0, false
 }
+
+// fasterThan reports that a line of the clocked bus l, named on a slow record,
+// changes far faster than that bus: on a screen of confirmFeatures of its
+// features the edges are half of one apart or less, in a record or in the live
+// envelope. The clock of such a find is the rate of a faster bus's messages: a
+// 200 kHz I2C bus sent without a pause was named SPI at 20 ms/div, one clock a
+// message. The time/div is left at the one looked at.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func (c *Controller) fasterThan(l look) bool {
+	feature := decode.FeatureSamples(l.res) * l.sampleS
+	if !(feature > 0) || len(c.tdivs) == 0 || !c.snap().st.Running {
+		return false
+	}
+	c.setTdivNearest(feature * confirmFeatures / 10)
+	set := c.snap().st.TdivSet()
+	at := func(f *sample.Frame, _ bool) bool {
+		return f.Snapshot.TdivS == 0 || math.Abs(f.Snapshot.TdivS-set) <= 1e-3*set
+	}
+	faster := false
+	c.detectWith(true, true, at, func() (decode.Result, float64, bool) {
+		c.frameFn(func(f *sample.Frame) {
+			for _, ch := range busLines(l.res) {
+				if f == nil || len(f.Codes8(ch)) < f.Len() {
+					continue
+				}
+				run := decode.MedianRun(f.Codes8(ch)[:f.Len()]) * f.SampleS
+				faster = faster || run > 0 && run < envHidesRatio*feature
+			}
+		})
+		return decode.Result{}, 0, false
+	}, decimatedWait)
+	if faster {
+		return true
+	}
+	l.envRun, l.envBusy, l.envSeen = c.envelopeRuns(true, at)
+	return envHides(l)
+}
+
+// confirmFeatures is how many of a slow find's features the screen it is
+// confirmed on holds (fasterThan).
+const confirmFeatures = 20
 
 // searchLease is the search's lease of whole records, taken anew at each look
 // and given back after the last: it outlasts any look (patience).
@@ -2344,6 +2395,38 @@ func (c *Controller) readTimebase(res decode.Result, sampleS, stepped float64, a
 	return ", " + si(stepped, "s") + "/div to read it"
 }
 
+// searchStart puts a running scope on the timebase every search for a bus starts
+// at, AUTO's (busSearchTdiv), and returns the one it was on: what a search names
+// does not hang on where the knob stood. From 2 us/div or 50 ms/div the
+// Auto-detect row named SPI what the AUTO key named I2C.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func (c *Controller) searchStart() (entry float64) {
+	s := c.snap()
+	entry = s.st.TdivSet()
+	if s.st.Running && entry > 0 && len(c.tdivs) > 0 {
+		c.setTdivNearest(busSearchTdiv)
+	}
+	return entry
+}
+
+// searchLeft puts the timebase back to entry after a search that found the bus,
+// its shortest feature featureS seconds long, where it started, if entry shows
+// enough of the bus: entryFeatures of them. It returns the timebase the search
+// stepped to, 0 for entry.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) searchLeft(entry, stepped, featureS float64) float64 {
+	const entryFeatures = 100
+	now := c.snap().st.TdivSet()
+	switch {
+	case stepped > 0 || math.Abs(now-entry) <= 1e-3*entry:
+		return stepped
+	case 10*entry >= entryFeatures*featureS:
+		c.setTdivNearest(entry)
+		return 0
+	}
+	return now
+}
+
 // backToEntry puts the timebase back to the one the search began at when a
 // shorter record named the bus, on a touch layout; readTimebase then steps on
 // from there where the bus needs it. Which look names a bus is chance: a record
@@ -2515,11 +2598,11 @@ func (c *Controller) detect(prev int) detectEnd {
 		defer c.mu.Unlock()
 		return c.decGen == gen && !c.searchDrop.Load()
 	}
-	entry := c.snap().st.TdivSet()
+	entry := c.searchStart()
 	res, sampleS, found, stepped := c.findBus(c.detectOnScreen, mine)
 	if !mine() {
 		auto := c.takeBusFrame() == busFrameAuto
-		if c.searchDrop.Load() && !auto {
+		if !auto {
 			c.setTdivNearest(entry)
 		}
 		c.mu.Lock()
@@ -2542,8 +2625,11 @@ func (c *Controller) detect(prev int) detectEnd {
 	locked := found && c.fillIn(res)
 	tdivNote, none := "", ""
 	frame := c.takeBusFrame()
+	if !locked {
+		c.setTdivNearest(entry)
+	}
 	if locked {
-		if c.backToEntry(entry, stepped, frame) {
+		if stepped = c.searchLeft(entry, stepped, decode.FeatureSamples(res)*sampleS); c.backToEntry(entry, stepped, frame) {
 			stepped = 0
 		}
 		tdivNote = c.foundBusNote(res, sampleS, stepped, frame)

@@ -318,12 +318,9 @@ func TestBusSearchLooksPastAScantUART(t *testing.T) {
 			fn(&f)
 		})
 		ctl.setTdivNearest(5e-6)
-		ctl.runDetect()
-		ctl.mu.Lock()
-		proto, baud, notice := ctl.decProto, ctl.decBaud, ctl.ui.notice
-		ctl.mu.Unlock()
-		if proto != framecalc.ProtoUART || baud != c.wantBaud {
-			t.Errorf("%s: found %d at %d Bd (notice %q), want UART %d", c.name, proto, baud, notice, c.wantBaud)
+		res, _, found, _ := ctl.findBus(ctl.detectOnScreen, func() bool { return true })
+		if !found || res.Proto != protoUART || res.Baud != c.wantBaud {
+			t.Errorf("%s: found %v %q at %d Bd, want UART %d", c.name, found, res.Proto, res.Baud, c.wantBaud)
 		}
 	}
 	for _, c := range []struct {
@@ -403,15 +400,12 @@ func TestBusSearchSkipsAFullRateRecordTheDecimatedOneResolves(t *testing.T) {
 			fn(&f)
 		})
 		ctl.setTdivNearest(10e-6)
-		ctl.runDetect()
-		ctl.mu.Lock()
-		proto, notice := ctl.decProto, ctl.ui.notice
-		ctl.mu.Unlock()
-		if proto != framecalc.ProtoUART {
-			t.Fatalf("%s: found %d, notice %q", c.name, proto, notice)
+		res, _, found, _ := ctl.findBus(ctl.detectOnScreen, func() bool { return true })
+		if !found || res.Proto != protoUART {
+			t.Fatalf("%s: found %v %q", c.name, found, res.Proto)
 		}
 		if read := raws[10e-6] > 0; read != c.raw {
-			t.Errorf("%s: the 10us/div screen read at the full rate %v, want %v (full-rate reads %v, notice %q)", c.name, read, c.raw, raws, notice)
+			t.Errorf("%s: the 10us/div screen read at the full rate %v, want %v (full-rate reads %v)", c.name, read, c.raw, raws)
 		}
 	}
 }
