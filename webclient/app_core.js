@@ -453,7 +453,6 @@ function applyStatus() {
   upd($("memdepth"), "title", st.band === "sram" ? "Full SRAM retained; RUN transfers a preview, STOP recalls the complete record" : "Memory depth");
   if (!held($("holdoff"))) $("holdoff").value = st.holdoff_s || 0;
   upd($("holdHint"), "textContent", st.holdoff_s > 0 ? "s" : "s · Off");
-  if (!lvlDragging && levelKnown()) { $("lvl").value = st.trig_volts; $("lvlv").textContent = eng(st.trig_volts, "V"); }
   // the ladders the status carries, else the scope's caps'
   const tdivs = st.tdivs || (caps.timebase && caps.timebase.tdivs);
   const vdivs = st.vdivs || (caps.vertical && caps.vertical.vdivs);
@@ -499,13 +498,16 @@ function applyStatus() {
   }
   {
     const src = trigChan(), vd = st["vdiv" + src] || 1, p = trigProbe();
-    const off = Number.isFinite(st["off" + src + "_v"]) ? st["off" + src + "_v"] : 0;
+    // the volts at the screen's centre, as shown
+    const mid = -(Number.isFinite(st["off" + src + "_v"]) ? st["off" + src + "_v"] : 0) * (st["inv" + src] ? -1 : 1);
     // ±5 div of screen, its ends on whole steps of one code from 0 V: a range snaps to min + n·step, and an
     // offset-shifted min (-4.56 mV after Default setup) would leave 0 V off the grid (back at the centre the
     // level would read 4.39 mV)
     const step = vd * p / 25;
     upd($("lvl"), "step", step);
-    upd($("lvl"), "min", Math.floor((-5 * vd * p - off) / step) * step); upd($("lvl"), "max", Math.ceil((5 * vd * p - off) / step) * step);
+    upd($("lvl"), "min", Math.floor((mid - 5 * vd * p) / step) * step); upd($("lvl"), "max", Math.ceil((mid + 5 * vd * p) / step) * step);
+    // in its range: set before, it stood at the end of the old one
+    if (!lvlDragging && levelKnown()) { $("lvl").value = st.trig_volts; $("lvlv").textContent = eng(st.trig_volts, "V"); }
   }
   if (!offDragging) {
     for (const ch of chans) {

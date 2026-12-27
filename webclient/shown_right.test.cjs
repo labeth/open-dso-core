@@ -55,4 +55,18 @@ function frameOf(volts, perCode, cpd, more = {}) {
   assert.deepEqual(Array.from(m.computeMathRaw({ op: '+', a: 1, b: 1 })).slice(0, 2), [78, 178], 'math');
 }
 
+// ---- the trigger level's slider covers the screen and stands at the level
+{
+  // slider is a range input as a browser keeps it: the value inside min and max.
+  // TRLC-LINKS: REQ-DSO-204
+  const slider = () => { let v = 0, lo = -4, hi = 4; const lim = () => { v = Math.min(Math.max(v, lo), hi); };
+    return { get min() { return lo; }, set min(x) { lo = +x; lim(); }, get max() { return hi; }, set max(x) { hi = +x; lim(); }, get value() { return v; }, set value(x) { v = +x; lim(); } }; };
+  const el = { lvl: slider(), lvlv: {} };
+  const body = between('app_core.js', '  {\n    const src = trigChan(), vd', '  if (!offDragging) {');
+  const c = page({ $: (id) => el[id], st: { vdiv1: 1, off1_v: 6, inv1: true, trig_volts: 6 }, lvlDragging: false, trigChan: () => 1, trigProbe: () => 1, levelKnown: () => true, eng: String, chanInv: () => true, upd: (e, k, v) => { e[k] = v; } });
+  vm.runInContext(body, c);
+  assert.deepEqual([el.lvl.min, el.lvl.max, el.lvl.value].map((v) => +v.toFixed(6)), [1, 11, 6], 'inverted, 6 V of offset');
+  assert.ok(!/\$\("lvl"\)\.value = st\.trig_volts/.test(between('app_core.js', 'function applyStatus', body.slice(0, 40))), 'not set before its range');
+}
+
 console.log("ALL PASS");
