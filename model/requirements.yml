@@ -5139,6 +5139,24 @@ requirements:
   verificationCriteria: Under a test policy writes inside the root pass and every path that leaves it (after .. and
     symlinks), a forbidden directory or name, a block device, protected storage or a forbidden register window is
     refused with ErrRefused and leaves no file; a root inside a vendor area is refused.
+- id: REQ-DSO-1101
+  title: Faults are kept
+  text: The instrument shall keep a fault in any goroutine of a scope's program from ending the program, log it with
+    its calls, count it in the status document and go on with everything else.
+  status: implemented
+  realizes:
+  - CAP-DSO-SUPERVISED-OPERATION
+  category: functional
+  appliesTo:
+  - FU-DSO-FAULTS
+  - FU-DSO-PANEL
+  - FU-DSO-SCOPEAPP
+  - FU-DSO-STREAMVIEW
+  verificationMethods:
+  - test
+  verificationCriteria: A panic in a goroutine, in a loop and in the panel's keys leaves the program running, with the
+    fault logged, counted and shown; a scan of the sources finds no goroutine started without the keeper; a panel that
+    a fault left locked withholds the health token.
 - id: REQ-DSO-297
   title: Next boot target
   text: The instrument shall let the owner choose whether the next power-up runs this firmware or the vendor firmware,

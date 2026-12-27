@@ -3,9 +3,10 @@
 package panel
 
 import (
-	"runtime/debug"
 	"sync"
 	"time"
+
+	faultkeeper "github.com/labeth/open-dso-core/faults" // so named beside a test helper
 )
 
 // jobs are the controller's searches, sweeps, builds and starts under way off
@@ -26,35 +27,58 @@ func (c *Controller) job(fn func()) bool {
 	if c.jobs.ended {
 		return false
 	}
-	c.jobs.run.Go(func() {
-		defer c.failed(nil)
-		fn()
-	})
+	c.keeper().GoIn(&c.jobs.run, "the panel's work", fn)
 	return true
 }
 
 // faultLock is how long a goroutine that failed waits for the panel's lock.
-const faultLock = 2 * time.Second
+const faultLock = 5 * time.Second
 
-// failed, deferred, keeps a fault in a goroutine beside the panel from ending
-// the program: the log has it with its calls, the screen says so, and then
-// (nil: nothing) puts right what waits for the goroutine. One that failed with
-// the panel's lock held does end it: the panel would hang for good.
-// TRLC-LINKS: REQ-DSO-001, REQ-DSO-135
+// keeper starts what runs beside the panel: a fault in it is said on the
+// screen, and the scope goes on.
+// TRLC-LINKS: REQ-DSO-1101
+func (c *Controller) keeper() faultkeeper.Keeper {
+	return faultkeeper.Keeper{Logf: c.logf, Shown: c.Fault}
+}
+
+// Fault says on the screen that something of the program failed. One that
+// failed with a lock of the panel's held leaves the panel standing still:
+// Stuck then has the scope started again.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (c *Controller) Fault() {
+	locks := []*sync.Mutex{&c.amu, &c.mu}
+	if c.snd != nil {
+		locks = append(locks, &c.snd.mu)
+	}
+	for _, l := range locks {
+		for end := time.Now().Add(faultLock); !l.TryLock(); time.Sleep(leaveLook) {
+			if time.Now().After(end) {
+				c.stuck.Store(true)
+				c.logf("panel: a fault left it locked: the scope starts again")
+				return
+			}
+		}
+		if l == &c.mu {
+			c.toastLocked("A fault in the scope's program ended this", 5*time.Second)
+		}
+		l.Unlock()
+	}
+}
+
+// Stuck reports a panel that a fault left locked for good.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-294
+func (c *Controller) Stuck() bool { return c.stuck.Load() }
+
+// failed, deferred, keeps a fault as keeper does, and then puts right what waits
+// for the goroutine.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
 func (c *Controller) failed(then func()) {
 	r := recover()
 	if r == nil {
 		return
 	}
-	c.logf("panel: PANIC beside the panel: %v\n%s", r, debug.Stack())
-	for end := time.Now().Add(faultLock); !c.mu.TryLock(); time.Sleep(leaveLook) {
-		if time.Now().After(end) {
-			panic(r)
-		}
-	}
-	c.toastLocked("A fault in the scope's program ended this", 5*time.Second)
-	c.mu.Unlock()
-	if then != nil {
+	c.keeper().Note("the panel", r)
+	if !c.Stuck() {
 		then()
 	}
 }
@@ -108,11 +132,11 @@ func (c *Controller) End() <-chan struct{} {
 	}
 	c.mu.Unlock()
 	done := make(chan struct{})
-	go func() {
+	c.keeper().Go("the wait for the panel's work", func() {
 		defer close(done)
 		c.jobs.run.Wait()
 		c.ledMu.Lock()
 		defer c.ledMu.Unlock()
-	}()
+	})
 	return done
 }

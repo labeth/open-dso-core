@@ -156,6 +156,13 @@ architecture:
       devices, one-time programmable storage and register windows that are never written.'
     tags:
     - package:fsguard
+  - id: FU-DSO-FAULTS
+    name: Fault keeper
+    group: FG-DSO-OPERATIONS
+    prose: 'What starts every goroutine of a scope''s program: a panic in one is logged, counted and shown, and the
+      rest of the scope goes on; a test finds a goroutine started without it.'
+    tags:
+    - package:faults
   - id: FU-DSO-BOOTTARGET
     name: Boot target
     group: FG-DSO-OPERATIONS

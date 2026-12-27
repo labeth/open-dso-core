@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/instrument"
 )
 
@@ -166,7 +167,7 @@ func (w *tokenWriter) trigOffAfterFaults(env *Env) bool {
 // TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
 func untilFailed(ctx context.Context, board, other <-chan error) (context.Context, func()) {
 	run, cancel := context.WithCancelCause(ctx)
-	go func() {
+	faults.Keeper{}.Go("the wait for the board", func() {
 		var err error
 		select {
 		case err = <-board:
@@ -175,7 +176,7 @@ func untilFailed(ctx context.Context, board, other <-chan error) (context.Contex
 			return
 		}
 		cancel(fmt.Errorf("%w: %w", errCapturesStopped, err))
-	}()
+	})
 	return run, func() { cancel(nil) }
 }
 

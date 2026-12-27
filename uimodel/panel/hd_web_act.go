@@ -127,7 +127,7 @@ func (p *TouchPage) use(call *uimodel.DrawerCall) (step *uimodel.DrawerStep, swe
 	}
 	if w.number != 0 || c.searching() {
 		p.steps.sweep = w
-		go p.waitSweep(w)
+		c.keeper().Go("the wait for Auto setup", func() { p.waitSweep(w) })
 		return nil, w.number != 0, nil
 	}
 	to, took := "", true

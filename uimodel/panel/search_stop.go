@@ -222,7 +222,7 @@ func (c *Controller) detectFor(f *sample.Frame, pair [2]int, d time.Duration) (r
 		own = new(sample.Frame)
 		own.KeepFor(f, sample.HeldBySearch)
 	}
-	go func() {
+	c.keeper().Go("a bus search", func() {
 		defer own.Release()
 		defer c.failed(func() { answer <- decode.Result{} })
 		atSearchPriority(func() {
@@ -232,7 +232,7 @@ func (c *Controller) detectFor(f *sample.Frame, pair [2]int, d time.Duration) (r
 				}
 			})
 		})
-	}()
+	})
 	defer left.Store(true)
 	end := time.NewTimer(d)
 	defer end.Stop()

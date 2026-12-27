@@ -21,10 +21,12 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/engine/fanout"
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/render"
@@ -295,6 +297,12 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	ctx, over := untilFailed(ctx, o.Failed, noCaptures)
 	defer over()
 	var loops sync.WaitGroup // what ends by itself once stop closes
+	var ui atomic.Pointer[panel.Controller]
+	keep := faults.Keeper{Logf: logf, Shown: func() { // a fault beside the captures: the rest goes on
+		if c := ui.Load(); c != nil {
+			c.Fault()
+		}
+	}}
 	mark := o.Mark
 	if mark == nil {
 		mark = func(stage string) { logf("start: %s at %v", stage, time.Since(start).Round(time.Millisecond)) }
@@ -335,30 +343,36 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		// The heartbeat is the cycle's: its passes, its waits' polls and
 		// the steps of its LONG work, so a stream, an image load or a long
 		// NORMAL wait beats while it progresses, and a wedge does not.
-		h.beats, h.wedged = env.cycle.Beats, loop.Wedged
+		h.beats, h.wedged = env.cycle.Beats, func() bool {
+			if c := ui.Load(); c != nil && c.Stuck() {
+				return true
+			}
+			return loop.Wedged()
+		}
 		h.failing, h.notice = env.cycle.Failing, env.Model.SetNotice
 		h.end = noCaptures
 	}
 	if tok := b.Platform().Handover().HealthTok; tok != "" && h.beats != nil {
 		token.path, token.h = tok, h
-		loops.Go(func() { token.run(stop) })
+		keep.Loop(&loops, "the health token's writer", stop, func() { token.run(stop) })
 	}
 	if o.Owner != nil {
-		go o.Owner.Run()
-		loops.Go(func() { env.Frames.Run(o.Owner, stop) })
+		keep.Go("the owner loop", o.Owner.Run)
+		keep.Loop(&loops, "the pictures' fan-out", stop, func() { env.Frames.Run(o.Owner, stop) })
 	} else {
 		env.Model.SetFrames(env.Frames)
-		loops.Go(func() { env.Frames.Run(env.cycle, stop) })
-		go func() {
+		keep.Loop(&loops, "the pictures' fan-out", stop, func() { env.Frames.Run(env.cycle, stop) })
+		keep.Go("the owner loop", func() {
 			defer close(loopDone)
 			loop.Run(ctx)
-		}()
+		})
 	}
 
 	// The UI model over the front panel.
 	if err := buildUI(env, o); err != nil {
 		return err
 	}
+	ui.Store(env.UI)
 	if env.Model != nil { // the board's refusals of a commit on the screen
 		env.Model.OnRefused(env.UI.Refused)
 	}
@@ -367,9 +381,9 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		in = b.Input()
 	}
 	if r, ok := in.(interface{ Run(stop <-chan struct{}) }); ok {
-		loops.Go(func() { r.Run(stop) })
+		keep.Loop(&loops, "the front panel's reader", stop, func() { r.Run(stop) })
 	}
-	loops.Go(func() { env.UI.Run(stop, in) })
+	keep.GoIn(&loops, "the panel", func() { env.UI.Run(stop, in) }) // it goes on by itself
 	mark("panel up")
 
 	// The display: built now, so SCPI's screen dump and the web's
@@ -380,7 +394,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	if err := startSCPI(ctx, env, o); err != nil {
 		return err
 	}
-	scr, displayDone := startDisplay(env, o.Display, stop)
+	scr, displayDone := startDisplay(env, o.Display, stop, keep)
 
 	// The setup: restored now that every owner it reaches is up, then
 	// saved on change and kept in the setup memory.
@@ -389,17 +403,17 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	resumed()
 	close(restored)
 	if saver != nil {
-		loops.Go(func() { saver.Run(stop) })
+		keep.Loop(&loops, "the settings' saver", stop, func() { saver.Run(stop) })
 	}
-	restoreRefs(env, stop, &loops)
+	restoreRefs(env, stop, keep, &loops)
 
 	// The web server.
 	var srv *http.Server
 	webOpts := slices.Clip(o.WebOptions)
 	if o.MemoryLimit > 0 { // a scope with little memory
 		mem := newMemWatch(env.Records)
-		loops.Go(func() { mem.Run(stop) })
-		loops.Go(func() { keepProgram(stop, logf) })
+		keep.Loop(&loops, "the watch on memory", stop, func() { mem.Run(stop) })
+		keep.GoIn(&loops, "the program's pages", func() { keepProgram(stop, logf) })
 		webOpts = append(webOpts, webserver.WithMemoryShort(mem.Short))
 	}
 	if env.Records != nil && env.Records.Stats().Slots > 0 {
@@ -422,17 +436,17 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	}
 	if o.Listen != "" {
 		srv = newWebServer(o.Listen, env.Web.Handler())
-		go func() {
+		keep.Go("the web server", func() {
 			logf("web ui listening on %s", o.Listen)
 			mark("web up")
 			// Only a listening server compresses its assets ahead: a host
 			// that serves the handler itself (a service worker) forwards no
 			// Accept-Encoding, so they would never be served compressed.
-			go webserver.Precompress()
+			keep.Go("the page's compression", webserver.Precompress)
 			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				logf("web server: %v", err)
 			}
-		}()
+		})
 	}
 
 	if o.Started != nil {
@@ -473,7 +487,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	}
 	awaitEnd(panelDone, end, logf, "a panel search")
 	loopsDone := make(chan struct{})
-	go func() { loops.Wait(); close(loopsDone) }()
+	keep.Go("the wait for the loops", func() { loops.Wait(); close(loopsDone) })
 	awaitEnd(loopsDone, end, logf, "a loop")
 	if o.OnStop != nil {
 		o.OnStop()
@@ -656,17 +670,18 @@ func enableTouch(env *Env, o Options) error {
 // goroutine; the screen (nil without one) comes back on the first channel
 // once it is known, and the second closes when the loop has ended.
 // TRLC-LINKS: REQ-DSO-168
-func startDisplay(env *Env, cfg Display, stop <-chan struct{}) (<-chan Screen, <-chan struct{}) {
+func startDisplay(env *Env, cfg Display, stop <-chan struct{}, keep faults.Keeper) (<-chan Screen, <-chan struct{}) {
 	out := make(chan Screen, 1)
 	done := make(chan struct{})
-	go func() {
+	const name = "the display"
+	keep.Go(name, func() {
 		defer close(done)
 		if env.HD != nil && cfg.Touch != nil {
 			out <- nil // it has no Screen
 			if scr, err := cfg.Touch(); err != nil {
 				env.Logf("display: disabled: %v", err)
 			} else {
-				env.display.runTouch(stop, scr)
+				keep.Again(name, stop, func() { env.display.runTouch(stop, scr) })
 			}
 			return
 		}
@@ -682,11 +697,11 @@ func startDisplay(env *Env, cfg Display, stop <-chan struct{}) (<-chan Screen, <
 		}
 		out <- scr
 		if env.HD != nil {
-			env.display.runTouch(stop, plainTouch{scr})
+			keep.Again(name, stop, func() { env.display.runTouch(stop, plainTouch{scr}) })
 			return
 		}
-		env.display.run(stop, scr)
-	}()
+		keep.Again(name, stop, func() { env.display.run(stop, scr) })
+	})
 	return out, done
 }
 
@@ -694,7 +709,7 @@ func startDisplay(env *Env, cfg Display, stop <-chan struct{}) (<-chan Screen, <
 // of their own beside the setup file) and stores them on every change
 // until stop.
 // TRLC-LINKS: REQ-DSO-138
-func restoreRefs(env *Env, stop <-chan struct{}, loops *sync.WaitGroup) {
+func restoreRefs(env *Env, stop <-chan struct{}, keep faults.Keeper, loops *sync.WaitGroup) {
 	st := env.Board.Storage()
 	if st == nil {
 		return
@@ -707,7 +722,7 @@ func restoreRefs(env *Env, stop <-chan struct{}, loops *sync.WaitGroup) {
 		env.UI.ApplyRefs(r)
 		env.Logf("settings: references restored from %s", keyName(kv, settings.RefsKey))
 	}
-	loops.Go(func() { settings.WatchRefs(kv, env.UI, refsPoll, stop, env.Logf) })
+	keep.Loop(loops, "the references' saver", stop, func() { settings.WatchRefs(kv, env.UI, refsPoll, stop, env.Logf) })
 }
 
 // refsPoll is how often the references are checked for a change to store.

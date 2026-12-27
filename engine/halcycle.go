@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
@@ -176,6 +177,7 @@ func NewHALLoop(cfg HALConfig) (*Loop, *HALCycle) {
 		Cycle:     c,
 		WaitSlice: cfg.WaitSlice,
 		OnPanic: func(r any, stack []byte) {
+			faults.Count("engine", r)
 			cfg.Logf("engine: PANIC (wedged, parked): %v\n%s", r, stack)
 		},
 	}), c

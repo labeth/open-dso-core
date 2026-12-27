@@ -36,8 +36,10 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 		c.input, c.ledSet = in, false
 	}
 	c.mu.Unlock()
-	c.looping.Store(true)             // the remote's changes now run on this goroutine
-	c.job(func() { c.snd.run(stop) }) // SOUND reads the audio stream while something needs it
+	c.looping.Store(true) // the remote's changes now run on this goroutine
+	c.job(func() {
+		c.keeper().Again("the sound analysis", stop, func() { c.snd.run(stop) }) // SOUND reads the audio stream while something needs it
+	})
 	defer c.looping.Store(false)
 
 	var events <-chan hal.InputEvent
@@ -50,33 +52,36 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 	hdTick, hdStopTicks := c.hdTicks()
 	defer hdStopTicks()
 	hdContacts := c.hdContacts()
-	for {
-		select {
-		case <-stop:
-			return
-		case fn := <-c.inject:
-			c.noteInput(false) // a remote input wakes the screen and still does its job
-			fn()               // API-injected button/knob, run on the panel goroutine
-			c.inputs.Add(1)
-		case ev, ok := <-events:
-			if !ok {
-				events = nil
-				continue
+	// A fault in a key or a tick costs that one: the panel goes on with the next.
+	c.keeper().Again("the panel", stop, func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case fn := <-c.inject:
+				c.noteInput(false) // a remote input wakes the screen and still does its job
+				fn()               // API-injected button/knob, run on the panel goroutine
+				c.inputs.Add(1)
+			case ev, ok := <-events:
+				if !ok {
+					events = nil
+					continue
+				}
+				c.Input(ev)
+				c.inputs.Add(1)
+			case <-hdContacts:
+				c.hd.Load().takeContacts()
+			case <-hdTick:
+				c.hd.Load().Tick()
+			case <-tick.C:
+				// Lamps follow engine-side changes (a SINGLE self-stopping, web/SCPI
+				// run toggles) within a tick, whatever the LCD render costs.
+				c.SyncLEDs()
+				c.checkPageStream()
+				c.checkStream()
 			}
-			c.Input(ev)
-			c.inputs.Add(1)
-		case <-hdContacts:
-			c.hd.Load().takeContacts()
-		case <-hdTick:
-			c.hd.Load().Tick()
-		case <-tick.C:
-			// Lamps follow engine-side changes (a SINGLE self-stopping, web/SCPI
-			// run toggles) within a tick, whatever the LCD render costs.
-			c.SyncLEDs()
-			c.checkPageStream()
-			c.checkStream()
 		}
-	}
+	})
 }
 
 // InputsDone counts the inputs Run has carried out: when it moved, the next
