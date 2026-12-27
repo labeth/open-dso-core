@@ -35,8 +35,9 @@ func AutodetectStep(c1, c2 []uint8, colTimeS float64, format string, step func()
 		// blocks: its bursts read as another clocked bus's there (SPI bytes,
 		// PDI instructions), so a two-line find is weighed against the whole
 		// record's, read at the cut's stride.
-		if res.OK && (strings.Contains(res.Src, " DATA ") || strings.Contains(res.Src, " SDA ")) {
-			k := max(1, int(st/colTimeS+0.5))
+		// A line this quiet is a slow one, whose stride makes it short; a fast
+		// bus's whole record would cost seconds, and the caller's time runs out.
+		if k := max(1, int(st/colTimeS+0.5)); len(c1)/k <= autoWholeMax && res.OK && (strings.Contains(res.Src, " DATA ") || strings.Contains(res.Src, " SDA ")) {
 			w := autodetect(everyK(c1, k), everyK(c2, k), colTimeS*float64(k), format, step)
 			if w.OK && w.Proto != res.Proto && scoreResult(w) > scoreResult(res) {
 				return w, colTimeS * float64(k)
@@ -54,6 +55,14 @@ func AutodetectStep(c1, c2 []uint8, colTimeS float64, format string, step func()
 	return autodetectStrided(c1, c2, colTimeS, format, step)
 }
 
+// autoWholeMax is the longest record, strided, weighed against its cut to bursts;
+// quietPulses the samples in runs of three and more that make a line's rarer level
+// pulses, not noise.
+const (
+	autoWholeMax = 1 << 17
+	quietPulses  = 16
+)
+
 // quietFlat is a line with no swing of its own (rails) as one level: its
 // noise spikes, a sample or two a burst, picked by the stride or kept by the
 // cut to bursts, read as a level of their own and made a quiet probe beside
@@ -64,6 +73,9 @@ func quietFlat(c []uint8) []uint8 {
 		return nil
 	}
 	lo, hi, why := rails(c)
+	if a, b := slices.Min(c), slices.Max(c); why != "" && b-a >= 20 && heldBeyond(c, (float64(a)+float64(b))/2) >= quietPulses {
+		return c // pulses, however few: activeBlocks finds the bursts
+	}
 	if why == "" || lo == hi && !slices.ContainsFunc(c, func(v uint8) bool { return v != c[0] }) {
 		return c
 	}
