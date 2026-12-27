@@ -611,8 +611,11 @@ type headSlots struct {
 // the acquisition mode's name.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-333
 func headSlotsOf(m *Metrics, mode string) (h headSlots) {
-	const pad = 9
-	h.rateDiv = m.W - pad - UIWidth("888.8 MS/s/ch", fSansB) - pad
+	pad := 9
+	if mode != "" { // its name needs the room
+		pad = 5
+	}
+	h.rateDiv = m.W - 9 - UIWidth("888.8 MS/s/ch", fSansB) - pad
 	if mode != "" {
 		h.rateDiv -= UIWidth(mode, fSansB) + pad
 		h.modeX = h.rateDiv + pad
@@ -646,10 +649,14 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	} else {
 		fillDot7(sf, x, cy-3, c)
 	}
+	h := headSlotsOf(g.m, hud.AcqName)
+	a := addrSlotOf(hud, h, x)
+	if a.short {
+		text = shortState(text)
+	}
 	stateR := UIText(sf, x+12, y, text, c, fSansB)
 
 	var buf [96]byte
-	h := headSlotsOf(g.m, hud.AcqName)
 	vline(sf, h.rateDiv, shHeadH/2-7, shHeadH/2+6, cDivider)
 	vline(sf, h.tdivDiv, shHeadH/2-7, shHeadH/2+6, cDivider)
 	if hz := headRate(hud); hz > 0 {
@@ -666,39 +673,31 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		UITextRight(sf, h.tdivR, y, bstr(appendQ(buf[:0], shownTdiv(f, hud, g.m), "s/div", 3, true)), cFg, fSansB)
 	}
 
-	slotR := g.m.W - (800 - shSlotR) // the address's right edge
-	if hud.AcqName != "" {           // the trigger's place moved left by the name
-		slotR -= UIWidth(hud.AcqName, fSansB) + 9
-	}
-	freq := headFreq(hud)
+	freq, slotR := headFreq(hud), a.r
 	if tag := appendTrigTag(buf[:0], hud); len(tag) > 0 { // a trigger that is no plain edge
-		room := h.trigR - slotR - 8
-		if freq && UIWidth(bstr(tag), fSansB) > h.trigR-h.trigL { // the frequency takes the address's place
-			h.freqR, slotR = slotR-8, 0
-			h.freqL = h.freqR - UIWidth("CH1 8.88 MHz", fSansB)
+		left := a.textR + 8 // what the trigger's words may take begins there
+		if freq && UIWidth(bstr(tag), fSansB) > h.trigR-h.trigL {
+			h.freqL = left // the frequency stands beside the address
+			left += UIWidth("CH1 8.88 MHz", fSansB) + 8
 		}
-		s := fitText(bstr(tag), room, fSansB)
+		s := fitText(bstr(tag), h.trigR-left, fSansB)
 		UITextRight(sf, h.trigR, y, s, cTrig, fSansB)
+		slotR = min(slotR, h.trigR-UIWidth(s, fSansB)-8)
 	} else {
 		UIText(sf, h.trigL, y, chanLongName(hud.TrigSrc), cTrig, fSansB)
 		drawSlope(sf, h.trigL+30, cy-4, hud.TrigRising, cTrig)
 		UIText(sf, h.trigL+trigValueX, y, bstr(appendQ(buf[:0], hud.TrigLvlV, "V", 3, false)), cTrig, fSansB)
 	}
-	if slotR == 0 { // the address's place is the frequency's; what is left of it shows the loading
-		slotR = h.freqL - 8
-	}
-	if freq && (hud.AcqName == "" || h.freqL > stateR+8) {
+	if freq && h.freqL > stateR+8 {
 		drawHeadFreq(sf, f, hud, h.freqL, y)
-		slotR = min(slotR, h.freqL-8)
+		slotR = min(slotR, h.freqL-addrGap)
 	}
-	slotL := shSlotMid
-	if hud.AcqName != "" { // the state's words leave room left of the slot
-		slotL = min(slotL, stateR+10)
-	}
-	shellSlotL.Store(int32(slotL))
-	shellSlotR.Store(int32(slotR))
-	shellSlotB.Store(int32(stateR + 10)) //nolint:gosec // G115: a screen's column
-	drawShellSlot(sf, hud, stateR+10, slotL, slotR)
+	slotB := stateR + addrGap
+	slotL := max(a.l, slotB)
+	shellSlotL.Store(int32(slotL)) //nolint:gosec // G115: a screen's column
+	shellSlotR.Store(int32(slotR)) //nolint:gosec // G115: a screen's column
+	shellSlotB.Store(int32(slotB)) //nolint:gosec // G115: a screen's column
+	drawShellSlot(sf, hud, slotB, slotL, slotR)
 }
 
 // headFreq: the head tells the signal's frequency, which SCOPE's readings and
@@ -1458,17 +1457,75 @@ func shellPaneTitle(v *wsview.View, pn *wsview.Pane) string {
 	return pn.Title
 }
 
-// The head's status slot: the loading indicator while a frame is read or
-// processed, else the device's address, right-aligned between the state
-// and the trigger readout.
-const shSlotL, shSlotR = 240, 440
+// addrGap is the room left and right of the address's slot.
+const addrGap = 6
 
-// shellSlotR is the slot's right edge in the last head drawn: the frequency
-// takes its end in most workspaces.
+// addrSlot is the address's place in the head.
+type addrSlot struct {
+	l, r  int  // from its first column to the end of its room
+	textR int  // where the address ends, l without one
+	short bool // the state is said in one word, for the address's room
+}
+
+// addrSlotOf is where the address stands with the head's slots h and the
+// state's mark at stateX: at the same column in every workspace, on every
+// state, with room for the loading's percentage left of it. Where a mode's name
+// takes that room the state is said in one word, and where that is not enough
+// the percentage gives way: the address is whole, with its scheme and its port.
+// TRLC-LINKS: REQ-DSO-168
+func addrSlotOf(hud HUD, h headSlots, stateX int) (a addrSlot) {
+	const widest = "http://255.255.255.255:8080"
+	w := UIWidth(hud.URL, fSans)
+	name := max(stateX, 9+UIWidth("Spectrum", fSansB)+10) + 12 // the longest name's state
+	pct := addrGap + UIWidth("100%", fSansB) + addrGap
+	a.r = h.freqL - addrGap
+	lead := name + UIWidth("Running · triggered", fSansB) + pct
+	if one := name + UIWidth("Triggered", fSansB); w > 0 && lead+w > a.r && one+addrGap+w <= a.r {
+		lead, a.short = one+pct, true
+	}
+	a.l = max(lead, a.r-UIWidth(widest, fSans))
+	if a.l+w > a.r {
+		a.l = a.r - w
+	}
+	a.textR = a.l + w
+	return a
+}
+
+// shortState is the state text in one word.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-304
+func shortState(text string) string {
+	switch text {
+	case "Autoset · searching":
+		return "Autoset"
+	case "Stream · starting":
+		return "Starting"
+	case "Running · stream":
+		return "Stream"
+	case "Stopped · single":
+		return "Stopped"
+	case "Single · waiting":
+		return "Single"
+	case "Running · roll":
+		return "Roll"
+	case "Running · waiting":
+		return "Waiting"
+	case "Running · triggered":
+		return "Triggered"
+	case "Running · auto":
+		return "Running"
+	case "No captures":
+		return "No capture"
+	}
+	return text
+}
+
+// The head's status slot: the device's address between the state and the
+// trigger readout, and the loading while a frame is read or processed.
+
+// shellSlotR is the slot's right edge in the last head drawn.
 var shellSlotR atomic.Int32
 
-// shellSlotL is the left end of the address's room in the last head drawn: the
-// acquisition mode's name takes room at the right, and gets it back there.
+// shellSlotL is where the address starts in the last head drawn.
 var shellSlotL atomic.Int32
 
 // shellSlotB is the left end of the loading's room in the last head drawn, right
@@ -1478,40 +1535,34 @@ var shellSlotB atomic.Int32
 // shellFocusShown records that it was the focus view's, which has no head.
 var shellFocusShown atomic.Bool
 
-// shSlotMid splits the slot: the loading percentage left of it, the page's
-// address right, each in its own cell so neither hides the other.
-const shSlotMid = 280
-
 // drawShellSlot draws the head's status slot: the page's address, and
-// while a frame is read a progress bar under it with the percentage beside
+// while a frame is read a progress bar under it with the percentage left of
 // it (a bar that travels when the progress is not known). The address stands
-// whole, without its scheme where that is too long, or not at all: a part of
-// it opens no page. The address has the room from l to r, the loading from b: the
-// percentage goes before the bar, and only it where both do not fit.
+// whole, as it is typed into a browser, or not at all: a part of it opens no
+// page. The address has the room from l to r, the loading from b: the
+// percentage goes before the bar, and only the bar where the address leaves it no
+// room; without an address, only the percentage where both do not fit.
 // TRLC-LINKS: REQ-DSO-168
 func drawShellSlot(sf Canvas, hud HUD, b, l, r int) {
 	u := hud.URL
-	if hud.Busy != "" {
-		l = shSlotMid // the percentage stands left of it
-	}
-	if UIWidth(u, fSans) > r-shSlotMid-2 {
-		u = strings.TrimPrefix(u, "http://")
-	}
-	if u != "" && UIWidth(u, fSans) <= r-l-2 {
-		UITextRight(sf, r, textY(fSans, 0, shHeadH-1), u, cDim, fSans)
+	if u != "" && UIWidth(u, fSans) <= r-l {
+		UIText(sf, l, textY(fSans, 0, shHeadH-1), u, cDim, fSans)
+	} else {
+		u = ""
 	}
 	if hud.Busy == "" {
 		return
 	}
 	const y, h, least = shHeadH - 4, 2, 24
-	mid, pct := shSlotMid, UIWidth("100%", fSansB)
-	if b+pct+6 > mid || r-mid < least {
-		mid = b + pct + 6
+	mid, pct := l, UIWidth("100%", fSansB)
+	fits := b+pct+addrGap <= l
+	if !fits && u == "" || r-mid < least {
+		mid, fits = b+pct+addrGap, true
 	}
-	if mid-6 > r {
+	if mid-addrGap > r {
 		return
 	}
-	x0, w := mid+2, max(r-mid-2, 0)
+	x0, w := mid, max(r-mid, 0)
 	fillRect(sf, x0, y, w, h, cDivider)
 	if hud.BusyPct < 0 {
 		seg := w / 4
@@ -1519,8 +1570,11 @@ func drawShellSlot(sf Canvas, hud HUD, b, l, r int) {
 		return
 	}
 	fillRect(sf, x0, y, int(math.Round(min(hud.BusyPct, 100)/100*float64(w))), h, cFg)
+	if !fits {
+		return
+	}
 	var buf [8]byte
-	UITextRight(sf, mid-6, textY(fSansB, 0, shHeadH-1), bstr(appendPct(buf[:0], hud.BusyPct)), cFg, fSansB)
+	UITextRight(sf, mid-addrGap, textY(fSansB, 0, shHeadH-1), bstr(appendPct(buf[:0], hud.BusyPct)), cFg, fSansB)
 }
 
 // appendPct appends a loading percentage, 100 at most: "42%".

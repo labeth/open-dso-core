@@ -61,6 +61,7 @@ func TestHeadCutsNeitherAddressNorTrigger(t *testing.T) {
 	}{
 		{0, render.TrigQual{}, "http://192.168.1.209:8080", "http://192.168.1.209:8080"},
 		{0, render.TrigQual{}, "http://255.255.255.255:8080", "http://255.255.255.255:8080"},
+		{0, render.TrigQual{}, "http://255.255.255.255", "http://255.255.255.255"},
 		{1, render.TrigQual{PulseCond: 1, PulseMinNs: 5}, "", "CH2 pulse < 5 ns"},
 		{1, render.TrigQual{PulseCond: 3, PulseMinNs: 125, PulseMaxNs: 250000}, "", "CH2 pulse"},
 		{2, render.TrigQual{SlopeCond: 3, SlopeMinNs: 1250, SlopeMaxNs: 9.99e6}, "", "CH2 slope"},

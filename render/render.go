@@ -121,8 +121,8 @@ type HUD struct {
 	CurX    [2]float64
 	CurY    [2]float64
 
-	// URL is the device's control-page address ("http://<ip>:8080", from
-	// the board) shown on the top bar so a taken-over scope tells the user
+	// URL is the device's control-page address ("http://<ip>", with its port when
+	// that is not 80, from the board) shown on the top bar so a taken-over scope tells the user
 	// where its web UI lives. Empty (no network) renders nothing.
 	URL string
 	// Counter is the dedicated hardware frequency-counter readout; empty when absent.

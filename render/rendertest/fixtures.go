@@ -96,7 +96,7 @@ func YTHUD() render.HUD {
 	h.TrigPosFrac = 0.5
 	h.Ch[0].OffV, h.Ch[1].OffV = 1.0, -0.25
 	h.Trigd = true
-	h.URL = "http://192.168.1.42:8080"
+	h.URL = "http://192.168.1.42"
 	return h
 }
 
