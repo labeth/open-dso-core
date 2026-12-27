@@ -1100,8 +1100,9 @@ func drawShellNav(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 			in, out = navPend[ch%len(navPend)], navPendOut[ch%len(navPendOut)]
 		}
 		z := hud.Ch[ch].small(cpd)
+		shown := coupledView(hud, f.Seq, ch, f.Codes8(ch)[:valid]).table()
 		for v := range yOf {
-			yOf[v] = int16(bot - int(min(max(z.of(float64(v)), 0), 255))*(bot-top)/255) //nolint:gosec // a screen's row
+			yOf[v] = int16(bot - int(min(max(z.of(float64(shown[v])), 0), 255))*(bot-top)/255) //nolint:gosec // a screen's row
 		}
 		lo, hi := cols.lo[ch][:w], cols.hi[ch][:w]
 		high, low := tops, bots
