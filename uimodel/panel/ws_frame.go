@@ -421,12 +421,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	if measTabOpen(s) && s.ui.ws != wsview.Measure && !f.Flags.Has(sample.Envelope) {
 		measVals(a, s, f, s.chDisp) // the MEAS tab's live values
 	}
-	if a.specLease && (s.ui.ws != wsview.Spectrum || s.viewMode != viewFFT && s.viewMode != viewSpectrogram) {
-		a.specLease = false
-		if e, ok := c.eng.(spectrumViewLeaser); ok {
-			e.LeaseSpectrumView(0)
-		}
-	}
+	c.endSpecLease(a, s)
 	c.leaseFigure(a, s)
 	c.amu.Unlock()
 	c.watchBus(s, f)
@@ -446,6 +441,17 @@ func (c *Controller) leaveBusRaw(a *anaState) {
 	if a.rawKey+a.rawFull+a.rawNo != "" {
 		a.rawKey, a.rawFull, a.rawNo = "", "", ""
 		c.endBusRaw()
+	}
+}
+
+// endSpecLease gives the spectrum's record back once no spectrum shows.
+// TRLC-LINKS: REQ-DSO-215
+func (c *Controller) endSpecLease(a *anaState, s *sv) {
+	if a.specLease && (s.ui.ws != wsview.Spectrum || s.viewMode != viewFFT && s.viewMode != viewSpectrogram) {
+		a.specLease = false
+		if e, ok := c.eng.(spectrumViewLeaser); ok {
+			e.LeaseSpectrumView(0)
+		}
 	}
 }
 
