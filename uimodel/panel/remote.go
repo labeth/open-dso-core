@@ -92,8 +92,8 @@ type remoteState struct {
 	waiting      int       // remotes parked in WaitPanel
 }
 
-// sheetsWindow is how long after a remote's last sheet request the sheet
-// values are watched for the Seq.
+// sheetsWindow is how long after a remote's last sheet request, or its last
+// look at the counts, the sheet values are watched for the Seq.
 const sheetsWindow = 60 * time.Second
 
 // liveEvery is the least time between two counts of the MEAS rows' live
@@ -624,9 +624,16 @@ func (c *Controller) publish() {
 	c.rmu.Unlock()
 }
 
-// PanelStatus is the current panel snapshot (with its Seq).
+// PanelStatus is the current panel snapshot (with its Seq). A remote that has read
+// the sheets watches them by its counts: a page that polled the status alone for
+// longer than sheetsWindow missed every later change of a setting on the scope.
 // TRLC-LINKS: REQ-DSO-211
 func (c *Controller) PanelStatus() Status {
+	c.rmu.Lock()
+	if !c.remote.sheetsActive.IsZero() {
+		c.remote.sheetsActive = c.now()
+	}
+	c.rmu.Unlock()
 	c.publish()
 	c.rmu.Lock()
 	defer c.rmu.Unlock()

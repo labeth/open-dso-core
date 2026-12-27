@@ -141,6 +141,29 @@ func TestToleranceAndClipInDivisions(t *testing.T) {
 	}
 }
 
+// A page that has read the sheets and then polls the status alone, for minutes in
+// which nothing changes, still sees a setting changed on the scope.
+// TRLC-LINKS: REQ-DSO-211
+func TestAQuietPageSeesALaterSetting(t *testing.T) {
+	c, _, _ := newC(t)
+	at := time.Unix(1000, 0)
+	c.SetClock(func() time.Time { return at })
+	seq := c.Sheets().SheetsSeq
+	for range 3 * int(sheetsWindow/time.Second) {
+		at = at.Add(time.Second)
+		if got := c.PanelStatus().SheetsSeq; got != seq {
+			t.Fatalf("SheetsSeq moved %d -> %d with nothing changed", seq, got)
+		}
+	}
+	if r := c.SheetSet("view.fft_source", 1.0, ""); !r.OK {
+		t.Fatal(r.Error)
+	}
+	at = at.Add(time.Second)
+	if got := c.PanelStatus().SheetsSeq; got == seq {
+		t.Errorf("SheetsSeq stayed %d over a new FFT source", seq)
+	}
+}
+
 // A MEAS row's live values in /api/sheets move SheetsSeq (at most every
 // liveEvery), so a remote rereading on it sees them.
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-211
