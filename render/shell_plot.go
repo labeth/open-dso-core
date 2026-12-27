@@ -53,7 +53,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine bo
 		drawPacketTint(pw, full, f, hud)
 	}
 	fLo, fHi, fok := 0.0, 0.0, false
-	if traces && hud.ViewMode == 2 && f != nil {
+	if traces && hud.ViewMode == 2 && f != nil && !srReview(hud) { // a reviewed stack draws its own spectrum
 		fLo, fHi, fok = fftRange(f, hud)
 	}
 	if fok && fHi > fLo {
