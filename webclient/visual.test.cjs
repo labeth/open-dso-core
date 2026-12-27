@@ -284,6 +284,11 @@ function uartWave(packets, baud, dt, stop, breakS) {
   assert.ok(best < 1e-6, "the left samples are the sine's");
   const r = c.audioStats(a.ch[1], a.raw[1], a.bits);
   assert.ok(Math.abs(r.peakDb - 20 * Math.log10(0.25)) < 0.3, "the right channel's peak at -12 dBFS: " + r.peakDb);
+  // left and right of one frame, whichever word the record opens in
+  for (const cut of [0, 0.5, 1, 1.5].map((w) => Math.round(w * slot * bitS / dt))) {
+    const e = c.audioFromI2S(ws.slice(cut), sd.slice(cut), dt, {}); // the right is the left's sample at -1/2
+    assert.ok(e.ch[0].every((v, k) => Math.abs(e.ch[1][k] + v / 2) < 1e-6), "one frame's two words, the record from sample " + cut);
+  }
   // digital silence: the data line held low is silence at the word select's rate, not "not I2S"
   const q = c.audioFromI2S(ws, ws.map(() => 25), dt, {});
   assert.ok(q.ok, "silence decodes: " + q.error);
