@@ -12,7 +12,11 @@ const N = 4096, codes = Array.from({ length: N }, (_, i) => 128 + 50 * Math.sin(
 // TRLC-LINKS: REQ-DSO-070
 const c = Object.assign({ specMemo: { 1: {} }, frozen: false, fftRaw: null, frame: null, st: null, fftWin: 0, FFT_MAX: 8192, view: { mode: "FFT" },
   // TRLC-LINKS: REQ-DSO-070
-  chanNums: () => [1], capturedPart: (f, ch) => f['c' + ch], frameDtS: (f) => f.sample_s }, require('./peaks.js'));
+  chanNums: () => [1],
+  // TRLC-LINKS: REQ-DSO-070
+  capturedPart: (f, ch) => f['c' + ch],
+  // TRLC-LINKS: REQ-DSO-070
+  frameDtS: (f) => f.sample_s }, require('./peaks.js'));
 vm.createContext(c);
 vm.runInContext(['fftUseRaw', 'fftNoSamples', 'fftBandHz', 'fftDroopHz'].map(line).join('\n') + '\n' +
   ['peakSrcCh', 'peakNyq', 'gapFill', 'fftNoneWhy', 'spectrumFor'].map(pick).join(''), c);
