@@ -205,7 +205,7 @@ function drawFFTHover() {
     if (!chanShown(ch)) continue;
     const spec = specMemo[ch].spec;
     if (!spec) continue;
-    const k = Math.round(frac * (spec.half - 1));
+    const k = Math.min(spec.half - 1, Math.round(frac * spec.half)); // bin k stands at k of half (nyq)
     if (k < 0 || k >= spec.half) continue;
     const db = 20 * Math.log10(spec.mags[k] / spec.peak + 1e-12);
     lines.push(chanName(ch) + " " + Math.max(-99.9, db).toFixed(1) + " dB");
@@ -238,7 +238,7 @@ function specFine(spec) {
   if (spec.drop) for (let i = 1; i < mags.length; i++) mags[i] /= spec.drop(i / k * spec.binHz); // as the bins
   let peak = 1e-9;
   for (let i = k; i < mags.length; i++) if (mags[i] > peak) peak = mags[i];
-  return (spec.fine = { mags, half: mags.length, peak });
+  return (spec.fine = { mags, half: mags.length, peak, span: spec.half * k });
 }
 
 // freqStep is the round step (1, 2 or 5) that puts about ten lines on a span.
@@ -323,10 +323,12 @@ function drawFFT() {
     const dbAt = k => 20 * Math.log10(mags[k] / peak + 1e-12);
     // bin (fractional) → screen x through the frequency window
     // TRLC-LINKS: REQ-DSO-070
-    const xAt = frac => (frac / (half - 1) - fw.a) / fspan * (CW - 1);
+    const bins = fine ? fine.span : half; // point k stands at k of these (nyq)
+    // TRLC-LINKS: REQ-DSO-070
+    const xAt = frac => (frac / bins - fw.a) / fspan * (CW - 1);
     const base = chanColor(ch);
-    const kLo = Math.max(0, Math.floor(fw.a * (half - 1)) - 1);
-    const kHi = Math.min(half - 1, Math.ceil(fw.b * (half - 1)) + 1);
+    const kLo = Math.max(0, Math.floor(fw.a * bins) - 1);
+    const kHi = Math.min(half - 1, Math.ceil(fw.b * bins) + 1);
     ctx.strokeStyle = base; ctx.lineWidth = 1.3 * dpr; ctx.globalAlpha = 0.85; ctx.beginPath();
     if (kHi - kLo > 2 * CW) {
       // More bins than pixels: draw the per-pixel max envelope (peaks are
@@ -334,7 +336,7 @@ function drawFFT() {
       let started = false;
       for (let px = 0; px <= CW; px++) {
         const f0 = fw.a + (px / CW) * fspan, f1 = fw.a + ((px + 1) / CW) * fspan;
-        let a = Math.floor(f0 * (half - 1)), b = Math.ceil(f1 * (half - 1));
+        let a = Math.floor(f0 * bins), b = Math.ceil(f1 * bins);
         if (a < 0) a = 0; if (b >= half) b = half - 1;
         if (b < a) continue;
         let mx = 0; for (let k = a; k <= b; k++) if (mags[k] > mx) mx = mags[k];
