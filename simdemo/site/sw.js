@@ -9,6 +9,7 @@
 const base = new URL(self.registration.scope).pathname; // "/" or "/open-dso/cml/"
 let nextId = 1;
 const pending = new Map();
+const ANSWER_MS = 120000; // longer than any request of the web UI waits
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
@@ -70,7 +71,11 @@ async function forward(req, path) {
   }
   const body = req.method === 'GET' || req.method === 'HEAD' ? null : new Uint8Array(await req.arrayBuffer());
   const id = nextId++;
-  const reply = new Promise((res) => pending.set(id, res));
+  // the bench page can go (a reload) with the request: it ends all the same
+  const reply = new Promise((res) => {
+    const late = setTimeout(() => { pending.delete(id); res({ error: 'The demo engine did not answer.' }); }, ANSWER_MS);
+    pending.set(id, (r) => { clearTimeout(late); res(r); });
+  });
   page.postMessage({ type: 'request', id, method: req.method, url: path, headers: [...req.headers].filter(([k]) => k !== 'accept-encoding'), body }, body ? [body.buffer] : []);
   const r = await reply;
   if (r.error) return new Response(r.error, { status: 502, headers: { 'Content-Type': 'text/plain' } });

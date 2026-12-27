@@ -434,8 +434,10 @@ function wireKnob(el, it) {
     busy = true;
     const n = Math.max(-100, Math.min(100, pending));
     pending -= n;
-    const r = await api('/api/sim/input', { panel: it.knob, detents: n });
-    if (!r.ok) flash(`${it.label}: ${r.err}`, true);
+    try {
+      const r = await api('/api/sim/input', { panel: it.knob, detents: n });
+      if (!r.ok) flash(`${it.label}: ${r.err}`, true);
+    } catch (e) { flash(`${it.label}: ${e.message}`, true); }
     busy = false;
     if (pending) flush();
   };
@@ -443,9 +445,11 @@ function wireKnob(el, it) {
   const push = async () => {
     if (!it.push) return;
     el.classList.add('pushed');
-    const r = await api('/api/sim/input', { panel: it.push });
+    try {
+      const r = await api('/api/sim/input', { panel: it.push });
+      if (!r.ok) flash(`${it.label} push: ${r.err}`, true);
+    } catch (e) { flash(`${it.label} push: ${e.message}`, true); }
     el.classList.remove('pushed');
-    if (!r.ok) flash(`${it.label} push: ${r.err}`, true);
   };
   let y0 = null, acc = 0, moved = false;
   el.addEventListener('pointerdown', (e) => { y0 = e.clientY; acc = 0; moved = false; el.setPointerCapture(e.pointerId); el.focus(); });
@@ -526,6 +530,7 @@ const PRESETS = [
 ];
 let state = { signals: {} };
 let tab = 'C1';
+let typing; // the typed form's pause before it applies
 let formFor = null; // which tab the form shows
 
 // TRLC-LINKS: REQ-DSO-298
@@ -615,9 +620,8 @@ function buildForm() {
     $('#w-freq').disabled = k === 'dc' || k === 'noise';
   };
   showRows();
-  let t;
-  form.addEventListener('input', () => { showRows(); if ($('#w-live').checked) { clearTimeout(t); t = setTimeout(applyWave, 350); } });
-  form.addEventListener('change', () => { showRows(); if ($('#w-live').checked) applyWave(); });
+  form.addEventListener('input', () => { showRows(); if ($('#w-live').checked) { clearTimeout(typing); typing = setTimeout(() => { if (form.isConnected) applyWave(); }, 350); } });
+  form.addEventListener('change', () => { clearTimeout(typing); showRows(); if ($('#w-live').checked) applyWave(); });
   $('#w-apply').addEventListener('click', applyWave);
   $('#w-off').addEventListener('click', () => sendSignal(tab, 'dc,0,0,0'));
 }
