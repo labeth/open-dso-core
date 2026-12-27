@@ -84,33 +84,69 @@ func TestHeadNamesTheModeInItsOwnPlace(t *testing.T) {
 	}
 }
 
-// The page's address can be read off SCOPE's head whole, whatever mode is named
-// there, and nowhere a part of it, which opens no page.
+// The page's address reads the same in every workspace, whole and with its
+// scheme, at one place whatever the state, the trigger and the loading; no
+// text of the head runs into another. The loading's percentage stands beside
+// it, but for the address with a port beside an averaging's or a filter's name.
 // TRLC-LINKS: REQ-DSO-012, REQ-DSO-168
-func TestTheAddressIsWholeOrNotThere(t *testing.T) {
-	const addr = "192.168.100.150:8080"
-	for _, name := range []string{"", "Peak", "ERes 63 · 14 kHz", "Avg 256 · 400 kHz"} {
-		for ws := range wsview.Count {
-			for _, trig := range []int{0, 1} {
-				h := rendertest.DesignHUD()
-				h.AcqName, h.URL, h.TrigType, h.TdivS = name, "http://"+addr, trig, 500e-6
-				h.Running, h.Trigd, h.Waiting = true, true, false
-				if h.UI.WS = wsview.WS(ws); h.UI.WS != wsview.Scope {
-					h.UI.Scope = nil
-				}
-				runs, _, _ := drawnTexts(h)
-				whole, part := false, ""
-				for _, r := range runs {
-					switch {
-					case r.Ink.Max.Y >= 24:
-					case strings.HasSuffix(r.S, addr):
-						whole = true
-					case strings.Contains(r.S, "192") || strings.Contains(r.S, "http"):
-						part = r.S
+func TestTheAddressIsTheSameInEveryWorkspace(t *testing.T) {
+	states := map[string]func(*render.HUD){
+		"triggered": func(h *render.HUD) { h.Running, h.Trigd, h.Waiting = true, true, false },
+		"waiting":   func(h *render.HUD) { h.Running, h.Trigd, h.Waiting = true, false, true },
+		"stopped":   func(h *render.HUD) { h.Running, h.UI.Single = false, true },
+		"fault":     func(h *render.HUD) { h.Running, h.CaptureFault = true, true },
+	}
+	for face := range len(design.Typefaces) {
+		for _, addr := range []string{"http://192.168.1.209", "http://255.255.255.255", "http://255.255.255.255:8080"} {
+			for _, name := range []string{"", "Peak", "Precision", "ERes 63 · 14 kHz", "Avg 256 · 400 kHz"} {
+				at := -1
+				for ws := range wsview.Count {
+					if face > 0 && wsview.WS(ws) != wsview.Spectrum { // the longest name
+						continue
 					}
-				}
-				if part != "" || h.UI.WS == wsview.Scope && !whole {
-					t.Errorf("%q, workspace %d, trigger %d: whole %v, part %q", name, ws, trig, whole, part)
+					for state, set := range states {
+						for trig := range 2 {
+							for _, busy := range []string{"", "READ"} {
+								h := rendertest.DesignHUD()
+								h.AcqName, h.URL, h.TrigType, h.TdivS = name, addr, trig, 500e-6
+								h.Busy, h.BusyPct, h.UI.Layout.Typeface = busy, 100, face
+								set(&h)
+								if h.UI.WS = wsview.WS(ws); h.UI.WS != wsview.Scope {
+									h.UI.Scope = nil
+								}
+								runs, _, _ := drawnTexts(h)
+								where := strings.Join([]string{addr, name, wsview.Names[ws], state, busy, design.Typefaces[face].Name}, ", ")
+								var head []render.TextRun
+								x, pct := -1, false
+								for _, r := range runs {
+									if r.Ink.Max.Y > 24 || strings.TrimSpace(r.S) == "" {
+										continue
+									}
+									head = append(head, r)
+									if r.S == addr {
+										x = r.Ink.Min.X
+									}
+									pct = pct || r.S == "100%"
+								}
+								if at < 0 {
+									at = x
+								}
+								if x < 0 || x != at {
+									t.Errorf("%s: the address is at column %d, elsewhere at %d", where, x, at)
+								}
+								if tight := strings.HasSuffix(addr, ":8080") && strings.Contains(name, "·"); busy != "" && !pct && !tight && state != "fault" {
+									t.Errorf("%s: no percentage", where)
+								}
+								for i, a := range head {
+									for _, b := range head[i+1:] {
+										if a.Ink.Overlaps(b.Ink) {
+											t.Errorf("%s: %q runs into %q", where, a.S, b.S)
+										}
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 		}

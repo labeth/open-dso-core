@@ -2285,7 +2285,8 @@ requirements:
 - id: REQ-DSO-168
   title: Device display and screenshot composition
   text: The instrument shall assemble display state from acquisition and UI owners and render panel and screenshot
-    surfaces from that state.
+    surfaces from that state, the panel's head showing the page's address as it is typed into a browser, with
+    its scheme, at the same place in every workspace, whole or not at all.
   status: implemented
   realizes:
   - CAP-DSO-FRONT-PANEL

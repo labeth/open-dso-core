@@ -113,7 +113,7 @@ func ShellScenes() []Scene {
 	add("hide", func(h *render.HUD, _ *sample.Frame) { h.Ch[1].Show = false })
 	add("zoom", func(h *render.HUD, _ *sample.Frame) { h.Zoom = 10 })
 	add("focus", func(h *render.HUD, _ *sample.Frame) { h.UI.Layout.Focus = true })
-	add("sweep", func(h *render.HUD, _ *sample.Frame) { h.AutosetBusy = true })
+	add("sweep", func(h *render.HUD, _ *sample.Frame) { h.AutosetBusy, h.URL = true, "http://255.255.255.255:8080" }) // the widest address
 	add("marks", func(h *render.HUD, _ *sample.Frame) {
 		h.CurOn, h.CurType, h.CurSel = true, 0, 1
 		h.CurX = [2]float64{0.3, 0.6}
