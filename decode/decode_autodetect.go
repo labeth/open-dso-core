@@ -593,7 +593,7 @@ func phaseLock(c *clockInfo, d *sliced) (share float64, n int) {
 			continue
 		}
 		p := falls[j+1] - falls[j]
-		if !(p > 0) || p > 3*c.hp { // a cycle is 2 half-periods; longer is a gap
+		if !(p > 0) || p > max(3*c.hp, 1.5*c.period) { // a cycle is 2 half-periods, more of a pulse clock's; longer is a gap
 			continue
 		}
 		bins[min(15, int(16*(e.x-falls[j])/p))]++
