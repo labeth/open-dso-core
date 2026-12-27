@@ -205,7 +205,7 @@ func (s *Server) hScreen(w http.ResponseWriter, _ *http.Request) {
 	}
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(sc.PNG())
+	WriteWithin(w, sc.PNG(), jsonWithin)
 }
 
 // hRoot serves the page at "/" (with the strict CSP) and every embedded

@@ -27,10 +27,14 @@ func WriteBadJSON(w http.ResponseWriter) {
 	WriteJSON(w, map[string]any{"ok": false, "err": "bad json"})
 }
 
-// WriteJSON writes v as the JSON reply.
+// jsonWithin bounds the writing of a JSON reply.
+const jsonWithin = 20 * time.Second
+
+// WriteJSON writes v as the JSON reply, within jsonWithin.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
 func WriteJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	endWritesIn(w, jsonWithin)
 	_ = json.NewEncoder(w).Encode(v) // a client that went away has no one to report to
 }
 
@@ -52,23 +56,29 @@ func unwrapWriteDeadliner(w http.ResponseWriter) (interface{ SetWriteDeadline(ti
 	return nil, false
 }
 
-// WriteWithin writes b with a write deadline d away, cleared afterwards.
-// The server sets no global timeouts (the long-polls depend on that), so a
-// half-open peer must not hold the goroutine for minutes; with
-// WriteTimeout=0 net/http never resets a deadline, and the keep-alive
-// connection is reused by handlers that set none (an absolute deadline left
-// armed would fail them later). A writer without deadlines (a test
-// recorder) writes unbounded, and a failed write has no one to report to.
+// endWritesIn has what is written of the reply from now on fail once d is
+// over. The server sets no global timeouts (the long-polls depend on that), so
+// a half-open peer must not hold the goroutine for minutes. The deadline stays:
+// net/http writes the reply's last 4 KB, or all of a small one, only after the
+// handler has returned, and takes the deadline off itself before it reads the
+// connection's next request. A writer without deadlines (a test recorder)
+// writes unbounded.
+// TRLC-LINKS: REQ-DSO-163
+func endWritesIn(w http.ResponseWriter, d time.Duration) {
+	if wd, ok := unwrapWriteDeadliner(w); ok {
+		_ = wd.SetWriteDeadline(time.Now().Add(d))
+	}
+}
+
+// WriteWithin writes b, which with the rest of the reply has d to go
+// (endWritesIn); a failed write has no one to report to.
 // TRLC-LINKS: REQ-DSO-163
 func WriteWithin(w http.ResponseWriter, b []byte, d time.Duration) { writeWithin(w, b, d) }
 
 // writeWithin is WriteWithin; false: the write failed.
 // TRLC-LINKS: REQ-DSO-163
 func writeWithin(w http.ResponseWriter, b []byte, d time.Duration) bool {
-	if wd, ok := unwrapWriteDeadliner(w); ok {
-		_ = wd.SetWriteDeadline(time.Now().Add(d))
-		defer func() { _ = wd.SetWriteDeadline(time.Time{}) }()
-	}
+	endWritesIn(w, d)
 	_, err := w.Write(b) //nolint:gosec // G705: a frame, sent as application/octet-stream, never as a page
 	return err == nil
 }
