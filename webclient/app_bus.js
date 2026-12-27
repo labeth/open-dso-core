@@ -565,7 +565,7 @@ function busStatusLine() {
     t = $("decProto").selectedOptions[0].textContent;
     if (r && !r.ok) t += " · " + (r.error || "no decode");
     else if (p === "uart" && line) t = line.textContent + " · " + $("decBaud").value + " baud · " + $("decBits").value + ({ even: "E", odd: "O" }[$("decParity").value] || "N") + "1";
-    else if (r && r.meta && r.meta.baud) t += " · " + r.meta.baud + " baud";
+    else if (r && r.meta && (r.meta.baud || r.meta.bitrate)) t += " · " + Math.round(r.meta.baud || r.meta.bitrate) + " baud";
   }
   shellText($("pkSubT"), t);
   const d = p === "off" ? "Off" : $("decProto").selectedOptions[0].textContent;

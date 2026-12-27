@@ -215,8 +215,8 @@ const SPB = 40, COLT = 1 / (SPB * 115200);
   const flat = new Array(500).fill(128);
   ok(!decodeUART(flat, COLT, { baud: 115200 }).ok || decodeUART(flat, COLT, { baud: 115200 }).bytes.length === 0, "UART flat -> no bytes");
   ok(!decodeI2C(flat, flat, COLT, {}).ok, "I2C flat -> ok:false");
-  const r = decodeI2C(...Object.values(i2cGen([{ type: "start" }, { type: "byte", val: 0xA0 }, { type: "ack" }, { type: "stop" }], SPB)), COLT, {});
-  ok(r.spans.every(s => s.i0 >= 0 && s.i0 <= s.i1 && s.i1 < r.meta.threshold + 100000), "all spans have 0<=i0<=i1");
+  const lines = Object.values(i2cGen([{ type: "start" }, { type: "byte", val: 0xA0 }, { type: "ack" }, { type: "stop" }], SPB)), r = decodeI2C(...lines, COLT, {});
+  ok(r.spans.length > 0 && r.spans.every(s => s.i0 >= 0 && s.i0 <= s.i1 && s.i1 <= lines[0].length), "all spans have 0<=i0<=i1");
   const gaps = new Array(500).fill(-1);
   ok(!sliceChannel(gaps, {}).ok, "all-gap channel -> slice not ok (no crash)");
 }
