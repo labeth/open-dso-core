@@ -463,11 +463,13 @@ function decodeUART(codes, colTimeS, cfg) {
     const frameLen = (bits + 2 + pcNeed) * SPB;
     spans = scan([], guard, Math.trunc(chain[0].i0 - frameLen + 0.5 * SPB));
     uartSyncIn(spans, S, SPB, bits + 2 + pcNeed, bits - 0.5, idle);
-    for (const sp of chain) spans.push(sp);
+    spans.splice(pre, chain.length, ...chain); // in sync: the trigger's word for it
     scan(spans, frameAt(chain[chain.length - 1].i0).next, n);
   }
   const bytes = [], toks = [];
   for (const sp of spans) if (sp.kind !== "gap") { toks.push(sp.text); bytes.push(sp.val); }
+    const pre = spans.length;
+    for (const sp of chain) spans.push({ ...sp });
   return { ok: true, error: null, proto: "uart", spans, text: toks.join(" "), bytes,
     meta: { baud: Math.round(baud), samplesPerBit: SPB, threshold: S.threshold, lowRail: S.lowRail, highRail: S.highRail } };
 }

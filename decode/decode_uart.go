@@ -279,8 +279,10 @@ func UART(codes []uint8, colTimeS float64, cfg UARTCfg) Result {
 		// any record's first frames are
 		frameLen := float64(bits+2+pcNeed) * spb
 		spans = scan(spans, guard, int(float64(chain[0].I0)-frameLen+0.5*spb))
-		syncIn(spans, S, spb, bits+2+pcNeed, float64(bits)-0.5)
+		pre := len(spans)
 		spans = append(spans, chain...)
+		syncIn(spans, S, spb, bits+2+pcNeed, float64(bits)-0.5)
+		copy(spans[pre:], chain) // in sync: the trigger's word for it
 		last := chain[len(chain)-1]
 		_, next, _ := frameAt(last.I0)
 		spans = scan(spans, next, n)
