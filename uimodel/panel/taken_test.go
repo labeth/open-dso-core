@@ -167,7 +167,7 @@ func TestEveryReaderTakesTheRecordsScale(t *testing.T) {
 		r.c.refDiffFrame(a, sv, view)
 		low, high := make([]float64, 64), make([]float64, 64)
 		screenExtremes(view, sv, 0, low, high)
-		readers := said(cur, a.allVals, slices.Max(a.specDBV), a.refDiff, low, high, screenPoints(view, sv, 0), displayCodes(a, view, sv, 0, 0, 200, 97))
+		readers := said(cur, a.allVals, slices.Max(a.specDBV), a.refDiff, low, high, refPoints(view, sv, 0, .5), displayCodes(a, view, sv, 0, 0, 200, 97))
 		h := hdFill{c: r.c, s: sv, u: &HDState{Frame: r.f}, v: &touchui.View{}, f: view, g: hdFrameGeom(view)}
 		x, _, ok := h.crossings(0, -5, 5)
 		if !ok {

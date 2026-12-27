@@ -120,34 +120,38 @@ func floorInt(v float64) int {
 	return i
 }
 
-// screenPoints is channel ch of f at the LCD's RefCols screen columns, in
-// divisions of the analog range about the centre, sampled as a reference
-// stores them (screenColumns: the record at each column's start, linear when
-// the frame interpolates): a reference stored from the capture on screen is
-// 0 apart from it, and the web page's difference readout, which samples the
-// live record at the reference's columns, reads what the LCD reads.
+// refPoints is channel ch of frame f in volts at the tip as it is coupled, at
+// the times of a reference stored with the trigger at posFrac of the screen:
+// whatever is zoomed or moved now, a point against the one of its own time (NaN
+// where the record has none).
 // TRLC-LINKS: REQ-DSO-218, REQ-DSO-227
-func screenPoints(f *sample.Frame, s *sv, ch int) []float64 {
+func refPoints(f *sample.Frame, s *sv, ch int, posFrac float64) []float64 {
 	valid := framecalc.Valid(f)
 	if len(f.Codes8(ch)) < valid {
 		return nil
 	}
-	g := geom{valid: valid, winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS}
-	left, win := windowOf(g, s)
-	sig := framecalc.Channel(f, ch, valid)
-	if s.cpl[ch] != dsp.CoupleDC {
-		sig = dsp.CoupleDisplay(sig, s.cpl[ch])
+	win, edge := f.WinPoints, f.TriggerAt
+	if win <= 0 || win > valid {
+		win = valid
 	}
-	z, up := placed(f, s, ch)
+	if edge < 0 {
+		edge = float64(valid) / 2
+	}
+	sig := framecalc.Channel(f, ch, valid)
+	scale, interp := tipVolts(sig, f, s, ch), f.Flags.Has(sample.Interp)
+	left, step := edge-float64(win)*posFrac, float64(win)/RefCols
 	out := make([]float64, RefCols)
 	for x := range out {
-		pos := min(max(left+float64(x)*float64(win)/RefCols, 0), float64(valid-1))
-		i := int(pos)
-		v := float64(sig[i])
-		if f.Flags.Has(sample.Interp) && i+1 < valid {
-			v += (float64(sig[i+1]) - v) * (pos - float64(i))
+		pos := left + float64(x)*step
+		if pos < -1 || pos > float64(valid) {
+			out[x] = math.NaN()
+			continue
 		}
-		out[x] = (v-sample.Mid8)*z + up
+		pos = min(max(pos, 0), float64(valid-1)) // as the reference was stored (screenColumns)
+		i := int(pos)
+		if out[x] = scale.volts(sig[i]); interp && i+1 < valid {
+			out[x] += (scale.volts(sig[i+1]) - out[x]) * (pos - float64(i))
+		}
 	}
 	return out
 }
@@ -259,27 +263,21 @@ func (c *Controller) refDiffFrame(a *anaState, s *sv, f *sample.Frame) {
 			d.why = "no sampled frame"
 		default:
 			codes := r.cs[src]
-			live := screenPoints(f, s, src)
+			live := refPoints(f, s, src, r.posFrac)
 			if len(codes) != RefCols || live == nil {
 				d.why = "no trace"
 				break
 			}
-			vdivLive := s.vert[src].rng
-			offLive := s.offV[src]
-			// compared at the probe tip, each through its own probe (as the
-			// web's difference): the reference's tip volts at the live probe
-			probes := hal.ProbeFactor(r.probe[src]) / hal.ProbeFactor(s.probe[src])
+			// Volts at the probe tip, each through its own probe, as the web's
+			// difference; within half a division as it is shown.
 			ref := make([]float64, RefCols)
 			for x, v := range codes {
-				volts := ((float64(v)-sample.Mid8)*r.vdiv[src]/r.codesPerDiv(src) - r.off[src]) * probes
-				ref[x] = (volts + offLive) / vdivLive
+				ref[x] = ((float64(v)-sample.Mid8)*r.vdiv[src]/r.codesPerDiv(src) - r.off[src]) * hal.ProbeFactor(r.probe[src])
 			}
-			for x := range live { // live in divisions of the analog range
-				live[x] /= float64(max(s.vert[src].zoom, 1))
+			mx, rms, pct := anaRefDiff(live, ref, 0.5*s.vdivTip(src))
+			if d = (refDiffResult{ok: !math.IsNaN(mx), max: mx, rms: rms, pct: pct}); !d.ok {
+				d.why = "no overlap in time"
 			}
-			mx, rms, pct := anaRefDiff(live, ref, 0.5)
-			vt := vdivLive * s.probe[src]
-			d = refDiffResult{ok: !math.IsNaN(mx), max: mx * vt, rms: rms * vt, pct: pct}
 		}
 		a.refDiff[i] = d
 	}
