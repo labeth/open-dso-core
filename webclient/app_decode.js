@@ -450,7 +450,7 @@ function updateDecodePanel() {
   const rated = single && p !== "sent" && !DEC_FIXED_TIMING.includes(p);
   for (const c of document.querySelectorAll(".dec-rate")) c.style.display = rated ? "flex" : "none";
   for (const c of document.querySelectorAll(".dec-word")) c.style.display = p === "uart" || p === "manchester" ? "flex" : "none";
-  for (const c of document.querySelectorAll(".dec-polarity")) c.style.display = p === "uart" || p === "i2c" || p === "spi" || p === "sent" || p === "mil1553" ? "flex" : "none";
+  for (const c of document.querySelectorAll(".dec-polarity")) c.style.display = ["uart", "i2c", "spi", "sent", "mil1553", "can", "flexray"].includes(p) ? "flex" : "none";
   decLayerOptions();
   updateDecodeResults();
   updateCaptureList();
