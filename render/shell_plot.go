@@ -97,8 +97,8 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine bo
 		UIText(sf, g.gx+4, g.gy+2, "Y · "+chanLongName(ya), chanColor(ya), fAxis)
 		UITextRight(sf, g.gx+g.gw-4, g.gy+g.gh-15, "X · "+chanLongName(xa), chanColor(xa), fAxis)
 	}
-	if traces && hud.ViewMode == 2 && rec != nil {
-		drawFFTMargins(sf, pw, p, rec, hud, g)
+	if fok && fHi > fLo {
+		drawFFTMargins(sf, pw, p, f, hud, g)
 	}
 	if g.navT > 0 && shellNav(ui) && rec != nil {
 		drawShellNav(sf, rec, hud, g)
