@@ -190,7 +190,7 @@ function ejRjDj(tie) {
   const bandLo = mid - 0.25 * sep, bandHi = mid + 0.25 * sep;
   for (const v of s) if (v > bandLo && v < bandHi) central++;
   const centralFrac = central / s.length;
-  if (!(sep > 0) || centralFrac > 0.08) {
+  if (!right.length || !(sep > 0) || centralFrac > 0.08) {
     // unimodal: all spread is random jitter
     const mad = ejMedian(s.map(v => Math.abs(v - med)));
     return { rj: 1.4826 * mad, dj: 0, ok: true };
