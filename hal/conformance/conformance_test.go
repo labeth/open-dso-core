@@ -79,9 +79,6 @@ func TestSimboard(t *testing.T) {
 			conformance.Run(t, b, conformance.Options{
 				BringUp: true,
 				Inject:  b.Inject,
-				Skip: map[string]string{
-					"input": "the simulated board accepts SetSound and Beep on a scope without a beeper, where the contract asks for a *hal.Refusal",
-				},
 			})
 		})
 	}
@@ -112,9 +109,6 @@ func TestSimboardReduced(t *testing.T) {
 			}
 			conformance.Run(t, b, conformance.Options{
 				BringUp: true, Inject: b.Inject,
-				Skip: map[string]string{
-					"input": "the simulated board accepts SetSound and Beep on a scope without a beeper, where the contract asks for a *hal.Refusal",
-				},
 			})
 		})
 	}

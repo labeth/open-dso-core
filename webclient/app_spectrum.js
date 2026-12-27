@@ -62,7 +62,7 @@ function drawMiniTrace() {
   if (f) {
     const h = homeWindow(f);
     // TRLC-LINKS: REQ-DSO-216
-    const yOf = (code, zoom) => H * (1 - (0.5 + (code - 128) * zoom / 200));
+    const yOf = (n, code, zoom) => H * (1 - (0.5 + (chanCode(n, code) - 128) * zoom / 200)); // turned over with its channel
     const chans = chanNums().reverse().map((n) => [n, chanShown(n), chanColor(n), chanZoom(n)]);
     for (const [ch, on, col, zoom] of chans) {
       if (!on) continue;
@@ -73,8 +73,9 @@ function drawMiniTrace() {
         g.fillStyle = col; g.globalAlpha = 0.8;
         for (let x = 0; x < W; x++) {
           const i = Math.min(mn.length - 1, Math.floor(x / W * mn.length));
-          const yt = yOf(mx[i], zoom), yb = yOf(mn[i], zoom);
-          g.fillRect(x, yt, 1, Math.max(1, yb - yt));
+          if (mn[i] < 0) continue; // a column without a sample
+          const y1 = yOf(ch, mx[i], zoom), y2 = yOf(ch, mn[i], zoom);
+          g.fillRect(x, Math.min(y1, y2), 1, Math.max(1, Math.abs(y2 - y1)));
         }
         g.globalAlpha = 1;
         continue;
@@ -89,11 +90,12 @@ function drawMiniTrace() {
       for (let x = 0; x < W; x++) {
         const a = Math.max(0, next);
         next = Math.floor((h.a + (h.b - h.a) * (x + 1) / W) * (n - 1));
+        if (next < 0) { pen = false; continue; } // the screen begins before the record
         const b = Math.min(n - 1, Math.max(a, next));
         let lo = Infinity, hi = -Infinity;
         for (let i = a; i <= b; i++) { const v = src[i]; if (v < 0) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
         if (hi < lo) { pen = false; continue; }
-        const y1 = yOf(hi, zoom), y2 = yOf(lo, zoom);
+        const y1 = yOf(ch, hi, zoom), y2 = yOf(ch, lo, zoom);
         if (pen) g.lineTo(x, y1); else { g.moveTo(x, y1); pen = true; }
         if (y2 !== y1) g.lineTo(x, y2);
       }

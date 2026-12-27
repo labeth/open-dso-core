@@ -21,7 +21,7 @@ onmessage = (e) => {
   } else if (j.kind === "spec") {
     r = { sp: j.xs.map((x) => sndSpectrum(x, j.fs, 16384)) };
   } else if (j.kind === "ab") {
-    r = { ab: sndCompareAB(j.a, j.b, j.fs, j.hz), specA: sndSpectrum(j.a, j.fs, 16384), specB: sndSpectrum(j.b, j.fs, 16384) };
+    r = { lane: j.lane, ab: sndCompareAB(j.a, j.b, j.fs, j.hz), specA: sndSpectrum(j.a, j.fs, 16384), specB: sndSpectrum(j.b, j.fs, 16384) };
   }
   postMessage({ kind: j.kind, gen: j.gen, r });
 };

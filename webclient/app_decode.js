@@ -169,7 +169,8 @@ function computeDecode() {
   else if (dcfg.proto === "flexray") // single line, BSS-framed bytes
     r = decodeFlexRay(decCodes(dcfg.line), colTimeS, Object.assign(cfg, { bitrate: dcfg.baud > 0 ? dcfg.baud : 0, haveThr: !dcfg.auto }));
   else r = decodeMore(dcfg.proto, colTimeS, cfg);
-  r = cutEdges(r, to - from - (frame.tail | 0)); // a frame cut by the record's end or start claims no bytes, as on the scope
+  // a frame cut by the record's end or start claims no bytes, as on the scope
+  r = cutEdges(r, Math.min(to, frameLen(frame) - (frame.tail | 0)) - from, Math.max(0, (frame.head | 0) - from));
   if (from > 0 && r && r.spans) for (const sp of r.spans) { sp.i0 += from; sp.i1 += from; } // the record's own indices
   if (r && r.ok && frame.peak_detect && frame.ordered) {
     const fs = decodeEnvelopeFeatureSamples(r);
@@ -450,7 +451,7 @@ function updateDecodePanel() {
   const rated = single && p !== "sent" && !DEC_FIXED_TIMING.includes(p);
   for (const c of document.querySelectorAll(".dec-rate")) c.style.display = rated ? "flex" : "none";
   for (const c of document.querySelectorAll(".dec-word")) c.style.display = p === "uart" || p === "manchester" ? "flex" : "none";
-  for (const c of document.querySelectorAll(".dec-polarity")) c.style.display = p === "uart" || p === "i2c" || p === "spi" || p === "sent" || p === "mil1553" ? "flex" : "none";
+  for (const c of document.querySelectorAll(".dec-polarity")) c.style.display = ["uart", "i2c", "spi", "sent", "mil1553", "can", "flexray"].includes(p) ? "flex" : "none";
   decLayerOptions();
   updateDecodeResults();
   updateCaptureList();

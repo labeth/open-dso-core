@@ -690,6 +690,12 @@ function frame(n, period, shift, noise, amp, harmonics) {
   check("evt long: bounded interactive work",process.cpuUsage(started).user<2e6);
 }
 
+// a gate set on a flat part has nothing to stack on: refused, and no stack to show
+{
+  const st = srNew(1000, 16), sig = Float32Array.from({ length: 1000 }, (_, i) => i < 600 ? 100 : 100 + 40 * Math.sin(i / 9));
+  check("flat gate: refused", srSeedRef(st, sig, sig, -1, { lo: 100, hi: 300 }) === false);
+  check("flat gate: no stack left", st.frames === 0, st.frames);
+}
 // A stack that runs for an hour holds no more than a short one: neither the
 // frames' scores nor the hits' places pile up.
 for (const gated of [false, true]) {

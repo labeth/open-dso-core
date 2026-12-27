@@ -137,7 +137,7 @@ func (r roller) Lease(ctx context.Context) (hal.StreamBlock, error) {
 		select {
 		case <-ctx.Done():
 			return hal.StreamBlock{}, ctx.Err()
-		case <-time.After(time.Duration((due - now) * float64(time.Second))):
+		case <-time.After(time.Duration((due-now)*float64(time.Second)) + 1):
 		}
 	}
 }
@@ -161,8 +161,7 @@ func (b *Board) rollBlock(now float64) hal.StreamBlock {
 	}
 	for i, ch := range ro.chans {
 		c := b.staged.channels[ch]
-		v := b.viewOf(ch, c)
-		v.rep = b.rep
+		v := b.viewOf(b.rep, ch, c)
 		cd := b.coderOf(c)
 		frac := b.cfg.Roll.Frac
 		cd.f = rollFormat(cd.f, frac)

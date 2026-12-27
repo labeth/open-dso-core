@@ -238,7 +238,7 @@ func TestMatchEditor(t *testing.T) {
 	if c.MatchEditor().Open || len(eng.SerialConfig().Pattern) != 5 {
 		t.Fatalf("leaving the tab applied or kept the editor: %+v", eng.SerialConfig())
 	}
-	if b, p, _ := compileTokens([]string{"48", "69", "5"}); len(p) != 0 || !reflect.DeepEqual(b, []int{0x48, 0x69, 0x05}) {
+	if b, p, _ := compileTokens([]string{"48", "69", "5"}, 0xff); len(p) != 0 || !reflect.DeepEqual(b, []int{0x48, 0x69, 0x05}) {
 		t.Fatalf("plain hex compiled to %v %v", b, p)
 	}
 }
@@ -419,6 +419,7 @@ func TestWideMatchSurvivesTheEditor(t *testing.T) {
 		{engine.SerCJTAG, 0, []int{0x12345678}, nil, "12 34 56 78"},
 		{engine.SerUART, 9, []int{0x1FF, 0x55}, nil, "1FF 55"},
 		{engine.SerUART, 9, nil, []engine.PatternElem{unit(0x155, 0x1ff), unit(0x105, 0x10f), {Kind: engine.PatternError}}, "155 1?5 ERR"},
+		{engine.SerUART, 9, nil, []engine.PatternElem{unit(0x55, 0x1ff), unit(0x55, 0xff), unit(0x100, 0x100)}, "55 ?55 1??"},
 		{engine.SerUART, 8, []int{0x55, 0xAA}, nil, "55 AA"},
 	} {
 		p := engine.SerialParams{Proto: c.proto, Bits: c.bits, Bytes: c.bytes, Pattern: c.pattern}
@@ -429,7 +430,7 @@ func TestWideMatchSurvivesTheEditor(t *testing.T) {
 		}
 		q := p
 		var err error
-		if q.Bytes, q.Pattern, err = compileTokens(toks); err != nil {
+		if q.Bytes, q.Pattern, err = compileTokens(toks, engine.TokenMask(p)); err != nil {
 			t.Fatal(err)
 		}
 		in := func(p engine.SerialParams) []engine.PatternElem {

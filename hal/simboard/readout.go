@@ -204,8 +204,7 @@ func (b *Board) fill(w hal.Window, rec record, f *sample.Frame, store func(int) 
 			return hal.Refuse(fmt.Sprintf("channel %d", ch+1), "this scope has no such channel")
 		}
 		c := rec.set.channels[ch]
-		v := b.viewOf(ch, c)
-		v.rep = rec.replay
+		v := b.viewOf(rec.replay, ch, c)
 		f.Traces = append(f.Traces, sample.Trace{})
 		tr := &f.Traces[len(f.Traces)-1]
 		if reduce {

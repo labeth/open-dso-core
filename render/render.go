@@ -1086,6 +1086,30 @@ func drawTraces(sf Canvas, p plotArea, f *sample.Frame, hud HUD, pb Layer) {
 // picture of its own (HD).
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-211, REQ-DSO-322
 func Render(sf Canvas, f *sample.Frame, hud HUD, persist ...Layer) {
+	drawing.Lock()
+	defer drawing.Unlock()
+	draw(sf, f, hud, persist)
+}
+
+// RenderAside draws a picture beside the display's own, a screenshot: the
+// readouts and the places the display's next picture is drawn with stay as they
+// were.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
+func RenderAside(sf Canvas, f *sample.Frame, hud HUD) {
+	drawing.Lock()
+	defer drawing.Unlock()
+	var now DrawnWith
+	now.take()
+	defer now.put(false)
+	draw(sf, f, hud, nil)
+}
+
+// drawing is held while a picture is drawn: what one is drawn with (DrawnWith)
+// is the package's, and a screenshot is drawn on a request's goroutine.
+var drawing sync.Mutex
+
+// TRLC-LINKS: REQ-DSO-021
+func draw(sf Canvas, f *sample.Frame, hud HUD, persist []Layer) {
 	useSkin(&hud.UI.Layout)
 	defer skin.RUnlock()
 	renderShell(sf, f, hud.taken(view8(f)), persist)

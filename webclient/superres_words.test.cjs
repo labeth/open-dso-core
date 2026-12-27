@@ -36,6 +36,24 @@ for (const [ets, figures] of [[true, "ETS figures"], [false, "stack figures"]]) 
   assert.equal(els.srStats.textContent, "stopped", "nothing stacked: the reason alone");
 }
 
+// a V/div turned while a decoded byte or a clock is stacked ends the stack
+for (const kind of ["srEtsIngest", "srEvtIngest"]) {
+  const sr = { lanes: [1, 2], alignCh: 0, evtByte: 0x48, st: {}, etsSt: { frames: 1 }, meta: { sample_s: 1e-9, vpc1: .04, vpc2: .04 }, stopVal: 0 }, why = [], fed = [];
+  const c = { sr, why, fed, dcfg: { proto: "uart" }, st: {}, NO_SAMPLES: "", performance };
+  vm.createContext(c);
+  vm.runInContext(["srL", "srVpc"].map((n) => src.split("\n").find((l) => l.startsWith("function " + n + "("))).join("\n") +
+    (src.includes("function srScaled") ? src.split("\n").find((l) => l.startsWith("function srScaled")) : "") + fn(kind) +
+    `function srStop(w) { why.push(w); } function srEvtDecode() { return { spb: 8, occ: [{ i0: 50, i1: 130 }] }; } function srGateFeed() { fed.push(1); } function srEtsFeed() { fed.push(1); }
+     function srUpdateStats() {} function srEtsUpdateStats() {}`, c);
+  const f = { c1: [1, 2], c2: [1, 2], vpc1: .04, vpc2: .04, sample_s: 1e-9, trigd: true, trigger_kind: "hardware-uart", edge_x: 50, cols: 200 };
+  sr.evtMargin = 8;
+  c[kind](f);
+  assert.deepEqual([why.length, fed.length], [0, 1], kind + ": the same V/div stacks");
+  c[kind](Object.assign({}, f, { vpc1: .08 }));
+  assert.deepEqual([why.length, fed.length], [1, 1], kind + ": another V/div does not");
+  assert.match(why[0], /vertical scale changed/);
+}
+
 const c = {};
 vm.createContext(c);
 vm.runInContext(fn("srEvtParseByte"), c);

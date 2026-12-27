@@ -72,6 +72,7 @@ async function visAudioCapture() {
     return;
   }
   a.busy = true;
+  const run = a.run; // the audio left while a record is on its way takes nothing of it
   let wait = 50; // Live's next capture: at once, or later after a refusal
   const kind = visAudioKind();
   try {
@@ -86,9 +87,11 @@ async function visAudioCapture() {
       if (!a.prevTdiv) a.prevTdiv = st.tdiv_s;
       a.setTdiv = td;
       await send("tdiv", td);
+      if (run !== a.run) return;
     }
     visAudioMsg("capturing " + eng(want, "s", 3) + " a sample" + (td ? " at " + eng(td, "s", 3) + "/div" : "") + "...");
     const rec = await visFetchRecord(want);
+    if (run !== a.run) return;
     if (!rec.ok) {
       visAudioMsg(rec.error);
       if (!a.live || rec.never) visAudioTdivBack();
@@ -109,7 +112,7 @@ async function visAudioCapture() {
     visDraw(true);
   } finally {
     a.busy = false;
-    if (a.live && a.on) setTimeout(visAudioCapture, wait);
+    if (a.live && a.on) a.liveT = setTimeout(visAudioCapture, wait);
   }
 }
 
@@ -190,7 +193,8 @@ function visAudioPlay(on) {
 // TRLC-LINKS: REQ-DSO-280
 function visAudioOff() {
   const a = vis.audio;
-  a.on = false; a.live = false;
+  a.on = false; a.live = false; a.run++;
+  if (a.liveT) clearTimeout(a.liveT);
   visAudioPlay(false);
   visAudioTdivBack();
   visSide(true); visDraw(true);

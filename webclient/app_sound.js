@@ -141,9 +141,10 @@ function sndTakeReport(rep) {
   snd.reportAt = performance.now();
   snd.paused = !!rep.paused;
   sndClientSync(snd, rep.info);
-  const s = rep.settings || {};
+  const s = rep.settings || {}, was = Object.assign({}, snd.settings);
   snd.settings = Object.assign(snd.settings, s, sndWait);
   const set = snd.settings;
+  sndTuned(was); // changed on the scope or the phone
   // A control being typed into keeps what is typed.
   if (!held($("sndA4"))) $("sndA4").value = set.a4;
   if (!held($("sndGateV"))) $("sndGateV").value = set.gate_v;
@@ -158,12 +159,25 @@ function sndTakeReport(rep) {
   $("sndDriftOn").value = set.drift ? "1" : "0";
 }
 
+// sndTuned starts the tuner, and the cycle with what is held of it, over when
+// the settings differ from was in what they read.
+// TRLC-LINKS: REQ-DSO-267, REQ-DSO-272
+function sndTuned(was) {
+  const set = snd.settings, tuned = ["ch", "range", "slow"].some((k) => k in was && was[k] !== set[k]);
+  if (tuned) { snd.tuner = sndTuner(set.slow); snd.strip = []; snd.pitchNew = null; snd.steady = {}; }
+  if (tuned || (was.cycles !== undefined && was.cycles !== set.cycles)) sndCyclesNew();
+}
+
+// sndCyclesNew forgets the cycles held and the scale they are drawn at.
+// TRLC-LINKS: REQ-DSO-272
+function sndCyclesNew() { snd.cycles = []; snd.cycleAt = -1; snd.cycleHist = []; snd.cycleShown = null; snd.cycleRange = null; }
+
 // sndSet changes some settings on the scope (shared with the LCD).
 // TRLC-LINKS: REQ-DSO-274
 function sndSet(part) {
+  const was = Object.assign({}, snd.settings);
   Object.assign(snd.settings, part);
-  if ("ch" in part || "range" in part || "slow" in part) { snd.tuner = sndTuner(snd.settings.slow); snd.strip = []; snd.cycles = []; }
-  if ("cycles" in part) snd.cycles = [];
+  sndTuned(was);
   sndPostSettings(part);
 }
 
@@ -200,10 +214,9 @@ function sndTick() {
   sndTakeTick();
   sndChans();
   if (snd.next > 0 || snd.takeOn) {
-    // a take: the meters over its window (at most four seconds)
-    const nlev = snd.takeOn ? Math.round(Math.min(snd.tview.span, 4 * fs)) : Math.round(0.2 * fs);
+    // a take: the meters over its window (at most four seconds of its middle)
     for (let ch = 0; ch < 2; ch++) {
-      const x = sndLatest(ch, nlev);
+      const x = sndLevelSamples(snd, ch);
       snd.levels[ch] = x.length ? sndMeasure(x) : null;
     }
     // the pitch in the worker (the tuner window of a bass note is tens of
@@ -284,7 +297,7 @@ function sndAnalyseHere(j) {
     return { modDemod: demod, mod: sndModulation(demod), sb: sndSidebands(sp.dbv, sp.binHz), lfo: null };
   }
   if (j.kind === "spec") return { sp: j.xs.map((x) => sndSpectrum(x, j.fs, 16384)) };
-  return { ab: sndCompareAB(j.a, j.b, j.fs, j.hz), specA: sndSpectrum(j.a, j.fs, 16384), specB: sndSpectrum(j.b, j.fs, 16384) };
+  return { lane: j.lane, ab: sndCompareAB(j.a, j.b, j.fs, j.hz), specA: sndSpectrum(j.a, j.fs, 16384), specB: sndSpectrum(j.b, j.fs, 16384) };
 }
 
 // sndApply takes an analysis's reply into the page (a reply for a view
@@ -306,7 +319,7 @@ function sndApply(m) {
     snd.harm = snd.spec[sndLaneOf(set.ch)] ? sndHarmonics(snd.spec[sndLaneOf(set.ch)], snd.hz) : null;
   } else if (m.kind === "ab") {
     snd.ab = r.ab; snd.specA = r.specA; snd.specB = r.specB;
-    if (r.ab.ok) { snd.audio.abMatch = r.ab.match > 0 ? 1 / r.ab.match : 1; snd.audio.abDelay = r.ab.delayOK ? Math.max(0, Math.round(r.ab.delayS * snd.rate)) : 0; }
+    sndMatchAB(snd, r.ab, r.lane);
   }
 }
 
@@ -339,14 +352,14 @@ function sndViewUpdate(now) {
       {
         const a = sndLatest(sndLaneOf(set.ab_in), 16384), b = sndLatest(1 - sndLaneOf(set.ab_in), 16384);
         snd.abA = a; snd.abB = b;
-        sndAnalyse("ab", { a: Float64Array.from(a), b: Float64Array.from(b), fs, hz: snd.hz });
+        sndAnalyse("ab", { lane: sndLaneOf(set.ab_in), a: Float64Array.from(a), b: Float64Array.from(b), fs, hz: snd.hz });
       }
       break;
   }
   if (snd.audio.src === "ab" && snd.view !== "ab" && now - snd.abAt > 1000) {
     snd.abAt = now;
-    const r = sndCompareAB(sndLatest(sndLaneOf(set.ab_in), 16384), sndLatest(1 - sndLaneOf(set.ab_in), 16384), fs, snd.hz);
-    if (r.ok) { snd.audio.abMatch = r.match > 0 ? 1 / r.match : 1; snd.audio.abDelay = r.delayOK ? Math.max(0, Math.round(r.delayS * fs)) : 0; }
+    const lane = sndLaneOf(set.ab_in);
+    sndMatchAB(snd, sndCompareAB(sndLatest(lane, 16384), sndLatest(1 - lane, 16384), fs, snd.hz), lane);
   }
 }
 
@@ -444,8 +457,8 @@ function sndRender() {
   sndRenderCtx();
   sndRenderReadouts();
   const a = snd.audio, h = snd.hdr;
-  let st = snd.unavailable ? "No audio stream: " + snd.unavailable : snd.err ? "stream: " + snd.err : snd.paused ? "paused: the scope is in use (its keys took it back)" : !h ? "starting the audio stream…" :
-    !h.active ? "audio stream: " + h.state + (h.err ? " — " + h.err : "") : `gap-free ${(h.rate / 1000).toFixed(1)} kSa/s · ${h.losses || 0} losses`;
+  let st = snd.unavailable ? "No audio stream: " + snd.unavailable : snd.err ? "stream: " + snd.err : snd.takeErr ? snd.takeErr : snd.paused ? "paused: the scope is in use (its keys took it back)" : !h ? "starting the audio stream…" :
+    !h.active ? "audio stream: " + h.state + (h.err ? " — " + h.err : "") : sndStreamText(h);
   $("sndPaused").hidden = !snd.paused;
   if (a.on && !snd.paused) st += ` · buffer ${(a.stat.fillMs || 0).toFixed(0)} ms · rate ${(((a.stat.ratio || 1) - 1) * 1e6).toFixed(0)} ppm · ${a.stat.under || 0} underruns · ${a.stat.over || 0} overruns${a.mainFrames ? ` · ${a.late || 0} late (block ${a.mainFrames})` : ""} · ${sndLatencyText(snd)}`;
   $("sndStatus").textContent = st;
@@ -659,7 +672,7 @@ function sndRenderView() {
       const top = 20, bot = -120;
       // TRLC-LINKS: REQ-DSO-271
       const y = (db) => H * (top - Math.max(bot, Math.min(top, db))) / (top - bot);
-      for (const [sp, c, al2] of [[snd.specA, sndLaneColor(0), 0.45], [snd.specB, sndLaneColor(1), 1]]) {
+      for (const [sp, c, al2] of [[snd.specA, sndLaneColor(sndLaneOf(set.ab_in)), 0.45], [snd.specB, sndLaneColor(1 - sndLaneOf(set.ab_in)), 1]]) {
         if (!sp) continue;
         g.strokeStyle = c; g.globalAlpha = al2; g.beginPath();
         let pen = false, lastX = -1, best = -Infinity;
@@ -860,7 +873,7 @@ function sndSetView(v) {
   snd.view = v;
   $("sndView").value = v;
   $("sndCycles").hidden = v !== "cycle";
-  snd.cycles = []; snd.cycleAt = -1; snd.cycleHist = []; snd.cycleShown = null; snd.cycleRange = null;
+  sndCyclesNew();
   snd.genView = (snd.genView || 0) + 1; snd.busy = {}; // replies for the view before are dropped
   snd.modAt = 0; snd.specAt = 0; snd.abAt = 0; snd.spec = [null, null];
   try { localStorage.setItem(SND_PREF + "view", v); } catch (e) { /* private window */ }

@@ -60,6 +60,7 @@ function busOnDecode() {
     busListKey = key;
     if (busPk.rows.length) busPk.clear();
     busLive = [];
+    busSel = null; busSelId = null; // the packet zoomed onto was one of them
   }
   if (dcfg.proto === "off") {
     if (busPk.rows.length) busPk.clear();
@@ -177,7 +178,7 @@ function busRenderTable() {
       const hex = pkHex(p), hit = toks.length && pkMatch(p, toks);
       if (addr) anyAddr = true;
       html += `<tr class="cut${hit ? " hit" : ""}" title="Cut by the record edges"><td class="n">${pkNum(i)}${hit ? " ◆" : ""}</td><td>${t}</td><td class="addr">${addr}</td>` +
-        `<td class="hex${pkBad(p) ? " bad" : ""}">${escHTML(hex)}</td>${cell(p, pkString(p))}<td class="stat">Cut</td></tr>`;
+        `<td class="hex${pkBytesBad(p) ? " bad" : ""}">${escHTML(hex)}</td>${cell(p, pkString(p))}<td class="stat">Cut</td></tr>`;
     });
   }
   busPk.rows.forEach((p, i) => {
@@ -189,7 +190,7 @@ function busRenderTable() {
     const sel = busSelId === p.id, stale = sel && busSel && busSel.stale;
     html += `<tr data-i="${i}" data-id="${p.id}" tabindex="0" aria-selected="${sel}" class="${sel ? "is-sel" : ""}${cut ? " cut" : ""}${stale ? " is-stale" : ""}${hit ? " hit" : ""}" title="Select: the page holds this frame and marks the packet on the plot (Enter)">` +
       `<td class="n">${pkNum(i)}${hit ? " ◆" : ""}</td><td>${t}</td><td class="addr">${addr}</td>` +
-      `<td class="hex${pkBad(p) ? " bad" : ""}" title="${escHTML(hex)}">${escHTML(hex) || "(no data bytes)"}</td>` +
+      `<td class="hex${pkBytesBad(p) ? " bad" : ""}" title="${escHTML(hex)}">${escHTML(hex) || "(no data bytes)"}</td>` +
       `${cell(p, str)}<td class="stat${pkBad(p) ? " bad" : cut || clip ? " doubt" : ""}">${stale ? "Stale" : pkBad(p) ? "Error" : cut ? "Cut" : clip ? "Clipped" : "OK"}</td></tr>`;
   });
   if (!shown.rows.length) html = `<tr><td class="e" colspan="6">${busPreview() ? "No packet in the part of the record shown while running. Stop lists the packets of the whole record." : "No packet in this capture. A slower timebase shows more of the bus."}</td></tr>`;
@@ -341,6 +342,7 @@ function busSetView(v, byScope) {
   for (const el of document.querySelectorAll("#p-packets .bview")) el.hidden = el.dataset.view !== v;
   $("pkTitle").textContent = { packets: "Packets", log: "Decode log", eye: "Eye diagram", stream: "Stream", visual: "Visual" }[v];
   if (v === "eye") busEyeOn(); else busEyeOff();
+  if (v !== "visual") busAudioOff();
   busRoom(v === "eye" || v === "visual");
   if (v === "packets") { busRenderedV = -1; busRenderTable(); }
   if (v === "visual" && typeof visDraw === "function") {
@@ -401,6 +403,11 @@ function busEyeOn() {
 // TRLC-LINKS: REQ-DSO-215
 function busEyeOff() { ej.optStop = true; if (ej.armed) ejStop("eye view closed"); }
 
+// busAudioOff ends Visual's digital audio when its view is left: it has its Play
+// and Live there, and the timebase it borrowed is the scope's again.
+// TRLC-LINKS: REQ-DSO-280
+function busAudioOff() { if (typeof vis !== "undefined" && vis.audio.on) visAudioOff(); }
+
 // ---- detection -------------------------------------------------------------------
 // BUS decodes the bus the scope decodes (the page follows the scope's decoder
 // settings: decFollowScope). Entering BUS sends nothing: with decode off the
@@ -446,6 +453,7 @@ WS_HOOKS.push({
   leave(prev) {
     if (prev !== "bus") return;
     busEyeOff();
+    busAudioOff();
     // a stream this page asked for is given back while it shows another
     // workspace: the scope captures for it again (kept, SCOPE stood still)
     if ((ws.busView === "stream" || ws.busView === "visual") && pageStreamHeld) {
@@ -557,7 +565,7 @@ function busStatusLine() {
     t = $("decProto").selectedOptions[0].textContent;
     if (r && !r.ok) t += " · " + (r.error || "no decode");
     else if (p === "uart" && line) t = line.textContent + " · " + $("decBaud").value + " baud · " + $("decBits").value + ({ even: "E", odd: "O" }[$("decParity").value] || "N") + "1";
-    else if (r && r.meta && r.meta.baud) t += " · " + r.meta.baud + " baud";
+    else if (r && r.meta && (r.meta.baud || r.meta.bitrate)) t += " · " + Math.round(r.meta.baud || r.meta.bitrate) + " baud";
   }
   shellText($("pkSubT"), t);
   const d = p === "off" ? "Off" : $("decProto").selectedOptions[0].textContent;

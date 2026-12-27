@@ -247,4 +247,7 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   ]) assert.equal(P.pkMatch(p, toks), want, name + ": " + P.pkHex(p));
 }
 
+// a checksum its layer found wrong is an error of the packet (Go Packet.Bad)
+assert.equal(require("./packets.js").pkBad({ bytes: [1], byteErr: [false], err: "", note: "PEC bad", noteErr: true }), true);
+assert.equal(require("./packets.js").pkBad({ bytes: [1], byteErr: [false], err: "", note: "ok", noteErr: false }), false);
 console.log("ALL PASS");

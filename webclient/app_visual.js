@@ -12,7 +12,7 @@ const vis = {
   proto: "", s: null, layer: null, seq: -1, sy: null, sound: false,
   stream: { next: -1, busy: false, base: NaN, anchor: {}, lastS: 0, rate: 0, on: false, frame: null, gone: 0, lost: 0 },
   wsOrder: "GRB", ps2Kind: "", dbcText: "", dbcName: "", canPick: new Set(),
-  audio: { on: false, kind: "auto", res: null, busy: false, live: false, play: null, gain: 0.6, prevTdiv: 0, setTdiv: 0, sampleS: 0, msg: "", view: "wave" },
+  audio: { on: false, run: 0, kind: "auto", res: null, busy: false, live: false, play: null, gain: 0.6, prevTdiv: 0, setTdiv: 0, sampleS: 0, msg: "", view: "wave" },
   drawT: 0, midiLead: 0, autoStream: false, gapless: null, // gapless: Gap-free as last set here (null: never)
   recDone: null, // a MIDI recording ended, kept to save
 
@@ -30,7 +30,7 @@ function visReset() {
   if (was && was.rec && was.rec.t.length) vis.recDone = { rec: was.rec, gaps: was.recGaps, full: was.recFull };
   vis.proto = dcfg.proto; vis.set = busSettings();
   vis.s = visNew(dcfg.proto === "usb" ? "usbls" : dcfg.proto);
-  if (vis.s.proto === "can" && vis.dbcText) vis.s.dbc = dbcParse(vis.dbcText);
+  if ("dbc" in vis.s && vis.dbcText) vis.s.dbc = dbcParse(vis.dbcText);
   if (vis.s.proto === "ps2" && vis.ps2Kind) { vis.s.kind = vis.ps2Kind; vis.s.forced = true; }
   vis.layer = visNew("layer");
   vis.seq = -1;

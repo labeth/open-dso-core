@@ -119,7 +119,7 @@ function srCompAuto(bitsGained, rawNyqHz, spend) {
   // high boosts extrapolation + noise more than measured signal. The detrend
   // (srCompensate) is what keeps that from RINGING; the honest caveat stands.
   const ceil = Math.min(200e6, 0.8 * (rawNyqHz > 0 ? rawNyqHz : 250e6));
-  const floor = 40e6;
+  const floor = Math.min(40e6, ceil); // a slow record ends below 40 MHz
   // TRLC-LINKS: REQ-DSO-142
   const peak = fbw => srCompInfo({ fbw, eps, gmax, order }).peakBoostDb;
   // TRLC-LINKS: REQ-DSO-142

@@ -822,23 +822,24 @@ function pwmServo(s) {
 }
 
 // stepSpans takes a frame's steps: each frame's count runs from its start,
-// so the steps it adds are its last count; the speed is the steps over the
-// time they took.
+// so the steps it adds are its last count; the speed is the steps between the
+// first and the last mark (an encoder's are four counts apart) over the time they
+// took, backward below 0.
 // TRLC-LINKS: REQ-DSO-278
 function stepSpans(s, spans, tOf) {
-  let last = 0, first = NaN, end = NaN, n = 0;
+  let last = 0, from = 0, first = NaN, end = NaN, n = 0;
   for (const sp of spans) {
     if (sp.kind !== "data") continue;
     const m = /^([FR])(-?\d+)$/.exec(sp.text);
     if (!m) continue;
     last = +m[2]; s.fwd = m[1] === "F"; n++;
-    if (!Number.isFinite(first)) first = tOf(sp.i0);
+    if (n === 1) { from = last; first = tOf(sp.i0); }
     end = tOf(sp.i0);
   }
   if (!n) return;
   s.pos += last; // the steps the captures saw: those between captures are not
   s.lastCount = last;
-  s.speed = n > 1 && end > first ? (s.fwd ? 1 : -1) * (n - 1) / (end - first) : 0;
+  s.speed = n > 1 && end > first ? (last - from) / (end - first) : 0;
   s.hist.push({ t: end, v: s.pos });
   if (s.hist.length > 300) s.hist.shift();
 }

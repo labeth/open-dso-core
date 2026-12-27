@@ -7,7 +7,7 @@ const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:a
 const dec = fs.readFileSync('app_decode.js', 'utf8');
 const compute = dec.slice(dec.indexOf('function computeDecode()'), dec.indexOf('// watchReason'));
 const st = fs.readFileSync('app_serialtrig.js', 'utf8');
-const params = st.slice(st.indexOf('// TRLC-LINKS: REQ-DSO-206\nfunction stProtoNum'), st.indexOf('let stLastSig'));
+const params = st.slice(st.indexOf('// stUnitMask'), st.indexOf('// TRLC-LINKS: REQ-DSO-206\nfunction stParseAddr')) + st.slice(st.indexOf('// TRLC-LINKS: REQ-DSO-206\nfunction stProtoNum'), st.indexOf('let stLastSig'));
 for (const proto of ['manchester', 'spi']) {
   let cfg = null;
   const el = { value: '', textContent: '' };

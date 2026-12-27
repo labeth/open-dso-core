@@ -19,7 +19,7 @@
 // rendering surface, so no alignment concerns). Monospace so layout is trivial.
 const GL_GLYPH_W = 8, GL_GLYPH_H = 14, GL_FIRST = 32, GL_LAST = 126;
 // The few non-ASCII glyphs the readouts use (µs, ranges, Δ, degrees…), after ASCII.
-const GL_EXTRA = "µ–—Δ°±×·≤≥▸◂◆…√";
+const GL_EXTRA = "µ–—−Δ°±×÷·≤≥≈²▸◂▼◆…√";
 let glAtlas = null; // { canvas-derived pixels, texW, texH, cols }
 let glAtlasBig = null; // the same glyphs at GL_BIG times, for large text
 
@@ -476,14 +476,17 @@ function glCompile(gl, vsSrc, fsSrc) {
 }
 
 // ---- colour parsing → [r,g,b,a] 0..1 (cached) ----
-const _glColCache = new Map();
+const _glColCache = new Map(), GL_COLS = 1024;
 // TRLC-LINKS: REQ-DSO-071
 function glCol(css, alpha) {
   if (Array.isArray(css) || css instanceof Float32Array) return css;
   // Looked up by the colour, then the alpha: no key string built a call
   // (every fill and stroke of a frame asks).
   let byA = _glColCache.get(css);
-  if (!byA) { byA = new Map(); _glColCache.set(css, byA); }
+  if (!byA) {
+    if (_glColCache.size >= GL_COLS) _glColCache.clear(); // an LED strip's colours are any of 16 million
+    byA = new Map(); _glColCache.set(css, byA);
+  } else if (byA.size >= GL_COLS) byA.clear();
   const ak = alpha == null ? "" : alpha;
   let c = byA.get(ak);
   if (c) return c;

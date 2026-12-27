@@ -22,7 +22,7 @@ func busSpec(p prototrig.SerialParams, level float64) hal.TriggerSpec {
 // receiver does: every record of a NORMAL sweep is triggered, none forced.
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-1001
 func TestBusTriggerFiresOnFrames(t *testing.T) {
-	cases := []struct {
+	cases := []struct { // the last: longer idle than half of what the receiver looks back over
 		name string
 		bus  siggen.Bus
 		req  prototrig.SerialParams
@@ -45,6 +45,12 @@ func TestBusTriggerFiresOnFrames(t *testing.T) {
 			siggen.Bus{Kind: "i2c", Lines: map[string]int{"scl": 0, "sda": 1}, Rate: 100e3, Vpp: 3.3, Offset: 1.65, Opts: map[string]string{"data": "00a5"}},
 			prototrig.SerialParams{Proto: engine.SerI2C, ChA: 0, ChB: 1, Addr: -1, RW: 2},
 			50e-6,
+		},
+		{
+			"spi with long pauses",
+			siggen.Bus{Kind: "spi", Lines: map[string]int{"clk": 0, "mosi": 1}, Rate: 1e6, Vpp: 3.3, Offset: 1.65, Opts: map[string]string{"data": "a53c", "idle": "2.1e-3"}},
+			prototrig.SerialParams{Proto: engine.SerSPI, ChA: 0, ChB: 1, MSB: true, Baud: 115200, Pattern: []prototrig.PatternElem{{Kind: 1}, {Kind: 2}}},
+			2e-6,
 		},
 	}
 	for _, tc := range cases {

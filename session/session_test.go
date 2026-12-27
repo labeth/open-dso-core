@@ -130,6 +130,50 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+// Runs are the same only when both played everything and all of it passed: a
+// session skipped, a step or an expectation failed, a checkpoint or a field one
+// side lacks, or nothing compared, is none.
+// TRLC-LINKS: REQ-DSO-295
+func TestCompareSame(t *testing.T) {
+	ses := &Session{Name: "s", Steps: []*Step{{Check: &Checkpoint{Name: "c", Fields: []string{"workspace", "row.none"}}}}}
+	full := func(target string) *Run {
+		return &Run{Target: target, Sessions: []*Played{{
+			Session: ses, Steps: []StepRun{{Step: "key auto", OK: true}}, Restored: restoredAll,
+			Checks:   []*CheckRun{{Name: "c", Snapshot: Snapshot{"workspace": {V: "bus"}}}},
+			Outcomes: []Outcome{{Checkpoint: "c", Field: "workspace", OK: true}},
+		}}}
+	}
+	for name, spoil := range map[string]func(p *Played){
+		"":                   func(*Played) {},
+		"skipped":            func(p *Played) { *p = Played{Session: ses, Skipped: "no signal"} },
+		"another value":      func(p *Played) { p.Checks[0].Snapshot["workspace"] = Value{V: "scope"} },
+		"one side only":      func(p *Played) { delete(p.Checks[0].Snapshot, "workspace") },
+		"no checkpoint":      func(p *Played) { p.Checks = nil },
+		"another checkpoint": func(p *Played) { p.Checks = append(p.Checks, &CheckRun{Name: "d"}) },
+		"a step failed":      func(p *Played) { p.Steps[0] = StepRun{Step: "key auto", Err: "refused"} },
+		"spoiled":            func(p *Played) { p.Checks[0].Tainted = "step failed" },
+		"an expectation":     func(p *Played) { p.Outcomes[0].OK = false },
+		"not restored":       func(p *Played) { p.Restored = "differs: time.tdiv" },
+	} {
+		for _, both := range []bool{false, true} {
+			if both && (name == "another value" || name == "one side only") {
+				continue // the same on both
+			}
+			a, b := full("a"), full("b")
+			spoil(b.Sessions[0])
+			if both {
+				spoil(a.Sessions[0])
+			}
+			if err := Compare(a, b).Same(); (err == nil) != (name == "" || both && name == "another checkpoint") {
+				t.Errorf("%q, on both %v: %v", name, both, err)
+			}
+		}
+	}
+	if Compare(&Run{}, &Run{}).Same() == nil {
+		t.Error("two empty runs are the same")
+	}
+}
+
 // A kept run compares under the sessions' tolerances as they are now, and
 // keeps its own.
 // TRLC-LINKS: REQ-DSO-295

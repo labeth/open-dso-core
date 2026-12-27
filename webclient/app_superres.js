@@ -135,6 +135,11 @@ function srRemeasure(f) {
   }
 }
 
+// srScaled: frame f was taken at another V/div than the stack: its codes are
+// other volts.
+// TRLC-LINKS: REQ-DSO-019
+function srScaled(f) { return srVpc(f, 0) !== sr.meta.vpc1 || srVpc(f, 1) !== sr.meta.vpc2; }
+
 // ==== ETS: phase-coherent equivalent-time reconstruction of a free-run clock ==
 // TRLC-LINKS: REQ-DSO-019
 function srEtsInit(f, fref, dt) {
@@ -145,7 +150,7 @@ function srEtsInit(f, fref, dt) {
   sr.etsSt.c[0].vpc = srVpc(f, 0) || 1 / 25; sr.etsSt.c[0].offV = srOff(f, 0);
   sr.etsSt.c[1].vpc = srVpc(f, 1) || 1 / 25; sr.etsSt.c[1].offV = srOff(f, 1);
   sr.cpl = srCpls();
-  sr.meta = { tdiv_s: f.tdiv_s, cols: f.cols, sample_s: dt };
+  sr.meta = { tdiv_s: f.tdiv_s, cols: f.cols, sample_s: dt, vpc1: srVpc(f, 0), vpc2: srVpc(f, 1) };
 }
 
 // TRLC-LINKS: REQ-DSO-019
@@ -176,7 +181,7 @@ function srEtsIngest(f) {
     }
   } else if (f.sample_s !== sr.meta.sample_s) {
     srStop("acquisition changed (t/div or depth) — reconstruction kept"); return;
-  }
+  } else if (srScaled(f)) { srStop("vertical scale changed — reconstruction kept"); return; }
   srEtsFeed(sr.etsSt, srL(f, 0), srL(f, 1));
   srEtsUpdateStats(false);
   if (sr.stopMode === "stacks" && sr.stopVal > 0 && sr.etsSt.frames >= sr.stopVal) { srStop("target reached"); return; }
@@ -272,7 +277,7 @@ function srEvtIngest(f) {
     firstFrame = true; // srSeedRef already stacked occ[0]
   } else if (f.sample_s !== sr.meta.sample_s) {
     srStop("acquisition changed (t/div or depth) — stack kept"); return;
-  }
+  } else if (srScaled(f)) { srStop("vertical scale changed — stack kept"); return; }
   const list = firstFrame ? d.occ.slice(1) : d.occ;
   if (list.length) {
     const centers = list.map(o => Math.max(0, o.i0 - sr.evtMargin));
@@ -328,7 +333,7 @@ function srIngest(f) {
   } else if (f.cols !== sr.meta.cols || f.sample_s !== sr.meta.sample_s) {
     srStop("acquisition changed (t/div or depth) — stack kept");
     return;
-  } else if (srVpc(f, 0) !== sr.meta.vpc1 || srVpc(f, 1) !== sr.meta.vpc2) {
+  } else if (srScaled(f)) {
     // NCC is gain-invariant and the drift fit clamps >10×, so a V/div change
     // would silently corrupt code-space stacking — stop instead.
     srStop("vertical scale changed — stack kept");
@@ -389,7 +394,7 @@ function srStop(why) {
   }
   $("srArm").textContent = "ARM";
   $("srArm").classList.remove("on");
-  const ran = sr.ets ? sr.etsSt && sr.etsSt.frames : sr.st;
+  const ran = sr.ets ? sr.etsSt && sr.etsSt.frames : sr.st && sr.st.frames;
   if (sr.ets) srEtsUpdateStats(true); else srUpdateStats(true);
   if (why && ran) $("srStats").textContent += " · " + why;
   else if (why) srStatus(why);
@@ -784,12 +789,12 @@ $("srFit").onclick = () => {
   if (!sr.st || !sr.st.frames) { srStatus("nothing stacked yet"); return; }
   const res = srResult(sr.st);
   const am = res.mean; // res.mean IS the align channel's stack
-  const ac = sr.st.c[sr.st.align];
+  const ac = sr.st.c[sr.st.align], k = sr.st.align + 1; // the channel fitted: drawn on its scale
   const fit = srModelFit(am, sr.st.K, sr.st.sampleS, { spectrum, detectPeaks }, 6);
   if (!fit) { srStatus("model fit needs a filled gate with several cycles — widen the gate and re-ARM"); return; }
   srModel = {
-    c1: Array.from(srCouple(fit.synth(Math.min(am.length, 16384)), (sr.cpl || [])[sr.st.align])),
-    c2: null, vpc1: ac.vpc, vpc2: 1 / 25, off1: (sr.cpl || [])[sr.st.align] ? 0 : ac.offV, off2: 0, show: true,
+    ["c" + k]: Array.from(srCouple(fit.synth(Math.min(am.length, 16384)), (sr.cpl || [])[sr.st.align])),
+    ["vpc" + k]: ac.vpc, ["off" + k]: (sr.cpl || [])[sr.st.align] ? 0 : ac.offV, show: true,
     // only overlay on a matching time base; a gated stack spans just the gate
     srSpanS: (sr.st.gated ? sr.st.gridL : sr.st.n) * sr.st.sampleS,
   };
@@ -886,7 +891,8 @@ $("srFpga").onclick = async () => {
   $("srFpga").classList.add("on");
   srStatus(`FPGA: stacking ${records} records (level ${lv.level}, hysteresis ${lv.hysteresis})…`);
   try {
-    const r = await fetch("/api/superres/fpga", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: abort.signal });
+    // it ends without an answer too, when the scope goes: the image is loaded, then a record takes well under a second
+    const r = await ask("/api/superres/fpga", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: abort.signal }, ASK_FILE_MS + records * 1000);
     if (!r.ok) { srStatus("FPGA: " + (await r.text()).trim()); return; }
     const res = await r.json();
     if (abort.signal.aborted) return;

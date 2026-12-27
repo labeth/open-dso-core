@@ -161,5 +161,11 @@ function toneAmp(x, M, cyclesPerRecord) {
   check("edge-gate: NO wrap-boundary ringing (detrend)", wrap < 0.05 * span, `boundary dev ${wrap.toFixed(1)} codes`);
 }
 
+// a slow record ends below 40 MHz: the bandwidth aimed at stays inside it
+{
+  const o = C.srCompAuto(0, 10e6, 0.8);
+  check("auto: within a 10 MHz record", o.fbw <= 8e6, o.fbw);
+}
+
 if (fails) { console.log(fails + " FAILURES"); process.exit(1); }
 console.log("ALL PASS");

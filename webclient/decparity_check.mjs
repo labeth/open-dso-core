@@ -174,7 +174,7 @@ const arrEq = (a, b) => {
   a = a || [];
   b = b || [];
   if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if ((a[i] | 0) !== (b[i] | 0)) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 };
 
@@ -203,6 +203,11 @@ vecs.forEach((v, idx) => {
       `#${idx} ${v.proto}: go{ok=${v.ok},bytes=${JSON.stringify(v.bytes)},text=${JSON.stringify(v.text)}} ` +
         `js{ok=${jsOK},bytes=${JSON.stringify(jsBytes)},text=${JSON.stringify(jsText)}}`
     );
+    return;
+  }
+  const thr = r.meta && r.meta.threshold;
+  if (v.ok && v.thr && Number.isFinite(thr) && Math.abs(thr - v.thr) > 1e-6) {
+    fails.push(`#${idx} ${v.proto} ${JSON.stringify(v.cfg)}: threshold ${v.thr} in Go, ${thr} in JS`);
     return;
   }
   if (v.packets) {

@@ -244,7 +244,7 @@ func I2C(scl, sda []uint8, _ float64, cfg I2CCfg) Result { //nolint:gocyclo // a
 	}
 	return Result{
 		OK: true, Proto: protoI2C, Spans: spans, Text: strings.Join(toks, " "),
-		Bytes: bytes, SPB: colsPerClock, Thr: CL.threshold,
+		Bytes: bytes, SPB: colsPerClock, Thr: asCaptured(CL.threshold, cfg.Inverted),
 	}
 }
 
@@ -422,7 +422,7 @@ func SPI(clk, data []uint8, colTimeS float64, cfg SPICfg) Result { //nolint:gocy
 	}
 	return Result{
 		OK: true, Proto: protoSPI, Spans: spans, Text: strings.Join(toks, " "),
-		Bytes: bytes, SPB: period, Thr: CK.threshold, Margin: margin,
+		Bytes: bytes, SPB: period, Thr: asCaptured(CK.threshold, cfg.Inverted), Margin: margin,
 	}
 }
 

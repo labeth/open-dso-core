@@ -129,6 +129,20 @@
     if (performance.now() < swallow) { e.preventDefault(); e.stopPropagation(); swallow = 0; }
   }, true);
 
+  // whenLetGo runs stop once, when any finger is lifted or taken away, wherever
+  // that is told, and when the page loses the screen: what runs on while a button
+  // is held never outlives the hold. A second finger on the button, or a call
+  // taken with the finger down, sends the button no pointerup of its own. A
+  // button that hears its own finger (holdButton) has lostOnly.
+  const holds = new Map();
+  // TRLC-LINKS: REQ-DSO-220
+  function whenLetGo(stop, lostOnly) { holds.set(stop, !!lostOnly); }
+  // TRLC-LINKS: REQ-DSO-220
+  const letGo = (lost) => { for (const [stop, lostOnly] of [...holds]) if (lost || !lostOnly) { holds.delete(stop); stop(); } };
+  for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, () => letGo(false), true);
+  for (const ev of ["blur", "pagehide"]) window.addEventListener(ev, () => letGo(true));
+  doc.addEventListener("visibilitychange", () => letGo(true));
+
   // press makes a button act on the click its tap (or Enter / Space) makes:
   // a pressed look while the finger is down, a tap tick, and an optional long
   // press (that click is then swallowed). o: {onTap, onLong, haptic}.
@@ -138,7 +152,7 @@
     // TRLC-LINKS: REQ-DSO-220
     const stop = () => { if (timer) { clearTimeout(timer); timer = 0; } el.classList.remove("down"); };
     el.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (timer || (e.pointerType === "mouse" && e.button !== 0)) return; // a second finger starts nothing
       long = false;
       x0 = e.clientX; y0 = e.clientY;
       el.classList.add("down");
@@ -152,6 +166,7 @@
           haptic("long");
           o.onLong(e);
         }, LONG_MS);
+        whenLetGo(stop);
       }
     });
     el.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - x0, e.clientY - y0) > SLOP) stop(); });
@@ -196,7 +211,7 @@
       if (held && done) done();
     };
     b.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (timer || (e.pointerType === "mouse" && e.button !== 0)) return; // a second finger starts nothing
       reps = 0;
       b.classList.add("down");
       // TRLC-LINKS: REQ-DSO-220
@@ -208,6 +223,7 @@
         timer = setTimeout(again, 110);
       };
       timer = setTimeout(again, 450);
+      whenLetGo(stop);
     });
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, stop);
     b.addEventListener("click", (e) => {
@@ -232,6 +248,8 @@
     if (o.sub !== undefined) b.appendChild(h("span", { class: "sub", text: o.sub }));
     let timer = 0, done = false, active = false;
     // TRLC-LINKS: REQ-DSO-220
+    const lost = () => end(false);
+    // TRLC-LINKS: REQ-DSO-220
     const start = () => {
       if (b.disabled || active) return;
       active = true; done = false;
@@ -242,6 +260,7 @@
         haptic("confirm");
         o.onConfirm();
       }, ms);
+      whenLetGo(lost, true);
     };
     // TRLC-LINKS: REQ-DSO-220
     const end = (explain) => {
@@ -253,7 +272,7 @@
     };
     b.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse" && e.button !== 0) return; start(); });
     b.addEventListener("pointerup", () => end(true));
-    b.addEventListener("pointercancel", () => end(false));
+    b.addEventListener("pointercancel", lost);
     b.addEventListener("pointerleave", () => end(false));
     b.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); start(); } });
     b.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); end(true); } });
@@ -401,7 +420,7 @@
   // The video seeks back before its end instead of looping (WebKit). The
   // first time a video with sound starts, a notice says so, once.
   const Wake = {
-    want: false, how: "", note: "", sentinel: null, video: null, fns: [], pending: null,
+    want: false, how: "", note: "", sentinel: null, video: null, fns: [], pending: null, offs: 0, tapAt: -1e9,
     // TRLC-LINKS: REQ-DSO-220
     on(fn) { this.fns.push(fn); },
     // TRLC-LINKS: REQ-DSO-220
@@ -427,17 +446,24 @@
     // The state it answers has told: true when it showed the notice.
     // TRLC-LINKS: REQ-DSO-220
     enable() {
+      this.want = true; // also of a start under way that was turned off
+      store("wake", true);
+      if (this.how && !this.pending) return Promise.resolve(this.state());
       if (!this.pending) this.pending = this.start().finally(() => { this.pending = null; });
       return this.pending;
     },
     // TRLC-LINKS: REQ-DSO-220
     async start() {
-      this.want = true;
-      store("wake", true);
+      const offs = this.offs;
       this.note = "";
+      // turnedOff ends a start that disable() came into: it is off, or, wanted
+      // again since, starts anew
+      // TRLC-LINKS: REQ-DSO-220
+      const turnedOff = () => this.want ? this.start() : this.state();
       if (this.lockAvailable()) {
         try {
           const s = await navigator.wakeLock.request("screen");
+          if (offs !== this.offs) { s.release().catch(() => {}); return turnedOff(); }
           this.sentinel = s;
           s.addEventListener("release", () => {
             if (this.sentinel === s) this.sentinel = null;
@@ -458,6 +484,7 @@
       }
       try {
         await v.play();
+        if (offs !== this.offs) { v.pause(); return turnedOff(); }
         this.how = sound ? "silent sound" : "muted video";
         if (sound && !load("wake-sound-told", false)) {
           store("wake-sound-told", true);
@@ -465,6 +492,7 @@
           toast("Keep-awake now plays a video with a silent sound track: nothing is heard, but some phones pause other apps' music for it. Keys, This phone, has the choices.", "", 9000);
         }
       } catch (e) {
+        if (offs !== this.offs) return turnedOff();
         this.how = "";
         this.note = "The browser would not play the keep-awake video (" + ((e && e.name) || e) + "): tap to try again.";
       }
@@ -473,13 +501,17 @@
     },
     // TRLC-LINKS: REQ-DSO-220
     disable() {
-      this.want = false;
+      this.want = false; this.offs++;
       store("wake", false);
       if (this.sentinel) { const s = this.sentinel; this.sentinel = null; s.release().catch(() => {}); }
       if (this.video) this.video.pause();
       this.how = ""; this.note = "";
       this.emit();
     },
+    // byThisTap: the tap being handled started it (kick, on the touch's end):
+    // the eye button's click that follows does not turn it off again.
+    // TRLC-LINKS: REQ-DSO-220
+    byThisTap() { return performance.now() - this.tapAt < 700; },
     // setStrong turns Stronger keep-awake on or off; a video keeping the
     // phone awake the other way starts again the new way (also one the same
     // tap was starting)
@@ -526,7 +558,7 @@
   // the first tap (and any tap after the browser stopped it) starts keep-awake
   // unless the user turned it off: play() and the lock need a user gesture
   // TRLC-LINKS: REQ-DSO-220
-  const kick = () => { if (Wake.wanted() && !Wake.how && !Wake.pending) Wake.enable(); };
+  const kick = () => { if (Wake.wanted() && !Wake.how && !Wake.pending) { Wake.tapAt = performance.now(); Wake.enable(); } };
   doc.addEventListener("touchend", kick, true);
   doc.addEventListener("click", kick, true);
 

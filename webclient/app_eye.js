@@ -41,7 +41,8 @@ function ejIngest(f) {
   if (ej.vpc0 && Math.abs(off - ej.off0) > vpc / 2) ej.st = ejNew({ eyeW: EJ_EYE_W, eyeH: EJ_EYE_H });
   ej.off0 = off;
   ej.vpc0 = vpc;
-  ej.vpc = vpc;
+  ej.vpcZoom = z;
+  ej.vpc = vpc / z; // of the magnified codes the eye folds
   const disp = ejFeed(ej.st, sig, f.cols, f.sample_s);
   ej.foldAt = Date.now();
   const heldShown = ej.heldShown; // the held line goes at once
@@ -244,6 +245,13 @@ function ejDrawSpecTo(g, cv, res, detailed) {
   }
 }
 
+// ejHeightText is the eye's height in volts, or in codes without a calibration.
+// TRLC-LINKS: REQ-DSO-200, REQ-DSO-215
+function ejHeightText(em) {
+  if (ej.vpcReal) return eng(em.eyeHeightCodes * ej.vpc, "V", 3);
+  return (em.eyeHeightCodes / (ej.vpcZoom || 1)).toFixed(0) + " codes";
+}
+
 // ejMetricsTable fills the eye readout with the LCD's BUS eye figures, in its
 // order: bit rate, UI, crossing, UIs folded, eye height and width, rise, fall,
 // TIE (rms, pk-pk), RJ / DJ and the period jitter; then the CDR corner.
@@ -261,9 +269,7 @@ function ejMetricsTable(res) {
   push("crossing", Number.isFinite(res.crossing) ? (res.crossing * 100).toFixed(1) + " %" : "—");
   push("folded", (res.uis || 0).toFixed(0) + " UI");
   const em = res.eyeMetrics;
-  push("eye height", em && em.eyeHeightCodes > 0 ? (ej.vpcReal
-    ? eng(em.eyeHeightCodes * ej.vpc, "V", 3)
-    : em.eyeHeightCodes.toFixed(0) + " codes") : "—");
+  push("eye height", em && em.eyeHeightCodes > 0 ? ejHeightText(em) : "—");
   push("eye width", em && em.eyeWidthUI > 0 ? ge + em.eyeWidthUI.toFixed(2) + " UI" : "—", b);
   push("rise", Number.isFinite(res.riseS) ? le + eng(res.riseS, "s", 3) : "—", b);
   push("fall", Number.isFinite(res.fallS) ? le + eng(res.fallS, "s", 3) : "—", b);
@@ -318,10 +324,11 @@ function ejDrawBig() {
     glCardEnd(cv);
   }
   const em = res.eyeMetrics;
+  const ge = res.bounded ? "≥ " : "";
   $("ejBigInfo").textContent =
     (res.bitRate ? eng(res.bitRate, "bit/s", 5) + " · UI " + eng(res.uiSeconds, "s", 3) : "") +
-    (res.tieRms !== undefined ? " · TIE " + eng(res.tieRms, "s", 3) + " rms · RJ " + (res.rj !== undefined ? eng(res.rj, "s", 3) : "—") + " · DJ " + (res.dj ? eng(res.dj, "s", 3) : "—") : "") +
-    (em && em.eyeHeightCodes > 0 ? " · eye " + eng(em.eyeHeightCodes * ej.vpc, "V", 3) + " / " + em.eyeWidthUI.toFixed(2) + " UI" : "") +
+    (res.tieRms !== undefined ? " · TIE " + (res.bounded ? "≤ " : "") + eng(res.tieRms, "s", 3) + " rms · RJ " + (res.rj !== undefined ? eng(res.rj, "s", 3) : "—") + " · DJ " + (res.dj ? eng(res.dj, "s", 3) : "—") : "") +
+    (em && em.eyeHeightCodes > 0 ? " · eye " + ejHeightText(em) + " / " + ge + em.eyeWidthUI.toFixed(2) + " UI" : "") +
     " · " + res.records + " records — click to close";
 }
 

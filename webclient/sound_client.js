@@ -38,13 +38,16 @@ function sndClient(wantMarks, who) {
     mode: "live",
     take: null,
     takeOn: false,
-    takeBusy: 0,
+    takeBusy: 0, // the take being fetched, takeWant the newest asked for meanwhile
+    takeWant: 0,
+    takeErr: "",
+    run: 0, // counts the scope's restarts: a take asked for before one is not this run's
     tview: { from: 0, span: 0 },
     focus: -1,
     play: { pos: 0, loop: true, speed: 1, fed: 0, on: false },
     audio: {
       on: false, ctx: null, node: null, src: "c1", mute: false, vol: 0.7, auto: true, gainDB: 0, hp: 0, lp: 0,
-      hz: 0, agc: 1, peak: 0, stat: {}, filt: null, delay: [], abMatch: 1, abDelay: 0, quiet: 0,
+      hz: 0, agc: 1, peak: 0, stat: {}, filt: null, delay: [], abMatch: 1, abDelay: 0, abIn: 0, quiet: 0,
       probe: { recv: [], bursts: [] },
     },
   };
@@ -90,6 +93,7 @@ function sndLanesOf(c, h) {
 // from the new one.
 // TRLC-LINKS: REQ-DSO-265, REQ-DSO-275
 function sndClientReset(c) {
+  c.run++; c.takeErr = "";
   c.cursor = null; c.next = 0; c.validFrom = 0;
   c.marks = []; c.hdr = null;
   c.take = null; c.takeOn = false; c.tview = { from: 0, span: 0 }; c.focus = -1;
@@ -135,6 +139,7 @@ function sndClientSync(c, info) {
   c.mode = info.mode || "live";
   const want = c.mode !== "live" && info.take ? info.take : 0;
   if (want && (!c.take || c.take.id !== want) && c.takeBusy !== want) sndTakeFetch(c, want);
+  if (!want) c.takeErr = "";
   const on = !!(want && c.take); // a newer take shows once it is here
   if (on !== c.takeOn) {
     c.takeOn = on;
@@ -144,14 +149,19 @@ function sndClientSync(c, info) {
 }
 
 // sndTakeFetch reads the take (/api/sound/take.bin) into volts: shown whole,
-// Listen from its start.
+// Listen from its start. One is on its way at a time: a newer take asked for
+// meanwhile is read after it.
 // TRLC-LINKS: REQ-DSO-275
 async function sndTakeFetch(c, id) {
+  c.takeWant = id;
+  if (c.takeBusy) return;
   c.takeBusy = id;
+  const run = c.run;
   try {
     const r = await ask("/api/sound/take.bin", { cache: "no-store" }, ASK_FILE_MS);
     if (!r.ok) throw new Error("HTTP " + r.status);
     const p = sndParse(await r.arrayBuffer());
+    if (run !== c.run) throw new Error("the scope restarted");
     if (!p) throw new Error("not a take");
     const h = p.hdr;
     sndLanesOf(c, h);
@@ -164,10 +174,12 @@ async function sndTakeFetch(c, id) {
       c.focus = -1;
       c.play.pos = 0;
     }
+    c.takeErr = "";
   } catch (e) {
-    c.err = "take: " + (e.message || e);
+    if (run === c.run) c.takeErr = "take: " + (e.message || e); // asked again with the next report
   }
   c.takeBusy = 0;
+  if (c.takeWant !== id && run === c.run && !(c.take && c.take.id === c.takeWant)) await sndTakeFetch(c, c.takeWant);
 }
 
 // sndTakeAround is n samples of channel ch around the focus (the cursor, or
@@ -186,6 +198,15 @@ function sndTakeAround(c, ch, n) {
 function sndTakeWindow(c, ch) {
   const t = c.take, src = ch === 1 ? t.c2 : t.c1, a = Math.max(0, Math.floor(c.tview.from)), b = Math.min(t.n, Math.ceil(c.tview.from + c.tview.span));
   return src.subarray(a, b);
+}
+
+// sndLevelSamples is what the meters of channel ch read: the newest fifth of a
+// second, or a take's window, at most four seconds of its middle.
+// TRLC-LINKS: REQ-DSO-266, REQ-DSO-275
+function sndLevelSamples(c, ch) {
+  if (!c.takeOn) return sndClientLatest(c, ch, Math.round(0.2 * c.rate));
+  const w = sndTakeWindow(c, ch), cut = Math.max(0, w.length - Math.round(4 * c.rate)) >> 1;
+  return w.subarray(cut, w.length - cut);
 }
 
 // sndTakeZoom scales the window by k about sample at (k < 1 narrows), from
@@ -207,27 +228,41 @@ function sndTakeScroll(c, d) {
   if (t) v.from = Math.max(0, Math.min(t.n - v.span, v.from + d));
 }
 
+// SND_AHEAD_MS is how much of a take is sent above the player's target: more
+// than a tick of the slowest page (the phone's 120 ms).
+const SND_AHEAD_MS = 150;
+
 // sndTakeFeed keeps Listen playing the take: the window looped (or once),
-// at the speed chosen (the player told the slower rate), the buffer a
-// quarter of a second ahead.
+// at the speed chosen (the player told the slower rate), the buffer
+// SND_AHEAD_MS above the player's own target.
 // TRLC-LINKS: REQ-DSO-275, REQ-DSO-265
 function sndTakeFeed(c) {
   const a = c.audio, t = c.take, p = c.play;
   if (!a.on) p.on = false; // the next Listen starts at the window again
   if (!a.on || !a.node || !c.takeOn || !t) return;
+  // a stream begun anew: the player holds nothing
+  // TRLC-LINKS: REQ-DSO-265
+  const anew = () => {
+    a.node.port.postMessage({ reset: true, srcRate: c.rate * p.speed });
+    a.stat = Object.assign({}, a.stat, { fillMs: 0, primed: false }); a.statAt = 0; a.sentMs = 0;
+  };
   if (!p.on) {
     p.on = true;
     p.fed = p.speed;
     if (p.pos < c.tview.from || p.pos >= c.tview.from + c.tview.span) p.pos = Math.floor(c.tview.from);
-    a.node.port.postMessage({ reset: true, srcRate: c.rate * p.speed });
+    anew();
     a.filt = null;
   }
-  if (p.fed !== p.speed) { p.fed = p.speed; a.node.port.postMessage({ reset: true, srcRate: c.rate * p.speed }); }
-  const fill = (a.stat && a.stat.fillMs) || 0;
-  if (a.stat && a.stat.primed && fill > 250) return;
+  if (p.fed !== p.speed) { p.fed = p.speed; anew(); }
+  // What the player holds now: its last report, what was sent since, less what
+  // it played since. (Its report comes four times a second, this call ten.)
+  const st = a.stat || {}, played = st.primed && a.statAt ? performance.now() - a.statAt : 0;
+  const ms = (st.targetMs || 200) + SND_AHEAD_MS - Math.max(0, (st.fillMs || 0) + (a.sentMs || 0) - played);
+  if (ms < 20) return;
   const lo = Math.floor(c.tview.from), hi = Math.min(t.n, Math.ceil(c.tview.from + c.tview.span));
   if (hi - lo < 16) return;
-  let n = Math.round(c.rate * 0.1);
+  const perMs = c.rate * p.speed / 1000;
+  let n = Math.round(ms * perMs);
   const v1 = new Float32Array(n), v2 = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     if (p.pos >= hi || p.pos < lo) {
@@ -237,6 +272,7 @@ function sndTakeFeed(c) {
     v1[i] = t.c1[p.pos]; v2[i] = t.c2[p.pos];
     p.pos++;
   }
+  a.sentMs = (a.sentMs || 0) + n / perMs;
   if (n > 0) sndAudioFeed(c, v1.subarray(0, n), v2.subarray(0, n), false);
 }
 
@@ -251,9 +287,12 @@ async function sndPump(c, gen) {
     try {
       const r = await ask(url, { method: "POST", cache: "no-store" }, ASK_LONG_MS);
       if (!r.ok) throw new Error("HTTP " + r.status);
-      sndIngest(c, await r.arrayBuffer());
+      const buf = await r.arrayBuffer();
+      if (gen !== c.gen) return; // an answer for the stream that was left
+      sndIngest(c, buf);
       c.err = "";
     } catch (e) {
+      if (gen !== c.gen) return;
       c.err = String(e.message || e);
       await new Promise((res) => setTimeout(res, 600));
     }
@@ -285,7 +324,7 @@ function sndClientStart(c) {
 function sndClientStop(c) {
   c.shown = false;
   c.gen++;
-  if (c.audio.on) sndClientListen(c, false);
+  sndClientListen(c, false); // also one that is still starting
 }
 
 // sndClientLatest is the newest n samples of channel ch that are one signal
@@ -383,6 +422,18 @@ function sndDC(d, x, fs) {
   }
 }
 
+// sndMatchAB takes the comparison r of the circuit's input on lane abIn with its
+// output on the other into the listening to their difference: match, output over
+// input, is what the input is taken times, and the output's delay in samples.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-271
+function sndMatchAB(c, r, abIn) {
+  const a = c.audio;
+  if (a.abIn !== abIn) { a.abIn = abIn; a.delay = []; }
+  if (!r.ok) return;
+  a.abMatch = r.match > 0 ? r.match : 1;
+  a.abDelay = r.delayOK ? Math.max(0, Math.round(r.delayS * c.rate)) : 0;
+}
+
 // sndAudioFeed turns a block into the player's two outputs: the source, the
 // DC blocker, high-pass and low-pass, the gain (auto: the measured peak to a
 // quarter of full scale, held through quiet so noise is not raised), volume
@@ -397,11 +448,11 @@ function sndAudioFeed(c, v1, v2, gap) {
   else if (a.src === "st") { L.set(v1); R.set(v2); }
   else if (a.src === "ab") {
     // The output less the input, matched in gain and delay (A/B's figures).
-    const d = Math.max(0, Math.min(4096, a.abDelay | 0)), line = a.delay;
+    const d = Math.max(0, Math.min(4096, a.abDelay | 0)), line = a.delay, vi = a.abIn ? v2 : v1, vo = a.abIn ? v1 : v2;
     for (let i = 0; i < n; i++) {
-      line.push(v1[i]);
+      line.push(vi[i]);
       const x = line.length > d ? line[line.length - 1 - d] : 0;
-      L[i] = v2[i] - a.abMatch * x;
+      L[i] = vo[i] - a.abMatch * x;
     }
     if (line.length > 8192) line.splice(0, line.length - 8192);
     R.set(L);
@@ -448,41 +499,67 @@ function sndWorkletMsg(c, e) {
     if (a.probe.bursts.length > 50) a.probe.bursts.shift();
     return;
   }
-  a.stat = m;
+  a.stat = m; a.statAt = performance.now(); a.sentMs = 0;
 }
 
 // sndClientListen starts or stops playing the stream (a user's tap or click
-// must start audio). It resolves to whether it plays; err says why not.
+// must start audio). It resolves to whether it plays; it throws why not, and
+// the next start begins anew. A stop, or a leave, during the start holds.
 // TRLC-LINKS: REQ-DSO-265
 async function sndClientListen(c, on) {
-  const a = c.audio;
+  const a = c.audio, run = a.run = (a.run || 0) + 1;
   if (!on) {
     a.on = false;
     if (a.ctx) a.ctx.suspend();
     return false;
   }
-  if (!a.ctx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    a.ctx = new AC({ latencyHint: "interactive" });
-    const opts = { srcRate: c.rate, targetMs: 160 };
-    if (a.ctx.audioWorklet) {
-      await a.ctx.audioWorklet.addModule("sound_worklet.js");
-      a.node = new AudioWorkletNode(a.ctx, "sound-player", { numberOfInputs: 0, outputChannelCount: [2],
-        processorOptions: opts });
-      // TRLC-LINKS: REQ-DSO-265
-      a.node.port.onmessage = (e) => sndWorkletMsg(c, e);
-    } else {
-      // Plain http (the scope's pages): no AudioWorklet outside a secure
-      // context, so the same player runs on this thread.
-      a.node = sndMainPlayer(c, a.ctx, opts);
-    }
-    a.node.connect(a.ctx.destination);
+  if (!a.node) {
+    if (!a.opening) a.opening = sndOpenPlayer(c).finally(() => { a.opening = null; });
+    await a.opening;
+    if (run !== a.run) return a.on;
   }
   await a.ctx.resume();
+  if (run !== a.run) { if (!a.on) a.ctx.suspend(); return a.on; }
   a.node.port.postMessage({ reset: true });
   a.filt = null;
   a.on = true;
   return true;
+}
+
+// sndOpenPlayer makes the audio context and the player on it, kept only when
+// both are there.
+// TRLC-LINKS: REQ-DSO-265
+async function sndOpenPlayer(c) {
+  const a = c.audio, AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ latencyHint: "interactive" });
+  const opts = { srcRate: c.rate, targetMs: 160 };
+  try {
+    let node;
+    if (ctx.audioWorklet) {
+      await ctx.audioWorklet.addModule("sound_worklet.js");
+      node = new AudioWorkletNode(ctx, "sound-player", { numberOfInputs: 0, outputChannelCount: [2],
+        processorOptions: opts });
+      // TRLC-LINKS: REQ-DSO-265
+      node.port.onmessage = (e) => sndWorkletMsg(c, e);
+    } else {
+      // Plain http (the scope's pages): no AudioWorklet outside a secure
+      // context, so the same player runs on this thread.
+      node = sndMainPlayer(c, ctx, opts);
+    }
+    node.connect(ctx.destination);
+    a.ctx = ctx; a.node = node;
+  } catch (e) {
+    ctx.close();
+    throw e;
+  }
+}
+
+// sndStreamText is a running stream's rate and what was lost of it: gap-free
+// is said of a stream that lost nothing.
+// TRLC-LINKS: REQ-DSO-265
+function sndStreamText(h) {
+  const n = h.losses || 0;
+  return (n ? "" : "gap-free ") + (h.rate / 1000).toFixed(1) + " kSa/s" + (n ? ` · ${n} ${n === 1 ? "loss" : "losses"}` : "");
 }
 
 // sndMainPlayer is the player (sound_worklet.js's SoundPlayerCore) behind a

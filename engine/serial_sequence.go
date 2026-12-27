@@ -46,10 +46,11 @@ func nativeLimit(proto int) int {
 	return 4
 }
 
-// SequenceNeeded reports a request beyond the protocol's native matcher.
+// SequenceNeeded reports a request beyond the protocol's native matcher, which
+// compares a UART's low eight bits only.
 // TRLC-LINKS: REQ-DSO-013
 func SequenceNeeded(p SerialParams) bool {
-	return len(p.Pattern) != 0 || len(p.Bytes) > nativeLimit(p.Proto)
+	return len(p.Pattern) != 0 || len(p.Bytes) != 0 && p.Proto == SerUART && UnitMask(p) > 0xff || len(p.Bytes) > nativeLimit(p.Proto)
 }
 
 // PatternOf is the request as tokens: Pattern, or Bytes as exact units.
@@ -83,7 +84,9 @@ func SerialUntold(p SerialParams) string {
 	return ""
 }
 
-// UnitMask covers one decoded unit of the protocol.
+// UnitMask covers one decoded unit of the protocol: the one place that says how
+// wide a bus's units are (the page's stUnitMask is its twin). A UART's and a
+// Manchester's have the word length set.
 // TRLC-LINKS: REQ-DSO-013
 func UnitMask(p SerialParams) int {
 	switch p.Proto {
@@ -107,7 +110,7 @@ func UnitMask(p SerialParams) int {
 		// a data word's low 31 bits (a pattern unit is an int, 32 bits on the
 		// scope); the request and acknowledge fit too
 		return 0x7fffffff
-	case SerManchester:
+	case SerUART, SerManchester:
 		bits := p.Bits
 		if bits <= 0 || bits > 16 {
 			bits = 8
@@ -115,6 +118,16 @@ func UnitMask(p SerialParams) int {
 		return 1<<bits - 1
 	}
 	return 0xff
+}
+
+// TokenMask covers one token of a match as the scope's editor holds it: a unit,
+// or a byte of one that is held as its bytes (JoinUnits).
+// TRLC-LINKS: REQ-DSO-013
+func TokenMask(p SerialParams) int {
+	if _, wide := unitWidths(p.Proto, 0); wide {
+		return 0xff
+	}
+	return UnitMask(p)
 }
 
 // FramedProtocol decoders validate whole frames; a data sequence on them

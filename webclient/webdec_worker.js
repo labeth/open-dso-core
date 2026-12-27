@@ -144,6 +144,7 @@ async function wdLoop(gen) {
       }
       if (wd.stat) wdStatus(true); // the last word on the session before
       wd.stat = wdNewStat(hdr);
+      wd.refused = false; // the session before's
     }
     for (const c of rep.chunks) {
       wd.sess.feedChunk(c);

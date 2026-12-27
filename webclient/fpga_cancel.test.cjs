@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('app_superres.js','utf8');
 const reset=source.slice(source.indexOf('$("srReset").onclick'),source.indexOf('\n',source.indexOf('$("srReset").onclick')));
-const run=source.slice(source.indexOf('$("srFpga").onclick'));
+const run=fs.readFileSync('ask.js','utf8')+source.slice(source.indexOf('$("srFpga").onclick'));
 (async()=>{
  const els={};for(const id of ['srReset','srFpga','srCh','srK','srFpgaN','srFpgaMatch','srFpgaPts','srFpgaTol'])els[id]={value:'',checked:false,classList:{
   // TRLC-LINKS: REQ-DSO-141
@@ -11,7 +11,7 @@ const run=source.slice(source.indexOf('$("srFpga").onclick'));
   remove(){}}};
  let message,shown=false,signal;
  // TRLC-LINKS: REQ-DSO-141
- const c={$:id=>els[id],sr:{fpga:{old:true}},frame:{c1:[20,200],tdiv_s:1},FPGA_WINDOW:32,AbortController,
+ const c={$:id=>els[id],sr:{fpga:{old:true}},frame:{c1:[20,200],tdiv_s:1},FPGA_WINDOW:32,AbortController,AbortSignal,DOMException,setTimeout,clearTimeout,
  // TRLC-LINKS: REQ-DSO-141
  srExitView(){},
  // TRLC-LINKS: REQ-DSO-141

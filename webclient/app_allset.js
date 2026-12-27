@@ -143,7 +143,7 @@ const ALL_WHEN = [
   [".dec-i2c", "with I²C decoding"], [".dec-spi", "with SPI decoding"], [".dec-clkdata", "with SPI or a clocked two-line bus (PS/2, SWD, MDIO, Wiegand, encoder, stepper, SD, PDI, cJTAG, Maple, caliper)"], [".dec-uart", "with UART decoding"],
   [".dec-can", "with CAN decoding"], [".dec-sent", "with SENT decoding"], [".dec-word", "with UART or Manchester decoding"],
   [".dec-rate", "with a one-line protocol whose rate is a setting (UART, Manchester, CAN, MIL-1553, ARINC, USB, FlexRay, LIN, Modbus)"],
-  [".dec-single", "with a one-line protocol"], [".dec-polarity", "with UART, I²C, SPI, SENT or MIL-1553 decoding"],
+  [".dec-single", "with a one-line protocol"], [".dec-polarity", "with UART, I²C, SPI, SENT, MIL-1553, CAN or FlexRay decoding"],
   ["#decRoles", "once a decode protocol is chosen"], ["#acqnRow", "in Average, ERes or Precision acquisition"],
   ["#precisionRateLabel", "in Precision acquisition"], ["#capLive", "while a captured window is reviewed"],
 ];

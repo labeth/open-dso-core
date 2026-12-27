@@ -62,6 +62,13 @@ type DrawnWith struct {
 // Take keeps what the picture just drawn was drawn with.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
 func (d *DrawnWith) Take() {
+	drawing.Lock()
+	defer drawing.Unlock()
+	d.take()
+}
+
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
+func (d *DrawnWith) take() {
 	measMu.Lock()
 	d.meas = measSlots
 	measMu.Unlock()
@@ -88,12 +95,19 @@ func (d *DrawnWith) put(again bool) {
 	readHold.mu.Unlock()
 }
 
-// Again runs draw on what was taken, however long ago; what the next picture is
-// drawn with is as before after it.
+// Again draws frame f under hud on what was taken, however long ago; what the
+// next picture is drawn with is as before after it.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
-func (d *DrawnWith) Again(draw func()) {
+func (d *DrawnWith) Again(sf Canvas, f *sample.Frame, hud HUD) {
+	drawing.Lock()
+	defer drawing.Unlock()
+	d.again(func() { draw(sf, f, hud, nil) })
+}
+
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
+func (d *DrawnWith) again(draw func()) {
 	var now DrawnWith
-	now.Take()
+	now.take()
 	d.put(true)
 	defer now.put(false)
 	draw()

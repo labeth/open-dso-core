@@ -197,3 +197,38 @@ func TestAPatternTwiceInOneI2CTransaction(t *testing.T) {
 		}
 	}
 }
+
+// A nine-bit UART's match compares all nine bits: 1FF is not FF, 55 is not 155,
+// and the native matcher, which has eight, is not given it.
+// TRLC-LINKS: REQ-DSO-013
+func TestNineBitUARTMatch(t *testing.T) {
+	word := func(vals ...int) (sp []decode.Span) {
+		for i, v := range vals {
+			sp = append(sp, decode.Span{Kind: SpanData, Val: v, I0: 100 * i, I1: 100*i + 99})
+		}
+		return sp
+	}
+	nine := SerialParams{Proto: SerUART, Bits: 9}
+	if got := UnitMask(nine); got != 0x1ff {
+		t.Fatalf("a unit's mask is %X", got)
+	}
+	if UnitMask(SerialParams{Proto: SerUART}) != 0xff || UnitMask(SerialParams{Proto: SerUART, Bits: 7}) != 0x7f {
+		t.Fatal("eight and seven bits")
+	}
+	for _, c := range []struct{ want, at int }{{0x1ff, 100}, {0xff, 0}, {0x55, 300}, {0x155, 200}} {
+		p := nine
+		p.Bytes = []int{c.want}
+		if !SequenceNeeded(p) {
+			t.Errorf("%X goes to the matcher of eight bits", c.want)
+		}
+		if e := PatternOf(p)[0]; e.Mask != 0x1ff {
+			t.Errorf("%X with the mask %X", c.want, e.Mask)
+		}
+		if ok, at := SerialMatchSpans(word(0xff, 0x1ff, 0x155, 0x55), p, AnchorSpan{}); !ok || at != c.at {
+			t.Errorf("%X matches at %d (%v), want %d", c.want, at, ok, c.at)
+		}
+	}
+	if SequenceNeeded(nine) || SequenceNeeded(SerialParams{Proto: SerUART, Bytes: []int{0x55}}) {
+		t.Error("any word, and eight bits, need no sequence")
+	}
+}

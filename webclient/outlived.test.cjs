@@ -260,7 +260,7 @@ function zones(st) {
     srFpgaLevel: () => ({ level: 1, hysteresis: 1 }),
     // TRLC-LINKS: REQ-DSO-141
     chanName: (n) => "C" + n, FPGA_WINDOW: 4, AbortController });
-  vm.runInContext(sr.slice(at, sr.indexOf('\n};', at) + 3), p.c);
+  vm.runInContext(read('ask.js') + sr.slice(at, sr.indexOf('\n};', at) + 3), p.c);
   p.$("srCh").value = "3";
   p.$("srFpga").onclick(); await settle();
   eq(p.asked.length, 0, "C3 is not stacked as C1");
@@ -290,7 +290,7 @@ function zones(st) {
       srStatus() {},
       // TRLC-LINKS: REQ-DSO-019
       sendChan(k, n, v) { q.sent.push(v); } });
-    vm.runInContext(sr.slice(sr.indexOf('// TRLC-LINKS: REQ-DSO-019\nfunction srIngest'), sr.indexOf('// The stack view is a first-class')), q.c);
+    vm.runInContext(sr.split('\n').find((l) => l.startsWith('function srScaled')) + sr.slice(sr.indexOf('// TRLC-LINKS: REQ-DSO-019\nfunction srIngest'), sr.indexOf('// The stack view is a first-class')), q.c);
     q.c.srIngest({ cols: 4, sample_s: 1 });
     return q;
   };
@@ -389,7 +389,7 @@ function zones(st) {
     // TRLC-LINKS: REQ-DSO-274
     sndClientStop() { stops++; } });
   const so = read('app_sound.js');
-  vm.runInContext(so.slice(so.indexOf('// TRLC-LINKS: REQ-DSO-274\nfunction sndSetView'), so.indexOf('// sndPref reads')), p.c);
+  vm.runInContext(so.split('\n').find((l) => l.startsWith('function sndCyclesNew')) + '\n' + so.slice(so.indexOf('// TRLC-LINKS: REQ-DSO-274\nfunction sndSetView'), so.indexOf('// sndPref reads')), p.c);
   p.c.WS_HOOKS[0].enter("sound");
   for (const f of p.c.CAPS_HOOKS) f();
   eq([starts, stops], [1, 0], "a scope with an audio stream: started once");

@@ -36,4 +36,23 @@ assert.deepEqual([...c.dcfg.result.bytes], [0x3C], "SPI: the cut byte is not gue
 c.dcfg.proto = "midi";
 c.computeDecode();
 assert.deepEqual([...c.dcfg.result.bytes], [0x90], "MIDI: the message the record cut claims no bytes");
+// a record that ends (or opens) before the screen does is cut where it ends:
+// the empty columns beside it are no idle line
+const { frameDisplay } = require('./binframe.js');
+const trace = { ch: 0, codes: new Uint8Array(300).fill(200), fmt: { min: 0, max: 255, frac: 0 }, scale: { per_code_v: 1, codes_per_div: 25, zero: 128 } };
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-207
+const read = (margins, proto, at) => {
+  c.frame = frameDisplay({ cols: 0, traces: [{ ...trace, ...margins }] });
+  c.dcfg.proto = proto;
+  const spans = [{ i0: at, i1: at + 50, text: "55", kind: "start" }, { i0: at, i1: at + 50, text: "55", kind: "data", val: 0x55 }];
+  // TRLC-LINKS: REQ-DSO-207
+  c.decodeMore = () => ({ ok: true, proto, text: "55", bytes: [0x55], meta: {}, spans });
+  c.computeDecode();
+  return [...c.dcfg.result.bytes];
+};
+assert.deepEqual(read({}, "lin", 190), [0x55], "LIN: whole, the line idle after it");
+assert.deepEqual(read({ tail: 400 }, "lin", 240), [], "LIN: cut by the record's end, the screen going on");
+assert.deepEqual(read({ tail: 400 }, "lin", 190), [0x55]);
+assert.deepEqual(read({ head: 400 }, "midi", 410), [], "MIDI: cut by the record's start, the screen beginning earlier");
+assert.deepEqual(read({ head: 400 }, "midi", 460), [0x55]);
 console.log('ALL PASS');

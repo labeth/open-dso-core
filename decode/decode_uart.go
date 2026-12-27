@@ -310,7 +310,7 @@ func UART(codes []uint8, colTimeS float64, cfg UARTCfg) Result {
 	}
 	return Result{
 		OK: true, Proto: protoUART, Spans: spans, Text: strings.Join(toks, " "),
-		Bytes: bytes, Baud: int(math.Round(baud)), SPB: spb, Thr: S.threshold,
+		Bytes: bytes, Baud: int(math.Round(baud)), SPB: spb, Thr: asCaptured(S.threshold, cfg.Inverted),
 	}
 }
 

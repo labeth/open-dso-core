@@ -110,5 +110,13 @@ const look = () => JSON.stringify({ records: ej.st.records, rejected: ej.st.reje
   assert.equal(ej.st.records, 1, "records of two offsets are folded into one eye");
   assert.ok(ej.armed, "and folding goes on");
   assert.ok(renders > 0);
+  // at 2 mV/div the trace is the 10 mV range's, magnified five times: the
+  // figure is of the signal, 20 codes of 0.4 mV and no longer five times that
+  const small = (k) => { const f = raw(k); f.vpc1 = 0.0004; f.c1 = prbs(8000, 20.3, 3 + 0.37 * k).map((c) => (c > 128 ? 138 : 118)); return f; };
+  context.st.zoom1 = 5; ej.st = EJ.ejNew({ eyeW: 384, eyeH: 166 }); ej.vpc0 = 0; ej.armed = true;
+  for (let k = 0; k < 60; k++) { reply = small(k); now += 300; await context.ejLoop(1); }
+  const em = EJ.ejResult(ej.st).eyeMetrics, mv = em.eyeHeightCodes * ej.vpc * 1000;
+  assert.ok(mv > 5 && mv <= 8.5, "an 8 mV signal's eye is " + mv + " mV high");
+  assert.equal(context.ejHeightText(em), em.eyeHeightCodes * ej.vpc + " V");
   console.log("ALL PASS");
 })().catch((e) => { console.error(e); process.exit(1); });

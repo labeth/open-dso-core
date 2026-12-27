@@ -136,6 +136,8 @@ function frameDisplay(h) {
   for (const t of h.traces) {
     const n = t.ch + 1, head = t.head | 0, tail = t.tail | 0;
     const words = t.codes || t.raw;
+    if (head > 0) f.head = head; // the screen's columns before and after the record
+    if (tail > 0) f.tail = tail;
     if (words || head + tail > 0) {
       const w = words || new Uint8Array(0), len = head + w.length + tail;
       if (cols > 0 && len !== cols && !h.raw) return null;

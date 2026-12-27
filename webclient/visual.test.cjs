@@ -225,6 +225,12 @@ function uartWave(packets, baud, dt, stop, breakS) {
   const st = c.visNew("stepper");
   c.visIngest(st, { spans: ["F1", "F2", "F3", "R2"].map((t, i) => ({ i0: i * 1000, i1: i * 1000, kind: "data", text: t, val: 1 })) }, 0, 1e-6);
   assert.equal(st.pos, 2); assert.equal(st.fwd, false, "the last step backward");
+  // an encoder's marks are a cycle, four counts, apart: 100 us each here, forward and back
+  for (const [marks, want] of [[["F1", "F5", "F9"], 40000], [["F1", "R-3", "R-7"], -40000], [["F1", "F5", "R4", "R0"], -1 / 3e-4]]) {
+    const q = c.visNew("quad");
+    c.visIngest(q, { spans: marks.map((t, i) => ({ i0: i * 100, i1: i * 100, kind: "data", text: t, val: 1 })) }, 0, 1e-6);
+    assert.ok(Math.abs(q.speed - want) < 1e-6 * Math.abs(want), "encoder speed " + q.speed + ", want " + want);
+  }
   const t = c.visNew("uart");
   for (const b of Buffer.from("Hi\r\nthere\x1b[31m!\x08?\x01")) c.visIngestUnits(t, [b], 0);
   assert.equal(t.text, "Hi\nthere?·", "CR LF one line, the escape dropped, backspace, a dot for a control byte");
@@ -305,6 +311,11 @@ function uartWave(packets, baud, dt, stop, breakS) {
   assert.ok(best < 1e-6, "the left samples are the sine's");
   const r = c.audioStats(a.ch[1], a.raw[1], a.bits);
   assert.ok(Math.abs(r.peakDb - 20 * Math.log10(0.25)) < 0.3, "the right channel's peak at -12 dBFS: " + r.peakDb);
+  // left and right of one frame, whichever word the record opens in
+  for (const cut of [0, 0.5, 1, 1.5].map((w) => Math.round(w * slot * bitS / dt))) {
+    const e = c.audioFromI2S(ws.slice(cut), sd.slice(cut), dt, {}); // the right is the left's sample at -1/2
+    assert.ok(e.ch[0].every((v, k) => Math.abs(e.ch[1][k] + v / 2) < 1e-6), "one frame's two words, the record from sample " + cut);
+  }
   // digital silence: the data line held low is silence at the word select's rate, not "not I2S"
   const q = c.audioFromI2S(ws, ws.map(() => 25), dt, {});
   assert.ok(q.ok, "silence decodes: " + q.error);

@@ -104,6 +104,7 @@ function audioFromI2S(ws, sd, dt, opts) {
     const x0 = E[k].x;
     if (x0 + (delay + bits) * bit >= W.n) break;
     const lr = (E[k].dir < 0) !== !!opts.swap ? 0 : 1; // falling to low: the left word follows
+    if (lr === 1 && !ch[0].length) continue; // a frame opens on its left word: the channels kept in step
     let v = 0;
     for (let b = 0; b < bits; b++) {
       const at = x0 + (delay + b + 0.5) * bit;

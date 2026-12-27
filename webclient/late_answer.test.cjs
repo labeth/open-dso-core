@@ -211,6 +211,14 @@ const ended = (f) => Promise.race([f.then((v) => v, () => "an error"), new Promi
   p.c.dsPoll(); await new Promise((r) => setTimeout(r, 100));
   eq(p.c.ds.statusBusy, false, "the retained capture's status lost");
 
+  // ---- the FPGA stack's answer lost: Stack works again
+  p = page({ sr: {}, frame: { c1: [1], c2: [1] }, AbortController, FPGA_WINDOW: 4,
+    // TRLC-LINKS: REQ-DSO-141
+    srNum: () => 20, srFpgaLevel: () => ({ level: 1, hysteresis: 1 }), srStatus() {}, chanName: String });
+  vm.runInContext(cut('app_superres.js', '$("srFpga").onclick', '\n};') .replace(/ASK_FILE_MS \+ records \* 1000/, "30") + "\n};", p.c);
+  eq(await ended(p.els.srFpga.onclick()), undefined, "the FPGA stack, no answer");
+  eq(p.c.sr.fpgaBusy, false, "Stack works again");
+
   if (bad.length) { console.log(bad.join("\n")); process.exit(1); }
   console.log('ALL PASS');
 })().catch((e) => { console.log(e); process.exit(1); });

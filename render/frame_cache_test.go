@@ -235,10 +235,38 @@ func TestDrawnAgainIsNoPictureMore(t *testing.T) {
 		Render(page, f, hud)
 		with.Take()
 		fresh := NewImage565(&Metrics800x480)
-		with.Again(func() { Render(fresh, f, hud) })
+		with.Again(fresh, f, hud)
 		if !bytes.Equal(page.Pix, fresh.Pix) {
 			t.Fatalf("picture %d drawn again is another", i)
 		}
+	}
+}
+
+// A screenshot drawn between two pictures of the display leaves them alone: the
+// readings stay where they were, and the picture drawn again is the same.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
+func TestScreenshotsLeaveTheDisplayAlone(t *testing.T) {
+	ResetShellHold()
+	defer ResetShellHold()
+	f, tall := measFrame(rand.New(rand.NewSource(5)), 830001), measFrame(rand.New(rand.NewSource(5)), 830000)
+	for i := range tall.Traces[0].Codes8 {
+		tall.Traces[0].Codes8[i] = []uint8{30, 226}[i/200%2] // through both rows: the readings go to their own
+	}
+	hud := HUD{SampleS: 1e-6, Running: true, TdivS: 1e-4}
+	hud.UI.WS, hud.UI.Scope = wsview.Scope, &wsview.ScopePane{}
+	hud.Ch[0] = Channel{VdivV: 1, Probe: 1, Show: true}
+	page, shot, fresh := NewImage565(&Metrics800x480), NewImage565(&Metrics800x480), NewImage565(&Metrics800x480)
+	Render(page, f, hud)
+	at := readHold.at
+	RenderAside(shot, tall, hud)
+	if readHold.at != at {
+		t.Errorf("the display's readings are at %d after a screenshot, were at %d", readHold.at, at)
+	}
+	var with DrawnWith
+	with.Take()
+	with.Again(fresh, f, hud)
+	if !bytes.Equal(page.Pix, fresh.Pix) {
+		t.Error("the picture drawn again is another")
 	}
 }
 
@@ -270,7 +298,7 @@ func TestDrawnAgainKeepsThePicturesReadouts(t *testing.T) {
 	m.Take()
 	due()
 	var again, now any
-	m.Again(func() { again = chanMeasure(&next, hud, 0) })
+	m.again(func() { again = chanMeasure(&next, hud, 0) })
 	if again != any(page) {
 		t.Error("drawn again, the readout was measured anew")
 	}

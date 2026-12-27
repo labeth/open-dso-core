@@ -21,7 +21,7 @@ if (typeof sliceChannel === "undefined" && typeof require !== "undefined") {
   const _d = require("./decode.js");
   globalThis.sliceChannel = _d.sliceChannel;
   globalThis.logicAt = _d.logicAt;
-  globalThis.snapRate = _d.snapRate;
+  Object.assign(globalThis, { snapRate: _d.snapRate, turnedOver: _d.turnedOver, turnedCfg: _d.turnedCfg, levelsOf: _d.levelsOf });
 }
 
 // TRLC-LINKS: REQ-DSO-018
@@ -75,13 +75,7 @@ function decodeFlexRay(codes, colTimeS, cfg) {
   cfg = cfg || {};
   const minSPB = 3;
   const tssMinLowBits = 4; // "~5 bit-times of LOW" — accept a little short for jitter
-  if (cfg.inverted) { // the line rests low
-    const inv = new Float64Array(codes.length);
-    for (let i = 0; i < codes.length; i++) { const x = codes[i]; inv[i] = x < 0 ? x : 255 - x; }
-    codes = inv;
-    cfg = Object.assign({}, cfg);
-    if (cfg.threshold != null) cfg.threshold = 255 - cfg.threshold;
-  }
+  if (cfg.inverted) { codes = turnedOver(codes); cfg = turnedCfg(cfg); } // the line rests low
   const S = sliceChannel(codes, { threshold: cfg.haveThr ? cfg.threshold : undefined });
   if (!S.ok) return fxFail(S.reason);
   if (S.edges.length < 2) return fxFail("too few edges");
@@ -232,7 +226,7 @@ function decodeFlexRay(codes, colTimeS, cfg) {
   // read as a confident frame.
   return { ok: goodFrames > 0, error: goodFrames > 0 ? null : "no CRC-valid FlexRay frame", proto: "flexray",
     spans, text: toks.join(" "), bytes,
-    meta: { bitrate: baud, samplesPerBit: T, threshold: S.threshold, lowRail: S.lowRail, highRail: S.highRail, frames } };
+    meta: { bitrate: baud, samplesPerBit: T, ...levelsOf(S, cfg.inverted), frames } };
 }
 
 if (typeof module !== "undefined" && module.exports)

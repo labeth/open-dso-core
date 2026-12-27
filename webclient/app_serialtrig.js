@@ -26,7 +26,7 @@ function stParsePattern(s, maxValue = 255) {
     if (/^sof$/i.test(t)) { pattern.push({ kind: 1, value: 0, mask: 0 }); plain = false; continue; }
     if (/^cmd$/i.test(t)) { pattern.push({ kind: 2, value: 0x10000, mask: 0x10000 }); plain = false; continue; }
     if (/^sts$/i.test(t)) { pattern.push({ kind: 2, value: 0x80, mask: 0x80 }); plain = false; continue; }
-    if (!/^(0x)?[0-9a-fA-F?]{1,5}$/.test(t)) return null;
+    if (!/^(0x)?[0-9a-fA-F?]{1,8}$/.test(t)) return null;
     const digits = t.replace(/^0x/i, "");
     const value = parseInt(digits.replace(/\?/g, "0"), 16);
     let mask = /^\?+$/.test(digits) ? 0 : parseInt(digits.replace(/[0-9a-fA-F]/g, "F").replace(/\?/g, "0"), 16);
@@ -38,6 +38,12 @@ function stParsePattern(s, maxValue = 255) {
     pattern.push({ kind: 2, value, mask });
   }
   return plain ? { bytes: pattern.map(p => p.value), pattern: [] } : { bytes: [], pattern };
+}
+// stUnitMask covers one unit of protocol P with words of so many bits (Go UnitMask).
+// TRLC-LINKS: REQ-DSO-206
+function stUnitMask(P, bits) {
+  if (P === 1 || P === 4) return 2 ** (bits > 0 && bits <= 16 ? bits : 8) - 1;
+  return { 5: 0xf, 7: 0xffff, 8: 0x7ffff, 26: 0xffffff, 28: 0x7fffffff, 29: 0xffff, 30: 0xffff, 31: 1, 32: 1, 35: 0xf, 49: 0x7fffffff, 52: 0xffff }[P] || 0xff;
 }
 // TRLC-LINKS: REQ-DSO-206
 function stParseAddr(s) {
@@ -120,8 +126,7 @@ function stParams(base = stScope) {
   // TRLC-LINKS: REQ-DSO-206
   const rc = r => (r > 1 ? r - 1 : 0);           // dcfg role 1..4 → engine chan 0..3
   const addr = stParseAddr($("stAddr").value);
-  const bits = Math.max(1, Math.min(16, dcfg.bits || 8));
-  const maxValue = P === 7 ? 65535 : P === 8 ? 0x7ffff : P === 5 ? 15 : P === 1 || P === 4 ? 2 ** bits - 1 : 255;
+  const maxValue = stUnitMask(P, dcfg.bits);
   const text = $("stBytes").value;
   if (!stParsed || stParsed.text !== text || stParsed.maxValue !== maxValue) stParsed = { text, maxValue, parsed: stParsePattern(text, maxValue) };
   const parsed = stParsed.parsed;
@@ -194,22 +199,26 @@ function stSetClock() {
 }
 
 // stMatchText writes the scope's match as this page types it: hex units, "??"
-// any unit, "A?" a nibble wildcard, ERR a decoder error, SOF a frame's start,
-// CMD a MIL-1553 command word.
+// any unit, "A?" a nibble wildcard (then with all the digits that a unit of the bus
+// has), ERR a decoder error, SOF a frame's start, CMD a MIL-1553 command word.
 // TRLC-LINKS: REQ-DSO-206
 function stMatchText(p) {
   // TRLC-LINKS: REQ-DSO-206
   const hex = (v, n) => v.toString(16).toUpperCase().padStart(n, "0");
   if (p.pattern && p.pattern.length) {
+    const unit = stUnitMask(p.proto, p.bits), digits = unit.toString(16).length;
     return p.pattern.map((u) => {
       if (u.kind === 4) return "ERR";
       if (u.kind === 1) return "SOF";
-      if (u.mask & u.value & 0x10000) return "CMD";
-      if ((u.mask & 0xff) === 0x80 && (u.value & 0x80)) return "STS";
-      const n = Math.max(2, (u.value || 0).toString(16).length);
-      if (!u.mask) return "?".repeat(n);
+      if (p.proto === 7 && u.mask & u.value & 0x10000) return "CMD";
+      if (u.mask === 0x80 && (u.value & 0x80)) return "STS";
+      if (!u.mask) return "??";
+      if (u.mask === unit) return hex(u.value, 2);
       let t = "";
-      for (let i = n - 1; i >= 0; i--) t += ((u.mask >> (4 * i)) & 15) === 15 ? hex((u.value >> (4 * i)) & 15, 1) : "?";
+      for (let i = digits - 1; i >= 0; i--) { // the top digit may be of fewer than four bits
+        const all = (unit >>> (4 * i)) & 15;
+        t += ((u.mask >>> (4 * i)) & all) === all ? hex((u.value >>> (4 * i)) & 15, 1) : "?";
+      }
       return t;
     }).join(" ");
   }

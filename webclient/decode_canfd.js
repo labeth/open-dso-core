@@ -551,7 +551,7 @@ function canDecodeAt(S, colTimeS, cfg, spb) {
   }
   if (frames === 0) return { res: canFail("no CAN frame found"), good: false };
   const res = { ok: true, error: null, proto: "canfd", spans, text: toks.join(" "), bytes,
-    meta: { threshold: S.threshold, samplesPerBit: spb, frames, dataBaud: found > 0 ? Math.round(1 / (found * colTimeS)) : 0 } };
+    meta: { bitrate: Math.round(1 / (spb * colTimeS)), threshold: S.threshold, samplesPerBit: spb, frames, dataBaud: found > 0 ? Math.round(1 / (found * colTimeS)) : 0 } };
   return { res, good };
 }
 

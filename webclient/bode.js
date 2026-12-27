@@ -44,9 +44,9 @@ function bodeLogTicks(f0, f1) {
 
 // TRLC-LINKS: REQ-DSO-125
 function bodeFmtHz(f) {
-  if (f >= 1e6) return (f / 1e6).toPrecision(3).replace(/\.?0+$/, "") + "M";
-  if (f >= 1e3) return (f / 1e3).toPrecision(3).replace(/\.?0+$/, "") + "k";
-  return f.toPrecision(3).replace(/\.?0+$/, "");
+  if (f >= 1e6) return String(+(f / 1e6).toPrecision(3)) + "M";
+  if (f >= 1e3) return String(+(f / 1e3).toPrecision(3)) + "k";
+  return String(+f.toPrecision(3));
 }
 
 // bodeDraw renders the plot onto a 2D context sized w×h. `pts` = {freq, gain_db,

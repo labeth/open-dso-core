@@ -4,7 +4,8 @@
 // and works on the other channel, C2 as well as C1. Run by TestNodeJS.
 "use strict";
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
-const { frameDisplay } = require("./binframe.js"), { frameLen, decodeUART } = require("./decode.js");
+const { frameDisplay } = require("./binframe.js"), { frameLen, decodeUART, decodeI2C, decodeSPI } = require("./decode.js"),
+  { decodeFlexRay } = require("./decode_flexray.js");
 
 // TRLC-LINKS: REQ-DSO-023
 const trace = (ch, codes) => Object.assign({ ch, fmt: { bits: 8, storage: "u8", mid: 128, min: 0, max: 255 },
@@ -36,6 +37,16 @@ for (const off of [0, 1]) {
   vm.createContext(c);
   vm.runInContext(core.slice(i, core.indexOf("\n}\n", i) + 3), c);
   assert.equal(c.measWhy("Vpp", f["m" + gone], gone), "No reading for C" + gone + " in this capture");
+}
+// inverted inputs turn the codes over: none are there to turn
+for (const cfg of [{ inverted: false }, { inverted: true }, { inverted: true, threshold: 100, haveThr: true }]) {
+  const line = new Uint8Array(500).map((_, i) => (i % 100 < 50 ? 60 : 200));
+  const mil = { module: { exports: {} } };
+  vm.createContext(mil);
+  vm.runInContext(["decode.js", "decode_manchester.js", "decode_mil1553.js"].map((f) => fs.readFileSync(f, "utf8")).join("\n") + "\nthis.mil = decodeMIL1553;", mil);
+  for (const [what, r] of [["uart", decodeUART(undefined, 1e-6, cfg)], ["i2c", decodeI2C(undefined, line, 1e-6, cfg)], ["i2c data", decodeI2C(line, undefined, 1e-6, cfg)],
+    ["spi", decodeSPI(undefined, line, 1e-6, cfg)], ["spi data", decodeSPI(line, undefined, 1e-6, cfg)], ["flexray", decodeFlexRay(undefined, 1e-6, cfg)], ["mil1553", mil.mil(undefined, 1e-6, cfg)]])
+    assert.ok(r.ok === false && /channel off/.test(r.error), what + " " + JSON.stringify(cfg) + ": " + r.error);
 }
 assert.equal(frameLen(null), 0);
 assert.equal(frameLen({}), 0);

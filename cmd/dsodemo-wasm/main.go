@@ -26,17 +26,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"sync"
 	"syscall/js"
-	"time"
 
 	"github.com/labeth/open-dso-core/simdemo"
 )
-
-// presentEvery is the least time between two pictures handed to the page:
-// the page draws at most this often, and the copy to JS costs the one
-// thread the demo has.
-const presentEvery = time.Second / 30
 
 // TRLC-LINKS: REQ-DSO-298
 func main() {
@@ -49,13 +42,14 @@ func main() {
 	d, err := simdemo.ParseDemo([]byte(cfg.Get("demo").String()))
 	if err != nil {
 		logf("%v", err)
+		host.Call("failed", err.Error())
 		return
 	}
-	var lcd struct {
-		sync.Mutex
-		at  time.Time
-		arr js.Value
-	}
+	lcd := simdemo.Pictures{Show: func(rgba []byte, w, h int) {
+		arr := js.Global().Get("Uint8ClampedArray").New(len(rgba))
+		js.CopyBytesToJS(arr, rgba)
+		host.Call("present", arr, w, h)
+	}}
 	o := simdemo.Options{
 		Logf: logf, Version: "demo", Stored: stored(cfg.Get("stored")), Turn: turn,
 		Persist: func(store, key string, val []byte) {
@@ -68,17 +62,7 @@ func main() {
 			}
 			host.Call("lamps", js.ValueOf(list))
 		},
-		OnPresent: func(rgba []byte, w, h int) {
-			lcd.Lock()
-			defer lcd.Unlock()
-			if time.Since(lcd.at) < presentEvery {
-				return
-			}
-			lcd.at = time.Now()
-			arr := js.Global().Get("Uint8ClampedArray").New(len(rgba))
-			js.CopyBytesToJS(arr, rgba)
-			host.Call("present", arr, w, h)
-		},
+		OnPresent: lcd.Present,
 	}
 	var handler http.Handler
 	o.Serve = func(h http.Handler) { handler = h }

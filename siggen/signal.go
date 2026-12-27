@@ -429,7 +429,7 @@ func (s *Signal) waveOptions(opts map[string]string) error {
 		e, e1 := strconv.Atoi(p[0])
 		w, e2 := strconv.ParseFloat(p[1], 64)
 		am, e3 := strconv.ParseFloat(p[2], 64)
-		if e1 != nil || e2 != nil || e3 != nil || e < 1 || w < 0 {
+		if e1 != nil || e2 != nil || e3 != nil || e < 1 || !(w >= 0) || math.IsInf(w, 0) || math.IsNaN(am) || math.IsInf(am, 0) {
 			return fmt.Errorf("glitch=%q: want EVERY≥1:WIDTH:AMP", g)
 		}
 		s.GlitchEvery, s.GlitchW, s.GlitchA = e, w, am

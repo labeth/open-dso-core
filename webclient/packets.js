@@ -336,10 +336,14 @@ function decodePackets(r, recordLen) {
   return g.out;
 }
 
-// pkBad reports an error anywhere in a packet: a fault of the whole, or a byte
-// read wrong or refused (Go Packet.Bad; a layer's is p.noteErr).
+// pkBad reports an error anywhere in a packet: a fault of the whole, a byte
+// read wrong or refused, or one its layer found, a checksum (Go Packet.Bad).
 // TRLC-LINKS: REQ-DSO-214
-function pkBad(p) { return !!p.err || (p.byteErr || []).includes(true); }
+function pkBad(p) { return !!p.err || !!p.noteErr || pkBytesBad(p); }
+// pkBytesBad reports a byte of the packet read wrong or refused, or a fault of
+// the whole: what its bytes' column marks.
+// TRLC-LINKS: REQ-DSO-214
+function pkBytesBad(p) { return !!p.err || (p.byteErr || []).includes(true); }
 
 // pkSpanFaults says of each span of a decode whether it is a fault, worked out
 // once a decode (Go decode.Faults, which the packets, the lanes and the lists
@@ -546,5 +550,5 @@ class PacketList {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { pkAddrText, pkBad, pkSpanFaults, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkRowKey, pkMatch };
+  module.exports = { pkAddrText, pkBad, pkBytesBad, pkSpanFaults, decodePackets, listedUnits, unitWord, PacketList, pkHex, pkString, pkKey, pkRowKey, pkMatch };
 }

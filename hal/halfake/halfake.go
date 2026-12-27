@@ -429,7 +429,7 @@ func (a acquirer) Wait(ctx context.Context, _ time.Duration) (hal.Status, error)
 		return hal.Status{}, a.b.waitErr
 	}
 	a.b.rec.Seq++
-	a.b.lastStatus = sample.Status{Triggered: !a.b.forceNext, Forced: a.b.forceNext, Done: true, Coherent: true, Record: a.b.rec}
+	a.b.lastStatus = sample.Status{Triggered: !a.b.forceNext && !a.b.armed.trigger.FreeRun, Forced: a.b.forceNext, Done: true, Coherent: true, Record: a.b.rec}
 	a.b.forceNext = false
 	a.b.state = hal.Ready
 	return a.b.lastStatus, nil
@@ -555,6 +555,8 @@ func (r readout) fill(w hal.Window, app setup, status sample.Status, f *sample.F
 	f.TrigKind = sample.HardwareNode
 	if status.Forced {
 		f.TrigKind = sample.Forced
+	} else if !status.Triggered {
+		f.TrigKind = sample.Untriggered
 	}
 	f.Match, f.Stream, f.Details = nil, sample.StreamPos{}, f.Details[:0]
 	f.Cond = sample.Conditioning{}

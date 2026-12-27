@@ -61,6 +61,7 @@ function srGateInstall(st, gLo, gHi) {
     C.cnt = new Float64Array(st.nbins); C.sumA = new Float64Array(st.nbins); C.cntA = new Float64Array(st.nbins);
   }
   st.gtpl = srGateTemplate(st.c[st.align].ref, gLo, gHi);
+  if (!st.gtpl) { st.frames = 0; return false; } // a flat gate: nothing to stack on, and no stack
   // SELF-CALIBRATED floor: scan the reference's own record off-gate. Ambient
   // content that already resembles the gate (filler humps against a smooth
   // single-bump template — a LOW-INFORMATION template) sets how selective the
@@ -68,7 +69,7 @@ function srGateInstall(st, gLo, gHi) {
   // junk that merely resembles the feature can't stack. Matches ≥0.93 in the
   // reference are taken to be the feature itself (periodic repeats) and do NOT
   // raise the floor — a repetitive signal keeps multi-hitting at the base floor.
-  if (st.gtpl) {
+  {
     // Exhaustive ambient calibration is quadratic for a long byte gate.
     // Use the most conservative calibrated floor when that scan exceeds
     // the interactive budget; never lower selectivity by skipping positions.

@@ -1,6 +1,6 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 "use strict";
-const ds = { id: null, abort: null, events: 0, lost: 0, lines: [], words: 0, reading: false, statusBusy: false };
+const ds = { id: null, abort: null, events: 0, lost: 0, lines: [], words: 0, reading: false, statusBusy: false, saving: false };
 // TRLC-LINKS: REQ-DSO-206
 function dsQuery(id) { return `epoch=${id.epoch}&record=${id.record}`; }
 // TRLC-LINKS: REQ-DSO-206
@@ -10,7 +10,7 @@ function dsMessage(text) { $("dsStatus").textContent = text; }
 // elements in the hardware's value layout (ADR-PROTOCOL-SEQUENCE-TRIGGER).
 // TRLC-LINKS: REQ-DSO-206
 function dsSequence(p) {
-  const unit = p.proto === 7 ? 0xffff : p.proto === 8 ? 0x7ffff : p.proto === 5 ? 0xf : p.proto === 4 ? 2 ** (p.bits || 8) - 1 : 0xff;
+  const unit = stUnitMask(p.proto, p.bits);
   const tokens = p.pattern.length ? p.pattern : p.bytes.map(value => ({ kind: 2, value, mask: unit }));
   let dataOnly = true;
   const elements = tokens.flatMap(t => {
@@ -54,6 +54,7 @@ function dsAutoFill(p) {
   if (q.proto === 3 && !(q.spiClockHz > 0) && m.colsPerClock > 0 && dt > 0) q.spiClockHz = Math.round(1 / (m.colsPerClock * dt));
   if (q.proto === 2 && !(q.i2cClockHz > 0) && m.colsPerClock > 0 && dt > 0) q.i2cClockHz = Math.round(1 / (m.colsPerClock * dt));
   if (q.proto === 5 && !(q.tickNs > 0) && m.tickSamples > 0 && dt > 0) q.tickNs = m.tickSamples * dt * 1e9;
+  if (q.proto === 5 && !(q.nibbles > 0)) q.nibbles = m.nibbles;
   return q;
 }
 // TRLC-LINKS: REQ-DSO-206
@@ -72,7 +73,8 @@ function dsConfig() {
   // decoder runs unfiltered.
   // Only the general image's UART, I²C and SPI match patterns natively; the
   // packet and line images match every pattern with the sequence trigger.
-  const native = [1, 2, 3].includes(p.proto) ? 4 : 0;
+  // Its bytes are eight bits: a UART's words of nine need the sequence.
+  const native = [1, 2, 3].includes(p.proto) && !(p.proto === 1 && p.bits > 8) ? 4 : 0;
   const sequence = p.pattern.length || p.bytes.length > native ? dsSequence(p) : null;
   if (sequence) p = { ...p, bytes: [] };
   if (!packet && p.bytes.length > 4) throw Error("Use a trigger pattern of at most four bytes.");
@@ -105,8 +107,9 @@ function dsConfig() {
     cfg.mil1553 = { enabled: true, channel: p.chA, inverted: p.inverted, bit_ticks: ticks, pattern: p.bytes[0] || 0, match_any: p.bytes.length === 0 };
   } else if (p.proto === 5) {
     const ticks = Math.round(p.tickNs / 8);
-    if (!Number.isFinite(ticks) || ticks < 4 || ticks > 0xffffff || p.nibbles < 1 || p.nibbles > 64) throw Error("Enter a SENT tick of at least 32 ns and 1–64 nibbles.");
-    cfg.sent = { enabled: true, channel: p.chA, inverted: p.inverted, tick_ticks: ticks, nibbles: p.nibbles, pattern, length: p.bytes.length };
+    const nibbles = p.nibbles || 8; // Auto, and none found: a whole frame's
+    if (!Number.isFinite(ticks) || ticks < 4 || ticks > 0xffffff || nibbles < 1 || nibbles > 64) throw Error("Enter a SENT tick of at least 32 ns and 1–64 nibbles.");
+    cfg.sent = { enabled: true, channel: p.chA, inverted: p.inverted, tick_ticks: ticks, nibbles, pattern, length: p.bytes.length };
   } else {
     if (p.chA === p.chB) throw Error("Clock and data must use different channels.");
     if (p.proto === 2) {
@@ -122,11 +125,15 @@ function dsConfig() {
       // A gap of 1.5 clock periods; under nine receiver clocks (a clock past
       // about 20 MHz) the fast image's receiver on the samples (spi_sample.v)
       // takes it, with a gap at least two clocks past one period and the data
-      // line at the clock's crossing, C2 sampling 23/16 ns after C1.
-      const period = 125e6 / hz, gap = Math.round(1.5 * period);
+      // line at the clock's crossing, C2 sampling 23/16 ns after C1, and at the
+      // scope's data delay after it; so does it take a delay that the other,
+      // which reads at the edge to 8 ns, would read the wrong bit with (Go
+      // PlanHardwareSPI).
+      const period = 125e6 / hz, gap = Math.round(1.5 * period), late = Number.isFinite(p.spiDelayNs) ? p.spiDelayNs : 0;
       cfg.spi = { enabled: true, clock_channel: p.chA, inverted: p.inverted, cpol: p.cpol, cpha: p.cpha, msb: p.msb,
         gap_ticks: gap, pattern, length: p.bytes.length };
-      if (gap < 9) Object.assign(cfg.spi, { gap_ticks: Math.max(gap, Math.ceil(period) + 2), delay: p.chA === 1 ? 23 : -23 });
+      if (gap < 9 || Math.abs(late) + 8 >= 0.5e9 / hz) Object.assign(cfg.spi, { gap_ticks: Math.max(gap, Math.ceil(period) + 2),
+        delay: Math.max(-128, Math.min(127, (p.chA === 1 ? 23 : -23) + Math.round(late * 16))) });
     }
   }
   return cfg;
@@ -162,7 +169,7 @@ function dsPacketConfig(p, cfg) {
     const ticks = Math.round(125e6 * 256 / p.baud);
     if (ticks < (p.proto === 6 ? 2048 : 1024) || ticks > 0xffffff || p.bytes.length > 8) throw Error("CAN and FlexRay streaming need a bit rate within the hardware range and at most eight bytes.");
     for (const b of p.bytes) pattern = (pattern << 8n) | BigInt(b);
-    cfg.packet = { enabled: true, protocol: p.proto, channel: ch, ticks, aux: p.proto === 6 ? (p.dataBaud > 0 ? Math.round(125e6 * 256 / p.dataBaud) : ticks) : 0, pattern: "@P", length: p.bytes.length };
+    cfg.packet = { enabled: true, protocol: p.proto, channel: ch, inverted: !!p.inverted, ticks, aux: p.proto === 6 ? (p.dataBaud > 0 ? Math.round(125e6 * 256 / p.dataBaud) : ticks) : 0, pattern: "@P", length: p.bytes.length };
   }
   cfg.json = JSON.stringify(cfg).replace('"@P"', pattern.toString());
   return cfg;
@@ -210,7 +217,7 @@ async function dsStart() {
     const cfg = dsConfig();
     const response = await dsRequest("/api/decoded/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: cfg.json || JSON.stringify(cfg) }, 2 * ASK_WRITE_MS); // the image, then the arm
     const id = await response.json(); ds.id = id; ds.abort = new AbortController(); ds.events = 0; ds.lost = 0; ds.lines = []; ds.words = 0; ds.reading = true;
-    $("dsEnd").disabled = false; $("dsRaw").disabled = true; $("dsEvents").textContent = "";
+    $("dsEnd").disabled = false; $("dsRaw").disabled = true; $("dsEvents").textContent = ""; $("dsCount").textContent = "0 events · 0 lost";
     dsMessage("Streaming decoded events. Waiting for the trigger."); void dsRead(id, ds.abort);
   } catch (error) { dsMessage(error.message); $("dsStart").disabled = false; }
 }
@@ -225,14 +232,14 @@ async function dsEnd() {
 }
 // TRLC-LINKS: REQ-DSO-206
 async function dsDownload() {
-  const id = ds.id; if (!id) return;
-  $("dsRaw").disabled = true;
+  const id = ds.id; if (!id || ds.saving) return;
+  ds.saving = true; $("dsRaw").disabled = true; // each press reads the whole record on the scope
   try {
     const response = await dsRequest(`/api/decoded/record.bin?${dsQuery(id)}&offset=0&words=${ds.words}`, {}, ASK_FILE_MS);
     const blob = await response.blob(), url = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = url; a.download = `scope-epoch-${id.epoch}-record-${id.record}.bin`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) { dsMessage(error.message); }
-  finally { if (ds.id === id && ds.words) $("dsRaw").disabled = false; }
+  finally { ds.saving = false; if (ds.id === id && ds.words) $("dsRaw").disabled = false; }
 }
 // dsGone resets the page when its session was ended elsewhere: Run, the
 // scope's keys, or no client for two minutes; or by the scope's restart (why).
@@ -250,7 +257,7 @@ async function dsPoll() {
     if (ds.id !== id) return;
     if (m.data_fault) { dsMessage("Acquisition data fault; raw capture is invalid."); $("dsRaw").disabled = true; return; }
     if (m.frozen && m.ready) {
-      ds.words = m.words; $("dsRaw").disabled = false;
+      ds.words = m.words; $("dsRaw").disabled = ds.saving;
       if (ds.reading) dsMessage(`${m.triggered ? "Triggered" : "Stopped"}: ${m.words * m.samples_per_word} samples/channel retained. Download before ending the session.`);
     }
   } catch (error) { if (ds.id === id) { if (/no longer active/.test(error.message)) dsGone(); else dsMessage(error.message); } }

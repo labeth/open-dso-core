@@ -160,9 +160,10 @@ async function precisionSampledFrame() {
 
 if(typeof document!=="undefined") {
 
+  let fits=0; // the last Fit pressed answers, whichever capture comes first
   // TRLC-LINKS: REQ-DSO-205
   document.getElementById("precisionFit").onclick=async()=>{
-    const out=document.getElementById("precisionFitResult");
+    const out=document.getElementById("precisionFitResult"), run=++fits;
     try {
       if(!frame)throw new Error("No capture yet.");
       const n=+document.getElementById("precisionChannel").value+1;
@@ -173,14 +174,16 @@ if(typeof document!=="undefined") {
         // (a stopped record arrives as min/max pairs too)
         out.textContent="Taking a capture of samples…";
         src=await precisionSampledFrame();
+        if(run!==fits)return;
         if(!src)throw new Error("Fit requires sampled data; min/max envelopes cannot be fitted and no capture of samples came. Run, or a faster time/div (a stopped record redraws from memory), or the Precision acquisition.");
       }
-      const ch=+document.getElementById("precisionChannel").value, model=document.getElementById("precisionModel").value;
+      const ch=n-1, model=document.getElementById("precisionModel").value;
       const sig=src["c"+(ch+1)], m=frame["m"+(ch+1)];
       if(!sig||!sig.length)throw new Error("This capture has no samples of CH"+n+".");
       const w=precisionWindow(sig,view.win.a,view.win.b,src.sample_s||src.col_span_s/src.cols,4096,src.rail), y=w.y, dt=w.dt;
+      if(y.every((v)=>v===y[0]))throw new Error("CH"+n+" is flat here: nothing to fit.");
       const fit=model==="periodic"?precisionPeriodicFit(y,dt,m&&m.freq,w.k):precisionFitSignal(y,dt,m&&m.freq,model,w.k);
-      const vpc=frame["vpc"+(ch+1)];
+      const vpc=src["vpc"+(ch+1)]; // the capture's own: V/div can have been turned since
       if(!(vpc>0))throw new Error("Capture calibration unavailable.");
       const rms=fit.rms*vpc, vpp=2*Math.abs(fit.amplitude)*vpc;
       out.textContent=model+" fit, CH"+(ch+1)+", capture "+src.seq+": "+eng(fit.hz,"Hz")+", "+eng(vpp,"V")+" pp; residual RMS "+eng(rms,"V")+
@@ -193,7 +196,7 @@ if(typeof document!=="undefined") {
       function line(a,color,fn){ctx.strokeStyle=color;ctx.beginPath();a.forEach((v,i)=>{const x=i/(a.length-1)*wd, yy=fn(v);if(i)ctx.lineTo(x,yy);else ctx.moveTo(x,yy);});ctx.stroke();}
       line(y,ink("c1", "#e8c546"),v=>100-(v-lo)/(hi-lo)*80);line(fit.fitted,ink("text", "#e6ecf2"),v=>100-(v-lo)/(hi-lo)*80);
       line(fit.residual,ink("sr"),v=>155-v/rr*30);ctx.fillStyle=ink("text", "#dddddd");ctx.fillText("Captured (yellow), fit (white)",8,12);ctx.fillText("Residual (cyan), ±"+eng(rr*vpc,"V"),8,122);
-    } catch(e) {out.textContent=e.message;}
+    } catch(e) {if(run===fits)out.textContent=e.message;}
   };
 }
 if(typeof module!=="undefined")module.exports={precisionFitSignal,precisionPeriodicFit,precisionWindow};

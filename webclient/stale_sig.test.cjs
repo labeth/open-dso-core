@@ -44,7 +44,7 @@ function bus() {
     add() {} },
   // TRLC-LINKS: REQ-DSO-214
   addEventListener(ev, f) { this["on" + ev] = f; } });
-  const c = { console, performance, PacketList: pk.PacketList, decodePackets: pk.decodePackets, pkBad: pk.pkBad, pkKey: pk.pkKey, pkHex: pk.pkHex, pkString: pk.pkString, pkMatch: pk.pkMatch, pkAddrText: pk.pkAddrText, DEC_CLOCKED: [], DEC_PHYS_TWO: {},
+  const c = { console, performance, PacketList: pk.PacketList, decodePackets: pk.decodePackets, pkBad: pk.pkBad, pkBytesBad: pk.pkBytesBad, pkKey: pk.pkKey, pkHex: pk.pkHex, pkString: pk.pkString, pkMatch: pk.pkMatch, pkAddrText: pk.pkAddrText, DEC_CLOCKED: [], DEC_PHYS_TWO: {},
     dcfg: { proto: "uart", line: 1, baud: 115200, layer: "", reviewIdx: -1, result: null }, st: { running: true, band: "fast" }, frame: null, frozen: false, press: false,
     document: { activeElement: null },
     // TRLC-LINKS: REQ-DSO-214

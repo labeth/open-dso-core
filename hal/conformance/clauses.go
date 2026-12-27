@@ -675,9 +675,6 @@ func (s *suite) freeRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FreeRun gave no record: %v", err)
 	}
-	if s.o.NoHoldOff != "" {
-		return
-	}
 	if st.Triggered {
 		t.Errorf("FreeRun record reports triggered: %+v", st)
 	}
@@ -752,11 +749,7 @@ func (s *suite) checkFrame(t *testing.T, f *sample.Frame, plan hal.Plan) {
 		if tr.Format.Storage == sample.U16 {
 			words = len(tr.Codes16)
 		}
-		want := n
-		if f.Content == sample.PeakPairs {
-			want = 2 * n
-		}
-		if words < n || (f.Content == sample.PeakPairs && words < want) {
+		if words < n { // of peak pairs too: each extreme is a sample
 			t.Errorf("C%d: %d words in its %s storage for %d samples", tr.Ch+1, words, storageName(tr.Format.Storage), n)
 			continue
 		}
@@ -925,19 +918,33 @@ func (s *suite) screenRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, st, err := s.acquire(t.Context(), spec)
-	if err != nil {
-		t.Fatal(err)
+	shot := func() (hal.RecordID, []*sample.Frame, bool) {
+		_, st, err := s.acquire(t.Context(), spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		live, err := sr.ScreenWindow(hal.ScreenRequest{PosFrac: .5})
+		if err != nil {
+			t.Fatalf("ScreenWindow of the live screen: %v", err)
+		}
+		screen, err := s.windowRead(t.Context(), st.Record, live)
+		if err != nil {
+			t.Fatalf("Read of the live screen window: %v", err)
+		}
+		return st.Record, screen, s.liveEnvelope(t, sr, st.Record, live, screen)
 	}
-	live, err := sr.ScreenWindow(hal.ScreenRequest{PosFrac: .5})
-	if err != nil {
-		t.Fatalf("ScreenWindow of the live screen: %v", err)
+	keep, reduced := s.req, false
+	defer func() { s.req = keep }()
+	for _, tdiv := range []float64{1e-3, 100e-6} { // the run's own screen can be short enough to come as samples
+		s.req.TimePerDivS = nearest(s.p.Timebase.TdivS, tdiv)
+		_, _, was := shot()
+		reduced = reduced || was
 	}
-	screen, err := s.windowRead(t.Context(), st.Record, live)
-	if err != nil {
-		t.Fatalf("Read of the live screen window: %v", err)
+	s.req = keep
+	record, screen, was := shot()
+	if !reduced && !was {
+		t.Log("no live window came as an envelope")
 	}
-	s.liveEnvelope(t, sr, st.Record, live, screen)
 	if err := s.b.Acquirer().Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
@@ -949,7 +956,7 @@ func (s *suite) screenRecord(t *testing.T) {
 		}
 		most := int64(s.p.RawAccess.WholeMost)
 		long = most > 0 && w.Span > most
-		fs, err := s.windowRead(t.Context(), st.Record, w)
+		fs, err := s.windowRead(t.Context(), record, w)
 		if err != nil {
 			t.Fatalf("Read of the stopped record's window: %v", err)
 		}
@@ -967,18 +974,15 @@ func (s *suite) screenRecord(t *testing.T) {
 	}
 }
 
-// liveEnvelope: on a board that reads its live picture reduced
-// (RawAccess.WholeMost), the envelope of the live window holds every sample
-// of that window between the extremes of the bucket it falls in, both
-// extremes are samples of the window, it delivers no more buckets than it
+// liveEnvelope: the envelope of the live window holds every sample
+// between the extremes of the bucket it falls in, both extremes are samples
+// of the bucket (over the stretch the two windows share); false when it came
+// as samples. It delivers no more buckets than it
 // was planned with, and the trigger lies where the samples have it, within
 // a tenth of a thousandth of the screen.
 // TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
-func (s *suite) liveEnvelope(t *testing.T, sr hal.ScreenReader, rec hal.RecordID, raw hal.Window, samples []*sample.Frame) {
+func (s *suite) liveEnvelope(t *testing.T, sr hal.ScreenReader, rec hal.RecordID, raw hal.Window, samples []*sample.Frame) bool {
 	t.Helper()
-	if s.p.RawAccess.WholeMost <= 0 {
-		return
-	}
 	w, err := sr.ScreenWindow(hal.ScreenRequest{PosFrac: .5, Envelope: true})
 	if err != nil {
 		t.Fatalf("ScreenWindow of the live envelope: %v", err)
@@ -988,7 +992,7 @@ func (s *suite) liveEnvelope(t *testing.T, sr hal.ScreenReader, rec hal.RecordID
 		t.Fatalf("Read of the live envelope: %v", err)
 	}
 	if env[0].Content != sample.PeakPairs {
-		return // short enough to come as samples
+		return false // short enough to come as samples
 	}
 	for i, e := range env {
 		r := samples[i]
@@ -1001,27 +1005,35 @@ func (s *suite) liveEnvelope(t *testing.T, sr hal.ScreenReader, rec hal.RecordID
 			t.Errorf("the trigger lies %g s into the envelope, %g s into the samples", e.TriggerAt*e.SampleS, r.TriggerAt*r.SampleS)
 		}
 		whole := r.Content != sample.PeakPairs && math.Abs(r.SampleS-r.CaptureS*float64(max(r.AcqDecim, 1))) < 1e-6*r.SampleS
-		if !whole || w.StartSample != raw.StartSample || w.Span != raw.Span {
-			continue // the samples are picked, or another stretch: nothing to hold the envelope against
+		if !whole || w.StartSample != raw.StartSample && int64(r.Len()) != raw.Span {
+			continue // the samples are picked: nothing to hold the envelope against
 		}
 		for j := range e.Traces {
-			heldBy(t, &e.Traces[j], &r.Traces[j], int(math.Round(2*e.SampleS/r.SampleS)))
+			heldBy(t, &e.Traces[j], &r.Traces[j], int(math.Round(2*e.SampleS/r.SampleS)), int(w.StartSample-raw.StartSample), w.Span == raw.Span)
 		}
 	}
+	return true
 }
 
-// heldBy checks trace e, extremes over buckets of n samples, against the
-// samples r.
+// heldBy checks trace e, extremes over buckets of n samples from sample at of
+// r on, against the samples r: every bucket r holds whole, and when both are
+// the same stretch, the last one's rest too.
 // TRLC-LINKS: REQ-DSO-1001, REQ-DSO-1003
-func heldBy(t *testing.T, e, r *sample.Trace, n int) {
+func heldBy(t *testing.T, e, r *sample.Trace, n, at int, same bool) {
 	t.Helper()
-	if n < 1 || e.Valid != 2*((r.Valid+n-1)/n) {
+	if n < 1 || same && e.Valid != 2*((r.Valid+n-1)/n) {
 		t.Errorf("C%d: %d values in buckets of %d for %d samples", e.Ch+1, e.Valid, n, r.Valid)
 		return
 	}
+	held := 0
 	for b := range e.Valid / 2 {
-		lo, hi := r.Word(b*n), r.Word(b*n)
-		for i := b*n + 1; i < min(r.Valid, (b+1)*n); i++ {
+		from := at + b*n
+		if from < 0 || from >= r.Valid || !same && from+n > r.Valid {
+			continue
+		}
+		held++
+		lo, hi := r.Word(from), r.Word(from)
+		for i := from + 1; i < min(r.Valid, from+n); i++ {
 			lo, hi = min(lo, r.Word(i)), max(hi, r.Word(i))
 		}
 		x, y := e.Word(2*b), e.Word(2*b+1)
@@ -1029,6 +1041,9 @@ func heldBy(t *testing.T, e, r *sample.Trace, n int) {
 			t.Errorf("C%d bucket %d holds %d and %d, its samples lie from %d to %d", e.Ch+1, b, x, y, lo, hi)
 			return
 		}
+	}
+	if held == 0 {
+		t.Errorf("C%d: the envelope and the samples share no bucket", e.Ch+1)
 	}
 }
 
