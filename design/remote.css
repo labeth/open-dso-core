@@ -150,7 +150,10 @@ svg { flex: none; }
 .bottom { flex: none; display: flex; flex-direction: column; }
 .dock { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 6px 12px; background: var(--bg); border-top: 1px solid var(--edge); }
 .dock .btn { min-height: 48px; padding: 0 6px; border-radius: 14px; }
-@media (max-width: 299px) { .dock .btn { padding: 0 1px; font-size: var(--fs-sm); } }
+@media (max-width: 299px) {
+  .dock { grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; }
+  .dock .btn { padding: 0 1px; font-size: var(--fs-sm); }
+}
 .tabbar { flex: none; display: flex; border-top: 1px solid var(--edge); background: var(--panel); }
 .tab {
   position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
@@ -158,6 +161,7 @@ svg { flex: none; }
 }
 .tab[aria-selected="true"] { color: var(--on-fg); }
 .tab svg { width: 24px; height: 24px; }
+@media (max-width: 299px) { .tab { flex: 1 0 auto; min-width: 44px; padding: 0; } }
 .tab.down { color: var(--text); }
 .tbadge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 22px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--trigger); color: var(--bg); font: 600 13px/20px var(--sans); text-align: center; }
 @media (orientation: landscape) and (max-height: 500px) {
@@ -207,6 +211,11 @@ svg { flex: none; }
 .cell .st { flex: none; width: 48px; min-width: 48px; min-height: 44px; padding: 0; }
 .cell .st svg { width: 22px; height: 22px; color: var(--text); }
 .cell .btn { min-height: 44px; padding: 0 12px; font-size: var(--fs-sm); }
+/* a row's buttons keep their words whole; a row too narrow for the name beside them puts them under it */
+.cell:has(> .btn:not(.st)) { flex-wrap: wrap; row-gap: 4px; }
+.cell > .btn:not(.st) { flex: 1 0 auto; }
+.cell:has(> .btn:not(.st)) > .cm { flex: 999 1 120px; }
+@media (max-width: 299px) { .cell:has(> .btn:not(.st) ~ .btn) > .cm { flex-basis: 100%; } }
 .seg { display: flex; gap: 4px; }
 .cell.stack .seg { flex: 1 1 100%; min-width: 0; }
 .cell.stack .seg > button { flex: 1 1 auto; min-width: 44px; padding: 0 6px; }

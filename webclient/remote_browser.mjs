@@ -978,6 +978,18 @@ run(async (t) => {
     t.ok(!(await P.visible("#awake")) && await P.visible('[data-ws="compare"]'), "240 px: the five chips keep 44 px, the eye moves to Keys");
     await P.tap('[data-tabbar="keys"]');
     await layout(P, "Keys at 150 % zoom", [0]);
+    // a slot's row and sheet, one with a setup in it and one without
+    await P.tap('[data-tabbar="menus"]');
+    await P.tap('[data-tab="file"]');
+    await P.until(() => P.visible('[data-row="file.setup3"]'), "240 px: FILE's slots");
+    if ((await rows())["file.setup3"].Text === "empty") await P.tap('[data-row="file.setup3"] [data-act="save"]');
+    await P.until(async () => (await rows())["file.setup3"].Text !== "empty", "240 px: setup 3 saved");
+    await layout(P, "240 px, FILE page");
+    await P.shot("file");
+    await P.tap('[data-row="file.setup3"] [data-open]');
+    await layout(P, "240 px, slot sheet");
+    await P.shot("slot");
+    await P.tap(".sheet-close");
     t.ok(P.errors.length === 0, "240x520: no console errors" + (P.errors.length ? " - " + P.errors.slice(0, 3).join(" | ") : ""));
     await P.ctx.close();
   }

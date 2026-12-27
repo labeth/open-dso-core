@@ -308,6 +308,7 @@
       b.setAttribute("aria-label", w.name + (on ? " (now " + (P.View || "") + (next ? "; tap again: " + next : "") + ")" : ""));
     }
     const i = WS.findIndex((w) => w.id === cur), t = next ? "again: " + next : "";
+    wsAgainT.title = t;
     if (wsAgainT.textContent !== t) wsAgainT.textContent = t;
     wsAgainT.style.gridColumn = (i <= 2 ? i + 1 : i - 1) + " / span 3";
     wsAgainT.style.textAlign = i <= 2 ? "left" : "right";
