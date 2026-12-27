@@ -369,16 +369,18 @@ func refLine(hud HUD, i, ch int, cpd float64) lens {
 	return l
 }
 
-// decodeColor maps a decode span kind to a display colour.
+// decodeColor maps a decode span kind to a display colour, a faulty one's
+// (decode.Faults) before all.
 // TRLC-LINKS: REQ-DSO-021
-func decodeColor(kind string) Color {
+func decodeColor(kind string, fault bool) Color {
+	if fault {
+		return colStale
+	}
 	switch kind {
-	case "start", "stop", "ack":
+	case "start", "stop", "ack", "nak":
 		return colOK
 	case "addr", "rw":
 		return colTrig
-	case "nak", "frame-error", "parity-error":
-		return colStale
 	case "gap":
 		return colDim
 	default: // data
@@ -516,17 +518,22 @@ func drawDecodeSpans(sf Canvas, p plotArea, spans []decode.Span, sx func(float64
 		}
 		x0 := sx(float64(s.I0))
 		if tx := max(x0+1, sumEnd); x0 < p.w && tx+len(s.Text)*6 <= p.w && tx < sx(float64(s.I1)) {
-			DrawText(sf, tx, yLbl, s.Text, decodeColor(s.Kind), 1)
+			DrawText(sf, tx, yLbl, s.Text, decodeColor(s.Kind, false), 1)
 			sumEnd = tx + len(s.Text)*6 + 6
 		}
 	}
+	var faults decode.Faults
+	for i := range spans[:visMin] {
+		faults.Of(&spans[i])
+	}
 	for i := visMin; i <= visMax; i++ {
 		s := &spans[i]
+		fault := faults.Of(s)
 		x0, x1 := sx(float64(s.I0)), sx(float64(s.I1))
 		if x1 < 0 || x0 >= p.w {
 			continue // off-screen
 		}
-		col := decodeColor(s.Kind)
+		col := decodeColor(s.Kind, fault)
 		if x1 < x0+2 {
 			x1 = x0 + 2
 		}

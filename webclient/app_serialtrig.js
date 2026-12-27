@@ -79,6 +79,39 @@ function stFound(proto) {
   return g && g.key === decKey() && g.r.proto === proto && g.r.meta || {};
 }
 
+// stProtocols is the scope's list of the buses its trigger takes, each with why
+// a match on it takes no SOF or ERR (Go SerialDecoder); null until it is read.
+let stProtocols = null;
+// stReadProtocols reads the list once.
+// TRLC-LINKS: REQ-DSO-206
+function stReadProtocols() {
+  if (stProtocols) return;
+  fetch("/api/serial/protocols", within(STATUS_WAIT_MS)).then((r) => r.json()).then((l) => { if (Array.isArray(l)) stProtocols = l; }, () => {});
+}
+
+// stRefusal is why the scope's receivers never send what the match of p asks
+// for, "" when they do (Go SerialRefusal, which answers a match sent there).
+// TRLC-LINKS: REQ-DSO-206
+function stRefusal(p) {
+  const d = (stProtocols || []).find((x) => x.id === p.proto);
+  if (!d) return "";
+  for (const u of p.pattern) {
+    if (u.kind === 1 && d.noStart) return d.noStart;
+    if (u.kind === 4 && d.noError) return d.noError;
+  }
+  return "";
+}
+
+// stMarks is the level of the marks of a bus whose decoder finds it: as the
+// scope's decoder reads it, or this page's while the scope decodes another bus;
+// the trigger's own (base) until either has read a frame.
+// TRLC-LINKS: REQ-DSO-206
+function stMarks(base) {
+  const d = st && st.panel && st.panel.Display, own = stFound(dcfg.proto).inverted;
+  if (d && d.DecProto === stProtoNum() + 1) return !!d.DecInverted; // the scope's numbers are the trigger's plus one
+  return !!(own === undefined && base ? base.inverted : own);
+}
+
 // build the SerialParams: the scope's (base), with the live decode config and
 // the match inputs; returns null if the match pattern has invalid hex.
 // TRLC-LINKS: REQ-DSO-206
@@ -96,9 +129,10 @@ function stParams(base = stScope) {
   const bytes = parsed.bytes;
   // SPI and the clocked two-line buses take the clock and data roles
   const two = [3, 27, 28, 29, 30, 31, 32, 47, 48, 49, 50, 51].includes(P);
-  // the line polarity a detection found on the scope (an RC or IR line's marks
-  // high, an RFID reader's carrier) stands: the page has no row for it
-  const scopePolarity = [34, 37, 38, 40, 41, 45, 52].includes(P);
+  // the polarity is a setting of this page for the first ten protocols; of the
+  // others it is what the scope's decoder found (an IR line's marks high, an RC
+  // line's low, Miller with pauses, an RFID reader's carrier)
+  const inverted = P > 10 ? stMarks(base) : !!dcfg.inverted;
   return {
     ...(base || {}),
     proto: P,
@@ -108,7 +142,7 @@ function stParams(base = stScope) {
     spiClockHz: P === 3 && base ? Math.max(0, base.spiClockHz || 0) : 0, // the scope's Clock rate row (0: Auto)
     bits: [21, 30, 34, 35, 41, 44, 52].includes(P) ? dcfg.frameBits || 0 : dcfg.bits || 8, // a frame length or detected variant
     parity: P === 14 ? (dcfg.modbusParity || stFound("modbus").parity || "even") : dcfg.parity || "none",
-    inverted: scopePolarity && base ? !!base.inverted : !!dcfg.inverted,
+    inverted,
     cpol: !!dcfg.cpol, cpha: !!dcfg.cpha, msb: P !== 3 || !!dcfg.msb, // the bit order is SPI's; the others MSB first, as the scope decodes them
     ieee: true, tickNs: P === 5 ? +$("decSentTick").value : 0, nibbles: P === 5 ? +$("decSentNibbles").value : 0,
     dataBaud: P === 6 ? dcfg.dataBaud || stFound("canfd").dataBaud || 0 : 0,
@@ -193,6 +227,7 @@ let stScopeProto = 0;
 // TRLC-LINKS: REQ-DSO-206
 function stAdopt() {
   if (stAdopting) return Promise.resolve();
+  stReadProtocols();
   stAdopting = true;
   const gen = stSendGen;
   return fetch("/api/serial", within(STATUS_WAIT_MS)).then((r) => r.json()).then((j) => {
@@ -246,11 +281,11 @@ function stPushNow(gen) {
       if (!p) throw new Error("bad pattern");
       if (!p.proto) throw new Error("decode off"); // turned off meanwhile: nothing to send
       return fetch("/api/serial", { ...within(WRITE_WAIT_MS), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) })
-        .then(async r => { const j = await r.json(); if (!r.ok || !j || !j.ok) throw new Error("rejected"); return p; });
+        .then(async r => { const j = await r.json(); if (!r.ok || !j || !j.ok) throw Object.assign(new Error("rejected"), { why: j && j.err }); return p; });
     })
     .then((p) => { stScope = p; stLastSig = stMatchSig(p); if (gen === stSendGen) ++stSendGen; if (stConfigError) { stConfigError = ""; stStatus(); } })
     .catch(error => {
-      if (error.message !== "decode off") { stConfigError = "Trigger settings were not applied. Check the connection and retry."; stStatus(); }
+      if (error.message !== "decode off") { stConfigError = error.why ? "Not applied: " + error.why + "." : "Trigger settings were not applied. Check the connection and retry."; stStatus(); }
       throw error;
     });
 }

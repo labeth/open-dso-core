@@ -161,9 +161,11 @@ type Controller struct {
 	decParity string
 	decInv    bool
 	// decDataBaud is the bit rate a CAN FD bus's data runs at, 0 where the
-	// decoder finds it; busFound is what the decoder found of the bus.
+	// decoder finds it; busFound is what the decoder found of the bus,
+	// busNext what the last record alone reads otherwise (noteBusFound).
 	decDataBaud int
 	busFound    busFound
+	busNext     busFound
 	// decBits is SIRC's, Wiegand's or a T55xx command's frame length (0:
 	// not known), the widths of their units for the hardware matcher, or the
 	// variant a detection found (Result.FrameBits).
@@ -204,7 +206,7 @@ type Controller struct {
 	streamPage atomic.Pointer[cachedStreamPage]
 	// a stopped stream's screen: transcript list or the record's waveform
 	streamList bool
-	streamTop  int // list's first line; -1 follows the newest
+	streamTop  int // list's first line, counted from the stream's first; -1 follows the newest
 	streamGen  int // counts stream starts: a start superseded meanwhile gives way
 	// the stream's settings, and what is known of one that reads nothing
 	streamP     engine.SerialParams

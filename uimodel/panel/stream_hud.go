@@ -45,7 +45,7 @@ func (c *Controller) FillStreamHUD(hud *render.HUD) {
 	c.mu.Lock()
 	sv, ok := c.stream.(interface {
 		Snapshot() streamwire.View
-		Window(rows, top int) streamwire.Page
+		Window(rows, line int) streamwire.Page
 	})
 	c.mu.Unlock()
 	if !ok {
@@ -73,7 +73,7 @@ func (c *Controller) FillStreamHUD(hud *render.HUD) {
 	case hud.StreamList:
 		hud.StreamPage = sv.Window(streamListRows, top)
 	case v.TriggerLine >= 0: // waveform: a strip of the lines around the trigger
-		hud.StreamPage = sv.Window(6, v.TriggerLine-2)
+		hud.StreamPage = sv.Window(6, v.Gone+max(0, v.TriggerLine-2))
 	default:
 		hud.StreamPage = sv.Window(6, -1)
 	}

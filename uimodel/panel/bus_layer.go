@@ -214,7 +214,7 @@ func (c *Controller) selectedPacket() (Packet, bool) {
 // matchFromLayer sets the serial trigger's match to the selected packet's
 // transaction as its layer names it: the bus's bytes (an SPI flash READ's
 // command and address after the burst's start; an EEPROM's word address)
-// and, on I2C, the device address. The FPGA's matcher then decides the
+// and, on I2C, the device address and the direction. The FPGA's matcher then decides the
 // trigger.
 // TRLC-LINKS: REQ-DSO-248
 func (c *Controller) matchFromLayer() error {
@@ -233,16 +233,17 @@ func (c *Controller) matchFromLayer() error {
 	if err := c.chooseMatch(toks); err != nil {
 		return err
 	}
+	want := busWant{toks: toks, addr: -1, rw: 2}
 	if s.decProto == framecalc.ProtoI2C {
-		if err := c.setI2CAddr(addr); err != nil {
+		want.addr = addr
+		if addr >= 0 {
+			want.rw = b2ic(p.Read)
+		}
+		if err := c.setI2CSelect(func(p *engine.SerialParams) { p.Addr, p.RW = want.addr, want.rw }); err != nil {
 			return err
 		}
 	}
-	what := strings.Join(toks, " ")
-	if s.decProto == framecalc.ProtoI2C && addr >= 0 {
-		what = strings.TrimSpace(fmt.Sprintf("address %s %s", hexText(float64(addr)), what))
-	}
-	c.toast("Match from layer: "+what, 1800*time.Millisecond)
+	c.toast("Match from layer: "+want.words(), 1800*time.Millisecond)
 	return nil
 }
 
@@ -287,5 +288,5 @@ func (c *Controller) busNameLocked() string {
 	if c.decProto == framecalc.ProtoUART && c.decLayer == layerSBUS {
 		return fmt.Sprintf("S.BUS on C%d (UART %d %s, idle low)", c.decChA+1, c.decBaud, uartFraming(c.decParity, c.decLayer))
 	}
-	return busName(c.decProto, c.decBaud, c.decChA, c.decChB, c.decCPOL, c.decCPHA, uartFraming(c.decParity, c.decLayer))
+	return modeTold(busName(c.decProto, c.decBaud, c.decChA, c.decChB, c.decCPOL, c.decCPHA, uartFraming(c.decParity, c.decLayer)), c.auto.guess)
 }

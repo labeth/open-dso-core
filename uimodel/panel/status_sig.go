@@ -209,6 +209,7 @@ func (h *sig64) display(d *Display) {
 	h.flag(d.DecDetecting)
 	h.flag(d.DecAuto)
 	h.text(d.DecNote)
+	h.flag(d.DecFound)
 	h.flag(d.CurOn)
 	h.num(d.CurType)
 	h.num(d.CurSel)

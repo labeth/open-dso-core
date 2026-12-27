@@ -34,6 +34,7 @@ func TestSerialParamsEqualSeesEveryField(t *testing.T) {
 			reflect.Bool:    func() { f.SetBool(!f.Bool()) },
 			reflect.Float64: func() { f.SetFloat(f.Float() + 1) },
 			reflect.Int:     func() { f.SetInt(f.Int() + 1) },
+			reflect.Uint32:  func() { f.SetUint(f.Uint() + 1) },
 			reflect.String:  func() { f.SetString(f.String() + "x") },
 			reflect.Slice:   func() { f.Index(0).Set(reflect.Zero(f.Index(0).Type())); f.Set(reflect.Append(f, f.Index(0))) },
 		}[f.Kind()]

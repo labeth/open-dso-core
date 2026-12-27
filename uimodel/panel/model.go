@@ -398,6 +398,7 @@ type sv struct {
 	spiEye                            decode.SPIEye
 	decAuto                           bool // the settings are what Auto filled in
 	autoUndo                          bool // the Autoset row offers its undo
+	modeGuess                         bool // among them an SPI mode the record did not tell
 	decFormat                         int
 	decMode, decTrig, decValue        int
 	streamList                        bool
@@ -500,6 +501,10 @@ func (s *sv) cpdOf(ch int) float64 {
 	}
 	return defaultCodesPerDiv
 }
+
+// found is what the decoder found of the bus the settings name.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func (s *sv) found() busFound { return s.busFound.of(s.decProto, s.decBaud, s.decChA, s.decInv) }
 
 // matchTokens is the serial trigger's match as editor tokens.
 // TRLC-LINKS: REQ-DSO-214

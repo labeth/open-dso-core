@@ -112,8 +112,8 @@ func (r *hdRig) agrees(name string) {
 		if x.Error == "" && bad > 0 {
 			t.Errorf("%s: packet %d has no error in the list and %d in the lane", name, x.Num, bad)
 		}
-		if x.Error == "No answer" && r.c.snap().decProto == framecalc.ProtoI2C && bad == 0 {
-			t.Errorf("%s: packet %d has no answer in the list only", name, x.Num)
+		if (x.Error == "No answer" || x.Error == "Byte error") && r.c.snap().decProto == framecalc.ProtoI2C && bad == 0 {
+			t.Errorf("%s: packet %d has the error %q in the list only", name, x.Num, x.Error)
 		}
 		if t.Failed() {
 			return

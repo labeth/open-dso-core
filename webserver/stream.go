@@ -5,6 +5,7 @@ package webserver
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"sync"
@@ -131,7 +132,7 @@ func (s *Server) hStreamWords(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	wb.chunks = cw.Chunks
 	h := wire.WordsHeader{
-		Info: cw.Info, Next: cw.Next, Dropped: cw.Dropped, Chunks: len(cw.Chunks), Lag: cw.Lag,
+		Info: cw.Info, Next: cw.Next, Dropped: cw.Dropped, Chunks: len(cw.Chunks), Lag: cw.Lag, Decoded: cw.Decoded,
 		ServerMS: time.Now().UnixMilli(),
 	}
 	hj, err := json.Marshal(h)
@@ -192,8 +193,12 @@ func (s *Server) hStreamFrames(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := src.PostFrames(body); err != nil {
 		code := http.StatusConflict
-		if isBadRequest(err) {
+		var full Busy
+		switch {
+		case isBadRequest(err):
 			code = http.StatusBadRequest
+		case errors.As(err, &full): // the page keeps the frames and sends them again
+			code = http.StatusServiceUnavailable
 		}
 		http.Error(w, err.Error(), code)
 		return

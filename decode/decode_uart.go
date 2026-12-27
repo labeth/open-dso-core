@@ -5,6 +5,8 @@ package decode
 import (
 	"fmt"
 	"math"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -327,9 +329,9 @@ func uartAnchorChain(sl sliced, cfg UARTCfg, spb float64, dataBits, guard int, f
 	// [lo, hi]; two lie at least two bits apart, so a window under that
 	// holds one at most.
 	startNear := func(lo, hi float64) int {
-		for _, e := range sl.edges {
-			if e.dir < 0 && e.x >= lo && e.x <= hi {
-				return e.i
+		for k := sort.Search(len(sl.edges), func(k int) bool { return sl.edges[k].x >= lo }); k < len(sl.edges) && sl.edges[k].x <= hi; k++ {
+			if sl.edges[k].dir < 0 {
+				return sl.edges[k].i
 			}
 		}
 		return -1
@@ -346,16 +348,17 @@ func uartAnchorChain(sl sliced, cfg UARTCfg, spb float64, dataBits, guard int, f
 	if !ok {
 		return nil
 	}
-	chain := []Span{first}
+	chain := []Span{first} // from the match back
 	frameLen := float64(dataBits+2) * spb
 	for len(chain) < 4096 {
-		at := float64(chain[0].I0) - frameLen
+		at := float64(chain[len(chain)-1].I0) - frameLen
 		sp, ok := clean(startNear(at-0.6*spb, at+0.6*spb))
 		if !ok {
 			break
 		}
-		chain = append([]Span{sp}, chain...)
+		chain = append(chain, sp)
 	}
+	slices.Reverse(chain)
 	return chain
 }
 

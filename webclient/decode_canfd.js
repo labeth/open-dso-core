@@ -30,6 +30,8 @@ const CAN_STANDARD_BAUDS = [10000, 20000, 50000, 83333, 100000, 125000, 250000, 
 const CAN_DATA_BAUDS = [2e6, 5e6, 4e6, 8e6, 1e6, 500e3, 2.5e6, 3e6, 1.5e6, 800e3, 6666667, 10e6];
 const CAN_NO_RATE_TEXT = "DATA RATE?";
 const CAN_NO_RATE_FRAMES = 8;
+// the most frames one record's decode reads (Go canMostFrames)
+const CAN_MOST_FRAMES = 4096;
 
 // canRateText is a bit rate as the decode writes it: 2M, 500k, 6.67M.
 // TRLC-LINKS: REQ-DSO-018
@@ -520,7 +522,12 @@ function canDecodeAt(S, colTimeS, cfg, spb) {
     // a shorter run keeps only a frame whose CRC checks (Go canIdleBefore)
     const idle = canIdleBefore(S, k, spb);
     if (!idle && k > 0) continue;
-    if (frames >= 4096) break;
+    if (frames >= CAN_MOST_FRAMES) { // what follows is said to be left out (Go canMostFrames)
+      const txt = "NOT READ past " + CAN_MOST_FRAMES + " frames";
+      spans.push({ i0: e.i, i1: S.n - 1, text: txt, kind: "gap", val: 0 });
+      toks.push(txt);
+      break;
+    }
     const tries = !given && found === 0 && unread >= CAN_NO_RATE_FRAMES ? [] : rates;
     const fr = canOneFrame(S, inverted, e.x, spb, tries, given || found > 0);
     if (!fr.ok || (!idle && !fr.crcOK)) continue;

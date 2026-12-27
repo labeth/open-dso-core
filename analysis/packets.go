@@ -377,7 +377,9 @@ func (g *grouper) gaps(uart bool, spans []decode.Span) {
 // TRLC-LINKS: REQ-DSO-214
 func (g *grouper) i2c(spans []decode.Span) {
 	addrPhase := false // the last byte seen was the address
+	var faults decode.Faults
 	for _, sp := range spans {
+		fault := faults.Of(&sp)
 		switch sp.Kind {
 		case "start":
 			g.close(true) // a repeated START
@@ -414,7 +416,7 @@ func (g *grouper) i2c(spans []decode.Span) {
 			switch {
 			case addrPhase:
 				g.cur.Err = FaultNAK // no device answered
-			case !g.cur.Read && len(g.cur.Bytes) > 0:
+			case fault:
 				g.markLast() // a write byte refused (a read's last NAK is the master's)
 			}
 		}

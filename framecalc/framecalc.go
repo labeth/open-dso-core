@@ -466,7 +466,7 @@ func decodeMore(p DecodeParams, ch func(int) []uint8, sampleS float64) decode.Re
 	case ProtoModbus:
 		return decode.Modbus(a, sampleS, decode.ModbusCfg{Baud: p.Baud, Parity: p.Parity, Format: p.Format})
 	case ProtoOneWire:
-		return decode.OneWire(a, sampleS, decode.OneWireCfg{Overdrive: p.Baud >= 100000, Format: p.Format})
+		return decode.OneWire(a, sampleS, decode.OneWireCfg{Overdrive: OneWireOverdrive(p.Baud), Format: p.Format})
 	case ProtoWS281x:
 		return decode.WS281x(a, sampleS, decode.WS281xCfg{Format: p.Format})
 	case ProtoDHT:
@@ -1243,3 +1243,7 @@ func onPair(res decode.Result, pair [2]int) decode.Result {
 	}
 	return res
 }
+
+// OneWireOverdrive reports a 1-Wire bit rate as its overdrive speed.
+// TRLC-LINKS: REQ-DSO-214
+func OneWireOverdrive(baud int) bool { return baud >= 100000 }

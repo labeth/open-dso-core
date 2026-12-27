@@ -101,6 +101,21 @@ func TestNoticesNameWorkspacesAlike(t *testing.T) {
 	}
 }
 
+// The stream's list says how many older lines are gone, once any are.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func TestStreamListSaysWhatIsGone(t *testing.T) {
+	for gone, want := range map[int]string{0: "of 16384", 2310: "of 16384 held, 2310 older are gone"} {
+		got := strings.Join(sceneTexts(t, "shell_ws_bus_packets", 0, func(h *render.HUD) {
+			h.StreamOn, h.StreamList = true, true
+			h.Stream.State = streamwire.Streaming
+			h.StreamPage = streamwire.Page{Header: "t ms  hex  text", Lines: []string{"-0.2411  48 69 20"}, Top: 40, Total: 16384, Gone: gone, TriggerLine: -1}
+		}), " ")
+		if !strings.Contains(got, want) || gone == 0 && strings.Contains(got, "gone") {
+			t.Errorf("%d gone: %q, want %q in it", gone, got, want)
+		}
+	}
+}
+
 // A stopped stream's lines over the record are in the frame's own type.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-021
 func TestStoppedStreamStripIsInTheFramesType(t *testing.T) {

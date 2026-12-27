@@ -374,6 +374,7 @@ function decodeQi(codes, colTimeS, cfg) {
       for (let i = 0; i < 8; i++) { v |= c[1 + i].v << i; p ^= c[1 + i].v; }
       if (c[9].v !== p || c[10].v !== 1) {
         bad = true;
+        for (let i = 0; i < pkt.length; i++) o.add(px[i], px[i] + 11 * bit, hex2(pkt[i]), "data", pkt[i], true); // the ones before it read right
         o.add(c[0].x0, c[10].x0 + bit, "!" + hex2(v), "parity-error", v, true);
         break;
       }

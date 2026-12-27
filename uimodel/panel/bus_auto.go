@@ -236,8 +236,9 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 		return // cancelled: cancelledAuto said so
 	default:
 	}
+	looked := c.channelsLooked()
 	c.mu.Lock()
-	proto, why := c.decProto, "no signal on "+c.channelsLooked()
+	proto, why := c.decProto, "no signal on "+looked
 	if c.autoDry {
 		why = "no captures come"
 	}
@@ -245,7 +246,7 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 	note := c.noBusNote(why + " - no bus to find, decode stays " + decodeStays(proto))
 	c.mu.Lock()
 	c.ui.busFailed = c.decProto == framecalc.ProtoOff
-	c.ui.busNote = note
+	c.ui.busNote, c.ui.busFound = note, false
 	c.toastLocked("AUTO: "+note, busAutoNoticeFor)
 	c.mu.Unlock()
 	c.publish()
@@ -680,6 +681,9 @@ func (c *Controller) frameTriggerAt(m busMsgs) (note string, lead float64, own b
 		}
 		if refused == "" {
 			c.edgeOnBus(s)
+			if m.idle == 0 { // one message, or part of one: nothing says how long they are apart
+				return "TRIG: edge (no pause between UART messages seen on this record)", 0, false
+			}
 			return "TRIG: edge (no idle between UART messages to start on)", 0, false
 		}
 	}

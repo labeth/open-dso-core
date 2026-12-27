@@ -54,6 +54,9 @@ visKind(["midi"], {
   // the stream, gap-free: every note's whole length is seen
   // TRLC-LINKS: REQ-DSO-278
   units: (s, units, t) => { s.cap = null; for (const u of units) midiByte(s, u & 0xff, t); },
+  // a note's end may be among what was lost: none stays held, no running status holds
+  // TRLC-LINKS: REQ-DSO-278, REQ-DSO-279
+  lost: (s, t) => { midiAllOff(s, t); s.run = 0; s.need = 0; s.data = []; s.sysex = null; if (s.rec) s.recGaps = true; },
 });
 visKind(["dmx512"], {
   title: "DMX512 levels",
@@ -78,6 +81,11 @@ visKind(["ps2"], {
   // the stream, gap-free: every key's press and release, every move
   // TRLC-LINKS: REQ-DSO-278
   units: (s, units, t) => { s.cap = null; for (const u of units) ps2Byte(s, u & 0xff, false, t); },
+  // TRLC-LINKS: REQ-DSO-278
+  lost: (s) => {
+    Object.assign(s, { ext: false, brk: false, skip: 0, shift: false, keys: new Set(), pkt: [], btn: 0 });
+    if (s.typed && !s.typed.endsWith(VIS_GAP)) s.typed += VIS_GAP;
+  },
 });
 visKind(["ws281x"], {
   // TRLC-LINKS: REQ-DSO-278
@@ -233,6 +241,15 @@ function visIngestUnits(s, units, t, note) {
   k.units(s, units || [], t, note || "");
   s.updates++;
   s.last = t;
+}
+
+// visStreamLost tells a bus read gap-free that part of the stream is missing at
+// t: what it holds until an end comes (a note, a key) may have ended there.
+// TRLC-LINKS: REQ-DSO-278
+function visStreamLost(s, t) {
+  const k = VIS_KINDS[s.proto];
+  if (k && k.lost) k.lost(s, t);
+  s.updates++;
 }
 
 // VIS_ANCHOR_S is how far back the stream's anchor looks for its least

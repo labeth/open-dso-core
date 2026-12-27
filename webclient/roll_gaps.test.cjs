@@ -57,6 +57,10 @@ Object.assign(c, D, { frame: g, dcfg: { proto: 'uart', line: 1, baud: 50000, bit
 // TRLC-LINKS: REQ-DSO-207
 c.$ = () => ({ value: 128 });
 c.frameDisplay = frameDisplay;
+// TRLC-LINKS: REQ-DSO-207
+c.curScale = () => ({ vpc: 1, off: 0 });
+// TRLC-LINKS: REQ-DSO-207
+c.curVolts = (v) => v;
 vm.runInContext(code.slice(code.indexOf('function decCodes('), code.indexOf('// watchReason returns')), c);
 c.computeDecode();
 const r = c.dcfg.result, alone = D.decodeUART(wave, 1e-6, { inverted: false, threshold: null, guard: 4, fmt: 'hex', baud: 50000, bits: 8, parity: 'none' });

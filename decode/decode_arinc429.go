@@ -227,7 +227,22 @@ func ARINC429(codes []uint8, colTimeS float64, cfg ARINC429Cfg) Result {
 	return Result{
 		OK: true, Proto: proto, Spans: spans, Text: strings.Join(toks, " "),
 		Bytes: bytesOut, Baud: baud, SPB: T, Thr: midf,
+		ARINCCodes: ARINC429Codes(thrHi, thrLo, exitHi, exitLo),
 	}
+}
+
+// ARINC429Codes are slicer levels as a hardware receiver's whole codes, a byte
+// each: {exitHi, exitLo, hi, lo}. A code enters HI at ceil(hi) and LO at
+// floor(lo), and returns to NULL below ceil(exitHi) or above floor(exitLo), as
+// the decoder's comparisons do. 0 for levels too close together to be told
+// apart in codes.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-018
+func ARINC429Codes(thrHi, thrLo, exitHi, exitLo float64) uint32 {
+	h, l, eh, el := math.Ceil(thrHi), math.Floor(thrLo), math.Ceil(exitHi), math.Floor(exitLo)
+	if !(l >= 0 && l < el && el <= eh && eh < h && h <= 255) {
+		return 0
+	}
+	return uint32(eh)<<24 | uint32(el)<<16 | uint32(h)<<8 | uint32(l)
 }
 
 // ARINC429Levels derives the tri-level slicer from a record: NULL is the mode

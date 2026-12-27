@@ -519,7 +519,7 @@ func TestHDBusDrawerRows(t *testing.T) {
 				t.Errorf("%s: %s relevant %v, rows %v", o.t, id, rowByID[id].relevant(s), rowsOf(d))
 			}
 		}
-		for page := 2; page <= 4; page++ {
+		for page := 2; page <= 5; page++ {
 			r.open(hdDrawBus, page)
 			checkView(t, o.t, &r.v)
 		}

@@ -20,7 +20,7 @@ func TestAUARTIsNamedByItsFraming(t *testing.T) {
 			t.Fatal(r.Error)
 		}
 		s := c.snap()
-		if name := busNameNow(s); !strings.HasPrefix(name, "UART 115200 "+want+" on ") {
+		if name := s.busName(); !strings.HasPrefix(name, "UART 115200 "+want+" on ") {
 			t.Errorf("parity %s: %q", parity, name)
 		}
 		if f := busFacts(s, nil, -1, "uart")[1]; f.Value != "115200 · "+want {
@@ -30,7 +30,7 @@ func TestAUARTIsNamedByItsFraming(t *testing.T) {
 	c.mu.Lock()
 	c.decParity, c.decLayer = parityEven, "sbus"
 	c.mu.Unlock()
-	if name := busNameNow(c.snap()); !strings.Contains(name, "8E2") {
+	if name := c.snap().busName(); !strings.Contains(name, "8E2") {
 		t.Errorf("S.BUS: %q", name)
 	}
 }

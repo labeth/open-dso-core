@@ -125,6 +125,15 @@ function decodeMore(p, colTimeS, cfg) {
 // TRLC-LINKS: REQ-DSO-207
 function decKey() { return [dcfg.proto, dcfg.line, dcfg.scl, dcfg.sda, dcfg.clk, dcfg.data, !!dcfg.inverted].join(","); }
 
+// decThrText is decode threshold code in volts as the traces show them, of each
+// line the bus is read on where their scales differ.
+// TRLC-LINKS: REQ-DSO-207
+function decThrText(code) {
+  const lines = dcfg.proto === "i2c" ? [dcfg.scl, dcfg.sda] : dcfg.proto === "spi" || DEC_CLOCKED.includes(dcfg.proto) ? [dcfg.clk, dcfg.data] : [dcfg.line];
+  const v = lines.map((ch) => { const k = curScale(ch); return +curVolts((code - 128) * k.vpc - k.off, ch).toPrecision(3); });
+  return [...new Set(v)].join(" / ") + " V";
+}
+
 // TRLC-LINKS: REQ-DSO-207
 function computeDecode() {
   dcfg.result = null;
@@ -170,8 +179,9 @@ function computeDecode() {
   dcfg.result = r;
   if (r && r.ok) dcfg.good = { key: decKey(), r, dt: colTimeS };
   if (r && r.ok && dcfg.auto && r.meta && r.meta.threshold != null) {
-    $("decThr").value = Math.round(r.meta.threshold); $("decThrV").textContent = Math.round(r.meta.threshold);
+    $("decThr").value = Math.round(r.meta.threshold);
   }
+  $("decThrV").textContent = decThrText(+$("decThr").value);
   // STREAM history: each new stitch window (stream_seq advances) appends its
   // transcript to a scrolling packet log, so you accumulate everything the bus
   // shows across back-to-back captures — the "complete picture" over time.
@@ -261,12 +271,12 @@ function watchFault(text) {
 }
 
 // watchReason returns why a decode matches the watch rule ("" = no match): an
-// error kind (frame-error/parity-error, or NAK) and/or a transcript match of the
+// error of the decode in one of its packets (pkBad, as the table marks them) and/or a transcript match of the
 // user string ("/re/" = regex, else case-insensitive substring).
 // TRLC-LINKS: REQ-DSO-207
 function watchReason(r) {
   let reason = "";
-  if (dcfg.watchErr && r.spans.some(s => s.kind === "frame-error" || s.kind === "parity-error" || s.kind === "nak")) reason = "error";
+  if (dcfg.watchErr && decodePackets(r).some(pkBad)) reason = "error";
   const m = (dcfg.watchMatch || "").trim();
   if (m) {
     let hit = false;
@@ -365,6 +375,14 @@ function decRows(r) {
   return out;
 }
 
+// decColor is the colour of span i of decode r: its kind's, but for a NAK that
+// is no fault (the end of an I2C read), which reads as an acknowledge does.
+// TRLC-LINKS: REQ-DSO-207
+function decColor(r, i) {
+  const k = r.spans[i].kind;
+  return DECCOL[k === "nak" && !pkSpanFaults(r)[i] ? "ack" : k] || DECCOL.gap;
+}
+
 // Decode band (YT-only) in the lane under the plot (plotH: the plot ends
 // above it). Uses the windowed xForCol so labels track the trace at any zoom;
 // spans off-window are culled.
@@ -384,7 +402,7 @@ function drawDecode(g) {
     const s = spans[i];
     let x0 = xForCol(s.i0, n), x1 = xForCol(s.i1, n);
     if (x1 < 0 || x0 > CW) continue;
-    const col = DECCOL[s.kind] || DECCOL.gap;
+    const col = decColor(r, i);
     if (s.kind === "start" || s.kind === "stop") {
       g.fillStyle = col; g.fillRect(x0 - dpr, bandY, 2 * dpr, bandH);
       g.beginPath(); g.moveTo(x0 - 4 * dpr, bandY); g.lineTo(x0 + 4 * dpr, bandY); g.lineTo(x0, bandY + 5 * dpr); g.fill();
@@ -522,12 +540,12 @@ function decScopeSettings(d) {
 }
 
 // decNewBus forgets, in the page's settings cfg, what this page alone set for
-// another protocol than proto: its line polarity and word length are not this
-// bus's (the scope reads the others as they stand, in bytes).
+// another protocol than proto: its line polarity, word length and threshold are
+// not this bus's (the scope reads the others as they stand, in bytes).
 // TRLC-LINKS: REQ-DSO-207, REQ-DSO-214, REQ-DSO-222
 function decNewBus(cfg, proto) {
   if (cfg.proto === proto) return;
-  cfg.inverted = false; cfg.bits = 8;
+  cfg.inverted = false; cfg.bits = 8; cfg.auto = true;
 }
 // End of decScopeSettings.
 
@@ -578,7 +596,7 @@ async function decPush(row, value) {
 // TRLC-LINKS: REQ-DSO-207, REQ-DSO-222
 function decPushRate() {
   if (dcfg.proto === "sent" || dcfg.proto === "i2c" || dcfg.proto === "spi" || dcfg.proto === "off") return;
-  decPush(dcfg.proto === "uart" ? "bus.baud" : "bus.bit_rate", dcfg.baud);
+  decPush(["uart", "lin", "modbus"].includes(dcfg.proto) ? "bus.baud" : "bus.bit_rate", dcfg.baud); // the row the bus has (Go baudProto)
 }
 
 // decPageEdit gives a decoder setting edited here that the scope keeps no row
@@ -605,7 +623,7 @@ async function decDetect() {
       st = s; applyStatus();
       decPushT = -Infinity; // what Auto filled in, followed at once (unchanged settings stay as they are)
       decFollowScope();
-      const found = dcfg.proto !== "off" && !/^no /.test(d.DecNote || ""); // "no bus found ...", "no new capture ..."
+      const found = dcfg.proto !== "off" && !!d.DecFound; // else DecNote says why not: none there, stopped, another set meanwhile
       setDetectMsg(found ? "detected " + (d.DecNote || $("decProto").selectedOptions[0].textContent) : (d.DecNote || "no bus found"), !found);
       return dcfg.proto !== "off";
     }
@@ -645,7 +663,7 @@ async function decDetect() {
   // TRLC-LINKS: REQ-DSO-207
   $("decAuto").onclick = () => { dcfg.auto = !dcfg.auto; $("decAuto").classList.toggle("on", dcfg.auto); recompute(); decPageEdit(); };
   // TRLC-LINKS: REQ-DSO-207
-  $("decThr").oninput = () => { dcfg.auto = false; $("decAuto").classList.remove("on"); $("decThrV").textContent = $("decThr").value; recompute(); };
+  $("decThr").oninput = () => { dcfg.auto = false; $("decAuto").classList.remove("on"); recompute(); };
   $("decThr").onchange = decPageEdit;
   // TRLC-LINKS: REQ-DSO-207
   $("decBaud").onchange = () => {

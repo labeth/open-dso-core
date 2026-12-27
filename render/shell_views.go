@@ -262,13 +262,17 @@ func drawShellStream(sf Canvas, hud HUD, g shellGeo) {
 	if pg.Total == 0 {
 		return
 	}
-	var buf [96]byte
+	var buf [160]byte
 	b := append(buf[:0], "Lines "...)
 	b = appendInt(b, pg.Top+1)
 	b = append(b, "–"...)
 	b = appendInt(b, pg.Top+min(len(pg.Lines), ShellStreamRows))
 	b = append(b, " of "...)
 	b = appendInt(b, pg.Total)
+	if pg.Gone > 0 {
+		b = appendInt(append(b, " held, "...), pg.Gone)
+		b = append(b, " older are gone"...)
+	}
 	switch last := pg.Top + len(pg.Lines); {
 	case v.State == streamwire.Streaming && last < pg.Total: // scrolled back: held there
 		b = append(b, " · push Adjust to follow the newest"...)
@@ -1121,7 +1125,7 @@ func drawShellVisual(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		UIText(sf, 14, p.y0+34, fitText(text, p.w-28, fSans), cDim, fSans)
 	}
 	if hud.DecProto == 0 || f == nil {
-		say("No bus decoded", "Push Adjust to detect the bus on CH1 and CH2.")
+		say("No bus decoded", "Push Adjust to detect the bus.")
 		return
 	}
 	res := decodeFrame(f, hud)

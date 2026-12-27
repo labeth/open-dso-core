@@ -163,6 +163,15 @@ requirements:
     request and the levels and rates it learns from the captures, and software decoding only places the trigger
     point on the match. SPI's and I2C's two lines are each sliced at the level learned on its own channel, at that
     channel's V/div and offset (ADR-LINE-LEVELS).
+    A match without bytes is any byte, on I2C any of the address and direction set, however the trigger is
+    armed.
+    What the decoder finds of the bus by itself, the length or variant of its frames and the level of its marks,
+    is what an armed trigger waits for, on a bus chosen by hand as on one Auto found; one record read otherwise
+    does not move it.
+    An I2C match may open with SOF, the START of a transaction asked for; the address byte between it and the
+    first data byte is not one of the match's units.
+    A match takes only the tokens the receivers of its bus send (SerialDecoder.NoStart, NoError); the editors do
+    not offer the others, and one typed, recalled or sent by a page is refused in words.
   verificationMethods:
   - inspection
   - test
@@ -2611,6 +2620,8 @@ requirements:
   notes: Only UART, I2C and SPI map to trigger protocol numbers. Hex tokens are validated but valid byte patterns
     longer than 64 are truncated. stLastSig changes before network success, so a failed identical configuration
     is not retried by the timer. Arming controls are optimistic and HTTP status is not checked.
+    The page's trigger takes the level of the marks from the decode of the scope, or its own, on every bus whose
+    decoder finds it.
 - id: REQ-DSO-207
   title: Browser decoder selection and capture review
   text: The instrument shall dispatch configured browser decoding and maintain bounded transcript history and watch-capture
@@ -2793,6 +2804,11 @@ requirements:
     or decodes are slow names the same buses; a bus named by its frames' checks stands over the UART, SPI or
     Manchester reading a shorter record gives of a part of its frame. TestAutoNamesEveryProtocol holds the names
     of the whole catalog on two scopes' compositions; Morse's 60 ms dot is past the slowest screen searched.
+    One judge of faults (decode.Faults, pkSpanFaults on the page) serves the packet lists, the decode lanes and
+    the page's Watch; the last byte of an I2C read, which the master leaves unacknowledged to end it, is no
+    fault.
+    The packets marked, counted and gone to are those the trigger takes, on I2C of its address and its
+    direction, which the BUS sheet sets (I2C direction).
   sourceRefs:
   - CODE-ANALYSIS-ADDR-TEXT-TEST-GO
   - CODE-ANALYSIS-FUZZ-TEST-GO
@@ -3096,6 +3112,8 @@ requirements:
   notes: Auto is an action in the Protocol options, never a mode the decoder sits in; a setup saved while it was
     one holds Protocol = Auto and loads as a detection. The scope keeps no threshold setting (the decoders and the
     hardware matcher measure it), so Auto fills in none.
+    An SPI mode the record does not tell (its clock never seen at rest, its data suiting either edge) is filled
+    in as the usual one and named as not determined until it is set by hand.
   sourceRefs:
   - CODE-FRAMECALC-FRAMECALC-GO
   - CODE-WEBCLIENT-APP-BUS-JS
@@ -3182,6 +3200,8 @@ requirements:
     again too; Run/Stop stops and restarts the stream; the Adjust push turns Adjust to scrolling the transcript;
     Zoom shows a stopped stream's list or its record's waveform. A detection or AUTO ends the stream for its sweep
     and the view streams the bus it leaves. The web page's BUS view follows the scope's view.
+    A list scrolled back to stands on its line while the transcript drops older ones, on the oldest held when
+    that line is gone, and says how many older lines are gone.
   sourceRefs:
   - CODE-RENDER-RENDERTEST-FIXTURES-GO
   - CODE-WEBCLIENT-APP-BUS-JS
@@ -3449,7 +3469,8 @@ requirements:
   title: Decoded stream of the protocols beyond the first ten
   text: The instrument shall stream each protocol of REQ-SDS-232 to REQ-SDS-236 into the decoded-stream transcript,
     gap-free where its shortest feature spans three and a half buckets of the gap-free stream, and as back-to-back
-    records otherwise, and show which of the two it streams in.
+    records otherwise, show which of the two it streams in, and say in the transcript each stretch of the stream
+    that was not decoded, at its place and with its size.
   status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
@@ -3474,6 +3495,10 @@ requirements:
     (the symbol trigger has no error token); a stop on a value ends a gap-free transcript at the frame software
     read it in, and the record shown is the symbol trigger's on that value. MIDI and USB full speed stream through
     their receivers' decoded events.
+    A page that decodes the stream (ADR-STREAM-CLIENT-DECODE) sends frames the scope did not take again, and
+    marks between its frames the words the scope's ring gave up, those the stream itself lost and those no page
+    read before it. The frame cut when a page takes a stream over, and the words a page had not decoded when the
+    stream ended, the scope says itself.
   sourceRefs:
   - CODE-DECODE-DECODE-CLOCKED-TEST-GO
   - CODE-DECODE-EDGELINE-CPU-TEST-GO

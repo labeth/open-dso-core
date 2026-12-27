@@ -4,6 +4,8 @@ package panel
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -321,13 +323,82 @@ func TestMatchFromLayer(t *testing.T) {
 	if err := r2.c.matchFromLayer(); err != nil {
 		t.Fatal(err)
 	}
-	if p := r2.eng.SerialConfig(); p.Addr != 0x50 || strings.Join(tokensOf(p), " ") != "12" {
-		t.Fatalf("I2C match %#x %q", p.Addr, tokensOf(p))
+	if p := r2.eng.SerialConfig(); p.Addr != 0x50 || p.RW != 0 || strings.Join(tokensOf(p), " ") != "12" {
+		t.Fatalf("I2C match %#x, direction %d, %q; want a write to 0x50 of 12", p.Addr, p.RW, tokensOf(p))
+	}
+	if n := r2.c.View().Notice; !strings.HasSuffix(n, "0x50 write 12") {
+		t.Errorf("From layer says %q", n)
 	}
 	r3 := newViewRig(t)
 	set(t, r3.c, "bus.protocol", "SPI")
 	if err := r3.c.matchFromLayer(); err == nil {
 		t.Fatal("a match from no layer")
+	}
+}
+
+// The packets marked, counted and gone to are those the I2C trigger takes: of
+// its address and its direction, also with no byte to match.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-013
+func TestMatchedPacketsAreTheTriggers(t *testing.T) {
+	r := newViewRig(t)
+	r.show(i2cEEPROMFrame())
+	press(t, r.c, "f2", "adjustpush")
+	r.show(i2cEEPROMFrame())
+	r.c.amu.Lock()
+	rows := slices.Clone(r.c.ana.list.Rows())
+	r.c.amu.Unlock()
+	addr := rows[0].Addr
+	seen := map[int]int{}
+	for _, c := range []struct {
+		addr, dir string
+		match     []string
+		takes     func(Packet) bool
+	}{
+		{hexText(float64(addr)), "Write", nil, func(p Packet) bool { return p.Addr == addr && !p.Read }},
+		{hexText(float64(addr)), "Read", nil, func(p Packet) bool { return p.Addr == addr && p.Read }},
+		{"Any", "Read", nil, func(p Packet) bool { return p.Read }},
+		{"0x23", "Either", nil, func(Packet) bool { return false }},
+		{hexText(float64(addr)), "Write", []string{"??"}, func(p Packet) bool { return p.Addr == addr && !p.Read && len(p.Bytes) > 0 }},
+	} {
+		set(t, r.c, "bus.i2c_address", c.addr)
+		set(t, r.c, "bus.i2c_direction", c.dir)
+		if err := r.c.chooseMatch(c.match); err != nil {
+			t.Fatal(err)
+		}
+		want := 0
+		first := -1
+		for i, p := range rows {
+			if c.takes(p) {
+				want++
+				if first < 0 && i > 0 {
+					first = i
+				}
+			}
+		}
+		seen[want]++
+		pane := r.c.View().Bus
+		marks := 0
+		for _, m := range pane.Marks {
+			if m.Match {
+				marks++
+			}
+		}
+		if !strings.Contains(pane.Right, fmt.Sprintf(": %d packet", want)) || marks != want {
+			t.Errorf("%s %s %v: %d packets are the trigger's; the head says %q, the strip marks %d", c.addr, c.dir, c.match, want, pane.Right, marks)
+		}
+		r.c.amu.Lock()
+		r.c.ana.list.Select(0)
+		r.c.amu.Unlock()
+		r.c.busNextMatch(1, 1)
+		r.c.amu.Lock()
+		at := r.c.ana.list.Selected()
+		r.c.amu.Unlock()
+		if at != max(first, 0) {
+			t.Errorf("%s %s %v: next match goes to packet %d, want %d", c.addr, c.dir, c.match, at+1, max(first, 0)+1)
+		}
+	}
+	if len(seen) < 3 {
+		t.Fatalf("the record tells the conditions apart badly: %v", seen)
 	}
 }
 

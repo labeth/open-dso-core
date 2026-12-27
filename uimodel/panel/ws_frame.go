@@ -74,6 +74,7 @@ type anaState struct {
 	featEnv   float64       // the same in a live envelope (decode.EnvelopeFeatureSamples), seconds
 	hits      busHits       // the rows the match tokens hit, for the caption
 	marks     busMarks      // the strip's marks of live
+	cutSel    int           // the packet chosen where only the capture's cut ones are listed
 	// BUS eye
 	eye    *Eye
 	eyeKey eyeK

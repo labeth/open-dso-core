@@ -157,6 +157,7 @@ type uiState struct {
 
 	cmpRow       int  // COMPARE: the chosen row
 	busFailed    bool // BUS: the last auto-detection found no bus
+	busFound     bool // the last auto-detection filled in the bus busNote names
 	busDetecting bool
 	busNote      string  // what the last detection found, or why it found none
 	eyeX         float64 // BUS eye: the sample point, UI from the centre
@@ -359,7 +360,7 @@ func (c *Controller) snapInto(s *sv) {
 	s.decDataBaud, s.busFound = c.decDataBaud, c.busFound
 	s.decLayer, s.decLayerAddr, s.decLayerDir = c.decLayer, c.decLayerAddr, c.decLayerDir
 	s.decDelayNs, s.decDelayAuto, s.decFine, s.spiEye = c.decDelayNs, c.decDelayAuto, c.decFine, c.spiEyeLocked()
-	s.decAuto = c.auto.filled
+	s.decAuto, s.modeGuess = c.auto.filled, c.auto.guess
 	s.autoUndo = c.undo.key == undoAuto && s.now.Before(c.undo.until)
 	s.decMode, s.decTrig, s.decValue, s.streamList = c.decMode, c.decTrig, c.decValue, c.streamList
 	s.hasStream = c.stream != nil

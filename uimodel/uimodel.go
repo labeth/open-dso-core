@@ -99,9 +99,9 @@ type Display struct {
 	DecCPOL, DecCPHA bool
 	DecLSB           bool
 	DecParity        string // Modbus RTU's framing ("": found by the decoder)
-	DecInverted      bool   // the line rests at the other level than its bus's (framecalc.HasPolarity), or an IR or DALI line's marks are high
+	DecInverted      bool   // the line rests at the other level than its bus's (framecalc.HasPolarity), or its decoder reads the marks at the other level (Result.Inverted)
 	DecDataBaud      int    `json:",omitempty"` // the bit rate a CAN FD bus's data runs at (0: found by the decoder)
-	DecBits          int    // SIRC's or Wiegand's frame length (0: not known)
+	DecBits          int    // the frame's length or variant in protocols that have several, found (0: not known)
 	// DecLayer is the bus's layer (analysis.Layers' ID, "" none) and
 	// DecLayerAddr/Dir the I2C filter's address (-1 any) and direction.
 	DecLayer     string
@@ -114,6 +114,7 @@ type Display struct {
 	DecDetecting bool
 	DecAuto      bool
 	DecNote      string
+	DecFound     bool // the last one found a bus, and it is the one decoded: DecNote names it
 	CurOn        bool
 	CurType      int
 	CurSel       int
