@@ -18,6 +18,7 @@ import (
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/decode/synth"
+	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/siggen"
 )
 
@@ -481,6 +482,57 @@ func TestLooksAtPartOfABusNameIt(t *testing.T) {
 		}
 		if !l.found || l.res.Proto != q.proto || !readsAs(cleanLook(bus, waves), l.res, l.sampleS) {
 			t.Errorf("%s on the %s at %s/div, place %d: %v %q %q %s", q.proto, q.scope, si(q.div, "s"), q.place, l.found, l.res.Proto, l.res.Text, l.res.Error)
+		}
+	}
+}
+
+// One signal on both channels - a probe on each, or a T-piece - is that signal's
+// bus or none, never a clock and its data: an infrared remote's message named a
+// caliper's. Every bus of one line, from places of its message, at every timebase
+// AUTO in Bus looks at.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214, REQ-DSO-223
+func TestOneSignalOnBothChannelsIsNoPair(t *testing.T) {
+	places := 2
+	if s := os.Getenv("DETECT_SWEEP"); s != "" {
+		places, _ = strconv.Atoi(s)
+	}
+	gate := make(chan struct{}, runtime.GOMAXPROCS(0))
+	for _, p := range synth.Protocols() {
+		if len(p.Roles) != 1 {
+			continue
+		}
+		bus, err := synth.Make(synth.Variants(p.Proto)[0], 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := busWaves(bus)
+		both := []*edgeWave{w[0], w[0]}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		named, pairs := 0, map[string]int{}
+		for _, sc := range sweepScopes {
+			for _, div := range sweepTdivs {
+				for place := range places {
+					wg.Add(1)
+					gate <- struct{}{}
+					go func() {
+						defer func() { <-gate; wg.Done() }()
+						l, _ := sweepLookOn(both, p.Proto, sc, div, place)
+						mu.Lock()
+						defer mu.Unlock()
+						if l.found && framecalc.TwoLine(framecalc.ProtoOf(l.res.Proto)) {
+							pairs[fmt.Sprintf("%s at %s/div on the %s", l.res.Proto, si(div, "s"), sc.name)]++
+						}
+						if l.found && l.res.Proto == p.Proto {
+							named++
+						}
+					}()
+				}
+			}
+		}
+		wg.Wait()
+		if len(pairs) > 0 || named == 0 && p.Proto != "morse" { // a dot of 60 ms: a message is longer than these screens
+			t.Errorf("%s on both channels: named %d times, a bus of two lines %v", p.Proto, named, pairs)
 		}
 	}
 }

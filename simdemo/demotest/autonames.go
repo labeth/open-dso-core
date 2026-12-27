@@ -205,6 +205,8 @@ func busTraffics() []busTraffic {
 		{"SPI holding an SWD transfer", spi("1e6", "20e-6", "6c27ddb86b626969"), framecalc.ProtoSPI},
 		{"SPI holding two", spi("1e6", "20e-6", "97069008912959a9"), framecalc.ProtoSPI},
 	}
+	nec := "bus.irnec.ir,0,3.3,1.65,idle=0.04"
+	list = append(list, busTraffic{"IR NEC on both channels", map[int]string{0: nec, 1: nec}, framecalc.ProtoIRNEC})
 	for _, f := range [][2]string{{"7013", "431000"}, {"50000", "1e6"}, {"9700", "123400"}, {"1100", "700300"}, {"31700", "77900"}, {"100000", "400000"}} {
 		list = append(list, busTraffic{"squares of " + f[0] + " and " + f[1] + " Hz", map[int]string{0: "square," + f[0] + ",3.3,1.65", 1: "square," + f[1] + ",3.3,1.65"}, framecalc.ProtoOff})
 	}
