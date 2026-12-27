@@ -116,9 +116,8 @@ func (x *FrameMask) zoomNow(ch int) float64 {
 		return 0
 	}
 	c := x.fe.Get(ch)
-	v := c.VoltsDiv / hal.ProbeFactor(c.Probe)
-	for _, s := range x.fe.Ladder(ch) {
-		if v > 0 && math.Abs(s.VoltsDiv/v-1) < 1e-3 {
+	for _, s := range x.fe.Ladder(ch) { // at the probe's tip, as the setting
+		if c.VoltsDiv > 0 && math.Abs(s.VoltsDiv/c.VoltsDiv-1) < 1e-3 {
 			return max(s.Zoom, 1)
 		}
 	}

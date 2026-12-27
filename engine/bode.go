@@ -407,10 +407,17 @@ func (b *Bode) FillStats(st *instrument.Stats) {
 // Frame measures a capture (its 8-bit view) while armed, triggered or
 // not: its gain and phase are the ratio of two channels sampled together,
 // and asking for a trigger would stop the sweep, unsaid, with the level off
-// the signal. An envelope or a roll gives no point.
+// the signal. An envelope or a roll gives no point: one now and then is passed
+// over, and in a mode that gives nothing else (envelopes) the sweep says so.
 // TRLC-LINKS: REQ-DSO-066
-func (b *Bode) Frame(f *sample.Frame, vdiv func(int) float64) {
-	if !b.on.Load() || f == nil || f.Flags.Has(sample.Envelope) || f.Content == sample.PeakPairs || f.Flags.Has(sample.Roll) {
+func (b *Bode) Frame(f *sample.Frame, vdiv func(int) float64, envelopes bool) {
+	if !b.on.Load() || f == nil {
+		return
+	}
+	if f.Flags.Has(sample.Envelope) || f.Content == sample.PeakPairs || f.Flags.Has(sample.Roll) {
+		if envelopes || f.Flags.Has(sample.Roll) {
+			b.Invalidate("Bode needs Normal acquisition")
+		}
 		return
 	}
 	valid := min(f.Len(), f.Codes8Len())

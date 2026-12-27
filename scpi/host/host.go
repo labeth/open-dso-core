@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/vxi11srv"
 )
 
@@ -66,6 +67,7 @@ func Serve(ctx context.Context, exec Exec, cfg Config, logf func(string, ...any)
 			logf("scpi: VXI-11 on tcp/%d", port)
 		}
 	}
+	keep := faults.Keeper{Logf: logf}
 	listen := func(addr, name string, serve func(net.Listener)) net.Addr {
 		if addr == "" {
 			return nil
@@ -79,7 +81,7 @@ func Serve(ctx context.Context, exec Exec, cfg Config, logf func(string, ...any)
 		}
 		s.lns = append(s.lns, ln)
 		logf("scpi: %s on %s", name, ln.Addr())
-		go serve(ln)
+		keep.Go("scpi: "+name, func() { serve(ln) })
 		return ln.Addr()
 	}
 	s.Raw = listen(cfg.Raw, "raw socket", func(ln net.Listener) {
@@ -89,10 +91,10 @@ func Serve(ctx context.Context, exec Exec, cfg Config, logf func(string, ...any)
 	s.Telnet = listen(cfg.Telnet, "telnet", func(ln net.Listener) {
 		vxi11srv.ServeConns(ln, "telnet", maxSessions, logf, tel.serve)
 	})
-	go func() {
+	keep.Go("scpi: the wait for the end", func() {
 		<-ctx.Done()
 		s.Close()
-	}()
+	})
 	return s, errors.Join(errs...)
 }
 

@@ -64,7 +64,7 @@ func FuzzSoundRing(f *testing.F) {
 					t.Fatalf("read(%d, %d) from %d: scales %+v", from, limit, blk.First, blk.Scales)
 				}
 				for _, g := range blk.Gaps {
-					if g <= blk.First || g >= blk.First+uint64(blk.N) {
+					if g < blk.First || g >= blk.First+uint64(blk.N) {
 						t.Fatalf("gap %d outside %d+%d", g, blk.First, blk.N)
 					}
 				}

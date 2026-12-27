@@ -229,3 +229,24 @@ func TestSaverRetriesAfterFailure(t *testing.T) {
 		t.Fatalf("rewrote after recovery with no change: oks=%d", oks)
 	}
 }
+
+// A file far larger than a setup, or whose size a damaged card misstates, is not
+// read into memory whole.
+// TRLC-LINKS: REQ-DSO-089
+func TestAHugeFileIsNotReadWhole(t *testing.T) {
+	kv := FileKV{Dir: t.TempDir()}
+	f, err := os.Create(kv.Name(FileKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(f.Truncate(1<<30), f.Close()); err != nil { // sparse
+		t.Fatal(err)
+	}
+	b, err := kv.Read(FileKey)
+	if err != nil || len(b) != MaxFileSize+1 {
+		t.Errorf("read %d bytes, %v; want %d", len(b), err, MaxFileSize+1)
+	}
+	if _, ok := Load(kv, FileKey, t.Logf); ok {
+		t.Error("a setup of it")
+	}
+}

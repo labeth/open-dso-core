@@ -501,6 +501,7 @@ func hudExtraSig(hud *render.HUD) uint64 {
 	h.str(hud.AutosetMsg)
 	h.str(hud.Remote)
 	h.str(hud.RateNote)
+	h.str(hud.AcqName)
 	num(len(hud.MeasItems))
 	for _, m := range hud.MeasItems {
 		h.str(m)
@@ -527,6 +528,15 @@ func hudExtraSig(hud *render.HUD) uint64 {
 	flag(hud.DecCPOL)
 	flag(hud.DecCPHA)
 	num(hud.DecFormat)
+	flag(hud.DecLSB)
+	h.str(hud.DecParity)
+	flag(hud.DecInverted)
+	num(hud.DecDataBaud)
+	flt(hud.DecDelayNs)
+	for _, ch := range [2][2]int{hud.MathCh, hud.XYCh} {
+		num(ch[0])
+		num(ch[1])
+	}
 	h.str(hud.MaskMsg)
 	h.str(hud.SRStatus)
 	h.str(hud.Notice)
@@ -538,6 +548,33 @@ func hudExtraSig(hud *render.HUD) uint64 {
 		h.add(reflect.ValueOf(&ch).Elem())
 	}
 	return uint64(h)
+}
+
+// waterfall is what the spectrogram took last: the frame, and the channel it
+// shows (it restarts on a change).
+type waterfall struct {
+	seq uint64
+	src int
+}
+
+// feed gives the spectrogram, while it shows, frame f's row: once a frame that
+// holds the FFT source's samples, whether C1 is on or not.
+// TRLC-LINKS: REQ-DSO-168
+func (w *waterfall) feed(sp *render.Spectrogram, f *sample.Frame, hud *render.HUD) {
+	src := hud.FFTSrc & 1
+	if hud.ViewMode != 4 || f.Flags.Has(sample.Envelope) || len(f.Codes8(src)) == 0 || f.Seq == w.seq && src == w.src {
+		return
+	}
+	if src != w.src {
+		sp.Clear()
+	}
+	w.seq, w.src = f.Seq, src
+	effNyq := 0.0
+	if f.SampleS > 0 {
+		effNyq = 0.5 / f.SampleS
+	}
+	sp.PerCode = hud.VoltsPerCode(f, src)
+	sp.Push(f, src, effNyq)
 }
 
 // run drives the display at the engine's render cadence until stop. It is
@@ -553,8 +590,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 		}
 		render.Render(back, f, hud)
 	}
-	var sgSeq uint64 // last frame pushed into the waterfall
-	sgSrc := -1      // the channel the waterfall shows (it restarts on a change)
+	fall := waterfall{src: -1}
 	var lastSeq uint64
 	var lastPresented uint64
 	var lastFresh time.Time
@@ -593,12 +629,16 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 	var proof chan *proofPages // a proof asked for; nil: none
 	var with render.DrawnWith  // the readouts and held places the page was drawn with
 	for {
+		proofs := d.proofs
+		if proof != nil {
+			proofs = nil // the next one asked for waits for this one
+		}
 		select {
 		case <-stop:
 			return
 		case reply := <-d.shots:
 			reply <- d.capturePNG(back)
-		case proof = <-d.proofs: // at this pass's end, or the next one's that is no busy screen's
+		case proof = <-proofs: // at this pass's end, or the next one's that is no busy screen's
 		default:
 		}
 		// the governor looks whatever the screen does: a pace set before AUTO or
@@ -701,7 +741,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 				lastSeq = f.Seq
 				lastFresh = time.Now()
 			}
-			if f != nil { //nolint:nestif // the frame's fields copied into the HUD only with a frame
+			if f != nil {
 				hud.Trigd = f.Status.Triggered // the on-screen TRIG'd indicator
 				hud.SampleS, hud.RecordHz = f.SampleS, recordHz(f)
 				d.nameMode(f, &hud)
@@ -713,19 +753,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 				// Spectrogram: each fresh per-sample frame's spectrum of the
 				// FFT source is a new waterfall row while the SPECTROGRAM
 				// view shows; a new source starts a new waterfall.
-				if hud.ViewMode == 4 && !f.Flags.Has(sample.Envelope) && len(f.Codes8(0)) > 0 && (f.Seq != sgSeq || hud.FFTSrc&1 != sgSrc) {
-					if hud.FFTSrc&1 != sgSrc {
-						d.spect.Clear()
-						sgSrc = hud.FFTSrc & 1
-					}
-					sgSeq = f.Seq
-					effNyq := 0.0
-					if f.SampleS > 0 {
-						effNyq = 0.5 / f.SampleS
-					}
-					d.spect.PerCode = hud.VoltsPerCode(f, sgSrc)
-					d.spect.Push(f, sgSrc, effNyq)
-				}
+				fall.feed(d.spect, f, &hud)
 			}
 			// The UI model's own tick keeps the lamps and the remote's
 			// snapshot in step; doing it here too doubles their cost.
@@ -957,7 +985,8 @@ func (g *displayGov) step(st instrument.Stats, lcd, busy float64, drawing bool) 
 	case busy >= coreBusy:
 		g.page, g.busy = slowestPage, true
 		if g.lcd > 0 {
-			g.page = min(max(time.Duration(pagePictures/g.lcd*float64(time.Second)), webserver.FramePace), slowestPage)
+			// bounded before it is a Duration: next to no pictures take longer than one holds
+			g.page = max(time.Duration(min(pagePictures/g.lcd, slowestPage.Seconds())*float64(time.Second)), webserver.FramePace)
 		}
 	case busy < coreWaiting:
 		g.page, g.busy = webserver.FramePace, false

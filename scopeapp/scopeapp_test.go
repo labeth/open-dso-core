@@ -242,6 +242,26 @@ func TestASetupOfAnotherScope(t *testing.T) {
 	}
 }
 
+// A scope whose build names no product still names itself in its setups, by its
+// model: another's setup is known for one.
+// TRLC-LINKS: REQ-DSO-089, REQ-DSO-072
+func TestAScopeWithoutANameHasItsModels(t *testing.T) {
+	b := halfake.New(halfake.Config{})
+	ctx, cancel := context.WithCancel(t.Context())
+	envs, done := make(chan *Env, 1), make(chan error, 1)
+	go func() {
+		done <- Run(ctx, b, Options{Logf: t.Logf, Defaults: defaults, Started: func(e *Env) { envs <- e }})
+	}()
+	env := <-envs
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if m := b.Profile().Identity.Model; m == "" || env.Name != m {
+		t.Errorf("the scope is named %q, its model is %q", env.Name, m)
+	}
+}
+
 // The application stopped in the middle of AUTO saves the settings from before
 // it, not those it was looking with.
 // TRLC-LINKS: REQ-DSO-293, REQ-DSO-137

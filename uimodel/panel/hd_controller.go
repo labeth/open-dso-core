@@ -904,10 +904,12 @@ func (h *HD) picture() {
 	default:
 		h.savedNow = true
 		h.say(HDChange, "Picture", "Being saved")
-		go func() {
+		h.c.keeper().Go("the picture's saving", func() {
+			saved := hdSavedAs{err: errors.New("a fault in the scope's program")}
+			defer func() { h.saved <- saved }()
 			name, err := save()
-			h.saved <- hdSavedAs{name, err}
-		}()
+			saved = hdSavedAs{name, err}
+		})
 	}
 }
 

@@ -110,7 +110,7 @@ func (s *soundSvc) takeLatest(n, ch int) ([]float64, engine.SoundBlock, bool) {
 	s.x = s.volts(blk, ch, s.x)
 	if k := len(blk.Gaps); k > 0 {
 		cut := int(blk.Gaps[k-1] - blk.First) //nolint:gosec // G115: a gap kept lies inside the block (its samples)
-		return s.x[cut:], blk, true
+		return after(s.x, cut), blk, true
 	}
 	return s.x, blk, true
 }

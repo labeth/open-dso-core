@@ -2420,7 +2420,7 @@ func modeTold(name string, guess bool) string {
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
 func (c *Controller) autoDecode() {
 	c.mu.Lock()
-	if c.ui.busDetecting {
+	if c.ui.busDetecting || c.autosetBusy { // AUTO's sweep owns the settings
 		c.mu.Unlock()
 		return
 	}

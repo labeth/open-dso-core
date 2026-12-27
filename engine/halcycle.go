@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
@@ -176,6 +177,7 @@ func NewHALLoop(cfg HALConfig) (*Loop, *HALCycle) {
 		Cycle:     c,
 		WaitSlice: cfg.WaitSlice,
 		OnPanic: func(r any, stack []byte) {
+			faults.Count("engine", r)
 			cfg.Logf("engine: PANIC (wedged, parked): %v\n%s", r, stack)
 		},
 	}), c
@@ -340,6 +342,7 @@ func (c *HALCycle) Plan(ctx context.Context) (Capture, bool) {
 	c.livePlan()
 	c.armSymbols()
 	cp := Capture{Normal: true, Norm: c.cur.Sweep != hal.Auto, Settled: settled || c.cur.Single}
+	cp.Pre, cp.Fill = c.recordTimes()
 	if aw, ok := c.b.Acquirer().(hal.AutoWaiter); ok {
 		cp.AutoWait = aw.AutoWait() // the board does not sweep AUTO: the loop forces
 		// the whole record, though its part before the trigger is there, with room for a busy core
@@ -378,8 +381,8 @@ func (c *HALCycle) boardFault() {
 const forcedRoom = 10 * time.Second
 
 // Watch aborts a waiting capture when the state or the leased record need
-// changed or LONG work was posted; a STOP alone lets the capture finish on
-// a board that shows its stopped record whole (halstopped.go).
+// changed or LONG work was posted; a STOP alone lets a capture that is about to
+// finish do so on a board that shows its stopped record whole (halstopped.go).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) Watch(bool) Interrupt {
 	c.out.waiting(time.Now())
@@ -391,7 +394,7 @@ func (c *HALCycle) Watch(bool) Interrupt {
 	}
 	if gen := c.inst.Generation(); gen != c.gen || c.inst.HasWork() || c.recordNeed() != c.need || c.replace {
 		if gen != c.gen && c.watchStop() {
-			return Continue
+			return Finish
 		}
 		return Abort
 	}
@@ -481,6 +484,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		}
 	}
 	release := c.quietRead()
+	defer c.quiet.end() // a fault in the read: the display waits for the gate, not for ever
 	reading := time.Now()
 	f, err := c.read(ctx, w)
 	unread := errors.Is(err, errNoSlot) && !envelope
@@ -494,14 +498,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 			}
 		}
 	}
-	for try := 1; err != nil && !errors.Is(err, errNoSlot) && try < stoppedTries && ctx.Err() == nil; try++ {
-		if _, no := hal.AsRefusal(err); no {
-			break
-		}
-		c.captureFailed(failRead, "readout", err) // the record is still in the board: a SINGLE's event may not come again
-		c.Beat()
-		f, err = c.read(ctx, w)
-	}
+	f, err = c.readAgain(ctx, w, f, err)
 	if err != nil {
 		release()
 		c.captureFailed(failRead, "readout", err)
@@ -521,7 +518,8 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	// A FORCE press the wait had no time to take is this frame's: shown
 	// even in NORMAL. AUTO's own forced trigger is no user's: its frame
 	// passes AUTO's gate like any untriggered one.
-	user := a.UserForced || c.inst.TakeForce()
+	pressed := c.inst.TakeForce() // of a record that triggered: taken, and it stays the trigger's
+	user := a.UserForced || pressed && !st.Triggered
 	forced := st.Forced || user
 	c.details(ctx, f, w, st.Triggered && !forced)
 	c.times.detail = time.Now()
@@ -537,6 +535,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	placed := c.placeTrigger(f, false, forced)
 	c.stopped.at.checked, c.stopped.at.noEdge = true, !placed
 	c.sayTrigger(st, placed)
+	user = user || pressed && !placed // no edge there after all: shown for the press
 	v := Verdict{Qualified: st.Triggered && !forced && placed, Complete: true, UserForced: user}
 	if st.Unsettled { // drawn, and nothing more
 		v.Complete = false
@@ -559,11 +558,27 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		b.Mu.Lock()
 		b.Inverted = c.inverted
 		b.Mu.Unlock()
-		b.Frame(sample.View8Frame(f), c.voltsDiv)
+		b.Frame(sample.View8Frame(f), c.voltsDiv, c.cur.Mode == hal.PeakDetect)
 	}
 	c.times.proc = time.Now()
 	c.turnTaken(f, c.times.proc.Sub(reading), unread)
 	return f, v, true
+}
+
+// readAgain reads w again while its read, which gave f and err, fails and may
+// yet do: the record is still in the board, and a SINGLE's event may not come
+// again.
+// TRLC-LINKS: REQ-DSO-001, REQ-DSO-1003
+func (c *HALCycle) readAgain(ctx context.Context, w hal.Window, f *sample.Frame, err error) (*sample.Frame, error) {
+	for try := 1; err != nil && !errors.Is(err, errNoSlot) && try < stoppedTries && ctx.Err() == nil; try++ {
+		if _, no := hal.AsRefusal(err); no {
+			break
+		}
+		c.captureFailed(failRead, "readout", err)
+		c.Beat()
+		f, err = c.read(ctx, w)
+	}
+	return f, err
 }
 
 // sayTrigger says what the hardware trigger of the capture just read, whose

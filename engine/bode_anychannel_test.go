@@ -39,7 +39,7 @@ func sineFrame(n int, period, amp3, amp4, lag float64) *sample.Frame {
 func TestBodeOnAnyChannels(t *testing.T) {
 	b := NewBode()
 	b.SetBodeMode(true, 2, 3)
-	b.Frame(sineFrame(4000, 100, 80, 40, 25), func(int) float64 { return 1 })
+	b.Frame(sineFrame(4000, 100, 80, 40, 25), func(int) float64 { return 1 }, false)
 	var st instrument.Stats
 	b.FillStats(&st)
 	if !st.BodeValid || st.BodeRef != 2 || st.BodeDut != 3 || st.BodeMode != BodeOn {
@@ -52,7 +52,7 @@ func TestBodeOnAnyChannels(t *testing.T) {
 		t.Fatalf("tone %g Hz", st.BodeFreqHz)
 	}
 	b.SetBodeMode(true, 0, 3)
-	b.Frame(sineFrame(4000, 100, 80, 40, 25), nil)
+	b.Frame(sineFrame(4000, 100, 80, 40, 25), nil, false)
 	b.FillStats(&st)
 	if st.BodeValid || st.BodeWhy == "" {
 		t.Fatalf("C1 off gave a point: %+v", st)
@@ -73,13 +73,13 @@ func TestBodeRefusesAClippedChannel(t *testing.T) {
 	for ch, why := range map[int]string{2: "C3 is off the screen: V/DIV larger", 3: "C4 is off the screen: V/DIV larger"} {
 		b := NewBode()
 		b.SetBodeMode(true, 2, 3)
-		b.Frame(clip(sineFrame(4000, 100, 100, 100, 25), ch), nil)
+		b.Frame(clip(sineFrame(4000, 100, 100, 100, 25), ch), nil, false)
 		var st instrument.Stats
 		b.FillStats(&st)
 		if len(b.BodePoints()) != 0 || st.BodeValid || st.BodeWhy != why {
 			t.Errorf("C%d clipped: %d points, %q, want none and %q", ch+1, len(b.BodePoints()), st.BodeWhy, why)
 		}
-		b.Frame(sineFrame(4000, 100, 100, 100, 25), nil)
+		b.Frame(sineFrame(4000, 100, 100, 100, 25), nil, false)
 		if len(b.BodePoints()) != 1 {
 			t.Errorf("C%d back on the screen gives no point", ch+1)
 		}
@@ -120,4 +120,36 @@ func bode01(on bool) float64 {
 		return 1
 	}
 	return 0
+}
+
+// In a mode that gives only envelopes, and in a roll, the sweep says why it has
+// no point instead of keeping the last one; a single envelope of Normal
+// acquisition is passed over.
+// TRLC-LINKS: REQ-DSO-066
+func TestBodeSaysThatEnvelopesGiveNoPoint(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		content   sample.Content
+		add       func(f *sample.Frame)
+		envelopes bool
+		stays     bool
+	}{
+		{"peak detect", sample.PeakPairs, func(*sample.Frame) {}, true, false},
+		{"a roll", sample.RawDecimated, func(f *sample.Frame) { f.Flags |= sample.Roll }, false, false},
+		{"a screen envelope of Normal", sample.PeakPairs, func(f *sample.Frame) { f.Flags |= sample.Envelope }, false, true},
+	} {
+		b := NewBode()
+		b.SetBodeMode(true, 2, 3)
+		b.Frame(sineFrame(4000, 100, 80, 40, 25), nil, false)
+		if !b.LiveValid {
+			t.Fatalf("no point of a plain capture: %s", b.Why)
+		}
+		f := sineFrame(4000, 100, 80, 40, 25)
+		f.Content = tc.content
+		tc.add(f)
+		b.Frame(f, nil, tc.envelopes)
+		if b.LiveValid != tc.stays || !tc.stays && b.Why != "Bode needs Normal acquisition" {
+			t.Errorf("%s: a point %v, %q", tc.name, b.LiveValid, b.Why)
+		}
+	}
 }

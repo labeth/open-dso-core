@@ -90,6 +90,7 @@ type tokenWriter struct {
 	restarted time.Time     // when a scope that ended for a fault came back; zero: it did not
 	faults    int           // the times it did so one after the other (resume)
 	ending    bool          // end was called
+	withheld  bool          // the loop stands still for stepMost: no token is written
 	trigOff   bool          // resume switched the bus trigger off
 	fine      time.Time     // since when captures come without a failure; zero: they do not
 	fineAt    uint64        // the pictures there were then
@@ -177,6 +178,7 @@ func (w *tokenWriter) write(now time.Time) {
 		w.logf("health: the capture loop stands still in:\n%s", loopStack())
 	}
 	alive := w.p.alive(beats, now)
+	w.withheld = !alive && w.p.last != 0
 	if d := now.UnixNano() - w.wrote.Load(); !alive || d >= 0 && d < int64(tokenEvery) {
 		return
 	}
@@ -241,7 +243,9 @@ func (w *tokenWriter) tell(s instrument.Stats, beats uint64, failing time.Durati
 	wedged := w.h.wedged != nil && w.h.wedged()
 	say, fault := "", false
 	switch {
-	case s.Running && (failing >= noticeAfter || wedged):
+	case wedged:
+		say, fault = noticeWedged, true // stopped too: it takes no setting any more
+	case s.Running && failing >= noticeAfter:
 		say, fault = noticeFailing, true
 	case s.Running && stands:
 		say, fault = noticeStands, true
