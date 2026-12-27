@@ -260,7 +260,7 @@ function zones(st) {
     srFpgaLevel: () => ({ level: 1, hysteresis: 1 }),
     // TRLC-LINKS: REQ-DSO-141
     chanName: (n) => "C" + n, FPGA_WINDOW: 4, AbortController });
-  vm.runInContext(sr.slice(at, sr.indexOf('\n};', at) + 3), p.c);
+  vm.runInContext(read('ask.js') + sr.slice(at, sr.indexOf('\n};', at) + 3), p.c);
   p.$("srCh").value = "3";
   p.$("srFpga").onclick(); await settle();
   eq(p.asked.length, 0, "C3 is not stacked as C1");

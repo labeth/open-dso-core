@@ -886,7 +886,8 @@ $("srFpga").onclick = async () => {
   $("srFpga").classList.add("on");
   srStatus(`FPGA: stacking ${records} records (level ${lv.level}, hysteresis ${lv.hysteresis})…`);
   try {
-    const r = await fetch("/api/superres/fpga", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: abort.signal });
+    // it ends without an answer too, when the scope goes: the image is loaded, then a record takes well under a second
+    const r = await ask("/api/superres/fpga", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: abort.signal }, ASK_FILE_MS + records * 1000);
     if (!r.ok) { srStatus("FPGA: " + (await r.text()).trim()); return; }
     const res = await r.json();
     if (abort.signal.aborted) return;
