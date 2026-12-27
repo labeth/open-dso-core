@@ -220,6 +220,7 @@ type Controller struct {
 	streamBegins  int    // the streamGen of the start under way, 0 without one: Run/Stop stops it
 	streamHalted  int    // the streamGen Stop left when it ended a start
 	streamRefused string // RefuseStream
+	levelAt       levelTdiv
 
 	// UI state (ADR-TASK-WORKSPACES): written by the panel goroutine, read by
 	// the LCD renderer and the remote, guarded by mu. inject runs API-driven

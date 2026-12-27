@@ -2812,7 +2812,9 @@ requirements:
     A line that spends its time between levels and not on them (a sine, a triangle, noise) is no line of any bus
     and is tried as none. TestDetectionSweep looks at every bus of the catalog from random places, at every
     timebase searched, on the three scopes' records, a one-line bus beside an idle line, a sine, a triangle and
-    noise, and allows no name of another bus that the search takes (DETECT_SWEEP sets the places).
+    noise, and allows no name of another bus that the search takes, nor the bus's own at a bit time over 10 % off
+    or at another SPI mode (DETECT_SWEEP sets the places). Where a stopped record's samples are too far apart for
+    the line's changes, a search that finds no bus says so and names a faster time/div.
     A look ends by the captures it has seen (four past its least time), not by a clock, so a scope whose captures
     or decodes are slow names the same buses; a bus named by its frames' checks stands over the UART, SPI or
     Manchester reading a shorter record gives of a part of its frame. TestAutoNamesEveryProtocol holds the names
@@ -3213,6 +3215,9 @@ requirements:
     again too; Run/Stop stops and restarts the stream; the Adjust push turns Adjust to scrolling the transcript;
     Zoom shows a stopped stream's list or its record's waveform. A detection or AUTO ends the stream for its sweep
     and the view streams the bus it leaves. The web page's BUS view follows the scope's view.
+    The stream starts at any time/div; where the one set does not show the bus (under three samples a bit, or a
+    screen of under twenty bits) the levels are read at one that does and the user's is put back, or what is set
+    meanwhile is made; a stream that finds no levels says why.
     A list scrolled back to stands on its line while the transcript drops older ones, on the oldest held when
     that line is gone, and says how many older lines are gone.
   sourceRefs:
