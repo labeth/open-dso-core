@@ -251,6 +251,7 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 	if r.replay {
 		if r.short {
 			release := c.quietRead()
+			defer c.quiet.end() // also on a fault in the read
 			if !c.needsSamples() || r.lost || !c.heldSamples(ctx) {
 				c.heldDetails(ctx)
 			}
@@ -262,6 +263,7 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 	r.due = false
 	c.awaitSlot(ctx)
 	release := c.quietRead()
+	defer c.quiet.end()
 	f, ok := c.readWhole(ctx)
 	release()
 	if !ok {

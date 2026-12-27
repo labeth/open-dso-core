@@ -12,6 +12,7 @@
 package scopeapp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -305,7 +306,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		return err
 	}
 	logf("unit: %s %s serial %s", id.Vendor, id.Model, id.Serial)
-	env := &Env{Board: b, Identity: id, Logf: logf, Product: o.Product, Version: o.Version, Name: o.webName()}
+	env := &Env{Board: b, Identity: id, Logf: logf, Product: o.Product, Version: o.Version, Name: cmp.Or(o.webName(), id.Model)}
 	stop := ctx.Done()
 
 	// The instrument and its owner loop.
@@ -448,8 +449,14 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		_ = srv.Close() // the process is ending: parked long polls are cut off, not waited for
 	}
 	// Never leave the panel dark behind the screen saver.
-	if s := <-scr; s != nil {
-		<-displayDone
+	var s Screen
+	select {
+	case s = <-scr:
+	case <-time.After(time.Until(end)):
+		logf("WARNING: the display did not come up in time")
+	}
+	if s != nil {
+		awaitEnd(displayDone, end, logf, "the display") // it may wait for an owner that hangs in a read
 		if err := s.SetLight(true); err != nil {
 			logf("display: backlight: %v", err)
 		}

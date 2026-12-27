@@ -482,6 +482,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		}
 	}
 	release := c.quietRead()
+	defer c.quiet.end() // a fault in the read: the display waits for the gate, not for ever
 	reading := time.Now()
 	f, err := c.read(ctx, w)
 	unread := errors.Is(err, errNoSlot) && !envelope
