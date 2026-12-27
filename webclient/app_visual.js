@@ -30,7 +30,7 @@ function visReset() {
   if (was && was.rec && was.rec.t.length) vis.recDone = { rec: was.rec, gaps: was.recGaps, full: was.recFull };
   vis.proto = dcfg.proto; vis.set = busSettings();
   vis.s = visNew(dcfg.proto === "usb" ? "usbls" : dcfg.proto);
-  if (vis.s.proto === "can" && vis.dbcText) vis.s.dbc = dbcParse(vis.dbcText);
+  if ("dbc" in vis.s && vis.dbcText) vis.s.dbc = dbcParse(vis.dbcText);
   if (vis.s.proto === "ps2" && vis.ps2Kind) { vis.s.kind = vis.ps2Kind; vis.s.forced = true; }
   vis.layer = visNew("layer");
   vis.seq = -1;
