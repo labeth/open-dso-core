@@ -196,14 +196,7 @@ func (c *Controller) runStream(again bool) {
 		if p.Proto == engine.SerPWM {
 			rate = p.Baud // the measured frequency decides the stream's image
 		}
-		err = startNoted(s, p, decTrigKinds[trig%3], value, name, streamImageNote(c.hw, sv.decProto, rate, c.eng.Snapshot().Image))
-		// ARINC 429's slicer levels are learned from a sampled record a moment
-		// after the settings name it: a stream started right after BUS entry
-		// waits for them
-		for end := time.Now().Add(levelsWait); errors.Is(err, engine.ErrLevelsLearning) && time.Now().Before(end) && c.streaming() && current(); {
-			time.Sleep(250 * time.Millisecond)
-			err = s.Start(p, decTrigKinds[trig%3], value, name)
-		}
+		err = c.startOnLevels(s, p, decTrigKinds[trig%3], value, name, streamImageNote(c.hw, sv.decProto, rate, c.eng.Snapshot().Image), current)
 		c.logf("panel: stream: started in %v", time.Since(t1).Round(time.Millisecond))
 		c.haltedStart(s)
 		switch {
@@ -215,6 +208,19 @@ func (c *Controller) runStream(again bool) {
 			c.logf("panel: stream: %v", err)
 		}
 	})
+}
+
+// startOnLevels starts stream s. ARINC 429's slicer levels are learned from a
+// sampled record a moment after the settings name it: a stream started right after
+// BUS entry waits for them.
+// TRLC-LINKS: REQ-DSO-018
+func (c *Controller) startOnLevels(s Stream, p engine.SerialParams, trig engine.StreamTrigger, value int, name, note string, current func() bool) error {
+	err := startNoted(s, p, trig, value, name, note)
+	for end := time.Now().Add(levelsWait); errors.Is(err, engine.ErrLevelsLearning) && time.Now().Before(end) && c.streaming() && current(); {
+		time.Sleep(250 * time.Millisecond)
+		err = s.Start(p, trig, value, name)
+	}
+	return err
 }
 
 // startNoted starts stream s, with a note of the image it takes where the stream
