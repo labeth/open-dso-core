@@ -145,7 +145,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /debug/triggers", s.hFalseTriggers)
 	}
 	// "/" catches the page plus every embedded .js/.css (served in hRoot).
-	return s.counted(sameOrigin(s.pace.noteChanges(mux)))
+	return s.counted(sameOrigin(bodiesWithin(s.pace.noteChanges(mux))))
 }
 
 // setting is h for a route whose POST changes settings past the panel: the UI

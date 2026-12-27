@@ -107,16 +107,20 @@ func DecodeSmall(body io.Reader, v any) error {
 // smallBodies lends the 4 KB request buffers.
 var smallBodies = sync.Pool{New: func() any { return new([4 << 10]byte) }}
 
-// ReadBody reads r to its end into dst (grown once to n when the length is
-// known and at most limit).
+// readFirst is the storage a body starts in: more is taken as its bytes come,
+// never for a length that is only announced.
+const readFirst = 64 << 10
+
+// ReadBody reads r to its end into dst, which grows as the bytes come; n is the
+// length announced (-1: none), taken at its word up to readFirst.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
-func ReadBody(r io.Reader, dst []byte, n, limit int64) ([]byte, error) {
-	if n > 0 && n <= limit {
-		dst = slices.Grow(dst, int(n)+1)
+func ReadBody(r io.Reader, dst []byte, n int64) ([]byte, error) {
+	if n > 0 {
+		dst = slices.Grow(dst, int(min(n+1, readFirst)))
 	}
 	for {
 		if len(dst) == cap(dst) {
-			dst = slices.Grow(dst, 64<<10)
+			dst = slices.Grow(dst, max(len(dst), readFirst))
 		}
 		k, err := r.Read(dst[len(dst):cap(dst)])
 		dst = dst[:len(dst)+k]
@@ -127,4 +131,44 @@ func ReadBody(r io.Reader, dst []byte, n, limit int64) ([]byte, error) {
 			return dst, err
 		}
 	}
+}
+
+// bodyStall is how long a request's body may send nothing.
+const bodyStall = 10 * time.Second
+
+// bodiesWithin is h, the body of each request given up when nothing of it
+// comes for bodyStall: a peer that announces one and sends none would hold its
+// connection and handler for good.
+// TRLC-LINKS: REQ-DSO-161
+func bodiesWithin(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil && r.ContentLength != 0 {
+			b := &timedBody{ReadCloser: r.Body, c: http.NewResponseController(w)}
+			b.within(time.Now().Add(bodyStall)) // also for what net/http reads of a body its handler left
+			r.Body = b
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// timedBody is a request's body whose every read has bodyStall.
+type timedBody struct {
+	io.ReadCloser
+	c *http.ResponseController
+}
+
+// within sets when the connection's reads fail, zero for never.
+// TRLC-LINKS: REQ-DSO-161
+func (b *timedBody) within(t time.Time) { _ = b.c.SetReadDeadline(t) } // a recorder has no deadlines
+
+// Read reads on; at the body's end the deadline goes, as net/http then
+// watches the connection for a peer that leaves.
+// TRLC-LINKS: REQ-DSO-161
+func (b *timedBody) Read(p []byte) (int, error) {
+	b.within(time.Now().Add(bodyStall))
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.within(time.Time{})
+	}
+	return n, err
 }

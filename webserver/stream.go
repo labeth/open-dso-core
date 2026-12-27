@@ -109,7 +109,8 @@ type wordsBuf struct {
 	head   []byte
 }
 
-// framesBufs are posts' bodies, reused.
+// framesBufs are posts' bodies, reused up to framesBufMax: a longer one's
+// storage is not kept.
 var framesBufs = sync.Pool{New: func() any { b := make([]byte, 0, 64<<10); return &b }}
 
 // hStreamWords serves the digital stream's words to a page that decodes
@@ -181,8 +182,11 @@ func (s *Server) hStreamWords(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// framesBinMax bounds a /api/stream/frames.bin request.
-const framesBinMax = 4 << 20
+const (
+	// framesBinMax bounds a /api/stream/frames.bin request.
+	framesBinMax = 4 << 20
+	framesBufMax = 256 << 10
+)
 
 // hStreamFrames takes a page's decoded frames, read into a reused buffer:
 // the scope queues them without keeping it.
@@ -198,8 +202,10 @@ func (s *Server) hStreamFrames(w http.ResponseWriter, r *http.Request) {
 		bp = new([]byte)
 	}
 	defer framesBufs.Put(bp)
-	body, err := ReadBody(http.MaxBytesReader(w, r.Body, framesBinMax), (*bp)[:0], r.ContentLength, framesBinMax)
-	*bp = body[:0]
+	body, err := ReadBody(http.MaxBytesReader(w, r.Body, framesBinMax), (*bp)[:0], r.ContentLength)
+	if cap(body) <= framesBufMax {
+		*bp = body[:0]
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
 		return
