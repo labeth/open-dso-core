@@ -812,9 +812,10 @@ function sndLineAt(sp, f, tol) {
 
 // TRLC-LINKS: REQ-DSO-270
 function sndLocalFloor(sp, k) {
-  const lo = Math.max(1, Math.trunc(k * 0.8)), hi = Math.min(sp.dbv.length - 1, Math.trunc(k * 1.25) + 1), v = [];
+  // 10 bins to each side at least: a low line's 0.8 to 1.25 times lie within its own three
+  const lo = Math.max(1, Math.min(Math.trunc(k * 0.8), k - 10)), hi = Math.min(sp.dbv.length - 1, Math.max(Math.trunc(k * 1.25) + 1, k + 10)), v = [];
   for (let i = lo; i <= hi; i++) if (Math.abs(i - k) > 3) v.push(sp.dbv[i]);
-  return v.length ? sndMedian(v) : -Infinity;
+  return v.length ? sndMedian(v) : Infinity;
 }
 
 // TRLC-LINKS: REQ-DSO-270
@@ -826,7 +827,7 @@ function sndHum(sp) {
     let sum = 0;
     for (let n = 1; n <= 3; n++) {
       const [, db, k] = sndLineAt(sp, n * mains, Math.max(1, 1.5 / sp.binHz));
-      if (k < 0 || db <= sndLocalFloor(sp, k) + 6) continue;
+      if (k < 0 || db <= sndLocalFloor(sp, k) + 12) continue; // noise is often 6 dB above its median
       h.found = true;
       if (n === 1) h.dbv = db;
       sum += Math.pow(10, db / 10);
