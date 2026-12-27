@@ -97,6 +97,9 @@ func (c *HALCycle) sessionStep(ctx context.Context) bool {
 	}
 	went := c.sessOn // it had the pass before
 	c.sessOn = true
+	if !went {
+		c.recordOverrun()
+	}
 	if c.roll.running {
 		c.rollStop()
 	}

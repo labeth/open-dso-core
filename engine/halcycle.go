@@ -413,10 +413,16 @@ func (c *HALCycle) captureFailed(step failStep, what string, err error) {
 }
 
 // ArmFailed logs the failure and pauses before the next pass. A plan the board
-// refuses to arm (the memory for its stream is gone) is made again there.
+// refuses to arm (the memory for its stream is gone) is made again there; one
+// refused for what passes by itself (another image was loaded since the plan) is
+// logged only when the next is too.
 // TRLC-LINKS: REQ-DSO-008
 func (c *HALCycle) ArmFailed(err error) {
-	c.captureFailed(failArm, "arm", err)
+	if !hal.Passes(err) || c.out.n.Load() > 0 {
+		c.captureFailed(failArm, "arm", err)
+	} else {
+		c.out.fail(failArm, time.Now())
+	}
 	if _, refused := hal.AsRefusal(err); refused {
 		c.gen = 0 // the board cannot run what it planned any more: it plans again
 	}
