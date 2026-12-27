@@ -1413,6 +1413,7 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 	}
 	c.searchOwn = c.autoSearch.Load()
 	entry := c.snap().st.TdivSet()
+	defer c.failed(func() { c.setTdivNearest(entry) }) // no bus found, and the timebase as it was
 	res, sampleS, found, dec := c.detectOn(auto)
 	r, s, ok, at := c.findOn(auto, wanted, res, sampleS, found, dec)
 	if ok && namedFirst(dec, r, s) && wanted() {

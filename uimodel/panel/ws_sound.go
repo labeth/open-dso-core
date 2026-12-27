@@ -490,6 +490,7 @@ func (c *Controller) soundAutoFit(stop chan struct{}) {
 		return
 	}
 	entry := c.autoEntryNow()
+	defer c.failed(func() { c.restoreAuto(entry, true) }) // before they pass for the user's (lend)
 	e.LeaseSound(3 * time.Second)
 	var done, on [2]bool
 	fitted := "nothing: no channel is on"

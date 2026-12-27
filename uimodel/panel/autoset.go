@@ -110,6 +110,7 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 		}
 	}
 	defer c.autoSuspend(entry)()
+	defer c.failed(func() { c.restoreAuto(entry, true) }) // before they pass for the user's (lend)
 	c.autoClearMatch(entry)
 	c.autoShow(&entry)
 	res, ok := c.autosetSweep(stop, g)
