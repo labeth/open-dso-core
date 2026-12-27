@@ -93,7 +93,7 @@ function shellRefuse(el, why) {
     tip.style.left = Math.max(8, Math.min(innerWidth - 340, r.left)) + "px";
     tip.style.top = (below ? r.bottom + 6 : r.top - 34) + "px";
   } else { tip.style.left = "50%"; tip.style.top = "64px"; }
-  announce(why);
+  announce(tip.textContent);
   clearTimeout(refuseT);
   refuseT = setTimeout(() => { tip.hidden = true; }, Math.max(3200, why.length * 60));
 }

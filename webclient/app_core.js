@@ -1221,7 +1221,7 @@ async function autosetUndo() {
     if (got.ok) { toast("Autoset undone: the settings are as before"); return; }
     why = got.error || why;
   } catch (e) { }
-  toast("Autoset not undone: " + why, "warn");
+  toast("Autoset not undone: " + scopeText(why), "warn");
 }
 // autoset runs the scope's AUTO for the workspace this page shows, or for
 // workspace forWs ("scope": the eye's fit wants SCOPE's edge-triggered
