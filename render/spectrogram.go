@@ -283,7 +283,8 @@ func (sg *Spectrogram) stamp(n int, now time.Time) {
 	if sg.rows > n {
 		since = now.Sub(sg.at[sg.imgRow(n)])
 		gap = since > time.Second && since > 8*sg.pace
-		if sg.pace += (since - sg.pace) / 4; sg.rows == 2*n {
+		// a pause is no pace: learnt from it, the next ones would be usual
+		if sg.pace += (min(since, 2*sg.pace) - sg.pace) / 4; sg.rows == 2*n {
 			sg.pace = since
 		}
 	}
