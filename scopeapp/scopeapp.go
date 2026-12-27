@@ -282,6 +282,16 @@ func limitMemory(o Options) {
 	}
 }
 
+// marks is what the stages of the start are told to: Mark, or the log with the
+// time since start.
+// TRLC-LINKS: REQ-DSO-295
+func (o *Options) marks(logf func(string, ...any), start time.Time) func(string) {
+	if o.Mark != nil {
+		return o.Mark
+	}
+	return func(stage string) { logf("start: %s at %v", stage, time.Since(start).Round(time.Millisecond)) }
+}
+
 // sayFault says on the screen that something of the program failed, once there
 // is a panel.
 // TRLC-LINKS: REQ-DSO-1101
@@ -316,10 +326,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	var loops sync.WaitGroup // what ends by itself once stop closes
 	var ui atomic.Pointer[panel.Controller]
 	keep := faults.Keeper{Logf: logf, Shown: func() { sayFault(&ui) }} // a fault beside the captures: the rest goes on
-	mark := o.Mark
-	if mark == nil {
-		mark = func(stage string) { logf("start: %s at %v", stage, time.Since(start).Round(time.Millisecond)) }
-	}
+	mark := o.marks(logf, start)
 	limitMemory(o)
 
 	id, err := b.Platform().BringUp(ctx)
