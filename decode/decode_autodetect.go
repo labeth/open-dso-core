@@ -814,6 +814,8 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	// a 50 kHz square beside a 1 MHz one frames as PDI bytes of 00
 	// (nor does a line of a few edges beside a square that never pauses: a slow
 	// square's, on a screen of one or two of its periods)
+	// but an encoder's two, or a stepper's: short STEP pulses at a steady rate
+	// beside a DIR that turns, which no even square passes for (scorePhys)
 	squares := clk[0].s.square() && clk[1].s.plain() || clk[1].s.square() && clk[0].s.plain()
 	// a clock of whole bytes and the bits it clocks, 0 and 1 by turns, are SPI's
 	// and nothing else's (32 clocks of one width read as a WS281x word)
@@ -825,7 +827,7 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	}
 	consider := func(r Result, src string, roles Roles) {
 		step()
-		if squares && r.Proto != protoQuad && (strings.HasPrefix(src, "CLK ") || strings.HasPrefix(src, "SCL ")) {
+		if squares && r.Proto != protoQuad && r.Proto != protoStepper && (strings.HasPrefix(src, "CLK ") || strings.HasPrefix(src, "SCL ")) {
 			return
 		}
 		if bytesOn >= 0 && r.Proto != protoSPI {
