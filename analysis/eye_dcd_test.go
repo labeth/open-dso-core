@@ -20,6 +20,21 @@ func TestTheEyeKeepsBothKindsOfEdges(t *testing.T) {
 		}
 		return -d
 	})
+	// a capture with as many rises as falls, over and over: every second edge is
+	// then always of one kind
+	var even []float64
+	for i := range recs {
+		if e, _ := feedEye(recs[i:i+1], eyeSampleS, 0); e.tieSeen > 0 && e.tieSeen%2 == 0 {
+			even = recs[i]
+			break
+		}
+	}
+	if even == nil {
+		t.Fatal("no capture with as many rises as falls")
+	}
+	for i := range recs {
+		recs[i] = even
+	}
 	e, r := feedEye(recs, eyeSampleS, 0)
 	if e.tieSeen < eyeTIECap+5000 {
 		t.Fatalf("only %d edges", e.tieSeen)
