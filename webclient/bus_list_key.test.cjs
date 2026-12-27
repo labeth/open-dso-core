@@ -45,4 +45,16 @@ c.frame.tdiv_s = 200e-6;
 c.dcfg.result = { ok: true, proto: 'uart', spans: [], bytes: [], text: '' };
 c.busOnDecode();
 assert.equal(c.busPk.rows.length, 0, 'rows from another timebase kept: ' + c.busPk.rows.length);
+
+// frozen with a packet selected, another decoder setting: the table is of the
+// new settings, and no packet that left it stays selected
+c.frozen = true; c.busSel = { i0: 5, i1: 50, n: 2000 }; c.dcfg.reviewIdx = -1;
+vm.runInContext('busSelId = 7; busPk.update(busPackets(dcfg.result));', c);
+let drawn = 0;
+// TRLC-LINKS: REQ-DSO-214
+c.busRenderTable = () => { drawn++; };
+c.dcfg.baud = 19200;
+c.dcfg.result = uart([0x41]);
+c.busOnDecode();
+assert.deepEqual([drawn, c.busSel, vm.runInContext('busSelId', c), c.busPk.rows.map((r) => r.bytes.join())], [1, null, null, ['65']]);
 console.log('ALL PASS');

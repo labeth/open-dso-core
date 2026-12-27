@@ -60,6 +60,7 @@ function busOnDecode() {
     busListKey = key;
     if (busPk.rows.length) busPk.clear();
     busLive = [];
+    busSel = null; busSelId = null; // the packet zoomed onto was one of them
   }
   if (dcfg.proto === "off") {
     if (busPk.rows.length) busPk.clear();
