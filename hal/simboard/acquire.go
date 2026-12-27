@@ -128,9 +128,17 @@ func (p planner) Plan(r hal.Request) (hal.Plan, error) {
 		plan.Content = sample.ContentSetOf(sample.RawFullRate, sample.RawDecimated)
 	} else {
 		plan.AcqDecim = int(math.Ceil(full * screens / float64(depth)))
+		if d := p.b.cfg.Decimation; d != nil && r.Mode == hal.Normal {
+			// a reader of a few samples a screen gets the fabric's own record
+			// of them; the whole record stays bounded, its words picked
+			if log, reader := d.log2(r, prof.Display.DivsH); reader {
+				rate, plan.AcqDecim, screens = d.SamplesPerS, 1<<log, 1.5
+				depth = min(max(int(1.5*span*rate)>>log, 8192, r.Depth), prof.MaxDepth)
+			}
+		}
 		plan.SampleS = float64(plan.AcqDecim) / rate
 		plan.WinSamples = max(int(math.Round(span/plan.SampleS)), 2)
-		plan.Pick = r.Mode != hal.PeakDetect
+		plan.Pick = r.Mode != hal.PeakDetect && p.b.averageS(plan) == 0
 		plan.Content = sample.ContentSetOf(sample.RawDecimated)
 		if r.Mode == hal.PeakDetect {
 			plan.Content = sample.ContentSetOf(sample.PeakPairs)

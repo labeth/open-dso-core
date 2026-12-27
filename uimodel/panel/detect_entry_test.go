@@ -190,3 +190,47 @@ func TestDetectOnAStoppedScopeKeepsTheRecord(t *testing.T) {
 		})
 	}
 }
+
+// A name stands when its frames' checks held or another capture reads it too, and
+// a later look's weaker find replaces none: a guess that no capture repeats is
+// withdrawn, frames read once stand while the lines are still.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func TestABusIsNamedOnlyWhenConfirmed(t *testing.T) {
+	guess := decode.Result{OK: true, Proto: "spi", SPB: 1000, Bytes: make([]int, 12), Roles: decode.Roles{ChB: 1, ModeGuess: true}}
+	told := guess
+	told.Roles.ModeGuess = false
+	swd := decode.Result{OK: true, Proto: "swd", SPB: 1000, Cover: 0.85, Roles: decode.Roles{ChB: 1}}
+	can := decode.Result{OK: true, Proto: "canfd", SPB: 1000}
+	if replaces(swd, told) || replaces(swd, guess) || replaces(guess, told) || !replaces(told, guess) || !replaces(can, told) || !replaces(told, told) {
+		t.Error("the order of evidence: SWD by chance, a guess, frames, checks")
+	}
+	var still bitLine
+	still.to(0, 0)
+	waves := map[string][]*edgeWave{"squares": squares(7e3, 61), "still": {still.wave(1), still.wave(1)}}
+	for _, q := range []struct {
+		name, lines string
+		find        decode.Result
+		again       int // the look after it that reads the bus again, 0: none
+		want        bool
+	}{
+		{"a guess never read again", "squares", guess, 0, false},
+		{"a guess read again", "squares", guess, 2, true},
+		{"frames never read again on lines that move", "squares", told, 0, false},
+		{"a guess on lines gone still", "still", guess, 0, false},
+		{"frames on lines gone still", "still", told, 0, true},
+		{"checked frames", "squares", can, 0, true},
+	} {
+		c, _ := averagedRig(t, waves[q.lines], 10e-6)
+		n := 0
+		got := c.confirmed(q.find, 5e-9, func() (decode.Result, float64, bool) {
+			n++
+			if n == q.again {
+				return q.find, 5e-9, true
+			}
+			return decode.Result{}, 5e-9, false
+		})
+		if got != q.want {
+			t.Errorf("%s: confirmed %v", q.name, got)
+		}
+	}
+}

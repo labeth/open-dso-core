@@ -247,13 +247,17 @@ func (s *sliced) square() bool {
 }
 
 // alternatingBytes reports clock c clocking bytes of 0x55 or 0xAA on line d: c
-// runs in bursts of whole bytes, still between them and at the record's ends (a
-// burst the record cuts says nothing), and in every burst d turns with each bit,
-// on the clock's edges. d is then as even a line as its clock, which no measure
+// runs in bursts of whole bytes, still between them (of a burst the record cuts
+// at one end, two bytes do), and in every burst d turns with each bit,
+// on the clock's edges; between two bursts it may go once to the level it idles
+// at. d is then as even a line as its clock, which no measure
 // of evenness tells apart.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func alternatingBytes(c *clockInfo, d *sliced) bool {
-	const still = 4 // half periods without an edge that end a burst
+	const (
+		still = 4  // half periods without an edge that end a burst
+		least = 32 // the edges, two bytes', a cut burst shows
+	)
 	if !c.ok || !(c.hp > 0) || c.uniFrac <= 0.72 || !d.ok {
 		return false
 	}
@@ -264,23 +268,28 @@ func alternatingBytes(c *clockInfo, d *sliced) bool {
 		for to < len(e) && e[to].x-e[to-1].x < gap {
 			to++
 		}
-		n, first, last := to-from, e[from].x, e[to-1].x
-		cut := from == 0 && first < gap || to == len(e) && float64(c.s.n)-last < gap
+		burst := e[from:to]
+		n, first, last := len(burst), burst[0].x, burst[to-from-1].x
+		head, tail := from == 0 && first < gap, to == len(e) && float64(c.s.n)-last < gap
 		from = to
-		turns := 0
-		prev := -1.0
+		if !turnsEveryBit(burst, d) {
+			return false
+		}
+		turns, parked := 0, 0
 		for ; k < len(d.edges) && d.edges[k].x <= last+gap/2; k++ {
 			x := d.edges[k].x
 			if x < first-gap/2 {
-				return false // data moving while the clock is still
+				if parked++; parked > 1 {
+					return false // data moving while the clock is still
+				}
+				continue // back to the level it idles at
 			}
-			if prev >= 0 && x > first+c.hp/2 && x < last-c.hp/2 && math.Abs(x-prev-2*c.hp) > c.hp/2 {
-				return false // a bit held, or half of one
-			}
-			prev = x
 			turns++
 		}
-		if cut {
+		if head || tail {
+			if head != tail && n >= least {
+				bursts++
+			}
 			continue
 		}
 		if n%16 != 0 || turns < n/2-1 || turns > n/2+1 {
@@ -301,4 +310,33 @@ func alternatingBytes(c *clockInfo, d *sliced) bool {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func swdByChance(r Result, clk *sliced) bool {
 	return r.Cover < 0.98 && !swdResetRead(r) && (byteBursts(clk) != nil || swdWholeReads(r) >= 2 && swdDistinctReads(r) < 2)
+}
+
+// plain reports a line that is a square wave, or shows too few edges to be told
+// from one.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func (s *sliced) plain() bool {
+	const few = 6
+	return s.ok && len(s.edges) < few || s.square()
+}
+
+// SWDProven reports an SWD reading that nothing but SWD gives: a line reset and
+// the identity read after it, or two whole transfers with their parities right,
+// different ones or in a clock whose every cycle they and the idle explain.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func SWDProven(r Result) bool {
+	return r.Proto == protoSWD && r.OK && (swdResetRead(r) || swdWholeReads(r) >= 2 && (r.Cover >= 0.98 || swdDistinctReads(r) >= 2))
+}
+
+// turnsEveryBit reports a line that reads the other level at each clock of a
+// burst, sampled on the clock's rises or on its falls.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func turnsEveryBit(burst []edge, d *sliced) bool {
+	held := [2]int{} // the bits alike with the one before, by the clock's edge
+	for k := 2; k < len(burst); k++ {
+		if logicAt(d, burst[k].x) == logicAt(d, burst[k-2].x) {
+			held[k&1]++
+		}
+	}
+	return min(held[0], held[1]) == 0
 }

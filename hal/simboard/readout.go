@@ -24,7 +24,7 @@ func (r readout) Limits() hal.ReadLimits {
 
 // Read samples each window of the stored record from the generator at the
 // record's instants: a Span of 0 is the whole record. Full-rate windows deliver
-// every sample, decimated ones pick, peak-detect ones take each bucket's
+// every sample, decimated ones pick or average (Config.Decimation), peak-detect ones take each bucket's
 // extremes.
 // TRLC-LINKS: REQ-DSO-1001
 func (r readout) Read(ctx context.Context, req hal.ReadRequest, dst []*sample.Frame, yield func()) error {
@@ -395,10 +395,14 @@ func (b *Board) trace(t *sample.Trace, ch int, v view, t0, dt float64, n int, wa
 		return
 	}
 	vs := make([]float64, n)
-	for i := range vs {
-		vs[i] = v.volts(t0 + float64(i)*dt)
+	if w := b.averageS(plan); w > 0 {
+		b.averaged(vs, v, t0, dt, w, cd)
+	} else {
+		for i := range vs {
+			vs[i] = v.volts(t0 + float64(i)*dt)
+		}
+		b.bandLimit(vs, v, t0, dt)
 	}
-	b.bandLimit(vs, v, t0, dt)
 	for _, x := range vs {
 		put(&t.Codes8, &t.Codes16, cd.word(x))
 	}
