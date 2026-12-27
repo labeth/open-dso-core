@@ -89,6 +89,7 @@ func TestAChangeIsShownSoon(t *testing.T) {
 			// what a page that hears the sound or decodes the stream sends all the time
 			{http.MethodPost, "/api/sound.bin", 120 * time.Millisecond},
 			{http.MethodPost, "/api/stream/frames.bin", 120 * time.Millisecond},
+			{http.MethodPost, "/api/measure", 120 * time.Millisecond},
 		} {
 			time.Sleep(time.Second)
 			s.pace.wait(t.Context(), pictureFeed, time.Second)
