@@ -257,19 +257,13 @@ func (s *SharedSetups) RecallSetup(n int) error {
 // fromOutside runs do, an action of the panel, for a page or SCPI.
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
 func (c *Controller) fromOutside(do func() error) error {
-	var err error
+	err := errFault // unless do returns
 	if !c.onPanel(func() {
 		if c.endWork() {
 			err = errStillBusy
 			return
 		}
-		c.mu.Lock()
-		c.apiDepth++
-		c.mu.Unlock()
-		err = do()
-		c.mu.Lock()
-		c.apiDepth--
-		c.mu.Unlock()
+		err = c.runApart(func(*Controller) error { return do() })
 		c.afterInput()
 	}) {
 		return errPanelBusy
@@ -355,36 +349,22 @@ func (c *Controller) saveSlot(n int) error {
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) saveSlotThen(n int, done func(error)) error {
 	c.mu.Lock()
-	m, busy := c.setups, c.setupSaving != 0
-	if m != nil && !busy {
-		c.setupSaving = n
-	}
+	m := c.setups
 	c.mu.Unlock()
-	switch {
-	case m == nil:
+	if m == nil {
 		return errors.New("setup memory unavailable")
-	case busy:
-		return errSetupSaving
 	}
-	write := func() error { return m.SaveSetup(n) }
-	if w, ok := m.(setupWriter); ok {
-		write = w.SetupWriter(n)
-	}
-	note := c.setupNow(n)
-	ended := func() {
-		c.mu.Lock()
-		c.setupSaving = 0
-		c.mu.Unlock()
+	write, err := c.setupFor(m, n)
+	if err != nil {
+		return err
 	}
 	run := func() {
-		err := write()
+		err := c.kept(write)
 		if err != nil {
 			c.logf("panel: setup slot %d: %v", n, err)
-		} else {
-			c.refreshSlot(n)
-			note()
 		}
-		ended()
+		c.setupWritten()
+		done(errPanelBusy) // the scope is going off
 		done(err)
 	}
 	if !c.looping.Load() {
@@ -393,7 +373,7 @@ func (c *Controller) saveSlotThen(n int, done func(error)) error {
 	}
 	c.toast(fmt.Sprintf("Setup %02d: saving...", n), 10*time.Second)
 	if !c.job(run) {
-		ended()
+		c.setupWritten()
 	}
 	return nil
 }
@@ -410,6 +390,48 @@ func (c *Controller) recallSlot(n int) error {
 	if saving {
 		return errSetupSaving
 	}
+// setupFor takes every setting and the workspace as they are now for slot n of m,
+// and is what writes them there, updates the slot's row and the lamp. One setup is
+// written at a time: setupWritten ends it.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) setupFor(m SetupMemory, n int) (write func() error, err error) {
+	c.mu.Lock()
+	busy := c.setupSaving != 0
+	if !busy {
+		c.setupSaving = n
+	}
+	c.mu.Unlock()
+	if busy {
+		return nil, errSetupSaving
+	}
+	defer func() {
+		if write == nil { // a fault: nobody will write it
+			c.setupWritten()
+		}
+	}()
+	put := func() error { return m.SaveSetup(n) }
+	if w, ok := m.(setupWriter); ok {
+		put = w.SetupWriter(n)
+	}
+	note := c.setupNow(n)
+	return func() error {
+		if err := put(); err != nil {
+			return err
+		}
+		c.refreshSlot(n)
+		note()
+		return nil
+	}, nil
+}
+
+// setupWritten ends the writing of the setup that setupFor took.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) setupWritten() {
+	c.mu.Lock()
+	c.setupSaving = 0
+	c.mu.Unlock()
+}
+
 	into := ""
 	if w := c.slotWorkspace(n); w >= 0 {
 		into = " into " + wsview.Names[w]
@@ -479,7 +501,8 @@ func (c *Controller) printScreen() {
 		return
 	}
 	c.job(func() {
-		name, err := fn()
+		var name string
+		err := c.kept(func() (err error) { name, err = fn(); return err })
 		if err != nil {
 			c.logf("panel: print: %v", err)
 			c.toast(printEnd(name, err), 4*time.Second)

@@ -147,7 +147,8 @@ func (c *Controller) force() error {
 
 // ForceNow is the Force key for SCPI, refused as the key is.
 // TRLC-LINKS: REQ-DSO-024, REQ-DSO-212
-func (c *Controller) ForceNow() (err error) {
+func (c *Controller) ForceNow() error {
+	err := errFault // unless force returns
 	if !c.onPanel(func() { err = c.force() }) {
 		return errPanelBusy
 	}
@@ -511,6 +512,7 @@ var errStreamRuns = errors.New("the bus stream is running - Run/Stop stops it")
 // run in a trigger mode, while the bus stream has the captures.
 // TRLC-LINKS: REQ-DSO-024, REQ-DSO-162, REQ-DSO-212
 func (c *Controller) RunControl(ask int) (running bool, err error) {
+	err = errFault // unless runControl returns
 	if !c.onPanel(func() { running, err = c.runControl(ask) }) {
 		return false, errPanelBusy
 	}

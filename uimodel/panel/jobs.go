@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"errors"
 	"sync"
 	"time"
 
@@ -160,6 +161,18 @@ func (c *Controller) End() <-chan struct{} {
 		c.srStop = nil
 	}
 	if c.srFPGACancel != nil {
+// errFault is why something ended that a fault in the program ended.
+var errFault = errors.New("a fault in the scope's program")
+
+// kept is fn's error, or errFault after a fault in it: what waits for the end of
+// fn hears of one.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (c *Controller) kept(fn func() error) (err error) {
+	defer c.failed(func() {})
+	err = errFault // unless fn returns
+	return fn()
+}
+
 		c.srFPGACancel()
 	}
 	c.mu.Unlock()
