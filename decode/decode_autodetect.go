@@ -423,12 +423,10 @@ func scoreResult(r Result) float64 { //nolint:gocyclo // one self-contained rule
 		}
 		return float64(c[0]*120 + len(r.Bytes)*4 - c[1]*30 - c[2]*30)
 	case protoFlexRay:
-		// The header note span is "addr" only when the header CRC-11 verified.
+		// The header note span is "addr" only when the frame checks; where none
+		// is, OK stands on the header CRC-11 of a frame the record cuts.
 		c := kinds(kindAddr, kindFrameError)
-		if c[0] == 0 {
-			return -1e9
-		}
-		return float64(c[0]*400 + len(r.Bytes)*2 - c[1]*50)
+		return float64(max(c[0], 1)*400 + len(r.Bytes)*2 - c[1]*50)
 	}
 	return scoreProto(r)
 }

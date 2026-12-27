@@ -161,15 +161,63 @@ const (
 
 // sweepCount is what the looks at one bus named.
 type sweepCount struct {
-	looks, named, none, weak, held, plain, wrong int
-	names                                        map[string]int // the wrong names a search takes, with where
+	looks, named, none, weak, held, plain, off, wrong int
+	names                                             map[string]int // the wrong names a search takes, with where
+	offs                                              map[string]int // the bus's own name read at a rate or an SPI mode it does not have, with where
+}
+
+// sweepRate is how far off a look's bit time may be from the bus's own for its
+// name to count.
+const sweepRate = 0.1
+
+// readsAs reports whether res, read from samples sampleS apart, has the bit
+// time (within sweepRate) and an SPI bus's clock edge of bus as its own clean
+// record decodes (cleanLook). A bus with no one rate there (a stepper's ramp)
+// is held to its name alone.
+// TRLC-LINKS: REQ-DSO-214
+func readsAs(clean look, res decode.Result, sampleS float64) bool {
+	if res.Proto == clean.res.Proto && spiMode(res.Src) != spiMode(clean.res.Src) {
+		return false
+	}
+	own := clean.res.SPB * clean.sampleS
+	return !clean.found || math.Abs(res.SPB*sampleS-own) <= sweepRate*own
+}
+
+// spiMode is the clock mode a detection's roles name ("CLK C1 DATA C2 mode 0
+// MSB"), "" for a bus with none.
+// TRLC-LINKS: REQ-DSO-214
+func spiMode(src string) string {
+	_, mode, _ := strings.Cut(src, "mode ")
+	mode, _, _ = strings.Cut(mode, " ")
+	return mode
+}
+
+// cleanLook decodes a bus's lines with no noise at the rate its decoder's
+// tests read it at.
+// TRLC-LINKS: REQ-DSO-214
+func cleanLook(bus synth.Bus, waves []*edgeWave) look {
+	var c [2][]uint8
+	for ch := range c {
+		c[ch] = make([]uint8, int(1.2*bus.Period*bus.NaturalSR))
+		for i := range c[ch] {
+			v := 0.5
+			if ch < len(waves) {
+				v = waves[ch].At(float64(i) / bus.NaturalSR)
+			}
+			c[ch][i] = uint8(65 + 125*v)
+		}
+	}
+	res, sampleS := decode.AutodetectFast(c[0], c[1], 1/bus.NaturalSR, "hex")
+	return look{res: res, sampleS: sampleS, found: res.OK}
 }
 
 // TestDetectionSweep looks at every bus of the catalog from random places of
 // its message, at every timebase AUTO in Bus looks at, on each scope's records,
 // a one-line bus with an idle line, a sine, a triangle and noise beside it. A
 // look may name nothing (too short, too coarse) and the search goes on; the
-// name of another bus that the search takes (stands) is a fault. DETECT_SWEEP
+// name of another bus that the search takes (stands) is a fault, and so is its
+// own at a rate or an SPI mode it does not have (readsAs): a 1 MHz SPI bus
+// whose bursts read as the clock of a 4 kHz one is not found. DETECT_SWEEP
 // is the places looked from. sweepPlaces is the full sweep, whose counts are
 // held against the recorded ones (sweepTable): no bus is named less often than
 // it was, none held or taken for a plainer one more often. DETECT_RECORD writes
@@ -205,8 +253,12 @@ func TestDetectionSweep(t *testing.T) {
 			t.Fatal(err)
 		}
 		waves := busWaves(bus)
+		clean := cleanLook(bus, waves)
+		if clean.res.Proto != bus.Proto && bus.Proto != "stepper" { // a stepper's ramp is short of a detection's steps there
+			t.Errorf("%s: its clean record reads as %q (%s)", p.Proto, clean.res.Proto, clean.res.Error)
+		}
 		for _, sc := range sweepScopes {
-			n := &sweepCount{names: map[string]int{}}
+			n := &sweepCount{names: map[string]int{}, offs: map[string]int{}}
 			counts[key{p.Proto, sc.name}] = n
 			for _, div := range sweepTdivs {
 				for place := range places {
@@ -216,23 +268,28 @@ func TestDetectionSweep(t *testing.T) {
 						defer func() { <-gate; wg.Done() }()
 						l, beside := sweepLookOn(waves, p.Proto, sc, div, place)
 						name, ok := l.res.Proto, l.found
+						own := name == bus.Proto || slices.Contains(bus.Truth.Alike, name)
+						where := fmt.Sprintf("at %s/div%s", si(div, "s"), strings.TrimSuffix(" beside "+beside, " beside "))
 						mu.Lock()
 						defer mu.Unlock()
 						n.looks++
 						switch {
 						case !ok:
 							n.none++
-						case name == bus.Proto || slices.Contains(bus.Truth.Alike, name):
+						case own && readsAs(clean, l.res, l.sampleS):
 							n.named++
 						case !stands(l):
 							n.weak++
+						case own:
+							n.off++
+							n.offs[fmt.Sprintf("%s %s", si(l.res.SPB*l.sampleS, "s")+strings.TrimSuffix(" mode "+spiMode(l.res.Src), " mode "), where)]++
 						case weakFind(l.res): // the search looks on, and takes it only when nothing else is found
 							n.held++
 						case name == sweepPlain[bus.Proto]:
 							n.plain++
 						default:
 							n.wrong++
-							n.names[fmt.Sprintf("%s at %s/div%s", name, si(div, "s"), strings.TrimSuffix(" beside "+beside, " beside "))]++
+							n.names[name+" "+where]++
 						}
 					}()
 				}
@@ -258,13 +315,12 @@ func TestDetectionSweep(t *testing.T) {
 			if n == nil {
 				continue
 			}
-			var worst []string
-			for _, k := range slices.SortedFunc(maps.Keys(n.names), func(a, b string) int { return cmp.Or(n.names[b]-n.names[a], strings.Compare(a, b)) }) {
-				worst = append(worst, fmt.Sprintf("%d %s", n.names[k], k))
-			}
-			t.Logf("%-9s %-3s looks %5d named %5d none %5d weak %4d held %4d plain %4d wrong %4d  %s", p.Proto, sc.name, n.looks, n.named, n.none, n.weak, n.held, n.plain, n.wrong, strings.Join(worst[:min(len(worst), 6)], "; "))
+			t.Logf("%-9s %-3s looks %5d named %5d none %5d weak %4d held %4d plain %4d off %4d wrong %4d  %s", p.Proto, sc.name, n.looks, n.named, n.none, n.weak, n.held, n.plain, n.off, n.wrong, mostOf(n.offs)+mostOf(n.names))
 			if n.wrong > 0 {
 				t.Errorf("%s on the %s: %d of %d looks name another bus", p.Proto, sc.name, n.wrong, n.looks)
+			}
+			if n.off > 0 {
+				t.Errorf("%s on the %s: %d of %d looks name the bus at a rate it does not have", p.Proto, sc.name, n.off, n.looks)
 			}
 			row := fmt.Sprintf("%-10s %-3s", p.Proto, sc.name)
 			now := [3]int{n.named, n.held, n.plain}
@@ -289,6 +345,16 @@ func TestDetectionSweep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// mostOf lists the six names seen most.
+// TRLC-LINKS: REQ-DSO-214
+func mostOf(names map[string]int) string {
+	var most []string
+	for _, k := range slices.SortedFunc(maps.Keys(names), func(a, b string) int { return cmp.Or(names[b]-names[a], strings.Compare(a, b)) }) {
+		most = append(most, fmt.Sprintf("%d %s", names[k], k))
+	}
+	return strings.Join(most[:min(len(most), 6)], "; ")
 }
 
 // busWaves are a bus's lines.
@@ -370,6 +436,41 @@ func TestCoarseSPIIsNoSDCard(t *testing.T) {
 		}
 		if res, _ := decode.AutodetectFast(c[0], c[1], span/samples, "hex"); res.Proto == "sdcard" {
 			t.Errorf("place %d: an SD card, %q", place, res.Text)
+		}
+	}
+}
+
+// Looks of the sweep that name their bus from what the screen holds of it: a
+// FlexRay frame or a PJDL packet longer than the screen, whose header checks;
+// ARINC 429 words that also read as Miller; a Manchester frame of 72 bits at
+// 20 samples a bit, sliced between samples, and whole. A stepper's ramp is
+// not Manchester of ones and then zeros.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestLooksAtPartOfABusNameIt(t *testing.T) {
+	for _, q := range []struct {
+		proto, scope string
+		div          float64
+		place        int
+	}{
+		{"flexray", "cml", 1e-6, 6},
+		{"flexray", "dl", 1e-6, 1},
+		{"flexray", "800", 1e-6, 0},
+	} {
+		bus, err := synth.Make(synth.Variants(q.proto)[0], 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waves := busWaves(bus)
+		sc := sweepScopes[slices.IndexFunc(sweepScopes, func(s sweepScope) bool { return s.name == q.scope })]
+		l, _ := sweepLookOn(waves, q.proto, sc, q.div, q.place)
+		if q.proto == "stepper" {
+			if l.found && l.res.Proto != q.proto {
+				t.Errorf("a stepper on the %s at %s/div is %s %q", q.scope, si(q.div, "s"), l.res.Proto, l.res.Text)
+			}
+			continue
+		}
+		if !l.found || l.res.Proto != q.proto || !readsAs(cleanLook(bus, waves), l.res, l.sampleS) {
+			t.Errorf("%s on the %s at %s/div, place %d: %v %q %q %s", q.proto, q.scope, si(q.div, "s"), q.place, l.found, l.res.Proto, l.res.Text, l.res.Error)
 		}
 	}
 }

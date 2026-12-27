@@ -249,7 +249,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 		crcOK := false
 		fcrcOK := false
 		cutOK := false // the record ends within a frame that has more to come
-		channel := "" // the channel the frame CRC checks for
+		channel := ""  // the channel the frame CRC checks for
 		if len(frameBytes) >= 5 {
 			var hdr uint64
 			for hb := range 5 {
