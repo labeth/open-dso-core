@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -40,7 +41,9 @@ func (a *Agent) keepLogShort() {
 // shortenLog moves the log at path to path.1 and empties it once it is over
 // logMost, when out writes to it. It is copied, not renamed: the running app
 // has the file open, and appends (the boot script opened it so) to what is
-// left. What is written between the copy and the emptying is lost.
+// left. What is written between the copy and the emptying is lost. A stick too
+// full for the copy gets none: the log is emptied all the same, as that makes
+// room, and the error is returned.
 // TRLC-LINKS: REQ-DSO-115
 func shortenLog(out *os.File, path string) error {
 	at, err := os.Stat(path)
@@ -55,16 +58,19 @@ func shortenLog(out *os.File, path string) error {
 		return err
 	}
 	defer func() { _ = src.Close() }() // read-only
-	dst, err := os.Create(path + ".1") //nolint:gosec // G304: beside it
+	err = copyLog(path+".1", src)
+	if err != nil {
+		_ = os.Remove(path + ".1") // a part of a log is of no use, and takes room
+	}
+	return errors.Join(err, os.Truncate(path, 0))
+}
+
+// TRLC-LINKS: REQ-DSO-115
+func copyLog(path string, src io.Reader) error {
+	dst, err := os.Create(path) //nolint:gosec // G304: beside the agent's own log
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(dst, src)
-	if cerr := dst.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Truncate(path, 0)
+	return errors.Join(err, dst.Close())
 }

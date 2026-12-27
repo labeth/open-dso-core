@@ -274,3 +274,25 @@ func TestARINC429LevelsRippledNull(t *testing.T) {
 		t.Fatalf("null %.1f hi %.1f lo %.1f exits %.1f/%.1f %q", null, hi, lo, exitHi, exitLo, reason)
 	}
 }
+
+// A decode gives the slicer as a hardware receiver's whole codes, so that a
+// stream can start on the record its threshold was read off.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-018
+func TestARINC429CodesOfARecord(t *testing.T) {
+	const spb = 40
+	var w []uint8
+	arincIdle(&w, spb*6)
+	arincAppendWord(&w, arincMakeWord(0o312, 1, 0x2ABCD, 3), spb)
+	arincIdle(&w, spb*6)
+	r := ARINC429(w, 2.5e-7, ARINC429Cfg{Bitrate: 100000})
+	_, hi, lo, exitHi, exitLo, _ := ARINC429Levels(w, ARINC429Cfg{Bitrate: 100000})
+	if want := ARINC429Codes(hi, lo, exitHi, exitLo); !r.OK || want == 0 || r.ARINCCodes != want {
+		t.Fatalf("a decode's levels %#x (%q), want %#x", r.ARINCCodes, r.Error, want)
+	}
+	if got := ARINC429Codes(160.2, 95.7, 140.1, 115.9); got != 0x8d73a15f {
+		t.Fatalf("levels as codes: %#x, want exit 8d/73, enter a1/5f", got)
+	}
+	if got := ARINC429Codes(130, 129, 130, 129); got != 0 {
+		t.Fatalf("levels no code tells apart: %#x, want 0", got)
+	}
+}

@@ -407,7 +407,7 @@ func TestAutoFillsInTheBusItsEnvelopeHides(t *testing.T) {
 	if p, b, src := rowText(c, "bus.protocol"), rowText(c, "bus.baud"), rowText(c, "bus.source"); p != "UART" || b != "115k2" || src != "CH1" {
 		t.Fatalf("the rows read %q %q %q, not the bus Auto filled in", p, b, src)
 	}
-	if d, _ := c.Snapshot(); d.DecProto != framecalc.ProtoUART || !d.DecAuto || d.DecDetecting || !strings.Contains(d.DecNote, "UART 115200 8N1 on C1") {
+	if d, _ := c.Snapshot(); d.DecProto != framecalc.ProtoUART || !d.DecAuto || d.DecDetecting || !d.DecFound || !strings.Contains(d.DecNote, "UART 115200 8N1 on C1") {
 		t.Fatalf("the remote's view: %+v", d)
 	}
 }

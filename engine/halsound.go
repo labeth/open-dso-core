@@ -190,6 +190,9 @@ func (c *HALCycle) soundStep(ctx context.Context) bool {
 		c.idle(ctx)
 		return true
 	}
+	if !s.running && time.Now().Before(s.retryAt) {
+		return false // it could not start: the captures go on until it is tried again
+	}
 	if c.inst.HasWork() {
 		if s.running {
 			c.soundStop() // posted work: the stream starts again after it
@@ -215,14 +218,15 @@ func (c *HALCycle) soundStep(ctx context.Context) bool {
 		s.set(func(in *SoundInfo) { in.Mode = "live" })
 	}
 	if !s.running {
-		if c.sessionStarting() || time.Now().Before(s.retryAt) {
+		if c.sessionStarting() { // the board is another stream's in a moment
 			c.idle(ctx)
 			return true
 		}
 		if err := c.soundStart(); err != nil {
 			c.cfg.Logf("sound: %v", err)
 			s.set(func(in *SoundInfo) { in.State, in.Active, in.Err = "error", false, err.Error() })
-			s.retryAt = time.Now().Add(time.Second)
+			// a capture of two screens has the time to end before the next try
+			s.retryAt = time.Now().Add(time.Second + time.Duration(20*want.TimeDivS*float64(time.Second)))
 			c.gen = 0 // the state is committed again for the captures
 			return true
 		}

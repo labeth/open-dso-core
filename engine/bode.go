@@ -49,6 +49,8 @@ type BodeState struct {
 	LiveValid bool
 	Why       string            // why the last capture gave no point ("" when it did)
 	Scale     func(int) float64 // input-referred volts/div, including probe factor
+	Inverted  func(int) bool    // whether a channel is shown inverted; nil: none is
+	turned    bool              // one of the pair is, and the points are of that
 }
 
 // FundamentalHz estimates the fundamental frequency of a periodic record by
@@ -216,6 +218,8 @@ func (b *BodeState) Eval(f *sample.Frame, valid int, sampleS float64, vdiv func(
 	}
 	b.Mu.Lock()
 	refCh, dutCh, scale := b.RefCh, b.DutCh, b.Scale
+	b.turn(b.Inverted != nil && b.Inverted(refCh) != b.Inverted(dutCh))
+	turned := b.turned
 	b.Mu.Unlock()
 	ref, dut := f.Codes8(refCh), f.Codes8(dutCh)
 	if len(ref) < valid || len(dut) < valid {
@@ -245,13 +249,17 @@ func (b *BodeState) Eval(f *sample.Frame, valid int, sampleS float64, vdiv func(
 		b.Invalidate("the tone is too fast for this sample rate: S/DIV faster")
 		return
 	}
+	// whole cycles: the part of one left over leaks the tone's image into its bin,
+	// up to 3.7 % of it at 4.25 cycles, and not alike on two tones of other phases
+	whole := min(valid, int(math.Round(math.Floor(cyc+1e-6)/(f0*sampleS))))
+	ref, dut = ref[:whole], dut[:whole]
 	re1, im1 := SingleBinDFT(ref, f0, sampleS)
 	re2, im2 := SingleBinDFT(dut, f0, sampleS)
 	mag1 := math.Hypot(re1, im1)
 	mag2 := math.Hypot(re2, im2)
 	// noise floor: the reference must carry real signal (its DFT bin well above
 	// the per-sample quantisation noise scaled by record length).
-	floor := 0.5 * math.Sqrt(float64(valid))
+	floor := 0.5 * math.Sqrt(float64(whole))
 	if mag1 < floor {
 		b.Invalidate(noTone)
 		return
@@ -284,6 +292,9 @@ func (b *BodeState) Eval(f *sample.Frame, valid int, sampleS float64, vdiv func(
 	pr := re2*re1 + im2*im1
 	pi := im2*re1 - re2*im1
 	phaseDeg := math.Atan2(pi, pr) * 180 / math.Pi
+	if turned {
+		phaseDeg = halfTurn(phaseDeg)
+	}
 
 	p := BodePoint{FreqHz: f0, GainDB: gainDB, PhaseDeg: phaseDeg}
 	b.Mu.Lock()
@@ -298,6 +309,31 @@ func (b *BodeState) Eval(f *sample.Frame, valid int, sampleS float64, vdiv func(
 	}
 	b.Live, b.LiveValid, b.Why = p, true, ""
 	b.Mu.Unlock()
+}
+
+// turn makes the points those of a pair one of which is shown inverted, or not:
+// the phase is between the traces as they are shown, and the sweep so far stands
+// half a turn on. The lock is held.
+// TRLC-LINKS: REQ-DSO-066
+func (b *BodeState) turn(now bool) {
+	if now == b.turned {
+		return
+	}
+	b.turned = now
+	for k, p := range b.Bins {
+		p.PhaseDeg = halfTurn(p.PhaseDeg)
+		b.Bins[k] = p
+	}
+	b.Live.PhaseDeg = halfTurn(b.Live.PhaseDeg)
+}
+
+// halfTurn is deg half a turn on, over -180 to 180.
+// TRLC-LINKS: REQ-DSO-066
+func halfTurn(deg float64) float64 {
+	if deg > 0 {
+		return deg - 180
+	}
+	return deg + 180
 }
 
 // traceCPD is channel ch's trace's codes a division in f, 0 for none stated.

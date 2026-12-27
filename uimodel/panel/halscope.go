@@ -250,6 +250,15 @@ func (e halEngine) LeaseSpectrumView(d time.Duration) {
 	e.Lease("spectrum", instrument.RecordNeed{Samples: spectrumViewSamples, Enough: true}, d)
 }
 
+// LeaseSamplesFor asks for sampled records as holder, as many a screen as a
+// spectrum's, for d (d <= 0 ends holder's lease): the math trace and the X-Y
+// figure, and a delay between two channels, cannot be reckoned from a live
+// picture's extremes.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-010
+func (e halEngine) LeaseSamplesFor(holder string, d time.Duration) {
+	e.Lease("samples "+holder, instrument.RecordNeed{Samples: spectrumViewSamples, Enough: true}, d)
+}
+
 // LeaseMeasure asks for the live record's samples for d, as deep as the scope
 // records them, where a board would read its picture reduced: a mean, an RMS or
 // a width is of samples. Any interval will do, which is a need that makes no
@@ -712,6 +721,12 @@ func (h halHardware) RollMinTdivS() float64 {
 		return r
 	}
 	return math.Inf(1)
+}
+
+// EitherEdge reports whether the trigger takes both edges of a signal.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-212
+func (h halHardware) EitherEdge() bool {
+	return slices.Contains(hal.ReachableTrigCaps(h.s.b).Nodes[hal.NodeEdge].Slopes, hal.Either)
 }
 
 // SearchSamples is the screen's points a bus search reads.

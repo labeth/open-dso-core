@@ -3,6 +3,7 @@
 package webserver
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"math"
 	"net/http"
 
+	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/webserver/shape"
 	"github.com/labeth/open-dso-core/webserver/wire"
 )
@@ -27,11 +29,15 @@ func (s *Server) hSet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	req := Control{Ch: -1}
+	req := controlBody{Control: Control{Ch: -1}}
 	// 4 KB cap: a scalar-verb body is tens of bytes; an unbounded decoder
 	// would buffer an attacker-sized body on a 64 MB-class ARM.
 	if err := DecodeSmall(r.Body, &req); err != nil {
 		WriteBadJSON(w)
+		return
+	}
+	if req.null {
+		WriteJSON(w, map[string]any{"ok": false, "err": req.Name + ": no value was given"})
 		return
 	}
 	if req.ValueV != nil {
@@ -43,7 +49,11 @@ func (s *Server) hSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	a := s.sc.Settings().Set(r.Context(), req)
+	if why := meaningless(req.Control); why != "" {
+		WriteJSON(w, map[string]any{"ok": false, "err": why})
+		return
+	}
+	a := s.sc.Settings().Set(r.Context(), req.Control)
 	out := map[string]any{"ok": a.OK}
 	if a.Value != nil {
 		out["applied"] = a.Value
@@ -52,6 +62,68 @@ func (s *Server) hSet(w http.ResponseWriter, r *http.Request) {
 		out["err"] = a.Err
 	}
 	WriteJSON(w, out)
+}
+
+// controlBody is /api/set's body. null: a number of it was sent as null, which
+// is what a page's NaN becomes and which decodes as 0: no value, not zero.
+type controlBody struct {
+	Control
+	null bool
+}
+
+// UnmarshalJSON decodes the control and notes a number sent as null.
+// TRLC-LINKS: REQ-DSO-162
+func (b *controlBody) UnmarshalJSON(raw []byte) error {
+	if err := json.Unmarshal(raw, &b.Control); err != nil {
+		return err
+	}
+	if !bytes.Contains(raw, []byte("null")) {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	for _, k := range []string{"value", "value_v", "lvl", "lo", "hi", "min", "max", "line"} {
+		b.null = b.null || string(fields[k]) == "null"
+	}
+	return nil
+}
+
+// notNegative are the scalar controls whose value is a time or a count.
+var notNegative = map[string]bool{
+	"tdiv": true, "holdoff": true, "memdepth": true, "avgcount": true, "eres": true, "eresbits": true, "frameperiod": true, "precisionrate": true,
+}
+
+// meaningless is why a control's numbers say nothing on any scope, "" when they
+// do: a negative time or count, a threshold outside the swing. Clamped to 0 it
+// would be another setting than the one asked for, without a word.
+// TRLC-LINKS: REQ-DSO-162
+func meaningless(c Control) string {
+	switch c.Name {
+	case "pulseparams":
+		if c.Lvl < 0 || c.Lvl > 1 {
+			return "the pulse level is a fraction of the swing, 0 to 1"
+		}
+	case "slopeparams":
+		if min(c.Lo, c.Hi) < 0 || max(c.Lo, c.Hi) > 1 {
+			return "the slope's thresholds are fractions of the swing, 0 to 1"
+		}
+	case "videoparams":
+		if c.Line < 0 {
+			return "a video line is not negative (0: any line)"
+		}
+		return ""
+	default:
+		if notNegative[c.Name] && c.Value < 0 {
+			return c.Name + " is not negative"
+		}
+		return ""
+	}
+	if c.Min < 0 || c.Max < 0 {
+		return "a time limit is not negative"
+	}
+	return ""
 }
 
 // hZones installs the zone-trigger rectangles (POST JSON array of zones in
@@ -244,7 +316,13 @@ func (s *Server) hBode(w http.ResponseWriter, _ *http.Request) {
 	for i, pt := range pts {
 		f[i], g[i], p[i] = pt.FreqHz, pt.GainDB, pt.PhaseDeg
 	}
-	WriteJSON(w, map[string]any{"ok": true, "n": len(pts), "freq": f, "gain_db": g, "phase_deg": p})
+	// the peak and the -3 dB points beside it, by the screen's rule: indices, -1
+	// for a side the sweep does not reach
+	out := map[string]any{"ok": true, "n": len(pts), "freq": f, "gain_db": g, "phase_deg": p}
+	if len(pts) > 0 {
+		out["peak"], out["low_3db"], out["high_3db"] = analysis.BodeBand(len(g), func(i int) float64 { return g[i] })
+	}
+	WriteJSON(w, out)
 }
 
 // hMaskFail serves one captured failing frame from the ring as JSON (gallery

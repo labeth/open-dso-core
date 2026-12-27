@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/labeth/open-dso-core/supervisor/agent"
 	"github.com/labeth/open-dso-core/supervisor/agent/agenttest"
 	"github.com/labeth/open-dso-core/supervisor/config"
+	"github.com/labeth/open-dso-core/supervisor/rpcproto"
 )
 
 // startAgentLineServer runs a REAL agent behind a loopback TCP listener with
@@ -190,5 +192,71 @@ func TestTruncate(t *testing.T) {
 	}
 	if got := truncate([]byte("ab"), 3); got != "ab" {
 		t.Errorf("truncate short = %q", got)
+	}
+}
+
+// scripted answers each command with what its function gives, and counts them.
+// TRLC-LINKS: REQ-DSO-109
+type scripted struct {
+	answer func(cmd string) any
+	calls  map[string]int
+}
+
+// TRLC-LINKS: REQ-DSO-109
+func (s *scripted) Call(cmd string, _ any, _ time.Duration) (*rpcproto.Response, error) {
+	if s.calls == nil {
+		s.calls = map[string]int{}
+	}
+	s.calls[cmd]++
+	data, err := json.Marshal(s.answer(cmd))
+	return &rpcproto.Response{OK: true, Data: json.RawMessage(data)}, err
+}
+
+// TRLC-LINKS: REQ-DSO-109
+func (s *scripted) Close() {}
+
+// A download cut short by the device's stick is an error and leaves no file;
+// a /sys file, whose size is not its length, is whole at its end.
+// TRLC-LINKS: REQ-DSO-110
+func TestAShortDownloadIsAnError(t *testing.T) {
+	c := &Client{Transport: &scripted{answer: func(string) any {
+		return map[string]any{"size": 4096, "eof": true, "data": "YWJj"}
+	}}}
+	local := filepath.Join(t.TempDir(), "log")
+	if err := c.GetFile("/stick/agent.log", local, nil); err == nil {
+		t.Error("3 of 4096 bytes are taken for the file")
+	}
+	if _, err := os.Stat(local); err == nil {
+		t.Error("a part of the file is left")
+	}
+	if err := c.GetFile("/sys/class/net/eth0/address", local, nil); err != nil {
+		t.Errorf("a /sys file: %v", err)
+	}
+}
+
+// An update sends its file once.
+// TRLC-LINKS: REQ-DSO-110
+func TestAnUpdateSendsItsFileOnce(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "bin")
+	if err := os.WriteFile(bin, []byte("app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("app"))
+	for _, cmd := range []string{"update-app", "update-agent"} {
+		tr := &scripted{answer: func(string) any {
+			return map[string]any{"upload_id": "u", "id": "u", "sha256": hex.EncodeToString(sum[:]), "received": 3, "written": 3}
+		}}
+		var out, errOut bytes.Buffer
+		c := &cli{out: &out, errOut: &errOut, stageDir: "/stick"}
+		run := cmdUpdateApp
+		if cmd == "update-agent" {
+			run = cmdUpdateAgent
+		}
+		if err := run(c, &Client{Transport: tr}, []string{bin}); err != nil {
+			t.Fatalf("%s: %v", cmd, err)
+		}
+		if tr.calls["put.begin"] != 1 || !strings.Contains(errOut.String(), "100%") {
+			t.Errorf("%s: calls %v, progress %q", cmd, tr.calls, errOut.String())
+		}
 	}
 }

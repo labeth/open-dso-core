@@ -171,6 +171,7 @@ func (c *Controller) chanReaders() (reads [maxChans]chanReader) {
 // returned function ends that, and the setup's channels then decide.
 // TRLC-LINKS: REQ-DSO-300, REQ-DSO-136
 func (c *Controller) HoldReaders() (release func()) {
+	over := c.lend() // half a setup is nobody's
 	c.watchMu.Lock()
 	c.watch.held++
 	c.watchMu.Unlock()
@@ -179,6 +180,7 @@ func (c *Controller) HoldReaders() (release func()) {
 		c.watch.held--
 		c.watch.seen = false
 		c.watchMu.Unlock()
+		over()
 	}
 }
 

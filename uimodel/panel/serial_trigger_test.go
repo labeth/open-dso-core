@@ -4,6 +4,7 @@ package panel
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,10 +25,10 @@ func TestSerialTriggerType(t *testing.T) {
 	if res := c.SheetSet("trig.type", nil, "Serial"); !res.OK || eng.stats.SerialMode == 0 || eng.stats.TrigType != 0 {
 		t.Fatalf("Serial not armed: %+v mode %d type %d", res, eng.stats.SerialMode, eng.stats.TrigType)
 	}
-	if p := eng.SerialConfig(); p.Proto != 1 || len(p.Bytes) != 1 || p.Bytes[0] != 0x55 || p.Addr != -1 || p.RW != 2 {
+	if p := eng.SerialConfig(); p.Proto != 1 || len(p.Bytes) != 0 || p.Addr != -1 || p.RW != 2 {
 		t.Fatalf("armed params %+v", p)
 	}
-	if rowText(c, "trig.type") != "Serial" || rowText(c, "bus.match") != "55" || rowText(c, "bus.trigger_on") != "On" {
+	if rowText(c, "trig.type") != "Serial" || rowText(c, "bus.match") != "any byte" || rowText(c, "bus.trigger_on") != "On" {
 		t.Fatalf("rows: type %q match %q on %q", rowText(c, "trig.type"), rowText(c, "bus.match"), rowText(c, "bus.trigger_on"))
 	}
 	if rowByID["trig.edge"].relevant(c.snap()) {
@@ -80,6 +81,55 @@ func TestSerialTriggerType(t *testing.T) {
 	}
 }
 
+// No match bytes is any byte: arming on an I2C address alone keeps the address
+// and the direction, from the rows, the match editor's CLR and OK, a restart or
+// a recalled setup, and an AUTO that was cancelled.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func TestSerialTriggerArmsOnTheAddressAlone(t *testing.T) {
+	rig := func() (*Controller, *fakeEng) {
+		c, eng, _ := newC(t)
+		c.SheetSet("bus.protocol", nil, "I2C")
+		c.SheetSet("bus.i2c_address", nil, "0x50")
+		return c, eng
+	}
+	kept := func(how string, eng *fakeEng) {
+		t.Helper()
+		p := eng.SerialConfig()
+		if eng.stats.SerialMode == 0 || p.Addr != 0x50 || len(p.Bytes) != 0 || len(p.Pattern) != 0 {
+			t.Errorf("%s: armed %d on %+v, want address 0x50 and any byte", how, eng.stats.SerialMode, p)
+		}
+	}
+	c, eng := rig()
+	if res := c.SheetSet("bus.trigger_on", nil, "On"); !res.OK {
+		t.Fatal(res.Error)
+	}
+	kept("Trigger on it", eng)
+	saved := c.SettingsView()
+	entry := c.autoEntryNow()
+
+	c, eng = rig()
+	c.SheetSet("trig.type", nil, "Serial")
+	kept("Type Serial", eng)
+
+	c, eng = rig()
+	c.openMatchSub()
+	c.mu.Lock()
+	c.kb.toks, c.kb.cur = nil, 0 // CLR
+	c.mu.Unlock()
+	if err := c.matchOK(); err != nil {
+		t.Fatal(err)
+	}
+	kept("the match editor", eng)
+
+	c, eng, _ = newC(t)
+	c.ApplySettingsView(saved)
+	kept("a recalled setup", eng)
+
+	c, eng = rig()
+	c.restoreAuto(entry, true)
+	kept("a cancelled AUTO", eng)
+}
+
 // Auto fills in the bus it found, and the serial trigger arms on those
 // settings as they stand.
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-214, REQ-DSO-222
@@ -120,7 +170,8 @@ func TestSerialTriggerAbsent(t *testing.T) {
 func TestMatchEditor(t *testing.T) {
 	c, eng, _ := newC(t)
 	c.SheetSet("bus.protocol", nil, "UART")
-	c.SheetSet("trig.type", nil, "Serial") // match 55
+	c.SheetSet("bus.match", nil, "55")
+	c.SheetSet("trig.type", nil, "Serial")
 	press(t, c, "utility")
 	goRow(t, c, "bus.match")
 	pickKey(t, c, "Edit bytes")
@@ -130,7 +181,7 @@ func TestMatchEditor(t *testing.T) {
 	}
 	key := func(row, col int) { // highlight a key with Adjust and type it
 		t.Helper()
-		g := kbGrid(c.kb.set)
+		g := kbGrid(c.kb.set, c.kb.proto)
 		want := 0
 		for r := range row {
 			want += len(g[r])
@@ -192,6 +243,49 @@ func TestMatchEditor(t *testing.T) {
 	}
 }
 
+// The match editor offers, and takes, only the tokens the receivers of the bus
+// send; the touch layout's error key and a typed match are refused in the same
+// words.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-413
+func TestMatchTokensOfTheBus(t *testing.T) {
+	c, eng, _ := newC(t)
+	for _, x := range []struct {
+		row, keys string
+		refused   []string
+	}{
+		{"UART", "?? ERR", []string{"SOF", "SOF 12", "CMD"}},
+		{"I2C", "?? SOF", []string{"ERR", "12 ERR"}},
+		{"1553", "?? ERR CMD", []string{"SOF"}},
+		{"MIDI", "?? ERR STS", []string{"SOF 90"}},
+		{"CAN", "?? ERR SOF", []string{"CMD"}},
+		{"LIN", "?? SOF", []string{"ERR", "12 SOF"}},
+	} {
+		if r := c.SheetSet("bus.protocol", nil, x.row); !r.OK {
+			t.Fatalf("%s: %+v", x.row, r)
+		}
+		c.openMatchSub()
+		if got := strings.Join(kbGrid(kbSpecial, c.kb.proto)[0], " "); got != x.keys {
+			t.Errorf("%s offers %q, want %q", x.row, got, x.keys)
+		}
+		c.matchCancel()
+		if r := c.SheetSet("bus.match", nil, "12 34"); !r.OK {
+			t.Fatalf("%s: %+v", x.row, r)
+		}
+		for _, m := range x.refused {
+			if r := c.SheetSet("bus.match", nil, m); r.OK || !strings.Contains(r.Error, strings.Fields(m)[len(strings.Fields(m))-1]) && !strings.Contains(r.Error, "SOF") {
+				t.Errorf("%s takes the match %q: %+v", x.row, m, r)
+			}
+		}
+		if p := eng.SerialConfig(); len(p.Pattern) != 0 || len(p.Bytes) == 0 {
+			t.Errorf("%s: a match refused replaced the one before it: %+v", x.row, p)
+		}
+	}
+	c.SheetSet("bus.protocol", nil, "I2C")
+	if err := c.setMatch(hdMatch{proto: c.snap().decProto, addr: -1, rw: 2, err: true}); err == nil || !strings.Contains(err.Error(), "ERR") {
+		t.Errorf("the touch layout's error key on I2C: %v", err)
+	}
+}
+
 // The BUS workspace's picker: the decoded bytes of the listed packets, the
 // selected packet's first byte highlighted, More and Fewer choose 1..4 bytes
 // from it and F5 triggers on them (setting the match and the type Serial); the sheet's From screen
@@ -246,7 +340,8 @@ func TestBytePickers(t *testing.T) {
 func TestMatchEditorOKNamesTheArmedMatch(t *testing.T) {
 	c, _, _ := newC(t)
 	c.SheetSet("bus.protocol", nil, "UART")
-	c.SheetSet("trig.type", nil, "Serial") // match 55
+	c.SheetSet("bus.match", nil, "55")
+	c.SheetSet("trig.type", nil, "Serial")
 	press(t, c, "utility")
 	goRow(t, c, "bus.match")
 	pickKey(t, c, "Edit bytes")
@@ -299,6 +394,55 @@ func TestMatchEditorNamesTheBus(t *testing.T) {
 		pickKey(t, c, "Edit bytes")
 		if m := c.MatchEditor(); !m.Open || m.Proto != proto {
 			t.Fatalf("the editor of a %s match is titled %q", proto, m.Proto)
+		}
+	}
+}
+
+// A match in units wider than a byte, as a page or SCPI sets it, stands in the
+// editor whole, and OK arms the match that was set.
+// TRLC-LINKS: REQ-DSO-013
+func TestWideMatchSurvivesTheEditor(t *testing.T) {
+	unit := func(v, m int) engine.PatternElem {
+		return engine.PatternElem{Kind: engine.PatternData, Value: v, Mask: m}
+	}
+	for _, c := range []struct {
+		proto, bits int
+		bytes       []int
+		pattern     []engine.PatternElem
+		want        string
+	}{
+		{engine.SerMIL1553, 0, []int{0x1234, 0x5AA5}, nil, "12 34 5A A5"},
+		{engine.SerMIL1553, 0, nil, []engine.PatternElem{unit(engine.MILCommand, engine.MILCommand), unit(0x12, 0xffff), unit(0, 0), unit(0x1204, 0xff0f)}, "CMD 00 12 ?? ?? 12 ?4"},
+		{engine.SerARINC, 0, []int{0x5ABCD}, nil, "05 AB CD"},
+		{engine.SerARINC, 0, nil, []engine.PatternElem{unit(0x5ABC0, 0x7fff0)}, "05 AB C?"},
+		{engine.SerMDIO, 0, []int{0x7900}, nil, "79 00"},
+		{engine.SerCJTAG, 0, []int{0x12345678}, nil, "12 34 56 78"},
+		{engine.SerUART, 9, []int{0x1FF, 0x55}, nil, "1FF 55"},
+		{engine.SerUART, 9, nil, []engine.PatternElem{unit(0x155, 0x1ff), unit(0x105, 0x10f), {Kind: engine.PatternError}}, "155 1?5 ERR"},
+		{engine.SerUART, 8, []int{0x55, 0xAA}, nil, "55 AA"},
+	} {
+		p := engine.SerialParams{Proto: c.proto, Bits: c.bits, Bytes: c.bytes, Pattern: c.pattern}
+		toks := tokensOf(p)
+		if got := strings.Join(toks, " "); got != c.want {
+			t.Errorf("protocol %d: the editor shows %q, want %q", c.proto, got, c.want)
+			continue
+		}
+		q := p
+		var err error
+		if q.Bytes, q.Pattern, err = compileTokens(toks); err != nil {
+			t.Fatal(err)
+		}
+		in := func(p engine.SerialParams) []engine.PatternElem {
+			es := slices.Clone(engine.PatternOf(engine.JoinUnits(p)))
+			for i := range es {
+				if es[i].Mask != engine.MILCommand {
+					es[i].Mask &= engine.UnitMask(p)
+				}
+			}
+			return es
+		}
+		if a, b := in(p), in(q); !slices.Equal(a, b) {
+			t.Errorf("protocol %d: %q arms %+v, was %+v", c.proto, toks, b, a)
 		}
 	}
 }

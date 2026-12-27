@@ -427,3 +427,19 @@ func TestNoBuildOnAScopeThatEnded(t *testing.T) {
 		})
 	}
 }
+
+// AUTO in BUS whose search was dropped without a press of AUTO puts its settings
+// back as well.
+// TRLC-LINKS: REQ-DSO-223
+func TestADroppedSearchPutsAutosSettingsBack(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b, _, before := searchBench(t, wsview.Bus, tone)
+		pressAuto(t, b.c, true)
+		b.c.dropSearch()
+		autoEnds(t, b.c)
+		if d := settingsDiffer(before, allSettings(b.c)); len(d) > 0 {
+			t.Errorf("not as before: %v", d)
+		}
+	})
+}

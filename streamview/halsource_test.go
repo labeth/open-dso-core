@@ -150,17 +150,20 @@ func TestHALDecodedStreamManual(t *testing.T) {
 	}
 	v := ctl.Snapshot()
 	if v.Units < 64 || v.Errors > 1 || // the frame the lost block cut
-		!strings.Contains(v.Mode, "gap-free, software decode of the 1 us stream") {
+		!strings.Contains(v.Mode, "with gaps, software decode of the 1 us stream") {
 		t.Fatalf("view %+v", v)
 	}
 	p := ctl.Lines(0, 1000)
 	var sb strings.Builder
 	lost := false
 	for _, l := range p.Lines {
-		lost = lost || strings.HasPrefix(l.Note, "LOST")
+		lost = lost || strings.HasPrefix(l.Note, "LOST") && l.Note != "LOST 0"
 		for _, u := range l.Units {
 			fmt.Fprintf(&sb, "%02X ", u)
 		}
+	}
+	if v.Lost == 0 {
+		t.Errorf("%d samples lost", v.Lost)
 	}
 	text := sb.String()
 	if !strings.Contains(text, "90 3C 64 80 3C 00 C0 05") {

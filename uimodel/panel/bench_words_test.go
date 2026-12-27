@@ -133,7 +133,7 @@ func TestAnyByteIsOneWording(t *testing.T) {
 			t.Errorf("%s: the row's text is taken back as %q, %v", x[0], back, err)
 		}
 		words := string(uimodel.AppendMatch(nil, x[0]))
-		if got := busMatchText(c.snap(), matchTokens(c.snap()), 2); !strings.HasSuffix(got, words+": 2 packets") {
+		if got := busMatchText(c.snap(), wanted(c.snap()), 2); !strings.HasSuffix(got, words+": 2 packets") {
 			t.Errorf("%s: the caption %q, the head %q", x[0], got, words)
 		}
 	}

@@ -521,8 +521,8 @@ const PRESETS = [
   { label: 'I²C EEPROM write', p: 'i2c' },
   { label: 'CAN 500 k on H/L', p: 'can', lines: { h: 'C1', l: 'C2' }, vpp: '2', offset: '2.5' },
   { label: 'LIN 19.2 k', p: 'lin', vpp: '12', offset: '6' },
-  { label: 'Manchester 1 Mb/s', p: 'manchester' },
-  { label: 'PRBS7 2 Mb/s + clock', p: 'prbs' },
+  { label: 'Manchester 1 Mbit/s', p: 'manchester' },
+  { label: 'PRBS7 2 Mbit/s + clock', p: 'prbs' },
 ];
 let state = { signals: {} };
 let tab = 'C1';

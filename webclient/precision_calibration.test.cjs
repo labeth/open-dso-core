@@ -18,13 +18,13 @@ const els={precisionFit:{},precisionFitResult:{},precisionChannel:{value:'0'},pr
   width:700,height:200}};
 const c={document:{
   // TRLC-LINKS: REQ-DSO-205
-  getElementById:id=>els[id]},frame:{seq:1,c1:Array.from({length:200},(_,i)=>128+30*Math.sin(i*2*Math.PI/20)),m1:{freq:50},sample_s:.001,cols:200,col_span_s:.2,vpc1:.04},view:{win:{a:0,b:1}},st:{vdiv1:1,probe1:1,running:true},
+  getElementById:id=>els[id]},frame:{seq:1,c1:Array.from({length:200},(_,i)=>128+30*Math.sin(i*2*Math.PI/20)),m1:{freq:50},sample_s:.001,cols:200,col_span_s:.2,vpc1:.04},view:{c1:true,win:{a:0,b:1}},st:{vdiv1:1,probe1:1,running:true},
   // TRLC-LINKS: REQ-DSO-205
   eng:(v,u)=>v.toFixed(4)+u,
   // the page's colours (app_skin.js)
   // TRLC-LINKS: REQ-DSO-323
   ink:(t,night)=>night||'#000000'};
-c.frameLen = require('./decode.js').frameLen; vm.createContext(c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(fs.readFileSync('app_precision.js','utf8'),c);
+c.frameLen = require('./decode.js').frameLen; vm.createContext(c);vm.runInContext(fs.readFileSync('ask.js', 'utf8'), c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(fs.readFileSync('app_precision.js','utf8'),c);
 (async()=>{
 await els.precisionFit.onclick();const before=els.precisionFitResult.textContent;assert.match(before,/2\.4000V pp/);
 c.st.vdiv1=.5;await els.precisionFit.onclick();assert.equal(els.precisionFitResult.textContent,before,'stopped display settings cannot rescale capture volts');
@@ -59,5 +59,23 @@ delete c.frame.peak_detect;c.st.running=true;
 const w=c.precisionWindow(Array.from({length:100000},()=>100),.25,.75,2e-9,4096);
 assert.equal(w.samples,50000);assert.equal(w.y.length,3846);assert.ok(Math.abs(w.dt-26e-9)<1e-15);
 assert.throws(()=>c.precisionWindow([100,255,100],0,1,1,4096),/unclipped/);
+// cut where the converter ends: 6 and 253 of an 8-bit one, a frame's rail else
+for(const at of [6,253])assert.throws(()=>c.precisionWindow([100,at,100],0,1,1,4096),/unclipped/,'a record cut at '+at);
+assert.throws(()=>c.precisionWindow([100,248,100],0,1,1,4096,[8,248]),/unclipped/);
+// 20 MHz of 2 V peak to peak, 25000 samples at 500 MS/s, seven to a point: 2 V,
+// not the 1.75 V left of their means; a triangle and the periodic model too
+{
+  const x=20e6*2e-9, sig=Array.from({length:25000},(_,i)=>128+25*Math.sin(2*Math.PI*x*i));
+  const w=c.precisionWindow(sig,0,1,2e-9,4096);
+  assert.equal(w.k,7);
+  // TRLC-LINKS: REQ-DSO-205
+  const pp=f=>2*Math.abs(f.amplitude)*.04;
+  assert.ok(Math.abs(pp(c.precisionFitSignal(w.y,w.dt,20e6,"sine",w.k))-2)<.002);
+  assert.ok(Math.abs(pp(c.precisionPeriodicFit(w.y,w.dt,20e6,w.k))-2)<.002);
+  assert.ok(Math.abs(pp(c.precisionFitSignal(w.y,w.dt,20e6,"sine"))-1.75)<.01,'what the means alone give');
+  const tri=Array.from({length:25000},(_,i)=>{const u=x*i-Math.floor(x*i);return 128+25*(1-4*Math.abs(u-.5));});
+  const v=c.precisionWindow(tri,0,1,2e-9,4096);
+  assert.ok(Math.abs(pp(c.precisionFitSignal(v.y,v.dt,20e6,"triangle",v.k))-2)<.01);
+}
 console.log('ALL PASS');
 })().catch((e)=>{console.error(e);process.exit(1);});

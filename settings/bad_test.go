@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-// A damaged setup, or another version's, is kept beside the one the next save
+// A damaged setup, or one of no version known, is kept beside the one the next save
 // writes; a good or missing one leaves nothing beside it.
 // TRLC-LINKS: REQ-DSO-089, REQ-DSO-138
 func TestADamagedFileIsKept(t *testing.T) {
-	for _, raw := range []string{`{"version":1,"chan`, `{"version":99999}`} {
+	for _, raw := range []string{`{"version":1,"chan`, `{"version":-7}`} {
 		dir := t.TempDir()
 		kv := FileKV{Dir: dir}
 		for _, key := range []string{FileKey, RefsKey} {

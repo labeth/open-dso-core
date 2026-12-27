@@ -280,6 +280,32 @@ func (d *StreamDecoder) Held() int {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 func (d *StreamDecoder) Next() uint64 { return d.base + uint64(d.Held()) } //nolint:gosec // sample indices are never negative
 
+// Open is the samples from the held window's first change on when a frame may be
+// under way in it, 0 when the lines have been at rest for Close samples: what a
+// decoder that stops here leaves undecoded.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func (d *StreamDecoder) Open() int {
+	n := d.Held()
+	first, last := n, -1
+	if d.edges {
+		for _, l := range []*EdgeLine{&d.ea, &d.eb} {
+			if k := len(l.At); k > 0 {
+				first, last = min(first, l.At[0]), max(last, l.At[k-1])
+			}
+		}
+	} else {
+		for _, c := range [][]uint8{d.a, d.b} {
+			if at := lastChange(c, len(c)); at > 0 {
+				first, last = min(first, firstChange(c)), max(last, at)
+			}
+		}
+	}
+	if last < n-d.closeN {
+		return 0
+	}
+	return n - first
+}
+
 // PushEdges appends samples from..to-1 of an edge stream's lines (b nil,
 // or as long as a) and returns the frames they complete, oldest first.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
@@ -518,6 +544,23 @@ func lastChange(codes []uint8, end int) int {
 		}
 	}
 	return 0
+}
+
+// firstChange is the first sample at which a line of codes crosses the middle
+// of its range, its length for none.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func firstChange(codes []uint8) int {
+	if len(codes) == 0 {
+		return 0
+	}
+	lo, hi := slices.Min(codes), slices.Max(codes)
+	mid := lo + (hi-lo)/2
+	for i := 1; i < len(codes); i++ {
+		if (codes[i] > mid) != (codes[i-1] > mid) {
+			return i
+		}
+	}
+	return len(codes)
 }
 
 // drop lets go of the first cut of the n samples held (both lines' when

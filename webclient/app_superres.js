@@ -5,6 +5,9 @@
 // TRLC-LINKS: REQ-DSO-019
 function srStatus(msg) { sr.scopeLine = false; $("srStats").textContent = msg; }
 
+// NO_SAMPLES is why nothing stacks or folds at this time/div.
+const NO_SAMPLES = "the scope records only the lowest and highest of each step here, no waveform to work with: choose a faster time/div, and no peak detect";
+
 const SR_IDLE = "idle — autogate, adjust the markers, then ARM"; // ui.html's #srStats
 
 // srScopeLine shows the scope's own super-res while this page's stacker is
@@ -86,21 +89,69 @@ function srRelabel(f) {
   for (const [, to, v] of moves) f[to] = v;
 }
 
+// srCpls are the couplings the lanes are shown with (0 DC, 1 AC, 2 GND): the raw
+// record is before them, the view after.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-096
+function srCpls() { return sr.lanes.map((n) => (typeof st !== "undefined" && st && st["cpl" + n]) || 0); }
+
+// srShows puts a view frame's two stacks on it as their channels show them
+// (coupled; the page draws a channel's invert), and what the scope is asked to
+// measure of them: raw the stacks as they were read, comp whether shown is
+// compensated.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-096
+function srShows(f, raw, shown, cpl, dt, rail, comp, lanes = sr.lanes) {
+  f.sr = [];
+  shown.forEach((codes, k) => {
+    const n = k + 1, c = cpl[k] || 0;
+    f["m" + n] = null;
+    if (!codes) return;
+    f.sr.push({ n: lanes[k], codes, vpc: f["vpc" + n], off: f["off" + n + "_v"], cpl: c, dt, rail, cut: comp ? srCut(raw[k], rail) : 0, comp });
+    f["c" + n] = srCouple(codes, c);
+    f["clip" + n] = srCut(raw[k], rail) > 0;
+    if (c) f["off" + n + "_v"] = 0;
+  });
+}
+
+// SR_MEAS_MAX is the most words the scope measures in one go.
+const SR_MEAS_MAX = 1 << 17;
+// srRemeasure asks the scope for the readings of view frame f, by the rules of its
+// own (measure.View): again when a channel's invert is another one.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-217
+function srRemeasure(f) {
+  for (const s of f.sr || []) {
+    const inv = chanInv(s.n) ? 1 : 0;
+    if (s.inv === inv) continue;
+    s.inv = inv;
+    f["m" + s.n] = null;
+    const q = srAsk(s.codes, SR_MEAS_MAX);
+    if (!q) continue;
+    // TRLC-LINKS: REQ-DSO-019
+    const at = (c) => Math.round((128 + (c - 128) / q.scale) * 256), [lo, hi] = srRails(s.rail);
+    const ends = !s.comp ? "&lo=" + at(lo) + "&hi=" + at(hi) : s.cut ? "&cut=" + s.cut : "";
+    ask("/api/measure?vpc=" + s.vpc * q.scale + "&off=" + s.off + "&dt=" + s.dt * q.step + "&cpl=" + s.cpl + "&inv=" + inv + ends, { method: "POST", body: q.words })
+      .then((r) => r.ok ? r.json() : null)
+      .then((r) => { if (r && r.ok && s.inv === inv) { f["m" + s.n] = r.meas; if (frame === f) updateMeas(); } })
+      .catch(() => { s.inv = undefined; }); // no answer: asked again with the next status
+  }
+}
+
 // ==== ETS: phase-coherent equivalent-time reconstruction of a free-run clock ==
 // TRLC-LINKS: REQ-DSO-019
 function srEtsInit(f, fref, dt) {
   const nbins = 4 * (+$("srK").value || 32); // K16→64, K32→128, K64→256 phase bins
   sr.etsSt = srEtsNew(nbins, dt);
+  sr.etsSt.rail = f.rail || null;
   sr.etsSt.f = fref; sr.etsSt.align = sr.alignCh;
   sr.etsSt.c[0].vpc = srVpc(f, 0) || 1 / 25; sr.etsSt.c[0].offV = srOff(f, 0);
   sr.etsSt.c[1].vpc = srVpc(f, 1) || 1 / 25; sr.etsSt.c[1].offV = srOff(f, 1);
+  sr.cpl = srCpls();
   sr.meta = { tdiv_s: f.tdiv_s, cols: f.cols, sample_s: dt };
 }
 
 // TRLC-LINKS: REQ-DSO-019
 function srEtsIngest(f) {
   const alignSig = srL(f, sr.alignCh);
-  if (!alignSig || f.is_env || f.peak_detect) { srStop("band unsupported for ETS — select a sampled waveform timebase"); return; }
+  if (!alignSig || f.is_env || f.peak_detect) { srStop(NO_SAMPLES); return; }
   const dt = f.sample_s;
   if (!(dt > 0)) { srStop("no sample interval on the raw feed"); return; }
   if (!sr.etsSt) {
@@ -160,11 +211,10 @@ function srEtsUpdateStats(final) {
 // aligns+stacks the rest).
 // TRLC-LINKS: REQ-DSO-019
 function srEvtParseByte(s) {
-  s = (s || "").trim().replace(/^0x/i, "").replace(/^'|'$/g, "");
-  if (s.length === 1 && !/^[0-9a-fA-F]$/.test(s)) return s.charCodeAt(0); // a single non-hex char, e.g. H
-  if (/^[0-9a-fA-F]{1,2}$/.test(s)) return parseInt(s, 16);               // hex byte, e.g. 48
-  if (s.length >= 1) return s.charCodeAt(0);
-  return NaN;
+  s = (s || "").trim().replace(/^'|'$/g, "");
+  const hex = /^(?:0x)?([0-9a-f]{1,2})$/i.exec(s);
+  if (hex) return parseInt(hex[1], 16);             // hex byte, e.g. 48
+  return s.length === 1 ? s.charCodeAt(0) : NaN;    // one character, e.g. H; a longer text is no byte
 }
 
 // srEvtDecode decodes the align channel of a RAW frame and returns the spans of
@@ -182,7 +232,7 @@ function srEvtDecode(sig, sampleS, target) {
 // TRLC-LINKS: REQ-DSO-019
 function srEvtIngest(f) {
   const alignSig = srL(f, sr.alignCh);
-  if (!alignSig || f.is_env || f.peak_detect) { srStop("band unsupported for decode-trig — select a sampled waveform timebase"); return; }
+  if (!alignSig || f.is_env || f.peak_detect) { srStop(NO_SAMPLES); return; }
   const dt = f.sample_s;
   if (!(dt > 0)) { srStop("no sample interval on the raw feed"); return; }
   if (!(sr.evtByte >= 0)) { srStop("decode-trig: enter a target byte (e.g. 48 or H)"); return; }
@@ -211,6 +261,7 @@ function srEvtIngest(f) {
     sr.st.align = sr.alignCh; sr.st.sampleS = dt;
     sr.st.c[0].vpc = srVpc(f, 0) || 1 / 25; sr.st.c[0].offV = srOff(f, 0);
     sr.st.c[1].vpc = srVpc(f, 1) || 1 / 25; sr.st.c[1].offV = srOff(f, 1);
+    sr.cpl = srCpls();
     sr.meta = { tdiv_s: f.tdiv_s, cols: f.cols, sample_s: dt, vpc1: srVpc(f, 0), vpc2: srVpc(f, 1) };
     const h = d.occ[0];
     // UART data spans end before parity/stop. Retain both plus decoder
@@ -237,7 +288,7 @@ function srIngest(f) {
   if (sr.evt) { srEvtIngest(f); return; }
   if (+$("srCh").value !== sr.ch) { srStop("channel changed — stack kept"); return; }
   const sig = srL(f, sr.alignCh);
-  if (!sig || f.is_env || f.peak_detect) { srStop("band became unsupported"); return; }
+  if (!sig || f.is_env || f.peak_detect) { srStop(NO_SAMPLES); return; }
   if (!sr.st) {
     const K = +$("srK").value || 32;
     sr.st = srNew(f.cols, K);
@@ -249,6 +300,7 @@ function srIngest(f) {
     sr.st.c[0].offV = srOff(f, 0);
     sr.st.c[1].vpc = srVpc(f, 1) || 1 / 25;
     sr.st.c[1].offV = srOff(f, 1);
+    sr.cpl = srCpls();
     sr.meta = { tdiv_s: f.tdiv_s, cols: f.cols, sample_s: f.sample_s, vpc1: srVpc(f, 0), vpc2: srVpc(f, 1) };
     if (sr.lockRef) {
       // Seed THIS frame as the match reference, then run so matching frames stack.
@@ -337,8 +389,9 @@ function srStop(why) {
   }
   $("srArm").textContent = "ARM";
   $("srArm").classList.remove("on");
-  srUpdateStats(true);
-  if (why && sr.st) $("srStats").textContent += " · " + why;
+  const ran = sr.ets ? sr.etsSt && sr.etsSt.frames : sr.st;
+  if (sr.ets) srEtsUpdateStats(true); else srUpdateStats(true);
+  if (why && ran) $("srStats").textContent += " · " + why;
   else if (why) srStatus(why);
 }
 
@@ -398,7 +451,7 @@ async function srEvtArm() {
   if (!(sr.evtByte >= 0) || sr.evtByte > 255) { srStatus("decode-trig: enter a target byte (e.g. 48 or H)"); return false; }
   // the scope's serial trigger as it is (protocol, lines, match), for STOP
   let params = null;
-  try { const j = await (await fetch("/api/serial")).json(); if (j && j.ok) params = j.params; } catch {}
+  try { const j = await (await ask("/api/serial")).json(); if (j && j.ok) params = j.params; } catch {}
   sr.evtPrev = { bytes: $("stBytes").value, armed: stArmed(), own: stOwn, params };
   $("stBytes").value = sr.evtByte.toString(16).toUpperCase().padStart(2, "0");
   stOwn = true;
@@ -423,10 +476,9 @@ function srEvtRestore() {
   // settings as they are now (a clock rate or delay set meanwhile stays)
   if (prev.params) {
     const m = prev.params;
-    fetch("/api/serial").then((r) => r.json()).then((j) => {
+    ask("/api/serial").then((r) => r.json()).then((j) => {
       const now = j && j.ok && j.params ? j.params : m;
-      return fetch("/api/serial", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...now, bytes: m.bytes, pattern: m.pattern, addr: m.addr, rw: m.rw }) });
+      return askPost("/api/serial", { ...now, bytes: m.bytes, pattern: m.pattern, addr: m.addr, rw: m.rw });
     }).catch(() => {}).finally(() => { stLastSig = ""; stStatus(); });
   } else if (prev.armed) stPush().catch(() => {}).finally(() => stStatus());
 }
@@ -435,23 +487,24 @@ function srEvtRestore() {
 $("srArm").onclick = async () => {
   if (sr.armed) { srStop("stopped"); return; }
   if (!st || !["native-fast", "decimated", "sram"].includes(st.band)) {
-    srStatus("unsupported band (" + (st ? st.band : "?") + ") — select a sampled waveform timebase");
+    srStatus(st ? NO_SAMPLES : "no answer from the scope yet");
     return;
   }
   if (typeof srNew !== "function") {
     srStatus("superres script missing");
     return;
   }
+  if (["srStopVal", "srEtsFreq"].some((id) => srNum(id) === null)) return;
   if (typeof ej !== "undefined" && ej.armed) ejStop("stopped — superres armed (one raw consumer)");
   sr.st = null; sr.etsSt = null; sr.etsDetect = null; sr.meta = null; sr.lastSeq = 0; sr.savedWin = null;
   sr.rawWaitAt = 0;
   sr.stopMode = $("srStopMode").value;
-  sr.stopVal = +$("srStopVal").value || 0;
+  sr.stopVal = +$("srStopVal").value;
   sr.lastBits = 0;
   // ETS (free-run clock reconstruction) — a distinct feed path; skip the
   // gate/reference machinery, it folds every free-run frame by measured phase.
   sr.ets = $("srEts").checked;
-  sr.etsF = (parseFloat($("srEtsFreq").value) || 0) * 1e6;
+  sr.etsF = srNum("srEtsFreq") * 1e6;
   sr.evt = $("srEvt").checked && !sr.ets; // decode-triggered byte-event stack (ETS wins if both)
   sr.evtByte = srEvtParseByte($("srEvtByte").value);
   if (sr.ets && st && st.norm) { sr.etsNorm = true; send("norm", 0); } // free-run so every cycle is captured; srStop puts Normal back
@@ -528,8 +581,14 @@ $("srStopMode").onchange = () => {
   const m = $("srStopMode").value, v = $("srStopVal");
   const d = { bits: [4, 0.5], stacks: [500, 50], time: [60, 10] }[m];
   v.disabled = !d;
-  if (d) { v.value = d[0]; v.step = d[1]; }
+  if (d) { numPut("srStopVal", d[0]); v.step = d[1]; }
 };
+// SR_NUMS are the super-res card's number fields; no clock frequency is Auto.
+const SR_NUMS = { srStopVal: ["Stop target"], srEtsFreq: ["ETS clock frequency", { min: 0, blank: 0 }], srFpgaN: ["FPGA records", { int: true }], srFpgaPts: ["FPGA match points", { int: true }] };
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-301
+function srNum(id) { return numTyped(id, SR_NUMS[id][0], undefined, SR_NUMS[id][1]); }
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-301
+for (const id in SR_NUMS) $(id).onchange = () => { srNum(id); };
 
 // Build the synthetic review frame from the current stack into the global
 // `frame`, optionally analog-falloff compensated. Factored out so the BW-comp
@@ -546,6 +605,7 @@ function srMakeViewFrame() {
   // as the pink C2 trace, not swap into C1).
   let c1m = sr.st.align === 0 ? res.mean : res.mean2;
   let c2m = sr.st.align === 0 ? res.mean2 : res.mean;
+  const raw = [c1m, c2m];
   // Analog-falloff compensation: de-embed the measured chain rolloff on the
   // crunched fine grid so EVERY downstream view (Y-T/FFT/X-Y/measure) shows the
   // recovered signal. The stack's extra ENOB is the SNR headroom the boost
@@ -564,8 +624,6 @@ function srMakeViewFrame() {
     sr.compInfo.auto = !!opts.auto; sr.compInfo.budgetDb = opts.budgetDb; sr.compInfo.bitsGained = opts.bitsGained;
   }
   srUpdateCompInfo();
-  // TRLC-LINKS: REQ-DSO-019
-  const meas = (mean, ch) => mean ? srMeasure(mean, sr.st.c[ch].vpc, sr.st.c[ch].offV, dt) : null;
   // A gated stack's mean spans only the gate (gridL raw samples), not the whole
   // record — size the time axis and edge anchor to the grid actually served.
   const spanCols = sr.st.gated ? sr.st.gridL : n;
@@ -584,10 +642,9 @@ function srMakeViewFrame() {
     off1_v: sr.st.c[0].offV, off2_v: sr.st.c[1].offV,
     edge_frac: edgeFrac,
     win_frac: 1, depth: 0,
-    m1: meas(c1m, 0), m2: meas(c2m, 1),
-    clip1: false, clip2: false,
     trigd: true, interp: false, coherent: true, ptp: 0,
   };
+  srShows(frame, raw, [c1m, c2m], sr.cpl, dt, sr.st.rail, !!sr.compInfo);
   srRelabel(frame);
 }
 
@@ -601,6 +658,7 @@ function srMakeEtsViewFrame() {
   const nb = st.nbins, dtFine = r.periodS / nb;
   let c1m = r.c1 ? r.c1.mean : null;
   let c2m = r.c2 && r.c2.mean ? r.c2.mean : null;
+  const raw = [c1m, c2m];
   sr.compInfo = null;
   if (sr.comp && typeof srCompensate === "function" && dtFine > 0) {
     const rawNyq = 0.5 / dtFine; // fine-grid Nyquist (huge); comp cal caps itself
@@ -615,8 +673,6 @@ function srMakeEtsViewFrame() {
   // TRLC-LINKS: REQ-DSO-019
   const tile = (m) => { if (!m) return null; const out = new Float32Array(nb * 2); for (let i = 0; i < nb * 2; i++) out[i] = m[i % nb]; return out; };
   const c1t = tile(c1m), c2t = tile(c2m);
-  // TRLC-LINKS: REQ-DSO-019
-  const meas = (m, ch) => m ? srMeasure(m, st.c[ch].vpc, st.c[ch].offV, dtFine) : null;
   frame = {
     seq: frame ? frame.seq : 0, unchanged: false, sr_view: true,
     c1: c1t, c2: c2t, is_env: false,
@@ -624,9 +680,9 @@ function srMakeEtsViewFrame() {
     tdiv_s: sr.meta.tdiv_s, displayed_sdiv_s: sr.meta.tdiv_s,
     vpc1: st.c[0].vpc, vpc2: st.c[1].vpc, off1_v: st.c[0].offV, off2_v: st.c[1].offV,
     edge_frac: -1, win_frac: 1, depth: 0,
-    m1: meas(c1t, 0), m2: meas(c2t, 1),
-    clip1: false, clip2: false, trigd: true, interp: false, coherent: true, ptp: 0,
+    trigd: true, interp: false, coherent: true, ptp: 0,
   };
+  srShows(frame, raw, [c1t, c2t], sr.cpl, dtFine, st.rail, !!sr.compInfo);
   srRelabel(frame);
 }
 
@@ -673,7 +729,7 @@ function srApplyPreset(name) {
   $("srKernel").value = p.kernel;
   $("srStopMode").value = p.stopMode;
   if ($("srStopMode").onchange) $("srStopMode").onchange();
-  $("srStopVal").value = p.stopVal;
+  numPut("srStopVal", p.stopVal);
   $("srDither").checked = p.dither;
   $("srComp").checked = sr.comp = p.comp && srChainF3() > 0;
   $("srCompBw").value = p.fbw; sr.compFbw = p.fbw; sr.compSpend = p.spend;
@@ -732,8 +788,8 @@ $("srFit").onclick = () => {
   const fit = srModelFit(am, sr.st.K, sr.st.sampleS, { spectrum, detectPeaks }, 6);
   if (!fit) { srStatus("model fit needs a filled gate with several cycles — widen the gate and re-ARM"); return; }
   srModel = {
-    c1: Array.from(fit.synth(Math.min(am.length, 16384))),
-    c2: null, vpc1: ac.vpc, vpc2: 1 / 25, off1: ac.offV, off2: 0, show: true,
+    c1: Array.from(srCouple(fit.synth(Math.min(am.length, 16384)), (sr.cpl || [])[sr.st.align])),
+    c2: null, vpc1: ac.vpc, vpc2: 1 / 25, off1: (sr.cpl || [])[sr.st.align] ? 0 : ac.offV, off2: 0, show: true,
     // only overlay on a matching time base; a gated stack spans just the gate
     srSpanS: (sr.st.gated ? sr.st.gridL : sr.st.n) * sr.st.sampleS,
   };
@@ -766,6 +822,7 @@ function srMakeFpgaViewFrame() {
   const r = f.res.result, K = f.res.factor, dt = f.res.sample_s / K;
   // Mean is the align channel's stack, Mean2 the other: map to physical channels.
   let c1m = f.align === 0 ? r.Mean : r.Mean2, c2m = f.align === 0 ? r.Mean2 : r.Mean;
+  const raw = [c1m, c2m];
   sr.compInfo = null;
   if (sr.comp && typeof srCompensate === "function" && dt > 0) {
     const rawNyq = f.res.sample_s > 0 ? 1 / (2 * f.res.sample_s) : 250e6;
@@ -778,8 +835,6 @@ function srMakeFpgaViewFrame() {
     sr.compInfo.auto = !!opts.auto; sr.compInfo.budgetDb = opts.budgetDb; sr.compInfo.bitsGained = opts.bitsGained;
   }
   srUpdateCompInfo();
-  // TRLC-LINKS: REQ-DSO-019
-  const meas = (mean, vpc, off) => mean ? srMeasure(mean, vpc, off, dt) : null;
   frame = {
     seq: frame ? frame.seq : 0, unchanged: false, sr_view: true,
     c1: c1m, c2: c2m, is_env: false,
@@ -787,9 +842,9 @@ function srMakeFpgaViewFrame() {
     tdiv_s: f.tdiv_s, displayed_sdiv_s: f.tdiv_s,
     vpc1: f.vpc1, vpc2: f.vpc2, off1_v: f.off1, off2_v: f.off2,
     edge_frac: 0.5, win_frac: 1, depth: 0,
-    m1: meas(c1m, f.vpc1, f.off1), m2: meas(c2m, f.vpc2, f.off2),
-    clip1: false, clip2: false, trigd: true, interp: false, coherent: true, ptp: 0,
+    trigd: true, interp: false, coherent: true, ptp: 0,
   };
+  srShows(frame, raw, [c1m, c2m], f.cpl, dt, f.rail, !!sr.compInfo, [1, 2]); // the FPGA stacks these two
 }
 // TRLC-LINKS: REQ-DSO-141
 function srFpgaShow() {
@@ -818,8 +873,9 @@ $("srFpga").onclick = async () => {
   const align = ch === 2 ? 1 : 0;
   const lv = live && srFpgaLevel(align ? live.c2 : live.c1);
   if (!lv) { srStatus("FPGA: need a live frame with signal swing on the align channel"); return; }
-  const K = +$("srK").value || 32, records = Math.max(1, Math.min(1000, +$("srFpgaN").value || 20));
-  const match = $("srFpgaMatch").checked ? { points: Math.max(2, Math.min(1024, +$("srFpgaPts").value || 64)), tolerance: +$("srFpgaTol").value || 0 } : undefined;
+  const K = +$("srK").value || 32, records = srNum("srFpgaN"), points = srNum("srFpgaPts");
+  if (records === null || points === null) return;
+  const match = $("srFpgaMatch").checked ? { points, tolerance: +$("srFpgaTol").value || 0 } : undefined;
   const body = { records, record_words: 65536, match, stack: {
     channel: align, falling: false, level: lv.level, hysteresis: lv.hysteresis,
     pre_samples: FPGA_WINDOW / 2, min_separation: FPGA_WINDOW,
@@ -834,7 +890,7 @@ $("srFpga").onclick = async () => {
     if (!r.ok) { srStatus("FPGA: " + (await r.text()).trim()); return; }
     const res = await r.json();
     if (abort.signal.aborted) return;
-    sr.fpga = { res, align, tdiv_s: live.tdiv_s, vpc1: live.vpc1 || 1 / 25, vpc2: live.vpc2 || 1 / 25, off1: live.off1_v || 0, off2: live.off2_v || 0 };
+    sr.fpga = { res, align, cpl: [1, 2].map((n) => (st && st["cpl" + n]) || 0), rail: live.rail || null, tdiv_s: live.tdiv_s, vpc1: live.vpc1 || 1 / 25, vpc2: live.vpc2 || 1 / 25, off1: live.off1_v || 0, off2: live.off2_v || 0 };
     srFpgaShow();
   } catch (e) {
     if (!abort.signal.aborted) srStatus("FPGA: " + e);

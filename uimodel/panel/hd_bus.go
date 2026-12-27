@@ -12,6 +12,7 @@ import (
 
 	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/decode"
+	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/touchui"
 )
@@ -445,6 +446,7 @@ func (h *hdFill) busCells(l *hdBusRows, a *anaState, p *Packet, fault string) (m
 	if l.sorted {
 		k = sort.Search(len(sp), func(i int) bool { return sp[i].I0 >= p.I0 })
 	}
+	var faults decode.Faults
 	for ; k < len(sp); k++ {
 		x := &sp[k]
 		if x.I0 > p.I1 {
@@ -456,7 +458,7 @@ func (h *hdFill) busCells(l *hdBusRows, a *anaState, p *Packet, fault string) (m
 		if x.I0 < p.I0 || x.I1 > p.I1 {
 			continue
 		}
-		kind, ok := hdCellKind(x, p, fault)
+		kind, ok := hdCellKind(x, faults.Of(x) && fault != "")
 		if !ok {
 			continue
 		}
@@ -513,9 +515,10 @@ func hdBits(l []touchui.BusCell) {
 }
 
 // hdCellKind is what a decoder's span is in the lane; none for a mark of the
-// frame's shape, and for what a CAN identifier says beside itself.
+// frame's shape, and for what a CAN identifier says beside itself. fault: the
+// span is read wrong or refused, in a packet the list calls faulty.
 // TRLC-LINKS: REQ-DSO-403, REQ-DSO-413
-func hdCellKind(x *decode.Span, p *Packet, fault string) (k touchui.CellKind, ok bool) {
+func hdCellKind(x *decode.Span, fault bool) (k touchui.CellKind, ok bool) {
 	switch x.Kind {
 	case "start", hdStopKind, "sof", "sync", "gap", "ide", "rtr", "fd":
 		return 0, false
@@ -526,12 +529,12 @@ func hdCellKind(x *decode.Span, p *Packet, fault string) (k touchui.CellKind, ok
 	case "ack":
 		return touchui.CellAck, true
 	case "nak":
-		if p.Err == analysis.FaultNAK {
+		if fault {
 			return touchui.CellNoAnswer, true
 		}
 		return touchui.CellDirection, true // the reader ends its reading so
 	case "frame-error", "parity-error", "crc-error":
-		if fault != "" {
+		if fault {
 			return touchui.CellBad, true
 		}
 	}
@@ -688,6 +691,11 @@ func (h *hdFill) busArmed(ct *touchui.Control, m *hdMatch) {
 	if !s.hasSerial {
 		ct.Off = "This scope has no bus trigger"
 		return
+	}
+	if m.err {
+		if ct.Off = engine.SerialRefusal(engine.SerialParams{Proto: m.proto - 1, Pattern: []engine.PatternElem{{Kind: engine.PatternError}}}); ct.Off != "" {
+			return
+		}
 	}
 	if s.st.SerialMode != 0 && m.is(s) {
 		if ct.Off = hdSerialRefused(&s.st); ct.Off == "" {

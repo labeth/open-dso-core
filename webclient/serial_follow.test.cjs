@@ -55,6 +55,8 @@ const c = {
   // TRLC-LINKS: REQ-DSO-206
   setInterval: f => { tick = f; }};
 c.performance = performance;
+// TRLC-LINKS: REQ-DSO-301
+c.numTyped = (id) => +els[id].value;
 vm.createContext(c);
 vm.runInContext(/function held[^]*?\n}\n/.exec(fs.readFileSync('app_ui.js','utf8'))[0],c);
 c.AbortSignal = AbortSignal; c.STATUS_WAIT_MS = 40; c.WRITE_WAIT_MS = 80;
@@ -119,5 +121,38 @@ async function seconds(n) { for (let i = 0; i < n; i++) { tick(); await settle()
   assert.equal(els.stBytes.value, 'SOF', 'the page shows the scope\'s match');
   c.stOnDecodeChange(); await seconds(3);
   assert.equal(posts.length, 2, 'and sends nothing after');
+
+  // a trigger armed here waits for the marks as the scope's decoder reads them,
+  // of every bus whose decoder finds them by itself; a page setting is the
+  // first ten's alone
+  els.stBytes.value = '12';
+  vm.runInContext('decKey = () => "k"', c);
+  for (const [proto, n] of [['irnec', 20], ['irsirc', 21], ['irrc5', 22], ['irrc6', 23], ['dali', 24], ['rcencode', 34], ['miller', 36], ['morse', 37], ['dcf77', 38], ['em4305', 40], ['t55xx', 41], ['dsi', 45], ['irmp', 52]]) {
+    for (const high of [true, false]) {
+      c.dcfg = {proto, line: 1, inverted: !high};
+      c.st.panel = {Display: {DecProto: n + 1, DecInverted: high}};
+      let p = vm.runInContext('stParams({inverted: ' + !high + '})', c);
+      assert.deepEqual([p.proto, p.inverted], [n, high], proto + ': the marks of the scope\'s decode');
+      c.st.panel = {Display: {DecProto: 0}};
+      c.dcfg.good = {key: 'k', r: {proto, meta: {inverted: high}}};
+      assert.equal(vm.runInContext('stParams({inverted: ' + !high + '})', c).inverted, high, proto + ': the marks of this page\'s decode');
+      c.dcfg.good = null;
+      assert.equal(vm.runInContext('stParams({inverted: ' + high + '})', c).inverted, high, proto + ': no frame read yet: the scope\'s trigger as it stands');
+    }
+  }
+  c.dcfg = {proto: 'uart', line: 1, inverted: true};
+  assert.equal(vm.runInContext('stParams({inverted: false})', c).inverted, true, 'a UART\'s polarity is set on the page');
+  // a match asking for what the receivers never send: refused in the scope's words
+  vm.runInContext('stProtocols = [{id: 2, name: "I2C", noError: "no errors on I2C"}, {id: 1, name: "UART", noStart: "no SOF on a UART"}]', c);
+  // TRLC-LINKS: REQ-DSO-206
+  const refusal = (proto, kind) => vm.runInContext(`stRefusal({proto: ${proto}, pattern: [{kind: 2}, {kind: ${kind}}]})`, c);
+  assert.deepEqual([refusal(2, 4), refusal(2, 1), refusal(1, 1), refusal(1, 4), refusal(3, 4)], ['no errors on I2C', '', 'no SOF on a UART', '', '']);
+  c.dcfg = {proto: 'i2c', scl: 1, sda: 2};
+  // TRLC-LINKS: REQ-DSO-206
+  c.fetch = async (url, opt) => ({ok: true,
+    // TRLC-LINKS: REQ-DSO-206
+    json: async () => (opt && opt.method === 'POST' ? {ok: false, err: 'no errors on I2C'} : {ok: true, params: scope, mode: 0})});
+  await vm.runInContext('stPush()', c).catch(() => {});
+  assert.equal(vm.runInContext('stConfigError', c), 'Not applied: no errors on I2C.');
   console.log('serial follow PASS');
 })().catch(e => { console.error(e); process.exit(1); });

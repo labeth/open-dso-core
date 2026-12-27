@@ -14,6 +14,9 @@ import (
 // kindData is the kind of a decoded span that carries a unit.
 const kindData = "data"
 
+// kindFrameError is the kind of a unit read wrong.
+const kindFrameError = "frame-error"
+
 // BUS's Visual view on the LCD: the frame's decode drawn as what it carries,
 // the capture on its own (what fell between captures is not known, so
 // nothing is carried from one to the next): a MIDI piano with the capture's
@@ -269,10 +272,20 @@ func visDrawMIDI(sf Canvas, a visArea, spans []decode.Span) string {
 // the row's first slot before it.
 // TRLC-LINKS: REQ-DSO-281
 func visDrawDMX(sf Canvas, a visArea, spans []decode.Span) string {
-	var pkt, cur []int
+	var pkt, cur []int // the start code and the slots, -1 one read wrong
 	in := false
 	keep := func() {
-		if in && len(cur) > 1 && len(cur) >= len(pkt) {
+		if !in || len(cur) < 2 {
+			return
+		}
+		// the levels' own packet before one of another start code (RDM, text)
+		if levels, had := cur[0] == 0, len(pkt) > 0 && pkt[0] == 0; levels != had && len(pkt) > 0 {
+			if levels {
+				pkt = cur
+			}
+			return
+		}
+		if len(cur) >= len(pkt) {
 			pkt = cur
 		}
 	}
@@ -282,8 +295,11 @@ func visDrawDMX(sf Canvas, a visArea, spans []decode.Span) string {
 			cur, in = nil, true
 			continue
 		}
-		if in && sp.Kind == kindData {
+		switch {
+		case in && sp.Kind == kindData:
 			cur = append(cur, sp.Val&0xff)
+		case in && sp.Kind == kindFrameError: // its place stays, without a level
+			cur = append(cur, -1)
 		}
 	}
 	keep()
@@ -291,6 +307,14 @@ func visDrawDMX(sf Canvas, a visArea, spans []decode.Span) string {
 		visSay(sf, a, "No whole packet in this capture.")
 		return ""
 	}
+	if pkt[0] != 0 {
+		visSay(sf, a, "No levels: a packet of another start code.")
+		if pkt[0] < 0 {
+			return fmt.Sprintf("start code not read · %d slots", len(pkt)-1)
+		}
+		return fmt.Sprintf("start code %02X · %d slots", pkt[0], len(pkt)-1)
+	}
+	bad := 0
 	x0 := UIWidth("481", fAxis) + 8
 	cw, ch := (a.w-x0)/32, a.h/16
 	for i := range 512 {
@@ -301,7 +325,11 @@ func visDrawDMX(sf Canvas, a visArea, spans []decode.Span) string {
 		}
 		fillRect(sf, x+1, y+1, cw-2, ch-2, bg)
 		if i+1 < len(pkt) {
-			if v := pkt[i+1]; v > 0 {
+			switch v := pkt[i+1]; {
+			case v < 0:
+				bad++
+				fillRect(sf, x+1, y+1, cw-2, 2, cDangerFg)
+			case v > 0:
 				bh := (ch - 2) * v / 255
 				fillRect(sf, x+1, y+ch-1-bh, cw-2, bh, picture(rgb(uint8(60+v*7/10), uint8(120+v/4), uint8(230-v/2)))) //nolint:gosec // v is a DMX level (Val&0xff): each channel stays in 0..255
 			}
@@ -310,7 +338,11 @@ func visDrawDMX(sf Canvas, a visArea, spans []decode.Span) string {
 			UITextRight(sf, x0-4, y+(ch-16)/2, strconv.Itoa(i+1), cRuler, fAxis)
 		}
 	}
-	return fmt.Sprintf("start code %02X · %d slots", pkt[0], len(pkt)-1)
+	said := fmt.Sprintf("start code 00 · %d slots", len(pkt)-1)
+	if bad > 0 {
+		said += fmt.Sprintf(", %d read wrong", bad)
+	}
+	return said
 }
 
 // visDrawLEDs draws the capture's last latched frame's LEDs (GRB) in their colours.

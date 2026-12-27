@@ -24,7 +24,8 @@ const FileKey = "scope-settings.json"
 // board).
 const MaxFileSize = 64 << 10
 
-// Parse decodes and validates one setup. It never panics on hostile input;
+// Parse decodes and validates one setup, one of a 1.x brought to what its fields
+// mean now (from1x). It never panics on hostile input;
 // any structural problem is an error (the caller falls back to defaults).
 // Value ranges are not checked here: Apply routes every value through the
 // owning setter, which clamps.
@@ -33,22 +34,28 @@ func Parse(raw []byte) (Settings, error) {
 	if len(raw) > MaxFileSize {
 		return Settings{}, fmt.Errorf("settings: file too large (%d bytes)", len(raw))
 	}
-	var s Settings
-	if err := json.Unmarshal(bytes.TrimSpace(raw), &s); err != nil {
+	if newer(raw, Version) {
+		return Settings{}, ErrNewer
+	}
+	var d document
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &d); err != nil {
 		return Settings{}, fmt.Errorf("settings: %w", err)
 	}
-	if s.Version != Version {
-		return Settings{}, fmt.Errorf("settings: unsupported schema version %d", s.Version)
+	if d.Version != Version {
+		return Settings{}, fmt.Errorf("settings: unsupported schema version %d", d.Version)
 	}
-	return s, nil
+	if d.Format < Format {
+		return from1x(d.Settings), nil
+	}
+	return d.Settings, nil
 }
 
-// Encode is s as the file keeps it: indented JSON with its schema version
-// and a final newline, readable by the owner who copies it off the scope.
+// Encode is s as the file keeps it: indented JSON with its format, its schema
+// version and a final newline, readable by the owner who copies it off the scope.
 // TRLC-LINKS: REQ-DSO-089
 func Encode(s Settings) ([]byte, error) {
 	s.Version = Version
-	b, err := json.MarshalIndent(s, "", "  ")
+	b, err := json.MarshalIndent(document{Format: Format, Settings: s}, "", "  ")
 	if err != nil {
 		return nil, err
 	}
@@ -81,30 +88,38 @@ func nameOf(kv hal.KV, key string) string {
 // defaults. Never fatal, never a panic.
 // TRLC-LINKS: REQ-DSO-089
 func Load(kv hal.KV, key string, logf func(string, ...any)) (Settings, bool) {
+	s, err := load(kv, key, logf)
+	return s, err == nil
+}
+
+// load is Load with why there is no setup.
+// TRLC-LINKS: REQ-DSO-089
+func load(kv hal.KV, key string, logf func(string, ...any)) (Settings, error) {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
 	if kv == nil {
-		return Settings{}, false
+		return Settings{}, fs.ErrNotExist
 	}
 	raw, ok := read(kv, key, logf)
 	if !ok {
-		return Settings{}, false
+		return Settings{}, fs.ErrNotExist
 	}
 	s, err := Parse(raw)
 	if err != nil {
 		logf("settings: %s: %v — using defaults", nameOf(kv, key), err)
-		keepBad(kv, key, raw, logf)
-		return Settings{}, false
+		if !errors.Is(err, ErrNewer) { // that one is not written over
+			keepBad(kv, key, raw, logf)
+		}
 	}
-	return s, true
+	return s, err
 }
 
 // BadSuffix ends the key a stored value that could not be read is kept under.
 const BadSuffix = ".bad"
 
-// keepBad keeps raw, key's value that could not be parsed (damaged, or another
-// version's), under key with BadSuffix: the next save writes over key. One
+// keepBad keeps raw, key's value that could not be parsed (damaged, or of no
+// version known), under key with BadSuffix: the next save writes over key. One
 // that is there from before is replaced.
 // TRLC-LINKS: REQ-DSO-089
 func keepBad(kv hal.KV, key string, raw []byte, logf func(string, ...any)) {
@@ -138,7 +153,8 @@ func read(kv hal.KV, key string, logf func(string, ...any)) ([]byte, bool) {
 }
 
 // Save stores s under key. A store that already holds these bytes is left
-// as it is: a write and its sync cost milliseconds and wear the medium.
+// as it is: a write and its sync cost milliseconds and wear the medium. A
+// newer version's setup is not written over (ErrNewer).
 // TRLC-LINKS: REQ-DSO-089
 func Save(kv hal.KV, key string, s Settings) error {
 	if kv == nil {
@@ -148,8 +164,13 @@ func Save(kv hal.KV, key string, s Settings) error {
 	if err != nil {
 		return err
 	}
-	if old, ok := kv.Get(key); ok && bytes.Equal(old, b) {
-		return nil
+	if old, ok := kv.Get(key); ok {
+		if bytes.Equal(old, b) {
+			return nil
+		}
+		if newer(old, Version) {
+			return ErrNewer
+		}
 	}
 	return kv.Put(key, b)
 }

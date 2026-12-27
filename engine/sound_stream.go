@@ -360,6 +360,37 @@ func UnwrapWord(w uint32, ref uint64) uint64 {
 	return v
 }
 
+// WordMark is one direction's newest mark of a running stream, as looks at the
+// image's two counters show it: how many marks there were (modulo 2^16) and the
+// 32-bit word the last one fell in. The word alone does not tell a new mark from
+// one 2^31 words old and more, which is as near the stream's end from the other
+// side: only one counted since the look before is a mark. The zero value is a
+// stream just started, whose counts begin at 0.
+type WordMark struct {
+	seen  uint16
+	blind bool
+}
+
+// Unwatched has the next look only take the count: the marks since the last one
+// may be of any age.
+// TRLC-LINKS: REQ-DSO-272
+func (m *WordMark) Unwatched() { m.blind = true }
+
+// Look takes a count and its word: the marks made since the look before, and the
+// newest one's ordinal in the stream, whose end is near ref.
+// TRLC-LINKS: REQ-DSO-272
+func (m *WordMark) Look(count uint16, w uint32, ref uint64) (at uint64, made int) {
+	made = int(count - m.seen)
+	if m.blind {
+		made = 0
+	}
+	m.seen, m.blind = count, false
+	if made == 0 {
+		return 0, 0
+	}
+	return UnwrapWord(w, ref), made
+}
+
 // ChanVolts is SoundVolts for the lane carrying scope channel ch (0, 0
 // when none does).
 // TRLC-LINKS: REQ-DSO-265

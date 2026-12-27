@@ -425,3 +425,34 @@ func TestCANEnvelopeCaptureResync(t *testing.T) {
 		t.Fatalf("auto-detect chose %q", a.Proto)
 	}
 }
+
+// A record of more CAN frames than one decode reads says where it stopped. Here and
+// in the browser.
+// TRLC-LINKS: REQ-DSO-018
+func TestCANSaysItStopped(t *testing.T) {
+	var js jsVecs
+	for _, n := range []int{canMostFrames, canMostFrames + 3} {
+		wire, _, _ := synth.CANWire(synth.CANFrame{ID: 0x123})
+		c := make([]uint8, 0, 4*len(wire)*n+400)
+		for range 200 {
+			c = append(c, 200)
+		}
+		for range n {
+			for _, b := range wire {
+				for range 4 {
+					c = append(c, uint8(50+150*b))
+				}
+			}
+		}
+		for range 200 {
+			c = append(c, 200)
+		}
+		r := js.add(c, nil, 1/(4*500e3), map[string]any{"nominalBaud": 500000}, CANFD(c, 1/(4*500e3), CANFDCfg{NominalBaud: 500000}))
+		last := r.Spans[len(r.Spans)-1]
+		said := last.Kind == "gap" && strings.Contains(last.Text, "NOT READ past 4096 frames") && strings.Contains(r.Text, last.Text)
+		if want := n > canMostFrames; said != want {
+			t.Errorf("%d frames: said %v, want %v (the last span %+v)", n, said, want, last)
+		}
+	}
+	js.check(t)
+}

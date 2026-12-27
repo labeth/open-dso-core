@@ -221,6 +221,7 @@ function specFine(spec) {
   const N = spec.points, x = spec.x, M = Math.min(65536, 8 * N), k = M / N;
   if (!x || k < 2) return (spec.fine = null);
   const mags = windowMags(x, N, M, (spec.half - 1) * k + 1, spec.win);
+  if (spec.drop) for (let i = 1; i < mags.length; i++) mags[i] /= spec.drop(i / k * spec.binHz); // as the bins
   let peak = 1e-9;
   for (let i = k; i < mags.length; i++) if (mags[i] > peak) peak = mags[i];
   return (spec.fine = { mags, half: mags.length, peak });
@@ -444,7 +445,7 @@ function peakVolts(ch, p) {
   if (src && span > 0) { // a fit over the whole record: once a tone of a spectrum
     const memo = spec._tones || (spec._tones = new Map());
     let a = memo.get(p.freq);
-    if (a === undefined) memo.set(p.freq, a = toneAmplitude(src, p.freq * span));
+    if (a === undefined) memo.set(p.freq, a = toneAmplitude(src, p.freq * span) / (spec.recDrop ? spec.recDrop(p.freq) : 1)); // less the decimation's droop, as the level
     return a * vpc;
   }
   const N = spec.points; // the transform's length (half counts the bins kept below a filter's band)
@@ -543,7 +544,7 @@ function updateFFTListCh(ch) {
   if (ch !== pkChannel()) return;
   const body = $("fftBody");
   if (!(chOn(ch) && chHas(ch))) {
-    const t = `<tr><td class="e" colspan="4">${chHas(ch) ? "CH" + ch + " is off — turn it on to list its peaks." : "No sampled CH" + ch + " record yet."}</td></tr>`;
+    const t = `<tr><td class="e" colspan="4">${!chOn(ch) ? "CH" + ch + " is off — turn it on to list its peaks." : "No sampled CH" + ch + " record yet."}</td></tr>`;
     if (body.dataset.sig !== t) { body.dataset.sig = t; body.innerHTML = t; }
     $("pkSub").textContent = "";
     updateFFTSel(ch);
@@ -607,11 +608,15 @@ $("fftBody").addEventListener("keydown", ev => {
 // acquisition setting is sent.
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-320
 $("fftClear").onclick = () => { clearPeaksCh(pkChannel()); const S = fftCh[pkChannel()]; if (S.lostSince) S.lostSince.clear(); updateFFTLists(); };
-// peakCountApply lists as many peaks as the count field holds (1..64, else 8).
+// peakCountApply lists as many peaks as the count field holds (1..64); a field
+// being emptied or typed in keeps the count.
+// TRLC-LINKS: REQ-DSO-070
+let peakCountSet = 8; // the count last set here or told by the scope, not a digit typed on the way
 // TRLC-LINKS: REQ-DSO-070
 function peakCountApply() {
   const v = Math.round(+$("fftN").value);
-  maxPeaks = Number.isFinite(v) && v >= 1 ? Math.min(64, v) : 8;
+  if (!(v >= 1)) return;
+  maxPeaks = Math.min(64, v);
   peakListLastT = 0;
   for (const ch of chanNums()) computePeaksCh(ch);
   updateFFTLists(); redraw();
@@ -621,11 +626,19 @@ function peakCountApply() {
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
 $("fftN").oninput = () => { $("fftN")._userAt = performance.now(); peakCountApply(); };
 // TRLC-LINKS: REQ-DSO-070, REQ-DSO-216
-$("fftN").onchange = () => { $("fftN")._userAt = performance.now(); peakCountApply(); sheetSet("view.peaks", maxPeaks); };
+$("fftN").onchange = () => {
+  const v = numTyped("fftN", "Peaks", peakCountSet, { int: true });
+  peakCountApply(); // the one given back too
+  if (v === null) return;
+  $("fftN")._userAt = performance.now();
+  peakCountSet = maxPeaks;
+  sheetSet("view.peaks", maxPeaks);
+};
 // pkCountFollow shows the scope's peak count (view.peaks, set on the LCD, a
 // phone or this page) as the count listed here.
 // TRLC-LINKS: REQ-DSO-216
 function pkCountFollow(n) {
+  peakCountSet = n;
   const el = $("fftN"), before = el.value;
   setFromStatus(el, n);
   if (el.value !== before) peakCountApply();

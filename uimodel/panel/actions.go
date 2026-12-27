@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
@@ -51,7 +50,7 @@ func (c *Controller) zeroTrigLevel() error { return c.setTrigLevelV(0) }
 func (c *Controller) setNorm(on bool) error {
 	c.eng.SetNorm(on)
 	c.mu.Lock()
-	c.norm, c.singleAuto = on, false
+	c.norm = on
 	c.mu.Unlock()
 	return nil
 }
@@ -145,6 +144,15 @@ func (c *Controller) force() error {
 	return nil
 }
 
+// ForceNow is the Force key for SCPI, refused as the key is.
+// TRLC-LINKS: REQ-DSO-024, REQ-DSO-212
+func (c *Controller) ForceNow() (err error) {
+	if !c.onPanel(func() { err = c.force() }) {
+		return errPanelBusy
+	}
+	return err
+}
+
 // editPulse changes the pulse qualifier, keeping min < max.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) editPulse(fn func(), maxEdited bool) error {
@@ -152,7 +160,7 @@ func (c *Controller) editPulse(fn func(), maxEdited bool) error {
 	c.mu.Lock()
 	c.adoptQual(&st)
 	fn()
-	c.pulseLvl = clampF(c.pulseLvl, 0.05, 0.95)
+	c.pulseLvl = clampF(c.pulseLvl, instrument.MinLevelFrac, instrument.MaxLevelFrac)
 	c.pulseMin, c.pulseMax = orderNs(c.pulseMin, c.pulseMax, maxEdited)
 	pl, pmn, pmx, pc := c.pulseLvl, c.pulseMin, c.pulseMax, c.pulseCond
 	c.mu.Unlock()
@@ -211,7 +219,7 @@ func (c *Controller) editSlope(fn func(), hiEdited, maxEdited bool) error {
 	c.mu.Lock()
 	c.adoptQual(&st)
 	fn()
-	c.slopeLo, c.slopeHi = clampF(c.slopeLo, 0.05, 0.95), clampF(c.slopeHi, 0.05, 0.95)
+	c.slopeLo, c.slopeHi = clampF(c.slopeLo, instrument.MinLevelFrac, instrument.MaxLevelFrac), clampF(c.slopeHi, instrument.MinLevelFrac, instrument.MaxLevelFrac)
 	c.slopeLo, c.slopeHi = orderFrac(c.slopeLo, c.slopeHi, hiEdited)
 	c.slopeMin, c.slopeMax = orderNs(c.slopeMin, c.slopeMax, maxEdited)
 	lo, hi, tmn, tmx, sc := c.slopeLo, c.slopeHi, c.slopeMin, c.slopeMax, c.slopeCond
@@ -220,14 +228,14 @@ func (c *Controller) editSlope(fn func(), hiEdited, maxEdited bool) error {
 	return nil
 }
 
-// editVideo changes the video qualifier.
+// editVideo changes the video qualifier; its line stays one the standard has.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) editVideo(fn func()) error {
 	st := c.eng.Snapshot()
 	c.mu.Lock()
 	c.adoptQual(&st)
 	fn()
-	c.videoLine = clampInt(c.videoLine, 0, 625)
+	c.videoLine = clampInt(c.videoLine, 0, instrument.VideoLines(c.videoStd))
 	std, ln, neg := c.videoStd, c.videoLine, c.videoNeg
 	c.mu.Unlock()
 	c.eng.SetVideoParams(std, ln, neg)
@@ -468,31 +476,76 @@ func (c *Controller) setRollStream(on bool) error {
 // the reason, where the scope would record picked samples in its place.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) setAcqMode(m int) error {
-	if why := c.eng.Snapshot().PeakWhy; m == engine.AcqPeak && why != "" {
-		return hal.Refuse("peak detect", why)
+	if st := c.eng.Snapshot(); st.AcqRefused(m) != nil {
+		return st.AcqRefused(m)
 	}
 	c.eng.SetAcqMode(m)
 	return nil
+}
+
+// What RunControl is asked for. The first three are the Acquisition row's
+// values (setRun).
+const (
+	RunGo     = iota // run
+	RunStop          // stop
+	RunSingle        // one triggered capture, then stop
+	RunToggle        // the Run/Stop key
+	RunAuto          // the trigger mode Auto, and run
+	RunNormal        // the trigger mode Normal, and run
+)
+
+// errStreamRuns refuses what needs the captures a bus stream has.
+var errStreamRuns = errors.New("the bus stream is running - Run/Stop stops it")
+
+// RunControl is Run, Stop, Single and the Run/Stop key for the page and SCPI,
+// as the scope's own keys do them: the scope's bus stream is what runs and
+// stops while BUS shows it, and a decoded capture a page holds ends. It says
+// whether the scope runs then, and why it did not do as asked: Single, or a
+// run in a trigger mode, while the bus stream has the captures.
+// TRLC-LINKS: REQ-DSO-024, REQ-DSO-162, REQ-DSO-212
+func (c *Controller) RunControl(ask int) (running bool, err error) {
+	if !c.onPanel(func() { running, err = c.runControl(ask) }) {
+		return false, errPanelBusy
+	}
+	return running, err
+}
+
+// runControl is RunControl on the panel goroutine.
+// TRLC-LINKS: REQ-DSO-212
+func (c *Controller) runControl(ask int) (running bool, err error) {
+	if ask == RunToggle {
+		ask = b2ic(c.runsNow()) // stop what runs
+	} else if ask != RunStop && c.streamHolds() {
+		return true, errStreamRuns
+	}
+	if ask == RunAuto || ask == RunNormal {
+		_ = c.setNorm(ask == RunNormal) // cannot fail
+		ask = RunGo
+	}
+	return ask != RunStop, c.setRun(ask)
+}
+
+// runsNow reports what the Run/Stop key stops: the bus stream of BUS's Stream
+// view, or the captures. The engine's state, not the shadow's: a single that
+// stopped itself a moment ago may not be synced into the shadow yet.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
+func (c *Controller) runsNow() bool {
+	if c.streaming() {
+		return c.streamRuns()
+	}
+	return c.eng.Snapshot().Running
 }
 
 // setRun is the Acquisition row: 0 run, 1 stop, 2 single.
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) setRun(v int) error {
 	c.endWebCapture()
-	if v != 2 && c.streaming() { // the scope's own stream is what runs and stops
-		c.mu.Lock()
-		s := c.stream
-		c.mu.Unlock()
-		switch on := s.Active(); {
-		case v == 0 && !on:
+	if v != RunSingle && c.streaming() { // the scope's own stream is what runs and stops
+		switch {
+		case v != RunGo:
+			c.haltStream()
+		case !c.streamHolds():
 			c.startStream()
-		case v != 0 && on:
-			c.stopStream()
-		case v != 0:
-			if s.Snapshot().Waits {
-				c.endWait(s)
-				c.eng.SetRunning(false)
-			}
 		}
 		return nil
 	}
@@ -502,18 +555,15 @@ func (c *Controller) setRun(v int) error {
 	default:
 		r := v == 0
 		c.runReq.Add(1)
+		was := c.eng.Snapshot().Norm
+		c.eng.SetRunning(r) // the mode a Single replaced comes back with Run (instrument.Model)
+		norm := c.eng.Snapshot().Norm
 		c.mu.Lock()
-		c.running, c.single = r, false
-		auto := r && c.singleAuto
-		if auto { // Single alone made it Normal: running goes on as it was
-			c.norm, c.singleAuto = false, false
-		}
+		c.running, c.single, c.norm = r, false, norm
 		c.mu.Unlock()
-		if auto {
-			c.eng.SetNorm(false)
+		if was && !norm {
 			c.toast("Run: trigger mode Auto, as before Single", 1500*time.Millisecond)
 		}
-		c.eng.SetRunning(r)
 	}
 	return nil
 }
@@ -545,16 +595,13 @@ func (c *Controller) endWebCapture() {
 // stream under way has the captures: it refuses, and leaves the stream.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-018
 func (c *Controller) single1() error {
-	c.mu.Lock()
-	s := c.stream
-	c.mu.Unlock()
-	if c.streaming() && s.Active() {
-		return errors.New("the bus stream is running - Run/Stop stops it")
+	if c.streamHolds() {
+		return errStreamRuns
 	}
 	c.endWebCapture()
 	c.runReq.Add(1)
 	c.mu.Lock()
-	c.singleAuto = c.singleAuto || !c.norm // Single again keeps the mode of before the first
+
 	c.norm, c.running, c.single = true, true, true
 	c.mu.Unlock()
 	c.eng.SetSingle()
@@ -655,10 +702,19 @@ func (c *Controller) showRef(i int, on bool) error {
 	return nil
 }
 
-// storeRef snapshots the screen into a reference slot.
-// TRLC-LINKS: REQ-DSO-212, REQ-DSO-138
+// storeRef snapshots the screen into a reference slot: REF A is then a plain
+// screen, no longer the master.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-138, REQ-DSO-227
 func (c *Controller) storeRef(i int) error {
-	return c.captureRef(i & 1)
+	if err := c.captureRef(i & 1); err != nil {
+		return err
+	}
+	if i&1 == 0 {
+		c.mu.Lock()
+		c.ui.hasMaster = false
+		c.mu.Unlock()
+	}
+	return nil
 }
 
 // ---- mask ----

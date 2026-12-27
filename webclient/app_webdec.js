@@ -16,7 +16,7 @@ function webdecFmt(s) {
   const load = s.busyMs / 10 / wall;
   return "decoding " + s.proto + " here: " + eng(s.words * 4 / wall, "B/s", 2) + " · " + eng(s.edges / wall, " edges/s", 2) +
     " · " + Math.round(load) + " % busy · " + s.frames + " frames · behind " + eng(s.lagS, "s", 2) +
-    (s.losses || s.dropped ? " · lost " + (s.losses + s.dropped) : "") + (s.err ? " · " + s.err : "");
+    (s.lost ? " · lost " + s.lost + " words" : "") + (s.err ? " · " + s.err + (s.waiting ? " (" + s.waiting + " frames wait)" : "") : "");
 }
 
 // webdecSet starts or stops the worker.
@@ -31,7 +31,7 @@ function webdecSet(on) {
       const t = webdecFmt(webdec.stat);
       if ($("streamWebDecStat").textContent !== t) $("streamWebDecStat").textContent = t;
     };
-    webdec.worker.postMessage({ cmd: "start" });
+    webdec.worker.postMessage({ cmd: "start", epoch: myEpoch });
   } else if (!on && webdec.worker) {
     webdec.worker.postMessage({ cmd: "stop" });
     webdec.worker.terminate();

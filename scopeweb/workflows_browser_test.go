@@ -21,7 +21,12 @@ import (
 // TestWorkflowsBrowser drives the operator's workflows (workflows_browser.mjs)
 // on the page of a whole simulated scope, the SDS1102CML+'s demo.
 // TRLC-LINKS: REQ-DSO-202, REQ-DSO-204, REQ-DSO-227, REQ-DSO-301, REQ-DSO-307, REQ-DSO-312, REQ-DSO-314, REQ-DSO-315, REQ-DSO-316
-func TestWorkflowsBrowser(t *testing.T) {
+func TestWorkflowsBrowser(t *testing.T) { demoDriver(t, "workflows_browser.mjs") }
+
+// demoDriver runs a browser driver on the page of the SDS1102CML+'s demo.
+// TRLC-LINKS: REQ-DSO-180
+func demoDriver(t *testing.T, script string) {
+	t.Helper()
 	testenv.NeedNode(t)
 	raw, err := os.ReadFile(filepath.Join(simdemo.CompositionsDir(), "open-sds1000cml.json"))
 	if err != nil {
@@ -45,14 +50,14 @@ func TestWorkflowsBrowser(t *testing.T) {
 	srv := httptest.NewServer(web)
 	defer srv.Close()
 
-	cmd := exec.CommandContext(t.Context(), "node", "workflows_browser.mjs", srv.URL)
+	cmd := exec.CommandContext(t.Context(), "node", script, srv.URL)
 	cmd.Dir = webclient.Dir()
 	out, err := cmd.CombinedOutput()
-	t.Logf("workflows_browser.mjs:\n%s", out)
+	t.Logf("%s:\n%s", script, out)
 	if strings.HasPrefix(strings.TrimSpace(string(out)), "SKIP") {
 		testenv.SkipBrowser(t, "browser unavailable")
 	}
 	if err != nil || !strings.Contains(string(out), "ALL PASS") {
-		t.Fatalf("the workflows did not pass: %v", err)
+		t.Fatalf("%s did not pass: %v", script, err)
 	}
 }

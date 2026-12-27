@@ -99,14 +99,14 @@ run(async (t) => {
   await page.evaluate(() => setWs("scope"));
   await page.route("**/api/status", async (route) => {
     const r = await route.fetch(), j = await r.json();
-    await route.fulfill({ response: r, json: { ...j, stream: { state: "STREAM", label: "UART 115200 b/s C1", units: 50174, errors: 0, lost: 0, lines: 3212,
+    await route.fulfill({ response: r, json: { ...j, stream: { state: "STREAM", label: "UART 115200 bit/s C1", units: 50174, errors: 0, lost: 0, lines: 3212,
       units_per_s: 8778, record: false, trigger_line: -1 } } });
   });
   const LINE = "     +5641.2630        48 69 20 55 AA 0F F0 0A 48 69 20 55 AA 0F F0 0A  Hi U....Hi U....";
   await page.route("**/api/stream/window*", (route) => route.fulfill({ json: { Header: "         t ms        hex", Lines: [LINE], Top: 3211, Total: 3212, TriggerLine: -1 } }));
   await page.waitForFunction(() => st && st.stream, null, { timeout: 4000 });
   await page.evaluate(() => setWs("bus"));
-  await t.until(async () => /^On the scope: STREAM · UART 115200 b\/s C1 · 50174 units · 8\.78 k\/s · err 0 · lost 0$/.test(await po.text("scopeStreamHead")),
+  await t.until(async () => /^On the scope: STREAM · UART 115200 bit\/s C1 · 50174 units · 8\.78 k\/s · err 0 · lost 0$/.test(await po.text("scopeStreamHead")),
     "BUS shows the scope's stream", 4000);
   await t.until(async () => (await po.text("scopeStreamText")).split("\n")[1] === LINE, "…and its newest transcript lines as the LCD writes them", 4000);
   t.ok((await po.text("decDetectMsg")) === "", "entering BUS did not auto-detect beside the stream: " + await po.text("decDetectMsg"));

@@ -212,7 +212,7 @@ func (t triggers) SerialConfig() (any, int, bool) {
 }
 
 // SetSerial installs a protocol-trigger configuration, bounded to what the
-// receivers take. Arm and disarm are separate (/api/set serialmode). The
+// receivers take, one with a token they never send refused. Arm and disarm are separate (/api/set serialmode). The
 // SPI clock rate, the data delay and the receiver stay the scope's: its
 // bus settings set them (the one path for the display, a phone and a
 // page), so a page's post never replaces them.
@@ -231,6 +231,9 @@ func (t triggers) SetSerial(decode func(v any) error) error {
 	}
 	if cur, ok := st.SerialConfig(); ok {
 		p.SPIClockHz, p.SPIDelayNs, p.Fine = cur.SPIClockHz, cur.SPIDelayNs, cur.Fine
+	}
+	if why := engine.SerialRefusal(p); why != "" {
+		return webserver.RefusedError(why)
 	}
 	st.SetSerialParams(p)
 	return nil
@@ -257,9 +260,40 @@ func hasChannel(what string, ch, channels int) error {
 	return nil
 }
 
+// maxSENTTickNs is the longest SENT tick taken, past the standard's 90 us.
+const maxSENTTickNs = 200e3
+
+// boundPattern refuses a match no receiver holds: more tokens than the matcher
+// has, a token of no kind, a value its unit does not have the bits for (it would
+// never match, and nobody would know why). A mask keeps to the unit.
+// TRLC-LINKS: REQ-DSO-162, REQ-DSO-013
+func boundPattern(p *engine.SerialParams, unit int) error {
+	if len(p.Pattern) > maxPattern {
+		return webserver.RefusedError(fmt.Sprintf("bus trigger: a match of %d units: %d at most", len(p.Pattern), maxPattern))
+	}
+	unit |= engine.UnitFlags(*p)
+	for i := range p.Pattern {
+		e := &p.Pattern[i]
+		switch e.Kind {
+		case engine.PatternStart, engine.PatternError:
+		case engine.PatternData:
+			if e.Mask &= unit; e.Value < 0 || e.Mask != 0 && e.Value&^unit != 0 {
+				return webserver.RefusedError(fmt.Sprintf("bus trigger: %X in the match is no unit of this bus: %X at most", e.Value, unit&^engine.UnitFlags(*p)))
+			}
+		default:
+			return webserver.RefusedError(fmt.Sprintf("bus trigger: a match token of kind %d: a start is 1, data 2, an error 4", e.Kind))
+		}
+	}
+	return nil
+}
+
+// maxPattern is the longest match the sequence trigger holds.
+const maxPattern = 32
+
 // BoundSerial clamps a page's protocol-trigger configuration to what the
 // receivers take: a protocol id in range, an address in 7 bits or any, a rate the fastest receiver takes, a word length and a
-// match no longer than a record, each match value in its protocol's width.
+// match no longer than a record, each match value in its protocol's width, a
+// threshold on the scale.
 // A line on a channel the scope (of so many channels) does not have is
 // refused: another channel in its place would be another bus.
 // TRLC-LINKS: REQ-DSO-162
@@ -273,7 +307,19 @@ func BoundSerial(p *engine.SerialParams, channels int) error {
 			return err
 		}
 	}
+	if prototrig.TwoLine(p.Proto) && p.ChA == p.ChB {
+		return webserver.RefusedError(fmt.Sprintf("bus trigger: this bus has two lines, and both are on C%d", p.ChA+1))
+	}
 	p.RW = clampI(p.RW, 0, 2)
+	p.HaveThr = p.HaveThr && p.Threshold >= 0 && p.Threshold <= 255 // a level off the scale: the learned one
+	p.HaveThrB = p.HaveThrB && p.ThresholdB >= 0 && p.ThresholdB <= 255
+	if !(p.TickNs > 0 && p.TickNs <= maxSENTTickNs) {
+		p.TickNs = 0 // measured
+	}
+	p.Nibbles = clampI(p.Nibbles, 0, 8)
+	if p.DataBaud < 0 || p.DataBaud > 64_000_000 {
+		p.DataBaud = 0
+	}
 	if p.Addr > 127 || p.Addr < -1 {
 		p.Addr = -1 // out of 7-bit range → "any" (never a silent never-match)
 	}
@@ -325,7 +371,7 @@ func BoundSerial(p *engine.SerialParams, channels int) error {
 	for i := range p.Bytes {
 		p.Bytes[i] = clampI(p.Bytes[i], 0, maxValue)
 	}
-	return nil
+	return boundPattern(p, maxValue)
 }
 
 // SerialProtocols lists the protocols the trigger takes.
@@ -564,7 +610,7 @@ func (c clientDecode) ReadWords(seq uint64, limit int, wait time.Duration, dst [
 	for _, ch := range cw.Chunks {
 		dst = append(dst, wire.WordChunk{Index: ch.Index, Words: ch.Words, Break: ch.Break, Check: ch.Check, Enc: ch.Enc})
 	}
-	return wire.Words{Info: cw.Info, Chunks: dst, Dropped: cw.Dropped, Next: cw.Next, Lag: cw.Lag}, func() {
+	return wire.Words{Info: cw.Info, Chunks: dst, Dropped: cw.Dropped, Next: cw.Next, Lag: cw.Lag, Decoded: cw.Decoded}, func() {
 		release()
 		clear(*ec)
 		engineChunks.Put(ec)
@@ -582,6 +628,9 @@ func (c clientDecode) PostFrames(body []byte) error {
 	err := c.cd.PostClientFrames(body)
 	if errors.Is(err, engine.ErrClientFramesBody) {
 		return webserver.BadRequest{Err: err}
+	}
+	if errors.Is(err, engine.ErrClientQueueFull) {
+		return webserver.Busy{Err: err}
 	}
 	return err
 }

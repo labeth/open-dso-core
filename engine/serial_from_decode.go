@@ -22,7 +22,7 @@ func ParamsFromDecode(p SerialParams, r decode.Result, colTimeS float64) (Serial
 	if !(colTimeS > 0) || !(r.Thr > 0 && r.Thr < 255) {
 		return SerialParams{}, errors.New("the decode on screen has no usable threshold or sample time")
 	}
-	p.Threshold, p.HaveThr = r.Thr, true
+	p.Threshold, p.HaveThr, p.ARINCCodes = r.Thr, true, r.ARINCCodes
 	rate := 0.0
 	if r.SPB > 0 {
 		rate = 1 / (r.SPB * colTimeS)

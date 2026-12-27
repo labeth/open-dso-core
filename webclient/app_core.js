@@ -49,7 +49,7 @@ function redraw() {
   if (view.mode === "SPG") { drawSpgMain(); glEndFrame(); return; }   // SPECTRUM's waterfall (app_views.js)
   if (view.mode === "BODE") { drawBodeMain(); glEndFrame(); return; } // SPECTRUM's Bode plot (app_views.js)
   if (view.mode === "XY") { drawXY(); drawCursors(); drawBoxZoom(ctx); glEndFrame(); return; }
-  if (view.mode === "FFT") { drawFFT(); drawCursors(); drawBoxZoom(ctx); glEndFrame(); drawNav(); return; }
+  if (view.mode === "FFT") { drawFFT(); drawBoxZoom(ctx); glEndFrame(); drawNav(); return; }
   if (view.persist && GLR && frame && !frame.is_env) {
     // Afterglow: grid + refs paint on the screen; the live traces accumulate
     // (with per-frame fade) in a GL framebuffer that is then composited over the
@@ -84,6 +84,7 @@ function redraw() {
 // alone.
 // TRLC-LINKS: REQ-DSO-204, REQ-DSO-217, REQ-DSO-308, REQ-DSO-311
 function updateMeas() {
+  if (frame && frame.sr_view && typeof srRemeasure === "function") srRemeasure(frame);
   const nums = chanNums(), clips = nums.map((n) => !!(frame && frame["clip" + n]));
   const sig = nums.join(",") + "|" + clips.join(":");
   if (sig !== measDomSig || !measCells) {
@@ -126,19 +127,21 @@ function updateMeas() {
 // out on the record shown: was is what trace t's numbers were worked out with,
 // now what channel n is set to. One a capture is taken at moves the scope's
 // scale_gen, which the frame carries: capture. The coupling is both.
+// st: its status field, # the channel's number, where it has one: MEASURE's
+// statistics begin anew with each (measAccumulate).
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 const READ_BY = [
-  { set: "probe", was: (t) => t.probe, now: (n) => st["probe" + n] || 1 },
-  { set: "invert", was: (t) => !!t.invert, now: (n) => !!st["inv" + n] },
-  { set: "coupling", capture: true, was: (t) => t.coupling, now: (n) => ["DC", "AC", "GND"][st["cpl" + n]] },
-  { set: "vdiv", capture: true },
-  { set: "offset", capture: true },
+  { set: "probe", st: "probe#", was: (t) => t.probe, now: (n) => st["probe" + n] || 1 },
+  { set: "invert", st: "inv#", was: (t) => !!t.invert, now: (n) => !!st["inv" + n] },
+  { set: "coupling", st: "cpl#", capture: true, was: (t) => t.coupling, now: (n) => ["DC", "AC", "GND"][st["cpl" + n]] },
+  { set: "vdiv", st: "vdiv#", capture: true },
+  { set: "offset", st: "off#_v", capture: true },
   { set: "impedance", capture: true },
   { set: "skew", capture: true },
-  { set: "bwlimit", row: "bwl", capture: true },
-  { set: "tdiv", capture: true },
-  { set: "acqmode", row: "mode", capture: true },
-  { set: "eres", capture: true },
+  { set: "bwlimit", st: "bwl#", row: "bwl", capture: true },
+  { set: "tdiv", st: "tdiv_s", capture: true },
+  { set: "acqmode", st: "acq_mode", row: "mode", capture: true },
+  { set: "eres", st: "eres_len", capture: true },
 ];
 // readsNow reports that frame f's values are readings at the scope's settings:
 // a running scope's picture stays up after a change until the next capture, its
@@ -194,13 +197,14 @@ function measWhy(key, m, ch) {
   if (!frame) return "No capture yet";
   if (!readsNow(frame)) return "Waiting for a capture at the new settings";
   if (!view["c" + ch]) return chanName(ch) + " is hidden";
+  if (!m && frame.sr_view) return "The scope is measuring the stack";
   if (!m) return "No reading for " + chanName(ch) + " in this capture";
-  const b = measBound(key, m);
-  if (b && b.why === "Clipped") return "The signal goes past the converter's range: increase V/div or move it back";
-  if (measUnknown(key, m)) return st && st.running && !st.roll ? "The live picture holds the record's extremes, which do not tell a mean or RMS: stop to measure every sample"
+  const b = measSaid(key, m) || { why: "" };
+  if (b.why === "Clipped") return "The signal goes past the converter's range: increase V/div or move it back";
+  if (b.why === "Envelope") return st && st.running && !st.roll ? "The live picture holds the record's extremes, which do not tell a mean or RMS: stop to measure every sample"
     : "Each point of this record holds only the extremes of its time, which do not tell a mean or RMS of a signal this fast: use a faster time/div";
-  if (m.shoot_unknown && /shoot/.test(key)) return "The signal settles at no top and base, or its edge is too slow to see one";
-  if (m.gaps && /Freq|Period|Duty|Width|Rise|Fall/.test(key)) return "No stretch between the roll's gaps holds a whole period: Roll mode Stream has no gaps";
+  if (b.why === "No levels") return "The signal settles at no top and base, or its edge is too slow to see one";
+  if (b.why === "Gaps") return "No stretch between the roll's gaps holds a whole period: Roll mode Stream has no gaps";
   if (/Freq|Period|Duty|Width|Rise|Fall/.test(key)) return "No complete period or edge in the record";
   return "Unavailable for this capture";
 }
@@ -419,9 +423,9 @@ function applyStatus() {
   markShow(); // a marker being dragged stays where the hand is
   // The button shows the ACTION you can take: running → press to STOP, stopped →
   // press to RUN (green run / red stop). Redundant glyph + word.
-  upd($("run"), "textContent", st.running ? "Stop" : "Run");
-  $("run").classList.toggle("is-stop", !!st.running);
-  $("run").classList.toggle("is-run", !st.running);
+  upd($("run"), "textContent", runStops(st) ? "Stop" : "Run");
+  $("run").classList.toggle("is-stop", runStops(st));
+  $("run").classList.toggle("is-run", !runStops(st));
   setFromStatus($("mode"), st.norm ? 1 : 0);
   setFromStatus($("slope"), st.trig_rising ? 1 : 0);
   setFromStatus($("source"), st.trig_source || 0);
@@ -479,10 +483,10 @@ function applyStatus() {
   for (const ch of chans) for (const k of ["bwl", "inv"]) if (st[k + ch] !== undefined) setFromStatus($(k + ch), +st[k + ch]);
   // The strip's trigger caption names the type (and the bytes of an armed serial trigger).
   {
-    const types = ["Edge", "Pulse", "Slope", "Video"];
+    const type = (st.trig && st.trig.type) || ["edge", "pulse", "slope", "video"][st.trig_type || 0] || "edge";
     const serial = !!st.serial_mode && typeof stArmed === "function";
     const pat = serial ? ($("stBytes").value.trim() || "any") : "";
-    const cap = (serial ? "Serial " + pat : types[st.trig_type || 0] || "Edge");
+    const cap = (serial ? "Serial " + pat : trigTypeLabel(type));
     if ($("trigCap").textContent !== cap) $("trigCap").textContent = cap;
   }
   // Sliders read/emit tip-referred volts. Their span and step follow each
@@ -698,6 +702,11 @@ function showSuperseded() {
     document.body.appendChild(o);
   }
   o.style.display = "flex";
+  // nothing behind it takes a key or a pointer, and what the page still asked for ends
+  for (const c of document.body.children) if (c !== o) c.inert = true;
+  o.querySelector("button").focus();
+  pageStreamHeld = false;
+  if (webdec.worker) { webdec.worker.terminate(); webdec.worker = null; }
 }
 
 let pollIdleT = 0; // the frame poll's idle tick (frozen, or a hidden tab)
@@ -746,6 +755,18 @@ function measParam() {
   return ws.cur === "measure" || [$("quickBody"), $("measBody")].some((el) => el && el.getClientRects().length) ? "&meas=1" : "";
 }
 
+let figLeased = false; // the last poll asked for samples
+// figureParam asks for sampled records while the page shows a math trace or an
+// X-Y figure, which a live picture's extremes do not give (app_draw.js), and
+// gives them back at once after.
+// TRLC-LINKS: REQ-DSO-203, REQ-DSO-071
+function figureParam() {
+  const on = figureShown();
+  if (!on && figLeased && !fftLeased) ask("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
+  figLeased = on;
+  return on ? "&lease=spectrum" : "";
+}
+
 // readFrames hands each frame of a reply to got: the one of a plain reply, or
 // each of a stream's (stream=ms), which come after their length (u32, then four
 // zeros). It leaves a stream the page can no longer use: frozen, hidden, or
@@ -790,7 +811,7 @@ async function pollFrameBin() {
     const zoom = viewParam();
     // a zoom's stretch is leased by each request: one frame a reply; else the
     // reply brings the frames of a second (readFrames)
-    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + measParam() + (zoom || "&stream=1000"), within(FRAME_WAIT_MS));
+    const r = await fetch("/api/frame.bin?since=" + lastSeq + "&cols=" + reqCols + "&full=1&waitms=1000&epoch=" + myEpoch + measParam() + figureParam() + (zoom || "&stream=1000"), within(FRAME_WAIT_MS));
     if (r.status === 409) { showSuperseded(); return; } // a newer browser claimed the device — stop loading it
     if (!r.ok) throw new Error("http " + r.status);
     let f = null;
@@ -816,7 +837,7 @@ async function pollFrameBin() {
       // give the lease back at once: its decimated frames are filtered, and
       // MEASURE's statistics would take them for 3 s (the scope's SPECTRUM does too)
       fftLeased = false;
-      fetch("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
+      ask("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
     }
     // Ask again at once: the request parks at the scope until the next frame,
     // which is the pacing, and a frame published while none is parked waits
@@ -855,7 +876,7 @@ async function fetchFftRaw() {
 // The page's waits for a status and a frame (within): a scope whose power or
 // network went answers nothing at all, and a request without an end would hold
 // the polls, and the page's claim that the scope runs, for good.
-const STATUS_WAIT_MS = 8000;
+const STATUS_WAIT_MS = ASK_READ_MS;
 const FRAME_WAIT_MS = 12000;
 
 // readStatus reads the scope's status; an error reply is no status, whatever
@@ -954,7 +975,7 @@ let pageStreamPing = 0;
 setInterval(() => {
   if (!pageStreamHeld || !document.hidden || Date.now() - pageStreamPing < 20000) return;
   pageStreamPing = Date.now();
-  fetch("/api/stream/lines?from=0&max=1").catch(() => {});
+  ask("/api/stream/lines?from=0&max=1").catch(() => {});
 }, 5000);
 
 // pageStreamRelease gives back a stream this page holds while it shows
@@ -965,7 +986,7 @@ async function pageStreamRelease() {
   if (!pageStreamHeld) return false;
   pageStreamHeld = false;
   try {
-    await fetch("/api/stream/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: false, leave: true }) });
+    await askPost("/api/stream/page", { on: false, leave: true });
   } catch (e) { /* the scope's own abandon check ends it */ }
   kickStatus();
   return true;
@@ -981,7 +1002,7 @@ function pageStreamLeave() {
   const body = JSON.stringify({ on: false, leave: true });
   try {
     // a beacon outlives the page; a keep-alive fetch where there is none
-    if (!(navigator.sendBeacon && navigator.sendBeacon("/api/stream/page", new Blob([body], { type: "application/json" }))))
+    if (!(navigator.sendBeacon && navigator.sendBeacon("/api/stream/page?epoch=" + myEpoch, new Blob([body], { type: "application/json" }))))
       fetch("/api/stream/page", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body });
   } catch (e) { /* the page is going */ }
 }
@@ -993,6 +1014,7 @@ addEventListener("beforeunload", pageStreamLeave);
 // SCPI): when the scope's sheet changes (its SheetsSeq) the rows are fetched
 // once, so Stack master never writes a stale N over the depth set on the scope.
 let sheetsSeqSeen = -1, sheetsBusy = false;
+let sheetsRows = null; // the rows as last read, by id
 const SHEET_FOLLOW = [["masterN", "cmp.master_depth"], ["streamStops", "bus.stream_trigger"]];
 // TRLC-LINKS: REQ-DSO-211
 async function sheetsFollow() {
@@ -1003,21 +1025,26 @@ async function sheetsFollow() {
     const m = await (await fetch("/api/sheets", within(STATUS_WAIT_MS))).json();
     const rows = {};
     for (const t of m.Tabs || []) for (const r of t.Rows || []) rows[r.ID] = r;
-    for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
-    for (const [id, row] of SKINROWS) skinRow($(id), rows[row]);
-    const fftSrc = rows["view.fft_source"];
-    if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
-    const peaks = rows["view.peaks"];
-    if (peaks && peaks.Value !== undefined && typeof pkCountFollow === "function") pkCountFollow(+peaks.Value); // SPECTRUM's peak count
-    const win = rows["view.fft_window"];
-    if (win && win.Value !== undefined && typeof fftWinFollow === "function") fftWinFollow(+win.Value); // the spectra's window
-    const clock = rows["bus.spi_clock"];
-    if (clock && typeof stShowClock === "function") stShowClock(+clock.Value || 0, clock.Text); // MHz in the field, Auto's rate as its placeholder
+    sheetsShow(sheetsRows = rows);
     // a control the user has hold of kept its own value: asked for again, or a
     // change made on the scope just after one made here never showed
     const ids = SHEET_FOLLOW.concat(SKINROWS).map(([id]) => id).concat("pkCh", "fftN", "fftWin");
     if (!ids.some((id) => $(id) && held($(id)))) sheetsSeqSeen = seq;
   } catch (e) { /* the next status poll tries again */ } finally { sheetsBusy = false; }
+}
+// sheetsShow shows the sheet rows, by id, on their controls.
+// TRLC-LINKS: REQ-DSO-211
+function sheetsShow(rows) {
+  for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
+  for (const [id, row] of SKINROWS) skinRow($(id), rows[row]);
+  const fftSrc = rows["view.fft_source"];
+  if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
+  const peaks = rows["view.peaks"];
+  if (peaks && peaks.Value !== undefined && typeof pkCountFollow === "function") pkCountFollow(+peaks.Value); // SPECTRUM's peak count
+  const win = rows["view.fft_window"];
+  if (win && win.Value !== undefined && typeof fftWinFollow === "function") fftWinFollow(+win.Value); // the spectra's window
+  const clock = rows["bus.spi_clock"];
+  if (clock && typeof stShowClock === "function") stShowClock(+clock.Value || 0, clock.Text); // MHz in the field, Auto's rate as its placeholder
 }
 
 // kickStatus re-polls soon after a control change, so the loading indicator
@@ -1102,7 +1129,7 @@ function within(ms) {
   setTimeout(() => c.abort(), ms);
   return { signal: c.signal };
 }
-const WRITE_WAIT_MS = 20000;
+const WRITE_WAIT_MS = ASK_WRITE_MS;
 // TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
 function postNow(url, key, body) {
   const w = { now: null, next: null, body: null, bodyT: 0, sent: body, was: stServed, prev: setSent.get(key) };
@@ -1127,12 +1154,33 @@ const AUTOSET_WAIT_MS = 30000;
 // scopeSweeps reports an Auto running, this page's or one begun elsewhere.
 // TRLC-LINKS: REQ-DSO-204
 function scopeSweeps() { return autosetBusy || !!(st && st.panel && st.panel.AutosetBusy); }
+// autosetCancel is a second press of Auto: it ends the sweep, as on the scope, once
+// the scope has the first; the sweep's own wait then says that it was cancelled.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
+async function autosetCancel() {
+  await autosetAsked;
+  if (!autosetBusy) return; // it ended meanwhile: no press of a new one
+  try { await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ end: true }), ...within(WRITE_WAIT_MS) }); }
+  catch (e) { toast("Autoset not cancelled: no answer from the scope", "warn"); }
+}
+// autosetUndo puts back what the last Auto changed.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
+async function autosetUndo() {
+  let why = "no answer from the scope";
+  try {
+    const r = await fetch("/api/sheets/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: "sys.autoset", action: "undo" }), ...within(WRITE_WAIT_MS) });
+    const got = await r.json();
+    if (got.ok) { toast("Autoset undone: the settings are as before"); return; }
+    why = got.error || why;
+  } catch (e) { }
+  toast("Autoset not undone: " + why, "warn");
+}
 // autoset runs the scope's AUTO for the workspace this page shows, or for
 // workspace forWs ("scope": the eye's fit wants SCOPE's edge-triggered
 // framing, not BUS's frame-start trigger).
 // TRLC-LINKS: REQ-DSO-204, REQ-DSO-226, REQ-DSO-315
 async function autoset(forWs) {
-  if (autosetBusy) return;
+  if (autosetBusy) { if (typeof forWs !== "string") autosetCancel(); return; }
   autosetBusy = true;
   let finishAutoset, completed = false, why = "no answer from the scope";
   autosetDone = new Promise(resolve => { finishAutoset = resolve; });
@@ -1183,7 +1231,10 @@ async function autoset(forWs) {
     // what the scope's AUTO did, as its notice says ("AUTO: 2 cycles, C1 500mV/div");
     // BUS says what it found itself
     const p = st.panel || {};
-    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(p.Notice);
+    // TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
+    const undo = p.AutosetUndo ? { label: "Undo", run: autosetUndo } : null;
+    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(p.Notice.replace(/ · Help, Autoset, .*$/, ""), "", undo);
+    else if (undo) toast("Autoset is done", "", undo);
   } catch (e) {
     completed = false;
   } finally {

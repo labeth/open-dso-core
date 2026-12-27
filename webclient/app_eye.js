@@ -485,7 +485,7 @@ async function ejOptimize() {
         if (lastGood != null) {
           const prev = st.tdiv_s; send("tdiv", lastGood); await ejSettleBand(prev);
           ejFreshState(); await ejWaitLock(3000);
-          ejStatus(`optimized at the lock limit · ${eng(ejResult(ej.st).bitRate, "b/s", 3)} · ${ej.st.ui.toFixed(1)} samp/UI`);
+          ejStatus(`optimized at the lock limit · ${eng(ejResult(ej.st).bitRate, "bit/s", 3)} · ${ej.st.ui.toFixed(1)} samp/UI`);
         } else ejStatus("no lock — no repetitive serial signal found on this channel");
         return;
       }
@@ -499,14 +499,14 @@ async function ejOptimize() {
         ejFreshState();
         const settled = await ejWaitLock(4500);
         ejStatus(settled == null ? "no lock after changing the capture span — re-ARM at the previous timebase" :
-          `optimized SRAM · ${settled.toFixed(1)} samp/UI · ${eng(ejResult(ej.st).bitRate, "b/s", 3)}`);
+          `optimized SRAM · ${settled.toFixed(1)} samp/UI · ${eng(ejResult(ej.st).bitRate, "bit/s", 3)}`);
         return;
       }
       lastGood = st.tdiv_s;
-      if (spu >= LO && spu <= HI) { ejStatus(`optimized · ${spu.toFixed(1)} samp/UI · ${eng(rate, "b/s", 3)}`); return; }
+      if (spu >= LO && spu <= HI) { ejStatus(`optimized · ${spu.toFixed(1)} samp/UI · ${eng(rate, "bit/s", 3)}`); return; }
       const dir = spu < LO ? -1 : +1; // too coarse → faster; too fine → slower
       const prev = st.tdiv_s;
-      if (!ejStepTdiv(dir)) { ejStatus(`optimized (band ${dir < 0 ? "floor" : "ceiling"}) · ${spu.toFixed(1)} samp/UI · ${eng(rate, "b/s", 3)}`); return; }
+      if (!ejStepTdiv(dir)) { ejStatus(`optimized (band ${dir < 0 ? "floor" : "ceiling"}) · ${spu.toFixed(1)} samp/UI · ${eng(rate, "bit/s", 3)}`); return; }
       ejStatus(`optimize: ${spu.toFixed(1)} samp/UI → ${dir < 0 ? "faster" : "slower"}…`);
       await ejSettleBand(prev);
     }
@@ -530,7 +530,7 @@ $("ejOpt").onclick = ejOptimize;
 $("ejArm").onclick = () => {
   if (ej.armed) { ej.optStop = true; ejStop("stopped"); return; } // Optimize ends too, at the timebase it is on
   if (!st || !["native-fast", "decimated", "sram"].includes(st.band)) {
-    ejStatus("unsupported band (" + (st ? st.band : "?") + ") — select a sampled waveform timebase");
+    ejStatus(st ? NO_SAMPLES : "no answer from the scope yet");
     return;
   }
   if (typeof ejNew !== "function") { ejStatus("eyejitter script missing"); return; }

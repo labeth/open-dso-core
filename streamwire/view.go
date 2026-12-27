@@ -34,6 +34,7 @@ type View struct {
 	State           State
 	Label           string // protocol and settings
 	Lines           int    // transcript lines held
+	Gone            int    // the older lines dropped for them
 	Events, Units   uint64
 	Lost            uint64
 	Errors          uint64

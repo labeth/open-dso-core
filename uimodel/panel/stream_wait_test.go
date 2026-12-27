@@ -5,6 +5,7 @@ package panel
 import (
 	"context"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -14,6 +15,7 @@ import (
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/streamview"
 	"github.com/labeth/open-dso-core/streamwire"
@@ -330,5 +332,89 @@ func TestARestoredStreamWaitsForCaptures(t *testing.T) {
 	come.Store(true)
 	if !waitFor(30*time.Second, func() bool { c.checkStream(); return s.Snapshot().State == streamwire.Streaming }) {
 		t.Fatalf("captures come: %+v", s.Snapshot())
+	}
+}
+
+// tapSource is a decoded stream whose events the test hands out.
+type tapSource struct {
+	shortSource
+	mu     sync.Mutex
+	events []decodedlines.Event
+}
+
+// TRLC-LINKS: REQ-DSO-018
+func (s *tapSource) ReadDecodedLines(context.Context, streamview.ID, int, bool) (decodedlines.Batch, bool, error) {
+	return decodedlines.Batch{}, false, nil // events, no lines
+}
+
+// TRLC-LINKS: REQ-DSO-018
+func (s *tapSource) ReadDecodedBatchInto(_ context.Context, _ streamview.ID, dst []decodedlines.Event) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := copy(dst, s.events)
+	s.events = s.events[n:]
+	return n, nil
+}
+
+// A list scrolled back to stands still while the stream goes on, also once the
+// transcript is full and drops its oldest lines for the new ones; when the line
+// it stood on is gone it shows the oldest held, and the page says how many
+// older ones are gone.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func TestScrolledStreamStandsStill(t *testing.T) {
+	const held = 16384 // the transcript's history
+	c, _, _ := settleRig(t, 0)
+	src := &tapSource{shortSource: shortSource{eng: c.eng}}
+	s := streamview.New(src, t.Logf)
+	t.Cleanup(s.Stop)
+	c.SetDecodeStream(s)
+	c.mu.Lock()
+	c.decProto, c.decMode, c.streamTop = framecalc.ProtoUART, decModeStream, -1
+	c.mu.Unlock()
+	if err := s.Start(engine.SerialParams{Proto: engine.SerUART}, engine.StreamManual, 0, "UART"); err != nil {
+		t.Fatal(err)
+	}
+	sent := 0
+	feed := func(lines int) {
+		t.Helper()
+		ev := make([]decodedlines.Event, 0, 16*lines)
+		for range 16 * lines {
+			ev = append(ev, decodedlines.Event{Kind: decodedlines.EventData, Value: uint32(sent & 0xff), Sample: uint64(sent) * 4340, Protocol: 1})
+			sent++
+		}
+		src.mu.Lock()
+		src.events = ev
+		src.mu.Unlock()
+		if !waitFor(60*time.Second, func() bool { return s.Snapshot().Units == uint64(sent) }) {
+			t.Fatalf("read %d of %d units", s.Snapshot().Units, sent)
+		}
+	}
+	page := func() streamwire.Page {
+		c.streamPage.Store(nil)
+		var hud render.HUD
+		c.FillStreamHUD(&hud)
+		return hud.StreamPage
+	}
+	feed(held + 50)
+	c.scrollStreamList(-200)
+	was := page()
+	if was.Top != held-streamListRows-200 || was.Total != held || was.Gone < 49 {
+		t.Fatalf("scrolled back: line %d of %d, %d gone", was.Top, was.Total, was.Gone)
+	}
+	feed(30)
+	if now := page(); now.Lines[0] != was.Lines[0] || now.Gone != was.Gone+30 {
+		t.Errorf("30 lines later the top line is %q, was %q (%d gone, were %d)", now.Lines[0], was.Lines[0], now.Gone, was.Gone)
+	}
+	c.scrollStreamList(1)
+	if now := page(); now.Lines[0] != was.Lines[1] {
+		t.Errorf("a line down shows %q, want %q", now.Lines[0], was.Lines[1])
+	}
+	feed(held)
+	if now := page(); now.Top != 0 || len(now.Lines) != streamListRows || now.Gone != sent/16-held {
+		t.Errorf("the line gone: line %d, %d rows, %d gone", now.Top, len(now.Lines), now.Gone)
+	}
+	c.scrollStreamList(2)
+	if now := page(); now.Top != 2 {
+		t.Errorf("two lines down from the oldest: line %d", now.Top)
 	}
 }

@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -93,5 +94,23 @@ func TestHealthWatcherOwnDelayIsNoStaleness(t *testing.T) {
 	h.poll()
 	if ok, _ := h.verdict(time.Second, 3*time.Second); ok {
 		t.Error("a token stale over timely polls is taken as fresh")
+	}
+}
+
+// The status names milliseconds and gives them.
+// TRLC-LINKS: REQ-DSO-105
+func TestHealthStatusIsInMilliseconds(t *testing.T) {
+	h := newHealthWatcher(filepath.Join(t.TempDir(), "app.health"))
+	h.healthyOnce, h.lastChange = true, time.Now().Add(-1500*time.Millisecond)
+	raw, err := json.Marshal(h.status())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st map[string]any
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatal(err)
+	}
+	if ms, _ := st["since_change_ms"].(float64); ms < 1500 || ms > 60000 {
+		t.Errorf("1.5 s is %v in %s", st["since_change_ms"], raw)
 	}
 }

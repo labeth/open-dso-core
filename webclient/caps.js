@@ -125,7 +125,7 @@ function chanShown(n) { return !!view["c" + n]; }
 // null when the reply does not decode.
 // TRLC-LINKS: REQ-DSO-023
 async function rawFrame(query) {
-  const r = await fetch("/api/frame.bin?" + query);
+  const r = await ask("/api/frame.bin?" + query, {}, ASK_LONG_MS);
   if (!r.ok) throw new Error("http " + r.status);
   return decodeFrameReply(await r.arrayBuffer());
 }

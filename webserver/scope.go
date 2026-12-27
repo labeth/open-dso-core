@@ -377,6 +377,18 @@ func (e BadRequest) Error() string { return e.Err.Error() }
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 func (e BadRequest) Unwrap() error { return e.Err }
 
+// Busy marks a request the scope cannot take now and can in a moment: the web
+// answers it as unavailable, and the same request may be sent again.
+type Busy struct{ Err error } //nolint:errname // named for the HTTP status it selects, as BadRequest
+
+// Error is the wrapped error's text.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func (e Busy) Error() string { return e.Err.Error() }
+
+// Unwrap is the wrapped error.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func (e Busy) Unwrap() error { return e.Err }
+
 // isBadRequest reports a BadRequest anywhere in err's chain.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 func isBadRequest(err error) bool {

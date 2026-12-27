@@ -67,3 +67,25 @@ func TestSetupsLeaveTheScreenSaver(t *testing.T) {
 		t.Fatalf("the settings file lost the screen saver: %+v", st.Screen)
 	}
 }
+
+// A recall that fails says why: empty only for a slot with nothing in it; a
+// damaged file and one that cannot be read are said, and nothing is applied.
+// TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
+func TestARecallThatFailsSaysWhy(t *testing.T) {
+	dir, applied := t.TempDir(), 0
+	s := Slots{KV: FileKV{Dir: dir}, Key: SlotFile, Apply: func(Settings) { applied++ }}
+	if err := os.WriteFile(filepath.Join(dir, SlotFile(2)), []byte("{ torn"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, SlotFile(3)), 0o700); err != nil { // reads as an error, not as absent
+		t.Fatal(err)
+	}
+	for n, want := range map[int]string{1: "setup 1 is empty", 2: "setup 2 is damaged", 3: "setup 3 could not be read"} {
+		if err := s.RecallSetup(n); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("setup %d: %v, want %q", n, err, want)
+		}
+	}
+	if applied != 0 {
+		t.Errorf("%d setups applied", applied)
+	}
+}

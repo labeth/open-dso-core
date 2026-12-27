@@ -149,7 +149,7 @@ function sndClientSync(c, info) {
 async function sndTakeFetch(c, id) {
   c.takeBusy = id;
   try {
-    const r = await fetch("/api/sound/take.bin", { cache: "no-store" });
+    const r = await ask("/api/sound/take.bin", { cache: "no-store" }, ASK_FILE_MS);
     if (!r.ok) throw new Error("HTTP " + r.status);
     const p = sndParse(await r.arrayBuffer());
     if (!p) throw new Error("not a take");
@@ -249,7 +249,7 @@ async function sndPump(c, gen) {
     if (c.wantMarks()) url += "&marks=1";
     if (c.who) url += "&who=" + c.who;
     try {
-      const r = await fetch(url, { method: "POST", cache: "no-store" });
+      const r = await ask(url, { method: "POST", cache: "no-store" }, ASK_LONG_MS);
       if (!r.ok) throw new Error("HTTP " + r.status);
       sndIngest(c, await r.arrayBuffer());
       c.err = "";
@@ -264,7 +264,7 @@ async function sndPump(c, gen) {
 // runs again (the scope's captures wait until a key there takes it back).
 // TRLC-LINKS: REQ-DSO-277
 async function sndTakeScope(c) {
-  const r = await fetch("/api/sound" + (c.who ? "?who=" + c.who : ""), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "take_scope" }) });
+  const r = await askPost("/api/sound" + (c.who ? "?who=" + c.who : ""), { action: "take_scope" });
   const j = await r.json();
   if (j.report) c.paused = !!j.report.paused;
   return j;

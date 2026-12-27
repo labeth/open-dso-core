@@ -3,8 +3,10 @@
 package panel
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/labeth/open-dso-core/hal"
 )
@@ -73,4 +75,54 @@ func TestBootTargetRow(t *testing.T) {
 	if got := sysRowIDs(c); len(got) != len(after) {
 		t.Fatalf("SYS rows after Default setup %v", got)
 	}
+}
+
+// slowBoot is a boot target whose write takes until go.
+type slowBoot struct {
+	fakeBoot
+	went chan struct{}
+	err  error
+}
+
+// TRLC-LINKS: REQ-DSO-297
+func (b *slowBoot) Set(target, why string) error {
+	<-b.went
+	if b.err != nil {
+		return b.err
+	}
+	return b.fakeBoot.Set(target, why)
+}
+
+// The Next boot row does not hold the panel while its file is written: it shows
+// the choice, the last one is the one kept, and a failure is said.
+// TRLC-LINKS: REQ-DSO-297
+func TestTheNextBootIsWrittenOffThePanel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, _, _ := newC(t)
+		b := &slowBoot{fakeBoot: fakeBoot{next: hal.BootOpen}, went: make(chan struct{})}
+		c.SetBootTarget(b)
+		c.looping.Store(true)
+		defer c.looping.Store(false)
+		for _, v := range []int{bootVendor, bootOpen, bootVendor} {
+			if err := bootRow().set(c, v); err != nil {
+				t.Fatal(err)
+			}
+			if got := c.snap().bootNext; got != v {
+				t.Errorf("the row shows %d after %d", got, v)
+			}
+		}
+		close(b.went)
+		synctest.Wait()
+		if b.next != hal.BootVendor {
+			t.Errorf("kept %q", b.next)
+		}
+		b.err = errors.New("read-only file system")
+		if err := bootRow().set(c, bootOpen); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if n := c.View().Notice; n != "Next boot not changed: read-only file system" || c.snap().bootNext != bootVendor {
+			t.Errorf("a failed write: %q, the row %d", n, c.snap().bootNext)
+		}
+	})
 }

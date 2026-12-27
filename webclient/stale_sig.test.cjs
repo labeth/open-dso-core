@@ -256,7 +256,7 @@ function bus() {
         json: async () => ({ ok: true, gen: 1 }) };
     } };
   c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
-  vm.runInContext(cut('app_zonemask.js', 'function zmPackMask', '// --- mask build from') + '\nfunction zmStatus() {}\nfunction zmCplOK() { return true; }\n' + js.slice(at, js.indexOf('\n};', at) + 3), c);
+  vm.runInContext(cut('app_zonemask.js', 'function zmPackMask', '// --- mask build from') + '\nfunction numTyped(id) { return +$(id).value || 0; }\nfunction zmStatus() {}\nfunction zmCplOK() { return true; }\n' + js.slice(at, js.indexOf('\n};', at) + 3), c);
   await els.zmBuild.onclick();
   eq([...Buffer.from(sent.lo_b64, 'base64')], [78, 78, 178, 178], "a V/div changed while the mask is built starts it over: its low side");
   eq([...Buffer.from(sent.hi_b64, 'base64')], [78, 78, 178, 178], "and its high side");

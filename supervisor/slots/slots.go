@@ -15,6 +15,7 @@ package slots
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -107,8 +108,9 @@ func writePointer(path, v string) error { return WriteText(path, v+"\n") }
 var syncFile = (*os.File).Sync
 
 // WriteText replaces the small file at path with text and has it on the
-// stick when it returns: a temporary file, synced, then Replace. A pointer renamed without the sync is an empty file after
-// a power cut soon after, and an empty pointer reads as slot A.
+// stick when it returns: a temporary file, synced, then Replace, and read back
+// in its place. A pointer renamed without the sync is an empty file after a
+// power cut soon after, and an empty pointer reads as slot A.
 // TRLC-LINKS: REQ-DSO-087, REQ-DSO-119
 func WriteText(path, text string) error {
 	tmp := path + TmpSuffix
@@ -128,8 +130,16 @@ func WriteText(path, text string) error {
 	}
 	if err != nil {
 		_ = os.Remove(tmp) // the write already failed; that error is the one reported
+		return err
 	}
-	return err
+	got, err := os.ReadFile(path) //nolint:gosec // the file just written
+	if err != nil {
+		return err
+	}
+	if string(got) != text {
+		return fmt.Errorf("slots: %s holds %q after it was written", path, got)
+	}
+	return nil
 }
 
 // Replace renames tmp, written and synced, over path and has the new entry on
@@ -157,11 +167,13 @@ func Replace(tmp, path string) error {
 // TRLC-LINKS: REQ-DSO-087
 func (s *Store) Active() string { return readPointer(filepath.Join(s.root, "active"), SlotA) }
 
-// Confirmed is the last slot that ran stably, the rollback target: the
-// "confirmed" pointer, the active slot when it is missing or unreadable.
+// Confirmed is the last slot that ran stably, the rollback target: what the
+// "confirmed" pointer says, "" when it is missing or unreadable. No slot is
+// known to be good then, the active one least of all: it may be the update
+// that fails.
 // TRLC-LINKS: REQ-DSO-087
 func (s *Store) Confirmed() string {
-	return readPointer(filepath.Join(s.root, "confirmed"), s.Active())
+	return readPointer(filepath.Join(s.root, "confirmed"), "")
 }
 
 // SetActive points the active pointer at slot.
@@ -171,6 +183,17 @@ func (s *Store) SetActive(slot string) error {
 		return fmt.Errorf("slots: invalid slot %q", slot)
 	}
 	return writePointer(filepath.Join(s.root, "active"), slot)
+}
+
+// DropConfirmed removes the confirmed pointer, before the slot it names gets a
+// binary that has not run yet.
+// TRLC-LINKS: REQ-DSO-087
+func (s *Store) DropConfirmed() error {
+	err := os.Remove(filepath.Join(s.root, "confirmed"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // SetConfirmed points the confirmed pointer at slot.
@@ -269,8 +292,8 @@ func FileSHA256(path string) (string, error) {
 // TRLC-LINKS: REQ-DSO-087
 type Status struct {
 	Active    string            `json:"active"`
-	Confirmed string            `json:"confirmed"`
-	Binaries  map[string]string `json:"binaries"` // slot -> sha256 ("" if missing)
+	Confirmed string            `json:"confirmed"` // "" when no slot is confirmed yet
+	Binaries  map[string]string `json:"binaries"`  // slot -> sha256 ("" if missing)
 	Root      string            `json:"root"`
 }
 

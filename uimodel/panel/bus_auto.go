@@ -74,6 +74,7 @@ func (c *Controller) busAuto() {
 	c.mu.Unlock()
 	c.pushLEDs()
 	if sync {
+		defer c.lend()()
 		c.runBusAuto(stop)
 		return
 	}
@@ -107,7 +108,9 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 		c.cancelledAuto(stop, c.autoEntryNow())
 		return
 	}
-	entry := c.autoEntryNow()
+	entry, framed := c.autoEntryNow(), false
+	defer func() { c.offerAutoUndo(entry, framed) }()
+	defer c.autoSuspend(entry)()
 	c.autoClearMatch(entry)
 	c.forgetBus()
 	// A bus is read from its own captures: an average of captures that do
@@ -164,17 +167,19 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 		c.endedAuto(stop, entry)
 	case detectTaken:
 		c.takenAuto(entry)
-	case detectFound, detectDropped:
-		if end == detectFound {
-			c.mu.Lock()
-			var lines [maxChans]bool
-			lines[c.chOf(c.decChA)] = true
-			lines[c.chOf(c.decChB)] = lines[c.chOf(c.decChB)] || framecalc.TwoLine(c.decProto)
-			c.mu.Unlock()
-			c.autoShowOnly(entry, lines)
-			c.offAsBefore(entry)
-		}
+	case detectDropped:
+		c.droppedAuto(entry)
+	case detectFound:
+		c.mu.Lock()
+		var lines [maxChans]bool
+		lines[c.chOf(c.decChA)] = true
+		lines[c.chOf(c.decChB)] = lines[c.chOf(c.decChB)] || framecalc.TwoLine(c.decProto)
+		c.mu.Unlock()
+		c.autoShowOnly(entry, lines)
+		c.offAsBefore(entry)
+		c.zoomOut()
 		c.cancelledAuto(stop, entry) // a press during the search or the framing after it
+		framed = !closed(stop)
 	}
 }
 
@@ -231,8 +236,9 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 		return // cancelled: cancelledAuto said so
 	default:
 	}
+	looked := c.channelsLooked()
 	c.mu.Lock()
-	proto, why := c.decProto, "no signal on "+c.channelsLooked()
+	proto, why := c.decProto, "no signal on "+looked
 	if c.autoDry {
 		why = "no captures come"
 	}
@@ -240,7 +246,7 @@ func (c *Controller) noSignalBus(stop chan struct{}) {
 	note := c.noBusNote(why + " - no bus to find, decode stays " + decodeStays(proto))
 	c.mu.Lock()
 	c.ui.busFailed = c.decProto == framecalc.ProtoOff
-	c.ui.busNote = note
+	c.ui.busNote, c.ui.busFound = note, false
 	c.toastLocked("AUTO: "+note, busAutoNoticeFor)
 	c.mu.Unlock()
 	c.publish()
@@ -678,6 +684,9 @@ func (c *Controller) frameTriggerAt(m busMsgs) (note string, lead float64, own b
 		}
 		if refused == "" {
 			c.edgeOnBus(s)
+			if m.idle == 0 { // one message, or part of one: nothing says how long they are apart
+				return "TRIG: edge (no pause between UART messages seen on this record)", 0, false
+			}
 			return "TRIG: edge (no idle between UART messages to start on)", 0, false
 		}
 	}
@@ -717,7 +726,7 @@ func (c *Controller) serialFrameStart(s *sv) (note, refused string, armed bool) 
 		return "", "", false
 	}
 	p := se.SerialConfig()
-	user := !defaultMatch(p) && (s.decProto != framecalc.ProtoUART || s.decLayer != "sbus" || !sbusStart(p))
+	user := !defaultMatch(p) && (s.decProto != framecalc.ProtoUART || s.decLayer != layerSBUS || !sbusStart(p))
 	was := c.eng.Snapshot()
 	msg, ok := c.serialFrameTrigger(s, p)
 	if !ok {
@@ -799,7 +808,7 @@ func (c *Controller) edgeOnBus(s *sv) {
 // match. It returns false for a bus with no frame-start matcher.
 // TRLC-LINKS: REQ-DSO-223, REQ-DSO-013
 func (c *Controller) serialFrameTrigger(s *sv, p engine.SerialParams) (string, bool) {
-	if s.decProto == framecalc.ProtoUART && s.decLayer == "sbus" && (defaultMatch(p) || sbusStart(p)) {
+	if s.decProto == framecalc.ProtoUART && s.decLayer == layerSBUS && (defaultMatch(p) || sbusStart(p)) {
 		p.Bytes, p.Pattern = []int{sbusHeader}, nil
 		c.armSerialWith(p)
 		return "TRIG: S.BUS frame start (0F)", true

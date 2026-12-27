@@ -65,6 +65,24 @@ func PatternOf(p SerialParams) []PatternElem {
 	return out
 }
 
+// SerialUntold is what a request that no receiver takes leaves open about its
+// frames, in words; "" when it leaves nothing open. A Sony remote's, a Wiegand
+// card's, an RC remote's and another infrared code's units have the widths of
+// the frame's length or code (Bits), which the decoder finds in a frame.
+// TRLC-LINKS: REQ-DSO-013
+func SerialUntold(p SerialParams) string {
+	if p.Bits != 0 {
+		return ""
+	}
+	switch p.Proto {
+	case SerIRMP:
+		return "which infrared code this remote sends is not known yet: show one of its frames on the screen"
+	case SerIRSIRC, SerRCEncode, SerWiegand:
+		return "how long this bus's frames are is not known yet: show one of them on the screen"
+	}
+	return ""
+}
+
 // UnitMask covers one decoded unit of the protocol.
 // TRLC-LINKS: REQ-DSO-013
 func UnitMask(p SerialParams) int {
@@ -146,7 +164,8 @@ func startWithin(elems []PatternElem, state []int, at int) {
 
 // MatchSequence is the software form of the sequence trigger over decoded
 // spans, in the decoder's units: data spans are units, error spans are
-// errors, and packet boundaries break contiguity. On framed protocols a data
+// errors, and packet boundaries break contiguity (an I2C START and the byte
+// after its address stand together). On framed protocols a data
 // sequence counts only in a packet without errors, like matchPackets. I2C
 // counts only data in transactions whose address and direction match.
 // TRLC-LINKS: REQ-DSO-013
@@ -226,8 +245,21 @@ func matchSequence(sp []decode.Span, p SerialParams, after int) (bool, int) {
 			if p.Proto != SerI2C {
 				continue
 			}
-			reset()
-			selected = i2cSelected(sp, i, p)
+			if selected = i2cSelected(sp, i, p); !selected {
+				reset()
+				continue
+			}
+			// the address stands between the START and the first data byte: a
+			// START waits on for that byte, and is a whole match here, where the
+			// transaction is known to be one asked for
+			for k := range state {
+				if elems[k].Kind != PatternStart {
+					state[k] = -1
+				}
+			}
+			if at := state[len(elems)-1]; at >= 0 && sp[at].I0 > after {
+				return true, sp[at].I0
+			}
 			continue
 		default:
 			continue
@@ -249,7 +281,7 @@ func matchSequence(sp []decode.Span, p SerialParams, after int) (bool, int) {
 				state[k] = -1
 			}
 		}
-		if at := state[len(elems)-1]; at >= 0 && sp[at].I0 > after {
+		if at := state[len(elems)-1]; at >= 0 && sp[at].I0 > after && (p.Proto != SerI2C || kind != PatternStart) {
 			if !qualify {
 				return true, sp[at].I0
 			}

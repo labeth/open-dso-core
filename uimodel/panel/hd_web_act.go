@@ -282,11 +282,11 @@ func (p *TouchPage) chosen(call *uimodel.DrawerCall, ct *touchui.Control, r *row
 		if n < 1 || n > len(ct.Options) {
 			return nil
 		}
-		v := r.get(p.c.snap())
+		ch, slope := edgeOf(r.get(p.c.snap()))
 		if call.Slot == hdTrigSourceSlot {
-			return set((n-1)*2 + v&1)
+			return set(edgeWith(n-1, slope))
 		}
-		return set(v&^1 + n - 1)
+		return set(edgeWith(ch, n-1))
 	}
 	return p.choice(r, n)
 }

@@ -6,8 +6,10 @@ import (
 	"testing"
 
 	"github.com/labeth/open-dso-core/analysis"
+	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
 // TestDecodeStripClearsTrace: with a protocol decoded, the Y-T plot ends
@@ -192,5 +194,55 @@ func TestDecodeStripHeadCountsTheListsBytes(t *testing.T) {
 	}
 	if got, want := decodeHead(f, h, res), fmt.Sprintf("SPI  %d bytes", whole); got != want {
 		t.Errorf("head %q, want %q", got, want)
+	}
+}
+
+// The lane's packets are the list's, as good or as faulty as there: an I2C
+// read, whose last byte the master leaves unacknowledged to end it, is good; an
+// address no device answered, a refused write byte and a USB data byte with a
+// wrong CRC are not, shown a packet or a byte at a time.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-214
+func TestDecodeLaneFaultsAreTheLists(t *testing.T) {
+	sp := func(at int, kind, text string, v int) decode.Span {
+		return decode.Span{I0: at, I1: at + 9, Kind: kind, Text: text, Val: v}
+	}
+	for _, c := range []struct {
+		name, proto string
+		spans       []decode.Span
+		bad         bool
+	}{
+		{"a read", "i2c", []decode.Span{sp(10, "start", "S", 0), sp(20, "addr", "50", 0x50), sp(30, "rw", "R", 1), sp(40, "ack", "A", 0), sp(50, "data", "12", 0x12), sp(60, "ack", "A", 0), sp(70, "data", "34", 0x34), sp(80, "nak", "N", 1), sp(90, "stop", "P", 0)}, false},
+		{"no answer to a read", "i2c", []decode.Span{sp(10, "start", "S", 0), sp(20, "addr", "50", 0x50), sp(30, "rw", "R", 1), sp(40, "nak", "N", 1), sp(90, "stop", "P", 0)}, true},
+		{"a write byte refused", "i2c", []decode.Span{sp(10, "start", "S", 0), sp(20, "addr", "50", 0x50), sp(30, "rw", "W", 0), sp(40, "ack", "A", 0), sp(50, "data", "12", 0x12), sp(60, "nak", "N", 1), sp(90, "stop", "P", 0)}, true},
+		{"a wrong CRC", "usbls", []decode.Span{sp(10, "sync", "SYNC", 0), sp(20, "addr", "DATA0", 3), sp(50, "data", "12", 0x12), sp(60, "crc-error", "!34", 0x34)}, true},
+	} {
+		list := analysis.Packets(decode.Result{OK: true, Proto: c.proto, Spans: c.spans, SPB: 1}, 200)
+		if len(list) != 1 || list[0].Bad() != c.bad {
+			t.Fatalf("%s: the list says %+v", c.name, list)
+		}
+		mark := wsview.PacketMark{I0: list[0].I0, I1: list[0].I1, Num: 1, Err: list[0].Bad()}
+		for name, draw := range map[string]func(*lane){
+			"packets": (*lane).drawPackets, "units": (*lane).drawUnits,
+			"packets without a list": func(l *lane) { l.marks = nil; l.drawPackets() },
+		} {
+			sf := NewImage565(m800)
+			l := lane{sf: sf, w: 800, top: 100, perCol: .25, spans: c.spans, encl: make([]bool, len(c.spans)), marks: []wsview.PacketMark{mark}, sel: -1}
+			draw(&l)
+			red := false
+			for y := 100; y < 100+laneH; y++ {
+				for x := range 800 {
+					red = red || at565(sf, x, y) == pack565(cDangerFg)
+				}
+			}
+			if red != c.bad {
+				t.Errorf("%s, %s: a fault's edge %v, want %v", c.name, name, red, c.bad)
+			}
+		}
+	}
+	run := packetRun{i1: 3000}
+	l := lane{w: 800, perCol: .25}
+	l.addUnit(&run, &decode.Span{Kind: "nak", Text: "N"}, true)
+	if got := run.str(); got != "" {
+		t.Errorf("a missing acknowledge is written %q", got)
 	}
 }

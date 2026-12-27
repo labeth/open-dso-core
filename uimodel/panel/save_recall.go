@@ -28,6 +28,12 @@ type setupPeeker interface {
 	PeekSetup(slot int) (settings.Settings, bool)
 }
 
+// setupWriter takes the setup as it is now and returns the write of it, which may
+// take a stick's time.
+type setupWriter interface {
+	SetupWriter(slot int) func() error
+}
+
 // setupCurrent gives the whole setup a save would write now (the Save/Recall
 // lamp compares it).
 type setupCurrent interface {
@@ -41,7 +47,12 @@ const setupCheckEvery = 250 * time.Millisecond
 
 // noteSetup takes the settings now as those of slot n.
 // TRLC-LINKS: REQ-DSO-136
-func (c *Controller) noteSetup(n int) {
+func (c *Controller) noteSetup(n int) { c.setupNow(n)() }
+
+// setupNow keeps the settings of now; the function returned takes them as those of
+// slot n.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) setupNow(n int) func() {
 	fingerprint := setupPrint(c.snap())
 	c.mu.Lock()
 	m := c.setups
@@ -50,10 +61,12 @@ func (c *Controller) noteSetup(n int) {
 	if sc, ok := m.(setupCurrent); ok {
 		cur = sc.CurrentSetup()
 	}
-	c.mu.Lock()
-	c.lastSetup, c.lastSetupPrint, c.lastSetupSt = n, fingerprint, cur
-	c.setupSameAt = time.Time{}
-	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.lastSetup, c.lastSetupPrint, c.lastSetupSt = n, fingerprint, cur
+		c.setupSameAt = time.Time{}
+		c.mu.Unlock()
+	}
 }
 
 // sameAsSavedSetup reports whether the settings are still those last saved
@@ -217,18 +230,35 @@ func (s *SharedSetups) SaveSetup(n int) error {
 	return nil
 }
 
-// RecallSetup recalls slot n and lights the lamp.
-// TRLC-LINKS: REQ-DSO-136
+// RecallSetup recalls slot n for a page or SCPI, as the scope's own Recall does:
+// on the panel goroutine, after an Auto or a search under way has ended, with its
+// notice and its undo. The menus open on the scope stay.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
 func (s *SharedSetups) RecallSetup(n int) error {
-	m := s.store()
-	if m == nil {
-		return errors.New("setup memory unavailable")
+	return s.c.fromOutside(func() error { return s.c.recallSlot(n) })
+}
+
+// fromOutside runs do, an action of the panel, for a page or SCPI.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
+func (c *Controller) fromOutside(do func() error) error {
+	var err error
+	if !c.onPanel(func() {
+		if c.endWork() {
+			err = errStillBusy
+			return
+		}
+		c.mu.Lock()
+		c.apiDepth++
+		c.mu.Unlock()
+		err = do()
+		c.mu.Lock()
+		c.apiDepth--
+		c.mu.Unlock()
+		c.afterInput()
+	}) {
+		return errPanelBusy
 	}
-	if err := m.RecallSetup(n); err != nil {
-		return err
-	}
-	s.c.noteSetup(n)
-	return nil
+	return err
 }
 
 // SaveSetupFile saves a named setup (SCPI STPN) when the store keeps them.
@@ -248,7 +278,15 @@ func (s *SharedSetups) RecallSetupFile(name string) error {
 	if !ok {
 		return errors.New("named setups unavailable")
 	}
-	return f.RecallSetupFile(name)
+	return s.c.fromOutside(func() error {
+		s.c.dropUndo() // no key of the scope recalls a file, so none could undo it
+		off := s.c.recallStops()
+		if err := f.RecallSetupFile(name); err != nil {
+			return err
+		}
+		s.c.toast("Setup "+cut(name, 40)+" recalled"+off(), noticeFor)
+		return nil
+	})
 }
 
 // Slots lists the slots as the FILE rows show them.
@@ -263,24 +301,83 @@ func (s *SharedSetups) Slots() []SetupSlot {
 	return out
 }
 
-// saveSlot stores every setting and the workspace in slot n.
+// errSetupSaving refuses a save, and a recall of the same setup, while one is
+// written.
+var errSetupSaving = errors.New("a setup is being saved")
+
+// saveSlot stores every setting and the workspace in slot n. The notice says that
+// it is being saved, and how that ended.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) saveSlot(n int) error {
+	var failed error
+	inline := !c.looping.Load()
+	err := c.saveSlotThen(n, func(err error) {
+		if errors.Is(err, settings.ErrNewer) {
+			err = fmt.Errorf("Setup %02d is of a newer version: kept", n) //nolint:staticcheck // a notice
+			c.toast(err.Error(), 4*time.Second)
+		} else if err != nil {
+			err = fmt.Errorf("Setup %02d not saved: %s", n, cut(err.Error(), 70)) //nolint:staticcheck // a notice
+			c.toast(err.Error(), 4*time.Second)
+		} else {
+			c.toast(fmt.Sprintf("Setup saved to slot %d", n), 1500*time.Millisecond)
+		}
+		if inline {
+			failed = err
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return failed
+}
+
+// saveSlotThen takes every setting and the workspace as they are now and writes
+// them to slot n off the panel goroutine, for a stick may take seconds and the keys
+// go on meanwhile; done hears how it ended, from there. Without the panel's loop it
+// all runs here.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) saveSlotThen(n int, done func(error)) error {
 	c.mu.Lock()
-	m := c.setups
+	m, busy := c.setups, c.setupSaving != 0
+	if m != nil && !busy {
+		c.setupSaving = n
+	}
 	c.mu.Unlock()
-	if m == nil {
+	switch {
+	case m == nil:
 		return errors.New("setup memory unavailable")
+	case busy:
+		return errSetupSaving
 	}
-	if err := m.SaveSetup(n); err != nil {
-		c.logf("panel: setup slot %d: %v", n, err)
-		return errors.New("save failed")
+	write := func() error { return m.SaveSetup(n) }
+	if w, ok := m.(setupWriter); ok {
+		write = w.SetupWriter(n)
 	}
-	c.refreshSlot(n)
-	c.noteSetup(n)
-	c.mu.Lock()
-	c.toastLocked(fmt.Sprintf("Setup saved to slot %d", n), 1500*time.Millisecond)
-	c.mu.Unlock()
+	note := c.setupNow(n)
+	ended := func() {
+		c.mu.Lock()
+		c.setupSaving = 0
+		c.mu.Unlock()
+	}
+	run := func() {
+		err := write()
+		if err != nil {
+			c.logf("panel: setup slot %d: %v", n, err)
+		} else {
+			c.refreshSlot(n)
+			note()
+		}
+		ended()
+		done(err)
+	}
+	if !c.looping.Load() {
+		run()
+		return nil
+	}
+	c.toast(fmt.Sprintf("Setup %02d: saving...", n), 10*time.Second)
+	if !c.job(run) {
+		ended()
+	}
 	return nil
 }
 
@@ -288,22 +385,61 @@ func (c *Controller) saveSlot(n int) error {
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) recallSlot(n int) error {
 	c.mu.Lock()
-	m := c.setups
+	m, saving := c.setups, c.setupSaving == n
 	c.mu.Unlock()
 	if m == nil {
 		return errors.New("setup memory unavailable")
+	}
+	if saving {
+		return errSetupSaving
 	}
 	into := ""
 	if w := c.slotWorkspace(n); w >= 0 {
 		into = " into " + wsview.Names[w]
 	}
-	return c.undoable(undoRecall+strconv.Itoa(n), fmt.Sprintf("Setup %02d recalled%s", n, into), "Save/Recall, F2", func() error {
+	again := "Save/Recall, F2"
+	c.mu.Lock()
+	if c.apiDepth > 0 { // the scope's sheet may stand on another slot
+		again = fmt.Sprintf("Save/Recall, setup %02d, F2", n)
+	}
+	c.mu.Unlock()
+	said := fmt.Sprintf("Setup %02d recalled%s", n, into)
+	return c.undoableSaid(undoRecall+strconv.Itoa(n), func() string { return said }, again, func() error {
+		off := c.recallStops()
 		if err := m.RecallSetup(n); err != nil {
-			return fmt.Errorf("setup %d is empty", n)
+			return err // empty, damaged, of a newer version or not read: the store says which
+		}
+		if t := off(); t != "" {
+			said += t
+			c.sayWent("Recalled" + t)
 		}
 		c.noteSetup(n)
 		return nil
 	})
+}
+
+// recallStops notes the mask test and the zone trigger that run before a recall.
+// A setup does not hold them, and they are of the picture before it: the function
+// returned switches them off after it, their mask and zones kept, and says so for
+// the notice ("" for none).
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-014
+func (c *Controller) recallStops() func() string {
+	st := c.eng.Snapshot()
+	return func() string {
+		var off []string
+		if st.MaskMode != 0 {
+			c.eng.SetMaskMode(0)
+			off = append(off, "mask test")
+		}
+		if e, ok := c.eng.(interface{ SetZoneMode(int) }); ok && st.ZoneMode != instrument.ZoneOff {
+			e.SetZoneMode(instrument.ZoneOff)
+			off = append(off, "zone trigger")
+		}
+		if len(off) == 0 {
+			return ""
+		}
+		return ", " + strings.Join(off, " and ") + " off"
+	}
 }
 
 // SetHardcopy wires the PRINT key: fn saves a screenshot and returns where.
@@ -322,16 +458,29 @@ func (c *Controller) printScreen() {
 	fn := c.hardcopy
 	c.mu.Unlock()
 	if fn == nil {
-		c.toast("Print unavailable: this scope has no USB screenshot", 3*time.Second)
+		c.toast(noPrint, 3*time.Second)
 		return
 	}
 	c.job(func() {
 		name, err := fn()
 		if err != nil {
 			c.logf("panel: print: %v", err)
-			c.toast("Print failed: "+cut(err.Error(), 70), 4*time.Second)
+			c.toast(printEnd(name, err), 4*time.Second)
 			return
 		}
-		c.toast("Print · screenshot saved to USB · "+name, 3*time.Second)
+		c.toast(printEnd(name, nil), 3*time.Second)
 	})
+}
+
+// noPrint is why there is no screenshot on a scope without a place for one.
+const noPrint = "Print unavailable: this scope has no USB screenshot"
+
+// printEnd says how saving a screenshot ended. A page that pressed PRINT waits
+// for these words in the status's notice.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-314
+func printEnd(name string, err error) string {
+	if err != nil {
+		return "Print failed: " + cut(err.Error(), 70)
+	}
+	return "Print · screenshot saved to USB · " + name
 }

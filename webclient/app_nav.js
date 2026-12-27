@@ -134,7 +134,7 @@ function drawNavDecode() {
   // TRLC-LINKS: REQ-DSO-071
   const nx = i => i / (n - 1) * NW, spans = r.spans, cy = laneY + laneH / 2;
   for (let k = 0; k < spans.length; k++) {
-    const s = spans[k], col = DECCOL[s.kind] || DECCOL.gap;
+    const s = spans[k], col = decColor(r, k);
     let x0 = nx(s.i0), x1 = Math.max(nx(s.i1), x0 + 1.5 * dpr);
     if (s.kind === "start" || s.kind === "stop") { navCtx.fillStyle = col; navCtx.fillRect(x0 - dpr, laneY, 1.6 * dpr, laneH); continue; }
     navCtx.fillStyle = hexA(col, 0.85); navCtx.fillRect(x0, laneY + dpr, x1 - x0, laneH - 2 * dpr);

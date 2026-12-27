@@ -37,6 +37,7 @@ function pendWrap(fn) {
   return async function (...args) {
     if (shell.stale) {
       shellRefuse(pendRecent(), NOT_SENT);
+      setTimeout(shellConfirmed, 0); // after the control's own handler, which shows what it asked for
       return { ok: false, stale: true };
     }
     const el = pendRecent(), session = pend.session;
@@ -58,6 +59,17 @@ function pendWrap(fn) {
 }
 // TRLC-LINKS: REQ-DSO-301
 function pendRecent() { return pend.el && performance.now() - pend.t < 800 ? pend.el : null; }
+
+// shellConfirmed shows what the scope last said on every control: while it is
+// lost no status comes to put a refused change back.
+// TRLC-LINKS: REQ-DSO-301, REQ-DSO-303
+function shellConfirmed() {
+  if (!stServed) return;
+  st = { ...stServed };
+  for (const e of document.querySelectorAll("input, select, .seg")) e._userAt = 0;
+  applyStatus();
+  if (sheetsRows) sheetsShow(sheetsRows);
+}
 
 let refuseT = 0;
 // shellRefuse puts the confirmed value back (the next status sets the
@@ -85,6 +97,35 @@ function shellRefuse(el, why) {
   clearTimeout(refuseT);
   refuseT = setTimeout(() => { tip.hidden = true; }, Math.max(3200, why.length * 60));
 }
+// numTyped is the number field id holds, the one way a number field is read: null
+// for one that is empty, no number, or outside its limits (o.min and o.max, else
+// the field's own), which is refused with words and shows its value of before
+// again (was; without it the last one taken). id may be the field itself, name is
+// the setting in the reason. o.int takes whole numbers only, o.blank is what an empty field means
+// where that is a choice (Auto), o.clamp takes the limit passed and says so.
+// TRLC-LINKS: REQ-DSO-301, REQ-DSO-317
+function numTyped(id, name, was, o = {}) {
+  const el = typeof id === "string" ? $(id) : id, txt = el.value.trim().replace(",", ".").replace("\u2212", "-");
+  const bad = el._bad || el.validity && el.validity.badInput; // a number input gives "" for a text that is no number
+  if (txt === "" && !bad && o.blank !== undefined) { el._num = ""; return o.blank; }
+  // TRLC-LINKS: REQ-DSO-301
+  const lim = (k, none) => o[k] !== undefined ? o[k] : el[k] !== undefined && el[k] !== "" ? +el[k] : none;
+  const lo = lim("min", -Infinity), hi = lim("max", Infinity);
+  let v = txt === "" || bad ? NaN : Number(txt), why = "";
+  const range = Number.isFinite(lo) && Number.isFinite(hi) ? lo + " to " + hi : Number.isFinite(lo) ? lo + " or more" : "up to " + hi;
+  if (!Number.isFinite(v)) why = txt === "" && !bad ? "a number is needed" : "that is not a number";
+  else if (o.int && !Number.isInteger(v)) why = "a whole number is needed";
+  else if (v < lo || v > hi) {
+    if (o.clamp) { v = v < lo ? lo : hi; el.value = v; toast(name + " takes " + range + ": set to " + v, "warn"); } else why = range;
+  }
+  if (!why) { el._num = v; return v; }
+  numPut(el, was !== undefined && was !== null && !Number.isNaN(was) ? was : el._num !== undefined ? el._num : el.defaultValue);
+  shellRefuse(el, name + " not changed: " + why + ".");
+  return null;
+}
+// numPut shows v in number field id as its value.
+// TRLC-LINKS: REQ-DSO-301
+function numPut(id, v) { const el = typeof id === "string" ? $(id) : id; el._bad = false; el._num = v; el.value = v; }
 // shellLost: no answer came. The status is read again (so the control shows
 // what the scope has) and the operator decides whether to press again.
 // TRLC-LINKS: REQ-DSO-301, REQ-DSO-302
@@ -127,7 +168,12 @@ function answeredFetch(u, o) {
 const _fetch = window.fetch;
 // TRLC-LINKS: REQ-DSO-303
 window.fetch = function (u, o) {
-  const p = typeof u === "string" && u.startsWith("/api/") && !(o && o.signal) ? answeredFetch(u, o) : _fetch.apply(this, arguments);
+  const api = typeof u === "string" && u.startsWith("/api/");
+  // every request says which page sends it: the scope refuses a page taken over
+  // TRLC-LINKS: REQ-DSO-161
+  if (api && myEpoch) o = { ...o, headers: { ...(o && o.headers), "X-Dso-Epoch": String(myEpoch) } };
+  const p = api && !(o && o.signal) ? answeredFetch(u, o) : _fetch.call(this, u, o);
+  if (api) p.then((r) => { if (r.status === 409 && r.headers.get("X-Dso-Epoch") === "superseded") showSuperseded(); }, () => {});
   if (typeof u === "string" && u.startsWith("/api/status")) {
     p.then((r) => { if (r.ok) shell.okAt = performance.now(); else shell.failAt = performance.now(); },
       () => { shell.failAt = performance.now(); });
@@ -149,6 +195,7 @@ function shellWatch() {
     document.body.classList.add("is-stale");
     $("stale").hidden = false;
     $("stale").textContent = "Connection lost · " + (frame ? "frame " + frame.seq + " is shown" : "no frame") + " · settings are suspended";
+    shellConfirmed(); // one sent as it went was not answered
     shellStatus();
   }
 }
@@ -426,11 +473,13 @@ function shellWarn() {
 // ---- typed value fields -----------------------------------------------------------
 // A value field takes a typed value with an SI prefix (1.5, 200m, -0.3 V),
 // steps on the arrow keys and the wheel, commits on Enter or leaving, and
-// gives back its value on Esc (before Esc closes anything else).
+// gives back its value on Esc (before Esc closes anything else). Minus and
+// micro are read as any keyboard writes them. With unit, a text in another one
+// is no value.
 // TRLC-LINKS: REQ-DSO-317
-function parseSI(txt) {
-  const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([GMKkmuµnp]?)\s*(?:[vVwW]|[hH][zZ]|[sS](?:\/[sS])?)?(?:\/[dD][iI][vV])?\s*$/.exec(String(txt).replace(",", "."));
-  if (!m) return NaN;
+function parseSI(txt, unit) {
+  const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([GMKkmuµnp]?)\s*([vVwW]|[hH][zZ]|[sS](?:\/[sS])?)?(?:\/[dD][iI][vV])?\s*$/.exec(String(txt).replace(",", ".").replace(/\u2212/g, "-").replace("\u03bc", "µ"));
+  if (!m || typeof unit === "string" && m[3] && m[3].toLowerCase() !== unit.toLowerCase()) return NaN;
   const k = { G: 1e9, M: 1e6, K: 1e3, k: 1e3, "": 1, m: 1e-3, u: 1e-6, "µ": 1e-6, n: 1e-9, p: 1e-12 }[m[2]];
   return parseFloat(m[1]) * k;
 }
@@ -503,8 +552,13 @@ function fieldInit(id) {
     // bare Enter, or the change event that follows a commit) is not a value
     // they chose, so it sends nothing
     if (el.value === el._shown) return true;
-    const v = parseSI(el.value);
-    if (!Number.isFinite(v)) { el.setAttribute("aria-invalid", "true"); return false; }
+    const v = parseSI(el.value, F.unit);
+    if (!Number.isFinite(v)) {
+      el.setAttribute("aria-invalid", "true");
+      const name = (el.getAttribute("aria-label") || "Value").replace(/ value$/, "");
+      shellRefuse(el, name + " not changed: " + (el.value.trim() ? "\"" + el.value.trim() + "\" is not a value in " + F.unit + ", as 200m or 1.5 " + F.unit : "a value is needed") + ".");
+      return false;
+    }
     el.removeAttribute("aria-invalid");
     el._userAt = performance.now();
     if (v !== F.get()) F.set(v);
@@ -513,7 +567,7 @@ function fieldInit(id) {
   };
   // TRLC-LINKS: REQ-DSO-317
   const stepBy = (d) => {
-    const cur = Number.isFinite(parseSI(el.value)) ? parseSI(el.value) : F.get() || 0, s = F.step();
+    const cur = Number.isFinite(parseSI(el.value, F.unit)) ? parseSI(el.value, F.unit) : F.get() || 0, s = F.step();
     const v = Math.round((cur + d * s) / s) * s;
     el.value = fmtField(+v.toPrecision(6), F.unit);
     clearTimeout(el._stepT);
@@ -856,12 +910,24 @@ function markWire(el, key) {
     if (e.button !== 0 || !frame) return;
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
+    const now = { ...st }, at = cur.at && cur.at[key], place = cur[key];
     begin();
     // TRLC-LINKS: REQ-DSO-317
     const mv = (e2) => moveTo(e2.clientX, e2.clientY);
     // TRLC-LINKS: REQ-DSO-317
-    const up = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); end(); };
-    el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+    const off = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", lost); };
+    // TRLC-LINKS: REQ-DSO-317
+    const up = () => { off(); end(); };
+    // a touch the browser takes away sets nothing: the value of before is back
+    // TRLC-LINKS: REQ-DSO-317
+    const lost = () => {
+      off();
+      if (mk && mk.v !== undefined) { const k = mk.kind === "level" ? "trig_volts" : mk.kind + "_v"; st[k] = now[k]; }
+      if (cur.drag) { cur[key] = place; if (cur.at) cur.at[key] = at; cur.drag = null; }
+      lvlDragging = offDragging = false; mk = null; tposDrag = null;
+      applyStatus(); scheduleRender();
+    };
+    el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", lost);
   });
   el.addEventListener("keydown", (e) => {
     const vert = key === "lvl" || key.startsWith("off") || key[0] === "v";
@@ -910,6 +976,9 @@ function shellFrame() {
 // TRLC-LINKS: REQ-DSO-308
 $("trigSum").onclick = () => {
   if (ws.cur !== "scope") setWs("scope");
+  // a plot over the whole workspace and the Setups editor hide the panel
+  if (ws.maxed[ws.cur]) toggleMax(null);
+  if (ws.editor) closeEditor(true);
   const p = $("p-trig");
   setCollapsed(p, false);
   p.scrollIntoView({ block: "nearest" });

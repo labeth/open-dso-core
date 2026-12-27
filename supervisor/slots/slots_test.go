@@ -30,8 +30,8 @@ func TestPointerDefaultsAndValidation(t *testing.T) {
 	if s.Active() != SlotA {
 		t.Errorf("default active = %q, want A", s.Active())
 	}
-	if s.Confirmed() != SlotA {
-		t.Errorf("default confirmed = %q, want A", s.Confirmed())
+	if s.Confirmed() != "" {
+		t.Errorf("confirmed without a pointer = %q, want none", s.Confirmed())
 	}
 	if err := s.SetActive("Z"); err == nil {
 		t.Error("SetActive should reject invalid slot")
@@ -163,5 +163,18 @@ func TestAProgramIsSyncedInPlace(t *testing.T) {
 	}
 	if want := []string{"app.tmp", "app", "B"}; !slices.Equal(synced, want) {
 		t.Errorf("synced %q, want %q", synced, want)
+	}
+}
+
+// A pointer that is not what was written, although no write failed, is an
+// error.
+// TRLC-LINKS: REQ-DSO-087
+func TestAPointerIsReadBack(t *testing.T) {
+	s := New(t.TempDir())
+	old := syncFile
+	defer func() { syncFile = old }()
+	syncFile = func(f *os.File) error { return os.Truncate(f.Name(), 0) }
+	if err := s.SetConfirmed(SlotB); err == nil {
+		t.Errorf("an empty pointer was taken for written; it reads %q", s.Confirmed())
 	}
 }

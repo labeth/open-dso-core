@@ -271,7 +271,7 @@ func TestNewPopulationSaysSo(t *testing.T) {
 	s := c.snap()
 	s.curOn, s.curType = true, 0
 	s.curT[0], s.curT[1] = 1e-4, 1e-4
-	facts := cursorFacts(s, [maxChans][2]float64{}, [maxChans]bool{})
+	facts := cursorFacts(s, [maxChans][2]float64{}, [maxChans]bool{}, [maxChans]bool{})
 	for _, f := range facts {
 		if f.Name == "1/Δt" && f.Value != "—" {
 			t.Errorf("1/Δt of cursors on one place reads %q", f.Value)

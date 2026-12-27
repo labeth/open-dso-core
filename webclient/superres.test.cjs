@@ -4,7 +4,7 @@
 // the shifts, reject the junk, drop the noise ~sqrt(N), and fill the fine
 // grid without peak-locking. Run by superres_node_test.go.
 "use strict";
-const { srAlign, srGainOffset, srNew, srSeedRef, srFeed, srResult, srModelFit, srClipped, srMeasure } = require("./superres.js");
+const { srAlign, srGainOffset, srNew, srSeedRef, srFeed, srResult, srModelFit, srClipped } = require("./superres.js");
 const peaksLib = require("./peaks.js");
 
 let fails = 0;
@@ -472,27 +472,25 @@ function frame(n, period, shift, noise, amp, harmonics) {
   check("dual: C2-clip skips C2 data", st.c[1].clipSkips === before + 1, `${st.c[1].clipSkips}`);
 }
 
-// ---- srMeasure: the client-side measurement set matches ground truth on a
-// stacked band-limited square.
+// ---- what the scope is asked to measure of a stack, and how the view shows it.
 {
-  const n = 1024, period = 128, K = 8, N = 200;
-  const st = srNew(n, K);
-  st.sampleS = 1e-8; // 10 ns/sample → period 1.28 µs → 781.25 kHz
-  for (let k = 0; k < N; k++) {
-    srFeed(st, frame(n, period, (rnd() - 0.5) * 4, 1.5, 60), null, { maxLag: 8 });
-  }
-  const res = srResult(st);
-  const m = srMeasure(res.mean, 1 / 32, 0, st.sampleS / K);
-  check("meas: returns", m !== null && m.has_timing === true);
-  const fTrue = 1 / (period * 1e-8);
-  check("meas: freq within 0.5%", Math.abs(m.freq - fTrue) / fTrue < 0.005, `${m.freq.toFixed(0)} vs ${fTrue.toFixed(0)}`);
-  check("meas: duty ~50%", Math.abs(m.duty - 50) < 3, m.duty.toFixed(1));
-  // blSquare(4/pi sum to h15) fundamental-limited swing ≈ 2*amp*(4/pi)*sum-ish;
-  // just sanity-band vpp: amp 60 → swing ≥ 100 codes → vpp ≥ 3.1 V at 1/32 V/code.
-  check("meas: vpp sane", m.vpp > 3 && m.vpp < 5, m.vpp.toFixed(2) + " V");
-  check("meas: vtop/vbase straddle mean", m.vtop > m.vmean && m.vbase < m.vmean,
-    `${m.vbase.toFixed(2)}/${m.vmean.toFixed(2)}/${m.vtop.toFixed(2)}`);
-  check("meas: rise measured", m.rise_s > 0 && m.rise_s < period * 1e-8, (m.rise_s * 1e9).toFixed(1) + " ns");
+  const { srCouple, srCut, srAsk } = require("./superres_measure.js");
+  const sq = Float32Array.from({ length: 1000 }, (_, i) => i < 3 || i > 990 ? -1 : i % 100 < 50 ? 60.25 : 160.5);
+  sq[500] = -1; // a gap inside
+  const q = srAsk(sq, 1 << 17);
+  check("ask: the ends' gaps left off", q.words.length === 988 && q.step === 1 && q.scale === 1, q.words.length);
+  check("ask: Q8.8 words", q.words[0] === 60.25 * 256 && q.words[60] === 160.5 * 256);
+  check("ask: a gap inside is bridged", q.words[497] > 60 * 256 && q.words[497] <= 160.5 * 256, q.words[497]);
+  check("ask: at most so many", srAsk(new Float32Array(300000).fill(100), 1 << 17).words.length === 100000);
+  const big = srAsk(Float32Array.from({ length: 100 }, (_, i) => i % 2 ? 382 : 1), 1 << 17);
+  check("ask: past the words' range, scaled", big.scale === 2 && big.words[1] === 255 * 256, big.scale);
+  check("ask: nothing in it", srAsk(new Float32Array(40).fill(-1), 100) === null);
+  const ac = srCouple(sq, 1);
+  let sum = 0, n = 0;
+  for (const v of ac) if (v >= 0) { sum += v; n++; }
+  check("view: under AC about the centre, gaps kept", Math.abs(sum / n - 128) < 0.01 && ac[0] === -1 && Math.abs(ac[60] - ac[10] - 100.25) < 0.01);
+  check("view: under GND flat, under DC as it is", srCouple(sq, 2)[60] === 128 && srCouple(sq, 0) === sq);
+  check("cut: each end", srCut(sq, null) === 0 && srCut(sq.map(v => v > 100 ? 253 : v), null) === 2 && srCut(sq.map(v => v > 100 ? v : v < 0 ? v : 8), [8, 248]) === 1);
 }
 
 // ---- reference lock: gated MULTI-HIT on a repetitive waveform ----

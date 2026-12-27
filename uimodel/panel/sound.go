@@ -291,18 +291,17 @@ func (s *soundSvc) setLCD(on, ws bool) {
 }
 
 // needed reports whether anything uses the service now, and whether the
-// readouts are wanted (beyond the background jobs). A page's wants and the
-// envelope capture count only while the pages may hold the stream; the
-// V/oct points and the drift log only while SOUND shows somewhere, or a
-// setting left on would keep the scope from capturing in every workspace
-// (s.mu held).
+// readouts are wanted (beyond the background jobs). A page's wants count only
+// while the pages may hold the stream; the envelope capture, the V/oct points and
+// the drift log only while SOUND shows somewhere, or one left waiting would keep
+// the scope from capturing in every workspace (s.mu held).
 // TRLC-LINKS: REQ-DSO-273, REQ-DSO-276, REQ-DSO-277
 func (s *soundSvc) needed(now time.Time) (anyNeeded, readouts bool) {
 	remote := s.remoteOKLocked()
 	shown := s.lcdWS || now.Before(s.pageUntil)
 	readouts = s.lcd || remote && now.Before(s.apiUntil)
-	anyNeeded = readouts || remote && (now.Before(s.marksUntil) || s.adsr == adsrArmed || s.adsr == adsrCapturing) ||
-		remote && shown && (s.set.VOctAuto || s.set.Drift)
+	anyNeeded = readouts || remote && now.Before(s.marksUntil) ||
+		remote && shown && (s.set.VOctAuto || s.set.Drift || s.armedLocked())
 	return anyNeeded, readouts
 }
 
@@ -394,6 +393,7 @@ func (s *soundSvc) lcdTake(inSound bool) {
 	if inSound {
 		return
 	}
+	s.dropArmLocked("cancelled: the scope was used")
 	if e, ok := s.c.eng.(interface{ LeaseSound(time.Duration) }); ok {
 		e.LeaseSound(0)
 	}
@@ -438,10 +438,12 @@ type soundPaneTraces struct {
 func (s *soundSvc) step(now time.Time) {
 	e := s.engine()
 	s.mu.Lock()
-	if s.set.Drift && !s.lcdWS && !now.Before(s.pageUntil) {
+	if !s.lcdWS && !now.Before(s.pageUntil) {
 		// SOUND left on the LCD and on every page: the drift log ends (its
-		// points stay), or it would hold the stream from every workspace.
+		// points stay), and an envelope capture that waits, or it would hold the
+		// stream from every workspace.
 		s.set.Drift = false
+		s.dropArmLocked("cancelled: SOUND was left")
 	}
 	if e == nil {
 		s.mu.Unlock()
@@ -929,6 +931,26 @@ func cycleMedian(cs []sound.Cycle) sound.Cycle {
 	out.FallS = med(func(c sound.Cycle) float64 { return c.FallS })
 	out.SlewVus = med(func(c sound.Cycle) float64 { return c.SlewVus })
 	return out
+}
+
+// armedLocked reports an envelope capture waiting or under way (s.mu held).
+// TRLC-LINKS: REQ-DSO-268
+func (s *soundSvc) armedLocked() bool { return s.adsr == adsrArmed || s.adsr == adsrCapturing }
+
+// dropArmLocked ends an envelope capture that waits or is under way (s.mu held).
+// TRLC-LINKS: REQ-DSO-268, REQ-DSO-277
+func (s *soundSvc) dropArmLocked(why string) {
+	if s.armedLocked() {
+		s.adsr, s.adsrWhy = adsrIdle, why
+	}
+}
+
+// dropArm is dropArmLocked for Default Setup.
+// TRLC-LINKS: REQ-DSO-268, REQ-DSO-136
+func (s *soundSvc) dropArm() {
+	s.mu.Lock()
+	s.dropArmLocked("cancelled")
+	s.mu.Unlock()
 }
 
 // arm starts (or cancels) a gate-armed envelope capture.

@@ -107,11 +107,11 @@ func TestReadingsStaleWhileWaiting(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-214
 func TestPacketWithABadByteIsMarked(t *testing.T) {
 	q := Packet{Bytes: []byte{1, 2}, ByteErr: []bool{false, true}, Complete: true}
-	marks, _ := (&anaState{}).packetMarks([]Packet{q, {Bytes: []byte{3}, ByteErr: []bool{false}}}, -1, nil)
+	marks, _ := (&anaState{}).packetMarks([]Packet{q, {Bytes: []byte{3}, ByteErr: []bool{false}}}, -1, busWant{addr: -1, rw: 2})
 	if !marks[0].Err || marks[1].Err {
 		t.Errorf("marks %+v", marks)
 	}
-	if bl := busLineOf(&busLineMem{}, busListLine{}, q, -1, false, nil, "uart"); !bl.Bad || bl.Fault != "" {
+	if bl := busLineOf(&busLineMem{}, busListLine{}, q, -1, false, busWant{addr: -1, rw: 2}, "uart"); !bl.Bad || bl.Fault != "" {
 		t.Errorf("line %+v", bl)
 	}
 }

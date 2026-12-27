@@ -179,25 +179,15 @@ func (c *Controller) InjectButton(name string) bool {
 
 // InjectButtonWait runs a named button on the panel goroutine and waits
 // (bounded) until it has run. *RST needs this: its DEFAULT SETUP must land
-// before the commands that follow it, or "*RST;TDIV 2US" ends at 500 us.
+// before the commands that follow it, or "*RST;TDIV 2US" ends at 500 us. False:
+// it did not run, and will not.
 // TRLC-LINKS: REQ-DSO-135
 func (c *Controller) InjectButtonWait(name string, timeout time.Duration) bool {
 	key, ok := KeyName(name)
 	if !ok || !c.hasKey(key) {
 		return false
 	}
-	done := make(chan struct{})
-	select {
-	case c.inject <- func() { c.dropUndo(); c.lcdButton(key); c.keyUp(key); close(done) }:
-	case <-time.After(timeout):
-		return false
-	}
-	select {
-	case <-done:
-		return true
-	case <-time.After(timeout):
-		return false
-	}
+	return c.inTurn(func() { c.dropUndo(); c.lcdButton(key); c.keyUp(key) }, timeout, timeout)
 }
 
 // InjectKnob runs a named knob step (dir ±1, steps≥1) on the panel goroutine.

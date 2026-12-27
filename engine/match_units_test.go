@@ -180,3 +180,37 @@ func TestMatchBytesOnTheWire(t *testing.T) {
 		t.Error("MIL-1553: words that were not sent match")
 	}
 }
+
+// A stream or a trigger told the variant the decoder found in the frames reads
+// them as the decoder does on its own: the two number the variants alike.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-240
+func TestVariantFoundReadsTheSame(t *testing.T) {
+	for proto, spec := range map[int]synth.Spec{
+		SerRCEncode: {Proto: "rcencode"}, SerOOK: {Proto: "ook"}, SerPJDL: {Proto: "pjdl"},
+		SerIRMP: {Proto: "irmp", Set: map[string]string{"code": "kaseikyo"}}, SerIRSIRC: {Proto: "irsirc"},
+	} {
+		b, err := synth.Make(spec, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, ok := LookupSerialDecoder(proto)
+		if !ok {
+			t.Fatalf("no decoder %d", proto)
+		}
+		w := b.Lines[0].Wave(1.1 * b.Period)
+		codes := make([]uint8, int(3*1.1*b.Period*b.NaturalSR))
+		for i := range codes {
+			codes[i] = uint8(56 + 144*w.At(float64(i)/b.NaturalSR))
+		}
+		p := SerialParams{Proto: proto}
+		free := d.Decode(codes, nil, 1/b.NaturalSR, p)
+		if !free.OK || free.FrameBits == 0 {
+			t.Errorf("%s: %d as the variant found (%s)", spec.Proto, free.FrameBits, free.Error)
+			continue
+		}
+		p.Bits = free.FrameBits
+		if told := d.Decode(codes, nil, 1/b.NaturalSR, p); told.Text != free.Text || told.FrameBits != free.FrameBits {
+			t.Errorf("%s: told %d it reads %q, on its own %q", spec.Proto, p.Bits, told.Text, free.Text)
+		}
+	}
+}

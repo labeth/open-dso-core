@@ -149,16 +149,7 @@ func (c *Controller) button(key string) {
 	}
 	switch key {
 	case KeyRunStop:
-		if c.streaming() { // Stream: STOP ends the stream (manual trigger), RUN restarts it
-			c.mu.Lock()
-			s := c.stream
-			c.mu.Unlock()
-			_ = c.setRun(b2ic(streamRuns(s))) // cannot fail
-			return
-		}
-		// Toggle RUN/STOP from the engine's state, not the shadow: a single that
-		// self-stopped moments ago may not be synced into the shadow yet.
-		_ = c.setRun(b2ic(c.eng.Snapshot().Running)) // cannot fail
+		_, _ = c.runControl(RunToggle) // cannot fail; the bus stream, where BUS shows it
 	case KeySingle:
 		if err := c.single1(); err != nil { // Normal + one triggered capture, then stop
 			c.toast("Single: "+err.Error(), noticeFor)

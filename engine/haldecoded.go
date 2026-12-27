@@ -92,6 +92,7 @@ type halDecoded struct {
 	epoch   uint32        // the stream a controller follows; 0 none
 	epochs  uint32
 	stopReq bool          // a controller asked the stream to stop
+	stopOf  uint32        // the stream it asked that of: one started since goes on
 	stopped chan struct{} // closed once the owner stopped the stream asked to stop
 	events  []decodedlines.Event
 	evHead  int
@@ -123,12 +124,13 @@ type halDecoded struct {
 	quiet    float64
 	longest  float64
 	dec      *decode.StreamDecoder
-	base     uint64 // the stream sample the decoder's index 0 is
-	next     uint64 // the next stream sample
-	ordFrom  uint64 // the stream sample the sample time last changed at
-	ordAt    uint64 // its 2 ns ordinal
-	seqNext  uint64 // the board's sequence number of the next block
-	haveSeq  bool   // seqNext is known (a block since the board's stream started)
+	base     uint64    // the stream sample the decoder's index 0 is
+	next     uint64    // the next stream sample
+	ordFrom  uint64    // the stream sample the sample time last changed at
+	ordAt    uint64    // its 2 ns ordinal
+	seqNext  uint64    // the board's sequence number of the next block
+	haveSeq  bool      // seqNext is known (a block since the board's stream started)
+	heard    time.Time // when the last block came
 	pushN    int
 	winMax   int  // the most edges of a line the decoder's window may hold
 	winEdges int  // at least the edges of a line it holds
@@ -337,7 +339,7 @@ func (c *HALCycle) FreezeDecoded(ctx context.Context, epoch uint32) (hit bool, f
 	if s.stopped == nil {
 		s.stopped = make(chan struct{})
 	}
-	s.stopReq = true
+	s.stopReq, s.stopOf = true, epoch
 	stopped := s.stopped
 	s.mu.Unlock()
 	select {
@@ -419,7 +421,10 @@ func (c *HALCycle) decodedStep(ctx context.Context) bool {
 		}
 	}
 	if stop {
-		if s.active {
+		s.mu.Lock()
+		its := s.stopOf == s.epoch
+		s.mu.Unlock()
+		if s.active && its {
 			c.decodedPush(true)
 			c.decodedEnd(nil)
 		}
@@ -430,7 +435,9 @@ func (c *HALCycle) decodedStep(ctx context.Context) bool {
 			s.stopped = nil
 		}
 		s.mu.Unlock()
-		return false
+		if its {
+			return false
+		}
 	}
 	if !s.active {
 		return false
@@ -840,7 +847,11 @@ func (c *HALCycle) decodedBlock(b hal.StreamBlock) {
 			return // the transcript ended in the decode before the gap
 		}
 		if s.next > 0 {
-			s.addEvent(decodedlines.Event{Kind: decodedlines.EventLoss, Sample: s.ord(s.next)})
+			lost := time.Since(s.heard).Seconds()/s.sampleS - float64(blockSamples(b)) // the stream stood still: the time it did
+			if jump {
+				lost = float64(b.First - s.seqNext)
+			}
+			s.addLoss(s.next, lost)
 			s.next++ // the gap's own sample: the decoder restarts past it
 		}
 		s.newDecoder()
@@ -875,7 +886,25 @@ func (c *HALCycle) decodedBlock(b hal.StreamBlock) {
 		}
 	}
 	s.next += uint64(n)
-	s.seqNext, s.haveSeq = b.First+uint64(n), true
+	s.seqNext, s.haveSeq, s.heard = b.First+uint64(n), true, time.Now()
+}
+
+// blockSamples is the samples a line of block b holds.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func blockSamples(b hal.StreamBlock) int {
+	if len(b.Formats) == 0 {
+		return 0
+	}
+	bytes, words := b.Run(0)
+	return len(bytes) + len(words)
+}
+
+// addLoss marks lost samples of the stream, at sample at, in the transcript: one
+// at the least, as a loss of none reads as a stream without gaps.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func (s *halDecoded) addLoss(at uint64, lost float64) {
+	n := uint32(min(max(lost, 1), math.MaxUint32))
+	s.addEvent(decodedlines.Event{Kind: decodedlines.EventLoss, Sample: s.ord(at), Count: n})
 }
 
 // learnB follows line B's extremes for its slicing level.
@@ -987,7 +1016,7 @@ func (s *halDecoded) piece(a, b []uint8) (n, edges int) {
 // marks the loss in the transcript, and says so in the stream's mode.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-415
 func (s *halDecoded) leaveOut(n int) {
-	s.addEvent(decodedlines.Event{Kind: decodedlines.EventLoss, Sample: s.ord(s.base + s.dec.Next())})
+	s.addLoss(s.base+s.dec.Next(), float64(s.dec.Held()+n))
 	s.dec.Skip(n)
 	s.winEdges, s.dense = 0, false
 	s.mu.Lock()
@@ -1067,7 +1096,7 @@ func (s *halDecoded) addEvent(ev decodedlines.Event) {
 			return
 		}
 		s.err = errors.New("decoded host buffer overflow; transcript incomplete")
-		ev = decodedlines.Event{Kind: decodedlines.EventLoss, Sample: ev.Sample}
+		ev = decodedlines.Event{Kind: decodedlines.EventLoss, Sample: ev.Sample, Count: 1} // this event, and what would have followed
 	}
 	if s.evHead > 0 && s.evHead >= len(s.events)/2 {
 		s.events = s.events[:copy(s.events, s.events[s.evHead:])]

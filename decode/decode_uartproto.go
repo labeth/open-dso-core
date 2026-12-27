@@ -28,7 +28,8 @@ type uchar struct {
 // uartChars reads the characters of a line idling high at spb samples a bit:
 // parity "even", "odd" or "none", stops 1 or 2 (only the first is checked,
 // as receivers do). A zero character with its stop bit low whose low run
-// lasts breakBits or more is a break (breakBits 0: none).
+// lasts breakBits or more is a break (breakBits 0: none), as is one the record
+// starts in: a stream's window holds only the end of a long one.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-232
 func uartChars(sl sliced, spb float64, parity string, stops int, breakBits float64) []uchar {
 	out := scratchSlice[uchar](sl.sc, len(sl.edges)/4+1) // a character takes two edges or more
@@ -38,6 +39,10 @@ func uartChars(sl sliced, spb float64, parity string, stops int, breakBits float
 		pc = 1
 	}
 	next := math.Inf(-1)
+	if breakBits > 0 && len(sl.edges) > 0 && sl.edges[0].dir > 0 && sl.edges[0].x >= breakBits*spb {
+		next = sl.edges[0].x
+		out = append(out, uchar{x1: next, kind: kindBreak, low: next / spb})
+	}
 	for k := range len(sl.edges) {
 		e := sl.edges[k]
 		if e.dir >= 0 || e.x < next {

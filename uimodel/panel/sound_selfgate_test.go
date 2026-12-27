@@ -37,6 +37,7 @@ func TestSelfGatedEnvelopeEndsAboveTheFloor(t *testing.T) {
 	now := time.Now()
 	e.next = int(1.2 * e.fs) // between two notes
 	e.run(c, 300*time.Millisecond, &now)
+	c.snd.lcdWS = true // SOUND shows on the LCD
 	if err := c.SoundAction("adsr_arm"); err != nil {
 		t.Fatal(err)
 	}

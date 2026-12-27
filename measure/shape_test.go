@@ -150,3 +150,24 @@ func TestAnEnvelopesTriangle(t *testing.T) {
 		t.Errorf("overshoot %.3g %% (%v %q), want no reading", m.Overshoot, b, why)
 	}
 }
+
+// A slow signal with a ripple on it, no whole period on the screen: the windows
+// about its edges hold whole periods of the ripple, whose frequency is not the
+// signal's. A window that holds the whole swing gives its own.
+// TRLC-LINKS: REQ-DSO-021
+func TestARippleIsNotTheFrequency(t *testing.T) {
+	window := func(ampl float64) EdgeWindow {
+		sig := make([]uint8, 1000)
+		for i := range sig {
+			sig[i] = uint8(math.Round(128 + ampl*math.Sin(2*math.Pi*float64(i)/100)))
+		}
+		return EdgeWindow{Sig: sig, SampleS: 1e-9, Shape: true}
+	}
+	r := &Result{Vpp: 200, Vampl: 200, Vmax: 100, Vmin: -100}
+	if got := r.WithEdgeDetail(1, 0, window(8)); got.HasTiming || got.Freq != 0 {
+		t.Errorf("the ripple's %g Hz is shown", got.Freq)
+	}
+	if got := r.WithEdgeDetail(1, 0, window(100)); !got.HasTiming || math.Abs(got.Freq/1e7-1) > .01 {
+		t.Errorf("the signal's own reads %g Hz, %v", got.Freq, got.HasTiming)
+	}
+}

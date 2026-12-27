@@ -4,13 +4,23 @@
 // Least-squares amplitude/DC for a frequency/phase candidate. Fits never alter
 // the acquisition. Their residual is shown separately, including model error.
 // TRLC-LINKS: REQ-DSO-205
-function precisionFitSignal(y, dt, seedHz, model) {
+// k: each point is the mean of k samples (precisionWindow), and the model is
+// averaged alike: seven samples of 20 MHz at 500 MS/s hold 0.875 of its amplitude.
+function precisionFitSignal(y, dt, seedHz, model, k = 1) {
   if (y.length < 64 || !(dt > 0) || !(seedHz > 0) || seedHz * dt >= .4 || y.length * dt * seedHz < 2)
     throw new Error("Need at least two cycles and enough samples; check the frequency measurement.");
   // TRLC-LINKS: REQ-DSO-205
-  const basis = phase => model === "sine" ? Math.sin(2 * Math.PI * phase) : 1 - 4 * Math.abs((phase - Math.floor(phase)) - .5);
+  const area = phase => { const u = phase - Math.floor(phase); return u < .5 ? 2 * u * u - u : 3 * (u - .5) - 2 * (u * u - .25); }; // the triangle's integral
+  // TRLC-LINKS: REQ-DSO-205
+  const shape = hz => {
+    if (model === "sine") { const loss = precisionLoss(hz * dt / k, k); return phase => loss * Math.sin(2 * Math.PI * phase); }
+    if (k === 1) return phase => 1 - 4 * Math.abs((phase - Math.floor(phase)) - .5);
+    const w = hz * dt;
+    return phase => (area(phase + w / 2) - area(phase - w / 2)) / w;
+  };
   // TRLC-LINKS: REQ-DSO-205
   function trial(hz, phase) {
+    const basis = shape(hz);
     let sx=0, sy=0, sxx=0, sxy=0;
     for (let i=0;i<y.length;i++) {const x=basis((i-(y.length-1)/2)*dt*hz+phase);sx+=x;sy+=y[i];sxx+=x*x;sxy+=x*y[i];}
     const den=sxx-sx*sx/y.length;
@@ -28,23 +38,29 @@ function precisionFitSignal(y, dt, seedHz, model) {
     for(let f=-1;f<=1;f++) for(let p=-1;p<=1;p++) {const r=trial(old.hz+f*df,old.phase+p*dp);if(r.mse<best.mse)best=r;}
     df*=.5;dp*=.5;
   }
+  const basis = shape(best.hz);
   best.fitted=Array.from(y,(_,i)=>best.offset+best.amplitude*basis((i-(y.length-1)/2)*dt*best.hz+best.phase));
   best.residual=Array.from(y,(v,i)=>v-best.fitted[i]);
   best.rms=Math.sqrt(best.mse);
   return best;
 }
 
+// precisionLoss is what the mean of k samples leaves of a tone of x cycles a
+// sample.
+// TRLC-LINKS: REQ-DSO-205
+function precisionLoss(x, k) { const s = Math.sin(Math.PI * x); return k > 1 && s !== 0 ? Math.sin(Math.PI * x * k) / (k * s) : 1; }
+
 // Diagnostic periodic fit: remove harmonic content before reporting residual.
 // This deliberately excludes harmonic distortion and MUST NOT be called ENOB.
 // TRLC-LINKS: REQ-DSO-205
-function precisionPeriodicFit(y, dt, seedHz) {
+function precisionPeriodicFit(y, dt, seedHz, mean = 1) {
   if(y.length<64 || !(dt>0) || !(seedHz>0) || seedHz*dt>=.4 || y.length*dt*seedHz<2)
     throw new Error("Need at least two cycles and enough samples.");
   const n=y.length, harmonics=Math.min(15,Math.floor(.44/(dt*seedHz)),Math.floor((n-8)/4)), m=2*harmonics+1;
   // TRLC-LINKS: REQ-DSO-205
   function trial(hz, keep=false) {
     const a=Array.from({length:m},()=>new Float64Array(m+1));
-    const rows=new Array(n);
+    const rows=new Array(n), loss=Array.from({length:harmonics+1},(_,h)=>precisionLoss(h*hz*dt/mean,mean));
     for(let i=0;i<n;i++) {
       const row=new Float64Array(m);row[0]=1;
       const phase=2*Math.PI*hz*(i-(n-1)/2)*dt;
@@ -52,7 +68,7 @@ function precisionPeriodicFit(y, dt, seedHz) {
       // sample instead of two a harmonic
       const s1=Math.sin(phase),c1=Math.cos(phase);
       let sk=s1,ck=c1;
-      for(let k=1;k<=harmonics;k++){row[2*k-1]=sk;row[2*k]=ck;const sn=sk*c1+ck*s1;ck=ck*c1-sk*s1;sk=sn;}
+      for(let k=1;k<=harmonics;k++){row[2*k-1]=sk*loss[k];row[2*k]=ck*loss[k];const sn=sk*c1+ck*s1;ck=ck*c1-sk*s1;sk=sn;}
       rows[i]=row;
       // the normal-equation row and this sample's term held in locals: m² terms a sample
       const yi=y[i];
@@ -70,7 +86,10 @@ function precisionPeriodicFit(y, dt, seedHz) {
     const fitted=new Array(n);
     for(let i=0;i<n;i++){const row=rows[i];let sum=0;for(let j=0;j<m;j++)sum+=row[j]*c[j];fitted[i]=sum;}
     const residual=Array.from(y,(v,i)=>v-fitted[i]);const sse=residual.reduce((sum,v)=>sum+v*v,0);
-    return {hz,harmonics,amplitude:(Math.max(...fitted)-Math.min(...fitted))/2,offset:c[0],rms:Math.sqrt(sse/(n-m-1)),mse:sse/n,...(keep?{fitted,residual}:{})};
+    // the peaks of the harmonics themselves: the points are means of samples
+    let hi=-Infinity,lo=Infinity;
+    for(let i=0;keep&&i<2048;i++){let v=0;for(let h=1;h<=harmonics;h++){const w=2*Math.PI*h*i/2048;v+=c[2*h-1]*Math.sin(w)+c[2*h]*Math.cos(w);}hi=Math.max(hi,v);lo=Math.min(lo,v);}
+    return {hz,harmonics,amplitude:(hi-lo)/2,offset:c[0],rms:Math.sqrt(sse/(n-m-1)),mse:sse/n,...(keep?{fitted,residual}:{})};
   }
   // Golden-section search around the hardware measurement. The narrow bracket
   // avoids choosing a different spectral peak; reject unsupported short records.
@@ -104,13 +123,15 @@ function updatePrecisionLimits(f) {
 // precisionWindow is the visible part [a, b] of a capture, block-averaged to at
 // most maxN points: its first 4096 samples alone can hold under a cycle of a
 // screen of raw samples. Clipping is judged on the samples before they are
-// averaged.
+// averaged, against the converter's ends (a frame's rail; an 8-bit one stops at
+// 6 and 253, as measure.RailsOf has it).
 // TRLC-LINKS: REQ-DSO-205
-function precisionWindow(sig, a, b, dt, maxN) {
+function precisionWindow(sig, a, b, dt, maxN, rail) {
+  const lo = Math.max(6, rail ? rail[0] : 0), hi = Math.min(253, rail ? rail[1] : 255);
   const start = Math.max(0, Math.floor(a * sig.length)), end = Math.min(sig.length, Math.ceil(b * sig.length));
   for (let i = start; i < end; i++) {
     const v = sig[i];
-    if (!Number.isFinite(v) || v <= 0 || v >= 255) throw new Error("Fit requires an unclipped, valid window.");
+    if (!Number.isFinite(v) || v <= lo || v >= hi) throw new Error("Fit requires an unclipped, valid window.");
   }
   const k = Math.max(1, Math.ceil((end - start) / maxN)), y = [];
   for (let i = start; i + k <= end; i += k) {
@@ -118,7 +139,7 @@ function precisionWindow(sig, a, b, dt, maxN) {
     for (let j = 0; j < k; j++) sum += sig[i + j];
     y.push(sum / k);
   }
-  return { y, dt: dt * k, samples: end - start };
+  return { y, dt: dt * k, k, samples: end - start };
 }
 
 // precisionSampledFrame takes one capture of samples through the raw feed (as
@@ -144,6 +165,8 @@ if(typeof document!=="undefined") {
     const out=document.getElementById("precisionFitResult");
     try {
       if(!frame)throw new Error("No capture yet.");
+      const n=+document.getElementById("precisionChannel").value+1;
+      if(!chanShown(n))throw new Error("CH"+n+" is off: switch it on, or fit another channel.");
       let src=frame;
       if(frame.peak_detect||frame.is_env){
         // the display holds min/max pairs: fit a capture of samples instead
@@ -154,8 +177,9 @@ if(typeof document!=="undefined") {
       }
       const ch=+document.getElementById("precisionChannel").value, model=document.getElementById("precisionModel").value;
       const sig=src["c"+(ch+1)], m=frame["m"+(ch+1)];
-      const w=precisionWindow(sig,view.win.a,view.win.b,src.sample_s||src.col_span_s/src.cols,4096), y=w.y, dt=w.dt;
-      const fit=model==="periodic"?precisionPeriodicFit(y,dt,m&&m.freq):precisionFitSignal(y,dt,m&&m.freq,model);
+      if(!sig||!sig.length)throw new Error("This capture has no samples of CH"+n+".");
+      const w=precisionWindow(sig,view.win.a,view.win.b,src.sample_s||src.col_span_s/src.cols,4096,src.rail), y=w.y, dt=w.dt;
+      const fit=model==="periodic"?precisionPeriodicFit(y,dt,m&&m.freq,w.k):precisionFitSignal(y,dt,m&&m.freq,model,w.k);
       const vpc=frame["vpc"+(ch+1)];
       if(!(vpc>0))throw new Error("Capture calibration unavailable.");
       const rms=fit.rms*vpc, vpp=2*Math.abs(fit.amplitude)*vpc;

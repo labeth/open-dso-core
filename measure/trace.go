@@ -46,13 +46,7 @@ func ComputeTrace(t *sample.Trace, lo, hi int, voltsPerCode, offV, sampleS float
 	}
 	r := computeMin(q, voltsPerCode/256, offV, sampleS, 256, minAmpl)
 	if coupling == 1 && r != nil {
-		mean := r.Vmean
-		r.Vmin -= mean
-		r.Vmax -= mean
-		r.Vtop -= mean
-		r.Vbase -= mean
-		r.Vmean = 0
-		r.Vrms = r.VrmsAC
+		r.blockDC(voltsPerCode / codeParts)
 	}
 	return r
 }

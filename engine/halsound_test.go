@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -237,4 +238,51 @@ func TestHALSoundMarksStayPastALostBlock(t *testing.T) {
 	if in := c.SoundInfo(); in.Losses != 1 {
 		t.Errorf("%d losses told, want 1", in.Losses)
 	}
+}
+
+// noStream is a stream that cannot start, as on a board without the memory for it.
+type noStream struct{ fakeStream }
+
+// TRLC-LINKS: REQ-DSO-265
+func (s *noStream) Start(hal.StreamSpec) error {
+	s.starts.Add(1)
+	return errors.New("no memory for the stream")
+}
+
+type noStreamBoard struct {
+	*halfake.Board
+	st *noStream
+}
+
+// TRLC-LINKS: REQ-DSO-265
+func (b noStreamBoard) Streamer() (hal.Streamer, bool) { return b.st, true }
+
+// While SOUND waits for a stream that cannot start, the captures go on, and it is
+// tried again.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-008
+func TestHALCapturesWhileSoundCannotStart(t *testing.T) {
+	st := &noStream{}
+	inst := instrument.New(loopState(hal.Auto), nil)
+	l, c := NewHALLoop(HALConfig{Board: noStreamBoard{halfake.New(halfake.Config{}), st}, Instrument: inst, IdleWait: time.Millisecond, WaitSlice: time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { l.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	seq := func() uint64 { return inst.Snapshot().Published }
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(time.Minute); !ok(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("no %s: %d starts, frame %d, %+v", what, st.starts.Load(), seq(), c.SoundInfo())
+			}
+			c.LeaseSound(time.Second)
+		}
+	}
+	until("try", func() bool { return st.starts.Load() == 1 })
+	at := seq()
+	until("captures between two tries", func() bool { return seq() >= at+5 })
+	if in := c.SoundInfo(); in.State != "error" || in.Err == "" {
+		t.Errorf("SOUND says %+v", in)
+	}
+	until("second try", func() bool { return st.starts.Load() >= 2 })
 }

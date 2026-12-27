@@ -58,6 +58,13 @@ type Result struct {
 	// in the record (BoundOf).
 	ClipLow  bool `json:"clip_low,omitempty"`
 	ClipHigh bool `json:"clip_high,omitempty"`
+	// PeakLow and PeakHigh: some samples stand at the converter's very end, too
+	// few to move a mean or a level (WithPeaks): the extreme is a bound.
+	PeakLow  bool `json:"-"`
+	PeakHigh bool `json:"-"`
+	// AboutMean: the levels lie about the record's own mean (AC coupling), which a
+	// clipped record has wrong.
+	AboutMean bool `json:"-"`
 
 	HasTiming bool `json:"has_timing"`
 	// EnvTiming marks timing measured on a peak-detect envelope: period,
@@ -93,6 +100,13 @@ type Result struct {
 	// Gaps: the record has gaps (a roll of chunks), and no stretch between them
 	// holds a whole period of what swings in it (OfFrame).
 	Gaps bool `json:"gaps,omitempty"`
+	// PairsFollow: a live picture's pairs follow the signal (PairsResolve), so
+	// that a math trace or an X-Y figure can be drawn from them.
+	PairsFollow bool `json:"pairs_follow,omitempty"`
+	// Said tells of each figure that is not exact or not
+	// there (View.Said): the page shows it so and decides nothing itself. A pointer,
+	// for Results are compared.
+	Said *[]Saying `json:"said,omitempty"`
 	// Dense: the envelope's buckets mostly span the swing, whatever the
 	// samples told of its mean since (EnvAliased).
 	Dense bool `json:"-"`
@@ -137,7 +151,7 @@ func (r *Result) WithEdgeDetail(voltsPerCode, offV float64, windows ...EdgeWindo
 			sq += t.Vrms * t.Vrms
 			count++
 		}
-		if t != nil && !r.HasTiming && t.HasTiming {
+		if t != nil && !r.HasTiming && t.HasTiming && r.wholeEdge(t) { // a ripple's period is not the signal's
 			period.add(t.Period)
 			pos.add(t.PosWidthS)
 			neg.add(t.NegWidthS)
@@ -226,6 +240,7 @@ func (r *Result) Inverted() *Result {
 	c.RiseS, c.FallS = r.FallS, r.RiseS
 	c.RiseCoarse, c.FallCoarse, c.RiseLimS, c.FallLimS = r.FallCoarse, r.RiseCoarse, r.FallLimS, r.RiseLimS
 	c.ClipLow, c.ClipHigh = r.ClipHigh, r.ClipLow
+	c.PeakLow, c.PeakHigh = r.PeakHigh, r.PeakLow
 	c.PosWidthS, c.NegWidthS = r.NegWidthS, r.PosWidthS
 	if r.HasTiming && r.Duty != 0 {
 		c.Duty = 100 - r.Duty
@@ -510,32 +525,46 @@ func ComputeQ8(sig []uint16, voltsPerCode, offV, sampleS float64) *Result {
 	return compute(sig, voltsPerCode/256, offV, sampleS, 256)
 }
 
-// ComputeAcquisition chooses the precision record when available. Coupling
-// 1 removes its mean in the measurement domain, without quantizing samples;
-// coupling 2 grounds the displayed input. The legacy path is already coupled.
+// ComputeAcquisition chooses the precision record when available, else the
+// codes. Coupling 1 removes the record's mean in the measurement domain, without
+// quantizing samples; coupling 2 grounds the displayed input. The samples come as
+// they were read; ones that are coupled already read the same.
 // TRLC-LINKS: REQ-DSO-017
 func ComputeAcquisition(raw []uint8, q []uint16, voltsPerCode, offV, sampleS float64, coupling int, guard ...int) *Result {
-	if len(q) != len(raw) || len(q) == 0 {
-		return Compute(raw, voltsPerCode, offV, sampleS)
+	if len(raw) == 0 {
+		return nil
 	}
-	if len(guard) > 0 && guard[0] > 0 && 2*guard[0] < len(raw) {
-		q = q[guard[0] : len(q)-guard[0]]
-	}
-	if coupling == 2 {
+	if coupling == dsp.CoupleGND {
 		return &Result{}
 	}
-	r := ComputeQ8(q, voltsPerCode, offV, sampleS)
-	if r != nil && coupling == 1 {
-		mean := r.Vmean
-		r.Vmin -= mean
-		r.Vmax -= mean
-		r.Vtop -= mean
-		r.Vbase -= mean
-		r.Vmean = 0
-		r.Vrms = r.VrmsAC
-		r.settle(voltsPerCode / codeParts)
+	var r *Result
+	if len(q) != len(raw) {
+		r = Compute(raw, voltsPerCode, offV, sampleS)
+	} else {
+		if len(guard) > 0 && guard[0] > 0 && 2*guard[0] < len(raw) {
+			q = q[guard[0] : len(q)-guard[0]]
+		}
+		r = ComputeQ8(q, voltsPerCode, offV, sampleS)
+	}
+	if coupling == dsp.CoupleAC {
+		r.blockDC(voltsPerCode / codeParts)
 	}
 	return r
+}
+
+// blockDC takes r's mean out of its levels, as AC coupling shows the record; res
+// is settle's.
+// TRLC-LINKS: REQ-DSO-017, REQ-DSO-096
+func (r *Result) blockDC(res float64) {
+	mean := r.Vmean
+	r.AboutMean = true
+	r.Vmin -= mean
+	r.Vmax -= mean
+	r.Vtop -= mean
+	r.Vbase -= mean
+	r.Vmean = 0
+	r.Vrms = r.VrmsAC
+	r.settle(res)
 }
 
 // codeParts are the parts of a converter code a level can resolve at all: a

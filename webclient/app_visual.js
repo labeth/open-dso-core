@@ -10,7 +10,7 @@
 
 const vis = {
   proto: "", s: null, layer: null, seq: -1, sy: null, sound: false,
-  stream: { next: -1, busy: false, base: NaN, anchor: {}, lastS: 0, rate: 0, on: false, frame: null },
+  stream: { next: -1, busy: false, base: NaN, anchor: {}, lastS: 0, rate: 0, on: false, frame: null, gone: 0, lost: 0 },
   wsOrder: "GRB", ps2Kind: "", dbcText: "", dbcName: "", canPick: new Set(),
   audio: { on: false, kind: "auto", res: null, busy: false, live: false, play: null, gain: 0.6, prevTdiv: 0, setTdiv: 0, sampleS: 0, msg: "", view: "wave" },
   drawT: 0, midiLead: 0, autoStream: false, gapless: null, // gapless: Gap-free as last set here (null: never)
@@ -101,7 +101,8 @@ async function visStreamTick() {
     const p = await r.json(), now = performance.now() / 1000;
     if (vis.s !== s || S.next !== next) return; // another bus or stream since: these lines are not its
     if (S.next < 0) { S.next = p.next; return; } // the newest from here on
-    const lines = p.lines || [];
+    const lines = p.lines || [], gone = Math.max(0, (p.base || 0) - next); // lines the scope let go before they were read
+    if (gone > 0) { S.gone += gone; S.frame = null; visStreamLost(vis.s, now); }
     if (!lines.length) { S.next = p.next; return; }
     const lastS = lines[lines.length - 1].s, lastT = S.base + lastS / VIS_ORD_HZ;
     if (!Number.isFinite(S.base) || lastS < S.lastS || lastT < now - 5) S.anchor = {}; // a new stream, or the clocks seconds apart
@@ -114,9 +115,16 @@ async function visStreamTick() {
     S.lag = Math.min(3, Math.max(lag + 0.08, (S.lag || 0) - 0.0005));
     const frames = [];
     const K = VIS_KINDS[vis.proto] || {};
-    for (const l of lines) visStreamLine(S, l, S.base + l.s / VIS_ORD_HZ, frames, !!K.bytewise, !!K.noteAtEnd);
+    for (const l of lines) {
+      const t = S.base + l.s / VIS_ORD_HZ, lost = /^LOST (\d+)/.exec(l.n || "");
+      if (!lost) { visStreamLine(S, l, t, frames, !!K.bytewise, !!K.noteAtEnd); continue; }
+      visStreamFlush(S, false, frames); // a frame that may go on is cut
+      S.frame = null;
+      S.lost += Math.max(1, +lost[1]);
+      frames.push({ lost: true, t });
+    }
     visStreamFlush(S, false, frames);
-    for (const f of frames) visIngestUnits(vis.s, f.units, f.t, f.note);
+    for (const f of frames) { if (f.lost) visStreamLost(vis.s, f.t); else visIngestUnits(vis.s, f.units, f.t, f.note); }
     S.next = p.next;
     visSound();
     if (visShown()) visDraw();
@@ -131,7 +139,7 @@ function visAskStream(on) {
   if (typeof busStreamAsk !== "undefined") busStreamAsk = { on, until: Date.now() + 5000 };
   if (typeof busScopeWas !== "undefined") busScopeWas = on;
   pageStream(on);
-  vis.stream.next = -1; vis.stream.base = NaN; vis.stream.anchor = {}; vis.stream.lastS = 0; vis.stream.rate = 0; vis.stream.frame = null; vis.stream.lag = 0;
+  vis.stream.next = -1; vis.stream.base = NaN; vis.stream.anchor = {}; vis.stream.lastS = 0; vis.stream.rate = 0; vis.stream.frame = null; vis.stream.lag = 0; vis.stream.gone = 0; vis.stream.lost = 0;
 }
 
 // ---- drawing --------------------------------------------------------------------------
@@ -170,6 +178,12 @@ function visDrawProto(g, W, H) {
 
 // ---- the side panel ---------------------------------------------------------------------
 
+// visLossText is what is missing of the stream the view reads.
+// TRLC-LINKS: REQ-DSO-278
+function visLossText(S) {
+  return (S.lost ? " · lost " + S.lost + " on the scope" : "") + (S.gone ? " · " + S.gone + " older lines not read" : "");
+}
+
 // visSide writes the side panel: its controls (rebuilt for a new bus, or
 // asked: rebuild) and the figures, the view's title and the stream's note.
 // TRLC-LINKS: REQ-DSO-278
@@ -191,7 +205,7 @@ function visSide(rebuild) {
   const gb = $("visGapless");
   if (gb && !(busStreamAsk && Date.now() < busStreamAsk.until)) gb.classList.toggle("on", busScopeStreaming()); // as the scope is, once no ask is pending
   const note = $("visStreamNote");
-  if (note) note.textContent = vis.stream.on ? "gap-free: following the scope's stream" : visStreamed(p) ? "from each capture (gaps between them)" : "";
+  if (note) note.textContent = vis.stream.on ? "gap-free: following the scope's stream" + visLossText(vis.stream) : visStreamed(p) ? "from each capture (gaps between them)" : "";
 }
 
 // visControls are the side panel's controls for a bus: the stream's note,
