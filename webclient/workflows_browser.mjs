@@ -295,6 +295,11 @@ run(async (t) => {
   await page.click("#refConfirmNo");
   await po.wait(300);
   t.ok(sent.length === 0 && (await status()).panel.Refs[0].Gen === gen, "19 cancelled, nothing is written: " + quiet());
+  await page.click("#refClearA");
+  await until(async () => await po.isVisible("refConfirm") && /^Clear REF A/.test(await po.text("refConfirmMsg")), "19 clearing it asks first");
+  await page.click("#refConfirmNo");
+  await po.wait(300);
+  t.ok(sent.length === 0 && (await status()).panel.Refs[0].Gen === gen, "19 cancelled, REF A is kept: " + quiet());
   await page.click("#refShowA"); await po.wait(400); await page.click("#refShowA"); await po.wait(400);
   t.ok(sent.every((s) => !/store|clear/.test(s.body)) && (await status()).panel.Refs[0].Gen === gen, "19 hiding and showing keep the reference: " + quiet());
   await page.evaluate(() => send("tdiv", 200e-6));

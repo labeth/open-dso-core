@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/labeth/open-dso-core/uimodel"
@@ -167,8 +168,9 @@ func (c *Controller) status(s *sv) Status {
 	st.Screen = s.screen.String()
 	st.LampsLit = lampNames(st.Lamps)
 	c.mu.Lock()
-	st.AutosetDone, st.AutosetChanged = c.autosetDone, c.autosetChanged
+	st.AutosetDone, st.AutosetChanged, st.StatsZeroed = c.autosetDone, c.autosetChanged, c.statsZeroed
 	c.mu.Unlock()
+	st.AutosetUndo = c.undoOn(undoAuto)
 	st.Refs = c.RefTags()
 	switch {
 	case u.confirm.kind != confirmNone:
@@ -763,16 +765,39 @@ func (c *Controller) onPanel(fn func()) bool {
 		fn()
 		return true
 	}
+	return c.inTurn(fn, 3*time.Second, 5*time.Second)
+}
+
+// inTurn has the panel goroutine run fn after what it was given before, and waits
+// for it: up to queue to be taken up, up to begin to be begun. False: the panel is
+// busy, and fn is not run later either, when whoever asked has been told so and
+// may ask again. One that has begun is waited for, up to begin once more.
+// TRLC-LINKS: REQ-DSO-135, REQ-DSO-212
+func (c *Controller) inTurn(fn func(), queue, begin time.Duration) bool {
 	done := make(chan struct{})
+	var taken atomic.Bool // by the panel, or given up
 	select {
-	case c.inject <- func() { fn(); close(done) }:
-	case <-time.After(3 * time.Second):
+	case c.inject <- func() {
+		if taken.CompareAndSwap(false, true) {
+			fn()
+			close(done)
+		}
+	}:
+	case <-time.After(queue):
 		return false
 	}
 	select {
 	case <-done:
 		return true
-	case <-time.After(5 * time.Second):
+	case <-time.After(begin):
+	}
+	if taken.CompareAndSwap(false, true) {
+		return false
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(begin):
 		return false
 	}
 }

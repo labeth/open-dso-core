@@ -219,6 +219,7 @@ func TestSoundEnvelopeCapture(t *testing.T) {
 	c.SetSoundSettings(SoundSettings{A4: 440, Ref: "dbu", Cycles: 2, Gate: 1, GateV: 1.5, Page: soundPageADSR})
 	now := time.Now()
 	e.run(c, 300*time.Millisecond, &now)
+	c.snd.lcdWS = true // SOUND shows on the LCD
 	if err := c.SoundAction("adsr_arm"); err != nil {
 		t.Fatal(err)
 	}

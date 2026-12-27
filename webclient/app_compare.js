@@ -341,16 +341,23 @@ WS_HOOKS.push({
 });
 
 // ---- storing over an occupied reference ---------------------------------------
-let refPending = null, refGate = null;
+let refPending = null, refGate = null, refAsk = "";
 // refStore stores the screen as REF slot: an empty slot at once; an occupied
 // one after the inline review names it and what replaces it, focus on Cancel.
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-227
 function refStore(slot, ev) {
   if (!refs[slot]) { refConfirmClose(); saveRef(slot); return; }
+  refReview(slot, "Replace", " with the scope's screen now?", ev);
+}
+// refReview asks before REF slot is lost: act names what is done, the rest of the
+// question follows what it holds.
+// TRLC-LINKS: REQ-DSO-306, REQ-DSO-203
+function refReview(slot, act, rest, ev) {
   refPending = slot;
+  refAsk = act;
   const r = refs[slot];
-  $("refConfirmMsg").textContent = "Replace REF " + slot + " (" + (r.label || refChans(r).map(chanName).join("+") || "stored") + ") with the scope's screen now?";
-  $("refConfirmYes").textContent = "Replace " + slot;
+  $("refConfirmMsg").textContent = act + " REF " + slot + " (" + (r.label || refChans(r).map(chanName).join("+") || "stored") + ")" + rest;
+  $("refConfirmYes").textContent = act + " " + slot;
   if (refGate) refGate.off();
   refGate = releaseGate($("refConfirmYes"), openedByKey(ev));
   $("refConfirm").hidden = false;
@@ -362,16 +369,19 @@ function refConfirmClose(back) {
   refPending = null;
   if (refGate) { refGate.off(); refGate = null; }
   $("refConfirm").hidden = true;
-  if (back && slot) $("refSave" + slot).focus({ preventScroll: true });
+  if (back && slot) $((refAsk === "Clear" ? "refClear" : "refSave") + slot).focus({ preventScroll: true });
 }
 // TRLC-LINKS: REQ-DSO-306
 for (const slot of ["A", "B"]) $("refSave" + slot).onclick = (e) => refStore(slot, e);
+// TRLC-LINKS: REQ-DSO-306, REQ-DSO-203
+for (const slot of ["A", "B"]) $("refClear" + slot).onclick = (e) => { if (refs[slot]) refReview(slot, "Clear", " on the scope, the phone and here?", e); };
 // TRLC-LINKS: REQ-DSO-306
 $("refConfirmNo").onclick = () => refConfirmClose(true);
 gateGuard($("refConfirmYes"), () => refGate, () => {
   const slot = refPending;
   refConfirmClose(true);
-  if (slot) saveRef(slot);
+  if (!slot) return;
+  if (refAsk === "Clear") refAct(slot, "clear"); else saveRef(slot);
 });
 $("refConfirm").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); refConfirmClose(true); } });
 

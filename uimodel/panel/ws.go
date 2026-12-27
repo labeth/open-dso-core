@@ -359,6 +359,7 @@ func (c *Controller) snapInto(s *sv) {
 	s.decLayer, s.decLayerAddr, s.decLayerDir = c.decLayer, c.decLayerAddr, c.decLayerDir
 	s.decDelayNs, s.decDelayAuto, s.decFine, s.spiEye = c.decDelayNs, c.decDelayAuto, c.decFine, c.spiEyeLocked()
 	s.decAuto = c.auto.filled
+	s.autoUndo = c.undo.key == undoAuto && s.now.Before(c.undo.until)
 	s.decMode, s.decTrig, s.decValue, s.streamList = c.decMode, c.decTrig, c.decValue, c.streamList
 	s.hasStream = c.stream != nil
 	_, s.hasSound = c.eng.(soundEngine)
@@ -398,10 +399,10 @@ func (c *Controller) snapInto(s *sv) {
 	s.saverMin, s.offMin, s.screen = c.saverMin, c.offMin, c.screenLocked(s.now)
 	s.ui = c.ui
 	s.snd, s.sndRow = c.snd.Settings(), c.snd.rowInfo()
-	stream := c.stream
+	stream, begins := c.stream, c.streamBegins != 0
 	c.mu.Unlock()
 	if stream != nil && serialProto(s.decProto) && s.decMode == decModeStream {
-		s.streamStopped = !stream.Active()
+		s.streamStopped = !stream.Active() && !begins
 		s.streamMode = stream.Snapshot().Mode
 	}
 }

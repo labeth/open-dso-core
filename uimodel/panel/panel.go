@@ -134,12 +134,11 @@ type Controller struct {
 	hdWindow [2]atomic.Uint64
 	logf     func(string, ...any)
 
-	tdivs      []float64
-	tdivIdx    int
-	running    bool
-	norm       bool
-	single     bool // a single-shot is armed/waiting → SINGLE lamp
-	singleAuto bool // SINGLE took the trigger mode from Auto to Normal: Run brings Auto back
+	tdivs   []float64
+	tdivIdx int
+	running bool
+	norm    bool
+	single  bool // a single-shot is armed/waiting → SINGLE lamp
 
 	zoom    int     // horizontal magnification (1,2,5,10,20,50); 1 = no zoom
 	zoomOff float64 // pan offset of the zoom window, fraction of the record
@@ -215,6 +214,8 @@ type Controller struct {
 	streamWaitSeq uint64
 	streamWaitAt  time.Time
 	streamStarts  int
+	streamBegins  int    // the streamGen of the start under way, 0 without one: Run/Stop stops it
+	streamHalted  int    // the streamGen Stop left when it ended a start
 	streamRefused string // RefuseStream
 
 	// UI state (ADR-TASK-WORKSPACES): written by the panel goroutine, read by
@@ -259,6 +260,7 @@ type Controller struct {
 	ledLit         lampKey   // the lamps lit
 	ledSet         bool
 	ledMu          sync.Mutex        // one lamp update at a time, snapshot to latch (pushLEDs)
+	setupSaving    int               // the slot being written, 0 none (saveSlotThen)
 	lastSetup      int               // the slot last saved or recalled (Save/Recall lamp)
 	lastSetupPrint string            // the settings then (a store without setupCurrent)
 	lastSetupSt    settings.Settings // the setup then, as a save writes it
@@ -268,6 +270,8 @@ type Controller struct {
 	slotSum        [setupSlots + 1]string // the FILE rows' summaries
 	slotWS         [setupSlots + 1]int    // the workspace each slot holds (-1 unknown)
 	remoteNotices  bool                   // show REMOTE notes on the LCD
+	bootWant       string                 // the next boot's target that is being written, "" none
+	bootWriting    bool                   // bootWrite runs
 	bootTarget     hal.BootTarget         // the board's next-boot choice; nil: the board has none
 	saverMin       int                    // Screen saver after this many minutes without input (0 = off)
 	skin           int                    // the colour skin, an index of design.Skins
@@ -337,6 +341,7 @@ type Controller struct {
 	autosetFrom    changeMark
 	autosetDone    uint64
 	autosetChanged []string
+	statsZeroed    uint64 // Status.StatsZeroed
 	// PRINT key: hardcopy saves a screenshot and names the file (shown as a
 	// notice).
 	hardcopy func() (string, error)
@@ -517,9 +522,15 @@ type channelShower interface {
 	SetChannelOn(ch int, on bool)
 }
 
-// pushShown puts the channels shown into a front end that keeps them.
-// TRLC-LINKS: REQ-DSO-212
+// pushShown puts a setup's display where it takes effect: the FFT's window,
+// which every view that draws a spectrum shares, and the channels shown into a
+// front end that keeps them.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-216
 func (c *Controller) pushShown() {
+	c.mu.Lock()
+	win := c.fftWin
+	c.mu.Unlock()
+	framecalc.SetSpectrumWindow(win)
 	cs, ok := c.fe.(channelShower)
 	if !ok {
 		return

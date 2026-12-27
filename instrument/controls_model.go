@@ -24,8 +24,11 @@ type runMemory struct {
 // words, State.Precision).
 var acqModes = [...]hal.AcqMode{hal.Normal, hal.Average, hal.HighRes, hal.PeakDetect, hal.HighRes}
 
-// acqPrecision is the precision mode's number.
-const acqPrecision = 4
+// The numbers of peak detect and of the precision mode.
+const (
+	acqPeak      = 3
+	acqPrecision = 4
+)
 
 // acqModeNumber is state s's mode as Controls and Stats number it.
 // TRLC-LINKS: REQ-DSO-012
@@ -355,13 +358,18 @@ func (m *Model) SetHoldoff(sec float64) float64 {
 
 // SetPulseParams sets the pulse trigger as the UI model gives it: the
 // level a fraction of the source's swing, widths in nanoseconds; the owner
-// places them on the swing it learns (TrigConfig.Placed).
+// places them on the swing it learns (TrigConfig.Placed). A level fraction
+// other than the one kept takes effect: it ends a level set in volts, which an
+// edit of the widths leaves.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (m *Model) SetPulseParams(lvlFrac, wMinNs, wMaxNs float64, cond int) {
+	lvlFrac = ClampFrac(lvlFrac)
 	m.set(func(s *State) {
 		wMinNs, wMaxNs = OrderPair(wMinNs, wMaxNs)
-		s.Qual.PulseLvl, s.Qual.PulseMinNs, s.Qual.PulseMaxNs, s.Qual.PulseCond = ClampFrac(lvlFrac), wMinNs, wMaxNs, ClampCond(cond)
-		s.Trigger.Configs[TrigPulse].Placed = true
+		c := &s.Trigger.Configs[TrigPulse]
+		// a page sends the fraction back through its percent field
+		c.Placed, c.AtLevel = true, c.AtLevel && math.Abs(lvlFrac-s.Qual.PulseLvl) < 1e-6
+		s.Qual.PulseLvl, s.Qual.PulseMinNs, s.Qual.PulseMaxNs, s.Qual.PulseCond = lvlFrac, wMinNs, wMaxNs, ClampCond(cond)
 	})
 }
 
@@ -402,7 +410,7 @@ func (m *Model) SetVideoParams(std, line int, neg bool) {
 	if std != 1 {
 		std = 0
 	}
-	line = max(line, 0)
+	line = min(max(line, 0), MaxVideoLine)
 	m.set(func(s *State) {
 		s.Qual.VideoStd, s.Qual.VideoLine, s.Qual.VideoNeg = std, line, neg
 		s.Trigger.Configs[TrigVideo].Placed = true

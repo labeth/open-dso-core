@@ -31,3 +31,10 @@ const code = source.slice(source.indexOf('let runAsked'), source.indexOf('$("sin
   assert.equal(running,true,'presses while one is pending send nothing more');
   console.log('ALL PASS');
 })().catch(e=>{console.error(e);process.exit(1);});
+// The button stops the scope's bus stream too, for which the captures are stopped.
+{
+  const from = source.indexOf('function runStops'), c = {};
+  vm.createContext(c); vm.runInContext(source.slice(from, source.indexOf('\n', from)) + ';this.f = runStops;', c);
+  for (const [s, want] of [[{running:true}, true], [{running:false}, false], [{running:false, stream:{state:'STREAM'}}, true],
+    [{running:false, stream:{state:'START'}}, true], [{running:false, stream:{state:'STOPPED'}}, false]]) assert.equal(c.f(s), want, JSON.stringify(s));
+}

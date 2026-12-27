@@ -16,6 +16,10 @@ $("run").onclick = async () => {
     if (r.ok && st) { st.running = !!r.applied; st.single = false; applyStatus(); }
   } finally { runAsked = false; }
 };
+// runStops: Run/Stop stops something: the captures, or the scope's bus stream,
+// for which the captures are stopped.
+// TRLC-LINKS: REQ-DSO-204
+function runStops(s) { return !!s.running || !!s.stream && (s.stream.state === "STREAM" || s.stream.state === "START"); }
 // TRLC-LINKS: REQ-DSO-204
 $("single").onclick = async () => {
   if (!(await send("single", 1)).ok) return;

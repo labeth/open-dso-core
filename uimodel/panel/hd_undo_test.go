@@ -332,7 +332,7 @@ func TestHDHowNoticesEnd(t *testing.T) {
 	h.saveSetup(1)
 	h.publish()
 	r.draw()
-	if r.v.Notice.Line2 != "Not saved" {
+	if r.v.Notice.Line1 != "Setup 1 not saved" || r.v.Notice.Line2 != "No room" {
 		t.Errorf("a failed save says %q", r.says())
 	}
 	r.tap(touchui.TargetNotice) // a failure that offers nothing: read, it goes

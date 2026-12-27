@@ -396,6 +396,7 @@ type sv struct {
 	decDelayAuto, decFine             bool
 	spiEye                            decode.SPIEye
 	decAuto                           bool // the settings are what Auto filled in
+	autoUndo                          bool // the Autoset row offers its undo
 	decFormat                         int
 	decMode, decTrig, decValue        int
 	streamList                        bool

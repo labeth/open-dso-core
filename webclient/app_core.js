@@ -419,9 +419,9 @@ function applyStatus() {
   markShow(); // a marker being dragged stays where the hand is
   // The button shows the ACTION you can take: running → press to STOP, stopped →
   // press to RUN (green run / red stop). Redundant glyph + word.
-  upd($("run"), "textContent", st.running ? "Stop" : "Run");
-  $("run").classList.toggle("is-stop", !!st.running);
-  $("run").classList.toggle("is-run", !st.running);
+  upd($("run"), "textContent", runStops(st) ? "Stop" : "Run");
+  $("run").classList.toggle("is-stop", runStops(st));
+  $("run").classList.toggle("is-run", !runStops(st));
   setFromStatus($("mode"), st.norm ? 1 : 0);
   setFromStatus($("slope"), st.trig_rising ? 1 : 0);
   setFromStatus($("source"), st.trig_source || 0);
@@ -1127,12 +1127,33 @@ const AUTOSET_WAIT_MS = 30000;
 // scopeSweeps reports an Auto running, this page's or one begun elsewhere.
 // TRLC-LINKS: REQ-DSO-204
 function scopeSweeps() { return autosetBusy || !!(st && st.panel && st.panel.AutosetBusy); }
+// autosetCancel is a second press of Auto: it ends the sweep, as on the scope, once
+// the scope has the first; the sweep's own wait then says that it was cancelled.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
+async function autosetCancel() {
+  await autosetAsked;
+  if (!autosetBusy) return; // it ended meanwhile: no press of a new one
+  try { await fetch("/api/panel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ end: true }), ...within(WRITE_WAIT_MS) }); }
+  catch (e) { toast("Autoset not cancelled: no answer from the scope", "warn"); }
+}
+// autosetUndo puts back what the last Auto changed.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
+async function autosetUndo() {
+  let why = "no answer from the scope";
+  try {
+    const r = await fetch("/api/sheets/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: "sys.autoset", action: "undo" }), ...within(WRITE_WAIT_MS) });
+    const got = await r.json();
+    if (got.ok) { toast("Autoset undone: the settings are as before"); return; }
+    why = got.error || why;
+  } catch (e) { }
+  toast("Autoset not undone: " + why, "warn");
+}
 // autoset runs the scope's AUTO for the workspace this page shows, or for
 // workspace forWs ("scope": the eye's fit wants SCOPE's edge-triggered
 // framing, not BUS's frame-start trigger).
 // TRLC-LINKS: REQ-DSO-204, REQ-DSO-226, REQ-DSO-315
 async function autoset(forWs) {
-  if (autosetBusy) return;
+  if (autosetBusy) { if (typeof forWs !== "string") autosetCancel(); return; }
   autosetBusy = true;
   let finishAutoset, completed = false, why = "no answer from the scope";
   autosetDone = new Promise(resolve => { finishAutoset = resolve; });
@@ -1183,7 +1204,10 @@ async function autoset(forWs) {
     // what the scope's AUTO did, as its notice says ("AUTO: 2 cycles, C1 500mV/div");
     // BUS says what it found itself
     const p = st.panel || {};
-    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(p.Notice);
+    // TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
+    const undo = p.AutosetUndo ? { label: "Undo", run: autosetUndo } : null;
+    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(p.Notice.replace(/ · Help, Autoset, .*$/, ""), "", undo);
+    else if (undo) toast("Autoset is done", "", undo);
   } catch (e) {
     completed = false;
   } finally {

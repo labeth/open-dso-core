@@ -30,16 +30,23 @@ func OrderPair(lo, hi float64) (float64, float64) {
 	return lo, hi
 }
 
-// ClampFrac clamps a level fraction to [0, 1].
+// A trigger level given as a share of the signal's swing keeps clear of its top
+// and base, where the noise alone would cross it.
+const (
+	MinLevelFrac = .05
+	MaxLevelFrac = .95
+)
+
+// MaxVideoLine is the last line a video trigger may name (PAL's; 0: any).
+const MaxVideoLine = 625
+
+// ClampFrac clamps a level fraction to [MinLevelFrac, MaxLevelFrac].
 // TRLC-LINKS: REQ-DSO-011
 func ClampFrac(f float64) float64 {
-	if f < 0 {
-		return 0
+	if !(f > MinLevelFrac) {
+		return MinLevelFrac
 	}
-	if f > 1 {
-		return 1
-	}
-	return f
+	return math.Min(f, MaxLevelFrac)
 }
 
 // ClampEresLen clamps a boxcar length to [3, MaxEresLen] and makes it odd

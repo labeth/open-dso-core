@@ -36,6 +36,10 @@ type Status struct {
 	// that started it books them as its own)
 	AutosetDone    uint64
 	AutosetChanged []string `json:",omitempty"`
+	AutosetUndo    bool     `json:",omitempty"` // the Autoset row's undo is offered
+	// StatsZeroed counts the times the statistics were zeroed by hand, on the
+	// scope or a remote: a page, which counts its own, begins anew with them.
+	StatsZeroed uint64 `json:",omitempty"`
 	// what REF A and B hold: a page reads them again (GET /api/refs) when
 	// one changes
 	Refs [2]RefTag
@@ -277,4 +281,14 @@ type SoundSettings struct {
 	PreS     float64 `json:"pre_s"`     // a triggered take's seconds before the trigger
 	PostS    float64 `json:"post_s"`    // and after it
 	TrigGate bool    `json:"trig_gate"` // a take's trigger is the gate (Gate, GateV), not the TRIG settings
+}
+
+// CursorReadout is the manual cursors' reading on one channel: the time cursors'
+// times from the trigger and the trace's volts there (NaN where there is none),
+// and the volts of the voltage cursors.
+type CursorReadout struct {
+	On    bool
+	Time  [2]float64
+	Trace [2]float64
+	Level [2]float64
 }

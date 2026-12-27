@@ -464,7 +464,7 @@ func trigRows() []*row {
 		def: func(c *Controller) error { return c.editPulse(func() { c.pulseCond = 0 }, false) },
 	}
 	pulseLevel := numRow("trig.pulse_level", "Pulse level", "%", func(s *sv) float64 { return math.Round(s.pulse[0] * 100) },
-		constLim(5, 95), constStep(5),
+		constLim(100*instrument.MinLevelFrac, 100*instrument.MaxLevelFrac), constStep(5),
 		func(c *Controller, v float64) error {
 			c.placePulse()
 			return c.editPulse(func() { c.pulseLvl = v / 100 }, false)
@@ -508,13 +508,13 @@ func trigRows() []*row {
 	}
 	slopeMax.def = func(c *Controller) error { return slopeMax.setN(c, 1e-6) }
 	slopeLow := numRow("trig.slope_low", "Low level", "%", func(s *sv) float64 { return math.Round(s.slope[0] * 100) },
-		constLim(5, 95), constStep(5),
+		constLim(100*instrument.MinLevelFrac, 100*instrument.MaxLevelFrac), constStep(5),
 		func(c *Controller, v float64) error { return c.editSlope(func() { c.slopeLo = v / 100 }, false, false) }, fmtPct)
 	slopeLow.help, slopeLow.rel, slopeLow.why = "Lower threshold, % of the signal swing.", isSlope, whySlope
 	slopeLow.presets = func(*sv) []preset { return []preset{{t: "10 %", v: 10}, {t: "20 %", v: 20}, {t: "30 %", v: 30}} }
 	slopeLow.def = func(c *Controller) error { return slopeLow.setN(c, 20) }
 	slopeHigh := numRow("trig.slope_high", "High level", "%", func(s *sv) float64 { return math.Round(s.slope[1] * 100) },
-		constLim(5, 95), constStep(5),
+		constLim(100*instrument.MinLevelFrac, 100*instrument.MaxLevelFrac), constStep(5),
 		func(c *Controller, v float64) error { return c.editSlope(func() { c.slopeHi = v / 100 }, true, false) }, fmtPct)
 	slopeHigh.help, slopeHigh.rel, slopeHigh.why = "Upper threshold, % of the signal swing.", isSlope, whySlope
 	slopeHigh.presets = func(*sv) []preset { return []preset{{t: "70 %", v: 70}, {t: "80 %", v: 80}, {t: "90 %", v: 90}} }
@@ -529,7 +529,7 @@ func trigRows() []*row {
 		def:  func(c *Controller) error { return c.editVideo(func() { c.videoStd = 0 }) },
 	}
 	videoLine := numRow("trig.video_line", "Line", "", func(s *sv) float64 { return float64(s.video[1]) },
-		constLim(0, 625), constStep(1),
+		constLim(0, instrument.MaxVideoLine), constStep(1),
 		func(c *Controller, v float64) error { return c.editVideo(func() { c.videoLine = int(math.Round(v)) }) },
 		func(v float64) string { return strconv.Itoa(int(math.Round(v))) })
 	videoLine.help, videoLine.rel, videoLine.why = "Video line to trigger on.", isVideo, "Type = Video"
@@ -752,10 +752,7 @@ func acqRows() []*row {
 			return o
 		},
 		get: func(s *sv) int {
-			if s.st.AcqMode == engine.AcqPeak && s.st.PeakWhy != "" {
-				return engine.AcqNormal // what is recorded; the choice stays for a setting that has it
-			}
-			return s.st.AcqMode
+			return s.st.AcqRuns() // the choice stays for a setting that has it
 		},
 		parse: func(_ *sv, t string) (int, bool) { return engine.AcqPeak, strings.EqualFold(t, "Peak") }, // not here: setAcqMode says why
 		set:   func(c *Controller, v int) error { return c.setAcqMode(v) },
@@ -2308,9 +2305,12 @@ func sysRows() []*row {
 	}
 	auto := &row{
 		id: "sys.autoset", label: "Autoset", kind: wsview.Action,
-		help: "Find the signals and set scales and trigger (also the Auto key).",
-		acts: func(*sv) []act {
-			return []act{{id: "autoset", t: "Run autoset", run: func(c *Controller) error { c.runAuto(); return nil }}}
+		help: "Find the signals and set scales and trigger (also the Auto key). Undo puts the settings of before back, until one is changed.",
+		acts: func(s *sv) []act {
+			return []act{
+				{id: "autoset", t: "Run autoset", run: func(c *Controller) error { c.runAuto(); return nil }},
+				{id: "undo", t: "Undo", dim: !s.autoUndo, undo: undoAuto, run: (*Controller).undoAutoset},
+			}
 		},
 	}
 	def := &row{

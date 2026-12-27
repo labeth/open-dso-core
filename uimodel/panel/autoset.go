@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
@@ -97,33 +99,150 @@ func (c *Controller) runAutosetFor(stop chan struct{}, ws wsview.WS, view int) {
 	c.syncStream(true) // a stream ends (a page's AUTO while BUS streams): the sweep reads live captures
 	c.waitSoundOff(stop)
 	g := goalFor(ws, view)
-	entry := c.autoEntryNow()
-	c.autoClearMatch(entry)
+	entry, framed := c.autoEntryNow(), false
+	defer func() { c.offerAutoUndo(entry, framed) }()
 	if ws == wsview.Compare {
 		if note, ok := c.compareAuto(); ok {
+			c.zoomOut()
 			c.toast(note, autoNoticeFor)
+			framed = true
 			return
 		}
 	}
+	defer c.autoSuspend(entry)()
+	c.autoClearMatch(entry)
 	c.autoShow(&entry)
 	res, ok := c.autosetSweep(stop, g)
 	if !ok {
 		c.endedAuto(stop, entry)
 		return
 	}
-	var framed [maxChans]bool
-	for ch := range framed {
-		framed[ch] = has(res.m[ch])
+	var seen [maxChans]bool
+	for ch := range seen {
+		seen[ch] = has(res.m[ch])
 	}
-	c.autoShowOnly(entry, framed)
+	c.autoShowOnly(entry, seen)
 	c.offAsBefore(entry)
 	if g.spectrum {
 		c.spectrumAuto(stop, &res)
 	}
+	c.zoomOut() // what was framed is the screen, not a part of it
 	if g.cursors {
 		c.measureCursors()
 	}
 	c.toast(autoNotice(g, res, c.vdivAt), autoNoticeFor)
+	framed = true
+}
+
+// zoomOut ends the horizontal zoom.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-212
+func (c *Controller) zoomOut() { _ = c.setZoom(1) } // 1 is always offered
+
+// autoSuspend switches off what of e keeps captures from AUTO's sweep: the zone
+// trigger, a mask test that stops at a fail, and a holdoff longer than the sweep
+// waits for a capture. The function returned puts them back, however AUTO ended,
+// and says so.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-014
+func (c *Controller) autoSuspend(e autoEntry) func() {
+	var names []string
+	var back []func()
+	off := func(name string, end, again func()) {
+		end()
+		names, back = append(names, name), append(back, again)
+	}
+	if z, ok := c.eng.(interface{ SetZoneMode(int) }); ok && e.zone != instrument.ZoneOff {
+		off("zone trigger", func() { z.SetZoneMode(instrument.ZoneOff) }, func() { z.SetZoneMode(e.zone) })
+	}
+	if e.mask == maskStops {
+		off("mask test", func() { c.eng.SetMaskMode(0) }, func() { c.eng.SetMaskMode(e.mask) })
+	}
+	if e.holdoff >= sweepGap.Seconds() {
+		off("holdoff", func() { c.eng.SetHoldoff(0) }, func() { c.eng.SetHoldoff(e.holdoff) })
+	}
+	return func() {
+		if len(names) == 0 {
+			return
+		}
+		for _, f := range back {
+			f()
+		}
+		last := len(names) - 1
+		said := names[last]
+		if last > 0 {
+			said = strings.Join(names[:last], ", ") + " and " + said
+		}
+		c.addToNotice(said+" on again", "AUTO: ")
+	}
+}
+
+// maskStops is the mask test that stops the scope at a fail.
+const maskStops = 2
+
+// addToNotice adds t to the notice that is up, or puts it up after head.
+// TRLC-LINKS: REQ-DSO-211
+func (c *Controller) addToNotice(t, head string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if now := c.now(); c.ui.notice != "" && now.Before(c.ui.noticeUnt) {
+		c.toastLocked(c.ui.notice+" · "+t, max(c.ui.noticeUnt.Sub(now), noticeFor))
+		return
+	}
+	c.toastLocked(head+t, noticeFor)
+}
+
+// offerAutoUndo offers what an AUTO that framed something replaced (e) back: the
+// Autoset row's Undo, on the scope and on a page. The key again is a new AUTO.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-137
+func (c *Controller) offerAutoUndo(e autoEntry, framed bool) {
+	if !framed || c.touchLayout() { // which has Undo on the screen
+		return
+	}
+	after := c.setupMarkNow()
+	c.mu.Lock()
+	c.undo = undoOffer{key: undoAuto, until: c.now().Add(autoUndoFor), after: after, done: undoneText(undoAuto), put: func() { c.undoAuto(e) }}
+	c.mu.Unlock()
+	c.addToNotice(autoUndoHow, "AUTO: ")
+}
+
+// autoUndoFor is how long AUTO can be undone: its Undo is on a menu.
+const autoUndoFor = time.Minute
+
+// autoUndoHow says where the undo of AUTO is; the web page, which has its own
+// button for it, leaves this off (app_core.js).
+const autoUndoHow = "Help, Autoset, F2 to undo"
+
+// closed reports a sweep's stop channel closed: a second press cancelled it.
+// TRLC-LINKS: REQ-DSO-137
+func closed(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// undoAuto puts back what AUTO changed, with what only one that framed something
+// changes.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-137
+func (c *Controller) undoAuto(e autoEntry) {
+	c.restoreAuto(e, true)
+	c.mu.Lock()
+	c.zoom, c.zoomOff = e.zoom, e.zoomOff
+	c.curT, c.curV, c.curVCh = e.curT, e.curV, e.curVCh
+	c.ui.specF, c.ui.specFSet = e.specF, e.specFSet
+	c.mu.Unlock()
+	c.pushLEDs()
+}
+
+// undoAutoset is the Autoset row's Undo.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-137
+func (c *Controller) undoAutoset() error {
+	if !c.undoOn(undoAuto) {
+		return errors.New("Autoset: nothing to undo, a setting changed since") //nolint:staticcheck // a notice
+	}
+	c.takeUndo()
+	return nil
 }
 
 // autoEntry is what AUTO changes, as it stood when AUTO was pressed: an AUTO
@@ -140,6 +259,17 @@ type autoEntry struct {
 	rising        bool
 	level         instrument.TrigLevelSaved
 	norm, running bool
+	single        bool      // a single shot was armed
+	replaced      hal.Sweep // the trigger mode a single shot, armed or taken, replaced
+	shot          bool      // there was one
+	zone, mask    int       // the zone trigger and the mask test
+	holdoff       float64
+	zoom          int
+	zoomOff       float64
+	curT, curV    [2]float64
+	curVCh        int
+	specF         float64
+	specFSet      bool
 	acq           int // the acquisition mode chosen
 	proto, mode   int
 	auto          autoWatch
@@ -175,7 +305,11 @@ func (c *Controller) autoEntryNow() autoEntry {
 	st := c.eng.Snapshot()
 	e := autoEntry{
 		tdiv: st.TdivSet(), trig: st.TrigType, src: st.TrigSource, rising: st.TrigRising, level: c.lv.SaveTrigLevelIn(st),
-		norm: st.Norm, running: st.Running, acq: st.AcqMode,
+		norm: st.Norm, running: st.Running, single: st.Running && st.Single, acq: st.AcqMode,
+		zone: st.ZoneMode, mask: st.MaskMode, holdoff: st.HoldoffS,
+	}
+	if x, ok := c.eng.(interface{ SingleReplaced() (hal.Sweep, bool) }); ok {
+		e.replaced, e.shot = x.SingleReplaced()
 	}
 	e.serial = st.SerialMode != 0
 	if c.fe != nil {
@@ -186,6 +320,8 @@ func (c *Controller) autoEntryNow() autoEntry {
 	c.mu.Lock()
 	e.proto, e.mode, e.auto = c.decProto, c.decMode, c.auto
 	e.eye, e.eyeKey, e.eyeVotes = c.spiEye, c.spiEyeKey, c.spiEyeVotes
+	e.zoom, e.zoomOff, e.curT, e.curV, e.curVCh = c.zoom, c.zoomOff, c.curT, c.curV, c.curVCh
+	e.specF, e.specFSet = c.ui.specF, c.ui.specFSet
 	c.mu.Unlock()
 	s := c.snap()
 	e.rows = map[string]rowState{}
@@ -286,10 +422,28 @@ func (c *Controller) restoreAuto(e autoEntry, watch bool) {
 		}
 		c.switchChan(c.chOf(e.src), false)
 	}
-	c.eng.SetNorm(e.norm)
-	c.eng.SetRunning(e.running)
+	c.autoRunBack(e)
+}
+
+// autoRunBack puts the trigger mode and Run, Stop or Single of e back: the next Run
+// after a single shot goes to the mode it replaced.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-011
+func (c *Controller) autoRunBack(e autoEntry) {
+	if !e.shot {
+		c.eng.SetNorm(e.norm)
+	} else {
+		c.eng.SetNorm(e.replaced == hal.NormalSweep)
+		c.eng.SetSingle() // which notes what it replaces, also of a shot that was taken
+	}
+	switch {
+	case !e.single:
+		c.eng.SetRunning(e.running)
+	case !e.shot:
+		c.eng.SetSingle()
+	}
+	st := c.eng.Snapshot()
 	c.mu.Lock()
-	c.norm, c.running = e.norm, e.running
+	c.norm, c.running, c.single = st.Norm, st.Running, st.Single
 	c.mu.Unlock()
 }
 

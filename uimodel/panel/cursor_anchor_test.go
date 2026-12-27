@@ -318,6 +318,10 @@ func TestTimeCursorsOnAStoppedRecordAtAnotherTimeDiv(t *testing.T) {
 		if v[0] != want {
 			t.Errorf("at %g us/div, zoom %d, the cursors read %v V, at the record's own %v", x.tdiv*1e6, x.zoom, v[0], want)
 		}
+		// SCPI is told the same, at the same times
+		if r := c.CursorReadout(0); r.Trace != want || math.Abs(r.Time[0]+250e-6) > 1e-9 || math.Abs(r.Time[1]-350e-6) > 1e-9 {
+			t.Errorf("at %g us/div, zoom %d, CRVA? is told %+v, want %v V at -250 and 350 us", x.tdiv*1e6, x.zoom, r, want)
+		}
 	}
 	c.mu.Lock()
 	c.zoom, c.zoomOff = 1, 0

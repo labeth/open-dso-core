@@ -54,6 +54,7 @@ var PageRows = []RowSpec{
 	{"curs.mode", KindEnum, ""},
 	{"curs.a", KindNumber, "s"},
 	{"curs.b", KindNumber, "s"},
+	{"meas.stats", KindAction, ""},
 	{"cmp.math", KindEnum, ""},
 	{"cmp.store_a", KindAction, ""},
 	{"cmp.mask", KindEnum, ""},

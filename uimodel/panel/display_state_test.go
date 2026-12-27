@@ -69,7 +69,7 @@ func TestDisplayStateAccessors(t *testing.T) {
 		t.Fatal("SetTraceOn(1, false)")
 	}
 	c.SetCursorsOn(true)
-	if on, _, _, _ := c.CursorState(); !on || !c.CursorsOn() {
+	if !c.CursorReadout(0).On || !c.CursorsOn() {
 		t.Fatal("SetCursorsOn(true)")
 	}
 	c.SetMeasOn(true)

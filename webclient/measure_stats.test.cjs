@@ -40,6 +40,19 @@ assert.equal(c.count("1:Vpp"), 20, 'counted from zero');
 assert.equal(c.measNote(), "settings changed", 'still said after 20 captures in 0.2 s');
 now += 4000;
 assert.equal(c.measNote(), "", 'and gone after 4 s');
+// another bandwidth limit, or anything else a reading depends on, is a new population
+for (const change of [{ bwl1: true }, { bwl1: true, scale_gen: 9 }]) {
+  c.st = { tdiv_s: 1e-4, ...change };
+  c.frame = { seq: c.frame.seq + 1, meas_seq: c.frame.seq + 1, m1: m(25e-9) }; c.measAccumulate();
+  assert.equal(c.count("1:Vpp"), 1, JSON.stringify(change));
+}
+// TRLC-LINKS: REQ-DSO-217
+c.measRender = () => {};
+// zeroed on the scope or another page: this page begins anew with it
+c.st = { ...c.st, panel: {} }; c.measFollowZero();
+assert.equal(c.count("1:Vpp"), 1, 'the first status is no zeroing');
+c.st = { ...c.st, panel: { StatsZeroed: 1 } }; c.measFollowZero();
+assert.equal(c.count("1:Vpp"), 0, 'zeroed on the scope');
 // a clipped record's peaks and a rise the samples do not resolve are bounds:
 // marked, counted, and no mean of them (REQ-DSO-311)
 assert.equal(JSON.stringify(c.measBound("Vpp", { clip_high: true })), '{"mark":">","why":"Clipped"}');

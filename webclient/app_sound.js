@@ -892,6 +892,7 @@ CAPS_HOOKS.push(() => {
 // TRLC-LINKS: REQ-DSO-274
 function sndLeave() {
   const was = snd.audio.on;
+  if (snd.report && (snd.report.adsr === "armed" || snd.report.adsr === "capturing")) sndPost({ action: "adsr_cancel" });
   sndClientStop(snd);
   clearInterval(sndTimer);
   if (was) { sndListen(false); toast("Listen stopped: the scope captures again"); }

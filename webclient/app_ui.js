@@ -300,14 +300,21 @@ let toastT = 0;
 // toast shows a one-line notice at the bottom of the workspace for a few seconds
 // (kind "warn" or "err" tints it). It is also an aria-live announcement.
 // TRLC-LINKS: REQ-DSO-219
-function toast(msg, kind) {
+function toast(msg, kind, act) {
   const el = $("toast");
   if (!el) return;
   el.textContent = msg;
+  if (act) { // one button: what label says, and the toast goes
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn"; b.textContent = act.label;
+    // TRLC-LINKS: REQ-DSO-219
+    b.onclick = () => { el.hidden = true; act.run(); };
+    el.append(" ", b);
+  }
   el.className = "toast" + (kind ? " is-" + kind : "");
   el.hidden = false;
   clearTimeout(toastT);
-  toastT = setTimeout(() => { el.hidden = true; }, Math.max(2600, Math.min(7000, msg.length * 70)));
+  toastT = setTimeout(() => { el.hidden = true; }, act ? 10000 : Math.max(2600, Math.min(7000, msg.length * 70)));
 }
 
 // ---- canvases -------------------------------------------------------------------

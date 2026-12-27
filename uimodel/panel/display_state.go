@@ -3,7 +3,11 @@
 package panel
 
 import (
+	"math"
+
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel"
 )
 
 // Display-state accessors for the SCPI handler (scpi.Display): the panel
@@ -129,8 +133,33 @@ func (c *Controller) SetCursorsOn(on bool) {
 	c.pushLEDs()
 }
 
-// SetMeasOn shows or hides the measurement panel (SCPI PACU adds a
-// measurement to the display).
+// AddMeas puts measurement id ("pkpk") of channel ch on the display beside those
+// chosen (SCPI PACU), as its row does; false for one the scope does not show.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-217
+func (c *Controller) AddMeas(id string, ch int) bool {
+	p := measIndex(id)
+	if p < 0 || ch < 0 || ch >= c.nch {
+		return false
+	}
+	chans := 1 << ch
+	c.mu.Lock()
+	has := false
+	for _, it := range c.meas {
+		if it.param == p {
+			has = has || it.ch == ch
+			chans |= 1 << it.ch
+		}
+	}
+	c.mu.Unlock()
+	if has {
+		c.SetMeasOn(true) // where it is
+		return true
+	}
+	c.setMeasParam(p, chans)
+	return true
+}
+
+// SetMeasOn shows or hides the measurement panel.
 // TRLC-LINKS: REQ-DSO-136
 func (c *Controller) SetMeasOn(on bool) {
 	c.mu.Lock()
@@ -139,12 +168,28 @@ func (c *Controller) SetMeasOn(on bool) {
 	c.pushLEDs()
 }
 
-// CursorState reports the manual cursors for SCPI CRVA?: on, the type
-// (0 time / 1 volts) and both cursors' screen fractions where the screen
-// shows their signal times and levels now (x left->right, y top->bottom;
-// beyond 0..1 off the screen).
-// TRLC-LINKS: REQ-DSO-136
-func (c *Controller) CursorState() (on bool, typ int, x, y [2]float64) {
+// CursorReadout is the manual cursors as the panel reads them on channel ch, for
+// SCPI CRVA?: the same times and volts its readout shows, whatever the zoom, the
+// pan or a time/div changed on a stopped record. The volts of the trace are NaN
+// where there is none to read, or none at the settings of now.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-217
+func (c *Controller) CursorReadout(ch int) uimodel.CursorReadout {
 	s := c.snap()
-	return s.curOn, s.curType, s.curX, s.curY
+	r := uimodel.CursorReadout{On: s.curOn, Trace: [2]float64{math.NaN(), math.NaN()}}
+	if !r.On || ch < 0 || ch >= s.nch {
+		return r
+	}
+	r.Time[0], r.Time[1] = cursorTimes(s)
+	r.Level[0], r.Level[1] = cursorVolts(s, ch)
+	if c.frameFn != nil {
+		c.frameFn(func(f *sample.Frame) {
+			if f == nil || !f.Reads(s.st.Running, s.st.ScaleGen) {
+				return
+			}
+			if v, ok := cursorTraceVolts(f, s); ok[ch] {
+				r.Trace = v[ch]
+			}
+		})
+	}
+	return r
 }

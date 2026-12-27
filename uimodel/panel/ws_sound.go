@@ -489,11 +489,17 @@ func (c *Controller) soundAutoFit(stop chan struct{}) {
 		return
 	}
 	e.LeaseSound(3 * time.Second)
+	was, off := c.vposs(), [2]float64{c.fe.OffsetReqV(0), c.fe.OffsetReqV(1)}
 	var done [2]bool
 	active, state := false, ""
 	for try := 0; try < 8 && (!done[0] || !done[1]); try++ {
 		select {
 		case <-stop:
+			for ch := range 2 {
+				_ = c.setVdivPos(ch, was[ch])
+				c.lv.SetOffset(ch, off[ch])
+			}
+			c.toast("AUTO cancelled: V/div and offsets are as before", autoNoticeFor)
 			return
 		case <-time.After(400 * time.Millisecond): // the front end settles, new samples come
 		}

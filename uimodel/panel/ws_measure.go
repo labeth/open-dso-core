@@ -96,7 +96,8 @@ type statK struct {
 	cpl                    [maxChans]int
 	zoom                   [maxChans]int
 	vdiv, rng, probe, offV [maxChans]uint64
-	inv                    [maxChans]bool
+	inv, bwl               [maxChans]bool
+	scale                  uint64 // instrument.State.ScaleGen: what a reading of a frame is outdated by (readAt)
 	tdiv                   uint64
 	src, trigType          int
 	rising                 bool
@@ -110,7 +111,7 @@ type statK struct {
 func statKey(s *sv) statK {
 	b := math.Float64bits
 	k := statK{
-		cpl: s.cpl, inv: s.inv, tdiv: b(s.st.TdivS), src: s.st.TrigSource, trigType: s.st.TrigType, rising: s.st.TrigRising,
+		cpl: s.cpl, inv: s.inv, bwl: s.bwl, scale: s.st.ScaleGen, tdiv: b(s.st.TdivS), src: s.st.TrigSource, trigType: s.st.TrigType, rising: s.st.TrigRising,
 		trigLevel: s.trigSaved, acq: s.st.AcqMode, avgs: s.st.AvgCount, eres: s.st.EresLen, set: true,
 	}
 	for ch := range s.nch {
@@ -125,6 +126,7 @@ func statKey(s *sv) statK {
 type statPopKey struct {
 	vert, probe, offV  [maxChans]float64
 	cpl                [maxChans]int
+	bwl                [maxChans]bool
 	tdiv               float64
 	trigSrc, trigType  int
 	rising             bool
@@ -136,7 +138,7 @@ type statPopKey struct {
 // TRLC-LINKS: REQ-DSO-312
 func statPopOf(s *sv) statPopKey {
 	k := statPopKey{
-		probe: s.probe, offV: s.offV, cpl: s.cpl, tdiv: s.st.TdivS, trigSrc: s.st.TrigSource, trigType: s.st.TrigType,
+		probe: s.probe, offV: s.offV, cpl: s.cpl, bwl: s.bwl, tdiv: s.st.TdivS, trigSrc: s.st.TrigSource, trigType: s.st.TrigType,
 		rising: s.st.TrigRising, level: s.trigSaved, acq: s.st.AcqMode, avgs: s.st.AvgCount, eresLen: s.st.EresLen,
 	}
 	for ch := range s.nch {
@@ -157,6 +159,8 @@ func (k statPopKey) changed(old *statPopKey) string {
 		return "offset changed"
 	case k.cpl != old.cpl:
 		return "coupling changed"
+	case k.bwl != old.bwl:
+		return "bandwidth limit changed"
 	case k.tdiv != old.tdiv:
 		return "timebase changed"
 	case k.trigSrc != old.trigSrc, k.trigType != old.trigType, k.rising != old.rising, k.level != old.level:
@@ -176,7 +180,8 @@ func (c *Controller) statsResetLocked() {
 	c.ana.stats, c.ana.statLast, c.ana.statOff, c.ana.statN = nil, nil, nil, 0
 }
 
-// statsReset is the MEAS sheet's Statistics row: zero the statistics.
+// statsReset is the MEAS sheet's Statistics row: zero the statistics, the web
+// pages' too (Status.StatsZeroed).
 // TRLC-LINKS: REQ-DSO-217
 func (c *Controller) statsReset() {
 	c.amu.Lock()
@@ -184,6 +189,7 @@ func (c *Controller) statsReset() {
 	c.amu.Unlock()
 	c.mu.Lock()
 	c.ui.statT = c.now()
+	c.statsZeroed++
 	c.toastLocked("Statistics zeroed", 900*time.Millisecond)
 	c.mu.Unlock()
 }

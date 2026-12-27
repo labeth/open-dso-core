@@ -93,6 +93,18 @@ function measBound(key, m) {
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
 function measReset(why) { measStats.clear(); measCaptures = 0; measNewWhy = why || ""; measNewT = performance.now(); measRenderT = 0; measRender(true); }
 
+// measZeroed is the scope's count of the times its statistics were zeroed by hand.
+let measZeroed = -1;
+// measFollowZero begins a new population with the scope's own, zeroed on its panel,
+// a phone or another page.
+// TRLC-LINKS: REQ-DSO-312
+function measFollowZero() {
+  if (!st || !st.panel) return;
+  const n = st.panel.StatsZeroed || 0, was = measZeroed;
+  measZeroed = n;
+  if (was >= 0 && was !== n) measReset("reset");
+}
+
 // MEAS_IDS are the readouts' statistics keys ("1:Vpp"), per channel number,
 // made once a channel.
 const MEAS_IDS = {};
@@ -110,7 +122,7 @@ function measAccumulate() {
   // the scope's statKey: what changes the measured picture
   // TRLC-LINKS: REQ-DSO-217
   const per = (k) => chanNums().map((n) => st[k.replace("#", n)]);
-  const cfg = st ? [st.tdiv_s, ...per("vdiv#"), ...per("off#_v"), ...per("probe#"), ...per("cpl#"),
+  const cfg = st ? [st.tdiv_s, ...per("vdiv#"), ...per("off#_v"), ...per("probe#"), ...per("cpl#"), ...per("bwl#"), st.scale_gen,
     st.trig_source, st.trig_rising, st.trig_type, capsControl("triglevel") ? st.trig_volts : st.trig_code, st.acq_mode, st.avg_count, st.eres_len, ...per("inv#")].join("|") : "";
   if (cfg !== measKeyCfg) {
     // a change that alters the readings: a new population, said so (the
@@ -238,7 +250,13 @@ $("measView").onchange = () => { if (ws.cur !== "measure") setWs("measure"); mea
 // TRLC-LINKS: REQ-DSO-217
 $("measCh").onchange = () => measRender(true); // a filter: the readings stay accumulated (REQ-DSO-312)
 // TRLC-LINKS: REQ-DSO-217
-$("statsReset").onclick = () => { measReset("reset"); toast("Statistics restarted: a new population"); };
+$("statsReset").onclick = () => {
+  measReset("reset");
+  toast("Statistics restarted: a new population");
+  // the scope's own begin anew too; a scope without a panel has none
+  if (st && st.panel) fetch("/api/sheets/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: "meas.stats", action: "zero" }), ...within(WRITE_WAIT_MS) })
+    .catch(() => toast("The scope's own statistics go on: no answer from it", "warn"));
+};
 // TRLC-LINKS: REQ-DSO-217
 $("quickMore").onclick = () => { setWs("measure"); if (ws.measView !== "stats") measSetView("stats"); };
 
@@ -258,4 +276,4 @@ function measCurSub() {
   }
   if (el.textContent !== t) el.textContent = t;
 }
-WS_TICKS.push(() => { measAccumulate(); measRender(false); if (ws.cur === "measure") measCurSub(); });
+WS_TICKS.push(() => { measFollowZero(); measAccumulate(); measRender(false); if (ws.cur === "measure") measCurSub(); });
