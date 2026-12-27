@@ -119,11 +119,10 @@ function measIds(ch) { return MEAS_IDS[ch] || (MEAS_IDS[ch] = MEAS_ALL.map((k) =
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
 function measAccumulate() {
   if (!frame || frame.sr_view || ws.cur !== "measure") return;
-  // the scope's statKey: what changes the measured picture
-  // TRLC-LINKS: REQ-DSO-217
-  const per = (k) => chanNums().map((n) => st[k.replace("#", n)]);
-  const cfg = st ? [st.tdiv_s, ...per("vdiv#"), ...per("off#_v"), ...per("probe#"), ...per("cpl#"), ...per("bwl#"), st.scale_gen,
-    st.trig_source, st.trig_rising, st.trig_type, capsControl("triglevel") ? st.trig_volts : st.trig_code, st.acq_mode, st.avg_count, st.eres_len, ...per("inv#")].join("|") : "";
+  // the scope's statKey: what a reading depends on (READ_BY), and what else changes
+  // the measured picture: the trigger and the averages
+  const cfg = st ? READ_BY.flatMap((b) => !b.st ? [] : b.st.includes("#") ? chanNums().map((n) => st[b.st.replace("#", n)]) : [st[b.st]]).concat([st.scale_gen,
+    st.trig_source, st.trig_rising, st.trig_type, capsControl("triglevel") ? st.trig_volts : st.trig_code, st.avg_count]).join("|") : "";
   if (cfg !== measKeyCfg) {
     // a change that alters the readings: a new population, said so (the
     // first one on opening is not a change), of the stopped record read anew too

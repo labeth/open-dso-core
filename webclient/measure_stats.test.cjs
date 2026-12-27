@@ -12,6 +12,8 @@ const c = { RunStats, readsNow: () => c.reads, reads: true, ws: { cur: "measure"
   MEAS_ALL: ["Vpp", "Vmax", "Vmin", "Vmean", "Vrms", "Freq", "Period", "Duty", "ACrms", "Vtop", "Vbase", "Vampl", "Rise", "Fall", "+Width", "-Width", "Overshoot", "Preshoot"] };
 vm.createContext(c);
 vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
+const core = fs.readFileSync('app_core.js', 'utf8'), by = core.indexOf('const READ_BY');
+vm.runInContext(core.slice(by, core.indexOf('\n];', by) + 3) + '\nthis.READ_BY = READ_BY;', c);
 vm.runInContext(code + '\nthis.count = (id) => (measStats.get(id) || { n: 0 }).n; this.bounds = (id) => measStats.get(id).bounds;', c);
 // TRLC-LINKS: REQ-DSO-217
 const m = (rise) => ({ vpp: 3.3, rise_s: rise, edge_shape: true, has_timing: true, window_timing: true, freq: 1e6, period: 1e-6, duty: 50 });
@@ -41,7 +43,9 @@ assert.equal(c.measNote(), "settings changed", 'still said after 20 captures in 
 now += 4000;
 assert.equal(c.measNote(), "", 'and gone after 4 s');
 // another bandwidth limit, or anything else a reading depends on, is a new population
-for (const change of [{ bwl1: true }, { bwl1: true, scale_gen: 9 }]) {
+const changes = c.READ_BY.filter((b) => b.st).map((b) => ({ [b.st.replace("#", 1)]: 7 })).concat({ scale_gen: 9 });
+assert.ok(changes.length >= 10, "the settings of READ_BY");
+for (const change of changes) {
   c.st = { tdiv_s: 1e-4, ...change };
   c.frame = { seq: c.frame.seq + 1, meas_seq: c.frame.seq + 1, m1: m(25e-9) }; c.measAccumulate();
   assert.equal(c.count("1:Vpp"), 1, JSON.stringify(change));

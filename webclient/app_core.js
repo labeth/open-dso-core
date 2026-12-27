@@ -126,19 +126,21 @@ function updateMeas() {
 // out on the record shown: was is what trace t's numbers were worked out with,
 // now what channel n is set to. One a capture is taken at moves the scope's
 // scale_gen, which the frame carries: capture. The coupling is both.
+// st: its status field, # the channel's number, where it has one: MEASURE's
+// statistics begin anew with each (measAccumulate).
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 const READ_BY = [
-  { set: "probe", was: (t) => t.probe, now: (n) => st["probe" + n] || 1 },
-  { set: "invert", was: (t) => !!t.invert, now: (n) => !!st["inv" + n] },
-  { set: "coupling", capture: true, was: (t) => t.coupling, now: (n) => ["DC", "AC", "GND"][st["cpl" + n]] },
-  { set: "vdiv", capture: true },
-  { set: "offset", capture: true },
+  { set: "probe", st: "probe#", was: (t) => t.probe, now: (n) => st["probe" + n] || 1 },
+  { set: "invert", st: "inv#", was: (t) => !!t.invert, now: (n) => !!st["inv" + n] },
+  { set: "coupling", st: "cpl#", capture: true, was: (t) => t.coupling, now: (n) => ["DC", "AC", "GND"][st["cpl" + n]] },
+  { set: "vdiv", st: "vdiv#", capture: true },
+  { set: "offset", st: "off#_v", capture: true },
   { set: "impedance", capture: true },
   { set: "skew", capture: true },
-  { set: "bwlimit", row: "bwl", capture: true },
-  { set: "tdiv", capture: true },
-  { set: "acqmode", row: "mode", capture: true },
-  { set: "eres", capture: true },
+  { set: "bwlimit", st: "bwl#", row: "bwl", capture: true },
+  { set: "tdiv", st: "tdiv_s", capture: true },
+  { set: "acqmode", st: "acq_mode", row: "mode", capture: true },
+  { set: "eres", st: "eres_len", capture: true },
 ];
 // readsNow reports that frame f's values are readings at the scope's settings:
 // a running scope's picture stays up after a change until the next capture, its
