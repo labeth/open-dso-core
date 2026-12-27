@@ -3,6 +3,7 @@
 package decode
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,6 +24,21 @@ func TestFlexRayCutFrameIsFlagged(t *testing.T) {
 }
 
 // Digital silence on S/PDIF decodes: its subframes, all of zeros.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-073, REQ-DSO-235
+func TestSPDIFSilence(t *testing.T) {
+	var js jsVecs
+	for _, sr := range []float64{50e6, 200e6} {
+		w := newTimeline(sr)
+		w.Add(0, 1e-6)
+		spdifStream(w, 48e3, 3, make([][2]int, 20))
+		c := w.Codes()
+		if r := js.add(c, nil, 1/sr, nil, SPDIF(c, 1/sr, SPDIFCfg{})); !r.OK || len(r.Bytes) < 38 || slices.Max(r.Bytes) != 0 {
+			t.Errorf("%g samples a second: ok %v, %d samples (%s)", sr, r.OK, len(r.Bytes), r.Error)
+		}
+	}
+	js.check(t)
+}
+
 // An EM4305 command reads with the field off for the data sheet's 14 clocks.
 // Two PS/2 bytes with no pause between them are two, not a host's request.
 // A SENT record that opens before a long pause pulse reads from the SYNC after it.
