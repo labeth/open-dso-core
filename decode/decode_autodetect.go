@@ -609,6 +609,16 @@ func phaseLock(c *clockInfo, d *sliced) (share float64, n int) {
 	return float64(best) / float64(n), n
 }
 
+// unrelatedEdges reports edges of line d that keep no place in the cycle of a clock
+// that never rests: such a pair shows no transfers either, and is no SPI however few
+// they are. An IR remote's message ending or beginning on the screen puts four to
+// twelve edges beside a 1 kHz square, too few for phaseLock's free clock.
+// TRLC-LINKS: REQ-DSO-018
+func unrelatedEdges(c *clockInfo, d *sliced) bool {
+	share, n := phaseLock(c, d)
+	return n > 1 && share < 0.8
+}
+
 // launchEdges counts the data line's edges that sit on a falling and on a
 // rising clock edge (the nearer one, within a quarter half-period). SPI
 // launches each bit on one clock edge and samples it on the other, so the
@@ -1120,6 +1130,9 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 				cphas = []bool{cpol == 0}
 			}
 			guess := !rests || len(cphas) > 1
+			if !rests && unrelatedEdges(&clk[ci], &clk[di].s) {
+				return settle()
+			}
 			for _, cpha := range cphas {
 				for _, msb := range []bool{true, false} { // msb first on a binary tie (SPI default)
 					order, mode := "LSB", cpol<<1
