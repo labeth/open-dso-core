@@ -33,7 +33,7 @@ function peakNyq() {
   // array exists; 0 when neither does (callers already treat 0 as "no Nyquist").
   const sig = frame ? chanNums().map((n) => frame["c" + n]).find(Boolean) || null : null;
   const dt = sig ? frameDtS(frame, sig.length) : 0; // dt_s-aware: true Nyquist on the nominal bands
-  return dt > 0 ? 1 / (2 * dt * pair(frame)) : 0;
+  return dt > 0 ? 1 / (2 * dt) : 0;
 }
 
 // peakSpanS — the true time span of peakSrcCh's record: cycles-per-record =
