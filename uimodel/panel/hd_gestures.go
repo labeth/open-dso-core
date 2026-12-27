@@ -1242,7 +1242,7 @@ var hdNames = map[string]string{
 	"trig.pulse_min": "Pulse limit", "trig.pulse_max": "Upper pulse limit", "trig.slope_when": "Slope condition",
 	"trig.slope_min": "Slope limit", "trig.slope_max": "Upper slope limit", "trig.slope_low": "Slope from", "trig.slope_high": "Slope to",
 	"trig.video_std": "Video standard", "trig.video_line": "Video line", "trig.video_sync": "Video sync",
-	"acq.mode": "Acquire mode", "acq.sr_channel": "Super-res. channel", "acq.sr_grid": "Super-res. grid", "acq.sr_stop": "Super-res. stops on",
+	rowAcqMode: "Acquire mode", "acq.sr_channel": "Super-res. channel", "acq.sr_grid": "Super-res. grid", "acq.sr_stop": "Super-res. stops on",
 	"acq.sr_target": "Super-res. target", "acq.sr_show": "Super-res. shows", "acq.sr_restart": "Super-resolution stack",
 	"acq.sr_gate_start": "Super-res. gate start", "acq.sr_gate_end": "Super-res. gate end",
 	"bus.bit_rate": "Bus speed (bit rate)", "bus.spi_clock": "SPI speed", "bus.spi_mode": "SPI clock mode", "bus.spi_delay": "SPI read delay",

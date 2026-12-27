@@ -286,7 +286,7 @@ var hdTimePlaces = []hdPlace{
 
 var hdAcquirePlaces = []hdPlace{
 	auto("acq.run", hdDrawAcquire, 1, 1, "Acquisition"),
-	auto("acq.mode", hdDrawAcquire, 1, 2, "Mode").as(touchui.Choice, nil), // two rows
+	auto(rowAcqMode, hdDrawAcquire, 1, 2, "Mode").as(touchui.Choice, nil), // two rows
 	typed("acq.averages", hdDrawAcquire, 1, 3, "Averages"),
 	typed("acq.eres", hdDrawAcquire, 1, 3, "ERes length"),
 	auto(hdRowDepth, hdDrawAcquire, 1, 4, "Memory"),
@@ -522,7 +522,7 @@ func hdReadingPlaces() (out []hdPlace) {
 var hdLabels = map[string]map[string]string{
 	"trig.pulse_when": hdCondWords, "trig.slope_when": hdCondWords,
 	hdRowMask:          {"Test": "Go on", "Stop on fail": "Stop"},
-	"acq.mode":         {"Peak": "Peak detect"},
+	rowAcqMode:         {"Peak": "Peak detect"},
 	hdRowType:          {"Pulse": "Pulse width", "I2C": "I²C", "Serial": "Bus bytes"},
 	hdRowProto:         {"I2C": "I²C", "Manch": "Manchester", "1553": "MIL-1553", "ARINC": "ARINC 429"},
 	"snd.page":         {"MODULATION": "Modulation", "ENVELOPE": "Envelope", "HARMONICS": "Harmonics", "V/OCT": "V/oct"},
@@ -673,6 +673,9 @@ func hdCommonFirst(l []opt) []opt {
 
 // hdRowDepth is the row of the record's depth.
 const hdRowDepth = "acq.depth"
+
+// rowAcqMode is the acquisition mode's row.
+const rowAcqMode = "acq.mode"
 
 // hdDepths are the depths to choose on a scope that plans its records: its own
 // choice, the decades up to its deepest, that, and the one that is set.

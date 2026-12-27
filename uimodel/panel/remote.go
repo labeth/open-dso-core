@@ -370,7 +370,7 @@ func (c *Controller) measLabelsOf(s *sv) []string {
 // TRLC-LINKS: REQ-DSO-212
 func rowModel(s *sv, r *row) RowModel {
 	m := RowModel{ID: r.id, Label: r.label, Available: r.relevant(s), Help: r.help, Section: r.hdr, Text: r.valueText(s)}
-	if r.id == "acq.mode" && s.st.PeakNote != "" {
+	if r.id == rowAcqMode && s.st.PeakNote != "" {
 		m.Help += " " + peakNoteLine(s.st.PeakNote)
 	}
 	if !m.Available {
