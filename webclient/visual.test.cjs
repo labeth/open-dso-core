@@ -214,6 +214,14 @@ function uartWave(packets, baud, dt, stop, breakS) {
   const f = [["MIN", 0x05], ["HR", 0x14], ["DAY", 0x27], ["DOW", 2], ["MON", 0x10], ["YR", 0x26]];
   c.visIngest(d, { spans: f.map(([n, v]) => ({ i0: 0, i1: 0, kind: "data", text: n + v.toString(16).toUpperCase(), val: v })) }, 0, 1);
   assert.equal(d.time, "14:05 Tue 27.10.2026");
+  // two minutes of one capture, the second cut before its hour: never fields of both
+  const m = c.visNew("dcf77"), at = (kind, text, val) => ({ i0: 0, i1: 0, kind, text, val });
+  c.visIngest(m, { spans: [at("sof", "", 0), at("data", "MIN59", 0x59), at("data", "HR23", 0x23), at("sof", "", 0), at("data", "MIN0", 0)] }, 0, 1);
+  assert.equal(m.time.slice(0, 5), "23:59", "over the hour");
+  // a card whose last parity bit is wrong is none
+  const w = c.visNew("wiegand"), card = (n, bad) => [at("sof", "", 0), at("rw", "26b", 26), at("data", "F1", 1), at("data", "C" + n, n), ...(bad ? [at("parity-error", "!P", 1)] : [])];
+  c.visIngest(w, { spans: [...card(100), ...card(200, true), ...card(300)] }, 0, 1);
+  deq([...w.cards.keys()], ["1/100", "1/300"], "the cards read whole");
   const st = c.visNew("stepper");
   c.visIngest(st, { spans: ["F1", "F2", "F3", "R2"].map((t, i) => ({ i0: i * 1000, i1: i * 1000, kind: "data", text: t, val: 1 })) }, 0, 1e-6);
   assert.equal(st.pos, 2); assert.equal(st.fwd, false, "the last step backward");

@@ -896,16 +896,18 @@ const DCF77_DOW = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 // carry: "14:05 Tue 27.10.2026".
 // TRLC-LINKS: REQ-DSO-278
 function dcfSpans(s, spans) {
-  let got = false;
+  // the last minute that has its hour: never fields of two
+  let f = null, cur = {};
   for (const sp of spans) {
+    if (sp.kind === "sof") cur = {};
     if (sp.kind !== "data" && sp.kind !== "parity-error") continue;
     const m = /^!?([A-Z]+)/.exec(sp.text);
     if (!m) continue;
-    s.fields[m[1]] = { v: dcfBCD(sp.val), bad: sp.kind !== "data" };
-    got = true;
+    cur[m[1]] = { v: dcfBCD(sp.val), bad: sp.kind !== "data" };
+    if (cur.MIN && cur.HR) f = cur;
   }
-  if (!got) return;
-  const f = s.fields;
+  if (!f) return;
+  s.fields = f;
   // TRLC-LINKS: REQ-DSO-278
   const two = (k) => f[k] ? String(f[k].v).padStart(2, "0") : "--";
   s.time = two("HR") + ":" + two("MIN") + (f.DOW ? " " + (DCF77_DOW[f.DOW.v] || "?") : "") +
@@ -1022,17 +1024,18 @@ function pdRDO(r, caps) {
 // TRLC-LINKS: REQ-DSO-278
 function wiegandSpans(s, spans, tOf) {
   let cur = null;
+  // a card counts at its frame's end, its last parity bit read
+  // TRLC-LINKS: REQ-DSO-278
+  const done = () => { if (cur && cur.card >= 0) wiegandCard(s, cur); cur = null; };
   for (const sp of spans) {
-    if (sp.kind === "sof") { cur = { bits: 0, fac: -1, card: -1, t: tOf(sp.i0) }; continue; }
+    if (sp.kind === "sof") { done(); cur = { bits: 0, fac: -1, card: -1, t: tOf(sp.i0) }; continue; }
     if (!cur) continue;
     if (sp.kind === "rw") cur.bits = sp.val;
     if (sp.kind === "data" && sp.text.startsWith("F")) cur.fac = sp.val;
-    if (sp.kind === "data" && sp.text.startsWith("C")) {
-      cur.card = sp.val;
-      wiegandCard(s, cur);
-      cur = null;
-    }
+    if (sp.kind === "data" && sp.text.startsWith("C")) cur.card = sp.val;
+    if (sp.kind.endsWith("-error")) cur = null;
   }
+  done();
 }
 
 // wiegandCard counts a card read (by its facility and number; its length the
