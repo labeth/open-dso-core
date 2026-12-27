@@ -78,7 +78,7 @@ func TestHDReducedRecordMeasuresNoSamples(t *testing.T) {
 	whole := hdRecord(hdPulses(1_000_000, 2000, 20, 60, 200), 1e-3)
 	reduced := hdReduce(whole, 4000)
 	s := r.c.snap()
-	want, got := measureCh(new([]uint8), whole, s, 0), measureCh(new([]uint8), reduced, s, 0)
+	want, got := measureCh(whole, s, 0), measureCh(reduced, s, 0)
 	if math.Abs(got.Vmean-want.Vmean) < .05*want.Vpp {
 		t.Fatalf("mean %g and %g, RMS %g and %g: the reduced picture is no worse, this test tests nothing", got.Vmean, want.Vmean, got.Vrms, want.Vrms)
 	}

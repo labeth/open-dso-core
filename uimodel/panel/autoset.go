@@ -559,8 +559,7 @@ func (c *Controller) measureCursors() {
 	var drawn *measure.Result // in the volts the measurement table has
 	c.frameFn(func(f *sample.Frame) {
 		if f != nil && f.Codes8Len() > 0 && !f.Flags.Has(sample.Envelope) {
-			var buf []uint8
-			drawn = measureCh(&buf, f, s, src)
+			drawn = measureCh(f, s, src)
 		}
 	})
 	pos := s.st.TrigPosFrac

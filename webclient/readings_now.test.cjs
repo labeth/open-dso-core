@@ -90,9 +90,7 @@ const w = { st: null, frame: { scale_gen: 1 }, view: { c1: true },
   // TRLC-LINKS: REQ-DSO-311
   readsNow: () => true,
   // TRLC-LINKS: REQ-DSO-311
-  measBound: () => null,
-  // TRLC-LINKS: REQ-DSO-311
-  measUnknown: (key) => key === "Vmean",
+  measSaid: (key) => (key === "Vmean" ? { why: "Envelope" } : null),
   // TRLC-LINKS: REQ-DSO-311
   chanName: (n) => "CH" + n };
 vm.createContext(w);

@@ -172,8 +172,8 @@ func TestAddMeasChoosesTheMeasurement(t *testing.T) {
 	c, _, _ := newC(t)
 	for i := range meas.Params {
 		p := &meas.Params[i]
-		if got, want := measIndex(p.ID()) >= 0, p.Name != "NDUTY"; got != want {
-			t.Errorf("%s (%q) is shown: %v, want %v", p.Name, p.ID(), got, want)
+		if got, want := measIndex(p.Shown()) >= 0, p.Name != "NDUTY"; got != want {
+			t.Errorf("%s (%q) is shown: %v, want %v", p.Name, p.Shown(), got, want)
 		}
 	}
 	pk, fr := measIndex("pkpk"), measIndex("freq")

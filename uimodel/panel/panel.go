@@ -85,6 +85,7 @@ type (
 	searchViewLeaser   interface{ LeaseSearchView(time.Duration) }
 	sampleViewLeaser   interface{ LeaseSampleView(time.Duration) }
 	busSampleLeaser    interface{ LeaseBusSamples(float64, time.Duration) }
+	samplesLeaser      interface{ LeaseSamplesFor(string, time.Duration) }
 	rollStreamer       interface{ SetRollStream(bool) }
 	bwLimiter          interface{ SetBWL(ch int, on bool) error }
 	// acqLogger exposes the per-capture instrumentation ring; autoset uses

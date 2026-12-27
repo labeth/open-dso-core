@@ -71,4 +71,11 @@ for(const inv of [false,true]){
  c.st={inv1:inv};c.mathFn='res1';drawn.length=0;c.drawMath({});c.drawYTPeaks(pen);
  assert.deepEqual(drawn,[['math',inv],['tone',inv]],'residual and tone, inverted: '+inv);
 }
+// a live picture's extremes that do not follow the signals (the scope says which
+// do) give no trace, and the label says why; ones that follow them do
+c.st={};c.mathFn='c1-c2';c.mathMemo={};
+c.frame={c1:[48,208,48,208],c2:[48,208,48,208],vpc1:.04,vpc2:.04,peak_detect:true,m1:{pairs_follow:true},m2:{}};
+assert.equal(c.computeMath(),null,'extremes of C2 that do not follow it: no trace');
+c.frame={...c.frame,m2:{pairs_follow:true}};assert.equal(c.computeMath().length,4,'both follow: a trace');
+c.frame={...c.frame,m2:{},peak_detect:false};assert.equal(c.computeMath().length,4,'samples: a trace');
 console.log('ALL PASS');

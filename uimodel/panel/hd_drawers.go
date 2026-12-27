@@ -816,6 +816,8 @@ func hdActs(s *sv, r *row) []act {
 			c.mu.Unlock()
 			return r.set(c, mode)
 		})
+	case "sys.autoset": // a tile of one button: the undo is the Undo drawer's
+		return r.acts(s)[:1]
 	case "cmp.counters":
 		a := r.acts(s)
 		a[0].dim = !s.st.MaskSet

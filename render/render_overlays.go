@@ -12,18 +12,37 @@ import (
 	"github.com/labeth/open-dso-core/dsp"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/hal"
+	"github.com/labeth/open-dso-core/measure"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
+// noSamples is why there is no math trace or X-Y figure: the frame is a live
+// picture's extremes, and what is reckoned from two channels needs samples.
+const noSamples = "too fast for this picture"
+
+// xyCol is the column of code c of an X-Y figure's horizontal channel: a division
+// of it is one of the graticule's, as in Y-T.
+// TRLC-LINKS: REQ-DSO-021
+func (p plotArea) xyCol(c float64) int {
+	x := 0.5 + (c-sample.Mid8)/(float64(p.m.DivsH)*p.cpd)
+	return int(min(max(x, 0), 1) * float64(p.w-1))
+}
+
 // drawXY plots C1 (x) against C2 (y) — the Lissajous view (parity with the web
-// X-Y mode), an inverted channel turned over as its trace is. Codes 0..255 map across the graticule (x) and up it (y); a stride
-// keeps dense records cheap.
+// X-Y mode), an inverted channel turned over as its trace is. The figure
+// lies on the graticule both ways (xyCol, a trace's rows); a stride
+// keeps dense records cheap. A live picture's pairs that do not follow the
+// signals give no figure, and it says so.
 // TRLC-LINKS: REQ-DSO-021
 func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	valid := frameValid(f)
 	xa, ya := hud.chanPair(hud.XYCh)
 	if len(f.Codes8(ya)) < valid || len(f.Codes8(xa)) < valid {
+		return
+	}
+	if !measure.Resolves(f, xa, ya) {
+		DrawText(sf, 8, p.y0+p.h/2, "X-Y: "+noSamples, colMath, 1)
 		return
 	}
 	c1, c2 := f.Codes8(xa)[:valid], f.Codes8(ya)[:valid]
@@ -37,7 +56,7 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	rows := p.viewRows(hud.Ch[ya].small(p.cpd), coupledView(hud, f.Seq, ya, c2), &buf)
 	zx := hud.Ch[xa].small(p.cpd)
 	for i, c := range coupledView(hud, f.Seq, xa, c1).table() {
-		cols[i] = int16(min(max(zx.of(float64(c)), 0), 255) * float64(p.w-1) / 255.0)
+		cols[i] = int16(p.xyCol(zx.of(float64(c)))) //nolint:gosec // a column of the plot
 	}
 	px, py := -1, -1
 	held := heldOf(f, valid)
@@ -198,6 +217,10 @@ func drawMath(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, posF
 	valid := frameValid(f)
 	ca, cb := hud.chanPair(hud.MathCh)
 	if valid <= 0 || len(f.Codes8(ca)) < valid || len(f.Codes8(cb)) < valid {
+		return
+	}
+	if !measure.Resolves(f, ca, cb) {
+		DrawText(sf, 300, 12, "M: "+noSamples, colMath, 1)
 		return
 	}
 	drawMathTrace(sf, p, f, hud, ca, cb, f.Codes8(ca)[:valid], f.Codes8(cb)[:valid], win, xc, posFrac)

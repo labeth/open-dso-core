@@ -236,11 +236,16 @@ requirements:
   appliesTo:
   - FU-DSO-DSP
   - FU-DSO-MEASURE
-  notes: Source-derived contract. Vrms is the AC standard deviation, not total RMS including DC. Timing requires
+  notes: Vrms is the true RMS of the displayed volts, DC included; the AC RMS is beside it. Timing requires
     at least eight ADC codes of settled amplitude and positive sample period; HasTiming needs two rising crossings,
-    while isolated edge widths may still be nonzero. Q8 histogram mode lookup currently caps its upper index at
-    255, causing typical Q8 settled levels to fall back to extrema and suppressing overshoot. No instrument behavior
-    is repaired by this model.
+    while isolated edge widths may still be nonzero. Every value is of the volts as displayed, the coupling, the
+    probe factor and the invert in them (measure.View), and the LCD, the page and SCPI take it from there with its
+    mark and reason (Result.BoundOf). A value a record only bounds is marked ">" or "<", of a signal cut at the
+    converter's end, under AC coupling at both ends, and the peak of pulses too short to move the mean, of which
+    more than two samples stand at the very end. The overshoot needs an edge between settled levels, a pulse's
+    width its two edges; neither needs a period. What is reckoned from a live picture's extremes (math, X-Y, a
+    phase or delay, the volts at a time cursor) is given only where its buckets follow the signal
+    (measure.Resolves); else it says so, and samples are asked for under a lease.
   verificationMethods:
   - inspection
   - test
@@ -529,7 +534,9 @@ requirements:
     36/half) and one false acceptance (31/junk). These six failures remain failed evidence, not waivers or passing
     qualification. Browser capture controls select ordinary, ETS or UART-event stacking and synthesize review frames.
     Ordinary stacking guards length, sample period and volts/code changes; ETS and event paths only compare sample
-    period. Stop-target cadence, auto-frequency assumptions and optimistic hardware commands are documented in reconstruction-mask-ui-source-review.json.'
+    period. The view shows a stack as its channel shows (coupled, inverted), and its readings are the scope''s own
+    of the stacked record (POST /api/measure), with their marks where the stack stands at the end of the converter.
+    Stop-target cadence, auto-frequency assumptions and optimistic hardware commands are documented in reconstruction-mask-ui-source-review.json.'
   verificationMethods:
   - inspection
   - test
@@ -1003,8 +1010,10 @@ requirements:
     Inspect the legacy lock/observe/arm gate and separate SRAM dispatch. Tests call the evaluator directly and do
     not establish acquisition-path integration, calibrated volts gain or physical sweep accuracy.
   notes: Source-derived measurement contract. Fundamental frequency uses mean crossings with two-code hysteresis;
-    a mean-subtracted single-bin DFT gives raw ADC-code magnitude ratio and phase. At least four cycles, below Nyquist
-    and a reference DFT above the record-scaled floor are required. Per-channel voltage scales are not applied.
+    a mean-subtracted single-bin DFT over the record's whole cycles gives the ratio of the channels' volts and the
+    phase between the traces as they are shown, half a turn more where one of the two is inverted. At least four
+    cycles, below Nyquist and a reference DFT above the record-scaled floor are required. The -3 dB points are the
+    first beside the peak, on both sides, that lie more than 3 dB under it, for the screen and the page alike.
     Log-frequency bins use 30 bins/decade with a 4096-bin cap; existing bins and the live point still update at
     capacity. Channel changes retain old bins/live state, and early invalid-length/sample-interval returns retain
     the previous live point. Clear resets bins/live validity but not the accepted-evaluation ordinal; Seq is not
@@ -1181,7 +1190,10 @@ requirements:
     FFT uses the next power of two capped at 8192, resamples the fine-grid array at sample centers and adjusts effective
     Nyquist. Above-cap arrays have no explicit anti-alias filtering; a 16384-bin alternating grid resamples to a
     constant in the bounded characterization. NaN or infinite sample intervals can produce an accepted plan with
-    zero Nyquist. Gap-filled FFT samples do not retain the XY validity mask. Browser app_fft.js caches spectra by
+    zero Nyquist. A record between two powers of two is resampled band-limited to the larger one, and its span ends at
+    half the record's own rate (framecalc.Resample, peaks.js fftResample); an averaged record's bins are divided by
+    what the averaging leaves of them, and the view says from where tones fold back. Gap-filled FFT samples do not
+    retain the XY validity mask. Browser app_fft.js caches spectra by
     source-array identity only; sample-period and stride changes do not invalidate that cache. Raw FFT selection
     requires raw C1, uses display-frame length for stride, and can combine display C2 fallback with raw sample timing.
     Subsampling has no anti-alias filter. See browser-traces-source-review.json; isolated checks characterize these
@@ -2584,8 +2596,8 @@ requirements:
   verificationCriteria: Review browser-features-source-review.json and 13 isolated cases in browser-features-test-run.json.
     Synthetic fitting checks and mocked controller checks support only their exercised scope; no rendered pixels,
     physical accuracy, protocol qualification or real device commands.
-  notes: The UI fits the whole visible window, block-averaged to at most 4096 points, and rejects clipped or nonfinite
-    codes. Where the display holds min/max pairs (a screen of more samples than the page's columns) it takes one
+  notes: The UI fits the whole visible window, block-averaged to at most 4096 points with the model averaged alike, so
+    that the amplitude is the signal's, and rejects nonfinite codes and ones at the converter's ends. Where the display holds min/max pairs (a screen of more samples than the page's columns) it takes one
     capture of samples through the raw feed first (min/max pairs cannot be fitted, and a stopped screen holds min/max
     pairs too). It uses the capture's sample interval and the captured vpc. Periodic fitting removes harmonic distortion
     and is not SINAD ENOB. The preview is a 2D canvas, unlike the main WebGL surfaces.

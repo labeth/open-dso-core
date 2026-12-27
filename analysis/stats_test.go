@@ -3,7 +3,10 @@
 package analysis
 
 import (
+	"encoding/json"
+	"errors"
 	"math"
+	"os/exec"
 	"testing"
 )
 
@@ -50,7 +53,7 @@ func TestStats(t *testing.T) {
 		ss += (v - mean) * (v - mean)
 		mn, mx = math.Min(mn, v), math.Max(mx, v)
 	}
-	sd := math.Sqrt(ss / float64(len(vals)))
+	sd := math.Sqrt(ss / float64(len(vals)-1))
 	if s.N() != len(vals) || math.Abs(s.Mean()-mean) > 1e-12*mean || s.Min() != mn || s.Max() != mx ||
 		math.Abs(s.Sdev()-sd) > 1e-9 {
 		t.Errorf("N %d mean %.12g (%.12g) min %v max %v sdev %.12g (%.12g)", s.N(), s.Mean(), mean, s.Min(), s.Max(), s.Sdev(), sd)
@@ -68,5 +71,39 @@ func TestStats(t *testing.T) {
 	}
 	if s.Sdev() != 0 || s.Mean() != 0.1 {
 		t.Errorf("constant: mean %v sdev %v", s.Mean(), s.Sdev())
+	}
+}
+
+// Two readings, 1 and 2: 0.707 on the screen and on the page, whose own
+// statistics (wsmath.js) count the same values.
+// TRLC-LINKS: REQ-DSO-217
+func TestSdevAsThePage(t *testing.T) {
+	for _, vals := range [][]float64{{1, 2}, {1e6, 1e6 + .5, 1e6 - .25, 1e6 + .125, 1e6 + 3}} {
+		var s Stats
+		for _, v := range vals {
+			s.Add(v)
+		}
+		js, err := json.Marshal(vals)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), "node", "-e", `const { RunStats } = require("./wsmath.js"); const s = new RunStats(); for (const v of `+string(js)+`) s.add(v); console.log(JSON.stringify([s.mean, s.sdev(), s.min, s.max]));`)
+		cmd.Dir = "../webclient"
+		out, err := cmd.Output()
+		if errors.Is(err, exec.ErrNotFound) {
+			t.Skip("node is not installed")
+		}
+		var page [4]float64
+		if err := errors.Join(err, json.Unmarshal(out, &page)); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		for k, here := range [4]float64{s.Mean(), s.Sdev(), s.Min(), s.Max()} {
+			if math.Abs(here-page[k]) > 1e-12*math.Abs(here) {
+				t.Errorf("%v: figure %d is %.15g here, %.15g on the page", vals, k, here, page[k])
+			}
+		}
+		if len(vals) == 2 && math.Abs(s.Sdev()-math.Sqrt(.5)) > 1e-12 {
+			t.Errorf("sigma of 1 and 2: %g", s.Sdev())
+		}
 	}
 }

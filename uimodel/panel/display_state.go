@@ -186,7 +186,7 @@ func (c *Controller) CursorReadout(ch int) uimodel.CursorReadout {
 			if f == nil || !f.Reads(s.st.Running, s.st.ScaleGen) {
 				return
 			}
-			if v, ok := cursorTraceVolts(f, s); ok[ch] {
+			if v, ok, _ := cursorTraceVolts(f, s); ok[ch] {
 				r.Trace = v[ch]
 			}
 		})

@@ -177,13 +177,12 @@ func TestCursorsReadWhatTheTableReads(t *testing.T) {
 			c.curOn, c.curType, c.curT, c.curPend = true, 0, [2]float64{-1e-3, 1e-3}, nil
 			c.mu.Unlock()
 			s := c.snap()
-			var buf []uint8
-			m := measureCh(&buf, f, s, 0)
+			m := measureCh(f, s, 0)
 			low, high := m.Vmin, m.Vmax
 			if tc.inv {
 				low, high = high, low
 			}
-			v, ok := cursorTraceVolts(f, s)
+			v, ok, _ := cursorTraceVolts(f, s)
 			step := readGridOf(s, 0).stepV
 			if !ok[0] || math.Abs(v[0][0]-low) > step || math.Abs(v[0][1]-high) > step {
 				t.Errorf("the cursors read %.4g and %.4g V, the table %.4g and %.4g", v[0][0], v[0][1], low, high)
@@ -264,8 +263,7 @@ func TestMeasureCursorsOnTheDrawnTrace(t *testing.T) {
 			c.mu.Unlock()
 			c.measureCursors()
 			s := c.snap()
-			var buf []uint8
-			m := measureCh(&buf, f, s, 0)
+			m := measureCh(f, s, 0)
 			step := readGridOf(s, 0).stepV
 			a, b := cursorVolts(s, 0)
 			if math.Abs(a-m.Vtop) > step || math.Abs(b-m.Vbase) > step || s.curY[0] >= s.curY[1] {
@@ -309,7 +307,7 @@ func TestTimeCursorsOnAStoppedRecordAtAnotherTimeDiv(t *testing.T) {
 		c.mu.Lock()
 		c.zoom, c.zoomOff = x.zoom, .02
 		c.mu.Unlock()
-		v, _ := cursorTraceVolts(f, c.snap())
+		v, _, _ := cursorTraceVolts(f, c.snap())
 		if want == ([2]float64{}) {
 			if want = v[0]; want[0] == want[1] || math.IsNaN(want[0]+want[1]) {
 				t.Fatalf("the cursors read %v", want)
@@ -329,7 +327,54 @@ func TestTimeCursorsOnAStoppedRecordAtAnotherTimeDiv(t *testing.T) {
 	if res := c.SheetSet("curs.b", nil, "2ms"); !res.OK {
 		t.Fatalf("%+v", res)
 	}
-	if v, _ := cursorTraceVolts(f, c.snap()); !math.IsNaN(v[0][1]) {
+	if v, _, _ := cursorTraceVolts(f, c.snap()); !math.IsNaN(v[0][1]) {
 		t.Errorf("2 ms after the trigger, past the record's end, reads %g V", v[0][1])
+	}
+}
+
+// On a live picture's bucket that holds a swing a time cursor reads no volts and
+// says why, not whichever of the two extremes it stands on; where the extremes
+// are a noise apart it reads their middle.
+// TRLC-LINKS: REQ-DSO-217
+func TestCursorVoltsOnABand(t *testing.T) {
+	c, eng, _ := newC(t)
+	eng.set(func(st *instrument.Stats) { st.TdivS, st.TrigPosFrac = 2e-3, 0.5 })
+	const n = 4096
+	band, line := make([]uint8, n), make([]uint8, n)
+	for i := range band {
+		band[i], line[i] = uint8(103+50*(i%2)), uint8(140+2*(i%2))
+	}
+	f := &sample.Frame{
+		WinPoints: n, TriggerAt: n / 2, SampleS: 20e-3 / n, Snapshot: sample.Settings{TdivS: 2e-3}, Content: sample.PeakPairs, Flags: sample.Ordered,
+		Traces: []sample.Trace{{Codes8: band, Valid: n}, {Ch: 1, Codes8: line, Valid: n}},
+	}
+	c.mu.Lock()
+	c.curOn, c.curType, c.curT, c.curPend = true, 0, [2]float64{-1e-3, 1e-3}, nil
+	c.mu.Unlock()
+	s := c.snap()
+	v, ok, wide := cursorTraceVolts(f, s)
+	if !math.IsNaN(v[0][0]) || !math.IsNaN(v[0][1]) || !wide[0] || !ok[0] {
+		t.Errorf("on the band: %v, band %v", v[0], wide[0])
+	}
+	if want := measureCh(f, s, 1); wide[1] || math.Abs(v[1][0]-(want.Vmin+want.Vmax)/2) > readGridOf(s, 1).stepV {
+		t.Errorf("on the line: %v, band %v, want the middle of %g and %g V", v[1], wide[1], want.Vmin, want.Vmax)
+	}
+	// SCPI is told the same
+	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+	if r := c.CursorReadout(0); !math.IsNaN(r.Trace[0]) || !math.IsNaN(r.Trace[1]) {
+		t.Errorf("CRVA? is told %v V on the band", r.Trace)
+	}
+	if r := c.CursorReadout(1); r.Trace != v[1] {
+		t.Errorf("CRVA? is told %v V on the line, the screen %v", r.Trace, v[1])
+	}
+	var b strings.Builder
+	for _, l := range cursorLines(s, v, ok, wide) {
+		b.WriteString(l.Text + "\n")
+	}
+	for _, x := range timeCursorFacts(s, v, ok, wide) {
+		b.WriteString(x.Name + " " + x.Value + "\n")
+	}
+	if said := b.String(); strings.Count(said, bandWhy) != 2 {
+		t.Errorf("the reason is not given:\n%s", said)
 	}
 }

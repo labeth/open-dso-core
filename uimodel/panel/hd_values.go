@@ -213,7 +213,7 @@ func (h *hdFill) measureChannel(d *hdChan, ch int) {
 	if d.waits = !f.Reads(s.st.Running, s.st.ScaleGen); d.waits {
 		return
 	}
-	m := measureCh(&h.u.cache.couple, f, s, ch)
+	m := measureCh(f, s, ch)
 	if m == nil {
 		return
 	}

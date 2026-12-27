@@ -46,7 +46,7 @@ func (r CounterReading) Text() string {
 		scale float64
 		unit  string
 	}{{1e9, "GHz"}, {1e6, "MHz"}, {1e3, "kHz"}} {
-		if r.FreqHz >= u.scale {
+		if r.FreqHz >= u.scale*(1-.5e-7) { // what seven digits round up to it is it: no "1000 kHz"
 			scale, unit = u.scale, u.unit
 			break
 		}

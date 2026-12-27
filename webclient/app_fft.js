@@ -221,6 +221,7 @@ function specFine(spec) {
   const N = spec.points, x = spec.x, M = Math.min(65536, 8 * N), k = M / N;
   if (!x || k < 2) return (spec.fine = null);
   const mags = windowMags(x, N, M, (spec.half - 1) * k + 1, spec.win);
+  if (spec.drop) for (let i = 1; i < mags.length; i++) mags[i] /= spec.drop(i / k * spec.binHz); // as the bins
   let peak = 1e-9;
   for (let i = k; i < mags.length; i++) if (mags[i] > peak) peak = mags[i];
   return (spec.fine = { mags, half: mags.length, peak });
@@ -444,7 +445,7 @@ function peakVolts(ch, p) {
   if (src && span > 0) { // a fit over the whole record: once a tone of a spectrum
     const memo = spec._tones || (spec._tones = new Map());
     let a = memo.get(p.freq);
-    if (a === undefined) memo.set(p.freq, a = toneAmplitude(src, p.freq * span));
+    if (a === undefined) memo.set(p.freq, a = toneAmplitude(src, p.freq * span) / (spec.recDrop ? spec.recDrop(p.freq) : 1)); // less the decimation's droop, as the level
     return a * vpc;
   }
   const N = spec.points; // the transform's length (half counts the bins kept below a filter's band)
