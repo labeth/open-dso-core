@@ -72,6 +72,22 @@ func (c *Controller) startStream() {
 	c.runStream(false)
 }
 
+// stopHoldingImage ends the stream s and keeps the FPGA image it runs on loaded
+// for the one that follows.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) stopHoldingImage(s Stream) {
+	if h, ok := c.eng.(interface {
+		HoldDecodedImage(ctx context.Context) error
+	}); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := h.HoldDecodedImage(ctx); err != nil {
+			c.logf("panel: stream: hold the decoded image: %v", err)
+		}
+		cancel()
+	}
+	stopWait(s)
+}
+
 // runStream is startStream. again: the stream under way read nothing, and
 // starts again on levels read afresh (checkStream) - on the ones it had where
 // the captures hold nothing of the bus either: it may be waiting for a rare
@@ -131,16 +147,7 @@ func (c *Controller) runStream(again bool) {
 			})
 		}
 		if s.Active() { // started again: the image it runs on stays for the next
-			if h, ok := c.eng.(interface {
-				HoldDecodedImage(context.Context) error
-			}); ok {
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				if err := h.HoldDecodedImage(ctx); err != nil {
-					c.logf("panel: stream: hold the decoded image: %v", err)
-				}
-				cancel()
-			}
-			stopWait(s)
+			c.stopHoldingImage(s)
 		}
 		front := streamFront(c.snap())
 		if !current() {
