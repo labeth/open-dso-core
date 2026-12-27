@@ -432,7 +432,7 @@ var cursorHome = [2][2]float64{{0.35, 0.65}, {0.35, 0.65}}
 // TRLC-LINKS: REQ-DSO-217
 func cursorScreen(s *sv) (pos, span, at float64) {
 	pos = s.st.TrigPosFrac
-	if !(pos > 0 && pos <= 1) {
+	if !(pos >= 0 && pos <= 1) {
 		pos = 0.5
 	}
 	screen := 10 * s.st.TdivSet()
