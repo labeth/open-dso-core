@@ -193,15 +193,15 @@ func (w *tokenWriter) ended(ctx context.Context) error {
 		return nil
 	}
 	st := w.h.snap()
+	w.mu.Lock()
+	faults, hangs := w.faults, w.withheld // stopped too, as a decoded stream leaves the scope
+	w.mu.Unlock()
 	if !failed {
-		if !st.CaptureFault && (w.h.wedged == nil || !w.h.wedged()) {
+		if !st.CaptureFault && !hangs && (w.h.wedged == nil || !w.h.wedged()) {
 			return nil
 		}
 		err = errCapturesStopped
 	}
-	w.mu.Lock()
-	faults := w.faults
-	w.mu.Unlock()
 	if e := leaveNote(w.path, st, faults, err); e != nil {
 		w.logf("health: the restart's note: %v", e)
 	}

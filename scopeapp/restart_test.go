@@ -18,6 +18,7 @@ import (
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/halfake"
 	"github.com/labeth/open-dso-core/instrument"
+	"github.com/labeth/open-dso-core/render"
 	"github.com/labeth/open-dso-core/sample"
 )
 
@@ -401,3 +402,81 @@ func TestFaultsInARowSwitchTheBusTriggerOff(t *testing.T) {
 		}
 	}
 }
+
+// A loop that hangs leaves the note of a fault on a stopped scope too, as a decoded
+// stream has it: what hangs it is refused after the faults a scope takes. One that
+// the scope is ended in good health, or before its first pass, leaves none.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
+func TestAHangOfAStoppedScopeLeavesTheNote(t *testing.T) {
+	for _, c := range []struct {
+		beats uint64
+		after time.Duration
+		note  bool
+	}{{5, stepMost / 2, false}, {5, stepMost + time.Second, true}, {0, stepMost + time.Second, false}} {
+		w := &tokenWriter{
+			path: filepath.Join(t.TempDir(), "app.health"), logf: t.Logf, mark: func(string) {}, faults: 1,
+			h: health{snap: func() instrument.Stats { return instrument.Stats{} }, beats: func() uint64 { return c.beats }},
+		}
+		t0 := time.Now()
+		w.write(t0)
+		w.write(t0.Add(c.after))
+		if err := w.ended(t.Context()); err != nil {
+			t.Error(err)
+		}
+		if run, faults, _ := takeNote(w.path); (run != "") != c.note || c.note && (run != noteStopped || faults != 1) {
+			t.Errorf("%d beats, the last %v ago: the note says %q, %d faults", c.beats, c.after, run, faults)
+		}
+	}
+}
+
+// darkScreen is a screen whose pictures wait for the owner.
+type darkScreen struct {
+	shownScreen
+	lit atomic.Bool
+}
+
+// TRLC-LINKS: REQ-DSO-168
+func (s *darkScreen) SetLight(on bool) error { s.lit.Store(on); return nil }
+
+// A scope asked to end while its owner hangs in a record's read, where the display
+// waits for it, ends in its time, its light on and its board let go of.
+// TRLC-LINKS: REQ-DSO-295, REQ-DSO-168
+func TestAHangingReadDoesNotKeepTheScopeFromEnding(t *testing.T) {
+	scr := &darkScreen{shownScreen: shownScreen{canvas: render.NewImage565(&render.Metrics800x480)}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	envs, done := make(chan *Env, 1), make(chan error, 1)
+	var let atomic.Bool
+	var env *Env
+	ready := make(chan struct{})
+	go func() {
+		done <- Run(ctx, halfake.New(halfake.Config{}), Options{
+			Logf: t.Logf, Product: "test", Defaults: defaults,
+			Started: func(e *Env) { envs <- e },
+			OnStop:  func() { let.Store(true) },
+			Display: Display{Open: func() (Screen, error) { return scr, nil }, Engine: heldEngine{pacedEngine{func() *Env { <-ready; return env }}}},
+		})
+	}()
+	env = <-envs
+	close(ready) // the display now waits for ever
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Error("the scope does not end while its display waits")
+		return
+	}
+	if !let.Load() || !scr.lit.Load() {
+		t.Errorf("ended with OnStop run %v, the light on %v", let.Load(), scr.lit.Load())
+	}
+}
+
+// heldEngine is one whose owner never lets the display in.
+type heldEngine struct{ pacedEngine }
+
+// TRLC-LINKS: REQ-DSO-168
+func (heldEngine) QuietRLock() { select {} }
