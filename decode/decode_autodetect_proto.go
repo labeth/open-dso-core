@@ -102,7 +102,9 @@ func considerLines(codes []uint8, sl *sliced, colTimeS float64, format string, u
 		consider(J1850(codes, colTimeS, J1850Cfg{Format: format}))
 	}
 	if t.maxRun >= 8000 && t.minRun >= 250 {
-		consider(loneFrameOnLine(IRNEC(codes, colTimeS, ir), sl))
+		// a leader and 32 bits, the command beside its inverse, are no chance
+		// match, though the messages before and after are cut
+		consider(IRNEC(codes, colTimeS, ir))
 	}
 	if t.maxRun >= 2000 && t.minRun >= 300 {
 		consider(loneFrameOnLine(IRSIRC(codes, colTimeS, ir), sl))

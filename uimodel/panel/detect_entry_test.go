@@ -250,3 +250,48 @@ func TestABusIsNamedOnlyWhenConfirmed(t *testing.T) {
 		}
 	}
 }
+
+// An SPI bus that reads as SWD in one capture of a few keeps its name: a search on
+// the unit read SPI twice, then two SWD transfers whose parities held by chance, and
+// named SWD. An SWD bus that reads as SPI once is SWD.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func TestOneSWDReadingOutweighsNoSPI(t *testing.T) {
+	spi := decode.Result{OK: true, Proto: "spi", SPB: 1000, Bytes: make([]int, 40), Roles: decode.Roles{ChA: 1}}
+	few := spi
+	few.Bytes = few.Bytes[:8]
+	swd := decode.Result{OK: true, Proto: "swd", SPB: 1000, Cover: 0.9, Roles: decode.Roles{ChA: 1}}
+	for _, req := range []string{"RDP4", "RAPC"} {
+		for _, text := range []string{req, "OK", "09E0403A"} {
+			swd.Spans = append(swd.Spans, decode.Span{Text: text, Kind: "data"})
+		}
+	}
+	if !decode.SWDProven(swd) {
+		t.Fatal("two different transfers whose parities hold")
+	}
+	none := decode.Result{}
+	for _, q := range []struct {
+		looks []decode.Result // the last again and again
+		want  string
+	}{
+		{[]decode.Result{none, none, few, spi, swd, none}, "spi"},
+		{[]decode.Result{none, none, few, spi, swd, swd, spi, spi}, "spi"},
+		{[]decode.Result{none, none, swd, spi, spi}, "spi"},
+		{[]decode.Result{none, none, spi, swd}, "swd"},
+		{[]decode.Result{none, none, swd, spi, swd}, "swd"},
+	} {
+		c, _ := averagedRig(t, squares(200e3, 5), 500e-6)
+		n := 0
+		r, _, ok, _, _ := c.findConfirmed(func() (decode.Result, float64, bool) {
+			r := q.looks[min(n, len(q.looks)-1)]
+			n++
+			return r, 5e-9, r.OK
+		}, func() bool { return true })
+		if !ok || r.Proto != q.want {
+			var says []string
+			for _, l := range q.looks {
+				says = append(says, l.Proto)
+			}
+			t.Errorf("looks %q: %q, want %q", says, r.Proto, q.want)
+		}
+	}
+}

@@ -1465,9 +1465,9 @@ const (
 // TRLC-LINKS: REQ-DSO-214
 func evidence(res decode.Result) int {
 	switch {
-	case framedFind(res), decode.SWDProven(res):
+	case framedFind(res), decode.SWDIdentified(res):
 		return evidenceChecks
-	case res.Proto == "swd":
+	case res.Proto == "swd" && !decode.SWDProven(res):
 		return evidenceChance
 	case scantFind(res) || res.Proto == "quad" || res.Proto == "caliper" || res.Proto == "spi" && res.Roles.ModeGuess:
 		return evidenceGuess
@@ -1508,6 +1508,10 @@ func (c *Controller) findConfirmed(auto AutoSource, wanted func() bool) (r decod
 			return r, s, ok, at, dec
 		}
 		holds, better := c.confirmed(r, s, activeAt(finds, r, s), src)
+		if f, spi := spiInstead(r, &finds, func() { c.confirmed(r, s, activeAt(finds, r, s), src) }); spi {
+			c.setTdivNearest(f.tdiv)
+			return f.res, f.sampleS, true, choose(math.Abs(f.tdiv-entry) <= 1e-3*entry, 0, f.tdiv), dec
+		}
 		if holds || !wanted() {
 			return r, s, ok, at, dec
 		}
@@ -1524,6 +1528,34 @@ func (c *Controller) findConfirmed(auto AutoSource, wanted func() bool) (r decod
 		c.setTdivNearest(entry)
 	}
 	return decode.Result{}, 0, false, 0, look{}
+}
+
+// spiInstead is the best SPI find among a search's looks when they read as many
+// or more captures of the lines as SPI as they read as the SWD find r, no
+// target's identity in it: a transfer's one parity bit holds by chance in every
+// other of an SPI bus's captures. more reads another capture while they are even.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func spiInstead(r decode.Result, finds *[]findAt, more func()) (best findAt, ok bool) {
+	if r.Proto != "swd" || decode.SWDIdentified(r) {
+		return best, false
+	}
+	for left := confirmLooks; ; left-- {
+		swd, spi := 0, 0
+		for _, f := range *finds {
+			switch {
+			case f.res.Proto == "swd" && evidence(f.res) >= evidenceFrames:
+				swd++
+			case f.res.Proto == "spi" && !scantFind(f.res):
+				if spi++; len(f.res.Bytes) > len(best.res.Bytes) {
+					best = f
+				}
+			}
+		}
+		if spi == 0 || spi != swd || left == 0 {
+			return best, spi > 0 && spi >= swd
+		}
+		more()
+	}
 }
 
 // holds is confirmed for the look l, one of a search's finds.

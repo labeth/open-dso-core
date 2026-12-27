@@ -273,3 +273,45 @@ func TestAnEncodersLinesAreNotOneSignal(t *testing.T) {
 		}
 	}
 }
+
+// An SPI message sent every 84 us is no SWD bus on lines with noise, whatever part
+// of it the record holds: its bits, which move at the clock's falls, read there as a
+// request, an OK and another word each time, one in two with a parity that checks.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestAutodetectNamesNoSWDOnNoisySPI(t *testing.T) {
+	const period, bits = 84e-6, 64
+	message := []byte{0x9F, 0x3A, 0xC5, 0x17, 0x00, 0x81, 0xE4, 0x2B}
+	for _, dt := range []float64{10e-9, 50e-9} {
+		for _, screen := range []float64{200e-6, 500e-6} {
+			for _, rise := range []float64{5e-9, 60e-9} {
+				spi := 0
+				for seed := range 40 {
+					r := rand.New(rand.NewPCG(uint64(seed), 5))
+					n, from, follow := int(screen/dt), r.Float64()*period, 1-math.Exp(-dt/rise)
+					clk, mosi := make([]uint8, n), make([]uint8, n)
+					var c, d float64
+					for i := range n {
+						at := math.Mod(from+float64(i)*dt, period) * 1e6 // in bits
+						k := min(int(at), bits-1)
+						toC, toD := 0., float64(message[k/8]>>(7-k%8)&1)
+						if at < bits && at-float64(k) >= 0.5 {
+							toC = 1
+						}
+						c, d = c+follow*(toC-c), d+follow*(toD-d)
+						clk[i] = uint8(60 + 100*c + 6*(toD-d) + r.NormFloat64())
+						mosi[i] = uint8(60 + 100*d + 12*(toC-c) + r.NormFloat64())
+					}
+					res, _ := AutodetectFast(mosi, clk, dt, "hex")
+					if res.OK && res.Proto != protoSPI {
+						t.Errorf("%g s at %g s, edges of %g s, %d: %q %.80s", screen, dt, rise, seed, res.Proto, res.Text)
+					} else if res.OK {
+						spi++
+					}
+				}
+				if spi < 30 {
+					t.Errorf("%g s at %g s, edges of %g s: SPI in %d of 40", screen, dt, rise, spi)
+				}
+			}
+		}
+	}
+}
