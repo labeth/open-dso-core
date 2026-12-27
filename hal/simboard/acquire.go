@@ -128,13 +128,11 @@ func (p planner) Plan(r hal.Request) (hal.Plan, error) {
 		plan.Content = sample.ContentSetOf(sample.RawFullRate, sample.RawDecimated)
 	} else {
 		plan.AcqDecim = int(math.Ceil(full * screens / float64(depth)))
-		if d := p.b.cfg.Decimation; d != nil && r.Mode == hal.Normal {
-			// a reader of a few samples a screen gets the fabric's own record
-			// of them; the whole record stays bounded, its words picked
-			if log, reader := d.log2(r, prof.Display.DivsH); reader {
-				rate, plan.AcqDecim, screens = d.SamplesPerS, 1<<log, 1.5
-				depth = min(max(int(1.5*span*rate)>>log, 8192, r.Depth), prof.MaxDepth)
-			}
+		// a reader of a few samples a screen gets the fabric's own record of
+		// them; the whole record stays bounded, its words picked
+		if log, reader := p.b.cfg.Decimation.readerLog2(r, prof.Display.DivsH); reader {
+			rate, plan.AcqDecim, screens = p.b.cfg.Decimation.SamplesPerS, 1<<log, 1.5
+			depth = min(max(int(1.5*span*rate)>>log, 8192, r.Depth), prof.MaxDepth)
 		}
 		plan.SampleS = float64(plan.AcqDecim) / rate
 		plan.WinSamples = max(int(math.Round(span/plan.SampleS)), 2)
@@ -171,6 +169,16 @@ func (p planner) Plan(r hal.Request) (hal.Plan, error) {
 		}
 	}
 	return plan, nil
+}
+
+// readerLog2 is log2 where r is a normal record that a reader of a few samples a
+// screen asks a scope for that averages; false otherwise, d nil included.
+// TRLC-LINKS: REQ-DSO-1001
+func (d *Decimation) readerLog2(r hal.Request, divs int) (log int, reader bool) {
+	if d == nil || r.Mode != hal.Normal {
+		return 0, false
+	}
+	return d.log2(r, divs)
 }
 
 type acquirer struct{ b *Board }
