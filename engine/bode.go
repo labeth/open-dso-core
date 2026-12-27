@@ -229,12 +229,12 @@ func (b *BodeState) Eval(f *sample.Frame, valid int, sampleS float64, vdiv func(
 	for _, ch := range [2]int{refCh, dutCh} {
 		if low, high := measure.TraceClips(&f.Traces[ch], valid); low || high {
 			// a tone cut at the converter's end reads smaller than it is
-			b.Invalidate(fmt.Sprintf("C%d is off the screen: V/DIV larger", ch+1))
+			b.Invalidate(fmt.Sprintf("CH%d is off the screen: V/DIV larger", ch+1))
 			return
 		}
 	}
 
-	noTone := fmt.Sprintf("no tone on the reference C%d", refCh+1)
+	noTone := fmt.Sprintf("no tone on the reference CH%d", refCh+1)
 	f0 := FundamentalHz(ref, sampleS)
 	if f0 <= 0 {
 		b.Invalidate(noTone)
@@ -285,7 +285,7 @@ func (b *BodeState) Eval(f *sample.Frame, valid int, sampleS float64, vdiv func(
 	}
 	gainDB := 20 * math.Log10((mag2*dutScale)/(mag1*refScale))
 	if math.IsInf(gainDB, 0) || math.IsNaN(gainDB) {
-		b.Invalidate(fmt.Sprintf("no output on the DUT C%d", dutCh+1))
+		b.Invalidate(fmt.Sprintf("no output on the DUT CH%d", dutCh+1))
 		return
 	}
 	// phase of X2·conj(X1) = arg(X2) − arg(X1), wrapped to (−180, 180]
@@ -426,7 +426,7 @@ func (b *Bode) Frame(f *sample.Frame, vdiv func(int) float64, envelopes bool) {
 	b.Mu.Unlock()
 	for _, ch := range [2]int{refCh, dutCh} {
 		if len(f.Codes8(ch)) < valid {
-			b.Invalidate(fmt.Sprintf("no trace on C%d: switch it on", ch+1))
+			b.Invalidate(fmt.Sprintf("no trace on CH%d: switch it on", ch+1))
 			return
 		}
 	}

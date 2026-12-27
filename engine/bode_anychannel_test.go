@@ -70,7 +70,7 @@ func TestBodeRefusesAClippedChannel(t *testing.T) {
 		}
 		return f
 	}
-	for ch, why := range map[int]string{2: "C3 is off the screen: V/DIV larger", 3: "C4 is off the screen: V/DIV larger"} {
+	for ch, why := range map[int]string{2: "CH3 is off the screen: V/DIV larger", 3: "CH4 is off the screen: V/DIV larger"} {
 		b := NewBode()
 		b.SetBodeMode(true, 2, 3)
 		b.Frame(clip(sineFrame(4000, 100, 100, 100, 25), ch), nil, false)

@@ -158,7 +158,7 @@ function sndTakeRender(g, W, H, d) {
   g.fillStyle = ink("grid", "#24364a"); g.fillRect(0, H - 2 * d, W, 2 * d);
   g.fillStyle = ink("dec-gap"); g.fillRect(v.from / t.n * W, H - 2 * d, Math.max(2 * d, v.span / t.n * W), 2 * d);
   $("sndViewSub").textContent = `${{ stop: "STOP", single: "SINGLE", normal: "NORMAL" }[t.why] || t.why} take ${(t.n / t.rate).toFixed(2)} s` +
-    (t.hasTrig ? ` · trigger C${t.trigCh + 1} ${t.trigRising ? "rising" : "falling"} ${eng(t.trigV, "V")} (FPGA edge)` : "") +
+    (t.hasTrig ? ` · trigger CH${t.trigCh + 1} ${t.trigRising ? "rising" : "falling"} ${eng(t.trigV, "V")} (FPGA edge)` : "") +
     ` · view ${eng(v.span / t.rate, "s")} · drag/Shift+wheel scroll, wheel zoom, click A, Shift-click B, double-click all`;
 }
 
@@ -189,7 +189,7 @@ function sndTakeCursorRows() {
   });
   read.forEach((r, k) => {
     if (!r) return;
-    rows.push(sndRow(k ? "B" : "A", sndTakeTxt(r.t), `C1 ${eng(r.v1, "V")} · C2 ${eng(r.v2, "V")}`));
+    rows.push(sndRow(k ? "B" : "A", sndTakeTxt(r.t), `CH1 ${eng(r.v1, "V")} · CH2 ${eng(r.v2, "V")}`));
     rows.push(sndRow("", r.f ? `${eng(r.f, "Hz", 5)} ${sndNote(r.f, set.a4).text}` : "no pitch", r.f ? `${r.src}${Number.isFinite(r.db) ? " · " + r.db.toFixed(1) + " dBV" : ""}` : ""));
   });
   if (read[0] && read[1]) {

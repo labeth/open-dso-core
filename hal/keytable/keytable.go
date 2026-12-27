@@ -188,7 +188,7 @@ func (t Table) KeyNamed(name string, sel int) (Key, error) {
 		}
 	}
 	if other {
-		return Key{}, fmt.Errorf("%s: this panel's key acts on the selected channel, C%d; press the channel's key first", name, max(sel, 1))
+		return Key{}, fmt.Errorf("%s: this panel's key acts on the selected channel, CH%d; press the channel's key first", name, max(sel, 1))
 	}
 	return Key{}, fmt.Errorf("%s: this panel has no key that sends it", name)
 }
@@ -207,7 +207,7 @@ func (t Table) KnobNamed(name string, sel int) (Knob, error) {
 		}
 	}
 	if other {
-		return Knob{}, fmt.Errorf("%s: this panel's knob acts on the selected channel, C%d; press the channel's key first", name, max(sel, 1))
+		return Knob{}, fmt.Errorf("%s: this panel's knob acts on the selected channel, CH%d; press the channel's key first", name, max(sel, 1))
 	}
 	return Knob{}, fmt.Errorf("%s: this panel has no knob that sends it", name)
 }

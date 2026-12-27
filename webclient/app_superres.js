@@ -16,7 +16,7 @@ const SR_IDLE = "idle — autogate, adjust the markers, then ARM"; // ui.html's 
 function srScopeLine() {
   if (sr.armed) return;
   if (st && st.sr_active) {
-    const t = "On the scope: " + (st.sr_status || "stacking…") + (st.sr_review ? " · showing the stack" : "") + " — its stack is on the scope's screen";
+    const t = "On the scope: " + scopeText(st.sr_status || "stacking…") + (st.sr_review ? " · showing the stack" : "") + " — its stack is on the scope's screen";
     if ($("srStats").textContent !== t) $("srStats").textContent = t;
     sr.scopeLine = true;
   } else if (sr.scopeLine) srStatus(SR_IDLE);
@@ -874,7 +874,7 @@ $("srFpga").onclick = async () => {
   if (sr.fpgaBusy) return;
   if (sr.showing) srExitView();
   const live = frame, ch = +$("srCh").value;
-  if (ch > 2) { srStatus("FPGA: it aligns on C1 or C2, not " + chanName(ch)); return; }
+  if (ch > 2) { srStatus("FPGA: it aligns on CH1 or CH2, not " + chanName(ch)); return; }
   const align = ch === 2 ? 1 : 0;
   const lv = live && srFpgaLevel(align ? live.c2 : live.c1);
   if (!lv) { srStatus("FPGA: need a live frame with signal swing on the align channel"); return; }

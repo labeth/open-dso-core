@@ -236,7 +236,7 @@ func finite(vs ...float64) bool {
 
 // errMaskChannel refuses a mask beyond the two channels a scope has that does not
 // say how many it has.
-var errMaskChannel = errors.New("mask test: this scope has C1 and C2")
+var errMaskChannel = errors.New("mask test: this scope has CH1 and CH2")
 
 // hMask uploads the envelope mask (POST JSON {lo_b64,hi_b64,win,ch}, a byte
 // a column in base64; win 0 clears).

@@ -50,7 +50,7 @@ async function clipped(){
  // TRLC-LINKS: REQ-DSO-014
  return {ok:true,arrayBuffer:async()=>({seq:1,edge_x:2,sample_s:1e-6,tdiv_s:1e-3,cols:4,win_cols:4,c1:[0,0,255,255],clip1:true})};}};
  vm.createContext(c);vm.runInContext(fs.readFileSync('ask.js', 'utf8'), c);vm.runInContext(fs.readFileSync('caps.js','utf8'),c);vm.runInContext(code,c);await els.zmBuild.onclick();
- assert.match(message,/C1 is clipped/);assert.equal(sent,false);assert.equal(c.zm.mask,undefined);
+ assert.match(message,/CH1 is clipped/);assert.equal(sent,false);assert.equal(c.zm.mask,undefined);
 }
 // TRLC-LINKS: REQ-DSO-014
 async function fullRecord(n=131072,tol=65536) {

@@ -163,7 +163,7 @@ func (t triggers) SetZones(zs []wire.Zone) (int, error) {
 	out := make([]engine.Zone, 0, len(zs))
 	for _, v := range zs {
 		if v.Ch < 0 || v.Ch > 1 {
-			return 0, fmt.Errorf("channel C%d: the zone trigger takes C1 and C2", v.Ch+1)
+			return 0, fmt.Errorf("CH%d: the zone trigger takes CH1 and CH2", v.Ch+1)
 		}
 		k := 1.0 // drawn behind another probe factor: the volts of now
 		if v.Probe > 0 {
@@ -256,7 +256,7 @@ func (s *Scope) channels() int {
 // TRLC-LINKS: REQ-DSO-162
 func hasChannel(what string, ch, channels int) error {
 	if ch < 0 || ch >= channels {
-		return webserver.RefusedError(fmt.Sprintf("%s: no channel C%d: this scope has C1 to C%d", what, ch+1, channels))
+		return webserver.RefusedError(fmt.Sprintf("%s: no CH%d: this scope has CH1 to CH%d", what, ch+1, channels))
 	}
 	return nil
 }
@@ -309,7 +309,7 @@ func BoundSerial(p *engine.SerialParams, channels int) error {
 		}
 	}
 	if prototrig.TwoLine(p.Proto) && p.ChA == p.ChB {
-		return webserver.RefusedError(fmt.Sprintf("bus trigger: this bus has two lines, and both are on C%d", p.ChA+1))
+		return webserver.RefusedError(fmt.Sprintf("bus trigger: this bus has two lines, and both are on CH%d", p.ChA+1))
 	}
 	p.RW = clampI(p.RW, 0, 2)
 	p.HaveThr = p.HaveThr && p.Threshold >= 0 && p.Threshold <= 255 // a level off the scale: the learned one

@@ -64,6 +64,13 @@ function chanName(n) {
 // TRLC-LINKS: REQ-DSO-204, REQ-DSO-308
 function chanLabel(name) { return String(name).replace(/^C(\d+)$/, "CH$1"); }
 
+// scopeText is a text of the scope (a notice, a refusal, a state) with its
+// channels named as the page names them; what stands in quotes stays.
+// TRLC-LINKS: REQ-DSO-204, REQ-DSO-308
+function scopeText(text) {
+  return String(text == null ? "" : text).split(/("(?:[^"\\]|\\.)*")/).map((t, i) => (i % 2 ? t : t.replace(/\bC([1-4])\b/g, "CH$1"))).join("");
+}
+
 // chanColorCache holds each channel's colour token as computed once.
 const chanColorCache = {};
 // CHAN_COLOR_FALLBACK colours a channel past the tokens a stylesheet defines.

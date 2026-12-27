@@ -103,7 +103,7 @@ func (st stateSetups) SetupSlots() []wire.SetupSlot {
 				parts := []string{siText(saved.TimeDivS) + "s/div"}
 				for i, ch := range saved.Channels {
 					if ch.On {
-						parts = append(parts, fmt.Sprintf("C%d %sV", i+1, siText(ch.VoltsDiv)))
+						parts = append(parts, fmt.Sprintf("CH%d %sV", i+1, siText(ch.VoltsDiv)))
 					}
 				}
 				slot.Summary = strings.Join(parts, " ")

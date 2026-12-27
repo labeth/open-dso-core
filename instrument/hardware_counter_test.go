@@ -19,7 +19,7 @@ func TestHardwareCounterSnapshot(t *testing.T) {
 	}
 	m.SetHardwareCounter(1, sample.Counters{FreqHz: 25000.123, Valid: true})
 	got := m.Snapshot().Counter
-	if got == nil || got.Source != 1 || !got.Valid || got.Text() != "Counter C2 25.00012 kHz" {
+	if got == nil || got.Source != 1 || !got.Valid || got.Text() != "Counter CH2 25.00012 kHz" {
 		t.Fatalf("reading: %+v", got)
 	}
 	got.FreqHz = 1
@@ -36,13 +36,13 @@ func TestHardwareCounterSnapshot(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m.SetHardwareCounter(0, sample.Counters{FreqHz: tc.hz, Valid: tc.valid})
 			r := m.Snapshot().Counter
-			if r.Valid || r.FreqHz != 0 || r.Text() != "Counter C1 --" {
+			if r.Valid || r.FreqHz != 0 || r.Text() != "Counter CH1 --" {
 				t.Fatalf("invalid reading: %+v", r)
 			}
 		})
 	}
 	m.SetHardwareCounter(0, sample.Counters{Valid: true})
-	if r := m.Snapshot().Counter; !r.Valid || r.Text() != "Counter C1 0 Hz" {
+	if r := m.Snapshot().Counter; !r.Valid || r.Text() != "Counter CH1 0 Hz" {
 		t.Fatalf("zero frequency: %+v", r)
 	}
 }
@@ -51,7 +51,7 @@ func TestHardwareCounterSnapshot(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-009
 func TestCounterUnitOfARoundedRate(t *testing.T) {
 	for hz, want := range map[float64]string{999999.96: "1 MHz", 999999.94: "999.9999 kHz", 999.99996: "1 kHz", 999999999.9: "1 GHz"} {
-		if got := (CounterReading{FreqHz: hz, Valid: true}).Text(); got != "Counter C1 "+want {
+		if got := (CounterReading{FreqHz: hz, Valid: true}).Text(); got != "Counter CH1 "+want {
 			t.Errorf("%.8g Hz reads %q, want %q", hz, got, want)
 		}
 	}

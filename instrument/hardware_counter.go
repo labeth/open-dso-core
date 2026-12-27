@@ -36,7 +36,7 @@ func (m *Model) SetHardwareCounter(source int, reading sample.Counters) {
 func (r CounterReading) Text() string {
 	label := "Counter "
 	if r.Source >= 0 {
-		label = fmt.Sprintf("Counter C%d ", r.Source+1)
+		label = fmt.Sprintf("Counter CH%d ", r.Source+1)
 	}
 	if !r.Valid {
 		return label + "--"

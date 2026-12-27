@@ -348,7 +348,7 @@ func TestSetups(t *testing.T) {
 	out := r.json(t, http.MethodGet, "/api/setup", "")
 	slots, _ := out["slots"].([]any)
 	s3, _ := slots[2].(map[string]any)
-	if s3["used"] != true || !strings.Contains(jsonNum(s3["summary"]), "C3 200 mV") {
+	if s3["used"] != true || !strings.Contains(jsonNum(s3["summary"]), "CH3 200 mV") {
 		t.Fatalf("slots: %v", out)
 	}
 	if out := r.json(t, http.MethodPost, "/api/setup", `{"op":"recall","slot":4}`); out["ok"] != false {
@@ -593,7 +593,7 @@ func TestBusTriggerAndMaskKeepTheirChannel(t *testing.T) {
 			mask := r.json(t, http.MethodPost, "/api/mask", fmt.Sprintf(`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"ch":%d}`, ch))
 			if ch >= n {
 				for what, out := range map[string]map[string]any{"bus trigger": i2c, "mask": mask} {
-					if why, _ := out["err"].(string); out["ok"] != false || !strings.Contains(why, fmt.Sprintf("C%d", ch+1)) {
+					if why, _ := out["err"].(string); out["ok"] != false || !strings.Contains(why, fmt.Sprintf("CH%d", ch+1)) {
 						t.Errorf("%d channels: a %s on C%d: %v, want a refusal", n, what, ch+1, out)
 					}
 				}
@@ -770,7 +770,7 @@ func TestSerialTriggerIsBounded(t *testing.T) {
 		p    engine.SerialParams
 		why  string
 	}{
-		{"two lines on one channel", engine.SerialParams{Proto: engine.SerI2C, ChA: 1, ChB: 1}, "both are on C2"},
+		{"two lines on one channel", engine.SerialParams{Proto: engine.SerI2C, ChA: 1, ChB: 1}, "both are on CH2"},
 		{"33 tokens", engine.SerialParams{Proto: engine.SerUART, Pattern: make([]engine.PatternElem, 33)}, "32 at most"},
 		{"no kind", engine.SerialParams{Proto: engine.SerUART, Pattern: []engine.PatternElem{{Kind: 3}}}, "kind 3"},
 		{"a value past the byte", engine.SerialParams{Proto: engine.SerUART, Pattern: []engine.PatternElem{data(0x155, 0xff)}}, "155"},

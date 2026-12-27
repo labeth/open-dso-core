@@ -122,7 +122,7 @@ function drawZones(g) {
 function zmCplOK(ch) {
   const cpl = st && st["cpl" + (ch + 1)];
   if (cpl) {
-    zmStatus("zone/mask test the RAW capture — set C" + (ch + 1) + " coupling to DC first");
+    zmStatus("zone/mask test the RAW capture — set CH" + (ch + 1) + " coupling to DC first");
     return false;
   }
   return true;
@@ -352,7 +352,7 @@ $("zmBuild").onclick = async () => {
       const sig = chanArr(f, ch + 1);
       if (!sig) continue;
       // what a clipped trace hides, its mask would pass
-      if (f["clip" + (ch + 1)]) { zmStatus("mask build failed — C" + (ch + 1) + " is clipped: raise its V/div"); return; }
+      if (f["clip" + (ch + 1)]) { zmStatus("mask build failed — CH" + (ch + 1) + " is clipped: raise its V/div"); return; }
       const fw = Math.min(f.win_cols || st.win_cols, f.cols);
       const key = [fw, f.tdiv_s, f.sample_s, !!f.peak_detect].join(":");
       // codes of two scales are no one mask: another V/div, offset or probe starts it over

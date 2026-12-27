@@ -1272,12 +1272,12 @@ async function autoset(forWs) {
     if (!completed) { why = "the scope is still busy after " + AUTOSET_WAIT_MS / 1000 + " s"; return; }
     goHome();
     applyStatus();
-    // what the scope's AUTO did, as its notice says ("AUTO: 2 cycles, C1 500mV/div");
+    // what the scope's AUTO did, as its notice says ("AUTO: 2 cycles, CH1 500mV/div");
     // BUS says what it found itself
     const p = st.panel || {};
     // TRLC-LINKS: REQ-DSO-204, REQ-DSO-137
     const undo = p.AutosetUndo ? { label: "Undo", run: autosetUndo } : null;
-    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(p.Notice.replace(/ · Help, Autoset, .*$/, ""), "", undo);
+    if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(scopeText(p.Notice.replace(/ · Help, Autoset, .*$/, "")), "", undo);
     else if (undo) toast("Autoset is done", "", undo);
   } catch (e) {
     completed = false;

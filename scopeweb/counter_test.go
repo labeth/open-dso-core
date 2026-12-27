@@ -33,7 +33,7 @@ func TestHardwareCounterStatus(t *testing.T) {
 	if err := json.Unmarshal(out["counter_text"], &text); err != nil {
 		t.Fatal(err)
 	}
-	if text != "Counter C3 25 kHz" {
+	if text != "Counter CH3 25 kHz" {
 		t.Fatalf("counter text %q", text)
 	}
 	var counter struct {
