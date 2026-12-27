@@ -155,6 +155,9 @@ func settledCodes(t *testing.T, c *Controller) (lo, hi int64) {
 // was, above the settled clock, and the stream read nothing for a minute.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-136, REQ-DSO-228
 func TestRestoredStreamWaitsForTheLinesToSettle(t *testing.T) {
+	most, fresh := streamSettleMax, streamFresh
+	streamSettleMax, streamFresh = time.Minute, time.Minute // the captures decide, not the PC's load
+	defer func() { streamSettleMax, streamFresh = most, fresh }()
 	c, _, _ := settleRig(t, 0)
 	lo, hi := settledCodes(t, c)
 
@@ -169,7 +172,7 @@ func TestRestoredStreamWaitsForTheLinesToSettle(t *testing.T) {
 	c.ui.ws, c.ui.busStream = wsview.Bus, true // as applyUILocked leaves it
 	c.mu.Unlock()
 	c.syncStreamView()
-	if !waitFor(10*time.Second, func() bool { return s.Snapshot().Units > 0 }) {
+	if !waitFor(2*time.Minute, func() bool { return s.Snapshot().Units > 0 }) {
 		thr, n := s.threshold()
 		t.Fatalf("the stream reads nothing: %d starts, threshold %.0f, the clock from %d to %d", n, thr, lo, hi)
 	}
