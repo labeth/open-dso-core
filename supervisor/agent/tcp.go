@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"syscall"
 	"time"
 )
 
@@ -20,6 +21,13 @@ var (
 	listenEvery    = 500 * time.Millisecond
 	fallbackListen = ":5900"
 )
+
+// ErrPortTaken is Run when another program holds the control port.
+var ErrPortTaken = errors.New("the control port is another program's, as a rule another agent's")
+
+// ExitPortTaken is the agent program's exit status for ErrPortTaken. The boot
+// script knows it: such a run says nothing against the program in its slot.
+const ExitPortTaken = 75
 
 // listen opens the control port. A port still held by the agent before is
 // waited for. An address that cannot be opened gives way to the default one,
@@ -53,6 +61,9 @@ func (a *Agent) listen() (net.Listener, error) {
 			}
 		}
 	}
+	if errors.Is(last, syscall.EADDRINUSE) {
+		return nil, fmt.Errorf("%w: %w", ErrPortTaken, last)
+	}
 	return nil, fmt.Errorf("no control port: %w", last)
 }
 
@@ -67,18 +78,13 @@ func loopback(addr string) bool {
 	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
-// serveTCP is the local/LAN fallback transport: one JSON request per line,
+// serve is the local/LAN fallback transport: one JSON request per line,
 // one JSON response line back. It exists so the device is fully controllable
 // even when NATS is unreachable (e.g. no outbound path from the lab), reached
 // directly at OTA_LISTEN. Like every other worker it only calls Dispatch —
-// never the GPMC bus. It returns nil once the agent stops, and an error when
-// no address could be opened.
+// never the GPMC bus. It returns once the agent stops.
 // TRLC-LINKS: REQ-DSO-107
-func (a *Agent) serveTCP() error {
-	ln, err := a.listen()
-	if err != nil || ln == nil {
-		return err
-	}
+func (a *Agent) serve(ln net.Listener) {
 	a.tcpMu.Lock()
 	a.tcpAddr = ln.Addr().String()
 	a.tcpMu.Unlock()
@@ -87,14 +93,14 @@ func (a *Agent) serveTCP() error {
 		select {
 		case <-a.stopped:
 			_ = ln.Close()
-			return nil
+			return
 		default:
 		}
 		conn, err := ln.Accept()
 		if err != nil {
 			select {
 			case <-a.stopped:
-				return nil
+				return
 			default:
 				time.Sleep(100 * time.Millisecond)
 				continue
