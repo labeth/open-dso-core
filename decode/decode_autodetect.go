@@ -748,7 +748,9 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	// Manchester and an undecodable SENT as "MANCH 51 kb/s".
 	bestScore := 0.0
 	chName := func(k int) string { return [2]string{"C1", "C2"}[k&1] }
-	spiBytes := 0 // the most bytes an SPI reading of the pair took
+	spiBytes := 0      // the most bytes an SPI reading of the pair took
+	var spiBest Result // and the best one
+	spiScore := 0.0
 	// One whole SWD transfer and no line reset beside SPI's reading of eight
 	// bytes or more of the same pair is either: a transfer is five bytes'
 	// clocks, and an SPI stream holds one, every parity checking, one time
@@ -772,6 +774,9 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 			case whole == 1 && !swdResetRead(best):
 				return Result{Proto: "off", Error: "one MDIO frame or SWD transfers: show more of the signal"}
 			}
+		}
+		if best.Proto == protoSWD && spiScore > 0 && swdByChance(best, &clk[best.Roles.ChA&1].s) {
+			return spiBest
 		}
 		if best.Proto == protoSWD && spiBytes >= 8 && swdWholeReads(best) < 2 && !swdResetRead(best) {
 			return Result{Proto: "off", Error: "one SWD transfer or SPI bytes: show more of the signal"}
@@ -823,6 +828,10 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 		}
 		if r.Proto == protoSPI && r.OK {
 			spiBytes = max(spiBytes, len(r.Bytes))
+			if sc := scoreResult(r); sc > spiScore {
+				spiScore, spiBest = sc, r
+				spiBest.Src, spiBest.Roles = src, roles
+			}
 		}
 		if sc := scoreResult(r); sc > bestScore && !chanceReading(r, &clk[roles.ChA&1].s) {
 			bestScore, best = sc, r
@@ -987,7 +996,7 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 			// an SPI clock's short pulses, or a square beside a carrier,
 			// clocks no PDI
 			if r.Proto == protoPDI {
-				if share, n := phaseLock(&clk[a], &clk[1-a].s); clk[a].pulseClock() || (n >= 12 && share < 0.6) || pdiClockPauses(r) {
+				if share, n := phaseLock(&clk[a], &clk[1-a].s); clk[a].pulseClock() || byteBursts(&clk[a].s) != nil || (n >= 12 && share < 0.6) || pdiClockPauses(r) {
 					return
 				}
 			}
@@ -1444,6 +1453,18 @@ func pulseBytes(b []int) bool {
 // SWD runs its clock on).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-238
 func byteClocked(s *sliced) bool {
+	// I2C clocks 9 a byte, plus a rise for its STOP and one for a repeated
+	// START: a burst 0 to 3 past a multiple of 9 may be I2C. Whole bytes in
+	// every burst are SPI unless every one of them may be I2C (48 clocks, six
+	// SPI bytes, is five I2C bytes and a STOP and a START).
+	return slices.ContainsFunc(byteBursts(s), func(b int) bool { return b%9 > 3 })
+}
+
+// byteBursts is the pulses of each burst of a clock that runs in two or more,
+// idle between them, every one of whole bytes; none otherwise. A burst the record
+// cuts is left out.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-238
+func byteBursts(s *sliced) []int {
 	var rise []int
 	for _, e := range s.edges {
 		if e.dir > 0 {
@@ -1451,7 +1472,7 @@ func byteClocked(s *sliced) bool {
 		}
 	}
 	if len(rise) < 17 {
-		return false
+		return nil
 	}
 	gaps := make([]int, len(rise)-1)
 	for i := range gaps {
@@ -1459,7 +1480,7 @@ func byteClocked(s *sliced) bool {
 	}
 	med := quickMedianInts(gaps)
 	if med <= 0 {
-		return false
+		return nil
 	}
 	var bursts []int
 	n := 1
@@ -1488,21 +1509,10 @@ func byteClocked(s *sliced) bool {
 	if len(bursts) >= 3 && bursts[len(bursts)-1]%8 != 0 {
 		bursts = bursts[:len(bursts)-1]
 	}
-	if len(bursts) < 2 {
-		return false
+	if len(bursts) < 2 || slices.ContainsFunc(bursts, func(b int) bool { return b%8 != 0 }) {
+		return nil
 	}
-	// I2C clocks 9 a byte, plus a rise for its STOP and one for a repeated
-	// START: a burst 0 to 3 past a multiple of 9 may be I2C. Whole bytes in
-	// every burst are SPI unless every one of them may be I2C (48 clocks, six
-	// SPI bytes, is five I2C bytes and a STOP and a START).
-	notI2C := false
-	for _, b := range bursts {
-		if b%8 != 0 {
-			return false
-		}
-		notI2C = notI2C || b%9 > 3
-	}
-	return notI2C
+	return bursts
 }
 
 // quickMedianInts is the median of v (reordering a copy).
